@@ -594,6 +594,7 @@ const reasonText = (r: ImgRow) => [...r.reasons.map(x => t('bi.r.' + x)), ...r.b
 .bi-row .st { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
 .bi-row .nm small, .bi-row .pr small { display: block; font-size: 12px; }
 .bi-row .pr { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.bi-row .pr .link { color: var(--muted); font-weight: 400; }
 .bi-row .was { color: var(--muted); } .bi-row .was.diff { color: #a35c00; font-weight: 600; }
 .bi-row .dc { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .bi-row .why, .bi-th .why { font-size: 12px; color: var(--bad); }

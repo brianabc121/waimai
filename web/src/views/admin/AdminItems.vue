@@ -7,6 +7,8 @@ import type { Category, Item, Station } from '../../types'
 import type { BranchPlatform } from '../../platforms'
 import ItemForm from '../ItemForm.vue'
 import MenuImportDialog from '../MenuImportDialog.vue'
+import BulkImport from '../BulkImport.vue'
+import '../../bulkImport'
 import AllTranslations from '../AllTranslations.vue'
 import NoteTemplates from '../NoteTemplates.vue'
 import '../translateStrings'
@@ -27,6 +29,14 @@ const error = ref('')
 const picked = ref<number[]>([])
 // Excel import for the selected store; ?import=1 (from the merchant page) opens it
 const importing = ref(false)
+// picture import (and the history of both kinds) for the selected store
+const bulk2 = ref(false)
+const storeCats = ref<string[]>([])
+async function openBulk() {
+  if (!store.value) return
+  storeCats.value = await get(`${base(store.value.id)}/menu`).then(m => (m.categories ?? []).map((c: { name: string }) => c.name), () => [])
+  bulk2.value = true
+}
 
 const merchants = computed(() => {
   const seen = new Map<number, string>()
@@ -133,6 +143,7 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
       </div>
       <span class="grow"></span>
       <button class="btn" :disabled="!store" data-testid="open-import" :title="store ? '' : t('ad.pick_store')" @click="importing = true">{{ t('import_excel') }}</button>
+      <button class="btn" :disabled="!store" data-testid="open-image-bulk" :title="store ? '' : t('ad.pick_store')" @click="openBulk">{{ t('bi.img_title') }}</button>
       <button class="btn" :disabled="!store" data-testid="open-langs" :title="store ? '' : t('ad.pick_store')" @click="openLangs">{{ t('mtr.title') }}</button>
       <button class="btn" :disabled="!store" data-testid="open-notes" @click="openNotes">{{ t('nt.tab_templates') }}</button>
       <button class="btn" :disabled="!store" data-testid="manage-cats" @click="openCats">{{ t('ad.manage_cats') }}</button>
@@ -186,6 +197,13 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
     <AllTranslations v-if="langs.open && store" :base="base(store.id)" @close="langs.open = false" />
     <MenuImportDialog v-if="importing && store" :base="base(store.id)" :cur="store.currency"
       :title="t('import_excel') + ' · ' + store.merchant_name + ' · ' + store.name" @imported="load" @close="importing = false" />
+
+    <div v-if="bulk2 && store" class="sheet-mask" @click.self="bulk2 = false">
+      <div class="sheet center warm" style="max-width:980px;width:100%" data-testid="admin-bulk">
+        <div class="sheet-head row"><h2 class="grow">{{ t('bi.tab') }} · {{ store.merchant_name }} · {{ store.name }}</h2><button class="btn small" @click="bulk2 = false">×</button></div>
+        <div class="sheet-body"><BulkImport :base="base(store.id)" :cur="store.currency" :cats="storeCats" :can-edit="true" @changed="load" /></div>
+      </div>
+    </div>
 
     <template v-if="notes.open && store">
       <div class="adm-mask" @click="notes.open = false"></div>

@@ -13,7 +13,7 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string }
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string }
   otp_sent_today?: number
   weak_secret: boolean
 }
@@ -25,7 +25,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'translate', 'site'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'translate', 'vision', 'site'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -94,9 +94,28 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'web_push') return { on: a.web_push, text: t(a.web_push ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'app_push') return { on: a.app_push, text: t(a.app_push ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'translate') return { on: a.translate !== 'off', text: t('ad.set.tr_' + a.translate) }
+  if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
   if (g === 'site') return { on: !!a.site, text: a.site ? t('ad.set.site_on', { d: a.site }) : t('ad.set.off') }
   return { on: a.sms !== 'log', text: t('ad.set.sms_' + a.sms) }
 }
+
+// Reading pictures of price lists: what it cost lately, and a try-out with a
+// built-in sample picture.
+interface VisionUsage { enabled: boolean; model: string; price_check: boolean; daily_limit: number; images: number; cost_usd: number
+  days: { day: string; images: number; cached: number; failed: number; items: number; input_tokens: number; output_tokens: number; cost_usd: number }[]
+  stores: { branch_id: number; name: string; images: number; cost_usd: number }[] }
+interface VisionTest { ok: boolean; error: string; model: string; millis: number; items: string[]; input_tokens: number; output_tokens: number; cost_usd: number; price_check: string }
+const usage = ref<VisionUsage | null>(null)
+const vtest = ref<VisionTest | null>(null), vtesting = ref(false), vtestErr = ref('')
+const loadUsage = () => get<VisionUsage>('/admin/vision/usage').then(u => { usage.value = u }, () => {})
+onMounted(loadUsage)
+async function tryVision() {
+  vtesting.value = true; vtest.value = null; vtestErr.value = ''
+  try { vtest.value = await post<VisionTest>('/admin/vision/test') } catch (e) { vtestErr.value = (e as Error).message }
+  vtesting.value = false
+  void loadUsage()
+}
+const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
 </script>
 
 <template>
@@ -134,6 +153,10 @@ function state(g: Group): { on: boolean; text: string } {
               <option value="">{{ t('ad.set.tr_auto') }}</option>
               <option v-for="p in ['claude-haiku-5-5', 'claude-sonnet-5-5', 'google', 'off']" :key="p" :value="p">{{ t('ad.set.tr_' + p) }}</option>
             </select>
+            <select v-else-if="s.key === 'MENU_VISION_MODEL'" v-model="draft[s.key]" data-testid="vision-model">
+              <option value="">{{ t('ad.set.vis_auto') }}</option>
+              <option v-for="p in ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'off']" :key="p" :value="p">{{ t('ad.set.vis_' + p) }}</option>
+            </select>
             <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t('ad.set.fcm_ph')"></textarea>
             <input v-else v-model="draft[s.key]" :type="s.secret ? 'password' : 'text'" autocomplete="new-password" spellcheck="false"
               :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : ''" />
@@ -152,7 +175,25 @@ function state(g: Group): { on: boolean; text: string } {
             <div class="small muted">{{ t('ad.set.check_note') }}</div>
           </template>
         </div>
+        <div v-if="g === 'vision'" class="gcheck" data-testid="vision-usage">
+          <div class="small muted">{{ t('ad.set.vis_note') }}</div>
+          <template v-if="usage">
+            <div><b>{{ t('ad.set.vis_30', { n: usage.images, cost: usd(usage.cost_usd) }) }}</b> · {{ t('ad.set.vis_limit', { n: usage.daily_limit }) }} · {{ t(usage.price_check ? 'ad.set.vis_check_on' : 'ad.set.vis_check_off') }}</div>
+            <table v-if="usage.days.length" class="data small">
+              <thead><tr><th>{{ t('ad.set.vis_day') }}</th><th class="right">{{ t('ad.set.vis_images') }}</th><th class="right">{{ t('ad.set.vis_failed') }}</th><th class="right">{{ t('ad.set.vis_items') }}</th><th class="right">{{ t('ad.set.vis_cost') }}</th></tr></thead>
+              <tbody><tr v-for="d in usage.days.slice(0, 7)" :key="d.day"><td>{{ d.day }}</td><td class="right">{{ d.images }}</td><td class="right">{{ d.failed }}</td><td class="right">{{ d.items }}</td><td class="right">{{ usd(d.cost_usd) }}</td></tr></tbody>
+            </table>
+            <div v-if="usage.stores.length" class="small">{{ t('ad.set.vis_top') }}{{ usage.stores.slice(0, 5).map(x => `${x.name} ${x.images}`).join('、') }}</div>
+          </template>
+          <div v-if="vtestErr" class="banner bad">{{ vtestErr }}</div>
+          <div v-if="vtest" class="banner" :class="vtest.ok ? 'ok' : 'bad'" data-testid="vision-test-result">
+            <b>{{ t(vtest.ok ? 'ad.set.vis_test_ok' : 'ad.set.vis_test_bad') }}</b> {{ vtest.model }} · {{ (vtest.millis / 1000).toFixed(1) }}s · {{ usd(vtest.cost_usd) }}<span v-if="vtest.error"> · {{ vtest.error }}</span>
+            <span v-if="vtest.price_check"> · {{ t('ad.set.vis_check_' + vtest.price_check) }}</span>
+            <div v-for="(x, i) in vtest.items" :key="i" class="small mono">{{ x }}</div>
+          </div>
+        </div>
         <div class="row" style="justify-content:flex-end;margin-top:12px">
+          <button v-if="g === 'vision'" class="btn" :disabled="vtesting || !view.active.vision || view.active.vision === 'off'" data-testid="vision-test" @click="tryVision">{{ vtesting ? t('ad.set.checking') : t('ad.set.vis_test') }}</button>
           <button v-if="g === 'maps'" class="btn" :disabled="checking" data-testid="g-check-run" @click="runCheck">{{ checking ? t('ad.set.checking') : t('ad.set.check') }}</button>
           <button v-if="g === 'web_push'" class="btn" :disabled="busy" data-testid="new-pair" @click="newPair">{{ t('ad.set.new_pair') }}</button>
           <button class="btn primary" :disabled="busy || !dirty(g)" data-testid="save" @click="save(g)">{{ t('save') }}</button>

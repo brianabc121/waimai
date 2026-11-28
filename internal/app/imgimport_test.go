@@ -42,7 +42,14 @@ func useReader(t *testing.T, f *fakeReader) {
 	a := need(t)
 	old, oldBackoff := a.MenuReader, a.ReadBackoff
 	a.MenuReader, a.ReadBackoff = f, time.Millisecond
-	t.Cleanup(func() { a.MenuReader, a.ReadBackoff = old, oldBackoff })
+	t.Cleanup(func() {
+		a.MenuReader, a.ReadBackoff = old, oldBackoff
+		// The tests read the pictures themselves; a queued job left behind
+		// would make a later test's job run look for newly saved keys.
+		if _, err := a.DB.Exec(context.Background(), `DELETE FROM jobs WHERE kind='menu_image_read'`); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // picture makes a small JPEG; n makes each one different, so that no two

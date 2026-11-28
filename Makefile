@@ -60,6 +60,7 @@ e2e:
 	$(E2E_NODE) e2e/pospages.cjs
 	$(E2E_NODE) e2e/itempromos.cjs
 	$(E2E_NODE) e2e/menupage.cjs
+	$(E2E_NODE) e2e/imageimport.cjs
 	$(E2E_NODE) e2e/mapzones.cjs
 	$(E2E_NODE) e2e/mapgoogle.cjs
 	$(E2E_NODE) e2e/staff.cjs
