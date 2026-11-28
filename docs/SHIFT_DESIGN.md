@@ -296,7 +296,7 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
 
 ### 第一批（设置和订单归班）
 
-- 迁移 `00092_work_shifts.sql`：`branches.work_shifts_on`、`work_shift_plans`（版本）、`work_shift_defs`（每个班）、函数 `work_shift_at`、`orders.shift_day` 和 `orders.shift_def_id`。订单的班次由数据库触发器在建单时写入，所以顾客下单、代客下单、堂食、平台单都不用各自处理。
+- 迁移 `00093_work_shifts.sql`：`branches.work_shifts_on`、`work_shift_plans`（版本）、`work_shift_defs`（每个班）、函数 `work_shift_at`、`orders.shift_day` 和 `orders.shift_def_id`。订单的班次由数据库触发器在建单时写入，所以顾客下单、代客下单、堂食、平台单都不用各自处理。
 - 班次的时间在库里存成“离班次日开始多少分钟”（`start_off`、`end_off`），班次日的开始存在版本上（`day_start_min`）。
 - 和方案不同或方案没写细的地方：
   - **关闭也存成一个版本**（`enabled = false`），从下一个班次日生效。这样关了以后再开，中间那段不会被补上班次。
@@ -324,4 +324,4 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
   - 打开页面默认是“正在进行的班次日”（早上第一个班开始前，仍是昨天那个班次日）。
   - 当班人数、当班员工、交班点钞在第三批。
 - 接口：`GET /merchant/branches/:bid/shift-report/day?day=`、`/shift-report/range?from=&to=`，都支持 `brand=` 和 `format=xlsx`。
-- 测试：`internal/app/shift_report_test.go`（手算样例 S20、和对账页一分不差），`internal/app/balance_check_test.go` 的 B-S9（储值），`internal/httpapi/work_shifts_test.go`（权限、导出），`e2e/workshifts.cjs`（浏览器）。
+- 测试：`internal/app/shift_report_test.go`（手算样例 S21、和对账页一分不差），`internal/app/balance_check_test.go` 的 B-S9（储值），`internal/httpapi/work_shifts_test.go`（权限、导出），`e2e/workshifts.cjs`（浏览器）。

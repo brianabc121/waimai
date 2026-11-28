@@ -31,6 +31,10 @@ type promoRule struct {
 	// is at most Value of an item on one order, "day" at most Value per
 	// customer per day. A limit takes no money off and is never priced.
 	limit string
+	// gift marks buy-one-get-another (gifts.go): each one bought of a chosen
+	// item comes with Value of the promotion's gift item, as a free line of
+	// its own. Like a limit it takes no money off and is never priced.
+	gift bool
 	// check checks the merchant's settings and clears what does not apply.
 	check func(in *PromotionInput) error
 }
@@ -123,6 +127,7 @@ var promoRules = map[string]promoRule{
 	},
 	KindLimitOrder: {limit: "order", check: checkLimit},
 	KindLimitDay:   {limit: "day", check: checkLimit},
+	KindGift:       {gift: true, check: checkGift},
 }
 
 // checkDishes checks a dish promotion's dishes. It counts on what the dishes

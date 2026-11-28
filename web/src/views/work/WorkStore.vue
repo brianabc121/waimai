@@ -158,7 +158,7 @@ const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`)
             <input type="checkbox" :checked="pk.ticked.has(it.id)" @change="tick(it)" />
             <span><span v-if="packOrder.items.some(x => x.basket > 1)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
               <span v-if="it.options.length" class="small muted"><br />{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</span>
-              <template v-if="it.note || it.note_tags?.length"><br /><KitchenNote :it="it" inline /></template></span>
+              <template v-if="it.note || it.note_tags?.length || it.gift"><br /><KitchenNote :it="it" inline /></template></span>
           </label>
           <div class="row between"><span>{{ t('bags') }}</span>
             <span class="stepper"><button @click="pk.bags = Math.max(1, pk.bags - 1)">−</button><b>{{ pk.bags }}</b><button class="fill" @click="pk.bags++">+</button></span></div>

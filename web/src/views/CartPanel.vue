@@ -8,6 +8,7 @@ import type { Item, Storefront } from '../types'
 import { cartTags } from '../notes'
 import { fromCart } from '../extras'
 import LineExtras from './LineExtras.vue'
+import { giftsOf } from '../gifts'
 
 const props = defineProps<{ store: Storefront; items: Map<number, Item>; currency: string; orderable: (it: Item) => boolean }>()
 const emit = defineEmits<{ empty: [] }>()
@@ -65,6 +66,8 @@ function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
         <div class="grow">
           <div class="nm">{{ name(l) }}</div>
           <LineExtras v-bind="extras(l)" :flavors="cartTags(items.get(l.item_id), l.note_tags)" :note="l.note?.trim() ?? ''" :cur="currency" tid="cart" />
+          <div v-if="!bad(l)" v-for="g in giftsOf(store.item_gifts, items, l.item_id, orderable)" :key="g.item.id" class="cgift" data-testid="cart-gift">
+            <span class="gift-tag">{{ t('gf.tag') }}</span>{{ mn(g.item) }} ×{{ g.qty * l.qty }}</div>
           <div v-if="bad(l)" class="small" style="color:var(--bad)">{{ t('unavailable') }}</div>
           <div v-else class="pr">{{ money(linePrice(l, items)!, currency) }}</div>
         </div>
@@ -102,6 +105,7 @@ function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
 .none { text-align: center; padding: 28px 0; margin: 0; }
 .cline { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid #f1ebe2; }
 .cline:last-child { border-bottom: 0; }
+.cgift { margin-top: 4px; font-size: 12.5px; color: var(--red-deep, #8f251b); }
 .cline img, .cline .ph { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; flex: none; }
 .cline > .grow { min-width: 0; }
 .ph { display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-dark); font-size: 22px; font-weight: 700; }

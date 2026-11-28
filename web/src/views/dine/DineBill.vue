@@ -185,7 +185,7 @@ const done = ref(false)
           <template v-for="it in r.items" :key="it.id">
             <button class="bi" :class="{ on: sel === it.id, void: it.prep_status === 'cancelled' }" :disabled="it.prep_status === 'cancelled' || bill.status !== 'open'"
               data-testid="dd-bill-item" @click="sel = sel === it.id ? null : it.id">
-              <span class="nm">{{ it.name }}<small v-if="it.prep_status === 'cancelled' && voidsOf(bill.order, it).length" data-testid="dd-void-note">{{ voidsOf(bill.order, it).map(v => voidNote(v)).join(' / ') }}</small>
+              <span class="nm"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ it.name }}<small v-if="it.prep_status === 'cancelled' && voidsOf(bill.order, it).length" data-testid="dd-void-note">{{ voidsOf(bill.order, it).map(v => voidNote(v)).join(' / ') }}</small>
                 <small v-else-if="it.prep_status === 'cancelled' && it.void_reason">{{ t('dd.voided', { r: it.void_reason }) }}</small>
                 <small v-else-if="detail(it)">{{ detail(it) }}</small></span>
               <span class="q">×{{ it.qty }}</span>

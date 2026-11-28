@@ -18,6 +18,11 @@ type OrderItem struct {
 	NameEn string `json:"name_en"`
 	// BaseName is the store's name of a dish the brand sold under its own.
 	BaseName string `json:"base_name,omitempty"`
+	// Gift marks a line given away with another (gifts.go): free. GiftFor is
+	// the line that earned it, GiftValue what one of it sells for.
+	Gift      bool   `json:"gift,omitempty"`
+	GiftFor   *int64 `json:"gift_for,omitempty"`
+	GiftValue int64  `json:"gift_value,omitempty"`
 	// NameTr is the name in the language the customer ordered in, when it differs.
 	NameTr    string       `json:"name_tr,omitempty"`
 	UnitPrice int64        `json:"unit_price"`
@@ -372,7 +377,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			ELSE GREATEST(o.accepted_at, o.release_at) END,
 		i.prep_started_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.prep_started_by), ''),
 		i.ready_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.ready_by), ''),
-		i.discount_share, i.service_share, i.tax_share, i.base_name
+		i.discount_share, i.service_share, i.tax_share, i.base_name, i.is_gift, i.gift_for, i.gift_value
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -387,7 +392,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.BatchSeq, &it.BatchSource, &it.ServedAt, &it.VoidReason, &it.Basket, &it.NameTr, &tags,
 			&it.BatchAt, &it.RoundTags, &it.BatchBy, &it.RushAt,
 			&it.KitchenAt, &it.PrepStartedAt, &it.StartedBy, &it.ReadyAt, &it.ReadyBy,
-			&it.DiscountShare, &it.ServiceShare, &it.TaxShare, &it.BaseName); err != nil {
+			&it.DiscountShare, &it.ServiceShare, &it.TaxShare, &it.BaseName, &it.Gift, &it.GiftFor, &it.GiftValue); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -776,6 +781,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 				return wrap("insert order item", err)
 			}
 			lineIDs = append(lineIDs, lineID)
+		}
+		if err := markGifts(ctx, tx, cur.Lines, lineIDs); err != nil {
+			return err
 		}
 		if err := claimCoupons(ctx, tx, b, orderID, phone, cur, lineIDs); err != nil {
 			return err

@@ -17,7 +17,7 @@
 - 服务费、包装费、配送费、税（含税 / 不含税）
 - 改单：加单、退菜（顾客原因 / 店铺原因）、按菜退款、换桌、堂食加菜和结账
 - 对账、账单、金额流水、退款记录、币种
-- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`，以及 `web/src/dishPromo.ts`
+- `internal/pricing/`、`internal/app/money.go`、`rules.go`、`promos.go`、`coupons.go`、`checkout.go`、`addon.go`、`voids.go`、`dinein.go`、`quote.go`、`order.go`、`members.go`（代客下单）、`reconcile.go`、`bills.go`、`gifts.go`（买赠），以及 `web/src/dishPromo.ts`
 - 任何直接改 `orders` 金额列、`order_items` 分摊列、`order_discounts`、`order_refunds`、`order_money_events` 的迁移或 SQL
 
 拿不准算不算，就当算。
@@ -97,6 +97,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 | R1 | **重放**：只用订单自己存的东西（下单时的税率/服务费率/包装费/配送费快照、还在的菜、菜品活动的规则快照、活动和每张券当时减的钱、结账打折比例、抹零）重新交给引擎算一遍，结果满足 2.1 节全部规则 |
 | R2 | 重放出来的小计、服务费、税、总优惠、店铺/平台出资、结账打折、抹零、应付和库里存的**一分不差** |
 | R3 | 重放出来每道菜的优惠、服务费、税分摊和 `order_items` 里存的一分不差 |
+| D16 | **赠品是 0 元的行**（买赠，`internal/app/gifts.go`）：赠品行（`order_items.is_gift`）的单价、小计、分摊到的优惠、服务费、税全是 0，所以不进小计、不计入任何满减或券的门槛、不分摊优惠；订单上还在的赠品数量 ≤ 赚到它的那一行（`gift_for`）还在的数量 × 每件送几件（`gift_per`），那一行退掉多少，赠品跟着退多少；平台单没有赠品行。退赠品行不重新算钱（抹零也不动）；按商品退款不能退赠品，买的商品全部退完就算整单退完（连包装费、配送费一起退，同 D7）。样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder` |
 
 ### 2.2a 收款（编号 P；`prepaidDue`、`RiderDeliverPaid`、`handoff`、`SettleShort`、对账）
 
@@ -147,7 +148,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 |---|---|
 | SH1 | **不另算钱**：班次报表的收款、退款、钱箱、储值各块，就是对账页的查询（`App.reconcile`），只是把“门店的哪几天”换成“哪个班次日的哪个班”（`reconWin`）。时间归哪个班由数据库函数 `work_shift_at` 说了算，每个时刻只属于一个班次日里的一个班或“班次外” |
 | SH2 | **各班相加 = 全天**：一个班次日里，各班加上“班次外”的订单数、销售额、优惠、每种付款方式的收款、退款、净收款、钱箱应有、储值充值，相加都等于全天那一列（`shiftsAddUp` 验） |
-| SH3 | **和对账页对得上**：班次从 00:00 开始时班次日就是自然日，全天那一列和对账页同一天的收款合计、每种付款方式、钱箱、退款、储值、让利一分不差（`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` 验）；班次不从 00:00 开始时，连着的几个班次日和同一段时间的几个自然日是同一笔钱（样例 S20） |
+| SH3 | **和对账页对得上**：班次从 00:00 开始时班次日就是自然日，全天那一列和对账页同一天的收款合计、每种付款方式、钱箱、退款、储值、让利一分不差（`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` 验）；班次不从 00:00 开始时，连着的几个班次日和同一段时间的几个自然日是同一笔钱（样例 S21） |
 | SH4 | **销售按下单时间，收款按收到钱的时间**：销售额 = 这个班下的单（订单上记的班次，取消和拒单不算）的应付之和；收款按付款时间归班。所以同一个班的销售额和收款合计可以不一样 |
 
 ## 3. 必测场景清单
@@ -177,7 +178,8 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 19 | 店铺余额付款和退到店铺余额：下单用余额（结账页显示的金额变了要重新确认）→ 加单 → 退菜 → 结账打折（订单变小时先减还没收的现金，再把多出的余额退回）→ 取走（只用余额付清的单记“店铺余额”）→ 按菜退款两种去向（退钱时余额付的那份回余额；顾客同意后全部存入余额）→ 全部退完现金那份正好是向下取整的比例 → 取消单退回余额 → 两单同时抢同一笔余额只扣一次 → 重复提交退款只记一次 → 别的门店、别的币种看不到也用不了 → 冻结后不能用 → 限额（单笔要经理、每日要店主）和撤回（顾客已用掉就不能撤）→ 店员录入的单要短信验证码，A 品牌退进去、B 品牌用掉 → 改坏数据能被 W4、W7 抓到 | 样例 W-S1、W-S2、W-S3；`TestStoreCreditFlow`、`TestStoreCreditOrderShrinks`、`TestStoreCreditConcurrentSpend`、`TestStoreCreditLimitsAndRevoke`、`TestStoreCreditByCode`、`TestStoreCreditCheckCatchesTampering`、`TestWalletCheckOverAll`、`TestStoreCreditRoutes` |
 | 20 | 储值充值和消费（充值送）：充值（顾客出示充值码 / 店员按手机号发短信验证码）→ 首充限一次、档位关了不能充 → 用储值下单（先用退款余额，再按比例扣本金和赠送）→ 加单 → 退菜、结账打折让订单变小（先减没收的现金，再按这张单用掉的比例退回退款余额、本金、赠送）→ 取走 → 按菜退款两次退完（储值那份回储值，本金、赠送各自正好退回）→ 和现金混合付、取消单全退回 → 充值用过了不能撤销 → 退储值（顾客原因扣掉已用赠送 / 门店原因退全部本金，金额变了要重新确认）→ 多张单同时抢同一笔储值只扣一次 → 别的门店、别的币种看不到 → 国家关掉后不能再充 → 超过上限要经理授权 → 对账钱箱、储值卡片和账单列对上 → 改坏数据能被 W8、W11、W13 抓到 | 样例 SV-S1 到 SV-S7；`TestStoredTakeSamples`、`TestCreditGiveBackSamples`、`TestStoredRefundSplitSamples`、`TestCashoutPaySamples`、`TestStoredValueFlow`、`TestStoredValueCashout`、`TestStoredValueConcurrentSpend`、`TestStoredValueReconcile`、`TestStoredValueCheckCatchesTampering` |
 | 21 | 收款：预付单加菜只收差额（外卖骑手收、自取取餐时收、把加的菜退掉又是已付）；骑手少收的单在核款页“补收了 / 差额不收了”；现金按钱动的那天进对账；改了活动的旧单退款不变 | 样例 S15、S16、S17、S18；`TestPricingSampleS16_PrepaidOrderAddon`、`TestPricingSampleS17_ShortCollectionSettled`、`TestPricingSampleS18_RefundCashDay` |
-| 22 | 班次报表：跨班收款（一个班下单、下一个班付款）、跨午夜、班次日开始前的单算前一天、拒单、现金退款按退的时间归班；各班相加 = 全天；班次从 00:00 开始时全天 = 对账页；按品牌看不显示钱箱；储值充值、撤销、用储值付款 | 样例 S20；`TestPricingSampleS20_ShiftReport`、`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` |
+| 22 | 买赠（买商品送商品）：赠品 0 元、不计入满减门槛、不分摊优惠；买几件送几件；赠品卖完或下架照常下单不送；加单带赠品；退买的商品赠品跟着退；手动退赠品金额不变；按商品退款不退赠品；堂食、代客下单一样；限购只算买的不算送的 | 样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder` |
+| 23 | 班次报表：跨班收款（一个班下单、下一个班付款）、跨午夜、班次日开始前的单算前一天、拒单、现金退款按退的时间归班；各班相加 = 全天；班次从 00:00 开始时全天 = 对账页；按品牌看不显示钱箱；储值充值、撤销、用储值付款 | 样例 S21；`TestPricingSampleS21_ShiftReport`、`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` |
 
 ---
 
@@ -429,7 +431,25 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 
 商品限购（每单限购、每人每天限购，`internal/app/item_limits.go`）不是优惠：它只在报价、下单、加单、堂食点单时拦住超出的数量（错误码 `ITEM_LIMIT`），不进计价引擎，订单上不留任何记录，所以退货、退款、重放验算都不读它。场景测试里每一步（到上限的单、被拦下的加单、退一件后再加单）都 `checked`。平台订单不受本店限购管。
 
-### S20 班次报表：销售按下单时间，收款按收到钱的时间（真库测试 `TestPricingSampleS20_ShiftReport`，规则 SH1–SH4）
+### S20 买赠：买茶送水，赠品是 0 元的行（真库测试 `TestPricingSampleS20_BuyOneGetAnother`，规则 D16，brian 2026-11-28 定）
+
+门店同 S12：自取，税 12% 另加、服务费 5%、包装费 10.00；茶 69.00，水 30.00。活动：每买 1 杯茶送 1 瓶水；另有满 150 减 20。brian 定：买几件送几件；赠品卖完或下架时照常下单，只是不送。
+
+赠品不是优惠：订单里多一行水，单价 0、小计 0，标“赠送”，不出现在优惠明细里。
+
+| 步骤 | 商品小计 | 优惠 | 服务费 | 包装 | 税 | 应付 |
+|---|---|---|---|---|---|---|
+| 2 杯茶，送 2 瓶水（赠品原价 60.00 不算进小计，138.00 不到 150，没有满减） | 138.00 | 0 | 6.90 | 10.00 | 154.90 × 12% = 18.59 | **173.49** |
+| 2 杯茶 + 自己买 1 瓶水，送 2 瓶水（168.00 满 150 减 20） | 168.00 | −20.00 | 148.00 × 5% = 7.40 | 10.00 | 165.40 × 12% = 19.85 | **185.25** |
+| 第一张单退 1 杯茶（顾客原因），赠的水跟着退 1 瓶 | 69.00 | 0 | 3.45 | 10.00 | 82.45 × 12% = 9.89 | **92.34** |
+| 再加单 1 杯茶，又送 1 瓶水 | 138.00 | 0 | 6.90 | 10.00 | 18.59 | **173.49** |
+| 店员手动退掉 1 瓶赠的水 | 138.00 | 0 | 6.90 | 10.00 | 18.59 | **173.49**（不变） |
+| 取走后把 2 杯茶都退款 | | | | | | 退 **173.49**（买的都退完，全额退） |
+
+第二行的分摊：20.00 按 138 : 30 分给茶 16.43、买的水 3.57，赠的水 0；服务费茶 6.08、水 1.32；税茶 127.65 × 12% = 15.32、水 27.75 × 12% = 3.33、包装费 1.20。
+
+买赠不进计价引擎（引擎只看到一行 0 元的商品），引擎算法和 `web/src/dishPromo.ts` 都没改；验算器多了 D16。
+### S21 班次报表：销售按下单时间，收款按收到钱的时间（真库测试 `TestPricingSampleS21_ShiftReport`，规则 SH1–SH4）
 
 含税的店（服务费 5%、包装费 10.00），三个班：早班 08:00–17:00、中班 17:00–00:00、晚班 00:00–08:00。班次日 D 是 D 日 08:00 到次日 08:00。都是自取、付现金：
 

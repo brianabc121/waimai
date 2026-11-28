@@ -10,7 +10,7 @@ import (
 )
 
 // The shift report (docs/SHIFT_DESIGN.md §6, docs/PRICING_CHECK.md sample
-// S20): sales by the shift an order was placed in, takings by the shift the
+// S21): sales by the shift an order was placed in, takings by the shift the
 // money came in, and the rule that the shifts add up to the day.
 
 // shiftStory is five pickups of a tax-inclusive store (service 5%,
@@ -58,32 +58,32 @@ func newShiftStory(t *testing.T, shifts []app.WorkShiftEntry) *shiftStory {
 	// A: tea, placed 09:00 and paid 09:30
 	oa := finishPickup(t, pickup(s.tea), s.staff)
 	at(oa, s.day+" 09:00", s.day+" 09:30")
-	checked(t, "S20 A", oa.ID)
+	checked(t, "S21 A", oa.ID)
 	// B: chicken, placed 16:50 and paid 17:10: sold in one shift, paid in the next
 	ob := finishPickup(t, pickup(s.chicken, s.spiceMild), s.staff)
 	at(ob, s.day+" 16:50", s.day+" 17:10")
-	checked(t, "S20 B", ob.ID)
+	checked(t, "S21 B", ob.ID)
 	// C: water, placed 23:00 and paid 01:00 after midnight
 	oc := finishPickup(t, pickup(s.water), s.staff)
 	at(oc, s.day+" 23:00", s.next+" 01:00")
-	checked(t, "S20 C", oc.ID)
+	checked(t, "S21 C", oc.ID)
 	// D: tea, placed 02:00 after midnight and turned down
 	od := pickup(s.tea)
 	_, err = a.Reject(ctx, od.ID, 0, "sold out", s.staff)
 	noErr(t, err)
 	at(od, s.next+" 02:00", s.next+" 02:00")
-	checked(t, "S20 D", od.ID)
+	checked(t, "S21 D", od.ID)
 	// E: tea, placed 07:00 and paid 07:05
 	oe := finishPickup(t, pickup(s.tea), s.staff)
 	at(oe, s.day+" 07:00", s.day+" 07:05")
-	checked(t, "S20 E", oe.ID)
+	checked(t, "S21 E", oe.ID)
 	// 20.00 of A given back in cash at 18:00
 	rq, _, err := a.Refund(ctx, oa.ID, app.RefundInput{Lines: refundLines(itemByName(oa, "tea").ID, 1), Reason: "x",
 		Method: "cash", Amount: i64(2000)}, owner)
 	noErr(t, err)
 	tamper(t, `UPDATE order_refunds r SET created_at = $2::timestamp AT TIME ZONE b.timezone FROM branches b
 		WHERE b.id = r.branch_id AND r.id = $1`, rq.RefundID, s.day+" 18:00")
-	checked(t, "S20 A refunded", oa.ID)
+	checked(t, "S21 A refunded", oa.ID)
 	return s
 }
 
@@ -179,8 +179,8 @@ func wantShiftColumn(t *testing.T, c app.ShiftColumn, w shiftWant) {
 	}
 }
 
-// Sample S20: three shifts from 08:00, so the shift day is not the calendar day.
-func TestPricingSampleS20_ShiftReport(t *testing.T) {
+// Sample S21: three shifts from 08:00, so the shift day is not the calendar day.
+func TestPricingSampleS21_ShiftReport(t *testing.T) {
 	s := newShiftStory(t, threeShifts)
 	ctx, a := context.Background(), testApp
 	r, err := a.ShiftDay(ctx, s.branchID, nil, s.day)
