@@ -20,9 +20,9 @@ const (
 	KindLimitDay   = "dish_limit_day"
 
 	limitKindsSQL = "('dish_limit_order','dish_limit_day')"
-	// notLimitSQL keeps limits out of the promotions that are priced or
-	// advertised as offers.
-	notLimitSQL = "p.kind NOT IN " + limitKindsSQL
+	// notLimitSQL keeps limits and gifts (gifts.go) out of the promotions
+	// that are priced or advertised as offers.
+	notLimitSQL = "p.kind NOT IN " + unpricedKindsSQL
 
 	maxItemLimit = 99 // a line holds at most 99
 )
@@ -126,7 +126,7 @@ func checkItemLimits(ctx context.Context, q Querier, b *Branch, brandID int64, s
 	daily := false
 	for _, l := range lines {
 		lim := limits[l.ItemID]
-		if lim == nil {
+		if lim == nil || l.Gift { // a gift is not bought
 			continue
 		}
 		if _, seen := want[l.ItemID]; !seen {
@@ -181,7 +181,7 @@ func checkItemLimits(ctx context.Context, q Querier, b *Branch, brandID int64, s
 func boughtQty(ctx context.Context, q Querier, where string, items []int64, args ...any) (map[int64]int, error) {
 	rows, err := q.Query(ctx, `SELECT oi.item_id, sum(oi.qty)::int FROM order_items oi
 		JOIN orders o ON o.id = oi.order_id JOIN order_batches ob ON ob.id = oi.batch_id
-		WHERE oi.item_id = ANY($1) AND `+liveLineSQL+` AND `+where+` GROUP BY 1`, append([]any{items}, args...)...)
+		WHERE oi.item_id = ANY($1) AND NOT oi.is_gift AND `+liveLineSQL+` AND `+where+` GROUP BY 1`, append([]any{items}, args...)...)
 	if err != nil {
 		return nil, err
 	}

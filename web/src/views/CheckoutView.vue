@@ -199,12 +199,12 @@ const loaded = ref(false)
 // ---- what is shown ----
 const cur = computed(() => quote.value?.currency ?? store.value?.branch.currency)
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
-interface Shown extends Extras { item_id: number; name: string; flavors: string[]; note: string; qty: number; total: number | null; basket: number }
+interface Shown extends Extras { item_id: number; name: string; flavors: string[]; note: string; qty: number; total: number | null; basket: number; gift?: boolean }
 // The dishes as priced by the server; before there is a price (no address
 // yet), as the menu has them.
 const lines = computed<Shown[]>(() => {
   if (quote.value) return quote.value.lines.map(l => ({ item_id: l.item_id, name: mn(l), ...fromLineOptions(l.options, l.unit_price),
-    flavors: tagNames(l.note_tags, true), note: l.note?.trim() ?? '', qty: l.qty, total: l.line_total, basket: l.basket || 1 }))
+    flavors: tagNames(l.note_tags, true), note: l.note?.trim() ?? '', qty: l.qty, total: l.line_total, basket: l.basket || 1, gift: l.gift }))
   const sent = quoteItems()
   return cart.lines.map((l, i) => {
     const it = items.value.get(l.item_id), unit = linePrice(l, items.value)
@@ -386,7 +386,7 @@ async function submit() {
             <img v-if="image(l.item_id)" :src="image(l.item_id)" alt="" class="co-thumb" loading="lazy" />
             <span v-else class="co-thumb none">{{ l.name.slice(0, 1) }}</span>
             <div class="grow">
-              <div class="co-nrow"><span class="n clamp2">{{ l.name }}</span><b class="price" v-if="l.total != null">{{ money(l.total, cur) }}</b></div>
+              <div class="co-nrow"><span class="n clamp2"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ l.name }}</span><b class="price" v-if="l.total != null">{{ money(l.total, cur) }}</b></div>
               <LineExtras :specs="l.specs" :toppings="l.toppings" :base="l.base" :flavors="l.flavors" :note="l.note" :cur="cur ?? ''" tid="co" />
               <div class="qty">×{{ l.qty }}</div>
             </div>

@@ -198,18 +198,33 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S19 自取五瓶水，第五件原价", Input{Lines: []Line{{Key: "water", Amount: 15000}}, Fees: pickup, Adjustments: []Adjustment{
 			{Kind: "dish_second", Stage: StageItem, Amount: 3000, Lines: []string{"water"}}}},
 			want{goods: 3000, svc: 600, tax: 1632, total: 15232, disc: []int64{3000}, svcs: []int64{600}, taxs: []int64{1512}}},
-		// S20 (docs/MENU_IMAGE_IMPORT_DESIGN.md §11): a price list prints 牛肉面 小份 180 / 大份 240. The import
+		// S20: buy a tea, get a water free. The gift is a line of 0: it takes no
+		// discount, service charge or tax, and counts toward no threshold. Pickup.
+		// Two teas 138.00 and their two free waters: service 6.90, packaging 10.00,
+		// tax 154.90 × 12% = 18.59: 173.49. The teas' own tax leaves out the
+		// packaging's 1.20: 144.90 × 12% = 17.39.
+		{"S20 自取两杯茶，送两瓶水（赠品 0 元）", Input{Lines: []Line{{Key: "tea", Amount: 13800}, {Key: "gift", Amount: 0}}, Fees: pickup},
+			want{svc: 690, tax: 1859, total: 17349, disc: []int64{0, 0}, svcs: []int64{690, 0}, taxs: []int64{1739, 0}}},
+		// With a water bought as well (30.00) the dishes are 168.00 and reach
+		// "150 off 20": 148.00. The 20.00 is shared 138 : 30 = 16.43 and 3.57,
+		// nothing to the gift. Service 7.40 (6.08 and 1.32), tax 165.40 × 12% =
+		// 19.85 (tea 127.65 × 12% = 15.32, water 27.75 × 12% = 3.33, packaging 1.20): 185.25.
+		{"S20 两杯茶 + 买一瓶水 + 送两瓶水，满150减20", Input{Lines: []Line{{Key: "tea", Amount: 13800}, {Key: "water", Amount: 3000},
+			{Key: "gift", Amount: 0}}, Fees: pickup, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, svc: 740, tax: 1985, total: 18525, disc: []int64{1643, 357, 0}, svcs: []int64{608, 132, 0},
+				taxs: []int64{1532, 333, 0}}},
+		// S21 (docs/MENU_IMAGE_IMPORT_DESIGN.md §11): a price list prints 牛肉面 小份 180 / 大份 240. The import
 		// writes the item at 180.00 with a size group, 大份 +60.00. Pickup, two 大份: (180.00 + 60.00) × 2 = 480.00,
 		// service 24.00, packaging 10.00, tax 514.00 × 12% = 61.68: 575.68. The line's own tax: 504.00 × 12% = 60.48.
-		{"S20 图片导入的规格商品：大份两份", Input{Lines: []Line{{Key: "noodle", Amount: 48000}}, Fees: pickup},
+		{"S21 图片导入的规格商品：大份两份", Input{Lines: []Line{{Key: "noodle", Amount: 48000}}, Fees: pickup},
 			want{svc: 2400, tax: 6168, total: 57568, disc: []int64{0}, svcs: []int64{2400}, taxs: []int64{6048}}},
 		// A later import changes the price to 190.00; the size still adds 60.00. One 大份: 250.00,
 		// service 12.50, packaging 10.00, tax 272.50 × 12% = 32.70: 305.20. Line tax 262.50 × 12% = 31.50.
-		{"S20 再次导入改价 190 后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 25000}}, Fees: pickup},
+		{"S21 再次导入改价 190 后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 25000}}, Fees: pickup},
 			want{svc: 1250, tax: 3270, total: 30520, disc: []int64{0}, svcs: []int64{1250}, taxs: []int64{3150}}},
 		// The second import is taken back: 180.00 again. One 大份: 240.00, service 12.00, packaging 10.00,
 		// tax 262.00 × 12% = 31.44: 293.44. Line tax 252.00 × 12% = 30.24.
-		{"S20 撤销改价后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 24000}}, Fees: pickup},
+		{"S21 撤销改价后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 24000}}, Fees: pickup},
 			want{svc: 1200, tax: 3144, total: 29344, disc: []int64{0}, svcs: []int64{1200}, taxs: []int64{3024}}},
 	}
 	for _, c := range cases {

@@ -59,9 +59,13 @@ export interface LineNoteTag { id: number; group: string; name: string; group_tr
 export interface Category { id: number; name: string; name_en: string; sort: number; required?: boolean; items: Item[]; name_tr?: string }
 // How many of an item may be bought: on one order, by one customer in a day.
 export interface ItemLimit { item_id: number; per_order?: number; per_day?: number }
+// What buying an item comes with for free (买赠): qty of gift_item_id for each one bought.
+export interface ItemGift { item_id: number; gift_item_id: number; qty: number; promotion_id: number }
 export interface Promotion {
-  id: number; name: string; name_en: string; kind: 'amount_off' | 'percent_off' | 'free_delivery' | 'dish_percent' | 'dish_second' | 'dish_limit_order' | 'dish_limit_day'
+  id: number; name: string; name_en: string; kind: 'amount_off' | 'percent_off' | 'free_delivery' | 'dish_percent' | 'dish_second' | 'dish_limit_order' | 'dish_limit_day' | 'dish_gift'
   item_ids?: number[]
+  // a gift promotion: value of this item for each one bought of item_ids
+  gift_item_id?: number | null
   threshold: number; value: number; max_discount: number | null; applies_delivery: boolean; applies_pickup: boolean
   starts_at: string | null; ends_at: string | null; daily_start: string; daily_end: string
   total_quota: number | null; per_phone_limit: number | null; used_count: number; status: string; live_now: boolean
@@ -73,7 +77,7 @@ export interface Promotion {
 export interface Template { layout: 'list' | 'featured' | 'grid'; theme_color: string; logo_url: string; cover_url: string }
 export type Channel = 'delivery' | 'qr' | 'ipad'
 export interface ChannelTemplate { channel: Channel; published: Template; draft: Template | null; published_at: string | null }
-export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; slots: string[]; templates: Record<Channel, Template>
+export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; item_gifts?: ItemGift[]; dine_item_gifts?: ItemGift[]; slots: string[]; templates: Record<Channel, Template>
   sales: number; rating: ReviewSummary; media?: PromoMedia[]
   // some of the menu is shown machine translated
   machine_translated?: boolean }
@@ -105,6 +109,8 @@ export interface PayChoice { type: 'cash' | 'card' | 'online'; channel_id: numbe
 export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
+  // a line given free with another (买赠): the line that earned it, and what one of it sells for
+  gift?: boolean; gift_for?: number | null; gift_value?: number
   options: LineOption[]; note: string; needs_prep: boolean; prep_status: string
   note_tags?: LineNoteTag[]
   station_id: number | null; station_name: string
@@ -206,7 +212,9 @@ export interface RefundQuote { lines: RefundLine[]; dishes: number; suggested: n
   // and how the suggested (or given) amount splits between the money paid and the balance
   credit_paid?: number; can_credit?: boolean; cash_part?: number; credit_part?: number; stored_part?: number; refund_id?: number }
 export interface QuoteLine { item_id: number; name: string; name_en: string; name_tr?: string; unit_price: number; qty: number; line_total: number
-  options: LineOption[]; note: string; note_tags?: LineNoteTag[]; needs_prep?: boolean; basket?: number }
+  options: LineOption[]; note: string; note_tags?: LineNoteTag[]; needs_prep?: boolean; basket?: number
+  // a line given free with another (买赠); gift_value is what one of it sells for
+  gift?: boolean; gift_value?: number }
 export interface OrderBatch {
   seq: number; source: string; status: 'pending' | 'accepted' | 'rejected' | 'expired' | 'cancelled'; at: string; by?: string
   round_tags: string[]; total_before: number | null; total_after: number | null; reject_reason?: string; expires_at: string | null
@@ -239,7 +247,7 @@ export interface Quote { id: string; currency: string; service_type: string; zon
   store_credit?: number; credit?: number
   coupons: AppliedCoupon[]; coupon_choices: CouponChoice[]
   dish_discounts?: { promotion_id: number; name: string; name_en: string; kind: string; amount: number }[]
-  lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number }[] }
+  lines: { item_id: number; name: string; name_en: string; unit_price: number; qty: number; line_total: number; options: LineOption[]; note: string; note_tags?: LineNoteTag[]; basket?: number; gift?: boolean; gift_value?: number }[] }
 export interface ImportSpecGroup { name: string; min_select: number; max_select: number; options: { name: string; price_delta: number }[] }
 export interface ImportRow {
   line: number; category: string; name: string; name_en: string; description: string; price: number; station: string

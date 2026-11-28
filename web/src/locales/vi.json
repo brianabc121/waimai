@@ -4551,5 +4551,16 @@
  "bi.undo_orders": "Các đơn đã đặt không bị ảnh hưởng.",
  "bi.undone": "Lần nhập này đã được hoàn tác.",
  "bi.undo_counts": "Gỡ {r}, trả lại giá {p}, giữ nguyên {k}.",
- "bi.undo_kept": "Giữ nguyên: "
+ "bi.undo_kept": "Giữ nguyên: ",
+ "kind.dish_gift": "Mua tặng (mua sản phẩm tặng sản phẩm)",
+ "gf.tag": "Quà tặng",
+ "gf.with": "Mua là tặng {name} ×{n}",
+ "gf.rule": "Mua 1 tặng {name} ×{n}",
+ "gf.item": "Sản phẩm tặng",
+ "gf.choose": "Chọn quà tặng",
+ "gf.per": "Mua 1 tặng (số lượng)",
+ "gf.buy": "Tặng khi mua các sản phẩm này",
+ "gf.hint": "Mỗi 1 sản phẩm đã chọn được mua sẽ tự động kèm quà tặng ở trên, mua bao nhiêu tặng bấy nhiêu. Quà tặng không tính tiền và không tính vào mức chi tiêu tối thiểu; khi quà tặng hết hàng, đơn vẫn đặt bình thường nhưng không có quà. Khi trả sản phẩm đã mua, quà tặng cũng bị trả theo. Quà tặng không được là sản phẩm bắt buộc chọn tùy chọn.",
+ "gf.has_options": "Quà tặng không được là sản phẩm bắt buộc chọn tùy chọn, vui lòng chọn sản phẩm khác",
+ "gf.no_refund": "Quà tặng không tính tiền nên không cần hoàn tiền"
 }

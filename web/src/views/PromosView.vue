@@ -14,6 +14,7 @@ import '../checkout'
 import '../officeStrings'
 import LangsButton from './LangsButton.vue'
 import './langsStrings'
+import '../gifts'
 
 // Three tabs: delivery promotions, dine-in promotions (the two never mix,
 // docs/CHECKOUT_DISCOUNT_DESIGN.md §4) and coupons. The tab is kept in the address.
@@ -57,9 +58,9 @@ async function run(fn: () => Promise<unknown>) {
 // Dates use the browser's time zone, which is normally the store's.
 interface Form { id: number; scope: 'delivery' | 'dine_in'; name: string; name_en: string; kind: Promotion['kind']; threshold: number; value: number
   cap: number | ''; applies_delivery: boolean; applies_pickup: boolean; starts: string; ends: string
-  daily_start: string; daily_end: string; quota: number | ''; per_phone: number | ''; items: number[]; brands: number[] }
+  daily_start: string; daily_end: string; quota: number | ''; per_phone: number | ''; items: number[]; brands: number[]; gift: number | '' }
 const blank = (): Form => ({ id: 0, scope: scope.value, name: '', name_en: '', kind: props.items ? 'dish_second' : 'amount_off', threshold: 0, value: 0, cap: '', applies_delivery: true,
-  applies_pickup: true, starts: '', ends: '', daily_start: '00:00', daily_end: '00:00', quota: '', per_phone: '', items: [],
+  applies_pickup: true, starts: '', ends: '', daily_start: '00:00', daily_end: '00:00', quota: '', per_phone: '', items: [], gift: '',
   ...(props.items ? { value: 50 } : {}), brands: [brandPick.value || mainId()].filter(Boolean) })
 const form = reactive<{ open: boolean; f: Form }>({ open: false, f: blank() })
 
@@ -68,7 +69,11 @@ const form = reactive<{ open: boolean; f: Form }>({ open: false, f: blank() })
 const isDish = (k: string) => k === 'dish_percent' || k === 'dish_second'
 // Purchase limits on chosen items: how many on one order, or per customer per day.
 const isLimit = (k: string) => k === 'dish_limit_order' || k === 'dish_limit_day'
-const isItemKind = (k: string) => isDish(k) || isLimit(k)
+// Buy one, get another free: how many of which item come with each one bought.
+const isGift = (k: string) => k === 'dish_gift'
+// kinds whose value is a number of pieces, and that are no discount
+const isCount = (k: string) => isLimit(k) || isGift(k)
+const isItemKind = (k: string) => isDish(k) || isLimit(k) || isGift(k)
 const pctKind = (k: string) => k === 'percent_off' || isDish(k)
 const menu = ref<Category[]>([])
 const dishFilter = ref('')
@@ -80,7 +85,7 @@ watch(() => form.f.kind, (k, old) => {
   if (!form.open) return
   if (isItemKind(k)) void loadMenu()
   // a percentage makes no sense as a number of pieces, and the other way round
-  if (isLimit(k) !== isLimit(old)) form.f.value = isLimit(k) ? 2 : k === 'dish_second' ? 50 : 0
+  if (isCount(k) !== isCount(old) || isGift(k) !== isGift(old)) form.f.value = isGift(k) ? 1 : isLimit(k) ? 2 : k === 'dish_second' ? 50 : 0
 })
 const dishGroups = computed(() => {
   const q = dishFilter.value.trim().toLowerCase()
@@ -91,6 +96,7 @@ function toggleDish(id: number) {
   const i = form.f.items.indexOf(id)
   if (i >= 0) form.f.items.splice(i, 1); else form.f.items.push(id)
 }
+const itemName = (id?: number | null) => menu.value.flatMap(c => c.items).find(i => i.id === id)?.name ?? '—'
 const dishNames = (p: Promotion) => {
   const names = new Map(menu.value.flatMap(c => c.items.map(i => [i.id, i.name] as const)))
   const ids = p.item_ids ?? []
@@ -109,10 +115,10 @@ const num = (v: number | '') => (v === '' || v === null ? null : Number(v))
 
 function edit(p: Promotion | null) {
   form.f = p ? { id: p.id, scope: p.scope ?? 'delivery', name: p.name, name_en: p.name_en, kind: p.kind, threshold: toMajor(p.threshold),
-    value: pctKind(p.kind) ? p.value / 100 : isLimit(p.kind) ? p.value : toMajor(p.value), cap: p.max_discount === null ? '' : toMajor(p.max_discount),
+    value: pctKind(p.kind) ? p.value / 100 : isCount(p.kind) ? p.value : toMajor(p.value), cap: p.max_discount === null ? '' : toMajor(p.max_discount),
     applies_delivery: p.applies_delivery, applies_pickup: p.applies_pickup, starts: toLocal(p.starts_at), ends: toLocal(p.ends_at),
     daily_start: p.daily_start, daily_end: p.daily_end, quota: p.total_quota ?? '', per_phone: p.per_phone_limit ?? '', items: [...(p.item_ids ?? [])],
-    brands: [...(p.brand_ids ?? [])] } : blank()
+    brands: [...(p.brand_ids ?? [])], gift: p.gift_item_id ?? '' } : blank()
   error.value = ''
   form.open = true
   if (isItemKind(form.f.kind)) void loadMenu()
@@ -121,13 +127,13 @@ function edit(p: Promotion | null) {
 async function save() {
   const f = form.f
   const dineIn = f.scope === 'dine_in'
-  const body = { scope: f.scope, name: f.name, name_en: f.name_en, kind: f.kind, threshold: isLimit(f.kind) ? 0 : toMinor(f.threshold),
-    value: pctKind(f.kind) ? Math.round(Number(f.value) * 100) : isLimit(f.kind) ? Math.round(Number(f.value)) : f.kind === 'amount_off' ? toMinor(f.value) : 0,
+  const body = { scope: f.scope, name: f.name, name_en: f.name_en, kind: f.kind, threshold: isCount(f.kind) ? 0 : toMinor(f.threshold),
+    value: pctKind(f.kind) ? Math.round(Number(f.value) * 100) : isCount(f.kind) ? Math.round(Number(f.value)) : f.kind === 'amount_off' ? toMinor(f.value) : 0,
     max_discount: f.kind === 'percent_off' && num(f.cap) ? toMinor(f.cap as number) : null,
     applies_delivery: !dineIn && f.applies_delivery, applies_pickup: !dineIn && f.kind !== 'free_delivery' && f.applies_pickup,
     starts_at: toISO(f.starts), ends_at: toISO(f.ends), daily_start: f.daily_start || '00:00', daily_end: f.daily_end || '00:00',
     total_quota: isItemKind(f.kind) ? null : num(f.quota), per_phone_limit: dineIn || isItemKind(f.kind) ? null : num(f.per_phone),
-    item_ids: isItemKind(f.kind) ? f.items : [], brand_ids: f.brands }
+    item_ids: isItemKind(f.kind) ? f.items : [], brand_ids: f.brands, gift_item_id: isGift(f.kind) && f.gift !== '' ? Number(f.gift) : null }
   if (await run(() => f.id ? put(`/merchant/branches/${bid}/promotions/${f.id}`, body) : post(`/merchant/branches/${bid}/promotions`, body))) form.open = false
 }
 
@@ -198,11 +204,11 @@ async function runTrial() {
                 <tr v-for="p in picked" :key="p.id">
                   <td><b class="ox-strong">{{ p.name }}</b><div class="muted small">{{ p.name_en }}</div>
                     <div v-if="multiBrand()" class="row wrap" style="gap:4px;margin-top:2px" data-testid="promo-brands"><BrandTag v-for="b in brandsOf(p)" :key="b.id" :name="b.name" :color="b.color" /></div></td>
-                  <td><span class="ox-tag brand">{{ promoLabel(p, cur) }}</span>
+                  <td><span class="ox-tag brand" data-testid="promo-rule">{{ isGift(p.kind) ? t('gf.rule', { name: itemName(p.gift_item_id), n: p.value }) : promoLabel(p, cur) }}</span>
                     <div class="muted small" v-if="isItemKind(p.kind)" data-testid="promo-dishes">{{ dishNames(p) }}</div>
-                    <div class="muted small" v-if="!dine && !isLimit(p.kind)">{{ [p.applies_delivery && t('delivery'), p.applies_pickup && t('pickup')].filter(Boolean).join(' · ') }}</div></td>
+                    <div class="muted small" v-if="!dine && !isCount(p.kind)">{{ [p.applies_delivery && t('delivery'), p.applies_pickup && t('pickup')].filter(Boolean).join(' · ') }}</div></td>
                   <td class="small">{{ when(p) }}</td>
-                  <td class="num"><template v-if="!isLimit(p.kind)">{{ p.used_count }}</template><span v-else class="muted">—</span><span v-if="p.total_quota" class="muted"> / {{ p.total_quota }}</span>
+                  <td class="num"><template v-if="!isCount(p.kind)">{{ p.used_count }}</template><span v-else class="muted">—</span><span v-if="p.total_quota" class="muted"> / {{ p.total_quota }}</span>
                     <div class="muted small" v-if="p.per_phone_limit">{{ t('per_customer_n', { n: p.per_phone_limit }) }}</div></td>
                   <td><span class="tag ox-pill" :class="statusTag(p)">{{ statusText(p) }}</span></td>
                   <td class="right">
@@ -259,6 +265,7 @@ async function runTrial() {
             <label class="field"><span>{{ t('promo_kind') }}</span><select v-model="form.f.kind" data-testid="promo-kind">
               <template v-if="items">
                 <option value="dish_second">{{ t('kind.dish_second') }}</option>
+                <option value="dish_gift">{{ t('kind.dish_gift') }}</option>
                 <option value="dish_limit_order">{{ t('kind.dish_limit_order') }}</option>
                 <option value="dish_limit_day">{{ t('kind.dish_limit_day') }}</option>
                 <option value="dish_percent">{{ t('kind.dish_percent') }}</option>
@@ -269,6 +276,14 @@ async function runTrial() {
                 <option v-if="form.f.scope !== 'dine_in'" value="free_delivery">{{ t('kind.free_delivery') }}</option>
               </template></select></label>
             <label class="field" v-if="isLimit(form.f.kind)"><span>{{ t('promo.limit_n') }}</span><input type="number" min="1" max="99" step="1" v-model.number="form.f.value" required data-testid="limit-n" /></label>
+            <template v-else-if="isGift(form.f.kind)">
+              <label class="field"><span>{{ t('gf.per') }}</span><input type="number" min="1" max="9" step="1" v-model.number="form.f.value" required data-testid="gift-n" /></label>
+              <label class="field" style="grid-column:1 / -1"><span>{{ t('gf.item') }}</span><select v-model="form.f.gift" required data-testid="gift-item">
+                <option value="" disabled>{{ t('gf.choose') }}</option>
+                <optgroup v-for="c in menu" :key="c.id" :label="c.name">
+                  <option v-for="i in c.items" :key="i.id" :value="i.id">{{ i.code ? i.code + ' ' : '' }}{{ i.name }} · {{ money(i.price, cur) }}</option>
+                </optgroup></select></label>
+            </template>
             <label class="field" v-else><span>{{ t('promo_threshold') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="form.f.threshold" /></label>
             <label class="field" v-if="form.f.kind === 'amount_off'"><span>{{ t('promo_amount') }} ({{ cur }})</span><input type="number" min="0.01" step="0.01" v-model.number="form.f.value" required /></label>
             <label class="field" v-if="form.f.kind === 'percent_off'"><span>{{ t('promo_percent') }}</span><input type="number" min="1" max="99" step="0.5" v-model.number="form.f.value" required /></label>
@@ -278,7 +293,7 @@ async function runTrial() {
           </div>
           <p v-if="form.f.kind === 'dish_second'" class="muted small" data-testid="second-note">{{ t('ip.second_note') }}</p>
           <div v-if="isItemKind(form.f.kind)" class="stack dishpick" data-testid="dish-pick">
-            <div class="row between"><b>{{ t('promo.dishes') }}</b><span class="muted small">{{ t('promo.dishes_n', { n: form.f.items.length }) }}</span></div>
+            <div class="row between"><b>{{ isGift(form.f.kind) ? t('gf.buy') : t('promo.dishes') }}</b><span class="muted small">{{ t('promo.dishes_n', { n: form.f.items.length }) }}</span></div>
             <input v-model="dishFilter" :placeholder="t('promo.dish_search')" />
             <div class="dishlist">
               <template v-for="c in dishGroups" :key="c.id">
@@ -287,7 +302,7 @@ async function runTrial() {
                   <span v-if="i.code" class="muted">{{ i.code }}</span> {{ i.name }} <span class="muted small">{{ money(i.price, cur) }}</span></label>
               </template>
             </div>
-            <p class="muted small">{{ isLimit(form.f.kind) ? t('promo.limit_hint') : t('promo.dish_hint') }}</p>
+            <p class="muted small" data-testid="item-hint">{{ isGift(form.f.kind) ? t('gf.hint') : isLimit(form.f.kind) ? t('promo.limit_hint') : t('promo.dish_hint') }}</p>
           </div>
           <div v-if="multiBrand()" class="stack" style="gap:4px;margin:6px 0" data-testid="promo-f-brands">
             <b class="small">{{ t('br.promo_brands') }}</b>
@@ -296,7 +311,7 @@ async function runTrial() {
             </div>
             <span class="muted small">{{ t('br.promo_hint') }}</span>
           </div>
-          <div class="grid2" v-if="form.f.scope !== 'dine_in' && !isLimit(form.f.kind)">
+          <div class="grid2" v-if="form.f.scope !== 'dine_in' && !isCount(form.f.kind)">
             <label class="check"><input type="checkbox" v-model="form.f.applies_delivery" />{{ t('delivery') }}</label>
             <label class="check" v-if="form.f.kind !== 'free_delivery'"><input type="checkbox" v-model="form.f.applies_pickup" />{{ t('pickup') }}</label>
           </div>

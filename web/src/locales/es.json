@@ -4551,5 +4551,16 @@
  "bi.undo_orders": "Los pedidos ya hechos no se ven afectados.",
  "bi.undone": "Esta importación se deshizo.",
  "bi.undo_counts": "{r} quitados, {p} precios restablecidos, {k} conservados.",
- "bi.undo_kept": "Conservados: "
+ "bi.undo_kept": "Conservados: ",
+ "kind.dish_gift": "Regalo por compra (compra uno y llévate otro gratis)",
+ "gf.tag": "Regalo",
+ "gf.with": "Incluye {name} ×{n} de regalo",
+ "gf.rule": "Por cada 1 comprado: {name} ×{n} de regalo",
+ "gf.item": "Artículo de regalo",
+ "gf.choose": "Elige el regalo",
+ "gf.per": "Regalos por cada 1 comprado (uds.)",
+ "gf.buy": "Se regala al comprar estos artículos",
+ "gf.hint": "Cada unidad comprada de los artículos marcados incluye automáticamente el regalo de arriba, tantas veces como se compre. El regalo es gratis y no cuenta para el gasto mínimo; si está agotado, el pedido sigue con normalidad, sin él. Al quitar el artículo comprado se quita también su regalo. El regalo no puede ser un artículo con una opción obligatoria.",
+ "gf.has_options": "El regalo no puede ser un artículo con una opción obligatoria; elige otro",
+ "gf.no_refund": "El regalo fue gratis; no hay nada que reembolsar"
 }

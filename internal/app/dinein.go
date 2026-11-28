@@ -517,6 +517,20 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 				return err
 			}
 		}
+		// what the round comes with for free (gifts.go)
+		{
+			var brandID int64
+			if err := tx.QueryRow(ctx, `SELECT brand_id FROM orders WHERE id=$1`, s.OrderID).Scan(&brandID); err != nil {
+				return err
+			}
+			lang := ""
+			if source != "staff" {
+				lang = in.Lang
+			}
+			if lines, err = withGifts(ctx, tx, b, brandID, nil, "dine_in", lang, lines); err != nil {
+				return err
+			}
+		}
 		if in.ExpectedTotal != nil && *in.ExpectedTotal != subtotal {
 			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "prices changed, please check the amount again",
 				map[string]any{"total": subtotal})
@@ -538,19 +552,25 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 				return err
 			}
 		}
+		lineIDs := []int64{}
 		for _, l := range lines {
 			opts, _ := json.Marshal(l.Options)
 			status := "pending"
 			if !l.NeedsPrep {
 				status = "ready"
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
+			var lineID int64
+			if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 				unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, s.OrderID, b.ID, batchID, l.ItemID, l.Name,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, s.OrderID, b.ID, batchID, l.ItemID, l.Name,
 				l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note, l.NeedsPrep, status, l.NameTr,
-				noteTagsJSON(l.NoteTags)); err != nil {
+				noteTagsJSON(l.NoteTags)).Scan(&lineID); err != nil {
 				return wrap("insert batch item", err)
 			}
+			lineIDs = append(lineIDs, lineID)
+		}
+		if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
+			return err
 		}
 		// Dispatch this batch to the stations as configured right now.
 		if _, err := tx.Exec(ctx, `UPDATE order_items oi SET station_id = st.id, station_name = st.name

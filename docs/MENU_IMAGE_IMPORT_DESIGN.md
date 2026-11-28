@@ -442,7 +442,7 @@ Excel 导入这次不加撤销（Excel 导入会改很多字段，撤销规则�
 
 ## 15. 实现记录（2026-11-29）
 
-三批都已实现，代码位置：后端 `internal/app/imgimport*.go`、`internal/httpapi/imgimport.go`、迁移 `00092_menu_image_import.sql`；前端 `web/src/views/BulkImport.vue`、`ImageImport.vue`、文案 `web/src/bulkImport.ts`；浏览器测试 `e2e/imageimport.cjs`。
+三批都已实现，代码位置：后端 `internal/app/imgimport*.go`、`internal/httpapi/imgimport.go`、迁移 `00093_menu_image_import.sql`；前端 `web/src/views/BulkImport.vue`、`ImageImport.vue`、文案 `web/src/bulkImport.ts`；浏览器测试 `e2e/imageimport.cjs`。
 
 ### 15.1 和方案不一样的地方
 

@@ -61,7 +61,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <hr />
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>
-      <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
+      <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
       <small v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</small>
       <small v-if="it.note_tags?.length" class="nt" data-testid="ticket-notes">※ {{ it.note_tags.map(x => x.name).join(' ') }}</small>
       <small v-if="it.note" class="nt">{{ t('note') }}: {{ it.note }}</small>

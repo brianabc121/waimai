@@ -1,6 +1,7 @@
 // Thin fetch wrapper. Every write carries X-Requested-With (the API's CSRF check).
 import { extend, t } from './i18n'
 import { fixZawgyi, notice } from './zawgyi'
+import './gifts'
 
 extend({
   'lim.order': ['“{name}”每单限购 {n} 件', '"{name}": at most {n} per order'],
@@ -46,6 +47,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 // limitText is what a purchase limit that refused the order says (ITEM_LIMIT),
 // so that every page shows it without a case of its own.
 function limitText(e: { code?: string; details?: any }): string | undefined {
+  if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
+  if (e.code === 'GIFT_NO_REFUND') return t('gf.no_refund')
   if (e.code !== 'ITEM_LIMIT' || !e.details) return undefined
   const d = e.details
   return t(d.kind === 'day' ? 'lim.day' : 'lim.order', { name: d.name ?? '', n: d.limit ?? 0, left: d.left ?? 0 })

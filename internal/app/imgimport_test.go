@@ -499,11 +499,11 @@ func TestAdminImageImport(t *testing.T) {
 	}
 }
 
-// docs/PRICING_CHECK.md sample S20: an item with sizes written by a picture
+// docs/PRICING_CHECK.md sample S21: an item with sizes written by a picture
 // import is ordered; a later import changes its price; that import is taken
 // back. Orders keep the price they were placed at. Every number is worked out
 // by hand in the document.
-func TestPricingSampleS20_ImageImport(t *testing.T) {
+func TestPricingSampleS21_ImageImport(t *testing.T) {
 	s := newStore(t, false) // tax 12% on top, service 5%, packaging 10.00
 	ctx, a := context.Background(), testApp
 	useReader(t, &fakeReader{pages: map[string]*app.MenuReadResult{

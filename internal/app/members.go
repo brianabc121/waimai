@@ -643,6 +643,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			}
 			lineIDs = append(lineIDs, lineID)
 		}
+		if err := markGifts(ctx, tx, cur.Lines, lineIDs); err != nil {
+			return err
+		}
 		// the amounts with the discount at checkout, the promotion's row, each line's share
 		if err := saveMoney(ctx, tx, b, orderID, quotePriced(cur, lineIDs), false); err != nil {
 			return err
