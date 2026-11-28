@@ -212,6 +212,17 @@ func quoteAddon(ctx context.Context, q Querier, b *Branch, o *lockedOrder, in Ad
 			return nil, err
 		}
 	}
+	// what the added lines come with for free (gifts.go); a platform order's
+	// offers are the platform's
+	if pp == nil {
+		lang := ""
+		if customer {
+			lang = in.Lang
+		}
+		if lines, err = withGifts(ctx, q, b, brand.ID, brand, service, lang, lines); err != nil {
+			return nil, err
+		}
+	}
 	m, err := loadMoney(ctx, q, o.ID)
 	if err != nil {
 		return nil, err
@@ -248,6 +259,7 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 	}
 	accepted := o.Acceptance == "accepted"
 	var sub int64
+	lineIDs := []int64{}
 	for _, l := range lines {
 		sub += l.LineTotal
 		opts, _ := json.Marshal(l.Options)
@@ -255,13 +267,18 @@ func (a *App) applyAddon(ctx context.Context, tx pgx.Tx, b *Branch, o *lockedOrd
 		if accepted && !l.NeedsPrep {
 			status = "ready"
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
+		var lineID int64
+		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, basket_no, name_customer, note_tags, base_name)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, o.ID, b.ID, batchID, l.ItemID, l.Name,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, o.ID, b.ID, batchID, l.ItemID, l.Name,
 			l.NameEn, l.UnitPrice, l.Qty, l.LineTotal, opts, l.Note, l.NeedsPrep, status, max(1, l.Basket), l.NameTr,
-			noteTagsJSON(l.NoteTags), l.BaseName); err != nil {
+			noteTagsJSON(l.NoteTags), l.BaseName).Scan(&lineID); err != nil {
 			return Totals{}, wrap("insert add-on item", err)
 		}
+		lineIDs = append(lineIDs, lineID)
+	}
+	if err := markGifts(ctx, tx, lines, lineIDs); err != nil {
+		return Totals{}, err
 	}
 	if accepted {
 		// An accepted order's kitchen work exists already: send these too.

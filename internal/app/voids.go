@@ -80,6 +80,9 @@ type VoidInput struct {
 	ReasonKind string `json:"reason_kind"`
 	// ExpectedVersion is the order version the sheet was priced on; 0 skips the check.
 	ExpectedVersion int `json:"expected_version"`
+	// cascade marks the void of a gift that follows the void of the line
+	// that earned it (gifts.go): the customer and the rider were told once.
+	cascade bool
 }
 
 // VoidQuote is what a void would do, before it is done.
@@ -249,13 +252,13 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		status, name            string
 		menuItem, unit, batchID int64
 		lineQty                 int
-		needsPrep               bool
+		needsPrep, isGift       bool
 		served, started         *time.Time
 		stationID               *int64
 	)
 	if err := tx.QueryRow(ctx, `SELECT prep_status, name, item_id, qty, unit_price, batch_id, needs_prep, served_at,
-		prep_started_at, station_id FROM order_items WHERE id=$1 FOR UPDATE`, itemID).
-		Scan(&status, &name, &menuItem, &lineQty, &unit, &batchID, &needsPrep, &served, &started, &stationID); err != nil {
+		prep_started_at, station_id, is_gift FROM order_items WHERE id=$1 FOR UPDATE`, itemID).
+		Scan(&status, &name, &menuItem, &lineQty, &unit, &batchID, &needsPrep, &served, &started, &stationID, &isGift); err != nil {
 		return nil, err
 	}
 	b, err := readBranch(ctx, tx, o.BranchID)
@@ -272,10 +275,12 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	if qty == 0 || qty > lineQty {
 		qty = lineQty
 	}
-	if o.ServiceType != "dine_in" {
+	// what is bought, not what comes free with it: an order of gifts alone
+	// is not an order (the gifts go with the line that earned them)
+	if o.ServiceType != "dine_in" && !isGift {
 		var left int
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0) FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled'`,
-			o.ID).Scan(&left); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(qty), 0) FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled'
+			AND NOT is_gift`, o.ID).Scan(&left); err != nil {
 			return nil, err
 		}
 		if left-qty <= 0 {
@@ -326,10 +331,11 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	} else {
 		if err := tx.QueryRow(ctx, `INSERT INTO order_items (order_id, branch_id, batch_id, item_id, name, name_en,
 			unit_price, qty, line_total, options, note, needs_prep, prep_status, name_customer, note_tags,
-			station_id, station_name, served_at, void_reason, basket_no, prep_started_at, prep_started_by, ready_at, ready_by, base_name)
+			station_id, station_name, served_at, void_reason, basket_no, prep_started_at, prep_started_by, ready_at, ready_by, base_name,
+			is_gift, gift_promo_id, gift_for, gift_per, gift_value)
 			SELECT order_id, branch_id, batch_id, item_id, name, name_en, unit_price, $2::int, unit_price * $2::int, options, note,
 			needs_prep, 'cancelled', name_customer, note_tags, station_id, station_name, served_at, $3, basket_no,
-			prep_started_at, prep_started_by, ready_at, ready_by, base_name
+			prep_started_at, prep_started_by, ready_at, ready_by, base_name, is_gift, gift_promo_id, gift_for, gift_per, gift_value
 			FROM order_items WHERE id=$1 RETURNING id`, itemID, qty, reason).Scan(&voidedLine); err != nil {
 			return nil, wrap("split voided line", err)
 		}
@@ -348,29 +354,36 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	// The money: everything is priced again on what is left
 	// (docs/VOID_ITEM_DESIGN.md §6); a percentage off at checkout carries
 	// over, a round-off or a typed amount to pay is dropped.
-	if err := moneyEvent(ctx, tx, "void", itemID, actor); err != nil {
-		return nil, err
-	}
-	var after Totals
-	if o.ServiceType == "dine_in" {
+	// A gift was free: taking it off changes no amount, and nothing is
+	// priced again (a round-off given at checkout stays; D16).
+	after := before.Totals
+	switch {
+	case isGift:
+	case o.ServiceType == "dine_in":
+		if err := moneyEvent(ctx, tx, "void", itemID, actor); err != nil {
+			return nil, err
+		}
 		if after, err = repriceTable(ctx, tx, b, o.ID, in.ReasonKind == "store"); err != nil {
 			return nil, err
 		}
-	} else {
+	default:
+		if err := moneyEvent(ctx, tx, "void", itemID, actor); err != nil {
+			return nil, err
+		}
 		if after, err = a.repriceAfterVoid(ctx, tx, b, o, in.ReasonKind); err != nil {
 			return nil, err
 		}
-		if o.Acceptance == "accepted" {
-			// A packed order is checked again without the dish.
-			if o.Packing == "packed" {
-				if _, err := tx.Exec(ctx, `UPDATE orders SET packing_status='waiting_items', fulfillment_status='none'
-					WHERE id=$1`, o.ID); err != nil {
-					return nil, err
-				}
-			}
-			if err := recomputePacking(ctx, tx, o.ID); err != nil {
+	}
+	if o.ServiceType != "dine_in" && o.Acceptance == "accepted" {
+		// A packed order is checked again without the dish.
+		if o.Packing == "packed" {
+			if _, err := tx.Exec(ctx, `UPDATE orders SET packing_status='waiting_items', fulfillment_status='none'
+				WHERE id=$1`, o.ID); err != nil {
 				return nil, err
 			}
+		}
+		if err := recomputePacking(ctx, tx, o.ID); err != nil {
+			return nil, err
 		}
 	}
 	q.After = after
@@ -415,8 +428,21 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		"total_before": q.Before.Total, "total": after.Total}); err != nil {
 		return nil, err
 	}
+	// the gifts the voided portions had earned go with them
+	if !isGift {
+		over, err := giftExcess(ctx, tx, itemID, lineQty-qty)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range sortedKeys(over) {
+			if _, err := a.voidLine(ctx, tx, id, VoidInput{Qty: over[id], Reason: reason, ReasonKind: in.ReasonKind,
+				cascade: true}, actor, true, false); err != nil {
+				return nil, err
+			}
+		}
+	}
 	riders := []int64{}
-	if o.ServiceType != "dine_in" {
+	if o.ServiceType != "dine_in" && !in.cascade {
 		var riderID int64
 		err := tx.QueryRow(ctx, `SELECT rider_id FROM delivery_tasks WHERE order_id=$1 AND status='assigned'`, o.ID).Scan(&riderID)
 		if err == nil {
@@ -432,6 +458,16 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 		}
 	}
 	return q, notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID, RiderIDs: riders})
+}
+
+// sortedKeys are m's keys in ascending order.
+func sortedKeys(m map[int64]int) []int64 {
+	out := make([]int64, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 // voidPolicy is how a void or a refund of a delivery or pickup order
@@ -767,12 +803,17 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			var name string
 			var qty int
 			var unit int64
-			err := tx.QueryRow(ctx, `SELECT name, qty, unit_price FROM order_items WHERE id=$1 AND order_id=$2
-				AND prep_status <> 'cancelled'`, l.ItemID, o.ID).Scan(&name, &qty, &unit)
+			var gift bool
+			err := tx.QueryRow(ctx, `SELECT name, qty, unit_price, is_gift FROM order_items WHERE id=$1 AND order_id=$2
+				AND prep_status <> 'cancelled'`, l.ItemID, o.ID).Scan(&name, &qty, &unit, &gift)
 			if isNoRows(err) {
 				return ErrValidation("a dish is not on this order")
 			} else if err != nil {
 				return err
+			}
+			if gift {
+				// nothing was paid for it
+				return Err(http.StatusUnprocessableEntity, "GIFT_NO_REFUND", "a gift was free; there is nothing to refund for it")
 			}
 			if l.Qty > qty-refunded[l.ItemID] {
 				return ErrValidation("more portions than are left to refund")
@@ -1206,7 +1247,8 @@ func orderReceived(ctx context.Context, q Querier, orderID int64) (int64, error)
 }
 
 // refundEmptiesOrder says whether a refund of these lines leaves no portion
-// of any dish on the order unrefunded.
+// of any dish on the order unrefunded. Gifts were free and are never
+// refunded: an order whose bought dishes are all refunded is empty.
 func refundEmptiesOrder(ctx context.Context, tx pgx.Tx, orderID int64, refunded map[int64]int, lines []struct {
 	ItemID int64 `json:"item_id"`
 	Qty    int   `json:"qty"`
@@ -1215,7 +1257,7 @@ func refundEmptiesOrder(ctx context.Context, tx pgx.Tx, orderID int64, refunded 
 	for _, l := range lines {
 		now[l.ItemID] += l.Qty
 	}
-	rows, err := tx.Query(ctx, `SELECT id, qty FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled'`, orderID)
+	rows, err := tx.Query(ctx, `SELECT id, qty FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled' AND NOT is_gift`, orderID)
 	if err != nil {
 		return false, err
 	}

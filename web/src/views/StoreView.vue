@@ -15,6 +15,7 @@ import { termsAt, type DeliveryTerms } from '../addresses'
 import type { Item, Order, Promotion, Storefront } from '../types'
 import '../addon'
 import { dishPromoOf, dishSavings, isDishPromo } from '../dishPromo'
+import { giftsOf } from '../gifts'
 import CartPanel from './CartPanel.vue'
 import DishDetail from './DishDetail.vue'
 import MediaCarousel from './MediaCarousel.vue'
@@ -181,7 +182,7 @@ const dealOf = (it: Item) => {
   // on the dish itself "8折" says it all; "second one half price" stays whole
   const pct = p ? p.value / 100 : 0
   const deal = !p ? '' : p.kind === 'dish_percent' ? t('pr.percent_off', { pct, zhe: (100 - pct) / 10 }) : promoLabel({ ...p, threshold: 0 }, cur.value)
-  return [deal, ...limitOf(it)].filter(Boolean).join(' · ')
+  return [deal, ...giftsOf(store.value?.item_gifts, items.value, it.id, orderable).map(g => g.text), ...limitOf(it)].filter(Boolean).join(' · ')
 }
 // The offer the cart already earns, worked out as the server will at checkout:
 // the one that saves the most. The delivery fee is known only once there is an

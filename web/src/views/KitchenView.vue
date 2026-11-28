@@ -269,7 +269,7 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
               <input type="checkbox" :checked="check(o).ticked.has(it.id)" @change="tick(o, it)" />
               <span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>
                 <span class="small muted" v-if="it.options.length"><br />{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</span>
-                <template v-if="it.note || it.note_tags?.length"><br /><KitchenNote :it="it" inline /></template></span>
+                <template v-if="it.note || it.note_tags?.length || it.gift"><br /><KitchenNote :it="it" inline /></template></span>
             </label>
             <div class="row between"><span>{{ t('bags') }}</span>
               <span class="stepper"><button @click="check(o).bags = Math.max(1, check(o).bags - 1)">−</button><b>{{ check(o).bags }}</b><button class="fill" @click="check(o).bags++">+</button></span></div>

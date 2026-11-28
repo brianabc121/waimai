@@ -104,6 +104,15 @@ type QuoteLine struct {
 	// BaseName is the store's name of the dish when the brand sells it under
 	// another (docs/MULTI_BRAND_DESIGN.md §5): what the kitchen knows it by.
 	BaseName string `json:"base_name,omitempty"`
+	// Gift marks a line given away with another (gifts.go): free, added by
+	// the server. GiftFor is the line that earned it (its place in the
+	// lines, from 1), GiftPer how many come with one bought, GiftValue what
+	// one of it sells for.
+	Gift        bool  `json:"gift,omitempty"`
+	GiftPromoID int64 `json:"gift_promo_id,omitempty"`
+	GiftFor     int   `json:"gift_for,omitempty"`
+	GiftPer     int   `json:"gift_per,omitempty"`
+	GiftValue   int64 `json:"gift_value,omitempty"`
 }
 
 type Quote struct {
@@ -261,6 +270,13 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	if err := checkItemLimits(ctx, q, b, brand.ID, in.ServiceType, phone, 0, lines); err != nil {
 		return nil, err
 	}
+	// what the lines come with for free: lines of their own at 0, after the
+	// minimum, the required categories and the limits were checked on what
+	// is bought
+	if lines, err = withGifts(ctx, q, b, brand.ID, brand, in.ServiceType, in.Lang, lines); err != nil {
+		return nil, err
+	}
+	quote.Lines = lines
 	promos, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND "+notLimitSQL+" AND p.scope='delivery' AND "+brandPromoSQL(brand.ID), phone)
 	if err != nil {
 		return nil, err
@@ -558,7 +574,8 @@ func sameQuote(old, cur *Quote) bool {
 	}
 	for i := range old.Lines {
 		if old.Lines[i].UnitPrice != cur.Lines[i].UnitPrice || old.Lines[i].Qty != cur.Lines[i].Qty ||
-			old.Lines[i].ItemID != cur.Lines[i].ItemID || old.Lines[i].Basket != cur.Lines[i].Basket {
+			old.Lines[i].ItemID != cur.Lines[i].ItemID || old.Lines[i].Basket != cur.Lines[i].Basket ||
+			old.Lines[i].Gift != cur.Lines[i].Gift {
 			return false
 		}
 	}

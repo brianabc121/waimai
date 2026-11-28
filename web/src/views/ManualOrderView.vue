@@ -542,6 +542,9 @@ async function requoteAddon(seq: number) {
   }
 }
 const totals = computed(() => quote.value?.totals ?? null)
+// what the lines come with for free (买赠), as the server priced them
+const giftRows = computed(() => ((appendId ? aq.value?.lines : quote.value?.lines) ?? []).filter(l => l.gift))
+const giftMark = (on?: boolean) => on ? `【${t('gf.tag')}】` : ''
 const total = computed(() => totals.value?.total ?? (lines.value.length ? subtotal.value + (store.value?.branch.packaging_fee ?? 0) : 0))
 const extra = computed(() => aq.value?.extra ?? subtotal.value)
 const promo = computed(() => {
@@ -580,10 +583,11 @@ function message(o?: Order, token?: string): string {
   const name = brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
   const out: string[] = []
   if (o) out.push(t('vo.msg.head', { store: name, no: o.public_no }))
-  const rows = o ? o.items.map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: i.name, qty: i.qty, sum: i.line_total,
+  const rows = o ? o.items.filter(i => i.prep_status !== 'cancelled' || !i.gift).map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: giftMark(i.gift) + i.name, qty: i.qty, sum: i.line_total,
     opts: [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name)], note: i.note }))
     : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: unit(l) * l.qty,
       opts: [...optionsOf(l).filter(x => x.n).map(x => x.n > 1 ? `${x.o.name} ×${x.n}` : x.o.name), ...noteTagsOf(l)], note: l.note }))
+      .concat(giftRows.value.map(g => ({ code: items.value.find(x => x.id === g.item_id)?.code ?? '', name: giftMark(true) + g.name, qty: g.qty, sum: 0, opts: [], note: '' })))
   for (const r of rows) {
     const extra = [...r.opts, r.note].filter(Boolean).join('，')
     out.push(`${r.code ? r.code + ' ' : ''}${r.name}${extra ? `（${extra}）` : ''} ×${r.qty}　${m(r.sum)}`)
@@ -666,7 +670,7 @@ function addonMessage(o: Order, seq: number, token: string): string {
   for (const i of o.items.filter(i => i.batch_seq === seq)) {
     const code = items.value.find(x => x.id === i.item_id)?.code ?? ''
     const extra = [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name), i.note].filter(Boolean).join(' ')
-    out.push(`${code ? code + ' ' : ''}${i.name} ×${i.qty}${extra ? `（${extra}）` : ''} ${m(i.line_total)}`)
+    out.push(`${code ? code + ' ' : ''}${giftMark(i.gift)}${i.name} ×${i.qty}${extra ? `（${extra}）` : ''} ${m(i.line_total)}`)
   }
   if (aq.value?.promo_up && o.totals.promotion_name) out.push(t('ao.m.promo_up', { s: pick(o.totals.promotion_name, o.totals.promotion_name_en) }))
   out.push(t(o.service_type === 'pickup' ? 'ao.msg.total_p' : 'ao.msg.total_d', { s: m(o.totals.total), o: m(b?.total_before ?? o.totals.total) }))
@@ -731,7 +735,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                 <template v-if="g.batch?.round_tags?.length"> · {{ g.batch.round_tags.join(' · ') }}</template></div>
               <div v-for="it in g.items" :key="it.id" class="tr lock" data-testid="ao-orig">
                 <span class="no"></span>
-                <span class="name"><span v-if="items.find(x => x.id === it.item_id)?.code" class="code">{{ items.find(x => x.id === it.item_id)?.code }}</span><b>{{ pick(it.name, it.name_en) }}</b>
+                <span class="name"><span v-if="items.find(x => x.id === it.item_id)?.code" class="code">{{ items.find(x => x.id === it.item_id)?.code }}</span><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span><b>{{ pick(it.name, it.name_en) }}</b>
                   <span v-if="it.options.length" class="spec">{{ it.options.map(o => pick(o.name, o.name_en)).join('、') }}</span></span>
                 <span class="c">{{ it.qty }}</span><span class="r">{{ m(it.unit_price) }}</span><span class="r b">{{ m(it.line_total) }}</span>
                 <span class="muted small">{{ [...(it.note_tags ?? []).map(x => x.name), it.note].filter(Boolean).join(' · ') }}</span><span></span>
@@ -772,6 +776,12 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
               </div>
             </div>
           </template>
+          <div v-for="(g, gi) in giftRows" :key="'g' + gi" class="tr lock" data-testid="mo-gift">
+            <span class="no"></span>
+            <span class="name"><span class="gift-tag">{{ t('gf.tag') }}</span><span v-if="items.find(x => x.id === g.item_id)?.code" class="code">{{ items.find(x => x.id === g.item_id)?.code }}</span><b>{{ pick(g.name, g.name_en) }}</b></span>
+            <span class="c">{{ g.qty }}</span><span class="r">{{ m(0) }}</span><span class="r b">{{ m(0) }}</span>
+            <span></span><span></span>
+          </div>
         </div>
         <div class="foot">
           <div v-if="appendId" class="tot ao-tot" data-testid="ao-bar">

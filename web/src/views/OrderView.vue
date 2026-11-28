@@ -260,7 +260,7 @@ async function copyNo() {
           <section v-if="waitingAdd" class="od-card od-addwait" data-testid="addon-waiting">
             <div class="od-head"><h2>{{ batchTitle(waitingAdd.seq) }} · {{ t('ao.st.pending') }}</h2>
               <button class="btn small" data-testid="addon-withdraw" @click="withdraw">{{ t('ao.c.withdraw') }}</button></div>
-            <div v-for="(l, i) in waitingAdd.lines" :key="i" class="od-line"><span>{{ mn(l) }} ×{{ l.qty }}</span><span>{{ money(l.line_total, order.currency) }}</span></div>
+            <div v-for="(l, i) in waitingAdd.lines" :key="i" class="od-line"><span><span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }} ×{{ l.qty }}</span><span>{{ money(l.line_total, order.currency) }}</span></div>
             <p class="muted small">{{ money(waitingAdd.total_before ?? 0, order.currency) }} → <b>{{ money(waitingAdd.total_after ?? 0, order.currency) }}</b> ·
               {{ t('ao.c.wait_note', { n: addMins }) }}</p>
           </section>
@@ -323,7 +323,7 @@ async function copyNo() {
               <div class="od-item" :class="{ voided: it.prep_status === 'cancelled' }">
                 <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">{{ mn(it).slice(0, 1) }}</span>
                 <div class="grow">
-                  <div class="od-nrow"><span class="od-iname">{{ mn(it) }}</span><span class="price">{{ money(it.line_total, order.currency) }}</span></div>
+                  <div class="od-nrow"><span class="od-iname"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(it) }}</span><span class="price">{{ money(it.line_total, order.currency) }}</span></div>
                   <LineExtras v-bind="fromLineOptions(it.options, it.unit_price)" :flavors="tagNames(it.note_tags, true)" :note="it.note?.trim() ?? ''" :cur="order.currency" tid="od" />
                   <div v-if="it.prep_status === 'cancelled'" class="voidtag" data-testid="od-voided">{{ t('vd.c.struck') }}<template v-if="it.void_reason"> · {{ it.void_reason }}</template></div>
                   <div class="qty">×{{ it.qty }}</div>

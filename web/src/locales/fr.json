@@ -4388,5 +4388,16 @@
  "pr.limit_order": "{n} max. par commande",
  "pr.limit_day": "{n} max. par personne et par jour",
  "lim.order": "« {name} » : {n} au plus par commande",
- "lim.day": "« {name} » : {n} au plus par personne et par jour ; encore {left} aujourd'hui"
+ "lim.day": "« {name} » : {n} au plus par personne et par jour ; encore {left} aujourd'hui",
+ "kind.dish_gift": "Article offert (un acheté, un autre offert)",
+ "gf.tag": "Offert",
+ "gf.with": "{name} ×{n} offert à l’achat",
+ "gf.rule": "Pour 1 acheté : {name} ×{n} offert",
+ "gf.item": "Article offert",
+ "gf.choose": "Choisir l’article offert",
+ "gf.per": "Offerts pour 1 acheté (pièces)",
+ "gf.buy": "Offert à l’achat de ces articles",
+ "gf.hint": "Chaque article coché acheté donne automatiquement l’article offert ci-dessus, autant de fois qu’il est acheté. L’article offert est gratuit et ne compte pas dans le minimum d’achat ; s’il est épuisé, la commande se fait normalement, sans lui. Retirer l’article acheté retire aussi l’article offert. L’article offert ne peut pas avoir de choix obligatoire.",
+ "gf.has_options": "L’article offert ne peut pas avoir de choix obligatoire ; choisissez-en un autre",
+ "gf.no_refund": "L’article offert était gratuit ; rien à rembourser"
 }
