@@ -178,6 +178,17 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.parseMenuImport(ctx, p.ID)
+	case "menu_image_read":
+		a.freshSettings(ctx)
+		var p struct {
+			ID int64 `json:"id"`
+		}
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
+		defer cancel()
+		return a.readImportImage(ctx, p.ID)
 	case "translate_menu":
 		a.freshSettings(ctx)
 		var p translateJob

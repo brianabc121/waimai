@@ -515,6 +515,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 | 浏览器推送 | 点“生成一对新密钥”，再填联系方式 | 14.3 节 |
 | App 推送（Firebase） | Firebase 服务账号 JSON 文件的全部内容 | 15.1 节 |
 | 短信 | 短信通道，以及 Twilio 或自建网关的密钥 | 第 6 节 |
+| 图片识别导入 | 识别用的模型（不选时有 Anthropic 密钥就用 Claude Opus 5.5）、每店每天最多识别几张（默认 60）、Google Cloud Vision 密钥（价格二次核对，可不填） | Anthropic 密钥填在“商品翻译”一栏，两处共用；见下面“图片识别导入” |
 
 **怎么用**
 
@@ -522,6 +523,13 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - 保存前系统会检查这一栏能不能用，例如选了 Twilio 却没填 Token、Firebase 内容不是服务账号文件，会提示并且不保存，原来的设置不受影响。它不会联网验证密钥本身对不对，填完请按各节的“检查”实际试一次。
 - 保存后页面只显示密钥末尾 4 位，完整密钥不会再显示，也不会发回浏览器。要换密钥就直接粘贴新的；点“清除”则删掉后台保存的值。
 - 每次修改都记在“操作记录”里，只记改了哪一项和谁改的，不记密钥内容。
+
+**图片识别导入**
+
+- 商家在“商品 > 批量导入”上传价目表照片，系统用 Claude 认出商品、编号和价格（docs/MENU_IMAGE_IMPORT_DESIGN.md）。要用这个功能，只需要在“商品翻译”一栏填好 Anthropic API 密钥；没填时商家页面会显示“平台还没有开通图片识别”。对应的变量是 `MENU_VISION_MODEL`（`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`、`off`）、`MENU_VISION_DAILY_LIMIT`、`GOOGLE_VISION_API_KEY`。
+- **商家上传的图片会发给 Anthropic 识别**；填了 Google Vision 密钥时也会发给 Google 做价格核对。图片存在数据库里，导入结束 30 天后自动删除。费用由平台出，按 Opus 5.5 估算每张图大约 0.11 美元，这一栏会显示近 30 天识别了多少张、估算花了多少、哪些店用得最多。
+- 填好密钥后先点这一栏的“**用示例图片试一次**”：系统拿一张内置的三件商品的小图去识别，显示认出了什么、用了几秒、花了多少，用来确认密钥和模型可用。
+- 识别要有 worker 在跑（`EMBED_WORKER=true` 或单独的 worker 进程），每张图大约半分钟。
 
 **和 `.env` 的关系**
 

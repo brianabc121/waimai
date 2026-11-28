@@ -153,7 +153,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 3 | 指定菜品打折、第二份优惠（两件一组：第 2、4 件优惠，第 3、5 件原价）；菜品活动之后满减按折后金额算门槛；商品限购（每单、每人每天）只拦下单、不改金额，被拦下的加单不动订单 | 样例 S5、S19；`TestDishPromotions`、`TestDishPromotionAddon`、`TestPricingSampleS19_SecondHalfInPairs`、`TestItemLimitPerOrder`、`TestItemLimitPerDay`、`TestItemLimitDineIn` |
 | 4 | 店铺券（满减券、无门槛券、配送费券）、平台券，固定顺序叠加；平台券在税后 | 样例 S3；`TestCouponsStackInOrder`、`TestPricingCheckChain` |
 | 5 | 结账打折、抹零、改实收；打折只打菜品，抹零和改实收不影响税 | 样例 S3、S6；`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid` |
-| 6 | 规格加价、加料 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates` |
+| 6 | 规格加价、加料；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
 | 7 | 代客下单 | `TestStoreMembersAndStaffOrders`、`TestPricingFixStaffOrderPromotion` |
 | 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份 | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon` |
 | 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余 | `TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines` |
@@ -439,6 +439,20 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 第二行的分摊：20.00 按 138 : 30 分给茶 16.43、买的水 3.57，赠的水 0；服务费茶 6.08、水 1.32；税茶 127.65 × 12% = 15.32、水 27.75 × 12% = 3.33、包装费 1.20。
 
 买赠不进计价引擎（引擎只看到一行 0 元的商品），引擎算法和 `web/src/dishPromo.ts` 都没改；验算器多了 D16。
+
+### S21 图片识别导入的规格商品，再次导入改价，撤销（真库测试 `TestPricingSampleS21_ImageImport`，MENU_IMAGE_IMPORT_DESIGN.md 第 11 节）
+
+价目表上印“牛肉面 小份 180 / 大份 240”。导入写成：商品价 180.00（最低的那个），一个必选规格组，小份 +0、大份 +60.00（240 − 180）。门店同 S12：自取，税 12% 另加、服务费 5%、包装费 10.00。图片导入不进计价引擎，只写商品价和规格加价；下面三行验的是写进去的数被引擎照常用。
+
+| | 商品 | 服务费 | 包装 | 税 | 应付 |
+|---|---|---|---|---|---|
+| 大份 × 2 | (180.00 + 60.00) × 2 = 480.00 | 24.00 | 10.00 | 514.00 × 12% = 61.68 | **575.68** |
+| 再次导入把价格改成 190 后，大份 × 1 | 190.00 + 60.00 = 250.00 | 12.50 | 10.00 | 272.50 × 12% = 32.70 | **305.20** |
+| 撤销那次改价后，大份 × 1 | 180.00 + 60.00 = 240.00 | 12.00 | 10.00 | 262.00 × 12% = 31.44 | **293.44** |
+
+改价和撤销之后，前面已经下的单金额不变（订单存的是自己的快照），每一步都 `checked`。卖出过的商品撤销导入时不会被移除。
+
+价格文字怎么变成金额（`parseMenuPrice`，`TestParseMenuPrice` 里逐条手算）：₱95 → 95.00，180P → 180.00，1,200 → 1200.00，1.200,50 → 1200.50，12,50 → 12.50，12K → 12000.00；“时价”、“95-120”、“95/110”、两个数字、0、超过一千万的一律不认，这一行标成“需要补充”，由商家自己填，**程序不猜价格**。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

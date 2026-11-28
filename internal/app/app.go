@@ -69,6 +69,13 @@ type App struct {
 	Router Router
 	// Translator translates menus; nil when no service is set up.
 	Translator Translator
+	// MenuReader reads goods off a picture of a price list; PriceChecker
+	// is the optional second reading that prices are compared with.
+	MenuReader   MenuReader
+	PriceChecker PriceChecker
+	// ReadBackoff, when set, replaces the wait between two tries at reading
+	// one picture (tests).
+	ReadBackoff time.Duration
 	// IM is the chat server (OpenIM). Nil turns chat off.
 	IM IM
 	// chatKnown holds the chat accounts made since this process started (chat.go).

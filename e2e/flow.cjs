@@ -197,9 +197,11 @@ step('owner reconciled the cash')
 
 // ---- Excel import: download the template, upload it, review, confirm ----
 await owner.goto(BASE + '/merchant/menu'); await owner.waitForSelector('table.data')
+await owner.click('[data-testid=open-bulk]')
+await owner.waitForSelector('[data-testid=bulk-import]')
 const dl = owner.waitForEvent('download')
-await owner.click('button:has-text("导入 Excel")')
-await owner.click('a:has-text("下载模板")')
+await owner.click('[data-testid=open-import]')
+await owner.click('[data-testid=import-template]')
 const tpl = `${SHOTS}/menu-template.xlsx`
 await (await dl).saveAs(tpl)
 await owner.setInputFiles('[data-testid=import-file]', tpl)

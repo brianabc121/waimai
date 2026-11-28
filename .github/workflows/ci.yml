@@ -102,13 +102,15 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start the server
         run: |
-          STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub nohup ./bin/api > api.log 2>&1 &
+          STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub MENU_VISION_MODEL=stub nohup ./bin/api > api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf "$BASE_URL/api/v1/config" > /dev/null && exit 0; sleep 1; done
           cat api.log; exit 1
       - name: Delivery order, start to finish
         run: node -r ./e2e/patient-login.cjs e2e/flow.cjs
       - name: Order whose answer is lost
         run: node -r ./e2e/patient-login.cjs e2e/lostorder.cjs
+      - name: Import from pictures of a price list
+        run: node -r ./e2e/patient-login.cjs e2e/imageimport.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

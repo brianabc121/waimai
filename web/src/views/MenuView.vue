@@ -11,7 +11,8 @@ import { can, currentRole, session } from '../session'
 import type { Category, Item, Station } from '../types'
 import type { BranchPlatform } from '../platforms'
 import ItemForm from './ItemForm.vue'
-import MenuImportDialog from './MenuImportDialog.vue'
+import BulkImport from './BulkImport.vue'
+import '../bulkImport'
 import LangsButton from './LangsButton.vue'
 import './langsStrings'
 import './translateStrings'
@@ -31,8 +32,8 @@ const soldOut = computed(() => can('menu.soldout', 'menu.edit', 'kitchen'))
 const cats = ref<Category[]>([])
 const loaded = ref(false)
 const route = useRoute(), router = useRouter()
-type Tab = 'items' | 'notes' | 'toppings'
-const tab = computed<Tab>(() => route.query.tab === 'notes' ? 'notes' : route.query.tab === 'toppings' ? 'toppings' : 'items')
+type Tab = 'items' | 'notes' | 'toppings' | 'import'
+const tab = computed<Tab>(() => route.query.tab === 'notes' ? 'notes' : route.query.tab === 'toppings' ? 'toppings' : route.query.tab === 'import' ? 'import' : 'items')
 const setTab = (x: Tab) => router.replace({ query: { ...route.query, tab: x === 'items' ? undefined : x } })
 const toppingName = (id: number) => toppings.value.find(x => x.id === id)?.name ?? ''
 const toppings = ref<{ id: number; name: string }[]>([])
@@ -83,9 +84,6 @@ async function renameCategory(c: Category) {
 const setRequired = (c: Category) => run(() => put(`${base}/categories/${c.id}`,
   { name: c.name, name_en: c.name_en, sort: c.sort, required: !c.required }))
 
-
-// ---- Excel import (MenuImportDialog.vue) ----
-const importing = ref(false)
 
 // ---- item editor (ItemForm.vue) ----
 const form = reactive<{ open: boolean; item: Item | null; categoryId: number }>({ open: false, item: null, categoryId: 0 })
@@ -232,7 +230,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
         <div><h1>{{ t('mx.title') }}</h1><p class="mx-sub">{{ t('mx.sub') }}</p></div>
         <div class="mx-acts" v-if="manager">
           <template v-if="manager">
-            <button class="btn" data-testid="open-import" @click="importing = true">{{ t('import_excel') }}</button>
+            <button class="btn" data-testid="open-bulk" @click="setTab('import')">{{ t('bi.tab') }}</button>
             <button class="btn" @click="newCategory">{{ t('new_category') }}</button>
             <button class="btn primary" :disabled="cats.length === 0" @click="edit(null)">＋ {{ t('new_item') }}</button>
           </template>
@@ -242,11 +240,13 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
         <button :class="{ on: tab === 'items' }" data-testid="tab-items" @click="setTab('items')">{{ t('mx.tab_items') }} <span class="n">{{ allItems.length }}</span></button>
         <button :class="{ on: tab === 'notes' }" data-testid="tab-notes" @click="setTab('notes')">{{ t('nt.tab_templates') }}</button>
         <button :class="{ on: tab === 'toppings' }" data-testid="tab-toppings" @click="setTab('toppings')">{{ t('tp.tab') }}</button>
+        <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
 
       <NoteTemplates v-if="tab === 'notes'" :base="base" :cats="cats" :can-edit="manager" @changed="load(); loadTpls()" />
       <ToppingTemplates v-else-if="tab === 'toppings'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadToppings()" />
+      <BulkImport v-else-if="tab === 'import' && manager" :base="base" :cur="cur" :cats="cats.map(c => c.name)" :can-edit="manager" @changed="load" />
 
       <div v-else class="mx-body" data-testid="menu-items">
         <!-- the category rail -->
@@ -427,7 +427,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
       <button @click="act(() => stepCat(menuCat!, 1))">{{ t('mx.move_down') }}</button>
     </div>
 
-    <MenuImportDialog v-if="importing" :base="base" :cur="cur" @imported="load" @close="importing = false" />
+
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
       :platforms="platforms" :base="base" @saved="saved" @close="form.open = false" @manage-notes="form.open = false; setTab('notes')" @manage-toppings="form.open = false; setTab('toppings')" />
   </div>

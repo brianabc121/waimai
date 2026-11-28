@@ -213,6 +213,19 @@ func TestPricingCheckSamples(t *testing.T) {
 			{Key: "gift", Amount: 0}}, Fees: pickup, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 2000}}},
 			want{goods: 2000, svc: 740, tax: 1985, total: 18525, disc: []int64{1643, 357, 0}, svcs: []int64{608, 132, 0},
 				taxs: []int64{1532, 333, 0}}},
+		// S21 (docs/MENU_IMAGE_IMPORT_DESIGN.md §11): a price list prints 牛肉面 小份 180 / 大份 240. The import
+		// writes the item at 180.00 with a size group, 大份 +60.00. Pickup, two 大份: (180.00 + 60.00) × 2 = 480.00,
+		// service 24.00, packaging 10.00, tax 514.00 × 12% = 61.68: 575.68. The line's own tax: 504.00 × 12% = 60.48.
+		{"S21 图片导入的规格商品：大份两份", Input{Lines: []Line{{Key: "noodle", Amount: 48000}}, Fees: pickup},
+			want{svc: 2400, tax: 6168, total: 57568, disc: []int64{0}, svcs: []int64{2400}, taxs: []int64{6048}}},
+		// A later import changes the price to 190.00; the size still adds 60.00. One 大份: 250.00,
+		// service 12.50, packaging 10.00, tax 272.50 × 12% = 32.70: 305.20. Line tax 262.50 × 12% = 31.50.
+		{"S21 再次导入改价 190 后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 25000}}, Fees: pickup},
+			want{svc: 1250, tax: 3270, total: 30520, disc: []int64{0}, svcs: []int64{1250}, taxs: []int64{3150}}},
+		// The second import is taken back: 180.00 again. One 大份: 240.00, service 12.00, packaging 10.00,
+		// tax 262.00 × 12% = 31.44: 293.44. Line tax 252.00 × 12% = 30.24.
+		{"S21 撤销改价后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 24000}}, Fees: pickup},
+			want{svc: 1200, tax: 3144, total: 29344, disc: []int64{0}, svcs: []int64{1200}, taxs: []int64{3024}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
