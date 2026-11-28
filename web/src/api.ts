@@ -77,3 +77,16 @@ export async function upload<T = any>(path: string, file: Blob): Promise<T> {
 export function newKey(): string {
   return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)
 }
+
+// blob fetches a file that needs the session (a picture of an import) and
+// returns an object URL for it; the caller revokes it when done.
+export async function blob(path: string): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch('/api/v1' + path, { credentials: 'same-origin', headers: { 'X-Session': apiScope.admin ? 'admin' : 'staff' } })
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'network error')
+  }
+  if (!res.ok) throw new ApiError(res.status, 'UNKNOWN', res.statusText)
+  return URL.createObjectURL(await res.blob())
+}

@@ -187,7 +187,7 @@ func describeJob(j *JobRow, payload []byte, withMessage bool) {
 				j.Message = orderLinkRe.ReplaceAllString(p.Message, "/o/…")
 			}
 		}
-	case "menu_import":
+	case "menu_import", "menu_image_read":
 		var p struct {
 			ID int64 `json:"id"`
 		}

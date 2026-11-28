@@ -38,9 +38,18 @@ type Config struct {
 	TranslateProvider  string
 	AnthropicAPIKey    string
 	GoogleTranslateKey string
-	EmbedWorker        bool
-	StaticDir          string
-	PublicBaseURL      string // customer-facing origin, for order links in SMS
+	// Reading goods off pictures of a price list (docs/MENU_IMAGE_IMPORT_DESIGN.md
+	// §6). MenuVisionModel is claude-opus-5-5 (the default when an Anthropic
+	// key is set), claude-sonnet-5-5, claude-haiku-5-5, off, or stub (tests).
+	// MenuVisionDailyLimit is how many pictures one store may have read in 24
+	// hours (60 when empty). GoogleVisionKey, when set, has every price
+	// checked against a second, plain text reading of the picture.
+	MenuVisionModel      string
+	MenuVisionDailyLimit string
+	GoogleVisionKey      string
+	EmbedWorker          bool
+	StaticDir            string
+	PublicBaseURL        string // customer-facing origin, for order links in SMS
 	// StoreSiteDomain is the domain under which each store has its own page,
 	// <store_no>.<StoreSiteDomain> (docs/ORDER_TYPES_DESIGN.md §5).
 	StoreSiteDomain string
@@ -94,18 +103,21 @@ func envBool(key string, def bool) bool {
 
 func Load() Config {
 	c := Config{
-		Addr:               env("ADDR", ":8080"),
-		DatabaseURL:        env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
-		AppSecret:          env("APP_SECRET", "dev-secret-change-me"),
-		CookieSecure:       envBool("COOKIE_SECURE", false),
-		OTPDevEcho:         envBool("OTP_DEV_ECHO", false),
-		EmbedWorker:        envBool("EMBED_WORKER", false),
-		StaticDir:          env("STATIC_DIR", ""),
-		GoogleMapsKey:      env("GOOGLE_MAPS_API_KEY", ""),
-		GoogleRoutesKey:    env("GOOGLE_ROUTES_API_KEY", ""),
-		TranslateProvider:  env("TRANSLATE_PROVIDER", ""),
-		AnthropicAPIKey:    env("ANTHROPIC_API_KEY", ""),
-		GoogleTranslateKey: env("GOOGLE_TRANSLATE_API_KEY", ""),
+		Addr:                 env("ADDR", ":8080"),
+		DatabaseURL:          env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
+		AppSecret:            env("APP_SECRET", "dev-secret-change-me"),
+		CookieSecure:         envBool("COOKIE_SECURE", false),
+		OTPDevEcho:           envBool("OTP_DEV_ECHO", false),
+		EmbedWorker:          envBool("EMBED_WORKER", false),
+		StaticDir:            env("STATIC_DIR", ""),
+		GoogleMapsKey:        env("GOOGLE_MAPS_API_KEY", ""),
+		GoogleRoutesKey:      env("GOOGLE_ROUTES_API_KEY", ""),
+		TranslateProvider:    env("TRANSLATE_PROVIDER", ""),
+		AnthropicAPIKey:      env("ANTHROPIC_API_KEY", ""),
+		GoogleTranslateKey:   env("GOOGLE_TRANSLATE_API_KEY", ""),
+		MenuVisionModel:      env("MENU_VISION_MODEL", ""),
+		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
+		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
 
 		VAPIDPublicKey:    env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:   env("VAPID_PRIVATE_KEY", ""),

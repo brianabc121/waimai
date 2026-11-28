@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +52,9 @@ var settingDefs = []settingDef{
 	{"TRANSLATE_PROVIDER", "translate", false, func(c *config.Config) *string { return &c.TranslateProvider }},
 	{"ANTHROPIC_API_KEY", "translate", true, func(c *config.Config) *string { return &c.AnthropicAPIKey }},
 	{"GOOGLE_TRANSLATE_API_KEY", "translate", true, func(c *config.Config) *string { return &c.GoogleTranslateKey }},
+	{"MENU_VISION_MODEL", "vision", false, func(c *config.Config) *string { return &c.MenuVisionModel }},
+	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
+	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 }
 
@@ -113,6 +117,8 @@ type integrations struct {
 	router  Router
 	mapsOff bool
 	tr      Translator
+	reader  MenuReader
+	ocr     PriceChecker
 }
 
 func buildIntegrations(cfg config.Config) (*integrations, error) {
@@ -132,6 +138,8 @@ func buildIntegrations(cfg config.Config) (*integrations, error) {
 		in.sms = sender
 	}
 	in.tr = newTranslator(cfg)
+	in.reader = newMenuReader(cfg)
+	in.ocr = newPriceChecker(cfg)
 	if cfg.VAPIDPublicKey != "" && cfg.VAPIDPrivateKey != "" {
 		subject := cfg.VAPIDSubject
 		if subject == "" {
@@ -153,6 +161,7 @@ func (a *App) install(in *integrations, signature string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
+	a.MenuReader, a.PriceChecker = in.reader, in.ocr
 	a.effective, a.settingsSig = &in.cfg, signature
 }
 
@@ -181,6 +190,30 @@ func (a *App) translator() Translator {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.Translator
+}
+
+func (a *App) menuReader() MenuReader {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.MenuReader
+}
+
+func (a *App) priceChecker() PriceChecker {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.PriceChecker
+}
+
+// visionDailyLimit is how many pictures one store may have read in 24 hours.
+func (a *App) visionDailyLimit() int {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.effective != nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(a.effective.MenuVisionDailyLimit)); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultVisionDailyLimit
 }
 
 func (a *App) mapsOff() bool {
@@ -366,6 +399,8 @@ type SettingsView struct {
 		Translate string `json:"translate"`
 		// Site is the domain of the stores' own pages, "" when not set.
 		Site string `json:"site"`
+		// Vision is the model that reads pictures of price lists, "off" without one.
+		Vision string `json:"vision"`
 	} `json:"active"`
 	// WeakSecret: APP_SECRET is the development default, so the encryption
 	// protects nothing.
@@ -437,6 +472,10 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	if tr := newTranslator(cfg); tr != nil {
 		out.Active.Translate = tr.Name()
 	}
+	out.Active.Vision = "off"
+	if r := newMenuReader(cfg); r != nil {
+		out.Active.Vision = r.Name()
+	}
 	if out.Active.SMS == "" {
 		out.Active.SMS = "log"
 	}
@@ -473,6 +512,14 @@ func checkSetting(key, v string) error {
 	case "TRANSLATE_PROVIDER":
 		if !validTranslateProvider(v) {
 			return ErrValidation("TRANSLATE_PROVIDER must be claude-haiku-5-5, claude-sonnet-5-5, google or off")
+		}
+	case "MENU_VISION_MODEL":
+		if !validVisionModel(v) {
+			return ErrValidation("MENU_VISION_MODEL must be claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 or off")
+		}
+	case "MENU_VISION_DAILY_LIMIT":
+		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 10000 {
+			return ErrValidation("MENU_VISION_DAILY_LIMIT must be a number from 1 to 10000")
 		}
 	case "SMS_WEBHOOK_URL":
 		u, err := url.Parse(v)

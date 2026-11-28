@@ -185,7 +185,7 @@ const importCols = `id, filename, status, error, total_rows, valid_rows, error_r
 func (a *App) GetMenuImport(ctx context.Context, branchID, id int64) (*MenuImport, error) {
 	var m MenuImport
 	var rows []byte
-	err := a.DB.QueryRow(ctx, `SELECT `+importCols+`, rows FROM menu_imports WHERE id=$1 AND branch_id=$2`, id, branchID).
+	err := a.DB.QueryRow(ctx, `SELECT `+importCols+`, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel'`, id, branchID).
 		Scan(&m.ID, &m.Filename, &m.Status, &m.Error, &m.TotalRows, &m.ValidRows, &m.ErrorRows, &m.CreatedCount,
 			&m.UpdatedCount, &m.CreatedAt, &m.AppliedAt, &rows)
 	if isNoRows(err) {
@@ -209,7 +209,7 @@ func (a *App) GetMenuImport(ctx context.Context, branchID, id int64) (*MenuImpor
 
 // ListMenuImports returns the branch's recent imports without their rows.
 func (a *App) ListMenuImports(ctx context.Context, branchID int64) ([]MenuImport, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+importCols+` FROM menu_imports WHERE branch_id=$1 ORDER BY id DESC LIMIT 10`, branchID)
+	rows, err := a.DB.Query(ctx, `SELECT `+importCols+` FROM menu_imports WHERE branch_id=$1 AND kind='excel' ORDER BY id DESC LIMIT 10`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +735,7 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT status, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 FOR UPDATE`, id, branchID).
+		err := tx.QueryRow(ctx, `SELECT status, rows FROM menu_imports WHERE id=$1 AND branch_id=$2 AND kind='excel' FOR UPDATE`, id, branchID).
 			Scan(&status, &raw)
 		if isNoRows(err) {
 			return ErrNotFound

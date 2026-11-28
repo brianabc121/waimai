@@ -86,6 +86,9 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/branches/:bid/menu-imports", s.adminUploadMenuImport)
 	admin.GET("/branches/:bid/menu-imports/:id", s.adminGetMenuImport)
 	admin.POST("/branches/:bid/menu-imports/:id/apply", s.menuChanged, s.adminApplyMenuImport)
+	s.imageImportRoutes(admin, true)
+	admin.GET("/vision/usage", s.adminVisionUsage)
+	admin.POST("/vision/test", s.adminVisionTest)
 
 	admin.GET("/overview", s.adminOverview)
 	admin.GET("/metrics/api", s.adminAPIMetrics)

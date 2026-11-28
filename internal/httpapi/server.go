@@ -551,6 +551,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/branches/:bid/menu-imports/template", s.menuImportTemplate)
 	auth.GET("/merchant/branches/:bid/menu-imports/:id", s.getMenuImport)
 	auth.POST("/merchant/branches/:bid/menu-imports/:id/apply", s.menuChanged, s.applyMenuImport)
+	s.imageImportRoutes(auth.Group("/merchant"), false)
 	auth.GET("/merchant/branches/:bid/promotions", s.listPromotions)
 	auth.POST("/merchant/branches/:bid/promotions", s.menuChanged, s.savePromotion)
 	auth.PUT("/merchant/branches/:bid/promotions/:id", s.menuChanged, s.savePromotion)
