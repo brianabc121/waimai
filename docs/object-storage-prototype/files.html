@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对象存储和 CDN · 文件和清理（原型）</title><link rel="stylesheet" href="../admin-prototype/admin.css"><link rel="stylesheet" href="extra.css"></head>
+<body><div class="shell"><nav class="side"></nav><div class="main"><div class="top"></div><div class="page">
+<div class="tabs"><span>设置</span><span class="on">文件和清理</span><span>搬迁旧文件</span></div>
+<div class="grid4 stat">
+  <div class="card"><div class="muted small">在用的文件</div><div class="v">48,216</div><div class="small muted">共 9.4 GB</div></div>
+  <div class="card"><div class="muted small">等待确认（24 小时内）</div><div class="v">37</div><div class="small muted">传了一半或还没保存</div></div>
+  <div class="card"><div class="muted small">回收站（30 天内可恢复）</div><div class="v">1,204</div><div class="small muted">共 310 MB</div></div>
+  <div class="card"><div class="muted small">对不上的文件</div><div class="v" style="color:var(--bad)">2</div><div class="small muted">上次核对：今天 04:10</div></div>
+</div>
+<div class="grid2" style="align-items:start">
+<div class="card flush"><div class="head"><h2>按用途</h2></div>
+  <table class="data"><thead><tr><th>用途</th><th>桶</th><th class="right">文件数</th><th class="right">大小</th><th>保留</th></tr></thead><tbody>
+    <tr><td>商品图、店铺图、品牌图</td><td>公开</td><td class="right num">31,480</td><td class="right num">5.6 GB</td><td class="small muted">在用就一直留</td></tr>
+    <tr><td>宣传物料（图片、动图、视频）</td><td>公开</td><td class="right num">1,126</td><td class="right num">2.9 GB</td><td class="small muted">在用就一直留</td></tr>
+    <tr><td>商城横幅、付款方式图标</td><td>公开</td><td class="right num">42</td><td class="right num">18 MB</td><td class="small muted">在用就一直留</td></tr>
+    <tr><td>聊天和客服图片</td><td>私有</td><td class="right num">9,870</td><td class="right num">610 MB</td><td class="small muted">90 天</td></tr>
+    <tr><td>送达照片</td><td>私有</td><td class="right num">4,102</td><td class="right num">190 MB</td><td class="small muted">30 天</td></tr>
+    <tr><td>门口照片、顾客头像</td><td>私有</td><td class="right num">1,596</td><td class="right num">84 MB</td><td class="small muted">地址或账号删除后 30 天</td></tr>
+  </tbody></table></div>
+<div class="card flush"><div class="head"><h2>自动清理（最近 7 天）</h2><span class="tag ok">✓ 正常</span></div>
+  <table class="data"><thead><tr><th>情况</th><th>处理</th><th class="right">数量</th></tr></thead><tbody>
+    <tr><td>拿了上传链接但没有上传</td><td class="small muted">1 小时后作废</td><td class="right num">64</td></tr>
+    <tr><td>上传了但没有告诉服务器</td><td class="small muted">24 小时后删除</td><td class="right num">19</td></tr>
+    <tr><td>上传了但没有通过检查（类型、大小不符）</td><td class="small muted">立即删除</td><td class="right num">3</td></tr>
+    <tr><td>检查通过但 7 天内没有被任何商品、店铺用到</td><td class="small muted">移进回收站</td><td class="right num">212</td></tr>
+    <tr><td>换图或删除后不再使用的旧文件</td><td class="small muted">移进回收站</td><td class="right num">540</td></tr>
+    <tr><td>回收站满 30 天</td><td class="small muted">彻底删除</td><td class="right num">388</td></tr>
+  </tbody></table></div>
+</div>
+<div class="card flush"><div class="head"><h2>对不上的文件</h2><div class="row"><span class="small muted">每周核对一次桶里的文件和登记表，只报告，不自动删</span><a class="btn small">现在核对</a></div></div>
+  <table class="data"><thead><tr><th>文件</th><th>问题</th><th class="right">大小</th><th>时间</th><th></th></tr></thead><tbody>
+    <tr><td class="mono">item/1042/2026/11/9f3a…c1.jpg</td><td><span class="tag bad">登记了，桶里没有</span> <span class="small muted">商品“招牌奶茶”正在用</span></td><td class="right num">—</td><td class="num">11-27 16:02</td><td class="right"><a class="btn small">查看商品</a></td></tr>
+    <tr><td class="mono">media/88/2026/11/manual-test.mp4</td><td><span class="tag">桶里有，没有登记</span></td><td class="right num">12.4 MB</td><td class="num">11-21 09:30</td><td class="right"><a class="btn small">移进回收站</a></td></tr>
+  </tbody></table></div>
+<div class="card flush"><div class="head"><h2>回收站</h2><div class="row"><input placeholder="按店铺、文件名搜索" style="width:220px"></div></div>
+  <table class="data"><thead><tr><th>文件</th><th>店铺</th><th>原来用在</th><th>进回收站</th><th>彻底删除</th><th></th></tr></thead><tbody>
+    <tr><td><span class="thumb"></span> <span class="mono">item/1042/…/7b21…0e.jpg</span></td><td>阿香米线 · 马卡蒂店</td><td>商品图（换了新图）</td><td class="num">11-27 18:20</td><td class="num">12-27</td><td class="right"><a class="btn small">恢复</a></td></tr>
+    <tr><td><span class="thumb"></span> <span class="mono">brand/17/…/c4d0…a2.jpg</span></td><td>阿香米线</td><td>品牌封面（换了新图）</td><td class="num">11-26 11:05</td><td class="num">12-26</td><td class="right"><a class="btn small">恢复</a></td></tr>
+  </tbody></table></div>
+</div></div></div><script src="shell.js"></script></body></html>

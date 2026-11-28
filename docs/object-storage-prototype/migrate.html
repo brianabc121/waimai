@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对象存储和 CDN · 搬迁旧文件（原型）</title><link rel="stylesheet" href="../admin-prototype/admin.css"><link rel="stylesheet" href="extra.css"></head>
+<body><div class="shell"><nav class="side"></nav><div class="main"><div class="top"></div><div class="page">
+<div class="tabs"><span>设置</span><span>文件和清理</span><span class="on">搬迁旧文件</span></div>
+<div class="note">以前上传的图片和视频存在数据库里。搬迁是把它们复制到对象存储，图片地址不变，顾客和商家没有感觉。搬迁期间可以随时暂停。</div>
+<div class="card flush"><div class="steps">
+  <div class="done"><b>1. 复制</b>把文件复制到对象存储</div>
+  <div class="done"><b>2. 核对</b>逐个比对大小和校验码</div>
+  <div class="now"><b>3. 观察</b>从对象存储读取，数据库里的原件先留着（建议 14 天）</div>
+  <div><b>4. 清空原件</b>手动确认后删除数据库里的原件，不能撤回</div>
+</div></div>
+<div class="card flush" style="margin-top:16px"><div class="head"><h2>进度</h2><div class="row"><span class="small muted">每秒最多 10 个文件，凌晨自动加快</span><a class="btn small">暂停</a></div></div>
+  <table class="data"><thead><tr><th>用途</th><th class="right">总数</th><th class="right">已复制</th><th class="right">已核对</th><th>进度</th><th>状态</th></tr></thead><tbody>
+    <tr><td>商品图、店铺图、品牌图</td><td class="right num">30,912</td><td class="right num">30,912</td><td class="right num">30,912</td><td><div class="bar"><b style="width:100%"></b></div></td><td><span class="tag ok">✓ 观察中，第 3 天</span></td></tr>
+    <tr><td>宣传物料（图片、动图、视频）</td><td class="right num">1,098</td><td class="right num">1,098</td><td class="right num">1,098</td><td><div class="bar"><b style="width:100%"></b></div></td><td><span class="tag ok">✓ 观察中，第 3 天</span></td></tr>
+    <tr><td>聊天和客服图片</td><td class="right num">9,640</td><td class="right num">6,203</td><td class="right num">6,203</td><td><div class="bar"><b style="width:64%"></b></div></td><td><span class="tag">复制中</span></td></tr>
+    <tr><td>送达照片、门口照片、顾客头像</td><td class="right num">5,511</td><td class="right num">0</td><td class="right num">0</td><td><div class="bar"><b style="width:0"></b></div></td><td><span class="tag">排队</span></td></tr>
+    <tr><td>商城横幅</td><td class="right num">6</td><td class="right num">6</td><td class="right num">5</td><td><div class="bar"><b style="width:83%"></b></div></td><td><span class="tag bad">1 个核对失败</span> <a class="btn small">重试</a></td></tr>
+  </tbody></table></div>
+<div class="grid2" style="align-items:start">
+<div class="card"><h2 style="margin-top:0">清空数据库里的原件</h2>
+  <p class="small">全部核对通过并观察满 14 天后才能点。清空后数据库会小 8.9 GB，备份也会变快。清空前请确认对象存储里的文件正常。</p>
+  <p><a class="btn danger" style="opacity:.45">清空原件（还要观察 11 天）</a></p>
+  <p class="small muted">清空后，文件只在对象存储里有，数据库备份不再包含图片和视频。</p></div>
+<div class="card"><h2 style="margin-top:0">想退回去</h2>
+  <p class="small">清空原件之前，随时可以把“文件存放位置”改回“数据库”，页面马上从数据库读，不会丢文件。清空原件之后要退回，需要先把文件从对象存储搬回数据库。</p>
+  <p><a class="btn">改回数据库读取</a></p></div>
+</div>
+</div></div></div><script src="shell.js"></script></body></html>
