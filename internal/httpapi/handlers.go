@@ -214,6 +214,7 @@ func customerView(o *app.Order) *app.Order {
 	// which delivery area an address fell in is the store's business
 	o.ZoneName, o.ZoneDistanceM = "", nil
 	o.StaffNote, o.PlacedBy = "", ""
+	o.ShiftDay, o.ShiftID, o.ShiftName, o.ShiftColor = "", 0, "", ""
 	o.AdjReason, o.AdjBy, o.AdjApprovedBy, o.PayCheck, o.PayCheckNote = "", "", "", "", ""
 	// who in the store added a batch, and its kitchen tags, stay in the store
 	for i := range o.Batches {
@@ -951,6 +952,38 @@ func (s *Server) saveOrderNumbering(c *gin.Context) {
 		return
 	}
 	c.JSON(200, b)
+}
+
+// Work shifts (docs/SHIFT_DESIGN.md §4): anyone in the back office reads
+// them (the top bar shows the running shift); only the owner changes them.
+func (s *Server) getWorkShifts(c *gin.Context) {
+	bid, ok := branchScope(c, pAny)
+	if !ok {
+		return
+	}
+	out, err := s.App.WorkShifts(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) saveWorkShifts(c *gin.Context) {
+	bid, ok := branchScope(c, pOwner)
+	if !ok {
+		return
+	}
+	var in app.WorkShiftInput
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SaveWorkShifts(c, bid, in, staffActor(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, out)
 }
 
 func (s *Server) listStaff(c *gin.Context) {

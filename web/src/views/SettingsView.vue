@@ -14,6 +14,8 @@ import LangsCard from './LangsCard.vue'
 import './langsStrings'
 import PaySettingsCard from './checkout/PaySettingsCard.vue'
 import OrderNumberingCard from './OrderNumberingCard.vue'
+import WorkShiftsCard from './WorkShiftsCard.vue'
+import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
 
 const bid = session.branchId!
@@ -107,6 +109,7 @@ const sections = computed(() => [
   { id: 'set-store', label: t('store_settings'), on: can('settings') },
   { id: 'set-pay', label: t('ox.set.pay'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
+  { id: 'set-shifts', label: t('ws.title'), on: can('settings') },
   { id: 'set-platforms', label: t('pf.set.title'), on: can('settings') },
   { id: 'set-texts', label: t('lg.set.title'), on: can('menu.translate') },
   { id: 'set-mall', label: t('mls.title'), on: !!listing.value && can('mall') },
@@ -194,6 +197,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>
 
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
+    <div v-if="can('settings')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>
     <div v-if="can('settings')" id="set-platforms"><PlatformsCard :branch-id="bid" /></div>
 
     <div v-if="can('menu.translate')" id="set-texts"><LangsCard ref="texts" :base="`/merchant/branches/${bid}`" /></div>

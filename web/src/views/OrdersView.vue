@@ -3,11 +3,12 @@ import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
 import { ORDER_TYPES, colorOf, typeLabel } from '../orderTypes'
+import { OUTSIDE_COLOR } from '../workShifts'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import KitchenNote from './KitchenNote.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ApiError, api, get, post } from '../api'
 import { both, has, minutesSince, money, reasonText, t, whenText } from '../i18n'
 import { useLive } from '../live'
@@ -104,7 +105,22 @@ const typeTabs = computed(() => ORDER_TYPES.filter(x => x !== 'dine_in')
 // one kitchen: every brand's orders together unless one brand is picked (docs/MULTI_BRAND_DESIGN.md §12)
 const { pick: brandFilter } = useBrandPick('orders', brandsHere, true)
 const byBrand = computed(() => brandFilter.value && multiBrand() ? orders.value.filter(o => o.brand_id === brandFilter.value) : orders.value)
-const shown = computed(() => typeFilter.value ? byBrand.value.filter(o => (o.order_type || 'web') === typeFilter.value) : byBrand.value)
+const byType = computed(() => typeFilter.value ? byBrand.value.filter(o => (o.order_type || 'web') === typeFilter.value) : byBrand.value)
+// the shift tabs (docs/SHIFT_DESIGN.md §7): only when the listed orders have shifts; '-' is outside the shifts
+const shiftFilter = ref('')
+const shiftKey = (o: Order) => o.shift_day ? o.shift_name || '-' : ''
+const shiftTabs = computed(() => {
+  const m = new Map<string, { id: string; color: string; n: number }>()
+  for (const o of byType.value) {
+    const k = shiftKey(o)
+    if (!k) continue
+    const x = m.get(k) ?? { id: k, color: o.shift_color || OUTSIDE_COLOR, n: 0 }
+    x.n++; m.set(k, x)
+  }
+  return [...m.values()]
+})
+watch(shiftTabs, l => { if (shiftFilter.value && !l.some(x => x.id === shiftFilter.value)) shiftFilter.value = '' })
+const shown = computed(() => shiftFilter.value ? byType.value.filter(o => shiftKey(o) === shiftFilter.value) : byType.value)
 const riders = ref<RiderInfo[]>([])
 // ?order=ID opens that order (from the cooking progress page)
 const selectedId = ref<number | null>(Number(useRoute().query.order) || null)
@@ -297,6 +313,10 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
           <button :class="{ on: !typeFilter }" @click="typeFilter = ''">{{ t('ot.all') }} {{ byBrand.length }}</button>
           <button v-for="x in typeTabs" :key="x.id" :class="{ on: typeFilter === x.id }" :data-testid="'ot-tab-' + x.id" @click="typeFilter = x.id">{{ t('ot.t.' + x.id) }} {{ x.n }}</button>
         </div>
+        <div v-if="shiftTabs.length" class="ottabs" data-testid="ws-tabs">
+          <button :class="{ on: !shiftFilter }" @click="shiftFilter = ''">{{ t('ws.all') }} {{ byType.length }}</button>
+          <button v-for="x in shiftTabs" :key="x.id" :class="{ on: shiftFilter === x.id }" :data-testid="'ws-tab-' + x.id" @click="shiftFilter = x.id"><i class="wsdot" :style="{ background: x.color }"></i>{{ x.id === '-' ? t('ws.outside') : x.id }} {{ x.n }}</button>
+        </div>
         <div v-if="shown.length === 0" class="card muted">{{ t('no_orders') }}</div>
         <button v-for="o in shown" :key="o.id" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
           <div class="row between"><b>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
@@ -307,6 +327,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
           <div class="row wrap" style="margin-top:8px;gap:6px">
             <BrandTag :name="o.brand_name" :color="o.brand_color" />
             <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
+            <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
             <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
             <span class="tag brand" v-if="o.scheduled_for">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
@@ -331,6 +352,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
             <a class="btn small" :href="`/ticket/${selected.id}`" target="_blank">{{ t('print') }}</a>
           </div>
           <div class="row wrap" style="gap:6px">
+            <span v-if="selected.shift_day" class="tag ottag" :style="{ background: selected.shift_color || OUTSIDE_COLOR }" :title="selected.shift_day" data-testid="ws-tag-detail">{{ selected.shift_name || t('ws.outside') }}</span>
             <span class="tag" :class="accTag(selected.acceptance_status)">{{ t('a.' + selected.acceptance_status) }}</span>
             <span class="tag">{{ t('p.' + selected.packing_status) }}</span>
             <span class="tag">{{ t('f.' + selected.fulfillment_status) }}</span>
@@ -530,6 +552,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
 .ottabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ottabs button.on { border-color: var(--brand); color: var(--brand); }
 .ottag { color: #fff; border: 0; }
+.wsdot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; }
 .paybox { position: fixed; left: 50%; top: 16vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }
 .adjrow span:last-child { color: #8a5a12; text-align: end; }
 .voidline > .grow > b, .voidline > .grow { text-decoration: line-through; color: var(--muted); }
