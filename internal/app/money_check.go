@@ -123,6 +123,26 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	if badRate > 0 {
 		fail("D14 commission of another platform")
 	}
+	// D16 a gift is free and follows the line that earned it (gifts.go): its
+	// price, amount and shares are 0, and no more of it is on the order
+	// than the portions left of that line earn.
+	var giftPaid, giftOver int
+	if err := a.DB.QueryRow(ctx, `SELECT
+		count(*) FILTER (WHERE g.unit_price <> 0 OR g.line_total <> 0 OR g.discount_share <> 0 OR g.service_share <> 0
+			OR g.tax_share <> 0 OR o.order_type = 'platform'),
+		count(*) FILTER (WHERE g.prep_status <> 'cancelled' AND g.gift_for IS NOT NULL
+			AND g.qty > g.gift_per * COALESCE((SELECT t.qty FROM order_items t WHERE t.id = g.gift_for
+				AND t.order_id = g.order_id AND t.prep_status <> 'cancelled' AND NOT t.is_gift), 0))
+		FROM order_items g JOIN orders o ON o.id = g.order_id WHERE g.order_id = $1 AND g.is_gift`, orderID).
+		Scan(&giftPaid, &giftOver); err != nil {
+		return nil, err
+	}
+	if giftPaid > 0 {
+		fail("D16 %d gift lines carry a price or a share of the order's money", giftPaid)
+	}
+	if giftOver > 0 {
+		fail("D16 %d gift lines hold more than the line that earned them still gives", giftOver)
+	}
 	// P1–P3 money that reached the order after its first payment
 	// (docs/PRICING_CHECK.md §2.2a): the cash part of an order paid another
 	// way, the cash taken later and what was let go are parts of what was

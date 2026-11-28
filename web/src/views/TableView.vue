@@ -8,7 +8,8 @@ import { locale, promoLabel, setLocale, t } from '../i18n'
 import '../checkout'
 import { useLive } from '../live'
 import { defaultTemplate, themeVars } from '../theme'
-import type { BatchLine, Bill, Storefront, TableAccess } from '../types'
+import type { BatchLine, Bill, Item, Storefront, TableAccess } from '../types'
+import { giftsOf } from '../gifts'
 import BillLines from './BillLines.vue'
 import DineMenu from './DineMenu.vue'
 import TotalsTable from './TotalsTable.vue'
@@ -104,6 +105,9 @@ async function submit(lines: BatchLine[], expectedTotal: number, key: string) {
 const channel = ipad ? 'ipad' : 'qr'
 const tpl = computed(() => store.value?.templates?.[channel] ?? defaultTemplate(channel))
 const cur = computed(() => store.value?.branch.currency ?? 'PHP')
+// what an item comes with for free at the table (买赠)
+const menuItems = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
+const giftDeal = (it: Item) => giftsOf(store.value?.dine_item_gifts, menuItems.value, it.id, x => !x.sold_out).map(g => g.text).join(' · ')
 const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_status !== 'cancelled').reduce((n, i) => n + i.qty, 0) ?? 0)
 </script>
 
@@ -149,7 +153,7 @@ const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_stat
         <div class="section" v-if="store.branch.paused" style="padding-bottom:0"><div class="banner warn">{{ t('paused') }}</div></div>
         <div class="section" v-if="store.dine_promotions?.length" style="padding-bottom:0" data-test="dine-promos">
           <div class="banner warn"><b>{{ t('ck.dine_offers') }}</b> · {{ store.dine_promotions.map(p => promoLabel(p, cur)).join(' · ') }}</div></div>
-        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="tpl.layout"
+        <DineMenu ref="menu" :categories="store.categories" :currency="cur" :busy="busy" :layout="tpl.layout" :deal-of="giftDeal"
           :storage-key="`table-cart:${ipad ? 'ipad' : code}:${bill.session_id}`" @submit="submit">
           <template #notice><div v-if="error" class="banner bad">{{ error }}</div></template>
         </DineMenu>

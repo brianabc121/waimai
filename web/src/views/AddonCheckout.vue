@@ -95,7 +95,7 @@ function newOrder() {
           <div class="ac-sep"></div>
           <div class="ac-row"><b>{{ t('ao.c.this', { n: count }) }}</b><b>{{ quote ? money(quote.subtotal, quote.currency) : '—' }}</b></div>
           <div v-for="(l, i) in quote?.lines ?? []" :key="i" class="ac-line" data-testid="addon-line">
-            <span class="grow">{{ mn(l) }}<small v-if="l.options.length"> · {{ l.options.map(o => mn(o)).join(' · ') }}</small></span>
+            <span class="grow"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(l) }}<small v-if="l.options.length"> · {{ l.options.map(o => mn(o)).join(' · ') }}</small></span>
             <span>×{{ l.qty }}</span><span class="r">{{ money(l.line_total, order.currency) }}</span>
           </div>
           <div v-if="!quote && !error" class="muted">{{ t('ao.c.empty') }}</div>

@@ -385,7 +385,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
             <div class="row between wrap"><b>{{ t('ao.pending_head', { n: lineCount(pendingAddon(selected)!.lines), s: money(pendingSum(selected), selected.currency) }) }}</b>
               <span class="small">⏱ {{ t('ao.pending_left', { n: leftMin(pendingAddon(selected)!.expires_at) }) }}</span></div>
             <div v-for="(l, i) in pendingAddon(selected)!.lines" :key="i" class="row between small">
-              <span><b>{{ l.qty }} ×</b> {{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => both(o.name, o.name_en)).join(' · ') }}</span>
+              <span><b>{{ l.qty }} ×</b> <span v-if="l.gift" class="gift-tag">{{ t('gf.tag') }}</span>{{ both(l.name, l.name_en) }}<span v-if="l.options.length" class="muted"> · {{ l.options.map(o => both(o.name, o.name_en)).join(' · ') }}</span>
                 <span v-if="l.note_tags?.length || l.note" class="muted"> · {{ [...(l.note_tags ?? []).map(x => x.name), l.note].filter(Boolean).join(' · ') }}</span></span>
               <span>{{ money(l.line_total, selected.currency) }}</span></div>
             <div class="small">{{ money(pendingAddon(selected)!.total_before ?? 0, selected.currency) }} → <b>{{ money(pendingAddon(selected)!.total_after ?? 0, selected.currency) }}</b></div>

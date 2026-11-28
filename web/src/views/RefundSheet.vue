@@ -22,7 +22,8 @@ const refunded = computed(() => {
   for (const r of props.order.refunds ?? []) for (const l of r.lines) n.set(l.item_id, (n.get(l.item_id) ?? 0) + l.qty)
   return n
 })
-const lines = computed(() => props.order.items.filter(i => i.prep_status !== 'cancelled')
+// a gift was free: there is nothing to refund for it
+const lines = computed(() => props.order.items.filter(i => i.prep_status !== 'cancelled' && !i.gift)
   .map(i => ({ it: i, left: i.qty - (refunded.value.get(i.id) ?? 0) })).filter(l => l.left > 0))
 const qty = reactive<Record<number, number>>({})
 const picked = computed(() => lines.value.filter(l => (qty[l.it.id] ?? 0) > 0).map(l => ({ item_id: l.it.id, qty: qty[l.it.id] })))

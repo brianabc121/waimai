@@ -42,6 +42,9 @@ type Promotion struct {
 	ItemIDs []int64 `json:"item_ids"`
 	// BrandIDs are the store's brands it applies to (docs/MULTI_BRAND_DESIGN.md §10).
 	BrandIDs []int64 `json:"brand_ids"`
+	// GiftItemID is the item a gift promotion gives (gifts.go): Value of it
+	// for each one bought of ItemIDs.
+	GiftItemID *int64 `json:"gift_item_id"`
 
 	phoneUsed int // redemptions by the quoting customer, when known
 }
@@ -126,7 +129,7 @@ func bestPromotion(ps []Promotion, now time.Time, loc *time.Location, service st
 const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_discount, p.applies_delivery,
 	p.applies_pickup, p.starts_at, p.ends_at, p.daily_start, p.daily_end, p.total_quota, p.per_phone_limit,
 	p.used_count, p.status, p.scope, ARRAY(SELECT pi.item_id FROM promotion_items pi WHERE pi.promotion_id = p.id ORDER BY pi.item_id),
-	p.brand_ids`
+	p.brand_ids, p.gift_item_id`
 
 // scanDest is where a row of promoCols followed by the phone-use count goes.
 // Every query built on promoCols scans through it, so adding a column to
@@ -134,7 +137,7 @@ const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_
 func (p *Promotion) scanDest(before ...any) []any {
 	return append(before, &p.ID, &p.Name, &p.NameEn, &p.Kind, &p.Threshold, &p.Value, &p.MaxDiscount,
 		&p.AppliesDelivery, &p.AppliesPickup, &p.StartsAt, &p.EndsAt, &p.DailyStart, &p.DailyEnd,
-		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.phoneUsed)
+		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.GiftItemID, &p.phoneUsed)
 }
 
 // loadPromotions returns a branch's promotions, oldest first. With a phone,
@@ -226,6 +229,8 @@ type PromotionInput struct {
 	ItemIDs []int64 `json:"item_ids"`
 	// BrandIDs are the brands it applies to; none = the main brand.
 	BrandIDs []int64 `json:"brand_ids"`
+	// GiftItemID is the item a gift promotion gives.
+	GiftItemID *int64 `json:"gift_item_id"`
 }
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -243,7 +248,7 @@ func (in *PromotionInput) validate() error {
 	case "", "delivery":
 		in.Scope = "delivery"
 		// a purchase limit holds for delivery and pickup alike
-		if promoRules[in.Kind].limit != "" {
+		if promoRules[in.Kind].limit != "" || promoRules[in.Kind].gift {
 			in.AppliesDelivery, in.AppliesPickup = true, true
 		}
 	case "dine_in":
@@ -273,8 +278,11 @@ func (in *PromotionInput) validate() error {
 	if !ok {
 		return ErrValidation("unknown kind of promotion")
 	}
-	if !r.dish && r.limit == "" {
+	if !r.dish && r.limit == "" && !r.gift {
 		in.ItemIDs = nil
+	}
+	if !r.gift {
+		in.GiftItemID = nil
 	}
 	return r.check(in)
 }
@@ -302,13 +310,29 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 				return Err(http.StatusUnprocessableEntity, "BRAND_UNKNOWN", "no such brand in this store")
 			}
 		}
+		// the gift: one of this store's items, with nothing the customer
+		// would have to choose (it is added to the order as it is)
+		if in.GiftItemID != nil {
+			var choose bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM option_groups g WHERE g.item_id = m.id AND g.min_select > 0)
+				FROM menu_items m WHERE m.id=$1 AND m.branch_id=$2 AND NOT m.archived`, *in.GiftItemID, branchID).Scan(&choose)
+			if isNoRows(err) {
+				return ErrValidation("the gift is not on this store's menu")
+			} else if err != nil {
+				return err
+			}
+			if choose {
+				return Err(http.StatusUnprocessableEntity, "GIFT_HAS_OPTIONS",
+					"the gift cannot be an item with a required choice (a size, a flavour)")
+			}
+		}
 		if id == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO promotions (branch_id, name, name_en, kind, threshold, value,
 				max_discount, applies_delivery, applies_pickup, starts_at, ends_at, daily_start, daily_end,
-				total_quota, per_phone_limit, scope, brand_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+				total_quota, per_phone_limit, scope, brand_ids, gift_item_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
 				branchID, in.Name, in.NameEn, in.Kind, in.Threshold, in.Value, in.MaxDiscount, in.AppliesDelivery,
 				in.AppliesPickup, in.StartsAt, in.EndsAt, in.DailyStart, in.DailyEnd, in.TotalQuota,
-				in.PerPhoneLimit, in.Scope, in.BrandIDs).Scan(&id); err != nil {
+				in.PerPhoneLimit, in.Scope, in.BrandIDs, in.GiftItemID).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -332,10 +356,10 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 			}
 			if _, err := tx.Exec(ctx, `UPDATE promotions SET name=$3, name_en=$4, kind=$5, threshold=$6, value=$7,
 				max_discount=$8, applies_delivery=$9, applies_pickup=$10, starts_at=$11, ends_at=$12, daily_start=$13,
-				daily_end=$14, total_quota=$15, per_phone_limit=$16, brand_ids=$17, updated_at=now() WHERE id=$1 AND branch_id=$2`,
+				daily_end=$14, total_quota=$15, per_phone_limit=$16, brand_ids=$17, gift_item_id=$18, updated_at=now() WHERE id=$1 AND branch_id=$2`,
 				id, branchID, in.Name, in.NameEn, in.Kind, in.Threshold, in.Value, in.MaxDiscount, in.AppliesDelivery,
 				in.AppliesPickup, in.StartsAt, in.EndsAt, in.DailyStart, in.DailyEnd, in.TotalQuota,
-				in.PerPhoneLimit, in.BrandIDs); err != nil {
+				in.PerPhoneLimit, in.BrandIDs, in.GiftItemID); err != nil {
 				return err
 			}
 		}

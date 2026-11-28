@@ -10,7 +10,9 @@ import { money, pick, t, mn } from '../i18n'
 import type { BatchLine, Category, Item } from '../types'
 import MenuList from './MenuList.vue'
 
-const props = defineProps<{ categories: Category[]; currency: string; busy: boolean; storageKey: string; layout: string }>()
+const props = defineProps<{ categories: Category[]; currency: string; busy: boolean; storageKey: string; layout: string
+  // what an item comes with (买赠), as a short label
+  dealOf?: (it: Item) => string }>()
 const emit = defineEmits<{ submit: [lines: BatchLine[], expectedTotal: number, key: string] }>()
 
 // The cart and its idempotency key survive a reload, so a batch whose answer
@@ -99,7 +101,7 @@ defineExpose({ clear, count })
 
 <template>
   <div>
-    <MenuList :categories="cats" :currency="currency" :layout="layout" :can-order="it => !it.sold_out" :qty-of="qtyOf"
+    <MenuList :categories="cats" :currency="currency" :layout="layout" :can-order="it => !it.sold_out" :qty-of="qtyOf" :deal-of="dealOf"
       @add="open" @dec="it => changeQty(state.lines.findIndex(l => l.item_id === it.id), -1)" />
 
     <div class="dbar" v-if="count > 0">
