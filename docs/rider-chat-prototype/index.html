@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>顾客联系骑手 · 原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…8。店名、人名、订单、金额都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  micoff: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M3 3l18 18"/>',
+  spk: '<path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  vid: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+  order: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
+  mini: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  key: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',
+  nav: '<path d="M12 2l7 19-7-4-7 4z"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+}
+const phones = (list) => `<div class="phones">${list.map(([body, cap, cls]) => `<div><div class="phone ${cls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const bar = (ttl, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${ttl}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const callIc = `<span class="ic">${ic(I.phone, 18)}</span><span class="ic">${ic(I.more, 18)}</span>`
+const wave = (n, seed = 3) => `<span class="wave">${Array.from({ length: n }, (_, i) => `<i style="height:${5 + ((i * 7 + seed * 5) % 13)}px"></i>`).join('')}</span>`
+const m = (me, html, cls = '') => `<div class="msg ${me ? 'me' : ''}">${me ? '' : `<span class="ava sm ${me === 0 ? 'rd' : 'cu'}">${me === 0 ? 'J' : '陈'}</span>`}<div class="bub ${cls}">${html}</div></div>`
+const voice = (sec, seed) => `<span class="voice">${ic(I.play, 16)}${wave(Math.min(16, 5 + sec), seed)}<span class="num">${sec}″</span></span>`
+const pic = (label) => `<div class="pic">${ic(I.img, 26)}<span>${label}</span></div>`
+const vid = (label, dur) => `<div class="pic vid"><span class="play">${ic(I.play, 18)}</span><span>${label}</span><span class="dur num">${dur}</span></div>`
+const callrec = (txt) => `<span class="callrec">${ic(I.phone, 16)}${txt}</span>`
+const sys = (t) => `<div class="sys">${t}</div>`
+const day = (t) => `<div class="day">${t}</div>`
+const composer = () => `<div class="composer"><span class="cb">${ic(I.mic, 18)}</span><span class="input">输入消息…</span><span class="cb">${ic(I.plus, 18)}</span></div>`
+const quick = (arr) => `<div class="quick">${arr.map(x => `<span class="chip">${x}</span>`).join('')}</div>`
+const ocard = (st, cls) => `<div class="ocard"><div class="row between"><b>订单 Hippo-27</b><span class="tag ${cls}">${st}</span></div><span class="small muted">一品湘 · 剁椒鱼头 × 1、米饭 × 2 · ₱1,180 · 货到付款</span></div>`
+const strip = (cls, html) => `<div class="strip ${cls}">${html}</div>`
+const riderBar = (sub, right = callIc) => bar('骑手 Jun', sub, right)
+
+const S = {}
+
+// 1 顾客：入口和聊天页
+S[1] = () => phones([
+  [`${bar('订单详情', 'Hippo-27')}
+  <div class="scroll">
+    <div class="card"><div class="row between"><b style="font-size:18px">骑手正在配送</b><span class="tag warn">预计 18:42 送达</span></div>
+      <div class="steps"><span>已接单</span><span>备餐</span><span>骑手取餐</span><b>配送中</b><span>送达</span></div></div>
+    <div class="card"><div class="map"><span class="pin" style="left:22%;top:58%;background:#a02c20"></span><span class="pin" style="left:55%;top:40%;background:#0f5132"></span><span class="pin" style="left:80%;top:22%;background:#b98a2f"></span></div>
+      <div class="row" style="margin-top:12px"><span class="ava rd">J</span><div class="grow"><b>Jun</b><div class="tiny muted">骑手 · 离你 1.2 公里</div></div></div>
+      <div class="row" style="margin-top:12px"><span class="btn pri">${ic(I.chat, 17)}发消息<span class="dot">2</span></span><span class="btn">${ic(I.phone, 17)}语音通话</span></div>
+      <div class="tiny muted" style="margin-top:8px;text-align:center">语音通话走网络，免费，不显示你的手机号</div></div>
+    <div class="card"><b>一品湘 · Makati</b><div class="small muted" style="margin-top:4px">剁椒鱼头 × 1、米饭 × 2</div><div class="row" style="margin-top:10px"><span class="btn gray">联系商家</span><span class="btn gray">加单</span></div></div>
+  </div>`, '<b>① 订单详情</b>：骑手接单后出现“发消息”和“语音通话”，按钮上带未读数。'],
+  [`${riderBar('订单 Hippo-27 · 配送中')}
+  ${strip('', `${ic(I.eye, 15)}<span class="muted">为了处理纠纷，商家和平台可以查看这里的聊天内容</span>`)}
+  <div class="chat">${day('今天 18:24')}${ocard('配送中', 'warn')}
+    ${m(0, `I'm on the way, about 15 minutes.<span class="tr">我在路上了，大约 15 分钟。</span>`)}
+    ${m(1, '好的，到了请放在一楼前台，谢谢')}
+    ${m(0, voice(8, 2))}
+    ${m(0, pic('大楼入口'), 'media')}
+    ${m(0, `Is this the right gate?<span class="tr">是这个门吗？</span>`)}
+  </div>
+  ${quick(['是的，就是这里', '请放前台', '我马上下来', '请打电话给我'])}${composer()}`, '<b>② 聊天页</b>：文字、图片、语音、视频。骑手发的英文下面带自动翻译。上方一行告知商家和平台可查看。'],
+  [`${riderBar('订单 Hippo-27 · 配送中')}
+  <div class="chat">${day('今天 18:24')}
+    ${m(0, `Is this the right gate?<span class="tr">是这个门吗？</span>`)}
+    ${m(1, '是的，就是这里')}<div class="read">已读</div>
+    ${m(1, callrec('语音通话 01:12'))}
+    ${m(0, '到楼下了')}
+  </div>
+  ${composer()}
+  <div class="panel">${[['相册', I.img], ['拍照', I.cam], ['拍视频', I.vid], ['语音通话', I.phone]].map(x => `<div><i>${ic(x[1], 24)}</i>${x[0]}</div>`).join('')}</div>`, '<b>③ “＋”面板</b>：相册（图片和视频）、拍照、拍视频、语音通话。通话结束后聊天里留一条通话记录。'],
+])
+
+// 2 顾客：语音消息、视频、麦克风说明
+S[2] = () => phones([
+  [`${riderBar('订单 Hippo-27 · 配送中')}
+  <div class="chat">${day('今天 18:24')}${m(0, `Is this the right gate?<span class="tr">是这个门吗？</span>`)}${m(1, '是的，就是这里')}</div>
+  <div class="rec"><b>正在录音 <span class="num">0:06</span></b>${wave(18, 4)}<span class="tiny">松开发送，上滑取消<br>最长 60 秒</span></div>
+  <div class="composer"><span class="cb">${ic(I.key, 18)}</span><span class="hold" style="background:#efe4d2">松开 发送</span><span class="cb">${ic(I.plus, 18)}</span></div>`, '<b>① 语音消息</b>：点麦克风切到“按住说话”，松开发送，上滑取消，最长 60 秒。'],
+  [`${riderBar('订单 Hippo-27 · 配送中')}
+  <div class="chat">${day('今天 18:31')}
+    ${m(1, vid('门口路线', '0:14'), 'media')}
+    ${m(1, '从这个侧门进来，电梯在右手边')}<div class="read">已读</div>
+    <div class="row" style="gap:6px">${m(0, voice(12, 5))}<span class="unheard"></span></div>
+    ${m(0, pic('已放前台'), 'media')}
+    ${m(0, `Left at the front desk. Thank you!<span class="tr">已放在前台，谢谢！</span>`)}
+    ${sys('订单已送达 18:40。3 小时内还可以联系骑手')}
+  </div>
+  ${composer()}`, '<b>② 视频和语音</b>：视频最长 30 秒，点开播放。没听过的语音带红点。送达后提示还能联系多久。'],
+  [`${riderBar('订单 Hippo-27 · 配送中')}
+  <div class="chat">${day('今天 18:24')}${m(0, `I'm on the way.<span class="tr">我在路上了。</span>`)}</div>${composer()}
+  <div class="dim"></div><div class="sheet"><h3>${ic(I.mic, 20)} 需要使用麦克风</h3>
+    <p>发语音消息和语音通话要用到麦克风。只在你按住说话或通话时使用。</p><p>通话走网络，不收电话费，对方看不到你的手机号。</p>
+    <div class="acts"><span class="btn gray">暂不</span><span class="btn pri">去允许</span></div></div>`, '<b>③ 第一次用麦克风</b>：先说明用途再弹浏览器授权框。拒绝了也能继续打字、发图。'],
+])
+
+// 3 通话：呼出、来电、通话中
+const callScreen = (st, tip, ctl, big = 'J', name = '骑手 Jun', sub = '订单 Hippo-27') => `<div class="call"><div class="top"><span class="mini">${ic(I.mini, 18)}</span><span>${sub}</span><span style="width:38px"></span></div>
+  <div class="who"><span class="big">${big}</span><span class="name">${name}</span><span class="st num">${st}</span></div>${tip ? `<div class="tip">${tip}</div>` : ''}
+  <div class="ctl">${ctl.map(c => `<div><i class="${c[2] || ''}">${ic(c[1], 26)}</i>${c[0]}</div>`).join('')}</div></div>`
+S[3] = () => phones([
+  [callScreen('正在呼叫…', '对方 30 秒没接会自动挂断，并在聊天里留一条未接记录', [['静音', I.micoff], ['取消', I.phone, 'end'], ['扬声器', I.spk]]), '<b>① 顾客呼出</b>：左上角是“缩小”按钮，呼叫时就可以缩小。'],
+  [callScreen('邀请你语音通话', '顾客 陈小姐 · 送到 Legazpi St. 88, 12F', [['拒绝', I.phone, 'end'], ['回消息', I.chat], ['接听', I.phone, 'ans']], '陈', '陈小姐'), '<b>② 骑手来电</b>：全屏响铃加震动。骑行中不方便可以点“回消息”，自动回一句“正在骑车，稍后联系”。', 'work'],
+  [callScreen('02:31', '网络较差时自动降低音质；断线 15 秒内自动重连', [['静音', I.micoff], ['挂断', I.phone, 'end'], ['扬声器', I.spk, 'on']]), '<b>③ 通话中</b>：静音、扬声器、挂断。点左上角缩小成悬浮窗，继续用别的页面。'],
+])
+
+// 4 缩小成悬浮窗
+const bubble = (t = '02:47', top = 150) => `<div class="bubble" style="top:${top}px">${ic(I.phone, 18)}<span class="num">${t}<small>点按返回</small></span></div>`
+S[4] = () => phones([
+  [`${bar('订单详情', 'Hippo-27')}${bubble()}
+  <div class="scroll">
+    <div class="card"><div class="row between"><b style="font-size:18px">骑手正在配送</b><span class="tag warn">预计 18:42 送达</span></div><div class="steps"><span>已接单</span><span>备餐</span><span>骑手取餐</span><b>配送中</b><span>送达</span></div></div>
+    <div class="card"><div class="map"><span class="pin" style="left:22%;top:58%;background:#a02c20"></span><span class="pin" style="left:62%;top:34%;background:#0f5132"></span><span class="pin" style="left:80%;top:22%;background:#b98a2f"></span></div>
+      <div class="row" style="margin-top:12px"><span class="ava rd">J</span><div class="grow"><b>Jun</b><div class="tiny muted">骑手 · 离你 800 米</div></div><span class="tag ok">通话中</span></div></div>
+    <div class="card"><b>一品湘 · Makati</b><div class="small muted" style="margin-top:4px">剁椒鱼头 × 1、米饭 × 2</div></div>
+  </div><div class="tabbar"><span>首页</span><span class="on">订单</span><span>我的</span></div>`, '<b>① 顾客缩小后</b>：通话变成可拖动的绿色悬浮窗，显示时长。可以看地图、回聊天、逛商城，点一下回到通话页。'],
+  [`${bar('配送任务', 'Hippo-27 · 配送中')}${bubble('02:47', 96)}
+  <div class="scroll">
+    <div class="card" style="padding:0;overflow:hidden"><div class="map" style="height:230px;border-radius:0"><span class="pin" style="left:62%;top:34%;background:#0f5132"></span><span class="pin" style="left:80%;top:22%;background:#b98a2f"></span></div></div>
+    <div class="card"><b>陈小姐</b> <span class="tag ok">通话中</span><div class="small muted" style="margin-top:4px">Legazpi St. 88, 12F · 放一楼前台</div><div class="small" style="margin-top:6px">货到付款 <b>₱1,180</b></div>
+      <div class="row" style="margin-top:12px"><span class="btn gray">${ic(I.nav, 16)}导航</span><span class="btn">${ic(I.chat, 16)}发消息</span></div></div>
+    <span class="btn pri" style="min-height:48px;font-size:16px">我已到达</span>
+  </div>`, '<b>② 骑手缩小后</b>：边通话边看任务、点“我已到达”、收款。', 'work'],
+  [`<div class="statusbar"><span class="num">18:36</span><span class="pill num">● 通话中 02:47</span><span>5G</span></div>
+  <div class="shade"><div class="gm">Google 地图 · 导航中<div style="font-weight:400;font-size:13px;margin-top:2px">800 米后右转 Legazpi St.</div></div>
+    <div class="notif" style="top:86px"><div class="row between"><b>河马工作台 · 通话中</b><span class="tiny muted num">02:47</span></div><div class="small" style="margin:4px 0 8px">正在和顾客 陈小姐 通话（Hippo-27）</div><div class="row"><span class="lbtn grow">返回通话</span><span class="lbtn grow" style="color:#b42318">挂断</span></div></div>
+  </div>`, '<b>③ 骑手切到导航 App</b>（安卓 App）：通话不断，通知栏常驻“通话中”，可以直接挂断或返回。', 'work'],
+])
+
+// 5 开放时间和关闭
+S[5] = () => phones([
+  [`${riderBar('订单 Hippo-27 · 已送达')}
+  ${strip('warn', `${ic(I.lock, 15)}<span>订单已送达，会话将在 <b class="num">2 小时 41 分</b>后关闭</span>`)}
+  <div class="chat">${day('今天 18:40')}${ocard('已送达', 'ok')}
+    ${m(0, pic('已放前台'), 'media')}${sys('订单已送达 18:40。3 小时内还可以联系骑手')}
+    ${m(1, '少了一双筷子，没关系，谢谢')}${m(0, `Sorry about that! Thank you.<span class="tr">不好意思！谢谢。</span>`)}
+  </div>${composer()}`, '<b>① 送达后 3 小时内</b>：照常聊天和通话，顶部显示还剩多久。'],
+  [`${bar('骑手 Jun', '订单 Hippo-27 · 已送达', `<span class="ic">${ic(I.more, 18)}</span>`)}
+  ${strip('off', `${ic(I.lock, 15)}<span>会话已关闭（订单送达超过 3 小时）</span>`)}
+  <div class="chat">${day('11月28日 18:24')}
+    ${m(0, `I'm on the way, about 15 minutes.<span class="tr">我在路上了，大约 15 分钟。</span>`)}${m(1, '好的，到了请放在一楼前台，谢谢')}
+    ${m(1, callrec('语音通话 01:12'))}${m(0, pic('已放前台'), 'media')}
+    ${sys('订单已送达 18:40')}${m(1, '少了一双筷子，没关系，谢谢')}
+    ${sys('会话已于 21:40 关闭，只能查看聊天记录')}
+  </div>
+  <div class="composer closed">${ic(I.lock, 15)}会话已关闭 · <b style="color:#a02c20">联系商家</b></div>`, '<b>② 关闭后（顾客）</b>：输入框和通话按钮都没了，只能看记录。还有事可以点“联系商家”。'],
+  [`${bar('陈小姐', 'Hippo-27 · 已送达', `<span class="ic">${ic(I.more, 18)}</span>`)}
+  ${strip('off', `${ic(I.lock, 15)}<span>会话已关闭，你和顾客都只能查看记录</span>`)}
+  <div class="chat">${day('11月28日 18:24')}
+    ${m(1, `I'm on the way, about 15 minutes.`)}
+    <div class="msg"><span class="ava sm cu">陈</span><div class="bub">好的，到了请放在一楼前台，谢谢<span class="tr">OK, please leave it at the ground-floor front desk. Thanks.</span></div></div>
+    ${m(1, pic('Left at front desk'), 'media')}${sys('订单已送达 18:40')}
+    <div class="msg"><span class="ava sm cu">陈</span><div class="bub">少了一双筷子，没关系，谢谢<span class="tr">One pair of chopsticks is missing, it's fine, thanks.</span></div></div>
+    ${sys('会话已于 21:40 关闭')}
+  </div>
+  <div class="composer closed">${ic(I.lock, 15)}会话已关闭，有问题请联系门店</div>`, '<b>③ 关闭后（骑手）</b>：同样只读。关闭后骑手端不再显示顾客手机号。', 'work'],
+])
+
+// 6 骑手端
+S[6] = () => phones([
+  [`${bar('配送任务', 'Hippo-27 · 配送中')}
+  <div class="scroll">
+    <div class="card" style="padding:0;overflow:hidden"><div class="map" style="height:200px;border-radius:0"><span class="pin" style="left:42%;top:50%;background:#0f5132"></span><span class="pin" style="left:80%;top:22%;background:#b98a2f"></span></div></div>
+    <div class="card"><b>陈小姐</b><div class="small muted" style="margin-top:4px">Legazpi St. 88, 12F · 放一楼前台</div><div class="small" style="margin-top:6px">货到付款 <b>₱1,180</b></div>
+      <div class="row" style="margin-top:12px"><span class="btn pri">${ic(I.chat, 16)}发消息<span class="dot">1</span></span><span class="btn">${ic(I.phone, 16)}语音通话</span><span class="btn gray">${ic(I.nav, 16)}导航</span></div>
+      <div class="tiny muted" style="margin-top:8px">网络不好时：<u>改用普通电话</u></div></div>
+    <span class="btn pri" style="min-height:48px;font-size:16px">我已到达</span>
+  </div>`, '<b>① 骑手任务页</b>：原来的“打电话”换成“发消息”“语音通话”，普通电话收到下面做备用。', 'work'],
+  [`${bar('陈小姐', 'Hippo-27 · 配送中', callIc)}
+  <div class="chat">${day('Today 18:24')}
+    ${m(1, `I'm on the way, about 15 minutes.`)}
+    <div class="msg"><span class="ava sm cu">陈</span><div class="bub">好的，到了请放在一楼前台，谢谢<span class="tr">OK, please leave it at the ground-floor front desk. Thanks.</span></div></div>
+    ${m(1, voice(8, 2))}${m(1, pic('Building gate'), 'media')}
+    <div class="msg"><span class="ava sm cu">陈</span><div class="bub">是的，就是这里<span class="tr">Yes, that's the place.</span></div></div>
+  </div>
+  ${quick(["I've arrived", 'Left at the door', "I'm downstairs", 'Please pick up'])}${composer()}`, '<b>② 骑手聊天页</b>：界面跟骑手自己的语言（这里是英文），顾客的中文下面带翻译。常用句一点就发，对方看到的是自己的语言。', 'work'],
+  [`${bar('陈小姐', 'Hippo-27 · 配送中', callIc)}
+  <div class="chat">${day('Today 18:38')}
+    ${m(1, callrec('未接通'))}
+    ${sys('顾客没有接听。可以再打一次，或改用普通电话')}
+    <div class="row" style="align-self:center;width:88%"><span class="btn">${ic(I.phone, 16)}再打一次</span><span class="btn gray">普通电话</span></div>
+    ${m(1, `I'm downstairs`)}
+  </div>
+  ${quick(["I've arrived", 'Left at the door', "I'm downstairs", 'Please pick up'])}${composer()}
+  <div class="incoming"><i style="background:#b98a2f">陈</i><div class="grow"><b>陈小姐 来电</b><div class="tiny" style="opacity:.8">语音通话 · Hippo-27</div></div><i style="background:#e03131">${ic(I.phone, 18)}</i><i style="background:#2f9e44">${ic(I.phone, 18)}</i></div>`, '<b>③ 没接通和页内来电</b>：没接通留记录并给出“普通电话”。正在别的页面时，来电从顶部弹出。', 'work'],
+])
+
+// 7 商家后台：骑手会话（只读）
+const dmsg = (me, who, html, cls = '') => `<div class="msg ${me ? 'me' : ''}"><div><div class="who">${who}</div><div class="bub ${cls}">${html}</div></div></div>`
+const NAV = [['订单'], ['点单'], ['消息', 1], ['客户消息', 2], ['骑手会话', 3], ['平台消息', 2], ['客户管理'], ['桌台'], ['后厨'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['设置']]
+const side = () => `<aside class="side"><div class="shop">一品湘 · Makati<small>店主 owner5</small></div>${NAV.map(n => n[1] === 3 ? `<div class="sub on">${n[0]}<span class="new">新</span></div>` : n[1] === 2 ? `<div class="sub">${n[0]}</div>` : `<div class="it">${n[0]}</div>`).join('')}</aside>`
+const CONVS = [
+  ['Hippo-27', '陈小姐', 'Jun', '少了一双筷子，没关系，谢谢', '18:52', 'ok', '送达 3 小时内', 1],
+  ['Hippo-31', '王先生', 'Mark', '[语音通话 00:48]', '18:47', 'warn', '配送中'],
+  ['Online-12', 'Maria S.', 'Jun', '[图片]', '18:30', 'warn', '配送中'],
+  ['YPX100023', '李太太', 'Mark', 'Left at the door', '17:05', 'off', '已关闭'],
+  ['Hippo-19', '赵先生', 'Jun', '[未接通]', '15:20', 'off', '已关闭'],
+  ['Hippo-15', '陈小姐', 'Ana', '好的谢谢', '13:02', 'off', '已关闭'],
+]
+S[7] = () => `<div class="desk"><div class="win">${side()}
+<div class="clist"><h1>骑手会话</h1><p>骑手和顾客之间的聊天，只能查看</p><div class="search">搜索订单号、顾客、骑手、聊天内容</div>
+  <div class="filters"><span class="chip on">全部</span><span class="chip">进行中 3</span><span class="chip">已关闭</span><span class="chip">有未接通话</span><span class="chip">骑手：全部 ▾</span></div>
+  ${CONVS.map(c => `<div class="dconv ${c[7] ? 'on' : ''}"><span class="ava sm rd" style="width:36px;height:36px">${c[2][0]}</span><div class="grow"><div class="row between"><b>${c[0]}</b><span class="tiny muted num">${c[4]}</span></div><div class="small">${c[1]} ↔ 骑手 ${c[2]}</div><span class="last">${c[3]}</span><span class="tag ${c[5]}" style="margin-top:3px">${c[6]}</span></div></div>`).join('')}</div>
+<div class="cpane"><div class="chead"><b style="font-size:16px">Hippo-27</b><span>陈小姐 ↔ 骑手 Jun</span><span class="tag ok">已送达 18:40 · 21:40 关闭</span><span style="margin-left:auto" class="tiny muted">一品湘（堂食品牌）</span></div>
+  <div class="chat">${day('今天 18:24')}
+    ${dmsg(1, '骑手 Jun · 18:24', `I'm on the way, about 15 minutes.<span class="tr">我在路上了，大约 15 分钟。</span>`)}
+    ${dmsg(0, '顾客 陈小姐 · 18:25', '好的，到了请放在一楼前台，谢谢')}
+    ${dmsg(1, '骑手 Jun · 18:33', voice(8, 2))}
+    ${dmsg(1, '骑手 Jun · 18:33', pic('大楼入口'), 'media')}
+    ${dmsg(0, '顾客 陈小姐 · 18:34', callrec('语音通话 01:12 · 顾客发起'))}
+    ${dmsg(1, '骑手 Jun · 18:40', pic('已放前台'), 'media')}
+    ${sys('订单已送达 18:40')}
+    ${dmsg(0, '顾客 陈小姐 · 18:52', '少了一双筷子，没关系，谢谢')}
+  </div>
+  <div class="ronly">${ic(I.eye, 16)}<span><b>只读</b>：这是骑手和顾客的会话，商家不能在这里发消息。要联系顾客请用“客户消息”。</span></div></div>
+<div class="info"><h4>订单</h4><b>Hippo-27</b><span class="small">剁椒鱼头 × 1、米饭 × 2 · ₱1,180</span><span class="small muted">Legazpi St. 88, 12F</span><span class="lbtn">查看订单</span>
+  <h4>顾客</h4><span>陈小姐 · 尾号 4821</span><span class="lbtn">在“客户消息”里联系顾客</span>
+  <h4>骑手</h4><span>Jun Reyes · 上班中</span><span class="lbtn">打电话给骑手</span>
+  <h4>这个会话</h4><span class="small">消息 9 条 · 通话 1 次（01:12）</span><span class="small">图片 2 · 语音 1 · 视频 0</span><span class="small muted">通话只记时间和时长，不录音</span></div>
+</div></div>`
+
+// 8 商家手机版、顾客消息列表
+S[8] = () => phones([
+  [`<div class="bar"><div class="ttl">骑手会话<small>骑手和顾客之间的聊天，只能查看</small></div></div>
+  <div class="filters" style="padding:10px 14px;background:#fff;border-bottom:1px solid #e5e7eb"><span class="chip on">全部</span><span class="chip">进行中 3</span><span class="chip">已关闭</span></div>
+  <div style="flex:1;background:#fff;overflow:hidden">${CONVS.map(c => `<div class="dconv"><span class="ava sm rd" style="width:36px;height:36px">${c[2][0]}</span><div class="grow"><div class="row between"><b>${c[0]}</b><span class="tiny muted num">${c[4]}</span></div><div class="small">${c[1]} ↔ 骑手 ${c[2]}</div><span class="last">${c[3]}</span><span class="tag ${c[5]}" style="margin-top:3px">${c[6]}</span></div></div>`).join('')}</div>`, '<b>① 商家手机版 · 列表</b>', 'mph'],
+  [`${bar('Hippo-27', '陈小姐 ↔ 骑手 Jun · 21:40 关闭')}
+  <div class="chat">${day('今天 18:24')}
+    ${dmsg(1, '骑手 Jun · 18:24', `I'm on the way, about 15 minutes.<span class="tr">我在路上了，大约 15 分钟。</span>`)}
+    ${dmsg(0, '顾客 陈小姐 · 18:25', '好的，到了请放在一楼前台，谢谢')}
+    ${dmsg(1, '骑手 Jun · 18:33', pic('大楼入口'), 'media')}
+    ${dmsg(0, '顾客 陈小姐 · 18:34', callrec('语音通话 01:12'))}
+    ${sys('订单已送达 18:40')}
+  </div>
+  <div class="ronly">${ic(I.eye, 16)}<span><b>只读</b>：商家不能在这里发消息</span></div>`, '<b>② 商家手机版 · 会话</b>：没有输入框，底部固定“只读”说明。', 'mph'],
+  [`<div class="bar"><div class="ttl">消息</div></div>
+  <div style="display:flex;background:var(--paper);border-bottom:1px solid var(--line)"><span style="flex:1;text-align:center;padding:10px 0;font-weight:700;color:var(--red);box-shadow:inset 0 -3px 0 var(--red)">聊天 <span class="dot">2</span></span><span style="flex:1;text-align:center;padding:10px 0;color:var(--muted)">通知</span></div>
+  <div style="flex:1;overflow:hidden">
+    <div class="conv"><span class="ava rd">J</span><div class="grow"><div class="row between"><b>骑手 Jun <span class="tag warn">配送中</span></b><span class="tiny muted num">18:36</span></div><span class="last">Is this the right gate?</span><span class="tiny muted">订单 Hippo-27 · 一品湘</span></div><span class="dot">2</span></div>
+    <div class="conv"><span class="ava">一</span><div class="grow"><div class="row between"><b>一品湘 · Makati</b><span class="tiny muted num">18:10</span></div><span class="last">好的，不放辣</span></div></div>
+    <div class="conv"><span class="ava" style="background:#6a5443">客</span><div class="grow"><div class="row between"><b>平台客服</b><span class="tiny muted">昨天</span></div><span class="last">已为你处理</span></div></div>
+    <div class="conv" style="opacity:.75"><span class="ava rd">M</span><div class="grow"><div class="row between"><b>骑手 Mark <span class="tag off">已关闭</span></b><span class="tiny muted">11-26</span></div><span class="last">[图片]</span><span class="tiny muted">订单 Hippo-9 · 阿明海南鸡饭</span></div></div>
+  </div><div class="tabbar"><span>首页</span><span>订单</span><span class="on">我的</span></div>`, '<b>③ 顾客消息列表</b>：骑手会话按订单列出，进行中的排最前，关闭的置灰但还能点开看记录。'],
+])
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
