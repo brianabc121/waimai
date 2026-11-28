@@ -30,6 +30,7 @@ const pages: [string, string[]][] = [
   ['/merchant/cash', ['cash']],
   ['/merchant/bills', ['bills']],
   ['/merchant/reconcile', ['reconcile']],
+  ['/merchant/shifts', ['reconcile']],
   ['/merchant/credit', ['wallet.view']],
   ['/merchant/delivery-map', ['delivery.map']],
   ['/merchant/staff/roles', ['owner']],

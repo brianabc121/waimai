@@ -82,6 +82,38 @@ expect(await card.locator('[data-testid=ws-row-0] input[type=time]').first().inp
 expect(await card.locator('[data-testid^=ws-row-]').count() === 2, 'two shifts are listed')
 step('the saved version is what the owner edits next')
 
+// Finance → shift report: the day with its shifts side by side, one shift's
+// details, the period with its chart, and the Excel file
+await owner.click('[data-testid=nav-fin]').catch(() => {})
+await owner.locator('[data-testid=nav-shifts]').waitFor()
+await owner.goto(BASE + '/merchant/shifts?lang=zh')
+const table = owner.locator('[data-testid=wr-table]')
+await table.waitFor()
+const heads = await table.locator('thead th').allInnerTexts()
+expect(heads.length === 5 && heads.some(h => h.includes('早班')) && heads[4].includes('全天合计'), 'three shifts and the day: ' + heads.join('|'))
+expect((await owner.locator('[data-testid=wr-stretch]').innerText()).includes('08:00'), 'the day says when it starts')
+expect(await owner.locator('[data-testid=wr-cards] .wrcard').count() === 4, 'a card for every shift and for the day')
+for (const row of ['orders', 'sales', 'takings', 'refunds', 'net', 'drawer'])
+  expect(await table.locator(`tr[data-row=${row}] td`).count() === 5, 'the row ' + row)
+await table.locator('[data-testid^=wr-detail-]').first().click()
+const detail = owner.locator('[data-testid=wr-detail]')
+await detail.waitFor()
+expect((await detail.innerText()).includes('钱箱应有现金'), 'a shift has its drawer')
+await owner.screenshot({ path: `${SHOTS}/ws-03-report-day.png`, fullPage: true })
+step('the shift report shows the day by shift, with one shift\'s details')
+
+await owner.click('[data-testid=wr-mode-range]')
+await owner.locator('[data-testid=wr-chart]').waitFor()
+expect(await owner.locator('[data-testid=wr-days] tbody tr').count() >= 1, 'the period lists its days')
+const xlsx = await owner.request.get(BASE + await owner.locator('[data-testid=wr-export]').getAttribute('href'))
+expect(xlsx.ok() && (await xlsx.body()).length > 500, 'the Excel file comes')
+await owner.screenshot({ path: `${SHOTS}/ws-04-report-range.png`, fullPage: true })
+step('the period shows sales by shift with a chart, and exports to Excel')
+
+await owner.goto(BASE + '/merchant/settings?lang=zh')
+await card.waitFor()
+await card.locator('[data-testid=ws-row-1]').waitFor()
+
 // tidy up: off again, so that the other browser tests see the store as it was
 await card.locator('[data-testid=ws-on]').uncheck()
 await save('关闭')

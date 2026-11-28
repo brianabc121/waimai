@@ -49,4 +49,27 @@ func TestWorkShiftsOverHTTP(t *testing.T) {
 	if mine["shift_day"] != nil || mine["shift_name"] != nil || mine["shift_id"] != nil {
 		t.Fatalf("the customer sees the shift: %v %v", mine["shift_day"], mine["shift_name"])
 	}
+
+	// the shift report: who reads the reconciliation page reads it
+	day := now["shift_day"].(string)
+	rep := fmt.Sprintf("/merchant/branches/%d/shift-report", f.branchID)
+	rider := login(t, f.rider)
+	rider.want(403, "FORBIDDEN", "GET", rep+"/day?day="+day, nil)
+	newClient(t).want(401, "UNAUTHENTICATED", "GET", rep+"/day?day="+day, nil)
+	owner.want(422, "VALIDATION", "GET", rep+"/day?day=today", nil)
+	r := owner.want(200, "", "GET", rep+"/day?day="+day, nil)
+	total := r["total"].(map[string]any)["sales"].(map[string]any)
+	if r["enabled"] != true || len(r["shifts"].([]any)) != 2 || total["orders"] != 1.0 || total["total"].(float64) <= 0 {
+		t.Fatalf("the day's report: %v", r)
+	}
+	p := owner.want(200, "", "GET", rep+"/range?from="+day+"&to="+day, nil)
+	if p["days_on"] != 1.0 || p["orders"] != 1.0 || p["total"] != total["total"] {
+		t.Fatalf("the period's report: %v", p)
+	}
+	for _, path := range []string{"/day?day=" + day, "/range?from=" + day + "&to=" + day} {
+		code, head, data := owner.raw(rep + path + "&format=xlsx")
+		if code != 200 || len(data) < 500 || head.Get("Content-Disposition") == "" {
+			t.Fatalf("xlsx %s: %d, %d bytes", path, code, len(data))
+		}
+	}
 }

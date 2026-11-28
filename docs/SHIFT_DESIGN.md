@@ -309,3 +309,19 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
 - 接口：`GET /merchant/branches/:bid/work-shifts`（后台的人都能读），`PUT` 同一地址（只有店主，其他人回 `OWNER_ONLY`）。顾客看到的订单里不带班次。
 - 测试：`internal/app/work_shifts_test.go`（设置、版本、归班的手算时间点、订单记班次），`internal/httpapi/work_shifts_test.go`（权限、顾客看不到），`e2e/workshifts.cjs`（浏览器）。
 - 金额：这一批没有新的金额计算，只给订单多记两列班次；`make balance-check`（含 `make pricing-check`）全过。
+
+### 第二批（财务 → 班次报表）
+
+- 位置：后台左侧“财务”下的“班次报表”（`/merchant/shifts`），店铺开过班次以后才出现；有对账权限的人能看。两种看法：**按天**（各班并排，点“看明细”看一个班的销售按订单类型、收款按付款方式、钱箱）和**按时间段**（各班合计、占比、平均每天、每天各班销售额的堆叠柱状图、每天一行）。可以选品牌，可以导出 Excel。
+- 算法（PRICING_CHECK.md 规则 SH1–SH4）：
+  - **收款、退款、钱箱、储值不另写一套**。对账页的函数改成可以按“班次日的某个班”取数（`reconWin`），班次报表每一列就是对账页那套查询跑一遍，所以和对账页口径完全一样。
+  - **销售**按订单上记的班次（下单时间）汇总：订单数、商品原价、优惠合计、销售额（顾客应付），取消和拒单的单只计张数。
+  - 各班加“班次外”相加 = 全天，测试里逐项断言。
+- 和方案不同或方案没写细的地方：
+  - 骑手收的现金、后补的现金跟对账页一样归班（骑手收的按收的时间；`topup_cash`、`late_cash` 跟着订单的付款时间），没有另按“交回的时间”算，这样各班相加才能和对账页对上。
+  - 按时间段只汇总销售（按下单时间）；收款明细在按天里看。
+  - “班次外”一列只在这天确实有没排班的时间、或者那段时间里有数据时才出现。
+  - 打开页面默认是“正在进行的班次日”（早上第一个班开始前，仍是昨天那个班次日）。
+  - 当班人数、当班员工、交班点钞在第三批。
+- 接口：`GET /merchant/branches/:bid/shift-report/day?day=`、`/shift-report/range?from=&to=`，都支持 `brand=` 和 `format=xlsx`。
+- 测试：`internal/app/shift_report_test.go`（手算样例 S20、和对账页一分不差），`internal/app/balance_check_test.go` 的 B-S9（储值），`internal/httpapi/work_shifts_test.go`（权限、导出），`e2e/workshifts.cjs`（浏览器）。

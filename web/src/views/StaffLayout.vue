@@ -36,7 +36,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/support'],
-  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/credit'],
+  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos'],
 }
 const openGrps = ref<Record<string, boolean>>({})
@@ -183,6 +183,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/cash')" to="/merchant/cash" class="navsub" data-testid="nav-cash">{{ t('cash') }}</router-link>
             <router-link v-if="show('/merchant/bills')" to="/merchant/bills" class="navsub" data-testid="nav-bills">{{ t('bl.nav') }}</router-link>
             <router-link v-if="show('/merchant/reconcile')" to="/merchant/reconcile" class="navsub" data-testid="nav-reconcile">{{ t('rc.nav') }}</router-link>
+            <router-link v-if="show('/merchant/reconcile') && workShifts?.ever" to="/merchant/shifts" class="navsub" data-testid="nav-shifts">{{ t('wr.nav') }}</router-link>
             <router-link v-if="show('/merchant/credit')" to="/merchant/credit" class="navsub" data-testid="nav-credit">{{ t('sc.p.title') }}</router-link>
           </template>
         </template>

@@ -44,6 +44,54 @@ extend({
   'ws.outside': ['班次外', 'Outside the shifts'],
   'ws.now': ['当前班次', 'Shift now'],
   'ws.all': ['全部班次', 'All shifts'],
+  // the shift report under Finance (docs/SHIFT_DESIGN.md §6)
+  'wr.nav': ['班次报表', 'Shift report'],
+  'wr.sub': ['每个班卖了多少、收了多少。销售按下单时间算，收款按收到钱的时间算。', 'What each shift sold and took in. Sales go by when the order was placed, takings by when the money came in.'],
+  'wr.mode_day': ['按天', 'One day'],
+  'wr.mode_range': ['按时间段', 'A period'],
+  'wr.prev': ['前一天', 'Day before'],
+  'wr.next': ['后一天', 'Day after'],
+  'wr.stretch': ['班次日：{a} 至 {b}', 'Shift day: {a} to {b}'],
+  'wr.whole_day': ['全天合计', 'Whole day'],
+  'wr.total': ['合计', 'Total'],
+  'wr.n_shifts': ['{n} 个班', '{n} shifts'],
+  'wr.orders_n': ['{n} 单', '{n} orders'],
+  'wr.paid_n': ['{n} 笔', '{n} paid'],
+  'wr.avg': ['客单价 {v}', '{v} an order'],
+  'wr.sales_h': ['销售（按下单时间）', 'Sales (by when the order was placed)'],
+  'wr.orders': ['订单数', 'Orders'],
+  'wr.cancelled': ['取消和拒单', 'Cancelled and rejected'],
+  'wr.subtotal': ['商品原价', 'Goods at full price'],
+  'wr.sales': ['销售额', 'Sales'],
+  'wr.discount': ['优惠合计', 'Discounts'],
+  'wr.takings_h': ['收款（按收到钱的时间）', 'Takings (by when the money came in)'],
+  'wr.takings': ['收款合计', 'Takings'],
+  'wr.refunds': ['退款', 'Refunds'],
+  'wr.net': ['净收款', 'Net takings'],
+  'wr.stored': ['储值充值（不算收款）', 'Stored value sold (not takings)'],
+  'wr.drawer_h': ['钱箱', 'Cash drawer'],
+  'wr.counter': ['店里收的现金', 'Cash taken at the store'],
+  'wr.rider': ['骑手已交回', 'Handed in by riders'],
+  'wr.cash_refund': ['现金退款', 'Cash refunds'],
+  'wr.stored_cash': ['储值收的现金', 'Cash for stored value'],
+  'wr.expected': ['钱箱应有现金', 'Cash the drawer should hold'],
+  'wr.detail': ['看明细', 'Details'],
+  'wr.detail_of': ['{name} 明细', '{name}: details'],
+  'wr.by_type': ['销售按订单类型', 'Sales by order type'],
+  'wr.by_method': ['收款按付款方式', 'Takings by payment method'],
+  'wr.note': ['销售按下单时间算，收款按收到钱的时间算，所以同一个班的两个数可以不一样（例如 16:50 下单、17:10 结账，销售算前一个班，收款算后一个班）。各班相加等于全天合计。', 'Sales go by when the order was placed and takings by when the money came in, so the two can differ within one shift (an order placed at 16:50 and paid at 17:10 is sold in one shift and paid in the next). The shifts add up to the whole day.'],
+  'wr.no_shifts_day': ['这天还没有开启班次。', 'The store had no shifts on this day.'],
+  'wr.no_shifts_range': ['这段时间还没有开启班次。', 'The store had no shifts in this period.'],
+  'wr.first_day': ['班次从 {d} 开始有数据。', 'Shifts have figures from {d} on.'],
+  'wr.never': ['还没有开启班次。在“设置”里开启班次后，这里可以按班次看销售和收款。', 'Shifts are not on yet. Switch them on in Settings to see sales and takings by shift here.'],
+  'wr.to_settings': ['去设置', 'Open Settings'],
+  'wr.share': ['占 {p}%', '{p}% of all'],
+  'wr.per_day': ['平均每天 {v}', '{v} a day'],
+  'wr.days_n': ['{n} 天', '{n} days'],
+  'wr.chart': ['每天各班销售额', 'Sales of each shift by day'],
+  'wr.day': ['班次日', 'Shift day'],
+  'wr.see_day': ['看这天', 'See this day'],
+  'wr.day_off': ['这天没有开启班次', 'No shifts that day'],
 })
 
 export interface WorkShift { id: number; name: string; color: string; start: string; end: string; start_off: number; end_off: number }
@@ -54,6 +102,24 @@ export interface WorkShiftSettings {
   now: { shift_day: string; shift: WorkShift | null } | null
 }
 export interface ShiftEntry { name: string; color: string; start: string; end: string }
+
+// The shift report (docs/SHIFT_DESIGN.md §6).
+export interface ShiftTakingsRow { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number }
+export interface ShiftTakings {
+  count: number; total: number; net: number; rows: ShiftTakingsRow[]
+  refunds: { count: number; total: number; cash: number }
+  cash: { counter: number; rider_returned: number; refunded: number; expected: number; stored_in?: number; stored_out?: number }
+  stored?: { count: number; paid: number }
+}
+export interface ShiftSales { orders: number; cancelled: number; subtotal: number; discount: number; total: number; types: { type: string; orders: number; total: number }[] }
+// id: a shift's own, -1 the time outside the shifts, 0 the whole day
+export interface ShiftColumn { id: number; name: string; color: string; start: string; end: string; from: string; to: string; sales: ShiftSales; takings: ShiftTakings }
+export interface ShiftDayReport { day: string; timezone: string; currency: string; enabled: boolean; first_day: string; whole: boolean; shifts: ShiftColumn[]; total: ShiftColumn }
+export interface ShiftRangeShift { name: string; color: string; outside: boolean; orders: number; total: number }
+export interface ShiftRangeReport {
+  from: string; to: string; timezone: string; currency: string; first_day: string; days_on: number; orders: number; total: number
+  shifts: ShiftRangeShift[]; days: { day: string; enabled: boolean; orders: number; total: number; shifts: ShiftRangeShift[] }[]
+}
 
 export const SHIFT_COLORS = ['#d98a1f', '#a02c20', '#3b47b5', '#1f7a35', '#7a3b9c', '#1c7f8a']
 export const OUTSIDE_COLOR = '#8a7b6f'

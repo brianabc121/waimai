@@ -506,6 +506,7 @@ func (s *Server) Router() *gin.Engine {
 	auth.POST("/merchant/table-sessions/:id/close", s.closeTable)
 	s.checkoutRoutes(auth)
 	s.reconcileRoutes(auth)
+	s.shiftReportRoutes(auth)
 	auth.PATCH("/merchant/table-sessions/:id", s.patchSession)
 	auth.POST("/merchant/table-sessions/:id/move", s.moveTable)
 	auth.POST("/merchant/table-sessions/:id/release", s.releaseTable)
