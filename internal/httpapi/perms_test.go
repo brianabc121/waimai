@@ -50,11 +50,15 @@ func TestRolePermissions(t *testing.T) {
 	if !slices.Contains(permsOf(t, mgr), "chat.assistant") || slices.Contains(permsOf(t, desk), "chat.assistant") {
 		t.Fatalf("assistant settings: managers by default, order takers not")
 	}
+	if !slices.Contains(permsOf(t, mgr), "card.send") || slices.Contains(permsOf(t, desk), "card.send") {
+		t.Fatalf("sending cards to customers by conditions: managers by default, order takers not")
+	}
 	// stored value adds stored.topup and stored.cashout (docs/STORED_VALUE_DESIGN.md),
 	// work shifts add cash.count (docs/SHIFT_DESIGN.md §8), reading rider chats
 	// adds chat.rider_view (docs/RIDER_CHAT_DESIGN.md §7.1), the message
-	// assistant's settings add chat.assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §7.5)
-	if p := permsOf(t, owner); len(p) != 44 {
+	// assistant's settings add chat.assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §7.5),
+	// sending cards to customers by conditions adds card.send (docs/CARD_MESSAGE_DESIGN.md §8)
+	if p := permsOf(t, owner); len(p) != 45 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)
