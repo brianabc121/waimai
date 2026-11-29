@@ -68,6 +68,14 @@ type Config struct {
 	// address browsers connect to (wss://…) and the key pair that signs
 	// their passes. Without all three there are no calls.
 	LiveKitURL, LiveKitAPIKey, LiveKitAPISecret string
+	// The message assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §9.1): the two
+	// switches (true/false, off when empty), the model (a model's name or
+	// stub; "" is claude-opus-5-5) and the caps ("" is the default: 50
+	// inquiries and 500000 tokens a store a day, no monthly cap, 8 answers an
+	// inquiry).
+	AssistantOn, SupportAssistantOn, AssistantModel string
+	AssistantDailyCases, AssistantDailyTokens       string
+	AssistantMonthlyTokens, AssistantMaxTurns       string
 
 	// Web push for the staff workbench in a browser. Empty keys turn it off.
 	// Make a pair with: admin vapid
@@ -160,6 +168,14 @@ func Load() Config {
 		VAPIDPrivateKey:   env("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:      env("VAPID_SUBJECT", ""),
 		FCMServiceAccount: env("FCM_SERVICE_ACCOUNT", ""),
+
+		AssistantOn:            env("ASSISTANT_ON", ""),
+		SupportAssistantOn:     env("SUPPORT_ASSISTANT_ON", ""),
+		AssistantModel:         env("ASSISTANT_MODEL", ""),
+		AssistantDailyCases:    env("ASSISTANT_DAILY_CASES", ""),
+		AssistantDailyTokens:   env("ASSISTANT_DAILY_TOKENS", ""),
+		AssistantMonthlyTokens: env("ASSISTANT_MONTHLY_TOKENS", ""),
+		AssistantMaxTurns:      env("ASSISTANT_MAX_TURNS", ""),
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),

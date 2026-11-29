@@ -28,6 +28,11 @@ extend({
   'ai.a.staff': ['门店员工', 'Store staff'], 'ai.a.admin': ['平台管理员', 'Administrator'], 'ai.a.system': ['系统', 'System'],
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
+  'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
+  'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
+  'ai.step.reply': ['回复顾客', 'reply'], 'ai.step.lookup': ['查商品和订单后回复', 'reply after a lookup'], 'ai.step.summary': ['整理需求', 'summary'], 'ai.step.try': ['试一试', 'try-out'],
+  'ai.d.open_chat': ['打开这段会话，定位到这条顾客消息 →', 'Open the conversation at this message →'],
+  'ai.d.open_support': ['在平台客服里打开，定位到这条消息 →', 'Open in platform support at this message →'],
   'ai.step.top': ['上半张', 'top half'], 'ai.step.bottom': ['下半张', 'bottom half'],
   'ai.try': ['第 {n} 次识别', 'try {n}'], 'ai.attempt': ['第 {n} 次请求', 'request {n}'],
   'ai.stop.max_tokens': ['回复被截断（输出到上限）', 'Cut off at the output limit'], 'ai.stop.refusal': ['模型拒绝回答', 'The model declined'],
@@ -89,6 +94,9 @@ export function refText(c: AICall): string {
   if (c.ref_kind === 'menu_import' && c.ref_id) {
     out.push(t('ai.r.menu_import', { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.picture', { id: c.ref_item_id }))
+  } else if ((c.ref_kind === 'chat_thread' || c.ref_kind === 'support_thread') && c.ref_id) {
+    out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
+    if (c.ref_item_id) out.push(t('ai.r.message', { id: c.ref_item_id }))
   } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
   if (c.step) out.push(label('ai.step.', c.step))
   return out.join(' · ')
@@ -97,7 +105,16 @@ export function refText(c: AICall): string {
 // where in the back office the record a call belongs to is
 export function refLink(c: AICall): string {
   if (c.ref_kind === 'menu_import' && c.branch_id) return `/admin/items?merchant_id=${c.merchant_id ?? ''}&branch_id=${c.branch_id}`
+  // the message assistant: the conversation, at the customer's message that started the call
+  const msg = c.ref_item_id ? `&msg=${c.ref_item_id}` : ''
+  if (c.ref_kind === 'chat_thread' && c.ref_id) return `/admin/chats?id=${c.ref_id}${msg}`
+  if (c.ref_kind === 'support_thread' && c.ref_id) return `/admin/support?thread=${c.ref_id}${msg}`
   return ''
+}
+
+// what the link to that record says
+export function refLinkText(c: AICall): string {
+  return c.ref_kind === 'chat_thread' ? t('ai.d.open_chat') : c.ref_kind === 'support_thread' ? t('ai.d.open_support') : t('ai.d.open_items')
 }
 
 export const usd = (n: number | null | undefined) => (n == null ? '—' : '$' + (n === 0 ? '0' : n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2)))
