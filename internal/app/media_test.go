@@ -127,16 +127,16 @@ func TestDishPictures(t *testing.T) {
 	ctx := context.Background()
 	a := testApp
 
-	_, err := a.AddImage(ctx, s.branchID, []byte("GIF89a not a jpeg"))
+	_, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, []byte("GIF89a not a jpeg"))
 	wantCode(t, err, "VALIDATION")
-	_, err = a.AddImage(ctx, 0, tinyJPEG)
+	_, err = a.AddImage(ctx, app.UploadActor{Type: "staff"}, 0, tinyJPEG)
 	wantCode(t, err, "NOT_FOUND")
 
-	used, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	used, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
-	logo, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	logo, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
-	unused, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	unused, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
 	got, err := a.Image(ctx, used[len("/api/v1/images/"):])
 	noErr(t, err)
@@ -153,11 +153,11 @@ func TestDishPictures(t *testing.T) {
 
 	// So can a brand: its logo, its cover and a dish's picture on its menu
 	// (docs/CODE_REVIEW_FIX_PLAN.md M13).
-	brandLogo, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	brandLogo, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
-	brandCover, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	brandCover, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
-	brandDish, err := a.AddImage(ctx, s.branchID, tinyJPEG)
+	brandDish, err := a.AddImage(ctx, app.UploadActor{Type: "staff"}, s.branchID, tinyJPEG)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE brands SET logo_url=$2, cover_url=$3 WHERE branch_id=$1 AND is_main`, s.branchID, brandLogo, brandCover)
 	noErr(t, err)

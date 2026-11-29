@@ -14,8 +14,8 @@ import (
 // The marketplace: what customers see, and how the merchant and the platform set it up.
 
 func (s *Server) mallRoutes(api *gin.RouterGroup) {
-	api.GET("/mall/home", s.mallHome)
-	api.GET("/mall/stores", s.limit(s.mallLimit), s.mallStores)
+	api.GET("/mall/home", s.cdnImages, s.mallHome)
+	api.GET("/mall/stores", s.limit(s.mallLimit), s.cdnImages, s.mallStores)
 	api.GET("/mall/regions", s.mallRegions)
 	api.GET("/mall/banners/:token", s.mallBannerImage)
 }

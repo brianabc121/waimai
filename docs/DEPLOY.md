@@ -678,3 +678,26 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 - 访问统计可选：自建 Umami 后在 `.env` 填 `UMAMI_SRC`、`UMAMI_ID` 再重新构建 `site`。不填就不加载任何统计脚本。
 - 上线后到 Google Search Console 添加主域名，提交 `https://example.com/sitemap.xml`。
 - 本地预览：`cd site && npm ci && npm run dev`（表单需要本机 `make run` 起着接口，或设 `API_URL`）。
+
+## 21. 对象存储和 CDN（图片直传）
+
+不设置也能用：图片继续存在数据库里。要把图片放到对象存储（Cloudflare R2、Amazon S3、阿里云 OSS、自建 MinIO），在平台后台“系统 → 对象存储和 CDN”（`/admin/storage`）里填，方案见 `docs/OBJECT_STORAGE_DESIGN.md`。
+
+以 Cloudflare R2 为例：
+
+1. Cloudflare 后台 → R2 → 新建两个桶，一个公开用（如 `hippo-public`），一个私有用（如 `hippo-private`）。私有桶不要开任何公开访问。
+2. R2 → 管理 API 令牌 → 新建，权限选“对象读写”，范围只选这两个桶。记下 Access Key ID 和 Secret Access Key，以及页面上的 Account ID。
+3. 公开桶 → 设置 → 自定义域名，填 `img.你的域名`（域名要托管在 Cloudflare）。不要用 `r2.dev` 地址，它有限速。
+4. 回到平台后台的“对象存储和 CDN”页面，把这几项填好：服务商选 Cloudflare R2，Account ID、两个密钥、两个桶名、访问域名 `https://img.你的域名`。
+5. 点“测试连接”，右边逐项列出结果，不会保存任何东西。
+6. “文件存放位置”选“对象存储”，点“保存”。连不上时不会保存，避免全站传不了图。
+7. 点“一键配置桶”：给私有桶设置允许直传的网站（CORS）和两条自动删除规则（临时文件 1 天、回收站 30 天）。如果提示密钥没有权限，就在 Cloudflare 后台手动设这两项，或者临时换一个有管理权限的令牌点一次。
+
+说明：
+
+- 允许直传的网站取自 `PUBLIC_BASE_URL`、店铺专属页面域名（`STORE_SITE_DOMAIN` 及其子域名）和打开后台页面时所在的网址。换了域名后要再点一次“一键配置桶”。商家自己绑定的域名不在其中，从那里上传会自动改走服务器。
+- 这些值也可以写在 `.env` 里：`STORAGE_DRIVER=s3`、`S3_PROVIDER`、`S3_ENDPOINT`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_BUCKET_PUBLIC`、`S3_BUCKET_PRIVATE`、`CDN_BASE_URL`、`UPLOAD_DIRECT`。后台保存的值优先。
+- 切换只影响以后上传的文件。以前存在数据库里的图片照常能看；改回“数据库”后，已经在对象存储里的图片也照常能看，只要这一页的密钥还填着。
+- 文件搬到对象存储后，数据库备份不再包含这些文件。不再使用的文件先进回收站（私有桶的 `trash/`），30 天后才彻底删除。
+- 自建 MinIO：在 `.env` 里填好上面的变量后运行 `./bin/admin buckets` 建两个桶，公开桶允许匿名读取，访问域名可以填 `http(s)://<MinIO 地址>/<公开桶名>`。MinIO 没有按桶的 CORS 规则，测试结果里这一项会一直是黄色，不影响使用。
+- 目前走对象存储的是商品图、店铺头像和封面、品牌图、模板图。宣传物料、聊天图片、送达和门口照片在后面的批次。

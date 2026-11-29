@@ -1,0 +1,507 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg" // pictures are checked by decoding their header
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+// Uploads to an object store (docs/OBJECT_STORAGE_DESIGN.md). The browser
+// asks for a ticket, PUTs the file straight to the store with it, and says
+// it is done; only then is the file looked at and given its place. The keys
+// of the store never leave this server: a ticket lets its holder put one
+// file of one type and size at one place for a few minutes, nothing else.
+
+// uploadKind is one use of an uploaded file.
+type uploadKind struct {
+	bucket storage.Bucket
+	max    int64
+	mimes  []string
+	ttl    time.Duration // how long the ticket is good for
+}
+
+var uploadKinds = map[string]uploadKind{
+	// pictures of goods, the logo and the cover of a store or a brand: the
+	// browser has cropped and shrunk them to a JPEG
+	"image": {storage.Public, ImageMaxBytes, []string{"image/jpeg"}, 5 * time.Minute},
+}
+
+// Limits on asking for tickets (docs/OBJECT_STORAGE_DESIGN.md Q9).
+const (
+	uploadsPerActorHour   = 300
+	uploadsPendingMax     = 20
+	uploadsPerBranchDay   = 2000
+	uploadBytesPerBranch  = 5 << 30
+	uploadMaxPixels       = 4096
+	uploadPendingKeep     = 24 * time.Hour
+	uploadUnusedKeepDays  = 7 // checked but never used by anything
+	uploadReplacedKeepDay = 1 // was in use, is not any more
+	uploadCacheControl    = "public, max-age=31536000, immutable"
+)
+
+var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
+
+// UploadActor is who uploads: staff (a merchant's user), admin, customer or rider.
+type UploadActor struct {
+	Type string
+	ID   int64
+}
+
+// UploadTicket answers a request to upload.
+type UploadTicket struct {
+	// Mode is "direct" (PUT the file to URL with Headers, then complete) or
+	// "proxy" (send the file to this server, as before).
+	Mode      string            `json:"mode"`
+	Token     string            `json:"token,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	ExpiresIn int               `json:"expires_in,omitempty"`
+}
+
+// objects is the object store, nil when none is set up. It serves and
+// cleans the files it holds even while new files go to the database.
+func (a *App) objects() storage.Store {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.Objects
+}
+
+// uploadStore is where new files go: the object store, or nil for the database.
+func (a *App) uploadStore() storage.Store {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !a.objectsOn {
+		return nil
+	}
+	return a.Objects
+}
+
+func (a *App) uploadDirect() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.objectsOn && a.Objects != nil && (a.effective == nil || !strings.EqualFold(a.effective.UploadDirect, "off"))
+}
+
+// CDNImages answers the public address of every picture kept in the object
+// store, for pages customers read: "" when there is no object store, else
+// the prefix that <token>.jpg follows.
+func (a *App) CDNImages() string {
+	if s := a.objects(); s != nil {
+		return s.PublicURL("p/")
+	}
+	return ""
+}
+
+func tmpKey(token string) string { return storage.TmpPrefix + token }
+
+func trashKey(u *uploadRow) string { return storage.TrashPrefix + string(u.bucket) + "/" + u.key }
+
+func newUploadToken() string { return hex.EncodeToString(randomBytes(16)) }
+
+var errUploadLimit = Err(http.StatusTooManyRequests, "UPLOAD_LIMIT", "too many uploads, try again later")
+
+// BeginUpload gives out a ticket for one file. Whether actor may upload for
+// the branch is the caller's to check.
+func (a *App) BeginUpload(ctx context.Context, actor UploadActor, branchID int64, kind, mime string, size int64) (*UploadTicket, error) {
+	k, ok := uploadKinds[kind]
+	if !ok {
+		return nil, ErrValidation("unknown kind of upload")
+	}
+	store := a.uploadStore()
+	if store == nil || !a.uploadDirect() {
+		return &UploadTicket{Mode: "proxy"}, nil
+	}
+	allowed := false
+	for _, m := range k.mimes {
+		allowed = allowed || m == mime
+	}
+	if !allowed {
+		return nil, ErrValidation("this type of file is not accepted here")
+	}
+	if size <= 0 || size > k.max {
+		return nil, Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
+	}
+	token := newUploadToken()
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// one store's tickets are counted one at a time
+		tag, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		var hour, pending, day int
+		var dayBytes int64
+		if err := tx.QueryRow(ctx, `SELECT
+				count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2 AND created_at > now() - interval '1 hour'),
+				count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2 AND state='pending' AND created_at > now() - interval '1 hour'),
+				count(*) FILTER (WHERE branch_id=$3),
+				coalesce(sum(size) FILTER (WHERE branch_id=$3), 0)
+			FROM uploads WHERE created_at > now() - interval '1 day' AND ((actor_type=$1 AND actor_id=$2) OR branch_id=$3)`,
+			actor.Type, actor.ID, branchID).Scan(&hour, &pending, &day, &dayBytes); err != nil {
+			return err
+		}
+		if hour >= uploadsPerActorHour || pending >= uploadsPendingMax || day >= uploadsPerBranchDay || dayBytes+size > uploadBytesPerBranch {
+			return errUploadLimit
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO uploads (token, kind, bucket, key, mime, size, branch_id, actor_type, actor_id, direct, state)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true,'pending')`,
+			token, kind, string(k.bucket), "p/"+token+mimeExt[mime], mime, size, branchID, actor.Type, actor.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// What was just uploaded waits in the private bucket: nothing unchecked
+	// is ever served under the public domain.
+	url, headers, err := store.PresignPut(ctx, storage.Private, tmpKey(token), mime, size, k.ttl)
+	if err != nil {
+		return nil, wrap("presign upload", err)
+	}
+	return &UploadTicket{Mode: "direct", Token: token, URL: url, Headers: headers, ExpiresIn: int(k.ttl.Seconds())}, nil
+}
+
+type uploadRow struct {
+	id         int64
+	token      string
+	kind       string
+	bucket     storage.Bucket
+	key        string
+	mime       string
+	size       int64
+	state      string
+	actorType  string
+	actorID    *int64
+	rejectedBy string
+}
+
+const uploadCols = `id, token, kind, bucket, key, mime, size, state, actor_type, actor_id, reject_reason`
+
+func scanUpload(row pgx.Row) (*uploadRow, error) {
+	var u uploadRow
+	var bucket string
+	err := row.Scan(&u.id, &u.token, &u.kind, &bucket, &u.key, &u.mime, &u.size, &u.state, &u.actorType, &u.actorID, &u.rejectedBy)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	u.bucket = storage.Bucket(bucket)
+	return &u, err
+}
+
+func errUploadRejected(reason string) *Error {
+	return Err(http.StatusUnprocessableEntity, "UPLOAD_REJECTED", "the uploaded file was not accepted: "+reason)
+}
+
+// checkUploaded says what is wrong with the bytes of an upload, "" if nothing.
+// What the browser said the file is counts for nothing here.
+func checkUploaded(u *uploadRow, body []byte) string {
+	if int64(len(body)) != u.size {
+		return "its size is not the size asked for"
+	}
+	switch u.mime {
+	case "image/jpeg":
+		if !isJPEG(body, int(uploadKinds[u.kind].max)) {
+			return "it is not a JPEG picture"
+		}
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+		if err != nil {
+			return "the picture cannot be read"
+		}
+		if cfg.Width > uploadMaxPixels || cfg.Height > uploadMaxPixels || cfg.Width < 1 || cfg.Height < 1 {
+			return fmt.Sprintf("the picture is larger than %d pixels", uploadMaxPixels)
+		}
+	default:
+		return "this type of file is not accepted"
+	}
+	return ""
+}
+
+// CompleteUpload is called when the browser has sent the file to the store.
+// The file is checked and copied to its place; the answer is the address to
+// save on a product or a store. Calling it again answers the same.
+func (a *App) CompleteUpload(ctx context.Context, actor UploadActor, token string) (string, error) {
+	store := a.objects()
+	if store == nil {
+		return "", ErrNotFound
+	}
+	u, err := scanUpload(a.DB.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE token=$1`, token))
+	if err != nil {
+		return "", err
+	}
+	if u.actorType != actor.Type || u.actorID == nil || *u.actorID != actor.ID {
+		return "", ErrNotFound
+	}
+	switch u.state {
+	case "ready":
+		return imagePath + u.token, nil
+	case "rejected":
+		return "", errUploadRejected(u.rejectedBy)
+	case "pending":
+	default:
+		return "", Err(http.StatusGone, "UPLOAD_EXPIRED", "this upload has expired, upload the file again")
+	}
+	k := uploadKinds[u.kind]
+	info, err := store.Head(ctx, storage.Private, tmpKey(token))
+	if errors.Is(err, storage.ErrNotFound) {
+		return "", Err(http.StatusConflict, "UPLOAD_MISSING", "the file has not arrived yet")
+	}
+	if err != nil {
+		return "", wrap("look at upload", err)
+	}
+	reason := ""
+	if info.Size != u.size || info.Size > k.max {
+		reason = "its size is not the size asked for"
+	} else {
+		body, err := store.Get(ctx, storage.Private, tmpKey(token), k.max+1)
+		if err != nil {
+			return "", wrap("read upload", err)
+		}
+		reason = checkUploaded(u, body)
+	}
+	if reason != "" {
+		if err := store.Delete(ctx, storage.Private, tmpKey(token)); err != nil {
+			return "", wrap("delete rejected upload", err)
+		}
+		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='rejected', reject_reason=$2 WHERE id=$1 AND state='pending'`, u.id, reason); err != nil {
+			return "", err
+		}
+		return "", errUploadRejected(reason)
+	}
+	// The type and the caching of the copy are set here, not taken from the browser.
+	if err := store.Copy(ctx, storage.Private, tmpKey(token), u.bucket, u.key, u.mime, uploadCacheControl); err != nil {
+		return "", wrap("place upload", err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1 AND state='pending'`, u.id); err != nil {
+		return "", err
+	}
+	// Left behind, the store's own rule removes it within a day.
+	_ = store.Delete(ctx, storage.Private, tmpKey(token))
+	return imagePath + u.token, nil
+}
+
+// putImage stores a picture that came through this server in the object store.
+func (a *App) putImage(ctx context.Context, store storage.Store, actor UploadActor, branchID int64, body []byte) (string, error) {
+	token := newUploadToken()
+	u := &uploadRow{token: token, kind: "image", bucket: storage.Public, key: "p/" + token + ".jpg", mime: "image/jpeg", size: int64(len(body))}
+	if reason := checkUploaded(u, body); reason != "" {
+		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	var exists bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE id=$1 AND deleted_at IS NULL)`, branchID).Scan(&exists); err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", ErrNotFound
+	}
+	// The row first: a file without a row would be found only by the weekly
+	// comparison; a row without a file expires by itself.
+	var id int64
+	if err := a.DB.QueryRow(ctx, `INSERT INTO uploads (token, kind, bucket, key, mime, size, branch_id, actor_type, actor_id, direct, state)
+		VALUES ($1,'image','public',$2,'image/jpeg',$3,$4,$5,nullif($6,0),false,'pending') RETURNING id`,
+		token, u.key, u.size, branchID, actor.Type, actor.ID).Scan(&id); err != nil {
+		return "", err
+	}
+	if err := store.Put(ctx, u.bucket, u.key, u.mime, uploadCacheControl, body); err != nil {
+		return "", wrap("store picture", err)
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1`, id); err != nil {
+		return "", err
+	}
+	return imagePath + token, nil
+}
+
+// ImageLocation answers where a picture kept in the object store is read
+// from, for the address /api/v1/images/<token>.
+func (a *App) ImageLocation(ctx context.Context, token string) (string, error) {
+	store := a.objects()
+	if store == nil {
+		return "", ErrNotFound
+	}
+	var key string
+	err := a.DB.QueryRow(ctx, `SELECT key FROM uploads WHERE token=$1 AND state='ready' AND bucket='public'`, token).Scan(&key)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return store.PublicURL(key), nil
+}
+
+// ---- who uses a picture ----
+
+// imageRefs lists every column that can hold the address of an uploaded
+// picture. Both clean-ups (the pictures in the database and the files in the
+// object store) are built from it, and TestImageRefsComplete fails when the
+// schema has a column that looks like one and is not here: a picture in use
+// through a forgotten column would be deleted (code review M13).
+var imageRefs = [][2]string{
+	{"menu_items", "image_url"},
+	{"menu_items", "photos"},
+	{"brands", "logo_url"},
+	{"brands", "cover_url"},
+	{"brand_items", "image_url"},
+	{"channel_templates", "published"},
+	{"channel_templates", "draft"},
+	{"pay_channels", "icon_url"},
+	{"delivery_platforms", "logo_url"},
+}
+
+// usedImageTokens is a query of the token of every picture in use, once per
+// use. An address is /api/v1/images/<token>, or the CDN's /p/<token>.jpg.
+var usedImageTokens = func() string {
+	var parts []string
+	for _, r := range imageRefs {
+		parts = append(parts, fmt.Sprintf(
+			`SELECT (regexp_matches(%s::text, '(?:%s|/p/)([0-9a-f]{16,64})', 'g'))[1] AS token FROM %s WHERE %s IS NOT NULL`,
+			r[1], imagePath, r[0], r[1]))
+	}
+	return strings.Join(parts, "\n UNION ALL ")
+}()
+
+// CleanUploads is the part of the clean-up that looks after the object
+// store. It is safe to run at any time and any number of times.
+func (a *App) CleanUploads(ctx context.Context) error {
+	store := a.objects()
+	if store == nil {
+		return nil
+	}
+	// 1. Tickets nobody used, and files nobody reported.
+	rows, err := a.uploadsWhere(ctx, `state='pending' AND created_at < now() - make_interval(secs => $1)`, uploadPendingKeep.Seconds())
+	if err != nil {
+		return err
+	}
+	for _, u := range rows {
+		if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
+			return wrap("delete unreported upload", err)
+		}
+		// A file that came through this server may be in place already.
+		if err := store.Delete(ctx, u.bucket, u.key); err != nil {
+			return wrap("delete unreported upload", err)
+		}
+		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='expired' WHERE id=$1 AND state='pending'`, u.id); err != nil {
+			return err
+		}
+	}
+	// 2. Count the uses of every file.
+	if _, err := a.DB.Exec(ctx, `WITH used AS (SELECT token, count(*) AS n FROM (`+usedImageTokens+`) t GROUP BY token)
+		UPDATE uploads u SET refs = coalesce(used.n, 0), refs_at = now(),
+			used_at = CASE WHEN used.n > 0 THEN now() ELSE u.used_at END
+		FROM uploads u2 LEFT JOIN used ON used.token = u2.token
+		WHERE u.id = u2.id AND u2.state = 'ready'`); err != nil {
+		return wrap("count uses of uploads", err)
+	}
+	// 3. Files nothing uses go to the trash: a week after upload if they were
+	// never used, a day after their last use otherwise.
+	rows, err = a.uploadsWhere(ctx, `state='ready' AND refs = 0 AND refs_at IS NOT NULL AND (
+		(used_at IS NULL AND confirmed_at < now() - make_interval(days => $1)) OR
+		(used_at IS NOT NULL AND used_at < now() - make_interval(days => $2)))`, uploadUnusedKeepDays, uploadReplacedKeepDay)
+	if err != nil {
+		return err
+	}
+	for _, u := range rows {
+		if err := a.trashUpload(ctx, store, u); err != nil {
+			return err
+		}
+	}
+	// 4. The trash is emptied after 30 days (the store's own rule does the same).
+	rows, err = a.uploadsWhere(ctx, `state='trashed' AND trashed_at < now() - make_interval(days => $1)`, storage.TrashDays)
+	if err != nil {
+		return err
+	}
+	for _, u := range rows {
+		if err := store.Delete(ctx, storage.Private, trashKey(u)); err != nil {
+			return wrap("empty trash", err)
+		}
+		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='deleted', deleted_at=now() WHERE id=$1 AND state='trashed'`, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) uploadsWhere(ctx context.Context, where string, args ...any) ([]*uploadRow, error) {
+	rows, err := a.DB.Query(ctx, `SELECT `+uploadCols+` FROM uploads WHERE `+where+` ORDER BY id LIMIT 5000`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*uploadRow
+	for rows.Next() {
+		u, err := scanUpload(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// trashUpload moves a file out of sight, to trash/ in the private bucket,
+// where it can be brought back from for 30 days. The uses are counted once
+// more first, in the same statement that marks the row, so a file put to use
+// since the count stays.
+func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow) error {
+	if err := store.Copy(ctx, u.bucket, u.key, storage.Private, trashKey(u), u.mime, ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return wrap("trash upload", err)
+	}
+	tag, err := a.DB.Exec(ctx, `UPDATE uploads SET state='trashed', trashed_at=now() WHERE id=$1 AND state='ready'
+		AND NOT EXISTS (SELECT 1 FROM (`+usedImageTokens+`) t WHERE t.token = $2)`, u.id, u.token)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return store.Delete(ctx, storage.Private, trashKey(u))
+	}
+	return wrap("trash upload", store.Delete(ctx, u.bucket, u.key))
+}
+
+// RestoreUpload brings a file back from the trash.
+func (a *App) RestoreUpload(ctx context.Context, id int64) error {
+	store := a.objects()
+	if store == nil {
+		return ErrNotFound
+	}
+	u, err := scanUpload(a.DB.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE id=$1 AND state='trashed'`, id))
+	if err != nil {
+		return err
+	}
+	cache := ""
+	if u.bucket == storage.Public {
+		cache = uploadCacheControl
+	}
+	if err := store.Copy(ctx, storage.Private, trashKey(u), u.bucket, u.key, u.mime, cache); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return Err(http.StatusGone, "UPLOAD_GONE", "the file is no longer in the trash")
+		}
+		return wrap("restore upload", err)
+	}
+	// used_at: it gets a day to be put to use again
+	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', trashed_at=NULL, used_at=now(), refs_at=NULL WHERE id=$1`, u.id); err != nil {
+		return err
+	}
+	return wrap("restore upload", store.Delete(ctx, storage.Private, trashKey(u)))
+}
+
+// ImageRefColumns lists the columns that can hold the address of an uploaded
+// picture, as "table.column".
+func ImageRefColumns() []string {
+	out := make([]string, len(imageRefs))
+	for i, r := range imageRefs {
+		out[i] = r[0] + "." + r[1]
+	}
+	return out
+}

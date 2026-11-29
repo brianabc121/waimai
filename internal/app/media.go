@@ -332,7 +332,10 @@ const imagePath = "/api/v1/images/"
 
 // AddImage stores a cropped JPEG and returns the address a dish or a template
 // can use for it.
-func (a *App) AddImage(ctx context.Context, branchID int64, image []byte) (string, error) {
+func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, image []byte) (string, error) {
+	if store := a.uploadStore(); store != nil {
+		return a.putImage(ctx, store, actor, branchID, image)
+	}
 	if !isJPEG(image, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
@@ -362,14 +365,8 @@ func (a *App) Image(ctx context.Context, token string) ([]byte, error) {
 	return image, err
 }
 
-// purgeUnusedImages is part of the daily clean-up: pictures that no dish, no
-// brand (its logo, its cover, a dish's picture on its menu) and no template
-// (published or draft) points at any more, a week after upload. Whatever
-// stores a picture's address must be listed here.
-const purgeUnusedImages = `DELETE FROM store_images i WHERE i.created_at < now() - interval '7 days'
-	AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_url = '` + imagePath + `' || i.token
-		OR m.photos @> jsonb_build_array('` + imagePath + `' || i.token))
-	AND NOT EXISTS (SELECT 1 FROM brands b WHERE ('` + imagePath + `' || i.token) IN (b.logo_url, b.cover_url))
-	AND NOT EXISTS (SELECT 1 FROM brand_items bi WHERE bi.image_url = '` + imagePath + `' || i.token)
-	AND NOT EXISTS (SELECT 1 FROM channel_templates t WHERE ('` + imagePath + `' || i.token) IN (
-		t.published->>'logo_url', t.published->>'cover_url', t.draft->>'logo_url', t.draft->>'cover_url'))`
+// purgeUnusedImages is part of the daily clean-up: pictures kept in the
+// database that nothing listed in imageRefs (uploads.go) points at any more,
+// a week after upload.
+var purgeUnusedImages = `DELETE FROM store_images i WHERE i.created_at < now() - interval '7 days'
+	AND NOT EXISTS (SELECT 1 FROM (` + usedImageTokens + `) t WHERE t.token = i.token)`

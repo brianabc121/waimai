@@ -71,6 +71,21 @@ type Config struct {
 	TwilioFrom         string
 	TwilioMessagingSID string
 
+	// Object storage and CDN (docs/OBJECT_STORAGE_DESIGN.md). StorageDriver is
+	// "s3" to keep new files in an S3-compatible store; anything else keeps
+	// them in the database.
+	StorageDriver     string
+	S3Provider        string // r2, s3, oss, minio, other
+	S3Endpoint        string // the R2 account id or the full endpoint
+	S3Region          string
+	S3AccessKeyID     string
+	S3SecretAccessKey string
+	S3BucketPublic    string
+	S3BucketPrivate   string
+	CDNBaseURL        string // where public files are read from
+	// UploadDirect "off" sends every upload through this server.
+	UploadDirect string
+
 	// Chat goes through an OpenIM server (docs/CHAT_DESIGN.md). An empty
 	// OpenIMAPIURL turns chat off.
 	OpenIMAPIURL  string // reached from this server, e.g. http://openim-server:10002
@@ -133,6 +148,17 @@ func Load() Config {
 		TwilioAuthToken:    env("TWILIO_AUTH_TOKEN", ""),
 		TwilioFrom:         env("TWILIO_FROM", ""),
 		TwilioMessagingSID: env("TWILIO_MESSAGING_SERVICE_SID", ""),
+
+		StorageDriver:     env("STORAGE_DRIVER", ""),
+		S3Provider:        env("S3_PROVIDER", ""),
+		S3Endpoint:        env("S3_ENDPOINT", ""),
+		S3Region:          env("S3_REGION", ""),
+		S3AccessKeyID:     env("S3_ACCESS_KEY_ID", ""),
+		S3SecretAccessKey: env("S3_SECRET_ACCESS_KEY", ""),
+		S3BucketPublic:    env("S3_BUCKET_PUBLIC", ""),
+		S3BucketPrivate:   env("S3_BUCKET_PRIVATE", ""),
+		CDNBaseURL:        env("CDN_BASE_URL", ""),
+		UploadDirect:      env("UPLOAD_DIRECT", ""),
 
 		OpenIMAPIURL:    strings.TrimRight(env("OPENIM_API_URL", ""), "/"),
 		OpenIMSecret:    env("OPENIM_SECRET", ""),

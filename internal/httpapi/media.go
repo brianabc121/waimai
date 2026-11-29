@@ -155,6 +155,18 @@ func (s *Server) reorderMedia(c *gin.Context) {
 // ---- pictures of dishes, the logo and the cover ----
 
 func (s *Server) image(c *gin.Context) {
+	// A picture kept in the object store has a longer token; its address
+	// here leads to the CDN. A day, not for ever: the CDN's domain can change.
+	if token := c.Param("token"); len(token) == 32 {
+		to, err := s.App.ImageLocation(c, token)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=86400")
+		c.Redirect(http.StatusFound, to)
+		return
+	}
 	image, err := s.App.Image(c, c.Param("token"))
 	if err != nil {
 		fail(c, err)
@@ -165,13 +177,17 @@ func (s *Server) image(c *gin.Context) {
 	c.Data(200, "image/jpeg", image)
 }
 
-func (s *Server) saveImage(c *gin.Context, bid int64) {
+func uploadActor(c *gin.Context, kind string) app.UploadActor {
+	return app.UploadActor{Type: kind, ID: currentUser(c).ID}
+}
+
+func (s *Server) saveImage(c *gin.Context, bid int64, actor app.UploadActor) {
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ImageMaxBytes+1))
 	if err != nil || len(body) > app.ImageMaxBytes {
 		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the picture is larger than 1 MB"))
 		return
 	}
-	url, err := s.App.AddImage(c, bid, body)
+	url, err := s.App.AddImage(c, actor, bid, body)
 	if err != nil {
 		fail(c, err)
 		return
@@ -181,13 +197,126 @@ func (s *Server) saveImage(c *gin.Context, bid int64) {
 
 func (s *Server) uploadImage(c *gin.Context) {
 	if bid, ok := branchScope(c, pImage); ok {
-		s.saveImage(c, bid)
+		s.saveImage(c, bid, uploadActor(c, "staff"))
 	}
 }
 
 // adminUploadImage lets the platform back office add a picture to a dish of any store.
 func (s *Server) adminUploadImage(c *gin.Context) {
 	if bid, ok := idParam(c, "bid"); ok {
-		s.saveImage(c, bid)
+		s.saveImage(c, bid, uploadActor(c, "admin"))
 	}
+}
+
+// ---- uploads straight to the object store (docs/OBJECT_STORAGE_DESIGN.md) ----
+
+// beginUpload answers a ticket: an address the browser PUTs the file to, or
+// "proxy" when files go through this server.
+func (s *Server) beginUpload(c *gin.Context, bid int64, actor app.UploadActor) {
+	var in struct {
+		Kind string `json:"kind"`
+		Mime string `json:"mime"`
+		Size int64  `json:"size"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	t, err := s.App.BeginUpload(c, actor, bid, in.Kind, in.Mime, in.Size)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, t)
+}
+
+func (s *Server) completeUpload(c *gin.Context, actor app.UploadActor) {
+	url, err := s.App.CompleteUpload(c, actor, c.Param("token"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"url": url})
+}
+
+func (s *Server) merchantBeginUpload(c *gin.Context) {
+	if bid, ok := branchScope(c, pImage); ok {
+		s.beginUpload(c, bid, uploadActor(c, "staff"))
+	}
+}
+
+func (s *Server) merchantCompleteUpload(c *gin.Context) {
+	if _, ok := branchScope(c, pImage); ok {
+		s.completeUpload(c, uploadActor(c, "staff"))
+	}
+}
+
+func (s *Server) adminBeginUpload(c *gin.Context) {
+	if bid, ok := idParam(c, "bid"); ok {
+		s.beginUpload(c, bid, uploadActor(c, "admin"))
+	}
+}
+
+func (s *Server) adminCompleteUpload(c *gin.Context) { s.completeUpload(c, uploadActor(c, "admin")) }
+
+// ---- the back office page "object storage and CDN" ----
+
+// pageOrigin is the site the back office page is open on.
+func pageOrigin(c *gin.Context) string {
+	if o := c.GetHeader("Origin"); o != "" {
+		return o
+	}
+	scheme := "http"
+	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + c.Request.Host
+}
+
+func (s *Server) adminStorage(c *gin.Context) {
+	v, err := s.App.AdminStorage(c, pageOrigin(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, v)
+}
+
+func (s *Server) adminSaveStorage(c *gin.Context) {
+	var in app.StorageInput
+	if !bind(c, &in) {
+		return
+	}
+	v, checks, err := s.App.AdminSaveStorage(c, adminActor(c), in, pageOrigin(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"storage": v, "checks": checks})
+}
+
+// adminTestStorage tries the store with the form's values when a body is
+// sent, with the saved ones otherwise.
+func (s *Server) adminTestStorage(c *gin.Context) {
+	var in *app.StorageInput
+	if c.Request.ContentLength != 0 {
+		in = &app.StorageInput{}
+		if !bind(c, in) {
+			return
+		}
+	}
+	checks, err := s.App.AdminTestStorage(c, in, pageOrigin(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"checks": checks})
+}
+
+func (s *Server) adminSetupStorage(c *gin.Context) {
+	checks, err := s.App.AdminSetupStorage(c, adminActor(c), pageOrigin(c))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"checks": checks})
 }

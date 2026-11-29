@@ -415,7 +415,7 @@ func (s *Server) Router() *gin.Engine {
 
 	// customer
 	api.GET("/config", s.publicConfig)
-	api.GET("/stores/:slug", s.storefront)
+	api.GET("/stores/:slug", s.cdnImages, s.storefront)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)
 	api.POST("/otp/request", s.limit(s.otpLimit), s.otpRequest)
@@ -536,6 +536,8 @@ func (s *Server) Router() *gin.Engine {
 	auth.GET("/merchant/branches/:bid/mall", s.mallListing)
 	auth.PUT("/merchant/branches/:bid/mall", s.saveMallListing)
 	auth.POST("/merchant/branches/:bid/images", s.uploadImage)
+	auth.POST("/merchant/branches/:bid/uploads", s.merchantBeginUpload)
+	auth.POST("/merchant/branches/:bid/uploads/:token/complete", s.merchantCompleteUpload)
 	auth.GET("/merchant/branches/:bid/media", s.listMedia)
 	auth.POST("/merchant/branches/:bid/media", s.menuChanged, s.uploadMedia)
 	auth.PATCH("/merchant/branches/:bid/media/:id", s.menuChanged, s.updateMedia)

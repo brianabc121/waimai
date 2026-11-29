@@ -1,0 +1,491 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+func realJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for x := 0; x < w; x++ {
+		img.Set(x, h/2, color.RGBA{200, 30, 30, 255})
+	}
+	var b bytes.Buffer
+	noErr(t, jpeg.Encode(&b, img, &jpeg.Options{Quality: 60}))
+	return b.Bytes()
+}
+
+// useMem puts an object store in memory in use for one test.
+func useMem(t *testing.T) *storage.Mem {
+	t.Helper()
+	m := storage.NewMem()
+	testApp.UseObjects(m)
+	t.Cleanup(func() { testApp.UseObjects(nil); m.Close() })
+	return m
+}
+
+// put sends a file to a ticket's address the way a browser does.
+func put(t *testing.T, tk *app.UploadTicket, mime string, body []byte) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPut, tk.URL, bytes.NewReader(body))
+	noErr(t, err)
+	req.Header.Set("Content-Type", mime)
+	res, err := http.DefaultClient.Do(req)
+	noErr(t, err)
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func token(url string) string { return url[len("/api/v1/images/"):] }
+
+func uploadState(t *testing.T, tok string) string {
+	t.Helper()
+	var state string
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT state FROM uploads WHERE token=$1`, tok).Scan(&state))
+	return state
+}
+
+func TestDirectUpload(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	owner := ownerOf(t, s.branchID).ID
+	staff := app.UploadActor{Type: "staff", ID: owner}
+	pic := realJPEG(t, 40, 30)
+
+	// Without an object store the browser is told to send the file here.
+	tk, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	if tk.Mode != "proxy" || tk.URL != "" {
+		t.Fatalf("no store: ticket %+v", tk)
+	}
+
+	m := useMem(t)
+	_, err = a.BeginUpload(ctx, staff, s.branchID, "video", "image/jpeg", 10)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/svg+xml", 10)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", app.ImageMaxBytes+1)
+	wantCode(t, err, "FILE_TOO_LARGE")
+	_, err = a.BeginUpload(ctx, staff, 0, "image", "image/jpeg", 10)
+	wantCode(t, err, "NOT_FOUND")
+
+	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	if tk.Mode != "direct" || len(tk.Token) != 32 || tk.Headers["Content-Type"] != "image/jpeg" {
+		t.Fatalf("ticket %+v", tk)
+	}
+	// Not uploaded yet.
+	_, err = a.CompleteUpload(ctx, staff, tk.Token)
+	wantCode(t, err, "UPLOAD_MISSING")
+	// The ticket is for this size and this type only.
+	if code := put(t, tk, "image/jpeg", append(pic, 0)); code/100 == 2 {
+		t.Fatal("a larger file was accepted")
+	}
+	if code := put(t, tk, "text/html", pic); code/100 == 2 {
+		t.Fatal("another type was accepted")
+	}
+	if code := put(t, tk, "image/jpeg", pic); code/100 != 2 {
+		t.Fatalf("upload refused: %d", code)
+	}
+	// What was uploaded is not public before it is checked.
+	if m.Len(storage.Public) != 0 || !m.Has(storage.Private, "tmp/"+tk.Token) {
+		t.Fatal("the upload should wait in the private bucket")
+	}
+	// Somebody else cannot claim it.
+	_, err = a.CompleteUpload(ctx, app.UploadActor{Type: "staff", ID: owner + 1000}, tk.Token)
+	wantCode(t, err, "NOT_FOUND")
+	_, err = a.CompleteUpload(ctx, app.UploadActor{Type: "admin", ID: owner}, tk.Token)
+	wantCode(t, err, "NOT_FOUND")
+
+	url, err := a.CompleteUpload(ctx, staff, tk.Token)
+	noErr(t, err)
+	if url != "/api/v1/images/"+tk.Token {
+		t.Fatalf("url %q", url)
+	}
+	if !m.Has(storage.Public, "p/"+tk.Token+".jpg") || m.Has(storage.Private, "tmp/"+tk.Token) {
+		t.Fatal("the file should have moved to its place")
+	}
+	again, err := a.CompleteUpload(ctx, staff, tk.Token)
+	noErr(t, err)
+	if again != url {
+		t.Fatal("completing twice should answer the same")
+	}
+	to, err := a.ImageLocation(ctx, tk.Token)
+	noErr(t, err)
+	if to != "https://cdn.test/p/"+tk.Token+".jpg" {
+		t.Fatalf("location %q", to)
+	}
+	// Sending to the ticket's address again changes nothing that was placed.
+	put(t, tk, "image/jpeg", bytes.Repeat([]byte{1}, len(pic)))
+	got, err := m.Get(ctx, storage.Public, "p/"+tk.Token+".jpg", 0)
+	noErr(t, err)
+	if !bytes.Equal(got, pic) {
+		t.Fatal("the placed file changed")
+	}
+
+	// A file that is not what it says it is: deleted at once.
+	junk := []byte(strings.Repeat("<script>", 20))
+	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(junk)))
+	noErr(t, err)
+	if code := put(t, tk, "image/jpeg", junk); code/100 != 2 {
+		t.Fatalf("upload refused: %d", code)
+	}
+	_, err = a.CompleteUpload(ctx, staff, tk.Token)
+	wantCode(t, err, "UPLOAD_REJECTED")
+	_, err = a.CompleteUpload(ctx, staff, tk.Token)
+	wantCode(t, err, "UPLOAD_REJECTED")
+	if m.Has(storage.Private, "tmp/"+tk.Token) || m.Len(storage.Public) != 1 || uploadState(t, tk.Token) != "rejected" {
+		t.Fatal("a rejected upload should be gone")
+	}
+	_, err = a.ImageLocation(ctx, tk.Token)
+	wantCode(t, err, "NOT_FOUND")
+
+	// A JPEG header on something that is not a picture.
+	fake := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{7}, 64)...)
+	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(fake)))
+	noErr(t, err)
+	put(t, tk, "image/jpeg", fake)
+	_, err = a.CompleteUpload(ctx, staff, tk.Token)
+	wantCode(t, err, "UPLOAD_REJECTED")
+
+	// A picture sent through this server lands in the store too.
+	url, err = a.AddImage(ctx, staff, s.branchID, pic)
+	noErr(t, err)
+	if len(token(url)) != 32 || !m.Has(storage.Public, "p/"+token(url)+".jpg") || uploadState(t, token(url)) != "ready" {
+		t.Fatalf("proxied picture %q is not in the store", url)
+	}
+	_, err = a.AddImage(ctx, staff, s.branchID, fake)
+	wantCode(t, err, "VALIDATION")
+
+	// With direct uploads switched off everything goes through the server.
+	// (covered by the settings: UPLOAD_DIRECT=off answers "proxy")
+
+	// No more than twenty tickets wait at a time.
+	for i := 0; ; i++ {
+		_, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", 100)
+		if err != nil {
+			wantCode(t, err, "UPLOAD_LIMIT")
+			if i != 20 {
+				t.Fatalf("limit after %d tickets, want 20", i)
+			}
+			break
+		}
+	}
+}
+
+func TestUploadCleanup(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	m := useMem(t)
+	owner := ownerOf(t, s.branchID).ID
+	staff := app.UploadActor{Type: "staff", ID: owner}
+	pic := realJPEG(t, 20, 20)
+	add := func() string {
+		url, err := a.AddImage(ctx, staff, s.branchID, pic)
+		noErr(t, err)
+		return url
+	}
+	age := func(url, col string, days int) {
+		_, err := a.DB.Exec(ctx, `UPDATE uploads SET `+col+` = now() - make_interval(days => $2) WHERE token=$1`, token(url), days)
+		noErr(t, err)
+	}
+	inPlace := func(url string) bool { return m.Has(storage.Public, "p/"+token(url)+".jpg") }
+	inTrash := func(url string) bool { return m.Has(storage.Private, "trash/public/p/"+token(url)+".jpg") }
+
+	// 1. a ticket nobody used; 2. a file nobody reported
+	unused, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	silent, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	put(t, silent, "image/jpeg", pic)
+	fresh, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	put(t, fresh, "image/jpeg", pic)
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET created_at = now() - interval '25 hours' WHERE token = ANY($1)`, []string{unused.Token, silent.Token})
+	noErr(t, err)
+
+	// 4. checked, never used; in use five ways; used once, then replaced
+	never, neverYoung := add(), add()
+	onItem, onPhotos, onBrand, onBrandItem, onDraft := add(), add(), add(), add(), add()
+	replaced := add()
+	cat, err := a.SaveCategory(ctx, s.branchID, 0, app.CategoryInput{Name: "P"})
+	noErr(t, err)
+	item, err := a.SaveItem(ctx, s.branchID, 0, app.ItemInput{CategoryID: cat, Name: "pictured", Price: 100, ImageURL: replaced})
+	noErr(t, err)
+	// the CDN's address of a picture counts as a use too
+	_, err = a.DB.Exec(ctx, `UPDATE menu_items SET photos = jsonb_build_array($2::text) WHERE id=$1`, item, "https://cdn.test/p/"+token(onPhotos)+".jpg")
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE brands SET logo_url=$2 WHERE branch_id=$1 AND is_main`, s.branchID, onBrand)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `INSERT INTO brand_items (brand_id, item_id, image_url) SELECT b.id, $2, $3 FROM brands b WHERE b.branch_id=$1 AND b.is_main`,
+		s.branchID, item, onBrandItem)
+	noErr(t, err)
+	noErr(t, a.SaveTemplateDraft(ctx, s.branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: onDraft}))
+
+	noErr(t, a.CleanUploads(ctx)) // counts "replaced" as in use
+	_, err = a.DB.Exec(ctx, `UPDATE menu_items SET image_url=$2 WHERE id=$1`, item, onItem)
+	noErr(t, err)
+	for _, u := range []string{never, onItem, onPhotos, onBrand, onBrandItem, onDraft} {
+		age(u, "confirmed_at", 8)
+	}
+	noErr(t, a.CleanUploads(ctx))
+
+	if uploadState(t, unused.Token) != "expired" || uploadState(t, silent.Token) != "expired" || m.Has(storage.Private, "tmp/"+silent.Token) {
+		t.Fatal("old tickets should have expired and their files gone")
+	}
+	if uploadState(t, fresh.Token) != "pending" || !m.Has(storage.Private, "tmp/"+fresh.Token) {
+		t.Fatal("a ticket of today should wait")
+	}
+	if uploadState(t, token(never)) != "trashed" || inPlace(never) || !inTrash(never) {
+		t.Fatal("a picture never used should be in the trash after a week")
+	}
+	if uploadState(t, token(neverYoung)) != "ready" || !inPlace(neverYoung) {
+		t.Fatal("a picture uploaded today should stay")
+	}
+	for name, u := range map[string]string{"item": onItem, "photos": onPhotos, "brand": onBrand, "brand item": onBrandItem, "draft": onDraft} {
+		if uploadState(t, token(u)) != "ready" || !inPlace(u) {
+			t.Fatalf("the picture in use on the %s was removed", name)
+		}
+	}
+	// 5. replaced a moment ago: stays for a day, then goes
+	if uploadState(t, token(replaced)) != "ready" {
+		t.Fatal("a picture replaced just now should stay for a day")
+	}
+	age(replaced, "used_at", 2)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, token(replaced)) != "trashed" || !inTrash(replaced) {
+		t.Fatal("a replaced picture should be in the trash after a day")
+	}
+	_, err = a.ImageLocation(ctx, token(replaced))
+	wantCode(t, err, "NOT_FOUND")
+
+	// The trash gives back for 30 days.
+	var id int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM uploads WHERE token=$1`, token(replaced)).Scan(&id))
+	noErr(t, a.RestoreUpload(ctx, id))
+	if uploadState(t, token(replaced)) != "ready" || !inPlace(replaced) || inTrash(replaced) {
+		t.Fatal("restore should put the picture back")
+	}
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, token(replaced)) != "ready" {
+		t.Fatal("a restored picture gets a day to be used again")
+	}
+	age(never, "trashed_at", 31)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, token(never)) != "deleted" || inTrash(never) {
+		t.Fatal("the trash should be emptied after 30 days")
+	}
+	wantCode(t, a.RestoreUpload(ctx, id+100000), "NOT_FOUND")
+}
+
+// Every column that looks like it holds a picture's address must be listed
+// in imageRefs, or pictures used only there are deleted by the clean-up
+// (docs/CODE_REVIEW_FIX_PLAN.md M13).
+func TestImageRefsComplete(t *testing.T) {
+	ctx := context.Background()
+	listed := map[string]bool{}
+	for _, c := range app.ImageRefColumns() {
+		listed[c] = true
+	}
+	// Columns that match the pattern and never hold an uploaded picture.
+	notPictures := map[string]bool{
+		"note_templates.icon":    true, // an emoji
+		"topping_templates.icon": true, // an emoji
+		"store_categories.icon":  true, // an emoji
+	}
+	rows, err := testApp.DB.Query(ctx, `SELECT table_name || '.' || column_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'ARRAY')
+		AND column_name ~ '(image|logo|cover|icon|photo|avatar|picture|banner|poster)' AND column_name !~ '(_at|_token)$'
+		ORDER BY 1`)
+	noErr(t, err)
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var col string
+		noErr(t, rows.Scan(&col))
+		n++
+		if !listed[col] && !notPictures[col] {
+			t.Errorf("%s looks like it holds a picture's address: add it to imageRefs in internal/app/uploads.go, or to notPictures here if it never does", col)
+		}
+	}
+	if n < 5 {
+		t.Fatalf("only %d candidate columns found: the query is broken", n)
+	}
+	for c := range listed {
+		var ok bool
+		tc := strings.SplitN(c, ".", 2)
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2)`, tc[0], tc[1]).Scan(&ok))
+		if !ok {
+			t.Errorf("imageRefs lists %s, which does not exist", c)
+		}
+	}
+}
+
+func checkOf(t *testing.T, checks []app.StorageCheck, id string) app.StorageCheck {
+	t.Helper()
+	for _, c := range checks {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("no check %s in %+v", id, checks)
+	return app.StorageCheck{}
+}
+
+// The back office page: saving, the test and the bucket set-up.
+func TestAdminStorage(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	actor := adminActor(t)
+	clear := func() { _, _ = testApp.DB.Exec(ctx, `DELETE FROM platform_settings`) }
+	clear()
+	t.Cleanup(clear)
+	a := settingsApp(t, config.Config{PublicBaseURL: "https://order.example.com", StoreSiteDomain: "example.com"})
+	const origin = "https://admin.example.com"
+
+	v, err := a.AdminStorage(ctx, origin)
+	noErr(t, err)
+	if v.Driver != "db" || v.Provider != "r2" || v.SecretHint != "" || !v.Direct {
+		t.Fatalf("before anything is saved: %+v", v)
+	}
+	if got := strings.Join(v.Origins, " "); got != "https://order.example.com https://admin.example.com https://example.com https://*.example.com" {
+		t.Fatalf("origins %q", got)
+	}
+
+	// Switching to a store that is not filled in, or cannot be reached, is refused.
+	_, _, err = a.AdminSaveStorage(ctx, actor, app.StorageInput{Driver: "s3", Provider: "r2"}, origin)
+	wantCode(t, err, "STORAGE_INCOMPLETE")
+	_, _, err = a.AdminSaveStorage(ctx, actor, app.StorageInput{Driver: "s3", Provider: "minio", Endpoint: "http://127.0.0.1:1",
+		AccessKeyID: "k", Secret: "secret-secret-1234", PublicBucket: "a", PrivateBucket: "a", CDNBase: "https://img.example.com"}, origin)
+	wantCode(t, err, "STORAGE_INCOMPLETE") // one bucket for both
+	_, checks, err := a.AdminSaveStorage(ctx, actor, app.StorageInput{Driver: "s3", Provider: "minio", Endpoint: "http://127.0.0.1:1",
+		AccessKeyID: "k", Secret: "secret-secret-1234", PublicBucket: "a", PrivateBucket: "b", CDNBase: "https://img.example.com"}, origin)
+	wantCode(t, err, "STORAGE_TEST_FAILED")
+	if checkOf(t, checks, "connect").State != "bad" {
+		t.Fatalf("checks %+v", checks)
+	}
+	_, _, err = a.AdminSaveStorage(ctx, actor, app.StorageInput{Driver: "ftp"}, origin)
+	wantCode(t, err, "VALIDATION")
+	v, err = a.AdminStorage(ctx, origin)
+	noErr(t, err)
+	if v.Driver != "db" || v.AccessKeyID != "" {
+		t.Fatalf("a refused save left something behind: %+v", v)
+	}
+	// The values can be kept while files stay in the database.
+	off := false
+	v, _, err = a.AdminSaveStorage(ctx, actor, app.StorageInput{Driver: "db", Provider: "r2", Endpoint: "8f3c21d0a7b94e6f9d2a5c1e7b604a13",
+		AccessKeyID: "k", Secret: "secret-secret-1234", PublicBucket: "a", PrivateBucket: "b", CDNBase: "https://img.example.com/", Direct: &off}, origin)
+	noErr(t, err)
+	if v.Driver != "db" || v.SecretHint != "••••••••1234" || v.EndpointURL != "https://8f3c21d0a7b94e6f9d2a5c1e7b604a13.r2.cloudflarestorage.com" ||
+		v.CDNBase != "https://img.example.com" || v.Direct || v.UpdatedAt == nil {
+		t.Fatalf("saved: %+v", v)
+	}
+	s := newStore(t, false)
+	if tk, err := a.BeginUpload(ctx, app.UploadActor{Type: "staff", ID: 1}, s.branchID, "image", "image/jpeg", 10); err != nil || tk.Mode != "proxy" {
+		t.Fatalf("files stay in the database: %+v %v", tk, err)
+	}
+
+	// The rest needs a real S3-compatible server.
+	real := storage.ForTest(t)
+	rc := real.Config()
+	in := app.StorageInput{Driver: "s3", Provider: "minio", Endpoint: rc.Endpoint, AccessKeyID: rc.AccessKeyID, Secret: rc.SecretKey,
+		PublicBucket: rc.PublicBucket, PrivateBucket: rc.PrivateBucket, CDNBase: rc.CDNBase, Direct: &off}
+	checks, err = a.AdminTestStorage(ctx, &in, origin)
+	noErr(t, err)
+	for _, id := range []string{"connect", "readwrite", "ticket", "private", "cdn"} {
+		if c := checkOf(t, checks, id); c.State != "ok" {
+			t.Fatalf("check %s: %+v", id, c)
+		}
+	}
+	if c := checkOf(t, checks, "lifecycle_tmp"); c.State != "warn" {
+		t.Fatalf("no lifetime is set yet: %+v", c)
+	}
+	v, _, err = a.AdminSaveStorage(ctx, actor, in, origin)
+	noErr(t, err)
+	if v.Driver != "s3" {
+		t.Fatalf("saved: %+v", v)
+	}
+	checks, err = a.AdminSetupStorage(ctx, actor, origin)
+	noErr(t, err)
+	if checkOf(t, checks, "lifecycle_tmp").State != "ok" || checkOf(t, checks, "lifecycle_trash").State != "ok" {
+		t.Fatalf("after the set-up: %+v", checks)
+	}
+
+	// Uploads now go to the store: through the server while direct is off...
+	staff := app.UploadActor{Type: "staff", ID: ownerOf(t, s.branchID).ID}
+	pic := realJPEG(t, 30, 30)
+	tk, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	if tk.Mode != "proxy" {
+		t.Fatalf("direct is off: %+v", tk)
+	}
+	url, err := a.AddImage(ctx, staff, s.branchID, pic)
+	noErr(t, err)
+	to, err := a.ImageLocation(ctx, token(url))
+	noErr(t, err)
+	res, err := http.Get(to)
+	noErr(t, err)
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("the picture at %s: %d %v", to, res.StatusCode, res.Header)
+	}
+	// ...and straight from the browser once it is on. The secret is kept when left empty.
+	on := true
+	in.Secret, in.Direct = "", &on
+	_, _, err = a.AdminSaveStorage(ctx, actor, in, origin)
+	noErr(t, err)
+	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	if tk.Mode != "direct" {
+		t.Fatalf("direct is on: %+v", tk)
+	}
+	if code := put(t, tk, "image/jpeg", append(pic, 0)); code/100 == 2 {
+		t.Fatal("a larger file was accepted by the store")
+	}
+	if code := put(t, tk, "image/jpeg", pic); code/100 != 2 {
+		t.Fatalf("upload refused: %d", code)
+	}
+	url, err = a.CompleteUpload(ctx, staff, tk.Token)
+	noErr(t, err)
+	to, err = a.ImageLocation(ctx, token(url))
+	noErr(t, err)
+	if res, err := http.Get(to); err != nil || res.StatusCode != 200 {
+		t.Fatalf("the uploaded picture at %s: %v", to, err)
+	}
+	// Another process picks the store up from the saved settings.
+	b := settingsApp(t, config.Config{})
+	if _, err := b.ImageLocation(ctx, token(url)); err != nil {
+		t.Fatalf("a second process: %v", err)
+	}
+	// Back to the database: new pictures go there, and the ones in the store
+	// are still found and still looked after.
+	in.Driver = "db"
+	_, _, err = a.AdminSaveStorage(ctx, actor, in, origin)
+	noErr(t, err)
+	inStore := url
+	url, err = a.AddImage(ctx, staff, s.branchID, pic)
+	noErr(t, err)
+	if len(token(url)) != 24 {
+		t.Fatalf("back in the database: %q", url)
+	}
+	if tk, err := a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", 10); err != nil || tk.Mode != "proxy" {
+		t.Fatalf("back in the database: %+v %v", tk, err)
+	}
+	if _, err := a.ImageLocation(ctx, token(inStore)); err != nil {
+		t.Fatalf("a picture in the store after switching back: %v", err)
+	}
+	noErr(t, a.CleanUploads(ctx))
+}

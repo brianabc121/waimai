@@ -1,6 +1,6 @@
 // The picture fields of the back office crop in the browser and store the
 // result: the chosen part is drawn at the stored size and sent as a JPEG.
-import { upload } from '../api'
+import { uploadImage } from '../directUpload'
 import { t } from '../i18n'
 import type { CropResult } from './MediaCropper.vue'
 
@@ -19,8 +19,7 @@ export async function cropUpload(src: string, r: CropResult, base: string, ratio
   g.drawImage(img, r.crop.x * img.naturalWidth, r.crop.y * img.naturalHeight, sw, sh, 0, 0, c.width, c.height)
   const blob = await new Promise<Blob | null>(done => c.toBlob(done, 'image/jpeg', 0.85))
   if (!blob) throw new Error(t('pm.bad_type'))
-  const { url } = await upload<{ url: string }>(`${base}/images`, blob)
-  return url
+  return uploadImage(base, blob)
 }
 
 export const PICTURE_TYPES = /^image\/(jpeg|png|webp|gif)$/
