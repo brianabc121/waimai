@@ -117,6 +117,7 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	})
 	w.runTask(ctx, "expire_addons", a.ExpireAddons)
 	w.runTask(ctx, "release_scheduled", a.ReleaseScheduled)
+	w.runTask(ctx, "rider_calls", a.SweepRiderCalls)
 	if time.Since(w.lastTrips) > tripInterval {
 		w.runTask(ctx, "rider_trips", a.AdvanceTrips)
 		w.lastTrips = time.Now()

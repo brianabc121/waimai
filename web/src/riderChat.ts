@@ -22,7 +22,7 @@ export interface RiderChat {
   peer: RiderPeer; customer?: RiderPeer; rider?: RiderPeer
   peer_read_id: number; unread: number; quick: string[]; window_hours: number; messages: RiderMsg[]
   translations?: Record<string, string> // of messages the page has already, by id
-  voice: boolean; video: boolean; i_blocked: boolean
+  voice: boolean; video: boolean; calls: boolean; i_blocked: boolean
 }
 export interface RiderChatCard {
   order_id: number; token?: string; public_no: string; store: string; peer: string

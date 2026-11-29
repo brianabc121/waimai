@@ -222,6 +222,8 @@ type RiderChatView struct {
 	// Voice and Video say whether this server can take voice messages and videos.
 	Voice bool `json:"voice"`
 	Video bool `json:"video"`
+	// Calls says whether this server can make voice calls.
+	Calls bool `json:"calls"`
 	// IBlocked: the viewer blocked the other side on this order.
 	IBlocked bool `json:"i_blocked"`
 }
@@ -280,6 +282,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 	}
 	out.CanSend = out.Why == ""
 	out.Voice, out.Video = mediaTools.ok(), mediaTools.ok()
+	out.Calls = a.liveKit() != nil
 	return out
 }
 

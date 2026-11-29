@@ -27,6 +27,10 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
 	api.POST("/customer/rider-chat/:order/block", w, s.riderChatBlock)
 	api.POST("/customer/rider-chat/:order/report", s.limit(s.reportLimit), s.riderChatReport)
+	api.POST("/customer/rider-chat/:order/call", w, s.riderCallStart)
+	api.GET("/customer/rider-call", s.riderCallCurrent)
+	api.POST("/customer/rider-call/:id/answer", w, s.riderCallAnswer)
+	api.POST("/customer/rider-call/:id/end", w, s.riderCallEnd)
 	api.GET("/rider-media/:token", s.riderMedia)
 	api.GET("/rider-media/:token/poster", s.riderMediaPoster)
 	// the rider names it by its number
@@ -39,6 +43,10 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
 	auth.POST("/rider/chat/:order/block", s.riderChatBlock)
 	auth.POST("/rider/chat/:order/report", s.riderChatReport)
+	auth.POST("/rider/chat/:order/call", s.riderCallStart)
+	auth.GET("/rider/call", s.riderCallCurrent)
+	auth.POST("/rider/call/:id/answer", s.riderCallAnswer)
+	auth.POST("/rider/call/:id/end", s.riderCallEnd)
 }
 
 // customerLive is the stream of a signed-in customer: hints that a rider
@@ -210,4 +218,44 @@ func (s *Server) riderMediaPoster(c *gin.Context) {
 	c.Header("Cache-Control", "private, max-age=31536000, immutable")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(200, "image/jpeg", image)
+}
+
+// ---- voice calls ----
+
+func (s *Server) riderCallStart(c *gin.Context) {
+	if v, id, ok := s.riderChatAs(c); ok {
+		call, err := s.App.RiderCallStart(c, v, id)
+		reply(c, call, err)
+	}
+}
+
+// riderCallCurrent is asked by every signed-in page, often: no caching.
+func (s *Server) riderCallCurrent(c *gin.Context) {
+	if v, ok := s.riderChatWho(c); ok {
+		known, _ := strconv.ParseInt(c.Query("id"), 10, 64)
+		calls, err := s.App.RiderCallCurrent(c, v, max(known, 0))
+		reply(c, calls, err)
+	}
+}
+
+func (s *Server) riderCallAnswer(c *gin.Context) {
+	v, ok := s.riderChatWho(c)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		call, err := s.App.RiderCallAnswer(c, v, id)
+		reply(c, call, err)
+	}
+}
+
+func (s *Server) riderCallEnd(c *gin.Context) {
+	v, ok := s.riderChatWho(c)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		call, err := s.App.RiderCallEnd(c, v, id)
+		reply(c, call, err)
+	}
 }

@@ -2,7 +2,7 @@
 // The conversation between a customer and the rider of one order: the
 // customer's page (/chat/rider/<order token>) and the rider's
 // (/work/chat/<order number>) are this same component.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clock } from '../../chat'
 import { loadCustomer, loginRoute } from '../../customer'
@@ -13,6 +13,7 @@ import {
   riderVoiceMaxSec, sendRiderImage, sendRiderQuick, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg,
 } from '../../riderChat'
+import { callResult, calls, startCall } from '../../riderCall'
 import ChatReport from './ChatReport.vue'
 import './chatpage.css'
 import './chatpane.css'
@@ -65,6 +66,7 @@ onMounted(async () => {
   if (props.side === 'customer') {
     if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
     signedIn.value = true
+    try { localStorage.setItem('rc.customer', '1') } catch { /* private mode */ } // the call layer looks for calls on every page from now on
     live?.reconnect()
     await load().catch(e => { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message })
   }
@@ -141,6 +143,15 @@ function play(m: RiderMsg) {
   player.play().then(() => { playing.value = m.id }, () => { playing.value = 0; if (player.error) gone.add(m.id) })
 }
 
+// ---- voice call: the call itself is shown by the layer over all pages ----
+async function call() {
+  menu.value = false
+  if (!info.value?.can_send || !info.value.calls) return
+  notice.value = await startCall(props.side, base.value)
+}
+// a call ending adds its line here
+watch(() => calls.call?.state, s => { if (s === 'ended') void load().catch(() => null) })
+
 // ---- the menu: block, report ----
 const menu = ref(false), reporting = ref(false)
 async function block(on: boolean) {
@@ -185,7 +196,9 @@ function goBack() {
       <b v-if="info" class="ch-ttl"><span data-testid="rc-peer">{{ info.peer.name || t(side === 'customer' ? 'rc.rider' : 'rc.customer') }}</span>
         <small>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></b>
       <b v-else>{{ t(side === 'customer' ? 'rc.title' : 'rc.contact_customer') }}</b>
-      <span class="right row"><a v-if="info?.peer.phone" class="ch-call" :href="`tel:${info.peer.phone}`" :aria-label="t('rc.call_phone')" :title="t('rc.call_phone')" data-testid="rc-phone">
+      <span class="right row"><button v-if="info?.calls && info.can_send" class="ch-call" :aria-label="t('rc.call')" :title="t('rc.call')" data-testid="rc-call" @click="call">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /><path d="M15 4.500a5 5 0 0 1 4.500 4.500M15 1.500a8 8 0 0 1 7.500 7.500" /></svg></button>
+        <a v-else-if="info?.peer.phone" class="ch-call" :href="`tel:${info.peer.phone}`" :aria-label="t('rc.call_phone')" :title="t('rc.call_phone')" data-testid="rc-phone">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a>
         <button v-if="info" class="ch-call" :aria-label="t('ch.more')" :title="t('ch.more')" data-testid="rc-more" @click="menu = !menu">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button></span>
@@ -216,6 +229,9 @@ function goBack() {
                   :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rc-voice" @click="play(m)">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path v-if="playing === m.id" d="M7 6h4v12H7zM13 6h4v12h-4z" /><path v-else d="M8 5.500v13l10.500-6.500z" /></svg>
                   <span>{{ m.sec }}″</span></button>
+                <button v-else-if="m.kind === 'call'" type="button" class="rc-callrec" :title="info.calls && info.can_send ? t('rc.call_again') : undefined" data-testid="rc-callrec" :data-result="m.body" @click="call">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
+                  <span>{{ callResult(m.body, mine(m), m.sec ?? 0) }}</span></button>
                 <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @error="gone.add(m.id)"></video>
                 <template v-else>
                   <span>{{ riderLine(m.kind, m.body) }}</span>
@@ -281,6 +297,7 @@ function goBack() {
 .rc-voice.on svg { animation: rc-pulse 1s infinite; }
 .rc-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
 .cp-bub:has(.rc-video) { padding: 4px; background: #fff !important; }
+.rc-callrec { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: start; }
 .rc-gone { opacity: .7; font-size: 13px; }
 .rc-tr { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0,0,0,.08); font-size: 14px; color: var(--muted); }
 .rc-tr i { font-style: normal; font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; margin-inline-end: 5px; opacity: .8; }

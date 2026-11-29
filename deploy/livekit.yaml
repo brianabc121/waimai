@@ -1,0 +1,18 @@
+# LiveKit carries the sound of voice calls between customers and riders
+# (docs/RIDER_CHAT_DESIGN.md §8, docs/DEPLOY.md §22). Browsers sign in through
+# the web container (/rtc in deploy/nginx.conf); the sound itself goes straight
+# to the two ports below, which the server's firewall must let through.
+# The key pair comes from LIVEKIT_KEYS (docker-compose.yml).
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  # tells browsers the server's public address rather than the container's
+  use_external_ip: true
+room:
+  # a call has two sides; a room nobody is in is closed after a minute
+  max_participants: 2
+  empty_timeout: 60
+  departure_timeout: 20
+logging:
+  level: info

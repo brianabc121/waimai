@@ -418,5 +418,33 @@
   "ja": "注文 {no} の配達員からメッセージが届きました。",
   "my": "အော်ဒါ {no} ၏ ပို့ဆောင်သူက သင့်ထံ မက်ဆေ့ချ်ပို့ထားသည်။",
   "km": "អ្នកដឹកជញ្ជូននៃការបញ្ជាទិញ {no} បានផ្ញើសារមកអ្នក។"
+ },
+ "sys.push.rider_call.customer": {
+  "zh": "顾客来电",
+  "en": "A customer is calling",
+  "zh-Hant": "顧客來電",
+  "th": "ลูกค้าโทรเข้ามา",
+  "vi": "Khách hàng đang gọi",
+  "fr": "Un client vous appelle",
+  "ar": "العميل يتصل بك",
+  "es": "Un cliente te está llamando",
+  "ru": "Вам звонит клиент",
+  "ja": "お客様から着信",
+  "my": "ဝယ်သူ ဖုန်းခေါ်နေသည်",
+  "km": "អតិថិជនកំពុងហៅមក"
+ },
+ "sys.push.rider_call.rider": {
+  "zh": "骑手来电",
+  "en": "Your rider is calling",
+  "zh-Hant": "騎手來電",
+  "th": "ไรเดอร์โทรเข้ามา",
+  "vi": "Tài xế đang gọi",
+  "fr": "Votre livreur vous appelle",
+  "ar": "المندوب يتصل بك",
+  "es": "Tu repartidor te está llamando",
+  "ru": "Вам звонит курьер",
+  "ja": "配達員から着信",
+  "my": "ပို့ဆောင်သူ ဖုန်းခေါ်နေသည်",
+  "km": "អ្នកដឹកជញ្ជូនកំពុងហៅមក"
  }
 }

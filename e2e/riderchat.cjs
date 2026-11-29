@@ -26,7 +26,7 @@ async function open(viewport) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
-  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|WebSocket|livekit/i.test(m.text())) errors.push(`console: ${m.text()}`) })
   page.on('dialog', d => d.accept('e2e reason'))
   return page
 }
@@ -131,6 +131,52 @@ if (await rider.locator(tid('rc-mic')).count()) {
   await rider.screenshot({ path: `${SHOTS}/riderchat-media.png` })
   step('the customer sent a video and the rider got it')
 } else console.log('- this server has no ffmpeg: voice messages and videos are not offered')
+
+// ---- voice call (a server with LiveKit set up) ----
+// Signalling is this system's own; where no LiveKit answers at the address
+// (CI), everything but the sound itself is exercised.
+if (await cust.locator(tid('rc-call')).count()) {
+  const chatURL = rider.url()
+  await rider.goto(BASE + '/work') // the rider is somewhere else: on the task list
+  await rider.waitForSelector('[data-delivery]')
+  await cust.click(tid('rc-call'))
+  await cust.locator(`${tid('call-full')}[data-state=ringing]`).waitFor()
+  expect((await cust.locator(tid('call-status')).innerText()).includes('正在呼叫'), 'the caller sees that it rings')
+  await rider.locator(tid('call-accept')).waitFor({ timeout: 20000 })
+  expect((await rider.locator(tid('call-peer')).innerText()).includes('王小明'), 'the rider sees who calls')
+  await rider.screenshot({ path: `${SHOTS}/ridercall-incoming.png` })
+  await rider.click(tid('call-accept'))
+  await rider.locator(`${tid('call-full')}[data-state=active]`).waitFor()
+  await cust.locator(`${tid('call-full')}[data-state=active]`).waitFor()
+  step('the customer called, the rider (on another page) answered')
+
+  // shrunk to a button, the call goes on while the customer looks at the order
+  await cust.screenshot({ path: `${SHOTS}/ridercall-full.png` })
+  await cust.click(tid('call-min'))
+  await cust.locator(tid('call-bubble')).waitFor()
+  await cust.click(tid('rc-back'))
+  await cust.waitForURL('**/o/**')
+  await cust.waitForTimeout(1500)
+  expect(/^\d+:\d\d$/.test((await cust.locator(tid('call-bubble')).innerText()).trim()), `the button counts the time: ${await cust.locator(tid('call-bubble')).innerText()}`)
+  await cust.screenshot({ path: `${SHOTS}/ridercall-small.png` })
+  await cust.click(tid('call-bubble'))
+  await cust.click(tid('call-hangup'))
+  await cust.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await rider.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await cust.click(tid('act-rider-chat'))
+  await cust.locator(`${tid('rc-callrec')}[data-result=ok]`).waitFor()
+  step('the call went on as a floating button on the order page; hanging up left a line in the conversation')
+
+  // the rider calls back and the customer declines
+  await rider.goto(chatURL)
+  await rider.click(tid('rc-call'))
+  await cust.locator(tid('call-decline')).waitFor({ timeout: 20000 })
+  await cust.click(tid('call-decline'))
+  await rider.locator(`${tid('rc-callrec')}[data-result=declined]`).waitFor()
+  await rider.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await cust.locator(tid('call-full')).waitFor({ state: 'detached' })
+  step('the rider called back and the customer declined')
+} else console.log('- this server has no LiveKit: no voice calls')
 
 // ---- block and report ----
 await rider.click(tid('rc-more'))
