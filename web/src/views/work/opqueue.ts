@@ -43,8 +43,8 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
       state.ops.push(op); save()
     },
     // send posts the queue in order. It stops at the first network failure
-    // and returns the steps the server refused; a refused step takes the
-    // later steps of the same delivery with it.
+    // or ended sign-in and returns the steps the server refused; a refused
+    // step takes the later steps of the same delivery with it.
     async send(): Promise<Rejected[]> {
       const rejected: Rejected[] = []
       if (sending || !owner) return rejected
@@ -60,7 +60,10 @@ export function opQueue(keep: Keep, sendOne: (op: Op) => Promise<unknown>, state
           } catch (e) {
             if (turn !== mine) return rejected
             const err = e as SendError
-            if (err.code === 'NETWORK' || (err.status ?? 0) >= 500 || err.status === 429) break
+            // not sent yet rather than refused: no network, the server down
+            // or busy, or the sign-in ran out (the steps wait for the rider
+            // to sign in again, CODEX_REVIEW_979ad91 M6)
+            if (err.code === 'NETWORK' || (err.status ?? 0) >= 500 || err.status === 429 || err.status === 401) break
             rejected.push({ no: op.no, code: err.code ?? '', message: err.message ?? '' })
             state.ops = state.ops.filter(x => x.task !== op.task)
           }

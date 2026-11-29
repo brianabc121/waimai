@@ -130,16 +130,25 @@ type claimedJob struct {
 	Token    string
 }
 
-// claimJob leases one due job in a short transaction. SKIP LOCKED lets several
-// workers pull different jobs; the lease token guards completion so that a
-// worker whose lease expired cannot finish a job another worker re-claimed.
-func (a *App) claimJob(ctx context.Context) (*claimedJob, error) {
+// longJobs are the kinds that may take minutes (reading a price-list image,
+// translating a menu, the assistant's learning and reports). They run in a
+// lane of their own, so that texts, pushes, chat alerts and the assistant's
+// replies to customers never wait behind them (codex review 979ad91, M12).
+var longJobs = []string{"menu_import", "menu_image_read", "translate_menu", "translate_platform",
+	"assist_learn", "assist_kb_compress", "assist_weekly", "assist_debug_batch"}
+
+// claimJob leases one due job of its lane (long or not) in a short
+// transaction. SKIP LOCKED lets several workers pull different jobs; the lease
+// token guards completion so that a worker whose lease expired cannot finish
+// a job another worker re-claimed.
+func (a *App) claimJob(ctx context.Context, long bool) (*claimedJob, error) {
 	var j claimedJob
 	err := a.DB.QueryRow(ctx, `UPDATE jobs SET attempts = attempts + 1, lease_token = gen_random_uuid(),
 		locked_until = now() + make_interval(secs => $1)
 		WHERE id = (SELECT id FROM jobs WHERE status='pending' AND run_at <= now()
-			AND (locked_until IS NULL OR locked_until < now()) ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds()).
+			AND (locked_until IS NULL OR locked_until < now()) AND (kind = ANY($3)) = $2
+			ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING id, kind, payload, attempts, lease_token::text`, a.jobLease().Seconds(), long, longJobs).
 		Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts, &j.Token)
 	if isNoRows(err) {
 		return nil, nil
@@ -281,23 +290,32 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 	}
 }
 
-// RunJobs processes due jobs until none are left. External calls happen
-// outside any database transaction.
+// RunJobs processes due jobs of both lanes until none are left. External
+// calls happen outside any database transaction.
 func (a *App) RunJobs(ctx context.Context) error {
 	for {
 		n, err := a.runJobs(ctx)
-		if err != nil || n == 0 {
+		if err != nil {
+			return err
+		}
+		m, err := a.runLongJobs(ctx)
+		if err != nil || n+m == 0 {
 			return err
 		}
 	}
 }
 
-// runJobs is RunJobs that also reports how many jobs it ran.
-func (a *App) runJobs(ctx context.Context) (int, error) {
+// runJobs runs a turn of the quick lane and reports how many jobs it ran.
+func (a *App) runJobs(ctx context.Context) (int, error) { return a.runLane(ctx, false) }
+
+// runLongJobs runs a turn of the lane of long jobs.
+func (a *App) runLongJobs(ctx context.Context) (int, error) { return a.runLane(ctx, true) }
+
+func (a *App) runLane(ctx context.Context, long bool) (int, error) {
 	n := 0
 	start := time.Now()
 	for ctx.Err() == nil && n < jobBatch && time.Since(start) < jobBatchTime {
-		j, err := a.claimJob(ctx)
+		j, err := a.claimJob(ctx, long)
 		if err != nil {
 			return n, err
 		}

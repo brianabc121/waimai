@@ -983,13 +983,15 @@ func (a *App) textCalled(ctx context.Context, tx pgx.Tx, branchID int64, t *Queu
 }
 
 // SeatTicket opens the table for the number: the sitting starts with the
-// party's size and tags, like opening it on the dine-in desk.
+// party's size and tags, like opening it on the dine-in desk. Checking the
+// number, opening the table and closing the number are one transaction, so a
+// number cancelled meanwhile is not seated, and two desks seating the same
+// number do not open two tables (codex review 979ad91, M8).
 func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction, actor Actor) (*QueueTicket, *Bill, error) {
 	if in.TableID == 0 {
 		return nil, nil, ErrValidation("choose a table")
 	}
-	var people int
-	var tags []string
+	var sessionID int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := lockTicket(ctx, tx, branchID, id)
 		if err != nil {
@@ -998,7 +1000,8 @@ func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction
 		if t.Status != "waiting" && t.Status != "called" && t.Status != "skipped" {
 			return ErrInvalidState("this number is no longer in line")
 		}
-		if _, err := tableOf(ctx, tx, branchID, in.TableID); err != nil {
+		table, err := tableOf(ctx, tx, branchID, in.TableID)
+		if err != nil {
 			return err
 		}
 		var holder string
@@ -1010,19 +1013,15 @@ func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction
 		if holder != "" && !in.Force {
 			return ErrD(http.StatusConflict, "TABLE_HELD", "this table is held for another number", map[string]string{"number": holder})
 		}
-		people, tags = t.People, t.Tags
-		return nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	bill, err := a.OpenTable(ctx, in.TableID, people, tags, actor)
-	if err != nil {
-		return nil, nil, err
-	}
-	tk, err := a.ticketStep(ctx, branchID, id, func(tx pgx.Tx, t *lockedTicket) error {
+		tags, err := cleanTags(t.Tags)
+		if err != nil {
+			return err
+		}
+		if sessionID, err = a.openTableTx(ctx, tx, in.TableID, t.People, tags, actor); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE queue_tickets SET status='seated', seated_at=now(), seated_table_id=$2, session_id=$3,
-			closed_at=now() WHERE id=$1`, t.ID, in.TableID, bill.SessionID); err != nil {
+			closed_at=now() WHERE id=$1`, t.ID, in.TableID, sessionID); err != nil {
 			return err
 		}
 		// Another number held at this table (seated anyway) goes back to the desk.
@@ -1030,8 +1029,19 @@ func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction
 			in.TableID, t.ID); err != nil {
 			return err
 		}
-		return queueEvent(ctx, tx, branchID, t.ID, actor, "seat", map[string]any{"table": bill.TableName, "session_id": bill.SessionID})
+		if err := queueEvent(ctx, tx, branchID, t.ID, actor, "seat", map[string]any{"table": table, "session_id": sessionID}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: branchID})
 	})
+	if err != nil {
+		return nil, nil, openTableErr(err)
+	}
+	bill, err := loadBill(ctx, a.DB, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	tk, err := a.deskTicket(ctx, branchID, id)
 	return tk, bill, err
 }
 

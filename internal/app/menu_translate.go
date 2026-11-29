@@ -173,12 +173,29 @@ func loadTranslations(ctx context.Context, q Querier, branchID int64, langs []st
 // translation it replaces, "" for none.
 func upsertTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
 	by *int64) error {
-	if _, err := q.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status,
+	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, by, true, nil)
+}
+
+// autoTranslation stores what the job made (a conversion or the service's
+// translation) only while the row is still the one the job read before it
+// asked the service: seen is that row's updated_at, nil when there was none.
+// A translation the merchant saved in the meantime is theirs and stays, and
+// so does the English name it put on the record (codex review 979ad91, M11).
+func autoTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
+	seen *time.Time) error {
+	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, nil, false, seen)
+}
+
+func writeTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
+	by *int64, always bool, seen *time.Time) error {
+	tag, err := q.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status,
 			source_hash, provider, updated_by, updated_at, prev_text)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),$11)
 		ON CONFLICT (entity, entity_id, field, lang) DO UPDATE SET text=$6, status=$7, source_hash=$8, provider=$9,
-			updated_by=$10, updated_at=now(), prev_text=$11`,
-		f.Entity, f.ID, f.Field, lang, branchID, text, status, sourceHash(f.Text), provider, by, prev); err != nil {
+			updated_by=$10, updated_at=now(), prev_text=$11
+		WHERE $12::boolean OR content_translations.updated_at = $13::timestamptz`,
+		f.Entity, f.ID, f.Field, lang, branchID, text, status, sourceHash(f.Text), provider, by, prev, always, seen)
+	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
 	return syncNameEn(ctx, q, f, lang, text, status)
@@ -258,6 +275,13 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 	have map[string]Translation, skip func(transField, string) bool, force bool) error {
 	todo := map[string][]transField{}
 	hints := map[string]string{} // key -> the merchant's own translation of the earlier wording
+	// the row as the job read it, see autoTranslation
+	seen := func(key string) *time.Time {
+		if t, ok := have[key]; ok {
+			return &t.UpdatedAt
+		}
+		return nil
+	}
 	for _, f := range fields {
 		h := sourceHash(f.Text)
 		for _, l := range Langs {
@@ -293,7 +317,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			}
 			if (l == "zh-Hant" && from == "zh") || (l == "zh" && from == "zh-Hant") {
 				if s := convertChinese(f.Text, l); s != "" {
-					if err := upsertTranslation(ctx, a.DB, owner, f, l, s, "converted", "opencc", hint, nil); err != nil {
+					if err := autoTranslation(ctx, a.DB, owner, f, l, s, "converted", "opencc", hint, seen(f.key(l))); err != nil {
 						return err
 					}
 				}
@@ -333,7 +357,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 				return err
 			}
 			for i, f := range part {
-				if err := upsertTranslation(ctx, a.DB, owner, f, l, out[i], "machine", tr.Name(), earlier[i], nil); err != nil {
+				if err := autoTranslation(ctx, a.DB, owner, f, l, out[i], "machine", tr.Name(), earlier[i], seen(f.key(l))); err != nil {
 					return err
 				}
 			}

@@ -47,18 +47,27 @@ const delivery = computed(() => order.value?.service_type === 'delivery')
 const waits = computed(() => order.value?.acceptance_status === 'accepted')
 const confirmMins = computed(() => order.value?.addon?.confirm_minutes ?? 5)
 
-// the same dishes sent again (the answer was lost) are added once
-const sendKeys = stableKey()
+// The same dishes sent again (the answer was lost) are added once, also
+// after the page is opened again (CODEX_REVIEW_979ad91 H5): the key is kept
+// for the order in this tab, and it goes with the dishes only, as the total
+// to expect is worked out again then. The store already has them when it
+// says the key was used for another request (that total).
+const sendKeys = stableKey(sessionStorage, 'addon-key:' + props.token)
+function sent() {
+  sendKeys.done()
+  if (cart) clearLines()
+  router.replace(`/o/${props.token}`)
+}
 async function send() {
   if (!quote.value || busy.value) return
   busy.value = true; error.value = ''
   try {
-    const body = { items: quoteItems(), expected_total: quote.value.after.total }
-    await post<Order>(`/customer/orders/${props.token}/append`, body, { 'Idempotency-Key': sendKeys.for(body) })
-    sendKeys.done()
-    if (cart) clearLines()
-    router.replace(`/o/${props.token}`)
+    const items = quoteItems()
+    const body = { items, expected_total: quote.value.after.total }
+    await post<Order>(`/customer/orders/${props.token}/append`, body, { 'Idempotency-Key': sendKeys.for({ items }) })
+    sent()
   } catch (e) {
+    if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') { sent(); return }
     error.value = addonErr(e)
     if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') void requote()
     closed.value = e instanceof ApiError && e.code === 'ADDON_CLOSED'

@@ -217,7 +217,7 @@ step('every change is in the audit trail, without the password')
 // ---- worker and job queue ----
 await admin.click('.adm-side a[href="/admin/worker"]')
 await admin.waitForSelector('tr[data-instance=online]')
-for (const task of ['expire_pending', 'release_scheduled', 'jobs', 'rider_trips', 'cleanup']) {
+for (const task of ['expire_pending', 'release_scheduled', 'jobs', 'jobs_long', 'rider_trips', 'cleanup']) {
   await admin.waitForSelector(`tr[data-task=${task}] .tag.ok`)
 }
 step('the worker page shows a live worker and its periodic tasks')

@@ -65,3 +65,20 @@ test('a refused step takes the later steps of the same delivery with it; the old
   assert.deepEqual(r.map(x => x.no), ['N10'])
   assert.equal(q.state.ops.length, 0)
 })
+
+test('a sign-in that ran out keeps the steps for when the rider signs in again', async () => {
+  const keep = memory(), sent = []
+  let signedIn = false
+  const q = opQueue(keep, async o => {
+    if (!signedIn) throw { code: 'UNAUTHENTICATED', status: 401, message: 'please sign in' }
+    sent.push(o.id)
+  })
+  q.own(1)
+  q.enqueue(op('pick', 10)); q.enqueue(op('drop', 10)); q.enqueue(op('cash', 11))
+  assert.deepEqual(await q.send(), []) // nothing refused
+  assert.deepEqual(q.state.ops.map(o => o.id), ['pick', 'drop', 'cash'])
+  signedIn = true
+  await q.send()
+  assert.deepEqual(sent, ['pick', 'drop', 'cash'])
+  assert.equal(q.state.ops.length, 0)
+})
