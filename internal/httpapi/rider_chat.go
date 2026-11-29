@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 
@@ -22,6 +23,10 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/messages", w, s.riderChatSend)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
+	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
+	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
+	api.POST("/customer/rider-chat/:order/block", w, s.riderChatBlock)
+	api.POST("/customer/rider-chat/:order/report", s.limit(s.reportLimit), s.riderChatReport)
 	api.GET("/rider-media/:token", s.riderMedia)
 	api.GET("/rider-media/:token/poster", s.riderMediaPoster)
 	// the rider names it by its number
@@ -30,6 +35,10 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/messages", s.riderChatSend)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
+	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
+	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
+	auth.POST("/rider/chat/:order/block", s.riderChatBlock)
+	auth.POST("/rider/chat/:order/report", s.riderChatReport)
 }
 
 // customerLive is the stream of a signed-in customer: hints that a rider
@@ -43,13 +52,13 @@ func (s *Server) customerLive(c *gin.Context) {
 // riderChatWho is the customer or the rider who asks.
 func (s *Server) riderChatWho(c *gin.Context) (app.RiderChatViewer, bool) {
 	if u := currentUser(c); u != nil {
-		return app.RiderChatViewer{RiderID: u.ID}, true
+		return app.RiderChatViewer{RiderID: u.ID, Lang: reqLang(c)}, true
 	}
 	cu, ok := s.me(c)
 	if !ok {
 		return app.RiderChatViewer{}, false
 	}
-	return app.RiderChatViewer{CustomerID: cu.ID}, true
+	return app.RiderChatViewer{CustomerID: cu.ID, Lang: reqLang(c)}, true
 }
 
 // riderChatAs also finds the order in the address.
@@ -113,6 +122,67 @@ func (s *Server) riderChatImage(c *gin.Context) {
 		token, err := s.App.AddRiderChatImage(c, v, id, body)
 		reply(c, gin.H{"token": token}, err)
 	}
+}
+
+// recordingBody reads an uploaded recording of at most max bytes.
+func recordingBody(c *gin.Context, max int) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, int64(max)+1))
+	if err != nil || len(body) > max {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large"))
+		return nil, false
+	}
+	return body, true
+}
+
+func (s *Server) riderChatVoice(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if body, ok := recordingBody(c, app.RiderVoiceMaxBytes); ok {
+		token, err := s.App.AddRiderChatVoice(c, v, id, body)
+		reply(c, gin.H{"token": token}, err)
+	}
+}
+
+func (s *Server) riderChatVideo(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if body, ok := recordingBody(c, app.RiderVideoMaxBytes); ok {
+		token, err := s.App.AddRiderChatVideo(c, v, id, body)
+		reply(c, gin.H{"token": token}, err)
+	}
+}
+
+func (s *Server) riderChatBlock(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Blocked bool `json:"blocked"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RiderChatBlock(c, v, id, in.Blocked))
+}
+
+func (s *Server) riderChatReport(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+		Detail string `json:"detail"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RiderChatReport(c, v, id, in.Reason, in.Detail))
 }
 
 func (s *Server) riderMedia(c *gin.Context) {

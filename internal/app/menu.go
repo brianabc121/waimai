@@ -800,7 +800,7 @@ func (a *App) Cleanup(ctx context.Context) error {
 		`DELETE FROM customer_address_photos p USING customer_addresses ad
 			WHERE ad.id = p.address_id AND ad.deleted_at < now() - interval '30 days'`,
 		purgeUnusedImages,
-	}, append(append(chatCleanup, supportCleanup...), imageImportCleanup...)...) {
+	}, append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			return err
 		}

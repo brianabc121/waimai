@@ -77,6 +77,9 @@ type RiderChatViewer struct {
 	RiderID    int64
 	BranchID   int64
 	Admin      bool
+	// Lang is the language the viewer reads in: what others typed is
+	// translated into it, and what they type is taken to be in it.
+	Lang string
 }
 
 func (v RiderChatViewer) side() string {
@@ -175,6 +178,11 @@ type RiderMessage struct {
 	Sec       int       `json:"sec,omitempty"`
 	ClientID  string    `json:"client_id,omitempty"`
 	SentAt    time.Time `json:"sent_at"`
+	// Tr is a typed text in the reader's language, when it was written in another.
+	Tr string `json:"tr,omitempty"`
+
+	lang string
+	tr   map[string]string
 }
 
 // RiderChatPeer is the other side as the viewer sees them.
@@ -208,6 +216,14 @@ type RiderChatView struct {
 	Quick       []string       `json:"quick"`
 	WindowHours int            `json:"window_hours"`
 	Messages    []RiderMessage `json:"messages"`
+	// Translations are of messages the page already has (by message id):
+	// they arrive a moment after the message.
+	Translations map[int64]string `json:"translations,omitempty"`
+	// Voice and Video say whether this server can take voice messages and videos.
+	Voice bool `json:"voice"`
+	Video bool `json:"video"`
+	// IBlocked: the viewer blocked the other side on this order.
+	IBlocked bool `json:"i_blocked"`
 }
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
@@ -231,6 +247,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		if out.Open {
 			out.Peer.Phone = t.RiderPhone
 		}
+		out.IBlocked = t.CustomerBlocked
 		switch {
 		case !out.Open:
 			out.Why = "closed"
@@ -252,6 +269,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		case t.RiderBlocked:
 			out.Why = "blocked"
 		}
+		out.IBlocked = t.RiderBlocked && !t.former
 	default:
 		out.Customer = &RiderChatPeer{Name: t.CustomerName}
 		out.Rider = &RiderChatPeer{Name: t.RiderName}
@@ -261,17 +279,18 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		}
 	}
 	out.CanSend = out.Why == ""
+	out.Voice, out.Video = mediaTools.ok(), mediaTools.ok()
 	return out
 }
 
 const riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
 		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
-	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at`
+	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr`
 
 func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
 	var m RiderMessage
 	var token string
-	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt); err != nil {
+	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr); err != nil {
 		return m, err
 	}
 	if token != "" {
@@ -309,10 +328,16 @@ func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after i
 		}
 		out.Messages = append(out.Messages, m)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	for i, j := 0, len(out.Messages)-1; i < j; i, j = i+1, j-1 {
 		out.Messages[i], out.Messages[j] = out.Messages[j], out.Messages[i]
 	}
-	return out, rows.Err()
+	if err := a.riderChatTranslate(ctx, t, v, out, after, until); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // RiderChatInput is a message someone sends.
@@ -423,8 +448,12 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 			riderID = &v.RiderID
 		}
 		var id int64
-		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID).Scan(&id); err != nil {
+		lang := ""
+		if in.Kind == "text" && IsLang(v.Lang) {
+			lang = v.Lang
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id, lang)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID, lang).Scan(&id); err != nil {
 			return err
 		}
 		m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m WHERE m.order_id=$1 AND m.id=$3`,
@@ -509,22 +538,34 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 	}
 	token := hex.EncodeToString(tok)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := a.riderChatWritable(ctx, tx, v, orderID); err != nil {
+		if err := a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour); err != nil {
 			return err
-		}
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_media WHERE order_id=$1 AND sender=$2 AND kind=$3
-			AND created_at > now() - interval '1 hour'`, orderID, v.side(), kind).Scan(&n); err != nil {
-			return err
-		}
-		if n >= perHour {
-			return Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many files, wait a while")
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, token, orderID, v.side(), kind, mime, len(content), sec, content, poster)
 		return err
 	})
 	return token, err
+}
+
+// riderChatMayAdd says whether the viewer may add another file of this kind now.
+func (a *App) riderChatMayAdd(ctx context.Context, tx pgx.Tx, v RiderChatViewer, orderID int64, kind string, perHour int) error {
+	if _, err := a.riderChatWritable(ctx, tx, v, orderID); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_media WHERE order_id=$1 AND sender=$2 AND kind=$3
+		AND created_at > now() - interval '1 hour'`, orderID, v.side(), kind).Scan(&n); err != nil {
+		return err
+	}
+	if n >= perHour {
+		return Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many files, wait a while")
+	}
+	return nil
+}
+
+func (a *App) riderChatCanAdd(ctx context.Context, v RiderChatViewer, orderID int64, kind string, perHour int) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error { return a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour) })
 }
 
 // OpenRiderMedia finds a file of a conversation by the token in its address.
