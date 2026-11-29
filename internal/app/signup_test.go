@@ -64,8 +64,14 @@ func TestSignupOpensStore(t *testing.T) {
 		b.CountryCode != "TH" || b.Address != "2F 1 Sukhumvit" || b.BusinessType != "tea" || len(b.ServiceModes) != 2 {
 		t.Fatalf("branch %+v", b)
 	}
+	// the initials, or the store's number once LTB to LTB9 are all taken (a
+	// test database kept between runs)
 	if !strings.HasPrefix(b.StoreCode, "LTB") {
-		t.Fatalf("store code %q", b.StoreCode)
+		var taken int
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(DISTINCT store_code) FROM branches WHERE store_code ~ '^LTB[2-9]?$'`).Scan(&taken))
+		if taken != 9 || b.StoreCode != fmt.Sprintf("S%d", b.StoreNo) {
+			t.Fatalf("store code %q with %d of LTB to LTB9 taken", b.StoreCode, taken)
+		}
 	}
 	if out.User.Username != fmt.Sprintf("m%d", b.StoreNo) {
 		t.Fatalf("username %q for store %d", out.User.Username, b.StoreNo)
