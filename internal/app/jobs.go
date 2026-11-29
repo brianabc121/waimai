@@ -105,6 +105,10 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 	if !enabled {
 		return nil
 	}
+	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	if ok, err := storeTextOK(ctx, tx, branchID); err != nil || !ok {
+		return err
+	}
 	if names, err := storeNames(ctx, tx, lang, []int64{branchID}); err == nil && names[branchID] != "" {
 		store = names[branchID]
 	}

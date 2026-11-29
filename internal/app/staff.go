@@ -237,6 +237,15 @@ func (a *App) CreateStaffBy(ctx context.Context, branchID int64, in NewUser, by 
 	}
 	var id int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// a new store has a cap on its staff (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+		if by != nil {
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+				return err
+			}
+			if err := checkNewStoreStaff(ctx, tx, branchID); err != nil {
+				return err
+			}
+		}
 		var err error
 		if id, err = createUser(ctx, tx, in, branchID); err != nil {
 			return err

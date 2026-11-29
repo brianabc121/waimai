@@ -110,9 +110,13 @@ type VisionStatus struct {
 // ImageImportStatus is the store's allowance for picture imports.
 func (a *App) ImageImportStatus(ctx context.Context, branchID int64) (*VisionStatus, error) {
 	r := a.menuReader()
-	s := &VisionStatus{Enabled: r != nil, Limit: a.visionDailyLimit(), MaxImages: imageImportMaxImages,
+	limit, err := a.visionLimitFor(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	s := &VisionStatus{Enabled: r != nil, Limit: limit, MaxImages: imageImportMaxImages,
 		MaxEdge: imageImportMaxEdge, PDF: readsPDF(r)}
-	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_import_images
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_import_images
 		WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&s.Used)
 	return s, err
 }
@@ -221,7 +225,11 @@ func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, file
 				WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&used); err != nil {
 				return err
 			}
-			if limit := a.visionDailyLimit(); used >= limit {
+			limit, err := a.visionLimitFor(ctx, tx, branchID)
+			if err != nil {
+				return err
+			}
+			if used >= limit {
 				return ErrD(http.StatusTooManyRequests, "VISION_LIMIT", "today's pictures are used up", map[string]any{"limit": limit})
 			}
 		}
@@ -705,7 +713,11 @@ func (a *App) RetryImportImage(ctx context.Context, branchID, importID, imageID 
 			WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&used); err != nil {
 			return err
 		}
-		if limit := a.visionDailyLimit(); used >= limit {
+		limit, err := a.visionLimitFor(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if used >= limit {
 			return ErrD(http.StatusTooManyRequests, "VISION_LIMIT", "today's pictures are used up", map[string]any{"limit": limit})
 		}
 		tag, err := tx.Exec(ctx, `UPDATE menu_import_images SET status='queued', error='', cached=false

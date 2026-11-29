@@ -19,6 +19,8 @@ export interface MallStore {
   // near the customer (within 50 km) but does not deliver to them
   no_delivery: boolean
   min_order_from: number; distance_m: number | null; promos: MallPromo[]; dishes: MallDish[]
+  // signed up itself and within its time as a new store
+  new?: boolean
 }
 export interface RegionRef { country_code: string; country?: string; province?: string; city: string; district: string }
 export interface MallList { region: RegionRef | null; stores: MallStore[]; frequent: string[] }

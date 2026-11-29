@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
+import './newStoreStrings'
+import AdminNewStores from './AdminNewStores.vue'
+import AdminSignupSettings from './AdminSignupSettings.vue'
 import MerchantEdit from './MerchantEdit.vue'
 import Pager from './Pager.vue'
 import { deleteMerchant, restoreMerchant, resumeMerchant, suspendMerchant } from './merchantActions'
-import type { MerchantRow } from './types'
+import { monitor } from './monitor'
+import type { MerchantRow, SignupSettings } from './types'
 import { fmtDate, fmtDateTime, qs } from './util'
 
 const SIZE = 20
@@ -58,10 +62,25 @@ async function submitCreate() {
   try { await post('/admin/merchants', create.f); create.open = false; tab('') } catch (e) { create.error = (e as Error).message }
 }
 const origin = location.origin
+
+// three tabs (docs/MERCHANT_SIGNUP_DESIGN.md §9.2): the list, the new
+// stores to look at, and the self sign-up settings; the tab is in the address
+const view = computed(() => (route.query.tab === 'new' || route.query.tab === 'settings' ? route.query.tab : 'list'))
+function pickView(v: string) { void router.replace({ query: v === 'list' ? {} : { tab: v } }) }
+const newDays = ref(30)
+onMounted(() => { void get<SignupSettings>('/admin/signup-settings').then(s => { newDays.value = s.new_days }, () => {}) })
+function counted(c: Record<string, number>) { monitor.newStores = c.todo ?? 0 }
 </script>
 
 <template>
   <div class="adm-page">
+    <div class="subtabs" role="tablist">
+      <button v-for="v in ['list', 'new', 'settings']" :key="v" role="tab" :class="{ on: view === v }" :aria-selected="view === v"
+        :data-testid="'merchants-tab-' + v" @click="pickView(v)">{{ t('nsa.tab.' + v) }}<span v-if="v === 'new' && monitor.newStores" class="tabdot">{{ monitor.newStores }}</span></button>
+    </div>
+    <AdminNewStores v-if="view === 'new'" :new-days="newDays" @counts="counted" />
+    <AdminSignupSettings v-else-if="view === 'settings'" @saved="s => newDays = s.new_days" />
+    <template v-else>
     <div class="row wrap">
       <input v-model="q" :placeholder="t('ad.search_merchants')" style="width:300px" data-testid="merchant-search" />
       <div class="tabs">
@@ -75,6 +94,7 @@ const origin = location.origin
         <option value="self">{{ t('ad.kind_self') }}</option>
         <option value="preparing">{{ t('ad.kind_preparing') }}</option>
         <option value="new">{{ t('ad.kind_new') }}</option>
+        <option value="flagged">{{ t('ad.kind_flagged') }}</option>
       </select>
       <span class="grow"></span>
       <button class="btn primary" data-testid="new-merchant" @click="openCreate">＋ {{ t('ad.new_merchant') }}</button>
@@ -94,6 +114,8 @@ const origin = location.origin
             <td class="right num">{{ m.branch_count }}</td>
             <td><span class="tag" :class="m.status === 'active' ? 'ok' : m.status === 'suspended' ? 'warn' : ''">{{ t('ad.st.' + m.status) }}</span>
               <span v-if="m.preparing && m.status !== 'deleted'" class="tag warn" style="margin-inline-start:4px" data-testid="merchant-preparing">{{ t('ad.kind_preparing') }}</span>
+              <span v-if="m.archived" class="tag" style="margin-inline-start:4px" data-testid="merchant-archived">{{ t('nsa.archived') }}</span>
+              <button v-if="m.flags" class="tag bad tagbtn" data-testid="merchant-flags" @click="pickView('new')">⚠ {{ t('nsa.list_flags', { n: m.flags }) }}</button>
               <div v-if="m.new_until" class="small muted" data-testid="merchant-new">{{ t('ad.new_until', { day: fmtDate(m.new_until) }) }}</div>
               <div v-if="m.status === 'suspended'" class="small muted">{{ fmtDateTime(m.suspended_at) }} {{ m.suspend_reason }}</div>
               <div v-if="m.status === 'deleted'" class="small muted">{{ fmtDateTime(m.deleted_at) }}</div></td>
@@ -117,6 +139,8 @@ const origin = location.origin
       </table>
     </div>
     <Pager :total="list.total" :page="page" :size="SIZE" @go="go" />
+
+    </template>
 
     <MerchantEdit v-if="editing" :merchant="editing" @close="editing = null" @saved="editing = null; load()" />
 
@@ -158,3 +182,8 @@ const origin = location.origin
     </template>
   </div>
 </template>
+
+<style scoped>
+.tabdot { display: inline-block; background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; margin-inline-start: 6px; vertical-align: 1px; }
+.tagbtn { border: 0; cursor: pointer; font: inherit; font-size: 12px; margin-inline-start: 4px; }
+</style>

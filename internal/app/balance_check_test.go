@@ -337,3 +337,62 @@ func TestBalanceSampleShiftReport(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S10: a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md
+// §8.2, §16 Q6). It is a switch on the way in, not a change to the books:
+// while the store is new, a campaign, a customer's top-up and one started
+// at the counter are all refused, and nothing is booked at all. Once the
+// platform looked at the store, a top-up of 500.00 with 50.00 given books
+// as any other:
+//
+//	customer: principal +500.00, bonus +50.00
+//	store: store_topup −500.00, store_bonus −50.00 (together −550.00, the customer's side negated)
+func TestBalanceSampleNewStoreStored(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	lat, lng := 14.5547, 121.0244 // Makati
+	in := signupInput(signupPhone())
+	in.Place = app.SignupPlace{CountryCode: "PH", Country: "Philippines", City: "Makati", Address: "1 Ayala", Lat: &lat, Lng: &lng}
+	out := signup(t, in)
+	owner := app.Actor{Type: "staff", ID: out.User.ID}
+	noErr(t, a.SaveStoredCountry(ctx, app.AdminActor{ID: 1}, app.StoredCountry{CountryCode: "PH", Enabled: true, Cap: 5000000}))
+	noErr(t, a.AcceptStoredTerms(ctx, out.BranchID, owner))
+	campaign := app.StoredCampaignInput{Name: "充 500 送 50", Tiers: []app.StoredTierInput{{Pay: 50000, Bonus: 5000}}}
+	_, err := a.SaveStoredCampaign(ctx, out.BranchID, 0, campaign, owner)
+	wantCode(t, err, "NEW_STORE_LIMIT")
+	cust, phone := customer(t)
+	_, err = a.CreateTopup(ctx, out.Slug, cust, app.TopupInput{Amount: 50000})
+	wantCode(t, err, "NEW_STORE_LIMIT")
+	_, err = a.StartStaffTopup(ctx, out.BranchID, app.TopupInput{Phone: phone, Amount: 50000}, owner)
+	wantCode(t, err, "NEW_STORE_LIMIT")
+	var topups, codes int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM topups WHERE branch_id=$1),
+		(SELECT count(*) FROM wallet_verifications v JOIN topups p ON p.id = v.topup_id WHERE p.branch_id=$1)`, out.BranchID).
+		Scan(&topups, &codes))
+	if topups != 0 || codes != 0 {
+		t.Fatalf("a new store wrote %d top-ups and %d codes", topups, codes)
+	}
+	wantBooks(t, "B-S10 new store", storeBooks(t, out.BranchID), map[string]int64{})
+
+	// the platform looked: stored value is the store's to sell
+	noErr(t, a.MarkReviewed(ctx, adminActor(t), merchantOfBranch(t, out.BranchID)))
+	_, err = a.SaveStoredCampaign(ctx, out.BranchID, 0, campaign, owner)
+	noErr(t, err)
+	ov, err := a.StoredOverview(ctx, out.BranchID)
+	noErr(t, err)
+	tp, err := a.CreateTopup(ctx, out.Slug, cust, app.TopupInput{TierID: ov.Campaigns[0].Tiers[0].ID})
+	noErr(t, err)
+	tp, err = a.ConfirmTopup(ctx, out.BranchID, tp.ID, app.TopupConfirm{PayType: "cash"}, owner)
+	noErr(t, err)
+	if tp.Status != "paid" || tp.Pay != 50000 || tp.Bonus != 5000 {
+		t.Fatalf("top-up %+v", tp)
+	}
+	wantBooks(t, "B-S10 after review", storeBooks(t, out.BranchID), map[string]int64{"store_topup": -50000, "store_bonus": -5000})
+	var principal, bonus int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT
+		coalesce(sum(balance) FILTER (WHERE kind='stored_principal'), 0), coalesce(sum(balance) FILTER (WHERE kind='stored_bonus'), 0)
+		FROM wallet_accounts WHERE branch_id=$1 AND customer_id=$2`, out.BranchID, cust).Scan(&principal, &bonus))
+	if principal != 50000 || bonus != 5000 {
+		t.Fatalf("the customer's stored value: principal %d bonus %d, hand-worked 50000 and 5000", principal, bonus)
+	}
+	walletClean(t)
+}

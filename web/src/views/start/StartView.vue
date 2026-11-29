@@ -6,13 +6,14 @@
 // an order and opening the store happen here. Once open, the page wishes the
 // store well and helps share its link.
 import './startStrings'
+import { newDay } from './newStoreStrings'
 import '../signup/signupStrings'
 import '../../officeStrings'
 import QRCode from 'qrcode'
 import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { ackStep, dismissGuide, guide, hasTips, loadGuide, skipStep, stepLink, type GuideStep } from '../../onboarding'
-import { newTryLink, openStore, prep } from '../../prep'
+import { newTryLink, openStore, prep, restoreStore } from '../../prep'
 import { session } from '../../session'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
@@ -69,7 +70,22 @@ const doOpen = () => run(async () => {
   await openStore(bid, sells.value && mall.value)
   opening.value = false
   await loadGuide(bid)
-  window.dispatchEvent(new CustomEvent('store-opened'))
+  // while the platform has to agree, asking does not open the store (§8.6)
+  if (!info.value?.preparing) window.dispatchEvent(new CustomEvent('store-opened'))
+})
+// the platform has to agree before the store opens; the owner asked already
+const approval = computed(() => !!info.value?.prep.needs_approval)
+const asked = computed(() => !!info.value?.prep.open_requested_at)
+// a store archived because it never opened (§8.7)
+const restore = () => run(async () => { await restoreStore(bid); await loadGuide(bid) })
+// the limits of its time as a new store (§8.2)
+const limits = computed(() => {
+  const n = info.value?.prep.new_store
+  if (!n) return []
+  const mb = (b: number) => Math.round(b / 1048576 * 10) / 10
+  return [t('ns.l.sms', { n: n.sms_day, used: n.sms_today }), t('ns.l.vision', { n: n.vision_day }),
+    t('ns.l.staff', { n: n.staff_max, used: n.staff }), t('ns.l.upload', { n: n.upload_mb, used: mb(n.upload_used) }),
+    ...(n.stored_value ? [] : [t('ns.l.stored')])]
 })
 
 // ---- after opening: the poster and sharing ----
@@ -116,6 +132,9 @@ async function poster() {
       </div>
     </div>
     <div v-if="error" class="banner bad" data-testid="start-error">{{ error }}</div>
+    <div v-if="info?.prep.archived" class="banner bad row wrap" style="gap:8px" data-testid="start-archived">
+      <span class="grow">{{ t('ns.archived') }}</span>
+      <button class="btn small primary" :disabled="busy" data-testid="start-restore" @click="restore">{{ t('ns.restore') }}</button></div>
 
     <template v-if="info">
       <!-- progress and the store's link -->
@@ -192,8 +211,10 @@ async function poster() {
                 <div class="row wrap" style="gap:6px" data-testid="start-missing">
                   <button v-for="m in info.missing" :key="m" type="button" class="btn small" @click="openKey = m">{{ nameOf(m) }}</button></div>
               </template>
-              <p v-else class="small" style="margin:0">{{ t('og.open_ready') }}</p>
-              <div><button class="btn primary" :disabled="busy || info.missing.length > 0" data-testid="start-open" @click="opening = true">{{ t('og.open_btn') }}</button></div>
+              <div v-else-if="asked" class="banner ok small" data-testid="start-asked">{{ t('ns.asked') }}</div>
+              <p v-else class="small" style="margin:0">{{ approval ? t('ns.ask_hint') : t('og.open_ready') }}</p>
+              <div v-if="!asked"><button class="btn primary" :disabled="busy || info.missing.length > 0 || info.prep.archived" data-testid="start-open"
+                @click="opening = true">{{ approval ? t('ns.ask_btn') : t('og.open_btn') }}</button></div>
             </template>
 
             <div v-if="s.key !== 'open'" class="row wrap st-acts">
@@ -205,6 +226,13 @@ async function poster() {
           </div>
         </li>
       </ol>
+
+      <!-- a new store's limits -->
+      <section v-if="limits.length" class="ox-panel" data-testid="start-new-store">
+        <div class="ox-panel-h"><h2>{{ t('ns.title', { day: newDay(info.prep.new_store!.until) }) }}</h2></div>
+        <p class="muted small" style="margin:0 0 6px">{{ t('ns.hint') }}</p>
+        <ul class="small st-limits"><li v-for="l in limits" :key="l">{{ l }}</li></ul>
+      </section>
 
       <!-- the next things worth doing -->
       <section class="ox-panel" data-testid="start-more">
@@ -232,7 +260,7 @@ async function poster() {
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div class="row" style="justify-content:flex-end;gap:8px">
         <button class="btn" @click="opening = false">{{ t('cancel') }}</button>
-        <button class="btn primary" :disabled="busy" data-testid="start-open-confirm" @click="doOpen">{{ t('op.confirm') }}</button>
+        <button class="btn primary" :disabled="busy" data-testid="start-open-confirm" @click="doOpen">{{ approval ? t('ns.ask_btn') : t('op.confirm') }}</button>
       </div>
     </div>
   </template>
@@ -247,6 +275,7 @@ async function poster() {
 .st-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c0392b, #e67e22); border-radius: 99px; transition: width .3s; }
 .st-link { display: grid; gap: 4px; min-width: 0; }
 .st-link a { overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.st-limits { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; }
 .st-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .st-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .st-step.open { border-color: #e0b07a; box-shadow: 0 2px 10px rgba(140, 34, 20, .08); }

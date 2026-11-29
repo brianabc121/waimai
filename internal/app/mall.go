@@ -118,6 +118,8 @@ type MallStore struct {
 	Dishes       []MallDish  `json:"dishes"`
 	// NameTr is the store's name in the customer's language, when it differs.
 	NameTr string `json:"name_tr,omitempty"`
+	// New: the store signed up itself and is within its time as a new store.
+	New bool `json:"new"`
 
 	id       int64 // the store's
 	branch   *Branch
@@ -161,15 +163,20 @@ type MallList struct {
 	Frequent []string `json:"frequent"`
 }
 
+// A store that signed up itself is listed only with what a listing needs
+// (docs/MERCHANT_SIGNUP_DESIGN.md §8.4); stores the platform opened, and the
+// ones from before, are listed as they were. A new store's card says so.
 const mallStoreSQL = `SELECT b.id,
 	coalesce(t.published->>'logo_url', ''), coalesce(t.published->>'cover_url', ''), b.tagline,
 	coalesce((SELECT array_agg(c.code ORDER BY c.sort, c.id) FROM branch_categories bc JOIN store_categories c ON c.id = bc.category_id
-		WHERE bc.branch_id = b.id AND c.active), '{}')
+		WHERE bc.branch_id = b.id AND c.active), '{}'),
+	` + newStoreSQL + `
 	FROM branches b
 	JOIN merchants m ON m.id = b.merchant_id
 	LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 	WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
-		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled) AND `
+		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
+		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND `
 
 // mallCandidates loads the listed stores a condition selects, with what a card
 // shows. Reviews and sales are counted per brand below, once, since a card is
@@ -183,13 +190,14 @@ func (a *App) mallCandidates(ctx context.Context, where string, args ...any) ([]
 	type extra struct {
 		logo, cover, tagline string
 		cats                 []string
+		isNew                bool
 	}
 	byID := map[int64]extra{}
 	ids := []int64{}
 	for rows.Next() {
 		var id int64
 		var e extra
-		if err := rows.Scan(&id, &e.logo, &e.cover, &e.tagline, &e.cats); err != nil {
+		if err := rows.Scan(&id, &e.logo, &e.cover, &e.tagline, &e.cats, &e.isNew); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -266,7 +274,7 @@ func (a *App) mallCandidates(ctx context.Context, where string, args ...any) ([]
 			}
 			s := &MallStore{id: b.ID, branch: b, brand: c.brand, Slug: b.Slug, Name: b.Name, NameEn: b.NameEn, LogoURL: logo, CoverURL: cover,
 				Tagline: tagline, Categories: e.cats, Currency: b.Currency, City: b.City, District: b.District,
-				MonthlySales: c.sales, Scheduling: b.SchedulingEnabled, Pickup: b.PickupEnabled,
+				MonthlySales: c.sales, Scheduling: b.SchedulingEnabled, Pickup: b.PickupEnabled, New: e.isNew,
 				Promos: []MallPromo{}, Dishes: []MallDish{}, MinOrderFrom: b.MinOrderAmount}
 			if s.Categories == nil {
 				s.Categories = []string{}

@@ -28,6 +28,12 @@ type MallListing struct {
 	HasCover    bool `json:"has_cover"`
 	// Opened: a store getting ready is not in the mall until it opens.
 	Opened bool `json:"opened"`
+	// Goods are the items on sale; a store that signed up itself needs
+	// GoodsNeeded of them to be listed (0: no such need).
+	Goods       int `json:"goods"`
+	GoodsNeeded int `json:"goods_needed"`
+	// New: within its time as a new store, the card says "new".
+	New bool `json:"new"`
 }
 
 const maxStoreCategories = 2
@@ -38,10 +44,14 @@ func (a *App) MallListing(ctx context.Context, branchID int64) (*MallListing, er
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
 		coalesce(t.published->>'logo_url', '') <> '', coalesce(t.published->>'cover_url', '') <> '',
 		coalesce((SELECT array_agg(bc.category_id ORDER BY bc.category_id) FROM branch_categories bc WHERE bc.branch_id = b.id), '{}'),
-		b.opened_at IS NOT NULL
-		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
-		WHERE b.id = $1 AND b.deleted_at IS NULL`, branchID).
-		Scan(&l.Listed, &l.Hidden, &l.Tagline, &l.HasLocation, &l.HasZones, &l.HasLogo, &l.HasCover, &l.CategoryIDs, &l.Opened)
+		b.opened_at IS NOT NULL,
+		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0),
+		CASE WHEN m.source = 'self' THEN $2 ELSE 0 END, `+newStoreSQL+`
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
+		WHERE b.id = $1 AND b.deleted_at IS NULL`, branchID, GuideGoodsNeeded).
+		Scan(&l.Listed, &l.Hidden, &l.Tagline, &l.HasLocation, &l.HasZones, &l.HasLogo, &l.HasCover, &l.CategoryIDs, &l.Opened,
+			&l.Goods, &l.GoodsNeeded, &l.New)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -113,8 +123,9 @@ type MallAdminStore struct {
 	Listed     bool     `json:"listed"`
 	Hidden     bool     `json:"hidden"`
 	// State is shown (customers can find it), hidden (by the platform), off
-	// (the merchant opted out), suspended, no_location or no_zones (shown, but
-	// only for pickup and when browsing by city).
+	// (the merchant opted out), suspended, preparing, incomplete (signed up
+	// itself and misses what a listing needs), no_location or no_zones
+	// (shown, but only for pickup and when browsing by city).
 	State string `json:"state"`
 }
 
@@ -139,7 +150,7 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 		coalesce((SELECT array_agg(c.code ORDER BY c.sort, c.id) FROM branch_categories bc JOIN store_categories c ON c.id = bc.category_id WHERE bc.branch_id = b.id), '{}'),
 		b.mall_listed, b.mall_hidden, m.status = 'suspended', b.lat IS NOT NULL,
 		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
-		b.opened_at IS NULL
+		b.opened_at IS NULL, m.source = 'self' AND NOT `+selfStoreReadySQL+`
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY b.id LIMIT 1000`)
@@ -149,9 +160,9 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var s MallAdminStore
-		var suspended, located, zoned, preparing bool
+		var suspended, located, zoned, preparing, incomplete bool
 		if err := rows.Scan(&s.ID, &s.MerchantID, &s.Slug, &s.Name, &s.NameEn, &s.LogoURL, &s.City, &s.Categories,
-			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing); err != nil {
+			&s.Listed, &s.Hidden, &suspended, &located, &zoned, &preparing, &incomplete); err != nil {
 			return nil, err
 		}
 		if s.Categories == nil {
@@ -166,6 +177,8 @@ func (a *App) AdminMall(ctx context.Context) (*MallAdmin, error) {
 			s.State = "preparing"
 		case !s.Listed:
 			s.State = "off"
+		case incomplete:
+			s.State = "incomplete"
 		case !located:
 			s.State = "no_location"
 		case !zoned:

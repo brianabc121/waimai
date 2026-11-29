@@ -33,7 +33,10 @@ const st = reactive({ id: 0, name: '', name_en: '', active: true })
 
 // ---- how the store shows in the marketplace ----
 interface Listing { listed: boolean; hidden: boolean; tagline: string; category_ids: number[]
-  categories: { id: number; name: string; name_en: string; icon: string }[]; has_location: boolean; has_zones: boolean; has_logo: boolean; has_cover: boolean }
+  categories: { id: number; name: string; name_en: string; icon: string }[]; has_location: boolean; has_zones: boolean; has_logo: boolean; has_cover: boolean
+  // opened: a store getting ready is not listed; goods of goods_needed on
+  // sale for a store that signed up itself; new: its card says "new"
+  opened?: boolean; goods?: number; goods_needed?: number; new?: boolean }
 const listing = ref<Listing | null>(null)
 const ml = reactive({ listed: true, tagline: '', category_ids: [] as number[] })
 const mallSaved = ref(false), mallError = ref('')
@@ -56,6 +59,11 @@ extend({
   'mls.no_logo': ['还没有店铺头像，建议上传。', 'There is no store logo yet. Uploading one is recommended.'],
   'mls.no_cover': ['还没有封面图，电脑和 iPad 上的店铺卡会是空的。', 'There is no cover picture, so the card is empty on a computer or tablet.'],
   'mls.fix_map': ['去配送地图', 'Delivery map'], 'mls.fix_tpl': ['去店铺装修', 'Store design'], 'mls.preview': ['看看商城', 'Open the marketplace'],
+  'mls.not_open': ['店铺还在筹备中，开始营业以后才会出现在商城里。', 'The store is still getting ready. It appears in the marketplace once it opens.'],
+  'mls.fix_open': ['去开店引导', 'Opening guide'],
+  'mls.few_goods': ['上架商品不到 {need} 件（现在 {n} 件），商城里不会出现。', 'Fewer than {need} items are on sale (now {n}), so the store does not appear.'],
+  'mls.fix_goods': ['去商品管理', 'Items'],
+  'mls.new_tag': ['新店期内，商城里的店铺卡会带“新店”标签。', 'While the store is new, its marketplace card says "New".'],
 })
 
 async function load() {
@@ -209,6 +217,9 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div v-if="!listing.has_location" class="banner warn small">{{ t('mls.no_location') }} <router-link to="/merchant/delivery-map">{{ t('mls.fix_map') }}</router-link></div>
       <div v-else-if="!listing.has_zones" class="banner warn small">{{ t('mls.no_zones') }} <router-link to="/merchant/delivery-map">{{ t('mls.fix_map') }}</router-link></div>
       <div v-if="!listing.has_logo || !listing.has_cover" class="banner warn small">{{ t(listing.has_logo ? 'mls.no_cover' : 'mls.no_logo') }} <router-link to="/merchant/templates">{{ t('mls.fix_tpl') }}</router-link></div>
+      <div v-if="listing.opened === false" class="banner warn small" data-testid="mall-listing-preparing">{{ t('mls.not_open') }} <router-link to="/merchant/start">{{ t('mls.fix_open') }}</router-link></div>
+      <div v-if="listing.goods_needed && (listing.goods ?? 0) < listing.goods_needed" class="banner warn small" data-testid="mall-listing-goods">{{ t('mls.few_goods', { n: listing.goods ?? 0, need: listing.goods_needed }) }} <router-link to="/merchant/menu">{{ t('mls.fix_goods') }}</router-link></div>
+      <p v-if="listing.new" class="small muted" style="margin:0">{{ t('mls.new_tag') }}</p>
       <label class="check"><input type="checkbox" v-model="ml.listed" data-testid="mall-listed" />{{ t('mls.listed') }} <span class="muted small">{{ t('mls.listed_hint') }}</span></label>
       <div>
         <div class="muted small" style="margin-bottom:6px">{{ t('mls.cats') }}</div>
