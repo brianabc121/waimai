@@ -235,6 +235,19 @@ type AIUsageGroup struct {
 	AIUsageTotals
 }
 
+// AIAssistUsage is the message assistant's side of the usage page.
+type AIAssistUsage struct {
+	// Inquiries had a model's answer; Gated were closed by the code alone
+	// (a "thanks" that needs no answer).
+	Inquiries int64 `json:"inquiries"`
+	Gated     int64 `json:"gated"`
+	// CacheRatio is the share of the input read from the cache.
+	CacheRatio float64 `json:"cache_ratio"`
+	BatchCalls int64   `json:"batch_calls"`
+	CostUSD    float64 `json:"cost_usd"`
+	PerInquiry float64 `json:"per_inquiry_usd"`
+}
+
 // AIUsageDay is one day.
 type AIUsageDay struct {
 	Day          string  `json:"day"`
@@ -253,6 +266,12 @@ type AIUsageSummary struct {
 	Features  []AIUsageGroup `json:"features"`
 	Models    []AIUsageGroup `json:"models"`
 	Days      []AIUsageDay   `json:"days"`
+	// Steps are the message assistant's calls by step and reply tier
+	// (route, reply_s, reply_m, reply_l, summary, try, judge...), and
+	// Assistant what one inquiry cost (docs/MESSAGE_ASSISTANT_COST_DESIGN.md
+	// §5.7).
+	Steps     []AIUsageGroup `json:"steps"`
+	Assistant *AIAssistUsage `json:"assistant"`
 	// Service is the model service in use now.
 	Service struct {
 		Source   string `json:"source"`
@@ -283,7 +302,8 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	if err != nil {
 		return nil, err
 	}
-	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{}, Days: []AIUsageDay{}}
+	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{}, Days: []AIUsageDay{},
+		Steps: []AIUsageGroup{}}
 	if g := a.aiGateway(); g.on() {
 		out.Service.Source, out.Service.Protocol, out.Service.Endpoint = g.source, g.protocol, g.host()
 	}
@@ -331,6 +351,9 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	if err := groups(`c.model`, ``, `1`, 50, &out.Models, func(g *AIUsageGroup) []any { return []any{&g.Key} }); err != nil {
 		return nil, err
 	}
+	if err := a.assistUsage(ctx, f, where, args, out); err != nil {
+		return nil, err
+	}
 	dayArgs := append(append([]any{}, args...), usageTZ(f.TZ))
 	rows, err := a.DB.Query(ctx, `SELECT to_char(c.created_at AT TIME ZONE $`+strconv.Itoa(len(dayArgs))+`, 'YYYY-MM-DD'), count(*),
 			COALESCE(sum(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens), 0), COALESCE(sum(c.output_tokens), 0),
@@ -349,6 +372,81 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 		out.Days = append(out.Days, d)
 	}
 	return out, rows.Err()
+}
+
+// assistUsage fills the steps and the cost of an inquiry.
+func (a *App) assistUsage(ctx context.Context, f AIUsageFilter, where string, args []any, out *AIUsageSummary) error {
+	aw := where + ` AND c.feature IN ` + assistFeaturesAll
+	rows, err := a.DB.Query(ctx, `SELECT CASE WHEN c.tier <> '' AND c.step <> 'try' THEN c.step || '_' || c.tier ELSE COALESCE(NULLIF(c.step, ''), 'other') END,
+			`+aiAgg+` FROM ai_calls c WHERE `+aw+` GROUP BY 1 ORDER BY 1`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var g AIUsageGroup
+		if err := rows.Scan(append([]any{&g.Key}, g.dest()...)...); err != nil {
+			rows.Close()
+			return err
+		}
+		g.sum()
+		out.Steps = append(out.Steps, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	u := &AIAssistUsage{}
+	var in, cached int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT split_part(c.detail, ' · ', 1)) FILTER (WHERE c.detail LIKE 'case %'),
+			COALESCE(sum(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens), 0), COALESCE(sum(c.cache_read_tokens), 0),
+			count(*) FILTER (WHERE c.batch), COALESCE(sum(c.cost_usd) FILTER (WHERE c.feature <> 'assistant_debug'), 0)::float8
+		FROM ai_calls c WHERE `+aw, args...).Scan(&u.Inquiries, &in, &cached, &u.BatchCalls, &u.CostUSD); err != nil {
+		return err
+	}
+	// the inquiries the code closed alone, in the same stores and days
+	var conds []string
+	var gargs []any
+	add := func(cond string, v any) {
+		gargs = append(gargs, v)
+		conds = append(conds, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(gargs))))
+	}
+	if f.From != nil {
+		add("l.created_at >= ?", *f.From)
+	}
+	if f.To != nil {
+		add("l.created_at < ?", *f.To)
+	}
+	switch {
+	case f.Merchant == "platform":
+		conds = append(conds, "k.kind = 'support'")
+	case f.Merchant != "":
+		id, _ := strconv.ParseInt(f.Merchant, 10, 64)
+		add("b.merchant_id = ?", id)
+	}
+	if f.BranchID > 0 {
+		add("k.branch_id = ?", f.BranchID)
+	}
+	gw := "l.step = 'gate'"
+	if len(conds) > 0 {
+		gw += " AND " + strings.Join(conds, " AND ")
+	}
+	if f.Feature == "" || f.Feature == "chat_assistant" || f.Feature == "support_assistant" {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_call_logs l JOIN assist_cases k ON k.id = l.case_id
+			LEFT JOIN branches b ON b.id = k.branch_id WHERE `+gw, gargs...).Scan(&u.Gated); err != nil {
+			return err
+		}
+	}
+	if len(out.Steps) == 0 && u.Gated == 0 {
+		return nil
+	}
+	if in > 0 {
+		u.CacheRatio = float64(cached) / float64(in)
+	}
+	if u.Inquiries > 0 {
+		u.PerInquiry = u.CostUSD / float64(u.Inquiries)
+	}
+	out.Assistant = u
+	return nil
 }
 
 // AICall is one call on the usage page.

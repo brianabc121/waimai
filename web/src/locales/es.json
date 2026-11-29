@@ -4906,6 +4906,7 @@
  "ast.s.try_wait": "Pensando…",
  "ast.s.try_handed": "Aquí lo pasaría al personal: {r}",
  "ast.s.try_held": "Esta respuesta menciona dinero o una promesa: no se enviaría y el personal se haría cargo",
+ "ast.s.try_gate": "Es solo una cortesía: el asistente no responde y no gasta tokens",
  "ast.s.month": "Este mes",
  "ast.s.st_cases": "Solicitudes",
  "ast.s.st_handed": "Pasadas al personal",

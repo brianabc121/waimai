@@ -5036,6 +5036,7 @@
 "ast.s.try_wait":"助手正在想…",
 "ast.s.try_handed":"到這裡會交給店員：{r}",
 "ast.s.try_held":"這句回答提到了金額或承諾，不會發給顧客，會交給店員",
+"ast.s.try_gate":"這句是客套話，助手不回覆，也不花 token",
 "ast.s.month":"本月",
 "ast.s.st_cases":"接待次數",
 "ast.s.st_handed":"交給店員",

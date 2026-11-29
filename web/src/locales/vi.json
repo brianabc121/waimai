@@ -4906,6 +4906,7 @@
  "ast.s.try_wait": "Trợ lý đang suy nghĩ…",
  "ast.s.try_handed": "Đến đây sẽ chuyển cho nhân viên: {r}",
  "ast.s.try_held": "Câu trả lời này nhắc đến số tiền hoặc hứa hẹn: sẽ không gửi cho khách mà chuyển cho nhân viên",
+ "ast.s.try_gate": "Chỉ là lời xã giao: trợ lý không trả lời và không tốn token",
  "ast.s.month": "Tháng này",
  "ast.s.st_cases": "Số lượt tiếp nhận",
  "ast.s.st_handed": "Chuyển cho nhân viên",

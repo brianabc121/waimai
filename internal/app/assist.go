@@ -565,6 +565,9 @@ func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, thread
 // assistFeatures are the usage records' names of the assistant's calls.
 const assistFeatures = `('chat_assistant','support_assistant')`
 
+// assistFeaturesAll adds the debug page's calls, for the usage page's steps.
+const assistFeaturesAll = `('chat_assistant','support_assistant','assistant_debug')`
+
 // assistOverTokens reports whether a store's day, or the platform's month,
 // has used up its tokens.
 func (a *App) assistOverTokens(ctx context.Context, q Querier, branchID int64, cfg assistConfig) (bool, error) {
