@@ -49,6 +49,7 @@ type supportMsg struct {
 	body    string
 	orderID int64
 	brandID int64 // the brand the message is about, 0 for none
+	auto    bool  // written by this system as the platform, not by an administrator
 	// the message assistant's own message (assist.go), as in chatMsg
 	claimsBot, bot bool
 	botCase        int64
@@ -76,6 +77,7 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 	}
 	var ex struct {
 		UID   int64  `json:"uid"`
+		Auto  bool   `json:"auto"`
 		Brand int64  `json:"brand"`
 		Bot   bool   `json:"bot"`
 		Act   string `json:"ast"`
@@ -85,6 +87,9 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 	if m.sender != "customer" {
 		m.staffID = ex.UID
 	}
+	// a note this system writes as the platform, such as the opening guide's
+	// reminders (only the platform's own account sends as the platform)
+	m.auto = m.sender == "platform" && ex.Auto && ex.UID == 0 && m.msgKind == "text"
 	if m.sender != "platform" {
 		m.act = assistAct(ex.Act)
 	}
@@ -150,7 +155,10 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id=r.user_id
 			WHERE r.branch_id=$1 AND r.user_id=$2 AND u.active AND r.role IN ('owner','manager','cashier'))`, m.id, m.staffID).Scan(&ok)
 	case "platform":
-		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id=$1 AND active AND is_platform_admin)`, m.staffID).Scan(&ok)
+		ok = m.auto
+		if !ok {
+			err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id=$1 AND active AND is_platform_admin)`, m.staffID).Scan(&ok)
+		}
 	default:
 		ok = true
 	}

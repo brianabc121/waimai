@@ -156,8 +156,12 @@ export function homeFor(u: User): string {
   const entry: Entry = u.entry ?? (u.is_platform_admin ? 'admin' : 'office')
   if (entry === 'admin') return '/admin'
   if (entry === 'work' || !officeRoles(u).length) return '/work'
-  return officeRoles(u).length > 1 ? '/login/pick' : '/merchant/orders'
+  return officeRoles(u).length > 1 ? '/login/pick' : landing(officeRoles(u)[0])
 }
+
+// landing is the first page of a store's back office: the opening guide for
+// the owner of a store still getting ready (docs/MERCHANT_SIGNUP_DESIGN.md §7.1).
+export const landing = (r?: BranchRole) => r?.preparing && r.role === 'owner' ? '/merchant/start' : '/merchant/orders'
 
 // The identities a person can work under in the current branch, from their posts:
 // "store" for a station or the packing counter, "rider" for deliveries.

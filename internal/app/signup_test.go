@@ -331,7 +331,11 @@ func TestPreparingStoreAndTryLink(t *testing.T) {
 		t.Fatal("listing says opened")
 	}
 
-	// opening it: customers order, the link to try is gone (§6.2)
+	// opening it once the opening guide's steps are done: customers order,
+	// the link to try is gone (§6.2)
+	_, err = a.OpenStore(ctx, out.BranchID, false, owner)
+	wantCode(t, err, "STEPS_LEFT")
+	readyToOpen(t, out.BranchID, 1)
 	opened, err := a.OpenStore(ctx, out.BranchID, false, owner)
 	noErr(t, err)
 	if opened.Preparing || opened.OpenedAt == nil || opened.TryToken != "" {
@@ -389,6 +393,7 @@ func TestPreparingStoreTableAndQueue(t *testing.T) {
 	if !pub.Preparing {
 		t.Fatal("the queue page does not say the store is getting ready")
 	}
+	readyToOpen(t, out.BranchID, 1)
 	_, err = a.OpenStore(ctx, out.BranchID, true, owner)
 	noErr(t, err)
 	_, err = a.ExchangeTableCode(ctx, tables[0].QRToken)

@@ -715,12 +715,20 @@ func (a *App) NewTryLink(ctx context.Context, branchID int64, actor Actor) (*Sto
 	return out, err
 }
 
-// OpenStore opens a store that was getting ready to customers. mall says
-// whether it is listed in the mall too (mall_listed). Opening a store that is
-// already open changes nothing.
+// OpenStore opens a store that was getting ready to customers, once every
+// required step of the opening guide is done. mall says whether it is listed
+// in the mall too (mall_listed). Opening a store that is already open changes
+// nothing.
 func (a *App) OpenStore(ctx context.Context, branchID int64, mall bool, actor Actor) (*StorePrep, error) {
 	var out *StorePrep
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+			return err
+		}
+		// the steps of the opening guide it cannot open without (§6.2)
+		if err := checkReadyToOpen(ctx, tx, branchID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE branches SET opened_at=now(), mall_listed=$2, try_nonce=NULL
 			WHERE id=$1 AND opened_at IS NULL AND deleted_at IS NULL`, branchID, mall)
 		if err != nil {
