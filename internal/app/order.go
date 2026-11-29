@@ -247,6 +247,15 @@ type Order struct {
 	VoidOpen   bool          `json:"void_open"`
 	RefundOpen bool          `json:"refund_open"`
 	Refunded   int64         `json:"refunded"`
+	// Overpaid is what an order paid in advance took in beyond what it came
+	// to (dishes taken off before the customer had it), OverpaidBack what of
+	// it the staff gave back, OverpaidOwed the rest; OverpaidOpen says it can
+	// be given back now (overpaid.go, docs/PRICING_CHECK.md P6).
+	Overpaid        int64            `json:"overpaid"`
+	OverpaidBack    int64            `json:"overpaid_back"`
+	OverpaidOwed    int64            `json:"overpaid_owed"`
+	OverpaidOpen    bool             `json:"overpaid_open"`
+	OverpaidRefunds []OverpaidRefund `json:"overpaid_refunds"`
 	// Platform is a platform order's platform, its number there and what the
 	// store pays the platform for it (docs/ORDER_TYPES_DESIGN.md §7, §9).
 	Platform   *PlatformInfo `json:"platform,omitempty"`
@@ -442,6 +451,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	}
 	for _, o := range orders {
 		o.voidState()
+	}
+	if err := loadOverpaid(ctx, q, byID, ids); err != nil {
+		return nil, err
 	}
 	var platformIDs []int64
 	for _, o := range orders {

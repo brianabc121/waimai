@@ -1091,7 +1091,14 @@ func (s *Server) listCash(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"collections": cash})
+	// orders paid in advance that owe their customer money back stay on the
+	// cash page until it went back (docs/PRICING_CHECK.md P6)
+	over, err := s.App.OverpaidOrders(c, bid)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"collections": cash, "overpaid": over})
 }
 
 // settleShort closes an order the rider collected too little for: the store

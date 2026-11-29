@@ -183,6 +183,9 @@ export interface Order {
   voids?: OrderVoid[]; refunds?: OrderRefund[]; void_open?: boolean; refund_open?: boolean; refunded?: number
   // paid from the customer's store balance, and what is left to collect (docs/REFUND_BALANCE_DESIGN.md §5)
   credit_paid?: number; due?: number
+  // paid in advance beyond what it came to, what of it went back and what is still owed (docs/PRICING_CHECK.md P6);
+  // open: the order cannot change any more, so the staff can say it went back
+  overpaid?: number; overpaid_back?: number; overpaid_owed?: number; overpaid_open?: boolean; overpaid_refunds?: OverpaidRefund[]
   // an order from a delivery platform (docs/ORDER_TYPES_DESIGN.md §7, §9): staff pages only
   platform?: PlatformInfo
 }
@@ -205,6 +208,13 @@ export interface OrderVoid {
   id: number; item_id: number; batch_seq: number; name: string; qty: number; amount: number; reason: string; reason_kind: 'store' | 'customer'
   was_status: string; wasted: boolean; station_id: number | null; total_before: number; total_after: number
   by?: string; approved_by?: string; needs_ack: boolean; ack_at: string | null; ack_by?: string; at: string
+}
+// Money paid in advance given back by the staff, the way the customer paid (docs/PRICING_CHECK.md P6).
+export interface OverpaidRefund { id: number; amount: number; pay_type: string; method: string; note: string; by?: string; at: string }
+// An order on the cash page that still owes its customer money paid in advance.
+export interface OverpaidOrder {
+  order_id: number; public_no: string; service_type: string; pay_type: string; method: string
+  received: number; total: number; overpaid: number; back: number; owed: number; open: boolean; cancelled: boolean; paid_at: string
 }
 export interface RefundLine { item_id: number; name: string; qty: number; amount: number }
 export interface OrderRefund { id: number; lines: RefundLine[]; amount: number; method: string; reason: string; reason_kind: string; by?: string; approved_by?: string; at: string

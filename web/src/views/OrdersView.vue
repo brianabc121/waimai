@@ -33,6 +33,8 @@ import { addons, batchSource, batchTitle, itemsByBatch, pendingAddon, addonErr, 
 import VoidSheet from './VoidSheet.vue'
 import RefundSheet from './RefundSheet.vue'
 import CreditSpend from './CreditSpend.vue'
+import OverpaidSheet from './OverpaidSheet.vue'
+import { methodText } from '../overpaid'
 import '../credit'
 import '../addresses'
 import MoneyLog from './MoneyLog.vue'
@@ -287,6 +289,21 @@ async function refunded(_: Order, amount: number) {
   refundDone.value = t('vd.r.done', { s: money(amount, selected.value?.currency) })
   await refreshNow()
 }
+// paid in advance beyond what it came to: it goes back the way it was paid (docs/PRICING_CHECK.md P6)
+const overpaying = ref(false)
+const overpaidDone = ref('')
+const howPaid = (o: Order) => methodText(o.pay_type ?? '', o.pay_method || o.pay_type || '')
+const overpaidHead = (o: Order) => t(o.acceptance_status === 'cancelled' ? 'op.owed_cancelled' : o.acceptance_status === 'rejected' ? 'op.owed_rejected' : 'op.owed',
+  { s: money(o.overpaid_owed ?? 0, o.currency) })
+// a cancelled or rejected order came to nothing: all that was paid in advance goes back
+const closedOrder = (o: Order) => o.acceptance_status === 'cancelled' || o.acceptance_status === 'rejected'
+const prepaidCost = (o: Order) => closedOrder(o) ? 0 : o.totals.total
+watch(() => selected.value?.id, () => { overpaidDone.value = ''; overpaying.value = false })
+async function overpaidBack(o: Order, amount: number) {
+  overpaying.value = false
+  overpaidDone.value = t('op.done', { s: money(amount, o.currency) })
+  await refreshNow()
+}
 async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', reason = '') {
   error.value = ''; rejecting.value = false
   try { await post(`/merchant/orders/${o.id}/batches/${seq}/${action}`, action === 'reject' ? { reason } : {}) }
@@ -474,6 +491,19 @@ const guideCard = computed(() => {
             <div v-if="refundDone" class="banner ok small">{{ refundDone }}</div>
             <button v-if="selected.refund_open" class="btn small" style="align-self:flex-start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
           </div>
+          <div v-if="selected.overpaid_owed || selected.overpaid_refunds?.length || overpaidDone" class="stack refunds" data-testid="overpaid">
+            <div v-if="selected.overpaid_owed" class="banner warn stack" data-testid="overpaid-owed">
+              <div><b>{{ overpaidHead(selected) }}</b></div>
+              <div class="small">{{ t(closedOrder(selected) ? 'op.detail_closed' : 'op.detail', { r: money((selected.overpaid ?? 0) + prepaidCost(selected), selected.currency),
+                t: money(prepaidCost(selected), selected.currency), b: money(selected.overpaid_back ?? 0, selected.currency) }) }}</div>
+              <div class="small">{{ t(selected.overpaid_open ? 'op.how' : 'op.wait', { m: howPaid(selected) }) }}</div>
+              <div v-if="selected.overpaid_open"><button class="btn primary small" data-testid="overpaid-btn" @click="overpaidDone = ''; overpaying = true">
+                {{ !can('order.aftersale') ? '🔒 ' : '' }}{{ t('op.btn') }}</button></div>
+            </div>
+            <div v-for="r in selected.overpaid_refunds" :key="r.id" class="small" data-testid="overpaid-row">
+              {{ t('op.row', { s: money(r.amount, selected.currency), m: methodText(r.pay_type, r.method), at: whenText(r.at, selected.timezone) }) }}<template v-if="r.by"> · {{ r.by }}</template><template v-if="r.note"> · {{ r.note }}</template></div>
+            <div v-if="overpaidDone" class="banner ok small">{{ overpaidDone }}</div>
+          </div>
           <button v-if="canSpendCredit(selected)" class="btn small" style="align-self:flex-start" data-testid="credit-spend-btn" @click="spending = true">{{ t('sc.s.btn') }}</button>
           <div v-if="spentNote" class="banner ok small">{{ spentNote }}</div>
           <MoneyLog v-if="can('order.view')" :key="'ml' + selected.id" :order-id="selected.id" :version="selected.version" :currency="selected.currency" :timezone="selected.timezone" />
@@ -547,6 +577,8 @@ const guideCard = computed(() => {
     <VoidSheet v-if="voiding && selected" :item="voiding" :branch-id="bid" :currency="selected.currency" @done="voided" @close="voiding = null" />
     <CreditSpend v-if="spending && selected" :order="selected" @done="spent" @close="spending = false" />
     <RefundSheet v-if="refunding && selected" :order="selected" :branch-id="bid" @done="refunded" @close="refunding = false" />
+    <OverpaidSheet v-if="overpaying && selected" :order-id="selected.id" :public-no="selected.public_no" :owed="selected.overpaid_owed ?? 0" :currency="selected.currency"
+      :pay-type="selected.pay_type ?? ''" :method="selected.pay_method || selected.pay_type || ''" :branch-id="bid" @done="overpaidBack" @close="overpaying = false" />
     <div v-if="voidDone" class="vdone-mask" @click.self="voidDone = null">
       <div class="card stack vdone" data-testid="void-done">
         <h3 style="margin:0">{{ t('vd.done') }} · {{ voidDone.v.name }} ×{{ voidDone.v.qty }}</h3>

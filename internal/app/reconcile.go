@@ -53,11 +53,18 @@ func (w reconWin) in(col string) string {
 
 // paid is the orders paid in the period. A platform order the platform
 // cancelled brings nothing: the platform does not pay for it
-// (docs/ORDER_TYPES_DESIGN.md §7.4).
+// (docs/ORDER_TYPES_DESIGN.md §7.4). Nor does an order paid in advance that
+// was cancelled or rejected: what it took in goes back to the customer
+// (overpaid, docs/PRICING_CHECK.md P6).
 func (w reconWin) paid() string {
+	return w.paidAll() + `
+	AND NOT (o.acceptance_status IN ('cancelled', 'rejected') AND (o.order_type = 'platform' OR ` + prepaidSQL + `))`
+}
+
+// paidAll is every order paid in the period, cancelled ones too.
+func (w reconWin) paidAll() string {
 	return `o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at IS NOT NULL
 	AND ` + w.in("o.paid_at") + `
-	AND NOT (o.order_type = 'platform' AND o.acceptance_status IN ('cancelled', 'rejected'))
 	AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
 }
 
@@ -115,9 +122,13 @@ type ReconCash struct {
 	// stored value paid back in cash (docs/STORED_VALUE_DESIGN.md §10).
 	StoredIn  int64 `json:"stored_in"`
 	StoredOut int64 `json:"stored_out"`
+	// Overpaid is cash taken in advance beyond what the orders came to, less
+	// what of it went back from the drawer (ReconOverpaid).
+	Overpaid int64 `json:"overpaid"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
-	// stored value paid back in cash.
+	// stored value paid back in cash, plus cash taken in advance beyond what
+	// the orders came to and not given back.
 	Expected int64 `json:"expected"`
 }
 
@@ -160,6 +171,21 @@ type ReconRefunds struct {
 	ToStored int64 `json:"to_stored"`
 }
 
+// ReconOverpaid is what orders paid in advance took in beyond what they came
+// to (dishes taken off, or cancelled), and what of it the staff gave back
+// (overpaid.go, docs/PRICING_CHECK.md P6). It is not takings: the orders
+// count at what they came to. In counts on the day the order was paid, Out
+// on the day the money went back; Owed is all that is still to go back, of
+// any day.
+type ReconOverpaid struct {
+	In         int64 `json:"in"`
+	CashIn     int64 `json:"cash_in"`
+	Out        int64 `json:"out"`
+	CashOut    int64 `json:"cash_out"`
+	Owed       int64 `json:"owed"`
+	OwedOrders int   `json:"owed_orders"`
+}
+
 // CashCount is the cash counted in the drawer on one day.
 type CashCount struct {
 	Day       string    `json:"day"`
@@ -198,6 +224,7 @@ type Reconcile struct {
 	Discounts ReconDiscounts `json:"discounts"`
 	Refunds   ReconRefunds   `json:"refunds"`
 	Stored    ReconStored    `json:"stored"`
+	Overpaid  ReconOverpaid  `json:"overpaid"`
 	// Net is Total less the refunds.
 	Net int64 `json:"net"`
 	// Problems counts online payments marked wrong, in any period.
@@ -394,10 +421,15 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		&out.Refunds.ToStored); err != nil {
 		return nil, err
 	}
+	if err := overpaidRecon(ctx, a.DB, branchID, brands, w, &out.Overpaid); err != nil {
+		return nil, err
+	}
 	out.Net = out.Total - out.Refunds.Total
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
 	out.Cash.StoredOut = out.Stored.CashoutCash
-	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut
+	out.Cash.Overpaid = out.Overpaid.CashIn - out.Overpaid.CashOut
+	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
+		out.Cash.Overpaid
 	// coupons the store paid for
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
 		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
@@ -449,6 +481,26 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		}
 	}
 	return out, nil
+}
+
+// overpaidRecon fills what orders paid in advance took in too much in the
+// period and what of it went back (ReconOverpaid).
+func overpaidRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconOverpaid) error {
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(`+overpaidSQL+`), 0),
+			COALESCE(sum(`+overpaidSQL+`) FILTER (WHERE `+payTypeSQL+` = 'cash'), 0)
+		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE `+w.paidAll()+` AND `+prepaidSQL,
+		branchID, w.from, w.to, brands).Scan(&out.In, &out.CashIn); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(x.amount), 0), COALESCE(sum(x.amount) FILTER (WHERE x.pay_type = 'cash'), 0)
+		FROM order_overpaid_refunds x JOIN orders o ON o.id = x.order_id JOIN branches b ON b.id = x.branch_id
+		WHERE x.branch_id = $1 AND `+w.in("x.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.Out, &out.CashOut); err != nil {
+		return err
+	}
+	return q.QueryRow(ctx, `SELECT COALESCE(sum(`+overpaidSQL+` - `+overpaidBackSQL+`), 0), count(*)
+		FROM orders o WHERE o.branch_id = $1 AND `+prepaidSQL+` AND `+overpaidSQL+` > `+overpaidBackSQL+`
+			AND ($2::bigint[] IS NULL OR o.brand_id = ANY($2))`, branchID, brands).Scan(&out.Owed, &out.OwedOrders)
 }
 
 // storedRecon fills the period's top-ups, undoing and paying back. A
@@ -546,11 +598,13 @@ type OnlinePayment struct {
 	Method      string            `json:"method"`
 	Names       map[string]string `json:"names"`
 	Amount      int64             `json:"amount"`
-	Staff       string            `json:"staff"`  // the rider, or who placed it
-	Status      string            `json:"status"` // "", ok, problem
-	Note        string            `json:"note"`
-	CheckedBy   string            `json:"checked_by"`
-	CheckedAt   *time.Time        `json:"checked_at"`
+	// Overpaid is what came in beyond the amount, to go back (P6).
+	Overpaid  int64      `json:"overpaid"`
+	Staff     string     `json:"staff"`  // the rider, or who placed it
+	Status    string     `json:"status"` // "", ok, problem
+	Note      string     `json:"note"`
+	CheckedBy string     `json:"checked_by"`
+	CheckedAt *time.Time `json:"checked_at"`
 }
 
 // OnlinePayments lists a period's online payments; channelID and status
@@ -570,7 +624,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 		return nil, ErrValidation("unknown status")
 	}
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.paid_at, o.service_type, o.table_name,
-			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), o.total,
+			COALESCE(o.pay_channel_id, 0), COALESCE(c.name, o.pay_method), COALESCE(c.names::text, '{}'), o.total, `+overpaidSQL+`,
 			COALESCE((SELECT u.display_name FROM delivery_tasks t JOIN users u ON u.id = t.rider_id
 				WHERE t.order_id = o.id AND t.status = 'delivered'), (SELECT u.display_name FROM users u WHERE u.id = o.placed_by), ''),
 			COALESCE(pc.status, ''), COALESCE(pc.note, ''), COALESCE(cu.display_name, ''), pc.checked_at
@@ -589,7 +643,7 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 		var p OnlinePayment
 		var names string
 		if err := rows.Scan(&p.OrderID, &p.PublicNo, &p.PaidAt, &p.ServiceType, &p.TableName, &p.ChannelID, &p.Method, &names,
-			&p.Amount, &p.Staff, &p.Status, &p.Note, &p.CheckedBy, &p.CheckedAt); err != nil {
+			&p.Amount, &p.Overpaid, &p.Staff, &p.Status, &p.Note, &p.CheckedBy, &p.CheckedAt); err != nil {
 			return nil, err
 		}
 		p.Names = jsonNames(names)
