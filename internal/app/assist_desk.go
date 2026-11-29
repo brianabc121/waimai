@@ -264,6 +264,10 @@ func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID
 				// done: learn from it now rather than in ten minutes
 				err = enqueue(ctx, tx, "assist_learn", assistJob{Case: caseID})
 			}
+			if err == nil && tag.RowsAffected() > 0 && c.CustomerID != 0 && a.memoryOn() {
+				// and note what the customer said of themselves
+				err = enqueue(ctx, tx, "assist_memory", assistJob{Case: caseID})
+			}
 		case "resume":
 			// the staff give it back to the assistant (§7.3)
 			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET status='active', taken_by=NULL, taken_at=NULL, waited=true, summary=NULL,
@@ -320,6 +324,9 @@ type AssistTryIn struct {
 		Text string `json:"text"`
 	} `json:"messages"`
 	Lang string `json:"lang"`
+	// CustomerID: try it as one of the customers the store remembers, with
+	// what it remembers of them ("以某位顾客的身份试", §8.2).
+	CustomerID int64 `json:"customer_id"`
 }
 
 type AssistTryOut struct {
@@ -484,6 +491,19 @@ func (a *App) assistTryWorld(ctx context.Context, c *assistCase, in AssistTryIn)
 		w.lines = append(w.lines, assistLine{ID: "m" + strconv.Itoa(i+1), From: from, Text: t, At: time.Now().UTC().Format("15:04"), msgID: int64(-(i + 1))})
 	}
 	c.Turns = turns
+	if in.CustomerID != 0 && c.Kind == "store" {
+		var known bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM assist_memory_people WHERE scope=$1 AND customer_id=$2)`, c.BranchID,
+			in.CustomerID).Scan(&known); err != nil {
+			return nil, err
+		}
+		if !known {
+			return nil, ErrValidation("the store remembers nothing of this customer")
+		}
+		if w.memory, err = a.memoryFacts(ctx, c.BranchID, nil, in.CustomerID); err != nil {
+			return nil, err
+		}
+	}
 	return w, nil
 }
 
@@ -678,7 +698,8 @@ type AdminAssistCase struct {
 
 // assistSettingKeys are the platform settings the assistant's page edits.
 var assistSettingKeys = []string{"ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_MODEL", "ASSISTANT_DAILY_CASES",
-	"ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS", "ASSISTANT_LEARN_ON"}
+	"ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON",
+	"SUPPORT_MEMORY_MAX_PEOPLE"}
 
 // AdminAssistant is the settings tab of /admin/assistant.
 type AdminAssistant struct {
@@ -700,7 +721,8 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
 		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
-			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true"}}
+			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true",
+			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500"}}
 	for _, k := range assistSettingKeys {
 		out.Settings[k] = saved[k].value
 	}
@@ -728,11 +750,13 @@ type AssistPlatformState struct {
 	Chat      bool `json:"chat"`
 	MaxTurns  int  `json:"max_turns"`
 	DailyCase int  `json:"daily_cases"`
+	// Memory: the platform lets the assistant remember customers (§6).
+	Memory bool `json:"memory"`
 }
 
 func (a *App) AssistPlatform() AssistPlatformState {
 	cfg := a.assistCfg()
-	return AssistPlatformState{On: cfg.On, Chat: a.IM != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases}
+	return AssistPlatformState{On: cfg.On, Chat: a.IM != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn()}
 }
 
 // AssistCaseCustomer is the customer of a store's inquiry, for the brand

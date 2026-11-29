@@ -948,6 +948,7 @@ func (a *App) AssistNightly(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.timezone, l.checked_on FROM branches b LEFT JOIN assist_kb_limits l ON l.branch_id = b.id
 		WHERE EXISTS (SELECT 1 FROM assist_faqs f WHERE f.branch_id = b.id)
 		   OR EXISTS (SELECT 1 FROM assist_cases c WHERE c.kind='store' AND c.branch_id = b.id AND c.started_at > now() - interval '8 days')
+		   OR EXISTS (SELECT 1 FROM assist_memory_people p WHERE p.scope = b.id)
 		ORDER BY l.checked_on NULLS FIRST, b.id LIMIT 500`)
 	if err != nil {
 		return 0, err
@@ -987,11 +988,21 @@ func (a *App) AssistNightly(ctx context.Context) (int, error) {
 		}
 		n++
 	}
+	// the platform's support keeps to its number of customers at 03:00 in Manila
+	if loc, err := time.LoadLocation("Asia/Manila"); err == nil && time.Now().In(loc).Hour() == 3 {
+		if err := a.memoryNight(ctx, 0); err != nil {
+			log.Printf("assist nightly: support memory: %v", err)
+		}
+	}
 	return n, nil
 }
 
 func (a *App) assistNight(ctx context.Context, branchID int64, now time.Time) error {
 	if err := a.kbStale(ctx, branchID); err != nil {
+		return err
+	}
+	// the platform may have lowered how many customers the store remembers
+	if err := a.memoryNight(ctx, branchID); err != nil {
 		return err
 	}
 	u, err := kbUsage(ctx, a.DB, branchID)

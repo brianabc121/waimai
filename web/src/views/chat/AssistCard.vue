@@ -8,7 +8,7 @@ import { t } from '../../i18n'
 import { LANGS } from '../../langs'
 import { clock } from '../../chat'
 import { copyText } from '../../voids'
-import { intentName, type AssistCase, type AssistDo } from '../../assist'
+import { intentName, memoryDay, type AssistCase, type AssistDo, type AssistMemory } from '../../assist'
 
 const props = defineProps<{
   cases: AssistCase[] // newest first; the card is the newest one still open
@@ -19,8 +19,11 @@ const props = defineProps<{
   drafting?: boolean // the box already has the staff's own words: copy, do not fill
   intent?: (k: string) => string // the kind's name (platform support has its own kinds)
   noOrder?: boolean // no order page to open from here
+  // "这位顾客说过": what the assistant remembers the customer said of
+  // themselves, three at most, allergies first (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.3)
+  remembered?: AssistMemory[]
 }>()
-const emit = defineEmits<{ fill: [text: string]; highlight: [id: string]; order: [id: number, no: string]; changed: [c: AssistCase] }>()
+const emit = defineEmits<{ fill: [text: string]; highlight: [id: string]; order: [id: number, no: string]; changed: [c: AssistCase]; memory: [m: AssistMemory] }>()
 
 const kind = (k: string) => props.intent ? props.intent(k) : intentName(k)
 const c = computed(() => {
@@ -79,6 +82,9 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
       <div v-if="!folded && fields.length" class="ac-fields">
         <div v-for="f in fields" :key="f.key" class="ac-f"><span>{{ f.label || f.key }}</span><b>{{ f.value }}</b></div>
       </div>
+      <div v-if="!folded && remembered?.length" class="ac-mem" data-testid="assist-remembered"><b>{{ t('ast.mem.said_by') }}</b>
+        <span v-for="m in remembered" :key="m.id" :class="{ al: m.kind === 'allergy' }" data-testid="assist-remembered-item" :data-kind="m.kind">{{ m.text }}<small>{{ memoryDay(m.said_at) }}</small><button v-if="m.src.length" type="button" class="ac-src" data-testid="assist-remembered-src" @click="emit('memory', m)">{{ t('ast.src') }}</button></span>
+      </div>
       <div v-if="act" class="ac-acts"><button class="btn small" :disabled="busy" data-testid="assist-take" @click="run('take')">{{ t('ast.take') }}</button></div>
     </template>
     <template v-else>
@@ -114,6 +120,9 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
           </div>
         </template>
       </template>
+      <div v-if="!folded && remembered?.length" class="ac-mem" data-testid="assist-remembered"><b>{{ t('ast.mem.said_by') }}</b>
+        <span v-for="m in remembered" :key="m.id" :class="{ al: m.kind === 'allergy' }" data-testid="assist-remembered-item" :data-kind="m.kind">{{ m.text }}<small>{{ memoryDay(m.said_at) }}</small><button v-if="m.src.length" type="button" class="ac-src" data-testid="assist-remembered-src" @click="emit('memory', m)">{{ t('ast.src') }}</button></span>
+      </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div v-if="act" class="ac-acts">
         <button v-if="c.status === 'pending'" class="btn primary small" :disabled="busy" data-testid="assist-take" @click="run('take')">{{ t('ast.take') }}</button>
@@ -166,6 +175,10 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
 .ac-rate button { border: 1px solid #e5ded4; background: #fff; border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .ac-rate button.on { border-color: #e5352b; color: #b42318; }
 .ac-note { display: flex; gap: 6px; width: 100%; } .ac-note input { flex: 1; min-width: 0; font-size: 13px; }
+/* what the customer said before (§6.3) */
+.ac-mem { border: 1px solid #f0dfb0; background: #fffbeb; border-radius: 9px; padding: 6px 10px; font-size: 13px; display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
+.ac-mem b { color: #7a5a00; } .ac-mem span { display: inline-flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.ac-mem .al { color: #b42318; font-weight: 700; } .ac-mem small { color: #9a7b3a; font-weight: 400; font-size: 12px; }
 .ac-collect { margin: 0; font-size: 13.5px; color: #6b5a4c; display: flex; gap: 8px; align-items: center; }
 .ac-collect .dot, .ast-tag.bot::before { width: 7px; height: 7px; border-radius: 50%; background: #e0a800; flex: none; display: inline-block; }
 .acard.folded .ac-fields, .acard.folded .ac-acts { display: none; }

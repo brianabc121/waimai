@@ -21,10 +21,13 @@ export interface KBEvent {
 export interface KBLimits {
   preset: string; max_faqs: number; max_tokens: number; max_answer_chars: number; max_rules: number; brief_tokens: number
   max_styles: number; daily_learn: number; compress_at: number; compress_to: number; compress_manual: boolean
+  memory_items: number; max_people: number // what it remembers of one customer, and of how many customers (§8.4)
 }
 export interface KBUsage {
   faqs: number; manual: number; learned: number; rules: number; tokens: number; styles: number; pct: number
   limits: KBLimits; full: boolean; full_since: string | null
+  // the customers the store remembers, and how many it forgot this week because it was full
+  people: number; people_dropped: number
 }
 export interface KBGroup {
   n: number; kind: string; ids: number[]; questions: string[]; answers: string[]; question: string; variants: string[]; answer: string

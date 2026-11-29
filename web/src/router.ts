@@ -43,6 +43,7 @@ export const router = createRouter({
     { path: '/me/coupons', component: () => import('./views/me/MeOffers.vue') },
     { path: '/me/addresses', component: () => import('./views/me/MeAddresses.vue') },
     { path: '/me/favorites', component: () => import('./views/me/MeFavorites.vue') },
+    { path: '/me/memories', component: () => import('./views/me/MeMemories.vue') },
     { path: '/me/support', component: () => import('./views/me/MeSupport.vue') },
     { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },

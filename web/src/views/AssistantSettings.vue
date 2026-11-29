@@ -13,8 +13,8 @@ import './chat/chatpane.css'
 import AssistCards from './chat/AssistCards.vue'
 import KnowledgeTab from './assist/KnowledgeTab.vue'
 import WeeklyTab from './assist/WeeklyTab.vue'
-import { STORE_INTENTS, intentName, saveStoreAssistant, storeAssistTry, storeAssistant, storeAssistStats,
-  type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut } from '../assist'
+import { STORE_INTENTS, intentName, saveStoreAssistant, storeAssistTry, storeAssistant, storeAssistStats, storeMemoryPeople,
+  type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut, type MemoryPerson } from '../assist'
 
 const bid = session.branchId!
 const set = ref<AssistSettings | null>(null), platform = ref<AssistPlatform | null>(null)
@@ -63,6 +63,13 @@ function addTo(list: string[], v: { value: string }, most: number) {
 interface TryLine extends AssistTryLine { out?: AssistTryOut; gate?: boolean }
 const lines = ref<TryLine[]>([]), ask = ref(''), trying = ref(false), tryError = ref('')
 const tryBox = ref<HTMLElement | null>(null)
+// "以某位顾客的身份试": with what it remembers of one of the store's customers (§8.2)
+const people = ref<MemoryPerson[] | null>(null), as = ref(0)
+watch(tab, async v => {
+  if (v !== 'try' || people.value) return
+  people.value = (await storeMemoryPeople(bid).catch(() => null))?.people ?? []
+}, { immediate: true })
+watch(as, () => { lines.value = [] })
 async function tryIt(text = ask.value) {
   text = text.trim()
   if (!text || trying.value) return
@@ -70,7 +77,7 @@ async function tryIt(text = ask.value) {
   trying.value = true
   void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
   try {
-    const out = await storeAssistTry(bid, lines.value.map(l => ({ from: l.from, text: l.text })))
+    const out = await storeAssistTry(bid, lines.value.map(l => ({ from: l.from, text: l.text })), '', as.value)
     // a pleasantry: the code answers nothing (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §4)
     if (out.gate) lines.value[lines.value.length - 1].gate = true
     else lines.value.push({ from: 'assistant', text: out.reply, out })
@@ -146,6 +153,11 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
             <input v-model="set.learn_review" type="checkbox" class="as-switch" data-testid="as-learn-review" />
             <span><b>{{ t('kb.review') }}</b><small class="muted">{{ t('kb.review_hint') }}</small></span>
           </label>
+          <label class="as-on as-promote">
+            <input v-model="set.remember" type="checkbox" class="as-switch" data-testid="as-remember" />
+            <span><b>{{ t('ast.s.remember') }}</b><small class="muted">{{ t('ast.s.remember_hint') }}</small>
+              <small v-if="platform && platform.memory === false" class="as-warn" data-testid="as-remember-off">{{ t('ast.s.remember_platform_off') }}</small></span>
+          </label>
         </section>
 
         <section class="ox-panel">
@@ -178,6 +190,13 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
         <section class="ox-panel as-try" data-testid="as-try">
           <div class="ox-panel-h"><h2>{{ t('ast.s.try') }}</h2><span class="small muted grow">{{ t('ast.s.try_hint') }}</span>
             <button v-if="lines.length" class="btn link small" @click="lines = []">{{ t('ast.s.try_reset') }}</button></div>
+          <label v-if="people?.length" class="as-try-as" data-testid="as-try-as">{{ t('ast.s.try_as') }}
+            <select v-model.number="as" data-testid="as-try-person">
+              <option :value="0">{{ t('ast.s.try_nobody') }}</option>
+              <option v-for="p in people" :key="p.customer_id" :value="p.customer_id">{{ t('ast.s.try_person', { name: p.name || t('ch.guest'), phone: p.phone, n: p.items }) }}</option>
+            </select>
+            <small v-if="as" class="muted">{{ t('ast.s.try_as_hint') }}</small>
+          </label>
           <div ref="tryBox" class="as-try-list">
             <p v-if="!lines.length" class="small muted">{{ t('ast.s.try_empty') }}</p>
             <template v-for="(l, i) in lines" :key="i">
@@ -235,6 +254,9 @@ input[type=checkbox].as-switch:checked { background: var(--brand); } input[type=
 .as-faq span { overflow-wrap: anywhere; }
 .as-faq-edit { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .as-try { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.as-try-as { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 14px 10px; font-size: 13.5px; color: var(--muted); }
+.as-try-as select { width: auto; max-width: 100%; }
+.as-warn { color: #9a6700; }
 .as-try .ox-panel-h { padding: 12px 14px 0; }
 .as-try-list { background: #f3ece1; padding: 12px; display: flex; flex-direction: column; gap: 8px; height: 380px; overflow-y: auto; }
 .as-bub { max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: #fff; border: 1px solid #f1e3c4; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }

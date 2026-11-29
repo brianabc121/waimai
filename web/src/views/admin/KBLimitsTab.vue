@@ -20,7 +20,8 @@ async function load() {
 }
 onMounted(load)
 
-const NUMS = ['max_faqs', 'max_tokens', 'max_answer_chars', 'max_rules', 'brief_tokens', 'max_styles', 'daily_learn', 'compress_at', 'compress_to'] as const
+const NUMS = ['max_faqs', 'max_tokens', 'max_answer_chars', 'max_rules', 'brief_tokens', 'max_styles', 'daily_learn', 'compress_at', 'compress_to',
+  'memory_items', 'max_people'] as const
 const PRESETS = ['small', 'normal', 'large', 'custom']
 // a preset sets the number of questions and the total; the rest stays
 function preset(f: Partial<KBLimits>, p: string) {
@@ -98,7 +99,8 @@ const runsTitle = computed(() => runsOf.value ? stores.value.find(s => s.branch_
                 <span class="small" :class="s.own ? 'kbl-own' : 'muted'">{{ s.own ? t('kb.a.own') : t('kb.a.follow') }}</span></td>
               <td><b>{{ s.usage.pct }}%</b>
                 <div class="small muted">{{ t('kb.u_faqs', { n: s.usage.faqs, max: s.usage.limits.max_faqs }) }}</div>
-                <div class="small muted">{{ t('kb.u_tokens', { n: s.usage.tokens, max: s.usage.limits.max_tokens }) }}</div></td>
+                <div class="small muted">{{ t('kb.u_tokens', { n: s.usage.tokens, max: s.usage.limits.max_tokens }) }}</div>
+                <div class="small muted" data-testid="kbl-people">{{ t('kb.a.people', { n: s.usage.people ?? 0, max: s.usage.limits.max_people }) }}<template v-if="s.usage.people_dropped"> · {{ t('kb.a.dropped', { n: s.usage.people_dropped }) }}</template></div></td>
               <td><span class="ox-pill" :class="pillOf(s)">{{ t('kb.state.' + s.state) }}</span>
                 <div class="small muted">{{ t('kb.a.today', { n: s.learned_today }) }}<template v-if="s.daily_stopped"> · <b class="kbl-stop">{{ t('kb.a.daily_stopped') }}</b></template></div></td>
               <td class="small">{{ s.last_run ? fmtDateTime(s.last_run) : '—' }}</td>

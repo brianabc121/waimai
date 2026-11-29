@@ -33,20 +33,21 @@ const error = ref(''), note = ref('')
 // ---- settings ----
 const view = ref<AdminAssistant | null>(null)
 const form = reactive<Record<string, string>>({})
-const KEYS = ['ASSISTANT_DAILY_CASES', 'ASSISTANT_DAILY_TOKENS', 'ASSISTANT_MONTHLY_TOKENS', 'ASSISTANT_MAX_TURNS']
-const on = reactive({ store: false, support: false, learn: true })
+const KEYS = ['ASSISTANT_DAILY_CASES', 'ASSISTANT_DAILY_TOKENS', 'ASSISTANT_MONTHLY_TOKENS', 'ASSISTANT_MAX_TURNS', 'SUPPORT_MEMORY_MAX_PEOPLE']
+const on = reactive({ store: false, support: false, learn: true, memory: true })
 function fill(v: AdminAssistant) {
   view.value = v
   for (const k of KEYS) form[k] = v.settings[k] ?? ''
   on.store = (v.settings.ASSISTANT_ON || v.defaults.ASSISTANT_ON) === 'true'
   on.support = (v.settings.SUPPORT_ASSISTANT_ON || v.defaults.SUPPORT_ASSISTANT_ON) === 'true'
   on.learn = (v.settings.ASSISTANT_LEARN_ON || v.defaults.ASSISTANT_LEARN_ON || 'true') === 'true'
+  on.memory = (v.settings.ASSISTANT_MEMORY_ON || v.defaults.ASSISTANT_MEMORY_ON || 'true') === 'true'
 }
 async function loadSettings() { try { fill(await adminAssistant()) } catch (e) { error.value = (e as Error).message } }
 async function save() {
   error.value = ''; note.value = ''
   try {
-    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support), ASSISTANT_LEARN_ON: String(on.learn) }))
+    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support), ASSISTANT_LEARN_ON: String(on.learn), ASSISTANT_MEMORY_ON: String(on.memory) }))
     note.value = t('aa.saved')
   } catch (e) { error.value = (e as Error).message }
 }
@@ -136,6 +137,10 @@ onMounted(loadSettings)
           <input v-model="on.support" type="checkbox" class="as-switch" data-testid="aa-support-on" /></label>
         <label class="aa-row"><span><b>{{ t('kb.a.learn_on') }}</b><small>{{ t('kb.a.learn_on_hint') }}</small></span>
           <input v-model="on.learn" type="checkbox" class="as-switch" data-testid="aa-learn-on" /></label>
+        <label class="aa-row"><span><b>{{ t('aa.memory_on') }}</b><small>{{ t('aa.memory_on_hint') }}</small></span>
+          <input v-model="on.memory" type="checkbox" class="as-switch" data-testid="aa-memory-on" /></label>
+        <label class="aa-row"><span><b>{{ t('aa.support_people') }}</b><small>{{ t('aa.support_people_hint', { v: view.defaults.SUPPORT_MEMORY_MAX_PEOPLE }) }}</small></span>
+          <input v-model.trim="form.SUPPORT_MEMORY_MAX_PEOPLE" inputmode="numeric" :placeholder="view.defaults.SUPPORT_MEMORY_MAX_PEOPLE" data-testid="aa-support-people" /></label>
         <div class="aa-row"><span><b>{{ t('aa.model') }}</b><small>{{ t('aa.models_moved') }}</small></span>
           <button type="button" class="btn small" style="justify-self:end" data-testid="aa-to-models" @click="tab = 'models'">{{ t('aa.tab.models') }}</button></div>
         <label class="aa-row"><span><b>{{ t('aa.daily_cases') }}</b><small>{{ t('aa.default', { v: view.defaults.ASSISTANT_DAILY_CASES }) }}</small></span>

@@ -91,6 +91,7 @@ const evClass = (e: KBEvent) => e.kind === 'learned' || e.kind === 'resumed' || 
         <span class="ox-pill" :class="state === 'ok' ? 'ok' : state === 'near' ? 'warn' : 'bad'">{{ t('kb.state.' + state) }}</span>
         <span class="small muted">{{ t('kb.u_faqs', { n: u.faqs, max: u.limits.max_faqs }) }} · {{ t('kb.u_tokens', { n: u.tokens, max: u.limits.max_tokens }) }} · {{ t('kb.u_rules', { n: u.rules, max: u.limits.max_rules }) }}</span>
       </div>
+      <div v-if="u.people || u.people_dropped" class="small muted" data-testid="kb-people">{{ t('kb.u_people', { n: u.people, max: u.limits.max_people }) }}<template v-if="u.people_dropped"> · {{ t('kb.u_dropped', { n: u.people_dropped }) }}</template></div>
       <div class="small" data-testid="kb-week">{{ t('kb.week', { l: k!.week.learned, u: k!.week.updated, p: k!.week.paused, b: k!.week.blocked }) }}</div>
     </section>
 

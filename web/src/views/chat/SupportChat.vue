@@ -53,7 +53,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>
-        <div v-if="info.assist?.on" class="ch-tip" data-testid="chat-privacy">{{ t('ast.privacy') }}</div>
+        <div v-if="info.assist?.on" class="ch-tip" data-testid="chat-privacy">{{ t(info.assist.remember ? 'ast.privacy_mem_support' : 'ast.privacy') }}</div>
       </template>
     </ChatPane>
   </div>

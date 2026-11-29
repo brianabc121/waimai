@@ -29,7 +29,7 @@ export interface CustomerChat {
 }
 // AssistState is the message assistant in one conversation, as the customer
 // sees it (docs/MESSAGE_ASSISTANT_DESIGN.md §6): on, and the inquiry in progress.
-export interface AssistState { on: boolean; state: '' | 'active' | 'confirming' | 'pending'; name: string; case?: number }
+export interface AssistState { on: boolean; state: '' | 'active' | 'confirming' | 'pending'; name: string; case?: number; remember?: boolean }
 // ThreadAssist is the latest inquiry of a conversation, as the lists show it.
 export interface ThreadAssist { case: number; status: string; intent: string; urgent: boolean; title?: string; taken_by?: string }
 export interface StoreChat extends ChatThread { phone_masked: string; orders: ChatOrder[]; order_count: number; blocked: boolean }
@@ -60,6 +60,7 @@ export interface ChatMsg {
   // the customer is asked to pick an order, and the inquiry's state after it
   bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number; cards?: AssistCard[]
   kb?: number[] // the learnt pieces the assistant's answer used
+  forgot?: boolean // the assistant deleted what it remembered of the customer, as they asked
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
 }
 export interface QuickReply { id: number; body: string }
@@ -155,7 +156,7 @@ function toMsg(m: any, self: string): ChatMsg {
   if (ex.bot === true && m.contentType === 101) {
     Object.assign(out, { bot: true, staff: '', botName: String(ex.name ?? ''), botState: String(ex.state ?? ''), botCase: Number(ex.case) || 0, picker: !!ex.picker,
       choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [],
-      cards: cardsOf(ex.cards), kb: Array.isArray(ex.kb) ? ex.kb.map(Number).filter((n: number) => n > 0).slice(0, 20) : undefined })
+      cards: cardsOf(ex.cards), kb: Array.isArray(ex.kb) ? ex.kb.map(Number).filter((n: number) => n > 0).slice(0, 20) : undefined, forgot: ex.forgot === true })
   }
   if (m.contentType === 101) { out.kind = 'text'; out.text = m.textElem?.content ?? '' }
   else if (m.contentType === 110) {

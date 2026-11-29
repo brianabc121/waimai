@@ -69,8 +69,8 @@ const (
 	// the platform's page shows it, and the evaluation records it. 2: the
 	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md);
 	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
-	// 4: the staff's corrections and style (§7).
-	assistPromptVersion = 4
+	// 4: the staff's corrections and style (§7); 5: the customer's memory (§6).
+	assistPromptVersion = 5
 	// assistBriefRules is how many of the staff's corrections the store's
 	// brief carries (the most used).
 	assistBriefRules = 5
@@ -159,26 +159,29 @@ type AssistSettings struct {
 	Promote bool `json:"promote"`
 	// LearnReview: what the assistant learns waits for the owner or a
 	// manager before it is used ("学到的东西先给我看再用", off: §7.4, Q17).
-	LearnReview bool       `json:"learn_review"`
-	UpdatedAt   *time.Time `json:"updated_at"`
-	UpdatedBy   string     `json:"updated_by"`
+	LearnReview bool `json:"learn_review"`
+	// Remember: the assistant remembers what the store's customers say of
+	// themselves ("记住顾客的偏好", on: §6).
+	Remember  bool       `json:"remember"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy string     `json:"updated_by"`
 	// Saved is false for a store that never changed anything: the defaults.
 	Saved bool `json:"saved"`
 }
 
 func defaultAssistSettings() *AssistSettings {
 	return &AssistSettings{Enabled: true, Mode: "instant", IdleMinutes: 3, Intents: slices.Clone(assistIntents),
-		BookingQuestions: []string{}, HandoffWords: []string{}, Promote: true}
+		BookingQuestions: []string{}, HandoffWords: []string{}, Promote: true, Remember: true}
 }
 
 func assistSettingsOf(ctx context.Context, q Querier, branchID int64) (*AssistSettings, error) {
 	s := defaultAssistSettings()
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT s.enabled, s.mode, s.idle_minutes, s.name, s.greeting, s.intents, s.booking_questions, s.handoff_words,
-			s.promote, s.learn_review, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
+			s.promote, s.learn_review, s.remember, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
 		FROM assist_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.branch_id=$1`, branchID).
 		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &s.Promote,
-			&s.LearnReview, &at, &s.UpdatedBy)
+			&s.LearnReview, &s.Remember, &at, &s.UpdatedBy)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -253,12 +256,12 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 		return nil, err
 	}
 	_, err = a.DB.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
-			handoff_words, promote, learn_review, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+			handoff_words, promote, learn_review, remember, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12, now())
 		ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
 			name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
-			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review,
+			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review, remember=EXCLUDED.remember,
 			updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, in.LearnReview, userID)
+		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, in.LearnReview, userID, in.Remember)
 	if err != nil {
 		return nil, err
 	}
@@ -448,10 +451,13 @@ type assistEx struct {
 	Cards []assistCard `json:"cards,omitempty"`
 	// KB are the learnt pieces the answer had: the desk shows where they
 	// came from under the message (§8.1).
-	KB    []int64 `json:"kb,omitempty"`
-	State string  `json:"state,omitempty"` // the inquiry's state after this message
-	Nonce string  `json:"n"`
-	Sig   string  `json:"sig"`
+	KB []int64 `json:"kb,omitempty"`
+	// Forgot: the customer asked to be forgotten and was; the pages show a
+	// line about it (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.2).
+	Forgot bool   `json:"forgot,omitempty"`
+	State  string `json:"state,omitempty"` // the inquiry's state after this message
+	Nonce  string `json:"n"`
+	Sig    string `json:"sig"`
 }
 
 // assistEntry is a button under an assistant's message: tapping it sends T,
@@ -514,10 +520,15 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		}
 		return g, a.assistStaffWrote(ctx, tx, "store", threadID, msgID, m.staffID, m.kind, m.body)
 	}
+	if err := memoryWrote(ctx, tx, m.branchID, m.customerID, at); err != nil {
+		return g, err
+	}
 	cfg := a.assistCfg()
 	if !cfg.On || a.IM == nil {
 		return g, nil
 	}
+	// "忘掉我的信息" is the code's to answer, whoever is talking (§6.2 of the second version)
+	forget := m.kind == "text" && m.customerID != 0 && forgetAsked(m.body)
 	var caseID int64
 	var status string
 	err := tx.QueryRow(ctx, `SELECT id, status FROM assist_cases WHERE kind='store' AND thread_id=$1 AND status IN `+openStates+` FOR UPDATE`,
@@ -529,8 +540,16 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		if _, err := tx.Exec(ctx, `UPDATE chat_messages SET assist_case_id=$2 WHERE id=$1`, msgID, caseID); err != nil {
 			return g, err
 		}
+		if err := a.memorySoon(ctx, tx, caseID, msgID); err != nil {
+			return g, err
+		}
 		if status != caseActive && status != caseConfirming {
-			return g, nil // handed on: the staff read it as any message
+			if forget {
+				return g, enqueueAfter(ctx, tx, "assist_forget", assistJob{Case: caseID, Msg: msgID}, assistDebounce)
+			}
+			// handed on: the staff read it as any message; the assistant says
+			// once that they are on it when they have not answered for a while
+			return g, a.stillWaiting(ctx, tx, "store", caseID, msgID)
 		}
 		g.Quiet, g.Took = true, true
 		return g, enqueueAfter(ctx, tx, "assist_reply", assistJob{Case: caseID, Msg: msgID}, assistDebounce)
@@ -542,6 +561,10 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 	b, err := branchByIDTx(ctx, tx, m.branchID)
 	if err != nil {
 		return g, err
+	}
+	if forget {
+		// whatever the hours, the staff writing lately or the day's inquiries
+		return g, a.forgetCase(ctx, tx, &g, "store", threadID, msgID, m.branchID, m.brandID, m.customerID, "")
 	}
 	open := b.takesOrders() && b.isOpen(at)
 	if s.Mode == "closed" && open {
@@ -558,6 +581,9 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		return g, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chat_messages SET assist_case_id=$2 WHERE id=$1`, msgID, caseID); err != nil {
+		return g, err
+	}
+	if err := a.memorySoon(ctx, tx, caseID, msgID); err != nil {
 		return g, err
 	}
 	g.Quiet, g.Took = true, true
@@ -728,6 +754,11 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 	if m.sender == "platform" {
 		return g, a.assistStaffWrote(ctx, tx, "support", threadID, msgID, m.staffID, m.kind, m.body)
 	}
+	if m.kind == "customer" {
+		if err := memoryWrote(ctx, tx, 0, m.id, time.Now()); err != nil {
+			return g, err
+		}
+	}
 	cfg := a.assistCfg()
 	if !cfg.SupportOn || a.IM == nil {
 		return g, nil
@@ -738,6 +769,10 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		threadID).Scan(&caseID, &status)
 	if err != nil && !isNoRows(err) {
 		return g, err
+	}
+	forget := m.kind == "customer" && m.msgKind == "text" && forgetAsked(m.body)
+	if caseID == 0 && forget {
+		return g, a.forgetCase(ctx, tx, &g, "support", threadID, msgID, 0, m.brandID, m.id, m.party)
 	}
 	if caseID == 0 {
 		var branch int64
@@ -759,8 +794,17 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 	if _, err := tx.Exec(ctx, `UPDATE support_messages SET assist_case_id=$2 WHERE id=$1`, msgID, caseID); err != nil {
 		return g, err
 	}
+	if m.kind == "customer" {
+		// what a customer says of themselves to the platform is remembered apart
+		if err := a.memorySoon(ctx, tx, caseID, msgID); err != nil {
+			return g, err
+		}
+	}
 	if status != caseActive && status != caseConfirming {
-		return g, nil
+		if forget {
+			return g, enqueueAfter(ctx, tx, "assist_forget", assistJob{Case: caseID, Msg: msgID}, assistDebounce)
+		}
+		return g, a.stillWaiting(ctx, tx, "support", caseID, msgID)
 	}
 	g.Quiet, g.Took = true, true
 	return g, enqueueAfter(ctx, tx, "assist_reply", assistJob{Case: caseID, Msg: msgID}, assistDebounce)
@@ -778,6 +822,9 @@ type AssistState struct {
 	State string `json:"state"`
 	Name  string `json:"name"`
 	Case  int64  `json:"case,omitempty"`
+	// Remember: it remembers what the customer says of themselves here, so
+	// the page says so too (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.4).
+	Remember bool `json:"remember,omitempty"`
 }
 
 func (a *App) assistStateOf(ctx context.Context, kind string, threadID, branchID int64) (*AssistState, error) {
@@ -785,12 +832,14 @@ func (a *App) assistStateOf(ctx context.Context, kind string, threadID, branchID
 	out := &AssistState{}
 	if kind == "support" {
 		out.On = cfg.SupportOn && a.IM != nil
+		out.Remember = out.On && a.memoryOn()
 	} else if cfg.On && a.IM != nil {
 		s, err := assistSettingsOf(ctx, a.DB, branchID)
 		if err != nil {
 			return nil, err
 		}
 		out.On, out.Name = s.Enabled, s.Name
+		out.Remember = s.Enabled && s.Remember && a.memoryOn()
 	}
 	if threadID == 0 {
 		return out, nil

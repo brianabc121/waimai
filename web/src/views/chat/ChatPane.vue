@@ -240,6 +240,7 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         </div>
         <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
         <AssistCards v-if="m.bot && m.cards?.length" :cards="m.cards" :go="self === 'customer'" :class="{ me: m.mine }" />
+        <div v-if="m.bot && m.forgot" class="cp-sys" data-testid="chat-forgot">{{ t('ast.forgot_line', { time: clock(m.at) }) }}</div>
         <div v-if="m.id === lastBot && m.choices?.length && !blocked" class="cp-choices" data-testid="chat-choices">
           <button v-for="c in m.choices" :key="c.t" type="button" :class="{ main: c.a === 'confirm' }" data-testid="chat-choice" :data-act="c.a || null" @click="choose(c)">{{ c.t }}</button>
         </div>

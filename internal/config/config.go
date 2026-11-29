@@ -87,6 +87,10 @@ type Config struct {
 	// AssistantLearnOn: the assistant learns from the staff (true/false, on
 	// when empty; docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7).
 	AssistantLearnOn string
+	// AssistantMemoryOn: the assistant remembers what customers say of
+	// themselves (true/false, on when empty; §6); SupportMemoryMaxPeople: how
+	// many customers the platform's support remembers ("" is 500).
+	AssistantMemoryOn, SupportMemoryMaxPeople string
 	// The debug page's caps in US dollars ("" is 20 a day, 10 a comparison
 	// before asking again; docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.6).
 	AssistantDebugDailyUSD, AssistantDebugRunUSD string
@@ -211,6 +215,8 @@ func Load() Config {
 		AssistantMonthlyTokens: env("ASSISTANT_MONTHLY_TOKENS", ""),
 		AssistantMaxTurns:      env("ASSISTANT_MAX_TURNS", ""),
 		AssistantLearnOn:       env("ASSISTANT_LEARN_ON", ""),
+		AssistantMemoryOn:      env("ASSISTANT_MEMORY_ON", ""),
+		SupportMemoryMaxPeople: env("SUPPORT_MEMORY_MAX_PEOPLE", ""),
 		AssistantDebugDailyUSD: env("ASSISTANT_DEBUG_DAILY_USD", ""),
 		AssistantDebugRunUSD:   env("ASSISTANT_DEBUG_RUN_USD", ""),
 		AIModelPrices:          env("AI_MODEL_PRICES", ""),

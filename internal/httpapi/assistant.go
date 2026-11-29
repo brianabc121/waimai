@@ -63,7 +63,7 @@ func (s *Server) saveStoreAssistant(c *gin.Context) {
 	// a save from a page that does not know a setting yet keeps it as it is
 	var in app.AssistSettings
 	if cur, err := s.App.AssistSettingsOf(c, bid); err == nil {
-		in.Promote, in.LearnReview = cur.Promote, cur.LearnReview
+		in.Promote, in.LearnReview, in.Remember = cur.Promote, cur.LearnReview, cur.Remember
 	}
 	if !bind(c, &in) {
 		return
