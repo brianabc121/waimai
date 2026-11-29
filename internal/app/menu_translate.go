@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -226,6 +227,7 @@ func (a *App) QueueTranslate(ctx context.Context, branchID int64, force bool) er
 // text is translated, the merchant's own translations of changed text are
 // marked for checking, and Traditional Chinese is converted from Simplified.
 func (a *App) TranslateMenu(ctx context.Context, branchID int64, force bool) error {
+	ctx = withAIUse(ctx, AIUse{Feature: "translate_menu", BranchID: branchID})
 	var menuLang string
 	var off []string
 	if err := a.DB.QueryRow(ctx, `SELECT menu_lang, menu_langs_off FROM branches WHERE id=$1`, branchID).
@@ -321,10 +323,11 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			}
 			var out []string
 			var err error
+			bctx := withAIDetail(ctx, fmt.Sprintf("%s→%s · %d", from, l, len(texts)))
 			if ht, ok := tr.(HintTranslator); ok && hinted {
-				out, err = ht.TranslateWithHints(ctx, from, l, texts, earlier)
+				out, err = ht.TranslateWithHints(bctx, from, l, texts, earlier)
 			} else {
-				out, err = tr.Translate(ctx, from, l, texts)
+				out, err = tr.Translate(bctx, from, l, texts)
 			}
 			if err != nil {
 				return err

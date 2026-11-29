@@ -45,20 +45,12 @@ func (a *App) AdminUndoImageImport(ctx context.Context, actor AdminActor, branch
 	return m, adminAudit(ctx, a.DB, actor, "menu.image_import_undo", "branch", branchID, map[string]any{"import_id": id})
 }
 
-// visionPrices is what a million tokens cost in US dollars (input, output).
-// It is only used to estimate the bill on the usage page.
-var visionPrices = map[string][2]float64{
-	"claude-opus-5-5":   {4, 20},
-	"claude-sonnet-5-5": {2, 10},
-	"claude-haiku-5-5":  {0.10, 0.50},
-}
-
+// visionCost estimates what reading cost at list prices (0 for a model
+// without a known price). The usage page has every call; this is the summary
+// on the keys page.
 func visionCost(model string, in, out int64) float64 {
-	p, ok := visionPrices[model]
-	if !ok {
-		return 0
-	}
-	return (float64(in)*p[0] + float64(out)*p[1]) / 1e6
+	c, _ := aiCost(model, in, out, 0, 0)
+	return c
 }
 
 // VisionDay is one day of reading pictures.
@@ -191,7 +183,7 @@ func (a *App) TryVision(ctx context.Context, actor AdminActor) (*VisionTestResul
 	if r == nil {
 		return nil, Err(http.StatusServiceUnavailable, "VISION_OFF", "reading pictures is not set up")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	ctx, cancel := context.WithTimeout(a.adminUse(ctx, actor, "vision_test"), 3*time.Minute)
 	defer cancel()
 	out := &VisionTestResult{Model: r.Name(), Items: []string{}}
 	start := time.Now()
@@ -221,5 +213,5 @@ func (a *App) TryVision(ctx context.Context, actor AdminActor) (*VisionTestResul
 			out.PriceCheck = "ok"
 		}
 	}
-	return out, adminAudit(ctx, a.DB, actor, "vision.test", "settings", 0, map[string]any{"ok": out.OK, "model": out.Model, "error": out.Error})
+	return out, adminAudit(context.WithoutCancel(ctx), a.DB, actor, "vision.test", "settings", 0, map[string]any{"ok": out.OK, "model": out.Model, "error": out.Error})
 }

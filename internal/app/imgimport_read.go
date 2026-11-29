@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +11,6 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"strings"
-	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/brianabc121/waimai/internal/config"
 )
@@ -93,42 +88,51 @@ func (e *readError) Error() string {
 }
 
 func validVisionModel(v string) bool {
-	switch v {
-	case "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "off", "stub":
-		return true
-	}
-	return false
+	return v == "off" || v == "stub" || validModelName(v)
 }
 
-// newMenuReader builds the reader the keys set up, nil for none. With an
-// Anthropic key and no model named it is Claude Opus 5.5: one wrong price
+// defaultVisionModel reads pictures when no model is named: one wrong price
 // costs a store more than the reading does.
-func newMenuReader(cfg config.Config) MenuReader {
-	m := cfg.MenuVisionModel
-	if m == "" && cfg.AnthropicAPIKey != "" {
-		m = "claude-opus-5-5"
-	}
+const defaultVisionModel = "claude-opus-5-5"
+
+// newMenuReader builds the reader the keys set up, nil for none. Pictures are
+// read by the model service (the relay, or Anthropic itself) with the model
+// named, Claude Opus 5.5 when none is.
+func newMenuReader(cfg config.Config, gw *modelGateway) MenuReader {
+	m := strings.TrimSpace(cfg.MenuVisionModel)
 	switch m {
-	case "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5":
-		if cfg.AnthropicAPIKey == "" {
-			return nil
-		}
-		return &claudeMenuReader{model: m, client: anthropic.NewClient(option.WithAPIKey(cfg.AnthropicAPIKey),
-			option.WithRequestTimeout(4*time.Minute), option.WithMaxRetries(0))}
+	case "off":
+		return nil
 	case "stub":
-		return stubMenuReader{}
+		return stubMenuReader{gw: gw}
+	case "":
+		m = defaultVisionModel
 	}
-	return nil
+	if !gw.on() {
+		return nil
+	}
+	return &modelMenuReader{model: m, gw: gw}
 }
 
-// ---- Claude ----
-
-type claudeMenuReader struct {
-	model  string
-	client anthropic.Client
+// readsPDF reports whether a reader takes PDF files. Only the Anthropic
+// protocol is sure to; a reader that does not say takes them.
+func readsPDF(r MenuReader) bool {
+	if p, ok := r.(interface{ ReadsPDF() bool }); ok {
+		return p.ReadsPDF()
+	}
+	return r != nil
 }
 
-func (r *claudeMenuReader) Name() string { return r.model }
+// ---- a model ----
+
+type modelMenuReader struct {
+	model string
+	gw    *modelGateway
+}
+
+func (r *modelMenuReader) Name() string { return r.model }
+
+func (r *modelMenuReader) ReadsPDF() bool { return r.gw.protocol == "anthropic" }
 
 const menuReadPrompt = `You are reading a photo of a restaurant or shop price list so that its items can be entered into the shop's ordering system. A person at the shop will check every row you return against the photo before anything is saved, so your job is to copy what is printed as faithfully as you can, and to say where you are not sure rather than guess.
 
@@ -200,7 +204,7 @@ var menuReadSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-func (r *claudeMenuReader) Read(ctx context.Context, in MenuReadInput) (*MenuReadResult, error) {
+func (r *modelMenuReader) Read(ctx context.Context, in MenuReadInput) (*MenuReadResult, error) {
 	res, cut, err := r.readOnce(ctx, in)
 	if err != nil {
 		return nil, err
@@ -222,7 +226,7 @@ func (r *claudeMenuReader) Read(ctx context.Context, in MenuReadInput) (*MenuRea
 	for i, half := range [][]byte{top, bottom} {
 		h := in
 		h.Image, h.MediaType = half, "image/jpeg"
-		part, cut, err := r.readOnce(ctx, h)
+		part, cut, err := r.readOnce(withAIStep(ctx, []string{"top", "bottom"}[i]), h)
 		if err != nil {
 			return nil, err
 		}
@@ -251,83 +255,46 @@ func (r *claudeMenuReader) Read(ctx context.Context, in MenuReadInput) (*MenuRea
 }
 
 // readOnce sends one picture. cut reports that the answer hit the length cap.
-func (r *claudeMenuReader) readOnce(ctx context.Context, in MenuReadInput) (res *MenuReadResult, cut bool, err error) {
+func (r *modelMenuReader) readOnce(ctx context.Context, in MenuReadInput) (res *MenuReadResult, cut bool, err error) {
 	about, _ := json.Marshal(map[string]any{"currency": in.Currency, "shop_language": langNames[in.Lang],
 		"shop_categories": in.Categories})
-	var picture anthropic.ContentBlockParamUnion
-	data := base64.StdEncoding.EncodeToString(in.Image)
-	if in.MediaType == "application/pdf" {
-		picture = anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: data})
-	} else {
-		picture = anthropic.NewImageBlockBase64(in.MediaType, data)
+	if in.MediaType == "application/pdf" && !r.ReadsPDF() {
+		return nil, false, &readError{Code: "service", Err: errors.New("the model service takes no PDF files")}
 	}
-	params := anthropic.MessageNewParams{
-		Model:     anthropic.Model(r.model),
-		MaxTokens: 32000,
-		System:    []anthropic.TextBlockParam{{Text: menuReadPrompt}},
-		Messages: []anthropic.MessageParam{
-			anthropic.NewUserMessage(picture, anthropic.NewTextBlock("About the shop:\n"+string(about)+"\n\nRead this price list.")),
-		},
-		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortMedium,
-			Format: anthropic.JSONOutputFormatParam{Schema: menuReadSchema}},
-	}
-	// Opus and Sonnet can decline a request; with the server-side fallback
-	// another model answers inside the same call. If the service does not
-	// take the option, the request is sent once more without it.
-	var opts []option.RequestOption
-	if r.model != "claude-haiku-5-5" {
-		opts = []option.RequestOption{option.WithHeaderAdd("anthropic-beta", "server-side-fallback-2026-07-01"),
-			option.WithJSONSet("fallbacks", "default")}
-	}
-	msg, err := r.stream(ctx, params, opts)
-	var apiErr *anthropic.Error
-	if err != nil && len(opts) > 0 && errors.As(err, &apiErr) && apiErr.StatusCode == 400 {
-		msg, err = r.stream(ctx, params, nil)
-	}
+	// Opus and Sonnet can decline a request; at Anthropic itself another
+	// model then answers inside the same call.
+	reply, err := r.gw.Call(ctx, aiRequest{
+		Model:  r.model,
+		System: menuReadPrompt,
+		Parts: []aiPart{{Data: in.Image, MediaType: in.MediaType, Filename: in.Filename},
+			{Text: "About the shop:\n" + string(about) + "\n\nRead this price list."}},
+		MaxTokens:  32000,
+		Schema:     menuReadSchema,
+		SchemaName: "price_list",
+		Effort:     "medium",
+		Fallback:   !strings.Contains(r.model, "haiku"),
+	})
 	if err != nil {
-		if errors.As(err, &apiErr) {
-			switch c := apiErr.StatusCode; {
-			case c == 401 || c == 403:
-				return nil, false, &readError{Code: "off", Err: err}
-			case c == 408 || c == 409 || c == 429 || c >= 500:
-				return nil, false, &readError{Code: "service", Transient: true, Err: err}
-			}
-			return nil, false, &readError{Code: "service", Err: err}
+		ae := asAIError(err)
+		switch {
+		case ae.Code == "auth" || ae.Code == "off":
+			return nil, false, &readError{Code: "off", Err: err}
+		case ae.Transient:
+			return nil, false, &readError{Code: "service", Transient: true, Err: err}
 		}
-		return nil, false, &readError{Code: "service", Transient: true, Err: err}
+		return nil, false, &readError{Code: "service", Err: err}
 	}
-	out := &MenuReadResult{Model: r.model, InputTokens: int(msg.Usage.InputTokens), OutputTokens: int(msg.Usage.OutputTokens)}
-	switch msg.StopReason {
-	case anthropic.StopReasonRefusal:
+	out := &MenuReadResult{Model: r.model, InputTokens: int(reply.promptTokens()), OutputTokens: int(reply.OutputTokens)}
+	switch reply.Stop {
+	case "refusal":
 		return nil, false, &readError{Code: "refused"}
-	case anthropic.StopReasonMaxTokens:
+	case "max_tokens":
 		return out, true, nil
 	}
-	var raw strings.Builder
-	for _, b := range msg.Content {
-		if b.Type == "text" {
-			raw.WriteString(b.Text)
-		}
-	}
-	if err := json.Unmarshal([]byte(raw.String()), out); err != nil {
+	if err := json.Unmarshal([]byte(replyJSON(reply.Text)), out); err != nil {
 		return nil, false, &readError{Code: "service", Transient: true, Err: fmt.Errorf("reply: %w", err)}
 	}
 	return out, false, nil
-}
-
-func (r *claudeMenuReader) stream(ctx context.Context, params anthropic.MessageNewParams, opts []option.RequestOption) (*anthropic.Message, error) {
-	stream := r.client.Messages.NewStreaming(ctx, params, opts...)
-	defer stream.Close()
-	var msg anthropic.Message
-	for stream.Next() {
-		if err := msg.Accumulate(stream.Current()); err != nil {
-			return nil, err
-		}
-	}
-	if err := stream.Err(); err != nil {
-		return nil, err
-	}
-	return &msg, nil
 }
 
 // splitImage cuts a picture into a top and a bottom half that overlap by a
@@ -386,8 +353,9 @@ func dedupeRead(items []ReadItem) []ReadItem {
 // stubMenuReader answers without a network call, by the file's name: a name
 // with "blurry" cannot be read, "notmenu" is not a price list, "fail" is a
 // service failure, "page2" is the second page, anything else the first.
-// Tests and the browser tests run with MENU_VISION_MODEL=stub.
-type stubMenuReader struct{}
+// Tests and the browser tests run with MENU_VISION_MODEL=stub. Its calls
+// are put down like real ones, with made-up token counts.
+type stubMenuReader struct{ gw *modelGateway }
 
 func (stubMenuReader) Name() string { return "stub" }
 
@@ -396,12 +364,14 @@ func stubItem(code, cat, name, price string, y int) ReadItem {
 		Box: []int{28, y, 572, y + 30}, Unsure: []string{}}
 }
 
-func (stubMenuReader) Read(_ context.Context, in MenuReadInput) (*MenuReadResult, error) {
+func (s stubMenuReader) Read(ctx context.Context, in MenuReadInput) (*MenuReadResult, error) {
 	name := strings.ToLower(in.Filename)
 	res := &MenuReadResult{Kind: "price_list", Model: "stub", InputTokens: 6300, OutputTokens: 4300,
 		Items: []ReadItem{}, CategoryNotes: []CategoryNote{}, Other: []string{}}
+	failed := strings.Contains(name, "fail")
+	s.gw.recordStub(ctx, "stub", int64(res.InputTokens), int64(res.OutputTokens), failed)
 	switch {
-	case strings.Contains(name, "fail"):
+	case failed:
 		return nil, &readError{Code: "service", Transient: true, Err: errors.New("stub failure")}
 	case strings.Contains(name, "blurry"):
 		res.Kind = "unreadable"

@@ -50,8 +50,11 @@ var settingDefs = []settingDef{
 	{"TWILIO_AUTH_TOKEN", "sms", true, func(c *config.Config) *string { return &c.TwilioAuthToken }},
 	{"TWILIO_FROM", "sms", false, func(c *config.Config) *string { return &c.TwilioFrom }},
 	{"TWILIO_MESSAGING_SERVICE_SID", "sms", false, func(c *config.Config) *string { return &c.TwilioMessagingSID }},
+	{"AI_RELAY_PROTOCOL", "ai", false, func(c *config.Config) *string { return &c.AIRelayProtocol }},
+	{"AI_RELAY_BASE_URL", "ai", false, func(c *config.Config) *string { return &c.AIRelayBaseURL }},
+	{"AI_RELAY_API_KEY", "ai", true, func(c *config.Config) *string { return &c.AIRelayAPIKey }},
+	{"ANTHROPIC_API_KEY", "ai", true, func(c *config.Config) *string { return &c.AnthropicAPIKey }},
 	{"TRANSLATE_PROVIDER", "translate", false, func(c *config.Config) *string { return &c.TranslateProvider }},
-	{"ANTHROPIC_API_KEY", "translate", true, func(c *config.Config) *string { return &c.AnthropicAPIKey }},
 	{"GOOGLE_TRANSLATE_API_KEY", "translate", true, func(c *config.Config) *string { return &c.GoogleTranslateKey }},
 	{"MENU_VISION_MODEL", "vision", false, func(c *config.Config) *string { return &c.MenuVisionModel }},
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
@@ -131,6 +134,7 @@ type integrations struct {
 	router  Router
 	mapsOff bool
 	tr      Translator
+	gw      *modelGateway
 	reader  MenuReader
 	ocr     PriceChecker
 	objects storage.Store
@@ -154,7 +158,10 @@ func buildIntegrations(cfg config.Config) (*integrations, error) {
 	if sender != nil {
 		in.sms = sender
 	}
-	in.tr = newTranslator(cfg)
+	if in.gw, err = newModelGateway(cfg); err != nil {
+		return nil, err
+	}
+	in.tr = newTranslator(cfg, in.gw)
 	// The store is reachable whenever it is filled in, so that files already
 	// in it keep showing after new ones were sent back to the database; the
 	// driver only says where new files go.
@@ -168,7 +175,7 @@ func buildIntegrations(cfg config.Config) (*integrations, error) {
 		return nil, fmt.Errorf("object storage: %s", sc.Check())
 	}
 	in.objectsOn = in.objects != nil && strings.EqualFold(cfg.StorageDriver, "s3")
-	in.reader = newMenuReader(cfg)
+	in.reader = newMenuReader(cfg, in.gw)
 	in.ocr = newPriceChecker(cfg)
 	if cfg.VAPIDPublicKey != "" && cfg.VAPIDPrivateKey != "" {
 		subject := cfg.VAPIDSubject
@@ -192,6 +199,8 @@ func (a *App) install(in *integrations, signature string) {
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
+	in.gw.rec = a.recordAICall
+	a.gateway = in.gw
 	if !a.objectsFixed {
 		a.Objects, a.objectsOn = in.objects, in.objectsOn
 	}
@@ -434,6 +443,15 @@ type SettingsView struct {
 		Site string `json:"site"`
 		// Vision is the model that reads pictures of price lists, "off" without one.
 		Vision string `json:"vision"`
+		// VisionPDF: the service in use takes PDF files.
+		VisionPDF bool `json:"vision_pdf"`
+		// AI is the model service every model call goes through.
+		AI struct {
+			Source   string `json:"source"`   // relay, anthropic, or "" for none
+			Protocol string `json:"protocol"` // anthropic, openai
+			URL      string `json:"url"`      // where questions are sent
+			Plain    bool   `json:"plain"`    // http, not https
+		} `json:"ai"`
 		// RiderChatHours is how long after a delivery customer and rider still write.
 		RiderChatHours int `json:"rider_chat_hours"`
 	} `json:"active"`
@@ -504,13 +522,21 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.SMS = cfg.SMSProvider
 	out.Active.Site = strings.ToLower(cfg.StoreSiteDomain)
 	out.Active.RiderChatHours = riderChatHours(&cfg)
+	gw, err := newModelGateway(cfg)
+	if err != nil {
+		gw = &modelGateway{}
+	}
+	if gw.on() {
+		out.Active.AI.Source, out.Active.AI.Protocol, out.Active.AI.URL = gw.source, gw.protocol, gw.endpointURL()
+		out.Active.AI.Plain = strings.HasPrefix(gw.baseURL, "http://")
+	}
 	out.Active.Translate = "off"
-	if tr := newTranslator(cfg); tr != nil {
+	if tr := newTranslator(cfg, gw); tr != nil {
 		out.Active.Translate = tr.Name()
 	}
 	out.Active.Vision = "off"
-	if r := newMenuReader(cfg); r != nil {
-		out.Active.Vision = r.Name()
+	if r := newMenuReader(cfg, gw); r != nil {
+		out.Active.Vision, out.Active.VisionPDF = r.Name(), readsPDF(r)
 	}
 	if out.Active.SMS == "" {
 		out.Active.SMS = "log"
@@ -547,11 +573,19 @@ func checkSetting(key, v string) error {
 		}
 	case "TRANSLATE_PROVIDER":
 		if !validTranslateProvider(v) {
-			return ErrValidation("TRANSLATE_PROVIDER must be claude-haiku-5-5, claude-sonnet-5-5, google or off")
+			return ErrValidation("TRANSLATE_PROVIDER must be a model's name (such as claude-haiku-5-5), google or off")
 		}
 	case "MENU_VISION_MODEL":
 		if !validVisionModel(v) {
-			return ErrValidation("MENU_VISION_MODEL must be claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5 or off")
+			return ErrValidation("MENU_VISION_MODEL must be a model's name (such as claude-opus-5-5) or off")
+		}
+	case "AI_RELAY_PROTOCOL":
+		if !validRelayProtocol(v) {
+			return ErrValidation("AI_RELAY_PROTOCOL must be anthropic or openai")
+		}
+	case "AI_RELAY_BASE_URL":
+		if _, err := relayBase("anthropic", v); err != nil {
+			return ErrValidation(err.Error())
 		}
 	case "MENU_VISION_DAILY_LIMIT":
 		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 10000 {

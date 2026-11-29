@@ -1,0 +1,691 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The record of model calls (ai_calls) and the platform's usage page
+// (docs/AI_USAGE_DESIGN.md §5): tokens per merchant, store, feature, model
+// and day, and every call back to the work it was for.
+
+// aiCallRecord is one request as it is written down.
+type aiCallRecord struct {
+	Use        AIUse
+	StartedAt  time.Time
+	Millis     int
+	Attempt    int
+	Source     string
+	Protocol   string
+	Endpoint   string
+	Model      string
+	Served     string
+	ResponseID string
+	RequestID  string
+	In, Out    int64
+	CacheRead  int64
+	CacheWrite int64
+	UsageKnown bool
+	Cost       *float64
+	Status     string
+	Stop       string
+	HTTPStatus int
+	ErrorCode  string
+	Error      string
+	Degraded   string
+}
+
+func (g *modelGateway) record(ctx context.Context, req aiRequest, degraded string, attempt int, start time.Time,
+	res *aiResult, meta callMeta, err error) {
+	if g == nil || g.rec == nil {
+		return
+	}
+	r := &aiCallRecord{Use: aiUseFrom(ctx), StartedAt: start, Millis: int(time.Since(start).Milliseconds()), Attempt: attempt,
+		Source: g.source, Protocol: g.protocol, Endpoint: g.host(), Model: req.Model, HTTPStatus: meta.status,
+		RequestID: meta.upstream, Degraded: degraded, Status: "ok"}
+	if res != nil {
+		res.RequestID = meta.upstream
+		r.Served, r.ResponseID, r.Stop = res.Model, res.ID, res.Stop
+		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown = res.InputTokens, res.OutputTokens, res.CacheRead, res.CacheWrite, res.UsageKnown
+		model := res.Model
+		if _, ok := priceOf(model); !ok {
+			model = req.Model
+		}
+		if c, ok := aiCost(model, r.In, r.Out, r.CacheRead, r.CacheWrite); ok {
+			r.Cost = &c
+		}
+	}
+	if err != nil {
+		ae := asAIError(err)
+		r.Status, r.ErrorCode, r.Error, r.UsageKnown = "failed", ae.Code, ae.Msg, false
+		if ae.Status != 0 {
+			r.HTTPStatus = ae.Status
+		}
+		if r.RequestID == "" {
+			r.RequestID = ae.RequestID
+		}
+	}
+	g.rec(ctx, r)
+}
+
+// recordStub puts down a call of a test stand-in, which sends nothing.
+func (g *modelGateway) recordStub(ctx context.Context, model string, in, out int64, failed bool) {
+	if g == nil || g.rec == nil {
+		return
+	}
+	r := &aiCallRecord{Use: aiUseFrom(ctx), StartedAt: time.Now(), Attempt: 1, Source: "stub", Model: model, Served: model,
+		ResponseID: fmt.Sprintf("stub-%d", time.Now().UnixNano()), In: in, Out: out, UsageKnown: true, Status: "ok", Stop: "end"}
+	if failed {
+		r.Status, r.ErrorCode, r.Error, r.In, r.Out, r.UsageKnown = "failed", "server", "stub failure", 0, 0, false
+	}
+	g.rec(ctx, r)
+}
+
+// recordAICall writes a call down. A failure to write is logged, never
+// passed on: the call itself went through.
+func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	u := r.Use
+	if u.Feature == "" {
+		u.Feature = "other"
+	}
+	if u.ActorKind != "staff" && u.ActorKind != "admin" {
+		u.ActorKind = "system"
+	}
+	_, err := a.DB.Exec(ctx, `INSERT INTO ai_calls (started_at, feature, merchant_id, branch_id, brand_id, actor_kind, actor_id,
+			actor_name, ref_kind, ref_id, ref_item_id, detail, step, try, attempt, source, protocol, endpoint, model, served_model,
+			response_id, request_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, usage_known, cost_usd,
+			millis, status, stop_reason, http_status, error_code, error, degraded)
+		VALUES ($1, $2, COALESCE($3, (SELECT merchant_id FROM branches WHERE id = $4)), $4, $5, $6, $7, $8, $9, $10, $11, $12,
+			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)`,
+		r.StartedAt, firstRunes(u.Feature, 40), nullID(u.MerchantID), nullID(u.BranchID), nullID(u.BrandID), u.ActorKind,
+		nullID(u.ActorID), firstRunes(u.ActorName, 80), firstRunes(u.RefKind, 40), nullID(u.RefID), nullID(u.RefItemID),
+		firstRunes(u.Detail, 200), firstRunes(u.Step, 20), u.Try, r.Attempt, r.Source, r.Protocol, firstRunes(r.Endpoint, 200),
+		firstRunes(r.Model, 100), firstRunes(r.Served, 100), firstRunes(r.ResponseID, 120), firstRunes(r.RequestID, 120),
+		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown, r.Cost, r.Millis, r.Status, firstRunes(r.Stop, 20), r.HTTPStatus,
+		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200))
+	if err != nil {
+		log.Printf("ai usage: %v", err)
+	}
+}
+
+// ---- the usage page ----
+
+// AIUsageFilter narrows the usage page. Merchant is a merchant's id,
+// "platform" (the platform's own use) or "" (all).
+type AIUsageFilter struct {
+	From, To *time.Time
+	Merchant string
+	BranchID int64
+	Feature  string
+	Model    string
+	Status   string
+	Source   string
+	// RefKind and RefID: the calls for one record, such as one picture import.
+	RefKind string
+	RefID   int64
+	Page    int
+	// TZ is the time zone the days are counted in.
+	TZ string
+}
+
+func (f AIUsageFilter) where() (string, []any, error) {
+	var conds []string
+	var args []any
+	add := func(cond string, v any) {
+		args = append(args, v)
+		conds = append(conds, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
+	}
+	if f.From != nil {
+		add("c.created_at >= ?", *f.From)
+	}
+	if f.To != nil {
+		add("c.created_at < ?", *f.To)
+	}
+	switch f.Merchant {
+	case "":
+	case "platform":
+		conds = append(conds, "c.merchant_id IS NULL")
+	default:
+		id, err := strconv.ParseInt(f.Merchant, 10, 64)
+		if err != nil || id <= 0 {
+			return "", nil, ErrValidation("merchant must be a merchant's id or platform")
+		}
+		add("c.merchant_id = ?", id)
+	}
+	if f.BranchID > 0 {
+		add("c.branch_id = ?", f.BranchID)
+	}
+	if f.Feature != "" {
+		add("c.feature = ?", f.Feature)
+	}
+	if f.Model != "" {
+		add("c.model = ?", f.Model)
+	}
+	switch f.Status {
+	case "":
+	case "ok", "failed":
+		add("c.status = ?", f.Status)
+	default:
+		return "", nil, ErrValidation("status must be ok or failed")
+	}
+	if f.Source != "" {
+		add("c.source = ?", f.Source)
+	}
+	if f.RefKind != "" && f.RefID > 0 {
+		add("c.ref_kind = ?", f.RefKind)
+		add("c.ref_id = ?", f.RefID)
+	}
+	if len(conds) == 0 {
+		return "true", args, nil
+	}
+	return strings.Join(conds, " AND "), args, nil
+}
+
+// AIUsageTotals adds up calls. Tokens is everything: input, output and the cache.
+type AIUsageTotals struct {
+	Calls        int64      `json:"calls"`
+	Failed       int64      `json:"failed"`
+	InputTokens  int64      `json:"input_tokens"`
+	OutputTokens int64      `json:"output_tokens"`
+	CacheRead    int64      `json:"cache_read_tokens"`
+	CacheWrite   int64      `json:"cache_write_tokens"`
+	Tokens       int64      `json:"tokens"`
+	CostUSD      float64    `json:"cost_usd"`
+	Unpriced     int64      `json:"unpriced"` // calls of a model without a known price
+	LastAt       *time.Time `json:"last_at,omitempty"`
+}
+
+const aiAgg = `count(*), count(*) FILTER (WHERE c.status = 'failed'), COALESCE(sum(c.input_tokens), 0),
+	COALESCE(sum(c.output_tokens), 0), COALESCE(sum(c.cache_read_tokens), 0), COALESCE(sum(c.cache_write_tokens), 0),
+	COALESCE(sum(c.cost_usd), 0)::float8, count(*) FILTER (WHERE c.cost_usd IS NULL AND c.input_tokens + c.output_tokens > 0),
+	max(c.created_at)`
+
+func (t *AIUsageTotals) dest() []any {
+	return []any{&t.Calls, &t.Failed, &t.InputTokens, &t.OutputTokens, &t.CacheRead, &t.CacheWrite, &t.CostUSD, &t.Unpriced, &t.LastAt}
+}
+
+func (t *AIUsageTotals) sum() { t.Tokens = t.InputTokens + t.OutputTokens + t.CacheRead + t.CacheWrite }
+
+// AIUsageGroup is one merchant, store, feature or model.
+type AIUsageGroup struct {
+	Key    string `json:"key"`
+	ID     int64  `json:"id,omitempty"`
+	Name   string `json:"name"`
+	Stores int    `json:"stores,omitempty"`
+	AIUsageTotals
+}
+
+// AIUsageDay is one day.
+type AIUsageDay struct {
+	Day          string  `json:"day"`
+	Calls        int64   `json:"calls"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
+	Tokens       int64   `json:"tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+}
+
+// AIUsageSummary is the top of the usage page.
+type AIUsageSummary struct {
+	Totals    AIUsageTotals  `json:"totals"`
+	Merchants []AIUsageGroup `json:"merchants"`
+	Stores    []AIUsageGroup `json:"stores"`
+	Features  []AIUsageGroup `json:"features"`
+	Models    []AIUsageGroup `json:"models"`
+	Days      []AIUsageDay   `json:"days"`
+	// Service is the model service in use now.
+	Service struct {
+		Source   string `json:"source"`
+		Protocol string `json:"protocol"`
+		Endpoint string `json:"endpoint"`
+	} `json:"service"`
+}
+
+func (a *App) aiGateway() *modelGateway {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.gateway
+}
+
+func usageTZ(tz string) string {
+	if tz == "" {
+		return "UTC"
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		return "UTC"
+	}
+	return tz
+}
+
+// AIUsage sums the calls the filter takes in.
+func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, error) {
+	where, args, err := f.where()
+	if err != nil {
+		return nil, err
+	}
+	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{}, Days: []AIUsageDay{}}
+	if g := a.aiGateway(); g.on() {
+		out.Service.Source, out.Service.Protocol, out.Service.Endpoint = g.source, g.protocol, g.host()
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT `+aiAgg+` FROM ai_calls c WHERE `+where, args...).Scan(out.Totals.dest()...); err != nil {
+		return nil, err
+	}
+	out.Totals.sum()
+	groups := func(sel, from, group string, limit int, into *[]AIUsageGroup, extra func(*AIUsageGroup) []any) error {
+		rows, err := a.DB.Query(ctx, `SELECT `+sel+`, `+aiAgg+` FROM ai_calls c `+from+` WHERE `+where+
+			` GROUP BY `+group+` ORDER BY sum(c.input_tokens + c.output_tokens + c.cache_read_tokens + c.cache_write_tokens) DESC, count(*) DESC LIMIT `+strconv.Itoa(limit), args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g AIUsageGroup
+			if err := rows.Scan(append(extra(&g), g.dest()...)...); err != nil {
+				return err
+			}
+			g.sum()
+			*into = append(*into, g)
+		}
+		return rows.Err()
+	}
+	if err := groups(`COALESCE(c.merchant_id, 0), COALESCE(m.name, ''), count(DISTINCT c.branch_id)`,
+		`LEFT JOIN merchants m ON m.id = c.merchant_id`, `1, 2`, 300, &out.Merchants,
+		func(g *AIUsageGroup) []any { return []any{&g.ID, &g.Name, &g.Stores} }); err != nil {
+		return nil, err
+	}
+	for i := range out.Merchants {
+		out.Merchants[i].Key = strconv.FormatInt(out.Merchants[i].ID, 10)
+		if out.Merchants[i].ID == 0 {
+			out.Merchants[i].Key = "platform"
+		}
+	}
+	if f.Merchant != "" || f.BranchID > 0 {
+		if err := groups(`COALESCE(c.branch_id, 0), COALESCE(b.name, '')`, `LEFT JOIN branches b ON b.id = c.branch_id`, `1, 2`, 300,
+			&out.Stores, func(g *AIUsageGroup) []any { return []any{&g.ID, &g.Name} }); err != nil {
+			return nil, err
+		}
+	}
+	if err := groups(`c.feature`, ``, `1`, 50, &out.Features, func(g *AIUsageGroup) []any { return []any{&g.Key} }); err != nil {
+		return nil, err
+	}
+	if err := groups(`c.model`, ``, `1`, 50, &out.Models, func(g *AIUsageGroup) []any { return []any{&g.Key} }); err != nil {
+		return nil, err
+	}
+	dayArgs := append(append([]any{}, args...), usageTZ(f.TZ))
+	rows, err := a.DB.Query(ctx, `SELECT to_char(c.created_at AT TIME ZONE $`+strconv.Itoa(len(dayArgs))+`, 'YYYY-MM-DD'), count(*),
+			COALESCE(sum(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens), 0), COALESCE(sum(c.output_tokens), 0),
+			COALESCE(sum(c.cost_usd), 0)::float8
+		FROM ai_calls c WHERE `+where+` GROUP BY 1 ORDER BY 1`, dayArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d AIUsageDay
+		if err := rows.Scan(&d.Day, &d.Calls, &d.InputTokens, &d.OutputTokens, &d.CostUSD); err != nil {
+			return nil, err
+		}
+		d.Tokens = d.InputTokens + d.OutputTokens
+		out.Days = append(out.Days, d)
+	}
+	return out, rows.Err()
+}
+
+// AICall is one call on the usage page.
+type AICall struct {
+	ID           int64     `json:"id"`
+	StartedAt    time.Time `json:"started_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	Feature      string    `json:"feature"`
+	MerchantID   *int64    `json:"merchant_id"`
+	MerchantName string    `json:"merchant_name"`
+	BranchID     *int64    `json:"branch_id"`
+	BranchName   string    `json:"branch_name"`
+	BrandID      *int64    `json:"brand_id"`
+	ActorKind    string    `json:"actor_kind"`
+	ActorID      *int64    `json:"actor_id"`
+	ActorName    string    `json:"actor_name"`
+	RefKind      string    `json:"ref_kind"`
+	RefID        *int64    `json:"ref_id"`
+	RefItemID    *int64    `json:"ref_item_id"`
+	Detail       string    `json:"detail"`
+	Step         string    `json:"step"`
+	Try          int       `json:"try"`
+	Attempt      int       `json:"attempt"`
+	Source       string    `json:"source"`
+	Protocol     string    `json:"protocol"`
+	Endpoint     string    `json:"endpoint"`
+	Model        string    `json:"model"`
+	ServedModel  string    `json:"served_model"`
+	ResponseID   string    `json:"response_id"`
+	RequestID    string    `json:"request_id"`
+	InputTokens  int64     `json:"input_tokens"`
+	OutputTokens int64     `json:"output_tokens"`
+	CacheRead    int64     `json:"cache_read_tokens"`
+	CacheWrite   int64     `json:"cache_write_tokens"`
+	Tokens       int64     `json:"tokens"`
+	UsageKnown   bool      `json:"usage_known"`
+	CostUSD      *float64  `json:"cost_usd"`
+	Millis       int       `json:"millis"`
+	Status       string    `json:"status"`
+	StopReason   string    `json:"stop_reason"`
+	HTTPStatus   int       `json:"http_status"`
+	ErrorCode    string    `json:"error_code"`
+	Error        string    `json:"error"`
+	Degraded     string    `json:"degraded"`
+}
+
+const aiCallCols = `c.id, c.started_at, c.created_at, c.feature, c.merchant_id, COALESCE(m.name, ''), c.branch_id, COALESCE(b.name, ''),
+	c.brand_id, c.actor_kind, c.actor_id, c.actor_name, c.ref_kind, c.ref_id, c.ref_item_id, c.detail, c.step, c.try, c.attempt,
+	c.source, c.protocol, c.endpoint, c.model, c.served_model, c.response_id, c.request_id, c.input_tokens, c.output_tokens,
+	c.cache_read_tokens, c.cache_write_tokens, c.usage_known, c.cost_usd::float8, c.millis, c.status, c.stop_reason, c.http_status,
+	c.error_code, c.error, c.degraded`
+
+const aiCallFrom = ` FROM ai_calls c LEFT JOIN merchants m ON m.id = c.merchant_id LEFT JOIN branches b ON b.id = c.branch_id `
+
+func scanAICall(row pgx.Row) (AICall, error) {
+	var c AICall
+	err := row.Scan(&c.ID, &c.StartedAt, &c.CreatedAt, &c.Feature, &c.MerchantID, &c.MerchantName, &c.BranchID, &c.BranchName,
+		&c.BrandID, &c.ActorKind, &c.ActorID, &c.ActorName, &c.RefKind, &c.RefID, &c.RefItemID, &c.Detail, &c.Step, &c.Try, &c.Attempt,
+		&c.Source, &c.Protocol, &c.Endpoint, &c.Model, &c.ServedModel, &c.ResponseID, &c.RequestID, &c.InputTokens, &c.OutputTokens,
+		&c.CacheRead, &c.CacheWrite, &c.UsageKnown, &c.CostUSD, &c.Millis, &c.Status, &c.StopReason, &c.HTTPStatus,
+		&c.ErrorCode, &c.Error, &c.Degraded)
+	c.Tokens = c.InputTokens + c.OutputTokens + c.CacheRead + c.CacheWrite
+	return c, err
+}
+
+func (a *App) queryAICalls(ctx context.Context, sql string, args ...any) ([]AICall, error) {
+	rows, err := a.DB.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AICall{}
+	for rows.Next() {
+		c, err := scanAICall(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+const aiCallsPage = 50
+
+// AICallList is a page of calls, newest first.
+type AICallList struct {
+	Items []AICall `json:"items"`
+	Total int64    `json:"total"`
+}
+
+func (a *App) AICalls(ctx context.Context, f AIUsageFilter) (*AICallList, error) {
+	where, args, err := f.where()
+	if err != nil {
+		return nil, err
+	}
+	out := &AICallList{}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM ai_calls c WHERE `+where, args...).Scan(&out.Total); err != nil {
+		return nil, err
+	}
+	page := max(f.Page, 1)
+	out.Items, err = a.queryAICalls(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE `+where+
+		fmt.Sprintf(` ORDER BY c.id DESC LIMIT %d OFFSET %d`, aiCallsPage, (page-1)*aiCallsPage), args...)
+	return out, err
+}
+
+// AIImportTrace is the picture import a call read a picture for.
+type AIImportTrace struct {
+	ID           int64             `json:"id"`
+	BranchID     int64             `json:"branch_id"`
+	Status       string            `json:"status"`
+	CreatedAt    time.Time         `json:"created_at"`
+	AppliedAt    *time.Time        `json:"applied_at"`
+	UndoneAt     *time.Time        `json:"undone_at"`
+	Uploader     string            `json:"uploader"`
+	CreatedCount int               `json:"created_count"`
+	UpdatedCount int               `json:"updated_count"`
+	Images       []AIImportPicture `json:"images"`
+}
+
+// AIImportPicture is one picture of that import.
+type AIImportPicture struct {
+	ID         int64  `json:"id"`
+	Seq        int    `json:"seq"`
+	Filename   string `json:"filename"`
+	Status     string `json:"status"`
+	Error      string `json:"error"`
+	ItemCount  int    `json:"item_count"`
+	Cached     bool   `json:"cached"`
+	HasContent bool   `json:"has_content"`
+}
+
+// AICallDetail is one call with everything it can be traced back to.
+type AICallDetail struct {
+	Call AICall `json:"call"`
+	// Related are all calls for the same record (the whole import), oldest first.
+	Related       []AICall       `json:"related"`
+	RelatedTotals *AIUsageTotals `json:"related_totals,omitempty"`
+	Import        *AIImportTrace `json:"import,omitempty"`
+}
+
+func (a *App) AICallDetail(ctx context.Context, id int64) (*AICallDetail, error) {
+	c, err := scanAICall(a.DB.QueryRow(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE c.id = $1`, id))
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	out := &AICallDetail{Call: c, Related: []AICall{}}
+	if c.RefKind == "" || c.RefID == nil {
+		return out, nil
+	}
+	if out.Related, err = a.queryAICalls(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE c.ref_kind = $1 AND c.ref_id = $2
+		ORDER BY c.id LIMIT 500`, c.RefKind, *c.RefID); err != nil {
+		return nil, err
+	}
+	var t AIUsageTotals
+	if err := a.DB.QueryRow(ctx, `SELECT `+aiAgg+` FROM ai_calls c WHERE c.ref_kind = $1 AND c.ref_id = $2`, c.RefKind, *c.RefID).
+		Scan(t.dest()...); err != nil {
+		return nil, err
+	}
+	t.sum()
+	out.RelatedTotals = &t
+	if c.RefKind != "menu_import" {
+		return out, nil
+	}
+	im := &AIImportTrace{Images: []AIImportPicture{}}
+	err = a.DB.QueryRow(ctx, `SELECT m.id, m.branch_id, m.status, m.created_at, m.applied_at, m.undone_at,
+			CASE WHEN m.uploader <> '' THEN m.uploader ELSE COALESCE((SELECT display_name FROM users WHERE id = m.uploaded_by), '') END,
+			m.created_count, m.updated_count
+		FROM menu_imports m WHERE m.id = $1`, *c.RefID).
+		Scan(&im.ID, &im.BranchID, &im.Status, &im.CreatedAt, &im.AppliedAt, &im.UndoneAt, &im.Uploader, &im.CreatedCount, &im.UpdatedCount)
+	if isNoRows(err) {
+		return out, nil // the import is gone; the calls stay
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id, seq, filename, status, error, item_count, cached, content IS NOT NULL
+		FROM menu_import_images WHERE import_id = $1 ORDER BY seq`, im.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p AIImportPicture
+		if err := rows.Scan(&p.ID, &p.Seq, &p.Filename, &p.Status, &p.Error, &p.ItemCount, &p.Cached, &p.HasContent); err != nil {
+			return nil, err
+		}
+		im.Images = append(im.Images, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out.Import = im
+	return out, nil
+}
+
+// aiExportMax is the most rows one export holds.
+const aiExportMax = 100000
+
+// AICallsCSV writes the calls the filter takes in, for checking against the
+// relay's own bill. Opens in Excel (UTF-8 with a byte order mark).
+func (a *App) AICallsCSV(ctx context.Context, f AIUsageFilter) ([]byte, error) {
+	where, args, err := f.where()
+	if err != nil {
+		return nil, err
+	}
+	calls, err := a.queryAICalls(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE `+where+fmt.Sprintf(` ORDER BY c.id LIMIT %d`, aiExportMax), args...)
+	if err != nil {
+		return nil, err
+	}
+	loc, _ := time.LoadLocation(usageTZ(f.TZ))
+	var buf bytes.Buffer
+	buf.WriteString("\ufeff")
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"编号", "时间", "商户", "门店", "用途", "操作人", "关联", "说明", "第几次", "模型", "实际模型",
+		"输入", "输出", "缓存读", "缓存写", "合计", "估算费用(USD)", "用时(ms)", "状态", "错误", "回复编号", "请求号", "来源", "协议", "服务地址"})
+	id := func(p *int64) string {
+		if p == nil {
+			return ""
+		}
+		return strconv.FormatInt(*p, 10)
+	}
+	for _, c := range calls {
+		merchant := c.MerchantName
+		if c.MerchantID == nil {
+			merchant = "平台"
+		}
+		ref := ""
+		if c.RefKind != "" {
+			ref = c.RefKind + "#" + id(c.RefID)
+			if c.RefItemID != nil {
+				ref += "/" + id(c.RefItemID)
+			}
+		}
+		cost := ""
+		if c.CostUSD != nil {
+			cost = strconv.FormatFloat(*c.CostUSD, 'f', 6, 64)
+		}
+		errText := c.ErrorCode
+		if c.Error != "" {
+			errText += " " + c.Error
+		}
+		_ = w.Write([]string{strconv.FormatInt(c.ID, 10), c.CreatedAt.In(loc).Format("2006-01-02 15:04:05"), merchant, c.BranchName,
+			c.Feature, c.ActorName, ref, c.Detail, fmt.Sprintf("%d/%d", max(c.Try, 1), c.Attempt), c.Model, c.ServedModel,
+			strconv.FormatInt(c.InputTokens, 10), strconv.FormatInt(c.OutputTokens, 10), strconv.FormatInt(c.CacheRead, 10),
+			strconv.FormatInt(c.CacheWrite, 10), strconv.FormatInt(c.Tokens, 10), cost, strconv.Itoa(c.Millis), c.Status,
+			strings.TrimSpace(errText), c.ResponseID, c.RequestID, c.Source, c.Protocol, c.Endpoint})
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
+}
+
+// ---- trying the service out ----
+
+// AITestResult is what the settings page's test button shows.
+type AITestResult struct {
+	OK           bool     `json:"ok"`
+	Error        string   `json:"error"`
+	ErrorCode    string   `json:"error_code"`
+	HTTPStatus   int      `json:"http_status"`
+	Source       string   `json:"source"`
+	Protocol     string   `json:"protocol"`
+	URL          string   `json:"url"`
+	Model        string   `json:"model"`
+	ServedModel  string   `json:"served_model"`
+	Reply        string   `json:"reply"`
+	ResponseID   string   `json:"response_id"`
+	RequestID    string   `json:"request_id"`
+	Millis       int64    `json:"millis"`
+	InputTokens  int64    `json:"input_tokens"`
+	OutputTokens int64    `json:"output_tokens"`
+	CostUSD      *float64 `json:"cost_usd"`
+}
+
+func (a *App) adminName(ctx context.Context, id int64) string {
+	var name string
+	_ = a.DB.QueryRow(ctx, `SELECT display_name FROM users WHERE id = $1`, id).Scan(&name)
+	return name
+}
+
+// adminUse is a call an administrator made from the back office.
+func (a *App) adminUse(ctx context.Context, actor AdminActor, feature string) context.Context {
+	return withAIUse(ctx, AIUse{Feature: feature, ActorKind: "admin", ActorID: actor.ID, ActorName: a.adminName(ctx, actor.ID)})
+}
+
+// TryModelService asks the model service in use for a one-word answer, so
+// that an administrator sees whether the relay, the key and the model's
+// name work. model "" is the model pictures are read with.
+func (a *App) TryModelService(ctx context.Context, actor AdminActor, model string) (*AITestResult, error) {
+	g := a.aiGateway()
+	if !g.on() {
+		return nil, Err(http.StatusServiceUnavailable, "AI_OFF", "no model service is set up")
+	}
+	model = strings.TrimSpace(model)
+	if model == "" {
+		if r, ok := a.menuReader().(*modelMenuReader); ok {
+			model = r.model
+		} else {
+			model = defaultVisionModel
+		}
+	}
+	if !validModelName(model) {
+		return nil, ErrValidation("model is not a model name")
+	}
+	ctx, cancel := context.WithTimeout(a.adminUse(ctx, actor, "relay_test"), 90*time.Second)
+	defer cancel()
+	out := &AITestResult{Source: g.source, Protocol: g.protocol, URL: g.endpointURL(), Model: model}
+	start := time.Now()
+	res, err := g.Call(ctx, aiRequest{Model: model, MaxTokens: 1024, Effort: "low",
+		System: "You check that a connection works. Reply with the single word OK.",
+		Parts:  []aiPart{{Text: "Reply with OK."}}})
+	out.Millis = time.Since(start).Milliseconds()
+	if err != nil {
+		ae := asAIError(err)
+		out.Error, out.ErrorCode, out.HTTPStatus, out.RequestID = ae.Msg, ae.Code, ae.Status, ae.RequestID
+	} else {
+		out.OK = true
+		out.ServedModel, out.ResponseID, out.RequestID = res.Model, res.ID, res.RequestID
+		out.Reply = firstRunes(strings.TrimSpace(res.Text), 200)
+		out.InputTokens, out.OutputTokens = res.promptTokens(), res.OutputTokens
+		if c, ok := aiCost(model, res.InputTokens, res.OutputTokens, res.CacheRead, res.CacheWrite); ok {
+			out.CostUSD = &c
+		}
+		if res.Stop == "refusal" {
+			out.OK, out.ErrorCode = false, "refused"
+		}
+	}
+	return out, adminAudit(context.WithoutCancel(ctx), a.DB, actor, "ai.test", "settings", 0, map[string]any{
+		"ok": out.OK, "model": model, "source": g.source, "protocol": g.protocol, "error": out.ErrorCode})
+}
+
+// RelayModels lists the models the service in use offers.
+func (a *App) RelayModels(ctx context.Context) ([]string, error) {
+	g := a.aiGateway()
+	if !g.on() {
+		return nil, Err(http.StatusServiceUnavailable, "AI_OFF", "no model service is set up")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	list, err := g.listModels(ctx)
+	if err != nil {
+		ae := asAIError(err)
+		return nil, ErrD(http.StatusBadGateway, "AI_MODELS_FAILED", ae.Error(), map[string]any{"status": ae.Status, "code": ae.Code})
+	}
+	if list == nil {
+		list = []string{}
+	}
+	return list, nil
+}
