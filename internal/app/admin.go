@@ -78,6 +78,9 @@ type NewMerchant struct {
 	Timezone     string  `json:"timezone"`
 	Currency     string  `json:"currency"`
 	Owner        NewUser `json:"owner"`
+	// SelfGuide: the store starts getting ready and the owner goes through
+	// the opening guide and opens it (docs/MERCHANT_SIGNUP_DESIGN.md §6.3).
+	SelfGuide bool `json:"self_guide"`
 }
 
 type MerchantSummary struct {
@@ -98,6 +101,9 @@ type BranchInput struct {
 	Currency string `json:"currency"`
 	Address  string `json:"address"`
 	Phone    string `json:"phone"`
+	// Preparing: the store starts getting ready and its owner opens it
+	// (docs/MERCHANT_SIGNUP_DESIGN.md §6.3). Only when it is created.
+	Preparing bool `json:"preparing"`
 }
 
 func (in *BranchInput) normalize() error {
@@ -129,9 +135,11 @@ var errSlugTaken = Err(http.StatusConflict, "SLUG_TAKEN", "this store link is al
 
 func insertBranch(ctx context.Context, tx pgx.Tx, merchantID int64, in BranchInput) (int64, error) {
 	var id int64
-	err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (slug) DO NOTHING RETURNING id`,
-		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone).Scan(&id)
+	// A store the platform opens takes orders at once, unless the platform
+	// lets the owner open it after the opening guide (Preparing).
+	err := tx.QueryRow(ctx, `INSERT INTO branches (merchant_id, slug, name, name_en, timezone, currency, address, phone, opened_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $9 THEN NULL ELSE now() END) ON CONFLICT (slug) DO NOTHING RETURNING id`,
+		merchantID, in.Slug, in.Name, in.NameEn, in.Timezone, in.Currency, in.Address, in.Phone, in.Preparing).Scan(&id)
 	if isNoRows(err) {
 		return 0, errSlugTaken
 	}
@@ -143,7 +151,8 @@ func createMerchant(ctx context.Context, tx pgx.Tx, in NewMerchant) (*MerchantSu
 	if in.MerchantName == "" {
 		return nil, ErrValidation("merchant_name and branch_name are required")
 	}
-	br := BranchInput{Name: in.BranchName, NameEn: in.BranchNameEn, Slug: in.Slug, Timezone: in.Timezone, Currency: in.Currency}
+	br := BranchInput{Name: in.BranchName, NameEn: in.BranchNameEn, Slug: in.Slug, Timezone: in.Timezone, Currency: in.Currency,
+		Preparing: in.SelfGuide}
 	if err := br.normalize(); err != nil {
 		return nil, err
 	}
@@ -206,11 +215,21 @@ type MerchantRow struct {
 	Slugs         []string   `json:"slugs"`
 	OrdersToday   int        `json:"orders_today"`
 	Orders7d      int        `json:"orders_7d"`
+	// Source: platform (opened by the platform) or self (the owner signed up,
+	// docs/MERCHANT_SIGNUP_DESIGN.md §9.2). Preparing: a store of the
+	// merchant is still getting ready. NewUntil: the end of its time as a
+	// new store, for self-service merchants.
+	Source    string     `json:"source"`
+	Preparing bool       `json:"preparing"`
+	NewUntil  *time.Time `json:"new_until"`
 }
 
 type MerchantFilter struct {
 	Q      string
 	Status string // "", active, suspended, deleted
+	// Kind narrows the list: self (signed up themselves), preparing (a store
+	// is getting ready) or new (within the time as a new store).
+	Kind string
 	Page
 }
 
@@ -232,12 +251,18 @@ const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m
 	coalesce((SELECT array_agg(b.slug ORDER BY b.id) FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL), '{}'),
 	(SELECT count(*) FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.merchant_id = m.id AND o.created_at >= ` + localDayStart + `),
-	(SELECT count(*) FROM orders o WHERE o.merchant_id = m.id AND o.created_at >= now() - interval '7 days')`
+	(SELECT count(*) FROM orders o WHERE o.merchant_id = m.id AND o.created_at >= now() - interval '7 days'),
+	m.source, EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL),
+	m.new_until`
 
 func scanMerchantRow(row interface{ Scan(...any) error }) (*MerchantRow, error) {
 	var r MerchantRow
 	err := row.Scan(&r.ID, &r.Name, &r.Status, &r.ContactName, &r.ContactPhone, &r.Note, &r.SuspendReason,
-		&r.SuspendedAt, &r.DeletedAt, &r.CreatedAt, &r.BranchCount, &r.Slugs, &r.OrdersToday, &r.Orders7d)
+		&r.SuspendedAt, &r.DeletedAt, &r.CreatedAt, &r.BranchCount, &r.Slugs, &r.OrdersToday, &r.Orders7d,
+		&r.Source, &r.Preparing, &r.NewUntil)
+	if r.NewUntil != nil && r.NewUntil.Before(time.Now()) {
+		r.NewUntil = nil
+	}
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -252,13 +277,22 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 	default:
 		return nil, ErrValidation("unknown status")
 	}
+	switch f.Kind {
+	case "", "self", "preparing", "new":
+	default:
+		return nil, ErrValidation("kind must be self, preparing or new")
+	}
+	// $5 is the kind; the counts by status are of that kind too.
 	const match = `($1 = '' OR m.name ILIKE $1 OR m.contact_name ILIKE $1 OR m.contact_phone ILIKE $1 OR EXISTS (
-		SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND (b.name ILIKE $1 OR b.name_en ILIKE $1 OR b.slug ILIKE $1)))`
+		SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND (b.name ILIKE $1 OR b.name_en ILIKE $1 OR b.slug ILIKE $1)))
+		AND ($5 = '' OR ($5 = 'self' AND m.source = 'self') OR ($5 = 'new' AND m.new_until > now() AND m.reviewed_at IS NULL)
+			OR ($5 = 'preparing' AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL)))`
 	const statusIs = `(CASE WHEN $2 = '' THEN m.deleted_at IS NULL ELSE ` + merchantStatus + ` = $2 END)`
 	out := &MerchantList{Items: []MerchantRow{}, Counts: map[string]int{"active": 0, "suspended": 0, "deleted": 0}}
 	pat := like(f.Q)
 
-	rows, err := a.DB.Query(ctx, `SELECT `+merchantStatus+`, count(*) FROM merchants m WHERE `+match+` GROUP BY 1`, pat)
+	rows, err := a.DB.Query(ctx, `SELECT `+merchantStatus+`, count(*) FROM merchants m WHERE `+
+		strings.ReplaceAll(match, "$5", "$2")+` GROUP BY 1`, pat, f.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +318,7 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 
 	limit, offset := f.limitOffset()
 	rows, err = a.DB.Query(ctx, `SELECT `+merchantRowCols+` FROM merchants m WHERE `+match+` AND `+statusIs+`
-		ORDER BY m.id DESC LIMIT $3 OFFSET $4`, pat, f.Status, limit, offset)
+		ORDER BY m.id DESC LIMIT $3 OFFSET $4`, pat, f.Status, limit, offset, f.Kind)
 	if err != nil {
 		return nil, err
 	}

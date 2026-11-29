@@ -139,6 +139,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/aiusage.cjs
       - name: Customer and rider chat
         run: node -r ./e2e/patient-login.cjs e2e/riderchat.cjs
+      - name: Merchants open a store themselves
+        run: node -r ./e2e/patient-login.cjs e2e/signup.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

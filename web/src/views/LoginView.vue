@@ -4,6 +4,7 @@
 // at /admin/login.
 import LangButton from './LangButton.vue'
 import './loginStrings'
+import './signup/signupStrings'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
@@ -39,7 +40,7 @@ async function submit() {
     setBranch(roles[0].branch_id)
     router.replace(next && !toWork(next) ? next : '/merchant/orders')
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'BAD_CREDENTIALS' ? t('bad_login') : (e as Error).message
+    error.value = e instanceof ApiError && e.code === 'BAD_CREDENTIALS' ? t('lg.bad_login') : (e as Error).message
   } finally { busy.value = false }
 }
 </script>
@@ -58,10 +59,17 @@ async function submit() {
         <button type="button" role="tab" :aria-selected="entry === 'work'" :class="{ on: entry === 'work' }" data-testid="login-tab-work" @click="entry = 'work'">{{ t('lg.work') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
-      <label class="field"><span>{{ t('username') }}</span><input v-model="username" autocomplete="username" autocapitalize="none" required /></label>
-      <label class="field"><span>{{ t('password') }}</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
+      <label class="field"><span>{{ t('lg.account') }}</span><input v-model="username" autocomplete="username" autocapitalize="none" :placeholder="t('lg.account_ph')" required data-testid="login-account" /></label>
+      <label class="field"><span class="pwrow">{{ t('password') }}
+        <RouterLink class="forgot" to="/login/forgot" data-testid="login-forgot">{{ t('lg.forgot') }}</RouterLink></span>
+        <input v-model="password" type="password" autocomplete="current-password" required /></label>
       <button class="btn primary block big" :disabled="busy">{{ t('sign_in') }}</button>
-      <p v-if="!native" class="muted small" style="margin:4px 0 0">{{ t('lg.hint') }}</p>
+      <template v-if="!native && entry === 'office'">
+        <div class="orline"><span>{{ t('lg.no_account') }}</span></div>
+        <RouterLink class="btn block big signup" :to="{ path: '/signup', query: { from: 'login' } }" data-testid="login-signup">{{ t('lg.signup') }}</RouterLink>
+        <p class="muted small hintbox">{{ t('lg.signup_hint') }}</p>
+      </template>
+      <p v-else-if="!native" class="muted small" style="margin:4px 0 0">{{ t('lg.hint') }}</p>
     </form>
   </div>
 </template>
@@ -70,5 +78,11 @@ async function submit() {
 .logintabs { display: flex; background: #f1f2f4; border-radius: 10px; padding: 3px; gap: 3px; }
 .logintabs button { flex: 1; border: 0; background: transparent; padding: 9px 6px; border-radius: 8px; font-weight: 600; color: var(--muted); cursor: pointer; font-size: 14px; }
 .logintabs button.on { background: #fff; color: var(--text, #1f2328); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.pwrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.forgot { font-size: 13px; color: var(--brand); font-weight: 400; }
+.orline { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.orline::before, .orline::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.signup { border: 1px solid var(--brand); color: var(--brand); background: #fff; font-weight: 600; text-decoration: none; }
+.hintbox { background: #f6f7f9; border-radius: 10px; padding: 10px 12px; margin: 0; text-align: center; }
 @media (min-width: 768px) { .loginbox { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; } }
 </style>

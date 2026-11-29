@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Guest ordering at a table: a phone that scanned the table code (/t/:code)
 // or a tablet paired with the table (/ipad). Both add to the same bill.
+import './signup/signupStrings'
 import LangButton from './LangButton.vue'
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, post } from '../api'
@@ -18,7 +19,7 @@ const props = defineProps<{ code?: string }>()
 const ipad = !props.code
 const via = ipad ? '?via=device' : ''
 
-type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline'
+type Phase = 'loading' | 'ready' | 'idle' | 'not_open' | 'closed' | 'bad_code' | 'pair' | 'offline' | 'soon'
 const phase = ref<Phase>('loading')
 const access = ref<TableAccess | null>(null)
 const bill = ref<Bill | null>(null)
@@ -39,6 +40,7 @@ function setPhase(e: unknown) {
   else if (code === 'TABLE_SESSION_CLOSED') { phase.value = entered || bill.value ? 'closed' : 'not_open'; bill.value = null }
   else if (code === 'DEVICE_NOT_PAIRED') phase.value = 'pair'
   else if (code === 'NOT_FOUND') phase.value = 'bad_code'
+  else if (code === 'STORE_OPENING_SOON') phase.value = 'soon' // docs/MERCHANT_SIGNUP_DESIGN.md §6.1
   else if (phase.value === 'loading') phase.value = 'offline'
 }
 
@@ -129,6 +131,7 @@ const liveCount = computed(() => bill.value?.order.items.filter(i => i.prep_stat
     <div v-if="phase === 'loading'" class="section muted">{{ t('loading') }}</div>
     <div v-else-if="phase === 'offline'" class="section stack"><div class="banner bad">{{ t('offline') }}</div><button class="btn" @click="reenter">{{ t('retry') }}</button></div>
     <div v-else-if="phase === 'bad_code'" class="section"><div class="banner bad">{{ t('bad_table_code') }}</div></div>
+    <div v-else-if="phase === 'soon'" class="section"><div class="banner warn" data-testid="table-soon">{{ t('tb.soon') }}</div></div>
     <div v-else-if="phase === 'not_open'" class="section stack">
       <div class="banner warn" data-test="not-open">{{ t('table_not_open') }}</div><button class="btn" @click="reenter">{{ t('retry') }}</button>
     </div>

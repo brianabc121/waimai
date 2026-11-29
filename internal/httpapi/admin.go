@@ -159,7 +159,7 @@ func (s *Server) adminNewVAPIDKeys(c *gin.Context) {
 // ---- merchants ----
 
 func (s *Server) listMerchants(c *gin.Context) {
-	m, err := s.App.ListMerchants(c, app.MerchantFilter{Q: c.Query("q"), Status: c.Query("status"), Page: queryPage(c)})
+	m, err := s.App.ListMerchants(c, app.MerchantFilter{Q: c.Query("q"), Status: c.Query("status"), Kind: c.Query("kind"), Page: queryPage(c)})
 	if err != nil {
 		fail(c, err)
 		return

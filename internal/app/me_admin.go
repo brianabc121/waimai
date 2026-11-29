@@ -99,8 +99,8 @@ type ApplicationFilter struct {
 }
 
 func (a *App) AdminApplications(ctx context.Context, f ApplicationFilter, p Page) (*ApplicationList, error) {
-	if f.Status != "" && f.Status != "pending" && f.Status != "approved" && f.Status != "rejected" {
-		return nil, ErrValidation("status must be pending, approved or rejected")
+	if f.Status != "" && f.Status != "pending" && f.Status != "approved" && f.Status != "rejected" && f.Status != "self_signup" {
+		return nil, ErrValidation("status must be pending, approved, rejected or self_signup")
 	}
 	if f.Source != "" && f.Source != "app" && f.Source != "website" {
 		return nil, ErrValidation("source must be app or website")
@@ -139,7 +139,51 @@ func (a *App) AdminApplications(ctx context.Context, f ApplicationFilter, p Page
 	if out.Items == nil {
 		out.Items = []Application{}
 	}
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, leadsOpened(ctx, a.DB, out.Items)
+}
+
+// leadsOpened finds the stores that leads have opened themselves since: the
+// owner's verified number is the one the lead left, or the one of the
+// customer account that sent it.
+func leadsOpened(ctx context.Context, q Querier, items []Application) error {
+	phoneOf := map[string][]int{}
+	for i, p := range items {
+		for _, raw := range []string{p.Phone, p.AccountPhone} {
+			if ph, err := normalizeContactPhone(raw); err == nil && raw != "" {
+				phoneOf[ph] = append(phoneOf[ph], i)
+			}
+		}
+	}
+	if len(phoneOf) == 0 {
+		return nil
+	}
+	phones := make([]string, 0, len(phoneOf))
+	for ph := range phoneOf {
+		phones = append(phones, ph)
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (u.phone) u.phone, b.merchant_id, b.name, b.slug, b.opened_at IS NULL
+		FROM users u JOIN user_branch_roles r ON r.user_id = u.id AND r.role = 'owner'
+		JOIN branches b ON b.id = r.branch_id AND b.deleted_at IS NULL
+		WHERE u.phone = ANY($1) AND u.phone_verified_at IS NOT NULL ORDER BY u.phone, b.id`, phones)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ph string
+		var o OpenedStore
+		if err := rows.Scan(&ph, &o.MerchantID, &o.Name, &o.Slug, &o.Preparing); err != nil {
+			return err
+		}
+		for _, i := range phoneOf[ph] {
+			o := o
+			items[i].Opened = &o
+		}
+	}
+	return rows.Err()
 }
 
 // AdminDecideApplication approves or turns down an application and tells the

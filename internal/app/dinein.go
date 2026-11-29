@@ -505,6 +505,10 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if !b.takesOrders() {
 			return errStoreClosed
 		}
+		// Guests order at the table once the store is open (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
+		if source != "staff" && b.Preparing {
+			return errOpeningSoon
+		}
 		lines, subtotal, err := priceLines(ctx, tx, b.ID, "dine_in", in.Items)
 		if err != nil {
 			return err
@@ -865,9 +869,13 @@ type TableAccess struct {
 // nothing to join: staff open the table first.
 func (a *App) ExchangeTableCode(ctx context.Context, code string) (string, error) {
 	var nonce []byte
-	err := a.DB.QueryRow(ctx, `SELECT s.token_nonce FROM dining_tables t
-		JOIN dining_sessions s ON s.table_id = t.id AND s.status='open'
-		WHERE t.qr_token=$1 AND t.active`, code).Scan(&nonce)
+	var preparing bool
+	err := a.DB.QueryRow(ctx, `SELECT s.token_nonce, b.opened_at IS NULL FROM dining_tables t
+		JOIN dining_sessions s ON s.table_id = t.id AND s.status='open' JOIN branches b ON b.id = t.branch_id
+		WHERE t.qr_token=$1 AND t.active`, code).Scan(&nonce, &preparing)
+	if err == nil && preparing {
+		return "", errOpeningSoon
+	}
 	if isNoRows(err) {
 		var exists bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM dining_tables WHERE qr_token=$1 AND active)`, code).Scan(&exists); err != nil {

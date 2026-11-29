@@ -725,6 +725,9 @@ func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput
 	if in.Source == "qr" && (set.Paused || b.Suspended) {
 		return nil, errQueueClosed
 	}
+	if in.Source == "qr" && b.Preparing {
+		return nil, errOpeningSoon
+	}
 	if err := a.withGroups(ctx, branchID); err != nil {
 		return nil, err
 	}
@@ -1256,16 +1259,18 @@ type QueueCall struct {
 
 // QueuePublic is the line without anyone's details.
 type QueuePublic struct {
-	Slug     string             `json:"slug"`
-	Store    string             `json:"store"`
-	StoreEn  string             `json:"store_en"`
-	Logo     string             `json:"logo"`
-	Open     bool               `json:"open"`
-	Paused   bool               `json:"paused"`
-	Groups   []QueuePublicGroup `json:"groups"`
-	Calling  []QueueCall        `json:"calling"`
-	Skipped  []string           `json:"skipped"`
-	Settings struct {
+	Slug    string `json:"slug"`
+	Store   string `json:"store"`
+	StoreEn string `json:"store_en"`
+	Logo    string `json:"logo"`
+	Open    bool   `json:"open"`
+	Paused  bool   `json:"paused"`
+	// Preparing: the store is getting ready and guests cannot take a number yet.
+	Preparing bool               `json:"preparing"`
+	Groups    []QueuePublicGroup `json:"groups"`
+	Calling   []QueueCall        `json:"calling"`
+	Skipped   []string           `json:"skipped"`
+	Settings  struct {
 		CallAlertMinutes int `json:"call_alert_minutes"`
 		RequeueAfter     int `json:"requeue_after"`
 	} `json:"settings"`
@@ -1282,7 +1287,7 @@ func (a *App) publicQueue(ctx context.Context, branchID int64, screen bool) (*Qu
 
 func (st *queueState) public(screen bool) *QueuePublic {
 	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Open: st.set.Restaurant,
-		Paused: st.set.Paused || st.branch.Suspended, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
+		Paused: st.set.Paused || st.branch.Suspended, Preparing: st.branch.Preparing, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
 	out.Settings.CallAlertMinutes, out.Settings.RequeueAfter = st.set.CallAlertMinutes, st.set.RequeueAfter
 	for _, g := range st.groups {
 		pg := QueuePublicGroup{ID: g.ID, Letter: g.Letter, Preset: g.Preset, Label: g.Label, LabelEn: g.LabelEn,

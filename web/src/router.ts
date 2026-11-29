@@ -30,6 +30,9 @@ export const router = createRouter({
     { path: '/q/:slug', component: () => import('./views/queue/GuestTake.vue'), props: true },
     { path: '/ipad', component: () => import('./views/TableView.vue') },
     { path: '/login', component: () => import('./views/LoginView.vue') },
+    { path: '/login/forgot', component: () => import('./views/LoginForgot.vue') },
+    // opening a store yourself (docs/MERCHANT_SIGNUP_DESIGN.md §5)
+    { path: '/signup', component: () => import('./views/signup/SignupView.vue') },
     { path: '/login/pick', component: () => import('./views/LoginPick.vue'), meta: { staff: true } },
     { path: '/admin/login', component: () => import('./views/admin/AdminLogin.vue') },
     { path: '/account/login', component: () => import('./views/AccountLogin.vue') },

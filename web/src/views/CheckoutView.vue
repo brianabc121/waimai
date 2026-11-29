@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import './signup/signupStrings'
+import { tryToken } from '../tryMode'
 import { storePath, checkoutPath, offersPath } from '../site'
 import { storeStored, type StoredOffers } from '../stored'
 import { cartTags, tagNames } from '../notes'
@@ -128,6 +130,7 @@ function describe(e: unknown): string {
     case 'OUT_OF_ZONE': return mapMode.value ? t('ad.cannot') : t('choose_zone')
     case 'ADDRESS_NOT_FOUND': return t('co.address_gone')
     case 'STORE_CLOSED': return t('closed')
+    case 'STORE_OPENING_SOON': return t('sf.soon_hint')
     case 'SCHEDULE_INVALID': return t('schedule_invalid')
     case 'REQUIRED_MISSING': return t('required_missing_named', { names: ((e.details?.categories ?? []) as { name: string; name_en: string }[]).map(c => mn(c)).join('、') })
     case 'BELOW_MINIMUM': short.value = (e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0); return t('below_min', { amt: money((e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0), quote.value?.currency) })
@@ -172,6 +175,8 @@ async function requote() {
       coupon_ids: couponIds.value,
       // the order keeps the dishes' names in this language
       lang: locale.value,
+      // the owner trying an order while the store gets ready (docs/MERCHANT_SIGNUP_DESIGN.md §7.5)
+      try: tryToken(props.slug) || undefined,
     })
     if (!mine()) return
     quote.value = q
