@@ -173,7 +173,7 @@ type RiderChatReportRow struct {
 // was reported about it.
 type AdminRiderChatView struct {
 	*RiderChatView
-	BranchID int64         `json:"branch_id"`
+	BranchID int64                `json:"branch_id"`
 	Reports  []RiderChatReportRow `json:"reports"`
 	// ChatOff: the rider may not use the chat at all any more.
 	ChatOff bool `json:"chat_off"`
