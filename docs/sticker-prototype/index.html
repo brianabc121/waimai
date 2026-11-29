@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聊天表情和动图 · 原型</title>
+<link rel="stylesheet" href="../message-assistant-prototype/proto.css">
+<link rel="stylesheet" href="sticker.css">
+<style>
+.side .grp { padding:12px 18px 4px; font-size:11.5px; color:#7d848e; letter-spacing:.5px; }
+.side .it .new, .side .sub .new { margin-left:6px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…14。店名、人名、商品、价格都是示意数据。表情是我们自己画的“河马小胖”示意稿。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.3 14.2a4.6 4.6 0 0 0 7.4 0"/><circle cx="9" cy="9.8" r=".9" fill="currentColor"/><circle cx="15" cy="9.8" r=".9" fill="currentColor"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
+  upload: '<path d="M12 16V5M7 9l5-5 5 5"/><path d="M5 19h14"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h10"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  crown: '<path d="M4 18h16l1-10-5 4-4-6-4 6-5-4z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+}
+
+// ---- 河马小胖（示意稿，原创矢量） ----
+const INK = '#3b1f14'
+function hp(o = {}, label = '') {
+  const b = o.body || '#b9a3d1', sn = o.snout || '#e6d9ee', ear = '#eaa9bd', ns = '#9a80b4'
+  const ln = (d, w = 3.6, c = INK) => `<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`
+  const dot = (x) => `<circle cx="${x}" cy="45" r="5" fill="${INK}"/><circle cx="${x + 1.8}" cy="43.2" r="1.8" fill="#fff"/>`
+  const heartAt = (x, y, k = 1, c = '#e5484d') => `<path transform="translate(${x} ${y}) scale(${k})" d="M0 6c-6-4-9-7-9-10a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3-3 6-9 10z" fill="${c}"/>`
+  const E = {
+    dot: dot(45) + dot(75),
+    happy: ln('M39 47q6-8 12 0M69 47q6-8 12 0'),
+    closed: ln('M39 43q6 6 12 0M69 43q6 6 12 0'),
+    wink: dot(45) + ln('M69 47q6-8 12 0'),
+    heart: heartAt(45, 44, 1.05) + heartAt(75, 44, 1.05),
+    sad: dot(45) + dot(75) + ln('M37 37l12-5M83 37l-12-5', 3),
+    angry: dot(45) + dot(75) + ln('M37 32l12 5M83 32l-12 5', 3.2),
+    big: `<circle cx="45" cy="45" r="8.5" fill="#fff" stroke="${INK}" stroke-width="2"/><circle cx="45" cy="46.5" r="4" fill="${INK}"/><circle cx="75" cy="45" r="8.5" fill="#fff" stroke="${INK}" stroke-width="2"/><circle cx="75" cy="46.5" r="4" fill="${INK}"/>`,
+  }
+  const M = {
+    smile: ln('M52 80q8 7 16 0', 3),
+    open: `<path d="M49 77q11 15 22 0z" fill="#8f251b"/><path d="M53.5 83q6.5 5 13 0z" fill="#f08a8a"/>`,
+    o: `<ellipse cx="60" cy="81" rx="5" ry="6" fill="#8f251b"/>`,
+    flat: ln('M53 81h14', 3),
+    sad: ln('M52 84q8-7 16 0', 3),
+    tongue: ln('M52 79q8 7 16 0', 3) + `<path d="M61 82q0 8 5 8q5 0 4-7z" fill="#f08a8a"/>`,
+    grin: `<path d="M46 76q14 17 28 0z" fill="#8f251b"/><path d="M48 76.5h24v3.2h-24z" fill="#fff"/>`,
+  }
+  const W = 'stroke="#fff" stroke-width="3" paint-order="stroke"'
+  const X = {
+    thumb: `<g transform="translate(98 88)"><rect x="-10" y="-4" width="20" height="17" rx="7" fill="${b}" ${W}/><rect x="-5" y="-17" width="9" height="16" rx="4.5" fill="${b}" ${W}/>${ln('M-6 3h12M-6 8h12', 1.6, ns)}</g>`,
+    heart: `<g stroke="#fff" stroke-width="3" paint-order="stroke">${heartAt(100, 20, 1.25)}</g>`,
+    sweat: `<path d="M97 20c-5 7-7 11-7 14a7 7 0 0 0 14 0c0-3-2-7-7-14z" fill="#8ccaf2" ${W}/>`,
+    tears: ln('M44 52v18M76 52v18', 5, '#8ccaf2'),
+    zzz: `<text x="92" y="24" font-size="17" font-weight="900" fill="#6a5aa8" ${W}>z</text><text x="104" y="13" font-size="12" font-weight="900" fill="#6a5aa8" ${W}>z</text>`,
+    bowl: `<g><path d="M80 86h32a16 13 0 0 1-32 0z" fill="#f4cf73" ${W}/>${ln('M88 80q2-5 0-9M96 80q2-6 0-11M104 80q2-5 0-9', 2.5, '#c9b8a6')}</g>`,
+    conf: `<g><rect x="12" y="8" width="8" height="4" rx="1" fill="#f4cf73" transform="rotate(-20 15 10)"/><rect x="100" y="8" width="8" height="4" fill="#e5484d" transform="rotate(25 103 10)"/><circle cx="8" cy="40" r="3" fill="#7cc4f0"/><circle cx="113" cy="40" r="3" fill="#f4cf73"/><rect x="105" y="60" width="7" height="4" fill="#9fd3ad" transform="rotate(40 108 62)"/><rect x="5" y="62" width="7" height="4" fill="#e5484d" transform="rotate(-30 8 64)"/><circle cx="60" cy="6" r="2.6" fill="#e5484d"/></g>`,
+    speed: ln('M2 44h12M0 56h14M4 68h10', 3.5, '#c9b8a6'),
+    sun: `<g transform="translate(101 17)"><circle r="8" fill="#f8c33a" ${W}/>${ln('M0-13v-3M0 13v3M-13 0h-3M13 0h3M-9-9l-2-2M9 9l2 2M9-9l2-2M-9 9l-2 2', 2.5, '#f8c33a')}</g>`,
+    moon: `<path d="M104 4a13 13 0 1 0 10 21 11 11 0 1 1-10-21z" fill="#f4cf73" stroke="#fff" stroke-width="2.5" paint-order="stroke"/>`,
+    hands: `<ellipse cx="52" cy="96" rx="8" ry="9" fill="${b}" ${W}/><ellipse cx="68" cy="96" rx="8" ry="9" fill="${b}" ${W}/>`,
+    wave: `<g><ellipse cx="103" cy="42" rx="8.5" ry="10" fill="${b}" ${W}/>${ln('M113 27q5 5 3 11M108 22q6 3 7 9', 2.5, '#c9b8a6')}</g>`,
+    fist: `<g><circle cx="102" cy="44" r="10" fill="${b}" ${W}/>${ln('M96 41h12M96 46h12', 1.6, ns)}${ln('M113 30l4-4M115 40h5', 2.5, '#c9b8a6')}</g>`,
+    check: `<g transform="translate(101 20)"><circle r="11" fill="#2f9e44" ${W}/>${ln('M-5 0l3.5 4 6.5-7', 3, '#fff')}</g>`,
+    clock: `<g transform="translate(101 20)"><circle r="11" fill="#fff" stroke="#6a5443" stroke-width="2.5"/>${ln('M0-6v6l4 3', 2.5, '#6a5443')}</g>`,
+    excl: `<text x="94" y="31" font-size="25" font-weight="900" fill="#e03131" ${W} font-family="sans-serif">!!</text>`,
+    q: `<text x="96" y="30" font-size="25" font-weight="900" fill="#6a5aa8" ${W} font-family="sans-serif">?</text>`,
+    box: `<g transform="translate(99 72)"><rect x="-12" y="-10" width="24" height="21" rx="3" fill="#a02c20" ${W}/><rect x="-12" y="-3" width="24" height="4" fill="#f4cf73"/></g>`,
+    star: `<path d="M101 5l3.5 7.5 8 1-6 5.5 1.6 8-7.1-4-7.1 4 1.6-8-6-5.5 8-1z" fill="#f8c33a" stroke="#fff" stroke-width="2.5" paint-order="stroke"/>`,
+  }
+  const fs = label.length >= 4 ? 16 : label.length === 3 ? 18.5 : 21
+  const txt = label ? `<text x="60" y="118" text-anchor="middle" font-size="${fs}" font-weight="900" fill="#a02c20" stroke="#fff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="PingFang SC, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif">${label}</text>` : ''
+  return `<svg class="hp" viewBox="0 0 120 124" aria-label="${label}">
+    <g fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round"><circle cx="30" cy="24" r="10"/><circle cx="90" cy="24" r="10"/><ellipse cx="60" cy="56" rx="43" ry="38"/></g>
+    <circle cx="30" cy="24" r="10" fill="${b}"/><circle cx="90" cy="24" r="10" fill="${b}"/><circle cx="30" cy="24" r="5" fill="${ear}"/><circle cx="90" cy="24" r="5" fill="${ear}"/>
+    <ellipse cx="60" cy="56" rx="43" ry="38" fill="${b}"/>
+    <ellipse cx="60" cy="70" rx="31" ry="21" fill="${sn}"/>
+    <ellipse cx="50" cy="61" rx="3" ry="4.2" fill="${ns}"/><ellipse cx="70" cy="61" rx="3" ry="4.2" fill="${ns}"/>
+    <ellipse cx="27" cy="66" rx="6" ry="3.5" fill="#f3a6b9" opacity=".85"/><ellipse cx="93" cy="66" rx="6" ry="3.5" fill="#f3a6b9" opacity=".85"/>
+    ${E[o.e || 'dot']}${M[o.m || 'smile']}${(o.x || []).map(k => X[k]).join('')}${txt}</svg>`
+}
+// 基础表情：河马小胖 24 个
+const B = {
+  '好的': { e: 'wink', m: 'smile', x: ['thumb'] }, '谢谢': { e: 'closed', m: 'smile', x: ['hands'] }, '收到': { e: 'dot', m: 'smile', x: ['check'] },
+  '稍等': { e: 'dot', m: 'flat', x: ['clock'] }, '马上到': { e: 'happy', m: 'open', x: ['speed', 'box'] }, '辛苦了': { e: 'closed', m: 'smile', x: ['heart'] },
+  '抱歉': { e: 'sad', m: 'sad', x: ['sweat'] }, '好吃': { e: 'heart', m: 'tongue', x: ['bowl'] }, '催一下': { e: 'angry', m: 'o', x: ['excl'] },
+  '赞': { e: 'happy', m: 'grin', x: ['thumb'] }, '比心': { e: 'happy', m: 'smile', x: ['heart'], body: '#c4a6d6' }, '在吗': { e: 'big', m: 'o', x: ['wave'] },
+  '早上好': { e: 'dot', m: 'open', x: ['sun'] }, '晚安': { e: 'closed', m: 'flat', x: ['moon', 'zzz'] }, '加油': { e: 'angry', m: 'grin', x: ['fist'] },
+  '开心': { e: 'happy', m: 'open', x: ['conf'] }, '呜呜': { e: 'closed', m: 'sad', x: ['tears'] }, '啊？': { e: 'big', m: 'o', x: ['q'] },
+  '拜拜': { e: 'happy', m: 'smile', x: ['wave'] }, '欢迎光临': { e: 'happy', m: 'grin', x: ['conf'] }, '已送达': { e: 'dot', m: 'smile', x: ['check', 'box'] },
+  '没问题': { e: 'wink', m: 'grin', x: ['thumb'] }, '饿了': { e: 'sad', m: 'o', x: ['bowl'] }, '好评': { e: 'happy', m: 'smile', x: ['star'] },
+}
+const BN = Object.keys(B)
+const st1 = (n) => hp(B[n], n)
+const stk = (n, cls = '') => `<div class="stk ${cls}">${st1(n)}</div>`
+// 动图：名字、底色、动法、样子
+const G = {
+  '谢谢老板': ['g6', 'a-bounce', { e: 'closed', m: 'smile', x: ['hands', 'heart'] }], '催单中': ['g7', 'a-shake', { e: 'angry', m: 'o', x: ['excl', 'speed'] }],
+  '马上就到': ['g4', 'a-bounce', { e: 'happy', m: 'open', x: ['speed', 'box'] }], '干饭啦': ['g2', 'a-pulse', { e: 'heart', m: 'tongue', x: ['bowl'] }],
+  '收到收到': ['g3', 'a-bounce', { e: 'dot', m: 'smile', x: ['check'] }], '等等我': ['g8', 'a-tilt', { e: 'big', m: 'o', x: ['clock'] }],
+  '开心到飞起': ['g5', 'a-bounce', { e: 'happy', m: 'open', x: ['conf'] }], '抱抱': ['g6', 'a-pulse', { e: 'closed', m: 'smile', x: ['heart'] }],
+  '对不起嘛': ['g9', 'a-tilt', { e: 'sad', m: 'sad', x: ['sweat'] }], '好评五星': ['g2', 'a-pulse', { e: 'happy', m: 'grin', x: ['star'] }],
+  '饿饿': ['g1', 'a-shake', { e: 'sad', m: 'o', x: ['bowl'] }], '晚安啦': ['g4', 'a-tilt', { e: 'closed', m: 'flat', x: ['moon', 'zzz'] }],
+  '冲鸭': ['g7', 'a-shake', { e: 'angry', m: 'grin', x: ['fist', 'speed'] }], '在吗在吗': ['g8', 'a-bounce', { e: 'big', m: 'o', x: ['wave'] }],
+  '比心心': ['g6', 'a-pulse', { e: 'happy', m: 'smile', x: ['heart'], body: '#c4a6d6' }], '圣诞快乐': ['g3', 'a-tilt', { e: 'happy', m: 'open', x: ['star', 'conf'] }],
+  '吃饱了': ['g2', 'a-tilt', { e: 'closed', m: 'smile', x: ['bowl'] }], '快了快了': ['g1', 'a-bounce', { e: 'happy', m: 'grin', x: ['clock'] }],
+  '别催啦': ['g9', 'a-shake', { e: 'sad', m: 'flat', x: ['sweat', 'speed'] }], '好香': ['g2', 'a-pulse', { e: 'closed', m: 'tongue', x: ['bowl'] }],
+  '新年快乐': ['g1', 'a-bounce', { e: 'happy', m: 'grin', x: ['conf'] }], '到啦': ['g3', 'a-bounce', { e: 'happy', m: 'smile', x: ['check', 'box'] }],
+}
+const gif = (n, cls = '', o = {}) => { const [bg, an, look] = G[n]; return `<div class="gif ${bg} ${o.still ? '' : an} ${cls}">${hp(look)}${o.cap === false ? '' : `<span class="cap">${n}</span>`}${o.badge ? '<span class="badge">GIF</span>' : ''}${o.lock ? `<span class="lk">${ic(I.lock, 12)}</span>` : ''}${o.stop ? `<span class="stop"><i>▶</i></span>` : ''}</div>` }
+
+// ---- 公用 ----
+const phones = (list, cls = '') => `<div class="phones ${cls}">${list.map(([body, cap, pcls]) => `<div><div class="phone ${pcls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const bar = (ttl, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${ttl}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const callIc = `<span class="ic">${ic(I.phone, 18)}</span><span class="ic">${ic(I.more, 18)}</span>`
+const day = (t) => `<div class="day">${t}</div>`
+const sys = (t) => `<div class="sys">${t}</div>`
+const composer = (ph = '输入消息…', o = {}) => `<div class="composer"><span class="cb">${ic(I.img, 18)}</span><span class="cb">${ic(I.plus, 18)}</span><span class="input ${o.typed ? 'typed' : ''}">${ph}</span><span class="cb ${o.emo ? 'on' : ''}">${ic(I.smile, 19)}</span><span class="sendp ${o.typed ? '' : 'off'}">发送</span></div>`
+const me = (html) => `<div class="msg me"><div class="bub">${html}</div></div>`
+const meRaw = (html) => `<div class="msg me col">${html}</div>`
+const st = (html, who = '一品湘 · 小林') => `<div class="msg"><span class="ava sm">湘</span><div>${who ? `<div class="who2">${who}</div>` : ''}${html}</div></div>`
+const bub = (t) => `<div class="bub">${t}</div>`
+const tabs3 = (on, lock = false) => `<div class="tabs3">${[['emoji', '😀 表情符号'], ['stk', '表情'], ['gif', '动图']].map(([k, t]) => `<span class="${k === on ? 'on' : ''}">${t}${k === 'gif' && lock ? `<i class="lkt">会员</i>` : ''}</span>`).join('')}</div>`
+const srch = (t = '搜索表情和动图', typed = false) => `<div class="srch ${typed ? 'typed' : ''}">${ic(I.search, 15)}<span class="grow">${t}</span>${typed ? `<span style="color:#a08f80">${ic(I.x, 14)}</span>` : ''}</div>`
+const sec = (t, r = '') => `<div class="sec"><span>${t}</span>${r ? `<i>${r}</i>` : ''}</div>`
+const sgrid = (names, cls = '', hl = '') => `<div class="sgrid ${cls}">${names.map(n => `<div class="c ${n === hl ? 'hl' : ''}">${st1(n)}</div>`).join('')}</div>`
+const ggrid = (names, o = {}) => `<div class="ggrid ${o.dim ? 'dimmed' : ''}">${names.map(n => gif(n, '', { lock: o.lock })).join('')}</div>`
+const packs = (on = 'pack') => `<div class="packs"><span class="${on === 'recent' ? 'on' : ''}">${ic(I.clock, 20)}</span><span class="${on === 'pack' ? 'on' : ''}">${st1('开心').replace('<svg class="hp"', '<svg class="hp" style="width:28px;height:28px"')}</span><span class="${on === 'fav' ? 'on' : ''}">${ic(I.star, 20)}</span><span style="font-size:19px">🎄</span><span class="set">共 2 组</span></div>`
+const EMO = '😀😃😄😁😆😅😂🤣😊😇🙂😉😍🥰😘😋😛🤤😎🤩🥳😏😞😔😟🙁😣😫😩🥺😢😭😤😠😡😳😱😰😓🤗🤔🤭🤫😐😑😬🙄😮😲🥱😴🤐🤢🤧😷👍👌✌️🤞🙏👏💪❤️🔥✨🎉🍚🍜🍱🍗🥤🧋🛵⏰✅'
+const emoArr = [...new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(EMO)].map(x => x.segment)
+
+// ---- 商家后台 ----
+const NAV = [['订单'], ['点单'], ['消息', 'g'], ['客户消息', 's', 3], ['骑手会话', 's'], ['平台消息', 's'], ['消息助手', 's'], ['客户管理'], ['桌台'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['设置'], ['商家会员', 'n']]
+const side = (on, nav = NAV, shop = '一品湘 · Makati<small>店主 owner5</small>') => `<aside class="side"><div class="shop">${shop}</div>${nav.map(n => n[1] === 'grp' ? `<div class="grp">${n[0]}</div>` : n[1] === 's'
+  ? `<div class="sub ${n[0] === on ? 'on' : ''}">${n[0]}${n[2] ? `<span class="cnt">${n[2]}</span>` : ''}</div>`
+  : `<div class="it ${n[0] === on ? 'on' : ''}"><span>${n[0]}${n[1] === 'n' ? '<span class="new">新</span>' : ''}</span></div>`).join('')}</aside>`
+const ADM = [['监控', 'grp'], ['总览'], ['接口'], ['后台任务'], ['商家', 'grp'], ['商户'], ['商品'], ['顾客服务'], ['会员管理'], ['商城'], ['平台优惠券'], ['平台客服'], ['所有会话'], ['消息助手'], ['表情和动图', 'n'], ['商家会员', 'n'], ['系统', 'grp'], ['密钥设置'], ['模型接入'], ['对象存储和 CDN'], ['语言'], ['操作记录']]
+const aside = (on) => side(on, ADM, '河马点餐系统<small>平台后台 · admin</small>')
+const convRow = (c) => `<div class="dconv ${c[4] ? 'on' : ''}"><span class="ava sm" style="width:36px;height:36px;background:#6a5443">${c[0][0]}</span><div class="grow"><div class="row between"><b>${c[0]}</b><span class="tiny muted num">${c[2]}</span></div><span class="last">${c[1]}</span>${c[3] ? `<span class="dot" style="margin-top:4px">${c[3]}</span>` : ''}</div></div>`
+const clist = (rows) => `<div class="clist"><h1>客户消息</h1><p>店里所有人共用一个收件箱。</p><div class="search">搜索顾客、手机尾号、订单号</div>
+  <div class="filters"><span class="chip on">全部</span><span class="chip">未读 3</span><span class="chip">待处理需求 0</span><span class="chip">进行中订单</span></div>${rows.map(convRow).join('')}</div>`
+const dmsg = (mine, who, html) => `<div class="msg ${mine ? 'me' : ''}"><div><div class="who">${who}</div>${html.startsWith('<div class="') ? html : `<div class="bub">${html}</div>`}</div></div>`
+const chead = (name, sub, right) => `<div class="chead"><span class="ava" style="background:#6a5443">${name[0]}</span><div class="grow"><b style="font-size:17px">${name}</b> <span class="tiny muted">${sub}</span></div>${right}</div>`
+const dcomp = (emoOn = false, ph = '输入消息，回车发送…') => `<div class="dcomp"><span class="tb">${ic(I.img, 18)}</span><span class="tb w">${ic(I.plus, 16)}卡片</span><span class="in">${ph}</span><span class="tb ${emoOn ? 'on' : ''}">${ic(I.smile, 19)}</span><span class="send">发送</span></div>`
+const info = `<div class="info"><h4>顾客</h4><b style="font-size:16px">陈小姐</b><span class="muted small">尾号 2817 · 在本店下过 12 单</span><h4>当前订单</h4><div class="lbtn" style="text-align:left">#A-1042 · 出餐中<br><span class="muted tiny">椰香鸡饭 ×2、柠檬茶 · ₱440</span></div><h4>最近订单</h4><span class="small">11-27 · ₱320 · 已送达</span><span class="small">11-20 · ₱180 · 已送达</span></div>`
+const ROWS = [['陈小姐', '[动图] 催单中', '12:32', 1, 1], ['Mark', '你：[表情] 收到', '12:20'], ['林先生', '可以开发票吗', '11:58', 2], ['Anna', '[表情] 谢谢', '昨天'], ['周太太', '你：好的，明天见', '昨天']]
+
+const S = {}
+
+// 01 顾客：输入框、表情面板、长按大图
+S[1] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}
+    ${me('椰香鸡饭现在点要多久？')}
+    ${st(bub('20 分钟左右出餐，骑手到了马上给您送过去 😊'))}
+    ${meRaw(stk('好的'))}
+    ${st(stk('谢谢'))}
+    <div style="height:30px;flex:none"></div>
+  </div>${composer()}<div class="note2 dn r" style="right:62px;bottom:70px">新加的 😊</div>`, '<b>① 输入框多一个 😊</b>：紧贴输入框右边、“发送”前面；左边的“图片”“＋”照卡片消息方案不动。表情不带气泡、比文字大'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}${me('椰香鸡饭现在点要多久？')}${st(bub('20 分钟左右出餐 😊'))}</div>${composer('输入消息…', { emo: true })}
+    <div class="sp">${tabs3('stk')}${srch()}<div class="body">${sec('常用', '用得多、用得近的排前面')}${sgrid(['好的', '谢谢', '收到', '马上到', '赞'])}
+    ${sec('河马小胖', '24 个')}${sgrid(['稍等', '辛苦了', '抱歉', '好吃', '催一下', '比心', '在吗', '早上好', '晚安', '加油'])}</div>${packs('pack')}</div>`,
+    '<b>② 表情面板</b>：顶上“表情符号 · 表情 · 动图”；“常用”自动排在最前；底下一排是常用、表情组、收藏和节日组。点一下就发'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}${me('椰香鸡饭现在点要多久？')}${st(bub('20 分钟左右出餐 😊'))}</div>${composer('输入消息…', { emo: true })}
+    <div class="sp">${tabs3('stk')}${srch()}<div class="body">${sec('常用', '用得多、用得近的排前面')}${sgrid(['好的', '谢谢', '收到', '马上到', '赞'])}
+    ${sec('河马小胖', '24 个')}${sgrid(['稍等', '辛苦了', '抱歉', '好吃', '催一下', '比心', '在吗', '早上好', '晚安', '加油'], '', '好吃')}</div>${packs('pack')}</div>
+    <div class="dim" style="z-index:8;background:rgba(0,0,0,.35)"></div>
+    <div class="peek"><div class="big">${st1('好吃')}</div><span class="nm">好吃</span><span class="muted tiny">河马小胖 · 表情</span><div class="acts2"><span>${'☆'} 收藏</span><span class="pri">发送</span></div></div>`,
+    '<b>③ 长按看大图</b>：看清楚再发，也能加进“收藏”（Q11）。电脑上鼠标停一下就出大图'],
+])
+
+// 02 顾客：动图（常用、分类、热门、搜索）
+S[2] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}${st(bub('20 分钟左右出餐 😊'))}</div>${composer('输入消息…', { emo: true })}
+    <div class="sp" style="height:430px">${tabs3('gif')}${srch('搜索动图，如 谢谢、催单、xiexie')}<div class="body">
+    ${sec('常用')}<div class="grow2">${['谢谢老板', '收到收到', '马上就到', '干饭啦'].map(n => gif(n)).join('')}</div>
+    ${sec('分类', '共 18 个')}<div class="cats2">${[['热门', 'g1', '开心到飞起'], ['谢谢', 'g6', '谢谢老板'], ['催单', 'g7', '催单中'], ['好吃', 'g2', '干饭啦'], ['抱歉', 'g9', '对不起嘛'], ['🎄 圣诞节', 'g3', '圣诞快乐']].map(([t, g, n]) => `<div class="ct ${g} ${t.includes('圣诞') ? 'fest' : ''}">${t}${hp(G[n][2])}</div>`).join('')}</div>
+    ${sec('大家都在发', '近 7 天')}${ggrid(['开心到飞起', '谢谢老板', '催单中', '好评五星', '比心心', '冲鸭'])}</div></div>`,
+    '<b>① 动图</b>：“常用”是自己的，下面是分类和“大家都在发”（全站近 7 天热门）。节日分类到了时间自动出现、过了自动收起'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}${st(bub('20 分钟左右出餐 😊'))}</div>${composer('输入消息…', { emo: true })}
+    <div class="sp" style="height:430px">${tabs3('gif')}<div class="row" style="padding:8px 14px 2px;gap:8px"><b style="font-size:15px">‹ 催单</b><span class="muted tiny">128 个</span></div>
+    <div class="chips" style="padding:4px 12px 6px"><span class="on">全部</span><span>等餐</span><span>饿了</span><span>快点</span><span>别急</span><span>在路上</span></div>
+    <div class="body">${ggrid(['催单中', '饿饿', '快了快了', '等等我', '别催啦', '在吗在吗', '冲鸭', '马上就到', '干饭啦', '好香', '到啦', '吃饱了'])}</div></div>`,
+    '<b>② 点进分类</b>：一个动图可以同时放在好几个分类里；分类下面用这类动图常见的标签再筛一下'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:10')}${st(bub('20 分钟左右出餐 😊'))}</div>${composer('输入消息…', { emo: true })}
+    <div class="sp" style="height:430px">${tabs3('gif')}${srch('xiexie', true)}
+    <div class="chips" style="padding:4px 12px 2px"><span style="border:none;padding-left:0;color:var(--muted)">相关：</span><span>感谢</span><span>谢谢老板</span><span>多谢</span><span>辛苦了</span></div>
+    <div class="body">${sec('表情', '3 个')}${sgrid(['谢谢', '辛苦了', '比心'])}${sec('动图', '26 个')}${ggrid(['谢谢老板', '抱抱', '比心心', '好评五星', '收到收到', '开心到飞起'])}
+    <div class="tiny muted" style="text-align:center;margin-top:8px">中文、拼音、首字母（xx）、繁体（謝謝）、英文（thanks）都能搜到</div></div></div>`,
+    '<b>③ 搜索</b>：中文、拼音、首字母、繁体、英文，以及 12 种语言的译名都能搜；表情和动图一起出，大家常发的排前面'],
+])
+
+// 03 顾客：打字联想、表情符号、会话里的动图
+S[3] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:40')}${st(bub('骑手已经出发啦，大概 10 分钟到'))}</div>
+    <div class="suggest">${['谢谢', '辛苦了'].map(n => `<div class="c">${st1(n)}</div>`).join('')}${['谢谢老板', '比心心', '抱抱'].map(n => gif(n, '', { cap: false })).join('')}<span class="x">×</span></div>${composer('谢谢', { typed: true, send: true })}`,
+    '<b>① 打字联想</b>：输入“谢谢”，上面出现匹配的表情和动图，点一下就把表情发出去（不再发文字）；不点照常发文字。只认完整的词，可以关掉（Q12）'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:41')}${st(bub('骑手已经出发啦，大概 10 分钟到'))}</div>${composer('好的👌 辛苦了🙏', { typed: true, send: true })}
+    <div class="sp">${tabs3('emoji')}<div class="body">${sec('最近')}<div class="emo">${['👌', '🙏', '😊', '👍', '😂', '❤️', '🥰', '😋'].map(e => `<span>${e}</span>`).join('')}</div>
+    ${sec('笑脸和手势')}<div class="emo">${emoArr.slice(0, 40).map(e => `<span>${e}</span>`).join('')}</div></div></div>`,
+    '<b>② 表情符号</b>：就是打在文字里的 😀，插在光标的位置跟文字一起发，不单独成一条。系统自带，不用平台添加（Q10）'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:40')}
+    ${me('我的单好了吗？')}
+    ${st(gif('马上就到', 'm'))}
+    ${meRaw(gif('谢谢老板', 'm', { still: true, stop: true }))}
+    <div class="tiny muted" style="align-self:flex-end;margin-top:-6px">播完 5 秒停住，点一下再播</div>
+    ${st(`<div class="bub" style="color:var(--muted);font-size:13px">[这个表情已失效]</div>`)}
+  </div>${composer()}`,
+    '<b>③ 会话里的动图</b>：进屏幕自动播，最多播 5 秒就停住，点一下再播；手机开了“减少动态效果”就不自动播。平台删掉的素材显示“已失效”'],
+])
+
+// 04 商家后台电脑：会员商家发动图
+S[4] = () => `<div class="desk"><div class="win">${side('客户消息')}${clist(ROWS)}
+  <div class="cpane" style="position:relative">${chead('陈小姐', '尾号 2817 · 订单 #A-1042 出餐中', '<span class="memb">' + ic(I.crown, 13) + ' 商家会员 · 到 2027-01-31</span>')}
+  <div class="chat">${day('今天 12:30')}
+    ${dmsg(false, '陈小姐 · 12:30', '我的单好了没呀')}
+    ${dmsg(false, '陈小姐 · 12:32', gif('催单中', 'm'))}
+    ${dmsg(true, '小林 · 12:33', '马上好了，骑手已经在店里等了')}
+  </div>
+  <div class="pop" style="right:84px;bottom:62px;height:410px">${tabs3('gif').replace('😀 表情符号', '😀 符号')}${srch('马上', true)}
+    <div class="chips" style="padding:2px 12px 2px"><span style="border:none;padding-left:0;color:#6b7280">相关：</span><span>快了</span><span>在路上</span><span>稍等</span><span>马上到</span></div>
+    <div class="body">${sec('表情', '2 个')}${sgrid(['马上到', '稍等'])}${sec('动图', '14 个')}<div class="ggrid">${['马上就到', '快了快了', '冲鸭', '等等我', '到啦', '收到收到', '别催啦', '在吗在吗'].map((n, i) => gif(n, i ? '' : 'hl')).join('')}</div></div></div>
+  <div class="hover" style="left:-120px;bottom:150px">${gif('马上就到')}<b>马上就到</b><span class="muted">动图 · 点一下发送</span></div>
+  ${dcomp(true)}</div>${info}</div>
+  <div class="caption wide"><b>④ 商家后台电脑（已开通商家会员）</b>：😊 在输入框右边、“发送”前面（左边的 [图片] [＋卡片] 照卡片方案）。😊 打开输入框上方的小窗，和手机一样分三栏，能搜（这里搜“马上”）；鼠标停一下出大图，点一下就发。右上角写着会员到哪天</div></div>`
+
+// 05 商家后台电脑：没开通会员
+S[5] = () => `<div class="desk"><div class="win">${side('客户消息')}${clist(ROWS)}
+  <div class="cpane" style="position:relative">${chead('陈小姐', '尾号 2817 · 订单 #A-1042 出餐中', '<span class="memb no">未开通商家会员</span>')}
+  <div class="chat">${day('今天 12:30')}
+    ${dmsg(false, '陈小姐 · 12:30', '我的单好了没呀')}
+    ${dmsg(false, '陈小姐 · 12:32', gif('催单中', 'm') + `<br><span class="samebtn">${ic(I.lock, 11)} 回一个动图</span>`)}
+    ${dmsg(true, '小林 · 12:33', '马上好了，骑手已经在店里等了')}
+  </div>
+  <div class="pop" style="right:156px;bottom:62px;height:356px">${tabs3('gif', true).replace('😀 表情符号', '😀 符号')}
+    <div class="lockbar">${ic(I.lock, 16)}<span><b>动图是商家会员功能</b>，可以先看看</span><span class="sbtn">了解商家会员</span></div>${srch('搜索动图')}
+    <div class="body">${sec('大家都在发', '近 7 天')}<div class="ggrid dimmed">${['开心到飞起', '谢谢老板', '催单中', '好评五星', '比心心', '冲鸭', '收到收到', '马上就到'].map(n => gif(n, '', { lock: true })).join('')}</div></div></div>
+  ${dcomp(true)}
+  </div>${info}
+  <div class="modal" style="left:auto;right:16px;top:70px;transform:none;width:400px"><div class="tiny muted">点了带锁的动图、或“回一个动图”，弹出：</div><h3>${ic(I.crown, 20)} 发动图是商家会员功能</h3>
+    <div class="perk"><i>动</i><div>能发平台准备的全部动图<small>现在 1,200 多个，按分类、搜索、常用都能找；以后加的也能用</small></div></div>
+    <div class="perk"><i>看</i><div>顾客发来的动图一直都能看<small>没开通也能看；到期后已经发出的照常显示，只是不能再发新的</small></div></div>
+    <div class="perk"><i>免</i><div>表情和表情符号一直免费<small>不开通也能用</small></div></div>
+    <div class="price">价格和开通方式：<b>请联系平台客服</b>（这句话由平台在后台填写，Q3）</div>
+    <div class="acts"><span class="dbtn">先不用</span><span class="dbtn pri">联系平台开通</span></div></div>
+  </div>
+  <div class="caption wide"><b>⑤ 没开通会员</b>：动图栏能打开、能搜、能看，只是格子灰着带锁；点了弹出说明。顾客发来的动图照常显示，旁边“回一个动图”也会弹这个。表情一直免费，照常能发。接单员看到的是“请店主开通”</div></div>`
+
+// 06 商家手机
+S[6] = () => phones([
+  [`${bar('陈小姐', '尾号 2817 · #A-1042 出餐中')}<div class="chat end">${day('今天 12:30')}<div class="msg"><div><div class="who">陈小姐</div>${gif('催单中', 'm')}</div></div>
+    <div class="msg me"><div><div class="who">小林</div><div class="bub">马上好了</div></div></div></div>${composer('输入消息…', { emo: true })}
+    <div class="sp">${tabs3('stk', true)}${srch()}<div class="body">${sec('本店常用', '全店一起算')}${sgrid(['收到', '马上到', '谢谢', '抱歉', '稍等'])}${sec('河马小胖', '24 个')}${sgrid(['欢迎光临', '已送达', '好的', '辛苦了', '没问题', '好评', '赞', '比心', '拜拜', '早上好'])}</div>${packs('pack')}</div>`,
+    '<b>① 店员手机</b>：和顾客一样的面板，白底。“常用”按门店算（全店共用一个收件箱，Q13）', 'mph'],
+  [`${bar('陈小姐', '尾号 2817 · #A-1042 出餐中')}<div class="chat end">${day('今天 12:30')}<div class="msg"><div><div class="who">陈小姐</div>${gif('催单中', 'm')}</div></div></div>${composer('输入消息…', { emo: true })}
+    <div class="sp" style="height:430px">${tabs3('gif', true)}<div class="lockbar">${ic(I.lock, 16)}<span><b>动图是商家会员功能</b>，可以先看看</span><span class="sbtn">了解</span></div>${srch('搜索动图')}
+    <div class="body">${sec('大家都在发', '近 7 天')}${ggrid(['开心到飞起', '谢谢老板', '催单中', '好评五星', '比心心', '冲鸭', '收到收到', '马上就到', '干饭啦'], { dim: true, lock: true })}</div></div>`,
+    '<b>② 没开通时的动图栏</b>：能看能搜，格子灰着带锁', 'mph'],
+  [`${bar('陈小姐', '尾号 2817 · #A-1042 出餐中')}<div class="chat end">${day('今天 12:30')}<div class="msg"><div><div class="who">陈小姐</div>${gif('催单中', 'm')}</div></div></div>${composer('输入消息…', { emo: true })}
+    <div class="dim"></div><div class="sheet"><h3>${ic(I.crown, 18)} 发动图要开通商家会员</h3><p>你是<b>接单员</b>，开通要店主来操作。可以告诉店主：在商家后台“商家会员”里联系平台开通。</p>
+    <p class="tiny muted">表情和表情符号一直免费，照常能发。</p><div class="acts"><span class="btn pri">知道了</span></div></div>`,
+    '<b>③ 点了带锁的动图</b>：店主看到的是“联系平台开通”（同效果图 05）；经理和接单员看到“请店主开通”（Q26）', 'mph'],
+], 'wide')
+
+// 07 商家后台：商家会员页
+S[7] = () => `<div class="desk"><div class="win">${side('商家会员')}
+  <div class="main"><h1>商家会员</h1><p>门店：一品湘 · Makati。每个门店单独开通（Q4）。这一页只有店主能看。</p>
+  <div class="cols"><div class="colL">
+    <div class="mcard"><span class="t">${ic(I.crown, 14)} 商家会员</span><b class="big">会员中 · 到 2027-01-31</b><span style="font-size:13px;opacity:.9">还剩 62 天 · 这一次是付费 3 个月</span><div class="bar3"><i style="width:67%"></i></div></div>
+    <div class="ox"><h4>会员能做什么</h4><div class="perks">
+      <div class="p"><i>动</i><div><b>发动图</b> <span class="st2 on">已能用</span><small>平台准备的全部动图（现在 1,200 多个），按分类、搜索、常用都能找；客户消息、平台消息里都能发</small></div></div>
+      <div class="p"><i>表</i><div><b>表情和表情符号</b> <span class="st2 dr">一直免费</span><small>不开通也能用</small></div></div>
+      <div class="p later"><i>+</i><div><b>以后新增的会员功能</b><small>平台以后加的会员功能，会员期内自动能用</small></div></div></div></div>
+    <div class="ox"><h4>开通记录 <span class="muted">平台每次开通、续期、结束都记在这里</span></h4><table class="tbl"><tr><th>时间</th><th>类型</th><th>会员期</th><th>经办</th><th>说明</th></tr>
+      <tr><td class="num">2026-10-31</td><td><span class="st2 vip">付费</span></td><td class="num">2026-11-01 至 2027-01-31（3 个月）</td><td>平台 · 小王</td><td>续期</td></tr>
+      <tr><td class="num">2026-10-01</td><td><span class="st2 pr">试用</span></td><td class="num">2026-10-01 至 2026-10-31（30 天）</td><td>平台 · 小王</td><td>新店试用</td></tr></table></div>
+  </div><div class="colR">
+    <div class="ox"><h4>怎么开通、续期</h4><div class="steps3"><div><b>1 联系平台</b>点下面的按钮</div><div><b>2 平台确认</b>收款或试用</div><div><b>3 马上能用</b>不用重新登录</div></div>
+      <div style="background:#f6f6f4;border-radius:10px;padding:9px 12px;margin:10px 0;color:#4b5563;font-size:13px">价格：<b>请联系平台客服</b><br><span class="tiny muted">（这段话由平台在后台填写，系统里不写死价格，Q3）</span></div>
+      <div class="row"><span class="dbtn pri" style="flex:1;text-align:center">联系平台客服开通</span><span class="dbtn" style="flex:1;text-align:center">微信 abcfood123</span></div>
+      <p class="tiny muted" style="margin:8px 0 0">点“联系平台客服开通”会打开“平台消息”，输入框里先填好“我想开通商家会员（一品湘 · Makati）”，你点发送才发。</p></div>
+    <div class="ox"><h4>没开通时这一页</h4><div class="mcard" style="background:linear-gradient(135deg,#4b5563,#6b7280)"><span class="t" style="color:#e5e7eb">商家会员</span><b class="big" style="font-size:21px">未开通</b><span style="font-size:13px;opacity:.9">表情免费能用；动图要开通后才能发</span></div></div>
+    <div class="ox"><h4>到期提醒（Q25）</h4><span class="small">到期前 7 天、前 1 天，商家后台顶上出一条提醒，平台消息里也发一条。到期当天动图栏重新上锁，已发的照常显示。</span></div>
+  </div></div></div></div>
+  <div class="caption wide"><b>⑦ 商家后台“商家会员”页（设置下面）</b>：看到期日、权益和开通记录，一键联系平台。不在线上收钱，没有余额、没有付款按钮</div></div>`
+
+// 08 平台后台：表情和动图列表
+const acell = (n, o = {}) => `<div class="acell ${o.sel ? 'sel' : ''}"><span class="ck2 ${o.sel ? 'on' : ''}"></span>${o.stk ? `<div class="pv">${st1(n)}</div>` : gif(n, '', { cap: false })}<div class="meta"><div class="row between"><b>${n}</b><span class="st2 ${o.st || 'on'}">${o.stt || '上架'}</span></div><span class="tg2">${o.tags || ''}</span><span class="tg2 num">${o.n || ''}</span></div></div>`
+const admMain = (tab, body) => `<div class="main"><h1>表情和动图</h1><p>平台统一添加，所有门店和顾客共用。素材存在对象存储，走 CDN。</p>
+  <div class="tabs">${[['gif', '动图 1,286'], ['stk', '表情 48'], ['cat', '分类 18'], ['data', '数据和搜索词']].map(([k, t]) => `<span class="${k === tab ? 'on' : ''}">${t}</span>`).join('')}</div>${body}</div>`
+const gifList = () => admMain('gif', `<div class="toolbar"><span class="field" style="width:280px">${ic(I.search, 14)} 搜索名字、标签、拼音</span><span class="field">分类：全部 ▾</span><span class="field">状态：全部 ▾</span><span class="field">谁能发：全部 ▾</span><span class="field">排序：最近 7 天发得多 ▾</span><span class="grow"></span><span class="dbtn">导出 Excel</span><span class="dbtn pri">${ic(I.upload, 14)} 批量上传</span></div>
+  <div class="selbar">已选 3 个<span class="a">加到分类</span><span class="a">改标签</span><span class="a">谁能发</span><span class="a">上架</span><span class="a">下架</span><span class="grow"></span><span class="a">取消选择</span></div>
+  <div class="agrid">${[['谢谢老板', '谢谢 · 感谢 · 老板', '近 7 天 412 次', 0, 1], ['催单中', '催单 · 快点 · 饿', '近 7 天 388 次', 0, 1], ['马上就到', '马上 · 在路上 · 快了', '近 7 天 301 次', 0, 1], ['干饭啦', '吃饭 · 好吃 · 干饭', '近 7 天 276 次'], ['开心到飞起', '开心 · 高兴', '近 7 天 240 次'], ['好评五星', '好评 · 五星 · 赞', '近 7 天 198 次'],
+    ['收到收到', '收到 · 好的 · OK', '近 7 天 187 次'], ['比心心', '比心 · 爱你 · 喜欢', '近 7 天 152 次'], ['对不起嘛', '抱歉 · 对不起', '近 7 天 96 次'], ['圣诞快乐', '圣诞 · 节日', '12-15 起显示', 'pr', 0, '定时'], ['冲鸭', '加油 · 冲', '草稿 · 未发过', 'dr', 0, '草稿'], ['别催啦', '催单 · 别急', '已下架', 'off', 0, '下架']]
+    .map(([n, tags, c, stc, sel, stt]) => acell(n, { tags, n: c, st: stc || 'on', stt: stt || '上架', sel })).join('')}</div>
+  <div class="row between" style="margin-top:12px;font-size:13px;color:#6b7280"><span>共 1,286 个 · 每页 48 个</span><span class="row" style="gap:6px"><span class="dbtn sm">‹</span><span class="dbtn sm pri">1</span><span class="dbtn sm">2</span><span class="dbtn sm">3</span><span>…</span><span class="dbtn sm">27</span><span class="dbtn sm">›</span></span></div>`)
+S[8] = () => `<div class="desk"><div class="win">${aside('表情和动图')}${gifList()}</div>
+  <div class="caption wide"><b>⑧ 平台后台“表情和动图”</b>：动图、表情、分类、数据和搜索词四个标签。格子显示名字、标签、近 7 天发了多少次；可以多选后一起改分类、标签、谁能发、上下架。定时上架的（节日）写着从哪天显示</div></div>`
+
+// 09 平台后台：批量上传
+const upRow = (n, name, tags, cats, chk, cls, who = '顾客 + 会员商家') => `<div class="up ${cls === 'er' ? 'bad' : ''}">${gif(n, '', { cap: false })}<div><span class="field" style="display:block">${name}</span><div style="margin-top:4px">${tags.map(t => `<span class="tagc">${t}</span>`).join('')}</div></div><div>${cats.map(t => `<span class="tagc c">${t}</span>`).join('')}</div><span class="${cls}">${chk}</span><span class="field">${who} ▾</span></div>`
+S[9] = () => `<div class="desk"><div class="win">${aside('表情和动图')}${gifList()}<div class="mask" style="z-index:6"></div>
+  <div class="drw"><div class="dh2"><b>批量上传动图</b><span class="muted small">检查通过 5 · 要看一下 1 · 不能用 1 · 处理中 1</span><span class="tb">${ic(I.x, 16)}</span></div>
+  <div class="db"><div class="drop">${ic(I.upload, 26)}<div><b>把文件拖到这里，或点这里选</b>（一次最多 200 个）<br><span class="tiny">GIF、动图 WebP、APNG、MP4（声音会去掉）；单个 8 MB 以内、10 秒以内。可以附一张 Excel，按文件名填名字、标签、分类 · <u>下载 Excel 模板</u></span></div></div>
+    <div class="up" style="color:#6b7280;font-size:12px;border-bottom:1px solid #e5e7eb"><span>预览</span><span>名字（取自文件名，可改）/ 标签</span><span>分类</span><span>自动检查</span><span>谁能发</span></div>
+    ${upRow('谢谢老板', '谢谢老板', ['谢谢', '感谢', '老板'], ['谢谢', '热门'], '✓ 转好 WebP 412 KB · 2.4 秒 · 360×300', 'ok')}
+    ${upRow('快了快了', '快了快了', ['快了', '马上', '催单'], ['催单', '等待'], '✓ 转好 WebP 298 KB · 1.8 秒', 'ok')}
+    ${upRow('抱抱', '抱抱', ['抱抱', '爱心'], ['爱心'], '⚠ 可能重复：和已有的“抱一个”很像（相似 94%）', 'wr')}
+    ${upRow('好香', '好香', ['好吃', '香'], ['好吃'], '✓ 转好 WebP 356 KB · 3.0 秒', 'ok')}
+    ${upRow('等等我', '等等我', ['等一下', '稍等'], ['等待'], '✕ 太长：14 秒（最多 10 秒），没有保存', 'er')}
+    ${upRow('新年快乐', '新年快乐', ['新年', '过年', '春节'], ['节日'], '… 正在转换', 'muted')}
+    <div class="row" style="background:#f6f6f4;border-radius:10px;padding:8px 12px;font-size:13px">统一设置给全部：分类 <span class="tagc c">谢谢 ×</span> 谁能发 <span class="field">顾客 + 会员商家 ▾</span> 上架时间 <span class="field">马上 ▾</span><span class="grow"></span><span class="dbtn sm">应用</span></div>
+  </div><div class="df"><span class="muted small">名字和标签只写中文就行，拼音、繁体、英文和其他 11 种语言系统自动补（Q19）</span><span class="grow"></span><span class="dbtn">全部存为草稿</span><span class="dbtn pri">检查通过的 5 个直接上架</span></div></div>
+  </div><div class="caption wide"><b>⑨ 批量上传</b>：拖进来就自动检查（格式、大小、时长、尺寸、和已有的是不是重复），自动转成小的 WebP；名字取文件名，标签和分类可以统一填。动图多的时候配一张 Excel 一次填好</div></div>`
+
+// 10 平台后台：编辑一个动图
+S[10] = () => `<div class="desk"><div class="win">${aside('表情和动图')}${gifList()}<div class="mask" style="z-index:6"></div>
+  <div class="drw" style="width:900px"><div class="dh2"><b>谢谢老板</b><span class="st2 on">上架</span><span class="muted small">动图 · 编号 1042 · 2026-11-20 小王上传</span><span class="tb">${ic(I.x, 16)}</span></div>
+  <div class="db" style="grid-template-columns:330px 1fr;gap:18px">
+    <div style="display:grid;gap:10px;align-content:start"><div class="muted small">在聊天里的样子</div>
+      <div class="trybub"><div class="msg me col" style="align-self:flex-end">${gif('谢谢老板', 'm')}</div><div class="msg"><span class="ava sm">湘</span><div class="bub" style="font-size:13px">不客气，欢迎再来 😊</div></div></div>
+      <div class="muted small">静止图（不自动播放、播完停住时显示）</div><div class="frames">${[0, 1, 2, 3, 4, 5].map(i => `<div class="${i === 0 ? 'on' : ''}">${gif('谢谢老板', '', { cap: false, still: true })}</div>`).join('')}</div>
+      <div class="kv" style="font-size:12.5px"><span class="k">发送用</span><span>WebP 412 KB · 360×300 · 2.4 秒 · 24 帧</span><span class="k">面板预览</span><span>WebP 96 KB · 180×150</span><span class="k">兼容用</span><span>GIF 780 KB（老手机用）</span><span class="k">原文件</span><span>GIF 1.8 MB（留底，不发出去）</span></div>
+      <div class="ox" style="padding:9px 12px"><h4 style="margin-bottom:4px">数据</h4><span class="small">近 7 天发送 <b>412</b>（顾客 371 · 商家 41）· 一共 3,412<br>从搜索点到 128 次：谢谢 64、xiexie 21、thanks 11</span></div>
+    </div>
+    <div>
+      <div class="frow"><span class="k">名字</span><div class="row"><span class="field grow">谢谢老板</span><span class="dbtn sm">多语言 12</span></div></div>
+      <div class="frow"><span class="k">意思</span><div><span class="field" style="display:block">谢谢</span><span class="tiny muted">消息列表、通知、消息助手、读屏软件看到的是这个：[动图] 谢谢</span></div></div>
+      <div class="frow"><span class="k">标签</span><div><span class="tagc">谢谢 ×</span><span class="tagc">感谢 ×</span><span class="tagc">老板 ×</span><span class="tagc">多谢 ×</span><span class="tagc" style="color:#b93a08">＋ 加标签</span><br><span class="tagc auto">xiexie</span><span class="tagc auto">xxlb</span><span class="tagc auto">謝謝老闆</span><span class="tagc auto">thanks</span><span class="tagc auto">salamat</span><span class="tiny muted">虚线的是自动补的</span></div></div>
+      <div class="frow"><span class="k">表情符号</span><div><span class="tagc">🙏 ×</span><span class="tagc">😊 ×</span><span class="tiny muted">搜 🙏 也能找到它</span></div></div>
+      <div class="frow"><span class="k">分类</span><div><span class="tagc c">谢谢 ×</span><span class="tagc c">热门 ×</span><span class="tagc c">河马小胖 ×</span><span class="tagc" style="color:#b93a08">＋</span></div></div>
+      <div class="frow"><span class="k">谁能发</span><div style="display:grid;gap:2px"><span class="ck"><i></i>顾客能发（Q2）</span><span class="radio"><i class="on"></i>商家：只限开通了商家会员的</span><span class="radio"><i></i>商家：所有商家都能发（当免费素材）</span></div></div>
+      <div class="frow"><span class="k">显示给</span><div class="row"><span class="radio"><i class="on"></i>所有语言</span><span class="radio"><i></i>只给这些语言：</span><span class="field muted">选语言 ▾</span></div></div>
+      <div class="frow"><span class="k">上架时间</span><div class="row"><span class="radio"><i class="on"></i>一直</span><span class="radio"><i></i>只在这段时间：</span><span class="field muted">开始 — 结束</span></div></div>
+      <div class="frow"><span class="k">热门</span><div class="row"><span class="ck"><i class="off"></i>置顶到“大家都在发”</span><span class="ck"><i class="off"></i>不进热门</span></div></div>
+    </div></div>
+  <div class="df"><span class="dbtn" style="color:#b42318;border-color:#f3b4ad">永久删除（侵权投诉用）…</span><span class="grow"></span><span class="dbtn">下架</span><span class="dbtn pri">保存</span></div></div>
+  </div><div class="caption wide"><b>⑩ 编辑一个动图</b>：左边看在聊天里的样子、挑静止图、看文件和数据；右边改名字、意思、标签、分类、谁能发、显示给哪些语言、上架时间。拼音、首字母、繁体、英文和别的语言自动补，搜索用</div></div>`
+
+// 11 平台后台：分类
+const catRow = (n, g, cnt, win, st2c = 'on', stt = '显示', pin = '') => `<tr><td><span class="handle">⋮⋮</span></td><td><span class="ctcov">${gif(n, '', { cap: false, still: true })}</span></td><td><b>${g}</b>${pin ? ` <span class="st2 vip">${pin}</span>` : ''}</td><td class="r">${cnt}</td><td>${win}</td><td><span class="st2 ${st2c}">${stt}</span></td><td><span class="lk">编辑</span></td></tr>`
+S[11] = () => `<div class="desk"><div class="win">${aside('表情和动图')}${admMain('cat', `<div class="cols"><div class="colL"><div class="ox"><h4>动图分类 <span class="muted">拖动排序，就是顾客和店员面板里的顺序。一个动图可以放进好几个分类</span><span class="grow"></span><span class="dbtn sm pri">＋ 新分类</span></h4>
+  <table class="tbl"><tr><th></th><th>封面</th><th>名字</th><th class="r">动图</th><th>显示时间</th><th>状态</th><th></th></tr>
+  ${catRow('圣诞快乐', '🎄 圣诞节', 42, '12-15 至 12-26，到时自动显示', 'pr', '定时', '到时置顶')}
+  ${catRow('开心到飞起', '热门', '自动', '一直（按近 7 天发送次数自动排）', 'on', '显示')}
+  ${catRow('谢谢老板', '谢谢', 96, '一直')}${catRow('催单中', '催单', 128, '一直')}${catRow('干饭啦', '好吃', 141, '一直')}${catRow('对不起嘛', '抱歉', 64, '一直')}
+  ${catRow('等等我', '等待', 77, '一直')}${catRow('在吗在吗', '问候', 103, '一直')}${catRow('新年快乐', '🧧 春节', 58, '2027-01-28 至 02-12', 'pr', '定时')}${catRow('冲鸭', '河马小胖', 36, '一直')}</table></div></div>
+  <div class="colR"><div class="ox"><h4>编辑分类：圣诞节</h4><div class="frow"><span class="k">名字</span><div class="row"><span class="field grow">🎄 圣诞节</span><span class="dbtn sm">多语言 12</span></div></div>
+    <div class="frow"><span class="k">封面</span><div class="row"><span class="ctcov">${gif('圣诞快乐', '', { cap: false, still: true })}</span><span class="tiny muted">默认用发得最多的那个</span></div></div>
+    <div class="frow"><span class="k">显示时间</span><span>2026-12-15 至 2026-12-26</span></div><div class="frow"><span class="k">显示期间</span><span class="ck"><i></i>在“分类”里排第一</span></div>
+    <div class="frow"><span class="k">分类下的筛选</span><div><span class="tagc">圣诞老人</span><span class="tagc">礼物</span><span class="tagc">雪</span><span class="tiny muted">从这类动图的标签里自动挑最常见的</span></div></div></div>
+  <div class="ox"><h4>表情组（基础表情）</h4><table class="tbl"><tr><th>组</th><th class="r">个数</th><th>状态</th></tr><tr><td><b>河马小胖</b>（系统自带）</td><td class="r">24</td><td><span class="st2 on">显示</span></td></tr><tr><td><b>🎄 节日小表情</b></td><td class="r">24</td><td><span class="st2 pr">12-15 起</span></td></tr></table>
+    <p class="tiny muted" style="margin:6px 0 0">表情按“组”放在面板底下一排；动图按“分类”放，能放进好几个分类。</p></div></div></div>`)}</div>
+  <div class="caption wide"><b>⑪ 分类</b>：拖动排序；节日分类定好时间，到时自动显示并排第一，过了自动收起。“热门”是自动的。每个分类下面的筛选词从标签里自动挑</div></div>`
+
+// 12 平台后台：数据和搜索词
+const barRow = (n, v, max, isGif) => `<div class="bar2"><span class="row" style="gap:6px"><span style="width:26px;height:26px;display:inline-block">${isGif ? gif(n, '', { cap: false, still: true }).replace('class="gif', 'style="width:26px;height:26px;border-radius:6px" class="gif') : st1(n)}</span>${n}</span><span class="tr2"><i style="width:${Math.round(v / max * 100)}%"></i></span><span class="n">${v.toLocaleString()}</span></div>`
+S[12] = () => `<div class="desk"><div class="win">${aside('表情和动图')}${admMain('data', `<div class="kpis"><div class="kpi"><span>近 7 天发送</span><b>12,480</b><small>表情 8,912 · 动图 3,568</small></div><div class="kpi"><span>发过的人</span><b>2,310</b><small>顾客 2,154 · 门店 156</small></div><div class="kpi"><span>商家会员门店</span><b>23</b><small>其中 19 家发过动图</small></div><div class="kpi"><span>搜索</span><b>4,102</b><small>搜到并点了 78%</small></div><div class="kpi"><span>搜不到</span><b>9%</b><small>见右边，补标签</small></div><div class="kpi"><span>新上架</span><b>36</b><small>近 7 天</small></div></div>
+  <div class="cols" style="margin-top:12px"><div class="colL"><div class="ox"><h4>发得最多（近 7 天）<span class="grow"></span><span class="chip on" style="font-size:12px">顾客发的</span><span class="chip" style="font-size:12px">商家发的</span></h4><div class="bars">
+    ${barRow('谢谢', 1320, 1320)}${barRow('好的', 1186, 1320)}${barRow('谢谢老板', 371, 1320, 1)}${barRow('催一下', 344, 1320)}${barRow('催单中', 338, 1320, 1)}${barRow('收到', 302, 1320)}${barRow('马上就到', 266, 1320, 1)}${barRow('比心', 240, 1320)}</div>
+    <p class="tiny muted" style="margin:8px 0 0">“大家都在发”按这个算：近 7 天的发送次数，越近的越算数（2 天减半），顾客和商家分开排（Q14）。只统计次数，不记谁发给谁。</p></div></div>
+  <div class="colR"><div class="ox"><h4>搜不到的词 <span class="muted">近 7 天，顾客和店员都算</span></h4><table class="tbl"><tr><th>词</th><th class="r">次数</th><th></th></tr>
+    <tr><td>好饿</td><td class="r">46</td><td><span class="lk">加到“饿饿”的标签</span></td></tr><tr><td>tq</td><td class="r">21</td><td><span class="lk">加同义词 → 谢谢</span></td></tr><tr><td>多谢晒</td><td class="r">17</td><td><span class="lk">加同义词 → 谢谢</span></td></tr><tr><td>salamat po</td><td class="r">12</td><td><span class="lk">加同义词 → 谢谢</span></td></tr><tr><td>生日快乐</td><td class="r">9</td><td><span class="lk">记下，补素材</span></td></tr></table></div>
+  <div class="ox"><h4>同义词 <span class="muted">搜一个等于搜一组</span></h4><div class="syn"><b>谢谢</b><span class="eq">=</span><span class="tagc">感谢</span><span class="tagc">多谢</span><span class="tagc">thanks</span><span class="tagc">tq</span><span class="tagc">🙏</span></div><div class="syn"><b>好的</b><span class="eq">=</span><span class="tagc">OK</span><span class="tagc">收到</span><span class="tagc">没问题</span><span class="tagc">👌</span></div><div class="syn"><b>催单</b><span class="eq">=</span><span class="tagc">快点</span><span class="tagc">好了没</span><span class="tagc">还要多久</span></div></div>
+  <div class="ox"><h4>大家常搜</h4><div><span class="tagc">谢谢</span><span class="tagc">催单</span><span class="tagc">好的</span><span class="tagc">饿</span><span class="tagc">开心</span><span class="tagc">抱歉</span><span class="tagc">圣诞</span></div></div></div></div>`)}</div>
+  <div class="caption wide"><b>⑫ 数据和搜索词</b>：看哪些发得多、商家会员门店用得怎样；“搜不到的词”一键加标签或同义词，搜索就越用越准</div></div>`
+
+// 13 平台后台：商家会员管理
+const mRow = (shop, mch, stc, stt, end, n, act = '续期', on = false) => `<tr style="${on ? 'background:#fff1e8' : ''}"><td><b>${shop}</b><br><span class="tiny muted">${mch}</span></td><td><span class="st2 ${stc}">${stt}</span></td><td class="num">${end}</td><td class="r">${n}</td><td><span class="lk">${act}</span> · <span class="lk">记录</span></td></tr>`
+S[13] = () => `<div class="desk"><div class="win">${aside('商家会员')}<div class="main"><h1>商家会员</h1><p>按门店开通。平台确认收款（或给试用）后在这里开通，系统不收钱、不动余额。门店不能自己开。</p>
+  <div class="kpis"><div class="kpi"><span>会员中</span><b>23</b></div><div class="kpi"><span>试用中</span><b>6</b></div><div class="kpi"><span>7 天内到期</span><b style="color:#b93a08">3</b></div><div class="kpi"><span>已过期</span><b>11</b></div><div class="kpi"><span>近 30 天发动图</span><b>1,842</b><small>次</small></div><div class="kpi"><span>想开通</span><b>4</b><small>平台消息里问过的</small></div></div>
+  <div class="cols" style="margin-top:12px"><div class="colL"><div class="toolbar" style="margin:0"><span class="field" style="width:220px">${ic(I.search, 14)} 搜索门店、商户</span><span class="field">状态：全部 ▾</span><span class="field">到期：全部 ▾</span><span class="grow"></span><span class="dbtn">页面上的价格说明</span></div>
+  <div class="ox" style="padding:4px 10px"><table class="tbl"><tr><th>门店</th><th>状态</th><th>到期</th><th class="r">近 30 天发动图</th><th></th></tr>
+  ${mRow('一品湘 · Makati', '一品湘餐饮', 'vip', '会员中', '2027-01-31', 312, '续期', true)}${mRow('一品湘 · BGC', '一品湘餐饮', 'off', '未开通', '—', 0, '开通')}
+  ${mRow('茶语 · Ortigas', '茶语', 'pr', '试用中', '2026-12-04', 96)}${mRow('老王烧腊', '老王烧腊', 'vip', '3 天后到期', '2026-12-03', 54)}${mRow('川味坊', '川味坊', 'dr', '已过期', '2026-11-20', 0)}</table></div>
+  <div class="ox"><h4>页面上的价格说明 <span class="muted">商家在“商家会员”页和弹窗里看到这段话（Q3）</span></h4><span class="field" style="display:block">请联系平台客服</span><span class="tiny muted">没填就显示“请联系平台客服”。系统里不写死价格。</span></div></div>
+  <div class="colR" style="width:470px"><div class="ox" style="box-shadow:0 0 0 2px #f3c9a9"><h4>开通 / 续期：一品湘 · Makati</h4>
+    <div class="frow"><span class="k">一起开</span><span class="ck"><i class="off"></i>同商户的“一品湘 · BGC”也一起开</span></div>
+    <div class="frow"><span class="k">类型</span><div class="row"><span class="radio"><i class="on"></i>付费</span><span class="radio"><i></i>试用</span><span class="radio"><i></i>赠送</span></div></div>
+    <div class="frow"><span class="k">时长</span><div class="row" style="flex-wrap:wrap;gap:6px"><span class="chip">1 个月</span><span class="chip on">3 个月</span><span class="chip">6 个月</span><span class="chip">12 个月</span><span class="chip">自定义到期日</span></div></div>
+    <div class="frow"><span class="k">会员期</span><div><b>2027-02-01 至 2027-04-30</b><br><span class="tiny muted">现在的会员到 2027-01-31，接着往后算，不浪费</span></div></div>
+    <div class="frow"><span class="k">收款备注</span><div><span class="field" style="display:block">微信转账，已收</span><span class="tiny muted">只记文字给平台自己看，不进对账、不进余额账本（Q23）</span></div></div>
+    <div class="frow"><span class="k">说明</span><span class="field">续期</span></div>
+    <div class="acts" style="justify-content:flex-end"><span class="dbtn">取消</span><span class="dbtn pri">确认开通</span></div>
+    <p class="tiny muted" style="margin:8px 0 0">还有“提前结束”（要写原因）。每次开通、续期、结束都记进开通记录和操作记录，商家在自己的“商家会员”页能看到。</p></div></div></div>
+  </div></div><div class="caption wide"><b>⑬ 平台后台“商家会员”</b>：每个门店的状态和到期日；开通 / 续期选类型和时长，从现在的到期日接着算；可以顺手给同商户的其他门店一起开；页面上的价格说明由平台填写</div></div>`
+
+// 14 发送流程和输入框布局
+S[14] = () => `<div class="desk"><div class="flow">
+  <h2>输入框怎么摆<small>和“卡片消息”方案（已确认）一起看：只在输入框右边加一个 😊，别的不动</small></h2>
+  <div class="cmpx"><div class="one"><span class="lab">顾客、店员手机</span><div class="cmpbar"><span class="cb">${ic(I.img, 18)}</span><span class="cb">${ic(I.plus, 18)}</span><span class="input">输入消息…</span><span class="cb cbnew">${ic(I.smile, 19)}</span><span class="dbtn pri" style="border-radius:17px">发送</span></div>
+    <div class="row" style="font-size:12px;color:#6b7280;gap:8px;padding:0 13px"><span style="width:34px;text-align:center">图片</span><span style="width:34px;text-align:center">＋</span><span class="grow" style="text-align:center">输入框</span><span style="width:34px;text-align:center;color:#d9480f;font-weight:700">新加</span><span style="width:52px;text-align:center">发送</span></div>
+    <span class="small">左边“图片”“＋”是卡片方案定的，不动；😊 紧贴输入框右边。😊 和 ＋ 打开的面板都在键盘的位置，开一个就收起另一个。骑手会话没有“＋”，😊 同样放在输入框右边（Q9）。</span></div>
+    <div class="one"><span class="lab">商家后台电脑、平台客服</span><div class="cmpbar desk"><span class="cb">${ic(I.img, 18)}</span><span class="cb" style="width:auto;padding:0 9px;font-size:13px;font-weight:600">＋卡片</span><span class="input">输入消息，回车发送…</span><span class="cb cbnew">${ic(I.smile, 19)}</span><span class="dbtn pri">发送</span></div>
+    <span class="small">😊 打开输入框右上方的小窗（效果图 04）；“＋卡片”照卡片方案切到右栏“发卡片”。两边互不挡。</span></div></div>
+  <h2>发一个表情或动图时发生什么<small>消息里只放编号，服务器每次都查</small></h2>
+  <div class="lane"><div class="box"><b>1 点一下</b><small>面板、搜索、联想、常用、“回一个”</small></div><div class="arw">→</div>
+    <div class="box"><b>2 发出</b><span class="code">{"t":"sticker","id":1042}</span><small>自定义消息 110，和图片、订单一样走 OpenIM</small></div><div class="arw">→</div>
+    <div class="box hot"><b>3 发送前检查（服务器）</b><small>素材在不在、上架没有、在不在显示时间里；这一方能不能发：顾客按 Q2，门店发动图要商家会员（Q4），平台客服都能发；速度限制和文字一样</small></div><div class="arw">→</div>
+    <div class="box ok"><b>4 通过</b><small>发出去；会话里记成“表情 1042”，列表显示“[动图] 谢谢”</small></div></div>
+  <div class="lane"><div class="box no" style="flex:.9"><b>第 3 步不通过</b><small>门店没开会员：<span class="code">CHAT_NEED_MEMBER</span>，页面弹会员说明；素材下架或删除：提示“这个表情不能用了”</small></div><div class="arw">·</div>
+    <div class="box gold"><b>5 发出后（服务器）</b><small>记“常用”（门店算全店、顾客算本人、管理员算本人）；记当天发送次数，每小时算一次“大家都在发”；从搜索点的记搜索词</small></div><div class="arw">→</div>
+    <div class="box"><b>6 对方显示</b><small>按编号取名字（对方的语言）和图片地址；图片走 CDN，文件名带内容指纹，缓存一年；被平台删掉的显示“已失效”</small></div></div>
+  <div class="lane"><div class="box"><b>消息助手</b><small>顾客只发了表情：助手当成“[表情：谢谢]”看，像“谢谢、好的、拜拜”这类不回（不花钱，Q21）；助手自己不发表情</small></div>
+    <div class="box"><b>通知和短信</b><small>推送写“[表情] 谢谢”“[动图] 催单中”；短信兜底照旧只发文字提醒</small></div>
+    <div class="box"><b>平台查看和举报</b><small>“所有会话”、举报处理里照常显示表情和动图</small></div>
+    <div class="box"><b>骑手会话</b><small>不走 OpenIM，同样的消息格式进它自己的表（Q9 推荐只开表情，不开动图）</small></div></div>
+  </div><div class="caption wide"><b>⑭ 输入框布局和发送流程</b>：和卡片消息方案的“＋”不冲突；会员、上下架都在服务器检查，前端的锁只是提示</div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
