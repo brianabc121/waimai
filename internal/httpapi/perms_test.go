@@ -44,8 +44,9 @@ func TestRolePermissions(t *testing.T) {
 	if p := permsOf(t, mgr); !slices.Contains(p, "wallet.refund") || !slices.Contains(p, "wallet.view") {
 		t.Fatalf("manager lacks store credit: %v", p)
 	}
-	// stored value adds stored.topup and stored.cashout (docs/STORED_VALUE_DESIGN.md)
-	if p := permsOf(t, owner); len(p) != 41 {
+	// stored value adds stored.topup and stored.cashout (docs/STORED_VALUE_DESIGN.md),
+	// work shifts add cash.count (docs/SHIFT_DESIGN.md §8)
+	if p := permsOf(t, owner); len(p) != 42 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

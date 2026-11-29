@@ -168,6 +168,8 @@ type CashCount struct {
 	Note      string    `json:"note"`
 	CountedBy string    `json:"counted_by"`
 	At        time.Time `json:"at"`
+	// Corrections is how often a shift's count was put right afterwards.
+	Corrections int `json:"corrections,omitempty"`
 }
 
 // ReconDiscounts is what the store gave away in the period.
@@ -202,6 +204,9 @@ type Reconcile struct {
 	Problems int `json:"problems"`
 	// CashCount is the day's count when the period is one day.
 	CashCount *CashCount `json:"cash_count"`
+	// ShiftCounts sums up the counts made at the end of that day's shifts
+	// (docs/SHIFT_DESIGN.md §5.5); nil when no shift was counted.
+	ShiftCounts *ShiftCountSum `json:"shift_counts,omitempty"`
 	// Platforms is the delivery platforms' block; Types the takings by order type.
 	Platforms []ReconPlatform `json:"platforms"`
 	Types     []ReconType     `json:"types"`
@@ -438,6 +443,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		if err != nil {
 			return nil, err
 		}
+		if out.ShiftCounts, err = shiftCountSum(ctx, a.DB, branchID, from); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -482,7 +490,8 @@ func (a *App) cashCount(ctx context.Context, q Querier, branchID int64, day stri
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT to_char(k.day, 'YYYY-MM-DD'), k.expected, k.counted, k.note,
 			COALESCE(u.display_name, ''), k.created_at
-		FROM cash_counts k LEFT JOIN users u ON u.id = k.counted_by WHERE k.branch_id=$1 AND k.day=$2::date`, branchID, day).
+		FROM cash_counts k LEFT JOIN users u ON u.id = k.counted_by
+		WHERE k.branch_id=$1 AND k.day=$2::date AND k.shift_def_id IS NULL`, branchID, day).
 		Scan(&c.Day, &c.Expected, &c.Counted, &c.Note, &c.CountedBy, &at)
 	if isNoRows(err) {
 		return nil, nil
@@ -512,7 +521,7 @@ func (a *App) SaveCashCount(ctx context.Context, branchID int64, day string, cou
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO cash_counts (branch_id, day, expected, counted, note, counted_by)
 			VALUES ($1, $2::date, $3, $4, $5, $6)
-			ON CONFLICT (branch_id, day) DO UPDATE SET expected=$3, counted=$4, note=$5, counted_by=$6, created_at=now()`,
+			ON CONFLICT (branch_id, day) WHERE shift_def_id IS NULL DO UPDATE SET expected=$3, counted=$4, note=$5, counted_by=$6, created_at=now()`,
 			branchID, day, r.Cash.Expected, counted, note, by); err != nil {
 			return err
 		}

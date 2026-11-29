@@ -54,15 +54,22 @@ type kitchenPeriod struct {
 	branch     *Branch
 	loc        *time.Location
 	start, end time.Time
+	// shift narrows a query to one work shift (docs/SHIFT_DESIGN.md §7)
+	shift     func(col string) string
+	shiftName string
 }
 
-func (a *App) kitchenPeriod(ctx context.Context, branchID int64, from, to string) (*kitchenPeriod, error) {
+func (a *App) kitchenPeriod(ctx context.Context, branchID int64, from, to, shift string) (*kitchenPeriod, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
 	}
 	p := &kitchenPeriod{branch: b, loc: b.location()}
-	p.start, p.end, err = dayRange(p.loc, from, to, kitchenReportDays)
+	if p.start, p.end, err = dayRange(p.loc, from, to, kitchenReportDays); err != nil {
+		return nil, err
+	}
+	p.shiftName = shift
+	p.shift, err = workShiftNamed(ctx, a.DB, branchID, shift)
 	return p, err
 }
 
@@ -87,8 +94,8 @@ func shiftMinutes(ctx context.Context, q Querier, branchID int64, start, end tim
 }
 
 // KitchenReport sums up the dishes made and orders packed per person.
-func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to string) (*KitchenReport, error) {
-	p, err := a.kitchenPeriod(ctx, branchID, from, to)
+func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to, shift string) (*KitchenReport, error) {
+	p, err := a.kitchenPeriod(ctx, branchID, from, to, shift)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +108,7 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to string
 		return by[id]
 	}
 	rows, err := a.DB.Query(ctx, `SELECT CASE WHEN ready_via = 'board' THEN 0 ELSE ready_by END, sum(qty), count(*), count(DISTINCT order_id)
-		FROM order_items WHERE branch_id=$1 AND ready_by IS NOT NULL AND ready_at >= $2 AND ready_at < $3 GROUP BY 1`,
+		FROM order_items WHERE branch_id=$1 AND ready_by IS NOT NULL AND ready_at >= $2 AND ready_at < $3`+p.shift("ready_at")+` GROUP BY 1`,
 		branchID, p.start, p.end)
 	if err != nil {
 		return nil, err
@@ -125,7 +132,7 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to string
 		return nil, err
 	}
 	rows, err = a.DB.Query(ctx, `SELECT CASE WHEN packed_via = 'board' THEN 0 ELSE packed_by END, count(*)
-		FROM orders WHERE branch_id=$1 AND packed_by IS NOT NULL AND packed_at >= $2 AND packed_at < $3 GROUP BY 1`,
+		FROM orders WHERE branch_id=$1 AND packed_by IS NOT NULL AND packed_at >= $2 AND packed_at < $3`+p.shift("packed_at")+` GROUP BY 1`,
 		branchID, p.start, p.end)
 	if err != nil {
 		return nil, err
@@ -143,7 +150,7 @@ func (a *App) KitchenReport(ctx context.Context, branchID int64, from, to string
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	minutes, err := shiftMinutes(ctx, a.DB, branchID, p.start, p.end)
+	minutes, err := shiftMinutesNamed(ctx, a.DB, p.branch, p.start, p.end, p.shiftName)
 	if err != nil {
 		return nil, err
 	}
@@ -292,8 +299,8 @@ type KitchenFilter struct {
 
 // KitchenDetail is the work of one person in the period; userID 0 is what
 // was marked on the kitchen screen.
-func (a *App) KitchenDetail(ctx context.Context, branchID, userID int64, from, to string, f KitchenFilter) (*KitchenDetail, error) {
-	p, err := a.kitchenPeriod(ctx, branchID, from, to)
+func (a *App) KitchenDetail(ctx context.Context, branchID, userID int64, from, to, shift string, f KitchenFilter) (*KitchenDetail, error) {
+	p, err := a.kitchenPeriod(ctx, branchID, from, to, shift)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +314,8 @@ func (a *App) KitchenDetail(ctx context.Context, branchID, userID int64, from, t
 	if userID == 0 {
 		mine, packedMine = `oi.ready_by IS NOT NULL AND oi.ready_via = 'board' AND $4 = 0`, `o.packed_by IS NOT NULL AND o.packed_via = 'board' AND $4 = 0`
 	}
-	where := `oi.branch_id=$1 AND oi.ready_at >= $2 AND oi.ready_at < $3 AND ` + mine
+	where := `oi.branch_id=$1 AND oi.ready_at >= $2 AND oi.ready_at < $3 AND ` + mine + p.shift("oi.ready_at")
+	packedMine += p.shift("o.packed_at")
 	secs := `extract(epoch FROM oi.ready_at - oi.prep_started_at)`
 	slow := fmt.Sprintf(`(oi.prep_started_at IS NOT NULL AND %s > %d)`, secs, p.branch.KitchenSlowMinutes*60)
 	args := []any{branchID, p.start, p.end, userID}
@@ -329,7 +337,7 @@ func (a *App) KitchenDetail(ctx context.Context, branchID, userID int64, from, t
 		return nil, err
 	}
 	if userID != 0 {
-		m, err := shiftMinutes(ctx, a.DB, branchID, p.start, p.end)
+		m, err := shiftMinutesNamed(ctx, a.DB, p.branch, p.start, p.end, p.shiftName)
 		if err != nil {
 			return nil, err
 		}
@@ -486,13 +494,13 @@ func (a *App) kitchenDishes(ctx context.Context, where, secs, slow string, args 
 const kitchenExportMax = 50000
 
 // KitchenDishes lists every dish made in the period, whoever made it, for the export.
-func (a *App) KitchenDishes(ctx context.Context, branchID int64, from, to string) ([]KitchenDish, error) {
-	p, err := a.kitchenPeriod(ctx, branchID, from, to)
+func (a *App) KitchenDishes(ctx context.Context, branchID int64, from, to, shift string) ([]KitchenDish, error) {
+	p, err := a.kitchenPeriod(ctx, branchID, from, to, shift)
 	if err != nil {
 		return nil, err
 	}
 	secs := `extract(epoch FROM oi.ready_at - oi.prep_started_at)`
 	slow := fmt.Sprintf(`(oi.prep_started_at IS NOT NULL AND %s > %d)`, secs, p.branch.KitchenSlowMinutes*60)
-	return a.kitchenDishes(ctx, `oi.branch_id=$1 AND oi.ready_at >= $2 AND oi.ready_at < $3 AND oi.ready_by IS NOT NULL`, secs, slow,
+	return a.kitchenDishes(ctx, `oi.branch_id=$1 AND oi.ready_at >= $2 AND oi.ready_at < $3 AND oi.ready_by IS NOT NULL`+p.shift("oi.ready_at"), secs, slow,
 		[]any{branchID, p.start, p.end}, kitchenExportMax, 0)
 }

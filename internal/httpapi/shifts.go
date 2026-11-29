@@ -116,13 +116,13 @@ func (s *Server) kitchenReport(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.KitchenReport(c, bid, c.Query("from"), c.Query("to"))
+	out, err := s.App.KitchenReport(c, bid, c.Query("from"), c.Query("to"), c.Query("shift"))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	if wantsXLSX(c) {
-		dishes, err := s.App.KitchenDishes(c, bid, c.Query("from"), c.Query("to"))
+		dishes, err := s.App.KitchenDishes(c, bid, c.Query("from"), c.Query("to"), c.Query("shift"))
 		if err != nil {
 			fail(c, err)
 			return
@@ -154,7 +154,7 @@ func (s *Server) kitchenDetail(c *gin.Context) {
 		}
 		f.StationID = &st
 	}
-	out, err := s.App.KitchenDetail(c, bid, id, c.Query("from"), c.Query("to"), f)
+	out, err := s.App.KitchenDetail(c, bid, id, c.Query("from"), c.Query("to"), c.Query("shift"), f)
 	if err != nil {
 		fail(c, err)
 		return
@@ -169,13 +169,13 @@ func (s *Server) riderReport(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.RiderReport(c, bid, c.Query("from"), c.Query("to"))
+	out, err := s.App.RiderReport(c, bid, c.Query("from"), c.Query("to"), c.Query("shift"))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	if wantsXLSX(c) {
-		trips, err := s.App.TripsInPeriod(c, bid, c.Query("from"), c.Query("to"))
+		trips, err := s.App.TripsInPeriod(c, bid, c.Query("from"), c.Query("to"), c.Query("shift"))
 		if err != nil {
 			fail(c, err)
 			return
@@ -191,7 +191,7 @@ func (s *Server) riderDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := s.App.RiderDetail(c, bid, id, c.Query("from"), c.Query("to"))
+	out, err := s.App.RiderDetail(c, bid, id, c.Query("from"), c.Query("to"), c.Query("shift"))
 	if err != nil {
 		fail(c, err)
 		return

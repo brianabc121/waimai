@@ -295,7 +295,7 @@ func TestRiderReport(t *testing.T) {
 
 	// on the road: the planned route is there, nothing to compare yet
 	today := time.Now().In(time.FixedZone("", 8*3600)).Format("2006-01-02")
-	rep, err := a.RiderReport(ctx, s.branchID, today, today)
+	rep, err := a.RiderReport(ctx, s.branchID, today, today, "")
 	noErr(t, err)
 	if !rep.StoreSet || len(rep.Riders) != 2 || rep.Riders[0].ID != s.rider1 || !rep.Riders[0].OnTrip || rep.Riders[0].Trips != 1 ||
 		rep.Riders[0].Orders != 2 || rep.Riders[0].CompareM != 0 || rep.Riders[1].Trips != 0 {
@@ -320,7 +320,7 @@ func TestRiderReport(t *testing.T) {
 	_, err = a.AdvanceTripsAt(ctx, t0.Add(10*time.Minute))
 	noErr(t, err)
 
-	rep, err = a.RiderReport(ctx, s.branchID, today, today)
+	rep, err = a.RiderReport(ctx, s.branchID, today, today, "")
 	noErr(t, err)
 	l := rep.Riders[0]
 	if l.Trips != 1 || l.Delivered != 1 || l.Failed != 1 || l.OnTrip || l.Detours != 1 || l.NoTrack != 0 ||
@@ -328,7 +328,7 @@ func TestRiderReport(t *testing.T) {
 		l.Cash != far.Totals.Total || l.ShiftMinutes < 0 {
 		t.Fatalf("after the trip: %+v", l)
 	}
-	det, err := a.RiderDetail(ctx, s.branchID, s.rider1, today, today)
+	det, err := a.RiderDetail(ctx, s.branchID, s.rider1, today, today, "")
 	noErr(t, err)
 	if len(det.Days) != 1 || det.Days[0].Trips != 1 || det.Days[0].Delivered != 1 || len(det.Trips) != 1 {
 		t.Fatalf("detail: %+v", det)
@@ -365,7 +365,7 @@ func TestRiderReport(t *testing.T) {
 	noErr(t, err)
 	_, err = a.AdvanceTrips(ctx)
 	noErr(t, err)
-	det, err = a.RiderDetail(ctx, s.branchID, s.rider2, today, today)
+	det, err = a.RiderDetail(ctx, s.branchID, s.rider2, today, today, "")
 	noErr(t, err)
 	if tp := det.Trips[0]; tp.EndReason != "off_duty" || tp.PlannedM == nil || tp.CompareM == nil || *tp.CompareM*2 < *tp.PlannedM-5 ||
 		*tp.CompareM*2 > *tp.PlannedM+5 || tp.ActualM != nil || tp.OverM != nil {
@@ -380,7 +380,7 @@ func TestRiderReport(t *testing.T) {
 	noErr(t, err)
 	_, err = a.AdvanceTrips(ctx)
 	noErr(t, err)
-	det, err = a.RiderDetail(ctx, s.branchID, s.rider2, today, today)
+	det, err = a.RiderDetail(ctx, s.branchID, s.rider2, today, today, "")
 	noErr(t, err)
 	if tp := det.Trips[1]; tp.PlannedM != nil || tp.PlannedSource != "" {
 		t.Fatalf("no position: %+v", tp)
@@ -467,7 +467,7 @@ func TestPlannedRouteFromService(t *testing.T) {
 		t.Fatalf("planned by the service: %+v %v", d.Trip, order)
 	}
 	today := time.Now().In(time.FixedZone("", 8*3600)).Format("2006-01-02")
-	rep, err := a.RiderReport(ctx, s.branchID, today, today)
+	rep, err := a.RiderReport(ctx, s.branchID, today, today, "")
 	noErr(t, err)
 	if !rep.RoadRoutes {
 		t.Fatal("the report must say routes are on real roads")

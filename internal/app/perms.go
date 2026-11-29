@@ -46,6 +46,9 @@ const (
 	PermCash          = "cash"
 	PermBills         = "bills"
 	PermReconcile     = "reconcile"
+	// PermCashCount counts the drawer at the end of a shift
+	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
+	PermCashCount     = "cash.count"
 	PermRiderView     = "rider.view"
 	PermDeliveryMap   = "delivery.map"
 	PermStaffView     = "staff.view"
@@ -107,6 +110,7 @@ var PermCatalog = []PermDef{
 	{Code: PermCash, Group: "money", Cashier: false, Manager: true},
 	{Code: PermBills, Group: "money", Cashier: false, Manager: true},
 	{Code: PermReconcile, Group: "money", Cashier: false, Manager: true},
+	{Code: PermCashCount, Group: "money", Cashier: false, Manager: true},
 	{Code: PermWalletRefund, Group: "money", Cashier: false, Manager: true, Requires: []string{PermOrderAftersale}},
 	{Code: PermWalletView, Group: "money", Cashier: false, Manager: true},
 	{Code: PermStoredTopup, Group: "money", Cashier: true, Manager: true},
