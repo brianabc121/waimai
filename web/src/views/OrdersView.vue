@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../riderChatDesk'
 import { useNow } from '../now'
 import AddrText from './AddrText.vue'
 import { googleMapsLink } from '../maps'
@@ -475,7 +476,8 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
           <div v-if="selected.delivery" class="row between">
             <span class="muted">{{ t('rider') }}</span>
             <span>{{ selected.delivery.rider_name }} <span class="tag">{{ selected.delivery.status }}</span>
-              <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span></span>
+              <span v-if="unread(selected)" class="tag bad" data-testid="rider-unread">{{ t('rd.unread') }}</span>
+              <router-link v-if="can('chat.rider_view') && selected.delivery.rider_name" class="btn link small" style="margin-inline-start:6px" data-testid="order-rider-chat" :to="{ path: '/merchant/rider-chats', query: { order: selected.id } }">{{ t('rcd.open_chat') }}</router-link></span>
           </div>
           <div v-if="selected.delivery && unread(selected)" class="banner warn small">{{ t('rd.unread_hint', { name: selected.delivery.rider_name }) }}
             <a v-if="selected.delivery.rider_phone" :href="'tel:' + selected.delivery.rider_phone">{{ selected.delivery.rider_phone }}</a></div>

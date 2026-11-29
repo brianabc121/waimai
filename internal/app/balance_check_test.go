@@ -195,6 +195,12 @@ func TestBalanceSampleTrialBalance(t *testing.T) {
 	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.chicken, Qty: 2, OptionIDs: []int64{s.spiceMild}}}, true, nil)
 	noErr(t, err)
 	checked(t, "B-S4 spend", o.ID)
+	// The order is handed over before the day is closed. Left waiting, it is
+	// cancelled for not being accepted ten minutes later, and when the whole
+	// package takes longer than that the money comes back on the closed day
+	// (W19 at the final check over everything).
+	o = finishPickup(t, o, s.staff)
+	checked(t, "B-S4 handed over", o.ID)
 	var tz string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT timezone FROM branches WHERE id=$1`, s.branchID).Scan(&tz))
 	loc, err := time.LoadLocation(tz)

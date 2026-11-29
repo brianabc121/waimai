@@ -155,9 +155,11 @@ type RiderReport struct {
 	Riders     []RiderLine `json:"riders"`
 }
 
-func (a *App) tripsIn(ctx context.Context, b *Branch, riderID *int64, start, end time.Time) ([]Trip, error) {
+// tripsIn lists the trips that set out in the period; shift narrows them to
+// one work shift (docs/SHIFT_DESIGN.md §7).
+func (a *App) tripsIn(ctx context.Context, b *Branch, riderID *int64, start, end time.Time, shift func(col string) string) ([]Trip, error) {
 	rows, err := a.DB.Query(ctx, `SELECT `+tripCols+` FROM rider_trips t WHERE t.branch_id=$1 AND t.started_at >= $2 AND t.started_at < $3
-		AND ($4::bigint IS NULL OR t.rider_id = $4) AND t.end_reason <> 'empty' ORDER BY t.started_at, t.id`, b.ID, start, end, riderID)
+		AND ($4::bigint IS NULL OR t.rider_id = $4) AND t.end_reason <> 'empty'`+shift("t.started_at")+` ORDER BY t.started_at, t.id`, b.ID, start, end, riderID)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +167,7 @@ func (a *App) tripsIn(ctx context.Context, b *Branch, riderID *int64, start, end
 }
 
 // RiderReport sums up the trips of every rider in the period.
-func (a *App) RiderReport(ctx context.Context, branchID int64, from, to string) (*RiderReport, error) {
+func (a *App) RiderReport(ctx context.Context, branchID int64, from, to, shift string) (*RiderReport, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -175,9 +177,13 @@ func (a *App) RiderReport(ctx context.Context, branchID int64, from, to string) 
 	if err != nil {
 		return nil, err
 	}
+	inShift, err := workShiftNamed(ctx, a.DB, branchID, shift)
+	if err != nil {
+		return nil, err
+	}
 	out := &RiderReport{From: from, To: to, Timezone: b.Timezone, Currency: b.Currency, DetourPercent: b.DetourPercent,
 		DetourMeters: b.DetourMeters, StoreSet: b.Lat != nil && b.Lng != nil, RoadRoutes: a.router() != nil}
-	trips, err := a.tripsIn(ctx, b, nil, start, end)
+	trips, err := a.tripsIn(ctx, b, nil, start, end, inShift)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +220,7 @@ func (a *App) RiderReport(ctx context.Context, branchID int64, from, to string) 
 		}
 	}
 	rows, err := a.DB.Query(ctx, `SELECT rider_id, sum(amount_collected) FROM cash_collections
-		WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3 GROUP BY 1`, branchID, start, end)
+		WHERE branch_id=$1 AND created_at >= $2 AND created_at < $3`+inShift("created_at")+` GROUP BY 1`, branchID, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +236,7 @@ func (a *App) RiderReport(ctx context.Context, branchID int64, from, to string) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	minutes, err := shiftMinutes(ctx, a.DB, branchID, start, end)
+	minutes, err := shiftMinutesNamed(ctx, a.DB, b, start, end, shift)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +333,7 @@ type RiderDetail struct {
 }
 
 // RiderDetail lists the trips of one rider in the period.
-func (a *App) RiderDetail(ctx context.Context, branchID, riderID int64, from, to string) (*RiderDetail, error) {
+func (a *App) RiderDetail(ctx context.Context, branchID, riderID int64, from, to, shift string) (*RiderDetail, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -337,8 +343,12 @@ func (a *App) RiderDetail(ctx context.Context, branchID, riderID int64, from, to
 	if err != nil {
 		return nil, err
 	}
+	inShift, err := workShiftNamed(ctx, a.DB, branchID, shift)
+	if err != nil {
+		return nil, err
+	}
 	out := &RiderDetail{From: from, To: to, Timezone: b.Timezone, Days: []RiderDay{}}
-	if out.Trips, err = a.tripsIn(ctx, b, &riderID, start, end); err != nil {
+	if out.Trips, err = a.tripsIn(ctx, b, &riderID, start, end, inShift); err != nil {
 		return nil, err
 	}
 	if out.Trips == nil {
@@ -425,7 +435,7 @@ func (a *App) TripDetail(ctx context.Context, branchID, tripID int64) (*TripDeta
 
 // TripsInPeriod lists the trips of every rider in the period with their
 // orders, for the export.
-func (a *App) TripsInPeriod(ctx context.Context, branchID int64, from, to string) ([]Trip, error) {
+func (a *App) TripsInPeriod(ctx context.Context, branchID int64, from, to, shift string) ([]Trip, error) {
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -434,7 +444,11 @@ func (a *App) TripsInPeriod(ctx context.Context, branchID int64, from, to string
 	if err != nil {
 		return nil, err
 	}
-	trips, err := a.tripsIn(ctx, b, nil, start, end)
+	inShift, err := workShiftNamed(ctx, a.DB, branchID, shift)
+	if err != nil {
+		return nil, err
+	}
+	trips, err := a.tripsIn(ctx, b, nil, start, end, inShift)
 	if err != nil {
 		return nil, err
 	}

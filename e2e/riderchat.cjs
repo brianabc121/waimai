@@ -5,14 +5,18 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/riderchat.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
-const { mkdirSync } = require('node:fs')
+const { mkdirSync, readFileSync, mkdtempSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
 
 ;(async () => {
 
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const browser = await chromium.launch()
+// the rider's microphone is a made-up one that beeps
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const errors = []
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
@@ -22,7 +26,7 @@ async function open(viewport) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
-  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|WebSocket|livekit/i.test(m.text())) errors.push(`console: ${m.text()}`) })
   page.on('dialog', d => d.accept('e2e reason'))
   return page
 }
@@ -101,6 +105,99 @@ await cust.screenshot({ path: `${SHOTS}/riderchat-customer.png` })
 await rider.screenshot({ path: `${SHOTS}/riderchat-rider.png` })
 step('the rider sent a picture and the customer got it')
 
+// ---- voice message and video (a server with ffmpeg) ----
+if (await rider.locator(tid('rc-mic')).count()) {
+  await rider.context().grantPermissions(['microphone'])
+  await rider.click(tid('rc-mic'))
+  await rider.locator(tid('rc-recording')).waitFor()
+  await rider.waitForTimeout(2300)
+  await rider.click(tid('rc-rec-send'))
+  const voice = cust.locator(`${tid('rc-msg')}[data-mine=false] ${tid('rc-voice')}`)
+  await voice.waitFor({ timeout: 30000 })
+  expect(/^[1-4]″$/.test((await voice.innerText()).trim()), `the voice message says how long it is: ${await voice.innerText()}`)
+  await voice.click()
+  await cust.locator(`${tid('rc-voice')}.on`).waitFor()
+  step('the rider recorded a voice message and the customer played it')
+
+  const dir = mkdtempSync(join(tmpdir(), 'riderchat-'))
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(dir, 'door.mp4')])
+  await cust.setInputFiles(tid('rc-video-file'), { name: 'door.mp4', mimeType: 'video/mp4', buffer: readFileSync(join(dir, 'door.mp4')) })
+  const video = rider.locator(`${tid('rc-msg')}[data-mine=false] ${tid('rc-video')}`)
+  await video.waitFor({ timeout: 60000 })
+  expect((await rider.request.get(BASE + await video.getAttribute('poster'))).ok(), 'the video has a still picture')
+  const part = await rider.request.get(BASE + await video.getAttribute('src'), { headers: { Range: 'bytes=0-99' } })
+  expect(part.status() === 206, `the video answers range requests: ${part.status()}`)
+  await rider.screenshot({ path: `${SHOTS}/riderchat-media.png` })
+  step('the customer sent a video and the rider got it')
+} else console.log('- this server has no ffmpeg: voice messages and videos are not offered')
+
+// ---- voice call (a server with LiveKit set up) ----
+// Signalling is this system's own; where no LiveKit answers at the address
+// (CI), everything but the sound itself is exercised.
+if (await cust.locator(tid('rc-call')).count()) {
+  const chatURL = rider.url()
+  await rider.goto(BASE + '/work') // the rider is somewhere else: on the task list
+  await rider.waitForSelector('[data-delivery]')
+  await cust.click(tid('rc-call'))
+  await cust.locator(`${tid('call-full')}[data-state=ringing]`).waitFor()
+  expect((await cust.locator(tid('call-status')).innerText()).includes('正在呼叫'), 'the caller sees that it rings')
+  await rider.locator(tid('call-accept')).waitFor({ timeout: 20000 })
+  expect((await rider.locator(tid('call-peer')).innerText()).includes('王小明'), 'the rider sees who calls')
+  await rider.screenshot({ path: `${SHOTS}/ridercall-incoming.png` })
+  await rider.click(tid('call-accept'))
+  await rider.locator(`${tid('call-full')}[data-state=active]`).waitFor()
+  await cust.locator(`${tid('call-full')}[data-state=active]`).waitFor()
+  step('the customer called, the rider (on another page) answered')
+
+  // shrunk to a button, the call goes on while the customer looks at the order
+  await cust.screenshot({ path: `${SHOTS}/ridercall-full.png` })
+  await cust.click(tid('call-min'))
+  await cust.locator(tid('call-bubble')).waitFor()
+  await cust.click(tid('rc-back'))
+  await cust.waitForURL('**/o/**')
+  await cust.waitForTimeout(1500)
+  expect(/^\d+:\d\d$/.test((await cust.locator(tid('call-bubble')).innerText()).trim()), `the button counts the time: ${await cust.locator(tid('call-bubble')).innerText()}`)
+  await cust.screenshot({ path: `${SHOTS}/ridercall-small.png` })
+  await cust.click(tid('call-bubble'))
+  await cust.click(tid('call-hangup'))
+  await cust.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await rider.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await cust.click(tid('act-rider-chat'))
+  await cust.locator(`${tid('rc-callrec')}[data-result=ok]`).waitFor()
+  step('the call went on as a floating button on the order page; hanging up left a line in the conversation')
+
+  // the rider calls back and the customer declines
+  await rider.goto(chatURL)
+  await rider.click(tid('rc-call'))
+  await cust.locator(tid('call-decline')).waitFor({ timeout: 20000 })
+  await cust.click(tid('call-decline'))
+  await rider.locator(`${tid('rc-callrec')}[data-result=declined]`).waitFor()
+  await rider.locator(tid('call-full')).waitFor({ state: 'detached' })
+  await cust.locator(tid('call-full')).waitFor({ state: 'detached' })
+  step('the rider called back and the customer declined')
+} else console.log('- this server has no LiveKit: no voice calls')
+
+// ---- block and report ----
+await rider.click(tid('rc-more'))
+await rider.click(tid('rc-block'))
+await rider.locator(tid('rc-blocked')).waitFor()
+await cust.fill(tid('rc-input'), '在吗')
+await cust.click(tid('rc-send'))
+await cust.locator(tid('rc-failed')).waitFor()
+expect((await cust.locator(tid('rc-failed')).innerText()).includes('消息没有送达'), 'the blocked customer is only told that it did not arrive')
+await rider.click(tid('rc-more'))
+await rider.click(tid('rc-unblock'))
+await rider.locator(tid('rc-input')).waitFor()
+await cust.click(tid('rc-failed'))
+await rider.locator(`${tid('rc-msg')}[data-mine=false]:has-text("在吗")`).waitFor()
+await cust.click(tid('rc-more'))
+await cust.click(tid('rc-report'))
+await cust.check(tid('chat-report-harassment'))
+await cust.click(tid('chat-report-send'))
+await cust.locator(tid('rc-notice')).waitFor()
+step('the rider blocked and unblocked the customer; the customer filed a report')
+
 // ---- the message list ----
 await cust.goto(BASE + '/me/messages?tab=chats')
 const row = cust.locator(tid('rider-chat-row')).first()
@@ -111,11 +208,54 @@ await cust.waitForURL('**/chat/rider/**')
 await cust.locator(`${tid('rc-msg')}:has-text("${hello}")`).waitFor()
 step('the conversation is on the customer\'s message list')
 
+// ---- the store reads it, and cannot write ----
+const chatId = new URL(rider.url()).pathname.split('/').pop()
+const orderId = (await (await rider.request.get(`${BASE}/api/v1/rider/chat/${chatId}`)).json()).order_id
+expect(!(await desk.locator(tid('nav-rider-chats')).count()), 'an order taker sees "rider chats" without the permission')
+const denied = await desk.request.get(`${BASE}/api/v1/merchant/branches/1/rider-chats`)
+expect(denied.status() === 403 || denied.status() === 404, `an order taker got ${denied.status()} for the rider chats`)
+const boss = await open({ width: 1280, height: 800 })
+await login(boss, 'owner1')
+await boss.goto(BASE + '/merchant/orders')
+await boss.click(`.ord:has-text("${orderNo}")`)
+await boss.click(tid('order-rider-chat'))
+await boss.waitForURL('**/merchant/rider-chats?order=*')
+await boss.locator(`${tid('rcd-msg')}:has-text("${hello}")`).waitFor()
+await boss.locator(tid('rcd-readonly')).waitFor()
+expect(!(await boss.locator('[data-testid=rider-chats-page] textarea').count()), 'the store page has a box to write in')
+expect(await boss.locator(`${tid('rcd-row')}[data-order="${orderNo.replace(/^#/, '')}"]`).count() === 1, 'the list has the order')
+expect(/•/.test(await boss.locator(tid('rcd-customer-phone')).innerText()), 'the customer\'s phone is shown masked')
+await boss.screenshot({ path: `${SHOTS}/rider-chats-store.png` })
+step('the owner opened the conversation from the order and read it; there is nowhere to write, and an order taker has no access')
+
+// ---- the platform reads it, deals with the report and can stop the rider ----
+const plat = await open({ width: 1280, height: 800 })
+await plat.goto(BASE + '/admin/login')
+await plat.fill('input[autocomplete=username]', 'admin')
+await plat.fill('input[type=password]', 'demo1234')
+await plat.click('button.primary')
+await plat.waitForURL(u => !/\/login$/.test(u.pathname))
+await plat.goto(BASE + '/admin/chats')
+await plat.click(tid('ax-k-rider'))
+await plat.waitForURL('**/admin/rider-chats')
+await plat.click(`${tid('axr-row')}[data-order="${orderNo.replace(/^#/, '')}"]`)
+await plat.locator(`${tid('rcd-msg')}:has-text("${hello}")`).waitFor()
+await plat.locator(tid('axr-report')).first().waitFor()
+await plat.click(tid('axr-resolve'))
+await plat.locator(tid('axr-resolve')).waitFor({ state: 'detached' })
+await plat.click(tid('axr-rider-off'))
+await plat.locator(tid('axr-chat-off')).waitFor()
+const muted = await rider.request.post(`${BASE}/api/v1/rider/chat/${chatId}/messages`, { data: { kind: 'text', text: 'still here?', client_id: 'e2e-off' } })
+expect(muted.status() >= 400, `a stopped rider could still write (${muted.status()})`)
+await plat.screenshot({ path: `${SHOTS}/rider-chats-admin.png` })
+await plat.click(tid('axr-rider-off'))
+await plat.locator(tid('axr-chat-off')).waitFor({ state: 'detached' })
+step('the platform read it, dealt with the report, stopped the rider from writing and let them again')
+
 // ---- nobody else reads it ----
 const other = await open({ width: 390, height: 844 })
 await login(other, 'rider2')
-const id = new URL(rider.url()).pathname.split('/').pop()
-const res = await other.request.get(`${BASE}/api/v1/rider/chat/${id}`)
+const res = await other.request.get(`${BASE}/api/v1/rider/chat/${chatId}`)
 expect(res.status() === 404, `another rider got ${res.status()} for the conversation`)
 step('another rider cannot open it')
 

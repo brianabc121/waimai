@@ -73,6 +73,9 @@ var settingDefs = []settingDef{
 	{"CF_PURGE_TOKEN", "storage", true, func(c *config.Config) *string { return &c.CFPurgeToken }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 	{"RIDER_CHAT_HOURS", "rider_chat", false, func(c *config.Config) *string { return &c.RiderChatHours }},
+	{"LIVEKIT_URL", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitURL }},
+	{"LIVEKIT_API_KEY", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitAPIKey }},
+	{"LIVEKIT_API_SECRET", "rider_call", true, func(c *config.Config) *string { return &c.LiveKitAPISecret }},
 }
 
 func settingDefByKey(key string) *settingDef {
@@ -454,6 +457,8 @@ type SettingsView struct {
 		} `json:"ai"`
 		// RiderChatHours is how long after a delivery customer and rider still write.
 		RiderChatHours int `json:"rider_chat_hours"`
+		// RiderCalls: customers and riders can call each other (LiveKit is set up).
+		RiderCalls bool `json:"rider_calls"`
 	} `json:"active"`
 	// WeakSecret: APP_SECRET is the development default, so the encryption
 	// protects nothing.
@@ -530,6 +535,7 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 		out.Active.AI.Source, out.Active.AI.Protocol, out.Active.AI.URL = gw.source, gw.protocol, gw.endpointURL()
 		out.Active.AI.Plain = strings.HasPrefix(gw.baseURL, "http://")
 	}
+	out.Active.RiderCalls = liveKitOf(&cfg) != nil
 	out.Active.Translate = "off"
 	if tr := newTranslator(cfg, gw); tr != nil {
 		out.Active.Translate = tr.Name()
@@ -599,6 +605,11 @@ func checkSetting(key, v string) error {
 	case "STORE_SITE_DOMAIN":
 		if !validDomain(strings.ToLower(v)) {
 			return ErrValidation("STORE_SITE_DOMAIN must be a domain such as abcfood.com")
+		}
+	case "LIVEKIT_URL":
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "wss" && u.Scheme != "ws") || u.Host == "" {
+			return ErrValidation("LIVEKIT_URL must be a wss:// address")
 		}
 	case "RIDER_CHAT_HOURS":
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {

@@ -734,3 +734,48 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 清缓存令牌：Cloudflare 后台 → 我的个人资料 → API 令牌 → 创建令牌，权限选“区域 → 缓存清除 → 清除”，范围只选这个域名。
 
 不填也不影响使用。
+
+## 22. 顾客联系骑手（聊天、语音和视频消息、语音通话）
+
+方案见 `docs/RIDER_CHAT_DESIGN.md`。顾客和骑手按订单聊天这部分**不用另外开通**：它不经过 OpenIM，消息和文件都存在 PostgreSQL 里，服务器更新后就有。
+
+- 语音消息和视频要用 ffmpeg 转码。Docker 镜像已经带了；不用 Docker 的单机运行（第 12 节）要自己装：`sudo apt install ffmpeg`。没装的话聊天页不显示麦克风和视频按钮，其他照常。
+- 送达后还能联系几小时，在平台后台“密钥设置 → 顾客联系骑手”里改，默认 3 小时。
+
+### 22.1 语音通话（可选）
+
+通话的声音走自己服务器上的 LiveKit（开源，一个容器，空载约 100 MB 内存）。不开的话聊天页没有“语音通话”按钮，顾客和骑手仍然可以发消息、拨打普通电话。
+
+1. 服务器防火墙（云厂商的安全组也要）放行两个端口：**UDP 7882** 和 **TCP 7881**。声音直接走这两个端口，不经过 Caddy。
+
+   ```
+   sudo ufw allow 7882/udp
+   sudo ufw allow 7881/tcp
+   ```
+
+2. 在 `.env` 里加三行（也可以不写 `.env`，到平台后台“密钥设置 → 顾客和骑手语音通话”里填，但 `LIVEKIT_API_KEY` 和 `LIVEKIT_API_SECRET` 两边要一样，因为 LiveKit 容器只读 `.env`）：
+
+   ```
+   LIVEKIT_URL=wss://order.example.com
+   LIVEKIT_API_KEY=hippo
+   LIVEKIT_API_SECRET=……（openssl rand -hex 24 生成）
+   ```
+
+   `LIVEKIT_URL` 就是点餐系统自己的地址，把 `https` 换成 `wss`。不用给 LiveKit 单独配域名和证书：浏览器连的是 `wss://order.example.com/rtc`，由 `web` 容器转给 LiveKit。
+
+3. 启动时带上 `call` 这一组（开了聊天的话两组都带）：
+
+   ```
+   docker compose --profile call up -d --build
+   docker compose --profile im --profile call up -d --build
+   ```
+
+4. 检查：平台后台“密钥设置”里“顾客和骑手语音通话”显示“已启用”；用两部手机，一部顾客下单、一部骑手接单，在聊天页右上角点电话图标互相打一次，确认两边都能听到。听不到、页面提示“声音没有连上”，多半是第 1 步的端口没放行。
+
+说明：
+
+- 通话必须在 HTTPS 下（浏览器只在 HTTPS 页面给麦克风）。
+- 一通电话最长 30 分钟，响铃 30 秒没人接算未接。通话不录音；谁打给谁、接没接、打了多久记在聊天记录里。
+- 骑手用安卓 App 的，要**重新打包并安装新版 App**（第 15.5 节）：新版才有麦克风权限，以及通话时切到导航也不断的“正在通话”通知。旧版 App 里发不了语音消息、打不了语音通话。
+- 顾客没有 App：顾客没开着网页时，来电只能靠浏览器推送提醒（第 14.3 节的 VAPID 密钥），点开通知后进入聊天页再回拨。iPhone 上把网页切到后台，通话会断。这些是网页本身的限制，真机测试清单见 `docs/RIDER_CHAT_DESIGN.md` 第 17 节。
+

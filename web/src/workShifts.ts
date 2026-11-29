@@ -92,6 +92,40 @@ extend({
   'wr.day': ['班次日', 'Shift day'],
   'wr.see_day': ['看这天', 'See this day'],
   'wr.day_off': ['这天没有开启班次', 'No shifts that day'],
+  // who worked a shift, and the count at its end (docs/SHIFT_DESIGN.md §5.2, §5.5)
+  'wr.staff_n': ['当班 {n} 人', '{n} at work'],
+  'wr.staff_h': ['当班员工', 'Staff of the shift'],
+  'wr.staff_none': ['这个班没有人打卡，也没有人下单、出品或送达。', 'Nobody clocked on in this shift, placed an order, got goods ready or delivered.'],
+  'wr.st.name': ['员工', 'Staff'],
+  'wr.st.time': ['上班 – 下班', 'On – off'],
+  'wr.st.hours': ['当班时长', 'Time in the shift'],
+  'wr.st.orders': ['下单', 'Orders placed'],
+  'wr.st.ready': ['做好商品', 'Goods ready'],
+  'wr.st.delivered': ['送达', 'Delivered'],
+  'wr.st.no_clock': ['没打卡', 'Not clocked on'],
+  'wr.st.at_work': ['在岗', 'At work'],
+  'wr.count_row': ['交班点钞', 'Count at the end of the shift'],
+  'wc.title': ['交班点钞', 'Count the drawer'],
+  'wc.hint': ['班结束时点一下钱箱，填实际点到的现金。不点也不影响收款和售后，只是多一条记录。', 'Count the drawer when a shift ends and enter the cash that is in it. Not counting stops nothing; a count is only a note.'],
+  'wc.none': ['现在没有班次。', 'There are no shifts right now.'],
+  'wc.not_started': ['还没开始', 'Not started'],
+  'wc.not_counted': ['还没点', 'Not counted'],
+  'wc.counted': ['已点', 'Counted'],
+  'wc.even': ['相符', 'matches'],
+  'wc.short': ['少 {v}', '{v} short'],
+  'wc.over': ['多 {v}', '{v} over'],
+  'wc.running': ['这个班还没结束', 'the shift is still running'],
+  'wc.by': ['{name} 在 {at} 点了 {v}', '{name} counted {v} at {at}'],
+  'wc.corrected': ['更正过 {n} 次', 'corrected {n} times'],
+  'wc.amount': ['实点现金', 'Cash counted'],
+  'wc.note': ['备注（可不填）', 'Note (optional)'],
+  'wc.need_amount': ['请填实点的现金', 'Enter the cash you counted'],
+  'wc.count': ['点钞', 'Count'],
+  'wc.correct': ['更正', 'Correct'],
+  'wc.sum': ['当天各班点钞合计：{n} 个班，实点 {v}，{d}', 'Counts of the day\'s shifts: {n} shifts, {v} counted, {d}'],
+  'wc.filter': ['班次', 'Shift'],
+  'rp.p.cash.count': ['交班点钞', 'Count the drawer after a shift'],
+  'rp.d.cash.count': ['班结束时点钱箱、填实点金额。更正已经点过的要有“对账”权限', 'Count the drawer when a shift ends. Putting a count right needs the reconciliation permission'],
 })
 
 export interface WorkShift { id: number; name: string; color: string; start: string; end: string; start_off: number; end_off: number }
@@ -113,7 +147,18 @@ export interface ShiftTakings {
 }
 export interface ShiftSales { orders: number; cancelled: number; subtotal: number; discount: number; total: number; types: { type: string; orders: number; total: number }[] }
 // id: a shift's own, -1 the time outside the shifts, 0 the whole day
-export interface ShiftColumn { id: number; name: string; color: string; start: string; end: string; from: string; to: string; sales: ShiftSales; takings: ShiftTakings }
+export interface ShiftStaff { user_id: number; name: string; from: string | null; to: string | null; minutes: number; orders: number; ready: number; delivered: number }
+export interface ShiftCashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string; corrections?: number }
+export interface ShiftColumn {
+  id: number; name: string; color: string; start: string; end: string; from: string; to: string; sales: ShiftSales; takings: ShiftTakings
+  staff: ShiftStaff[] | null; count: ShiftCashCount | null
+}
+export interface ShiftCountSheet {
+  day: string; timezone: string; currency: string
+  shifts: { id: number; name: string; color: string; start: string; end: string; from: string; to: string; started: boolean; running: boolean; expected: number; count: ShiftCashCount | null }[]
+}
+// a stretch of attendance within one shift
+export interface WorkShiftSpan { day: string; shift_id: number; name: string; color: string; minutes: number }
 export interface ShiftDayReport { day: string; timezone: string; currency: string; enabled: boolean; first_day: string; whole: boolean; shifts: ShiftColumn[]; total: ShiftColumn }
 export interface ShiftRangeShift { name: string; color: string; outside: boolean; orders: number; total: number }
 export interface ShiftRangeReport {

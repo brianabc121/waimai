@@ -29,14 +29,17 @@ const (
 	PermTableUse         = "table.use"
 	PermTableManage      = "table.manage"
 	// The queue display (docs/QUEUE_DISPLAY_DESIGN.md §10).
-	PermQueueUse      = "queue.use"
-	PermQueueJump     = "queue.jump"
-	PermQueueManage   = "queue.manage"
-	PermMemberView    = "member.view"
-	PermMemberEdit    = "member.edit"
-	PermChatReply     = "chat.reply"
-	PermChatSettings  = "chat.settings"
-	PermSupport       = "support"
+	PermQueueUse     = "queue.use"
+	PermQueueJump    = "queue.jump"
+	PermQueueManage  = "queue.manage"
+	PermMemberView   = "member.view"
+	PermMemberEdit   = "member.edit"
+	PermChatReply    = "chat.reply"
+	PermChatSettings = "chat.settings"
+	PermSupport      = "support"
+	// PermRiderChat: read the conversations between customers and riders
+	// (docs/RIDER_CHAT_DESIGN.md §7.1). Nobody in the store writes in them.
+	PermRiderChat     = "chat.rider_view"
 	PermMenuSoldOut   = "menu.soldout"
 	PermMenuEdit      = "menu.edit"
 	PermMenuTranslate = "menu.translate"
@@ -46,6 +49,9 @@ const (
 	PermCash          = "cash"
 	PermBills         = "bills"
 	PermReconcile     = "reconcile"
+	// PermCashCount counts the drawer at the end of a shift
+	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
+	PermCashCount     = "cash.count"
 	PermRiderView     = "rider.view"
 	PermDeliveryMap   = "delivery.map"
 	PermStaffView     = "staff.view"
@@ -98,6 +104,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChatReply, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermChatSettings, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermSupport, Group: "customer", Cashier: true, Manager: true},
+	{Code: PermRiderChat, Group: "customer", Cashier: false, Manager: true},
 	{Code: PermMenuSoldOut, Group: "menu", Cashier: true, Manager: true},
 	{Code: PermMenuEdit, Group: "menu", Cashier: false, Manager: true, Requires: []string{PermMenuSoldOut}},
 	{Code: PermMenuTranslate, Group: "menu", Cashier: false, Manager: true},
@@ -107,6 +114,7 @@ var PermCatalog = []PermDef{
 	{Code: PermCash, Group: "money", Cashier: false, Manager: true},
 	{Code: PermBills, Group: "money", Cashier: false, Manager: true},
 	{Code: PermReconcile, Group: "money", Cashier: false, Manager: true},
+	{Code: PermCashCount, Group: "money", Cashier: false, Manager: true},
 	{Code: PermWalletRefund, Group: "money", Cashier: false, Manager: true, Requires: []string{PermOrderAftersale}},
 	{Code: PermWalletView, Group: "money", Cashier: false, Manager: true},
 	{Code: PermStoredTopup, Group: "money", Cashier: true, Manager: true},

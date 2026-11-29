@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 
@@ -22,6 +23,14 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/messages", w, s.riderChatSend)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
+	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
+	api.POST("/customer/rider-chat/:order/video", w, s.riderChatVideo)
+	api.POST("/customer/rider-chat/:order/block", w, s.riderChatBlock)
+	api.POST("/customer/rider-chat/:order/report", s.limit(s.reportLimit), s.riderChatReport)
+	api.POST("/customer/rider-chat/:order/call", w, s.riderCallStart)
+	api.GET("/customer/rider-call", s.riderCallCurrent)
+	api.POST("/customer/rider-call/:id/answer", w, s.riderCallAnswer)
+	api.POST("/customer/rider-call/:id/end", w, s.riderCallEnd)
 	api.GET("/rider-media/:token", s.riderMedia)
 	api.GET("/rider-media/:token/poster", s.riderMediaPoster)
 	// the rider names it by its number
@@ -30,6 +39,14 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/messages", s.riderChatSend)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
+	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
+	auth.POST("/rider/chat/:order/video", s.riderChatVideo)
+	auth.POST("/rider/chat/:order/block", s.riderChatBlock)
+	auth.POST("/rider/chat/:order/report", s.riderChatReport)
+	auth.POST("/rider/chat/:order/call", s.riderCallStart)
+	auth.GET("/rider/call", s.riderCallCurrent)
+	auth.POST("/rider/call/:id/answer", s.riderCallAnswer)
+	auth.POST("/rider/call/:id/end", s.riderCallEnd)
 }
 
 // customerLive is the stream of a signed-in customer: hints that a rider
@@ -43,13 +60,13 @@ func (s *Server) customerLive(c *gin.Context) {
 // riderChatWho is the customer or the rider who asks.
 func (s *Server) riderChatWho(c *gin.Context) (app.RiderChatViewer, bool) {
 	if u := currentUser(c); u != nil {
-		return app.RiderChatViewer{RiderID: u.ID}, true
+		return app.RiderChatViewer{RiderID: u.ID, Lang: reqLang(c)}, true
 	}
 	cu, ok := s.me(c)
 	if !ok {
 		return app.RiderChatViewer{}, false
 	}
-	return app.RiderChatViewer{CustomerID: cu.ID}, true
+	return app.RiderChatViewer{CustomerID: cu.ID, Lang: reqLang(c)}, true
 }
 
 // riderChatAs also finds the order in the address.
@@ -117,6 +134,67 @@ func (s *Server) riderChatImage(c *gin.Context) {
 	}
 }
 
+// recordingBody reads an uploaded recording of at most max bytes.
+func recordingBody(c *gin.Context, max int) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, int64(max)+1))
+	if err != nil || len(body) > max {
+		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large"))
+		return nil, false
+	}
+	return body, true
+}
+
+func (s *Server) riderChatVoice(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if body, ok := recordingBody(c, app.RiderVoiceMaxBytes); ok {
+		token, err := s.App.AddRiderChatVoice(c, v, id, body)
+		reply(c, gin.H{"token": token}, err)
+	}
+}
+
+func (s *Server) riderChatVideo(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	if body, ok := recordingBody(c, app.RiderVideoMaxBytes); ok {
+		token, err := s.App.AddRiderChatVideo(c, v, id, body)
+		reply(c, gin.H{"token": token}, err)
+	}
+}
+
+func (s *Server) riderChatBlock(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Blocked bool `json:"blocked"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RiderChatBlock(c, v, id, in.Blocked))
+}
+
+func (s *Server) riderChatReport(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Reason string `json:"reason"`
+		Detail string `json:"detail"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RiderChatReport(c, v, id, in.Reason, in.Detail))
+}
+
 func (s *Server) riderMedia(c *gin.Context) {
 	f, err := s.App.OpenRiderMedia(c, c.Param("token"))
 	if err != nil {
@@ -140,4 +218,125 @@ func (s *Server) riderMediaPoster(c *gin.Context) {
 	c.Header("Cache-Control", "private, max-age=31536000, immutable")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(200, "image/jpeg", image)
+}
+
+// ---- voice calls ----
+
+func (s *Server) riderCallStart(c *gin.Context) {
+	if v, id, ok := s.riderChatAs(c); ok {
+		call, err := s.App.RiderCallStart(c, v, id)
+		reply(c, call, err)
+	}
+}
+
+// riderCallCurrent is asked by every signed-in page, often: no caching.
+func (s *Server) riderCallCurrent(c *gin.Context) {
+	if v, ok := s.riderChatWho(c); ok {
+		known, _ := strconv.ParseInt(c.Query("id"), 10, 64)
+		calls, err := s.App.RiderCallCurrent(c, v, max(known, 0))
+		reply(c, calls, err)
+	}
+}
+
+func (s *Server) riderCallAnswer(c *gin.Context) {
+	v, ok := s.riderChatWho(c)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		call, err := s.App.RiderCallAnswer(c, v, id)
+		reply(c, call, err)
+	}
+}
+
+func (s *Server) riderCallEnd(c *gin.Context) {
+	v, ok := s.riderChatWho(c)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		call, err := s.App.RiderCallEnd(c, v, id)
+		reply(c, call, err)
+	}
+}
+
+// ---- the store's and the platform's read-only pages ----
+
+func (s *Server) riderChatDeskRoutes(auth, admin *gin.RouterGroup) {
+	auth.GET("/merchant/branches/:bid/rider-chats", s.storeRiderChats)
+	auth.GET("/merchant/branches/:bid/rider-chats/:order", s.storeRiderChat)
+	admin.GET("/rider-chats", s.adminRiderChats)
+	admin.GET("/rider-chats/:order", s.adminRiderChat)
+	admin.POST("/rider-chats/:order/resolve", s.adminRiderChatResolve)
+	admin.POST("/rider-chats/:order/rider-off", s.adminRiderChatOff)
+}
+
+func riderChatFilter(c *gin.Context) app.RiderChatFilter {
+	return app.RiderChatFilter{Q: c.Query("q"), State: c.Query("state"), Missed: c.Query("missed") == "1",
+		Reported: c.Query("reported") == "1", RiderID: queryInt(c, "rider"), Page: queryPage(c)}
+}
+
+func (s *Server) storeRiderChats(c *gin.Context) {
+	bid, ok := branchScope(c, pRiderChat)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	f := riderChatFilter(c)
+	f.BranchID, f.Brands = bid, brands
+	l, err := s.App.StoreRiderChats(c, f)
+	reply(c, l, err)
+}
+
+// storeRiderChat is a conversation for the store: read only, and reading it
+// marks nothing as read for either side.
+func (s *Server) storeRiderChat(c *gin.Context) {
+	bid, ok := branchScope(c, pRiderChat)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "order"); ok {
+		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+		v, err := s.App.RiderChat(c, app.RiderChatViewer{BranchID: bid, Brands: brands, Lang: reqLang(c)}, id, max(after, 0))
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) adminRiderChats(c *gin.Context) {
+	f := riderChatFilter(c)
+	f.BranchID = queryInt(c, "branch_id")
+	l, err := s.App.AdminRiderChats(c, f)
+	reply(c, l, err)
+}
+
+func (s *Server) adminRiderChat(c *gin.Context) {
+	if id, ok := idParam(c, "order"); ok {
+		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+		v, err := s.App.AdminRiderChat(c, adminActor(c), id, max(after, 0))
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) adminRiderChatResolve(c *gin.Context) {
+	if id, ok := idParam(c, "order"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminResolveRiderReports(c, adminActor(c), id))
+	}
+}
+
+func (s *Server) adminRiderChatOff(c *gin.Context) {
+	id, ok := idParam(c, "order")
+	var in struct {
+		Off bool `json:"off"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.AdminRiderChatOff(c, adminActor(c), id, in.Off))
 }

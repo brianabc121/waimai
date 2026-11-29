@@ -12,12 +12,13 @@ import StaffTabs from './StaffTabs.vue'
 import { addDays, addMonths, clock, dayOf, fromInput, hm, hoursInto, metres, monthEnd, monthStart, toInput, weekday } from './time'
 import '../work/strings'
 import './strings'
+import { workShifts, type WorkShiftSpan } from '../../workShifts'
 
 interface Shift {
   id: number; user_id: number; day: string; started_at: string; ended_at: string | null; minutes: number
   start_source: string; end_reason: string; start_distance_m: number | null; end_distance_m: number | null
   orig_started_at: string | null; orig_ended_at: string | null; edited: boolean; edited_by: string; edit_reason: string
-  voided: boolean; last_action_at: string | null
+  voided: boolean; last_action_at: string | null; work_shifts?: WorkShiftSpan[] | null
 }
 interface Person { id: number; display_name: string; username: string; role: string; active: boolean; gone: boolean; posts: Post[] }
 interface Attendance { timezone: string; now: string; away_meters: number; staff: Person[]; shifts: Shift[] }
@@ -57,9 +58,19 @@ const away = (s: Shift) => !s.voided && !s.edited && s.start_distance_m !== null
 const todo = (s: Shift) => forgot(s) || away(s)
 const live = (list: Shift[]) => list.filter(s => !s.voided)
 const minutes = (list: Shift[]) => live(list).reduce((n, s) => n + s.minutes, 0)
+// With work shifts on (docs/SHIFT_DESIGN.md §7) a record says which shifts
+// it was in, and the page can be narrowed to the people of one shift.
+const wsFilter = ref('')
+const wsNames = computed(() => {
+  const names: string[] = []
+  for (const x of workShifts.value?.current?.shifts ?? []) names.push(x.name)
+  for (const s of data.value?.shifts ?? []) for (const x of s.work_shifts ?? []) if (!names.includes(x.name)) names.push(x.name)
+  return names
+})
+const inFilter = (s: Shift) => !wsFilter.value || (s.work_shifts ?? []).some(x => x.name === wsFilter.value)
 const byUser = computed(() => {
   const m = new Map<number, Shift[]>()
-  for (const s of data.value?.shifts ?? []) (m.get(s.user_id) ?? m.set(s.user_id, []).get(s.user_id)!).push(s)
+  for (const s of (data.value?.shifts ?? []).filter(inFilter)) (m.get(s.user_id) ?? m.set(s.user_id, []).get(s.user_id)!).push(s)
   return m
 })
 const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : t('rider')
@@ -69,6 +80,7 @@ const colors = ['#d9480f', '#1d4ed8', '#18794e', '#7c3aed', '#b45309', '#0e7490'
 // ---- by day ----
 const rows = computed(() => {
   const all = (data.value?.staff ?? []).map(p => ({ p, shifts: byUser.value.get(p.id) ?? [] }))
+  if (wsFilter.value) return all.filter(r => r.shifts.length)
   return [...all.filter(r => r.shifts.length), ...all.filter(r => !r.shifts.length && r.p.active && !r.p.gone)]
 })
 const worked = computed(() => rows.value.filter(r => live(r.shifts).length))
@@ -150,6 +162,8 @@ function voidShift() {
       <button class="btn" @click="day = today">{{ t('att.today') }}</button>
       <span class="pills"><button :class="{ on: mode === 'day' }" data-mode="day" @click="mode = 'day'">{{ t('att.by_day') }}</button>
         <button :class="{ on: mode === 'month' }" data-mode="month" @click="mode = 'month'">{{ t('att.by_month') }}</button></span>
+      <label v-if="wsNames.length && mode === 'day'" class="wsfilter"><span class="muted small">{{ t('wc.filter') }}</span>
+        <select v-model="wsFilter" data-testid="att-ws-filter"><option value="">{{ t('ws.all') }}</option><option v-for="n in wsNames" :key="n" :value="n">{{ n }}</option></select></label>
       <span class="grow"></span>
       <ExportLink list="attendance" :from="range[0]" :to="range[1]" />
       <button class="btn" data-testid="att-add" @click="add(null)">＋ {{ t('att.add') }}</button>
@@ -196,6 +210,7 @@ function voidShift() {
                     <span v-if="s.start_source === 'auto'" class="sub"> {{ t('att.auto_start') }}</span>
                     <span v-if="s.end_reason === 'logout'" class="sub"> {{ t('att.logout') }}</span>
                     <span v-if="forgot(s) && s.last_action_at" class="sub"> {{ t('att.last_action', { t: at(s.last_action_at, day) }) }}</span>
+                    <span v-for="x in s.work_shifts ?? []" :key="x.day + x.shift_id" class="wstag" data-testid="att-ws" :style="{ borderColor: x.color, color: x.color }">{{ x.name }} {{ hm(x.minutes) }}</span>
                   </template></div></td>
                 <td class="right"><div v-for="s in r.shifts" :key="s.id" class="ln"><button v-if="!s.voided" class="btn small" :class="{ primary: todo(s) }" data-act="edit" @click="edit(s)">{{ t('att.edit') }}</button></div></td>
               </template>
@@ -274,6 +289,7 @@ function voidShift() {
 </template>
 
 <style scoped>
+.wstag { display: inline-block; border: 1px solid; border-radius: 5px; padding: 0 6px; font-size: 12px; margin-inline-start: 6px; white-space: nowrap; background: #fff; }
 .datepick { display: inline-flex; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .datepick b { padding: 7px 12px; border-inline-start: 1px solid var(--line); border-inline-end: 1px solid var(--line); min-width: 128px; text-align: center; }
 .datepick button { border: 0; background: none; padding: 7px 12px; cursor: pointer; font-size: 15px; }

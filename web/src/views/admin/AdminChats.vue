@@ -8,6 +8,8 @@ import { get, post } from '../../api'
 import { extend, money, t } from '../../i18n'
 import { day } from '../../chat'
 import Pager from './Pager.vue'
+import ChatKinds from './ChatKinds.vue'
+import './adminchats.css'
 import { fmtDate, fmtDateTime, qs } from './util'
 
 extend({
@@ -103,6 +105,7 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
 <template>
   <div class="axc" :class="{ picked: !!selectedId }" data-testid="admin-chats">
     <aside class="ax-list">
+      <ChatKinds here="store" />
       <div class="ax-search"><input v-model="ask.q" type="search" :placeholder="t('ax.search')" data-testid="ax-search" /></div>
       <div class="ax-filters">
         <button :class="{ on: !ask.today }" @click="ask.today = false">{{ t('ax.all') }}<template v-if="list"> {{ list.total }}</template></button>
@@ -181,40 +184,3 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
     </aside>
   </div>
 </template>
-
-<style>
-.ax-msg .bub img { display: block; max-width: 220px; max-height: 260px; border-radius: 8px; }
-.axc { display: grid; grid-template-columns: 380px minmax(0, 1fr) 250px; height: calc(100dvh - 52px); background: #fff; }
-.ax-list { border-inline-end: 1px solid var(--line); overflow-y: auto; min-width: 0; }
-.ax-search { padding: 12px 12px 6px; } .ax-search input { width: 100%; border: 0; background: #f1f3f5; border-radius: 10px; padding: 9px 12px; font: inherit; }
-.ax-filters { display: flex; gap: 8px; padding: 4px 12px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
-.ax-filters button, .ax-filters select { border: 1px solid #d6dae0; border-radius: 16px; padding: 3px 12px; font-size: 13px; background: #fff; cursor: pointer; white-space: nowrap; max-width: 150px; }
-.ax-filters button.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
-.ax-row { display: flex; gap: 12px; padding: 12px; border: 0; border-bottom: 1px solid #f0f1f3; background: none; width: 100%; text-align: start; cursor: pointer; align-items: flex-start; color: var(--ink); font: inherit; }
-.ax-row.on { background: var(--brand-soft); }
-.ax-row .grow { min-width: 0; display: grid; gap: 3px; }
-.ax-row .last { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ax-ava { width: 42px; height: 42px; border-radius: 12px; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
-.ax-empty { color: var(--muted); text-align: center; padding: 48px 20px; font-size: 14px; }
-.ax-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #f4f4f4; }
-.ax-head { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 10px; align-items: center; flex: none; }
-.ax-back { display: none; }
-.ax-msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
-.ax-msg { display: flex; max-width: 66%; } .ax-msg.store { align-self: flex-end; }
-.ax-msg .bub { background: #fff; border-radius: 14px 14px 14px 4px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ax-msg.store .bub { background: var(--brand); color: #fff; border-radius: 14px 14px 4px 14px; }
-.ax-msg em { display: block; font-style: normal; font-size: 11px; opacity: .75; margin-top: 3px; }
-.ax-note { background: #fff8e1; color: #9a6700; font-size: 13px; padding: 10px 16px; border-top: 1px solid var(--line); flex: none; }
-.ax-info { border-inline-start: 1px solid var(--line); padding: 4px 16px 16px; overflow-y: auto; display: grid; gap: 6px; align-content: start; }
-.ax-info h4 { margin: 12px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
-.ax-info .lnk { color: var(--brand); font-size: 13px; } .ax-info .btn.bad { color: var(--bad); justify-self: start; padding: 0; min-height: 28px; }
-.ax-rep { display: grid; gap: 2px; font-size: 13px; border-inline-start: 3px solid var(--line); padding-inline-start: 8px; overflow-wrap: anywhere; } .ax-rep.open { border-color: var(--bad, #b42318); }
-.ax-filters button.rep { color: var(--bad, #b42318); border-color: #f1b8b2; }
-.tag.bad { background: var(--bad-soft, #fdecea); color: var(--bad, #b42318); }
-@media (max-width: 1199px) { .axc { grid-template-columns: 320px minmax(0, 1fr); } .ax-info { display: none; } }
-@media (max-width: 767px) {
-  .axc { grid-template-columns: minmax(0, 1fr); }
-  .axc.picked .ax-list { display: none; } .axc:not(.picked) .ax-chat { display: none; }
-  .ax-back { display: inline-flex; }
-}
-</style>

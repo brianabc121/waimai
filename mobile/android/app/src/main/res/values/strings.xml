@@ -7,4 +7,7 @@
     <!-- The notice Android shows while a rider on duty shares their position. -->
     <string name="capacitor_background_geolocation_notification_channel_name">上班中的位置上报</string>
     <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_work</string>
+    <!-- The notice Android shows while a rider is in a voice call with a customer. -->
+    <string name="call_channel">语音通话</string>
+    <string name="call_ongoing">正在和顾客通话</string>
 </resources>

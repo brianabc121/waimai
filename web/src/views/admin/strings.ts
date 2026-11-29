@@ -343,6 +343,9 @@ extend({
   'ad.set.k.STORE_SITE_DOMAIN': ['店铺网址的主域名', 'Domain of store pages'],
   'ad.set.site_on': ['已启用：{d}', 'On: {d}'],
   'ad.set.g.rider_chat': ['顾客联系骑手', 'Customer and rider chat'], 'ad.set.g.rider_chat_hint': ['订单送达（或配送结束）后，顾客和骑手还能互相发消息多少小时；过了就只能看聊天记录。不填是 3 小时。', 'How many hours after a delivery ended the customer and the rider can still write to each other; after that they only read. Empty means 3 hours.'],
+  'ad.set.g.rider_call': ['顾客和骑手语音通话', 'Voice calls between customers and riders'],
+  'ad.set.g.rider_call_hint': ['通话的声音走自己服务器上的 LiveKit（部署教程有安装步骤）。三项都填了，聊天页才出现语音通话按钮；不填就只有文字、图片、语音消息和拨打电话。', 'The sound of a call goes through LiveKit on your own server (see the deployment guide). The call button shows in the chat once all three are filled in; without them there are messages and ordinary phone calls only.'],
+  'ad.set.k.LIVEKIT_URL': ['LiveKit 地址（wss:// 开头）', 'LiveKit address (starts with wss://)'], 'ad.set.k.LIVEKIT_API_KEY': ['LiveKit API Key', 'LiveKit API key'], 'ad.set.k.LIVEKIT_API_SECRET': ['LiveKit API Secret', 'LiveKit API secret'],
   'ad.set.k.RIDER_CHAT_HOURS': ['送达后可联系的小时数（1 到 72）', 'Hours open after delivery (1 to 72)'],
   'ad.set.rc_on': ['送达后 {h} 小时内可联系', 'Open for {h} hours after delivery'],
 })

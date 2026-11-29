@@ -43,6 +43,10 @@ services:
       OPENIM_API_URL: ${OPENIM_API_URL:-}
       OPENIM_SECRET: ${OPENIM_SECRET:-}
       OPENIM_HOOK_KEY: ${OPENIM_HOOK_KEY:-}
+      # Voice calls between customers and riders (docs/DEPLOY.md §22). Empty: no calls.
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       DIRECT_DATABASE_URL: ${DIRECT_DATABASE_URL:-}
       LISTEN_DATABASE_URL: ${LISTEN_DATABASE_URL:-}
       # The balance books (docs/BALANCE_CHECK.md §5, docs/DEPLOY.md §8)
@@ -256,6 +260,23 @@ services:
     command: minio server /data --console-address ':9090'
     volumes:
       - im-minio:/data
+    restart: unless-stopped
+
+  # ---- Voice calls (docs/RIDER_CHAT_DESIGN.md §8) ----
+  # Started with `docker compose --profile call up -d`, after filling in
+  # LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET in .env. Browsers sign
+  # in through the web container (/rtc); the sound uses the two ports here.
+  livekit:
+    image: livekit/livekit-server:v1.9.1
+    profiles: ["call"]
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-unset}: ${LIVEKIT_API_SECRET:-unset}"
+    volumes:
+      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
     restart: unless-stopped
 
 volumes:

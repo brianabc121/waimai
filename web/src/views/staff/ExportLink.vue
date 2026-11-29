@@ -6,8 +6,8 @@ import { locale, t } from '../../i18n'
 import { session } from '../../session'
 import './strings'
 
-const props = defineProps<{ list: 'attendance' | 'reports/kitchen' | 'reports/riders'; from: string; to: string }>()
-const href = computed(() => `/api/v1/merchant/branches/${session.branchId}/${props.list}?from=${props.from}&to=${props.to}&format=xlsx&lang=${locale.value}`)
+const props = defineProps<{ list: 'attendance' | 'reports/kitchen' | 'reports/riders'; from: string; to: string; shift?: string }>()
+const href = computed(() => `/api/v1/merchant/branches/${session.branchId}/${props.list}?from=${props.from}&to=${props.to}${props.shift ? '&shift=' + encodeURIComponent(props.shift) : ''}&format=xlsx&lang=${locale.value}`)
 </script>
 
 <template>
