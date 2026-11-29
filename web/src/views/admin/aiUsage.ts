@@ -52,6 +52,7 @@ extend({
   'ai.d.open_items': ['打开这家门店的商品管理 →', 'Open this store’s items →'],
   'ai.d.related': ['同一任务的全部调用（{n} 次）', 'Every call of the same task ({n})'], 'ai.d.related_sum': ['合计 {t} token · {c}', '{t} tokens in all · {c}'],
   'ai.d.only_this': ['只看这个任务的调用', 'Only this task’s calls'],
+  'ai.d.related_thread': ['同一会话的全部调用（{n} 次）', 'Every call of the same conversation ({n})'], 'ai.d.only_thread': ['只看这段会话的调用', 'Only this conversation’s calls'],
   'ai.st.pending': ['识别中', 'Reading'], 'ai.st.parsed': ['待确认', 'To review'], 'ai.st.reading': ['识别中', 'Reading'], 'ai.st.applied': ['已导入', 'Applied'], 'ai.st.cancelled': ['已取消', 'Cancelled'], 'ai.st.undone': ['已撤销', 'Undone'],
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
