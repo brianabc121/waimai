@@ -11,7 +11,7 @@ import type { ChartSeries } from './charts/Chart.vue'
 import Pager from './Pager.vue'
 import type { AdminBranch } from './types'
 import { fmtDateTime, ms, qs } from './util'
-import { FEATURES, featureName, label, refLink, refText, tokens, usd } from './aiUsage'
+import { FEATURES, featureName, label, refLink, refLinkText, refText, tokens, usd } from './aiUsage'
 import type { AICall, CallDetail, Group, Summary } from './aiUsage'
 
 const route = useRoute(), router = useRouter()
@@ -393,7 +393,13 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
                 <span v-else-if="!img.has_content" class="small muted">{{ t('ai.d.gone') }}</span>
               </div>
             </div>
-            <router-link v-if="refLink(open.call)" :to="refLink(open.call)" class="small">{{ t('ai.d.open_items') }}</router-link>
+            <router-link v-if="refLink(open.call)" :to="refLink(open.call)" class="small" data-testid="ai-ref-link">{{ refLinkText(open.call) }}</router-link>
+          </template>
+          <!-- the message assistant: the conversation the call answered, at the customer's message -->
+          <template v-else-if="refLink(open.call)">
+            <h3>{{ t('ai.d.trace') }}</h3>
+            <div class="small" data-testid="ai-trace">{{ refText(open.call) }}<template v-if="open.call.detail"> · {{ open.call.detail }}</template></div>
+            <router-link :to="refLink(open.call)" class="small" data-testid="ai-ref-link">{{ refLinkText(open.call) }}</router-link>
           </template>
 
           <template v-if="open.related.length > 1">

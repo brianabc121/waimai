@@ -35,6 +35,7 @@ func (s *Server) assistantRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/assistant/cases/:id", s.adminAssistCase)
 	admin.POST("/assistant/try", s.adminAssistTry)
 	admin.POST("/support/:party/cases/:id", s.adminSupportAssistAct)
+	admin.GET("/support-threads/:id", s.adminSupportThreadRef)
 }
 
 // ---- a store's settings ----
@@ -245,6 +246,13 @@ func (s *Server) adminSupportAssistAct(c *gin.Context) {
 	}
 	if id, ok := idParam(c, "id"); ok {
 		v, err := s.App.ActOnSupportCase(c, c.Param("party"), id, currentUser(c).ID, in)
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) adminSupportThreadRef(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		v, err := s.App.SupportThreadRef(c, id, queryInt(c, "msg"))
 		reply(c, v, err)
 	}
 }

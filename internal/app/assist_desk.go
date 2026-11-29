@@ -711,3 +711,21 @@ func (a *App) ActOnSupportCase(ctx context.Context, party string, caseID, userID
 	}
 	return a.ActOnAssistCase(ctx, "support", 0, caseID, userID, in)
 }
+
+// SupportThreadRef finds a platform support conversation by its id, and one
+// of its messages by this system's id: where the token usage page's "source"
+// link of the support assistant leads (docs/MESSAGE_ASSISTANT_DESIGN.md §9.3).
+type SupportThreadRef struct {
+	Party       string `json:"party"`
+	ClientMsgID string `json:"client_msg_id,omitempty"`
+}
+
+func (a *App) SupportThreadRef(ctx context.Context, threadID, msgID int64) (*SupportThreadRef, error) {
+	out := &SupportThreadRef{}
+	err := a.DB.QueryRow(ctx, `SELECT t.party, COALESCE((SELECT m.client_msg_id FROM support_messages m WHERE m.id=$2 AND m.thread_id=t.id), '')
+		FROM support_threads t WHERE t.id=$1`, threadID, msgID).Scan(&out.Party, &out.ClientMsgID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return out, err
+}

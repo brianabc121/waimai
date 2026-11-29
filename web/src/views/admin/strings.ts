@@ -96,7 +96,7 @@ extend({
   'ad.change': ['改动', 'Change'], 'ad.ip': ['来源 IP', 'IP'], 'ad.all_actions': ['全部动作', 'All actions'], 'ad.from': ['从', 'From'], 'ad.to': ['到', 'To'],
   'ad.act.merchant': ['商户', 'Merchants'], 'ad.act.branch': ['门店', 'Stores'], 'ad.act.user': ['账号', 'Accounts'], 'ad.act.item': ['商品', 'Items'],
   'ad.act.category': ['分类', 'Categories'], 'ad.act.job': ['任务', 'Jobs'], 'ad.act.settings': ['密钥设置', 'Keys'],
-  'ad.settings': ['密钥设置', 'Keys'], 'ad.ai_usage': ['Token 用量', 'Token usage'],
+  'ad.settings': ['密钥设置', 'Keys'], 'ad.ai_usage': ['Token 用量', 'Token usage'], 'ad.assistant': ['消息助手', 'Message assistant'],
   'ad.storage': ['对象存储和 CDN', 'Object storage & CDN'],
   'ad.st.intro': ['图片可以不经过服务器，由浏览器直接传到对象存储（Cloudflare R2 等），顾客从 CDN 看图。密钥只保存在服务器上，浏览器拿到的只是几分钟内有效、只能传一个文件的上传地址。不设置也能用：文件继续存在数据库里。', 'Pictures can go from the browser straight to an object store (Cloudflare R2 and others) and be read from a CDN. The keys stay on the server: a browser only gets an address good for one file for a few minutes. Without any of this, files stay in the database.'],
   'ad.st.from_env': ['有些值来自服务器的环境变量（.env）。在这里保存后，以这里的为准。', 'Some values come from the server environment (.env). Values saved here win.'],

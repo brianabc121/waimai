@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../i18n'
 import { useLive } from '../live'
-import { can, session } from '../session'
+import { can, currentRole, session } from '../session'
 import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, connect, day, deleteQuickReply, describeChat, lastLine, listen, setAutoReply, storeChat, storeChatBlock, storeChatRead, storeChats, type ChatOrder, type ChatSetup, type ChatThread, type StoreChat } from '../chat'
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
@@ -13,11 +13,15 @@ import ChatReport from './chat/ChatReport.vue'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
+import AssistCard from './chat/AssistCard.vue'
+import { assistTag, intentName, storeAssistAct, storeChatCases, type AssistCase, type AssistDo } from '../assist'
+import type { AssistNeeds } from '../chat'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
-const filter = reactive({ q: '', unread: false, active: false })
+const filter = reactive({ q: '', unread: false, active: false, need: route.query.f === 'need', bot: false })
 const chats = ref<ChatThread[] | null>(null), unread = ref(0), enabled = ref(true)
+const needs = ref<AssistNeeds | null>(null)
 const error = ref(''), readOnly = ref(false), note = ref(''), reporting = ref(false)
 const selectedId = computed(() => Number(route.query.c) || 0)
 const current = ref<StoreChat | null>(null)
@@ -27,19 +31,43 @@ const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_
 const { pick: brandPick } = useBrandPick('messages', brandsHere, true)
 async function load() {
   const r = await storeChats(bid, { ...filter, brand: brandPick.value })
-  chats.value = r.chats; unread.value = r.unread; enabled.value = r.enabled
+  chats.value = r.chats; unread.value = r.unread; enabled.value = r.enabled; needs.value = r.needs ?? null
+  void loadCases()
 }
 const live = useLive(() => `/merchant/branches/${bid}/events`, load)
 let typing = 0
 watch(() => filter.q, () => { clearTimeout(typing); typing = window.setTimeout(() => void live.refreshNow(), 250) })
-watch(() => [filter.unread, filter.active, brandPick.value], () => void live.refreshNow())
+watch(() => [filter.unread, filter.active, filter.need, filter.bot, brandPick.value], () => void live.refreshNow())
+const allOff = () => { filter.unread = filter.active = filter.need = filter.bot = false }
+
+// ---- the message assistant's requests (docs/MESSAGE_ASSISTANT_DESIGN.md §7.1) ----
+const cases = ref<AssistCase[]>([]), drafting = ref(false)
+let casesFor = 0
+async function loadCases() {
+  const id = current.value?.customer_id ?? 0
+  if (!id) { cases.value = []; return }
+  const r = await storeChatCases(bid, id).catch(() => null)
+  if (r && current.value?.customer_id === id) { cases.value = r.cases ?? []; casesFor = id }
+}
+const actCase = (id: number, d: AssistDo, rating = '') => storeAssistAct(bid, id, d, rating)
+function caseChanged() { void loadCases(); void live.refreshNow() }
+async function showSource(id: string) {
+  if (!(await pane.value?.highlight(id))) note.value = t('ast.no_src')
+}
+const talking = computed(() => cases.value[0]?.status === 'active' || cases.value[0]?.status === 'confirming')
+// earlier requests: the ones done, or older than the one on the card
+const history = computed(() => cases.value.filter((c, i) => i > 0 || c.status === 'done'))
+function openOrderId(id: number) { void router.push({ path: '/merchant/orders', query: { order: id } }) }
 
 async function openChat(id: number) {
   current.value = null; error.value = ''; note.value = ''
+  if (casesFor !== id) cases.value = []
   if (!id) return
   try { current.value = await storeChat(bid, id) } catch (e) { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message }
+  void loadCases()
 }
 watch(selectedId, id => void openChat(id), { immediate: true })
+watch(() => route.query.f, f => { if (f === 'need') filter.need = true })
 function pick(c: ChatThread) { void router.push({ query: { c: c.customer_id } }) }
 async function seen() {
   if (!current.value || readOnly.value) return
@@ -59,7 +87,7 @@ async function block() {
 }
 
 // ---- quick replies and the automatic answer ----
-const pane = ref<{ put: (text: string) => void } | null>(null)
+const pane = ref<InstanceType<typeof ChatPane> | null>(null)
 const setup = ref<ChatSetup | null>(null), managing = ref(false), newQuick = ref(''), setupError = ref('')
 const auto = reactive({ on: true, text: '' })
 const manager = computed(() => can('chat.settings'))
@@ -126,8 +154,10 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
     <aside class="ms-list">
       <div class="ms-search"><label class="ox-search"><input v-model="filter.q" type="search" :placeholder="t('ch.search')" data-testid="chat-search" /></label></div>
       <div class="ms-filters ox-chips">
-        <button :class="{ on: !filter.unread && !filter.active }" data-testid="chat-f-all" @click="filter.unread = filter.active = false">{{ t('ch.f_all') }}</button>
+        <button :class="{ on: !filter.unread && !filter.active && !filter.need && !filter.bot }" data-testid="chat-f-all" @click="allOff">{{ t('ch.f_all') }}</button>
         <button :class="{ on: filter.unread }" data-testid="chat-f-unread" @click="filter.unread = !filter.unread">{{ t('ch.f_unread') }}<template v-if="unread"> {{ unread }}</template></button>
+        <button :class="{ on: filter.need, hot: !!needs?.pending }" data-testid="chat-f-need" @click="filter.need = !filter.need">{{ t('ast.f_need') }}<template v-if="needs?.pending"> {{ needs.pending }}</template></button>
+        <button :class="{ on: filter.bot }" data-testid="chat-f-bot" @click="filter.bot = !filter.bot">{{ t('ast.f_bot') }}</button>
         <button :class="{ on: filter.active }" data-testid="chat-f-active" @click="filter.active = !filter.active">{{ t('ch.f_active') }}</button>
       </div>
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
@@ -139,6 +169,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
           <span class="row between"><b><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ name(c) }} · {{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</b><span class="small muted">{{ day(c.last_at) }}</span></span>
           <span class="row between"><span class="last">{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
           <span v-if="c.order" class="tag warn">#{{ c.order.public_no }} {{ t('s.' + c.order.status) }}</span>
+          <i v-if="assistTag(c.assist)" class="ast-tag" :class="assistTag(c.assist)!.cls" data-testid="chat-row-assist" :data-status="c.assist!.status">{{ assistTag(c.assist)!.text }}</i>
         </span>
       </button>
       <p class="ms-shared">{{ t('ch.shared') }}</p>
@@ -164,9 +195,12 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         </header>
         <div v-if="current.blocked" class="banner warn" style="margin:10px 12px 0" data-testid="chat-blocked-note">{{ t('ch.blocked_note') }}</div>
         <div v-if="note" class="banner ok" style="margin:10px 12px 0" data-testid="chat-note">{{ note }}</div>
+        <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting"
+          @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" />
         <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt"
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()"
-          @seen="seen" @activity="activity" @order="openOrder">
+          :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
+          @seen="seen" @activity="activity" @order="openOrder" @drafting="v => drafting = v">
           <template #above>
             <div v-if="setup && !blocked" class="ms-quick" data-testid="chat-quick">
               <button v-for="q in setup.quick_replies" :key="q.id" type="button" data-testid="chat-quick-item" @click="pane?.put(q.body)">{{ q.body }}</button>
@@ -185,6 +219,13 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <div class="ms-order">
           <div class="row between"><b>#{{ current.order.public_no }}</b><span class="tag warn">{{ t('s.' + current.order.status) }}</span></div>
           <router-link class="lnk" :to="{ path: '/merchant/orders', query: { order: current.order.id } }">{{ t('ch.open_order') }}</router-link>
+        </div>
+      </template>
+      <template v-if="history.length">
+        <h4>{{ t('ast.history') }}</h4>
+        <div v-for="h in history" :key="h.id" class="ast-hist" data-testid="assist-history">
+          <span>{{ day(h.started_at) }} · {{ intentName(h.intent || 'other') }}</span>
+          <small>{{ h.status === 'done' ? t('ast.st.done') + (h.done_by ? ' · ' + h.done_by : '') : h.status === 'answered' ? t('ast.st.answered') : assistTag(h)?.text }}</small>
         </div>
       </template>
       <h4>{{ t('ch.recent_orders') }}</h4>
@@ -218,6 +259,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 </template>
 
 <style>
+.ms-filters > button.hot:not(.on) { border-color: #f2b48c; color: #c2410c; }
 .ms-quick { display: flex; gap: 6px; padding: 6px 12px; background: #fff; border-top: 1px solid #eee; overflow-x: auto; scrollbar-width: none; }
 .ms-quick button { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid #d6dae0; border-radius: 14px; background: #fff; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .ms-quick button.more { border-style: dashed; color: var(--muted); }

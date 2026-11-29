@@ -58,7 +58,7 @@ docker compose run --rm seed    # 可选：载入演示数据
 | 员工工作台 App（安卓） | App 打开的是这套部署的 `/work` | 员工，主要是骑手（锁屏推送、后台定位） | App 里的登录页只有“员工工作台”，用户名加密码。打包见 `mobile/README.md` 和 `docs/DEPLOY.md` 第 15 节 | 同员工工作台 |
 | 平台管理后台 | `/admin/login`，进入 `/admin/dashboard` | 平台管理员 | 单独的登录页和单独的 Cookie，`/login` 登不进平台后台，平台账号也登不进商家后台 | `admin`。生产环境不要跑 seed，用 `cmd/admin` 创建：`docker compose run --rm -e ADMIN_PASSWORD='强密码' admin`（见 `docs/DEPLOY.md` 第 4 节） |
 
-商家后台常用页面（都用 `/login` 的商家后台身份）：订单台 `/merchant/orders`、代客下单 `/merchant/order/dine` 和 `/merchant/order/delivery`、排队叫号 `/merchant/queue`、桌台 `/merchant/tables`、商品目录 `/merchant/menu`、员工 `/merchant/staff`、角色权限 `/merchant/staff/roles`（只有店主能打开）、骑手状态 `/merchant/riders`、模板 `/merchant/templates`。接单员能看到哪些页面由店主在“角色权限”里配置，见 `docs/STAFF_ACCESS_DESIGN.md`。
+商家后台常用页面（都用 `/login` 的商家后台身份）：订单台 `/merchant/orders`、代客下单 `/merchant/order/dine` 和 `/merchant/order/delivery`、排队叫号 `/merchant/queue`、桌台 `/merchant/tables`、商品目录 `/merchant/menu`、员工 `/merchant/staff`、角色权限 `/merchant/staff/roles`（只有店主能打开）、骑手状态 `/merchant/riders`、模板 `/merchant/templates`、客户消息 `/merchant/messages`、消息助手设置 `/merchant/assistant`（AI 先接待顾客，见 `docs/MESSAGE_ASSISTANT_DESIGN.md`）。接单员能看到哪些页面由店主在“角色权限”里配置，见 `docs/STAFF_ACCESS_DESIGN.md`。
 
 ### 短信验证码
 

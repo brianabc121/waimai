@@ -19,8 +19,14 @@ func assistOn(t *testing.T, admin *client, extra map[string]string) {
 	for k, v := range extra {
 		values[k] = v
 	}
+	// Saving settings rebuilds the services from them; the shared test App
+	// was not built from a configuration, so what it had is put back.
+	sms, push, router, mapsOff, tr := a.SMS, a.Push, a.Router, a.MapsOff, a.Translator
+	restore := func() { a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = sms, push, router, mapsOff, tr }
 	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": values})
+	restore()
 	t.Cleanup(func() {
+		defer restore()
 		off := map[string]string{}
 		for _, k := range []string{"ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_MODEL", "ASSISTANT_DAILY_CASES", "ASSISTANT_DAILY_TOKENS",
 			"ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS"} {
@@ -537,9 +543,16 @@ func TestAssistantSweepAndSupport(t *testing.T) {
 		t.Fatalf("the need counts: %d %d", before, n)
 	}
 	var feature string
-	if err := a.DB.QueryRow(ctx, `SELECT feature FROM ai_calls WHERE ref_kind='support_thread' AND ref_id=$1 LIMIT 1`, sthread).Scan(&feature); err != nil || feature != "support_assistant" {
+	var trigger int64
+	if err := a.DB.QueryRow(ctx, `SELECT feature, ref_item_id FROM ai_calls WHERE ref_kind='support_thread' AND ref_id=$1 LIMIT 1`, sthread).Scan(&feature, &trigger); err != nil || feature != "support_assistant" {
 		t.Fatalf("support usage: %q %v", feature, err)
 	}
+	// the usage page's "source" link finds the conversation and the message (§9.3)
+	ref := admin.want(200, "", "GET", fmt.Sprintf("/admin/support-threads/%d?msg=%d", sthread, trigger), nil)
+	if ref["party"] != cIM || ref["client_msg_id"] == "" {
+		t.Fatalf("support thread ref: %v", ref)
+	}
+	admin.want(404, "NOT_FOUND", "GET", "/admin/support-threads/999999999", nil)
 	l := admin.want(200, "", "GET", "/admin/support?need=1", nil)["list"].(map[string]any)
 	if l["needs"].(float64) < 1 || len(list(l, "chats")) < 1 || list(l, "chats")[0].(map[string]any)["assist"] == nil {
 		t.Fatalf("support list: %v", l)

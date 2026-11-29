@@ -902,6 +902,13 @@ func sensitiveKind(text string) string {
 //	stubfail                a failed call
 //	stubunsure              handed on: unsure
 //	anything else           product: answered from the products found
+var (
+	stubWhen   = regexp.MustCompile(`(今天|明天|后天)(早上|上午|中午|下午|晚上)?`)
+	stubPeople = regexp.MustCompile(`(\d+)\s*(?:个人|人|位|people)`)
+	stubTitles = map[string]string{"booking": "预订座位", "aftersale": "订单少送商品", "store_info": "问营业时间",
+		"order_status": "问订单到哪了", "product": "问商品", "other": "其他问题"}
+)
+
 func (a *App) assistStub(ctx context.Context, w *assistWorld, step string) (string, error) {
 	text := strings.ToLower(w.customerText())
 	failed := strings.Contains(text, "stubfail")
@@ -955,9 +962,15 @@ func (a *App) assistStub(ctx context.Context, w *assistWorld, step string) (stri
 	case strings.Contains(text, "预订") || strings.Contains(text, "book"):
 		o.Intent = "booking"
 		o.Fields = append(o.Fields, assistOutField{Key: "request", Label: "需求", Value: "预订", Src: src("预订", "book")})
-		if s := src("人", "people"); len(s) > 0 {
-			o.Fields = append(o.Fields, assistOutField{Key: "people", Label: "人数", Value: "见原话", Src: s})
-			o.Reply, o.Stage = "我整理一下：你想预订，人数见上面。对吗？", "confirm"
+		when := stubWhen.FindString(w.customerText())
+		if when != "" {
+			o.Fields = append(o.Fields, assistOutField{Key: "time", Label: "时间", Value: when, Src: src(when)})
+		}
+		if m := stubPeople.FindStringSubmatch(w.customerText()); m != nil {
+			o.Fields = append(o.Fields, assistOutField{Key: "people", Label: "人数", Value: m[1] + " 位", Src: src(m[0])})
+			o.Reply, o.Stage = "我整理一下：你想预订"+when+"，"+m[1]+" 位。对吗？", "confirm"
+		} else if when != "" {
+			o.Reply = "请问几位？"
 		} else {
 			o.Reply = "请问哪天几点，几位？"
 		}
@@ -995,7 +1008,7 @@ func (a *App) assistStub(ctx context.Context, w *assistWorld, step string) (stri
 		}
 	}
 	if step == "summary" {
-		s := assistSummaryOut{Title: "顾客需求：" + o.Intent, Intent: o.Intent, Urgency: "normal", Fields: o.Fields,
+		s := assistSummaryOut{Title: stubTitles[o.Intent], Intent: o.Intent, Urgency: "normal", Fields: o.Fields,
 			Missing: []string{}, Answered: []string{}, Reply: "收到，我们马上处理。", ReplyStore: "收到，我们马上处理。"}
 		for _, f := range w.c.Fields {
 			if !slices.ContainsFunc(s.Fields, func(x assistOutField) bool { return x.Key == f.Key }) {

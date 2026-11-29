@@ -2,7 +2,7 @@
 // Every conversation between a customer and a store, for the platform to read.
 // Nothing can be written from here, and opening a conversation is written
 // down in the audit trail.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { extend, money, t } from '../../i18n'
@@ -11,6 +11,7 @@ import Pager from './Pager.vue'
 import ChatKinds from './ChatKinds.vue'
 import './adminchats.css'
 import { fmtDate, fmtDateTime, qs } from './util'
+import { assistTag, intentName, type AssistCase } from '../../assist'
 
 extend({
   'ax.search': ['搜索店名、顾客手机号、订单号、聊天内容', 'Search store, customer phone, order no. or message text'],
@@ -30,6 +31,7 @@ extend({
   'ax.reports': ['举报', 'Reports'], 'ax.by_customer': ['顾客举报门店', 'Customer reported the store'], 'ax.by_store': ['门店举报顾客', 'Store reported the customer'],
   'ax.resolve': ['标记为已处理', 'Mark as dealt with'], 'ax.resolved': ['已处理 {d}', 'Dealt with {d}'], 'ax.img_gone': ['图片已过期', 'Picture expired'],
   'ax.support_store': ['以平台客服身份联系门店 ›', 'Message the store as support ›'], 'ax.support_customer': ['以平台客服身份联系顾客 ›', 'Message the customer as support ›'],
+  'ax.bot': ['门店 · 智能助手（AI）', 'Store · assistant (AI)'], 'ax.cases': ['消息助手整理的需求', 'Requests the assistant wrote up'],
   'ax.image': ['[图片]', '[Picture]'], 'ax.order': ['[订单]', '[Order]'], 'ax.you': ['', ''],
 })
 
@@ -40,11 +42,11 @@ interface Row {
   brand_name?: string
 }
 interface Report { id: number; reported_by: 'customer' | 'store'; staff?: string; reason: string; detail: string; created_at: string; resolved_at: string | null }
-interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; sent_at: string; brand?: string }
+interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number }
 // the store, with the brand the customer wrote to when it is not the store's own name (docs/MULTI_BRAND_DESIGN.md §9)
 const storeOf = (r: Row) => r.brand_name && r.brand_name !== r.store_name ? `${r.store_name} · ${r.brand_name}` : r.store_name
 interface Order { id: number; public_no: string; status: string; total: number; currency: string; created_at: string }
-interface Detail extends Row { started_at: string; messages: Line[]; orders: Order[]; report_list: Report[] }
+interface Detail extends Row { started_at: string; messages: Line[]; orders: Order[]; report_list: Report[]; cases?: AssistCase[] }
 
 const SIZE = 30
 const route = useRoute(), router = useRouter()
@@ -70,8 +72,22 @@ async function open(id: number) {
     const d = await get<Detail>(`/admin/chats/${id}`)
     detail.value = d; more.value = d.messages.length < d.count
   } catch (e) { error.value = (e as Error).message }
+  void toMsg()
 }
 watch(selectedId, id => void open(id), { immediate: true })
+// ?msg=<id>: the token usage page's "source" link marks the customer's
+// message that started the call (docs/MESSAGE_ASSISTANT_DESIGN.md §9.3)
+const lit = ref(0)
+async function toMsg() {
+  const want = Number(route.query.msg) || 0
+  const d = detail.value
+  if (!want || !d) return
+  for (let n = 0; n < 5 && more.value && !d.messages.some(m => m.id === want); n++) await earlier()
+  if (!d.messages.some(m => m.id === want)) return
+  lit.value = want
+  await nextTick()
+  document.querySelector(`[data-msg-id="${want}"]`)?.scrollIntoView({ block: 'center' })
+}
 async function earlier() {
   const d = detail.value
   if (!d || !d.messages.length) return
@@ -144,11 +160,11 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
         </header>
         <div class="ax-msgs" data-testid="ax-messages">
           <button v-if="more" class="btn link small" style="align-self:center" data-testid="ax-earlier" @click="earlier">{{ t('ax.earlier') }}</button>
-          <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="m.sender" data-testid="ax-msg" :data-sender="m.sender">
+          <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="[m.sender, { bot: m.bot, lit: lit === m.id }]" data-testid="ax-msg" :data-sender="m.sender" :data-bot="m.bot || null" :data-msg-id="m.id">
             <div class="bub"><span v-if="m.kind === 'text' || m.kind === 'system'">{{ m.body }}</span>
               <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
               <span v-else data-testid="ax-order">{{ t('ax.order') }} #{{ m.order_no }}</span>
-              <em>{{ m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
+              <em>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
           </div>
         </div>
         <div class="ax-note">{{ t('ax.note') }}</div>
@@ -167,6 +183,13 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
       <h4>{{ t('ax.orders') }}</h4>
       <div v-for="o in detail.orders" :key="o.id" class="small">#{{ o.public_no }} · {{ fmtDate(o.created_at) }} · {{ money(o.total, o.currency) }} · {{ t('s.' + o.status) }}</div>
       <div v-if="!detail.orders.length" class="small muted">—</div>
+      <template v-if="detail.cases?.length">
+        <h4>{{ t('ax.cases') }}</h4>
+        <router-link v-for="c in detail.cases" :key="c.id" class="ax-case" :to="{ path: '/admin/assistant', query: { case: c.id } }" data-testid="ax-case">
+          <b>{{ c.summary?.title || intentName(c.intent || 'other') }}</b>
+          <span class="small muted">{{ fmtDateTime(c.started_at) }} · {{ assistTag(c)?.text || t(c.status === 'done' ? 'ast.st.done' : 'ast.st.answered') }}<template v-if="c.rating"> · {{ t(c.rating === 'good' ? 'ast.good' : 'ast.bad') }}</template></span>
+        </router-link>
+      </template>
       <template v-if="detail.report_list.length">
         <h4>{{ t('ax.reports') }}</h4>
         <div v-for="r in detail.report_list" :key="r.id" class="ax-rep" :class="{ open: !r.resolved_at }" data-testid="ax-report">
