@@ -155,7 +155,7 @@ function send() {
 .cp-tabs { display: flex; gap: 6px; padding: 0 16px 6px; }
 .cp-tabs button, .cp-cats button { border: 1px solid #ecdcc3; background: #fff; border-radius: 999px; padding: 4px 12px; font-size: 13px; color: #6f5a49; cursor: pointer; }
 .cp-tabs button.on, .cp-cats button.on { background: #a02c20; border-color: #a02c20; color: #fff; }
-.cp-q { margin: 0 16px 6px; padding: 8px 12px; border: 1px solid #ecdcc3; border-radius: 10px; background: #fff; font-size: 14px; }
+.cp-q { display: block; box-sizing: border-box; width: auto; min-width: 0; margin: 0 16px 6px; padding: 8px 12px; border: 1px solid #ecdcc3; border-radius: 10px; background: #fff; font-size: 14px; }
 .cp-cats { display: flex; gap: 6px; overflow-x: auto; padding: 0 16px 6px; flex: none; }
 .cp-cats button { flex: none; }
 .cp-body { flex: 1; min-height: 120px; overflow-y: auto; padding: 0 16px 8px; }

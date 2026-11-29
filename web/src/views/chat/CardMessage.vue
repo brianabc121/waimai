@@ -127,10 +127,9 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 
 <style scoped>
 /* The cards in the customer's colours: cream, gold and deep red. */
-.cmsg { max-width: min(78%, 340px); display: grid; gap: 4px; }
+.cmsg { width: 300px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .cmsg.me { margin-inline-start: auto; }
-.cmsg.many { max-width: 100%; }
-.cmsg.small { max-width: 100%; }
+.cmsg.many, .cmsg.small { width: 100%; }
 .cm-row { display: flex; gap: 8px; }
 .many .cm-row { overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; scrollbar-width: thin; }
 .many .cm-card { flex: 0 0 150px; scroll-snap-align: start; }
@@ -143,9 +142,9 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 .cm-wait { min-height: 72px; background: linear-gradient(90deg, #f7efe3, #fbf6ee, #f7efe3); cursor: default; }
 .cm-dead { padding: 12px; color: #a08672; font-size: 13px; cursor: default; background: #faf5ee; }
 .cm-item { flex-direction: column; }
-.cm-item .pic { position: relative; display: block; aspect-ratio: 16 / 9; background: #f3e6d2; }
+.cm-item .pic { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; min-height: 0; overflow: hidden; background: #f3e6d2; }
 .many .cm-item .pic { aspect-ratio: 4 / 3; }
-.cm-item .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cm-item .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .cm-item .pic i { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; font-style: normal; font-weight: 700; color: #a02c20; }
 .cm-item .st { position: absolute; inset-inline-start: 8px; top: 8px; padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-style: normal; }
 .cm-item .body { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
