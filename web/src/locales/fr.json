@@ -4906,6 +4906,7 @@
  "ast.s.try_wait": "Réflexion…",
  "ast.s.try_handed": "Ici, il transmettrait : {r}",
  "ast.s.try_held": "Cette réponse mentionne un montant ou une promesse : elle ne serait pas envoyée et l’équipe prendrait la main",
+ "ast.s.try_gate": "Simple formule de politesse : l’assistant ne répond pas et ne consomme aucun jeton",
  "ast.s.month": "Ce mois-ci",
  "ast.s.st_cases": "Demandes",
  "ast.s.st_handed": "Transmises à l'équipe",

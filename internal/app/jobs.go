@@ -207,6 +207,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return nil // the staff have it instead
 		}
 		return err
+	case "assist_debug_batch":
+		var p debugBatchJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runDebugBatch(ctx, p)
 	case "menu_import":
 		var p struct {
 			ID int64 `json:"id"`

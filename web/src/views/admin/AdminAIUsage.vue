@@ -34,6 +34,20 @@ const page = ref(Number(q('page')) || 1)
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
 const sum = ref<Summary | null>(null)
+// the message assistant, step by step: "reply_m" is the reply at the normal tier
+const steps = computed(() => [...(sum.value?.steps ?? [])].sort((a, b) => b.cost_usd - a.cost_usd || b.calls - a.calls))
+const stepCost = computed(() => steps.value.reduce((s, g) => s + g.cost_usd, 0))
+// the bars by cost; by calls while nothing has a price (the stand-in models)
+const stepBy = (g: Group) => (steps.value.some(x => x.cost_usd > 0) ? g.cost_usd : g.calls)
+const stepTop = computed(() => steps.value.reduce((m, g) => Math.max(m, stepBy(g)), 0))
+function stepName(k: string) {
+  const x = /^(.+)_([sml])$/.exec(k)
+  return x ? label('ai.step.', x[1]) + ' · ' + t('ai.tier.' + x[2]) : label('ai.step.', k)
+}
+const gatedPct = computed(() => {
+  const a = sum.value?.assistant
+  return a && a.gated + a.inquiries ? Math.round(a.gated * 100 / (a.gated + a.inquiries)) + '%' : '—'
+})
 const calls = reactive<{ items: AICall[]; total: number }>({ items: [], total: 0 })
 const branches = ref<AdminBranch[]>([])
 const error = ref(''), loading = ref(false)
@@ -322,6 +336,23 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
         </table>
       </div>
 
+      <div v-if="sum.assistant" class="card" data-testid="ai-steps">
+        <div class="head"><h2>{{ t('ai.as.title') }}</h2><span class="small muted">{{ t('ai.as.hint') }}</span></div>
+        <div class="as-kpis">
+          <div><small>{{ t('ai.as.per') }}</small><b data-testid="ai-per-inquiry">{{ usd(sum.assistant.per_inquiry_usd) }}</b><span>{{ t('ai.as.inquiries', { n: sum.assistant.inquiries }) }}</span></div>
+          <div><small>{{ t('ai.as.cost') }}</small><b>{{ usd(sum.assistant.cost_usd) }}</b></div>
+          <div><small>{{ t('ai.as.gated') }}</small><b>{{ gatedPct }}</b><span>{{ t('ai.as.gated_n', { n: sum.assistant.gated }) }}</span></div>
+          <div><small>{{ t('ai.as.cache') }}</small><b>{{ Math.round(sum.assistant.cache_ratio * 100) }}%</b><span>{{ t('ai.as.cache_hint') }}</span></div>
+          <div><small>{{ t('ai.as.batch') }}</small><b>{{ sum.assistant.batch_calls }}</b><span>{{ t('ai.as.batch_n', { n: sum.assistant.batch_calls }) }}</span></div>
+        </div>
+        <div v-for="g in steps" :key="g.key" class="as-step" :data-step="g.key">
+          <span>{{ stepName(g.key) }}</span>
+          <i><em :style="{ width: (stepTop ? Math.max(1, stepBy(g) * 100 / stepTop) : 0) + '%' }"></em></i>
+          <b class="num">{{ usd(g.cost_usd) }}<template v-if="stepCost"> · {{ Math.round(g.cost_usd * 100 / stepCost) }}%</template></b>
+          <small class="muted num">{{ t('ai.as.calls', { n: g.calls }) }}</small>
+        </div>
+      </div>
+
       <div class="adm-grid2">
         <div v-for="part in (['features', 'models'] as const)" :key="part" class="card flush">
           <div class="head"><h2>{{ t(part === 'features' ? 'ai.by_feature' : 'ai.by_model') }}</h2></div>
@@ -525,4 +556,11 @@ h3 { font-size: 14px; margin: 14px 0 6px; }
 .pic.here { border-color: var(--brand, #2563eb); }
 .pic img { width: 100%; max-height: 220px; object-fit: contain; background: #f6f6f6; border-radius: 6px; }
 @media (max-width: 640px) { .kv { grid-template-columns: 1fr; } .kv dt { padding-top: 6px; } }
+.as-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.as-kpis > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.as-kpis small, .as-kpis span { color: var(--muted); font-size: 12px; } .as-kpis b { font-size: 20px; }
+.as-step { display: grid; grid-template-columns: 170px minmax(0, 1fr) 130px 80px; gap: 10px; align-items: center; padding: 5px 0; font-size: 14px; }
+.as-step i { display: block; height: 10px; border-radius: 5px; background: #eef1f4; overflow: hidden; } .as-step em { display: block; height: 100%; background: #3b82f6; border-radius: 5px; }
+.as-step b { text-align: end; font-weight: 600; } .as-step small { text-align: end; }
+@media (max-width: 640px) { .as-step { grid-template-columns: minmax(0, 1fr) auto; } .as-step i, .as-step small { display: none; } }
 </style>

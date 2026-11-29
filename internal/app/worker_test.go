@@ -29,6 +29,9 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `DELETE FROM worker_tasks`)
 	noErr(t, err)
+	// inquiries other tests left open would be handed on by the sweep and queue jobs
+	_, err = a.DB.Exec(ctx, `UPDATE assist_cases SET status='done' WHERE status IN ('active','confirming','pending','handling')`)
+	noErr(t, err)
 
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)

@@ -65,10 +65,10 @@ var (
 )
 
 const (
-	defaultAssistModel = "claude-opus-5-5"
 	// assistPromptVersion goes up with every change of the fixed prompts;
-	// the platform's page shows it, and the evaluation records it.
-	assistPromptVersion = 1
+	// the platform's page shows it, and the evaluation records it. 2: the
+	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md).
+	assistPromptVersion = 2
 
 	assistDebounce = 3 * time.Second  // a customer often splits one sentence in three
 	assistWatching = 30 * time.Second // the staff have the conversation open: wait this long
@@ -106,9 +106,6 @@ func (a *App) assistCfg() assistConfig {
 	}
 	c := assistConfig{On: cfg.AssistantOn == "true", SupportOn: cfg.SupportAssistantOn == "true",
 		Model: strings.TrimSpace(cfg.AssistantModel), DailyCases: 50, DailyTokens: 500000, MaxTurns: 8}
-	if c.Model == "" {
-		c.Model = defaultAssistModel
-	}
 	if n, err := strconv.Atoi(cfg.AssistantDailyCases); err == nil && n > 0 {
 		c.DailyCases = n
 	}
@@ -364,16 +361,21 @@ type assistCase struct {
 	StartedAt  time.Time
 	LastBotAt  *time.Time
 	Summary    json.RawMessage
+	// Tier is the reply tier so far (s, m, l): it only goes up.
+	Tier, TierWhy string
+	// RollingSummary sums up the messages up to RollingUpto.
+	RollingSummary string
+	RollingUpto    int64
 }
 
 const assistCaseCols = `id, kind, thread_id, COALESCE(branch_id,0), COALESCE(brand_id,0), COALESCE(customer_id,0), party, status,
-	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary`
+	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto`
 
 func scanAssistCase(row pgx.Row) (*assistCase, error) {
 	c := &assistCase{}
 	var fields, answered []byte
 	err := row.Scan(&c.ID, &c.Kind, &c.ThreadID, &c.BranchID, &c.BrandID, &c.CustomerID, &c.Party, &c.Status, &c.Intent, &c.Urgent,
-		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary)
+		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary, &c.Tier, &c.TierWhy, &c.RollingSummary, &c.RollingUpto)
 	if err != nil {
 		return nil, err
 	}
@@ -562,6 +564,9 @@ func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, thread
 
 // assistFeatures are the usage records' names of the assistant's calls.
 const assistFeatures = `('chat_assistant','support_assistant')`
+
+// assistFeaturesAll adds the debug page's calls, for the usage page's steps.
+const assistFeaturesAll = `('chat_assistant','support_assistant','assistant_debug')`
 
 // assistOverTokens reports whether a store's day, or the platform's month,
 // has used up its tokens.

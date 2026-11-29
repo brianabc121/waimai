@@ -66,7 +66,7 @@ async function removeFaq(f: AssistFAQ) {
 }
 
 // ---- try it: the staff play the customer ----
-interface TryLine extends AssistTryLine { out?: AssistTryOut }
+interface TryLine extends AssistTryLine { out?: AssistTryOut; gate?: boolean }
 const lines = ref<TryLine[]>([]), ask = ref(''), trying = ref(false), tryError = ref('')
 const tryBox = ref<HTMLElement | null>(null)
 async function tryIt(text = ask.value) {
@@ -77,7 +77,9 @@ async function tryIt(text = ask.value) {
   void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
   try {
     const out = await storeAssistTry(bid, lines.value.map(l => ({ from: l.from, text: l.text })))
-    lines.value.push({ from: 'assistant', text: out.reply, out })
+    // a pleasantry: the code answers nothing (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §4)
+    if (out.gate) lines.value[lines.value.length - 1].gate = true
+    else lines.value.push({ from: 'assistant', text: out.reply, out })
   } catch (e) { tryError.value = (e as Error).message }
   trying.value = false
   void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
@@ -178,6 +180,7 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
             <template v-for="(l, i) in lines" :key="i">
               <div v-if="l.from === 'assistant'" class="cp-who">{{ store }} · {{ set.name || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
               <div class="as-bub" :class="l.from" data-testid="as-try-line" :data-from="l.from">{{ l.text }}</div>
+              <div v-if="l.gate" class="as-try-note" data-testid="as-try-gate">{{ t('ast.s.try_gate') }}</div>
               <div v-if="l.out?.held" class="as-try-note bad">{{ t('ast.s.try_held') }}</div>
               <div v-if="l.out?.handed" class="as-try-note" data-testid="as-try-handed">{{ t('ast.s.try_handed', { r: t('ast.r.' + l.out.handed) }) }}</div>
             </template>

@@ -367,8 +367,18 @@ func TestAIRelayOpenAI(t *testing.T) {
 	if !res.OK || res.Reply != "OK" || res.ServedModel != "gpt-relay" || res.RequestID == "" || res.InputTokens != 30 || res.CostUSD != nil {
 		t.Fatalf("try: %+v", res)
 	}
-	if r := relay.req(relay.count()); r.Auth != "Bearer relay-key-abcdef" || r.Body["stream"] != true || r.Body["stream_options"] == nil {
+	// the try's request, then the list of models read for the models tab
+	if r := relay.req(relay.count() - 1); r.Auth != "Bearer relay-key-abcdef" || r.Body["stream"] != true || r.Body["stream_options"] == nil {
 		t.Fatalf("the try's request: %+v", r)
+	}
+	if r := relay.req(relay.count()); r.Path != "/v1/models" {
+		t.Fatalf("after a try the models are read: %+v", r)
+	}
+	var offered []string
+	var batch string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT models, batch FROM ai_service_info ORDER BY checked_at DESC LIMIT 1`).Scan(&offered, &batch))
+	if len(offered) != 2 || batch != "no" {
+		t.Fatalf("what the service offers: %v %q", offered, batch)
 	}
 
 	start := relay.count()

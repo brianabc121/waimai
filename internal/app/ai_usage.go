@@ -71,6 +71,9 @@ func (l *relayLine) record(ctx context.Context, tr callTrace, degraded string, a
 		}
 		if c, ok := aiCost(priced, r.In, r.Out, r.CacheRead, r.CacheWrite); ok {
 			c *= l.ratio
+			if r.Use.Batch {
+				c /= 2 // batches are half price
+			}
 			r.Cost = &c
 		}
 	}
@@ -96,6 +99,12 @@ func (g *modelGateway) recordStub(ctx context.Context, model string, in, out int
 		ResponseID: fmt.Sprintf("stub-%d", time.Now().UnixNano()), In: in, Out: out, UsageKnown: true, Status: "ok", Stop: "end"}
 	if failed {
 		r.Status, r.ErrorCode, r.Error, r.In, r.Out, r.UsageKnown = "failed", "server", "stub failure", 0, 0, false
+	} else if c, ok := aiCost(model, in, out, 0, 0); ok {
+		// a price typed for the stand-in shows on the pages like a real one
+		if r.Use.Batch {
+			c /= 2
+		}
+		r.Cost = &c
 	}
 	g.rec(ctx, r)
 }
@@ -121,10 +130,10 @@ func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) int64 {
 			actor_name, ref_kind, ref_id, ref_item_id, detail, step, try, attempt, source, protocol, endpoint, model, served_model,
 			response_id, request_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, usage_known, cost_usd,
 			millis, status, stop_reason, http_status, error_code, error, degraded, relay_id, relay_key_id, relay_name, key_hint,
-			route, call_group, switched, price_ratio)
+			route, call_group, switched, price_ratio, tier, batch)
 		VALUES ($1, $2, COALESCE($3, (SELECT merchant_id FROM branches WHERE id = $4)), $4, $5, $6, $7, $8, $9, $10, $11, $12,
 			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35,
-			$36, $37, $38, $39, $40, $41, $42, $43)
+			$36, $37, $38, $39, $40, $41, $42, $43, $44, $45)
 		RETURNING id`,
 		r.StartedAt, firstRunes(u.Feature, 40), nullID(u.MerchantID), nullID(u.BranchID), nullID(u.BrandID), u.ActorKind,
 		nullID(u.ActorID), firstRunes(u.ActorName, 80), firstRunes(u.RefKind, 40), nullID(u.RefID), nullID(u.RefItemID),
@@ -132,7 +141,8 @@ func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) int64 {
 		firstRunes(r.Model, 100), firstRunes(r.Served, 100), firstRunes(r.ResponseID, 120), firstRunes(r.RequestID, 120),
 		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown, r.Cost, r.Millis, r.Status, firstRunes(r.Stop, 20), r.HTTPStatus,
 		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200), nullID(r.RelayID), nullID(r.KeyID),
-		firstRunes(r.RelayName, 80), firstRunes(r.KeyHint, 8), firstRunes(r.Route, 20), r.Group, r.Switched, ratio).Scan(&id)
+		firstRunes(r.RelayName, 80), firstRunes(r.KeyHint, 8), firstRunes(r.Route, 20), r.Group, r.Switched, ratio,
+		firstRunes(u.Tier, 4), u.Batch).Scan(&id)
 	if err != nil {
 		log.Printf("ai usage: %v", err)
 	}
@@ -260,6 +270,19 @@ type AIUsageGroup struct {
 	AIUsageTotals
 }
 
+// AIAssistUsage is the message assistant's side of the usage page.
+type AIAssistUsage struct {
+	// Inquiries had a model's answer; Gated were closed by the code alone
+	// (a "thanks" that needs no answer).
+	Inquiries int64 `json:"inquiries"`
+	Gated     int64 `json:"gated"`
+	// CacheRatio is the share of the input read from the cache.
+	CacheRatio float64 `json:"cache_ratio"`
+	BatchCalls int64   `json:"batch_calls"`
+	CostUSD    float64 `json:"cost_usd"`
+	PerInquiry float64 `json:"per_inquiry_usd"`
+}
+
 // AIUsageDay is one day.
 type AIUsageDay struct {
 	Day          string  `json:"day"`
@@ -278,6 +301,12 @@ type AIUsageSummary struct {
 	Features  []AIUsageGroup `json:"features"`
 	Models    []AIUsageGroup `json:"models"`
 	Days      []AIUsageDay   `json:"days"`
+	// Steps are the message assistant's calls by step and reply tier
+	// (route, reply_s, reply_m, reply_l, summary, try, judge...), and
+	// Assistant what one inquiry cost (docs/MESSAGE_ASSISTANT_COST_DESIGN.md
+	// §5.7).
+	Steps     []AIUsageGroup `json:"steps"`
+	Assistant *AIAssistUsage `json:"assistant"`
 	// Lines are the relays' keys the calls went through (§8.4).
 	Lines []AIUsageLine `json:"lines"`
 	// Service is the model service in use now.
@@ -326,7 +355,7 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 		return nil, err
 	}
 	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{},
-		Days: []AIUsageDay{}, Lines: []AIUsageLine{}}
+		Days: []AIUsageDay{}, Lines: []AIUsageLine{}, Steps: []AIUsageGroup{}}
 	if g := a.aiGateway(); g.on() {
 		out.Service.Lines = len(g.lines)
 		if g.pooled {
@@ -402,6 +431,9 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	if err := lines.Err(); err != nil {
 		return nil, err
 	}
+	if err := a.assistUsage(ctx, f, where, args, out); err != nil {
+		return nil, err
+	}
 	dayArgs := append(append([]any{}, args...), usageTZ(f.TZ))
 	rows, err := a.DB.Query(ctx, `SELECT to_char(c.created_at AT TIME ZONE $`+strconv.Itoa(len(dayArgs))+`, 'YYYY-MM-DD'), count(*),
 			COALESCE(sum(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens), 0), COALESCE(sum(c.output_tokens), 0),
@@ -420,6 +452,81 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 		out.Days = append(out.Days, d)
 	}
 	return out, rows.Err()
+}
+
+// assistUsage fills the steps and the cost of an inquiry.
+func (a *App) assistUsage(ctx context.Context, f AIUsageFilter, where string, args []any, out *AIUsageSummary) error {
+	aw := where + ` AND c.feature IN ` + assistFeaturesAll
+	rows, err := a.DB.Query(ctx, `SELECT CASE WHEN c.tier <> '' AND c.step <> 'try' THEN c.step || '_' || c.tier ELSE COALESCE(NULLIF(c.step, ''), 'other') END,
+			`+aiAgg+` FROM ai_calls c WHERE `+aw+` GROUP BY 1 ORDER BY 1`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var g AIUsageGroup
+		if err := rows.Scan(append([]any{&g.Key}, g.dest()...)...); err != nil {
+			rows.Close()
+			return err
+		}
+		g.sum()
+		out.Steps = append(out.Steps, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	u := &AIAssistUsage{}
+	var in, cached int64
+	if err := a.DB.QueryRow(ctx, `SELECT count(DISTINCT split_part(c.detail, ' · ', 1)) FILTER (WHERE c.detail LIKE 'case %'),
+			COALESCE(sum(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens), 0), COALESCE(sum(c.cache_read_tokens), 0),
+			count(*) FILTER (WHERE c.batch), COALESCE(sum(c.cost_usd) FILTER (WHERE c.feature <> 'assistant_debug'), 0)::float8
+		FROM ai_calls c WHERE `+aw, args...).Scan(&u.Inquiries, &in, &cached, &u.BatchCalls, &u.CostUSD); err != nil {
+		return err
+	}
+	// the inquiries the code closed alone, in the same stores and days
+	var conds []string
+	var gargs []any
+	add := func(cond string, v any) {
+		gargs = append(gargs, v)
+		conds = append(conds, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(gargs))))
+	}
+	if f.From != nil {
+		add("l.created_at >= ?", *f.From)
+	}
+	if f.To != nil {
+		add("l.created_at < ?", *f.To)
+	}
+	switch {
+	case f.Merchant == "platform":
+		conds = append(conds, "k.kind = 'support'")
+	case f.Merchant != "":
+		id, _ := strconv.ParseInt(f.Merchant, 10, 64)
+		add("b.merchant_id = ?", id)
+	}
+	if f.BranchID > 0 {
+		add("k.branch_id = ?", f.BranchID)
+	}
+	gw := "l.step = 'gate'"
+	if len(conds) > 0 {
+		gw += " AND " + strings.Join(conds, " AND ")
+	}
+	if f.Feature == "" || f.Feature == "chat_assistant" || f.Feature == "support_assistant" {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_call_logs l JOIN assist_cases k ON k.id = l.case_id
+			LEFT JOIN branches b ON b.id = k.branch_id WHERE `+gw, gargs...).Scan(&u.Gated); err != nil {
+			return err
+		}
+	}
+	if len(out.Steps) == 0 && u.Gated == 0 {
+		return nil
+	}
+	if in > 0 {
+		u.CacheRatio = float64(cached) / float64(in)
+	}
+	if u.Inquiries > 0 {
+		u.PerInquiry = u.CostUSD / float64(u.Inquiries)
+	}
+	out.Assistant = u
+	return nil
 }
 
 // AICall is one call on the usage page.
@@ -803,6 +910,12 @@ func (a *App) tryLine(ctx context.Context, actor AdminActor, model string, line 
 		if res.Stop == "refusal" {
 			out.OK, out.ErrorCode = false, "refused"
 		}
+	}
+	if out.OK && g != nil && !g.pooled {
+		// what the environment's service offers, for the drop-downs of the
+		// models tab and the batches (docs/MESSAGE_ASSISTANT_COST_DESIGN.md
+		// §5.2); a relay's test reads its own
+		a.readServiceInfo(context.WithoutCancel(ctx))
 	}
 	if actor.ID == 0 {
 		return out, nil

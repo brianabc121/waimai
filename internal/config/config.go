@@ -84,6 +84,12 @@ type Config struct {
 	AssistantOn, SupportAssistantOn, AssistantModel string
 	AssistantDailyCases, AssistantDailyTokens       string
 	AssistantMonthlyTokens, AssistantMaxTurns       string
+	// The debug page's caps in US dollars ("" is 20 a day, 10 a comparison
+	// before asking again; docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.6).
+	AssistantDebugDailyUSD, AssistantDebugRunUSD string
+	// AIModelPrices are prices typed for models without a built-in one:
+	// {"model": {"in":…, "out":…, "cache_read":…}} in US dollars a million tokens.
+	AIModelPrices string
 	// Cloudflare Turnstile, the human check of the self-service sign-up
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §8.5): off unless both keys are set,
 	// and then only asked of an address that looks busy.
@@ -201,6 +207,9 @@ func Load() Config {
 		AssistantDailyTokens:   env("ASSISTANT_DAILY_TOKENS", ""),
 		AssistantMonthlyTokens: env("ASSISTANT_MONTHLY_TOKENS", ""),
 		AssistantMaxTurns:      env("ASSISTANT_MAX_TURNS", ""),
+		AssistantDebugDailyUSD: env("ASSISTANT_DEBUG_DAILY_USD", ""),
+		AssistantDebugRunUSD:   env("ASSISTANT_DEBUG_RUN_USD", ""),
+		AIModelPrices:          env("AI_MODEL_PRICES", ""),
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),

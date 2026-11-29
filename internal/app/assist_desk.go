@@ -314,6 +314,12 @@ type AssistTryOut struct {
 	// Handed: the assistant would hand on here, for this reason.
 	Handed string `json:"handed,omitempty"`
 	Held   string `json:"held,omitempty"` // the model's answer was held back: money or promise
+	// Gate: the code would answer without a model (pleasantry: nothing at all).
+	Gate string `json:"gate,omitempty"`
+	// Tier is the reply's tier (s, m, l), Rewritten that it was written
+	// again one tier up.
+	Tier      string `json:"tier,omitempty"`
+	Rewritten bool   `json:"rewritten,omitempty"`
 }
 
 const assistTriesPerDay = 100
@@ -325,7 +331,8 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 		return nil, ErrValidation("1 to 20 messages")
 	}
 	var tries int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM ai_calls WHERE feature IN `+assistFeatures+` AND step='try'
+	// a try is one reply (the sorting before it and a rewrite do not count)
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM ai_calls WHERE feature IN `+assistFeatures+` AND step='try' AND tier <> '' AND try < 2
 		AND branch_id IS NOT DISTINCT FROM $1 AND created_at > now() - interval '1 day'`, nullID(branchID)).Scan(&tries); err != nil {
 		return nil, err
 	}
@@ -363,11 +370,26 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 		out.Reply = a.handedLine(ctx, w)
 		return out, nil
 	}
-	o, err := a.assistReplyOf(ctx, w)
-	if err != nil {
-		out.Handed, out.Reply = handDown, a.sysText(ctx, lang, "sys.ast.unavailable")
+	if c.Turns == 0 && w.onlyPleasantries() {
+		out.Gate = "pleasantry"
 		return out, nil
 	}
+	turn, err := a.assistThink(ctx, w, false)
+	if turn != nil {
+		out.Tier, out.Rewritten = turn.Tier, turn.Rewritten
+	}
+	switch {
+	case err != nil:
+		out.Handed, out.Reply = handDown, a.sysText(ctx, lang, "sys.ast.unavailable")
+		return out, nil
+	case turn.Handoff == "customer_request":
+		out.Handed, out.Reply = handCustomer, a.handedLine(ctx, w)
+		return out, nil
+	case turn.Handoff == "not_taken" && c.Kind == "store":
+		out.Handed, out.Reply = handNotTaken, a.sysText(ctx, lang, "sys.ast.noted")
+		return out, nil
+	}
+	o := turn.Out
 	out.Stage, out.Intent, out.Urgent, out.Picker = o.Stage, o.Intent, o.Urgency == "urgent", o.OrderPicker
 	out.Fields = w.verifyFields(o.Fields)
 	if l := strings.TrimSpace(o.Language); IsLang(l) {
@@ -379,7 +401,7 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 	case o.Stage == "handoff" || strings.TrimSpace(o.Reply) == "":
 		out.Handed, out.Reply = handUnsure, a.handedLine(ctx, w)
 	default:
-		if why := w.assistBlocked(o); why != "" {
+		if why := turn.Blocked; why != "" {
 			out.Held, out.Handed = why, handBlocked
 			needs := "sys.ast.needs_staff"
 			if c.Kind == "support" {
@@ -405,8 +427,11 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 // assistTryWorld is assistLoad for a conversation that exists only on the
 // settings page.
 func (a *App) assistTryWorld(ctx context.Context, c *assistCase, in AssistTryIn) (*assistWorld, error) {
-	w := &assistWorld{c: c, cfg: a.assistCfg(), uiLang: in.Lang}
+	w := &assistWorld{c: c, cfg: a.assistCfg(), uiLang: in.Lang, detail: "try"}
 	var err error
+	if w.models, _, err = a.assistModelsNow(ctx, a.DB); err != nil {
+		return nil, err
+	}
 	if c.Kind == "store" {
 		if w.settings, err = assistSettingsOf(ctx, a.DB, c.BranchID); err != nil {
 			return nil, err
@@ -435,11 +460,6 @@ func (a *App) assistTryWorld(ctx context.Context, c *assistCase, in AssistTryIn)
 		w.lines = append(w.lines, assistLine{ID: "m" + strconv.Itoa(i+1), From: from, Text: t, At: time.Now().UTC().Format("15:04"), msgID: int64(-(i + 1))})
 	}
 	c.Turns = turns
-	if c.Kind == "store" {
-		if w.products, err = a.assistProducts(ctx, w, w.customerText(), nil); err != nil {
-			return nil, err
-		}
-	}
 	return w, nil
 }
 
@@ -650,9 +670,12 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 	if err != nil {
 		return nil, err
 	}
-	cfg := a.assistCfg()
-	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || cfg.Model == "stub",
-		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": defaultAssistModel,
+	m, _, err := a.assistModelsNow(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
+		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8"}}
 	for _, k := range assistSettingKeys {
 		out.Settings[k] = saved[k].value

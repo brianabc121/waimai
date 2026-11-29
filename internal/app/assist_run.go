@@ -106,18 +106,41 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	case c.Turns >= w.cfg.MaxTurns:
 		return a.assistHandOn(ctx, w, latest, handTurns, nil)
 	}
+	// ① a thank-you or an "ok" alone needs no model and no answer (§4)
+	if c.Turns == 0 && act == "" && w.onlyPleasantries() {
+		a.assistGateLog(ctx, c.ID, "pleasantry")
+		_, err := a.DB.Exec(ctx, `UPDATE assist_cases SET status='done', done_at=now(), updated_at=now()
+			WHERE id=$1 AND status='active' AND turns=0`, c.ID)
+		return err
+	}
 	if over, err := a.assistOverTokens(ctx, a.DB, c.BranchID, w.cfg); err != nil || over || a.assistPaused(ctx, a.DB, c.BranchID) {
 		if err != nil {
 			return err
 		}
 		return a.assistHandOn(ctx, w, latest, handDown, nil)
 	}
-	out, err := a.assistReplyOf(ctx, w)
-	if err != nil {
+	turn, err := a.assistThink(ctx, w, a.assistBusy(ctx, c.BranchID, w.cfg))
+	if turn != nil && turn.Tier != "" && (turn.Tier != c.Tier || turn.TierWhy != c.TierWhy) {
+		c.Tier, c.TierWhy = turn.Tier, cutText(turn.TierWhy, 80)
+		if _, err := a.DB.Exec(ctx, `UPDATE assist_cases SET tier=$2, tier_why=$3 WHERE id=$1`, c.ID, c.Tier, c.TierWhy); err != nil {
+			return err
+		}
+	}
+	switch {
+	case err != nil:
 		log.Printf("assist: case %d: %v", c.ID, err)
 		return a.assistHandOn(ctx, w, latest, handDown, nil)
+	case turn.Handoff == "customer_request":
+		return a.assistHandOn(ctx, w, latest, handCustomer, nil)
+	case turn.Handoff == "not_taken" && c.Kind == "store":
+		return a.assistHandOn(ctx, w, latest, handNotTaken, nil)
+	case turn.Out == nil:
+		return a.assistHandOn(ctx, w, latest, handUnsure, nil)
+	case turn.Blocked != "":
+		log.Printf("assist: case %d: answer held back (%s)", c.ID, turn.Blocked)
+		return a.assistHandOn(ctx, w, latest, handBlocked, nil)
 	}
-	return a.assistApply(ctx, w, latest, out)
+	return a.assistApply(ctx, w, latest, turn.Out)
 }
 
 // assistApply checks the model's answer and sends it, or hands on.
@@ -408,6 +431,12 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	if err != nil {
 		return err
 	}
+	if c.Kind == "store" {
+		if w.products, err = a.assistProducts(ctx, w, w.customerText(), nil); err != nil {
+			return err
+		}
+	}
+	w.send = a.assistRolling(ctx, w)
 	var msgID int64
 	if l := w.lastCustomer(); l != nil {
 		msgID = l.msgID

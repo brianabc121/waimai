@@ -19,7 +19,7 @@ extend({
   'aa.to_model': ['去模型接入 →', 'Model service →'],
   'aa.store_on': ['店铺消息助手', 'Store message assistant'], 'aa.store_on_hint': ['打开后，所有门店默认开启（门店可以自己关）', 'When on, every store has it unless the store turns it off'],
   'aa.support_on': ['平台客服助手', 'Support assistant'], 'aa.support_on_hint': ['在平台客服会话里先接待顾客和商家', 'Answers customers and stores first in platform support'],
-  'aa.model': ['模型', 'Model'], 'aa.model_hint': ['中转站上的模型名，默认 {m}', 'A model name on the relay; {m} by default'],
+  'aa.model': ['模型', 'Model'], 'aa.models_moved': ['每一步用什么模型改到“模型分工”里选', 'The model of every step is chosen on the models tab'],
   'aa.daily_cases': ['每店每天最多接待', 'Requests per store per day'], 'aa.daily_tokens': ['每店每天 token 上限', 'Tokens per store per day'],
   'aa.monthly_tokens': ['平台每月 token 上限', 'Tokens per month, whole platform'], 'aa.monthly_hint': ['0 表示不限', '0 means no limit'],
   'aa.max_turns': ['一次咨询最多回复', 'Replies per request at most'], 'aa.prompt': ['提示词版本', 'Prompt version'], 'aa.prompt_hint': ['改提示词要发版，不在页面上改', 'Prompts change with a release, not here'],

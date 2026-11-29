@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -55,6 +57,10 @@ type AIUse struct {
 	Step string
 	// Try counts the caller's own tries at the same work, from 1.
 	Try int
+	// Tier is the message assistant's reply tier: s, m or l.
+	Tier string
+	// Batch: the call went in a batch, at half price.
+	Batch bool
 	// Priority, when set, replaces the use's place when the relay pool is
 	// busy: realtime, normal or background (aiPriority).
 	Priority string
@@ -96,6 +102,10 @@ type aiPart struct {
 	Data      []byte
 	MediaType string // image/jpeg, image/png, application/pdf
 	Filename  string
+	// Cache puts a cache point after this part: the next call that starts
+	// with the same text reads it from the cache. Only the Anthropic
+	// protocol takes it.
+	Cache bool
 }
 
 // aiRequest is one question to a model.
@@ -115,9 +125,24 @@ type aiRequest struct {
 	// Retries is how many times a failure that may pass is sent again. With
 	// more than one line in the pool the call moves to another line instead.
 	Retries int
+	// CacheSystem puts a cache point after the system prompt.
+	CacheSystem bool
 	// Line, when set, is the key (ai_relay_keys.id) the request must go
 	// through: a relay's test, the debug page's comparisons, a batch.
 	Line int64
+}
+
+// cached reports whether the request asks for a cache point anywhere.
+func (r aiRequest) cached() bool {
+	if r.CacheSystem {
+		return true
+	}
+	for _, p := range r.Parts {
+		if p.Cache {
+			return true
+		}
+	}
+	return false
 }
 
 // aiResult is the model's answer.
@@ -502,6 +527,7 @@ type reqOpts struct {
 	schema      string // native (Anthropic) / json_schema / json_object (OpenAI), prompt, or "" for none
 	streamUsage bool   // OpenAI: ask for the usage at the end of the stream
 	maxTokens   int
+	cache       bool // Anthropic: the cache points the request asks for
 }
 
 func (o reqOpts) dropped(first reqOpts) string {
@@ -520,6 +546,9 @@ func (o reqOpts) dropped(first reqOpts) string {
 	}
 	if first.maxTokens != o.maxTokens {
 		out = append(out, fmt.Sprintf("max_tokens:%d", o.maxTokens))
+	}
+	if first.cache && !o.cache {
+		out = append(out, "cache")
 	}
 	return strings.Join(out, ",")
 }
@@ -540,6 +569,7 @@ func (l *relayLine) first(req aiRequest) reqOpts {
 		if req.Effort != "" && !l.dropped["effort"] {
 			o.effort = req.Effort
 		}
+		o.cache = req.cached() && !l.dropped["cache"]
 		if req.Schema != nil {
 			o.schema = "native"
 			if l.dropped["schema:native"] {
@@ -578,6 +608,9 @@ func (l *relayLine) degrade(o reqOpts, msg string) (next reqOpts, keys []string,
 			return o, []string{"effort", "schema:native"}, true
 		}
 		switch {
+		case o.cache && (strings.Contains(m, "cache_control") || strings.Contains(m, "cache control")):
+			o.cache = false
+			return o, []string{"cache"}, true
 		case o.fallback && strings.Contains(m, "fallback"):
 			o.fallback = false
 			return o, []string{"fallback"}, true
@@ -590,6 +623,9 @@ func (l *relayLine) degrade(o reqOpts, msg string) (next reqOpts, keys []string,
 		case o.fallback:
 			o.fallback = false
 			return o, []string{"fallback"}, true
+		case o.cache:
+			o.cache = false
+			return o, []string{"cache"}, true
 		case o.effort != "":
 			o.effort = ""
 			return o, []string{"effort"}, true
@@ -782,7 +818,63 @@ var aiPrices = []struct {
 	{"haiku-5-5", aiPrice{0.10, 0.50, 0.01}}, {"haiku-4", aiPrice{1, 5, 0.10}},
 }
 
+// customPrices are the prices administrators typed for models (the setting
+// AI_MODEL_PRICES): models of other makers behind a relay, or a relay's own
+// prices. They come before the built-in list (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.2).
+var customPrices atomic.Pointer[map[string]aiPrice]
+
+// AIModelPrice is one model's price as administrators type it, in US dollars
+// a million tokens.
+type AIModelPrice struct {
+	In        float64 `json:"in"`
+	Out       float64 `json:"out"`
+	CacheRead float64 `json:"cache_read"`
+}
+
+// parseModelPrices reads AI_MODEL_PRICES: {"model": {"in":…, "out":…, "cache_read":…}}.
+func parseModelPrices(v string) (map[string]AIModelPrice, error) {
+	out := map[string]AIModelPrice{}
+	if strings.TrimSpace(v) == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal([]byte(v), &out); err != nil {
+		return nil, errors.New("AI_MODEL_PRICES must be JSON such as {\"qwen-max\":{\"in\":1.6,\"out\":6.4,\"cache_read\":0.4}}")
+	}
+	if len(out) > 200 {
+		return nil, errors.New("AI_MODEL_PRICES: 200 models at most")
+	}
+	for m, p := range out {
+		if !validModelName(m) {
+			return nil, fmt.Errorf("AI_MODEL_PRICES: %q is not a model name", m)
+		}
+		for _, v := range []float64{p.In, p.Out, p.CacheRead} {
+			if v < 0 || v > 10000 || math.IsNaN(v) {
+				return nil, fmt.Errorf("AI_MODEL_PRICES: the prices of %s must be from 0 to 10000 dollars a million tokens", m)
+			}
+		}
+	}
+	return out, nil
+}
+
+// useModelPrices puts the typed prices in use; a value that does not read
+// leaves none.
+func useModelPrices(v string) {
+	in, err := parseModelPrices(v)
+	m := map[string]aiPrice{}
+	if err == nil {
+		for k, p := range in {
+			m[strings.ToLower(k)] = aiPrice{in: p.In, out: p.Out, cacheRead: p.CacheRead}
+		}
+	}
+	customPrices.Store(&m)
+}
+
 func priceOf(model string) (aiPrice, bool) {
+	if c := customPrices.Load(); c != nil {
+		if p, ok := (*c)[strings.ToLower(strings.TrimSpace(model))]; ok {
+			return p, true
+		}
+	}
 	m := strings.ReplaceAll(strings.ToLower(model), ".", "-")
 	for _, e := range aiPrices {
 		if strings.Contains(m, e.match) {

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
+	"sync"
 	"time"
 )
 
@@ -13,6 +16,51 @@ func (a *App) ReadImportImage(ctx context.Context, imageID int64) error {
 
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
+
+// batchEcho is a kind of batch work for the tests: the reader keeps each
+// answer's text (or error) by the job's id.
+var (
+	batchEchoMu  sync.Mutex
+	batchEchoGot = map[string]string{}
+)
+
+func init() {
+	aiBatchReaders["test_echo"] = func(ctx context.Context, a *App, ref json.RawMessage, res *aiResult, err error) error {
+		var id string
+		_ = json.Unmarshal(ref, &id)
+		batchEchoMu.Lock()
+		defer batchEchoMu.Unlock()
+		if err != nil {
+			batchEchoGot[id] = "error: " + err.Error()
+		} else {
+			batchEchoGot[id] = res.Text
+		}
+		return nil
+	}
+}
+
+// BatchEcho sends one piece of batch work per id, asking the model to say it.
+func (a *App) BatchEcho(ctx context.Context, model string, batch bool, ids ...string) error {
+	batchEchoMu.Lock()
+	clear(batchEchoGot)
+	batchEchoMu.Unlock()
+	var jobs []aiBatchJob
+	for _, id := range ids {
+		jobs = append(jobs, aiBatchJob{ID: id, Use: AIUse{Feature: "chat_assistant", Step: "learn", ActorKind: "system", Detail: "echo " + id},
+			Ref: id, Req: aiRequest{Model: model, MaxTokens: 100, System: "Say the word.", Parts: []aiPart{{Text: id}}}})
+	}
+	return a.aiBatch(ctx, "test_echo", batch, jobs)
+}
+
+// BatchEchoGot is what the reader was given, by id.
+func BatchEchoGot() map[string]string {
+	batchEchoMu.Lock()
+	defer batchEchoMu.Unlock()
+	return maps.Clone(batchEchoGot)
+}
+
+// AICostOf is a call's price at the model's list price.
+func AICostOf(model string, in, out int64) (float64, bool) { return aiCost(model, in, out, 0, 0) }
 
 // SaveRawSetting saves a setting as an older version did, without the
 // checks of the keys page (the relay pool's move of the old settings).
