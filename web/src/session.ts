@@ -108,6 +108,18 @@ export async function login(username: string, password: string, entry: 'office' 
   pickBranch()
 }
 
+// After opening a store (docs/MERCHANT_SIGNUP_DESIGN.md §5.5) its new owner
+// is signed in to the back office of that store.
+export async function signedUp(branchId: number) {
+  localStorage.removeItem(VIEW_KEY)
+  useScope('staff')
+  session.user = await get<User>('/auth/me')
+  localStorage.setItem(ENTRY_KEY, 'office')
+  remember()
+  session.loaded = true
+  setBranch(branchId)
+}
+
 // The platform's own sign-in.
 export async function adminLogin(username: string, password: string) {
   localStorage.removeItem(VIEW_KEY)

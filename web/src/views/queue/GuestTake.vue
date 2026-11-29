@@ -2,6 +2,7 @@
 // "Take a number" (docs/QUEUE_DISPLAY_DESIGN.md §8): the QR code at the door
 // opens this page. A browser holds one number per store; coming back here
 // with a number still in line goes straight to it.
+import '../signup/signupStrings'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, newKey, post } from '../../api'
@@ -36,7 +37,7 @@ const phone = ref('')
 const agree = ref(false)
 const busy = ref(false)
 const store = computed(() => q.value ? pick(q.value.store, q.value.store_en) : '')
-const canTake = computed(() => !!q.value?.open && !q.value.paused)
+const canTake = computed(() => !!q.value?.open && !q.value.paused && !q.value.preparing)
 const fits = computed(() => q.value?.groups.find(g => people.value >= g.min_people && people.value <= g.max_people))
 
 async function take() {
@@ -71,7 +72,8 @@ async function take() {
     <main class="qg-body">
       <div v-if="missing" class="pcard center">{{ t('qu.g.notfound') }}</div>
       <template v-else-if="q">
-        <div v-if="!canTake" class="pcard warnbox" data-testid="qg-closed">{{ t('qu.g.closed') }}</div>
+        <div v-if="q?.preparing" class="pcard warnbox" data-testid="qg-soon">{{ t('tb.soon') }}</div>
+        <div v-else-if="!canTake" class="pcard warnbox" data-testid="qg-closed">{{ t('qu.g.closed') }}</div>
         <section class="pcard">
           <h2>{{ t('qu.g.lines') }}</h2>
           <div v-for="g in q.groups" :key="g.id" class="gl" :class="{ on: fits?.id === g.id }">

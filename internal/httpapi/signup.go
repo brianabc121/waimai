@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"strconv"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -14,6 +16,7 @@ func (s *Server) signupRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/signup/otp", s.limit(s.otpLimit), s.signupOTP)
 	api.POST("/signup", s.limit(s.loginLimit), s.signup)
 	api.GET("/signup/me", s.signupMe)
+	api.GET("/signup/where", s.signupWhere)
 	api.POST("/auth/password/otp", s.limit(s.otpLimit), s.passwordOTP)
 	api.POST("/auth/password/reset", s.limit(s.loginLimit), s.passwordReset)
 	auth.POST("/auth/phone/otp", s.limit(s.otpLimit), s.phoneOTP)
@@ -94,6 +97,15 @@ func (s *Server) signupMe(c *gin.Context) {
 	}
 	has, err := s.App.PhoneHasAccount(c, phone)
 	reply(c, gin.H{"verified": true, "phone": phone, "has_account": has}, err)
+}
+
+// signupWhere is the currency and time zone a spot gives a new store, and the
+// countries to choose from when there is no map.
+func (s *Server) signupWhere(c *gin.Context) {
+	lat, _ := strconv.ParseFloat(c.Query("lat"), 64)
+	lng, _ := strconv.ParseFloat(c.Query("lng"), 64)
+	w := app.SignupWhereOf(c.Query("cc"), lat, lng)
+	c.JSON(200, gin.H{"currency": w.Currency, "timezone": w.Timezone, "countries": app.SignupCountries()})
 }
 
 func (s *Server) passwordOTP(c *gin.Context) {

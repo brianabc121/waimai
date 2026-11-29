@@ -24,6 +24,8 @@ import StoreReviews from './StoreReviews.vue'
 import StoreCoupons from './StoreCoupons.vue'
 import { storeStored, type StoredOffers } from '../stored'
 import './storeStrings'
+import './signup/signupStrings'
+import { withTry } from '../tryMode'
 import CustomerTabs from './me/CustomerTabs.vue'
 import { isFavorite, loadProfile, rememberStore, setFavorite } from './me/me'
 import '../orders'
@@ -70,7 +72,7 @@ const bestTier = computed(() => [...(stored.value?.campaign?.tiers ?? [])].filte
 async function load() {
   error.value = ''
   try {
-    const s = await get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`)
+    const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`))
     store.value = s
     void storeStored(props.slug).then(r => { stored.value = r }).catch(() => null)
     pruneNoteTags(items.value)
@@ -147,7 +149,9 @@ const tpl = computed(() => store.value?.templates?.delivery ?? defaultTemplate('
 const cur = computed(() => store.value?.branch.currency ?? 'PHP')
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map(i => [i.id, i])))
 // A closed store can still take orders for later when it offers time slots.
-const canOrder = computed(() => !!store.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
+// A store getting ready takes orders only through its owner's link to try (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
+const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
+const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
 
 function orderable(it: Item) {
@@ -399,7 +403,7 @@ async function sendReport() {
               <span v-if="store.rating.count" class="score" data-testid="score"><i>★</i>{{ one(store.rating.average) }}</span>
               <span v-else class="muted">{{ t('sf.no_rating') }}</span>
               <span class="muted" data-testid="sales">{{ t('sf.sales', { n: salesText }) }}</span>
-              <span class="state" :class="{ off: !canOrder }">{{ canOrder ? t('open') : store.branch.paused ? t('paused') : t('closed') }}</span>
+              <span class="state" :class="{ off: !canOrder }">{{ canOrder ? t('open') : soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed') }}</span>
             </div>
             <div class="chips">
               <span v-if="store.branch.delivery_enabled">{{ t('sf.own_delivery') }}</span>
@@ -464,7 +468,9 @@ async function sendReport() {
 
       <!-- menu (C01) -->
       <div v-else class="menuwrap">
-        <div class="pre" v-if="!canOrder"><div class="banner warn">{{ store.branch.paused ? t('paused') : t('closed') }}</div></div>
+        <div class="pre" v-if="store.try_mode"><div class="banner info" data-testid="try-mode">{{ t('sf.try_mode') }}</div></div>
+        <div class="pre" v-if="soon"><div class="banner warn" data-testid="store-soon"><b>{{ t('sf.soon') }}</b> · {{ t('sf.soon_hint') }}</div></div>
+        <div class="pre" v-else-if="!canOrder"><div class="banner warn">{{ store.branch.paused ? t('paused') : t('closed') }}</div></div>
         <div class="pre" v-else-if="ahead"><div class="banner info">{{ t('closed_can_schedule') }}</div></div>
         <div class="pre" v-if="searching">
           <input ref="searchBox" v-model="query" type="search" class="searchbox" :placeholder="t('sf.search')" data-testid="search-box" />
@@ -521,7 +527,7 @@ async function sendReport() {
             </div>
           </div>
           <button v-if="count && missing.length" class="go must" data-testid="required-missing" @click="toRequired">{{ t('sf.required_pick') }}</button>
-          <button v-else class="btn primary go" :disabled="blocked" data-testid="go-checkout-bar" @click="checkout">{{ !canOrder ? (store.branch.paused ? t('paused') : t('closed')) : appendTok ? t('ao.c.go') : t('checkout') }}</button>
+          <button v-else class="btn primary go" :disabled="blocked" data-testid="go-checkout-bar" @click="checkout">{{ !canOrder ? (soon ? t('sf.soon') : store.branch.paused ? t('paused') : t('closed')) : appendTok ? t('ao.c.go') : t('checkout') }}</button>
         </div>
       </div>
 

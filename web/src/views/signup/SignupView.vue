@@ -1,0 +1,419 @@
+<script setup lang="ts">
+// Opening a store yourself (docs/MERCHANT_SIGNUP_DESIGN.md §5): three screens,
+// the number with its code and a password, the store, and where it is. The
+// store is made at once and its owner goes straight to the back office; the
+// store gets ready there until the owner opens it.
+import './signupStrings'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, get, post } from '../../api'
+import { countryName, dialOf, e164, HOME_DIAL, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../../dial'
+import { intlTag, locale, t } from '../../i18n'
+import { mallSpot } from '../../mall'
+import { mapsKey, type Region } from '../../maps'
+import { signedUp } from '../../session'
+import DialPicker from '../DialPicker.vue'
+import LangButton from '../LangButton.vue'
+import PlacePicker, { type Picked } from '../PlacePicker.vue'
+import { guessCountry } from './guess'
+
+const route = useRoute(), router = useRouter()
+const from = typeof route.query.from === 'string' ? route.query.from : ''
+const opened = Date.now()
+
+const step = ref(1)
+const error = ref(''), busy = ref(false)
+// From "My": the customer's number is already verified and is used as it is.
+const mine = reactive({ checked: false, phone: '', hasAccount: false })
+const asCustomer = computed(() => !!mine.phone)
+
+// ---- the first screen ----
+const dial = ref(HOME_DIAL)
+let dialSet = false
+function pickDial(d: string) { dial.value = d; dialSet = true }
+const phone = ref(''), code = ref(''), password = ref(''), name = ref(''), agreed = ref(false)
+const sentTo = ref(''), devCode = ref(''), wait = ref(0), sending = ref(false)
+const taken = ref(false)
+let timer = 0
+const full = computed(() => e164(dial.value, phone.value))
+const phoneOk = computed(() => validPhone(dial.value, phone.value, true))
+// A whole number typed with its code (+86 138…, 0086 138…) moves the code to the picker.
+function takeCode() {
+  const v = phone.value.trim().replace(/^00/, '+')
+  if (!v.startsWith('+')) return
+  const sp = splitPhone(v)
+  if (sp && sp.local) { dial.value = sp.dial; dialSet = true; phone.value = sp.local }
+}
+function countdown(n: number) {
+  wait.value = n
+  clearInterval(timer)
+  timer = window.setInterval(() => { if (--wait.value <= 0) clearInterval(timer) }, 1000)
+}
+onBeforeUnmount(() => clearInterval(timer))
+
+function describe(e: unknown): string {
+  if (!(e instanceof ApiError)) return String(e)
+  switch (e.code) {
+    case 'NETWORK': return t('offline')
+    case 'PHONE_INVALID': return t('su.e.phone_bad')
+    case 'PHONE_REGISTERED': taken.value = true; return t('su.e.phone_taken')
+    case 'OTP_INVALID': return t('su.e.bad_code')
+    case 'OTP_WAIT': return t('su.e.wait')
+    case 'OTP_DAILY_LIMIT': return t('su.e.daily')
+    case 'SMS_FAILED': return t('su.e.sms')
+    case 'SIGNUP_LIMIT': return t('su.e.limit')
+    case 'RATE_LIMITED': case 'VALIDATION': return t('su.e.try_again')
+    default: return e.message
+  }
+}
+
+async function sendCode() {
+  error.value = ''; taken.value = false
+  takeCode()
+  if (!phoneOk.value) { error.value = t('su.e.phone_bad'); return }
+  if (wait.value > 0 || sending.value) return
+  sending.value = true
+  try {
+    const r = await post<{ dev_code?: string }>('/signup/otp', { phone: full.value })
+    sentTo.value = full.value
+    countdown(60)
+    devCode.value = r.dev_code ?? ''
+    if (r.dev_code) code.value = r.dev_code
+  } catch (e) {
+    error.value = describe(e)
+    // A code sent less than a minute ago is still good: let them type it.
+    if (e instanceof ApiError && e.code === 'OTP_WAIT') { sentTo.value = full.value; countdown(60) }
+  } finally { sending.value = false }
+}
+// The number changed after the code was sent: that code was for the old one.
+watch(full, f => { if (sentTo.value && f !== sentTo.value) { sentTo.value = ''; code.value = ''; devCode.value = '' } })
+
+function check1(): string {
+  if (!asCustomer.value) {
+    if (!phoneOk.value) return t('su.e.phone_bad')
+    if (!/^\d{6}$/.test(code.value)) return t('su.e.code')
+  }
+  if (password.value.length < 8) return t('su.e.password')
+  if (!name.value.trim()) return t('su.e.name')
+  if (!agreed.value) return t('su.e.agree')
+  return ''
+}
+
+// ---- the second screen ----
+const TYPES = ['quick', 'full', 'tea', 'bakery', 'mart', 'other'] as const
+const MODES = [
+  { key: 'delivery', icon: 'M5.5 17.5a2.5 2.5 0 1 0 0-.01M18.5 17.5a2.5 2.5 0 1 0 0-.01M8 17.5h7l2.5-6H13l-2-4H8M15.5 6.5h2l1 5' },
+  { key: 'pickup', icon: 'M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8' },
+  { key: 'dine_in', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
+] as const
+const store = ref(''), type = ref(''), modes = ref<string[]>(['delivery', 'pickup'])
+function toggle(m: string) { modes.value = modes.value.includes(m) ? modes.value.filter(x => x !== m) : [...modes.value, m] }
+function check2(): string {
+  if (!store.value.trim()) return t('su.e.store')
+  if (!type.value) return t('su.e.type')
+  if (!modes.value.length) return t('su.e.modes')
+  return ''
+}
+
+// ---- the third screen ----
+// On the map, like the customers' addresses; without a map key on the
+// platform, the country from a list and the city and street typed.
+const hasMap = ref<boolean | null>(null), picking = ref(false)
+const place = reactive({ lat: null as number | null, lng: null as number | null, name: '', address: '', region: null as Region | null, unit: '' })
+const manual = reactive({ country: '', city: '', address: '' })
+const countries = ref<string[]>([])
+const where = reactive({ currency: '', timezone: '' })
+const countryCode = computed(() => hasMap.value ? place.region?.country_code ?? '' : manual.country)
+const countryList = computed(() => {
+  const tag = intlTag()
+  return countries.value.map(cc => ({ cc, name: countryName(cc, tag) })).sort((a, b) => a.name.localeCompare(b.name, tag))
+})
+const start = computed(() => place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : mallSpot())
+function picked(p: Picked) {
+  Object.assign(place, { lat: p.lat, lng: p.lng, name: p.name, address: p.address, region: p.region ?? null })
+  picking.value = false
+  error.value = ''
+}
+let whereSeq = 0
+watch(countryCode, async cc => {
+  const seq = ++whereSeq
+  if (!cc) { Object.assign(where, { currency: '', timezone: '' }); return }
+  const q = new URLSearchParams({ cc, lat: String(place.lat ?? 0), lng: String(place.lng ?? 0) })
+  const r = await get<{ currency: string; timezone: string }>('/signup/where?' + q).catch(() => null)
+  if (seq === whereSeq && r) Object.assign(where, { currency: r.currency, timezone: r.timezone })
+})
+// A pin moved inside the same country can change the time zone (the US, Russia …).
+watch(() => [place.lat, place.lng], async () => {
+  const cc = countryCode.value
+  if (!cc || place.lat == null) return
+  const seq = ++whereSeq
+  const r = await get<{ currency: string; timezone: string }>(`/signup/where?cc=${cc}&lat=${place.lat}&lng=${place.lng}`).catch(() => null)
+  if (seq === whereSeq && r) Object.assign(where, { currency: r.currency, timezone: r.timezone })
+})
+const regionLine = computed(() => {
+  const r = place.region
+  return r ? [r.district, r.city, r.province, r.country].filter(Boolean).join(', ') : ''
+})
+function check3(): string {
+  if (hasMap.value) {
+    if (place.lat == null) return t('su.e.place')
+  } else if (!manual.country || !manual.city.trim() || !manual.address.trim()) return t('su.e.manual')
+  if (!where.currency) return t('su.e.country')
+  return ''
+}
+
+function next() {
+  const e = step.value === 1 ? check1() : check2()
+  error.value = e
+  if (!e) step.value++
+}
+function back() { error.value = ''; if (step.value > 1) step.value--; else router.back() }
+
+// The browser's own random mark, kept on this device: many stores opened from
+// one device are worth a look (§8.3).
+function device(): string {
+  try {
+    let d = localStorage.getItem('signup_device')
+    if (!d) { d = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('signup_device', d) }
+    return d
+  } catch { return '' }
+}
+
+// A field nobody sees: robots fill it in (§8.5).
+const website = ref('')
+
+async function create() {
+  if (busy.value) return
+  error.value = check3()
+  if (error.value) return
+  busy.value = true
+  const r = place.region
+  const where3 = hasMap.value
+    ? { country_code: r?.country_code ?? '', country: r?.country ?? '', province: r?.province ?? '', city: r?.city ?? '',
+        district: r?.district ?? '', postal_code: r?.postal_code ?? '', address: [place.name, place.address].filter(Boolean).join(', '),
+        unit: place.unit.trim(), lat: place.lat, lng: place.lng }
+    : { country_code: manual.country, country: countryName(manual.country, 'en'), city: manual.city.trim(), address: manual.address.trim(), unit: '' }
+  try {
+    const out = await post<{ branch_id: number; slug: string }>('/signup', {
+      phone: asCustomer.value ? '' : full.value, code: asCustomer.value ? '' : code.value, as_customer: asCustomer.value,
+      password: password.value, display_name: name.value.trim(),
+      store_name: store.value.trim(), business_type: type.value, modes: modes.value,
+      place: where3, agree: agreed.value, from: from || 'other', device: device(), lang: locale.value,
+      website: website.value, elapsed_ms: Date.now() - opened,
+    })
+    await signedUp(out.branch_id)
+    router.replace('/merchant/orders')
+  } catch (e) {
+    error.value = describe(e)
+    // The number or its code was the trouble: back to where they are typed.
+    if (e instanceof ApiError && ['OTP_INVALID', 'PHONE_REGISTERED', 'PHONE_INVALID', 'PHONE_NOT_VERIFIED'].includes(e.code)) {
+      step.value = 1
+      if (e.code === 'OTP_INVALID') code.value = ''
+    }
+  } finally { busy.value = false }
+}
+
+onMounted(async () => {
+  if (from === 'me') {
+    const r = await get<{ verified: boolean; phone?: string; has_account?: boolean }>('/signup/me').catch(() => null)
+    if (r?.verified && r.phone) { mine.phone = r.phone; mine.hasAccount = !!r.has_account }
+  }
+  mine.checked = true
+  const cc = await guessCountry()
+  if (!dialSet) dial.value = dialOf(cc)
+  hasMap.value = !!(await mapsKey().catch(() => ''))
+  if (!hasMap.value) {
+    const r = await get<{ countries: string[] }>('/signup/where').catch(() => null)
+    countries.value = r?.countries ?? []
+    manual.country = countries.value.includes(cc) ? cc : ''
+  }
+})
+
+const titles = ['su.s1', 'su.s2', 'su.s3']
+const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value === 2 ? t('su.s2_hint') : t('su.s3_hint'))
+</script>
+
+<template>
+  <div class="su">
+    <div class="su-card">
+      <div class="su-bars" aria-hidden="true"><i v-for="n in 3" :key="n" :class="{ on: n <= step }"></i></div>
+      <div class="su-head">
+        <div>
+          <h1>{{ step === 1 ? t('su.title') : t(titles[step - 1]) }}</h1>
+          <div class="su-sub">{{ t('su.step', { n: step }) }} · {{ step === 1 ? t('su.s1') : subs }}</div>
+        </div>
+        <LangButton class="lang" />
+      </div>
+
+      <div v-if="mine.hasAccount" class="su-body" data-testid="su-has-account">
+        <div class="banner info">{{ t('su.me_has') }}</div>
+        <div class="muted small">{{ t('su.me_phone', { phone: prettyPhone(mine.phone) }) }}</div>
+        <RouterLink class="btn primary block big" to="/login">{{ t('su.me_office') }}</RouterLink>
+      </div>
+
+      <form v-else class="su-body" data-testid="signup" :data-step="step" @submit.prevent="step < 3 ? next() : create()">
+        <input v-model="website" class="su-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <div v-if="error" class="banner bad" data-testid="su-error">
+          {{ error }}
+          <RouterLink v-if="taken" class="su-link" to="/login" data-testid="su-to-login">{{ t('su.login') }}</RouterLink>
+        </div>
+
+        <template v-if="step === 1">
+          <template v-if="asCustomer">
+            <div class="banner ok" data-testid="su-verified">{{ t('su.verified', { phone: prettyPhone(mine.phone) }) }}</div>
+          </template>
+          <template v-else>
+            <label class="su-field"><span>{{ t('su.phone') }}</span>
+              <div class="su-inp">
+                <DialPicker :model-value="dial" :label="t('su.phone')" testid="su-dial" @update:model-value="pickDial" />
+                <input v-model="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" :placeholder="SAMPLE[dial] ?? ''" data-testid="su-phone" @blur="takeCode" />
+              </div>
+            </label>
+            <label class="su-field"><span>{{ t('su.code') }}</span>
+              <div class="su-inp">
+                <input v-model="code" class="su-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" :placeholder="t('su.code_ph')" data-testid="su-code"
+                  @input="code = code.replace(/[^0-9]/g, '')" />
+                <button type="button" class="su-act" :disabled="wait > 0 || sending" data-testid="su-send" @click="sendCode">
+                  {{ wait > 0 ? t('su.resend_in', { n: wait }) : sentTo ? t('su.resend') : t('su.get_code') }}</button>
+              </div>
+              <small v-if="sentTo" class="muted" data-testid="su-sent">{{ t('su.sent', { phone: prettyPhone(sentTo) }) }}<template v-if="devCode"> · {{ t('dev_code') }} {{ devCode }}</template></small>
+            </label>
+          </template>
+          <label class="su-field"><span>{{ t('su.password') }}</span>
+            <input v-model="password" type="password" autocomplete="new-password" :placeholder="t('su.password_ph')" data-testid="su-password" /></label>
+          <label class="su-field"><span>{{ t('su.name') }}</span>
+            <input v-model="name" maxlength="40" autocomplete="name" :placeholder="t('su.name_ph')" data-testid="su-name" /></label>
+          <label class="su-agree"><input v-model="agreed" type="checkbox" data-testid="su-agree" />
+            <span>{{ t('su.agree') }}<a href="/merchant-terms.html" target="_blank" rel="noopener">{{ t('su.terms') }}</a>{{ t('su.and') }}<a href="/privacy.html" target="_blank" rel="noopener">{{ t('su.privacy') }}</a></span></label>
+        </template>
+
+        <template v-else-if="step === 2">
+          <label class="su-field"><span>{{ t('su.store') }}</span>
+            <input v-model="store" maxlength="40" :placeholder="t('su.store_ph')" data-testid="su-store" /></label>
+          <div class="su-field"><span>{{ t('su.type') }}</span>
+            <div class="su-chips" role="radiogroup">
+              <button v-for="k in TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
+                :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
+            </div>
+          </div>
+          <div class="su-field"><span>{{ t('su.modes') }}</span>
+            <button v-for="m in MODES" :key="m.key" type="button" role="checkbox" :aria-checked="modes.includes(m.key)" class="su-mode"
+              :class="{ on: modes.includes(m.key) }" :data-testid="'su-mode-' + m.key" @click="toggle(m.key)">
+              <span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path :d="m.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+              <span class="tx"><b>{{ t('su.m.' + m.key) }}</b><small>{{ t('su.m.' + m.key + '_sub') }}</small></span>
+              <span class="box" aria-hidden="true">{{ modes.includes(m.key) ? '✓' : '' }}</span>
+            </button>
+            <div class="su-note">{{ t('su.modes_hint') }}</div>
+          </div>
+        </template>
+
+        <template v-else>
+          <template v-if="hasMap">
+            <div class="su-field"><span>{{ t('su.place') }}</span>
+              <button type="button" class="su-place" data-testid="su-place" @click="picking = true">
+                <span class="pin"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0113 0c0 4.9-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><circle cx="12" cy="10" r="2.3" fill="none" stroke="currentColor" stroke-width="1.7" /></svg></span>
+                <span class="txt">
+                  <template v-if="place.lat != null">
+                    <b>{{ place.name }}</b>
+                    <small v-if="place.address">{{ place.address }}</small>
+                    <small v-if="regionLine" data-testid="su-region">{{ regionLine }}</small>
+                  </template>
+                  <small v-else>{{ t('su.place_ph') }}</small>
+                </span>
+                <span class="chg">{{ place.lat != null ? t('su.place_change') : '›' }}</span>
+              </button>
+            </div>
+            <label class="su-field"><span>{{ t('su.unit') }}</span>
+              <input v-model="place.unit" maxlength="50" :placeholder="t('su.unit_ph')" data-testid="su-unit" /></label>
+          </template>
+          <template v-else-if="hasMap === false">
+            <label class="su-field"><span>{{ t('su.country') }}</span>
+              <select v-model="manual.country" data-testid="su-country">
+                <option v-for="c in countryList" :key="c.cc" :value="c.cc">{{ c.name }}</option>
+              </select></label>
+            <label class="su-field"><span>{{ t('su.city') }}</span><input v-model="manual.city" maxlength="100" data-testid="su-city" /></label>
+            <label class="su-field"><span>{{ t('su.address') }}</span><input v-model="manual.address" maxlength="200" data-testid="su-address" /></label>
+          </template>
+          <div v-if="where.currency" class="su-where" data-testid="su-where">
+            <span>{{ t('su.where', { country: countryName(countryCode, intlTag()) }) }}</span>
+            <span data-testid="su-currency">{{ t('su.currency', { c: where.currency }) }}</span>
+            <span>{{ t('su.tz', { tz: where.timezone }) }}</span>
+          </div>
+          <div class="su-note">{{ t('su.where_hint') }}</div>
+        </template>
+
+        <div class="grow"></div>
+        <div class="su-foot">
+          <button v-if="step > 1" type="button" class="btn big su-prev" data-testid="su-prev" @click="back">{{ t('su.prev') }}</button>
+          <button v-if="step < 3" class="btn primary big su-next" data-testid="su-next">{{ t('su.next') }}</button>
+          <button v-else class="btn primary big su-next" :disabled="busy" data-testid="su-create">{{ busy ? t('su.creating') : t('su.create') }}</button>
+        </div>
+        <div v-if="step === 1 && from !== 'me'" class="su-have">{{ t('su.have_account') }} <RouterLink to="/login">{{ t('su.login') }}</RouterLink></div>
+      </form>
+    </div>
+    <div v-if="picking" class="sheet-mask" @click.self="picking = false">
+      <div class="sheet su-sheet">
+        <PlacePicker :start="start" :name="place.name" region @done="picked" @close="picking = false" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.su { min-height: 100vh; background: var(--bg); display: flex; justify-content: center; }
+.su-card { width: 100%; max-width: 520px; background: #fff; display: flex; flex-direction: column; min-height: 100vh; padding: 16px 22px 24px; }
+.su-bars { display: flex; gap: 8px; margin-bottom: 18px; }
+.su-bars i { flex: 1; height: 4px; border-radius: 2px; background: #eceef1; }
+.su-bars i.on { background: var(--brand); }
+.su-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.su-head h1 { margin: 0; font-size: 24px; }
+.su-sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.su-body { flex: 1; display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+.su-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.su-field { display: grid; gap: 6px; }
+.su-field > span { font-size: 14px; color: var(--ink); }
+.su-field > input, .su-field > select { height: 50px; border: 1px solid #d5d9de; border-radius: 10px; padding: 0 14px; font-size: 16px; background: #fff; }
+.su-field > input:focus, .su-field > select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); outline: 0; }
+.su-inp { display: flex; align-items: center; gap: 10px; border: 1px solid #d5d9de; border-radius: 10px; height: 50px; padding: 0 12px; background: #fff; }
+.su-inp:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.su-inp input { border: 0; outline: 0; flex: 1; min-width: 0; font-size: 16px; padding: 0; background: none; height: 100%; }
+.su-code { letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+.su-act { border: 0; background: none; color: var(--brand); font-weight: 600; font-size: 14px; white-space: nowrap; cursor: pointer; padding: 6px 0; }
+.su-act:disabled { color: #9aa1ab; font-weight: 400; cursor: default; }
+.su-agree { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); }
+.su-agree input { margin-top: 2px; accent-color: var(--brand); }
+.su-agree a { color: var(--brand); }
+.su-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.su-chip { border: 1px solid #d5d9de; background: #fff; border-radius: 20px; padding: 7px 14px; font-size: 14px; cursor: pointer; color: var(--ink); }
+.su-chip.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.su-mode { display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid #d5d9de; background: #fff; border-radius: 12px; padding: 12px 14px; cursor: pointer; text-align: start; font: inherit; color: inherit; }
+.su-mode.on { border-color: var(--brand); background: #fffaf6; }
+.su-mode .ic { width: 38px; height: 38px; border-radius: 10px; background: #f3f4f6; display: grid; place-items: center; flex: none; color: var(--muted); }
+.su-mode.on .ic { background: var(--brand-soft); color: var(--brand); }
+.su-mode .tx { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.su-mode .tx b { font-size: 15px; }
+.su-mode .tx small { font-size: 12.5px; color: var(--muted); }
+.su-mode .box { width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid #c4c9cf; flex: none; display: grid; place-items: center; font-size: 13px; color: #fff; font-weight: 700; }
+.su-mode.on .box { background: var(--brand); border-color: var(--brand); }
+.su-note { background: #f6f7f9; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.su-place { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1px solid #d5d9de; border-radius: 12px; background: #fff; text-align: start; cursor: pointer; font: inherit; color: inherit; }
+.su-place .pin { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--brand); background: var(--brand-soft); }
+.su-place .txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.su-place .txt b { font-size: 15px; overflow-wrap: anywhere; }
+.su-place .txt small { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.su-place .chg { color: var(--brand); font-size: 14px; flex: none; }
+.su-where { display: flex; flex-wrap: wrap; gap: 8px; }
+.su-where span { background: #f3f4f6; border-radius: 6px; padding: 4px 10px; font-size: 13px; }
+.grow { flex: 1; min-height: 8px; }
+.su-foot { display: flex; gap: 10px; }
+.su-prev { flex: 0 0 34%; border: 1px solid var(--brand); color: var(--brand); background: #fff; }
+.su-next { flex: 1; }
+.su-have { text-align: center; font-size: 14px; color: var(--muted); }
+.su-have a, .su-link { color: var(--brand); font-weight: 600; margin-inline-start: 6px; }
+.su-sheet { height: 94vh; max-height: 94vh; overflow: hidden; }
+@media (min-width: 768px) {
+  .su { align-items: center; padding: 32px 16px; }
+  .su-card { min-height: 720px; border-radius: 20px; box-shadow: 0 10px 40px rgba(0, 0, 0, .08); max-width: 480px; padding: 24px 32px 28px; }
+  .su-sheet { height: min(760px, 90vh); max-width: 640px; border-radius: 16px; margin: auto; }
+}
+</style>

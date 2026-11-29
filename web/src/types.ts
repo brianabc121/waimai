@@ -3,6 +3,8 @@ export interface Branch {
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
   packaging_fee: number; min_order_amount: number; accept_timeout_minutes: number; addon_confirm_minutes?: number
   delivery_enabled: boolean; pickup_enabled: boolean; paused: boolean
+  // getting ready: customers see "opening soon" until the owner opens the store (docs/MERCHANT_SIGNUP_DESIGN.md §6)
+  preparing?: boolean; opened_at?: string | null; business_type?: string; service_modes?: string[]
   open_time: string; close_time: string; open_now: boolean; notify_sms: boolean
   scheduling_enabled: boolean; prep_minutes: number
   // the language the menu is written in; languages whose customers get the English menu
@@ -80,7 +82,9 @@ export interface ChannelTemplate { channel: Channel; published: Template; draft:
 export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zone[]; categories: Category[]; promotions: Promotion[]; dine_promotions?: Promotion[]; item_limits?: ItemLimit[]; dine_item_limits?: ItemLimit[]; item_gifts?: ItemGift[]; dine_item_gifts?: ItemGift[]; slots: string[]; templates: Record<Channel, Template>
   sales: number; rating: ReviewSummary; media?: PromoMedia[]
   // some of the menu is shown machine translated
-  machine_translated?: boolean }
+  machine_translated?: boolean
+  // opened with the owner's link to try ordering while the store gets ready
+  try_mode?: boolean }
 export interface Crop { x: number; y: number; w: number; h: number }
 // A promotional picture, GIF or video at the top of the store page.
 export interface PromoMedia { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster_url: string; title: string; title_tr?: string
@@ -276,7 +280,9 @@ export interface Brand { id: number; branch_id: number; name: string; name_en: s
 export interface StaffMember { id: number; username: string; display_name: string; phone: string; role: string; active: boolean; posts: Post[]; open_tasks: number; active_deliveries: number; on_duty: boolean; brand_ids?: number[] | null }
 export interface RiderInfo extends StaffMember { lat: number | null; lng: number | null; accuracy: number | null; battery: number | null; located_at: string | null; contact: '' | 'ok' | 'none' | 'lost'; distance_m: number | null }
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
-export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean }
+export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean
+  // the mobile number the account signs in and resets its password with, when verified (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
+  phone?: string; phone_verified?: boolean }
 // Where a sign-in leads (docs/STAFF_ACCESS_DESIGN.md §5).
 export type Entry = 'office' | 'work' | 'admin'
 

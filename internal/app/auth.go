@@ -63,6 +63,9 @@ type User struct {
 	Entry string `json:"entry,omitempty"`
 	// HasApprovePin tells whether the person has set a manager approval code.
 	HasApprovePin bool `json:"has_approve_pin"`
+	// PhoneVerified: Phone was confirmed with a texted code; the person signs
+	// in and resets the password with it (docs/MERCHANT_SIGNUP_DESIGN.md §10.1).
+	PhoneVerified bool `json:"phone_verified"`
 }
 
 // Where a sign-in leads.
@@ -114,8 +117,9 @@ func (u *User) InStore(branchID int64) bool {
 
 func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	u := &User{Roles: []BranchRole{}}
-	err := a.DB.QueryRow(ctx, `SELECT id, username, display_name, phone, is_platform_admin, approve_pin_hash IS NOT NULL FROM users
-		WHERE id=$1 AND active`, id).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin)
+	err := a.DB.QueryRow(ctx, `SELECT id, username, display_name, phone, is_platform_admin, approve_pin_hash IS NOT NULL,
+		phone_verified_at IS NOT NULL FROM users WHERE id=$1 AND active`, id).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin, &u.PhoneVerified)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

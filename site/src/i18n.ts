@@ -32,3 +32,7 @@ export const langPaths = () => LANGS.map(lang => ({ params: { lang } }))
 
 // href builds a link inside the site: href('en', 'pricing') -> /en/pricing/
 export const href = (l: Lang, path = '') => `/${l}/${path ? path.replace(/^\/|\/$/g, '') + '/' : ''}`
+
+// signupHref is the ordering system's sign-up page, where a restaurant opens
+// its store itself (docs/MERCHANT_SIGNUP_DESIGN.md §10.2), in the same language.
+export const signupHref = (l: Lang) => new URL(`/signup?from=site&lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href

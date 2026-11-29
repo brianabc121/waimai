@@ -49,7 +49,7 @@ export interface ApplicationPlace {
 }
 export interface Application extends ApplicationPlace {
   id: number; store_name: string; contact_name: string; phone: string; city: string; cuisine: string; note: string
-  status: 'pending' | 'approved' | 'rejected'; reply: string; decided_at: string | null; created_at: string
+  status: 'pending' | 'approved' | 'rejected' | 'self_signup'; reply: string; decided_at: string | null; created_at: string
 }
 // A balance a store refunded into, spent only at that store (docs/REFUND_BALANCE_DESIGN.md).
 export interface StoreCredit { account_id: number; branch_id: number; store_name: string; slug: string; currency: string; balance: number; frozen: boolean; closed: boolean
@@ -91,7 +91,6 @@ export const sendFeedback = (f: { kind: string; content: string; contact: string
 export const placeLine = (p: Partial<ApplicationPlace> & { city?: string }) =>
   [p.district, p.city, p.province, p.country].filter((x, i, all) => x && all.indexOf(x) === i).join(', ')
 export const myApplications = () => get<{ applications: Application[] }>('/customer/applications').then(r => r.applications)
-export const sendApplication = (a: Record<string, string | number | null>) => post<Application>('/customer/applications', a)
 export const walletEntries = (account: string) => get<{ entries: WalletEntry[] }>(`/customer/wallet/${account}`).then(r => r.entries)
 export const myStoreCredits = () => get<{ items: StoreCredit[] }>('/customer/store-credits').then(r => r.items)
 export const myStoreCreditEntries = (branchID: number) => get<{ items: CreditEntry[] }>(`/customer/store-credits/${branchID}`).then(r => r.items)
@@ -138,7 +137,7 @@ extend({
   'me.my_offers': ['我的优惠券 / 红包', 'My offers'], 'me.more': ['更多', 'More'],
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
   'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.reviews': ['我的评价', 'My reviews'],
-  'me.messages': ['我的消息', 'Messages'], 'me.apply': ['商家入驻', 'Open a store'], 'me.addresses': ['收货地址', 'Addresses'],
+  'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
   'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.help': ['账号疑问', 'Account help'],
   'me.common': ['常用服务', 'Everyday'], 'me.more_services': ['更多服务', 'More'],
   'me.need_login': ['请先登录', 'Please log in first'],
@@ -192,7 +191,7 @@ extend({
   'mi.about_sub': ['餐饮外卖点餐平台', 'A food ordering platform'],
   'mi.feedback': ['有问题或建议，告诉我们', 'Tell us what went wrong, or an idea'], 'mi.feedback_sub': ['回复会出现在“我的消息”里', 'The reply arrives in your messages'],
   'mi.help': ['常见的账号问题', 'Common account questions'], 'mi.help_sub': ['点问题看答案，没找到可以留言', 'Tap a question; leave a note if it is not here'],
-  'mi.apply': ['在平台开店接单', 'Sell on the platform'], 'mi.apply_sub': ['留下店铺信息，审核后联系你开通', 'Leave your details; we get in touch once reviewed'],
+  'mi.apply': ['在平台开店接单', 'Sell on the platform'], 'mi.apply_sub': ['注册完马上能用，不用等审核', 'Use it as soon as you sign up, no review'],
   'mi.support': ['遇到问题找客服', 'Who can help'], 'mi.support_sub': ['订单问题直接联系门店更快', 'For an order, the store is quickest'],
   'mf.title': ['我的收藏', 'Favourites'], 'mf.none': ['还没有收藏的店铺。在店铺页点右上角的星星就能收藏。', 'No favourites yet. Tap the star at the top of a store page to keep it.'],
   'mf.visited': ['点过餐的店', 'Stores you ordered from'], 'mf.unfav': ['取消收藏', 'Remove'], 'mf.fav': ['收藏', 'Keep'], 'mf.faved': ['已收藏', 'Kept'],
@@ -211,18 +210,10 @@ extend({
   // messages
   'mm.title': ['我的消息', 'Messages'], 'mm.none': ['还没有消息', 'No messages yet'], 'mm.read_all': ['全部已读', 'Mark all read'],
   'mm.kind_order': ['订单', 'Order'], 'mm.kind_service': ['客服', 'Support'], 'mm.kind_wallet': ['钱包', 'Wallet'], 'mm.load_more': ['加载更多', 'Load more'],
-  // applying to open a store
-  'ma.title': ['商家入驻', 'Open a store'], 'ma.intro': ['想在平台上开店接单？留下店铺信息，平台审核后会联系你开通商家账号。',
-    'Want to take orders on the platform? Leave your details; after a review we will contact you to set up your account.'],
-  'ma.store': ['店铺名称', 'Store name'], 'ma.contact': ['联系人', 'Contact person'], 'ma.phone': ['联系电话', 'Phone'], 'ma.city': ['所在城市 / 地区', 'City or area'],
-  'ma.place': ['店铺地址', 'Store address'], 'ma.place_ph': ['在地图上选择店铺地址', 'Pick the store on the map'],
-  'ma.unit': ['门牌号', 'Unit'], 'ma.unit_ph': ['楼层、铺位号（选填）', 'Floor, shop no. (optional)'],
-  'ma.e.place': ['请在地图上选择店铺地址', 'Pick where the store is on the map'], 'ma.e.city': ['请填写所在城市 / 地区', 'Enter the city or area'],
-  'ma.cuisine': ['经营品类', 'What you sell'], 'ma.cuisine_ph': ['例如：中餐、奶茶、烧烤', 'e.g. Chinese food, milk tea'], 'ma.note': ['补充说明', 'Anything else'],
-  'ma.submit': ['提交申请', 'Send application'], 'ma.sent': ['申请已提交，请留意“我的消息”', 'Application sent. Watch your messages.'],
-  'ma.mine': ['我的申请', 'My applications'], 'ma.s_pending': ['审核中', 'In review'], 'ma.s_approved': ['已通过', 'Approved'], 'ma.s_rejected': ['未通过', 'Not approved'],
-  'ma.reply': ['平台回复', 'Reply'], 'ma.pending': ['你有一份申请正在审核，结果出来前不能再提交。', 'One application is in review. You can send another once it is decided.'],
-  'ma.e.required': ['请填写店铺名称、联系人和联系电话', 'Enter the store name, contact person and phone'],
+  // opening a store: the sign-up (views/signup), and the applications sent before it
+  'ma.title': ['免费开店', 'Open your store'],
+  'ma.s_pending': ['审核中', 'In review'], 'ma.s_approved': ['已通过', 'Approved'], 'ma.s_rejected': ['未通过', 'Not approved'],
+  'ma.reply': ['平台回复', 'Reply'],
   // about
   'mb.title': ['关于我们', 'About us'], 'mb.default': ['这是一个餐饮外卖点餐平台：顾客在门店页面点餐，门店自己接单、备餐和配送。',
     'A food ordering platform: customers order from a store\'s page, and the store accepts, prepares and delivers.'],

@@ -4,7 +4,7 @@ import Base from '../layouts/Base.astro'
 import Rows from './Rows.astro'
 import Cta from './Cta.astro'
 import Shot from './Shot.astro'
-import { copy, href, type Lang } from '../i18n'
+import { copy, href, signupHref, type Lang } from '../i18n'
 interface Props { lang: Lang; which: 'online' | 'dineIn'; path: string; related: string[] }
 const { lang, which, path, related } = Astro.props
 const c = copy(lang), p = c[which]
@@ -23,7 +23,7 @@ const links: Record<string, [string, string, string]> = {
       <div>
         <h1>{p.h1}</h1>
         <p class="lead">{p.lead}</p>
-        <div class="hero" style="background:none;padding:0"><div class="ctas"><a class="btn gold" href={href(lang, 'demo')}>{c.nav.demo}</a><a class="btn ghost" href={href(lang, 'pricing')}>{c.nav.pricing}</a></div></div>
+        <div class="hero" style="background:none;padding:0"><div class="ctas"><a class="btn gold" href={signupHref(lang)} data-signup>{c.nav.signup}</a><a class="btn ghost" href={href(lang, 'demo')}>{c.nav.demo}</a></div></div>
       </div>
       <Shot img={hero.img} alt={hero.alt} phone={hero.phone} eager />
     </div>

@@ -24,6 +24,9 @@ import '../brands'
 import '../stored'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
+import PrepBanner from './prep/PrepBanner.vue'
+import PhoneBindDialog from './prep/PhoneBindDialog.vue'
+import './signup/signupStrings'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -106,6 +109,9 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
 const viewing = computed(() => !!session.user?.is_platform_admin)
 // Managers and owners keep their own approval code (docs/STAFF_ACCESS_DESIGN.md §7).
 const pinOpen = ref(false)
+// the number the account signs in with and resets its password with (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
+const phoneOpen = ref(false)
+const officePage = computed(() => route.path === '/merchant' || route.path.startsWith('/merchant/'))
 function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' }
 </script>
 
@@ -214,6 +220,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           <LangButton class="lang" />
         </div>
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
+        <button v-if="!viewing" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <router-link v-if="!viewing" class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
       </div>
@@ -224,11 +231,13 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
+      <PrepBanner v-if="session.branchId && officePage" :branch="session.branchId" :owner="role === 'owner' && !viewing" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
       <router-view v-else :key="session.branchId" />
     </main>
     <ApprovePinDialog v-if="pinOpen" @close="pinOpen = false" />
+    <PhoneBindDialog v-if="phoneOpen" @close="phoneOpen = false" />
     <ShiftCountSheet v-if="counting" @close="counting = false" />
   </div>
 </template>

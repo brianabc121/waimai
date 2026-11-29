@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro'
 import Faq from '../../components/Faq.astro'
 import Cta from '../../components/Cta.astro'
 import Wechat from '../../components/Wechat.astro'
-import { copy, href, langPaths, type Lang } from '../../i18n'
+import { copy, href, langPaths, signupHref, type Lang } from '../../i18n'
 export const getStaticPaths = langPaths
 const lang = Astro.params.lang as Lang
 const c = copy(lang), p = c.pricing
@@ -18,7 +18,7 @@ const c = copy(lang), p = c.pricing
         <h3>{p.free.name}</h3><p class="for">&nbsp;</p>
         <div class="price">{p.free.price}</div>
         <ul>{p.free.points.map(x => <li>{x}</li>)}</ul>
-        <a class="btn main" href={href(lang, 'demo')}>{p.free.button}</a>
+        <a class="btn main" href={signupHref(lang)} data-signup>{p.free.button}</a>
       </div>
       <div class="plan" data-testid="plan-custom">
         <h3>{p.custom.name}</h3><p class="for">{p.custom.for}</p>

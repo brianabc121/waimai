@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -627,6 +628,7 @@ type StorePrep struct {
 	Preparing bool       `json:"preparing"`
 	OpenedAt  *time.Time `json:"opened_at"`
 	Slug      string     `json:"slug"`
+	StoreNo   int        `json:"store_no"`
 	// TryToken goes on the store's page as ?try=, for the owner to order as a
 	// customer while nobody else can; TryLeft is how many new ones may still
 	// be made today.
@@ -647,7 +649,7 @@ func (a *App) storePrep(ctx context.Context, q Querier, branchID int64) (*StoreP
 	if err := q.QueryRow(ctx, `SELECT try_day, try_count FROM branches WHERE id=$1`, branchID).Scan(&day, &count); err != nil {
 		return nil, err
 	}
-	out := &StorePrep{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Slug: b.Slug, Sells: b.DeliveryEnabled || b.PickupEnabled,
+	out := &StorePrep{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Slug: b.Slug, StoreNo: b.StoreNo, Sells: b.DeliveryEnabled || b.PickupEnabled,
 		TryLeft: TryDailyLimit}
 	if b.Preparing {
 		out.TryToken = a.tryToken(b)
@@ -736,4 +738,31 @@ func (a *App) OpenStore(ctx context.Context, branchID int64, mall bool, actor Ac
 		return err
 	})
 	return out, err
+}
+
+// SignupWhere is what the third screen of the sign-up shows under the pin:
+// the money and the clock that the place gives the store (§5.4). An unknown
+// country has no currency, and the store cannot be opened there.
+type SignupWhere struct {
+	Currency string `json:"currency"`
+	Timezone string `json:"timezone"`
+}
+
+func SignupWhereOf(cc string, lat, lng float64) SignupWhere {
+	cc = strings.ToUpper(strings.TrimSpace(cc))
+	if CurrencyOf(cc) == "" {
+		return SignupWhere{}
+	}
+	return SignupWhere{Currency: CurrencyOf(cc), Timezone: TimezoneOf(cc, lat, lng)}
+}
+
+// SignupCountries are the countries a store can be opened in when the
+// platform has no map: the ones whose money is known, in code order.
+func SignupCountries() []string {
+	out := make([]string, 0, len(currencyByCountry))
+	for cc := range currencyByCountry {
+		out = append(out, cc)
+	}
+	sort.Strings(out)
+	return out
 }

@@ -197,7 +197,7 @@ table.cmp { width: 100%; border-collapse: collapse; margin-top: 30px; background
   .wrap { padding: 0 24px; }
   .menu { gap: 18px; font-size: 15px; }
   .menu a, .nav .right > * { white-space: nowrap; }
-  .logo small, .nav .right .lang { display: none; }
+  .logo small, .nav .right .lang, .nav .right .demo { display: none; }
   h1 { font-size: 42px; }
   .hero .grid { grid-template-columns: 1fr; }
   .devices { height: 400px; margin-top: -20px; }

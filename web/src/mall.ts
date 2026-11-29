@@ -169,7 +169,7 @@ extend({
   'ml.none_title': ['这个位置暂时没有能送到的店', 'No store delivers here yet'], 'ml.none_hint': ['可以换个地址，或者按城市逛逛', 'Try another address, or browse by city'],
   'ml.none_filtered': ['没有符合条件的店', 'No store matches'], 'ml.clear_filters': ['清除条件', 'Clear filters'],
   'ml.change': ['换个地址', 'Change address'], 'ml.browse': ['按城市逛逛', 'Browse by city'],
-  'ml.apply': ['想在这里开店？', 'Want to open a store here?'], 'ml.apply_link': ['商家入驻', 'Apply as a merchant'], 'ml.staff_login': ['商家登录', 'Merchant login'],
+  'ml.apply': ['想在这里开店？', 'Want to open a store here?'], 'ml.apply_link': ['免费开店', 'Open your store, free'], 'ml.staff_login': ['商家登录', 'Merchant login'],
   'ml.sheet_title': ['送到哪里', 'Deliver to'], 'ml.sheet_search': ['搜索大楼、小区、街道', 'Search a building or street'],
   'ml.gps': ['当前位置（自动定位）', 'Current location'], 'ml.relocate': ['重新定位', 'Locate me'], 'ml.need_permission': ['需要允许定位', 'Needs location access'],
   'ml.denied': ['没有拿到你的定位。请搜索地址，或选一个已保存的地址。', 'We could not find where you are. Search for an address or choose a saved one.'],

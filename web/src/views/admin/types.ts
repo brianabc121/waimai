@@ -2,6 +2,8 @@ export interface MerchantRow {
   id: number; name: string; status: 'active' | 'suspended' | 'deleted'; contact_name: string; contact_phone: string; note: string
   suspend_reason: string; suspended_at: string | null; deleted_at: string | null; created_at: string
   branch_count: number; slugs: string[]; orders_today: number; orders_7d: number
+  // who opened it, and a store still getting ready or new (docs/MERCHANT_SIGNUP_DESIGN.md §9.2)
+  source?: 'platform' | 'self'; preparing?: boolean; new_until?: string | null
 }
 export interface AdminBranch {
   id: number; merchant_id: number; merchant_name: string; slug: string; name: string; name_en: string; timezone: string; currency: string; country_code: string

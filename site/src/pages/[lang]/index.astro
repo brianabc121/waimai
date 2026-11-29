@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro'
 import Rows from '../../components/Rows.astro'
 import Faq from '../../components/Faq.astro'
 import Cta from '../../components/Cta.astro'
-import { copy, fill, href, langPaths, brandName, type Lang } from '../../i18n'
+import { copy, fill, href, langPaths, signupHref, brandName, type Lang } from '../../i18n'
 export const getStaticPaths = langPaths
 const lang = Astro.params.lang as Lang
 const c = copy(lang), h = c.home
@@ -22,7 +22,7 @@ const jsonld = [
       <span class="eyebrow">{h.eyebrow}</span>
       <h1>{h.h1a}<br /><em>{h.h1b}</em><br />{h.h1c}</h1>
       <p class="lead">{h.lead}</p>
-      <div class="ctas"><a class="btn gold" href={href(lang, 'demo')}>{c.nav.demo}</a><a class="btn ghost" href={href(lang, 'features')}>{h.cta2}</a></div>
+      <div class="ctas"><a class="btn gold" href={signupHref(lang)} data-signup>{c.common.ctaButton}</a><a class="btn ghost" href={href(lang, 'demo')}>{c.nav.demo}</a></div>
       <div class="ticks">{h.ticks.map(t => <span>{t}</span>)}</div>
     </div>
     <div class="devices">
