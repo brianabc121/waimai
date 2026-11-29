@@ -339,7 +339,7 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
   - 权限：新增“交班点钞”（`cash.count`），经理默认有，接单员默认没有，店主可以在角色权限里勾。有对账权限的人本来就能点。
   - 点钞只是一条记录：不改订单、不记账、不动余额，不点也不影响收款和售后。
 - **员工工作台**：顶部显示当前班次。
-- 迁移 `00096_shift_cash_counts.sql`（00095 留给对象存储）：`cash_counts` 加 `id`、`shift_def_id`、`corrections`，全天盘点和各班点钞用两个唯一索引分开。
+- 迁移 `00100_shift_cash_counts.sql`（00095–00098 已被对象存储和骑手会话用掉，00099 留给骑手会话第二批）：`cash_counts` 加 `id`、`shift_def_id`、`corrections`，全天盘点和各班点钞用两个唯一索引分开。
 - 接口：`GET /merchant/branches/:bid/shift-count?day=`（不带 day 是正在进行的班次日）、`PUT` 同一地址；`reports/kitchen`、`reports/riders` 及其明细多一个 `shift=`。
 - 和方案不同或没做的地方：
   - 工作台**没有**做“班快结束时提示交班点钞”：工作台上的骑手和后厨一般没有点钞权限，点钞入口都在后台。需要的话可以再加。
