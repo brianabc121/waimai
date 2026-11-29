@@ -205,6 +205,10 @@ func (a *App) chatSMS(ctx context.Context, threadID, branchID, customerID int64,
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	if ok, err := storeTextOK(ctx, a.DB, branchID); err != nil || !ok {
+		return err
+	}
 	// one language only: the one the customer ordered in
 	if names, err := storeNames(ctx, a.DB, lang, []int64{branchID}); err == nil && names[branchID] != "" {
 		store = names[branchID]
@@ -322,9 +326,11 @@ func (a *App) ReportChat(ctx context.Context, side string, branchID, customerID,
 		if storeReason == "" {
 			storeReason = "bad_service"
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO store_reports (branch_id, reason, detail, contact) VALUES ($1,$2,$3,'')`,
-			branchID, storeReason, strings.TrimSpace("[聊天 chat] "+detail))
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO store_reports (branch_id, reason, detail, contact) VALUES ($1,$2,$3,'')`,
+			branchID, storeReason, strings.TrimSpace("[聊天 chat] "+detail)); err != nil {
+			return err
+		}
+		return afterStoreReport(ctx, tx, branchID)
 	})
 }
 

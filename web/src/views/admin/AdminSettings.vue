@@ -26,7 +26,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call', 'turnstile'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {

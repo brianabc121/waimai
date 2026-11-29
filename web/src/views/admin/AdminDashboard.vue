@@ -86,6 +86,17 @@ function counted(task: WorkerTask): string {
           <div class="small muted">{{ t('ad.d.stores_hint') }}</div></router-link>
       </div>
 
+      <router-link v-if="o.opening" to="/admin/merchants?tab=new" class="card opening" data-testid="opening-card">
+        <div class="head"><h2>{{ t('nsa.card') }}</h2><span class="small">{{ t('nsa.tab.new') }} ›</span></div>
+        <div class="adm-grid4 stat">
+          <div><div class="v">{{ o.opening.signups }}</div><div class="small muted">{{ t('nsa.c.signups') }}</div></div>
+          <div><div class="v">{{ o.opening.opened }}</div><div class="small muted">{{ t('nsa.c.opened') }}</div></div>
+          <div><div class="v">{{ o.opening.new }}</div><div class="small muted">{{ t('nsa.c.new') }}</div></div>
+          <div><div class="v" :style="o.opening.to_review ? 'color:var(--bad)' : ''">{{ o.opening.to_review }}</div>
+            <div class="small muted">{{ t('nsa.c.to_review') }}<template v-if="o.opening.requests"> · {{ t('nsa.c.requests') }} {{ o.opening.requests }}</template></div></div>
+        </div>
+      </router-link>
+
       <div class="adm-grid2">
         <div class="card"><div class="head"><h2>{{ t('ad.c.requests') }} · {{ t('ad.c.last_hour') }}</h2></div>
           <Chart kind="bars" :times="times" :step-seconds="60" :series="requests" :format="rate" :label="t('ad.c.requests')" :min-max="4" /></div>

@@ -223,6 +223,11 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 		if n >= MediaMaxPerStore {
 			return errMediaFull
 		}
+		if f.Object == nil {
+			if err := checkNewStoreUpload(ctx, tx, branchID, int64(f.Size)); err != nil {
+				return err
+			}
+		}
 		var err error
 		out, err = scanMedia(tx.QueryRow(ctx, `INSERT INTO store_media
 			(branch_id, token, kind, mime, content, size, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, sort, object)
@@ -383,6 +388,9 @@ func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, i
 	}
 	if !isJPEG(image, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	if err := checkNewStoreUpload(ctx, a.DB, branchID, int64(len(image))); err != nil {
+		return "", err
 	}
 	tok := make([]byte, 12)
 	if _, err := rand.Read(tok); err != nil {

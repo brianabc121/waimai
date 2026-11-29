@@ -784,9 +784,10 @@ func (a *App) runRiderChatAlert(ctx context.Context, j riderChatAlertJob) error 
 func (a *App) riderChatSMS(ctx context.Context, t *riderThread, url string) error {
 	var phone, lang string
 	var on, hasDevice bool
+	var branchID int64
 	if err := a.DB.QueryRow(ctx, `SELECT o.customer_phone, o.customer_lang, b.notify_sms,
-			EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id=o.customer_id)
-		FROM orders o JOIN branches b ON b.id=o.branch_id WHERE o.id=$1`, t.OrderID).Scan(&phone, &lang, &on, &hasDevice); err != nil {
+			EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id=o.customer_id), b.id
+		FROM orders o JOIN branches b ON b.id=o.branch_id WHERE o.id=$1`, t.OrderID).Scan(&phone, &lang, &on, &hasDevice, &branchID); err != nil {
 		return err
 	}
 	if !on || hasDevice || phone == "" {
@@ -795,6 +796,10 @@ func (a *App) riderChatSMS(ctx context.Context, t *riderThread, url string) erro
 	// the UPDATE both decides and remembers: one text per order
 	tag, err := a.DB.Exec(ctx, `UPDATE rider_threads SET sms_sent=true WHERE order_id=$1 AND NOT sms_sent`, t.OrderID)
 	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	if ok, err := storeTextOK(ctx, a.DB, branchID); err != nil || !ok {
 		return err
 	}
 	msg := a.sysText(ctx, lang, "sys.sms.rider_chat", "no", t.PublicNo)

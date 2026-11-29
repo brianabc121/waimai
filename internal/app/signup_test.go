@@ -32,7 +32,7 @@ func signup(t *testing.T, in app.SignupInput) *app.SignupResult {
 	t.Helper()
 	a := need(t)
 	ctx := context.Background()
-	code, err := a.SignupOTP(ctx, in.Phone, "")
+	code, err := a.SignupOTP(ctx, in.Phone, "", "")
 	noErr(t, err)
 	in.Code = code
 	out, err := a.Signup(ctx, in, "", "")
@@ -109,7 +109,7 @@ func TestSignupOpensStore(t *testing.T) {
 	wantCode(t, err, "BAD_CREDENTIALS")
 
 	// one number, one store (§5.6)
-	_, err = a.SignupOTP(ctx, phone, "")
+	_, err = a.SignupOTP(ctx, phone, "", "")
 	wantCode(t, err, "PHONE_REGISTERED")
 	in := signupInput(phone)
 	_, err = a.Signup(ctx, in, phone, "")
@@ -131,7 +131,7 @@ func TestSignupValidation(t *testing.T) {
 	a := need(t)
 	ctx := context.Background()
 	phone := signupPhone()
-	code, err := a.SignupOTP(ctx, phone, "")
+	code, err := a.SignupOTP(ctx, phone, "", "")
 	noErr(t, err)
 	bad := func(edit func(in *app.SignupInput)) {
 		t.Helper()
@@ -184,7 +184,7 @@ func TestSignupCodesHaveOnePurpose(t *testing.T) {
 	other := signupPhone()
 	_, err = a.DB.Exec(ctx, `UPDATE phone_verifications SET created_at = created_at - interval '2 minutes' WHERE phone=$1`, phone)
 	noErr(t, err)
-	scode, err := a.SignupOTP(ctx, other, "")
+	scode, err := a.SignupOTP(ctx, other, "", "")
 	noErr(t, err)
 	// a code to open a store does not sign a customer in
 	_, _, err = a.VerifyOTP(ctx, other, scode)
@@ -489,7 +489,7 @@ func TestResetPasswordAndBindPhone(t *testing.T) {
 	// nobody else can take a number that is already someone's
 	_, err = a.BindPhoneOTP(ctx, out.User.ID, mine, "")
 	wantCode(t, err, "PHONE_TAKEN")
-	_, err = a.SignupOTP(ctx, mine, "")
+	_, err = a.SignupOTP(ctx, mine, "", "")
 	wantCode(t, err, "PHONE_REGISTERED")
 }
 

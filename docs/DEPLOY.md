@@ -517,6 +517,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 | 短信 | 短信通道，以及 Twilio 或自建网关的密钥 | 第 6 节 |
 | 模型接入（token 中转站） | 中转站接口格式（Anthropic 兼容或 OpenAI 兼容）、中转站地址、中转站密钥；或者不用中转站，只填 Anthropic 官方密钥直连 | 中转站后台的“令牌”页；见下面“模型接入” |
 | 图片识别导入 | 识别用的模型（不选时用 Claude Opus 5.5，也可以手填中转站上的模型名）、每店每天最多识别几张（默认 60）、Google Cloud Vision 密钥（价格二次核对，可不填） | 模型走上面“模型接入”；见下面“图片识别导入” |
+| 人机验证（Cloudflare Turnstile） | 站点密钥（Site Key）和密钥（Secret Key），可不填 | Cloudflare 控制台 → Turnstile → 添加站点（域名填点餐系统的域名）；见下面“商家自助开店” |
 
 **怎么用**
 
@@ -539,6 +540,13 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - **商家上传的图片会发给中转站（没填中转站时发给 Anthropic）识别**；填了 Google Vision 密钥时也会发给 Google 做价格核对。图片存在数据库里，导入结束 30 天后自动删除。费用由平台出，按 Opus 5.5 估算每张图大约 0.11 美元，这一栏会显示近 30 天识别了多少张、估算花了多少、哪些店用得最多。
 - 填好密钥后先点这一栏的“**用示例图片试一次**”：系统拿一张内置的三件商品的小图去识别，显示认出了什么、用了几秒、花了多少，用来确认密钥和模型可用。
 - 识别要有 worker 在跑（`EMBED_WORKER=true` 或单独的 worker 进程），每张图大约半分钟。
+
+**商家自助开店**
+
+- 商家在 `/signup` 用手机号自己注册开店，不用平台审批（docs/MERCHANT_SIGNUP_DESIGN.md）。总开关、开通方式（“开始营业要平台同意”是遇到集中刷假店时的应急开关）、能注册的国家、新店期限额、知名品牌名单都在平台后台“商户 → 自助开店设置”，改了马上生效；新开的店在“商户 → 新店巡检”看。
+- 限定了能注册的国家时，短信服务商那边也要开通同样的国家（第 6 节）；用 Twilio 时建议同时打开 Fraud Guard。
+- 人机验证默认关。要用就在上面“人机验证”一栏填 Cloudflare Turnstile 的两个密钥（对应变量 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY`），两个都填了才启用，而且只在同一网络当天已经开过店、短时间要了很多验证码、或全平台验证码超过告警线时才出现。Turnstile 的域名要包含点餐系统的域名。
+- 新店期限额、不开张归档由 worker 处理，要有 worker 在跑（`EMBED_WORKER=true` 或单独的 worker 进程）。
 
 **消息助手**
 
