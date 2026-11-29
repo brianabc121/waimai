@@ -29,12 +29,15 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `DELETE FROM worker_tasks`)
 	noErr(t, err)
+	// inquiries other tests left open would be handed on by the sweep and queue jobs
+	_, err = a.DB.Exec(ctx, `UPDATE assist_cases SET status='done' WHERE status IN ('active','confirming','pending','handling')`)
+	noErr(t, err)
 
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
 	noErr(t, err)
-	if len(st.Tasks) != 9 || st.Tasks[0].Task != "expire_pending" || st.Tasks[5].IntervalSeconds != 600 || st.Tasks[6].Task != "wallet_check" ||
-		st.Tasks[7].Task != "opening_reminders" || st.Tasks[8].Task != "new_stores" {
+	if len(st.Tasks) != 10 || st.Tasks[0].Task != "expire_pending" || st.Tasks[5].IntervalSeconds != 600 || st.Tasks[6].Task != "wallet_check" ||
+		st.Tasks[7].Task != "opening_reminders" || st.Tasks[8].Task != "new_stores" || st.Tasks[9].Task != "ai_relay_check" || st.Tasks[9].IntervalSeconds != 60 {
 		t.Fatalf("tasks: %+v", st.Tasks)
 	}
 	for _, task := range st.Tasks {

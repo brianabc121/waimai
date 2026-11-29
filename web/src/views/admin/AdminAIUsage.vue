@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Token usage (docs/AI_USAGE_DESIGN.md §5): what every merchant's model calls
 // took, and for each call where it came from: the store, who, what for, the
-// import and the picture, and the other requests of the same task.
+// import and the picture, and the other requests of the same task; with the
+// relay pool, which line each request went to and how a call moved on
+// (docs/AI_RELAY_POOL_DESIGN.md §8.4).
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { blob, get } from '../../api'
@@ -11,8 +13,9 @@ import type { ChartSeries } from './charts/Chart.vue'
 import Pager from './Pager.vue'
 import type { AdminBranch } from './types'
 import { fmtDateTime, ms, qs } from './util'
-import { FEATURES, featureName, label, refLink, refLinkText, refText, tokens, usd } from './aiUsage'
-import type { AICall, CallDetail, Group, Summary } from './aiUsage'
+import { FEATURES, featureName, label, lineName, refLink, refLinkText, refText, tokens, usd } from './aiUsage'
+import type { AICall, CallDetail, Group, Line, Summary } from './aiUsage'
+import { routeText } from './aiRelays'
 
 const route = useRoute(), router = useRouter()
 const SIZE = 50
@@ -25,6 +28,7 @@ const f = reactive({
   merchant: q('merchant'), branch: Number(q('branch_id')) || 0,
   feature: q('feature'), model: q('model'), status: q('status'),
   refKind: q('ref_kind'), refId: Number(q('ref_id')) || 0,
+  relay: Number(q('relay_id')) || 0, key: Number(q('key_id')) || 0, group: q('call_group'),
 })
 const page = ref(Number(q('page')) || 1)
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -48,6 +52,8 @@ const calls = reactive<{ items: AICall[]; total: number }>({ items: [], total: 0
 const branches = ref<AdminBranch[]>([])
 const error = ref(''), loading = ref(false)
 const seenModels = reactive(new Set<string>())
+// the relays and keys the calls went through, as the usage page has seen them
+const seenRelays = reactive(new Map<number, string>()), seenKeys = reactive(new Map<number, { relay: number; hint: string }>())
 
 const pad = (v: number) => String(v).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -73,13 +79,17 @@ function params(extra: Record<string, string | number> = {}) {
   return {
     from: period.value.from.toISOString(), to: period.value.to?.toISOString() ?? '', tz,
     merchant: f.merchant, branch_id: f.branch, feature: f.feature, model: f.model, status: f.status,
-    ref_kind: f.refId ? f.refKind : '', ref_id: f.refId, ...extra,
+    ref_kind: f.refId ? f.refKind : '', ref_id: f.refId, relay_id: f.relay, key_id: f.key, call_group: f.group, ...extra,
   }
 }
 
 async function loadSummary() {
   sum.value = await get<Summary>('/admin/ai-usage' + qs(params()))
   for (const m of sum.value.models) seenModels.add(m.key)
+  for (const l of sum.value.lines) {
+    if (l.relay_id) seenRelays.set(l.relay_id, l.relay_name)
+    if (l.key_id && l.relay_id) seenKeys.set(l.key_id, { relay: l.relay_id, hint: l.key_hint })
+  }
 }
 async function loadCalls() {
   Object.assign(calls, await get<{ items: AICall[]; total: number }>('/admin/ai-usage/calls' + qs(params({ page: page.value }))))
@@ -101,7 +111,8 @@ function remember() {
   void router.replace({ query: Object.fromEntries(Object.entries({
     range: f.range === '30d' ? '' : f.range, from: f.range === 'custom' ? f.from : '', to: f.range === 'custom' ? f.to : '',
     merchant: f.merchant, branch_id: f.branch || '', feature: f.feature, model: f.model, status: f.status,
-    ref_kind: f.refId ? f.refKind : '', ref_id: f.refId || '', page: page.value > 1 ? page.value : '', call: open.value?.call.id ?? '',
+    ref_kind: f.refId ? f.refKind : '', ref_id: f.refId || '', relay_id: f.relay || '', key_id: f.key || '', call_group: f.group,
+    page: page.value > 1 ? page.value : '', call: open.value?.call.id ?? '',
   }).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])) })
 }
 
@@ -112,7 +123,19 @@ const merchants = computed(() => {
 })
 const stores = computed(() => branches.value.filter(b => String(b.merchant_id) === f.merchant))
 const models = computed(() => [...seenModels].sort())
-const filtered = computed(() => !!(f.merchant || f.branch || f.feature || f.model || f.status || f.refId))
+const filtered = computed(() => !!(f.merchant || f.branch || f.feature || f.model || f.status || f.refId || f.relay || f.key || f.group))
+const relays = computed(() => [...seenRelays].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)))
+const keys = computed(() => [...seenKeys].filter(([, k]) => k.relay === f.relay).map(([id, k]) => ({ id, hint: k.hint })))
+function pickRelay(id: number) { f.relay = id; f.key = 0; void reload() }
+function pickLine(l: Line) {
+  if (!l.relay_id) return
+  if (l.key_id && f.key === l.key_id) { f.key = 0 } else { f.relay = l.relay_id; f.key = l.key_id ?? 0 }
+  void reload()
+}
+function onlyCall(c: AICall) { f.group = c.call_group; close(); void reload() }
+// how a line answered, in a few words
+const outcome = (c: AICall) => (c.status === 'ok' ? t('ai.ok') : label('ad.set.ai_err.', c.error_code) + (c.http_status ? ' ' + c.http_status : ''))
+const hit = (l: Line) => { const p = l.input_tokens + l.cache_read_tokens + l.cache_write_tokens; return p ? Math.round((l.cache_read_tokens * 100) / p) + '%' : '—' }
 
 function pickRange(r: Range) {
   f.range = r
@@ -129,7 +152,7 @@ function onlyTask(c: AICall) {
   close(); void reload()
 }
 function clearAll() {
-  Object.assign(f, { merchant: '', branch: 0, feature: '', model: '', status: '', refKind: '', refId: 0 })
+  Object.assign(f, { merchant: '', branch: 0, feature: '', model: '', status: '', refKind: '', refId: 0, relay: 0, key: 0, group: '' })
   void reload()
 }
 const merchantName = (g: Group) => (g.key === 'platform' ? t('ai.platform') : g.name || '#' + g.id)
@@ -201,10 +224,11 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
   <div class="adm-page ai-usage">
     <div class="banner info">{{ t('ai.intro') }}
       <span v-if="sum" class="ai-service" data-testid="ai-service">
-        <template v-if="sum.service.source === 'relay'">{{ t('ai.service_relay', { h: sum.service.endpoint, p: t('ad.set.p_' + sum.service.protocol) }) }}</template>
+        <template v-if="sum.service.source === 'pool'">{{ t('ai.service_pool', { n: sum.service.lines }) }}</template>
+        <template v-else-if="sum.service.source === 'relay'">{{ t('ai.service_relay', { h: sum.service.endpoint, p: t('ad.set.p_' + sum.service.protocol) }) }}</template>
         <template v-else-if="sum.service.source === 'anthropic'">{{ t('ai.service_anthropic') }}</template>
         <template v-else>{{ t('ai.service_off') }}</template>
-        · <router-link to="/admin/settings">{{ t('ai.service_set') }}</router-link>
+        · <router-link to="/admin/ai-relays">{{ t('ai.service_set') }}</router-link>
       </span>
     </div>
 
@@ -236,6 +260,16 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
         <option value="ok">{{ t('ai.ok') }}</option>
         <option value="failed">{{ t('ai.failed') }}</option>
       </select>
+      <select v-if="relays.length" :value="f.relay" style="width:150px" data-testid="ai-relay" @change="pickRelay(Number(($event.target as HTMLSelectElement).value))">
+        <option :value="0">{{ t('ai.all_relays') }}</option>
+        <option v-for="r in relays" :key="r.id" :value="r.id">{{ r.name }}</option>
+      </select>
+      <select v-if="f.relay && keys.length" v-model.number="f.key" style="width:130px" data-testid="ai-key" @change="reload()">
+        <option :value="0">{{ t('ai.all_keys') }}</option>
+        <option v-for="k in keys" :key="k.id" :value="k.id">…{{ k.hint }}</option>
+      </select>
+      <span v-if="f.group" class="tag info" data-testid="ai-group">{{ t('ai.call_group', { g: f.group.slice(0, 8) }) }}
+        <button class="x" :aria-label="t('ai.reset')" @click="f.group = ''; reload()">×</button></span>
       <span v-if="f.refId" class="tag info" data-testid="ai-task">{{ has('ai.r.' + f.refKind) ? t('ai.r.' + f.refKind, { id: f.refId }) : `${f.refKind} #${f.refId}` }}
         <button class="x" :aria-label="t('ai.reset')" @click="f.refId = 0; reload()">×</button></span>
       <button v-if="filtered" class="btn small" data-testid="ai-reset" @click="clearAll">{{ t('ai.reset') }}</button>
@@ -338,13 +372,38 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
           </table>
         </div>
       </div>
+
+      <div v-if="sum.lines.length" class="card flush">
+        <div class="head"><h2>{{ t('ai.by_line') }}</h2><span class="small muted">{{ t('ai.by_line_hint') }}</span></div>
+        <table class="data" data-testid="ai-by-line">
+          <thead><tr><th>{{ t('ai.c.relay') }}</th><th>{{ t('ai.c.key') }}</th><th class="right">{{ t('ai.c.calls') }}</th><th class="right">{{ t('ai.c.failed') }}</th>
+            <th class="right">{{ t('ai.c.rate') }}</th><th class="right">{{ t('ai.c.switched') }}</th><th class="right">{{ t('ai.c.input') }}</th><th class="right">{{ t('ai.c.output') }}</th>
+            <th class="right">{{ t('ai.c.hit') }}</th><th class="right">{{ t('ai.c.cost') }}</th><th class="right">{{ t('ai.c.millis') }}</th></tr></thead>
+          <tbody>
+            <tr v-for="l in sum.lines" :key="`${l.relay_id}-${l.key_id}-${l.endpoint}`" :class="{ click: !!l.relay_id, picked: !!l.key_id && f.key === l.key_id }"
+              :data-line="l.relay_name + (l.key_hint ? '-' + l.key_hint : '')" @click="pickLine(l)">
+              <td :data-label="t('ai.c.relay')"><b>{{ l.relay_name || t('ai.old_line', { h: l.endpoint || '—' }) }}</b></td>
+              <td class="mono" :data-label="t('ai.c.key')">{{ l.key_hint ? '…' + l.key_hint : '' }}</td>
+              <td class="right num" :data-label="t('ai.c.calls')">{{ l.calls }}</td>
+              <td class="right num" :data-label="t('ai.c.failed')"><span :class="{ 'bad-text': l.failed }">{{ l.failed }}</span></td>
+              <td class="right num" :data-label="t('ai.c.rate')">{{ l.rate }}</td>
+              <td class="right num" :data-label="t('ai.c.switched')">{{ l.switched }}</td>
+              <td class="right num" :data-label="t('ai.c.input')">{{ tokens(l.input_tokens + l.cache_read_tokens + l.cache_write_tokens) }}</td>
+              <td class="right num" :data-label="t('ai.c.output')">{{ tokens(l.output_tokens) }}</td>
+              <td class="right num" :data-label="t('ai.c.hit')">{{ hit(l) }}</td>
+              <td class="right num" :data-label="t('ai.c.cost')">{{ usd(l.cost_usd) }}</td>
+              <td class="right num" :data-label="t('ai.c.millis')">{{ ms(l.millis) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
 
     <div class="card flush">
       <div class="head"><h2>{{ t('ai.calls') }}</h2><span class="small muted">{{ t('ai.calls_hint') }}</span></div>
       <table class="data" data-testid="ai-call-list">
         <thead><tr><th>{{ t('ai.c.time') }}</th><th>{{ t('ai.c.merchant') }} / {{ t('ai.c.store') }}</th><th>{{ t('ai.c.feature') }}</th><th>{{ t('ai.c.who') }}</th>
-          <th>{{ t('ai.c.ref') }}</th><th>{{ t('ai.c.model') }}</th><th class="right">{{ t('ai.c.input') }}</th><th class="right">{{ t('ai.c.output') }}</th>
+          <th>{{ t('ai.c.ref') }}</th><th>{{ t('ai.c.model') }}</th><th>{{ t('ai.c.line') }}</th><th class="right">{{ t('ai.c.input') }}</th><th class="right">{{ t('ai.c.output') }}</th>
           <th class="right">{{ t('ai.c.cost') }}</th><th class="right">{{ t('ai.c.millis') }}</th><th>{{ t('ai.c.status') }}</th></tr></thead>
         <tbody>
           <tr v-for="c in calls.items" :key="c.id" class="click" :class="{ picked: open?.call.id === c.id }" :data-call="c.id" @click="show(c.id)">
@@ -354,6 +413,8 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
             <td :data-label="t('ai.c.who')">{{ who(c) }}<div class="small muted">{{ label('ai.a.', c.actor_kind) }}</div></td>
             <td class="small" :data-label="t('ai.c.ref')">{{ refText(c) }}<div v-if="c.detail" class="muted ellipsis" :title="c.detail">{{ c.detail }}</div></td>
             <td class="mono small nowrap" :data-label="t('ai.c.model')">{{ c.model }}<div v-if="c.served_model && c.served_model !== c.model" class="muted">→ {{ c.served_model }}</div></td>
+            <td class="small nowrap" :data-label="t('ai.c.line')" data-testid="ai-call-line">{{ lineName(c) }}
+              <div v-if="c.switches" class="muted">{{ t('ai.switches', { n: c.switches }) }}</div><div v-else-if="c.switched" class="muted">{{ t('ai.moved_on') }}</div></td>
             <td class="right num" :data-label="t('ai.c.input')">{{ tokens(c.input_tokens + c.cache_read_tokens + c.cache_write_tokens) }}</td>
             <td class="right num" :data-label="t('ai.c.output')">{{ tokens(c.output_tokens) }}</td>
             <td class="right num" :data-label="t('ai.c.cost')">{{ usd(c.cost_usd) }}</td>
@@ -364,7 +425,7 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
               <div v-if="c.attempt > 1 || c.degraded" class="small muted">{{ t('ai.attempt', { n: c.attempt }) }}</div>
             </td>
           </tr>
-          <tr v-if="!calls.items.length"><td colspan="11" class="muted">{{ t('ai.no_calls') }}</td></tr>
+          <tr v-if="!calls.items.length"><td colspan="12" class="muted">{{ t('ai.no_calls') }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -389,6 +450,10 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
               <div v-if="open.call.detail" class="small muted">{{ open.call.detail }}</div></dd>
             <dt>{{ t('ai.d.service') }}</dt><dd>{{ label('ai.s.', open.call.source) }}<template v-if="open.call.protocol"> · {{ t('ad.set.p_' + open.call.protocol) }}</template>
               <span v-if="open.call.endpoint" class="mono"> · {{ open.call.endpoint }}</span></dd>
+            <template v-if="open.call.relay_name">
+              <dt>{{ t('ai.d.line') }}</dt><dd data-testid="ai-line">{{ lineName(open.call) }}<template v-if="open.call.route"> · {{ routeText(open.call.route) }}</template>
+                <template v-if="open.call.price_ratio != null && open.call.price_ratio !== 1"> · {{ t('ai.d.ratio', { n: open.call.price_ratio }) }}</template></dd>
+            </template>
             <dt>{{ t('ai.d.model') }}</dt><dd class="mono">{{ open.call.model }}<template v-if="open.call.served_model && open.call.served_model !== open.call.model"> → {{ open.call.served_model }}</template></dd>
             <dt>{{ t('ai.d.tokens') }}</dt><dd class="num">
               {{ t('ai.c.input') }} {{ open.call.input_tokens.toLocaleString('en-US') }} · {{ t('ai.c.output') }} {{ open.call.output_tokens.toLocaleString('en-US') }}
@@ -407,6 +472,17 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
                 <div v-if="open.call.error" class="small mono">{{ open.call.error }}</div></dd>
             </template>
           </dl>
+
+          <template v-if="open.trail.length > 1">
+            <h3>{{ t('ai.d.trail') }}</h3>
+            <ol class="trail" data-testid="ai-trail">
+              <li v-for="r in open.trail" :key="r.id" class="click" :class="{ picked: r.id === open.call.id, bad: r.status !== 'ok' }" :data-step="r.attempt" @click="r.id !== open.call.id && show(r.id)">
+                {{ t('ai.d.trail_step', { n: r.attempt, line: lineName(r), why: routeText(r.route) }) }} ·
+                <b :class="r.status === 'ok' ? 'ok-text' : 'bad-text'">{{ outcome(r) }}</b> · {{ ms(r.millis) }}<template v-if="r.switched"> → </template>
+              </li>
+            </ol>
+            <button v-if="f.group !== open.call.call_group" class="btn small" data-testid="ai-only-call" @click="onlyCall(open.call)">{{ t('ai.only_call') }}</button>
+          </template>
 
           <template v-if="open.import">
             <h3>{{ t('ai.d.trace') }} · {{ t('ai.d.import', { id: open.import.id }) }}</h3>
@@ -461,7 +537,10 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
 .filters { gap: 8px; }
 .ai-service { display: block; margin-top: 4px; font-weight: 600; }
 .small-v { font-size: 16px !important; }
-.bad-text { color: var(--bad); }
+.bad-text { color: var(--bad); } .ok-text { color: var(--ok); }
+.trail { margin: 4px 0 8px; padding-inline-start: 20px; display: grid; gap: 4px; font-size: 13px; }
+.trail li { cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+.trail li.picked { background: #f3f7fd; }
 tr.picked td { background: #f3f7fd; }
 table.data td.right { text-align: end; }
 .nowrap { white-space: nowrap; }

@@ -157,6 +157,9 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
   .sheet-mask { align-items: center; padding: 24px; }
   .sheet { border-radius: 16px; max-width: 560px; box-shadow: 0 16px 48px rgba(0,0,0,.25); }
   .sheet-foot { padding-bottom: 12px; }
+  /* a side panel: the whole height, on the right (the relay pool's editor and key details) */
+  .sheet-mask.side { align-items: stretch; justify-content: flex-end; padding: 0; }
+  .sheet.side { max-width: 640px; max-height: none; height: 100%; border-radius: 0; }
 }
 
 .stepper { display: inline-flex; align-items: center; gap: 10px; }

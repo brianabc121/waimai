@@ -137,6 +137,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/imageimport.cjs
       - name: Token relay and token usage
         run: node -r ./e2e/patient-login.cjs e2e/aiusage.cjs
+      - name: Relay pool, moving on to another line
+        run: node -r ./e2e/patient-login.cjs e2e/airelays.cjs
       - name: Customer and rider chat
         run: node -r ./e2e/patient-login.cjs e2e/riderchat.cjs
       - name: Merchants open a store themselves

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -42,8 +43,8 @@ type aiBatchStored struct {
 	Ref json.RawMessage `json:"ref"`
 }
 
-// aiBatch sends the jobs as one batch when the service takes batches and the
-// platform let them (batch true), else asks for each now.
+// aiBatch sends the jobs as one batch when a line of the pool takes batches
+// and the platform let them (batch true), else asks for each now.
 func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBatchJob) error {
 	read := aiBatchReaders[kind]
 	if read == nil {
@@ -55,12 +56,14 @@ func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBat
 	g := a.aiGateway()
 	model := jobs[0].Req.Model
 	same := !slices.ContainsFunc(jobs, func(j aiBatchJob) bool { return j.Req.Model != model })
-	if batch && same && !isStubModel(model) && a.serviceBatch(ctx) {
-		err := a.sendBatch(ctx, g, kind, jobs)
-		if err == nil {
-			return nil
+	if batch && same && !isStubModel(model) {
+		if l := a.batchLine(ctx, model); l != nil {
+			err := a.sendBatch(ctx, l, kind, jobs)
+			if err == nil {
+				return nil
+			}
+			log.Printf("ai batch: %s: sent one by one: %v", kind, err)
 		}
-		log.Printf("ai batch: %s: sent one by one: %v", kind, err)
 	}
 	for _, j := range jobs {
 		ref, _ := json.Marshal(j.Ref)
@@ -78,7 +81,33 @@ func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBat
 	return nil
 }
 
-func (a *App) sendBatch(ctx context.Context, g *modelGateway, kind string, jobs []aiBatchJob) error {
+// batchLine is the line a batch of the model goes to: a relay whose test
+// found the batch endpoint (the pool's BatchLine), or the environment's
+// Anthropic-format service when its last test did. Only the Anthropic
+// format is sent batches.
+func (a *App) batchLine(ctx context.Context, model string) *relayLine {
+	g := a.aiGateway()
+	if g == nil || !g.on() {
+		return nil
+	}
+	if l := g.BatchLine(model); l != nil && l.protocol == "anthropic" {
+		return l
+	}
+	if g.pooled || len(g.lines) == 0 || g.lines[0].protocol != "anthropic" {
+		return nil
+	}
+	var b string
+	_ = a.DB.QueryRow(ctx, `SELECT batch FROM ai_service_info WHERE service=$1`, g.lines[0].serviceID()).Scan(&b)
+	if b != "yes" {
+		return nil
+	}
+	return g.lines[0]
+}
+
+// serviceBatch reports whether the model's batches have a line.
+func (a *App) serviceBatch(ctx context.Context, model string) bool { return a.batchLine(ctx, model) != nil }
+
+func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []aiBatchJob) error {
 	stored := make([]aiBatchStored, len(jobs))
 	reqs := make([]anthropic.MessageBatchNewParamsRequest, len(jobs))
 	for i, j := range jobs {
@@ -86,38 +115,43 @@ func (a *App) sendBatch(ctx context.Context, g *modelGateway, kind string, jobs 
 		u := j.Use
 		u.Batch = true
 		stored[i] = aiBatchStored{ID: j.ID, Use: u, Ref: ref}
-		p := anthropicParams(j.Req, g.first(j.Req))
+		req := j.Req
+		o := l.first(req)
+		req.Model = l.sentName(req.Model)
+		p := anthropicParams(req, o)
 		reqs[i] = anthropic.MessageBatchNewParamsRequest{CustomID: j.ID, Params: anthropic.MessageBatchNewParamsRequestParams{
 			Model: p.Model, MaxTokens: p.MaxTokens, System: p.System, Messages: p.Messages, OutputConfig: p.OutputConfig}}
 	}
-	sent, err := g.anth.Messages.Batches.New(ctx, anthropic.MessageBatchNewParams{Requests: reqs})
+	sent, err := l.anth.Messages.Batches.New(ctx, anthropic.MessageBatchNewParams{Requests: reqs})
 	if err != nil {
 		return anthropicErr(ctx, err)
 	}
-	_, err = a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO ai_batches (kind, external_id, model, status, items) VALUES ($1,$2,$3,'sent',$4)`,
-		kind, sent.ID, jobs[0].Req.Model, jsonOf(stored))
+	line := ""
+	if l.keyID != 0 {
+		line = strconv.FormatInt(l.keyID, 10)
+	}
+	_, err = a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO ai_batches (kind, line, external_id, model, status, items) VALUES ($1,$2,$3,$4,'sent',$5)`,
+		kind, line, sent.ID, jobs[0].Req.Model, jsonOf(stored))
 	return err
 }
 
-// probeBatch asks the service whether it has the batch endpoint: yes, no,
+// probeBatchOf asks a service whether it has the batch endpoint: yes, no,
 // or "" when the answer said nothing either way.
-func (g *modelGateway) probeBatch(ctx context.Context) string {
-	if !g.on() {
+func probeBatchOf(ctx context.Context, l *relayLine) string {
+	if l == nil {
 		return ""
 	}
-	if g.protocol != "anthropic" {
+	if l.protocol != "anthropic" {
 		return "no"
 	}
-	_, err := g.anth.Messages.Batches.List(ctx, anthropic.MessageBatchListParams{Limit: anthropic.Int(1)})
-	if err == nil {
+	ok, err := l.probeBatch(ctx)
+	switch {
+	case err != nil:
+		return ""
+	case ok:
 		return "yes"
 	}
-	switch ae := anthropicErr(ctx, err); {
-	case ae.Status == 404 || ae.Status == 405 || ae.Status == 501 || ae.Code == "bad_request":
-		return "no"
-	default:
-		return ""
-	}
+	return "no"
 }
 
 // aiBatchCheck is how often the worker asks about a batch that is out.
@@ -125,7 +159,7 @@ const aiBatchCheck = 5 * time.Minute
 
 // AIBatchPoll reads the answers of the batches that ended (the worker).
 func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, kind, external_id, model, items, created_at FROM ai_batches WHERE status='sent'
+	rows, err := a.DB.Query(ctx, `SELECT id, kind, line, external_id, model, items, created_at FROM ai_batches WHERE status='sent'
 		AND (checked_at IS NULL OR checked_at < now() - make_interval(secs => $1)) ORDER BY id LIMIT 5`, aiBatchCheck.Seconds())
 	if err != nil {
 		return 0, err
@@ -133,6 +167,7 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	type open struct {
 		id      int64
 		kind    string
+		line    string
 		ext     string
 		model   string
 		items   []aiBatchStored
@@ -142,7 +177,7 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	for rows.Next() {
 		var o open
 		var raw []byte
-		if err := rows.Scan(&o.id, &o.kind, &o.ext, &o.model, &raw, &o.created); err != nil {
+		if err := rows.Scan(&o.id, &o.kind, &o.line, &o.ext, &o.model, &raw, &o.created); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -156,7 +191,7 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	g := a.aiGateway()
 	n := 0
 	for _, o := range list {
-		done, err := a.readBatch(ctx, g, o.kind, o.ext, o.model, o.items, o.created)
+		done, err := a.readBatch(ctx, g, o.kind, o.line, o.ext, o.model, o.items, o.created)
 		status, msg := "sent", ""
 		switch {
 		case err != nil && time.Since(o.created) > 30*time.Hour:
@@ -177,15 +212,22 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 
 // readBatch reads one batch's answers once it ended; done is false while it
 // is still at work.
-func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, ext, model string, items []aiBatchStored, created time.Time) (bool, error) {
-	if !g.on() || g.protocol != "anthropic" {
-		return false, fmt.Errorf("the model service changed")
+func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, model string, items []aiBatchStored, created time.Time) (bool, error) {
+	// a batch is read on the line it went to
+	var l *relayLine
+	if id, err := strconv.ParseInt(line, 10, 64); err == nil && id != 0 {
+		l = g.line(id)
+	} else if g != nil && !g.pooled && len(g.lines) > 0 {
+		l = g.lines[0]
+	}
+	if l == nil || !l.on() || l.protocol != "anthropic" {
+		return false, fmt.Errorf("the line of the batch is gone or off")
 	}
 	read := aiBatchReaders[kind]
 	if read == nil {
 		return false, fmt.Errorf("no reader for %s", kind)
 	}
-	b, err := g.anth.Messages.Batches.Get(ctx, ext, anthropic.MessageBatchGetParams{})
+	b, err := l.anth.Messages.Batches.Get(ctx, ext, anthropic.MessageBatchGetParams{})
 	if err != nil {
 		return false, anthropicErr(ctx, err)
 	}
@@ -196,7 +238,7 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, ext, model s
 	for _, it := range items {
 		byID[it.ID] = it
 	}
-	stream := g.anth.Messages.Batches.ResultsStreaming(ctx, ext, anthropic.MessageBatchResultsParams{})
+	stream := l.anth.Messages.Batches.ResultsStreaming(ctx, ext, anthropic.MessageBatchResultsParams{})
 	defer stream.Close()
 	seen := map[string]bool{}
 	for stream.Next() {
@@ -218,7 +260,9 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, ext, model s
 			rerr = &aiError{Code: "server", Msg: shortError(msg)}
 		}
 		uctx := withAIUse(ctx, it.Use)
-		g.record(uctx, aiRequest{Model: model}, "", 1, created, res, callMeta{status: 200}, rerr)
+		if g.rec != nil {
+			g.rec(uctx, l.record(uctx, callTrace{asked: model, route: "batch"}, "", 1, created, res, callMeta{status: 200}, rerr))
+		}
 		if err := read(uctx, a, it.Ref, res, rerr); err != nil {
 			return false, err
 		}

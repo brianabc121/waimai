@@ -33,7 +33,12 @@ var workerTasks = []struct {
 	{"wallet_check", walletCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
+	{"ai_relay_check", relayCheckInterval},
 }
+
+// relayCheckInterval is how often the worker looks for keys out of quota
+// whose next try came (docs/AI_RELAY_POOL_DESIGN.md §7.1).
+const relayCheckInterval = time.Minute
 
 // Worker is one running worker loop.
 type Worker struct {
@@ -47,6 +52,7 @@ type Worker struct {
 	lastTrips   time.Time
 	lastDomains time.Time
 	lastBatches time.Time
+	lastRelays  time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -152,6 +158,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastDomains) > tripInterval {
 		w.runTask(ctx, "check_domains", a.CheckDomains)
 		w.lastDomains = time.Now()
+	}
+	if time.Since(w.lastRelays) > relayCheckInterval {
+		w.runTask(ctx, "ai_relay_check", a.RelayCheck)
+		w.lastRelays = time.Now()
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })

@@ -69,7 +69,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -83,6 +83,9 @@ export interface AICall {
   source: string; protocol: string; endpoint: string; model: string; served_model: string; response_id: string; request_id: string
   input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; tokens: number; usage_known: boolean
   cost_usd: number | null; millis: number; status: 'ok' | 'failed'; stop_reason: string; http_status: number; error_code: string; error: string; degraded: string
+  // the relay pool's line (docs/AI_RELAY_POOL_DESIGN.md §8.4)
+  relay_id: number | null; key_id: number | null; relay_name: string; key_hint: string; route: string; call_group: string; switched: boolean
+  price_ratio: number | null; switches: number
 }
 export interface Totals {
   calls: number; failed: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number
@@ -94,14 +97,20 @@ export interface AssistUsage { inquiries: number; gated: number; cache_ratio: nu
 export interface Summary {
   totals: Totals; merchants: Group[]; stores: Group[]; features: Group[]; models: Group[]; steps?: Group[] | null; assistant?: AssistUsage | null
   days: { day: string; calls: number; input_tokens: number; output_tokens: number; tokens: number; cost_usd: number }[]
-  service: { source: string; protocol: string; endpoint: string }
+  service: { source: string; protocol: string; endpoint: string; lines: number }
+  lines: Line[]
 }
+export interface Line extends Totals { relay_id: number | null; key_id: number | null; relay_name: string; key_hint: string; endpoint: string; rate: number; switched: number; millis: number }
 export interface ImportTrace {
   id: number; branch_id: number; status: string; created_at: string; applied_at: string | null; undone_at: string | null
   uploader: string; created_count: number; updated_count: number
   images: { id: number; seq: number; filename: string; status: string; error: string; item_count: number; cached: boolean; has_content: boolean }[]
 }
-export interface CallDetail { call: AICall; related: AICall[]; related_totals?: Totals; import?: ImportTrace }
+export interface CallDetail { call: AICall; trail: AICall[]; related: AICall[]; related_totals?: Totals; import?: ImportTrace }
+
+// the line of a call: "中转站 A · …1359", or the address of a call from before the pool
+export const lineName = (c: { relay_name: string; key_hint: string; endpoint: string }) =>
+  c.relay_name ? c.relay_name + (c.key_hint ? ' · …' + c.key_hint : '') : c.endpoint ? t('ai.old_line', { h: c.endpoint }) : '—'
 
 // what a call was for, in one line: "图片导入 #12 · 图片 #34 · 上半张"
 export function refText(c: AICall): string {

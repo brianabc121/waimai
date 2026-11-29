@@ -102,13 +102,14 @@ func anthropicErr(ctx context.Context, err error) *aiError {
 	return transportError(ctx, err)
 }
 
-func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
+func (l *relayLine) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
 	var meta callMeta
 	params := anthropicParams(req, o)
 	opts := []option.RequestOption{option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		res, err := next(r)
 		if res != nil {
 			meta.status, meta.upstream = res.StatusCode, requestIDOf(res.Header)
+			meta.readLimits(res.Header)
 		}
 		return res, err
 	})}
@@ -118,7 +119,7 @@ func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOp
 		opts = append(opts, option.WithHeaderAdd("anthropic-beta", "server-side-fallback-2026-07-01"),
 			option.WithJSONSet("fallbacks", "default"))
 	}
-	stream := g.anth.Messages.NewStreaming(ctx, params, opts...)
+	stream := l.anth.Messages.NewStreaming(ctx, params, opts...)
 	defer stream.Close()
 	var msg anthropic.Message
 	var err error
@@ -207,7 +208,7 @@ func openaiText(raw json.RawMessage) string {
 	return ""
 }
 
-func (g *modelGateway) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
+func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
 	var meta callMeta
 	system := req.System
 	if req.Schema != nil && o.schema != "json_schema" {
@@ -259,21 +260,22 @@ func (g *modelGateway) openaiOnce(ctx context.Context, req aiRequest, o reqOpts)
 		ctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+"/chat/completions", bytes.NewReader(raw))
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, l.baseURL+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
 		return nil, meta, &aiError{Code: "bad_request", Msg: err.Error()}
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Accept", "text/event-stream")
-	if g.key != "" {
-		hr.Header.Set("Authorization", "Bearer "+g.key)
+	if l.key != "" {
+		hr.Header.Set("Authorization", "Bearer "+l.key)
 	}
-	resp, err := g.http.Do(hr)
+	resp, err := l.http.Do(hr)
 	if err != nil {
 		return nil, meta, transportError(ctx, err)
 	}
 	defer resp.Body.Close()
 	meta.status, meta.upstream = resp.StatusCode, requestIDOf(resp.Header)
+	meta.readLimits(resp.Header)
 	if resp.StatusCode/100 != 2 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return nil, meta, aiErrorForStatus(resp.StatusCode, errorText(b), meta.upstream)
@@ -377,14 +379,11 @@ func errorText(b []byte) string {
 
 // ---- the models a service offers ----
 
-// listModels asks the service which models it has, for the settings page.
-func (g *modelGateway) listModels(ctx context.Context) ([]string, error) {
-	if !g.on() {
-		return nil, &aiError{Code: "off"}
-	}
+// listModels asks the service which models it has, for the relay's test.
+func (l *relayLine) listModels(ctx context.Context) ([]string, error) {
 	var out []string
-	if g.protocol == "anthropic" {
-		iter := g.anth.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
+	if l.protocol == "anthropic" {
+		iter := l.anth.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 		for iter.Next() {
 			out = append(out, iter.Current().ID)
 			if len(out) >= 300 {
@@ -400,14 +399,14 @@ func (g *modelGateway) listModels(ctx context.Context) ([]string, error) {
 		}
 		return out, nil
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, g.baseURL+"/models", nil)
+	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, l.baseURL+"/models", nil)
 	if err != nil {
 		return nil, err
 	}
-	if g.key != "" {
-		hr.Header.Set("Authorization", "Bearer "+g.key)
+	if l.key != "" {
+		hr.Header.Set("Authorization", "Bearer "+l.key)
 	}
-	resp, err := g.http.Do(hr)
+	resp, err := l.http.Do(hr)
 	if err != nil {
 		return nil, transportError(ctx, err)
 	}
@@ -431,3 +430,47 @@ func (g *modelGateway) listModels(ctx context.Context) ([]string, error) {
 	}
 	return out, nil
 }
+
+// probeBatch asks whether the service has the batch endpoint: a list of
+// at most one batch. A 404 or 405 is no; any other answer but a 2xx is an
+// error that says nothing.
+func (l *relayLine) probeBatch(ctx context.Context) (bool, error) {
+	path := l.baseURL + "/v1/messages/batches?limit=1"
+	if l.protocol == "openai" {
+		path = l.baseURL + "/batches?limit=1"
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return false, err
+	}
+	if l.key != "" {
+		if l.protocol == "openai" {
+			hr.Header.Set("Authorization", "Bearer "+l.key)
+		} else {
+			hr.Header.Set("x-api-key", l.key)
+			hr.Header.Set("anthropic-version", "2023-06-01")
+			if l.source == "relay" {
+				hr.Header.Set("Authorization", "Bearer "+l.key)
+			}
+		}
+	}
+	resp, err := l.http.Do(hr)
+	if err != nil {
+		return false, transportError(ctx, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	switch {
+	case resp.StatusCode/100 == 2:
+		return true, nil
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
+		return false, nil
+	}
+	return false, aiErrorForStatus(resp.StatusCode, errorText(b), requestIDOf(resp.Header))
+}
+
+// tinyPDF is a one-page PDF with the word OK, for a relay's test.
+var tinyPDF = []byte("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+	"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+	"4 0 obj<</Length 36>>stream\nBT /F1 24 Tf 60 40 Td (OK) Tj ET\nendstream endobj\n" +
+	"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")

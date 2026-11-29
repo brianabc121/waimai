@@ -279,7 +279,7 @@ var assistBuiltinModels = []string{assistModelHaiku, assistModelSonnet, assistMo
 // and what it takes.
 type AIServiceState struct {
 	On       bool   `json:"on"`
-	Source   string `json:"source"`   // relay, anthropic
+	Source   string `json:"source"`   // pool, relay, anthropic
 	Protocol string `json:"protocol"` // anthropic, openai
 	// Batch: yes, no or "" (not tested yet).
 	Batch     string     `json:"batch"`
@@ -507,12 +507,6 @@ func (a *App) AdminSaveModelPrices(ctx context.Context, actor AdminActor, in map
 
 // ---- what the service offers ----
 
-// serviceID names the service by its address, format and key.
-func (g *modelGateway) serviceID() string {
-	sum := sha256.Sum256([]byte(g.source + "\x00" + g.protocol + "\x00" + g.baseURL + "\x00" + g.key))
-	return hex.EncodeToString(sum[:16])
-}
-
 // readServiceInfo asks the service for its models and whether it takes
 // batches, and keeps the answers for the page (§5.2, §4.4). It runs when an
 // administrator tests the connection; what fails to read is left as it was.
@@ -523,8 +517,12 @@ func (a *App) readServiceInfo(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	models, merr := g.listModels(ctx)
-	batch := g.probeBatch(ctx)
+	if g.pooled || len(g.lines) == 0 {
+		return // a relay's own test reads its models and batches
+	}
+	l := g.lines[0]
+	models, merr := l.listModels(ctx)
+	batch := probeBatchOf(ctx, l)
 	if merr != nil && batch == "" {
 		return
 	}
@@ -534,7 +532,7 @@ func (a *App) readServiceInfo(ctx context.Context) {
 	_, _ = a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO ai_service_info (service, models, batch, checked_at) VALUES ($1,$2,$3, now())
 		ON CONFLICT (service) DO UPDATE SET models = CASE WHEN $4 THEN EXCLUDED.models ELSE ai_service_info.models END,
 			batch = COALESCE(NULLIF(EXCLUDED.batch, ''), ai_service_info.batch), checked_at = now()`,
-		g.serviceID(), models, batch, merr == nil)
+		l.serviceID(), models, batch, merr == nil)
 }
 
 // AdminReadServiceInfo is the page's "read the list again".
@@ -550,13 +548,32 @@ func (a *App) AdminReadServiceInfo(ctx context.Context) (*AssistModelsView, erro
 // read, and what the service takes.
 func (a *App) relayModelList(ctx context.Context) ([]string, AIServiceState, error) {
 	g := a.aiGateway()
-	st := AIServiceState{On: g.on(), Source: g.source, Protocol: g.protocol}
+	st := AIServiceState{On: g.on()}
 	models := []string{}
 	if !g.on() {
 		return models, st, nil
 	}
+	if g.pooled {
+		// the relays' own tests read their models and batches (docs/AI_RELAY_POOL_DESIGN.md §9)
+		st.Source, st.Batch = "pool", "no"
+		v, err := a.AIModelUnion(ctx)
+		if err != nil {
+			return nil, st, err
+		}
+		for _, m := range v.Items {
+			models = append(models, m.Model)
+		}
+		for _, l := range g.lines {
+			if l.on() && l.protocol == "anthropic" && l.canBatch != nil && *l.canBatch {
+				st.Batch = "yes"
+			}
+		}
+		return models, st, nil
+	}
+	l := g.lines[0]
+	st.Source, st.Protocol = l.source, l.protocol
 	var at time.Time
-	err := a.DB.QueryRow(ctx, `SELECT models, batch, checked_at FROM ai_service_info WHERE service=$1`, g.serviceID()).Scan(&models, &st.Batch, &at)
+	err := a.DB.QueryRow(ctx, `SELECT models, batch, checked_at FROM ai_service_info WHERE service=$1`, l.serviceID()).Scan(&models, &st.Batch, &at)
 	if isNoRows(err) {
 		return []string{}, st, nil
 	}
@@ -567,13 +584,3 @@ func (a *App) relayModelList(ctx context.Context) ([]string, AIServiceState, err
 	return models, st, nil
 }
 
-// serviceBatch reports whether the service in use takes batches, as last read.
-func (a *App) serviceBatch(ctx context.Context) bool {
-	g := a.aiGateway()
-	if !g.on() || g.protocol != "anthropic" {
-		return false
-	}
-	var b string
-	_ = a.DB.QueryRow(ctx, `SELECT batch FROM ai_service_info WHERE service=$1`, g.serviceID()).Scan(&b)
-	return b == "yes"
-}

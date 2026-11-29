@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,10 +51,21 @@ var settingDefs = []settingDef{
 	{"TWILIO_AUTH_TOKEN", "sms", true, func(c *config.Config) *string { return &c.TwilioAuthToken }},
 	{"TWILIO_FROM", "sms", false, func(c *config.Config) *string { return &c.TwilioFrom }},
 	{"TWILIO_MESSAGING_SERVICE_SID", "sms", false, func(c *config.Config) *string { return &c.TwilioMessagingSID }},
-	{"AI_RELAY_PROTOCOL", "ai", false, func(c *config.Config) *string { return &c.AIRelayProtocol }},
-	{"AI_RELAY_BASE_URL", "ai", false, func(c *config.Config) *string { return &c.AIRelayBaseURL }},
-	{"AI_RELAY_API_KEY", "ai", true, func(c *config.Config) *string { return &c.AIRelayAPIKey }},
-	{"ANTHROPIC_API_KEY", "ai", true, func(c *config.Config) *string { return &c.AnthropicAPIKey }},
+	// The relays and their keys are on their own page, /admin/ai-relays
+	// (ai_relays); the AI_RELAY_* and ANTHROPIC_API_KEY saved here before
+	// were moved there (migrateRelaySettings) and are kept, unread, for a
+	// way back. These are the pool's rules.
+	{"AI_ROUTE_STRATEGY", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteStrategy }},
+	{"AI_ROUTE_STICKY", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteSticky }},
+	{"AI_ROUTE_MAX_SWITCH", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteMaxSwitch }},
+	{"AI_ROUTE_RATE_COOL", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteRateCool }},
+	{"AI_ROUTE_ERROR_COOL", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteErrorCool }},
+	{"AI_ROUTE_RESERVE_REALTIME", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteReserve }},
+	{"AI_ROUTE_BUSY_AT", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteBusyAt }},
+	{"AI_ROUTE_MERCHANT_SHARE", "ai_route", false, func(c *config.Config) *string { return &c.AIRouteMerchantShare }},
+	{"AI_RELAY_CHECK_MINUTES", "ai_route", false, func(c *config.Config) *string { return &c.AIRelayCheckMinutes }},
+	{"AI_MODEL_MISMATCH_ALERT", "ai_route", false, func(c *config.Config) *string { return &c.AIModelMismatch }},
+	{"AI_ALERT_WEBHOOK", "ai_route", true, func(c *config.Config) *string { return &c.AIAlertWebhook }},
 	{"TRANSLATE_PROVIDER", "translate", false, func(c *config.Config) *string { return &c.TranslateProvider }},
 	{"GOOGLE_TRANSLATE_API_KEY", "translate", true, func(c *config.Config) *string { return &c.GoogleTranslateKey }},
 	{"MENU_VISION_MODEL", "vision", false, func(c *config.Config) *string { return &c.MenuVisionModel }},
@@ -160,7 +172,9 @@ type integrations struct {
 	objectsOn bool
 }
 
-func buildIntegrations(cfg config.Config) (*integrations, error) {
+// buildIntegrations builds the services. pool holds the relays' lines; with
+// none (nil) the model service is the environment's one line, if any.
+func buildIntegrations(cfg config.Config, pool *poolRows, rt *relayRuntime) (*integrations, error) {
 	in := &integrations{cfg: cfg, sms: LogSMS{}, push: map[string]PushSender{}, mapsOff: cfg.GoogleMapsKey == ""}
 	switch cfg.GoogleRoutesKey {
 	case "":
@@ -176,7 +190,20 @@ func buildIntegrations(cfg config.Config) (*integrations, error) {
 	if sender != nil {
 		in.sms = sender
 	}
-	if in.gw, err = newModelGateway(cfg); err != nil {
+	if pool != nil && pool.pooled {
+		in.gw, err = newPool(pool.specs, true, routeRulesOf(cfg), rt)
+	} else {
+		var specs []lineSpec
+		s, ok, envErr := envLineSpec(cfg)
+		if envErr != nil {
+			return nil, envErr
+		}
+		if ok {
+			specs = []lineSpec{s}
+		}
+		in.gw, err = newPool(specs, false, routeRulesOf(cfg), rt)
+	}
+	if err != nil {
 		return nil, err
 	}
 	in.tr = newTranslator(cfg, in.gw)
@@ -217,7 +244,7 @@ func (a *App) install(in *integrations, signature string) {
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
-	in.gw.rec = a.recordAICall
+	in.gw.rec, in.gw.event, in.gw.merchantOf = a.recordAICall, a.lineEvent, a.merchantOfBranch
 	if a.aiLearned == nil {
 		a.aiLearned = map[string]*aiLearned{}
 	}
@@ -359,11 +386,15 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	in, err := buildIntegrations(a.merged(saved))
+	pool, psig, err := a.readRelayPool(ctx, a.DB)
 	if err != nil {
 		return err
 	}
-	a.install(in, sig)
+	in, err := buildIntegrations(a.merged(saved), pool, a.relayRT)
+	if err != nil {
+		return err
+	}
+	a.install(in, sig+psig)
 	return nil
 }
 
@@ -371,16 +402,26 @@ func (a *App) ReloadSettings(ctx context.Context) error {
 // one (the worker, or a second API server).
 const settingsPoll = 15 * time.Second
 
-// WatchSettings picks up keys saved through another process, until ctx ends.
+// WatchSettings picks up keys saved through another process, until ctx
+// ends, and every few seconds what the other processes learned of the
+// relay pool's lines (SyncRelayPool).
 func (a *App) WatchSettings(ctx context.Context, logf func(string, ...any)) {
-	t := time.NewTicker(settingsPoll)
+	t := time.NewTicker(relaySyncEvery)
 	defer t.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+		if err := a.SyncRelayPool(ctx); err != nil && ctx.Err() == nil {
+			logf("relay pool: %v", err)
+		}
+		if time.Since(last) < settingsPoll {
+			continue
+		}
+		last = time.Now()
 		changed, err := a.SettingsChanged(ctx)
 		if err == nil && changed {
 			if err = a.reloadKeys(ctx); err == nil {
@@ -427,9 +468,13 @@ func (a *App) SettingsChanged(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	psig, err := a.relayPoolSig(ctx, a.DB)
+	if err != nil {
+		return false, err
+	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return sig != a.settingsSig, nil
+	return sig+psig != a.settingsSig, nil
 }
 
 // ---- the back office page ----
@@ -468,12 +513,15 @@ type SettingsView struct {
 		Vision string `json:"vision"`
 		// VisionPDF: the service in use takes PDF files.
 		VisionPDF bool `json:"vision_pdf"`
-		// AI is the model service every model call goes through.
+		// AI is the model service every model call goes through: the relay
+		// pool, or the environment's one line while it has no relay.
 		AI struct {
-			Source   string `json:"source"`   // relay, anthropic, or "" for none
-			Protocol string `json:"protocol"` // anthropic, openai
-			URL      string `json:"url"`      // where questions are sent
+			Source   string `json:"source"`   // pool, relay, anthropic, or "" for none
+			Protocol string `json:"protocol"` // anthropic, openai (the environment's line)
+			URL      string `json:"url"`      // where questions are sent (the environment's line)
 			Plain    bool   `json:"plain"`    // http, not https
+			Relays   int    `json:"relays"`   // the pool's relays and keys
+			Lines    int    `json:"lines"`
 		} `json:"ai"`
 		// RiderChatHours is how long after a delivery customer and rider still write.
 		RiderChatHours int `json:"rider_chat_hours"`
@@ -547,13 +595,22 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.SMS = cfg.SMSProvider
 	out.Active.Site = strings.ToLower(cfg.StoreSiteDomain)
 	out.Active.RiderChatHours = riderChatHours(&cfg)
-	gw, err := newModelGateway(cfg)
-	if err != nil {
-		gw = &modelGateway{}
-	}
+	gw := a.aiGateway()
 	if gw.on() {
-		out.Active.AI.Source, out.Active.AI.Protocol, out.Active.AI.URL = gw.source, gw.protocol, gw.endpointURL()
-		out.Active.AI.Plain = strings.HasPrefix(gw.baseURL, "http://")
+		if gw.pooled {
+			relays := map[int64]bool{}
+			for _, l := range gw.lines {
+				if l.on() {
+					relays[l.relayID] = true
+					out.Active.AI.Lines++
+				}
+			}
+			out.Active.AI.Source, out.Active.AI.Relays = "pool", len(relays)
+		} else {
+			l := gw.lines[0]
+			out.Active.AI.Source, out.Active.AI.Protocol, out.Active.AI.URL = l.source, l.protocol, l.endpointURL()
+			out.Active.AI.Plain, out.Active.AI.Lines = strings.HasPrefix(l.baseURL, "http://"), 1
+		}
 	}
 	out.Active.RiderCalls = liveKitOf(&cfg) != nil
 	out.Active.Translate = "off"
@@ -605,13 +662,24 @@ func checkSetting(key, v string) error {
 		if !validVisionModel(v) {
 			return ErrValidation("MENU_VISION_MODEL must be a model's name (such as claude-opus-5-5) or off")
 		}
-	case "AI_RELAY_PROTOCOL":
-		if !validRelayProtocol(v) {
-			return ErrValidation("AI_RELAY_PROTOCOL must be anthropic or openai")
+	case "AI_ROUTE_STRATEGY":
+		if !slices.Contains(routeStrategies, v) {
+			return ErrValidation("AI_ROUTE_STRATEGY must be one of " + strings.Join(routeStrategies, ", "))
 		}
-	case "AI_RELAY_BASE_URL":
-		if _, err := relayBase("anthropic", v); err != nil {
-			return ErrValidation(err.Error())
+	case "AI_ROUTE_STICKY":
+		if v != "on" && v != "off" {
+			return ErrValidation("AI_ROUTE_STICKY must be on or off")
+		}
+	case "AI_ROUTE_MAX_SWITCH", "AI_ROUTE_RATE_COOL", "AI_ROUTE_ERROR_COOL", "AI_ROUTE_RESERVE_REALTIME", "AI_ROUTE_BUSY_AT",
+		"AI_ROUTE_MERCHANT_SHARE", "AI_RELAY_CHECK_MINUTES", "AI_MODEL_MISMATCH_ALERT":
+		lo, hi := routeLimits(key)
+		if n, err := strconv.Atoi(v); err != nil || n < lo || n > hi {
+			return ErrValidation(fmt.Sprintf("%s must be a number from %d to %d", key, lo, hi))
+		}
+	case "AI_ALERT_WEBHOOK":
+		u, err := url.Parse(v)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return ErrValidation("AI_ALERT_WEBHOOK must be an http(s) address")
 		}
 	case "MENU_VISION_DAILY_LIMIT":
 		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 10000 {
@@ -721,7 +789,12 @@ func (a *App) AdminSaveSettings(ctx context.Context, actor AdminActor, values ma
 		if saved, sig, err = a.readSettings(ctx, tx); err != nil {
 			return err
 		}
-		if in, err = buildIntegrations(a.merged(saved)); err != nil {
+		pool, psig, err := a.readRelayPool(ctx, tx)
+		if err != nil {
+			return err
+		}
+		sig += psig
+		if in, err = buildIntegrations(a.merged(saved), pool, a.relayRT); err != nil {
 			return Err(http.StatusUnprocessableEntity, "SETTINGS_INCOMPLETE", err.Error())
 		}
 		// the names only, never the values

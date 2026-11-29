@@ -42,9 +42,17 @@ type Config struct {
 	// (docs/AI_USAGE_DESIGN.md). AIRelayProtocol is anthropic (the Messages
 	// API, the default) or openai (Chat Completions). Without a relay,
 	// AnthropicAPIKey reaches Anthropic itself.
+	// Since the relay pool (docs/AI_RELAY_POOL_DESIGN.md) these three and
+	// AnthropicAPIKey are only used while the pool has no relay.
 	AIRelayProtocol string
 	AIRelayBaseURL  string
 	AIRelayAPIKey   string
+	// The pool's rules (§8.3), set on its page; "" is each one's default:
+	// smart, on, 3 lines, 30 s, 60 s, 20 %, 80 %, 30 %, 10 minutes, 20 %.
+	// AIAlertWebhook gets a JSON POST when a key is turned off.
+	AIRouteStrategy, AIRouteSticky, AIRouteMaxSwitch, AIRouteRateCool, AIRouteErrorCool       string
+	AIRouteReserve, AIRouteBusyAt, AIRouteMerchantShare, AIRelayCheckMinutes, AIModelMismatch string
+	AIAlertWebhook                                                                            string
 	// Reading goods off pictures of a price list (docs/MENU_IMAGE_IMPORT_DESIGN.md
 	// §6). MenuVisionModel is the model's name (claude-opus-5-5, the default
 	// when a model service is set up, or any name the relay knows), off, or
@@ -170,6 +178,17 @@ func Load() Config {
 		AIRelayProtocol:      env("AI_RELAY_PROTOCOL", ""),
 		AIRelayBaseURL:       env("AI_RELAY_BASE_URL", ""),
 		AIRelayAPIKey:        env("AI_RELAY_API_KEY", ""),
+		AIRouteStrategy:      env("AI_ROUTE_STRATEGY", ""),
+		AIRouteSticky:        env("AI_ROUTE_STICKY", ""),
+		AIRouteMaxSwitch:     env("AI_ROUTE_MAX_SWITCH", ""),
+		AIRouteRateCool:      env("AI_ROUTE_RATE_COOL", ""),
+		AIRouteErrorCool:     env("AI_ROUTE_ERROR_COOL", ""),
+		AIRouteReserve:       env("AI_ROUTE_RESERVE_REALTIME", ""),
+		AIRouteBusyAt:        env("AI_ROUTE_BUSY_AT", ""),
+		AIRouteMerchantShare: env("AI_ROUTE_MERCHANT_SHARE", ""),
+		AIRelayCheckMinutes:  env("AI_RELAY_CHECK_MINUTES", ""),
+		AIModelMismatch:      env("AI_MODEL_MISMATCH_ALERT", ""),
+		AIAlertWebhook:       env("AI_ALERT_WEBHOOK", ""),
 		MenuVisionModel:      env("MENU_VISION_MODEL", ""),
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),

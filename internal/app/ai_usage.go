@@ -42,25 +42,35 @@ type aiCallRecord struct {
 	ErrorCode  string
 	Error      string
 	Degraded   string
+	// the line (docs/AI_RELAY_POOL_DESIGN.md §11.1)
+	RelayID, KeyID int64
+	RelayName      string
+	KeyHint        string
+	Route          string
+	Group          string
+	Switched       bool
+	Ratio          float64
 }
 
-func (g *modelGateway) record(ctx context.Context, req aiRequest, degraded string, attempt int, start time.Time,
-	res *aiResult, meta callMeta, err error) {
-	if g == nil || g.rec == nil {
-		return
-	}
+// record is one request on this line, not yet written down. The cost is
+// the list price times the relay's ratio.
+func (l *relayLine) record(ctx context.Context, tr callTrace, degraded string, attempt int, start time.Time,
+	res *aiResult, meta callMeta, err error) *aiCallRecord {
+	model := tr.asked
 	r := &aiCallRecord{Use: aiUseFrom(ctx), StartedAt: start, Millis: int(time.Since(start).Milliseconds()), Attempt: attempt,
-		Source: g.source, Protocol: g.protocol, Endpoint: g.host(), Model: req.Model, HTTPStatus: meta.status,
-		RequestID: meta.upstream, Degraded: degraded, Status: "ok"}
+		Source: l.source, Protocol: l.protocol, Endpoint: l.host(), Model: model, HTTPStatus: meta.status,
+		RequestID: meta.upstream, Degraded: degraded, Status: "ok", RelayID: l.relayID, KeyID: l.keyID, RelayName: l.relayName,
+		KeyHint: l.hint, Route: tr.route, Group: tr.group, Ratio: l.ratio}
 	if res != nil {
 		res.RequestID = meta.upstream
 		r.Served, r.ResponseID, r.Stop = res.Model, res.ID, res.Stop
 		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown = res.InputTokens, res.OutputTokens, res.CacheRead, res.CacheWrite, res.UsageKnown
-		model := res.Model
-		if _, ok := priceOf(model); !ok {
-			model = req.Model
+		priced := res.Model
+		if _, ok := priceOf(priced); !ok {
+			priced = model
 		}
-		if c, ok := aiCost(model, r.In, r.Out, r.CacheRead, r.CacheWrite); ok {
+		if c, ok := aiCost(priced, r.In, r.Out, r.CacheRead, r.CacheWrite); ok {
+			c *= l.ratio
 			if r.Use.Batch {
 				c /= 2 // batches are half price
 			}
@@ -77,7 +87,7 @@ func (g *modelGateway) record(ctx context.Context, req aiRequest, degraded strin
 			r.RequestID = ae.RequestID
 		}
 	}
-	g.rec(ctx, r)
+	return r
 }
 
 // recordStub puts down a call of a test stand-in, which sends nothing.
@@ -99,9 +109,9 @@ func (g *modelGateway) recordStub(ctx context.Context, model string, in, out int
 	g.rec(ctx, r)
 }
 
-// recordAICall writes a call down. A failure to write is logged, never
-// passed on: the call itself went through.
-func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) {
+// recordAICall writes a call down and gives back its id. A failure to
+// write is logged, never passed on: the call itself went through.
+func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) int64 {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	u := r.Use
@@ -111,21 +121,32 @@ func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) {
 	if u.ActorKind != "staff" && u.ActorKind != "admin" {
 		u.ActorKind = "system"
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO ai_calls (started_at, feature, merchant_id, branch_id, brand_id, actor_kind, actor_id,
+	var ratio *float64
+	if r.Ratio > 0 {
+		ratio = &r.Ratio
+	}
+	var id int64
+	err := a.DB.QueryRow(ctx, `INSERT INTO ai_calls (started_at, feature, merchant_id, branch_id, brand_id, actor_kind, actor_id,
 			actor_name, ref_kind, ref_id, ref_item_id, detail, step, try, attempt, source, protocol, endpoint, model, served_model,
 			response_id, request_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, usage_known, cost_usd,
-			millis, status, stop_reason, http_status, error_code, error, degraded, tier, batch)
+			millis, status, stop_reason, http_status, error_code, error, degraded, relay_id, relay_key_id, relay_name, key_hint,
+			route, call_group, switched, price_ratio, tier, batch)
 		VALUES ($1, $2, COALESCE($3, (SELECT merchant_id FROM branches WHERE id = $4)), $4, $5, $6, $7, $8, $9, $10, $11, $12,
-			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)`,
+			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35,
+			$36, $37, $38, $39, $40, $41, $42, $43, $44, $45)
+		RETURNING id`,
 		r.StartedAt, firstRunes(u.Feature, 40), nullID(u.MerchantID), nullID(u.BranchID), nullID(u.BrandID), u.ActorKind,
 		nullID(u.ActorID), firstRunes(u.ActorName, 80), firstRunes(u.RefKind, 40), nullID(u.RefID), nullID(u.RefItemID),
 		firstRunes(u.Detail, 200), firstRunes(u.Step, 20), u.Try, r.Attempt, r.Source, r.Protocol, firstRunes(r.Endpoint, 200),
 		firstRunes(r.Model, 100), firstRunes(r.Served, 100), firstRunes(r.ResponseID, 120), firstRunes(r.RequestID, 120),
 		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown, r.Cost, r.Millis, r.Status, firstRunes(r.Stop, 20), r.HTTPStatus,
-		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200), firstRunes(u.Tier, 4), u.Batch)
+		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200), nullID(r.RelayID), nullID(r.KeyID),
+		firstRunes(r.RelayName, 80), firstRunes(r.KeyHint, 8), firstRunes(r.Route, 20), r.Group, r.Switched, ratio,
+		firstRunes(u.Tier, 4), u.Batch).Scan(&id)
 	if err != nil {
 		log.Printf("ai usage: %v", err)
 	}
+	return id
 }
 
 // ---- the usage page ----
@@ -143,6 +164,11 @@ type AIUsageFilter struct {
 	// RefKind and RefID: the calls for one record, such as one picture import.
 	RefKind string
 	RefID   int64
+	// RelayID and KeyID: the calls of one relay or one of its keys; Group
+	// the requests of one call.
+	RelayID int64
+	KeyID   int64
+	Group   string
 	Page    int
 	// TZ is the time zone the days are counted in.
 	TZ string
@@ -194,6 +220,15 @@ func (f AIUsageFilter) where() (string, []any, error) {
 	if f.RefKind != "" && f.RefID > 0 {
 		add("c.ref_kind = ?", f.RefKind)
 		add("c.ref_id = ?", f.RefID)
+	}
+	if f.RelayID > 0 {
+		add("c.relay_id = ?", f.RelayID)
+	}
+	if f.KeyID > 0 {
+		add("c.relay_key_id = ?", f.KeyID)
+	}
+	if f.Group != "" {
+		add("c.call_group = ?", f.Group)
 	}
 	if len(conds) == 0 {
 		return "true", args, nil
@@ -272,12 +307,29 @@ type AIUsageSummary struct {
 	// §5.7).
 	Steps     []AIUsageGroup `json:"steps"`
 	Assistant *AIAssistUsage `json:"assistant"`
+	// Lines are the relays' keys the calls went through (§8.4).
+	Lines []AIUsageLine `json:"lines"`
 	// Service is the model service in use now.
 	Service struct {
-		Source   string `json:"source"`
+		Source   string `json:"source"` // pool, relay, anthropic, or "" for none
 		Protocol string `json:"protocol"`
 		Endpoint string `json:"endpoint"`
+		Lines    int    `json:"lines"`
 	} `json:"service"`
+}
+
+// AIUsageLine is one line on the usage page. A call from before the pool
+// has no line: it is listed by the address it went to.
+type AIUsageLine struct {
+	RelayID   *int64 `json:"relay_id"`
+	KeyID     *int64 `json:"key_id"`
+	RelayName string `json:"relay_name"`
+	KeyHint   string `json:"key_hint"`
+	Endpoint  string `json:"endpoint"`
+	AIUsageTotals
+	Rate     int64 `json:"rate"`     // rate limited
+	Switched int64 `json:"switched"` // the call went on to another line
+	Millis   int   `json:"millis"`   // on average
 }
 
 func (a *App) aiGateway() *modelGateway {
@@ -302,10 +354,16 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 	if err != nil {
 		return nil, err
 	}
-	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{}, Days: []AIUsageDay{},
-		Steps: []AIUsageGroup{}}
+	out := &AIUsageSummary{Merchants: []AIUsageGroup{}, Stores: []AIUsageGroup{}, Features: []AIUsageGroup{}, Models: []AIUsageGroup{},
+		Days: []AIUsageDay{}, Lines: []AIUsageLine{}, Steps: []AIUsageGroup{}}
 	if g := a.aiGateway(); g.on() {
-		out.Service.Source, out.Service.Protocol, out.Service.Endpoint = g.source, g.protocol, g.host()
+		out.Service.Lines = len(g.lines)
+		if g.pooled {
+			out.Service.Source = "pool"
+		} else {
+			l := g.lines[0]
+			out.Service.Source, out.Service.Protocol, out.Service.Endpoint = l.source, l.protocol, l.host()
+		}
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT `+aiAgg+` FROM ai_calls c WHERE `+where, args...).Scan(out.Totals.dest()...); err != nil {
 		return nil, err
@@ -349,6 +407,28 @@ func (a *App) AIUsage(ctx context.Context, f AIUsageFilter) (*AIUsageSummary, er
 		return nil, err
 	}
 	if err := groups(`c.model`, ``, `1`, 50, &out.Models, func(g *AIUsageGroup) []any { return []any{&g.Key} }); err != nil {
+		return nil, err
+	}
+	lines, err := a.DB.Query(ctx, `SELECT c.relay_id, c.relay_key_id, max(c.relay_name), max(c.key_hint),
+			CASE WHEN c.relay_key_id IS NULL THEN c.endpoint ELSE '' END, `+aiAgg+`,
+			count(*) FILTER (WHERE c.error_code = 'rate'), count(*) FILTER (WHERE c.switched), COALESCE(avg(c.millis), 0)::int
+		FROM ai_calls c WHERE `+where+` AND c.source <> 'stub'
+		GROUP BY 1, 2, 5 ORDER BY count(*) DESC LIMIT 200`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for lines.Next() {
+		var l AIUsageLine
+		if err := lines.Scan(append(append([]any{&l.RelayID, &l.KeyID, &l.RelayName, &l.KeyHint, &l.Endpoint}, l.dest()...),
+			&l.Rate, &l.Switched, &l.Millis)...); err != nil {
+			lines.Close()
+			return nil, err
+		}
+		l.sum()
+		out.Lines = append(out.Lines, l)
+	}
+	lines.Close()
+	if err := lines.Err(); err != nil {
 		return nil, err
 	}
 	if err := a.assistUsage(ctx, f, where, args, out); err != nil {
@@ -491,13 +571,26 @@ type AICall struct {
 	ErrorCode    string    `json:"error_code"`
 	Error        string    `json:"error"`
 	Degraded     string    `json:"degraded"`
+	RelayID      *int64    `json:"relay_id"`
+	KeyID        *int64    `json:"key_id"`
+	RelayName    string    `json:"relay_name"`
+	KeyHint      string    `json:"key_hint"`
+	Route        string    `json:"route"`
+	CallGroup    string    `json:"call_group"`
+	Switched     bool      `json:"switched"`
+	PriceRatio   *float64  `json:"price_ratio"`
+	// Switches is how many times the call moved to another line before
+	// this request, on the usage page's list.
+	Switches int `json:"switches"`
 }
 
 const aiCallCols = `c.id, c.started_at, c.created_at, c.feature, c.merchant_id, COALESCE(m.name, ''), c.branch_id, COALESCE(b.name, ''),
 	c.brand_id, c.actor_kind, c.actor_id, c.actor_name, c.ref_kind, c.ref_id, c.ref_item_id, c.detail, c.step, c.try, c.attempt,
 	c.source, c.protocol, c.endpoint, c.model, c.served_model, c.response_id, c.request_id, c.input_tokens, c.output_tokens,
 	c.cache_read_tokens, c.cache_write_tokens, c.usage_known, c.cost_usd::float8, c.millis, c.status, c.stop_reason, c.http_status,
-	c.error_code, c.error, c.degraded`
+	c.error_code, c.error, c.degraded, c.relay_id, c.relay_key_id, c.relay_name, c.key_hint, c.route, c.call_group, c.switched,
+	c.price_ratio::float8, CASE WHEN c.call_group = '' THEN 0 ELSE (SELECT count(*) FROM ai_calls p
+		WHERE p.call_group = c.call_group AND p.id < c.id AND p.switched) END`
 
 const aiCallFrom = ` FROM ai_calls c LEFT JOIN merchants m ON m.id = c.merchant_id LEFT JOIN branches b ON b.id = c.branch_id `
 
@@ -507,7 +600,8 @@ func scanAICall(row pgx.Row) (AICall, error) {
 		&c.BrandID, &c.ActorKind, &c.ActorID, &c.ActorName, &c.RefKind, &c.RefID, &c.RefItemID, &c.Detail, &c.Step, &c.Try, &c.Attempt,
 		&c.Source, &c.Protocol, &c.Endpoint, &c.Model, &c.ServedModel, &c.ResponseID, &c.RequestID, &c.InputTokens, &c.OutputTokens,
 		&c.CacheRead, &c.CacheWrite, &c.UsageKnown, &c.CostUSD, &c.Millis, &c.Status, &c.StopReason, &c.HTTPStatus,
-		&c.ErrorCode, &c.Error, &c.Degraded)
+		&c.ErrorCode, &c.Error, &c.Degraded, &c.RelayID, &c.KeyID, &c.RelayName, &c.KeyHint, &c.Route, &c.CallGroup, &c.Switched,
+		&c.PriceRatio, &c.Switches)
 	c.Tokens = c.InputTokens + c.OutputTokens + c.CacheRead + c.CacheWrite
 	return c, err
 }
@@ -581,6 +675,9 @@ type AIImportPicture struct {
 // AICallDetail is one call with everything it can be traced back to.
 type AICallDetail struct {
 	Call AICall `json:"call"`
+	// Trail are the requests of the same call, oldest first: the lines it
+	// went through (§8.4).
+	Trail []AICall `json:"trail"`
 	// Related are all calls for the same record (the whole import), oldest first.
 	Related       []AICall       `json:"related"`
 	RelatedTotals *AIUsageTotals `json:"related_totals,omitempty"`
@@ -594,7 +691,13 @@ func (a *App) AICallDetail(ctx context.Context, id int64) (*AICallDetail, error)
 	} else if err != nil {
 		return nil, err
 	}
-	out := &AICallDetail{Call: c, Related: []AICall{}}
+	out := &AICallDetail{Call: c, Related: []AICall{}, Trail: []AICall{}}
+	if c.CallGroup != "" {
+		if out.Trail, err = a.queryAICalls(ctx, `SELECT `+aiCallCols+aiCallFrom+` WHERE c.call_group = $1 ORDER BY c.id LIMIT 50`,
+			c.CallGroup); err != nil {
+			return nil, err
+		}
+	}
 	if c.RefKind == "" || c.RefID == nil {
 		return out, nil
 	}
@@ -662,7 +765,8 @@ func (a *App) AICallsCSV(ctx context.Context, f AIUsageFilter) ([]byte, error) {
 	buf.WriteString("\ufeff")
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"编号", "时间", "商户", "门店", "用途", "操作人", "关联", "说明", "第几次", "模型", "实际模型",
-		"输入", "输出", "缓存读", "缓存写", "合计", "估算费用(USD)", "用时(ms)", "状态", "错误", "回复编号", "请求号", "来源", "协议", "服务地址"})
+		"输入", "输出", "缓存读", "缓存写", "合计", "估算费用(USD)", "用时(ms)", "状态", "错误", "回复编号", "请求号", "来源", "协议", "服务地址",
+		"中转站", "密钥后四位", "挑选原因", "调用编号", "倍率"})
 	id := func(p *int64) string {
 		if p == nil {
 			return ""
@@ -693,10 +797,18 @@ func (a *App) AICallsCSV(ctx context.Context, f AIUsageFilter) ([]byte, error) {
 			c.Feature, c.ActorName, ref, c.Detail, fmt.Sprintf("%d/%d", max(c.Try, 1), c.Attempt), c.Model, c.ServedModel,
 			strconv.FormatInt(c.InputTokens, 10), strconv.FormatInt(c.OutputTokens, 10), strconv.FormatInt(c.CacheRead, 10),
 			strconv.FormatInt(c.CacheWrite, 10), strconv.FormatInt(c.Tokens, 10), cost, strconv.Itoa(c.Millis), c.Status,
-			strings.TrimSpace(errText), c.ResponseID, c.RequestID, c.Source, c.Protocol, c.Endpoint})
+			strings.TrimSpace(errText), c.ResponseID, c.RequestID, c.Source, c.Protocol, c.Endpoint,
+			c.RelayName, c.KeyHint, c.Route, c.CallGroup, ratioText(c.PriceRatio)})
 	}
 	w.Flush()
 	return buf.Bytes(), w.Error()
+}
+
+func ratioText(p *float64) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*p, 'f', -1, 64)
 }
 
 // ---- trying the service out ----
@@ -719,6 +831,10 @@ type AITestResult struct {
 	InputTokens  int64    `json:"input_tokens"`
 	OutputTokens int64    `json:"output_tokens"`
 	CostUSD      *float64 `json:"cost_usd"`
+	// the line that answered (or was tried)
+	KeyID     int64  `json:"key_id,omitempty"`
+	RelayName string `json:"relay_name,omitempty"`
+	KeyHint   string `json:"key_hint,omitempty"`
 }
 
 func (a *App) adminName(ctx context.Context, id int64) string {
@@ -733,11 +849,16 @@ func (a *App) adminUse(ctx context.Context, actor AdminActor, feature string) co
 }
 
 // TryModelService asks the model service in use for a one-word answer, so
-// that an administrator sees whether the relay, the key and the model's
-// name work. model "" is the model pictures are read with.
+// that an administrator sees whether the relays, the keys and the model's
+// name work. model "" is the model pictures are read with. line, when set,
+// is the one key to try (a relay's test).
 func (a *App) TryModelService(ctx context.Context, actor AdminActor, model string) (*AITestResult, error) {
+	return a.tryLine(ctx, actor, model, 0, "relay_test")
+}
+
+func (a *App) tryLine(ctx context.Context, actor AdminActor, model string, line int64, feature string) (*AITestResult, error) {
 	g := a.aiGateway()
-	if !g.on() {
+	if !g.on() && line == 0 {
 		return nil, Err(http.StatusServiceUnavailable, "AI_OFF", "no model service is set up")
 	}
 	model = strings.TrimSpace(model)
@@ -751,11 +872,22 @@ func (a *App) TryModelService(ctx context.Context, actor AdminActor, model strin
 	if !validModelName(model) {
 		return nil, ErrValidation("model is not a model name")
 	}
-	ctx, cancel := context.WithTimeout(a.adminUse(ctx, actor, "relay_test"), 90*time.Second)
+	uctx := withAIUse(ctx, AIUse{Feature: feature, ActorKind: "system"})
+	if actor.ID != 0 {
+		uctx = a.adminUse(ctx, actor, feature)
+	}
+	cctx, cancel := context.WithTimeout(uctx, 90*time.Second)
 	defer cancel()
-	out := &AITestResult{Source: g.source, Protocol: g.protocol, URL: g.endpointURL(), Model: model}
+	out := &AITestResult{Model: model, KeyID: line}
+	if l := g.line(line); l != nil {
+		out.Source, out.Protocol, out.URL, out.RelayName, out.KeyHint = l.source, l.protocol, l.endpointURL(), l.relayName, l.hint
+	} else if g != nil && g.pooled {
+		out.Source = "pool"
+	} else if g != nil && len(g.lines) > 0 {
+		out.Source, out.Protocol, out.URL = g.lines[0].source, g.lines[0].protocol, g.lines[0].endpointURL()
+	}
 	start := time.Now()
-	res, err := g.Call(ctx, aiRequest{Model: model, MaxTokens: 1024, Effort: "low",
+	res, err := g.Call(cctx, aiRequest{Model: model, MaxTokens: 1024, Effort: "low", Line: line,
 		System: "You check that a connection works. Reply with the single word OK.",
 		Parts:  []aiPart{{Text: "Reply with OK."}}})
 	out.Millis = time.Since(start).Milliseconds()
@@ -767,31 +899,53 @@ func (a *App) TryModelService(ctx context.Context, actor AdminActor, model strin
 		out.ServedModel, out.ResponseID, out.RequestID = res.Model, res.ID, res.RequestID
 		out.Reply = firstRunes(strings.TrimSpace(res.Text), 200)
 		out.InputTokens, out.OutputTokens = res.promptTokens(), res.OutputTokens
-		if c, ok := aiCost(model, res.InputTokens, res.OutputTokens, res.CacheRead, res.CacheWrite); ok {
-			out.CostUSD = &c
+		if l := g.line(res.KeyID); l != nil {
+			out.KeyID, out.RelayName, out.KeyHint = l.keyID, l.relayName, l.hint
+			out.Source, out.Protocol, out.URL = l.source, l.protocol, l.endpointURL()
+			if c, ok := aiCost(model, res.InputTokens, res.OutputTokens, res.CacheRead, res.CacheWrite); ok {
+				c *= l.ratio
+				out.CostUSD = &c
+			}
 		}
 		if res.Stop == "refusal" {
 			out.OK, out.ErrorCode = false, "refused"
 		}
 	}
-	if out.OK {
-		// what the service offers, for the drop-downs of the models tab and
-		// the batches (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.2)
+	if out.OK && g != nil && !g.pooled {
+		// what the environment's service offers, for the drop-downs of the
+		// models tab and the batches (docs/MESSAGE_ASSISTANT_COST_DESIGN.md
+		// §5.2); a relay's test reads its own
 		a.readServiceInfo(context.WithoutCancel(ctx))
 	}
+	if actor.ID == 0 {
+		return out, nil
+	}
 	return out, adminAudit(context.WithoutCancel(ctx), a.DB, actor, "ai.test", "settings", 0, map[string]any{
-		"ok": out.OK, "model": model, "source": g.source, "protocol": g.protocol, "error": out.ErrorCode})
+		"ok": out.OK, "model": model, "source": out.Source, "relay": out.RelayName, "key": out.KeyHint, "error": out.ErrorCode})
 }
 
-// RelayModels lists the models the service in use offers.
+// RelayModels lists the models of the pool (§9): with relays, what their
+// tests read and what the administrator listed; with the environment's
+// line, what it offers now.
 func (a *App) RelayModels(ctx context.Context) ([]string, error) {
 	g := a.aiGateway()
+	if g != nil && g.pooled {
+		v, err := a.AIModelUnion(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := []string{}
+		for _, m := range v.Items {
+			out = append(out, m.Model)
+		}
+		return out, nil
+	}
 	if !g.on() {
 		return nil, Err(http.StatusServiceUnavailable, "AI_OFF", "no model service is set up")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	list, err := g.listModels(ctx)
+	list, err := g.lines[0].listModels(ctx)
 	if err != nil {
 		ae := asAIError(err)
 		return nil, ErrD(http.StatusBadGateway, "AI_MODELS_FAILED", ae.Error(), map[string]any{"status": ae.Status, "code": ae.Code})

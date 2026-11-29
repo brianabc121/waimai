@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,6 +61,9 @@ type AIUse struct {
 	Tier string
 	// Batch: the call went in a batch, at half price.
 	Batch bool
+	// Priority, when set, replaces the use's place when the relay pool is
+	// busy: realtime, normal or background (aiPriority).
+	Priority string
 }
 
 type aiUseKey struct{}
@@ -118,10 +122,14 @@ type aiRequest struct {
 	// Fallback lets another model answer a request the model declines, inside
 	// the same call. Only Anthropic itself takes it.
 	Fallback bool
-	// Retries is how many times a failure that may pass is sent again.
+	// Retries is how many times a failure that may pass is sent again. With
+	// more than one line in the pool the call moves to another line instead.
 	Retries int
 	// CacheSystem puts a cache point after the system prompt.
 	CacheSystem bool
+	// Line, when set, is the key (ai_relay_keys.id) the request must go
+	// through: a relay's test, the debug page's comparisons, a batch.
+	Line int64
 }
 
 // cached reports whether the request asks for a cache point anywhere.
@@ -153,6 +161,11 @@ type aiResult struct {
 	CacheRead    int64
 	CacheWrite   int64
 	UsageKnown   bool
+	// the line that answered
+	RelayID   int64
+	KeyID     int64
+	RelayName string
+	KeyHint   string
 }
 
 // promptTokens is everything the model read.
@@ -160,8 +173,9 @@ func (r *aiResult) promptTokens() int64 { return r.InputTokens + r.CacheRead + r
 
 // aiError is a failed call.
 type aiError struct {
-	// Code: off, auth, not_found, rate, server, bad_request, network,
-	// timeout, bad_reply, unsupported.
+	// Code: off, auth, quota, not_found, rate, overloaded, server,
+	// bad_request, network, timeout, bad_reply, unsupported, and of the
+	// pool: no_line (no line can take it), busy (a background call waits).
 	Code      string
 	Status    int
 	Transient bool
@@ -188,9 +202,21 @@ func asAIError(err error) *aiError {
 	return &aiError{Code: "network", Transient: true, Msg: shortError(err.Error())}
 }
 
+// quotaWords are in the errors of a key whose money or quota ran out.
+var quotaWords = regexp.MustCompile(`(?i)(insufficient|quota|credit balance|balance is too low|out of credit|billing|余额|额度|欠费)`)
+
+// noModelWords are in the errors of a relay that does not have the model.
+var noModelWords = regexp.MustCompile(`(?i)(model[^.]{0,60}(not found|does not exist|not exist|not supported|is not available)|no such model|unknown model|invalid model|模型不存在|不支持该模型|无此模型)`)
+
 func aiErrorForStatus(status int, msg, requestID string) *aiError {
 	e := &aiError{Status: status, Msg: shortError(msg), RequestID: requestID}
 	switch {
+	case status == 402 || ((status == 400 || status == 403 || status == 429) && quotaWords.MatchString(msg)):
+		e.Code = "quota"
+	case status == 529:
+		e.Code, e.Transient = "overloaded", true
+	case status == 404 || ((status == 400 || status == 422 || status == 503) && noModelWords.MatchString(msg)):
+		e.Code = "not_found"
 	case status == 401 || status == 403:
 		e.Code = "auth"
 	case status == 404:
@@ -204,6 +230,9 @@ func aiErrorForStatus(status int, msg, requestID string) *aiError {
 	default:
 		e.Code = "server"
 	}
+	if e.Code == "server" && strings.Contains(strings.ToLower(msg), "overloaded") {
+		e.Code = "overloaded"
+	}
 	return e
 }
 
@@ -216,24 +245,41 @@ func shortError(s string) string {
 	return firstRunes(s, 300)
 }
 
-// ---- the gateway ----
+// ---- one line: a relay and one of its keys ----
 
-// modelGateway is the model service in use. With nothing set up it still
-// exists, so that the stand-ins of tests put their calls down too, but
-// Call fails with "off".
-type modelGateway struct {
-	// source: relay, anthropic (Anthropic itself) or "" (nothing set up).
+// relayLine is one way to reach a model: a relay (or Anthropic itself) and
+// one of its keys (docs/AI_RELAY_POOL_DESIGN.md §4). The pool picks a line
+// for every request; a line only knows how to speak to its service.
+type relayLine struct {
+	// idx is the line's place in the pool it was built for.
+	idx int
+	// relayID and keyID are the rows it was built from; both 0 for the line
+	// from the server's environment, used while the pool has no relay.
+	relayID, keyID int64
+	relayName      string
+	hint           string // the key's last four characters
+	// source: relay or anthropic (Anthropic itself).
 	source   string
 	protocol string // anthropic or openai
 	baseURL  string // what the paths are added to
 	key      string
 	anth     anthropic.Client
 	http     *http.Client
-	// rec writes a call down; nil for a gateway that only names the service.
-	rec func(context.Context, *aiCallRecord)
-	// backoff, when set, replaces the wait before a resend (tests).
-	backoff time.Duration
-	// what the service turned down, shared by every gateway the App builds
+	tier     int // 1 main, 2 standby, 3 last resort
+	weight   int // the relay's weight; its keys share it
+	ratio    float64
+	// modelsAll: the relay serves any model; else only models.
+	modelsAll bool
+	models    map[string]bool
+	modelMap  map[string]string
+	canPDF    *bool
+	canBatch  *bool
+	// the administrator's limits; 0 is none
+	rpm, tpm, maxInflight int
+	dailyUSD              float64
+	// relayOn and keyOn are the administrator's switches.
+	relayOn, keyOn bool
+	// what the service turned down, shared by every line the App builds
 	// for the same service (see shareLearned)
 	*aiLearned
 }
@@ -249,20 +295,27 @@ type aiLearned struct {
 
 func newAILearned() *aiLearned { return &aiLearned{dropped: map[string]bool{}} }
 
-// shareLearned gives g what an earlier gateway to the same service learned.
-// Saving any key builds a new gateway, and a reload can put one in place
-// while a call on the one before is still running; sharing the state by
-// service (address, format and key) means nothing learned is lost either way.
+// serviceID names a service by address, format and key.
+func (l *relayLine) serviceID() string {
+	sum := sha256.Sum256([]byte(l.source + "\x00" + l.protocol + "\x00" + l.baseURL + "\x00" + l.key))
+	return hex.EncodeToString(sum[:])
+}
+
+// shareLearned gives the lines of g what earlier lines to the same service
+// learned. Saving any key builds a new pool, and a reload can put one in
+// place while a call on the one before is still running; sharing the state
+// by service (address, format and key) means nothing learned is lost either way.
 func shareLearned(pool map[string]*aiLearned, g *modelGateway) {
-	if !g.on() {
+	if g == nil {
 		return
 	}
-	sum := sha256.Sum256([]byte(g.source + "\x00" + g.protocol + "\x00" + g.baseURL + "\x00" + g.key))
-	id := hex.EncodeToString(sum[:])
-	if l, ok := pool[id]; ok {
-		g.aiLearned = l
-	} else {
-		pool[id] = g.aiLearned
+	for _, l := range g.lines {
+		id := l.serviceID()
+		if s, ok := pool[id]; ok {
+			l.aiLearned = s
+		} else {
+			pool[id] = l.aiLearned
+		}
 	}
 }
 
@@ -279,7 +332,7 @@ func validRelayProtocol(p string) bool { return p == "anthropic" || p == "openai
 func relayBase(protocol, raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-		return "", errors.New("AI_RELAY_BASE_URL must be an http(s) address such as https://relay.example.com")
+		return "", errors.New("the relay's address must be an http(s) address such as https://relay.example.com")
 	}
 	u.RawQuery, u.Fragment = "", ""
 	p := strings.TrimRight(u.Path, "/")
@@ -296,67 +349,176 @@ func relayBase(protocol, raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-// endpointURL is where a question goes, to show on the settings page.
-func (g *modelGateway) endpointURL() string {
-	if !g.on() {
-		return ""
+// endpointURL is where a question goes, to show on the back office pages.
+func endpointURL(protocol, base string) string {
+	if protocol == "openai" {
+		return base + "/chat/completions"
 	}
-	if g.protocol == "openai" {
-		return g.baseURL + "/chat/completions"
-	}
-	return g.baseURL + "/v1/messages"
+	return base + "/v1/messages"
 }
 
+func (l *relayLine) endpointURL() string { return endpointURL(l.protocol, l.baseURL) }
+
 // host is the service's address without the path, for the usage records.
-func (g *modelGateway) host() string {
-	if u, err := url.Parse(g.baseURL); err == nil {
+func (l *relayLine) host() string {
+	if u, err := url.Parse(l.baseURL); err == nil {
 		return u.Host
 	}
 	return ""
 }
 
-func newModelGateway(cfg config.Config) (*modelGateway, error) {
-	g := &modelGateway{aiLearned: newAILearned(), http: &http.Client{}}
+// lineSpec is what a line is built from: a relay, one of its keys, and
+// what the pool knows of the key.
+type lineSpec struct {
+	RelayID, KeyID int64
+	RelayName      string
+	Hint           string
+	Kind           string // relay, anthropic
+	Protocol       string
+	BaseURL        string
+	Key            string
+	Tier, Weight   int
+	Ratio          float64
+	ModelsAll      bool
+	Models         []string
+	ModelMap       map[string]string
+	CanPDF         *bool
+	CanBatch       *bool
+	RPM, TPM       int
+	MaxInflight    int
+	DailyUSD       float64
+	RelayOn, KeyOn bool
+	// the pool's own record of the key, from ai_relay_keys
+	State                  string
+	StateReason            string
+	CoolUntil              *time.Time
+	CoolReason             string
+	LearnedRPM, LearnedTPM int
+}
+
+func newRelayLine(s lineSpec) (*relayLine, error) {
+	l := &relayLine{relayID: s.RelayID, keyID: s.KeyID, relayName: s.RelayName, hint: s.Hint, source: s.Kind,
+		protocol: s.Protocol, key: strings.TrimSpace(s.Key), http: &http.Client{}, tier: s.Tier, weight: s.Weight, ratio: s.Ratio,
+		modelsAll: s.ModelsAll, models: map[string]bool{}, modelMap: map[string]string{}, canPDF: s.CanPDF, canBatch: s.CanBatch,
+		rpm: s.RPM, tpm: s.TPM, maxInflight: s.MaxInflight, dailyUSD: s.DailyUSD, relayOn: s.RelayOn, keyOn: s.KeyOn,
+		aiLearned: newAILearned()}
+	if l.source == "" {
+		l.source = "relay"
+	}
+	if l.tier < 1 || l.tier > 3 {
+		l.tier = 1
+	}
+	if l.weight < 1 {
+		l.weight = 1
+	}
+	if l.ratio <= 0 {
+		l.ratio = 1
+	}
+	for _, m := range s.Models {
+		l.models[m] = true
+	}
+	for k, v := range s.ModelMap {
+		if k != "" && v != "" {
+			l.modelMap[k] = v
+		}
+	}
+	if l.source == "anthropic" {
+		l.protocol, l.baseURL = "anthropic", anthropicBaseURL
+	} else {
+		if l.protocol == "" {
+			l.protocol = "anthropic"
+		}
+		if !validRelayProtocol(l.protocol) {
+			return nil, errors.New("the relay's format must be anthropic or openai")
+		}
+		var err error
+		if l.baseURL, err = relayBase(l.protocol, s.BaseURL); err != nil {
+			return nil, err
+		}
+	}
+	if l.protocol == "anthropic" {
+		// Nothing from the server's environment (ANTHROPIC_BASE_URL and the
+		// like): the back office says where calls go.
+		opts := []option.RequestOption{option.WithoutEnvironmentDefaults(), option.WithBaseURL(l.baseURL + "/"),
+			option.WithMaxRetries(0)}
+		if l.key != "" {
+			opts = append(opts, option.WithAPIKey(l.key))
+			if l.source == "relay" {
+				// relays read the key from either header
+				opts = append(opts, option.WithHeader("x-api-key", l.key))
+			}
+		}
+		l.anth = anthropic.NewClient(opts...)
+	}
+	return l, nil
+}
+
+// envLineSpec is the line the server's environment sets up (AI_RELAY_* or
+// ANTHROPIC_API_KEY), used while the pool has no relay; ok is false when
+// it sets up none.
+func envLineSpec(cfg config.Config) (lineSpec, bool, error) {
+	s := lineSpec{Tier: 1, Weight: 100, Ratio: 1, ModelsAll: true, RelayOn: true, KeyOn: true}
 	base, key := strings.TrimSpace(cfg.AIRelayBaseURL), strings.TrimSpace(cfg.AIRelayAPIKey)
 	switch {
 	case base != "":
-		g.source, g.protocol = "relay", strings.ToLower(strings.TrimSpace(cfg.AIRelayProtocol))
-		if g.protocol == "" {
-			g.protocol = "anthropic"
+		s.Kind, s.Protocol, s.BaseURL, s.Key = "relay", strings.ToLower(strings.TrimSpace(cfg.AIRelayProtocol)), base, key
+		if s.Protocol == "" {
+			s.Protocol = "anthropic"
 		}
-		if !validRelayProtocol(g.protocol) {
-			return nil, errors.New("AI_RELAY_PROTOCOL must be anthropic or openai")
+		if !validRelayProtocol(s.Protocol) {
+			return s, false, errors.New("AI_RELAY_PROTOCOL must be anthropic or openai")
 		}
-		var err error
-		if g.baseURL, err = relayBase(g.protocol, base); err != nil {
-			return nil, err
+		if _, err := relayBase(s.Protocol, base); err != nil {
+			return s, false, errors.New("AI_RELAY_BASE_URL must be an http(s) address such as https://relay.example.com")
 		}
-		g.key = key
+		s.RelayName = "AI_RELAY_BASE_URL"
 	case key != "":
-		return nil, errors.New("AI_RELAY_API_KEY is set but AI_RELAY_BASE_URL is missing")
-	case cfg.AnthropicAPIKey != "":
-		g.source, g.protocol, g.baseURL, g.key = "anthropic", "anthropic", anthropicBaseURL, cfg.AnthropicAPIKey
+		return s, false, errors.New("AI_RELAY_API_KEY is set but AI_RELAY_BASE_URL is missing")
+	case strings.TrimSpace(cfg.AnthropicAPIKey) != "":
+		s.Kind, s.Protocol, s.Key, s.RelayName = "anthropic", "anthropic", strings.TrimSpace(cfg.AnthropicAPIKey), "ANTHROPIC_API_KEY"
 	default:
-		return g, nil
+		return s, false, nil
 	}
-	if g.protocol == "anthropic" {
-		// Nothing from the server's environment (ANTHROPIC_BASE_URL and the
-		// like): the back office says where calls go.
-		opts := []option.RequestOption{option.WithoutEnvironmentDefaults(), option.WithBaseURL(g.baseURL + "/"),
-			option.WithMaxRetries(0)}
-		if g.key != "" {
-			opts = append(opts, option.WithAPIKey(g.key))
-			if g.source == "relay" {
-				// relays read the key from either header
-				opts = append(opts, option.WithHeader("x-api-key", g.key))
-			}
-		}
-		g.anth = anthropic.NewClient(opts...)
-	}
-	return g, nil
+	s.Hint = keyHint(s.Key)
+	return s, true, nil
 }
 
-func (g *modelGateway) on() bool { return g != nil && g.source != "" }
+// keyHint is the part of a key that is shown: its last four characters.
+func keyHint(key string) string {
+	key = strings.TrimSpace(key)
+	if len(key) < 8 {
+		return ""
+	}
+	return key[len(key)-4:]
+}
+
+// serves says whether the line's relay offers a model.
+func (l *relayLine) serves(model string) bool { return l.modelsAll || l.models[model] }
+
+// sentName is the model's name as the relay knows it.
+func (l *relayLine) sentName(model string) string {
+	if v, ok := l.modelMap[model]; ok {
+		return v
+	}
+	return model
+}
+
+// on says the administrator has the line on.
+func (l *relayLine) on() bool { return l.relayOn && l.keyOn }
+
+// readsPDF says the line's service takes PDF files: only the Anthropic
+// format is sure to, unless a test found it does not.
+func (l *relayLine) readsPDF() bool {
+	return l.protocol == "anthropic" && (l.canPDF == nil || *l.canPDF)
+}
+
+// label names the line in a few characters: "A · …8a2f".
+func (l *relayLine) label() string {
+	if l.hint == "" {
+		return l.relayName
+	}
+	return l.relayName + " · …" + l.hint
+}
 
 // reqOpts is what a request asks the service for beyond the question.
 type reqOpts struct {
@@ -392,36 +554,36 @@ func (o reqOpts) dropped(first reqOpts) string {
 }
 
 // first is the fullest request this service may take.
-func (g *modelGateway) first(req aiRequest) reqOpts {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+func (l *relayLine) first(req aiRequest) reqOpts {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	o := reqOpts{maxTokens: req.MaxTokens}
 	if o.maxTokens <= 0 {
 		o.maxTokens = 4096
 	}
-	if g.maxOut > 0 && o.maxTokens > g.maxOut {
-		o.maxTokens = g.maxOut
+	if l.maxOut > 0 && o.maxTokens > l.maxOut {
+		o.maxTokens = l.maxOut
 	}
-	if g.protocol == "anthropic" {
-		o.fallback = req.Fallback && g.source == "anthropic" && !g.dropped["fallback"]
-		if req.Effort != "" && !g.dropped["effort"] {
+	if l.protocol == "anthropic" {
+		o.fallback = req.Fallback && l.source == "anthropic" && !l.dropped["fallback"]
+		if req.Effort != "" && !l.dropped["effort"] {
 			o.effort = req.Effort
 		}
-		o.cache = req.cached() && !g.dropped["cache"]
+		o.cache = req.cached() && !l.dropped["cache"]
 		if req.Schema != nil {
 			o.schema = "native"
-			if g.dropped["schema:native"] {
+			if l.dropped["schema:native"] {
 				o.schema = "prompt"
 			}
 		}
 		return o
 	}
-	o.streamUsage = !g.dropped["stream_usage"]
+	o.streamUsage = !l.dropped["stream_usage"]
 	if req.Schema != nil {
 		switch {
-		case !g.dropped["schema:json_schema"]:
+		case !l.dropped["schema:json_schema"]:
 			o.schema = "json_schema"
-		case !g.dropped["schema:json_object"]:
+		case !l.dropped["schema:json_object"]:
 			o.schema = "json_object"
 		default:
 			o.schema = "prompt"
@@ -433,9 +595,9 @@ func (g *modelGateway) first(req aiRequest) reqOpts {
 // degrade is the next request to try after the service refused this one as
 // malformed: leave out first what the error names, else the next thing in
 // order. keys say what was left out; ok is false when nothing is left.
-func (g *modelGateway) degrade(o reqOpts, msg string) (next reqOpts, keys []string, ok bool) {
+func (l *relayLine) degrade(o reqOpts, msg string) (next reqOpts, keys []string, ok bool) {
 	m := strings.ToLower(msg)
-	if g.protocol == "anthropic" {
+	if l.protocol == "anthropic" {
 		if strings.Contains(m, "output_config") && (o.effort != "" || o.schema == "native") {
 			// The service takes no output_config at all: later requests
 			// leave out both of its parts, whichever this one had.
@@ -502,55 +664,37 @@ func (g *modelGateway) degrade(o reqOpts, msg string) (next reqOpts, keys []stri
 	return o, nil, false
 }
 
-func (g *modelGateway) learn(keys []string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+func (l *relayLine) learn(keys []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, k := range keys {
 		if n, ok := strings.CutPrefix(k, "max_tokens:"); ok {
 			var v int
 			if _, err := fmt.Sscanf(n, "%d", &v); err == nil && v > 0 {
-				g.maxOut = v
+				l.maxOut = v
 			}
 			continue
 		}
-		g.dropped[k] = true
+		l.dropped[k] = true
 	}
 }
 
-// Call asks the model. Each request sent is written down.
-func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, error) {
-	if !g.on() {
-		return nil, &aiError{Code: "off", Msg: "no model service is set up"}
-	}
-	attempt := 0
-	for try := 0; ; try++ {
-		res, err := g.send(ctx, req, &attempt)
-		if err == nil {
-			return res, nil
-		}
-		ae := asAIError(err)
-		if !ae.Transient || try >= req.Retries || ctx.Err() != nil {
-			return nil, err
-		}
-		wait := g.backoff
-		if wait == 0 {
-			wait = aiRetryWait
-		}
-		if wait == 0 {
-			wait = time.Duration(2<<try) * time.Second
-		}
-		select {
-		case <-ctx.Done():
-			return nil, err
-		case <-time.After(wait):
-		}
-	}
+// callTrace is what every request of one call carries into its record.
+type callTrace struct {
+	group string // the call's number
+	route string // why this line
+	asked string // the model as the caller named it
 }
 
-// send makes the request, leaving out what the service turns down.
-func (g *modelGateway) send(ctx context.Context, req aiRequest, attempt *int) (*aiResult, error) {
-	first := g.first(req)
+// send makes the request on this line, leaving out what the service turns
+// down. Each request is written down with rec, except the last: its record
+// comes back unwritten, so that the pool can mark it before writing it.
+func (l *relayLine) send(ctx context.Context, req aiRequest, attempt *int, tr callTrace,
+	rec func(context.Context, *aiCallRecord) int64) (*aiResult, callMeta, *aiCallRecord, error) {
+	first := l.first(req)
 	o := first
+	sent := req
+	sent.Model = l.sentName(req.Model)
 	var learned []string
 	for {
 		*attempt++
@@ -558,25 +702,28 @@ func (g *modelGateway) send(ctx context.Context, req aiRequest, attempt *int) (*
 		var res *aiResult
 		var meta callMeta
 		var err error
-		if g.protocol == "openai" {
-			res, meta, err = g.openaiOnce(ctx, req, o)
+		if l.protocol == "openai" {
+			res, meta, err = l.openaiOnce(ctx, sent, o)
 		} else {
-			res, meta, err = g.anthropicOnce(ctx, req, o)
+			res, meta, err = l.anthropicOnce(ctx, sent, o)
 		}
-		g.record(ctx, req, o.dropped(first), *attempt, start, res, meta, err)
+		r := l.record(ctx, tr, o.dropped(first), *attempt, start, res, meta, err)
 		if err == nil {
 			if len(learned) > 0 {
-				g.learn(learned)
+				l.learn(learned)
 			}
-			return res, nil
+			return res, meta, r, nil
 		}
 		ae := asAIError(err)
 		if ae.Code != "bad_request" || *attempt >= 6 {
-			return nil, err
+			return nil, meta, r, err
 		}
-		next, keys, ok := g.degrade(o, ae.Msg)
+		next, keys, ok := l.degrade(o, ae.Msg)
 		if !ok {
-			return nil, err
+			return nil, meta, r, err
+		}
+		if rec != nil {
+			rec(ctx, r)
 		}
 		o, learned = next, append(learned, keys...)
 	}
@@ -586,6 +733,38 @@ func (g *modelGateway) send(ctx context.Context, req aiRequest, attempt *int) (*
 type callMeta struct {
 	status   int
 	upstream string // the request number in a response header
+	// what the response headers said of the key's limits (0: nothing)
+	limitReq, limitTok int
+	retryAfter         time.Duration
+}
+
+// readLimits takes the rate limit headers of Anthropic and of the OpenAI
+// format: the limits a minute, and how long to wait after a 429.
+func (m *callMeta) readLimits(h http.Header) {
+	num := func(keys ...string) int {
+		for _, k := range keys {
+			if v := strings.TrimSpace(h.Get(k)); v != "" {
+				if n, err := strconv.Atoi(v); err == nil && n > 0 {
+					return n
+				}
+			}
+		}
+		return 0
+	}
+	m.limitReq = num("anthropic-ratelimit-requests-limit", "x-ratelimit-limit-requests")
+	m.limitTok = num("anthropic-ratelimit-tokens-limit", "x-ratelimit-limit-tokens")
+	if m.limitTok == 0 {
+		if in, out := num("anthropic-ratelimit-input-tokens-limit"), num("anthropic-ratelimit-output-tokens-limit"); in > 0 {
+			m.limitTok = in + out
+		}
+	}
+	if v := strings.TrimSpace(h.Get("retry-after-ms")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			m.retryAfter = time.Duration(n) * time.Millisecond
+		}
+	} else if n := num("retry-after"); n > 0 {
+		m.retryAfter = time.Duration(n) * time.Second
+	}
 }
 
 func requestIDOf(h http.Header) string {

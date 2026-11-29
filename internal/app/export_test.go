@@ -62,6 +62,21 @@ func BatchEchoGot() map[string]string {
 // AICostOf is a call's price at the model's list price.
 func AICostOf(model string, in, out int64) (float64, bool) { return aiCost(model, in, out, 0, 0) }
 
+// SaveRawSetting saves a setting as an older version did, without the
+// checks of the keys page (the relay pool's move of the old settings).
+func (a *App) SaveRawSetting(ctx context.Context, key, value string) error {
+	sealed, err := a.sealSetting(key, value)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key, sealed)
+	return err
+}
+
+// MigrateRelaySettings runs the move of the old settings again.
+func (a *App) MigrateRelaySettings(ctx context.Context) error { return a.migrateRelaySettings(ctx) }
+
 // StoreTextOK counts one text the store is about to send (newstore.go).
 func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
 	return storeTextOK(ctx, a.DB, branchID)

@@ -69,7 +69,7 @@ func TestReplyJSON(t *testing.T) {
 }
 
 func TestDegrade(t *testing.T) {
-	g := &modelGateway{source: "relay", protocol: "openai", aiLearned: newAILearned()}
+	g := &relayLine{source: "relay", protocol: "openai", aiLearned: newAILearned()}
 	o := g.first(aiRequest{MaxTokens: 32000, Schema: map[string]any{"type": "object"}})
 	if o.schema != "json_schema" || !o.streamUsage || o.maxTokens != 32000 {
 		t.Fatalf("first: %+v", o)
@@ -95,7 +95,7 @@ func TestDegrade(t *testing.T) {
 		t.Fatalf("learned: %+v", o)
 	}
 
-	a := &modelGateway{source: "anthropic", protocol: "anthropic", aiLearned: newAILearned()}
+	a := &relayLine{source: "anthropic", protocol: "anthropic", aiLearned: newAILearned()}
 	o = a.first(aiRequest{MaxTokens: 100, Schema: map[string]any{}, Effort: "medium", Fallback: true})
 	if !o.fallback || o.effort != "medium" || o.schema != "native" {
 		t.Fatalf("anthropic first: %+v", o)
@@ -108,7 +108,7 @@ func TestDegrade(t *testing.T) {
 	if o.effort != "" || o.schema != "prompt" || len(keys) != 2 {
 		t.Fatalf("output_config: %+v %v", o, keys)
 	}
-	if r := (&modelGateway{source: "relay", protocol: "anthropic", aiLearned: newAILearned()}).first(aiRequest{Fallback: true}); r.fallback {
+	if r := (&relayLine{source: "relay", protocol: "anthropic", aiLearned: newAILearned()}).first(aiRequest{Fallback: true}); r.fallback {
 		t.Fatal("a relay is not asked for Anthropic's fallback")
 	}
 }
@@ -132,22 +132,22 @@ func TestShareLearned(t *testing.T) {
 	pool := map[string]*aiLearned{}
 	old := relay("sk-one")
 	shareLearned(pool, old)
-	// a gateway built for the same service before the old one learned
+	// a pool built for the same service before the old one learned
 	// anything, and put in place while its call was still running
 	same := relay("sk-one")
 	shareLearned(pool, same)
-	old.learn([]string{"effort", "schema:native", "max_tokens:8192"})
-	if !same.dropped["effort"] || !same.dropped["schema:native"] || same.maxOut != 8192 {
-		t.Fatalf("the same relay forgot: %v %d", same.dropped, same.maxOut)
+	old.lines[0].learn([]string{"effort", "schema:native", "max_tokens:8192"})
+	if l := same.lines[0]; !l.dropped["effort"] || !l.dropped["schema:native"] || l.maxOut != 8192 {
+		t.Fatalf("the same relay forgot: %v %d", l.dropped, l.maxOut)
 	}
 	other := relay("sk-two")
 	shareLearned(pool, other)
-	if len(other.dropped) != 0 || other.maxOut != 0 {
-		t.Fatalf("another key starts afresh: %v %d", other.dropped, other.maxOut)
+	if l := other.lines[0]; len(l.dropped) != 0 || l.maxOut != 0 {
+		t.Fatalf("another key starts afresh: %v %d", l.dropped, l.maxOut)
 	}
 	off, _ := newModelGateway(config.Config{})
 	shareLearned(pool, off)
-	if len(pool) != 2 {
+	if len(pool) != 2 || off.on() {
 		t.Fatalf("pool: %d", len(pool))
 	}
 }
