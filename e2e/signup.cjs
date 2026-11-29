@@ -228,6 +228,9 @@ await page.locator('button.card.ord').first().click()
 await tip.locator('p', { hasText: '接单' }).waitFor()
 await shot('su8-accept-tip', page)
 await page.click(tid('order-accept'))
+// the cancel button (the next tip's place) appears only once the accepted
+// order has been reloaded; pressing "next" before that ends the tips
+await page.locator(tid('cancel-order')).waitFor()
 await page.click(tid('guide-tip-next'))
 await tip.locator('p', { hasText: '取消' }).waitFor()
 page.once('dialog', dl => dl.accept('试单'))
