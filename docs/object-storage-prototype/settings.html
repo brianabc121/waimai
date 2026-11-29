@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对象存储和 CDN · 设置（原型）</title><link rel="stylesheet" href="../admin-prototype/admin.css"><link rel="stylesheet" href="extra.css"></head>
+<body><div class="shell"><nav class="side"></nav><div class="main"><div class="top"></div><div class="page">
+<div class="tabs"><span class="on">设置</span><span>文件和清理</span><span>搬迁旧文件</span></div>
+<div class="grid2" style="align-items:start">
+<div>
+<div class="card flush"><div class="head"><h2>存到哪里</h2><span class="tag ok">✓ 正在使用：对象存储</span></div>
+  <div class="form">
+    <label class="wide"><b>文件存放位置</b><select><option>对象存储（图片和视频由浏览器直接上传）</option><option>数据库（不需要任何设置，默认）</option></select>
+      <small>切换只影响以后上传的文件。以前的文件留在原处，照常能看，要搬请到“搬迁旧文件”。</small></label>
+    <label><b>服务商</b><select><option>Cloudflare R2</option><option>Amazon S3</option><option>阿里云 OSS</option><option>MinIO（自建）</option><option>其他 S3 兼容服务</option></select></label>
+    <label><b>Account ID</b><input value="8f3c21d0a7b94e6f9d2a5c1e7b604a13"><small>接口地址自动生成：https://8f3c…4a13.r2.cloudflarestorage.com</small></label>
+    <label><b>Access Key ID</b><input value="4b1e9a7c5d3f2a8e6c0b1d9f7a5e3c21"></label>
+    <label><b>Secret Access Key</b><input value="••••••••••••••••••••a91f"><small>已保存，加密存放，不会再显示。要换就直接填新的。</small></label>
+    <label><b>公开桶</b><input value="hippo-public"><small>商品图、店铺图、宣传物料、商城横幅</small></label>
+    <label><b>私有桶</b><input value="hippo-private"><small>聊天图片、送达照片、门口照片，以及刚上传还没检查的文件</small></label>
+  </div>
+</div>
+<div class="card flush" style="margin-top:16px"><div class="head"><h2>CDN</h2></div>
+  <div class="form">
+    <label class="wide"><b>公开文件的访问域名</b><input value="https://img.example.com"><small>在 Cloudflare 里把这个域名绑到公开桶。顾客看到的图片地址都以它开头。</small></label>
+    <label><b>浏览器直传</b><select><option>开启（失败时自动改走服务器）</option><option>关闭（全部经服务器转存）</option></select></label>
+    <label><b>上传链接有效期</b><select><option>图片 5 分钟，视频 15 分钟</option></select></label>
+  </div>
+  <div class="foot"><a class="btn primary">保存</a><a class="btn">测试连接</a><a class="btn">一键配置桶</a><span class="grow"></span><span class="small muted">admin 于 11-28 20:14 修改</span></div>
+</div>
+</div>
+<div>
+<div class="card flush"><div class="head"><h2>测试结果</h2><span class="small muted">刚刚 · 用时 2.1 秒</span></div>
+  <ul class="checks">
+    <li class="ok"><i>✓</i>能连上，密钥有效<span class="d">hippo-public、hippo-private</span></li>
+    <li class="ok"><i>✓</i>密钥只能访问这两个桶<span class="d">没有账号级权限</span></li>
+    <li class="ok"><i>✓</i>写入、读取、复制、删除一个测试文件<span class="d">tmp/selftest-…</span></li>
+    <li class="ok"><i>✓</i>上传链接限制了类型和大小<span class="d">超出大小的上传被拒绝</span></li>
+    <li class="ok"><i>✓</i>浏览器跨域规则（CORS）<span class="d">只允许 order.example.com</span></li>
+    <li class="ok"><i>✓</i>临时文件 1 天后自动删除<span class="d">生命周期规则 tmp/</span></li>
+    <li class="ok"><i>✓</i>回收站 30 天后自动删除<span class="d">生命周期规则 trash/</span></li>
+    <li class="ok"><i>✓</i>私有桶不能公开访问<span class="d">匿名读取返回 403</span></li>
+    <li class="ok"><i>✓</i>从 CDN 域名读到测试文件<span class="d">img.example.com · 缓存 1 年</span></li>
+    <li class="warn"><i>!</i>CDN 域名能列出文件目录<span class="d">建议关闭，点“一键配置桶”修复</span></li>
+  </ul>
+</div>
+<div class="card" style="margin-top:16px"><h2 style="margin-top:0">怎么申请</h2>
+  <ol class="small" style="margin:0;padding-left:18px;line-height:1.9">
+    <li>Cloudflare 后台 → R2 → 新建两个桶：一个公开用，一个私有用。</li>
+    <li>R2 → 管理 API 令牌 → 新建，权限选“对象读写”，范围只选这两个桶。</li>
+    <li>公开桶 → 设置 → 自定义域名，填 img.你的域名。</li>
+    <li>把上面几项填到左边，点“保存”，再点“一键配置桶”和“测试连接”。</li>
+  </ol>
+</div>
+</div>
+</div>
+</div></div></div><script src="shell.js"></script></body></html>
