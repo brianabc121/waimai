@@ -810,3 +810,12 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 骑手用安卓 App 的，要**重新打包并安装新版 App**（第 15.5 节）：新版才有麦克风权限，以及通话时切到导航也不断的“正在通话”通知。旧版 App 里发不了语音消息、打不了语音通话。
 - 顾客没有 App：顾客没开着网页时，来电只能靠浏览器推送提醒（第 14.3 节的 VAPID 密钥），点开通知后进入聊天页再回拨。iPhone 上把网页切到后台，通话会断。这些是网页本身的限制，真机测试清单见 `docs/RIDER_CHAT_DESIGN.md` 第 17 节。
 
+
+## 23. 链接预览（在 WhatsApp、LINE、Telegram 里粘贴店铺链接）
+
+方案见 `docs/CARD_MESSAGE_DESIGN.md` 第 7.3、13.5 节。店铺页（`/mall/s/店铺`、`/s/店铺`、店铺专属页面的 `/`）、优惠活动页（`…/offers`）和商品链接（`?item=商品号`）粘贴到聊天软件里时，显示店名、封面图、配送/自取和评分；商品链接显示商品名、价格和商品图。**不用另外开通**，更新后就有：
+
+- 用 Docker 部署时，`web` 容器的 nginx 认出这些聊天软件的抓取程序（看 User-Agent），只把它们转给 `/api/v1/link-preview` 拿一页只有标签的小页面；普通顾客打开还是原来的页面。
+- 不用 Docker、由 Go 直接出页面时（第 12 节），Go 把标签写进页面里，效果一样。
+- 检查：`curl -A WhatsApp https://order.example.com/mall/s/店铺` 能看到 `og:title` 和 `og:image`。
+- 聊天软件会缓存预览：改了店名或封面后，已经发过的链接可能还显示旧的，新发的链接会更新（WhatsApp、Telegram 大约几小时到一天）。

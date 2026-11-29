@@ -5655,5 +5655,8 @@
  "ch.err_CARD_PROMO_DAY": "Este cliente ya recibió suficientes ofertas de tiendas hoy. Prueba mañana.",
  "ch.err_CARD_PROMO_OPTOUT": "Este cliente no recibe tus ofertas. Espera a que te escriba, o envía una tarjeta de pedido o de la tienda.",
  "rp.p.card.send": "Envío dirigido",
- "rp.d.card.send": "Enviar tarjetas de oferta a clientes elegidos por condiciones, pausar o detener un envío"
+ "rp.d.card.send": "Enviar tarjetas de oferta a clientes elegidos por condiciones, pausar o detener un envío",
+ "cm.kind_pcoupon": "[Cupón de la plataforma]",
+ "cm.in_account": "Añadido a tu cuenta",
+ "cm.pc_where": "Válido en tiendas de {where}"
 }

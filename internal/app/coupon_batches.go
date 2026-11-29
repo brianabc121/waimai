@@ -566,6 +566,9 @@ type IssueInput struct {
 	// All gives one to every customer; otherwise Phones lists who gets one.
 	All    bool     `json:"all"`
 	Phones []string `json:"phones"`
+	// customers: the customer the platform's support gives one to
+	// (GivePlatformCoupon); not part of the page's request
+	customers []int64
 }
 
 type IssueResult struct {
@@ -577,7 +580,7 @@ type IssueResult struct {
 // IssuePlatform hands out a manual platform batch.
 func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in IssueInput) (*IssueResult, error) {
 	res := &IssueResult{NotFound: []string{}}
-	if !in.All && len(in.Phones) == 0 {
+	if !in.All && len(in.Phones) == 0 && len(in.customers) == 0 {
 		return nil, ErrValidation("give a list of phone numbers, or choose everyone")
 	}
 	if len(in.Phones) > 5000 {
@@ -618,6 +621,18 @@ func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in 
 				ids = append(ids, x)
 			}
 			rows.Close()
+		} else if len(in.customers) > 0 {
+			for _, cid := range in.customers {
+				var ok bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id=$1)`, cid).Scan(&ok); err != nil {
+					return err
+				}
+				if !ok {
+					res.NotFound = append(res.NotFound, strconv.FormatInt(cid, 10))
+					continue
+				}
+				ids = append(ids, cid)
+			}
 		} else {
 			seen := map[string]bool{}
 			for _, p := range in.Phones {
@@ -653,8 +668,11 @@ func (a *App) IssuePlatform(ctx context.Context, actor AdminActor, id int64, in 
 				return err
 			}
 		}
-		return adminAudit(ctx, tx, actor, "coupon.platform_issued", "coupon_batch", id,
-			map[string]any{"all": in.All, "given": res.Given, "skipped": res.Skipped})
+		meta := map[string]any{"all": in.All, "given": res.Given, "skipped": res.Skipped}
+		if len(in.customers) > 0 {
+			meta["support"], meta["customers"] = true, in.customers // given from the platform's support (a card)
+		}
+		return adminAudit(ctx, tx, actor, "coupon.platform_issued", "coupon_batch", id, meta)
 	})
 	return res, err
 }

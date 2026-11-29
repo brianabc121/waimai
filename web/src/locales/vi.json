@@ -5655,5 +5655,8 @@
  "ch.err_CARD_PROMO_DAY": "Hôm nay khách này đã nhận đủ ưu đãi từ các quán. Hãy thử vào ngày mai.",
  "ch.err_CARD_PROMO_OPTOUT": "Khách này không nhận ưu đãi của quán. Hãy chờ khách nhắn trước, hoặc gửi thẻ đơn hàng hay thẻ quán.",
  "rp.p.card.send": "Gửi theo điều kiện",
- "rp.d.card.send": "Gửi thẻ ưu đãi cho khách chọn theo điều kiện, tạm dừng hoặc dừng việc gửi"
+ "rp.d.card.send": "Gửi thẻ ưu đãi cho khách chọn theo điều kiện, tạm dừng hoặc dừng việc gửi",
+ "cm.kind_pcoupon": "[Phiếu nền tảng]",
+ "cm.in_account": "Đã thêm vào tài khoản của bạn",
+ "cm.pc_where": "Dùng tại các cửa hàng ở {where}"
 }

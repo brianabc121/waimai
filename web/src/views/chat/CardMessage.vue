@@ -74,6 +74,18 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
           <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go">{{ t('cm.order') }}</span>
         </button>
 
+        <!-- a platform coupon the platform's support put into the customer's account (§7.4) -->
+        <div v-else-if="v.k === 'pcoupon'" class="cm-card cm-coupon" :class="{ off: v.state !== 'ok' }" data-testid="card-pcoupon" :data-state="v.state">
+          <span class="amt"><b>{{ money(v.value ?? 0, v.currency) }}</b><small>{{ (v.threshold ?? 0) > 0 ? t('cm.min', { min: money(v.threshold ?? 0, v.currency) }) : t('cm.no_min') }}</small></span>
+          <span class="body">
+            <b>{{ v.name || couponWords(v) }}</b>
+            <small v-if="v.where">{{ t('cm.pc_where', { where: v.where }) }}</small>
+            <small>{{ v.expires_at ? t('cm.expires', { d: day(v.expires_at) }) : v.valid_days ? t('cm.valid_days', { n: v.valid_days }) : '' }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
+            <small class="sub" data-testid="card-pcoupon-in">{{ t('cm.platform') }} · {{ viewer === 'customer' ? t('cm.in_account') : t('cm.in_their_account') }}</small>
+            <button v-if="viewer === 'customer' && v.state === 'ok'" type="button" class="btn small go inl" data-testid="card-pcoupon-look" @click="go(v)">{{ t('cm.look') }}</button>
+          </span>
+        </div>
+
         <!-- a coupon to claim, and a customer's own coupon -->
         <div v-else-if="v.k === 'coupon' || v.k === 'mycoupon'" class="cm-card cm-coupon" :class="{ off: v.state !== 'ok' && !(v.k === 'coupon' && v.claimed) }" data-testid="card-coupon" :data-state="v.state" :data-claimed="v.claimed || null">
           <span class="amt"><b>{{ money(v.value ?? 0, v.currency) }}</b><small>{{ (v.threshold ?? 0) > 0 ? t('cm.min', { min: money(v.threshold ?? 0, v.currency) }) : t('cm.no_min') }}</small></span>
@@ -170,6 +182,7 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 .cm-coupon .amt small { color: #fde5c4; text-align: center; }
 .cm-coupon .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; }
 .cm-coupon .go { position: absolute; inset-inline-end: 10px; bottom: 10px; margin: 0; }
+.cm-coupon .go.inl { position: static; margin-top: 6px; align-self: flex-start; }
 .cm-coupon .st2 { position: absolute; inset-inline-end: 10px; bottom: 10px; color: #a08672; font-size: 12px; }
 .cm-coupon .stamp { position: absolute; inset-inline-end: 8px; top: 6px; padding: 0 6px; border: 1.5px solid #a02c20; border-radius: 4px; color: #a02c20; font-size: 11px; font-style: normal; transform: rotate(-8deg); }
 .cm-tier { align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid #d9b46a; background: #fffdf7; }

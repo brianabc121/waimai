@@ -187,6 +187,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 22 | 买赠（买商品送商品）：赠品 0 元、不计入满减门槛、不分摊优惠；买几件送几件；赠品卖完或下架照常下单不送；加单带赠品；退买的商品赠品跟着退；手动退赠品金额不变；按商品退款不退赠品；堂食、代客下单一样；限购只算买的不算送的 | 样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder` |
 | 23 | 班次报表：跨班收款（一个班下单、下一个班付款）、跨午夜、班次日开始前的单算前一天、拒单、现金退款按退的时间归班；各班相加 = 全天；班次从 00:00 开始时全天 = 对账页；按品牌看不显示钱箱；储值充值、撤销、用储值付款 | 样例 S22；`TestPricingSampleS22_ShiftReport`、`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` |
 | 24 | 预付单多收：预付单退货后变小，多收的钱在订单页、核款页提示，顾客取走前不能记“已退”，取走后可分几次退、同一次按两次只记一次、超过还要退的不行；对账营业额按应付，多收、已退另列，钱箱算现金那部分；取消、拒单的预付单不算营业额，预付的全部要退；没预付的单没有多收 | 样例 S27、S28；`TestPricingSampleS27_PrepaidVoidGivesBack`、`TestPricingSampleS28_PrepaidCancelledGivesAllBack`、`TestOverpaidOnlyForOrdersPaidInAdvance`、`TestOverpaidRefundOverHTTP`、`TestBalanceSamplePrepaidCancelledBalanceBack` |
+| 25 | 卡片消息（docs/CARD_MESSAGE_DESIGN.md 第 10 节）：卡片只展示不计价。聊天里领券卡领到的券和店铺页领的是同一张券（`ClaimCoupon`），同一购物车下单金额逐项一样；平台客服发平台券卡就是“手工发”（`IssuePlatform`）换了入口，先放进顾客账户再发卡片，预算、每人一张不变，和按手机号手工发的券同一单金额逐项一样，平台出资一样 | 样例 S3（平台券在税后）；`TestCardCouponSameMoney`、`TestPlatformCouponCard` |
 
 ---
 

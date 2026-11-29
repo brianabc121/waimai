@@ -679,6 +679,10 @@ func (s *Server) static(r *gin.Engine) {
 			return
 		}
 		c.Header("Cache-Control", "no-cache")
+		if page, ok := s.indexWithPreview(c, dir); ok {
+			c.Data(http.StatusOK, "text/html; charset=utf-8", page)
+			return
+		}
 		c.File(filepath.Join(dir, "index.html"))
 	})
 }

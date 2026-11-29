@@ -17,6 +17,7 @@ import { fmtDate, fmtDateTime } from './util'
 import { monitor } from './monitor'
 import '../../brands'
 import { latest } from '../../retry'
+import './cardAdmin'
 
 extend({
   'as.search': ['搜索顾客、门店、商户、手机号、消息内容', 'Search customer, store, merchant, phone or message text'],

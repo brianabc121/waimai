@@ -5655,5 +5655,8 @@
  "ch.err_CARD_PROMO_DAY": "Ce client a reçu assez d’offres d’établissements aujourd’hui. Réessayez demain.",
  "ch.err_CARD_PROMO_OPTOUT": "Ce client ne reçoit plus vos offres. Attendez qu’il écrive, ou envoyez une carte de commande ou de l’établissement.",
  "rp.p.card.send": "Envoi ciblé",
- "rp.d.card.send": "Envoyer des cartes d’offre aux clients choisis par critères, suspendre ou arrêter un envoi"
+ "rp.d.card.send": "Envoyer des cartes d’offre aux clients choisis par critères, suspendre ou arrêter un envoi",
+ "cm.kind_pcoupon": "[Coupon plateforme]",
+ "cm.in_account": "Ajouté à votre compte",
+ "cm.pc_where": "Valable dans les boutiques de {where}"
 }
