@@ -21,6 +21,9 @@ func TestAIRelayPoolOverHTTP(t *testing.T) {
 		_, _ = a.DB.Exec(ctx, `UPDATE ai_relays SET deleted_at = now() WHERE deleted_at IS NULL`)
 		_, _ = a.DB.Exec(ctx, `DELETE FROM platform_settings WHERE key LIKE 'AI\_%'`)
 		_ = a.ReloadSettings(ctx)
+		// the shared test App was not built from a configuration: maps stay on
+		// for the tests after this one (TestMapZonesOverHTTP)
+		a.MapsOff, a.Router, a.Push = false, nil, nil
 	}
 	clear()
 	t.Cleanup(clear)
