@@ -38,9 +38,17 @@ type Config struct {
 	TranslateProvider  string
 	AnthropicAPIKey    string
 	GoogleTranslateKey string
+	// The token relay every model call goes through when it is set
+	// (docs/AI_USAGE_DESIGN.md). AIRelayProtocol is anthropic (the Messages
+	// API, the default) or openai (Chat Completions). Without a relay,
+	// AnthropicAPIKey reaches Anthropic itself.
+	AIRelayProtocol string
+	AIRelayBaseURL  string
+	AIRelayAPIKey   string
 	// Reading goods off pictures of a price list (docs/MENU_IMAGE_IMPORT_DESIGN.md
-	// §6). MenuVisionModel is claude-opus-5-5 (the default when an Anthropic
-	// key is set), claude-sonnet-5-5, claude-haiku-5-5, off, or stub (tests).
+	// §6). MenuVisionModel is the model's name (claude-opus-5-5, the default
+	// when a model service is set up, or any name the relay knows), off, or
+	// stub (tests).
 	// MenuVisionDailyLimit is how many pictures one store may have read in 24
 	// hours (60 when empty). GoogleVisionKey, when set, has every price
 	// checked against a second, plain text reading of the picture.
@@ -141,6 +149,9 @@ func Load() Config {
 		TranslateProvider:    env("TRANSLATE_PROVIDER", ""),
 		AnthropicAPIKey:      env("ANTHROPIC_API_KEY", ""),
 		GoogleTranslateKey:   env("GOOGLE_TRANSLATE_API_KEY", ""),
+		AIRelayProtocol:      env("AI_RELAY_PROTOCOL", ""),
+		AIRelayBaseURL:       env("AI_RELAY_BASE_URL", ""),
+		AIRelayAPIKey:        env("AI_RELAY_API_KEY", ""),
 		MenuVisionModel:      env("MENU_VISION_MODEL", ""),
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),

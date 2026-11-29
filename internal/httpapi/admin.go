@@ -103,6 +103,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	s.imageImportRoutes(admin, true)
 	admin.GET("/vision/usage", s.adminVisionUsage)
 	admin.POST("/vision/test", s.adminVisionTest)
+	s.aiUsageRoutes(admin)
 
 	admin.GET("/overview", s.adminOverview)
 	admin.GET("/metrics/api", s.adminAPIMetrics)

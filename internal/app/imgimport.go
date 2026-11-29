@@ -109,8 +109,9 @@ type VisionStatus struct {
 
 // ImageImportStatus is the store's allowance for picture imports.
 func (a *App) ImageImportStatus(ctx context.Context, branchID int64) (*VisionStatus, error) {
-	s := &VisionStatus{Enabled: a.menuReader() != nil, Limit: a.visionDailyLimit(), MaxImages: imageImportMaxImages,
-		MaxEdge: imageImportMaxEdge, PDF: true}
+	r := a.menuReader()
+	s := &VisionStatus{Enabled: r != nil, Limit: a.visionDailyLimit(), MaxImages: imageImportMaxImages,
+		MaxEdge: imageImportMaxEdge, PDF: readsPDF(r)}
 	err := a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_import_images
 		WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&s.Used)
 	return s, err
@@ -122,8 +123,10 @@ func (a *App) CreateImageImport(ctx context.Context, branchID int64, actor Actor
 		return 0, Err(http.StatusServiceUnavailable, "VISION_OFF", "reading pictures is not set up")
 	}
 	var id int64
+	// An administrator's import is shown as the platform's; who it was is
+	// kept for the usage page.
 	var uploader *int64
-	if actor.ID != 0 && actor.Type == "staff" {
+	if actor.ID != 0 && (actor.Type == "staff" || actor.Type == "admin") {
 		uploader = &actor.ID
 	}
 	name := ""
@@ -131,7 +134,7 @@ func (a *App) CreateImageImport(ctx context.Context, branchID int64, actor Actor
 		name = "platform"
 	}
 	err := a.DB.QueryRow(ctx, `INSERT INTO menu_imports (branch_id, uploaded_by, filename, status, kind, uploader)
-		SELECT b.id, $2, '', 'parsed', 'image', COALESCE((SELECT display_name FROM users WHERE id = $2), $3)
+		SELECT b.id, $2, '', 'parsed', 'image', CASE WHEN $3 <> '' THEN $3 ELSE COALESCE((SELECT display_name FROM users WHERE id = $2), '') END
 		FROM branches b WHERE b.id = $1 AND b.deleted_at IS NULL RETURNING id`, branchID, uploader, name).Scan(&id)
 	if isNoRows(err) {
 		return 0, ErrNotFound
@@ -177,6 +180,9 @@ func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, file
 	mediaType, w, h, err := sniffImage(content)
 	if err != nil {
 		return nil, err
+	}
+	if mediaType == "application/pdf" && !readsPDF(a.menuReader()) {
+		return nil, ErrValidation("the model service in use takes JPEG and PNG pictures only, no PDF")
 	}
 	if w > imageImportMaxEdge || h > imageImportMaxEdge {
 		return nil, ErrValidation(fmt.Sprintf("the picture must be at most %d pixels on its long side", imageImportMaxEdge))
@@ -257,13 +263,17 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 	var importID, branchID int64
 	var sum string
 	var cached bool
+	var uploadedBy *int64
+	var uploader, uploaderName string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, importStatus string
 		err := tx.QueryRow(ctx, `SELECT g.import_id, g.branch_id, g.status, g.content, g.media_type, g.filename, g.sha256, g.cached,
-				m.status, b.currency, b.menu_lang
+				m.status, b.currency, b.menu_lang, m.uploaded_by, m.uploader, COALESCE(u.display_name, '')
 			FROM menu_import_images g JOIN menu_imports m ON m.id = g.import_id JOIN branches b ON b.id = g.branch_id
+			LEFT JOIN users u ON u.id = m.uploaded_by
 			WHERE g.id=$1 FOR UPDATE OF g`, imageID).
-			Scan(&importID, &branchID, &status, &in.Image, &in.MediaType, &in.Filename, &sum, &cached, &importStatus, &in.Currency, &in.Lang)
+			Scan(&importID, &branchID, &status, &in.Image, &in.MediaType, &in.Filename, &sum, &cached, &importStatus, &in.Currency, &in.Lang,
+				&uploadedBy, &uploader, &uploaderName)
 		if isNoRows(err) {
 			importID = 0
 			return nil
@@ -314,8 +324,20 @@ func (a *App) readImportImage(ctx context.Context, imageID int64) error {
 			failed = "off"
 		} else {
 			cached = false
+			// the tokens are put down against the store, the import and who uploaded it
+			use := AIUse{Feature: "menu_image_read", BranchID: branchID, ActorKind: "staff", ActorName: uploaderName,
+				RefKind: "menu_import", RefID: importID, RefItemID: imageID, Detail: in.Filename}
+			if uploadedBy != nil {
+				use.ActorID = *uploadedBy
+			} else {
+				use.ActorKind = "system"
+			}
+			if uploader == "platform" {
+				use.ActorKind = "admin"
+			}
+			uctx := withAIUse(ctx, use)
 			for try := 1; ; try++ {
-				rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+				rctx, cancel := context.WithTimeout(withAITry(uctx, try), 5*time.Minute)
 				res, err = reader.Read(rctx, in)
 				cancel()
 				if err == nil {

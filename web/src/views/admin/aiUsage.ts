@@ -1,0 +1,109 @@
+// Texts and small helpers of the token usage page (docs/AI_USAGE_DESIGN.md), [zh, en].
+import { extend, has, t } from '../../i18n'
+
+extend({
+  'ai.intro': ['每次调用大模型（经过中转站或 Anthropic 直连）都记一行：哪家商户、哪个门店、谁操作、做什么用、用了多少 token。重试和失败也各记一行。费用按 Anthropic 官方价估算，实际扣费以中转站账单为准。', 'Every request to a model (through the relay or Anthropic itself) is one row: which merchant and store, who, what for, and how many tokens. Resends and failures are rows of their own. Costs are estimates at Anthropic’s list prices; the relay bills by its own.'],
+  'ai.service_relay': ['现在走中转站 {h}（{p}）', 'Now through the relay {h} ({p})'], 'ai.service_anthropic': ['现在 Anthropic 直连', 'Now Anthropic directly'],
+  'ai.service_off': ['现在没有接入模型服务', 'No model service is set up'], 'ai.service_set': ['去设置 →', 'Settings →'],
+  'ai.range.today': ['今天', 'Today'], 'ai.range.7d': ['近 7 天', '7 days'], 'ai.range.30d': ['近 30 天', '30 days'], 'ai.range.month': ['本月', 'This month'], 'ai.range.custom': ['自定义', 'Custom'],
+  'ai.all_merchants': ['全部商户', 'All merchants'], 'ai.platform': ['平台自己', 'The platform'], 'ai.all_stores': ['全部门店', 'All stores'],
+  'ai.all_features': ['全部用途', 'Any use'], 'ai.all_models': ['全部模型', 'Any model'], 'ai.all_status': ['全部状态', 'Any status'],
+  'ai.export': ['导出明细（CSV）', 'Export (CSV)'], 'ai.reset': ['清除筛选', 'Clear filters'],
+  'ai.k.calls': ['调用次数', 'Calls'], 'ai.k.failed': ['失败 {n} 次', '{n} failed'], 'ai.k.tokens': ['合计 token', 'Tokens'],
+  'ai.k.io': ['输入 {i} · 输出 {o}', '{i} in · {o} out'], 'ai.k.cache': ['缓存 token', 'Cache tokens'], 'ai.k.cache_rw': ['读 {r} · 写 {w}', '{r} read · {w} written'],
+  'ai.k.cost': ['估算费用（美元）', 'Estimated cost (USD)'], 'ai.k.unpriced': ['{n} 次的模型没有官方价，没算进去', '{n} calls of models without a list price are not counted'],
+  'ai.k.last': ['最近一次', 'Last call'], 'ai.k.none': ['还没有', 'None yet'],
+  'ai.chart': ['每天的 token', 'Tokens per day'], 'ai.chart_in': ['输入（含缓存）', 'Input (with cache)'], 'ai.chart_out': ['输出', 'Output'],
+  'ai.by_merchant': ['按商户', 'By merchant'], 'ai.by_store': ['按门店', 'By store'], 'ai.by_feature': ['按用途', 'By use'], 'ai.by_model': ['按模型', 'By model'],
+  'ai.by_hint': ['点一行只看它', 'Click a row to see only it'],
+  'ai.c.merchant': ['商户', 'Merchant'], 'ai.c.store': ['门店', 'Store'], 'ai.c.stores': ['门店数', 'Stores'], 'ai.c.feature': ['用途', 'Use'], 'ai.c.model': ['模型', 'Model'],
+  'ai.c.calls': ['调用', 'Calls'], 'ai.c.failed': ['失败', 'Failed'], 'ai.c.input': ['输入', 'Input'], 'ai.c.output': ['输出', 'Output'], 'ai.c.cache': ['缓存', 'Cache'],
+  'ai.c.tokens': ['合计', 'Total'], 'ai.c.cost': ['估算费用', 'Est. cost'], 'ai.c.last': ['最近', 'Last'], 'ai.c.time': ['时间', 'Time'], 'ai.c.who': ['操作人', 'By'],
+  'ai.c.ref': ['关联', 'Linked to'], 'ai.c.millis': ['用时', 'Took'], 'ai.c.status': ['状态', 'Status'],
+  'ai.calls': ['调用明细', 'Calls'], 'ai.calls_hint': ['点一行看溯源：同一任务的所有调用、原图和导入结果', 'Click a row to trace it: every call of the same task, the pictures and the import'],
+  'ai.ok': ['成功', 'OK'], 'ai.failed': ['失败', 'Failed'], 'ai.no_calls': ['这段时间没有调用', 'No calls in this period'],
+  'ai.f.menu_image_read': ['图片识别导入', 'Import from pictures'], 'ai.f.vision_test': ['识别测试', 'Picture test'], 'ai.f.relay_test': ['连接测试', 'Connection test'],
+  'ai.f.translate_menu': ['商品目录翻译', 'Catalog translation'], 'ai.f.translate_platform': ['商城文案翻译', 'Mall text translation'], 'ai.f.translate_ui': ['界面文字翻译', 'Interface translation'],
+  'ai.f.chat_assistant': ['店铺消息助手', 'Store message assistant'], 'ai.f.support_assistant': ['平台客服助手', 'Support assistant'], 'ai.f.other': ['其他', 'Other'],
+  'ai.a.staff': ['门店员工', 'Store staff'], 'ai.a.admin': ['平台管理员', 'Administrator'], 'ai.a.system': ['系统', 'System'],
+  'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
+  'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
+  'ai.step.top': ['上半张', 'top half'], 'ai.step.bottom': ['下半张', 'bottom half'],
+  'ai.try': ['第 {n} 次识别', 'try {n}'], 'ai.attempt': ['第 {n} 次请求', 'request {n}'],
+  'ai.stop.max_tokens': ['回复被截断（输出到上限）', 'Cut off at the output limit'], 'ai.stop.refusal': ['模型拒绝回答', 'The model declined'],
+  'ai.d.title': ['调用 #{id}', 'Call #{id}'], 'ai.d.close': ['关闭', 'Close'],
+  'ai.d.when': ['开始 / 结束', 'Started / answered'], 'ai.d.for': ['为谁', 'For'], 'ai.d.use': ['用途', 'Use'], 'ai.d.service': ['服务', 'Service'],
+  'ai.d.model': ['模型（要的 → 实际回复的）', 'Model (asked → answered)'], 'ai.d.tokens': ['Token', 'Tokens'], 'ai.d.ids': ['回复编号 / 请求号', 'Response / request id'],
+  'ai.d.ids_hint': ['拿请求号去中转站后台查同一条记录', 'Look the request id up in the relay’s console'],
+  'ai.d.degraded': ['降级', 'Left out'], 'ai.d.degraded_hint': ['服务不接受完整请求时去掉的部分', 'What the service turned down and this request left out'],
+  'ai.d.error': ['错误', 'Error'], 'ai.d.usage_unknown': ['服务没有返回用量，按 0 记', 'The service did not say; counted as 0'],
+  'ai.d.trace': ['溯源', 'Trace'], 'ai.d.import': ['图片导入 #{id}', 'Picture import #{id}'],
+  'ai.d.import_line': ['{who} 在 {at} 上传 · 状态 {st}', 'Uploaded by {who} at {at} · {st}'],
+  'ai.d.import_done': ['新增 {c} 个、更新 {u} 个商品', '{c} created, {u} updated'],
+  'ai.d.import_applied': ['已导入 {at}', 'Applied {at}'], 'ai.d.import_undone': ['已撤销 {at}', 'Undone {at}'],
+  'ai.d.pictures': ['这次导入的图片', 'Pictures of this import'], 'ai.d.picture_items': ['认出 {n} 行', '{n} rows'], 'ai.d.cached': ['同图复用', 'Reused'],
+  'ai.d.nth': ['第 {n} 张', 'Picture {n}'], 'ai.d.cache_rw': ['缓存读 {r} · 缓存写 {w}', 'cache read {r} · written {w}'],
+  'ai.d.show': ['看图', 'Show'], 'ai.d.gone': ['原图已清理', 'Picture removed'], 'ai.d.this': ['本条', 'this call'],
+  'ai.d.open_items': ['打开这家门店的商品管理 →', 'Open this store’s items →'],
+  'ai.d.related': ['同一任务的全部调用（{n} 次）', 'Every call of the same task ({n})'], 'ai.d.related_sum': ['合计 {t} token · {c}', '{t} tokens in all · {c}'],
+  'ai.d.only_this': ['只看这个任务的调用', 'Only this task’s calls'],
+  'ai.st.pending': ['识别中', 'Reading'], 'ai.st.parsed': ['待确认', 'To review'], 'ai.st.reading': ['识别中', 'Reading'], 'ai.st.applied': ['已导入', 'Applied'], 'ai.st.cancelled': ['已取消', 'Cancelled'], 'ai.st.undone': ['已撤销', 'Undone'],
+  'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
+})
+
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'other']
+
+// a name for a code the page knows, else the code itself
+export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
+export const featureName = (f: string) => label('ai.f.', f)
+
+export interface AICall {
+  id: number; started_at: string; created_at: string; feature: string
+  merchant_id: number | null; merchant_name: string; branch_id: number | null; branch_name: string; brand_id: number | null
+  actor_kind: string; actor_id: number | null; actor_name: string
+  ref_kind: string; ref_id: number | null; ref_item_id: number | null; detail: string; step: string; try: number; attempt: number
+  source: string; protocol: string; endpoint: string; model: string; served_model: string; response_id: string; request_id: string
+  input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; tokens: number; usage_known: boolean
+  cost_usd: number | null; millis: number; status: 'ok' | 'failed'; stop_reason: string; http_status: number; error_code: string; error: string; degraded: string
+}
+export interface Totals {
+  calls: number; failed: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number
+  tokens: number; cost_usd: number; unpriced: number; last_at?: string
+}
+export interface Group extends Totals { key: string; id?: number; name: string; stores?: number }
+export interface Summary {
+  totals: Totals; merchants: Group[]; stores: Group[]; features: Group[]; models: Group[]
+  days: { day: string; calls: number; input_tokens: number; output_tokens: number; tokens: number; cost_usd: number }[]
+  service: { source: string; protocol: string; endpoint: string }
+}
+export interface ImportTrace {
+  id: number; branch_id: number; status: string; created_at: string; applied_at: string | null; undone_at: string | null
+  uploader: string; created_count: number; updated_count: number
+  images: { id: number; seq: number; filename: string; status: string; error: string; item_count: number; cached: boolean; has_content: boolean }[]
+}
+export interface CallDetail { call: AICall; related: AICall[]; related_totals?: Totals; import?: ImportTrace }
+
+// what a call was for, in one line: "图片导入 #12 · 图片 #34 · 上半张"
+export function refText(c: AICall): string {
+  const out: string[] = []
+  if (c.ref_kind === 'menu_import' && c.ref_id) {
+    out.push(t('ai.r.menu_import', { id: c.ref_id }))
+    if (c.ref_item_id) out.push(t('ai.r.picture', { id: c.ref_item_id }))
+  } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
+  if (c.step) out.push(label('ai.step.', c.step))
+  return out.join(' · ')
+}
+
+// where in the back office the record a call belongs to is
+export function refLink(c: AICall): string {
+  if (c.ref_kind === 'menu_import' && c.branch_id) return `/admin/items?merchant_id=${c.merchant_id ?? ''}&branch_id=${c.branch_id}`
+  return ''
+}
+
+export const usd = (n: number | null | undefined) => (n == null ? '—' : '$' + (n === 0 ? '0' : n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2)))
+export function tokens(n: number): string {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B'
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + 'M'
+  if (n >= 1e4) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'K'
+  return Math.round(n).toLocaleString('en-US')
+}

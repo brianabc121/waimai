@@ -171,6 +171,7 @@ func (a *App) FillUITexts(ctx context.Context, actor AdminActor, lang string, sr
 		todo = append(todo, s)
 	}
 	if len(todo) > 0 {
+		ctx := withAIUse(ctx, AIUse{Feature: "translate_ui", ActorKind: "admin", ActorID: actor.ID, ActorName: a.adminName(ctx, actor.ID)})
 		tr := a.translator()
 		if tr == nil {
 			return nil, ErrValidation("no translation service is set up (keys page)")
@@ -181,7 +182,7 @@ func (a *App) FillUITexts(ctx context.Context, actor AdminActor, lang string, sr
 			for i, s := range part {
 				texts[i] = s.En
 			}
-			res, err := translateUI(ctx, tr, lang, texts)
+			res, err := translateUI(withAIDetail(ctx, fmt.Sprintf("en→%s · %d", lang, len(texts))), tr, lang, texts)
 			if err != nil {
 				return nil, err
 			}
@@ -204,7 +205,7 @@ func (a *App) FillUITexts(ctx context.Context, actor AdminActor, lang string, sr
 
 // translateUI uses the interface prompt where the service takes one.
 func translateUI(ctx context.Context, tr Translator, lang string, texts []string) ([]string, error) {
-	if c, ok := tr.(*claudeTranslator); ok {
+	if c, ok := tr.(*modelTranslator); ok {
 		return c.translate(ctx, uiPrompt, "en", lang, texts)
 	}
 	return tr.Translate(ctx, "en", lang, texts)

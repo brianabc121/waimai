@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
-import { t } from '../../i18n'
+import { has, t } from '../../i18n'
 import { checkGoogle, type GoogleCheck } from '../../maps'
 import { fmtDateTime } from './util'
 
@@ -13,7 +13,8 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; rider_chat_hours?: number; rider_calls?: boolean }
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; rider_calls?: boolean
+    ai?: { source: '' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean } }
   otp_sent_today?: number
   weak_secret: boolean
 }
@@ -25,7 +26,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'translate', 'vision', 'site', 'rider_chat', 'rider_call'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -93,7 +94,13 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'maps') return { on: a.maps !== 'off', text: t('ad.set.maps_' + a.maps) + ' · ' + t('ad.set.routes_' + a.routes) }
   if (g === 'web_push') return { on: a.web_push, text: t(a.web_push ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'app_push') return { on: a.app_push, text: t(a.app_push ? 'ad.set.on' : 'ad.set.off') }
-  if (g === 'translate') return { on: a.translate !== 'off', text: t('ad.set.tr_' + a.translate) }
+  if (g === 'ai') {
+    const ai = a.ai
+    if (!ai?.source) return { on: false, text: t('ad.set.off') }
+    if (ai.source === 'anthropic') return { on: true, text: t('ad.set.ai_anthropic') }
+    return { on: true, text: t('ad.set.ai_relay', { h: hostOf(ai.url), p: t('ad.set.p_' + ai.protocol) }) }
+  }
+  if (g === 'translate') return { on: a.translate !== 'off', text: has('ad.set.tr_' + a.translate) ? t('ad.set.tr_' + a.translate) : a.translate }
   if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
   if (g === 'rider_call') return { on: !!a.rider_calls, text: t(a.rider_calls ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'rider_chat') return { on: true, text: t('ad.set.rc_on', { h: a.rider_chat_hours ?? 3 }) }
@@ -117,7 +124,50 @@ async function tryVision() {
   vtesting.value = false
   void loadUsage()
 }
-const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
+const usd = (n: number) => '$' + n.toFixed(n === 0 ? 0 : n < 0.01 ? 4 : n < 1 ? 3 : 2)
+const hostOf = (u: string) => { try { return new URL(u).host } catch { return u } }
+
+// The two model boxes offer the usual Claude models, or any name the relay
+// knows, typed in.
+const presets: Record<string, string[]> = {
+  MENU_VISION_MODEL: ['', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'off'],
+  TRANSLATE_PROVIDER: ['', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'google', 'off'],
+}
+const typing = reactive<Record<string, boolean>>({})
+const typed = (k: string) => !!typing[k] || !presets[k].includes(draft[k] ?? '')
+function choose(k: string, v: string) {
+  if (v === '__custom') {
+    if (presets[k].includes(draft[k] ?? '')) draft[k] = ''
+    typing[k] = true
+  } else { draft[k] = v; typing[k] = false }
+}
+
+// The model service: a one-line question to see that address, key and model
+// work, and the models the relay offers.
+interface AITest { ok: boolean; error: string; error_code: string; http_status: number; source: string; protocol: string; url: string
+  model: string; served_model: string; reply: string; response_id: string; request_id: string; millis: number
+  input_tokens: number; output_tokens: number; cost_usd: number | null }
+const aiModel = ref(''), aiTest = ref<AITest | null>(null), aiBusy = ref(''), aiErr = ref('')
+const aiModels = ref<string[] | null>(null)
+const aiErrText = (code: string) => has('ad.set.ai_err.' + code) ? t('ad.set.ai_err.' + code) : ''
+async function testAI() {
+  aiBusy.value = 'test'; aiTest.value = null; aiErr.value = ''
+  try { aiTest.value = await post<AITest>('/admin/ai/test', { model: aiModel.value.trim() }) } catch (e) { aiErr.value = (e as Error).message }
+  aiBusy.value = ''
+}
+async function listAI() {
+  aiBusy.value = 'models'; aiModels.value = null; aiErr.value = ''
+  try { aiModels.value = (await get<{ models: string[] }>('/admin/ai/models')).models } catch (e) {
+    const code = e instanceof ApiError ? e.details?.code ?? '' : ''
+    aiErr.value = [aiErrText(code), (e as Error).message].filter(Boolean).join(' · ')
+  }
+  aiBusy.value = ''
+}
+function useModel(m: string) {
+  aiModel.value = m
+  draft.MENU_VISION_MODEL = m
+  typing.MENU_VISION_MODEL = !presets.MENU_VISION_MODEL.includes(m)
+}
 </script>
 
 <template>
@@ -151,17 +201,20 @@ const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
               <option value="webhook">{{ t('ad.set.sms_webhook') }}</option>
               <option value="twilio">{{ t('ad.set.sms_twilio') }}</option>
             </select>
-            <select v-else-if="s.key === 'TRANSLATE_PROVIDER'" v-model="draft[s.key]" data-testid="tr-provider">
-              <option value="">{{ t('ad.set.tr_auto') }}</option>
-              <option v-for="p in ['claude-haiku-5-5', 'claude-sonnet-5-5', 'google', 'off']" :key="p" :value="p">{{ t('ad.set.tr_' + p) }}</option>
+            <select v-else-if="s.key === 'AI_RELAY_PROTOCOL'" v-model="draft[s.key]" data-testid="ai-protocol">
+              <option v-for="p in ['', 'anthropic', 'openai']" :key="p" :value="p">{{ t('ad.set.proto_' + p) }}</option>
             </select>
-            <select v-else-if="s.key === 'MENU_VISION_MODEL'" v-model="draft[s.key]" data-testid="vision-model">
-              <option value="">{{ t('ad.set.vis_auto') }}</option>
-              <option v-for="p in ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'off']" :key="p" :value="p">{{ t('ad.set.vis_' + p) }}</option>
-            </select>
+            <div v-else-if="presets[s.key]" class="model-pick">
+              <select :value="typed(s.key) ? '__custom' : draft[s.key]" :data-testid="s.key === 'MENU_VISION_MODEL' ? 'vision-model' : 'tr-provider'"
+                @change="choose(s.key, ($event.target as HTMLSelectElement).value)">
+                <option v-for="p in presets[s.key]" :key="p" :value="p">{{ t((s.key === 'MENU_VISION_MODEL' ? 'ad.set.vis_' : 'ad.set.tr_') + (p || 'auto')) }}</option>
+                <option value="__custom">{{ t('ad.set.model_custom') }}</option>
+              </select>
+              <input v-if="typed(s.key)" v-model="draft[s.key]" spellcheck="false" :placeholder="t('ad.set.model_ph')" :data-testid="'custom-' + s.key" />
+            </div>
             <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t('ad.set.fcm_ph')"></textarea>
             <input v-else v-model="draft[s.key]" :type="s.secret ? 'password' : 'text'" autocomplete="new-password" spellcheck="false"
-              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : s.key === 'LIVEKIT_URL' ? 'wss://call.example.com' : ''" />
+              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'AI_RELAY_BASE_URL' ? t('ad.set.relay_ph') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : s.key === 'LIVEKIT_URL' ? 'wss://call.example.com' : ''" />
             <button v-if="s.source === 'admin' || s.unreadable" class="btn small danger" :disabled="busy" data-testid="clear" @click="clear(s)">{{ t('ad.set.clear') }}</button>
           </div>
         </div>
@@ -176,6 +229,33 @@ const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
             <div v-if="gcheck.error" class="small muted mono">{{ gcheck.error }}</div>
             <div class="small muted">{{ t('ad.set.check_note') }}</div>
           </template>
+        </div>
+        <div v-if="g === 'ai'" class="gcheck" data-testid="ai-panel">
+          <div v-if="view.active.ai?.url" class="small">{{ t('ad.set.ai_url') }}<span class="mono" data-testid="ai-url">{{ view.active.ai.url }}</span></div>
+          <div v-if="view.active.ai?.plain" class="banner warn small">{{ t('ad.set.ai_plain') }}</div>
+          <div v-if="view.active.ai?.protocol === 'openai'" class="small muted">{{ t('ad.set.ai_pdf') }}</div>
+          <div class="small muted">{{ t('ad.set.ai_note') }}</div>
+          <div class="row ai-try">
+            <input v-model="aiModel" spellcheck="false" :placeholder="t('ad.set.ai_model_ph')" data-testid="ai-model" />
+            <button class="btn" :disabled="!!aiBusy || !view.active.ai?.source" data-testid="ai-test" @click="testAI">{{ aiBusy === 'test' ? t('ad.set.checking') : t('ad.set.ai_test') }}</button>
+            <button class="btn" :disabled="!!aiBusy || !view.active.ai?.source" data-testid="ai-models" @click="listAI">{{ aiBusy === 'models' ? t('ad.set.checking') : t('ad.set.ai_models') }}</button>
+            <router-link to="/admin/ai-usage" class="small" data-testid="ai-usage-link">{{ t('ad.set.ai_usage') }}</router-link>
+          </div>
+          <div v-if="aiErr" class="banner bad" data-testid="ai-error">{{ aiErr }}</div>
+          <div v-if="aiTest" class="banner" :class="aiTest.ok ? 'ok' : 'bad'" data-testid="ai-test-result">
+            <b>{{ t(aiTest.ok ? 'ad.set.ai_test_ok' : 'ad.set.ai_test_bad') }}</b>
+            {{ aiTest.model }} · {{ (aiTest.millis / 1000).toFixed(1) }}s
+            <template v-if="aiTest.ok"> · {{ t('ad.set.ai_reply', { r: aiTest.reply }) }} · {{ t('ad.set.ai_tokens', { i: aiTest.input_tokens, o: aiTest.output_tokens }) }}<template v-if="aiTest.cost_usd != null"> · {{ usd(aiTest.cost_usd) }}</template></template>
+            <div v-if="aiTest.error_code" class="small"><b>{{ aiErrText(aiTest.error_code) }}</b><span v-if="aiTest.http_status"> · HTTP {{ aiTest.http_status }}</span><span v-if="aiTest.error"> · {{ aiTest.error }}</span></div>
+            <div v-if="aiTest.served_model && aiTest.served_model !== aiTest.model" class="small">{{ t('ad.set.ai_served', { m: aiTest.served_model }) }}</div>
+            <div v-if="aiTest.request_id" class="small mono">{{ t('ad.set.ai_req', { r: aiTest.request_id }) }}</div>
+          </div>
+          <div v-if="aiModels" data-testid="ai-model-list">
+            <div class="small">{{ aiModels.length ? t('ad.set.ai_models_n', { n: aiModels.length }) : t('ad.set.ai_models_none') }}</div>
+            <div class="chips">
+              <button v-for="m in aiModels" :key="m" class="chip mono" :class="{ on: draft.MENU_VISION_MODEL === m }" @click="useModel(m)">{{ m }}</button>
+            </div>
+          </div>
         </div>
         <div v-if="g === 'vision'" class="gcheck" data-testid="vision-usage">
           <div class="small muted">{{ t('ad.set.vis_note') }}</div>
@@ -209,4 +289,10 @@ const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
 <style scoped>
 .gcheck { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--edge, #ddd); border-radius: 8px; display: grid; gap: 6px; }
 .gc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.model-pick { display: grid; gap: 6px; flex: 1; min-width: 0; }
+.ai-try { gap: 8px; flex-wrap: wrap; align-items: center; }
+.ai-try input { flex: 1 1 200px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-height: 180px; overflow: auto; }
+.chip { border: 1px solid var(--edge, #ddd); background: transparent; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.chip.on { border-color: var(--brand, #2563eb); color: var(--brand, #2563eb); }
 </style>

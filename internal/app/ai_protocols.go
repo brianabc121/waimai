@@ -1,0 +1,409 @@
+package app
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+)
+
+// The two ways a model service is spoken to: Anthropic's Messages API (the
+// official SDK, at Anthropic itself or at a relay that speaks it) and the
+// OpenAI Chat Completions format most relays offer.
+
+// ---- Anthropic ----
+
+func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
+	var meta callMeta
+	var blocks []anthropic.ContentBlockParamUnion
+	for _, p := range req.Parts {
+		switch {
+		case p.Data != nil && p.MediaType == "application/pdf":
+			blocks = append(blocks, anthropic.NewDocumentBlock(anthropic.Base64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(p.Data)}))
+		case p.Data != nil:
+			blocks = append(blocks, anthropic.NewImageBlockBase64(p.MediaType, base64.StdEncoding.EncodeToString(p.Data)))
+		default:
+			blocks = append(blocks, anthropic.NewTextBlock(p.Text))
+		}
+	}
+	system := req.System
+	if req.Schema != nil && o.schema == "prompt" {
+		system += jsonInstruction(req.Schema)
+	}
+	params := anthropic.MessageNewParams{
+		Model:     anthropic.Model(req.Model),
+		MaxTokens: int64(o.maxTokens),
+		System:    []anthropic.TextBlockParam{{Text: system}},
+		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(blocks...)},
+	}
+	if o.effort != "" || o.schema == "native" {
+		var oc anthropic.OutputConfigParam
+		if o.effort != "" {
+			oc.Effort = anthropic.OutputConfigEffort(o.effort)
+		}
+		if o.schema == "native" {
+			oc.Format = anthropic.JSONOutputFormatParam{Schema: req.Schema}
+		}
+		params.OutputConfig = oc
+	}
+	opts := []option.RequestOption{option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		res, err := next(r)
+		if res != nil {
+			meta.status, meta.upstream = res.StatusCode, requestIDOf(res.Header)
+		}
+		return res, err
+	})}
+	if o.fallback {
+		// Opus and Sonnet can decline a request; with the server-side
+		// fallback another model answers inside the same call.
+		opts = append(opts, option.WithHeaderAdd("anthropic-beta", "server-side-fallback-2026-07-01"),
+			option.WithJSONSet("fallbacks", "default"))
+	}
+	stream := g.anth.Messages.NewStreaming(ctx, params, opts...)
+	defer stream.Close()
+	var msg anthropic.Message
+	var err error
+	for stream.Next() {
+		if err = msg.Accumulate(stream.Current()); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = stream.Err()
+	}
+	if err != nil {
+		var apiErr *anthropic.Error
+		if errors.As(err, &apiErr) {
+			text := apiErr.Message
+			if text == "" {
+				text = apiErr.Error()
+			}
+			return nil, meta, aiErrorForStatus(apiErr.StatusCode, text, apiErr.RequestID)
+		}
+		return nil, meta, transportError(ctx, err)
+	}
+	if meta.status == 0 {
+		meta.status = http.StatusOK
+	}
+	res := &aiResult{Model: string(msg.Model), ID: msg.ID, InputTokens: msg.Usage.InputTokens, OutputTokens: msg.Usage.OutputTokens,
+		CacheRead: msg.Usage.CacheReadInputTokens, CacheWrite: msg.Usage.CacheCreationInputTokens,
+		UsageKnown: msg.Usage.InputTokens > 0 || msg.Usage.OutputTokens > 0}
+	switch msg.StopReason {
+	case anthropic.StopReasonRefusal:
+		res.Stop = "refusal"
+	case anthropic.StopReasonMaxTokens:
+		res.Stop = "max_tokens"
+	default:
+		res.Stop = "end"
+	}
+	var text strings.Builder
+	for _, b := range msg.Content {
+		if b.Type == "text" {
+			text.WriteString(b.Text)
+		}
+	}
+	res.Text = text.String()
+	return res, meta, nil
+}
+
+// transportError is a call that got no answer: the connection, or the time
+// ran out. Both may pass.
+func transportError(ctx context.Context, err error) *aiError {
+	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		return &aiError{Code: "timeout", Transient: true, Msg: shortError(err.Error())}
+	}
+	return &aiError{Code: "network", Transient: true, Msg: shortError(err.Error())}
+}
+
+// ---- OpenAI Chat Completions ----
+
+type openaiUsage struct {
+	PromptTokens        int64 `json:"prompt_tokens"`
+	CompletionTokens    int64 `json:"completion_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens int64 `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+type openaiChoice struct {
+	Delta struct {
+		Content json.RawMessage `json:"content"`
+		Refusal string          `json:"refusal"`
+	} `json:"delta"`
+	Message struct {
+		Content json.RawMessage `json:"content"`
+		Refusal string          `json:"refusal"`
+	} `json:"message"`
+	FinishReason string `json:"finish_reason"`
+}
+
+type openaiReply struct {
+	ID      string         `json:"id"`
+	Model   string         `json:"model"`
+	Choices []openaiChoice `json:"choices"`
+	Usage   *openaiUsage   `json:"usage"`
+	Error   *openaiErrBody `json:"error"`
+}
+
+type openaiErrBody struct {
+	Message string `json:"message"`
+	Type    string `json:"type"`
+	Code    any    `json:"code"`
+}
+
+// openaiText reads a content that is a string or a list of text parts.
+func openaiText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var b strings.Builder
+		for _, p := range parts {
+			b.WriteString(p.Text)
+		}
+		return b.String()
+	}
+	return ""
+}
+
+func (g *modelGateway) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
+	var meta callMeta
+	system := req.System
+	if req.Schema != nil && o.schema != "json_schema" {
+		system += jsonInstruction(req.Schema)
+	}
+	var content []map[string]any
+	for _, p := range req.Parts {
+		switch {
+		case p.Data != nil && p.MediaType == "application/pdf":
+			name := p.Filename
+			if name == "" {
+				name = "file.pdf"
+			}
+			content = append(content, map[string]any{"type": "file", "file": map[string]any{"filename": name,
+				"file_data": "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)}})
+		case p.Data != nil:
+			content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{
+				"url": "data:" + p.MediaType + ";base64," + base64.StdEncoding.EncodeToString(p.Data)}})
+		default:
+			content = append(content, map[string]any{"type": "text", "text": p.Text})
+		}
+	}
+	body := map[string]any{
+		"model":      req.Model,
+		"max_tokens": o.maxTokens,
+		"stream":     true,
+		"messages":   []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": content}},
+	}
+	if o.streamUsage {
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	switch o.schema {
+	case "json_schema":
+		name := req.SchemaName
+		if name == "" {
+			name = "reply"
+		}
+		body["response_format"] = map[string]any{"type": "json_schema",
+			"json_schema": map[string]any{"name": name, "strict": true, "schema": req.Schema}}
+	case "json_object":
+		body["response_format"] = map[string]any{"type": "json_object"}
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, meta, &aiError{Code: "bad_request", Msg: err.Error()}
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, g.baseURL+"/chat/completions", bytes.NewReader(raw))
+	if err != nil {
+		return nil, meta, &aiError{Code: "bad_request", Msg: err.Error()}
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hr.Header.Set("Accept", "text/event-stream")
+	if g.key != "" {
+		hr.Header.Set("Authorization", "Bearer "+g.key)
+	}
+	resp, err := g.http.Do(hr)
+	if err != nil {
+		return nil, meta, transportError(ctx, err)
+	}
+	defer resp.Body.Close()
+	meta.status, meta.upstream = resp.StatusCode, requestIDOf(resp.Header)
+	if resp.StatusCode/100 != 2 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return nil, meta, aiErrorForStatus(resp.StatusCode, errorText(b), meta.upstream)
+	}
+	res := &aiResult{Stop: "end"}
+	var text, refusal strings.Builder
+	take := func(r *openaiReply) error {
+		if r.Error != nil {
+			return &aiError{Code: "server", Transient: true, Msg: shortError(r.Error.Message)}
+		}
+		if r.ID != "" {
+			res.ID = firstRunes(r.ID, 120)
+		}
+		if r.Model != "" {
+			res.Model = firstRunes(r.Model, 100)
+		}
+		for _, c := range r.Choices {
+			text.WriteString(openaiText(c.Delta.Content))
+			text.WriteString(openaiText(c.Message.Content))
+			refusal.WriteString(c.Delta.Refusal + c.Message.Refusal)
+			switch c.FinishReason {
+			case "length":
+				res.Stop = "max_tokens"
+			case "content_filter":
+				res.Stop = "refusal"
+			}
+		}
+		if u := r.Usage; u != nil && (u.PromptTokens > 0 || u.CompletionTokens > 0) {
+			cached := min(u.PromptTokensDetails.CachedTokens, u.PromptTokens)
+			res.InputTokens, res.CacheRead, res.OutputTokens = u.PromptTokens-cached, cached, u.CompletionTokens
+			res.UsageKnown = true
+		}
+		return nil
+	}
+	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 64<<10), 8<<20)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			data, ok := strings.CutPrefix(line, "data:")
+			if !ok {
+				continue
+			}
+			data = strings.TrimSpace(data)
+			if data == "[DONE]" {
+				break
+			}
+			var chunk openaiReply
+			if json.Unmarshal([]byte(data), &chunk) != nil {
+				continue
+			}
+			if err := take(&chunk); err != nil {
+				return nil, meta, err
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return nil, meta, transportError(ctx, err)
+		}
+	} else {
+		// a relay that answers in one piece although a stream was asked for
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		if err != nil {
+			return nil, meta, transportError(ctx, err)
+		}
+		var r openaiReply
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, meta, &aiError{Code: "bad_reply", Transient: true, Msg: "the reply is not JSON: " + shortError(string(b))}
+		}
+		if err := take(&r); err != nil {
+			return nil, meta, err
+		}
+	}
+	if refusal.Len() > 0 && text.Len() == 0 {
+		res.Stop = "refusal"
+	}
+	res.Text = text.String()
+	return res, meta, nil
+}
+
+// errorText is the message in an error reply of either format, or the body.
+func errorText(b []byte) string {
+	var e struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+	}
+	if json.Unmarshal(b, &e) == nil {
+		var inner openaiErrBody
+		if json.Unmarshal(e.Error, &inner) == nil && inner.Message != "" {
+			return inner.Message
+		}
+		var s string
+		if json.Unmarshal(e.Error, &s) == nil && s != "" {
+			return s
+		}
+		if e.Message != "" {
+			return e.Message
+		}
+	}
+	return string(b)
+}
+
+// ---- the models a service offers ----
+
+// listModels asks the service which models it has, for the settings page.
+func (g *modelGateway) listModels(ctx context.Context) ([]string, error) {
+	if !g.on() {
+		return nil, &aiError{Code: "off"}
+	}
+	var out []string
+	if g.protocol == "anthropic" {
+		iter := g.anth.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
+		for iter.Next() {
+			out = append(out, iter.Current().ID)
+			if len(out) >= 300 {
+				break
+			}
+		}
+		if err := iter.Err(); err != nil {
+			var apiErr *anthropic.Error
+			if errors.As(err, &apiErr) {
+				return nil, aiErrorForStatus(apiErr.StatusCode, apiErr.Message, apiErr.RequestID)
+			}
+			return nil, transportError(ctx, err)
+		}
+		return out, nil
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, g.baseURL+"/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	if g.key != "" {
+		hr.Header.Set("Authorization", "Bearer "+g.key)
+	}
+	resp, err := g.http.Do(hr)
+	if err != nil {
+		return nil, transportError(ctx, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode/100 != 2 {
+		return nil, aiErrorForStatus(resp.StatusCode, errorText(b), requestIDOf(resp.Header))
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, &aiError{Code: "bad_reply", Msg: "the model list is not JSON"}
+	}
+	for _, m := range list.Data {
+		if m.ID != "" && len(out) < 300 {
+			out = append(out, m.ID)
+		}
+	}
+	return out, nil
+}

@@ -85,6 +85,7 @@ func (a *App) QueueTranslatePlatform(ctx context.Context) error {
 // TranslatePlatform brings the translations of the mall's categories and
 // banners up to date. Texts that are gone lose their translations.
 func (a *App) TranslatePlatform(ctx context.Context, force bool) error {
+	ctx = withAIUse(ctx, AIUse{Feature: "translate_platform", Detail: "mall"})
 	fields, err := platformFields(ctx, a.DB)
 	if err != nil {
 		return err

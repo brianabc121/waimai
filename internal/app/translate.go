@@ -10,9 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/longbridgeapp/opencc"
 
 	"github.com/brianabc121/waimai/internal/config"
@@ -31,42 +30,39 @@ type Translator interface {
 const translateBatch = 50
 
 func validTranslateProvider(v string) bool {
-	switch v {
-	case "claude-haiku-5-5", "claude-sonnet-5-5", "google", "off", "stub":
-		return true
-	}
-	return false
+	return v == "google" || v == "off" || v == "stub" || validModelName(v)
 }
 
-// newTranslator builds the service the keys set up, nil for none. Without a
-// provider named, an Anthropic key means Claude Haiku and a Google key alone
-// means Google.
-func newTranslator(cfg config.Config) Translator {
-	p := cfg.TranslateProvider
+// newTranslator builds the service the keys set up, nil for none. A
+// provider that is not google, off or stub is a model's name, asked through
+// the model service (the relay, or Anthropic itself). Without a provider
+// named, a model service means Claude Haiku and a Google key alone means
+// Google.
+func newTranslator(cfg config.Config, gw *modelGateway) Translator {
+	p := strings.TrimSpace(cfg.TranslateProvider)
 	if p == "" {
 		switch {
-		case cfg.AnthropicAPIKey != "":
+		case gw.on():
 			p = "claude-haiku-5-5"
 		case cfg.GoogleTranslateKey != "":
 			p = "google"
 		}
 	}
 	switch p {
-	case "claude-haiku-5-5", "claude-sonnet-5-5":
-		if cfg.AnthropicAPIKey == "" {
-			return nil
-		}
-		return &claudeTranslator{model: p, client: anthropic.NewClient(option.WithAPIKey(cfg.AnthropicAPIKey),
-			option.WithRequestTimeout(90*time.Second))}
+	case "", "off":
+		return nil
 	case "google":
 		if cfg.GoogleTranslateKey == "" {
 			return nil
 		}
 		return &googleTranslator{key: cfg.GoogleTranslateKey}
 	case "stub":
-		return stubTranslator{}
+		return stubTranslator{gw: gw}
 	}
-	return nil
+	if !gw.on() {
+		return nil
+	}
+	return &modelTranslator{model: p, gw: gw}
 }
 
 // langNames are the names the translation model is given.
@@ -76,14 +72,14 @@ var langNames = map[string]string{
 	"my": "Burmese (Unicode)", "km": "Khmer",
 }
 
-// ---- Claude ----
+// ---- a model ----
 
-type claudeTranslator struct {
-	model  string
-	client anthropic.Client
+type modelTranslator struct {
+	model string
+	gw    *modelGateway
 }
 
-func (t *claudeTranslator) Name() string { return t.model }
+func (t *modelTranslator) Name() string { return t.model }
 
 const menuPrompt = `You translate restaurant menus for a food ordering app. You get a JSON list of texts from one restaurant (dish names, descriptions, category names, option groups and options) and translate each into the target language.
 
@@ -110,7 +106,7 @@ var translationSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-func (t *claudeTranslator) Translate(ctx context.Context, from, to string, texts []string) ([]string, error) {
+func (t *modelTranslator) Translate(ctx context.Context, from, to string, texts []string) ([]string, error) {
 	return t.translate(ctx, menuPrompt, from, to, texts)
 }
 
@@ -126,15 +122,15 @@ const hintPrompt = `
 
 Some texts come with "earlier": how the restaurant itself translated an earlier wording of that text. Keep the restaurant's words wherever they still fit the new text, and change only what the new wording changes. "earlier" is a reference, not something to translate.`
 
-func (t *claudeTranslator) TranslateWithHints(ctx context.Context, from, to string, texts, earlier []string) ([]string, error) {
+func (t *modelTranslator) TranslateWithHints(ctx context.Context, from, to string, texts, earlier []string) ([]string, error) {
 	return t.translateHinted(ctx, menuPrompt+hintPrompt, from, to, texts, earlier)
 }
 
-func (t *claudeTranslator) translate(ctx context.Context, prompt, from, to string, texts []string) ([]string, error) {
+func (t *modelTranslator) translate(ctx context.Context, prompt, from, to string, texts []string) ([]string, error) {
 	return t.translateHinted(ctx, prompt, from, to, texts, nil)
 }
 
-func (t *claudeTranslator) translateHinted(ctx context.Context, prompt, from, to string, texts, earlier []string) ([]string, error) {
+func (t *modelTranslator) translateHinted(ctx context.Context, prompt, from, to string, texts, earlier []string) ([]string, error) {
 	type in struct {
 		ID      int    `json:"id"`
 		Text    string `json:"text"`
@@ -148,31 +144,30 @@ func (t *claudeTranslator) translateHinted(ctx context.Context, prompt, from, to
 		}
 	}
 	body, _ := json.Marshal(map[string]any{"from": langNames[from], "to": langNames[to], "texts": list})
-	msg, err := t.client.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(t.model),
-		MaxTokens: 16000,
-		System:    []anthropic.TextBlockParam{{Text: prompt}},
-		Messages: []anthropic.MessageParam{
-			anthropic.NewUserMessage(anthropic.NewTextBlock("Translate into " + langNames[to] + ":\n" + string(body))),
-		},
-		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: translationSchema}},
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	reply, err := t.gw.Call(ctx, aiRequest{
+		Model:      t.model,
+		MaxTokens:  16000,
+		System:     prompt,
+		Parts:      []aiPart{{Text: "Translate into " + langNames[to] + ":\n" + string(body)}},
+		Schema:     translationSchema,
+		SchemaName: "translations",
+		Retries:    2,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if msg.StopReason == anthropic.StopReasonMaxTokens {
+	if reply.Stop == "max_tokens" {
 		return nil, fmt.Errorf("translation was cut off")
 	}
-	var raw strings.Builder
-	for _, b := range msg.Content {
-		if b.Type == "text" {
-			raw.WriteString(b.Text)
-		}
+	if reply.Stop == "refusal" {
+		return nil, fmt.Errorf("the model declined to translate")
 	}
 	var out struct {
 		Translations []in `json:"translations"`
 	}
-	if err := json.Unmarshal([]byte(raw.String()), &out); err != nil {
+	if err := json.Unmarshal([]byte(replyJSON(reply.Text)), &out); err != nil {
 		return nil, fmt.Errorf("translation reply: %w", err)
 	}
 	return matchTranslations(len(texts), func(yield func(int, string)) {
@@ -256,15 +251,20 @@ func (t *googleTranslator) Translate(ctx context.Context, from, to string, texts
 
 // ---- stub, for tests ----
 
-type stubTranslator struct{}
+// stubTranslator marks texts instead of translating them. Its calls are put
+// down like real ones, with a token a character.
+type stubTranslator struct{ gw *modelGateway }
 
 func (stubTranslator) Name() string { return "stub" }
 
-func (stubTranslator) Translate(_ context.Context, _, to string, texts []string) ([]string, error) {
+func (t stubTranslator) Translate(ctx context.Context, _, to string, texts []string) ([]string, error) {
 	out := make([]string, len(texts))
+	var n int64
 	for i, s := range texts {
 		out[i] = "[" + to + "] " + s
+		n += int64(utf8.RuneCountInString(s))
 	}
+	t.gw.recordStub(ctx, "stub", n, n+int64(len(texts)*(len(to)+3)), false)
 	return out, nil
 }
 
