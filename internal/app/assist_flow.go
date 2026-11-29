@@ -83,6 +83,10 @@ type assistFAQHit struct {
 	Q     string  `json:"q"`
 	A     string  `json:"a"`
 	Score float64 `json:"score"`
+	// Origin is manual (the owner's) or learned / corrected (assist_learn.go).
+	Origin string `json:"origin,omitempty"`
+
+	id int64 // assist_faqs.id; negative for a piece on trial
 }
 
 // routePrompt is what the sorting model reads: short on purpose.
@@ -183,21 +187,48 @@ func faqScore(question string, text map[string]bool) float64 {
 
 // assistFAQCands finds the store's (or the platform's) questions closest to
 // what the customer wrote lately: eight for the sorting model to pick from.
+// The store's questions are the owner's and the learnt ones in use
+// (assist_kb.go); its staff's corrections and how they write come along.
 func (a *App) assistFAQCands(ctx context.Context, w *assistWorld) error {
-	branch := w.c.BranchID
+	branch, brand := w.c.BranchID, w.c.BrandID
 	if w.c.Kind == "support" {
-		branch = 0
+		branch, brand = 0, 0
 	}
-	faqs, err := assistFAQs(ctx, a.DB, branch)
+	all, err := a.assistKB(ctx, branch, brand)
 	if err != nil {
 		return err
 	}
+	if w.kbTrial != nil {
+		all = slices.DeleteFunc(all, func(p kbPiece) bool { return p.id == w.kbSkip })
+		all = append(all, *w.kbTrial)
+	}
 	text := faqTokens(w.customerText())
 	hits := []assistFAQHit{}
-	for _, f := range faqs {
-		if s := faqScore(f.Question, text); s > 0.15 {
-			hits = append(hits, assistFAQHit{Q: f.Question, A: f.Answer, Score: s})
+	for _, f := range all {
+		if f.kind != "faq" {
+			continue
 		}
+		s := kbScore(f, text)
+		if w.kbTrial != nil && f.id == w.kbTrial.id {
+			s = 1 // the piece on trial is what is tried
+		}
+		if s > 0.15 {
+			hits = append(hits, assistFAQHit{Q: f.q, A: f.a, Score: s, Origin: f.origin, id: f.id})
+		}
+	}
+	if w.c.Kind == "store" {
+		w.rulesTop, w.rulesNear = pickRules(all, text, assistBriefRules)
+		if w.kbTrial != nil && w.kbTrial.kind == "rule" {
+			w.rulesNear = append([]assistRuleNote{{Note: w.kbTrial.a, id: w.kbTrial.id}}, w.rulesNear...)
+		}
+		if w.styles, err = a.assistStyleTexts(ctx, branch); err != nil {
+			return err
+		}
+		l, err := kbLimits(ctx, a.DB, branch)
+		if err != nil {
+			return err
+		}
+		w.briefTokens = l.BriefTokens
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
 	if len(hits) > 8 {

@@ -14,12 +14,13 @@ import { fmtDateTime } from './util'
 import { tokens } from './aiUsage'
 import AssistModelsTab from './AssistModelsTab.vue'
 import AssistDebugTab from './AssistDebugTab.vue'
+import KBLimitsTab from './KBLimitsTab.vue'
 import type { AssistModels } from './assistModels'
 import '../chat/chatpane.css'
 
 const route = useRoute(), router = useRouter()
-type Tab = 'settings' | 'faqs' | 'quality' | 'models' | 'debug'
-const TABS: Tab[] = ['settings', 'faqs', 'quality', 'models', 'debug']
+type Tab = 'settings' | 'faqs' | 'quality' | 'kb' | 'models' | 'debug'
+const TABS: Tab[] = ['settings', 'faqs', 'quality', 'kb', 'models', 'debug']
 const tab = ref<Tab>(route.query.case ? 'quality' : TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'settings')
 // a comparison opened from the token usage page: ?tab=debug&run=12
 const debugRunId = computed(() => Number(route.query.run) || 0)
@@ -33,18 +34,19 @@ const error = ref(''), note = ref('')
 const view = ref<AdminAssistant | null>(null)
 const form = reactive<Record<string, string>>({})
 const KEYS = ['ASSISTANT_DAILY_CASES', 'ASSISTANT_DAILY_TOKENS', 'ASSISTANT_MONTHLY_TOKENS', 'ASSISTANT_MAX_TURNS']
-const on = reactive({ store: false, support: false })
+const on = reactive({ store: false, support: false, learn: true })
 function fill(v: AdminAssistant) {
   view.value = v
   for (const k of KEYS) form[k] = v.settings[k] ?? ''
   on.store = (v.settings.ASSISTANT_ON || v.defaults.ASSISTANT_ON) === 'true'
   on.support = (v.settings.SUPPORT_ASSISTANT_ON || v.defaults.SUPPORT_ASSISTANT_ON) === 'true'
+  on.learn = (v.settings.ASSISTANT_LEARN_ON || v.defaults.ASSISTANT_LEARN_ON || 'true') === 'true'
 }
 async function loadSettings() { try { fill(await adminAssistant()) } catch (e) { error.value = (e as Error).message } }
 async function save() {
   error.value = ''; note.value = ''
   try {
-    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support) }))
+    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support), ASSISTANT_LEARN_ON: String(on.learn) }))
     note.value = t('aa.saved')
   } catch (e) { error.value = (e as Error).message }
 }
@@ -116,6 +118,7 @@ onMounted(loadSettings)
         <button :class="{ on: tab === 'settings' }" data-testid="aa-tab-settings" @click="tab = 'settings'">{{ t('aa.tab.settings') }}</button>
         <button :class="{ on: tab === 'faqs' }" data-testid="aa-tab-faqs" @click="tab = 'faqs'">{{ t('aa.tab.faqs') }}</button>
         <button :class="{ on: tab === 'quality' }" data-testid="aa-tab-quality" @click="tab = 'quality'">{{ t('aa.tab.quality') }}</button>
+        <button :class="{ on: tab === 'kb' }" data-testid="aa-tab-kb" @click="tab = 'kb'">{{ t('kb.a.tab') }}</button>
         <button :class="{ on: tab === 'models' }" data-testid="aa-tab-models" @click="tab = 'models'">{{ t('aa.tab.models') }}</button>
         <button :class="{ on: tab === 'debug' }" data-testid="aa-tab-debug" @click="tab = 'debug'">{{ t('aa.tab.debug') }}</button>
       </div>
@@ -131,6 +134,8 @@ onMounted(loadSettings)
           <input v-model="on.store" type="checkbox" class="as-switch" data-testid="aa-store-on" /></label>
         <label class="aa-row"><span><b>{{ t('aa.support_on') }}</b><small>{{ t('aa.support_on_hint') }}</small></span>
           <input v-model="on.support" type="checkbox" class="as-switch" data-testid="aa-support-on" /></label>
+        <label class="aa-row"><span><b>{{ t('kb.a.learn_on') }}</b><small>{{ t('kb.a.learn_on_hint') }}</small></span>
+          <input v-model="on.learn" type="checkbox" class="as-switch" data-testid="aa-learn-on" /></label>
         <div class="aa-row"><span><b>{{ t('aa.model') }}</b><small>{{ t('aa.models_moved') }}</small></span>
           <button type="button" class="btn small" style="justify-self:end" data-testid="aa-to-models" @click="tab = 'models'">{{ t('aa.tab.models') }}</button></div>
         <label class="aa-row"><span><b>{{ t('aa.daily_cases') }}</b><small>{{ t('aa.default', { v: view.defaults.ASSISTANT_DAILY_CASES }) }}</small></span>
@@ -146,6 +151,7 @@ onMounted(loadSettings)
       </div>
     </template>
 
+    <KBLimitsTab v-else-if="tab === 'kb'" />
     <AssistModelsTab v-else-if="tab === 'models'" :preset="preset" @debug="tab = 'debug'" />
     <AssistDebugTab v-else-if="tab === 'debug'" :run="debugRunId" @use="useSet" />
 

@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { money, t } from '../../i18n'
 import { chat, clock, connect, history, listen, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
-import '../../assist'
+import { kbSources, sourceLine, type KBSource } from '../../assist'
 import AssistCards from './AssistCards.vue'
 import type { BrandRef } from '../../types'
 import './chatpane.css'
@@ -40,6 +40,22 @@ function brandAt(i: number): BrandRef | null {
 const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder]; drafting: [on: boolean] }>()
 
 const list = ref<ChatMsg[]>([])
+// the store's desk: where the learnt pieces an assistant's message used came
+// from, "学到的 · 小林 11-28 的回复" (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §8.1)
+const sources = ref<Record<string, KBSource>>({})
+const askedKB = new Set<number>()
+watch(() => list.value.flatMap(m => (m.bot && m.kb) || []).join(','), async () => {
+  const bid = props.branchId
+  if (props.self !== 'store' || typeof bid !== 'number') return
+  const fresh = [...new Set(list.value.flatMap(m => (m.bot && m.kb) || []))].filter(id => !askedKB.has(id)).slice(0, 100)
+  if (!fresh.length) return
+  fresh.forEach(id => askedKB.add(id))
+  try { const r = await kbSources(bid, fresh); sources.value = { ...sources.value, ...r.sources } } catch { /* the line is a hint only */ }
+})
+function learnt(m: ChatMsg): string {
+  const s = m.kb?.map(id => sources.value[String(id)]).find(Boolean)
+  return s ? sourceLine(s) : ''
+}
 const end = ref(true), loading = ref(true), error = ref('')
 const draft = ref(''), box = ref<HTMLElement | null>(null)
 watch(() => !!draft.value.trim(), on => emit('drafting', on))
@@ -222,6 +238,7 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
           </div>
         </div>
+        <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
         <AssistCards v-if="m.bot && m.cards?.length" :cards="m.cards" :go="self === 'customer'" :class="{ me: m.mine }" />
         <div v-if="m.id === lastBot && m.choices?.length && !blocked" class="cp-choices" data-testid="chat-choices">
           <button v-for="c in m.choices" :key="c.t" type="button" :class="{ main: c.a === 'confirm' }" data-testid="chat-choice" :data-act="c.a || null" @click="choose(c)">{{ c.t }}</button>

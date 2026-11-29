@@ -557,6 +557,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 - 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要有 OpenIM 聊天和 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
+- 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。
 - **顾客发的文字会经过中转站到模型服务商**，发给模型的原文保留 30 天后自动删除；模型看不到订单金额。用量记在“Token 用量”，用途是“消息助手”和“平台客服助手”，每一条都能跳回会话里的那条消息。
 
 **和 `.env` 的关系**

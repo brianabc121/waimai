@@ -34,6 +34,7 @@ var workerTasks = []struct {
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
+	{"assist_nightly", cleanupInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -168,6 +169,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
+		w.runTask(ctx, "assist_nightly", a.AssistNightly)
 		w.lastCleanup = time.Now()
 	}
 }

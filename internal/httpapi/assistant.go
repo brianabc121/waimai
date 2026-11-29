@@ -35,6 +35,7 @@ func (s *Server) assistantRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/assistant/cases/:id", s.adminAssistCase)
 	admin.POST("/assistant/try", s.adminAssistTry)
 	s.assistModelRoutes(admin)
+	s.assistKBRoutes(auth, admin)
 	admin.POST("/support/:party/cases/:id", s.adminSupportAssistAct)
 	admin.GET("/support-threads/:id", s.adminSupportThreadRef)
 }
@@ -62,7 +63,7 @@ func (s *Server) saveStoreAssistant(c *gin.Context) {
 	// a save from a page that does not know a setting yet keeps it as it is
 	var in app.AssistSettings
 	if cur, err := s.App.AssistSettingsOf(c, bid); err == nil {
-		in.Promote = cur.Promote
+		in.Promote, in.LearnReview = cur.Promote, cur.LearnReview
 	}
 	if !bind(c, &in) {
 		return

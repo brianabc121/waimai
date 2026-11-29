@@ -5,6 +5,8 @@
 // with links to the customer's own words, takes it over and answers; the
 // store's settings page tries it; another customer asks about offers and a
 // product and taps the product's card (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
+// the staff answer a question the assistant could not, and the next customer
+// is answered with what it learnt; the knowledge tab undoes it (§7);
 // the platform's quality tab and the token usage page lead back to the
 // conversation.
 // Usage: BASE_URL=http://localhost:8080 node e2e/assistant.cjs
@@ -162,11 +164,13 @@ try {
   // ---- the store's settings, and a try ----
   await desk.goto(BASE + '/merchant/assistant')
   await desk.waitForSelector(tid('as-enabled'))
+  await desk.screenshot({ path: `${SHOTS}/assistant-settings.png`, fullPage: true })
+  await desk.click(tid('as-tab-try'))
   await desk.fill(tid('as-try-input'), '你们几点营业？')
   await desk.click(tid('as-try-send'))
   await desk.waitForSelector(`${tid('as-try-line')}[data-from=assistant]`, WAIT)
-  await desk.screenshot({ path: `${SHOTS}/assistant-settings.png`, fullPage: true })
-  step('the store\'s settings page shows the switches and answers a try')
+  await desk.screenshot({ path: `${SHOTS}/assistant-try.png`, fullPage: true })
+  step('the store\'s settings page shows the switches, and its "try" tab answers a try')
 
   // ---- the store's offers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5): a new customer asks,
   // sees the cards under the answer, and a product's card opens the product ----
@@ -194,6 +198,103 @@ try {
   expect(new URL(shop.url()).pathname.includes('makati'), 'the card leads to the store: ' + shop.url())
   await shopCtx.close()
   step('asked about offers and a product, the customer sees the cards; a product\'s card opens it on the store\'s page')
+
+  // ---- learning (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7): the staff answer as usual and press
+  // nothing else, the next customer is answered with it, the desk sees where it came from,
+  // a "not right" opens the correction box, and the knowledge tab undoes it ----
+  desk.on('dialog', d => d.accept())
+  const kbTab = async view => {
+    await desk.goto(BASE + '/merchant/assistant?tab=knowledge')
+    await desk.waitForSelector(tid('kb-usage'))
+    if (view) await desk.click(tid('kb-view-' + view))
+  }
+  // a run before may have left it learnt: forget it, so the first customer meets nobody who knows
+  await kbTab('faqs')
+  for (let left = desk.locator(tid('kb-item'), { hasText: '宠物' }); await left.count();) {
+    await left.first().locator(tid('kb-delete')).click()
+    await desk.waitForTimeout(500)
+  }
+  const customer = async phone => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts })
+    const p = await c.newPage()
+    watch(p)
+    await p.goto(BASE + '/chat/makati')
+    await p.waitForURL(u => u.pathname === '/account/login')
+    await p.fill(tid('login-phone'), phone)
+    await p.check(tid('login-agree'))
+    await p.click(tid('login-send'))
+    await p.waitForURL(u => u.pathname === '/chat/makati')
+    await p.waitForSelector(tid('chat-pane') + '[data-state=on]')
+    return { c, p }
+  }
+  const learner = phoneLocal()
+  const first = await customer(learner)
+  await first.p.fill(tid('chat-input'), '你们店里可以带宠物吗')
+  await first.p.click(tid('chat-send'))
+  await first.p.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
+  await desk.goto(BASE + '/merchant/messages')
+  await desk.click(tid('chat-f-need'))
+  const lrow = desk.locator(tid('chat-row'), { hasText: learner.slice(-4) })
+  await lrow.waitFor(WAIT)
+  await lrow.click()
+  await desk.click(tid('assist-take'))
+  await desk.waitForSelector(`${tid('assist-card')}[data-status=handling]`)
+  await desk.fill(tid('chat-input'), '可以带宠物，小型猫狗都可以，请牵好绳子')
+  await desk.press(tid('chat-input'), 'Enter')
+  await first.p.waitForSelector(`${tid('chat-msg')}[data-mine=false]:not([data-bot])`, WAIT)
+  await desk.click(tid('assist-done'))
+  await desk.waitForSelector(tid('assist-history'))
+  await first.c.close()
+  // the worker learns once the inquiry is closed: wait for it on the knowledge tab
+  const learnt = desk.locator(`${tid('kb-event')}[data-kind=learned]`, { hasText: '牵好绳子' })
+  for (let i = 0; !(await learnt.count()); i++) {
+    expect(i < 20, 'learnt from the staff\'s answer within a minute')
+    await desk.waitForTimeout(3000)
+    await kbTab()
+  }
+  await desk.screenshot({ path: `${SHOTS}/assistant-knowledge.png`, fullPage: true })
+  step('the staff answer a question the assistant could not, press nothing else, and the knowledge tab shows what it learnt')
+
+  const asker = phoneLocal()
+  const second = await customer(asker)
+  await second.p.fill(tid('chat-input'), '请问可以带宠物吗')
+  await second.p.click(tid('chat-send'))
+  await second.p.waitForSelector(`${tid('chat-msg')}[data-bot]`, WAIT)
+  await second.p.waitForFunction(() => [...document.querySelectorAll('[data-testid=chat-msg][data-bot]')].some(m => m.textContent.includes('牵好绳子')), null, WAIT)
+  expect(!(await second.p.locator(tid('chat-bot-learnt')).count()), 'the customer is not shown where an answer came from')
+  await second.p.screenshot({ path: `${SHOTS}/assistant-customer-learnt.png` })
+  await second.c.close()
+  await desk.goto(BASE + '/merchant/messages')
+  const arow = desk.locator(tid('chat-row'), { hasText: asker.slice(-4) })
+  await arow.waitFor(WAIT)
+  await arow.click()
+  const line = desk.locator(tid('chat-bot-learnt')).last()
+  await line.waitFor(WAIT)
+  expect((await line.innerText()).includes('学到的'), 'the desk sees the answer was learnt: ' + await line.innerText())
+  await desk.waitForSelector(`${tid('assist-card')}[data-status=answered]`, WAIT)
+  await desk.click(tid('assist-bad'))
+  await desk.waitForSelector(tid('assist-note-input'))
+  await desk.screenshot({ path: `${SHOTS}/assistant-desk-learnt.png` })
+  await desk.click(tid('assist-note-skip'))
+  await desk.waitForSelector(tid('assist-note'), { state: 'detached' })
+  step('the next customer is answered with it; the desk sees "learnt", and "not right" opens a box for the right answer')
+
+  await admin.goto(BASE + '/admin/assistant')
+  await admin.click(tid('aa-tab-kb'))
+  await admin.waitForSelector(tid('kb-limits'))
+  await admin.locator(tid('kbl-store'), { hasText: '马卡蒂' }).first().waitFor()
+  await admin.screenshot({ path: `${SHOTS}/assistant-admin-kb.png`, fullPage: true })
+  step('the platform sees the store\'s knowledge on its limits tab')
+
+  await kbTab()
+  await learnt.first().locator(tid('kb-undo')).click()
+  await desk.waitForSelector(`${tid('kb-event')}[data-kind=undone]`)
+  await kbTab('faqs')
+  expect(!(await desk.locator(tid('kb-item'), { hasText: '牵好绳子' }).count()), 'undone: the assistant no longer knows it')
+  await desk.goto(BASE + '/merchant/assistant?tab=weekly')
+  await desk.waitForSelector(tid('weekly-week'))
+  await desk.screenshot({ path: `${SHOTS}/assistant-weekly.png`, fullPage: true })
+  step('the knowledge tab undoes what was learnt; the weekly tab shows this week so far')
 
   // ---- the platform: quality, and the token usage page's link back ----
   await admin.click(tid('aa-tab-quality'))

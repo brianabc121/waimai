@@ -36,8 +36,9 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
 	noErr(t, err)
-	if len(st.Tasks) != 10 || st.Tasks[0].Task != "expire_pending" || st.Tasks[5].IntervalSeconds != 600 || st.Tasks[6].Task != "wallet_check" ||
-		st.Tasks[7].Task != "opening_reminders" || st.Tasks[8].Task != "new_stores" || st.Tasks[9].Task != "ai_relay_check" || st.Tasks[9].IntervalSeconds != 60 {
+	if len(st.Tasks) != 11 || st.Tasks[0].Task != "expire_pending" || st.Tasks[5].IntervalSeconds != 600 || st.Tasks[6].Task != "wallet_check" ||
+		st.Tasks[7].Task != "opening_reminders" || st.Tasks[8].Task != "new_stores" || st.Tasks[9].Task != "ai_relay_check" || st.Tasks[9].IntervalSeconds != 60 ||
+		st.Tasks[10].Task != "assist_nightly" || st.Tasks[10].IntervalSeconds != 600 {
 		t.Fatalf("tasks: %+v", st.Tasks)
 	}
 	for _, task := range st.Tasks {

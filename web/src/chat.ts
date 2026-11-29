@@ -59,6 +59,7 @@ export interface ChatMsg {
   // the message assistant wrote it: its name, the buttons under it, whether
   // the customer is asked to pick an order, and the inquiry's state after it
   bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number; cards?: AssistCard[]
+  kb?: number[] // the learnt pieces the assistant's answer used
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
 }
 export interface QuickReply { id: number; body: string }
@@ -154,7 +155,7 @@ function toMsg(m: any, self: string): ChatMsg {
   if (ex.bot === true && m.contentType === 101) {
     Object.assign(out, { bot: true, staff: '', botName: String(ex.name ?? ''), botState: String(ex.state ?? ''), botCase: Number(ex.case) || 0, picker: !!ex.picker,
       choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [],
-      cards: cardsOf(ex.cards) })
+      cards: cardsOf(ex.cards), kb: Array.isArray(ex.kb) ? ex.kb.map(Number).filter((n: number) => n > 0).slice(0, 20) : undefined })
   }
   if (m.contentType === 101) { out.kind = 'text'; out.text = m.textElem?.content ?? '' }
   else if (m.contentType === 110) {

@@ -28,6 +28,8 @@ export interface AssistSettings {
   intents: string[]; booking_questions: string[]; handoff_words: string[]; updated_at?: string | null; updated_by?: string; saved?: boolean
   // it may bring up one offer itself (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.3)
   promote: boolean
+  // what it learns waits for the owner to adopt it (§7.4, off by default)
+  learn_review: boolean
 }
 export interface AssistFAQ { id: number; question: string; answer: string; sort: number }
 export interface AssistPlatform { on: boolean; chat: boolean; max_turns: number; daily_cases: number }
@@ -58,7 +60,17 @@ export const deleteStoreFAQ = (bid: number, id: number) => del(`${sb(bid)}/assis
 export const storeAssistTry = (bid: number, messages: AssistTryLine[], lang = '') => post<AssistTryOut>(`${sb(bid)}/assistant/try`, { messages, lang })
 export const storeAssistStats = (bid: number) => get<AssistStats>(`${sb(bid)}/assistant/stats`)
 export const storeChatCases = (bid: number, customerId: number) => get<{ cases: AssistCase[] }>(`${sb(bid)}/chats/${customerId}/cases`)
-export const storeAssistAct = (bid: number, id: number, d: AssistDo, rating = '') => post<AssistCase>(`${sb(bid)}/assist-cases/${id}`, { do: d, rating })
+export const storeAssistAct = (bid: number, id: number, d: AssistDo, rating = '', note = '') => post<AssistCase>(`${sb(bid)}/assist-cases/${id}`, { do: d, rating, note })
+
+// where a learnt piece under an assistant's message came from:
+// "学到的 · 小林 11-28 的回复" (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §8.1)
+export interface KBSource { id: number; origin: string; taught_by: string; at: string; question: string }
+export const kbSources = (bid: number, ids: number[]) => get<{ sources: Record<string, KBSource> }>(`${sb(bid)}/assistant/kb-sources?ids=${ids.join(',')}`)
+export function sourceLine(s: KBSource): string {
+  const d = new Date(s.at)
+  const day = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return s.taught_by ? t('kb.src_line', { who: s.taught_by, day }) : t('kb.src_line_anon', { day })
+}
 
 // ---- the platform ----
 export const adminSupportAssistAct = (party: string, id: number, d: AssistDo, rating = '') => post<AssistCase>(`/admin/support/${party}/cases/${id}`, { do: d, rating })
@@ -126,6 +138,9 @@ extend({
   'ast.suggest': ['建议回复（只填进输入框，不会自动发）', 'Suggested answer (fills the box, never sent by itself)'], 'ast.suggest_store': ['意思：{t}', 'Meaning: {t}'],
   'ast.fill': ['填入输入框', 'Fill in'], 'ast.copy': ['复制建议回复', 'Copy the answer'], 'ast.copied': ['已复制', 'Copied'],
   'ast.take': ['我来处理', 'I will handle it'], 'ast.done': ['已处理', 'Done'], 'ast.resume': ['让助手继续问', 'Let the assistant ask on'],
+  'kb.src_line': ['学到的 · {who} {day} 的回复', 'Learnt · {who}\'s answer of {day}'], 'kb.src_line_anon': ['学到的 · {day} 店员的回复', 'Learnt · the staff\'s answer of {day}'],
+  'kb.note_ph': ['写一句对的说法（可不写），助手会学', 'Write what is right (optional): the assistant learns it'],
+  'kb.note_send': ['提交', 'Send'], 'kb.note_skip': ['不写了', 'Skip'],
   'ast.rate': ['总结准吗？', 'Was the summary right?'], 'ast.good': ['准', 'Right'], 'ast.bad': ['不准', 'Wrong'], 'ast.rated': ['谢谢，已记下', 'Thanks, noted'],
   'ast.err_state': ['这条需求已经有人处理了，已刷新', 'Someone else already acted on this; refreshed'],
   'ast.history': ['历史需求', 'Earlier requests'], 'ast.taken_line': ['{name} 接手了，智能助手已停止', '{name} took over; the assistant stopped'],

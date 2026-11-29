@@ -49,7 +49,7 @@ async function loadCases() {
   const r = await storeChatCases(bid, id).catch(() => null)
   if (r && current.value?.customer_id === id) { cases.value = r.cases ?? []; casesFor = id }
 }
-const actCase = (id: number, d: AssistDo, rating = '') => storeAssistAct(bid, id, d, rating)
+const actCase = (id: number, d: AssistDo, rating = '', note = '') => storeAssistAct(bid, id, d, rating, note)
 function caseChanged() { void loadCases(); void live.refreshNow() }
 async function showSource(id: string) {
   if (!(await pane.value?.highlight(id))) note.value = t('ast.no_src')
@@ -195,7 +195,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         </header>
         <div v-if="current.blocked" class="banner warn" style="margin:10px 12px 0" data-testid="chat-blocked-note">{{ t('ch.blocked_note') }}</div>
         <div v-if="note" class="banner ok" style="margin:10px 12px 0" data-testid="chat-note">{{ note }}</div>
-        <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting"
+        <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting" note-on-bad
           @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" />
         <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt"
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()"

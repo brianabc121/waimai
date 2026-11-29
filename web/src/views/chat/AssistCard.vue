@@ -12,7 +12,10 @@ import { intentName, type AssistCase, type AssistDo } from '../../assist'
 
 const props = defineProps<{
   cases: AssistCase[] // newest first; the card is the newest one still open
-  act?: (id: number, d: AssistDo, rating?: string) => Promise<AssistCase> // none: read only
+  act?: (id: number, d: AssistDo, rating?: string, note?: string) => Promise<AssistCase> // none: read only
+  // a "not right" may come with a sentence of what is right, which the
+  // assistant learns from (the store's desk: docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.1 ③)
+  noteOnBad?: boolean
   drafting?: boolean // the box already has the staff's own words: copy, do not fill
   intent?: (k: string) => string // the kind's name (platform support has its own kinds)
   noOrder?: boolean // no order page to open from here
@@ -26,7 +29,8 @@ const c = computed(() => {
 })
 const folded = ref(typeof window !== 'undefined' && window.innerWidth < 768)
 const busy = ref(false), error = ref(''), copied = ref(false), rated = ref(false)
-watch(() => c.value?.id, () => { error.value = ''; copied.value = false; rated.value = false })
+const noting = ref(false), note = ref('')
+watch(() => c.value?.id, () => { error.value = ''; copied.value = false; rated.value = false; noting.value = false; note.value = '' })
 
 const talking = computed(() => c.value?.status === 'active' || c.value?.status === 'confirming')
 const s = computed(() => c.value?.summary ?? null)
@@ -41,12 +45,12 @@ function source(src: number[]): string {
   for (const id of src ?? []) { const m = c.value?.msgs?.[String(id)]; if (m) return m }
   return ''
 }
-async function run(d: AssistDo, rating = '') {
+async function run(d: AssistDo, rating = '', text = '') {
   if (!props.act || !c.value || busy.value) return
   busy.value = true; error.value = ''
   try {
-    const v = await props.act(c.value.id, d, rating)
-    if (d === 'feedback') rated.value = true
+    const v = await props.act(c.value.id, d, rating, text.trim())
+    if (d === 'feedback') { rated.value = true; noting.value = false; note.value = '' }
     emit('changed', v)
   } catch (e) {
     error.value = (e as { code?: string }).code === 'ASSIST_STATE' ? t('ast.err_state') : (e as Error).message
@@ -119,9 +123,14 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
           <template v-if="rated || c.rating">{{ c.rating ? t(c.rating === 'good' ? 'ast.good' : 'ast.bad') + ' · ' : '' }}{{ t('ast.rated') }}</template>
           <template v-else>{{ t('ast.rate') }}
             <button type="button" :disabled="busy" data-testid="assist-good" @click="run('feedback', 'good')">👍 {{ t('ast.good') }}</button>
-            <button type="button" :disabled="busy" data-testid="assist-bad" @click="run('feedback', 'bad')">👎 {{ t('ast.bad') }}</button>
+            <button type="button" :disabled="busy" :class="{ on: noting }" data-testid="assist-bad" @click="noteOnBad ? (noting = !noting) : run('feedback', 'bad')">👎 {{ t('ast.bad') }}</button>
           </template>
         </span>
+        <form v-if="noting && !rated && !c.rating" class="ac-note" data-testid="assist-note" @submit.prevent="run('feedback', 'bad', note)">
+          <input v-model="note" maxlength="500" :placeholder="t('kb.note_ph')" data-testid="assist-note-input" />
+          <button class="btn primary small" :disabled="busy" data-testid="assist-note-send">{{ t('kb.note_send') }}</button>
+          <button type="button" class="btn link small" :disabled="busy" data-testid="assist-note-skip" @click="run('feedback', 'bad')">{{ t('kb.note_skip') }}</button>
+        </form>
       </div>
     </template>
   </section>
@@ -155,6 +164,8 @@ const nextText = (n: { kind: string; order?: string }) => t('ast.n.' + n.kind, {
 .ac-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ac-rate { margin-inline-start: auto; font-size: 12.5px; color: #8a7a6c; display: flex; gap: 6px; align-items: center; }
 .ac-rate button { border: 1px solid #e5ded4; background: #fff; border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.ac-rate button.on { border-color: #e5352b; color: #b42318; }
+.ac-note { display: flex; gap: 6px; width: 100%; } .ac-note input { flex: 1; min-width: 0; font-size: 13px; }
 .ac-collect { margin: 0; font-size: 13.5px; color: #6b5a4c; display: flex; gap: 8px; align-items: center; }
 .ac-collect .dot, .ast-tag.bot::before { width: 7px; height: 7px; border-radius: 50%; background: #e0a800; flex: none; display: inline-block; }
 .acard.folded .ac-fields, .acard.folded .ac-acts { display: none; }
