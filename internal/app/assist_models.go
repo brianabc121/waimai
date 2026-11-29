@@ -583,4 +583,3 @@ func (a *App) relayModelList(ctx context.Context) ([]string, AIServiceState, err
 	st.CheckedAt = &at
 	return models, st, nil
 }
-

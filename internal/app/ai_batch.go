@@ -105,7 +105,9 @@ func (a *App) batchLine(ctx context.Context, model string) *relayLine {
 }
 
 // serviceBatch reports whether the model's batches have a line.
-func (a *App) serviceBatch(ctx context.Context, model string) bool { return a.batchLine(ctx, model) != nil }
+func (a *App) serviceBatch(ctx context.Context, model string) bool {
+	return a.batchLine(ctx, model) != nil
+}
 
 func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []aiBatchJob) error {
 	stored := make([]aiBatchStored, len(jobs))
