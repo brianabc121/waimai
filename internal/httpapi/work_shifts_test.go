@@ -72,4 +72,47 @@ func TestWorkShiftsOverHTTP(t *testing.T) {
 			t.Fatalf("xlsx %s: %d, %d bytes", path, code, len(data))
 		}
 	}
+
+	// counting the drawer at the end of a shift (§5.5, §8): order takers only
+	// once the owner lets them, and a count already made is put right only by
+	// who reconciles
+	cnt := fmt.Sprintf("/merchant/branches/%d/shift-count", f.branchID)
+	sid := shift["id"]
+	desk.want(403, "FORBIDDEN", "GET", cnt, nil)
+	desk.want(403, "FORBIDDEN", "PUT", cnt, map[string]any{"day": day, "shift_id": sid, "counted": 100})
+	rider.want(403, "FORBIDDEN", "GET", cnt, nil)
+	permsURL := fmt.Sprintf("/merchant/branches/%d/role-perms", f.branchID)
+	tbl := owner.want(200, "", "GET", permsURL, nil)
+	owner.want(200, "", "PUT", permsURL, map[string]any{"cashier": append(tbl["cashier"].([]any), "cash.count"), "manager": tbl["manager"]})
+	sh := desk.want(200, "", "GET", cnt, nil)
+	sheet := sh["sheet"].(map[string]any)
+	if sh["may_correct"] != false || sheet["day"] != day || len(sheet["shifts"].([]any)) != 2 {
+		t.Fatalf("the count sheet at the desk: %v", sh)
+	}
+	desk.want(422, "VALIDATION", "PUT", cnt, map[string]any{"day": day, "shift_id": 0, "counted": 100})
+	desk.want(422, "VALIDATION", "PUT", cnt, map[string]any{"day": day, "shift_id": sid, "counted": -1})
+	k := desk.want(200, "", "PUT", cnt, map[string]any{"day": day, "shift_id": sid, "counted": 100, "note": "交班"})["count"].(map[string]any)
+	if k["counted"] != 100.0 || k["corrections"] != nil {
+		t.Fatalf("the count: %v", k)
+	}
+	desk.want(403, "SHIFT_COUNTED", "PUT", cnt, map[string]any{"day": day, "shift_id": sid, "counted": 200})
+	if sh := mgr.want(200, "", "GET", cnt+"?day="+day, nil); sh["may_correct"] != true {
+		t.Fatalf("the manager's sheet: %v", sh["may_correct"])
+	}
+	k = mgr.want(200, "", "PUT", cnt, map[string]any{"day": day, "shift_id": sid, "counted": 200})["count"].(map[string]any)
+	if k["counted"] != 200.0 || k["corrections"] != 1.0 {
+		t.Fatalf("the count put right: %v", k)
+	}
+	// the report shows the count, the reconciliation page adds the shifts' counts up
+	r = owner.want(200, "", "GET", rep+"/day?day="+day, nil)
+	found := false
+	for _, x := range r["shifts"].([]any) {
+		if c, _ := x.(map[string]any)["count"].(map[string]any); c != nil && c["counted"] == 200.0 {
+			found = true
+		}
+	}
+	rc := owner.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%d/reconcile?from=%s&to=%s", f.branchID, day, day), nil)
+	if sc, _ := rc["shift_counts"].(map[string]any); !found || sc == nil || sc["shifts"] != 1.0 || sc["counted"] != 200.0 {
+		t.Fatalf("the count on the report and the reconciliation page: %v, %v", found, rc["shift_counts"])
+	}
 }

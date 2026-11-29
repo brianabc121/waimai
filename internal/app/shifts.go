@@ -255,6 +255,9 @@ type Shift struct {
 	// LastActionAt is the last thing the person did during a shift the
 	// system had to end, to help a manager decide when it really ended.
 	LastActionAt *time.Time `json:"last_action_at"`
+	// WorkShifts is the store's shifts the stretch overlaps, with the minutes
+	// in each (docs/SHIFT_DESIGN.md §5.1); empty where the store has none.
+	WorkShifts []WorkShiftSpan `json:"work_shifts"`
 }
 
 // AttendanceStaff is a person on the attendance page. Gone marks someone who
@@ -341,8 +344,17 @@ func (a *App) Attendance(ctx context.Context, branchID int64, from, to string) (
 	if out.Shifts == nil {
 		out.Shifts = []Shift{}
 	}
+	plans, err := workShiftPlans(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out.Shifts {
 		s := &out.Shifts[i]
+		end := now
+		if s.EndedAt != nil {
+			end = *s.EndedAt
+		}
+		s.WorkShifts = workShiftSpans(plans, loc, s.StartedAt, end)
 		if s.EndReason != "auto" || s.Edited || s.EndedAt == nil {
 			continue
 		}

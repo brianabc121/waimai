@@ -8,6 +8,7 @@ import { session } from '../../session'
 import type { Post } from '../../types'
 import ExportLink from './ExportLink.vue'
 import StaffTabs from './StaffTabs.vue'
+import WorkShiftPick from './WorkShiftPick.vue'
 import { addDays, clock, dayOf, hm, monthStart, weekday } from './time'
 import '../work/strings'
 import './strings'
@@ -39,6 +40,7 @@ const station = ref<number | null>(null)
 const slowOnly = ref(false)
 const page = ref(1)
 const error = ref('')
+const shift = ref('') // a work shift's name: only what was made in it
 
 function choose(p: Preset) {
   const d = today.value
@@ -60,7 +62,7 @@ const wd = (d: string) => t('weekday.' + weekday(d))
 const title = computed(() => single.value ? `${from.value} ${wd(from.value)}` : `${from.value.slice(5)} ~ ${to.value.slice(5)}`)
 const periodText = computed(() => preset.value === 'today' ? t('att.today') : preset.value === 'yesterday' ? t('kr.yesterday') : single.value ? from.value.slice(5) : t('kr.n_days', { n: span.value }))
 
-const range = () => `from=${from.value}&to=${to.value}`
+const range = () => `from=${from.value}&to=${to.value}` + (shift.value ? `&shift=${encodeURIComponent(shift.value)}` : '')
 let seq = 0
 async function load() {
   if (!from.value) choose('today')
@@ -86,7 +88,7 @@ async function loadDetail() {
   } catch (e) { if (mine === dseq) error.value = (e as Error).message }
 }
 onMounted(load)
-watch([from, to], () => { page.value = 1; station.value = null; load() })
+watch([from, to, shift], () => { page.value = 1; station.value = null; load() })
 watch(who, () => { page.value = 1; station.value = null; slowOnly.value = false; loadDetail() })
 watch([station, slowOnly], () => { if (page.value === 1) loadDetail(); else page.value = 1 })
 watch(page, loadDetail)
@@ -126,8 +128,9 @@ const pages = computed(() => detail.value ? Math.max(1, Math.ceil(detail.value.i
         <button :class="{ on: preset === 'custom' }" data-preset="custom" @click="preset = 'custom'">{{ t('kr.p.custom') }}</button>
       </span>
       <span v-if="preset === 'custom'" class="custom"><input v-model="from" type="date" name="from" :max="to"> ~ <input v-model="to" type="date" name="to" :min="from" :max="today"></span>
+      <WorkShiftPick v-model="shift" />
       <span class="grow"></span>
-      <ExportLink list="reports/kitchen" :from="from" :to="to" />
+      <ExportLink list="reports/kitchen" :from="from" :to="to" :shift="shift" />
     </div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
 

@@ -22,6 +22,7 @@ import { storeChats } from '../chat'
 import '../brands'
 import '../stored'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
+import ShiftCountSheet from './ShiftCountSheet.vue'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -30,6 +31,9 @@ const role = computed(() => currentRole()?.role ?? '')
 const blocked = computed(() => { const p = pagePerms(route.path); return !!p && !can(...p) })
 const show = (path: string) => { const p = pagePerms(path); return !p || can(...p) }
 // 平台下单 only once the store is on a delivery platform (docs/ORDER_TYPES_DESIGN.md §7.1)
+// the running shift in the side bar opens the count of the drawer for who may count (docs/SHIFT_DESIGN.md §5.5)
+const counting = ref(false)
+const mayCount = computed(() => can('cash.count', 'reconcile'))
 const showPlatform = computed(() => show('/merchant/order/platform') && !!currentRole()?.platforms)
 // Menu groups with pages under them fold; all start folded except the one the
 // open page is in, which opens by itself.
@@ -120,10 +124,11 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button>
       </div>
       <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}</span></div>
-      <div v-if="workShifts?.now && !viewing" class="shell-shift" data-testid="nav-shift" :title="t('ws.now')">
+      <component :is="mayCount ? 'button' : 'div'" v-if="workShifts?.now && !viewing" class="shell-shift" :class="{ act: mayCount }" data-testid="nav-shift"
+        :title="mayCount ? t('wc.title') : t('ws.now')" @click="mayCount && (counting = true)">
         <i :style="{ background: workShifts.now.shift?.color || OUTSIDE_COLOR }"></i>
         <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
-      </div>
+      </component>
       <div class="shell-links">
         <template v-if="show('/merchant/order/dine') || show('/merchant/order/delivery') || showPlatform || show('/merchant/queue') || show('/merchant/order/topup')">
           <button class="navgrp" :class="{ open: isOpen('pos') }" :aria-expanded="isOpen('pos')" data-testid="nav-pos" @click="toggleGrp('pos')"><span class="grow">{{ t('pos.nav') }}</span><i class="caret"></i></button>
@@ -222,6 +227,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
       <router-view v-else :key="session.branchId" />
     </main>
     <ApprovePinDialog v-if="pinOpen" @close="pinOpen = false" />
+    <ShiftCountSheet v-if="counting" @close="counting = false" />
   </div>
 </template>
 

@@ -16,6 +16,44 @@ import (
 func (s *Server) shiftReportRoutes(auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/shift-report/day", s.withBranch(pReconcile, s.shiftReportDay))
 	auth.GET("/merchant/branches/:bid/shift-report/range", s.withBranch(pReconcile, s.shiftReportRange))
+	// counting the drawer at the end of a shift (§5.5)
+	auth.GET("/merchant/branches/:bid/shift-count", s.withBranch(pShiftCount, s.shiftCountSheet))
+	auth.PUT("/merchant/branches/:bid/shift-count", s.withBranch(pShiftCount, s.saveShiftCount))
+}
+
+// Who reconciles counts too; the owner may let other roles count.
+var pShiftCount = need(app.PermCashCount, app.PermReconcile)
+
+func (s *Server) shiftCountSheet(c *gin.Context, bid int64) {
+	if !currentUser(c).AllBrands(bid) {
+		fail(c, errNotBrands) // the drawer is every brand's
+		return
+	}
+	r, err := s.App.ShiftCountSheet(c, bid, c.Query("day"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	reply(c, gin.H{"sheet": r, "may_correct": permError(c, bid, pReconcile) == nil}, nil)
+}
+
+func (s *Server) saveShiftCount(c *gin.Context, bid int64) {
+	var in struct {
+		Day     string `json:"day"`
+		ShiftID int64  `json:"shift_id"`
+		Counted int64  `json:"counted"`
+		Note    string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if !currentUser(c).AllBrands(bid) {
+		fail(c, errNotBrands)
+		return
+	}
+	// a count already made is put right only by who reconciles (§8)
+	k, err := s.App.SaveShiftCount(c, bid, in.Day, in.ShiftID, in.Counted, in.Note, permError(c, bid, pReconcile) == nil, staffActor(c))
+	reply(c, gin.H{"count": k}, err)
 }
 
 func (s *Server) shiftReportDay(c *gin.Context, bid int64) {

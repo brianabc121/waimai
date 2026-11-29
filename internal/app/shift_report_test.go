@@ -10,7 +10,7 @@ import (
 )
 
 // The shift report (docs/SHIFT_DESIGN.md §6, docs/PRICING_CHECK.md sample
-// S21): sales by the shift an order was placed in, takings by the shift the
+// S22): sales by the shift an order was placed in, takings by the shift the
 // money came in, and the rule that the shifts add up to the day.
 
 // shiftStory is five pickups of a tax-inclusive store (service 5%,
@@ -58,32 +58,32 @@ func newShiftStory(t *testing.T, shifts []app.WorkShiftEntry) *shiftStory {
 	// A: tea, placed 09:00 and paid 09:30
 	oa := finishPickup(t, pickup(s.tea), s.staff)
 	at(oa, s.day+" 09:00", s.day+" 09:30")
-	checked(t, "S21 A", oa.ID)
+	checked(t, "S22 A", oa.ID)
 	// B: chicken, placed 16:50 and paid 17:10: sold in one shift, paid in the next
 	ob := finishPickup(t, pickup(s.chicken, s.spiceMild), s.staff)
 	at(ob, s.day+" 16:50", s.day+" 17:10")
-	checked(t, "S21 B", ob.ID)
+	checked(t, "S22 B", ob.ID)
 	// C: water, placed 23:00 and paid 01:00 after midnight
 	oc := finishPickup(t, pickup(s.water), s.staff)
 	at(oc, s.day+" 23:00", s.next+" 01:00")
-	checked(t, "S21 C", oc.ID)
+	checked(t, "S22 C", oc.ID)
 	// D: tea, placed 02:00 after midnight and turned down
 	od := pickup(s.tea)
 	_, err = a.Reject(ctx, od.ID, 0, "sold out", s.staff)
 	noErr(t, err)
 	at(od, s.next+" 02:00", s.next+" 02:00")
-	checked(t, "S21 D", od.ID)
+	checked(t, "S22 D", od.ID)
 	// E: tea, placed 07:00 and paid 07:05
 	oe := finishPickup(t, pickup(s.tea), s.staff)
 	at(oe, s.day+" 07:00", s.day+" 07:05")
-	checked(t, "S21 E", oe.ID)
+	checked(t, "S22 E", oe.ID)
 	// 20.00 of A given back in cash at 18:00
 	rq, _, err := a.Refund(ctx, oa.ID, app.RefundInput{Lines: refundLines(itemByName(oa, "tea").ID, 1), Reason: "x",
 		Method: "cash", Amount: i64(2000)}, owner)
 	noErr(t, err)
 	tamper(t, `UPDATE order_refunds r SET created_at = $2::timestamp AT TIME ZONE b.timezone FROM branches b
 		WHERE b.id = r.branch_id AND r.id = $1`, rq.RefundID, s.day+" 18:00")
-	checked(t, "S21 A refunded", oa.ID)
+	checked(t, "S22 A refunded", oa.ID)
 	return s
 }
 
@@ -179,8 +179,8 @@ func wantShiftColumn(t *testing.T, c app.ShiftColumn, w shiftWant) {
 	}
 }
 
-// Sample S21: three shifts from 08:00, so the shift day is not the calendar day.
-func TestPricingSampleS21_ShiftReport(t *testing.T) {
+// Sample S22: three shifts from 08:00, so the shift day is not the calendar day.
+func TestPricingSampleS22_ShiftReport(t *testing.T) {
 	s := newShiftStory(t, threeShifts)
 	ctx, a := context.Background(), testApp
 	r, err := a.ShiftDay(ctx, s.branchID, nil, s.day)
@@ -293,4 +293,183 @@ func TestShiftReportMatchesReconciliation(t *testing.T) {
 	wantShiftColumn(t, r.Shifts[2], shiftWant{"", 1, 0, 4150, 0, 0, 0, 0, 0})
 	wantShiftColumn(t, r.Total, shiftWant{"", 4, 0, 39385, 3, 35235, 2000, 33235, 33235})
 	walletClean(t)
+}
+
+// Who worked which shift, and the count at the end of a shift
+// (docs/SHIFT_DESIGN.md §5.2, §5.5), on the store of sample S22.
+func TestShiftStaffAndCount(t *testing.T) {
+	s := newShiftStory(t, threeShifts)
+	ctx, a := context.Background(), testApp
+	// R1 clocked on at 07:50 and off at 17:30: 10 minutes of the night shift
+	// before (too few to count), all 540 of 早班, 30 of 中班.
+	_, err := a.DB.Exec(ctx, `INSERT INTO staff_shifts (user_id, branch_id, started_at, ended_at)
+		SELECT $1, b.id, $3::timestamp AT TIME ZONE b.timezone, $4::timestamp AT TIME ZONE b.timezone FROM branches b WHERE b.id=$2`,
+		s.rider1, s.branchID, s.day+" 07:50", s.day+" 17:30")
+	noErr(t, err)
+	att, err := a.Attendance(ctx, s.branchID, s.day, s.day)
+	noErr(t, err)
+	if len(att.Shifts) != 1 {
+		t.Fatalf("attendance: %+v", att.Shifts)
+	}
+	sp := att.Shifts[0].WorkShifts
+	if len(sp) != 2 || sp[0].Name != "早班" || sp[0].Minutes != 540 || sp[0].Day != s.day || sp[1].Name != "中班" || sp[1].Minutes != 30 {
+		t.Fatalf("the shifts of 07:50–17:30: %+v", sp)
+	}
+	r, err := a.ShiftDay(ctx, s.branchID, nil, s.day)
+	noErr(t, err)
+	staff := func(c app.ShiftColumn) (int, int) {
+		for _, p := range c.Staff {
+			if p.UserID == s.rider1 {
+				return len(c.Staff), p.Minutes
+			}
+		}
+		return len(c.Staff), -1
+	}
+	if n, m := staff(r.Shifts[0]); n != 1 || m != 540 {
+		t.Fatalf("早班 staff: %+v", r.Shifts[0].Staff)
+	}
+	if n, m := staff(r.Shifts[1]); n != 1 || m != 30 {
+		t.Fatalf("中班 staff: %+v", r.Shifts[1].Staff)
+	}
+	if len(r.Shifts[2].Staff) != 0 {
+		t.Fatalf("晚班 staff: %+v", r.Shifts[2].Staff)
+	}
+	// the day began at 08:00: 570 of the 580 minutes are in it
+	if n, m := staff(r.Total); n != 1 || m != 570 {
+		t.Fatalf("the day's staff: %+v", r.Total.Staff)
+	}
+	y, err := a.ShiftDay(ctx, s.branchID, nil, s.before)
+	noErr(t, err)
+	if len(y.Shifts[2].Staff) != 0 {
+		t.Fatalf("ten minutes are not a shift: %+v", y.Shifts[2].Staff)
+	}
+
+	// counting 早班: the drawer should hold 82.45 (sample S22), 80.00 are in it
+	early, mid := r.Shifts[0].ID, r.Shifts[1].ID
+	k, err := a.SaveShiftCount(ctx, s.branchID, s.day, early, 8000, "少 2.45", false, s.staff)
+	noErr(t, err)
+	if k.Expected != 8245 || k.Counted != 8000 || k.Corrections != 0 {
+		t.Fatalf("早班 counted: %+v", k)
+	}
+	// counting again is a correction: not for everyone, and it is kept
+	_, err = a.SaveShiftCount(ctx, s.branchID, s.day, early, 8245, "", false, s.staff)
+	wantCode(t, err, "SHIFT_COUNTED")
+	k, err = a.SaveShiftCount(ctx, s.branchID, s.day, early, 8245, "找到了", true, s.staff)
+	noErr(t, err)
+	if k.Counted != 8245 || k.Corrections != 1 {
+		t.Fatalf("早班 corrected: %+v", k)
+	}
+	var logged int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE branch_id=$1 AND action IN ('cash.shift_counted', 'cash.shift_count_corrected')`,
+		s.branchID).Scan(&logged))
+	if logged != 2 {
+		t.Fatalf("%d audit entries", logged)
+	}
+	// 中班: 187.45 came in, 20.00 went back: 167.45; counted to the cent
+	_, err = a.SaveShiftCount(ctx, s.branchID, s.day, mid, 16745, "", false, s.staff)
+	noErr(t, err)
+	_, err = a.SaveShiftCount(ctx, s.branchID, s.day, 0, 100, "", true, s.staff)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.SaveShiftCount(ctx, s.branchID, s.day, early, -1, "", true, s.staff)
+	wantCode(t, err, "VALIDATION")
+	// a shift that has not begun cannot be counted
+	far := time.Now().AddDate(0, 0, 3).Format("2006-01-02")
+	_, err = a.SaveShiftCount(ctx, s.branchID, far, early, 100, "", true, s.staff)
+	wantCode(t, err, "VALIDATION")
+
+	r, err = a.ShiftDay(ctx, s.branchID, nil, s.day)
+	noErr(t, err)
+	if c := r.Shifts[0].Count; c == nil || c.Counted != 8245 || r.Shifts[1].Count == nil || r.Shifts[2].Count != nil {
+		t.Fatalf("counts on the report: %+v %+v %+v", r.Shifts[0].Count, r.Shifts[1].Count, r.Shifts[2].Count)
+	}
+	sheet, err := a.ShiftCountSheet(ctx, s.branchID, s.day)
+	noErr(t, err)
+	if len(sheet.Shifts) != 3 || sheet.Shifts[2].Expected != 4150 || sheet.Shifts[2].Count != nil || !sheet.Shifts[2].Started || sheet.Shifts[2].Running {
+		t.Fatalf("the counting sheet: %+v", sheet.Shifts)
+	}
+	// the day's own count is still there, apart from the shifts'; the
+	// reconciliation page adds the shifts' counts up: 82.45 + 167.45 = 249.90
+	_, err = a.SaveCashCount(ctx, s.branchID, s.day, 30000, "", s.staff)
+	noErr(t, err)
+	rc, err := a.Reconciliation(ctx, s.branchID, nil, s.day, s.day)
+	noErr(t, err)
+	if rc.CashCount == nil || rc.CashCount.Counted != 30000 || rc.ShiftCounts == nil || rc.ShiftCounts.Shifts != 2 ||
+		rc.ShiftCounts.Expected != 24990 || rc.ShiftCounts.Counted != 24990 {
+		t.Fatalf("the reconciliation page: %+v %+v", rc.CashCount, rc.ShiftCounts)
+	}
+	// a count changes no figure
+	shiftsAddUp(t, r)
+	wantShiftColumn(t, r.Total, shiftWant{"", 3, 1, 31140, 3, 31140, 2000, 29140, 29140})
+	walletClean(t)
+}
+
+// The work summaries by shift (docs/SHIFT_DESIGN.md §7): what was made and
+// the time clocked on, narrowed to the shifts of one name.
+func TestWorkSummariesByShift(t *testing.T) {
+	s := newShiftStory(t, threeShifts)
+	ctx, a := context.Background(), testApp
+	// 07:50–17:30 at work: 540 minutes of 早班, 30 of 中班, 580 in all
+	_, err := a.DB.Exec(ctx, `INSERT INTO staff_shifts (user_id, branch_id, started_at, ended_at)
+		SELECT $1, b.id, $3::timestamp AT TIME ZONE b.timezone, $4::timestamp AT TIME ZONE b.timezone FROM branches b WHERE b.id=$2`,
+		s.rider1, s.branchID, s.day+" 07:50", s.day+" 17:30")
+	noErr(t, err)
+	for name, want := range map[string]int{"": 580, "早班": 540, "中班": 30, "晚班": 0, "没有这个班": 0} {
+		rep, err := a.RiderReport(ctx, s.branchID, s.day, s.day, name)
+		noErr(t, err)
+		got := -1
+		for _, r := range rep.Riders {
+			if r.ID == s.rider1 {
+				got = r.ShiftMinutes
+			}
+		}
+		if got != want {
+			t.Fatalf("rider minutes in %q: %d, want %d", name, got, want)
+		}
+	}
+	// everything was made five minutes after it was ordered; the clock says
+	// which shift that is: 早班 08:00–17:00, 中班 17:00–24:00, 晚班 00:00–08:00
+	_, err = a.DB.Exec(ctx, `UPDATE order_items oi SET ready_by=$2, ready_via='phone', ready_at=o.created_at + interval '5 minutes'
+		FROM orders o WHERE o.id = oi.order_id AND o.branch_id=$1`, s.branchID, s.rider1)
+	noErr(t, err)
+	want := map[string]int{}
+	rows, err := a.DB.Query(ctx, `SELECT to_char(oi.ready_at AT TIME ZONE b.timezone, 'HH24')::int, sum(oi.qty)::int
+		FROM order_items oi JOIN branches b ON b.id = oi.branch_id WHERE oi.branch_id=$1 GROUP BY 1`, s.branchID)
+	noErr(t, err)
+	for rows.Next() {
+		var h, n int
+		noErr(t, rows.Scan(&h, &n))
+		name := "晚班"
+		if h >= 17 {
+			name = "中班"
+		} else if h >= 8 {
+			name = "早班"
+		}
+		want[name] += n
+		want[""] += n
+	}
+	rows.Close()
+	noErr(t, rows.Err())
+	if want["早班"] == 0 || want["中班"] == 0 || want["晚班"] == 0 || want["早班"]+want["中班"]+want["晚班"] != want[""] {
+		t.Fatalf("the story has goods in every shift: %v", want)
+	}
+	for _, name := range []string{"", "早班", "中班", "晚班", "没有这个班"} {
+		rep, err := a.KitchenReport(ctx, s.branchID, s.before, s.next, name)
+		noErr(t, err)
+		d, err := a.KitchenDetail(ctx, s.branchID, s.rider1, s.before, s.next, name, app.KitchenFilter{})
+		noErr(t, err)
+		all, err := a.KitchenDishes(ctx, s.branchID, s.before, s.next, name)
+		noErr(t, err)
+		n := 0
+		for _, x := range all {
+			n += x.Qty
+		}
+		if rep.TotalQty != want[name] || d.Qty != want[name] || n != want[name] {
+			t.Fatalf("made in %q: summary %d, detail %d, export %d, want %d", name, rep.TotalQty, d.Qty, n, want[name])
+		}
+	}
+	d, err := a.KitchenDetail(ctx, s.branchID, s.rider1, s.day, s.day, "中班", app.KitchenFilter{})
+	noErr(t, err)
+	if d.ShiftMinutes != 30 {
+		t.Fatalf("minutes in 中班: %d", d.ShiftMinutes)
+	}
 }

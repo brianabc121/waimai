@@ -17,9 +17,10 @@ import { session } from '../session'
 import type { PayChannel } from '../types'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts, type ShiftColumn, type ShiftDayReport, type ShiftRangeReport, type ShiftRangeShift, type ShiftTakingsRow } from '../workShifts'
 import './staff/strings'
-import { addDays, addMonths, clock, dayOf, monthEnd, monthStart, weekday } from './staff/time'
+import { addDays, addMonths, clock, dayOf, hm, monthEnd, monthStart, weekday } from './staff/time'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
+import ShiftCountSheet from './ShiftCountSheet.vue'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
@@ -92,6 +93,10 @@ const rowName = (r: ShiftTakingsRow) => r.pay_type === 'online' ? `${t('ck.pt.on
 const rowOf = (c: ShiftColumn, r: ShiftTakingsRow) => c.takings.rows.find(x => rowKey(x) === rowKey(r))
 const typeOf = (c: ShiftColumn, k: string) => c.sales.types.find(x => x.type === k)
 const picked = computed(() => cols.value.find(c => c.id === sel.value) ?? null)
+const counting = ref(false)
+const countDiff = (c: { counted: number; expected: number }) => c.counted === c.expected ? t('wc.even')
+  : c.counted < c.expected ? t('wc.short', { v: m(c.expected - c.counted) }) : t('wc.over', { v: m(c.counted - c.expected) })
+const staffTime = (p: { from: string | null; to: string | null }) => p.from ? `${clock(p.from, tz.value)} – ${p.to ? clock(p.to, tz.value) : t('wr.st.at_work')}` : t('wr.st.no_clock')
 const drawerExtra = (c: ShiftColumn) => (c.takings.cash.stored_in ?? 0) - (c.takings.cash.stored_out ?? 0)
 
 // ---- a period ----
@@ -150,7 +155,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
             <div class="row between"><b>{{ colName(c) }}</b>
               <span class="muted small">{{ c.id === 0 ? t('wr.n_shifts', { n: cols.filter(x => x.id > 0).length }) : c.id > 0 ? `${c.start}–${c.end}` : '' }}</span></div>
             <b class="big">{{ m(c.sales.total) }}</b>
-            <span class="muted small">{{ t('wr.orders_n', { n: c.sales.orders }) }} · {{ t('wr.avg', { v: avg(c) }) }}</span>
+            <span class="muted small">{{ t('wr.orders_n', { n: c.sales.orders }) }} · {{ t('wr.avg', { v: avg(c) }) }}<template v-if="c.id >= 0 && c.staff?.length"> · {{ t('wr.staff_n', { n: c.staff.length }) }}</template></span>
             <div class="bar"><i :style="{ width: (c.id === 0 ? 100 : share(c.sales.total, rep.total.sales.total)) + '%', background: colColor(c) }"></i></div>
           </div>
         </div>
@@ -174,6 +179,11 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                   <td class="r" :class="{ neg: rep.total.takings.refunds.total }"><b>{{ neg(rep.total.takings.refunds.total) }}</b></td></tr>
                 <tr class="net" data-row="net"><td>{{ t('wr.net') }}</td><td v-for="c in cols" :key="c.id" class="r">{{ m(c.takings.net) }}</td><td class="r"><b>{{ m(rep.total.takings.net) }}</b></td></tr>
                 <tr v-if="rep.whole" data-row="drawer"><td>{{ t('wr.expected') }}</td><td v-for="c in cols" :key="c.id" class="r">{{ m(c.takings.cash.expected) }}</td><td class="r"><b>{{ m(rep.total.takings.cash.expected) }}</b></td></tr>
+                <tr v-if="rep.whole" data-row="count"><td>{{ t('wr.count_row') }}</td>
+                  <td v-for="c in cols" :key="c.id" class="r"><template v-if="c.id > 0">
+                    <span v-if="c.count" class="tag" :class="c.count.counted === c.count.expected ? 'ok' : 'warn'">{{ t('wc.counted') }} · {{ countDiff(c.count) }}</span>
+                    <span v-else class="tag">{{ t('wc.not_counted') }}</span></template></td>
+                  <td class="r"><button type="button" class="btn small" data-testid="wr-count" @click="counting = true">{{ t('wc.count') }}</button></td></tr>
                 <tr><td></td><td v-for="c in cols" :key="c.id" class="r"><button type="button" class="btn link" :data-testid="'wr-detail-' + c.id" @click="sel = sel === c.id ? null : c.id">{{ t('wr.detail') }}</button></td><td></td></tr>
               </tbody>
             </table>
@@ -221,7 +231,18 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
               </tbody></table>
             </div>
           </div>
+          <div v-if="picked.id > 0" data-testid="wr-staff">
+            <h3>{{ t('wr.staff_h') }}</h3>
+            <p v-if="!picked.staff?.length" class="muted small" style="margin:0">{{ t('wr.staff_none') }}</p>
+            <div v-else class="ox-scroll"><table class="data">
+              <thead><tr><th>{{ t('wr.st.name') }}</th><th>{{ t('wr.st.time') }}</th><th class="r">{{ t('wr.st.hours') }}</th><th class="r">{{ t('wr.st.orders') }}</th>
+                <th class="r">{{ t('wr.st.ready') }}</th><th class="r">{{ t('wr.st.delivered') }}</th></tr></thead>
+              <tbody><tr v-for="p in picked.staff" :key="p.user_id"><td><b>{{ p.name }}</b></td><td>{{ staffTime(p) }}</td>
+                <td class="r">{{ p.from ? hm(p.minutes) : '—' }}</td><td class="r">{{ p.orders || '—' }}</td><td class="r">{{ p.ready || '—' }}</td><td class="r">{{ p.delivered || '—' }}</td></tr></tbody>
+            </table></div>
+          </div>
         </div>
+        <ShiftCountSheet v-if="counting" :day="rep.day" @close="counting = false" @saved="load" />
       </template>
     </template>
 
@@ -308,7 +329,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
 .neg { color: #b8392a; }
 .ox-stat .v.ok { color: var(--ok, #2f7a2a); }
 .cols { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
-.cols h3 { margin: 0 0 6px; font-size: 15px; }
+.cols h3, [data-testid=wr-staff] h3 { margin: 0 0 6px; font-size: 15px; }
 .cols tr.net td { background: #f7efe2; }
 .legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
 .chart { display: flex; align-items: flex-end; gap: 4px; height: 200px; padding-top: 6px; }

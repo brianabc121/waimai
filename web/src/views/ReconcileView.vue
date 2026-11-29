@@ -17,6 +17,7 @@ import { platformName } from '../platforms'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import '../stored'
+import '../workShifts'
 
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
@@ -28,7 +29,7 @@ interface Summary { timezone: string; currency: string; count: number; total: nu
   stored?: { count: number; paid: number; bonus: number; cash: number; card: number; online: number; revoked: number; revoked_cash: number; revoked_bonus: number
     spent_principal: number; spent_bonus: number; cashouts: number; paid_out: number; cash_out?: number; cashout_cash: number; clawback: number }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number }
-  cash_count: CashCount | null; platforms: ReconPlatform[]; types: ReconType[]
+  cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
 interface Payment { order_id: number; public_no: string; paid_at: string; service_type: string; table_name: string; channel_id: number
   method: string; names: Record<string, string>; amount: number; staff: string; status: '' | 'ok' | 'problem'; note: string; checked_by: string; checked_at: string | null }
@@ -218,6 +219,10 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
             <button class="btn primary" :disabled="counted == null || count.busy" data-testid="rc-count-save" @click="saveCount">{{ t('rc.count_save') }}</button>
             <div v-if="sum.cash_count" class="muted small" data-testid="rc-counted-by">{{ t('rc.counted_by', { name: sum.cash_count.counted_by || t('rc.someone'), at: when(sum.cash_count.at) }) }}
               · {{ t('rc.counted') }} {{ m(sum.cash_count.counted) }} · {{ t('rc.diff') }} {{ diffText(sum.cash_count.counted - sum.cash_count.expected) }}</div>
+            <div v-if="sum.shift_counts" class="muted small" data-testid="rc-shift-counts">{{ t('wc.sum', { n: sum.shift_counts.shifts, v: m(sum.shift_counts.counted),
+              d: sum.shift_counts.counted === sum.shift_counts.expected ? t('wc.even') : sum.shift_counts.counted < sum.shift_counts.expected
+                ? t('wc.short', { v: m(sum.shift_counts.expected - sum.shift_counts.counted) }) : t('wc.over', { v: m(sum.shift_counts.counted - sum.shift_counts.expected) }) }) }}
+              <router-link to="/merchant/shifts">{{ t('wr.nav') }} ›</router-link></div>
           </template>
           <p v-else class="muted small" style="margin:0">{{ t('rc.count_day_only') }}</p>
         </div>

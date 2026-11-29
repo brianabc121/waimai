@@ -7,6 +7,7 @@ import { money, t } from '../../i18n'
 import { session } from '../../session'
 import ExportLink from './ExportLink.vue'
 import PeriodBar from './PeriodBar.vue'
+import WorkShiftPick from './WorkShiftPick.vue'
 import StaffTabs from './StaffTabs.vue'
 import { clock, hm, weekday } from './time'
 import { km, signedKm, type Trip, tripState } from './trips'
@@ -30,13 +31,15 @@ const detail = ref<Detail | null>(null)
 const who = ref<number | null>(null)
 const openDays = ref<Set<string>>(new Set())
 const error = ref('')
+const shift = ref('') // a work shift's name: only the trips that set out in it
+const range = () => `from=${from.value}&to=${to.value}` + (shift.value ? `&shift=${encodeURIComponent(shift.value)}` : '')
 
 let seq = 0
 async function load() {
   if (!from.value || from.value > to.value) return
   const mine = ++seq
   try {
-    const r = await get<Report>(`/merchant/branches/${bid}/reports/riders?from=${from.value}&to=${to.value}`)
+    const r = await get<Report>(`/merchant/branches/${bid}/reports/riders?${range()}`)
     if (mine !== seq) return
     if (r.timezone !== tz.value) { tz.value = r.timezone; return }
     report.value = r; error.value = ''
@@ -49,7 +52,7 @@ async function loadDetail() {
   if (who.value === null) { detail.value = null; return }
   const mine = ++dseq
   try {
-    const d = await get<Detail>(`/merchant/branches/${bid}/reports/riders/${who.value}?from=${from.value}&to=${to.value}`)
+    const d = await get<Detail>(`/merchant/branches/${bid}/reports/riders/${who.value}?${range()}`)
     if (mine !== dseq) return
     detail.value = d; error.value = ''
     // one day is open; of a longer period the last day with trips
@@ -57,7 +60,7 @@ async function loadDetail() {
   } catch (e) { if (mine === dseq) error.value = (e as Error).message }
 }
 onMounted(load)
-watch([from, to], load)
+watch([from, to, shift], load)
 watch(who, loadDetail)
 
 const sum = (f: (l: Line) => number) => (report.value?.riders ?? []).reduce((n, l) => n + f(l), 0)
@@ -78,7 +81,7 @@ const dayText = (d: string) => `${d.slice(5)} ${t('weekday.' + weekday(d))}`
 <template>
   <div class="ox warm"><div class="page srp" data-testid="rider-report">
     <StaffTabs />
-    <div class="row wrap" style="margin-bottom:14px"><PeriodBar ref="period" v-model:from="from" v-model:to="to" :tz="tz" /><span class="grow"></span><ExportLink list="reports/riders" :from="from" :to="to" /></div>
+    <div class="row wrap" style="margin-bottom:14px"><PeriodBar ref="period" v-model:from="from" v-model:to="to" :tz="tz" /><WorkShiftPick v-model="shift" /><span class="grow"></span><ExportLink list="reports/riders" :from="from" :to="to" :shift="shift" /></div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-if="report && !report.store_set" class="banner warn" style="margin-bottom:12px" data-testid="rr-no-store">{{ t('rr.no_store') }}
       <router-link to="/merchant/delivery-map">{{ t('rr.go_map') }}</router-link></div>
