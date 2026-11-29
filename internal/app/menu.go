@@ -252,11 +252,8 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		} else if err != nil {
 			return err
 		}
-		optionsBefore, err := itemOptionNames(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM option_groups WHERE item_id=$1 AND topping_template_id IS NULL`, id); err != nil {
+		// the same writing as the Excel and picture imports (codex review 979ad91 L1)
+		if err := writeGroups(ctx, tx, id, in.Groups); err != nil {
 			return err
 		}
 		if in.PlatformPrices != nil {
@@ -273,22 +270,6 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 			if err := setItemNoteTemplates(ctx, tx, branchID, id, *in.NoteTemplateIDs); err != nil {
 				return err
 			}
-		}
-		for gi, g := range in.Groups {
-			var gid int64
-			if err := tx.QueryRow(ctx, `INSERT INTO option_groups (item_id, name, name_en, min_select, max_select, sort)
-				VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, id, g.Name, g.NameEn, g.MinSelect, g.MaxSelect, gi).Scan(&gid); err != nil {
-				return err
-			}
-			for oi, o := range g.Options {
-				if _, err := tx.Exec(ctx, `INSERT INTO options (group_id, name, name_en, price_delta, sold_out, sort)
-					VALUES ($1,$2,$3,$4,$5,$6)`, gid, o.Name, o.NameEn, o.PriceDelta, o.SoldOut, oi); err != nil {
-					return err
-				}
-			}
-		}
-		if err := carryOptionTranslations(ctx, tx, id, optionsBefore); err != nil {
-			return err
 		}
 		if err := syncItemToppings(ctx, tx, id); err != nil {
 			return err

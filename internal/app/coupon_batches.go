@@ -165,8 +165,11 @@ func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {
 		return 0, err
 	}
+	// the batch is locked before its value is read: the coupon given and the
+	// budget it takes are the same value, even when an admin edits the batch
+	// meanwhile (codex review 979ad91 M4)
 	var bt CouponBatch
-	err := tx.QueryRow(ctx, `SELECT `+batchCols+` FROM coupon_batches WHERE id=$1`, batchID).Scan(bt.scan()...)
+	err := tx.QueryRow(ctx, `SELECT `+batchCols+` FROM coupon_batches WHERE id=$1 FOR UPDATE`, batchID).Scan(bt.scan()...)
 	if isNoRows(err) {
 		return 0, ErrNotFound
 	} else if err != nil {
@@ -184,9 +187,15 @@ func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int
 	if had >= limit {
 		return 0, nil
 	}
+	// the budget counts the coupons given at the value each was given at,
+	// not today's value times how many were given
+	given, err := batchGiven(ctx, tx, batchID)
+	if err != nil {
+		return 0, err
+	}
 	err = tx.QueryRow(ctx, `UPDATE coupon_batches SET issued_count = issued_count + 1 WHERE id=$1 AND status='active'
 		AND (total_quota IS NULL OR issued_count < total_quota)
-		AND (budget IS NULL OR (issued_count + 1) * value <= budget) RETURNING issued_count`, batchID).Scan(new(int))
+		AND (budget IS NULL OR $2 + value <= budget) RETURNING issued_count`, batchID, given).Scan(new(int))
 	if isNoRows(err) {
 		return 0, nil
 	} else if err != nil {
@@ -208,6 +217,14 @@ func issueCoupon(ctx context.Context, tx pgx.Tx, batchID, customerID int64) (int
 		bt.ID, customerID, bt.Issuer, bt.Kind, bt.BranchID, bt.Currency, bt.Name, bt.NameEn, bt.Value, bt.Threshold,
 		bt.Scope, bt.ScopeIDs, bt.Source, exp, bt.CountryCode, bt.Country, bt.Province).Scan(&id)
 	return id, err
+}
+
+// batchGiven is what the coupons a batch gave out are worth, each at the
+// value it was given at.
+func batchGiven(ctx context.Context, q Querier, batchID int64) (int64, error) {
+	var given int64
+	err := q.QueryRow(ctx, `SELECT COALESCE(sum(value), 0) FROM customer_coupons WHERE batch_id=$1`, batchID).Scan(&given)
+	return given, err
 }
 
 // giftNewCustomer gives a customer who just signed up every running
@@ -505,10 +522,8 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 			}
 		} else {
 			var status string
-			var issued int
-			var value int64
-			err := tx.QueryRow(ctx, `SELECT status, issued_count, value FROM coupon_batches WHERE id=$1 AND issuer='platform'
-				FOR UPDATE`, id).Scan(&status, &issued, &value)
+			err := tx.QueryRow(ctx, `SELECT status FROM coupon_batches WHERE id=$1 AND issuer='platform'
+				FOR UPDATE`, id).Scan(&status)
 			if isNoRows(err) {
 				return ErrNotFound
 			} else if err != nil {
@@ -517,7 +532,12 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 			if status == "ended" {
 				return ErrInvalidState("an ended batch cannot be edited")
 			}
-			if in.Budget != nil && *in.Budget < int64(issued)*in.Value {
+			// what was given out keeps its value: a new value only counts for the coupons still to come
+			given, err := batchGiven(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if in.Budget != nil && *in.Budget < given {
 				return ErrValidation("the budget cannot be lower than what was already given out")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE coupon_batches SET source=$2, name=$3, name_en=$4, currency=$5, value=$6,

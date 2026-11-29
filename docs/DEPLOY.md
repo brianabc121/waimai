@@ -305,7 +305,7 @@ docker compose start api worker
 
 ## 12. 不用 Docker 的单机运行
 
-只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.24、Node 22 和 PostgreSQL 16：
+只想在一台机器上快速跑起来（例如内部演示），可以直接用二进制，需要 Go 1.25、Node 22 和 PostgreSQL 16：
 
 ```bash
 export DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai?sslmode=disable'
@@ -463,7 +463,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 | 名字 | 值 |
 |---|---|
-| `WORKBENCH_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠 |
+| `WORKBENCH_URL` | 你的地址，例如 `https://order.example.com`，只写域名，不带路径（App 自己加 `/work`）；带了路径构建前的检查会报错 |
 
 在 **Secrets** 标签里新建：
 

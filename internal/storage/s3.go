@@ -61,9 +61,14 @@ func notFound(err error) error {
 	switch minio.ToErrorResponse(err).Code {
 	case "NoSuchKey", "NotFound":
 		return ErrNotFound
+	case "PreconditionFailed":
+		return ErrChanged
 	}
-	if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
+	switch minio.ToErrorResponse(err).StatusCode {
+	case http.StatusNotFound:
 		return ErrNotFound
+	case http.StatusPreconditionFailed:
+		return ErrChanged
 	}
 	return err
 }
@@ -93,13 +98,18 @@ func (s *S3) Head(ctx context.Context, b Bucket, key string) (Info, error) {
 	if err != nil {
 		return Info{}, notFound(err)
 	}
-	return Info{Size: st.Size, ContentType: st.ContentType, Modified: st.LastModified}, nil
+	return Info{Size: st.Size, ContentType: st.ContentType, Modified: st.LastModified, ETag: st.ETag}, nil
 }
 
-func (s *S3) Get(ctx context.Context, b Bucket, key string, max int64) ([]byte, error) {
+func (s *S3) Get(ctx context.Context, b Bucket, key string, max int64, match string) ([]byte, error) {
 	opts := minio.GetObjectOptions{}
 	if max > 0 {
 		_ = opts.SetRange(0, max-1)
+	}
+	if match != "" {
+		if err := opts.SetMatchETag(match); err != nil {
+			return nil, err
+		}
 	}
 	o, err := s.c.GetObject(ctx, s.bucket(b), key, opts)
 	if err != nil {
@@ -116,14 +126,14 @@ func (s *S3) Put(ctx context.Context, b Bucket, key, mime, cacheControl string, 
 	return err
 }
 
-func (s *S3) Copy(ctx context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl string) error {
+func (s *S3) Copy(ctx context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl, match string) error {
 	meta := map[string]string{"Content-Type": mime}
 	if cacheControl != "" {
 		meta["Cache-Control"] = cacheControl
 	}
 	_, err := s.c.CopyObject(ctx,
 		minio.CopyDestOptions{Bucket: s.bucket(to), Object: toKey, ReplaceMetadata: true, UserMetadata: meta},
-		minio.CopySrcOptions{Bucket: s.bucket(from), Object: fromKey})
+		minio.CopySrcOptions{Bucket: s.bucket(from), Object: fromKey, MatchETag: match})
 	return notFound(err)
 }
 

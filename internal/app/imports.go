@@ -701,7 +701,8 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 	})
 }
 
-// writeGroups replaces a dish's option groups.
+// writeGroups replaces a dish's option groups: saving a dish, the Excel
+// import and the picture import all write them here.
 func writeGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGroupInput) error {
 	before, err := itemOptionNames(ctx, tx, itemID)
 	if err != nil {

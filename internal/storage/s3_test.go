@@ -60,21 +60,32 @@ func TestS3(t *testing.T) {
 	}
 
 	info, err := s.Head(ctx, Private, "tmp/a")
-	if err != nil || info.Size != int64(len(body)) || info.ContentType != "image/jpeg" {
+	if err != nil || info.Size != int64(len(body)) || info.ContentType != "image/jpeg" || info.ETag == "" {
 		t.Fatalf("head %+v %v", info, err)
 	}
-	if got, err := s.Get(ctx, Private, "tmp/a", 5); err != nil || string(got) != "hello" {
+	if got, err := s.Get(ctx, Private, "tmp/a", 5, ""); err != nil || string(got) != "hello" {
 		t.Fatalf("get %q %v", got, err)
 	}
-	if _, err := s.Get(ctx, Private, "tmp/none", 5); !errors.Is(err, ErrNotFound) {
+	if got, err := s.Get(ctx, Private, "tmp/a", 5, info.ETag); err != nil || string(got) != "hello" {
+		t.Fatalf("get of the version looked at %q %v", got, err)
+	}
+	if _, err := s.Get(ctx, Private, "tmp/none", 5, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("get of nothing: %v", err)
+	}
+	// Another version is refused (codex review 979ad91 M9).
+	other := "0123456789abcdef0123456789abcdef"
+	if _, err := s.Get(ctx, Private, "tmp/a", 5, other); !errors.Is(err, ErrChanged) {
+		t.Fatalf("get of another version: %v", err)
+	}
+	if err := s.Copy(ctx, Private, "tmp/a", Public, "p/x.jpg", "image/jpeg", "", other); !errors.Is(err, ErrChanged) {
+		t.Fatalf("copy of another version: %v", err)
 	}
 
 	// The copy carries the type and the caching set here.
-	if err := s.Copy(ctx, Private, "tmp/a", Public, "p/a.jpg", "image/jpeg", "public, max-age=31536000, immutable"); err != nil {
+	if err := s.Copy(ctx, Private, "tmp/a", Public, "p/a.jpg", "image/jpeg", "public, max-age=31536000, immutable", info.ETag); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Copy(ctx, Private, "tmp/none", Public, "p/b.jpg", "image/jpeg", ""); !errors.Is(err, ErrNotFound) {
+	if err := s.Copy(ctx, Private, "tmp/none", Public, "p/b.jpg", "image/jpeg", "", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("copy of nothing: %v", err)
 	}
 	res, err := http.Get(s.PublicURL("p/a.jpg"))
@@ -166,6 +177,23 @@ func TestMem(t *testing.T) {
 	}
 	if httpPut(t, address, "image/jpeg", body)/100 != 2 || !m.Has(Private, "tmp/x") {
 		t.Fatal("the right file was refused")
+	}
+	// The version looked at, or ErrChanged.
+	info, err := m.Head(ctx, Private, "tmp/x")
+	if err != nil || info.ETag == "" {
+		t.Fatalf("head %+v %v", info, err)
+	}
+	if got, err := m.Get(ctx, Private, "tmp/x", 0, info.ETag); err != nil || string(got) != "abc" {
+		t.Fatalf("get %q %v", got, err)
+	}
+	if httpPut(t, address, "image/jpeg", []byte("xyz"))/100 != 2 {
+		t.Fatal("putting again was refused")
+	}
+	if _, err := m.Get(ctx, Private, "tmp/x", 0, info.ETag); !errors.Is(err, ErrChanged) {
+		t.Fatalf("get of the old version: %v", err)
+	}
+	if err := m.Copy(ctx, Private, "tmp/x", Public, "p/x", "image/jpeg", "", info.ETag); !errors.Is(err, ErrChanged) {
+		t.Fatalf("copy of the old version: %v", err)
 	}
 	m.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	if httpPut(t, address, "image/jpeg", body)/100 == 2 {
