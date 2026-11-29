@@ -35,8 +35,8 @@ const (
 
 // AddChatImage keeps a picture one side ("customer" or "store") is about to
 // send, and returns its token. The browser shrinks it to a JPEG first.
-func (a *App) AddChatImage(ctx context.Context, side string, branchID, customerID int64, image []byte) (string, error) {
-	if !isJPEG(image, ImageMaxBytes) {
+func (a *App) AddChatImage(ctx context.Context, side string, branchID, customerID int64, up Upload) (string, error) {
+	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	var n int
@@ -52,9 +52,14 @@ func (a *App) AddChatImage(ctx context.Context, side string, branchID, customerI
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	tag, err := a.DB.Exec(ctx, `INSERT INTO chat_images (token, customer_id, branch_id, sender, content)
-		SELECT $1, c.id, b.id, $4, $5 FROM customers c, branches b WHERE c.id=$2 AND b.id=$3 AND b.deleted_at IS NULL`,
-		token, customerID, branchID, side, image)
+	// the ticket of a chat picture names no store: 0
+	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
+	if err != nil {
+		return "", err
+	}
+	tag, err := a.DB.Exec(ctx, `INSERT INTO chat_images (token, customer_id, branch_id, sender, content, object)
+		SELECT $1, c.id, b.id, $4, $5, $6 FROM customers c, branches b WHERE c.id=$2 AND b.id=$3 AND b.deleted_at IS NULL`,
+		token, customerID, branchID, side, f.Data, f.Object)
 	if err != nil {
 		return "", err
 	}
@@ -65,7 +70,7 @@ func (a *App) AddChatImage(ctx context.Context, side string, branchID, customerI
 }
 
 // CustomerChatImage is AddChatImage for a customer, who names the store by its slug.
-func (a *App) CustomerChatImage(ctx context.Context, customerID int64, slug string, image []byte) (string, error) {
+func (a *App) CustomerChatImage(ctx context.Context, customerID int64, slug string, image Upload) (string, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
 		return "", err
@@ -75,14 +80,9 @@ func (a *App) CustomerChatImage(ctx context.Context, customerID int64, slug stri
 
 // ChatImage returns a picture by its token. The token is the permission: only
 // the two sides of the conversation (and the platform) ever see it.
-func (a *App) ChatImage(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT content FROM chat_images WHERE token=$1
-		UNION ALL SELECT content FROM support_images WHERE token=$1 LIMIT 1`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+func (a *App) ChatImage(ctx context.Context, token string) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM chat_images WHERE token=$1
+		UNION ALL SELECT content, object FROM support_images WHERE token=$1 LIMIT 1`, token)
 }
 
 // ChatCustomerOfOrder says which customer an order of the store belongs to,

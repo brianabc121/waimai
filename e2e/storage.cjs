@@ -166,6 +166,38 @@ await customer.goto(BASE + '/s/bgc')
 await customer.waitForSelector('img')
 step('the store page still opens for a customer')
 
+// ---- the other files: a banner of the marketplace, and the "files and clean-up" tab ----
+await admin.goto(BASE + '/admin/mall')
+await admin.waitForSelector('[data-testid=banner-row]')
+const bannerPuts = []
+admin.on('request', r => { if (r.method() === 'PUT' && r.url().startsWith(S3)) bannerPuts.push(r.url()) })
+const firstBanner = admin.locator('[data-testid=banner-row]').first()
+const oldBanner = await firstBanner.locator('img.thumb').getAttribute('src').catch(() => '')
+const [bannerSaved] = await Promise.all([
+  admin.waitForResponse(r => /\/admin\/mall\/banners\/\d+\/image\?upload=/.test(r.url()) && r.request().method() === 'POST'),
+  firstBanner.locator('[data-testid=banner-file]').setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') }),
+])
+expect(bannerSaved.status(), 200, 'the banner takes the uploaded file by its ticket')
+expect(bannerPuts.length, 1, 'the banner went from the browser straight to the store')
+await admin.waitForFunction((old) => { const i = document.querySelector('[data-testid=banner-row] img.thumb'); return i && i.getAttribute('src') !== old && i.complete && i.naturalWidth > 0 }, oldBanner)
+const bannerSrc = await firstBanner.locator('img.thumb').getAttribute('src')
+const bannerAt = await admin.request.get(BASE + bannerSrc, { maxRedirects: 0 })
+expect(bannerAt.status(), 302, 'the banner address redirects')
+expect((bannerAt.headers()['location'] || '').startsWith(`${CDN}/p/`), true, 'to the public address')
+step('a marketplace banner goes straight to the store and shows from the public address')
+
+await admin.click(tid('nav-storage'))
+await admin.click(tid('st-tab-files'))
+await admin.waitForSelector('[data-kind=banner]')
+expect(Number((await admin.innerText(tid('sf-ready'))).replace(/,/g, '')) >= 3, true, 'the files kept are counted')
+await admin.waitForSelector('[data-kind=image]')
+await admin.click(tid('sf-reconcile'))
+await admin.waitForSelector(tid('sf-note'))
+await admin.screenshot({ path: `${SHOTS}/st4-files.png`, fullPage: true })
+step('the files tab counts the files by use and compares the buckets with the records')
+await admin.click(tid('st-tab-settings'))
+await admin.waitForSelector(tid('st-driver'))
+
 // ---- back to the database ----
 await admin.selectOption(tid('st-driver'), 'db')
 await admin.click(tid('st-save'))

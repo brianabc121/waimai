@@ -52,3 +52,43 @@ export async function uploadImage(base: string, file: Blob): Promise<string> {
   }
   return (await upload<{ url: string }>(`${base}/images`, file)).url
 }
+
+// Where the ticket for a file is asked, told from where the file is going.
+export function ticketPath(target: string): string {
+  const branch = target.match(/^\/merchant\/branches\/\d+/)
+  if (branch) return branch[0] + '/uploads'
+  return '/' + target.split('/')[1] + '/uploads' // /customer, /rider, /admin
+}
+
+// sendFile sends any other file (a photo, a picture of a conversation, a
+// promotional video): straight to the object store when the server gives a
+// ticket, and then the ticket's token to target instead of the file; through
+// the server, as before, when it does not, or when the store cannot be
+// reached from here. Answers what target answers.
+export async function sendFile<T = any>(target: string, kind: string, file: Blob): Promise<T> {
+  let ticket: Ticket = { mode: 'proxy' }
+  try {
+    ticket = await post<Ticket>(ticketPath(target), { kind, mime: file.type, size: file.size })
+  } catch { /* no ticket: the server says what is wrong with the file when it gets it */ }
+  if (ticket.mode === 'direct' && ticket.url && ticket.token) {
+    let sent = false
+    try {
+      sent = (await fetch(ticket.url, { method: 'PUT', headers: ticket.headers ?? {}, body: file })).ok
+    } catch { /* the store's domain cannot be reached from here */ }
+    const to = target + (target.includes('?') ? '&' : '?') + 'upload=' + ticket.token
+    for (let i = 0; sent; i++) {
+      try {
+        return await post<T>(to)
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e
+        const again = e.code === 'NETWORK' || e.code === 'UPLOAD_MISSING' || e.status >= 500
+        if (again && i < 3) { await wait(600 * (i + 1)); continue }
+        // lost on the way or expired: the old way still works. Anything else
+        // is about the file or about who sends it, and stands.
+        if (again || e.code === 'UPLOAD_EXPIRED' || e.code === 'NOT_FOUND') break
+        throw e
+      }
+    }
+  }
+  return upload<T>(target, file)
+}

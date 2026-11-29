@@ -36,22 +36,22 @@ func TestPromoMedia(t *testing.T) {
 		t.Fatalf("a new store shows %d media", len(sf.Media))
 	}
 
-	_, err = a.AddMedia(ctx, s.branchID, []byte("<html>not a picture</html>"), app.MediaInput{})
+	_, err = a.AddMedia(ctx, s.branchID, app.Upload{Data: []byte("<html>not a picture</html>")}, app.MediaInput{})
 	wantCode(t, err, "VALIDATION")
-	_, err = a.AddMedia(ctx, s.branchID, tinyJPEG, app.MediaInput{Crop: &app.Crop{X: 0.5, Y: 0, W: 0.8, H: 1}})
+	_, err = a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{Crop: &app.Crop{X: 0.5, Y: 0, W: 0.8, H: 1}})
 	wantCode(t, err, "VALIDATION")
 
 	title := "招牌盐酥鸡"
-	img, err := a.AddMedia(ctx, s.branchID, tinyJPEG, app.MediaInput{Title: &title, Crop: &app.Crop{X: 0.1, Y: 0.2, W: 0.8, H: 0.6}})
+	img, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{Title: &title, Crop: &app.Crop{X: 0.1, Y: 0.2, W: 0.8, H: 0.6}})
 	noErr(t, err)
 	if img.Kind != "image" || img.Title != title || img.Crop.W < 0.79 || img.PosterURL != "" || !img.Active {
 		t.Fatalf("image = %+v", img)
 	}
-	gif, err := a.AddMedia(ctx, s.branchID, tinyGIF, app.MediaInput{})
+	gif, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyGIF}, app.MediaInput{})
 	noErr(t, err)
 	start, end := 1.5, 6.0
 	video := fakeMP4(3<<20 + 123)
-	vid, err := a.AddMedia(ctx, s.branchID, video, app.MediaInput{TrimStart: &start, TrimEnd: &end})
+	vid, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: video}, app.MediaInput{TrimStart: &start, TrimEnd: &end})
 	noErr(t, err)
 	if gif.Kind != "gif" || vid.Kind != "video" || vid.TrimEnd != 6 || vid.Crop.W != 1 {
 		t.Fatalf("gif = %+v, video = %+v", gif, vid)
@@ -76,9 +76,9 @@ func TestPromoMedia(t *testing.T) {
 	wantCode(t, err, "NOT_FOUND")
 
 	// A cover for the video.
-	_, err = a.SetMediaPoster(ctx, s.branchID, vid.ID, []byte("png?"))
+	_, err = a.SetMediaPoster(ctx, s.branchID, vid.ID, app.Upload{Data: []byte("png?")})
 	wantCode(t, err, "VALIDATION")
-	vid, err = a.SetMediaPoster(ctx, s.branchID, vid.ID, tinyJPEG)
+	vid, err = a.SetMediaPoster(ctx, s.branchID, vid.ID, app.Upload{Data: tinyJPEG})
 	noErr(t, err)
 	if vid.PosterURL == "" {
 		t.Fatal("no poster address")
@@ -112,13 +112,13 @@ func TestPromoMedia(t *testing.T) {
 
 	// At most eight.
 	for i := 3; i < app.MediaMaxPerStore; i++ {
-		_, err = a.AddMedia(ctx, s.branchID, tinyJPEG, app.MediaInput{})
+		_, err = a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{})
 		noErr(t, err)
 	}
-	_, err = a.AddMedia(ctx, s.branchID, tinyJPEG, app.MediaInput{})
+	_, err = a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{})
 	wantCode(t, err, "MEDIA_FULL")
 	noErr(t, a.DeleteMedia(ctx, s.branchID, gif.ID))
-	_, err = a.AddMedia(ctx, s.branchID, tinyJPEG, app.MediaInput{})
+	_, err = a.AddMedia(ctx, s.branchID, app.Upload{Data: tinyJPEG}, app.MediaInput{})
 	noErr(t, err)
 }
 

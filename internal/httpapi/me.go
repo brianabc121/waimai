@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"io"
 	"net/http"
 	"strconv"
 
@@ -41,6 +40,7 @@ func (s *Server) meRoutes(api *gin.RouterGroup) {
 	api.GET("/platform/info", s.platformInfo)
 	api.GET("/customer/me", s.myProfile)
 	api.PUT("/customer/me", w, s.saveMyProfile)
+	api.POST("/customer/uploads", w, s.customerBeginUpload)
 	api.GET("/customer/avatar", s.myAvatar)
 	api.POST("/customer/avatar", w, s.saveMyAvatar)
 	api.DELETE("/customer/avatar", w, s.deleteMyAvatar)
@@ -110,12 +110,11 @@ func (s *Server) saveMyAvatar(c *gin.Context) {
 	if !ok {
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ProofMaxBytes+1))
-	if err != nil || len(body) > app.ProofMaxBytes {
-		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the picture is larger than 600 KB"))
+	body, ok := incoming(c, app.UploadActor{Type: "customer", ID: cu.ID}, app.ProofMaxBytes, "the picture is larger than 600 KB")
+	if !ok {
 		return
 	}
-	p, err := s.App.SaveAvatar(c, cu.ID, body)
+	p, err := s.App.SaveAvatar(c, cu.ID, &body)
 	reply(c, p, err)
 }
 

@@ -4,7 +4,8 @@
 // come from this system's own API.
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
-import { ApiError, del, get, post, put, upload } from './api'
+import { ApiError, del, get, post, put } from './api'
+import { sendFile } from './directUpload'
 import { shrink } from './photo'
 import { extend, t } from './i18n'
 import type { BrandRef } from './types'
@@ -254,7 +255,7 @@ async function sendCard(branchId: Side, peer: string, card: object, extra?: Chat
 // conversation's own address for that) and sends its token as a card.
 export async function sendImage(branchId: Side, peer: string, uploadPath: string, file: File, extra?: ChatEx): Promise<ChatMsg> {
   let token: string
-  try { token = (await upload<{ token: string }>(uploadPath, await shrink(file))).token } catch (e) {
+  try { token = (await sendFile<{ token: string }>(uploadPath, uploadPath.includes('/support/') ? 'support' : 'chat', await shrink(file))).token } catch (e) {
     if (e instanceof ApiError) throw new ApiError(e.status, e.code, describeChat(e.code === 'FILE_TOO_LARGE' || e.code === 'VALIDATION' ? 'BAD_IMAGE' : e.code))
     throw new ApiError(0, 'BAD_IMAGE', describeChat('BAD_IMAGE'))
   }

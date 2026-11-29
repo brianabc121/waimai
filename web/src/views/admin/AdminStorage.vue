@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { fmtDateTime } from './util'
+import AdminStorageFiles from './AdminStorageFiles.vue'
 
 // Object storage and CDN (docs/OBJECT_STORAGE_DESIGN.md §8). The secret key
 // never comes back from the server: the page shows a masked hint, and a
@@ -21,6 +22,7 @@ const checks = ref<Check[] | null>(null)
 const checkedAt = ref('')
 const error = ref(''), saved = ref(false)
 const busy = ref('') // save, test or setup
+const tab = ref<'settings' | 'files'>('settings')
 
 function take(v: View) {
   view.value = v
@@ -75,6 +77,14 @@ const filled = computed(() => !!(form.endpoint && form.access_key_id && (form.se
 
 <template>
   <div class="adm-page adm-st">
+    <div class="row wrap">
+      <div class="tabs">
+        <button :class="{ on: tab === 'settings' }" data-testid="st-tab-settings" @click="tab = 'settings'">{{ t('ad.st.tab_settings') }}</button>
+        <button :class="{ on: tab === 'files' }" data-testid="st-tab-files" @click="tab = 'files'">{{ t('ad.st.tab_files') }}</button>
+      </div>
+    </div>
+    <AdminStorageFiles v-if="tab === 'files'" />
+    <template v-else>
     <div class="banner info">{{ t('ad.st.intro') }}</div>
     <div v-if="view?.from_env" class="banner warn">{{ t('ad.st.from_env') }}</div>
     <div v-if="error" class="banner bad" data-testid="st-error">{{ error }}</div>
@@ -172,6 +182,7 @@ const filled = computed(() => !!(form.endpoint && form.access_key_id && (form.se
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>
 

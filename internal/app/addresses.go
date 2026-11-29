@@ -260,12 +260,24 @@ func isJPEG(image []byte, max int) bool {
 
 // SaveAddressPhoto keeps a photo of the door for the rider. A second photo
 // replaces the first.
-func (a *App) SaveAddressPhoto(ctx context.Context, customerID, id int64, image []byte) (*Address, error) {
-	if !isJPEG(image, ProofMaxBytes) {
+func (a *App) SaveAddressPhoto(ctx context.Context, customerID, id int64, up Upload) (*Address, error) {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return nil, ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
+	var owns bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_addresses WHERE id=$1 AND customer_id=$2 AND deleted_at IS NULL)`,
+		id, customerID).Scan(&owns); err != nil {
+		return nil, err
+	}
+	if !owns {
+		return nil, errAddressNotFound
+	}
+	f, err := a.place(ctx, "door", 0, up, jpegOnly)
+	if err != nil {
+		return nil, err
+	}
 	var out *Address
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		out, err = scanAddress(tx.QueryRow(ctx, `UPDATE customer_addresses SET photo_at=now(), updated_at=now()
 			WHERE id=$1 AND customer_id=$2 AND deleted_at IS NULL RETURNING `+addressCols, id, customerID))
@@ -275,8 +287,8 @@ func (a *App) SaveAddressPhoto(ctx context.Context, customerID, id int64, image 
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO customer_address_photos (address_id, image) VALUES ($1,$2)
-			ON CONFLICT (address_id) DO UPDATE SET image=EXCLUDED.image, created_at=now()`, id, image)
+		_, err = tx.Exec(ctx, `INSERT INTO customer_address_photos (address_id, image, object) VALUES ($1,$2,$3)
+			ON CONFLICT (address_id) DO UPDATE SET image=EXCLUDED.image, object=EXCLUDED.object, created_at=now()`, id, f.Data, f.Object)
 		return err
 	})
 	return out, err
@@ -300,31 +312,22 @@ func (a *App) DeleteAddressPhoto(ctx context.Context, customerID, id int64) erro
 
 var errNoPhoto = Err(http.StatusNotFound, "NOT_FOUND", "there is no photo")
 
-func photoBy(ctx context.Context, q Querier, query string, args ...any) ([]byte, error) {
-	var image []byte
-	err := q.QueryRow(ctx, query, args...).Scan(&image)
-	if isNoRows(err) {
-		return nil, errNoPhoto
-	}
-	return image, err
-}
-
 // AddressPhoto returns the photo to the customer who owns the address.
-func (a *App) AddressPhoto(ctx context.Context, customerID, id int64) ([]byte, error) {
-	return photoBy(ctx, a.DB, `SELECT p.image FROM customer_address_photos p JOIN customer_addresses ad ON ad.id = p.address_id
+func (a *App) AddressPhoto(ctx context.Context, customerID, id int64) (File, error) {
+	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN customer_addresses ad ON ad.id = p.address_id
 		WHERE ad.id=$1 AND ad.customer_id=$2 AND ad.deleted_at IS NULL`, id, customerID)
 }
 
 // OrderAddressPhoto returns the door photo of the address an order goes to, for the store.
-func (a *App) OrderAddressPhoto(ctx context.Context, orderID int64) ([]byte, error) {
-	return photoBy(ctx, a.DB, `SELECT p.image FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
+func (a *App) OrderAddressPhoto(ctx context.Context, orderID int64) (File, error) {
+	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
 		WHERE o.id=$1`, orderID)
 }
 
 // RiderAddressPhoto returns it to the rider carrying the order, and only until
 // the delivery is over.
-func (a *App) RiderAddressPhoto(ctx context.Context, taskID, riderID int64) ([]byte, error) {
-	return photoBy(ctx, a.DB, `SELECT p.image FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
+func (a *App) RiderAddressPhoto(ctx context.Context, taskID, riderID int64) (File, error) {
+	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
 		JOIN delivery_tasks t ON t.order_id = o.id
 		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed')`, taskID, riderID)
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 	"github.com/brianabc121/waimai/internal/config"
@@ -79,6 +80,8 @@ func TestDirectUpload(t *testing.T) {
 	_, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", app.ImageMaxBytes+1)
 	wantCode(t, err, "FILE_TOO_LARGE")
 	_, err = a.BeginUpload(ctx, staff, 0, "image", "image/jpeg", 10)
+	wantCode(t, err, "VALIDATION") // a picture of goods belongs to a store
+	_, err = a.BeginUpload(ctx, staff, 1<<40, "image", "image/jpeg", 10)
 	wantCode(t, err, "NOT_FOUND")
 
 	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
@@ -324,6 +327,23 @@ func TestImageRefsComplete(t *testing.T) {
 	if n < 5 {
 		t.Fatalf("only %d candidate columns found: the query is broken", n)
 	}
+	// A column named "object" holds the token of a file in the object store.
+	objs, err := testApp.DB.Query(ctx, `SELECT table_name || '.' || column_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name ~ '(^|_)object$' ORDER BY 1`)
+	noErr(t, err)
+	defer objs.Close()
+	n = 0
+	for objs.Next() {
+		var col string
+		noErr(t, objs.Scan(&col))
+		n++
+		if !listed[col] {
+			t.Errorf("%s holds a file of the object store: add it to objectRefs in internal/app/uploads.go", col)
+		}
+	}
+	if n < 8 {
+		t.Fatalf("only %d object columns found: the query is broken", n)
+	}
 	for c := range listed {
 		var ok bool
 		tc := strings.SplitN(c, ".", 2)
@@ -488,4 +508,157 @@ func TestAdminStorage(t *testing.T) {
 		t.Fatalf("a picture in the store after switching back: %v", err)
 	}
 	noErr(t, a.CleanUploads(ctx))
+}
+
+// Files other than pictures of goods: a file is in use while the row that
+// names it is there; private files leave the trash after a week; and the
+// comparison of the buckets with the table finds what the rest missed.
+func TestObjectFilesCleanup(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	m := useMem(t)
+	admin := adminActor(t)
+	_, err := a.DB.Exec(ctx, `DELETE FROM upload_strays`)
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `DELETE FROM upload_runs`)
+	noErr(t, err)
+	pic := realJPEG(t, 16, 16)
+	objectOf := func(q string, args ...any) string {
+		var o string
+		noErr(t, a.DB.QueryRow(ctx, q, args...).Scan(&o))
+		return o
+	}
+	age := func(tok, col string, days int) {
+		_, err := a.DB.Exec(ctx, `UPDATE uploads SET `+col+` = now() - make_interval(days => $2) WHERE token=$1`, tok, days)
+		noErr(t, err)
+	}
+
+	// promotional media: public, in use while its row is there
+	md, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: pic}, app.MediaInput{})
+	noErr(t, err)
+	mediaTok := objectOf(`SELECT object FROM store_media WHERE id=$1`, md.ID)
+	f, err := a.OpenMedia(ctx, md.URL[len("/api/v1/media/"):])
+	noErr(t, err)
+	if f.URL != "https://cdn.test/p/"+mediaTok+".jpg" || !m.Has(storage.Public, "p/"+mediaTok+".jpg") {
+		t.Fatalf("media is read from %q", f.URL)
+	}
+	// a picture of a conversation with the platform: private
+	tok, err := a.AddSupportImage(ctx, app.StoreParty(s.branchID), false, app.Upload{Data: pic})
+	noErr(t, err)
+	chatTok := objectOf(`SELECT object FROM support_images WHERE token=$1`, tok)
+	file, err := a.ChatImage(ctx, tok)
+	noErr(t, err)
+	if file.Data != nil || !m.Has(storage.Private, "f/support/"+chatTok+".jpg") {
+		t.Fatalf("the picture of a conversation: %+v", file)
+	}
+	res, err := http.Get(file.URL)
+	noErr(t, err)
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("its address answers %d", res.StatusCode)
+	}
+	m.Now = func() time.Time { return time.Now().Add(6 * time.Minute) }
+	res, err = http.Get(file.URL)
+	noErr(t, err)
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("the address still works after its five minutes: %d", res.StatusCode)
+	}
+	m.Now = time.Now
+
+	// In use: both stay, however old.
+	age(mediaTok, "confirmed_at", 30)
+	age(chatTok, "confirmed_at", 30)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, mediaTok) != "ready" || uploadState(t, chatTok) != "ready" {
+		t.Fatal("files in use were removed")
+	}
+	// Their rows go: a day later the files are in the trash.
+	noErr(t, a.DeleteMedia(ctx, s.branchID, md.ID))
+	_, err = a.DB.Exec(ctx, `DELETE FROM support_images WHERE token=$1`, tok)
+	noErr(t, err)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, mediaTok) != "ready" {
+		t.Fatal("a file let go just now waits a day")
+	}
+	age(mediaTok, "used_at", 2)
+	age(chatTok, "used_at", 2)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, mediaTok) != "trashed" || uploadState(t, chatTok) != "trashed" ||
+		!m.Has(storage.Private, "trash/private/f/support/"+chatTok+".jpg") || m.Has(storage.Private, "f/support/"+chatTok+".jpg") {
+		t.Fatal("files nothing names should be in the trash")
+	}
+	// the trash, as the back office lists it
+	list, total, err := a.AdminStorageTrash(ctx, chatTok, 1)
+	noErr(t, err)
+	if total != 1 || len(list) != 1 || !list[0].Private || list[0].Kind != "support" || list[0].GoneAt.Sub(list[0].TrashedAt) > 8*24*time.Hour {
+		t.Fatalf("trash: %+v", list)
+	}
+	// private files are gone for good after a week, public ones after a month
+	age(mediaTok, "trashed_at", 8)
+	age(chatTok, "trashed_at", 8)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, chatTok) != "deleted" || uploadState(t, mediaTok) != "trashed" {
+		t.Fatalf("after 8 days in the trash: private %s, public %s", uploadState(t, chatTok), uploadState(t, mediaTok))
+	}
+	// brought back, the public one is where it was
+	url, err := a.AdminRestoreUpload(ctx, admin, list0(t, a, mediaTok))
+	noErr(t, err)
+	if url != "https://cdn.test/p/"+mediaTok+".jpg" || !m.Has(storage.Public, "p/"+mediaTok+".jpg") {
+		t.Fatalf("restored to %q", url)
+	}
+	files, err := a.AdminStorageFiles(ctx)
+	noErr(t, err)
+	if files.MovedToTrash < 2 || files.Deleted < 1 || files.ReconciledAt == nil {
+		t.Fatalf("what the clean-up did: %+v", files)
+	}
+
+	// The comparison: a file no row knows, and a row whose file is gone.
+	noErr(t, m.Put(ctx, storage.Public, "p/stranger.jpg", "image/jpeg", "", pic))
+	noErr(t, m.Put(ctx, storage.Public, "selftest/x.txt", "text/plain", "", []byte("x")))
+	lost, err := a.AddImage(ctx, app.UploadActor{Type: "staff", ID: ownerOf(t, s.branchID).ID}, s.branchID, pic)
+	noErr(t, err)
+	noErr(t, m.Delete(ctx, storage.Public, "p/"+token(lost)+".jpg"))
+	found, err := a.ReconcileUploads(ctx)
+	noErr(t, err)
+	if found.Orphans != 0 || found.Missing != 0 {
+		t.Fatalf("what is an hour young is left alone: %+v", found)
+	}
+	m.Now = func() time.Time { return time.Now().Add(-2 * time.Hour) } // the stranger has been there a while
+	noErr(t, m.Put(ctx, storage.Public, "p/stranger.jpg", "image/jpeg", "", pic))
+	m.Now = time.Now
+	age(token(lost), "created_at", 1)
+	found, err = a.AdminReconcileStorage(ctx, admin)
+	noErr(t, err)
+	if found.Orphans != 1 || found.Missing != 1 {
+		t.Fatalf("the comparison found %+v", found)
+	}
+	files, err = a.AdminStorageFiles(ctx)
+	noErr(t, err)
+	if len(files.Strays) != 2 {
+		t.Fatalf("strays: %+v", files.Strays)
+	}
+	// nothing was deleted by the comparison; the administrator settles each
+	if !m.Has(storage.Public, "p/stranger.jpg") || uploadState(t, token(lost)) != "ready" {
+		t.Fatal("the comparison must not delete anything")
+	}
+	for _, st := range files.Strays {
+		noErr(t, a.AdminResolveStray(ctx, admin, st.ID))
+	}
+	if m.Has(storage.Public, "p/stranger.jpg") || uploadState(t, token(lost)) != "deleted" {
+		t.Fatal("settled strays should be gone")
+	}
+	found, err = a.ReconcileUploads(ctx)
+	noErr(t, err)
+	if found.Orphans != 0 || found.Missing != 0 {
+		t.Fatalf("after settling: %+v", found)
+	}
+}
+
+func list0(t *testing.T, a *app.App, tok string) int64 {
+	t.Helper()
+	var id int64
+	noErr(t, a.DB.QueryRow(context.Background(), `SELECT id FROM uploads WHERE token=$1`, tok).Scan(&id))
+	return id
 }

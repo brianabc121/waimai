@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Promo media of the ordering page: upload, crop, order, hide and delete.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { ApiError, del, get, patch, put, upload } from '../api'
+import { ApiError, del, get, patch, put } from '../api'
+import { sendFile } from '../directUpload'
 import { t } from '../i18n'
 import LangsButton from './LangsButton.vue'
 import '../media'
@@ -102,8 +103,8 @@ async function save(r: CropResult) {
     const meta = { title: r.title, crop: r.crop, trim_start: r.trim_start, trim_end: r.trim_end }
     const m = crop.item
       ? await patch<PromoMedia>(`${base}/${crop.item.id}`, meta)
-      : await upload<PromoMedia>(`${base}?meta=${encodeURIComponent(JSON.stringify(meta))}`, crop.file!)
-    if (r.poster) await upload(`${base}/${m.id}/poster`, r.poster)
+      : await sendFile<PromoMedia>(`${base}?meta=${encodeURIComponent(JSON.stringify(meta))}`, 'media', crop.file!)
+    if (r.poster) await sendFile(`${base}/${m.id}/poster`, 'poster', r.poster)
     closeCrop()
     await load()
   } catch (e) {

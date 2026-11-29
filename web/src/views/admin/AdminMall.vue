@@ -2,7 +2,8 @@
 // The platform's side of the marketplace: the banners at its top, the names
 // and order of the categories, and which stores show (and why one does not).
 import { computed, onMounted, reactive, ref } from 'vue'
-import { del, get, post, put, upload } from '../../api'
+import { del, get, post, put } from '../../api'
+import { sendFile } from '../../directUpload'
 import { pick, t } from '../../i18n'
 import type { MallBanner, MallCategory } from '../../mall'
 import { shrink } from '../../photo'
@@ -39,7 +40,7 @@ async function picture(x: MallBanner, e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   input.value = ''
-  if (f) await run(async () => upload(`/admin/mall/banners/${x.id}/image`, await shrink(f)))
+  if (f) await run(async () => sendFile(`/admin/mall/banners/${x.id}/image`, 'banner', await shrink(f)))
 }
 const full = computed(() => (view.value?.banners.length ?? 0) >= 5)
 
