@@ -678,3 +678,59 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 - 访问统计可选：自建 Umami 后在 `.env` 填 `UMAMI_SRC`、`UMAMI_ID` 再重新构建 `site`。不填就不加载任何统计脚本。
 - 上线后到 Google Search Console 添加主域名，提交 `https://example.com/sitemap.xml`。
 - 本地预览：`cd site && npm ci && npm run dev`（表单需要本机 `make run` 起着接口，或设 `API_URL`）。
+
+## 21. 对象存储和 CDN（图片直传）
+
+不设置也能用：图片继续存在数据库里。要把图片放到对象存储（Cloudflare R2、Amazon S3、阿里云 OSS、自建 MinIO），在平台后台“系统 → 对象存储和 CDN”（`/admin/storage`）里填，方案见 `docs/OBJECT_STORAGE_DESIGN.md`。
+
+以 Cloudflare R2 为例：
+
+1. Cloudflare 后台 → R2 → 新建两个桶，一个公开用（如 `hippo-public`），一个私有用（如 `hippo-private`）。私有桶不要开任何公开访问。
+2. R2 → 管理 API 令牌 → 新建，权限选“对象读写”，范围只选这两个桶。记下 Access Key ID 和 Secret Access Key，以及页面上的 Account ID。
+3. 公开桶 → 设置 → 自定义域名，填 `img.你的域名`（域名要托管在 Cloudflare）。不要用 `r2.dev` 地址，它有限速。
+4. 回到平台后台的“对象存储和 CDN”页面，把这几项填好：服务商选 Cloudflare R2，Account ID、两个密钥、两个桶名、访问域名 `https://img.你的域名`。
+5. 点“测试连接”，右边逐项列出结果，不会保存任何东西。
+6. “文件存放位置”选“对象存储”，点“保存”。连不上时不会保存，避免全站传不了图。
+7. 点“一键配置桶”：给私有桶设置允许直传的网站（CORS）和两条自动删除规则（临时文件 1 天、回收站 30 天）。如果提示密钥没有权限，就在 Cloudflare 后台手动设这两项，或者临时换一个有管理权限的令牌点一次。
+
+说明：
+
+- 允许直传的网站取自 `PUBLIC_BASE_URL`、店铺专属页面域名（`STORE_SITE_DOMAIN` 及其子域名）和打开后台页面时所在的网址。换了域名后要再点一次“一键配置桶”。商家自己绑定的域名不在其中，从那里上传会自动改走服务器。
+- 这些值也可以写在 `.env` 里：`STORAGE_DRIVER=s3`、`S3_PROVIDER`、`S3_ENDPOINT`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_BUCKET_PUBLIC`、`S3_BUCKET_PRIVATE`、`CDN_BASE_URL`、`UPLOAD_DIRECT`。后台保存的值优先。
+- 切换只影响以后上传的文件。以前存在数据库里的图片照常能看；改回“数据库”后，已经在对象存储里的图片也照常能看，只要这一页的密钥还填着。
+- 文件搬到对象存储后，数据库备份不再包含这些文件。不再使用的文件先进回收站（私有桶的 `trash/`），30 天后才彻底删除。
+- 自建 MinIO：在 `.env` 里填好上面的变量后运行 `./bin/admin buckets` 建两个桶，公开桶允许匿名读取，访问域名可以填 `http(s)://<MinIO 地址>/<公开桶名>`。MinIO 没有按桶的 CORS 规则，测试结果里这一项会一直是黄色，不影响使用。
+- 目前走对象存储的是商品图、店铺头像和封面、品牌图、模板图。宣传物料、聊天图片、送达和门口照片在后面的批次。
+
+### 文件和清理
+
+后台“对象存储和 CDN”的第二个标签。能看到对象存储里有多少文件、各种用途各占多少、最近 7 天自动清理了什么、回收站里有什么（可以恢复）。
+
+系统每周自动把桶里的文件和自己的记录核对一次，对不上的只列出来，不会自动删。也可以点“立即核对”。
+
+回收站保留时间：公开文件 30 天，聊天图片、照片这类私有文件 7 天。
+
+### 把以前的文件搬到对象存储
+
+切换到对象存储后，新文件直接进对象存储，以前的文件还在数据库里，照常能看。想把它们也搬过去，在第三个标签“搬迁旧文件”里操作：
+
+1. 点“开始搬迁”。后台慢慢复制，每个文件复制完会读回来比对，不影响营业，可以随时暂停。这一步要求 worker 在运行（`docker compose` 默认会起）。
+2. 复制完以后，这些文件改为从对象存储读，数据库里的原件还留着。建议这样观察 14 天。发现问题点“改回从数据库读”，马上恢复原样。
+3. 确认没问题后点“清空数据库里的原件”，输入“清空”确认。**这一步不能撤回。**
+
+清空之后数据库文件不会自己变小，找一个空闲的时间执行一次（会锁表，几分钟）：
+
+```bash
+docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_images, store_media, chat_images, support_images, delivery_proofs, customer_address_photos, customer_avatars, mall_banners;'
+```
+
+注意：文件搬到对象存储以后，数据库备份里就没有图片和视频了。
+
+### 下架图片时清 CDN 缓存（可选）
+
+图片被删除后，CDN 上的缓存可能还会让它显示一段时间。想让它马上消失，在设置页填两项：
+
+- Zone ID：Cloudflare 后台，域名的“概述”页右下角。
+- 清缓存令牌：Cloudflare 后台 → 我的个人资料 → API 令牌 → 创建令牌，权限选“区域 → 缓存清除 → 清除”，范围只选这个域名。
+
+不填也不影响使用。

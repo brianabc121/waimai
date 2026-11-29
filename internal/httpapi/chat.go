@@ -3,7 +3,6 @@ package httpapi
 import (
 	"crypto/subtle"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -398,21 +397,19 @@ func (s *Server) chatHook(c *gin.Context) {
 // ---- pictures, quick replies, the automatic answer ----
 
 // pictureBody reads an uploaded JPEG (the browser has shrunk it).
-func pictureBody(c *gin.Context) ([]byte, bool) {
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ImageMaxBytes+1))
-	if err != nil || len(body) > app.ImageMaxBytes {
-		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the picture is larger than 1 MB"))
-		return nil, false
-	}
-	return body, true
+func pictureBody(c *gin.Context, by app.UploadActor) (app.Upload, bool) {
+	return incoming(c, by, app.ImageMaxBytes, "the picture is larger than 1 MB")
 }
+
+// privateRedirect: the way to a private file is good for five minutes.
+const privateRedirect = "private, max-age=240"
 
 func (s *Server) customerChatImage(c *gin.Context) {
 	cu, ok := s.me(c)
 	if !ok {
 		return
 	}
-	if body, ok := pictureBody(c); ok {
+	if body, ok := pictureBody(c, app.UploadActor{Type: "customer", ID: cu.ID}); ok {
 		token, err := s.App.CustomerChatImage(c, cu.ID, c.Param("slug"), body)
 		reply(c, gin.H{"token": token}, err)
 	}
@@ -427,7 +424,7 @@ func (s *Server) storeChatImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if body, ok := pictureBody(c); ok {
+	if body, ok := pictureBody(c, uploadActor(c, "staff")); ok {
 		token, err := s.App.AddChatImage(c, "store", bid, cid, body)
 		reply(c, gin.H{"token": token}, err)
 	}
@@ -435,13 +432,7 @@ func (s *Server) storeChatImage(c *gin.Context) {
 
 func (s *Server) chatImage(c *gin.Context) {
 	image, err := s.App.ChatImage(c, c.Param("token"))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.Header("Cache-Control", "private, max-age=31536000, immutable")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", image)
+	sendFile(c, image, err, "private, max-age=31536000, immutable", privateRedirect)
 }
 
 func (s *Server) chatSetup(c *gin.Context) {

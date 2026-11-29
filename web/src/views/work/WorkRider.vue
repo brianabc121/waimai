@@ -5,7 +5,8 @@
 import AddrText from '../AddrText.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, get, post, upload } from '../../api'
+import { ApiError, get, post } from '../../api'
+import { sendFile } from '../../directUpload'
 import { both, money, t, toMajor, toMinor, whenText } from '../../i18n'
 import { addons, totalBefore } from '../../addon'
 import { useLive } from '../../live'
@@ -136,7 +137,7 @@ async function addPhoto(o: Order, e: Event) {
   if (!file) return
   photo.busy = true; photo.error = ''
   try {
-    await upload(`/rider/tasks/${o.delivery!.id}/proof`, new File([await shrink(file)], 'proof.jpg', { type: 'image/jpeg' }))
+    await sendFile(`/rider/tasks/${o.delivery!.id}/proof`, 'proof', new File([await shrink(file)], 'proof.jpg', { type: 'image/jpeg' }))
     await refreshNow()
   } catch (err) {
     photo.error = err instanceof ApiError && err.code === 'NETWORK' ? t('wk.photo_offline') : t('wk.photo_failed')

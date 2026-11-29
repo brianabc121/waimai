@@ -19,11 +19,30 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/waimai_test?sslmode=disable
+      # the object store the storage tests run against (docs/OBJECT_STORAGE_DESIGN.md §12)
+      TEST_S3_ENDPOINT: http://127.0.0.1:9000
+      TEST_S3_KEY: minioadmin
+      TEST_S3_SECRET: minioadmin
+      MINIO_VERSION: v0.0.0-20260212201848-7aac2a2c5b7c
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # MinIO publishes no ready-made server any more; it is built once and kept.
+      - uses: actions/cache@v4
+        id: minio
+        with:
+          path: ~/minio-bin
+          key: minio-${{ runner.os }}-${{ env.MINIO_VERSION }}
+      - if: steps.minio.outputs.cache-hit != 'true'
+        run: GOBIN=$HOME/minio-bin GOTOOLCHAIN=auto GOFLAGS=-mod=mod go install github.com/minio/minio@$MINIO_VERSION
+        working-directory: /tmp
+      - name: Start MinIO
+        run: |
+          MINIO_ROOT_USER=$TEST_S3_KEY MINIO_ROOT_PASSWORD=$TEST_S3_SECRET nohup $HOME/minio-bin/minio server /tmp/minio-data --address :9000 > /tmp/minio.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
+          cat /tmp/minio.log; exit 1
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       # -p 1: the test packages share one database and one job queue

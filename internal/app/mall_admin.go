@@ -291,11 +291,16 @@ func (a *App) AdminSaveBanner(ctx context.Context, actor AdminActor, id int64, i
 }
 
 // AdminSetBannerImage replaces a banner's picture; nil takes it away.
-func (a *App) AdminSetBannerImage(ctx context.Context, actor AdminActor, id int64, image []byte) error {
+func (a *App) AdminSetBannerImage(ctx context.Context, actor AdminActor, id int64, up *Upload) error {
 	token := ""
-	if image != nil {
-		if !isJPEG(image, ImageMaxBytes) {
+	f := &placed{}
+	if up != nil {
+		if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
 			return ErrValidation("the picture must be a JPEG of at most 1 MB")
+		}
+		var err error
+		if f, err = a.place(ctx, "banner", 0, *up, jpegOnly); err != nil {
+			return err
 		}
 		tok := make([]byte, 12)
 		if _, err := rand.Read(tok); err != nil {
@@ -304,14 +309,14 @@ func (a *App) AdminSetBannerImage(ctx context.Context, actor AdminActor, id int6
 		token = hex.EncodeToString(tok)
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE mall_banners SET image=$2, image_token=$3 WHERE id=$1`, id, image, token)
+		tag, err := tx.Exec(ctx, `UPDATE mall_banners SET image=$2, image_token=$3, object=$4 WHERE id=$1`, id, f.Data, token, f.Object)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return adminAudit(ctx, tx, actor, "mall.banner_image", "mall_banner", id, map[string]any{"set": image != nil})
+		return adminAudit(ctx, tx, actor, "mall.banner_image", "mall_banner", id, map[string]any{"set": up != nil})
 	})
 }
 

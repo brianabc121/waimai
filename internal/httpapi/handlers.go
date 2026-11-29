@@ -1671,9 +1671,8 @@ func (s *Server) customerTracking(c *gin.Context) {
 
 // riderProof takes the photo as the raw request body, capped before it is read.
 func (s *Server) riderProof(c *gin.Context, taskID int64) {
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ProofMaxBytes+1))
-	if err != nil || len(body) > app.ProofMaxBytes {
-		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the photo is larger than 600 KB"))
+	body, ok := incoming(c, uploadActor(c, "rider"), app.ProofMaxBytes, "the photo is larger than 600 KB")
+	if !ok {
 		return
 	}
 	o, err := s.App.SaveProof(c, taskID, currentUser(c).ID, body)
@@ -1684,14 +1683,8 @@ func (s *Server) riderProof(c *gin.Context, taskID int64) {
 	c.JSON(200, riderView(o))
 }
 
-func sendPhoto(c *gin.Context, image []byte, err error) {
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.Header("Cache-Control", "private, no-store")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", image)
+func sendPhoto(c *gin.Context, image app.File, err error) {
+	sendFile(c, image, err, "private, no-store", "private, no-store")
 }
 
 func (s *Server) riderProofPhoto(c *gin.Context) {
@@ -1726,9 +1719,8 @@ func (s *Server) saveAddressPhoto(c *gin.Context) {
 	if !ok {
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ProofMaxBytes+1))
-	if err != nil || len(body) > app.ProofMaxBytes {
-		fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the photo is larger than 600 KB"))
+	body, ok := incoming(c, app.UploadActor{Type: "customer", ID: cu.ID}, app.ProofMaxBytes, "the photo is larger than 600 KB")
+	if !ok {
 		return
 	}
 	ad, err := s.App.SaveAddressPhoto(c, cu.ID, id, body)

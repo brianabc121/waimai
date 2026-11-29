@@ -89,20 +89,27 @@ func (a *App) SaveNickname(ctx context.Context, customerID int64, nickname strin
 }
 
 // SaveAvatar stores the customer's picture; nil takes it away.
-func (a *App) SaveAvatar(ctx context.Context, customerID int64, image []byte) (*Profile, error) {
-	if image != nil && !isJPEG(image, ProofMaxBytes) {
-		return nil, ErrValidation("the picture must be a JPEG of at most 600 KB")
+func (a *App) SaveAvatar(ctx context.Context, customerID int64, up *Upload) (*Profile, error) {
+	f := &placed{}
+	if up != nil {
+		if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+			return nil, ErrValidation("the picture must be a JPEG of at most 600 KB")
+		}
+		var err error
+		if f, err = a.place(ctx, "avatar", 0, *up, jpegOnly); err != nil {
+			return nil, err
+		}
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if image == nil {
+		if up == nil {
 			if _, err := tx.Exec(ctx, `DELETE FROM customer_avatars WHERE customer_id=$1`, customerID); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `UPDATE customers SET avatar_at=NULL WHERE id=$1`, customerID)
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO customer_avatars (customer_id, image) VALUES ($1,$2)
-			ON CONFLICT (customer_id) DO UPDATE SET image=EXCLUDED.image, created_at=now()`, customerID, image); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO customer_avatars (customer_id, image, object) VALUES ($1,$2,$3)
+			ON CONFLICT (customer_id) DO UPDATE SET image=EXCLUDED.image, object=EXCLUDED.object, created_at=now()`, customerID, f.Data, f.Object); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE customers SET avatar_at=now() WHERE id=$1`, customerID)
@@ -114,13 +121,8 @@ func (a *App) SaveAvatar(ctx context.Context, customerID int64, image []byte) (*
 	return a.CustomerProfile(ctx, customerID)
 }
 
-func (a *App) Avatar(ctx context.Context, customerID int64) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT image FROM customer_avatars WHERE customer_id=$1`, customerID).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+func (a *App) Avatar(ctx context.Context, customerID int64) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT image, object FROM customer_avatars WHERE customer_id=$1`, customerID)
 }
 
 // StoreRef names a store on the customer's pages.

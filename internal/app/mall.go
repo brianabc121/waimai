@@ -870,11 +870,10 @@ func (a *App) MallHome(ctx context.Context) (*MallHome, error) {
 }
 
 // MallBannerImage returns a banner's picture by the token in its address.
-func (a *App) MallBannerImage(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT image FROM mall_banners WHERE image_token=$1 AND image IS NOT NULL`, token).Scan(&image)
-	if isNoRows(err) || (err == nil && token == "") {
-		return nil, ErrNotFound
+func (a *App) MallBannerImage(ctx context.Context, token string) (File, error) {
+	if token == "" {
+		return File{}, ErrNotFound
 	}
-	return image, err
+	return a.fileBy(ctx, ErrNotFound, `SELECT image, object FROM mall_banners
+		WHERE image_token=$1 AND (image IS NOT NULL OR object IS NOT NULL)`, token)
 }

@@ -29,7 +29,7 @@ func (s *Server) customerSupportImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if body, ok := pictureBody(c); ok {
+	if body, ok := pictureBody(c, app.UploadActor{Type: "customer", ID: cu.ID}); ok {
 		token, err := s.App.AddSupportImage(c, app.CustomerParty(cu.ID), false, body)
 		reply(c, gin.H{"token": token}, err)
 	}
@@ -55,7 +55,7 @@ func (s *Server) storeSupportImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if body, ok := pictureBody(c); ok {
+	if body, ok := pictureBody(c, uploadActor(c, "staff")); ok {
 		token, err := s.App.AddSupportImage(c, app.StoreParty(bid), false, body)
 		reply(c, gin.H{"token": token}, err)
 	}
@@ -89,7 +89,7 @@ func (s *Server) adminSupportRead(c *gin.Context) {
 }
 
 func (s *Server) adminSupportImage(c *gin.Context) {
-	if body, ok := pictureBody(c); ok {
+	if body, ok := pictureBody(c, uploadActor(c, "admin")); ok {
 		token, err := s.App.AddSupportImage(c, c.Param("party"), true, body)
 		reply(c, gin.H{"token": token}, err)
 	}
