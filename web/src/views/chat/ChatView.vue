@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The customer's chat with one store.
 import { storePath } from '../../site'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
@@ -11,6 +11,7 @@ import { loadProfile } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import ChatReport from './ChatReport.vue'
 import AssistBar from './AssistBar.vue'
+import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
 
 const props = defineProps<{ slug: string }>()
@@ -31,6 +32,8 @@ onMounted(async () => {
   await load()
   void setupChatPush('customer')
   if (info.value) document.title = pick(info.value.store_name, info.value.store_name_en)
+  await nextTick()
+  bring()
   // Asked again every few seconds: whether the store has read (the chat
   // server's own receipt can be missed), and whether writing is still allowed.
   timer = window.setInterval(() => {
@@ -40,6 +43,16 @@ onMounted(async () => {
 let timer = 0
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const blocked = computed(() => !info.value ? '' : info.value.muted ? describeChat('CHAT_MUTED') : !info.value.enabled ? describeChat('CHAT_CLOSED') : '')
+// a card brought here, waiting above the box until tapped (Q26): a product's
+// "contact the store" (?item=), or the card the customer copied (?paste=1)
+function bring() {
+  const q = route.query, p = pane.value
+  if (!p || !info.value || info.value.muted || !info.value.enabled) return
+  const item = Number(q.item), b = Number(q.b) || info.value.brand_id || 0
+  if (item > 0) p.pend([{ k: 'item', id: item, ...(b ? { b } : {}) }])
+  else if (q.paste) { const c = currentClip(); if (c) p.pend([c.card], [clipView(c)]) }
+  if (q.item || q.paste) void router.replace({ query: {} })
+}
 async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile() }
 async function quiet() {
   menu.value = false
@@ -78,7 +91,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
-      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
+      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>
         <div v-if="!info.open_now" class="ch-tip warn" data-testid="chat-closed-note">{{ t('ch.closed_note') }}</div>

@@ -4,7 +4,7 @@
 import { storePath } from '../site'
 import LangButton from './LangButton.vue'
 import { onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
 import { loadCustomer, loginRoute } from '../customer'
 import { locale, money, pick, setLocale, t, mn, sn } from '../i18n'
@@ -13,12 +13,15 @@ import type { OrderCard } from '../types'
 import CustomerFrame from './me/CustomerFrame.vue'
 import CustomerTabs from './me/CustomerTabs.vue'
 
-const router = useRouter()
+const router = useRouter(), route = useRoute()
+// ?no=<order number>: an order card's link (docs/CARD_MESSAGE_DESIGN.md §6.6.2),
+// which finds the order in the customer's own list, or nothing
+const linkedNo = typeof route.query.no === 'string' ? route.query.no.slice(0, 50) : ''
 type Tab = 'all' | 'active' | 'review' | 'aftersale'
 const tabs: Tab[] = ['all', 'active', 'review', 'aftersale']
 const saved = sessionStorage.getItem('orders-tab') as Tab | null
-const tab = ref<Tab>(saved && tabs.includes(saved) ? saved : 'all')
-const q = ref('')
+const tab = ref<Tab>(linkedNo ? 'all' : saved && tabs.includes(saved) ? saved : 'all')
+const q = ref(linkedNo)
 const orders = ref<OrderCard[]>([])
 const next = ref(0)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
@@ -47,7 +50,7 @@ async function load(append = false) {
 }
 
 onMounted(async () => {
-  if (!(await loadCustomer())) { router.replace(loginRoute('/orders')); return }
+  if (!(await loadCustomer())) { router.replace(loginRoute(route.fullPath)); return }
   void load()
 })
 watch(tab, v => { sessionStorage.setItem('orders-tab', v); menu.value = ''; void load() })
@@ -92,7 +95,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
     <main class="ol-list">
       <div v-if="state === 'loading'" class="ol-note">{{ t('loading') }}</div>
       <div v-else-if="state === 'error'" class="ol-note"><p>{{ t('offline') }}</p><button class="btn small" style="margin-top:10px" @click="load()">{{ t('retry') }}</button></div>
-      <div v-else-if="!orders.length" class="ol-note" data-testid="orders-empty">{{ t(q.trim() ? 'ol.empty_search' : tab === 'all' ? 'ol.empty' : 'ol.empty_tab') }}</div>
+      <div v-else-if="!orders.length" class="ol-note" data-testid="orders-empty">{{ t(linkedNo && q.trim() === linkedNo ? 'cc.no_order' : q.trim() ? 'ol.empty_search' : tab === 'all' ? 'ol.empty' : 'ol.empty_tab') }}</div>
 
       <article v-for="o in orders" :key="o.token" class="ol-card" :data-order="o.public_no" @click="open(o)">
         <div class="ol-store">

@@ -2,10 +2,12 @@
 // The customer's coupons (usable / used / expired) and, under the usable
 // ones, the promotions their stores run, which apply by themselves.
 import { ownSite, ownSlug, storePath } from '../../site'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { get } from '../../api'
 import { couponName, couponStub, validity, whereUsable, lastDay } from '../../coupons'
-import { intlTag, pick, promoLabel, t, sn } from '../../i18n'
+import { intlTag, money, pick, promoLabel, t, sn } from '../../i18n'
+import { copyCard } from '../../cardClip'
 import type { CustomerCoupon, Promotion } from '../../types'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
@@ -21,8 +23,30 @@ watch(() => me.profile?.id, async id => {
     const [o, c] = await Promise.all([myOffers(homeStore()?.slug), get<{ coupons: CustomerCoupon[] }>('/customer/coupons')])
     // a store's own page shows that store's offers only (its coupons come filtered)
     offers.value = ownSite() ? o.filter(x => x.store.slug === ownSlug()) : o; coupons.value = c.coupons
+    showLinked()
   } catch (e) { error.value = describe(e) }
 }, { immediate: true })
+
+// ?c=<id>: the coupon a copied card leads to, lit up; someone else's is not
+// shown (docs/CARD_MESSAGE_DESIGN.md Q28)
+const route = useRoute()
+const lit = ref(0), notMine = ref(false)
+function showLinked() {
+  const id = Number(route.query.c) || 0
+  if (!id) return
+  const c = coupons.value?.find(x => x.id === id)
+  if (!c) { notMine.value = true; return }
+  tab.value = c.status; lit.value = id
+  void nextTick(() => document.querySelector(`[data-coupon-id="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+}
+// "copy card": this coupon of the customer's, used or not, with its words and last day
+function copy(c: CustomerCoupon) {
+  const words = c.threshold > 0 ? t('cm.coupon_threshold', { min: money(c.threshold, c.currency), off: money(c.value, c.currency) })
+    : c.kind === 'store_delivery' ? couponName(c) : t('cm.coupon_off', { off: money(c.value, c.currency) })
+  const date = lastDay(c.expires_at), store = pick(c.store_name, c.store_name_en)
+  const text = c.issuer === 'platform' || !store ? t('cc.platform_coupon', { words, date }) : t('cc.my_coupon', { store, words, date })
+  void copyCard({ card: { k: 'mycoupon', id: c.id }, name: words, store: store || undefined, slug: c.store_slug || undefined }, text)
+}
 const shown = computed(() => (coupons.value ?? []).filter(c => c.status === tab.value))
 const openCount = computed(() => (coupons.value ?? []).filter(c => c.status === 'available').length)
 // A store coupon leads to its store; a platform coupon to the marketplace.
@@ -54,8 +78,9 @@ function valid(p: Promotion): string {
       <button v-for="k in (['available', 'used', 'expired'] as const)" :key="k" type="button" role="tab" :class="{ on: tab === k }"
         :aria-selected="tab === k" :data-testid="'coupon-tab-' + k" @click="tab = k">{{ k === 'available' ? t('mo.tab_open', { n: openCount }) : t(k === 'used' ? 'mo.tab_used' : 'mo.tab_expired') }}</button>
     </div>
+    <div v-if="notMine" class="banner" data-testid="coupon-not-mine">{{ t('cc.not_yours') }}</div>
     <div v-if="coupons && !shown.length" class="card empty" data-testid="coupons-empty">{{ t(tab === 'available' ? 'mo.no_coupons' : tab === 'used' ? 'mo.none_used' : 'mo.none_expired') }}</div>
-    <div v-for="c in shown" :key="c.id" class="coupon mine cell" :class="[c.kind, { gone: tab !== 'available' }]" data-testid="my-coupon">
+    <div v-for="c in shown" :key="c.id" class="coupon mine cell" :class="[c.kind, { gone: tab !== 'available', lit: lit === c.id }]" data-testid="my-coupon" :data-coupon-id="c.id">
       <div class="stub"><b>{{ couponStub(c, c.currency)[0] }}</b><span class="small">{{ couponStub(c, c.currency)[1] }}</span></div>
       <div class="l">
         <b>{{ couponName(c) }}</b>
@@ -63,8 +88,11 @@ function valid(p: Promotion): string {
         <span v-if="tab === 'used' && c.used_at" class="small">{{ t('mo.used_on', { d: lastDay(c.used_at) }) }}</span>
         <span v-else class="small" :class="{ soon: tab === 'available' && validity(c).soon }">{{ validity(c).text }}</span>
       </div>
-      <router-link v-if="tab === 'available'" :to="useLink(c)" class="use">{{ t('mo.use') }}
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></router-link>
+      <div class="acts">
+        <router-link v-if="tab === 'available'" :to="useLink(c)" class="use">{{ t('mo.use') }}
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg></router-link>
+        <button type="button" class="ccopy" data-testid="coupon-copy-card" @click="copy(c)">{{ t('cc.copy') }}</button>
+      </div>
     </div>
     <template v-if="tab === 'available' && offers?.length">
       <div class="cp-head">{{ t('mo.store_offers') }}</div>
@@ -114,7 +142,12 @@ function valid(p: Promotion): string {
 .l .small { color: var(--muted); font-size: 12px; }
 .use { flex: none; align-self: center; margin-inline-end: 12px; display: inline-flex; align-items: center; gap: 2px; background: var(--red); color: #fff; font-weight: 500; font-size: 12px; border-radius: 999px; padding: 4px 6px 4px 12px; white-space: nowrap; }
 .use:hover { background: var(--red-deep); }
+.acts { flex: none; align-self: center; display: grid; gap: 6px; justify-items: stretch; margin-inline-end: 12px; }
+.acts .use { margin-inline-end: 0; justify-content: center; }
+.ccopy { border: 1px solid var(--red); background: #fff; color: var(--red); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.coupon.mine.gone .ccopy { filter: none; }
+.coupon.lit { box-shadow: 0 0 0 2px var(--gold, #d9b25f), 0 3px 12px rgba(90, 40, 15, .08); opacity: 1; filter: none; }
 @media (max-width: 380px) {
-  .stub b { font-size: 17px; } .l { padding-inline-start: 12px; } .l > b { font-size: 14px; } .use { padding: 4px 6px 4px 10px; margin-inline-end: 8px; }
+  .stub b { font-size: 17px; } .l { padding-inline-start: 12px; } .l > b { font-size: 14px; } .use { padding: 4px 6px 4px 10px; } .acts { margin-inline-end: 8px; }
 }
 </style>

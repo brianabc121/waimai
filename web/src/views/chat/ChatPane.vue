@@ -2,10 +2,15 @@
 // One conversation: the messages and the box to write in. The customer's chat
 // page, the store's message page and the platform's support pages all use it.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, clock, connect, history, listen, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
+import { chat, clock, connect, history, listen, sendCards, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
+import { cardKey, cardLink, cardOpened, claimFromCard, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
+import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
 import AssistCards from './AssistCards.vue'
+import CardMessage from './CardMessage.vue'
+import CardPicker from './CardPicker.vue'
 import type { BrandRef } from '../../types'
 import './chatpane.css'
 
@@ -25,7 +30,10 @@ const props = defineProps<{
   brandNote?: string // what the brand line says; the customer wrote to this brand by default
   botOwner?: string // whose assistant writes: "<store> · <assistant>" over its messages
   placeholder?: string // the box's hint, when the page has a better one
+  slug?: string // the customer's chat with a store: the store, for its products and what is done with its cards
+  cardBrand?: number // the brand the conversation is with: the products the desk's drawer offers
 }>()
+const router = useRouter()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
 // the brand the other side's message is about, shown where it changes (several brands only)
 function brandAt(i: number): BrandRef | null {
@@ -143,7 +151,7 @@ function send() {
   toBottom()
   void deliver(list.value[list.value.length - 1])
 }
-function local(kind: 'image' | 'order', more: Partial<ChatMsg>): ChatMsg {
+function local(kind: 'image' | 'order' | 'cards', more: Partial<ChatMsg>): ChatMsg {
   list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind, text: '', at: Date.now(), state: 'sending', staff: props.staff?.name, ...more })
   toBottom()
   return list.value[list.value.length - 1]
@@ -167,7 +175,154 @@ const orderOf = (id?: number) => props.orders?.find(o => o.id === id)
 const input = ref<HTMLTextAreaElement | null>(null)
 function put(text: string) { draft.value = text; void nextTick(() => input.value?.focus()) }
 const hasDraft = () => !!draft.value.trim()
-defineExpose({ put, say, highlight, hasDraft })
+
+// ---- card messages (docs/CARD_MESSAGE_DESIGN.md) ----
+// where this page looks its cards up, and which conversation they are of
+const cardSide = computed<CardSide>(() => {
+  const b = props.branchId
+  if (props.self === 'customer') return { kind: 'customer' }
+  if (props.self === 'platform' || b === 'platform') return { kind: 'platform' }
+  if (typeof b === 'string') return { kind: 'store', bid: Number(b.slice(5)), support: true }
+  return { kind: 'store', bid: Number(b), support: props.peer === 'p_1' || undefined }
+})
+const chatKind = computed<'chat' | 'support'>(() => props.peer === 'p_1' || typeof props.branchId === 'string' ? 'support' : 'chat')
+const views = ref<Record<string, CardView>>({}), infos = ref<Record<string, CardMsg>>({})
+const asked = new Set<string>(), askedMsg = new Set<string>()
+const realId = (m: ChatMsg) => m.state === 'sent' && !m.id.startsWith('local-')
+function seed(vs: CardView[]) { const v = { ...views.value }; for (const c of vs) if (!v[cardKey(c)]) v[cardKey(c)] = c; views.value = v }
+// lookUp asks once for the cards of the messages shown, and for the card
+// messages the prices they were sent with and what was done with them
+async function lookUp(again: CardRef[] = []) {
+  const refs: CardRef[] = [...again], msgs: string[] = []
+  for (const m of list.value) {
+    for (const r of m.refs ?? []) if (!asked.has(cardKey(r)) && !refs.some(x => cardKey(x) === cardKey(r))) refs.push(r)
+    if (m.kind === 'cards' && realId(m) && !askedMsg.has(m.id)) msgs.push(m.id)
+  }
+  if (!refs.length && !msgs.length) return
+  const r = refs.slice(0, 120), ms = msgs.slice(0, 120)
+  r.forEach(x => asked.add(cardKey(x))); ms.forEach(id => askedMsg.add(id))
+  try {
+    const out = await lookCards(cardSide.value, r, ms)
+    const v = { ...views.value }
+    for (const c of out.cards) v[cardKey(c)] = c
+    views.value = v
+    infos.value = { ...infos.value, ...out.msgs }
+  } catch { r.forEach(x => asked.delete(cardKey(x))); ms.forEach(id => askedMsg.delete(id)) }
+}
+watch(() => list.value.map(m => m.refs?.length ? `${m.id}:${m.state}` : '').join(','), () => void lookUp())
+// the store sees a while later that its card was opened or claimed
+let eventsTimer = 0
+function lookAgain() {
+  if (props.self === 'customer' || document.visibilityState !== 'visible') return
+  for (const m of list.value.slice(-30)) if (m.kind === 'cards' && m.mine) askedMsg.delete(m.id)
+  void lookUp()
+}
+// a tap on a card: the customer is taken there, and the store sees it was opened
+function openCard(m: ChatMsg, v: CardView) {
+  if (m.kind === 'cards' && realId(m) && !m.mine) void cardOpened(chatKind.value, props.slug ?? '', m.id, v).catch(() => null)
+  const to = cardLink(v)
+  if (to) void router.push(to)
+}
+const claiming = ref('')
+async function claim(m: ChatMsg, v: CardView) {
+  if (!v.slug || claiming.value) return
+  claiming.value = cardKey(v)
+  try {
+    await claimFromCard(v.slug, v.id, chatKind.value, m.kind === 'cards' && realId(m) ? m.id : '')
+    asked.delete(cardKey(v))
+    await lookUp([v])
+  } catch (e) { error.value = (e as Error).message } finally { claiming.value = '' }
+}
+// sendRefs sends cards, then the sentence that goes with them (§5.3 ⑤)
+function sendRefs(refs: CardRef[], note = '', vs: CardView[] = []) {
+  if (props.blocked || !refs.length) return
+  seed(vs)
+  const peer = props.peer, branch = props.branchId, staff = extra()
+  const names = refs.map(r => views.value[cardKey(r)]?.name ?? views.value[cardKey(r)]?.text ?? '')
+  void deliver(local('cards', { refs, retry: () => sendCards(branch, peer, refs, names, staff) }))
+  if (note) {
+    list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text: note, at: Date.now() + 1, state: 'sending', staff: props.staff?.name })
+    void deliver(list.value[list.value.length - 1])
+  }
+}
+
+// the "+" panel and the drawer
+const plus = ref(false), drawer = ref<'' | 'item' | 'offer' | 'store'>('')
+function closePanel() { plus.value = false; picking.value = false }
+const deskBid = computed(() => cardSide.value.kind === 'store' ? cardSide.value.bid : 0)
+const customerOf = computed(() => props.self === 'store' && props.peer.startsWith('c_') ? Number(props.peer.slice(2)) : 0)
+const canItems = computed(() => (props.self === 'customer' && !!props.slug && chatKind.value === 'chat') || (props.self === 'store' && !!deskBid.value))
+function openDrawer(tab: 'item' | 'offer' | 'store') { closePanel(); drawer.value = tab }
+function picked(refs: CardRef[], note: string, vs: CardView[]) { drawer.value = ''; sendRefs(refs, note, vs) }
+
+// a card waiting above the box: from a product's "contact the store", from
+// the card the customer copied, or from a link pasted in. Sent only when tapped (Q26).
+const pending = ref<CardRef[] | null>(null)
+function pend(refs: CardRef[], vs: CardView[] = []) { seed(vs); pending.value = refs; hint.value = null; void lookUp(refs) }
+function sendPending() {
+  const refs = pending.value
+  if (!refs) return
+  pending.value = null
+  const note = draft.value.trim()
+  draft.value = ''
+  sendRefs(refs, note)
+}
+
+// the card copied a moment ago, when it can go here (§6.6.4); never the system clipboard
+const hint = ref<Clip | null>(null)
+const where = computed(() => chatKind.value === 'support' ? 'support' : 'store:' + (props.slug ?? ''))
+async function checkClip() {
+  hint.value = null
+  const c = props.self === 'customer' && !props.blocked ? currentClip() : null
+  if (!c || c.dismissed?.includes(where.value)) return
+  try {
+    const r = await pasteTargets(c.card)
+    if (r.targets.some(x => chatKind.value === 'support' ? x.kind === 'support' : x.kind === 'store' && x.slug === props.slug) && !pending.value) hint.value = c
+  } catch { /* no hint */ }
+}
+function pasteClip(c: Clip) { pend([c.card], [clipView(c)]); closePanel() }
+function noHint() { dismissHere(where.value); hint.value = null }
+
+// a link of ours pasted into the box can go as a card (§6.3); the customer
+// is told at once when the card is another store's (§6.6.5)
+const linkCard = ref<{ u: Unfurled; text: string; away?: PasteTarget } | null>(null)
+async function onPaste(e: ClipboardEvent) {
+  const text = e.clipboardData?.getData('text') ?? ''
+  const m = text.match(/https?:\/\/[^\s<>"'，。、）)]+/)
+  if (!m) return
+  try {
+    const u = await unfurl(cardSide.value, m[0])
+    seed([u.view])
+    let away: PasteTarget | undefined
+    if (props.self === 'customer') {
+      const r = await pasteTargets(u.card)
+      const here = r.targets.some(x => chatKind.value === 'support' ? x.kind === 'support' : x.kind === 'store' && x.slug === props.slug)
+      if (!here) away = r.targets.find(x => x.kind === 'store') ?? { kind: 'support' }
+    }
+    linkCard.value = { u, text: m[0], away }
+    // an order does not go to another store, not even as a line of text
+    if (away && u.card.k === 'order') void nextTick(() => { draft.value = draft.value.replace(m[0], '').trim() })
+  } catch { /* not one of ours */ }
+}
+function linkAsCard() {
+  const l = linkCard.value
+  if (!l) return
+  linkCard.value = null
+  draft.value = draft.value.replace(l.text, '').trim()
+  sendRefs([l.u.card])
+}
+// "go to that store": the card goes along, waiting there as the copied one does
+function linkAway() {
+  const l = linkCard.value, to = l?.away
+  if (!l || !to) return
+  const v = l.u.view
+  rememberCard({ card: l.u.card, name: v.name || v.text || (v.public_no ? '#' + v.public_no : ''), pic: v.pic || v.logo, store: v.store, slug: v.slug })
+  linkCard.value = null
+  draft.value = draft.value.replace(l.text, '').trim()
+  void router.push(to.kind === 'support' ? '/me/support/chat?paste=1' : `/chat/${to.slug}?paste=1`)
+}
+const cardName = (r: CardRef) => { const v = views.value[cardKey(r)]; return v ? [v.store, v.k === 'promo' || v.k === 'coupon' ? v.text : v.name || (v.public_no ? '#' + v.public_no : '')].filter(Boolean).join(' · ') : '' }
+defineExpose({ put, say, highlight, hasDraft, pend, closePanel })
 // Enter sends on every chat page, Shift+Enter breaks the line; Enter that
 // picks a word in a Chinese input method (isComposing, or Safari's 229) is left alone
 function key(e: KeyboardEvent) {
@@ -187,9 +342,11 @@ onMounted(() => {
   }, peer => { if (peer === props.peer) readAt.value = Date.now() })
   document.addEventListener('visibilitychange', onVisible)
   void load()
+  void checkClip()
+  eventsTimer = window.setInterval(lookAgain, 20000)
 })
-onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', onVisible) })
-watch(() => props.peer, () => void load())
+onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
+watch(() => props.peer, () => { pending.value = null; linkCard.value = null; void load(); void checkClip() })
 // back on line after a drop: read again what may have been missed
 watch(() => chat.state, (now, was) => { if (now === 'on' && (was === 'down' || was === 'kicked')) void load() })
 
@@ -222,7 +379,9 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
         <div v-if="m.bot" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
         <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
-          <div class="cp-bub" @click="m.state === 'failed' && deliver(m)">
+          <CardMessage v-if="m.kind === 'cards' && m.refs" :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
+            @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" />
+          <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
             <span v-if="m.kind === 'text'">{{ m.text }}</span>
             <a v-else-if="m.kind === 'image'" class="cp-img" :href="m.image" target="_blank" rel="noopener" data-testid="chat-image" @click="m.state === 'failed' && $event.preventDefault()"><img :src="m.image" :alt="t('ch.kind_image')" @load="toBottom" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></a>
             <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m.orderId)" @click.stop="orderOf(m.orderId) && emit('order', orderOf(m.orderId)!)">
@@ -239,7 +398,9 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
           </div>
         </div>
         <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
-        <AssistCards v-if="m.bot && m.cards?.length" :cards="m.cards" :go="self === 'customer'" :class="{ me: m.mine }" />
+        <CardMessage v-if="m.bot && m.refs?.length" class="cp-botcards" :refs="m.refs" :views="views" :viewer="self" :mine="m.mine" :busy="claiming"
+          @go="v => openCard(m, v)" @claim="v => claim(m, v)" />
+        <AssistCards v-else-if="m.bot && m.cards?.length" :cards="m.cards" :go="self === 'customer'" :class="{ me: m.mine }" />
         <div v-if="m.bot && m.forgot" class="cp-sys" data-testid="chat-forgot">{{ t('ast.forgot_line', { time: clock(m.at) }) }}</div>
         <div v-if="m.id === lastBot && m.choices?.length && !blocked" class="cp-choices" data-testid="chat-choices">
           <button v-for="c in m.choices" :key="c.t" type="button" :class="{ main: c.a === 'confirm' }" data-testid="chat-choice" :data-act="c.a || null" @click="choose(c)">{{ c.t }}</button>
@@ -257,6 +418,44 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
     </div>
     <slot name="above" />
     <div v-if="blocked" class="cp-blocked" data-testid="chat-blocked">{{ blocked }}</div>
+    <!-- a card waiting to be sent (§6.4, §6.6.3) -->
+    <div v-if="pending && !blocked" class="cp-pend" data-testid="card-pending">
+      <CardMessage :refs="pending" :views="views" viewer="store" :mine="false" small />
+      <div class="cp-pend-act"><button type="button" class="btn small primary" data-testid="card-pending-send" @click="sendPending">{{ t('ch.send') }}</button>
+        <button type="button" class="btn small" :aria-label="t('close')" data-testid="card-pending-x" @click="pending = null">×</button></div>
+    </div>
+    <!-- "paste the card you copied?" (§6.6.4) -->
+    <div v-else-if="hint && !blocked" class="cp-hint" data-testid="card-hint">
+      <span>{{ t('cm.paste_hint') }}<b>{{ hint.store ? hint.store + ' · ' : '' }}{{ hint.name }}</b></span>
+      <button type="button" class="btn small primary" data-testid="card-hint-paste" @click="pasteClip(hint)">{{ t('cm.paste') }}</button>
+      <button type="button" class="btn link small" :aria-label="t('close')" data-testid="card-hint-x" @click="noHint">×</button>
+    </div>
+    <!-- a link of ours pasted in (§6.3) -->
+    <div v-if="linkCard && !blocked && linkCard.away" class="cp-hint" data-testid="card-link-away">
+      <span>{{ linkCard.away.kind === 'store' ? t('cm.only_store', { store: linkCard.away.name || linkCard.u.view.store || '' }) : t('cm.only_support') }}</span>
+      <button type="button" class="btn small primary" data-testid="card-link-go" @click="linkAway">{{ linkCard.away.kind === 'store' ? t('cm.go_store', { store: linkCard.away.name || linkCard.u.view.store || '' }) : t('cm.go_support') }}</button>
+      <button v-if="linkCard.u.card.k !== 'order'" type="button" class="btn link small" data-testid="card-link-text" @click="linkCard = null">{{ t('cm.as_text') }}</button>
+      <button v-else type="button" class="btn link small" :aria-label="t('close')" @click="linkCard = null">×</button>
+    </div>
+    <div v-else-if="linkCard && !blocked" class="cp-hint" data-testid="card-link">
+      <span>{{ t('cm.link_is', { what: cardName(linkCard.u.card) }) }}</span>
+      <button type="button" class="btn small primary" data-testid="card-link-send" @click="linkAsCard">{{ t('cm.as_card') }}</button>
+      <button type="button" class="btn link small" data-testid="card-link-text" @click="linkCard = null">{{ t('cm.as_text') }}</button>
+    </div>
+    <div v-if="plus && !blocked" class="cp-plus" data-testid="chat-plus-panel">
+      <button type="button" data-testid="chat-plus-order" @click="plus = false; picking = !picking"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg></i>{{ t('cm.p_order') }}</button>
+      <button v-if="canItems" type="button" data-testid="chat-plus-item" @click="openDrawer('item')"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16l-1.500 11h-13z" /><path d="M8.500 8a3.500 3.500 0 0 1 7 0" /></svg></i>{{ t('cm.p_item') }}</button>
+      <template v-if="self === 'store' && deskBid">
+        <button type="button" data-testid="chat-plus-offer" @click="openDrawer('offer')"><i>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 9.500V6h17v3.500a2.500 2.500 0 0 0 0 5V18h-17v-3.500a2.500 2.500 0 0 0 0-5z" /><path d="M10 9l4 6M10 9.500h.01M14 14.500h.01" /></svg></i>{{ t('cm.p_offer') }}</button>
+        <button type="button" data-testid="chat-plus-store" @click="openDrawer('store')"><i>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9.500 20v-5h5v5" /></svg></i>{{ t('cm.p_store') }}</button>
+      </template>
+      <button v-if="self === 'customer'" type="button" :disabled="!hint" data-testid="chat-plus-paste" @click="hint && pasteClip(hint)"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.500" width="12" height="16" rx="2" /><path d="M9.500 4.500V3h5v1.500M9 10h6M9 14h4" /></svg></i>{{ t('cm.p_paste') }}</button>
+    </div>
     <div v-if="picking && !blocked" class="cp-orders" data-testid="chat-order-picker">
       <div class="row between"><b>{{ t('ch.pick_order') }}</b><button type="button" class="btn link small" @click="picking = false">{{ t('close') }}</button></div>
       <div v-if="!orders?.length" class="small muted">{{ t('ch.no_orders_here') }}</div>
@@ -269,11 +468,15 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <input type="file" accept="image/*" hidden data-testid="chat-file" @change="pickImage" />
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
       </label>
-      <button type="button" class="cp-tool" :title="t('ch.send_order')" :aria-label="t('ch.send_order')" data-testid="chat-order-btn" @click="picking = !picking">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg>
+      <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg>
       </button>
-      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key"></textarea>
+      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false"></textarea>
+      <!-- a place for more tools beside the send button (stickers, docs/STICKER_DESIGN.md) -->
+      <slot name="tools-end" />
       <button class="btn primary" :disabled="!draft.trim()" data-testid="chat-send">{{ t('ch.send') }}</button>
     </form>
+    <CardPicker v-if="drawer" :mode="self === 'customer' ? 'customer' : 'desk'" :slug="slug" :bid="deskBid" :customer="customerOf" :brand="cardBrand" :tab="drawer"
+      @close="drawer = ''" @send="picked" />
   </div>
 </template>

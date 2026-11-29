@@ -10,6 +10,7 @@ import { shrink } from './photo'
 import { extend, t } from './i18n'
 import type { BrandRef } from './types'
 import type { AssistCase } from './assist'
+import { cardLine, readRefs, type CardRef } from './cards'
 
 export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number }
 export interface OrderTag { id: number; public_no: string; status: string }
@@ -50,7 +51,7 @@ export interface AssistCard {
 
 // One message as the pages show it.
 export interface ChatMsg {
-  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'other'; text: string; at: number
+  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'other'; text: string; at: number
   state: 'sent' | 'sending' | 'failed'; staff?: string; error?: string
   image?: string   // the picture's address
   orderId?: number
@@ -59,6 +60,9 @@ export interface ChatMsg {
   // the message assistant wrote it: its name, the buttons under it, whether
   // the customer is asked to pick an order, and the inquiry's state after it
   bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number; cards?: AssistCard[]
+  // the cards of a card message, or under the assistant's message (docs/CARD_MESSAGE_DESIGN.md);
+  // older assistant's messages have theirs written out in cards
+  refs?: CardRef[]
   kb?: number[] // the learnt pieces the assistant's answer used
   forgot?: boolean // the assistant deleted what it remembered of the customer, as they asked
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
@@ -156,7 +160,7 @@ function toMsg(m: any, self: string): ChatMsg {
   if (ex.bot === true && m.contentType === 101) {
     Object.assign(out, { bot: true, staff: '', botName: String(ex.name ?? ''), botState: String(ex.state ?? ''), botCase: Number(ex.case) || 0, picker: !!ex.picker,
       choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [],
-      cards: cardsOf(ex.cards), kb: Array.isArray(ex.kb) ? ex.kb.map(Number).filter((n: number) => n > 0).slice(0, 20) : undefined, forgot: ex.forgot === true })
+      cards: cardsOf(ex.cards), refs: readRefs(ex.c, 3), kb: Array.isArray(ex.kb) ? ex.kb.map(Number).filter((n: number) => n > 0).slice(0, 20) : undefined, forgot: ex.forgot === true })
   }
   if (m.contentType === 101) { out.kind = 'text'; out.text = m.textElem?.content ?? '' }
   else if (m.contentType === 110) {
@@ -165,6 +169,12 @@ function toMsg(m: any, self: string): ChatMsg {
       const card = JSON.parse(m.customElem?.data || '{}')
       if (card.t === 'image' && /^[0-9a-f]+$/.test(card.token ?? '')) { out.kind = 'image'; out.image = chatImageUrl(card.token) }
       else if (card.t === 'order' && Number(card.order) > 0) { out.kind = 'order'; out.orderId = Number(card.order) }
+      else if (card.t === 'cards') {
+        // kinds and numbers only: the page looks them up (cards.ts); the
+        // sender's snapshot is for the chat server's notices
+        const refs = readRefs(card.c)
+        if (refs.length) { out.kind = 'cards'; out.refs = refs }
+      }
     } catch { /* shown as "cannot be shown" */ }
   }
   return out
@@ -311,6 +321,11 @@ export async function sendImage(branchId: Side, peer: string, uploadPath: string
 export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?: ChatEx) =>
   sendCard(branchId, peer, { t: 'order', order: orderId }, extra)
 
+// sendCards sends a card message. names are what the chat server's notice
+// says ("[商品] 椰香鸡饭"); the server and the pages never show them.
+export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: string[], extra?: ChatEx) =>
+  sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map(n => ({ n: n.slice(0, 40) })) }, extra)
+
 // ---- words ----
 export function clock(at: number | string): string {
   const d = new Date(at), now = new Date()
@@ -326,7 +341,8 @@ export function day(at: number | string): string {
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
-  const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order') : c.last_text
+  const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order')
+    : c.last_kind.startsWith('card') ? cardLine(c.last_kind, c.last_text) : c.last_text
   return c.last_sender === self ? t('ch.you') + body : body
 }
 
@@ -364,6 +380,8 @@ extend({
   'ch.err_FORBIDDEN': ['你没有回复顾客的权限', 'You are not allowed to answer customers'],
   'ch.err_NOT_FOUND': ['找不到对方', 'The other side was not found'],
   'ch.err_BAD_IMAGE': ['这张图片发不了，请换一张（支持常见照片格式）', 'This picture cannot be sent. Try another one.'],
+  'ch.err_CARD_NOT_HERE': ['这张卡片不能发到这个会话（只能发给卡片所属的店或平台客服）', 'This card cannot go to this conversation (only to its own store or to platform support)'],
+  'ch.err_CARD_NOT_YOURS': ['这是别人的，不能发', 'This belongs to someone else and cannot be sent'],
   'ch.err_CHAT_NO_ACCOUNT': ['这位顾客下单时没有登录账号，不能发消息，请打电话', 'This customer ordered without an account. Please call instead.'],
   'ch.pic': ['发图片', 'Send a picture'], 'ch.send_order': ['发订单', 'Send an order'], 'ch.pick_order': ['选择要发送的订单', 'Choose an order to send'],
   'ch.no_orders_here': ['在这家店还没有订单', 'No orders with this store yet'], 'ch.order_card': ['订单 #{no}', 'Order #{no}'], 'ch.order_gone': ['订单', 'Order'],

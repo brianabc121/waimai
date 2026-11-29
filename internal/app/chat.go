@@ -684,6 +684,12 @@ func (h *ChatHook) content() (kind, body string, orderID int64, err error) {
 			return "image", card.Token, 0, nil
 		case card.T == "order" && card.Order > 0:
 			return "order", "", card.Order, nil
+		case card.T == "cards":
+			refs, err := readCards(card.C)
+			if err != nil {
+				return "", "", 0, err
+			}
+			return "cards", cardsBody(refs), 0, nil
 		}
 	}
 	return "", "", 0, ErrValidation("this kind of message is not supported")
@@ -777,6 +783,12 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 	case "order":
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id=$1 AND branch_id=$2 AND customer_id=$3)`,
 			m.orderID, m.branchID, m.customerID).Scan(&ok)
+	case "cards":
+		// of this store, on sale or running, the customer's own (cards.go)
+		if err := a.checkCards(ctx, a.DB, cardScope{Sender: m.sender, BranchID: m.branchID, CustomerID: m.customerID}, cardsOfBody(m.body)); err != nil {
+			return err
+		}
+		ok = true
 	default:
 		ok = true
 	}
@@ -825,6 +837,11 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 	at := time.Now()
 	if h.SendTime > 0 {
 		at = time.UnixMilli(h.SendTime)
+	}
+	lastKind, lastText := m.kind, preview(m.kind, m.body)
+	if m.kind == "cards" {
+		// kept with the prices they had now; the lists show their names (cards.go)
+		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
 	}
 	var fresh bool // false: a callback that was repeated
 	var gate assistGate
@@ -892,7 +909,7 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		var storeUnread, customerUnread int
 		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
-			threadID, m.kind, preview(m.kind, m.body), m.sender, at).Scan(&storeUnread, &customerUnread); err != nil {
+			threadID, lastKind, lastText, m.sender, at).Scan(&storeUnread, &customerUnread); err != nil {
 			return err
 		}
 		// the other side's first unread message: remind them in a while if it
@@ -1012,6 +1029,19 @@ type ChatLine struct {
 	// Bot: the message assistant wrote it; Case is the inquiry it belongs to
 	Bot  bool  `json:"bot,omitempty"`
 	Case int64 `json:"case,omitempty"`
+	// Cards are a card message's (cards.go); Msg is its client id, by which
+	// the page looks up what they are and what the customer did.
+	Cards []CardRef `json:"cards,omitempty"`
+	Msg   string    `json:"msg,omitempty"`
+}
+
+// cardLine fills a card message's cards from what is kept of it.
+func (l *ChatLine) cardLine() {
+	if l.Kind == "cards" {
+		l.Cards, l.Body = cardsOfBody(l.Body), ""
+	} else {
+		l.Msg = ""
+	}
 }
 
 type AdminChat struct {
@@ -1046,7 +1076,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
 			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
-			m.bot, COALESCE(m.assist_case_id, 0)
+			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, '')
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
 		WHERE m.thread_id=$1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`, id, before, adminChatPage)
@@ -1056,12 +1086,13 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case); err != nil {
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg); err != nil {
 			return nil, err
 		}
 		if l.Kind == "image" {
 			l.Body = chatImagePath + l.Body
 		}
+		l.cardLine()
 		out.Messages = append(out.Messages, l)
 	}
 	if err := rows.Err(); err != nil {

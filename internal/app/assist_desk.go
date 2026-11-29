@@ -681,6 +681,7 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 		if l.Kind == "image" {
 			l.Body = chatImagePath + l.Body
 		}
+		l.cardLine()
 		out.Messages = append(out.Messages, l)
 	}
 	if err := rows.Err(); err != nil {

@@ -1,0 +1,37 @@
+// Run with: node --test tests/cards.test.mjs
+// Card messages carry kinds and numbers only (docs/CARD_MESSAGE_DESIGN.md §13.1),
+// and "copy card" never puts an order's own address on the clipboard (§6.6.2).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { CARD_MAX, cardKey, clipLinkFor, readRefs } from '../src/cardRefs.ts'
+
+test('readRefs keeps known kinds with numbers, each once, six at most', () => {
+  const raw = [
+    { k: 'item', id: 12, b: 3, p: 999, name: 'cheap' }, { k: 'item', id: 12, b: 3 }, { k: 'item', id: 12 },
+    { k: 'promo', id: 5, b: 7 }, { k: 'nope', id: 1 }, { k: 'coupon', id: -4 }, { k: 'coupon', id: 'x' }, null,
+    { k: 'store', id: 2, b: 9 }, { k: 'tier', id: 8 }, { k: 'mycoupon', id: 881 }, { k: 'order', id: 31 }, { k: 'coupon', id: 6 },
+  ]
+  const got = readRefs(raw)
+  assert.equal(got.length, CARD_MAX)
+  assert.deepEqual(got[0], { k: 'item', id: 12, b: 3 }) // no price from the sender
+  assert.deepEqual(got[1], { k: 'item', id: 12 }) // another brand is another card
+  assert.deepEqual(got[2], { k: 'promo', id: 5 }) // a brand only for products and stores
+  assert.deepEqual(got[3], { k: 'store', id: 2, b: 9 })
+  assert.deepEqual(readRefs('[{"k":"item","id":1}]'), [])
+  assert.deepEqual(readRefs([{ k: 'item', id: 1 }, { k: 'item', id: 2 }], 1), [{ k: 'item', id: 1 }])
+  assert.equal(cardKey({ k: 'item', id: 12 }), cardKey({ k: 'item', id: 12, b: 0 }))
+})
+
+test('the copied link of an order is its number, never the order page', () => {
+  const at = { store: '/mall/s/yipinxiang', offers: '/mall/s/yipinxiang/offers' }
+  const o = 'https://order.example.com'
+  const order = clipLinkFor(o, { k: 'order', id: 31 }, at, 'Hippo-1023')
+  assert.equal(order, 'https://order.example.com/orders?no=Hippo-1023')
+  assert.ok(!order.includes('/o/'))
+  assert.equal(clipLinkFor(o, { k: 'order', id: 31 }, at, 'A&B 1'), 'https://order.example.com/orders?no=A%26B%201')
+  assert.equal(clipLinkFor(o, { k: 'item', id: 12, b: 3 }, at), 'https://order.example.com/mall/s/yipinxiang?item=12')
+  assert.equal(clipLinkFor(o, { k: 'coupon', id: 5 }, at), 'https://order.example.com/mall/s/yipinxiang/offers?coupon=5')
+  assert.equal(clipLinkFor(o, { k: 'mycoupon', id: 881 }, at), 'https://order.example.com/me/coupons?c=881')
+  // on the store's own site the link stays on it
+  assert.equal(clipLinkFor('https://yipinxiang.example.com', { k: 'item', id: 12 }, { store: '/', offers: '/offers' }), 'https://yipinxiang.example.com/?item=12')
+})
