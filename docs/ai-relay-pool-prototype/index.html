@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中转站池 · 原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…7。中转站地址、密钥、数字都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 16) => `<svg class="ic" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+const I = {
+  warn: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+  x: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+  swap: '<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+  pin: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
+}
+
+// ---- 外框 ----
+const NAV = [['监控', ['总览', 'API 监控', 'Worker 和任务']], ['商家', ['商户', '商品', '顾客服务', '会员管理', '平台客服', '所有会话', '消息助手']], ['系统', ['密钥设置', '模型接入', 'Token 用量', '存储', '语言适配']]]
+const side = (on, dot = '') => `<aside class="side"><div class="brand">外卖点餐系统<small>平台管理后台</small></div>${NAV.map(([g, items]) => `<div class="grp">${g}</div>${items.map(n => `<div class="it ${n === on ? 'on' : ''}">${n}${n === dot ? '<span class="dot" title="有停用的密钥"></span>' : ''}</div>`).join('')}`).join('')}</aside>`
+const shell = (on, title, body, dot = '模型接入') => `<div class="shell">${side(on, dot)}<div class="main"><div class="top"><h1>${title}</h1><span class="sp"></span><span class="en">EN</span><span class="who">Platform Admin</span><span class="out">退出</span></div><div class="page">${body}</div></div></div>`
+
+// ---- 小部件 ----
+const fmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n)
+const meter = (used, limit, opt = {}) => {
+  if (!limit) return `<div class="meter none"><div class="n"><span><b>${opt.k ? fmt(used) : used}</b></span><span class="muted">没有限额</span></div><div class="t"></div></div>`
+  const pct = Math.min(100, Math.round(used / limit * 100))
+  const cls = opt.cool || pct >= 100 ? 'full' : pct >= 90 ? 'hi' : ''
+  const tail = opt.learned ? `<span title="中转站在响应头里告知的限额">告知 ${fmt(limit)}</span>` : `<span>${pct}%${cls === 'hi' ? ' 快满' : cls === 'full' ? ' 满' : ''}</span>`
+  return `<div class="meter ${cls}" title="${opt.k ? fmt(used) : used} / ${opt.k ? fmt(limit) : limit}"><div class="n"><span><b>${opt.k ? fmt(used) : used}</b> / ${opt.k ? fmt(limit) : limit}</span>${tail}</div><div class="t"><i style="width:${pct}%"></i></div></div>`
+}
+const ST = {
+  ok: () => '<span class="tag ok">正常</span>',
+  cool: (left, why) => `<span class="tag cool">${ic(I.clock, 12)}冷却中 · 还剩 ${left}</span><div class="tiny muted">${why}</div>`,
+  quota: (at, next) => `<span class="tag bad">${ic(I.ban, 12)}已停用 · 额度用完</span><div class="tiny muted">${at} 停用 · ${next} 自动再试</div>`,
+  off: () => '<span class="tag">管理员关了</span>',
+}
+const keyRow = (r) => `<tr class="${r.dim ? 'dim' : ''}">
+  <td class="full"><div class="key"><span class="k mono">…${r.k}</span>${r.note ? `<span class="tiny muted">${r.note}</span>` : ''}</div></td>
+  <td class="full">${r.st}</td>
+  <td data-l="这一分钟 · 请求">${r.req}</td>
+  <td data-l="这一分钟 · token">${r.tok}</td>
+  <td class="r" data-l="今天 请求 / 失败">${r.today[0]}${r.today[1] ? ` / <span style="color:var(--bad)">${r.today[1]}</span>` : ' / 0'}</td>
+  <td class="r hide-m">${r.ms}</td>
+  <td class="r hide-m">${r.cache}</td>
+  <td class="r" data-l="今天费用">${r.cost}</td></tr>`
+const keyTable = (rows) => `<table class="tbl keys"><colgroup><col style="width:130px"><col style="width:210px"><col><col><col style="width:130px"><col class="hide-m" style="width:84px"><col class="hide-m" style="width:84px"><col style="width:84px"></colgroup><thead><tr><th>密钥</th><th>状态</th><th>这一分钟 · 请求</th><th>这一分钟 · token</th><th class="r">今天 请求 / 失败</th><th class="r hide-m">平均用时</th><th class="r hide-m">缓存命中</th><th class="r">今天费用</th></tr></thead><tbody>${rows.map(keyRow).join('')}</tbody></table>`
+const caps = (pdf, cache, batch) => `<span class="cap">PDF <span class="${pdf ? 'y' : 'n'}">${pdf ? '✓' : '✗'}</span> · 缓存 <span class="${cache ? 'y' : 'n'}">${cache ? '✓' : '✗'}</span> · 批量 <span class="${batch ? 'y' : 'n'}">${batch ? '✓' : '✗'}</span></span>`
+const relay = (r) => `<div class="card relay"><div class="head"><div class="badge ${r.off ? 'off' : ''}">${r.b}</div><div class="grow">
+  <div class="name">${r.name}<span class="tag">${r.fmt}</span>${r.extra || ''}</div>
+  <div class="meta"><span class="mono">${r.url}</span><span><i>权重</i> ${r.w}</span><span><i>倍率</i> ${r.ratio}</span><span><i>模型</i> ${r.models}</span>${caps(...r.caps)}<span><i>测试</i> ${r.test}</span></div></div>
+  <div class="acts"><span class="btn sm">测试</span><span class="btn sm">编辑</span><span class="btn sm">⋯</span></div></div>${keyTable(r.keys)}</div>`
+
+const A = { b: 'A', name: '中转站 A', fmt: 'Anthropic 格式', url: 'https://relay-a.example.com', w: 60, ratio: '0.55', models: '3 个 · 跟着列表', caps: [1, 1, 1], test: '今天 09:12 通过',
+  keys: [
+    { k: '1359', note: '账号 1', st: ST.ok(), req: meter(212, 400), tok: meter(180000, 400000, { k: 1 }), today: ['6,120', 4], ms: '1.9 秒', cache: '71%', cost: '$9.80' },
+    { k: '8a2f', note: '账号 2', st: ST.cool('38 秒', '12:30 限流 · 中转站说 60 秒后再试'), req: meter(400, 400, { cool: 1 }), tok: meter(352000, 350000, { k: 1, learned: 1, cool: 1 }), today: ['5,870', 19], ms: '2.1 秒', cache: '68%', cost: '$9.12' },
+    { k: 'c71d', note: '账号 3', st: ST.ok(), req: meter(96, 400), tok: meter(85000, 400000, { k: 1 }), today: ['2,030', 2], ms: '1.8 秒', cache: '74%', cost: '$3.40' },
+  ] }
+const B = { b: 'B', name: '中转站 B', fmt: 'Anthropic 格式', url: 'https://api.relay-b.example.net', w: 40, ratio: '0.6', models: '3 个 · 跟着列表', caps: [1, 1, 0], test: '今天 09:12 通过',
+  keys: [
+    { k: '77e0', st: ST.ok(), req: meter(188, 300), tok: meter(150000, 300000, { k: 1 }), today: ['4,200', 6], ms: '2.3 秒', cache: '66%', cost: '$8.90' },
+    { k: '0b19', st: ST.quota('11:52', '12:42'), req: meter(0, 300), tok: meter(0, 300000, { k: 1 }), today: ['20', 10], ms: '—', cache: '—', cost: '$0.10', dim: 1 },
+  ] }
+const C = { b: 'C', name: '中转站 C', fmt: 'OpenAI 格式', url: 'https://gw.relay-c.example.com/v1', w: 100, ratio: '0.5', models: '2 个 · 只用这些', caps: [0, 0, 0], test: '今天 09:13 通过', extra: '<span class="tag warn" title="回复的模型和要的不一样">模型对不上 24%</span>',
+  keys: [{ k: 'e4a1', st: ST.ok(), req: meter(12, 0), tok: meter(9000, 0, { k: 1 }), today: ['180', 0], ms: '2.6 秒', cache: '—', cost: '$0.38' }] }
+const O = { b: '官', name: 'Anthropic 官方', fmt: 'Anthropic 官方', url: 'https://api.anthropic.com', w: 100, ratio: '1（原价）', models: '全部', caps: [1, 1, 1], test: '今天 09:13 通过',
+  keys: [{ k: 'Q9xA', st: ST.ok(), req: meter(0, 50), tok: meter(0, 80000, { k: 1, learned: 1 }), today: ['0', 0], ms: '—', cache: '—', cost: '$0' }] }
+
+const poolPage = () => `
+<div class="note info">${ic(I.info)}<div>所有调用大模型的地方都从这个池子走。系统按<b>层级</b>和<b>权重</b>自动分流，一条线路限流、出错或超时会马上换下一条，顾客感觉不到。<span class="lk">分流规则 →</span>　<span class="lk">线路记录 →</span>　<span class="lk">Token 用量 →</span></div></div>
+<div class="note bad">${ic(I.warn)}<div class="grow"><b>中转站 B 的密钥 …0b19 额度用完，11:52 已自动停用。</b>每 10 分钟自动试一次，充值以后会自动恢复。这段时间它的量由 A 和 B 的其他密钥分担。</div><span class="btn sm">看记录</span></div>
+<div class="note warn">${ic(I.bolt)}<div class="grow">近 7 天高峰每分钟用掉 <b>128 万 token</b>，池子限额 150 万，余量 <b>15%</b>；高峰时有 3 次请求因为全部限流而失败。<b>建议再加 1 把密钥。</b></div></div>
+<div class="kpis">
+  <div class="kpi"><span>线路</span><b>7 条</b><small>正常 5 · 冷却 1 · <span class="bad">停用 1</span></small></div>
+  <div class="kpi"><span>这一分钟池子用了</span><b>38%</b>${meter(415000, 1100000, { k: 1 })}<small style="margin-top:4px">冷却和停用的不算</small></div>
+  <div class="kpi"><span>今天请求</span><b>18,420</b><small><span class="bad">失败 41 次</span>（换线路后成功 38 次）</small></div>
+  <div class="kpi"><span>今天换线路</span><b>212 次</b><small>最终失败 3 次 · 都是全部限流</small></div>
+  <div class="kpi"><span>今天估算费用</span><b>$31.70</b><small>按各中转站倍率算</small></div>
+</div>
+<div class="row between"><div class="row"><span class="seg"><span class="on">全部</span><span>有问题的</span></span><span class="tiny muted">先用主力，主力都不能用才用备用，再不行用兜底</span></div><div class="row"><span class="btn">测试全部</span><span class="btn pri">${ic(I.plus, 14)}添加中转站</span></div></div>
+<div class="tier"><b>主力</b><span>按权重分：A 60 · B 40</span></div>
+${relay(A)}${relay(B)}
+<div class="tier"><b>备用</b><span>主力的线路都不能用时才用</span></div>
+${relay(C)}
+<div class="tier"><b>兜底</b><span>中转站都不能用时才用 · 按官方原价收费</span></div>
+${relay(O)}`
+
+const S = {}
+S[1] = () => shell('模型接入', '模型接入 · 中转站池', poolPage())
+
+// 2 添加中转站
+const keyEdit = (k, res, lim, off) => `<tr><td><span class="field mono" style="min-width:150px">sk-…${k}</span></td><td><span class="field sm">${lim[0] || '　'}</span></td><td><span class="field sm" style="min-width:64px">${lim[1] || '　'}</span></td><td><span class="field sm">${lim[2] || '　'}</span></td><td><span class="tg ${off ? 'off' : ''}"></span></td><td>${res}</td></tr>`
+S[2] = () => `<div class="over">${`<div class="dim-page">${shell('模型接入', '模型接入 · 中转站池', poolPage())}</div>`}
+<div class="sheet"><div class="sh"><h2>添加中转站</h2><span class="x">✕</span></div><div class="sb">
+  <div class="frm">
+    <label>名字</label><div><span class="field" style="width:220px">中转站 D</span><div class="hint">自己看的，用量页和提醒里都用这个名字</div></div>
+    <label>接口格式</label><div><span class="seg"><span class="on">Anthropic 兼容（推荐）</span><span>OpenAI 兼容</span></span></div>
+    <label>地址</label><div><span class="field mono" style="width:100%">https://api.relay-d.example.com</span><div class="hint">请求发到：<span class="mono">https://api.relay-d.example.com/v1/messages</span></div></div>
+    <label>层级</label><div class="row"><span class="seg"><span class="on">主力</span><span>备用</span><span>兜底</span></span><span class="tiny muted">主力里现在有 A（60）、B（40）</span></div>
+    <label>权重</label><div class="row"><span class="field sm">50</span><span class="tiny muted">加进去以后：A 40% · B 27% · D 33%</span></div>
+    <label>倍率</label><div class="row"><span class="field sm">0.6</span><span class="tiny muted">官方价的几成，只用来估算费用；不知道就填 1</span></div>
+  </div>
+  <div class="sec">密钥 <span class="muted">每把密钥是一条线路 · 限额可以不填，系统会从响应头和限流自己学</span><span class="grow"></span><span class="btn sm">批量粘贴</span><span class="btn sm">${ic(I.plus, 12)}加一把</span></div>
+  <table class="tbl"><thead><tr><th>密钥</th><th>每分钟请求</th><th>每分钟 token</th><th>每天上限 $</th><th>开</th><th>测试</th></tr></thead><tbody>
+    ${keyEdit('a1b2', `<span class="res y">${ic(I.ok, 13)} 通了 1.2 秒</span>`, ['500', '400K', ''])}
+    ${keyEdit('c3d4', `<span class="res y">${ic(I.ok, 13)} 通了 1.4 秒</span>`, ['500', '400K', ''])}
+    ${keyEdit('e5f6', `<span class="res n">${ic(I.x, 13)} 401 密钥不对</span>`, ['', '', ''], 1)}
+  </tbody></table>
+  <div class="sec">模型</div>
+  <div class="frm">
+    <label>用哪些</label><div class="row"><span class="radio on"></span>跟着中转站的模型列表<span class="radio" style="margin-left:14px"></span>只用下面勾的</div>
+    <label>读到 5 个</label><div class="row"><span class="chip on">claude-opus-5-5</span><span class="chip on">claude-sonnet-5-5</span><span class="chip on">claude-haiku-5-5</span><span class="chip">qwen-plus</span><span class="chip">deepseek-chat</span></div>
+    <label>名字改写</label><div><div class="row nowrap" style="flex-wrap:nowrap"><span class="mono">claude-haiku-5-5</span><span class="muted tiny">→ 中转站上叫</span><span class="field mono" style="font-size:12.5px">claude-haiku-5-5-20261001</span><span class="lk tiny">删</span></div><div class="hint">名字一样的不用填。用量页照样按我们的名字统计</div></div>
+  </div>
+  <div class="sec">能力 <span class="muted">测试时自动测出来</span></div>
+  <div class="row" style="gap:8px 18px"><span class="res y">${ic(I.ok, 13)} 能读 PDF</span><span class="res y">${ic(I.ok, 13)} 结构化输出</span><span class="res n">${ic(I.x, 13)} 不能批量（批量接口返回 404）</span><span class="tiny muted">缓存：用了以后看实际命中</span></div>
+  <div class="note ok">${ic(I.ok)}<div>测试完成：3 把密钥通了 2 把。第 3 把 401 已自动关掉，<b>保存后不会用它</b>，改好密钥再打开。测试共发了 4 次请求、98 个 token，已记进 Token 用量（用途“线路检查”）。</div></div>
+</div><div class="sf"><span class="btn">重新测试</span><span class="grow"></span><span class="btn">取消</span><span class="btn pri">保存（马上生效）</span></div></div></div>`
+
+// 3 分流规则
+const radioCard = (on, t, d) => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:10px;padding:9px 12px;border:1px solid ${on ? 'var(--accent)' : 'var(--line)'};border-radius:10px;background:${on ? '#fff8f4' : '#fff'}"><span class="radio ${on ? 'on' : ''}" style="margin-top:3px"></span><div style="min-width:0"><b>${t}</b><div class="tiny ink2">${d}</div></div></div>`
+const n = (v, w = 44) => `<span class="field sm" style="min-width:${w}px">${v}</span>`
+const yes = '<span style="color:var(--ok);font-weight:700" title="提供">✓</span>'
+const no = '<span class="muted" title="不提供">—</span>'
+S[3] = () => shell('模型接入', '模型接入 · 分流规则', `
+<div class="row"><span class="seg"><span>中转站池</span><span class="on">分流规则</span><span>线路记录</span></span><span class="grow"></span><span class="tiny muted">改了马上生效 · 上次 11-29 10:40 Platform Admin 改</span><span class="btn pri">保存</span></div>
+<div class="cols"><div class="stack">
+  <div class="card"><h3>同一层里怎么挑</h3><div class="body stack" style="gap:8px">
+    ${radioCard(1, '智能（推荐）', '能用缓存的用途（消息助手的回复、听懂、总结）同一家店固定走同一条线路，缓存才接得上；其他用途按权重分，快到限额的少分')}
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+      ${['按权重随机', '轮流', '用得最少', '最快'].map((t, i) => radioCard(0, t, ['A 60、B 40 就六四开', '每条线路轮着用', '这一分钟用得最少的先用', '最近 5 分钟平均最快的先用'][i])).join('')}
+    </div>
+    <div class="row" style="margin-top:4px"><span class="tg"></span><span>能用缓存的用途同一家店固定线路</span><span class="tiny muted">关掉就全部按上面的挑法；同一家店的请求会散开，缓存命中会变低</span></div>
+  </div></div>
+  <div class="card"><h3>出错了怎么办<span class="muted">一次调用最多换 ${n(3, 34)} 条线路，换的时候不等待</span></h3>
+  <table class="tbl"><thead><tr><th>情况</th><th>这条线路</th><th>这次请求</th></tr></thead><tbody>
+    <tr><td><b>限流</b><div class="tiny muted">429</div></td><td>冷却：中转站说了多久就多久；没说就 ${n('30 秒', 60)}，连续限流翻倍，最多 ${n('5 分钟', 64)}</td><td>马上换下一条</td></tr>
+    <tr><td><b>中转站出错、超时</b><div class="tiny muted">5xx、连不上</div></td><td>1 分钟连续失败 ${n(3, 34)} 次，或最近 20 次失败过半：冷却 ${n('60 秒', 60)}，翻倍，最多 10 分钟</td><td>马上换下一条</td></tr>
+    <tr><td><b>官方过载</b><div class="tiny muted">529</div></td><td>不冷却（不是这把密钥的问题）</td><td>换别的中转站</td></tr>
+    <tr><td><b>密钥不对</b><div class="tiny muted">401、403</div></td><td><span class="tag bad">自动停用</span> 等管理员改好再启用</td><td>马上换下一条</td></tr>
+    <tr><td><b>额度用完</b><div class="tiny muted">402、“余额不足”</div></td><td><span class="tag bad">自动停用</span> 每 ${n('10 分钟', 64)} 自动试一次，通了自动恢复</td><td>马上换下一条</td></tr>
+    <tr><td><b>没有这个模型</b><div class="tiny muted">404</div></td><td>这个中转站的这个模型停 1 小时，其他模型照常</td><td>马上换下一条</td></tr>
+    <tr><td><b>参数不接受</b><div class="tiny muted">400</div></td><td>不换线路，去掉中转站不认的参数再发（和现在一样）</td><td>同一条线路降级重发</td></tr>
+  </tbody></table>
+  <div class="body tiny ink2" style="border-top:1px solid var(--line2)">都在冷却时：挑最早冷却结束的那条试一次。只有一条线路时：和现在一样，在这条线路上等 2、4、8 秒重试。</div></div>
+  <div class="card"><h3>模型和线路对照<span class="muted">只有一个中转站能提供的模型标黄，一个都没有的标红</span></h3>
+  <table class="tbl"><thead><tr><th>模型</th><th class="c">A</th><th class="c">B</th><th class="c">C</th><th class="c">官方</th><th>线路（现在能用 / 共）</th><th>谁在用</th></tr></thead><tbody>
+    <tr><td class="mono">claude-opus-5-5</td><td class="c">${yes}</td><td class="c">${yes}</td><td class="c">${no}</td><td class="c">${yes}</td><td>4 / 6</td><td class="tiny">图片识别导入、助手 · 回复（难）、助手 · 裁判</td></tr>
+    <tr><td class="mono">claude-sonnet-5-5</td><td class="c">${yes}</td><td class="c">${yes}</td><td class="c">${yes}<div class="tiny muted">改了名</div></td><td class="c">${yes}</td><td>5 / 7</td><td class="tiny">助手 · 回复（一般）、助手 · 需求总结</td></tr>
+    <tr><td class="mono">claude-haiku-5-5</td><td class="c">${yes}</td><td class="c">${yes}</td><td class="c">${yes}</td><td class="c">${yes}</td><td>5 / 7</td><td class="tiny">商品翻译、界面翻译、助手 · 听懂、助手 · 学习</td></tr>
+    <tr><td class="mono">qwen-plus</td><td class="c">${no}</td><td class="c">${no}</td><td class="c">${yes}</td><td class="c">${no}</td><td>1 / 1 <span class="tag warn">${ic(I.warn, 12)}没有备用</span></td><td class="tiny muted">没有功能在用</td></tr>
+  </tbody></table></div>
+</div>
+<div class="stack">
+  <div class="card"><h3>忙的时候谁先用</h3><div class="body stack" style="gap:10px">
+    <div class="row">池子用到 ${n('80%')} 算“忙”</div>
+    <div class="row">给实时的调用留 ${n('20%')}</div>
+    <div class="row">忙时单个商户最多占 ${n('30%')}</div>
+    <div class="tiny ink2">超过的“一般”和“后台”调用排队等下一分钟；顾客消息不排队。</div>
+    <table class="tbl"><tbody>
+      <tr><td><span class="tag acc">实时</span></td><td class="tiny">助手 · 回复、听懂；测试连接<div class="muted">不排队，用留出来的余量</div></td></tr>
+      <tr><td><span class="tag">一般</span></td><td class="tiny">图片识别导入、助手 · 需求总结、调试 · 一条对话<div class="muted">忙时最多等 30 秒</div></td></tr>
+      <tr><td><span class="tag">后台</span></td><td class="tiny">商品 / 商城 / 界面翻译、学习、知识库压缩、批量、调试 · 一批对话、线路检查<div class="muted">忙时排队</div></td></tr>
+    </tbody></table></div></div>
+  <div class="card"><h3>提醒</h3><div class="body stack" style="gap:9px">
+    <div class="row"><span class="tg"></span>密钥自动停用、模型没有线路</div>
+    <div class="row"><span class="tg"></span>连续 10 分钟用到 80% 以上</div>
+    <div class="row"><span class="tg"></span>回复的模型对不上超过 ${n('20%')}</div>
+    <div class="tiny ink2">侧栏红点和页面提醒条；填了告警 webhook 再发一条（同一件事 6 小时最多一次）。webhook 地址在“密钥设置”里填。</div></div></div>
+  <div class="card"><h3>最近线路记录<span class="lk tiny" style="margin-left:auto">全部 →</span></h3><div class="body" style="padding-top:4px;padding-bottom:4px">
+    <div class="log"><span class="t">12:30</span><div class="w">A · …8a2f 冷却 60 秒<small>429 限流，中转站说 60 秒后再试</small></div></div>
+    <div class="log"><span class="t">12:02</span><div class="w">B · …0b19 自动再试，还是额度用完<small>下次 12:42</small></div></div>
+    <div class="log"><span class="t">11:52</span><div class="w"><span style="color:var(--bad)">B · …0b19 自动停用</span><small>402 余额不足</small></div></div>
+    <div class="log"><span class="t">11:40</span><div class="w">A · …8a2f 学到限额：每分钟 350K token<small>从响应头读到</small></div></div>
+    <div class="log"><span class="t">10:40</span><div class="w">Platform Admin 把 A 的权重从 50 改成 60</div></div>
+  </div></div>
+</div></div>`)
+
+// 4 一次请求怎么走
+const ln = (cls, t, why = '') => `<div class="ln ${cls}">${t}${why ? `<span class="why">${why}</span>` : ''}</div>`
+S[4] = () => `<div style="padding:28px 32px;display:flex;flex-direction:column;gap:18px;background:var(--bg);min-height:100vh">
+<div class="row between"><div><h1 style="margin:0;font-size:22px">一次请求怎么走</h1><div class="ink2">示意：好味道 · Pasay 的顾客 12:31 发来一句话，消息助手要用 claude-sonnet-5-5 回复（“一般”档）</div></div></div>
+<div class="ask"><span class="bubble">今天有什么活动吗？</span><span class="muted">→</span><span class="tag acc">实时</span><span>助手 · 回复（一般）</span><span class="mono">claude-sonnet-5-5</span><span class="tiny muted">能用缓存：同一家店固定线路</span></div>
+<div class="flow">
+  <div class="step"><div class="row"><span class="no">1</span><h4>先筛</h4></div><p>7 条线路里，能提供这个模型、没停用、没冷却、没到限额的</p>
+    ${ln('', 'A · …1359')}${ln('x', 'A · …8a2f', '冷却中')}${ln('', 'A · …c71d')}${ln('', 'B · …77e0')}${ln('x', 'B · …0b19', '停用')}${ln('', 'C · …e4a1')}${ln('', '官方 · …Q9xA')}
+    <p class="tiny">剩 5 条</p></div>
+  <div class="step"><div class="row"><span class="no">2</span><h4>分层</h4></div><p>主力还有 3 条能用，就只在主力里挑</p>
+    ${ln('', '主力：A · …1359')}${ln('', '主力：A · …c71d')}${ln('', '主力：B · …77e0')}${ln('x', '备用：C · …e4a1', '不碰')}${ln('x', '兜底：官方', '不碰')}</div>
+  <div class="step"><div class="row"><span class="no">3</span><h4>挑一条</h4></div><p>这家店对 Sonnet 的固定顺序（按门店、模型和权重算出来，所有进程都一样）：</p>
+    ${ln('skip', '① A · …8a2f', '冷却中，跳过')}${ln('go', '② A · …1359', '用它')}${ln('', '③ B · …77e0')}${ln('', '④ A · …c71d')}
+    <p class="tiny">平时都用第 ①，这家店的缓存在那条线路上；① 冷却时用 ②，要重新写一次缓存，① 恢复后回到 ①</p></div>
+  <div class="step"><div class="row"><span class="no">4</span><h4>发出去</h4></div>
+    ${ln('go', 'A · …1359 → 成功')}
+    <div class="kv"><span>用时</span><span>1.8 秒</span><span>输入</span><span>412 + 缓存写 3,100</span><span>输出</span><span>96</span><span>估算</span><span>$0.0052（倍率 0.55）</span></div>
+    <p class="tiny">记一行 ai_calls：线路 A · …1359，挑选原因“同店固定 · 第 2 条”</p></div>
+</div>
+<div class="vs">
+  <div class="card"><h3>${ic(I.swap)} 如果 A · …1359 也限流了</h3><div class="body lane">
+    <div class="hop"><span class="dot bad">1</span><div>发给 A · …1359 → <b>429 限流</b>（0.3 秒）<div class="tiny muted">这把密钥冷却 30 秒，记一行“失败 · 限流”</div></div></div>
+    <div class="hop"><span class="dot ok">2</span><div><b>不等待</b>，马上发给顺序里的下一条 B · …77e0 → 成功（2.0 秒）<div class="tiny muted">记一行“成功 · 从 A · …1359 换过来”，两行同一个调用编号</div></div></div>
+    <div class="hop"><span class="dot">✓</span><div>顾客 2.3 秒收到回复。Token 用量页点开这条能看到这两步</div></div>
+  </div></div>
+  <div class="card"><h3>${ic(I.clock)} 现在（只有一把密钥）</h3><div class="body lane">
+    <div class="hop"><span class="dot bad">1</span><div>发给唯一的密钥 → 429 限流</div></div>
+    <div class="hop"><span class="dot bad">2</span><div>等 2 秒，再发给同一把 → 还在限流</div></div>
+    <div class="hop"><span class="dot bad">3</span><div>等 4 秒、8 秒……<div class="tiny muted">所有商户的识别、翻译、消息助手都在等同一把密钥</div></div></div>
+    <div class="hop"><span class="dot">✗</span><div>超过 60 秒，助手只能把顾客交给店员</div></div>
+  </div></div>
+</div></div>`
+
+// 5 Token 用量：按线路 + 这次调用的经过
+const usagePage = () => `
+<div class="note info">${ic(I.info)}<div>每次调用大模型都记一行：哪家商户、哪个门店、做什么用、<b>走的哪条线路</b>、用了多少 token。换线路重发的每一次也各记一行。费用按各中转站倍率估算，实际以中转站账单为准。<span class="lk">中转站池 →</span></div></div>
+<div class="row"><span class="seg"><span>今天</span><span>近 7 天</span><span class="on">近 30 天</span><span>本月</span><span>自定义</span></span><span class="field dd">全部商户</span><span class="field dd">全部用途</span><span class="field dd">全部模型</span><span class="field dd" style="border-color:var(--accent)">全部中转站</span><span class="field dd" style="border-color:var(--accent)">全部密钥</span><span class="field dd">全部状态</span><span class="btn">导出明细（CSV）</span></div>
+<div class="kpis"><div class="kpi"><span>调用次数</span><b>312K</b><small class="bad">失败 1,206 次</small></div><div class="kpi"><span>合计 token</span><b>418M</b><small>输入 361M · 输出 57M</small></div><div class="kpi"><span>缓存 token</span><b>204M</b><small>读 198M · 写 6.1M</small></div><div class="kpi"><span>估算费用（美元）</span><b>$812</b><small>按各中转站倍率</small></div><div class="kpi"><span>换线路</span><b>4,380 次</b><small>换了以后成功 98.9%</small></div></div>
+<div class="card"><h3>按线路<span class="muted">点一行只看它</span></h3>
+<table class="tbl"><thead><tr><th>线路</th><th class="r">调用</th><th class="r">失败</th><th class="r">限流</th><th class="r">换走</th><th class="r">输入</th><th class="r">输出</th><th class="r">缓存命中</th><th class="r">平均用时</th><th class="r">估算费用</th></tr></thead><tbody>
+  <tr><td><b>中转站 A</b> · <span class="mono">…1359</span></td><td class="r">98.2K</td><td class="r">210</td><td class="r">162</td><td class="r">158</td><td class="r">121M</td><td class="r">18.1M</td><td class="r">71%</td><td class="r">1.9 秒</td><td class="r">$231</td></tr>
+  <tr class="sel"><td><b>中转站 A</b> · <span class="mono">…8a2f</span></td><td class="r">91.6K</td><td class="r">488</td><td class="r">431</td><td class="r">425</td><td class="r">112M</td><td class="r">16.9M</td><td class="r">68%</td><td class="r">2.1 秒</td><td class="r">$214</td></tr>
+  <tr><td><b>中转站 A</b> · <span class="mono">…c71d</span></td><td class="r">40.3K</td><td class="r">61</td><td class="r">40</td><td class="r">39</td><td class="r">49M</td><td class="r">7.4M</td><td class="r">74%</td><td class="r">1.8 秒</td><td class="r">$92</td></tr>
+  <tr><td><b>中转站 B</b> · <span class="mono">…77e0</span></td><td class="r">70.1K</td><td class="r">204</td><td class="r">118</td><td class="r">121</td><td class="r">72M</td><td class="r">12.8M</td><td class="r">66%</td><td class="r">2.3 秒</td><td class="r">$228</td></tr>
+  <tr><td><b>中转站 B</b> · <span class="mono">…0b19</span> <span class="tag bad">停用</span></td><td class="r">8.9K</td><td class="r">226</td><td class="r">4</td><td class="r">226</td><td class="r">5.6M</td><td class="r">1.4M</td><td class="r">63%</td><td class="r">2.2 秒</td><td class="r">$29</td></tr>
+  <tr><td><b>中转站 C</b> · <span class="mono">…e4a1</span></td><td class="r">2.9K</td><td class="r">17</td><td class="r">0</td><td class="r">17</td><td class="r">1.4M</td><td class="r">0.4M</td><td class="r">—</td><td class="r">2.6 秒</td><td class="r">$1.3</td></tr>
+  <tr class="dim"><td>旧记录（还没有中转站池时）</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td></tr>
+</tbody></table></div>
+<div class="card"><h3>调用明细<span class="muted">只看 中转站 A · …8a2f</span></h3>
+<table class="tbl"><thead><tr><th>时间</th><th>商户 / 门店</th><th>用途</th><th>线路</th><th>模型</th><th class="r">输入</th><th class="r">输出</th><th>状态</th></tr></thead><tbody>
+  <tr class="sel"><td>12:31:04</td><td>好味道 · Pasay</td><td>消息助手 · 回复</td><td>A · …8a2f <span class="tag warn">换过 1 次</span></td><td class="mono">claude-sonnet-5-5</td><td class="r">0</td><td class="r">0</td><td><span style="color:var(--bad)">限流 429</span></td></tr>
+  <tr><td>12:30:58</td><td>阿强烧腊 · BGC</td><td>图片识别导入</td><td>A · …8a2f</td><td class="mono">claude-opus-5-5</td><td class="r">4,102</td><td class="r">1,288</td><td>成功</td></tr>
+  <tr><td>12:30:51</td><td>一品湘 · Makati</td><td>消息助手 · 听懂</td><td>A · …8a2f</td><td class="mono">claude-haiku-5-5</td><td class="r">188</td><td class="r">41</td><td>成功</td></tr>
+</tbody></table></div>`
+S[5] = () => shell('Token 用量', 'Token 用量', usagePage(), '')
+S[6] = () => `<div class="over"><div class="dim-page">${shell('Token 用量', 'Token 用量', usagePage(), '')}</div>
+<div class="sheet"><div class="sh"><h2>调用详情</h2><span class="x">✕</span></div><div class="sb">
+  <div class="row"><span class="tag acc">实时</span><b>消息助手 · 回复（一般）</b><span class="muted">好味道 · Pasay · 会话 #8812 · 顾客消息 #40215</span></div>
+  <div class="sec">这次调用的经过 <span class="muted">调用编号 7f3a19 · 2 次请求 · 共 2.1 秒</span></div>
+  <div class="trail">
+    <div class="hop"><span class="dot bad">1</span><div class="box"><div class="row between"><b>中转站 A · …8a2f</b><span class="tiny muted">12:31:04.2 · 0.3 秒</span></div>
+      <div class="row tiny"><span class="tag">同店固定 · 第 1 条</span><span style="color:var(--bad)">429 限流</span><span class="muted">中转站说 60 秒后再试 · 请求号 req_8a2f_51c0</span></div>
+      <div class="tiny muted" style="margin-top:4px">这把密钥冷却 60 秒 · 没有花 token</div></div></div>
+    <div class="hop"><span class="dot ok">2</span><div class="box" style="border-color:#bfe5cd"><div class="row between"><b>中转站 A · …1359</b><span class="tiny muted">12:31:04.5 · 1.8 秒</span></div>
+      <div class="row tiny"><span class="tag">同店固定 · 第 2 条</span><span style="color:var(--ok);font-weight:600">成功</span><span class="muted">请求号 req_1359_77ab</span></div>
+      <div class="row tiny" style="margin-top:4px"><span>输入 412</span><span>缓存写 3,100</span><span>输出 96</span><span>$0.0052（倍率 0.55）</span></div>
+      <div class="tiny muted" style="margin-top:2px">第 1 条冷却，这家店换到这条，要重新写一次缓存</div></div></div>
+  </div>
+  <div class="kv"><span>为谁</span><span>好味道 · Pasay（系统，助手自动接待）</span><span>关联</span><span>店铺会话 #8812 · 顾客消息 #40215 <span class="lk">打开这段会话 →</span></span><span>模型</span><span class="mono">claude-sonnet-5-5</span><span>中转站</span><span>A：relay-a.example.com · Anthropic 格式</span></div>
+  <div class="note info">${ic(I.info)}<div>拿请求号去中转站后台能查到同一条记录。同一会话的全部调用在下面，可以“只看这段会话的调用”。</div></div>
+</div></div></div>`
+
+// 6 密钥详情：每分钟用量和限额线（一张图一个量，不用双轴）
+function minuteChart(title, vals, limit, learned, unit) {
+  const W = 580, H = 170, L = 44, R = 70, T = 16, B = 24
+  const max = Math.max(limit, ...vals) * 1.1
+  const x = (i) => L + i * (W - L - R) / (vals.length - 1)
+  const y = (v) => T + (H - T - B) * (1 - v / max)
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const ticks = [0, limit / 2, limit].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${unit(v)}</text>`).join('')
+  const lim = (v, t, dy) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#8b949e" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${W - R + 6}" y="${y(v) + dy}" class="lbl">${t}</text>`
+  const xl = [[0, '11:32'], [29, '12:01'], [59, '12:31']].map(([i, t]) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${t}</text>`).join('')
+  const hits = vals.map((v, i) => `<rect x="${x(i) - 4}" y="${T}" width="8" height="${H - T - B}" fill="transparent"><title>${['11:', '12:'][i < 28 ? 0 : 1]}${String((32 + i) % 60).padStart(2, '0')} · ${unit(v)}</title></rect>`).join('')
+  const last = vals.length - 1
+  return `<div><div class="row between" style="margin-bottom:2px"><b style="font-size:13.5px">${title}</b><span class="tiny muted">最近 60 分钟 · 每分钟</span></div>
+  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${ticks}<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)"/>
+  ${lim(limit, '填的 ' + unit(limit), learned ? -6 : 4)}${learned ? lim(learned, '告知 ' + unit(learned), 12) : ''}
+  <polyline points="${pts}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="${x(last - 1)}" cy="${y(vals[last - 1])}" r="4" fill="var(--st-critical)" stroke="#fff" stroke-width="2"/><text x="${x(last - 1) - 8}" y="${y(vals[last - 1]) + 18}" text-anchor="end" class="lbl">12:30 限流</text><text x="${x(last) - 6}" y="${y(0) - 6}" text-anchor="end">冷却中</text>
+  ${xl}${hits}</svg></div>`
+}
+const reqs = Array.from({ length: 60 }, (_, i) => i < 57 ? Math.round(150 + i * 4.1 + 22 * Math.sin(i * 0.7)) : [372, 400, 0][i - 57])
+const toks = reqs.map((v, i) => Math.round(v * (860 + 30 * Math.cos(i))))
+S[7] = () => `<div class="over"><div class="dim-page">${shell('模型接入', '模型接入 · 中转站池', poolPage())}</div>
+<div class="sheet"><div class="sh"><h2>中转站 A · 密钥 <span class="mono" style="font-size:16px">…8a2f</span></h2><span class="x">✕</span></div><div class="sb">
+  <div class="row">${ST.cool('38 秒', '').replace('<div class="tiny muted"></div>', '')}<span class="tiny ink2">12:30 限流，中转站说 60 秒后再试。到时间先放 1 个请求去试，成功就恢复。</span></div>
+  <div class="row"><span class="btn sm">现在就恢复</span><span class="btn sm">关掉这把密钥</span><span class="btn sm">换密钥</span><span class="btn sm">改限额</span><span class="grow"></span><span class="lk tiny">在 Token 用量里看 →</span></div>
+  ${minuteChart('每分钟请求数', reqs, 400, 0, v => Math.round(v).toLocaleString())}
+  ${minuteChart('每分钟 token', toks, 400000, 350000, v => v ? Math.round(v / 1000) + 'K' : '0')}
+  <div class="note warn">${ic(I.info)}<div>填的限额是每分钟 400K token，中转站在响应头里告知只有 <b>350K</b>，系统按 350K 分流。要用到 400K，需要找中转站提额。</div></div>
+  <div class="kv"><span>今天</span><span>请求 5,870 · 失败 19（限流 17、超时 2）· 换走 17 · 缓存命中 68% · $9.12</span><span>备注</span><span>账号 2 · 11-20 加的</span><span>限额</span><span>每分钟 400 次、400K token（填的）· 每天上限没填</span></div>
+  <div class="sec">这把密钥的记录</div>
+  <div>
+    <div class="log"><span class="t">12:30</span><div class="w">冷却 60 秒<small>429 限流 · 中转站说 60 秒后再试 · 请求 #1,204,551</small></div></div>
+    <div class="log"><span class="t">12:12</span><div class="w">试探成功，恢复正常</div></div>
+    <div class="log"><span class="t">12:11</span><div class="w">冷却 30 秒<small>429 限流 · 中转站没说多久</small></div></div>
+    <div class="log"><span class="t">11:40</span><div class="w">学到限额：每分钟 350K token<small>从响应头 anthropic-ratelimit-tokens-limit 读到</small></div></div>
+    <div class="log"><span class="t">11-20</span><div class="w">Platform Admin 加了这把密钥</div></div>
+  </div>
+</div></div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>

@@ -222,5 +222,6 @@ res, err := a.aiGateway().Call(ctx, aiRequest{Model: model, System: sys, Parts: 
 
 - 按商户限额或向商户收费（现在还是“每店每天最多识别几张”那一个限制，费用平台出）。
 - 中转站自己的价格表（不同中转站倍率不同，只按 Anthropic 官方价估算）。
+- 多个中转站、多把密钥自动分流和故障切换：方案见 [AI_RELAY_POOL_DESIGN.md](AI_RELAY_POOL_DESIGN.md)（中转站池，含按中转站倍率估算费用）。
 - 用量异常提醒（比如某家店一天用量突然翻十倍）。
 - 模型的工具调用。
