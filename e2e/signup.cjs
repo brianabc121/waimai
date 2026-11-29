@@ -258,6 +258,19 @@ await guest.waitForSelector('.menuwrap')
 expect(!(await guest.locator(tid('store-soon')).count()), 'customers can order once it is open')
 step('opening the store ends "getting ready" for everyone; the guide wishes it well and offers a poster')
 
+// ---- the mall: the store shows up with the "new" tag ----
+const nearCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts,
+  geolocation: { latitude: branch.lat, longitude: branch.lng }, permissions: ['geolocation'] })
+const near = await nearCtx.newPage()
+watch(near)
+await near.goto(BASE + '/')
+await near.waitForSelector(tid('mall-search'))
+await near.fill(tid('mall-search'), store)
+await near.press(tid('mall-search'), 'Enter')
+await near.locator(`${tid('mall-store')}[data-slug="${slug}"] ${tid('mall-new')}[data-self="1"]`).waitFor()
+await shot('su10b-mall-new', near)
+step('the open store is in the mall near it, its card saying "new"')
+
 // ---- signing in with the number ----
 const again = await (await phoneCtx()).newPage()
 watch(again)
@@ -314,6 +327,37 @@ expect((await row.locator(tid('merchant-source')).getAttribute('data-source')) =
 await row.locator(tid('merchant-new')).waitFor()
 await shot('su12-admin', admin)
 step('the platform lists the store as signed up, in its time as a new store')
+
+// the new stores tab: the store, its drawer, and "looked, all fine"
+await admin.click(tid('merchants-tab-new'))
+await admin.waitForURL(u => u.searchParams.get('tab') === 'new')
+await admin.fill(tid('ns-search'), store)
+const nsRow = admin.locator(`${tid('ns-row')}[data-store="${store}"]`)
+await nsRow.waitFor()
+expect((await nsRow.locator(tid('ns-state')).getAttribute('data-state')) === 'open', 'the new store is open')
+await nsRow.click()
+await admin.waitForSelector(tid('ns-drawer'))
+expect((await admin.locator(tid('ns-limits')).innerText()).includes('新店期到'), 'the drawer shows the limits of a new store')
+await shot('su13-new-stores', admin)
+admin.once('dialog', dlg => dlg.accept())
+await Promise.all([admin.waitForResponse(r => /\/admin\/merchants\/\d+\/reviewed$/.test(r.url()) && r.ok()), admin.click(tid('ns-reviewed'))])
+await admin.locator(tid('ns-reviewed')).waitFor({ state: 'detached' })
+await admin.click('.adm-mask')
+await nsRow.waitFor({ state: 'detached' })
+await admin.click('[data-show=reviewed]')
+await nsRow.waitFor()
+step('the platform finds it among the new stores, looks at it and marks it fine; it moves to "looked at"')
+
+// the self sign-up settings with the funnel, and the card on the overview
+await admin.click(tid('merchants-tab-settings'))
+await admin.waitForSelector(tid('signup-funnel'))
+expect(Number(await admin.locator('[data-step=signup]').getAttribute('data-count')) >= 1, 'the funnel counts the sign-up')
+await Promise.all([admin.waitForResponse(r => r.url().endsWith('/admin/signup-settings') && r.request().method() === 'PUT' && r.ok()), admin.click(tid('nss-save'))])
+await admin.waitForSelector(tid('nss-saved'))
+await shot('su14-signup-settings', admin)
+await admin.goto(BASE + '/admin')
+await admin.waitForSelector(tid('opening-card'))
+step('the self sign-up settings save, the funnel counts the store, and the overview has an opening card')
 
 // ---- from the customer's "My" page ----
 const meCtx = await phoneCtx()

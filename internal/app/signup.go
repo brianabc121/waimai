@@ -20,13 +20,10 @@ import (
 // signs the owner in to the back office. The store starts getting ready
 // (§6): customers see it as opening soon until the owner opens it.
 
-// NewStoreDays is how long a self-service store counts as new (§8.2).
-const NewStoreDays = 30
-
-// SignupDailyPerIP is how many stores one network address may open in a day
-// (§8.5). Like the address's cap on codes, it is not enforced when OTPDevEcho
-// is on.
-const SignupDailyPerIP = 3
+// How long a self-service store counts as new (§8.2), how many stores one
+// network address may open in a day (§8.5) and the other limits are the
+// platform's settings (signup_settings, newstore.go). The address's cap, like
+// the cap on codes, is not enforced when OTPDevEcho is on.
 
 // Business types (§5.3) and the mall categories each one starts in.
 var businessTypes = map[string][]string{
@@ -91,10 +88,26 @@ func phoneTaken(ctx context.Context, q Querier, phone string, except int64) (boo
 }
 
 // SignupOTP texts the code that opens a store. A number that already has an
-// account is told to sign in instead, before any code is sent.
-func (a *App) SignupOTP(ctx context.Context, phone, ip string) (devCode string, err error) {
+// account is told to sign in instead, before any code is sent. While the
+// platform has the sign-up closed, or the number is from a country where
+// stores cannot be opened yet, no code is sent either; an address that looks
+// busy passes the human check first (captcha, when the platform set it up).
+func (a *App) SignupOTP(ctx context.Context, phone, ip, captcha string) (devCode string, err error) {
 	phone, err = normalizeCustomerPhone(phone)
 	if err != nil {
+		return "", err
+	}
+	set, err := readSignupSettings(ctx, a.DB)
+	if err != nil {
+		return "", err
+	}
+	if !set.Enabled {
+		return "", errSignupClosed
+	}
+	if !set.phoneAllowed(phone) {
+		return "", errSignupCountry
+	}
+	if err := a.checkCaptcha(ctx, ip, captcha); err != nil {
 		return "", err
 	}
 	return a.sendCode(ctx, phone, ip, CodeMerchantSignup, func(tx pgx.Tx) error {
@@ -207,13 +220,25 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 				ip, in.Device, phone, outcome, merchantID)
 			return err
 		}
+		set, err := readSignupSettings(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !set.Enabled {
+			refused = errSignupClosed
+			return attempt("closed", nil)
+		}
+		if !set.phoneAllowed(phone) || !set.countryAllowed(in.Place.CountryCode) {
+			refused = errSignupCountry
+			return attempt("country", nil)
+		}
 		if !a.OTPDevEcho && ip != "" {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM signup_attempts WHERE ip=$1 AND outcome='created'
 				AND at > now() - interval '24 hours'`, ip).Scan(&n); err != nil {
 				return err
 			}
-			if n >= SignupDailyPerIP {
+			if n >= set.PerIPDay {
 				refused = errSignupLimit
 				return attempt("limited", nil)
 			}
@@ -262,7 +287,7 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		var merchantID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO merchants (name, contact_name, contact_phone, source, signup_ip, signup_device,
 			signup_from, new_until) VALUES ($1,$2,$3,'self',$4,$5,$6, now() + make_interval(days => $7)) RETURNING id`,
-			in.StoreName, in.DisplayName, phone, ip, in.Device, in.From, NewStoreDays).Scan(&merchantID); err != nil {
+			in.StoreName, in.DisplayName, phone, ip, in.Device, in.From, set.NewDays).Scan(&merchantID); err != nil {
 			return err
 		}
 		has := func(m string) bool {
@@ -319,6 +344,10 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		if err := attempt("created", &merchantID); err != nil {
+			return err
+		}
+		// the warning signs a sign-up shows at once (§8.3)
+		if err := signupFlags(ctx, tx, merchantID, set, in.StoreName, phone, p.CountryCode, ip, in.Device); err != nil {
 			return err
 		}
 		if err := adminAudit(ctx, tx, AdminActor{ID: userID, IP: ip}, "merchant.self_signup", "merchant", merchantID, map[string]any{
@@ -637,6 +666,28 @@ type StorePrep struct {
 	// Sells is whether the store sells for delivery or pickup at all (the
 	// mall only lists such stores).
 	Sells bool `json:"sells"`
+	// NeedsApproval: opening waits for the platform's agreement (§8.6);
+	// OpenRequestedAt is when the owner asked.
+	NeedsApproval   bool       `json:"needs_approval"`
+	OpenRequestedAt *time.Time `json:"open_requested_at"`
+	// Archived: the system archived the store because it never opened
+	// (§8.7); the owner brings it back with one click.
+	Archived bool `json:"archived"`
+	// NewStore is the store's limits while it is new (§8.2), nil after.
+	NewStore *NewStoreLimits `json:"new_store"`
+}
+
+// needsApproval says whether a store of the merchant waits for the
+// platform to open: the platform asks for it of self-service stores.
+func needsApproval(ctx context.Context, q Querier, branchID int64) (bool, error) {
+	set, err := readSignupSettings(ctx, q)
+	if err != nil || set.Approval != "platform" {
+		return false, err
+	}
+	var self bool
+	err = q.QueryRow(ctx, `SELECT m.source = 'self' FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`,
+		branchID).Scan(&self)
+	return self, err
 }
 
 func (a *App) storePrep(ctx context.Context, q Querier, branchID int64) (*StorePrep, error) {
@@ -646,11 +697,23 @@ func (a *App) storePrep(ctx context.Context, q Querier, branchID int64) (*StoreP
 	}
 	var day *time.Time
 	var count int
-	if err := q.QueryRow(ctx, `SELECT try_day, try_count FROM branches WHERE id=$1`, branchID).Scan(&day, &count); err != nil {
-		return nil, err
-	}
 	out := &StorePrep{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Slug: b.Slug, StoreNo: b.StoreNo, Sells: b.DeliveryEnabled || b.PickupEnabled,
 		TryLeft: TryDailyLimit}
+	if err := q.QueryRow(ctx, `SELECT b.try_day, b.try_count, b.open_requested_at, m.archived_at IS NOT NULL AND m.status = 'suspended'
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).
+		Scan(&day, &count, &out.OpenRequestedAt, &out.Archived); err != nil {
+		return nil, err
+	}
+	if b.Preparing {
+		if out.NeedsApproval, err = needsApproval(ctx, q, branchID); err != nil {
+			return nil, err
+		}
+	} else {
+		out.OpenRequestedAt = nil
+	}
+	if out.NewStore, err = newStoreLimits(ctx, q, branchID); err != nil {
+		return nil, err
+	}
 	if b.Preparing {
 		out.TryToken = a.tryToken(b)
 		if day != nil && day.Format("2006-01-02") == time.Now().In(b.location()).Format("2006-01-02") {
@@ -718,18 +781,42 @@ func (a *App) NewTryLink(ctx context.Context, branchID int64, actor Actor) (*Sto
 // OpenStore opens a store that was getting ready to customers, once every
 // required step of the opening guide is done. mall says whether it is listed
 // in the mall too (mall_listed). Opening a store that is already open changes
-// nothing.
+// nothing. While the platform's agreement is needed (§8.6), the owner asks
+// instead, and the platform opens it from its list of new stores.
 func (a *App) OpenStore(ctx context.Context, branchID int64, mall bool, actor Actor) (*StorePrep, error) {
 	var out *StorePrep
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+		var suspended bool
+		if err := tx.QueryRow(ctx, `SELECT m.status = 'suspended' FROM branches b JOIN merchants m ON m.id = b.merchant_id
+			WHERE b.id=$1 FOR UPDATE OF b`, branchID).Scan(&suspended); err != nil {
 			return err
+		}
+		if suspended {
+			return Err(http.StatusConflict, "MERCHANT_SUSPENDED", "the store is suspended or archived and cannot open")
 		}
 		// the steps of the opening guide it cannot open without (§6.2)
 		if err := checkReadyToOpen(ctx, tx, branchID); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE branches SET opened_at=now(), mall_listed=$2, try_nonce=NULL
+		wait, err := needsApproval(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if wait {
+			tag, err := tx.Exec(ctx, `UPDATE branches SET open_requested_at=coalesce(open_requested_at, now()), mall_listed=$2
+				WHERE id=$1 AND opened_at IS NULL AND deleted_at IS NULL`, branchID, mall)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				if err := audit(ctx, tx, branchID, 0, actor, "store.open_request", map[string]any{"mall": mall}); err != nil {
+					return err
+				}
+			}
+			out, err = a.storePrep(ctx, tx, branchID)
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE branches SET opened_at=now(), open_requested_at=NULL, mall_listed=$2, try_nonce=NULL
 			WHERE id=$1 AND opened_at IS NULL AND deleted_at IS NULL`, branchID, mall)
 		if err != nil {
 			return err

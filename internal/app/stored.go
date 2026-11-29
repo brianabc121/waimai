@@ -366,6 +366,12 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 	if !on {
 		return 0, errStoredOff()
 	}
+	// a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md §8.2, §16 Q6)
+	if id == 0 {
+		if err := checkNewStoreStored(ctx, a.DB, branchID); err != nil {
+			return 0, err
+		}
+	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var terms *time.Time
 		if err := tx.QueryRow(ctx, `SELECT stored_terms_at FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&terms); err != nil {
@@ -798,6 +804,9 @@ func (a *App) CreateTopup(ctx context.Context, slug string, customerID int64, in
 	if err != nil {
 		return nil, err
 	}
+	if err := checkNewStoreStored(ctx, a.DB, b.ID); err != nil {
+		return nil, err
+	}
 	var out *Topup
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {
@@ -861,6 +870,10 @@ func (a *App) StartStaffTopup(ctx context.Context, branchID int64, in TopupInput
 	}
 	b, err := readBranch(ctx, a.DB, branchID)
 	if err != nil {
+		return nil, err
+	}
+	// a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md §8.2, §16 Q6)
+	if err := checkNewStoreStored(ctx, a.DB, branchID); err != nil {
 		return nil, err
 	}
 	code, err := randomDigits(6)

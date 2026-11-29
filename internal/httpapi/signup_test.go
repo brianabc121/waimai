@@ -240,3 +240,72 @@ func TestOpeningReminderInPlatformMessages(t *testing.T) {
 		}
 	}
 }
+
+// The platform's look at new stores and the self sign-up settings
+// (docs/MERCHANT_SIGNUP_DESIGN.md §8.6, §9.2–§9.4).
+func TestNewStoresOverHTTP(t *testing.T) {
+	c := newClient(t)
+	phone := freshMobile()
+	code := c.want(200, "", "POST", "/signup/otp", map[string]any{"phone": phone})["dev_code"].(string)
+	out := c.want(200, "", "POST", "/signup", signupBody(phone, code))
+	slug := out["slug"].(string)
+	admin := adminClient(t)
+
+	// only the platform
+	for _, r := range [][2]string{{"GET", "/admin/new-stores"}, {"GET", "/admin/signup-settings"}, {"GET", "/admin/signup-funnel"},
+		{"PUT", "/admin/signup-settings"}, {"POST", "/admin/merchants/1/reviewed"}} {
+		c.want(401, "UNAUTHENTICATED", r[0], r[1], map[string]any{})
+	}
+	l := admin.want(200, "", "GET", "/admin/new-stores?q="+slug, nil)
+	items := l["items"].([]any)
+	if len(items) != 1 || l["today"] == nil {
+		t.Fatalf("new stores %v", l)
+	}
+	row := items[0].(map[string]any)
+	mid := fmt.Sprint(row["merchant_id"])
+	if row["slug"] != slug || row["business_type"] != "bakery" || row["signup_from"] != "login" || row["done"] == 0.0 {
+		t.Fatalf("row %v", row)
+	}
+	admin.want(422, "VALIDATION", "GET", "/admin/new-stores?show=nope", nil)
+	d := admin.want(200, "", "GET", "/admin/new-stores/"+mid, nil)
+	if lim, _ := d["limits"].(map[string]any); lim == nil || lim["sms_day"] != 50.0 {
+		t.Fatalf("detail %v", d)
+	}
+	admin.want(409, "NOT_REQUESTED", "POST", "/admin/merchants/"+mid+"/approve-open", nil)
+	admin.want(404, "NOT_FOUND", "POST", "/admin/merchant-flags/999999999/clear", nil)
+
+	// pausing the sign-up shows the contact on the page and stops the codes
+	set := admin.want(200, "", "GET", "/admin/signup-settings", nil)
+	t.Cleanup(func() { admin.want(200, "", "PUT", "/admin/signup-settings", set) })
+	paused := map[string]any{}
+	for k, v := range set {
+		paused[k] = v
+	}
+	paused["enabled"], paused["contact"] = false, "WeChat abcfood"
+	if s := admin.want(200, "", "PUT", "/admin/signup-settings", paused); s["enabled"] != false {
+		t.Fatalf("saved %v", s)
+	}
+	if cfg := newClient(t).want(200, "", "GET", "/signup/config", nil); cfg["open"] != false || cfg["contact"] != "WeChat abcfood" {
+		t.Fatalf("config %v", cfg)
+	}
+	newClient(t).want(403, "SIGNUP_CLOSED", "POST", "/signup/otp", map[string]any{"phone": freshMobile()})
+	paused["archive_days"] = 3
+	admin.want(422, "VALIDATION", "PUT", "/admin/signup-settings", paused)
+	admin.want(200, "", "PUT", "/admin/signup-settings", set)
+
+	// looked at: it leaves the list and shows under "looked at"
+	admin.want(200, "", "POST", "/admin/merchants/"+mid+"/reviewed", nil)
+	if l := admin.want(200, "", "GET", "/admin/new-stores?q="+slug, nil); len(l["items"].([]any)) != 0 {
+		t.Fatalf("still new %v", l)
+	}
+	if l := admin.want(200, "", "GET", "/admin/new-stores?show=reviewed&q="+slug, nil); len(l["items"].([]any)) != 1 {
+		t.Fatalf("reviewed %v", l)
+	}
+	f := admin.want(200, "", "GET", "/admin/signup-funnel", nil)
+	if steps := f["steps"].([]any); len(steps) != 7 || steps[0].(map[string]any)["count"].(float64) < 1 {
+		t.Fatalf("funnel %v", f)
+	}
+	if ov := admin.want(200, "", "GET", "/admin/overview", nil); ov["opening"] == nil {
+		t.Fatalf("overview %v", ov)
+	}
+}

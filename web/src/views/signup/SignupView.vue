@@ -23,6 +23,12 @@ const opened = Date.now()
 
 const step = ref(1)
 const error = ref(''), busy = ref(false)
+// The platform's settings (docs/MERCHANT_SIGNUP_DESIGN.md §8.5, §8.6): the
+// sign-up may be closed, open in some countries only, or need the
+// platform's agreement before opening; captcha_key is the human check's.
+const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string } | null>(null)
+const allowed = (cc: string) => !cfg.value?.countries.length || cfg.value.countries.includes(cc.toUpperCase())
+const dialAllowed = computed(() => !cfg.value?.countries.length || cfg.value.countries.some(cc => dialOf(cc) === dial.value))
 // From "My": the customer's number is already verified and is used as it is.
 const mine = reactive({ checked: false, phone: '', hasAccount: false })
 const asCustomer = computed(() => !!mine.phone)
@@ -62,19 +68,56 @@ function describe(e: unknown): string {
     case 'OTP_DAILY_LIMIT': return t('su.e.daily')
     case 'SMS_FAILED': return t('su.e.sms')
     case 'SIGNUP_LIMIT': return t('su.e.limit')
+    case 'SIGNUP_CLOSED': if (cfg.value) cfg.value.open = false; return t('su.e.closed')
+    case 'SIGNUP_COUNTRY': return t('su.e.not_here')
+    case 'CAPTCHA_REQUIRED': void showCaptcha(); return t('su.e.captcha')
+    case 'CAPTCHA_INVALID': void showCaptcha(); return t('su.e.captcha_bad')
     case 'RATE_LIMITED': case 'VALIDATION': return t('su.e.try_again')
     default: return e.message
   }
+}
+
+// ---- the human check, asked only of a busy address (§8.5) ----
+const captcha = ref(''), captchaOn = ref(false)
+const captchaBox = ref<HTMLElement | null>(null)
+let captchaWidget: string | undefined
+type Turnstile = { render(el: HTMLElement, o: Record<string, unknown>): string; reset(id?: string): void }
+function turnstile(): Promise<Turnstile> {
+  const w = window as unknown as { turnstile?: Turnstile }
+  if (w.turnstile) return Promise.resolve(w.turnstile)
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script')
+    sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    sc.async = true
+    sc.onload = () => w.turnstile ? resolve(w.turnstile) : reject(new Error('turnstile'))
+    sc.onerror = () => reject(new Error('turnstile'))
+    document.head.appendChild(sc)
+  })
+}
+async function showCaptcha() {
+  captcha.value = ''
+  if (!cfg.value?.captcha_key) return
+  captchaOn.value = true
+  try {
+    const ts = await turnstile()
+    if (captchaWidget !== undefined) { ts.reset(captchaWidget); return }
+    await new Promise(r => setTimeout(r))
+    if (!captchaBox.value) return
+    captchaWidget = ts.render(captchaBox.value, { sitekey: cfg.value.captcha_key, language: locale.value,
+      callback: (tok: string) => { captcha.value = tok; error.value = '' }, 'expired-callback': () => { captcha.value = '' } })
+  } catch { error.value = t('su.e.captcha_load') }
 }
 
 async function sendCode() {
   error.value = ''; taken.value = false
   takeCode()
   if (!phoneOk.value) { error.value = t('su.e.phone_bad'); return }
+  if (!dialAllowed.value) { error.value = t('su.e.not_here'); return }
   if (wait.value > 0 || sending.value) return
   sending.value = true
   try {
-    const r = await post<{ dev_code?: string }>('/signup/otp', { phone: full.value })
+    const r = await post<{ dev_code?: string }>('/signup/otp', { phone: full.value, captcha: captcha.value })
+    captcha.value = ''; captchaOn.value = false
     sentTo.value = full.value
     countdown(60)
     devCode.value = r.dev_code ?? ''
@@ -159,6 +202,7 @@ function check3(): string {
     if (place.lat == null) return t('su.e.place')
   } else if (!manual.country || !manual.city.trim() || !manual.address.trim()) return t('su.e.manual')
   if (!where.currency) return t('su.e.country')
+  if (!allowed(countryCode.value)) return t('su.e.not_here')
   return ''
 }
 
@@ -219,12 +263,13 @@ onMounted(async () => {
     if (r?.verified && r.phone) { mine.phone = r.phone; mine.hasAccount = !!r.has_account }
   }
   mine.checked = true
+  cfg.value = await get<NonNullable<typeof cfg.value>>('/signup/config').catch(() => null)
   const cc = await guessCountry()
   if (!dialSet) dial.value = dialOf(cc)
   hasMap.value = !!(await mapsKey().catch(() => ''))
   if (!hasMap.value) {
     const r = await get<{ countries: string[] }>('/signup/where').catch(() => null)
-    countries.value = r?.countries ?? []
+    countries.value = (r?.countries ?? []).filter(allowed)
     manual.country = countries.value.includes(cc) ? cc : ''
   }
 })
@@ -245,7 +290,13 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
         <LangButton class="lang" />
       </div>
 
-      <div v-if="mine.hasAccount" class="su-body" data-testid="su-has-account">
+      <div v-if="cfg && !cfg.open" class="su-body" data-testid="su-closed">
+        <div class="banner warn">{{ t('su.e.closed') }}</div>
+        <div v-if="cfg.contact" class="muted" data-testid="su-closed-contact">{{ t('su.closed_contact', { c: cfg.contact }) }}</div>
+        <RouterLink class="btn block big" to="/login">{{ t('su.login') }}</RouterLink>
+      </div>
+
+      <div v-else-if="mine.hasAccount" class="su-body" data-testid="su-has-account">
         <div class="banner info">{{ t('su.me_has') }}</div>
         <div class="muted small">{{ t('su.me_phone', { phone: prettyPhone(mine.phone) }) }}</div>
         <RouterLink class="btn primary block big" to="/login">{{ t('su.me_office') }}</RouterLink>
@@ -276,6 +327,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
                 <button type="button" class="su-act" :disabled="wait > 0 || sending" data-testid="su-send" @click="sendCode">
                   {{ wait > 0 ? t('su.resend_in', { n: wait }) : sentTo ? t('su.resend') : t('su.get_code') }}</button>
               </div>
+              <div v-show="captchaOn" ref="captchaBox" class="su-captcha" data-testid="su-captcha"></div>
               <small v-if="sentTo" class="muted" data-testid="su-sent">{{ t('su.sent', { phone: prettyPhone(sentTo) }) }}<template v-if="devCode"> · {{ t('dev_code') }} {{ devCode }}</template></small>
             </label>
           </template>
@@ -340,6 +392,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             <span>{{ t('su.tz', { tz: where.timezone }) }}</span>
           </div>
           <div class="su-note">{{ t('su.where_hint') }}</div>
+          <div v-if="cfg?.approval" class="su-note" data-testid="su-approval">{{ t('su.approval_note') }}</div>
         </template>
 
         <div class="grow"></div>
@@ -395,6 +448,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
 .su-mode .tx small { font-size: 12.5px; color: var(--muted); }
 .su-mode .box { width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid #c4c9cf; flex: none; display: grid; place-items: center; font-size: 13px; color: #fff; font-weight: 700; }
 .su-mode.on .box { background: var(--brand); border-color: var(--brand); }
+.su-captcha { margin-top: 8px; min-height: 65px; }
 .su-note { background: #f6f7f9; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
 .su-place { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1px solid #d5d9de; border-radius: 12px; background: #fff; text-align: start; cursor: pointer; font: inherit; color: inherit; }
 .su-place .pin { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--brand); background: var(--brand-soft); }

@@ -961,6 +961,10 @@ func (a *App) textCalled(ctx context.Context, tx pgx.Tx, branchID int64, t *Queu
 	if err != nil || !set.SMS {
 		return err
 	}
+	// a new store's texts stop at its daily cap (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+	if ok, err := storeTextOK(ctx, tx, branchID); err != nil || !ok {
+		return err
+	}
 	store := ""
 	if err := tx.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&store); err != nil {
 		return err

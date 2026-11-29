@@ -61,3 +61,8 @@ func BatchEchoGot() map[string]string {
 
 // AICostOf is a call's price at the model's list price.
 func AICostOf(model string, in, out int64) (float64, bool) { return aiCost(model, in, out, 0, 0) }
+
+// StoreTextOK counts one text the store is about to send (newstore.go).
+func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
+	return storeTextOK(ctx, a.DB, branchID)
+}

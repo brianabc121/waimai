@@ -82,6 +82,10 @@ type Config struct {
 	// AIModelPrices are prices typed for models without a built-in one:
 	// {"model": {"in":…, "out":…, "cache_read":…}} in US dollars a million tokens.
 	AIModelPrices string
+	// Cloudflare Turnstile, the human check of the self-service sign-up
+	// (docs/MERCHANT_SIGNUP_DESIGN.md §8.5): off unless both keys are set,
+	// and then only asked of an address that looks busy.
+	TurnstileSiteKey, TurnstileSecretKey string
 
 	// Web push for the staff workbench in a browser. Empty keys turn it off.
 	// Make a pair with: admin vapid
@@ -176,6 +180,8 @@ func Load() Config {
 		FCMServiceAccount: env("FCM_SERVICE_ACCOUNT", ""),
 
 		AssistantOn:            env("ASSISTANT_ON", ""),
+		TurnstileSiteKey:       env("TURNSTILE_SITE_KEY", ""),
+		TurnstileSecretKey:     env("TURNSTILE_SECRET_KEY", ""),
 		SupportAssistantOn:     env("SUPPORT_ASSISTANT_ON", ""),
 		AssistantModel:         env("ASSISTANT_MODEL", ""),
 		AssistantDailyCases:    env("ASSISTANT_DAILY_CASES", ""),

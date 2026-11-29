@@ -88,6 +88,9 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_DEBUG_RUN_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugRunUSD }},
 	// typed on the message assistant's "models" tab
 	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
+	// the human check of the self-service sign-up
+	{"TURNSTILE_SITE_KEY", "turnstile", false, func(c *config.Config) *string { return &c.TurnstileSiteKey }},
+	{"TURNSTILE_SECRET_KEY", "turnstile", true, func(c *config.Config) *string { return &c.TurnstileSecretKey }},
 }
 
 func settingDefByKey(key string) *settingDef {

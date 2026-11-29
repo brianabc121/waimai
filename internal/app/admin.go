@@ -222,13 +222,18 @@ type MerchantRow struct {
 	Source    string     `json:"source"`
 	Preparing bool       `json:"preparing"`
 	NewUntil  *time.Time `json:"new_until"`
+	// Flags counts the open warning signs (§8.3); Archived: the system
+	// archived it because it never opened.
+	Flags    int  `json:"flags"`
+	Archived bool `json:"archived"`
 }
 
 type MerchantFilter struct {
 	Q      string
 	Status string // "", active, suspended, deleted
 	// Kind narrows the list: self (signed up themselves), preparing (a store
-	// is getting ready) or new (within the time as a new store).
+	// is getting ready), new (within the time as a new store) or flagged
+	// (with an open warning sign).
 	Kind string
 	Page
 }
@@ -253,13 +258,14 @@ const merchantRowCols = `m.id, m.name, ` + merchantStatus + `, m.contact_name, m
 		WHERE o.merchant_id = m.id AND o.created_at >= ` + localDayStart + `),
 	(SELECT count(*) FROM orders o WHERE o.merchant_id = m.id AND o.created_at >= now() - interval '7 days'),
 	m.source, EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL),
-	m.new_until`
+	CASE WHEN m.reviewed_at IS NULL THEN m.new_until END,
+	(SELECT count(*) FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL), m.archived_at IS NOT NULL`
 
 func scanMerchantRow(row interface{ Scan(...any) error }) (*MerchantRow, error) {
 	var r MerchantRow
 	err := row.Scan(&r.ID, &r.Name, &r.Status, &r.ContactName, &r.ContactPhone, &r.Note, &r.SuspendReason,
 		&r.SuspendedAt, &r.DeletedAt, &r.CreatedAt, &r.BranchCount, &r.Slugs, &r.OrdersToday, &r.Orders7d,
-		&r.Source, &r.Preparing, &r.NewUntil)
+		&r.Source, &r.Preparing, &r.NewUntil, &r.Flags, &r.Archived)
 	if r.NewUntil != nil && r.NewUntil.Before(time.Now()) {
 		r.NewUntil = nil
 	}
@@ -278,14 +284,15 @@ func (a *App) ListMerchants(ctx context.Context, f MerchantFilter) (*MerchantLis
 		return nil, ErrValidation("unknown status")
 	}
 	switch f.Kind {
-	case "", "self", "preparing", "new":
+	case "", "self", "preparing", "new", "flagged":
 	default:
-		return nil, ErrValidation("kind must be self, preparing or new")
+		return nil, ErrValidation("kind must be self, preparing, new or flagged")
 	}
 	// $5 is the kind; the counts by status are of that kind too.
 	const match = `($1 = '' OR m.name ILIKE $1 OR m.contact_name ILIKE $1 OR m.contact_phone ILIKE $1 OR EXISTS (
 		SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND (b.name ILIKE $1 OR b.name_en ILIKE $1 OR b.slug ILIKE $1)))
 		AND ($5 = '' OR ($5 = 'self' AND m.source = 'self') OR ($5 = 'new' AND m.new_until > now() AND m.reviewed_at IS NULL)
+			OR ($5 = 'flagged' AND EXISTS (SELECT 1 FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL))
 			OR ($5 = 'preparing' AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL)))`
 	const statusIs = `(CASE WHEN $2 = '' THEN m.deleted_at IS NULL ELSE ` + merchantStatus + ` = $2 END)`
 	out := &MerchantList{Items: []MerchantRow{}, Counts: map[string]int{"active": 0, "suspended": 0, "deleted": 0}}
