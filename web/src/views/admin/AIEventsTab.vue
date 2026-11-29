@@ -28,29 +28,29 @@ const tone = (k: string) => (k === 'disabled' || k === 'probe_fail' || k === 'no
   <div class="events" data-testid="rp-events">
     <div class="row wrap" style="gap:8px">
       <select v-model="f.kind" style="width:170px" data-testid="rp-ev-kind" @change="load()">
-        <option value="">{{ t('rp.ev.all_kinds') }}</option>
-        <option v-for="k in EVENT_KINDS" :key="k" :value="k">{{ t('rp.ev.' + k) }}</option>
+        <option value="">{{ t('rpl.ev.all_kinds') }}</option>
+        <option v-for="k in EVENT_KINDS" :key="k" :value="k">{{ t('rpl.ev.' + k) }}</option>
       </select>
       <select v-model.number="f.relay" style="width:170px" @change="load()">
-        <option :value="0">{{ t('rp.ev.all_relays') }}</option>
+        <option :value="0">{{ t('rpl.ev.all_relays') }}</option>
         <option v-for="r in relays" :key="r.id" :value="r.id">{{ r.name }}</option>
       </select>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="card flush">
       <table class="data">
-        <thead><tr><th>{{ t('rp.ev.c.at') }}</th><th>{{ t('rp.ev.c.line') }}</th><th>{{ t('rp.ev.c.kind') }}</th><th>{{ t('rp.ev.c.detail') }}</th>
-          <th>{{ t('rp.ev.c.call') }}</th><th>{{ t('rp.ev.c.who') }}</th></tr></thead>
+        <thead><tr><th>{{ t('rpl.ev.c.at') }}</th><th>{{ t('rpl.ev.c.line') }}</th><th>{{ t('rpl.ev.c.kind') }}</th><th>{{ t('rpl.ev.c.detail') }}</th>
+          <th>{{ t('rpl.ev.c.call') }}</th><th>{{ t('rpl.ev.c.who') }}</th></tr></thead>
         <tbody>
           <tr v-for="e in list.items" :key="e.id" :data-kind="e.kind">
             <td class="num nowrap">{{ fmtDateTime(e.at) }}</td>
-            <td :data-label="t('rp.ev.c.line')">{{ e.relay_name || '—' }}<a v-if="e.key_id" href="#" class="mono" @click.prevent="emit('open-key', e.key_id!)"> · …{{ e.key_hint }}</a></td>
-            <td :data-label="t('rp.ev.c.kind')"><span class="tag" :class="tone(e.kind)">{{ t('rp.ev.' + e.kind) }}</span></td>
-            <td :data-label="t('rp.ev.c.detail')">{{ eventDetail(e) }}<span v-if="e.model" class="mono muted"> · {{ e.model }}</span></td>
-            <td :data-label="t('rp.ev.c.call')"><router-link v-if="e.call_id" :to="`/admin/ai-usage?call=${e.call_id}`">#{{ e.call_id }}</router-link></td>
-            <td :data-label="t('rp.ev.c.who')">{{ e.actor_name || (e.kind === 'admin' ? '' : t('rp.ev.system')) }}</td>
+            <td :data-label="t('rpl.ev.c.line')">{{ e.relay_name || '—' }}<a v-if="e.key_id" href="#" class="mono" @click.prevent="emit('open-key', e.key_id!)"> · …{{ e.key_hint }}</a></td>
+            <td :data-label="t('rpl.ev.c.kind')"><span class="tag" :class="tone(e.kind)">{{ t('rpl.ev.' + e.kind) }}</span></td>
+            <td :data-label="t('rpl.ev.c.detail')">{{ eventDetail(e) }}<span v-if="e.model" class="mono muted"> · {{ e.model }}</span></td>
+            <td :data-label="t('rpl.ev.c.call')"><router-link v-if="e.call_id" :to="`/admin/ai-usage?call=${e.call_id}`">#{{ e.call_id }}</router-link></td>
+            <td :data-label="t('rpl.ev.c.who')">{{ e.actor_name || (e.kind === 'admin' ? '' : t('rpl.ev.system')) }}</td>
           </tr>
-          <tr v-if="!list.items.length"><td colspan="6" class="muted">{{ t('rp.ev.none') }}</td></tr>
+          <tr v-if="!list.items.length"><td colspan="6" class="muted">{{ t('rpl.ev.none') }}</td></tr>
         </tbody>
       </table>
     </div>

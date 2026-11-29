@@ -96,6 +96,9 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_DAILY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantDailyTokens }},
 	{"ASSISTANT_MONTHLY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMonthlyTokens }},
 	{"ASSISTANT_MAX_TURNS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMaxTurns }},
+	// the human check of the self-service sign-up
+	{"TURNSTILE_SITE_KEY", "turnstile", false, func(c *config.Config) *string { return &c.TurnstileSiteKey }},
+	{"TURNSTILE_SECRET_KEY", "turnstile", true, func(c *config.Config) *string { return &c.TurnstileSecretKey }},
 }
 
 func settingDefByKey(key string) *settingDef {

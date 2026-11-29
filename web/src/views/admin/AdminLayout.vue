@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import './strings'
 import './i18nStrings'
+import './newStoreStrings'
 import '../../bills'
 import '../../walletLedger'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadAIProblems, loadNewApplications, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 
 const router = useRouter()
@@ -19,7 +20,7 @@ const title = computed(() => t(String(route.meta.title ?? 'ad.title')))
 let stop = () => {}, stopSupport = () => {}
 onMounted(() => {
   if (!session.user?.is_platform_admin) return
-  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadAIProblems()]).catch(() => {}), 60)
+  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport() })
@@ -38,7 +39,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/api">{{ t('ad.api') }}</router-link>
       <router-link to="/admin/worker">{{ t('ad.worker') }}<span v-if="monitor.failedJobs" class="badge" data-testid="failed-badge">{{ monitor.failedJobs }}</span></router-link>
       <div class="grp">{{ t('ad.g_merchants') }}</div>
-      <router-link to="/admin/merchants">{{ t('ad.merchants') }}</router-link>
+      <router-link to="/admin/merchants">{{ t('ad.merchants') }}<span v-if="monitor.newStores" class="badge" data-testid="new-stores-badge">{{ monitor.newStores }}</span></router-link>
       <router-link to="/admin/items">{{ t('ad.items') }}</router-link>
       <router-link to="/admin/customers">{{ t('ad.customers') }}<span v-if="monitor.newApplications" class="badge" data-testid="applications-badge">{{ monitor.newApplications }}</span></router-link>
       <router-link to="/admin/members" data-testid="nav-members">{{ t('ad.members') }}</router-link>

@@ -51,26 +51,26 @@ const tiers = computed(() => [1, 2, 3].map(tier => ({
   tier, relays: (pool.value?.relays ?? []).filter(r => r.tier === tier && (only.value === 'all' || troubled(r))),
 })).filter(g => g.relays.length))
 function tierHint(tier: number, relays: Relay[]) {
-  if (tier !== 1) return t('rp.tier_hint.' + tier)
-  return t('rp.tier_hint.1', { w: relays.filter(r => r.enabled).map(r => `${r.name} ${r.weight}`).join(' · ') })
+  if (tier !== 1) return t('rpl.tier_hint.' + tier)
+  return t('rpl.tier_hint.1', { w: relays.filter(r => r.enabled).map(r => `${r.name} ${r.weight}`).join(' · ') })
 }
 const initial = (r: Relay) => (r.kind === 'anthropic' ? 'A' : [...r.name.replace(/^(中转站|relay)\s*/i, '')][0]?.toUpperCase() || 'R')
 const hostPath = (u: string) => u.replace(/^https?:\/\//, '')
-const modelsText = (r: Relay) => r.models_mode === 'list' ? t('rp.models_list', { n: r.models.length })
-  : r.fetched_models.length ? t('rp.models_all_n', { n: r.fetched_models.length }) : t('rp.models_all')
+const modelsText = (r: Relay) => r.models_mode === 'list' ? t('rpl.models_list', { n: r.models.length })
+  : r.fetched_models.length ? t('rpl.models_all_n', { n: r.fetched_models.length }) : t('rpl.models_all')
 const cap = (v: boolean | null) => (v == null ? '?' : v ? '✓' : '×')
-const tested = (r: Relay) => (!r.tested_at ? t('rp.untested') : t(r.test_ok ? 'rp.tested_ok' : 'rp.tested_bad', { at: fmtDateTime(r.tested_at) }))
+const tested = (r: Relay) => (!r.tested_at ? t('rpl.untested') : t(r.test_ok ? 'rpl.tested_ok' : 'rpl.tested_bad', { at: fmtDateTime(r.tested_at) }))
 
 function alertText(a: PoolAlert): string {
   switch (a.kind) {
-    case 'disabled': return t('rp.al.disabled.' + (a.state === 'quota' ? 'quota' : 'auth'), { r: a.relay ?? '', h: a.hint ?? '', m: pool.value?.rules.check_minutes ?? 10 })
-    case 'unreadable': return t('rp.al.unreadable', { r: a.relay ?? '', h: a.hint ?? '' })
-    case 'no_line': return t('rp.al.no_line', { m: a.model ?? '', f: (a.features ?? []).map(featureName).join('、') })
-    case 'busy': return t('rp.al.busy', { p: a.pct ?? 80 })
-    case 'mismatch': return t('rp.al.mismatch', { r: a.relay ?? '', p: a.pct ?? 0 })
+    case 'disabled': return t('rpl.al.disabled.' + (a.state === 'quota' ? 'quota' : 'auth'), { r: a.relay ?? '', h: a.hint ?? '', m: pool.value?.rules.check_minutes ?? 10 })
+    case 'unreadable': return t('rpl.al.unreadable', { r: a.relay ?? '', h: a.hint ?? '' })
+    case 'no_line': return t('rpl.al.no_line', { m: a.model ?? '', f: (a.features ?? []).map(featureName).join('、') })
+    case 'busy': return t('rpl.al.busy', { p: a.pct ?? 80 })
+    case 'mismatch': return t('rpl.al.mismatch', { r: a.relay ?? '', p: a.pct ?? 0 })
   }
   const s = pool.value!.summary
-  return (s.headroom != null ? t('rp.al.suggest', { peak: tokens(s.peak_tokens), limit: tokens(s.peak_limit), h: s.headroom }) : t('rp.al.suggest_limited')) + t('rp.al.add_key')
+  return (s.headroom != null ? t('rpl.al.suggest', { peak: tokens(s.peak_tokens), limit: tokens(s.peak_limit), h: s.headroom }) : t('rpl.al.suggest_limited')) + t('rpl.al.add_key')
 }
 const tone = (a: PoolAlert) => (a.kind === 'disabled' || a.kind === 'unreadable' || a.kind === 'no_line' ? 'bad' : 'warn')
 
@@ -89,7 +89,7 @@ const relayInput = (r: Relay, change: Partial<Relay> = {}) => {
 }
 const toggle = (r: Relay) => act('toggle' + r.id, () => put<Pool>(`/admin/ai/relays/${r.id}`, relayInput(r, { enabled: !r.enabled })))
 function remove(r: Relay) {
-  if (!confirm(t('rp.delete_confirm', { n: r.name }))) return
+  if (!confirm(t('rpl.delete_confirm', { n: r.name }))) return
   void act('del' + r.id, () => del<Pool>(`/admin/ai/relays/${r.id}`))
 }
 const enableKey = (id: number) => act('enable' + id, () => post<Pool>(`/admin/ai/relay-keys/${id}/enable`))
@@ -116,108 +116,108 @@ const onSaved = (p: Pool) => { take(p) }
 
 <template>
   <div class="adm-page ai-relays">
-    <div class="banner info">{{ t('rp.intro') }}
-      <a href="#" @click.prevent="pick('route')">{{ t('rp.tab.route') }} →</a>
-      <a href="#" @click.prevent="pick('events')">{{ t('rp.tab.events') }} →</a>
-      <router-link to="/admin/ai-usage">{{ t('rp.to_usage') }}</router-link>
+    <div class="banner info">{{ t('rpl.intro') }}
+      <a href="#" @click.prevent="pick('route')">{{ t('rpl.tab.route') }} →</a>
+      <a href="#" @click.prevent="pick('events')">{{ t('rpl.tab.events') }} →</a>
+      <router-link to="/admin/ai-usage">{{ t('rpl.to_usage') }}</router-link>
     </div>
     <div class="tabs" role="tablist">
-      <button v-for="x in tabs" :key="x" :class="{ on: tab === x }" role="tab" :data-tab="x" @click="pick(x)">{{ t('rp.tab.' + x) }}</button>
+      <button v-for="x in tabs" :key="x" :class="{ on: tab === x }" role="tab" :data-tab="x" @click="pick(x)">{{ t('rpl.tab.' + x) }}</button>
     </div>
     <div v-if="error" class="banner bad" data-testid="rp-error">{{ error }}</div>
 
     <template v-if="tab === 'pool' && pool">
       <div v-for="(a, i) in pool.alerts" :key="i" class="banner row wrap rp-alert" :class="tone(a)" :data-alert="a.kind">
         <span class="grow">{{ alertText(a) }}</span>
-        <button v-if="a.kind === 'disabled' && a.key_id" class="btn small" :disabled="!!busy" data-testid="rp-alert-enable" @click="enableKey(a.key_id!)">{{ t('rp.al.enable') }}</button>
-        <button v-if="a.key_id" class="btn small" @click="openKey(a.key_id!)">{{ t('rp.al.see') }}</button>
+        <button v-if="a.kind === 'disabled' && a.key_id" class="btn small" :disabled="!!busy" data-testid="rp-alert-enable" @click="enableKey(a.key_id!)">{{ t('rpl.al.enable') }}</button>
+        <button v-if="a.key_id" class="btn small" @click="openKey(a.key_id!)">{{ t('rpl.al.see') }}</button>
       </div>
-      <div v-if="pool.env && !pool.relays.length" class="banner warn" data-testid="rp-env">{{ t('rp.env', { src: t('rp.env_' + pool.env.source), url: pool.env.url }) }}</div>
+      <div v-if="pool.env && !pool.relays.length" class="banner warn" data-testid="rp-env">{{ t('rpl.env', { src: t('rpl.env_' + pool.env.source), url: pool.env.url }) }}</div>
 
       <div class="adm-grid5 stat">
-        <div class="card"><div class="muted small">{{ t('rp.k.lines') }}</div><div class="v" data-testid="rp-lines">{{ t('rp.k.lines_n', { n: pool.summary.lines }) }}</div>
-          <div class="small muted">{{ t('rp.k.lines_sub', { ok: pool.summary.ok, c: pool.summary.cooling, off: pool.summary.off }) }}</div></div>
-        <div class="card"><div class="muted small">{{ t('rp.k.minute') }}</div>
+        <div class="card"><div class="muted small">{{ t('rpl.k.lines') }}</div><div class="v" data-testid="rp-lines">{{ t('rpl.k.lines_n', { n: pool.summary.lines }) }}</div>
+          <div class="small muted">{{ t('rpl.k.lines_sub', { ok: pool.summary.ok, c: pool.summary.cooling, off: pool.summary.off }) }}</div></div>
+        <div class="card"><div class="muted small">{{ t('rpl.k.minute') }}</div>
           <template v-if="pool.summary.minute_limit">
             <div class="v">{{ pool.summary.busy_pct }}%</div>
             <div class="small num">{{ tokens(pool.summary.minute_tokens) }} / {{ tokens(pool.summary.minute_limit) }}</div>
             <div class="bar"><i :style="{ width: Math.min(100, pool.summary.busy_pct) + '%' }" :class="{ full: pool.summary.busy_pct >= pool.rules.busy_at }"></i></div>
-            <div class="small muted">{{ t('rp.k.minute_sub') }}</div>
+            <div class="small muted">{{ t('rpl.k.minute_sub') }}</div>
           </template>
-          <template v-else><div class="v">{{ tokens(pool.summary.minute_tokens) }}</div><div class="small muted">{{ t('rp.k.minute_none') }}</div></template></div>
-        <div class="card"><div class="muted small">{{ t('rp.k.calls') }}</div><div class="v" data-testid="rp-calls">{{ pool.summary.calls.toLocaleString('en-US') }}</div>
-          <div class="small" :class="pool.summary.failed ? 'bad-text' : 'muted'">{{ t('rp.k.calls_sub', { f: pool.summary.failed }) }}</div></div>
-        <div class="card"><div class="muted small">{{ t('rp.k.switched') }}</div><div class="v" data-testid="rp-switched">{{ t('rp.k.switched_n', { n: pool.summary.switched }) }}</div>
-          <div class="small muted">{{ t('rp.k.switched_sub') }}</div></div>
-        <div class="card"><div class="muted small">{{ t('rp.k.cost') }}</div><div class="v">{{ usd(pool.summary.cost_usd) }}</div>
-          <div class="small muted">{{ t('rp.k.cost_sub') }}</div></div>
+          <template v-else><div class="v">{{ tokens(pool.summary.minute_tokens) }}</div><div class="small muted">{{ t('rpl.k.minute_none') }}</div></template></div>
+        <div class="card"><div class="muted small">{{ t('rpl.k.calls') }}</div><div class="v" data-testid="rp-calls">{{ pool.summary.calls.toLocaleString('en-US') }}</div>
+          <div class="small" :class="pool.summary.failed ? 'bad-text' : 'muted'">{{ t('rpl.k.calls_sub', { f: pool.summary.failed }) }}</div></div>
+        <div class="card"><div class="muted small">{{ t('rpl.k.switched') }}</div><div class="v" data-testid="rp-switched">{{ t('rpl.k.switched_n', { n: pool.summary.switched }) }}</div>
+          <div class="small muted">{{ t('rpl.k.switched_sub') }}</div></div>
+        <div class="card"><div class="muted small">{{ t('rpl.k.cost') }}</div><div class="v">{{ usd(pool.summary.cost_usd) }}</div>
+          <div class="small muted">{{ t('rpl.k.cost_sub') }}</div></div>
       </div>
 
       <div class="row wrap rp-bar">
-        <div class="tabs"><button :class="{ on: only === 'all' }" @click="only = 'all'">{{ t('rp.filter.all') }}</button>
-          <button :class="{ on: only === 'problems' }" data-testid="rp-problems" @click="only = 'problems'">{{ t('rp.filter.problems') }}</button></div>
-        <span class="small muted grow rp-note">{{ t('rp.tier_note') }}</span>
-        <button class="btn" :disabled="!!busy || !pool.relays.length" data-testid="rp-test-all" @click="test(pool.relays.filter(r => r.enabled))">{{ busy === 'test' ? t('rp.testing') : t('rp.test_all') }}</button>
-        <button class="btn primary" data-testid="rp-add" @click="editing = 'new'">{{ t('rp.add') }}</button>
+        <div class="tabs"><button :class="{ on: only === 'all' }" @click="only = 'all'">{{ t('rpl.filter.all') }}</button>
+          <button :class="{ on: only === 'problems' }" data-testid="rp-problems" @click="only = 'problems'">{{ t('rpl.filter.problems') }}</button></div>
+        <span class="small muted grow rp-note">{{ t('rpl.tier_note') }}</span>
+        <button class="btn" :disabled="!!busy || !pool.relays.length" data-testid="rp-test-all" @click="test(pool.relays.filter(r => r.enabled))">{{ busy === 'test' ? t('rpl.testing') : t('rpl.test_all') }}</button>
+        <button class="btn primary" data-testid="rp-add" @click="editing = 'new'">{{ t('rpl.add') }}</button>
       </div>
 
-      <div v-if="!pool.relays.length" class="card muted" data-testid="rp-empty">{{ t('rp.empty') }}</div>
+      <div v-if="!pool.relays.length" class="card muted" data-testid="rp-empty">{{ t('rpl.empty') }}</div>
       <section v-for="g in tiers" :key="g.tier" class="tier" :data-tier="g.tier">
-        <div class="tier-head"><b>{{ t('rp.tier.' + g.tier) }}</b><span class="small muted">{{ tierHint(g.tier, g.relays) }}</span></div>
+        <div class="tier-head"><b>{{ t('rpl.tier.' + g.tier) }}</b><span class="small muted">{{ tierHint(g.tier, g.relays) }}</span></div>
         <div v-for="r in g.relays" :key="r.id" class="card flush relay" :class="{ dim: !r.enabled }" :data-relay="r.name">
           <div class="rhead">
             <div class="avatar" :class="{ off: !r.enabled }">{{ initial(r) }}</div>
             <div class="grow rinfo">
               <div class="row wrap rtitle"><b>{{ r.name }}</b>
-                <span class="tag">{{ r.kind === 'anthropic' ? t('rp.kind.anthropic') : t('ad.set.p_' + r.protocol) }}</span>
-                <span v-if="!r.enabled" class="tag" data-testid="rp-relay-off">{{ t('rp.off_tag') }}</span>
-                <span v-if="r.mismatch != null && r.mismatch > pool.rules.mismatch" class="tag warn">{{ t('rp.mismatch', { p: r.mismatch }) }}</span>
+                <span class="tag">{{ r.kind === 'anthropic' ? t('rpl.kind.anthropic') : t('ad.set.p_' + r.protocol) }}</span>
+                <span v-if="!r.enabled" class="tag" data-testid="rp-relay-off">{{ t('rpl.off_tag') }}</span>
+                <span v-if="r.mismatch != null && r.mismatch > pool.rules.mismatch" class="tag warn">{{ t('rpl.mismatch', { p: r.mismatch }) }}</span>
               </div>
               <div class="rmeta small muted">
-                <span class="mono">{{ hostPath(r.base_url) }}</span><span>{{ t('rp.weight', { n: r.weight }) }}</span><span>{{ t('rp.ratio', { n: r.price_ratio }) }}</span>
+                <span class="mono">{{ hostPath(r.base_url) }}</span><span>{{ t('rpl.weight', { n: r.weight }) }}</span><span>{{ t('rpl.ratio', { n: r.price_ratio }) }}</span>
                 <span :title="(r.models_mode === 'list' ? r.models : r.fetched_models).join('\n')">{{ modelsText(r) }}</span>
-                <span>{{ t('rp.cap.pdf') }} {{ cap(r.can_pdf) }} · {{ t('rp.cap.batch') }} {{ cap(r.can_batch) }}</span>
+                <span>{{ t('rpl.cap.pdf') }} {{ cap(r.can_pdf) }} · {{ t('rpl.cap.batch') }} {{ cap(r.can_batch) }}</span>
                 <span :class="{ 'bad-text': r.tested_at && !r.test_ok }">{{ tested(r) }}</span>
               </div>
               <div v-if="r.plain" class="small warn-text">{{ t('ad.set.ai_plain') }}</div>
             </div>
             <div class="row racts">
-              <button class="btn small" :disabled="!!busy" data-testid="rp-test" @click="test([r])">{{ t('rp.test') }}</button>
-              <button class="btn small" data-testid="rp-edit" @click="editing = r">{{ t('rp.edit') }}</button>
-              <button class="btn small" :disabled="!!busy" data-testid="rp-toggle" @click="toggle(r)">{{ r.enabled ? t('rp.turn_off') : t('rp.turn_on') }}</button>
-              <button class="btn small danger" :disabled="!!busy" data-testid="rp-delete" @click="remove(r)">{{ t('rp.delete') }}</button>
+              <button class="btn small" :disabled="!!busy" data-testid="rp-test" @click="test([r])">{{ t('rpl.test') }}</button>
+              <button class="btn small" data-testid="rp-edit" @click="editing = r">{{ t('rpl.edit') }}</button>
+              <button class="btn small" :disabled="!!busy" data-testid="rp-toggle" @click="toggle(r)">{{ r.enabled ? t('rpl.turn_off') : t('rpl.turn_on') }}</button>
+              <button class="btn small danger" :disabled="!!busy" data-testid="rp-delete" @click="remove(r)">{{ t('rpl.delete') }}</button>
             </div>
           </div>
           <table v-if="r.keys.length" class="data keys">
-            <thead><tr><th>{{ t('rp.c.key') }}</th><th>{{ t('rp.c.status') }}</th><th>{{ t('rp.c.min_req') }}</th><th>{{ t('rp.c.min_tok') }}</th>
-              <th class="right">{{ t('rp.c.today') }}</th><th class="right">{{ t('rp.c.millis') }}</th><th class="right">{{ t('rp.c.cache') }}</th><th class="right">{{ t('rp.c.cost') }}</th></tr></thead>
+            <thead><tr><th>{{ t('rpl.c.key') }}</th><th>{{ t('rpl.c.status') }}</th><th>{{ t('rpl.c.min_req') }}</th><th>{{ t('rpl.c.min_tok') }}</th>
+              <th class="right">{{ t('rpl.c.today') }}</th><th class="right">{{ t('rpl.c.millis') }}</th><th class="right">{{ t('rpl.c.cache') }}</th><th class="right">{{ t('rpl.c.cost') }}</th></tr></thead>
             <tbody>
               <tr v-for="k in r.keys" :key="k.id" class="click" :class="{ dim: statusOf(k) !== 'ok' && statusOf(k) !== 'cooling' && statusOf(k) !== 'probe' }"
                 :data-key="k.hint" :data-status="statusOf(k)" @click="openKey(k.id)">
-                <td :data-label="t('rp.c.key')"><span class="mono">…{{ k.hint }}</span> <span v-if="k.note" class="small muted">{{ k.note }}</span></td>
-                <td :data-label="t('rp.c.status')">
+                <td :data-label="t('rpl.c.key')"><span class="mono">…{{ k.hint }}</span> <span v-if="k.note" class="small muted">{{ k.note }}</span></td>
+                <td :data-label="t('rpl.c.status')">
                   <span class="tag" :class="statusTone(statusOf(k))" data-testid="rp-key-status">{{ statusText(k) }}</span>
                   <div v-if="statusOf(k) === 'cooling' && k.cool_reason" class="small muted">{{ k.cool_until ? fmtTime(k.cool_until) + ' · ' : '' }}{{ k.cool_reason }}</div>
-                  <div v-else-if="(k.status === 'quota' || k.status === 'auth') && k.state_at" class="small muted">{{ fmtTime(k.state_at) }}<template v-if="k.status === 'quota' && k.next_check_at"> · {{ t('rp.st.next_check', { at: fmtTime(k.next_check_at) }) }}</template></div>
+                  <div v-else-if="(k.status === 'quota' || k.status === 'auth') && k.state_at" class="small muted">{{ fmtTime(k.state_at) }}<template v-if="k.status === 'quota' && k.next_check_at"> · {{ t('rpl.st.next_check', { at: fmtTime(k.next_check_at) }) }}</template></div>
                 </td>
-                <td :data-label="t('rp.c.min_req')">
+                <td :data-label="t('rpl.c.min_req')">
                   <div class="row between small num"><span><b>{{ limitText(k.minute_requests, k.limit_rpm, false) }}</b></span>
-                    <span class="muted">{{ k.limit_rpm ? (pctOf(k.minute_requests, k.limit_rpm) >= 100 ? '100% ' + t('rp.full') : pctOf(k.minute_requests, k.limit_rpm) + '%') : t('rp.no_limit') }}</span></div>
+                    <span class="muted">{{ k.limit_rpm ? (pctOf(k.minute_requests, k.limit_rpm) >= 100 ? '100% ' + t('rpl.full') : pctOf(k.minute_requests, k.limit_rpm) + '%') : t('rpl.no_limit') }}</span></div>
                   <div class="bar"><i :style="{ width: pctOf(k.minute_requests, k.limit_rpm) + '%' }" :class="{ full: pctOf(k.minute_requests, k.limit_rpm) >= 90 }"></i></div>
                 </td>
-                <td :data-label="t('rp.c.min_tok')">
+                <td :data-label="t('rpl.c.min_tok')">
                   <div class="row between small num"><span><b>{{ limitText(k.minute_tokens, k.limit_tpm, true) }}</b></span>
-                    <span class="muted">{{ !k.limit_tpm ? t('rp.no_limit') : !k.tpm && k.learned_tpm ? t('rp.told', { n: tokens(k.learned_tpm) }) : pctOf(k.minute_tokens, k.limit_tpm) + '%' }}</span></div>
+                    <span class="muted">{{ !k.limit_tpm ? t('rpl.no_limit') : !k.tpm && k.learned_tpm ? t('rpl.told', { n: tokens(k.learned_tpm) }) : pctOf(k.minute_tokens, k.limit_tpm) + '%' }}</span></div>
                   <div class="bar"><i :style="{ width: pctOf(k.minute_tokens, k.limit_tpm) + '%' }" :class="{ full: pctOf(k.minute_tokens, k.limit_tpm) >= 90 }"></i></div>
                 </td>
-                <td class="right num" :data-label="t('rp.c.today')">{{ k.calls.toLocaleString('en-US') }} / <span :class="{ 'bad-text': k.failed }">{{ k.failed }}</span></td>
-                <td class="right num" :data-label="t('rp.c.millis')">{{ k.millis ? ms(k.millis) : '—' }}</td>
-                <td class="right num" :data-label="t('rp.c.cache')">{{ k.cache_hit != null ? k.cache_hit + '%' : '—' }}</td>
-                <td class="right num" :data-label="t('rp.c.cost')">{{ usd(k.cost_usd) }}</td>
+                <td class="right num" :data-label="t('rpl.c.today')">{{ k.calls.toLocaleString('en-US') }} / <span :class="{ 'bad-text': k.failed }">{{ k.failed }}</span></td>
+                <td class="right num" :data-label="t('rpl.c.millis')">{{ k.millis ? ms(k.millis) : '—' }}</td>
+                <td class="right num" :data-label="t('rpl.c.cache')">{{ k.cache_hit != null ? k.cache_hit + '%' : '—' }}</td>
+                <td class="right num" :data-label="t('rpl.c.cost')">{{ usd(k.cost_usd) }}</td>
               </tr>
             </tbody>
           </table>
-          <div v-else class="small muted nokeys">{{ t('rp.no_keys') }}</div>
+          <div v-else class="small muted nokeys">{{ t('rpl.no_keys') }}</div>
         </div>
       </section>
     </template>
@@ -230,25 +230,25 @@ const onSaved = (p: Pool) => { take(p) }
 
     <div v-if="tests" class="sheet-mask" @click.self="!busy && (tests = null)">
       <div class="sheet rp-sheet" role="dialog" aria-modal="true" data-testid="rp-test-result">
-        <div class="sheet-head row"><b class="grow">{{ tests.length === 1 ? t('rp.t.title', { n: tests[0].relay.name }) : t('rp.test_all') }}</b>
-          <button class="btn small" :disabled="busy === 'test'" @click="tests = null">{{ t('rp.t.close') }}</button></div>
+        <div class="sheet-head row"><b class="grow">{{ tests.length === 1 ? t('rpl.t.title', { n: tests[0].relay.name }) : t('rpl.test_all') }}</b>
+          <button class="btn small" :disabled="busy === 'test'" @click="tests = null">{{ t('rpl.t.close') }}</button></div>
         <div class="sheet-body">
           <div v-for="x in tests" :key="x.relay.id" class="rtest" :data-tested="x.relay.name">
             <h3 v-if="tests.length > 1">{{ x.relay.name }}</h3>
-            <div v-if="!x.res && !x.err" class="muted small">{{ t('rp.testing') }}</div>
+            <div v-if="!x.res && !x.err" class="muted small">{{ t('rpl.testing') }}</div>
             <div v-if="x.err" class="banner bad">{{ x.err }}</div>
             <template v-if="x.res">
-              <div class="small muted">{{ t('rp.t.with', { m: x.res.tested_with }) }}</div>
+              <div class="small muted">{{ t('rpl.t.with', { m: x.res.tested_with }) }}</div>
               <div v-for="k in x.res.keys" :key="k.key_id" class="banner" :class="k.ok ? 'ok' : 'bad'" :data-test-key="k.key_hint">
-                <b>…{{ k.key_hint }} · {{ t(k.ok ? 'rp.t.ok' : 'rp.t.bad') }}</b> · {{ (k.millis / 1000).toFixed(1) }}s
+                <b>…{{ k.key_hint }} · {{ t(k.ok ? 'rpl.t.ok' : 'rpl.t.bad') }}</b> · {{ (k.millis / 1000).toFixed(1) }}s
                 <template v-if="k.ok"> · {{ t('ad.set.ai_reply', { r: k.reply }) }}<template v-if="k.served_model && k.served_model !== k.model"> · {{ t('ad.set.ai_served', { m: k.served_model }) }}</template></template>
                 <div v-if="!k.ok" class="small"><b>{{ t('ad.set.ai_err.' + k.error_code) }}</b><span v-if="k.http_status"> · HTTP {{ k.http_status }}</span><span v-if="k.error"> · {{ k.error }}</span></div>
                 <div v-if="k.request_id" class="small mono">{{ t('ad.set.ai_req', { r: k.request_id }) }}</div>
               </div>
-              <div class="small"><b>{{ t('rp.t.caps') }}</b>：{{ t('rp.cap.pdf') }} {{ x.res.can_pdf == null ? t('rp.t.unknown') : t(x.res.can_pdf ? 'rp.t.yes' : 'rp.t.no') }}
-                · {{ t('rp.cap.batch') }} {{ x.res.can_batch == null ? t('rp.t.unknown') : t(x.res.can_batch ? 'rp.t.yes' : 'rp.t.no') }}</div>
-              <div v-if="x.res.models_error" class="small muted">{{ t('rp.t.models_err', { e: x.res.models_error }) }}</div>
-              <details v-else-if="x.res.models.length" class="small"><summary>{{ t('rp.t.models', { n: x.res.models.length }) }}</summary>
+              <div class="small"><b>{{ t('rpl.t.caps') }}</b>：{{ t('rpl.cap.pdf') }} {{ x.res.can_pdf == null ? t('rpl.t.unknown') : t(x.res.can_pdf ? 'rpl.t.yes' : 'rpl.t.no') }}
+                · {{ t('rpl.cap.batch') }} {{ x.res.can_batch == null ? t('rpl.t.unknown') : t(x.res.can_batch ? 'rpl.t.yes' : 'rpl.t.no') }}</div>
+              <div v-if="x.res.models_error" class="small muted">{{ t('rpl.t.models_err', { e: x.res.models_error }) }}</div>
+              <details v-else-if="x.res.models.length" class="small"><summary>{{ t('rpl.t.models', { n: x.res.models.length }) }}</summary>
                 <div class="chips"><span v-for="m in x.res.models" :key="m" class="chip mono">{{ m }}</span></div></details>
             </template>
           </div>

@@ -17,6 +17,7 @@ func (s *Server) signupRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/signup", s.limit(s.loginLimit), s.signup)
 	api.GET("/signup/me", s.signupMe)
 	api.GET("/signup/where", s.signupWhere)
+	api.GET("/signup/config", s.signupConfig)
 	api.POST("/auth/password/otp", s.limit(s.otpLimit), s.passwordOTP)
 	api.POST("/auth/password/reset", s.limit(s.loginLimit), s.passwordReset)
 	auth.POST("/auth/phone/otp", s.limit(s.otpLimit), s.phoneOTP)
@@ -47,13 +48,21 @@ func codeSent(c *gin.Context, code string, err error) {
 
 func (s *Server) signupOTP(c *gin.Context) {
 	var in struct {
-		Phone string `json:"phone"`
+		Phone   string `json:"phone"`
+		Captcha string `json:"captcha"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	code, err := s.App.SignupOTP(c, in.Phone, c.ClientIP())
+	code, err := s.App.SignupOTP(c, in.Phone, c.ClientIP(), in.Captcha)
 	codeSent(c, code, err)
+}
+
+// signupConfig is whether the sign-up is open, where, and the human check's
+// site key.
+func (s *Server) signupConfig(c *gin.Context) {
+	cfg, err := s.App.SignupConfig(c)
+	reply(c, cfg, err)
 }
 
 // signup opens the store and signs its owner in to the back office. Someone
@@ -72,6 +81,7 @@ func (s *Server) signup(c *gin.Context) {
 		return
 	}
 	if in.Website != "" || in.ElapsedMs < 3000 {
+		s.App.SignupRobot(c, c.ClientIP(), in.Device)
 		fail(c, app.ErrValidation("please try again"))
 		return
 	}

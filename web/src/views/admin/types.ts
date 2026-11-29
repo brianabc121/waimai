@@ -4,6 +4,8 @@ export interface MerchantRow {
   branch_count: number; slugs: string[]; orders_today: number; orders_7d: number
   // who opened it, and a store still getting ready or new (docs/MERCHANT_SIGNUP_DESIGN.md §9.2)
   source?: 'platform' | 'self'; preparing?: boolean; new_until?: string | null
+  // open warning signs, and archived because it never opened (§8.3, §8.7)
+  flags?: number; archived?: boolean
 }
 export interface AdminBranch {
   id: number; merchant_id: number; merchant_name: string; slug: string; name: string; name_en: string; timezone: string; currency: string; country_code: string
@@ -64,4 +66,35 @@ export interface Overview {
   chat: { on: boolean; state: Health; error?: string }
   day: ApiTotals; orders_today: number; stores_open: number; stores_total: number
   hour: ApiPoint[]; errors: ApiError[]
+  opening?: OpeningCounts
+}
+
+// New stores and the self-service sign-up (docs/MERCHANT_SIGNUP_DESIGN.md §8, §9)
+export interface OpeningCounts { signups: number; opened: number; new: number; to_review: number; requests: number }
+export interface MerchantFlag { id: number; kind: string; detail: string; created_at: string; cleared_at?: string | null; cleared_by?: string }
+export interface NewStoreRow {
+  merchant_id: number; name: string; status: 'active' | 'suspended' | 'deleted'; archived: boolean
+  branch_id: number; branch_name: string; slug: string; currency: string; country: string; country_code: string; phone: string
+  created_at: string; new_until: string | null; reviewed_at?: string | null; opened_at: string | null; open_requested_at: string | null
+  mall_listed: boolean; mall_hidden: boolean; business_type: string; signup_from: string; logo_url: string; cover_url: string
+  done: number; total: number; next: string; items: number; orders: number; reports: number; flags: MerchantFlag[]
+}
+export interface NewStoreList { items: NewStoreRow[]; total: number; counts: Record<string, number>; today: OpeningCounts }
+export interface NewStoreLimits {
+  until: string; sms_day: number; sms_today: number; vision_day: number; staff_max: number; staff: number
+  upload_mb: number; upload_used: number; stored_value: boolean
+}
+export interface NewStoreDetail extends NewStoreRow {
+  all_flags: MerchantFlag[]; goods: { id: number; name: string; price: number; image_url: string; published: boolean }[]
+  report_list: MerchantDetail['reports']; history: AuditEntry[]; limits: NewStoreLimits | null
+}
+export interface SignupSettings {
+  enabled: boolean; approval: 'auto' | 'platform'; countries: string[]; per_ip_day: number; new_days: number
+  new_sms_day: number; new_vision_day: number; new_staff_max: number; new_upload_mb: number; new_stored_value: boolean
+  report_hide: number; archive_days: number; brands: string[]; otp_alert_day: number; contact: string
+  updated_at?: string; updated_by?: string
+}
+export interface SignupFunnel {
+  days: number; steps: { key: string; count: number }[]; worst: string; tried: number; tried_opened: number
+  codes: number; created: number; limited: number; robots: number; refused: number; otp_all: number; otp_alert: number; captcha_on: boolean
 }

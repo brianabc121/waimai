@@ -1,11 +1,15 @@
 // Thin fetch wrapper. Every write carries X-Requested-With (the API's CSRF check).
-import { extend, t } from './i18n'
+import { extend, intlTag, t } from './i18n'
 import { fixZawgyi, notice } from './zawgyi'
 import './gifts'
 
 extend({
   'lim.order': ['“{name}”每单限购 {n} 件', '"{name}": at most {n} per order'],
   'lim.day': ['“{name}”每人每天限购 {n} 件，今天还可以买 {left} 件', '"{name}": at most {n} per person per day; {left} more today'],
+  // a new store's limits (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
+  'ns.e.staff': ['新店期（到 {day}）最多 {n} 个员工账号。平台看过没问题后就不限了。', 'A new store (until {day}) has up to {n} staff accounts. The limit ends once the platform has looked at it.'],
+  'ns.e.upload': ['新店期（到 {day}）上传的图片和视频共 {n} MB，已经用完。可以先删掉不用的。', 'A new store (until {day}) keeps {n} MB of pictures and videos, which are used up. Delete ones you no longer use.'],
+  'ns.e.stored': ['新店期（到 {day}）不能开“充值送”，也不能给会员充值。', 'A new store (until {day}) cannot offer top-ups or top up members.'],
   zawgyi_converted: ['检测到旧的 Zawgyi 编码缅甸文，已自动转换成 Unicode 再保存：“{text}”', 'Burmese in the old Zawgyi encoding was converted to Unicode before saving: "{text}"'],
 })
 
@@ -49,6 +53,10 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
   if (e.code === 'GIFT_NO_REFUND') return t('gf.no_refund')
+  if (e.code === 'NEW_STORE_LIMIT' && e.details?.kind) {
+    const day = e.details.until ? new Date(e.details.until).toLocaleDateString(intlTag()) : ''
+    return t('ns.e.' + e.details.kind, { day, n: e.details.limit ?? 0 })
+  }
   if (e.code !== 'ITEM_LIMIT' || !e.details) return undefined
   const d = e.details
   return t(d.kind === 'day' ? 'lim.day' : 'lim.order', { name: d.name ?? '', n: d.limit ?? 0, left: d.left ?? 0 })

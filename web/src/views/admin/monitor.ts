@@ -4,12 +4,18 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, aiProblems: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
 export async function loadNewApplications() {
   monitor.newApplications = (await get<{ new: number }>('/admin/applications?status=pending&page_size=1')).new
+}
+
+// loadNewStores counts the new stores waiting for the platform: a warning
+// sign to look at or a request to open (docs/MERCHANT_SIGNUP_DESIGN.md §9.2).
+export async function loadNewStores() {
+  monitor.newStores = (await get<{ counts: Record<string, number> }>('/admin/new-stores?page_size=1')).counts.todo ?? 0
 }
 
 // loadSupportUnread keeps the number on "platform support" current.

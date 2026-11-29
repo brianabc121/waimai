@@ -54,6 +54,13 @@ extend({
   'su.e.place': ['请在地图上选店铺位置', 'Pick the store on the map'],
   'su.e.manual': ['请选择国家，并填写城市和详细地址', 'Choose the country and enter the city and street address'],
   'su.e.country': ['这个国家或地区暂未开放，请联系我们', 'We do not open stores in this country yet. Please contact us.'],
+  'su.e.closed': ['现在暂停自助开店，请联系我们。', 'Opening a store yourself is paused for now. Please contact us.'],
+  'su.closed_contact': ['联系方式：{c}', 'Contact: {c}'],
+  'su.e.not_here': ['你的手机号或店铺所在的国家暂未开放自助开店，请联系我们。', 'Stores cannot be opened yourself from this country yet. Please contact us.'],
+  'su.e.captcha': ['请先完成下面的人机验证，再点“获取验证码”。', 'Complete the check below, then ask for the code again.'],
+  'su.e.captcha_bad': ['人机验证没有通过，请再试一次。', 'The check did not pass. Please try again.'],
+  'su.e.captcha_load': ['人机验证加载不出来，请检查网络后刷新页面。', 'The check could not load. Check your connection and reload the page.'],
+  'su.approval_note': ['现在开始营业要平台同意：做好开店引导后点“申请开始营业”，平台看过就替你打开。', 'Opening needs the platform\'s agreement for now: finish the opening guide, ask to open, and the platform opens the store once it has looked.'],
   'su.e.limit': ['这个网络今天开店太多次了，请明天再试或联系我们', 'Too many stores were opened from this network today. Try tomorrow or contact us.'],
   'su.e.try_again': ['请稍后再试', 'Please try again'],
   // "My" page: open a store with the number the customer signed in with

@@ -28,3 +28,8 @@ func (a *App) SaveRawSetting(ctx context.Context, key, value string) error {
 
 // MigrateRelaySettings runs the move of the old settings again.
 func (a *App) MigrateRelaySettings(ctx context.Context) error { return a.migrateRelaySettings(ctx) }
+
+// StoreTextOK counts one text the store is about to send (newstore.go).
+func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
+	return storeTextOK(ctx, a.DB, branchID)
+}

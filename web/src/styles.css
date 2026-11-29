@@ -300,7 +300,7 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .adm table.data th.sort { cursor: pointer; user-select: none; }
 .adm table.data th.sort:hover { color: var(--ink); }
 .adm table.data tr.click { cursor: pointer; }
-.adm .health a.card { color: inherit; display: block; }
+.adm .health a.card, .adm a.card.opening { color: inherit; display: block; }
 .adm .health a.card:hover, .adm .stat a.card:hover { border-color: #c9ced6; }
 .adm .stat a.card { color: inherit; display: block; }
 

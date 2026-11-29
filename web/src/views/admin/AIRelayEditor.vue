@@ -44,7 +44,7 @@ function mapOf(): Record<string, string> | string {
     const line = lines[i].trim()
     if (!line) continue
     const m = /^(.+?)\s*(?:=|→|->)\s*(.+)$/.exec(line)
-    if (!m) return t('rp.e.map_bad', { n: i + 1 })
+    if (!m) return t('rpl.e.map_bad', { n: i + 1 })
     out[m[1].trim()] = m[2].trim()
   }
   return out
@@ -79,59 +79,59 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="sheet-mask side" @click.self="!busy && emit('close')">
     <div class="sheet side" role="dialog" aria-modal="true" data-testid="rp-editor">
-      <div class="sheet-head row"><b class="grow">{{ r ? t('rp.e.edit', { n: r.name }) : t('rp.e.add') }}</b>
-        <button class="btn small" :disabled="busy" @click="emit('close')">{{ t('rp.e.cancel') }}</button></div>
+      <div class="sheet-head row"><b class="grow">{{ r ? t('rpl.e.edit', { n: r.name }) : t('rpl.e.add') }}</b>
+        <button class="btn small" :disabled="busy" @click="emit('close')">{{ t('rpl.e.cancel') }}</button></div>
       <div class="sheet-body form">
-        <label>{{ t('rp.e.name') }}<input v-model="f.name" maxlength="40" :placeholder="t('rp.e.name_ph')" data-testid="rp-name" /></label>
-        <label>{{ t('rp.e.kind') }}
-          <select v-model="f.kind" data-testid="rp-kind"><option value="relay">{{ t('rp.kind.relay') }}</option><option value="anthropic">{{ t('rp.kind.anthropic') }}</option></select></label>
+        <label>{{ t('rpl.e.name') }}<input v-model="f.name" maxlength="40" :placeholder="t('rpl.e.name_ph')" data-testid="rp-name" /></label>
+        <label>{{ t('rpl.e.kind') }}
+          <select v-model="f.kind" data-testid="rp-kind"><option value="relay">{{ t('rpl.kind.relay') }}</option><option value="anthropic">{{ t('rpl.kind.anthropic') }}</option></select></label>
         <template v-if="f.kind === 'relay'">
-          <label>{{ t('rp.e.protocol') }}
+          <label>{{ t('rpl.e.protocol') }}
             <select v-model="f.protocol" data-testid="rp-protocol"><option value="anthropic">{{ t('ad.set.proto_anthropic') }}</option><option value="openai">{{ t('ad.set.proto_openai') }}</option></select></label>
-          <label>{{ t('rp.e.base') }}<input v-model="f.base_url" spellcheck="false" :placeholder="t('ad.set.relay_ph')" data-testid="rp-base" /></label>
+          <label>{{ t('rpl.e.base') }}<input v-model="f.base_url" spellcheck="false" :placeholder="t('ad.set.relay_ph')" data-testid="rp-base" /></label>
         </template>
-        <div v-if="goes" class="small">{{ t('rp.e.goes') }}<span class="mono" data-testid="rp-goes">{{ goes }}</span></div>
+        <div v-if="goes" class="small">{{ t('rpl.e.goes') }}<span class="mono" data-testid="rp-goes">{{ goes }}</span></div>
         <div v-if="plain" class="banner warn small">{{ t('ad.set.ai_plain') }}</div>
         <div v-if="f.kind === 'relay' && f.protocol === 'openai'" class="small muted">{{ t('ad.set.ai_pdf') }}</div>
 
         <fieldset>
-          <legend>{{ t('rp.e.keys') }}<span v-if="r" class="small muted"> · {{ t('rp.e.add_keys') }}</span></legend>
+          <legend>{{ t('rpl.e.keys') }}<span v-if="r" class="small muted"> · {{ t('rpl.e.add_keys') }}</span></legend>
           <div v-if="r && r.keys.length" class="small muted">{{ r.keys.map(k => '…' + k.hint).join('  ') }}</div>
-          <textarea v-model="f.keys" rows="3" spellcheck="false" autocomplete="off" class="mono" :placeholder="t('rp.e.keys_ph')" data-testid="rp-keys"></textarea>
-          <div class="small muted">{{ t('rp.e.keys_hint') }}<b v-if="keyList.length"> {{ t('rp.e.keys_n', { n: keyList.length }) }}</b></div>
+          <textarea v-model="f.keys" rows="3" spellcheck="false" autocomplete="off" class="mono" :placeholder="t('rpl.e.keys_ph')" data-testid="rp-keys"></textarea>
+          <div class="small muted">{{ t('rpl.e.keys_hint') }}<b v-if="keyList.length"> {{ t('rpl.e.keys_n', { n: keyList.length }) }}</b></div>
           <div class="grid4">
-            <label class="small">{{ t('rp.e.rpm') }}<input v-model="f.rpm" inputmode="numeric" :placeholder="t('rp.e.limit_ph')" data-testid="rp-rpm" /></label>
-            <label class="small">{{ t('rp.e.tpm') }}<input v-model="f.tpm" inputmode="numeric" :placeholder="t('rp.e.limit_ph')" /></label>
-            <label class="small">{{ t('rp.e.daily') }}<input v-model="f.daily" inputmode="decimal" /></label>
-            <label class="small">{{ t('rp.e.inflight') }}<input v-model="f.inflight" inputmode="numeric" /></label>
+            <label class="small">{{ t('rpl.e.rpm') }}<input v-model="f.rpm" inputmode="numeric" :placeholder="t('rpl.e.limit_ph')" data-testid="rp-rpm" /></label>
+            <label class="small">{{ t('rpl.e.tpm') }}<input v-model="f.tpm" inputmode="numeric" :placeholder="t('rpl.e.limit_ph')" /></label>
+            <label class="small">{{ t('rpl.e.daily') }}<input v-model="f.daily" inputmode="decimal" /></label>
+            <label class="small">{{ t('rpl.e.inflight') }}<input v-model="f.inflight" inputmode="numeric" /></label>
           </div>
         </fieldset>
 
         <div class="grid2">
-          <label>{{ t('rp.e.tier') }}
-            <select v-model.number="f.tier" data-testid="rp-tier"><option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ t('rp.tier.' + n) }}</option></select></label>
-          <label>{{ t('rp.e.weight') }}<input v-model.number="f.weight" type="number" min="1" max="100" data-testid="rp-weight" /></label>
+          <label>{{ t('rpl.e.tier') }}
+            <select v-model.number="f.tier" data-testid="rp-tier"><option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ t('rpl.tier.' + n) }}</option></select></label>
+          <label>{{ t('rpl.e.weight') }}<input v-model.number="f.weight" type="number" min="1" max="100" data-testid="rp-weight" /></label>
         </div>
-        <div class="small muted">{{ t('rp.e.weight_hint') }}</div>
+        <div class="small muted">{{ t('rpl.e.weight_hint') }}</div>
 
         <fieldset>
-          <legend>{{ t('rp.e.models') }}</legend>
-          <label class="radio"><input v-model="f.models_mode" type="radio" value="all" /> {{ t('rp.e.models_all') }}</label>
-          <label class="radio"><input v-model="f.models_mode" type="radio" value="list" data-testid="rp-models-list" /> {{ t('rp.e.models_list') }}</label>
-          <textarea v-if="f.models_mode === 'list'" v-model="f.models" rows="3" spellcheck="false" class="mono" :placeholder="t('rp.e.models_ph')" data-testid="rp-models"></textarea>
+          <legend>{{ t('rpl.e.models') }}</legend>
+          <label class="radio"><input v-model="f.models_mode" type="radio" value="all" /> {{ t('rpl.e.models_all') }}</label>
+          <label class="radio"><input v-model="f.models_mode" type="radio" value="list" data-testid="rp-models-list" /> {{ t('rpl.e.models_list') }}</label>
+          <textarea v-if="f.models_mode === 'list'" v-model="f.models" rows="3" spellcheck="false" class="mono" :placeholder="t('rpl.e.models_ph')" data-testid="rp-models"></textarea>
           <div v-if="r && r.models_mode === 'all' && r.fetched_models.length" class="small muted">{{ r.fetched_models.join('、') }}</div>
-          <label class="small">{{ t('rp.e.map') }}<textarea v-model="f.map" rows="2" spellcheck="false" class="mono" :placeholder="t('rp.e.map_ph')"></textarea></label>
+          <label class="small">{{ t('rpl.e.map') }}<textarea v-model="f.map" rows="2" spellcheck="false" class="mono" :placeholder="t('rpl.e.map_ph')"></textarea></label>
         </fieldset>
 
-        <label>{{ t('rp.e.ratio') }}<input v-model="f.price_ratio" inputmode="decimal" data-testid="rp-ratio" /></label>
-        <div class="small muted">{{ t('rp.e.ratio_hint') }}</div>
-        <label>{{ t('rp.e.note') }}<input v-model="f.note" maxlength="200" /></label>
-        <label v-if="r" class="radio"><input v-model="f.enabled" type="checkbox" /> {{ t('rp.e.enabled') }}</label>
+        <label>{{ t('rpl.e.ratio') }}<input v-model="f.price_ratio" inputmode="decimal" data-testid="rp-ratio" /></label>
+        <div class="small muted">{{ t('rpl.e.ratio_hint') }}</div>
+        <label>{{ t('rpl.e.note') }}<input v-model="f.note" maxlength="200" /></label>
+        <label v-if="r" class="radio"><input v-model="f.enabled" type="checkbox" /> {{ t('rpl.e.enabled') }}</label>
         <div v-if="error" class="banner bad" data-testid="rp-editor-error">{{ error }}</div>
       </div>
       <div class="sheet-foot row" style="justify-content:flex-end;gap:8px">
-        <button class="btn" :disabled="busy" @click="emit('close')">{{ t('rp.e.cancel') }}</button>
-        <button class="btn primary" :disabled="busy || !f.name.trim() || (!r && !keyList.length)" data-testid="rp-save" @click="save">{{ t('rp.e.save') }}</button>
+        <button class="btn" :disabled="busy" @click="emit('close')">{{ t('rpl.e.cancel') }}</button>
+        <button class="btn primary" :disabled="busy || !f.name.trim() || (!r && !keyList.length)" data-testid="rp-save" @click="save">{{ t('rpl.e.save') }}</button>
       </div>
     </div>
   </div>

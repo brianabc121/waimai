@@ -34,9 +34,9 @@ const relays = computed(() => view.value?.relays ?? [])
 const has = (m: ModelLines, id: number) => m.relays.includes(id)
 const level = (m: ModelLines) => (m.lines === 0 ? 'bad' : new Set(m.relays).size === 1 ? 'warn' : 'ok')
 const errorRows = computed(() => [
-  ['rate', t('rp.r.err.rate_line', { s: f.rate_cool }), true], ['auth', t('rp.r.err.auth_line'), true],
-  ['quota', t('rp.r.err.quota_line', { m: f.check_minutes }), true], ['over', t('rp.r.err.over_line'), true],
-  ['nf', t('rp.r.err.nf_line'), true], ['server', t('rp.r.err.server_line', { s: f.error_cool }), true], ['bad', t('rp.r.err.bad_line'), false],
+  ['rate', t('rpl.r.err.rate_line', { s: f.rate_cool }), true], ['auth', t('rpl.r.err.auth_line'), true],
+  ['quota', t('rpl.r.err.quota_line', { m: f.check_minutes }), true], ['over', t('rpl.r.err.over_line'), true],
+  ['nf', t('rpl.r.err.nf_line'), true], ['server', t('rpl.r.err.server_line', { s: f.error_cool }), true], ['bad', t('rpl.r.err.bad_line'), false],
 ] as const)
 </script>
 
@@ -45,80 +45,80 @@ const errorRows = computed(() => [
     <div v-if="error" class="banner bad">{{ error }}</div>
     <template v-if="view">
       <div class="card">
-        <div class="head"><h2>{{ t('rp.r.how') }}</h2></div>
+        <div class="head"><h2>{{ t('rpl.r.how') }}</h2></div>
         <div class="opts">
-          <label v-for="s in STRATEGIES" :key="s" class="radio"><input v-model="f.strategy" type="radio" :value="s" :data-strategy="s" /> {{ t('rp.r.s.' + s) }}</label>
-          <label class="radio"><input v-model="f.sticky" type="checkbox" data-testid="rp-sticky" /> {{ t('rp.r.sticky') }}</label>
+          <label v-for="s in STRATEGIES" :key="s" class="radio"><input v-model="f.strategy" type="radio" :value="s" :data-strategy="s" /> {{ t('rpl.r.s.' + s) }}</label>
+          <label class="radio"><input v-model="f.sticky" type="checkbox" data-testid="rp-sticky" /> {{ t('rpl.r.sticky') }}</label>
         </div>
       </div>
 
       <div class="card flush">
-        <div class="head"><h2>{{ t('rp.r.errors') }}</h2></div>
+        <div class="head"><h2>{{ t('rpl.r.errors') }}</h2></div>
         <table class="data">
-          <thead><tr><th>{{ t('rp.r.err.c') }}</th><th>{{ t('rp.r.err.line') }}</th><th>{{ t('rp.r.err.call') }}</th></tr></thead>
+          <thead><tr><th>{{ t('rpl.r.err.c') }}</th><th>{{ t('rpl.r.err.line') }}</th><th>{{ t('rpl.r.err.call') }}</th></tr></thead>
           <tbody>
-            <tr v-for="[k, line, moves] in errorRows" :key="k"><td>{{ t('rp.r.err.' + k) }}</td><td :data-label="t('rp.r.err.line')">{{ line }}</td>
-              <td :data-label="t('rp.r.err.call')"><span class="tag" :class="moves ? 'info' : ''">{{ t(moves ? 'rp.r.err.switch' : 'rp.r.err.same') }}</span></td></tr>
+            <tr v-for="[k, line, moves] in errorRows" :key="k"><td>{{ t('rpl.r.err.' + k) }}</td><td :data-label="t('rpl.r.err.line')">{{ line }}</td>
+              <td :data-label="t('rpl.r.err.call')"><span class="tag" :class="moves ? 'info' : ''">{{ t(moves ? 'rpl.r.err.switch' : 'rpl.r.err.same') }}</span></td></tr>
           </tbody>
         </table>
         <div class="nums">
-          <label>{{ t('rp.r.max_switch') }}<input v-model.number="f.max_switch" type="number" min="0" max="10" data-testid="rp-max-switch" /></label>
-          <label>{{ t('rp.r.rate_cool') }}<input v-model.number="f.rate_cool" type="number" min="1" max="3600" /></label>
-          <label>{{ t('rp.r.error_cool') }}<input v-model.number="f.error_cool" type="number" min="1" max="3600" /></label>
+          <label>{{ t('rpl.r.max_switch') }}<input v-model.number="f.max_switch" type="number" min="0" max="10" data-testid="rp-max-switch" /></label>
+          <label>{{ t('rpl.r.rate_cool') }}<input v-model.number="f.rate_cool" type="number" min="1" max="3600" /></label>
+          <label>{{ t('rpl.r.error_cool') }}<input v-model.number="f.error_cool" type="number" min="1" max="3600" /></label>
         </div>
       </div>
 
       <div class="card">
-        <div class="head"><h2>{{ t('rp.r.busy') }}</h2></div>
+        <div class="head"><h2>{{ t('rpl.r.busy') }}</h2></div>
         <div class="nums">
-          <label>{{ t('rp.r.reserve') }}<input v-model.number="f.reserve" type="number" min="0" max="90" /></label>
-          <label>{{ t('rp.r.busy_at') }}<input v-model.number="f.busy_at" type="number" min="10" max="100" data-testid="rp-busy-at" /></label>
-          <label>{{ t('rp.r.share') }}<input v-model.number="f.merchant_share" type="number" min="1" max="100" /></label>
+          <label>{{ t('rpl.r.reserve') }}<input v-model.number="f.reserve" type="number" min="0" max="90" /></label>
+          <label>{{ t('rpl.r.busy_at') }}<input v-model.number="f.busy_at" type="number" min="10" max="100" data-testid="rp-busy-at" /></label>
+          <label>{{ t('rpl.r.share') }}<input v-model.number="f.merchant_share" type="number" min="1" max="100" /></label>
         </div>
-        <div class="small muted" style="margin-top:10px">{{ t('rp.r.uses') }}</div>
+        <div class="small muted" style="margin-top:10px">{{ t('rpl.r.uses') }}</div>
         <div class="prios">
           <div v-for="p in (['realtime', 'normal', 'background'] as const)" :key="p" class="prio" :data-prio="p">
-            <div><b>{{ t('rp.r.prio.' + p) }}</b> <span class="small muted">{{ t('rp.r.prio_hint.' + p) }}</span></div>
-            <div class="small">{{ uses[p].map(u => useName(u.feature) + (u.cacheable ? `（${t('rp.r.cacheable')}）` : '')).join('、') }}</div>
+            <div><b>{{ t('rpl.r.prio.' + p) }}</b> <span class="small muted">{{ t('rpl.r.prio_hint.' + p) }}</span></div>
+            <div class="small">{{ uses[p].map(u => useName(u.feature) + (u.cacheable ? `（${t('rpl.r.cacheable')}）` : '')).join('、') }}</div>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <div class="head"><h2>{{ t('rp.r.recover') }}</h2></div>
+        <div class="head"><h2>{{ t('rpl.r.recover') }}</h2></div>
         <div class="nums">
-          <label>{{ t('rp.r.check') }}<input v-model.number="f.check_minutes" type="number" min="1" max="1440" /></label>
-          <label>{{ t('rp.r.mismatch') }}<input v-model.number="f.mismatch" type="number" min="1" max="100" /></label>
+          <label>{{ t('rpl.r.check') }}<input v-model.number="f.check_minutes" type="number" min="1" max="1440" /></label>
+          <label>{{ t('rpl.r.mismatch') }}<input v-model.number="f.mismatch" type="number" min="1" max="100" /></label>
         </div>
-        <label class="hook">{{ t('rp.r.webhook') }}
+        <label class="hook">{{ t('rpl.r.webhook') }}
           <span class="row" style="gap:8px">
-            <input v-model="f.webhook" spellcheck="false" :placeholder="view.webhook_set ? view.webhook : t('rp.r.webhook_ph')" data-testid="rp-webhook" />
-            <button v-if="view.webhook_set" class="btn small danger" :disabled="busy" @click="clearHook">{{ t('rp.r.webhook_clear') }}</button>
+            <input v-model="f.webhook" spellcheck="false" :placeholder="view.webhook_set ? view.webhook : t('rpl.r.webhook_ph')" data-testid="rp-webhook" />
+            <button v-if="view.webhook_set" class="btn small danger" :disabled="busy" @click="clearHook">{{ t('rpl.r.webhook_clear') }}</button>
           </span></label>
-        <div class="small muted">{{ t('rp.r.webhook_hint') }}</div>
+        <div class="small muted">{{ t('rpl.r.webhook_hint') }}</div>
       </div>
 
-      <div v-if="saved" class="banner ok" data-testid="rp-route-saved">{{ t('rp.r.saved') }}</div>
-      <div class="row" style="justify-content:flex-end"><button class="btn primary" :disabled="busy" data-testid="rp-route-save" @click="save">{{ t('rp.r.save') }}</button></div>
+      <div v-if="saved" class="banner ok" data-testid="rp-route-saved">{{ t('rpl.r.saved') }}</div>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" :disabled="busy" data-testid="rp-route-save" @click="save">{{ t('rpl.r.save') }}</button></div>
 
       <div class="card flush">
-        <div class="head"><h2>{{ t('rp.r.matrix') }}</h2><span class="small muted">{{ t('rp.r.matrix_hint') }}</span></div>
+        <div class="head"><h2>{{ t('rpl.r.matrix') }}</h2><span class="small muted">{{ t('rpl.r.matrix_hint') }}</span></div>
         <div class="scroll">
           <table class="data matrix" data-testid="rp-matrix">
-            <thead><tr><th>{{ t('rp.r.m.model') }}</th><th v-for="r in relays" :key="r.id" class="c">{{ r.name }}<div class="small muted">{{ t('rp.tier.' + r.tier) }}</div></th>
-              <th>{{ t('rp.r.m.lines') }}</th><th>{{ t('rp.r.m.uses') }}</th></tr></thead>
+            <thead><tr><th>{{ t('rpl.r.m.model') }}</th><th v-for="r in relays" :key="r.id" class="c">{{ r.name }}<div class="small muted">{{ t('rpl.tier.' + r.tier) }}</div></th>
+              <th>{{ t('rpl.r.m.lines') }}</th><th>{{ t('rpl.r.m.uses') }}</th></tr></thead>
             <tbody>
               <tr v-for="m in view.models.items" :key="m.model" :class="level(m)" :data-model="m.model">
                 <td class="mono">{{ m.model }}</td>
                 <td v-for="r in relays" :key="r.id" class="c" :data-label="r.name">{{ has(m, r.id) ? '✓' : '' }}</td>
-                <td :data-label="t('rp.r.m.lines')"><span class="tag" :class="level(m)">{{ m.lines === 0 ? t('rp.r.m.none') : level(m) === 'warn' ? t('rp.r.m.single') : t('rp.r.m.ok', { n: m.lines }) }}</span></td>
-                <td class="small" :data-label="t('rp.r.m.uses')">{{ m.features.map(featureName).join('、') }}</td>
+                <td :data-label="t('rpl.r.m.lines')"><span class="tag" :class="level(m)">{{ m.lines === 0 ? t('rpl.r.m.none') : level(m) === 'warn' ? t('rpl.r.m.single') : t('rpl.r.m.ok', { n: m.lines }) }}</span></td>
+                <td class="small" :data-label="t('rpl.r.m.uses')">{{ m.features.map(featureName).join('、') }}</td>
               </tr>
-              <tr v-if="!view.models.items.length"><td :colspan="relays.length + 3" class="muted">{{ t('rp.r.m.empty') }}</td></tr>
+              <tr v-if="!view.models.items.length"><td :colspan="relays.length + 3" class="muted">{{ t('rpl.r.m.empty') }}</td></tr>
             </tbody>
           </table>
         </div>
-        <div v-if="view.models.open.length" class="small muted foot">{{ t('rp.r.m.open', { r: view.models.open.join('、') }) }}</div>
+        <div v-if="view.models.open.length" class="small muted foot">{{ t('rpl.r.m.open', { r: view.models.open.join('、') }) }}</div>
       </div>
     </template>
   </div>

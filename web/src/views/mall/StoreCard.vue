@@ -24,7 +24,8 @@ const eta = computed(() => open.value && s.value.delivery?.eta_minutes ? t('ml.m
 const far = computed(() => s.value.distance_m != null ? distanceText(s.value.distance_m) : '')
 const picture = computed(() => s.value.logo_url || s.value.cover_url)
 const cover = computed(() => s.value.cover_url || s.value.logo_url)
-const isNew = computed(() => s.value.rating == null && !s.value.monthly_sales)
+// a store in its first weeks says so (docs/MERCHANT_SIGNUP_DESIGN.md §8.2), as does one nobody rated or bought from yet
+const isNew = computed(() => s.value.new || (s.value.rating == null && !s.value.monthly_sales))
 const nodel = computed(() => s.value.no_delivery)
 function opened() {
   if (nodel.value && s.value.pickup) { useCart(s.value.slug); cart.service = 'pickup' }
@@ -44,7 +45,7 @@ function opened() {
       <i v-if="inCart" class="n" data-testid="mall-cart-count"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2.500l2 10h10l2-7H7" /><circle cx="9.5" cy="19" r="1.2" /><circle cx="16.5" cy="19" r="1.2" /></svg>{{ inCart }}</i>
     </div>
     <div class="body">
-      <h3><span>{{ sn(s) }}</span><em v-if="isNew" class="new">{{ t('ml.new') }}</em></h3>
+      <h3><span>{{ sn(s) }}</span><em v-if="isNew" class="new" data-testid="mall-new" :data-self="s.new ? '1' : undefined">{{ t('ml.new') }}</em></h3>
       <p v-if="s.rating != null || s.monthly_sales || kinds" class="l1">
         <span v-if="s.rating != null" class="rate">★ {{ s.rating.toFixed(1) }}</span>
         <span v-if="s.monthly_sales">{{ t('ml.monthly', { n: s.monthly_sales }) }}</span>

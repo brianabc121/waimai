@@ -61,6 +61,9 @@ type App struct {
 	// SiteDomain is the domain of the stores' own pages when the App is not
 	// built from a configuration (tests); see siteDomain().
 	SiteDomain string
+	// CaptchaVerify checks the sign-up's human check; nil asks Cloudflare
+	// Turnstile (tests put their own).
+	CaptchaVerify CaptchaVerifier
 	// LookupCNAME looks up a merchant's domain; nil uses the system resolver.
 	LookupCNAME func(ctx context.Context, host string) (string, error)
 	// MapsOff is set when the platform has no map key. Customers cannot pin

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Reviews and reports on the customer's store page. A review belongs to one
@@ -287,9 +289,14 @@ func (a *App) ReportStore(ctx context.Context, slug string, in ReportInput) erro
 	if in.Reason == "other" && in.Detail == "" {
 		return ErrValidation("describe the problem")
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO store_reports (branch_id, reason, detail, contact) VALUES ($1,$2,$3,$4)`,
-		b.ID, in.Reason, in.Detail, in.Contact)
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO store_reports (branch_id, reason, detail, contact) VALUES ($1,$2,$3,$4)`,
+			b.ID, in.Reason, in.Detail, in.Contact); err != nil {
+			return err
+		}
+		// enough reports take a new store off the mall (docs/MERCHANT_SIGNUP_DESIGN.md §8.4)
+		return afterStoreReport(ctx, tx, b.ID)
+	})
 }
 
 type StoreReport struct {

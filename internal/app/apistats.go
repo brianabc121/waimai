@@ -298,6 +298,8 @@ type Overview struct {
 	StoresTotal int        `json:"stores_total"`
 	Hour        []APIPoint `json:"hour"` // the last 60 minutes, one point a minute
 	Errors      []APIError `json:"errors"`
+	// Opening is the self-service sign-up (docs/MERCHANT_SIGNUP_DESIGN.md §9.3).
+	Opening OpeningCounts `json:"opening"`
 }
 
 func worse(a, b string) string {
@@ -409,6 +411,10 @@ func (a *App) AdminOverview(ctx context.Context) (*Overview, error) {
 		return nil, err
 	}
 	out.Errors = errs.Items
+
+	if out.Opening, err = openingCounts(ctx, a.DB); err != nil {
+		return nil, err
+	}
 
 	// business
 	rows, err := a.DB.Query(ctx, `SELECT b.timezone, b.open_time, b.close_time, b.paused OR m.status <> 'active',
