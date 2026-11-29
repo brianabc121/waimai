@@ -30,9 +30,11 @@ export interface AssistSettings {
   promote: boolean
   // what it learns waits for the owner to adopt it (§7.4, off by default)
   learn_review: boolean
+  // it remembers what customers say of themselves (§6, on by default)
+  remember: boolean
 }
 export interface AssistFAQ { id: number; question: string; answer: string; sort: number }
-export interface AssistPlatform { on: boolean; chat: boolean; max_turns: number; daily_cases: number }
+export interface AssistPlatform { on: boolean; chat: boolean; max_turns: number; daily_cases: number; memory?: boolean }
 export interface AssistTryLine { from: 'customer' | 'assistant'; text: string }
 export interface AssistTryOut {
   reply: string; choices: { t: string; a?: string }[]; picker: boolean; stage: string; intent: string; urgent: boolean
@@ -57,7 +59,8 @@ export const saveStoreAssistant = (bid: number, s: AssistSettings) => put<Assist
 export const saveStoreFAQ = (bid: number, f: Partial<AssistFAQ>) =>
   f.id ? put<AssistFAQ>(`${sb(bid)}/assistant/faqs/${f.id}`, f) : post<AssistFAQ>(`${sb(bid)}/assistant/faqs`, f)
 export const deleteStoreFAQ = (bid: number, id: number) => del(`${sb(bid)}/assistant/faqs/${id}`)
-export const storeAssistTry = (bid: number, messages: AssistTryLine[], lang = '') => post<AssistTryOut>(`${sb(bid)}/assistant/try`, { messages, lang })
+export const storeAssistTry = (bid: number, messages: AssistTryLine[], lang = '', customerId = 0) =>
+  post<AssistTryOut>(`${sb(bid)}/assistant/try`, { messages, lang, ...(customerId ? { customer_id: customerId } : {}) })
 export const storeAssistStats = (bid: number) => get<AssistStats>(`${sb(bid)}/assistant/stats`)
 export const storeChatCases = (bid: number, customerId: number) => get<{ cases: AssistCase[] }>(`${sb(bid)}/chats/${customerId}/cases`)
 export const storeAssistAct = (bid: number, id: number, d: AssistDo, rating = '', note = '') => post<AssistCase>(`${sb(bid)}/assist-cases/${id}`, { do: d, rating, note })
@@ -71,6 +74,32 @@ export function sourceLine(s: KBSource): string {
   const day = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   return s.taught_by ? t('kb.src_line', { who: s.taught_by, day }) : t('kb.src_line_anon', { day })
 }
+
+// ---- what it remembers of the customers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6) ----
+// diet, allergy, habit, note: what the customer said of themselves; episode:
+// one line on an inquiry; summary: older inquiries folded together
+export type MemoryKind = 'diet' | 'allergy' | 'habit' | 'note' | 'episode' | 'summary'
+export interface MemorySrc { id: number; client_msg_id: string; text: string; at: string }
+export interface AssistMemory {
+  id: number; kind: MemoryKind; text: string; status: 'active' | 'replaced'
+  brand_id: number; brand?: string; branch_id: number; store?: string; case_id: number; said_at: string; created_at: string
+  src: MemorySrc[] // the customer's own words it comes from
+}
+export interface MemoryPerson { customer_id: number; name: string; phone: string; items: number; last_msg_at: string }
+export interface MyMemoryStore { branch_id: number; store: string; items: AssistMemory[] }
+export const isFact = (m: AssistMemory) => m.kind !== 'episode' && m.kind !== 'summary'
+// the card's line: what the customer said of themselves, allergies first, three at most
+export const topFacts = (list: AssistMemory[], n = 3) =>
+  list.filter(m => isFact(m) && m.status === 'active').sort((a, b) => Number(b.kind === 'allergy') - Number(a.kind === 'allergy') || b.said_at.localeCompare(a.said_at)).slice(0, n)
+export const memoryDay = (at: string) => { const d = new Date(at); return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+export const storeMemories = (bid: number, customerId: number) => get<{ memories: AssistMemory[]; on: boolean }>(`${sb(bid)}/chats/${customerId}/memories`)
+export const deleteStoreMemory = (bid: number, customerId: number, id = 0) => del(`${sb(bid)}/chats/${customerId}/memories${id ? '/' + id : ''}`)
+export const storeMemoryPeople = (bid: number) => get<{ people: MemoryPerson[] }>(`${sb(bid)}/assistant/memory-people`)
+export const adminSupportMemories = (party: string) => get<{ memories: AssistMemory[]; on: boolean }>(`/admin/support/${party}/memories`)
+export const adminDeleteSupportMemory = (party: string, id = 0) => del(`/admin/support/${party}/memories${id ? '/' + id : ''}`)
+export const myMemories = () => get<{ stores: MyMemoryStore[] }>('/customer/assistant-memories')
+export const forgetMyMemory = (id: number) => del(`/customer/assistant-memories/${id}`)
+export const forgetMyStore = (branchId: number) => del(`/customer/assistant-memories?branch=${branchId}`)
 
 // ---- the platform ----
 export const adminSupportAssistAct = (party: string, id: number, d: AssistDo, rating = '') => post<AssistCase>(`/admin/support/${party}/cases/${id}`, { do: d, rating })
@@ -176,4 +205,45 @@ extend({
   'ast.s.month': ['本月', 'This month'], 'ast.s.st_cases': ['接待次数', 'Requests'], 'ast.s.st_handed': ['交给店员', 'Handed to staff'],
   'ast.s.st_answered': ['助手直接答完', 'Answered by the assistant'], 'ast.s.st_good': ['店员评“总结准”', 'Summaries rated right'],
   'ast.input_desk': ['输入消息，回车发送…（你一发消息，助手就不再插话）', 'Type a message, Enter to send… (once you write, the assistant stops)'],
+})
+
+extend({
+  // what it remembers of the customers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6)
+  'ast.mem.title': ['助手记得', 'The assistant remembers'], 'ast.mem.own_words': ['顾客自己说的', 'In their own words'],
+  'ast.mem.said_by': ['这位顾客说过', 'This customer said'],
+  'ast.mem.k.diet': ['口味', 'Taste'], 'ast.mem.k.allergy': ['过敏 · 只给店员看', 'Allergy · staff only'], 'ast.mem.k.habit': ['习惯', 'Habit'],
+  'ast.mem.k.note': ['送餐', 'Delivery'], 'ast.mem.k.episode': ['以往需求的小结', 'An earlier request'], 'ast.mem.k.summary': ['更早的需求', 'Older requests'],
+  'ast.mem.replaced': ['后来说法变了', 'Said otherwise later'],
+  'ast.mem.del_all': ['全部删除', 'Delete all'], 'ast.mem.del_all_confirm': ['删除助手记得的这位顾客的全部信息？', 'Delete everything the assistant remembers of this customer?'],
+  'ast.mem.empty': ['还没有记下什么。顾客在聊天里自己说的口味、忌口、送餐要求会记在这里。', 'Nothing yet. Tastes, things they avoid and delivery wishes the customer mentions in the chat are kept here.'],
+  'ast.mem.off': ['现在没有在记：本店或平台关了“记住顾客的偏好”。', 'Not remembering now: the store or the platform turned "remember customers\' preferences" off.'],
+  'ast.mem.src_text': ['顾客 {day} 的原话：{text}', 'Their words on {day}: {text}'],
+  'ast.mem.hint': ['助手只记顾客自己说过的、和点单有关的事，不读会员备注。它说错了，直接插话纠正就行。', 'It only keeps what the customer said of themselves about ordering, and never reads member notes. If it gets something wrong, just write to the customer.'],
+  'ch.info_open': ['顾客资料', 'Customer details'],
+  // the customer's chat
+  'ast.privacy_mem': ['部分回复由 AI 助手生成，助手会记住你在本店说过的偏好。', 'Some answers are written by an AI assistant, which remembers the preferences you shared with this store.'],
+  'ast.privacy_mem_support': ['部分回复由 AI 助手生成，助手会记住你在这里说过的偏好。', 'Some answers are written by an AI assistant, which remembers the preferences you shared here.'],
+  'ast.forgot_line': ['已删除助手记得的信息 · {time}', 'What the assistant remembered was deleted · {time}'],
+  // the store's settings
+  'ast.s.remember': ['记住顾客的偏好', 'Remember customers\' preferences'],
+  'ast.s.remember_hint': ['顾客在聊天里自己说的口味、忌口、过敏和送餐要求，助手会记下来，下次少问几句，也在客户消息页右栏给店员看。只在本店用，180 天没再提自动删除；过敏只给店员看。',
+    'Tastes, things to avoid, allergies and delivery wishes a customer mentions are kept, so the assistant asks less next time, and the staff see them beside the chat. Only this store uses them; they go after 180 days unless said again. Allergies are for the staff only.'],
+  'ast.s.remember_platform_off': ['平台暂时关了顾客记忆，打开后这里才生效。', 'The platform has turned customer memory off for now; this takes effect once it is on.'],
+  'ast.s.try_as': ['以某位顾客的身份试', 'Try as a customer'], 'ast.s.try_nobody': ['不带顾客记忆', 'No customer'],
+  'ast.s.try_person': ['{name} · {phone} · 记得 {n} 条', '{name} · {phone} · {n} remembered'],
+  'ast.s.try_as_hint': ['会带上助手记得的这位顾客的信息，方便你检查', 'Uses what the assistant remembers of them, so you can check it'],
+  // the knowledge tab's use line
+  'kb.u_people': ['记得的顾客 {n} / {max} 位', 'Customers remembered {n} / {max}'], 'kb.u_dropped': ['这 7 天因为满了删了 {n} 位', '{n} forgotten in the last 7 days as it was full'],
+  // the customer's page "我的 > 隐私 > 店铺记得的信息"
+  'memo.title': ['店铺记得的信息', 'What stores remember'],
+  'memo.explain': ['商家的智能助手会记住你在聊天里自己说过的偏好，用来少问几句、提醒店员。只在那一家店用；180 天没再提会自动删除。',
+    'A store\'s assistant remembers the preferences you mentioned in the chat, to ask less and to remind the staff. Only that store uses them; they go after 180 days unless you say them again.'],
+  'memo.not': ['不会记：你没说过的推测、付款和金额、别人的信息。', 'Never kept: guesses about you, payments and amounts, other people\'s details.'],
+  'memo.said': ['{day} 你说的', 'You said it on {day}'], 'memo.staff_only': ['只给店员看', 'Staff only'],
+  'memo.allergy_note': ['助手不会凭这条说“可以吃”', 'The assistant never says "safe to eat" from this'],
+  'memo.replaced': ['后来你说法变了，到期自动删除', 'You said otherwise later; it goes when it expires'],
+  'memo.asked': ['你问过的事', 'Something you asked'],
+  'memo.del_store': ['全部删除', 'Delete all'], 'memo.del_store_confirm': ['删除“{store}”记得的你的全部信息？', 'Delete everything "{store}" remembers of you?'],
+  'memo.empty': ['还没有店铺记得你的信息。', 'No store remembers anything of you.'], 'memo.support': ['平台客服', 'Platform support'],
+  'memo.deleted': ['已删除', 'Deleted'],
 })

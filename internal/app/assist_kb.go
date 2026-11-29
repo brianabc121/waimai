@@ -69,21 +69,27 @@ type AssistKBLimits struct {
 	CompressAt     int    `json:"compress_at"`
 	CompressTo     int    `json:"compress_to"`
 	CompressManual bool   `json:"compress_manual"`
+	// MemoryItems is what the assistant remembers of one customer at most
+	// (and one summary); MaxPeople how many customers a store remembers
+	// (cost design §8.4). The presets leave them as they are.
+	MemoryItems int `json:"memory_items"`
+	MaxPeople   int `json:"max_people"`
 }
 
 // kbPresets set the number of questions and the total; the rest stays.
 var kbPresets = map[string][2]int{"small": {100, 10000}, "normal": {200, 20000}, "large": {500, 50000}}
 
 var kbDefaultLimits = AssistKBLimits{Preset: "normal", MaxFAQs: 200, MaxTokens: 20000, MaxAnswerChars: 200, MaxRules: 30,
-	BriefTokens: 1500, MaxStyles: 5, DailyLearn: 20, CompressAt: 80, CompressTo: 60}
+	BriefTokens: 1500, MaxStyles: 5, DailyLearn: 20, CompressAt: 80, CompressTo: 60, MemoryItems: 20, MaxPeople: 500}
 
 const kbLimitCols = `preset, max_faqs, max_tokens, max_answer_chars, max_rules, brief_tokens, max_styles, daily_learn, compress_at,
-	compress_to, compress_manual`
+	compress_to, compress_manual, memory_items, max_people`
 
 // kbRow is a row of assist_kb_limits: nil is "as the platform's".
 type kbRow struct {
 	preset                                                   string
 	faqs, tokens, chars, rules, brief, styles, daily, at, to *int
+	memItems, people                                         *int
 	manual                                                   *bool
 	fullSince                                                *time.Time
 	updatedBy                                                *int64
@@ -94,8 +100,8 @@ type kbRow struct {
 func readKBRow(ctx context.Context, q Querier, branchID int64) (kbRow, error) {
 	var r kbRow
 	err := q.QueryRow(ctx, `SELECT `+kbLimitCols+`, full_since, updated_by, updated_at FROM assist_kb_limits WHERE branch_id=$1`, branchID).
-		Scan(&r.preset, &r.faqs, &r.tokens, &r.chars, &r.rules, &r.brief, &r.styles, &r.daily, &r.at, &r.to, &r.manual, &r.fullSince,
-			&r.updatedBy, &r.updatedAt)
+		Scan(&r.preset, &r.faqs, &r.tokens, &r.chars, &r.rules, &r.brief, &r.styles, &r.daily, &r.at, &r.to, &r.manual, &r.memItems, &r.people,
+			&r.fullSince, &r.updatedBy, &r.updatedAt)
 	if isNoRows(err) {
 		return r, nil
 	}
@@ -118,6 +124,8 @@ func (r kbRow) over(l AssistKBLimits) AssistKBLimits {
 	set(&l.DailyLearn, r.daily)
 	set(&l.CompressAt, r.at)
 	set(&l.CompressTo, r.to)
+	set(&l.MemoryItems, r.memItems)
+	set(&l.MaxPeople, r.people)
 	if r.manual != nil {
 		l.CompressManual = *r.manual
 	}
@@ -161,6 +169,7 @@ func (l *AssistKBLimits) check() error {
 		in(l.MaxAnswerChars, 50, 1000, "max_answer_chars"), in(l.MaxRules, 0, 500, "max_rules"),
 		in(l.BriefTokens, 300, 10000, "brief_tokens"), in(l.MaxStyles, 0, 20, "max_styles"), in(l.DailyLearn, 0, 500, "daily_learn"),
 		in(l.CompressAt, 50, 100, "compress_at"), in(l.CompressTo, 20, 95, "compress_to"),
+		in(l.MemoryItems, 0, 100, "memory_items"), in(l.MaxPeople, 0, 100000, "max_people"),
 	} {
 		if c != nil {
 			return c
@@ -187,11 +196,12 @@ func (a *App) AdminSaveKBDefaults(ctx context.Context, actor AdminActor, l Assis
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO assist_kb_limits (branch_id, `+kbLimitCols+`, updated_by, updated_at)
-				VALUES (0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
+				VALUES (0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14,$12, now())
 			ON CONFLICT (branch_id) DO UPDATE SET preset=$1, max_faqs=$2, max_tokens=$3, max_answer_chars=$4, max_rules=$5, brief_tokens=$6,
-				max_styles=$7, daily_learn=$8, compress_at=$9, compress_to=$10, compress_manual=$11, updated_by=$12, updated_at=now()`,
+				max_styles=$7, daily_learn=$8, compress_at=$9, compress_to=$10, compress_manual=$11, memory_items=$13, max_people=$14,
+				updated_by=$12, updated_at=now()`,
 			l.Preset, l.MaxFAQs, l.MaxTokens, l.MaxAnswerChars, l.MaxRules, l.BriefTokens, l.MaxStyles, l.DailyLearn, l.CompressAt, l.CompressTo,
-			l.CompressManual, actor.ID); err != nil {
+			l.CompressManual, actor.ID, l.MemoryItems, l.MaxPeople); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "assist.kb_limits", "", 0, l)
@@ -219,7 +229,7 @@ func (a *App) AdminSaveKBStore(ctx context.Context, actor AdminActor, branchID i
 		if in.Reset {
 			if _, err := tx.Exec(ctx, `UPDATE assist_kb_limits SET preset='', max_faqs=NULL, max_tokens=NULL, max_answer_chars=NULL,
 					max_rules=NULL, brief_tokens=NULL, max_styles=NULL, daily_learn=NULL, compress_at=NULL, compress_to=NULL,
-					compress_manual=NULL, updated_by=$2, updated_at=now() WHERE branch_id=$1`, branchID, actor.ID); err != nil {
+					compress_manual=NULL, memory_items=NULL, max_people=NULL, updated_by=$2, updated_at=now() WHERE branch_id=$1`, branchID, actor.ID); err != nil {
 				return err
 			}
 			return adminAudit(ctx, tx, actor, "assist.kb_limits", "branch", branchID, map[string]any{"reset": true})
@@ -243,12 +253,14 @@ func (a *App) AdminSaveKBStore(ctx context.Context, actor AdminActor, branchID i
 			manual = &l.CompressManual
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO assist_kb_limits (branch_id, `+kbLimitCols+`, updated_by, updated_at)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now())
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$14,$15,$13, now())
 			ON CONFLICT (branch_id) DO UPDATE SET preset=$2, max_faqs=$3, max_tokens=$4, max_answer_chars=$5, max_rules=$6, brief_tokens=$7,
-				max_styles=$8, daily_learn=$9, compress_at=$10, compress_to=$11, compress_manual=$12, updated_by=$13, updated_at=now()`,
+				max_styles=$8, daily_learn=$9, compress_at=$10, compress_to=$11, compress_manual=$12, memory_items=$14, max_people=$15,
+				updated_by=$13, updated_at=now()`,
 			branchID, l.Preset, own(l.MaxFAQs, d.MaxFAQs), own(l.MaxTokens, d.MaxTokens), own(l.MaxAnswerChars, d.MaxAnswerChars),
 			own(l.MaxRules, d.MaxRules), own(l.BriefTokens, d.BriefTokens), own(l.MaxStyles, d.MaxStyles), own(l.DailyLearn, d.DailyLearn),
-			own(l.CompressAt, d.CompressAt), own(l.CompressTo, d.CompressTo), manual, actor.ID); err != nil {
+			own(l.CompressAt, d.CompressAt), own(l.CompressTo, d.CompressTo), manual, actor.ID, own(l.MemoryItems, d.MemoryItems),
+			own(l.MaxPeople, d.MaxPeople)); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "assist.kb_limits", "branch", branchID, l)
@@ -276,6 +288,10 @@ type AssistKBUsage struct {
 	// Full: still over a limit after compressing, so nothing new is learnt.
 	Full      bool       `json:"full"`
 	FullSince *time.Time `json:"full_since"`
+	// People: the customers the store remembers; PeopleDropped: how many
+	// were forgotten in the last 7 days because it was full (a count only).
+	People        int `json:"people"`
+	PeopleDropped int `json:"people_dropped"`
 }
 
 func kbUsage(ctx context.Context, q Querier, branchID int64) (*AssistKBUsage, error) {
@@ -286,8 +302,11 @@ func kbUsage(ctx context.Context, q Querier, branchID int64) (*AssistKBUsage, er
 	}
 	err = q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind='faq'), count(*) FILTER (WHERE kind='faq' AND origin='manual'),
 			count(*) FILTER (WHERE kind='rule'), COALESCE(sum(`+kbTokensOf(kbText)+`), 0)::int,
-			(SELECT count(*) FROM assist_styles WHERE branch_id=$1), (SELECT full_since FROM assist_kb_limits WHERE branch_id=$1)
-		FROM assist_faqs WHERE branch_id=$1 AND status IN `+kbCounted, branchID).Scan(&u.FAQs, &u.Manual, &u.Rules, &u.Tokens, &u.Styles, &u.FullSince)
+			(SELECT count(*) FROM assist_styles WHERE branch_id=$1), (SELECT full_since FROM assist_kb_limits WHERE branch_id=$1),
+			(SELECT count(*) FROM assist_memory_people WHERE scope=$1),
+			(SELECT COALESCE(sum(n), 0) FROM assist_memory_drops WHERE scope=$1 AND day > current_date - 7)::int
+		FROM assist_faqs WHERE branch_id=$1 AND status IN `+kbCounted, branchID).Scan(&u.FAQs, &u.Manual, &u.Rules, &u.Tokens, &u.Styles, &u.FullSince,
+		&u.People, &u.PeopleDropped)
 	if err != nil {
 		return nil, err
 	}
@@ -819,7 +838,7 @@ func (a *App) AdminKBLimits(ctx context.Context) (*AdminKBLimitsView, error) {
 			return nil, err
 		}
 		s.Own = r.preset != "" || r.faqs != nil || r.tokens != nil || r.chars != nil || r.rules != nil || r.brief != nil || r.styles != nil ||
-			r.daily != nil || r.at != nil || r.to != nil || r.manual != nil
+			r.daily != nil || r.at != nil || r.to != nil || r.manual != nil || r.memItems != nil || r.people != nil
 		if s.LearnedToday, err = a.learntToday(ctx, a.DB, s.BranchID); err != nil {
 			return nil, err
 		}

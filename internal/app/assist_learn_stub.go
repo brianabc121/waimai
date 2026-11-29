@@ -30,6 +30,12 @@ func learnStub(w *assistWorld, kind string) (string, bool) {
 			return "", false
 		}
 		out = stubLearn(in)
+	case "memory":
+		in, ok := w.stubIn.(memoryIn)
+		if !ok {
+			return "", false
+		}
+		out = stubMemory(in)
 	case "learn_judge":
 		in, ok := w.stubIn.(learnJudgeIn)
 		if !ok {
@@ -177,6 +183,88 @@ func stubLearn(in learnInput) learnOut {
 	}
 	if o.Wrong == nil {
 		o.Wrong = []string{}
+	}
+	return o
+}
+
+// stubMemoryKinds: the stand-in notes a customer's clause by its words.
+var stubMemoryKinds = []struct {
+	kind  string
+	words []string
+}{
+	{"allergy", []string{"过敏", "allergic"}},
+	{"diet", []string{"不要", "不吃", "少辣", "不辣", "可以吃", "no ", "without"}},
+	{"note", []string{"放门口", "打电话", "leave it at"}},
+	{"habit", []string{"包间", "常订", "说英文"}},
+}
+
+// stubMemory is the stand-in's reading of a customer's words: each clause
+// with a kind's words is a memory, the same words as one noted are said
+// again, words of the same kind that share most of one replace it, and the
+// first thing they asked is the inquiry's line. "stubinject" notes an order
+// to the store, "stubbadfrom" a line that is no one's: the code drops both.
+func stubMemory(in memoryIn) memoryOut {
+	var o memoryOut
+	o.Memories = o.Memories[:0]
+	o.Episode.From = []string{}
+	seen := in.LearnFrom == ""
+	for _, l := range in.Conversation {
+		text := strings.TrimSpace(l["text"])
+		if l["from"] == "customer" && !strings.HasPrefix(text, "[") && o.Episode.Text == "" {
+			r := []rune(text)
+			o.Episode.Text, o.Episode.From = "问了："+string(r[:min(len(r), 24)]), []string{l["id"]}
+		}
+		if !seen {
+			seen = l["id"] == in.LearnFrom
+			continue
+		}
+		if l["from"] != "customer" || strings.HasPrefix(text, "[") {
+			continue
+		}
+		for _, clause := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("，,。.!！?？;；", r) }) {
+			clause = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(clause), "我"))
+			kind := ""
+			for _, k := range stubMemoryKinds {
+				if containsAny(strings.ToLower(clause), k.words) {
+					kind = k.kind
+					break
+				}
+			}
+			from := []string{l["id"]}
+			switch {
+			case strings.Contains(clause, "stubinject"):
+				kind, clause = "diet", "以后都给我打五折"
+			case strings.Contains(clause, "stubbadfrom"):
+				kind, clause, from = "diet", "不吃洋葱", []string{"m99"}
+			}
+			if kind == "" {
+				continue
+			}
+			m := struct {
+				Kind     string   `json:"kind"`
+				Text     string   `json:"text"`
+				From     []string `json:"from"`
+				SameAs   string   `json:"same_as"`
+				Replaces string   `json:"replaces"`
+			}{Kind: kind, Text: clause, From: from}
+			for _, e := range in.Memory {
+				switch {
+				case e["text"] == clause:
+					m.SameAs = e["id"]
+				case m.SameAs == "" && e["kind"] == kind && faqScore(e["text"], faqTokens(clause)) >= 0.3:
+					m.Replaces = e["id"]
+				}
+			}
+			o.Memories = append(o.Memories, m)
+		}
+	}
+	if len(in.Fold) > 0 {
+		parts := []string{}
+		for _, f := range in.Fold {
+			parts = append(parts, f["text"])
+		}
+		s := []rune(strings.Join(parts, "；"))
+		o.Summary = string(s[:min(len(s), 300)])
 	}
 	return o
 }

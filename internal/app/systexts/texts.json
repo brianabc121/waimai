@@ -670,5 +670,61 @@
   "ja": "はい、サポートへ",
   "my": "ဟုတ်ကဲ့၊ အကူအညီဌာနထံ ပို့ပါ",
   "km": "បាទ/ចាស បញ្ជូនទៅផ្នែកជំនួយ"
+ },
+ "sys.ast.forgot": {
+  "zh": "好的，已经删掉本店记得的你的信息。",
+  "en": "Done. I've deleted what this store remembered about you.",
+  "zh-Hant": "好的，已經刪掉本店記得的你的資訊。",
+  "th": "เรียบร้อย ลบข้อมูลที่ร้านนี้จำเกี่ยวกับคุณแล้ว",
+  "vi": "Xong. Tôi đã xoá những gì cửa hàng này ghi nhớ về bạn.",
+  "fr": "C’est fait : j’ai supprimé ce que ce commerce avait retenu de vous.",
+  "ar": "تم. حذفتُ ما كان هذا المتجر يتذكره عنك.",
+  "es": "Hecho. He borrado lo que esta tienda recordaba de ti.",
+  "ru": "Готово. Я удалил то, что этот магазин помнил о вас.",
+  "ja": "承知しました。この店舗が覚えていたあなたの情報を削除しました。",
+  "my": "ပြီးပါပြီ။ ဒီဆိုင်က သင့်အကြောင်း မှတ်ထားတာတွေကို ဖျက်လိုက်ပါပြီ။",
+  "km": "រួចរាល់ ខ្ញុំបានលុបអ្វីដែលហាងនេះចងចាំអំពីអ្នកហើយ។"
+ },
+ "sys.ast.forgot_support": {
+  "zh": "好的，已经删掉平台客服记得的你的信息。",
+  "en": "Done. I've deleted what platform support remembered about you.",
+  "zh-Hant": "好的，已經刪掉平台客服記得的你的資訊。",
+  "th": "เรียบร้อย ลบข้อมูลที่ฝ่ายบริการของแพลตฟอร์มจำเกี่ยวกับคุณแล้ว",
+  "vi": "Xong. Tôi đã xoá những gì bộ phận hỗ trợ ghi nhớ về bạn.",
+  "fr": "C’est fait : j’ai supprimé ce que le support avait retenu de vous.",
+  "ar": "تم. حذفتُ ما كان دعم المنصة يتذكره عنك.",
+  "es": "Hecho. He borrado lo que el soporte recordaba de ti.",
+  "ru": "Готово. Я удалил то, что поддержка помнила о вас.",
+  "ja": "承知しました。サポートが覚えていたあなたの情報を削除しました。",
+  "my": "ပြီးပါပြီ။ ပလက်ဖောင်း ဝန်ဆောင်မှုက သင့်အကြောင်း မှတ်ထားတာတွေကို ဖျက်လိုက်ပါပြီ။",
+  "km": "រួចរាល់ ខ្ញុំបានលុបអ្វីដែលផ្នែកជំនួយចងចាំអំពីអ្នកហើយ។"
+ },
+ "sys.ast.still_on_it": {
+  "zh": "你上次的问题店员正在处理，有消息会在这里回复你。",
+  "en": "The staff are working on your earlier question and will answer you here.",
+  "zh-Hant": "你上次的問題店員正在處理，有消息會在這裡回覆你。",
+  "th": "พนักงานกำลังดูเรื่องที่คุณถามไว้ก่อนหน้า และจะตอบคุณที่นี่",
+  "vi": "Nhân viên đang xử lý câu hỏi trước của bạn và sẽ trả lời bạn tại đây.",
+  "fr": "Le personnel s’occupe de votre question précédente et vous répondra ici.",
+  "ar": "يعمل الموظفون على سؤالك السابق وسيردّون عليك هنا.",
+  "es": "El personal está atendiendo tu pregunta anterior y te responderá aquí.",
+  "ru": "Сотрудники уже занимаются вашим прошлым вопросом и ответят здесь.",
+  "ja": "前回のご質問はスタッフが対応中です。こちらでお返事します。",
+  "my": "သင့်ရဲ့ အရင်မေးခွန်းကို ဝန်ထမ်းက ကိုင်တွယ်နေပါတယ်။ ဒီနေရာမှာ ပြန်ဖြေပေးပါမယ်။",
+  "km": "បុគ្គលិកកំពុងដោះស្រាយសំណួរមុនរបស់អ្នក ហើយនឹងឆ្លើយតបអ្នកនៅទីនេះ។"
+ },
+ "sys.ast.still_on_it_support": {
+  "zh": "你上次的问题平台客服正在处理，有消息会在这里回复你。",
+  "en": "Platform support is working on your earlier question and will answer you here.",
+  "zh-Hant": "你上次的問題平台客服正在處理，有消息會在這裡回覆你。",
+  "th": "ฝ่ายบริการของแพลตฟอร์มกำลังดูเรื่องที่คุณถามไว้ก่อนหน้า และจะตอบคุณที่นี่",
+  "vi": "Bộ phận hỗ trợ đang xử lý câu hỏi trước của bạn và sẽ trả lời bạn tại đây.",
+  "fr": "Le support s’occupe de votre question précédente et vous répondra ici.",
+  "ar": "يعمل دعم المنصة على سؤالك السابق وسيردّ عليك هنا.",
+  "es": "El soporte está atendiendo tu pregunta anterior y te responderá aquí.",
+  "ru": "Поддержка уже занимается вашим прошлым вопросом и ответит здесь.",
+  "ja": "前回のご質問はサポートが対応中です。こちらでお返事します。",
+  "my": "သင့်ရဲ့ အရင်မေးခွန်းကို ပလက်ဖောင်း ဝန်ဆောင်မှုက ကိုင်တွယ်နေပါတယ်။ ဒီနေရာမှာ ပြန်ဖြေပေးပါမယ်။",
+  "km": "ផ្នែកជំនួយកំពុងដោះស្រាយសំណួរមុនរបស់អ្នក ហើយនឹងឆ្លើយតបអ្នកនៅទីនេះ។"
  }
 }

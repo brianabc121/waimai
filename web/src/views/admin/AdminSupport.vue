@@ -8,7 +8,8 @@ import { session } from '../../session'
 import { adminSupport, adminSupportChat, adminSupportRead, adminSupportResolve, connect, day, describeChat, listen, type SupportDetail, type SupportRow } from '../../chat'
 import ChatPane from '../chat/ChatPane.vue'
 import AssistCard from '../chat/AssistCard.vue'
-import { adminSupportAssistAct, assistTag, type AssistDo } from '../../assist'
+import { adminDeleteSupportMemory, adminSupportAssistAct, adminSupportMemories, assistTag, isFact, memoryDay, topFacts,
+  type AssistDo, type AssistMemory } from '../../assist'
 import { supportIntent, supportThreadRef } from './assistAdmin'
 import Pager from './Pager.vue'
 import { fmtDate, fmtDateTime } from './util'
@@ -64,6 +65,25 @@ const pane = ref<InstanceType<typeof ChatPane> | null>(null), drafting = ref(fal
 const actCase = (id: number, d: AssistDo, rating = '') => adminSupportAssistAct(detail.value!.party, id, d, rating)
 const talking = computed(() => detail.value?.cases?.[0]?.status === 'active' || detail.value?.cases?.[0]?.status === 'confirming')
 async function showSource(id: string) { if (!(await pane.value?.highlight(id))) error.value = t('ast.no_src') }
+// what the support assistant remembers of a customer (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.2)
+const memories = ref<AssistMemory[]>([]), memOn = ref(true)
+async function loadMemories() {
+  const p = party.value
+  if (!p.startsWith('c_')) { memories.value = []; return }
+  const r = await adminSupportMemories(p).catch(() => null)
+  if (r && party.value === p) { memories.value = r.memories ?? []; memOn.value = r.on }
+}
+watch(() => party.value + '|' + (detail.value?.cases ?? []).map(c => c.id + c.status).join(), () => void loadMemories(), { immediate: true })
+const memList = computed(() => [...memories.value.filter(isFact), ...memories.value.filter(m => !isFact(m))])
+async function forgetMemory(m?: AssistMemory) {
+  const p = party.value
+  if (!p || (!m && !confirm(t('aa.mem_del_all_confirm')))) return
+  try { await adminDeleteSupportMemory(p, m?.id ?? 0); await loadMemories() } catch (e) { error.value = (e as Error).message }
+}
+async function showMemory(m: AssistMemory) {
+  const src = m.src[0]
+  if (src && !(src.client_msg_id && await pane.value?.highlight(src.client_msg_id))) error.value = t('ast.mem.src_text', { day: memoryDay(src.at), text: src.text })
+}
 // the token usage page links a call here by the conversation and the message (§9.3)
 async function fromUsage() {
   const thread = Number(route.query.thread), msg = Number(route.query.msg) || 0
@@ -185,8 +205,8 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
           <span v-if="detail.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
-        <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order
-          @fill="text => pane?.put(text)" @highlight="showSource" @changed="activity" />
+        <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"
+          @fill="text => pane?.put(text)" @highlight="showSource" @changed="activity" @memory="showMemory" />
         <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at"
           :blocked="blocked" desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
           :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
@@ -210,6 +230,17 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
       </template>
       <template v-else>
         <div v-if="detail.muted" class="small bad">{{ t('as.muted') }}</div>
+        <div class="asp-mem-h"><h4>{{ t('aa.mem_title') }} <small>{{ t('aa.mem_own') }}</small></h4>
+          <button v-if="memories.length" type="button" class="btn link small" data-testid="as-memory-del-all" @click="forgetMemory()">{{ t('aa.mem_del_all') }}</button></div>
+        <div v-if="!memOn" class="small muted">{{ t('aa.mem_off') }}</div>
+        <div v-if="!memories.length" class="small muted" data-testid="as-memory-empty">{{ t('aa.mem_empty') }}</div>
+        <div v-for="m in memList" :key="m.id" class="asp-mem" :class="{ al: m.kind === 'allergy', old: m.status === 'replaced' }" data-testid="as-memory" :data-kind="m.kind">
+          <span>{{ m.text }}<small>{{ isFact(m) ? memoryDay(m.said_at) + ' · ' : '' }}{{ m.status === 'replaced' ? t('ast.mem.replaced') : t('ast.mem.k.' + m.kind) }}</small></span>
+          <span class="asp-mem-acts">
+            <button v-if="m.src.length" type="button" class="ac-src" @click="showMemory(m)">{{ t('ast.src') }}</button>
+            <button type="button" class="btn link small" data-testid="as-memory-del" @click="forgetMemory(m)">{{ t('delete') }}</button>
+          </span>
+        </div>
       </template>
       <div class="small muted">{{ t('as.since', { d: fmtDate(detail.since) }) }}</div>
       <h4>{{ t('as.about') }}</h4>
@@ -225,6 +256,11 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
 </template>
 
 <style>
+.asp-mem-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; } .asp-mem-h small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.asp-mem { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; border-bottom: 1px solid #f0f1f3; padding: 5px 0; font-size: 13px; }
+.asp-mem > span:first-child { overflow-wrap: anywhere; } .asp-mem small { display: block; color: var(--muted); font-size: 11.5px; }
+.asp-mem.al > span:first-child { color: #b42318; font-weight: 700; } .asp-mem.old > span:first-child { color: var(--muted); }
+.asp-mem-acts { display: flex; gap: 6px; align-items: center; }
 .asp { display: grid; grid-template-columns: 360px minmax(0, 1fr) 260px; height: calc(100dvh - 52px); background: #fff; }
 .asp-list { border-inline-end: 1px solid var(--line); overflow-y: auto; min-width: 0; }
 .asp-search { padding: 12px 12px 6px; } .asp-search input { width: 100%; border: 0; background: #f1f3f5; border-radius: 10px; padding: 9px 12px; font: inherit; }

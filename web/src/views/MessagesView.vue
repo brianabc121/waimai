@@ -14,7 +14,8 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import BrandTag from './brands/BrandTag.vue'
 import AssistCard from './chat/AssistCard.vue'
-import { assistTag, intentName, storeAssistAct, storeChatCases, type AssistCase, type AssistDo } from '../assist'
+import { assistTag, deleteStoreMemory, intentName, isFact, memoryDay, storeAssistAct, storeChatCases, storeMemories, topFacts,
+  type AssistCase, type AssistDo, type AssistMemory } from '../assist'
 import type { AssistNeeds } from '../chat'
 
 const route = useRoute(), router = useRouter()
@@ -59,12 +60,37 @@ const talking = computed(() => cases.value[0]?.status === 'active' || cases.valu
 const history = computed(() => cases.value.filter((c, i) => i > 0 || c.status === 'done'))
 function openOrderId(id: number) { void router.push({ path: '/merchant/orders', query: { order: id } }) }
 
+// ---- what the assistant remembers of the customer (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.4) ----
+const memories = ref<AssistMemory[]>([]), memOn = ref(true), infoOpen = ref(false)
+async function loadMemories() {
+  const id = current.value?.customer_id ?? 0
+  if (!id) { memories.value = []; return }
+  const r = await storeMemories(bid, id).catch(() => null)
+  if (r && current.value?.customer_id === id) { memories.value = r.memories ?? []; memOn.value = r.on }
+}
+// a new request may have been written up, or one finished: what it remembers follows
+watch(() => cases.value.map(c => c.id + c.status).join(), () => void loadMemories())
+const facts = computed(() => memories.value.filter(isFact))
+const episodes = computed(() => memories.value.filter(m => !isFact(m)))
+const cardFacts = computed(() => topFacts(memories.value))
+async function forget(m?: AssistMemory) {
+  const id = current.value?.customer_id ?? 0
+  if (!id || (!m && !confirm(t('ast.mem.del_all_confirm')))) return
+  try { await deleteStoreMemory(bid, id, m?.id ?? 0); await loadMemories() } catch (e) { error.value = (e as Error).message }
+}
+// "原话": the customer's message in the chat, or its words when it is no longer there
+async function showMemory(m: AssistMemory) {
+  const src = m.src[0]
+  if (!src) return
+  if (!(src.client_msg_id && await pane.value?.highlight(src.client_msg_id))) note.value = t('ast.mem.src_text', { day: memoryDay(src.at), text: src.text })
+}
+
 async function openChat(id: number) {
-  current.value = null; error.value = ''; note.value = ''
-  if (casesFor !== id) cases.value = []
+  current.value = null; error.value = ''; note.value = ''; infoOpen.value = false
+  if (casesFor !== id) { cases.value = []; memories.value = [] }
   if (!id) return
   try { current.value = await storeChat(bid, id) } catch (e) { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message }
-  void loadCases()
+  void loadCases(); void loadMemories()
 }
 watch(selectedId, id => void openChat(id), { immediate: true })
 watch(() => route.query.f, f => { if (f === 'need') filter.need = true })
@@ -188,6 +214,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
           <button class="btn link ms-back" data-testid="chat-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="chat-with"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ name(current) }} · {{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</b>
           <span class="small muted">{{ t('ch.orders_here', { n: current.order_count }) }}</span>
+          <button type="button" class="btn link small ms-info-open" data-testid="chat-info-open" @click="infoOpen = !infoOpen">{{ t('ch.info_open') }}</button>
           <span v-if="!readOnly" class="ms-acts">
             <button class="btn link small" data-testid="chat-block" :data-on="current.blocked || null" @click="block">{{ t(current.blocked ? 'ch.unblock' : 'ch.block') }}</button>
             <button v-if="current.id" class="btn link small" data-testid="chat-report-open" @click="reporting = true">{{ t('ch.report_customer') }}</button>
@@ -195,8 +222,8 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         </header>
         <div v-if="current.blocked" class="banner warn" style="margin:10px 12px 0" data-testid="chat-blocked-note">{{ t('ch.blocked_note') }}</div>
         <div v-if="note" class="banner ok" style="margin:10px 12px 0" data-testid="chat-note">{{ note }}</div>
-        <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting" note-on-bad
-          @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" />
+        <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting" note-on-bad :remembered="cardFacts"
+          @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" @memory="showMemory" />
         <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt"
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()"
           :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
@@ -211,9 +238,24 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
       </template>
     </section>
 
-    <aside v-if="current" class="ms-info" data-testid="chat-info">
-      <h4>{{ t('ch.customer') }}</h4>
+    <div v-if="current && infoOpen" class="ms-info-mask" @click="infoOpen = false"></div>
+    <aside v-if="current" class="ms-info" :class="{ open: infoOpen }" data-testid="chat-info">
+      <div class="ms-info-top"><h4>{{ t('ch.customer') }}</h4><button type="button" class="btn link small" @click="infoOpen = false">{{ t('close') }}</button></div>
       <div>{{ name(current) }}</div><div class="small muted">{{ current.phone_masked }}</div>
+      <div class="ms-mem-h"><h4>{{ t('ast.mem.title') }} <small>{{ t('ast.mem.own_words') }}</small></h4>
+        <button v-if="memories.length && !readOnly" type="button" class="btn link small" data-testid="memory-del-all" @click="forget()">{{ t('ast.mem.del_all') }}</button></div>
+      <div v-if="!memOn" class="small muted" data-testid="memory-off">{{ t('ast.mem.off') }}</div>
+      <div v-if="!memories.length" class="small muted" data-testid="memory-empty">{{ t('ast.mem.empty') }}</div>
+      <div v-for="m in [...facts, ...episodes]" :key="m.id" class="ms-mem" :class="{ al: m.kind === 'allergy', old: m.status === 'replaced', ep: !isFact(m) }"
+        data-testid="memory-item" :data-kind="m.kind" :data-status="m.status">
+        <span><component :is="m.kind === 'allergy' ? 'b' : 'span'">{{ m.text }}</component>
+          <small>{{ isFact(m) ? memoryDay(m.said_at) + ' · ' : '' }}{{ m.status === 'replaced' ? t('ast.mem.replaced') : t('ast.mem.k.' + m.kind) }}<template v-if="m.brand && multiBrand()"> · {{ m.brand }}</template></small></span>
+        <span class="ms-mem-acts">
+          <button v-if="m.src.length" type="button" class="ac-src" data-testid="memory-src" @click="showMemory(m)">{{ t('ast.src') }}</button>
+          <button v-if="!readOnly" type="button" class="btn link small" data-testid="memory-del" @click="forget(m)">{{ t('delete') }}</button>
+        </span>
+      </div>
+      <p v-if="memories.length" class="small muted ms-mem-hint">{{ t('ast.mem.hint') }}</p>
       <template v-if="current.order">
         <h4>{{ t('ch.current_order') }}</h4>
         <div class="ms-order">
@@ -293,7 +335,22 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 .ms-info h4 { margin: 14px 0 2px; font-size: 14px; color: #2f1810; font-weight: 700; }
 .ms-order { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; }
 .ms-info .lnk { color: var(--brand); font-size: 14px; }
-@media (max-width: 1199px) { .msgs, .msgs.info { grid-template-columns: 300px minmax(0, 1fr); } .ms-info { display: none; } }
+.ms-info-top { display: flex; align-items: baseline; justify-content: space-between; } .ms-info-top button, .ms-info-open { display: none; }
+.ms-mem-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ms-mem-h small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.ms-mem { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; border-bottom: 1px solid #f1e8dc; padding: 5px 0; font-size: 13.5px; }
+.ms-mem > span:first-child { overflow-wrap: anywhere; } .ms-mem small { display: block; color: var(--muted); font-size: 12px; }
+.ms-mem.al b { color: #b42318; } .ms-mem.old > span:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: #d6c8b6; }
+.ms-mem.ep > span:first-child { color: #6b5a4c; }
+.ms-mem-acts { display: flex; gap: 6px; align-items: center; } .ms-mem-hint { margin: 4px 0 0; }
+.ms-info-mask { display: none; }
+@media (max-width: 1199px) {
+  .msgs, .msgs.info { grid-template-columns: 300px minmax(0, 1fr); } .ms-info { display: none; }
+  /* the details open over the chat ("点顾客名字打开顾客资料和助手记得的事", §8.3) */
+  .ms-info-open, .ms-info-top button { display: inline-flex; }
+  .ms-info.open { display: grid; position: fixed; z-index: 60; inset-inline-end: 0; top: 0; bottom: 0; width: min(360px, 92vw); border-radius: 0; box-shadow: -8px 0 24px rgba(47, 24, 16, .18); }
+  .ms-info-mask { display: block; position: fixed; inset: 0; z-index: 59; background: rgba(0, 0, 0, .3); border: 0; border-radius: 0; }
+}
 @media (max-width: 767px) {
   .msgs, .msgs.info { grid-template-columns: minmax(0, 1fr); }
   .msg-page { padding: 0; gap: 0; } .msg-page .ms-pagehead { padding: 12px 12px 10px; }

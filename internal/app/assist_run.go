@@ -95,6 +95,9 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	}
 	// what the code decides, whatever the model would say (§5.5)
 	switch {
+	case act == "" && forgetAsked(text):
+		// "忘掉我的信息": deleted there and then (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.2)
+		return a.assistForget(ctx, w, latest)
 	case act == "staff" || wantsStaff(text, w.settings.HandoffWords):
 		return a.assistHandOn(ctx, w, latest, handCustomer, nil)
 	case sensitiveKind(text) != "":
@@ -329,7 +332,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 		if err != nil {
 			return err
 		}
-		if !cur.talking() {
+		if !cur.talking() && !(w.sayHanded && (cur.Status == casePending || cur.Status == caseHandling)) {
 			return errAssistStale
 		}
 		var newer bool
@@ -663,7 +666,7 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 var assistCleanup = append([]string{
 	fmt.Sprintf(`DELETE FROM assist_call_logs WHERE created_at < now() - interval '%d days'`, assistLogDays),
 	fmt.Sprintf(`DELETE FROM assist_cases WHERE started_at < now() - interval '%d days' AND status IN ('answered','done')`, chatKeepDays),
-}, learnCleanup...)
+}, append(learnCleanup, memoryCleanup...)...)
 
 // confirmChoices are the two buttons under the recap (§5.4).
 func (a *App) confirmChoices(ctx context.Context, kind, lang string) []assistEntry {

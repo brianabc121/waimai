@@ -80,7 +80,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
       :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
-        <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t('ast.privacy') }}</template></div>
+        <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>
         <div v-if="!info.open_now" class="ch-tip warn" data-testid="chat-closed-note">{{ t('ch.closed_note') }}</div>
         <div v-if="info.quiet" class="ch-tip" data-testid="chat-quiet-note">{{ t('ch.quiet_on') }}</div>
       </template>

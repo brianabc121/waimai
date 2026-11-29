@@ -97,6 +97,8 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_MONTHLY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMonthlyTokens }},
 	{"ASSISTANT_MAX_TURNS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMaxTurns }},
 	{"ASSISTANT_LEARN_ON", "assistant", false, func(c *config.Config) *string { return &c.AssistantLearnOn }},
+	{"ASSISTANT_MEMORY_ON", "assistant", false, func(c *config.Config) *string { return &c.AssistantMemoryOn }},
+	{"SUPPORT_MEMORY_MAX_PEOPLE", "assistant", false, func(c *config.Config) *string { return &c.SupportMemoryMaxPeople }},
 	{"ASSISTANT_DEBUG_DAILY_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugDailyUSD }},
 	{"ASSISTANT_DEBUG_RUN_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugRunUSD }},
 	// typed on the message assistant's "models" tab
@@ -704,7 +706,7 @@ func checkSetting(key, v string) error {
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
 			return ErrValidation("RIDER_CHAT_HOURS must be a number of hours from 1 to 72")
 		}
-	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_LEARN_ON":
+	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}
@@ -715,6 +717,10 @@ func checkSetting(key, v string) error {
 	case "ASSISTANT_DAILY_CASES", "ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS":
 		if err := checkAssistLimit(key, v); err != nil {
 			return err
+		}
+	case "SUPPORT_MEMORY_MAX_PEOPLE":
+		if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 100000 {
+			return ErrValidation("SUPPORT_MEMORY_MAX_PEOPLE must be a number of customers from 0 to 100000")
 		}
 	case "ASSISTANT_DEBUG_DAILY_USD", "ASSISTANT_DEBUG_RUN_USD":
 		if f, err := strconv.ParseFloat(v, 64); err != nil || f <= 0 || f > 10000 {

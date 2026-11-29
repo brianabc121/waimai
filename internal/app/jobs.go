@@ -213,6 +213,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runAssistLearn(ctx, p)
+	case "assist_memory", "assist_waiting", "assist_forget":
+		var p assistJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		switch j.Kind {
+		case "assist_waiting":
+			return a.runAssistWaiting(ctx, p)
+		case "assist_forget":
+			return a.runAssistForget(ctx, p)
+		}
+		return a.runAssistMemory(ctx, p)
 	case "assist_kb_compress":
 		var p kbCompressJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
