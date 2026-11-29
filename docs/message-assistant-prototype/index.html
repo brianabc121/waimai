@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>消息助手 · 原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…7。店名、人名、订单、价格都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  up: '<path d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 4h6a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 20H7"/>',
+  down: '<path d="M17 13V4h3v9zM17 13l-4 8a2 2 0 0 1-3-2l1-4H5a2 2 0 0 1-2-2.3l1.3-7A2 2 0 0 1 6.3 4H17"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  warn: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+}
+const phones = (list) => `<div class="phones">${list.map(([body, cap, cls]) => `<div><div class="phone ${cls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const bar = (ttl, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${ttl}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const callIc = `<span class="ic">${ic(I.phone, 18)}</span><span class="ic">${ic(I.more, 18)}</span>`
+const pic = (label) => `<div class="pic">${ic(I.img, 26)}<span>${label}</span></div>`
+const sys = (t) => `<div class="sys">${t}</div>`
+const day = (t) => `<div class="day">${t}</div>`
+const composer = (ph = '输入消息…') => `<div class="composer"><span class="cb">${ic(I.img, 18)}</span><span class="input">${ph}</span><span class="cb">${ic(I.plus, 18)}</span></div>`
+const notice = (t = '平台可以查看聊天内容。部分回复由 AI 助手生成。') => `<div class="notice">${t}</div>`
+
+// 顾客端
+const me = (html, cls = '') => `<div class="msg me"><div class="bub ${cls}">${html}</div></div>`
+const bot = (html, extra = '', name = '一品湘 · 智能助手', tag = 'AI 助手') => `<div class="msg bot"><span class="ava sm st">湘<i>AI</i></span><div><div class="who">${name} <span class="aitag">${tag}</span></div><div class="bub">${html}</div>${extra}</div></div>`
+const staff = (html, name = '一品湘') => `<div class="msg"><span class="ava sm st">湘</span><div><div class="who">${name}</div><div class="bub">${html}</div></div></div>`
+const choices = (arr, on = -1) => `<div class="choices">${arr.map((x, i) => `<span class="chip ${i === on ? 'on' : ''}">${x}</span>`).join('')}</div>`
+const opick = (rows) => `<div class="opick">${rows.map(r => `<div class="orow"><div class="grow"><b>${r[0]}</b> <span class="tiny muted">${r[1]}</span><div class="tiny muted">${r[2]}</div></div><span class="tag ${r[4]}">${r[3]}</span></div>`).join('')}</div>`
+const aistrip = (txt, btn = '找店员', cls = '') => `<div class="strip ai ${cls}"><span class="aidot"></span><span class="grow">${txt}</span>${btn ? `<span class="sbtn">${btn}</span>` : ''}</div>`
+const typing = (t = '智能助手正在输入…') => `<div class="msg bot"><span class="ava sm st">湘<i>AI</i></span><div class="bub typing"><i></i><i></i><i></i></div></div><div class="typing-l">${t}</div>`
+const oc2 = (no, st, cls, items) => `<div class="oc2"><div class="row between"><b>订单 ${no}</b><span class="tag ${cls}">${st}</span></div><span class="tiny muted">${items}</span></div>`
+const ORDERS = [['Hippo-27', '今天 12:31', '剁椒鱼头、卤蛋、米饭 × 2', '已送达', 'ok'], ['Hippo-19', '11-26 18:05', '小炒黄牛肉、米饭', '已完成', 'off'], ['Hippo-12', '11-20 12:10', '农家小炒肉、米饭', '已完成', 'off']]
+
+const S = {}
+
+// 1 顾客：接待、收集、确认、交接
+S[1] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–22:00', callIc)}${aistrip('智能助手接待中，需求整理好会交给店员')}
+  <div class="chat">${day('今天 13:20')}
+    ${me('你好，我刚才的外卖少了一个卤蛋')}
+    ${bot('你好，我是一品湘的智能助手（AI），先帮你把需求记下来，店员会接着处理。<br>是下面哪一张订单？', opick(ORDERS))}
+  </div>${notice()}${composer()}`, '<b>① 助手接待</b>：顾客停顿 3 秒后回复。第一句说明自己是 AI，列出顾客在本店最近的订单让他点。顶部一直有“找店员”。'],
+  [`${bar('一品湘', '营业中 · 10:00–22:00', callIc)}${aistrip('智能助手接待中，需求整理好会交给店员')}
+  <div class="chat end">
+    ${me(oc2('Hippo-27', '已送达', 'ok', '剁椒鱼头 × 1、卤蛋 × 1、米饭 × 2'), 'media')}
+    ${bot('收到。少的是<b>卤蛋 × 1</b>，对吗？<br>方便拍一张收到的商品照片吗？')}
+    ${me(pic('收到的外卖'), 'media')}
+    ${me('对，就少了卤蛋，其他都到了')}
+    ${bot('好的。你希望怎么处理？', choices(['补送', '退这件商品的钱', '下次到店补上', '其他']))}
+    ${me('退这件商品的钱')}
+    ${typing()}
+  </div>${composer()}`, '<b>② 问清楚</b>：一次只问一两句，能给按钮就给按钮；售后时请顾客拍照。顾客连发几条，助手合起来回一次。'],
+  [`${bar('一品湘', '营业中 · 10:00–22:00', callIc)}${aistrip('已交给店员，店员会在这里回复你', '', 'done')}
+  <div class="chat">
+    ${bot('我整理一下：<ul class="recap"><li>订单 Hippo-27</li><li>少了卤蛋 × 1（附照片 1 张）</li><li>你希望退这件商品的钱</li></ul>对吗？', choices(['对，交给店员', '我要补充'], 0))}
+    ${me('对，交给店员')}
+    ${bot('已交给店员处理，店员会在这里回复你。<b>退款金额以店员确认为准。</b>')}
+    ${sys('已交给店员 · 13:23')}
+    ${staff('您好，抱歉少送了卤蛋，已经给您退了这件商品的钱，请查收。')}
+  </div>${composer()}`, '<b>③ 复述确认、交给店员</b>：顾客点“对”才交接。助手不答应退款，只说“以店员确认为准”。之后是店员本人回复，不带 AI 标签。'],
+])
+
+// 2 顾客：直接回答、打烊时英文预订、过敏紧急
+S[2] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–22:00', callIc)}${aistrip('智能助手接待中，需求整理好会交给店员')}
+  <div class="chat">${day('今天 12:05')}
+    ${me('有不辣的鱼吗？小孩吃')}
+    ${bot(`你好，我是一品湘的智能助手（AI）。有的，这两款不辣：
+      <div class="items"><div class="it"><span class="thumb"></span><div class="grow"><b>清蒸鲈鱼</b><div class="tiny muted">不辣 · 有货</div></div><b class="num">₱680</b></div>
+      <div class="it"><span class="thumb" style="background:linear-gradient(135deg,#e8a15a,#c2412d)"></span><div class="grow"><b>番茄鱼片</b><div class="tiny muted">不辣 · 有货</div></div><b class="num">₱560</b></div></div>
+      <span class="tiny muted">价格以下单页为准。</span>`)}
+    ${me('辣度可以调吗？')}
+    ${bot('可以，下单时在备注写“不辣”“微辣”或“特辣”就行。还有别的想问吗？', choices(['没有了，谢谢', '找店员']))}
+  </div>${composer()}`, '<b>④ 能查到的直接答</b>：商品从这个品牌的商品目录里查，只读标价并说明“以下单页为准”；辣度来自商家写的店铺问答。这次不需要店员处理。'],
+  [`${bar('Yi Pin Xiang', 'Closed · opens 10:00 tomorrow', callIc)}${aistrip('AI assistant is noting your request for the staff', 'Talk to staff')}
+  <div class="chat end">${day('Today 22:41')}
+    ${me('Hi, can you cater lunch for 30 people next Saturday?')}
+    ${bot('Hi, I\'m Yi Pin Xiang\'s AI assistant. We\'re closed now. I\'ll note this and our staff will reply after 10:00 tomorrow.<br>Delivery or dine-in, and what time?', '', 'Yi Pin Xiang · Assistant', 'AI')}
+    ${me('Delivery, around 12 noon, to our office in BGC')}
+    ${bot('Got it. Budget per person, and any dietary needs?', '', 'Yi Pin Xiang · Assistant', 'AI')}
+    ${me('About ₱400 each. 3 vegetarians, no pork please')}
+    ${bot('Here is what I noted:<ul class="recap"><li>Sat, Dec 5, around 12:00</li><li>Delivery to your office in BGC</li><li>30 people, about ₱400 each</li><li>3 vegetarian, no pork</li></ul>Is that right?', choices(['Yes, send to staff', 'Add more'], 0), 'Yi Pin Xiang · Assistant', 'AI')}
+  </div>${composer('Type a message…')}`, '<b>⑤ 打烊时、英文、预订大单</b>：照样接待（不再发打烊自动回复），用顾客的语言问清日期、方式、人数、预算、忌口，并说清店员什么时候回复。'],
+  [`${bar('一品湘', '营业中 · 10:00–22:00', callIc)}${aistrip('已紧急交给店员，店员会尽快联系你', '', 'hot')}
+  <div class="chat">${day('今天 13:40')}
+    ${me('我孩子吃完嘴巴肿了，里面是不是有花生？')}
+    ${bot('如果孩子呼吸困难或者肿得厉害，请马上打当地急救电话 <b>911</b>。<br>我已经把情况紧急转给店员，店员会尽快联系你。')}
+    ${sys('已紧急交给店员 · 13:41')}
+    ${staff('您好，我是店长。我们的酱料里有花生碎，我现在打电话给您。')}
+  </div>${composer()}`, '<b>⑥ 敏感话题立刻交接</b>：过敏、受伤、食物中毒由代码判断，回一句固定的急救提醒，标“紧急”交给店员。顾客点“找店员”也是立刻交接，不挽留。'],
+])
+
+// 商家后台公用
+const NAV = [['订单'], ['点单'], ['消息', 'g'], ['客户消息', 's', 3], ['骑手会话', 's'], ['平台消息', 's'], ['消息助手', 's', 0, '新'], ['客户管理'], ['桌台'], ['后厨'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['设置']]
+const side = (on) => `<aside class="side"><div class="shop">一品湘 · Makati<small>店主 owner5</small></div>${NAV.map(n => n[1] === 's'
+  ? `<div class="sub ${n[0] === on ? 'on' : ''}">${n[0]}${n[2] ? `<span class="cnt">${n[2]}</span>` : n[3] ? `<span class="new">${n[3]}</span>` : ''}</div>`
+  : `<div class="it">${n[0]}</div>`).join('')}</aside>`
+const dmsg = (me, who, html, cls = '') => `<div class="msg ${me ? 'me' : ''} ${cls}"><div><div class="who">${who}</div><div class="bub">${html}</div></div></div>`
+const CONVS = [
+  ['王先生 · 尾号 1630', '我孩子吃完嘴巴肿了，里面是不是有花生？', '13:41', 'urgent', '紧急 · 过敏'],
+  ['陈小姐 · 尾号 4821', '对，交给店员', '13:23', 'need', '待处理 · 售后', 1],
+  ['Mark T. · 尾号 7710', 'Yes, send to staff', '昨天 22:47', 'need', '待处理 · 预订和大单'],
+  ['李太太 · 尾号 2290', '想改一下送餐地址', '13:44', 'ai', '助手接待中'],
+  ['赵先生 · 尾号 5512', '没有了，谢谢', '12:07', 'ok', '助手已答复'],
+  ['周女士 · 尾号 3307', '好的谢谢', '11:40', 'doing', '处理中 · 小林'],
+]
+const convRow = (c) => `<div class="dconv ${c[5] ? 'on' : ''}"><span class="ava sm" style="width:36px;height:36px;background:#6a5443">${c[0][0]}</span><div class="grow"><div class="row between"><b>${c[0]}</b><span class="tiny muted num">${c[2]}</span></div><span class="last">${c[1]}</span><span class="tag ${c[3]}" style="margin-top:4px">${c[4]}</span></div></div>`
+const fieldRows = (rows) => `<div class="fl">${rows.map(r => `<span class="k">${r[0]}</span><span class="v ${r[2] === 'no' ? 'no' : ''}">${r[1]}</span>${r[2] && r[2] !== 'no' ? `<span class="src ${r[2] === 'on' ? 'on' : ''}">原话</span>` : '<span></span>'}`).join('')}</div>`
+
+// 3 商家后台：客户消息页
+S[3] = () => `<div class="desk"><div class="win">${side('客户消息')}
+<div class="clist" style="width:330px"><h1>客户消息</h1><p>消息助手先接待，需求整理好再提醒你</p><div class="search">搜索顾客、手机尾号、订单号</div>
+  <div class="filters"><span class="chip">全部</span><span class="chip">未读</span><span class="chip on">待处理需求 3</span><span class="chip">助手接待中 1</span><span class="chip">进行中订单</span></div>
+  ${CONVS.map(convRow).join('')}</div>
+<div class="cpane"><div class="chead"><span class="ava sm" style="width:34px;height:34px;background:#6a5443">陈</span><b style="font-size:15px">陈小姐 · 尾号 4821</b><span class="tag" style="background:#fde2e1;color:#a02c20">一品湘（外卖）</span><span style="margin-left:auto" class="tiny muted">店里所有人共用一个收件箱</span></div>
+  <div class="acard"><div class="ah">${ic(I.spark, 14)}顾客需求<span class="muted">13:23 由智能助手整理 · 助手回复 5 次</span><span style="margin-left:auto" class="muted">收起 ▴</span></div>
+    <h3>少送卤蛋 × 1，顾客希望退这件商品的钱</h3>
+    <div class="tags"><span class="tag need">售后 · 少送</span><span class="tag">一般</span><span class="tag">中文</span><span class="tag ok">顾客已确认</span><span class="tag off">交接原因：需求已问清</span></div>
+    ${fieldRows([['订单', 'Hippo-27 · 今天 12:31 下单 · 已送达 12:58', 'y'], ['少送的商品', '卤蛋 × 1', 'on'], ['顾客希望', '退这件商品的钱', 'y'], ['照片', '<span class="mini"></span>1 张', ''], ['联系电话', '顾客没说', 'no']])}
+    <div class="said">助手已告诉顾客：<b>退款金额以店员确认为准</b></div>
+    <div class="nextb"><span class="grow"><b>建议下一步</b>：打开订单 Hippo-27 → 退货 → 选“卤蛋 × 1”</span><span class="dbtn sm">打开订单</span></div>
+    <div class="sugg"><div class="grow"><b>建议回复（只填进输入框，不会自动发）</b>您好，抱歉少送了卤蛋，我们马上为您退这件商品的钱，退好后会在这里告诉您。</div><span class="dbtn sm">填入输入框</span></div>
+    <div class="acts"><span class="dbtn pri">我来处理</span><span class="dbtn">已处理</span><span style="margin-left:auto" class="tiny muted">总结准吗？</span><span class="dbtn sm">${ic(I.up, 13)} 准</span><span class="dbtn sm">${ic(I.down, 13)} 不准</span></div>
+  </div>
+  <div class="chat end" style="overflow:hidden">
+    ${dmsg(0, '顾客 · 13:21', oc2('Hippo-27', '已送达', 'ok', '剁椒鱼头 × 1、卤蛋 × 1、米饭 × 2'))}
+    ${dmsg(1, '智能助手 · AI · 13:21', '收到。少的是卤蛋 × 1，对吗？方便拍一张收到的商品照片吗？', 'bot')}
+    ${dmsg(0, '顾客 · 13:22', pic('收到的外卖'), 'media')}
+    ${dmsg(0, '顾客 · 13:22', '对，就少了卤蛋，其他都到了', 'hl')}
+  </div>
+  <div class="dcomp"><span class="dbtn sm">快捷回复</span><span class="in">输入消息…（你一发消息，助手就不再插话）</span><span class="dbtn pri">发送</span></div></div>
+<div class="info" style="width:240px"><h4>顾客</h4><span>陈小姐 · 尾号 4821</span><span class="small muted">会员 100245 · 在本店下过 9 单</span>
+  <h4>历史需求</h4>
+  <div class="hist"><span>11-12 · 商品咨询</span><span class="tiny muted">助手已答复</span></div>
+  <div class="hist"><span>10-30 · 改单（改地址）</span><span class="tiny muted">已处理 · 小林</span></div>
+  <h4>这位顾客的订单</h4><b>Hippo-27</b><span class="small">剁椒鱼头、卤蛋、米饭 × 2</span><span class="tag ok" style="justify-self:start">已送达 12:58</span><span class="lbtn">查看订单</span>
+  <h4>说明</h4><span class="small muted">总结里每一项都能点“原话”回到顾客说的那条消息。助手只读店铺资料、商品目录和订单状态，不能退款、改单或答应优惠。</span></div>
+</div></div>`
+
+// 4 商家手机
+S[4] = () => phones([
+  [`<div class="bar"><div class="ttl">客户消息<small>消息助手先接待，整理好再提醒你</small></div></div>
+  <div class="toast">${ic(I.bell, 18)}<span class="grow"><b>新的顾客需求：售后</b><br><span style="opacity:.8;font-size:12.5px">陈小姐 · 少送卤蛋 × 1</span></span><span class="sbtn">查看</span></div>
+  <div class="filters" style="padding:10px 12px;background:#fff;border-bottom:1px solid #e5e7eb;margin-top:8px"><span class="chip">全部</span><span class="chip on">待处理需求 3</span><span class="chip">助手接待中 1</span></div>
+  <div style="flex:1;background:#fff;overflow:hidden">${CONVS.map(c => convRow([c[0], c[1], c[2], c[3], c[4]])).join('')}</div>`, '<b>① 列表</b>：需求整理好才响一声、弹出提示；锁屏推送只写“有一条新的顾客需求”，不带内容。紧急的排最上面。', 'mph'],
+  [`${bar('陈小姐 · 尾号 4821', '一品湘（外卖）')}
+  <div class="acard" style="margin:10px 10px 4px;padding:10px 12px"><div class="ah">${ic(I.spark, 14)}顾客需求<span class="muted">13:23</span><span style="margin-left:auto" class="muted">收起 ▴</span></div>
+    <h3 style="font-size:15px">少送卤蛋 × 1，顾客希望退这件商品的钱</h3>
+    <div class="tags"><span class="tag need">售后</span><span class="tag ok">顾客已确认</span></div>
+    ${fieldRows([['订单', 'Hippo-27 · 已送达', 'y'], ['少送', '卤蛋 × 1', 'y'], ['希望', '退这件商品的钱', 'y'], ['照片', '<span class="mini"></span>1 张', '']])}
+    <div class="nextb"><span class="grow">打开订单 → 退货 → 卤蛋 × 1</span><span class="dbtn sm">打开</span></div>
+    <div class="acts"><span class="dbtn pri">我来处理</span><span class="dbtn">填入建议回复</span><span class="dbtn">已处理</span></div></div>
+  <div class="chat">${dmsg(1, '智能助手 · AI · 13:23', '已交给店员处理，店员会在这里回复你。退款金额以店员确认为准。', 'bot')}${sys('已交给店员 · 13:23')}</div>
+  <div class="dcomp"><span class="in">输入消息…</span><span class="dbtn pri">发送</span></div>`, '<b>② 需求卡片</b>：手机上默认展开最要紧的几项，可以收起成一行。“填入建议回复”只填进输入框，输入框里已经有字时不覆盖。', 'mph'],
+  [`${bar('李太太 · 尾号 2290', '一品湘（外卖）')}
+  <div class="chat">${day('今天 13:44')}
+    ${dmsg(0, '顾客 · 13:44', '想改一下送餐地址')}
+    ${dmsg(1, '智能助手 · AI · 13:44', '你好，我是一品湘的智能助手（AI）。是哪一张订单？要改成什么地址？', 'bot')}
+    ${dmsg(0, '顾客 · 13:45', oc2('Hippo-31', '备餐中', 'warn', '小炒黄牛肉 × 1、米饭 × 1'))}
+    ${dmsg(1, '小林 · 13:45', '您好，我是小林，地址要改到哪里？')}
+    ${sys('小林接手了，智能助手已停止')}
+    <div style="align-self:center"><span class="dbtn sm">让助手继续问</span></div>
+    ${dmsg(0, '顾客 · 13:46', '改到 Legazpi St. 90，谢谢')}
+  </div>
+  <div class="dcomp"><span class="in">输入消息…</span><span class="dbtn pri">发送</span></div>`, '<b>③ 店员插话，助手马上停</b>：助手接待中店员随时可以点进去回复；忙的时候可以点“让助手继续问”交还给助手。', 'mph'],
+])
+
+// 5 商家：消息助手设置
+S[5] = () => `<div class="desk"><div class="win">${side('消息助手')}
+<div class="main"><h1>消息助手</h1><p>顾客发来消息时，智能助手先接待、问清需求，整理好再交给你。助手只读店铺资料、商品目录和订单状态，不会答应退款、优惠或改单。</p>
+<div class="cols"><div class="colL">
+  <div class="ox"><h4><span class="tg"></span>开启消息助手<span class="muted">平台已开通 · 本店每天最多接待 50 次</span></h4>
+    <div class="row" style="align-items:flex-start;gap:28px"><div><div class="small muted" style="margin-bottom:2px">接待方式</div>
+      <div class="radio"><i class="on"></i><span><b>立即接待</b><br><span class="tiny muted">顾客停顿 3 秒后回复；店员正在看这个会话时不抢答</span></span></div>
+      <div class="radio"><i></i><span>没人回复 <span class="field" style="padding:1px 8px">3 分钟 ▾</span> 后接待</span></div>
+      <div class="radio"><i></i><span>只在打烊时接待<span class="tiny muted">（代替打烊自动回复）</span></span></div></div>
+      <div class="grow"><div class="small muted" style="margin-bottom:4px">助手名字</div><div class="field">智能助手</div>
+        <div class="small muted" style="margin:8px 0 4px">第一句话</div><div class="field" style="font-size:13px">你好，我是一品湘的智能助手（AI），先帮你把需求记下来，店员会接着处理。</div>
+        <div class="tiny muted" style="margin-top:3px">“智能助手（AI）”不能删；顾客用别的语言时自动换成对应语言</div></div></div></div>
+  <div class="ox"><h4>要接待的需求类型<span class="muted">没勾的，助手只说一句“已记下”就交给店员</span></h4>
+    <div class="grid4">${['订单进度 / 催单', '售后', '改单', '商品咨询', '预订和大单', '发票和收据', '营业和配送咨询', '其他、投诉'].map(x => `<span class="ck"><i></i>${x}</span>`).join('')}</div>
+    <div class="row" style="margin-top:9px;gap:8px;flex-wrap:wrap"><span class="small muted">预订和大单还要问：</span><span class="lock cu">需不需要餐具和纸巾 ×</span><span class="lock cu">需不需要发票 ×</span><span class="dbtn sm">＋ 添加问题</span></div></div>
+  <div class="ox"><h4>店铺问答<span class="muted">12 条 · 只写中文，助手会用顾客的语言回答</span><span style="margin-left:auto" class="dbtn sm">＋ 添加问答</span></h4>
+    <div class="faq"><b>有停车位吗？</b><span>店门口有 6 个车位，晚上 7 点后免费。</span><span class="tiny muted">编辑</span></div>
+    <div class="faq"><b>辣度可以调吗？</b><span>可以，下单时备注“不辣”“微辣”或“特辣”。</span><span class="tiny muted">编辑</span></div>
+    <div class="faq"><b>有包间吗？</b><span>有 2 个包间，每间 10–12 人，要提前一天预订。</span><span class="tiny muted">编辑</span></div></div>
+  <div class="ox"><h4>一律交给店员的话题</h4><div class="row" style="gap:6px;flex-wrap:wrap"><span class="lock">${ic(I.lock, 11)} 过敏</span><span class="lock">${ic(I.lock, 11)} 食物中毒</span><span class="lock">${ic(I.lock, 11)} 受伤</span><span class="lock">${ic(I.lock, 11)} 报警、律师</span><span class="lock cu">包场 ×</span><span class="dbtn sm">＋ 添加关键词</span></div></div>
+</div>
+<div class="colR">
+  <div class="trybox"><div class="th"><span>试一试</span><span class="tiny muted" style="font-weight:400">不会发给顾客，会计入用量</span></div>
+    <div class="chat">
+      ${me('有停车位吗？')}
+      ${bot('你好，我是一品湘的智能助手（AI）。店门口有 6 个车位，晚上 7 点后免费。还有别的想问吗？')}
+      ${me('下周五想订 20 个人的午餐')}
+      ${bot('好的，帮你记下。是到店吃还是外卖？大概几点？', choices(['到店', '外卖']))}
+    </div><div class="composer"><span class="input">当顾客问一句…</span></div></div>
+  <div class="ox"><h4>本月</h4><div class="stat4"><div><b>312</b><span>接待次数</span></div><div><b>128</b><span>交给店员</span></div><div><b>171</b><span>助手直接答完</span></div><div><b>94%</b><span>店员评“总结准”</span></div></div></div>
+</div></div></div></div></div>`
+
+// 6 平台后台：平台客服
+const ANAV = [['总览'], ['商户'], ['门店'], ['商品'], ['订单'], ['顾客服务'], ['所有会话'], ['平台客服', 2], ['消息助手', 0, '新'], ['模型接入'], ['token 用量'], ['密钥设置'], ['Worker'], ['API 监控'], ['操作记录']]
+const aside = (on) => `<aside class="side adm"><div class="shop">河马点餐 · 平台后台<small>管理员 admin</small></div>${ANAV.map(n => `<div class="it ${n[0] === on ? 'on' : ''}">${n[0]}${n[1] ? `<span class="cnt">${n[1]}</span>` : n[2] ? `<span class="new">${n[2]}</span>` : ''}</div>`).join('')}</aside>`
+const SUP = [
+  ['一品湘 · Makati（商家）', '对，交给平台客服', '14:02', 'need', '待处理 · 对账和账单', 1],
+  ['陈小姐（顾客）', '商家一直不回我消息', '13:55', 'need', '待处理 · 投诉商家'],
+  ['阿强烧腊 · Cebu（商家）', '怎么给新员工开账号？', '13:58', 'ai', '助手接待中'],
+  ['Maria S.（顾客）', 'Got it, thanks!', '13:30', 'ok', '助手已答复'],
+  ['好味道 · BGC（商家）', '好的，谢谢', '11:12', 'doing', '处理中 · admin2'],
+]
+S[6] = () => `<div class="desk"><div class="win">${aside('平台客服')}
+<div class="clist" style="width:320px"><h1>平台客服</h1><p>所有管理员共用一个收件箱</p><div class="search">搜索名字、手机号、商户、消息内容</div>
+  <div class="filters"><span class="chip">全部</span><span class="chip on">待处理需求 2</span><span class="chip">助手接待中 1</span><span class="chip">顾客</span><span class="chip">商家</span></div>
+  ${SUP.map(convRow).join('')}</div>
+<div class="cpane"><div class="chead"><span class="ava sm" style="width:34px;height:34px">湘</span><b style="font-size:15px">一品湘 · Makati</b><span class="tag">商家 · 店主 owner5</span><span style="margin-left:auto" class="tiny muted">打开这家店的会话会记进操作记录</span></div>
+  <div class="acard"><div class="ah">${ic(I.spark, 14)}商家需求<span class="muted">14:02 由平台客服助手整理</span><span style="margin-left:auto" class="muted">收起 ▴</span></div>
+    <h3>11 月 27 日对账页“线上收款 · GrabFood”和 GrabFood 后台对不上</h3>
+    <div class="tags"><span class="tag need">对账和账单</span><span class="tag">一般</span><span class="tag ok">商家已确认</span><span class="tag off">交接原因：需求已问清</span></div>
+    ${fieldRows([['门店', '一品湘 · Makati', 'y'], ['日期', '2026-11-27', 'y'], ['哪一项', '对账页“线上收款 · GrabFood”', 'y'], ['商家说', '比 GrabFood 后台少 ₱1,240（商家原话，助手没有核对）', 'on'], ['截图', '<span class="mini"></span><span class="mini"></span>2 张', '']])}
+    <div class="said">助手已告诉商家：<b>账目由平台客服核对，助手不解释数字</b></div>
+    <div class="nextb"><span class="grow"><b>建议下一步</b>：打开这家店 11-27 的对账页，看 GrabFood 那一行</span><span class="dbtn sm">打开对账页</span></div>
+    <div class="acts"><span class="dbtn pri">我来处理</span><span class="dbtn">填入建议回复</span><span class="dbtn">已处理</span><span style="margin-left:auto" class="tiny muted">总结准吗？</span><span class="dbtn sm">${ic(I.up, 13)} 准</span><span class="dbtn sm">${ic(I.down, 13)} 不准</span></div>
+  </div>
+  <div class="chat end" style="overflow:hidden">
+    ${dmsg(0, '一品湘 · owner5 · 13:59', '你好，27 号的对账，GrabFood 那一行比 Grab 后台少了 1240', 'hl')}
+    ${dmsg(1, '平台客服 · 智能助手 · AI · 13:59', '你好，我是平台客服的智能助手（AI），先帮你记下来，管理员会接着核对。方便发一下两边的截图吗？', 'bot')}
+    ${dmsg(0, '一品湘 · owner5 · 14:01', pic('对账页截图 × 2'), 'media')}
+  </div>
+  <div class="dcomp"><span class="dbtn sm">快捷回复</span><span class="in">以平台客服身份回复…</span><span class="dbtn pri">发送</span></div></div>
+<div class="info" style="width:240px"><h4>商户</h4><span>一品湘（Makati、BGC 两家店）</span><span class="small muted">店主 owner5 · 入驻 2026-10-03</span><span class="lbtn">进入门店后台（只读）</span>
+  <h4>历史需求</h4><div class="hist"><span>11-20 · 后台怎么用</span><span class="tiny muted">助手已答复</span></div><div class="hist"><span>11-08 · 外卖平台对接</span><span class="tiny muted">已处理 · admin2</span></div>
+  <h4>这次咨询的用量</h4><span class="small">调用 4 次 · token 9,860</span><span class="small muted">记在商户“一品湘”名下</span><span class="lbtn">${ic(I.ext, 13)} 在 token 用量明细里查看</span></div>
+</div></div>`
+
+// 7 平台后台：消息助手
+S[7] = () => `<div class="desk"><div class="win">${aside('消息助手')}
+<div class="main"><h1>消息助手</h1><p>店铺消息助手和平台客服助手的总设置、平台问答和接待质量。模型调用走“模型接入”里配的 token 中转站。</p>
+<div class="tabs"><span>设置</span><span>平台问答</span><span class="on">接待质量</span></div>
+<div class="warnbar">${ic(I.warn, 16)}<span class="grow">今天有 2 家店到了每日上限，已退回打烊自动回复和人工：阿强烧腊 · Cebu、好味道 · BGC</span><span class="lk">调整上限</span></div>
+<div class="kpis">
+  <div class="kpi"><span>今天接待</span><b>1,284</b><small>店铺 1,212 · 平台客服 72</small></div>
+  <div class="kpi"><span>交给人</span><b>41%</b><small>其余由助手直接答完</small></div>
+  <div class="kpi"><span>顾客主动找人</span><b>4.2%</b><small>偏高说明助手哪里不行</small></div>
+  <div class="kpi"><span>店员评“总结准”</span><b>93%</b><small>评“不准” 18 次</small></div>
+  <div class="kpi"><span>第一条回复平均</span><b>5.6 秒</b><small>含 3 秒合并等待</small></div>
+  <div class="kpi"><span>今天 token</span><b>4.1M</b><small class="lk">查看用量明细 →</small></div>
+</div>
+<div class="cols" style="margin-top:12px">
+  <div class="colL">
+    <div class="ox"><h4>交给人的原因<span class="muted">今天 527 次</span></h4><div class="bars">
+      ${[['需求已问清', 62], ['店员接手', 14], ['顾客要找店员', 10], ['顾客没回复', 7], ['助手拿不准', 4], ['敏感话题', 2], ['助手不可用', 1]].map(b => `<div class="bar2"><span>${b[0]}</span><span class="tr2"><i style="width:${b[1] / 62 * 100}%"></i></span><span class="n">${b[1]}%</span></div>`).join('')}
+    </div></div>
+    <div class="ox"><h4>按商户<span class="muted">今天</span></h4><table class="tbl"><tr><th>商户</th><th class="r">接待</th><th class="r">交给人</th><th class="r">评不准</th><th class="r">token</th><th class="r">上限</th><th></th></tr>
+      <tr><td>一品湘</td><td class="r">96</td><td class="r">38%</td><td class="r">1</td><td class="r">312k</td><td class="r">50 次/店</td><td class="lk">明细 →</td></tr>
+      <tr><td>阿强烧腊</td><td class="r">50</td><td class="r">46%</td><td class="r">0</td><td class="r">171k</td><td class="r"><span class="tag warn">已到上限</span></td><td class="lk">明细 →</td></tr>
+      <tr><td>好味道</td><td class="r">50</td><td class="r">52%</td><td class="r">4</td><td class="r">205k</td><td class="r"><span class="tag warn">已到上限</span></td><td class="lk">明细 →</td></tr>
+      <tr><td>Sabor Manila</td><td class="r">31</td><td class="r">29%</td><td class="r">0</td><td class="r">98k</td><td class="r">50 次/店</td><td class="lk">明细 →</td></tr>
+    </table></div>
+  </div>
+  <div class="colR" style="width:390px">
+    <div class="ox"><h4>当前设置<span style="margin-left:auto" class="lk">去“设置”标签</span></h4><div class="kv">
+      <span class="k">店铺消息助手</span><span><span class="tg"></span> 开</span>
+      <span class="k">平台客服助手</span><span><span class="tg"></span> 开</span>
+      <span class="k">模型</span><span>claude-opus-5-5（思考强度：低）</span>
+      <span class="k">门店默认</span><span>开启 · 立即接待</span>
+      <span class="k">每店每天</span><span>50 次咨询 · 50 万 token</span>
+      <span class="k">平台每月</span><span>不限</span>
+      <span class="k">提示词版本</span><span>v3（只读，改要发版）</span></div></div>
+    <div class="ox"><h4>最近的调用<span class="muted">来自 token 用量明细</span></h4><table class="tbl"><tr><th>时间</th><th>功能</th><th>来源</th><th class="r">token</th></tr>
+      <tr><td class="num">14:02</td><td>平台客服</td><td class="lk">客服会话 #88 · 消息 #9031</td><td class="r">2,415</td></tr>
+      <tr><td class="num">13:44</td><td>店铺助手</td><td class="lk">会话 #812 · 消息 #50211</td><td class="r">1,980</td></tr>
+      <tr><td class="num">13:23</td><td>店铺助手</td><td class="lk">会话 #640 · 消息 #50177</td><td class="r">3,102</td></tr>
+    </table></div>
+  </div>
+</div></div></div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
