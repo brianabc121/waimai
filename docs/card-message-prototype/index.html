@@ -10,7 +10,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 原型：index.html?s=1…13。店名、人名、商品、价格、地址都是示意数据。
+// 原型：index.html?s=1…16。店名、人名、商品、价格、地址都是示意数据。
 const s = new URLSearchParams(location.search).get('s') || '1'
 const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
@@ -154,10 +154,10 @@ S[3] = () => phones([
     <span class="sec">发到聊天（站内）</span>
     <div class="row4"><div><i style="background:var(--red)">湘</i>发给商家<br>一品湘</div><div><i style="background:#6a5443">${ic(I.chat, 22)}</i>发给<br>平台客服</div><div></div><div></div><div></div></div>
     <span class="sec">其他 App（由手机决定）</span>
-    <div class="row4"><div><i style="background:#3d9b5b">微</i>微信</div><div><i style="background:#2e8b6f">W</i>WhatsApp</div><div><i style="background:#3aa14a">L</i>LINE</div><div><i style="background:#3b8ed0">T</i>Telegram</div><div><i style="background:#8a7b6c">${ic(I.link, 22)}</i>复制链接</div></div>
+    <div class="row4"><div><i style="background:#3d9b5b">微</i>微信</div><div><i style="background:#2e8b6f">W</i>WhatsApp</div><div><i style="background:#3aa14a">L</i>LINE</div><div><i style="background:#3b8ed0">T</i>Telegram</div><div><i style="background:#8a7b6c">${ic(I.copy, 22)}</i>复制卡片</div></div>
     <div class="cancel">取消</div></div>`, '<b>② 商品页“分享”</b>：先站内（这家店、平台客服），再站外。站外调手机自带分享，出现哪些 App 由手机决定'],
   [`<div class="bar"><span class="back">‹</span><div class="ttl">妈妈<small>其他聊天 App（示意）</small></div></div><div class="chat end">${day('今天 12:24')}
-    <div class="msg me"><div class="bub"><div class="og"><div class="oi"></div><div class="ot"><b>椰香鸡饭 · 一品湘</b><span>₱180 · 第二件半价 · 外卖 · 自取</span><small>order.hippo.example</small></div></div>晚上吃这个？<br><span style="color:#2f6fae;font-size:12.5px">https://order.hippo.example/s/yipinxiang?item=12</span></div></div>
+    <div class="msg me"><div class="bub"><div class="og"><div class="oi"></div><div class="ot"><b>椰香鸡饭 · 一品湘</b><span>₱180 · 第二件半价 · 外卖 · 自取</span><small>order.hippo.example</small></div></div>晚上吃这个？<br><span style="color:#2f6fae;font-size:12.5px">https://order.hippo.example/mall/s/yipinxiang?item=12</span></div></div>
     <div class="msg"><div class="bub">好啊，点两份</div></div>
   </div><div class="composer"><span class="input">消息</span></div>`, '<b>③ 站外链接带预览</b>：页面加了 Open Graph 标签，WhatsApp、LINE、Telegram、Facebook 会显示成卡片。微信要认证公众号，第一版显示普通链接', 'ext'],
 ])
@@ -451,18 +451,88 @@ S[12] = () => phones([
 S[13] = () => `<div class="desk"><div class="win solo" style="height:auto;flex-direction:column;padding:22px 26px;gap:16px;background:#f6f6f4;display:flex">
  <h1 style="margin:0;font-size:21px">一张卡片从选到统计</h1><p style="margin:-10px 0 0;color:#6b7280;font-size:13px">发送方只说“哪一种、几号”。内容由服务器按看的人现查，价格和活动和点单页同一段代码，不算钱。</p>
  <div class="flow2">
-  <div class="fs"><div class="n"><i>1</i>选</div><ul><li>聊天“＋”→ 卡片抽屉（顾客刚提到的、最近发过的、搜索）</li><li>在商品、活动、券上点“发给…”→ 选会话（最多 20 个）</li><li>粘贴自家链接 → “发成卡片？”</li><li>商品页“联系商家”→ 商品停在输入框上方</li><li>按条件挑一批顾客（店主、经理）</li></ul></div>
+  <div class="fs"><div class="n"><i>1</i>选</div><ul><li>聊天“＋”→ 卡片抽屉（顾客刚提到的、最近发过的、搜索）</li><li>在商品、活动、券上点“发给…”→ 选会话（最多 20 个）</li><li>粘贴自家链接 → “发成卡片？”</li><li>商品页“联系商家”→ 商品停在输入框上方</li><li>顾客“复制卡片”→ 消息列表或会话里粘贴</li><li>按条件挑一批顾客（店主、经理）</li></ul></div>
   <div class="fs"><div class="n"><i>2</i>发</div><div class="ex">{"t":"cards","c":[
   {"k":"item","id":12},
   {"k":"item","id":15}
 ]}</div><ul><li>一条最多 6 张，只一种</li><li>那句话是紧跟着的一条文字</li><li>定向发送由服务器发，带签名（签名包括卡片）</li></ul></div>
-  <div class="fs hl"><div class="n"><i>3</i>服务器检查</div><ul><li>编号是这家店、这个品牌的吗</li><li>此刻能发吗：在售、活动进行中、券没领完</li><li>发送方能发这种吗：顾客不能发券和充值卡；骑手只发定位</li><li>窗口外：退订了吗、7 天收过吗、今天额度</li><li>定位：在收货地址 20 公里内</li></ul></div>
+  <div class="fs hl"><div class="n"><i>3</i>服务器检查</div><ul><li>编号是这家店、这个品牌的吗</li><li>此刻能发吗：在售、活动进行中、券没领完</li><li>发送方能发这种吗：顾客不能发充值卡，我的券和订单只能是自己的；骑手只发定位</li><li>窗口外：退订了吗、7 天收过吗、今天额度</li><li>定位：在收货地址 20 公里内</li></ul></div>
   <div class="fs"><div class="n"><i>4</i>显示</div><ul><li>页面一次把这页所有卡片编号交给服务器</li><li>按看的人返回：语言、现价、有没有货、活动还在不在、你领过没有</li><li>价格变了：显示现价 + “发送时 ₱180，已更新”</li><li>查不到：“这张卡片已失效”</li></ul></div>
   <div class="fs"><div class="n"><i>5</i>点开和统计</div><ul><li>商品 → 点单页打开这件</li><li>领券 → 店铺页同一个领券接口</li><li>充值送 → 优惠活动页</li><li>定位 → 地图页、导航</li><li>记点开、领取、24 小时内下单、退订、举报</li></ul></div>
  </div>
  <div class="lane"><b>定向发送（按条件挑）</b><div class="steps2"><span>选卡片</span><em>→</em><span>挑条件</span><em>→</em><span>试算：会发给 120 人，跳过 26 人（按原因）</span><em>→</em><span>确认</span><em>→</em><span>后台一位一位发，每人发前再查一次退订和次数</span><em>→</em><span>结果页</span></div></div>
  <div class="lane"><b>不算钱</b><div class="steps2"><span>卡片显示标价和活动原文（和点单页同一段代码）</span><span>不写到手价、不在聊天里下单</span><span>领券、平台券、充值都走现有接口</span><span>计价引擎、余额账本不改；实现时照样跑 make pricing-check / balance-check</span></div></div>
 </div></div>`
+
+// 14 顾客：三个页面的“复制卡片”
+const dishPage2 = () => `<div class="dtl" style="flex:1;display:flex;flex-direction:column;overflow:hidden"><div style="height:250px;background:linear-gradient(135deg,#e9c99a,#c58a4b);position:relative;flex:none">
+  <span style="position:absolute;left:12px;top:12px;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.35);color:#fff;display:grid;place-items:center;font-size:20px">‹</span>
+  <span class="rbtn hl" style="right:54px">${ic(I.copy, 18)}</span><span class="rbtn" style="right:12px">${ic(I.share, 18)}</span><span class="rlbl" style="right:44px">复制卡片</span></div>
+  <div style="padding:12px 14px;display:grid;gap:6px;background:var(--paper);flex:1;align-content:start"><b style="font-size:19px">椰香鸡饭</b><div class="row"><span style="color:var(--red);font-weight:800;font-size:19px">₱180</span><span class="tag warn">第二件半价</span><span class="tag ok">今天有货</span></div>
+  <span class="muted small">椰浆慢炖鸡腿肉，配泰国香米。不辣，想要辣可以在口味里选微辣。</span>
+  <div class="row" style="margin-top:6px"><span class="btn" style="flex:none;padding:0 12px">${ic(I.chat, 16)}联系商家</span><span class="btn pri">加入购物车</span></div></div></div>`
+const toast = (clip) => `<div class="ctoast"><div class="r1"><span class="ok">✓</span><span>已复制卡片，可以到消息里粘贴给商家或平台客服</span><span class="go2">去粘贴</span></div>${clip ? `<div class="clip">手机剪贴板里是：<br><b>${clip}</b></div>` : ''}</div>`
+const myCp = (v, sub, title, desc, o = {}) => `<div class="cmc wide ${o.off ? 'off' : ''}"><div class="v"><b>${v}</b><small>${sub}</small></div><div class="t"><b>${title}</b><span>${desc}</span><div class="bts"><span class="cpy ${o.hl ? 'hl' : ''}">${ic(I.copy, 13)}复制卡片</span>${o.use === false ? '' : '<span class="bt">去使用</span>'}</div></div></div>`
+S[14] = () => phones([
+  [`${dishPage2()}${toast('一品湘 · 椰香鸡饭 https://order.hippo.example/mall/s/yipinxiang?item=12')}`, '<b>① 商品详情</b>：右上角“分享”旁边加“复制卡片”。复制后提示“去粘贴”；手机剪贴板里是一段文字和链接，粘到微信、WhatsApp 也能用，<b>不写价格</b>'],
+  [`${bar('我的优惠', '')}<div class="scroll">
+    <div class="ptabs"><span class="on">可用（3）</span><span>已使用</span><span>已过期</span></div>
+    ${myCp('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '12-08 到期 · 外卖和自取', { hl: 1 })}
+    ${myCp('₱50', '满 ₱300 可用', '平台新客券', '12-15 到期 · 部分店铺可用')}
+    ${myCp('9 折', '满 ₱150 可用', '复购礼券 · 金龙茶餐厅', '12-03 到期 · 只限外卖')}
+    <div class="card tiny muted" style="line-height:1.7">复制的是“我的券”：发给这家店或平台客服，对方看到的是这张券此刻的状态（可用、已用、过期）。<br>链接发给别人，别人只看到“这是别人的券”，用不了（Q28）。</div>
+  </div>`, '<b>② 我的优惠</b>：每张券“去使用”旁边“复制卡片”，已用、已过期的也能复制，方便问“这张为什么用不了”'],
+  [`${bar('订单详情', '一品湘 · Makati')}<div class="scroll" style="gap:10px">
+    <div class="ost"><span class="big">配送中</span><span class="muted small">骑手 阿俊 正在送餐 · 预计 12:40 送达</span><div class="row" style="margin-top:4px"><span class="btn">联系骑手</span><span class="btn">联系商家</span></div></div>
+    <div class="odl"><div><span>椰香鸡饭 × 2</span><span>₱360</span></div><div><span>柠檬茶 × 1 <span class="muted tiny">少冰</span></span><span>₱80</span></div><div><span class="muted">配送费</span><span>₱39</span></div><div><span style="color:#9a6700">满 ₱300 减 ₱30</span><span style="color:#9a6700">−₱30</span></div><div><b>实付</b><b style="color:var(--red)">₱449</b></div></div>
+    <dl class="odl" style="margin:0"><div><dt>订单号</dt><dd>Hippo-1023<span class="ccp">复制</span><span class="ccp hl">复制卡片</span></dd></div><div><dt>下单时间</dt><dd>今天 12:02</dd></div><div><dt>付款方式</dt><dd>货到付款</dd></div></dl>
+  </div>${toast('一品湘 订单 Hippo-1023 https://order.hippo.example/orders?no=Hippo-1023')}`, '<b>③ 订单详情</b>：单号那一行“复制”旁边加“复制卡片”。链接只有下单的人登录后能打开，<b>不是订单详情页那个像密码的地址</b>'],
+])
+
+// 15 顾客：在消息列表粘贴
+const mtabs = `<div style="padding:10px 12px 0"><div class="ptabs"><span class="on">聊天</span><span>通知</span></div></div>`
+const cv = (ava, bg, name, last, tm, o = {}) => `<div class="conv"><span class="ava" style="background:${bg}">${ava}</span><div class="grow" style="min-width:0"><div class="row between"><b>${name}</b><span class="tiny muted">${tm}</span></div><span class="last">${last}</span>${o.tag ? `<span class="tag warn" style="margin-top:4px">${o.tag}</span>` : ''}</div>${o.paste ? '<span class="cpy">粘贴</span>' : ''}</div>`
+S[15] = () => phones([
+  [`${bar('消息', '')}${mtabs}
+   <div class="clipbar"><div class="top"><span class="th"></span><div><span class="k">刚复制的卡片 · 30 分钟内有效</span><br><b>椰香鸡饭</b> <span class="muted">一品湘</span><br><span class="muted tiny">选一个会话粘贴</span></div><span class="x">×</span></div></div>
+   <div style="flex:1;overflow:hidden">
+    ${cv('骑', '#7a1f16', '骑手 阿俊', '会话已关闭', '11-25', { tag: '骑手 · 一品湘 · #A1043' })}
+    ${cv('客', '#6a5443', '平台客服', '问题已经处理好了，有需要随时找我们', '11-28', { paste: 1 })}
+    ${cv('湘', 'var(--red)', '一品湘', '小林：好的，柠檬茶少冰没问题', '12:06', { paste: 1 })}
+    ${cv('金', '#b98a2f', '金龙茶餐厅', '你：好的谢谢', '11-26')}
+    <p class="tiny muted" style="text-align:center;padding:8px 20px">没有“粘贴”的会话收不了这张卡片（别家店、骑手）</p>
+   </div>`, '<b>① 消息列表</b>：最上面是刚复制的卡片，<b>能收它的会话后面才有“粘贴”</b>（这家店、平台客服）。只用本机记的那张，不读手机剪贴板'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:05')}
+    ${meRaw(row([miniItem('椰香鸡饭', '₱180', { tag: '第二件半价' }), miniItem('柠檬茶', '₱80', { img: 'c' })]))}
+    ${st(bub('可以的，柠檬茶少冰没问题 👍'), '一品湘 · 小林')}
+    ${day('今天 12:31')}
+  </div><div class="pend"><span class="th"></span><div class="grow"><span class="muted tiny">刚复制的</span><br><b>椰香鸡饭</b> <span style="color:var(--red);font-weight:700">₱180</span></div><span class="sbtn">发送</span><span class="x">×</span></div>${composer('<span class="typed">这个能做不辣的吗？</span>')}`, '<b>② 点“粘贴”进会话</b>：卡片停在输入框上方，可以先打一句话，<b>点“发送”才发</b>，点错会话也不怕'],
+  [`${bar('消息', '')}${mtabs}
+   <div class="clipbar"><div class="top"><span class="th o">${ic(I.order, 22)}</span><div><span class="k">刚复制的卡片 · 30 分钟内有效</span><br><b>订单 Hippo-1187</b> <span class="muted">金龙茶餐厅</span><br><span class="muted tiny">只能发给这单的店和平台客服</span></div><span class="x">×</span></div>
+    <div class="sub"><span class="ava sm" style="background:#b98a2f;width:30px;height:30px;font-size:13px">金</span><div class="grow"><b>金龙茶餐厅</b><br><span class="tiny muted">这单的店 · 还没聊过，会开一个新会话</span></div><span class="cpy">粘贴</span></div></div>
+   <div style="flex:1;overflow:hidden">
+    ${cv('客', '#6a5443', '平台客服', '问题已经处理好了，有需要随时找我们', '11-28', { paste: 1 })}
+    ${cv('湘', 'var(--red)', '一品湘', '小林：好的，柠檬茶少冰没问题', '12:06')}
+    ${cv('骑', '#7a1f16', '骑手 阿明', '我到楼下了', '12:20', { tag: '骑手 · 金龙茶餐厅 · #Hippo-1187' })}
+   </div>`, '<b>③ 订单卡</b>：只能发给这单的店和平台客服。还没和这家店聊过，条里直接给“这单的店”，点了开新会话；这单的骑手会话也不能粘'],
+])
+
+// 16 顾客：在会话里粘贴
+S[16] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:05')}
+    ${st(bub('您好，有什么可以帮您？'), '一品湘 · 小林')}
+  </div><div class="phint"><span class="th">₱20</span><div class="grow"><b>粘贴刚复制的卡片？</b><br><span class="muted">我的券 · 满 ₱200 减 ₱20</span></div><span class="cpy">粘贴</span><span class="x">×</span></div>${composer()}`, '<b>① 会话里也提示</b>：刚复制过、能发到这里，就问一句“粘贴刚复制的卡片？”，点了才变成待发送（像微信“你可能要发送的照片”）'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:05')}
+    ${st(bub('您好，有什么可以帮您？'), '一品湘 · 小林')}
+    ${meRaw(coupon('₱20', '满 ₱200 可用', '我的券 · 一品湘', '可用 · 12-08 到期', { btn: '去使用', bt: 'ghost' }))}
+    ${me('这张券结算的时候选不了')}
+    ${st(bub('这张券是可用的，商品满 ₱200 才能选，凑满了结算页就会出现 😊'), '一品湘 · 小林')}
+  </div>${composer()}`, '<b>② “我的券”卡发出后</b>：店员看到的是这张券此刻的状态（可用、12-08 到期），能直接帮顾客看为什么用不了。卡片只显示，不算钱'],
+  [`${bar('金龙茶餐厅', '营业中 · 10:30–22:00', callIc)}<div class="chat end">${day('11-26')}
+    ${me('好的谢谢')}
+    ${day('今天 12:40')}
+  </div><div class="phint warn"><div><b>这是一品湘的商品，只能发给一品湘或平台客服</b><br><span class="tiny" style="color:#8a4b3f">粘进来的是一品湘 · 椰香鸡饭的链接</span></div><div class="acts"><span class="g">按文字发</span><span>去一品湘</span></div></div>${composer('<span class="typed url">https://order.hippo.example/mall/s/yipinxiang?item=12</span>')}`, '<b>③ 粘到收不了的会话</b>：长按粘贴或 Ctrl+V 粘进别家店的链接，提示去对的地方，也可以按文字发；<b>订单粘到别家店不能按文字发</b>'],
+])
 
 document.getElementById('app').innerHTML = (S[s] || S[1])()
 </script>
