@@ -445,7 +445,7 @@ brian 2026-11-29 回复“按照这个方案全面落实代码”，15 个问题
 - 第二步“观察”：有 `object` 又有原件的行从对象存储读。页面上一个按钮可以改回从数据库读，再点一次改回来。
 - 第三步“清空原件”：要先全部复制完、没有失败的、当前是从对象存储读，然后输入“清空”两个字确认。后台任务清每一行之前会再看一眼对象存储里这个文件在不在、大小对不对，不对的不清，列为失败。写操作记录。不满 14 天也能清，但页面会提醒。
 - 图片地址不变：`/api/v1/images/<24 位编号>` 这样的老地址照常用，文件在对象存储时跳转到 CDN。
-- 迁移 `00097_file_move.sql`：`store_images` 加 `object`；`file_move`（一行，记进度和从哪里读）；`file_move_failures`。接口 `GET /admin/storage/move`、`POST /admin/storage/move/<start|pause|retry|read_store|read_db|clear>`。代码 `internal/app/storage_move.go`、`web/src/views/admin/AdminStorageMove.vue`。
+- 迁移 `00098_file_move.sql`：`store_images` 加 `object`；`file_move`（一行，记进度和从哪里读）；`file_move_failures`。接口 `GET /admin/storage/move`、`POST /admin/storage/move/<start|pause|retry|read_store|read_db|clear>`。代码 `internal/app/storage_move.go`、`web/src/views/admin/AdminStorageMove.vue`。
 
 **下架时清 CDN 缓存**（Q15）：设置页多了两项，Cloudflare 的 Zone ID 和清缓存令牌（`CF_ZONE_ID`、`CF_PURGE_TOKEN`，可选）。公开文件进回收站时，顺带请求 Cloudflare 清掉这个地址的缓存。清缓存失败只写日志，不影响文件进回收站。代码 `internal/app/storage_purge.go`。
 
@@ -461,3 +461,7 @@ brian 2026-11-29 回复“按照这个方案全面落实代码”，15 个问题
 验证情况：自动测试覆盖复制、不重复复制、从对象存储读、切回数据库读、清空、对象存储里丢了的文件不清；清缓存用假的 Cloudflare 接口测。浏览器里对本地 MinIO 用演示数据走了一遍完整流程。**没有验证**：真实的 Cloudflare 清缓存接口；大量文件（几万个以上）的搬迁速度。
 
 清空以后数据库文件不会马上变小，要执行一次 `VACUUM FULL`，见 `docs/DEPLOY.md` 第 21 节。
+
+### 16.6 还没接入的：顾客和骑手会话的文件
+
+顾客联系骑手的会话（docs/RIDER_CHAT_DESIGN.md，表 `rider_media`：图片、语音、视频）是和本方案同时开发的，目前**仍存在数据库里**，不走直传，也不在“搬迁旧文件”的九类里。那个功能还在分批写（语音、视频在后面几批），等它写完再接入：`rider_media` 加 `object` 字段、上传走 `place`、读取走 `fileOf`、登记到 `objectRefs` 和 `moveSources`。在那之前，这类文件的地址是 `/api/v1/rider-media/<编号>`，由服务器直接返回内容。
