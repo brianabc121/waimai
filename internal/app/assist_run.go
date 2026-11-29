@@ -174,6 +174,8 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 	status := caseActive
 	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0, Cards: w.cardsOf(out.Cards)}
 	mentioned := w.mentioned(out)
+	used, learnt := w.kbUsed()
+	ex.KB = learnt
 	switch out.Stage {
 	case "confirm":
 		status = caseConfirming
@@ -198,7 +200,10 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 				promo_mentioned = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN $8 ELSE promo_mentioned END,
 				promo_mentioned_at = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN now() ELSE promo_mentioned_at END WHERE id=$1`,
 			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}), mentioned)
-		return err
+		if err != nil || len(used) == 0 {
+			return err
+		}
+		return kbMarkUsed(ctx, tx, c.ID, c.BranchID, used)
 	})
 }
 
@@ -271,6 +276,12 @@ func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reas
 		if _, err := tx.Exec(ctx, `UPDATE assist_cases SET status='pending', handoff_reason=$2, handed_at=now(), urgent=$3, confirmed=$4,
 				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, jsonOf(c.Fields)); err != nil {
 			return err
+		}
+		if reason == handCustomer && c.Kind == "store" && a.learnOn() {
+			// the customer asked for a person after an answer: a bad sign for what it used
+			if err := enqueueAfter(ctx, tx, "assist_learn", assistJob{Case: c.ID}, learnAfterStaff); err != nil {
+				return err
+			}
 		}
 		return enqueue(ctx, tx, "assist_summary", assistJob{Case: c.ID})
 	})
@@ -649,10 +660,10 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 
 // assistCleanup: what was sent to the model is kept 30 days (Q12); an
 // inquiry goes with its conversation's messages.
-var assistCleanup = []string{
+var assistCleanup = append([]string{
 	fmt.Sprintf(`DELETE FROM assist_call_logs WHERE created_at < now() - interval '%d days'`, assistLogDays),
 	fmt.Sprintf(`DELETE FROM assist_cases WHERE started_at < now() - interval '%d days' AND status IN ('answered','done')`, chatKeepDays),
-}
+}, learnCleanup...)
 
 // confirmChoices are the two buttons under the recap (§5.4).
 func (a *App) confirmChoices(ctx context.Context, kind, lang string) []assistEntry {

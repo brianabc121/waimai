@@ -230,6 +230,9 @@ func (a *App) SupportCases(ctx context.Context, party string) ([]AssistCaseView,
 type AssistAction struct {
 	Do     string `json:"do"`
 	Rating string `json:"rating"` // good, bad (feedback)
+	// Note is the correction written with a "not right" rating: the
+	// assistant learns from it (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.1 ③).
+	Note string `json:"note"`
 }
 
 // ActOnAssistCase does what a member of staff (or the platform, kind
@@ -257,6 +260,10 @@ func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID
 			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET status='done', done_by=$2, done_at=now(), updated_at=now(),
 					taken_by = COALESCE(taken_by, $2), taken_at = COALESCE(taken_at, now())
 				WHERE id=$1 AND status <> 'done'`, caseID, userID)
+			if err == nil && tag.RowsAffected() > 0 && kind == "store" && a.learnOn() {
+				// done: learn from it now rather than in ten minutes
+				err = enqueue(ctx, tx, "assist_learn", assistJob{Case: caseID})
+			}
 		case "resume":
 			// the staff give it back to the assistant (§7.3)
 			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET status='active', taken_by=NULL, taken_at=NULL, waited=true, summary=NULL,
@@ -266,7 +273,19 @@ func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID
 			if in.Rating != "good" && in.Rating != "bad" {
 				return ErrValidation("rating must be good or bad")
 			}
-			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET rating=$2, rated_by=$3, rated_at=now() WHERE id=$1`, caseID, in.Rating, userID)
+			note := strings.TrimSpace(in.Note)
+			if in.Rating != "bad" {
+				note = ""
+			}
+			if utf8.RuneCountInString(note) > 500 {
+				return ErrValidation("the correction has 500 characters at most")
+			}
+			tag, err = tx.Exec(ctx, `UPDATE assist_cases SET rating=$2, rated_by=$3, rated_at=now(), rating_note=$4 WHERE id=$1`,
+				caseID, in.Rating, userID, note)
+			if err == nil && tag.RowsAffected() > 0 && kind == "store" && in.Rating == "bad" && a.learnOn() {
+				// a "not right" counts against what it used; a correction is learnt from
+				err = enqueue(ctx, tx, "assist_learn", assistJob{Case: caseID, Note: true})
+			}
 		default:
 			return ErrValidation("do must be take, done, resume or feedback")
 		}
@@ -659,7 +678,7 @@ type AdminAssistCase struct {
 
 // assistSettingKeys are the platform settings the assistant's page edits.
 var assistSettingKeys = []string{"ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_MODEL", "ASSISTANT_DAILY_CASES",
-	"ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS"}
+	"ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS", "ASSISTANT_LEARN_ON"}
 
 // AdminAssistant is the settings tab of /admin/assistant.
 type AdminAssistant struct {
@@ -681,7 +700,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
 		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
-			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8"}}
+			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true"}}
 	for _, k := range assistSettingKeys {
 		out.Settings[k] = saved[k].value
 	}

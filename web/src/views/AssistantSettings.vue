@@ -1,31 +1,42 @@
 <script setup lang="ts">
-// A store's message assistant: on or off, how it answers, its name and first
-// sentence, the kinds of request it takes, the store's questions and answers,
-// a box to try it, and this month's counts (docs/MESSAGE_ASSISTANT_DESIGN.md §7.4).
+// A store's message assistant in four tabs (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §8.2):
+// the settings (on or off, how it answers, its name and first sentence, the
+// kinds of request it takes, this month's counts), the knowledge it learnt,
+// the weekly report, and a box to try it (docs/MESSAGE_ASSISTANT_DESIGN.md §7.4).
 // Only counts: the store never sees tokens or costs (Q9).
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { currentRole, session } from '../session'
 import '../officeStrings'
 import './chat/chatpane.css'
 import AssistCards from './chat/AssistCards.vue'
-import { STORE_INTENTS, deleteStoreFAQ, intentName, saveStoreAssistant, saveStoreFAQ, storeAssistTry, storeAssistant, storeAssistStats,
-  type AssistFAQ, type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut } from '../assist'
+import KnowledgeTab from './assist/KnowledgeTab.vue'
+import WeeklyTab from './assist/WeeklyTab.vue'
+import { STORE_INTENTS, intentName, saveStoreAssistant, storeAssistTry, storeAssistant, storeAssistStats,
+  type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut } from '../assist'
 
 const bid = session.branchId!
 const set = ref<AssistSettings | null>(null), platform = ref<AssistPlatform | null>(null)
-const faqs = ref<AssistFAQ[]>([]), stats = ref<AssistStats | null>(null)
+const stats = ref<AssistStats | null>(null)
 const error = ref(''), note = ref(''), saving = ref(false)
 const store = computed(() => currentRole()?.branch_name ?? '')
 
 async function load() {
   try {
     const r = await storeAssistant(bid)
-    set.value = r.settings; faqs.value = r.faqs ?? []; platform.value = r.platform
+    set.value = r.settings; platform.value = r.platform
   } catch (e) { error.value = (e as Error).message }
   stats.value = await storeAssistStats(bid).catch(() => null)
 }
 onMounted(load)
+
+// the tab is in the address, so a link can open the knowledge or the report
+type Tab = 'settings' | 'knowledge' | 'weekly' | 'try'
+const TABS: Tab[] = ['settings', 'knowledge', 'weekly', 'try']
+const route = useRoute(), router = useRouter()
+const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'settings')
+watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'settings' ? undefined : v } }) })
 
 function fail(e: unknown) {
   const code = (e as { code?: string }).code ?? ''
@@ -46,24 +57,6 @@ function addTo(list: string[], v: { value: string }, most: number) {
   const x = v.value.trim()
   if (x && !list.includes(x) && list.length < most) list.push(x)
   v.value = ''
-}
-
-// ---- questions and answers ----
-const editing = ref<Partial<AssistFAQ> | null>(null), faqError = ref('')
-async function saveFaq() {
-  const f = editing.value
-  if (!f) return
-  faqError.value = ''
-  try {
-    const saved = await saveStoreFAQ(bid, f)
-    const i = faqs.value.findIndex(x => x.id === saved.id)
-    if (i >= 0) faqs.value[i] = saved; else faqs.value.push(saved)
-    editing.value = null
-  } catch (e) { faqError.value = (e as Error).message }
-}
-async function removeFaq(f: AssistFAQ) {
-  if (!confirm(t('ast.s.faq_del', { q: f.question }))) return
-  try { await deleteStoreFAQ(bid, f.id); faqs.value = faqs.value.filter(x => x.id !== f.id); editing.value = null } catch (e) { faqError.value = (e as Error).message }
 }
 
 // ---- try it: the staff play the customer ----
@@ -98,14 +91,17 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
   <div class="page ox-page as-page" data-testid="assistant-page">
     <div class="ox-head">
       <div><h1>{{ t('ast.nav') }}</h1><p class="ox-sub">{{ t('ast.s.sub') }}</p></div>
-      <div class="ox-acts"><button class="btn primary" :disabled="!set || saving" data-testid="as-save" @click="save">{{ t('save') }}</button></div>
+      <div v-if="tab === 'settings'" class="ox-acts"><button class="btn primary" :disabled="!set || saving" data-testid="as-save" @click="save">{{ t('save') }}</button></div>
     </div>
+    <nav class="ox-tabs as-tabs" data-testid="as-tabs">
+      <button v-for="x in TABS" :key="x" type="button" :class="{ on: tab === x }" :data-testid="'as-tab-' + x" @click="tab = x">{{ t('kb.tab.' + x) }}</button>
+    </nav>
     <div v-if="error" class="banner bad" data-testid="as-error">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="as-note">{{ note }}</div>
     <div v-if="off" class="banner warn" data-testid="as-platform-off">{{ t('ast.s.platform_off') }}</div>
     <div v-else-if="platform && !platform.chat" class="banner warn">{{ t('ch.off') }}</div>
 
-    <div v-if="set" class="ox-split wide as-body">
+    <div v-if="set && tab === 'settings'" class="ox-split wide as-body">
       <div class="ox-stack">
         <section class="ox-panel as-main">
           <label class="as-on">
@@ -146,22 +142,10 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
             <input v-model="set.promote" type="checkbox" class="as-switch" data-testid="as-promote" />
             <span><b>{{ t('ast.s.promote') }}</b><small class="muted">{{ t('ast.s.promote_hint') }}</small></span>
           </label>
-        </section>
-
-        <section class="ox-panel" data-testid="as-faqs">
-          <div class="ox-panel-h"><h2>{{ t('ast.s.faqs') }}</h2><span class="small muted grow">{{ t('ast.s.faqs_hint', { n: faqs.length }) }}</span>
-            <button v-if="faqs.length < 50" class="btn small" data-testid="as-faq-add" @click="editing = { question: '', answer: '' }">+ {{ t('ast.s.add_faq') }}</button></div>
-          <div v-if="faqError" class="banner bad">{{ faqError }}</div>
-          <p v-if="!faqs.length && !editing" class="small muted">{{ t('ast.s.faq_empty') }}</p>
-          <div v-for="f in faqs" :key="f.id" class="as-faq" data-testid="as-faq"><span>{{ f.question }}</span><span>{{ f.answer }}</span>
-            <button class="btn link small" @click="editing = { ...f }">{{ t('edit') }}</button></div>
-          <form v-if="editing" class="as-faq-edit" data-testid="as-faq-form" @submit.prevent="saveFaq">
-            <input v-model="editing.question" maxlength="200" :placeholder="t('ast.s.q')" data-testid="as-faq-q" />
-            <textarea v-model="editing.answer" rows="2" maxlength="1000" :placeholder="t('ast.s.a')" data-testid="as-faq-a"></textarea>
-            <div class="ox-acts"><button class="btn primary small" :disabled="!editing.question?.trim() || !editing.answer?.trim()" data-testid="as-faq-save">{{ t('save') }}</button>
-              <button type="button" class="btn small" @click="editing = null">{{ t('cancel') }}</button>
-              <button v-if="editing.id" type="button" class="btn danger small" @click="removeFaq(editing as AssistFAQ)">{{ t('delete') }}</button></div>
-          </form>
+          <label class="as-on as-promote">
+            <input v-model="set.learn_review" type="checkbox" class="as-switch" data-testid="as-learn-review" />
+            <span><b>{{ t('kb.review') }}</b><small class="muted">{{ t('kb.review_hint') }}</small></span>
+          </label>
         </section>
 
         <section class="ox-panel">
@@ -177,6 +161,20 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
       </div>
 
       <div class="ox-stack">
+        <section class="ox-panel" data-testid="as-stats">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.month') }}</h2></div>
+          <div class="as-stats">
+            <div><b>{{ stats?.cases ?? 0 }}</b><small>{{ t('ast.s.st_cases') }}</small></div>
+            <div><b>{{ stats?.handed ?? 0 }}</b><small>{{ t('ast.s.st_handed') }}</small></div>
+            <div><b>{{ stats?.answered ?? 0 }}</b><small>{{ t('ast.s.st_answered') }}</small></div>
+            <div><b>{{ pct(stats?.good ?? 0, stats?.rated ?? 0) }}</b><small>{{ t('ast.s.st_good') }}</small></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <KnowledgeTab v-if="tab === 'knowledge'" :bid="bid" />
+    <WeeklyTab v-else-if="tab === 'weekly'" :bid="bid" />
+    <div v-else-if="set && tab === 'try'" class="as-try-tab">
         <section class="ox-panel as-try" data-testid="as-try">
           <div class="ox-panel-h"><h2>{{ t('ast.s.try') }}</h2><span class="small muted grow">{{ t('ast.s.try_hint') }}</span>
             <button v-if="lines.length" class="btn link small" @click="lines = []">{{ t('ast.s.try_reset') }}</button></div>
@@ -202,17 +200,6 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
             <button class="btn primary" :disabled="!ask.trim() || trying" data-testid="as-try-send">{{ t('ch.send') }}</button>
           </form>
         </section>
-
-        <section class="ox-panel" data-testid="as-stats">
-          <div class="ox-panel-h"><h2>{{ t('ast.s.month') }}</h2></div>
-          <div class="as-stats">
-            <div><b>{{ stats?.cases ?? 0 }}</b><small>{{ t('ast.s.st_cases') }}</small></div>
-            <div><b>{{ stats?.handed ?? 0 }}</b><small>{{ t('ast.s.st_handed') }}</small></div>
-            <div><b>{{ stats?.answered ?? 0 }}</b><small>{{ t('ast.s.st_answered') }}</small></div>
-            <div><b>{{ pct(stats?.good ?? 0, stats?.rated ?? 0) }}</b><small>{{ t('ast.s.st_good') }}</small></div>
-          </div>
-        </section>
-      </div>
     </div>
   </div>
   </div>
@@ -220,6 +207,8 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
 
 <style>
 .as-body { margin-top: 4px; }
+.as-tabs { margin: 0 0 12px; }
+.as-try-tab { max-width: 760px; }
 .as-on { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .as-promote { margin: 14px 0 0; align-items: flex-start; }
 .as-promote span { display: grid; gap: 2px; flex: 1; min-width: 0; }

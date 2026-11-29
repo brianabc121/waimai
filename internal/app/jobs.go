@@ -207,6 +207,24 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return nil // the staff have it instead
 		}
 		return err
+	case "assist_learn":
+		var p assistJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runAssistLearn(ctx, p)
+	case "assist_kb_compress":
+		var p kbCompressJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runKBCompress(ctx, p)
+	case "assist_weekly":
+		var p weeklyJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runAssistWeekly(ctx, p)
 	case "assist_debug_batch":
 		var p debugBatchJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

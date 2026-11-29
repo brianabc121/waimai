@@ -68,8 +68,12 @@ const (
 	// assistPromptVersion goes up with every change of the fixed prompts;
 	// the platform's page shows it, and the evaluation records it. 2: the
 	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md);
-	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5).
-	assistPromptVersion = 3
+	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
+	// 4: the staff's corrections and style (§7).
+	assistPromptVersion = 4
+	// assistBriefRules is how many of the staff's corrections the store's
+	// brief carries (the most used).
+	assistBriefRules = 5
 
 	assistDebounce = 3 * time.Second  // a customer often splits one sentence in three
 	assistWatching = 30 * time.Second // the staff have the conversation open: wait this long
@@ -81,7 +85,6 @@ const (
 	assistPerCustomer = 5
 	assistMaxMsgs     = 30 // messages of the inquiry sent to the model
 	assistLogDays     = 30 // what was sent to the model is kept this long (Q12)
-	assistFAQMax      = 50
 	assistPlatformFAQ = 200
 	assistNameMax     = 12
 	assistTextMax     = 1000
@@ -153,9 +156,12 @@ type AssistSettings struct {
 	HandoffWords     []string `json:"handoff_words"`
 	// Promote: the assistant may bring up one offer itself, once an
 	// inquiry, when the customer asks about products or a booking (§5.3).
-	Promote   bool       `json:"promote"`
-	UpdatedAt *time.Time `json:"updated_at"`
-	UpdatedBy string     `json:"updated_by"`
+	Promote bool `json:"promote"`
+	// LearnReview: what the assistant learns waits for the owner or a
+	// manager before it is used ("学到的东西先给我看再用", off: §7.4, Q17).
+	LearnReview bool       `json:"learn_review"`
+	UpdatedAt   *time.Time `json:"updated_at"`
+	UpdatedBy   string     `json:"updated_by"`
 	// Saved is false for a store that never changed anything: the defaults.
 	Saved bool `json:"saved"`
 }
@@ -169,9 +175,10 @@ func assistSettingsOf(ctx context.Context, q Querier, branchID int64) (*AssistSe
 	s := defaultAssistSettings()
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT s.enabled, s.mode, s.idle_minutes, s.name, s.greeting, s.intents, s.booking_questions, s.handoff_words,
-			s.promote, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
+			s.promote, s.learn_review, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
 		FROM assist_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.branch_id=$1`, branchID).
-		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &s.Promote, &at, &s.UpdatedBy)
+		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &s.Promote,
+			&s.LearnReview, &at, &s.UpdatedBy)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -246,11 +253,12 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 		return nil, err
 	}
 	_, err = a.DB.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
-			handoff_words, promote, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
+			handoff_words, promote, learn_review, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now())
 		ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
 			name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
-			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, userID)
+			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review,
+			updated_by=EXCLUDED.updated_by, updated_at=now()`,
+		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, in.LearnReview, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +278,7 @@ type AssistFAQ struct {
 func assistFAQs(ctx context.Context, q Querier, branchID int64) ([]AssistFAQ, error) {
 	where, args := `branch_id IS NULL`, []any{}
 	if branchID != 0 {
-		where, args = `branch_id=$1`, []any{branchID}
+		where, args = `branch_id=$1 AND kind='faq' AND origin='manual'`, []any{branchID}
 	}
 	rows, err := q.Query(ctx, `SELECT id, question, answer, sort FROM assist_faqs WHERE `+where+` ORDER BY sort, id`, args...)
 	if err != nil {
@@ -282,7 +290,9 @@ func assistFAQs(ctx context.Context, q Querier, branchID int64) ([]AssistFAQ, er
 	})
 }
 
-// AssistFAQs lists a store's questions and answers; branchID 0 the platform's.
+// AssistFAQs lists the questions and answers a store's owner wrote (the
+// learnt ones are on the knowledge tab, assist_kb.go); branchID 0 the
+// platform's.
 func (a *App) AssistFAQs(ctx context.Context, branchID int64) ([]AssistFAQ, error) {
 	return assistFAQs(ctx, a.DB, branchID)
 }
@@ -296,23 +306,39 @@ func (a *App) SaveAssistFAQ(ctx context.Context, branchID, userID int64, f Assis
 	var branch *int64
 	most := assistPlatformFAQ
 	if branchID != 0 {
-		branch, most = &branchID, assistFAQMax
+		branch = &branchID
+		// a store's own questions count toward its knowledge's limit (the
+		// learnt ones make room by themselves, assist_compress.go)
+		l, err := kbLimits(ctx, a.DB, branchID)
+		if err != nil {
+			return nil, err
+		}
+		most = l.MaxFAQs
 	}
 	if f.ID == 0 {
 		var n int
-		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1`, branch).Scan(&n); err != nil {
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1 AND kind='faq' AND origin='manual'
+				AND status <> 'archived'`, branch).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n >= most {
 			return nil, ErrValidation(fmt.Sprintf("%d questions at most", most))
 		}
-		err := a.DB.QueryRow(ctx, `INSERT INTO assist_faqs (branch_id, question, answer, sort, updated_by)
-			VALUES ($1,$2,$3, COALESCE((SELECT max(sort)+1 FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1), 0), $4)
-			RETURNING id, sort`, branch, f.Question, f.Answer, userID).Scan(&f.ID, &f.Sort)
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `INSERT INTO assist_faqs (branch_id, question, answer, sort, updated_by)
+				VALUES ($1,$2,$3, COALESCE((SELECT max(sort)+1 FROM assist_faqs WHERE branch_id IS NOT DISTINCT FROM $1), 0), $4)
+				RETURNING id, sort`, branch, f.Question, f.Answer, userID).Scan(&f.ID, &f.Sort)
+			if err != nil || branchID == 0 {
+				return err
+			}
+			return addLearnEvent(ctx, tx, learnEvent{BranchID: branchID, Kind: "added", ItemID: f.ID, ActorID: userID, Question: f.Question, Answer: f.Answer})
+		})
 		return &f, err
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE assist_faqs SET question=$3, answer=$4, updated_by=$5, updated_at=now()
-		WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2`, f.ID, branch, f.Question, f.Answer, userID)
+	tag, err := a.DB.Exec(ctx, `UPDATE assist_faqs SET question=$3, answer=$4, origin='manual', updated_by=$5, updated_at=now(),
+			prev = CASE WHEN branch_id IS NULL THEN NULL ELSE jsonb_build_object('question', question, 'answer', answer, 'origin', origin,
+				'status', status, 'paused_reason', paused_reason, 'taught_by', taught_by, 'at', now()) END
+		WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'`, f.ID, branch, f.Question, f.Answer, userID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return nil, ErrNotFound
 	}
@@ -324,7 +350,7 @@ func (a *App) DeleteAssistFAQ(ctx context.Context, branchID, id int64) error {
 	if branchID != 0 {
 		branch = &branchID
 	}
-	tag, err := a.DB.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2`, id, branch)
+	tag, err := a.DB.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'`, id, branch)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -420,9 +446,12 @@ type assistEx struct {
 	Picker  bool          `json:"picker,omitempty"`
 	// Cards are products and offers shown under the message (§5.4).
 	Cards []assistCard `json:"cards,omitempty"`
-	State string       `json:"state,omitempty"` // the inquiry's state after this message
-	Nonce string       `json:"n"`
-	Sig   string       `json:"sig"`
+	// KB are the learnt pieces the answer had: the desk shows where they
+	// came from under the message (§8.1).
+	KB    []int64 `json:"kb,omitempty"`
+	State string  `json:"state,omitempty"` // the inquiry's state after this message
+	Nonce string  `json:"n"`
+	Sig   string  `json:"sig"`
 }
 
 // assistEntry is a button under an assistant's message: tapping it sends T,
@@ -471,6 +500,8 @@ type assistJob struct {
 	Turn int   `json:"turn,omitempty"`
 	// for an inquiry not yet started (the idle mode)
 	Thread int64 `json:"thread,omitempty"`
+	// Note: learn from the correction written with a "not right" rating.
+	Note bool `json:"note,omitempty"`
 }
 
 // assistStoreMessage runs in ChatAfterSend's transaction, after a fresh
@@ -481,7 +512,7 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		if m.auto {
 			return g, nil
 		}
-		return g, a.assistStaffWrote(ctx, tx, "store", threadID, msgID, m.staffID)
+		return g, a.assistStaffWrote(ctx, tx, "store", threadID, msgID, m.staffID, m.kind, m.body)
 	}
 	cfg := a.assistCfg()
 	if !cfg.On || a.IM == nil {
@@ -617,7 +648,7 @@ func (a *App) assistPaused(ctx context.Context, q Querier, branchID int64) bool 
 
 // assistStaffWrote: a member of staff wrote in the conversation. The
 // assistant stops at once, and the inquiry is theirs (§5.5).
-func (a *App) assistStaffWrote(ctx context.Context, tx pgx.Tx, kind string, threadID, msgID, staffID int64) error {
+func (a *App) assistStaffWrote(ctx context.Context, tx pgx.Tx, kind string, threadID, msgID, staffID int64, msgKind, body string) error {
 	var caseID int64
 	var hadSummary bool
 	err := tx.QueryRow(ctx, `UPDATE assist_cases SET
@@ -627,10 +658,16 @@ func (a *App) assistStaffWrote(ctx context.Context, tx pgx.Tx, kind string, thre
 		WHERE kind=$1 AND thread_id=$2 AND status IN ('active','confirming','pending')
 		RETURNING id, summary IS NOT NULL`, kind, threadID, nullID(staffID)).Scan(&caseID, &hadSummary)
 	if isNoRows(err) {
-		// a message in an inquiry the staff already handle belongs to it
-		_, err = tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET assist_case_id=(SELECT id FROM assist_cases WHERE kind=$1 AND thread_id=$2
-			AND status='handling') WHERE id=$3`, msgTable(kind)), kind, threadID, msgID)
-		return err
+		// a message in an inquiry the staff already handle belongs to it, and
+		// so does one right after the assistant answered: the staff setting it
+		// right (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.1 ②)
+		err = tx.QueryRow(ctx, fmt.Sprintf(`UPDATE %s SET assist_case_id=(SELECT id FROM assist_cases WHERE kind=$1 AND thread_id=$2
+			AND (status='handling' OR (status='answered' AND done_at > now() - make_interval(hours => $4))) ORDER BY id DESC LIMIT 1)
+			WHERE id=$3 RETURNING COALESCE(assist_case_id, 0)`, msgTable(kind)), kind, threadID, msgID, learnAnsweredHours).Scan(&caseID)
+		if err != nil {
+			return err
+		}
+		return a.assistStaffTaught(ctx, tx, kind, threadID, caseID, msgID, staffID, msgKind, body)
 	}
 	if err != nil {
 		return err
@@ -640,9 +677,34 @@ func (a *App) assistStaffWrote(ctx context.Context, tx pgx.Tx, kind string, thre
 	}
 	if !hadSummary {
 		// what the assistant gathered before the staff came in is still worth a card
-		return enqueue(ctx, tx, "assist_summary", assistJob{Case: caseID})
+		if err := enqueue(ctx, tx, "assist_summary", assistJob{Case: caseID}); err != nil {
+			return err
+		}
 	}
-	return nil
+	return a.assistStaffTaught(ctx, tx, kind, threadID, caseID, msgID, staffID, msgKind, body)
+}
+
+// assistStaffTaught: what a member of staff sends from the back office
+// teaches the assistant (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.1): the
+// inquiry is learnt from ten minutes after their latest message in it, and
+// the message may become a sample of how the staff write.
+func (a *App) assistStaffTaught(ctx context.Context, tx pgx.Tx, kind string, threadID, caseID, msgID, staffID int64, msgKind, body string) error {
+	if kind != "store" || staffID == 0 || !a.learnOn() || !a.assistCfg().On {
+		return nil
+	}
+	if caseID != 0 {
+		if err := a.learnSoon(ctx, tx, kind, caseID, msgID); err != nil {
+			return err
+		}
+	}
+	if msgKind != "text" {
+		return nil
+	}
+	var branchID int64
+	if err := tx.QueryRow(ctx, `SELECT branch_id FROM chat_threads WHERE id=$1`, threadID).Scan(&branchID); err != nil {
+		return err
+	}
+	return a.keepStyle(ctx, tx, branchID, threadID, msgID, staffID, body)
 }
 
 func msgTable(kind string) string {
@@ -664,7 +726,7 @@ func threadTable(kind string) string {
 func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg, threadID, msgID int64) (assistGate, error) {
 	var g assistGate
 	if m.sender == "platform" {
-		return g, a.assistStaffWrote(ctx, tx, "support", threadID, msgID, m.staffID)
+		return g, a.assistStaffWrote(ctx, tx, "support", threadID, msgID, m.staffID, m.kind, m.body)
 	}
 	cfg := a.assistCfg()
 	if !cfg.SupportOn || a.IM == nil {
