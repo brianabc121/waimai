@@ -1,0 +1,465 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7): the checklist a new
+// store's owner works through before opening. Whether a step is done is read
+// from the store's own data every time; branch_onboarding only keeps what the
+// data cannot tell (steps confirmed or put off, the guide folded away, the
+// reminders sent).
+
+// GuideGoodsNeeded is how many items on sale make the "add items" step done.
+const GuideGoodsNeeded = 5
+
+// GuidePinnedDays is how long after opening the guide stays first in the
+// side menu (§7.4).
+const GuidePinnedDays = 30
+
+// guideAckSteps are done by the owner saying so: saving the store's details
+// or its payment methods confirms them; the other two have a button.
+var guideAckSteps = []string{"profile", "payments", "translate", "kitchen"}
+
+// guideSkippable are the steps that may be put off. Every step but the first
+// and the last may: a required one is still asked for before opening.
+var guideSkippable = []string{"profile", "place", "goods", "tables", "images", "payments", "try",
+	"staff", "rider", "app", "platforms", "promo", "translate", "kitchen"}
+
+// GuideStep is one line of the guide.
+type GuideStep struct {
+	Key  string `json:"key"`
+	Done bool   `json:"done"`
+	// Skipped: the owner chose "later".
+	Skipped bool `json:"skipped"`
+	// Required: the store cannot open before it is done.
+	Required bool `json:"required"`
+	// Confirm: the owner says when it is done, nothing in the data tells.
+	Confirm bool `json:"confirm"`
+	// Count and Need: how far the step is (items on sale, of five).
+	Count int `json:"count,omitempty"`
+	Need  int `json:"need,omitempty"`
+	// Waiting: a test order came in and waits to be accepted.
+	Waiting bool `json:"waiting,omitempty"`
+}
+
+// GuideModes is how the store sells, which decides the steps.
+type GuideModes struct {
+	Delivery bool `json:"delivery"`
+	Pickup   bool `json:"pickup"`
+	DineIn   bool `json:"dine_in"`
+}
+
+// Onboarding is everything the guide page shows.
+type Onboarding struct {
+	Steps []GuideStep `json:"steps"`
+	// More are the next things worth doing; they do not count.
+	More  []GuideStep `json:"more"`
+	Done  int         `json:"done"`
+	Total int         `json:"total"`
+	// Next is the first step left to do, "" when every one is.
+	Next string `json:"next"`
+	// Missing are the required steps not done yet; the store opens when there are none.
+	Missing   []string   `json:"missing"`
+	Preparing bool       `json:"preparing"`
+	OpenedAt  *time.Time `json:"opened_at"`
+	// Pinned: the guide is the first line of the side menu (§7.4). Listed:
+	// it is under the settings instead.
+	Pinned    bool       `json:"pinned"`
+	Listed    bool       `json:"listed"`
+	Dismissed bool       `json:"dismissed"`
+	Modes     GuideModes `json:"modes"`
+	Prep      *StorePrep `json:"prep"`
+	// Seen are the pages whose tips this account has seen.
+	Seen []string `json:"seen"`
+}
+
+type onboardingRow struct {
+	exists     bool
+	acks       []string
+	skipped    []string
+	dismissed  *time.Time
+	finishedAt *time.Time
+}
+
+func readOnboarding(ctx context.Context, q Querier, branchID int64) (onboardingRow, error) {
+	r := onboardingRow{exists: true}
+	err := q.QueryRow(ctx, `SELECT acks, skipped, dismissed_at, finished_at FROM branch_onboarding WHERE branch_id=$1`, branchID).
+		Scan(&r.acks, &r.skipped, &r.dismissed, &r.finishedAt)
+	if isNoRows(err) {
+		return onboardingRow{}, nil
+	}
+	return r, err
+}
+
+// guideData is what the steps are worked out from, read in one query.
+type guideData struct {
+	hasZone, hasLogo, hasCover            bool
+	goods, tables                         int
+	accepted, waiting                     bool
+	staff, rider, app, platforms, promoOn bool
+}
+
+func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
+	var d guideData
+	err := q.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
+		coalesce(t.published->>'logo_url', '') <> '', coalesce(t.published->>'cover_url', '') <> '',
+		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived AND i.published AND i.price > 0),
+		(SELECT count(*) FROM dining_tables d WHERE d.branch_id = b.id AND d.active),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.accepted_at IS NOT NULL),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.acceptance_status = 'pending'),
+		EXISTS (SELECT 1 FROM user_branch_roles r WHERE r.branch_id = b.id AND r.role <> 'owner'),
+		EXISTS (SELECT 1 FROM staff_posts p WHERE p.branch_id = b.id AND p.kind = 'rider'),
+		EXISTS (SELECT 1 FROM user_branch_roles r JOIN sessions s ON s.user_id = r.user_id
+			WHERE r.branch_id = b.id AND r.role <> 'owner' AND s.kind = 'token')
+			OR EXISTS (SELECT 1 FROM user_branch_roles r JOIN rider_devices v ON v.user_id = r.user_id
+			WHERE r.branch_id = b.id AND r.role <> 'owner'),
+		EXISTS (SELECT 1 FROM branch_platforms p WHERE p.branch_id = b.id AND p.enabled),
+		EXISTS (SELECT 1 FROM promotions p WHERE p.branch_id = b.id AND p.status = 'active'
+			AND (p.ends_at IS NULL OR p.ends_at > now()))
+		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
+		WHERE b.id = $1`, branchID).
+		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
+			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn)
+	if isNoRows(err) {
+		return d, ErrNotFound
+	}
+	return d, err
+}
+
+func guideModes(b *Branch, d guideData) GuideModes {
+	return GuideModes{Delivery: b.DeliveryEnabled, Pickup: b.PickupEnabled,
+		DineIn: slices.Contains(b.ServiceModes, "dine_in") || d.tables > 0}
+}
+
+// guideSteps works out the steps of one store (§7.2, §7.3).
+func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideStep, modes GuideModes) {
+	modes = guideModes(b, d)
+	dineInOnly := !modes.Delivery && !modes.Pickup
+	acked := func(k string) bool { return slices.Contains(r.acks, k) }
+	step := func(key string, done, required bool) GuideStep {
+		return GuideStep{Key: key, Done: done, Required: required, Confirm: slices.Contains(guideAckSteps, key),
+			Skipped: !done && slices.Contains(r.skipped, key)}
+	}
+	steps = append(steps, step("account", true, false))
+	steps = append(steps, step("profile", strings.TrimSpace(b.Phone) != "" && acked("profile"), true))
+	steps = append(steps, step("place", b.Lat != nil && (!modes.Delivery || d.hasZone), true))
+	goods := step("goods", d.goods >= GuideGoodsNeeded, true)
+	goods.Count, goods.Need = min(d.goods, GuideGoodsNeeded), GuideGoodsNeeded
+	steps = append(steps, goods)
+	if dineInOnly {
+		steps = append(steps, step("tables", d.tables > 0, true))
+	}
+	steps = append(steps, step("images", d.hasLogo && d.hasCover, true))
+	steps = append(steps, step("payments", acked("payments"), true))
+	try := step("try", d.accepted, false)
+	try.Waiting = !d.accepted && d.waiting
+	steps = append(steps, try)
+	steps = append(steps, step("open", b.OpenedAt != nil, false))
+
+	if modes.DineIn && !dineInOnly {
+		more = append(more, step("tables", d.tables > 0, false))
+	}
+	more = append(more, step("staff", d.staff, false))
+	if modes.Delivery {
+		more = append(more, step("rider", d.rider, false))
+	}
+	if d.staff || d.rider {
+		more = append(more, step("app", d.app, false))
+	}
+	more = append(more, step("platforms", d.platforms, false))
+	more = append(more, step("promo", d.promoOn, false))
+	more = append(more, step("translate", acked("translate"), false))
+	more = append(more, step("kitchen", acked("kitchen"), false))
+	return steps, more, modes
+}
+
+// missingSteps are the required steps not done.
+func missingSteps(steps []GuideStep) []string {
+	out := []string{}
+	for _, s := range steps {
+		if s.Required && !s.Done {
+			out = append(out, s.Key)
+		}
+	}
+	return out
+}
+
+// Onboarding is the guide of one store as its owner (userID) sees it.
+func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboarding, error) {
+	prep, err := a.StorePrep(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	d, err := readGuideData(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	r, err := readOnboarding(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}}
+	out.Steps, out.More, out.Modes = guideSteps(b, d, r)
+	out.Missing = missingSteps(out.Steps)
+	out.Total = len(out.Steps)
+	for _, s := range out.Steps {
+		if s.Done || (s.Skipped && !s.Required) {
+			out.Done++
+		}
+	}
+	for _, pass := range []bool{false, true} {
+		for _, s := range out.Steps {
+			if out.Next == "" && !s.Done && s.Skipped == pass && (s.Key != "try" || b.Preparing) {
+				out.Next = s.Key
+			}
+		}
+	}
+	// A store that went through the guide keeps it: first in the side menu
+	// while it gets ready and for a month after opening, then under the
+	// settings. Stores that opened before the guide existed have none.
+	guided := r.exists || b.Preparing
+	recent := b.OpenedAt != nil && time.Since(*b.OpenedAt) < GuidePinnedDays*24*time.Hour
+	out.Pinned = guided && !out.Dismissed && (b.Preparing || recent)
+	out.Listed = guided
+	if guided && (!r.exists || len(out.Missing) == 0 && r.finishedAt == nil) {
+		// finished_at: the first time every step needed to open was done (the platform's funnel)
+		if _, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, finished_at) VALUES ($1, CASE WHEN $2 THEN now() END)
+			ON CONFLICT (branch_id) DO UPDATE SET finished_at = coalesce(branch_onboarding.finished_at, CASE WHEN $2 THEN now() END)`,
+			branchID, len(out.Missing) == 0); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := a.DB.Query(ctx, `SELECT page FROM user_guide_seen WHERE user_id=$1 ORDER BY page`, userID)
+	if err != nil {
+		return nil, err
+	}
+	seen, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out.Seen = append(out.Seen, seen...)
+	return out, nil
+}
+
+var errGuideStep = ErrValidation("no such step")
+
+// GuideAck records that the owner confirmed a step: saving the store's
+// details confirms "profile", saving the payment methods "payments". A store
+// that opened before the guide existed keeps no guide.
+func (a *App) GuideAck(ctx context.Context, branchID int64, step string) error {
+	if !slices.Contains(guideAckSteps, step) {
+		return errGuideStep
+	}
+	_, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, acks)
+		SELECT $1, ARRAY[$2] FROM branches b WHERE b.id=$1
+			AND (b.opened_at IS NULL OR EXISTS (SELECT 1 FROM branch_onboarding o WHERE o.branch_id = b.id))
+		ON CONFLICT (branch_id) DO UPDATE SET acks = CASE WHEN $2 = ANY (branch_onboarding.acks) THEN branch_onboarding.acks
+			ELSE branch_onboarding.acks || $2 END, skipped = array_remove(branch_onboarding.skipped, $2), updated_at = now()`,
+		branchID, step)
+	return err
+}
+
+// GuideSkip puts a step off ("later"), or takes that back.
+func (a *App) GuideSkip(ctx context.Context, branchID int64, step string, skip bool) error {
+	if !slices.Contains(guideSkippable, step) {
+		return errGuideStep
+	}
+	_, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, skipped) VALUES ($1, CASE WHEN $3 THEN ARRAY[$2] ELSE '{}' END)
+		ON CONFLICT (branch_id) DO UPDATE SET skipped = CASE
+			WHEN NOT $3 THEN array_remove(branch_onboarding.skipped, $2)
+			WHEN $2 = ANY (branch_onboarding.skipped) THEN branch_onboarding.skipped
+			ELSE branch_onboarding.skipped || $2 END, updated_at = now()`, branchID, step, skip)
+	return err
+}
+
+// GuideDismiss folds the guide away (it moves under the settings), or brings it back.
+func (a *App) GuideDismiss(ctx context.Context, branchID int64, dismiss bool) error {
+	_, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, dismissed_at) VALUES ($1, CASE WHEN $2 THEN now() END)
+		ON CONFLICT (branch_id) DO UPDATE SET dismissed_at = CASE WHEN $2 THEN coalesce(branch_onboarding.dismissed_at, now()) END,
+			updated_at = now()`, branchID, dismiss)
+	return err
+}
+
+// GuideSeen records that an account went through one page's tips.
+func (a *App) GuideSeen(ctx context.Context, userID int64, page string) error {
+	if !guidePageRe(page) {
+		return ErrValidation("no such page")
+	}
+	_, err := a.DB.Exec(ctx, `INSERT INTO user_guide_seen (user_id, page) VALUES ($1, $2)
+		ON CONFLICT (user_id, page) DO UPDATE SET seen_at = now()`, userID, page)
+	return err
+}
+
+func guidePageRe(p string) bool {
+	if p == "" || len(p) > 32 || p[0] < 'a' || p[0] > 'z' {
+		return false
+	}
+	for _, r := range p {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// errStepsLeft is opening a store whose required steps are not all done.
+func errStepsLeft(missing []string) *Error {
+	return ErrD(http.StatusConflict, "STEPS_LEFT", "finish the opening guide first: "+strings.Join(missing, ", "),
+		map[string]any{"missing": missing})
+}
+
+// checkReadyToOpen refuses to open a store with required steps left (§6.2).
+func checkReadyToOpen(ctx context.Context, tx pgx.Tx, branchID int64) error {
+	b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
+	if err != nil {
+		return err
+	}
+	if !b.Preparing {
+		return nil
+	}
+	d, err := readGuideData(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	r, err := readOnboarding(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	steps, _, _ := guideSteps(b, d, r)
+	if missing := missingSteps(steps); len(missing) > 0 {
+		return errStepsLeft(missing)
+	}
+	return nil
+}
+
+// ---- reminders (§7.7) ----
+
+// guideReminderDays are the days after signing up when a store still getting
+// ready is reminded what is left, in its platform messages.
+var guideReminderDays = []int{1, 3, 7}
+
+const guideRemindInterval = time.Hour
+
+var guideStepNames = map[string][2]string{
+	"profile": {"店铺资料", "store details"}, "place": {"位置和配送范围", "location and delivery area"},
+	"goods": {"添加商品", "items"}, "tables": {"堂食桌台", "tables"}, "images": {"头像和封面", "logo and cover"},
+	"payments": {"收款方式", "payment methods"},
+}
+
+// guideReminderText is the message: what is left, in Chinese and English.
+func guideReminderText(store string, missing []string) string {
+	zh, en := []string{}, []string{}
+	for _, k := range missing {
+		if n, ok := guideStepNames[k]; ok {
+			zh, en = append(zh, n[0]), append(en, n[1])
+		}
+	}
+	if len(zh) == 0 {
+		return fmt.Sprintf("开店引导：「%s」的准备都做好了，到后台“开店引导”点“开始营业”，顾客就能下单了。\n"+
+			"Opening guide: %s is ready. Open it from the opening guide in the back office and customers can order.", store, store)
+	}
+	return fmt.Sprintf("开店引导：「%s」还在筹备中，还差 %d 步就能开始营业：%s。到后台“开店引导”接着做，有问题直接在这里问我们。\n"+
+		"Opening guide: %s is getting ready, %d steps to go before it can open: %s. Carry on in the opening guide in the back office, and ask us here if you need help.",
+		store, len(zh), strings.Join(zh, "、"), store, len(en), strings.Join(en, ", "))
+}
+
+// RemindPreparing sends each store getting ready its reminders that are due
+// and not sent, and says how many went out. Without a chat server nothing
+// can be sent: the days are marked anyway, the guide page says the same.
+func (a *App) RemindPreparing(ctx context.Context) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, floor(extract(epoch FROM now() - b.created_at) / 86400)::int,
+		coalesce(o.reminded, '{}')
+		FROM branches b LEFT JOIN branch_onboarding o ON o.branch_id = b.id
+		WHERE b.opened_at IS NULL AND b.deleted_at IS NULL AND b.created_at < now() - interval '1 day'
+			AND b.created_at > now() - interval '30 days'`)
+	if err != nil {
+		return 0, err
+	}
+	sent := 0
+	type due struct {
+		id   int64
+		name string
+		days []int
+	}
+	var list []due
+	for rows.Next() {
+		var id int64
+		var name string
+		var age int
+		var sent []int32
+		if err := rows.Scan(&id, &name, &age, &sent); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		var days []int
+		for _, d := range guideReminderDays {
+			if d <= age && !slices.Contains(sent, int32(d)) {
+				days = append(days, d)
+			}
+		}
+		if len(days) > 0 {
+			list = append(list, due{id, name, days})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, s := range list {
+		// mark first: two workers do not both send it
+		tag, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, reminded) VALUES ($1, $2)
+			ON CONFLICT (branch_id) DO UPDATE SET reminded = (SELECT array_agg(DISTINCT d ORDER BY d) FROM unnest(branch_onboarding.reminded || $2) d)
+			WHERE NOT (branch_onboarding.reminded @> $2)`, s.id, s.days)
+		if err != nil {
+			return 0, err
+		}
+		if tag.RowsAffected() == 0 || a.IM == nil {
+			continue
+		}
+		b, err := a.BranchByID(ctx, s.id)
+		if err != nil {
+			return 0, err
+		}
+		d, err := readGuideData(ctx, a.DB, s.id)
+		if err != nil {
+			return 0, err
+		}
+		r, err := readOnboarding(ctx, a.DB, s.id)
+		if err != nil {
+			return 0, err
+		}
+		steps, _, _ := guideSteps(b, d, r)
+		if err := a.sendPlatformNote(ctx, s.id, b.Name, guideReminderText(b.Name, missingSteps(steps))); err != nil {
+			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
+			continue
+		}
+		sent++
+	}
+	return sent, nil
+}
+
+// sendPlatformNote writes to a store in its platform messages as the
+// platform itself (no member of staff): a reminder from this system.
+func (a *App) sendPlatformNote(ctx context.Context, branchID int64, name, text string) error {
+	if err := a.platformAccount(ctx); err != nil {
+		return err
+	}
+	if err := a.chatAccount(ctx, branchIM(branchID), name); err != nil {
+		return err
+	}
+	return a.IM.SendText(ctx, platformIM, branchIM(branchID), text, `{"auto":true}`)
+}

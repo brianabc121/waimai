@@ -202,7 +202,7 @@ async function create() {
       website: website.value, elapsed_ms: Date.now() - opened,
     })
     await signedUp(out.branch_id)
-    router.replace('/merchant/orders')
+    router.replace('/merchant/start')
   } catch (e) {
     error.value = describe(e)
     // The number or its code was the trouble: back to where they are typed.

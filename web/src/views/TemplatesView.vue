@@ -76,11 +76,11 @@ const discard = () => run(() => post(base() + '/discard'))
         <label class="field"><span>{{ t('theme_color') }}</span>
           <span class="row" style="gap:8px"><input type="color" v-model="form.theme_color" name="theme" style="width:56px;height:38px;padding:2px" />
             <input v-model="form.theme_color" maxlength="7" style="width:120px" /></span></label>
-        <ImageUpload v-model="form.logo_url" :base="`/merchant/branches/${bid}`" :ratio="1" :width="400" :label="t('im.logo')" testid="tpl-logo" />
-        <ImageUpload v-model="form.cover_url" :base="`/merchant/branches/${bid}`" :ratio="16 / 9" :width="1280" :label="t('im.cover')" :hint="t('im.cover_hint')" testid="tpl-cover" />
+        <ImageUpload v-model="form.logo_url" :base="`/merchant/branches/${bid}`" :ratio="1" :width="400" :label="t('im.logo')" testid="tpl-logo" data-guide="tpl-logo" />
+        <ImageUpload v-model="form.cover_url" :base="`/merchant/branches/${bid}`" :ratio="16 / 9" :width="1280" :label="t('im.cover')" :hint="t('im.cover_hint')" testid="tpl-cover" data-guide="tpl-cover" />
         <div class="row wrap" style="gap:8px">
           <button class="btn" :disabled="busy || !dirty" data-test="save-draft" @click="save">{{ t('save_draft') }}</button>
-          <button class="btn primary" :disabled="busy || (!dirty && !current.draft)" data-test="publish-tpl" @click="publish">{{ t('publish_tpl') }}</button>
+          <button class="btn primary" :disabled="busy || (!dirty && !current.draft)" data-test="publish-tpl" data-guide="tpl-publish" @click="publish">{{ t('publish_tpl') }}</button>
           <button class="btn link" v-if="current.draft" :disabled="busy" @click="discard">{{ t('discard') }}</button>
         </div>
         <div class="small muted">{{ t('preview_hint') }}</div>

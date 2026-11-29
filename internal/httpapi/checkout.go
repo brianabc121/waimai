@@ -74,6 +74,11 @@ func (s *Server) savePaySettings(c *gin.Context, bid int64) {
 		fail(c, err)
 		return
 	}
+	// and the payment methods that step (docs/MERCHANT_SIGNUP_DESIGN.md §7.2)
+	if err := s.App.GuideAck(c, bid, "payments"); err != nil {
+		fail(c, err)
+		return
+	}
 	s.payOptions(c, bid)
 }
 

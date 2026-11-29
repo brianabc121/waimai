@@ -939,6 +939,11 @@ func (s *Server) saveSettings(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// saving the store's details confirms that step of the opening guide
+	if err := s.App.GuideAck(c, bid, "profile"); err != nil {
+		fail(c, err)
+		return
+	}
 	c.JSON(200, b)
 }
 

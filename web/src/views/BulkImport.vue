@@ -67,7 +67,7 @@ const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : 
     <p class="bi-intro">{{ t('bi.intro') }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="bi-ways">
-      <div class="bi-way" data-testid="way-excel">
+      <div class="bi-way" data-testid="way-excel" data-guide="imp-excel">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" /></svg></div>
         <div class="tx">
           <h2>{{ t('bi.xl_title') }}</h2>
@@ -78,7 +78,7 @@ const who = (r: ImportRecord) => r.uploader === 'platform' ? t('bi.platform') : 
           </div>
         </div>
       </div>
-      <div class="bi-way ai" data-testid="way-image">
+      <div class="bi-way ai" data-testid="way-image" data-guide="imp-photo">
         <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></div>
         <div class="tx">
           <h2>{{ t('bi.img_title') }}</h2>
