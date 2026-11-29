@@ -92,8 +92,13 @@ func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderCha
 // runRiderChatTr translates messages into one language and tells the pages.
 func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 	tr := a.translator()
-	if tr == nil || len(j.IDs) == 0 {
+	if len(j.IDs) == 0 {
 		return nil
+	}
+	if tr == nil {
+		// this process has no translator (yet): forget that it was asked, so that a later read asks again
+		_, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, j.IDs, j.Lang)
+		return err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, lang, body FROM rider_messages WHERE id = ANY($1) AND order_id=$2 AND kind='text'
 		AND COALESCE(tr->>$3, '') = ''`, j.IDs, j.OrderID, j.Lang)

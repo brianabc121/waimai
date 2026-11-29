@@ -259,3 +259,84 @@ func (s *Server) riderCallEnd(c *gin.Context) {
 		reply(c, call, err)
 	}
 }
+
+// ---- the store's and the platform's read-only pages ----
+
+func (s *Server) riderChatDeskRoutes(auth, admin *gin.RouterGroup) {
+	auth.GET("/merchant/branches/:bid/rider-chats", s.storeRiderChats)
+	auth.GET("/merchant/branches/:bid/rider-chats/:order", s.storeRiderChat)
+	admin.GET("/rider-chats", s.adminRiderChats)
+	admin.GET("/rider-chats/:order", s.adminRiderChat)
+	admin.POST("/rider-chats/:order/resolve", s.adminRiderChatResolve)
+	admin.POST("/rider-chats/:order/rider-off", s.adminRiderChatOff)
+}
+
+func riderChatFilter(c *gin.Context) app.RiderChatFilter {
+	return app.RiderChatFilter{Q: c.Query("q"), State: c.Query("state"), Missed: c.Query("missed") == "1",
+		Reported: c.Query("reported") == "1", RiderID: queryInt(c, "rider"), Page: queryPage(c)}
+}
+
+func (s *Server) storeRiderChats(c *gin.Context) {
+	bid, ok := branchScope(c, pRiderChat)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	f := riderChatFilter(c)
+	f.BranchID, f.Brands = bid, brands
+	l, err := s.App.StoreRiderChats(c, f)
+	reply(c, l, err)
+}
+
+// storeRiderChat is a conversation for the store: read only, and reading it
+// marks nothing as read for either side.
+func (s *Server) storeRiderChat(c *gin.Context) {
+	bid, ok := branchScope(c, pRiderChat)
+	if !ok {
+		return
+	}
+	brands, ok := s.brandView(c, bid)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "order"); ok {
+		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+		v, err := s.App.RiderChat(c, app.RiderChatViewer{BranchID: bid, Brands: brands, Lang: reqLang(c)}, id, max(after, 0))
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) adminRiderChats(c *gin.Context) {
+	f := riderChatFilter(c)
+	f.BranchID = queryInt(c, "branch_id")
+	l, err := s.App.AdminRiderChats(c, f)
+	reply(c, l, err)
+}
+
+func (s *Server) adminRiderChat(c *gin.Context) {
+	if id, ok := idParam(c, "order"); ok {
+		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+		v, err := s.App.AdminRiderChat(c, adminActor(c), id, max(after, 0))
+		reply(c, v, err)
+	}
+}
+
+func (s *Server) adminRiderChatResolve(c *gin.Context) {
+	if id, ok := idParam(c, "order"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminResolveRiderReports(c, adminActor(c), id))
+	}
+}
+
+func (s *Server) adminRiderChatOff(c *gin.Context) {
+	id, ok := idParam(c, "order")
+	var in struct {
+		Off bool `json:"off"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.AdminRiderChatOff(c, adminActor(c), id, in.Off))
+}

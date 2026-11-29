@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -353,4 +354,84 @@ func TestRiderChatTranslateBlockReport(t *testing.T) {
 	if reports != 2 {
 		t.Fatalf("reports: %d", reports)
 	}
+}
+
+// TestRiderChatDesk: the store's and the platform's read-only pages.
+func TestRiderChatDesk(t *testing.T) {
+	s := newStore(t, true)
+	ctx := context.Background()
+	a := testApp
+	o, customer := riderChatOrder(t, s)
+	cu, r1 := app.RiderChatViewer{CustomerID: customer}, app.RiderChatViewer{RiderID: s.rider1}
+	_, err := a.RiderChatSend(ctx, cu, o.ID, app.RiderChatInput{Kind: "text", Text: "门口有只黑狗，别怕"})
+	noErr(t, err)
+
+	l, err := a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID})
+	noErr(t, err)
+	if l.Total != 1 || l.Chats[0].OrderID != o.ID || l.Chats[0].State != "delivering" || l.Chats[0].LastText == "" || len(l.Riders) != 1 {
+		t.Fatalf("the store's list: %+v", l)
+	}
+	for q, want := range map[string]int{"黑狗": 1, o.PublicNo: 1, "nothing like this": 0} {
+		if l, err = a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, Q: q}); err != nil || l.Total != want {
+			t.Fatalf("search %q: %+v %v", q, l, err)
+		}
+	}
+	if l, err = a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, State: "closed"}); err != nil || l.Total != 0 {
+		t.Fatalf("closed ones: %+v %v", l, err)
+	}
+	// a desk limited to other brands sees nothing
+	if l, err = a.StoreRiderChats(ctx, app.RiderChatFilter{BranchID: s.branchID, Brands: []int64{}}); err != nil || l.Total != 0 {
+		t.Fatalf("no brands: %+v %v", l, err)
+	}
+	_, err = a.RiderChat(ctx, app.RiderChatViewer{BranchID: s.branchID, Brands: []int64{}}, o.ID, 0)
+	wantCode(t, err, "NOT_FOUND")
+
+	// the store reads: both names, the customer's number masked, and nobody's unread changes
+	v, err := a.RiderChat(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID, 0)
+	noErr(t, err)
+	if v.CanSend || v.Why != "readonly" || v.Customer == nil || v.Rider == nil || !strings.Contains(v.Customer.Phone, "•") || len(v.Messages) != 1 {
+		t.Fatalf("the store's view: %+v", v)
+	}
+	noErr(t, a.RiderChatRead(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID))
+	if rv, err := a.RiderChat(ctx, r1, o.ID, 0); err != nil || rv.Unread != 1 {
+		t.Fatalf("the store's reading touched the rider's unread: %+v %v", rv, err)
+	}
+
+	// the platform: each opening is logged, complaints are dealt with, a rider can be stopped
+	admin := adminActor(t)
+	noErr(t, a.RiderChatReport(ctx, cu, o.ID, "harassment", ""))
+	al, err := a.AdminRiderChats(ctx, app.RiderChatFilter{Reported: true, BranchID: s.branchID})
+	noErr(t, err)
+	if al.Total != 1 || al.Reported != 1 || al.Chats[0].Reports != 1 {
+		t.Fatalf("reported ones: %+v", al)
+	}
+	var before, after int
+	count := func() int {
+		var n int
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM admin_audit_logs WHERE action='rider_chat.view' AND target_id=$1`, o.ID).Scan(&n))
+		return n
+	}
+	before = count()
+	av, err := a.AdminRiderChat(ctx, admin, o.ID, 0)
+	noErr(t, err)
+	if len(av.Reports) != 1 || av.Reports[0].Reason != "harassment" || av.Customer == nil || strings.Contains(av.Customer.Phone, "•") {
+		t.Fatalf("the platform's view: %+v", av)
+	}
+	_, err = a.AdminRiderChat(ctx, admin, o.ID, av.Messages[len(av.Messages)-1].ID)
+	noErr(t, err)
+	if after = count(); after != before+1 {
+		t.Fatalf("openings logged: %d then %d", before, after)
+	}
+	noErr(t, a.AdminResolveRiderReports(ctx, admin, o.ID))
+	if al, err = a.AdminRiderChats(ctx, app.RiderChatFilter{Reported: true, BranchID: s.branchID}); err != nil || al.Total != 0 {
+		t.Fatalf("after dealing with it: %+v %v", al, err)
+	}
+	noErr(t, a.AdminRiderChatOff(ctx, admin, o.ID, true))
+	_, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "quick", Code: "arrived"})
+	wantCode(t, err, "CHAT_MUTED")
+	_, err = a.RiderChatSend(ctx, cu, o.ID, app.RiderChatInput{Kind: "text", Text: "还在吗"})
+	noErr(t, err)
+	noErr(t, a.AdminRiderChatOff(ctx, admin, o.ID, false))
+	_, err = a.RiderChatSend(ctx, r1, o.ID, app.RiderChatInput{Kind: "quick", Code: "arrived"})
+	noErr(t, err)
 }

@@ -77,6 +77,9 @@ type RiderChatViewer struct {
 	RiderID    int64
 	BranchID   int64
 	Admin      bool
+	// Brands narrows what someone at the store's desk sees to the orders of
+	// these brands; nil is all of them.
+	Brands []int64
 	// Lang is the language the viewer reads in: what others typed is
 	// translated into it, and what they type is taken to be in it.
 	Lang string
@@ -160,6 +163,15 @@ func riderThreadFor(ctx context.Context, q Querier, v RiderChatViewer, orderID i
 	default:
 		if !v.Admin && t.BranchID != v.BranchID {
 			return nil, ErrNotFound
+		}
+		if !v.Admin && v.Brands != nil {
+			var in bool
+			if err := q.QueryRow(ctx, `SELECT brand_id = ANY($2::bigint[]) FROM orders WHERE id=$1`, orderID, v.Brands).Scan(&in); err != nil || !in {
+				if err != nil && !isNoRows(err) {
+					return nil, err
+				}
+				return nil, ErrNotFound
+			}
 		}
 	}
 	return t, nil
@@ -273,8 +285,12 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		}
 		out.IBlocked = t.RiderBlocked && !t.former
 	default:
-		out.Customer = &RiderChatPeer{Name: t.CustomerName}
-		out.Rider = &RiderChatPeer{Name: t.RiderName}
+		// the store sees the customer's number only by its end, like on its other pages
+		out.Customer = &RiderChatPeer{Name: t.CustomerName, Phone: maskPhone(t.CustomerPhone)}
+		out.Rider = &RiderChatPeer{Name: t.RiderName, Phone: t.RiderPhone}
+		if v.Admin {
+			out.Customer.Phone = t.CustomerPhone
+		}
 		out.Why = "readonly"
 		if !out.Open {
 			out.Why = "closed"
@@ -372,6 +388,15 @@ func (a *App) riderChatWritable(ctx context.Context, tx pgx.Tx, v RiderChatViewe
 	case t.CustomerBlocked || t.RiderBlocked:
 		// whoever blocked gets the same answer: they lift the block first
 		return nil, errRiderChatBlocked
+	}
+	if side == "rider" {
+		off, err := riderChatOff(ctx, tx, v.RiderID)
+		if err != nil {
+			return nil, err
+		}
+		if off {
+			return nil, Err(http.StatusForbidden, "CHAT_MUTED", "the platform stopped you from writing to customers")
+		}
 	}
 	if side == "customer" {
 		var muted bool
