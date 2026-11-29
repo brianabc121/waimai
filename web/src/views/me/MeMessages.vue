@@ -4,6 +4,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customerChats, day, lastLine, listen, connect, type ChatThread } from '../../chat'
+import { riderChats, riderLastLine, type RiderChatCard } from '../../riderChat'
 import { t } from '../../i18n'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
@@ -14,16 +15,17 @@ const route = useRoute(), router = useRouter()
 // ---- chats ----
 const tab = ref<'chats' | 'notices'>(route.query.tab === 'notices' ? 'notices' : 'chats')
 const chats = ref<ChatThread[] | null>(null), chatOn = ref(true)
+const riders = ref<RiderChatCard[]>([]) // the conversations with riders, one per order
 const support = ref<ChatThread | null>(null) // the conversation with platform support, kept on top
 async function loadChats() {
   try {
-    const r = await customerChats()
-    chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support
-    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0)
+    const [r, rc] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] }))])
+    chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support; riders.value = rc.chats
+    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0)
     // Open on the notices where chat is not set up, and where only they have something new.
-    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread, chats0 = first
+    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0), chats0 = first
     first = false
-    if (!route.query.tab && !tabPicked && chats0 && ((!r.enabled && !r.chats.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
+    if (!route.query.tab && !tabPicked && chats0 && ((!r.enabled && !r.chats.length && !rc.chats.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
   } catch (e) { error.value = describe(e) }
 }
 let tabPicked = false, first = true
@@ -80,7 +82,17 @@ async function readAll() {
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <template v-if="tab === 'chats'">
-      <div v-if="chats && !chats.length && !support" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
+      <div v-if="riders.length" class="card clist" data-testid="rider-chats">
+        <router-link v-for="c in riders" :key="c.order_id" :to="`/chat/rider/${c.token}`" class="crow" data-testid="rider-chat-row">
+          <span class="me-logo rd"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.500-7h5l3.500 7M9.500 10 8 7H5.500M14.500 10l1-3h2.500" /></svg></span>
+          <span class="grow">
+            <span class="row between"><b>{{ c.peer || t('rc.rider') }}</b><span class="small muted">{{ day(c.last_at) }}</span></span>
+            <span class="row between"><span class="last">{{ riderLastLine(c, 'customer') }}</span><i v-if="c.unread" class="num" data-testid="rider-chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
+            <span class="tag" :class="c.open ? 'warn' : ''">{{ t('rc.rider') }} · {{ c.store }} · #{{ c.public_no }}<template v-if="!c.open"> · {{ t('rc.closed_short') }}</template></span>
+          </span>
+        </router-link>
+      </div>
+      <div v-if="chats && !chats.length && !support && !riders.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
       <div v-if="chats?.length || support" class="card clist" data-testid="chats">
         <router-link v-if="support" to="/me/support/chat" class="crow" data-testid="chat-row-support">
           <span class="me-logo sp">{{ t('sp.ava') }}</span>

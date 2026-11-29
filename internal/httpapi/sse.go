@@ -21,6 +21,8 @@ type subscription struct {
 	branch int64
 	order  int64
 	rider  int64
+	// a signed-in customer, wherever they are on the site
+	customer int64
 }
 
 func (s *subscription) matches(ev app.Event) bool {
@@ -29,6 +31,9 @@ func (s *subscription) matches(ev app.Event) bool {
 	}
 	if s.order != 0 {
 		return s.order == ev.OrderID
+	}
+	if s.customer != 0 {
+		return s.customer == ev.CustomerID
 	}
 	for _, r := range ev.RiderIDs {
 		if r == s.rider {

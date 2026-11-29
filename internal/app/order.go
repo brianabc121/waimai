@@ -233,6 +233,9 @@ type Order struct {
 	// Batches are the order's batches: the order itself, each add-on (or
 	// dine-in round), and the customer's add-ons waiting for the store.
 	Batches []OrderBatch `json:"batches"`
+	// RiderChat is the order's conversation between customer and rider, for
+	// those two only.
+	RiderChat *RiderChatBrief `json:"rider_chat,omitempty"`
 	// Addon says whether dishes can still be added (delivery and pickup).
 	Addon *AddonState `json:"addon,omitempty"`
 	// Voids are the dishes taken off the order, Refunds the money given back

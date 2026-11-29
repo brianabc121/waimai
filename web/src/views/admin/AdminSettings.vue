@@ -13,7 +13,7 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string }
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; rider_chat_hours?: number }
   otp_sent_today?: number
   weak_secret: boolean
 }
@@ -25,7 +25,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'translate', 'vision', 'site'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'translate', 'vision', 'site', 'rider_chat'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -95,6 +95,7 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'app_push') return { on: a.app_push, text: t(a.app_push ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'translate') return { on: a.translate !== 'off', text: t('ad.set.tr_' + a.translate) }
   if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
+  if (g === 'rider_chat') return { on: true, text: t('ad.set.rc_on', { h: a.rider_chat_hours ?? 3 }) }
   if (g === 'site') return { on: !!a.site, text: a.site ? t('ad.set.site_on', { d: a.site }) : t('ad.set.off') }
   return { on: a.sms !== 'log', text: t('ad.set.sms_' + a.sms) }
 }
@@ -159,7 +160,7 @@ const usd = (n: number) => '$' + n.toFixed(n < 1 ? 3 : 2)
             </select>
             <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t('ad.set.fcm_ph')"></textarea>
             <input v-else v-model="draft[s.key]" :type="s.secret ? 'password' : 'text'" autocomplete="new-password" spellcheck="false"
-              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : ''" />
+              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : ''" />
             <button v-if="s.source === 'admin' || s.unreadable" class="btn small danger" :disabled="busy" data-testid="clear" @click="clear(s)">{{ t('ad.set.clear') }}</button>
           </div>
         </div>

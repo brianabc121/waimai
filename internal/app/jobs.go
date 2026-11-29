@@ -164,6 +164,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runChatAlert(ctx, p)
+	case "rider_chat_alert":
+		var p riderChatAlertJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runRiderChatAlert(ctx, p)
 	case "support_alert":
 		var p supportAlertJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

@@ -53,6 +53,9 @@ type Config struct {
 	// StoreSiteDomain is the domain under which each store has its own page,
 	// <store_no>.<StoreSiteDomain> (docs/ORDER_TYPES_DESIGN.md §5).
 	StoreSiteDomain string
+	// RiderChatHours is how long after a delivery ended the customer and the
+	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
+	RiderChatHours string
 
 	// Web push for the staff workbench in a browser. Empty keys turn it off.
 	// Make a pair with: admin vapid
@@ -126,6 +129,7 @@ func Load() Config {
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
+		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
 		SMSProvider:        env("SMS_PROVIDER", "log"),
 		SMSWebhookURL:      env("SMS_WEBHOOK_URL", ""),
 		SMSWebhookAuth:     env("SMS_WEBHOOK_AUTH", ""),
