@@ -12,6 +12,7 @@ import ChatPane from './ChatPane.vue'
 import ChatReport from './ChatReport.vue'
 import AssistBar from './AssistBar.vue'
 import { clipView, currentClip } from '../../cardClip'
+import { cardOptOut } from '../../cardSends'
 import './chatpage.css'
 
 const props = defineProps<{ slug: string }>()
@@ -54,6 +55,13 @@ function bring() {
   if (q.item || q.paste) void router.replace({ query: {} })
 }
 async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile() }
+// "no more" under one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
+async function noMore(msg: string) {
+  const store = info.value ? pick(info.value.store_name, info.value.store_name_en) : ''
+  if (!confirm(t('mst.no_more_q', { store }))) return
+  try { const out = await cardOptOut(props.slug, msg); note.value = t('mst.no_more_done', { store: out.store || store }) }
+  catch (e) { error.value = (e as Error).message }
+}
 async function quiet() {
   menu.value = false
   if (!info.value) return
@@ -91,7 +99,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
-      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
+      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>
         <div v-if="!info.open_now" class="ch-tip warn" data-testid="chat-closed-note">{{ t('ch.closed_note') }}</div>
@@ -105,7 +113,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         </div>
       </template>
     </ChatPane>
-    <ChatReport v-if="reporting" :path="`/customer/chats/${slug}/report`" :title="t('ch.report_store')" @close="reporting = false"
+    <ChatReport v-if="reporting" :path="`/customer/chats/${slug}/report`" :title="t('ch.report_store')" optout @close="reporting = false"
       @done="reporting = false; note = t('ch.reported')" />
   </div>
 </template>

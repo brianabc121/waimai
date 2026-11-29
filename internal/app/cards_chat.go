@@ -51,6 +51,8 @@ type CardLook struct {
 // products were sent with, and — for the store or the platform that sent it
 // — whether the customer opened them, claimed a coupon from them (Q15).
 type CardMsg struct {
+	// Promo: one of the store's offers (card_sends.go); the customer can say no more under it
+	Promo   bool      `json:"promo,omitempty"`
 	Sent    []CardRef `json:"sent,omitempty"`
 	Opened  []CardRef `json:"opened,omitempty"`
 	Claimed []CardRef `json:"claimed,omitempty"`
@@ -92,9 +94,9 @@ func (a *App) LookCards(ctx context.Context, v CardViewer, in CardLook, lang str
 	default:
 		chatWhere, supportWhere = `true`, `true`
 	}
-	rows, err := a.DB.Query(ctx, `SELECT 'chat', m.client_msg_id, m.body, m.thread_id FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+	rows, err := a.DB.Query(ctx, `SELECT 'chat', m.client_msg_id, m.body, m.thread_id, m.promo FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
 			WHERE m.kind = 'cards' AND m.client_msg_id = ANY($1) AND `+chatWhere+`
-		UNION ALL SELECT 'support', m.client_msg_id, m.body, m.thread_id FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+		UNION ALL SELECT 'support', m.client_msg_id, m.body, m.thread_id, false FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
 			WHERE m.kind = 'cards' AND m.client_msg_id = ANY($1) AND `+supportWhere, args...)
 	if err != nil {
 		return nil, err
@@ -107,11 +109,13 @@ func (a *App) LookCards(ctx context.Context, v CardViewer, in CardLook, lang str
 	for rows.Next() {
 		var chat, id, body string
 		var thread int64
-		if err := rows.Scan(&chat, &id, &body, &thread); err != nil {
+		var promo bool
+		if err := rows.Scan(&chat, &id, &body, &thread, &promo); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		cm := out.Msgs[id]
+		cm.Promo = promo
 		for _, r := range cardsOfBody(body) {
 			if r.P > 0 {
 				cm.Sent = append(cm.Sent, r)

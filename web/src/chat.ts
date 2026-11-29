@@ -20,6 +20,7 @@ export interface ChatThread {
   unread: number; count: number; peer_read_at: string | null; order: OrderTag | null
   brand_id?: number; brand_name?: string; brand_color?: string
   assist?: ThreadAssist
+  promo?: boolean // the last message is one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.4)
 }
 export interface ChatOrder { id: number; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; token?: string; store_name?: string
   brand_id?: number; brand_name?: string; brand_color?: string }
@@ -380,6 +381,9 @@ extend({
   'ch.err_FORBIDDEN': ['你没有回复顾客的权限', 'You are not allowed to answer customers'],
   'ch.err_NOT_FOUND': ['找不到对方', 'The other side was not found'],
   'ch.err_BAD_IMAGE': ['这张图片发不了，请换一张（支持常见照片格式）', 'This picture cannot be sent. Try another one.'],
+  'ch.err_CARD_PROMO_WEEK': ['顾客 48 小时内没说话，这张卡片算一次店铺优惠；7 天内已收过本店优惠，这次不能发', 'The customer has not written for 48 hours, so this card counts as one of your offers; they had one within 7 days, so it cannot go now'],
+  'ch.err_CARD_PROMO_DAY': ['这位顾客今天收到的店铺优惠已经够多了，明天再发', 'This customer has had enough offers from stores today. Try tomorrow.'],
+  'ch.err_CARD_PROMO_OPTOUT': ['这位顾客不再接收本店优惠。等顾客找你，或者发订单卡、店铺卡', 'This customer takes no offers from you. Wait until they write, or send an order or the store card.'],
   'ch.err_CARD_NOT_HERE': ['这张卡片不能发到这个会话（只能发给卡片所属的店或平台客服）', 'This card cannot go to this conversation (only to its own store or to platform support)'],
   'ch.err_CARD_NOT_YOURS': ['这是别人的，不能发', 'This belongs to someone else and cannot be sent'],
   'ch.err_CHAT_NO_ACCOUNT': ['这位顾客下单时没有登录账号，不能发消息，请打电话', 'This customer ordered without an account. Please call instead.'],

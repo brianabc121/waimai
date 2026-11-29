@@ -9,6 +9,7 @@ import { shrink } from '../../photo'
 import MePage from './MePage.vue'
 import { avatarUrl, describe, me, removeAvatar, saveAvatar, saveNickname } from './me'
 import '../../assist' // the texts of "店铺记得的信息"
+import '../../cardSends' // the texts of "消息设置"
 
 const router = useRouter()
 const nickname = ref('')
@@ -66,6 +67,7 @@ async function logout() {
           <span class="v"><LangButton class="btn small" /></span></div>
         <a href="/terms.html" target="_blank"><span>{{ t('mp.terms') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></a>
         <a href="/privacy.html" target="_blank"><span>{{ t('mp.privacy') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></a>
+        <router-link to="/me/message-settings" data-testid="profile-msg-settings"><span>{{ t('mst.title') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></router-link>
         <router-link to="/me/memories" data-testid="profile-memories"><span>{{ t('memo.title') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></router-link>
       </div>
       <button class="btn block big" style="color:var(--bad)" data-testid="profile-logout" @click="logout">{{ t('mp.logout') }}</button>

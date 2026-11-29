@@ -35,6 +35,11 @@ func (f *fakeIM) SendText(_ context.Context, from, to, text, ex string) error {
 	f.texts = append(f.texts, text)
 	return nil
 }
+func (f *fakeIM) SendCustom(_ context.Context, from, to, data, ex string) error {
+	f.sent = append(f.sent, from+">"+to+":"+ex)
+	f.texts = append(f.texts, data)
+	return nil
+}
 func (f *fakeIM) Check(context.Context) error { return nil }
 func (f *fakeIM) Logout(_ context.Context, id string) error {
 	f.out = append(f.out, id)

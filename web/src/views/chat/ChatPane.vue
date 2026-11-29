@@ -45,7 +45,7 @@ function brandAt(i: number): BrandRef | null {
   }
   return props.brands.find(b => b.id === m.brand) ?? null
 }
-const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder]; drafting: [on: boolean] }>()
+const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder]; drafting: [on: boolean]; optout: [msg: string] }>()
 
 const list = ref<ChatMsg[]>([])
 // the store's desk: where the learnt pieces an assistant's message used came
@@ -380,7 +380,7 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <div v-if="m.bot" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
         <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
           <CardMessage v-if="m.kind === 'cards' && m.refs" :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
-            @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" />
+            @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
           <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
             <span v-if="m.kind === 'text'">{{ m.text }}</span>
             <a v-else-if="m.kind === 'image'" class="cp-img" :href="m.image" target="_blank" rel="noopener" data-testid="chat-image" @click="m.state === 'failed' && $event.preventDefault()"><img :src="m.image" :alt="t('ch.kind_image')" @load="toBottom" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></a>

@@ -57,3 +57,56 @@ func TestReadCards(t *testing.T) {
 		t.Fatal("seven cards")
 	}
 }
+
+// No sending to conditions between 21:00 and 9:00 of the store's day (§8.4).
+func TestQuietLeft(t *testing.T) {
+	manila, _ := time.LoadLocation("Asia/Manila")
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 30, h, m, 0, 0, manila) }
+	for _, c := range []struct {
+		now  time.Time
+		from int
+		to   int
+		want time.Duration
+	}{
+		{at(20, 59), 21, 9, 0},
+		{at(21, 0), 21, 9, 12 * time.Hour},
+		{at(23, 30), 21, 9, 9*time.Hour + 30*time.Minute},
+		{at(8, 15), 21, 9, 45 * time.Minute},
+		{at(9, 0), 21, 9, 0},
+		{at(13, 0), 12, 14, time.Hour}, // a window within the day
+		{at(14, 0), 12, 14, 0},
+		{at(3, 0), 9, 9, 0}, // the same hour: never quiet
+	} {
+		if got := quietLeft(c.now.UTC(), manila, c.from, c.to); got != c.want {
+			t.Errorf("%s %d–%d: %v, want %v", c.now.Format("15:04"), c.from, c.to, got, c.want)
+		}
+	}
+}
+
+// This system's messages for a sending (§11.3): the signature covers the
+// sending, who sent it, whether it is an offer, both sides and what it says.
+func TestCardSendSig(t *testing.T) {
+	a := &App{Secret: []byte("test-secret")}
+	body := `[{"k":"item","id":3}]`
+	ex := a.signCardSend(5, 7, true, "b_1", "c_2", "cards", body)
+	if e, claims := a.cardSendOfEx(ex, "b_1", "c_2", "cards", body); e == nil || !claims || e.Send != 5 || e.UID != 7 || !e.Promo {
+		t.Fatalf("its own message: %+v", e)
+	}
+	for _, c := range []struct{ to, kind, body string }{
+		{"c_3", "cards", body}, {"c_2", "cards", `[{"k":"item","id":4}]`}, {"c_2", "text", body},
+	} {
+		if e, claims := a.cardSendOfEx(ex, "b_1", c.to, c.kind, c.body); e != nil || !claims {
+			t.Fatalf("taken for another message: %+v", c)
+		}
+	}
+	var e cardSendEx
+	_ = json.Unmarshal([]byte(ex), &e)
+	e.Promo = false // an offer passed for an answer
+	b, _ := json.Marshal(e)
+	if got, _ := a.cardSendOfEx(string(b), "b_1", "c_2", "cards", body); got != nil {
+		t.Fatal("the signature covers whether it is an offer")
+	}
+	if got, claims := a.cardSendOfEx(`{"uid":7}`, "b_1", "c_2", "cards", body); got != nil || claims {
+		t.Fatal("a staff message claims nothing")
+	}
+}

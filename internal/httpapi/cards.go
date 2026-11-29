@@ -20,6 +20,11 @@ func (s *Server) cardRoutes(api *gin.RouterGroup) {
 	api.POST("/customer/chat-cards/open", w, s.customerCardOpen)
 	api.GET("/customer/chat-unfurl", s.customerUnfurl)
 	api.POST("/customer/chat-paste-targets", s.customerPasteTargets)
+	// saying no to stores' offers (§8.3)
+	api.POST("/customer/card-optout", w, s.customerCardOptOut)
+	api.GET("/customer/message-settings", s.customerMessageSettings)
+	api.PUT("/customer/message-settings", w, s.customerSetMessageSettings)
+	api.DELETE("/customer/card-optouts/:brand", w, s.customerCardOptIn)
 }
 
 func (s *Server) cardAdminRoutes(auth, admin *gin.RouterGroup) {
@@ -29,6 +34,17 @@ func (s *Server) cardAdminRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/card-picks", s.storeCardPicks)
 	admin.POST("/chat-cards", s.adminCards)
 	admin.GET("/chat-unfurl", s.adminUnfurl)
+	// sending cards to customers (§7, §8)
+	auth.POST("/merchant/branches/:bid/card-sends", s.storeSendCards)
+	auth.GET("/merchant/branches/:bid/card-sends", s.storeCardSends)
+	auth.GET("/merchant/branches/:bid/card-sends/:id", s.storeCardSend)
+	auth.POST("/merchant/branches/:bid/card-sends/:id/:action", s.storeSetCardSend)
+	auth.GET("/merchant/branches/:bid/card-recipients", s.storeCardRecipients)
+	admin.GET("/card-sends", s.adminCardSends)
+	admin.GET("/card-sends/:id", s.adminCardSend)
+	admin.PUT("/card-send-settings", s.adminSaveCardSendSettings)
+	admin.POST("/card-sends/branches/:bid/pause", s.adminPauseCardSend)
+	admin.PUT("/card-sends/branches/:bid/day", s.adminCardSendDay)
 }
 
 // ownHosts are the hosts a pasted link may name to be one of ours: the one
@@ -128,4 +144,148 @@ func (s *Server) adminCards(c *gin.Context) {
 func (s *Server) adminUnfurl(c *gin.Context) {
 	out, err := s.App.UnfurlCard(c, app.CardViewer{Kind: "platform"}, c.Query("url"), s.ownHosts(c), reqLang(c))
 	reply(c, out, err)
+}
+
+// ---- sending cards to customers (§7, §8) ----
+
+var pCardSend = need(app.PermCardSend)
+
+func (s *Server) storeSendCards(c *gin.Context) {
+	bid, ok := branchScope(c, pChat)
+	var in app.CardSendIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	// sending to conditions is the owner's and the managers' (§8.6)
+	canTarget := permError(c, bid, pCardSend) == nil
+	out, err := s.App.SendCards(c, bid, currentUser(c).ID, canTarget, in, c.GetHeader("Idempotency-Key"))
+	reply(c, out, err)
+}
+
+func (s *Server) storeCardSends(c *gin.Context) {
+	if bid, ok := branchScope(c, pChat); ok {
+		out, err := s.App.CardSends(c, bid)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) storeCardSend(c *gin.Context) {
+	bid, ok := branchScope(c, pChat)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		out, err := s.App.CardSendOf(c, bid, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) storeSetCardSend(c *gin.Context) {
+	bid, ok := branchScope(c, pCardSend)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "id"); ok {
+		reply(c, gin.H{"ok": true}, s.App.SetCardSend(c, bid, id, c.Param("action")))
+	}
+}
+
+func (s *Server) storeCardRecipients(c *gin.Context) {
+	if bid, ok := branchScope(c, pChat); ok {
+		list, err := s.App.CardRecipients(c, bid, c.Query("q"), c.Query("promo") == "1")
+		reply(c, gin.H{"recipients": list}, err)
+	}
+}
+
+func (s *Server) customerCardOptOut(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		Slug string `json:"slug"`
+		Msg  string `json:"msg"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.CardOptOut(c, cu.ID, in.Slug, in.Msg)
+	reply(c, out, err)
+}
+
+func (s *Server) customerMessageSettings(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.MessageSettings(c, cu.ID)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) customerSetMessageSettings(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		PromoOn bool `json:"promo_on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if err := s.App.SetPromoOn(c, cu.ID, in.PromoOn); err != nil {
+		reply(c, nil, err)
+		return
+	}
+	out, err := s.App.MessageSettings(c, cu.ID)
+	reply(c, out, err)
+}
+
+func (s *Server) customerCardOptIn(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	if id, ok := idParam(c, "brand"); ok {
+		reply(c, gin.H{"ok": true}, s.App.CardOptIn(c, cu.ID, id))
+	}
+}
+
+func (s *Server) adminCardSends(c *gin.Context) {
+	bid, _ := strconv.ParseInt(c.Query("branch"), 10, 64)
+	out, err := s.App.AdminCardSends(c, bid)
+	reply(c, out, err)
+}
+
+func (s *Server) adminCardSend(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := s.App.CardSendOf(c, 0, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) adminSaveCardSendSettings(c *gin.Context) {
+	var in app.CardSendSettings
+	if !bind(c, &in) {
+		return
+	}
+	out, err := s.App.AdminSaveCardSendSettings(c, adminActor(c), in)
+	reply(c, out, err)
+}
+
+func (s *Server) adminPauseCardSend(c *gin.Context) {
+	var in struct {
+		Days int    `json:"days"`
+		Note string `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if bid, ok := idParam(c, "bid"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminPauseCardSend(c, adminActor(c), bid, in.Days, in.Note))
+	}
+}
+
+func (s *Server) adminCardSendDay(c *gin.Context) {
+	var in struct {
+		Day *int `json:"day"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if bid, ok := idParam(c, "bid"); ok {
+		reply(c, gin.H{"ok": true}, s.App.AdminSetCardSendDay(c, adminActor(c), bid, in.Day))
+	}
 }
