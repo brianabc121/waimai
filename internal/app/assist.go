@@ -440,7 +440,10 @@ func (c *assistCase) talking() bool { return c.Status == caseActive || c.Status 
 // assistEx is what an assistant's message carries beside its text: the
 // pages show the "AI" mark, the name and the buttons from it. sig proves the
 // message is this system's: a browser signed in as the store cannot pass a
-// message of its own off as the assistant's.
+// message of its own off as the assistant's. It covers who sends it to whom,
+// the text and when, so that the ex of a message the store's staff saw
+// cannot be put on another text, to another customer, or sent again later
+// (CODEX_REVIEW_979ad91 M10).
 type assistEx struct {
 	Bot     bool          `json:"bot"`
 	Case    int64         `json:"case"`
@@ -457,8 +460,13 @@ type assistEx struct {
 	Forgot bool   `json:"forgot,omitempty"`
 	State  string `json:"state,omitempty"` // the inquiry's state after this message
 	Nonce  string `json:"n"`
+	At     int64  `json:"at"` // when it was signed, Unix seconds
 	Sig    string `json:"sig"`
 }
+
+// assistSigFor is how long a signed assistant's message may take to reach
+// the chat server's callback.
+const assistSigFor = 5 * time.Minute
 
 // assistEntry is a button under an assistant's message: tapping it sends T,
 // with A (confirm, amend) in the message's ex.
@@ -467,14 +475,16 @@ type assistEntry struct {
 	A string `json:"a,omitempty"`
 }
 
-func (a *App) assistSig(caseID int64, nonce string) string {
+func (a *App) assistSig(caseID int64, nonce string, at int64, from, to, text string) string {
 	m := hmac.New(sha256.New, a.Secret)
-	fmt.Fprintf(m, "assist:%d:%s", caseID, nonce)
+	fmt.Fprintf(m, "assist:%d:%s:%d:%s:%s:", caseID, nonce, at, from, to)
+	m.Write([]byte(strings.TrimSpace(text)))
 	return hex.EncodeToString(m.Sum(nil))[:32]
 }
 
-// assistBotEx reads a message's ex: whether this system's assistant sent it.
-func (a *App) assistBotEx(ex string) (bool, int64) {
+// assistBotEx reads a message's ex: whether this system's assistant sent it,
+// from this account to that one, with this text, a moment ago.
+func (a *App) assistBotEx(ex, from, to, text string) (bool, int64) {
 	if !strings.Contains(ex, `"bot"`) {
 		return false, 0
 	}
@@ -482,7 +492,10 @@ func (a *App) assistBotEx(ex string) (bool, int64) {
 	if json.Unmarshal([]byte(ex), &e) != nil || !e.Bot {
 		return false, 0
 	}
-	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce))), e.Case
+	if age := time.Since(time.Unix(e.At, 0)); age > assistSigFor || age < -time.Minute {
+		return false, 0
+	}
+	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce, e.At, from, to, text))), e.Case
 }
 
 // ---- when a message comes ----

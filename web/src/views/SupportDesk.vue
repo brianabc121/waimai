@@ -27,7 +27,7 @@ async function load() {
 // the store's events also say when the platform has read or answered
 useLive(() => `/merchant/branches/${bid}/events`, load)
 onMounted(async () => {
-  try { await connect(bid) } catch (e) {
+  try { await connect(`desk:${bid}`) } catch (e) {
     const code = (e as { code?: string }).code
     if (code === 'READ_ONLY') readOnly.value = true
     else error.value = describeChat(code ?? 'CHAT_DOWN')

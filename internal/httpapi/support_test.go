@@ -19,12 +19,28 @@ func TestPlatformSupport(t *testing.T) {
 	bid := fmt.Sprint(f.branchID)
 	id := func(c *client) int64 { return int64(c.want(200, "", "GET", "/customer/me", nil)["id"].(float64)) }
 	custID, otherID := id(cust), id(other)
-	cIM, oIM, bIM, pIM := fmt.Sprintf("c_%d", custID), fmt.Sprintf("c_%d", otherID), "b_"+bid, "p_1"
+	cIM, oIM, bIM, pIM := fmt.Sprintf("c_%d", custID), fmt.Sprintf("c_%d", otherID), "s_"+bid, "p_1"
 	ownerID := int64(owner.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
 	adminID := int64(admin.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
 	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 400)...)
 	orderID, _ := f.order(t, cust)
 	refund, menu := uniq("refund"), uniq("menu") // words only this run's messages have
+
+	// the store writes to the platform from its own account for it, not from
+	// the one that answers customers (H2): only with the support permission
+	if l := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/support/login", nil); l["user_id"] != bIM {
+		t.Fatalf("store's platform login: %v", l)
+	}
+	if l := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/chats/login", nil); l["user_id"] != "b_"+bid {
+		t.Fatalf("store's chat login: %v", l)
+	}
+	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/branches/"+bid+"/support/login", nil)
+	if why := say(t, "b_"+bid, pIM, "from the chat account", ownerID); why != "VALIDATION" {
+		t.Fatalf("the chat account writes to the platform: %q", why)
+	}
+	if why := say(t, pIM, "b_"+bid, "to the chat account", adminID); why != "VALIDATION" {
+		t.Fatalf("the platform writes to the chat account: %q", why)
+	}
 
 	// the administrators sign in to one shared account
 	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/support/login", nil)
@@ -196,7 +212,7 @@ func TestSupportBrands(t *testing.T) {
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	ownerID := int64(owner.want(200, "", "GET", "/auth/me", nil)["id"].(float64))
-	cIM, bIM, pIM := fmt.Sprintf("c_%d", custID), "b_"+bid, "p_1"
+	cIM, bIM, pIM := fmt.Sprintf("c_%d", custID), "s_"+bid, "p_1"
 	code := fmt.Sprintf("SB%05d", time.Now().UnixNano()/1000%100000)
 	br := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/brands",
 		map[string]any{"name": "好吃党", "code": code, "delivery": true, "color": "#1d7a4f"})
@@ -258,4 +274,30 @@ func TestSupportBrands(t *testing.T) {
 		WHERE t.party=$1 AND s.order_id=$2`, cIM, orderID).Scan(&got); err != nil || got != hcd {
 		t.Fatalf("the card's brand: %d %v", got, err)
 	}
+}
+
+// CODEX_REVIEW_979ad91 H2: someone who answers customers but may not write
+// to the platform gets the store's chat account, and not its account with
+// the platform.
+func TestStoreDeskNeedsSupport(t *testing.T) {
+	f := newFixture(t)
+	im := &fakeIM{users: map[string]string{}}
+	a.IM = im
+	t.Cleanup(func() { a.IM = nil })
+	owner := login(t, f.owner)
+	bid := fmt.Sprint(f.branchID)
+	tb := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/role-perms", nil)
+	cashier := []string{}
+	for _, p := range tb["cashier"].([]any) {
+		if p != "support" {
+			cashier = append(cashier, p.(string))
+		}
+	}
+	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/role-perms", map[string]any{"cashier": cashier, "manager": tb["manager"]})
+	desk := login(t, f.cashier)
+	if l := desk.want(200, "", "POST", "/merchant/branches/"+bid+"/chats/login", nil); l["user_id"] != "b_"+bid {
+		t.Fatalf("chat login: %v", l)
+	}
+	desk.want(403, "FORBIDDEN", "POST", "/merchant/branches/"+bid+"/support/login", nil)
+	desk.want(403, "FORBIDDEN", "GET", "/merchant/branches/"+bid+"/support", nil)
 }

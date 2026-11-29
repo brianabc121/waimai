@@ -3,6 +3,7 @@
 // with a texted code. Then the number signs in like the username, and a
 // forgotten password can be reset with it.
 import '../signup/signupStrings'
+import '../loginStrings'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ApiError, post } from '../../api'
 import { browserCountry, CODES, dialOf, e164, HOME_DIAL, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../../dial'
@@ -13,7 +14,7 @@ import DialPicker from '../DialPicker.vue'
 const emit = defineEmits<{ (e: 'close'): void }>()
 const cc = browserCountry()
 const dial = ref(splitPhone(session.user?.phone ?? '')?.dial ?? (CODES[cc] ? dialOf(cc) : HOME_DIAL))
-const phone = ref(''), code = ref('')
+const phone = ref(''), code = ref(''), password = ref('')
 const sentTo = ref(''), devCode = ref(''), wait = ref(0)
 const error = ref(''), notice = ref(''), busy = ref(false)
 const changing = ref(!session.user?.phone_verified)
@@ -36,6 +37,7 @@ function describe(e: unknown): string {
     case 'OTP_WAIT': return t('su.e.wait')
     case 'OTP_DAILY_LIMIT': return t('su.e.daily')
     case 'SMS_FAILED': return t('su.e.sms')
+    case 'BAD_PASSWORD': return t('lg.bad_password')
     default: return e.message
   }
 }
@@ -56,12 +58,13 @@ async function sendCode() {
 }
 async function bind() {
   if (!/^\d{6}$/.test(code.value)) { error.value = t('su.e.code'); return }
+  if (!password.value) { error.value = t('pb.password_need'); return }
   busy.value = true; error.value = ''
   try {
-    const r = await post<{ phone: string }>('/auth/phone/bind', { phone: sentTo.value, code: code.value })
+    const r = await post<{ phone: string }>('/auth/phone/bind', { phone: sentTo.value, code: code.value, password: password.value })
     await reloadUser()
     notice.value = t('pb.done', { phone: prettyPhone(r.phone) })
-    changing.value = false; sentTo.value = ''; code.value = ''; phone.value = ''; devCode.value = ''
+    changing.value = false; sentTo.value = ''; code.value = ''; phone.value = ''; devCode.value = ''; password.value = ''
   } catch (e) { error.value = describe(e) } finally { busy.value = false }
 }
 </script>
@@ -88,6 +91,10 @@ async function bind() {
           {{ wait > 0 ? t('su.resend_in', { n: wait }) : sentTo ? t('su.resend') : t('su.get_code') }}</button>
       </div>
       <small v-if="devCode" class="muted">{{ t('dev_code') }} {{ devCode }}</small>
+      <div class="pb-inp">
+        <input v-model="password" type="password" autocomplete="current-password" :placeholder="t('pb.password')" data-testid="pb-password" />
+      </div>
+      <small class="muted">{{ t('pb.password_hint') }}</small>
     </template>
     <div v-if="error" class="banner bad" data-testid="pb-error">{{ error }}</div>
     <div class="row" style="justify-content:flex-end;gap:8px">
