@@ -1,0 +1,250 @@
+<script setup lang="ts">
+// A store's message assistant: on or off, how it answers, its name and first
+// sentence, the kinds of request it takes, the store's questions and answers,
+// a box to try it, and this month's counts (docs/MESSAGE_ASSISTANT_DESIGN.md §7.4).
+// Only counts: the store never sees tokens or costs (Q9).
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { t } from '../i18n'
+import { currentRole, session } from '../session'
+import '../officeStrings'
+import './chat/chatpane.css'
+import { STORE_INTENTS, deleteStoreFAQ, intentName, saveStoreAssistant, saveStoreFAQ, storeAssistTry, storeAssistant, storeAssistStats,
+  type AssistFAQ, type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut } from '../assist'
+
+const bid = session.branchId!
+const set = ref<AssistSettings | null>(null), platform = ref<AssistPlatform | null>(null)
+const faqs = ref<AssistFAQ[]>([]), stats = ref<AssistStats | null>(null)
+const error = ref(''), note = ref(''), saving = ref(false)
+const store = computed(() => currentRole()?.branch_name ?? '')
+
+async function load() {
+  try {
+    const r = await storeAssistant(bid)
+    set.value = r.settings; faqs.value = r.faqs ?? []; platform.value = r.platform
+  } catch (e) { error.value = (e as Error).message }
+  stats.value = await storeAssistStats(bid).catch(() => null)
+}
+onMounted(load)
+
+function fail(e: unknown) {
+  const code = (e as { code?: string }).code ?? ''
+  error.value = code === 'ASSIST_NEEDS_AI' ? t('ast.s.needs_ai') : (e as Error).message
+}
+async function save() {
+  if (!set.value) return
+  saving.value = true; error.value = ''; note.value = ''
+  try { set.value = await saveStoreAssistant(bid, set.value); note.value = t('saved') } catch (e) { fail(e) }
+  saving.value = false
+}
+function toggleIntent(k: string) {
+  const s = set.value!
+  s.intents = s.intents.includes(k) ? s.intents.filter(x => x !== k) : STORE_INTENTS.filter(x => x === k || s.intents.includes(x))
+}
+// the extra booking questions and the words that always go to the staff
+function addTo(list: string[], v: { value: string }, most: number) {
+  const x = v.value.trim()
+  if (x && !list.includes(x) && list.length < most) list.push(x)
+  v.value = ''
+}
+
+// ---- questions and answers ----
+const editing = ref<Partial<AssistFAQ> | null>(null), faqError = ref('')
+async function saveFaq() {
+  const f = editing.value
+  if (!f) return
+  faqError.value = ''
+  try {
+    const saved = await saveStoreFAQ(bid, f)
+    const i = faqs.value.findIndex(x => x.id === saved.id)
+    if (i >= 0) faqs.value[i] = saved; else faqs.value.push(saved)
+    editing.value = null
+  } catch (e) { faqError.value = (e as Error).message }
+}
+async function removeFaq(f: AssistFAQ) {
+  if (!confirm(t('ast.s.faq_del', { q: f.question }))) return
+  try { await deleteStoreFAQ(bid, f.id); faqs.value = faqs.value.filter(x => x.id !== f.id); editing.value = null } catch (e) { faqError.value = (e as Error).message }
+}
+
+// ---- try it: the staff play the customer ----
+interface TryLine extends AssistTryLine { out?: AssistTryOut }
+const lines = ref<TryLine[]>([]), ask = ref(''), trying = ref(false), tryError = ref('')
+const tryBox = ref<HTMLElement | null>(null)
+async function tryIt(text = ask.value) {
+  text = text.trim()
+  if (!text || trying.value) return
+  lines.value.push({ from: 'customer', text }); ask.value = ''; tryError.value = ''
+  trying.value = true
+  void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
+  try {
+    const out = await storeAssistTry(bid, lines.value.map(l => ({ from: l.from, text: l.text })))
+    lines.value.push({ from: 'assistant', text: out.reply, out })
+  } catch (e) { tryError.value = (e as Error).message }
+  trying.value = false
+  void nextTick(() => { if (tryBox.value) tryBox.value.scrollTop = tryBox.value.scrollHeight })
+}
+const lastOut = computed(() => { const l = lines.value[lines.value.length - 1]; return l?.from === 'assistant' ? l.out : undefined })
+
+const pct = (a: number, b: number) => b ? Math.round(a * 100 / b) + '%' : '—'
+const off = computed(() => !!platform.value && !platform.value.on)
+const greetingHint = computed(() => t('ast.s.greeting_default', { store: store.value, name: set.value?.name || t('ast.default_name') }))
+const word = reactive({ value: '' }), q = reactive({ value: '' })
+</script>
+
+<template>
+  <div class="ox warm">
+  <div class="page ox-page as-page" data-testid="assistant-page">
+    <div class="ox-head">
+      <div><h1>{{ t('ast.nav') }}</h1><p class="ox-sub">{{ t('ast.s.sub') }}</p></div>
+      <div class="ox-acts"><button class="btn primary" :disabled="!set || saving" data-testid="as-save" @click="save">{{ t('save') }}</button></div>
+    </div>
+    <div v-if="error" class="banner bad" data-testid="as-error">{{ error }}</div>
+    <div v-if="note" class="banner ok" data-testid="as-note">{{ note }}</div>
+    <div v-if="off" class="banner warn" data-testid="as-platform-off">{{ t('ast.s.platform_off') }}</div>
+    <div v-else-if="platform && !platform.chat" class="banner warn">{{ t('ch.off') }}</div>
+
+    <div v-if="set" class="ox-split wide as-body">
+      <div class="ox-stack">
+        <section class="ox-panel as-main">
+          <label class="as-on">
+            <input v-model="set.enabled" type="checkbox" class="as-switch" data-testid="as-enabled" />
+            <b>{{ t('ast.s.on') }}</b>
+            <span v-if="platform?.on" class="small muted">{{ t('ast.s.platform_on', { n: platform.daily_cases }) }}</span>
+          </label>
+          <div class="as-two">
+            <fieldset class="as-modes" :disabled="!set.enabled">
+              <legend>{{ t('ast.s.mode') }}</legend>
+              <label><input v-model="set.mode" type="radio" value="instant" data-testid="as-mode-instant" /> <span>{{ t('ast.s.mode_instant') }}<small>{{ t('ast.s.mode_instant_hint') }}</small></span></label>
+              <label><input v-model="set.mode" type="radio" value="idle" data-testid="as-mode-idle" /> <span>{{ t('ast.s.mode_idle') }}
+                <select v-model.number="set.idle_minutes" :disabled="set.mode !== 'idle'" data-testid="as-idle"><option v-for="n in [1, 3, 5]" :key="n" :value="n">{{ t('ast.s.wait', { n }) }}</option></select></span></label>
+              <label><input v-model="set.mode" type="radio" value="closed" data-testid="as-mode-closed" /> <span>{{ t('ast.s.mode_closed') }}<small>{{ t('ast.s.mode_closed_hint') }}</small></span></label>
+            </fieldset>
+            <div class="as-fields">
+              <label>{{ t('ast.s.name') }}<input v-model="set.name" maxlength="12" :placeholder="t('ast.default_name')" data-testid="as-name" /></label>
+              <small class="muted">{{ t('ast.s.name_hint') }}</small>
+              <label>{{ t('ast.s.greeting') }}<textarea v-model="set.greeting" rows="3" maxlength="200" :placeholder="greetingHint" data-testid="as-greeting"></textarea></label>
+              <small class="muted">{{ t('ast.s.greeting_hint') }}</small>
+            </div>
+          </div>
+        </section>
+
+        <section class="ox-panel">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.intents') }}</h2><span class="small muted">{{ t('ast.s.intents_hint') }}</span></div>
+          <div class="as-intents">
+            <label v-for="k in STORE_INTENTS" :key="k"><input type="checkbox" :checked="set.intents.includes(k)" data-testid="as-intent" :data-k="k" @change="toggleIntent(k)" /> {{ intentName(k) }}</label>
+          </div>
+          <div class="as-chips">
+            <span class="small muted">{{ t('ast.s.booking') }}</span>
+            <i v-for="(x, i) in set.booking_questions" :key="x" class="as-chip">{{ x }}<button type="button" :aria-label="t('delete')" @click="set.booking_questions.splice(i, 1)">×</button></i>
+            <form v-if="set.booking_questions.length < 5" class="as-add" @submit.prevent="addTo(set.booking_questions, q, 5)">
+              <input v-model="q.value" maxlength="60" :placeholder="t('ast.s.q_ph')" data-testid="as-q-new" /><button class="btn small" :disabled="!q.value.trim()">+ {{ t('ast.s.add_q') }}</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="ox-panel" data-testid="as-faqs">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.faqs') }}</h2><span class="small muted grow">{{ t('ast.s.faqs_hint', { n: faqs.length }) }}</span>
+            <button v-if="faqs.length < 50" class="btn small" data-testid="as-faq-add" @click="editing = { question: '', answer: '' }">+ {{ t('ast.s.add_faq') }}</button></div>
+          <div v-if="faqError" class="banner bad">{{ faqError }}</div>
+          <p v-if="!faqs.length && !editing" class="small muted">{{ t('ast.s.faq_empty') }}</p>
+          <div v-for="f in faqs" :key="f.id" class="as-faq" data-testid="as-faq"><span>{{ f.question }}</span><span>{{ f.answer }}</span>
+            <button class="btn link small" @click="editing = { ...f }">{{ t('edit') }}</button></div>
+          <form v-if="editing" class="as-faq-edit" data-testid="as-faq-form" @submit.prevent="saveFaq">
+            <input v-model="editing.question" maxlength="200" :placeholder="t('ast.s.q')" data-testid="as-faq-q" />
+            <textarea v-model="editing.answer" rows="2" maxlength="1000" :placeholder="t('ast.s.a')" data-testid="as-faq-a"></textarea>
+            <div class="ox-acts"><button class="btn primary small" :disabled="!editing.question?.trim() || !editing.answer?.trim()" data-testid="as-faq-save">{{ t('save') }}</button>
+              <button type="button" class="btn small" @click="editing = null">{{ t('cancel') }}</button>
+              <button v-if="editing.id" type="button" class="btn danger small" @click="removeFaq(editing as AssistFAQ)">{{ t('delete') }}</button></div>
+          </form>
+        </section>
+
+        <section class="ox-panel">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.words') }}</h2><span class="small muted">{{ t('ast.s.words_hint') }}</span></div>
+          <div class="as-chips">
+            <i class="as-chip locked">🔒 {{ t('ast.s.locked') }}</i>
+            <i v-for="(x, i) in set.handoff_words" :key="x" class="as-chip">{{ x }}<button type="button" :aria-label="t('delete')" @click="set.handoff_words.splice(i, 1)">×</button></i>
+            <form v-if="set.handoff_words.length < 30" class="as-add" @submit.prevent="addTo(set.handoff_words, word, 30)">
+              <input v-model="word.value" maxlength="20" :placeholder="t('ast.s.word_ph')" data-testid="as-word-new" /><button class="btn small" :disabled="!word.value.trim()">+ {{ t('ast.s.add_word') }}</button>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <div class="ox-stack">
+        <section class="ox-panel as-try" data-testid="as-try">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.try') }}</h2><span class="small muted grow">{{ t('ast.s.try_hint') }}</span>
+            <button v-if="lines.length" class="btn link small" @click="lines = []">{{ t('ast.s.try_reset') }}</button></div>
+          <div ref="tryBox" class="as-try-list">
+            <p v-if="!lines.length" class="small muted">{{ t('ast.s.try_empty') }}</p>
+            <template v-for="(l, i) in lines" :key="i">
+              <div v-if="l.from === 'assistant'" class="cp-who">{{ store }} · {{ set.name || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
+              <div class="as-bub" :class="l.from" data-testid="as-try-line" :data-from="l.from">{{ l.text }}</div>
+              <div v-if="l.out?.held" class="as-try-note bad">{{ t('ast.s.try_held') }}</div>
+              <div v-if="l.out?.handed" class="as-try-note" data-testid="as-try-handed">{{ t('ast.s.try_handed', { r: t('ast.r.' + l.out.handed) }) }}</div>
+            </template>
+            <div v-if="lastOut?.choices?.length" class="cp-choices">
+              <button v-for="c in lastOut.choices" :key="c.t" type="button" :class="{ main: c.a === 'confirm' }" @click="tryIt(c.t)">{{ c.t }}</button>
+            </div>
+            <div v-if="trying" class="as-try-note">{{ t('ast.s.try_wait') }}</div>
+            <div v-if="tryError" class="banner bad">{{ tryError }}</div>
+          </div>
+          <form class="as-try-box" @submit.prevent="tryIt()">
+            <input v-model="ask" maxlength="500" :placeholder="t('ast.s.try_ph')" :disabled="trying" data-testid="as-try-input" />
+            <button class="btn primary" :disabled="!ask.trim() || trying" data-testid="as-try-send">{{ t('ch.send') }}</button>
+          </form>
+        </section>
+
+        <section class="ox-panel" data-testid="as-stats">
+          <div class="ox-panel-h"><h2>{{ t('ast.s.month') }}</h2></div>
+          <div class="as-stats">
+            <div><b>{{ stats?.cases ?? 0 }}</b><small>{{ t('ast.s.st_cases') }}</small></div>
+            <div><b>{{ stats?.handed ?? 0 }}</b><small>{{ t('ast.s.st_handed') }}</small></div>
+            <div><b>{{ stats?.answered ?? 0 }}</b><small>{{ t('ast.s.st_answered') }}</small></div>
+            <div><b>{{ pct(stats?.good ?? 0, stats?.rated ?? 0) }}</b><small>{{ t('ast.s.st_good') }}</small></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  </div>
+</template>
+
+<style>
+.as-body { margin-top: 4px; }
+.as-on { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+input[type=checkbox].as-switch { appearance: none; width: 42px; height: 24px; border-radius: 12px; background: #cfd4da; position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
+input[type=checkbox].as-switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; }
+input[type=checkbox].as-switch:checked { background: var(--brand); } input[type=checkbox].as-switch:checked::after { inset-inline-start: 21px; }
+.as-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; }
+.as-modes { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.as-modes legend, .as-fields > label { font-size: 13.5px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.as-modes label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.as-modes label > span { display: grid; gap: 2px; } .as-modes small { color: var(--muted); font-size: 12.5px; }
+.as-modes select { width: auto; display: inline-block; margin-inline-start: 6px; }
+.as-fields { display: grid; gap: 4px; align-content: start; }
+.as-fields > label { display: grid; gap: 4px; margin-top: 6px; }
+.as-fields input, .as-fields textarea { font: inherit; color: var(--ink); }
+.as-intents { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.as-intents label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.as-chip { font-style: normal; display: inline-flex; gap: 4px; align-items: center; background: #fdeee4; color: #c2410c; border-radius: 8px; padding: 3px 10px; font-size: 13.5px; }
+.as-chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 15px; padding: 0; line-height: 1; }
+.as-chip.locked { background: #f3eee7; color: #6b5a4c; }
+.as-add { display: inline-flex; gap: 6px; } .as-add input { width: 200px; max-width: 50vw; }
+.as-faq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.as-faq span { overflow-wrap: anywhere; }
+.as-faq-edit { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.as-try { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.as-try .ox-panel-h { padding: 12px 14px 0; }
+.as-try-list { background: #f3ece1; padding: 12px; display: flex; flex-direction: column; gap: 8px; height: 380px; overflow-y: auto; }
+.as-bub { max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: #fff; border: 1px solid #f1e3c4; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }
+.as-bub.customer { align-self: flex-end; background: var(--brand); color: #fff; border: 0; border-radius: 14px 14px 4px 14px; }
+.as-try-note { font-size: 12.5px; color: #6b5a4c; background: #ece3d6; border-radius: 8px; padding: 3px 10px; align-self: flex-start; }
+.as-try-note.bad { background: #fde8e7; color: #b42318; }
+.as-try-box { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.as-try-box input { flex: 1; min-width: 0; }
+.as-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.as-stats > div { background: #f7f3ee; border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; }
+.as-stats b { font-size: 24px; color: #2f1810; } .as-stats small { color: var(--muted); font-size: 12.5px; }
+@media (max-width: 1099px) { .as-intents { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 899px) { .as-body.ox-split { grid-template-columns: minmax(0, 1fr); } .as-two { grid-template-columns: minmax(0, 1fr); } }
+</style>

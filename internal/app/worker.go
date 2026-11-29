@@ -139,6 +139,7 @@ func (w *Worker) tickOrders(ctx context.Context) {
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
+	w.runTask(ctx, "assist_sweep", a.AssistSweep)
 	if a.moveAtWork(ctx) {
 		w.runTask(ctx, "move_files", a.MoveFilesStep)
 	}

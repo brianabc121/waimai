@@ -1,0 +1,632 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The message assistant's background work (docs/MESSAGE_ASSISTANT_DESIGN.md
+// §12.2): answering, handing on, the staff's card, the reminders and the
+// clock. Every model call happens outside a transaction; what the answer
+// changes is written in one, after checking that nothing newer came in
+// meanwhile.
+
+// errAssistStale: the customer or the staff wrote while the model was
+// thinking. The answer is dropped; the newer message has its own job.
+var errAssistStale = errors.New("assist: overtaken")
+
+// customerSide is the SQL for "written by the other side, not the staff".
+func customerSide(kind string) string {
+	if kind == "support" {
+		return `sender IN ('customer','store') AND NOT bot`
+	}
+	return `sender='customer'`
+}
+
+// runAssistReply answers the customer's latest message of an inquiry.
+func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
+	a.freshSettings(ctx)
+	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil || !c.talking() {
+		return err
+	}
+	var latest int64
+	var latestAt time.Time
+	var act string
+	err = a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT id, sent_at, assist_act FROM %s WHERE assist_case_id=$1 AND %s ORDER BY id DESC LIMIT 1`,
+		msgTable(c.Kind), customerSide(c.Kind)), c.ID).Scan(&latest, &latestAt, &act)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if j.Msg != 0 && latest != j.Msg {
+		return nil // a newer message has its own job
+	}
+	var answered bool
+	if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE assist_case_id=$1 AND bot AND id > $2)`, msgTable(c.Kind)),
+		c.ID, latest).Scan(&answered); err != nil || answered {
+		return err
+	}
+	// The staff have the conversation open and read the message: they get
+	// the first word, once (§5.1).
+	if !c.Waited && act == "" {
+		col := "store_read_at"
+		if c.Kind == "support" {
+			col = "platform_read_at"
+		}
+		var readAt *time.Time
+		if err := a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE id=$1`, col, threadTable(c.Kind)), c.ThreadID).Scan(&readAt); err != nil {
+			return err
+		}
+		if readAt != nil && !readAt.Before(latestAt) {
+			return a.inTx(ctx, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `UPDATE assist_cases SET waited=true WHERE id=$1`, c.ID); err != nil {
+					return err
+				}
+				return enqueueAfter(ctx, tx, "assist_reply", assistJob{Case: c.ID, Msg: latest}, assistWatching)
+			})
+		}
+	}
+	w, err := a.assistLoad(ctx, c)
+	if err != nil {
+		return err
+	}
+	ctx = a.assistUse(ctx, c, latest, "reply")
+	last := w.lastCustomer()
+	text := ""
+	if last != nil {
+		text = last.Text
+	}
+	// what the code decides, whatever the model would say (§5.5)
+	switch {
+	case act == "staff" || wantsStaff(text, w.settings.HandoffWords):
+		return a.assistHandOn(ctx, w, latest, handCustomer, nil)
+	case sensitiveKind(text) != "":
+		c.Urgent = true
+		return a.assistHandOn(ctx, w, latest, handSensitive, nil)
+	case act == "confirm" && c.Status == caseConfirming:
+		yes := true
+		return a.assistHandOn(ctx, w, latest, handConfirmed, &yes)
+	case c.Turns >= w.cfg.MaxTurns:
+		return a.assistHandOn(ctx, w, latest, handTurns, nil)
+	}
+	if over, err := a.assistOverTokens(ctx, a.DB, c.BranchID, w.cfg); err != nil || over || a.assistPaused(ctx, a.DB, c.BranchID) {
+		if err != nil {
+			return err
+		}
+		return a.assistHandOn(ctx, w, latest, handDown, nil)
+	}
+	out, err := a.assistReplyOf(ctx, w)
+	if err != nil {
+		log.Printf("assist: case %d: %v", c.ID, err)
+		return a.assistHandOn(ctx, w, latest, handDown, nil)
+	}
+	return a.assistApply(ctx, w, latest, out)
+}
+
+// assistApply checks the model's answer and sends it, or hands on.
+func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *assistOut) error {
+	c := w.c
+	c.Fields = mergeFields(c.Fields, w.verifyFields(out.Fields))
+	intents := assistIntents
+	if c.Kind == "support" {
+		intents = w.facts.Intents
+	}
+	if slices.Contains(intents, out.Intent) {
+		c.Intent = out.Intent
+	}
+	c.Urgent = c.Urgent || out.Urgency == "urgent"
+	if l := strings.TrimSpace(out.Language); l != "" && utf8.RuneCountInString(l) <= 10 {
+		c.Lang = l
+	}
+	reply := strings.TrimSpace(out.Reply)
+	switch {
+	case c.Kind == "store" && c.Intent != "" && !slices.Contains(w.settings.Intents, c.Intent):
+		return a.assistHandOn(ctx, w, upTo, handNotTaken, nil)
+	case out.Stage == "handoff" && out.HandoffReason == "not_taken":
+		return a.assistHandOn(ctx, w, upTo, handNotTaken, nil)
+	case out.Stage == "handoff" || reply == "":
+		return a.assistHandOn(ctx, w, upTo, handUnsure, nil)
+	}
+	if why := w.assistBlocked(out); why != "" {
+		log.Printf("assist: case %d: answer held back (%s)", c.ID, why)
+		return a.assistHandOn(ctx, w, upTo, handBlocked, nil)
+	}
+	status := caseActive
+	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0}
+	switch out.Stage {
+	case "confirm":
+		status = caseConfirming
+		lang := w.lang()
+		ex.Choices = a.confirmChoices(ctx, c.Kind, lang)
+		ex.Picker = false
+	case "answered":
+		status = caseAnswered
+	default:
+		for _, ch := range out.Choices {
+			if ch = strings.TrimSpace(ch); ch != "" && utf8.RuneCountInString(ch) <= 24 && len(ex.Choices) < 4 {
+				ex.Choices = append(ex.Choices, assistEntry{T: ch})
+			}
+		}
+	}
+	if utf8.RuneCountInString(reply) > 600 {
+		reply = string([]rune(reply)[:600]) + "…"
+	}
+	return a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+reply, ex, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE assist_cases SET status=$2, intent=$3, urgent=$4, lang=$5, fields=$6,
+				answered = answered || $7::jsonb, done_at = CASE WHEN $2='answered' THEN now() END WHERE id=$1`,
+			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}))
+		return err
+	})
+}
+
+// mergeFields keeps what was learnt before and takes the newer value of a key.
+func mergeFields(old, new []AssistField) []AssistField {
+	out := slices.Clone(old)
+	for _, f := range new {
+		if i := slices.IndexFunc(out, func(x AssistField) bool { return x.Key == f.Key }); i >= 0 {
+			out[i] = f
+		} else if len(out) < 16 {
+			out = append(out, f)
+		}
+	}
+	if out == nil {
+		out = []AssistField{}
+	}
+	return out
+}
+
+func jsonOf(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// assistFirst is the first sentence of an inquiry: who is speaking (§6.2).
+// Later replies have none.
+func (a *App) assistFirst(ctx context.Context, w *assistWorld) string {
+	if w.c.Turns > 0 {
+		return ""
+	}
+	if w.c.Kind == "support" {
+		return a.sysText(ctx, w.lang(), "sys.ast.support_greeting") + "\n"
+	}
+	if g := strings.TrimSpace(w.settings.Greeting); g != "" {
+		return g + "\n"
+	}
+	return a.sysText(ctx, w.lang(), "sys.ast.greeting", "store", w.facts.Store, "name", w.name) + "\n"
+}
+
+// assistHandOn gives the inquiry to the staff with a fixed sentence, and
+// queues the staff's card.
+func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reason string, confirmed *bool) error {
+	c := w.c
+	lang := w.lang()
+	var text string
+	needs := "sys.ast.needs_staff"
+	if c.Kind == "support" {
+		needs = "sys.ast.needs_support"
+	}
+	switch {
+	case reason == handDown:
+		text = a.sysText(ctx, lang, "sys.ast.unavailable")
+	case reason == handNotTaken && c.Kind == "store":
+		text = a.sysText(ctx, lang, "sys.ast.noted")
+	case reason == handBlocked:
+		text = a.sysText(ctx, lang, needs) + "\n" + a.handedLine(ctx, w)
+	case reason == handSensitive:
+		text = a.handedLine(ctx, w)
+		if last := w.lastCustomer(); last != nil && sensitiveKind(last.Text) == "health" {
+			text = a.sysText(ctx, lang, "sys.ast.emergency") + "\n" + text
+		}
+	default:
+		text = a.handedLine(ctx, w)
+	}
+	if confirmed == nil && c.Status == caseConfirming && reason == handNoReply {
+		no := false
+		confirmed = &no
+	}
+	err := a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+text, assistEx{}, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE assist_cases SET status='pending', handoff_reason=$2, handed_at=now(), urgent=$3, confirmed=$4,
+				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, jsonOf(c.Fields)); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, "assist_summary", assistJob{Case: c.ID})
+	})
+	if errors.Is(err, errAssistSend) {
+		return nil
+	}
+	return err
+}
+
+// handedLine says the staff have it, and when they will answer when the
+// store is closed (§5.5: the assistant does not pretend someone is there).
+func (a *App) handedLine(ctx context.Context, w *assistWorld) string {
+	lang := w.lang()
+	if w.c.Kind == "support" {
+		return a.sysText(ctx, lang, "sys.ast.handed_support")
+	}
+	b := w.branch
+	if b == nil || (b.takesOrders() && b.isOpen(time.Now())) || b.OpenTime == b.CloseTime {
+		return a.sysText(ctx, lang, "sys.ast.handed")
+	}
+	now := time.Now().In(b.location())
+	when := b.OpenTime
+	if now.Format("15:04") >= b.OpenTime {
+		when = a.sysText(ctx, lang, "sys.ast.tomorrow", "time", b.OpenTime)
+	}
+	return a.sysText(ctx, lang, "sys.ast.handed_closed", "time", when)
+}
+
+// errAssistSend: the chat server did not take the assistant's message; the
+// inquiry went to the staff instead.
+var errAssistSend = errors.New("assist: not sent")
+
+// assistSay writes the assistant's message and what it changes, then sends
+// it. Nothing is sent when the inquiry moved on meanwhile.
+func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text string, ex assistEx,
+	change func(context.Context, pgx.Tx) error) error {
+	c := w.c
+	nb := make([]byte, 8)
+	_, _ = rand.Read(nb)
+	ex.Bot, ex.Case, ex.Nonce, ex.Name = true, c.ID, hex.EncodeToString(nb), w.name
+	ex.Sig = a.assistSig(c.ID, ex.Nonce)
+	var status string
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		cur, err := loadAssistCase(ctx, tx, c.ID, true)
+		if err != nil {
+			return err
+		}
+		if !cur.talking() {
+			return errAssistStale
+		}
+		var newer bool
+		if err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE assist_case_id=$1 AND id > $2 AND (%s OR bot))`,
+			msgTable(c.Kind), customerSide(c.Kind)), c.ID, upTo).Scan(&newer); err != nil {
+			return err
+		}
+		if newer {
+			return errAssistStale
+		}
+		if err := change(ctx, tx); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `UPDATE assist_cases SET turns = turns + 1, last_bot_at=now(), updated_at=now(),
+				first_reply_ms = COALESCE(first_reply_ms, (extract(epoch from now() - started_at) * 1000)::int)
+			WHERE id=$1 RETURNING status`, c.ID).Scan(&status); err != nil {
+			return err
+		}
+		ex.State = status
+		return a.assistStore(ctx, tx, c, text)
+	})
+	if errors.Is(err, errAssistStale) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	from, to := branchIM(c.BranchID), customerIM(c.CustomerID)
+	if c.Kind == "support" {
+		from, to = platformIM, c.Party
+	}
+	if a.IM == nil {
+		return nil
+	}
+	if err := a.IM.SendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
+		log.Printf("assist: case %d: send: %v", c.ID, err)
+		if status == caseActive || status == caseConfirming || status == caseAnswered {
+			// the customer did not get it: the staff take over
+			_ = a.inTx(ctx, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `UPDATE assist_cases SET status='pending', handoff_reason=$2, handed_at=now(), updated_at=now()
+					WHERE id=$1 AND status IN ('active','confirming','answered')`, c.ID, handDown)
+				if err != nil || tag.RowsAffected() == 0 {
+					return err
+				}
+				return enqueue(ctx, tx, "assist_summary", assistJob{Case: c.ID})
+			})
+		}
+		return errAssistSend
+	}
+	return nil
+}
+
+// assistStore keeps this system's copy of the assistant's message: the
+// chat server's callback for it is left alone (ChatAfterSend). The
+// customer has one more unread message; the store's side does not change:
+// nobody at the store wrote, nor read anything (§12.2).
+func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text string) error {
+	nb := make([]byte, 8)
+	_, _ = rand.Read(nb)
+	id := "ast-" + hex.EncodeToString(nb)
+	pv := preview("text", text)
+	if c.Kind == "support" {
+		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id)
+			VALUES ($1,'platform','text',$2,$3, now(), true, $4)`, c.ThreadID, text, id, c.ID); err != nil {
+			return err
+		}
+		var unread int
+		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind='text', last_text=$2, last_sender='platform', last_at=now(),
+				msg_count = msg_count + 1, party_unread = party_unread + 1 WHERE id=$1 RETURNING party_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+			return err
+		}
+		if unread == 1 {
+			if err := enqueueAfter(ctx, tx, "support_alert", supportAlertJob{ThreadID: c.ThreadID}, chatNudgeAfter); err != nil {
+				return err
+			}
+		}
+		if c.BranchID != 0 {
+			return notify(ctx, tx, Event{BranchID: c.BranchID})
+		}
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id)
+		VALUES ($1,'store','text',$2,$3, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $4)`, c.ThreadID, text, id, c.ID); err != nil {
+		return err
+	}
+	var unread int
+	if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind='text', last_text=$2, last_sender='store', last_at=now(),
+			msg_count = msg_count + 1, customer_unread = customer_unread + 1 WHERE id=$1 RETURNING customer_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+		return err
+	}
+	if unread == 1 {
+		// a push to the customer's browsers, no text message for the assistant's words
+		if err := enqueueAfter(ctx, tx, "chat_alert", chatAlertJob{ThreadID: c.ThreadID, To: "customer"}, chatNudgeAfter); err != nil {
+			return err
+		}
+	}
+	return notify(ctx, tx, Event{BranchID: c.BranchID})
+}
+
+// ---- the staff's card ----
+
+// runAssistSummary writes the card of an inquiry that was handed on (§7.1).
+func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
+	a.freshSettings(ctx)
+	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil || len(c.Summary) > 0 && string(c.Summary) != "null" {
+		return err
+	}
+	w, err := a.assistLoad(ctx, c)
+	if err != nil {
+		return err
+	}
+	var msgID int64
+	if l := w.lastCustomer(); l != nil {
+		msgID = l.msgID
+	}
+	s := &assistSummary{Intent: c.Intent, Urgent: c.Urgent, Fields: c.Fields, Missing: []string{}, Answered: c.Answered, Next: []assistNext{},
+		Lang: w.facts.StoreLang}
+	if s.Answered == nil {
+		s.Answered = []string{}
+	}
+	if len(w.lines) == 0 {
+		s.Inferred = true
+	} else if out, err := a.assistSummaryOf(a.assistUse(ctx, c, msgID, "summary"), w); err != nil {
+		log.Printf("assist: case %d: summary: %v", c.ID, err)
+		s.Inferred = true
+	} else {
+		s.Title = cutText(strings.TrimSpace(out.Title), 300)
+		if fs := w.verifyFields(out.Fields); len(fs) > 0 {
+			s.Fields = fs
+		}
+		s.Missing, s.Answered = cleanLines(out.Missing), cleanLines(out.Answered)
+		if slices.Contains(assistIntents, out.Intent) || slices.Contains(w.facts.Intents, out.Intent) {
+			s.Intent = out.Intent
+		}
+		s.Urgent = s.Urgent || out.Urgency == "urgent"
+		for _, n := range out.Next {
+			if !slices.Contains(assistNextKinds, n.Kind) || len(s.Next) >= 4 {
+				continue
+			}
+			x := assistNext{Kind: n.Kind}
+			// an order only when it is the customer's own
+			for _, o := range w.orders {
+				if n.Order != "" && strings.EqualFold(o.No, strings.TrimSpace(n.Order)) {
+					x.Order, x.ID = o.No, o.id
+				}
+			}
+			s.Next = append(s.Next, x)
+		}
+		// a suggested answer is held to the customer's rules too
+		check := &assistOut{Reply: out.Reply}
+		if w.assistBlocked(check) == "" {
+			s.Reply, s.ReplyStore = cutText(strings.TrimSpace(out.Reply), 1500), cutText(strings.TrimSpace(out.ReplyStore), 1500)
+		}
+	}
+	if s.Fields == nil {
+		s.Fields = []AssistField{}
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var status string
+		if err := tx.QueryRow(ctx, `UPDATE assist_cases SET summary=$2, summary_lang=$3, intent=COALESCE(NULLIF($4,''), intent), urgent=$5,
+				updated_at=now() WHERE id=$1 RETURNING status`, c.ID, jsonOf(s), s.Lang, s.Intent, s.Urgent).Scan(&status); err != nil {
+			return err
+		}
+		if c.Kind == "store" {
+			if err := notify(ctx, tx, Event{BranchID: c.BranchID}); err != nil {
+				return err
+			}
+			if status == casePending {
+				return enqueueAfter(ctx, tx, "assist_alert", assistJob{Case: c.ID}, assistAlert)
+			}
+		} else if c.BranchID != 0 {
+			return notify(ctx, tx, Event{BranchID: c.BranchID})
+		}
+		return nil
+	})
+}
+
+func cleanLines(in []string) []string {
+	out := []string{}
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" && len(out) < 10 {
+			out = append(out, cutText(s, 300))
+		}
+	}
+	return out
+}
+
+// runAssistAlert reminds the store's desk of a need nobody took yet; the
+// push says what kind it is, never what the customer wrote (Q14).
+func (a *App) runAssistAlert(ctx context.Context, j assistJob) error {
+	var branchID, customerID int64
+	var store string
+	err := a.DB.QueryRow(ctx, `SELECT c.branch_id, c.customer_id, b.name FROM assist_cases c JOIN branches b ON b.id=c.branch_id
+		WHERE c.id=$1 AND c.kind='store' AND c.status='pending'`, j.Case).Scan(&branchID, &customerID, &store)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN users u ON u.id=r.user_id
+		WHERE r.branch_id=$1 AND u.active AND r.role IN ('owner','manager','cashier')
+		  AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=r.user_id)`, branchID)
+	if err != nil {
+		return err
+	}
+	users, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	m := PushMessage{TitleKey: "sys.push.ast.title", Body: store, Tag: fmt.Sprintf("assist-%d", j.Case),
+		URL: fmt.Sprintf("/merchant/messages?c=%d", customerID)}
+	for _, u := range users {
+		if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil {
+			log.Printf("assist: reminder to user %d: %v", u, err)
+		}
+	}
+	return nil
+}
+
+// ---- waiting for the staff first (the "idle" mode) ----
+
+// runAssistIdle starts an inquiry for a customer nobody at the store answered
+// in the minutes the store set.
+func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
+	cfg := a.assistCfg()
+	if !cfg.On || a.IM == nil {
+		return nil
+	}
+	var branchID, brandID, customerID int64
+	if err := a.DB.QueryRow(ctx, `SELECT branch_id, COALESCE(brand_id,0), customer_id FROM chat_threads WHERE id=$1`, j.Thread).
+		Scan(&branchID, &brandID, &customerID); err != nil {
+		if isNoRows(err) {
+			return nil
+		}
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one at a time per conversation
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM chat_threads WHERE id=$1 FOR UPDATE`, j.Thread); err != nil {
+			return err
+		}
+		var busy bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND id > $2 AND sender='store')
+			OR EXISTS (SELECT 1 FROM assist_cases WHERE kind='store' AND thread_id=$1 AND status IN `+openStates+`)`, j.Thread, j.Msg).Scan(&busy); err != nil || busy {
+			return err
+		}
+		s, err := assistSettingsOf(ctx, tx, branchID)
+		if err != nil || !s.Enabled || s.Mode != "idle" {
+			return err
+		}
+		if ok, err := a.assistMayStart(ctx, tx, "store", j.Thread, branchID, cfg); err != nil || !ok {
+			return err
+		}
+		caseID, err := startAssistCase(ctx, tx, "store", j.Thread, branchID, brandID, customerID, "")
+		if err != nil {
+			return err
+		}
+		var latest int64
+		if err := tx.QueryRow(ctx, `WITH m AS (UPDATE chat_messages SET assist_case_id=$3 WHERE thread_id=$1 AND id >= $2 AND sender='customer'
+				AND assist_case_id IS NULL RETURNING id) SELECT COALESCE(max(id), 0) FROM m`, j.Thread, j.Msg, caseID).Scan(&latest); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, "assist_reply", assistJob{Case: caseID, Msg: latest})
+	})
+}
+
+// ---- the clock ----
+
+// AssistSweep moves the inquiries time decides (§12.2): the customer who
+// went quiet (handed on), the inquiry the staff handle with nothing new for
+// a day (done).
+func (a *App) AssistSweep(ctx context.Context) (int, error) {
+	rows, err := a.DB.Query(ctx, `SELECT id FROM assist_cases WHERE status IN ('active','confirming')
+		AND updated_at < now() - make_interval(secs => $1) ORDER BY id LIMIT 50`, assistNoReply.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		c, err := loadAssistCase(ctx, a.DB, id, false)
+		if err != nil {
+			return n, err
+		}
+		w, err := a.assistLoad(ctx, c)
+		if err != nil {
+			return n, err
+		}
+		var upTo int64
+		reason := handNoReply
+		if len(w.lines) > 0 {
+			upTo = w.lines[len(w.lines)-1].msgID
+			if w.lines[len(w.lines)-1].From == "customer" {
+				reason = handDown // the answer never came
+			}
+		}
+		// the inquiry may hold more than the 30 messages read: the latest of all
+		_ = a.DB.QueryRow(ctx, fmt.Sprintf(`SELECT COALESCE(max(id), 0) FROM %s WHERE assist_case_id=$1`, msgTable(c.Kind)), c.ID).Scan(&upTo)
+		if err := a.assistHandOn(ctx, w, upTo, reason, nil); err != nil {
+			return n, err
+		}
+		n++
+	}
+	tag, err := a.DB.Exec(ctx, `UPDATE assist_cases c SET status='done', done_at=now(), updated_at=now()
+		WHERE c.status='handling' AND c.updated_at < now() - make_interval(secs => $1)
+		  AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE c.kind='store' AND m.thread_id=c.thread_id AND m.sent_at > now() - make_interval(secs => $1))
+		  AND NOT EXISTS (SELECT 1 FROM support_messages m WHERE c.kind='support' AND m.thread_id=c.thread_id AND m.sent_at > now() - make_interval(secs => $1))`,
+		assistIdleDone.Seconds())
+	if err != nil {
+		return n, err
+	}
+	return n + int(tag.RowsAffected()), nil
+}
+
+// assistCleanup: what was sent to the model is kept 30 days (Q12); an
+// inquiry goes with its conversation's messages.
+var assistCleanup = []string{
+	fmt.Sprintf(`DELETE FROM assist_call_logs WHERE created_at < now() - interval '%d days'`, assistLogDays),
+	fmt.Sprintf(`DELETE FROM assist_cases WHERE started_at < now() - interval '%d days' AND status IN ('answered','done')`, chatKeepDays),
+}
+
+// confirmChoices are the two buttons under the recap (§5.4).
+func (a *App) confirmChoices(ctx context.Context, kind, lang string) []assistEntry {
+	yes := a.sysText(ctx, lang, "sys.ast.yes")
+	if kind == "support" {
+		yes = a.sysText(ctx, lang, "sys.ast.yes_support")
+	}
+	return []assistEntry{{T: yes, A: "confirm"}, {T: a.sysText(ctx, lang, "sys.ast.more"), A: "amend"}}
+}

@@ -50,6 +50,10 @@ type supportMsg struct {
 	orderID int64
 	brandID int64 // the brand the message is about, 0 for none
 	auto    bool  // written by this system as the platform, not by an administrator
+	// the message assistant's own message (assist.go), as in chatMsg
+	claimsBot, bot bool
+	botCase        int64
+	act            string
 }
 
 func (h *ChatHook) readSupport() (*supportMsg, error) {
@@ -72,20 +76,39 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 		return nil, err
 	}
 	var ex struct {
-		UID   int64 `json:"uid"`
-		Auto  bool  `json:"auto"`
-		Brand int64 `json:"brand"`
+		UID   int64  `json:"uid"`
+		Auto  bool   `json:"auto"`
+		Brand int64  `json:"brand"`
+		Bot   bool   `json:"bot"`
+		Act   string `json:"ast"`
 	}
 	_ = json.Unmarshal([]byte(h.Ex), &ex)
+	m.claimsBot = ex.Bot
 	if m.sender != "customer" {
 		m.staffID = ex.UID
 	}
 	// a note this system writes as the platform, such as the opening guide's
 	// reminders (only the platform's own account sends as the platform)
 	m.auto = m.sender == "platform" && ex.Auto && ex.UID == 0 && m.msgKind == "text"
+	if m.sender != "platform" {
+		m.act = assistAct(ex.Act)
+	}
 	// a store with several brands says which brand it writes about
 	if m.sender == "store" && ex.Brand > 0 {
 		m.brandID = ex.Brand
+	}
+	return m, nil
+}
+
+// readSupportChat is readSupport, with the assistant's signature checked.
+func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
+	m, err := h.readSupport()
+	if err != nil {
+		return nil, err
+	}
+	if m.claimsBot {
+		m.bot, m.botCase = a.assistBotEx(h.Ex)
+		m.bot = m.bot && m.sender == "platform" && m.msgKind == "text"
 	}
 	return m, nil
 }
@@ -111,12 +134,18 @@ func (a *App) supportParty(ctx context.Context, party string) (kind string, id i
 
 // supportBeforeSend answers "may this support message go out?".
 func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
-	m, err := h.readSupport()
+	m, err := a.readSupportChat(&h)
 	if err != nil {
 		return err
 	}
+	if m.claimsBot && !m.bot {
+		return Err(http.StatusForbidden, "FORBIDDEN", "not the assistant")
+	}
 	if _, _, err := a.supportParty(ctx, m.party); err != nil {
 		return err
+	}
+	if m.bot {
+		return nil
 	}
 	// a muted customer, or a store whose chat is closed, can still reach the
 	// platform: that is where they ask why
@@ -181,9 +210,9 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 
 // supportAfterSend keeps this system's copy of a support message.
 func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
-	m, err := h.readSupport()
-	if err != nil {
-		return nil // nothing this system keeps
+	m, err := a.readSupportChat(&h)
+	if err != nil || m.bot {
+		return nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
 		return ErrValidation("serverMsgID is required")
@@ -223,9 +252,15 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		if m.brandID != 0 {
 			brand = &m.brandID
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (im_msg_id) DO NOTHING`, threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand)
-		if err != nil || tag.RowsAffected() == 0 {
+		var msgID int64
+		err = tx.QueryRow(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
+			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act).Scan(&msgID)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		// the conversation keeps the brand its latest message was about
@@ -236,8 +271,16 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		// as in chat.go: the writer has read what came before, and the other
 		// side may have read this message before the callback came
+		gate, err := a.assistSupportMessage(ctx, tx, m, threadID, msgID)
+		if err != nil {
+			return err
+		}
 		unread := `platform_unread = platform_unread + CASE WHEN platform_read_at >= $5 THEN 0 ELSE 1 END,
 			party_unread = 0, party_read_at = GREATEST(party_read_at, $5), resolved_at = NULL, resolved_by = NULL`
+		if gate.Quiet {
+			// the assistant is on it: the platform is told once the need is clear
+			unread = `party_unread = 0, party_read_at = GREATEST(party_read_at, $5), resolved_at = NULL, resolved_by = NULL`
+		}
 		if m.sender == "platform" {
 			unread = `party_unread = party_unread + CASE WHEN party_read_at >= $5 THEN 0 ELSE 1 END,
 				platform_unread = 0, platform_read_at = GREATEST(platform_read_at, $5)`
@@ -324,6 +367,8 @@ type SupportChat struct {
 	Unread     int         `json:"unread"`
 	PeerReadAt *time.Time  `json:"peer_read_at"`
 	Orders     []ChatOrder `json:"orders"`
+	// Assist: whether the platform's assistant answers, and its inquiry
+	Assist *AssistState `json:"assist"`
 }
 
 // SupportOf opens a customer's (c_<id>) or a store's (b_<id>) conversation
@@ -345,6 +390,9 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 	err = a.DB.QueryRow(ctx, `SELECT id, party_unread, platform_read_at FROM support_threads WHERE party=$1`, party).
 		Scan(&out.ThreadID, &out.Unread, &out.PeerReadAt)
 	if err != nil && !isNoRows(err) {
+		return nil, err
+	}
+	if out.Assist, err = a.assistStateOf(ctx, "support", out.ThreadID, 0); err != nil {
 		return nil, err
 	}
 	if a.IM != nil {
@@ -482,6 +530,8 @@ type SupportRow struct {
 	PeerReadAt *time.Time `json:"peer_read_at"`
 	ResolvedAt *time.Time `json:"resolved_at"`
 	Resolver   string     `json:"resolved_by,omitempty"`
+	// Assist is the platform assistant's latest inquiry here
+	Assist *ThreadAssist `json:"assist,omitempty"`
 }
 
 type SupportList struct {
@@ -489,6 +539,7 @@ type SupportList struct {
 	Total  int          `json:"total"`
 	Unread int          `json:"unread"` // conversations with something unread
 	Open   int          `json:"open"`   // conversations not marked dealt with
+	Needs  int          `json:"needs"`  // needs the assistant gathered, waiting
 }
 
 // SupportFilter narrows the platform's inbox.
@@ -497,6 +548,8 @@ type SupportFilter struct {
 	Who    string // customer or store
 	Unread bool
 	Open   bool
+	// Need, Bot: as in ChatFilter
+	Need, Bot bool
 	Page
 }
 
@@ -543,6 +596,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if f.Open {
 		where += ` AND t.resolved_at IS NULL`
 	}
+	where += assistListFilter("support", f.Need, f.Bot)
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, like(q))
 		n := len(args)
@@ -554,14 +608,16 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
 		return nil, err
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE platform_unread > 0), count(*) FILTER (WHERE resolved_at IS NULL)
-		FROM support_threads`).Scan(&out.Unread, &out.Open); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE platform_unread > 0), count(*) FILTER (WHERE resolved_at IS NULL),
+			(SELECT count(*) FROM assist_cases WHERE kind='support' AND status='pending')
+		FROM support_threads`).Scan(&out.Unread, &out.Open, &out.Needs); err != nil {
 		return nil, err
 	}
 	limit, offset := f.limitOffset()
 	args = append(args, limit, offset)
 	rows, err := a.DB.Query(ctx, `SELECT `+supportCols+supportFrom+` WHERE `+where+
-		fmt.Sprintf(` ORDER BY (t.platform_unread > 0) DESC, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)), args...)
+		fmt.Sprintf(` ORDER BY `+assistFirstOrder("support")+`, (t.platform_unread > 0) DESC, t.last_at DESC, t.id DESC LIMIT $%d OFFSET $%d`,
+			len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -573,13 +629,28 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 		}
 		out.Chats = append(out.Chats, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(out.Chats))
+	for i := range out.Chats {
+		ids[i] = out.Chats[i].ID
+	}
+	as, err := a.threadAssists(ctx, "support", ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Chats {
+		out.Chats[i].Assist = as[out.Chats[i].ID]
+	}
+	return out, nil
 }
 
 // AdminSupportUnread is the number on the platform's "support" entry.
 func (a *App) AdminSupportUnread(ctx context.Context) (int, error) {
 	var n int
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(platform_unread),0) FROM support_threads`).Scan(&n)
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT COALESCE(sum(platform_unread),0) FROM support_threads)
+		+ (SELECT count(*) FROM assist_cases WHERE kind='support' AND status='pending')`).Scan(&n)
 	return n, err
 }
 
@@ -597,6 +668,8 @@ type SupportDetail struct {
 	// Brands are the store's brands, or those the customer's messages and
 	// orders were about: what the page names a message's brand by
 	Brands []BrandRef `json:"brands"`
+	// the platform assistant's inquiries here
+	Cases []AssistCaseView `json:"cases"`
 }
 
 func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetail, error) {
@@ -639,6 +712,9 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 		return nil, err
 	}
 	if out.Brands, err = a.supportBrands(ctx, kind, id, party); err != nil {
+		return nil, err
+	}
+	if out.Cases, err = a.SupportCases(ctx, party); err != nil {
 		return nil, err
 	}
 	if a.IM != nil {

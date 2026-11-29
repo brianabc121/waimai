@@ -65,7 +65,7 @@ func (s *Server) storeSupportImage(c *gin.Context) {
 
 func (s *Server) adminSupport(c *gin.Context) {
 	l, err := s.App.AdminSupport(c, app.SupportFilter{Q: c.Query("q"), Who: c.Query("who"), Unread: c.Query("unread") == "1",
-		Open: c.Query("open") == "1", Page: queryPage(c)})
+		Open: c.Query("open") == "1", Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Page: queryPage(c)})
 	reply(c, gin.H{"list": l, "enabled": s.App.ChatOn()}, err)
 }
 

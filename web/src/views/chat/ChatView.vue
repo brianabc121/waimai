@@ -10,6 +10,7 @@ import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { loadProfile } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import ChatReport from './ChatReport.vue'
+import AssistBar from './AssistBar.vue'
 import './chatpage.css'
 
 const props = defineProps<{ slug: string }>()
@@ -17,6 +18,10 @@ const route = useRoute(), router = useRouter()
 const info = ref<CustomerChat | null>(null)
 const error = ref(''), note = ref('')
 const menu = ref(false), reporting = ref(false)
+const pane = ref<InstanceType<typeof ChatPane> | null>(null)
+// read again soon after a message: the assistant's state moves with them
+let soon = 0
+function again() { clearTimeout(soon); soon = window.setTimeout(() => void customerChat(props.slug).then(v => { info.value = v }, () => null), 1500) }
 
 async function load() {
   try { info.value = await customerChat(props.slug) } catch (e) { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message }
@@ -33,7 +38,7 @@ onMounted(async () => {
   }, 6000)
 })
 let timer = 0
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const blocked = computed(() => !info.value ? '' : info.value.muted ? describeChat('CHAT_MUTED') : !info.value.enabled ? describeChat('CHAT_CLOSED') : '')
 async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile() }
 async function quiet() {
@@ -69,12 +74,13 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       </div>
     </header>
     <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
+    <AssistBar v-if="info" :state="info.assist" :blocked="!!blocked" @staff="pane?.say(t('ast.to_staff_text'), { ast: 'staff' })" />
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
-    <ChatPane v-if="info" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
-      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" @seen="seen" @order="o => o.token && router.push(`/o/${o.token}`)">
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
+      :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
-        <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}</div>
+        <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t('ast.privacy') }}</template></div>
         <div v-if="!info.open_now" class="ch-tip warn" data-testid="chat-closed-note">{{ t('ch.closed_note') }}</div>
         <div v-if="info.quiet" class="ch-tip" data-testid="chat-quiet-note">{{ t('ch.quiet_on') }}</div>
       </template>

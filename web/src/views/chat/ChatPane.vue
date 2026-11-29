@@ -3,7 +3,8 @@
 // page, the store's message page and the platform's support pages all use it.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { money, t } from '../../i18n'
-import { chat, clock, connect, history, listen, sendImage, sendOrder, sendText, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
+import { chat, clock, connect, history, listen, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
+import '../../assist'
 import type { BrandRef } from '../../types'
 import './chatpane.css'
 
@@ -21,6 +22,8 @@ const props = defineProps<{
   brand?: number // sent with each message: the brand whose page the customer is on, or the one a store writes to support about
   brands?: BrandRef[] // the brands the other side's messages can be about, to name them
   brandNote?: string // what the brand line says; the customer wrote to this brand by default
+  botOwner?: string // whose assistant writes: "<store> · <assistant>" over its messages
+  placeholder?: string // the box's hint, when the page has a better one
 }>()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
 // the brand the other side's message is about, shown where it changes (several brands only)
@@ -33,11 +36,12 @@ function brandAt(i: number): BrandRef | null {
   }
   return props.brands.find(b => b.id === m.brand) ?? null
 }
-const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder] }>()
+const emit = defineEmits<{ seen: []; activity: []; order: [order: ChatOrder]; drafting: [on: boolean] }>()
 
 const list = ref<ChatMsg[]>([])
 const end = ref(true), loading = ref(true), error = ref('')
 const draft = ref(''), box = ref<HTMLElement | null>(null)
+watch(() => !!draft.value.trim(), on => emit('drafting', on))
 const readAt = ref(0)
 watch(() => props.peerReadAt, v => { readAt.value = Math.max(readAt.value, v ? Date.parse(v) : 0) }, { immediate: true })
 
@@ -65,6 +69,44 @@ async function earlier() {
     list.value = [...r.list, ...list.value]; end.value = r.end
     void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - from })
   } catch (e) { error.value = (e as Error).message }
+}
+
+// a tap on a button under the assistant's latest message: sent as if typed,
+// with what it meant (docs/MESSAGE_ASSISTANT_DESIGN.md §6.1)
+function choose(c: AssistChoice) {
+  if (props.blocked) return
+  const peer = props.peer, branch = props.branchId, ex: ChatEx = { ...(extra() ?? {}), ...(c.a ? { ast: c.a } : {}) }
+  list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text: c.t, at: Date.now(), state: 'sending', retry: () => sendText(branch, peer, c.t, ex) })
+  toBottom()
+  void deliver(list.value[list.value.length - 1])
+}
+// say sends a sentence the page wrote ("talk to staff"), with what it means
+function say(text: string, more: ChatEx = {}) { choose({ t: text, a: more.ast }) }
+const lastBot = computed(() => {
+  const m = list.value[list.value.length - 1]
+  return m && m.bot && !m.mine ? m.id : '' // the assistant wrote to this side
+})
+// the line "X took over" where a member of staff first writes after the assistant (the desk only)
+function tookOver(i: number): string {
+  const m = list.value[i]
+  if (props.self === 'customer' || !m.mine || m.bot || m.auto) return ''
+  for (let j = i - 1; j >= 0; j--) {
+    const p = list.value[j]
+    if (p.mine) return p.bot ? (m.staff ? t('ast.taken_line', { name: m.staff }) : t('ast.staff_line')) : ''
+  }
+  return ''
+}
+// highlight scrolls to a message and marks it a moment: the "their words"
+// link of a request card. Older pages are read for it a few times at most.
+const lit = ref('')
+async function highlight(id: string): Promise<boolean> {
+  for (let n = 0; n < 4 && !list.value.some(m => m.id === id) && !end.value; n++) await earlier()
+  if (!list.value.some(m => m.id === id)) return false
+  lit.value = id
+  await nextTick()
+  box.value?.querySelector(`[data-mid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  window.setTimeout(() => { if (lit.value === id) lit.value = '' }, 4000)
+  return true
 }
 
 async function deliver(m: ChatMsg) {
@@ -107,7 +149,8 @@ const orderOf = (id?: number) => props.orders?.find(o => o.id === id)
 // put fills the box (a quick reply), ready to be changed or sent
 const input = ref<HTMLTextAreaElement | null>(null)
 function put(text: string) { draft.value = text; void nextTick(() => input.value?.focus()) }
-defineExpose({ put })
+const hasDraft = () => !!draft.value.trim()
+defineExpose({ put, say, highlight, hasDraft })
 // Enter sends on every chat page, Shift+Enter breaks the line; Enter that
 // picks a word in a Chinese input method (isComposing, or Safari's 229) is left alone
 function key(e: KeyboardEvent) {
@@ -159,7 +202,9 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
       <template v-for="(m, i) in list" :key="m.id">
         <div v-if="stamp(i)" class="cp-day">{{ clock(m.at) }}</div>
         <div v-if="brandAt(i)" class="cp-brand" data-testid="chat-msg-brand"><i :style="{ background: brandAt(i)!.color || '#a02c20' }">{{ brandAt(i)!.name }}</i> {{ brandNote || t('ch.from_brand') }}</div>
-        <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed' }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state">
+        <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
+        <div v-if="m.bot" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
+        <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
           <div class="cp-bub" @click="m.state === 'failed' && deliver(m)">
             <span v-if="m.kind === 'text'">{{ m.text }}</span>
             <a v-else-if="m.kind === 'image'" class="cp-img" :href="m.image" target="_blank" rel="noopener" data-testid="chat-image" @click="m.state === 'failed' && $event.preventDefault()"><img :src="m.image" :alt="t('ch.kind_image')" @load="toBottom" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></a>
@@ -175,6 +220,15 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
           </div>
+        </div>
+        <div v-if="m.id === lastBot && m.choices?.length && !blocked" class="cp-choices" data-testid="chat-choices">
+          <button v-for="c in m.choices" :key="c.t" type="button" :class="{ main: c.a === 'confirm' }" data-testid="chat-choice" :data-act="c.a || null" @click="choose(c)">{{ c.t }}</button>
+        </div>
+        <div v-if="m.id === lastBot && m.picker && orders?.length && !blocked" class="cp-picks" data-testid="chat-bot-orders">
+          <small>{{ t('ast.pick_order') }}</small>
+          <button v-for="o in orders.slice(0, 3)" :key="o.id" type="button" data-testid="chat-bot-order" @click="pickOrder(o)">
+            <b>#{{ o.public_no }}</b><span class="small muted">{{ clock(o.created_at) }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span>
+          </button>
         </div>
         <div v-if="m.state === 'failed'" class="cp-state bad" data-testid="chat-failed" @click="deliver(m)">{{ m.error || t('ch.failed') }} · {{ t('ch.failed') }}</div>
         <div v-else-if="m.state === 'sending'" class="cp-state">{{ t('ch.sending') }}</div>
@@ -198,7 +252,7 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
       <button type="button" class="cp-tool" :title="t('ch.send_order')" :aria-label="t('ch.send_order')" data-testid="chat-order-btn" @click="picking = !picking">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg>
       </button>
-      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key"></textarea>
+      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key"></textarea>
       <button class="btn primary" :disabled="!draft.trim()" data-testid="chat-send">{{ t('ch.send') }}</button>
     </form>
   </div>

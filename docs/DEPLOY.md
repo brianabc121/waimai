@@ -540,6 +540,12 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - 填好密钥后先点这一栏的“**用示例图片试一次**”：系统拿一张内置的三件商品的小图去识别，显示认出了什么、用了几秒、花了多少，用来确认密钥和模型可用。
 - 识别要有 worker 在跑（`EMBED_WORKER=true` 或单独的 worker 进程），每张图大约半分钟。
 
+**消息助手**
+
+- 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要有 OpenIM 聊天和 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
+- 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
+- **顾客发的文字会经过中转站到模型服务商**，发给模型的原文保留 30 天后自动删除；模型看不到订单金额。用量记在“Token 用量”，用途是“消息助手”和“平台客服助手”，每一条都能跳回会话里的那条消息。
+
 **和 `.env` 的关系**
 
 - 后台填了的以后台为准；后台没填的，用 `.env` 里同名变量的值；两边都没有就是未启用。页面上每一项都标着“后台设置”“来自服务器 .env”或“未设置”。

@@ -37,3 +37,9 @@
 .ax-kinds a { flex: 1; text-align: center; font-size: 13px; padding: 6px 4px; border-radius: 8px; color: var(--muted); text-decoration: none; background: #f1f3f5; white-space: nowrap; }
 .ax-kinds a.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
 
+
+/* the message assistant's lines and requests (docs/MESSAGE_ASSISTANT_DESIGN.md §9.2) */
+.ax-msg.bot .bub { background: #fffaf0; border: 1px dashed #e6c36a; color: var(--ink); }
+.ax-msg.lit .bub { box-shadow: 0 0 0 3px #f5a524; }
+.ax-case { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; background: #fafafa; color: var(--ink); text-decoration: none; }
+.ax-case:hover { background: #f1f3f5; }

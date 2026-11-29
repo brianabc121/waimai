@@ -134,12 +134,16 @@ func (s *Server) storeChats(c *gin.Context) {
 		return
 	}
 	chats, unread, err := s.App.StoreChats(c, bid, app.ChatFilter{Q: c.Query("q"), Unread: c.Query("unread") == "1", Active: c.Query("active") == "1",
-		Brands: brands})
+		Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Brands: brands})
 	var support int
 	if err == nil {
 		support, err = s.App.SupportUnread(c, app.StoreParty(bid))
 	}
-	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "enabled": s.App.ChatOn()}, err)
+	var needs *app.AssistNeeds
+	if err == nil {
+		needs, err = s.App.StoreNeeds(c, bid)
+	}
+	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "needs": needs, "enabled": s.App.ChatOn()}, err)
 }
 
 func (s *Server) storeChatLogin(c *gin.Context) {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -182,6 +183,26 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runSupportAlert(ctx, p)
+	case "assist_reply", "assist_summary", "assist_alert", "assist_idle":
+		var p assistJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		var err error
+		switch j.Kind {
+		case "assist_reply":
+			err = a.runAssistReply(ctx, p)
+		case "assist_summary":
+			err = a.runAssistSummary(ctx, p)
+		case "assist_alert":
+			err = a.runAssistAlert(ctx, p)
+		default:
+			err = a.runAssistIdle(ctx, p)
+		}
+		if errors.Is(err, errAssistSend) {
+			return nil // the staff have it instead
+		}
+		return err
 	case "menu_import":
 		var p struct {
 			ID int64 `json:"id"`

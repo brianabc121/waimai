@@ -1,6 +1,6 @@
 # 大模型消息助手 · 设计方案 v0.1
 
-2026-11-29 · 待 brian 确认。第 16 节列了要 brian 决定的问题，每个都标了推荐做法。
+2026-11-29 · brian 回“给我按照这个方案 全面落实代码”，第 16 节 Q1–Q17 全部按推荐。三批已全部实现，实现时和方案不一样的地方见第 18 节“实现记录”。
 
 brian 的要求：
 
@@ -671,3 +671,39 @@ stateDiagram-v2
 - 现有聊天、平台客服、提醒、自动回复：`docs/CHAT_DESIGN.md` 第 16、17 节和 `internal/app/chat*.go`、`internal/app/support.go`。
 
 没能核实的：GB/T 47746—2026 的条款原文（只看到新闻报道）；Freshdesk“超过 10 条自动摘要”（第三方说法）；美团、饿了么面向顾客消息的商家 AI 客服细节；中转站是否支持提示缓存（影响第 10.5 节的费用）；三种模型在我们场景下的实际准确率和用量（第零批实测）。
+
+## 18. 实现记录（2026-11-29）
+
+三批一起实现，Q1–Q17 全按推荐。下面只记和方案不一样或方案没写到的地方。
+
+### 18.1 数据和接口
+
+- 迁移 `00104_assistant.sql`：`assist_settings`、`assist_faqs`、`assist_cases`、`assist_call_logs`。`chat_messages`、`support_messages` 除了方案里的 `assist_case_id`、`bot`，还加了 `client_msg_id`（聊天页按这个找消息，“原话”高亮用）和 `assist_act`（顾客点了助手消息下面哪个按钮：`confirm` 对、`amend` 我要补充、`staff` 找人）。
+- 咨询操作合成一个接口：`POST /merchant/branches/:bid/assist-cases/:id`，正文 `{"do": "take" | "done" | "resume" | "good" | "bad"}`；平台客服是 `POST /admin/support/:party/cases/:id`，正文一样。方案里写的是四个接口。
+- 平台后台多了：`GET /admin/assistant/cases/:id`（一次咨询的全部对话，接待质量页点开看）、`POST /admin/assistant/try`（平台客服助手的试一试）、`GET /admin/support-threads/:id?msg=`（Token 用量明细从平台客服的调用跳回会话时，按会话编号找到是哪位顾客或商家、哪条消息）。
+- 任务：`assist_reply`（回复）、`assist_summary`（交接时写总结）、`assist_alert`（整理好后 20 秒提醒）、`assist_idle`（“没人回复时接待”到点）、`assist_sweep`（每分钟：顾客 10 分钟没回就交接、处理中 24 小时没新消息就结束、清掉 30 天前发给模型的原文和 180 天前已结束的咨询）。
+- 固定提示有版本号（现在是 1），平台后台设置页显示，改提示时要加一并重跑评测集。
+
+### 18.2 用量和溯源
+
+- 每次调用都经模型接入（中转站）记进 `ai_calls`：店铺助手 `feature=chat_assistant`，平台客服助手 `feature=support_assistant`。
+- `ref_kind`：店铺聊天是 `chat_thread`，平台客服是 `support_thread`；`ref_id` 是会话编号，`ref_item_id` 是触发这次调用的那条顾客消息的编号；`detail` 写“case 咨询编号 · reply 或 summary”；`step` 是 `reply`（回复）、`lookup`（查商品、订单后再答）、`summary`（写总结）、`try`（设置页试一试，没有会话）。
+- 平台后台“Token 用量”点一条调用，“来源”一栏能跳回去：店铺聊天到“所有会话” `/admin/chats?id=会话编号&msg=消息编号`，平台客服到 `/admin/support?thread=会话编号&msg=消息编号`，都会滚到并高亮那条顾客消息。商家后台的会话链接是 `/merchant/messages?c=顾客编号`。
+- 商家只看到接待次数、交给店员次数、助手直接答完、店员评“总结准”的比例（Q9），看不到 token。
+
+### 18.3 假模型
+
+`ASSISTANT_MODEL=stub` 时不调模型，按关键词回答，用量也照常记一条（模型名 stub）：“少送 / missing / 少了”售后，“预订 / book”预订（会认“明天中午”“6个人”这样的时间和人数），“几点 / 营业 / hours”营业时间，“到哪 / 订单 / where is my order”订单进度，“stubpromise”回复里承诺退款（应被拦下），“stubmoney”回复里有不是标价的金额（应被拦下），“stubbadsrc”编一个不存在的来源（那一项不显示），“stubfail”调用失败，“stubunsure”助手没把握直接交接。其他话按商品咨询处理。Go 测试和浏览器测试都用它。
+
+### 18.4 测试
+
+- Go：`internal/httpapi/assistant_test.go` 的 `TestAssistantStore`（店铺助手全流程、店员插话、找店员、敏感话题、上限、拦截承诺和金额、来源核对、未读不清零、用量标签）和 `TestAssistantSweepAndSupport`（超时、清理、平台客服助手、`support-threads` 查找）。
+- 浏览器：`e2e/assistant.cjs`（需要 OpenIM，没有时跳过）。平台打开助手（假模型）→ 顾客在聊天页预订、点“对，交给店员” → 商家“待处理需求”里打开需求卡片、点“原话”高亮、填入建议回复、我来处理、发出、评“准”、已处理 → 手机版 → 设置页试一试 → 平台接待质量 → Token 用量点一条跳回会话里的那条消息。测试结束会把平台设置改回原样。
+- 评测集（第 12.5 节的 40 段真模型对话）**还没跑**：云端没有中转站密钥。brian 在平台后台填好中转站后再跑，结果补在这里，再决定默认模型（Q7）。
+
+### 18.5 没做
+
+- 真模型的评测和费用实测（上面说的）。
+- 真手机上的推送和提醒（和聊天推送一样，要上线后用真手机试）。
+- 第 15 节列的以后可以做的事。
+
