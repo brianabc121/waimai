@@ -70,6 +70,8 @@ const (
 	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md);
 	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
 	// 4: the staff's corrections and style (§7); 5: the customer's memory (§6).
+	// Run the evaluation on the platform's learning tab before and after a
+	// change (§7.5): it records the version and marks what got worse.
 	assistPromptVersion = 5
 	// assistBriefRules is how many of the staff's corrections the store's
 	// brief carries (the most used).
@@ -156,7 +158,10 @@ type AssistSettings struct {
 	HandoffWords     []string `json:"handoff_words"`
 	// Promote: the assistant may bring up one offer itself, once an
 	// inquiry, when the customer asks about products or a booking (§5.3).
-	Promote bool `json:"promote"`
+	// PromoteDefault: the store never changed it, so it follows the
+	// platform's default (ASSISTANT_PROMOTE_DEFAULT, §10).
+	Promote        bool `json:"promote"`
+	PromoteDefault bool `json:"promote_default"`
 	// LearnReview: what the assistant learns waits for the owner or a
 	// manager before it is used ("学到的东西先给我看再用", off: §7.4, Q17).
 	LearnReview bool `json:"learn_review"`
@@ -171,16 +176,17 @@ type AssistSettings struct {
 
 func defaultAssistSettings() *AssistSettings {
 	return &AssistSettings{Enabled: true, Mode: "instant", IdleMinutes: 3, Intents: slices.Clone(assistIntents),
-		BookingQuestions: []string{}, HandoffWords: []string{}, Promote: true, Remember: true}
+		BookingQuestions: []string{}, HandoffWords: []string{}, Promote: true, PromoteDefault: true, Remember: true}
 }
 
 func assistSettingsOf(ctx context.Context, q Querier, branchID int64) (*AssistSettings, error) {
 	s := defaultAssistSettings()
 	var at time.Time
+	var promote *bool
 	err := q.QueryRow(ctx, `SELECT s.enabled, s.mode, s.idle_minutes, s.name, s.greeting, s.intents, s.booking_questions, s.handoff_words,
 			s.promote, s.learn_review, s.remember, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
 		FROM assist_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.branch_id=$1`, branchID).
-		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &s.Promote,
+		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &promote,
 			&s.LearnReview, &s.Remember, &at, &s.UpdatedBy)
 	if isNoRows(err) {
 		return s, nil
@@ -188,13 +194,37 @@ func assistSettingsOf(ctx context.Context, q Querier, branchID int64) (*AssistSe
 	if err != nil {
 		return nil, err
 	}
+	if promote != nil {
+		s.Promote, s.PromoteDefault = *promote, false
+	}
 	s.UpdatedAt, s.Saved = &at, true
 	return s, nil
 }
 
+// promoteDefault is the platform's default for "主动提活动" (on unless
+// turned off): the stores that never changed it follow it.
+func (a *App) promoteDefault() bool {
+	a.mu.RLock()
+	cfg := a.effective
+	a.mu.RUnlock()
+	if cfg == nil {
+		cfg = &a.base
+	}
+	return strings.TrimSpace(cfg.AssistantPromoteDefault) != "false"
+}
+
+// assistSettings is a store's settings with the platform's defaults filled in.
+func (a *App) assistSettings(ctx context.Context, q Querier, branchID int64) (*AssistSettings, error) {
+	s, err := assistSettingsOf(ctx, q, branchID)
+	if err == nil && s.PromoteDefault {
+		s.Promote = a.promoteDefault()
+	}
+	return s, err
+}
+
 // AssistSettingsOf is a store's settings for its settings page.
 func (a *App) AssistSettingsOf(ctx context.Context, branchID int64) (*AssistSettings, error) {
-	return assistSettingsOf(ctx, a.DB, branchID)
+	return a.assistSettings(ctx, a.DB, branchID)
 }
 
 // cleanList trims, drops empty and repeated lines, and checks the sizes.
@@ -255,13 +285,22 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 	if err != nil {
 		return nil, err
 	}
+	// a store that keeps the platform's default goes on following it
+	cur, err := assistSettingsOf(ctx, a.DB, branchID)
+	if err != nil {
+		return nil, err
+	}
+	var promote *bool
+	if !cur.PromoteDefault || in.Promote != a.promoteDefault() {
+		promote = &in.Promote
+	}
 	_, err = a.DB.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
 			handoff_words, promote, learn_review, remember, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$12, now())
 		ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
 			name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
 			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, learn_review=EXCLUDED.learn_review, remember=EXCLUDED.remember,
 			updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, in.LearnReview, userID, in.Remember)
+		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, promote, in.LearnReview, userID, in.Remember)
 	if err != nil {
 		return nil, err
 	}

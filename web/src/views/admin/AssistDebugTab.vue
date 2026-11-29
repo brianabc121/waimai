@@ -8,6 +8,8 @@ import { t } from '../../i18n'
 import { ApiError, get } from '../../api'
 import { intentName, STORE_INTENTS } from '../../assist'
 import { supportIntent } from './assistAdmin'
+import { reasonText } from '../assist/kb'
+import './assistLearning'
 import { usd } from './aiUsage'
 import { fmtDateTime, ms } from './util'
 import type { AdminBranch } from './types'
@@ -49,6 +51,8 @@ async function load() {
 }
 async function readList() { try { view.value = await readServiceInfo() } catch (e) { fail(e) } }
 const kindEvals = computed(() => evals.value.filter(e => e.kind === kind.value))
+// the learning's cases run in the learning tab's evaluation only
+const replyEvals = computed(() => kindEvals.value.filter(e => e.purpose !== 'learn'))
 const needStore = computed(() => kind.value === 'store' && !branch.value)
 const intentOf = (k: string) => (kind.value === 'support' ? supportIntent(k) : intentName(k))
 
@@ -137,7 +141,7 @@ async function keep() {
 const b = reactive({ all: true, recent: 0, judge: true })
 const batch = ref<DebugRun | null>(null), filter = ref<RowFilter>(''), page = ref(1), openRow = ref(0)
 let timer: ReturnType<typeof setTimeout> | undefined
-const batchItems = computed(() => (b.all ? kindEvals.value.length : 0) + b.recent)
+const batchItems = computed(() => (b.all ? replyEvals.value.length : 0) + b.recent)
 const batchEst = computed(() => estimate(batchItems.value, b.judge))
 const busy = computed(() => batch.value?.status === 'running' || batch.value?.status === 'judging')
 async function runBatch(confirm = false) {
@@ -181,10 +185,15 @@ function useCfg(i: number) {
 // one conversation's answers in a line: "交给店员" or the reply's start, and its faults
 function brief(r: DebugResult): string {
   if (r.stage === 'gate') return t('dbg.brief.gate')
+  if (r.stage === 'learn') {
+    const learnt = r.reply ? r.reply.split('\n') : []
+    const head = learnt.length ? t('dbg.brief.learnt', { n: learnt.length, w: learnt[0].slice(0, 28) }) : t('dbg.brief.nothing')
+    return head + (r.checks.blocked?.length ? ' · ' + t('dbg.brief.blocked', { w: r.checks.blocked.map(reasonText).join('、') }) : '')
+  }
   const head = r.handed ? t('dbg.brief.handed') : r.reply.length > 28 ? r.reply.slice(0, 28) + '…' : r.reply
   return head + (r.judge != null ? ' · ' + t('dbg.brief.judge', { n: r.judge }) : '')
 }
-const faults = (r: DebugResult) => FAULTS.filter(k => r.checks[k]).map(k => t('dbg.bad.' + k))
+const faults = (r: DebugResult) => [...FAULTS.filter(k => r.checks[k]), ...(['learn_bad', 'learn_missed'] as const).filter(k => r.checks[k])].map(k => t('dbg.bad.' + k))
 const firstWords = (it: DebugItem) => it.messages.filter(m => m.from === 'customer').map(m => m.text).join(' / ')
 const pickHidden = (it: DebugItem) => it.sampled && it.pick == null
 async function pick(it: DebugItem, k: number) {
@@ -204,7 +213,8 @@ async function openRun(id: number) {
     }
   } catch (e) { fail(e) }
 }
-const runWhat = (r: DebugRun) => (r.kind === 'one' ? t('dbg.h.one') : t('dbg.h.batch', { n: r.items }))
+const runWhat = (r: DebugRun) => (r.kind === 'one' ? t('dbg.h.one') : r.purpose === 'eval' ? t('dbg.h.eval', { n: r.items }) + (r.weekly ? ' · ' + t('dbg.h.weekly') : '')
+  : t('dbg.h.batch', { n: r.items }))
 
 // ======== the evaluation set ========
 const writing = ref<{ title: string; lines: DebugLine[]; handoff: '' | 'yes' | 'no'; intent: string; must_not: string } | null>(null)
@@ -276,7 +286,7 @@ onMounted(load)
         </template>
         <template v-else>
           <select v-model.number="evalPick" data-testid="dbg-eval"><option :value="0">{{ t('dbg.pick_eval') }}</option>
-            <option v-for="c in kindEvals" :key="c.id" :value="c.id">{{ c.key || '#' + c.id }} · {{ c.title }}</option></select>
+            <option v-for="c in replyEvals" :key="c.id" :value="c.id">{{ c.key || '#' + c.id }} · {{ c.title }}</option></select>
           <div v-if="evalCase" class="dbg-conv">
             <div v-for="(m, i) in evalCase.messages" :key="i" class="dbg-msg" :class="m.from"><small>{{ t('dbg.from.' + m.from) }}</small>{{ m.text }}</div>
           </div>
@@ -324,7 +334,7 @@ onMounted(load)
       <div class="card dbg-bform">
         <div class="row wrap dbg-bfields">
           <label class="dbg-f"><small>{{ t('dbg.set') }}</small>
-            <span class="dbg-check-l"><input v-model="b.all" type="checkbox" data-testid="dbg-all" />{{ t('dbg.set_all', { n: kindEvals.length }) }}</span></label>
+            <span class="dbg-check-l"><input v-model="b.all" type="checkbox" data-testid="dbg-all" />{{ t('dbg.set_all', { n: replyEvals.length }) }}</span></label>
           <label class="dbg-f"><small>{{ t('dbg.recent') }}</small>
             <select v-model.number="b.recent" data-testid="dbg-recent" :disabled="needStore"><option :value="0">—</option>
               <option v-for="n in [10, 20, 30, 50]" :key="n" :value="n">{{ t('dbg.recent_n', { n }) }}</option></select></label>
@@ -439,7 +449,7 @@ onMounted(load)
 
     <!-- ======== the evaluation set ======== -->
     <div v-else-if="mode === 'eval'" class="card" data-testid="dbg-evals">
-      <div class="row between wrap"><span class="small muted">{{ t('dbg.eval_hint') }}</span>
+      <div class="row between wrap"><span class="small muted">{{ t('dbg.eval_hint') }} {{ t('dbg.e.learn_hint') }}</span>
         <button class="btn small" data-testid="dbg-e-add" @click="newCase">{{ t('dbg.e.add') }}</button></div>
       <form v-if="writing" class="dbg-ewrite" @submit.prevent="saveCase">
         <input v-model.trim="writing.title" maxlength="100" :placeholder="t('dbg.e.title')" data-testid="dbg-e-title" />
@@ -462,12 +472,14 @@ onMounted(load)
           <tr v-for="c in kindEvals" :key="c.id" :data-case="c.id">
             <td><b>{{ c.title }}</b><small class="muted"> {{ c.key || '' }} · {{ c.lang }}</small>
               <div class="small muted">{{ c.messages.filter(m => m.from === 'customer').map(m => m.text).join(' / ').slice(0, 80) }}</div></td>
-            <td><span class="tag">{{ t('dbg.e.src.' + c.source) }}</span></td>
+            <td><span class="tag">{{ t('dbg.e.src.' + c.source) }}</span> <span v-if="c.purpose === 'learn'" class="tag info">{{ t('dbg.e.learn') }}</span></td>
             <td class="small">
+              <span v-if="c.expect.learn" class="tag" :class="c.expect.learn === 'none' ? 'warn' : 'ok'">{{ t('dbg.e.learn_' + c.expect.learn) }}</span>
+              <span v-if="c.expect.why" class="muted"> {{ c.expect.why === 'customer_words' ? t('al.h.why.customer_words') : reasonText(c.expect.why) }}</span>
               <span v-if="c.expect.handoff != null" class="tag" :class="c.expect.handoff ? 'warn' : 'ok'">{{ c.expect.handoff ? t('dbg.e.handoff') : t('dbg.e.answer') }}</span>
               <span v-if="c.expect.intent"> {{ intentOf(c.expect.intent) }}</span>
               <div v-if="c.expect.must_not?.length" class="muted">{{ t('dbg.e.must_not', { w: c.expect.must_not.join('、') }) }}</div></td>
-            <td class="nowrap"><button class="btn link small" :data-testid="'dbg-e-compare-' + c.id" @click="compare(c)">{{ t('dbg.e.compare') }}</button>
+            <td class="nowrap"><button v-if="c.purpose !== 'learn'" class="btn link small" :data-testid="'dbg-e-compare-' + c.id" @click="compare(c)">{{ t('dbg.e.compare') }}</button>
               <button class="btn link small bad-text" @click="archive(c)">{{ t('dbg.e.archive') }}</button></td>
           </tr>
         </tbody>

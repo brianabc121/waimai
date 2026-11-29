@@ -559,6 +559,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
 - 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。
 - 助手会记住顾客自己说过的口味、过敏、习惯（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 6 节），按门店加品牌分开存，店员和顾客都能看、能删，180 天没再提就删。默认开；平台后台“消息助手”里的“顾客记忆”开关（变量 `ASSISTANT_MEMORY_ON`，填 `false` 关）关掉后不记新的、回复也不读。每家门店最多记住多少位顾客（默认 500）和每位顾客最多几条（默认 20）在“消息助手 → 知识库上限”设；平台客服助手最多记住多少位顾客是 `SUPPORT_MEMORY_MAX_PEOPLE`（默认 500）。读顾客的话和清理也由 worker 跑。
+- 平台后台“消息助手 → 学习”（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7.5 节）：看各店学了什么、拦下什么；平台难例库每天夜里由 worker 从各店收集（打码后只用来测试）。“主动提活动（门店默认）”开关（变量 `ASSISTANT_PROMOTE_DEFAULT`，默认开，填 `false` 关）只管没自己选过的门店。改固定提示或学习规则前后都要在这里“跑评测”比一次；第一次手动跑以后，worker 每周一用同一家店自动重跑（`ASSISTANT_EVAL_WEEKLY`，默认开，填 `false` 关），比上次差就发到 `AI_ALERT_WEBHOOK`。模型分工标签里可以先给几家店试用新配置，试好了再全平台采用。
 - **顾客发的文字会经过中转站到模型服务商**，发给模型的原文保留 30 天后自动删除；模型看不到订单金额。用量记在“Token 用量”，用途是“消息助手”和“平台客服助手”，每一条都能跳回会话里的那条消息。
 
 **和 `.env` 的关系**

@@ -331,11 +331,12 @@ var assistSummarySchema = map[string]any{
 func (a *App) assistLoad(ctx context.Context, c *assistCase) (*assistWorld, error) {
 	w := &assistWorld{c: c, cfg: a.assistCfg(), detail: fmt.Sprintf("case %d", c.ID)}
 	var err error
-	if w.models, _, err = a.assistModelsNow(ctx, a.DB); err != nil {
+	// a store on a trial answers with the trial's models (§5.3)
+	if w.models, _, _, err = a.assistModelsFor(ctx, a.DB, c.BranchID); err != nil {
 		return nil, err
 	}
 	if c.Kind == "store" {
-		if w.settings, err = assistSettingsOf(ctx, a.DB, c.BranchID); err != nil {
+		if w.settings, err = a.assistSettings(ctx, a.DB, c.BranchID); err != nil {
 			return nil, err
 		}
 	} else {

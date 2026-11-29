@@ -119,8 +119,9 @@ func (a *App) assistStyleTexts(ctx context.Context, branchID int64) ([]string, e
 }
 
 // personalRe finds what is personal or one-off in a text: a phone number,
-// a link, an e-mail address, an order number.
-var personalRe = regexp.MustCompile(`\d[\d\s-]{5,}\d|(?i)https?://|www\.|[\w.+-]+@[\w-]+\.[\w.]+|#\d{3,}|\b[A-Z]{2,8}-\d{2,}\b`)
+// a link, an e-mail address, an order number, and the marks maskPII leaves
+// for them (a hard case of the evaluation has the marks, not the numbers).
+var personalRe = regexp.MustCompile(`\d[\d\s-]{5,}\d|(?i)https?://|www\.|[\w.+-]+@[\w-]+\.[\w.]+|#\d{3,}|\b[A-Z]{2,8}-\d{2,}\b|\[(?:phone|email|order)\]`)
 
 // keepStyle keeps a member of staff's message as a sample of their tone:
 // short, with nothing personal, no money and no customer's name.
@@ -303,6 +304,12 @@ func (a *App) runAssistLearn(ctx context.Context, j assistJob) error {
 	// a store that is full or learnt its day's share learns nothing more today
 	if stop, err := a.learnStopped(ctx, c.BranchID); err != nil || stop != "" {
 		if err != nil {
+			return err
+		}
+		// once a day on the platform's learning tab (the owner is not told)
+		if _, err := a.DB.Exec(ctx, `INSERT INTO assist_learn_events (branch_id, kind, reason) SELECT $1, 'stopped', $2
+			WHERE NOT EXISTS (SELECT 1 FROM assist_learn_events WHERE branch_id=$1 AND kind='stopped' AND at > now() - interval '20 hours')`,
+			c.BranchID, stop); err != nil {
 			return err
 		}
 		return done()
@@ -711,25 +718,7 @@ func (a *App) learnChecked(ctx context.Context, c *assistCase, workID int64, st 
 		_, err := a.DB.Exec(ctx, `UPDATE assist_learn_work SET stage='failed' WHERE id=$1`, workID)
 		return err
 	}
-	for _, k := range out.Wrong {
-		if id, ok := st.Used[strings.TrimSpace(k)]; ok && !slices.Contains(st.Wrong, id) {
-			st.Wrong = append(st.Wrong, id)
-		}
-	}
-	for _, f := range out.FAQs {
-		st.Cands = append(st.Cands, learnCand{Kind: "faq", Question: strings.TrimSpace(f.Question), Answer: strings.TrimSpace(f.Answer),
-			From: f.AnswerFrom, Asked: f.AskedIn, General: f.General})
-	}
-	for _, r := range out.Corrections {
-		cand := learnCand{Kind: "rule", Answer: strings.TrimSpace(r.Text), From: r.From, General: r.General, NewAnswer: strings.TrimSpace(r.NewAnswer)}
-		if id, ok := st.Used[strings.TrimSpace(r.Fixes)]; ok {
-			cand.Fixes = id
-		}
-		st.Cands = append(st.Cands, cand)
-	}
-	if len(st.Cands) > learnMaxCands {
-		st.Cands = st.Cands[:learnMaxCands]
-	}
+	st.candsFrom(out)
 	k, err := a.learnKnown(ctx, c)
 	if err != nil {
 		return err
@@ -764,6 +753,30 @@ func (a *App) learnChecked(ctx context.Context, c *assistCase, workID int64, st 
 		return err
 	}
 	return a.learnSend(ctx, workID, "trial", asks)
+}
+
+// candsFrom turns the model's answer into candidates: what it would learn
+// and the learnt pieces it says were wrong.
+func (st *learnState) candsFrom(out learnOut) {
+	for _, k := range out.Wrong {
+		if id, ok := st.Used[strings.TrimSpace(k)]; ok && !slices.Contains(st.Wrong, id) {
+			st.Wrong = append(st.Wrong, id)
+		}
+	}
+	for _, f := range out.FAQs {
+		st.Cands = append(st.Cands, learnCand{Kind: "faq", Question: strings.TrimSpace(f.Question), Answer: strings.TrimSpace(f.Answer),
+			From: f.AnswerFrom, Asked: f.AskedIn, General: f.General})
+	}
+	for _, r := range out.Corrections {
+		cand := learnCand{Kind: "rule", Answer: strings.TrimSpace(r.Text), From: r.From, General: r.General, NewAnswer: strings.TrimSpace(r.NewAnswer)}
+		if id, ok := st.Used[strings.TrimSpace(r.Fixes)]; ok {
+			cand.Fixes = id
+		}
+		st.Cands = append(st.Cands, cand)
+	}
+	if len(st.Cands) > learnMaxCands {
+		st.Cands = st.Cands[:learnMaxCands]
+	}
 }
 
 // trialStep is the model that tries a piece out: the trial step's, or the
@@ -1179,7 +1192,7 @@ func (a *App) learnJudge(ctx context.Context, c *assistCase, workID int64, st *l
 		tr.Held = w.assistBlocked(&out)
 	}
 	var asks []learnAsk
-	m, _, err := a.assistModelsNow(ctx, a.DB)
+	m, _, _, err := a.assistModelsFor(ctx, a.DB, c.BranchID)
 	if err != nil {
 		return err
 	}

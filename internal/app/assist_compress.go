@@ -251,7 +251,7 @@ func (a *App) kbCompress(ctx context.Context, runID, branchID int64) error {
 	if err != nil {
 		return err
 	}
-	m, _, err := a.assistModelsNow(ctx, a.DB)
+	m, _, _, err := a.assistModelsFor(ctx, a.DB, branchID)
 	if err != nil {
 		return err
 	}
@@ -988,12 +988,9 @@ func (a *App) AssistNightly(ctx context.Context) (int, error) {
 		}
 		n++
 	}
-	// the platform's support keeps to its number of customers at 03:00 in Manila
-	if loc, err := time.LoadLocation("Asia/Manila"); err == nil && time.Now().In(loc).Hour() == 3 {
-		if err := a.memoryNight(ctx, 0); err != nil {
-			log.Printf("assist nightly: support memory: %v", err)
-		}
-	}
+	// the platform's own night: the support's memory, the hard cases, the
+	// weekly evaluation
+	a.platformNight(ctx)
 	return n, nil
 }
 

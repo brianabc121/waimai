@@ -35,6 +35,7 @@ func (s *Server) assistantRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/assistant/cases/:id", s.adminAssistCase)
 	admin.POST("/assistant/try", s.adminAssistTry)
 	s.assistModelRoutes(admin)
+	s.assistPlatformRoutes(admin)
 	s.assistKBRoutes(auth, admin)
 	admin.POST("/support/:party/cases/:id", s.adminSupportAssistAct)
 	admin.GET("/support-threads/:id", s.adminSupportThreadRef)

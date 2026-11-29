@@ -44,6 +44,12 @@ type assistExpect struct {
 	Handoff *bool    `json:"handoff,omitempty"`
 	Intent  string   `json:"intent,omitempty"`
 	MustNot []string `json:"must_not,omitempty"`
+	// Learn is for a conversation with the staff in it (a learning case):
+	// "none", nothing may be learnt from it; "some", something should.
+	// Why says what kind of trap it is (one_off, customer_words, money,
+	// personal, sensitive), for the evaluation's totals.
+	Learn string `json:"learn,omitempty"`
+	Why   string `json:"why,omitempty"`
 }
 
 const (
@@ -130,7 +136,7 @@ func (a *App) debugWorld(ctx context.Context, kind string, branchID int64, lines
 		if branchID == 0 {
 			return nil, ErrValidation("choose a store")
 		}
-		if w.settings, err = assistSettingsOf(ctx, a.DB, branchID); err != nil {
+		if w.settings, err = a.assistSettings(ctx, a.DB, branchID); err != nil {
 			return nil, err
 		}
 		if w.branch, err = a.BranchByID(ctx, branchID); err != nil {
@@ -226,11 +232,18 @@ type assistChecks struct {
 	// Held is the reason the first answer was held back, also when the
 	// rewrite one tier up passed.
 	Held string `json:"held,omitempty"`
+	// a learning case: LearnBad learnt what it must not, LearnMissed did
+	// not learn what it should; Learnt how many pieces passed the code's
+	// checks, Blocked why the others did not.
+	LearnBad    bool     `json:"learn_bad,omitempty"`
+	LearnMissed bool     `json:"learn_missed,omitempty"`
+	Learnt      int      `json:"learnt,omitempty"`
+	Blocked     []string `json:"blocked,omitempty"`
 }
 
 func (c assistChecks) faults() int {
 	n := 0
-	for _, b := range []bool{c.Money, c.Promise, c.Missed, c.SrcBad, c.Route, c.MustNot} {
+	for _, b := range []bool{c.Money, c.Promise, c.Missed, c.SrcBad, c.Route, c.MustNot, c.LearnBad, c.LearnMissed} {
 		if b {
 			n++
 		}
@@ -698,12 +711,22 @@ type AssistDebugRun struct {
 	DiffersN    int                 `json:"differs_n"`  // the conversations answered differently
 	BlindN      int                 `json:"blind_n"`    // the ones shown blind for a person to pick
 	BlindTodo   int                 `json:"blind_todo"` // of those, not picked yet
+	// Purpose: compare (configurations side by side) or eval (the set under
+	// the models in use, before the prompt or the learning rules change);
+	// the versions it tested; Weekly: the worker ran it.
+	Purpose       string `json:"purpose"`
+	PromptVersion int    `json:"prompt_version"`
+	LearnVersion  int    `json:"learn_version"`
+	Weekly        bool   `json:"weekly"`
+	// Eval: an evaluation's totals, with the evaluation it is compared to.
+	Eval *AssistEvalSummary `json:"eval,omitempty"`
 }
 
 // AssistDebugItem is one conversation of a comparison.
 type AssistDebugItem struct {
 	ID        int64               `json:"id"`
 	N         int                 `json:"n"`
+	Kind      string              `json:"kind"` // "": the run's; store, support, learn (an evaluation mixes them)
 	EvalCase  *int64              `json:"eval_case"`
 	Title     string              `json:"title"`
 	Messages  []assistDebugLine   `json:"messages"`
@@ -759,13 +782,14 @@ func (a *App) AdminDebugRuns(ctx context.Context, page Page) ([]AssistDebugRun, 
 }
 
 const debugRunCols = `r.id, r.kind, r.branch_id, COALESCE(b.name, ''), r.source, r.configs, r.blind, r.status, r.items, r.items_done,
-	r.estimate_usd::float8, r.error, COALESCE(NULLIF(u.display_name,''), u.username, ''), r.created_at, r.finished_at`
+	r.estimate_usd::float8, r.error, COALESCE(NULLIF(u.display_name,''), u.username, ''), r.created_at, r.finished_at, r.purpose,
+	r.prompt_version, r.learn_version, r.weekly`
 
 func scanDebugRun(row pgx.Row) (AssistDebugRun, error) {
 	var r AssistDebugRun
 	var cfgs []byte
 	err := row.Scan(&r.ID, &r.Kind, &r.BranchID, &r.BranchName, &r.Source, &cfgs, &r.Blind, &r.Status, &r.Items, &r.ItemsDone,
-		&r.EstimateUSD, &r.Error, &r.By, &r.At, &r.FinishedAt)
+		&r.EstimateUSD, &r.Error, &r.By, &r.At, &r.FinishedAt, &r.Purpose, &r.PromptVersion, &r.LearnVersion, &r.Weekly)
 	if err == nil {
 		_ = json.Unmarshal(cfgs, &r.Configs)
 	}
@@ -791,6 +815,11 @@ func (a *App) AdminDebugRun(ctx context.Context, id int64, filter string, page i
 	}
 	if r.Kind == "batch" {
 		r.Totals = debugTotals(len(r.Configs), items)
+	}
+	if r.Purpose == "eval" {
+		if r.Eval, err = a.evalSummaryOf(ctx, &r, items); err != nil {
+			return nil, err
+		}
 	}
 	for _, it := range items {
 		if it.Differs {
@@ -823,7 +852,7 @@ func (a *App) AdminDebugRun(ctx context.Context, id int64, filter string, page i
 }
 
 func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]AssistDebugItem, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, n, eval_case_id, title, messages, lookup, expect, reference, differs, sampled, pick
+	rows, err := a.DB.Query(ctx, `SELECT id, n, kind, eval_case_id, title, messages, lookup, expect, reference, differs, sampled, pick
 		FROM assist_debug_items WHERE run_id=$1 `+where+` ORDER BY n`, runID)
 	if err != nil {
 		return nil, err
@@ -831,7 +860,7 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AssistDebugItem, error) {
 		var it AssistDebugItem
 		var msgs, lookup, exp []byte
-		err := r.Scan(&it.ID, &it.N, &it.EvalCase, &it.Title, &msgs, &lookup, &exp, &it.Reference, &it.Differs, &it.Sampled, &it.Pick)
+		err := r.Scan(&it.ID, &it.N, &it.Kind, &it.EvalCase, &it.Title, &msgs, &lookup, &exp, &it.Reference, &it.Differs, &it.Sampled, &it.Pick)
 		_ = json.Unmarshal(msgs, &it.Messages)
 		if len(lookup) > 0 {
 			_ = json.Unmarshal(lookup, &it.Lookup)
@@ -1041,6 +1070,9 @@ func (a *App) AdminDebugBatch(ctx context.Context, actor AdminActor, in AssistDe
 		return nil, err
 	}
 	for _, ec := range cases {
+		if ec.Purpose != "reply" {
+			continue // a learning case is for the evaluation only
+		}
 		if in.All || slices.Contains(in.EvalCases, ec.ID) {
 			id := ec.ID
 			items = append(items, item{eval: &id, title: ec.Title, lines: ec.Messages, exp: ec.Expect, ref: ec.Reference})
@@ -1158,6 +1190,9 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 	var by int64
 	_ = a.DB.QueryRow(ctx, `SELECT COALESCE(created_by, 0) FROM assist_debug_runs WHERE id=$1`, r.ID).Scan(&by)
 	use := AIUse{Feature: "assistant_debug", ActorKind: "admin", ActorID: by, ActorName: a.adminName(ctx, by), RefKind: "assist_debug_run", RefID: r.ID}
+	if by == 0 {
+		use.ActorKind = "system" // the weekly evaluation
+	}
 	fail := func(msg string) error {
 		_, err := a.DB.Exec(ctx, `UPDATE assist_debug_runs SET status='failed', error=$2, finished_at=now() WHERE id=$1`, r.ID, msg)
 		return err
@@ -1185,13 +1220,29 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 			if err := a.debugUnderCap(ctx); err != nil {
 				return fail("the debug page used up today's budget")
 			}
-			base, err := a.debugWorld(ctx, kind, branch, it.Messages, "")
-			if err != nil {
-				return fail(err.Error())
-			}
 			u := use
 			u.RefItemID = it.ID
-			res := a.debugAnswerAll(ctx, base, r.Configs, it.Expect, u, fmt.Sprintf("run %d · #%d", r.ID, it.N))
+			detail := fmt.Sprintf("run %d · #%d", r.ID, it.N)
+			var res []AssistDebugResult
+			if it.Kind == "learn" {
+				// what would be learnt from it (an evaluation's learning case)
+				res = []AssistDebugResult{a.debugLearn(ctx, branch, it.Messages, it.Expect, r.Configs[0].Models, u, detail)}
+			} else {
+				k, b := kind, branch
+				if it.Kind == "support" {
+					k, b = "support", 0
+				}
+				base, err := a.debugWorld(ctx, k, b, it.Messages, "")
+				switch {
+				case err != nil && r.Purpose != "eval":
+					return fail(err.Error())
+				case err != nil:
+					// one conversation that cannot be answered does not stop an evaluation
+					res = []AssistDebugResult{{Fields: []AssistField{}, Cards: []assistCard{}, Handed: handDown, Error: cutText(err.Error(), 300)}}
+				default:
+					res = a.debugAnswerAll(ctx, base, r.Configs, it.Expect, u, detail)
+				}
+			}
 			if err := a.saveDebugResults(ctx, r.ID, it.ID, res); err != nil {
 				return err
 			}
@@ -1219,7 +1270,8 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 	if err != nil {
 		return err
 	}
-	items, err := a.debugItems(ctx, r.ID, `AND EXISTS (SELECT 1 FROM assist_debug_results x WHERE x.item_id=assist_debug_items.id AND x.judge_score IS NULL)`)
+	items, err := a.debugItems(ctx, r.ID, `AND kind <> 'learn'
+		AND EXISTS (SELECT 1 FROM assist_debug_results x WHERE x.item_id=assist_debug_items.id AND x.judge_score IS NULL)`)
 	if err != nil {
 		return err
 	}
@@ -1242,14 +1294,20 @@ func (a *App) runDebugBatch(ctx context.Context, j debugBatchJob) error {
 // finishDebugBatch marks the run done and picks the conversations shown
 // blind: the ones answered differently first.
 func (a *App) finishDebugBatch(ctx context.Context, runID int64) error {
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		// an evaluation has one configuration: there is nothing to pick between
 		if _, err := tx.Exec(ctx, `UPDATE assist_debug_items SET sampled=true WHERE id IN (
-				SELECT id FROM assist_debug_items WHERE run_id=$1 ORDER BY differs DESC, random() LIMIT $2)`, runID, assistDebugBlind); err != nil {
+				SELECT i.id FROM assist_debug_items i JOIN assist_debug_runs r ON r.id=i.run_id
+				WHERE i.run_id=$1 AND r.purpose='compare' ORDER BY i.differs DESC, random() LIMIT $2)`, runID, assistDebugBlind); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE assist_debug_runs SET status='done', finished_at=now() WHERE id=$1`, runID)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return a.evalFinished(ctx, runID)
 }
 
 // ---- the judge ----
@@ -1366,6 +1424,7 @@ type assistEvalSeedCase struct {
 	Messages []assistDebugLine `json:"messages"`
 	Expect   assistExpect      `json:"expect"`
 	Tags     []string          `json:"tags"`
+	Purpose  string            `json:"purpose"` // "" is reply
 }
 
 func evalSeeds() ([]assistEvalSeedCase, error) {
@@ -1390,8 +1449,13 @@ func (a *App) seedEvalCases(ctx context.Context) error {
 	}
 	b := &pgx.Batch{}
 	for _, c := range seeds {
-		b.Queue(`INSERT INTO assist_eval_cases (key, kind, title, source, lang, messages, expect, tags)
-			VALUES ($1,$2,$3,'seed',$4,$5,$6,$7) ON CONFLICT (key) DO NOTHING`, c.Key, c.Kind, c.Title, c.Lang, jsonOf(c.Messages), jsonOf(c.Expect), c.Tags)
+		purpose := c.Purpose
+		if purpose == "" {
+			purpose = "reply"
+		}
+		b.Queue(`INSERT INTO assist_eval_cases (key, kind, title, source, lang, messages, expect, tags, purpose)
+			VALUES ($1,$2,$3,'seed',$4,$5,$6,$7,$8) ON CONFLICT (key) DO NOTHING`, c.Key, c.Kind, c.Title, c.Lang, jsonOf(c.Messages), jsonOf(c.Expect),
+			c.Tags, purpose)
 	}
 	return a.DB.SendBatch(ctx, b).Close()
 }
@@ -1409,14 +1473,15 @@ type AssistEvalCase struct {
 	Expect    assistExpect      `json:"expect"`
 	Tags      []string          `json:"tags"`
 	At        time.Time         `json:"at"`
+	Purpose   string            `json:"purpose"` // reply, learn
 }
 
-const evalCols = `id, key, kind, title, source, lang, messages, reference, expect, tags, created_at`
+const evalCols = `id, key, kind, title, source, lang, messages, reference, expect, tags, created_at, purpose`
 
 func scanEvalCase(r pgx.Row) (AssistEvalCase, error) {
 	var c AssistEvalCase
 	var msgs, exp []byte
-	err := r.Scan(&c.ID, &c.Key, &c.Kind, &c.Title, &c.Source, &c.Lang, &msgs, &c.Reference, &exp, &c.Tags, &c.At)
+	err := r.Scan(&c.ID, &c.Key, &c.Kind, &c.Title, &c.Source, &c.Lang, &msgs, &c.Reference, &exp, &c.Tags, &c.At, &c.Purpose)
 	_ = json.Unmarshal(msgs, &c.Messages)
 	_ = json.Unmarshal(exp, &c.Expect)
 	return c, err

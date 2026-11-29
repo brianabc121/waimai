@@ -24,6 +24,7 @@ extend({
   'aa.monthly_tokens': ['平台每月 token 上限', 'Tokens per month, whole platform'], 'aa.monthly_hint': ['0 表示不限', '0 means no limit'],
   'aa.max_turns': ['一次咨询最多回复', 'Replies per request at most'], 'aa.prompt': ['提示词版本', 'Prompt version'], 'aa.prompt_hint': ['改提示词要发版，不在页面上改', 'Prompts change with a release, not here'],
   'aa.default': ['默认 {v}', 'Default {v}'], 'aa.saved': ['已保存', 'Saved'],
+  'aa.learning_moved': ['自动学习、顾客记忆、主动提活动的默认值和提示词版本移到了“学习”标签', 'Learning, customer memory, the offers\' default and the prompt version moved to the learning tab'],
   // what it remembers of the customers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6, §10)
   'aa.memory_on': ['顾客记忆', 'Customer memory'],
   'aa.memory_on_hint': ['助手记住顾客自己说过的口味、忌口、过敏和送餐要求（默认开，门店可以自己关）。关了不再记，也不再用已经记下的。',

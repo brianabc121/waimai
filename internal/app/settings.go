@@ -99,6 +99,8 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_LEARN_ON", "assistant", false, func(c *config.Config) *string { return &c.AssistantLearnOn }},
 	{"ASSISTANT_MEMORY_ON", "assistant", false, func(c *config.Config) *string { return &c.AssistantMemoryOn }},
 	{"SUPPORT_MEMORY_MAX_PEOPLE", "assistant", false, func(c *config.Config) *string { return &c.SupportMemoryMaxPeople }},
+	{"ASSISTANT_PROMOTE_DEFAULT", "assistant", false, func(c *config.Config) *string { return &c.AssistantPromoteDefault }},
+	{"ASSISTANT_EVAL_WEEKLY", "assistant", false, func(c *config.Config) *string { return &c.AssistantEvalWeekly }},
 	{"ASSISTANT_DEBUG_DAILY_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugDailyUSD }},
 	{"ASSISTANT_DEBUG_RUN_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugRunUSD }},
 	// typed on the message assistant's "models" tab
@@ -706,7 +708,7 @@ func checkSetting(key, v string) error {
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
 			return ErrValidation("RIDER_CHAT_HOURS must be a number of hours from 1 to 72")
 		}
-	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON":
+	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON", "ASSISTANT_PROMOTE_DEFAULT", "ASSISTANT_EVAL_WEEKLY":
 		if v != "true" && v != "false" {
 			return ErrValidation(key + " must be true or false")
 		}

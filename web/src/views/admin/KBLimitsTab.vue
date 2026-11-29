@@ -8,6 +8,8 @@ import { fmtDateTime } from './util'
 import { adminKBLimits, adminKBRuns, compressNow, reasonText, saveKBDefaults, saveKBStore, undoAdminRun,
   type AdminKBStore, type KBLimits, type KBRun } from '../assist/kb'
 
+// branch: a store's tidy-ups shown at once (from the token usage page)
+const props = defineProps<{ branch?: number }>()
 const defaults = ref<KBLimits | null>(null), presets = ref<Record<string, [number, number]>>({})
 const stores = ref<AdminKBStore[]>([]), error = ref(''), note = ref(''), busy = ref(false)
 const form = reactive<Partial<KBLimits>>({})
@@ -18,7 +20,7 @@ async function load() {
     Object.assign(form, r.defaults)
   } catch (e) { error.value = (e as Error).message }
 }
-onMounted(load)
+onMounted(() => { void load(); if (props.branch) void showRuns(props.branch) })
 
 const NUMS = ['max_faqs', 'max_tokens', 'max_answer_chars', 'max_rules', 'brief_tokens', 'max_styles', 'daily_learn', 'compress_at', 'compress_to',
   'memory_items', 'max_people'] as const
