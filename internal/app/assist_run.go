@@ -175,7 +175,7 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 		return a.assistHandOn(ctx, w, upTo, handBlocked, nil)
 	}
 	status := caseActive
-	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0, Cards: w.cardsOf(out.Cards)}
+	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0, C: cardRefsOf(w.cardsOf(out.Cards))}
 	mentioned := w.mentioned(out)
 	used, learnt := w.kbUsed()
 	ex.KB = learnt
@@ -329,7 +329,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	if c.Kind == "support" {
 		from, to = platformIM, c.Party
 	}
-	ex.Sig = a.assistSig(c.ID, ex.Nonce, ex.At, from, to, text)
+	ex.Sig = a.assistSig(c.ID, ex.Nonce, ex.At, from, to, text, ex.C)
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		cur, err := loadAssistCase(ctx, tx, c.ID, true)

@@ -16,9 +16,12 @@ import (
 // chatCard is the content of a message that is not a text. It travels through
 // OpenIM as a "custom" message; the callbacks check it (ChatHook.read).
 type chatCard struct {
-	T     string `json:"t"`               // image or order
+	T     string `json:"t"`               // image, order or cards
 	Token string `json:"token,omitempty"` // of a picture uploaded with AddChatImage
 	Order int64  `json:"order,omitempty"`
+	// C are the cards of a card message (cards.go). The snapshot the browser
+	// adds for the chat server's notices ("s") is not read.
+	C []CardRef `json:"c,omitempty"`
 }
 
 const (

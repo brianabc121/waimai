@@ -225,7 +225,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <AssistCard :cases="cases" :act="readOnly ? undefined : actCase" :drafting="drafting" note-on-bad :remembered="cardFacts"
           @fill="text => pane?.put(text)" @highlight="showSource" @order="openOrderId" @changed="caseChanged" @memory="showMemory" />
         <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt"
-          :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()"
+          :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()" :card-brand="current.brand_id"
           :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
           @seen="seen" @activity="activity" @order="openOrder" @drafting="v => drafting = v">
           <template #above>

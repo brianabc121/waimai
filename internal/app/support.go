@@ -100,6 +100,19 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 	return m, nil
 }
 
+// cardScope is where the cards of a support message go (cards.go): the
+// platform, and a customer writing to it, may name any store's things; a
+// store its own.
+func (m *supportMsg) cardScope() cardScope {
+	s := cardScope{Sender: m.sender, AnyStore: m.sender != "store"}
+	if m.kind == "customer" {
+		s.CustomerID = m.id
+	} else {
+		s.BranchID = m.id
+	}
+	return s
+}
+
 // readSupportChat is readSupport, with the assistant's signature checked.
 func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
 	m, err := h.readSupport()
@@ -195,6 +208,10 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 			col = "branch_id"
 		}
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id=$1 AND `+col+`=$2)`, m.orderID, m.id).Scan(&ok)
+	case "cards":
+		if err := a.checkCards(ctx, a.DB, m.cardScope(), cardsOfBody(m.body)); err != nil {
+			return err
+		}
 	}
 	if err != nil {
 		return err
@@ -233,6 +250,10 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 	at := time.Now()
 	if h.SendTime > 0 {
 		at = time.UnixMilli(h.SendTime)
+	}
+	lastKind, lastText := m.msgKind, preview(m.msgKind, m.body)
+	if m.msgKind == "cards" {
+		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var customer, branch *int64
@@ -301,7 +322,7 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		var partyUnread int
 		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING party_unread`,
-			threadID, m.msgKind, preview(m.msgKind, m.body), m.sender, at).Scan(&partyUnread); err != nil {
+			threadID, lastKind, lastText, m.sender, at).Scan(&partyUnread); err != nil {
 			return err
 		}
 		if m.sender == "platform" && partyUnread == 1 {

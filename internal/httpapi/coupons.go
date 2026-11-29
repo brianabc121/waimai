@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"github.com/gin-gonic/gin"
+	"log"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -139,6 +140,14 @@ func (s *Server) claimCoupon(c *gin.Context) {
 		return
 	}
 	cp, err := s.App.ClaimCoupon(c, c.Param("slug"), id, cu.ID)
+	if err == nil && c.Query("msg") != "" {
+		// claimed from a card message: the store sees it under the message
+		// (docs/CARD_MESSAGE_DESIGN.md §11.4); the claim itself is the same
+		ev := app.CardEvent{Chat: c.DefaultQuery("chat", "chat"), Slug: c.Param("slug"), Msg: c.Query("msg"), K: "coupon", ID: id}
+		if e := s.App.NoteCardEvent(c, cu.ID, ev, "claim"); e != nil {
+			log.Printf("cards: claim from %s: %v", ev.Msg, e)
+		}
+	}
 	reply(c, cp, err)
 }
 

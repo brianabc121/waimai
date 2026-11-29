@@ -166,7 +166,8 @@ func TestAssistantOffers(t *testing.T) {
 	if body := lastBotText(t, "store", thread); !strings.Contains(body, "满₱200减₱20") {
 		t.Fatalf("the customer's own coupon: %q", body)
 	}
-	if cs, ok := ex["cards"].([]any); !ok || len(cs) != 1 {
+	// as card messages carry them: kind and number, looked up when opened (docs/CARD_MESSAGE_DESIGN.md §6.5)
+	if cs, ok := ex["c"].([]any); !ok || len(cs) != 1 || cs[0].(map[string]any)["k"] == "" || cs[0].(map[string]any)["name"] != nil {
 		t.Fatalf("the card goes with the message: %v", ex)
 	}
 	if why := talk(t, cIM, bIM, "有 tea 吗", "", "of-2"); why != "" {

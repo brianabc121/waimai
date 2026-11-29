@@ -1,0 +1,196 @@
+<script setup lang="ts">
+// A card message (docs/CARD_MESSAGE_DESIGN.md §5.2): products, an offer, a
+// coupon to claim, a top-up tier, a store, an order or a customer's coupon,
+// as they are now. One product is a big card; several are a row to swipe.
+import { computed } from 'vue'
+import { money, t } from '../../i18n'
+import { cardKey, couponWords, type CardMsg, type CardRef, type CardView } from '../../cards'
+import { clock } from '../../chat'
+
+const props = defineProps<{
+  refs: CardRef[]
+  views: Record<string, CardView>
+  info?: CardMsg
+  viewer: 'customer' | 'store' | 'platform'
+  mine: boolean
+  busy?: string // the card whose coupon is being claimed
+  small?: boolean // the card waiting above the box
+}>()
+const emit = defineEmits<{ go: [v: CardView]; claim: [v: CardView] }>()
+
+const cards = computed(() => props.refs.map(r => props.views[cardKey(r)] ?? { k: r.k, id: r.id, b: r.b, state: 'loading' as never }))
+const kind = computed(() => props.refs[0]?.k ?? 'item')
+const many = computed(() => cards.value.length > 1)
+const loading = (v: CardView) => (v.state as string) === 'loading'
+const dead = (v: CardView) => v.state === 'invalid'
+// "sent at ₱180, updated" (Q13): the price the server kept when it was sent
+function sentAt(v: CardView): number {
+  const s = props.info?.sent?.find(x => cardKey(x) === cardKey(v))
+  return s?.p && v.price && s.p !== v.price ? s.p : 0
+}
+const has = (list: CardRef[] | undefined, v: CardView) => !!list?.some(x => x.k === v.k && x.id === v.id)
+// what the customer did, for the store that sent it (Q15)
+const did = computed(() => {
+  if (props.viewer === 'customer' || !props.mine || !props.info) return ''
+  const parts: string[] = []
+  if (props.info.opened?.length) parts.push(t('cm.opened'))
+  if (props.info.claimed?.length) parts.push(t('cm.claimed_by'))
+  return parts.join(' · ')
+})
+const go = (v: CardView) => { if (props.viewer === 'customer' && !dead(v) && !loading(v)) emit('go', v) }
+const stateWord = (v: CardView) => v.state === 'ok' ? '' : t('cm.state_' + v.state)
+const forWord = (v: CardView) => v.for ? t('cm.for_' + v.for) : ''
+const day = (s?: string) => s ? s.slice(5, 10) : ''
+</script>
+
+<template>
+  <div class="cmsg" :class="[kind, { me: mine, many, small }]" data-testid="card-msg" :data-kind="kind">
+    <div class="cm-row">
+      <template v-for="v in cards" :key="cardKey(v)">
+        <div v-if="loading(v)" class="cm-card cm-wait" data-testid="card-loading"></div>
+        <div v-else-if="dead(v)" class="cm-card cm-dead" data-testid="card-dead">{{ t('cm.gone') }}</div>
+
+        <!-- a product -->
+        <button v-else-if="v.k === 'item'" type="button" class="cm-card cm-item" :class="{ off: v.state !== 'ok' }" data-testid="card-item" :data-state="v.state" @click="go(v)">
+          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
+            <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
+          <span class="body">
+            <b class="nm">{{ v.name }}</b>
+            <span v-if="v.tag" class="tg">{{ v.tag }}</span>
+            <span class="pr"><span>{{ money(v.price ?? 0, v.currency) }}</span><small v-if="v.from">{{ t('cm.from') }}</small></span>
+            <small v-if="sentAt(v)" class="was" data-testid="card-was">{{ t('cm.was', { p: money(sentAt(v), v.currency) }) }}</small>
+            <span v-if="!many && viewer === 'customer'" class="btn small primary go">{{ t('cm.look') }}</span>
+            <small v-if="many || viewer !== 'customer'" class="sub">{{ v.store }}</small>
+          </span>
+        </button>
+
+        <!-- an offer of the store -->
+        <button v-else-if="v.k === 'promo'" type="button" class="cm-card cm-promo" :class="{ off: v.state !== 'ok' }" data-testid="card-promo" :data-state="v.state" @click="go(v)">
+          <i class="badge">{{ t('cm.badge_promo') }}</i>
+          <span class="body"><b>{{ v.text }}</b><small v-if="v.name && v.name !== v.text">{{ v.name }}</small>
+            <small>{{ [forWord(v), v.hours, v.expires_at ? t('cm.until', { d: day(v.expires_at) }) : ''].filter(Boolean).join(' · ') }}</small>
+            <small class="sub">{{ v.store }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small></span>
+          <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go">{{ t('cm.order') }}</span>
+        </button>
+
+        <!-- a coupon to claim, and a customer's own coupon -->
+        <div v-else-if="v.k === 'coupon' || v.k === 'mycoupon'" class="cm-card cm-coupon" :class="{ off: v.state !== 'ok' && !(v.k === 'coupon' && v.claimed) }" data-testid="card-coupon" :data-state="v.state" :data-claimed="v.claimed || null">
+          <span class="amt"><b>{{ money(v.value ?? 0, v.currency) }}</b><small>{{ (v.threshold ?? 0) > 0 ? t('cm.min', { min: money(v.threshold ?? 0, v.currency) }) : t('cm.no_min') }}</small></span>
+          <span class="body">
+            <b>{{ v.k === 'mycoupon' ? t('cm.my_coupon') : (v.name || couponWords(v)) }}</b>
+            <small>{{ couponWords(v) }}</small>
+            <small v-if="v.k === 'coupon'">{{ v.valid_days ? t('cm.valid_days', { n: v.valid_days }) : '' }}<template v-if="v.left != null"> · {{ t('cm.left', { n: v.left }) }}</template></small>
+            <small v-else>{{ v.expires_at ? t('cm.expires', { d: day(v.expires_at) }) : '' }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
+            <small class="sub">{{ v.issuer === 'platform' ? t('cm.platform') : v.store }}</small>
+          </span>
+          <template v-if="viewer === 'customer'">
+            <button v-if="v.k === 'coupon' && v.state === 'ok' && !v.claimed" type="button" class="btn small primary go" :disabled="busy === cardKey(v)" data-testid="card-claim" @click="emit('claim', v)">{{ t('cm.claim') }}</button>
+            <button v-else-if="v.k === 'coupon' && v.claimed" type="button" class="btn small go" data-testid="card-use" @click="go(v)">{{ t('cm.use') }}</button>
+            <button v-else-if="v.k === 'mycoupon'" type="button" class="btn small go" @click="go(v)">{{ t('cm.look') }}</button>
+            <span v-else class="st2">{{ stateWord(v) }}</span>
+          </template>
+          <i v-if="v.k === 'coupon' && v.claimed" class="stamp">{{ t('cm.claimed') }}</i>
+        </div>
+
+        <!-- a top-up tier -->
+        <button v-else-if="v.k === 'tier'" type="button" class="cm-card cm-tier" :class="{ off: v.state !== 'ok' }" data-testid="card-tier" :data-state="v.state" @click="go(v)">
+          <span class="body"><b>{{ t('cm.tier', { pay: money(v.pay ?? 0, v.currency), bonus: money(v.bonus ?? 0, v.currency) }) }}</b>
+            <small v-if="v.text">{{ v.text }}</small><small>{{ t('cm.tier_note') }}</small>
+            <small class="sub">{{ v.store }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small></span>
+          <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go">{{ t('cm.top_up') }}</span>
+        </button>
+
+        <!-- a store -->
+        <button v-else-if="v.k === 'store'" type="button" class="cm-card cm-store" :class="{ off: v.state !== 'ok' }" data-testid="card-store" :data-state="v.state" @click="go(v)">
+          <span class="cover" :style="v.cover ? { backgroundImage: `url(${v.cover})` } : {}"></span>
+          <span class="body">
+            <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i></span>
+            <b>{{ v.name }}</b>
+            <small><template v-if="v.reviews">★ {{ (v.rating ?? 0).toFixed(1) }} · </template>{{ v.open ? t('cm.open') : t('cm.closed') }} · {{ v.open_time }}</small>
+            <small>{{ [v.delivery ? t('cm.delivery') : '', v.pickup ? t('cm.pickup') : ''].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
+            <span v-if="viewer === 'customer'" class="btn small primary go">{{ t('cm.visit') }}</span>
+          </span>
+        </button>
+
+        <!-- an order -->
+        <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">
+          <span class="body"><b>{{ t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
+            <small>{{ v.store }} · <i class="tag warn">{{ t('s.' + (v.status ?? '')) }}</i></small>
+            <small>{{ v.created_at ? clock(v.created_at) : '' }} · {{ money(v.total ?? 0, v.currency) }}</small>
+            <small v-if="viewer === 'customer' && v.token" class="go-l">{{ t('ch.view_order') }}</small></span>
+        </button>
+      </template>
+    </div>
+    <div v-if="did" class="cm-did" data-testid="card-did">{{ did }}</div>
+  </div>
+</template>
+
+<style scoped>
+/* The cards in the customer's colours: cream, gold and deep red. */
+.cmsg { width: 300px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.cmsg.me { margin-inline-start: auto; }
+.cmsg.many, .cmsg.small { width: 100%; }
+.cm-row { display: flex; gap: 8px; }
+.many .cm-row { overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; scrollbar-width: thin; }
+.many .cm-card { flex: 0 0 150px; scroll-snap-align: start; }
+.cm-card { position: relative; display: flex; flex: 1; min-width: 0; text-align: start; border: 1px solid #ecdcc3; border-radius: 12px; background: #fff; color: var(--ink, #3b2418); padding: 0; overflow: hidden; font: inherit; cursor: pointer; }
+.cm-card.off { opacity: .62; }
+.cm-card small { display: block; color: #8a6f5c; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.cm-card .sub { color: #a08672; }
+.cm-card .go { margin-top: 6px; align-self: flex-start; pointer-events: none; }
+.cm-card button.go { pointer-events: auto; }
+.cm-wait { min-height: 72px; background: linear-gradient(90deg, #f7efe3, #fbf6ee, #f7efe3); cursor: default; }
+.cm-dead { padding: 12px; color: #a08672; font-size: 13px; cursor: default; background: #faf5ee; }
+.cm-item { flex-direction: column; }
+.cm-item .pic { position: relative; display: block; flex: none; aspect-ratio: 16 / 9; min-height: 0; overflow: hidden; background: #f3e6d2; }
+.many .cm-item .pic { aspect-ratio: 4 / 3; }
+.cm-item .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.cm-item .pic i { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; font-style: normal; font-weight: 700; color: #a02c20; }
+.cm-item .st { position: absolute; inset-inline-start: 8px; top: 8px; padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 11px; font-style: normal; }
+.cm-item .body { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
+.cm-item .nm { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cm-item .tg { align-self: flex-start; padding: 0 6px; border-radius: 4px; background: #fbe3dc; color: #a02c20; font-size: 11px; line-height: 18px; }
+.cm-item .pr { color: #a02c20; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+.cm-item .pr small { display: inline; margin-inline-start: 2px; color: #a02c20; font-weight: 400; }
+.cm-item .was { color: #a08672; }
+.cm-promo { align-items: center; gap: 10px; padding: 10px 12px; background: #fdf6ea; border-color: #ecd6ad; }
+.cm-promo .badge { flex: none; padding: 3px 8px; border-radius: 6px; background: linear-gradient(135deg, #e7c27a, #c99a45); color: #5b2b12; font-size: 12px; font-style: normal; font-weight: 700; }
+.cm-promo .body, .cm-tier .body, .cm-order .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cm-promo b, .cm-tier b, .cm-order b { font-size: 14px; }
+.cm-promo .go, .cm-tier .go { margin: 0; flex: none; }
+.cm-coupon { align-items: stretch; background: #fff8f4; border-color: #f0c9bc; }
+.cm-coupon::before, .cm-coupon::after { content: ''; position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--paper, #fffaf2); border: 1px solid #f0c9bc; }
+.cm-coupon::before { inset-inline-start: -8px; } .cm-coupon::after { inset-inline-end: -8px; }
+.cm-coupon .amt { flex: none; width: 92px; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 10px 6px; background: #a02c20; color: #fff; }
+.cm-coupon .amt b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.cm-coupon .amt small { color: #fde5c4; text-align: center; }
+.cm-coupon .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 10px 12px; }
+.cm-coupon .go { position: absolute; inset-inline-end: 10px; bottom: 10px; margin: 0; }
+.cm-coupon .st2 { position: absolute; inset-inline-end: 10px; bottom: 10px; color: #a08672; font-size: 12px; }
+.cm-coupon .stamp { position: absolute; inset-inline-end: 8px; top: 6px; padding: 0 6px; border: 1.5px solid #a02c20; border-radius: 4px; color: #a02c20; font-size: 11px; font-style: normal; transform: rotate(-8deg); }
+.cm-tier { align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid #d9b46a; background: #fffdf7; }
+.cm-store { flex-direction: column; }
+.cm-store .cover { display: block; aspect-ratio: 3 / 1; background: #efe0c8 center / cover no-repeat; }
+.cm-store .body { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px 12px 72px; }
+.cm-store .logo { position: absolute; inset-inline-start: 12px; top: -22px; width: 50px; height: 50px; border-radius: 50%; border: 2px solid #fff; overflow: hidden; background: #fbe3dc; display: grid; place-items: center; }
+.cm-store .logo img { width: 100%; height: 100%; object-fit: cover; }
+.cm-store .logo i { font-style: normal; font-weight: 700; color: #a02c20; }
+.cm-order { padding: 10px 12px; }
+.cm-order .go-l { color: #a02c20; }
+/* small: the card waiting above the box, or the one just copied — a line, no buttons */
+.small .cm-card { cursor: default; }
+.small .go, .small .go-l, .small .stamp, .small .st2, .small .cm-store .cover { display: none; }
+.small .cm-item { flex-direction: row; }
+.small .cm-item .pic { flex: none; width: 52px; height: 52px; aspect-ratio: auto; }
+.small .cm-item .body { justify-content: center; padding: 6px 10px; }
+.small .cm-item .nm { -webkit-line-clamp: 1; }
+.small.many .cm-card { flex: 0 0 200px; }
+.small .cm-coupon .amt { width: 72px; padding: 6px 4px; }
+.small .cm-coupon .amt b { font-size: 15px; }
+.small .cm-coupon .body, .small .cm-promo, .small .cm-tier, .small .cm-order { padding-block: 6px; }
+.small .cm-store { flex-direction: row; }
+.small .cm-store .body { padding: 6px 10px 6px 62px; min-height: 52px; justify-content: center; }
+.small .cm-store .logo { top: 6px; width: 40px; height: 40px; border: 0; }
+.cm-did { font-size: 11px; color: #8a6f5c; text-align: end; }
+.cmsg:not(.me) .cm-did { text-align: start; }
+</style>

@@ -8,7 +8,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../api'
 import { loadCustomer, loginRoute } from '../customer'
-import { locale, money, mn, promoLabel, t, toMinor, whenText } from '../i18n'
+import { locale, money, mn, promoLabel, sn, t, toMinor, whenText } from '../i18n'
 import { storePath } from '../site'
 import type { Storefront } from '../types'
 import MePage from './me/MePage.vue'
@@ -139,7 +139,7 @@ const ready = computed(() => !!camp.value && (chosen.value ? !chosen.value.close
       <!-- coupons and order offers -->
       <div v-if="store" class="card cpcard">
         <h3>{{ t('sv.c.coupons') }}</h3>
-        <StoreCoupons :slug="slug" :currency="cur" />
+        <StoreCoupons :slug="slug" :currency="cur" :store="store ? sn(store.branch) : ''" />
       </div>
       <div v-if="promos.length" class="card" data-testid="offers-promos">
         <h3>{{ t('sv.c.promos') }}</h3>
