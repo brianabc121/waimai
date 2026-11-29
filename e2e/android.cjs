@@ -151,9 +151,22 @@ await device.shell(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`)
 // (the page itself stays as it was): give it a moment, then take it again.
 // The connection can also drop a few seconds later, in the middle of a step:
 // then take the page again and repeat that step once.
+// If the web view's debugging socket does not come back, bring the app to the
+// front once more and wait again; say what the phone shows when it never does.
 const retake = async () => {
-  app = await (await device.webView({ pkg: PKG })).page()
-  app.setDefaultTimeout(60000)
+  for (let i = 1; ; i++) {
+    try {
+      app = await (await device.webView({ pkg: PKG, timeout: 40000 })).page()
+      app.setDefaultTimeout(60000)
+      return
+    } catch (e) {
+      const sockets = (await device.shell('cat /proc/net/unix')).toString().split('\n').filter(l => /devtools/.test(l))
+      console.error(`web view not found (try ${i}); devtools sockets:`, sockets.map(l => l.trim().split(/\s+/).pop()))
+      if (i >= 3) throw e
+      await device.shell(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`)
+      await sleep(3000)
+    }
+  }
 }
 const onApp = async f => {
   try { return await f() } catch (e) {
