@@ -8,7 +8,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { t } from '../i18n'
-import { logout, officeRoles, session, setBranch, switchEntry } from '../session'
+import { landing, logout, officeRoles, session, setBranch, switchEntry } from '../session'
 import type { BranchRole } from '../types'
 
 const router = useRouter()
@@ -30,7 +30,7 @@ async function open(r: BranchRole) {
     if (fromWork.value) await switchEntry('office', password.value)
     setBranch(r.branch_id)
     // a full load, so that every page of the back office starts on this store
-    location.href = next || '/merchant/orders'
+    location.href = next || landing(r)
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'BAD_PASSWORD' ? t('lg.bad_password') : (e as Error).message
   } finally { busy.value = false }

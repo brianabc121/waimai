@@ -232,7 +232,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
           <template v-if="manager">
             <button class="btn" data-testid="open-bulk" @click="setTab('import')">{{ t('bi.tab') }}</button>
             <button class="btn" @click="newCategory">{{ t('new_category') }}</button>
-            <button class="btn primary" :disabled="cats.length === 0" @click="edit(null)">＋ {{ t('new_item') }}</button>
+            <button class="btn primary" :disabled="cats.length === 0" data-guide="item-new" @click="edit(null)">＋ {{ t('new_item') }}</button>
           </template>
         </div>
       </div>

@@ -190,6 +190,7 @@ const staffPages = [
   ['desk-staff', '/merchant/staff', 'body'],
   ['desk-bills', '/merchant/bills', 'body'],
   ['desk-cash', '/merchant/cash', 'body'],
+  ['desk-start', '/merchant/start', '[data-testid=start-progress]'],
 ]
 
 for (const lang of LANGS) {

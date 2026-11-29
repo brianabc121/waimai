@@ -32,12 +32,12 @@ async function save() {
     <h2>{{ t('ck.set_title') }}</h2>
     <p class="muted small" style="margin:0">{{ t('ck.pay_set_hint') }}</p>
     <template v-if="opts">
-      <div class="row wrap" style="gap:16px">
+      <div class="row wrap" style="gap:16px" data-guide="pay-basic">
         <label class="check"><input v-model="f.cash" type="checkbox" data-testid="pay-set-cash" />{{ t('ck.set_cash') }}</label>
         <label class="check"><input v-model="f.card" type="checkbox" data-testid="pay-set-card" />{{ t('ck.set_card') }}</label>
       </div>
       <div class="muted small">{{ t('ck.set_online', { country: opts.country }) }}</div>
-      <div class="row wrap" style="gap:8px 16px">
+      <div class="row wrap" style="gap:8px 16px" data-guide="pay-online">
         <label v-for="c in opts.all" :key="c.id" class="check" data-testid="pay-set-channel">
           <input type="checkbox" :checked="!f.off.includes(c.id)" @change="toggle(c.id)" />{{ channelName(c) }}</label>
       </div>
@@ -46,7 +46,7 @@ async function save() {
     </template>
     <div v-if="error" class="banner bad small">{{ error }}</div>
     <div class="row" style="gap:10px;align-items:center">
-      <button class="btn primary" :disabled="!opts" data-testid="pay-set-save">{{ t('ck.save') }}</button>
+      <button class="btn primary" :disabled="!opts" data-testid="pay-set-save" data-guide="pay-save">{{ t('ck.save') }}</button>
       <span v-if="saved" class="tag ok" data-testid="pay-set-saved">{{ t('ck.saved') }}</span>
     </div>
   </form>

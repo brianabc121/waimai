@@ -1,0 +1,287 @@
+<script setup lang="ts">
+// The opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7.4): the owner's
+// checklist before opening, first in the back office of a new store. Each
+// step ticks itself from the store's own data; the first one left is open
+// and says why, what to do, and leads to the page where it is done. Trying
+// an order and opening the store happen here. Once open, the page wishes the
+// store well and helps share its link.
+import './startStrings'
+import '../signup/signupStrings'
+import '../../officeStrings'
+import QRCode from 'qrcode'
+import { computed, onMounted, ref, watch } from 'vue'
+import { t } from '../../i18n'
+import { ackStep, dismissGuide, guide, hasTips, loadGuide, skipStep, stepLink, type GuideStep } from '../../onboarding'
+import { newTryLink, openStore, prep } from '../../prep'
+import { session } from '../../session'
+import { storeURL } from '../../site'
+import { tryLink } from '../../tryMode'
+
+const bid = session.branchId!
+const info = computed(() => guide.branch === bid ? guide.info : null)
+const error = ref(''), busy = ref(false)
+const openKey = ref('')
+onMounted(async () => {
+  const g = await loadGuide(bid)
+  if (!g) error.value = t('load_failed')
+})
+// the first step left opens by itself, and the next one once the open one is done
+const isDone = (k: string) => k === 'account' || !!info.value?.steps.find(s => s.key === k)?.done
+watch(() => info.value?.next, n => { if (n !== undefined && (!openKey.value || isDone(openKey.value))) openKey.value = n || '' }, { immediate: true })
+
+const name = (s: GuideStep) => s.key === 'place' && !info.value?.modes.delivery ? t('og.s.place_only') : t('og.s.' + s.key)
+const why = (s: GuideStep) => s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key)
+const todo = (s: GuideStep) => {
+  if (s.key === 'place' && !info.value?.modes.delivery) return []
+  const d = t('og.d.' + s.key)
+  return d === 'og.d.' + s.key ? [] : d.split('|')
+}
+const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
+const left = computed(() => info.value ? info.value.steps.filter(s => s.required && !s.done).length : 0)
+const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
+const nameOf = (key: string) => { const s = info.value?.steps.find(x => x.key === key); return s ? name(s) : key }
+
+async function run(fn: () => Promise<unknown>) {
+  busy.value = true; error.value = ''
+  try { await fn() } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
+const later = (s: GuideStep) => run(() => skipStep(bid, s.key, !s.skipped))
+const confirm = (s: GuideStep) => run(() => ackStep(bid, s.key))
+const fold = () => run(() => dismissGuide(bid, !info.value?.dismissed))
+
+// ---- the store's link ----
+const link = computed(() => info.value ? storeURL(info.value.prep) : '')
+const copied = ref('')
+async function copy(text: string, what: string) {
+  try { await navigator.clipboard.writeText(text); copied.value = what; setTimeout(() => { copied.value = '' }, 2000) } catch { /* shown on the page */ }
+}
+
+// ---- trying an order (§7.5) ----
+const tryUrl = computed(() => info.value?.prep.try_token ? tryLink(info.value.prep) : '')
+const tryQR = ref('')
+watch(tryUrl, async u => { tryQR.value = u ? await QRCode.toDataURL(u, { width: 360, margin: 1 }).catch(() => '') : '' }, { immediate: true })
+const anotherLink = () => run(async () => { await newTryLink(bid); await loadGuide(bid) })
+
+// ---- opening (§6.2) ----
+const opening = ref(false), mall = ref(true)
+const sells = computed(() => !!info.value?.prep.sells)
+const doOpen = () => run(async () => {
+  await openStore(bid, sells.value && mall.value)
+  opening.value = false
+  await loadGuide(bid)
+  window.dispatchEvent(new CustomEvent('store-opened'))
+})
+
+// ---- after opening: the poster and sharing ----
+const storeQR = ref('')
+watch(link, async u => { storeQR.value = u ? await QRCode.toDataURL(u, { width: 480, margin: 1 }).catch(() => '') : '' }, { immediate: true })
+const shareText = computed(() => t('og.share_text', { name: session.user?.roles.find(r => r.branch_id === bid)?.branch_name ?? '', url: link.value }))
+const whatsapp = computed(() => 'https://wa.me/?text=' + encodeURIComponent(shareText.value))
+const line = computed(() => 'https://line.me/R/share?text=' + encodeURIComponent(shareText.value))
+const canShare = typeof navigator.share === 'function'
+const workUrl = location.origin + '/work'
+async function share() { try { await navigator.share({ text: shareText.value, url: link.value }) } catch { /* closed */ } }
+async function poster() {
+  const store = session.user?.roles.find(r => r.branch_id === bid)?.branch_name ?? ''
+  const c = document.createElement('canvas'); c.width = 1080; c.height = 1440
+  const g = c.getContext('2d')!
+  g.fillStyle = '#8c2214'; g.fillRect(0, 0, c.width, c.height)
+  g.fillStyle = '#fbf3e4'; g.fillRect(90, 330, 900, 960)
+  g.textAlign = 'center'; g.fillStyle = '#f8d27a'
+  g.font = 'bold 96px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
+  g.fillText(t('og.poster_open'), 540, 170)
+  g.fillStyle = '#fff'; g.font = 'bold 64px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
+  g.fillText(store.length > 16 ? store.slice(0, 16) + '…' : store, 540, 270)
+  const img = new Image(); img.src = storeQR.value
+  await new Promise(r => { img.onload = r; img.onerror = r })
+  g.drawImage(img, 240, 400, 600, 600)
+  g.fillStyle = '#2f1810'; g.font = 'bold 56px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
+  g.fillText(t('og.poster_scan'), 540, 1110)
+  g.fillStyle = '#6b4c3b'; g.font = '32px system-ui, sans-serif'
+  g.fillText(link.value.replace(/^https?:\/\//, ''), 540, 1190)
+  const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'store-poster.png'; a.click()
+}
+</script>
+
+<template>
+  <div class="ox warm">
+  <div class="page ox-page st-page" data-testid="start">
+    <div class="ox-head">
+      <div><h1>{{ t('og.title') }}</h1>
+        <p v-if="info?.preparing" class="ox-sub">{{ t('og.sub') }}</p></div>
+      <div class="ox-acts">
+        <router-link class="btn" to="/merchant/support">{{ t('og.support') }}</router-link>
+        <button v-if="info?.listed" class="btn" :title="info.dismissed ? '' : t('og.fold_hint')" :disabled="busy" data-testid="start-fold" @click="fold">
+          {{ info.dismissed ? t('og.unfold') : t('og.fold') }}</button>
+      </div>
+    </div>
+    <div v-if="error" class="banner bad" data-testid="start-error">{{ error }}</div>
+
+    <template v-if="info">
+      <!-- progress and the store's link -->
+      <section class="ox-panel st-top">
+        <div class="st-prog">
+          <div class="row between"><b data-testid="start-progress">{{ info.done }}/{{ info.total }}</b>
+            <span class="muted small">{{ info.preparing ? (left ? t('og.left', { n: left }) : t('og.ready')) : t('op.opened') }}</span></div>
+          <div class="st-bar"><i :style="{ width: pct + '%' }"></i></div>
+        </div>
+        <div class="st-link">
+          <span class="muted small">{{ t('og.link') }}<template v-if="info.preparing"> · {{ t('og.link_hint') }}</template></span>
+          <div class="row" style="gap:8px;min-width:0"><a :href="link" target="_blank" rel="noopener" data-testid="start-link">{{ link }}</a>
+            <button class="btn small" @click="copy(link, 'link')">{{ copied === 'link' ? t('og.copied') : t('og.copy') }}</button></div>
+        </div>
+      </section>
+
+      <!-- open: wishing the store well -->
+      <section v-if="!info.preparing" class="ox-panel st-party" data-testid="start-opened">
+        <img v-if="storeQR" :src="storeQR" alt="" class="st-qr" />
+        <div class="stack" style="gap:10px">
+          <h2>🎉 {{ t('og.opened_title') }}</h2>
+          <p class="muted" style="margin:0">{{ t('og.opened_sub') }}</p>
+          <div class="row wrap" style="gap:8px">
+            <button class="btn primary" data-testid="start-poster" @click="poster">{{ t('og.poster') }}</button>
+            <a class="btn" :href="whatsapp" target="_blank" rel="noopener" data-testid="start-whatsapp">WhatsApp</a>
+            <a class="btn" :href="line" target="_blank" rel="noopener">LINE</a>
+            <button class="btn" @click="copy(shareText, 'share')">{{ copied === 'share' ? t('og.copied') : t('og.copy') }}</button>
+            <button v-if="canShare" class="btn" @click="share">{{ t('og.share') }}</button>
+          </div>
+          <p class="small muted" style="margin:0">{{ t('og.wechat_hint') }}</p>
+        </div>
+      </section>
+
+      <!-- the steps -->
+      <ol class="st-steps">
+        <li v-for="(s, i) in info.steps" :key="s.key" class="st-step" :class="{ done: s.done, open: openKey === s.key, later: s.skipped }" :data-step="s.key" data-testid="start-step">
+          <button type="button" class="st-row" :aria-expanded="openKey === s.key" @click="openKey = openKey === s.key ? '' : s.key">
+            <span class="st-dot">{{ s.done ? '✓' : i + 1 }}</span>
+            <span class="grow st-name">{{ name(s) }}</span>
+            <span v-if="s.key === 'goods' && !s.done" class="tag" data-testid="start-goods-n">{{ t('og.goods_n', { a: s.count ?? 0, b: s.need ?? 5 }) }}</span>
+            <span v-if="s.done" class="tag ok">{{ t('og.tag_done') }}</span>
+            <span v-else-if="s.skipped" class="tag">{{ t('og.tag_later') }}</span>
+            <span v-else-if="s.key === info.next" class="tag warn">{{ t('og.next_tag') }}</span>
+            <i class="caret"></i>
+          </button>
+          <div v-if="openKey === s.key && s.key !== 'account'" class="st-body">
+            <p class="st-why">{{ why(s) }}</p>
+            <ol v-if="todo(s).length && s.key !== 'try'" class="st-todo"><li v-for="x in todo(s)" :key="x">{{ x }}</li></ol>
+
+            <!-- trying an order -->
+            <template v-if="s.key === 'try'">
+              <template v-if="info.preparing && info.prep.try_token">
+                <p class="small" style="margin:0">{{ t('og.try_hint') }}</p>
+                <div class="st-try">
+                  <img v-if="tryQR" :src="tryQR" alt="" class="st-qr" data-testid="start-try-qr" />
+                  <div class="stack" style="gap:8px;min-width:0">
+                    <a :href="tryUrl" target="_blank" rel="noopener" class="st-url" data-testid="start-try-link">{{ tryUrl }}</a>
+                    <div class="row wrap" style="gap:8px">
+                      <button class="btn small" @click="copy(tryUrl, 'try')">{{ copied === 'try' ? t('og.copied') : t('op.copy') }}</button>
+                      <button class="btn small" :disabled="busy || !info.prep.try_left" data-testid="start-try-new" @click="anotherLink">{{ t('op.new_link') }}</button>
+                      <span class="small muted">{{ t('op.new_left', { n: info.prep.try_left }) }}</span></div>
+                    <span class="small muted">{{ t('op.link_note') }}</span>
+                  </div>
+                </div>
+              </template>
+              <div v-if="s.waiting" class="banner warn small" data-testid="start-try-wait">{{ t('og.try_wait') }}</div>
+              <div v-else-if="s.done" class="banner ok small">{{ t('og.try_done') }}</div>
+            </template>
+
+            <!-- opening -->
+            <template v-if="s.key === 'open' && info.preparing">
+              <template v-if="info.missing.length">
+                <p class="small" style="margin:0">{{ t('og.open_missing') }}</p>
+                <div class="row wrap" style="gap:6px" data-testid="start-missing">
+                  <button v-for="m in info.missing" :key="m" type="button" class="btn small" @click="openKey = m">{{ nameOf(m) }}</button></div>
+              </template>
+              <p v-else class="small" style="margin:0">{{ t('og.open_ready') }}</p>
+              <div><button class="btn primary" :disabled="busy || info.missing.length > 0" data-testid="start-open" @click="opening = true">{{ t('og.open_btn') }}</button></div>
+            </template>
+
+            <div v-if="s.key !== 'open'" class="row wrap st-acts">
+              <router-link v-if="stepLink(s.key)" class="btn primary" :to="stepLink(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t('og.go_orders') : t('og.go') }}</router-link>
+              <button v-if="s.confirm && !s.done" class="btn" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
+              <button v-if="!s.done" class="btn" :disabled="busy" :data-testid="'start-later-' + s.key" @click="later(s)">{{ s.skipped ? t('og.now') : t('og.later') }}</button>
+              <router-link v-if="hasTips(s.key) && info.seen.length" class="btn link small" :to="stepLink(s.key, true)!">{{ t('og.again') }}</router-link>
+            </div>
+          </div>
+        </li>
+      </ol>
+
+      <!-- the next things worth doing -->
+      <section class="ox-panel" data-testid="start-more">
+        <div class="ox-panel-h"><h2>{{ t('og.more') }}</h2><span class="muted small">{{ t('og.more_hint') }}</span></div>
+        <div v-for="s in info.more" :key="s.key" class="st-more" :class="{ done: s.done }" :data-step="s.key">
+          <span class="st-dot small">{{ s.done ? '✓' : '·' }}</span>
+          <div class="grow" style="min-width:0"><b>{{ moreName(s) }}</b>
+            <div class="small muted">{{ t('og.w.' + s.key) }}<template v-if="s.key === 'app'"> <a href="/work" target="_blank" rel="noopener">{{ workUrl }}</a></template></div></div>
+          <div class="row" style="gap:6px;flex:none">
+            <button v-if="s.confirm && !s.done" class="btn small" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
+            <router-link v-if="stepLink(s.key)" class="btn small" :to="stepLink(s.key)!">{{ t('og.go') }}</router-link>
+          </div>
+        </div>
+      </section>
+    </template>
+  </div>
+
+  <template v-if="opening && info">
+    <div class="st-mask" @click="opening = false"></div>
+    <div class="st-dialog card stack" data-testid="start-open-dialog">
+      <h2>{{ t('op.open_title') }}</h2>
+      <p class="muted small" style="margin:0">{{ t('op.open_hint') }}</p>
+      <label v-if="sells" class="st-mall"><input v-model="mall" type="checkbox" data-testid="start-mall" />
+        <span><b>{{ t('op.mall') }}</b><small>{{ t('op.mall_hint') }}</small></span></label>
+      <div v-if="error" class="banner bad">{{ error }}</div>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button class="btn" @click="opening = false">{{ t('cancel') }}</button>
+        <button class="btn primary" :disabled="busy" data-testid="start-open-confirm" @click="doOpen">{{ t('op.confirm') }}</button>
+      </div>
+    </div>
+  </template>
+  </div>
+</template>
+
+<style scoped>
+.st-page { max-width: 860px; }
+.st-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: center; }
+.st-prog b { font-size: 22px; color: #8c2214; }
+.st-bar { height: 10px; background: #f1e6d6; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+.st-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c0392b, #e67e22); border-radius: 99px; transition: width .3s; }
+.st-link { display: grid; gap: 4px; min-width: 0; }
+.st-link a { overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.st-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.st-step { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.st-step.open { border-color: #e0b07a; box-shadow: 0 2px 10px rgba(140, 34, 20, .08); }
+.st-row { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 12px 14px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.st-dot { flex: none; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #f1e6d6; color: #8c2214; font-weight: 700; font-size: 14px; }
+.st-dot.small { width: 22px; height: 22px; font-size: 12px; }
+.done .st-dot { background: #2f9e44; color: #fff; }
+.st-name { font-weight: 600; min-width: 0; }
+.done .st-name { color: var(--muted); }
+.st-row .caret { flex: none; width: 8px; height: 8px; border-right: 2px solid #b8a48f; border-bottom: 2px solid #b8a48f; transform: rotate(45deg); margin: 0 4px 4px; transition: transform .15s; }
+.open .st-row .caret { transform: rotate(-135deg); margin-bottom: -2px; }
+.st-body { padding: 0 14px 14px 52px; display: grid; gap: 10px; }
+.st-why { margin: 0; color: #5c4033; line-height: 1.6; }
+.st-todo { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; color: #2f1810; }
+.st-acts { gap: 8px; align-items: center; }
+.st-try { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.st-qr { width: 160px; height: 160px; flex: none; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+.st-url { font-size: 13px; word-break: break-all; color: var(--info); }
+.st-party { display: flex; gap: 18px; align-items: center; background: linear-gradient(135deg, #fff7e8, #fdecd3); border-color: #f0c98d; }
+.st-party h2 { margin: 0; color: #8c2214; }
+.st-more { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px dashed var(--line); }
+.st-more:first-of-type { border-top: 0; }
+.st-more.done b { color: var(--muted); }
+.st-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
+.st-dialog { position: fixed; left: 50%; top: 10vh; transform: translateX(-50%); width: min(440px, calc(100vw - 32px)); z-index: 41; }
+.st-dialog h2 { margin: 0; font-size: 17px; }
+.st-mall { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.st-mall input { margin-top: 3px; }
+.st-mall span { display: grid; gap: 2px; }
+.st-mall small { color: var(--muted); font-size: 12.5px; }
+@media (max-width: 720px) {
+  .st-top { grid-template-columns: 1fr; }
+  .st-body { padding-left: 14px; }
+  .st-party { flex-direction: column; align-items: stretch; }
+  .st-party .st-qr { align-self: center; }
+  .st-more { flex-wrap: wrap; }
+}
+</style>

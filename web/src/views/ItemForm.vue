@@ -126,10 +126,10 @@ async function save() {
       <div class="sheet-body">
         <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
         <div class="grid2">
-          <label class="field"><span>{{ t('lg.item_name') }}</span><input v-model="f.name" name="item_name" required /></label>
-          <label class="field"><span>{{ t('category') }}</span><select v-model="f.category_id">
+          <label class="field" data-guide="item-name"><span>{{ t('lg.item_name') }}</span><input v-model="f.name" name="item_name" required /></label>
+          <label class="field" data-guide="item-cat"><span>{{ t('category') }}</span><select v-model="f.category_id">
             <option v-for="c in cats" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
-          <label class="field"><span>{{ t('price') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="f.price" required /></label>
+          <label class="field" data-guide="item-price"><span>{{ t('price') }} ({{ cur }})</span><input type="number" min="0" step="0.01" v-model.number="f.price" required /></label>
           <label class="field"><span>{{ t('vo.code') }}</span><input v-model="f.code" maxlength="12" data-testid="item-code" :placeholder="t('vo.code_ph')" /></label>
         </div>
         <div v-if="platforms?.length" class="field" data-testid="item-platform-prices"><span>{{ t('pf.price') }} ({{ cur }})</span>
@@ -143,7 +143,7 @@ async function save() {
           <div class="muted small" style="margin-bottom:6px">{{ t('pf.price_hint') }}</div>
         </div>
         <label class="field"><span>{{ t('description') }}</span><input v-model="f.description" /></label>
-        <ImageUpload v-model="f.image_url" :base="base" :ratio="1" :width="800" :label="t('im.dish')" :hint="t('im.dish_hint')" testid="item-image" />
+        <ImageUpload v-model="f.image_url" :base="base" :ratio="1" :width="800" :label="t('im.dish')" :hint="t('im.dish_hint')" testid="item-image" data-guide="item-image" />
         <PhotoList v-model="f.photos" :base="base" :ratio="1" :width="800" :max="8" :label="t('im.more')" :hint="t('im.more_hint')" testid="item-photos" />
         <label class="field"><span>{{ t('im.details') }}</span>
           <textarea v-model="f.details" rows="4" maxlength="2000" :placeholder="t('im.details_ph')" data-testid="item-details"></textarea></label>
@@ -156,7 +156,7 @@ async function save() {
           <div v-if="!f.dine_in_available && !f.delivery_available && !f.pickup_available" class="small" style="color:var(--warn)">{{ t('it.no_channel') }}</div>
         </div>
         <div class="grid2">
-          <label class="check"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('published') }}</label>
+          <label class="check" data-guide="item-pub"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('published') }}</label>
           <label class="check"><input type="checkbox" v-model="f.needs_prep" />{{ t('needs_prep') }}</label>
           <label class="check"><input type="checkbox" v-model="f.limited" />{{ t('stock') }}</label>
           <input v-if="f.limited" type="number" min="0" step="1" v-model.number="f.stock" />

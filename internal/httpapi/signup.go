@@ -24,6 +24,12 @@ func (s *Server) signupRoutes(api, auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/prep", s.storePrep)
 	auth.POST("/merchant/branches/:bid/prep/try-link", s.newTryLink)
 	auth.POST("/merchant/branches/:bid/open", s.openStore)
+	// the opening guide (§7): the owner's checklist
+	auth.GET("/merchant/branches/:bid/onboarding", s.onboarding)
+	auth.POST("/merchant/branches/:bid/onboarding/ack", s.guideAck)
+	auth.POST("/merchant/branches/:bid/onboarding/skip", s.guideSkip)
+	auth.POST("/merchant/branches/:bid/onboarding/dismiss", s.guideDismiss)
+	auth.POST("/auth/guide-seen", s.guideSeen)
 }
 
 // codeSent answers a request for a texted code.
@@ -201,4 +207,71 @@ func (s *Server) openStore(c *gin.Context) {
 	}
 	p, err := s.App.OpenStore(c, bid, in.Mall, staffActor(c))
 	reply(c, p, err)
+}
+
+// ---- the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7) ----
+
+func (s *Server) onboarding(c *gin.Context) {
+	bid, ok := branchScope(c, []string{"owner"})
+	if !ok {
+		return
+	}
+	o, err := s.App.Onboarding(c, bid, currentUser(c).ID)
+	reply(c, o, err)
+}
+
+// guideStepChange answers with the guide as it is after a change.
+func (s *Server) guideStepChange(c *gin.Context, change func(bid int64) error) {
+	bid, ok := branchScope(c, []string{"owner"})
+	if !ok {
+		return
+	}
+	if err := change(bid); err != nil {
+		fail(c, err)
+		return
+	}
+	o, err := s.App.Onboarding(c, bid, currentUser(c).ID)
+	reply(c, o, err)
+}
+
+func (s *Server) guideAck(c *gin.Context) {
+	var in struct {
+		Step string `json:"step"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	s.guideStepChange(c, func(bid int64) error { return s.App.GuideAck(c, bid, in.Step) })
+}
+
+func (s *Server) guideSkip(c *gin.Context) {
+	var in struct {
+		Step string `json:"step"`
+		Skip bool   `json:"skip"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	s.guideStepChange(c, func(bid int64) error { return s.App.GuideSkip(c, bid, in.Step, in.Skip) })
+}
+
+func (s *Server) guideDismiss(c *gin.Context) {
+	var in struct {
+		Dismiss bool `json:"dismiss"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	s.guideStepChange(c, func(bid int64) error { return s.App.GuideDismiss(c, bid, in.Dismiss) })
+}
+
+// guideSeen records that the signed-in account went through a page's tips.
+func (s *Server) guideSeen(c *gin.Context) {
+	var in struct {
+		Page string `json:"page"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.GuideSeen(c, currentUser(c).ID, in.Page))
 }

@@ -114,7 +114,7 @@ async function setActive(tb: DiningTable, active: boolean) {
     <div class="ox-head">
       <div><h1>{{ t('tables') }}</h1><p class="ox-sub">{{ t('ox.tb.sub') }}</p></div>
       <div class="ox-acts">
-        <button v-if="manager" class="btn" data-test="new-table" @click="startEdit(null)">＋ {{ t('new_table') }}</button>
+        <button v-if="manager" class="btn" data-test="new-table" data-guide="tbl-new" @click="startEdit(null)">＋ {{ t('new_table') }}</button>
         <router-link class="btn primary" to="/merchant/order/dine" data-test="to-desk">{{ t('dd.go_desk') }}</router-link>
       </div>
     </div>

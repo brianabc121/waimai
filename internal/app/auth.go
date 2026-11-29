@@ -49,6 +49,9 @@ type BranchRole struct {
 	// (docs/MULTI_BRAND_DESIGN.md §13). Brands are those brands, main first.
 	BrandIDs []int64    `json:"brand_ids"`
 	Brands   []BrandRef `json:"brands"`
+	// Preparing: the store is getting ready and not open to customers yet
+	// (docs/MERCHANT_SIGNUP_DESIGN.md §6); its owner lands on the opening guide.
+	Preparing bool `json:"preparing"`
 }
 
 type User struct {
@@ -127,7 +130,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
-			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids FROM user_branch_roles r
+			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
 	if err != nil {
@@ -136,7 +139,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	defer rows.Close()
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs); err != nil {
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing); err != nil {
 			return nil, err
 		}
 		u.Roles = append(u.Roles, r)

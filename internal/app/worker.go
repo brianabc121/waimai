@@ -31,6 +31,7 @@ var workerTasks = []struct {
 	{"rider_trips", tripInterval},
 	{"cleanup", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
+	{"opening_reminders", cleanupInterval},
 }
 
 // Worker is one running worker loop.
@@ -149,6 +150,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
 		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
+		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.lastCleanup = time.Now()
 	}
 }
