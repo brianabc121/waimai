@@ -648,11 +648,12 @@ func (a *App) saveDebugResults(ctx context.Context, runID, itemID int64, res []A
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		for _, r := range res {
 			if _, err := tx.Exec(ctx, `INSERT INTO assist_debug_results (run_id, item_id, cfg, route, route_ok, tier, tier_why, reply, stage, handed,
-					rewritten, checks, fields, input_tokens, output_tokens, cache_read_tokens, millis, cost_usd, priced, error, lookup, calls)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+					rewritten, checks, fields, input_tokens, output_tokens, cache_read_tokens, millis, cost_usd, priced, error, lookup, calls, cards, mentioned)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
 				ON CONFLICT (item_id, cfg) DO NOTHING`,
 				runID, itemID, r.Cfg, jsonOf(r.Route), r.RouteOK, r.Tier, r.TierWhy, cutText(r.Reply, 4000), r.Stage, r.Handed, r.Rewritten,
-				jsonOf(r.Checks), jsonOf(r.Fields), r.In, r.Out, r.CacheRead, r.Millis, r.CostUSD, r.Priced, r.Error, jsonOf(r.Lookup), jsonOf(r.Calls)); err != nil {
+				jsonOf(r.Checks), jsonOf(r.Fields), r.In, r.Out, r.CacheRead, r.Millis, r.CostUSD, r.Priced, r.Error, jsonOf(r.Lookup), jsonOf(r.Calls),
+				jsonOf(cardsOrNone(r.Cards)), r.Mentioned); err != nil {
 				return err
 			}
 		}
@@ -847,7 +848,8 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 		byID[it.ID] = i
 	}
 	rows, err = a.DB.Query(ctx, `SELECT id, item_id, cfg, route, route_ok, tier, tier_why, reply, stage, handed, rewritten, checks, fields,
-			input_tokens, output_tokens, cache_read_tokens, millis, cost_usd::float8, priced, error, lookup, calls, judge_score, judge_note, rating, rating_note
+			input_tokens, output_tokens, cache_read_tokens, millis, cost_usd::float8, priced, error, lookup, calls, judge_score, judge_note, rating, rating_note,
+			cards, mentioned
 		FROM assist_debug_results WHERE run_id=$1 ORDER BY item_id, cfg`, runID)
 	if err != nil {
 		return nil, err
@@ -856,12 +858,14 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 	for rows.Next() {
 		var r AssistDebugResult
 		var item int64
-		var route, checks, fields, lookup, calls []byte
+		var route, checks, fields, lookup, calls, cards []byte
 		if err := rows.Scan(&r.ID, &item, &r.Cfg, &route, &r.RouteOK, &r.Tier, &r.TierWhy, &r.Reply, &r.Stage, &r.Handed, &r.Rewritten, &checks,
 			&fields, &r.In, &r.Out, &r.CacheRead, &r.Millis, &r.CostUSD, &r.Priced, &r.Error, &lookup, &calls, &r.Judge, &r.JudgeNote,
-			&r.Rating, &r.RateNote); err != nil {
+			&r.Rating, &r.RateNote, &cards, &r.Mentioned); err != nil {
 			return nil, err
 		}
+		r.Cards = []assistCard{}
+		_ = json.Unmarshal(cards, &r.Cards)
 		_ = json.Unmarshal(route, &r.Route)
 		_ = json.Unmarshal(checks, &r.Checks)
 		_ = json.Unmarshal(fields, &r.Fields)
@@ -874,6 +878,14 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 		}
 	}
 	return items, rows.Err()
+}
+
+// cardsOrNone keeps "no cards" an empty list in the table, never null.
+func cardsOrNone(c []assistCard) []assistCard {
+	if c == nil {
+		return []assistCard{}
+	}
+	return c
 }
 
 func debugTotals(n int, items []AssistDebugItem) []AssistDebugTotal {

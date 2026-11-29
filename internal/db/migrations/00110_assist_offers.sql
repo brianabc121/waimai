@@ -8,6 +8,11 @@ ALTER TABLE assist_settings ADD COLUMN promote BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE assist_cases ADD COLUMN promo_mentioned TEXT NOT NULL DEFAULT '',
     ADD COLUMN promo_mentioned_at TIMESTAMPTZ;
 
+-- The debug page keeps the cards under each answer and the offer it brought up.
+ALTER TABLE assist_debug_results ADD COLUMN cards JSONB NOT NULL DEFAULT '[]',
+    ADD COLUMN mentioned TEXT NOT NULL DEFAULT '';
+
 -- +goose Down
+ALTER TABLE assist_debug_results DROP COLUMN mentioned, DROP COLUMN cards;
 ALTER TABLE assist_cases DROP COLUMN promo_mentioned_at, DROP COLUMN promo_mentioned;
 ALTER TABLE assist_settings DROP COLUMN promote;

@@ -112,6 +112,18 @@ func TestAssistantOffers(t *testing.T) {
 		cards[0].(map[string]any)["tag"] != "第二件半价" || cards[0].(map[string]any)["price"] != "₱69" || cards[0].(map[string]any)["go"] != "item" {
 		t.Fatalf("the product's card: %v", cards)
 	}
+	// the debug page keeps each answer's cards and the offer it brought up, also when opened again
+	now := admin.want(200, "", "GET", "/admin/assistant/models", nil)["config"].(map[string]any)
+	run := admin.want(200, "", "POST", "/admin/assistant/debug/one", map[string]any{"kind": "store", "branch_id": f.branchID, "source": "typed",
+		"messages": []map[string]string{{"from": "customer", "text": "有 tea 吗"}},
+		"configs":  []any{map[string]any{"label": "现在", "models": now}, map[string]any{"label": "又一次", "models": now}}})
+	again := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/runs/%d", int64(run["id"].(float64))), nil)
+	for _, r := range list(list(again, "rows")[0].(map[string]any), "results") {
+		r := r.(map[string]any)
+		if cs := list(r, "cards"); len(cs) != 1 || cs[0].(map[string]any)["k"] != "item" || cs[0].(map[string]any)["price"] != "₱69" || r["mentioned"] != "第二件半价" {
+			t.Fatalf("the debug page's cards and the offer brought up: %v", r)
+		}
+	}
 
 	// 3. an amount it worked out itself is held back (§5.2)
 	if out := try("满减活动 stubcalc"); out["held"] != "money" || strings.Contains(out["reply"].(string), "₱1") {
