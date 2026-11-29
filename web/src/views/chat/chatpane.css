@@ -29,4 +29,19 @@
 .cp-box { display: flex; gap: 4px; align-items: flex-end; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #eee; }
 .cp-box textarea { flex: 1; min-width: 0; border: 0; background: #f1f3f5; border-radius: 18px; padding: 9px 14px; font: inherit; resize: none; max-height: 120px; field-sizing: content; }
 .cp-box .btn { border-radius: 18px; min-height: 38px; padding: 0 16px; }
+/* the message assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §6.1, §7.1) */
+.cp-who { font-size: 12px; color: #8a7a6c; margin: 2px 0 -4px; display: flex; gap: 6px; align-items: center; }
+.cp-who.me { align-self: flex-end; }
+.cp-who i { font-style: normal; font-weight: 700; font-size: 11px; color: #8a5a00; background: #fdeec8; border-radius: 5px; padding: 0 6px; line-height: 17px; }
+.cp-msg.bot .cp-bub { border: 1px solid #f1e3c4; }
+.cp-msg.me.bot .cp-bub { background: #fffaf0; color: var(--ink, #2f1810); border: 1px dashed #e6c36a; }
+.cp-msg.lit .cp-bub { box-shadow: 0 0 0 3px #f5a524; transition: box-shadow .2s; }
+.cp-choices { display: flex; flex-wrap: wrap; gap: 8px; max-width: 82%; }
+.cp-choices button { border: 1px solid var(--brand, #a02c20); color: var(--brand, #a02c20); background: #fff; border-radius: 16px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.cp-choices button.main { background: var(--brand, #a02c20); color: #fff; }
+.cp-picks { display: grid; gap: 6px; max-width: min(82%, 340px); }
+.cp-picks small { color: #8a7a6c; font-size: 12px; }
+.cp-picks button { display: flex; gap: 8px; align-items: center; border: 1px solid #ead9c3; border-radius: 12px; background: #fff; padding: 9px 12px; font: inherit; cursor: pointer; text-align: start; }
+.cp-picks button .tag { margin-inline-start: auto; }
+.cp-sys { align-self: center; font-size: 12px; color: #6b5a4c; background: #ece3d6; border-radius: 10px; padding: 3px 10px; }
 @media (min-width: 768px) { .cp-msg { max-width: 62%; } .cp-list { padding: 16px 20px; } }

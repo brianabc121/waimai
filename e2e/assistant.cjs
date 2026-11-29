@@ -1,0 +1,175 @@
+// The message assistant in a real browser, against a real OpenIM server
+// (docs/MESSAGE_ASSISTANT_DESIGN.md): the platform turns it on, a customer's
+// booking is answered by the assistant (AI label, the line across the top,
+// buttons), the customer confirms, the store's desk gets the request card
+// with links to the customer's own words, takes it over and answers; the
+// store's settings page tries it; the platform's quality tab and the token
+// usage page lead back to the conversation.
+// Usage: BASE_URL=http://localhost:8080 node e2e/assistant.cjs
+// (needs seed data, OTP_DEV_ECHO=true, EMBED_WORKER=true and the API started
+// with OPENIM_API_URL; the assistant runs on the stand-in model "stub", so no
+// key is needed; without chat set up the test says so and passes)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const conf = await (await fetch(BASE + '/api/v1/config')).json()
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+
+const browser = await chromium.launch()
+const errors = []
+const watch = p => {
+  p.on('pageerror', e => errors.push(`pageerror: ${e.stack || e.message}`))
+  p.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+}
+const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' }
+const tid = id => `[data-testid=${id}]`
+const step = s => console.log('✓ ' + s)
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+const local = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+const staffLogin = async (p, user) => {
+  await p.goto(BASE + (/^admin/.test(user) ? '/admin/login' : '/login'))
+  await p.fill('input[autocomplete=username]', user)
+  await p.fill('input[type=password]', 'demo1234')
+  await p.click('button.primary')
+  await p.waitForURL(u => !/\/login$/.test(u.pathname))
+}
+const WAIT = { timeout: 45000 } // the assistant waits 3 s for more words, then the worker picks it up
+
+// ---- the platform turns the assistant on, with the stand-in model ----
+const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, ...opts })
+const admin = await adminCtx.newPage()
+watch(admin)
+await staffLogin(admin, 'admin')
+await admin.goto(BASE + '/admin/assistant')
+await admin.waitForSelector(tid('aa-store-on'))
+const before = await admin.evaluate(() => fetch('/api/v1/admin/assistant', { credentials: 'include' }).then(r => r.json()))
+await admin.check(tid('aa-store-on'))
+await admin.check(tid('aa-support-on'))
+await admin.fill(tid('aa-model'), 'stub')
+await admin.click(tid('aa-save'))
+await admin.waitForSelector(tid('aa-note'))
+await admin.screenshot({ path: `${SHOTS}/assistant-admin-settings.png` })
+step('the platform turns the store and support assistants on')
+
+// put the platform's switches back, so the other chat tests meet no assistant
+const restore = async () => {
+  const st = await admin.evaluate(s => fetch('/api/v1/admin/assistant', {
+    method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    body: JSON.stringify({ settings: s }),
+  }).then(r => r.status), before.settings ?? {})
+  expect(st === 200, 'the assistant settings are put back (' + st + ')')
+}
+
+try {
+  // ---- the customer asks for a booking ----
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts })
+  const page = await ctx.newPage()
+  watch(page)
+  await page.goto(BASE + '/chat/makati')
+  await page.waitForURL(u => u.pathname === '/account/login')
+  await page.fill(tid('login-phone'), local)
+  await page.check(tid('login-agree'))
+  await page.click(tid('login-send'))
+  await page.waitForURL(u => u.pathname === '/chat/makati')
+  await page.waitForSelector(tid('chat-pane') + '[data-state=on]')
+  const ask = '你好，我想预订明天中午 ' + local.slice(-4)
+  await page.fill(tid('chat-input'), ask)
+  await page.click(tid('chat-send'))
+  await page.waitForSelector(`${tid('chat-msg')}[data-bot]`, WAIT)
+  await page.waitForSelector(`${tid('assist-bar')}[data-state=on]`, WAIT)
+  expect(await page.locator(tid('chat-bot-name')).first().innerText().then(s => /AI/.test(s)), 'the assistant\'s messages carry the AI label')
+  expect(await page.locator(tid('chat-privacy')).innerText().then(s => s.includes('AI')), 'the privacy line says some answers are written by AI')
+  await page.screenshot({ path: `${SHOTS}/assistant-customer-ask.png` })
+  step('the assistant answers the customer first, labelled AI, with the line across the top')
+
+  await page.fill(tid('chat-input'), '6个人')
+  await page.click(tid('chat-send'))
+  const yes = page.locator(`${tid('chat-choice')}[data-act=confirm]`)
+  await yes.waitFor(WAIT)
+  await page.screenshot({ path: `${SHOTS}/assistant-customer-recap.png` })
+  await yes.click()
+  await page.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
+  await page.screenshot({ path: `${SHOTS}/assistant-customer-handed.png` })
+  step('the assistant reads the request back; the customer taps "yes" and it is handed to the staff')
+
+  // ---- the store's desk ----
+  const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, ...opts })
+  const desk = await deskCtx.newPage()
+  watch(desk)
+  await staffLogin(desk, 'owner1')
+  await desk.goto(BASE + '/merchant/messages')
+  await desk.click(tid('chat-f-need'))
+  const row = desk.locator(tid('chat-row'), { hasText: local.slice(-4) })
+  await row.waitFor(WAIT)
+  expect(await row.locator(tid('chat-row-assist')).getAttribute('data-status') === 'pending', 'the list says a request is waiting')
+  await row.click()
+  const card = desk.locator(tid('assist-card'))
+  await card.waitFor()
+  await desk.waitForSelector(`${tid('assist-card')} ${tid('assist-title')}`)
+  await desk.waitForSelector(tid('assist-src'), WAIT)
+  await desk.waitForSelector(`${tid('chat-msg')}[data-bot]`)
+  await desk.locator(tid('assist-src')).first().click()
+  await desk.waitForSelector('.cp-msg.lit')
+  step('the desk lists the request first and opens its card; "their words" marks the customer\'s message')
+
+  await desk.waitForSelector(tid('assist-fill'), WAIT)
+  await desk.click(tid('assist-fill'))
+  expect((await desk.inputValue(tid('chat-input'))).length > 0, 'the suggested answer fills the box')
+  await desk.screenshot({ path: `${SHOTS}/assistant-desk.png` })
+  await desk.click(tid('assist-take'))
+  await desk.waitForSelector(`${tid('assist-card')}[data-status=handling]`)
+  await desk.press(tid('chat-input'), 'Enter')
+  await desk.waitForSelector(tid('chat-took-over'))
+  await page.waitForSelector(`${tid('chat-msg')}[data-mine=false]:not([data-bot])`, WAIT)
+  await page.waitForSelector(tid('assist-bar'), { state: 'detached', ...WAIT })
+  await desk.click(tid('assist-good'))
+  await desk.click(tid('assist-done'))
+  await desk.waitForSelector(tid('assist-history'))
+  step('the staff take it over, send the suggested answer, rate the summary and close it; the customer\'s line goes away')
+
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts })
+  const phone = await phoneCtx.newPage()
+  watch(phone)
+  await staffLogin(phone, 'owner1')
+  await phone.goto(BASE + '/merchant/messages?c=' + new URL(desk.url()).searchParams.get('c'))
+  await phone.waitForSelector(`${tid('chat-msg')}[data-bot]`, WAIT)
+  await phone.screenshot({ path: `${SHOTS}/assistant-desk-phone.png` })
+  await phone.close()
+
+  // ---- the store's settings, and a try ----
+  await desk.goto(BASE + '/merchant/assistant')
+  await desk.waitForSelector(tid('as-enabled'))
+  await desk.fill(tid('as-try-input'), '你们几点营业？')
+  await desk.click(tid('as-try-send'))
+  await desk.waitForSelector(`${tid('as-try-line')}[data-from=assistant]`, WAIT)
+  await desk.screenshot({ path: `${SHOTS}/assistant-settings.png`, fullPage: true })
+  step('the store\'s settings page shows the switches and answers a try')
+
+  // ---- the platform: quality, and the token usage page's link back ----
+  await admin.click(tid('aa-tab-quality'))
+  await admin.waitForSelector(tid('aa-stats'))
+  await admin.screenshot({ path: `${SHOTS}/assistant-admin-quality.png` })
+  await admin.goto(BASE + '/admin/ai-usage?feature=chat_assistant&range=today')
+  // the newest row is the settings page's try, which has no conversation; take one that belongs to a case
+  const call = admin.locator(`${tid('ai-call-list')} tbody tr`, { hasText: 'case ' }).first()
+  await call.waitFor()
+  await call.click()
+  await admin.click(tid('ai-ref-link'))
+  await admin.waitForURL(u => u.pathname === '/admin/chats')
+  await admin.waitForSelector('.ax-msg.lit')
+  await admin.waitForSelector(`${tid('ax-msg')}[data-bot]`)
+  step('the platform sees the quality numbers, and a token usage row leads to the customer\'s message in the conversation')
+} finally {
+  await restore()
+}
+
+expect(!errors.length, 'browser errors:\n' + errors.join('\n'))
+await browser.close()
+console.log('assistant: all passed')
+
+})().catch(e => { console.error(e); process.exit(1) })

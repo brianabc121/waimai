@@ -7,6 +7,9 @@ import { extend, money, t } from '../../i18n'
 import { session } from '../../session'
 import { adminSupport, adminSupportChat, adminSupportRead, adminSupportResolve, connect, day, describeChat, listen, type SupportDetail, type SupportRow } from '../../chat'
 import ChatPane from '../chat/ChatPane.vue'
+import AssistCard from '../chat/AssistCard.vue'
+import { adminSupportAssistAct, assistTag, type AssistDo } from '../../assist'
+import { supportIntent, supportThreadRef } from './assistAdmin'
 import Pager from './Pager.vue'
 import { fmtDate, fmtDateTime } from './util'
 import { monitor } from './monitor'
@@ -27,13 +30,14 @@ extend({
   'as.count': ['共 {n} 条消息', '{n} messages'], 'as.orders': ['最近订单', 'Recent orders'], 'as.since': ['注册于 {d}', 'Joined {d}'],
   'as.muted': ['已被禁止给商家发消息', 'Cannot message stores (muted)'], 'as.store_off': ['这家店的聊天已关闭', 'This store\'s chat is closed'],
   'as.merchant': ['商户：{n}', 'Merchant: {n}'], 'as.to_merchant': ['查看商户 ›', 'Open merchant ›'], 'as.to_store': ['打开店铺页 ›', 'Open store page ›'],
+  'as.need': ['待处理需求', 'Requests'], 'as.bot': ['助手接待中', 'With assistant'],
   'as.off': ['聊天服务没有开通，暂时不能回复（见部署教程第 19 节）', 'Chat is not set up, so answers cannot be sent (see the deployment guide, section 19)'],
 })
 
 const SIZE = 30
 const route = useRoute(), router = useRouter()
-const ask = reactive({ q: '', who: '', unread: false, open: false, page: 1 })
-const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number } | null>(null), enabled = ref(true)
+const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, page: 1 })
+const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } | null>(null), enabled = ref(true)
 const error = ref(''), loaded = ref<SupportDetail | null>(null)
 const party = computed(() => /^[cb]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
 // What is on screen is the conversation picked in the list, or nothing: a
@@ -53,7 +57,34 @@ async function load() {
 }
 let typing = 0
 watch(() => ask.q, () => { clearTimeout(typing); typing = window.setTimeout(() => { ask.page = 1; void load() }, 300) })
-watch(() => [ask.who, ask.unread, ask.open], () => { ask.page = 1; void load() })
+watch(() => [ask.who, ask.unread, ask.open, ask.need, ask.bot], () => { ask.page = 1; void load() })
+
+// ---- the support assistant's requests (docs/MESSAGE_ASSISTANT_DESIGN.md §8.2) ----
+const pane = ref<InstanceType<typeof ChatPane> | null>(null), drafting = ref(false)
+const actCase = (id: number, d: AssistDo, rating = '') => adminSupportAssistAct(detail.value!.party, id, d, rating)
+const talking = computed(() => detail.value?.cases?.[0]?.status === 'active' || detail.value?.cases?.[0]?.status === 'confirming')
+async function showSource(id: string) { if (!(await pane.value?.highlight(id))) error.value = t('ast.no_src') }
+// the token usage page links a call here by the conversation and the message (§9.3)
+async function fromUsage() {
+  const thread = Number(route.query.thread), msg = Number(route.query.msg) || 0
+  if (!thread) return
+  try {
+    const r = await supportThreadRef(thread, msg)
+    await router.replace({ query: { party: r.party } })
+    if (r.client_msg_id) wantMsg = r.client_msg_id
+  } catch (e) { error.value = (e as Error).message }
+}
+let wantMsg = ''
+async function paneReady() {
+  if (!wantMsg) return
+  const id = wantMsg
+  wantMsg = ''
+  // the conversation is still being read: try again a few times
+  for (let n = 0; n < 6; n++) {
+    await new Promise(r => window.setTimeout(r, 700))
+    if (await pane.value?.highlight(id)) return
+  }
+}
 
 async function open(p: string) {
   const mine = turn.next()
@@ -89,6 +120,7 @@ async function resolve() {
 
 let stop = () => {}, timer = 0
 onMounted(async () => {
+  void fromUsage()
   void load()
   // a message from anyone moves their conversation up
   stop = listen(() => void load())
@@ -108,9 +140,11 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
     <aside class="asp-list">
       <div class="asp-search"><input v-model="ask.q" type="search" :placeholder="t('as.search')" data-testid="as-search" /></div>
       <div class="asp-filters">
-        <button :class="{ on: !ask.unread && !ask.open }" @click="ask.unread = ask.open = false">{{ t('as.all') }}<template v-if="list"> {{ list.total }}</template></button>
+        <button :class="{ on: !ask.unread && !ask.open && !ask.need && !ask.bot }" @click="ask.unread = ask.open = ask.need = ask.bot = false">{{ t('as.all') }}<template v-if="list"> {{ list.total }}</template></button>
         <button :class="{ on: ask.unread }" data-testid="as-unread" @click="ask.unread = !ask.unread">{{ t('as.unread') }}<template v-if="list?.unread"> {{ list.unread }}</template></button>
         <button :class="{ on: ask.open }" data-testid="as-open" @click="ask.open = !ask.open">{{ t('as.open') }}<template v-if="list?.open"> {{ list.open }}</template></button>
+        <button :class="{ on: ask.need }" data-testid="as-need" @click="ask.need = !ask.need">{{ t('as.need') }}<template v-if="list?.needs"> {{ list.needs }}</template></button>
+        <button :class="{ on: ask.bot }" data-testid="as-bot" @click="ask.bot = !ask.bot">{{ t('as.bot') }}</button>
         <select v-model="ask.who" data-testid="as-who">
           <option value="">{{ t('as.customers') }} + {{ t('as.stores') }}</option>
           <option value="customer">{{ t('as.customers') }}</option>
@@ -132,6 +166,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
             <span v-if="r.kind === 'customer' && r.store_name && r.store_name !== r.brand_name" class="small muted">{{ r.store_name }}</span>
             <span v-if="r.merchant" class="small muted">{{ r.merchant }}</span>
             <span v-if="r.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
+            <i v-if="assistTag(r.assist, supportIntent)" class="ast-tag" :class="assistTag(r.assist, supportIntent)!.cls" data-testid="as-row-assist">{{ assistTag(r.assist, supportIntent)!.text }}</i>
           </span>
         </span>
       </button>
@@ -150,10 +185,12 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
           <span v-if="detail.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
-        <ChatPane :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at"
+        <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order
+          @fill="text => pane?.put(text)" @highlight="showSource" @changed="activity" />
+        <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at"
           :blocked="blocked" desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
-          :brands="detail.brands" :brand-note="t('as.about_brand')"
-          @seen="seen" @activity="activity" />
+          :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
+          @seen="seen" @activity="activity" @drafting="v => drafting = v" @vue:mounted="paneReady" />
       </template>
     </section>
 

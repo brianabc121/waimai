@@ -76,6 +76,14 @@ var settingDefs = []settingDef{
 	{"LIVEKIT_URL", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitURL }},
 	{"LIVEKIT_API_KEY", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitAPIKey }},
 	{"LIVEKIT_API_SECRET", "rider_call", true, func(c *config.Config) *string { return &c.LiveKitAPISecret }},
+	// the message assistant: set on its own page, /admin/assistant
+	{"ASSISTANT_ON", "assistant", false, func(c *config.Config) *string { return &c.AssistantOn }},
+	{"SUPPORT_ASSISTANT_ON", "assistant", false, func(c *config.Config) *string { return &c.SupportAssistantOn }},
+	{"ASSISTANT_MODEL", "assistant", false, func(c *config.Config) *string { return &c.AssistantModel }},
+	{"ASSISTANT_DAILY_CASES", "assistant", false, func(c *config.Config) *string { return &c.AssistantDailyCases }},
+	{"ASSISTANT_DAILY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantDailyTokens }},
+	{"ASSISTANT_MONTHLY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMonthlyTokens }},
+	{"ASSISTANT_MAX_TURNS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMaxTurns }},
 }
 
 func settingDefByKey(key string) *settingDef {
@@ -618,6 +626,18 @@ func checkSetting(key, v string) error {
 	case "RIDER_CHAT_HOURS":
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
 			return ErrValidation("RIDER_CHAT_HOURS must be a number of hours from 1 to 72")
+		}
+	case "ASSISTANT_ON", "SUPPORT_ASSISTANT_ON":
+		if v != "true" && v != "false" {
+			return ErrValidation(key + " must be true or false")
+		}
+	case "ASSISTANT_MODEL":
+		if v != "stub" && !validModelName(v) {
+			return ErrValidation("ASSISTANT_MODEL must be a model's name (such as claude-opus-5-5)")
+		}
+	case "ASSISTANT_DAILY_CASES", "ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS":
+		if err := checkAssistLimit(key, v); err != nil {
+			return err
 		}
 	case "VAPID_SUBJECT":
 		if !strings.HasPrefix(v, "mailto:") && !strings.HasPrefix(v, "https://") {

@@ -200,6 +200,8 @@ type ChatThread struct {
 	BrandID    int64  `json:"brand_id"`
 	BrandName  string `json:"brand_name,omitempty"`
 	BrandColor string `json:"brand_color,omitempty"`
+	// Assist is the message assistant's latest inquiry here (assist_desk.go)
+	Assist *ThreadAssist `json:"assist,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -282,6 +284,9 @@ type ChatFilter struct {
 	// Brands narrows a store's list to conversations last written to these
 	// brands; nil is all of them.
 	Brands []int64
+	// Need: a need the message assistant gathered waits; Bot: the assistant
+	// is asking (docs/MESSAGE_ASSISTANT_DESIGN.md §7.1)
+	Need, Bot bool
 	Page
 }
 
@@ -309,6 +314,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	if f.Active {
 		where += ` AND ao.id IS NOT NULL`
 	}
+	where += assistListFilter("store", f.Need, f.Bot)
 	if f.Brands != nil {
 		args = append(args, f.Brands)
 		where += fmt.Sprintf(` AND tb.id = ANY($%d::bigint[])`, len(args))
@@ -319,7 +325,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 			WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d))`, customerName, len(args), len(args), len(args))
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+storeThreadCols+` FROM chat_threads t JOIN customers c ON c.id=t.customer_id `+threadBrand+` `+activeOrder+`
-		WHERE `+where+` ORDER BY (ao.id IS NOT NULL) DESC, t.last_at DESC LIMIT 300`, args...)
+		WHERE `+where+` ORDER BY `+assistFirstOrder("store")+`, (ao.id IS NOT NULL) DESC, t.last_at DESC LIMIT 300`, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -335,14 +341,28 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
+	ids := make([]int64, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+	}
+	as, err := a.threadAssists(ctx, "store", ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		out[i].Assist = as[out[i].ID]
+	}
 	unread, err := a.StoreUnread(ctx, branchID)
 	return out, unread, err
 }
 
-// StoreUnread is the number on the store's "messages" entry.
+// StoreUnread is the number on the store's "messages" entry: unread messages
+// and the needs the message assistant gathered that nobody took yet (§7.1).
+// What the assistant is still asking about does not count.
 func (a *App) StoreUnread(ctx context.Context, branchID int64) (int, error) {
 	var n int
-	err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(store_unread),0) FROM chat_threads WHERE branch_id=$1`, branchID).Scan(&n)
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT COALESCE(sum(store_unread),0) FROM chat_threads WHERE branch_id=$1)
+		+ (SELECT count(*) FROM assist_cases WHERE kind='store' AND branch_id=$1 AND status='pending')`, branchID).Scan(&n)
 	return n, err
 }
 
@@ -410,6 +430,8 @@ type CustomerChat struct {
 	BrandID int64 `json:"brand_id"`
 	// the customer's orders here: what an order card shows, and what can be sent as one
 	Orders []ChatOrder `json:"orders"`
+	// Assist: whether the message assistant answers here, and its inquiry
+	Assist *AssistState `json:"assist"`
 }
 
 func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (*CustomerChat, error) {
@@ -444,6 +466,9 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet FROM chat_threads WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
 		Scan(&out.ThreadID, &out.PeerReadAt, &out.Quiet)
 	if err != nil && !isNoRows(err) {
+		return nil, err
+	}
+	if out.Assist, err = a.assistStateOf(ctx, "store", out.ThreadID, b.ID); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -553,6 +578,14 @@ type chatMsg struct {
 	orderID    int64
 	auto       bool  // the store's own answer while closed, sent by this system
 	brandID    int64 // the brand a customer wrote to, from the brand's page; 0: not said
+	// claimsBot: the ex says the message assistant wrote it (assist.go); bot
+	// is set once the signature is checked, with the inquiry it belongs to
+	claimsBot bool
+	bot       bool
+	botCase   int64
+	// act is what a customer's button under an assistant's message meant:
+	// confirm, amend or staff ("talk to staff")
+	act string
 }
 
 // read works out who is writing to whom and what. Only a customer and a store
@@ -576,15 +609,34 @@ func (h *ChatHook) read() (*chatMsg, error) {
 		return nil, err
 	}
 	var ex struct {
-		UID   int64 `json:"uid"`
-		Auto  bool  `json:"auto"`
-		Brand int64 `json:"brand"`
+		UID   int64  `json:"uid"`
+		Auto  bool   `json:"auto"`
+		Brand int64  `json:"brand"`
+		Bot   bool   `json:"bot"`
+		Act   string `json:"ast"`
 	}
 	_ = json.Unmarshal([]byte(h.Ex), &ex)
+	m.claimsBot = ex.Bot
 	if m.sender == "store" {
 		m.staffID, m.auto = ex.UID, ex.Auto && ex.UID == 0 && m.kind == "text"
-	} else if ex.Brand > 0 {
-		m.brandID = ex.Brand
+	} else {
+		if ex.Brand > 0 {
+			m.brandID = ex.Brand
+		}
+		m.act = assistAct(ex.Act)
+	}
+	return m, nil
+}
+
+// readChat is read, with the assistant's signature checked.
+func (a *App) readChat(h *ChatHook) (*chatMsg, error) {
+	m, err := h.read()
+	if err != nil {
+		return nil, err
+	}
+	if m.claimsBot {
+		m.bot, m.botCase = a.assistBotEx(h.Ex)
+		m.bot = m.bot && m.sender == "store" && m.kind == "text"
 	}
 	return m, nil
 }
@@ -632,9 +684,13 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 	if h.support() {
 		return a.supportBeforeSend(ctx, h)
 	}
-	m, err := h.read()
+	m, err := a.readChat(&h)
 	if err != nil {
 		return err
+	}
+	if m.claimsBot && !m.bot {
+		// only this system's assistant writes as the assistant
+		return Err(http.StatusForbidden, "FORBIDDEN", "not the assistant")
 	}
 	var enabled, deleted, muted, exists, blocked bool
 	err = a.DB.QueryRow(ctx, `SELECT b.chat_enabled, b.deleted_at IS NOT NULL, c.chat_muted_at IS NOT NULL,
@@ -649,6 +705,9 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 	}
 	if !enabled || deleted {
 		return errChatClosed
+	}
+	if m.bot {
+		return nil // the assistant answers in a conversation the customer started
 	}
 	if m.sender == "customer" {
 		if muted {
@@ -745,9 +804,9 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 	if h.support() {
 		return a.supportAfterSend(ctx, h)
 	}
-	m, err := h.read()
-	if err != nil {
-		return nil // nothing this system keeps
+	m, err := a.readChat(&h)
+	if err != nil || m.bot {
+		return nil // nothing this system keeps; the assistant stored its own already
 	}
 	if h.ServerMsgID == "" {
 		return ErrValidation("serverMsgID is required")
@@ -757,6 +816,7 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		at = time.UnixMilli(h.SendTime)
 	}
 	var fresh bool // false: a callback that was repeated
+	var gate assistGate
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// the brand: what the customer's page said, or the brand of the order
 		// sent as a card; else the conversation's own
@@ -782,10 +842,16 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		if m.orderID != 0 {
 			order = &m.orderID
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)))
-			ON CONFLICT (im_msg_id) DO NOTHING`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand)
-		if err != nil || tag.RowsAffected() == 0 {
+		var msgID int64
+		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11)
+			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
+			h.ClientMsgID, m.act).Scan(&msgID)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 		if brand != 0 {
@@ -795,11 +861,19 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 			}
 		}
 		fresh = true
+		// the message assistant may take the customer's message (assist.go)
+		if gate, err = a.assistStoreMessage(ctx, tx, m, threadID, msgID, at); err != nil {
+			return err
+		}
 		// The sender has, by writing, read what came before. The other side
 		// may have the conversation open and have read this message before
 		// this callback arrived: then it does not count as unread.
 		unread := `store_unread = store_unread + CASE WHEN store_read_at >= $5 THEN 0 ELSE 1 END,
 			customer_unread = 0, customer_read_at = GREATEST(customer_read_at, $5)`
+		if gate.Quiet {
+			// the assistant is on it: the desk is told once the need is clear (§7.2)
+			unread = `customer_unread = 0, customer_read_at = GREATEST(customer_read_at, $5)`
+		}
 		if m.sender == "store" {
 			unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END,
 				store_unread = 0, store_read_at = GREATEST(store_read_at, $5)`
@@ -812,14 +886,14 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		// the other side's first unread message: remind them in a while if it
 		// is still unread then (chat_alerts.go)
-		if first := (m.sender == "customer" && storeUnread == 1) || (m.sender == "store" && customerUnread == 1); first && !m.auto {
+		if first := (m.sender == "customer" && storeUnread == 1 && !gate.Quiet) || (m.sender == "store" && customerUnread == 1); first && !m.auto {
 			if err := chatAlerts(ctx, tx, threadID, m.sender); err != nil {
 				return err
 			}
 		}
 		return notify(ctx, tx, Event{BranchID: m.branchID})
 	})
-	if err == nil && fresh && m.sender == "customer" {
+	if err == nil && fresh && m.sender == "customer" && !gate.Took {
 		a.chatAutoReply(ctx, m.branchID, m.customerID)
 	}
 	return err
@@ -924,6 +998,9 @@ type ChatLine struct {
 	SentAt  time.Time `json:"sent_at"`
 	// Brand is the brand a customer's message was written to.
 	Brand string `json:"brand,omitempty"`
+	// Bot: the message assistant wrote it; Case is the inquiry it belongs to
+	Bot  bool  `json:"bot,omitempty"`
+	Case int64 `json:"case,omitempty"`
 }
 
 type AdminChat struct {
@@ -932,6 +1009,8 @@ type AdminChat struct {
 	Messages  []ChatLine   `json:"messages"`
 	Orders    []ChatOrder  `json:"orders"`
 	Reports   []ChatReport `json:"report_list"`
+	// the message assistant's inquiries here, with what was handed on
+	Cases []AssistCaseView `json:"cases"`
 }
 
 // adminChatPage is how many messages the platform's page loads at a time.
@@ -955,7 +1034,8 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 		before = 1 << 62
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
-			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END
+			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
+			m.bot, COALESCE(m.assist_case_id, 0)
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
 		WHERE m.thread_id=$1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`, id, before, adminChatPage)
@@ -965,7 +1045,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand); err != nil {
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case); err != nil {
 			return nil, err
 		}
 		if l.Kind == "image" {
@@ -983,6 +1063,9 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 		return nil, err
 	}
 	if out.Reports, err = chatReports(ctx, a.DB, id); err != nil {
+		return nil, err
+	}
+	if out.Cases, err = a.assistViews(ctx, `c.kind='store' AND c.thread_id=$1 ORDER BY c.id DESC LIMIT 20`, id); err != nil {
 		return nil, err
 	}
 	if before == 1<<62 { // opening it, not paging further back

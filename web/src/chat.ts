@@ -9,6 +9,7 @@ import { sendFile } from './directUpload'
 import { shrink } from './photo'
 import { extend, t } from './i18n'
 import type { BrandRef } from './types'
+import type { AssistCase } from './assist'
 
 export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number }
 export interface OrderTag { id: number; public_no: string; status: string }
@@ -17,20 +18,29 @@ export interface ChatThread {
   peer: string; last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'system'; last_at: string
   unread: number; count: number; peer_read_at: string | null; order: OrderTag | null
   brand_id?: number; brand_name?: string; brand_color?: string
+  assist?: ThreadAssist
 }
 export interface ChatOrder { id: number; public_no: string; status: string; service_type: string; total: number; currency: string; created_at: string; open: boolean; token?: string; store_name?: string
   brand_id?: number; brand_name?: string; brand_color?: string }
 export interface CustomerChat {
   branch_id: number; slug: string; store_name: string; store_name_en: string; phone: string; open_now: boolean; open_time: string
   peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_at: string | null; orders: ChatOrder[]; quiet: boolean
-  brand_id?: number
+  brand_id?: number; assist?: AssistState
 }
+// AssistState is the message assistant in one conversation, as the customer
+// sees it (docs/MESSAGE_ASSISTANT_DESIGN.md §6): on, and the inquiry in progress.
+export interface AssistState { on: boolean; state: '' | 'active' | 'confirming' | 'pending'; name: string; case?: number }
+// ThreadAssist is the latest inquiry of a conversation, as the lists show it.
+export interface ThreadAssist { case: number; status: string; intent: string; urgent: boolean; title?: string; taken_by?: string }
 export interface StoreChat extends ChatThread { phone_masked: string; orders: ChatOrder[]; order_count: number; blocked: boolean }
 
 // ChatEx travels with a message: the store's side says which member of staff
 // is writing; the customer's side which brand's page they wrote from; a store
 // writing to platform support which of its brands it writes about.
-export interface ChatEx { uid?: number; name?: string; brand?: number }
+// ast is what a customer's tap on a button under the assistant's message meant.
+export interface ChatEx { uid?: number; name?: string; brand?: number; ast?: string }
+// A button under the assistant's message: tapping it sends t.
+export interface AssistChoice { t: string; a?: string }
 
 // One message as the pages show it.
 export interface ChatMsg {
@@ -40,6 +50,9 @@ export interface ChatMsg {
   orderId?: number
   auto?: boolean   // the answer a closed store gives by itself
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
+  // the message assistant wrote it: its name, the buttons under it, whether
+  // the customer is asked to pick an order, and the inquiry's state after it
+  bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
 }
 export interface QuickReply { id: number; body: string }
@@ -51,8 +64,9 @@ export const customerChats = () => get<{ chats: ChatThread[]; support: ChatThrea
 export const customerChat = (slug: string) => get<CustomerChat>(`/customer/chats/${slug}`)
 export const customerChatRead = (slug: string) => post(`/customer/chats/${slug}/read`)
 export const customerUnread = () => get<{ chats: number; support: number; notices: number; total: number }>('/customer/unread')
-export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number } = {}) =>
-  get<{ chats: ChatThread[]; unread: number; support_unread: number; enabled: boolean }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}`)
+export interface AssistNeeds { pending: number; urgent: number; latest: number; intent: string }
+export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean } = {}) =>
+  get<{ chats: ChatThread[]; unread: number; support_unread: number; enabled: boolean; needs?: AssistNeeds }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}`)
 export const storeChat = (bid: number, customerId: number) => get<StoreChat>(`/merchant/branches/${bid}/chats/${customerId}`)
 export const chatSetup = (bid: number) => get<ChatSetup>(`/merchant/branches/${bid}/chat-setup`)
 export const addQuickReply = (bid: number, body: string) => post<QuickReply>(`/merchant/branches/${bid}/chat-quick-replies`, { body })
@@ -65,21 +79,22 @@ export const storeChatBlock = (bid: number, customerId: number, blocked: boolean
 export const storeChatRead = (bid: number, customerId: number) => post(`/merchant/branches/${bid}/chats/${customerId}/read`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
-export interface SupportChat { enabled: boolean; peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[] }
+export interface SupportChat { enabled: boolean; peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState }
 export interface SupportRow {
   id: number; party: string; kind: 'customer' | 'store'; customer_id?: number; branch_id?: number; name: string; phone: string; phone_tail: string; merchant?: string
   last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'platform'; last_at: string; unread: number; count: number
   peer_read_at: string | null; resolved_at: string | null; resolved_by?: string
   brand_id?: number; brand_name?: string; brand_color?: string; store_name?: string // the brand the latest message was about
+  assist?: ThreadAssist
 }
 export interface SupportDetail extends SupportRow { started_at: string | null; orders: ChatOrder[]; slug?: string; merchant_id?: number; muted: boolean; since: string; chat_enabled: boolean
-  brands: BrandRef[] }
+  brands: BrandRef[]; cases?: AssistCase[] }
 export const customerSupport = () => get<SupportChat>('/customer/support')
 export const customerSupportRead = () => post('/customer/support/read')
 export const storeSupport = (bid: number) => get<SupportChat>(`/merchant/branches/${bid}/support`)
 export const storeSupportRead = (bid: number) => post(`/merchant/branches/${bid}/support/read`)
-export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; page?: number; page_size?: number }) =>
-  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number }; enabled: boolean }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
+export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; need?: boolean; bot?: boolean; page?: number; page_size?: number }) =>
+  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number }; enabled: boolean }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
 export const adminSupportUnread = () => get<{ unread: number }>('/admin/support/unread')
 export const adminSupportChat = (party: string) => get<SupportDetail>(`/admin/support/${party}`)
 export const adminSupportRead = (party: string) => post(`/admin/support/${party}/read`)
@@ -110,11 +125,17 @@ function absolute(u: string, ws: boolean): string {
 
 // toMsg turns the SDK's message into ours. What is not a text shows as a placeholder.
 function toMsg(m: any, self: string): ChatMsg {
-  let staff = '', auto = false, brand = 0
-  try { const ex = JSON.parse(m.ex || '{}'); staff = ex.name ?? ''; auto = !!ex.auto; brand = Number(ex.brand) || 0 } catch { /* no extra */ }
+  let staff = '', auto = false, brand = 0, ex: any = {}
+  try { ex = JSON.parse(m.ex || '{}') || {}; staff = ex.name ?? ''; auto = !!ex.auto; brand = Number(ex.brand) || 0 } catch { /* no extra */ }
   const out: ChatMsg = {
     id: m.clientMsgID, mine: m.sendID === self, kind: 'other', text: '',
     at: m.sendTime || m.createTime || Date.now(), state: m.status === 3 ? 'failed' : 'sent', staff, auto, brand: brand || undefined,
+  }
+  // the assistant's messages are signed by the server, which refuses a
+  // forged one; its name is the assistant's, not a member of staff's
+  if (ex.bot === true && m.contentType === 101) {
+    Object.assign(out, { bot: true, staff: '', botName: String(ex.name ?? ''), botState: String(ex.state ?? ''), botCase: Number(ex.case) || 0, picker: !!ex.picker,
+      choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [] })
   }
   if (m.contentType === 101) { out.kind = 'text'; out.text = m.textElem?.content ?? '' }
   else if (m.contentType === 110) {

@@ -9,12 +9,14 @@ import { connect, describeChat, storeSupport, storeSupportRead, type ChatOrder, 
 import '../officeStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import ChatPane from './chat/ChatPane.vue'
+import AssistBar from './chat/AssistBar.vue'
 import BrandSeg from './brands/BrandSeg.vue'
 
 const router = useRouter()
 const bid = session.branchId!
 const info = ref<SupportChat | null>(null)
 const error = ref(''), readOnly = ref(false)
+const pane = ref<InstanceType<typeof ChatPane> | null>(null)
 const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_name || session.user!.username }))
 // a store with several brands says which brand it writes about; 0 is the whole store
 const { pick: brandPick } = useBrandPick('support', brandsHere, true)
@@ -53,9 +55,11 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
       <BrandSeg v-model="brandPick" :brands="brandsHere()" all :all-label="t('sp.whole_store')" />
     </div>
     <div v-if="error" class="banner bad" style="margin:12px" data-testid="support-error">{{ error }}</div>
-    <ChatPane v-if="info" :peer="info.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk
+    <AssistBar v-if="info" :state="info.assist" support :blocked="!!blocked" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
+    <div v-if="info?.assist?.on" class="spd-ai" data-testid="chat-privacy">{{ t('ast.privacy') }}</div>
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk
       :upload-path="`/merchant/branches/${bid}/support/images`" :orders="info.orders" :empty-text="t('sp.store_start')"
-      :brand="brandPick || undefined" :brands="brandsHere()"
+      :brand="brandPick || undefined" :brands="brandsHere()" :bot-owner="t('sp.title')"
       @seen="seen" @activity="load" @order="openOrder" />
   </div>
   <aside class="spd-side">
@@ -75,6 +79,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
 .spd-page { grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--shell-top, 0px)); }
 .spd-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; min-height: 0; }
 .spd { display: flex; flex-direction: column; min-height: 0; background: #f3ece1; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.spd-ai { flex: none; font-size: 12px; color: #8a7a6c; text-align: center; padding: 4px 12px; background: #f7f1e8; }
 .spd-head { flex: none; display: flex; gap: 12px; align-items: center; background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; }
 .spd-head .grow { display: grid; gap: 2px; min-width: 0; }
 .spd-brands { flex: none; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--card); border-bottom: 1px solid var(--line); padding: 8px 16px; }

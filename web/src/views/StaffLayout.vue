@@ -20,6 +20,7 @@ import ApprovePinDialog from './ApprovePinDialog.vue'
 import { pagePerms } from '../perms'
 import { useShell } from '../shell'
 import { storeChats } from '../chat'
+import { intentName } from '../assist'
 import '../brands'
 import '../stored'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
@@ -43,7 +44,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
-  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/rider-chats', '/merchant/support'],
+  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos'],
 }
@@ -82,11 +83,34 @@ function tone() {
     o.start(); o.stop(ctx.currentTime + 0.4)
   } catch { /* no sound on this device */ }
 }
+// A request the message assistant wrote up rings its own two notes and says
+// what kind it is, red when urgent (docs/MESSAGE_ASSISTANT_DESIGN.md §7.2).
+const need = ref<{ kind: string; urgent: boolean } | null>(null)
+let needKnown = -1
+function needTone() {
+  if (localStorage.getItem('order-sound') === 'off') return
+  try {
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    for (const [f, at] of [[880, 0], [1175, 0.18]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.frequency.value = f; o.connect(g); g.connect(ctx.destination)
+      g.gain.setValueAtTime(0.18, ctx.currentTime + at); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.3)
+      o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.32)
+    }
+  } catch { /* no sound on this device */ }
+}
 async function countChats() {
   if (!can('chat.reply') || !session.branchId || document.visibilityState !== 'visible') return
-  const r = await storeChats(session.branchId, { unread: true }).catch(() => ({ unread: chatUnread.value, support_unread: supportUnread.value }))
+  const r = await storeChats(session.branchId, { unread: true }).catch(() => ({ unread: chatUnread.value, support_unread: supportUnread.value, needs: undefined }))
+  const nd = r.needs
+  if (nd && needKnown >= 0 && nd.latest > needKnown && nd.pending > 0) {
+    need.value = { kind: intentName(nd.intent || 'other'), urgent: nd.urgent > 0 }
+    chatNew.value = false
+    needTone()
+  }
+  if (nd) { needKnown = nd.latest; if (!nd.pending) need.value = null }
   const n = r.unread
-  if (chatKnown >= 0 && n > chatKnown && route.path !== '/merchant/messages') { chatNew.value = true; tone() }
+  if (chatKnown >= 0 && n > chatKnown && route.path !== '/merchant/messages' && !need.value) { chatNew.value = true; tone() }
   if (!n) chatNew.value = false
   chatKnown = chatUnread.value = n
   if (supportKnown >= 0 && r.support_unread > supportKnown && route.path !== '/merchant/support') tone()
@@ -171,6 +195,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/messages')" to="/merchant/messages" class="navsub" data-testid="nav-messages" @click="countChats">{{ t('msg.customer') }}<span v-if="chatUnread" class="navnum" data-testid="nav-chat-unread">{{ chatUnread > 99 ? '99+' : chatUnread }}</span></router-link>
             <router-link v-if="show('/merchant/rider-chats')" to="/merchant/rider-chats" class="navsub" data-testid="nav-rider-chats">{{ t('rcd.nav') }}</router-link>
             <router-link v-if="show('/merchant/support')" to="/merchant/support" class="navsub" data-testid="nav-support" @click="countChats">{{ t('msg.platform') }}<span v-if="supportUnread" class="navnum" data-testid="nav-support-unread">{{ supportUnread > 99 ? '99+' : supportUnread }}</span></router-link>
+            <router-link v-if="show('/merchant/assistant')" to="/merchant/assistant" class="navsub" data-testid="nav-assistant">{{ t('ast.nav') }}</router-link>
           </template>
         </template>
         <router-link v-if="show('/merchant/menu')" to="/merchant/menu">{{ t('menu_admin') }}</router-link>
@@ -226,6 +251,10 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
       </div>
     </nav>
     <main class="shell-main">
+      <div v-if="need" class="chat-toast" :class="{ urgent: need.urgent }" data-testid="assist-toast" :data-urgent="need.urgent || null">
+        <span>{{ t(need.urgent ? 'ast.toast_urgent' : 'ast.toast', { kind: need.kind }) }}</span>
+        <router-link :to="{ path: '/merchant/messages', query: { f: 'need' } }" @click="need = null">{{ t('ch.new_msg_go') }}</router-link>
+        <button :aria-label="t('close')" @click="need = null">×</button></div>
       <div v-if="chatNew" class="chat-toast" data-testid="chat-toast"><span>{{ t('ch.new_msg') }}</span>
         <router-link to="/merchant/messages" @click="chatNew = false">{{ t('ch.new_msg_go') }}</router-link>
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>

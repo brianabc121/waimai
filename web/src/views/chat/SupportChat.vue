@@ -8,11 +8,15 @@ import { customerSupport, customerSupportRead, type SupportChat } from '../../ch
 import { setupChatPush } from '../../webpush'
 import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
+import AssistBar from './AssistBar.vue'
 import './chatpage.css'
 
 const route = useRoute(), router = useRouter()
 const info = ref<SupportChat | null>(null), platform = ref<PlatformInfo | null>(null)
 const error = ref('')
+const pane = ref<InstanceType<typeof ChatPane> | null>(null)
+let soon = 0
+function again() { clearTimeout(soon); soon = window.setTimeout(() => void load(), 1500) }
 
 async function load() {
   try { info.value = await customerSupport() } catch (e) { error.value = (e as Error).message }
@@ -28,7 +32,7 @@ onMounted(async () => {
   // server's own receipt can be missed)
   timer = window.setInterval(() => { if (document.visibilityState === 'visible' && info.value) void load() }, 6000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
 async function seen() { await customerSupportRead().catch(() => null); void loadProfile() }
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/me/support') }
@@ -44,10 +48,12 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a></span>
     </header>
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
-    <ChatPane v-if="info" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')"
-      upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" @seen="seen" @order="o => o.token && router.push(`/o/${o.token}`)">
+    <AssistBar v-if="info" :state="info.assist" support :blocked="!info.enabled" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')"
+      upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>
+        <div v-if="info.assist?.on" class="ch-tip" data-testid="chat-privacy">{{ t('ast.privacy') }}</div>
       </template>
     </ChatPane>
   </div>

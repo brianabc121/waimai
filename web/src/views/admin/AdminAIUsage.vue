@@ -5,13 +5,13 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { blob, get } from '../../api'
-import { t } from '../../i18n'
+import { has, t } from '../../i18n'
 import Chart from './charts/Chart.vue'
 import type { ChartSeries } from './charts/Chart.vue'
 import Pager from './Pager.vue'
 import type { AdminBranch } from './types'
 import { fmtDateTime, ms, qs } from './util'
-import { FEATURES, featureName, label, refLink, refText, tokens, usd } from './aiUsage'
+import { FEATURES, featureName, label, refLink, refLinkText, refText, tokens, usd } from './aiUsage'
 import type { AICall, CallDetail, Group, Summary } from './aiUsage'
 
 const route = useRoute(), router = useRouter()
@@ -121,6 +121,8 @@ function clearAll() {
 const merchantName = (g: Group) => (g.key === 'platform' ? t('ai.platform') : g.name || '#' + g.id)
 const callFor = (c: AICall) => (c.merchant_id ? c.merchant_name || '#' + c.merchant_id : t('ai.platform'))
 const who = (c: AICall) => c.actor_name || label('ai.a.', c.actor_kind)
+// the message assistant's calls are grouped by conversation, not by task
+const isThread = (c: AICall) => c.ref_kind === 'chat_thread' || c.ref_kind === 'support_thread'
 
 // tokens per day over every day of the period, the empty ones too
 const days = computed(() => {
@@ -220,7 +222,7 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
         <option value="ok">{{ t('ai.ok') }}</option>
         <option value="failed">{{ t('ai.failed') }}</option>
       </select>
-      <span v-if="f.refId" class="tag info" data-testid="ai-task">{{ f.refKind === 'menu_import' ? t('ai.r.menu_import', { id: f.refId }) : `${f.refKind} #${f.refId}` }}
+      <span v-if="f.refId" class="tag info" data-testid="ai-task">{{ has('ai.r.' + f.refKind) ? t('ai.r.' + f.refKind, { id: f.refId }) : `${f.refKind} #${f.refId}` }}
         <button class="x" :aria-label="t('ai.reset')" @click="f.refId = 0; reload()">×</button></span>
       <button v-if="filtered" class="btn small" data-testid="ai-reset" @click="clearAll">{{ t('ai.reset') }}</button>
       <span class="grow"></span>
@@ -350,19 +352,19 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
           <div v-if="detailErr" class="banner bad">{{ detailErr }}</div>
           <dl class="kv">
             <dt>{{ t('ai.d.when') }}</dt><dd class="num">{{ fmtDateTime(open.call.started_at) }} → {{ fmtDateTime(open.call.created_at) }} · {{ ms(open.call.millis) }}</dd>
-            <dt>{{ t('ai.d.for') }}</dt><dd>{{ callFor(open.call) }}<template v-if="open.call.branch_name"> · {{ open.call.branch_name }}</template> · {{ who(open.call) }}（{{ label('ai.a.', open.call.actor_kind) }}）</dd>
+            <dt>{{ t('ai.d.for') }}</dt><dd>{{ callFor(open.call) }}<template v-if="open.call.branch_name"> · {{ open.call.branch_name }}</template> · {{ who(open.call) }}<template v-if="open.call.actor_name">（{{ label('ai.a.', open.call.actor_kind) }}）</template></dd>
             <dt>{{ t('ai.d.use') }}</dt><dd>{{ featureName(open.call.feature) }}<template v-if="refText(open.call)"> · {{ refText(open.call) }}</template>
               <template v-if="open.call.try"> · {{ t('ai.try', { n: open.call.try }) }}</template> · {{ t('ai.attempt', { n: open.call.attempt }) }}
               <div v-if="open.call.detail" class="small muted">{{ open.call.detail }}</div></dd>
             <dt>{{ t('ai.d.service') }}</dt><dd>{{ label('ai.s.', open.call.source) }}<template v-if="open.call.protocol"> · {{ t('ad.set.p_' + open.call.protocol) }}</template>
               <span v-if="open.call.endpoint" class="mono"> · {{ open.call.endpoint }}</span></dd>
-            <dt>{{ t('ai.d.model') }}</dt><dd class="mono">{{ open.call.model }}<template v-if="open.call.served_model"> → {{ open.call.served_model }}</template></dd>
+            <dt>{{ t('ai.d.model') }}</dt><dd class="mono">{{ open.call.model }}<template v-if="open.call.served_model && open.call.served_model !== open.call.model"> → {{ open.call.served_model }}</template></dd>
             <dt>{{ t('ai.d.tokens') }}</dt><dd class="num">
               {{ t('ai.c.input') }} {{ open.call.input_tokens.toLocaleString('en-US') }} · {{ t('ai.c.output') }} {{ open.call.output_tokens.toLocaleString('en-US') }}
               · {{ t('ai.d.cache_rw', { r: open.call.cache_read_tokens.toLocaleString('en-US'), w: open.call.cache_write_tokens.toLocaleString('en-US') }) }} · {{ usd(open.call.cost_usd) }}
               <div v-if="!open.call.usage_known" class="small muted">{{ t('ai.d.usage_unknown') }}</div></dd>
             <template v-if="open.call.response_id || open.call.request_id">
-              <dt>{{ t('ai.d.ids') }}</dt><dd class="mono small" data-testid="ai-ids">{{ open.call.response_id || '—' }} / {{ open.call.request_id || '—' }}<div class="muted">{{ t('ai.d.ids_hint') }}</div></dd>
+              <dt>{{ t('ai.d.ids') }}</dt><dd class="mono small" data-testid="ai-ids">{{ open.call.response_id || '—' }} / {{ open.call.request_id || '—' }}<div v-if="open.call.request_id" class="muted">{{ t('ai.d.ids_hint') }}</div></dd>
             </template>
             <template v-if="open.call.degraded">
               <dt>{{ t('ai.d.degraded') }}</dt><dd><span class="mono">{{ open.call.degraded }}</span><div class="small muted">{{ t('ai.d.degraded_hint') }}</div></dd>
@@ -393,11 +395,17 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
                 <span v-else-if="!img.has_content" class="small muted">{{ t('ai.d.gone') }}</span>
               </div>
             </div>
-            <router-link v-if="refLink(open.call)" :to="refLink(open.call)" class="small">{{ t('ai.d.open_items') }}</router-link>
+            <router-link v-if="refLink(open.call)" :to="refLink(open.call)" class="small" data-testid="ai-ref-link">{{ refLinkText(open.call) }}</router-link>
+          </template>
+          <!-- the message assistant: the conversation the call answered, at the customer's message -->
+          <template v-else-if="refLink(open.call)">
+            <h3>{{ t('ai.d.trace') }}</h3>
+            <div class="small" data-testid="ai-trace">{{ refText(open.call) }}<template v-if="open.call.detail"> · {{ open.call.detail }}</template></div>
+            <router-link :to="refLink(open.call)" class="small" data-testid="ai-ref-link">{{ refLinkText(open.call) }}</router-link>
           </template>
 
           <template v-if="open.related.length > 1">
-            <h3>{{ t('ai.d.related', { n: open.related.length }) }}</h3>
+            <h3>{{ t(isThread(open.call) ? 'ai.d.related_thread' : 'ai.d.related', { n: open.related.length }) }}</h3>
             <div v-if="open.related_totals" class="small" data-testid="ai-related-sum">{{ t('ai.d.related_sum', { t: open.related_totals.tokens.toLocaleString('en-US'), c: usd(open.related_totals.cost_usd) }) }}</div>
             <table class="data small" data-testid="ai-related">
               <tbody>
@@ -411,7 +419,7 @@ onUnmounted(() => { window.removeEventListener('keydown', onKey); close(false) }
               </tbody>
             </table>
           </template>
-          <button v-if="open.call.ref_kind && open.call.ref_id && f.refId !== open.call.ref_id" class="btn small" style="margin-top:10px" data-testid="ai-only-task" @click="onlyTask(open.call)">{{ t('ai.d.only_this') }}</button>
+          <button v-if="open.call.ref_kind && open.call.ref_id && f.refId !== open.call.ref_id" class="btn small" style="margin-top:10px" data-testid="ai-only-task" @click="onlyTask(open.call)">{{ t(isThread(open.call) ? 'ai.d.only_thread' : 'ai.d.only_this') }}</button>
         </div>
       </div>
     </div>
