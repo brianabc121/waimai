@@ -211,4 +211,7 @@ extend({
   'ad.set.g.site': ['店铺专属页面', 'Store pages'], 'ad.set.g.site_hint': ['每家店的专属网址是“店铺号.主域名”，例如 67891.abcfood.com。服务器要配通配 DNS 和 Caddy 自动证书，见部署教程。', 'Each store\'s own page is <store number>.<domain>, e.g. 67891.abcfood.com. The server needs a wildcard DNS record and Caddy on-demand certificates (see the deployment guide).'],
   'ad.set.k.STORE_SITE_DOMAIN': ['店铺网址的主域名', 'Domain of store pages'],
   'ad.set.site_on': ['已启用：{d}', 'On: {d}'],
+  'ad.set.g.rider_chat': ['顾客联系骑手', 'Customer and rider chat'], 'ad.set.g.rider_chat_hint': ['订单送达（或配送结束）后，顾客和骑手还能互相发消息多少小时；过了就只能看聊天记录。不填是 3 小时。', 'How many hours after a delivery ended the customer and the rider can still write to each other; after that they only read. Empty means 3 hours.'],
+  'ad.set.k.RIDER_CHAT_HOURS': ['送达后可联系的小时数（1 到 72）', 'Hours open after delivery (1 to 72)'],
+  'ad.set.rc_on': ['送达后 {h} 小时内可联系', 'Open for {h} hours after delivery'],
 })

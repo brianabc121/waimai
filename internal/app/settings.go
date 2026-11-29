@@ -56,6 +56,7 @@ var settingDefs = []settingDef{
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
 	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
+	{"RIDER_CHAT_HOURS", "rider_chat", false, func(c *config.Config) *string { return &c.RiderChatHours }},
 }
 
 func settingDefByKey(key string) *settingDef {
@@ -401,6 +402,8 @@ type SettingsView struct {
 		Site string `json:"site"`
 		// Vision is the model that reads pictures of price lists, "off" without one.
 		Vision string `json:"vision"`
+		// RiderChatHours is how long after a delivery customer and rider still write.
+		RiderChatHours int `json:"rider_chat_hours"`
 	} `json:"active"`
 	// WeakSecret: APP_SECRET is the development default, so the encryption
 	// protects nothing.
@@ -468,6 +471,7 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.AppPush = cfg.FCMServiceAccount != ""
 	out.Active.SMS = cfg.SMSProvider
 	out.Active.Site = strings.ToLower(cfg.StoreSiteDomain)
+	out.Active.RiderChatHours = riderChatHours(&cfg)
 	out.Active.Translate = "off"
 	if tr := newTranslator(cfg); tr != nil {
 		out.Active.Translate = tr.Name()
@@ -529,6 +533,10 @@ func checkSetting(key, v string) error {
 	case "STORE_SITE_DOMAIN":
 		if !validDomain(strings.ToLower(v)) {
 			return ErrValidation("STORE_SITE_DOMAIN must be a domain such as abcfood.com")
+		}
+	case "RIDER_CHAT_HOURS":
+		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
+			return ErrValidation("RIDER_CHAT_HOURS must be a number of hours from 1 to 72")
 		}
 	case "VAPID_SUBJECT":
 		if !strings.HasPrefix(v, "mailto:") && !strings.HasPrefix(v, "https://") {

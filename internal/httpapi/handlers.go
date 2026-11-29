@@ -244,6 +244,9 @@ func (s *Server) customerPage(c *gin.Context, o *app.Order, err error) {
 	if err == nil {
 		err = s.App.LocalizeOrderStore(c, o, reqLang(c))
 	}
+	if err == nil {
+		err = s.App.RiderChatBriefs(c, "customer", o)
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -1232,6 +1235,10 @@ func riderView(o *app.Order) *app.Order {
 func (s *Server) riderTasks(c *gin.Context) {
 	orders, err := s.App.RiderTasks(c, currentUser(c).ID)
 	if err != nil {
+		fail(c, err)
+		return
+	}
+	if err := s.App.RiderChatBriefs(c, "rider", orders...); err != nil {
 		fail(c, err)
 		return
 	}

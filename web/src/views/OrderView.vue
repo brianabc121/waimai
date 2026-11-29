@@ -24,6 +24,7 @@ import CustomerFrame from './me/CustomerFrame.vue'
 import { couponTitle, lastDay } from '../coupons'
 import '../voids'
 import { chatEnabled } from '../chat'
+import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
 
 // The "contact store" entry shows only where chat is set up.
@@ -243,6 +244,8 @@ async function copyNo() {
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.back" /></svg>{{ t('as.apply') }}</button>
               <a v-if="onTheWay && order.delivery?.rider_phone" class="btn act" data-testid="act-rider" :href="'tel:' + order.delivery.rider_phone">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.phone" /></svg>{{ t('od.call_rider') }}</a>
+              <router-link v-if="order.rider_chat" class="btn act" data-testid="act-rider-chat" :to="`/chat/rider/${token}`">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t(order.rider_chat.open ? 'rc.title' : 'rc.history') }}<i v-if="order.rider_chat.unread" class="od-num" data-testid="act-rider-unread">{{ order.rider_chat.unread > 99 ? '99+' : order.rider_chat.unread }}</i></router-link>
               <router-link v-if="chatOn && store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t('ch.contact_store') }}</router-link>
               <button class="btn act primary" data-testid="act-again" :disabled="againBusy" @click="again">
@@ -442,6 +445,7 @@ async function copyNo() {
 
 /* the actions: two to a row, outlined in red, ordering again filled; an odd
    last one takes the whole row */
+.od-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; margin-inline-start: 4px; }
 .od-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .od-acts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .act.btn { min-height: 44px; border-radius: 8px; border: 1px solid var(--red); background: #fff; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; gap: 8px; padding: 8px 10px; }

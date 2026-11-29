@@ -173,6 +173,8 @@ export interface Order {
   member_no?: number | null; order_source?: string; placed_by?: string; staff_note?: string
   // the order, each add-on and the customer's add-ons waiting for the store (docs/ADD_ON_ORDER_DESIGN.md)
   batches?: OrderBatch[]; addon?: AddonState
+  // the conversation between the customer and the rider (docs/RIDER_CHAT_DESIGN.md)
+  rider_chat?: { open: boolean; unread: number }
   // dishes taken off and money given back by dish (docs/VOID_ITEM_DESIGN.md)
   voids?: OrderVoid[]; refunds?: OrderRefund[]; void_open?: boolean; refund_open?: boolean; refunded?: number
   // paid from the customer's store balance, and what is left to collect (docs/REFUND_BALANCE_DESIGN.md §5)
