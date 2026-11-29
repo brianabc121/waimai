@@ -219,12 +219,16 @@ async function open(loginPath: string): Promise<Sdk> {
 }
 
 // Side is whose account a page signs in to the chat server as: the customer
-// (undefined), a store (its branch id) or the platform's support inbox.
-export type Side = number | 'platform' | undefined
+// (undefined), a store with its customers (its branch id), a store with the
+// platform ('desk:' and its branch id: an account of its own, for those who
+// may write to the platform) or the platform's support inbox.
+export type Side = number | `desk:${number}` | 'platform' | undefined
 
 // connect signs in (once) as the given side.
 export function connect(side?: Side): Promise<Sdk> {
-  const path = side === 'platform' ? '/admin/support/login' : side ? `/merchant/branches/${side}/chats/login` : '/customer/chats/login'
+  const path = side === 'platform' ? '/admin/support/login'
+    : typeof side === 'string' ? `/merchant/branches/${side.slice(5)}/support/login`
+    : side ? `/merchant/branches/${side}/chats/login` : '/customer/chats/login'
   if (pending && wanted === path) return pending
   wanted = path
   pending = open(path).catch(e => { pending = null; wanted = ''; throw e })

@@ -177,12 +177,21 @@ func TestForgotPasswordOverHTTP(t *testing.T) {
 	c.want(401, "UNAUTHENTICATED", "GET", "/auth/me", nil)
 	other.want(200, "", "POST", "/auth/login", map[string]any{"username": phone, "password": "password9"})
 
-	// adding a number to an account, from the back office
+	// changing the account's number, from the back office: with the password (H1)
 	add := freshMobile()
 	bcode := other.want(200, "", "POST", "/auth/phone/otp", map[string]any{"phone": add})["dev_code"].(string)
-	if out := other.want(200, "", "POST", "/auth/phone/bind", map[string]any{"phone": add, "code": bcode}); out["phone"] != add {
+	other.want(401, "BAD_PASSWORD", "POST", "/auth/phone/bind", map[string]any{"phone": add, "code": bcode})
+	other.want(401, "BAD_PASSWORD", "POST", "/auth/phone/bind", map[string]any{"phone": add, "code": bcode, "password": "password1"})
+	if out := other.want(200, "", "POST", "/auth/phone/bind", map[string]any{"phone": add, "code": bcode,
+		"password": "password9"}); out["phone"] != add {
 		t.Fatalf("bound %v", out)
 	}
+	// a workbench sign-in (often a shared tablet) cannot do it at all
+	work := newClient(t)
+	work.want(200, "", "POST", "/auth/login", map[string]any{"username": add, "password": "password9", "entry": "work"})
+	work.want(403, "WORK_SESSION", "POST", "/auth/phone/otp", map[string]any{"phone": freshMobile()})
+	work.want(403, "WORK_SESSION", "POST", "/auth/phone/bind", map[string]any{"phone": freshMobile(), "code": "123456",
+		"password": "password9"})
 }
 
 // The opening guide's reminders go to the store's platform messages as the
@@ -202,7 +211,7 @@ func TestOpeningReminderInPlatformMessages(t *testing.T) {
 	if n, err := a.RemindPreparing(ctx); err != nil || n < 1 {
 		t.Fatalf("sent %d: %v", n, err)
 	}
-	bIM := fmt.Sprintf("b_%d", bid)
+	bIM := fmt.Sprintf("s_%d", bid) // the store's account for its platform messages
 	want := "p_1>" + bIM + `:{"auto":true}`
 	found := 0
 	for _, s := range im.sent {

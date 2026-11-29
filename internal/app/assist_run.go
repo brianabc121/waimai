@@ -324,8 +324,12 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	c := w.c
 	nb := make([]byte, 8)
 	_, _ = rand.Read(nb)
-	ex.Bot, ex.Case, ex.Nonce, ex.Name = true, c.ID, hex.EncodeToString(nb), w.name
-	ex.Sig = a.assistSig(c.ID, ex.Nonce)
+	ex.Bot, ex.Case, ex.Nonce, ex.Name, ex.At = true, c.ID, hex.EncodeToString(nb), w.name, time.Now().Unix()
+	from, to := branchIM(c.BranchID), customerIM(c.CustomerID)
+	if c.Kind == "support" {
+		from, to = platformIM, c.Party
+	}
+	ex.Sig = a.assistSig(c.ID, ex.Nonce, ex.At, from, to, text)
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		cur, err := loadAssistCase(ctx, tx, c.ID, true)
@@ -359,10 +363,6 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	}
 	if err != nil {
 		return err
-	}
-	from, to := branchIM(c.BranchID), customerIM(c.CustomerID)
-	if c.Kind == "support" {
-		from, to = platformIM, c.Party
 	}
 	if a.IM == nil {
 		return nil

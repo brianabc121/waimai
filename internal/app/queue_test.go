@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -366,4 +368,76 @@ func TestQueueScreens(t *testing.T) {
 	noErr(t, a.RevokeQueueScreen(ctx, s.branchID, sc.ID))
 	_, err = a.ScreenByToken(ctx, token)
 	wantCode(t, err, "SCREEN_NOT_PAIRED")
+}
+
+// Seating a number is one step (codex review 979ad91, M8): two desks seating
+// the same number at once open one table, and a table that cannot be opened
+// leaves the number in line.
+func TestQueueSeatOnce(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	s := newStore(t, true)
+	table := func(name string) int64 {
+		id, err := a.SaveTable(ctx, s.branchID, 0, app.TableInput{Name: name, Active: true, Seats: 4})
+		noErr(t, err)
+		return id
+	}
+	t1, t2, t3 := table("S1"), table("S2"), table("S3")
+	set, err := a.QueueSettings(ctx, s.branchID)
+	noErr(t, err)
+	set.Restaurant = true
+	_, err = a.SaveQueueSettings(ctx, s.branchID, set, s.staff)
+	noErr(t, err)
+	tk, err := a.TakeTicket(ctx, s.branchID, app.TakeTicketInput{People: 2, Source: "paper"}, s.staff)
+	noErr(t, err)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	start := make(chan struct{})
+	for i, tb := range []int64{t1, t2} {
+		wg.Add(1)
+		go func(i int, tb int64) {
+			defer wg.Done()
+			<-start
+			_, _, errs[i] = a.SeatTicket(ctx, s.branchID, tk.ID, app.QueueAction{TableID: tb}, s.staff)
+		}(i, tb)
+	}
+	close(start)
+	wg.Wait()
+	ok := 0
+	for _, e := range errs {
+		if e == nil {
+			ok++
+			continue
+		}
+		var ae *app.Error
+		if !errors.As(e, &ae) || ae.Code != "INVALID_STATE" {
+			t.Fatalf("second seating: %v", e)
+		}
+	}
+	var open int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM dining_sessions WHERE branch_id=$1 AND status='open'`, s.branchID).Scan(&open))
+	if ok != 1 || open != 1 {
+		t.Fatalf("seated %d times, %d tables open (want 1 and 1): %v", ok, open, errs)
+	}
+
+	// A table already open: the number stays in line, nothing else opens.
+	tk2, err := a.TakeTicket(ctx, s.branchID, app.TakeTicketInput{People: 2, Source: "paper"}, s.staff)
+	noErr(t, err)
+	_, err = a.OpenTable(ctx, t3, 2, nil, s.staff)
+	noErr(t, err)
+	_, _, err = a.SeatTicket(ctx, s.branchID, tk2.ID, app.QueueAction{TableID: t3}, s.staff)
+	wantCode(t, err, "TABLE_OCCUPIED")
+	var status string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT status FROM queue_tickets WHERE id=$1`, tk2.ID).Scan(&status))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM dining_sessions WHERE branch_id=$1 AND status='open'`, s.branchID).Scan(&open))
+	if status != "waiting" || open != 2 {
+		t.Fatalf("after a refused seating: %s, %d open", status, open)
+	}
+
+	// A cancelled number is not seated.
+	_, err = a.CancelTicket(ctx, s.branchID, tk2.ID, s.staff)
+	noErr(t, err)
+	_, _, err = a.SeatTicket(ctx, s.branchID, tk2.ID, app.QueueAction{TableID: t3}, s.staff)
+	wantCode(t, err, "INVALID_STATE")
 }

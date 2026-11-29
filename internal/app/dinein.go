@@ -311,6 +311,29 @@ func (a *App) OpenTable(ctx context.Context, tableID int64, guests int, tags []s
 	}
 	var sessionID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		sessionID, err = a.openTableTx(ctx, tx, tableID, guests, tags, actor)
+		return err
+	})
+	if err != nil {
+		return nil, openTableErr(err)
+	}
+	return loadBill(ctx, a.DB, sessionID)
+}
+
+// openTableErr turns the one-open-session index into the same answer as the
+// check before it.
+func openTableErr(err error) error {
+	if isUnique(err, "dining_sessions_one_open") {
+		return Err(http.StatusConflict, "TABLE_OCCUPIED", "this table is already open")
+	}
+	return err
+}
+
+// openTableTx is OpenTable inside the caller's transaction (seating a queue
+// number opens the table and closes the number in one go). tags are clean.
+func (a *App) openTableTx(ctx context.Context, tx pgx.Tx, tableID int64, guests int, tags []string, actor Actor) (int64, error) {
+	var sessionID int64
+	err := func() error {
 		var branchID int64
 		var name string
 		var active bool
@@ -380,14 +403,8 @@ func (a *App) OpenTable(ctx context.Context, tableID int64, guests int, tags []s
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: branchID, OrderID: orderID})
-	})
-	if isUnique(err, "dining_sessions_one_open") {
-		return nil, Err(http.StatusConflict, "TABLE_OCCUPIED", "this table is already open")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return loadBill(ctx, a.DB, sessionID)
+	}()
+	return sessionID, err
 }
 
 // dineInTax is the branch's fee configuration for eating in: no packaging fee.

@@ -101,6 +101,9 @@ extend({
   'pb.bind': ['绑定', 'Add number'],
   'pb.done': ['已绑定 {phone}', '{phone} is now your number'],
   'pb.taken': ['这个手机号已经是别的账号的了', 'Another account already uses this number'],
+  'pb.password': ['登录密码', 'Your sign-in password'],
+  'pb.password_hint': ['为了账号安全，绑定或更换手机号要输入登录密码', 'To keep the account safe, adding or changing the number needs your password'],
+  'pb.password_need': ['请输入登录密码', 'Enter your password'],
 
   // a store getting ready
   'op.banner_staff': ['店铺筹备中，顾客还不能下单。', 'The store is getting ready; customers cannot order yet.'],

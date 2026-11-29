@@ -85,3 +85,6 @@ func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
 // AssistEvalWeekly runs the weekly evaluation's check now, whatever the
 // day and the hour (the worker does it on Monday night).
 func (a *App) AssistEvalWeekly(ctx context.Context) error { return a.assistEvalWeekly(ctx) }
+
+// RunJobLane runs one turn of the quick lane of jobs, or of the long one.
+func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) { return a.runLane(ctx, long) }

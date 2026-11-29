@@ -602,7 +602,7 @@ Token 用量页（效果图 12）加“按步骤”视图：每一步的次数�
 
 ### 14.4 第四批：三档回复和先给几家店试用（2026-11-29）
 
-和第二版第四批“平台”一起做（学习标签、难例库、评测的记录见 [MESSAGE_ASSISTANT_V2_DESIGN.md](MESSAGE_ASSISTANT_V2_DESIGN.md) 第 19.4 节）。代码在 `internal/app/assist_trial.go`，迁移 `00113_assist_platform`（表 `assist_model_trials`）。
+和第二版第四批“平台”一起做（学习标签、难例库、评测的记录见 [MESSAGE_ASSISTANT_V2_DESIGN.md](MESSAGE_ASSISTANT_V2_DESIGN.md) 第 19.4 节）。代码在 `internal/app/assist_trial.go`，迁移 `00115_assist_platform`（表 `assist_model_trials`）。
 
 - **保存前提示比过没有**（第 5.3 节，Q29）：模型分工点“保存”时，先查这套配置（只看分流和回复几档用的模型）在调试页“一批对话一起比”里比过没有。没比过：提示“这套配置还没在调试页比过”，打开了三档的再加一句“三档要先在调试页比过两档再打开”；比过：提示上次比的时间、代码检查的结果和同一批里“现在在用”的结果。两种都能照样保存，不强制。
 - **三档回复**：没有另加硬开关，照第 6 节“三档没比两档差才开简单档”，靠上面的保存提示和调试页的比较来把关。评测之前回复仍是一档（Q20），这批没有改默认。

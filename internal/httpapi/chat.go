@@ -55,6 +55,7 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/chats/:cid/report", s.storeChatReport)
 
 	auth.GET("/merchant/branches/:bid/support", s.storeSupport)
+	auth.POST("/merchant/branches/:bid/support/login", s.storeSupportLogin)
 	auth.POST("/merchant/branches/:bid/support/read", s.storeSupportRead)
 	auth.POST("/merchant/branches/:bid/support/images", s.storeSupportImage)
 
@@ -155,7 +156,8 @@ func (s *Server) storeChatLogin(c *gin.Context) {
 
 // chatInView answers 403 when the person works on some brands only and the
 // conversation is another brand's: the list already leaves it out, and its
-// header and "read" must not be reachable by its number either.
+// header, "read", blocking, reporting and pictures must not be reachable by
+// its number either (CODEX_REVIEW_979ad91 H2).
 func (s *Server) chatInView(c *gin.Context, bid, customerID int64) bool {
 	brands, ok := s.brandView(c, bid)
 	if !ok {
@@ -278,7 +280,7 @@ func (s *Server) storeChatBlock(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	if cid, ok := idParam(c, "cid"); ok {
+	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
 		reply(c, gin.H{"ok": true}, s.App.BlockChatCustomer(c, bid, cid, currentUser(c).ID, in.Blocked))
 	}
 }
@@ -289,7 +291,7 @@ func (s *Server) storeChatReport(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	if cid, ok := idParam(c, "cid"); ok {
+	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
 		reply(c, gin.H{"ok": true}, s.App.ReportChat(c, "store", bid, cid, currentUser(c).ID, in.Reason, in.Detail))
 	}
 }
@@ -425,7 +427,7 @@ func (s *Server) storeChatImage(c *gin.Context) {
 		return
 	}
 	cid, ok := idParam(c, "cid")
-	if !ok {
+	if !ok || !s.chatInView(c, bid, cid) {
 		return
 	}
 	if body, ok := pictureBody(c, uploadActor(c, "staff")); ok {

@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import '../officeStrings'
 import { useRoute, useRouter } from 'vue-router'
 import { api, get } from '../api'
+import { latest } from '../retry'
 import '../bills'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
@@ -22,7 +23,7 @@ import '../workShifts'
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
-interface Summary { timezone: string; currency: string; count: number; total: number; rows: Row[]; problems: number
+interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
     stored_in?: number; stored_out?: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
@@ -66,21 +67,34 @@ function choose(p: Preset) {
 // one brand, or every brand together (docs/MULTI_BRAND_DESIGN.md §12)
 const { pick: brandPick } = useBrandPick('reconcile', brandsHere, true)
 const q = () => `from=${from.value}&to=${to.value}` + (brandPick.value ? `&brand=${brandPick.value}` : '')
+// Only the last read counts: an answer for the day picked before must not
+// land on the day picked now, and the cash count is saved for the day the
+// form shows (CODEX_REVIEW_979ad91 M1).
+const reads = latest()
 async function load() {
   if (!from.value || !to.value || from.value > to.value) return
+  const fresh = reads.next()
   error.value = ''
   try {
     const s = await get<Summary>(`/merchant/branches/${bid}/reconcile?${q()}`)
+    if (!fresh()) return
     if (s.timezone !== tz.value) { tz.value = s.timezone; if (preset.value !== 'custom') { choose(preset.value); return } }
     sum.value = s
+    countDay.value = s.from === s.to ? s.from : ''
     if (s.cash_count) Object.assign(count, { text: String(s.cash_count.counted / 100), note: s.cash_count.note })
     else Object.assign(count, { text: '', note: '' })
     if (tab.value === 'online') await loadOnline()
-    if (tab.value === 'disc') disc.value = await get<DiscLog>(`/merchant/branches/${bid}/reconcile/discounts?${q()}`)
-  } catch (e) { error.value = (e as Error).message }
+    if (tab.value === 'disc') {
+      const d = await get<DiscLog>(`/merchant/branches/${bid}/reconcile/discounts?${q()}`)
+      if (fresh()) disc.value = d
+    }
+  } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
+const onlineReads = latest()
 async function loadOnline() {
-  pays.value = (await get<{ payments: Payment[] }>(`/merchant/branches/${bid}/reconcile/online?${q()}&channel=${filt.channel}&status=${filt.status}`)).payments
+  const fresh = onlineReads.next()
+  const l = (await get<{ payments: Payment[] }>(`/merchant/branches/${bid}/reconcile/online?${q()}&channel=${filt.channel}&status=${filt.status}`)).payments
+  if (fresh()) pays.value = l
 }
 onMounted(() => { choose('today'); void load() })
 watch([from, to, tab, brandPick], () => { void load() })
@@ -111,12 +125,14 @@ const unchecked = computed(() => (pays.value ?? []).filter(p => !p.status).map(p
 
 // ---- the cash count (one day) ----
 const count = reactive({ text: '', note: '', busy: false })
+// the day the form was filled in for
+const countDay = ref('')
 const counted = computed(() => count.text === '' ? null : toMinor(count.text))
 async function saveCount() {
-  if (counted.value == null) return
+  if (counted.value == null || !countDay.value || countDay.value !== from.value || from.value !== to.value) return
   count.busy = true; error.value = ''
   try {
-    await api('PUT', `/merchant/branches/${bid}/reconcile/cash-count`, { day: from.value, counted: counted.value, note: count.note })
+    await api('PUT', `/merchant/branches/${bid}/reconcile/cash-count`, { day: countDay.value, counted: counted.value, note: count.note })
     await load()
   } catch (e) { error.value = (e as Error).message }
   count.busy = false
@@ -216,7 +232,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
             <div v-if="counted != null" class="kv"><span>{{ t('rc.diff') }}</span>
               <b data-testid="rc-diff" :class="{ neg: counted !== sum.cash.expected }">{{ diffText(counted - sum.cash.expected) }}</b></div>
             <input v-model="count.note" maxlength="200" :placeholder="t('rc.count_note')" />
-            <button class="btn primary" :disabled="counted == null || count.busy" data-testid="rc-count-save" @click="saveCount">{{ t('rc.count_save') }}</button>
+            <button class="btn primary" :disabled="counted == null || count.busy || countDay !== from" data-testid="rc-count-save" @click="saveCount">{{ t('rc.count_save') }}</button>
             <div v-if="sum.cash_count" class="muted small" data-testid="rc-counted-by">{{ t('rc.counted_by', { name: sum.cash_count.counted_by || t('rc.someone'), at: when(sum.cash_count.at) }) }}
               · {{ t('rc.counted') }} {{ m(sum.cash_count.counted) }} · {{ t('rc.diff') }} {{ diffText(sum.cash_count.counted - sum.cash_count.expected) }}</div>
             <div v-if="sum.shift_counts" class="muted small" data-testid="rc-shift-counts">{{ t('wc.sum', { n: sum.shift_counts.shifts, v: m(sum.shift_counts.counted),

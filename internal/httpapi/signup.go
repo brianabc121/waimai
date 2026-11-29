@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -155,29 +156,44 @@ func (s *Server) phoneOTP(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	u := currentUser(c)
-	if u.IsPlatformAdmin {
-		fail(c, errForbidden)
+	u, ok := phoneOwner(c)
+	if !ok {
 		return
 	}
 	code, err := s.App.BindPhoneOTP(c, u.ID, in.Phone, c.ClientIP())
 	codeSent(c, code, err)
 }
 
+// phoneOwner is who may add or change the number of their own account: a
+// back office sign-in. A workbench is often a shared tablet, so it cannot
+// (CODEX_REVIEW_979ad91 H1); the platform's admins have no number here.
+func phoneOwner(c *gin.Context) (*app.User, bool) {
+	u := currentUser(c)
+	if u.IsPlatformAdmin {
+		fail(c, errForbidden)
+		return nil, false
+	}
+	if u.Entry == app.EntryWork {
+		fail(c, app.Err(http.StatusForbidden, "WORK_SESSION", "sign in to the back office for this"))
+		return nil, false
+	}
+	return u, true
+}
+
 func (s *Server) phoneBind(c *gin.Context) {
 	var in struct {
-		Phone string `json:"phone"`
-		Code  string `json:"code"`
+		Phone    string `json:"phone"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	u := currentUser(c)
-	if u.IsPlatformAdmin {
-		fail(c, errForbidden)
+	u, ok := phoneOwner(c)
+	if !ok {
 		return
 	}
-	phone, err := s.App.BindPhone(c, u.ID, in.Phone, in.Code)
+	phone, err := s.App.BindPhone(c, u.ID, in.Phone, in.Code, in.Password)
 	reply(c, gin.H{"ok": true, "phone": phone}, err)
 }
 

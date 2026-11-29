@@ -35,6 +35,7 @@ var workerTasks = []struct {
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
 	{"assist_nightly", cleanupInterval},
+	{"jobs_long", workerTick},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -107,8 +108,15 @@ func truncate(s string, n int) string {
 
 // Tick runs every task that is due once and then reports the heartbeat.
 func (w *Worker) Tick(ctx context.Context) {
+	w.tickLong(ctx)
 	w.tickSlow(ctx)
 	w.tickOrders(ctx)
+}
+
+// tickLong is the lane of long jobs (reading images, translating menus, the
+// assistant's learning), in a loop of its own so that they hold back nothing.
+func (w *Worker) tickLong(ctx context.Context) {
+	w.runTask(ctx, "jobs_long", w.app.runLongJobs)
 }
 
 // tickOrders is the fast loop: the order timers (accept timeout, add-on
@@ -143,8 +151,8 @@ func (w *Worker) tickOrders(ctx context.Context) {
 	}
 }
 
-// tickSlow is the other loop: the job queue (texts, pushes, imports,
-// translations) and the housekeeping that may take a while.
+// tickSlow is the second loop: the quick jobs (texts, pushes, alerts, the
+// assistant's replies) and the housekeeping that may take a while.
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
@@ -185,17 +193,23 @@ func (w *Worker) Stop() {
 }
 
 // RunWorker loops until ctx is cancelled: the order timers and the heartbeat
-// in one loop, the job queue and housekeeping in another.
+// in one loop, the quick jobs (texts, pushes, alerts) and housekeeping in
+// another, and the long jobs in a third.
 func (a *App) RunWorker(ctx context.Context, logf func(string, ...any), embedded bool) {
 	w := a.NewWorker(logf, embedded)
 	defer w.Stop()
-	slow := make(chan struct{})
+	slow, long := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(slow)
 		loop(ctx, w.tickSlow)
 	}()
+	go func() {
+		defer close(long)
+		loop(ctx, w.tickLong)
+	}()
 	loop(ctx, w.tickOrders)
 	<-slow
+	<-long
 }
 
 func loop(ctx context.Context, turn func(context.Context)) {

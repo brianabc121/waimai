@@ -625,7 +625,7 @@ brian 2026-11-29 定：**店铺知识库改成自动维护，尽可能减少店�
 
 ### 19.4 第四批：平台（2026-11-29）
 
-和成本方案第四批（三档回复、新配置先给几家店试用）一起做，那部分的记录在 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md) 第 14.4 节。代码在 `internal/app/assist_platform.go`（学习标签、平台的夜里任务）、`assist_hard.go`（难例库）、`assist_eval.go`（评测）、`assist_trial.go`（试用），接口在 `internal/httpapi/assistant_platform.go`，迁移 `00113_assist_platform`（表 `assist_hard_cases`、`assist_model_trials`，评测集和调试记录加了几列）。
+和成本方案第四批（三档回复、新配置先给几家店试用）一起做，那部分的记录在 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md) 第 14.4 节。代码在 `internal/app/assist_platform.go`（学习标签、平台的夜里任务）、`assist_hard.go`（难例库）、`assist_eval.go`（评测）、`assist_trial.go`（试用），接口在 `internal/httpapi/assistant_platform.go`，迁移 `00115_assist_platform`（表 `assist_hard_cases`、`assist_model_trials`，评测集和调试记录加了几列）。
 
 - **“学习”标签**（第 7.5、10 节）：平台消息助手页在“接待质量”后面加了“学习”标签。上面是这 7 天各店合计：自动学会（问答几条、纠正几条）、拦下没学、自动停用（都按原因分）、助手直接答完的比例、评“不准”的比例（都和上周比），学习用了多少 token（点了去用量页）。下面按门店列：学会、拦下、停用、直接答完、“不准”、状态（正常、今天学满了、知识库满了、先给店主看、门店关了助手、平台关了学习），点一行打开这家店这周的数字、知识库用量和学习记录。右边是全平台最近的学习记录（学会、更新、拦下、停用、恢复、归档、“今天学满了”），顾客的原话不显示，店员教的内容显示。
 - **今天学满了**：一家店当天学到上限（第二批的每天 20 条）时记一条“今天学满了”，一天一条，只在平台的学习标签里看得到，**店主的知识库动态里不显示**（成本方案第 8.3 节“不通知店主”）。

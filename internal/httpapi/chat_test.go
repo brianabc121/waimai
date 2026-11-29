@@ -18,6 +18,7 @@ type fakeIM struct {
 	users map[string]string
 	read  []string
 	sent  []string
+	texts []string // what each of sent said
 	out   []string
 }
 
@@ -31,6 +32,7 @@ func (f *fakeIM) MarkRead(_ context.Context, id, peer string) error {
 }
 func (f *fakeIM) SendText(_ context.Context, from, to, text, ex string) error {
 	f.sent = append(f.sent, from+">"+to+":"+ex)
+	f.texts = append(f.texts, text)
 	return nil
 }
 func (f *fakeIM) Check(context.Context) error { return nil }
@@ -762,6 +764,10 @@ func TestChatBrandScopeAndSignOut(t *testing.T) {
 	}
 	desk.want(403, "FORBIDDEN", "GET", url, nil)
 	desk.want(403, "FORBIDDEN", "POST", url+"/read", nil)
+	// nor blocking, reporting or a picture for it (CODEX_REVIEW_979ad91 H2)
+	desk.want(403, "FORBIDDEN", "POST", url+"/block", map[string]any{"blocked": true})
+	desk.want(403, "FORBIDDEN", "POST", url+"/report", map[string]any{"reason": "spam"})
+	desk.want(403, "FORBIDDEN", "POST", url+"/images", nil)
 	var unread int
 	if err := a.DB.QueryRow(context.Background(), `SELECT store_unread FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`,
 		f.branchID, custID).Scan(&unread); err != nil || unread != 1 {
@@ -782,11 +788,12 @@ func TestChatBrandScopeAndSignOut(t *testing.T) {
 		t.Fatalf("a new display name signed the store out: %v", im.out)
 	}
 	owner.want(200, "", "PATCH", "/merchant/branches/"+bid+"/staff/"+sid, map[string]any{"active": false})
-	if len(im.out) != 1 || im.out[0] != bIM {
+	// both of the store's accounts: with customers and with the platform
+	if len(im.out) != 2 || im.out[0] != bIM || im.out[1] != "s_"+bid {
 		t.Fatalf("disabling a person: %v", im.out)
 	}
 	owner.want(200, "", "DELETE", "/merchant/branches/"+bid+"/staff/"+sid, nil)
-	if len(im.out) != 2 {
+	if len(im.out) != 4 {
 		t.Fatalf("removing a person: %v", im.out)
 	}
 }
