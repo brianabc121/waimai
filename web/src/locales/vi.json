@@ -5181,5 +5181,15 @@
  "ns.l.vision": "Đọc bảng giá từ ảnh: {n} ảnh mỗi ngày",
  "ns.l.staff": "Tài khoản nhân viên: tối đa {n}, hiện có {used}",
  "ns.l.upload": "Ảnh và video: tổng {n} MB, đã dùng {used} MB",
- "ns.l.stored": "Chưa mở được “Nạp tiền nhận thêm” và nạp tiền cho hội viên"
+ "ns.l.stored": "Chưa mở được “Nạp tiền nhận thêm” và nạp tiền cho hội viên",
+ "ast.card.see": "Xem ngay",
+ "ast.card.order": "Đặt ngay",
+ "ast.card.offers": "Xem ưu đãi",
+ "ast.card.off": "Tạm hết hàng",
+ "ast.card.for_both": "Giao hàng và tự lấy",
+ "ast.card.for_delivery": "Chỉ giao hàng",
+ "ast.card.for_pickup": "Chỉ tự lấy",
+ "ast.s.promote": "Gợi ý ưu đãi",
+ "ast.s.promote_hint": "Khi khách hỏi về sản phẩm hoặc đặt chỗ, trợ lý có thể nhắc một ưu đãi hoặc phiếu giảm giá phù hợp nhất, tối đa một lần mỗi cuộc trò chuyện. Khi khách tự hỏi về ưu đãi, trợ lý luôn trả lời đúng sự thật.",
+ "ast.s.try_mentioned": "Đã nhắc đến: {t}"
 }

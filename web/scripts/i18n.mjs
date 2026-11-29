@@ -7,12 +7,16 @@
 //   node scripts/i18n.mjs source         prints every key with its Chinese and English (JSON)
 //   node scripts/i18n.mjs zh-Hant        writes zh-Hant.json, converted from the Chinese (OpenCC)
 //   node scripts/i18n.mjs check          lists missing keys, stray keys and broken {placeholders}
+//   node scripts/i18n.mjs offers         writes the offer texts and money shapes the server uses
+//                                        (internal/app/systexts/offer_texts.json, src/offerText.ts)
 //
 // The platform back office (src/views/admin) speaks Chinese and English only,
 // so its texts are left out.
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { moneyShape } from '../src/moneyFmt.ts'
+import { offerKeys } from '../src/offerText.ts'
 
 const root = join(fileURLToPath(import.meta.url), '../../src')
 export const LANGS = ['zh-Hant', 'th', 'vi', 'fr', 'ar', 'es', 'ru', 'ja', 'my', 'km']
@@ -60,6 +64,26 @@ export function check() {
   return problems
 }
 
+// offers: what the message assistant needs to say offers as the pages do
+// (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.2): the offer texts in every
+// language, and how each currency a store can have is shown.
+export const offersFile = join(root, '../../internal/app/systexts/offer_texts.json')
+export function offers() {
+  const src = source(), texts = {}
+  const tr = Object.fromEntries(LANGS.map(l => [l, JSON.parse(readFileSync(join(root, 'locales', l + '.json'), 'utf8'))]))
+  for (const k of offerKeys) {
+    if (!src[k]) throw new Error('offer text ' + k + ' is not in the code')
+    texts[k] = { zh: src[k].zh, en: src[k].en }
+    for (const l of LANGS) if (tr[l][k]) texts[k][l] = tr[l][k]
+  }
+  const go = readFileSync(join(root, '../../internal/app/currency.go'), 'utf8')
+  const codes = [...new Set([...go.matchAll(/:\s*"([A-Z]{3})"/g)].map(m => m[1]))].sort()
+  const money = {}
+  for (const c of codes) { const s = moneyShape(c); money[c] = [s.symbol, s.digits] }
+  const lines = o => '{\n' + Object.entries(o).map(([k, v]) => ' ' + JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}'
+  return '{\n"texts": ' + lines(texts) + ',\n"money": ' + lines(money) + '\n}\n'
+}
+
 async function zhHant() {
   const OpenCC = await import('opencc-js')
   const conv = OpenCC.Converter({ from: 'cn', to: 'twp' })
@@ -72,9 +96,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2]
   if (cmd === 'source') console.log(JSON.stringify(source(), null, 1))
   else if (cmd === 'zh-Hant') await zhHant()
+  else if (cmd === 'offers') writeFileSync(offersFile, offers())
   else if (cmd === 'check') {
     const p = check()
     console.log(p.length ? p.join('\n') : 'all languages complete')
     process.exitCode = p.length ? 1 : 0
-  } else console.log('usage: node scripts/i18n.mjs source|zh-Hant|check')
+  } else console.log('usage: node scripts/i18n.mjs source|zh-Hant|check|offers')
 }

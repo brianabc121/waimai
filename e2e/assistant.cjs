@@ -3,8 +3,10 @@
 // booking is answered by the assistant (AI label, the line across the top,
 // buttons), the customer confirms, the store's desk gets the request card
 // with links to the customer's own words, takes it over and answers; the
-// store's settings page tries it; the platform's quality tab and the token
-// usage page lead back to the conversation.
+// store's settings page tries it; another customer asks about offers and a
+// product and taps the product's card (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
+// the platform's quality tab and the token usage page lead back to the
+// conversation.
 // Usage: BASE_URL=http://localhost:8080 node e2e/assistant.cjs
 // (needs seed data, OTP_DEV_ECHO=true, EMBED_WORKER=true and the API started
 // with OPENIM_API_URL; the assistant runs on the stand-in model "stub", so no
@@ -30,7 +32,9 @@ const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS 
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
-const local = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+// a Philippine mobile number is 9 and nine digits; each customer of the test has their own
+const phoneLocal = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+const local = phoneLocal()
 const staffLogin = async (p, user) => {
   await p.goto(BASE + (/^admin/.test(user) ? '/admin/login' : '/login'))
   await p.fill('input[autocomplete=username]', user)
@@ -163,6 +167,33 @@ try {
   await desk.waitForSelector(`${tid('as-try-line')}[data-from=assistant]`, WAIT)
   await desk.screenshot({ path: `${SHOTS}/assistant-settings.png`, fullPage: true })
   step('the store\'s settings page shows the switches and answers a try')
+
+  // ---- the store's offers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5): a new customer asks,
+  // sees the cards under the answer, and a product's card opens the product ----
+  const shopCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, ...opts })
+  const shop = await shopCtx.newPage()
+  watch(shop)
+  await shop.goto(BASE + '/chat/makati')
+  await shop.waitForURL(u => u.pathname === '/account/login')
+  await shop.fill(tid('login-phone'), phoneLocal())
+  await shop.check(tid('login-agree'))
+  await shop.click(tid('login-send'))
+  await shop.waitForURL(u => u.pathname === '/chat/makati')
+  await shop.waitForSelector(tid('chat-pane') + '[data-state=on]')
+  await shop.fill(tid('chat-input'), '你们有什么优惠活动')
+  await shop.click(tid('chat-send'))
+  await shop.waitForSelector(`${tid('chat-card')}[data-kind=offer]`, WAIT)
+  expect((await shop.locator(`${tid('chat-msg')}[data-bot]`).last().innerText()).includes('满₱200减₱20'), 'the offers in the pages\' words')
+  await shop.fill(tid('chat-input'), '冰柠檬茶')
+  await shop.click(tid('chat-send'))
+  const itemCard = shop.locator(`${tid('chat-card')}[data-kind=item]`).last()
+  await itemCard.waitFor(WAIT)
+  await shop.screenshot({ path: `${SHOTS}/assistant-customer-cards.png` })
+  await itemCard.click()
+  await shop.waitForSelector(tid('dish-detail'))
+  expect(new URL(shop.url()).pathname.includes('makati'), 'the card leads to the store: ' + shop.url())
+  await shopCtx.close()
+  step('asked about offers and a product, the customer sees the cards; a product\'s card opens it on the store\'s page')
 
   // ---- the platform: quality, and the token usage page's link back ----
   await admin.click(tid('aa-tab-quality'))

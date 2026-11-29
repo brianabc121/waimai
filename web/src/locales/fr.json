@@ -5181,5 +5181,15 @@
  "ns.l.vision": "Lecture de cartes en photo : {n} par jour",
  "ns.l.staff": "Comptes d'employés : {n} au plus, {used} pour l'instant",
  "ns.l.upload": "Photos et vidéos : {n} Mo au total, {used} Mo utilisés",
- "ns.l.stored": "Pas d'offres de recharge ni de recharge des membres"
+ "ns.l.stored": "Pas d'offres de recharge ni de recharge des membres",
+ "ast.card.see": "Voir",
+ "ast.card.order": "Commander",
+ "ast.card.offers": "Voir les offres",
+ "ast.card.off": "Indisponible pour le moment",
+ "ast.card.for_both": "Livraison et retrait",
+ "ast.card.for_delivery": "Livraison uniquement",
+ "ast.card.for_pickup": "Retrait uniquement",
+ "ast.s.promote": "Proposer les offres",
+ "ast.s.promote_hint": "Quand un client pose une question sur un produit ou une réservation, l’assistant peut mentionner l’offre ou le coupon le plus pertinent, une fois par conversation. Quand le client demande les offres, il répond toujours.",
+ "ast.s.try_mentioned": "Offre mentionnée : {t}"
 }

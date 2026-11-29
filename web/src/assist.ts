@@ -4,6 +4,7 @@
 // customer's chat share; the platform's pages add their own.
 import { del, get, post, put } from './api'
 import { extend, t } from './i18n'
+import type { AssistCard } from './chat'
 
 export interface AssistField { key: string; label: string; value: string; src: number[]; verified: boolean }
 export interface AssistNext { kind: 'open_order' | 'refund_item' | 'change_address' | 'reply' | 'call'; order?: string; order_id?: number }
@@ -25,6 +26,8 @@ export type AssistDo = 'take' | 'done' | 'resume' | 'feedback'
 export interface AssistSettings {
   enabled: boolean; mode: 'instant' | 'idle' | 'closed'; idle_minutes: number; name: string; greeting: string
   intents: string[]; booking_questions: string[]; handoff_words: string[]; updated_at?: string | null; updated_by?: string; saved?: boolean
+  // it may bring up one offer itself (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.3)
+  promote: boolean
 }
 export interface AssistFAQ { id: number; question: string; answer: string; sort: number }
 export interface AssistPlatform { on: boolean; chat: boolean; max_turns: number; daily_cases: number }
@@ -34,6 +37,8 @@ export interface AssistTryOut {
   fields: AssistField[]; handed?: string; held?: string
   // gate: closed by the code alone (a pleasantry); tier: the reply's tier (s, m, l)
   gate?: string; tier?: string; rewritten?: boolean
+  // the cards under the reply, and the offer it brought up itself (§5.3, §5.4 of the second version)
+  cards?: AssistCard[]; mentioned?: string
 }
 export interface AssistStats {
   from: string; cases: number; handed: number; answered: number; asked_staff: number; rated: number; good: number
@@ -74,6 +79,15 @@ export function assistTag(a: { status: string; intent: string; urgent: boolean; 
 }
 
 extend({
+  // the cards under its messages (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.4)
+  'ast.card.see': ['去看看', 'Have a look'], 'ast.card.order': ['去点单', 'Order now'], 'ast.card.offers': ['查看优惠', 'See offers'],
+  'ast.card.off': ['暂时没货', 'Not available now'],
+  'ast.card.for_both': ['外卖、自取可用', 'Delivery and pickup'], 'ast.card.for_delivery': ['外卖可用', 'Delivery only'], 'ast.card.for_pickup': ['自取可用', 'Pickup only'],
+  // bringing up an offer (§5.3)
+  'ast.s.promote': ['主动提活动', 'Mention offers'],
+  'ast.s.promote_hint': ['顾客问商品或预订时，助手可以顺带提一个最相关的活动或券，每次咨询最多一次；顾客自己问活动时总会照实回答。',
+    'When a customer asks about products or a booking, the assistant may mention the one most relevant offer or coupon, once per conversation. When customers ask about offers, it always answers.'],
+  'ast.s.try_mentioned': ['主动提到了：{t}', 'It brought up: {t}'],
   // the customer's chat (§6)
   'ast.ai': ['AI 助手', 'AI assistant'], 'ast.default_name': ['智能助手', 'Assistant'],
   'ast.bar_on': ['智能助手接待中，需求整理好会交给店员', 'The assistant is noting your request for the staff'],

@@ -5181,5 +5181,15 @@
  "ns.l.vision": "Leer listas de precios de fotos: {n} al día",
  "ns.l.staff": "Cuentas de personal: hasta {n}, {used} por ahora",
  "ns.l.upload": "Fotos y vídeos: {n} MB en total, {used} MB usados",
- "ns.l.stored": "Sin ofertas de recarga ni recargas a miembros"
+ "ns.l.stored": "Sin ofertas de recarga ni recargas a miembros",
+ "ast.card.see": "Ver",
+ "ast.card.order": "Pedir ahora",
+ "ast.card.offers": "Ver ofertas",
+ "ast.card.off": "No disponible ahora",
+ "ast.card.for_both": "Envío y recogida",
+ "ast.card.for_delivery": "Solo envío",
+ "ast.card.for_pickup": "Solo recogida",
+ "ast.s.promote": "Mencionar ofertas",
+ "ast.s.promote_hint": "Cuando un cliente pregunta por un producto o una reserva, el asistente puede mencionar la oferta o el cupón más relevante, una vez por conversación. Si el cliente pregunta por las ofertas, siempre responde.",
+ "ast.s.try_mentioned": "Mencionó: {t}"
 }

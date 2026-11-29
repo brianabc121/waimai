@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The pieces of docs/MESSAGE_ASSISTANT_COST_DESIGN.md that need no database:
@@ -259,5 +260,66 @@ func TestModelPrices(t *testing.T) {
 		if _, err := parseModelPrices(bad); err == nil {
 			t.Fatalf("took %s", bad)
 		}
+	}
+}
+
+// The store's offers (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5): every amount
+// in a reply must be written in what was sent this turn; offers are brought
+// up only where they may be; cards name only what was looked up.
+func TestAssistOffersRules(t *testing.T) {
+	w := &assistWorld{c: &assistCase{Kind: "store"}, branch: &Branch{Slug: "s1"}, settings: &AssistSettings{Promote: true},
+		products: []assistProductFact{{ID: "p1", Name: "tea", Price: "₱69", Available: true, Offers: []string{"第二件半价"}, id: 7, pic: "/i.png"}},
+		offers: []assistOffer{{ID: "o1", Kind: "order_offer", Text: "满₱300减₱30", forCode: "both", ref: 11},
+			{ID: "o2", Kind: "top_up", Text: "充 ₱1,000 · 送 ₱150", ref: 12}}}
+	for reply, want := range map[string]string{
+		"满₱300减₱30，具体金额以结算页为准。":   "",
+		"充 ₱1000 送 ₱150。":         "",
+		"tea 标价 ₱69（第二件半价）。":      "",
+		"满₱300减₱30，你再点 ₱231 就能用。": "money", // worked out: in no offer's words
+		"两杯 tea 是 ₱103.50。":       "money",
+		"本店有优惠券：满₱300减₱30。":       "", // a coupon word, but the store's own offer quoted
+		"送你一张优惠券。":                "promise",
+	} {
+		if got := w.assistBlocked(&assistOut{Reply: reply}); got != want {
+			t.Errorf("%q: got %q, want %q", reply, got, want)
+		}
+	}
+
+	cards := w.cardsOf([]string{"p1", "o1", "p1", "p9", "x", "o2", "o1"})
+	if len(cards) != 3 || cards[0].K != "item" || cards[0].ID != 7 || cards[0].Tag != "第二件半价" || cards[0].Go != "item" || cards[0].Slug != "s1" ||
+		cards[1].K != "offer" || cards[1].ID != 11 || cards[1].For != "both" || cards[1].Go != "store" || cards[2].Go != "offers" {
+		t.Fatalf("cards: only what was looked up, once each, three at most: %+v", cards)
+	}
+
+	all := []assistOffer{{ID: "o1", Kind: "order_offer", Text: "满₱300减₱30"}, {ID: "o2", Kind: "product_offer", Text: "第二件半价", items: []int64{7}},
+		{ID: "o3", Kind: "my_coupon", Text: "满₱200减₱20", expires: time.Now().Add(48 * time.Hour)}}
+	w.pickOffers(all, false, true, "product")
+	if w.suggest != "o2" || len(w.offers) != 1 {
+		t.Fatalf("the offer on the product asked about comes first: %q %+v", w.suggest, w.offers)
+	}
+	w.products = nil
+	if w.pickOffers(all, false, true, "booking"); w.suggest != "o3" {
+		t.Fatalf("then the customer's coupon that runs out soon: %q", w.suggest)
+	}
+	if w.pickOffers(all, true, true, "store_info"); w.suggest != "" || len(w.offers) != 3 {
+		t.Fatalf("asked about offers: all of them, none brought up: %q %d", w.suggest, len(w.offers))
+	}
+	for name, set := range map[string]func(){
+		"not in an after-sale":       func() {},
+		"not when the store says no": func() { w.settings.Promote = false },
+		"once an inquiry":            func() { w.settings.Promote, w.c.PromoMentioned = true, "满₱300减₱30" },
+		"once a day":                 func() { w.c.PromoMentioned, w.mentionedLately = "", true },
+	} {
+		set()
+		intent := "product"
+		if name == "not in an after-sale" {
+			intent = "aftersale"
+		}
+		if w.pickOffers(all, false, true, intent); w.suggest != "" || len(w.offers) != 0 {
+			t.Fatalf("%s: %q %+v", name, w.suggest, w.offers)
+		}
+	}
+	if got := w.mentioned(&assistOut{OfferMentioned: "o1"}); got != "" {
+		t.Fatalf("only the offer it was given to bring up counts: %q", got)
 	}
 }

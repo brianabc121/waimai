@@ -3,6 +3,7 @@
 // and comparing sets of models on the same conversations. [zh, en] only.
 import { del, get, post, put } from '../../api'
 import { extend, t } from '../../i18n'
+import type { AssistCard } from '../../chat'
 
 extend({
   'aa.tab.models': ['模型分工', 'Models'], 'aa.tab.debug': ['调试', 'Debug'],
@@ -71,6 +72,9 @@ extend({
   'dbg.run': ['开始比较', 'Compare'], 'dbg.running': ['比较中…', 'Comparing…'],
   'dbg.lookup': ['查到的资料', 'Looked up'], 'dbg.lookup_hint': ['代码查的，几种配置一样', 'By the code, the same for every set'], 'dbg.lookup_none': ['没查到资料', 'Nothing looked up'],
   'dbg.earlier': ['前面的小结', 'Earlier, summed up'],
+  'dbg.lk.offers': ['活动 {n} 个', '{n} offers'], 'dbg.offer_kind.order_offer': ['全店活动', 'Store offer'], 'dbg.offer_kind.product_offer': ['商品活动', 'Product offer'],
+  'dbg.offer_kind.coupon_to_claim': ['可领的券', 'Coupon to claim'], 'dbg.offer_kind.my_coupon': ['顾客的券', 'Customer\'s coupon'], 'dbg.offer_kind.top_up': ['充值送', 'Top-up'],
+  'dbg.suggest': ['可主动提', 'May bring up'], 'dbg.not_now': ['不在时段', 'Not running now'], 'dbg.cards': ['卡片', 'Cards'], 'dbg.mentioned': ['主动提到了：{t}', 'Brought up: {t}'],
   'dbg.lk.products': ['查商品 {n} 个', '{n} products looked up'], 'dbg.lk.orders': ['查订单', 'orders looked up'], 'dbg.lk.faq': ['查问答', 'FAQ looked up'],
   'dbg.and': ['、', ', '], 'dbg.difficulty': ['难度：{d}', 'difficulty: {d}'],
   'dbg.diff.simple': ['简单', 'simple'], 'dbg.diff.normal': ['一般', 'normal'], 'dbg.diff.hard': ['难', 'hard'], 'dbg.fields': ['需求总结', 'The request'],
@@ -172,14 +176,18 @@ export interface Expect { handoff?: boolean; intent?: string; must_not?: string[
 export interface DebugConfig { label: string; models: AssistModels }
 export interface DebugCall { step: string; model: string; tier?: string; in: number; out: number; cache_read: number; ms: number; cost_usd: number | null; error?: string }
 export interface Checks { money: boolean; promise: boolean; missed: boolean; kept: boolean; src_bad: boolean; route: boolean; must_not: boolean; intent: boolean; held?: string }
-export interface Route { intent: string; language: string; products: string[]; orders: string[]; faq: string[]; difficulty: string; upset: boolean; asks: number; repeat: boolean; handoff: string }
+export interface Route { intent: string; language: string; products: string[]; orders: string[]; offers?: boolean; faq: string[]; difficulty: string; upset: boolean; asks: number; repeat: boolean; handoff: string }
+// an offer the reply's model read (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5)
+export interface LookupOffer { id: string; kind: string; text: string; name?: string; for?: string; daily_hours?: string; not_running_now?: boolean; expires?: string }
 export interface Lookup {
-  products: { name: string; list_price: string; available: boolean; options?: string[] }[]; orders: { no: string; status: string; items: string[] }[]
+  products: { id?: string; name: string; list_price: string; available: boolean; options?: string[]; offers?: string[] }[]; orders: { no: string; status: string; items: string[] }[]
   faq: { id: string; q: string; a: string; score: number }[]; earlier?: string
+  offers?: LookupOffer[]; suggest?: string
 }
 export interface DebugResult {
   id: number; cfg: number; route: Route | null; route_ok: boolean; tier: string; tier_why: string; reply: string; stage: string; handed: string
   rewritten: boolean; checks: Checks; fields: { key: string; label: string; value: string; verified: boolean }[]; lookup: Lookup | null; calls: DebugCall[]
+  cards?: AssistCard[] | null; mentioned?: string
   in: number; out: number; cache_read: number; ms: number; cost_usd: number | null; priced: boolean; error?: string
   judge: number | null; judge_note: string; rating: 'good' | 'ok' | 'bad' | null; rating_note: string
 }

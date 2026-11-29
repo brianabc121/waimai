@@ -8,6 +8,7 @@ import { t } from '../i18n'
 import { currentRole, session } from '../session'
 import '../officeStrings'
 import './chat/chatpane.css'
+import AssistCards from './chat/AssistCards.vue'
 import { STORE_INTENTS, deleteStoreFAQ, intentName, saveStoreAssistant, saveStoreFAQ, storeAssistTry, storeAssistant, storeAssistStats,
   type AssistFAQ, type AssistPlatform, type AssistSettings, type AssistStats, type AssistTryLine, type AssistTryOut } from '../assist'
 
@@ -141,6 +142,10 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
               <input v-model="q.value" maxlength="60" :placeholder="t('ast.s.q_ph')" data-testid="as-q-new" /><button class="btn small" :disabled="!q.value.trim()">+ {{ t('ast.s.add_q') }}</button>
             </form>
           </div>
+          <label class="as-on as-promote">
+            <input v-model="set.promote" type="checkbox" class="as-switch" data-testid="as-promote" />
+            <span><b>{{ t('ast.s.promote') }}</b><small class="muted">{{ t('ast.s.promote_hint') }}</small></span>
+          </label>
         </section>
 
         <section class="ox-panel" data-testid="as-faqs">
@@ -180,6 +185,8 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
             <template v-for="(l, i) in lines" :key="i">
               <div v-if="l.from === 'assistant'" class="cp-who">{{ store }} · {{ set.name || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
               <div class="as-bub" :class="l.from" data-testid="as-try-line" :data-from="l.from">{{ l.text }}</div>
+              <AssistCards v-if="l.out?.cards?.length" :cards="l.out.cards" />
+              <div v-if="l.out?.mentioned" class="as-try-note" data-testid="as-try-mentioned">{{ t('ast.s.try_mentioned', { t: l.out.mentioned }) }}</div>
               <div v-if="l.gate" class="as-try-note" data-testid="as-try-gate">{{ t('ast.s.try_gate') }}</div>
               <div v-if="l.out?.held" class="as-try-note bad">{{ t('ast.s.try_held') }}</div>
               <div v-if="l.out?.handed" class="as-try-note" data-testid="as-try-handed">{{ t('ast.s.try_handed', { r: t('ast.r.' + l.out.handed) }) }}</div>
@@ -214,6 +221,8 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
 <style>
 .as-body { margin-top: 4px; }
 .as-on { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.as-promote { margin: 14px 0 0; align-items: flex-start; }
+.as-promote span { display: grid; gap: 2px; flex: 1; min-width: 0; }
 input[type=checkbox].as-switch { appearance: none; width: 42px; height: 24px; border-radius: 12px; background: #cfd4da; position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
 input[type=checkbox].as-switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; }
 input[type=checkbox].as-switch:checked { background: var(--brand); } input[type=checkbox].as-switch:checked::after { inset-inline-start: 21px; }

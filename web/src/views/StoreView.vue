@@ -8,6 +8,7 @@ import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
 import { hasNotes } from '../notes'
 import NotePicker from './NotePicker.vue'
 import { locale, menuOriginal, money, pick, promoLabel, setLocale, t, mn, mt, sn } from '../i18n'
+import { dishTag, limitTexts, promoHours } from '../offerText'
 import { mallSpot } from '../mall'
 import { defaultTemplate } from '../theme'
 import { customer, customerLogout, loadCustomer, loginRoute, prettyPhone } from '../customer'
@@ -45,6 +46,8 @@ const router = useRouter()
 // ?append=<order link> adds dishes to that order (docs/ADD_ON_ORDER_DESIGN.md §8):
 // a cart of its own, the order's service, no minimum and no required dishes.
 const appendTok = typeof useRoute().query.append === 'string' ? String(useRoute().query.append) : ''
+// ?item=<id> opens that product, once: a card the message assistant sent
+let openItem = Number(useRoute().query.item) || 0
 const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` : props.slug)
 const appendOrder = ref<Order | null>(null)
 if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
@@ -74,6 +77,11 @@ async function load() {
   try {
     const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`))
     store.value = s
+    if (openItem) {
+      const it = items.value.get(openItem)
+      if (it) dish.value = it
+      openItem = 0
+    }
     void storeStored(props.slug).then(r => { stored.value = r }).catch(() => null)
     pruneNoteTags(items.value)
     document.title = sn(s.branch)
@@ -178,14 +186,11 @@ const nextPromo = computed(() => {
 })
 // The purchase limits on an item (商品营销), as "每单限购 2 件".
 const limitOf = (it: Item) => {
-  const l = (store.value?.item_limits ?? []).find(x => x.item_id === it.id)
-  return [l?.per_order ? t('pr.limit_order', { n: l.per_order }) : '', l?.per_day ? t('pr.limit_day', { n: l.per_day }) : ''].filter(Boolean)
+  return limitTexts((store.value?.item_limits ?? []).find(x => x.item_id === it.id), t)
 }
 const dealOf = (it: Item) => {
   const p = dishPromoOf(livePromos.value, it.id)
-  // on the dish itself "8折" says it all; "second one half price" stays whole
-  const pct = p ? p.value / 100 : 0
-  const deal = !p ? '' : p.kind === 'dish_percent' ? t('pr.percent_off', { pct, zhe: (100 - pct) / 10 }) : promoLabel({ ...p, threshold: 0 }, cur.value)
+  const deal = p ? dishTag(p, cur.value, t) : ''
   return [deal, ...giftsOf(store.value?.item_gifts, items.value, it.id, orderable).map(g => g.text), ...limitOf(it)].filter(Boolean).join(' · ')
 }
 // The offer the cart already earns, worked out as the server will at checkout:
@@ -609,7 +614,7 @@ async function sendReport() {
               <div class="rule">
                 <div class="nm">{{ mn(p) }}</div>
                 <div class="lbl">{{ promoLabel(p, cur) }}</div>
-                <div class="when" v-if="p.daily_start && p.daily_end && p.daily_start !== p.daily_end">{{ t('sf.promo_hours', { from: p.daily_start.slice(0, 5), to: p.daily_end.slice(0, 5) }) }}</div>
+                <div class="when" v-if="promoHours(p, t)">{{ promoHours(p, t) }}</div>
                 <div class="when idle" v-if="p.live_now === false">{{ t('sf.promo_paused') }}</div>
               </div>
             </div>

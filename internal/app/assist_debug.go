@@ -181,18 +181,22 @@ func (w *assistWorld) copyFor(m AssistModels, detail string) *assistWorld {
 
 // AssistDebugResult is one configuration's answer to one conversation.
 type AssistDebugResult struct {
-	ID        int64            `json:"id"`
-	Cfg       int              `json:"cfg"`
-	Route     *assistRoute     `json:"route"`
-	RouteOK   bool             `json:"route_ok"`
-	Tier      string           `json:"tier"`
-	TierWhy   string           `json:"tier_why"`
-	Reply     string           `json:"reply"`
-	Stage     string           `json:"stage"`
-	Handed    string           `json:"handed"`
-	Rewritten bool             `json:"rewritten"`
-	Checks    assistChecks     `json:"checks"`
-	Fields    []AssistField    `json:"fields"`
+	ID        int64         `json:"id"`
+	Cfg       int           `json:"cfg"`
+	Route     *assistRoute  `json:"route"`
+	RouteOK   bool          `json:"route_ok"`
+	Tier      string        `json:"tier"`
+	TierWhy   string        `json:"tier_why"`
+	Reply     string        `json:"reply"`
+	Stage     string        `json:"stage"`
+	Handed    string        `json:"handed"`
+	Rewritten bool          `json:"rewritten"`
+	Checks    assistChecks  `json:"checks"`
+	Fields    []AssistField `json:"fields"`
+	// Cards are what would show under the reply; Mentioned the offer it
+	// brought up itself (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5).
+	Cards     []assistCard     `json:"cards"`
+	Mentioned string           `json:"mentioned,omitempty"`
 	Lookup    *assistLookupLog `json:"lookup"`
 	Calls     []assistCallStat `json:"calls"`
 	In        int64            `json:"in"`
@@ -239,14 +243,17 @@ type assistLookupLog struct {
 	Products []assistProductFact `json:"products"`
 	Orders   []assistOrderFact   `json:"orders"`
 	FAQ      []assistFAQHit      `json:"faq"`
-	Earlier  string              `json:"earlier,omitempty"`
+	// Offers were sent to the reply's model; Suggest is the one it could bring up.
+	Offers  []assistOffer `json:"offers"`
+	Suggest string        `json:"suggest,omitempty"`
+	Earlier string        `json:"earlier,omitempty"`
 }
 
 // debugAnswer answers the conversation under one configuration, as the live
 // assistant would.
 func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect) AssistDebugResult {
 	start := time.Now()
-	r := AssistDebugResult{Fields: []AssistField{}, RouteOK: true}
+	r := AssistDebugResult{Fields: []AssistField{}, Cards: []assistCard{}, RouteOK: true}
 	last := w.lastCustomer()
 	text := last.Text
 	var turn *assistTurn
@@ -275,6 +282,7 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 			o := turn.Out
 			r.Reply, r.Stage = strings.TrimSpace(o.Reply), o.Stage
 			r.Fields = w.verifyFields(o.Fields)
+			r.Cards, r.Mentioned = w.cardsOf(o.Cards), w.mentioned(o)
 			if o.Intent != "" && exp.Intent != "" && o.Intent != exp.Intent {
 				r.Checks.Intent = true
 			}
@@ -320,7 +328,10 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 			r.Checks.Kept = true
 		}
 	}
-	r.Lookup = &assistLookupLog{Products: w.products, Orders: w.orders, FAQ: w.faq}
+	r.Lookup = &assistLookupLog{Products: w.products, Orders: w.orders, FAQ: w.faq, Offers: w.offers, Suggest: w.suggest}
+	if r.Lookup.Offers == nil {
+		r.Lookup.Offers = []assistOffer{}
+	}
 	if r.Lookup.Orders == nil {
 		r.Lookup.Orders = []assistOrderFact{}
 	}
@@ -637,11 +648,12 @@ func (a *App) saveDebugResults(ctx context.Context, runID, itemID int64, res []A
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		for _, r := range res {
 			if _, err := tx.Exec(ctx, `INSERT INTO assist_debug_results (run_id, item_id, cfg, route, route_ok, tier, tier_why, reply, stage, handed,
-					rewritten, checks, fields, input_tokens, output_tokens, cache_read_tokens, millis, cost_usd, priced, error, lookup, calls)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+					rewritten, checks, fields, input_tokens, output_tokens, cache_read_tokens, millis, cost_usd, priced, error, lookup, calls, cards, mentioned)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
 				ON CONFLICT (item_id, cfg) DO NOTHING`,
 				runID, itemID, r.Cfg, jsonOf(r.Route), r.RouteOK, r.Tier, r.TierWhy, cutText(r.Reply, 4000), r.Stage, r.Handed, r.Rewritten,
-				jsonOf(r.Checks), jsonOf(r.Fields), r.In, r.Out, r.CacheRead, r.Millis, r.CostUSD, r.Priced, r.Error, jsonOf(r.Lookup), jsonOf(r.Calls)); err != nil {
+				jsonOf(r.Checks), jsonOf(r.Fields), r.In, r.Out, r.CacheRead, r.Millis, r.CostUSD, r.Priced, r.Error, jsonOf(r.Lookup), jsonOf(r.Calls),
+				jsonOf(cardsOrNone(r.Cards)), r.Mentioned); err != nil {
 				return err
 			}
 		}
@@ -836,7 +848,8 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 		byID[it.ID] = i
 	}
 	rows, err = a.DB.Query(ctx, `SELECT id, item_id, cfg, route, route_ok, tier, tier_why, reply, stage, handed, rewritten, checks, fields,
-			input_tokens, output_tokens, cache_read_tokens, millis, cost_usd::float8, priced, error, lookup, calls, judge_score, judge_note, rating, rating_note
+			input_tokens, output_tokens, cache_read_tokens, millis, cost_usd::float8, priced, error, lookup, calls, judge_score, judge_note, rating, rating_note,
+			cards, mentioned
 		FROM assist_debug_results WHERE run_id=$1 ORDER BY item_id, cfg`, runID)
 	if err != nil {
 		return nil, err
@@ -845,12 +858,14 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 	for rows.Next() {
 		var r AssistDebugResult
 		var item int64
-		var route, checks, fields, lookup, calls []byte
+		var route, checks, fields, lookup, calls, cards []byte
 		if err := rows.Scan(&r.ID, &item, &r.Cfg, &route, &r.RouteOK, &r.Tier, &r.TierWhy, &r.Reply, &r.Stage, &r.Handed, &r.Rewritten, &checks,
 			&fields, &r.In, &r.Out, &r.CacheRead, &r.Millis, &r.CostUSD, &r.Priced, &r.Error, &lookup, &calls, &r.Judge, &r.JudgeNote,
-			&r.Rating, &r.RateNote); err != nil {
+			&r.Rating, &r.RateNote, &cards, &r.Mentioned); err != nil {
 			return nil, err
 		}
+		r.Cards = []assistCard{}
+		_ = json.Unmarshal(cards, &r.Cards)
 		_ = json.Unmarshal(route, &r.Route)
 		_ = json.Unmarshal(checks, &r.Checks)
 		_ = json.Unmarshal(fields, &r.Fields)
@@ -863,6 +878,14 @@ func (a *App) debugItems(ctx context.Context, runID int64, where string) ([]Assi
 		}
 	}
 	return items, rows.Err()
+}
+
+// cardsOrNone keeps "no cards" an empty list in the table, never null.
+func cardsOrNone(c []assistCard) []assistCard {
+	if c == nil {
+		return []assistCard{}
+	}
+	return c
 }
 
 func debugTotals(n int, items []AssistDebugItem) []AssistDebugTotal {

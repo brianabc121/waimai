@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { detect, isLocale, langInfo, readCookie, writeCookie, type Locale } from './langs'
+import { promoText, type PromoRule } from './offerText.ts'
 
 export type { Locale } from './langs'
 
@@ -442,61 +443,11 @@ export function both(zh: string, en: string): string {
   return en && en !== zh ? `${zh} / ${en}` : zh
 }
 
-// Every amount is kept in hundredths of the store's currency, whichever it
-// is; the currency only changes how it is shown. A store's currency follows
-// the country it stands in (set by the server).
-// Symbols people read without doubt in the region; others come from Intl.
-const symbols: Record<string, string> = {
-  PHP: '₱', USD: '$', CNY: '¥', JPY: '¥', SGD: 'S$', MYR: 'RM', THB: '฿', HKD: 'HK$', TWD: 'NT$', MOP: 'MOP$',
-  AUD: 'A$', NZD: 'NZ$', CAD: 'C$', IDR: 'Rp', VND: '₫', KRW: '₩', INR: '₹', EUR: '€', GBP: '£', BND: 'B$',
-  KHR: '៛', LAK: '₭', MMK: 'K', AED: 'AED ', SAR: 'SAR ',
-}
-const shapes = new Map<string, { symbol: string; digits: number }>()
-function shape(currency: string): { symbol: string; digits: number } {
-  let s = shapes.get(currency)
-  if (s) return s
-  s = { symbol: symbols[currency] ?? '', digits: 2 }
-  try {
-    const f = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-    s.digits = Math.min(2, f.resolvedOptions().maximumFractionDigits ?? 2)
-    if (!s.symbol) {
-      const sym = f.formatToParts(0).find(p => p.type === 'currency')?.value ?? ''
-      s.symbol = !sym || sym === currency ? currency + ' ' : /\p{L}$/u.test(sym) ? sym + ' ' : sym
-    }
-  } catch { if (!s.symbol) s.symbol = currency + ' ' }
-  shapes.set(currency, s)
-  return s
-}
-
-// currencySymbol is what goes in front of an amount: "₱", "S$", "RM".
-export const currencySymbol = (currency = 'PHP') => shape(currency).symbol.trim()
-
-export function money(minor: number, currency = 'PHP'): string {
-  const { symbol, digits } = shape(currency || 'PHP')
-  const v = Math.abs(minor) / 100
-  const s = digits === 0 ? String(Math.round(v)) : Number.isInteger(v) ? String(v) : v.toFixed(2)
-  return (minor < 0 ? '-' : '') + symbol + s.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-}
+// How amounts are shown: moneyFmt.ts; the words for offers: offerText.ts.
+export { currencySymbol, money } from './moneyFmt.ts'
 
 // promoLabel describes a promotion's rule in the current language.
-export function promoLabel(p: { kind: string; threshold: number; value: number; max_discount: number | null }, currency: string): string {
-  if (p.kind === 'dish_limit_order') return t('pr.limit_order', { n: p.value })
-  if (p.kind === 'dish_limit_day') return t('pr.limit_day', { n: p.value })
-  const th = p.threshold > 0 ? money(p.threshold, currency) : ''
-  let what = ''
-  if (p.kind === 'amount_off') what = t('pr.amount_off', { amt: money(p.value, currency) })
-  else if (p.kind === 'percent_off') {
-    const pct = p.value / 100
-    what = t('pr.percent_off', { pct, zhe: (100 - pct) / 10 })
-    if (p.max_discount) what += t('pr.cap', { amt: money(p.max_discount, currency) })
-  } else if (p.kind === 'dish_percent' || p.kind === 'dish_second') {
-    const pct = p.value / 100, zhe = (100 - pct) / 10
-    what = p.kind === 'dish_percent' ? t('pr.dish_percent', { pct, zhe })
-      : p.value === 5000 ? t('pr.dish_half') : p.value === 10000 ? t('pr.dish_free') : t('pr.dish_second', { pct, zhe })
-  } else what = t('pr.free_delivery')
-  if (!th) return what
-  return t('pr.over', { th, what })
-}
+export const promoLabel = (p: PromoRule, currency: string): string => promoText(p, currency, t)
 
 // whenText shows a scheduled time as "今天 18:30" / "Tomorrow 11:00", in the
 // given time zone (the store's for customers; the device's for staff).

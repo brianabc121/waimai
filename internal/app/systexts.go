@@ -50,7 +50,8 @@ func (a *App) sysFix(ctx context.Context, q Querier, lang string) map[string]str
 		return f.texts
 	}
 	texts := map[string]string{}
-	rows, err := q.Query(ctx, `SELECT key, text FROM ui_translations WHERE lang=$1 AND key LIKE 'sys.%'`, lang)
+	// the offer texts are the pages' own (offer_text.go): their corrections count too
+	rows, err := q.Query(ctx, `SELECT key, text FROM ui_translations WHERE lang=$1 AND (key LIKE 'sys.%' OR key = ANY($2::text[]))`, lang, offerKeys())
 	if err == nil {
 		for rows.Next() {
 			var k, t string

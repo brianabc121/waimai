@@ -1,6 +1,7 @@
 // Coupons: words and helpers shared by checkout, the order page, "my offers"
 // and the merchant's coupon settings (docs/COUPON_DESIGN.md).
 import { extend, intlTag, money, pick, t } from './i18n'
+import { couponText } from './offerText.ts'
 import type { CouponKind, CustomerCoupon, OrderDiscount } from './types'
 
 extend({
@@ -80,16 +81,7 @@ export const kindName = (k: OrderDiscount['kind']) => t('cp.kind.' + k)
 export const kindBadge = (k: OrderDiscount['kind']) => t('cp.short.' + k)
 
 // title says what the coupon takes off: "满₱400减₱40", "配送费减₱30".
-export function couponTitle(c: { kind: string; value: number; threshold: number }, currency: string): string {
-  const amt = money(c.value, currency), th = money(c.threshold, currency)
-  switch (c.kind) {
-    case 'store_threshold': return t('cp.over_off', { th, amt })
-    case 'store_delivery':
-      if (c.value === 0) return c.threshold > 0 ? t('cp.fee_over_free', { th }) : t('cp.fee_free')
-      return c.threshold > 0 ? t('cp.fee_over_off', { th, amt }) : t('cp.fee_off', { amt })
-  }
-  return t('cp.free_off', { amt })
-}
+export const couponTitle = (c: { kind: string; value: number; threshold: number }, currency: string): string => couponText(c, currency, t)
 
 // stub is the big amount on the left of a coupon and the line under it.
 export function couponStub(c: { kind: string; value: number; threshold: number }, currency: string): [string, string] {

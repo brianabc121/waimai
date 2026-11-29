@@ -3,6 +3,7 @@
 // code. Texts are [zh, en].
 import { ApiError, get, post, put } from './api'
 import { extend, has, money, t } from './i18n'
+import { tierCouponText } from './offerText.ts'
 import type { CreditCodeSent } from './credit'
 
 export interface StoredTier {
@@ -85,11 +86,7 @@ export function storedErr(e: unknown): string {
 }
 
 // couponText is what comes with a tier, e.g. "2 × 50 off".
-export function tierCoupon(x: { coupon_kind: string; coupon_value: number; coupon_min: number; coupon_qty: number }, cur: string): string {
-  if (!x.coupon_qty) return ''
-  const v = money(x.coupon_value, cur)
-  return x.coupon_kind === 'store_threshold' ? t('sv.t.coupon_th', { n: x.coupon_qty, min: money(x.coupon_min, cur), v }) : t('sv.t.coupon', { n: x.coupon_qty, v })
-}
+export const tierCoupon = (x: { coupon_kind: string; coupon_value: number; coupon_min: number; coupon_qty: number }, cur: string): string => tierCouponText(x, cur, t)
 // the limits of a tier, e.g. "first top-up only · 50 left"
 export function tierLimits(x: StoredTier): string[] {
   const out: string[] = []

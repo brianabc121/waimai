@@ -56,8 +56,15 @@ func (s *Server) storeAssistant(c *gin.Context) {
 
 func (s *Server) saveStoreAssistant(c *gin.Context) {
 	bid, ok := branchScope(c, pAssistant)
+	if !ok {
+		return
+	}
+	// a save from a page that does not know a setting yet keeps it as it is
 	var in app.AssistSettings
-	if !ok || !bind(c, &in) {
+	if cur, err := s.App.AssistSettingsOf(c, bid); err == nil {
+		in.Promote = cur.Promote
+	}
+	if !bind(c, &in) {
 		return
 	}
 	set, err := s.App.SaveAssistSettings(c, bid, currentUser(c).ID, in)

@@ -8,6 +8,7 @@ import { intentName } from '../../assist'
 import { label as textOf, usd, tokens } from './aiUsage'
 import { ms } from './util'
 import { modelName, modelTone, tierText, type DebugResult } from './assistModels'
+import AssistCards from '../chat/AssistCards.vue'
 
 const props = defineProps<{ r: DebugResult; letter: string; label: string; base?: boolean; hidden?: boolean; support?: boolean; showCalls?: boolean }>()
 const emit = defineEmits<{ (e: 'rate', rating: string, note: string): void }>()
@@ -22,7 +23,7 @@ const understood = computed(() => {
   if (!x) return ''
   const parts = [x.intent ? intentName(x.intent) : '']
   const look = [...(x.products.length ? [t('dbg.lk.products', { n: x.products.length })] : []), ...(x.orders.length ? [t('dbg.lk.orders')] : []),
-    ...(x.faq.length ? [t('dbg.lk.faq')] : [])]
+    ...(x.faq.length ? [t('dbg.lk.faq')] : []), ...(x.offers ? [t('dbg.lk.offers', { n: props.r.lookup?.offers?.length ?? 0 })] : [])]
   if (look.length) parts.push(look.join(t('dbg.and')))
   if (x.difficulty) parts.push(t('dbg.difficulty', { d: textOf('dbg.diff.', x.difficulty) }))
   return parts.filter(Boolean).join(' · ')
@@ -59,6 +60,8 @@ function rate(v: string) { emit('rate', props.r.rating === v ? '' : v, note.valu
           <template v-if="!hidden && replyModel"> · <span class="mp-chip" :class="'t-' + modelTone(replyModel)">{{ modelName(replyModel) }}</span></template></small>
         <div v-if="r.reply" class="dbg-bub" data-testid="dbg-reply">{{ r.reply }}</div>
         <p v-if="r.handed" class="dbg-handed" data-testid="dbg-handed">{{ t('dbg.handed', { r: t('ast.r.' + r.handed) }) }}</p>
+        <AssistCards v-if="r.cards?.length" :cards="r.cards" />
+        <p v-if="r.mentioned" class="small" data-testid="dbg-mentioned">{{ t('dbg.mentioned', { t: r.mentioned }) }}</p>
         <p v-if="r.rewritten" class="dbg-warn">{{ t('dbg.rewritten', { r: textOf('dbg.bad.', r.checks.held ?? '') }) }}</p>
         <p v-if="r.error" class="dbg-warn mono small">{{ r.error }}</p>
       </div>
