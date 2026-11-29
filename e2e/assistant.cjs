@@ -32,7 +32,9 @@ const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS 
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
-const local = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+// a Philippine mobile number is 9 and nine digits; each customer of the test has their own
+const phoneLocal = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+const local = phoneLocal()
 const staffLogin = async (p, user) => {
   await p.goto(BASE + (/^admin/.test(user) ? '/admin/login' : '/login'))
   await p.fill('input[autocomplete=username]', user)
@@ -173,7 +175,7 @@ try {
   watch(shop)
   await shop.goto(BASE + '/chat/makati')
   await shop.waitForURL(u => u.pathname === '/account/login')
-  await shop.fill(tid('login-phone'), '8' + local.slice(1))
+  await shop.fill(tid('login-phone'), phoneLocal())
   await shop.check(tid('login-agree'))
   await shop.click(tid('login-send'))
   await shop.waitForURL(u => u.pathname === '/chat/makati')
