@@ -3,7 +3,7 @@
 2026-11-29 · 待 brian 确认。第 17 节列了要 brian 决定的问题，每个都标了推荐做法。
 
 - v0.2（2026-11-29）：brian 要求“店铺的知识库改为自动维护，尽可能减少店员的操作，需要做到无感”。去掉了“采用”“待确认”“以后也这样答？”，改成自动检查、自动试答、出错自动停用；重写第 7、8 节，改了第 1、4、10–17 节和效果图 03–07。
-- v0.3（2026-11-29）：brian 要求把回复、检索、查商品、查活动、查订单、维护和压缩知识库拆给不同的模型，尽量少花 token；知识库不能无限增长，平台按店设上限，超了就压缩。这部分另写在 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md)（模型分工、知识库上限和压缩，Q20–Q28，效果图 08–12）。本文第 1、7.2、11、15、17 节改成指向它。
+- v0.3（2026-11-29）：brian 要求把回复、检索、查商品、查活动、查订单、维护和压缩知识库拆给不同的模型，尽量少花 token；知识库不能无限增长，平台按店设上限，超了就压缩。这部分另写在 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md)（模型分工、知识库上限和压缩，Q20–Q28，效果图 08–12）。本文第 1、7.2、11、15、17 节改成指向它。brian 接着要求听懂和回复的模型由管理员自由配置、加调试页比较模型，也写在那份方案里（v0.2，Q29–Q34，效果图 13、14），本文第 10 节相应改了。
 
 brian 的要求：
 
@@ -11,7 +11,7 @@ brian 的要求：
 
 本方案建在已经上线的第一版上（[MESSAGE_ASSISTANT_DESIGN.md](MESSAGE_ASSISTANT_DESIGN.md)，PR #187）。第一版的规矩全部保留：标明 AI、随时找店员、店员插话就停、不承诺钱、总结带原话、商户之间完全隔开。
 
-效果图在 [message-assistant-v2-screens/](message-assistant-v2-screens/)，可点开的 HTML 原型在 [message-assistant-v2-prototype/](message-assistant-v2-prototype/)（`index.html?s=1…12`，8–12 属于模型分工和知识库上限方案）。图里的店名、人名、订单、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”“退货”。
+效果图在 [message-assistant-v2-screens/](message-assistant-v2-screens/)，可点开的 HTML 原型在 [message-assistant-v2-prototype/](message-assistant-v2-prototype/)（`index.html?s=1…14`，8–14 属于模型分工、调试和知识库上限方案）。图里的店名、人名、订单、价格都是示意数据。文案按 2026-11-28 的规则写“商品”“点单”“退货”。
 
 ## 1. 一句话方案
 
@@ -37,7 +37,7 @@ brian 的要求：
 | [04-merchant-knowledge.png](message-assistant-v2-screens/04-merchant-knowledge.png) | 商家后台：消息助手 > 知识库：助手最近自动学会、更新、停用、没学的，每条带原因和来源，能撤回但不用操作 |
 | [05-merchant-weekly.png](message-assistant-v2-screens/05-merchant-weekly.png) | 商家后台：助手周报：直接答完的比例、自动学会和停用了什么、还没有店员答过的问题 |
 | [06-merchant-phone.png](message-assistant-v2-screens/06-merchant-phone.png) | 商家手机：店员插话纠正助手（不用点按钮）、知识库时间线、顾客记忆 |
-| [07-admin-learning.png](message-assistant-v2-screens/07-admin-learning.png) | 平台后台：消息助手 > 学习：各店自动学会、拦下、停用多少，每天上限，难例库，开关和学习用的模型 |
+| [07-admin-learning.png](message-assistant-v2-screens/07-admin-learning.png) | 平台后台：消息助手 > 学习：各店自动学会、拦下、停用多少，每天上限，难例库，开关 |
 
 ## 2. 业内做法调研
 
@@ -340,7 +340,7 @@ brian 2026-11-29 定：**店铺知识库改成自动维护，尽可能减少店�
 消息助手页加一个“学习”标签：
 
 - 总开关：顾客记忆（默认开）、自动学习（默认开）、主动提活动的门店默认值（默认开）；每店每天最多自动学几条（默认 20）。
-- 学习用的模型（默认 `claude-haiku-5-5`，Q9），回复和总结仍用第一版的模型设置。
+- 学习用的模型（默认 `claude-haiku-5-5`，Q9）。v0.3：每一步用什么模型（听懂、回复、总结、学习、压缩）统一放在“模型分工”标签，由管理员自由配置，另有“调试”标签比较模型，见 [MESSAGE_ASSISTANT_COST_DESIGN.md](MESSAGE_ASSISTANT_COST_DESIGN.md) 第 5 节。
 - 各店：本周自动学会、拦下、停用多少（按原因分），答不上多少，“不准”比例和趋势；当天学到上限被暂停的店标出来。
 - 平台难例库：列表、来源（只显示是哪类店，不显示店名）、加入评测集。
 - 每家店最近自动学会、停用、拦下了什么（日志）。

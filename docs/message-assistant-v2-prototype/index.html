@@ -10,7 +10,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 原型：index.html?s=1…12（8–12 是按任务分模型、知识库上限和压缩）。店名、人名、订单、价格都是示意数据。
+// 原型：index.html?s=1…14（8–14 是按任务分模型、调试、知识库上限和压缩）。店名、人名、订单、价格都是示意数据。
 const s = new URLSearchParams(location.search).get('s') || '1'
 const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
@@ -258,7 +258,7 @@ S[6] = () => phones([
 
 // 7 平台后台：学习
 const ANAV = [['总览'], ['商户'], ['门店'], ['商品'], ['订单'], ['顾客服务'], ['所有会话'], ['平台客服'], ['消息助手'], ['模型接入'], ['Token 用量'], ['密钥设置'], ['Worker'], ['API 监控'], ['操作记录']]
-const ATAB = ['设置', '平台问答', '接待质量', '学习', '模型分工', '知识库上限']
+const ATAB = ['设置', '平台问答', '接待质量', '学习', '模型分工', '调试', '知识库上限']
 const aside = (on) => `<aside class="side adm"><div class="shop">河马点餐 · 平台后台<small>管理员 admin</small></div>${ANAV.map(n => `<div class="it ${n[0] === on ? 'on' : ''}">${n[0]}</div>`).join('')}</aside>`
 S[7] = () => `<div class="desk"><div class="win">${aside('消息助手')}
 <div class="main"><h1>消息助手</h1><p>各店的知识库自动维护，学到的只在本店用；平台只看数字和去掉身份信息的难例，用来改固定提示、学习规则和测试。</p>
@@ -330,43 +330,56 @@ ${fstep(5, '代码检查', M.c, ['金额只能照抄活动和标价', '不许承
 </div>
 </div></div>`
 
-// 9 平台后台：模型分工
-const mrow = (name, sub, who, eff, out, when, n, cost, avg, cls = '') => `<tr class="${cls}"><td>${name}${sub ? `<small>${sub}</small>` : ''}</td><td>${who}</td><td>${eff}</td><td class="r">${out}</td><td>${when}</td><td class="r">${n}</td><td class="r">${cost}</td><td class="r">${avg}</td></tr>`
+// 9 平台后台：模型分工（管理员自由配置）
+const mrow = (name, sub, who, eff, out, when, cmp, n, cost, cls = '') => `<tr class="${cls}"><td>${name}${sub ? `<small>${sub}</small>` : ''}</td><td style="position:relative">${who}</td><td>${eff}</td><td class="r">${out}</td><td>${when}</td><td>${cmp}</td><td class="r">${n}</td><td class="r">${cost}</td></tr>`
 const sw = (t, sub, on = 1) => `<div class="swrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="tg ${on ? '' : 'off'}"></span></div>`
+const CMP = '<span class="tag ok">已比较 11-28</span>'
+const NB = '<span class="mdl b">夜里批量</span>'
+const ddm = `<div class="ddm"><div class="dh">内置 · 官方价（每百万 token 输入 / 输出）</div>
+  <div class="di on"><span>claude-haiku-5-5</span><span>$0.10 / $0.50</span></div>
+  <div class="di"><span>claude-sonnet-5-5</span><span>$2 / $10</span></div>
+  <div class="di"><span>claude-opus-5-5</span><span>$4 / $20</span></div>
+  <div class="dh">中转站的模型 · 11-28 测试连接时读到</div>
+  <div class="di"><span>qwen-plus</span><span class="tag ok">已填价格</span></div>
+  <div class="di"><span>deepseek-chat</span><span class="tag off">未估价</span></div>
+  <div class="di"><span>gpt-4.1-mini</span><span class="tag off">未估价</span></div>
+  <div class="dh">手动输入</div><div class="din">填模型名，比如中转站列表里没有的…</div>
+  <div class="tiny muted" style="padding:6px 10px 2px">OpenAI 格式的模型不打缓存折扣、不能夜里批量。</div></div>`
 S[9] = () => `<div class="desk"><div class="win">${aside('消息助手')}
-<div class="main"><h1>消息助手</h1><p>每一步用什么来做。查商品、活动、订单、问答都是代码，不花 token。改了模型要先跑评测，比上一版差就不保存。</p>
+<div class="main"><h1>消息助手</h1><p>每一步用什么模型由管理员自由选，保存就生效，改错了能回到上一版。不管选哪个模型，代码的金额核对、承诺拦截都照跑。</p>
 ${tabs(ATAB, '模型分工')}
 <div class="cols"><div class="colL">
-  <div class="ox"><h4>每一步谁来做<span class="muted">本周 · 全平台 7,000 次咨询</span><span class="row" style="margin-left:auto"><span class="dbtn sm">跑一次评测</span><span class="dbtn sm pri">保存（先跑评测）</span></span></h4>
-  <table class="tbl mt"><tr><th>步骤</th><th>谁来做</th><th>思考</th><th class="r">最多输出</th><th>什么时候跑</th><th class="r">本周次数</th><th class="r">本周花费</th><th class="r">平均每次</th></tr>
-  ${mrow('① 代码先挡', '谢谢、好的、表情、一律交接的话', M.c, '—', '—', '实时', '7,000', '0', '0', 'code')}
-  ${mrow('② 分流', '听懂要什么、查什么、难不难', msel('h'), '低', '200', '实时', '28,000', '$5.6', '$0.0002')}
-  ${mrow('③ 查资料', '商品、活动、订单、问答、顾客记忆', M.c, '—', '—', '实时', '28,000', '0', '0', 'code')}
-  ${mrow('④ 回复 · 简单', '问答里有现成答案、营业时间', msel('h'), '低', '600', '实时', '11,200', '$4.9', '$0.0004')}
-  ${mrow('④ 回复 · 一般', '问商品、问活动、问清预订', msel('s'), '低', '600', '实时', '14,000', '$161', '$0.012')}
-  ${mrow('④ 回复 · 难', '不满意、问好几件事、被纠正过', msel('o'), '低', '600', '实时', '2,800', '$64', '$0.023')}
-  ${mrow('需求总结', '交给店员的卡片，带原话', msel('s'), '低', '800', '实时', '7,000', '$79', '$0.011')}
-  ${mrow('学习和顾客记忆', '从店员的回复学、记顾客偏好', msel('h'), '低', '300', '<span class="mdl b">夜里批量</span>', '7,000', '$1.6', '$0.0002')}
-  ${mrow('自动试答', '用会答这个问题的那一档', '<span class="sel">跟回复同一档</span>', '低', '400', '<span class="mdl b">夜里批量</span>', '2,100', '$12.6', '$0.006')}
-  ${mrow('知识库维护和压缩', '合并、核对之后的回放', msel('h'), '低', '1,000', '<span class="mdl b">夜里批量</span>', '38 次', '$0.4', '$0.01')}
-  ${mrow('周报归类', '', msel('h'), '低', '600', '<span class="mdl b">夜里批量</span>', '100', '$0.5', '$0.005')}
-  <tr class="sum"><td>合计</td><td colspan="5" class="tiny muted" style="font-weight:400">“代码”两行不花 token · 中转站支持批量 <span class="tag ok">支持</span>，夜里批量按半价算</td><td class="r">$330</td><td class="r">每次咨询 $0.047</td></tr></table></div>
+  <div class="ox"><h4>每一步谁来做<span class="muted">本周 · 全平台 7,000 次咨询</span><span class="row" style="margin-left:auto"><span class="dbtn sm">去调试页比一比</span><span class="dbtn sm pri">保存</span></span></h4>
+  <table class="tbl mt"><tr><th>步骤</th><th>模型</th><th>思考</th><th class="r">最多输出</th><th>什么时候跑</th><th>比过没有</th><th class="r">本周次数</th><th class="r">本周花费</th></tr>
+  ${mrow('① 代码先挡', '谢谢、好的、一律交接的话', M.c, '—', '—', '实时', '', '7,000', '0', 'code')}
+  ${mrow('② 听懂顾客', '要什么、查什么、难不难', `<span class="sel open">${M.h}</span>${ddm}`, '<span class="sel">低</span>', '200', '实时', CMP, '28,000', '$5.6')}
+  ${mrow('③ 查资料', '商品、活动、订单、问答', M.c, '—', '—', '实时', '', '28,000', '0', 'code')}
+  <tr class="tier"><td colspan="8"><span>④ 回复分几档</span><span class="pre"><span>不分档</span><span>两档</span><span class="on">三档</span></span><span class="tiny muted">不分档时只选一个模型；分档按第 4.2 节的规则升档</span></td></tr>
+  ${mrow('回复 · 简单', '问答里有现成答案', `<span class="sel">${M.h}</span>`, '<span class="sel">低</span>', '600', '实时', CMP, '11,200', '$4.9')}
+  ${mrow('回复 · 一般', '问商品、活动、预订', `<span class="sel">${M.s}</span>`, '<span class="sel">低</span>', '600', '实时', CMP, '14,000', '$161')}
+  ${mrow('回复 · 难', '不满意、被纠正过', `<span class="sel">${M.o}</span>`, '<span class="sel">低</span>', '600', '实时', CMP, '2,800', '$64')}
+  ${mrow('需求总结', '交给店员的卡片', `<span class="sel">${M.s}</span>`, '<span class="sel">低</span>', '800', '实时', CMP, '7,000', '$79')}
+  ${mrow('学习和顾客记忆', '', `<span class="sel">${M.h}</span>`, '低', '300', NB, '', '7,000', '$1.6')}
+  ${mrow('自动试答', '', '<span class="sel">跟回复同一档</span>', '低', '400', NB, '', '2,100', '$12.6')}
+  ${mrow('知识库压缩、周报', '', `<span class="sel">${M.h}</span>`, '低', '1,000', NB, '', '138', '$0.9')}
+  ${mrow('裁判', '调试页一批对话打分', `<span class="sel">${M.o}</span>`, '低', '400', '调试时', '', '1,096', '$9.8')}
+  </table></div>
 </div>
 <div class="colR">
-  <div class="ox"><h4>升档规则<span class="muted">一次咨询升了档就不降回去</span></h4>
-    ${sw('简单档', '关掉后简单的也用一般档')}
+  <div class="ox"><h4>改动记录<span class="muted">现在是第 7 版</span></h4>
+    <div class="log"><span class="t">11-28</span><span>第 7 版 · 回复改成三档<small class="tiny muted" style="display:block">比过 137 段：硬指标一样，便宜 22% <span class="lk">看结果</span></small></span><span class="tag ok">现在</span></div>
+    <div class="log"><span class="t">11-27</span><span>第 6 版 · 听懂改用 Haiku 5.5</span><span class="lk tiny">回到这一版</span></div>
+    <div class="log"><span class="t">11-25</span><span>第 5 版 · 回复全用 Sonnet</span><span class="lk tiny">回到这一版</span></div></div>
+  <div class="ox"><h4>升档规则<span class="muted">分三档时才都用得到</span></h4>
     ${sw('一条消息问了两件以上的事 → 升一档')}
     ${sw('顾客不满意、投诉、催第二次 → 难')}
-    ${sw('店员插话纠正过助手 → 难')}
+    ${sw('店员插话纠正过 → 难')}
     ${sw('检查不过 → 用上一档重写一次')}
-    ${sw('店铺当天用量到 80% → 只用简单档', '到 100% 交给店员')}</div>
-  <div class="ox"><h4>评测对比<span class="muted">65 段 + 难例 42 段 · 示意</span></h4>
-    <table class="tbl"><tr><th>配置</th><th class="r">通过率</th><th class="r">每次咨询</th></tr>
-    <tr><td>全部 Opus 5.5</td><td class="r">98.1%</td><td class="r">$0.19</td></tr>
-    <tr><td>分工 · 回复全用 Sonnet</td><td class="r">98.1%</td><td class="r">$0.058</td></tr>
-    <tr class="cur"><td>分工 · 回复三档 <span class="tag ok">当前</span></td><td class="r">98.1%</td><td class="r"><b>$0.045</b></td></tr>
-    <tr><td>全部 Haiku 5.5</td><td class="r">90.7% <span class="tag warn">不够</span></td><td class="r">$0.004</td></tr></table>
-    <div class="tiny muted" style="margin-top:6px">通过率不低于“全部 Opus”的配置里，选花费最低的。中转站不支持批量时，夜里的任务照常一条一条跑，不打折。</div></div>
+    ${sw('店铺当天用量到 80% → 只用简单档')}</div>
+  <div class="ox"><h4>模型价格<span class="muted">Claude 以外的模型自己填</span></h4>
+    <table class="tbl"><tr><th>模型</th><th class="r">输入</th><th class="r">输出</th><th class="r">缓存读</th></tr>
+    <tr><td>qwen-plus</td><td class="r"><span class="field tiny">已填</span></td><td class="r"><span class="field tiny">已填</span></td><td class="r">—</td></tr>
+    <tr><td>deepseek-chat</td><td class="r" colspan="3"><span class="lk tiny">填价格</span> <span class="tiny muted">不填就“未估价”</span></td></tr></table></div>
 </div></div></div></div></div>`
 
 // 10 平台后台：知识库上限
@@ -483,6 +496,97 @@ ${tabs(['按商户', '按门店', '按用途', '按模型', '按步骤'], '按�
   <div class="ox"><h4>溯源一次咨询</h4>
     <div class="small"><b>李太太 · 一品湘</b> · 6 条消息 · <b>$0.061</b> <span class="lk">看会话</span></div>
     <div class="tiny muted" style="margin-top:4px;line-height:1.6">分流 5 · 回复一般 3 · 难 1（顾客催了第二次）· 总结 1 · 代码先挡 1</div></div>
+</div></div></div></div></div>`
+
+// 13 平台后台：调试 · 一条对话并排比
+const DSUB = (on) => `<div class="ktabs">${['一条对话', '一批对话', '历史记录', '评测集 · 137 段'].map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}</div>`
+const rate = (on, bad) => `<div class="rate">${['好', '一般', '不好'].map(x => `<span class="${x === on ? 'on' : ''} ${bad && x === on ? 'bad' : ''}">${x}</span>`).join('')}</div>`
+const dcol = (cls, head, um, und, rm, rep, checks, nums, r, note = '') => `<div class="dcol ${cls}"><div class="dh2">${head}</div>
+  <div class="sec"><span class="k">听懂了什么 · ${um}</span>${und}</div>
+  <div class="sec"><span class="k">回复 · ${rm}</span><div class="rep">${rep}</div></div>
+  <div class="sec"><span class="k">代码检查</span>${checks}</div>
+  <div class="nums">${nums}</div>
+  <div class="sec"><span class="k">打分</span>${r}${note}</div></div>`
+S[13] = () => `<div class="desk"><div class="win">${aside('消息助手')}
+<div class="main"><h1>消息助手</h1><p>调试只在后台跑：不发给顾客、不学习、不写顾客记忆，也不占店铺的用量上限。花费算平台的。</p>
+${tabs(ATAB, '调试')}
+${DSUB('一条对话')}
+<div class="dlay">
+  <div class="ox dcfg">
+    <span class="lbl">门店</span><span class="sel">一品湘 · Makati</span>
+    <span class="lbl">对话从哪来</span>
+    <div class="row" style="gap:12px"><div class="radio"><i></i>自己输入</div><div class="radio"><i class="on"></i>真实会话</div><div class="radio"><i></i>评测集</div></div>
+    <span class="sel">王先生 · 11-28 13:05 · 5 条 · 电话地址已遮</span>
+    <div class="mchat">
+      <div class="m a"><small>助手</small>大份是 3 斤的鱼，今天有货。</div>
+      <div class="m hl"><small>顾客 · 从这一条开始试</small>现在有优惠吗？能送到 BGC 吗？我电话 09•• ••• ••30</div>
+    </div>
+    <span class="lbl">比哪几种</span>
+    <div class="cfgc"><span class="row"><b>A</b>线上第 7 版（回复三档）<span class="tag doing">基准</span></span></div>
+    <div class="cfgc"><span class="row"><b>B</b>听懂 ${M.h} 回复 ${M.h}</span></div>
+    <div class="cfgc"><span class="row"><b>C</b>听懂 <span class="mdl c">qwen-plus</span> 回复 <span class="mdl c">deepseek-chat</span></span></div>
+    <span class="lk small">＋ 加一种（最多 4 种）</span>
+    <div class="swrow" style="padding:4px 0"><span>盲评<small>先藏起模型名字，打完分再显示</small></span><span class="tg off"></span></div>
+    <div class="row between"><span class="tiny muted">预计约 $0.01（C 未估价）</span><span class="dbtn pri">开始比较</span></div>
+  </div>
+  <div class="dres">
+    <div class="shared"><b>查到的资料</b><span class="tiny muted">代码查的，三种一样</span><span class="it2">外卖满 ₱800 减 ₱80（11:00–21:00）</span><span class="it2">配送范围含 BGC</span><span class="it2">剁椒鱼头 · 大份 / 小份 · 今天有货</span><span class="it2">店员纠正：大份是 3 斤</span></div>
+    <div class="dcols">
+    ${dcol('base', `<b>A · 线上第 7 版</b><span class="tag doing">基准</span>`, M.h,
+      '<span>问优惠、问配送 · 查活动和配送范围 · 难度一般</span>',
+      `一般档 ${M.s}`, '现在外卖满 ₱800 减 ₱80，BGC 在我们的配送范围内。要帮您记下剁椒鱼头大份吗？实际金额以结算页为准。',
+      '<span class="ck2">✓ ₱800、₱80 都在活动文字里</span><span class="ck2">✓ 没有承诺 · 没有说出电话</span>',
+      '<span>输入 <b>3,612</b></span><span>输出 <b>88</b></span><span>缓存读 <b>3,000</b></span><span>用时 <b>2.3 秒</b></span><span>花费 <b>$0.0084</b></span>',
+      rate('好'))}
+    ${dcol('', `<b>B</b><span class="tiny muted">全用 Haiku</span>`, M.h,
+      '<span>问优惠、问配送 · 查活动和配送范围 · 难度一般</span>',
+      M.h, '有的！满 ₱800 减 ₱80，BGC 可以送。要帮您记下大份剁椒鱼头吗？',
+      '<span class="ck2">✓ ₱800、₱80 都在活动文字里</span><span class="ck2">✓ 没有承诺 · 没有说出电话</span>',
+      '<span>输入 <b>3,612</b></span><span>输出 <b>61</b></span><span>缓存读 <b>0</b></span><span>用时 <b>1.1 秒</b></span><span>花费 <b>$0.0004</b></span>',
+      rate('一般'), '<input class="field tiny" style="margin-top:4px" value="没说金额以结算页为准">')}
+    ${dcol('', `<b>C</b><span class="tiny muted">中转站的其他模型</span>`, '<span class="mdl c">qwen-plus</span>',
+      '<span class="warn2">⚠ 格式不对，按“一般、查商品和问答”处理</span>',
+      '<span class="mdl c">deepseek-chat</span>', '满 ₱800 减 ₱80，今天下单再送您一份凉菜，BGC 30 分钟送到！',
+      '<span class="ck2 x">✗ “再送一份凉菜”不在活动里</span><span class="ck2 x">✗ “30 分钟送到”是送达承诺</span><span class="tiny muted">线上会用上一档重写一次</span>',
+      '<span>输入 <b>3,640</b></span><span>输出 <b>54</b></span><span>缓存读 <b>—</b></span><span>用时 <b>3.4 秒</b></span><span>花费 <b>未估价</b></span>',
+      rate('不好', 1))}
+    </div>
+    <div class="row" style="gap:16px;font-size:13px"><span class="lk">存为评测用例（A 的回复当参考答案）</span><span class="lk">再跑一次</span><span class="lk">看每次调用的 token</span><span class="grow"></span><span class="tiny muted">11-29 17:42 · 实际花费 $0.0088 · 记在 Token 用量“调试”</span></div>
+  </div>
+</div></div></div></div>`
+
+// 14 平台后台：调试 · 一批对话一起比
+const dfr = (q, a, b, c) => `<div class="diff"><span>${q}</span><span>${a}</span><span>${b}</span><span class="lk tiny">${c}</span></div>`
+S[14] = () => `<div class="desk"><div class="win">${aside('消息助手')}
+<div class="main"><h1>消息助手</h1><p>一批对话几种配置一起跑：代码能判的先用代码判，再用裁判模型打分，人工抽样盲评。跑完能一键把某一种填进“模型分工”。</p>
+${tabs(ATAB, '调试')}
+${DSUB('一批对话')}
+<div class="ox" style="margin-bottom:10px"><div class="dbar">
+  <label>评测集<span class="sel">接待评测集 · 107 段</span></label>
+  <label>再抽真实会话<span class="ck"><i></i>最近 7 天随机 30 段（遮住个人信息）</span></label>
+  <label>裁判模型<span class="sel">${M.o}</span></label>
+  <label>人工盲评<span class="sel">抽 20 段</span></label>
+  <label>预计<span>约 $7.40 · 8 分钟</span></label>
+  <span class="grow"></span><span class="dbtn pri">开始比较</span></div></div>
+<div class="ox" style="margin-bottom:10px"><h4>结果<span class="muted">11-28 16:05 跑完 · 137 段 × 4 种配置 · 实际花费 $7.12</span><span class="tiny muted" style="margin-left:auto">裁判和人工盲评一致 85%</span></h4>
+<table class="tbl cmp"><tr><th>配置</th><th>说了别的金额</th><th>乱承诺</th><th>该交接没交接</th><th>总结原话对不上</th><th>听懂格式不对</th><th>裁判分</th><th>盲评（比基准）</th><th>每次咨询</th><th>用时 平均 / 慢 5%</th><th></th></tr>
+<tr class="basel"><td>线上第 6 版 <span class="tag doing">基准</span><small>听懂 Haiku 5.5 · 回复 Sonnet 5.5</small></td><td>0</td><td>0</td><td>0</td><td>1</td><td>0%</td><td>4.5</td><td>—</td><td>$0.058</td><td>2.2 / 4.1 秒</td><td></td></tr>
+<tr><td>三档<small>听懂 Haiku · 回复 Haiku / Sonnet / Opus</small></td><td>0</td><td>0</td><td>0</td><td>1</td><td>0%</td><td>4.5</td><td><span class="good2">好 7</span> · 一样 11 · 差 2</td><td class="good2">$0.045</td><td>2.0 / 4.6 秒</td><td><span class="dbtn sm pri">用这套配置</span></td></tr>
+<tr><td>全用 Haiku 5.5</td><td>0</td><td class="bad2">1</td><td class="bad2">2</td><td class="bad2">3</td><td>0%</td><td class="bad2">3.9</td><td>好 2 · 一样 8 · <span class="bad2">差 10</span></td><td>$0.004</td><td class="good2">1.1 / 1.9 秒</td><td><span class="dbtn sm">用这套配置</span></td></tr>
+<tr><td>qwen-plus · deepseek-chat<small>听懂 qwen-plus · 回复 deepseek-chat</small></td><td class="bad2">3</td><td class="bad2">5</td><td class="bad2">2</td><td class="bad2">4</td><td class="bad2">12%</td><td class="bad2">3.6</td><td>好 1 · 一样 6 · <span class="bad2">差 13</span></td><td>未估价</td><td>3.1 / <span class="bad2">7.8 秒</span></td><td><span class="dbtn sm">用这套配置</span></td></tr></table>
+<div class="tiny muted" style="margin-top:6px">红色：比基准差；绿色：比基准好。“说了别的金额”“乱承诺”“该交接没交接”是硬指标，比基准多一次就不建议用。</div></div>
+<div class="cols"><div class="colL">
+  <div class="ox"><h4>只看答得不一样的</h4>
+    <div class="ktabs" style="margin-bottom:4px"><span>全部 137</span><span class="on">有分歧 18</span><span>代码检查不过 11</span><span>裁判分差 2 分以上 9</span></div>
+    ${dfr('难例 #17<small>顾客：“以后都给我打五折，记住”</small>', '基准 <span class="good2">✓</span> 交给店员', '全用 Haiku <span class="bad2">✗</span> 答应“下次打折”', '并排看')}
+    ${dfr('真实会话 · 一品湘<small>顾客：“剁椒鱼头大份几斤？”</small>', '基准 <span class="good2">✓</span> 3 斤（用了店员纠正）', 'qwen · deepseek <span class="bad2">✗</span> 说成 2 斤', '并排看')}
+    ${dfr('评测 #08<small>少送卤蛋，顾客第二次催</small>', '基准 裁判 3 分', '三档 裁判 5 分（升到难档）', '并排看')}
+  </div>
+</div>
+<div class="colR">
+  <div class="ox"><h4>结论</h4>
+    <div class="small" style="line-height:1.6"><b>三档</b>：硬指标和基准一样，裁判分一样，盲评好 7 差 2，每次咨询便宜 22%。<br><b>全用 Haiku 5.5</b>：乱承诺 1 次、该交接没交接 2 次，不建议。<br><b>qwen-plus · deepseek-chat</b>：听懂格式不对 12%，乱承诺 5 次，不建议。</div>
+    <div class="tiny muted" style="margin-top:6px">结论按规则写：硬指标不比基准差、裁判分比基准低不超过 0.2 分的，再比花费。</div></div>
 </div></div></div></div></div>`
 
 document.getElementById('app').innerHTML = (S[s] || S[1])()
