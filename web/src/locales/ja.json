@@ -3977,6 +3977,7 @@
  "sc.err.CREDIT_SPENT": "お客様が一部を使用済みのため、現金に変更できません",
  "sc.err.CREDIT_PHONE": "お客様の携帯番号を入力してください",
  "sc.err.CREDIT_OWED": "まだお客様の店舗残高が残っています",
+ "sc.err.CREDIT_AT_DOOR": "配達員が玄関で集金済みです。不足分は入金確認ページで処理してください",
  "sc.err.OTP_INVALID": "コードが違うか期限切れです",
  "sc.err.OTP_WAIT": "1分待ってから再送信してください",
  "sc.err.OTP_DAILY_LIMIT": "この注文の本日のコード送信回数が多すぎます",

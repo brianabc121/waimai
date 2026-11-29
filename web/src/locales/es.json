@@ -3977,6 +3977,7 @@
  "sc.err.CREDIT_SPENT": "El cliente ya gastó parte, no se puede cambiar a efectivo",
  "sc.err.CREDIT_PHONE": "Introduce el móvil del cliente",
  "sc.err.CREDIT_OWED": "Aún hay clientes con saldo en esta tienda",
+ "sc.err.CREDIT_AT_DOOR": "El repartidor ya cobró en la puerta: liquida el resto en la página de caja",
  "sc.err.OTP_INVALID": "El código es incorrecto o caducó",
  "sc.err.OTP_WAIT": "Espera un minuto antes de enviar otro",
  "sc.err.OTP_DAILY_LIMIT": "Demasiados códigos para este pedido hoy",

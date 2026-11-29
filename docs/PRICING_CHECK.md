@@ -51,6 +51,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 
 有问题的订单会逐条列出违反的规则编号（如 `R2`、`D4`），退出码为 1。上线新版本前后各跑一次，结果应该都是 `0 broken`。
 
+河马平台月结（codex 第二次审查 H4）：`go run ./cmd/pricecheck -settlement-audit`（同样要 `DATABASE_URL`，只读）列出把外卖平台自己出的优惠算进去的旧月结，每张写明金额、应为多少、多算多少，已付的要手动更正。
+
 ---
 
 ## 2. 不变式（必须永远成立的规则）
@@ -105,11 +107,13 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 |---|---|
 | P1 | **预付单加菜，只收差额**：代客下单时记了“已付款”的外卖、自取单，取餐（骑手取走、顾客取走）前加了菜、应付变多时，订单回到“未付”，已经付的那笔留着；还要收的 = 应付 − 余额付的 − 已预付的。外卖由骑手送达时收，自取在取餐时收，都是现金。把加的菜退掉、应付回到已付的数，订单又是已付。收齐后：订单的付款方式不变，现金那份记在 `orders.topup_cash`；对账里原付款方式那一行 = 应付 − 余额付的 − 现金那份，现金那份进“现金”行（样例 S16） |
 | P2 | **骑手少收的单要有人说了算**：骑手收的不够，订单留在“未付”，核款页显示“少收多少”。店员（有核款权限）选“补收了”：差额记 `orders.late_cash`，算店里收的现金；或“差额不收了”（必须写原因）：差额记 `orders.short_waived`，不算营业额。两种之后订单都是已付，按确认那天进对账。可退的上限仍是实收：不收的那部分不能退（样例 S17）。逐单检查：这三个数只有已付的单才有，各自不超过要收的钱，补收和不收不同时有，退款 ≤ 应付 − 不收的 |
-| P3 | **现金按钱动的那天算**：骑手收的现金按收的那天算，不管订单付没付清；退款的现金按退的那天算，先退进余额、后来改成现金的那部分按改的那天算（样例 S17、S18）。钱箱应有 = 店里收的现金 + 骑手已交回 − 现金退款 + 储值收的现金 − 退储值的现金 |
+| P3 | **现金按钱动的那天算**：骑手收的现金按收的那天算，不管订单付没付清；退款的现金按退的那天算，先退进余额、后来改成现金的那部分按改的那天算（样例 S17、S18）。钱箱应有 = 店里收的现金 + 骑手已交回 − 现金退款 + 储值收的现金 − 退储值的现金。店里收的现金里，每张单的差额只算一次：预付单的差额记在 `topup_cash`，单子后来改成“现金”付的，它自己那份是 应付 − 余额付的 − 现金那份（样例 S25） |
+| P4 | **余额只付还没付的那部分**（`useCredit`、`settleTenders`、`returnOverpaid`）：外卖、自取单用店铺余额付款时，最多付 应付 − 已用余额付的 − 已预付的；余额付清差额后订单马上是已付，送达或取走时不再收钱，付款方式和预付的那笔不变。加的菜又退掉、订单变小时，先保留预付的那笔，多出来的余额退回。骑手已经在门口收过钱（有核款记录）的单不能再用余额，差的钱在核款页处理（`CREDIT_AT_DOOR`）。逐单检查：用了余额的外卖、自取单，余额付的 + 其他方式收到的（`amount_received`）≤ 应付（堂食的 `amount_received` 是顾客递过来的钱、含找零，不查）。老代码多扣的余额，在取餐或送达时自动退回（样例 S23，BALANCE_CHECK.md B-S11） |
+| P5 | **记“店铺余额”付款的单，余额付了全部**：`pay_type = 'credit'` 的单 credit_paid = 应付。只用余额补了差额的预付单保留原来的付款方式（样例 S23 的 E） |
 
 ### 2.3 店铺余额和储值（`checkOrderCredit` 逐单 + `App.CheckWallet` 全账本，编号 W；docs/REFUND_BALANCE_DESIGN.md 第 11 节、docs/STORED_VALUE_DESIGN.md 第 11 节）
 
-> **余额的完整验算方法（怎么记账、W1–W20 全部规则、记账手算样例 B-S1 到 B-S6、改动流程）在 [BALANCE_CHECK.md](BALANCE_CHECK.md)。** 涉及余额的改动除了本文，还要按 BALANCE_CHECK.md 第 6 节走一遍、跑 `make balance-check`。下表是和订单金额直接相关的部分；W16–W20（退款余额那份冲回消费、平台余额、哈希链、日终关账、幂等）见 BALANCE_CHECK.md 第 3 节。
+> **余额的完整验算方法（怎么记账、W1–W20 全部规则、记账手算样例 B-S1 到 B-S11、改动流程）在 [BALANCE_CHECK.md](BALANCE_CHECK.md)。** 涉及余额的改动除了本文，还要按 BALANCE_CHECK.md 第 6 节走一遍、跑 `make balance-check`。下表是和订单金额直接相关的部分；W16–W20（退款余额那份冲回消费、平台余额、哈希链、日终关账、幂等）见 BALANCE_CHECK.md 第 3 节。
 
 店铺余额是一种**付款方式**，不是优惠：计价引擎不变，订单的应付照旧，`orders.credit_paid` 记用余额付了多少，还要收的 = 应付 − credit_paid。记账是复式的（`wallet_accounts`、`wallet_journals`、`wallet_postings`）。
 
@@ -166,19 +170,19 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 6 | 规格加价、加料；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
 | 7 | 代客下单 | `TestStoreMembersAndStaffOrders`、`TestPricingFixStaffOrderPromotion` |
 | 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份 | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon` |
-| 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余 | `TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines` |
+| 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余；接单前退掉的菜接单后仍是退掉的 | 样例 S24；`TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines`、`TestPricingSampleS24_VoidBeforeAccept` |
 | 10 | 按菜退款：带上活动、券、结账打折和抹零；退款进对账；分几次退和一次退一样多；只能退实际收到的（骑手少收、没收的单） | 样例 S8、S11、S12、S13、S14、S15；`TestPricingFixDineRefundPromo`、`TestPricingFixRefundStaffDiscount`、`TestRefundLastDishTakesFees`、`TestRefundSplitSamples_S12_S13`、`TestRefundSplitEqualsOnce`、`TestRefundOnlyWhatWasReceived`、`TestPricingSampleS15_OrderKeepsItsPromotion`、`TestDineRefundStaysWithItsPromotion` |
 | 11 | 商家改了活动规则、服务费率、税率之后，老订单的改单仍按下单（开台）时的快照 | `TestPricingFixServiceChargeDrift`、`TestPricingFixPromoKindDrift`、`TestDishPromotions` |
 | 12 | 一张单走完全程：下单（菜品活动 + 满减 + 店铺券 + 平台券）→ 打 9 折 → 加单 → 店铺原因退菜 → 顾客原因退菜 → 抹零 → 取走 → 逐道退款到全部退完，每一步都验 | `TestPricingCheckChain` |
 | 13 | 金额流水：每种改动都有记录、合计等于应付、不能改删 | `TestMoneyLedgerOverAllOrders` |
-| 14 | 对账、账单的各项合计和订单、退款对得上；平台单按平台汇总（应收、佣金、扣费、扣款、预计到账、实际到账）、营业额按类型合计等于收款合计、平台单不进现金 | `TestReconciliation`、`TestBills`、`TestPlatformReconciliation` |
+| 14 | 对账、账单的各项合计和订单、退款对得上；平台单按平台汇总（应收、佣金、扣费、扣款、预计到账、实际到账）、营业额按类型合计等于收款合计、平台单不进现金；预付单改成现金付后差额不重复算进钱箱；河马平台月结和平台券统计只算河马自己的平台券，不算外卖平台（Grab 等）自己出的优惠 | 样例 S25、S26；`TestReconciliation`、`TestBills`、`TestPlatformReconciliation`、`TestPricingSampleS25_CorrectedToCash`、`TestSettlementLeavesOutDeliveryPlatforms` |
 | 15 | 币种：按店铺国家定币种，老订单保留原币种 | `TestCurrencyTableMatchesMigration` |
 | 16 | 平台订单：平台价下单（手设价优先，没设按加价取整）、商家出资 + 平台出资优惠、一律含税、佣金；店铺原因退菜商家优惠按比例保留、平台优惠不变；改了加价之后加单仍按下单时的加价；顾客原因退菜；手改佣金、其他扣费、记录平台扣款（进退款）、平台取消；不套本店活动 | 样例 S9；`TestPlatformOrder`、`TestPlatformOrderChain`、`TestPlatformOrderOverHTTP`、`TestPlatformReconciliation` |
 | 17 | 商城单和网店单：同一购物车在商城和店铺专属页面下单金额一分不差（没有平台券时）；网店单不用平台券（不列、点名要也不用），顾客多付的正好是平台券的钱；商城报价不能拿到专属页面下单 | `TestMallVsWebOrder`、`TestStoreSiteOverHTTP` |
 | 18 | 一店多品牌：同一购物车在两个品牌下单按各自的品牌价；活动、券不跨品牌（列表里不出现、点名也不用）；加单按订单品牌的菜单价；代客单号和会员按品牌；顾客在品牌专属页面/商城品牌卡片下单按该品牌的价和活动（S10 的 150.00 / 157.00），一个品牌页面的报价不能拿到另一个品牌下单，商城单号按品牌各自编；平台单按“品牌 + 平台”的店：平台价从品牌价加价、佣金按这家店（S10a）；对账、账单按品牌相加 = 合并，平台到账按“品牌 + 平台”录（规则 R） | 样例 S10、S10a；`TestBrandPricing`、`TestBrandPromoCouponScope`、`TestBrandAddonPrice`、`TestBrands`、`TestBrandSites`、`TestBrandPlatformOrder`、`TestBrandReconciliation`（规则 R） |
 | 19 | 店铺余额付款和退到店铺余额：下单用余额（结账页显示的金额变了要重新确认）→ 加单 → 退菜 → 结账打折（订单变小时先减还没收的现金，再把多出的余额退回）→ 取走（只用余额付清的单记“店铺余额”）→ 按菜退款两种去向（退钱时余额付的那份回余额；顾客同意后全部存入余额）→ 全部退完现金那份正好是向下取整的比例 → 取消单退回余额 → 两单同时抢同一笔余额只扣一次 → 重复提交退款只记一次 → 别的门店、别的币种看不到也用不了 → 冻结后不能用 → 限额（单笔要经理、每日要店主）和撤回（顾客已用掉就不能撤）→ 店员录入的单要短信验证码，A 品牌退进去、B 品牌用掉 → 改坏数据能被 W4、W7 抓到 | 样例 W-S1、W-S2、W-S3；`TestStoreCreditFlow`、`TestStoreCreditOrderShrinks`、`TestStoreCreditConcurrentSpend`、`TestStoreCreditLimitsAndRevoke`、`TestStoreCreditByCode`、`TestStoreCreditCheckCatchesTampering`、`TestWalletCheckOverAll`、`TestStoreCreditRoutes` |
 | 20 | 储值充值和消费（充值送）：充值（顾客出示充值码 / 店员按手机号发短信验证码）→ 首充限一次、档位关了不能充 → 用储值下单（先用退款余额，再按比例扣本金和赠送）→ 加单 → 退菜、结账打折让订单变小（先减没收的现金，再按这张单用掉的比例退回退款余额、本金、赠送）→ 取走 → 按菜退款两次退完（储值那份回储值，本金、赠送各自正好退回）→ 和现金混合付、取消单全退回 → 充值用过了不能撤销 → 退储值（顾客原因扣掉已用赠送 / 门店原因退全部本金，金额变了要重新确认）→ 多张单同时抢同一笔储值只扣一次 → 别的门店、别的币种看不到 → 国家关掉后不能再充 → 超过上限要经理授权 → 对账钱箱、储值卡片和账单列对上 → 改坏数据能被 W8、W11、W13 抓到 | 样例 SV-S1 到 SV-S7；`TestStoredTakeSamples`、`TestCreditGiveBackSamples`、`TestStoredRefundSplitSamples`、`TestCashoutPaySamples`、`TestStoredValueFlow`、`TestStoredValueCashout`、`TestStoredValueConcurrentSpend`、`TestStoredValueReconcile`、`TestStoredValueCheckCatchesTampering` |
-| 21 | 收款：预付单加菜只收差额（外卖骑手收、自取取餐时收、把加的菜退掉又是已付）；骑手少收的单在核款页“补收了 / 差额不收了”；现金按钱动的那天进对账；改了活动的旧单退款不变 | 样例 S15、S16、S17、S18；`TestPricingSampleS16_PrepaidOrderAddon`、`TestPricingSampleS17_ShortCollectionSettled`、`TestPricingSampleS18_RefundCashDay` |
+| 21 | 收款：预付单加菜只收差额（外卖骑手收、自取取餐时收、把加的菜退掉又是已付）；差额用店铺余额付（只付差额、马上已付、加的菜退掉余额退回、门口收过钱后不能再用余额、老代码多扣的在取餐或送达时退回）；骑手少收的单在核款页“补收了 / 差额不收了”；现金按钱动的那天进对账；改了活动的旧单退款不变 | 样例 S15、S16、S17、S18、S23；`TestPricingSampleS16_PrepaidOrderAddon`、`TestPricingSampleS17_ShortCollectionSettled`、`TestPricingSampleS18_RefundCashDay`、`TestBalanceSamplePrepaidAddonFromBalance` |
 | 22 | 买赠（买商品送商品）：赠品 0 元、不计入满减门槛、不分摊优惠；买几件送几件；赠品卖完或下架照常下单不送；加单带赠品；退买的商品赠品跟着退；手动退赠品金额不变；按商品退款不退赠品；堂食、代客下单一样；限购只算买的不算送的 | 样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder` |
 | 23 | 班次报表：跨班收款（一个班下单、下一个班付款）、跨午夜、班次日开始前的单算前一天、拒单、现金退款按退的时间归班；各班相加 = 全天；班次从 00:00 开始时全天 = 对账页；按品牌看不显示钱箱；储值充值、撤销、用储值付款 | 样例 S22；`TestPricingSampleS22_ShiftReport`、`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` |
 
@@ -490,6 +494,35 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 - 前一个班次日：晚班 1 单，销售 82.45，收款 82.45
 - 对账页按自然日：D 日收款 = A + B + E = 82.45 + 187.45 + 82.45 = **352.35**，次日 = C = **41.50**。两个自然日 352.35 + 41.50 = **393.85** = 两个班次日 82.45 + 311.40
 - 同样五张单，班次改成 上午 00:00–12:00、下午 12:00–22:00（22:00 以后没有班）：班次日 = 自然日。D 日上午 2 单 164.90（收 164.90），下午 1 单 187.45（收 187.45，退 20.00），班次外 1 单 41.50（没收款），全天销售 **393.85**、收款 **352.35**，和对账页 D 日一分不差（`TestShiftReportMatchesReconciliation`）
+
+### S23 预付单加菜，差额用店铺余额付（真库测试 `TestBalanceSamplePrepaidAddonFromBalance`，规则 P4、P5，codex 第二次审查 H3、N1；也是 BALANCE_CHECK.md 的 B-S11）
+
+门店同 S16。顾客在店里有储值：本金 1,000.00 + 赠送 200.00 = 1,200.00，没有退款余额。
+
+| 单 | 经过 | 余额付 | 其他方式收到 | 顾客剩余（本金 + 赠送） |
+|---|---|---|---|---|
+| A 外卖 | 茶线上预付 161.34，加水后 196.62，差 35.28，用余额付 | 35.28 = 本金 29.40 + 赠送 ⌊3528 × 20000 ÷ 120000⌋ = 5.88 | 线上 161.34，骑手不用收 | 970.60 + 194.12 |
+| B 外卖 | 同 A，然后出餐前把水退了：应付回到 161.34 | 35.28 全部退回（本金 29.40、赠送 5.88） | 线上 161.34 | 970.60 + 194.12 |
+| C 自取 | 茶线上预付 92.34，加水后 127.62，差 35.28，用余额付 | 35.28（仍是 5:1：29.40 + 5.88） | 线上 92.34，柜台不用收 | 941.20 + 188.24 |
+| D 外卖 | 同 A，但没用余额，骑手只收到 20.00 | 不能再用（`CREDIT_AT_DOOR`） | 线上 161.34 + 骑手 20.00 + 店里补收 15.28 | 941.20 + 188.24 |
+| E 外卖 | 老代码余额付了 35.28 但单子还是“未付”，送达 | 35.28 | 线上 161.34（老代码改成“店铺余额”付、收到 0） | 911.80 + 182.36 |
+| F 自取 | 老代码：茶预付 92.34 后，余额又扣了整单 127.62（本金 106.35、赠送 21.27）；取餐时退回多扣的 92.34：本金 ⌊9234 × 10635 ÷ 12762⌋ = 76.95，赠送 15.39 | 35.28（本金 29.40、赠送 5.88） | 线上 92.34 | 882.40 + 176.48 |
+
+- 每张已付的单：余额付的 + 其他方式收到的 = 应付（P4）；付款方式都还是“线上”（P5）
+- 改之前：A 用余额会扣 196.62（多扣 161.34），送达时卡在数据库检查（`topup_cash` 变负）；B 退了水余额一分不退；E 对账里线上少 161.34
+- 当天对账：线上 161.34 × 4 + 92.34 × 2 = **830.04**，储值 35.28 × 4 = **141.12**，现金 **35.28**（D 的差额），合计 **1,006.44**；店里收的现金 **15.28**，骑手收的 **20.00**
+
+### S24 接单前退掉的菜，接单后仍是退掉的（真库测试 `TestPricingSampleS24_VoidBeforeAccept`，codex 第二次审查 M2）
+
+门店同 S16，顾客下单外卖茶 + 水 = **196.62**，商家接单前把水退了：**161.34**。接单后水仍是“已退”，应付仍是 161.34。再加一杯茶：两杯茶 138.00，服务费 6.90（每杯 3.45），包装费 10.00，税 154.90 × 12% = 18.588 → **18.59**，配送费 69.00，应付 **242.49**；两杯茶各自的税 = 18.59 − 包装费的 1.20 = 17.39，平分 8.695，先都取 8.69，剩的 1 分给前一杯：**8.70、8.69**（`TestPricingCheckSamples` 同一组数）。改之前：接单把水改回“已做好”，重放算出 196.62 和存的 161.34 对不上，再加单会算成 277.77（多 35.28）。
+
+### S25 预付单改成现金付，差额只算一次（真库测试 `TestPricingSampleS25_CorrectedToCash`，规则 P3，codex 第二次审查 M3）
+
+自取茶线上预付 **92.34**，加水后 **127.62**，取餐时柜台收现金 **35.28**。对账：线上 92.34、现金 35.28、店里收的现金 35.28。店员把付款方式改成“现金”（其实整单都付的现金）：现金 **127.62**，店里收的现金 = (127.62 − 35.28) + 35.28 = **127.62**，钱箱应有 **127.62**。改之前店里收的现金算成 127.62 + 35.28 = 162.90，35.28 算了两次。
+
+### S26 河马平台月结不算外卖平台自己出的优惠（真库测试 `TestSettlementLeavesOutDeliveryPlatforms`，codex 第二次审查 H4）
+
+上个月：一张 Grab 单，Grab 自己出 10.00 优惠；一张自取单，用了河马平台券 5.00。河马平台给门店的月结 = **1 张单、5.00**（Grab 那 10.00 由 Grab 给门店，见 ORDER_TYPES_DESIGN.md 第 9.1 节）；本月平台券统计也不因为 Grab 单变。改之前月结是 2 张单、15.00。已经写好的旧月结用 `pricecheck -settlement-audit` 列出来（只读）：这张会显示“金额 15.00，应为 5.00，多算 10.00”；已付的月结要手动更正。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

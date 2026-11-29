@@ -149,10 +149,24 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	// due in money; only a paid order has them; what was let go was never
 	// received, so it is never given back.
 	var topUp, late, waived, credit int64
-	var pay string
-	if err := a.DB.QueryRow(ctx, `SELECT topup_cash, late_cash, short_waived, credit_paid, payment_status FROM orders WHERE id=$1`,
-		orderID).Scan(&topUp, &late, &waived, &credit, &pay); err != nil {
+	var pay, payType string
+	var received *int64
+	var dineIn bool
+	if err := a.DB.QueryRow(ctx, `SELECT topup_cash, late_cash, short_waived, credit_paid, payment_status, pay_type,
+		amount_received, service_type = 'dine_in' FROM orders WHERE id=$1`,
+		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn); err != nil {
 		return nil, err
+	}
+	// P4 a store balance pays only what was not taken in another way: what
+	// it paid and what came in otherwise (paid in advance, at the door or
+	// at the counter) never add up to more than the order. A dine-in bill
+	// records the cash handed over, change included, so it is left out.
+	if credit > 0 && received != nil && !dineIn && credit+*received > o.total {
+		fail("P4 balance paid %d and %d came in otherwise, total %d", credit, *received, o.total)
+	}
+	// P5 an order shown as paid from a balance was paid by it in full
+	if payType == "credit" && credit != o.total {
+		fail("P5 paid from a balance, which paid %d of %d", credit, o.total)
 	}
 	if topUp+late+waived > 0 {
 		if pay != "paid" {

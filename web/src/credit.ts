@@ -90,6 +90,7 @@ extend({
   'sc.err.CREDIT_SPENT': ['顾客已经用掉一部分，不能再改为现金', 'The customer already spent some of it, so it cannot be changed to cash'],
   'sc.err.CREDIT_PHONE': ['请填写顾客的手机号', 'Enter the customer\'s mobile number'],
   'sc.err.CREDIT_OWED': ['还有顾客的店铺余额没结清', 'Customers still hold store balances here'],
+  'sc.err.CREDIT_AT_DOOR': ['骑手已经在门口收过钱了，差的钱请到核款页处理', 'The rider already collected at the door: settle the rest on the cash page'],
   'sc.err.OTP_INVALID': ['验证码不对或已过期', 'The code is wrong or has expired'],
   'sc.err.OTP_WAIT': ['请稍等一分钟再发', 'Wait a minute before sending another'],
   'sc.err.OTP_DAILY_LIMIT': ['这张单今天发的验证码太多了', 'Too many codes for this order today'],

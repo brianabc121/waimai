@@ -396,3 +396,211 @@ func TestBalanceSampleNewStoreStored(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// B-S11 and S23 (docs/CODEX_REVIEW_979ad91 H3, N1; rules P4, P5): an order
+// the staff took paid in advance, a water added, the difference paid from the
+// customer's store balance with the code texted to them. The store as in
+// S16: tax 12% on top, service 5%, packaging 10.00, delivery 69.00.
+//
+//	the customer holds stored value 1,000.00 + 200.00 = 1,200.00
+//	A delivery: tea paid online 161.34; with a water 196.62, 35.28 still due
+//	  the balance pays 35.28 (not 196.62): bonus ⌊3528 × 20000 ÷ 120000⌋ = 5.88,
+//	  principal 29.40; left 970.60 + 194.12; the order is paid; the rider
+//	  takes nothing; online 161.34 + stored value 35.28
+//	B the same, then the water is taken off before it leaves: 161.34 again,
+//	  the 35.28 (29.40 + 5.88) goes back; left 970.60 + 194.12
+//	C pickup: tea paid online 92.34; with a water 127.62; the balance pays
+//	  35.28 (5:1 still: 5.88 + 29.40); left 941.20 + 188.24; nothing at the counter
+//	D delivery like A, not paid from the balance; the rider takes 20.00 of the
+//	  35.28: the balance is refused now (the rest is for the cash page), the
+//	  15.28 comes in at the counter
+//	E an order like A that the old code left unpaid after the balance paid
+//	  the 35.28: delivered, it keeps online 161.34 (the old code wrote it off
+//	  as paid from the balance, 0 received); left 911.80 + 182.36
+//	F a pickup the old code took all 127.62 from the balance for (principal
+//	  106.35, bonus 21.27) although the tea's 92.34 was paid online in
+//	  advance: handed over, the 92.34 too much goes back (principal
+//	  ⌊9234 × 10635 ÷ 12762⌋ = 76.95, bonus 15.39), and it is C again;
+//	  left 882.40 + 176.48
+//
+// The day: online 161.34 × 4 + 92.34 × 2 = 830.04, stored value 35.28 × 4 =
+// 141.12, cash 35.28 (D), together 1,006.44; at the counter 15.28, riders
+// took 20.00. The books: stored sales 141.12; the customer holds 1,058.88 =
+// 1,200.00 − 141.12.
+func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	s.topupByCode(t, cust, s.big)
+	gcash := payPH(t, s.store)
+	place := func(service string, prepaid bool, items ...int64) *app.Order {
+		t.Helper()
+		in := app.StaffOrderInput{Member: app.MemberInput{Phone: phone, Source: "wechat", AddressLine: "1 Main St"},
+			ServiceType: service, Accept: true}
+		for _, id := range items {
+			in.Items = append(in.Items, app.StaffLine{ItemID: id, Qty: 1})
+		}
+		if prepaid {
+			in.Pay = &app.PayInput{Type: "online", ChannelID: gcash}
+		}
+		if service == "delivery" {
+			in.ZoneID = &s.zoneID
+		}
+		out, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), in)
+		noErr(t, err)
+		return out.Order
+	}
+	addWater := func(o *app.Order) *app.Order {
+		t.Helper()
+		r, err := a.StaffAddon(ctx, o.ID, uniq("k"), app.StaffAddonInput{Items: []app.StaffLine{{ItemID: s.water, Qty: 1}}}, s.staff)
+		noErr(t, err)
+		if r.Order.PaymentStatus != "unpaid" || *r.Order.AmountReceived != o.Totals.Total || r.Order.Due != 3528 {
+			t.Fatalf("after the add-on: %s received %d due %d, hand-worked 35.28 due", r.Order.PaymentStatus,
+				*r.Order.AmountReceived, r.Order.Due)
+		}
+		return r.Order
+	}
+	spend := func(o *app.Order, holds int64) *app.Order {
+		t.Helper()
+		sp, err := a.RequestCreditCode(ctx, o.ID, "", "spend", s.staff)
+		noErr(t, err)
+		if sp.Balance != holds {
+			t.Fatalf("the code shows %d, hand-worked %d", sp.Balance, holds)
+		}
+		o, err = a.SpendCreditByCode(ctx, o.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, s.staff)
+		noErr(t, err)
+		return o
+	}
+	ready := func(o *app.Order) *app.Order {
+		t.Helper()
+		var err error
+		for _, it := range o.Items {
+			if it.PrepStatus != "cancelled" && it.PrepStatus != "ready" {
+				o, err = a.SetItemStatus(ctx, o.ID, it.ID, "ready", app.Actor{Type: "system"})
+				noErr(t, err)
+			}
+		}
+		o, err = a.Pack(ctx, o.ID, 1, o.ManifestVersion, s.staff)
+		noErr(t, err)
+		return o
+	}
+	deliver := func(o *app.Order, collected int64) *app.Order {
+		t.Helper()
+		o = ready(o)
+		o, err := a.AssignRider(ctx, o.ID, s.rider1, s.staff)
+		noErr(t, err)
+		_, err = a.RiderPickup(ctx, o.Delivery.ID, s.rider1)
+		noErr(t, err)
+		o, err = a.RiderDeliver(ctx, o.Delivery.ID, s.rider1, collected)
+		noErr(t, err)
+		return o
+	}
+	holds := func(step string, principal, bonus int64) {
+		t.Helper()
+		if b := storedAt(t, cust, s.branchID); b.Principal != principal || b.Bonus != bonus || b.Credit != 0 {
+			t.Fatalf("%s: the customer holds %+v, hand-worked principal %d bonus %d", step, b, principal, bonus)
+		}
+	}
+	paidAs := func(step string, o *app.Order, total, credit, principal, bonus, received int64) {
+		t.Helper()
+		if o.Totals.Total != total || o.PaymentStatus != "paid" || o.CreditPaid != credit || o.StoredPrincipalPaid != principal ||
+			o.StoredBonusPaid != bonus || o.AmountReceived == nil || *o.AmountReceived != received || o.PayType != "online" {
+			t.Fatalf("%s: total %d %s, balance %d = %d + %d, received %v by %q; hand-worked %d, %d = %d + %d, %d online",
+				step, o.Totals.Total, o.PaymentStatus, o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.AmountReceived,
+				o.PayType, total, credit, principal, bonus, received)
+		}
+		checked(t, step, o.ID)
+	}
+
+	// A
+	o := addWater(place("delivery", true, s.tea))
+	o = spend(o, 120000)
+	paidAs("A paid from the balance", o, 19662, 3528, 2940, 588, 16134)
+	holds("A", 97060, 19412)
+	o = deliver(o, 0)
+	if o.FulfillmentStatus != "delivered" {
+		t.Fatalf("A not delivered: %s", o.FulfillmentStatus)
+	}
+	paidAs("A delivered", o, 19662, 3528, 2940, 588, 16134)
+
+	// B
+	b := addWater(place("delivery", true, s.tea))
+	b = spend(b, 116472)
+	paidAs("B paid from the balance", b, 19662, 3528, 2940, 588, 16134)
+	holds("B spent", 94120, 18824)
+	_, err := a.VoidLine(ctx, itemByName(b, "water").ID, app.VoidInput{ReasonKind: "customer", Reason: "不要了",
+		ExpectedVersion: b.Version}, s.staff, true)
+	noErr(t, err)
+	b, err = a.GetOrder(ctx, b.ID)
+	noErr(t, err)
+	paidAs("B water taken off", b, 16134, 0, 0, 0, 16134)
+	holds("B given back", 97060, 19412)
+
+	// C
+	c := addWater(place("pickup", true, s.tea))
+	if c.Totals.Total != 12762 {
+		t.Fatalf("C total %d, hand-worked 12762", c.Totals.Total)
+	}
+	c = spend(c, 116472)
+	paidAs("C paid from the balance", c, 12762, 3528, 2940, 588, 9234)
+	holds("C", 94120, 18824)
+	c, err = a.StaffHandoff(ctx, ready(c).ID, s.staff)
+	noErr(t, err)
+	paidAs("C picked up", c, 12762, 3528, 2940, 588, 9234)
+
+	// D
+	d := deliver(addWater(place("delivery", true, s.tea)), 2000)
+	if d.PaymentStatus != "unpaid" || d.FulfillmentStatus != "delivered" {
+		t.Fatalf("D: %s %s", d.PaymentStatus, d.FulfillmentStatus)
+	}
+	checked(t, "D collected short", d.ID)
+	_, err = a.RequestCreditCode(ctx, d.ID, "", "spend", s.staff)
+	wantCode(t, err, "CREDIT_AT_DOOR")
+	l, err := a.ListCash(ctx, s.branchID)
+	noErr(t, err)
+	var cc *app.CashCollection
+	for _, x := range l {
+		if x.OrderID == d.ID {
+			cc = x
+		}
+	}
+	if cc == nil || cc.AmountDue != 3528 || cc.Short != 1528 {
+		t.Fatalf("D at the door: %+v, hand-worked 35.28 due, 15.28 short", cc)
+	}
+	_, err = a.SettleShort(ctx, cc.ID, "collected", "", s.staff)
+	noErr(t, err)
+	d, err = a.GetOrder(ctx, d.ID)
+	noErr(t, err)
+	paidAs("D the rest at the counter", d, 19662, 0, 0, 0, 19662)
+	holds("D", 94120, 18824)
+
+	// E: the old code left it unpaid after the balance paid the difference
+	e := spend(addWater(place("delivery", true, s.tea)), 112944)
+	tamper(t, `UPDATE orders SET payment_status='unpaid' WHERE id=$1`, e.ID)
+	e = deliver(e, 0)
+	paidAs("E delivered", e, 19662, 3528, 2940, 588, 16134)
+	holds("E", 91180, 18236)
+
+	// F: the old code took the whole order from the balance although the
+	// tea was paid online in advance (H3)
+	f := spend(place("pickup", false, s.tea, s.water), 109416)
+	if f.Totals.Total != 12762 || f.CreditPaid != 12762 {
+		t.Fatalf("F paid %d of %d from the balance", f.CreditPaid, f.Totals.Total)
+	}
+	tamper(t, `UPDATE orders SET amount_received=9234, pay_type='online', pay_channel_id=$2, pay_method='GCash' WHERE id=$1`,
+		f.ID, gcash)
+	f, err = a.StaffHandoff(ctx, ready(f).ID, s.staff)
+	noErr(t, err)
+	paidAs("F picked up", f, 12762, 3528, 2940, 588, 9234)
+	holds("F", 88240, 17648)
+
+	rc := reconToday(t, s.store)
+	if reconRow(rc, "online") != 83004 || reconRow(rc, "stored_value") != 14112 || reconRow(rc, "cash") != 3528 ||
+		rc.Total != 100644 || rc.Cash.Counter != 1528 || rc.Cash.RiderCollected != 2000 || rc.Cash.LateCash != 1528 {
+		t.Fatalf("the day: rows %+v total %d cash %+v; hand-worked online 830.04, stored value 141.12, cash 35.28, "+
+			"together 1,006.44, at the counter 15.28, riders 20.00", rc.Rows, rc.Total, rc.Cash)
+	}
+	wantBooks(t, "B-S11", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 14112})
+	walletClean(t)
+}

@@ -188,6 +188,13 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S16 外卖茶加一瓶水", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}},
 			Fees: Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000, Delivery: 6900}},
 			want{svc: 495, tax: 1367, total: 19662, disc: []int64{0, 0}, svcs: []int64{345, 150}, taxs: []int64{869, 378}}},
+		// S24 (CODEX_REVIEW_979ad91 M2): the water of S16 taken off before the order is accepted, then
+		// another tea added: two teas 138.00, service 6.90 (3.45 each), packaging 10.00,
+		// tax 154.90 × 12% = 18.588 → 18.59, delivery 69.00 untaxed: 242.49. The teas' own tax leaves out
+		// the packaging's 1.20: 17.39, 8.695 each → 8.69 + 8.69, the cent left to the first: 8.70 and 8.69.
+		{"S24 外卖茶，退掉水之后再加一杯茶", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "tea2", Amount: 6900}},
+			Fees: Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000, Delivery: 6900}},
+			want{svc: 690, tax: 1859, total: 24249, disc: []int64{0, 0}, svcs: []int64{345, 345}, taxs: []int64{870, 869}}},
 		// S19: the second one at half price counts in pairs. Waters at 30.00, pickup.
 		// 4: 120.00 − 2 × 15.00 = 90.00, service 4.50, packaging 10.00, tax 104.50 × 12% = 12.54: 117.04.
 		// 5: the fifth is at its price again. 150.00 − 30.00 = 120.00, service 6.00, tax 136.00 × 12% = 16.32: 152.32.

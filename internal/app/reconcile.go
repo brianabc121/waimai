@@ -343,9 +343,10 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	}
 	// cash at the counter: orders paid in cash at the store, the difference
 	// of prepaid pickups (P1), and what came in afterwards for orders a
-	// rider collected too little for (P2)
+	// rider collected too little for (P2). The difference is counted once:
+	// an order corrected to cash afterwards has it in its own amount too.
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(o.total - o.credit_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
+			COALESCE(sum(o.total - o.credit_paid - o.topup_cash) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
 				+ COALESCE(sum(o.topup_cash) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d

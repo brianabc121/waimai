@@ -260,8 +260,10 @@ const refunding = ref(false)
 // an order the staff entered may be paid from the customer's store balance, with the code texted to them
 const spending = ref(false)
 const spentNote = ref('')
+// not once the rider has delivered it: what was collected short at the door is settled on the cash page
 const canSpendCredit = (o: Order) => (o.order_type === 'staff' || o.order_type === 'dine_in') && o.payment_status !== 'paid' && !o.credit_paid &&
-  o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' && can('order.handle', 'table.use', 'order.manual')
+  o.acceptance_status !== 'rejected' && o.acceptance_status !== 'cancelled' && o.fulfillment_status !== 'delivered' &&
+  can('order.handle', 'table.use', 'order.manual')
 async function spent(o: Order) {
   spending.value = false
   spentNote.value = t('sc.s.done', { s: money(o.credit_paid ?? 0, o.currency) })

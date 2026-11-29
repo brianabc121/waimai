@@ -3977,6 +3977,7 @@
  "sc.err.CREDIT_SPENT": "Le client en a déjà utilisé une partie : impossible de passer en espèces",
  "sc.err.CREDIT_PHONE": "Saisissez le mobile du client",
  "sc.err.CREDIT_OWED": "Des clients détiennent encore des soldes ici",
+ "sc.err.CREDIT_AT_DOOR": "Le livreur a déjà encaissé à la porte : réglez le reste sur la page de caisse",
  "sc.err.OTP_INVALID": "Code erroné ou expiré",
  "sc.err.OTP_WAIT": "Attendez une minute avant d'en renvoyer un",
  "sc.err.OTP_DAILY_LIMIT": "Trop de codes pour cette commande aujourd'hui",

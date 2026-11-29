@@ -3977,6 +3977,7 @@
  "sc.err.CREDIT_SPENT": "Khách đã dùng một phần nên không thể đổi sang tiền mặt",
  "sc.err.CREDIT_PHONE": "Nhập số điện thoại của khách",
  "sc.err.CREDIT_OWED": "Vẫn còn khách giữ số dư tại cửa hàng này",
+ "sc.err.CREDIT_AT_DOOR": "Tài xế đã thu tiền tại cửa, phần còn thiếu hãy xử lý ở trang đối soát tiền mặt",
  "sc.err.OTP_INVALID": "Mã sai hoặc đã hết hạn",
  "sc.err.OTP_WAIT": "Đợi một phút rồi gửi lại",
  "sc.err.OTP_DAILY_LIMIT": "Đơn này đã gửi quá nhiều mã hôm nay",
