@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>免费开店和开店引导 · 原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…7。店名、人名、手机号、价格都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  bike: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-8h5l3 8M10 9 8 6H5M15 9l1-3h3"/>',
+  bag: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  table: '<path d="M3 9h18M5 9v10M19 9v10M8 9l1-4h6l1 4"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16M10 3v18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>',
+  store: '<path d="M4 10v10h16V10M3 6l2-3h14l2 3v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M21 20a6 6 0 0 0-4-5.6"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  lang: '<path d="M4 5h9M8.5 3v2M6 5a9 9 0 0 0 6 8M11 5a10 10 0 0 1-7 9M13 21l4-10 4 10M14.5 17.5h5"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  warn: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  qr: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-3.8M8.2 13l7.6 3.8"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  chef: '<path d="M7 14a4 4 0 1 1 1.5-7.7A4 4 0 0 1 16 6a4 4 0 1 1 1 8v6H7z"/><path d="M7 17h10"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+}
+const tick = ic(I.check, 14)
+const phones = (list) => `<div class="phones">${list.map(([body, cap, cls]) => `<div><div class="phone ${cls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const url = (host, path) => `<div class="url">${ic(I.lock, 13)}<span>${host}<b>${path}</b></span></div>`
+const stepper = (n) => `<div class="stepper">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`
+const qrCells = (() => { // 示意二维码，固定图案
+  let seed = 7, out = ''
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const fin = (a, b) => x >= a && x < a + 7 && y >= b && y < b + 7
+    let k
+    if (fin(0, 0) || fin(14, 0) || fin(0, 14)) {
+      const cx = x < 7 ? x : x - 14, cy = y < 7 ? y : y - 14
+      k = cx === 0 || cx === 6 || cy === 0 || cy === 6 || (cx >= 2 && cx <= 4 && cy >= 2 && cy <= 4)
+    } else if ((x === 7 || y === 7) && (x < 8 && y < 8)) k = false
+    else { seed = (seed * 1103515245 + 12345) & 0x7fffffff; k = (seed >> 9) % 2 === 0 }
+    out += `<i class="${k ? 'k' : ''}"></i>`
+  }
+  return out
+})()
+const qr = (w = 150) => `<div class="qr" style="width:${w}px;height:${w}px">${qrCells}</div>`
+
+// 商家后台侧栏
+const NAV = ['订单', '点单', '消息', '客户管理', '桌台', '后厨', '商品', '店铺装修', '市场营销', '财务', '配送管理', '员工', '设置']
+const side = (on, guideOn = false, sub = null, prog = [3, '添加商品']) => `<div class="side">
+  <div class="shop">阿明烧腊<small><i>店主</i>明哥</small></div>
+  <div class="guide ${guideOn ? 'on' : ''}"><div class="row between"><span>开店引导</span><span>${prog[0]}/8</span></div><div class="bar"><i style="width:${prog[0] / 8 * 100}%"></i></div><small>下一步：${prog[1]}</small></div>
+  ${NAV.map(n => `<div class="it ${n === on ? 'on' : ''}">${n}</div>${n === on && sub ? sub.map(([x, o]) => `<div class="sub ${o ? 'on' : ''}">${x}</div>`).join('') : ''}`).join('')}
+</div>`
+const prep = `<div class="prep">${ic(I.warn, 17)}<span><b>店铺筹备中</b>，顾客还不能下单。完成开店引导后点“开始营业”。</span><span class="lk">打开店铺页看看</span></div>`
+
+const S = {}
+
+// 1 注册开店
+S[1] = () => phones([
+  [`${url('order.hippo.example', '/login')}<div class="pbody lg">
+    <div class="row between"><h1>登录</h1><span class="langb">${ic(I.globe, 13)}中文</span></div>
+    <div class="ltabs"><div class="on">商家后台<small>店主 · 经理 · 接单员</small></div><div>员工工作台<small>后厨 · 打包 · 骑手</small></div></div>
+    <label class="field"><span>手机号或用户名</span><div class="inp">+63 917 555 0123</div></label>
+    <label class="field"><span>密码</span><div class="inp">••••••••<span class="sfx muted">忘记密码</span></div></label>
+    <div class="pbtn">登录商家后台</div>
+    <div class="hr">还没有账号？</div>
+    <div class="obtn">${ic(I.store, 18)}免费开店</div>
+    <div class="note" style="text-align:center">注册完马上能用，不用等审核。<br>员工的账号由店主在“员工”页开。</div>
+  </div>`, '<b>① 登录页</b>：账号可以填手机号。“商家后台”标签下面多了“免费开店”，员工工作台标签和 App 里不显示'],
+  [`${url('order.hippo.example', '/signup')}<div class="pbody">
+    ${stepper(1)}
+    <div class="shead"><span class="t">免费开店</span><span class="s">第 1 步 / 共 3 步 · 验证手机号</span></div>
+    <label class="field"><span>手机号</span><div class="inp"><span class="pre">🇵🇭 +63 ▾</span>917 555 0123</div></label>
+    <label class="field"><span>验证码</span><div class="code"><span>4</span><span>8</span><span>2</span><span>9</span><span class="cur">1</span><span></span></div>
+      <span class="tiny muted">已发到 +63 917 *** 0123 · 52 秒后可重发</span></label>
+    <label class="field"><span>设置密码</span><div class="inp">••••••••••<span class="sfx muted">至少 8 位</span></div></label>
+    <label class="field"><span>你的称呼</span><div class="inp">明哥</div></label>
+    <div class="check"><span class="cb on">${tick}</span><span>我已阅读并同意<span class="link">《商家服务协议》</span>和<span class="link">《隐私政策》</span></span></div>
+    <div class="pbtn" style="margin-top:auto">下一步</div>
+  </div>`, '<b>② 验证手机号</b>：和顾客登录同一套验证码和限额。从“我的”进来的，手机号已验证，这一屏只设密码'],
+  [`${url('order.hippo.example', '/signup')}<div class="pbody">
+    ${stepper(2)}
+    <div class="shead"><span class="t">店铺信息</span><span class="s">第 2 步 / 共 3 步 · 以后都能在设置里改</span></div>
+    <label class="field"><span>店铺名称</span><div class="inp focus">阿明烧腊</div></label>
+    <div class="field"><span>业态</span><div class="chips"><span class="chip on">快餐小吃</span><span class="chip">正餐</span><span class="chip">奶茶咖啡</span><span class="chip">烘焙甜品</span><span class="chip">超市便利</span><span class="chip">其他</span></div></div>
+    <div class="field"><span>经营方式（可多选）</span><div class="modes">
+      <div class="mode on"><span class="ic">${ic(I.bike, 20)}</span><div class="grow"><b>外卖配送</b><small>自己的骑手送，按配送范围收配送费</small></div><span class="cb on">${tick}</span></div>
+      <div class="mode on"><span class="ic">${ic(I.bag, 20)}</span><div class="grow"><b>到店自取</b><small>顾客线上点单，到店拿</small></div><span class="cb on">${tick}</span></div>
+      <div class="mode"><span class="ic">${ic(I.table, 20)}</span><div class="grow"><b>堂食</b><small>扫桌码点单、店员开台</small></div><span class="cb"></span></div>
+    </div></div>
+    <div class="note">开店引导会按你选的方式列出要做的步骤。</div>
+    <div class="row" style="margin-top:auto"><div class="obtn" style="flex:0 0 96px">上一步</div><div class="pbtn grow">下一步</div></div>
+  </div>`, '<b>③ 店铺信息</b>：店名、业态、经营方式三项。业态定默认的商城分类，经营方式决定引导里有哪些步骤'],
+  [`${url('order.hippo.example', '/signup')}<div class="pbody" style="gap:10px">
+    ${stepper(3)}
+    <div class="shead"><span class="t">店铺在哪里</span><span class="s">第 3 步 / 共 3 步 · 把图钉放在店门口</span></div>
+    <div class="map" style="height:250px">
+      <div class="msearch">${ic(I.search, 16)}搜索地址、商场或店名</div>
+      <div class="blk" style="left:30px;top:70px;width:90px;height:60px"></div><div class="blk" style="left:230px;top:150px;width:80px;height:70px"></div>
+      <span class="lbl" style="left:40px;top:200px">Jupiter St</span><span class="lbl" style="left:215px;top:62px">Makati Ave</span>
+      <div class="mpin" style="left:178px;top:150px"></div>
+    </div>
+    <div class="addr"><b>128 Jupiter St</b><span class="small muted">Bel-Air, Makati, Metro Manila, Philippines</span></div>
+    <label class="field"><span>门牌号、楼层（选填）</span><div class="inp ph">例如 Unit 3, G/F</div></label>
+    <div class="kv"><span>国家：菲律宾</span><span>币种：PHP</span><span>时区：Asia/Manila</span></div>
+    <div class="tiny muted">按店铺位置自动定，币种以后不能改。</div>
+    <div class="row" style="margin-top:auto"><div class="obtn" style="flex:0 0 96px">上一步</div><div class="pbtn grow">创建店铺</div></div>
+  </div>`, '<b>④ 店铺位置</b>：复用地址库加谷歌的选点。位置定国家、币种和时区。点“创建店铺”直接进后台，不等审核'],
+])
+
+// 2 开店引导（电脑）
+const stepRow = (n, t, d, cls = '', right = '') => `<div class="st ${cls}"><span class="n">${cls === 'done' ? ic(I.check, 15) : n}</span><div class="grow"><div class="tt">${t}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${right}</div>`
+const adv = (icn, t, d, b = '去设置') => `<div class="av"><span class="ai">${ic(icn, 17)}</span><div class="grow">${t}<small>${d}</small></div><span class="dbtn sm">${b}</span></div>`
+S[2] = () => `<div class="desk"><div class="win" style="height:930px">${side('', true)}<div class="main">${prep}<div class="content">
+  <div class="row between ph1"><div><h1>开店引导</h1><p>跟着做完下面 8 步就能开始营业。做完的会自动打勾，不用自己点。</p></div><span class="dbtn">${ic(I.chat, 16)}联系平台客服</span></div>
+  <div class="panel" style="padding:14px 18px"><div class="row" style="gap:18px">
+    <div style="font-size:30px;font-weight:800" class="num">3<span style="font-size:18px;color:#9b8f80"> / 8</span></div>
+    <div class="grow"><div class="row between small" style="margin-bottom:6px"><b>还差 5 步就能开始营业</b><span class="muted">注册于今天 15:02</span></div><div class="pbar"><i style="width:37.5%"></i></div></div>
+    <div class="linkrow">${ic(I.link, 15)}<a>order.hippo.example/mall/s/ahming</a><span class="dbtn sm">复制</span></div>
+  </div></div>
+  <div class="grid2" style="flex:1">
+    <div class="steps" style="align-content:start">
+      ${stepRow(1, '注册账号', '+63 917 *** 0123 · 明哥', 'done')}
+      ${stepRow(2, '店铺资料', '电话 +63 2 8123 4567 · 营业 10:00–22:00', 'done', '<span class="dbtn ghost sm">修改</span>')}
+      ${stepRow(3, '位置和配送范围', '1 个配送区 · 配送费 ₱49 · 起送 ₱200', 'done', '<span class="dbtn ghost sm">修改</span>')}
+      <div class="st cur"><div class="row"><span class="n">4</span><div class="grow"><div class="tt" style="font-size:16px">添加商品</div></div><span class="tag warn">已加 2 / 5 件</span></div>
+        <div class="why">至少 5 件上架、有价格的商品，顾客才有得选。已经有价目表或旧的价目单的话，拍张照最快。</div>
+        <div class="ways">
+          <div class="way rec"><span class="wi">${ic(I.cam, 19)}</span><b>拍价目表识别 <span class="tag new">推荐</span></b><span>拍价目表，认出商品和价格，核对后导入</span></div>
+          <div class="way"><span class="wi">${ic(I.sheet, 19)}</span><b>Excel 导入</b><span>下载模板，填好再上传</span></div>
+          <div class="way"><span class="wi">${ic(I.plus, 19)}</span><b>一件件添加</b><span>商品不多的店，可以拍照</span></div>
+        </div>
+        <div class="cnt"><span class="dbtn pri">去添加商品 →</span><span class="dbtn ghost">稍后再做</span><span class="grow"></span><span class="mini"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span></div>
+      </div>
+      ${stepRow(5, '头像和封面', '商城和店铺页最先看到的两张图')}
+      ${stepRow(6, '收款方式', '现金、刷卡和本国的在线方式')}
+      ${stepRow(7, '试一单', '用自己的手机扫码下单，走一遍接单出餐 · 可以跳过')}
+      ${stepRow(8, '开始营业', '先做完第 2–6 步', 'lock', `<span class="dbtn dis sm">${ic(I.lock, 14)}开始营业</span>`)}
+    </div>
+    <div style="display:grid;gap:10px;align-content:start">
+      <div class="panel" style="padding:14px 14px"><h2 style="margin-bottom:8px">进阶 <span class="small muted" style="font-weight:400">不算进度，随时做</span></h2><div class="adv">
+        ${adv(I.users, '添加员工', '接单员、后厨、打包')}
+        ${adv(I.bike, '自己的骑手', '员工岗位选“骑手”')}
+        ${adv(I.phone, '装员工工作台 App', '骑手锁屏也能收单')}
+        ${adv(I.store, '外卖平台', '录 Grab、foodpanda 的单')}
+        ${adv(I.tag, '第一个优惠活动', '满减、第二件半价')}
+        ${adv(I.lang, '商品多语言', '12 种语言，自动翻译')}
+      </div></div>
+      <div class="note" style="background:#fff;border:1px solid var(--oline)">只有店主看得到开店引导。做完后 30 天，这一项会移到“设置”下面。</div>
+    </div>
+  </div>
+</div></div></div></div>`
+
+// 3 手把手提示（配送地图）
+S[3] = () => `<div class="desk"><div class="win">${side('配送管理', false, [['骑手', 0], ['配送地图', 1]], [2, '位置和配送范围'])}<div class="main">${prep}<div class="content">
+  <div class="row between ph1"><div><h1>配送地图</h1><p>店铺位置和配送区。顾客的地址在哪个配送区里，就按那个区的配送费和起送金额。</p></div><span class="dbtn pri">保存</span></div>
+  <div class="mapwrap">
+    <div class="zl">
+      <div class="panel" style="padding:13px 14px"><div class="small muted">店铺位置</div><b>128 Jupiter St, Makati</b><div class="tiny muted">图钉不准可以在地图上拖动</div></div>
+      <div class="panel" style="padding:13px 14px;display:grid;gap:10px" id="zp">
+        <div class="row between"><b>配送区</b><span class="dbtn sm pri">${ic(I.plus, 14)}新建配送区</span></div>
+        <div class="row" style="gap:8px"><span style="width:12px;height:12px;border-radius:3px;background:#d9480f"></span><b class="grow">配送区 1（画图中）</b></div>
+        <label class="field"><span class="small muted">配送费（PHP）</span><div class="inp" style="min-height:38px">49</div></label>
+        <label class="field"><span class="small muted">起送金额（PHP）</span><div class="inp" style="min-height:38px">200</div></label>
+        <div class="tiny muted">已点 5 个点，点第一个点闭合</div>
+      </div>
+    </div>
+    <div class="map bigmap" id="bm">
+      <div class="blk" style="left:60px;top:80px;width:150px;height:90px"></div><div class="blk" style="left:520px;top:300px;width:160px;height:110px"></div><div class="blk" style="left:740px;top:90px;width:120px;height:120px"></div>
+      <span class="lbl" style="left:90px;top:410px">Jupiter St</span><span class="lbl" style="left:470px;top:60px">Makati Ave</span><span class="lbl" style="left:760px;top:420px">Paseo de Roxas</span>
+      <svg class="poly" viewBox="0 0 960 560" preserveAspectRatio="none"><polygon points="300,120 640,95 760,300 600,470 330,430" fill="rgba(217,72,15,.16)" stroke="#d9480f" stroke-width="3" stroke-dasharray="8 6"/>
+        ${[[300, 120], [640, 95], [760, 300], [600, 470], [330, 430]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === 0 ? 10 : 7}" fill="#fff" stroke="#d9480f" stroke-width="3"/>`).join('')}</svg>
+      <div class="mpin" style="left:500px;top:285px"></div>
+    </div>
+  </div>
+</div>
+<div class="spot" id="spot"></div>
+<div class="tip b" id="tip">
+  <div class="row between"><span class="tk">手把手 · 第 2 处 / 共 4 处</span><span class="tdots"><i class="on"></i><i class="on"></i><i></i><i></i></span></div>
+  <h4>在地图上点几下，围出配送范围</h4>
+  <p>沿着你愿意送到的路口一个一个点，最后点回第一个点就闭合了。范围以外的顾客会看到“不在配送范围”。</p>
+  <div class="acts"><span class="dbtn ghost sm">跳过提示</span><span class="grow"></span><span class="dbtn sm">上一处</span><span class="dbtn pri sm">下一处：配送费</span></div>
+</div>
+<div class="gbar"><span class="ring" style="background:conic-gradient(var(--gold) 0 25%, #5b4a3e 25% 100%)"><i>2/8</i></span><span>开店引导 · 第 3 步 <b>位置和配送范围</b> <small>· 保存后自动打勾</small></span><span class="gb">回到引导</span></div>
+</div></div></div>`
+
+// 4 商家手机版
+const mbar = (t, sub = '') => `<div class="mbar"><span class="hb"><i></i><i></i><i></i></span><div class="grow">${t}${sub ? `<small>${sub}</small>` : ''}</div></div>`
+const mprep = `<div class="mprep">${ic(I.warn, 13)} 店铺筹备中，顾客还不能下单</div>`
+S[4] = () => phones([
+  [`${mbar('开店引导', '阿明烧腊 · 店主')}${mprep}<div class="mscroll">
+    <div class="mcard"><div class="row"><b class="num" style="font-size:24px">3<span style="font-size:15px;color:#9b8f80"> / 8</span></b><div class="grow"><div class="small b" style="margin-bottom:5px">还差 5 步就能开始营业</div><div class="pbar"><i style="width:37.5%"></i></div></div></div></div>
+    <div class="steps">
+      ${stepRow(1, '注册账号', '', 'done')}${stepRow(2, '店铺资料', '', 'done')}${stepRow(3, '位置和配送范围', '', 'done')}
+      <div class="st cur"><div class="row"><span class="n">4</span><div class="grow tt">添加商品</div><span class="tag warn">2 / 5</span></div>
+        <div class="why">至少 5 件上架、有价格的商品。有价目表的话拍张照最快。</div>
+        <div class="row" style="gap:8px;margin-left:34px"><span class="dbtn pri sm grow">去添加商品</span><span class="dbtn ghost sm">稍后</span></div></div>
+      ${stepRow(5, '头像和封面')}${stepRow(6, '收款方式')}${stepRow(7, '试一单', '可以跳过')}${stepRow(8, '开始营业', '', 'lock')}
+    </div></div>`, '<b>① 引导清单</b>：手机上一栏排开，当前一步自动展开。进度存在服务端，电脑上做的这里也打勾', 'off'],
+  [`${mbar('商品 · 批量导入', '阿明烧腊')}${mprep}<div class="mscroll" style="position:relative">
+    <div class="mcard" style="display:grid;gap:9px;position:relative;z-index:22;box-shadow:0 0 0 3px #fff, 0 0 0 999px rgba(20,16,12,.52)">
+      <div class="row"><span class="wi" style="width:40px;height:40px;border-radius:11px;background:var(--orange-soft);color:var(--orange);display:grid;place-items:center">${ic(I.cam, 21)}</span><div class="grow"><b>拍价目表识别</b><div class="tiny muted">一次最多 20 张 · 新店每天 20 张</div></div></div>
+      <div class="obtn" style="min-height:40px;font-size:14px">${ic(I.cam, 17)}拍照或选图片</div>
+    </div>
+    <div class="mcard"><div class="row"><span style="width:40px;height:40px;border-radius:11px;background:#f3f4f6;display:grid;place-items:center">${ic(I.sheet, 20)}</span><div class="grow"><b>Excel 导入</b><div class="tiny muted">下载模板，填好再上传</div></div></div></div>
+    <div class="mcard"><div class="row"><span style="width:40px;height:40px;border-radius:11px;background:#f3f4f6;display:grid;place-items:center">${ic(I.plus, 20)}</span><div class="grow"><b>一件件添加</b><div class="tiny muted">名称、价格、图片、分类</div></div></div></div>
+    <div class="mtip" style="top:150px;z-index:23">
+      <div class="row between"><span class="tk" style="font-size:12px;color:var(--red);font-weight:700">手把手 · 第 1 处 / 共 3 处</span><span class="tiny muted">跳过</span></div>
+      <h4>拍一张价目表，系统帮你录</h4>
+      <p>对着店里的价目表或旧的价目单拍，系统认出商品名和价格。<b>你核对过才会导入</b>，认错的可以改。</p>
+      <div class="row" style="margin-top:10px"><span class="grow"></span><span class="dbtn pri sm">下一处</span></div>
+    </div>
+  </div>`, '<b>② 手把手提示（手机）</b>：从引导点进来才出现，高亮要点的地方，底下一张小卡说明，可以跳过', 'off'],
+  [`${mbar('开店引导', '阿明烧腊 · 店主')}${mprep}<div class="mscroll">
+    <div class="steps">${stepRow(6, '收款方式', '', 'done')}</div>
+    <div class="st cur" style="background:#fff"><div class="row"><span class="n">7</span><div class="grow tt">试一单</div><span class="tag">可以跳过</span></div>
+      <div class="why" style="margin-left:0">用你的手机扫码，像顾客一样下一单。顾客现在还看不到你的店，只有扫这个码的人能下单。</div>
+      <div class="row" style="align-items:flex-start;gap:12px">${qr(128)}<div class="mlist grow" style="padding-top:2px">
+        <div><span class="okc">${ic(I.check, 12)}</span>扫码下单</div>
+        <div><span class="waitc"></span><b>去订单台接单</b></div>
+        <div style="color:#9b8f80"><span class="cb" style="border-radius:50%"></span>出餐</div>
+        <div style="color:#9b8f80"><span class="cb" style="border-radius:50%"></span>取消这张试单</div>
+      </div></div>
+      <div class="note warn" style="margin-top:10px">收到试单 <b>Hippo-1</b> · 叉烧饭 × 1 · 等你接单</div>
+      <div class="row" style="gap:8px;margin-top:10px"><span class="dbtn pri sm grow">去订单台接单</span><span class="dbtn ghost sm">换个码</span></div>
+      <div class="tiny muted" style="margin-top:8px">试完点“取消订单”。没收款的取消单不进对账。</div>
+    </div>
+    <div class="steps">${stepRow(8, '开始营业', '', 'lock')}</div>
+  </div>`, '<b>③ 试一单</b>：试单码只在筹备期有效。下单后这一步实时变成“等你接单”，接单就算完成', 'off'],
+  [`${mbar('开店引导', '阿明烧腊 · 店主')}<div class="mscroll" style="opacity:.6">
+    <div class="mcard"><div class="row"><b class="num" style="font-size:24px">7<span style="font-size:15px;color:#9b8f80"> / 8</span></b><div class="grow"><div class="small b" style="margin-bottom:5px">只差最后一步</div><div class="pbar"><i style="width:87.5%"></i></div></div></div></div>
+    <div class="steps">${stepRow(5, '头像和封面', '', 'done')}${stepRow(6, '收款方式', '', 'done')}${stepRow(7, '试一单', '', 'done')}</div></div>
+    <div class="sheetdim"></div>
+    <div class="sheet"><div class="grab"></div><h3>开始营业</h3>
+      <div class="mlist">
+        <div><span class="okc">${ic(I.check, 12)}</span>店铺资料、营业时间 10:00–22:00</div>
+        <div><span class="okc">${ic(I.check, 12)}</span>位置和 1 个配送区</div>
+        <div><span class="okc">${ic(I.check, 12)}</span>12 件上架商品</div>
+        <div><span class="okc">${ic(I.check, 12)}</span>头像和封面已发布</div>
+        <div><span class="okc">${ic(I.check, 12)}</span>收款方式：现金、GCash、Maya</div>
+      </div>
+      <div class="row" style="border-top:1px solid #f0f1f3;padding-top:11px"><div class="grow"><b>同时上架外卖商城</b><div class="tiny muted">附近的顾客能在商城里找到你。新店 30 天内带“新店”标签</div></div><span class="sw on"></span></div>
+      <div class="note">开始营业后，店铺页、扫码点单都对顾客开放，试单码作废。</div>
+      <div class="pbtn red">开始营业</div>
+    </div>`, '<b>④ 开始营业</b>：先检查必做项，可以选同时上架商城。开业后引导页换成“开张大吉”和分享卡', 'off'],
+])
+
+// 5 顾客端
+const item = (cls, n, d, p, on = true) => `<div class="item"><span class="im ${cls}"></span><div class="grow"><b>${n}</b><div class="tiny" style="color:var(--muted)">${d}</div><div class="pr">₱${p}</div></div><span class="add ${on ? '' : 'off'}">+</span></div>`
+S[5] = () => phones([
+  [`<div class="cbar"><span class="back">‹</span><span class="grow">阿明烧腊</span></div>
+    <div class="cover">店铺封面<span class="logo">明</span></div>
+    <div class="sinfo"><h2>阿明烧腊</h2><div class="small" style="color:var(--muted)">快餐小吃 · 外卖 · 自取 · Makati</div></div>
+    <div class="soon"><span class="si">${ic(I.store, 22)}</span><div class="grow"><b>即将开业</b><div class="small" style="color:var(--muted)">店家还在准备，暂时不能下单，过几天再来看看。</div></div></div>
+    <div class="items">${item('', '叉烧饭', '蜜汁叉烧、青菜、例汤', '180', false)}${item('b', '烧鸭饭', '半肥瘦、梅酱', '195', false)}${item('c', '双拼饭', '叉烧加烧鸭', '230', false)}</div>
+    <div class="cartbar off">本店即将开业</div>`, '<b>① 筹备中的店铺页</b>：顾客看得到店名、封面和商品，但不能加购物车。商城里也不出现', 'cu'],
+  [`<div class="cbar"><span class="back">‹</span><span class="grow">阿明烧腊</span></div>
+    <div class="trystrip">${ic(I.eye, 16)}试单模式：这是你的店，只有你能看到</div>
+    <div class="cover" style="height:120px">店铺封面<span class="logo">明</span></div>
+    <div class="sinfo"><h2>阿明烧腊</h2><div class="small" style="color:var(--muted)">快餐小吃 · 外卖 · 自取 · Makati</div></div>
+    <div class="items">${item('', '叉烧饭', '蜜汁叉烧、青菜、例汤', '180')}${item('b', '烧鸭饭', '半肥瘦、梅酱', '195')}${item('c', '双拼饭', '叉烧加烧鸭', '230')}${item('d', '冻柠茶', '少糖可选', '75')}</div>
+    <div class="cartbar"><span class="grow"><b>₱180</b> <span class="tiny" style="opacity:.8">配送费 ₱49</span></span><span class="go">去结算</span></div>`, '<b>② 店主扫试单码</b>：顶部金色条说明是试单。结算、登录、下单和正式顾客完全一样', 'cu'],
+  [`<div class="mtop"><div class="row between"><span class="small">${ic(I.pin, 15)} Bel-Air, Makati ▾</span><span class="small">消息</span></div><div class="msrch">搜索店铺或商品</div></div>
+    <div class="items" style="padding-top:12px">
+      <div class="mcard2"><span class="im" style="background:linear-gradient(135deg,#7c2d12,#f59e0b)"></span><div class="grow" style="display:grid;gap:3px"><div class="row" style="gap:6px"><b>阿明烧腊</b><span class="tag new">新店</span></div><span class="sub">快餐小吃 · 1.2 km · 约 30 分钟</span><span class="sub">配送费 ₱49 · 起送 ₱200</span><span class="tag" style="justify-self:start;background:#fdecea;color:#a02c20">满 ₱300 减 ₱30</span></div></div>
+      <div class="mcard2"><span class="im" style="background:linear-gradient(135deg,#6b4423,#c08a5b)"></span><div class="grow" style="display:grid;gap:3px"><b>马卡蒂小馆</b><span class="sub">正餐 · 0.8 km · 约 25 分钟 · 月售 1.2k</span><span class="sub">配送费 ₱39 · 起送 ₱150</span></div></div>
+      <div class="mcard2"><span class="im" style="background:linear-gradient(135deg,#9a6b3f,#e9b872)"></span><div class="grow" style="display:grid;gap:3px"><b>一品湘</b><span class="sub">正餐 · 1.9 km · 约 40 分钟 · 月售 860</span><span class="sub">配送费 ₱59 · 起送 ₱250</span></div></div>
+      <div class="mcard2"><span class="im" style="background:linear-gradient(135deg,#b45309,#fcd34d)"></span><div class="grow" style="display:grid;gap:3px"><b>好味道</b><span class="sub">快餐小吃 · 2.3 km · 约 45 分钟</span><span class="sub">配送费 ₱59 · 起送 ₱200</span></div></div>
+    </div>
+    <div class="tabbar"><span class="on">首页</span><span>订单</span><span>我的</span></div>`, '<b>③ 商城里的新店</b>：开始营业且必做项齐了才上架。新店 30 天内卡片带“新店”标签', 'cu'],
+])
+
+// 6 平台后台：新店巡检
+const ANAV = ['总览', '商户', '门店', '商品', '订单', '顾客服务', '所有会话', '平台客服', '消息助手', '模型接入', 'token 用量', '密钥设置', 'Worker', 'API 监控', '操作记录']
+const aside = (on) => `<div class="side"><div class="shop">河马点餐 · 平台后台<small>管理员 admin</small></div>${ANAV.map(n => `<div class="it ${n === on ? 'on' : ''}">${n}${n === '商户' ? '<span class="dot">3</span>' : ''}</div>`).join('')}</div>`
+const atabs = (on) => `<div class="tabs">${['商户列表', '新店巡检', '自助开店设置'].map(t => `<span class="${t === on ? 'on' : ''}">${t}${t === '新店巡检' ? '<span class="dot">3</span>' : ''}</span>`).join('')}</div>`
+const prow = (p, cls = '') => `<div class="pg"><div class="pbar"><i style="width:${p / 8 * 100}%${cls}"></i></div><span class="num small">${p}/8</span></div>`
+S[6] = () => `<div class="desk"><div class="win adm">${aside('商户')}<div class="main" style="flex-direction:row"><div class="content" style="min-width:0">
+  <div class="ph1"><h1>商户</h1><p>自助注册的店注册完马上能用。新店期 30 天内在这里巡检，有问题可以从商城隐藏或暂停。</p></div>
+  ${atabs('新店巡检')}
+  <div class="stats"><div class="stat"><div class="v">4</div><div class="k">今天新注册</div></div><div class="stat"><div class="v">2</div><div class="k">今天开始营业</div></div><div class="stat"><div class="v">27</div><div class="k">新店期中</div></div><div class="stat"><div class="v" style="color:#b93a08">3</div><div class="k">有风险标签、没处理</div></div></div>
+  <div class="row small" style="gap:8px"><span class="chip on" style="border-color:var(--orange);background:var(--orange-soft);color:#b93a08">全部 27</span><span class="chip">有风险标签 3</span><span class="chip">已营业 15</span><span class="chip">筹备中 12</span><span class="chip">已看过 9</span></div>
+  <div class="apanel" style="padding:6px 10px;flex:1"><table class="t"><thead><tr><th>店铺</th><th>注册</th><th>开店进度</th><th>商品 / 订单</th><th>风险</th><th>状态</th></tr></thead><tbody>
+<tr class="pick"><td><b>🇵🇭 Jollibea Express</b><div class="tiny muted">/mall/s/jollibea-express</div></td><td class="small nw">今天 13:41</td><td>${prow(8)}</td><td class="num nw">6 / 0</td><td><span class="tag bad">疑似冒用品牌</span><br><span class="tag warn" style="margin-top:3px">同地址 3 家</span></td><td><span class="tag ok">营业中</span></td></tr>
+<tr class=""><td><b>🇵🇭 阿明烧腊</b><div class="tiny muted">/mall/s/ahming</div></td><td class="small nw">今天 15:02</td><td>${prow(3)}<div class="tiny muted">卡在：添加商品</div></td><td class="num nw">2 / 0</td><td></td><td><span class="tag warn">筹备中</span></td></tr>
+<tr class=""><td><b>🇵🇭 Sabor Manila</b><div class="tiny muted">/mall/s/sabor-manila</div></td><td class="small nw">昨天 19:20</td><td>${prow(8)}</td><td class="num nw">34 / 12</td><td></td><td><span class="tag ok">营业中</span></td></tr>
+<tr class=""><td><b>🇲🇾 金龙茶餐厅</b><div class="tiny muted">/mall/s/s10031</div></td><td class="small nw">11-27</td><td>${prow(7)}<div class="tiny muted">没试单</div></td><td class="num nw">48 / 3</td><td><span class="tag">号码不同国</span></td><td><span class="tag ok">营业中</span></td></tr>
+<tr class=""><td><b>🇵🇭 好运来小吃</b><div class="tiny muted">/mall/s/s10029</div></td><td class="small nw">11-26</td><td>${prow(8)}</td><td class="num nw">22 / 9</td><td><span class="tag bad">被举报 2 次</span></td><td><span class="tag bad">商城已隐藏</span></td></tr>
+<tr class=""><td><b>🇸🇬 Kopi Corner</b><div class="tiny muted">/mall/s/kopi-corner</div></td><td class="small nw">11-15</td><td>${prow(2)}<div class="tiny muted">卡在：配送范围</div></td><td class="num nw">0 / 0</td><td><span class="tag">14 天没开张</span></td><td><span class="tag warn">筹备中</span></td></tr>
+</tbody></table></div>
+</div>
+<div class="drawer">
+  <div class="row between"><b style="font-size:17px">Jollibea Express</b>${ic(I.x, 18)}</div>
+  <div class="small muted">今天 13:41 自助注册 · +63 905 *** 4410 · 从官网进来 · 今天 14:20 开始营业</div>
+  <div class="mock"><div class="cv"></div><div style="padding:8px 10px" class="small"><b>Jollibea Express</b> · 快餐小吃 · 6 件商品<div class="tiny muted">Chickenjoy ₱99 · Spaghetti ₱75 · Burger Steak ₱89 …</div></div></div>
+  <div style="display:grid;gap:7px">
+    <div class="flag bad">${ic(I.warn, 16)}<span><b>疑似冒用品牌</b>：店名和名单里的 “Jollibee” 很像</span></div>
+    <div class="flag">${ic(I.warn, 16)}<span><b>同地址 3 家</b>：同一网络地址 2 小时内还注册了 “Jolibe Chicken”“JB Express”</span></div>
+    <div class="flag info">${ic(I.shield, 16)}<span>新店期到 12-29 · 店铺短信今天 0/50 · 充值送未开</span></div>
+  </div>
+  <div class="abtns"><span class="dbtn">${ic(I.eye, 15)}打开店铺页</span><span class="dbtn">只读进入门店</span><span class="dbtn">${ic(I.chat, 15)}联系商家</span><span class="dbtn redb">从商城隐藏</span><span class="dbtn redb">暂停商户</span><span class="dbtn okb">看过没问题</span></div>
+  <div class="tiny muted">“看过没问题”会结束新店期、清掉风险标签，写进操作记录。</div>
+</div></div></div></div>`
+
+// 7 平台后台：自助开店设置和漏斗
+const fr = (k, n, p, low = false) => `<div class="fr"><span>${k}</span><div class="fb"><i class="${low ? 'low' : ''}" style="width:${p}%"></i></div><span class="num"><b>${n}</b> <span class="tiny muted">${p}%</span></span></div>`
+S[7] = () => `<div class="desk"><div class="win adm">${aside('商户')}<div class="main"><div class="content">
+  <div class="ph1"><h1>商户</h1><p>自助开店的总开关、新店期限额和防刷设置。改动立即生效，写进操作记录。</p></div>
+  ${atabs('自助开店设置')}
+  <div style="display:grid;grid-template-columns:1fr 470px;gap:16px;flex:1;min-height:0">
+    <div class="apanel" style="padding:6px 18px">
+      <div class="setrow"><span class="k">自助开店<small>关了以后注册页显示“暂停开放”</small></span><span class="sw on"></span><span class="small muted">开</span></div>
+      <div class="setrow"><span class="k">开通方式</span><span class="radio"><i class="on"></i>注册即可开始营业</span><span class="radio"><i></i>开始营业要平台同意 <span class="tiny muted">（集中刷假店时用）</span></span></div>
+      <div class="setrow"><span class="k">能注册的国家<small>按手机号区号判断</small></span><span class="sel">不限 ▾</span><span class="tiny muted">短信服务商那边也要开通对应国家</span></div>
+      <div class="setrow"><span class="k">每个网络地址每天最多注册</span><span class="sel">3 家</span><span class="k" style="width:auto;margin-left:18px">新店期</span><span class="sel">30 天</span></div>
+      <div class="setrow" style="align-items:flex-start"><span class="k">新店期限额</span><div class="lim grow"><div class="h">项目</div><div class="h">新店期</div><div class="h">之后</div>
+        <div>店铺短信（订单通知、叫号）</div><div>每天 50 条</div><div>不单独限</div>
+        <div>图片识别导入</div><div>每天 20 张</div><div>每天 60 张</div>
+        <div>员工账号</div><div>10 个</div><div>不限</div>
+        <div>上传文件</div><div>500 MB</div><div>按存储设置</div>
+        <div style="border:0">充值送、会员充值</div><div style="border:0">不能开</div><div style="border:0">能开</div></div></div>
+      <div class="setrow"><span class="k">举报几次自动从商城隐藏</span><span class="sel">2 次</span><span class="k" style="width:auto;margin-left:18px">不开张自动归档</span><span class="sel">90 天</span></div>
+      <div class="setrow" style="align-items:flex-start"><span class="k">知名品牌名单<small>命中只打标签，不拦注册</small></span><div class="ta grow">Jollibee、McDonald's / 麦当劳、KFC / 肯德基<br>Chowking、Mang Inasal、Greenwich …</div></div>
+      <div class="setrow"><span class="k">人机验证</span><span class="tag off">未启用</span><span class="small muted">在“密钥设置”填 Turnstile 密钥后，只在可疑时出现</span></div>
+    </div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="apanel"><div class="row between" style="margin-bottom:12px"><b style="font-size:16px">开店漏斗</b><span class="tiny muted">最近 30 天 · 按注册的店算</span></div>
+        <div class="funnel">
+          ${fr('注册', 128, 100)}${fr('填完店铺信息', 121, 95)}${fr('位置和配送范围', 98, 77)}${fr('加够 5 件商品', 71, 55, true)}${fr('头像和封面', 66, 52)}${fr('开始营业', 58, 45)}${fr('7 天内有真实订单', 37, 29)}
+        </div>
+        <div class="note warn" style="margin-top:12px">卡人最多的一步：<b>加够 5 件商品</b>（掉了 27 家）。其中 19 家没用过拍价目表识别。试过单的 49 家里 46 家开始营业。</div>
+      </div>
+      <div class="apanel"><b>今天</b><div class="row small" style="gap:14px;margin-top:8px;flex-wrap:wrap"><span>注册验证码 <b>46</b> 条 · 用掉 <b>39</b></span><span>新注册 <b>4</b></span><span>被限速 <b>2</b> 次</span><span>全平台验证码 <b>312</b> / 告警线 2,000</span></div></div>
+    </div>
+  </div>
+</div></div></div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+// 第 3 张：高亮框跟着地图走
+const bm = document.getElementById('bm'), spot = document.getElementById('spot'), tipEl = document.getElementById('tip')
+if (bm && spot) {
+  const w = bm.closest('.win').getBoundingClientRect(), r = bm.getBoundingClientRect()
+  Object.assign(spot.style, { left: r.left - w.left - 6 + 'px', top: r.top - w.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' })
+  Object.assign(tipEl.style, { left: r.right - w.left - 352 + 'px', top: r.top - w.top + 18 + 'px' })
+}
+</script>
+</body>
+</html>
