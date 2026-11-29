@@ -426,7 +426,7 @@ brian 的要求：
 - 顾客和商家的聊天、平台客服不变，还是 OpenIM。
 - “员工独立聊天身份”这个遗留项和本功能脱钩，以后单独做。
 
-第 10 节里和 OpenIM 群有关的内容（群、群回调、禁言）因此作废，表结构以迁移 `00095_rider_chat.sql` 为准：
+第 10 节里和 OpenIM 群有关的内容（群、群回调、禁言）因此作废，表结构以迁移 `00097_rider_chat.sql` 为准：
 
 | 表 | 内容 |
 |---|---|
@@ -459,4 +459,4 @@ brian 的要求：
 | 第三批 | 语音通话、悬浮窗、来电提醒、通话记录、安卓 App 麦克风 | 待做 |
 | 第四批 | 商家“骑手会话”只读页和权限、平台后台、部署文档、真机清单 | 待做 |
 
-第一批的代码：后端 `internal/app/rider_chat.go`、`internal/httpapi/rider_chat.go`、迁移 `00095_rider_chat.sql`；前端 `web/src/riderChat.ts`、`web/src/views/chat/RiderChat.vue`（顾客 `/chat/rider/<订单令牌>`，骑手 `/work/chat/<订单号>`）；测试 `internal/app/rider_chat_test.go`、`e2e/riderchat.cjs`。
+第一批的代码：后端 `internal/app/rider_chat.go`、`internal/httpapi/rider_chat.go`、迁移 `00097_rider_chat.sql`；前端 `web/src/riderChat.ts`、`web/src/views/chat/RiderChat.vue`（顾客 `/chat/rider/<订单令牌>`，骑手 `/work/chat/<订单号>`）；测试 `internal/app/rider_chat_test.go`、`e2e/riderchat.cjs`。

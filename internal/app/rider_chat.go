@@ -21,7 +21,7 @@ import (
 // system's own tables: the pages send through this server and are told about
 // new messages over the same stream that keeps the order pages up to date.
 // The conversation itself follows the delivery task (the trigger in migration
-// 00095); this file is what people do in it.
+// 00097); this file is what people do in it.
 
 const (
 	riderChatTextMax = 1000
