@@ -65,7 +65,6 @@ var (
 )
 
 const (
-	defaultAssistModel = "claude-opus-5-5"
 	// assistPromptVersion goes up with every change of the fixed prompts;
 	// the platform's page shows it, and the evaluation records it. 2: the
 	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md).
@@ -107,9 +106,6 @@ func (a *App) assistCfg() assistConfig {
 	}
 	c := assistConfig{On: cfg.AssistantOn == "true", SupportOn: cfg.SupportAssistantOn == "true",
 		Model: strings.TrimSpace(cfg.AssistantModel), DailyCases: 50, DailyTokens: 500000, MaxTurns: 8}
-	if c.Model == "" {
-		c.Model = defaultAssistModel
-	}
 	if n, err := strconv.Atoi(cfg.AssistantDailyCases); err == nil && n > 0 {
 		c.DailyCases = n
 	}

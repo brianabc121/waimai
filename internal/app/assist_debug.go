@@ -321,6 +321,15 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 		}
 	}
 	r.Lookup = &assistLookupLog{Products: w.products, Orders: w.orders, FAQ: w.faq}
+	if r.Lookup.Orders == nil {
+		r.Lookup.Orders = []assistOrderFact{}
+	}
+	if r.Lookup.Products == nil {
+		r.Lookup.Products = []assistProductFact{}
+	}
+	if r.Lookup.FAQ == nil {
+		r.Lookup.FAQ = []assistFAQHit{}
+	}
 	if len(w.send) > 0 && len(w.send) < len(w.lines) {
 		r.Lookup.Earlier = w.c.RollingSummary
 	}
@@ -375,7 +384,19 @@ func maskPII(s string, words []string) string {
 	}
 	s = piiMail.ReplaceAllString(s, "[email]")
 	s = piiOrder.ReplaceAllString(s, "[order]")
-	return piiPhone.ReplaceAllString(s, "[phone]")
+	// nine digits or more: a phone number (a date has eight)
+	return piiPhone.ReplaceAllStringFunc(s, func(m string) string {
+		n := 0
+		for _, r := range m {
+			if r >= '0' && r <= '9' {
+				n++
+			}
+		}
+		if n < 9 {
+			return m
+		}
+		return "[phone]"
+	})
 }
 
 // customerSecrets are a customer's own names, phone numbers and addresses.
@@ -631,8 +652,9 @@ func (a *App) saveDebugResults(ctx context.Context, runID, itemID int64, res []A
 // debugDiffers: the configurations answered differently in a way worth a
 // look (§5.5): one passed a check another failed, or one handed on.
 func debugDiffers(res []AssistDebugResult) bool {
+	// the words always differ between models: what counts is what came of it
 	for _, r := range res[1:] {
-		if r.Checks.faults() != res[0].Checks.faults() || (r.Handed == "") != (res[0].Handed == "") || r.Stage != res[0].Stage {
+		if r.Checks.faults() != res[0].Checks.faults() || (r.Handed == "") != (res[0].Handed == "") || r.Stage != res[0].Stage || r.Tier != res[0].Tier {
 			return true
 		}
 	}

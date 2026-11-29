@@ -675,7 +675,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 		return nil, err
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
-		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": defaultAssistModel,
+		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8"}}
 	for _, k := range assistSettingKeys {
 		out.Settings[k] = saved[k].value
