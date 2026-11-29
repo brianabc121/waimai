@@ -658,6 +658,10 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if quoted.Input.BrandID != br.ID {
 			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired, please review the amount again")
 		}
+		// A store getting ready takes only the orders its owner tries.
+		if err := a.forCustomers(b, quoted.Input.Try); err != nil {
+			return err
+		}
 		// Re-price against the live menu; anything that moved needs a new confirmation.
 		a.forCustomer(b.forBrand(br))
 		cur, err := computeQuote(ctx, tx, b, quoted.Input, phone)

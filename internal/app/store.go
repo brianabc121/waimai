@@ -87,7 +87,20 @@ type Branch struct {
 	// StoreNo names the store's own page: <store_no>.<site domain>.
 	StoreNo      int    `json:"store_no"`
 	DayResetTime string `json:"day_reset_time"`
+	// OpenedAt is when the owner opened the store to customers; nil while it
+	// is getting ready (docs/MERCHANT_SIGNUP_DESIGN.md §6). Preparing says
+	// the same for the pages.
+	OpenedAt  *time.Time `json:"opened_at"`
+	Preparing bool       `json:"preparing"`
+	// BusinessType and ServiceModes are what the owner said when signing up
+	// (quick, full, tea, bakery, mart, other; delivery, pickup, dine_in).
+	BusinessType string   `json:"business_type"`
+	ServiceModes []string `json:"service_modes"`
+	// tryNonce makes the link to try ordering while the store gets ready.
+	tryNonce []byte
 }
+
+var errOpeningSoon = Err(http.StatusConflict, "STORE_OPENING_SOON", "this store is opening soon and does not take orders yet")
 
 var errStoreClosed = Err(http.StatusConflict, "STORE_CLOSED", "the store is not taking orders right now")
 
@@ -170,7 +183,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 	lat, lng, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent, detour_meters,
 	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
-	store_code, day_reset_time, store_no`
+	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -179,7 +192,8 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.AcceptTimeoutMinutes, &b.DeliveryEnabled, &b.PickupEnabled, &b.Paused, &b.OpenTime, &b.CloseTime, &b.NotifySMS,
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
-		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo)
+		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
+		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -187,6 +201,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		return nil, err
 	}
 	b.OpenNow = b.isOpen(time.Now())
+	b.Preparing = b.OpenedAt == nil
 	return &b, nil
 }
 
@@ -520,6 +535,9 @@ type Storefront struct {
 	Media []Media `json:"media"`
 	// MachineTranslated: some of the menu is shown machine translated.
 	MachineTranslated bool `json:"machine_translated"`
+	// TryMode: the page was opened with the store's link to try ordering
+	// while it gets ready (set by the server from ?try=).
+	TryMode bool `json:"try_mode"`
 }
 
 func (a *App) Storefront(ctx context.Context, slug string) (*Storefront, error) {

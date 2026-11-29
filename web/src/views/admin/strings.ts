@@ -40,7 +40,7 @@ extend({
   'adm.find': ['搜索店名、链接、城市', 'Search name, link or city'], 'adm.store': ['店铺', 'Store'], 'adm.city': ['城市', 'City'],
   'adm.hide': ['下架', 'Take off'], 'adm.unhide': ['恢复展示', 'Put back'],
   'adm.st_shown': ['展示中', 'Listed'], 'adm.st_hidden': ['平台已下架', 'Taken off'], 'adm.st_off': ['商家关闭了展示', 'Opted out'], 'adm.st_suspended': ['商户已暂停', 'Merchant suspended'],
-  'adm.st_no_location': ['没有店铺位置', 'No location'], 'adm.st_no_zones': ['没画配送范围', 'No delivery area'],
+  'adm.st_preparing': ['筹备中，还没开始营业', 'Getting ready, not open yet'], 'adm.st_no_location': ['没有店铺位置', 'No location'], 'adm.st_no_zones': ['没画配送范围', 'No delivery area'],
   'ad.title': ['平台管理后台', 'Platform admin'], 'ad.product': ['外卖点餐系统', 'Waimai'],
   'ad.g_monitor': ['监控', 'Monitoring'], 'ad.g_merchants': ['商家', 'Merchants'], 'ad.g_system': ['系统', 'System'],
   'ad.dashboard': ['总览', 'Overview'], 'ad.api': ['API 监控', 'API'], 'ad.worker': ['Worker 和任务', 'Worker & jobs'],

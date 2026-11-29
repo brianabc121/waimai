@@ -498,6 +498,17 @@ type Application struct {
 	CustomerID   int64            `json:"customer_id,omitempty"`
 	AccountPhone string           `json:"account_phone,omitempty"`
 	Lead         *ApplicationLead `json:"lead,omitempty"`
+	// Opened is the store the lead's number has opened by signing up
+	// (docs/MERCHANT_SIGNUP_DESIGN.md §9.1), for the platform only.
+	Opened *OpenedStore `json:"opened,omitempty"`
+}
+
+// OpenedStore is a store a lead opened by itself.
+type OpenedStore struct {
+	MerchantID int64  `json:"merchant_id"`
+	Name       string `json:"name"`
+	Slug       string `json:"slug"`
+	Preparing  bool   `json:"preparing"`
 }
 
 // ApplicationPlace is where the store is: a point picked on the map, the

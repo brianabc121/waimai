@@ -9,7 +9,7 @@ import type { MallBanner, MallCategory } from '../../mall'
 import { shrink } from '../../photo'
 
 interface Store { id: number; merchant_id: number; slug: string; name: string; name_en: string; logo_url: string; city: string
-  categories: string[]; listed: boolean; hidden: boolean; state: 'shown' | 'hidden' | 'off' | 'suspended' | 'no_location' | 'no_zones' }
+  categories: string[]; listed: boolean; hidden: boolean; state: 'shown' | 'hidden' | 'off' | 'suspended' | 'preparing' | 'no_location' | 'no_zones' }
 const view = ref<{ banners: MallBanner[]; categories: MallCategory[]; stores: Store[] } | null>(null)
 const error = ref('')
 const q = ref(''), only = ref('')
@@ -57,7 +57,7 @@ const counts = computed(() => {
 })
 const hide = (s: Store, hidden: boolean) => run(() => put(`/admin/mall/stores/${s.id}`, { hidden }))
 const catNames = (s: Store) => s.categories.map(code => view.value!.categories.find(c => c.code === code)).filter(Boolean).map(c => pick(c!.name, c!.name_en)).join(' · ')
-const STATES = ['shown', 'hidden', 'off', 'suspended', 'no_location', 'no_zones']
+const STATES = ['shown', 'hidden', 'off', 'suspended', 'preparing', 'no_location', 'no_zones']
 </script>
 
 <template>
