@@ -87,6 +87,9 @@ type App struct {
 	gateway *modelGateway
 	// aiLearned: what each model service turned down, by service
 	aiLearned map[string]*aiLearned
+	// relayRT is what the relay pool learned of each key; it outlives
+	// every rebuild of the pool.
+	relayRT *relayRuntime
 	// ReadBackoff, when set, replaces the wait between two tries at reading
 	// one picture (tests).
 	ReadBackoff time.Duration
@@ -120,7 +123,8 @@ func (a *App) forCustomer(b *Branch) *Branch {
 }
 
 func New(pool *pgxpool.Pool, secret string) *App {
-	return &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, chatKnown: &sync.Map{}}
+	return &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, chatKnown: &sync.Map{},
+		relayRT: newRelayRuntime()}
 }
 
 // Error is a business error with a stable code that the HTTP layer maps 1:1.

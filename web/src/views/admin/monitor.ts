@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, aiProblems: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -22,6 +22,12 @@ export async function loadSupportUnread() {
 export async function loadWalletCheck() {
   const r = await get<{ last: { problems: string[] | null } | null }>('/admin/wallet-check')
   monitor.walletProblems = r.last?.problems?.length ?? 0
+}
+
+// loadAIProblems counts what the relay pool needs an administrator for:
+// keys it turned off, models in use that no line serves.
+export async function loadAIProblems() {
+  monitor.aiProblems = (await get<{ problems: number }>('/admin/ai/relays/alerts')).problems
 }
 
 export async function loadWorkerStatus(): Promise<WorkerStatus> {

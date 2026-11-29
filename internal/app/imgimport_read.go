@@ -132,7 +132,7 @@ type modelMenuReader struct {
 
 func (r *modelMenuReader) Name() string { return r.model }
 
-func (r *modelMenuReader) ReadsPDF() bool { return r.gw.protocol == "anthropic" }
+func (r *modelMenuReader) ReadsPDF() bool { return r.gw.readsPDF() }
 
 const menuReadPrompt = `You are reading a photo of a restaurant or shop price list so that its items can be entered into the shop's ordering system. A person at the shop will check every row you return against the photo before anything is saved, so your job is to copy what is printed as faithfully as you can, and to say where you are not sure rather than guess.
 

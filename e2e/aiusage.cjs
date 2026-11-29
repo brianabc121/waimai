@@ -1,11 +1,13 @@
 // The model service and its token usage (docs/AI_USAGE_DESIGN.md). A fake
 // token relay (Anthropic format) runs inside this script. A platform admin
-// sets it up on the keys page, tests the connection, lists its models and
-// has pictures read through it; the tea store's owner reads two pictures of a
+// adds it to the relay pool, tests the connection on the keys page, lists
+// its models and has pictures read through it; the tea store's owner reads two pictures of a
 // price list. The admin then finds the calls on the token usage page by
 // merchant and store, traces one back to its import, its picture and the
-// other request of the same task, and exports the calls. The settings are put
-// back at the end. The server must run with MENU_VISION_MODEL=stub and be
+// other request of the same task, and exports the calls. The relay is one
+// relay of the pool (docs/AI_RELAY_POOL_DESIGN.md), added through the API
+// here (e2e/airelays.cjs goes through its page). The settings and the relay
+// are put back at the end. The server must run with MENU_VISION_MODEL=stub and be
 // able to reach this script on 127.0.0.1.
 // Usage: BASE_URL=http://localhost:8080 node e2e/aiusage.cjs   (needs seed data)
 const { chromium } = require('playwright')
@@ -100,33 +102,33 @@ const putSettings = async (values) => {
 // relay, and put back as it was at the end; the picture model goes back to
 // the server's own (stub), whatever happens.
 const tr = (await settings()).find(s => s.key === 'TRANSLATE_PROVIDER')
-const restore = { AI_RELAY_PROTOCOL: '', AI_RELAY_BASE_URL: '', AI_RELAY_API_KEY: '', MENU_VISION_MODEL: '', TRANSLATE_PROVIDER: tr?.source === 'admin' && tr.value !== 'off' ? tr.value : '' }
+const restore = { MENU_VISION_MODEL: '', TRANSLATE_PROVIDER: tr?.source === 'admin' && tr.value !== 'off' ? tr.value : '' }
 await putSettings({ ...restore, TRANSLATE_PROVIDER: 'off' })
+const RELAY_NAME = 'E2E 中转站 ' + String(Date.now()).slice(-6)
+let relayId = 0
 try {
 
-// ---- the keys page ----
+// ---- the relay, and the keys page ----
+const made = await admin.request.post(BASE + '/api/v1/admin/ai/relays', { headers: HA, data: { name: RELAY_NAME, base_url: RELAY, keys: [{ key: KEY }] } })
+expect(made.ok(), `adding the relay: ${made.status()} ${await made.text()}`)
+const pool = await made.json()
+relayId = pool.relays.find(r => r.name === RELAY_NAME).id
+expect(!JSON.stringify(pool).includes(KEY), 'the key never comes back')
+expect(pool.relays.find(r => r.id === relayId).url === RELAY + '/messages', 'the pool says where requests go')
+const tested = await (await admin.request.post(`${BASE}/api/v1/admin/ai/relays/${relayId}/test`, { headers: HA, data: { model: 'claude-opus-5-5' } })).json()
+expect(tested.keys?.[0]?.ok && tested.models?.length === 3, 'the relay answers and lists its models: ' + JSON.stringify(tested).slice(0, 400))
 await admin.goto(BASE + '/admin/settings')
 const card = admin.locator('[data-group=ai]')
-await card.waitFor()
-await card.locator(tid('ai-protocol')).selectOption('anthropic')
-await card.locator('[data-key=AI_RELAY_BASE_URL] input').fill(RELAY)
-await card.locator('[data-key=AI_RELAY_API_KEY] input').fill(KEY)
-await card.locator(tid('save')).click()
-await card.locator(tid('set-saved')).waitFor()
-const host = RELAY.replace(/^http:\/\//, '').replace(/\/v1$/, '')
-await card.locator(`${tid('state')}:has-text("${host}")`).waitFor()
-expect((await card.locator(tid('ai-url')).textContent()) === RELAY + '/messages', 'the page says where requests go')
-await card.locator(':text("这个地址是 http")').waitFor()
-const mask = await card.locator(`[data-key=AI_RELAY_API_KEY] ${tid('mask')}`).textContent()
-expect(!mask.includes(KEY), 'the key never comes back: ' + mask)
-step('the admin sets up the token relay: format, address and key; the key comes back masked')
+await card.locator(`${tid('state')}:has-text("中转站池")`).waitFor()
+await card.locator(tid('ai-relays-link')).waitFor()
+step('the admin adds the token relay to the pool; the keys page says calls go through the pool')
 
 await card.locator(tid('ai-model')).fill('claude-opus-5-5')
 await card.locator(tid('ai-test')).click()
 const result = card.locator(tid('ai-test-result'))
 await result.locator(':text("连接正常")').waitFor({ timeout: 30000 })
 const said = await result.textContent()
-expect(said.includes('“OK”') && said.includes('claude-opus-5-5-20261120') && said.includes('req_e2e_'), 'the test shows the reply, the model that answered and the request id: ' + said)
+expect(said.includes('“OK”') && said.includes('claude-opus-5-5-20261120') && said.includes('req_e2e_') && said.includes(RELAY_NAME), 'the test shows the reply, the model that answered, the request id and the line: ' + said)
 await card.locator(tid('ai-models')).click()
 await card.locator(`${tid('ai-model-list')} button:has-text("claude-sonnet-5-5")`).waitFor()
 await card.locator(`${tid('ai-model-list')} button:has-text("claude-opus-5-5")`).click()
@@ -180,7 +182,7 @@ step('the tea store reads two pictures through the relay, two rows each')
 // ---- the usage page ----
 await admin.goto(BASE + '/admin/ai-usage')
 await admin.locator(tid('ai-by-merchant')).waitFor()
-await admin.locator(`${tid('ai-service')}:has-text("${host}")`).waitFor()
+await admin.locator(`${tid('ai-service')}:has-text("中转站池")`).waitFor()
 const tea = (await (await admin.request.get(BASE + '/api/v1/admin/branches', { headers: HA })).json()).branches.find(b => b.id === bid)
 const platformRow = admin.locator(`${tid('ai-by-merchant')} tr[data-merchant=platform]`)
 await platformRow.waitFor()
@@ -231,9 +233,11 @@ await owner.request.post(`${api}/image-imports/${imp}/cancel`, { headers: H, dat
 } finally {
   // ---- put everything back ----
   await putSettings(restore)
+  if (relayId) await admin.request.delete(`${BASE}/api/v1/admin/ai/relays/${relayId}`, { headers: HA })
 }
 const after = Object.fromEntries((await settings()).map(s => [s.key, s.source]))
-expect(after.AI_RELAY_BASE_URL !== 'admin' && after.AI_RELAY_API_KEY !== 'admin' && after.MENU_VISION_MODEL !== 'admin', 'the relay settings are cleared')
+const left = (await (await admin.request.get(BASE + '/api/v1/admin/ai/relays', { headers: HA })).json()).relays
+expect(after.MENU_VISION_MODEL !== 'admin' && !left.some(r => r.name === RELAY_NAME), 'the relay and the settings are cleared')
 
 if (errors.length) throw new Error('browser errors:\n' + errors.join('\n'))
 console.log('E2E OK')

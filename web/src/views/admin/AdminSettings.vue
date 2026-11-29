@@ -14,7 +14,7 @@ interface Setting {
 interface View {
   items: Setting[]
   active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; rider_calls?: boolean
-    ai?: { source: '' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean } }
+    ai?: { source: '' | 'pool' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean; relays: number; lines: number } }
   otp_sent_today?: number
   weak_secret: boolean
 }
@@ -97,6 +97,7 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'ai') {
     const ai = a.ai
     if (!ai?.source) return { on: false, text: t('ad.set.off') }
+    if (ai.source === 'pool') return { on: ai.lines > 0, text: t('ad.set.ai_pool', { r: ai.relays, n: ai.lines }) }
     if (ai.source === 'anthropic') return { on: true, text: t('ad.set.ai_anthropic') }
     return { on: true, text: t('ad.set.ai_relay', { h: hostOf(ai.url), p: t('ad.set.p_' + ai.protocol) }) }
   }
@@ -146,7 +147,7 @@ function choose(k: string, v: string) {
 // work, and the models the relay offers.
 interface AITest { ok: boolean; error: string; error_code: string; http_status: number; source: string; protocol: string; url: string
   model: string; served_model: string; reply: string; response_id: string; request_id: string; millis: number
-  input_tokens: number; output_tokens: number; cost_usd: number | null }
+  input_tokens: number; output_tokens: number; cost_usd: number | null; relay_name?: string; key_hint?: string }
 const aiModel = ref(''), aiTest = ref<AITest | null>(null), aiBusy = ref(''), aiErr = ref('')
 const aiModels = ref<string[] | null>(null)
 const aiErrText = (code: string) => has('ad.set.ai_err.' + code) ? t('ad.set.ai_err.' + code) : ''
@@ -201,9 +202,6 @@ function useModel(m: string) {
               <option value="webhook">{{ t('ad.set.sms_webhook') }}</option>
               <option value="twilio">{{ t('ad.set.sms_twilio') }}</option>
             </select>
-            <select v-else-if="s.key === 'AI_RELAY_PROTOCOL'" v-model="draft[s.key]" data-testid="ai-protocol">
-              <option v-for="p in ['', 'anthropic', 'openai']" :key="p" :value="p">{{ t('ad.set.proto_' + p) }}</option>
-            </select>
             <div v-else-if="presets[s.key]" class="model-pick">
               <select :value="typed(s.key) ? '__custom' : draft[s.key]" :data-testid="s.key === 'MENU_VISION_MODEL' ? 'vision-model' : 'tr-provider'"
                 @change="choose(s.key, ($event.target as HTMLSelectElement).value)">
@@ -214,7 +212,7 @@ function useModel(m: string) {
             </div>
             <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t('ad.set.fcm_ph')"></textarea>
             <input v-else v-model="draft[s.key]" :type="s.secret ? 'password' : 'text'" autocomplete="new-password" spellcheck="false"
-              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'AI_RELAY_BASE_URL' ? t('ad.set.relay_ph') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : s.key === 'LIVEKIT_URL' ? 'wss://call.example.com' : ''" />
+              :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : s.key === 'LIVEKIT_URL' ? 'wss://call.example.com' : ''" />
             <button v-if="s.source === 'admin' || s.unreadable" class="btn small danger" :disabled="busy" data-testid="clear" @click="clear(s)">{{ t('ad.set.clear') }}</button>
           </div>
         </div>
@@ -231,6 +229,8 @@ function useModel(m: string) {
           </template>
         </div>
         <div v-if="g === 'ai'" class="gcheck" data-testid="ai-panel">
+          <router-link to="/admin/ai-relays" data-testid="ai-relays-link"><b>{{ t('ad.set.ai_pool_link') }}</b></router-link>
+          <div v-if="view.active.ai?.source === 'relay' || view.active.ai?.source === 'anthropic'" class="small muted" data-testid="ai-env">{{ t('ad.set.ai_env_note') }}</div>
           <div v-if="view.active.ai?.url" class="small">{{ t('ad.set.ai_url') }}<span class="mono" data-testid="ai-url">{{ view.active.ai.url }}</span></div>
           <div v-if="view.active.ai?.plain" class="banner warn small">{{ t('ad.set.ai_plain') }}</div>
           <div v-if="view.active.ai?.protocol === 'openai'" class="small muted">{{ t('ad.set.ai_pdf') }}</div>
@@ -244,7 +244,7 @@ function useModel(m: string) {
           <div v-if="aiErr" class="banner bad" data-testid="ai-error">{{ aiErr }}</div>
           <div v-if="aiTest" class="banner" :class="aiTest.ok ? 'ok' : 'bad'" data-testid="ai-test-result">
             <b>{{ t(aiTest.ok ? 'ad.set.ai_test_ok' : 'ad.set.ai_test_bad') }}</b>
-            {{ aiTest.model }} · {{ (aiTest.millis / 1000).toFixed(1) }}s
+            {{ aiTest.model }} · {{ (aiTest.millis / 1000).toFixed(1) }}s<template v-if="aiTest.relay_name"> · <span data-testid="ai-test-line">{{ aiTest.relay_name }} · …{{ aiTest.key_hint }}</span></template>
             <template v-if="aiTest.ok"> · {{ t('ad.set.ai_reply', { r: aiTest.reply }) }} · {{ t('ad.set.ai_tokens', { i: aiTest.input_tokens, o: aiTest.output_tokens }) }}<template v-if="aiTest.cost_usd != null"> · {{ usd(aiTest.cost_usd) }}</template></template>
             <div v-if="aiTest.error_code" class="small"><b>{{ aiErrText(aiTest.error_code) }}</b><span v-if="aiTest.http_status"> · HTTP {{ aiTest.http_status }}</span><span v-if="aiTest.error"> · {{ aiTest.error }}</span></div>
             <div v-if="aiTest.served_model && aiTest.served_model !== aiTest.model" class="small">{{ t('ad.set.ai_served', { m: aiTest.served_model }) }}</div>
@@ -278,7 +278,7 @@ function useModel(m: string) {
           <button v-if="g === 'vision'" class="btn" :disabled="vtesting || !view.active.vision || view.active.vision === 'off'" data-testid="vision-test" @click="tryVision">{{ vtesting ? t('ad.set.checking') : t('ad.set.vis_test') }}</button>
           <button v-if="g === 'maps'" class="btn" :disabled="checking" data-testid="g-check-run" @click="runCheck">{{ checking ? t('ad.set.checking') : t('ad.set.check') }}</button>
           <button v-if="g === 'web_push'" class="btn" :disabled="busy" data-testid="new-pair" @click="newPair">{{ t('ad.set.new_pair') }}</button>
-          <button class="btn primary" :disabled="busy || !dirty(g)" data-testid="save" @click="save(g)">{{ t('save') }}</button>
+          <button v-if="shown(g).length" class="btn primary" :disabled="busy || !dirty(g)" data-testid="save" @click="save(g)">{{ t('save') }}</button>
         </div>
       </div>
       <div class="small muted">{{ t('ad.set.not_here') }}</div>

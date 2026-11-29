@@ -471,31 +471,44 @@ func TestAIRelaySettings(t *testing.T) {
 	clear := func() { _, _ = testApp.DB.Exec(ctx, `DELETE FROM platform_settings`) }
 	clear()
 	t.Cleanup(clear)
+	// without a relay in the pool, the environment's key is the service
 	a := settingsApp(t, config.Config{AnthropicAPIKey: "sk-ant-env-key-0001"})
 	v, err := a.AdminSettings(ctx)
 	noErr(t, err)
-	if v.Active.AI.Source != "anthropic" || v.Active.AI.URL != "https://api.anthropic.com/v1/messages" || v.Active.Vision != "claude-opus-5-5" {
+	if v.Active.AI.Source != "anthropic" || v.Active.AI.URL != "https://api.anthropic.com/v1/messages" || v.Active.Vision != "claude-opus-5-5" ||
+		v.Active.AI.Lines != 1 {
 		t.Fatalf("Anthropic itself: %+v", v.Active)
 	}
-	_, err = a.AdminSaveSettings(ctx, actor, map[string]string{"AI_RELAY_PROTOCOL": "grpc"})
-	wantCode(t, err, "VALIDATION")
-	_, err = a.AdminSaveSettings(ctx, actor, map[string]string{"AI_RELAY_BASE_URL": "ftp://relay"})
-	wantCode(t, err, "VALIDATION")
-	_, err = a.AdminSaveSettings(ctx, actor, map[string]string{"AI_RELAY_API_KEY": "sk-relay-0001"})
-	wantCode(t, err, "SETTINGS_INCOMPLETE")
+	// the relays moved to their own page: the keys page no longer takes them
+	for _, k := range []string{"AI_RELAY_PROTOCOL", "AI_RELAY_BASE_URL", "AI_RELAY_API_KEY", "ANTHROPIC_API_KEY"} {
+		_, err = a.AdminSaveSettings(ctx, actor, map[string]string{k: "x"})
+		wantCode(t, err, "VALIDATION")
+	}
+	// the pool's rules are checked
+	for k, bad := range map[string]string{"AI_ROUTE_STRATEGY": "fast", "AI_ROUTE_STICKY": "yes", "AI_ROUTE_MAX_SWITCH": "11",
+		"AI_ROUTE_BUSY_AT": "5", "AI_ROUTE_RESERVE_REALTIME": "95", "AI_RELAY_CHECK_MINUTES": "0", "AI_ALERT_WEBHOOK": "ftp://hook"} {
+		_, err = a.AdminSaveSettings(ctx, actor, map[string]string{k: bad})
+		wantCode(t, err, "VALIDATION")
+	}
 	_, err = a.AdminSaveSettings(ctx, actor, map[string]string{"MENU_VISION_MODEL": "bad model name"})
 	wantCode(t, err, "VALIDATION")
-	v, err = a.AdminSaveSettings(ctx, actor, map[string]string{"AI_RELAY_PROTOCOL": "openai", "AI_RELAY_BASE_URL": "https://relay.example.com/v1/chat/completions",
-		"AI_RELAY_API_KEY": "sk-relay-0001-abcd", "MENU_VISION_MODEL": "anthropic/claude-sonnet-5.5"})
+	v, err = a.AdminSaveSettings(ctx, actor, map[string]string{"MENU_VISION_MODEL": "anthropic/claude-sonnet-5.5",
+		"AI_ROUTE_STRATEGY": "round_robin", "AI_ALERT_WEBHOOK": "https://hooks.example.com/ai-alert-abcd"})
 	noErr(t, err)
-	if v.Active.AI.Source != "relay" || v.Active.AI.URL != "https://relay.example.com/v1/chat/completions" || v.Active.Vision != "anthropic/claude-sonnet-5.5" {
-		t.Fatalf("a relay: %+v", v.Active)
+	if v.Active.Vision != "anthropic/claude-sonnet-5.5" {
+		t.Fatalf("the model: %+v", v.Active)
 	}
-	if s := settingOf(t, v, "AI_RELAY_API_KEY"); s.Value != "••••••••abcd" || s.Group != "ai" {
-		t.Fatalf("the relay key is masked: %+v", s)
+	if s := settingOf(t, v, "AI_ALERT_WEBHOOK"); s.Value != "••••••••abcd" || s.Group != "ai_route" {
+		t.Fatalf("the webhook is masked: %+v", s)
 	}
 	if r := a.MenuReader; r == nil || r.Name() != "anthropic/claude-sonnet-5.5" {
 		t.Fatalf("in use at once: %v", r)
+	}
+	route, err := a.AIRoute(ctx)
+	noErr(t, err)
+	if route.Rules.Strategy != "round_robin" || !route.Rules.Sticky || route.Rules.MaxSwitch != 3 || !route.WebhookSet ||
+		route.Webhook != "••••••••abcd" {
+		t.Fatalf("the rules: %+v", route)
 	}
 	_, err = a.TryModelService(ctx, actor, "no spaces please")
 	wantCode(t, err, "VALIDATION")

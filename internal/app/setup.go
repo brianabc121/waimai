@@ -32,11 +32,14 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 		}
 		a.IM = &OpenIM{API: cfg.OpenIMAPIURL, Secret: cfg.OpenIMSecret, AdminID: cfg.OpenIMAdminID}
 	}
+	if err := a.migrateRelaySettings(context.Background()); err != nil {
+		log.Printf("WARNING: relay pool: the relay set up on the keys page was not moved to the pool: %v", err)
+	}
 	err := a.ReloadSettings(context.Background())
 	if err == nil {
 		return a, nil
 	}
-	in, envErr := buildIntegrations(cfg)
+	in, envErr := buildIntegrations(cfg, nil, a.relayRT)
 	if envErr != nil {
 		return nil, envErr
 	}

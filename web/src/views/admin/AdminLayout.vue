@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadNewApplications, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadNewApplications, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 
 const router = useRouter()
@@ -19,7 +19,7 @@ const title = computed(() => t(String(route.meta.title ?? 'ad.title')))
 let stop = () => {}, stopSupport = () => {}
 onMounted(() => {
   if (!session.user?.is_platform_admin) return
-  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck()]).catch(() => {}), 60)
+  stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadAIProblems()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport() })
@@ -57,6 +57,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/assistant" data-testid="nav-assistant">{{ t('ad.assistant') }}</router-link>
       <div class="grp">{{ t('ad.g_system') }}</div>
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
+      <router-link to="/admin/ai-relays" data-testid="nav-ai-relays">{{ t('ad.ai_relays') }}<span v-if="monitor.aiProblems" class="badge" data-testid="ai-relays-badge">{{ monitor.aiProblems }}</span></router-link>
       <router-link to="/admin/ai-usage" data-testid="nav-ai-usage">{{ t('ad.ai_usage') }}</router-link>
       <router-link to="/admin/storage" data-testid="nav-storage">{{ t('ad.storage') }}</router-link>
       <router-link to="/admin/i18n" data-testid="nav-i18n">{{ t('ad.i18n.nav') }}</router-link>
