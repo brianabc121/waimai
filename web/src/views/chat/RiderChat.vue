@@ -2,16 +2,19 @@
 // The conversation between a customer and the rider of one order: the
 // customer's page (/chat/rider/<order token>) and the rider's
 // (/work/chat/<order number>) are this same component.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { clock } from '../../chat'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
-  clientId, riderChat, riderChatBase, riderChatError, riderChatLive, riderChatRead, riderLine, sendRiderImage, sendRiderQuick, sendRiderText,
-  type RiderChat, type RiderMsg,
+  canRecord, clientId, mmss, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
+  riderVoiceMaxSec, sendRiderImage, sendRiderQuick, sendRiderText, sendRiderVideo, sendRiderVoice,
+  type Recording, type RiderChat, type RiderMsg,
 } from '../../riderChat'
+import { callResult, calls, startCall } from '../../riderCall'
+import ChatReport from './ChatReport.vue'
 import './chatpage.css'
 import './chatpane.css'
 
@@ -26,7 +29,7 @@ const box = ref<HTMLElement | null>(null)
 
 // What this page is still sending, or could not send: shown after the
 // messages the server has, until the server has them too.
-interface Pending { client_id: string; kind: 'text' | 'quick' | 'image'; body: string; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
+interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
 const pending = reactive<Pending[]>([])
 
 function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
@@ -46,6 +49,8 @@ async function load() {
   const v = await riderChat(base.value, lastId())
   info.value = v
   add(v.messages)
+  // translations are made after the message arrived
+  for (const [id, tr] of Object.entries(v.translations ?? {})) { const m = list.value.find(x => x.id === +id); if (m) m.tr = tr }
   ready.value = true
   if (v.unread > 0 && document.visibilityState === 'visible') void riderChatRead(base.value).catch(() => null)
 }
@@ -61,6 +66,7 @@ onMounted(async () => {
   if (props.side === 'customer') {
     if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
     signedIn.value = true
+    try { localStorage.setItem('rc.customer', '1') } catch { /* private mode */ } // the call layer looks for calls on every page from now on
     live?.reconnect()
     await load().catch(e => { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message })
   }
@@ -69,7 +75,7 @@ onMounted(async () => {
   timer = window.setInterval(() => { if (document.visibilityState === 'visible' && info.value?.open && !info.value.delivering) void load().catch(() => null) }, 60000)
 })
 let timer = 0
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { clearInterval(timer); clearInterval(recTick); rec?.cancel(); player.pause() })
 
 // ---- sending ----
 const draft = ref('')
@@ -80,9 +86,9 @@ async function deliver(p: Pending) {
     void load().catch(() => null) // why it failed may show: closed, or another rider
   }
 }
-function queue(kind: Pending['kind'], body: string, again: (id: string) => Promise<RiderMsg>, image?: string) {
+function queue(kind: Pending['kind'], body: string, again: (id: string) => Promise<RiderMsg>, image?: string, sec?: number) {
   const client_id = clientId()
-  pending.push({ client_id, kind, body, image, state: 'sending', error: '', again: () => again(client_id) })
+  pending.push({ client_id, kind, body, image, sec, state: 'sending', error: '', again: () => again(client_id) })
   toBottom()
   void deliver(pending[pending.length - 1])
 }
@@ -99,6 +105,61 @@ function pickImage(e: Event) {
   if (!info.value?.can_send) return
   for (const file of files) queue('image', '', id => sendRiderImage(base.value, file, id), URL.createObjectURL(file))
 }
+function pickVideo(e: Event) {
+  const input = e.target as HTMLInputElement, file = input.files?.[0]
+  input.value = ''
+  if (file && info.value?.can_send) queue('video', '', id => sendRiderVideo(base.value, file, id))
+}
+
+// ---- voice messages: tap the microphone, speak, tap send ----
+let rec: Recording | null = null, recTick = 0
+const recording = ref(false), recSec = ref(0), notice = ref('')
+async function startRec() {
+  if (rec || !info.value?.can_send) return
+  notice.value = ''; player.pause()
+  try { rec = await recordVoice() } catch (e) { notice.value = riderChatError(e); return }
+  recording.value = true; recSec.value = 0
+  const began = Date.now()
+  recTick = window.setInterval(() => {
+    recSec.value = Math.floor((Date.now() - began) / 1000)
+    if (recSec.value >= riderVoiceMaxSec) void endRec(true)
+  }, 250)
+}
+async function endRec(send: boolean) {
+  const r = rec
+  rec = null; clearInterval(recTick); recording.value = false
+  if (!r) return
+  if (!send) { r.cancel(); return }
+  const sound = await r.stop(), sec = Math.max(1, Math.min(recSec.value, riderVoiceMaxSec))
+  if (!sound) { notice.value = t('rc.err_REC_SHORT'); return }
+  queue('voice', '', id => sendRiderVoice(base.value, sound, id), undefined, sec)
+}
+// one voice message plays at a time
+const player = new Audio(), playing = ref(0), gone = reactive(new Set<number>())
+player.onended = player.onpause = () => { playing.value = 0 }
+function play(m: RiderMsg) {
+  if (playing.value === m.id) { player.pause(); return }
+  player.src = m.url ?? ''
+  player.play().then(() => { playing.value = m.id }, () => { playing.value = 0; if (player.error) gone.add(m.id) })
+}
+
+// ---- voice call: the call itself is shown by the layer over all pages ----
+async function call() {
+  menu.value = false
+  if (!info.value?.can_send || !info.value.calls) return
+  notice.value = await startCall(props.side, base.value)
+}
+// a call ending adds its line here
+watch(() => calls.call?.state, s => { if (s === 'ended') void load().catch(() => null) })
+
+// ---- the menu: block, report ----
+const menu = ref(false), reporting = ref(false)
+async function block(on: boolean) {
+  menu.value = false
+  if (on && !window.confirm(t('rc.block_confirm'))) return
+  try { await riderChatBlock(base.value, on); await load() } catch (e) { notice.value = riderChatError(e) }
+}
+
 function key(e: KeyboardEvent) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
   e.preventDefault(); send()
@@ -135,10 +196,22 @@ function goBack() {
       <b v-if="info" class="ch-ttl"><span data-testid="rc-peer">{{ info.peer.name || t(side === 'customer' ? 'rc.rider' : 'rc.customer') }}</span>
         <small>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></b>
       <b v-else>{{ t(side === 'customer' ? 'rc.title' : 'rc.contact_customer') }}</b>
-      <span class="right row"><a v-if="info?.peer.phone" class="ch-call" :href="`tel:${info.peer.phone}`" :aria-label="t('rc.call_phone')" :title="t('rc.call_phone')" data-testid="rc-phone">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a></span>
+      <span class="right row"><button v-if="info?.calls && info.can_send" class="ch-call" :aria-label="t('rc.call')" :title="t('rc.call')" data-testid="rc-call" @click="call">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /><path d="M15 4.500a5 5 0 0 1 4.500 4.500M15 1.500a8 8 0 0 1 7.500 7.500" /></svg></button>
+        <a v-else-if="info?.peer.phone" class="ch-call" :href="`tel:${info.peer.phone}`" :aria-label="t('rc.call_phone')" :title="t('rc.call_phone')" data-testid="rc-phone">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a>
+        <button v-if="info" class="ch-call" :aria-label="t('ch.more')" :title="t('ch.more')" data-testid="rc-more" @click="menu = !menu">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button></span>
+      <div v-if="menu && info" class="ch-menu" data-testid="rc-menu">
+        <a v-if="info.peer.phone" :href="`tel:${info.peer.phone}`" @click="menu = false">{{ t('rc.call_phone') }}</a>
+        <button v-if="info.i_blocked" data-testid="rc-unblock" @click="block(false)">{{ t('rc.unblock') }}</button>
+        <button v-else-if="info.open && info.why !== 'replaced'" data-testid="rc-block" @click="block(true)">{{ t('rc.block') }}</button>
+        <button class="bad" data-testid="rc-report" @click="menu = false; reporting = true">{{ t('rc.report') }}</button>
+      </div>
     </header>
+    <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
     <div v-if="error || failed" class="banner bad" style="margin:12px" data-testid="rc-error">{{ error || failed }}</div>
+    <div v-if="notice" class="banner" style="margin:12px" data-testid="rc-notice" @click="notice = ''">{{ notice }}</div>
     <div v-if="info" class="cpane">
       <div ref="box" class="cp-list" data-testid="rc-list">
         <div class="ch-tip" data-testid="rc-privacy">{{ t('rc.privacy') }}</div>
@@ -151,7 +224,19 @@ function goBack() {
             <div class="cp-msg" :class="{ me: mine(m) }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind">
               <div class="cp-bub">
                 <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener" data-testid="rc-image"><img :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
-                <span v-else>{{ riderLine(m.kind, m.body) }}</span>
+                <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (gone.has(m.id) || !m.url)" class="rc-gone" data-testid="rc-gone">{{ riderLine(m.kind, m.body) }} {{ t('rc.gone') }}</span>
+                <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :style="{ width: 76 + Math.min(m.sec ?? 0, 60) * 2 + 'px' }"
+                  :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rc-voice" @click="play(m)">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path v-if="playing === m.id" d="M7 6h4v12H7zM13 6h4v12h-4z" /><path v-else d="M8 5.500v13l10.500-6.500z" /></svg>
+                  <span>{{ m.sec }}″</span></button>
+                <button v-else-if="m.kind === 'call'" type="button" class="rc-callrec" :title="info.calls && info.can_send ? t('rc.call_again') : undefined" data-testid="rc-callrec" :data-result="m.body" @click="call">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
+                  <span>{{ callResult(m.body, mine(m), m.sec ?? 0) }}</span></button>
+                <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @error="gone.add(m.id)"></video>
+                <template v-else>
+                  <span>{{ riderLine(m.kind, m.body) }}</span>
+                  <small v-if="m.tr && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
+                </template>
                 <em v-if="m.rider_name" data-testid="rc-was">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
               </div>
             </div>
@@ -162,6 +247,7 @@ function goBack() {
           <div class="cp-msg me" :class="{ failed: p.state === 'failed' }" data-testid="rc-msg" data-mine="true" :data-state="p.state">
             <div class="cp-bub" @click="p.state === 'failed' && deliver(p)">
               <span v-if="p.kind === 'image'" class="cp-img"><img :src="p.image" :alt="t('ch.kind_image')" @load="toBottom" /></span>
+              <span v-else-if="p.kind === 'voice'" class="rc-voice"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.500v13l10.500-6.500z" /></svg><span>{{ p.sec }}″</span></span>
               <span v-else>{{ riderLine(p.kind, p.body) }}</span>
             </div>
           </div>
@@ -175,16 +261,29 @@ function goBack() {
         <div class="rc-quick" data-testid="rc-quick" :aria-label="t('rc.quick')">
           <button v-for="q in info.quick" :key="q" type="button" :data-code="q" @click="quick(q)">{{ t('rc.q.' + q) }}</button>
         </div>
-        <form class="cp-box" @submit.prevent="send">
+        <div v-if="recording" class="cp-box rc-rec" data-testid="rc-recording">
+          <button type="button" class="btn" data-testid="rc-rec-cancel" @click="endRec(false)">{{ t('rc.cancel') }}</button>
+          <span class="rc-rec-time"><i></i>{{ t('rc.rec', { t: mmss(recSec) }) }}<small>{{ t('rc.rec_hint') }}</small></span>
+          <button type="button" class="btn primary" data-testid="rc-rec-send" @click="endRec(true)">{{ t('ch.send') }}</button>
+        </div>
+        <form v-else class="cp-box" @submit.prevent="send">
           <label class="cp-tool" :title="t('ch.pic')" :aria-label="t('ch.pic')">
             <input type="file" accept="image/*" multiple hidden data-testid="rc-file" @change="pickImage" />
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
           </label>
+          <label v-if="info.video" class="cp-tool" :title="t('rc.video')" :aria-label="t('rc.video')">
+            <input type="file" accept="video/*" hidden data-testid="rc-video-file" @change="pickVideo" />
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.500" height="12" rx="2.500" /><path d="m15.500 10.500 5-3v9l-5-3z" /></svg>
+          </label>
+          <button v-if="info.voice && canRecord()" type="button" class="cp-tool" :title="t('rc.voice')" :aria-label="t('rc.voice')" data-testid="rc-mic" @click="startRec">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" /></svg>
+          </button>
           <textarea v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key"></textarea>
           <button class="btn primary" :disabled="!draft.trim()" data-testid="rc-send">{{ t('ch.send') }}</button>
         </form>
       </template>
     </div>
+    <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />
   </div>
 </template>
 
@@ -194,4 +293,17 @@ function goBack() {
 .rc-quick::-webkit-scrollbar { display: none; }
 .rc-quick button { flex: none; border: 1px solid #e2e5e9; background: #f7f8fa; color: var(--ink); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .rc-quick + .cp-box { border-top: 0; padding-top: 2px; }
+.rc-voice { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; min-width: 76px; max-width: 100%; }
+.rc-voice.on svg { animation: rc-pulse 1s infinite; }
+.rc-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
+.cp-bub:has(.rc-video) { padding: 4px; background: #fff !important; }
+.rc-callrec { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: pointer; text-align: start; }
+.rc-gone { opacity: .7; font-size: 13px; }
+.rc-tr { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0,0,0,.08); font-size: 14px; color: var(--muted); }
+.rc-tr i { font-style: normal; font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; margin-inline-end: 5px; opacity: .8; }
+.rc-rec { align-items: center; justify-content: space-between; }
+.rc-rec-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px; font-size: 15px; }
+.rc-rec-time i { width: 9px; height: 9px; border-radius: 50%; background: #d92d20; animation: rc-pulse 1s infinite; }
+.rc-rec-time small { color: var(--muted); font-size: 12px; }
+@keyframes rc-pulse { 50% { opacity: .35; } }
 </style>

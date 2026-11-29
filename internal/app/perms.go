@@ -29,14 +29,17 @@ const (
 	PermTableUse         = "table.use"
 	PermTableManage      = "table.manage"
 	// The queue display (docs/QUEUE_DISPLAY_DESIGN.md §10).
-	PermQueueUse      = "queue.use"
-	PermQueueJump     = "queue.jump"
-	PermQueueManage   = "queue.manage"
-	PermMemberView    = "member.view"
-	PermMemberEdit    = "member.edit"
-	PermChatReply     = "chat.reply"
-	PermChatSettings  = "chat.settings"
-	PermSupport       = "support"
+	PermQueueUse     = "queue.use"
+	PermQueueJump    = "queue.jump"
+	PermQueueManage  = "queue.manage"
+	PermMemberView   = "member.view"
+	PermMemberEdit   = "member.edit"
+	PermChatReply    = "chat.reply"
+	PermChatSettings = "chat.settings"
+	PermSupport      = "support"
+	// PermRiderChat: read the conversations between customers and riders
+	// (docs/RIDER_CHAT_DESIGN.md §7.1). Nobody in the store writes in them.
+	PermRiderChat     = "chat.rider_view"
 	PermMenuSoldOut   = "menu.soldout"
 	PermMenuEdit      = "menu.edit"
 	PermMenuTranslate = "menu.translate"
@@ -101,6 +104,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChatReply, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermChatSettings, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermSupport, Group: "customer", Cashier: true, Manager: true},
+	{Code: PermRiderChat, Group: "customer", Cashier: false, Manager: true},
 	{Code: PermMenuSoldOut, Group: "menu", Cashier: true, Manager: true},
 	{Code: PermMenuEdit, Group: "menu", Cashier: false, Manager: true, Requires: []string{PermMenuSoldOut}},
 	{Code: PermMenuTranslate, Group: "menu", Cashier: false, Manager: true},

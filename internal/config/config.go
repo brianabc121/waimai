@@ -56,6 +56,10 @@ type Config struct {
 	// RiderChatHours is how long after a delivery ended the customer and the
 	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
 	RiderChatHours string
+	// LiveKit carries the voice calls between customers and riders: the
+	// address browsers connect to (wss://…) and the key pair that signs
+	// their passes. Without all three there are no calls.
+	LiveKitURL, LiveKitAPIKey, LiveKitAPISecret string
 
 	// Web push for the staff workbench in a browser. Empty keys turn it off.
 	// Make a pair with: admin vapid
@@ -149,6 +153,9 @@ func Load() Config {
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
+		LiveKitURL:         env("LIVEKIT_URL", ""),
+		LiveKitAPIKey:      env("LIVEKIT_API_KEY", ""),
+		LiveKitAPISecret:   env("LIVEKIT_API_SECRET", ""),
 		SMSProvider:        env("SMS_PROVIDER", "log"),
 		SMSWebhookURL:      env("SMS_WEBHOOK_URL", ""),
 		SMSWebhookAuth:     env("SMS_WEBHOOK_AUTH", ""),

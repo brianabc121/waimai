@@ -149,33 +149,55 @@ step(`in the background the position still moved on the server (${moved.lat.toFi
 await device.shell(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`)
 // Coming back to the front can drop the test's connection to the web view
 // (the page itself stays as it was): give it a moment, then take it again.
-await sleep(3000)
-if (!(await app.evaluate(() => true).catch(() => false))) {
-  app = await (await device.webView({ pkg: PKG })).page()
-  app.setDefaultTimeout(60000)
+// The connection can also drop a few seconds later, in the middle of a step:
+// then take the page again and repeat that step once.
+// If the web view's debugging socket does not come back, bring the app to the
+// front once more and wait again; say what the phone shows when it never does.
+const retake = async () => {
+  for (let i = 1; ; i++) {
+    try {
+      app = await (await device.webView({ pkg: PKG, timeout: 40000 })).page()
+      app.setDefaultTimeout(60000)
+      return
+    } catch (e) {
+      const sockets = (await device.shell('cat /proc/net/unix')).toString().split('\n').filter(l => /devtools/.test(l))
+      console.error(`web view not found (try ${i}); devtools sockets:`, sockets.map(l => l.trim().split(/\s+/).pop()))
+      if (i >= 3) throw e
+      await device.shell(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`)
+      await sleep(3000)
+    }
+  }
 }
-await app.locator(`[data-delivery="${orderNo}"] [data-act=open]`).click()
-await app.waitForSelector('[data-act=pickup]:not([disabled])')
+const onApp = async f => {
+  try { return await f() } catch (e) {
+    if (!/has been closed/.test(String(e?.message))) throw e
+    await sleep(2000); await retake(); return await f()
+  }
+}
+await sleep(3000)
+if (!(await app.evaluate(() => true).catch(() => false))) await retake()
+await onApp(() => app.locator(`[data-delivery="${orderNo}"] [data-act=open]`).click())
+await onApp(() => app.waitForSelector('[data-act=pickup]:not([disabled])'))
 await shot('a05-pickup')
-await app.click('[data-act=pickup]')
+await onApp(() => app.click('[data-act=pickup]'))
 await expectStatus('配送中')
 await cust.locator('[data-testid=tracking][data-has-position=true]').waitFor()
-await app.click('[data-act=arrive]')
+await onApp(() => app.click('[data-act=arrive]'))
 await expectStatus('骑手已到达')
-await app.waitForSelector('[data-act=deliver]')
-await app.click('.quick button:has-text("刚好")')
+await onApp(() => app.waitForSelector('[data-act=deliver]'))
+await onApp(() => app.click('.quick button:has-text("刚好")'))
 await shot('a06-at-the-door')
-await app.click('[data-act=deliver]')
+await onApp(() => app.click('[data-act=deliver]'))
 await expectStatus('已送达')
-await app.click('[data-testid=tab-done]')
-await app.locator(`[data-done="${orderNo}"]`).waitFor()
+await onApp(() => app.click('[data-testid=tab-done]'))
+await onApp(() => app.locator(`[data-done="${orderNo}"]`).waitFor())
 await shot('a07-delivered')
 step('picked up, arrived and delivered from the app; the customer saw each step')
 
 // ---- clock off: the position is forgotten and the notice goes away ----
-await app.click('[data-testid=tab-tasks]')
-await app.locator('[data-testid=duty] [data-act=duty]').click()
-await app.waitForSelector('[data-testid=duty][data-on=false]')
+await onApp(() => app.click('[data-testid=tab-tasks]'))
+await onApp(() => app.locator('[data-testid=duty] [data-act=duty]').click())
+await onApp(() => app.waitForSelector('[data-testid=duty][data-on=false]'))
 await until('position forgotten', async () => (await wang())?.lat == null, 20000)
 await until('the notice is gone', async () => !(await sharing()), 20000)
 await shot('a08-off-duty')

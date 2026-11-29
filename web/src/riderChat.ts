@@ -12,6 +12,7 @@ export interface RiderMsg {
   id: number; sender: 'customer' | 'rider' | 'system'; rider_name?: string
   kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event'
   body: string; url?: string; poster_url?: string; sec?: number; client_id?: string; sent_at: string
+  tr?: string // the text in the reader's language, when it was written in another
 }
 export interface RiderPeer { name: string; phone: string }
 export interface RiderChat {
@@ -20,6 +21,8 @@ export interface RiderChat {
   why: '' | 'closed' | 'replaced' | 'blocked' | 'readonly'
   peer: RiderPeer; customer?: RiderPeer; rider?: RiderPeer
   peer_read_id: number; unread: number; quick: string[]; window_hours: number; messages: RiderMsg[]
+  translations?: Record<string, string> // of messages the page has already, by id
+  voice: boolean; video: boolean; calls: boolean; i_blocked: boolean
 }
 export interface RiderChatCard {
   order_id: number; token?: string; public_no: string; store: string; peer: string
@@ -45,6 +48,8 @@ export function riderChatError(e: unknown): string {
   if (code === 'RIDER_CHAT_REPLACED') return t('rc.replaced')
   if (code === 'RIDER_CHAT_BLOCKED') return t('rc.undelivered')
   if (code === 'FILE_TOO_LARGE') return describeChat('BAD_IMAGE')
+  if (code === 'REC_SHORT' || code === 'REC_DENIED' || code === 'VIDEO_LONG' || code === 'VIDEO_BIG' || code === 'BAD_FILE') return t('rc.err_' + code)
+  if (code === 'RIDER_CHAT_NO_MEDIA') return t('rc.err_BAD_FILE')
   return describeChat(code || 'CHAT_DOWN')
 }
 
@@ -61,6 +66,69 @@ export async function sendRiderImage(base: string, file: File, client_id: string
   const { token } = await upload<{ token: string }>(`${base}/images`, small)
   return post<RiderMsg>(`${base}/messages`, { kind: 'image', token, client_id })
 }
+
+// Voice messages and videos: the server turns whatever the phone recorded
+// into one format every phone plays.
+export const riderVoiceMaxSec = 60, riderVideoMaxSec = 30, riderVideoMaxBytes = 25 << 20
+const local = (code: string) => new ApiError(0, code, t('rc.err_' + code))
+// a recording the server could not read is refused as invalid
+async function record(path: string, file: Blob, tooBig: string): Promise<string> {
+  try { return (await upload<{ token: string }>(path, file)).token } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    throw code === 'VALIDATION' ? local('BAD_FILE') : code === 'FILE_TOO_LARGE' ? local(tooBig) : e
+  }
+}
+export async function sendRiderVoice(base: string, rec: Blob, client_id: string) {
+  const token = await record(`${base}/voice`, rec, 'BAD_FILE')
+  return post<RiderMsg>(`${base}/messages`, { kind: 'voice', token, client_id })
+}
+// videoSeconds reads how long a video is, 0 when the browser cannot tell.
+export function videoSeconds(file: Blob): Promise<number> {
+  return new Promise(done => {
+    const v = document.createElement('video'), url = URL.createObjectURL(file)
+    const end = (sec: number) => { URL.revokeObjectURL(url); done(Number.isFinite(sec) ? sec : 0) }
+    v.preload = 'metadata'
+    v.onloadedmetadata = () => end(v.duration)
+    v.onerror = () => end(0)
+    window.setTimeout(() => end(0), 4000)
+    v.src = url
+  })
+}
+export async function sendRiderVideo(base: string, file: File, client_id: string) {
+  if (file.size > riderVideoMaxBytes) throw local('VIDEO_BIG')
+  if (await videoSeconds(file) > riderVideoMaxSec + 1) throw local('VIDEO_LONG')
+  const token = await record(`${base}/video`, file, 'VIDEO_BIG')
+  return post<RiderMsg>(`${base}/messages`, { kind: 'video', token, client_id })
+}
+export const riderChatBlock = (base: string, blocked: boolean) => post(`${base}/block`, { blocked })
+
+// A recording in progress. stop() gives the sound, or null when it was too
+// short to be worth sending.
+export interface Recording { stop: () => Promise<Blob | null>; cancel: () => void }
+export async function recordVoice(): Promise<Recording> {
+  let stream: MediaStream
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }) }
+  catch { throw local('REC_DENIED') }
+  const off = () => stream.getTracks().forEach(x => x.stop())
+  let rec: MediaRecorder
+  try {
+    // Safari records MP4, the others WebM; the server takes both
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(x => MediaRecorder.isTypeSupported(x))
+    rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined)
+  } catch { off(); throw local('REC_DENIED') }
+  const parts: Blob[] = [], began = Date.now()
+  rec.ondataavailable = e => { if (e.data.size) parts.push(e.data) }
+  rec.start()
+  return {
+    stop: () => new Promise(done => {
+      rec.onstop = () => { off(); done(Date.now() - began < 1000 || !parts.length ? null : new Blob(parts, { type: rec.mimeType })) }
+      rec.state === 'inactive' ? rec.onstop(new Event('stop')) : rec.stop()
+    }),
+    cancel: () => { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); off() },
+  }
+}
+export const canRecord = () => typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia
+export const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
 
 // riderLine is what a message says in one line, in the reader's language.
 export function riderLine(kind: string, body: string): string {
@@ -103,5 +171,15 @@ extend({
   'rc.q.call_me': ['请打电话给我', 'Please call me'], 'rc.q.thanks': ['谢谢', 'Thank you'],
   'rc.ev.rider_changed': ['订单已改派给新的骑手', 'A new rider has taken this order'],
   'rc.ev.delivered': ['订单已送达', 'The order was delivered'], 'rc.ev.ended': ['配送已结束', 'The delivery has ended'],
+  'rc.voice': ['语音消息', 'Voice message'], 'rc.video': ['视频', 'Video'], 'rc.play': ['播放', 'Play'], 'rc.stop': ['停止', 'Stop'],
+  'rc.rec': ['正在录音 {t}', 'Recording {t}'], 'rc.rec_hint': ['最长 60 秒', '60 seconds at most'], 'rc.cancel': ['取消', 'Cancel'],
+  'rc.err_REC_SHORT': ['说话时间太短', 'The recording is too short'],
+  'rc.err_REC_DENIED': ['用不了麦克风，请在浏览器设置里允许这个网站使用', 'The microphone cannot be used. Allow it for this site in the browser settings.'],
+  'rc.err_VIDEO_LONG': ['视频最长 30 秒', 'A video can be 30 seconds long at most'], 'rc.err_VIDEO_BIG': ['视频太大，最大 25 MB', 'The video is too large (25 MB at most)'],
+  'rc.err_BAD_FILE': ['这个文件发不了，换一个试试', 'This file cannot be sent. Try another one.'],
+  'rc.gone': ['文件已过期', 'This file has expired'], 'rc.tr': ['译', 'Translated'],
+  'rc.block': ['拉黑对方', 'Block this person'], 'rc.unblock': ['取消拉黑', 'Unblock'],
+  'rc.block_confirm': ['拉黑后，对方在这张订单上不能再给你发消息和打语音电话。确定吗？', 'This person will not be able to message or call you about this order. Continue?'],
+  'rc.report': ['举报对方', 'Report this person'],
   'rc.kind_voice': ['[语音]', '[Voice message]'], 'rc.kind_video': ['[视频]', '[Video]'], 'rc.kind_call': ['[语音通话]', '[Voice call]'],
 })

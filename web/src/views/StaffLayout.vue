@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../riderChatDesk'
 import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
@@ -39,7 +40,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
-  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/support'],
+  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/rider-chats', '/merchant/support'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos'],
 }
@@ -158,10 +159,11 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         </template>
         <router-link v-if="show('/merchant/tables')" to="/merchant/tables">{{ t('tables') }}</router-link>
         <router-link v-if="show('/kitchen')" to="/kitchen">{{ t('kitchen') }}</router-link>
-        <template v-if="show('/merchant/messages') || show('/merchant/support')">
+        <template v-if="show('/merchant/messages') || show('/merchant/rider-chats') || show('/merchant/support')">
           <button class="navgrp" :class="{ open: isOpen('msg') }" :aria-expanded="isOpen('msg')" data-testid="nav-msg" @click="toggleGrp('msg')"><span class="grow">{{ t('msg.nav') }}</span><span v-if="!isOpen('msg') && chatUnread + supportUnread" class="navnum" data-testid="nav-msg-unread">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span><i class="caret"></i></button>
           <template v-if="isOpen('msg')">
             <router-link v-if="show('/merchant/messages')" to="/merchant/messages" class="navsub" data-testid="nav-messages" @click="countChats">{{ t('msg.customer') }}<span v-if="chatUnread" class="navnum" data-testid="nav-chat-unread">{{ chatUnread > 99 ? '99+' : chatUnread }}</span></router-link>
+            <router-link v-if="show('/merchant/rider-chats')" to="/merchant/rider-chats" class="navsub" data-testid="nav-rider-chats">{{ t('rcd.nav') }}</router-link>
             <router-link v-if="show('/merchant/support')" to="/merchant/support" class="navsub" data-testid="nav-support" @click="countChats">{{ t('msg.platform') }}<span v-if="supportUnread" class="navnum" data-testid="nav-support-unread">{{ supportUnread > 99 ? '99+' : supportUnread }}</span></router-link>
           </template>
         </template>
