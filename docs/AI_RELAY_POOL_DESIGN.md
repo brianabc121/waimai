@@ -6,6 +6,8 @@
 
 这一版只有方案和效果图，不改代码。第 14 节列了要 brian 定的问题，每个都标了推荐。
 
+**状态（2026-11-29）**：brian 回“全面落实”，Q1–Q15 全按推荐。两批一起实现了，做成什么样、和方案不一样的地方见第 17 节。
+
 效果图在 `docs/ai-relay-pool-screens/`，可以点开的原型在 `docs/ai-relay-pool-prototype/index.html?s=1…7`（中转站地址、密钥和数字都是示意）：
 
 | 图 | 内容 |
@@ -404,3 +406,39 @@
 ## 16. 金额和余额
 
 不涉及。这里的“费用”“倍率”“每天花费上限”都是平台调用模型的 token 花费估算，不是订单金额，也不动店铺、顾客或平台的余额。
+
+## 17. 实现记录（2026-11-29）
+
+两批一起做完，Q1–Q15 全按推荐。
+
+**代码在哪**
+
+| 部分 | 文件 |
+|---|---|
+| 表（迁移 00108）：`ai_relays`、`ai_relay_keys`、`ai_relay_model_off`、`ai_relay_events`（触发器挡住改和删）、`ai_calls` 加线路列 | `internal/db/migrations/00108_ai_relay_pool.sql` |
+| 池子：筛选、分层、同店固定（带权重的 rendezvous 哈希）、按权重和余量挑、五种挑法、错误分类、冷却和翻倍、试探、限额和学到的限额、三档优先级和商户份额、批量线路 | `internal/app/ai_pool.go` |
+| 从“密钥设置”迁过来、增删改、测试、重新启用、线路记录、进程之间同步（每 5 秒读 `ai_relay_keys`） | `internal/app/ai_relays.go` |
+| 池子页、密钥详情、分流规则、模型和线路对照表、提醒、余量建议、自动检查任务 | `internal/app/ai_relays_view.go` |
+| 后台页面 `/admin/ai-relays`（中转站池、分流规则、线路记录三个标签，添加/编辑、密钥详情侧栏） | `web/src/views/admin/AdminAIRelays.vue`、`AIRelayEditor.vue`、`AIKeyDrawer.vue`、`AIRouteTab.vue`、`AIEventsTab.vue`、`aiRelays.ts` |
+| Token 用量页按中转站、密钥筛选，“按线路”汇总，明细的线路列和“换过 N 次”，详情里“这次调用的经过” | `web/src/views/admin/AdminAIUsage.vue`、`aiUsage.ts` |
+
+**给消息助手那边的接口（第 9 节）**
+
+- `GET /admin/ai/models` 返回 `models`（名字列表，和以前一样）、`items`（每个模型几条线路、哪些中转站、哪些用途在用）和 `open`（跟着列表但还没读到列表的中转站）。
+- `aiRequest.Line` 指定线路（测试按钮、调试页并排比较用），指定了就只走这一条，不换。
+- `BatchLine(model)` 挑一条测过能批量的线路，批量任务存它的编号，取结果时用 `Line` 指回去。
+- `AIUse.Priority` 可以覆盖用途表里的优先级；`assistant_debug` 在用途表里是后台档。
+- `recordAICall` 返回这一行的编号，线路记录用它连到那次请求。
+
+**和方案不一样的地方**
+
+- 以前的 `ai_calls` 没有线路列，用量页显示成“旧记录 · 域名”，没有按域名归到对应的中转站（第 10 节最后一条）：旧记录不多，按域名对容易对错。
+- 第 10 节说原来的设置键“值保留一个版本方便回退”：迁移只读不删，“密钥设置 > 模型接入”里不再能保存这几个键，改成指向池子页的入口；池子是空的时候，环境变量照旧作为临时线路。
+
+**测试**
+
+- `internal/app/ai_pool_internal_test.go`：错误分类、同店固定（同一家店连续走同一条，停用后只有它的店换）、按权重分（固定随机种子）、分层和限额、忙时优先级和商户份额、换线路、模型不可用和官方忙、出错的线路冷却。
+- `internal/app/ai_pool_test.go`：从密钥设置迁过来、增删改和输入检查、线路记录不能改、换线路和半价倍率、冷却、两个进程之间同步、自动停用和 webhook、额度恢复检查、模型不可用、密钥详情。
+- `internal/httpapi/ai_relays_test.go`：所有接口走一遍 HTTP，包括权限。
+- `e2e/airelays.cjs`（进 CI）：两个假中转站，从页面加中转站、批量粘密钥、测试、限流自动换线路、冷却倒计时、用量页按线路和“这次调用的经过”、密钥被拒自动停用和侧栏红点、重新启用、密钥详情、分流规则、线路记录、手机版。
+- 真实中转站还没测，等 brian 在“模型接入”页加好后用“测试”按钮和用量页核对。
