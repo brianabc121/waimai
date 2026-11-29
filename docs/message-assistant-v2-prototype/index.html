@@ -10,7 +10,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 原型：index.html?s=1…7。店名、人名、订单、价格都是示意数据。
+// 原型：index.html?s=1…12（8–12 是按任务分模型、知识库上限和压缩）。店名、人名、订单、价格都是示意数据。
 const s = new URLSearchParams(location.search).get('s') || '1'
 const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
@@ -257,11 +257,12 @@ S[6] = () => phones([
 ])
 
 // 7 平台后台：学习
-const ANAV = [['总览'], ['商户'], ['门店'], ['商品'], ['订单'], ['顾客服务'], ['所有会话'], ['平台客服'], ['消息助手'], ['模型接入'], ['token 用量'], ['密钥设置'], ['Worker'], ['API 监控'], ['操作记录']]
+const ANAV = [['总览'], ['商户'], ['门店'], ['商品'], ['订单'], ['顾客服务'], ['所有会话'], ['平台客服'], ['消息助手'], ['模型接入'], ['Token 用量'], ['密钥设置'], ['Worker'], ['API 监控'], ['操作记录']]
+const ATAB = ['设置', '平台问答', '接待质量', '学习', '模型分工', '知识库上限']
 const aside = (on) => `<aside class="side adm"><div class="shop">河马点餐 · 平台后台<small>管理员 admin</small></div>${ANAV.map(n => `<div class="it ${n[0] === on ? 'on' : ''}">${n[0]}</div>`).join('')}</aside>`
 S[7] = () => `<div class="desk"><div class="win">${aside('消息助手')}
 <div class="main"><h1>消息助手</h1><p>各店的知识库自动维护，学到的只在本店用；平台只看数字和去掉身份信息的难例，用来改固定提示、学习规则和测试。</p>
-${tabs(['设置', '平台问答', '接待质量', '学习'], '学习')}
+${tabs(ATAB, '学习')}
 <div class="kpis" style="margin-bottom:12px">
   <div class="kpi"><span>本周各店自动学会</span><b>214 条</b><span>问答 168 · 纠正 46</span></div>
   <div class="kpi"><span>拦下没学</span><b>132 条</b><span>一次性的话 71 · 钱和承诺 38</span></div>
@@ -291,9 +292,197 @@ ${tabs(['设置', '平台问答', '接待质量', '学习'], '学习')}
     <div class="swrow"><span>自动学习<small>从店员的回复学问答和纠正，自动检查、试答后生效</small></span><span class="tg"></span></div>
     <div class="swrow"><span>主动提活动（门店默认）<small>门店可以自己关</small></span><span class="tg"></span></div>
     <div class="swrow"><span>每店每天最多自动学<small>超过当天暂停学习</small></span><span class="field" style="font-size:12.5px">20 条</span></div>
-    <div class="swrow"><span>学习用的模型<small>回复和总结仍用“设置”里的模型</small></span><span class="field" style="font-size:12.5px">claude-haiku-5-5</span></div></div>
+    <div class="swrow"><span>每一步用的模型<small>分流、回复、总结、学习、压缩各用什么</small></span><span class="lk small">去“模型分工”</span></div></div>
   <div class="ox"><h4>固定提示和学习规则<span class="muted">v2 · 改之前先跑评测</span></h4>
     <div class="kv"><span class="k">上次评测</span><span>65 段 + 难例 42 段 · 11-28</span><span class="k">算钱</span><span>0 次</span><span class="k">一次性的话学成知识</span><span>0 次</span><span class="k">顾客的话变成知识</span><span>0 次</span><span class="k">该交接时交接</span><span>100%</span></div></div>
+</div></div></div></div></div>`
+
+// 8–12：按任务分模型、知识库上限和压缩
+const M = { c: '<span class="mdl c">代码</span>', h: '<span class="mdl h">Haiku 5.5</span>', s: '<span class="mdl s">Sonnet 5.5</span>', o: '<span class="mdl o">Opus 5.5</span>', b: '<span class="mdl b">夜里批量 · 半价</span>' }
+const msel = (k) => `<span class="sel">${M[k]}</span>`
+const seg = (w, cls, t = '') => `<i class="${cls}" style="width:${w}%" title="${t}"></i>`
+
+// 8 一条消息怎么走
+const fstep = (n, name, who, items, ex, cost, cls = '') => `<div class="fstep ${cls}"><div class="n"><i>${n}</i>${name}</div><div class="row" style="gap:5px;flex-wrap:wrap">${who}</div><ul>${items.map(x => `<li>${x}</li>`).join('')}</ul><div class="ex"><span class="k">这一条</span>${ex}</div><div class="cost">${cost}</div></div>`
+S[8] = () => `<div class="desk"><div class="win solo">
+<h1>一条顾客消息怎么走</h1>
+<p>查东西全部交给代码，不花 token；只有“听懂顾客要什么”和“写回复”用模型，而且按难度挑模型。费用按官方价估算，都是示意。</p>
+<div class="cmsg"><span class="tiny muted">顾客 · 一品湘（外卖）</span><span class="bub">剁椒鱼头大份是几斤的鱼？现在有优惠吗</span><span class="grow"></span><span class="tiny muted">这次咨询的第 3 条消息</span></div>
+<div class="flow">
+${fstep(1, '代码先挡', M.c, ['店员已接手，助手不回', '“谢谢”“好的”、表情、重复发的，不调模型', '过敏、受伤、报警这类，直接交给店员'], '<span>不是客套话，也没有要交接的词，往下走</span>', '<b>0</b> · 约 20% 的消息到这里就结束')}
+${fstep(2, '分流', M.h, ['听懂顾客要什么', '把顾客的话改写成好搜的词', '决定查什么，判断难不难'], '<span>要什么：问商品、问优惠</span><span>搜：剁椒鱼头</span><span>查：商品、活动</span><span>难度：一般</span>', '<b>约 0.0002 美元</b> · 输入 1,400 / 输出 120')}
+${fstep(3, '查资料', M.c, ['商品：最多 5 件，名字、标价、有没有货、规格', '活动：和点单页同一段代码，只取相关的', '订单：只读状态和商品，不读金额', '问答：最相关 3 条，加上顾客记忆'], '<span>剁椒鱼头 · 大份 / 小份 · 今天有货</span><span>外卖满 ₱800 减 ₱80</span><span>店员纠正：大份是 3 斤的鱼</span>', '<b>0</b> · 不再“先答一次、查完再答一次”')}
+${fstep(4, '写回复', `<span class="mdl h">简单 · Haiku</span><span class="mdl s">一般 · Sonnet</span><span class="mdl o">难 · Opus</span>`, ['只带固定规则、店铺要点（1,500 token 以内）、第 3 步查到的、最近 8 条对话', '一次咨询升了档就不降回去'], '<span><span class="mdl s">一般 · Sonnet 5.5</span></span><span>“大份是 3 斤的鱼，今天有货。现在外卖满 ₱800 减 ₱80，实际金额以结算页为准。要帮你记下大份吗？”</span>', '<b>约 0.012 美元</b> · 输入 3,600 + 规则读缓存 / 输出 400', 'hl')}
+${fstep(5, '代码检查', M.c, ['金额只能照抄活动和标价', '不许承诺送达时间、退款', '不说出电话、地址这类个人信息', '不过就用上一档重写一次，还不过交给店员'], '<span>₱800、₱80 都在活动文字里 ✓</span><span>没有承诺 ✓ → 发给顾客</span>', '<b>0</b>')}
+</div>
+<div style="display:grid;grid-template-columns:1fr 1.35fr;gap:16px">
+  <div class="ox"><h4>同一次咨询的其他调用</h4>
+    <div class="log"><span class="t">交给店员时</span><span>需求总结（带原话的卡片） ${M.s} 实时</span><span class="tiny muted">约 0.011</span></div>
+    <div class="log"><span class="t">夜里 02:00–05:00</span><span>学习、顾客记忆、自动试答 ${M.h} ${M.b}</span><span class="tiny muted">约 0.0002</span></div>
+    <div class="log"><span class="t">每晚 03:00</span><span>知识库维护和压缩、周报归类 ${M.h} ${M.b}</span><span class="tiny muted">每店每月约 1</span></div>
+    <div class="tiny muted" style="margin-top:8px;line-height:1.6">固定规则所有店共用，放在最前面，全平台一直有人用，缓存常热，按 1/20 的价格算。单位都是美元。</div></div>
+  <div class="ox"><h4>一次咨询花多少<span class="muted">5 条消息、4 次回复、1 次需求总结</span></h4>
+    <div class="stk"><span>第二版不分工<small>全部 Opus 5.5</small></span><span class="tr">${seg(52, 'c-o', '回复 4 次')}${seg(26, 'c-o2', '查完再答 2 次')}${seg(14, 'c-o', '需求总结')}${seg(8, 'c-x', '“谢谢”也调')}</span><b>0.19</b></div>
+    <div class="stk"><span>分工 · 回复全用 Sonnet<small>评测前先用这个</small></span><span class="tr" style="background:none">${seg(22, 'c-s')}${seg(6, 'c-s2')}${seg(2, 'c-h')}</span><b>0.058</b></div>
+    <div class="stk"><span><b style="font-size:13px">分工 · 回复三档</b><small>评测通过后打开</small></span><span class="tr" style="background:none">${seg(12, 'c-s')}${seg(5, 'c-o')}${seg(6, 'c-s2')}${seg(1, 'c-h')}</span><b style="color:#18794e">0.045</b></div>
+    <div class="lgd"><span style="--c:#8b5cf6">Opus 5.5</span><span style="--c:#c4b0fb">Opus 5.5 查完再答一次</span><span style="--c:#3b82f6">Sonnet 5.5 回复</span><span style="--c:#93b8f8">Sonnet 5.5 需求总结</span><span style="--c:#22a06b">Haiku 5.5</span><span style="--c:#d6dae0">“谢谢”也调模型</span></div>
+    <div class="small" style="margin-top:8px">一家店一个月（每天 10 次咨询）：约 <b>57</b> 美元 → 约 <b>15</b> 美元（含夜里的后台任务）。省下的大头是不再整包发店铺资料、查资料不再多调一次、多数回复用 Sonnet；换小模型只是其中一部分。</div></div>
+</div>
+</div></div>`
+
+// 9 平台后台：模型分工
+const mrow = (name, sub, who, eff, out, when, n, cost, avg, cls = '') => `<tr class="${cls}"><td>${name}${sub ? `<small>${sub}</small>` : ''}</td><td>${who}</td><td>${eff}</td><td class="r">${out}</td><td>${when}</td><td class="r">${n}</td><td class="r">${cost}</td><td class="r">${avg}</td></tr>`
+const sw = (t, sub, on = 1) => `<div class="swrow"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><span class="tg ${on ? '' : 'off'}"></span></div>`
+S[9] = () => `<div class="desk"><div class="win">${aside('消息助手')}
+<div class="main"><h1>消息助手</h1><p>每一步用什么来做。查商品、活动、订单、问答都是代码，不花 token。改了模型要先跑评测，比上一版差就不保存。</p>
+${tabs(ATAB, '模型分工')}
+<div class="cols"><div class="colL">
+  <div class="ox"><h4>每一步谁来做<span class="muted">本周 · 全平台 7,000 次咨询</span><span class="row" style="margin-left:auto"><span class="dbtn sm">跑一次评测</span><span class="dbtn sm pri">保存（先跑评测）</span></span></h4>
+  <table class="tbl mt"><tr><th>步骤</th><th>谁来做</th><th>思考</th><th class="r">最多输出</th><th>什么时候跑</th><th class="r">本周次数</th><th class="r">本周花费</th><th class="r">平均每次</th></tr>
+  ${mrow('① 代码先挡', '谢谢、好的、表情、一律交接的话', M.c, '—', '—', '实时', '7,000', '0', '0', 'code')}
+  ${mrow('② 分流', '听懂要什么、查什么、难不难', msel('h'), '低', '200', '实时', '28,000', '$5.6', '$0.0002')}
+  ${mrow('③ 查资料', '商品、活动、订单、问答、顾客记忆', M.c, '—', '—', '实时', '28,000', '0', '0', 'code')}
+  ${mrow('④ 回复 · 简单', '问答里有现成答案、营业时间', msel('h'), '低', '600', '实时', '11,200', '$4.9', '$0.0004')}
+  ${mrow('④ 回复 · 一般', '问商品、问活动、问清预订', msel('s'), '低', '600', '实时', '14,000', '$161', '$0.012')}
+  ${mrow('④ 回复 · 难', '不满意、问好几件事、被纠正过', msel('o'), '低', '600', '实时', '2,800', '$64', '$0.023')}
+  ${mrow('需求总结', '交给店员的卡片，带原话', msel('s'), '低', '800', '实时', '7,000', '$79', '$0.011')}
+  ${mrow('学习和顾客记忆', '从店员的回复学、记顾客偏好', msel('h'), '低', '300', '<span class="mdl b">夜里批量</span>', '7,000', '$1.6', '$0.0002')}
+  ${mrow('自动试答', '用会答这个问题的那一档', '<span class="sel">跟回复同一档</span>', '低', '400', '<span class="mdl b">夜里批量</span>', '2,100', '$12.6', '$0.006')}
+  ${mrow('知识库维护和压缩', '合并、核对之后的回放', msel('h'), '低', '1,000', '<span class="mdl b">夜里批量</span>', '38 次', '$0.4', '$0.01')}
+  ${mrow('周报归类', '', msel('h'), '低', '600', '<span class="mdl b">夜里批量</span>', '100', '$0.5', '$0.005')}
+  <tr class="sum"><td>合计</td><td colspan="5" class="tiny muted" style="font-weight:400">“代码”两行不花 token · 中转站支持批量 <span class="tag ok">支持</span>，夜里批量按半价算</td><td class="r">$330</td><td class="r">每次咨询 $0.047</td></tr></table></div>
+</div>
+<div class="colR">
+  <div class="ox"><h4>升档规则<span class="muted">一次咨询升了档就不降回去</span></h4>
+    ${sw('简单档', '关掉后简单的也用一般档')}
+    ${sw('一条消息问了两件以上的事 → 升一档')}
+    ${sw('顾客不满意、投诉、催第二次 → 难')}
+    ${sw('店员插话纠正过助手 → 难')}
+    ${sw('检查不过 → 用上一档重写一次')}
+    ${sw('店铺当天用量到 80% → 只用简单档', '到 100% 交给店员')}</div>
+  <div class="ox"><h4>评测对比<span class="muted">65 段 + 难例 42 段 · 示意</span></h4>
+    <table class="tbl"><tr><th>配置</th><th class="r">通过率</th><th class="r">每次咨询</th></tr>
+    <tr><td>全部 Opus 5.5</td><td class="r">98.1%</td><td class="r">$0.19</td></tr>
+    <tr><td>分工 · 回复全用 Sonnet</td><td class="r">98.1%</td><td class="r">$0.058</td></tr>
+    <tr class="cur"><td>分工 · 回复三档 <span class="tag ok">当前</span></td><td class="r">98.1%</td><td class="r"><b>$0.045</b></td></tr>
+    <tr><td>全部 Haiku 5.5</td><td class="r">90.7% <span class="tag warn">不够</span></td><td class="r">$0.004</td></tr></table>
+    <div class="tiny muted" style="margin-top:6px">通过率不低于“全部 Opus”的配置里，选花费最低的。中转站不支持批量时，夜里的任务照常一条一条跑，不打折。</div></div>
+</div></div></div></div></div>`
+
+// 10 平台后台：知识库上限
+const ub = (n, max, pct, cls = '', sub = '') => `<div class="ubar ${cls}"><span>${n} / ${max}</span><span class="tiny muted">${sub || pct + '%'}</span><span class="t"><i style="width:${pct}%"></i></span></div>`
+const fg = (k, v) => `<label>${k}<span class="field">${v}</span></label>`
+S[10] = () => `<div class="desk"><div class="win">${aside('消息助手')}
+<div class="main"><h1>消息助手</h1><p>每家店的知识库都有上限，店主不能改。任何一项到 80% 当晚自动压缩，压到 60%；压完还超就停止自动学新的，不通知店主。</p>
+${tabs(ATAB, '知识库上限')}
+<div class="cols"><div class="colL">
+  <div class="ox"><h4>平台默认<span class="muted">没有单独设置的店都用这里</span><span class="dbtn sm pri" style="margin-left:auto">保存</span></h4>
+    <div class="pre" style="margin-bottom:10px"><span>小店 <small>100 条 · 1 万 token</small></span><span class="on">普通 <small>200 条 · 2 万 token</small></span><span>大店和连锁 <small>500 条 · 5 万 token</small></span><span>自定义</span></div>
+    <div class="fgrid">${fg('店铺问答（条）', '200')}${fg('知识库总量（token）', '20,000')}${fg('每条答案（字）', '200')}${fg('店员纠正（条）', '30')}${fg('店铺要点（token）', '1,500')}${fg('每位顾客记忆', '20 条 + 小结 300 字')}${fg('每天最多自动学（条）', '20')}${fg('说话风格样例（条）', '5')}${fg('开始压缩', '80%')}${fg('压到', '60%')}${fg('压缩时间（店铺时区）', '每晚 03:00')}<label>允许压缩手写的问答<span style="padding-top:4px"><span class="tg off"></span></span></label></div></div>
+  <div class="ox"><h4>各店<span class="muted">按用量排序 · 点一行单独设置</span><span class="field tiny" style="margin-left:auto;width:180px;color:#9aa1ab">搜门店</span></h4>
+  <table class="tbl mt nw"><tr><th>门店</th><th>上限</th><th>店铺问答</th><th>知识库总量</th><th class="r">纠正</th><th>上次压缩</th><th>状态</th></tr>
+  <tr class="cur"><td>好味道 · Pasay</td><td>小店</td><td>${ub(100, 100, 100, 'full', '手写 92')}</td><td>${ub('9.9k', '1 万', 99, 'full')}</td><td class="r">30 / 30</td><td>昨晚</td><td><span class="tag bad">已满停学</span></td></tr>
+  <tr><td>阿强烧腊 · BGC</td><td>普通</td><td>${ub(168, 200, 84, 'warn')}</td><td>${ub('15.1k', '2 万', 76)}</td><td class="r">9 / 30</td><td>02-21</td><td><span class="tag warn">快满 · 今晚压缩</span></td></tr>
+  <tr><td>一品湘 · Makati</td><td>普通</td><td>${ub(141, 200, 71)}</td><td>${ub('13.8k', '2 万', 69)}</td><td class="r">12 / 30</td><td>昨晚</td><td><span class="tag ok">正常</span></td></tr>
+  <tr><td>茶小满 · 6 店</td><td>大店和连锁</td><td>${ub(312, 500, 62)}</td><td>${ub('31k', '5 万', 62)}</td><td class="r">18 / 50</td><td>02-25</td><td><span class="tag ok">正常</span></td></tr>
+  <tr><td>Sabor Manila</td><td>普通</td><td>${ub(44, 200, 22)}</td><td>${ub('3.9k', '2 万', 20)}</td><td class="r">3 / 30</td><td>—</td><td><span class="tag ok">正常</span></td></tr></table></div>
+</div>
+<div class="colR">
+  <div class="ox"><h4>单独设置 · 好味道 · Pasay</h4>
+    <div class="warnbar" style="margin-bottom:8px;align-items:flex-start">${ic(I.warn, 16)}<span>手写的问答占了 92 条。压缩不改手写的，压不到 60%，所以停止自动学新的。调成“普通”，或者打开“允许压缩手写的问答”，当晚压缩后就恢复学习。</span></div>
+    <div class="pre" style="margin-bottom:8px"><span class="on">小店</span><span>普通</span><span>大店和连锁</span><span>自定义</span></div>
+    <div class="fgrid" style="grid-template-columns:1fr 1fr">${fg('店铺问答（条）· 默认 200', '100')}${fg('知识库总量 · 默认 2 万', '10,000')}${fg('店员纠正（条）· 默认 30', '30')}${fg('每天最多自动学 · 默认 20', '20')}</div>
+    ${sw('允许压缩手写的问答', '只合并意思一样的，原文留着，30 天内能撤回', 0)}
+    <div class="row" style="margin-top:6px"><span class="dbtn pri">保存</span><span class="dbtn">现在压缩</span><span class="grow"></span><span class="tiny muted">01-08 由 admin 设为小店</span></div></div>
+  <div class="ox"><h4>最近压缩<span class="muted">全平台 · 昨晚</span></h4>
+    <div class="log"><span class="t">03:10</span><span>一品湘 · 问答 186 → 141，合并 31 组</span><span class="lk tiny">看</span></div>
+    <div class="log"><span class="t">03:06</span><span>好味道 · 合并 3 组，还超上限 → 已满停学</span><span class="lk tiny">看</span></div>
+    <div class="log"><span class="t">03:02</span><span>Kusina ni Lola · 总量 17.2k → 11.9k token</span><span class="lk tiny">看</span></div></div>
+</div></div></div></div></div>`
+
+// 11 商家后台：知识库用量和整理记录
+const capRow = (k, sub, pct, n, cls = '#22a06b') => `<div class="row2"><span>${k}${sub ? `<small>${sub}</small>` : ''}</span><span class="t"><i style="width:${pct}%;background:${cls}"></i></span><span class="n">${n}</span></div>`
+const grp = (tag, cls, title, vs, ans, res, acts, gcls = '') => `<div class="grp ${gcls}"><div class="gh"><span class="otag ${cls}">${tag}</span>${title}${acts ? `<span class="lk">${acts}</span>` : ''}</div><div class="vs">${vs.map(v => `<span>${v}</span>`).join('')}</div>${ans ? `<div><span style="color:#b93a08;font-weight:700">答</span>　${ans}</div>` : ''}${res}</div>`
+S[11] = () => `<div class="desk"><div class="win">${side('消息助手')}
+<div class="main"><h1>消息助手</h1><p>知识库由助手自己维护。快满的时候助手夜里自己整理：合并意思一样的、归档很久没人问的。不用你操作。</p>
+${tabs(STAB, '知识库')}
+<div class="auto">${ic(I.spark, 16)}<span class="grow"><b>昨晚 03:10 助手整理了一次知识库：店铺问答 186 → 141 条。</b>合并 31 组、归档 14 条；用常问的 20 个问题试了一遍，19 个答得和以前一样，另外 1 组就没合并。都不用你处理。</span></div>
+<div class="cols"><div class="colL">
+  <div class="ox"><h4>用量<span class="muted">上限由平台设定</span></h4>
+    <div class="cap">
+    ${capRow('店铺问答', '手写 19 · 学到的 122', 70.5, '141 / 200 条')}
+    ${capRow('知识库总量', '问答加店员纠正', 69, '13,800 / 20,000 token')}
+    ${capRow('店员纠正', '', 40, '12 / 30 条')}
+    ${capRow('顾客记忆', '每位最多 20 条，这里是平均', 30, '平均 6 / 20 条')}
+    </div>
+    <div class="tiny muted" style="margin-top:10px">黄色虚线是 80%：到了助手当晚自己整理，整理到 60% 左右。你自己写的问答不会被改。</div></div>
+  <div class="ox"><h4>昨晚的整理<span class="muted">03-02 03:10 · 合并 31 组 · 归档 14 条</span><span class="lk" style="margin-left:auto;font-size:13px">整次撤回</span></h4>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    ${grp('合并', 'upd', '4 条 → 1 条', ['可以带宠物吗？', '能带狗吗？', '宠物能进吗？', '猫可以带吗？'], '可以带到户外座位，室内不行。', '<div class="ok2">✓ 说法都在原来的 4 条里 · 试答一样</div>', '撤回这组')}
+    ${grp('合并', 'upd', '3 条 → 1 条', ['包间最低消费多少？', '包间有低消吗？', '订包间要消费多少？'], '没有最低消费，6 人以上可以订。', '<div class="ok2">✓ 说法都在原来的 3 条里 · 试答一样</div>', '撤回这组')}
+    ${grp('没合并', 'skip', '2 条照旧', ['几点开始营业？', '周末几点开门？'], '', '<div class="no2">合并后试答“周末几点开门”说成 10 点，原来是 9 点，所以这组不合并。</div>', '', 'back')}
+    ${grp('归档', 'off2', '14 条 · 90 天没人问的学到的问答', ['中秋月饼还有吗？', '国庆营业吗？', '圣诞套餐几人份？', '…'], '', '<div class="tiny muted">不删，只是不参与回答。有人再问会照常交给店员。</div>', '看全部 · 恢复')}
+    </div></div>
+</div>
+<div class="colR">
+  <div class="ox"><h4>助手怎么整理</h4>
+    <div class="steps5">
+      <div><span>清理<small>完全重复的合成一条；停用很久的移进历史</small></span></div>
+      <div><span>分组<small>问法相近、说同一件商品的放一组</small></span></div>
+      <div><span>合并<small>几种问法都留着方便查找；答案不加新的事实</small></span></div>
+      <div><span>核对<small>数字、商品名、时间都要在原来的问答里；不能有金额和承诺</small></span></div>
+      <div><span>试答<small>用最常问的 20 个问题试一遍，答得不一样的那组不合并</small></span></div>
+    </div>
+    <div class="tiny muted" style="margin-top:8px">原文都留着，30 天内能整次撤回，也能只撤回一组。</div></div>
+  <div class="ox"><h4>以前的整理</h4>
+    <div class="log"><span class="t">03-02</span><span>店铺问答 186 → 141 · 合并 31 组</span><span class="lk tiny">看</span></div>
+    <div class="log"><span class="t">02-14</span><span>店铺问答 168 → 122 · 合并 27 组</span><span class="lk tiny">看</span></div>
+    <div class="log"><span class="t">01-27</span><span>店员纠正 25 → 14 · 合并 8 组</span><span class="lk tiny">看</span></div></div>
+</div></div></div></div></div>`
+
+// 12 平台后台：Token 用量按步骤
+const sbar = (k, who, pct, v, col) => `<div class="bar2" style="grid-template-columns:150px 92px 1fr 104px"><span>${k}</span><span>${who}</span><span class="tr2"><i style="width:${pct}%;background:${col}"></i></span><span class="n">${v}</span></div>`
+const wkv = [['0.19', '改之前', ''], ['0.19', '', ''], ['0.18', '', ''], ['0.060', '第零批', '分工上线', 's'], ['0.058', '', '', 's'], ['0.057', '', '', 's'], ['0.048', '三档', '评测通过', 's'], ['0.047', '本周', '', 'now']]
+S[12] = () => `<div class="desk"><div class="win">${aside('Token 用量')}
+<div class="main"><h1>Token 用量</h1><p>费用按 Anthropic 官方价估算，以中转站账单为准。“按步骤”只看消息助手：每一步的钱花在哪。</p>
+${tabs(['按商户', '按门店', '按用途', '按模型', '按步骤'], '按步骤')}
+<div class="row" style="margin:-2px 0 10px;gap:8px"><span class="sel">本周</span><span class="sel">消息助手（店铺聊天 + 平台客服）</span><span class="sel">全部商户</span><span class="grow"></span><span class="dbtn">导出明细（CSV）</span></div>
+<div class="kpis" style="margin-bottom:12px">
+  <div class="kpi"><span>每次咨询平均</span><b>$0.047</b><span class="up">改之前 $0.19，−75%</span></div>
+  <div class="kpi"><span>本周花费</span><b>$330</b><span>7,000 次咨询</span></div>
+  <div class="kpi"><span>代码直接处理</span><b>20%</b><span>的顾客消息，没花 token</span></div>
+  <div class="kpi"><span>缓存命中</span><b>61%</b><span>输入 token 里读缓存的</span></div>
+  <div class="kpi"><span>夜里批量</span><b>$15</b><span>按半价算，省了 $15</span></div>
+  <div class="kpi"><span>升档</span><b>13%</b><span>的回复升到更高一档</span></div>
+</div>
+<div class="cols"><div class="colL">
+  <div class="ox"><h4>每一步花多少<span class="muted">本周 · 点一行看调用明细</span></h4><div class="bars">
+    ${sbar('回复 · 一般', M.s, 100, '$161 · 49%', '#3b82f6')}
+    ${sbar('需求总结', M.s, 49, '$79 · 24%', '#93b8f8')}
+    ${sbar('回复 · 难', M.o, 40, '$64 · 19%', '#8b5cf6')}
+    ${sbar('自动试答', '<span class="mdl b">批量</span>', 8, '$12.6 · 4%', '#e0a800')}
+    ${sbar('分流', M.h, 3.5, '$5.6 · 2%', '#22a06b')}
+    ${sbar('回复 · 简单', M.h, 3, '$4.9 · 1%', '#22a06b')}
+    ${sbar('学习和顾客记忆', '<span class="mdl b">批量</span>', 1, '$1.6', '#e0a800')}
+    ${sbar('压缩和周报', '<span class="mdl b">批量</span>', 0.6, '$0.9', '#e0a800')}
+    ${sbar('代码先挡、查资料', M.c, 0, '0 · 35,000 次', '#9aa1ab')}
+  </div></div>
+  <div class="ox"><h4>每次咨询平均花费<span class="muted">最近 8 周 · 美元</span></h4>
+    <div class="wk2">${wkv.map(w => `<div class="${w[3] || ''}"><b>${w[0]}</b><i style="height:${Math.round(Number(w[0]) / 0.19 * 90)}px"></i>${w[1] || '&nbsp;'}<em>${w[2] || '&nbsp;'}</em></div>`).join('')}</div></div>
+</div>
+<div class="colR">
+  <div class="ox"><h4>回复按档</h4>
+    <table class="tbl"><tr><th>档</th><th>模型</th><th class="r">占回复</th><th class="r">平均每次</th></tr>
+    <tr><td>简单</td><td>${M.h}</td><td class="r">40%</td><td class="r">$0.0004</td></tr>
+    <tr><td>一般</td><td>${M.s}</td><td class="r">50%</td><td class="r">$0.012</td></tr>
+    <tr><td>难</td><td>${M.o}</td><td class="r">10%</td><td class="r">$0.023</td></tr></table>
+    <div class="tiny muted" style="margin-top:8px;line-height:1.6">为什么升档：问了两件以上的事 41% · 不满意或催第二次 33% · 店员纠正过 18% · 检查不过重写 8%</div></div>
+  <div class="ox"><h4>缓存命中</h4>
+    <div class="kv" style="grid-template-columns:1fr auto"><span>固定规则（全平台共用）</span><b>97%</b><span>店铺要点</span><b>38%</b><span>对话前面已有的部分</span><b>52%</b></div>
+    <div class="tiny muted" style="margin-top:6px">店铺要点命中低是正常的：两次咨询常隔得久。</div></div>
+  <div class="ox"><h4>溯源一次咨询</h4>
+    <div class="small"><b>李太太 · 一品湘</b> · 6 条消息 · <b>$0.061</b> <span class="lk">看会话</span></div>
+    <div class="tiny muted" style="margin-top:4px;line-height:1.6">分流 5 · 回复一般 3 · 难 1（顾客催了第二次）· 总结 1 · 代码先挡 1</div></div>
 </div></div></div></div></div>`
 
 document.getElementById('app').innerHTML = (S[s] || S[1])()
