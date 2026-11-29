@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,13 +208,37 @@ type modelGateway struct {
 	rec func(context.Context, *aiCallRecord)
 	// backoff, when set, replaces the wait before a resend (tests).
 	backoff time.Duration
+	// what the service turned down, shared by every gateway the App builds
+	// for the same service (see shareLearned)
+	*aiLearned
+}
 
-	mu sync.Mutex
-	// dropped holds what this service turned down, learned when the request
-	// went through without it, so that later requests leave it out at once.
+// aiLearned is what a service turned down, learned when a request went
+// through without it, so that later requests leave it out at once.
+type aiLearned struct {
+	mu      sync.Mutex
 	dropped map[string]bool
 	// maxOut caps the answer's length once the service refused a longer one.
 	maxOut int
+}
+
+func newAILearned() *aiLearned { return &aiLearned{dropped: map[string]bool{}} }
+
+// shareLearned gives g what an earlier gateway to the same service learned.
+// Saving any key builds a new gateway, and a reload can put one in place
+// while a call on the one before is still running; sharing the state by
+// service (address, format and key) means nothing learned is lost either way.
+func shareLearned(pool map[string]*aiLearned, g *modelGateway) {
+	if !g.on() {
+		return
+	}
+	sum := sha256.Sum256([]byte(g.source + "\x00" + g.protocol + "\x00" + g.baseURL + "\x00" + g.key))
+	id := hex.EncodeToString(sum[:])
+	if l, ok := pool[id]; ok {
+		g.aiLearned = l
+	} else {
+		pool[id] = g.aiLearned
+	}
 }
 
 const anthropicBaseURL = "https://api.anthropic.com"
@@ -265,7 +291,7 @@ func (g *modelGateway) host() string {
 }
 
 func newModelGateway(cfg config.Config) (*modelGateway, error) {
-	g := &modelGateway{dropped: map[string]bool{}, http: &http.Client{}}
+	g := &modelGateway{aiLearned: newAILearned(), http: &http.Client{}}
 	base, key := strings.TrimSpace(cfg.AIRelayBaseURL), strings.TrimSpace(cfg.AIRelayAPIKey)
 	switch {
 	case base != "":
@@ -381,14 +407,13 @@ func (g *modelGateway) degrade(o reqOpts, msg string) (next reqOpts, keys []stri
 	m := strings.ToLower(msg)
 	if g.protocol == "anthropic" {
 		if strings.Contains(m, "output_config") && (o.effort != "" || o.schema == "native") {
-			// the service takes no output_config at all
-			if o.effort != "" {
-				o.effort, keys = "", append(keys, "effort")
-			}
+			// The service takes no output_config at all: later requests
+			// leave out both of its parts, whichever this one had.
+			o.effort = ""
 			if o.schema == "native" {
-				o.schema, keys = "prompt", append(keys, "schema:native")
+				o.schema = "prompt"
 			}
-			return o, keys, true
+			return o, []string{"effort", "schema:native"}, true
 		}
 		switch {
 		case o.fallback && strings.Contains(m, "fallback"):

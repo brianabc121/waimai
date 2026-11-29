@@ -113,11 +113,11 @@ func relayApp(t *testing.T, cfg config.Config) *app.App {
 
 type callRow struct {
 	Feature, ActorKind, ActorName, RefKind, Detail, Status, ErrorCode, Error, Source, Protocol, Model, Served, ResponseID, RequestID, Degraded string
-	MerchantID, BranchID, ActorID, RefID, RefItemID                                                                                          *int64
-	In, Out, CacheRead                                                                                                                       int64
-	HTTP, Try, Attempt                                                                                                                       int
-	UsageKnown                                                                                                                               bool
-	Cost                                                                                                                                     *float64
+	MerchantID, BranchID, ActorID, RefID, RefItemID                                                                                            *int64
+	In, Out, CacheRead                                                                                                                         int64
+	HTTP, Try, Attempt                                                                                                                         int
+	UsageKnown                                                                                                                                 bool
+	Cost                                                                                                                                       *float64
 }
 
 func callsFor(t *testing.T, where string, args ...any) []callRow {

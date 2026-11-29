@@ -85,6 +85,8 @@ type App struct {
 	PriceChecker PriceChecker
 	// gateway is the model service every model call goes through.
 	gateway *modelGateway
+	// aiLearned: what each model service turned down, by service
+	aiLearned map[string]*aiLearned
 	// ReadBackoff, when set, replaces the wait between two tries at reading
 	// one picture (tests).
 	ReadBackoff time.Duration

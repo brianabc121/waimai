@@ -135,6 +135,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/lostorder.cjs
       - name: Import from pictures of a price list
         run: node -r ./e2e/patient-login.cjs e2e/imageimport.cjs
+      - name: Token relay and token usage
+        run: node -r ./e2e/patient-login.cjs e2e/aiusage.cjs
       - name: Customer and rider chat
         run: node -r ./e2e/patient-login.cjs e2e/riderchat.cjs
       - if: failure()

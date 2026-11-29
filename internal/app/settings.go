@@ -203,6 +203,10 @@ func (a *App) install(in *integrations, signature string) {
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
 	in.gw.rec = a.recordAICall
+	if a.aiLearned == nil {
+		a.aiLearned = map[string]*aiLearned{}
+	}
+	shareLearned(a.aiLearned, in.gw)
 	a.gateway = in.gw
 	if !a.objectsFixed {
 		a.Objects, a.objectsOn = in.objects, in.objectsOn
