@@ -1,0 +1,754 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/config"
+)
+
+// A customer and the rider who carries their order write to each other
+// (docs/RIDER_CHAT_DESIGN.md). One conversation per order, kept in this
+// system's own tables: the pages send through this server and are told about
+// new messages over the same stream that keeps the order pages up to date.
+// The conversation itself follows the delivery task (the trigger in migration
+// 00095); this file is what people do in it.
+
+const (
+	riderChatTextMax = 1000
+	// riderChatRate is how many messages one side sends per minute.
+	riderChatRate = 20
+	// riderChatImagesPerHour caps the pictures one side sends on one order.
+	riderChatImagesPerHour = 30
+	riderChatPage          = 300
+	riderMediaPath         = "/api/v1/rider-media/"
+	// A message stays unread this long before a reminder goes out: shorter
+	// while the rider is on the way, when a minute matters.
+	riderChatNudgeBusy = 5 * time.Second
+	riderChatNudgeIdle = 20 * time.Second
+	riderChatSMSAfter  = 2 * time.Minute
+)
+
+var (
+	errRiderChatClosed   = Err(http.StatusForbidden, "RIDER_CHAT_CLOSED", "this conversation is closed")
+	errRiderChatReplaced = Err(http.StatusForbidden, "RIDER_CHAT_REPLACED", "another rider has this order now")
+	errRiderChatBlocked  = Err(http.StatusForbidden, "RIDER_CHAT_BLOCKED", "the message could not be delivered")
+)
+
+// riderQuick are the ready-made sentences of each side. A message carries the
+// code; every reader sees the sentence in their own language.
+var riderQuick = map[string][]string{
+	"rider":    {"arrived", "downstairs", "at_door", "come_down", "cant_find", "riding", "five_min"},
+	"customer": {"yes_here", "front_desk", "leave_door", "coming", "call_me", "thanks"},
+}
+
+// riderChatWindow is how long after the delivery ended both sides still write.
+func (a *App) riderChatWindow() time.Duration {
+	a.mu.RLock()
+	cfg := a.effective
+	a.mu.RUnlock()
+	if cfg == nil {
+		cfg = &a.base
+	}
+	return time.Duration(riderChatHours(cfg)) * time.Hour
+}
+
+func riderChatHours(cfg *config.Config) int {
+	h, err := strconv.Atoi(strings.TrimSpace(cfg.RiderChatHours))
+	if err != nil || h < 1 || h > 72 {
+		return 3
+	}
+	return h
+}
+
+// RiderChatViewer is who looks at a conversation: the customer, a rider, or
+// someone at the store's desk (BranchID) or the platform (Admin), who only read.
+type RiderChatViewer struct {
+	CustomerID int64
+	RiderID    int64
+	BranchID   int64
+	Admin      bool
+}
+
+func (v RiderChatViewer) side() string {
+	switch {
+	case v.CustomerID != 0:
+		return "customer"
+	case v.RiderID != 0:
+		return "rider"
+	}
+	return "staff"
+}
+
+type riderThread struct {
+	OrderID, BranchID, CustomerID, RiderID int64
+	EndedAt                                *time.Time
+	LastAt                                 time.Time
+	CustomerUnread, RiderUnread            int
+	CustomerReadID, RiderReadID            int64
+	CustomerBlocked, RiderBlocked          bool
+	PublicNo, Store                        string
+	CustomerName, CustomerPhone            string
+	RiderName, RiderPhone                  string
+	nonce                                  []byte
+	// for a rider who was replaced: when, and that they only read
+	leftAt *time.Time
+	former bool
+}
+
+func (t *riderThread) open(window time.Duration) bool {
+	return t.EndedAt == nil || time.Now().Before(t.EndedAt.Add(window))
+}
+
+const riderThreadCols = `t.order_id, t.branch_id, t.customer_id, t.rider_id, t.ended_at, t.last_at, t.customer_unread, t.rider_unread,
+	t.customer_read_id, t.rider_read_id, t.customer_blocked_at IS NOT NULL, t.rider_blocked_at IS NOT NULL,
+	o.public_no, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name, COALESCE(NULLIF(o.contact_phone, ''), o.customer_phone),
+	COALESCE(NULLIF(u.display_name, ''), u.username), u.phone, o.token_nonce`
+
+const riderThreadFrom = ` FROM rider_threads t JOIN orders o ON o.id = t.order_id JOIN branches b ON b.id = t.branch_id
+	JOIN users u ON u.id = t.rider_id `
+
+func (t *riderThread) dest() []any {
+	return []any{&t.OrderID, &t.BranchID, &t.CustomerID, &t.RiderID, &t.EndedAt, &t.LastAt, &t.CustomerUnread, &t.RiderUnread,
+		&t.CustomerReadID, &t.RiderReadID, &t.CustomerBlocked, &t.RiderBlocked,
+		&t.PublicNo, &t.Store, &t.CustomerName, &t.CustomerPhone, &t.RiderName, &t.RiderPhone, &t.nonce}
+}
+
+// riderThreadFor loads an order's conversation for a viewer, or says that
+// there is none for them.
+func riderThreadFor(ctx context.Context, q Querier, v RiderChatViewer, orderID int64, lock bool) (*riderThread, error) {
+	t := &riderThread{}
+	sql := `SELECT ` + riderThreadCols + riderThreadFrom + `WHERE t.order_id=$1`
+	if lock {
+		sql += ` FOR UPDATE OF t`
+	}
+	err := q.QueryRow(ctx, sql, orderID).Scan(t.dest()...)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch v.side() {
+	case "customer":
+		if t.CustomerID != v.CustomerID {
+			return nil, ErrNotFound
+		}
+	case "rider":
+		if t.RiderID != v.RiderID {
+			err := q.QueryRow(ctx, `SELECT left_at FROM rider_thread_riders WHERE order_id=$1 AND rider_id=$2`, orderID, v.RiderID).Scan(&t.leftAt)
+			if isNoRows(err) {
+				return nil, ErrNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			t.former = true
+		}
+	default:
+		if !v.Admin && t.BranchID != v.BranchID {
+			return nil, ErrNotFound
+		}
+	}
+	return t, nil
+}
+
+// RiderMessage is one line of a conversation.
+type RiderMessage struct {
+	ID     int64  `json:"id"`
+	Sender string `json:"sender"` // customer, rider or system
+	// RiderName is set on what an earlier rider of the order wrote.
+	RiderName string    `json:"rider_name,omitempty"`
+	Kind      string    `json:"kind"`
+	Body      string    `json:"body"`
+	URL       string    `json:"url,omitempty"`
+	PosterURL string    `json:"poster_url,omitempty"`
+	Sec       int       `json:"sec,omitempty"`
+	ClientID  string    `json:"client_id,omitempty"`
+	SentAt    time.Time `json:"sent_at"`
+}
+
+// RiderChatPeer is the other side as the viewer sees them.
+type RiderChatPeer struct {
+	Name  string `json:"name"`
+	Phone string `json:"phone"`
+}
+
+// RiderChatView is a conversation as one viewer gets it.
+type RiderChatView struct {
+	OrderID  int64  `json:"order_id"`
+	PublicNo string `json:"public_no"`
+	Store    string `json:"store"`
+	// Token is the customer's address of the order page.
+	Token string `json:"token,omitempty"`
+	Side  string `json:"side"`
+	Open  bool   `json:"open"`
+	// Delivering is false once the delivery ended; the conversation then
+	// closes at ClosesAt.
+	Delivering bool       `json:"delivering"`
+	ClosesAt   *time.Time `json:"closes_at"`
+	CanSend    bool       `json:"can_send"`
+	// Why says what stops the viewer from writing: closed, replaced,
+	// blocked (they blocked the other side themselves) or "".
+	Why         string         `json:"why"`
+	Peer        RiderChatPeer  `json:"peer"`
+	Customer    *RiderChatPeer `json:"customer,omitempty"` // for the store's and the platform's read-only pages
+	Rider       *RiderChatPeer `json:"rider,omitempty"`
+	PeerReadID  int64          `json:"peer_read_id"`
+	Unread      int            `json:"unread"`
+	Quick       []string       `json:"quick"`
+	WindowHours int            `json:"window_hours"`
+	Messages    []RiderMessage `json:"messages"`
+}
+
+func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
+	window := a.riderChatWindow()
+	out := &RiderChatView{OrderID: t.OrderID, PublicNo: t.PublicNo, Store: t.Store, Side: v.side(),
+		Open: t.open(window), Delivering: t.EndedAt == nil, WindowHours: int(window / time.Hour),
+		Quick: riderQuick[v.side()], Messages: []RiderMessage{}}
+	if out.Quick == nil {
+		out.Quick = []string{}
+	}
+	if t.EndedAt != nil {
+		at := t.EndedAt.Add(window)
+		out.ClosesAt = &at
+	}
+	switch out.Side {
+	case "customer":
+		out.Token = a.orderToken(t.nonce)
+		out.Peer = RiderChatPeer{Name: t.RiderName}
+		out.PeerReadID, out.Unread = t.RiderReadID, t.CustomerUnread
+		// the rider's own number is a second way to reach them while the conversation is open
+		if out.Open {
+			out.Peer.Phone = t.RiderPhone
+		}
+		switch {
+		case !out.Open:
+			out.Why = "closed"
+		case t.CustomerBlocked:
+			out.Why = "blocked"
+		}
+	case "rider":
+		out.Peer = RiderChatPeer{Name: t.CustomerName}
+		out.PeerReadID, out.Unread = t.CustomerReadID, t.RiderUnread
+		// as on the rider's task: the customer's number only while the order is on its way
+		if out.Delivering && !t.former {
+			out.Peer.Phone = t.CustomerPhone
+		}
+		switch {
+		case t.former:
+			out.Why, out.Unread, out.PeerReadID = "replaced", 0, 0
+		case !out.Open:
+			out.Why = "closed"
+		case t.RiderBlocked:
+			out.Why = "blocked"
+		}
+	default:
+		out.Customer = &RiderChatPeer{Name: t.CustomerName}
+		out.Rider = &RiderChatPeer{Name: t.RiderName}
+		out.Why = "readonly"
+		if !out.Open {
+			out.Why = "closed"
+		}
+	}
+	out.CanSend = out.Why == ""
+	return out
+}
+
+const riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
+		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
+	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at`
+
+func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
+	var m RiderMessage
+	var token string
+	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt); err != nil {
+		return m, err
+	}
+	if token != "" {
+		m.URL = riderMediaPath + token
+		if m.Kind == "video" {
+			m.PosterURL = m.URL + "/poster"
+		}
+	}
+	return m, nil
+}
+
+// RiderChat is the conversation of an order with the messages after `after`
+// (0: the latest ones).
+func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after int64) (*RiderChatView, error) {
+	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
+	if err != nil {
+		return nil, err
+	}
+	out := a.riderChatView(t, v)
+	// a rider who was replaced reads what was written while the order was theirs
+	until := time.Now().Add(time.Hour)
+	if t.former && t.leftAt != nil {
+		until = *t.leftAt
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
+		WHERE m.order_id=$1 AND m.id > $3 AND m.sent_at <= $4 ORDER BY m.id DESC LIMIT $5`, orderID, t.RiderID, after, until, riderChatPage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := scanRiderMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out.Messages = append(out.Messages, m)
+	}
+	for i, j := 0, len(out.Messages)-1; i < j; i, j = i+1, j-1 {
+		out.Messages[i], out.Messages[j] = out.Messages[j], out.Messages[i]
+	}
+	return out, rows.Err()
+}
+
+// RiderChatInput is a message someone sends.
+type RiderChatInput struct {
+	Kind string `json:"kind"` // text, quick or image
+	Text string `json:"text"`
+	// Code names a ready-made sentence, Token an uploaded file.
+	Code     string `json:"code"`
+	Token    string `json:"token"`
+	ClientID string `json:"client_id"`
+}
+
+// writable loads the conversation for someone who is about to write in it,
+// and refuses when they cannot.
+func (a *App) riderChatWritable(ctx context.Context, tx pgx.Tx, v RiderChatViewer, orderID int64) (*riderThread, error) {
+	side := v.side()
+	if side == "staff" {
+		return nil, Err(http.StatusForbidden, "RIDER_CHAT_READONLY", "the store only reads these conversations")
+	}
+	t, err := riderThreadFor(ctx, tx, v, orderID, true)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case t.former:
+		return nil, errRiderChatReplaced
+	case !t.open(a.riderChatWindow()):
+		return nil, errRiderChatClosed
+	case t.CustomerBlocked || t.RiderBlocked:
+		// whoever blocked gets the same answer: they lift the block first
+		return nil, errRiderChatBlocked
+	}
+	if side == "customer" {
+		var muted bool
+		if err := tx.QueryRow(ctx, `SELECT chat_muted_at IS NOT NULL FROM customers WHERE id=$1`, v.CustomerID).Scan(&muted); err != nil {
+			return nil, err
+		}
+		if muted {
+			return nil, Err(http.StatusForbidden, "CHAT_MUTED", "you cannot send messages right now")
+		}
+	}
+	return t, nil
+}
+
+// RiderChatSend adds a message of the customer or the rider.
+func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int64, in RiderChatInput) (*RiderMessage, error) {
+	side := v.side()
+	in.Text, in.ClientID = strings.TrimSpace(in.Text), strings.TrimSpace(in.ClientID)
+	if len(in.ClientID) > 64 {
+		return nil, ErrValidation("client_id too long")
+	}
+	var out RiderMessage
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := a.riderChatWritable(ctx, tx, v, orderID)
+		if err != nil {
+			return err
+		}
+		if in.ClientID != "" {
+			m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
+				WHERE m.order_id=$1 AND m.sender=$3 AND m.client_id=$4`, orderID, t.RiderID, side, in.ClientID))
+			if err == nil {
+				out = m
+				return nil
+			}
+			if !isNoRows(err) {
+				return err
+			}
+		}
+		var recent int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND sender=$2
+			AND sent_at > now() - interval '1 minute'`, orderID, side).Scan(&recent); err != nil {
+			return err
+		}
+		if recent >= riderChatRate {
+			return Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many messages, wait a moment")
+		}
+		body, token, sec := "", "", 0
+		switch in.Kind {
+		case "text":
+			if in.Text == "" || utf8.RuneCountInString(in.Text) > riderChatTextMax {
+				return ErrValidation("a message has 1 to 1000 characters")
+			}
+			body = in.Text
+		case "quick":
+			ok := false
+			for _, c := range riderQuick[side] {
+				ok = ok || c == in.Code
+			}
+			if !ok {
+				return ErrValidation("unknown sentence")
+			}
+			body = in.Code
+		case "image", "voice", "video":
+			err := tx.QueryRow(ctx, `SELECT sec FROM rider_media WHERE token=$1 AND order_id=$2 AND sender=$3 AND kind=$4`,
+				in.Token, orderID, side, in.Kind).Scan(&sec)
+			if isNoRows(err) {
+				return ErrValidation("unknown file")
+			}
+			if err != nil {
+				return err
+			}
+			token = in.Token
+		default:
+			return ErrValidation("unknown kind of message")
+		}
+		var riderID *int64
+		if side == "rider" {
+			riderID = &v.RiderID
+		}
+		var id int64
+		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID).Scan(&id); err != nil {
+			return err
+		}
+		m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m WHERE m.order_id=$1 AND m.id=$3`,
+			orderID, t.RiderID, id))
+		if err != nil {
+			return err
+		}
+		out = m
+		// the lists show a text's beginning, or which ready-made sentence it was
+		last := body
+		if in.Kind == "text" {
+			last = preview("text", body)
+		}
+		// writing also means having read what came before
+		first := false
+		if side == "customer" {
+			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
+				rider_unread=rider_unread+1, customer_unread=0, customer_read_id=$5 WHERE order_id=$1 RETURNING rider_unread=1`,
+				orderID, in.Kind, last, side, id).Scan(&first)
+		} else {
+			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
+				customer_unread=customer_unread+1, rider_unread=0, rider_read_id=$5 WHERE order_id=$1 RETURNING customer_unread=1`,
+				orderID, in.Kind, last, side, id).Scan(&first)
+		}
+		if err != nil {
+			return err
+		}
+		if first {
+			if err := riderChatAlerts(ctx, tx, t, side, id); err != nil {
+				return err
+			}
+		}
+		return riderChatNotify(ctx, tx, t)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// riderChatNotify tells the pages of both sides (and the order page) to read again.
+func riderChatNotify(ctx context.Context, q Querier, t *riderThread) error {
+	return notify(ctx, q, Event{OrderID: t.OrderID, CustomerID: t.CustomerID, RiderIDs: []int64{t.RiderID}})
+}
+
+// RiderChatRead marks everything in the conversation as read by the viewer.
+func (a *App) RiderChatRead(ctx context.Context, v RiderChatViewer, orderID int64) error {
+	side := v.side()
+	if side == "staff" {
+		return nil // the store's page leaves no trace
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := riderThreadFor(ctx, tx, v, orderID, true)
+		if err != nil || t.former {
+			return err
+		}
+		if (side == "customer" && t.CustomerUnread == 0) || (side == "rider" && t.RiderUnread == 0) {
+			return nil
+		}
+		col := side // customer or rider: fixed words, not input
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE rider_threads SET %[1]s_unread=0,
+			%[1]s_read_id=(SELECT COALESCE(max(id), 0) FROM rider_messages WHERE order_id=$1) WHERE order_id=$1`, col), orderID); err != nil {
+			return err
+		}
+		return riderChatNotify(ctx, tx, t)
+	})
+}
+
+// AddRiderChatImage keeps a picture one side is about to send and returns its
+// token. The browser shrinks it to a JPEG first.
+func (a *App) AddRiderChatImage(ctx context.Context, v RiderChatViewer, orderID int64, image []byte) (string, error) {
+	if !isJPEG(image, ImageMaxBytes) {
+		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	return a.addRiderMedia(ctx, v, orderID, "image", "image/jpeg", image, nil, 0, riderChatImagesPerHour)
+}
+
+func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int64, kind, mime string, content, poster []byte, sec, perHour int) (string, error) {
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(tok)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := a.riderChatWritable(ctx, tx, v, orderID); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM rider_media WHERE order_id=$1 AND sender=$2 AND kind=$3
+			AND created_at > now() - interval '1 hour'`, orderID, v.side(), kind).Scan(&n); err != nil {
+			return err
+		}
+		if n >= perHour {
+			return Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many files, wait a while")
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, token, orderID, v.side(), kind, mime, len(content), sec, content, poster)
+		return err
+	})
+	return token, err
+}
+
+// OpenRiderMedia finds a file of a conversation by the token in its address.
+func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, error) {
+	f := &MediaFile{ctx: ctx, q: a.DB, token: token, table: "rider_media"}
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return f, err
+}
+
+// RiderMediaPoster is the still picture of a video message.
+func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error) {
+	var image []byte
+	err := a.DB.QueryRow(ctx, `SELECT poster FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token).Scan(&image)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return image, err
+}
+
+// ---- lists ----
+
+// RiderChatCard is a conversation on someone's list.
+type RiderChatCard struct {
+	OrderID    int64     `json:"order_id"`
+	Token      string    `json:"token,omitempty"`
+	PublicNo   string    `json:"public_no"`
+	Store      string    `json:"store"`
+	Peer       string    `json:"peer"`
+	LastKind   string    `json:"last_kind"`
+	LastText   string    `json:"last_text"`
+	LastSender string    `json:"last_sender"`
+	LastAt     time.Time `json:"last_at"`
+	Unread     int       `json:"unread"`
+	Open       bool      `json:"open"`
+}
+
+// RiderChats lists the viewer's conversations: the ones that are open or
+// have something written in them, newest first.
+func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCard, error) {
+	window := a.riderChatWindow()
+	where, arg := `t.customer_id=$1`, v.CustomerID
+	if v.side() == "rider" {
+		where, arg = `t.rider_id=$1`, v.RiderID
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+riderThreadCols+`, t.last_kind, t.last_text, t.last_sender, t.msg_count`+riderThreadFrom+`
+		WHERE `+where+` AND (t.msg_count > 0 OR t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $2))
+		ORDER BY t.last_at DESC LIMIT 50`, arg, window.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RiderChatCard{}
+	for rows.Next() {
+		t := &riderThread{}
+		c := RiderChatCard{}
+		var n int
+		if err := rows.Scan(append(t.dest(), &c.LastKind, &c.LastText, &c.LastSender, &n)...); err != nil {
+			return nil, err
+		}
+		c.OrderID, c.PublicNo, c.Store, c.LastAt, c.Open = t.OrderID, t.PublicNo, t.Store, t.LastAt, t.open(window)
+		if v.side() == "customer" {
+			c.Token, c.Peer, c.Unread = a.orderToken(t.nonce), t.RiderName, t.CustomerUnread
+		} else {
+			c.Peer, c.Unread = t.CustomerName, t.RiderUnread
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// RiderChatBrief is what an order's page shows about its conversation.
+type RiderChatBrief struct {
+	Open   bool `json:"open"`
+	Unread int  `json:"unread"`
+}
+
+// riderChatBriefs finds the conversations of orders for one side.
+func (a *App) riderChatBriefs(ctx context.Context, side string, orderIDs []int64) (map[int64]*RiderChatBrief, error) {
+	out := map[int64]*RiderChatBrief{}
+	if len(orderIDs) == 0 {
+		return out, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT order_id, ended_at, customer_unread, rider_unread FROM rider_threads WHERE order_id = ANY($1)`, orderIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	window := a.riderChatWindow()
+	for rows.Next() {
+		var id int64
+		var ended *time.Time
+		var cu, ru int
+		if err := rows.Scan(&id, &ended, &cu, &ru); err != nil {
+			return nil, err
+		}
+		b := &RiderChatBrief{Open: ended == nil || time.Now().Before(ended.Add(window)), Unread: cu}
+		if side == "rider" {
+			b.Unread = ru
+		}
+		out[id] = b
+	}
+	return out, rows.Err()
+}
+
+// RiderChatBriefs puts each order's conversation on it, for the customer's
+// order page or the rider's tasks.
+func (a *App) RiderChatBriefs(ctx context.Context, side string, orders ...*Order) error {
+	ids := make([]int64, len(orders))
+	for i, o := range orders {
+		ids[i] = o.ID
+	}
+	briefs, err := a.riderChatBriefs(ctx, side, ids)
+	if err != nil {
+		return err
+	}
+	for _, o := range orders {
+		o.RiderChat = briefs[o.ID]
+		// once the conversation is closed the rider's own number goes too
+		if side == "customer" && o.Delivery != nil && o.RiderChat != nil && !o.RiderChat.Open {
+			o.Delivery.RiderPhone = ""
+		}
+	}
+	return nil
+}
+
+// ---- reminders ----
+
+type riderChatAlertJob struct {
+	OrderID int64  `json:"order_id"`
+	To      string `json:"to"` // rider, customer (push) or sms (the customer's phone)
+	MsgID   int64  `json:"msg_id"`
+}
+
+// riderChatAlerts queues the reminders for a message that became the other
+// side's first unread one.
+func riderChatAlerts(ctx context.Context, tx pgx.Tx, t *riderThread, sender string, msgID int64) error {
+	after := riderChatNudgeIdle
+	if t.EndedAt == nil {
+		after = riderChatNudgeBusy
+	}
+	if sender == "customer" {
+		return enqueueAfter(ctx, tx, "rider_chat_alert", riderChatAlertJob{OrderID: t.OrderID, To: "rider", MsgID: msgID}, after)
+	}
+	if err := enqueueAfter(ctx, tx, "rider_chat_alert", riderChatAlertJob{OrderID: t.OrderID, To: "customer", MsgID: msgID}, after); err != nil {
+		return err
+	}
+	return enqueueAfter(ctx, tx, "rider_chat_alert", riderChatAlertJob{OrderID: t.OrderID, To: "sms", MsgID: msgID}, riderChatSMSAfter)
+}
+
+// runRiderChatAlert sends a reminder when the message is still unread.
+// Neither a push nor a text carries what was written.
+func (a *App) runRiderChatAlert(ctx context.Context, j riderChatAlertJob) error {
+	t, err := riderThreadFor(ctx, a.DB, RiderChatViewer{Admin: true}, j.OrderID, false)
+	if err == ErrNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tag := fmt.Sprintf("rider-chat-%d", t.OrderID)
+	url := "/chat/rider/" + a.orderToken(t.nonce)
+	switch j.To {
+	case "rider":
+		if t.RiderUnread == 0 || t.RiderReadID >= j.MsgID {
+			return nil
+		}
+		return a.sendPush(ctx, pushJob{UserID: t.RiderID, Message: PushMessage{TitleKey: "sys.push.rider_chat.customer",
+			Body: strings.TrimSpace(t.PublicNo + " " + t.CustomerName), Tag: tag, URL: fmt.Sprintf("/work/chat/%d", t.OrderID)}})
+	case "customer":
+		if t.CustomerUnread == 0 || t.CustomerReadID >= j.MsgID {
+			return nil
+		}
+		return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.rider_chat.rider",
+			Body: strings.TrimSpace(t.Store + " " + t.PublicNo), Tag: tag, URL: url})
+	case "sms":
+		if t.CustomerUnread == 0 || t.CustomerReadID >= j.MsgID {
+			return nil
+		}
+		return a.riderChatSMS(ctx, t, url)
+	}
+	return nil
+}
+
+// riderChatSMS texts a customer who has no browser to push to, once per order.
+func (a *App) riderChatSMS(ctx context.Context, t *riderThread, url string) error {
+	var phone, lang string
+	var on, hasDevice bool
+	if err := a.DB.QueryRow(ctx, `SELECT o.customer_phone, o.customer_lang, b.notify_sms,
+			EXISTS (SELECT 1 FROM customer_devices d WHERE d.customer_id=o.customer_id)
+		FROM orders o JOIN branches b ON b.id=o.branch_id WHERE o.id=$1`, t.OrderID).Scan(&phone, &lang, &on, &hasDevice); err != nil {
+		return err
+	}
+	if !on || hasDevice || phone == "" {
+		return nil
+	}
+	// the UPDATE both decides and remembers: one text per order
+	tag, err := a.DB.Exec(ctx, `UPDATE rider_threads SET sms_sent=true WHERE order_id=$1 AND NOT sms_sent`, t.OrderID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	msg := a.sysText(ctx, lang, "sys.sms.rider_chat", "no", t.PublicNo)
+	if a.PublicBaseURL != "" {
+		msg += " " + strings.TrimRight(a.PublicBaseURL, "/") + url
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := a.smsSender().Send(sendCtx, phone, msg); err != nil {
+		if _, e := a.DB.Exec(ctx, `UPDATE rider_threads SET sms_sent=false WHERE order_id=$1`, t.OrderID); e != nil {
+			return e
+		}
+		return err
+	}
+	return nil
+}
+
+// RiderChatOrder finds the order a customer's chat address names.
+func (a *App) RiderChatOrder(ctx context.Context, token string) (int64, error) {
+	var id int64
+	err := a.DB.QueryRow(ctx, `SELECT id FROM orders WHERE access_token_hash=$1`, hashToken(token)).Scan(&id)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}

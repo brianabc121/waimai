@@ -254,6 +254,7 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 type Unread struct {
 	Chats   int `json:"chats"`   // including the platform's answers
 	Support int `json:"support"` // the platform's answers alone
+	Riders  int `json:"riders"`  // what riders wrote about orders
 	Notices int `json:"notices"`
 	Total   int `json:"total"`
 }
@@ -263,8 +264,9 @@ func (a *App) CustomerUnread(ctx context.Context, customerID int64) (*Unread, er
 	err := a.DB.QueryRow(ctx, `SELECT
 		(SELECT COALESCE(sum(customer_unread),0) FROM chat_threads WHERE customer_id=$1),
 		(SELECT count(*) FROM customer_messages WHERE customer_id=$1 AND read_at IS NULL),
-		(SELECT COALESCE(sum(party_unread),0) FROM support_threads WHERE customer_id=$1)`, customerID).Scan(&u.Chats, &u.Notices, &u.Support)
-	u.Chats += u.Support
+		(SELECT COALESCE(sum(party_unread),0) FROM support_threads WHERE customer_id=$1),
+		(SELECT COALESCE(sum(customer_unread),0) FROM rider_threads WHERE customer_id=$1)`, customerID).Scan(&u.Chats, &u.Notices, &u.Support, &u.Riders)
+	u.Chats += u.Support + u.Riders
 	u.Total = u.Chats + u.Notices
 	return &u, err
 }

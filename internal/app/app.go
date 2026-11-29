@@ -208,6 +208,9 @@ type Event struct {
 	BranchID int64   `json:"b"`
 	OrderID  int64   `json:"o,omitempty"`
 	RiderIDs []int64 `json:"r,omitempty"`
+	// CustomerID is for what a customer hears about wherever they are on the
+	// site: a message or a call from the rider.
+	CustomerID int64 `json:"c,omitempty"`
 }
 
 func notify(ctx context.Context, q Querier, ev Event) error {
