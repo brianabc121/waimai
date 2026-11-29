@@ -938,9 +938,10 @@ func (a *App) UndoKBRun(ctx context.Context, branchID, runID int64, grp int, use
 
 // AssistNightly is each store's night (from 03:00 in its time, once a day): the
 // knowledge is compared with the back office (kbStale), compressed when it
-// is 80% full, and on Monday the week's report is made.
+// is 80% full, and on Monday the week's report is made. It is a task of the
+// worker, which reads keys saved elsewhere every few seconds (WatchSettings),
+// so it does not read them again itself.
 func (a *App) AssistNightly(ctx context.Context) (int, error) {
-	a.freshSettings(ctx)
 	if !a.assistCfg().On {
 		return 0, nil
 	}
