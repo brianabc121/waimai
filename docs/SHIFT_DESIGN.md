@@ -324,4 +324,26 @@ brian 的要求：给所有员工和订单加“班次”。店主可以给整�
   - 打开页面默认是“正在进行的班次日”（早上第一个班开始前，仍是昨天那个班次日）。
   - 当班人数、当班员工、交班点钞在第三批。
 - 接口：`GET /merchant/branches/:bid/shift-report/day?day=`、`/shift-report/range?from=&to=`，都支持 `brand=` 和 `format=xlsx`。
-- 测试：`internal/app/shift_report_test.go`（手算样例 S21、和对账页一分不差），`internal/app/balance_check_test.go` 的 B-S9（储值），`internal/httpapi/work_shifts_test.go`（权限、导出），`e2e/workshifts.cjs`（浏览器）。
+- 测试：`internal/app/shift_report_test.go`（手算样例 S22、和对账页一分不差），`internal/app/balance_check_test.go` 的 B-S9（储值），`internal/httpapi/work_shifts_test.go`（权限、导出），`e2e/workshifts.cjs`（浏览器）。
+
+### 第三批（考勤和工作汇总里的班次、当班员工、交班点钞）
+
+- **考勤**：员工 → 考勤的每条记录标出它落在哪几个班、各多少分钟（重叠满 15 分钟才算，`workShiftMinOverlap`），按天看时可以按班次筛选。没有排班表，全按实际打卡时间算。
+- **当班员工**：班次报表每个班的卡片上有当班人数，“看明细”里多一张当班员工表：这个班里的打卡时间和时长、代客下的单数、做好的商品数、送达的单数。没打卡但在这个班里干了活的人也会列出来（不用考勤的店也能看到人）。
+- **店内工作汇总、骑手工作汇总**：开过班次的店多一个“班次”筛选（`shift=班次名`），只算落在这个班里的出餐、打包、出车、收的现金，工时也只算这个班里的；明细和导出 Excel 跟着筛选走。按班次名筛选，所以改过班次时间也能跨版本看。
+- **交班点钞**：
+  - 入口两个：班次报表“交班点钞”一行的“点钞”按钮；后台左侧的当前班次（有权限的人点它直接打开）。
+  - 每个班一条，记当时算出的钱箱应有（就是班次报表那个班的“钱箱应有现金”，同一个查询）和实点金额、备注。班还没结束也能点，页面会注明“这个班还没结束”；还没开始的班不能点。
+  - 已经点过的班再点就是更正：只有有对账权限的人能更正，更正次数和更正前的数字都留在操作记录里（`cash.shift_counted`、`cash.shift_count_corrected`）。没有更正权限的人再点回 `SHIFT_COUNTED`。
+  - 对账页钱箱一块多一行“当天各班点钞合计”（几个班点了、应有合计、实点合计）；原来的全天盘点还在，和各班的点钞互不覆盖。
+  - 权限：新增“交班点钞”（`cash.count`），经理默认有，接单员默认没有，店主可以在角色权限里勾。有对账权限的人本来就能点。
+  - 点钞只是一条记录：不改订单、不记账、不动余额，不点也不影响收款和售后。
+- **员工工作台**：顶部显示当前班次。
+- 迁移 `00100_shift_cash_counts.sql`（00095–00098 已被对象存储和骑手会话用掉，00099 留给骑手会话第二批）：`cash_counts` 加 `id`、`shift_def_id`、`corrections`，全天盘点和各班点钞用两个唯一索引分开。
+- 接口：`GET /merchant/branches/:bid/shift-count?day=`（不带 day 是正在进行的班次日）、`PUT` 同一地址；`reports/kitchen`、`reports/riders` 及其明细多一个 `shift=`。
+- 和方案不同或没做的地方：
+  - 工作台**没有**做“班快结束时提示交班点钞”：工作台上的骑手和后厨一般没有点钞权限，点钞入口都在后台。需要的话可以再加。
+  - 订单列表里“收款发生在另一个班”的小标记没做，跨班收款在班次报表里看（销售和收款分开列）。
+  - 方案里本来就写明不做的：开班备用金、盲交、差额审批、打印交班单、交班后锁账。
+- 测试：`internal/app/shift_report_test.go` 的 `TestShiftStaffAndCount`（07:50–17:30 打卡 → 早班 540 分钟、中班 30 分钟；早班应有 82.45、中班 167.45，合计 249.90；更正）和 `TestWorkSummariesByShift`（工作汇总按班次筛选，和按钟点手分的结果一致），`internal/httpapi/work_shifts_test.go`（点钞权限、更正权限），`e2e/workshifts.cjs`（浏览器）。
+- 金额和余额：没有新的金额计算，点钞的“应有”直接取规则 SH1 的钱箱数；不加凭证种类、不记账。`make balance-check`（含 `make pricing-check`）全过。

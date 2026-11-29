@@ -16,6 +16,7 @@ import { native, platform } from './work/native'
 import { openAppSettings } from './work/duty'
 import { dropQueue } from './work/offline'
 import './work/strings'
+import { loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter()
 const role = computed(() => currentRole())
@@ -46,6 +47,8 @@ async function out() {
   session.loaded = true; router.replace('/login')
 }
 onMounted(setupWorkbench)
+// the store's running shift, when it has shifts (docs/SHIFT_DESIGN.md §7)
+onMounted(() => { if (session.branchId) void loadWorkShifts(session.branchId) })
 const pushError = ref('')
 async function togglePush() {
   pushError.value = ''
@@ -58,7 +61,8 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
   <div class="phone wk" :data-identity="identity">
     <div class="topbar row between">
       <div><h1 style="font-size:18px">{{ t('wk.title') }}</h1>
-        <div class="small" style="opacity:.85">{{ session.user?.display_name }} · {{ role?.branch_name }}</div></div>
+        <div class="small" style="opacity:.85">{{ session.user?.display_name }} · {{ role?.branch_name }}<template v-if="workShifts?.now">
+          · <span data-testid="wk-shift">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span></template></div></div>
       <button v-if="ids.length > 1" class="idsw" data-testid="identity" @click="sheet = true">{{ t('wk.id.' + identity) }}</button>
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
     </div>

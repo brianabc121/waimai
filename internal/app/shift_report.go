@@ -70,6 +70,11 @@ type ShiftColumn struct {
 	To      time.Time  `json:"to"`
 	Sales   ShiftSales `json:"sales"`
 	Takings *Reconcile `json:"takings"`
+	// Staff is who worked in the stretch (the store's people, whatever brand
+	// is looked at); the time outside the shifts has none.
+	Staff []ShiftStaff `json:"staff"`
+	// Count is the cash counted at the end of the shift (nil: not counted).
+	Count *CashCount `json:"count"`
 }
 
 // ShiftDayReport is one shift day.
@@ -221,6 +226,26 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 	w.def = shiftOutside
 	if outside.Takings, err = a.reconcile(ctx, branchID, brands, w); err != nil {
 		return nil, err
+	}
+	now := time.Now()
+	if out.Total.Staff, err = shiftStaff(ctx, a.DB, branchID, out.Total.From, out.Total.To, now); err != nil {
+		return nil, err
+	}
+	for i := range out.Shifts {
+		c := &out.Shifts[i]
+		if c.Staff, err = shiftStaff(ctx, a.DB, branchID, c.From, c.To, now); err != nil {
+			return nil, err
+		}
+	}
+	outside.Staff = []ShiftStaff{}
+	if out.Whole {
+		counts, err := shiftCounts(ctx, a.DB, branchID, day)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out.Shifts {
+			out.Shifts[i].Count = counts[out.Shifts[i].ID]
+		}
 	}
 	// the time outside the shifts has a column when there is such time, or
 	// when something fell in it all the same

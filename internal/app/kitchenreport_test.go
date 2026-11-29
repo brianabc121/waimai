@@ -63,7 +63,7 @@ func TestKitchenReport(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE order_items SET ready_at = ready_at - interval '1 day', qty = 3 WHERE id=$1`, itemByName(o3, "tea").ID)
 	noErr(t, err)
 
-	rep, err := a.KitchenReport(ctx, s.branchID, "2000-01-01", "2000-01-01")
+	rep, err := a.KitchenReport(ctx, s.branchID, "2000-01-01", "2000-01-01", "")
 	noErr(t, err)
 	loc, err := time.LoadLocation(rep.Timezone)
 	noErr(t, err)
@@ -73,7 +73,7 @@ func TestKitchenReport(t *testing.T) {
 		t.Skip("too close to midnight in the store's time zone for the back-dated dish")
 	}
 
-	rep, err = a.KitchenReport(ctx, s.branchID, today, today)
+	rep, err = a.KitchenReport(ctx, s.branchID, today, today, "")
 	noErr(t, err)
 	who := func(id int64) app.KitchenPerson {
 		t.Helper()
@@ -105,7 +105,7 @@ func TestKitchenReport(t *testing.T) {
 		}
 	}
 
-	d, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, app.KitchenFilter{})
+	d, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, "", app.KitchenFilter{})
 	noErr(t, err)
 	if d.Qty != 4 || d.Dishes != 2 || d.Orders != 2 || d.Packed != 1 || d.Timed != 2 || d.SlowQty != 2 || d.SlowDishes != 1 || d.UndoCount != 0 {
 		t.Fatalf("Ann's figures: %+v", d)
@@ -129,20 +129,20 @@ func TestKitchenReport(t *testing.T) {
 	if it := d.Items[1]; it.Cancelled || !it.Slow || it.Seconds == nil || *it.Seconds < 1195 {
 		t.Fatalf("second item: %+v", it)
 	}
-	slow, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, app.KitchenFilter{SlowOnly: true})
+	slow, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, "", app.KitchenFilter{SlowOnly: true})
 	noErr(t, err)
 	if slow.ItemTotal != 1 || slow.Qty != 4 {
 		t.Fatalf("only the slow ones: %+v", slow)
 	}
 	none := int64(987654321)
-	other, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, app.KitchenFilter{StationID: &none, Page: 3})
+	other, err := a.KitchenDetail(ctx, s.branchID, ann, today, today, "", app.KitchenFilter{StationID: &none, Page: 3})
 	noErr(t, err)
 	if other.ItemTotal != 0 || len(other.Items) != 0 || other.Page != 3 {
 		t.Fatalf("another station: %+v", other)
 	}
 
 	// Ben: the tea he took back counts once; no start, so no time
-	d, err = a.KitchenDetail(ctx, s.branchID, ben, today, today, app.KitchenFilter{})
+	d, err = a.KitchenDetail(ctx, s.branchID, ben, today, today, "", app.KitchenFilter{})
 	noErr(t, err)
 	if d.Qty != 1 || d.UndoCount != 1 || d.AvgSeconds != nil || d.Timed != 0 || d.Items[0].Seconds != nil {
 		t.Fatalf("Ben today: %+v", d)
@@ -150,21 +150,21 @@ func TestKitchenReport(t *testing.T) {
 	if d.Days[5].Day != yesterday || d.Days[5].Qty != 3 {
 		t.Fatalf("Ben's chart shows yesterday too: %+v", d.Days)
 	}
-	d, err = a.KitchenDetail(ctx, s.branchID, ben, yesterday, today, app.KitchenFilter{})
+	d, err = a.KitchenDetail(ctx, s.branchID, ben, yesterday, today, "", app.KitchenFilter{})
 	noErr(t, err)
 	if d.Qty != 4 || len(d.Days) != 7 {
 		t.Fatalf("Ben, two days: %+v", d)
 	}
 
 	// the kitchen screen: the tea, with the account that was signed in
-	d, err = a.KitchenDetail(ctx, s.branchID, 0, today, today, app.KitchenFilter{})
+	d, err = a.KitchenDetail(ctx, s.branchID, 0, today, today, "", app.KitchenFilter{})
 	noErr(t, err)
 	if d.Qty != 1 || len(d.Items) != 1 || d.Items[0].Via != "board" || d.Items[0].ReadyBy != "Ann" || d.ShiftMinutes != 0 {
 		t.Fatalf("kitchen screen: %+v", d)
 	}
 
-	_, err = a.KitchenReport(ctx, s.branchID, today, "nonsense")
+	_, err = a.KitchenReport(ctx, s.branchID, today, "nonsense", "")
 	wantCode(t, err, "VALIDATION")
-	_, err = a.KitchenReport(ctx, s.branchID, "2020-01-01", today)
+	_, err = a.KitchenReport(ctx, s.branchID, "2020-01-01", today, "")
 	wantCode(t, err, "VALIDATION")
 }

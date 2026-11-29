@@ -102,6 +102,42 @@ expect((await detail.innerText()).includes('钱箱应有现金'), 'a shift has i
 await owner.screenshot({ path: `${SHOTS}/ws-03-report-day.png`, fullPage: true })
 step('the shift report shows the day by shift, with one shift\'s details')
 
+// counting the drawer at the end of a shift, from the report; the side bar
+// opens the same sheet
+expect(await detail.locator('[data-testid=wr-staff]').count() === 1, 'a shift lists its people')
+await owner.click('[data-testid=wr-count]')
+const sheet = owner.locator('[data-testid=shift-count]')
+await sheet.waitFor()
+await sheet.locator('[data-testid=wc-open]').first().click()
+await sheet.locator('[data-testid=wc-amount]').fill('123.45')
+await sheet.locator('[data-testid=wc-save]').click()
+await sheet.locator('[data-testid=wc-state]', { hasText: /^已点/ }).first().waitFor()
+expect((await sheet.innerText()).includes('123.45'), 'the count is shown: ' + await sheet.innerText())
+await owner.screenshot({ path: `${SHOTS}/ws-05-count.png` })
+await sheet.locator('.sheet-head button').click()
+await table.locator('tr[data-row=count] .tag', { hasText: /^已点/ }).first().waitFor()
+await owner.click('[data-testid=nav-shift]')
+await sheet.waitFor()
+await sheet.locator('.sheet-head button').click()
+step('a shift is counted from the report, and the side bar opens the same sheet')
+
+// attendance and the work summaries can be narrowed to one shift
+await owner.goto(BASE + '/merchant/staff/attendance?lang=zh')
+await owner.locator('[data-testid=att-ws-filter]').waitFor()
+for (const [path, id] of [['kitchen', 'kitchen-report'], ['riders', 'rider-report']]) {
+  await owner.goto(BASE + `/merchant/staff/${path}?lang=zh`)
+  await owner.locator(`[data-testid=${id}]`).waitFor()
+  const pickShift = owner.locator('[data-testid=ws-filter]')
+  await pickShift.waitFor()
+  const asked = owner.waitForResponse(r => r.url().includes(`/reports/${path}?`) && r.url().includes('shift='))
+  await pickShift.selectOption({ index: 1 })
+  expect((await asked).ok(), `the ${path} summary of one shift loads`)
+  expect((await owner.locator('[data-testid=export]').getAttribute('href')).includes('shift='), 'the export keeps the shift')
+}
+step('attendance and both work summaries have the shift filter')
+await owner.goto(BASE + '/merchant/shifts?lang=zh')
+await table.waitFor()
+
 await owner.click('[data-testid=wr-mode-range]')
 await owner.locator('[data-testid=wr-chart]').waitFor()
 expect(await owner.locator('[data-testid=wr-days] tbody tr').count() >= 1, 'the period lists its days')
