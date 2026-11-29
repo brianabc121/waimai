@@ -4,6 +4,7 @@ import { ApiError, get, post, put } from '../../api'
 import { t } from '../../i18n'
 import { fmtDateTime } from './util'
 import AdminStorageFiles from './AdminStorageFiles.vue'
+import AdminStorageMove from './AdminStorageMove.vue'
 
 // Object storage and CDN (docs/OBJECT_STORAGE_DESIGN.md §8). The secret key
 // never comes back from the server: the page shows a masked hint, and a
@@ -11,23 +12,23 @@ import AdminStorageFiles from './AdminStorageFiles.vue'
 interface Stats { ready: number; ready_bytes: number; in_use: number; pending: number; trashed: number; in_database: number; in_database_bytes: number }
 interface View {
   driver: 'db' | 's3'; provider: string; endpoint: string; endpoint_url: string; access_key_id: string; secret_hint: string
-  public_bucket: string; private_bucket: string; cdn_base: string; direct: boolean; from_env: boolean
+  public_bucket: string; private_bucket: string; cdn_base: string; direct: boolean; from_env: boolean; purge_zone: string; purge_token_hint: string
   updated_at: string | null; updated_by: string; origins: string[]; stats: Stats
 }
 interface Check { id: string; state: 'ok' | 'warn' | 'bad'; detail: string }
 
 const view = ref<View | null>(null)
-const form = reactive({ driver: 'db', provider: 'r2', endpoint: '', access_key_id: '', secret: '', public_bucket: '', private_bucket: '', cdn_base: '', direct: true })
+const form = reactive({ driver: 'db', provider: 'r2', endpoint: '', access_key_id: '', secret: '', public_bucket: '', private_bucket: '', cdn_base: '', direct: true, purge_zone: '', purge_token: '' })
 const checks = ref<Check[] | null>(null)
 const checkedAt = ref('')
 const error = ref(''), saved = ref(false)
 const busy = ref('') // save, test or setup
-const tab = ref<'settings' | 'files'>('settings')
+const tab = ref<'settings' | 'files' | 'move'>('settings')
 
 function take(v: View) {
   view.value = v
   Object.assign(form, { driver: v.driver, provider: v.provider || 'r2', endpoint: v.endpoint, access_key_id: v.access_key_id, secret: '',
-    public_bucket: v.public_bucket, private_bucket: v.private_bucket, cdn_base: v.cdn_base, direct: v.direct })
+    public_bucket: v.public_bucket, private_bucket: v.private_bucket, cdn_base: v.cdn_base, direct: v.direct, purge_zone: v.purge_zone, purge_token: '' })
 }
 onMounted(async () => {
   try { take(await get<View>('/admin/storage')) } catch (e) { error.value = (e as Error).message }
@@ -70,7 +71,7 @@ const dirty = computed(() => {
   const v = view.value
   return !v || form.secret !== '' || form.driver !== v.driver || form.provider !== (v.provider || 'r2') || form.endpoint !== v.endpoint ||
     form.access_key_id !== v.access_key_id || form.public_bucket !== v.public_bucket || form.private_bucket !== v.private_bucket ||
-    form.cdn_base !== v.cdn_base || form.direct !== v.direct
+    form.cdn_base !== v.cdn_base || form.direct !== v.direct || form.purge_zone !== v.purge_zone || form.purge_token !== ''
 })
 const filled = computed(() => !!(form.endpoint && form.access_key_id && (form.secret || view.value?.secret_hint) && form.public_bucket && form.private_bucket && form.cdn_base))
 </script>
@@ -81,9 +82,11 @@ const filled = computed(() => !!(form.endpoint && form.access_key_id && (form.se
       <div class="tabs">
         <button :class="{ on: tab === 'settings' }" data-testid="st-tab-settings" @click="tab = 'settings'">{{ t('ad.st.tab_settings') }}</button>
         <button :class="{ on: tab === 'files' }" data-testid="st-tab-files" @click="tab = 'files'">{{ t('ad.st.tab_files') }}</button>
+        <button :class="{ on: tab === 'move' }" data-testid="st-tab-move" @click="tab = 'move'">{{ t('ad.st.tab_move') }}</button>
       </div>
     </div>
     <AdminStorageFiles v-if="tab === 'files'" />
+    <AdminStorageMove v-else-if="tab === 'move'" />
     <template v-else>
     <div class="banner info">{{ t('ad.st.intro') }}</div>
     <div v-if="view?.from_env" class="banner warn">{{ t('ad.st.from_env') }}</div>
@@ -146,6 +149,13 @@ const filled = computed(() => !!(form.endpoint && form.access_key_id && (form.se
             </select>
             <small>{{ t('ad.st.direct_hint') }}</small>
           </label>
+          <div class="st-field wide"><b>{{ t('ad.st.purge') }}</b>
+            <div class="st-grid">
+              <input v-model.trim="form.purge_zone" spellcheck="false" placeholder="Zone ID" data-testid="st-purge-zone" />
+              <input v-model.trim="form.purge_token" type="password" autocomplete="new-password" :placeholder="view.purge_token_hint || t('ad.st.purge_token')" data-testid="st-purge-token" />
+            </div>
+            <small>{{ t('ad.st.purge_hint') }}</small>
+          </div>
           <div class="st-foot">
             <button class="btn primary" :disabled="!!busy || !dirty" data-testid="st-save" @click="run('save')">{{ busy === 'save' ? t('ad.set.checking') : t('save') }}</button>
             <button class="btn" :disabled="!!busy || !filled" data-testid="st-test" @click="run('test')">{{ busy === 'test' ? t('ad.set.checking') : t('ad.st.test') }}</button>

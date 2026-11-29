@@ -3,11 +3,15 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -661,4 +665,204 @@ func list0(t *testing.T, a *app.App, tok string) int64 {
 	var id int64
 	noErr(t, a.DB.QueryRow(context.Background(), `SELECT id FROM uploads WHERE token=$1`, tok).Scan(&id))
 	return id
+}
+
+// Moving the files kept in the database to the object store: copied and
+// compared, read from the store while the bytes are still kept, back from
+// the database with one switch, and the bytes cleared only on a say-so.
+func TestMoveFilesToObjectStore(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	admin := adminActor(t)
+	reset := func() {
+		_, err := a.DB.Exec(ctx, `UPDATE file_move SET status='idle', read_from='store', copied=0, copied_bytes=0, cleared=0, started_at=NULL, copied_at=NULL, cleared_at=NULL`)
+		noErr(t, err)
+		_, err = a.DB.Exec(ctx, `DELETE FROM file_move_failures`)
+		noErr(t, err)
+	}
+	reset()
+	t.Cleanup(reset)
+	// Files from before the object store: in the database.
+	staff := app.UploadActor{Type: "staff", ID: ownerOf(t, s.branchID).ID}
+	pic, pic2 := realJPEG(t, 24, 24), realJPEG(t, 30, 30)
+	url, err := a.AddImage(ctx, staff, s.branchID, pic)
+	noErr(t, err)
+	if len(token(url)) != 24 {
+		t.Fatalf("without an object store a picture is kept in the database: %s", url)
+	}
+	video := append([]byte("\x00\x00\x00\x18ftypmp42"), bytes.Repeat([]byte{3}, 3000)...)
+	md, err := a.AddMedia(ctx, s.branchID, app.Upload{Data: video}, app.MediaInput{})
+	noErr(t, err)
+	_, err = a.SetMediaPoster(ctx, s.branchID, md.ID, app.Upload{Data: pic2})
+	noErr(t, err)
+	chat, err := a.AddSupportImage(ctx, app.StoreParty(s.branchID), false, app.Upload{Data: pic2})
+	noErr(t, err)
+	mediaTok := md.URL[len("/api/v1/media/"):]
+
+	_, err = a.AdminMoveFiles(ctx, admin, "start")
+	wantCode(t, err, "STORAGE_OFF")
+	m := useMem(t)
+	before, err := a.AdminStorageMove(ctx)
+	noErr(t, err)
+	if before.Step != "ready" || before.ToCopy < 4 {
+		t.Fatalf("before the move: %+v", before)
+	}
+	if n, err := a.MoveFilesStep(ctx); err != nil || n != 0 {
+		t.Fatalf("nothing moves until it is started: %d %v", n, err)
+	}
+	_, err = a.AdminClearMoved(ctx, admin, "CLEAR")
+	wantCode(t, err, "MOVE_NOT_DONE")
+
+	// 1. copy
+	v, err := a.AdminMoveFiles(ctx, admin, "start")
+	noErr(t, err)
+	if v.Step != "copying" {
+		t.Fatalf("started: %+v", v)
+	}
+	for i := 0; i < 200; i++ {
+		_, err := a.MoveFilesStep(ctx)
+		noErr(t, err)
+		if v, err = a.AdminStorageMove(ctx); err != nil || v.Step != "copying" {
+			break
+		}
+	}
+	noErr(t, err)
+	if v.Step != "observing" || v.ToCopy != 0 || v.Both < 4 || v.CopiedAt == nil || len(v.Failures) != 0 || v.Copied < 4 {
+		t.Fatalf("after the copy: %+v", v)
+	}
+	var object string
+	var kept bool
+	noErr(t, a.DB.QueryRow(ctx, `SELECT object, content IS NOT NULL FROM store_images WHERE token=$1`, token(url)).Scan(&object, &kept))
+	if !kept || !m.Has(storage.Public, "p/"+object+".jpg") || uploadState(t, object) != "ready" {
+		t.Fatal("the picture should be in the store, with its bytes still in the database")
+	}
+	// a second turn copies nothing twice
+	had := m.Len(storage.Public) + m.Len(storage.Private)
+	_, err = a.AdminMoveFiles(ctx, admin, "start")
+	noErr(t, err)
+	_, err = a.MoveFilesStep(ctx)
+	noErr(t, err)
+	if m.Len(storage.Public)+m.Len(storage.Private) != had {
+		t.Fatal("files were copied twice")
+	}
+
+	// 2. observe: read from the store; the address of the picture is the same
+	img, err := a.Image(ctx, token(url))
+	noErr(t, err)
+	if img.URL != "https://cdn.test/p/"+object+".jpg" || img.Data != nil {
+		t.Fatalf("a moved picture is read from %+v", img.URL)
+	}
+	f, err := a.OpenMedia(ctx, mediaTok)
+	noErr(t, err)
+	if !strings.HasPrefix(f.URL, "https://cdn.test/p/") || !strings.HasSuffix(f.URL, ".mp4") {
+		t.Fatalf("the moved video is read from %q", f.URL)
+	}
+	if p, err := a.MediaPoster(ctx, mediaTok); err != nil || p.URL == "" {
+		t.Fatalf("the moved still: %+v %v", p, err)
+	}
+	if c, err := a.ChatImage(ctx, chat); err != nil || !strings.Contains(c.URL, "/private/f/support/") {
+		t.Fatalf("the moved picture of a conversation: %+v %v", c, err)
+	}
+	// in use: the clean-up leaves the moved files alone
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET confirmed_at = now() - interval '30 days' WHERE token=$1`, object)
+	noErr(t, err)
+	item, err := a.SaveItem(ctx, s.branchID, 0, app.ItemInput{CategoryID: mustCategory(t, s.branchID), Name: "moved", Price: 100, ImageURL: url})
+	noErr(t, err)
+	_ = item
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, object) != "ready" {
+		t.Fatal("a moved picture in use was trashed")
+	}
+	// the way back: one switch, and they are read from the database again
+	_, err = a.AdminMoveFiles(ctx, admin, "read_db")
+	noErr(t, err)
+	if img, err = a.Image(ctx, token(url)); err != nil || !bytes.Equal(img.Data, pic) || img.URL != "" {
+		t.Fatalf("switched back, the picture comes from %q", img.URL)
+	}
+	if f, err = a.OpenMedia(ctx, mediaTok); err != nil || f.URL != "" {
+		t.Fatalf("switched back, the video comes from %q", f.URL)
+	}
+	_, err = a.AdminClearMoved(ctx, admin, "CLEAR")
+	wantCode(t, err, "MOVE_READS_DB")
+	_, err = a.AdminMoveFiles(ctx, admin, "read_store")
+	noErr(t, err)
+
+	// 3. clear: only on a say-so, and a file that is not in the store keeps its bytes
+	_, err = a.AdminClearMoved(ctx, admin, "yes")
+	wantCode(t, err, "VALIDATION")
+	var posterObj string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT poster_object FROM store_media WHERE id=$1`, md.ID).Scan(&posterObj))
+	noErr(t, m.Delete(ctx, storage.Public, "p/"+posterObj+".jpg")) // lost from the bucket
+	v, err = a.AdminClearMoved(ctx, admin, "CLEAR")
+	noErr(t, err)
+	if v.Step != "clearing" {
+		t.Fatalf("clearing: %+v", v)
+	}
+	for i := 0; i < 50 && v.Step == "clearing"; i++ {
+		_, err := a.MoveFilesStep(ctx)
+		noErr(t, err)
+		v, err = a.AdminStorageMove(ctx)
+		noErr(t, err)
+	}
+	noErr(t, a.DB.QueryRow(ctx, `SELECT content IS NOT NULL FROM store_images WHERE token=$1`, token(url)).Scan(&kept))
+	var posterKept bool
+	noErr(t, a.DB.QueryRow(ctx, `SELECT poster IS NOT NULL FROM store_media WHERE id=$1`, md.ID).Scan(&posterKept))
+	failed := false
+	for _, f := range v.Failures {
+		failed = failed || (f.Source == "poster" && f.Key == fmt.Sprint(md.ID))
+	}
+	if kept || !posterKept || v.Cleared < 3 || !failed || v.ClearedAt == nil {
+		t.Fatalf("after clearing: picture kept=%v, lost still kept=%v, %+v", kept, posterKept, v)
+	}
+	if img, err = a.Image(ctx, token(url)); err != nil || img.URL == "" {
+		t.Fatalf("a cleared picture is read from the store: %+v %v", img, err)
+	}
+}
+
+func mustCategory(t *testing.T, branchID int64) int64 {
+	t.Helper()
+	id, err := testApp.SaveCategory(context.Background(), branchID, 0, app.CategoryInput{Name: "moved"})
+	noErr(t, err)
+	return id
+}
+
+// A public file that goes to the trash is cleared from the CDN too, when a
+// Cloudflare zone and token are set (design Q15).
+func TestTrashClearsCDN(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	var mu sync.Mutex
+	var asked []string
+	cf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		asked = append(asked, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization")+" "+string(body))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer cf.Close()
+	defer app.SetCloudflareAPI(cf.URL)()
+	a := settingsApp(t, config.Config{CFZoneID: "zone1", CFPurgeToken: "purge-token"})
+	m := storage.NewMem()
+	defer m.Close()
+	a.UseObjects(m)
+	url, err := a.AddImage(ctx, app.UploadActor{Type: "staff", ID: ownerOf(t, s.branchID).ID}, s.branchID, realJPEG(t, 12, 12))
+	noErr(t, err)
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET confirmed_at = now() - interval '8 days' WHERE token=$1`, token(url))
+	noErr(t, err)
+	noErr(t, a.CleanUploads(ctx))
+	if uploadState(t, token(url)) != "trashed" {
+		t.Fatal("the unused picture should be in the trash")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := `POST /zones/zone1/purge_cache Bearer purge-token {"files":["https://cdn.test/p/` + token(url) + `.jpg"]}`
+	found := false
+	for _, x := range asked {
+		found = found || x == want
+	}
+	if !found {
+		t.Fatalf("the CDN was asked %q, want %q", asked, want)
+	}
 }

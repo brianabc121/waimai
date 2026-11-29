@@ -182,4 +182,14 @@ func TestFilesInObjectStore(t *testing.T) {
 		t.Fatalf("files: %v", files)
 	}
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/storage/files", nil)
+
+	// The move of the old files: only the platform sees and steers it.
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/storage/move", nil)
+	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/storage/move/start", nil)
+	mv := admin.want(200, "", "GET", "/admin/storage/move", nil)
+	if mv["step"] == nil || len(mv["sources"].([]any)) != 9 || mv["observe_days"] != float64(14) {
+		t.Fatalf("move: %v", mv)
+	}
+	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/sideways", nil)
+	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/clear", map[string]any{"confirm": "ok"})
 }

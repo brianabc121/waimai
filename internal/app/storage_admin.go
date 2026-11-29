@@ -47,9 +47,11 @@ type StorageView struct {
 	CDNBase       string `json:"cdn_base"`
 	Direct        bool   `json:"direct"`
 	// FromEnv: some value comes from the server's environment, not from this page.
-	FromEnv   bool       `json:"from_env"`
-	UpdatedAt *time.Time `json:"updated_at"`
-	UpdatedBy string     `json:"updated_by"`
+	FromEnv        bool       `json:"from_env"`
+	UpdatedAt      *time.Time `json:"updated_at"`
+	UpdatedBy      string     `json:"updated_by"`
+	PurgeZone      string     `json:"purge_zone"`
+	PurgeTokenHint string     `json:"purge_token_hint"`
 	// Origins are the sites whose pages may upload straight to the store.
 	Origins []string     `json:"origins"`
 	Stats   StorageStats `json:"stats"`
@@ -78,6 +80,11 @@ type StorageInput struct {
 	PrivateBucket string `json:"private_bucket"`
 	CDNBase       string `json:"cdn_base"`
 	Direct        *bool  `json:"direct"`
+	// Clearing the CDN's copy of a file that is taken away (Cloudflare):
+	// the zone and a token that may purge its cache. Both optional; an
+	// empty PurgeToken keeps the saved one, PurgeZone "" turns it off.
+	PurgeZone  *string `json:"purge_zone"`
+	PurgeToken string  `json:"purge_token"`
 }
 
 // StorageCheck is one line of the test.
@@ -141,6 +148,10 @@ func (a *App) AdminStorage(ctx context.Context, origin string) (*StorageView, er
 	if cfg.S3SecretAccessKey != "" {
 		v.SecretHint = maskSecret("S3_SECRET_ACCESS_KEY", cfg.S3SecretAccessKey)
 	}
+	v.PurgeZone = cfg.CFZoneID
+	if cfg.CFPurgeToken != "" {
+		v.PurgeTokenHint = maskSecret("CF_PURGE_TOKEN", cfg.CFPurgeToken)
+	}
 	env := a.base
 	for _, d := range settingDefs {
 		if d.Group != "storage" {
@@ -159,7 +170,7 @@ func (a *App) AdminStorage(ctx context.Context, origin string) (*StorageView, er
 			count(*) FILTER (WHERE state='ready'), coalesce(sum(size) FILTER (WHERE state='ready'), 0),
 			count(*) FILTER (WHERE state='ready' AND refs > 0),
 			count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='trashed'),
-			(SELECT count(*) FROM store_images), (SELECT coalesce(sum(octet_length(content)), 0) FROM store_images)
+			(SELECT count(*) FROM store_images WHERE content IS NOT NULL), (SELECT coalesce(sum(octet_length(content)), 0) FROM store_images)
 		FROM uploads`).Scan(&v.Stats.Ready, &v.Stats.ReadyBytes, &v.Stats.InUse, &v.Stats.Pending, &v.Stats.Trashed,
 		&v.Stats.InDatabase, &v.Stats.InDatabaseBytes); err != nil {
 		return nil, wrap("storage stats", err)
@@ -250,6 +261,15 @@ func (a *App) AdminSaveStorage(ctx context.Context, actor AdminActor, in Storage
 		"S3_BUCKET_PRIVATE": strings.TrimSpace(in.PrivateBucket), "CDN_BASE_URL": strings.TrimRight(strings.TrimSpace(in.CDNBase), "/")}
 	if in.Secret != "" {
 		values["S3_SECRET_ACCESS_KEY"] = in.Secret
+	}
+	if in.PurgeZone != nil {
+		values["CF_ZONE_ID"] = strings.TrimSpace(*in.PurgeZone)
+		if values["CF_ZONE_ID"] == "" {
+			values["CF_PURGE_TOKEN"] = ""
+		}
+	}
+	if in.PurgeToken != "" {
+		values["CF_PURGE_TOKEN"] = strings.TrimSpace(in.PurgeToken)
 	}
 	if in.Direct != nil {
 		values["UPLOAD_DIRECT"] = "on"

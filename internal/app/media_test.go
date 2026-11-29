@@ -140,7 +140,7 @@ func TestDishPictures(t *testing.T) {
 	noErr(t, err)
 	got, err := a.Image(ctx, used[len("/api/v1/images/"):])
 	noErr(t, err)
-	if !bytes.Equal(got, tinyJPEG) {
+	if !bytes.Equal(got.Data, tinyJPEG) {
 		t.Fatal("the picture came back different")
 	}
 

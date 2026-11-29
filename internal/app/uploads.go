@@ -215,8 +215,8 @@ func (a *App) BeginUpload(ctx context.Context, actor UploadActor, branchID int64
 		if err := tx.QueryRow(ctx, `SELECT
 				count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2 AND created_at > now() - interval '1 hour'),
 				count(*) FILTER (WHERE actor_type=$1 AND actor_id=$2 AND state='pending' AND created_at > now() - interval '1 hour'),
-				count(*) FILTER (WHERE branch_id=$3),
-				coalesce(sum(size) FILTER (WHERE branch_id=$3), 0)
+				count(*) FILTER (WHERE branch_id=$3 AND actor_type <> 'move'),
+				coalesce(sum(size) FILTER (WHERE branch_id=$3 AND actor_type <> 'move'), 0)
 			FROM uploads WHERE created_at > now() - interval '1 day' AND ((actor_type=$1 AND actor_id=$2) OR branch_id=$3)`,
 			actor.Type, actor.ID, branchID).Scan(&hour, &pending, &day, &dayBytes); err != nil {
 			return err
@@ -513,7 +513,9 @@ const privateReadTTL = 5 * time.Minute
 
 // fileOf answers a file from what its row holds.
 func (a *App) fileOf(ctx context.Context, data []byte, object *string) (File, error) {
-	if object == nil {
+	// a file that was moved and still has its bytes here: from the store,
+	// unless an administrator switched back
+	if object == nil || (data != nil && a.readMovedFromDB(ctx)) {
 		return File{Data: data}, nil
 	}
 	store := a.objects()
@@ -573,6 +575,7 @@ func (a *App) ImageLocation(ctx context.Context, token string) (string, error) {
 // store. Like imageRefs below, the clean-up is built from it, and
 // TestImageRefsComplete fails when the schema has such a column that is not here.
 var objectRefs = [][2]string{
+	{"store_images", "object"},
 	{"store_media", "object"},
 	{"store_media", "poster_object"},
 	{"mall_banners", "object"},
@@ -729,7 +732,13 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 	if tag.RowsAffected() == 0 {
 		return false, store.Delete(ctx, storage.Private, trashKey(u))
 	}
-	return true, wrap("trash upload", store.Delete(ctx, u.bucket, u.key))
+	if err := store.Delete(ctx, u.bucket, u.key); err != nil {
+		return true, wrap("trash upload", err)
+	}
+	if u.bucket == storage.Public {
+		a.purgeCDN(ctx, store.PublicURL(u.key))
+	}
+	return true, nil
 }
 
 // RestoreUpload brings a file back from the trash.

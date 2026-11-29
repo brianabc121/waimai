@@ -195,6 +195,45 @@ await admin.click(tid('sf-reconcile'))
 await admin.waitForSelector(tid('sf-note'))
 await admin.screenshot({ path: `${SHOTS}/st4-files.png`, fullPage: true })
 step('the files tab counts the files by use and compares the buckets with the records')
+
+// ---- the old files move out of the database ----
+await admin.click(tid('st-tab-move'))
+await admin.waitForSelector(tid('sm-steps'))
+const moveStep = () => admin.getAttribute(tid('sm-steps'), 'data-step')
+if (['ready', 'paused'].includes(await moveStep())) {
+  await admin.screenshot({ path: `${SHOTS}/st5-move-ready.png`, fullPage: true })
+  await admin.click(tid('sm-start'))
+}
+await admin.waitForFunction(() => ['observing', 'done'].includes(document.querySelector('[data-testid=sm-steps]')?.getAttribute('data-step')), null, { timeout: 120000 })
+if (await moveStep() === 'observing') {
+  expect((await admin.innerText(tid('sm-read'))).includes('对象存储'), true, 'moved files are read from the store')
+  // a picture from the seed data keeps its address and now leads to the store
+  const old = await customer.evaluate(async () => {
+    const r = await fetch('/api/v1/stores/bgc'); const m = JSON.stringify(await r.json()).match(/\/api\/v1\/images\/[0-9a-f]{24}(?![0-9a-f])/)
+    return m ? m[0] : ''
+  })
+  if (old) {
+    expect((await admin.request.get(BASE + old, { maxRedirects: 0 })).status(), 302, 'an old picture is read from the store')
+    await admin.click(tid('sm-read-db'))
+    await admin.waitForSelector(tid('sm-read-store'))
+    expect((await admin.request.get(BASE + old, { maxRedirects: 0 })).status(), 200, 'switched back, it is read from the database')
+    await admin.click(tid('sm-read-store'))
+    await admin.waitForSelector(tid('sm-read-db'))
+  }
+  await admin.screenshot({ path: `${SHOTS}/st6-move-observing.png`, fullPage: true })
+  // clearing asks for a word first
+  await admin.click(tid('sm-clear'))
+  await admin.waitForSelector(tid('sm-confirm'))
+  expect(await admin.isDisabled(tid('sm-clear-go')), true, 'clearing waits for the word')
+  await admin.fill(tid('sm-word'), '清空')
+  await admin.click(tid('sm-clear-go'))
+  await admin.waitForFunction(() => document.querySelector('[data-testid=sm-steps]')?.getAttribute('data-step') === 'done', null, { timeout: 120000 })
+  if (old) expect((await admin.request.get(BASE + old, { maxRedirects: 0 })).status(), 302, 'cleared, the old picture is in the store only')
+}
+await admin.waitForSelector(tid('sm-done'))
+await admin.screenshot({ path: `${SHOTS}/st7-move-done.png`, fullPage: true })
+step('the old files are copied to the store, read from there with a way back, and cleared from the database on a typed confirmation')
+
 await admin.click(tid('st-tab-settings'))
 await admin.waitForSelector(tid('st-driver'))
 

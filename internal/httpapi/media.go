@@ -167,13 +167,7 @@ func (s *Server) image(c *gin.Context) {
 		return
 	}
 	image, err := s.App.Image(c, c.Param("token"))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", image)
+	sendFile(c, image, err, "public, max-age=31536000, immutable", "public, max-age=86400")
 }
 
 func uploadActor(c *gin.Context, kind string) app.UploadActor {
@@ -395,4 +389,27 @@ func (s *Server) adminResolveStray(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
 		reply(c, gin.H{"ok": true}, s.App.AdminResolveStray(c, adminActor(c), id))
 	}
+}
+
+// ---- the "move the old files" tab ----
+
+func (s *Server) adminStorageMove(c *gin.Context) {
+	v, err := s.App.AdminStorageMove(c)
+	reply(c, v, err)
+}
+
+func (s *Server) adminMoveFiles(c *gin.Context) {
+	if c.Param("action") == "clear" {
+		var in struct {
+			Confirm string `json:"confirm"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.AdminClearMoved(c, adminActor(c), in.Confirm)
+		reply(c, v, err)
+		return
+	}
+	v, err := s.App.AdminMoveFiles(c, adminActor(c), c.Param("action"))
+	reply(c, v, err)
 }

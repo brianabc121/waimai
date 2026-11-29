@@ -85,6 +85,10 @@ type Config struct {
 	CDNBaseURL        string // where public files are read from
 	// UploadDirect "off" sends every upload through this server.
 	UploadDirect string
+	// CFZoneID and CFPurgeToken, both optional: the CDN's copy of a public
+	// file is cleared when the file is taken away (Cloudflare's purge API).
+	CFZoneID     string
+	CFPurgeToken string
 
 	// Chat goes through an OpenIM server (docs/CHAT_DESIGN.md). An empty
 	// OpenIMAPIURL turns chat off.
@@ -159,6 +163,8 @@ func Load() Config {
 		S3BucketPrivate:   env("S3_BUCKET_PRIVATE", ""),
 		CDNBaseURL:        env("CDN_BASE_URL", ""),
 		UploadDirect:      env("UPLOAD_DIRECT", ""),
+		CFZoneID:          env("CF_ZONE_ID", ""),
+		CFPurgeToken:      env("CF_PURGE_TOKEN", ""),
 
 		OpenIMAPIURL:    strings.TrimRight(env("OPENIM_API_URL", ""), "/"),
 		OpenIMSecret:    env("OPENIM_SECRET", ""),

@@ -311,6 +311,14 @@ func (a *App) OpenMedia(ctx context.Context, token string) (*MediaFile, error) {
 	if err != nil || object == nil {
 		return f, err
 	}
+	// moved, with its bytes still here: an administrator may have switched back
+	var here bool
+	if err := a.DB.QueryRow(ctx, `SELECT content IS NOT NULL FROM store_media WHERE token=$1`, token).Scan(&here); err != nil {
+		return nil, err
+	}
+	if here && a.readMovedFromDB(ctx) {
+		return f, nil
+	}
 	at, err := a.fileOf(ctx, nil, object)
 	f.URL = at.URL
 	return f, err
@@ -387,13 +395,8 @@ func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, i
 }
 
 // Image returns an uploaded picture by the token in its address.
-func (a *App) Image(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT content FROM store_images WHERE token=$1`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+func (a *App) Image(ctx context.Context, token string) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM store_images WHERE token=$1`, token)
 }
 
 // purgeUnusedImages is part of the daily clean-up: pictures kept in the

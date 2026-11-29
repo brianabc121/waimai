@@ -91,6 +91,8 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.POST("/storage/trash/:id/restore", s.adminRestoreUpload)
 	admin.POST("/storage/reconcile", s.adminReconcileStorage)
 	admin.POST("/storage/strays/:id/resolve", s.adminResolveStray)
+	admin.GET("/storage/move", s.adminStorageMove)
+	admin.POST("/storage/move/:action", s.adminMoveFiles)
 	admin.POST("/branches/:bid/items/bulk", s.menuChanged, s.adminBulkItems)
 	admin.PUT("/branches/:bid/items/:id", s.menuChanged, s.adminSaveItem)
 	admin.PATCH("/branches/:bid/items/:id", s.menuChanged, s.adminPatchItem)

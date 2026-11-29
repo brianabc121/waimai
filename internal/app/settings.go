@@ -66,6 +66,8 @@ var settingDefs = []settingDef{
 	{"S3_BUCKET_PRIVATE", "storage", false, func(c *config.Config) *string { return &c.S3BucketPrivate }},
 	{"CDN_BASE_URL", "storage", false, func(c *config.Config) *string { return &c.CDNBaseURL }},
 	{"UPLOAD_DIRECT", "storage", false, func(c *config.Config) *string { return &c.UploadDirect }},
+	{"CF_ZONE_ID", "storage", false, func(c *config.Config) *string { return &c.CFZoneID }},
+	{"CF_PURGE_TOKEN", "storage", true, func(c *config.Config) *string { return &c.CFPurgeToken }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 }
 
