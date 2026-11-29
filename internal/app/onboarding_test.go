@@ -1,0 +1,293 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// The opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7).
+
+func guideOf(t *testing.T, out *app.SignupResult) *app.Onboarding {
+	t.Helper()
+	o, err := need(t).Onboarding(context.Background(), out.BranchID, out.User.ID)
+	noErr(t, err)
+	return o
+}
+
+func stepOf(o *app.Onboarding, key string) app.GuideStep {
+	for _, s := range append(slices.Clone(o.Steps), o.More...) {
+		if s.Key == key {
+			return s
+		}
+	}
+	return app.GuideStep{Key: "none"}
+}
+
+func keysOf(steps []app.GuideStep) []string {
+	out := []string{}
+	for _, s := range steps {
+		out = append(out, s.Key)
+	}
+	return out
+}
+
+// addGoods puts n more items on sale.
+func addGoods(t *testing.T, branchID int64, n int) []int64 {
+	t.Helper()
+	a := need(t)
+	ctx := context.Background()
+	cat, err := a.SaveCategory(ctx, branchID, 0, app.CategoryInput{Name: uniq("c")})
+	noErr(t, err)
+	ids := []int64{}
+	for i := 0; i < n; i++ {
+		id, err := a.SaveItem(ctx, branchID, 0, app.ItemInput{CategoryID: cat, Name: fmt.Sprintf("item %d", i), Price: 5000,
+			Published: true, DeliveryAvailable: true, PickupAvailable: true})
+		noErr(t, err)
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// readyToOpen does every step a store needs before it opens, the way the
+// owner would on each page.
+func readyToOpen(t *testing.T, branchID int64, goods int) {
+	t.Helper()
+	a := need(t)
+	ctx := context.Background()
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET phone='+66 2 123 4567' WHERE id=$1`, branchID)
+	noErr(t, err)
+	noErr(t, a.GuideAck(ctx, branchID, "profile"))
+	_, err = a.SaveZone(ctx, branchID, 0, app.ZoneInput{Name: "Near", Fee: 3000, Active: true,
+		Polygon: app.Polygon{{13.70, 100.45}, {13.80, 100.45}, {13.80, 100.55}, {13.70, 100.55}}})
+	noErr(t, err)
+	if goods < app.GuideGoodsNeeded {
+		addGoods(t, branchID, app.GuideGoodsNeeded-goods)
+	}
+	noErr(t, a.SaveTemplateDraft(ctx, branchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f",
+		LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}))
+	noErr(t, a.PublishTemplate(ctx, branchID, "delivery", app.Actor{Type: "staff"}))
+	noErr(t, a.GuideAck(ctx, branchID, "payments"))
+}
+
+func TestOpeningGuide(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	out, item := openSignupStore(t)
+	owner := app.Actor{Type: "staff", ID: out.User.ID}
+
+	// a new delivery and pickup store: eight steps, the account already done
+	o := guideOf(t, out)
+	if want := []string{"account", "profile", "place", "goods", "images", "payments", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+		t.Fatalf("steps %v", keysOf(o.Steps))
+	}
+	if o.Done != 1 || o.Total != 8 || o.Next != "profile" || !o.Pinned || !o.Listed || !o.Preparing || o.Prep == nil || o.Prep.TryToken == "" {
+		t.Fatalf("guide %+v", o)
+	}
+	if !slices.Equal(o.Missing, []string{"profile", "place", "goods", "images", "payments"}) {
+		t.Fatalf("missing %v", o.Missing)
+	}
+	if g := stepOf(o, "goods"); g.Count != 1 || g.Need != 5 || g.Done {
+		t.Fatalf("goods %+v", g)
+	}
+	// a delivery store's next things: staff, riders, platforms, an offer, languages, the kitchen
+	if want := []string{"staff", "rider", "platforms", "promo", "translate", "kitchen"}; !slices.Equal(keysOf(o.More), want) {
+		t.Fatalf("more %v", keysOf(o.More))
+	}
+
+	// it cannot open yet, and says what is left
+	_, err := a.OpenStore(ctx, out.BranchID, true, owner)
+	wantCode(t, err, "STEPS_LEFT")
+	var ae *app.Error
+	if !errors.As(err, &ae) || fmt.Sprint(ae.Details) != fmt.Sprint(map[string]any{"missing": o.Missing}) {
+		t.Fatalf("details %+v", ae)
+	}
+
+	// the phone alone is not the step: the owner confirms the details by saving them
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET phone='+66 2 123 4567' WHERE id=$1`, out.BranchID)
+	noErr(t, err)
+	if stepOf(guideOf(t, out), "profile").Done {
+		t.Fatal("profile done without saving")
+	}
+	noErr(t, a.GuideAck(ctx, out.BranchID, "profile"))
+	noErr(t, a.GuideAck(ctx, out.BranchID, "profile")) // twice is once
+	o = guideOf(t, out)
+	if !stepOf(o, "profile").Done || o.Done != 2 || o.Next != "place" {
+		t.Fatalf("after profile %+v", o)
+	}
+	wantCode(t, a.GuideAck(ctx, out.BranchID, "goods"), "VALIDATION")
+
+	// later: the step is put off and the next one comes first; it is still required
+	noErr(t, a.GuideSkip(ctx, out.BranchID, "place", true))
+	o = guideOf(t, out)
+	if p := stepOf(o, "place"); !p.Skipped || p.Done || o.Next != "goods" || o.Done != 2 || !slices.Contains(o.Missing, "place") {
+		t.Fatalf("skipped place %+v next %s", p, o.Next)
+	}
+	wantCode(t, a.GuideSkip(ctx, out.BranchID, "open", true), "VALIDATION")
+
+	// the steps follow the data: four more items, then deleting one undoes it
+	more := addGoods(t, out.BranchID, 4)
+	if g := stepOf(guideOf(t, out), "goods"); !g.Done || g.Count != 5 {
+		t.Fatalf("goods %+v", g)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE menu_items SET archived=true WHERE id=$1`, more[0])
+	noErr(t, err)
+	if g := stepOf(guideOf(t, out), "goods"); g.Done || g.Count != 4 {
+		t.Fatalf("goods after deleting %+v", g)
+	}
+	_ = item
+
+	// the rest: the steps' own pages
+	readyToOpen(t, out.BranchID, 4)
+	o = guideOf(t, out)
+	if len(o.Missing) != 0 || stepOf(o, "place").Skipped || o.Next != "try" || o.Done != 6 {
+		t.Fatalf("ready %+v", o)
+	}
+	var finished *time.Time
+	noErr(t, a.DB.QueryRow(ctx, `SELECT finished_at FROM branch_onboarding WHERE branch_id=$1`, out.BranchID).Scan(&finished))
+	if finished == nil {
+		t.Fatal("finished_at not set")
+	}
+
+	// trying an order: waiting for the owner to accept it, then done
+	prep := o.Prep
+	customer := newPhone()
+	q, err := a.CreateQuote(ctx, out.Slug, app.QuoteInput{ServiceType: "pickup", Items: []app.QuoteLineInput{{ItemID: more[1], Qty: 1}},
+		Try: prep.TryToken}, customer)
+	noErr(t, err)
+	placed, err := a.PlaceOrder(ctx, out.Slug, customer, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann"})
+	noErr(t, err)
+	checked(t, "试单下单", placed.OrderID)
+	if tr := stepOf(guideOf(t, out), "try"); tr.Done || !tr.Waiting {
+		t.Fatalf("try %+v", tr)
+	}
+	_, err = a.Accept(ctx, placed.OrderID, 0, owner)
+	noErr(t, err)
+	checked(t, "试单接单", placed.OrderID)
+	_, err = a.StaffCancel(ctx, placed.OrderID, 0, "试单", owner)
+	noErr(t, err)
+	checked(t, "试单取消", placed.OrderID)
+	o = guideOf(t, out)
+	if tr := stepOf(o, "try"); !tr.Done || tr.Waiting || o.Done != 7 || o.Next != "open" {
+		t.Fatalf("after trying %+v next %s", tr, o.Next)
+	}
+
+	// open: the last step; the guide stays first in the menu for a month
+	_, err = a.OpenStore(ctx, out.BranchID, true, owner)
+	noErr(t, err)
+	o = guideOf(t, out)
+	if o.Done != 8 || o.Next != "" || o.Preparing || !o.Pinned || o.Prep.TryToken != "" {
+		t.Fatalf("opened %+v", o)
+	}
+	// folded away it moves under the settings; brought back it is first again
+	noErr(t, a.GuideDismiss(ctx, out.BranchID, true))
+	if o = guideOf(t, out); o.Pinned || !o.Listed || !o.Dismissed {
+		t.Fatalf("dismissed %+v", o)
+	}
+	noErr(t, a.GuideDismiss(ctx, out.BranchID, false))
+	if o = guideOf(t, out); !o.Pinned {
+		t.Fatalf("back %+v", o)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET opened_at = now() - interval '31 days' WHERE id=$1`, out.BranchID)
+	noErr(t, err)
+	if o = guideOf(t, out); o.Pinned || !o.Listed {
+		t.Fatalf("a month on %+v", o)
+	}
+	// an open store's steps still follow the data
+	_, err = a.DB.Exec(ctx, `UPDATE menu_items SET archived=true WHERE id=$1`, more[1])
+	noErr(t, err)
+	if o = guideOf(t, out); stepOf(o, "goods").Done || o.Done != 7 {
+		t.Fatalf("open store without items %+v", o)
+	}
+
+	// the tips each page shows once per account
+	noErr(t, a.GuideSeen(ctx, out.User.ID, "settings"))
+	noErr(t, a.GuideSeen(ctx, out.User.ID, "settings"))
+	wantCode(t, a.GuideSeen(ctx, out.User.ID, "Bad Page"), "VALIDATION")
+	if o = guideOf(t, out); !slices.Equal(o.Seen, []string{"settings"}) {
+		t.Fatalf("seen %v", o.Seen)
+	}
+}
+
+func TestOpeningGuideDineInOnly(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	in := signupInput(signupPhone())
+	in.Modes = []string{"dine_in"}
+	out := signup(t, in)
+	o := guideOf(t, out)
+	// the place is only where the store is (chosen when signing up); the tables are a step of their own
+	if want := []string{"account", "profile", "place", "goods", "tables", "images", "payments", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+		t.Fatalf("steps %v", keysOf(o.Steps))
+	}
+	if !stepOf(o, "place").Done || o.Done != 2 || o.Total != 9 || !slices.Contains(o.Missing, "tables") {
+		t.Fatalf("dine-in guide %+v", o)
+	}
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "tables") {
+		t.Fatalf("more %v", keysOf(o.More))
+	}
+	_, err := a.SaveTable(ctx, out.BranchID, 0, app.TableInput{Name: "A1", Active: true})
+	noErr(t, err)
+	if !stepOf(guideOf(t, out), "tables").Done {
+		t.Fatal("tables not done")
+	}
+}
+
+func TestOpeningGuideOldStores(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	// a store open since before the guide has none, and saving its details makes none
+	s := newStore(t, true)
+	noErr(t, a.GuideAck(ctx, s.branchID, "profile"))
+	var n int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM branch_onboarding WHERE branch_id=$1`, s.branchID).Scan(&n))
+	if n != 0 {
+		t.Fatal("an old store got a guide")
+	}
+	var ownerID int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, s.ownerName).Scan(&ownerID))
+	o, err := a.Onboarding(ctx, s.branchID, ownerID)
+	noErr(t, err)
+	if o.Pinned || o.Listed || o.Preparing {
+		t.Fatalf("old store %+v", o)
+	}
+	// opening an open store needs nothing
+	_, err = a.OpenStore(ctx, s.branchID, true, app.Actor{Type: "staff", ID: ownerID})
+	noErr(t, err)
+}
+
+func TestOpeningReminders(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	out := signup(t, signupInput(signupPhone()))
+	old := signup(t, signupInput(signupPhone()))
+	// four days ago: the first and the third day's reminders are due (as one)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET created_at = now() - interval '4 days' WHERE id=$1`, out.BranchID)
+	noErr(t, err)
+	// opened, or more than a month old: nothing
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET created_at = now() - interval '40 days' WHERE id=$1`, old.BranchID)
+	noErr(t, err)
+	_, err = a.RemindPreparing(ctx)
+	noErr(t, err)
+	var days []int32
+	noErr(t, a.DB.QueryRow(ctx, `SELECT reminded FROM branch_onboarding WHERE branch_id=$1`, out.BranchID).Scan(&days))
+	if !slices.Equal(days, []int32{1, 3}) {
+		t.Fatalf("reminded %v", days)
+	}
+	noErr(t, a.DB.QueryRow(ctx, `SELECT coalesce((SELECT reminded FROM branch_onboarding WHERE branch_id=$1), '{}')`, old.BranchID).Scan(&days))
+	if len(days) != 0 {
+		t.Fatalf("an old store reminded %v", days)
+	}
+	// not twice
+	_, err = a.RemindPreparing(ctx)
+	noErr(t, err)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT reminded FROM branch_onboarding WHERE branch_id=$1`, out.BranchID).Scan(&days))
+	if !slices.Equal(days, []int32{1, 3}) {
+		t.Fatalf("reminded again %v", days)
+	}
+}

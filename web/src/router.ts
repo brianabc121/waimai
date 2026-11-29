@@ -58,6 +58,8 @@ export const router = createRouter({
       children: [
         { path: '', redirect: '/merchant/orders' },
         { path: 'orders', component: () => import('./views/OrdersView.vue') },
+        // the opening guide of a new store (docs/MERCHANT_SIGNUP_DESIGN.md §7)
+        { path: 'start', component: () => import('./views/start/StartView.vue') },
         // 点单 (ordering): dine-in at the tables, delivery and pickup for customers
         // who send their order. The old /merchant/orders/new is sent on below.
         { path: 'order/dine', component: () => import('./views/DineOrderView.vue') },

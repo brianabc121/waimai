@@ -38,6 +38,8 @@ import '../addresses'
 import MoneyLog from './MoneyLog.vue'
 import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
+import { guide } from '../onboarding'
+import './start/startStrings'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
@@ -289,6 +291,14 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
   catch (e) { error.value = addonErr(e) }
   await refreshNow()
 }
+
+// the owner's opening guide while it is not done (docs/MERCHANT_SIGNUP_DESIGN.md §7.4)
+const guideCard = computed(() => {
+  const g = guide.branch === session.branchId ? guide.info : null
+  if (!g || !g.pinned || (!g.preparing && !g.next)) return ''
+  if (!g.next || g.next === 'open') return t('og.card_open', { a: g.done, b: g.total })
+  return t('og.card', { a: g.done, b: g.total, step: t(g.next === 'place' && !g.modes.delivery ? 'og.s.place_only' : 'og.s.' + g.next) })
+})
 </script>
 
 <template>
@@ -303,6 +313,8 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
         <router-link v-if="can('order.manual')" class="btn primary small" to="/merchant/order/delivery" data-testid="manual-order-new">{{ t('pos.new_delivery') }}</router-link>
       </div>
     </div>
+    <router-link v-if="guideCard" class="guidecard" to="/merchant/start" data-testid="guide-card">
+      <span class="grow">{{ guideCard }}</span><b>{{ t('og.continue') }} ›</b></router-link>
     <div v-if="!online" class="banner warn" style="margin-bottom:12px">{{ t('offline') }}</div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>
@@ -319,7 +331,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
           <button v-for="x in shiftTabs" :key="x.id" :class="{ on: shiftFilter === x.id }" :data-testid="'ws-tab-' + x.id" @click="shiftFilter = x.id"><i class="wsdot" :style="{ background: x.color }"></i>{{ x.id === '-' ? t('ws.outside') : x.id }} {{ x.n }}</button>
         </div>
         <div v-if="shown.length === 0" class="card muted">{{ t('no_orders') }}</div>
-        <button v-for="o in shown" :key="o.id" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
+        <button v-for="(o, oi) in shown" :key="o.id" :data-guide="oi === 0 ? 'ord-card' : undefined" class="card ord" :class="{ sel: o.id === selectedId, pend: o.acceptance_status === 'pending' }" @click="selectedId = o.id">
           <div class="row between"><b>{{ o.public_no }}</b><span class="price bold">{{ money(o.totals.total, o.currency) }}</span></div>
           <div class="row between small" style="margin-top:4px">
             <span>{{ svcText(o) }}<template v-if="o.customer_name"> · {{ o.customer_name }}</template></span>
@@ -489,7 +501,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
             <span>{{ money(selected.cash.amount_collected, selected.currency) }} · <span class="tag">{{ t('c.' + selected.cash.reconcile_status) }}</span></span></div>
 
           <div class="row wrap" v-if="selected.acceptance_status === 'pending' && can('order.handle')">
-            <button class="btn primary grow big" @click="act(selected, 'accept')">{{ t('accept') }}</button>
+            <button class="btn primary grow big" data-guide="ord-accept" data-testid="order-accept" @click="act(selected, 'accept')">{{ t('accept') }}</button>
             <button class="btn danger big" @click="withReason(selected, 'reject')">{{ t('reject') }}</button>
           </div>
           <div class="stack" v-else-if="selected.acceptance_status === 'accepted'">
@@ -502,7 +514,7 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
             </label>
             <button v-if="selected.fulfillment_status === 'awaiting_handoff' && selected.delivery" class="btn primary" @click="act(selected, 'handoff')">{{ t('handoff_rider') }}</button>
             <button v-if="selected.fulfillment_status === 'awaiting_pickup'" class="btn primary" data-testid="handoff-pickup" @click="act(selected, 'handoff')">{{ t(selected.platform?.pickup === 'rider' ? 'po.o.rider_took' : 'handoff_customer') }}</button>
-            <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
+            <button v-if="canCancel(selected) && can('order.cancel')" class="btn danger" data-testid="cancel-order" data-guide="ord-cancel" @click="withReason(selected, 'cancel')">{{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }}</button>
             <button v-else-if="canCancel(selected)" class="btn need" :title="t('rp.need')" data-testid="cancel-locked" @click="askApproval('order.cancel', t('cancel_order'), h => withReason(selected!, 'cancel', h))">🔒 {{ t(selected.platform ? 'po.o.cancel' : 'cancel_order') }} · {{ t('ap.ask') }}</button>
             <template v-if="failed(selected)">
               <div class="banner warn">{{ t('failed_hint') }}</div>
@@ -585,4 +597,6 @@ async function decideAddon(o: Order, seq: number, action: 'accept' | 'reject', r
   .desk.picked .list, .nopick { display: none; }
   .backlist { display: inline-flex; margin: -4px 0 -6px -4px; }
 }
+.guidecard { display: flex; gap: 10px; align-items: center; background: #fff7e8; border: 1px solid #f0c98d; color: #5c1a0f; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; text-decoration: none; font-size: 14.5px; }
+.guidecard b { color: #8c2214; white-space: nowrap; }
 </style>

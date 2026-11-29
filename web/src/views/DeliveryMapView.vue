@@ -676,9 +676,9 @@ async function fbSave() {
         </div>
         <div v-if="!readOnly" class="mapc-float dmap-tools">
           <button :class="{ on: mode === 'browse' || mode === 'gaps' }" data-testid="tool-browse" @click="cancelEdit()">✋ {{ t('mz.browse') }}</button>
-          <button class="wide" :class="{ on: ['draw', 'overlap', 'edit'].includes(mode) }" :disabled="!store" data-testid="tool-draw" @click="startDraw()">✏️ {{ t('mz.draw') }}</button>
+          <button class="wide" :class="{ on: ['draw', 'overlap', 'edit'].includes(mode) }" :disabled="!store" data-testid="tool-draw" data-guide="map-draw" @click="startDraw()">✏️ {{ t('mz.draw') }}</button>
           <button class="wide" :class="{ on: mode === 'circle' }" :disabled="!store" data-testid="tool-circle" @click="startCircle()">◯ {{ t('mz.circle') }}</button>
-          <button :class="{ on: mode === 'location' }" data-testid="tool-location" @click="startLocation()">📍 {{ t('mz.store_loc') }}</button>
+          <button :class="{ on: mode === 'location' }" data-testid="tool-location" data-guide="map-loc" @click="startLocation()">📍 {{ t('mz.store_loc') }}</button>
         </div>
         <div v-if="map?.adapter?.kind === 'google'" class="mapc-float dmap-type">
           <button :class="{ on: mapType === 'roadmap' }" @click="mapType = 'roadmap'; map!.setType('roadmap')">{{ t('mz.map') }}</button>
@@ -809,7 +809,7 @@ async function fbSave() {
       <template v-else-if="mode === 'edit'">
         <section><div class="row between"><h2>{{ ed.id ? ed.name : t('mz.new_zone') }}</h2><span v-if="fresh" class="tag warn">{{ t('mz.unsaved') }}</span></div>
           <label class="field"><span>{{ t('mz.name') }}</span><input v-model="ed.name" data-testid="zone-name" /></label>
-          <div class="two"><label class="field"><span>{{ t('mz.fee_f', { c: cur }) }}</span><input type="number" min="0" step="0.01" v-model.number="ed.fee" data-testid="zone-fee" /></label>
+          <div class="two" data-guide="map-fee"><label class="field"><span>{{ t('mz.fee_f', { c: cur }) }}</span><input type="number" min="0" step="0.01" v-model.number="ed.fee" data-testid="zone-fee" /></label>
             <label class="field"><span>{{ t('mz.min_f', { c: cur }) }}</span><input type="number" min="0" step="0.01" v-model.number="ed.min_order" data-testid="zone-min" /></label></div>
           <div class="two"><label class="field"><span>{{ t('mz.eta_f') }}</span><input type="number" min="1" max="600" v-model="ed.eta" data-testid="zone-eta" /></label>
             <div class="field"><span class="small muted" style="display:block;margin-bottom:4px">{{ t('mz.color') }}</span><div class="swatches">
@@ -832,7 +832,7 @@ async function fbSave() {
         <div class="foot"><button v-if="ed.id" class="btn danger" data-testid="delete-zone" @click="removeZone">{{ t('mz.delete') }}</button>
           <button v-if="!narrow" class="btn" data-testid="redraw" @click="redraw">{{ t('mz.redraw') }}</button>
           <button class="btn" @click="cancelEdit">{{ t('mz.cancel') }}</button>
-          <button class="btn primary grow" data-testid="save-zone" @click="saveZone">{{ t('mz.save_zone') }}</button></div>
+          <button class="btn primary grow" data-testid="save-zone" data-guide="map-save" @click="saveZone">{{ t('mz.save_zone') }}</button></div>
       </template>
 
       <!-- store location -->

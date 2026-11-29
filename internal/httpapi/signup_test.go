@@ -1,9 +1,12 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/brianabc121/waimai/internal/app"
 )
 
 // Opening a store over HTTP (docs/MERCHANT_SIGNUP_DESIGN.md §5, §6, §10.1).
@@ -73,6 +76,53 @@ func TestSignupOverHTTP(t *testing.T) {
 	if newLink["try_token"] == try {
 		t.Fatal("same link")
 	}
+	// the opening guide (§7): only the owner's; it opens once the required steps are done
+	guideURL := fmt.Sprintf("/merchant/branches/%d/onboarding", bid)
+	mgr.want(403, "OWNER_ONLY", "GET", guideURL, nil)
+	mgr.want(403, "OWNER_ONLY", "POST", guideURL+"/skip", map[string]any{"step": "goods", "skip": true})
+	g := c.want(200, "", "GET", guideURL, nil)
+	// a pickup store: the place is where it is, chosen when signing up
+	if g["done"] != 2.0 || g["total"] != 8.0 || g["next"] != "profile" || g["pinned"] != true || fmt.Sprint(g["missing"]) != "[profile goods images payments]" {
+		t.Fatalf("guide %v", g)
+	}
+	c.want(409, "STEPS_LEFT", "POST", fmt.Sprintf("/merchant/branches/%d/open", bid), map[string]any{"mall": true})
+	// saving the store's details and the payment methods confirms those steps
+	c.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/settings", bid), map[string]any{"name": "Sunny Bakery",
+		"phone": "+63 2 8123 4567", "open_time": "10:00", "close_time": "22:00", "accept_timeout_minutes": 10, "pickup_enabled": true})
+	c.want(200, "", "PUT", fmt.Sprintf("/merchant/branches/%d/pay-settings", bid), map[string]any{"cash": true, "card": true, "off": []int64{}})
+	g = c.want(200, "", "POST", guideURL+"/skip", map[string]any{"step": "goods", "skip": true})
+	if g["next"] != "images" || fmt.Sprint(g["missing"]) != "[goods images]" {
+		t.Fatalf("after saving %v", g)
+	}
+	c.want(422, "VALIDATION", "POST", guideURL+"/ack", map[string]any{"step": "open"})
+	if g = c.want(200, "", "POST", guideURL+"/ack", map[string]any{"step": "kitchen"}); g["more"] == nil {
+		t.Fatalf("ack %v", g)
+	}
+	ctx := context.Background()
+	cat, err := a.SaveCategory(ctx, bid, 0, app.CategoryInput{Name: "Bread"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < app.GuideGoodsNeeded; i++ {
+		if _, err := a.SaveItem(ctx, bid, 0, app.ItemInput{CategoryID: cat, Name: fmt.Sprintf("bun %d", i), Price: 4500, Published: true, PickupAvailable: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.SaveTemplateDraft(ctx, bid, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f", LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PublishTemplate(ctx, bid, "delivery", app.Actor{Type: "staff"}); err != nil {
+		t.Fatal(err)
+	}
+	if g = c.want(200, "", "GET", guideURL, nil); fmt.Sprint(g["missing"]) != "[]" || g["next"] != "try" {
+		t.Fatalf("ready %v", g)
+	}
+	// the tips: once per account
+	c.want(200, "", "POST", "/auth/guide-seen", map[string]any{"page": "settings"})
+	c.want(422, "VALIDATION", "POST", "/auth/guide-seen", map[string]any{"page": "../x"})
+	if g = c.want(200, "", "GET", guideURL, nil); fmt.Sprint(g["seen"]) != "[settings]" {
+		t.Fatalf("seen %v", g["seen"])
+	}
 	opened := c.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%d/open", bid), map[string]any{"mall": true})
 	if opened["preparing"] != false {
 		t.Fatalf("opened %v", opened)
@@ -132,5 +182,61 @@ func TestForgotPasswordOverHTTP(t *testing.T) {
 	bcode := other.want(200, "", "POST", "/auth/phone/otp", map[string]any{"phone": add})["dev_code"].(string)
 	if out := other.want(200, "", "POST", "/auth/phone/bind", map[string]any{"phone": add, "code": bcode}); out["phone"] != add {
 		t.Fatalf("bound %v", out)
+	}
+}
+
+// The opening guide's reminders go to the store's platform messages as the
+// platform itself (§7.7), and the chat server's callbacks let them through.
+func TestOpeningReminderInPlatformMessages(t *testing.T) {
+	im := &fakeIM{users: map[string]string{}}
+	a.IM = im
+	t.Cleanup(func() { a.IM = nil })
+	ctx := context.Background()
+	c := newClient(t)
+	phone := freshMobile()
+	code := c.want(200, "", "POST", "/signup/otp", map[string]any{"phone": phone})["dev_code"].(string)
+	bid := int64(c.want(200, "", "POST", "/signup", signupBody(phone, code))["branch_id"].(float64))
+	if _, err := a.DB.Exec(ctx, `UPDATE branches SET created_at = now() - interval '2 days' WHERE id=$1`, bid); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.RemindPreparing(ctx); err != nil || n < 1 {
+		t.Fatalf("sent %d: %v", n, err)
+	}
+	bIM := fmt.Sprintf("b_%d", bid)
+	want := "p_1>" + bIM + `:{"auto":true}`
+	found := 0
+	for _, s := range im.sent {
+		if s == want {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("sent %v", im.sent)
+	}
+	if _, ok := im.users[bIM]; !ok {
+		t.Fatal("the store has no chat account")
+	}
+	// the callbacks: the platform's own note goes out and is kept; one
+	// without an administrator that is not automatic does not
+	if why := sayEx(t, "p_1", bIM, "开店引导：还差 3 步", `{"auto":true}`); why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if why := sayEx(t, "p_1", bIM, "hello", ""); why == "" {
+		t.Fatal("a platform message without an administrator went out")
+	}
+	var kept int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
+		WHERE t.party=$1 AND m.sender='platform' AND m.staff_user_id IS NULL`, bIM).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("kept %d: %v", kept, err)
+	}
+	// the next run sends nothing more
+	im.sent = nil
+	if _, err := a.RemindPreparing(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range im.sent {
+		if s == want {
+			t.Fatal("reminded twice")
+		}
 	}
 }

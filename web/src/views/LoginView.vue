@@ -9,7 +9,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { t } from '../i18n'
-import { ENTRY_KEY, login, officeRoles, session, setBranch } from '../session'
+import { ENTRY_KEY, landing, login, officeRoles, session, setBranch } from '../session'
 import { native } from './work/native'
 
 const router = useRouter()
@@ -38,7 +38,7 @@ async function submit() {
     const roles = officeRoles(u)
     if (roles.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
     setBranch(roles[0].branch_id)
-    router.replace(next && !toWork(next) ? next : '/merchant/orders')
+    router.replace(next && !toWork(next) ? next : landing(roles[0]))
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'BAD_CREDENTIALS' ? t('lg.bad_login') : (e as Error).message
   } finally { busy.value = false }

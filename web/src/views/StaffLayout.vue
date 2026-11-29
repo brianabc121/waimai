@@ -27,6 +27,9 @@ import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
 import PhoneBindDialog from './prep/PhoneBindDialog.vue'
 import './signup/signupStrings'
+import GuideTips from './start/GuideTips.vue'
+import './start/startStrings'
+import { guide, loadGuide } from '../onboarding'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -112,6 +115,21 @@ const pinOpen = ref(false)
 // the number the account signs in with and resets its password with (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
 const phoneOpen = ref(false)
 const officePage = computed(() => route.path === '/merchant' || route.path.startsWith('/merchant/'))
+// the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7.4): the owner's, first
+// in the menu while the store gets ready and for a month after opening, then
+// under the settings; kept fresh as the owner goes from page to page
+const owner = computed(() => role.value === 'owner' && !viewing.value)
+const myGuide = computed(() => owner.value && guide.branch === session.branchId ? guide.info : null)
+const guidePinned = computed(() => !!myGuide.value?.pinned)
+watch([() => session.branchId, owner, () => route.path], ([b, o], old) => {
+  if (!b || !o) return
+  const sameStore = old && old[0] === b && old[1] === o
+  // a store that never had the guide is asked once
+  if (!sameStore || guide.info?.listed) void loadGuide(b)
+}, { immediate: true })
+const onOpened = () => { if (session.branchId && owner.value) void loadGuide(session.branchId) }
+onMounted(() => window.addEventListener('store-opened', onOpened))
+onBeforeUnmount(() => window.removeEventListener('store-opened', onOpened))
 function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' }
 </script>
 
@@ -137,6 +155,8 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
       </component>
       <div class="shell-links">
+        <router-link v-if="guidePinned" to="/merchant/start" class="navstart" data-testid="nav-start"><span class="grow">{{ t('og.nav') }}</span>
+          <span class="navprog">{{ myGuide!.done }}/{{ myGuide!.total }}</span></router-link>
         <template v-if="show('/merchant/order/dine') || show('/merchant/order/delivery') || showPlatform || show('/merchant/queue') || show('/merchant/order/topup')">
           <button class="navgrp" :class="{ open: isOpen('pos') }" :aria-expanded="isOpen('pos')" data-testid="nav-pos" @click="toggleGrp('pos')"><span class="grow">{{ t('pos.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('pos')">
@@ -210,6 +230,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
+        <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
         <router-link v-if="posts.length" to="/work">{{ t('my_workbench') }}</router-link>
       </div>
       <div class="shell-foot">
@@ -231,7 +252,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
-      <PrepBanner v-if="session.branchId && officePage" :branch="session.branchId" :owner="role === 'owner' && !viewing" />
+      <PrepBanner v-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
       <router-view v-else :key="session.branchId" />
@@ -239,10 +260,13 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
     <ApprovePinDialog v-if="pinOpen" @close="pinOpen = false" />
     <PhoneBindDialog v-if="phoneOpen" @close="phoneOpen = false" />
     <ShiftCountSheet v-if="counting" @close="counting = false" />
+    <GuideTips v-if="owner && session.branchId" />
   </div>
 </template>
 
 <style>
+.navstart { display: flex !important; align-items: center; gap: 8px; background: rgba(248, 210, 122, .14); border-radius: 8px; font-weight: 600; }
+.navstart .navprog { font-size: 12px; background: #f8d27a; color: #5c1a0f; border-radius: 99px; padding: 1px 8px; font-weight: 700; }
 .shiftbtn { background: none; border: 1px solid #8b949e; color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .shiftbtn i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #8b949e; margin-inline-end: 5px; }
 .shiftbtn.on { border-color: #3fb950; } .shiftbtn.on i { background: #3fb950; }

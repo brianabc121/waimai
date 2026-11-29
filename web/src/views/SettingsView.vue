@@ -151,9 +151,9 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div class="grid2">
         <label class="field"><span>{{ t('mtr.store_name') }}</span><input v-model="s.name" name="store_name" required /></label>
         <label class="field"><span>{{ t('address') }}</span><input v-model="s.address" /></label>
-        <label class="field"><span>{{ t('phone') }}</span><input v-model="s.phone" /></label>
-        <label class="field"><span>{{ t('open_time') }}</span><input type="time" v-model="s.open_time" required /></label>
-        <label class="field"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required /></label>
+        <label class="field" data-guide="set-phone"><span>{{ t('phone') }}</span><input v-model="s.phone" name="phone" /></label>
+        <label class="field" data-guide="set-hours"><span>{{ t('open_time') }}</span><input type="time" v-model="s.open_time" required /></label>
+        <label class="field" data-guide="set-hours"><span>{{ t('close_time') }}</span><input type="time" v-model="s.close_time" required /></label>
       </div>
       <h3>{{ t('ox.set.fees') }}</h3>
       <div class="grid2">
@@ -176,8 +176,8 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <h3>{{ t('ox.set.switches') }}</h3>
       <div class="grid2 checks">
         <label class="check"><input type="checkbox" v-model="s.paused" />{{ t('pause_orders') }}</label>
-        <label class="check"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
-        <label class="check"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
+        <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.delivery_enabled" />{{ t('delivery') }}</label>
+        <label class="check" data-guide="set-modes"><input type="checkbox" v-model="s.pickup_enabled" />{{ t('pickup') }}</label>
         <label class="check"><input type="checkbox" v-model="s.notify_sms" />{{ t('notify_sms') }}</label>
         <label class="check"><input type="checkbox" v-model="s.scheduling_enabled" />{{ t('scheduling_enabled') }}</label>
         <label class="check"><input type="checkbox" name="baskets_enabled" v-model="s.baskets_enabled" />{{ t('set.baskets') }}</label>
@@ -191,7 +191,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       </fieldset>
       <label class="field"><span>{{ t('set.notice') }}</span><textarea name="notice" v-model="s.notice" rows="2" maxlength="300"></textarea></label>
       <label class="field"><span>{{ t('set.intro') }}</span><textarea name="intro" v-model="s.intro" rows="3" maxlength="500"></textarea></label>
-      <div class="setfoot"><button class="btn primary">{{ t('save') }}</button></div>
+      <div class="setfoot"><button class="btn primary" data-guide="set-save" data-testid="settings-save">{{ t('save') }}</button></div>
     </form>
 
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>

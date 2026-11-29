@@ -306,6 +306,7 @@ extend({
   'ad.freeze_credits_note': ['店铺停业', 'Store closed'],
   'ad.task.wallet_check': ['店铺余额每日核对', 'Daily store balance check'],
   'ad.count.wallet_check': ['发现 {n} 个问题', '{n} problems'],
+  'ad.task.opening_reminders': ['开店引导提醒', 'Opening guide reminders'], 'ad.count.opening_reminders': ['发了 {n} 条', '{n} sent'],
   'ad.wallet_ok': ['店铺余额账本最近一次核对（{at}）没有问题', 'The store balance books were last checked {at}: no problems'],
   'ad.wallet_bad': ['店铺余额账本核对发现 {n} 个问题（{at}），请检查：', 'The store balance check found {n} problems ({at}). Look into them:'],
   'ad.count.expire_pending': ['取消 {n} 单', '{n} cancelled'], 'ad.count.release_scheduled': ['放出 {n} 单', '{n} released'], 'ad.count.expire_addons': ['失效 {n} 次', '{n} dropped'], 'ad.count.jobs': ['处理 {n} 条', '{n} run'], 'ad.count.rider_trips': ['检查 {n} 趟', '{n} checked'],

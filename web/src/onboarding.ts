@@ -1,0 +1,65 @@
+// The opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7): the owner's
+// checklist before opening a new store. The server works out which steps are
+// done from the store's own data; this keeps what it last said, for the
+// guide page, the side menu and the order desk's card.
+import { reactive } from 'vue'
+import { get, post } from './api'
+import type { StorePrep } from './prep'
+
+export interface GuideStep {
+  key: string; done: boolean; skipped: boolean; required: boolean; confirm: boolean
+  count?: number; need?: number; waiting?: boolean
+}
+export interface Onboarding {
+  steps: GuideStep[]; more: GuideStep[]; done: number; total: number; next: string; missing: string[]
+  preparing: boolean; opened_at: string | null; pinned: boolean; listed: boolean; dismissed: boolean
+  modes: { delivery: boolean; pickup: boolean; dine_in: boolean }
+  prep: StorePrep; seen: string[]
+}
+
+export const guide = reactive<{ branch: number; info: Onboarding | null }>({ branch: 0, info: null })
+
+export async function loadGuide(branch: number): Promise<Onboarding | null> {
+  const info = await get<Onboarding>(`/merchant/branches/${branch}/onboarding`).catch(() => null)
+  guide.branch = branch; guide.info = info
+  return info
+}
+
+async function change(branch: number, what: string, body: unknown) {
+  guide.info = await post<Onboarding>(`/merchant/branches/${branch}/onboarding/${what}`, body)
+  guide.branch = branch
+}
+export const ackStep = (branch: number, step: string) => change(branch, 'ack', { step })
+export const skipStep = (branch: number, step: string, skip: boolean) => change(branch, 'skip', { step, skip })
+export const dismissGuide = (branch: number, dismiss: boolean) => change(branch, 'dismiss', { dismiss })
+
+// Where each step is done: the page, with ?guide= so that the page shows its
+// step-by-step tips (web/src/guide.ts).
+const PLACES: Record<string, { path: string; query?: Record<string, string> }> = {
+  profile: { path: '/merchant/settings' },
+  place: { path: '/merchant/delivery-map' },
+  goods: { path: '/merchant/menu', query: { tab: 'import' } },
+  tables: { path: '/merchant/tables' },
+  images: { path: '/merchant/templates' },
+  payments: { path: '/merchant/settings' },
+  try: { path: '/merchant/orders' },
+  staff: { path: '/merchant/staff' },
+  rider: { path: '/merchant/staff' },
+  app: { path: '/merchant/staff' },
+  platforms: { path: '/merchant/settings' },
+  promo: { path: '/merchant/promos' },
+  translate: { path: '/merchant/settings' },
+  kitchen: { path: '/merchant/settings' },
+}
+// steps whose page has tips of its own
+const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']
+
+export function stepLink(key: string, again = false) {
+  const p = PLACES[key]
+  if (!p) return null
+  const query: Record<string, string> = { ...p.query }
+  if (TIPPED.includes(key)) { query.guide = key; if (again) query.again = '1' }
+  else if (p.path === '/merchant/settings') query.at = { platforms: 'set-platforms', translate: 'set-texts', kitchen: 'set-stations' }[key] ?? ''
+  return { path: p.path, query }
+}
+export const hasTips = (key: string) => TIPPED.includes(key)
