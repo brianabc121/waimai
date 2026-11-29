@@ -31,6 +31,8 @@ extend({
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
   'ai.r.assist_debug_run': ['调试比较 #{id}', 'Comparison #{id}'],
+  'ai.r.assist_kb_run': ['知识库整理 #{id}', 'Knowledge tidy-up #{id}'], 'ai.r.assist_branch': ['门店 #{id} 的周报', 'Weekly report of store #{id}'],
+  'ai.d.open_kb_run': ['看这家店的知识库整理 →', 'Open this store\'s tidy-ups →'], 'ai.d.open_learning': ['看这家店的学习 →', 'Open this store\'s learning →'],
   'ai.d.open_debug': ['打开这次比较 →', 'Open this comparison →'],
   'ai.step.reply': ['回复顾客', 'reply'], 'ai.step.lookup': ['查商品和订单后回复', 'reply after a lookup'], 'ai.step.summary': ['整理需求', 'summary'], 'ai.step.try': ['试一试', 'try-out'],
   'ai.d.open_chat': ['打开这段会话，定位到这条顾客消息 →', 'Open the conversation at this message →'],
@@ -121,8 +123,8 @@ export function refText(c: AICall): string {
   } else if ((c.ref_kind === 'chat_thread' || c.ref_kind === 'support_thread') && c.ref_id) {
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.message', { id: c.ref_item_id }))
-  } else if (c.ref_kind === 'assist_debug_run' && c.ref_id) {
-    out.push(t('ai.r.assist_debug_run', { id: c.ref_id }))
+  } else if ((c.ref_kind === 'assist_debug_run' || c.ref_kind === 'assist_kb_run' || c.ref_kind === 'assist_branch') && c.ref_id) {
+    out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
   } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
   if (c.step) out.push(label('ai.step.', c.step))
   return out.join(' · ')
@@ -136,13 +138,17 @@ export function refLink(c: AICall): string {
   if (c.ref_kind === 'chat_thread' && c.ref_id) return `/admin/chats?id=${c.ref_id}${msg}`
   if (c.ref_kind === 'support_thread' && c.ref_id) return `/admin/support?thread=${c.ref_id}${msg}`
   if (c.ref_kind === 'assist_debug_run' && c.ref_id) return `/admin/assistant?tab=debug&run=${c.ref_id}`
+  // the knowledge's upkeep and the weekly report: the store on the assistant's page
+  if (c.ref_kind === 'assist_kb_run' && c.branch_id) return `/admin/assistant?tab=kb&branch=${c.branch_id}`
+  if (c.ref_kind === 'assist_branch' && c.ref_id) return `/admin/assistant?tab=learning&branch=${c.ref_id}`
   return ''
 }
 
 // what the link to that record says
 export function refLinkText(c: AICall): string {
   return c.ref_kind === 'chat_thread' ? t('ai.d.open_chat') : c.ref_kind === 'support_thread' ? t('ai.d.open_support')
-    : c.ref_kind === 'assist_debug_run' ? t('ai.d.open_debug') : t('ai.d.open_items')
+    : c.ref_kind === 'assist_debug_run' ? t('ai.d.open_debug') : c.ref_kind === 'assist_kb_run' ? t('ai.d.open_kb_run')
+    : c.ref_kind === 'assist_branch' ? t('ai.d.open_learning') : t('ai.d.open_items')
 }
 
 export const usd = (n: number | null | undefined) => (n == null ? '—' : '$' + (n === 0 ? '0' : n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2)))

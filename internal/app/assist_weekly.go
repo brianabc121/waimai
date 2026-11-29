@@ -213,7 +213,7 @@ func (a *App) weekGaps(ctx context.Context, branchID int64, monday string) ([]As
 	if len(in.Questions) == 0 {
 		return []AssistGap{}, nil
 	}
-	m, _, err := a.assistModelsNow(ctx, a.DB)
+	m, _, _, err := a.assistModelsFor(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
 	}

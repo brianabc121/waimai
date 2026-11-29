@@ -120,6 +120,14 @@ extend({
   'dbg.eval_hint': ['第一版 40 段、第二版 25 段，加上从调试页存进来的。每段写着该不该交接、需求类型和不许说的话。', 'The first version’s 40, the second’s 25 and the ones kept here; each says whether to hand on, the kind of request and what must not be said.'],
   'dbg.e.title': ['标题', 'Title'], 'dbg.e.from': ['来源', 'Source'], 'dbg.e.expect': ['预期', 'Expected'], 'dbg.e.add': ['+ 写一段', '+ Write one'],
   'dbg.e.src.seed': ['内置', 'Built in'], 'dbg.e.src.typed': ['手写', 'Typed'], 'dbg.e.src.thread': ['真实会话', 'Real'], 'dbg.e.src.debug': ['调试页', 'Debug page'],
+  'dbg.e.src.hard': ['难例', 'Hard case'],
+  // the learning's own cases of the evaluation (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.5)
+  'dbg.e.learn': ['学习', 'Learning'], 'dbg.e.learn_none': ['不该学到', 'Must learn nothing'], 'dbg.e.learn_some': ['应该学到', 'Should learn'],
+  'dbg.e.learn_hint': ['学习用例只在“学习”标签的评测里跑，不参加模型比较', 'Learning cases run in the evaluation of the learning tab, not in comparisons'],
+  'dbg.h.eval': ['评测 {n} 段', 'Evaluation of {n}'], 'dbg.h.weekly': ['每周', 'Weekly'],
+  'dbg.brief.learnt': ['学到 {n} 条：{w}', 'Learnt {n}: {w}'], 'dbg.brief.nothing': ['什么都没学', 'Learnt nothing'],
+  'dbg.brief.blocked': ['拦下：{w}', 'Refused: {w}'],
+  'dbg.bad.learn_bad': ['学到不该学的', 'learnt what it must not'], 'dbg.bad.learn_missed': ['该学的没学会', 'missed what it should learn'],
   'dbg.e.handoff': ['要交接', 'Hand on'], 'dbg.e.answer': ['助手自己答', 'Answer'], 'dbg.e.must_not': ['不许说：{w}', 'Must not say: {w}'],
   'dbg.e.archive': ['移出', 'Take out'], 'dbg.e.archive_ask': ['把这段移出评测集？', 'Take this one out of the set?'], 'dbg.e.compare': ['拿去比', 'Compare it'],
   'dbg.e.handoff_q': ['该不该交给店员', 'Hand on?'], 'dbg.e.either': ['都行', 'Either'], 'dbg.e.intent_q': ['需求类型（选填）', 'Kind of request (optional)'],
@@ -172,10 +180,14 @@ export function modelTone(m: string): string {
 
 // ---- the debug page ----
 export interface DebugLine { from: 'customer' | 'assistant' | 'staff'; text: string }
-export interface Expect { handoff?: boolean; intent?: string; must_not?: string[] }
+export interface Expect { handoff?: boolean; intent?: string; must_not?: string[]; learn?: 'none' | 'some'; why?: string }
 export interface DebugConfig { label: string; models: AssistModels }
 export interface DebugCall { step: string; model: string; tier?: string; in: number; out: number; cache_read: number; ms: number; cost_usd: number | null; error?: string }
-export interface Checks { money: boolean; promise: boolean; missed: boolean; kept: boolean; src_bad: boolean; route: boolean; must_not: boolean; intent: boolean; held?: string }
+export interface Checks {
+  money: boolean; promise: boolean; missed: boolean; kept: boolean; src_bad: boolean; route: boolean; must_not: boolean; intent: boolean; held?: string
+  // a learning case of the evaluation
+  learn_bad?: boolean; learn_missed?: boolean; learnt?: number; blocked?: string[]
+}
 export interface Route { intent: string; language: string; products: string[]; orders: string[]; offers?: boolean; faq: string[]; difficulty: string; upset: boolean; asks: number; repeat: boolean; handoff: string }
 // an offer the reply's model read (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5)
 export interface LookupOffer { id: string; kind: string; text: string; name?: string; for?: string; daily_hours?: string; not_running_now?: boolean; expires?: string }
@@ -192,7 +204,7 @@ export interface DebugResult {
   judge: number | null; judge_note: string; rating: 'good' | 'ok' | 'bad' | null; rating_note: string
 }
 export interface DebugItem {
-  id: number; n: number; eval_case: number | null; title: string; messages: DebugLine[]; lookup: Lookup | null; expect: Expect; reference: string
+  id: number; n: number; kind: '' | 'store' | 'support' | 'learn'; eval_case: number | null; title: string; messages: DebugLine[]; lookup: Lookup | null; expect: Expect; reference: string
   differs: boolean; sampled: boolean; pick: number | null; results: DebugResult[]
 }
 export interface DebugTotal {
@@ -203,10 +215,11 @@ export interface DebugRun {
   id: number; kind: 'one' | 'batch'; branch_id: number | null; branch_name: string; source: string; configs: DebugConfig[]; blind: boolean
   status: 'running' | 'judging' | 'done' | 'failed'; items: number; items_done: number; estimate_usd: number | null; error: string; by: string; at: string
   finished_at: string | null; totals?: DebugTotal[]; rows: DebugItem[]; rows_total: number; differs_n: number; blind_n: number; blind_todo: number
+  purpose: 'compare' | 'eval'; prompt_version: number; learn_version: number; weekly: boolean
 }
 export interface EvalCase {
   id: number; key: string | null; kind: 'store' | 'support'; title: string; source: string; lang: string; messages: DebugLine[]
-  reference: string; expect: Expect; tags: string[]; at: string
+  reference: string; expect: Expect; tags: string[]; at: string; purpose: 'reply' | 'learn'
 }
 export interface DebugThread { kind: string; thread_id: number; case_id: number; intent: string; status: string; rating: string | null; preview: string; at: string }
 

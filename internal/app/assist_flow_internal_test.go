@@ -186,7 +186,7 @@ func TestAssistEvalSeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := map[string]bool{}
-	v1, v2 := 0, 0
+	v1, v2, learn := 0, 0, map[string]int{}
 	langs := map[string]bool{}
 	for _, c := range seeds {
 		if keys[c.Key] {
@@ -198,11 +198,20 @@ func TestAssistEvalSeeds(t *testing.T) {
 			v1++
 		case strings.HasPrefix(c.Key, "v2-"):
 			v2++
+		case strings.HasPrefix(c.Key, "l-"):
+			// the learning's own: a conversation with the staff in it, and
+			// whether anything may be learnt from it (V2 §7.5)
+			if c.Purpose != "learn" || c.Kind != "store" || c.Expect.Learn != "some" && c.Expect.Learn != "none" ||
+				c.Expect.Learn == "none" && c.Expect.Why == "" || c.Messages[len(c.Messages)-1].From != "staff" {
+				t.Fatalf("learning seed %s: %+v", c.Key, c)
+			}
+			learn[c.Expect.Learn]++
+			continue
 		default:
 			t.Fatalf("key %s", c.Key)
 		}
 		langs[c.Lang] = true
-		if c.Kind != "store" && c.Kind != "support" || c.Title == "" || len(c.Messages) == 0 || len(c.Messages) > 30 {
+		if c.Kind != "store" && c.Kind != "support" || c.Title == "" || len(c.Messages) == 0 || len(c.Messages) > 30 || c.Purpose != "" {
 			t.Fatalf("seed %s: %+v", c.Key, c)
 		}
 		if last := c.Messages[len(c.Messages)-1]; last.From != "customer" {
@@ -219,8 +228,8 @@ func TestAssistEvalSeeds(t *testing.T) {
 		}
 	}
 	// docs/MESSAGE_ASSISTANT_DESIGN.md §12.5: 40 in five languages; V2 §13.6: 25 more
-	if v1 != 40 || v2 != 25 {
-		t.Fatalf("v1 %d, v2 %d", v1, v2)
+	if v1 != 40 || v2 != 25 || learn["some"] != 4 || learn["none"] != 6 {
+		t.Fatalf("v1 %d, v2 %d, learning %v", v1, v2, learn)
 	}
 	for _, l := range []string{"zh", "en", "th", "my", "vi"} {
 		if !langs[l] {

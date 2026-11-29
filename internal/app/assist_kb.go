@@ -495,7 +495,8 @@ func (a *App) AssistKnowledgeOf(ctx context.Context, branchID int64) (*AssistKno
 			WHEN 'active' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, f.sort, f.id DESC`, branchID); err != nil {
 		return nil, err
 	}
-	if k.Events, err = a.kbEvents(ctx, branchID, ``, 60); err != nil {
+	// the day's stop is the platform's to see (cost design §8.3: the owner is not told)
+	if k.Events, err = a.kbEvents(ctx, branchID, `AND e.kind <> 'stopped'`, 60); err != nil {
 		return nil, err
 	}
 	if k.Usage, err = kbUsage(ctx, a.DB, branchID); err != nil {

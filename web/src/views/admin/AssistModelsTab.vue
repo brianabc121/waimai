@@ -7,6 +7,8 @@ import { t } from '../../i18n'
 import { fmtDateTime } from './util'
 import { usd } from './aiUsage'
 import ModelPick from './ModelPick.vue'
+import ModelTrialCard from './ModelTrialCard.vue'
+import { comparedOf } from './assistLearning'
 import { assistModelHistory, assistModels, readServiceInfo, revertAssistModels, saveAssistModels, saveModelPrices, TIERS,
   type AssistModels, type AssistStep, type ModelPrice, type ModelsView, type ModelVersion } from './assistModels'
 
@@ -38,10 +40,21 @@ function useFill() {
 const filled = ref('')
 watch(() => props.preset?.n, useFill)
 const dirty = computed(() => !!view.value && !!form.value && JSON.stringify(form.value) !== JSON.stringify(view.value.config))
+// before saving: was this very set compared on the debug page, and how did it do (Q29)
+async function okToSave(m: AssistModels): Promise<boolean> {
+  const c = await comparedOf(m)
+  const r = c.run
+  if (!r) return confirm(t('al.c.never') + (m.tiers > 1 ? '\n' + t('al.c.tiers') : ''))
+  const line = (x: { money: number; promise: number; missed: number; per_item_usd: number; priced: boolean }) =>
+    ({ m: x.money, p: x.promise, x: x.missed, c: x.priced ? usd(x.per_item_usd) : '—' })
+  const b = r.base ? t('al.c.base', { l: r.base_label, ...line(r.base) }) : ''
+  return confirm(t('al.c.was', { d: fmtDateTime(r.at), l: r.label, n: r.total.items, ...line(r.total), b }))
+}
 async function save() {
   if (!form.value) return
   busy.value = true; error.value = ''; saved.value = ''
   try {
+    if (!(await okToSave(form.value))) { busy.value = false; return }
     fill(await saveAssistModels(form.value, note.value))
     history.value = (await assistModelHistory()).versions ?? []
     note.value = ''; saved.value = t('am.saved', { v: view.value!.version })
@@ -163,6 +176,7 @@ onMounted(load)
             <button v-else class="btn link small" :data-testid="'am-revert-' + h.version" @click="revert(h.version)">{{ t('am.revert') }}</button>
           </div>
         </div>
+        <ModelTrialCard :form="form" @changed="load" />
         <div class="card">
           <div class="row between"><h3>{{ t('am.rules') }}</h3><span class="small muted">{{ t('am.rules_hint') }}</span></div>
           <label v-for="r in view.rules" :key="r" class="am-rule"><span>{{ t('am.rule.' + r) }}</span>

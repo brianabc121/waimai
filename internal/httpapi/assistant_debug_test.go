@@ -130,15 +130,15 @@ func TestAssistantDebugPage(t *testing.T) {
 
 	// the seeded set is there, with the one just kept
 	cases := list(admin.want(200, "", "GET", "/admin/assistant/eval-cases?kind=store", nil), "cases")
-	if len(cases) != 59 { // 58 seeded and the one kept
+	if len(cases) != 69 { // 58 seeded, 10 of the learning's and the one kept
 		t.Fatalf("store cases: %d", len(cases))
 	}
-	if all := list(admin.want(200, "", "GET", "/admin/assistant/eval-cases", nil), "cases"); len(all) != 66 {
+	if all := list(admin.want(200, "", "GET", "/admin/assistant/eval-cases", nil), "cases"); len(all) != 76 {
 		t.Fatalf("all cases: %d", len(all))
 	}
 	firstSeed := int64(cases[0].(map[string]any)["id"].(float64))
 	admin.want(200, "", "DELETE", fmt.Sprintf("/admin/assistant/eval-cases/%d", firstSeed), nil)
-	if n := len(list(admin.want(200, "", "GET", "/admin/assistant/eval-cases?kind=store", nil), "cases")); n != 58 {
+	if n := len(list(admin.want(200, "", "GET", "/admin/assistant/eval-cases?kind=store", nil), "cases")); n != 68 {
 		t.Fatalf("a seed taken out stays out: %d", n)
 	}
 

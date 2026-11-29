@@ -460,11 +460,11 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 func (a *App) assistTryWorld(ctx context.Context, c *assistCase, in AssistTryIn) (*assistWorld, error) {
 	w := &assistWorld{c: c, cfg: a.assistCfg(), uiLang: in.Lang, detail: "try"}
 	var err error
-	if w.models, _, err = a.assistModelsNow(ctx, a.DB); err != nil {
+	if w.models, _, _, err = a.assistModelsFor(ctx, a.DB, c.BranchID); err != nil {
 		return nil, err
 	}
 	if c.Kind == "store" {
-		if w.settings, err = assistSettingsOf(ctx, a.DB, c.BranchID); err != nil {
+		if w.settings, err = a.assistSettings(ctx, a.DB, c.BranchID); err != nil {
 			return nil, err
 		}
 		if w.branch, err = a.BranchByID(ctx, c.BranchID); err != nil {
@@ -699,7 +699,7 @@ type AdminAssistCase struct {
 // assistSettingKeys are the platform settings the assistant's page edits.
 var assistSettingKeys = []string{"ASSISTANT_ON", "SUPPORT_ASSISTANT_ON", "ASSISTANT_MODEL", "ASSISTANT_DAILY_CASES",
 	"ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS", "ASSISTANT_LEARN_ON", "ASSISTANT_MEMORY_ON",
-	"SUPPORT_MEMORY_MAX_PEOPLE"}
+	"SUPPORT_MEMORY_MAX_PEOPLE", "ASSISTANT_PROMOTE_DEFAULT", "ASSISTANT_EVAL_WEEKLY"}
 
 // AdminAssistant is the settings tab of /admin/assistant.
 type AdminAssistant struct {
@@ -722,7 +722,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
 		Chat: a.IM != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true",
-			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500"}}
+			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500", "ASSISTANT_PROMOTE_DEFAULT": "true", "ASSISTANT_EVAL_WEEKLY": "true"}}
 	for _, k := range assistSettingKeys {
 		out.Settings[k] = saved[k].value
 	}
@@ -752,11 +752,14 @@ type AssistPlatformState struct {
 	DailyCase int  `json:"daily_cases"`
 	// Memory: the platform lets the assistant remember customers (§6).
 	Memory bool `json:"memory"`
+	// Promote: the platform's default for "主动提活动" (§10).
+	Promote bool `json:"promote"`
 }
 
 func (a *App) AssistPlatform() AssistPlatformState {
 	cfg := a.assistCfg()
-	return AssistPlatformState{On: cfg.On, Chat: a.IM != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn()}
+	return AssistPlatformState{On: cfg.On, Chat: a.IM != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn(),
+		Promote: a.promoteDefault()}
 }
 
 // AssistCaseCustomer is the customer of a store's inquiry, for the brand

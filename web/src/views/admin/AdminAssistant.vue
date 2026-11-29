@@ -15,15 +15,19 @@ import { tokens } from './aiUsage'
 import AssistModelsTab from './AssistModelsTab.vue'
 import AssistDebugTab from './AssistDebugTab.vue'
 import KBLimitsTab from './KBLimitsTab.vue'
+import AssistLearningTab from './AssistLearningTab.vue'
 import type { AssistModels } from './assistModels'
 import '../chat/chatpane.css'
 
 const route = useRoute(), router = useRouter()
-type Tab = 'settings' | 'faqs' | 'quality' | 'kb' | 'models' | 'debug'
-const TABS: Tab[] = ['settings', 'faqs', 'quality', 'kb', 'models', 'debug']
+type Tab = 'settings' | 'faqs' | 'quality' | 'learning' | 'kb' | 'models' | 'debug'
+const TABS: Tab[] = ['settings', 'faqs', 'quality', 'learning', 'kb', 'models', 'debug']
 const tab = ref<Tab>(route.query.case ? 'quality' : TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'settings')
-// a comparison opened from the token usage page: ?tab=debug&run=12
-const debugRunId = computed(() => Number(route.query.run) || 0)
+// a comparison opened from the token usage page (?tab=debug&run=12) or from an evaluation
+const debugRunId = ref(Number(route.query.run) || 0)
+function openDebug(id: number) { debugRunId.value = id; tab.value = 'debug' }
+// a store's learning (?tab=learning&branch=3) or its tidy-ups (?tab=kb&branch=3), from the usage page
+const branchQ = ref(Number(route.query.branch) || 0)
 // "use this set" on the debug page: filled into the models tab, saved there
 const preset = ref<{ models: AssistModels; label: string; n: number } | null>(null)
 function useSet(models: AssistModels, label: string) { preset.value = { models, label, n: (preset.value?.n ?? 0) + 1 }; tab.value = 'models' }
@@ -34,20 +38,19 @@ const error = ref(''), note = ref('')
 const view = ref<AdminAssistant | null>(null)
 const form = reactive<Record<string, string>>({})
 const KEYS = ['ASSISTANT_DAILY_CASES', 'ASSISTANT_DAILY_TOKENS', 'ASSISTANT_MONTHLY_TOKENS', 'ASSISTANT_MAX_TURNS', 'SUPPORT_MEMORY_MAX_PEOPLE']
-const on = reactive({ store: false, support: false, learn: true, memory: true })
+// learning, memory and the offers' default are switched on the learning tab
+const on = reactive({ store: false, support: false })
 function fill(v: AdminAssistant) {
   view.value = v
   for (const k of KEYS) form[k] = v.settings[k] ?? ''
   on.store = (v.settings.ASSISTANT_ON || v.defaults.ASSISTANT_ON) === 'true'
   on.support = (v.settings.SUPPORT_ASSISTANT_ON || v.defaults.SUPPORT_ASSISTANT_ON) === 'true'
-  on.learn = (v.settings.ASSISTANT_LEARN_ON || v.defaults.ASSISTANT_LEARN_ON || 'true') === 'true'
-  on.memory = (v.settings.ASSISTANT_MEMORY_ON || v.defaults.ASSISTANT_MEMORY_ON || 'true') === 'true'
 }
 async function loadSettings() { try { fill(await adminAssistant()) } catch (e) { error.value = (e as Error).message } }
 async function save() {
   error.value = ''; note.value = ''
   try {
-    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support), ASSISTANT_LEARN_ON: String(on.learn), ASSISTANT_MEMORY_ON: String(on.memory) }))
+    fill(await saveAdminAssistant({ ...form, ASSISTANT_ON: String(on.store), SUPPORT_ASSISTANT_ON: String(on.support) }))
     note.value = t('aa.saved')
   } catch (e) { error.value = (e as Error).message }
 }
@@ -119,6 +122,7 @@ onMounted(loadSettings)
         <button :class="{ on: tab === 'settings' }" data-testid="aa-tab-settings" @click="tab = 'settings'">{{ t('aa.tab.settings') }}</button>
         <button :class="{ on: tab === 'faqs' }" data-testid="aa-tab-faqs" @click="tab = 'faqs'">{{ t('aa.tab.faqs') }}</button>
         <button :class="{ on: tab === 'quality' }" data-testid="aa-tab-quality" @click="tab = 'quality'">{{ t('aa.tab.quality') }}</button>
+        <button :class="{ on: tab === 'learning' }" data-testid="aa-tab-learning" @click="tab = 'learning'">{{ t('aa.tab.learning') }}</button>
         <button :class="{ on: tab === 'kb' }" data-testid="aa-tab-kb" @click="tab = 'kb'">{{ t('kb.a.tab') }}</button>
         <button :class="{ on: tab === 'models' }" data-testid="aa-tab-models" @click="tab = 'models'">{{ t('aa.tab.models') }}</button>
         <button :class="{ on: tab === 'debug' }" data-testid="aa-tab-debug" @click="tab = 'debug'">{{ t('aa.tab.debug') }}</button>
@@ -135,10 +139,8 @@ onMounted(loadSettings)
           <input v-model="on.store" type="checkbox" class="as-switch" data-testid="aa-store-on" /></label>
         <label class="aa-row"><span><b>{{ t('aa.support_on') }}</b><small>{{ t('aa.support_on_hint') }}</small></span>
           <input v-model="on.support" type="checkbox" class="as-switch" data-testid="aa-support-on" /></label>
-        <label class="aa-row"><span><b>{{ t('kb.a.learn_on') }}</b><small>{{ t('kb.a.learn_on_hint') }}</small></span>
-          <input v-model="on.learn" type="checkbox" class="as-switch" data-testid="aa-learn-on" /></label>
-        <label class="aa-row"><span><b>{{ t('aa.memory_on') }}</b><small>{{ t('aa.memory_on_hint') }}</small></span>
-          <input v-model="on.memory" type="checkbox" class="as-switch" data-testid="aa-memory-on" /></label>
+        <div class="aa-row"><span><b>{{ t('aa.tab.learning') }}</b><small>{{ t('aa.learning_moved') }}</small></span>
+          <button type="button" class="btn small" style="justify-self:end" data-testid="aa-to-learning" @click="tab = 'learning'">{{ t('aa.tab.learning') }}</button></div>
         <label class="aa-row"><span><b>{{ t('aa.support_people') }}</b><small>{{ t('aa.support_people_hint', { v: view.defaults.SUPPORT_MEMORY_MAX_PEOPLE }) }}</small></span>
           <input v-model.trim="form.SUPPORT_MEMORY_MAX_PEOPLE" inputmode="numeric" :placeholder="view.defaults.SUPPORT_MEMORY_MAX_PEOPLE" data-testid="aa-support-people" /></label>
         <div class="aa-row"><span><b>{{ t('aa.model') }}</b><small>{{ t('aa.models_moved') }}</small></span>
@@ -151,12 +153,12 @@ onMounted(loadSettings)
           <input v-model.trim="form.ASSISTANT_MONTHLY_TOKENS" inputmode="numeric" :placeholder="view.defaults.ASSISTANT_MONTHLY_TOKENS" data-testid="aa-monthly-tokens" /></label>
         <label class="aa-row"><span><b>{{ t('aa.max_turns') }}</b><small>{{ t('aa.default', { v: view.defaults.ASSISTANT_MAX_TURNS }) }}</small></span>
           <input v-model.trim="form.ASSISTANT_MAX_TURNS" inputmode="numeric" :placeholder="view.defaults.ASSISTANT_MAX_TURNS" data-testid="aa-max-turns" /></label>
-        <div class="aa-row"><span><b>{{ t('aa.prompt') }}</b><small>{{ t('aa.prompt_hint') }}</small></span><b data-testid="aa-prompt">v{{ view.prompt_version }}</b></div>
         <div class="row"><button class="btn primary" data-testid="aa-save" @click="save">{{ t('save') }}</button></div>
       </div>
     </template>
 
-    <KBLimitsTab v-else-if="tab === 'kb'" />
+    <KBLimitsTab v-else-if="tab === 'kb'" :branch="branchQ" />
+    <AssistLearningTab v-else-if="tab === 'learning'" :branch="branchQ" @tab="v => tab = v" @debug="openDebug" />
     <AssistModelsTab v-else-if="tab === 'models'" :preset="preset" @debug="tab = 'debug'" />
     <AssistDebugTab v-else-if="tab === 'debug'" :run="debugRunId" @use="useSet" />
 
@@ -264,6 +266,8 @@ onMounted(loadSettings)
 
 <style>
 .adm-ast .aa-set { max-width: 860px; display: grid; gap: 0; }
+/* seven tabs: on a phone they scroll sideways instead of widening the page */
+.adm-ast > .row { min-width: 0; } .adm-ast .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .adm-ast .tabs button { flex: none; }
 .aa-row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .aa-row span { display: grid; gap: 2px; } .aa-row small { color: var(--muted); font-size: 12.5px; }
 .aa-row .as-switch { justify-self: end; }

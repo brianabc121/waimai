@@ -91,6 +91,10 @@ type Config struct {
 	// themselves (true/false, on when empty; §6); SupportMemoryMaxPeople: how
 	// many customers the platform's support remembers ("" is 500).
 	AssistantMemoryOn, SupportMemoryMaxPeople string
+	// AssistantPromoteDefault: "主动提活动" for stores that never changed it
+	// (true/false, on when empty); AssistantEvalWeekly: the worker runs the
+	// evaluation set once a week and alerts when it got worse (on when empty).
+	AssistantPromoteDefault, AssistantEvalWeekly string
 	// The debug page's caps in US dollars ("" is 20 a day, 10 a comparison
 	// before asking again; docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.6).
 	AssistantDebugDailyUSD, AssistantDebugRunUSD string
@@ -205,21 +209,23 @@ func Load() Config {
 		VAPIDSubject:      env("VAPID_SUBJECT", ""),
 		FCMServiceAccount: env("FCM_SERVICE_ACCOUNT", ""),
 
-		AssistantOn:            env("ASSISTANT_ON", ""),
-		TurnstileSiteKey:       env("TURNSTILE_SITE_KEY", ""),
-		TurnstileSecretKey:     env("TURNSTILE_SECRET_KEY", ""),
-		SupportAssistantOn:     env("SUPPORT_ASSISTANT_ON", ""),
-		AssistantModel:         env("ASSISTANT_MODEL", ""),
-		AssistantDailyCases:    env("ASSISTANT_DAILY_CASES", ""),
-		AssistantDailyTokens:   env("ASSISTANT_DAILY_TOKENS", ""),
-		AssistantMonthlyTokens: env("ASSISTANT_MONTHLY_TOKENS", ""),
-		AssistantMaxTurns:      env("ASSISTANT_MAX_TURNS", ""),
-		AssistantLearnOn:       env("ASSISTANT_LEARN_ON", ""),
-		AssistantMemoryOn:      env("ASSISTANT_MEMORY_ON", ""),
-		SupportMemoryMaxPeople: env("SUPPORT_MEMORY_MAX_PEOPLE", ""),
-		AssistantDebugDailyUSD: env("ASSISTANT_DEBUG_DAILY_USD", ""),
-		AssistantDebugRunUSD:   env("ASSISTANT_DEBUG_RUN_USD", ""),
-		AIModelPrices:          env("AI_MODEL_PRICES", ""),
+		AssistantOn:             env("ASSISTANT_ON", ""),
+		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),
+		TurnstileSecretKey:      env("TURNSTILE_SECRET_KEY", ""),
+		SupportAssistantOn:      env("SUPPORT_ASSISTANT_ON", ""),
+		AssistantModel:          env("ASSISTANT_MODEL", ""),
+		AssistantDailyCases:     env("ASSISTANT_DAILY_CASES", ""),
+		AssistantDailyTokens:    env("ASSISTANT_DAILY_TOKENS", ""),
+		AssistantMonthlyTokens:  env("ASSISTANT_MONTHLY_TOKENS", ""),
+		AssistantMaxTurns:       env("ASSISTANT_MAX_TURNS", ""),
+		AssistantLearnOn:        env("ASSISTANT_LEARN_ON", ""),
+		AssistantMemoryOn:       env("ASSISTANT_MEMORY_ON", ""),
+		SupportMemoryMaxPeople:  env("SUPPORT_MEMORY_MAX_PEOPLE", ""),
+		AssistantPromoteDefault: env("ASSISTANT_PROMOTE_DEFAULT", ""),
+		AssistantEvalWeekly:     env("ASSISTANT_EVAL_WEEKLY", ""),
+		AssistantDebugDailyUSD:  env("ASSISTANT_DEBUG_DAILY_USD", ""),
+		AssistantDebugRunUSD:    env("ASSISTANT_DEBUG_RUN_USD", ""),
+		AIModelPrices:           env("AI_MODEL_PRICES", ""),
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
