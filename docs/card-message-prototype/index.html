@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卡片消息 · 原型</title>
+<link rel="stylesheet" href="../message-assistant-prototype/proto.css">
+<link rel="stylesheet" href="card.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…13。店名、人名、商品、价格、地址都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  order: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9 8.5h6M9 12.5h6"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  pin: '<path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+  shop: '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9h16v2a3 3 0 0 1-5 0 3 3 0 0 1-6 0 3 3 0 0 1-5 0z"/><path d="M5 12v8h14v-8"/>',
+  gift: '<rect x="3" y="8" width="18" height="4"/><path d="M5 12v8h14v-8M12 8v12M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/>',
+  coin: '<circle cx="12" cy="12" r="8"/><path d="M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4M12 7.5v1.5M12 15v1.5"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  nav: '<path d="M3 11l18-8-8 18-2-8z"/>',
+  gps: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+  house: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+}
+const phones = (list, cls = '') => `<div class="phones ${cls}">${list.map(([body, cap, pcls]) => `<div><div class="phone ${pcls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const bar = (ttl, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${ttl}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const callIc = `<span class="ic">${ic(I.phone, 18)}</span><span class="ic">${ic(I.more, 18)}</span>`
+const sys = (t) => `<div class="sys">${t}</div>`
+const day = (t) => `<div class="day">${t}</div>`
+const composer = (ph = '输入消息…', plusOn = false) => `<div class="composer"><span class="cb">${ic(I.img, 18)}</span><span class="input">${ph}</span><span class="cb" ${plusOn ? 'style="border-color:var(--red);color:var(--red);transform:rotate(45deg)"' : ''}>${ic(I.plus, 18)}</span></div>`
+const me = (html, cls = '') => `<div class="msg me"><div class="bub ${cls}">${html}</div></div>`
+const meRaw = (html) => `<div class="msg me col">${html}</div>`
+const st = (html, who = '一品湘', extra = '') => `<div class="msg col"><div class="row" style="gap:8px;align-items:flex-end"><span class="ava sm">湘</span><div>${who ? `<div class="who2">${who}</div>` : ''}${html}</div></div>${extra}</div>`
+const stRaw = (html, who = '一品湘') => `<div class="msg" style="max-width:96%"><span class="ava sm">湘</span><div>${who ? `<div class="who2">${who}</div>` : ''}${html}</div></div>`
+const bub = (t) => `<div class="bub">${t}</div>`
+
+// ---- 卡片 ----
+const itemCard = (name, price, o = {}) => `<div class="cm ${o.off ? 'off' : ''} ${o.sm ? 'sm' : ''}"><div class="img ${o.img || ''}">${o.tag ? `<span class="ptag">${o.tag}</span>` : ''}${o.gone ? `<span class="gone">${o.gone}</span>` : ''}</div>
+  <div class="pb"><b>${name}</b><div class="pr"><span class="price">${price}</span>${o.avail === false ? '' : `<span class="tag ${o.availCls || 'ok'}">${o.avail || '今天有货'}</span>`}</div>${o.was ? `<span class="was">${o.was}</span>` : ''}<div class="go">${o.btn || '去看看'}</div></div></div>`
+const miniItem = (name, price, o = {}) => `<div class="cm ${o.off ? 'off' : ''}"><div class="img ${o.img || ''}">${o.tag ? `<span class="ptag">${o.tag}</span>` : ''}</div><div class="pb"><b>${name}</b><div class="pr"><span class="price">${price}</span></div><div class="go">去看看</div></div></div>`
+const row = (items, n) => `<div><div class="cmrow ${items.length > 2 ? 'many' : ''}">${items.join('')}</div>${n ? `<div class="cmcount">${n}</div>` : ''}</div>`
+const promoCard = (k, text, sub, o = {}) => `<div class="cmp ${o.off ? 'off' : ''}"><div class="ph"><span class="k">${k}</span>${text}</div><span class="muted">${sub}</span>${o.note ? `<span style="color:var(--bad);font-weight:600">${o.note}</span>` : ''}<div class="go ${o.off ? 'gray' : ''}">${o.btn || '去点单'}</div></div>`
+const coupon = (v, sub, title, desc, o = {}) => `<div class="cmc ${o.off ? 'off' : ''}">${o.stamp ? `<span class="stamp">${o.stamp}</span>` : ''}<div class="v"><b>${v}</b><small>${sub}</small></div><div class="t"><b>${title}</b><span>${desc}</span><span class="bt ${o.bt || ''}">${o.btn || '领取'}</span></div></div>`
+const tierCard = (a, b, sub) => `<div class="cmt"><span class="tiny" style="color:#8a5a00;font-weight:700">充值送 · 一品湘</span><b>充 ${a} 送 <i>${b}</i></b><span class="muted">${sub}</span><div class="go">去充值</div></div>`
+const storeCard = (name, lg, sub, tags) => `<div class="cms"><div class="cv"><span class="lg">${lg}</span></div><div class="sb"><b>${name}</b><span class="muted">${sub}</span><span>${tags}</span><div class="go">进店看看</div></div></div>`
+const orderCard = (no, status, line) => `<div class="cmo"><div class="row between"><b>订单 #${no}</b><span class="tag warn">${status}</span></div><span class="muted">${line}</span><span style="color:var(--red);font-size:12px">查看订单 ›</span></div>`
+const PIN = (c = '#a02c20') => `<svg viewBox="0 0 26 34" width="26" height="34"><path d="M13 33s11-11.5 11-20A11 11 0 0 0 2 13c0 8.5 11 20 11 20z" fill="${c}" stroke="#fff" stroke-width="2"/><circle cx="13" cy="13" r="4.2" fill="#fff"/></svg>`
+const mapSvg = () => `<svg class="mapsvg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice"><rect width="400" height="400" fill="#efebe3"/>
+<rect x="232" y="16" width="150" height="104" rx="10" fill="#d3e6c7"/><rect x="20" y="276" width="110" height="70" rx="8" fill="#d3e6c7"/>
+<g fill="#e4dfd4"><rect x="72" y="18" width="98" height="58" rx="4"/><rect x="72" y="104" width="98" height="36" rx="4"/><rect x="196" y="164" width="92" height="74" rx="4"/><rect x="316" y="164" width="70" height="74" rx="4"/><rect x="196" y="264" width="92" height="56" rx="4"/><rect x="12" y="164" width="40" height="74" rx="4"/><rect x="72" y="164" width="98" height="74" rx="4"/></g>
+<path d="M-10 372 C 90 340, 170 392, 270 356 S 390 340, 420 326" stroke="#bcd7ee" stroke-width="22" fill="none"/>
+<g stroke="#fff" stroke-linecap="round" fill="none"><path d="M0 152 H400" stroke-width="15"/><path d="M184 0 V400" stroke-width="15"/><path d="M60 0 V400" stroke-width="8"/><path d="M302 0 V400" stroke-width="8"/><path d="M0 252 H400" stroke-width="8"/><path d="M0 92 H184" stroke-width="6"/></g>
+<g stroke="#f6d78f" stroke-linecap="round" fill="none"><path d="M0 152 H400" stroke-width="5"/><path d="M184 0 V400" stroke-width="5"/></g>
+<g font-size="9" fill="#9a8f80" font-family="sans-serif"><text x="8" y="146">Ayala Ave</text><text x="190" y="30" transform="rotate(90 190 30)">Salcedo St</text><text x="250" y="70">Washington Sycip Park</text><text x="8" y="247">Rada St</text></g></svg>`
+const locCard = (name, addr, note, tm, o = {}) => `<div class="cml"><div class="mp">${mapSvg()}<div class="mpin" style="left:50%;top:56%">${PIN(o.color)}</div></div><div class="lb"><b>${name}</b><span class="ad">${addr}</span>${note ? `<span class="nt">“${note}”</span>` : ''}<span class="tm"><span>${tm}</span><span>${o.acc || ''}</span></span></div></div>`
+const mk = '<div class="mkline">店铺优惠 · <u>不再接收</u></div>'
+
+// ---- 商家后台公用 ----
+const NAV = [['订单'], ['点单'], ['消息', 'g'], ['客户消息', 's', 3], ['骑手会话', 's'], ['平台消息', 's'], ['消息助手', 's'], ['客户管理'], ['桌台'], ['后厨'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['设置']]
+const side = (on, nav = NAV) => `<aside class="side"><div class="shop">一品湘 · Makati<small>店主 owner5</small></div>${nav.map(n => n[1] === 's'
+  ? `<div class="sub ${n[0] === on ? 'on' : ''}">${n[0]}${n[2] ? `<span class="cnt">${n[2]}</span>` : ''}</div>`
+  : `<div class="it ${n[0] === on ? 'on' : ''}">${n[0]}</div>`).join('')}</aside>`
+const convRow = (c) => `<div class="dconv ${c[5] ? 'on' : ''}"><span class="ava sm" style="width:36px;height:36px;background:#6a5443">${c[0][0]}</span><div class="grow"><div class="row between"><b>${c[0]}</b><span class="tiny muted num">${c[2]}</span></div><span class="last">${c[1]}</span>${c[4] ? `<span class="tag ${c[3]}" style="margin-top:4px">${c[4]}</span>` : ''}</div></div>`
+const clist = (rows, title = '客户消息') => `<div class="clist"><h1>${title}</h1><p>店里所有人共用一个收件箱。</p><div class="search">搜索顾客、手机尾号、订单号</div>
+  <div class="filters"><span class="chip on">全部</span><span class="chip">未读 3</span><span class="chip">待处理需求 0</span><span class="chip">进行中订单</span></div>${rows.map(convRow).join('')}</div>`
+const dmsg = (mine, who, html, cls = '') => `<div class="msg ${mine ? 'me' : ''} ${cls}"><div><div class="who">${who}</div>${html.startsWith('<div class="c') ? html : `<div class="bub">${html}</div>`}</div></div>`
+const dpick = (th, name, sub, price, on, o = {}) => `<div class="dpick ${o.off ? 'off' : ''}"><span class="th ${th}">${o.ic || ''}</span><div class="grow"><b style="font-weight:600">${name}</b><small>${sub}</small></div>${price ? `<span class="pp">${price}</span>` : ''}<span class="cbx ${on ? 'on' : ''}"></span></div>`
+const chead = (name, sub, right = '店里所有人共用一个收件箱') => `<div class="chead"><span class="ava" style="background:#6a5443">${name[0]}</span><div class="grow"><b style="font-size:17px">${name}</b> ${sub}</div><span class="tiny muted">${right}</span></div>`
+
+const S = {}
+
+// 01 顾客：各种卡片
+S[1] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 11:40')}
+    ${me('两个人吃，有什么推荐？')}
+    ${st(bub('推荐这三样，椰香鸡饭今天第二件半价 😊'), '一品湘 · 小林')}
+    ${stRaw(row([miniItem('椰香鸡饭', '₱180', { tag: '第二件半价' }), miniItem('剁椒鱼头', '₱420<small> 起</small>', { img: 'd' }), miniItem('柠檬茶', '₱80', { img: 'c' })], '3 件 · 左右滑动'), '')}
+    ${me('椰香鸡饭辣吗？')}
+    ${stRaw(itemCard('椰香鸡饭', '₱180', { tag: '第二件半价' }), '一品湘 · 小林')}
+  </div>${composer()}`, '<b>① 商品卡</b>：一件是大卡片，两到六件横着滑。价格、有没有货、活动标签都是打开时按后台现查的'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 11:52')}
+    ${me('现在有什么优惠吗？')}
+    ${st(bub('有的，这几个外卖都能用：'), '一品湘 · 小林')}
+    ${stRaw(promoCard('满减', '满 ₱300 减 ₱30', '外卖和自取 · 每天 11:00–14:00'), '')}
+    ${stRaw(coupon('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '领取后 7 天有效 · 剩 86 张'), '')}
+    ${stRaw(tierCard('₱500', '₱50', '赠送金只能在本店用 · 到店付款'), '')}
+  </div>${composer()}`, '<b>② 活动、领券、充值送</b>：领券卡在聊天里直接点“领取”，走店铺页同一个领券接口和限领；充值送跳到优惠活动页'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('12-01')}
+    ${stRaw(coupon('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '12-08 到期 · 在结算页自动可选', { stamp: '已领取', btn: '去使用', bt: 'ghost' }), '')}
+    ${stRaw(itemCard('椰香鸡饭', '₱200', { tag: '第二件半价', was: '发送时 ₱180，已更新', sm: 1 }), '')}
+    ${day('11-20')}
+    ${stRaw(itemCard('冬季限定 · 腊味煲仔饭', '₱260', { img: 'b', off: true, avail: '已下架', availCls: 'off', gone: '已下架', sm: 1 }), '')}
+    ${stRaw(promoCard('满减', '满 ₱500 减 ₱80', '外卖 · 11-01 至 11-15', { off: true, note: '活动已结束', btn: '看看现在的优惠' }), '')}
+  </div>${composer()}`, '<b>③ 卡片会变</b>：领过了、改价了、下架了、活动结束了，旧卡片都按此刻显示，不会拿着旧价格说事'],
+])
+
+// 02 顾客：选商品发给商家
+S[2] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:05')}
+    ${st(bub('您好，有什么可以帮您？'), '一品湘 · 小林')}
+  </div>${composer('输入消息…', true)}<div class="panel"><div><i>${ic(I.cam, 24)}</i>拍照</div><div><i>${ic(I.order, 24)}</i>订单</div><div><i style="border-color:var(--red);box-shadow:0 0 0 2px #f3d3cd">${ic(I.bag, 24)}</i><b style="color:var(--red)">商品</b></div><div><i>${ic(I.pin, 24)}</i>我的位置</div></div>`, '<b>① 聊天里点“＋”</b>：拍照、订单、商品、我的位置。图片按钮还在输入框左边'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat"></div>${composer()}<div class="shade2" style="position:absolute;inset:0;background:rgba(0,0,0,.3)"></div>
+   <div class="drawer"><div class="grab"></div><div class="dh"><b>选本店商品</b><span class="muted small">最多 6 件</span></div>
+    <div class="srch">${ic(I.search, 16)}搜索商品</div>
+    <div class="cats"><span class="on">推荐</span><span>招牌</span><span>饭类</span><span>小炒</span><span>饮品</span><span>甜品</span></div>
+    <div class="lst"><div class="sec">购物车里的</div>
+      <div class="pick"><span class="th"></span><div class="grow">椰香鸡饭<small>第二件半价</small></div><span class="pp">₱180</span><span class="cbx on"></span></div>
+      <div class="pick"><span class="th c"></span><div class="grow">柠檬茶<small>少冰</small></div><span class="pp">₱80</span><span class="cbx on"></span></div>
+      <div class="sec">最近看过的</div>
+      <div class="pick"><span class="th d"></span><div class="grow">剁椒鱼头<small>大份 / 小份</small></div><span class="pp">₱420 起</span><span class="cbx"></span></div>
+      <div class="pick"><span class="th e"></span><div class="grow">手撕包菜</div><span class="pp">₱160</span><span class="cbx"></span></div>
+      <div class="pick off"><span class="th b"></span><div class="grow">小炒黄牛肉<small style="color:var(--bad)">今天售完</small></div><span class="pp">₱320</span><span class="cbx"></span></div>
+    </div>
+    <div class="sendbar"><span class="cnt">已选 2</span><span class="note">这两个能一起送吗？</span><span class="sb">发送</span></div></div>`, '<b>② 选商品</b>：购物车里的、最近看过的放最上面（最近看过的只存在自己手机里）；售完的不能选；可以加一句话'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('今天 12:05')}
+    ${st(bub('您好，有什么可以帮您？'), '一品湘 · 小林')}
+    ${meRaw(row([miniItem('椰香鸡饭', '₱180', { tag: '第二件半价' }), miniItem('柠檬茶', '₱80', { img: 'c' })]))}
+    ${me('这两个能一起送吗？柠檬茶要少冰')}
+    ${st(bub('可以的，柠檬茶少冰没问题，下单时在口味里选“少冰”就行 👍'), '一品湘 · 小林')}
+  </div>${composer()}`, '<b>③ 发出后</b>：一组卡片，后面跟着那句话（是一条普通文字，翻译、助手都照常用）。店员看到的是同样的卡片'],
+])
+
+// 03 顾客：商品页联系商家、分享、站外预览
+const dishPage = () => `<div class="dtl" style="flex:1;display:flex;flex-direction:column;overflow:hidden"><div style="height:250px;background:linear-gradient(135deg,#e9c99a,#c58a4b);position:relative;flex:none">
+  <span style="position:absolute;left:12px;top:12px;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.35);color:#fff;display:grid;place-items:center;font-size:20px">‹</span>
+  <span style="position:absolute;right:12px;top:12px;width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.35);color:#fff;display:grid;place-items:center">${ic(I.share, 18)}</span></div>
+  <div style="padding:12px 14px;display:grid;gap:6px;background:var(--paper);flex:1"><b style="font-size:19px">椰香鸡饭</b><div class="row"><span style="color:var(--red);font-weight:800;font-size:19px">₱180</span><span class="tag warn">第二件半价</span><span class="tag ok">今天有货</span></div>
+  <span class="muted small">椰浆慢炖鸡腿肉，配泰国香米。不辣，想要辣可以在口味里选微辣。</span>
+  <div class="row" style="margin-top:6px"><span class="btn" style="flex:none;padding:0 12px">${ic(I.chat, 16)}联系商家</span><span class="btn pri">加入购物车</span></div></div></div>`
+S[3] = () => phones([
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat end">${day('11-28 18:02')}${me('满 ₱300 减 ₱30 还有吗')}${st(bub('有的，每天中午 11 点到 2 点。'), '一品湘 · 小林')}${day('今天 12:20')}${sys('你从“椰香鸡饭”进来的')}
+  </div><div class="pend"><span class="th"></span><div class="grow"><span class="muted tiny">你在看</span><br><b>椰香鸡饭</b> <span style="color:var(--red);font-weight:700">₱180</span></div><span class="sbtn">发送</span><span class="x">×</span></div>${composer('想问什么就直接打字…')}`, '<b>① 商品详情点“联系商家”</b>：进聊天页后这件商品停在输入框上方，顾客点“发送”才发，点 × 就收起'],
+  [`${dishPage()}<div class="shade2" style="position:absolute;inset:0;background:rgba(0,0,0,.35)"></div>
+   <div class="share"><h4>分享“椰香鸡饭”</h4>
+    <div class="prevcard"><span class="th"></span><div class="grow"><b>椰香鸡饭</b><br><span class="muted small">一品湘 · ₱180 · 第二件半价</span></div></div>
+    <span class="sec">发到聊天（站内）</span>
+    <div class="row4"><div><i style="background:var(--red)">湘</i>发给商家<br>一品湘</div><div><i style="background:#6a5443">${ic(I.chat, 22)}</i>发给<br>平台客服</div><div></div><div></div><div></div></div>
+    <span class="sec">其他 App（由手机决定）</span>
+    <div class="row4"><div><i style="background:#3d9b5b">微</i>微信</div><div><i style="background:#2e8b6f">W</i>WhatsApp</div><div><i style="background:#3aa14a">L</i>LINE</div><div><i style="background:#3b8ed0">T</i>Telegram</div><div><i style="background:#8a7b6c">${ic(I.link, 22)}</i>复制链接</div></div>
+    <div class="cancel">取消</div></div>`, '<b>② 商品页“分享”</b>：先站内（这家店、平台客服），再站外。站外调手机自带分享，出现哪些 App 由手机决定'],
+  [`<div class="bar"><span class="back">‹</span><div class="ttl">妈妈<small>其他聊天 App（示意）</small></div></div><div class="chat end">${day('今天 12:24')}
+    <div class="msg me"><div class="bub"><div class="og"><div class="oi"></div><div class="ot"><b>椰香鸡饭 · 一品湘</b><span>₱180 · 第二件半价 · 外卖 · 自取</span><small>order.hippo.example</small></div></div>晚上吃这个？<br><span style="color:#2f6fae;font-size:12.5px">https://order.hippo.example/s/yipinxiang?item=12</span></div></div>
+    <div class="msg"><div class="bub">好啊，点两份</div></div>
+  </div><div class="composer"><span class="input">消息</span></div>`, '<b>③ 站外链接带预览</b>：页面加了 Open Graph 标签，WhatsApp、LINE、Telegram、Facebook 会显示成卡片。微信要认证公众号，第一版显示普通链接', 'ext'],
+])
+
+// 04 商家后台：发卡片 · 商品
+const CONV4 = [['Mark T. · 尾号 7710', '椰香鸡饭辣不辣？有不辣的推荐吗', '12:31', '', '', 1], ['李太太 · 尾号 2290', '好的，谢谢', '12:10', 'ok', '已处理 · 小林'], ['王先生 · 尾号 1630', '[订单] #A1043', '11:47', 'doing', '处理中 · 小林'], ['陈小姐 · 尾号 4821', '满 ₱300 减 ₱30 还有吗', '昨天', '', ''], ['赵先生 · 尾号 5512', '好的谢谢', '昨天', '', '']]
+S[4] = () => `<div class="desk"><div class="win">${side('客户消息')}${clist(CONV4)}
+<div class="cpane">${chead('Mark T. · 尾号 7710', '<span class="tag">会员 100318 · 在本店下过 4 单</span>')}
+  <div class="chat end">${day('今天 12:29')}
+    ${dmsg(0, '顾客 · 12:29', 'Hi, do you deliver to Legazpi Village?')}
+    ${dmsg(1, '小林 · 12:30', '可以的，大概 30 分钟送到。')}
+    ${dmsg(0, '顾客 · 12:31', '椰香鸡饭辣不辣？有不辣的推荐吗，两个大人一个小孩')}
+  </div>
+  <div class="ms-quick" style="display:flex;gap:6px;padding:8px 16px;background:#fff;border-top:1px solid #e5e7eb;font-size:12.5px"><span class="chip">您好，已经收到…</span><span class="chip">正在制作中…</span><span class="chip">快捷回复 ⚙</span></div>
+  <div class="dcomp"><span class="cb2">${ic(I.img, 16)}</span><span class="cb2 on">${ic(I.plus, 16)}卡片</span><span class="in">输入消息，回车发送…</span><span class="dbtn pri">发送</span></div></div>
+<div class="info wide"><div class="ptabs"><span>顾客</span><span class="on">发卡片</span></div>
+  <div class="stabs"><span class="on">商品</span><span>优惠</span><span>店铺</span></div>
+  <div class="dsrch">搜索名字或编号，例如 A12</div>
+  <div class="hint ok">顾客 1 分钟前说过话，发什么卡片都不算店铺优惠。</div>
+  <div class="plist">
+    <div class="sec">顾客刚提到的</div>
+    ${dpick('', '椰香鸡饭 <span class="tiny muted">A12</span>', '第二件半价 · 今天有货', '₱180', 1)}
+    <div class="sec">最近发过的 <i>本店最近 7 天</i></div>
+    ${dpick('c', '柠檬茶 <span class="tiny muted">D03</span>', '今天有货', '₱80', 0)}
+    ${dpick('e', '手撕包菜 <span class="tiny muted">B07</span>', '今天有货', '₱160', 1)}
+    ${dpick('d', '剁椒鱼头 <span class="tiny muted">A01</span>', '大份 / 小份 · 辣', '₱420 起', 0)}
+    <div class="sec">全部商品 · 招牌 <i>12 件</i></div>
+    ${dpick('b', '小炒黄牛肉 <span class="tiny muted">A05</span>', '今天售完', '₱320', 0, { off: 1 })}
+    ${dpick('', '番茄牛腩饭 <span class="tiny muted">A08</span>', '今天有货', '₱220', 0)}
+    ${dpick('c', '芒果糯米饭 <span class="tiny muted">E02</span>', '今天有货', '₱150', 0)}
+    ${dpick('e', '清炒时蔬 <span class="tiny muted">B02</span>', '今天有货', '₱140', 0)}
+  </div>
+  <div class="dsend"><b class="small">已选 2 件</b><span class="note">这两样都不辣，适合小朋友</span><span class="dbtn pri">发送</span></div></div>
+</div></div>`
+
+// 05 商家后台：发卡片 · 优惠、粘贴链接、已点开
+S[5] = () => `<div class="desk"><div class="win">${side('客户消息')}${clist([['陈小姐 · 尾号 4821', '领到了，谢谢！今晚点', '12:42', '', '', 1], [...CONV4[0].slice(0, 5), 0], ...CONV4.slice(1, 3), CONV4[4]])}
+<div class="cpane">${chead('陈小姐 · 尾号 4821', '<span class="tag">会员 100245 · 在本店下过 9 单</span>')}
+  <div class="chat end">${day('11-28 18:02')}
+    ${dmsg(0, '顾客 · 18:02', '满 ₱300 减 ₱30 还有吗')}
+    ${dmsg(1, '小林 · 18:05', '有的，每天中午 11 点到 2 点。')}
+    ${day('今天 12:38')}
+    <div class="msg me"><div><div class="who">小林 · 12:38 · 店铺优惠</div>${coupon('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '领取后 7 天有效 · 剩 86 张', { btn: '顾客已领取', bt: 'gray' })}<div class="cstat">已点开 12:41 · <b>已领取 12:41</b></div></div></div>
+    ${dmsg(0, '顾客 · 12:42', '领到了，谢谢！今晚点')}
+  </div>
+  <div class="unf"><span class="th"></span><div class="grow">这是 <b>一品湘 · 剁椒鱼头</b> 的链接，发成卡片？</div><span class="dbtn pri">发卡片</span><span class="dbtn">按文字发</span></div>
+  <div class="dcomp"><span class="cb2">${ic(I.img, 16)}</span><span class="cb2">${ic(I.plus, 16)}卡片</span><span class="in" style="color:#1f2328">https://order.hippo.example/s/yipinxiang?item=31</span><span class="dbtn pri">发送</span></div></div>
+<div class="info wide"><div class="ptabs"><span>顾客</span><span class="on">发卡片</span></div>
+  <div class="stabs"><span>商品</span><span class="on">优惠</span><span>店铺</span></div>
+  <div class="hint ok">陈小姐 12:42 说过话：48 小时内在这个会话里发什么都不算店铺优惠。（12:38 那张券是她说话前发的，算过一次）</div>
+  <div class="plist">
+    <div class="sec">满减和商品活动</div>
+    ${dpick('ic', '满 ₱300 减 ₱30', '外卖和自取 · 每天 11:00–14:00 · 进行中', '', 0, { ic: '减' })}
+    ${dpick('ic', '椰香鸡饭 第二件半价', '外卖和自取 · 进行中', '', 0, { ic: '半' })}
+    ${dpick('ic', '午市堂食 9 折', '只限堂食，外卖顾客用不了', '', 0, { off: 1, ic: '折' })}
+    ${dpick('ic', '圣诞满 ₱600 减 ₱100', '还没开始（12-20 起）', '', 0, { off: 1, ic: '减' })}
+    <div class="sec">店铺领券</div>
+    ${dpick('ic', '满 ₱200 减 ₱20', '领取后 7 天有效 · 剩 86 张 · 陈小姐已领', '', 0, { ic: '券' })}
+    ${dpick('ic', '新客 ₱30 无门槛', '已领完（200 张）', '', 0, { off: 1, ic: '券' })}
+    <div class="sec">充值送</div>
+    ${dpick('ic', '充 ₱500 送 ₱50 · 充 ₱1000 送 ₱150', '周年庆充值送 · 进行中', '', 0, { ic: '充' })}
+  </div>
+  <div class="dsend"><span class="small muted grow">一次只发一种优惠；不能发的写着原因</span></div></div>
+</div></div>`
+
+// 06 商家后台：从营销页发给顾客（按条件挑）
+const BATCH_NAV = [['订单'], ['点单'], ['消息'], ['客户管理'], ['桌台'], ['后厨'], ['商品'], ['店铺装修'], ['市场营销', 'g'], ['营销活动', 's'], ['优惠活动', 's'], ['店铺领券', 's'], ['商品营销', 's'], ['发送记录', 's'], ['财务'], ['配送管理'], ['员工'], ['设置']]
+const whoRow = (on, name, sub, stt, skip) => `<div class="who-row ${skip ? 'skip2' : ''}"><span class="cbx sq ${on ? 'on' : ''}" style="width:18px;height:18px"></span><div>${name}<small>${sub}</small></div><span class="st">${stt}</span></div>`
+S[6] = () => `<div class="desk"><div class="win" style="position:relative">${side('店铺领券', BATCH_NAV)}
+<div class="main"><h1>店铺领券</h1><p>顾客在店铺页领的券。每行“发给顾客”可以把这张券的卡片发到聊天里。</p>
+  <div class="ox"><table class="tbl"><tr><th>券</th><th>状态</th><th class="r">已领 / 总量</th><th class="r">已用</th><th></th></tr>
+  <tr><td><b>满 ₱200 减 ₱20</b><br><span class="tiny muted">领取后 7 天有效 · 每人限领 1 张</span></td><td><span class="tag ok">进行中</span></td><td class="r">114 / 200</td><td class="r">63</td><td><span class="dbtn sm pri">发给顾客</span></td></tr>
+  <tr><td><b>新客 ₱30 无门槛</b></td><td><span class="tag off">已领完</span></td><td class="r">200 / 200</td><td class="r">151</td><td></td></tr></table></div></div>
+<div class="modalwrap"><div class="modal"><div class="mh"><b>发给顾客</b><span class="muted small">每人收到一条单独的消息，彼此看不到</span><span style="font-size:20px;color:#9aa1ab">×</span></div>
+ <div class="mb"><div class="ml"><span class="small muted">要发的卡片</span>
+   <div style="--bg:#fafafa;--line:#e5e7eb">${coupon('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '领取后 7 天有效 · 剩 86 张')}${mk}</div>
+   <span class="small muted">加一句话（选填，最多 200 字）</span><div class="field" style="min-height:60px;font-size:13px">老顾客专享，今晚点单可以用～</div>
+   <span class="small muted">顾客看到的样子</span><div class="tiny muted" style="line-height:1.6">卡片下面一行“店铺优惠 · 不再接收”。不推送通知、不发短信，只在顾客的消息页显示未读。</div></div>
+  <div class="mm"><div class="tabs" style="margin:0"><span>最近聊过</span><span>搜索</span><span class="on">按条件挑</span></div>
+   <div class="cond">
+    <div class="cr"><span class="k">最近在本店</span><div class="chips2"><span class="on">下过单</span><span>聊过天</span><span class="on">30 天</span><span>7 天</span><span>90 天</span></div></div>
+    <div class="cr"><span class="k">下单次数</span><div class="chips2"><span>不限</span><span class="on">至少 2 单</span><span>至少 5 单</span></div></div>
+    <div class="cr"><span class="k">品牌</span><div class="chips2"><span class="on">一品湘（外卖）</span><span>湘里湘气</span></div></div>
+    <div class="cr"><span class="k">其他</span><div class="chips2"><span>储值会员</span><span>有快过期的券</span></div></div>
+   </div>
+   <div class="tiny muted">最多只能挑 90 天内在本店下过单或聊过天、有登录账号的顾客。</div>
+   <div style="flex:1;overflow:hidden;border-top:1px solid #e5e7eb">
+    ${whoRow(1, '李太太 · 尾号 2290', '30 天 3 单 · 最近 11-28', '会发送')}
+    ${whoRow(1, 'Mark T. · 尾号 7710', '30 天 2 单 · 最近 11-30', '会发送')}
+    ${whoRow(1, '王先生 · 尾号 1630', '30 天 5 单 · 最近 11-29', '会发送')}
+    ${whoRow(0, '陈小姐 · 尾号 4821', '30 天 4 单', '7 天内收过本店优惠', 1)}
+    ${whoRow(0, '赵先生 · 尾号 5512', '30 天 2 单', '已退订本店优惠', 1)}
+    ${whoRow(0, '尾号 0938（代客下单）', '30 天 3 单', '没有登录账号，不能发消息', 1)}
+    ${whoRow(1, 'Anna R. · 尾号 3307', '30 天 2 单 · 最近 11-21', '会发送')}
+   </div></div>
+  <div class="mr"><span class="small muted">符合条件</span><span class="bigN">146 <span style="font-size:14px;font-weight:600;color:#6b7280">人</span></span>
+   <div class="ox" style="padding:10px 12px"><div class="row between"><b>会发给</b><b style="font-size:18px;color:#d9480f">120 人</b></div>
+    <div class="skip" style="margin-top:8px"><span>已退订本店优惠</span><span>9</span><span>7 天内收过本店优惠</span><span>11</span><span>被本店拉黑</span><span>2</span><span>没有登录账号</span><span>4</span></div></div>
+   <span class="small muted">今天的额度</span><div class="quota"><i style="width:23%"></i></div><span class="tiny muted">今天已发 46 人，还能发 154 人（每天 200 人）。超了的明天再发。</span>
+   <span class="small muted">发送时间</span><div class="tiny" style="line-height:1.6">现在 12:50，马上开始，一位一位发，大约 1 分钟发完。晚上 21:00 后到早上 9:00 不发。</div></div></div>
+ <div class="mf"><span class="small muted" style="margin-right:auto">发出后不能撤回。只有店主、经理能按条件挑人。</span><span class="dbtn">取消</span><span class="dbtn pri">确认发给 120 位顾客</span></div></div></div>
+</div></div>`
+
+// 07 商家后台：发送记录和结果
+S[7] = () => `<div class="desk"><div class="win">${side('发送记录', BATCH_NAV)}
+<div class="main"><h1>发送记录</h1><p>多选发送和按条件发送的记录。一对一在会话里发的不在这里。</p>
+ <div class="cols"><div class="colL" style="flex:none;width:420px">
+  <div class="ox"><table class="tbl"><tr><th>时间</th><th>卡片</th><th class="r">发给</th><th class="r">领取</th></tr>
+   <tr class="cur"><td>11-30 12:50<br><span class="tiny muted">owner5 · 按条件</span></td><td>满 ₱200 减 ₱20</td><td class="r">120</td><td class="r">31</td></tr>
+   <tr><td>11-27 16:10<br><span class="tiny muted">小林 · 多选 5 人</span></td><td>椰香鸡饭 等 2 件</td><td class="r">5</td><td class="r">—</td></tr>
+   <tr><td>11-22 10:30<br><span class="tiny muted">owner5 · 按条件</span></td><td>充 ₱500 送 ₱50</td><td class="r">88</td><td class="r">—</td></tr>
+   <tr><td>11-15 11:00<br><span class="tiny muted">经理 阿May · 按条件</span></td><td>满 ₱300 减 ₱30</td><td class="r">150</td><td class="r">—</td></tr></table></div>
+  <div class="ox"><h4>跳过的 26 人<span class="muted">不补发</span></h4><div class="skip"><span>已退订本店优惠</span><span>9</span><span>7 天内收过本店优惠</span><span>11</span><span>被本店拉黑</span><span>2</span><span>没有登录账号（只能打电话）</span><span>4</span></div></div>
+  <div class="ox"><h4>这次的条件</h4><div class="kv"><span class="k">挑人</span><span>30 天内下过单、至少 2 单、品牌 一品湘（外卖）</span><span class="k">那句话</span><span>老顾客专享，今晚点单可以用～</span><span class="k">发送</span><span>12:50 开始，12:51 发完</span></div></div>
+ </div>
+ <div class="colL">
+  <div class="kpis" style="grid-template-columns:repeat(6,1fr)"><div class="kpi"><span>发出</span><b>120</b><small>跳过 26</small></div><div class="kpi"><span>点开</span><b>58</b><small>48%</small></div><div class="kpi"><span>领券</span><b>31</b><small>26%</small></div><div class="kpi"><span>24 小时内下单</span><b>12</b><small>₱4,860</small></div><div class="kpi"><span>退订</span><b>2</b><small>1.7%</small></div><div class="kpi"><span>举报</span><b>0</b><small>—</small></div></div>
+  <div class="tiny muted">“24 小时内下单”：点开卡片后 24 小时内在本店下的第一单，不一定是因为这张卡片。金额是订单上已有的，不重算，不进对账和账单。</div>
+  <div class="ox"><h4>每位顾客<span class="muted">点开、领取的时间</span><span style="margin-left:auto" class="ktabs2 chips2"><span class="on">全部 146</span><span>已领取 31</span><span>跳过 26</span></span></h4>
+   <table class="tbl"><tr><th>顾客</th><th>状态</th><th>点开</th><th>领取</th><th>下单</th></tr>
+    <tr><td>李太太 · 尾号 2290</td><td><span class="tag ok">已发</span></td><td>12:52</td><td>12:52</td><td>#A1088 · 18:40</td></tr>
+    <tr><td>Mark T. · 尾号 7710</td><td><span class="tag ok">已发</span></td><td>13:05</td><td>—</td><td>—</td></tr>
+    <tr><td>王先生 · 尾号 1630</td><td><span class="tag ok">已发</span></td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>Anna R. · 尾号 3307</td><td><span class="tag ok">已发</span></td><td>12:55</td><td>12:56</td><td>—</td></tr>
+    <tr><td>陈小姐 · 尾号 4821</td><td><span class="tag off">跳过</span></td><td colspan="3" class="muted">7 天内收过本店优惠（11-30 12:38 小林在会话里发过）</td></tr>
+    <tr><td>赵先生 · 尾号 5512</td><td><span class="tag off">跳过</span></td><td colspan="3" class="muted">已退订本店优惠（11-12）</td></tr>
+    <tr><td>Ken L. · 尾号 6641</td><td><span class="tag bad">退订</span></td><td>12:58</td><td>—</td><td>—</td></tr></table></div>
+  <div class="warnbar" style="margin:0">本店 7 天内“退订 + 举报”2 人，占发送人数 0.8%。超过 5%（并且至少 5 人）会自动暂停按条件发送 7 天。</div>
+ </div></div></div></div></div>`
+
+// 08 商家手机
+const mphBar = (t, sub) => `<div class="bar"><span class="back">‹</span><div class="ttl">${t}${sub ? `<small>${sub}</small>` : ''}</div><span class="ic" style="background:#f1f3f5">${ic(I.more, 18)}</span></div>`
+S[8] = () => phones([
+  [`${mphBar('Mark T. · 尾号 7710', '会员 100318 · 4 单')}<div class="chat end">${day('今天 12:31')}
+    <div class="msg"><div><div class="who">顾客 · 12:31</div><div class="bub">椰香鸡饭辣不辣？有不辣的推荐吗</div></div></div></div>
+   <div class="composer"><span class="cb">${ic(I.img, 18)}</span><span class="input">输入消息…</span><span class="cb" style="border-color:#d9480f;color:#d9480f;transform:rotate(45deg)">${ic(I.plus, 18)}</span></div>
+   <div class="panel" style="--red:#d9480f"><div><i>${ic(I.cam, 24)}</i>拍照</div><div><i>${ic(I.order, 24)}</i>订单</div><div><i style="border-color:#d9480f">${ic(I.bag, 24)}</i><b style="color:#d9480f">商品</b></div><div><i>${ic(I.tag, 24)}</i>优惠</div><div><i>${ic(I.shop, 24)}</i>店铺</div><div><i>${ic(I.chat, 24)}</i>快捷回复</div></div>`, '<b>① 店员手机：“＋”面板</b>：订单、商品、优惠、店铺、快捷回复', 'mph'],
+  [`${mphBar('Mark T. · 尾号 7710', '会员 100318 · 4 单')}<div class="chat"></div><div class="shade2" style="position:absolute;inset:0;background:rgba(0,0,0,.3)"></div>
+   <div class="drawer" style="background:#fff;top:96px;--red:#d9480f;--line:#e5e7eb"><div class="grab"></div><div class="dh"><b>发卡片</b></div>
+    <div class="stabs" style="padding-top:0"><span class="on">商品</span><span>优惠</span><span>店铺</span></div>
+    <div class="srch" style="background:#f1f3f5;border:0">${ic(I.search, 16)}名字或编号</div>
+    <div class="lst"><div class="sec">顾客刚提到的</div>
+     <div class="pick"><span class="th"></span><div class="grow">椰香鸡饭 <span class="tiny muted">A12</span><small>第二件半价 · 今天有货</small></div><span class="pp">₱180</span><span class="cbx on"></span></div>
+     <div class="sec">最近发过的</div>
+     <div class="pick"><span class="th e"></span><div class="grow">手撕包菜 <span class="tiny muted">B07</span><small>今天有货</small></div><span class="pp">₱160</span><span class="cbx on"></span></div>
+     <div class="pick"><span class="th c"></span><div class="grow">柠檬茶 <span class="tiny muted">D03</span></div><span class="pp">₱80</span><span class="cbx"></span></div>
+     <div class="pick"><span class="th d"></span><div class="grow">剁椒鱼头 <span class="tiny muted">A01</span><small>大份 / 小份</small></div><span class="pp">₱420 起</span><span class="cbx"></span></div>
+     <div class="pick off"><span class="th b"></span><div class="grow">小炒黄牛肉<small style="color:var(--bad)">今天售完</small></div><span class="pp">₱320</span><span class="cbx"></span></div></div>
+    <div class="sendbar"><span class="cnt">已选 2</span><span class="note">这两样都不辣</span><span class="sb">发送</span></div></div>`, '<b>② 卡片抽屉</b>：顾客刚提到的放最上面（代码从顾客最近 3 条消息里认商品名，不调模型）', 'mph'],
+  [`${mphBar('发给顾客', '椰香鸡饭')}<div style="padding:10px 12px;background:#fff;border-bottom:1px solid #e5e7eb;display:flex;gap:10px;align-items:center"><span class="th" style="width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#e9c99a,#c58a4b)"></span><div class="grow"><b>椰香鸡饭</b><br><span class="tiny muted">₱180 · 第二件半价</span></div><span class="tiny muted">加一句话 ›</span></div>
+   <div class="tabs" style="background:#fff;margin:0;padding:0 8px"><span class="on">最近聊过</span><span>搜索</span><span>按条件挑</span></div>
+   <div style="flex:1;overflow:hidden;background:#fff;padding:0 12px">
+    ${whoRow(1, 'Mark T. · 尾号 7710 <span class="tag ok" style="font-size:10.5px">刚说过话</span>', '12:31 · 椰香鸡饭辣不辣？', '')}
+    ${whoRow(1, '李太太 · 尾号 2290 <span class="tag ok" style="font-size:10.5px">刚说过话</span>', '12:10 · 好的，谢谢', '')}
+    ${whoRow(1, '王先生 · 尾号 1630', '昨天 · 算一次店铺优惠', '')}
+    ${whoRow(0, '陈小姐 · 尾号 4821', '7 天内收过本店优惠，会跳过', '', 1)}
+    ${whoRow(1, 'Anna R. · 尾号 3307', '11-26 · 算一次店铺优惠', '')}
+    ${whoRow(0, '赵先生 · 尾号 5512', '11-25 · 好的谢谢', '')}
+   </div>
+   <div class="sendbar" style="--red:#d9480f;--line:#e5e7eb"><span class="cnt" style="font-weight:400;font-size:12.5px;white-space:normal" class="grow">分别发给 4 位顾客<br><span class="tiny muted">每人一条单独消息，最多 20 位</span></span><span class="grow"></span><span class="sb">发送</span></div>`, '<b>③ 从商品管理“发给顾客”</b>：最近聊过的排前面，48 小时内说过话的标“刚说过话”，其余算一次店铺优惠', 'mph'],
+])
+
+// 09 顾客：收到店铺优惠
+const tabbar = (on) => `<div class="tabbar">${['首页', '订单', '消息', '我的'].map(x => `<span class="${x === on ? 'on' : ''}">${x}</span>`).join('')}</div>`
+S[9] = () => phones([
+  [`${bar('消息', '')}<div class="tabs" style="background:var(--paper);margin:0;padding:0 10px"><span class="on" style="color:var(--red);box-shadow:inset 0 -2px 0 var(--red)">聊天</span><span>通知</span></div>
+   <div style="flex:1;overflow:hidden">
+    <div class="conv"><span class="ava">湘</span><div class="grow"><div class="row between"><b>一品湘 <span class="tag warn" style="font-size:10.5px">店铺优惠</span></b><span class="tiny muted">12:51</span></div><span class="last">[券] 满 ₱200 减 ₱20 · 老顾客专享，今晚…</span></div><span class="dot">2</span></div>
+    <div class="conv"><span class="ava" style="background:#6a5443">客</span><div class="grow"><div class="row between"><b>平台客服</b><span class="tiny muted">11-28</span></div><span class="last">问题已经处理好了，有需要随时找我们</span></div></div>
+    <div class="conv"><span class="ava" style="background:#b98a2f">金</span><div class="grow"><div class="row between"><b>金龙茶餐厅</b><span class="tiny muted">11-26</span></div><span class="last">你：好的谢谢</span></div></div>
+    <div class="conv"><span class="ava" style="background:#7a1f16">骑</span><div class="grow"><div class="row between"><b>骑手 阿俊 · 订单 #A1043</b><span class="tiny muted">11-25</span></div><span class="last">会话已关闭</span></div></div>
+   </div>`, '<b>① 消息列表</b>：店铺主动发的优惠标“店铺优惠”，一眼看出不是店员找你办事。不推送、不发短信'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', callIc)}<div class="chat">${day('今天 12:51')}
+    ${st(coupon('₱20', '满 ₱200 可用', '店铺券 · 一品湘', '领取后 7 天有效 · 剩 86 张') + mk, '一品湘')}
+    ${st(bub('老顾客专享，今晚点单可以用～'), '')}
+  </div>${composer()}<div class="shade2" style="position:absolute;inset:0;background:rgba(0,0,0,.35)"></div>
+  <div class="sheet"><h3>不再接收一品湘的优惠？</h3><p>以后一品湘不会再主动发优惠给你。店员回复你、订单相关的消息照常收到。</p><p class="tiny muted">可以在“我的 → 消息设置”里恢复。</p><div class="acts"><span class="btn gray">取消</span><span class="btn pri">不再接收</span></div></div>`, '<b>② 每条店铺优惠下面都能“不再接收”</b>：退订只针对这家店（品牌），确认一下就好'],
+  [`${bar('消息设置', '')}<div class="scroll">
+    <div class="card" style="display:grid;gap:10px"><div class="row between"><div><b>接收店铺优惠</b><br><span class="tiny muted">下过单或聊过天的店铺偶尔发来的优惠</span></div><span class="tg" style="background:var(--red)"></span></div>
+    <div class="row between"><div><b>订单和店员回复</b><br><span class="tiny muted">一直接收</span></div><span class="tg" style="background:#cfc4b6"></span></div></div>
+    <div class="card" style="display:grid;gap:8px"><b>已不再接收的店铺</b>
+     <div class="row between"><span>金龙茶餐厅</span><span class="sbtn">恢复</span></div>
+     <div class="row between"><span>Burger Bros</span><span class="sbtn">恢复</span></div></div>
+    <div class="card tiny muted" style="line-height:1.7">店铺优惠的规矩：<br>· 只有 90 天内你下过单或聊过天的店能发<br>· 每家店 7 天最多 1 条，所有店加起来每天最多 3 条<br>· 不推送通知、不发短信<br>· 晚上 9 点到早上 9 点不发</div>
+  </div>`, '<b>③ “我的 → 消息设置”</b>：店铺优惠总开关、已退订的店铺（可以恢复），把规矩写给顾客看'],
+])
+
+// 10 平台后台：平台客服发卡片 + 营销发送监控
+const ANAV = ['总览', '商家', '订单', '顾客', '平台客服', '所有会话', '营销发送', '平台券', '消息助手', '密钥设置']
+const aside = (on) => `<aside class="side adm"><div class="shop">河马点餐 · 平台<small>管理员 admin</small></div>${ANAV.map(x => `<div class="it ${x === on ? 'on' : ''}">${x}${x === '平台客服' ? '<span class="cnt">1</span>' : ''}</div>`).join('')}</aside>`
+S[10] = () => `<div class="desk" style="display:grid;gap:24px"><div class="win">${aside('平台客服')}
+<div class="clist"><h1>平台客服</h1><p>所有管理员共用一个收件箱。</p><div class="search">搜索顾客、商家、手机号</div>
+ ${convRow(['顾客 Mark T. · 尾号 7710', '附近有能送到 BGC 的湘菜吗？', '13:02', '', '', 1])}${convRow(['商家 金龙茶餐厅', '新店怎么设置领券？', '12:40', '', ''])}${convRow(['顾客 李太太 · 尾号 2290', '谢谢处理', '昨天', '', ''])}</div>
+<div class="cpane">${chead('顾客 Mark T. · 尾号 7710', '<span class="tag">菲律宾 · 马卡蒂</span>', '平台客服')}
+ <div class="chat end">${day('今天 13:02')}
+  ${dmsg(0, '顾客 · 13:02', '附近有能送到 BGC 的湘菜吗？上次那家今天休息')}
+  ${dmsg(1, 'admin · 13:04', '有的，这家能送到 BGC，今天营业：')}
+  <div class="msg me"><div><div class="who">admin · 13:04</div><div style="--bg:#f6f6f4">${storeCard('湘里湘气 · BGC', '湘', '营业中 · 10:30–22:00 · 评分 4.8', '外卖 · 自取 · 送到你那里约 35 分钟')}</div></div></div>
+  ${dmsg(1, 'admin · 13:05', '今天给你一张平台券，表示歉意 🙏')}
+  <div class="msg me"><div><div class="who">admin · 13:05 · 平台券（手工发）</div>${coupon('₱50', '无门槛', '平台券 · 菲律宾通用', '已放入你的账户 · 12-07 到期', { btn: '去看看', bt: 'ghost' })}</div></div>
+ </div><div class="dcomp"><span class="cb2">${ic(I.img, 16)}</span><span class="cb2 on">${ic(I.plus, 16)}卡片</span><span class="in">输入消息…</span><span class="dbtn pri">发送</span></div></div>
+<div class="info wide"><div class="ptabs"><span>对方</span><span class="on">发卡片</span></div>
+ <div class="stabs"><span>店铺</span><span>商品</span><span>优惠</span><span class="on">平台券</span></div>
+ <div class="hint">平台券卡 = 对这位顾客走现有的“手工发”：扣同一份预算、每人一张。</div>
+ <div class="plist"><div class="sec">手工发的平台券批次</div>
+  ${dpick('ic', '客诉补偿 ₱50 无门槛', '菲律宾 · 预算剩 ₱38,500 · 这位顾客没领过', '', 1, { ic: '券' })}
+  ${dpick('ic', '12 月回馈 ₱30', '菲律宾 · 还没开始（12-01 起）', '', 0, { off: 1, ic: '券' })}
+  ${dpick('ic', '新加坡开站 S$5', '新加坡 · 这位顾客在菲律宾，不能用', '', 0, { off: 1, ic: '券' })}
+ </div><div class="dsend"><span class="note">今天给你一张平台券，表示歉意</span><span class="dbtn pri">发送</span></div></div>
+</div>
+<div class="win" style="height:auto;min-height:0">${aside('营销发送')}
+<div class="main"><h1>营销发送</h1><p>商家按条件发给顾客的店铺优惠。一对一在会话里回复的不算在这里。</p>
+ <div class="cols"><div class="colL">
+  <div class="kpis"><div class="kpi"><span>今天发出</span><b>2,340</b><small>36 家店</small></div><div class="kpi"><span>跳过</span><b>612</b><small>退订 / 次数 / 拉黑</small></div><div class="kpi"><span>点开率</span><b>44%</b><small>近 7 天</small></div><div class="kpi"><span>退订率</span><b>0.8%</b><small>近 7 天</small></div><div class="kpi"><span>举报率</span><b>0.1%</b><small>近 7 天</small></div><div class="kpi"><span>暂停中</span><b style="color:#b42318">1</b><small>自动 1 · 手动 0</small></div></div>
+  <div class="ox"><h4>各店近 7 天<span class="muted">按退订 + 举报率排</span></h4><table class="tbl"><tr><th>门店</th><th class="r">发出</th><th class="r">点开</th><th class="r">退订</th><th class="r">举报</th><th class="r">退订 + 举报</th><th>状态</th><th></th></tr>
+   <tr><td>Burger Bros · Ortigas</td><td class="r">400</td><td class="r">96</td><td class="r">19</td><td class="r">6</td><td class="r" style="color:#b42318;font-weight:700">6.2%</td><td><span class="tag bad">自动暂停到 12-06</span></td><td><span class="lk">看内容</span> · <span class="lk">解除</span></td></tr>
+   <tr><td>金龙茶餐厅 · Makati</td><td class="r">180</td><td class="r">70</td><td class="r">4</td><td class="r">0</td><td class="r">2.2%</td><td><span class="tag ok">正常</span></td><td><span class="lk">看内容</span> · <span class="lk">暂停</span></td></tr>
+   <tr><td>一品湘 · Makati</td><td class="r">243</td><td class="r">117</td><td class="r">2</td><td class="r">0</td><td class="r">0.8%</td><td><span class="tag ok">正常</span></td><td><span class="lk">看内容</span> · <span class="lk">暂停</span></td></tr>
+   <tr><td>奶茶研究所 · BGC（新店期）</td><td class="r">50</td><td class="r">31</td><td class="r">0</td><td class="r">0</td><td class="r">0%</td><td><span class="tag ok">正常 · 每天 50 人</span></td><td><span class="lk">看内容</span> · <span class="lk">调额度</span></td></tr></table></div>
+ </div><div class="colR">
+  <div class="ox"><h4>平台规则<span class="muted">所有店默认</span></h4>
+   <div class="rule"><span>服务窗口<small>顾客说过话后多久内发卡片不算营销</small></span><span class="val">48 小时</span></div>
+   <div class="rule"><span>每位顾客每家店<small>窗口外一对一 + 按条件发送合起来</small></span><span class="val">7 天 1 条</span></div>
+   <div class="rule"><span>每位顾客全平台</span><span class="val">每天 3 条</span></div>
+   <div class="rule"><span>每家店每天按条件发送</span><span class="val">200 人</span></div>
+   <div class="rule"><span>新店期每天</span><span class="val">50 人</span></div>
+   <div class="rule"><span>能发给谁<small>在本店下过单或聊过天</small></span><span class="val">90 天内</span></div>
+   <div class="rule"><span>自动暂停<small>7 天退订 + 举报占发送人数，且至少 5 人</small></span><span class="val">超过 5% 停 7 天</span></div>
+   <div class="rule"><span>不发的时段（店铺时区）</span><span class="val">21:00–9:00</span></div></div>
+ </div></div></div></div></div>`
+
+// 11 骑手：发位置
+const wbar = (t, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${t}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const rcomp = (hl) => `<div class="composer"><div class="tools"><span class="cb">${ic(I.img, 18)}</span><span class="cb">${ic(I.video, 18)}</span><span class="cb ${hl ? 'hl' : ''}">${ic(I.pin, 18)}</span></div><span class="input">输入消息…</span><span class="cb">${ic(I.mic, 18)}</span></div>`
+S[11] = () => phones([
+  [`${wbar('顾客 · 订单 #A1043', '派送中 · Salcedo St 118, 7 楼', `<span class="ic">${ic(I.phone, 18)}</span>`)}<div class="chat end">${day('今天 13:38')}
+    ${sys('骑手 阿俊 已取餐，正在派送')}
+    <div class="msg"><div><div class="who">顾客 · 13:39</div><div class="bub">你好，到了吗？我们公司前台在 7 楼<span class="tr">Hi, are you here? Our reception is on 7F</span></div></div></div>
+    <div class="msg me"><div><div class="who">我 · 13:41</div><div class="bub">I'm at the building but security won't let me in<span class="tr">我到楼下了，但保安不让我进</span></div></div></div>
+    <div class="msg"><div><div class="who">顾客 · 13:41</div><div class="bub">你在哪个门？</div></div></div>
+  </div><div class="quick"><span class="chip">我到了</span><span class="chip">我在门口</span><span class="chip">请下来取</span><span class="chip">发我的位置</span></div>${rcomp(true)}`, '<b>① 骑手聊天加“位置”按钮</b>：和图片、视频、语音并排；常用句里也有“发我的位置”', 'work'],
+  [`${wbar('发送位置', '')}<div class="locpick"><div class="mapbox">${mapSvg()}
+     <div class="macc" style="left:52%;top:46%;width:46px;height:46px"></div><div class="mdot" style="left:52%;top:46%"></div>
+     <div class="mpin" style="left:58%;top:52%">${PIN('#0f5132')}</div>
+     <div class="mbub" style="left:58%;top:40%">拖动地图选准位置<small>钉子下面就是要发的位置</small></div>
+     <div class="mfab" style="right:12px;bottom:12px;color:#0f5132">${ic(I.gps, 20)}</div>
+     <div class="mtop" style="top:10px"><div class="ttl2" style="flex:1;color:#9aa1ab;font-weight:400">${ic(I.search, 15)} 搜索地点</div></div></div>
+    <div class="nearby">
+     <div class="nb"><span class="ri">${ic(I.gps, 16)}</span><div class="grow"><b>我的位置</b><small>Salcedo St 112 附近 · 精度 ±12 米</small></div></div>
+     <div class="nb on"><span class="ri">${ic(I.pin, 16)}</span><div class="grow"><b>Salcedo Tower 东门</b><small>Salcedo St 118 · 距你 30 米</small></div><span style="color:#0f5132;font-weight:800">✓</span></div>
+     <div class="nb"><span class="ri">${ic(I.pin, 16)}</span><div class="grow"><b>Salcedo Tower 地下停车场入口</b><small>Tordesillas St · 距你 60 米</small></div></div>
+     <div class="nb"><span class="ri">${ic(I.pin, 16)}</span><div class="grow"><b>Legazpi 周日市集</b><small>Rada St · 距你 140 米</small></div></div>
+    </div>
+    <div class="sendbar" style="--red:#0f5132;--line:#dfe5e1"><span class="note" style="color:#1f2328">我在东门保安亭</span><span class="sb">发送</span></div></div>`, '<b>② 发位置</b>：默认手机当前位置，可以拖地图或选附近地点，能加一句说明。服务器只收这单收货地址 20 公里内的位置', 'work'],
+  [`${wbar('顾客 · 订单 #A1043', '派送中 · Salcedo St 118, 7 楼', `<span class="ic">${ic(I.phone, 18)}</span>`)}<div class="chat end">${day('今天 13:41')}
+    <div class="msg"><div><div class="who">顾客 · 13:41</div><div class="bub">你在哪个门？</div></div></div>
+    <div class="msg me"><div><div class="who">我 · 13:42</div>${locCard('Salcedo Tower 东门', 'Salcedo St 118, Legazpi Village, Makati', '我在东门保安亭', '13:42 的位置', { color: '#0f5132' })}</div></div>
+    <div class="msg"><div><div class="who">顾客 · 13:43</div><div class="bub">好的，我下来，2 分钟</div></div></div>
+  </div>${rcomp(false)}`, '<b>③ 聊天里的定位卡</b>：地图缩略图、地点名、地址、说明、“13:42 的位置”。不会动，是发的那一刻的位置', 'work'],
+])
+
+// 12 顾客：打开定位卡
+const rcompW = (hl) => `<div class="composer"><div class="tools"><span class="cb">${ic(I.img, 18)}</span><span class="cb">${ic(I.video, 18)}</span><span class="cb" ${hl ? 'style="background:var(--red);border-color:var(--red);color:#fff6e3"' : ''}>${ic(I.pin, 18)}</span></div><span class="input">输入消息…</span><span class="cb">${ic(I.mic, 18)}</span></div>`
+S[12] = () => phones([
+  [`${bar('骑手 阿俊', '订单 #A1043 · 派送中', callIc)}<div class="chat end">${day('今天 13:41')}
+    ${me('你在哪个门？')}
+    <div class="msg"><span class="ava sm rd">俊</span><div><div class="who2">骑手 阿俊 · 13:42</div>${locCard('Salcedo Tower 东门', 'Salcedo St 118, Legazpi Village, Makati', '我在东门保安亭', '13:42 的位置', { color: '#a02c20' })}</div></div>
+    ${me('好的，我下来，2 分钟')}
+  </div>${rcompW(false)}`, '<b>① 顾客收到定位卡</b>：和微信一样，点开看地图'],
+  [`<div class="mapfull">${mapSvg()}
+    <div class="mhouse" style="left:20%;top:16%;color:#b98a2f">${ic(I.house, 16)}</div><div class="mlab" style="left:20%;top:19%">收货地址 · 7 楼</div>
+    <div class="macc" style="left:36%;top:33%;width:56px;height:56px"></div><div class="mdot" style="left:36%;top:33%"></div><div class="mlab" style="left:36%;top:35%;margin-top:6px">我</div>
+    <div class="mpin" style="left:60%;top:57%">${PIN()}</div>
+    <div class="mbub" style="left:60%;top:46%">骑手：我在东门保安亭<small>13:42 发的位置</small></div>
+    <div class="mrider" style="left:64%;top:62%">俊</div><div class="mlab" style="left:64%;top:65%;margin-top:6px">骑手现在 · 13:44</div>
+    <div class="mtop"><span class="bk">‹</span><span class="ttl2">骑手发的位置</span></div>
+    <div class="mfab" style="right:12px;top:66px">${ic(I.gps, 20)}</div>
+   </div>
+   <div class="mcardb"><h3>Salcedo Tower 东门</h3><span class="muted small">Salcedo St 118, Legazpi Village, Makati</span><span class="small">“我在东门保安亭”</span>
+    <span class="dist">距你 350 米 · 步行约 5 分钟</span>
+    <div class="legend"><span><i style="background:#a02c20"></i>骑手发的位置</span><span><i style="background:#1a73e8"></i>我</span><span><i style="background:#b98a2f"></i>收货地址</span><span><i style="background:#0f5132"></i>骑手现在</span></div>
+    <div class="acts"><span class="btn pri">${ic(I.nav, 16)}导航过去</span><span class="btn" style="flex:none;padding:0 12px">苹果地图</span><span class="btn" style="flex:none;padding:0 12px">${ic(I.copy, 16)}复制</span></div></div>`, '<b>② 点开</b>：骑手发的位置、我的位置（蓝点）、收货地址，派送中还能看到骑手此刻在哪。“导航过去”打开谷歌地图，不花钱'],
+  [`${bar('骑手 阿俊', '订单 #A1043 · 派送中', callIc)}<div class="chat">${day('今天 13:45')}
+    ${me('我在 1 楼大堂了，你到了吗')}
+    <div class="msg"><span class="ava sm rd">俊</span><div><div class="who2">骑手 阿俊 · 13:46</div><div class="bub">I don't see you, where are you?<span class="tr">没看到你，你在哪里？</span></div></div></div>
+  </div>${rcompW(true)}<div class="shade2" style="position:absolute;inset:0;background:rgba(0,0,0,.35)"></div>
+  <div class="sheet"><h3>把你的位置发给骑手？</h3><p>只发给这单的骑手 阿俊。本店和平台在处理投诉时能看到。</p><p>会话关闭 30 天后，位置会被删除，只留“发过一个位置”。</p><p class="tiny muted">接下来手机会问你是否允许使用位置。</p><div class="acts"><span class="btn gray">取消</span><span class="btn pri">好的，发送</span></div></div>`, '<b>③ 顾客也能发自己的位置</b>：第一次发先说明只给这单骑手看、30 天后删除，再弹手机的定位授权'],
+])
+
+// 13 流程图
+S[13] = () => `<div class="desk"><div class="win solo" style="height:auto;flex-direction:column;padding:22px 26px;gap:16px;background:#f6f6f4;display:flex">
+ <h1 style="margin:0;font-size:21px">一张卡片从选到统计</h1><p style="margin:-10px 0 0;color:#6b7280;font-size:13px">发送方只说“哪一种、几号”。内容由服务器按看的人现查，价格和活动和点单页同一段代码，不算钱。</p>
+ <div class="flow2">
+  <div class="fs"><div class="n"><i>1</i>选</div><ul><li>聊天“＋”→ 卡片抽屉（顾客刚提到的、最近发过的、搜索）</li><li>在商品、活动、券上点“发给…”→ 选会话（最多 20 个）</li><li>粘贴自家链接 → “发成卡片？”</li><li>商品页“联系商家”→ 商品停在输入框上方</li><li>按条件挑一批顾客（店主、经理）</li></ul></div>
+  <div class="fs"><div class="n"><i>2</i>发</div><div class="ex">{"t":"cards","c":[
+  {"k":"item","id":12},
+  {"k":"item","id":15}
+]}</div><ul><li>一条最多 6 张，只一种</li><li>那句话是紧跟着的一条文字</li><li>定向发送由服务器发，带签名（签名包括卡片）</li></ul></div>
+  <div class="fs hl"><div class="n"><i>3</i>服务器检查</div><ul><li>编号是这家店、这个品牌的吗</li><li>此刻能发吗：在售、活动进行中、券没领完</li><li>发送方能发这种吗：顾客不能发券和充值卡；骑手只发定位</li><li>窗口外：退订了吗、7 天收过吗、今天额度</li><li>定位：在收货地址 20 公里内</li></ul></div>
+  <div class="fs"><div class="n"><i>4</i>显示</div><ul><li>页面一次把这页所有卡片编号交给服务器</li><li>按看的人返回：语言、现价、有没有货、活动还在不在、你领过没有</li><li>价格变了：显示现价 + “发送时 ₱180，已更新”</li><li>查不到：“这张卡片已失效”</li></ul></div>
+  <div class="fs"><div class="n"><i>5</i>点开和统计</div><ul><li>商品 → 点单页打开这件</li><li>领券 → 店铺页同一个领券接口</li><li>充值送 → 优惠活动页</li><li>定位 → 地图页、导航</li><li>记点开、领取、24 小时内下单、退订、举报</li></ul></div>
+ </div>
+ <div class="lane"><b>定向发送（按条件挑）</b><div class="steps2"><span>选卡片</span><em>→</em><span>挑条件</span><em>→</em><span>试算：会发给 120 人，跳过 26 人（按原因）</span><em>→</em><span>确认</span><em>→</em><span>后台一位一位发，每人发前再查一次退订和次数</span><em>→</em><span>结果页</span></div></div>
+ <div class="lane"><b>不算钱</b><div class="steps2"><span>卡片显示标价和活动原文（和点单页同一段代码）</span><span>不写到手价、不在聊天里下单</span><span>领券、平台券、充值都走现有接口</span><span>计价引擎、余额账本不改；实现时照样跑 make pricing-check / balance-check</span></div></div>
+</div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
