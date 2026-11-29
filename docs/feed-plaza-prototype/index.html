@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商家动态和附近广场 · 原型</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…14。店名、人名、手机号、价格都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 18, sw = 1.9) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  share: '<path d="M14 5l6 6-6 6M20 11H9a5 5 0 0 0-5 5v3"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  ban: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  store: '<path d="M4 10v10h16V10M3 6l2-3h14l2 3v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/>',
+  home: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
+  plaza: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  order: '<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 3v3M15 3v3M9 11h6M9 15h4"/>',
+  me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/>',
+  broom: '<path d="M19 4l-7 7M9 10l5 5-3 6-8-8z"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+  play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  gift: '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8s-1-5-4-5-2 5 4 5zm0 0s1-5 4-5 2 5-4 5z"/>',
+  ai: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>',
+  warn: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+  edit: '<path d="M4 20h4l11-11-4-4L4 16z"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  filter: '<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  merge: '<path d="M6 4v5a5 5 0 0 0 5 5h7M14 10l4 4-4 4M6 20v-4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  slow: '<circle cx="12" cy="13" r="8"/><path d="M12 13l-3-3M12 5V3"/>',
+  user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14s1.3 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01"/>',
+}
+const G = ['linear-gradient(135deg,#e2583e,#9b1c12)', 'linear-gradient(135deg,#c2742f,#6e3212)', 'linear-gradient(135deg,#f2c46d,#c37b22)', 'linear-gradient(135deg,#f6e3c1,#d9ab6a)',
+  'linear-gradient(135deg,#f8d7a6,#e6a15b)', 'linear-gradient(135deg,#f0a64b,#a8521a)', 'linear-gradient(135deg,#b6d38f,#5f8b3b)', 'linear-gradient(135deg,#ffb38a,#e0633a)',
+  'linear-gradient(135deg,#d99a6c,#8a4b25)', 'linear-gradient(135deg,#f3ece0,#d8c6a7)', 'linear-gradient(135deg,#f7c6d0,#d97a92)', 'linear-gradient(135deg,#cfe3b0,#86ad5b)',
+  'linear-gradient(135deg,#e9a36b,#9b4a22)', 'linear-gradient(135deg,#d6553b,#7d1f12)']
+const E = ['🐟', '🌶️', '🍜', '🥟', '🧋', '🍗', '🍱', '🍤', '🥘', '🍚', '🍰', '🥗', '🍢', '🍲']
+const food = (i, cls = '', extra = '', style = '') => `<div class="f ${cls}" style="background:${G[i % G.length]};${style}"><span>${E[i % E.length]}</span>${extra}</div>`
+const heart = (n, w = 14) => `<span class="row" style="gap:3px">${ic(I.heart, w)}${n}</span>`
+const phones = (list) => `<div class="phones">${list.map(([body, cap, cls]) => `<div><div class="phone ${cls || 'warm'}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const tabs = (on) => `<div class="tabbar">${[['home', '首页'], ['plaza', '广场'], ['order', '订单'], ['me', '我的']].map(([k, l]) => `<div class="${k === on ? 'on' : ''}">${ic(I[k], 22, 1.8)}<span>${l}</span></div>`).join('')}</div>`
+const cbar = (t, right = '<span class="sp"></span>', cls = 'qibao') => `<div class="cbar ${cls}"><span class="back">${ic(I.back, 22, 2.2)}</span><span class="ttl">${t}</span>${right}</div>`
+const wbar = (mid, right = '') => `<div class="row" style="padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);flex:none;color:var(--ink)">${ic(I.back, 22, 2.2)}${mid}<span class="grow"></span>${right}</div>`
+const itemCard = (i, name, price, tag = '') => `<div class="ic">${food(i)}<div class="grow"><b>${name}</b>${tag ? `<span class="tag gold">${tag}</span> ` : ''}<span class="pr">${price}</span></div><span class="add">+</span></div>`
+const promoCard = (k, t, sub, go = '去点单', dead = false) => `<div class="pc ${dead ? 'dead' : ''}"><span class="k">${k}</span><div class="grow"><b>${t}</b><small>${sub}</small></div><span class="go">${go}</span></div>`
+const coupon = (amt, cond, sub, btn = '领取') => `<div class="cp"><div class="l"><div><b>${amt}</b><br><small>${cond}</small></div></div><div class="r"><div class="grow"><b>店铺券</b><small>${sub}</small></div><span class="take">${btn}</span></div></div>`
+const grid = (ids, n) => `<div class="g n${n || ids.length}">${ids.map(i => food(i, ids.length === 1 ? 'mid' : '')).join('')}</div>`
+const mo = (o) => `<div class="mo">${o.logo || '<div class="slogo sm">湘</div>'}<div class="grow">
+  <div class="who">${o.name || '一品湘'}${o.badge || ''}</div>
+  ${o.txt ? `<div class="txt">${o.txt}</div>` : ''}${o.media || ''}${o.cards || ''}
+  <div class="foot">${o.pin ? '<span class="pin">置顶</span>' : ''}<span>${o.time}</span>${o.src ? `<span>${o.src}</span>` : ''}<span class="act"><span>${ic(I.heart, 15)}${o.lk || ''}</span><span>${ic(I.chat, 15)}${o.cn || ''}</span></span></div>
+  ${o.likes || o.cmts ? `<div class="cmt">${o.likes ? `<div class="likes">${ic(I.heart, 13)}<span>${o.likes}</span></div>` : ''}${(o.cmts || []).map(c => `<div>${c}</div>`).join('')}</div>` : ''}
+</div></div>`
+const lk = (n, shop) => `<span class="lk ${shop ? 'shop' : ''}">${n}</span>`
+const wc = (o) => `<div class="wc ${o.txt ? 'txt' : ''}">${o.img !== undefined ? `<div style="position:relative">${food(o.img, '', '', `aspect-ratio:${o.ar || '3/4'}`)}${o.corner ? `<span class="corner">${o.corner}</span>` : ''}${o.tagl ? `<span class="tagl">${o.tagl}</span>` : ''}</div>` : ''}${o.txt ? `<div class="big">${o.txt}</div>` : ''}<div class="tt">${o.tt || ''}</div><div class="bt">${o.av}<span class="nm">${o.nm}</span>${o.shop ? '<span class="shopk">商家</span>' : ''}<span class="lv">${ic(I.heart, 12)}${o.lv}</span></div></div>`
+const av = (c, t, cls = '') => `<div class="av ${c} ${cls}">${t}</div>`
+const ptop = (on = 0, city = '大马尼拉') => `<div class="ptop qibao"><div class="r1"><span class="city">${city}${ic(I.down, 16, 2.4)}</span><div class="tabs">${['推荐', '最新', '关注'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}${i === 2 && on !== 2 ? '<i class="rd"></i>' : ''}</span>`).join('')}</div>${ic(I.search, 21, 2.2)}</div></div>`
+const topics = (on = 0) => `<div class="topics">${['全部', '晒单', '求推荐', '新店', '优惠', '商家动态'].map((t, i) => `<span class="${i === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+const shead = (dotOn) => `<div class="shead"><div class="id"><div class="slogo">湘</div><div class="grow"><h2>一品湘 · 湘菜小馆</h2><div class="meta"><span><i>★</i> 4.8</span><span>月售 1,260</span><span style="color:var(--ok)">营业中</span></div></div><span style="color:var(--muted)">${ic(I.search, 22)}</span><span style="color:var(--muted)">${ic(I.share, 22)}</span></div>
+  <div class="stabs"><span>选购</span><span>评价<small>128</small></span><span class="${dotOn ? '' : 'on'}">动态${dotOn ? '<i class="rd"></i>' : ''}</span><span>商家</span></div></div>`
+
+// ===== 后台 =====
+const mside = (on) => {
+  const items = [['订单'], ['点单', 1], ['商品目录'], ['消息', 1], ['客户管理', 1], ['店铺装修', 1]]
+  return `<nav class="side"><div class="shop">一品湘 · 湘菜小馆<small>Makati 店 · 店主</small></div>
+  ${items.map(([t]) => `<div class="it">${t}<span class="muted">${t === '订单' ? '' : '›'}</span></div>`).join('')}
+  <div class="it" style="color:#fff">市场营销<span>⌄</span></div>
+  <div class="sub">营销活动</div><div class="sub">商品营销</div><div class="sub">优惠活动</div>
+  <div class="sub ${on === 'posts' ? 'on' : ''}">店铺动态<span class="dot">3</span></div>
+  ${['财务', '配送管理', '员工', '设置'].map(t => `<div class="it">${t}<span class="muted">›</span></div>`).join('')}</nav>`
+}
+const aside = (on) => `<nav class="side"><div class="shop">河马点餐系统<small>平台后台 · brian</small></div>
+  <div class="grp">监控</div><div class="sub">总览</div><div class="sub">API 请求</div>
+  <div class="grp">商户运营</div><div class="sub">商户</div><div class="sub">顾客服务</div><div class="sub">商城</div><div class="sub">…</div>
+  <div class="grp" style="color:#f4cf73">社区 <span class="new">新</span></div>
+  ${[['overview', '社区总览'], ['queue', '内容审核', '<span class="dot">12</span>'], ['users', '用户处罚'], ['appeals', '申诉', '<span class="dot">2</span>'], ['limits', '防刷屏设置'], ['words', '词库'], ['cities', '广场城市'], ['rules', '社区规范']].map(([k, t, b]) => `<div class="sub ${k === on ? 'on' : ''}">${t}${b || ''}</div>`).join('')}
+  <div class="grp">系统</div><div class="sub">密钥设置</div><div class="sub">模型接入</div><div class="sub">操作记录</div></nav>`
+const desk = (inner, cap) => `<div class="desk"><div class="win">${inner}</div><div class="dcap">${cap}</div></div>`
+const sw = (on, ok) => `<span class="sw ${on ? 'on' : ''} ${ok ? 'ok' : ''}"></span>`
+const cb = (on) => `<span class="cb ${on ? 'on' : ''}">${on ? ic(I.check, 13, 3) : ''}</span>`
+const radio = (on) => `<span class="radio ${on ? 'on' : ''}"></span>`
+
+const S = {}
+
+// 1 店铺页“动态”标签
+S[1] = () => phones([
+  [`${shead()}<div class="feed">
+    ${mo({ pin: 1, time: '2 小时前', lk: ' 36', cn: ' 8',
+      txt: '今日新品｜剁椒鱼头上线啦🐟 每天现杀，限量 20 份，外卖和自取都有。第一次点的朋友可以先领张券～',
+      media: grid([0, 1, 13]), cards: itemCard(0, '剁椒鱼头', '₱480', '新品'),
+      likes: '阿May，小林在马尼拉，吃货老王 等 36 人',
+      cmts: [`${lk('阿May')}：昨天点了，很下饭！`, `${lk('一品湘', 1)} 回复 ${lk('阿May')}：谢谢支持，下次多放点剁椒～`, '<span class="all">查看全部 8 条评论 ›</span>'] })}
+    ${mo({ time: '昨天 21:40', txt: '明天 11 点开门。老顾客都知道，这锅汤要熬 6 个小时 😄', media: grid([13, 8, 2, 9, 12, 1, 3, 5, 6], 9) })}
+  </div>${tabs('home')}`, '<b>店铺页“动态”标签</b>：在“评价”旁边，样子照朋友圈。置顶、九宫格、商品卡（点了直接加购）、点赞和评论，商家可以回复'],
+  [`${wbar('<b style="margin-left:6px">动态详情</b>', ic(I.more, 22))}<div class="scroll" style="background:#fff">
+    <div class="au"><div class="slogo sm">湘</div><div class="grow"><div class="nm row">一品湘 · 湘菜小馆 <span class="tag red">商家</span></div><div class="sub">11-29 18:20 · 大马尼拉</div></div><span class="follow">进店</span></div>
+    <div class="body" style="padding-top:0">周末满 ₱300 减 ₱30，外卖和自取都能用 🎉 新客再送一张 ₱50 的券，下单时自动用。</div>
+    <div style="padding:0 14px">${grid([0, 1, 13, 8], 4)}${coupon('₱50', '满 ₱400 可用', '领取后 7 天有效 · 剩 38 张')}${promoCard('满减', '满 ₱300 减 ₱30', '外卖 · 自取 · 周六日全天')}</div>
+    <div class="meta2" style="margin-top:4px">${heart('36')}<span class="row" style="gap:3px">${ic(I.chat, 14)}8</span><span class="grow"></span><span class="row" style="gap:-4px">${av('a1', '阿', 'xs')}${av('a2', '林', 'xs')}${av('a3', '王', 'xs')}${av('a4', 'K', 'xs')}</span></div>
+    <div class="clist"><div class="h">评论 8</div>
+      <div class="ci">${av('a1', '阿', 'sm')}<div class="grow"><div class="n">阿May</div><div class="c">昨天点了，很下饭！券也领到了</div><div class="t">11-29 19:02 · 回复</div>
+        <div class="rp"><span class="rpn">一品湘</span>：谢谢支持，下次多放点剁椒～</div></div><span class="lk">${ic(I.heart, 15)}12</span></div>
+      <div class="ci">${av('a3', '王', 'sm')}<div class="grow"><div class="n">吃货老王</div><div class="c">送到 BGC 要多久？</div><div class="t">11-29 19:30 · 回复</div></div><span class="lk">${ic(I.heart, 15)}2</span></div>
+      <div class="ci">${av('a5', 'K', 'sm')}<div class="grow"><div class="n">Kenji</div><div class="c">周日还有鱼头吗 🙏</div><div class="t">11-29 20:11 · 回复</div></div><span class="lk">${ic(I.heart, 15)}</span></div>
+    </div></div>
+    <div class="inbar"><div class="in">说点什么…</div>${ic(I.smile, 22)}<span class="i">${ic(I.heart, 20)}36</span></div>`, '<b>一条动态的详情</b>：领券卡直接领，活动卡点了去点单。评论要登录、要下过单（Q2），最多 300 字，一层回复'],
+  [`${shead()}<div class="feed">
+    ${mo({ time: '3 天前', lk: ' 51', cn: ' 6', txt: '后厨直播一下：剁椒是自己腌的，一缸要放 15 天。<span class="more">全文</span>',
+      media: `<div class="g n1">${food(8, 'mid', `<div class="play"><i>${ic(I.play, 20)}</i></div><span class="dur">0:24</span>`)}</div>`,
+      cards: promoCard('满减', '外卖满 ₱300 减 ₱30', '11:00–14:00 · 外卖'),
+      likes: '阿May，Kenji，小林在马尼拉 等 51 人',
+      cmts: [`${lk('小林在马尼拉')}：看着就香`, `${lk('食客 7712')}：上次送来有点凉了`, `${lk('一品湘', 1)} 回复 ${lk('食客 7712')}：抱歉！已经换了保温袋，下次下单备注一下，送你一份小菜`, '<span class="fold">有 1 条评论被商家折叠 · 查看</span>'] })}
+    ${mo({ time: '11-20', txt: '国庆限定的套餐结束啦，谢谢大家～', cards: promoCard('套餐', '双人套餐 ₱799', '活动已结束', '已结束', true) })}
+  </div>${tabs('home')}`, '<b>视频和活动卡</b>：商家能发 30 秒视频，不自动播放。商家能回复，<b>不能删顾客评论，只能折叠</b>（顾客点了还能看，Q8）。过期的活动卡自动变灰'],
+])
+
+// 2 附近广场
+S[2] = () => phones([
+  [`${ptop(0)}${topics(0)}<div class="wf">
+    <div class="colw">
+      ${wc({ img: 0, ar: '3/4', tagl: '已下单 · 一品湘', tt: '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩', av: av('a1', '阿', 'xs'), nm: '阿May', lv: '128' })}
+      ${wc({ txt: '求推荐：Makati 附近有没有正宗的兰州拉面？最好能送到 BGC 🙏', tt: '', av: av('a2', '林', 'xs'), nm: '小林在马尼拉', lv: '23' })}
+      ${wc({ img: 4, ar: '1', corner: '券', tt: '新品杨枝甘露买一送一，今天到 18:00', av: '<div class="slogo xs b4">茶</div>', nm: '茶语时光', shop: 1, lv: '56' })}
+    </div>
+    <div class="colw">
+      ${wc({ img: 5, ar: '4/5', corner: '券', tt: '炸鸡桶周末 8 折，三个口味任选', av: '<div class="slogo xs b2">好</div>', nm: '好吃党', shop: 1, lv: '87' })}
+      ${wc({ img: 2, ar: '1', tagl: '已下单 · 江西小吃', tt: '加班到 10 点，还好有这碗拌粉续命', av: av('a3', '王', 'xs'), nm: '吃货老王', lv: '41' })}
+      ${wc({ img: 3, ar: '4/3', tt: '新店打卡｜Pasay 新开的饺子馆，皮薄馅大', av: av('a4', 'J', 'xs'), nm: 'Jessie', lv: '19' })}
+    </div></div>
+    <div class="fab">${ic(I.plus, 18, 2.6)}发言</div>${tabs('plaza')}`, '<b>附近广场</b>：底部导航多一个“广场”。按城市，推荐 · 最新 · 关注（收藏的店，有新动态红点）。双列瀑布流，商家标“商家”，有券的金色角标，晒单带“已下单”'],
+  [`${cbar('切换城市', ic(I.x, 20, 2.2))}<div class="scroll">
+    <div style="padding:10px 12px"><div class="inp ph" style="border-radius:20px">${ic(I.search, 16)}搜城市</div></div>
+    <div class="sec" style="margin-top:0"><div class="row">${ic(I.pin, 18)}<div class="grow"><b>当前位置 · Makati</b><div class="small muted">属于 大马尼拉</div></div><span class="tag gold">当前</span></div></div>
+    ${[['菲律宾', [['大马尼拉', '128 家店', 'on'], ['宿务', '23 家店'], ['达沃', '2 家店 · 即将开放', 'off']]],
+      ['马来西亚', [['吉隆坡', '56 家店'], ['新山', '12 家店']]],
+      ['新加坡', [['新加坡', '34 家店']]],
+      ['泰国', [['曼谷', '41 家店', '', '只开放商家动态']]],
+      ['越南', [['胡志明市', '19 家店', '', '+84 号码才能发言']]]].map(([c, list]) => `<div class="small muted" style="padding:12px 18px 4px;font-weight:700">${c}</div><div class="sec" style="margin-top:0;padding:2px 14px">${list.map(([n, k, st, note]) => `<div class="opt"><div class="grow"><b style="${st === 'off' ? 'color:#a39380' : ''}">${n}</b>${note ? ` <span class="tag off">${note}</span>` : ''}<small>${k}</small></div>${st === 'on' ? `<span style="color:var(--red)">${ic(I.check, 18, 2.6)}</span>` : ''}</div>`).join('')}</div>`).join('')}
+    <div class="hint" style="padding:12px 18px">${ic(I.eye, 15)}切换城市只是去看看，不会改你的收货地址</div>
+  </div>`, '<b>切换城市</b>：城市由门店地址自动生成，平台可以把几个市合并成一个（Makati、Pasay、Taguig… → 大马尼拉），3 家店以上才开放'],
+  [`${ptop(0)}${topics(0)}<div class="feed">
+    ${mo({ logo: av('a1', '阿'), name: '阿May', badge: '', time: '1 小时前', src: '· 大马尼拉', lk: ' 128', cn: ' 23',
+      txt: '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩，汤汁拌饭能吃两碗 <span class="topic">#晒单</span>', media: grid([0, 1, 9], 3),
+      cards: `<div class="storebar" style="margin:8px 0 0"><div class="slogo xs">湘</div><div class="grow"><b>一品湘</b> <span class="verified">${ic(I.check, 11, 3)}已下单</span><br><small>★4.8 · 1.2 km</small></div><span class="go">同款</span></div>` })}
+    ${mo({ logo: '<div class="slogo sm b2">好</div>', name: '好吃党', badge: ' <span class="tag red">商家</span>', time: '2 小时前', lk: ' 87', cn: ' 12', txt: '炸鸡桶周末 8 折 🍗 原味、甜辣、蒜香任选', media: grid([5, 7], 2), cards: coupon('₱50', '满 ₱400', '剩 120 张') })}
+  </div><div class="fab">${ic(I.plus, 18, 2.6)}发言</div>${tabs('plaza')}`, '<b>备选：单列样式</b>（和朋友圈一样每条完整显示）。好读，但一屏只看到一两条。推荐用左边的双列（Q5）'],
+])
+
+// 3 广场详情
+const custDetail = (dim) => `${wbar(`<div class="row" style="margin-left:6px">${av('a1', '阿', 'sm')}<div><b style="font-size:14px">阿May</b><div class="tiny muted">大马尼拉 · 1 小时前</div></div></div>`, ic(I.more, 22))}
+  <div class="scroll" style="background:#fff">
+    <div class="hero">${food(0, 'big', '', 'height:300px')}<span class="cnt">1/4</span><div class="dots"><i class="on"></i><i></i><i></i><i></i></div></div>
+    <div class="body" style="padding-top:10px"><h3>剁椒鱼头真的绝了！</h3>辣得很香，鱼肉超嫩，汤汁拌饭能吃两碗。配送 35 分钟到，还是烫的 👍 <span class="topic">#晒单</span></div>
+    <div class="storebar"><div class="slogo sm">湘</div><div class="grow"><b>一品湘 · 湘菜小馆</b> <span class="verified">${ic(I.check, 11, 3)}已下单</span><br><small>★4.8 · 1.2 km · 外卖 · 自取</small></div><span class="go">进店</span></div>
+    <div class="same"><div class="t">${ic(I.tag, 15)}TA 点的同款</div><div class="list">
+      ${[[0, '剁椒鱼头', '₱480'], [1, '小炒黄牛肉', '₱320'], [9, '米饭', '₱30']].map(([i, n, p]) => `<div class="sc">${food(i)}<div class="in"><b class="ell">${n}</b><span class="pr">${p}</span><div class="bt">同款</div></div></div>`).join('')}</div></div>
+    <div class="meta2">11-29 18:20 · 大马尼拉</div>
+    <div class="clist"><div class="h">评论 23</div>
+      <div class="ci">${av('a3', '王', 'sm')}<div class="grow"><div class="n">吃货老王</div><div class="c">看饿了，马上点同款</div><div class="t">11-29 18:40 · 回复</div></div><span class="lk">${ic(I.heart, 15)}5</span></div>
+    </div></div>
+  <div class="inbar"><div class="in">说点什么…</div><span class="i">${ic(I.heart, 20)}128</span><span class="i">${ic(I.chat, 20)}23</span><span class="i">${ic(I.share, 20)}</span></div>
+  ${dim ? `<div class="dim"></div><div class="sheet"><div class="grab"></div><h3>举报这条发言</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px">${['违法内容', '色情低俗', '暴力', '骚扰或人身攻击', '泄露个人信息', '诈骗或导流', '虚假晒单', '广告刷屏', '涉及未成年人', '其他'].map((t, i) => `<div class="row" style="padding:5px 0">${radio(i === 6)}<span>${t}</span></div>`).join('')}</div>
+    <div class="ta" style="min-height:62px;background:#f7f3ec;font-size:13.5px"><span class="ph">补充说明（选填）</span></div>
+    <div class="hint">${ic(I.shield, 15)}举报是匿名的。处理结果会在“我的 → 消息”里告诉你</div>
+    <div class="row" style="padding-top:2px"><div class="row grow" style="color:var(--muted);font-size:13px">${ic(I.ban, 16)}顺便拉黑 TA</div>${sw(false)}</div>
+    <div class="bigbtn" style="margin:2px 0 0">提交举报</div></div>` : ''}`
+S[3] = () => phones([
+  [custDetail(false), '<b>晒单详情</b>：标了店的带“已下单”（只能从自己 90 天内的订单里选）。“同款”点了进店打开这件商品，直接加购'],
+  [`${wbar(`<div class="row" style="margin-left:6px"><div class="slogo xs b2">好</div><div><b style="font-size:14px">好吃党</b> <span class="tag red">商家</span><div class="tiny muted">大马尼拉 · 2 小时前 · 1.8 km</div></div></div>`, ic(I.more, 22))}
+    <div class="scroll" style="background:#fff">
+    <div class="hero">${food(5, 'big', '', 'height:250px')}<span class="cnt">1/2</span><div class="dots"><i class="on"></i><i></i></div></div>
+    <div class="body" style="padding-top:10px">炸鸡桶周末 8 折 🍗 三个口味任选：原味、甜辣、蒜香。周六周日全天，外卖自取都可以。</div>
+    <div style="padding:0 14px">${promoCard('8 折', '炸鸡桶全部口味', '周六日全天 · 外卖 · 自取')}${coupon('₱50', '满 ₱400 可用', '领取后 7 天有效 · 剩 120 张')}
+      <div class="icrow">${itemCard(5, '炸鸡桶（8 块）', '₱399')}${itemCard(7, '黄金虾球', '₱220')}</div></div>
+    <div class="meta2" style="margin-top:4px">${heart('87')}<span class="row" style="gap:3px">${ic(I.chat, 14)}12</span><span>已领券 214 人</span></div>
+    </div><div class="bigbtn">进店点单</div>`, '<b>商家动态在广场里的详情</b>：标“商家”，带距离。卡片复用卡片消息（活动、领券、商品），底部固定“进店点单”'],
+  [custDetail(true), '<b>举报</b>：每条动态、评论、主页都能举报。3 个有订单的人举报（或 1 个未成年/人身安全类）就自动折叠，进平台优先队列'],
+])
+
+// 4 顾客发言
+S[4] = () => phones([
+  [`${cbar('在广场发言')}<div class="scroll">
+    <div class="sec" style="text-align:center"><div style="display:grid;place-items:center;gap:6px">${av('a4', '食', 'lg')}<span class="small" style="color:var(--red);font-weight:700">换头像</span></div>
+      <div class="rowi" style="margin-top:10px;background:#f7f3ec"><span class="k">昵称</span><b class="grow" style="text-align:left">食客 3821</b>${ic(I.edit, 16)}</div>
+      <div class="hint" style="margin-top:6px;justify-content:center">别用真名和手机号。昵称 7 天能改一次</div></div>
+    <div class="sec"><h4>社区规范（要点）</h4><div class="small" style="display:grid;gap:5px;color:#4a3526">
+      ${['违法、色情、暴力、赌博、毒品、歧视一律删除', '不骚扰、不人身攻击，不泄露别人的个人信息', '不留手机号、微信号、链接，不导流', '晒单要是自己真实点过的', '不刷屏，同样的内容别反复发', '只聊吃喝和店铺，不发租房、招聘、代购、换汇'].map((t, i) => `<div class="row" style="align-items:flex-start"><b style="color:var(--red);width:14px">${i + 1}</b><span>${t}</span></div>`).join('')}
+      <span style="color:var(--blue)">看完整的社区规范 ›</span></div></div>
+    <div class="sec"><div class="opt">${cb(true)}<span>我已年满 16 岁</span></div><div class="opt">${cb(true)}<span>我已阅读并同意《社区规范》</span></div></div>
+    <div class="hint" style="padding:10px 18px">${ic(I.shield, 15)}要先有一张完成的订单才能发言和评论（你有 6 张 ✓）</div>
+  </div><div class="bigbtn">开始发言</div>`, '<b>第一次发言</b>：补昵称头像（默认随机“食客 3821”，不用手机号），确认年满 16 岁，同意社区规范。要先下过单'],
+  [`<div class="row" style="padding:12px 14px;background:#fff;flex:none;border-bottom:1px solid var(--line)"><span class="muted">取消</span><b class="grow" style="text-align:center;font-size:16px">发言</b><span class="tag red" style="font-size:13.5px;line-height:28px;padding:0 14px;border-radius:14px">发布</span></div>
+    <div class="scroll" style="padding:10px 12px;gap:9px">
+    <div class="ta">剁椒鱼头真的绝了！辣得很香，鱼肉超嫩，汤汁拌饭能吃两碗。配送 35 分钟到，还是烫的 👍<div class="tiny muted" style="text-align:right;margin-top:6px">58 / 1000</div></div>
+    <div class="ups">${[0, 1, 9, 13].map(i => food(i, '', '<span class="x">×</span>')).join('')}<div class="addp">${ic(I.cam, 22)}<br>还能加 5 张</div></div>
+    <div class="row wrap" style="gap:6px">${['晒单', '求推荐', '新店', '优惠', '探店'].map((t, i) => `<span class="pill ${i === 0 ? 'on' : ''}">#${t}</span>`).join('')}</div>
+    <div class="rowi"><span class="k">标店铺</span><div class="slogo xs">湘</div><b class="grow">一品湘 · 湘菜小馆</b><span class="verified">${ic(I.check, 11, 3)}已下单</span><span class="chev">›</span></div>
+    <div class="rowi"><span class="k">同款</span><div class="row wrap grow" style="gap:5px"><span class="pill on">剁椒鱼头</span><span class="pill on">小炒黄牛肉</span><span class="pill">米饭</span></div></div>
+    <div class="rowi"><span class="k">发到</span><b class="grow">大马尼拉广场</b><span class="small muted">店铺所在城市</span></div>
+    <div class="hint">${ic(I.lock, 15)}不能留手机号、微信号、链接。照片里的拍摄位置会自动去掉</div>
+  </div>`, '<b>写发言</b>：文字最多 1000 字、9 张图（顾客第一版不发视频，Q10）、选一个话题。标店铺后勾这张单里的商品当“同款”'],
+  [`<div class="row" style="padding:12px 14px;background:#fff;flex:none;border-bottom:1px solid var(--line)"><span class="muted">取消</span><b class="grow" style="text-align:center;font-size:16px">发言</b><span class="tag red" style="font-size:13.5px;line-height:28px;padding:0 14px;border-radius:14px">发布</span></div>
+    <div class="scroll" style="padding:10px 12px"><div class="ta" style="min-height:90px">剁椒鱼头真的绝了！…</div></div>
+    <div class="dim"></div><div class="sheet" style="gap:8px"><div class="grab"></div><h3>选你点过的店</h3><div class="small muted" style="margin-top:-6px">只列 90 天内完成的订单 · 大马尼拉</div>
+    <div style="border:1.5px solid var(--red);border-radius:12px;padding:9px 11px;background:#fffaf6">
+      <div class="row">${radio(true)}<div class="slogo xs">湘</div><b class="grow">一品湘 · 湘菜小馆</b><span class="small muted">11-28 · 3 件</span></div>
+      <div style="display:grid;gap:7px;margin:9px 0 0 27px;font-size:13.5px">
+        <div class="row">${cb(true)}${food(0, 'sm', '', 'width:30px;height:30px;border-radius:6px')}<span class="grow">剁椒鱼头</span></div>
+        <div class="row">${cb(true)}${food(1, 'sm', '', 'width:30px;height:30px;border-radius:6px')}<span class="grow">小炒黄牛肉</span></div>
+        <div class="row">${cb(false)}${food(9, 'sm', '', 'width:30px;height:30px;border-radius:6px')}<span class="grow">米饭 ×2</span></div></div></div>
+    ${[['好吃党', 'b2', '好', '11-25 · 2 件'], ['茶语时光', 'b4', '茶', '11-20 · 1 件'], ['江西小吃', 'b3', '江', '10-30 · 4 件']].map(([n, c, l, d]) => `<div class="row" style="padding:7px 11px;border:1px solid var(--line);border-radius:12px">${radio(false)}<div class="slogo xs ${c}">${l}</div><b class="grow">${n}</b><span class="small muted">${d}</span></div>`).join('')}
+    <div class="hint">${ic(I.eye, 15)}别人只看到“已下单”，看不到订单号、金额、地址和时间</div>
+    <div class="bigbtn" style="margin:2px 0 0">确定</div></div>`, '<b>从我的订单里选店</b>：标店铺只能选真的下过单的，所以每个店铺标签都可信（Q13）。同一家店一个月内点过几次，按最近一次'],
+])
+
+// 5 个人主页和隐私
+S[5] = () => phones([
+  [`<div class="phead qibao"><div class="row">${ic(I.back, 22, 2.2)}<span class="grow"></span>${ic(I.more, 22)}</div>
+    <div class="row" style="gap:14px;margin-top:8px">${av('a1', '阿', 'lg')}<div class="grow"><div class="nm">阿May</div><div class="sub">大马尼拉 · 爱吃辣，周末必点湘菜</div></div></div>
+    <div class="pstat"><span><b>23</b>发言</span><span><b>1.2k</b>获赞</span><span><b>6</b>吃过的店</span></div></div>
+    <div class="ptabs"><span class="on">发言 23</span><span>吃过的店 6</span></div>
+    <div class="scroll" style="background:#fff"><div class="pgrid">${[0, 2, 4, 5, 13, 3, 8, 10, 6, 1, 12, 7].map((i, k) => food(i, '', `<span class="lv">${ic(I.heart, 11)}${[128, 41, 22, 60, 17, 33, 9, 14, 25, 8, 30, 11][k]}</span>`)).join('')}</div></div>${tabs('plaza')}`, '<b>别人的个人主页</b>：点广场里的头像进来。发言网格；“吃过的店”只在 TA 自己打开时才显示，只有店名'],
+  [`<div class="phead qibao"><div class="row">${ic(I.back, 22, 2.2)}<span class="grow"></span>${ic(I.more, 22)}</div>
+    <div class="row" style="gap:14px;margin-top:8px">${av('a2', '林', 'lg')}<div class="grow"><div class="nm">小林在马尼拉</div><div class="sub">大马尼拉</div></div></div></div>
+    <div class="scroll" style="background:#fff"><div class="lock"><div class="lk">${ic(I.lock, 30)}</div><b style="color:var(--ink);font-size:15.5px">TA 没有公开主页</b><span class="small">你在广场里看到的 TA 的单条发言照常可以看</span></div>
+    <div class="sec" style="background:#faf6ef"><div class="opt">${ic(I.flag, 18)}<span class="grow">举报这个主页</span><span class="chev">›</span></div><div class="opt">${ic(I.ban, 18)}<span class="grow">拉黑</span><span class="small muted">互相看不到，对方不会收到通知</span></div></div></div>${tabs('plaza')}`, '<b>主页设成“仅自己”时别人看到的</b>：只有头像和昵称。已经发到广场的单条照常显示（Q14），想让它消失就删掉'],
+  [`${cbar('隐私设置')}<div class="scroll">
+    <div class="sec"><h4>谁能看我的主页</h4>
+      <div class="opt">${radio(true)}<div class="grow">所有人<small>点你头像的人能翻你发过的全部内容</small></div></div>
+      <div class="opt">${radio(false)}<div class="grow">只看最近 30 天<small>更早的只有你自己看得到</small></div></div>
+      <div class="opt">${radio(false)}<div class="grow">仅自己<small>别人只看到头像和昵称</small></div></div></div>
+    <div class="sec"><div class="opt"><div class="grow">主页显示城市</div>${sw(true)}</div>
+      <div class="opt"><div class="grow">主页显示“吃过的店”<small>只显示店名，不显示订单</small></div>${sw(false)}</div></div>
+    <div class="sec"><div class="opt"><span class="grow">黑名单</span><span class="small muted">2 人</span><span class="chev">›</span></div>
+      <div class="opt"><span class="grow">我的举报</span><span class="chev">›</span></div>
+      <div class="opt"><span class="grow">社区规范</span><span class="chev">›</span></div>
+      <div class="opt"><span class="grow" style="color:var(--bad)">注销账号</span><span class="chev">›</span></div></div>
+    <div class="hint" style="padding:12px 18px">${ic(I.shield, 15)}广场不会显示你的位置、手机号和订单信息。顾客之间不能私信</div>
+  </div>`, '<b>我的 → 隐私设置</b>：主页三档（Q15），“吃过的店”默认关，黑名单，注销账号（社区上线时一起加）'],
+])
+
+// 6 商家后台：写动态
+S[6] = () => desk(`${mside('posts')}<div class="main"><div class="top"><div class="grow"><div class="crumb">市场营销 / 店铺动态</div><h1>写动态</h1></div><span class="dbtn">存草稿</span><span class="dbtn pri">发布</span></div>
+  <div class="content" style="flex-direction:row;gap:16px">
+  <div class="col grow" style="gap:12px">
+    <div class="panel"><div class="row" style="gap:18px;flex-wrap:wrap"><div><div class="lbl">品牌</div><div class="seg"><span class="on">一品湘</span><span>好吃党</span><span>江西小吃</span></div></div>
+      <div class="row small" style="margin-top:20px">${cb(false)}同时发到其他品牌（每个品牌各一条）</div></div>
+      <div class="lbl" style="margin-top:12px">模板 <small>点一下带出示例文字和卡片</small></div>
+      <div class="row wrap" style="gap:6px">${['新品上架', '今日特价', '活动预告', '今天休息 / 营业时间变化', '售罄提醒', '自己写'].map((t, i) => `<span class="pill ${i === 0 ? 'on' : ''}">${t}</span>`).join('')}</div></div>
+    <div class="panel" style="padding-bottom:12px"><div class="lbl">文字 <small>只写一种语言，顾客端可以点“翻译”</small><span class="grow"></span><span class="dbtn sm org">${ic(I.ai, 14)}帮我写</span></div>
+      <div class="inp" style="min-height:84px;align-items:flex-start;line-height:1.6">今日新品｜剁椒鱼头上线啦🐟 每天现杀，限量 20 份，外卖和自取都有。第一次点的朋友可以先领张券～</div>
+      <div class="lbl" style="margin-top:12px">图片或视频 <small>最多 9 张，或者 1 段 30 秒内、20 MB 内的视频 · 照片里的拍摄位置会自动去掉</small></div>
+      <div class="row" style="gap:8px">${[0, 1, 13].map(i => food(i, '', '', 'width:78px;height:78px;border-radius:9px')).join('')}<div class="addp" style="width:78px;height:78px;border-radius:9px;border:1.5px dashed #cdbba3;display:grid;place-items:center;color:#a38f78;font-size:12px;text-align:center">${ic(I.img, 22)}<br>添加</div></div>
+      <div class="lbl" style="margin-top:12px">卡片 <small>最多 6 张同一种 · 顾客打开时现查价格和库存</small></div>
+      <div class="row" style="gap:8px"><div class="seg"><span class="on">商品</span><span>活动</span><span>领券</span><span>充值送</span></div>
+        <div class="row" style="gap:8px;border:1px solid var(--oline);border-radius:10px;padding:5px 8px">${food(0, 'sm', '', 'width:34px;height:34px;border-radius:7px')}<div><b style="font-size:13px">剁椒鱼头</b><div class="small" style="color:var(--red);font-weight:700">₱480</div></div><span class="muted">${ic(I.x, 14)}</span></div>
+        <span class="dbtn sm">${ic(I.plus, 14)}再选一件</span></div></div>
+    <div class="panel" style="display:grid;grid-template-columns:1.25fr 1fr;gap:16px">
+      <div><div class="lbl">发到哪里</div>
+        <div class="row" style="padding:3px 0">${cb(true)}<span>店铺页“动态”</span><span class="small muted">一定会发</span></div>
+        <div class="row" style="padding:3px 0">${cb(true)}<span>附近广场 · 大马尼拉</span><span class="tag ok">今天还能进 1 条</span></div>
+        <div class="small muted" style="margin-left:26px">每家门店每天最多 1 条进广场（三个品牌合计），从早上 10:00 算</div></div>
+      <div><div class="lbl">发布时间</div><div class="seg"><span class="on">现在</span><span>定时</span></div>
+        <div class="row" style="padding:8px 0 2px;gap:16px"><span class="row">${cb(true)}置顶</span><span class="row">${cb(true)}允许评论</span></div>
+        <div class="small muted">置顶会替换现在置顶的那一条</div></div></div>
+  </div>
+  <div class="panel" style="width:372px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;background:#fbf7f0">
+    <div class="row" style="width:100%"><b>顾客看到的样子</b><span class="grow"></span><div class="seg"><span class="on">店铺页</span><span>广场</span></div></div>
+    <div class="phone warm" style="width:330px;height:600px;border-width:6px;border-radius:24px">${shead()}<div class="feed">${mo({ pin: 1, time: '刚刚', txt: '今日新品｜剁椒鱼头上线啦🐟 每天现杀，限量 20 份，外卖和自取都有。第一次点的朋友可以先领张券～', media: `<div class="g n3" style="grid-template-columns:repeat(3,72px)">${[0, 1, 13].map(i => food(i)).join('')}</div>`, cards: itemCard(0, '剁椒鱼头', '₱480', '新品') })}</div></div>
+    <div class="small muted">发出后先过自动审核，一般几秒；新店期 30 天内进广场的那份要等平台看过</div></div>
+  </div></div>`, '<b>商家后台：写动态</b>（市场营销 → 店铺动态）。多品牌选品牌，模板一点带出文字和卡片，发到店铺页和广场，右边实时预览')
+
+// 7 商家后台：动态列表、数据、评论
+S[7] = () => desk(`${mside('posts')}<div class="main"><div class="top"><div class="grow"><div class="crumb">市场营销</div><h1>店铺动态</h1></div><div class="seg"><span class="on">全部品牌</span><span>一品湘</span><span>好吃党</span><span>江西小吃</span></div><span class="dbtn pri">${ic(I.plus, 15)}写动态</span></div>
+  <div class="row" style="flex:1;min-height:0;align-items:stretch"><div class="content">
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
+      ${[['本周发了', '5 条', '上周 3 条', 'up'], ['看过', '3,240 人', '+18%', 'up'], ['点赞 / 评论', '214 / 37', '+9%', 'up'], ['进店', '412 人', '+22%', 'up'], ['带来订单', '37 单', '₱18,560 · -4%', 'dn']].map(([k, v, d, c]) => `<div class="stat"><small>${k}</small><b>${v}</b> <span class="${c}">${d}</span></div>`).join('')}</div>
+    <div class="panel" style="padding:6px 8px;flex:1;min-height:0;overflow:hidden"><table class="tbl nw"><thead><tr><th></th><th>内容</th><th>品牌</th><th>状态</th><th>发布时间</th><th class="r">看过</th><th class="r">赞</th><th class="r">评论</th><th class="r">进店</th><th class="r">带来订单</th></tr></thead><tbody>
+      ${[[0, '今日新品｜剁椒鱼头上线啦🐟 每天现杀…', '一品湘', '<span class="tag ok">已发布</span> <span class="tag gold">置顶</span> <span class="tag line">广场</span>', '今天 10:12', '1,280', '36', '8 <span class="dot">2</span>', '96', '14 · ₱6,720', 1],
+        [5, '炸鸡桶周末 8 折，三个口味任选', '好吃党', '<span class="tag ok">已发布</span> <span class="tag line">广场</span>', '11-29 11:30', '1,056', '87', '12', '143', '15 · ₱7,180'],
+        [8, '后厨直播：剁椒是自己腌的…', '一品湘', '<span class="tag ok">已发布</span>', '11-27 16:05', '640', '51', '6 <span class="dot">1</span>', '88', '6 · ₱3,060'],
+        [3, '周日早茶点心上新：虾饺、烧卖…', '江西小吃', '<span class="tag blue">定时 12-01 10:00</span>', '—', '—', '—', '—', '—', '—'],
+        [12, '加微信 yipin*** 订包间更优惠', '一品湘', '<span class="tag bad">已删除 · 导流</span> <span class="dbtn sm org" style="min-height:22px">申诉</span>', '11-25 20:40', '61', '0', '0', '2', '0'],
+        [2, '今天米粉卖完啦，明天早点来～', '江西小吃', '<span class="tag ok">已发布</span> <span class="tag off">只在店铺页</span>', '11-25 13:10', '264', '12', '3', '21', '2 · ₱760']].map(([i, t, b, st, tm, a, l, c, e, o, sel]) => `<tr class="${sel ? 'sel' : ''}"><td>${food(i, 'thumb')}</td><td><div class="ell" style="max-width:165px">${t}</div></td><td>${b}</td><td style="white-space:normal;width:140px;line-height:1.9">${st}</td><td class="small muted">${tm}</td><td class="r">${a}</td><td class="r">${l}</td><td class="r">${c}</td><td class="r">${e}</td><td class="r"><b>${o}</b></td></tr>`).join('')}
+    </tbody></table>
+    <div class="small muted" style="padding:10px 8px">“带来订单”：看过或点过这条动态后 24 小时内，在这家店下单并完成的订单；同一张单只算给最后看的那一条</div></div>
+  </div>
+  <div class="drawer"><div class="hd"><b>评论 8</b><span class="small muted">今日新品｜剁椒鱼头…</span><span class="grow"></span>${ic(I.x, 18)}</div>
+    ${[['a1', '阿May', '昨天点了，很下饭！券也领到了', '19:02', '<span class="r">已回复</span>'], ['a3', '吃货老王', '送到 BGC 要多久？', '19:30', '<span class="r">回复</span>'], ['a5', 'Kenji', '周日还有鱼头吗 🙏', '20:11', '<span class="r">回复</span>', 1], ['a6', '食客 7712', '上次送来有点凉了', '20:40', '<span>已回复</span>'], ['a2', '食客 5521', '垃圾店，大家别去，去 xxx 那家', '21:02', '<span>已折叠</span>', 0, 1]].map(([c, n, t, tm, st, nw, fold]) => `<div class="dc ${fold ? 'folded' : ''}">${av(c, n[0], 'sm')}<div class="grow"><div class="row small"><b>${n}</b>${nw ? '<span class="tag red">新</span>' : ''}<span class="muted">${tm}</span></div><div style="font-size:13.5px;${fold ? 'color:#9b8f80' : ''}">${t}</div>
+      <div class="ops">${st}<span>${ic(I.eye, 13)}${fold ? '取消折叠' : '折叠'}</span><span>${ic(I.flag, 13)}举报</span></div></div></div>`).join('')}
+    <div class="grow"></div><div style="padding:12px 16px;border-top:1px solid var(--oline)"><div class="small muted" style="margin-bottom:6px">以 <b style="color:var(--red)">一品湘</b> 回复 吃货老王</div><div class="inp">BGC 一般 35–45 分钟，下单时页面会显示预计时间～</div>
+      <div class="row" style="margin-top:8px"><span class="small muted">不能删除顾客的评论，可以折叠或举报给平台</span><span class="grow"></span><span class="dbtn sm pri">回复</span></div></div></div>
+  </div></div>`, '<b>商家后台：动态列表</b>。每条的看过、进店、带来订单；被平台处理的标红带原因和“申诉”。右边评论抽屉：以店名回复、折叠、举报')
+
+// 8 商家手机版
+S[8] = () => phones([
+  [`<div class="mbar"><span>${ic(I.x, 20)}</span><div class="grow">写动态<small>一品湘 · Makati 店</small></div><span class="tag red" style="line-height:26px;padding:0 12px">发布</span></div>
+    <div class="mscroll">
+      <div class="mcard" style="padding:0;overflow:hidden">${food(1, 'big', `<span class="x" style="position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;display:grid;place-items:center">×</span>`, 'height:190px;border-radius:0')}</div>
+      <div class="row" style="gap:6px">${[13, 0].map(i => food(i, 'sm', '', 'width:56px;height:56px;border-radius:8px')).join('')}<div style="width:56px;height:56px;border-radius:8px;border:1.5px dashed #cdbba3;display:grid;place-items:center;color:#a38f78">${ic(I.cam, 22)}</div></div>
+      <div class="row wrap" style="gap:6px">${['新品上架', '今日特价', '活动预告', '今天休息'].map((t, i) => `<span class="pill ${i === 1 ? 'on' : ''}">${t}</span>`).join('')}</div>
+      <div class="mcard" style="font-size:14px;line-height:1.6">今日特价｜小炒黄牛肉 ₱320 → <b style="color:var(--red)">₱268</b>，只到今晚 9 点 🔥</div>
+      <div class="mcard row">${food(1, 'sm', '', 'width:40px;height:40px;border-radius:8px')}<div class="grow"><b style="font-size:13.5px">小炒黄牛肉</b><div class="small" style="color:var(--red);font-weight:700">₱268 <s class="muted" style="font-weight:400">₱320</s></div></div><span class="small muted">商品卡</span></div>
+      <div class="mcard"><div class="row"><span class="grow">发到附近广场</span>${sw(true, true)}</div><div class="small muted" style="margin-top:3px">今天还能进 1 条 · 大马尼拉</div></div>
+    </div>`, '<b>商家手机版：拍照就发</b>。底部“发动态”直接打开相机，模板带出文字，商品卡显示现价（特价由商品营销设，动态不改价）', 'off'],
+  [`<div class="mbar"><span>${ic(I.back, 20)}</span><div class="grow">这条动态的数据<small>今日新品｜剁椒鱼头…</small></div></div>
+    <div class="mscroll">
+      <div class="mcard"><div class="row small muted">${ic(I.clock, 14)}今天 10:12 发布 · 已进广场 · 置顶</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">${[['看过', '1,280'], ['点开', '312'], ['进店', '96'], ['带来订单', '14 单']].map(([k, v]) => `<div><div class="small muted">${k}</div><b style="font-size:22px">${v}</b></div>`).join('')}</div></div>
+      <div class="mcard"><b style="font-size:14px">从看到到下单</b>
+        ${[['看过', 1280, 100], ['点开', 312, 24], ['进店', 96, 7.5], ['下单', 14, 1.1]].map(([k, v, p]) => `<div style="margin-top:9px"><div class="row small"><span class="grow">${k}</span><b>${v}</b></div><div style="height:9px;border-radius:5px;background:#f0e6d6;margin-top:3px"><div style="height:100%;width:${Math.max(p, 4)}%;background:linear-gradient(90deg,var(--red),#d0532f);border-radius:5px"></div></div></div>`).join('')}
+        <div class="small muted" style="margin-top:9px">14 单共 ₱6,720，其中 9 单是新顾客</div></div>
+      <div class="mcard"><b style="font-size:14px">从哪里看到的</b><div class="row small" style="margin-top:8px"><span class="grow">附近广场</span><b>71%</b></div><div class="row small" style="margin-top:4px"><span class="grow">店铺页“动态”</span><b>24%</b></div><div class="row small" style="margin-top:4px"><span class="grow">别人分享的链接</span><b>5%</b></div></div>
+    </div>`, '<b>一条动态的数据</b>：看过 → 点开 → 进店 → 下单，让商家知道发动态有用（第 5.3 节的口径）', 'off'],
+  [`<div class="mbar"><span>${ic(I.back, 20)}</span><div class="grow">评论<small>3 条新评论</small></div></div>
+    <div class="mscroll" style="gap:0;padding:0;background:#fff">
+      ${[['a3', '吃货老王', '送到 BGC 要多久？', '19:30', 1], ['a5', 'Kenji', '周日还有鱼头吗 🙏', '20:11', 1], ['a4', 'Jessie', '可以少辣吗？', '20:45', 1], ['a1', '阿May', '昨天点了，很下饭！', '19:02']].map(([c, n, t, tm, nw]) => `<div class="dc">${av(c, n[0], 'sm')}<div class="grow"><div class="row small"><b>${n}</b>${nw ? '<span class="tag red">新</span>' : ''}<span class="muted">${tm}</span></div><div style="font-size:14px">${t}</div><div class="ops"><span class="r">回复</span><span>折叠</span><span>举报</span></div></div></div>`).join('')}
+    </div>
+    <div class="dim"></div><div class="sheet"><div class="grab"></div><div class="small muted">以 <b style="color:var(--red)">一品湘</b> 回复 Kenji：周日还有鱼头吗 🙏</div>
+      <div class="inp" style="min-height:60px;align-items:flex-start">有的！周日 11 点开门，限量 20 份，早点下单哦</div>
+      <div class="row wrap" style="gap:6px">${['谢谢支持～', '已经改进了', '欢迎再来', '下单时备注就行'].map(t => `<span class="pill">${t}</span>`).join('')}</div>
+      <div class="bigbtn" style="margin:0;background:var(--red)">回复</div></div>
+    `, '<b>手机上回复评论</b>：新评论在底部菜单红点，不推送。常用回复一点就填', 'off'],
+])
+
+// 9 平台后台：内容审核
+S[9] = () => desk(`${aside('queue')}<div class="main"><div class="top"><div class="grow"><div class="crumb">社区</div><h1>内容审核</h1></div><div class="seg"><span class="on">优先 5</span><span>先审后发 7</span><span>抽检 23</span><span>重复内容 1 批</span></div><span class="dbtn">${ic(I.filter, 15)}大马尼拉</span></div>
+  <div class="row" style="flex:1;min-height:0;align-items:stretch;gap:0">
+  <div style="width:330px;border-right:1px solid var(--oline);background:#fffdf9;overflow:hidden;flex:none">
+    ${[['举报 3.5 分 · 自动折叠', '加我微信 yipin*** 换比索，汇率比银行好…', '食客 5521 · 新顾客', '12 分钟', 'bad', 1], ['AI：可疑 · 骚扰', '楼上那个胖子是不是没见过世面', '吃货老王 · 普通', '18 分钟', 'warn'], ['举报 · 涉及未成年人', '[图片] 我女儿今天…', 'Mia · 普通', '25 分钟', 'bad'], ['新顾客首条 · 先审后发', '这家奶茶太甜了，糖度能不能调', '食客 9014 · 新顾客', '31 分钟', 'off'], ['新店期商家 · 进广场', '开业大酬宾！全场 8 折', '鲜虾云吞面 · 新店第 5 天', '40 分钟', 'off']].map(([src, t, who, w, c, on]) => `<div style="padding:11px 14px;border-bottom:1px solid #f1e9dc;${on ? 'background:#fff3ec;box-shadow:inset 3px 0 0 var(--red)' : ''}"><div class="row"><span class="tag ${c}">${src}</span><span class="grow"></span><span class="tiny muted">等了 ${w}</span></div><div style="margin-top:5px;font-size:13.5px" class="ell">${t}</div><div class="tiny muted">${who}</div></div>`).join('')}
+  </div>
+  <div class="content" style="gap:10px">
+    <div class="panel"><div class="row">${av('a2', '食', 'sm')}<div class="grow"><b>食客 5521</b> <span class="tag warn">新顾客</span><div class="tiny muted">注册 2 天 · 完成订单 1 · 24 小时内发言 12 条 · 以前违规 0</div></div><span class="dbtn sm">看这个人</span></div>
+      <div style="margin-top:10px;font-size:14.5px;line-height:1.7;background:#faf6ef;border-radius:10px;padding:10px 12px">加我<span class="hl">微信 yipin***</span>，<span class="hl">换比索</span>，汇率比银行好，当面交易安全可靠，还可以<span class="hl">代购</span>国内商品 #求推荐</div>
+      <div class="small muted" style="margin-top:6px">原文是中文 · 发在大马尼拉广场 · 11-30 05:12 · 1 张图片</div>
+      <div class="row" style="gap:10px;margin-top:10px;align-items:flex-start">${food(3, '', '', 'width:96px;height:96px;border-radius:8px;filter:blur(0)')}
+        <div class="grow" style="display:grid;gap:6px">
+          <div class="row"><span class="tag bad">AI：违规</span><span class="small">诈骗或导流（换汇、留联系方式），把握 92%</span></div>
+          <div class="row"><span class="tag warn">词库</span><span class="small">命中：换比索（禁止）、代购（可疑）、微信（导流）</span></div>
+          <div class="row"><span class="tag off">重复</span><span class="small">同样文字 24 小时内在 3 个城市出现 9 次（4 个账号）</span></div></div></div></div>
+    <div class="panel"><h2>举报 4 条 <small>共 3.5 分，满 3 分自动折叠</small></h2>
+      ${[['阿May（有订单，1 分）', '诈骗或导流', '这个人在好几个群发'], ['Kenji（有订单，1 分）', '诈骗或导流', ''], ['食客 2201（没有订单，0.5 分）', '广告刷屏', ''], ['吃货老王（有订单，1 分）', '诈骗或导流', '']].map(([w, r, d]) => `<div class="row small" style="padding:5px 0;border-top:1px solid #f3ece1"><b style="width:210px">${w}</b><span class="tag line">${r}</span><span class="muted">${d}</span></div>`).join('')}</div>
+  </div>
+  <div style="width:340px;flex:none;border-left:1px solid var(--oline);background:#fff;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+    <b style="font-size:15.5px">处理</b>
+    <div><div class="lbl">依据哪条规则</div><div class="inp">6. 无关买卖：换汇、代购 ${ic(I.down, 14)}</div><div class="row small" style="margin-top:5px;gap:6px">${cb(true)}同时违反 3. 诈骗或导流</div></div>
+    <div><div class="lbl">这条内容</div>${[['删除', 1], ['不进广场（只在主页）'], ['没有违规，恢复显示']].map(([t, on]) => `<div class="row" style="padding:4px 0">${radio(on)}<span>${t}</span></div>`).join('')}</div>
+    <div><div class="lbl">这个人</div><div class="row" style="padding:4px 0">${cb(true)}<span>禁言</span><div class="seg" style="margin-left:6px"><span>1 天</span><span class="on">7 天</span><span>30 天</span><span>永久</span></div></div>
+      <div class="row" style="padding:4px 0">${cb(true)}<span>清理最近 7 天的全部内容</span><span class="small muted">12 条发言、38 条评论</span></div>
+      <div class="row" style="padding:4px 0">${cb(true)}<span>同一批重复内容一起删（4 个账号）</span></div></div>
+    <div style="background:#faf6ef;border-radius:10px;padding:9px 11px;font-size:12.5px;color:#5a4636"><b>作者会收到：</b>你在大马尼拉广场的一条发言（“加我微信…”）违反了社区规范第 6 条和第 3 条，已删除，由用户举报、管理员确认。你被禁言 7 天到 12-07。14 天内可以申诉一次。</div>
+    <div class="grow"></div><div class="row"><span class="dbtn">跳过</span><span class="grow"></span><span class="dbtn pri">处理并看下一条 <span class="kbd" style="background:#fff2;border-color:#fff6;color:#fff">Enter</span></span></div>
+  </div></div></div>`, '<b>平台后台：内容审核</b>。队列分优先（被举报折叠的）、先审后发、抽检、重复内容。中间看原文、AI 判断、命中的词、重复情况和举报；右边选规则和动作，作者通知自动生成')
+
+// 10 平台后台：用户处罚和一键清理
+S[10] = () => desk(`${aside('users')}<div class="main"><div class="top"><div class="grow"><div class="crumb">社区 / 用户处罚</div><h1>食客 5521</h1></div><div class="inp ph" style="width:280px">${ic(I.search, 15)}搜昵称、手机号后 4 位、编号</div></div>
+  <div class="content" style="flex-direction:row;gap:14px">
+    <div class="col" style="width:330px;gap:12px;flex:none">
+      <div class="panel"><div class="row">${av('a2', '食')}<div class="grow"><b>食客 5521</b> <span class="tag bad">受限</span><div class="tiny muted">+63 917 ••• 2210 · 大马尼拉</div></div></div>
+        <div class="kv" style="margin-top:10px">${[['注册', '2 天前'], ['完成订单', '1 张（₱180）'], ['发言', '14 条（24 小时内 12）'], ['评论', '40 条'], ['被举报', '9 次，来自 7 人'], ['违规', '2 次'], ['现在', '禁言到 12-07 05:20'], ['点单', '不受影响']].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>
+        <div class="row" style="margin-top:10px;gap:6px"><span class="dbtn sm">${ic(I.mute, 14)}改禁言</span><span class="dbtn sm badb">${ic(I.broom, 14)}一键清理</span><span class="dbtn sm">转平台客服</span></div></div>
+      <div class="panel" style="flex:1"><h2>处理记录</h2>
+        ${[['11-30 05:20', 'brian', '删除 1 条 · 禁言 7 天 · 清理 7 天', '第 6、3 条 · 举报'], ['11-29 22:10', '自动', '先审后发 3 条', '新顾客'], ['11-29 21:40', '自动', '拦下 1 条（发出前）', '导流：微信号']].map(([t, w, a, r]) => `<div style="padding:7px 0;border-top:1px solid #f3ece1"><div class="row tiny muted"><span>${t}</span><span class="grow"></span><span>${w}</span></div><div class="small"><b>${a}</b></div><div class="tiny muted">${r}</div></div>`).join('')}
+        <div style="padding:7px 0;border-top:1px solid #f3ece1"><div class="tiny muted">申诉</div><div class="small">还没有</div></div></div>
+    </div>
+    <div class="panel grow" style="padding:6px 8px;overflow:hidden"><div class="row" style="padding:6px 8px"><div class="seg"><span class="on">发言 14</span><span>评论 40</span><span>举报过别人 0</span></div><span class="grow"></span><span class="small muted">已选 12 条</span><span class="dbtn sm badb">删除选中</span></div>
+      <table class="tbl"><thead><tr><th></th><th>内容</th><th>城市</th><th>时间</th><th>状态</th><th class="r">举报</th></tr></thead><tbody>
+      ${[['加我微信 yipin*** 换比索，汇率比银行好…', '大马尼拉', '11-30 05:12', '<span class="tag bad">已删除</span>', 4], ['加我 V 换比索，当面交易安全', '宿务', '11-30 04:58', '<span class="tag ok">显示中</span>', 2], ['代购国内商品，包邮到马尼拉', '大马尼拉', '11-30 04:31', '<span class="tag ok">显示中</span>', 1], ['加我微信换汇，汇率最好', '吉隆坡', '11-30 03:50', '<span class="tag warn">审核中</span>', 0], ['这家店不错 推荐', '大马尼拉', '11-29 22:02', '<span class="tag ok">显示中</span>', 0], ['换汇找我，比银行划算', '曼谷', '11-29 21:40', '<span class="tag off">发出前拦下</span>', 0]].map(([t, c, tm, st, r], i) => `<tr><td>${cb(i < 4 || i === 5)}</td><td><div class="ell" style="max-width:330px">${t}</div></td><td>${c}</td><td class="small muted">${tm}</td><td>${st}</td><td class="r">${r}</td></tr>`).join('')}
+      </tbody></table></div>
+  </div></div>
+  <div style="position:absolute;inset:0;background:rgba(20,16,12,.45);display:grid;place-items:center;z-index:5"><div style="width:520px;background:#fff;border-radius:16px;padding:20px 22px;display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+    <div class="row"><span style="color:var(--bad)">${ic(I.broom, 22)}</span><b style="font-size:17px">一键清理 食客 5521</b></div>
+    <div><div class="lbl">清理范围</div><div class="seg"><span>最近 1 天</span><span class="on">最近 7 天</span><span>最近 30 天</span><span>全部</span></div></div>
+    <div style="background:#faf6ef;border-radius:10px;padding:10px 12px;font-size:13.5px">会删除 <b>12 条发言</b>、<b>38 条评论</b>（3 个城市）。删掉的进回收站 90 天，只有平台能看。<br>作者收到一条合并的通知，写明依据第 3、6 条规则，可以申诉一次。</div>
+    <div><div class="lbl">依据哪条规则</div><div class="inp">3. 诈骗或导流 · 6. 无关买卖 ${ic(I.down, 14)}</div></div>
+    <div class="row small">${cb(true)}同时禁言 30 天（现在是 7 天）</div>
+    <div class="row"><span class="small muted">会记进操作记录</span><span class="grow"></span><span class="dbtn">取消</span><span class="dbtn badb">确认清理</span></div></div></div>`, '<b>平台后台：用户处罚</b>。一个人的级别、订单、发言、被举报和处理记录；“一键清理”删除他最近 1 / 7 / 30 天的全部内容，合并成一条通知')
+
+// 11 平台后台：防刷屏设置
+S[11] = () => desk(`${aside('limits')}<div class="main"><div class="top"><div class="grow"><div class="crumb">社区</div><h1>防刷屏设置</h1></div><span class="small muted">改了马上生效，记进操作记录</span><span class="dbtn pri">保存</span></div>
+  <div class="content" style="flex-direction:row;gap:14px">
+  <div class="col grow" style="gap:12px">
+    <div class="panel"><h2>分级额度 <small>系统按条件自动分级；每天从 0 点（城市所在时区）算</small></h2>
+      <table class="tbl"><thead><tr><th>级别</th><th>条件</th><th class="r">发言/天</th><th class="r">评论/天</th><th class="r">点赞/天</th><th>先审后发</th></tr></thead><tbody>
+      ${[['<span class="tag warn">新顾客</span>', '有完成订单，注册不到 7 天或发言少于 3 条', 2, 10, 100, '前 3 条'], ['<span class="tag ok">普通</span>', '注册 7 天以上、发言 3 条以上、30 天内没被处理', 5, 50, 300, '不用（抽检 10%）'], ['<span class="tag bad">受限</span>', '30 天内被删除或禁言过', 1, 5, 100, '全部'], ['<span class="tag red">商家</span>', '每个品牌；进广场每门店每天 1 条', 10, '—', '—', '新店期进广场的']].map(([l, c, a, b, d, e]) => `<tr><td>${l}</td><td class="small">${c}</td><td class="r"><span class="numf">${a}</span></td><td class="r"><span class="numf">${b}</span></td><td class="r"><span class="numf">${d}</span></td><td class="small">${e}</td></tr>`).join('')}
+      </tbody></table></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="panel"><h2>节奏</h2>${[['两条发言至少隔', '5', '分钟'], ['两条评论至少隔', '10', '秒'], ['同一条下每人每天最多评论', '10', '条'], ['1 分钟内点赞超过', '30', '个就不算']].map(([k, v, u]) => `<div class="row small" style="padding:5px 0"><span class="grow">${k}</span><span class="numf">${v}</span><span style="width:52px">${u}</span></div>`).join('')}</div>
+      <div class="panel"><h2>重复内容和导流</h2>
+        <div class="row small" style="padding:4px 0"><span class="grow">24 小时内同样文字或图片出现</span><span class="numf">3</span><span>次起先审后发</span></div>
+        ${[['手机号', 1], ['微信号、QQ', 1], ['Telegram、LINE、WhatsApp', 1], ['外部链接', 1], ['图片里的二维码', 1], ['商家动态里的门店电话（店铺页本来就有）', 0]].map(([k, on]) => `<div class="row small" style="padding:3px 0"><span class="grow">识别并拦下：${k}</span>${sw(on, 1)}</div>`).join('')}</div>
+    </div>
+    <div class="panel"><h2>举报</h2><div class="row small wrap" style="gap:18px"><span>有订单的人 <span class="numf">1</span> 分</span><span>没订单的人 <span class="numf">0.5</span> 分</span><span>满 <span class="numf">3</span> 分自动折叠</span></div><div class="row small" style="margin-top:8px"><span class="grow">涉及未成年人、人身安全、违法类的举报：1 个就自动折叠</span>${sw(true, 1)}</div><div class="row small" style="margin-top:6px"><span class="grow">一个月举报 10 次以上、9 成没有违规的人，以后举报只算</span><span class="numf">0.2</span><span>分</span></div></div>
+  </div>
+  <div class="col" style="width:390px;gap:12px;flex:none">
+    <div class="panel" style="border:1.5px solid #f0b4aa;background:#fff8f6"><h2 style="color:var(--bad)">${ic(I.pause, 18)}全平台紧急开关</h2><div class="row"><div class="grow small">暂停所有顾客发言和评论，广场只能看，商家动态照常</div>${sw(false)}</div><div class="tiny muted" style="margin-top:6px">打开后后台顶部一直显示红条，防止忘了关</div></div>
+    <div class="panel" style="flex:1"><h2>城市状态 <small>某个城市被刷屏时用</small></h2>
+      ${[['大马尼拉', 'ok', '正常', ''], ['宿务', 'warn', '慢速', '每人 30 分钟 1 条 · 12-01 09:00 自动恢复'], ['吉隆坡', 'ok', '正常', ''], ['新加坡', 'ok', '正常', ''], ['曼谷', 'off', '只开放商家动态', '国家规则'], ['胡志明市', 'blue', '严格', '全部先审后发 · 手动恢复'], ['新山', 'bad', '只读', '审核员忙不过来 · 11-30 20:00 恢复']].map(([c, k, st, d]) => `<div class="row" style="padding:8px 0;border-top:1px solid #f3ece1"><div class="grow"><b>${c}</b><div class="tiny muted">${d || '按分级额度'}</div></div><span class="tag ${k}">${st}</span><span class="muted">${ic(I.down, 14)}</span></div>`).join('')}
+      <div class="small muted" style="margin-top:8px;display:grid;gap:3px"><span><b>慢速</b>：每人每 30 分钟 1 条发言、每分钟 1 条评论</span><span><b>严格</b>：顾客发言和评论全部先审后发</span><span><b>只读</b>：暂停顾客发言和评论</span></div></div>
+  </div></div></div>`, '<b>平台后台：防刷屏设置</b>。分级额度、节奏、重复内容、导流识别、举报阈值都能改；某个城市可以单独设慢速 / 严格 / 只读并自动恢复；全平台一键暂停')
+
+// 12 平台后台：词库和广场城市
+S[12] = () => desk(`${aside('cities')}<div class="main"><div class="top"><div class="grow"><div class="crumb">社区</div><h1>词库 · 广场城市</h1></div></div>
+  <div class="content" style="flex-direction:row;gap:14px">
+  <div class="panel" style="width:520px;flex:none;display:flex;flex-direction:column;gap:10px">
+    <div class="row"><h2 style="margin:0">词库</h2><span class="grow"></span><div class="seg"><span class="on">禁止 186</span><span>可疑 342</span><span>导流规则 9</span></div></div>
+    <div class="small muted">禁止：发出前直接拦下，告诉作者哪条规则。可疑：先审后发。按语言分，12 种语言都能加；会自动识别谐音、拆字和夹空格</div>
+    <div class="row"><div class="inp grow">代购</div><div class="seg"><span>可疑</span><span class="on">禁止</span></div><span class="dbtn pri sm">添加</span></div>
+    <div style="background:#fff8ec;border:1px solid #f0dfb0;border-radius:10px;padding:9px 11px;font-size:13px" class="row"><span style="color:var(--warn)">${ic(I.search, 16)}</span><span class="grow">已发布的内容里有 <b>6 条</b>含“代购”（大马尼拉 4、宿务 2）</span><span class="dbtn sm org">去处理</span></div>
+    <table class="tbl"><thead><tr><th>词</th><th>语言</th><th>规则</th><th class="r">30 天命中</th><th>谁加的</th></tr></thead><tbody>
+      ${[['换汇 / 换比索 / 换马币', '中文', '6 无关买卖', 214], ['USDT', '全部', '6 无关买卖', 97], ['加V / 加薇 / 威信', '中文', '3 导流', 168], ['sugar daddy', 'English', '1 违法', 4], ['包养', '中文', '1 违法', 11], ['代购', '中文', '6 无关买卖', '新'], ['shabu', 'Filipino', '1 毒品', 2]].map(([w, l, r, n]) => `<tr><td><b>${w}</b></td><td>${l}</td><td class="small">${r}</td><td class="r">${n}</td><td class="small muted">brian</td></tr>`).join('')}
+    </tbody></table></div>
+  <div class="panel grow" style="display:flex;flex-direction:column;gap:10px;min-width:0">
+    <div class="row"><h2 style="margin:0">广场城市</h2><span class="grow"></span><span class="small muted">门店保存位置时自动出现新的市</span><span class="dbtn sm">${ic(I.merge, 14)}合并</span></div>
+    <table class="tbl"><thead><tr><th>城市</th><th>包含的市</th><th class="r">店铺</th><th>状态</th></tr></thead><tbody>
+      <tr class="sel"><td><b>大马尼拉</b><div class="tiny muted">Metro Manila · 12 种语言 ✓</div></td><td><div class="row wrap" style="gap:4px">${['Manila', 'Makati', 'Pasay', 'Taguig', 'Quezon City', 'Mandaluyong', 'Parañaque', 'Pasig'].map(c => `<span class="tag line">${c}</span>`).join('')}<span class="small muted">+9</span></div></td><td class="r">128</td><td><span class="tag ok">开放</span></td></tr>
+      <tr><td><b>宿务</b><div class="tiny muted">Cebu</div></td><td><span class="tag line">Cebu City</span> <span class="tag line">Mandaue</span> <span class="tag line">Lapu-Lapu</span></td><td class="r">23</td><td><span class="tag ok">开放</span></td></tr>
+      <tr><td><b>Davao City</b><div class="tiny muted">还没起中文名</div></td><td><span class="tag line">Davao City</span></td><td class="r">2</td><td><span class="tag off">即将开放（不到 3 家）</span></td></tr>
+      <tr><td><b>吉隆坡</b><div class="tiny muted">Kuala Lumpur</div></td><td><span class="tag line">Kuala Lumpur</span> <span class="tag line">Petaling Jaya</span> <span class="tag line">Subang Jaya</span></td><td class="r">56</td><td><span class="tag ok">开放</span></td></tr>
+    </tbody></table>
+    <div class="row" style="margin-top:4px"><h2 style="margin:0">国家规则</h2><span class="grow"></span><span class="small muted">上线一个国家前请当地律师确认</span></div>
+    <table class="tbl"><thead><tr><th>国家</th><th>广场</th><th>发言年龄</th><th>其他</th></tr></thead><tbody>
+      ${[['菲律宾', '<span class="tag ok">开放发言</span>', '16', ''], ['马来西亚', '<span class="tag ok">开放发言</span>', '16', ''], ['新加坡', '<span class="tag ok">开放发言</span>', '16', '举报原因含骚扰、泄露个人信息'], ['泰国', '<span class="tag warn">只开放商家动态</span>', '16', '等 brian 看过再开'], ['越南', '<span class="tag ok">开放发言</span>', '16', '只有 +84 号码能发言和评论（第 147 号政令）'], ['澳大利亚', '<span class="tag warn">只开放商家动态</span>', '16', '等律师确认是否属于排除类'], ['中国大陆', '<span class="tag off">关闭</span>', '—', '']].map(([c, st, a, o]) => `<tr><td><b>${c}</b></td><td>${st}</td><td><span class="numf" style="width:44px">${a}</span></td><td class="small muted">${o}</td></tr>`).join('')}
+    </tbody></table></div>
+  </div></div>`, '<b>平台后台：词库和广场城市</b>。新加的词可以“查已有内容”批量处理；城市由几个市合并而成，起中文名；按国家开放发言、设年龄线')
+
+// 13 顾客端提示和通知
+S[13] = () => phones([
+  [`<div class="row" style="padding:12px 14px;background:#fff;flex:none;border-bottom:1px solid var(--line)"><span class="muted">取消</span><b class="grow" style="text-align:center;font-size:16px">评论</b><span class="tag red" style="font-size:13.5px;line-height:28px;padding:0 14px;border-radius:14px">发送</span></div>
+    <div class="scroll" style="padding:12px"><div class="ta">楼上那个<span class="hl">胖子</span>是不是没见过世面，这也叫好吃？</div></div>
+    <div class="dim"></div><div class="sheet"><div class="grab"></div><div class="row" style="gap:10px"><span style="width:40px;height:40px;border-radius:50%;background:var(--gold-soft);color:var(--red-deep);display:grid;place-items:center">${ic(I.smile, 24)}</span><h3 class="grow">这句话可能会让别人不舒服</h3></div>
+      <div class="small" style="color:#5a4636">广场里大家都是附近的邻居。说说菜本身怎么样，别评价人，好吗？</div>
+      <div class="q" style="background:#f7f3ec;border-radius:8px;padding:8px 10px;font-size:13.5px">楼上那个<span class="hl">胖子</span>是不是没见过世面…</div>
+      <div class="bigbtn" style="margin:2px 0 0">改一下</div><div class="bigbtn line" style="margin:0">照样发（会先经过审核）</div></div>`, '<b>发言前提醒</b>：词库或 AI 觉得可能冒犯人时先提醒一句。Nextdoor 的经验是三成多的人会改或不发'],
+  [`${ptop(1)}<div class="banner">${ic(I.slow, 16)}<span><b>大马尼拉广场现在是慢速模式</b>：每人每 30 分钟能发 1 条。12-01 09:00 恢复</span></div>${topics(0)}
+    <div class="wf"><div class="colw">${wc({ img: 7, ar: '1', tt: '虾球外酥里嫩，小朋友很爱', av: av('a4', 'J', 'xs'), nm: 'Jessie', lv: '12' })}${wc({ txt: '有没有人知道 BGC 哪家早茶好？', av: av('a5', 'K', 'xs'), nm: 'Kenji', lv: '4' })}</div><div class="colw">${wc({ img: 10, ar: '4/5', tt: '生日蛋糕当天能送吗？下午订的晚上就到了', av: av('a3', '王', 'xs'), nm: '吃货老王', lv: '9' })}</div></div>
+    <div class="toast" style="bottom:140px">慢速模式：你 12 分钟前发过一条，18 分钟后可以再发 🙂<div class="tiny" style="opacity:.75;margin-top:2px">发满当天额度时会写：“今天已经发了 2 条，明天再来吧”</div></div>
+    <div class="fab" style="background:#cdbfae;box-shadow:none">${ic(I.clock, 18, 2.4)}18 分钟后</div>${tabs('plaza')}`, '<b>被限制时说清楚</b>：城市慢速模式顶部提示，“发言”按钮显示还要等多久；发满当天额度时告诉他明天再来、怎么升级'],
+  [`${cbar('消息')}<div class="scroll">
+    <div class="ncard"><h4><span style="color:var(--bad)">${ic(I.shield, 20)}</span>你的一条发言被删除了</h4>
+      <div class="q">“加我微信 yipin*** 换比索，汇率比银行好…”</div>
+      <div class="kv">${[['城市', '大马尼拉广场'], ['违反', '社区规范第 6 条（无关买卖：换汇）、第 3 条（导流）'], ['怎么发现', '用户举报，管理员确认'], ['处理', '删除；禁言 7 天，到 12-07 05:20'], ['不影响', '照常点单、看广场、点赞']].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>
+      <div class="row" style="gap:8px;margin-top:4px"><span class="small muted grow">11-30 05:20 · 14 天内可以申诉一次</span><span class="dbtn sm org">看社区规范</span><span class="dbtn sm pri">申诉</span></div></div>
+    <div class="ncard"><h4><span style="color:var(--ok)">${ic(I.check, 20)}</span>你举报的内容已删除</h4><div class="small muted">谢谢你帮广场保持干净。11-30 05:21</div></div>
+    <div class="ncard"><h4><span style="color:var(--red)">${ic(I.heart, 20)}</span>阿May 等 3 人赞了你的晒单</h4><div class="small muted">“剁椒鱼头真的绝了！…” · 11-29 19:40</div></div>
+    <div class="ncard"><h4><span style="color:var(--blue)">${ic(I.chat, 20)}</span>一品湘 回复了你</h4><div class="small muted">“谢谢支持，下次多放点剁椒～” · 11-29 19:05</div></div>
+  </div>${tabs('me')}`, '<b>处理通知</b>：写清楚哪一条、违反哪条规则、怎么发现的、怎么处理、能不能申诉（欧盟 DSA 第 17 条的要求）。赞和评论 1 小时内合并成一条'],
+])
+
+// 14 流程
+S[14] = () => {
+  const B = (x, y, w, h, cls, html) => `<div class="fb ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;overflow:hidden">${html}</div>`
+  const L = (x, y, t) => `<span class="flab" style="left:${x}px;top:${y}px">${t}</span>`
+  const steps = [[190, '1', '频率限制', '分级额度、间隔、城市状态', '超了：“今天已发满” / “18 分钟后再发”'], [270, '2', '导流识别', '手机号、微信号、链接、二维码', '命中：提示删掉再发'], [350, '3', '词库', '禁止词 / 可疑词', '禁止词：拦下，说明哪条规则'], [430, '4', 'AI 审核', '文字和图片，几秒', '违规：拦下 · 可能冒犯：先提醒一句']]
+  return `<div class="desk"><div class="flow"><h2>一条内容从发出到处理</h2><div class="sub">左边是发出前（几秒内自动），中间和下面是发出后，右边是兴趣电商闭环</div>
+  <svg class="fl" viewBox="0 0 1400 820"><defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0L9 4.5 0 9z" fill="#b59f86"/></marker></defs>
+    <g stroke="#b59f86" stroke-width="2" fill="none" marker-end="url(#a)">
+      <path d="M170 172v16"/><path d="M170 252v16"/><path d="M170 332v16"/><path d="M170 412v16"/><path d="M170 492v16"/>
+      ${steps.map(([y]) => `<path d="M280 ${y + 31}h36"/>`).join('')}
+      <path d="M130 582v40"/><path d="M230 582v20h120v20"/>
+      <path d="M450 664h36"/><path d="M730 664h46"/>
+      <path d="M130 702v54h775v-50"/>
+      <path d="M905 626v-52"/><path d="M905 496v-56"/><path d="M905 362v-56"/><path d="M780 265h-16"/>
+    </g></svg>
+  ${B(60, 110, 220, 62, 'k', '<b>写好点“发出”</b>商家动态 / 顾客发言 / 评论')}
+  ${steps.map(([y, n, t, d, r]) => B(60, y, 220, 62, '', `<b><span class="n">${n}</span>${t}</b>${d}`) + B(320, y, 230, 62, 'bad', r)).join('')}
+  ${B(60, 510, 220, 72, 'g', '<b><span class="n">5</span>要不要先审后发</b>新用户前 3 条、受限的人、严格模式、新店期进广场、可疑')}
+  ${L(112, 592, '是')}${L(278, 586, '否')}
+  ${B(40, 626, 180, 76, 'g', '<b>先审后发</b>显示“审核中”，只有作者看得到')}
+  ${B(250, 626, 200, 76, 'ok', '<b>立即发出</b>店铺页、广场、主页都能看到')}
+  ${B(490, 626, 240, 76, '', '<b>发出后</b>举报满 3 分自动折叠 · 新禁止词回溯 · 重复内容 · 抽检 10%')}
+  ${B(780, 626, 250, 76, 'k', '<b>平台审核队列</b>优先（被折叠的）→ 先审后发 → 抽检 → 重复内容')}
+  ${L(470, 750, '先审后发的直接进队列')}
+  ${B(780, 496, 250, 76, 'k', '<b>处理</b>内容：没有违规 / 不进广场 / 删除；人：禁言、清理、广场暂停')}
+  ${B(780, 362, 250, 76, '', '<b>通知作者</b>哪一条、违反哪条规则、怎么发现的、怎么处理、能不能申诉')}
+  ${B(780, 228, 250, 76, 'g', '<b>申诉一次</b>14 天内提出，另一位管理员 7 天内复核')}
+  ${B(560, 228, 200, 76, 'ok', '<b>改判</b>恢复内容、取消禁言、违规次数减掉')}
+  ${B(560, 362, 200, 112, '', '<b>AI 不直接删已发出的内容</b>只在发出前拦下，或者送进队列。删除和禁言都要人点')}
+  <div style="position:absolute;left:1090px;top:96px;width:280px;height:690px;border-left:2px dashed #e2d3bd;padding-left:22px">
+    <b style="font-size:16px">兴趣电商闭环</b>
+    ${[['商家发动态 · 顾客晒单', '模板、拍照就发、标“已下单”', 'k'], ['广场里被看到', '按城市、推荐 / 最新 / 关注', ''], ['点卡片、同款、进店', '商品卡加购、领券卡直接领', 'g'], ['下单', '价格照常由计价引擎算', 'ok'], ['吃完晒单', '订单详情“晒一晒”，带出店和商品', 'k'], ['商家看数据', '看过 → 进店 → 带来订单，下周多发', '']].map(([t, d, c], i) => `<div class="fb ${c}" style="position:relative;left:0;top:0;margin-top:${i ? 34 : 14}px;width:250px"><b>${i + 1}. ${t}</b>${d}</div>${i < 5 ? `<div style="position:relative;height:0"><div style="position:absolute;left:120px;top:4px;color:#b59f86;font-size:18px">↓</div></div>` : ''}`).join('')}
+    <div class="small muted" style="margin-top:14px">6 回到 1：商家看到效果，就愿意天天发</div></div>
+  </div><div class="dcap"><b>流程</b>：发出前四道自动检查（几秒），发出后举报、抽检、回溯进同一个队列；处理一定通知作者，可以申诉一次。右边是动态带来订单的闭环</div></div>`
+}
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
