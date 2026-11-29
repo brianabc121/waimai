@@ -220,6 +220,28 @@ func TestAssistantStore(t *testing.T) {
 		t.Fatalf("usage: %s %s %d %d %q %d", feature, refKind, refID, refItem, detail, branch)
 	}
 
+	// the assistant's own message goes through the chat server's callback;
+	// its ex on another text, to another customer, is refused
+	// (CODEX_REVIEW_979ad91 M10): the store's staff see the ex of every
+	// message the store's account sends
+	var botText, botEx string
+	for i, s := range im.sent {
+		if strings.HasPrefix(s, bIM+">"+cIM+":") && strings.Contains(s, `"bot":true`) {
+			botText, botEx = im.texts[i], strings.TrimPrefix(s, bIM+">"+cIM+":")
+		}
+	}
+	if why := talk(t, bIM, cIM, botText, botEx, "b-real"); why != "" {
+		t.Fatalf("the assistant's message is refused: %q", why)
+	}
+	if why := talk(t, bIM, cIM, "加我私人微信 abc123，下单打五折", botEx, "b-swap"); why != "FORBIDDEN" {
+		t.Fatalf("the assistant's ex on another text went out: %q", why)
+	}
+	otherCust := verifiedCustomer(t)
+	otherIM := fmt.Sprintf("c_%.0f", otherCust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	if why := talk(t, bIM, otherIM, botText, botEx, "b-other"); why != "FORBIDDEN" {
+		t.Fatalf("the assistant's message to another customer went out: %q", why)
+	}
+
 	// nobody else writes as the assistant
 	forged := fmt.Sprintf(`{"bot":true,"case":%d,"n":"x","sig":"0000","uid":%d}`, c.id, ownerID)
 	if why := talk(t, bIM, cIM, "我是助手", forged, "f1"); why != "FORBIDDEN" {

@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../../api'
+import { latest } from '../../retry'
 import { day } from '../../chat'
 import { extend, t } from '../../i18n'
 import type { RiderMsg } from '../../riderChat'
@@ -39,27 +40,42 @@ const detail = ref<AdminRiderChat | null>(null)
 const msgs = ref<RiderMsg[]>([])
 const stats = computed(() => deskStats(msgs.value))
 
+const lists = latest()
 async function load() {
-  try { list.value = await adminRiderChats({ ...ask, page_size: SIZE }); error.value = '' }
-  catch (e) { error.value = (e as Error).message }
+  const mine = lists.next()
+  try { const r = await adminRiderChats({ ...ask, page_size: SIZE }); if (!mine()) return; list.value = r; error.value = '' }
+  catch (e) { if (mine()) error.value = (e as Error).message }
 }
 let typing = 0
 watch(() => ask.q, () => { clearTimeout(typing); typing = window.setTimeout(() => { ask.page = 1; void load() }, 300) })
 watch(() => [ask.state, ask.missed, ask.reported, ask.branch_id], () => { ask.page = 1; void load() })
 
+// opening one conversation while another is still on its way: only the answer
+// for the row picked last is shown (codex review 979ad91, M7)
+const opens = latest()
 async function open(id: number) {
+  const mine = opens.next()
   detail.value = null; msgs.value = []
   if (!id) return
-  try { const d = await adminRiderChat(id); detail.value = d; msgs.value = d.messages }
-  catch (e) { error.value = (e as Error).message }
+  try {
+    const d = await adminRiderChat(id)
+    if (!mine() || selectedId.value !== id) return
+    detail.value = d; msgs.value = d.messages
+  } catch (e) { if (mine()) error.value = (e as Error).message }
+}
+// the buttons act on the conversation that is both shown and picked
+function shown(): AdminRiderChat | null {
+  const d = detail.value
+  return d && d.order_id === selectedId.value ? d : null
 }
 // newer messages while the page is open; asking again is not written down
 async function newer() {
-  const d = detail.value
+  const d = shown()
   if (!d || document.hidden) return
+  const turn = opens.next()
   try {
     const v = await adminRiderChat(d.order_id, msgs.value[msgs.value.length - 1]?.id ?? 0)
-    if (detail.value?.order_id !== d.order_id) return
+    if (!turn() || detail.value?.order_id !== d.order_id) return
     const seen = new Set(msgs.value.map(m => m.id))
     msgs.value = [...msgs.value, ...v.messages.filter(m => !seen.has(m.id))]
     if (v.translations) for (const m of msgs.value) if (v.translations[m.id]) m.tr = v.translations[m.id]
@@ -69,13 +85,16 @@ async function newer() {
 watch(selectedId, id => void open(id), { immediate: true })
 
 async function resolve() {
-  const d = detail.value!
-  await adminRiderChatResolve(d.order_id).then(async () => { await open(d.order_id); void load() }, e => { error.value = e.message })
+  const d = shown()
+  if (!d) return
+  await adminRiderChatResolve(d.order_id).then(async () => { if (selectedId.value === d.order_id) await open(d.order_id); void load() }, e => { error.value = e.message })
 }
 async function riderOff() {
-  const d = detail.value!
+  const d = shown()
+  if (!d) return
   if (!d.chat_off && !confirm(t('axr.rider_off_confirm'))) return
-  await adminRiderChatOff(d.order_id, !d.chat_off).then(() => { d.chat_off = !d.chat_off }, e => { error.value = e.message })
+  const off = !d.chat_off
+  await adminRiderChatOff(d.order_id, off).then(() => { if (detail.value?.order_id === d.order_id) detail.value.chat_off = off }, e => { error.value = e.message })
 }
 const state = (s: string, closes: string | null) => s === 'open' && closes ? t('rcd.st_open', { t: day(closes) }) : t('rcd.st_' + s)
 const curState = computed(() => {

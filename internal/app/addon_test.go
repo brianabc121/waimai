@@ -275,3 +275,58 @@ func TestCustomerAddonEndsWithTheOrder(t *testing.T) {
 	_, err = a.StaffAddonQuote(ctx, d.ID, app.StaffAddonInput{Items: []app.StaffLine{{ItemID: s.water, Qty: 1}}})
 	wantCode(t, err, "ADDON_CLOSED")
 }
+
+// The customer's add-on whose answer was lost (codex review 979ad91, H5):
+// sending it again with the same key adds nothing, and so does sending it
+// again after the page was opened again, when the total to expect is worked
+// out anew (the page then takes "the key was used" as sent).
+//
+// Hand-worked (tax 12% on top, service 5%, packaging 10.00 an order, pickup):
+//   - water 30.00: service 1.50; tax (30.00 + 10.00 + 1.50) × 12% = 4.98; total 46.48
+//   - add tea 69.00: subtotal 99.00, service 4.95, tax (99.00 + 10.00 + 4.95) × 12%
+//     = 13.674 → 13.67; total 99.00 + 10.00 + 4.95 + 13.67 = 127.62
+func TestCustomerAddonSentAgainAddsOnce(t *testing.T) {
+	s := newStore(t, false)
+	ctx := context.Background()
+	a := testApp
+	o, tok := s.placeTok(t, "pickup", []app.QuoteLineInput{{ItemID: s.water, Qty: 1}})
+	if o.Totals.Total != 4648 {
+		t.Fatalf("placed: %+v", o.Totals)
+	}
+	checked(t, "placed", o.ID)
+	tea := []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}}
+	q, err := a.CustomerAddonQuote(ctx, tok, app.AddonInput{Items: tea})
+	noErr(t, err)
+	if q.After.Total != 12762 {
+		t.Fatalf("quote: %+v", q.After)
+	}
+	key := uniq("addon")
+	first := app.AddonInput{Items: tea, ExpectedTotal: &q.After.Total}
+	o, err = a.CustomerAddon(ctx, tok, key, first)
+	noErr(t, err)
+	if o.Totals.Total != 12762 || len(o.Batches) != 2 || countItems(o, "tea") != 1 {
+		t.Fatalf("added: total %d, %d batches, tea %d", o.Totals.Total, len(o.Batches), countItems(o, "tea"))
+	}
+	checked(t, "added", o.ID)
+
+	// the answer was lost: the page sends the same again
+	o, err = a.CustomerAddon(ctx, tok, key, first)
+	noErr(t, err)
+	if o.Totals.Total != 12762 || len(o.Batches) != 2 || countItems(o, "tea") != 1 {
+		t.Fatalf("sent again: total %d, %d batches", o.Totals.Total, len(o.Batches))
+	}
+	checked(t, "sent again", o.ID)
+
+	// the page was opened again: the cart still has the tea, the total to
+	// expect now counts it twice, the key is the one kept for the order
+	q, err = a.CustomerAddonQuote(ctx, tok, app.AddonInput{Items: tea})
+	noErr(t, err)
+	_, err = a.CustomerAddon(ctx, tok, key, app.AddonInput{Items: tea, ExpectedTotal: &q.After.Total})
+	wantCode(t, err, "IDEMPOTENCY_CONFLICT")
+	o, err = a.OrderByToken(ctx, tok)
+	noErr(t, err)
+	if o.Totals.Total != 12762 || len(o.Batches) != 2 || countItems(o, "tea") != 1 {
+		t.Fatalf("after the page was opened again: total %d, %d batches", o.Totals.Total, len(o.Batches))
+	}
+	checked(t, "opened again", o.ID)
+}

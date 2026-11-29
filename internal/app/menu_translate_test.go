@@ -353,3 +353,64 @@ func TestPlatformTranslation(t *testing.T) {
 		t.Fatalf("%d translations of a deleted banner", n)
 	}
 }
+
+// editingTranslator is the translation service while the merchant edits: on
+// its first call the merchant saves their own Thai and English for one item.
+type editingTranslator struct {
+	markTranslator
+	edit func()
+}
+
+func (e *editingTranslator) Translate(ctx context.Context, from, to string, texts []string) ([]string, error) {
+	if e.edit != nil {
+		e.edit()
+		e.edit = nil
+	}
+	return e.markTranslator.Translate(ctx, from, to, texts)
+}
+
+// The merchant's own translation saved while the service is translating stays
+// theirs, and so does the English name on the item (codex review 979ad91, M11).
+func TestMachineTranslationKeepsEditsMadeMeanwhile(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	s := newStore(t, false)
+	a := app.New(testApp.DB, "test-secret")
+	tr := &editingTranslator{}
+	tr.edit = func() {
+		noErr(t, a.SaveTranslations(ctx, s.branchID, []app.TranslationEdit{
+			{Entity: "item", EntityID: s.tea, Field: "name", Lang: "th", Text: "ชาของฉัน"},
+			{Entity: "item", EntityID: s.tea, Field: "name", Lang: "en", Text: "My tea"},
+		}, s.staff))
+	}
+	a.Translator = tr
+	noErr(t, a.TranslateMenu(ctx, s.branchID, false))
+	if tr.edit != nil {
+		t.Fatal("the service was not asked")
+	}
+	row := func(id int64, lang string) (text, status string) {
+		t.Helper()
+		noErr(t, a.DB.QueryRow(ctx, `SELECT text, status FROM content_translations
+			WHERE entity='item' AND entity_id=$1 AND field='name' AND lang=$2`, id, lang).Scan(&text, &status))
+		return
+	}
+	for lang, want := range map[string]string{"th": "ชาของฉัน", "en": "My tea"} {
+		if text, status := row(s.tea, lang); text != want || status != "human" {
+			t.Fatalf("tea %s after the run: %q %s, want the merchant's %q", lang, text, status, want)
+		}
+	}
+	var nameEn string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT name_en FROM menu_items WHERE id=$1`, s.tea).Scan(&nameEn))
+	if nameEn != "My tea" {
+		t.Fatalf("tea name_en %q, want the merchant's English", nameEn)
+	}
+	// everything else the service translated is stored as usual
+	if text, status := row(s.chicken, "th"); text != "th:chicken" || status != "machine" {
+		t.Fatalf("chicken th: %q %s", text, status)
+	}
+	// and the next run leaves the merchant's translations alone
+	noErr(t, a.TranslateMenu(ctx, s.branchID, false))
+	if text, status := row(s.tea, "th"); text != "ชาของฉัน" || status != "human" {
+		t.Fatalf("tea th after the next run: %q %s", text, status)
+	}
+}

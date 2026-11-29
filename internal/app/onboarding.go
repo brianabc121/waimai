@@ -458,8 +458,8 @@ func (a *App) sendPlatformNote(ctx context.Context, branchID int64, name, text s
 	if err := a.platformAccount(ctx); err != nil {
 		return err
 	}
-	if err := a.chatAccount(ctx, branchIM(branchID), name); err != nil {
+	if err := a.chatAccount(ctx, deskIM(branchID), name); err != nil {
 		return err
 	}
-	return a.IM.SendText(ctx, platformIM, branchIM(branchID), text, `{"auto":true}`)
+	return a.IM.SendText(ctx, platformIM, deskIM(branchID), text, `{"auto":true}`)
 }

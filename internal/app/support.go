@@ -60,8 +60,8 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 	if h.SessionType != 1 {
 		return nil, ErrValidation("only one-to-one chat is supported")
 	}
-	fromKind, fromID := imParty(h.SendID)
-	toKind, toID := imParty(h.RecvID)
+	fromKind, fromID := supportKind(imParty(h.SendID))
+	toKind, toID := supportKind(imParty(h.RecvID))
 	m := &supportMsg{sender: fromKind}
 	switch {
 	case h.SendID == platformIM && (toKind == "customer" || toKind == "store"):
@@ -107,15 +107,28 @@ func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
 		return nil, err
 	}
 	if m.claimsBot {
-		m.bot, m.botCase = a.assistBotEx(h.Ex)
+		m.bot, m.botCase = a.assistBotEx(h.Ex, h.SendID, h.RecvID, m.body)
 		m.bot = m.bot && m.sender == "platform" && m.msgKind == "text"
 	}
 	return m, nil
 }
 
-// supportParty reads c_<id> or b_<id> and checks that it exists.
+// supportKind is who a support conversation is with: a store talks to the
+// platform from its desk account (s_<id>), never from the account its staff
+// answer customers with (b_<id>).
+func supportKind(kind string, id int64) (string, int64) {
+	switch kind {
+	case "desk":
+		return "store", id
+	case "store":
+		return "", 0
+	}
+	return kind, id
+}
+
+// supportParty reads c_<id> or s_<id> and checks that it exists.
 func (a *App) supportParty(ctx context.Context, party string) (kind string, id int64, err error) {
-	kind, id = imParty(party)
+	kind, id = supportKind(imParty(party))
 	var ok bool
 	switch kind {
 	case "customer":
@@ -347,6 +360,19 @@ func (a *App) runSupportAlert(ctx context.Context, j supportAlertJob) error {
 
 func (a *App) platformAccount(ctx context.Context) error {
 	return a.chatAccount(ctx, platformIM, platformNickname)
+}
+
+// StoreDeskLogin signs a store's browser in to its messages with the
+// platform: only for those with the support permission.
+func (a *App) StoreDeskLogin(ctx context.Context, branchID int64) (*ChatLogin, error) {
+	var name string
+	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
+		return nil, err
+	}
+	if err := a.chatAccount(ctx, deskIM(branchID), name); err != nil {
+		return nil, err
+	}
+	return a.chatLogin(ctx, deskIM(branchID))
 }
 
 // PlatformChatLogin signs an administrator's browser in to the platform's inbox.
@@ -767,7 +793,7 @@ func (a *App) SupportThreadOf(ctx context.Context, party string) (*ChatThread, e
 
 // CustomerParty and StoreParty are the accounts a support conversation is with.
 func CustomerParty(id int64) string { return customerIM(id) }
-func StoreParty(id int64) string    { return branchIM(id) }
+func StoreParty(id int64) string    { return deskIM(id) }
 
 // supportBrands are the brands a support conversation can be about: a
 // store's own, main first; for a customer those of their messages and orders.

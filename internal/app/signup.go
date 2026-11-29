@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Merchants open their own store (docs/MERCHANT_SIGNUP_DESIGN.md §5): a
@@ -591,15 +592,27 @@ func (a *App) BindPhoneOTP(ctx context.Context, userID int64, phone, ip string) 
 	})
 }
 
-// BindPhone adds the number to the account; from then on it signs in with it
-// and can set a new password with it.
-func (a *App) BindPhone(ctx context.Context, userID int64, phone, code string) (string, error) {
+// BindPhone adds the number to the account, or changes it; from then on it
+// signs in with it and can set a new password with it. The sign-in password
+// is asked for, so that a sign-in left open (a shared tablet, a back office
+// someone walked away from) cannot put another number on the account and
+// take it over by resetting the password (CODEX_REVIEW_979ad91 H1).
+func (a *App) BindPhone(ctx context.Context, userID int64, phone, code, password string) (string, error) {
 	phone, err := normalizeCustomerPhone(phone)
 	if err != nil {
 		return "", err
 	}
 	var refused error
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var hash string
+		if err := tx.QueryRow(ctx, `SELECT password_hash FROM users WHERE id=$1 AND active FOR UPDATE`, userID).Scan(&hash); err != nil {
+			return err
+		}
+		// before the code, which a wrong password leaves unused
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+			refused = Err(http.StatusUnauthorized, "BAD_PASSWORD", "wrong password")
+			return nil
+		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "otp:"+phone); err != nil {
 			return err
 		}

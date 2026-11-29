@@ -472,7 +472,7 @@ brian 的要求：
 - “账号”输入框的标签改成“**手机号或用户名**”，输入的是手机号时自动按 E.164 匹配已验证的手机号。
 - 密码框下面加“**忘记密码**”，进 `/login/forgot`：输手机号 → 收验证码 → 设新密码。只对绑定了已验证手机号的账号有效；其他账号提示“请联系店主或平台重置”。重设后这个账号的其他登录会话全部失效。
 - “商家后台”标签下面加“还没有账号？免费开店”。
-- 老账号（平台建的店主）可以在后台右上角“我的账号”里**绑定手机号**（收验证码），绑定后就能用手机号登录和找回密码。
+- 老账号（平台建的店主）可以在后台右上角“我的账号”里**绑定手机号**（收验证码），绑定后就能用手机号登录和找回密码。绑定和换绑都要输入登录密码；员工工作台的登录不能绑定或换绑（codex 第二次审查 H1：否则留在共用平板上的登录能换上自己的号码、重设密码、拿走账号）。
 - 员工工作台标签、安卓 App、平台管理员 `/admin/login` 都不变。
 
 ### 10.2 官网
@@ -520,7 +520,7 @@ brian 的要求：
 | `POST /api/v1/signup/otp` | 发注册验证码。限速同顾客验证码，加注册专用的每地址每天上限 |
 | `POST /api/v1/signup` | 手机号、验证码（从“我的”来的可以带顾客会话代替）、密码、称呼、店名、业态、经营方式、位置。建店并登录，返回门店 |
 | `POST /api/v1/auth/password/otp`、`POST /api/v1/auth/password/reset` | 找回密码 |
-| `POST /api/v1/auth/phone/otp`、`POST /api/v1/auth/phone/bind` | 老账号绑定手机号 |
+| `POST /api/v1/auth/phone/otp`、`POST /api/v1/auth/phone/bind` | 老账号绑定、换绑手机号（bind 要带登录密码 `password`；工作台登录返回 403 `WORK_SESSION`） |
 | `GET /merchant/branches/:bid/onboarding` | 每一步的状态、进度、试单二维码 |
 | `POST /merchant/branches/:bid/onboarding/ack`、`/skip`、`/dismiss` | 确认、稍后再做、收起引导 |
 | `POST /merchant/branches/:bid/onboarding/try-token` | 换一个试单码 |

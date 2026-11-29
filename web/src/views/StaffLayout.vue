@@ -266,7 +266,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           <LangButton class="lang" />
         </div>
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
-        <button v-if="!viewing" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>
+        <button v-if="!viewing && session.user?.entry !== 'work'" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <router-link v-if="!viewing" class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
       </div>

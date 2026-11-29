@@ -37,6 +37,16 @@ func (s *Server) customerSupportImage(c *gin.Context) {
 
 // ---- store ----
 
+// storeSupportLogin signs the store's page in to its messages with the
+// platform, as its own account: the chat account answers customers and is
+// for those who may (CODEX_REVIEW_979ad91 H2).
+func (s *Server) storeSupportLogin(c *gin.Context) {
+	if bid, ok := branchScope(c, pSupport); ok {
+		l, err := s.App.StoreDeskLogin(c, bid)
+		reply(c, l, err)
+	}
+}
+
 func (s *Server) storeSupport(c *gin.Context) {
 	if bid, ok := branchScope(c, pSupport); ok {
 		v, err := s.App.SupportOf(c, app.StoreParty(bid), false)

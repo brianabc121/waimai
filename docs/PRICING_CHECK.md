@@ -169,7 +169,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 5 | 结账打折、抹零、改实收；打折只打菜品，抹零和改实收不影响税 | 样例 S3、S6；`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid` |
 | 6 | 规格加价、加料；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
 | 7 | 代客下单 | `TestStoreMembersAndStaffOrders`、`TestPricingFixStaffOrderPromotion` |
-| 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份 | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon` |
+| 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份；顾客加单没收到回复再发一次、重新打开页面再发，都只加一次（同一个幂等键） | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon`、`TestCustomerAddonSentAgainAddsOnce` |
 | 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余；接单前退掉的菜接单后仍是退掉的 | 样例 S24；`TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines`、`TestPricingSampleS24_VoidBeforeAccept` |
 | 10 | 按菜退款：带上活动、券、结账打折和抹零；退款进对账；分几次退和一次退一样多；只能退实际收到的（骑手少收、没收的单） | 样例 S8、S11、S12、S13、S14、S15；`TestPricingFixDineRefundPromo`、`TestPricingFixRefundStaffDiscount`、`TestRefundLastDishTakesFees`、`TestRefundSplitSamples_S12_S13`、`TestRefundSplitEqualsOnce`、`TestRefundOnlyWhatWasReceived`、`TestPricingSampleS15_OrderKeepsItsPromotion`、`TestDineRefundStaysWithItsPromotion` |
 | 11 | 商家改了活动规则、服务费率、税率之后，老订单的改单仍按下单（开台）时的快照 | `TestPricingFixServiceChargeDrift`、`TestPricingFixPromoKindDrift`、`TestDishPromotions` |

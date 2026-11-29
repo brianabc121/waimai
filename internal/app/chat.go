@@ -49,7 +49,13 @@ const (
 func customerIM(id int64) string { return "c_" + strconv.FormatInt(id, 10) }
 func branchIM(id int64) string   { return "b_" + strconv.FormatInt(id, 10) }
 
-// imParty reads c_<id>, b_<id> or the platform's p_1.
+// deskIM is the store's account for its messages with the platform. It is
+// not the store's chat account: only those who may write to the platform
+// get it, not everyone who answers customers (CODEX_REVIEW_979ad91 H2).
+func deskIM(id int64) string { return "s_" + strconv.FormatInt(id, 10) }
+
+// imParty reads c_<id>, b_<id>, s_<id> or the platform's p_1. A store's
+// account with the platform is kind "desk".
 func imParty(userID string) (kind string, id int64) {
 	if len(userID) < 3 || userID[1] != '_' {
 		return "", 0
@@ -63,6 +69,8 @@ func imParty(userID string) (kind string, id int64) {
 		return "customer", n
 	case 'b':
 		return "store", n
+	case 's':
+		return "desk", n
 	case 'p':
 		return "platform", n
 	}
@@ -144,6 +152,9 @@ func (a *App) chatAccessChanged(ctx context.Context, branchID int64) {
 	}
 	if err := a.IM.Logout(ctx, branchIM(branchID)); err != nil {
 		log.Printf("chat: sign out store %d after an access change: %v", branchID, err)
+	}
+	if err := a.IM.Logout(ctx, deskIM(branchID)); err != nil {
+		log.Printf("chat: sign out store %d's platform messages after an access change: %v", branchID, err)
 	}
 }
 
@@ -635,7 +646,7 @@ func (a *App) readChat(h *ChatHook) (*chatMsg, error) {
 		return nil, err
 	}
 	if m.claimsBot {
-		m.bot, m.botCase = a.assistBotEx(h.Ex)
+		m.bot, m.botCase = a.assistBotEx(h.Ex, h.SendID, h.RecvID, m.body)
 		m.bot = m.bot && m.sender == "store" && m.kind == "text"
 	}
 	return m, nil

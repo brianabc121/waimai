@@ -474,12 +474,29 @@ func TestResetPasswordAndBindPhone(t *testing.T) {
 	mine := signupPhone()
 	bcode, err := a.BindPhoneOTP(ctx, ownerID, mine, "")
 	noErr(t, err)
-	_, err = a.BindPhone(ctx, ownerID, mine, "000000x")
+	_, err = a.BindPhone(ctx, ownerID, mine, "000000x", "password1")
 	wantCode(t, err, "OTP_INVALID")
-	got, err := a.BindPhone(ctx, ownerID, mine, bcode)
+	// a sign-in left open cannot put a number on the account (H1): the
+	// password is asked for, and a wrong one leaves the code unused
+	_, err = a.BindPhone(ctx, ownerID, mine, bcode, "")
+	wantCode(t, err, "BAD_PASSWORD")
+	_, err = a.BindPhone(ctx, ownerID, mine, bcode, "password9")
+	wantCode(t, err, "BAD_PASSWORD")
+	got, err := a.BindPhone(ctx, ownerID, mine, bcode, "password1")
 	noErr(t, err)
 	if got != mine {
 		t.Fatalf("bound %q", got)
+	}
+	// changing it to another number asks for the password too
+	other := signupPhone()
+	ocode, err := a.BindPhoneOTP(ctx, ownerID, other, "")
+	noErr(t, err)
+	_, err = a.BindPhone(ctx, ownerID, other, ocode, "wrong")
+	wantCode(t, err, "BAD_PASSWORD")
+	var now string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT phone FROM users WHERE id=$1`, ownerID).Scan(&now))
+	if now != mine {
+		t.Fatalf("the number became %q without the password", now)
 	}
 	_, u, err := a.LoginTo(ctx, mine, "password1", app.EntryOffice)
 	noErr(t, err)

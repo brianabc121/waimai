@@ -81,3 +81,6 @@ func (a *App) MigrateRelaySettings(ctx context.Context) error { return a.migrate
 func (a *App) StoreTextOK(ctx context.Context, branchID int64) (bool, error) {
 	return storeTextOK(ctx, a.DB, branchID)
 }
+
+// RunJobLane runs one turn of the quick lane of jobs, or of the long one.
+func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) { return a.runLane(ctx, long) }
