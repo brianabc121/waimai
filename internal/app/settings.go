@@ -20,6 +20,7 @@ import (
 
 	"github.com/brianabc121/waimai/internal/config"
 	"github.com/brianabc121/waimai/internal/sms"
+	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // Keys of outside services, set by the platform administrator in the back
@@ -55,6 +56,18 @@ var settingDefs = []settingDef{
 	{"MENU_VISION_MODEL", "vision", false, func(c *config.Config) *string { return &c.MenuVisionModel }},
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
 	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
+	{"STORAGE_DRIVER", "storage", false, func(c *config.Config) *string { return &c.StorageDriver }},
+	{"S3_PROVIDER", "storage", false, func(c *config.Config) *string { return &c.S3Provider }},
+	{"S3_ENDPOINT", "storage", false, func(c *config.Config) *string { return &c.S3Endpoint }},
+	{"S3_REGION", "storage", false, func(c *config.Config) *string { return &c.S3Region }},
+	{"S3_ACCESS_KEY_ID", "storage", false, func(c *config.Config) *string { return &c.S3AccessKeyID }},
+	{"S3_SECRET_ACCESS_KEY", "storage", true, func(c *config.Config) *string { return &c.S3SecretAccessKey }},
+	{"S3_BUCKET_PUBLIC", "storage", false, func(c *config.Config) *string { return &c.S3BucketPublic }},
+	{"S3_BUCKET_PRIVATE", "storage", false, func(c *config.Config) *string { return &c.S3BucketPrivate }},
+	{"CDN_BASE_URL", "storage", false, func(c *config.Config) *string { return &c.CDNBaseURL }},
+	{"UPLOAD_DIRECT", "storage", false, func(c *config.Config) *string { return &c.UploadDirect }},
+	{"CF_ZONE_ID", "storage", false, func(c *config.Config) *string { return &c.CFZoneID }},
+	{"CF_PURGE_TOKEN", "storage", true, func(c *config.Config) *string { return &c.CFPurgeToken }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 	{"RIDER_CHAT_HOURS", "rider_chat", false, func(c *config.Config) *string { return &c.RiderChatHours }},
 }
@@ -120,6 +133,9 @@ type integrations struct {
 	tr      Translator
 	reader  MenuReader
 	ocr     PriceChecker
+	objects storage.Store
+	// objectsOn: new files go to the object store
+	objectsOn bool
 }
 
 func buildIntegrations(cfg config.Config) (*integrations, error) {
@@ -139,6 +155,19 @@ func buildIntegrations(cfg config.Config) (*integrations, error) {
 		in.sms = sender
 	}
 	in.tr = newTranslator(cfg)
+	// The store is reachable whenever it is filled in, so that files already
+	// in it keep showing after new ones were sent back to the database; the
+	// driver only says where new files go.
+	if sc := storageConfig(cfg); sc.Check() == "" {
+		store, err := storage.NewS3(sc)
+		if err != nil {
+			return nil, fmt.Errorf("object storage: %w", err)
+		}
+		in.objects = store
+	} else if strings.EqualFold(cfg.StorageDriver, "s3") {
+		return nil, fmt.Errorf("object storage: %s", sc.Check())
+	}
+	in.objectsOn = in.objects != nil && strings.EqualFold(cfg.StorageDriver, "s3")
 	in.reader = newMenuReader(cfg)
 	in.ocr = newPriceChecker(cfg)
 	if cfg.VAPIDPublicKey != "" && cfg.VAPIDPrivateKey != "" {
@@ -163,6 +192,9 @@ func (a *App) install(in *integrations, signature string) {
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
+	if !a.objectsFixed {
+		a.Objects, a.objectsOn = in.objects, in.objectsOn
+	}
 	a.effective, a.settingsSig = &in.cfg, signature
 }
 

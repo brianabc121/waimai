@@ -56,6 +56,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/chats" data-testid="nav-chats">{{ t('ad.chats') }}</router-link>
       <div class="grp">{{ t('ad.g_system') }}</div>
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
+      <router-link to="/admin/storage" data-testid="nav-storage">{{ t('ad.storage') }}</router-link>
       <router-link to="/admin/i18n" data-testid="nav-i18n">{{ t('ad.i18n.nav') }}</router-link>
       <router-link to="/admin/audit">{{ t('ad.audit') }}</router-link>
     </nav>

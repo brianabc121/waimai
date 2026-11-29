@@ -110,9 +110,15 @@ func sniffMedia(b []byte) (kind, mime string) {
 	return "", ""
 }
 
+var errMediaFull = Err(http.StatusConflict, "MEDIA_FULL", "a store can have at most 8 promotional pictures and videos")
+
+// mediaKindOf is what a file of a type is shown as.
+var mediaKindOf = map[string]string{"image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "gif",
+	"video/mp4": "video", "video/webm": "video", "video/quicktime": "video"}
+
 var mediaLimit = map[string]int{"image": MediaImageMax, "gif": MediaGIFMax, "video": MediaVideoMax}
 
-const mediaCols = `id, kind, token, poster IS NOT NULL, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, active, size, created_at`
+const mediaCols = `id, kind, token, (poster IS NOT NULL OR poster_object IS NOT NULL), title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, active, size, created_at`
 
 func scanMedia(row pgx.Row) (*Media, error) {
 	var m Media
@@ -157,17 +163,33 @@ func (a *App) ListMedia(ctx context.Context, branchID int64) ([]Media, error) {
 }
 
 // AddMedia stores an uploaded picture, GIF or video at the end of the list.
-func (a *App) AddMedia(ctx context.Context, branchID int64, content []byte, in MediaInput) (*Media, error) {
-	kind, mime := sniffMedia(content)
-	if kind == "" {
-		return nil, ErrValidation("upload a JPEG, PNG, WebP or GIF picture, or an MP4, MOV or WebM video")
-	}
-	if len(content) > mediaLimit[kind] {
-		return nil, Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
+func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaInput) (*Media, error) {
+	mime := ""
+	if up.Token == "" {
+		var kind string
+		if kind, mime = sniffMedia(up.Data); kind == "" {
+			return nil, ErrValidation("upload a JPEG, PNG, WebP or GIF picture, or an MP4, MOV or WebM video")
+		}
+		if len(up.Data) > mediaLimit[kind] {
+			return nil, Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the file is too large")
+		}
 	}
 	if err := in.check(); err != nil {
 		return nil, err
 	}
+	// Before the file is given its place: a store that is full keeps nothing more.
+	var n int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM store_media WHERE branch_id=$1`, branchID).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= MediaMaxPerStore {
+		return nil, errMediaFull
+	}
+	f, err := a.place(ctx, "media", branchID, up, mime)
+	if err != nil {
+		return nil, err
+	}
+	kind := mediaKindOf[f.Mime]
 	crop := Crop{0, 0, 1, 1}
 	if in.Crop != nil {
 		crop = *in.Crop
@@ -189,7 +211,7 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, content []byte, in M
 		return nil, err
 	}
 	var out *Media
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		// One store's uploads are counted one at a time.
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 			return err
@@ -199,15 +221,15 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, content []byte, in M
 			return err
 		}
 		if n >= MediaMaxPerStore {
-			return Err(http.StatusConflict, "MEDIA_FULL", "a store can have at most 8 promotional pictures and videos")
+			return errMediaFull
 		}
 		var err error
 		out, err = scanMedia(tx.QueryRow(ctx, `INSERT INTO store_media
-			(branch_id, token, kind, mime, content, size, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, sort)
+			(branch_id, token, kind, mime, content, size, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, sort, object)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-				(SELECT coalesce(max(sort), -1) + 1 FROM store_media WHERE branch_id=$1))
-			RETURNING `+mediaCols, branchID, hex.EncodeToString(tok), kind, mime, content, len(content), title,
-			crop.X, crop.Y, crop.W, crop.H, start, end))
+				(SELECT coalesce(max(sort), -1) + 1 FROM store_media WHERE branch_id=$1), $14)
+			RETURNING `+mediaCols, branchID, hex.EncodeToString(tok), kind, f.Mime, f.Data, f.Size, title,
+			crop.X, crop.Y, crop.W, crop.H, start, end, f.Object))
 		return err
 	})
 	return out, err
@@ -230,12 +252,16 @@ func (a *App) UpdateMedia(ctx context.Context, branchID, id int64, in MediaInput
 }
 
 // SetMediaPoster keeps the still picture shown before a video plays.
-func (a *App) SetMediaPoster(ctx context.Context, branchID, id int64, image []byte) (*Media, error) {
-	if !isJPEG(image, ProofMaxBytes) {
+func (a *App) SetMediaPoster(ctx context.Context, branchID, id int64, up Upload) (*Media, error) {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return nil, ErrValidation("the cover must be a JPEG of at most 600 KB")
 	}
-	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET poster=$3 WHERE id=$1 AND branch_id=$2
-		RETURNING `+mediaCols, id, branchID, image))
+	f, err := a.place(ctx, "poster", branchID, up, jpegOnly)
+	if err != nil {
+		return nil, err
+	}
+	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET poster=$3, poster_object=$4 WHERE id=$1 AND branch_id=$2
+		RETURNING `+mediaCols, id, branchID, f.Data, f.Object))
 }
 
 func (a *App) DeleteMedia(ctx context.Context, branchID, id int64) error {
@@ -262,6 +288,9 @@ func (a *App) ReorderMedia(ctx context.Context, branchID int64, ids []int64) ([]
 // MediaFile is a stored file that is read from the database a piece at a
 // time, so that a browser can ask for any part of a video.
 type MediaFile struct {
+	// URL is where the file is read from when the object store has it;
+	// nothing else of the MediaFile is of use then.
+	URL     string
 	Mime    string
 	Size    int64
 	Created time.Time
@@ -276,10 +305,24 @@ type MediaFile struct {
 // OpenMedia finds a file by the token in its address.
 func (a *App) OpenMedia(ctx context.Context, token string) (*MediaFile, error) {
 	f := &MediaFile{ctx: ctx, q: a.DB, token: token}
-	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at FROM store_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created)
+	var object *string
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, object FROM store_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created, &object)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
+	if err != nil || object == nil {
+		return f, err
+	}
+	// moved, with its bytes still here: an administrator may have switched back
+	var here bool
+	if err := a.DB.QueryRow(ctx, `SELECT content IS NOT NULL FROM store_media WHERE token=$1`, token).Scan(&here); err != nil {
+		return nil, err
+	}
+	if here && a.readMovedFromDB(ctx) {
+		return f, nil
+	}
+	at, err := a.fileOf(ctx, nil, object)
+	f.URL = at.URL
 	return f, err
 }
 
@@ -320,13 +363,9 @@ func (f *MediaFile) Seek(offset int64, whence int) (int64, error) {
 }
 
 // MediaPoster returns the still picture of a video.
-func (a *App) MediaPoster(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT poster FROM store_media WHERE token=$1 AND poster IS NOT NULL`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+func (a *App) MediaPoster(ctx context.Context, token string) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT poster, poster_object FROM store_media
+		WHERE token=$1 AND (poster IS NOT NULL OR poster_object IS NOT NULL)`, token)
 }
 
 // ---- pictures of dishes, the logo and the cover ----
@@ -338,7 +377,10 @@ const imagePath = "/api/v1/images/"
 
 // AddImage stores a cropped JPEG and returns the address a dish or a template
 // can use for it.
-func (a *App) AddImage(ctx context.Context, branchID int64, image []byte) (string, error) {
+func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, image []byte) (string, error) {
+	if store := a.uploadStore(); store != nil {
+		return a.putImage(ctx, store, actor, branchID, image)
+	}
 	if !isJPEG(image, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
@@ -359,23 +401,12 @@ func (a *App) AddImage(ctx context.Context, branchID int64, image []byte) (strin
 }
 
 // Image returns an uploaded picture by the token in its address.
-func (a *App) Image(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT content FROM store_images WHERE token=$1`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+func (a *App) Image(ctx context.Context, token string) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM store_images WHERE token=$1`, token)
 }
 
-// purgeUnusedImages is part of the daily clean-up: pictures that no dish, no
-// brand (its logo, its cover, a dish's picture on its menu) and no template
-// (published or draft) points at any more, a week after upload. Whatever
-// stores a picture's address must be listed here.
-const purgeUnusedImages = `DELETE FROM store_images i WHERE i.created_at < now() - interval '7 days'
-	AND NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.image_url = '` + imagePath + `' || i.token
-		OR m.photos @> jsonb_build_array('` + imagePath + `' || i.token))
-	AND NOT EXISTS (SELECT 1 FROM brands b WHERE ('` + imagePath + `' || i.token) IN (b.logo_url, b.cover_url))
-	AND NOT EXISTS (SELECT 1 FROM brand_items bi WHERE bi.image_url = '` + imagePath + `' || i.token)
-	AND NOT EXISTS (SELECT 1 FROM channel_templates t WHERE ('` + imagePath + `' || i.token) IN (
-		t.published->>'logo_url', t.published->>'cover_url', t.draft->>'logo_url', t.draft->>'cover_url'))`
+// purgeUnusedImages is part of the daily clean-up: pictures kept in the
+// database that nothing listed in imageRefs (uploads.go) points at any more,
+// a week after upload.
+var purgeUnusedImages = `DELETE FROM store_images i WHERE i.created_at < now() - interval '7 days'
+	AND NOT EXISTS (SELECT 1 FROM (` + usedImageTokens + `) t WHERE t.token = i.token)`

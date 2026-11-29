@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,8 +13,8 @@ import (
 // The marketplace: what customers see, and how the merchant and the platform set it up.
 
 func (s *Server) mallRoutes(api *gin.RouterGroup) {
-	api.GET("/mall/home", s.mallHome)
-	api.GET("/mall/stores", s.limit(s.mallLimit), s.mallStores)
+	api.GET("/mall/home", s.cdnImages, s.mallHome)
+	api.GET("/mall/stores", s.limit(s.mallLimit), s.cdnImages, s.mallStores)
 	api.GET("/mall/regions", s.mallRegions)
 	api.GET("/mall/banners/:token", s.mallBannerImage)
 }
@@ -61,13 +60,7 @@ func (s *Server) mallRegions(c *gin.Context) {
 
 func (s *Server) mallBannerImage(c *gin.Context) {
 	image, err := s.App.MallBannerImage(c, c.Param("token"))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", image)
+	sendFile(c, image, err, "public, max-age=31536000, immutable", "public, max-age=86400")
 }
 
 // ---- merchant ----
@@ -155,14 +148,13 @@ func (s *Server) adminBannerImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var image []byte
+	var image *app.Upload
 	if c.Request.Method == http.MethodPost {
-		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, app.ImageMaxBytes+1))
-		if err != nil || len(body) > app.ImageMaxBytes {
-			fail(c, app.Err(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "the picture is larger than 1 MB"))
+		body, ok := pictureBody(c, uploadActor(c, "admin"))
+		if !ok {
 			return
 		}
-		image = body
+		image = &body
 	}
 	reply(c, gin.H{"ok": true}, s.App.AdminSetBannerImage(c, adminActor(c), id, image))
 }

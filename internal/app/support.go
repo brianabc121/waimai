@@ -413,8 +413,8 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) er
 
 // AddSupportImage keeps a picture about to be sent in a support conversation.
 // byPlatform: the platform is sending it to party.
-func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool, image []byte) (string, error) {
-	if !isJPEG(image, ImageMaxBytes) {
+func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool, up Upload) (string, error) {
+	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	if _, _, err := a.supportParty(ctx, party); err != nil {
@@ -437,7 +437,12 @@ func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	_, err := a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content) VALUES ($1,$2,$3,$4)`, token, party, side, image)
+	f, err := a.place(ctx, "support", 0, up, jpegOnly)
+	if err != nil {
+		return "", err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content, object) VALUES ($1,$2,$3,$4,$5)`,
+		token, party, side, f.Data, f.Object)
 	return token, err
 }
 

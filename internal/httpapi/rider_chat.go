@@ -118,8 +118,10 @@ func (s *Server) riderChatImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if body, ok := pictureBody(c); ok {
-		token, err := s.App.AddRiderChatImage(c, v, id, body)
+	// These pictures stay in the database for now, so only the bytes count
+	// (docs/OBJECT_STORAGE_DESIGN.md 16.6).
+	if body, ok := pictureBody(c, app.UploadActor{}); ok {
+		token, err := s.App.AddRiderChatImage(c, v, id, body.Data)
 		reply(c, gin.H{"token": token}, err)
 	}
 }
