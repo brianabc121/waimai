@@ -50,7 +50,19 @@ await admin.waitForSelector(tid('aa-store-on'))
 const before = await admin.evaluate(() => fetch('/api/v1/admin/assistant', { credentials: 'include' }).then(r => r.json()))
 await admin.check(tid('aa-store-on'))
 await admin.check(tid('aa-support-on'))
-await admin.fill(tid('aa-model'), 'stub')
+// the stand-in model for every step (the models tab itself is e2e/assistant-debug.cjs): the old
+// one-model switch, and a saved set of models, which wins over the switch once there is one
+const adminApi = (method, path, body) => admin.evaluate(([m, p, b]) => fetch('/api/v1' + p, {
+  method: m, credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+  body: b ? JSON.stringify(b) : undefined,
+}).then(async r => ({ status: r.status, body: await r.json().catch(() => null) })), [method, path, body])
+const modelsBefore = (await adminApi('GET', '/admin/assistant/models')).body
+expect((await adminApi('PUT', '/admin/assistant', { settings: { ASSISTANT_MODEL: 'stub' } })).status === 200, 'the stand-in model is set')
+const stubModels = JSON.parse(JSON.stringify(modelsBefore.config))
+for (const k of ['route', 'summary', 'learn', 'compress']) stubModels[k].model = 'stub'
+for (const k of ['s', 'm', 'l']) stubModels.reply[k].model = 'stub'
+stubModels.trial.model = ''; stubModels.judge.model = 'stub-judge'
+expect((await adminApi('PUT', '/admin/assistant/models', { models: stubModels, note: 'e2e 替身' })).status === 200, 'the stand-in models are saved')
 await admin.click(tid('aa-save'))
 await admin.waitForSelector(tid('aa-note'))
 await admin.screenshot({ path: `${SHOTS}/assistant-admin-settings.png` })
@@ -61,8 +73,10 @@ const restore = async () => {
   const st = await admin.evaluate(s => fetch('/api/v1/admin/assistant', {
     method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
     body: JSON.stringify({ settings: s }),
-  }).then(r => r.status), before.settings ?? {})
+  }).then(r => r.status), { ASSISTANT_MODEL: '', ...(before.settings ?? {}) })
   expect(st === 200, 'the assistant settings are put back (' + st + ')')
+  const m = await adminApi('PUT', '/admin/assistant/models', { models: modelsBefore.config, note: 'e2e 还原' })
+  expect(m.status === 200, 'the models are put back (' + m.status + ')')
 }
 
 try {

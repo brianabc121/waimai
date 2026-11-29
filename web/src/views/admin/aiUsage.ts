@@ -24,16 +24,28 @@ extend({
   'ai.ok': ['成功', 'OK'], 'ai.failed': ['失败', 'Failed'], 'ai.no_calls': ['这段时间没有调用', 'No calls in this period'],
   'ai.f.menu_image_read': ['图片识别导入', 'Import from pictures'], 'ai.f.vision_test': ['识别测试', 'Picture test'], 'ai.f.relay_test': ['连接测试', 'Connection test'],
   'ai.f.translate_menu': ['商品目录翻译', 'Catalog translation'], 'ai.f.translate_platform': ['商城文案翻译', 'Mall text translation'], 'ai.f.translate_ui': ['界面文字翻译', 'Interface translation'],
-  'ai.f.chat_assistant': ['店铺消息助手', 'Store message assistant'], 'ai.f.support_assistant': ['平台客服助手', 'Support assistant'], 'ai.f.other': ['其他', 'Other'],
+  'ai.f.chat_assistant': ['店铺消息助手', 'Store message assistant'], 'ai.f.support_assistant': ['平台客服助手', 'Support assistant'], 'ai.f.assistant_debug': ['调试', 'Debug'], 'ai.f.other': ['其他', 'Other'],
   'ai.a.staff': ['门店员工', 'Store staff'], 'ai.a.admin': ['平台管理员', 'Administrator'], 'ai.a.system': ['系统', 'System'],
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
+  'ai.r.assist_debug_run': ['调试比较 #{id}', 'Comparison #{id}'],
+  'ai.d.open_debug': ['打开这次比较 →', 'Open this comparison →'],
   'ai.step.reply': ['回复顾客', 'reply'], 'ai.step.lookup': ['查商品和订单后回复', 'reply after a lookup'], 'ai.step.summary': ['整理需求', 'summary'], 'ai.step.try': ['试一试', 'try-out'],
   'ai.d.open_chat': ['打开这段会话，定位到这条顾客消息 →', 'Open the conversation at this message →'],
   'ai.d.open_support': ['在平台客服里打开，定位到这条消息 →', 'Open in platform support at this message →'],
-  'ai.step.top': ['上半张', 'top half'], 'ai.step.bottom': ['下半张', 'bottom half'],
+  'ai.step.route': ['听懂顾客', 'understanding'], 'ai.step.rolling': ['前面对话的小结', 'earlier, summed up'], 'ai.step.judge': ['裁判打分', 'judge'],
+  'ai.step.gate': ['代码先挡', 'the code first'], 'ai.step.learn': ['学习', 'learning'], 'ai.step.memory': ['顾客记忆', 'customer memory'],
+  'ai.step.trial': ['自动试答', 'trial answer'], 'ai.step.compress': ['知识库压缩', 'knowledge upkeep'], 'ai.step.weekly': ['周报', 'weekly report'],
+  'ai.step.top': ['上半张', 'top half'],
+  'ai.tier.s': ['简单', 'simple'], 'ai.tier.m': ['一般', 'normal'], 'ai.tier.l': ['难', 'hard'],
+  'ai.as.title': ['消息助手 · 每一步花多少', 'Message assistant · what each step costs'], 'ai.as.hint': ['调试的花费不算进每次咨询', 'Debugging is not counted per inquiry'],
+  'ai.as.per': ['每次咨询平均', 'Per inquiry'], 'ai.as.inquiries': ['{n} 次咨询', '{n} inquiries'], 'ai.as.cost': ['花费', 'Cost'],
+  'ai.as.gated': ['代码直接处理', 'Closed by the code'], 'ai.as.gated_n': ['{n} 次客套话，没花 token', '{n} pleasantries, no tokens'],
+  'ai.as.cache': ['缓存命中', 'Read from the cache'], 'ai.as.cache_hint': ['输入 token 里读缓存的', 'Of the input tokens'],
+  'ai.as.batch': ['夜里批量', 'Night batches'], 'ai.as.batch_n': ['{n} 次调用按半价', '{n} calls at half price'],
+  'ai.as.calls': ['{n} 次', '{n} calls'], 'ai.step.bottom': ['下半张', 'bottom half'],
   'ai.try': ['第 {n} 次识别', 'try {n}'], 'ai.attempt': ['第 {n} 次请求', 'request {n}'],
   'ai.stop.max_tokens': ['回复被截断（输出到上限）', 'Cut off at the output limit'], 'ai.stop.refusal': ['模型拒绝回答', 'The model declined'],
   'ai.d.title': ['调用 #{id}', 'Call #{id}'], 'ai.d.close': ['关闭', 'Close'],
@@ -57,7 +69,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -77,8 +89,10 @@ export interface Totals {
   tokens: number; cost_usd: number; unpriced: number; last_at?: string
 }
 export interface Group extends Totals { key: string; id?: number; name: string; stores?: number }
+// the message assistant's calls (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §7): what each inquiry costs
+export interface AssistUsage { inquiries: number; gated: number; cache_ratio: number; batch_calls: number; cost_usd: number; per_inquiry_usd: number }
 export interface Summary {
-  totals: Totals; merchants: Group[]; stores: Group[]; features: Group[]; models: Group[]
+  totals: Totals; merchants: Group[]; stores: Group[]; features: Group[]; models: Group[]; steps?: Group[] | null; assistant?: AssistUsage | null
   days: { day: string; calls: number; input_tokens: number; output_tokens: number; tokens: number; cost_usd: number }[]
   service: { source: string; protocol: string; endpoint: string }
 }
@@ -98,6 +112,8 @@ export function refText(c: AICall): string {
   } else if ((c.ref_kind === 'chat_thread' || c.ref_kind === 'support_thread') && c.ref_id) {
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.message', { id: c.ref_item_id }))
+  } else if (c.ref_kind === 'assist_debug_run' && c.ref_id) {
+    out.push(t('ai.r.assist_debug_run', { id: c.ref_id }))
   } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
   if (c.step) out.push(label('ai.step.', c.step))
   return out.join(' · ')
@@ -110,12 +126,14 @@ export function refLink(c: AICall): string {
   const msg = c.ref_item_id ? `&msg=${c.ref_item_id}` : ''
   if (c.ref_kind === 'chat_thread' && c.ref_id) return `/admin/chats?id=${c.ref_id}${msg}`
   if (c.ref_kind === 'support_thread' && c.ref_id) return `/admin/support?thread=${c.ref_id}${msg}`
+  if (c.ref_kind === 'assist_debug_run' && c.ref_id) return `/admin/assistant?tab=debug&run=${c.ref_id}`
   return ''
 }
 
 // what the link to that record says
 export function refLinkText(c: AICall): string {
-  return c.ref_kind === 'chat_thread' ? t('ai.d.open_chat') : c.ref_kind === 'support_thread' ? t('ai.d.open_support') : t('ai.d.open_items')
+  return c.ref_kind === 'chat_thread' ? t('ai.d.open_chat') : c.ref_kind === 'support_thread' ? t('ai.d.open_support')
+    : c.ref_kind === 'assist_debug_run' ? t('ai.d.open_debug') : t('ai.d.open_items')
 }
 
 export const usd = (n: number | null | undefined) => (n == null ? '—' : '$' + (n === 0 ? '0' : n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2)))

@@ -181,13 +181,22 @@ func TestAssistantDebugPage(t *testing.T) {
 		t.Fatalf("the code first: gated %d, sensitive %d", gated, handed)
 	}
 	differs := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/runs/%d?differs=1", batchID), nil)
-	if n := differs["rows_total"].(float64); n == 0 || n >= 58 {
+	if n := differs["rows_total"].(float64); n == 0 || n >= 58 || differs["differs_n"].(float64) != n {
 		t.Fatalf("only the ones answered differently: %v", n)
 	}
 	var sampled int
 	_ = a.DB.QueryRow(ctx, `SELECT count(*) FROM assist_debug_items WHERE run_id=$1 AND sampled`, batchID).Scan(&sampled)
 	if sampled != 20 {
 		t.Fatalf("20 shown blind: %d", sampled)
+	}
+	blind := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/runs/%d?blind=1", batchID), nil)
+	if blind["rows_total"].(float64) != 20 || blind["blind_n"].(float64) != 20 || blind["blind_todo"].(float64) != 20 {
+		t.Fatalf("the ones shown blind: %v %v %v", blind["rows_total"], blind["blind_n"], blind["blind_todo"])
+	}
+	first := list(blind, "rows")[0].(map[string]any)
+	admin.want(200, "", "PUT", fmt.Sprintf("/admin/assistant/debug/items/%d/pick", int64(first["id"].(float64))), map[string]any{"pick": -1})
+	if again := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/runs/%d?blind=1", batchID), nil); again["blind_todo"].(float64) != 19 {
+		t.Fatalf("one picked: %v", again["blind_todo"])
 	}
 	if rs := list(admin.want(200, "", "GET", "/admin/assistant/debug/runs", nil), "runs"); len(rs) != 2 || int64(rs[0].(map[string]any)["id"].(float64)) != batchID {
 		t.Fatalf("the list: %v", rs)

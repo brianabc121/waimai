@@ -105,7 +105,13 @@ func (s *Server) adminDebugRuns(c *gin.Context) {
 
 func (s *Server) adminDebugRun(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
-		v, err := s.App.AdminDebugRun(c, id, c.Query("differs") == "1", int(queryInt(c, "page")))
+		filter := ""
+		if c.Query("differs") == "1" {
+			filter = "differs"
+		} else if c.Query("blind") == "1" {
+			filter = "blind"
+		}
+		v, err := s.App.AdminDebugRun(c, id, filter, int(queryInt(c, "page")))
 		reply(c, v, err)
 	}
 }

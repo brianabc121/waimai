@@ -71,6 +71,9 @@ extend({
   'dbg.run': ['开始比较', 'Compare'], 'dbg.running': ['比较中…', 'Comparing…'],
   'dbg.lookup': ['查到的资料', 'Looked up'], 'dbg.lookup_hint': ['代码查的，几种配置一样', 'By the code, the same for every set'], 'dbg.lookup_none': ['没查到资料', 'Nothing looked up'],
   'dbg.earlier': ['前面的小结', 'Earlier, summed up'],
+  'dbg.lk.products': ['查商品 {n} 个', '{n} products looked up'], 'dbg.lk.orders': ['查订单', 'orders looked up'], 'dbg.lk.faq': ['查问答', 'FAQ looked up'],
+  'dbg.and': ['、', ', '], 'dbg.difficulty': ['难度：{d}', 'difficulty: {d}'],
+  'dbg.diff.simple': ['简单', 'simple'], 'dbg.diff.normal': ['一般', 'normal'], 'dbg.diff.hard': ['难', 'hard'], 'dbg.fields': ['需求总结', 'The request'],
   'dbg.understood': ['听懂了什么', 'Understood'], 'dbg.route_bad': ['格式不对，按“一般”、查商品和问答处理', 'Malformed: handled as normal, products and FAQ looked up'],
   'dbg.reply': ['回复', 'Reply'], 'dbg.tier.s': ['简单档', 'simple'], 'dbg.tier.m': ['一般档', 'normal'], 'dbg.tier.l': ['难档', 'hard'],
   'dbg.why.faq': ['问答有答案', 'a FAQ answers it'], 'dbg.why.info': ['问店铺信息', 'store info'], 'dbg.why.intent': ['问商品或预订', 'products or booking'],
@@ -104,7 +107,7 @@ extend({
   'dbg.blind_line': ['好 {b} · 一样 {s} · 差 {w}', 'better {b} · same {s} · worse {w}'],
   'dbg.t_note': ['红色：比基准差；绿色：比基准好。“说了别的金额”“乱承诺”“该交接没交接”是硬指标，比基准多一次就不建议用。',
     'Red: worse than the baseline; green: better. Other amounts, promises and missed hand-overs are hard limits: one more than the baseline and the set is not advised.'],
-  'dbg.use_cfg': ['用这套配置', 'Use this set'], 'dbg.use_ask': ['把“{l}”填进模型分工并保存为新的一版？', 'Put “{l}” on the models tab and save it as a new version?'],
+  'dbg.use_cfg': ['用这套配置', 'Use this set'],
   'dbg.rows': ['逐段看', 'Conversation by conversation'], 'dbg.rows_all': ['全部 {n}', 'All {n}'], 'dbg.rows_differs': ['答得不一样的', 'Answered differently'],
   'dbg.side': ['并排看', 'Side by side'], 'dbg.blind_todo': ['盲评：还有 {n} 段没评', 'Blind: {n} to rate'],
   'dbg.history_none': ['还没有比较过', 'No comparisons yet'], 'dbg.h.when': ['时间', 'When'], 'dbg.h.what': ['比了什么', 'What'], 'dbg.h.by': ['谁', 'By'],
@@ -118,6 +121,11 @@ extend({
   'dbg.e.handoff_q': ['该不该交给店员', 'Hand on?'], 'dbg.e.either': ['都行', 'Either'], 'dbg.e.intent_q': ['需求类型（选填）', 'Kind of request (optional)'],
   'dbg.e.must_not_q': ['不许出现的话，用逗号分开（选填）', 'Words that must not appear, comma separated (optional)'],
   'dbg.over_cap': ['调试今天的预算用完了（{s} / {c}）', 'Today’s debugging budget is used up ({s} / {c})'],
+  'dbg.judge_same': ['裁判模型不能是被比较的模型：先在“模型分工”里换一个裁判', 'The judge cannot be one of the models compared: choose another judge on the models tab'],
+  'dbg.empty_one': ['左边选好门店、对话和要比的配置，点“开始比较”，几种配置的回答会并排显示在这里。', 'Choose a store, a conversation and the sets on the left, then Compare: the answers show here side by side.'],
+  'dbg.estimate_h': ['预计', 'Estimate'], 'dbg.rows_blind': ['盲评 {n} 段', 'Blind {n}'],
+  'dbg.brief.gate': ['代码直接处理', 'The code alone'], 'dbg.brief.handed': ['交给店员', 'Handed on'], 'dbg.brief.judge': ['裁判 {n} 分', 'judge {n}'],
+  'am.filled': ['已把调试页的“{l}”填进来，看一下再点“保存”才生效。', '“{l}” from the debug page is filled in: check it, then Save to use it.'],
 })
 
 export interface AssistStep { model: string; effort: string; max_out: number; batch?: boolean }
@@ -186,7 +194,7 @@ export interface DebugTotal {
 export interface DebugRun {
   id: number; kind: 'one' | 'batch'; branch_id: number | null; branch_name: string; source: string; configs: DebugConfig[]; blind: boolean
   status: 'running' | 'judging' | 'done' | 'failed'; items: number; items_done: number; estimate_usd: number | null; error: string; by: string; at: string
-  finished_at: string | null; totals?: DebugTotal[]; rows: DebugItem[]; rows_total: number
+  finished_at: string | null; totals?: DebugTotal[]; rows: DebugItem[]; rows_total: number; differs_n: number; blind_n: number; blind_todo: number
 }
 export interface EvalCase {
   id: number; key: string | null; kind: 'store' | 'support'; title: string; source: string; lang: string; messages: DebugLine[]
@@ -202,7 +210,9 @@ export const debugOne = (b: DebugOneIn) => post<DebugRun>('/admin/assistant/debu
 export const debugBatch = (b: { kind: string; branch_id: number; eval_cases?: number[]; all: boolean; recent: number; configs: DebugConfig[]; judge: boolean; confirm: boolean }) =>
   post<DebugRun>('/admin/assistant/debug/batch', b)
 export const debugRuns = (page: number) => get<{ runs: DebugRun[]; total: number }>(`/admin/assistant/debug/runs?page=${page}&page_size=20`)
-export const debugRun = (id: number, differs: boolean, page: number) => get<DebugRun>(`/admin/assistant/debug/runs/${id}?differs=${differs ? 1 : 0}&page=${page}`)
+export type RowFilter = '' | 'differs' | 'blind'
+export const debugRun = (id: number, filter: RowFilter = '', page = 1) =>
+  get<DebugRun>(`/admin/assistant/debug/runs/${id}?page=${page}` + (filter ? `&${filter}=1` : ''))
 export const rateResult = (id: number, rating: string, note: string) => put(`/admin/assistant/debug/results/${id}/rating`, { rating, note })
 export const pickItem = (id: number, pick: number) => put(`/admin/assistant/debug/items/${id}/pick`, { pick })
 export const debugThreads = (kind: string, branch: number) => get<{ threads: DebugThread[] }>(`/admin/assistant/debug/threads?kind=${kind}&branch_id=${branch}`)

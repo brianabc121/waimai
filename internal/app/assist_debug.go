@@ -630,7 +630,7 @@ func (a *App) AdminDebugOne(ctx context.Context, actor AdminActor, in AssistDebu
 	if _, err := a.DB.Exec(ctx, `UPDATE assist_debug_runs SET status='done', items_done=1, finished_at=now() WHERE id=$1`, runID); err != nil {
 		return nil, err
 	}
-	return a.AdminDebugRun(ctx, runID, false, 0)
+	return a.AdminDebugRun(ctx, runID, "", 0)
 }
 
 func (a *App) saveDebugResults(ctx context.Context, runID, itemID int64, res []AssistDebugResult) error {
@@ -683,6 +683,9 @@ type AssistDebugRun struct {
 	Totals      []AssistDebugTotal  `json:"totals,omitempty"`
 	Rows        []AssistDebugItem   `json:"rows"`
 	RowsTotal   int                 `json:"rows_total"`
+	DiffersN    int                 `json:"differs_n"`  // the conversations answered differently
+	BlindN      int                 `json:"blind_n"`    // the ones shown blind for a person to pick
+	BlindTodo   int                 `json:"blind_todo"` // of those, not picked yet
 }
 
 // AssistDebugItem is one conversation of a comparison.
@@ -759,8 +762,9 @@ func scanDebugRun(row pgx.Row) (AssistDebugRun, error) {
 }
 
 // AdminDebugRun reads one comparison: its totals, and its conversations
-// (only the ones answered differently when differs).
-func (a *App) AdminDebugRun(ctx context.Context, id int64, differs bool, page int) (*AssistDebugRun, error) {
+// (only the ones answered differently with filter "differs", only the ones
+// shown blind with "blind").
+func (a *App) AdminDebugRun(ctx context.Context, id int64, filter string, page int) (*AssistDebugRun, error) {
 	r, err := scanDebugRun(a.DB.QueryRow(ctx, `SELECT `+debugRunCols+` FROM assist_debug_runs r LEFT JOIN branches b ON b.id=r.branch_id
 		LEFT JOIN users u ON u.id=r.created_by WHERE r.id=$1`, id))
 	if isNoRows(err) {
@@ -776,9 +780,23 @@ func (a *App) AdminDebugRun(ctx context.Context, id int64, differs bool, page in
 	if r.Kind == "batch" {
 		r.Totals = debugTotals(len(r.Configs), items)
 	}
+	for _, it := range items {
+		if it.Differs {
+			r.DiffersN++
+		}
+		if it.Sampled {
+			r.BlindN++
+			if it.Pick == nil {
+				r.BlindTodo++
+			}
+		}
+	}
 	list := items
-	if differs {
+	switch filter {
+	case "differs":
 		list = slices.DeleteFunc(slices.Clone(items), func(it AssistDebugItem) bool { return !it.Differs })
+	case "blind":
+		list = slices.DeleteFunc(slices.Clone(items), func(it AssistDebugItem) bool { return !it.Sampled })
 	}
 	r.RowsTotal = len(list)
 	if page < 1 {
@@ -1076,7 +1094,7 @@ func (a *App) AdminDebugBatch(ctx context.Context, actor AdminActor, in AssistDe
 	if err != nil {
 		return nil, err
 	}
-	return a.AdminDebugRun(ctx, runID, false, 0)
+	return a.AdminDebugRun(ctx, runID, "", 0)
 }
 
 // debugEstimate is what a set will cost, roughly, at the models' prices;
