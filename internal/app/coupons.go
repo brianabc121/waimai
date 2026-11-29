@@ -424,8 +424,12 @@ func quotePriced(q *Quote, lineIDs []int64) *priced {
 // releaseCoupons gives a rejected or cancelled order's coupons back. They keep
 // their expiry date; one that expired meanwhile comes back expired.
 func releaseCoupons(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	_, err := tx.Exec(ctx, `UPDATE customer_coupons SET status='unused', order_id=NULL, used_at=NULL
-		WHERE order_id=$1 AND status='used'`, orderID)
+	// a coupon that came with a top-up undone since goes, like the ones the
+	// undoing found unused (codex review 979ad91 M5)
+	_, err := tx.Exec(ctx, `UPDATE customer_coupons c SET order_id=NULL, used_at=NULL,
+		status = CASE WHEN EXISTS (SELECT 1 FROM topups tp WHERE tp.id = c.topup_id AND tp.status = 'revoked')
+			THEN 'void' ELSE 'unused' END
+		WHERE c.order_id=$1 AND c.status='used'`, orderID)
 	return err
 }
 

@@ -344,11 +344,26 @@ func (a *App) finishUpload(ctx context.Context, store storage.Store, u *uploadRo
 		if u.mime == jpegOnly {
 			read = u.size + 1
 		}
-		body, err := store.Get(ctx, storage.Private, tmpKey(u.token), read)
-		if err != nil {
+		// the version looked at is the version checked and the version
+		// placed: a file put again meanwhile is refused (codex review
+		// 979ad91 M9)
+		body, err := store.Get(ctx, storage.Private, tmpKey(u.token), read, info.ETag)
+		if errors.Is(err, storage.ErrChanged) {
+			reason = "the file changed while it was checked"
+		} else if err != nil {
 			return wrap("read upload", err)
+		} else {
+			reason = checkUploaded(u, body)
 		}
-		reason = checkUploaded(u, body)
+	}
+	if reason == "" {
+		// The type and the caching of the copy are set here, not taken from the browser.
+		err := store.Copy(ctx, storage.Private, tmpKey(u.token), u.bucket, u.key, u.mime, cacheOf(u.bucket), info.ETag)
+		if errors.Is(err, storage.ErrChanged) {
+			reason = "the file changed while it was checked"
+		} else if err != nil {
+			return wrap("place upload", err)
+		}
 	}
 	if reason != "" {
 		if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
@@ -358,10 +373,6 @@ func (a *App) finishUpload(ctx context.Context, store storage.Store, u *uploadRo
 			return err
 		}
 		return errUploadRejected(reason)
-	}
-	// The type and the caching of the copy are set here, not taken from the browser.
-	if err := store.Copy(ctx, storage.Private, tmpKey(u.token), u.bucket, u.key, u.mime, cacheOf(u.bucket)); err != nil {
-		return wrap("place upload", err)
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1 AND state='pending'`, u.id); err != nil {
 		return err
@@ -728,7 +739,7 @@ func (a *App) uploadsWhere(ctx context.Context, where string, args ...any) ([]*u
 // more first, in the same statement that marks the row, so a file put to use
 // since the count stays.
 func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow) (bool, error) {
-	if err := store.Copy(ctx, u.bucket, u.key, storage.Private, trashKey(u), u.mime, ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
+	if err := store.Copy(ctx, u.bucket, u.key, storage.Private, trashKey(u), u.mime, "", ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return false, wrap("trash upload", err)
 	}
 	tag, err := a.DB.Exec(ctx, `UPDATE uploads SET state='trashed', trashed_at=now() WHERE id=$1 AND state='ready'
@@ -758,7 +769,7 @@ func (a *App) RestoreUpload(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Copy(ctx, storage.Private, trashKey(u), u.bucket, u.key, u.mime, cacheOf(u.bucket)); err != nil {
+	if err := store.Copy(ctx, storage.Private, trashKey(u), u.bucket, u.key, u.mime, cacheOf(u.bucket), ""); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			return Err(http.StatusGone, "UPLOAD_GONE", "the file is no longer in the trash")
 		}

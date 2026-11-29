@@ -552,3 +552,30 @@ func TestStoredValueCheckCatchesTampering(t *testing.T) {
 	}
 	walletClean(t)
 }
+
+// A top-up undone while one of its coupons sits on an order not finished
+// yet: when that order is rejected or cancelled the coupon does not come back (codex
+// review 979ad91 M5). Before, it went back to unused.
+func TestRevokedTopupCouponStaysVoid(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	tp := s.topupByCode(t, cust, s.big)
+	var held int64
+	o, err := s.placeAs(t, phone, "pickup", s.cart(), false, nil)
+	noErr(t, err)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM customer_coupons WHERE topup_id=$1 AND order_id=$2`, tp.ID, o.ID).Scan(&held))
+	noErr(t, a.RevokeTopup(ctx, s.branchID, tp.ID, "收错了", s.owner))
+	var left string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT status FROM customer_coupons WHERE topup_id=$1 AND id<>$2`, tp.ID, held).Scan(&left))
+	if st, _ := couponStatus(t, held); st != "used" || left != "void" {
+		t.Fatalf("revoked: on the order %s, the other %s; want used and void", st, left)
+	}
+	_, err = a.Reject(ctx, o.ID, o.Version, "售罄", s.staff)
+	noErr(t, err)
+	if st, on := couponStatus(t, held); st != "void" || on != nil {
+		t.Fatalf("rejected: the coupon is %s on %v; want void and off the order", st, on)
+	}
+	checked(t, "rejected", o.ID)
+	walletClean(t)
+}

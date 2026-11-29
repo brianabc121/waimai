@@ -200,3 +200,58 @@ func TestPlatformCoupons(t *testing.T) {
 		t.Fatalf("countries: %+v", cs)
 	}
 }
+
+// The budget counts each coupon at the value it was given at: changing the
+// value of a batch changes only the coupons still to come (codex review
+// 979ad91 M4).
+//
+//	10.00 each, budget 30.00: two given = 20.00
+//	value down to 5.00: 20.00 + 5.00 + 5.00 = 30.00, the third phone gets nothing
+//	value up to 20.00: the budget still covers what was given (30.00), nothing more is given
+func TestPlatformBudgetCountsWhatWasGiven(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	admin := adminActor(t)
+	prov := uniq("Province ")
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET country_code='PH', country='Philippines', province=$2 WHERE id=$1`,
+		s.branchID, prov)
+	noErr(t, err)
+	in := app.CouponBatchInput{Name: "补偿券", Value: 1000, ValidDays: 7, Source: "manual", CountryCode: "PH", Province: prov,
+		Budget: ptr(int64(3000))}
+	id, err := a.SavePlatformBatch(ctx, admin, 0, in)
+	noErr(t, err)
+	defer func() { _ = a.SetPlatformBatchStatus(ctx, admin, id, "ended") }()
+	phones := make([]string, 6)
+	for i := range phones {
+		phones[i] = fmt.Sprintf("+6394%08d", (time.Now().UnixNano()+int64(i))%1e8)
+		code, err := a.RequestOTP(ctx, phones[i], "")
+		noErr(t, err)
+		_, _, err = a.VerifyOTP(ctx, phones[i], code)
+		noErr(t, err)
+	}
+	give := func(step string, want int, ps ...string) {
+		t.Helper()
+		res, err := a.IssuePlatform(ctx, admin, id, app.IssueInput{Phones: ps})
+		noErr(t, err)
+		if res.Given != want {
+			t.Fatalf("%s: gave %d, hand-worked %d (%+v)", step, res.Given, want, res)
+		}
+	}
+	give("10.00 each", 2, phones[0], phones[1])
+	in.Value = 500
+	_, err = a.SavePlatformBatch(ctx, admin, id, in)
+	noErr(t, err)
+	give("5.00 each", 2, phones[2], phones[3], phones[4])
+	var sum int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT sum(value) FROM customer_coupons WHERE batch_id=$1`, id).Scan(&sum))
+	if sum != 3000 {
+		t.Fatalf("given out %d, hand-worked 30.00 = 10.00 + 10.00 + 5.00 + 5.00", sum)
+	}
+	in.Value = 2000
+	_, err = a.SavePlatformBatch(ctx, admin, id, in)
+	noErr(t, err) // before: 4 × 20.00 = 80.00 > 30.00 was refused
+	give("20.00 each", 0, phones[5])
+	in.Budget = ptr(int64(2999))
+	_, err = a.SavePlatformBatch(ctx, admin, id, in)
+	wantCode(t, err, "VALIDATION")
+}

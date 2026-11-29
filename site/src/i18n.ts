@@ -36,3 +36,8 @@ export const href = (l: Lang, path = '') => `/${l}/${path ? path.replace(/^\/|\/
 // signupHref is the ordering system's sign-up page, where a restaurant opens
 // its store itself (docs/MERCHANT_SIGNUP_DESIGN.md §10.2), in the same language.
 export const signupHref = (l: Lang) => new URL(`/signup?from=site&lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href
+
+// orderHref is a page of the ordering system in the same language: it is on
+// another host, which does not see this site's language cookie (codex review
+// 979ad91 L2).
+export const orderHref = (l: Lang, path = '/') => new URL(`${path}?lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -178,12 +179,17 @@ const mallStoreSQL = `SELECT b.id,
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
 		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND `
 
+// mallCandidateCap is how many stores one listing looks at.
+var mallCandidateCap = 1000
+
 // mallCandidates loads the listed stores a condition selects, with what a card
 // shows. Reviews and sales are counted per brand below, once, since a card is
-// a brand's. The order makes the cut at 1000 stores the same every time; a
-// spatial index comes before a region gets near that many.
-func (a *App) mallCandidates(ctx context.Context, where string, args ...any) ([]*MallStore, error) {
-	rows, err := a.DB.Query(ctx, mallStoreSQL+where+` ORDER BY b.id LIMIT 1000`, args...)
+// a brand's. order says which stores come first when there are more than
+// 1000: by a position, the nearest (codex review 979ad91 M13); b.id after it
+// makes the cut the same every time. A spatial index comes before a region
+// gets near that many.
+func (a *App) mallCandidates(ctx context.Context, where, order string, args ...any) ([]*MallStore, error) {
+	rows, err := a.DB.Query(ctx, mallStoreSQL+where+` ORDER BY `+order+`b.id LIMIT `+strconv.Itoa(mallCandidateCap), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -355,8 +361,10 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			return nil, ErrValidation("invalid coordinates")
 		}
 		lngReach := mallReachDeg / math.Max(0.2, math.Cos(at[0]*math.Pi/180))
+		// nearest first: a degree of longitude is shorter away from the equator
 		cands, err := a.mallCandidates(ctx, `b.lat BETWEEN $1 AND $2 AND b.lng BETWEEN $3 AND $4`,
-			at[0]-mallReachDeg, at[0]+mallReachDeg, at[1]-lngReach, at[1]+lngReach)
+			`power(b.lat - $5, 2) + power((b.lng - $6) * $7, 2), `,
+			at[0]-mallReachDeg, at[0]+mallReachDeg, at[1]-lngReach, at[1]+lngReach, at[0], at[1], math.Cos(at[0]*math.Pi/180))
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +404,7 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			return nil, ErrValidation("a position or a city is required")
 		}
 		cands, err := a.mallCandidates(ctx, `b.lat IS NOT NULL AND ($1 = '' OR b.country_code = $1) AND ($2 = '' OR b.city = $2) AND ($3 = '' OR b.district = $3)`,
-			strings.ToUpper(q.CountryCode), q.City, q.District)
+			``, strings.ToUpper(q.CountryCode), q.City, q.District)
 		if err != nil {
 			return nil, err
 		}
@@ -663,21 +671,17 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// A brand with its own menu shows the dishes it sells, as it sells them.
-	own := map[int64]map[int64]BrandItem{}
+	// A brand with its own menu shows the dishes it sells, as it sells them:
+	// all those brands' menus in one read, not one each (codex review 979ad91 M13)
+	var brandIDs []int64
 	for _, s := range list {
-		if s.brand != nil && s.brand.OwnMenu && own[s.brand.ID] == nil {
-			m, err := loadBrandMenu(ctx, a.DB, s.brand.ID)
-			if err != nil {
-				return err
-			}
-			own[s.brand.ID] = map[int64]BrandItem{}
-			for _, bi := range m.Items {
-				if bi.Published {
-					own[s.brand.ID][bi.ItemID] = bi
-				}
-			}
+		if s.brand != nil && s.brand.OwnMenu {
+			brandIDs = append(brandIDs, s.brand.ID)
 		}
+	}
+	own, err := mallBrandItems(ctx, a.DB, brandIDs)
+	if err != nil {
+		return err
 	}
 	for _, f := range hits {
 		for _, s := range byID[f.bid] {
@@ -710,6 +714,33 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 		}
 	}
 	return nil
+}
+
+// mallBrandItems is what each brand with its own menu sells, by item.
+func mallBrandItems(ctx context.Context, q Querier, brandIDs []int64) (map[int64]map[int64]BrandItem, error) {
+	own := map[int64]map[int64]BrandItem{}
+	if len(brandIDs) == 0 {
+		return own, nil
+	}
+	rows, err := q.Query(ctx, `SELECT bi.brand_id, bi.item_id, bi.category_id, bi.name, bi.name_en, bi.image_url, bi.price, bi.published, bi.sort
+		FROM brand_items bi JOIN menu_items i ON i.id = bi.item_id
+		WHERE bi.brand_id = ANY($1) AND bi.published AND NOT i.archived`, brandIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var brandID int64
+		var it BrandItem
+		if err := rows.Scan(&brandID, &it.ItemID, &it.CategoryID, &it.Name, &it.NameEn, &it.ImageURL, &it.Price, &it.Published, &it.Sort); err != nil {
+			return nil, err
+		}
+		if own[brandID] == nil {
+			own[brandID] = map[int64]BrandItem{}
+		}
+		own[brandID][it.ItemID] = it
+	}
+	return own, rows.Err()
 }
 
 // mallMine marks the stores a customer keeps or has ordered from.

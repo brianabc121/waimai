@@ -3,7 +3,7 @@
 // structured data), the top bar, the footer and the phone's bottom buttons.
 import '../styles/site.css'
 import { BRAND } from '../brand'
-import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, brandName, brandShort, type Lang } from '../i18n'
+import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, orderHref, brandName, brandShort, type Lang } from '../i18n'
 import Wechat from '../components/Wechat.astro'
 
 interface Props { lang: Lang; title: string; description: string; path?: string; page?: string; jsonld?: object[]; noindex?: boolean }
@@ -59,7 +59,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
         <select data-langs={JSON.stringify(Object.fromEntries(LANGS.map(l => [l, href(l, path)])))} aria-label={c.nav.language}>
           {LANGS.map(l => <option value={l} selected={l === lang}>{copy(l).langName}</option>)}
         </select></label>
-      <a class="login" href={new URL('/login', BRAND.orderUrl).href}>{c.nav.login}</a>
+      <a class="login" href={orderHref(lang, '/login')}>{c.nav.login}</a>
       <a class="login demo" href={href(lang, 'demo')}>{c.nav.demo}</a>
       <a class="btn main sm" href={signupHref(lang)} data-signup>{c.nav.signup}</a>
       <button class="burger" type="button" aria-label={c.nav.menu} aria-expanded="false" aria-controls="mnav">☰</button>
@@ -71,7 +71,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
     <a class="sub" href={href(lang, 'features/dine-in')}>{c.nav.dineIn}</a>
     <a href={href(lang, 'pricing')}>{c.nav.pricing}</a>
     <a href={href(lang, 'about')}>{c.nav.about}</a>
-    <a href={new URL('/login', BRAND.orderUrl).href}>{c.nav.login}</a>
+    <a href={orderHref(lang, '/login')}>{c.nav.login}</a>
     <label class="lang"><select data-langs={JSON.stringify(Object.fromEntries(LANGS.map(l => [l, href(l, path)])))} aria-label={c.nav.language}>
       {LANGS.map(l => <option value={l} selected={l === lang}>{copy(l).langName}</option>)}
     </select></label>
@@ -85,7 +85,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
     <div class="cols">
       <div><a class="logo" href={href(lang)}><i aria-hidden="true">河</i>{brandName(lang)}</a>
         <div>{c.footer.tagline}</div>
-        <a class="eater" href={BRAND.orderUrl}>{c.footer.eater}</a></div>
+        <a class="eater" href={orderHref(lang)}>{c.footer.eater}</a></div>
       <div><h4>{c.footer.product}</h4>
         <a href={href(lang, 'features')}>{c.nav.allFeatures}</a>
         <a href={href(lang, 'features/online-ordering')}>{c.nav.onlineOrdering}</a>
@@ -107,16 +107,25 @@ const on = (p: string) => (p === page ? 'on' : undefined)
   {page !== 'demo' && <div class="sticky-cta"><Wechat lang={lang} compact /><a class="btn main" href={signupHref(lang)} data-signup>{c.nav.signup}</a></div>}
 
   <script>
-    // Language: remember the choice in the same cookie the ordering system reads.
+    // Language: remember the choice in the same cookie the ordering system
+    // reads. That system is on order.<this domain>, so the cookie is set for
+    // the whole domain too (codex review 979ad91 L2); where a browser refuses
+    // that (an address with no domain), the one for this host still holds.
+    const remember = (l: string) => {
+      const base = `lang=${encodeURIComponent(l)}; path=/; max-age=31536000; SameSite=Lax`
+      document.cookie = base
+      const host = location.hostname.replace(/^www\./, '')
+      if (host.includes('.') && !/^[\d.]+$/.test(host) && !host.includes(':')) document.cookie = `${base}; domain=${host}`
+    }
     for (const s of document.querySelectorAll<HTMLSelectElement>('select[data-langs]')) {
       s.addEventListener('change', () => {
         const to = JSON.parse(s.dataset.langs!)[s.value]
-        document.cookie = `lang=${encodeURIComponent(s.value)}; path=/; max-age=31536000; SameSite=Lax`
+        remember(s.value)
         location.href = to
       })
     }
     for (const a of document.querySelectorAll<HTMLAnchorElement>('a[hreflang]')) {
-      a.addEventListener('click', () => { document.cookie = `lang=${encodeURIComponent(a.pathname.split('/')[1])}; path=/; max-age=31536000; SameSite=Lax` })
+      a.addEventListener('click', () => remember(a.pathname.split('/')[1]))
     }
     // The phone's menu.
     const burger = document.querySelector<HTMLButtonElement>('.burger')!, mnav = document.getElementById('mnav')!

@@ -2,7 +2,9 @@
 // to that deployment's address when building, e.g. https://order.example.com
 // (docs/DEPLOY.md, "安卓 App"). The pages, the sign-in cookie and every update
 // come from the server; the shell adds push and background location.
-const url = (process.env.WORKBENCH_URL || '').replace(/\/+$/, '')
+// The address is read the way scripts/check-url.js checks it: spaces around
+// it and a trailing slash are fine, a path is not (it would come before /work).
+const url = require('./scripts/check-url').workbenchOrigin(process.env.WORKBENCH_URL)
 // Push only works in a build that carries the Firebase file. The pages learn
 // it from the browser name, and never ask Firebase for anything otherwise.
 const firebase = require('node:fs').existsSync(require('node:path').join(__dirname, 'android/app/google-services.json'))

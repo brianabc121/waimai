@@ -349,10 +349,10 @@ func testStorage(ctx context.Context, s *storage.S3, origins []string) []Storage
 		if info, err := s.Head(ctx, storage.Private, tmp); err != nil || info.Size != int64(len(body)) {
 			return fmt.Errorf("read back: %v", err)
 		}
-		if err := s.Copy(ctx, storage.Private, tmp, storage.Public, pub, "text/plain", "public, max-age=60"); err != nil {
+		if err := s.Copy(ctx, storage.Private, tmp, storage.Public, pub, "text/plain", "public, max-age=60", ""); err != nil {
 			return fmt.Errorf("copy to the public bucket: %w", err)
 		}
-		got, err := s.Get(ctx, storage.Public, pub, 1024)
+		got, err := s.Get(ctx, storage.Public, pub, 1024, "")
 		if err != nil || !bytes.Equal(got, body) {
 			return fmt.Errorf("read the copy: %v", err)
 		}

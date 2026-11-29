@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -20,6 +22,9 @@ type Mem struct {
 	srv  *httptest.Server
 	// Now is the clock presigned addresses expire by.
 	Now func() time.Time
+	// BeforeCopy, when set, runs at the start of each Copy: a test puts a
+	// file again there, between the check and the copy.
+	BeforeCopy func(from Bucket, fromKey string)
 }
 
 type memObj struct {
@@ -27,6 +32,12 @@ type memObj struct {
 	mime  string
 	cache string
 	at    time.Time
+}
+
+// etag is what S3 answers for an object put in one go: the MD5 of its bytes.
+func (o memObj) etag() string {
+	sum := md5.Sum(o.body)
+	return hex.EncodeToString(sum[:])
 }
 
 func NewMem() *Mem {
@@ -106,15 +117,18 @@ func (m *Mem) Head(_ context.Context, b Bucket, key string) (Info, error) {
 	if !ok {
 		return Info{}, ErrNotFound
 	}
-	return Info{Size: int64(len(o.body)), ContentType: o.mime, Modified: o.at}, nil
+	return Info{Size: int64(len(o.body)), ContentType: o.mime, Modified: o.at, ETag: o.etag()}, nil
 }
 
-func (m *Mem) Get(_ context.Context, b Bucket, key string, max int64) ([]byte, error) {
+func (m *Mem) Get(_ context.Context, b Bucket, key string, max int64, match string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o, ok := m.objs[id(b, key)]
 	if !ok {
 		return nil, ErrNotFound
+	}
+	if match != "" && o.etag() != match {
+		return nil, ErrChanged
 	}
 	body := o.body
 	if max > 0 && int64(len(body)) > max {
@@ -130,12 +144,18 @@ func (m *Mem) Put(_ context.Context, b Bucket, key, mime, cacheControl string, b
 	return nil
 }
 
-func (m *Mem) Copy(_ context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl string) error {
+func (m *Mem) Copy(_ context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl, match string) error {
+	if m.BeforeCopy != nil {
+		m.BeforeCopy(from, fromKey)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	o, ok := m.objs[id(from, fromKey)]
 	if !ok {
 		return ErrNotFound
+	}
+	if match != "" && o.etag() != match {
+		return ErrChanged
 	}
 	o.mime, o.cache, o.at = mime, cacheControl, m.Now()
 	m.objs[id(to, toKey)] = o

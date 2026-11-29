@@ -136,7 +136,7 @@ func TestDirectUpload(t *testing.T) {
 	}
 	// Sending to the ticket's address again changes nothing that was placed.
 	put(t, tk, "image/jpeg", bytes.Repeat([]byte{1}, len(pic)))
-	got, err := m.Get(ctx, storage.Public, "p/"+tk.Token+".jpg", 0)
+	got, err := m.Get(ctx, storage.Public, "p/"+tk.Token+".jpg", 0, "")
 	noErr(t, err)
 	if !bytes.Equal(got, pic) {
 		t.Fatal("the placed file changed")
@@ -158,6 +158,19 @@ func TestDirectUpload(t *testing.T) {
 	}
 	_, err = a.ImageLocation(ctx, tk.Token)
 	wantCode(t, err, "NOT_FOUND")
+
+	// Put again between the check and the copy: what was checked is not
+	// what would be placed, so it is refused (codex review 979ad91 M9).
+	tk, err = a.BeginUpload(ctx, staff, s.branchID, "image", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	put(t, tk, "image/jpeg", pic)
+	swapped := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{7}, len(pic)-4)...)
+	m.BeforeCopy = func(storage.Bucket, string) { m.BeforeCopy = nil; put(t, tk, "image/jpeg", swapped) }
+	_, err = a.CompleteUpload(ctx, staff, tk.Token)
+	wantCode(t, err, "UPLOAD_REJECTED")
+	if m.Has(storage.Public, "p/"+tk.Token+".jpg") || m.Has(storage.Private, "tmp/"+tk.Token) || uploadState(t, tk.Token) != "rejected" {
+		t.Fatal("a file put again while it was checked should not be placed")
+	}
 
 	// A JPEG header on something that is not a picture.
 	fake := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{7}, 64)...)

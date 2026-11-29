@@ -34,11 +34,16 @@ const (
 // ErrNotFound: there is no such object.
 var ErrNotFound = errors.New("storage: no such object")
 
+// ErrChanged: the object is no longer the version asked for (its ETag).
+var ErrChanged = errors.New("storage: the object changed")
+
 // Info is what the store knows of an object.
 type Info struct {
 	Size        int64
 	ContentType string
 	Modified    time.Time
+	// ETag names this version of the object: Get and Copy can ask for it.
+	ETag string
 }
 
 // Object is one entry of a listing.
@@ -57,12 +62,14 @@ type Store interface {
 	// PresignGet answers an address that reads a private object until ttl passes.
 	PresignGet(ctx context.Context, b Bucket, key string, ttl time.Duration) (string, error)
 	Head(ctx context.Context, b Bucket, key string) (Info, error)
-	// Get reads at most max bytes from the start of the object.
-	Get(ctx context.Context, b Bucket, key string, max int64) ([]byte, error)
+	// Get reads at most max bytes from the start of the object. With match
+	// (an ETag from Head) it reads that version only, else ErrChanged.
+	Get(ctx context.Context, b Bucket, key string, max int64, match string) ([]byte, error)
 	Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error
 	// Copy copies inside the store, without the bytes passing through here,
-	// and sets the type and the caching of the copy.
-	Copy(ctx context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl string) error
+	// and sets the type and the caching of the copy. With match (an ETag
+	// from Head) it copies that version only, else ErrChanged.
+	Copy(ctx context.Context, from Bucket, fromKey string, to Bucket, toKey, mime, cacheControl, match string) error
 	// Delete removes an object; one that is not there is not an error.
 	Delete(ctx context.Context, b Bucket, key string) error
 	// List calls fn for every object under prefix until it returns false.

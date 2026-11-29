@@ -119,7 +119,7 @@ func (a *App) copyOne(ctx context.Context, store storage.Store, s moveSource) (b
 	}
 	// read back and compared, byte for byte
 	k := uploadKinds[s.kind]
-	back, err := store.Get(ctx, k.bucket, objectKey(s.kind, k, token, mime), int64(len(body))+1)
+	back, err := store.Get(ctx, k.bucket, objectKey(s.kind, k, token, mime), int64(len(body))+1, "")
 	if err != nil {
 		return fail(fmt.Errorf("read back: %w", err))
 	}

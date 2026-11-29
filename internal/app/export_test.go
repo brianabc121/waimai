@@ -88,3 +88,6 @@ func (a *App) AssistEvalWeekly(ctx context.Context) error { return a.assistEvalW
 
 // RunJobLane runs one turn of the quick lane of jobs, or of the long one.
 func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) { return a.runLane(ctx, long) }
+
+// SetMallCandidateCap changes how many stores one mall listing looks at.
+func SetMallCandidateCap(n int) (old int) { old, mallCandidateCap = mallCandidateCap, n; return }

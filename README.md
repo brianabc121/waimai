@@ -7,12 +7,12 @@
 ## 技术栈
 
 - 后端：Go、Gin、PostgreSQL（pgx）、Goose 迁移。`cmd/api` 提供接口和 SSE，`cmd/worker` 跑后台任务。
-- 前端：Vue 3、TypeScript、Vite，中英双语。
+- 前端：Vue 3、TypeScript、Vite，12 种语言（中文、英文在代码里，其他语言在 `web/src/locales/`，见 docs/I18N_DESIGN.md）。
 - 部署：Docker Compose 加 Nginx。
 
 ## 本地运行
 
-需要 Go 1.24、Node 22 和一个 PostgreSQL 16。
+需要 Go 1.25、Node 22 和一个 PostgreSQL 16。
 
 ```bash
 cp .env.example .env            # 按需修改
