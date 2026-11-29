@@ -15,6 +15,7 @@ func (s *Server) voidRoutes(auth *gin.RouterGroup) {
 	auth.POST("/merchant/order-items/:id/void", s.voidItem)
 	auth.POST("/kitchen/voids/:id/ack", s.ackVoid)
 	auth.POST("/merchant/orders/:id/refunds", s.refundOrder)
+	auth.POST("/merchant/orders/:id/overpaid-refunds", s.refundOverpaid)
 	auth.GET("/merchant/branches/:bid/voids", s.voidLog)
 	auth.GET("/merchant/orders/:id/money-events", s.moneyEvents)
 }
@@ -155,4 +156,21 @@ func (s *Server) moneyEvents(c *gin.Context) {
 	}
 	l, err := s.App.OrderMoneyEvents(c, id)
 	reply(c, l, err)
+}
+
+// refundOverpaid records that the staff gave back what an order paid in
+// advance took in beyond what it came to (docs/PRICING_CHECK.md P6): the same
+// people as refunds by dish.
+func (s *Server) refundOverpaid(c *gin.Context) {
+	var in app.OverpaidInput
+	if !bind(c, &in) {
+		return
+	}
+	id, ok := s.orderScope(c, pAftersale)
+	if !ok {
+		return
+	}
+	in.IdemKey = c.GetHeader("Idempotency-Key")
+	o, err := s.App.RefundOverpaid(c, id, in, staffActor(c))
+	reply(c, o, err)
 }

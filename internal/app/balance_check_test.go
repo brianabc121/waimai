@@ -604,3 +604,63 @@ func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
 		"store_stored_sales": 14112})
 	walletClean(t)
 }
+
+// B-S12: an order paid in advance, the add-on paid from the balance, then
+// cancelled (PRICING_CHECK.md P6, S28; codex review 979ad91 N3). The
+// balance gets its part back by itself; only what was paid in advance is
+// left to give back, the way it was paid.
+//
+//	top-up 1,000.00 + 200.00; tea for pickup, 92.34 by GCash in advance
+//	water added: 127.62, 35.28 from the balance: principal 29.40, bonus floor(3528 x 20000 / 120000) = 5.88
+//	cancelled: stored_return 35.28 (29.40 + 5.88), the customer holds 1,000.00 + 200.00 again
+//	taken in beyond what it came to: 92.34 + 0 - 0 = 92.34, not 127.62; given back by GCash
+func TestBalanceSamplePrepaidCancelledBalanceBack(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	cust, phone := customer(t)
+	s.topupByCode(t, cust, s.big)
+	gcash := payPH(t, s.store)
+	out, err := a.PlaceStaffOrder(ctx, s.branchID, s.staff, uniq("k"), app.StaffOrderInput{
+		Member: app.MemberInput{Phone: phone, Source: "wechat"}, ServiceType: "pickup", Accept: true,
+		Items: []app.StaffLine{{ItemID: s.tea, Qty: 1}}, Pay: &app.PayInput{Type: "online", ChannelID: gcash}})
+	noErr(t, err)
+	r, err := a.StaffAddon(ctx, out.Order.ID, uniq("k"), app.StaffAddonInput{Items: []app.StaffLine{{ItemID: s.water, Qty: 1}}}, s.staff)
+	noErr(t, err)
+	if r.Order.Totals.Total != 12762 || r.Order.Due != 3528 {
+		t.Fatalf("water added: total %d due %d, hand-worked 127.62 and 35.28", r.Order.Totals.Total, r.Order.Due)
+	}
+	sp, err := a.RequestCreditCode(ctx, r.Order.ID, "", "spend", s.staff)
+	noErr(t, err)
+	o, err := a.SpendCreditByCode(ctx, r.Order.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, s.staff)
+	noErr(t, err)
+	if o.PaymentStatus != "paid" || o.CreditPaid != 3528 || o.StoredPrincipalPaid != 2940 || o.StoredBonusPaid != 588 || o.Overpaid != 0 {
+		t.Fatalf("from the balance: %s %d = %d + %d, overpaid %d; hand-worked 35.28 = 29.40 + 5.88, nothing overpaid",
+			o.PaymentStatus, o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Overpaid)
+	}
+	checked(t, "B-S12 the add-on from the balance", o.ID)
+	if b := storedAt(t, cust, s.branchID); b.Principal != 97060 || b.Bonus != 19412 {
+		t.Fatalf("spent: the customer holds %+v, hand-worked 970.60 + 194.12", b)
+	}
+	o, err = a.StaffCancel(ctx, o.ID, o.Version, "顾客不要了", s.staff)
+	noErr(t, err)
+	if o.CreditPaid != 0 || o.Overpaid != 9234 || o.OverpaidOwed != 9234 || !o.OverpaidOpen {
+		t.Fatalf("cancelled: balance %d, overpaid %d owed %d open %v; hand-worked 0 and 92.34 to give back",
+			o.CreditPaid, o.Overpaid, o.OverpaidOwed, o.OverpaidOpen)
+	}
+	checked(t, "B-S12 cancelled", o.ID)
+	if b := storedAt(t, cust, s.branchID); b.Principal != 100000 || b.Bonus != 20000 || b.Credit != 0 {
+		t.Fatalf("cancelled: the customer holds %+v, hand-worked 1,000.00 + 200.00", b)
+	}
+	o, err = a.RefundOverpaid(ctx, o.ID, app.OverpaidInput{IdemKey: uniq("k")}, s.staff)
+	noErr(t, err)
+	if o.OverpaidBack != 9234 || o.OverpaidOwed != 0 || o.OverpaidRefunds[0].PayType != "online" || o.OverpaidRefunds[0].Method != "GCash" {
+		t.Fatalf("given back: %d owed %d %+v; hand-worked 92.34 by GCash", o.OverpaidBack, o.OverpaidOwed, o.OverpaidRefunds)
+	}
+	checked(t, "B-S12 given back", o.ID)
+	rc := reconToday(t, s.store)
+	if rc.Total != 0 || reconRow(rc, "stored_value") != 0 || rc.Overpaid.In != 9234 || rc.Overpaid.Out != 9234 || rc.Overpaid.CashIn != 0 {
+		t.Fatalf("the day: total %d rows %+v overpaid %+v; hand-worked no takings, 92.34 in and out by GCash", rc.Total, rc.Rows, rc.Overpaid)
+	}
+	wantBooks(t, "B-S12", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+	walletClean(t)
+}

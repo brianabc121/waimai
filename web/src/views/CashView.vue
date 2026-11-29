@@ -3,18 +3,24 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { get, post } from '../api'
 import { money, t, toMajor, toMinor } from '../i18n'
 import { currentRole, session } from '../session'
-import type { Cash } from '../types'
+import type { Cash, OverpaidOrder } from '../types'
 import '../officeStrings'
 import '../checkout'
+import { methodText } from '../overpaid'
+import OverpaidSheet from './OverpaidSheet.vue'
 
 const bid = session.branchId!
 const cur = currentRole()?.currency ?? 'PHP'
 const rows = ref<Cash[]>([])
+// orders paid in advance that still owe their customer money (docs/PRICING_CHECK.md P6)
+const over = ref<OverpaidOrder[]>([])
 const input = reactive<Record<number, string>>({})
 const error = ref('')
 
 async function load() {
-  rows.value = (await get<{ collections: Cash[] }>(`/merchant/branches/${bid}/cash-collections`)).collections
+  const r = await get<{ collections: Cash[]; overpaid?: OverpaidOrder[] }>(`/merchant/branches/${bid}/cash-collections`)
+  rows.value = r.collections
+  over.value = r.overpaid ?? []
   for (const r of rows.value) if (input[r.id] === undefined) input[r.id] = String(toMajor(r.amount_collected))
 }
 onMounted(load)
@@ -25,6 +31,13 @@ const st = ref('')
 const shown = computed(() => rows.value.filter(r => !st.value || r.reconcile_status === st.value))
 const pending = computed(() => rows.value.filter(r => r.reconcile_status === 'pending'))
 const sum = (xs: Cash[], f: (r: Cash) => number) => xs.reduce((n, r) => n + f(r), 0)
+
+const giving = ref<OverpaidOrder | null>(null), gaveNote = ref('')
+async function gave(_: unknown, amount: number) {
+  gaveNote.value = t('op.done', { s: money(amount, cur) }) + (giving.value ? ' · ' + giving.value.public_no : '')
+  giving.value = null
+  await load()
+}
 
 async function reconcile(r: Cash) {
   error.value = ''
@@ -67,6 +80,33 @@ async function settle() {
       <div class="ox-stat"><span class="l">{{ t('collected') }}</span><b class="v">{{ money(sum(rows, r => r.amount_collected), cur) }}</b></div>
       <div class="ox-stat"><span class="l">{{ t('returned') }}</span><b class="v">{{ money(sum(rows, r => r.amount_returned ?? 0), cur) }}</b></div>
     </div>
+
+    <section v-if="over.length || gaveNote" class="ox-panel op-panel" data-testid="overpaid-list">
+      <div class="op-h"><b>{{ t('op.cash_title') }}</b><span v-if="over.length" class="tag bad">{{ over.length }}</span>
+        <span class="small muted grow">{{ t('op.cash_tip') }}</span></div>
+      <div v-if="gaveNote" class="banner ok small">{{ gaveNote }}</div>
+      <div v-if="over.length" class="ox-scroll">
+        <table class="data">
+          <thead><tr><th>{{ t('order_no') }}</th><th>{{ t('op.col.method') }}</th><th class="num">{{ t('op.col.paid') }}</th><th class="num">{{ t('op.col.total') }}</th>
+            <th class="num">{{ t('op.col.owed') }}</th><th class="right"></th></tr></thead>
+          <tbody>
+            <tr v-for="x in over" :key="x.order_id" data-testid="overpaid-cash-row">
+              <td><b class="ox-code">{{ x.public_no }}</b>
+                <div class="muted small">{{ new Date(x.paid_at).toLocaleString() }}</div>
+                <span v-if="x.cancelled" class="tag bad">{{ t('op.tag.cancelled') }}</span></td>
+              <td>{{ methodText(x.pay_type, x.method) }}</td>
+              <td class="num"><span class="ox-money">{{ money(x.received, cur) }}</span></td>
+              <td class="num"><span class="ox-money">{{ money(x.total, cur) }}</span>
+                <div v-if="x.back" class="small muted">{{ t('op.rc.out') }} {{ money(x.back, cur) }}</div></td>
+              <td class="num"><b class="ox-money" style="color:var(--bad)">{{ money(x.owed, cur) }}</b></td>
+              <td class="right">
+                <button v-if="x.open" class="btn small primary" data-testid="overpaid-cash-btn" @click="gaveNote = ''; giving = x">{{ t('op.btn') }}</button>
+                <span v-else class="tag">{{ t('op.tag.wait') }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <div class="ox-body">
       <aside class="ox-rail">
@@ -112,6 +152,8 @@ async function settle() {
       </section>
     </div>
   </div>
+  <OverpaidSheet v-if="giving" :order-id="giving.order_id" :public-no="giving.public_no" :owed="giving.owed" :currency="cur" :pay-type="giving.pay_type"
+    :method="giving.method" :branch-id="bid" @done="gave" @close="giving = null" />
   <div v-if="settling" class="sheet-mask" @click.self="settling = null">
     <form class="sheet center" data-testid="cash-short-sheet" @submit.prevent="settle">
       <div class="sheet-head"><h2>{{ t(settling.action === 'collected' ? 'cs.short_collected' : 'cs.short_waived') }}</h2></div>
@@ -130,5 +172,8 @@ async function settle() {
 </template>
 
 <style scoped>
+.op-panel { margin-bottom: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.op-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.op-h .grow { flex: 1 1 240px; min-width: 0; }
 .cs-short { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 4px; color: var(--bad); }
 </style>

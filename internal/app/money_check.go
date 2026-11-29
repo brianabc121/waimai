@@ -168,6 +168,17 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	if payType == "credit" && credit != o.total {
 		fail("P5 paid from a balance, which paid %d of %d", credit, o.total)
 	}
+	// P6 what an order paid in advance took in beyond what it came to
+	// (dishes taken off, or cancelled) goes back, never more; no other order
+	// gives any back this way (overpaid.go)
+	var over, back int64
+	if err := a.DB.QueryRow(ctx, `SELECT `+overpaidSQL+`, `+overpaidBackSQL+` FROM orders o WHERE o.id=$1`, orderID).
+		Scan(&over, &back); err != nil {
+		return nil, err
+	}
+	if back > over {
+		fail("P6 gave back %d of %d taken in beyond the amount", back, over)
+	}
 	if topUp+late+waived > 0 {
 		if pay != "paid" {
 			fail("P1 order is %s with top-up %d, late cash %d, let go %d", pay, topUp, late, waived)

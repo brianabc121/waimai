@@ -195,6 +195,15 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S24 外卖茶，退掉水之后再加一杯茶", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "tea2", Amount: 6900}},
 			Fees: Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000, Delivery: 6900}},
 			want{svc: 690, tax: 1859, total: 24249, disc: []int64{0, 0}, svcs: []int64{345, 345}, taxs: []int64{870, 869}}},
+		// S27 (CODEX_REVIEW_979ad91 N3): a pickup of tea and water paid in advance, the water taken off
+		// before the customer collects it. Tea and water 99.00, service 4.95 (3.45 + 1.50), packaging 10.00,
+		// tax 113.95 × 12% = 13.674 → 13.67 (tea 8.69, water 3.78, the packaging's 1.20): 127.62.
+		// The tea alone: 69.00, service 3.45, tax 82.45 × 12% = 9.894 → 9.89, of it the packaging's
+		// 9.89 × 10.00 / 82.45 = 1.1995 → 1.20 and the tea's 8.69: 92.34. 35.28 was paid too much.
+		{"S27 自取茶加水（预付）", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}}, Fees: pickup},
+			want{svc: 495, tax: 1367, total: 12762, disc: []int64{0, 0}, svcs: []int64{345, 150}, taxs: []int64{869, 378}}},
+		{"S27 退掉水之后只剩茶", Input{Lines: []Line{{Key: "tea", Amount: 6900}}, Fees: pickup},
+			want{svc: 345, tax: 989, total: 9234, disc: []int64{0}, svcs: []int64{345}, taxs: []int64{869}}},
 		// S19: the second one at half price counts in pairs. Waters at 30.00, pickup.
 		// 4: 120.00 − 2 × 15.00 = 90.00, service 4.50, packaging 10.00, tax 104.50 × 12% = 12.54: 117.04.
 		// 5: the fifth is at its price again. 150.00 − 30.00 = 120.00, service 6.00, tax 136.00 × 12% = 16.32: 152.32.

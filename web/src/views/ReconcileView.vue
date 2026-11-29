@@ -19,13 +19,16 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import '../stored'
 import '../workShifts'
+import '../overpaid'
 
 interface Row { pay_type: string; channel_id: number; platform_id: number; name: string; names: Record<string, string>; count: number; amount: number
   dine: number; takeaway: number; ok: number; problem: number; unchecked: number }
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number }
+    stored_in?: number; stored_out?: number; overpaid?: number }
+  // paid in advance beyond what the orders came to, and what of it went back (docs/PRICING_CHECK.md P6): no takings
+  overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
   stored?: { count: number; paid: number; bonus: number; cash: number; card: number; online: number; revoked: number; revoked_cash: number; revoked_bonus: number
     spent_principal: number; spent_bonus: number; cashouts: number; paid_out: number; cash_out?: number; cashout_cash: number; clawback: number }
@@ -33,7 +36,7 @@ interface Summary { timezone: string; from: string; to: string; currency: string
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
 interface Payment { order_id: number; public_no: string; paid_at: string; service_type: string; table_name: string; channel_id: number
-  method: string; names: Record<string, string>; amount: number; staff: string; status: '' | 'ok' | 'problem'; note: string; checked_by: string; checked_at: string | null }
+  method: string; names: Record<string, string>; amount: number; overpaid?: number; staff: string; status: '' | 'ok' | 'problem'; note: string; checked_by: string; checked_at: string | null }
 interface Entry { order_id: number; public_no: string; at: string; service_type: string; table_name: string; percent_bp: number; mode: string
   staff: number; round_off: number; total: number; reason: string; by: string; approved_by: string }
 interface DiscLog { entries: Entry[]; by_staff: { name: string; count: number; amount: number }[]
@@ -187,6 +190,10 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <small class="s">{{ t('sv.rc.given') }} {{ m(sum.stored.bonus - sum.stored.revoked_bonus) }} · {{ t('sv.rc.spent') }} {{ t('sv.rc.spent_s', { p: m(sum.stored.spent_principal), b: m(sum.stored.spent_bonus) }) }}</small>
           <small v-if="sum.stored.cashouts" class="s">{{ t('sv.rc.cashouts', { n: sum.stored.cashouts }) }} -{{ m(sum.stored.paid_out) }}<template v-if="sum.stored.clawback"> · {{ t('sv.rc.clawback', { v: m(sum.stored.clawback) }) }}</template></small>
           <small class="s muted">{{ t('sv.rc.hint') }}</small></div>
+        <div v-if="sum.overpaid && (sum.overpaid.in || sum.overpaid.out || sum.overpaid.owed)" class="ox-stat" data-testid="rc-overpaid">
+          <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
+          <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
+          <small v-if="sum.overpaid.owed" class="s neg">{{ t('op.rc.owed', { s: m(sum.overpaid.owed), n: sum.overpaid.owed_orders }) }}</small></div>
       </div>
       <div class="cols">
         <div class="ox-panel ox-scroll">
@@ -222,6 +229,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.cash.refunded" class="kv"><span>{{ t('rc.cash_refunded') }}</span><b class="neg" data-testid="rc-cash-refunded">-{{ m(sum.cash.refunded) }}</b></div>
           <div v-if="sum.cash.stored_in" class="kv"><span>{{ t('sv.rc.cash_in') }}</span><b data-testid="rc-stored-in">{{ m(sum.cash.stored_in) }}</b></div>
           <div v-if="sum.cash.stored_out" class="kv"><span>{{ t('sv.rc.cash_out') }}</span><b class="neg" data-testid="rc-stored-out">-{{ m(sum.cash.stored_out) }}</b></div>
+          <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>
           <template v-if="from === to">
@@ -283,7 +291,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
                 <td class="nowrap">{{ when(p.paid_at) }}</td>
                 <td><router-link :to="`/merchant/orders?order=${p.order_id}`">{{ p.public_no }}</router-link><div class="small muted">{{ where(p) }}</div></td>
                 <td>{{ asChannel({ name: p.method, names: p.names }) }}</td>
-                <td class="r"><b>{{ m(p.amount) }}</b></td>
+                <td class="r"><b>{{ m(p.amount) }}</b><div v-if="p.overpaid" class="small neg" data-testid="rc-pay-overpaid">{{ t('op.rc.in') }} {{ m(p.overpaid) }}</div></td>
                 <td>{{ p.staff }}</td>
                 <td><span class="tag ox-pill" :class="p.status === 'ok' ? 'ok' : p.status === 'problem' ? 'bad' : ''" data-testid="rc-status">{{ t('rc.st.' + (p.status || 'none')) }}</span>
                   <div v-if="p.note" class="small neg">{{ p.note }}</div>
