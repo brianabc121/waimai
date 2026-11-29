@@ -295,7 +295,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 	}
 	// top-ups by the brand they were taken at (rule R: brands add up)
 	var st ReconStored
-	if err := storedRecon(ctx, a.DB, branchID, brands, from, to, &st); err != nil {
+	if err := storedRecon(ctx, a.DB, branchID, brands, reconWin{from: from, to: to}, &st); err != nil {
 		return nil, err
 	}
 	s.StoredTopups, s.StoredGiven = st.Paid-st.Revoked, st.Bonus-st.RevokedBonus

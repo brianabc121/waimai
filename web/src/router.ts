@@ -81,6 +81,7 @@ export const router = createRouter({
         { path: 'cash', component: () => import('./views/CashView.vue') },
         { path: 'bills', component: () => import('./views/BillsView.vue') },
         { path: 'reconcile', component: () => import('./views/ReconcileView.vue') },
+        { path: 'shifts', component: () => import('./views/ShiftReportView.vue') },
         { path: 'credit', component: () => import('./views/CreditView.vue') },
         { path: 'delivery-map', component: () => import('./views/DeliveryMapView.vue') },
         { path: 'staff', component: () => import('./views/StaffView.vue') },

@@ -434,6 +434,9 @@ html[data-lang="my"] body, html[data-lang="km"] body { line-height: 1.8; }
 .staffbar .rtag.owner { background: #57606a; }
 .shell-role { display: flex; align-items: center; gap: 8px; padding: 0 10px 12px; margin-top: -6px; font-size: 12.5px; color: #8b949e; min-width: 0; }
 .shell-role .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-shift { display: flex; align-items: center; gap: 8px; padding: 0 10px 12px; margin-top: -6px; font-size: 12.5px; color: #c9d1d9; min-width: 0; }
+.shell-shift i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.shell-shift .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* an action the role may not take: still shown, so people know whom to ask */
 .btn.need, .btn.need:disabled { color: #6b7280; background: #f6f6f4; border-style: dashed; opacity: 1; }
 

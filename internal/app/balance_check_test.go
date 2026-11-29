@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -256,6 +257,77 @@ func TestBalanceSampleUnderpaidRefund(t *testing.T) {
 	wantBooks(t, "refunded", storeBooks(t, s.branchID), map[string]int64{"store_refund": -5000, "store_sales": 0})
 	if c := creditAt(t, cust, s.branchID); c != 5000 {
 		t.Fatalf("balance %d, hand-worked 5000", c)
+	}
+	walletClean(t)
+}
+
+// B-S9 (docs/BALANCE_CHECK.md §4): the shift report only reads the books.
+// A store with two shifts from 00:00, so that today's shift day is today:
+//
+//	top-up: pay 1,000.00 in cash, get 200.00 and two coupons of 50.00
+//	top-up: pay 300.00 in cash, get 30.00, then undone (the cash goes back)
+//	tea + water, pickup, tax 12% on top, one of the coupons used:
+//	  99.00 - 50.00 = 49.00; service 5% 2.45; packaging 10.00;
+//	  tax (49.00 + 10.00 + 2.45) x 12% = 7.374 -> 7.37; total 68.82,
+//	  paid from stored value 5:1: principal 57.35, bonus 11.47
+//
+// The day's column says: stored value sold 1,300.00 (300.00 undone), spent
+// 68.82 as a takings row of its own, and the drawer holds the 1,000.00.
+// It is the reconciliation page's figures to the cent, the shifts add up to
+// it, and the books are as clean as before.
+func TestBalanceSampleShiftReport(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	ws, err := a.SaveWorkShifts(ctx, s.branchID, app.WorkShiftInput{On: true, Shifts: []app.WorkShiftEntry{
+		{Name: "上午", Start: "00:00", End: "12:00"}, {Name: "下午", Start: "12:00", End: "00:00"}}}, s.staff)
+	noErr(t, err)
+	if ws.Now == nil || ws.Now.Shift == nil {
+		t.Fatalf("shifts run at once: %+v", ws)
+	}
+	c1, phone := customer(t)
+	c2, _ := customer(t)
+	s.topupPaid(t, c1, s.big, "cash")
+	undone := s.topupPaid(t, c2, s.first, "cash")
+	noErr(t, a.RevokeTopup(ctx, s.branchID, undone.ID, "收错了", s.owner))
+	o, err := s.placeAs(t, phone, "pickup", []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}, {ItemID: s.water, Qty: 1}}, true, nil)
+	noErr(t, err)
+	if o.Totals.Total != 6882 || o.CreditPaid != 6882 || o.StoredBonusPaid != 1147 || o.ShiftName != ws.Now.Shift.Name {
+		t.Fatalf("the order: total %d, from stored value %d (bonus %d), shift %q", o.Totals.Total, o.CreditPaid, o.StoredBonusPaid, o.ShiftName)
+	}
+	o = finishPickup(t, o, s.staff)
+	checked(t, "B-S9 picked up", o.ID)
+
+	day := ws.Now.ShiftDay
+	r, err := a.ShiftDay(ctx, s.branchID, nil, day)
+	noErr(t, err)
+	k := r.Total.Takings
+	if k.Stored.Count != 2 || k.Stored.Paid != 130000 || k.Stored.Bonus != 23000 || k.Stored.Cash != 130000 || k.Stored.Revoked != 30000 ||
+		k.Stored.RevokedCash != 30000 || k.Stored.SpentPrincipal != 5735 || k.Stored.SpentBonus != 1147 {
+		t.Fatalf("stored value of the day: %+v", k.Stored)
+	}
+	if k.Total != 6882 || len(k.Rows) != 1 || k.Rows[0].PayType != "stored_value" || k.Rows[0].Amount != 6882 ||
+		k.Cash.StoredIn != 100000 || k.Cash.Expected != 100000 {
+		t.Fatalf("takings of the day: total %d rows %+v drawer %+v", k.Total, k.Rows, k.Cash)
+	}
+	if r.Total.Sales.Orders != 1 || r.Total.Sales.Subtotal != 9900 || r.Total.Sales.Discount != 5000 || r.Total.Sales.Total != 6882 {
+		t.Fatalf("sales of the day: %+v", r.Total.Sales)
+	}
+	rc, err := a.Reconciliation(ctx, s.branchID, nil, day, day)
+	noErr(t, err)
+	if k.Count != rc.Count || k.Total != rc.Total || k.Net != rc.Net || !reflect.DeepEqual(k.Rows, rc.Rows) || k.Cash != rc.Cash ||
+		k.Refunds != rc.Refunds || k.Stored != rc.Stored || k.Discounts != rc.Discounts {
+		t.Fatalf("the shift day\n %+v\nis not the reconciliation page's day\n %+v", *k, *rc)
+	}
+	shiftsAddUp(t, r)
+	// everything happened in the running shift
+	for _, c := range r.Shifts {
+		want := int64(0)
+		if c.ID == ws.Now.Shift.ID {
+			want = 130000
+		}
+		if c.Takings.Stored.Paid != want {
+			t.Fatalf("shift %q: stored value sold %d, want %d", c.Name, c.Takings.Stored.Paid, want)
+		}
 	}
 	walletClean(t)
 }

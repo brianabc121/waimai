@@ -118,6 +118,12 @@ type Order struct {
 	// DineSource says who opened a table: staff or self.
 	OrderType  string `json:"order_type"`
 	DineSource string `json:"dine_source"`
+	// The work shift the order was placed in (docs/SHIFT_DESIGN.md §5): empty
+	// when the store had no shifts then; a day without a name is outside them.
+	ShiftDay   string `json:"shift_day,omitempty"`
+	ShiftID    int64  `json:"shift_id,omitempty"`
+	ShiftName  string `json:"shift_name,omitempty"`
+	ShiftColor string `json:"shift_color,omitempty"`
 	// The brand the order was placed under (docs/MULTI_BRAND_DESIGN.md §6):
 	// its name then, and the tag colour back-office pages show.
 	BrandID       int64  `json:"brand_id"`
@@ -295,7 +301,10 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE(o.pay_channel_id, 0), COALESCE((SELECT pc.status FROM payment_checks pc WHERE pc.order_id = o.id), ''),
 	COALESCE((SELECT pc.note FROM payment_checks pc WHERE pc.order_id = o.id), ''), o.order_type, o.dine_source,
 	o.brand_id, o.brand_name, COALESCE((SELECT br.color FROM brands br WHERE br.id = o.brand_id), ''), o.credit_paid,
-	o.stored_principal_paid, o.stored_bonus_paid, o.place_name, o.place_id`
+	o.stored_principal_paid, o.stored_bonus_paid, o.place_name, o.place_id,
+	COALESCE(to_char(o.shift_day, 'YYYY-MM-DD'), ''), COALESCE(o.shift_def_id, 0),
+	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
+	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), '')`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -314,7 +323,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&t.AdjPercentBP, &t.StaffDiscount, &t.AdjMode, &t.RoundOff, &o.AdjReason, &o.AdjBy, &o.AdjApprovedBy, &o.AdjAt,
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
-		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID)
+		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
+		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor)
 	if err != nil {
 		return nil, err
 	}

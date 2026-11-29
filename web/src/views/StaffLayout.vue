@@ -21,6 +21,7 @@ import { useShell } from '../shell'
 import { storeChats } from '../chat'
 import '../brands'
 import '../stored'
+import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -35,7 +36,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/support'],
-  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/credit'],
+  deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos'],
 }
 const openGrps = ref<Record<string, boolean>>({})
@@ -87,6 +88,11 @@ async function countChats() {
 // refresh of the store: re-read what this person may do
 let permSoon = 0
 const countSoon = () => { clearTimeout(chatSoon); chatSoon = window.setTimeout(countChats, 400); clearTimeout(permSoon); permSoon = window.setTimeout(reloadUser, 1500) }
+// the running work shift under the role (docs/SHIFT_DESIGN.md §7); read again now and then, as shifts change with the clock
+let shiftTimer = 0
+const readShifts = () => { if (session.branchId && role.value) void loadWorkShifts(session.branchId) }
+onMounted(() => { readShifts(); shiftTimer = window.setInterval(readShifts, 300000) })
+onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { void countChats(); chatTimer = window.setInterval(countChats, 20000); window.addEventListener('live-refresh', countSoon) })
 onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); window.removeEventListener('live-refresh', countSoon) })
 watch(() => route.path, p => { if (p === '/merchant/messages') chatNew.value = false })
@@ -114,6 +120,10 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button v-else class="shell-fold" :aria-label="t('close')" @click="shell.open.value = false">×</button>
       </div>
       <div v-if="role && !viewing" class="shell-role" data-testid="nav-role"><span class="rtag" :class="role">{{ t('role.' + role) }}</span><span class="who">{{ session.user?.display_name }}</span></div>
+      <div v-if="workShifts?.now && !viewing" class="shell-shift" data-testid="nav-shift" :title="t('ws.now')">
+        <i :style="{ background: workShifts.now.shift?.color || OUTSIDE_COLOR }"></i>
+        <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
+      </div>
       <div class="shell-links">
         <template v-if="show('/merchant/order/dine') || show('/merchant/order/delivery') || showPlatform || show('/merchant/queue') || show('/merchant/order/topup')">
           <button class="navgrp" :class="{ open: isOpen('pos') }" :aria-expanded="isOpen('pos')" data-testid="nav-pos" @click="toggleGrp('pos')"><span class="grow">{{ t('pos.nav') }}</span><i class="caret"></i></button>
@@ -173,6 +183,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/cash')" to="/merchant/cash" class="navsub" data-testid="nav-cash">{{ t('cash') }}</router-link>
             <router-link v-if="show('/merchant/bills')" to="/merchant/bills" class="navsub" data-testid="nav-bills">{{ t('bl.nav') }}</router-link>
             <router-link v-if="show('/merchant/reconcile')" to="/merchant/reconcile" class="navsub" data-testid="nav-reconcile">{{ t('rc.nav') }}</router-link>
+            <router-link v-if="show('/merchant/reconcile') && workShifts?.ever" to="/merchant/shifts" class="navsub" data-testid="nav-shifts">{{ t('wr.nav') }}</router-link>
             <router-link v-if="show('/merchant/credit')" to="/merchant/credit" class="navsub" data-testid="nav-credit">{{ t('sc.p.title') }}</router-link>
           </template>
         </template>

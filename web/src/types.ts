@@ -147,6 +147,8 @@ export interface Order {
   id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in'
   // dine_in, staff, platform, mall or web; who opened a table: staff or self
   order_type?: string; dine_source?: string
+  // the work shift it was placed in (docs/SHIFT_DESIGN.md §5); a day without a name is outside the shifts
+  shift_day?: string; shift_id?: number; shift_name?: string; shift_color?: string
   // the brand it was placed under (docs/MULTI_BRAND_DESIGN.md §6)
   brand_id?: number; brand_name?: string; brand_color?: string
   customer_name: string; customer_phone: string; zone_name: string; address_line: string; address_unit: string

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,12 +21,48 @@ import (
 // were cash, unless they were paid online before they were placed.
 const payTypeSQL = `COALESCE(NULLIF(o.pay_type, ''), CASE WHEN o.payment_method = 'prepaid' THEN 'online' ELSE 'cash' END)`
 
-// A platform order the platform cancelled brings nothing: the platform does
-// not pay for it (docs/ORDER_TYPES_DESIGN.md §7.4).
-const paidInPeriod = `o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at IS NOT NULL
-	AND (o.paid_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+// reconWin is the period a reconciliation covers: the store's days from..to
+// or, with shift set, the shift days from..to (docs/SHIFT_DESIGN.md §5),
+// narrowed by def to one shift (its id) or to the time outside the shifts
+// (-1). Both kinds run the same queries, so a shift's figures are worked out
+// exactly like the day's.
+type reconWin struct {
+	from, to string
+	shift    bool
+	def      int64
+}
+
+// in says a time falls in the period; $1 is the store, $2 and $3 the days.
+// work_shift_at puts every moment in one shift day and one shift (or outside
+// them), so the shifts of a day never count anything twice.
+func (w reconWin) in(col string) string {
+	if !w.shift {
+		return `(` + col + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date`
+	}
+	// the days around the period first, so an index on the time is of use
+	s := `(` + col + ` >= $2::date - 2 AND ` + col + ` < $3::date + 3
+		AND (work_shift_at($1, ` + col + `)).shift_day BETWEEN $2::date AND $3::date`
+	switch {
+	case w.def > 0:
+		s += ` AND (work_shift_at($1, ` + col + `)).def_id = ` + strconv.FormatInt(w.def, 10)
+	case w.def < 0:
+		s += ` AND (work_shift_at($1, ` + col + `)).def_id IS NULL`
+	}
+	return s + `)`
+}
+
+// paid is the orders paid in the period. A platform order the platform
+// cancelled brings nothing: the platform does not pay for it
+// (docs/ORDER_TYPES_DESIGN.md §7.4).
+func (w reconWin) paid() string {
+	return `o.branch_id = $1 AND o.payment_status = 'paid' AND o.paid_at IS NOT NULL
+	AND ` + w.in("o.paid_at") + `
 	AND NOT (o.order_type = 'platform' AND o.acceptance_status IN ('cancelled', 'rejected'))
 	AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`
+}
+
+// paidInPeriod is the orders paid on the store's days $2..$3.
+var paidInPeriod = reconWin{}.paid()
 
 // Brands narrows a page that can be read for the whole store or by brand
 // (docs/MULTI_BRAND_DESIGN.md §12) to some of the store's brands; nil is the
@@ -192,6 +229,15 @@ type ReconBrand struct {
 // Reconciliation sums up a period's takings by payment method, of the whole
 // store (brands nil) or of some of its brands.
 func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64, from, to string) (*Reconcile, error) {
+	return a.reconcile(ctx, branchID, brands, reconWin{from: from, to: to})
+}
+
+// reconcile is Reconciliation for any period. A period of shifts has no
+// platform, order type and brand blocks and no cash count: the shift report
+// has its own.
+func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w reconWin) (*Reconcile, error) {
+	from, to := w.from, w.to
+	paidInPeriod := w.paid()
 	if err := billDays(from, to); err != nil {
 		return nil, err
 	}
@@ -287,7 +333,7 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 		}
 	}
 	out.Stored.SpentPrincipal, out.Stored.SpentBonus = stored.Principal, stored.Bonus
-	if err := storedRecon(ctx, a.DB, branchID, brands, from, to, &out.Stored); err != nil {
+	if err := storedRecon(ctx, a.DB, branchID, brands, w, &out.Stored); err != nil {
 		return nil, err
 	}
 	// cash at the counter: orders paid in cash at the store, the difference
@@ -314,7 +360,7 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 			COALESCE(sum(cc.amount_collected) FILTER (WHERE cc.reconcile_status = 'pending'), 0),
 			COALESCE(sum(GREATEST(0, cc.amount_due - cc.amount_collected)) FILTER (WHERE o.payment_status = 'unpaid'), 0)
 		FROM cash_collections cc JOIN orders o ON o.id = cc.order_id JOIN branches b ON b.id = cc.branch_id
-		WHERE cc.branch_id = $1 AND (cc.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+		WHERE cc.branch_id = $1 AND `+w.in("cc.created_at")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, from, to, brands).Scan(&out.Cash.RiderCollected,
 		&out.Cash.RiderReturned, &out.Cash.RiderPending, &out.Cash.RiderShort); err != nil {
 		return nil, err
@@ -324,10 +370,10 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 	// changed (the amount taken back out of the balance).
 	if err := a.DB.QueryRow(ctx, `SELECT
 			COALESCE((SELECT sum(r.amount - r.to_credit - r.revoked_credit) FROM order_refunds r JOIN orders o ON o.id = r.order_id
-				WHERE r.branch_id = b.id AND r.pay_type = 'cash' AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+				WHERE r.branch_id = b.id AND r.pay_type = 'cash' AND `+w.in("r.created_at")+`
 					AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))), 0)
 			+ COALESCE((SELECT sum(r.revoked_credit) FROM order_refunds r JOIN orders o ON o.id = r.order_id
-				WHERE r.branch_id = b.id AND r.revoked_at IS NOT NULL AND (r.revoked_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+				WHERE r.branch_id = b.id AND r.revoked_at IS NOT NULL AND `+w.in("r.revoked_at")+`
 					AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))), 0)
 		FROM branches b WHERE b.id = $1`, branchID, from, to, brands).Scan(&out.Cash.Refunded); err != nil {
 		return nil, err
@@ -336,7 +382,7 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 			COALESCE(sum(r.amount - r.to_credit) FILTER (WHERE r.pay_type = 'cash'), 0),
 			COALESCE(sum(r.to_credit - r.principal_part - r.bonus_part), 0), COALESCE(sum(r.principal_part + r.bonus_part), 0)
 		FROM order_refunds r JOIN branches b ON b.id = r.branch_id JOIN orders o ON o.id = r.order_id
-		WHERE r.branch_id = $1 AND (r.created_at AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date
+		WHERE r.branch_id = $1 AND `+w.in("r.created_at")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
 		branchID, from, to, brands).Scan(&out.Refunds.Count, &out.Refunds.Total, &out.Refunds.Cash, &out.Refunds.ToCredit,
 		&out.Refunds.ToStored); err != nil {
@@ -363,6 +409,12 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 	}
 	out.Discounts.Total = out.Discounts.Promotion + out.Discounts.Coupon + out.Discounts.Staff + out.Discounts.RoundOff +
 		out.Discounts.PlatformMerchant
+	if w.shift {
+		if !out.Whole {
+			out.Cash = ReconCash{}
+		}
+		return out, nil
+	}
 	if out.Platforms, err = platformRecon(ctx, a.DB, branchID, brands, from, to); err != nil {
 		return nil, err
 	}
@@ -393,19 +445,19 @@ func (a *App) Reconciliation(ctx context.Context, branchID int64, brands []int64
 // storedRecon fills the period's top-ups, undoing and paying back. A
 // brand's view has the top-ups taken at its brands; stored value paid back
 // is the store's, so only the whole store's view has it.
-func storedRecon(ctx context.Context, q Querier, branchID int64, brands []int64, from, to string, out *ReconStored) error {
-	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.paid_at IS NOT NULL AND `+storedDay("t.paid_at")+`),
-			COALESCE(sum(t.pay) FILTER (WHERE `+storedDay("t.paid_at")+`), 0),
-			COALESCE(sum(t.bonus) FILTER (WHERE `+storedDay("t.paid_at")+`), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+storedDay("t.paid_at")+` AND t.pay_type = 'cash'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+storedDay("t.paid_at")+` AND t.pay_type = 'card'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE `+storedDay("t.paid_at")+` AND t.pay_type = 'online'), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+storedDay("t.revoked_at")+`), 0),
-			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+storedDay("t.revoked_at")+` AND t.pay_type = 'cash'), 0),
-			COALESCE(sum(t.bonus) FILTER (WHERE t.status = 'revoked' AND `+storedDay("t.revoked_at")+`), 0)
+func storedRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconStored) error {
+	if err := q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE t.paid_at IS NOT NULL AND `+w.in("t.paid_at")+`),
+			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+`), 0),
+			COALESCE(sum(t.bonus) FILTER (WHERE `+w.in("t.paid_at")+`), 0),
+			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'cash'), 0),
+			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'card'), 0),
+			COALESCE(sum(t.pay) FILTER (WHERE `+w.in("t.paid_at")+` AND t.pay_type = 'online'), 0),
+			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+`), 0),
+			COALESCE(sum(t.pay) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+` AND t.pay_type = 'cash'), 0),
+			COALESCE(sum(t.bonus) FILTER (WHERE t.status = 'revoked' AND `+w.in("t.revoked_at")+`), 0)
 		FROM topups t JOIN branches b ON b.id = t.branch_id
 		WHERE t.branch_id = $1 AND t.status IN ('paid', 'revoked') AND ($4::bigint[] IS NULL OR t.brand_id = ANY($4))`,
-		branchID, from, to, brands).Scan(&out.Count, &out.Paid, &out.Bonus, &out.Cash, &out.Card, &out.Online, &out.Revoked,
+		branchID, w.from, w.to, brands).Scan(&out.Count, &out.Paid, &out.Bonus, &out.Cash, &out.Card, &out.Online, &out.Revoked,
 		&out.RevokedCash, &out.RevokedBonus); err != nil {
 		return err
 	}
@@ -415,13 +467,8 @@ func storedRecon(ctx context.Context, q Querier, branchID int64, brands []int64,
 	return q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(c.paid_out), 0),
 			COALESCE(sum(c.paid_out) FILTER (WHERE c.pay_type = 'cash'), 0), COALESCE(sum(c.clawback), 0)
 		FROM stored_cashouts c JOIN branches b ON b.id = c.branch_id
-		WHERE c.branch_id = $1 AND `+storedDay("c.created_at"), branchID, from, to).
+		WHERE c.branch_id = $1 AND `+w.in("c.created_at"), branchID, w.from, w.to).
 		Scan(&out.Cashouts, &out.PaidOut, &out.CashoutCash, &out.Clawback)
-}
-
-// storedDay says a time falls on one of the period's days at the store.
-func storedDay(col string) string {
-	return `(` + col + ` AT TIME ZONE b.timezone)::date BETWEEN $2::date AND $3::date`
 }
 
 func jsonNames(s string) map[string]string {
