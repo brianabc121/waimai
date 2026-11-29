@@ -63,6 +63,9 @@ type User struct {
 	Entry string `json:"entry,omitempty"`
 	// HasApprovePin tells whether the person has set a manager approval code.
 	HasApprovePin bool `json:"has_approve_pin"`
+	// PhoneVerified: Phone was confirmed with a texted code; the person signs
+	// in and resets the password with it (docs/MERCHANT_SIGNUP_DESIGN.md §10.1).
+	PhoneVerified bool `json:"phone_verified"`
 }
 
 // Where a sign-in leads.
@@ -114,8 +117,9 @@ func (u *User) InStore(branchID int64) bool {
 
 func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	u := &User{Roles: []BranchRole{}}
-	err := a.DB.QueryRow(ctx, `SELECT id, username, display_name, phone, is_platform_admin, approve_pin_hash IS NOT NULL FROM users
-		WHERE id=$1 AND active`, id).Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin)
+	err := a.DB.QueryRow(ctx, `SELECT id, username, display_name, phone, is_platform_admin, approve_pin_hash IS NOT NULL,
+		phone_verified_at IS NOT NULL FROM users WHERE id=$1 AND active`, id).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin, &u.PhoneVerified)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -191,10 +195,7 @@ func (a *App) TokenLogin(ctx context.Context, username, password string) (token 
 }
 
 func (a *App) login(ctx context.Context, username, password, kind, entry string, ttl time.Duration) (token string, u *User, err error) {
-	var id int64
-	var hash string
-	err = a.DB.QueryRow(ctx, `SELECT id, password_hash FROM users WHERE username=$1 AND active`,
-		strings.ToLower(strings.TrimSpace(username))).Scan(&id, &hash)
+	id, hash, err := a.findLogin(ctx, username)
 	if isNoRows(err) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 		return "", nil, errBadLogin
@@ -225,6 +226,54 @@ func (a *App) login(ctx context.Context, username, password, kind, entry string,
 	}
 	u.Entry = entry
 	return token, u, nil
+}
+
+// findLogin finds the account someone signs in as: by username, or by the
+// verified mobile number of the account (docs/MERCHANT_SIGNUP_DESIGN.md
+// §10.1). A number may be written with its calling code (+63 917 555 0123)
+// or without it, as people write it at home (0917 555 0123): without one it
+// is the account whose verified number ends in those digits, when only one
+// does.
+func (a *App) findLogin(ctx context.Context, login string) (id int64, hash string, err error) {
+	name := strings.ToLower(strings.TrimSpace(login))
+	err = a.DB.QueryRow(ctx, `SELECT id, password_hash FROM users WHERE username=$1 AND active`, name).Scan(&id, &hash)
+	if !isNoRows(err) {
+		return id, hash, err
+	}
+	digits := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "").Replace(name)
+	if strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "00") {
+		phone, perr := normalizeContactPhone(digits)
+		if perr != nil {
+			return 0, "", pgx.ErrNoRows
+		}
+		err = a.DB.QueryRow(ctx, `SELECT id, password_hash FROM users WHERE phone=$1 AND phone_verified_at IS NOT NULL AND active`,
+			phone).Scan(&id, &hash)
+		return id, hash, err
+	}
+	local := strings.TrimLeft(digits, "0")
+	if !digitsRe.MatchString(local) || len(local) < 7 {
+		return 0, "", pgx.ErrNoRows
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id, password_hash FROM users
+		WHERE phone_verified_at IS NOT NULL AND active AND right(phone, length($1)) = $1 LIMIT 2`, local)
+	if err != nil {
+		return 0, "", err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		if err := rows.Scan(&id, &hash); err != nil {
+			return 0, "", err
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return 0, "", err
+	}
+	if n != 1 {
+		return 0, "", pgx.ErrNoRows
+	}
+	return id, hash, nil
 }
 
 var errNoOffice = Err(http.StatusForbidden, "NO_OFFICE_ROLE", "this account can only use the staff workbench")
@@ -505,6 +554,15 @@ func (a *App) otpHash(phone, code string) []byte {
 	return m.Sum(nil)
 }
 
+// What a texted code is for (phone_verifications.purpose). A code sent for
+// one of them does not work for another.
+const (
+	CodeCustomer       = "customer"
+	CodeMerchantSignup = "merchant_signup"
+	CodePasswordReset  = "password_reset"
+	CodePhoneBind      = "phone_bind"
+)
+
 // RequestOTP texts a 6-digit code to a phone number. ip is the caller's
 // network address, for the daily cap; it is not enforced when OTPDevEcho is
 // on, where every test comes from one address. The code is returned to the
@@ -514,6 +572,14 @@ func (a *App) RequestOTP(ctx context.Context, phone, ip string) (devCode string,
 	if err != nil {
 		return "", err
 	}
+	return a.sendCode(ctx, phone, ip, CodeCustomer, nil)
+}
+
+// sendCode texts a code for one purpose. All purposes share the limits of a
+// number and of an address: a minute between codes, 10 a day for a number, 30
+// a day from an address. check runs under the number's lock before the code
+// is made, to refuse a number that cannot be used for the purpose.
+func (a *App) sendCode(ctx context.Context, phone, ip, purpose string, check func(tx pgx.Tx) error) (devCode string, err error) {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		return "", err
@@ -532,6 +598,11 @@ func (a *App) RequestOTP(ctx context.Context, phone, ip string) (devCode string,
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "otp:"+phone); err != nil {
 			return err
 		}
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
 		var recent bool
 		var today, fromIP int
 		if err := tx.QueryRow(ctx, `SELECT
@@ -549,17 +620,26 @@ func (a *App) RequestOTP(ctx context.Context, phone, ip string) (devCode string,
 		}
 		// A new code ends the ones before it: an older code must not come
 		// back to life once the newer one has been used.
-		if _, err := tx.Exec(ctx, `UPDATE phone_verifications SET consumed_at = now() WHERE phone=$1 AND consumed_at IS NULL`, phone); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE phone_verifications SET consumed_at = now()
+			WHERE phone=$1 AND purpose=$2 AND consumed_at IS NULL`, phone, purpose); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO phone_verifications (phone, code_hash, expires_at, ip) VALUES ($1,$2,$3,$4)`,
-			phone, a.otpHash(phone, code), time.Now().Add(otpTTL), ip)
+		_, err := tx.Exec(ctx, `INSERT INTO phone_verifications (phone, code_hash, expires_at, ip, purpose) VALUES ($1,$2,$3,$4,$5)`,
+			phone, a.otpHash(phone, code), time.Now().Add(otpTTL), ip, purpose)
 		return err
 	})
 	if err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf("验证码 %s，5 分钟内有效。Your verification code is %s, valid for 5 minutes.", code, code)
+	switch purpose {
+	case CodeMerchantSignup:
+		msg = fmt.Sprintf("开店验证码 %s，5 分钟内有效。Your code to open your store is %s, valid for 5 minutes.", code, code)
+	case CodePasswordReset:
+		msg = fmt.Sprintf("重设密码验证码 %s，5 分钟内有效，不是你本人操作请忽略。Your password reset code is %s, valid for 5 minutes. Ignore it if you did not ask.", code, code)
+	case CodePhoneBind:
+		msg = fmt.Sprintf("绑定手机号验证码 %s，5 分钟内有效。Your code to add this number to your account is %s, valid for 5 minutes.", code, code)
+	}
 	if err := a.smsSender().Send(ctx, phone, msg); err != nil {
 		log.Printf("verification code: send: %v", err)
 		return "", Err(http.StatusBadGateway, "SMS_FAILED", "the code could not be sent")
@@ -568,6 +648,34 @@ func (a *App) RequestOTP(ctx context.Context, phone, ip string) (devCode string,
 		return code, nil
 	}
 	return "", nil
+}
+
+var errBadCode = Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")
+
+// useCode checks the latest code of a number for a purpose and uses it up.
+// A wrong code counts an attempt and answers false; the caller must commit
+// the transaction anyway, so that five wrong attempts void the code.
+func (a *App) useCode(ctx context.Context, tx pgx.Tx, phone, code, purpose string) (bool, error) {
+	var id int64
+	var hash []byte
+	var attempts int
+	err := tx.QueryRow(ctx, `SELECT id, code_hash, attempts FROM phone_verifications
+		WHERE phone=$1 AND purpose=$2 AND consumed_at IS NULL AND expires_at > now()
+		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, phone, purpose).Scan(&id, &hash, &attempts)
+	if isNoRows(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if attempts >= otpMaxAttempts {
+		return false, nil
+	}
+	if !hmac.Equal(hash, a.otpHash(phone, strings.TrimSpace(code))) {
+		_, err := tx.Exec(ctx, `UPDATE phone_verifications SET attempts = attempts + 1 WHERE id=$1`, id)
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE phone_verifications SET consumed_at = now() WHERE id=$1`, id)
+	return err == nil, err
 }
 
 // OTPSentToday is how many verification codes were texted in the last 24 hours.
@@ -584,32 +692,11 @@ func (a *App) VerifyOTP(ctx context.Context, phone, code string) (token string, 
 	if err != nil {
 		return "", "", err
 	}
-	bad := Err(http.StatusUnprocessableEntity, "OTP_INVALID", "the code is wrong or expired")
 	var result error
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var id int64
-		var hash []byte
-		var attempts int
-		err := tx.QueryRow(ctx, `SELECT id, code_hash, attempts FROM phone_verifications
-			WHERE phone=$1 AND consumed_at IS NULL AND expires_at > now()
-			ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, phone).Scan(&id, &hash, &attempts)
-		if isNoRows(err) {
-			result = bad
-			return nil
-		} else if err != nil {
-			return err
-		}
-		if attempts >= otpMaxAttempts {
-			result = bad
-			return nil
-		}
-		if !hmac.Equal(hash, a.otpHash(phone, code)) {
-			// Commit the attempt counter even though verification failed.
-			_, err := tx.Exec(ctx, `UPDATE phone_verifications SET attempts = attempts + 1 WHERE id=$1`, id)
-			result = bad
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE phone_verifications SET consumed_at = now() WHERE id=$1`, id); err != nil {
+		ok, err := a.useCode(ctx, tx, phone, code, CodeCustomer)
+		if err != nil || !ok {
+			result = errBadCode
 			return err
 		}
 		var customerID int64

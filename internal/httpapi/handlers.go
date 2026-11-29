@@ -35,6 +35,8 @@ func (s *Server) storefront(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	// the owner's link to try ordering while the store gets ready
+	sf.TryMode = s.App.TryOK(sf.Branch, c.Query("try"))
 	c.JSON(200, sf)
 }
 

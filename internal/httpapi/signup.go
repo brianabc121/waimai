@@ -1,0 +1,204 @@
+package httpapi
+
+import (
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/brianabc121/waimai/internal/app"
+)
+
+// Merchants open their own store (docs/MERCHANT_SIGNUP_DESIGN.md §5, §6,
+// §10.1): the code that opens a store, the sign-up itself, a forgotten
+// password, adding a number to an account, and a store getting ready.
+
+func (s *Server) signupRoutes(api, auth *gin.RouterGroup) {
+	api.POST("/signup/otp", s.limit(s.otpLimit), s.signupOTP)
+	api.POST("/signup", s.limit(s.loginLimit), s.signup)
+	api.GET("/signup/me", s.signupMe)
+	api.GET("/signup/where", s.signupWhere)
+	api.POST("/auth/password/otp", s.limit(s.otpLimit), s.passwordOTP)
+	api.POST("/auth/password/reset", s.limit(s.loginLimit), s.passwordReset)
+	auth.POST("/auth/phone/otp", s.limit(s.otpLimit), s.phoneOTP)
+	auth.POST("/auth/phone/bind", s.limit(s.loginLimit), s.phoneBind)
+	auth.GET("/merchant/branches/:bid/prep", s.storePrep)
+	auth.POST("/merchant/branches/:bid/prep/try-link", s.newTryLink)
+	auth.POST("/merchant/branches/:bid/open", s.openStore)
+}
+
+// codeSent answers a request for a texted code.
+func codeSent(c *gin.Context, code string, err error) {
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out := gin.H{"sent": true}
+	if code != "" {
+		out["dev_code"] = code // only when OTP_DEV_ECHO=true
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) signupOTP(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	code, err := s.App.SignupOTP(c, in.Phone, c.ClientIP())
+	codeSent(c, code, err)
+}
+
+// signup opens the store and signs its owner in to the back office. Someone
+// signed in as a customer who starts from "My" opens it with that number
+// without another code. A hidden field filled in ("website", which people do
+// not see) or a sign-up sent within three seconds of opening the page is a
+// robot (§8.5), as on the website's form.
+func (s *Server) signup(c *gin.Context) {
+	var in struct {
+		app.SignupInput
+		AsCustomer bool   `json:"as_customer"`
+		Website    string `json:"website"`
+		ElapsedMs  int64  `json:"elapsed_ms"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	if in.Website != "" || in.ElapsedMs < 3000 {
+		fail(c, app.ErrValidation("please try again"))
+		return
+	}
+	phone := ""
+	if in.AsCustomer {
+		p, err := s.customerPhone(c)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		phone = p
+	}
+	out, err := s.App.Signup(c, in.SignupInput, phone, c.ClientIP())
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	s.setCookie(c, staffCookie, out.Token, int(app.SessionTTL.Seconds()))
+	c.JSON(200, out)
+}
+
+// signupMe tells the customer's "open a store" page whether the signed-in
+// customer's number already has a store's account.
+func (s *Server) signupMe(c *gin.Context) {
+	phone, err := s.customerPhone(c)
+	if err != nil {
+		c.JSON(200, gin.H{"verified": false})
+		return
+	}
+	has, err := s.App.PhoneHasAccount(c, phone)
+	reply(c, gin.H{"verified": true, "phone": phone, "has_account": has}, err)
+}
+
+// signupWhere is the currency and time zone a spot gives a new store, and the
+// countries to choose from when there is no map.
+func (s *Server) signupWhere(c *gin.Context) {
+	lat, _ := strconv.ParseFloat(c.Query("lat"), 64)
+	lng, _ := strconv.ParseFloat(c.Query("lng"), 64)
+	w := app.SignupWhereOf(c.Query("cc"), lat, lng)
+	c.JSON(200, gin.H{"currency": w.Currency, "timezone": w.Timezone, "countries": app.SignupCountries()})
+}
+
+func (s *Server) passwordOTP(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	code, err := s.App.PasswordResetOTP(c, in.Phone, c.ClientIP())
+	codeSent(c, code, err)
+}
+
+func (s *Server) passwordReset(c *gin.Context) {
+	var in struct {
+		Phone    string `json:"phone"`
+		Code     string `json:"code"`
+		Password string `json:"password"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	username, err := s.App.ResetPassword(c, in.Phone, in.Code, in.Password)
+	reply(c, gin.H{"ok": true, "username": username}, err)
+}
+
+func (s *Server) phoneOTP(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	u := currentUser(c)
+	if u.IsPlatformAdmin {
+		fail(c, errForbidden)
+		return
+	}
+	code, err := s.App.BindPhoneOTP(c, u.ID, in.Phone, c.ClientIP())
+	codeSent(c, code, err)
+}
+
+func (s *Server) phoneBind(c *gin.Context) {
+	var in struct {
+		Phone string `json:"phone"`
+		Code  string `json:"code"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	u := currentUser(c)
+	if u.IsPlatformAdmin {
+		fail(c, errForbidden)
+		return
+	}
+	phone, err := s.App.BindPhone(c, u.ID, in.Phone, in.Code)
+	reply(c, gin.H{"ok": true, "phone": phone}, err)
+}
+
+// storePrep is for every page of the back office: whether the store is still
+// getting ready. Only the owner gets the link to try ordering.
+func (s *Server) storePrep(c *gin.Context) {
+	bid, ok := branchScope(c, []string{needAny})
+	if !ok {
+		return
+	}
+	p, err := s.App.StorePrep(c, bid)
+	if err == nil && currentUser(c).RoleIn(bid) != "owner" {
+		p.TryToken = ""
+	}
+	reply(c, p, err)
+}
+
+func (s *Server) newTryLink(c *gin.Context) {
+	bid, ok := branchScope(c, []string{"owner"})
+	if !ok {
+		return
+	}
+	p, err := s.App.NewTryLink(c, bid, staffActor(c))
+	reply(c, p, err)
+}
+
+func (s *Server) openStore(c *gin.Context) {
+	bid, ok := branchScope(c, []string{"owner"})
+	if !ok {
+		return
+	}
+	var in struct {
+		Mall bool `json:"mall"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	p, err := s.App.OpenStore(c, bid, in.Mall, staffActor(c))
+	reply(c, p, err)
+}

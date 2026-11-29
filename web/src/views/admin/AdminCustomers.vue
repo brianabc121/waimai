@@ -10,16 +10,18 @@ import { fmtDateTime, qs } from './util'
 import { monitor } from './monitor'
 
 extend({
-  'ac.feedback': ['意见反馈', 'Feedback'], 'ac.applications': ['入驻申请', 'Applications'], 'ac.customers': ['顾客和钱包', 'Customers & wallets'], 'ac.info': ['平台信息', 'Platform info'],
-  'ac.open': ['待回复', 'Open'], 'ac.replied': ['已回复', 'Replied'], 'ac.pending': ['待审核', 'Pending'], 'ac.approved': ['已通过', 'Approved'], 'ac.rejected': ['未通过', 'Rejected'],
+  'ac.feedback': ['意见反馈', 'Feedback'], 'ac.applications': ['开店线索', 'Store leads'], 'ac.customers': ['顾客和钱包', 'Customers & wallets'], 'ac.info': ['平台信息', 'Platform info'],
+  'ac.open': ['待回复', 'Open'], 'ac.replied': ['已回复', 'Replied'], 'ac.pending': ['跟进中', 'Open'], 'ac.approved': ['已处理', 'Done'], 'ac.rejected': ['未通过', 'Rejected'],
+  'ac.self_signup': ['已改为自助开店', 'Told to open it themselves'],
   'ac.customer': ['顾客', 'Customer'], 'ac.content': ['内容', 'Note'], 'ac.contact': ['联系方式', 'Contact'], 'ac.reply': ['回复', 'Reply'], 'ac.send': ['发送回复', 'Send reply'],
   'ac.reply_ph': ['回复会出现在顾客的“我的消息”里', 'The reply shows up in the customer\'s messages'],
   'ac.p.country': ['国家/地区', 'Country'], 'ac.p.province': ['省份', 'Province'], 'ac.p.area': ['地区', 'Area'],
   'ac.p.address': ['详细地址', 'Address'], 'ac.p.point': ['经纬度', 'Coordinates'], 'ac.p.map': ['在谷歌地图查看', 'Open in Google Maps'],
   'ac.p.city': ['城市（手填）', 'City (typed)'], 'ac.p.city_w': ['城市', 'City'], 'ac.p.postal': ['邮编', 'Postal code'], 'ac.p.cuisine': ['经营品类', 'What they sell'],
-  'ac.store': ['店铺', 'Store'], 'ac.who': ['联系人', 'Contact'], 'ac.city': ['城市 / 品类', 'City / food'], 'ac.approve': ['通过', 'Approve'], 'ac.reject': ['不通过', 'Turn down'],
-  'ac.decide_ph': ['给申请人的话（不通过时必填）', 'A word to the applicant (required when turning down)'],
-  'ac.approve_hint': ['通过只是通知申请人，商户账号还要到“商户”里新建。', 'Approving only tells the applicant. Create the merchant under Merchants.'],
+  'ac.store': ['店铺', 'Store'], 'ac.who': ['联系人', 'Contact'], 'ac.city': ['城市 / 品类', 'City / food'],
+  'ac.approve_hint': ['商家现在可以自己注册开店，不用审核。线索用“跟进状态”记录；要替商家开店，点“替他开店”。', 'Merchants now sign up and open their stores themselves. Keep track with the follow-up; to open a store for them, use “Open it for them”.'],
+  'ac.open_for': ['替他开店', 'Open it for them'], 'ac.done': ['标记已处理', 'Mark done'],
+  'ac.opened': ['已开店：{name}', 'Opened: {name}'], 'ac.opened_prep': ['筹备中', 'getting ready'],
   'ac.search': ['搜索手机号、昵称或会员号', 'Search phone, nickname or member no.'], 'ac.member': ['会员号', 'Member no.'], 'ac.nickname': ['昵称', 'Nickname'],
   'ac.sc': ['店铺余额', 'Store balances'], 'ac.sc_title': ['{who} 的店铺余额', 'Store balances of {who}'],
   'ac.sc_hint': ['商家退款存给顾客的余额，只能在那家店用。冻结后不能再用（账号被盗、纠纷、店铺停业）。', 'Refunds stores kept for the customer, only for that store. A frozen one cannot be spent (account taken over, a dispute, a store that closed).'],
@@ -40,14 +42,16 @@ extend({
   'ac.st.quick': ['快餐小吃', 'Quick service'], 'ac.st.full': ['中餐正餐', 'Full service'], 'ac.st.tea': ['茶饮咖啡', 'Tea & coffee'], 'ac.st.other': ['其他', 'Other'],
   'ac.w.delivery': ['外卖', 'Delivery'], 'ac.w.pickup': ['自取', 'Pickup'], 'ac.w.dine_in': ['堂食', 'Dine-in'], 'ac.w.phone': ['代客下单', 'Phone orders'],
   'ac.stores': ['{n} 家店', '{n} stores'], 'ac.from_page': ['来自页面', 'Sent from'], 'ac.email': ['邮箱', 'Email'],
-  'ac.website_hint': ['官网来的申请没有顾客账号：通过或不通过都不会发站内消息，请用对方留的电话或聊天账号联系。', 'Applications from the website have no customer account: deciding sends no message, so reach them by the phone or chat account they left.'],
+  'ac.website_hint': ['官网来的线索没有顾客账号，不会收到站内消息，请用对方留的电话或聊天账号联系。', 'Leads from the website have no customer account and get no messages: reach them by the phone or chat account they left.'],
   'mk.suggestion': ['功能建议', 'Suggestion'], 'mk.problem': ['使用问题', 'A problem'], 'mk.complaint': ['投诉', 'Complaint'], 'mk.account': ['账号问题', 'My account'], 'mk.other': ['其他', 'Other'],
 })
 
 interface Fb { id: number; kind: string; content: string; contact: string; reply: string; replied_at: string | null; created_at: string; phone: string; member_no: string }
 interface App { id: number; store_name: string; contact_name: string; phone: string; city: string; cuisine: string; note: string; status: string; reply: string; created_at: string; account_phone: string
   country_code: string; country: string; province: string; district: string; postal_code: string; place_name: string; place_address: string; unit: string; lat: number | null; lng: number | null
-  lead: Lead }
+  lead: Lead
+  // the store this lead's number opened by itself (docs/MERCHANT_SIGNUP_DESIGN.md §9.1)
+  opened?: { merchant_id: number; name: string; slug: string; preparing: boolean } }
 interface Lead { source: 'app' | 'website'; store_type: string; store_count: string; wants: string[]; im_kind: string; im_handle: string; email: string
   lang: string; page: string; referrer: string; follow_up: string; follow_note: string }
 interface Wallet { currency: string; balance: number; bonus: number }
@@ -112,6 +116,9 @@ function placeRows(x: App): [string, string][] {
 }
 const mapLink = (x: App) => `https://www.google.com/maps/search/?api=1&query=${x.lat},${x.lng}`
 
+// "Open it for them": the new-merchant drawer with the lead's store, contact and phone.
+const openFor = (x: App) => ({ path: '/admin/merchants', query: { new: '1', store: x.store_name, contact: x.contact_name, phone: x.phone,
+  note: [x.place_name || x.city, x.cuisine].filter(Boolean).join(' · ') } })
 async function decide(x: App, status: string) {
   try { await post(`/admin/applications/${x.id}/decide`, { status, reply: replies[-x.id] ?? '' }); delete replies[-x.id]; await loadAp() } catch (e) { fail(e) }
 }
@@ -188,7 +195,7 @@ onMounted(() => { void loadFb(); void loadAp() })
 
     <template v-else-if="tab === 'applications'">
       <div class="row wrap"><select v-model="ap.status" style="width:160px" @change="ap.page = 1; loadAp()">
-        <option value="pending">{{ t('ac.pending') }}</option><option value="approved">{{ t('ac.approved') }}</option><option value="rejected">{{ t('ac.rejected') }}</option><option value="">{{ t('ad.all') }}</option>
+        <option value="pending">{{ t('ac.pending') }}</option><option value="approved">{{ t('ac.approved') }}</option><option value="self_signup">{{ t('ac.self_signup') }}</option><option value="rejected">{{ t('ac.rejected') }}</option><option value="">{{ t('ad.all') }}</option>
       </select>
       <select v-model="ap.source" style="width:140px" data-testid="ac-source" @change="ap.page = 1; loadAp()">
         <option value="">{{ t('ac.src.all') }}</option><option value="website">{{ t('ac.src.website') }}</option><option value="app">{{ t('ac.src.app') }}</option>
@@ -201,8 +208,9 @@ onMounted(() => { void loadFb(); void loadAp() })
       <div v-for="x in ap.items" :key="x.id" class="card stack" data-testid="ac-application">
         <div class="row wrap"><b>{{ x.store_name }}</b>
           <span class="tag" :class="x.lead.source === 'website' ? 'info' : ''" data-testid="ac-source-tag">{{ t('ac.src.' + x.lead.source) }}</span>
-          <span class="tag" :class="{ ok: x.status === 'approved', bad: x.status === 'rejected', warn: x.status === 'pending' }">{{ t('ac.' + x.status) }}</span>
+          <span class="tag" :class="{ ok: x.status === 'approved', bad: x.status === 'rejected', warn: x.status === 'pending' }" data-testid="ac-status">{{ t('ac.' + x.status) }}</span>
           <span v-if="x.status === 'pending'" class="tag" :class="{ warn: x.lead.follow_up === 'new' }">{{ t('ac.fu.' + x.lead.follow_up) }}</span>
+          <router-link v-if="x.opened" :to="`/admin/merchants/${x.opened.merchant_id}`" class="tag ok" data-testid="ac-opened">{{ t('ac.opened', { name: x.opened.name }) }}<template v-if="x.opened.preparing"> · {{ t('ac.opened_prep') }}</template></router-link>
           <span class="grow"></span><span class="small muted">{{ fmtDateTime(x.created_at) }}</span></div>
         <div class="small">{{ t('ac.who') }}: {{ x.contact_name }} · {{ x.phone }}<template v-if="x.cuisine"> · {{ x.cuisine }}</template>
           <span v-if="x.account_phone" class="muted"> · {{ t('ac.customer') }} {{ x.account_phone }}</span></div>
@@ -231,9 +239,8 @@ onMounted(() => { void loadFb(); void loadAp() })
         <div v-if="x.lead.source === 'website' && x.status === 'pending'" class="small muted">{{ t('ac.website_hint') }}</div>
         <div v-if="x.status !== 'pending'" class="reply" v-show="x.reply">{{ x.reply }}</div>
         <div v-else class="row top wrap">
-          <textarea v-model="replies[-x.id]" rows="2" maxlength="1000" :placeholder="t('ac.decide_ph')" class="grow" style="min-width:220px" data-testid="ac-decide-note"></textarea>
-          <button class="btn ok" data-testid="ac-approve" @click="decide(x, 'approved')">{{ t('ac.approve') }}</button>
-          <button class="btn danger" data-testid="ac-reject" @click="decide(x, 'rejected')">{{ t('ac.reject') }}</button>
+          <router-link v-if="!x.opened" class="btn primary" :to="openFor(x)" data-testid="ac-open-for">{{ t('ac.open_for') }}</router-link>
+          <button class="btn" data-testid="ac-done" @click="decide(x, 'approved')">{{ t('ac.done') }}</button>
         </div>
       </div>
       <Pager :total="ap.total" :page="ap.page" :size="SIZE" @go="p => { ap.page = p; loadAp() }" />

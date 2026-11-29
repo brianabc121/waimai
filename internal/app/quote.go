@@ -54,6 +54,9 @@ type QuoteInput struct {
 	// BrandID is the brand ordered from (docs/MULTI_BRAND_DESIGN.md), 0 =
 	// the main brand; set by the server, never taken from the browser.
 	BrandID int64 `json:"brand_id,omitempty"`
+	// Try is the store's link to try ordering while it gets ready
+	// (docs/MERCHANT_SIGNUP_DESIGN.md §7.5); nothing else changes with it.
+	Try string `json:"try,omitempty"`
 	// feeOverride replaces the zone's delivery fee (an order placed by staff).
 	feeOverride *int64
 }
@@ -530,6 +533,9 @@ func (a *App) CreateQuote(ctx context.Context, slug string, in QuoteInput, phone
 		return nil, err
 	}
 	in.BrandID = br.ID
+	if err := a.forCustomers(b, in.Try); err != nil {
+		return nil, err
+	}
 	quote, err := computeQuote(ctx, a.DB, a.forCustomer(b.forBrand(br)), in, phone)
 	if err != nil {
 		return nil, err

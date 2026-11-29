@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { t } from '../../i18n'
 import MerchantEdit from './MerchantEdit.vue'
@@ -11,6 +12,8 @@ import { fmtDate, fmtDateTime, qs } from './util'
 const SIZE = 20
 const q = ref('')
 const status = ref('')
+// self: signed up themselves; preparing: a store not open yet; new: within the time as a new store
+const kind = ref('')
 const page = ref(1)
 const list = reactive<{ items: MerchantRow[]; total: number; counts: Record<string, number> }>({ items: [], total: 0, counts: {} })
 const error = ref('')
@@ -18,7 +21,7 @@ const editing = ref<MerchantRow | null>(null)
 
 async function load() {
   try {
-    Object.assign(list, await get('/admin/merchants' + qs({ q: q.value, status: status.value, page: page.value, page_size: SIZE })))
+    Object.assign(list, await get('/admin/merchants' + qs({ q: q.value, status: status.value, kind: kind.value, page: page.value, page_size: SIZE })))
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
@@ -35,9 +38,21 @@ async function act(fn: (m: MerchantRow) => Promise<boolean>, m: MerchantRow) {
 
 // ---- new merchant ----
 const blank = () => ({ merchant_name: '', contact_name: '', contact_phone: '', note: '', branch_name: '', branch_name_en: '', slug: '',
-  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: '', password: '', display_name: '' } })
+  timezone: 'Asia/Manila', currency: 'PHP', owner: { username: '', password: '', display_name: '' }, self_guide: false })
 const create = reactive({ open: false, error: '', f: blank() })
 function openCreate() { Object.assign(create, { open: true, error: '', f: blank() }) }
+// "Open it for them" from a lead (docs/MERCHANT_SIGNUP_DESIGN.md §9.1): the
+// lead's store, contact and phone come along in the address.
+const route = useRoute(), router = useRouter()
+onMounted(() => {
+  const s = (k: string) => typeof route.query[k] === 'string' ? route.query[k] as string : ''
+  if (!s('new')) return
+  openCreate()
+  Object.assign(create.f, { merchant_name: s('store'), branch_name: s('store'), contact_name: s('contact'), contact_phone: s('phone'),
+    note: s('note') })
+  create.f.owner.display_name = s('contact')
+  void router.replace({ query: {} })
+})
 async function submitCreate() {
   create.error = ''
   try { await post('/admin/merchants', create.f); create.open = false; tab('') } catch (e) { create.error = (e as Error).message }
@@ -55,6 +70,12 @@ const origin = location.origin
         <button :class="{ on: status === 'suspended' }" @click="tab('suspended')">{{ t('ad.st.suspended') }} {{ list.counts.suspended ?? 0 }}</button>
         <button :class="{ on: status === 'deleted' }" data-testid="tab-deleted" @click="tab('deleted')">{{ t('ad.st.deleted') }} {{ list.counts.deleted ?? 0 }}</button>
       </div>
+      <select v-model="kind" data-testid="merchant-kind" @change="page = 1; load()">
+        <option value="">{{ t('ad.kind_all') }}</option>
+        <option value="self">{{ t('ad.kind_self') }}</option>
+        <option value="preparing">{{ t('ad.kind_preparing') }}</option>
+        <option value="new">{{ t('ad.kind_new') }}</option>
+      </select>
       <span class="grow"></span>
       <button class="btn primary" data-testid="new-merchant" @click="openCreate">＋ {{ t('ad.new_merchant') }}</button>
     </div>
@@ -62,15 +83,18 @@ const origin = location.origin
 
     <div class="card flush">
       <table class="data">
-        <thead><tr><th>{{ t('ad.merchant') }}</th><th>{{ t('ad.contact') }}</th><th class="right">{{ t('ad.branches') }}</th><th>{{ t('ad.status') }}</th>
+        <thead><tr><th>{{ t('ad.merchant') }}</th><th>{{ t('ad.contact') }}</th><th>{{ t('ad.source') }}</th><th class="right">{{ t('ad.branches') }}</th><th>{{ t('ad.status') }}</th>
           <th class="right">{{ t('ad.orders_today') }}</th><th class="right">{{ t('ad.orders_7d') }}</th><th>{{ t('ad.joined') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="m in list.items" :key="m.id" :data-merchant="m.name">
             <td><router-link :to="`/admin/merchants/${m.id}`" class="bold">{{ m.name }}</router-link>
               <div class="small muted mono">{{ m.slugs.length === 0 ? t('ad.no_branch') : m.slugs.length === 1 ? '/s/' + m.slugs[0] : t('ad.n_links', { slug: '/s/' + m.slugs[0], n: m.slugs.length }) }}</div></td>
             <td>{{ m.contact_name || '—' }}<div class="small muted num">{{ m.contact_phone }}</div></td>
+            <td data-testid="merchant-source" :data-source="m.source">{{ t(m.source === 'self' ? 'ad.src_self' : 'ad.src_platform') }}</td>
             <td class="right num">{{ m.branch_count }}</td>
             <td><span class="tag" :class="m.status === 'active' ? 'ok' : m.status === 'suspended' ? 'warn' : ''">{{ t('ad.st.' + m.status) }}</span>
+              <span v-if="m.preparing && m.status !== 'deleted'" class="tag warn" style="margin-inline-start:4px" data-testid="merchant-preparing">{{ t('ad.kind_preparing') }}</span>
+              <div v-if="m.new_until" class="small muted" data-testid="merchant-new">{{ t('ad.new_until', { day: fmtDate(m.new_until) }) }}</div>
               <div v-if="m.status === 'suspended'" class="small muted">{{ fmtDateTime(m.suspended_at) }} {{ m.suspend_reason }}</div>
               <div v-if="m.status === 'deleted'" class="small muted">{{ fmtDateTime(m.deleted_at) }}</div></td>
             <td class="right num">{{ m.orders_today }}</td>
@@ -88,7 +112,7 @@ const origin = location.origin
               </template>
             </div></td>
           </tr>
-          <tr v-if="list.items.length === 0"><td colspan="8" class="muted">{{ t('ad.empty') }}</td></tr>
+          <tr v-if="list.items.length === 0"><td colspan="9" class="muted">{{ t('ad.empty') }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -126,6 +150,8 @@ const origin = location.origin
             <label class="field"><span>{{ t('display_name') }}</span><input v-model="create.f.owner.display_name" name="display_name" required /></label>
           </div>
           <label class="field"><span>{{ t('ad.initial_password') }}</span><input v-model="create.f.owner.password" name="password" type="password" required minlength="8" autocomplete="new-password" /></label>
+          <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input v-model="create.f.self_guide" type="checkbox" name="self_guide" data-testid="merchant-self-guide" style="margin-top:3px" />
+            <span><b>{{ t('ad.self_guide') }}</b><span class="small muted" style="display:block">{{ t('ad.self_guide_hint') }}</span></span></label>
         </div>
         <div class="df"><button type="button" class="btn" @click="create.open = false">{{ t('cancel') }}</button><button class="btn primary">{{ t('create') }}</button></div>
       </form>

@@ -1,11 +1,15 @@
 // The company website's form end to end (docs/WEBSITE_DESIGN.md §8): fill it in
 // on the built site, see the thank-you, then find it in the platform's
-// "Customers → Applications" tab, follow it up and see the badge go.
+// "Customers → Store leads" tab, follow it up and see the badge go. First the
+// main button, "open your store free", goes to the ordering system's sign-up
+// page in the site's language (docs/MERCHANT_SIGNUP_DESIGN.md §10.2).
 //
 // Needs: the site built (cd site && npm run build) and served with /api passed
 // on to the API, at SITE_URL (default http://localhost:4321); the API with the
 // built back office at BASE_URL (default http://localhost:8080); a platform
 // administrator ADMIN_USERNAME / ADMIN_PASSWORD (default: the seed's admin / demo1234).
+// The site built or served with ORDER_URL set to BASE_URL follows the sign-up
+// button all the way; with another ORDER_URL only the link is checked.
 const { chromium } = require('playwright')
 const assert = require('assert')
 const SITE = process.env.SITE_URL || 'http://localhost:4321'
@@ -20,6 +24,26 @@ const ADMIN = process.env.ADMIN_USERNAME || 'admin', PASS = process.env.ADMIN_PA
   const store = '河马测试小馆 ' + Date.now()
   // a new number each run: the same number within a day updates the earlier application
   const local = '12' + String(Date.now()).slice(-7)
+
+  // the main button is "open your store free"; booking a demo is the second one
+  for (const lang of ['zh', 'en']) {
+    await page.goto(`${SITE}/${lang}/`)
+    const go = page.locator('.hero a[data-signup]')
+    assert.match(await go.getAttribute('href'), new RegExp(`/signup\\?from=site&lang=${lang}$`))
+    assert.match(await go.textContent(), lang === 'zh' ? /免费开店/ : /Open your store free/)
+    assert.equal(await page.locator('.hero a.ghost').getAttribute('href'), `/${lang}/demo/`)
+    const bar = page.locator('.sticky-cta a[data-signup]')
+    assert.ok(await bar.isVisible(), 'the phone bar offers to open a store')
+    const box = await bar.boundingBox()
+    assert.ok(box.x + box.width <= 390, 'the phone bar\'s button fits on the screen')
+  }
+  await page.goto(SITE + '/zh/')
+  if ((await page.locator('.hero a[data-signup]').getAttribute('href')).startsWith(BASE + '/')) {
+    await page.click('.hero a[data-signup]')
+    await page.waitForSelector('[data-testid=su-phone]')
+    assert.equal(new URL(page.url()).pathname, '/signup')
+    assert.equal(await page.getAttribute('html', 'data-lang'), 'zh')
+  }
 
   await page.goto(SITE + '/zh/demo/')
   // nothing filled in: the form says what is missing and sends nothing

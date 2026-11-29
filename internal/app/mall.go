@@ -169,7 +169,7 @@ const mallStoreSQL = `SELECT b.id,
 	JOIN merchants m ON m.id = b.merchant_id
 	LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 	WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
-		AND b.mall_listed AND NOT b.mall_hidden AND (b.delivery_enabled OR b.pickup_enabled) AND `
+		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled) AND `
 
 // mallCandidates loads the listed stores a condition selects, with what a card
 // shows. Reviews and sales are counted per brand below, once, since a card is
@@ -759,7 +759,7 @@ func (a *App) MallRegions(ctx context.Context) ([]MallCountry, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.country_code, max(b.country), max(b.province), b.city, b.district, count(*)
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
-			AND (b.delivery_enabled OR b.pickup_enabled) AND b.lat IS NOT NULL AND b.country_code <> '' AND b.city <> ''
+			AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled) AND b.lat IS NOT NULL AND b.country_code <> '' AND b.city <> ''
 		GROUP BY b.country_code, b.city, b.district ORDER BY b.country_code, count(*) DESC, b.city, b.district`)
 	if err != nil {
 		return nil, err

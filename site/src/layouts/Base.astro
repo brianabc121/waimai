@@ -3,7 +3,7 @@
 // structured data), the top bar, the footer and the phone's bottom buttons.
 import '../styles/site.css'
 import { BRAND } from '../brand'
-import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, brandName, brandShort, type Lang } from '../i18n'
+import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, brandName, brandShort, type Lang } from '../i18n'
 import Wechat from '../components/Wechat.astro'
 
 interface Props { lang: Lang; title: string; description: string; path?: string; page?: string; jsonld?: object[]; noindex?: boolean }
@@ -60,7 +60,8 @@ const on = (p: string) => (p === page ? 'on' : undefined)
           {LANGS.map(l => <option value={l} selected={l === lang}>{copy(l).langName}</option>)}
         </select></label>
       <a class="login" href={new URL('/login', BRAND.orderUrl).href}>{c.nav.login}</a>
-      <a class="btn main sm" href={href(lang, 'demo')}>{c.nav.demo}</a>
+      <a class="login demo" href={href(lang, 'demo')}>{c.nav.demo}</a>
+      <a class="btn main sm" href={signupHref(lang)} data-signup>{c.nav.signup}</a>
       <button class="burger" type="button" aria-label={c.nav.menu} aria-expanded="false" aria-controls="mnav">☰</button>
     </div>
   </div></header>
@@ -74,7 +75,8 @@ const on = (p: string) => (p === page ? 'on' : undefined)
     <label class="lang"><select data-langs={JSON.stringify(Object.fromEntries(LANGS.map(l => [l, href(l, path)])))} aria-label={c.nav.language}>
       {LANGS.map(l => <option value={l} selected={l === lang}>{copy(l).langName}</option>)}
     </select></label>
-    <a class="btn main" href={href(lang, 'demo')}>{c.nav.demo}</a>
+    <a href={href(lang, 'demo')}>{c.nav.demo}</a>
+    <a class="btn main" href={signupHref(lang)} data-signup>{c.nav.signup}</a>
   </nav>
 
   <main id="main"><slot /></main>
@@ -88,7 +90,8 @@ const on = (p: string) => (p === page ? 'on' : undefined)
         <a href={href(lang, 'features')}>{c.nav.allFeatures}</a>
         <a href={href(lang, 'features/online-ordering')}>{c.nav.onlineOrdering}</a>
         <a href={href(lang, 'features/dine-in')}>{c.nav.dineIn}</a>
-        <a href={href(lang, 'pricing')}>{c.nav.pricing}</a></div>
+        <a href={href(lang, 'pricing')}>{c.nav.pricing}</a>
+        <a href={signupHref(lang)}>{c.nav.signup}</a></div>
       <div><h4>{c.footer.company}</h4>
         <a href={href(lang, 'about')}>{c.nav.about}</a>
         <a href={href(lang, 'demo')}>{c.nav.demo}</a>
@@ -101,7 +104,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
     <div class="base"><span>© {new Date().getFullYear()} {brandName(lang)} · {c.footer.rights}</span>
       <span>{LANGS.map((l, i) => <>{i > 0 && ' · '}<a href={href(l, path)} hreflang={TAG[l]} style="display:inline">{copy(l).langName}</a></>)}</span></div>
   </div></footer>
-  {page !== 'demo' && <div class="sticky-cta"><Wechat lang={lang} compact /><a class="btn main" href={href(lang, 'demo')}>{c.nav.demo}</a></div>}
+  {page !== 'demo' && <div class="sticky-cta"><Wechat lang={lang} compact /><a class="btn main" href={signupHref(lang)} data-signup>{c.nav.signup}</a></div>}
 
   <script>
     // Language: remember the choice in the same cookie the ordering system reads.

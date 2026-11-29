@@ -5,7 +5,7 @@ const en: Copy = {
   langName: 'English',
   nav: {
     features: 'Features', onlineOrdering: 'Online ordering & delivery', dineIn: 'Dine-in & QR ordering', allFeatures: 'All features',
-    pricing: 'Pricing', about: 'About', login: 'Sign in', demo: 'Book a demo', menu: 'Menu', language: 'Language',
+    pricing: 'Pricing', about: 'About', login: 'Sign in', demo: 'Book a demo', signup: 'Start free', menu: 'Menu', language: 'Language',
   },
   footer: {
     tagline: 'The ordering system for Chinese restaurants abroad: delivery, pickup, dine-in and phone orders in one place.',
@@ -15,9 +15,9 @@ const en: Copy = {
   },
   common: {
     more: 'Learn more', copy: 'Copy', copied: 'Copied', wechatId: 'WeChat ID',
-    ctaTitle: 'See how it works for your restaurant',
-    ctaText: 'Leave your details and we will get back to you within one working day for a 30-minute online demo. Or just message us on WeChat.',
-    ctaButton: 'Book a demo',
+    ctaTitle: 'Open your store today',
+    ctaText: 'Sign up with your mobile number, set up your store in three steps and start right away. If you would like someone to walk you through it, book a 30-minute online demo or message us on WeChat.',
+    ctaButton: 'Open your store free',
     shotNote: 'Screens shown are the real system with demo data.',
   },
   home: {
@@ -26,7 +26,6 @@ const en: Copy = {
     eyebrow: 'Built for Chinese restaurants abroad',
     h1a: 'One system for', h1b: 'delivery, pickup, dine-in', h1c: 'and phone orders',
     lead: 'Your own delivery storefront where customers order from you directly, with no commission. Orders from WeChat or the phone take seconds to key in, and every order goes to the same kitchen and the same books.',
-    cta2: 'See features',
     ticks: ['Free to use', 'No commission', '12 languages', 'Any currency'],
     facts: [['Free', 'every current feature'], ['0%', 'commission on orders'], ['12', 'languages, catalogs translated for you'], ['3', 'screens: phone, tablet, computer']],
     waysEyebrow: 'Four ways to order, one back office',
@@ -64,12 +63,13 @@ const en: Copy = {
     stepsEyebrow: 'Easy to start',
     stepsTitle: 'Taking orders in three steps',
     steps: [
-      ['Book a demo or message us', 'A 30-minute online demo for your kind of restaurant.'],
+      ['Sign up free', 'Sign up with your mobile number, give your store a name and place, and you are in. Want a walkthrough? Book a demo.'],
       ['Bring in your catalog', 'Import items, sizes, toppings and pictures from Excel, or add them one by one.'],
       ['Start taking orders', 'Staff install the app; customers scan or open your store page to order.'],
     ],
     faqTitle: 'Questions',
     faq: [
+      ['Do you need to approve my store?', 'No. You can use the back office as soon as you sign up. Once your items, delivery and payment methods are set, you open the store yourself and take orders.'],
       ['Is it really free?', 'Yes. Delivery, pickup, dine-in, phone orders, kitchen, promotions and reconciliation are free to use. For your own brand, custom features or on-site help, ask us for a quote.'],
       ['Do I need to buy a POS terminal?', 'No. It runs in the browser on the phones, tablets and computers you have; the staff app is on Android and iPhone.'],
       ['Does it work in my country?', 'Yes. It uses the currency and phone codes of the country the store is in, customers see 12 languages, and owners and staff can use Chinese.'],
@@ -145,7 +145,7 @@ const en: Copy = {
     free: {
       name: 'Free', price: 'Free', unit: '', for: 'One store or many',
       points: ['Delivery store page and marketplace listing', 'Pickup, dine-in tables and QR ordering', 'Phone orders (item codes, member numbers)', 'Catalogs, flavour and topping templates, Excel import', 'Kitchen tickets and cooking progress', 'Spend-and-save, item discounts, coupons and members', 'Checkout discounts, reconciliation and money ledger', 'Staff app, riders, roles and permissions'],
-      button: 'Book a demo',
+      button: 'Open your store free',
     },
     custom: {
       name: 'Custom', price: 'Ask for a quote', for: 'Restaurants and groups with special needs',
@@ -158,6 +158,7 @@ const en: Copy = {
     faqTitle: 'Pricing questions',
     faq: [
       ['Is the free plan a trial?', 'No. There is no trial period: the current features stay free to use.'],
+      ['How do I get started?', 'Choose “Open your store free”, sign up with your mobile number, and give your store a name and place. There is nothing to wait for.'],
       ['Do you take a commission on orders?', 'No. Every order is yours in full.'],
       ['How is custom work priced?', 'By what you need. Message us on WeChat or book a demo and tell us about your restaurant.'],
     ],
