@@ -171,7 +171,7 @@ func seedMall(ctx context.Context, a *app.App) {
 			must(err)
 			img, err := assets.ReadFile("assets/" + b.pic)
 			must(err)
-			must(a.AdminSetBannerImage(ctx, admin, id, img))
+			must(a.AdminSetBannerImage(ctx, admin, id, &app.Upload{Data: img}))
 		}
 	}
 	log.Print("marketplace: stores tea chicken bento cutlet luwei fries pasay (owner3 to owner9)")

@@ -98,10 +98,10 @@ func seedPictures(ctx context.Context, a *app.App) {
 		if len(have) > 0 {
 			continue
 		}
-		file := func(name string) []byte {
+		file := func(name string) app.Upload {
 			b, err := assets.ReadFile("assets/" + name)
 			must(err)
-			return b
+			return app.Upload{Data: b}
 		}
 		// The pictures are 4:3; the crop takes a 16:9 band out of the middle.
 		band := &app.Crop{X: 0, Y: 0.125, W: 1, H: 0.75}

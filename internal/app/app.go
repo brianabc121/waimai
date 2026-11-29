@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/brianabc121/waimai/internal/storage"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -69,6 +71,14 @@ type App struct {
 	Router Router
 	// Translator translates menus; nil when no service is set up.
 	Translator Translator
+	// Objects is the object store new files go to; nil keeps them in the
+	// database (docs/OBJECT_STORAGE_DESIGN.md). Read with objects().
+	Objects storage.Store
+	// objectsOn says new files go there; without it Objects only serves the
+	// files it already holds.
+	objectsOn bool
+	// objectsFixed keeps Objects as set (tests) when the settings are read again.
+	objectsFixed bool
 	// MenuReader reads goods off a picture of a price list; PriceChecker
 	// is the optional second reading that prices are compared with.
 	MenuReader   MenuReader

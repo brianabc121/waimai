@@ -1,5 +1,6 @@
 // The customer's address book and what a store says about delivering to a spot.
-import { del, get, post, put, upload } from './api'
+import { del, get, post, put } from './api'
+import { sendFile } from './directUpload'
 import { prettyPhone } from './dial'
 import { extend, money, t } from './i18n'
 
@@ -21,7 +22,7 @@ export const listAddresses = (slug?: string) =>
 export const saveAddress = (id: number, a: AddressInput) => id ? put<Address>(`/customer/addresses/${id}`, a) : post<Address>('/customer/addresses', a)
 export const deleteAddress = (id: number) => del(`/customer/addresses/${id}`)
 export const photoUrl = (a: Address) => `/api/v1/customer/addresses/${a.id}/photo?v=${encodeURIComponent(a.photo_at ?? '')}`
-export const savePhoto = (id: number, photo: Blob) => upload<Address>(`/customer/addresses/${id}/photo`, new File([photo], 'door.jpg', { type: 'image/jpeg' }))
+export const savePhoto = (id: number, photo: Blob) => sendFile<Address>(`/customer/addresses/${id}/photo`, 'door', new File([photo], 'door.jpg', { type: 'image/jpeg' }))
 export const deletePhoto = (id: number) => del(`/customer/addresses/${id}/photo`)
 export const termsAt = (slug: string, lat: number, lng: number) => post<DeliveryTerms>(`/stores/${slug}/locate`, { lat, lng })
 

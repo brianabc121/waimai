@@ -1151,16 +1151,16 @@ func TestMapZonesOverHTTP(t *testing.T) {
 	owns := int64(cust.want(200, "", "GET", "/customer/session", nil)["customer_id"].(float64))
 	nearN := int64(near["id"].(float64))
 	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 64)...)
-	if _, err := a.SaveAddressPhoto(context.Background(), owns, nearN, []byte("not a photo")); err == nil {
+	if _, err := a.SaveAddressPhoto(context.Background(), owns, nearN, app.Upload{Data: []byte("not a photo")}); err == nil {
 		t.Fatal("a photo must be a JPEG")
 	}
-	if _, err := a.SaveAddressPhoto(context.Background(), owns+100000, nearN, jpeg); err == nil {
+	if _, err := a.SaveAddressPhoto(context.Background(), owns+100000, nearN, app.Upload{Data: jpeg}); err == nil {
 		t.Fatal("someone else's address took a photo")
 	}
 	if st, _ := owner.do("GET", orderPath+"/address-photo", nil); st != 404 {
 		t.Fatalf("no photo yet: %d", st)
 	}
-	if ad, err := a.SaveAddressPhoto(context.Background(), owns, nearN, jpeg); err != nil || ad.PhotoAt == nil {
+	if ad, err := a.SaveAddressPhoto(context.Background(), owns, nearN, app.Upload{Data: jpeg}); err != nil || ad.PhotoAt == nil {
 		t.Fatalf("saving the photo: %v %v", ad, err)
 	}
 	if st, _ := owner.do("GET", orderPath+"/address-photo", nil); st != 200 {

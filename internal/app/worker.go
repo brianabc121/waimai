@@ -137,6 +137,9 @@ func (w *Worker) tickOrders(ctx context.Context) {
 func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
+	if a.moveAtWork(ctx) {
+		w.runTask(ctx, "move_files", a.MoveFilesStep)
+	}
 	if time.Since(w.lastDomains) > tripInterval {
 		w.runTask(ctx, "check_domains", a.CheckDomains)
 		w.lastDomains = time.Now()

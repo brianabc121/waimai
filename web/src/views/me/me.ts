@@ -1,6 +1,7 @@
 // The customer's own pages ("me"): what they ask the server and the words they use.
 import { reactive } from 'vue'
-import { del, get, post, put, upload } from '../../api'
+import { del, get, post, put } from '../../api'
+import { sendFile } from '../../directUpload'
 import { customer, loadCustomer } from '../../customer'
 import { currencySymbol, extend, has, intlTag, money, pick, t } from '../../i18n'
 import { couponTitle } from '../../coupons'
@@ -73,7 +74,7 @@ async function fetchProfile(): Promise<Profile | null> {
   return me.profile
 }
 export const saveNickname = async (nickname: string) => { me.profile = await put<Profile>('/customer/me', { nickname }) }
-export const saveAvatar = async (photo: Blob) => { me.profile = await upload<Profile>('/customer/avatar', new File([photo], 'me.jpg', { type: 'image/jpeg' })) }
+export const saveAvatar = async (photo: Blob) => { me.profile = await sendFile<Profile>('/customer/avatar', 'avatar', new File([photo], 'me.jpg', { type: 'image/jpeg' })) }
 export const removeAvatar = async () => { me.profile = await del<Profile>('/customer/avatar') }
 export const avatarUrl = (p: Profile) => p.avatar_at ? `/api/v1/customer/avatar?v=${encodeURIComponent(p.avatar_at)}` : ''
 

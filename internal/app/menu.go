@@ -808,6 +808,9 @@ func (a *App) Cleanup(ctx context.Context) error {
 	if err := a.forgetOldTripPaths(ctx); err != nil {
 		return err
 	}
+	if err := a.CleanUploads(ctx); err != nil {
+		return err
+	}
 	if err := recycleMembers(ctx, a.DB, 0); err != nil {
 		return err
 	}
