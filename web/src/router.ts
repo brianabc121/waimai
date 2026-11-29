@@ -44,6 +44,7 @@ export const router = createRouter({
     { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
     { path: '/me/messages', component: () => import('./views/me/MeMessages.vue') },
+    { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
     { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
     { path: '/me/apply', component: () => import('./views/me/MeApply.vue') },
     { path: '/me/about', component: () => import('./views/me/MeAbout.vue') },
@@ -97,6 +98,7 @@ export const router = createRouter({
     { path: '/kitchen', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
       children: [{ path: '', component: () => import('./views/KitchenView.vue') }] },
     { path: '/work', component: () => import('./views/WorkView.vue'), meta: { staff: true } },
+    { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },
     {
       path: '/admin', component: () => import('./views/admin/AdminLayout.vue'), meta: { staff: true },

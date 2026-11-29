@@ -473,6 +473,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/admin/auth/logout", s.adminLogout)
 
 	auth := api.Group("", s.requireUser)
+	s.riderChatRoutes(api, auth)
 	auth.GET("/auth/me", func(c *gin.Context) { c.JSON(200, currentUser(c)) })
 	auth.POST("/auth/entry", s.limit(s.loginLimit), s.switchEntry)
 

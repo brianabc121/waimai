@@ -298,6 +298,8 @@ type MediaFile struct {
 	q       Querier
 	token   string
 	pos     int64
+	// table holds the file: store_media unless it says otherwise
+	table string
 }
 
 // OpenMedia finds a file by the token in its address.
@@ -330,7 +332,11 @@ func (f *MediaFile) Read(p []byte) (int, error) {
 	}
 	n := min(int64(len(p)), f.Size-f.pos, 1<<20)
 	var chunk []byte
-	if err := f.q.QueryRow(f.ctx, `SELECT substring(content FROM $2::int FOR $3::int) FROM store_media WHERE token=$1`,
+	table := "store_media"
+	if f.table == "rider_media" {
+		table = f.table
+	}
+	if err := f.q.QueryRow(f.ctx, `SELECT substring(content FROM $2::int FOR $3::int) FROM `+table+` WHERE token=$1`,
 		f.token, f.pos+1, n).Scan(&chunk); err != nil {
 		return 0, err
 	}

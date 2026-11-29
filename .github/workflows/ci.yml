@@ -130,6 +130,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/lostorder.cjs
       - name: Import from pictures of a price list
         run: node -r ./e2e/patient-login.cjs e2e/imageimport.cjs
+      - name: Customer and rider chat
+        run: node -r ./e2e/patient-login.cjs e2e/riderchat.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

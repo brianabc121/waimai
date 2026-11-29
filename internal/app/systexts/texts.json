@@ -376,5 +376,47 @@
   "ja": "【{store}】お待たせしました！番号 {no} のお客様、スタッフまでお越しください。",
   "my": "[{store}] သင့်အလှည့်ရောက်ပါပြီ! နံပါတ် {no}၊ ဝန်ထမ်းထံ လာရောက်ပါ။",
   "km": "[{store}] ដល់វេនអ្នកហើយ! លេខ {no} សូមមកជួបបុគ្គលិក។"
+ },
+ "sys.push.rider_chat.customer": {
+  "zh": "顾客发来新消息",
+  "en": "New message from the customer",
+  "zh-Hant": "顧客發來新訊息",
+  "th": "ข้อความใหม่จากลูกค้า",
+  "vi": "Tin nhắn mới từ khách hàng",
+  "fr": "Nouveau message du client",
+  "ar": "رسالة جديدة من العميل",
+  "es": "Nuevo mensaje del cliente",
+  "ru": "Новое сообщение от клиента",
+  "ja": "お客様から新しいメッセージ",
+  "my": "ဝယ်သူထံမှ မက်ဆေ့ချ်အသစ်",
+  "km": "សារថ្មីពីអតិថិជន"
+ },
+ "sys.push.rider_chat.rider": {
+  "zh": "骑手发来新消息",
+  "en": "New message from your rider",
+  "zh-Hant": "騎手發來新訊息",
+  "th": "ข้อความใหม่จากไรเดอร์",
+  "vi": "Tin nhắn mới từ tài xế",
+  "fr": "Nouveau message de votre livreur",
+  "ar": "رسالة جديدة من المندوب",
+  "es": "Nuevo mensaje de tu repartidor",
+  "ru": "Новое сообщение от курьера",
+  "ja": "配達員から新しいメッセージ",
+  "my": "ပို့ဆောင်သူထံမှ မက်ဆေ့ချ်အသစ်",
+  "km": "សារថ្មីពីអ្នកដឹកជញ្ជូន"
+ },
+ "sys.sms.rider_chat": {
+  "zh": "订单 {no} 的骑手给您发了消息。",
+  "en": "The rider of order {no} sent you a message.",
+  "zh-Hant": "訂單 {no} 的騎手給您發了訊息。",
+  "th": "ไรเดอร์ของคำสั่งซื้อ {no} ส่งข้อความถึงคุณ",
+  "vi": "Tài xế của đơn {no} đã gửi tin nhắn cho bạn.",
+  "fr": "Le livreur de la commande {no} vous a envoyé un message.",
+  "ar": "أرسل لك مندوب الطلب {no} رسالة.",
+  "es": "El repartidor del pedido {no} te envió un mensaje.",
+  "ru": "Курьер заказа {no} отправил вам сообщение.",
+  "ja": "注文 {no} の配達員からメッセージが届きました。",
+  "my": "အော်ဒါ {no} ၏ ပို့ဆောင်သူက သင့်ထံ မက်ဆေ့ချ်ပို့ထားသည်။",
+  "km": "អ្នកដឹកជញ្ជូននៃការបញ្ជាទិញ {no} បានផ្ញើសារមកអ្នក។"
  }
 }

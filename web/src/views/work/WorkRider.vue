@@ -19,6 +19,7 @@ import { shrink } from '../../photo'
 import { duty, flush, loadDuty, openAppSettings, setDuty, track } from './duty'
 import { native } from './native'
 import { askNotifications } from './push'
+import '../../riderChat'
 import { enqueue, overlay, queue, send, useQueue } from './offline'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; active: boolean }>()
@@ -197,6 +198,10 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
         <div v-if="queue.ops.length" class="banner warn" data-testid="ops-waiting">{{ t('wk.ops_waiting', { n: queue.ops.length }) }}</div>
         <div v-if="error" class="banner bad" data-testid="task-error">{{ error }}</div>
+        <!-- write to the customer: from the moment the order is this rider's -->
+        <router-link v-if="cur.rider_chat" class="btn block wk-chat" data-testid="rider-chat-open" :to="`/work/chat/${cur.id}`">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.500 0 0 1 17 16h-5l-4.500 4v-4H7a2.500 2.500 0 0 1-2.500-2.500z" /></svg>
+          {{ t('rc.contact_customer') }}<i v-if="cur.rider_chat.unread" class="wk-num" data-testid="rider-chat-unread">{{ cur.rider_chat.unread > 99 ? '99+' : cur.rider_chat.unread }}</i></router-link>
 
         <!-- pick up at the store -->
         <template v-if="st(cur) === 'assigned'">
@@ -325,7 +330,9 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
         <div class="muted small">{{ t('wk.today') }}</div>
         <div v-for="o in done" :key="o.id" class="card row between" :data-done="o.public_no">
           <span><b>{{ o.public_no }}</b> <i v-if="brandOf(o)" class="wbrand" :style="{ background: brandOf(o)!.color }">{{ brandOf(o)!.name }}</i> · {{ o.zone_name }}</span>
-          <span class="tag" :class="st(o) === 'delivered' ? 'ok' : 'bad'">{{ t('f.' + o.fulfillment_status) }}</span>
+          <span class="row" style="gap:8px">
+            <router-link v-if="o.rider_chat" class="btn small" data-testid="rider-chat-done" :to="`/work/chat/${o.id}`">{{ t(o.rider_chat.open ? 'rc.contact_customer' : 'rc.history') }}<i v-if="o.rider_chat.unread" class="wk-num">{{ o.rider_chat.unread > 99 ? '99+' : o.rider_chat.unread }}</i></router-link>
+            <span class="tag" :class="st(o) === 'delivered' ? 'ok' : 'bad'">{{ t('f.' + o.fulfillment_status) }}</span></span>
         </div>
         <div v-if="!done.length" class="card muted">{{ t('wk.done_empty') }}</div>
       </template>
@@ -336,4 +343,6 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
 <style scoped>
 .wbrand { font-style: normal; color: #fff; font-weight: 700; font-size: 12px; border-radius: 5px; padding: 0 6px; line-height: 18px; display: inline-block; vertical-align: 1px; white-space: nowrap; }
 .tag.addon { background: #fff1e0; color: #b45309; border-color: #f5c48a; }
+.wk-chat { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.wk-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; margin-inline-start: 6px; }
 </style>
