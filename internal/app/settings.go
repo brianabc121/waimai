@@ -84,6 +84,10 @@ var settingDefs = []settingDef{
 	{"ASSISTANT_DAILY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantDailyTokens }},
 	{"ASSISTANT_MONTHLY_TOKENS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMonthlyTokens }},
 	{"ASSISTANT_MAX_TURNS", "assistant", false, func(c *config.Config) *string { return &c.AssistantMaxTurns }},
+	{"ASSISTANT_DEBUG_DAILY_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugDailyUSD }},
+	{"ASSISTANT_DEBUG_RUN_USD", "assistant", false, func(c *config.Config) *string { return &c.AssistantDebugRunUSD }},
+	// typed on the message assistant's "models" tab
+	{"AI_MODEL_PRICES", "ai_prices", false, func(c *config.Config) *string { return &c.AIModelPrices }},
 }
 
 func settingDefByKey(key string) *settingDef {
@@ -216,6 +220,7 @@ func (a *App) install(in *integrations, signature string) {
 	}
 	shareLearned(a.aiLearned, in.gw)
 	a.gateway = in.gw
+	useModelPrices(in.cfg.AIModelPrices)
 	if !a.objectsFixed {
 		a.Objects, a.objectsOn = in.objects, in.objectsOn
 	}
@@ -638,6 +643,14 @@ func checkSetting(key, v string) error {
 	case "ASSISTANT_DAILY_CASES", "ASSISTANT_DAILY_TOKENS", "ASSISTANT_MONTHLY_TOKENS", "ASSISTANT_MAX_TURNS":
 		if err := checkAssistLimit(key, v); err != nil {
 			return err
+		}
+	case "ASSISTANT_DEBUG_DAILY_USD", "ASSISTANT_DEBUG_RUN_USD":
+		if f, err := strconv.ParseFloat(v, 64); err != nil || f <= 0 || f > 10000 {
+			return ErrValidation(key + " must be a number of dollars from 0.01 to 10000")
+		}
+	case "AI_MODEL_PRICES":
+		if _, err := parseModelPrices(v); err != nil {
+			return ErrValidation(err.Error())
 		}
 	case "VAPID_SUBJECT":
 		if !strings.HasPrefix(v, "mailto:") && !strings.HasPrefix(v, "https://") {

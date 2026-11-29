@@ -44,6 +44,7 @@ type Worker struct {
 	lastCleanup time.Time
 	lastTrips   time.Time
 	lastDomains time.Time
+	lastBatches time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -139,6 +140,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
+	if time.Since(w.lastBatches) > aiBatchCheck {
+		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
+		w.lastBatches = time.Now()
+	}
 	if a.moveAtWork(ctx) {
 		w.runTask(ctx, "move_files", a.MoveFilesStep)
 	}

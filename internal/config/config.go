@@ -76,6 +76,12 @@ type Config struct {
 	AssistantOn, SupportAssistantOn, AssistantModel string
 	AssistantDailyCases, AssistantDailyTokens       string
 	AssistantMonthlyTokens, AssistantMaxTurns       string
+	// The debug page's caps in US dollars ("" is 20 a day, 10 a comparison
+	// before asking again; docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.6).
+	AssistantDebugDailyUSD, AssistantDebugRunUSD string
+	// AIModelPrices are prices typed for models without a built-in one:
+	// {"model": {"in":…, "out":…, "cache_read":…}} in US dollars a million tokens.
+	AIModelPrices string
 
 	// Web push for the staff workbench in a browser. Empty keys turn it off.
 	// Make a pair with: admin vapid
@@ -176,6 +182,9 @@ func Load() Config {
 		AssistantDailyTokens:   env("ASSISTANT_DAILY_TOKENS", ""),
 		AssistantMonthlyTokens: env("ASSISTANT_MONTHLY_TOKENS", ""),
 		AssistantMaxTurns:      env("ASSISTANT_MAX_TURNS", ""),
+		AssistantDebugDailyUSD: env("ASSISTANT_DEBUG_DAILY_USD", ""),
+		AssistantDebugRunUSD:   env("ASSISTANT_DEBUG_RUN_USD", ""),
+		AIModelPrices:          env("AI_MODEL_PRICES", ""),
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),

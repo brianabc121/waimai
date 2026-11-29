@@ -61,6 +61,9 @@ func (g *modelGateway) record(ctx context.Context, req aiRequest, degraded strin
 			model = req.Model
 		}
 		if c, ok := aiCost(model, r.In, r.Out, r.CacheRead, r.CacheWrite); ok {
+			if r.Use.Batch {
+				c /= 2 // batches are half price
+			}
 			r.Cost = &c
 		}
 	}
@@ -86,6 +89,12 @@ func (g *modelGateway) recordStub(ctx context.Context, model string, in, out int
 		ResponseID: fmt.Sprintf("stub-%d", time.Now().UnixNano()), In: in, Out: out, UsageKnown: true, Status: "ok", Stop: "end"}
 	if failed {
 		r.Status, r.ErrorCode, r.Error, r.In, r.Out, r.UsageKnown = "failed", "server", "stub failure", 0, 0, false
+	} else if c, ok := aiCost(model, in, out, 0, 0); ok {
+		// a price typed for the stand-in shows on the pages like a real one
+		if r.Use.Batch {
+			c /= 2
+		}
+		r.Cost = &c
 	}
 	g.rec(ctx, r)
 }
@@ -105,15 +114,15 @@ func (a *App) recordAICall(ctx context.Context, r *aiCallRecord) {
 	_, err := a.DB.Exec(ctx, `INSERT INTO ai_calls (started_at, feature, merchant_id, branch_id, brand_id, actor_kind, actor_id,
 			actor_name, ref_kind, ref_id, ref_item_id, detail, step, try, attempt, source, protocol, endpoint, model, served_model,
 			response_id, request_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, usage_known, cost_usd,
-			millis, status, stop_reason, http_status, error_code, error, degraded)
+			millis, status, stop_reason, http_status, error_code, error, degraded, tier, batch)
 		VALUES ($1, $2, COALESCE($3, (SELECT merchant_id FROM branches WHERE id = $4)), $4, $5, $6, $7, $8, $9, $10, $11, $12,
-			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)`,
+			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)`,
 		r.StartedAt, firstRunes(u.Feature, 40), nullID(u.MerchantID), nullID(u.BranchID), nullID(u.BrandID), u.ActorKind,
 		nullID(u.ActorID), firstRunes(u.ActorName, 80), firstRunes(u.RefKind, 40), nullID(u.RefID), nullID(u.RefItemID),
 		firstRunes(u.Detail, 200), firstRunes(u.Step, 20), u.Try, r.Attempt, r.Source, r.Protocol, firstRunes(r.Endpoint, 200),
 		firstRunes(r.Model, 100), firstRunes(r.Served, 100), firstRunes(r.ResponseID, 120), firstRunes(r.RequestID, 120),
 		r.In, r.Out, r.CacheRead, r.CacheWrite, r.UsageKnown, r.Cost, r.Millis, r.Status, firstRunes(r.Stop, 20), r.HTTPStatus,
-		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200))
+		firstRunes(r.ErrorCode, 40), shortError(r.Error), firstRunes(r.Degraded, 200), firstRunes(u.Tier, 4), u.Batch)
 	if err != nil {
 		log.Printf("ai usage: %v", err)
 	}
@@ -666,6 +675,11 @@ func (a *App) TryModelService(ctx context.Context, actor AdminActor, model strin
 		if res.Stop == "refusal" {
 			out.OK, out.ErrorCode = false, "refused"
 		}
+	}
+	if out.OK {
+		// what the service offers, for the drop-downs of the models tab and
+		// the batches (docs/MESSAGE_ASSISTANT_COST_DESIGN.md §5.2)
+		a.readServiceInfo(context.WithoutCancel(ctx))
 	}
 	return out, adminAudit(context.WithoutCancel(ctx), a.DB, actor, "ai.test", "settings", 0, map[string]any{
 		"ok": out.OK, "model": model, "source": g.source, "protocol": g.protocol, "error": out.ErrorCode})

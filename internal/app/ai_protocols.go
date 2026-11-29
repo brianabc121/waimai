@@ -22,8 +22,8 @@ import (
 
 // ---- Anthropic ----
 
-func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
-	var meta callMeta
+// anthropicParams is the request in the Messages API's terms.
+func anthropicParams(req aiRequest, o reqOpts) anthropic.MessageNewParams {
 	var blocks []anthropic.ContentBlockParamUnion
 	for _, p := range req.Parts {
 		switch {
@@ -32,17 +32,25 @@ func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOp
 		case p.Data != nil:
 			blocks = append(blocks, anthropic.NewImageBlockBase64(p.MediaType, base64.StdEncoding.EncodeToString(p.Data)))
 		default:
-			blocks = append(blocks, anthropic.NewTextBlock(p.Text))
+			tb := anthropic.TextBlockParam{Text: p.Text}
+			if o.cache && p.Cache {
+				tb.CacheControl = anthropic.NewCacheControlEphemeralParam()
+			}
+			blocks = append(blocks, anthropic.ContentBlockParamUnion{OfText: &tb})
 		}
 	}
 	system := req.System
 	if req.Schema != nil && o.schema == "prompt" {
 		system += jsonInstruction(req.Schema)
 	}
+	sys := anthropic.TextBlockParam{Text: system}
+	if o.cache && req.CacheSystem {
+		sys.CacheControl = anthropic.NewCacheControlEphemeralParam()
+	}
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(req.Model),
 		MaxTokens: int64(o.maxTokens),
-		System:    []anthropic.TextBlockParam{{Text: system}},
+		System:    []anthropic.TextBlockParam{sys},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(blocks...)},
 	}
 	if o.effort != "" || o.schema == "native" {
@@ -55,6 +63,48 @@ func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOp
 		}
 		params.OutputConfig = oc
 	}
+	return params
+}
+
+// anthropicResult is a finished message as the gateway returns it.
+func anthropicResult(msg *anthropic.Message) *aiResult {
+	res := &aiResult{Model: string(msg.Model), ID: msg.ID, InputTokens: msg.Usage.InputTokens, OutputTokens: msg.Usage.OutputTokens,
+		CacheRead: msg.Usage.CacheReadInputTokens, CacheWrite: msg.Usage.CacheCreationInputTokens,
+		UsageKnown: msg.Usage.InputTokens > 0 || msg.Usage.OutputTokens > 0}
+	switch msg.StopReason {
+	case anthropic.StopReasonRefusal:
+		res.Stop = "refusal"
+	case anthropic.StopReasonMaxTokens:
+		res.Stop = "max_tokens"
+	default:
+		res.Stop = "end"
+	}
+	var text strings.Builder
+	for _, b := range msg.Content {
+		if b.Type == "text" {
+			text.WriteString(b.Text)
+		}
+	}
+	res.Text = text.String()
+	return res
+}
+
+// anthropicErr turns the SDK's error into the gateway's.
+func anthropicErr(ctx context.Context, err error) *aiError {
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) {
+		text := apiErr.Message
+		if text == "" {
+			text = apiErr.Error()
+		}
+		return aiErrorForStatus(apiErr.StatusCode, text, apiErr.RequestID)
+	}
+	return transportError(ctx, err)
+}
+
+func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOpts) (*aiResult, callMeta, error) {
+	var meta callMeta
+	params := anthropicParams(req, o)
 	opts := []option.RequestOption{option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		res, err := next(r)
 		if res != nil {
@@ -81,38 +131,12 @@ func (g *modelGateway) anthropicOnce(ctx context.Context, req aiRequest, o reqOp
 		err = stream.Err()
 	}
 	if err != nil {
-		var apiErr *anthropic.Error
-		if errors.As(err, &apiErr) {
-			text := apiErr.Message
-			if text == "" {
-				text = apiErr.Error()
-			}
-			return nil, meta, aiErrorForStatus(apiErr.StatusCode, text, apiErr.RequestID)
-		}
-		return nil, meta, transportError(ctx, err)
+		return nil, meta, anthropicErr(ctx, err)
 	}
 	if meta.status == 0 {
 		meta.status = http.StatusOK
 	}
-	res := &aiResult{Model: string(msg.Model), ID: msg.ID, InputTokens: msg.Usage.InputTokens, OutputTokens: msg.Usage.OutputTokens,
-		CacheRead: msg.Usage.CacheReadInputTokens, CacheWrite: msg.Usage.CacheCreationInputTokens,
-		UsageKnown: msg.Usage.InputTokens > 0 || msg.Usage.OutputTokens > 0}
-	switch msg.StopReason {
-	case anthropic.StopReasonRefusal:
-		res.Stop = "refusal"
-	case anthropic.StopReasonMaxTokens:
-		res.Stop = "max_tokens"
-	default:
-		res.Stop = "end"
-	}
-	var text strings.Builder
-	for _, b := range msg.Content {
-		if b.Type == "text" {
-			text.WriteString(b.Text)
-		}
-	}
-	res.Text = text.String()
-	return res, meta, nil
+	return anthropicResult(&msg), meta, nil
 }
 
 // transportError is a call that got no answer: the connection, or the time
