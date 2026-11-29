@@ -391,30 +391,33 @@ ${tabs(ATAB, '知识库上限')}
 <div class="cols"><div class="colL">
   <div class="ox"><h4>平台默认<span class="muted">没有单独设置的店都用这里</span><span class="dbtn sm pri" style="margin-left:auto">保存</span></h4>
     <div class="pre" style="margin-bottom:10px"><span>小店 <small>100 条 · 1 万 token</small></span><span class="on">普通 <small>200 条 · 2 万 token</small></span><span>大店和连锁 <small>500 条 · 5 万 token</small></span><span>自定义</span></div>
-    <div class="fgrid">${fg('店铺问答（条）', '200')}${fg('知识库总量（token）', '20,000')}${fg('每条答案（字）', '200')}${fg('店员纠正（条）', '30')}${fg('店铺要点（token）', '1,500')}${fg('每位顾客记忆', '20 条 + 小结 300 字')}${fg('每天最多自动学（条）', '20')}${fg('说话风格样例（条）', '5')}${fg('开始压缩', '80%')}${fg('压到', '60%')}${fg('压缩时间（店铺时区）', '每晚 03:00')}<label>允许压缩手写的问答<span style="padding-top:4px"><span class="tg off"></span></span></label></div></div>
+    <div class="fgrid">${fg('店铺问答（条）', '200')}${fg('知识库总量（token）', '20,000')}${fg('每条答案（字）', '200')}${fg('店员纠正（条）', '30')}${fg('店铺要点（token）', '1,500')}${fg('说话风格样例（条）', '5')}${fg('每天最多自动学（条）', '20')}${fg('压缩时间（店铺时区）', '每晚 03:00')}${fg('开始压缩', '80%')}${fg('压到', '60%')}<label>允许压缩手写的问答<span style="padding-top:4px"><span class="tg off"></span></span></label><span></span></div>
+    <div class="fsub">顾客记忆</div>
+    <div class="fgrid">${fg('记住的顾客（位）', '500')}${fg('每位顾客记忆', '20 条 + 小结 300 字')}<label style="grid-column:span 2">　<span class="tiny" style="color:#6b7280;padding-top:6px">按门店算，只留最近来聊过的；满了当场删最久没来聊的那位的全部记忆</span></label></div></div>
   <div class="ox"><h4>各店<span class="muted">按用量排序 · 点一行单独设置</span><span class="field tiny" style="margin-left:auto;width:180px;color:#9aa1ab">搜门店</span></h4>
-  <table class="tbl mt nw"><tr><th>门店</th><th>上限</th><th>店铺问答</th><th>知识库总量</th><th class="r">纠正</th><th>上次压缩</th><th>状态</th></tr>
-  <tr class="cur"><td>好味道 · Pasay</td><td>小店</td><td>${ub(100, 100, 100, 'full', '手写 92')}</td><td>${ub('9.9k', '1 万', 99, 'full')}</td><td class="r">30 / 30</td><td>昨晚</td><td><span class="tag bad">已满停学</span></td></tr>
-  <tr><td>阿强烧腊 · BGC</td><td>普通</td><td>${ub(168, 200, 84, 'warn')}</td><td>${ub('15.1k', '2 万', 76)}</td><td class="r">9 / 30</td><td>02-21</td><td><span class="tag warn">快满 · 今晚压缩</span></td></tr>
-  <tr><td>一品湘 · Makati</td><td>普通</td><td>${ub(141, 200, 71)}</td><td>${ub('13.8k', '2 万', 69)}</td><td class="r">12 / 30</td><td>昨晚</td><td><span class="tag ok">正常</span></td></tr>
-  <tr><td>茶小满 · 6 店</td><td>大店和连锁</td><td>${ub(312, 500, 62)}</td><td>${ub('31k', '5 万', 62)}</td><td class="r">18 / 50</td><td>02-25</td><td><span class="tag ok">正常</span></td></tr>
-  <tr><td>Sabor Manila</td><td>普通</td><td>${ub(44, 200, 22)}</td><td>${ub('3.9k', '2 万', 20)}</td><td class="r">3 / 30</td><td>—</td><td><span class="tag ok">正常</span></td></tr></table></div>
+  <table class="tbl mt nw"><tr><th>门店</th><th>上限</th><th>店铺问答</th><th>知识库总量</th><th>记住的顾客</th><th>上次压缩</th><th>状态</th></tr>
+  <tr class="cur"><td>好味道 · Pasay</td><td>小店</td><td>${ub(100, 100, 100, 'full', '手写 92')}</td><td>${ub('9.9k', '1 万', 99, 'full')}</td><td>${ub(500, 500, 100, 'ppl')}</td><td>昨晚</td><td><span class="tag bad">已满停学</span></td></tr>
+  <tr><td>阿强烧腊 · BGC</td><td>普通</td><td>${ub(168, 200, 84, 'warn')}</td><td>${ub('15.1k', '2 万', 76)}</td><td>${ub(500, 500, 100, 'ppl')}</td><td>02-21</td><td><span class="tag warn">快满 · 今晚压缩</span></td></tr>
+  <tr><td>一品湘 · Makati</td><td>普通</td><td>${ub(141, 200, 71)}</td><td>${ub('13.8k', '2 万', 69)}</td><td>${ub(312, 500, 62, 'ppl')}</td><td>昨晚</td><td><span class="tag ok">正常</span></td></tr>
+  <tr><td>茶小满 · 6 店</td><td>大店和连锁</td><td>${ub(312, 500, 62)}</td><td>${ub('31k', '5 万', 62)}</td><td>${ub('2,410', '3,000', 80, 'ppl', '6 店')}</td><td>02-25</td><td><span class="tag ok">正常</span></td></tr>
+  <tr><td>Sabor Manila</td><td>普通</td><td>${ub(44, 200, 22)}</td><td>${ub('3.9k', '2 万', 20)}</td><td>${ub(41, 500, 8, 'ppl')}</td><td>—</td><td><span class="tag ok">正常</span></td></tr></table></div>
 </div>
 <div class="colR">
   <div class="ox"><h4>单独设置 · 好味道 · Pasay</h4>
     <div class="warnbar" style="margin-bottom:8px;align-items:flex-start">${ic(I.warn, 16)}<span>手写的问答占了 92 条。压缩不改手写的，压不到 60%，所以停止自动学新的。调成“普通”，或者打开“允许压缩手写的问答”，当晚压缩后就恢复学习。</span></div>
     <div class="pre" style="margin-bottom:8px"><span class="on">小店</span><span>普通</span><span>大店和连锁</span><span>自定义</span></div>
-    <div class="fgrid" style="grid-template-columns:1fr 1fr">${fg('店铺问答（条）· 默认 200', '100')}${fg('知识库总量 · 默认 2 万', '10,000')}${fg('店员纠正（条）· 默认 30', '30')}${fg('每天最多自动学 · 默认 20', '20')}</div>
+    <div class="fgrid" style="grid-template-columns:1fr 1fr">${fg('店铺问答（条）· 默认 200', '100')}${fg('知识库总量 · 默认 2 万', '10,000')}${fg('店员纠正（条）· 默认 30', '30')}${fg('记住的顾客（位）· 默认 500', '500')}</div>
     ${sw('允许压缩手写的问答', '只合并意思一样的，原文留着，30 天内能撤回', 0)}
     <div class="row" style="margin-top:6px"><span class="dbtn pri">保存</span><span class="dbtn">现在压缩</span><span class="grow"></span><span class="tiny muted">01-08 由 admin 设为小店</span></div></div>
   <div class="ox"><h4>最近压缩<span class="muted">全平台 · 昨晚</span></h4>
     <div class="log"><span class="t">03:10</span><span>一品湘 · 问答 186 → 141，合并 31 组</span><span class="lk tiny">看</span></div>
     <div class="log"><span class="t">03:06</span><span>好味道 · 合并 3 组，还超上限 → 已满停学</span><span class="lk tiny">看</span></div>
-    <div class="log"><span class="t">03:02</span><span>Kusina ni Lola · 总量 17.2k → 11.9k token</span><span class="lk tiny">看</span></div></div>
+    <div class="log"><span class="t">03:02</span><span>Kusina ni Lola · 总量 17.2k → 11.9k token</span><span class="lk tiny">看</span></div>
+    <div class="log"><span class="t">本周</span><span>阿强烧腊 · 记住的顾客满 500 位，删了 23 位最久没来聊的</span><span></span></div></div>
 </div></div></div></div></div>`
 
 // 11 商家后台：知识库用量和整理记录
-const capRow = (k, sub, pct, n, cls = '#22a06b') => `<div class="row2"><span>${k}${sub ? `<small>${sub}</small>` : ''}</span><span class="t"><i style="width:${pct}%;background:${cls}"></i></span><span class="n">${n}</span></div>`
+const capRow = (k, sub, pct, n, cls = '#22a06b', nm = '') => `<div class="row2"><span>${k}${sub ? `<small>${sub}</small>` : ''}</span><span class="t ${nm}"><i style="width:${pct}%;background:${cls}"></i></span><span class="n">${n}</span></div>`
 const grp = (tag, cls, title, vs, ans, res, acts, gcls = '') => `<div class="grp ${gcls}"><div class="gh"><span class="otag ${cls}">${tag}</span>${title}${acts ? `<span class="lk">${acts}</span>` : ''}</div><div class="vs">${vs.map(v => `<span>${v}</span>`).join('')}</div>${ans ? `<div><span style="color:#b93a08;font-weight:700">答</span>　${ans}</div>` : ''}${res}</div>`
 S[11] = () => `<div class="desk"><div class="win">${side('消息助手')}
 <div class="main"><h1>消息助手</h1><p>知识库由助手自己维护。快满的时候助手夜里自己整理：合并意思一样的、归档很久没人问的。不用你操作。</p>
@@ -426,9 +429,9 @@ ${tabs(STAB, '知识库')}
     ${capRow('店铺问答', '手写 19 · 学到的 122', 70.5, '141 / 200 条')}
     ${capRow('知识库总量', '问答加店员纠正', 69, '13,800 / 20,000 token')}
     ${capRow('店员纠正', '', 40, '12 / 30 条')}
-    ${capRow('顾客记忆', '每位最多 20 条，这里是平均', 30, '平均 6 / 20 条')}
+    ${capRow('记住的顾客', '每位最多 20 条 · 满了删最久没来聊的', 62.4, '312 / 500 位', '#3b82f6', 'nm')}
     </div>
-    <div class="tiny muted" style="margin-top:10px">黄色虚线是 80%：到了助手当晚自己整理，整理到 60% 左右。你自己写的问答不会被改。</div></div>
+    <div class="tiny muted" style="margin-top:10px">黄色虚线是 80%：到了助手当晚自己整理，整理到 60% 左右。你自己写的问答不会被改。记住的顾客只留最近来聊过的 500 位，满了自动删最久没来聊的那位。</div></div>
   <div class="ox"><h4>昨晚的整理<span class="muted">03-02 03:10 · 合并 31 组 · 归档 14 条</span><span class="lk" style="margin-left:auto;font-size:13px">整次撤回</span></h4>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
     ${grp('合并', 'upd', '4 条 → 1 条', ['可以带宠物吗？', '能带狗吗？', '宠物能进吗？', '猫可以带吗？'], '可以带到户外座位，室内不行。', '<div class="ok2">✓ 说法都在原来的 4 条里 · 试答一样</div>', '撤回这组')}

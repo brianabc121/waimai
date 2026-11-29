@@ -211,3 +211,6 @@
 .dbar label > span { color:#1f2328; font-size:13px; }
 .diff { display:grid; grid-template-columns:1.3fr 1fr 1fr auto; gap:10px; padding:7px 0; border-top:1px solid #f0f1f3; font-size:12.5px; align-items:center; }
 .diff small { display:block; color:#6b7280; font-size:11.5px; }
+.ubar.ppl .t i { background:#3b82f6; }
+.cap .t.nm:after { display:none; }
+.fsub { font-size:12.5px; font-weight:700; margin:10px 0 6px; padding-top:8px; border-top:1px solid #f0f1f3; }
