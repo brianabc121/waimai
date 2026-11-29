@@ -293,10 +293,12 @@ onMounted(load)
           <div class="card dbg-lookup" data-testid="dbg-lookup">
             <b>{{ t('dbg.lookup') }}</b> <small class="muted">{{ t('dbg.lookup_hint') }}</small>
             <template v-if="oneItem.lookup">
-              <span v-for="p in oneItem.lookup.products" :key="'p' + p.name" class="dbg-chip">{{ p.name }} · {{ p.list_price }}<template v-if="!p.available"> · ×</template></span>
+              <span v-for="p in oneItem.lookup.products" :key="'p' + p.name" class="dbg-chip">{{ p.name }} · {{ p.list_price }}<template v-if="p.offers?.length"> · {{ p.offers.join(' · ') }}</template><template v-if="!p.available"> · ×</template></span>
+              <span v-for="o in oneItem.lookup.offers ?? []" :key="'a' + o.id" class="dbg-chip offer" :class="{ idle: o.not_running_now }" data-testid="dbg-offer" :title="o.name">
+                {{ t('dbg.offer_kind.' + o.kind) }} · {{ o.text }}<template v-if="o.daily_hours"> · {{ o.daily_hours }}</template><template v-if="o.not_running_now"> · {{ t('dbg.not_now') }}</template><template v-if="o.id === oneItem.lookup.suggest"> · <b>{{ t('dbg.suggest') }}</b></template></span>
               <span v-for="o in oneItem.lookup.orders" :key="'o' + o.no" class="dbg-chip">{{ o.no }} · {{ o.status }}</span>
               <span v-for="f in oneItem.lookup.faq" :key="'f' + f.id" class="dbg-chip" :title="f.a">{{ f.q }}</span>
-              <span v-if="!oneItem.lookup.products.length && !oneItem.lookup.orders.length && !oneItem.lookup.faq.length" class="small muted">{{ t('dbg.lookup_none') }}</span>
+              <span v-if="!oneItem.lookup.products.length && !oneItem.lookup.orders.length && !oneItem.lookup.faq.length && !oneItem.lookup.offers?.length" class="small muted">{{ t('dbg.lookup_none') }}</span>
               <p v-if="oneItem.lookup.earlier" class="small"><b>{{ t('dbg.earlier') }}</b> {{ oneItem.lookup.earlier }}</p>
             </template>
           </div>
@@ -505,6 +507,7 @@ onMounted(load)
 .dbg-result { display: grid; gap: 12px; min-width: 0; }
 .dbg-lookup { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
 .dbg-chip { background: #f3f4f6; border-radius: 6px; padding: 2px 8px; font-size: 13px; }
+.dbg-chip.offer { background: #fdf3dc; } .dbg-chip.offer.idle { opacity: .65; }
 .dbg-answers { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(220px, 1fr)); gap: 12px; overflow-x: auto; }
 .dbg-ans { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fff; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .dbg-ans.base { border-color: #9cbcf0; }

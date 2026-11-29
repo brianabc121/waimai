@@ -38,6 +38,8 @@ type assistRoute struct {
 	Products   []string `json:"products"`
 	Orders     []string `json:"orders"`
 	NeedOrders bool     `json:"need_orders"`
+	// Offers: the customer asks about offers, coupons or top-ups.
+	Offers     bool     `json:"offers"`
 	FAQ        []string `json:"faq"`
 	Difficulty string   `json:"difficulty"` // simple, normal, hard
 	Upset      bool     `json:"upset"`
@@ -54,6 +56,7 @@ OUTPUT: one JSON object.
 - products: up to 5 product names or words to search the store's products by, as the customer wrote them; [] when no product is asked about.
 - orders: order numbers the customer typed; [] for none.
 - need_orders: true when the answer needs the customer's orders (where an order is, something missing or wrong, a change or cancellation, an invoice).
+- offers: true when the customer asks about the store's offers: promotions, discounts, deals, coupons, free delivery, top-up bonuses.
 - faq: up to 3 ids of FAQ CANDIDATES that answer what the customer asks; [] when none does.
 - difficulty: "simple" (one plain question that the store's facts or one FAQ answer settles), "normal" (a few questions to ask, product details, a booking), "hard" (upset, a complaint, chasing again, several things at once, anything delicate).
 - upset: the customer is angry, complains or chases again.
@@ -63,10 +66,10 @@ OUTPUT: one JSON object.
 
 var assistRouteSchema = map[string]any{
 	"type": "object", "additionalProperties": false,
-	"required": []string{"intent", "language", "products", "orders", "need_orders", "faq", "difficulty", "upset", "asks", "repeat", "handoff"},
+	"required": []string{"intent", "language", "products", "orders", "need_orders", "offers", "faq", "difficulty", "upset", "asks", "repeat", "handoff"},
 	"properties": map[string]any{
 		"intent": map[string]any{"type": "string"}, "language": map[string]any{"type": "string"},
-		"products": strList(), "orders": strList(), "need_orders": map[string]any{"type": "boolean"}, "faq": strList(),
+		"products": strList(), "orders": strList(), "need_orders": map[string]any{"type": "boolean"}, "offers": map[string]any{"type": "boolean"}, "faq": strList(),
 		"difficulty": map[string]any{"type": "string", "enum": []string{"simple", "normal", "hard"}},
 		"upset":      map[string]any{"type": "boolean"}, "asks": map[string]any{"type": "integer"}, "repeat": map[string]any{"type": "boolean"},
 		"handoff": map[string]any{"type": "string", "enum": []string{"customer_request", "not_taken", ""}},
@@ -208,8 +211,9 @@ func (a *App) assistFAQCands(ctx context.Context, w *assistWorld) error {
 }
 
 // assistLookup looks up what the sorting model named (§4: code, no tokens):
-// at most 5 products, the customer's orders and the ones named, the 3 FAQ
-// answers that fit.
+// at most 5 products, the store's offers that apply (all of them when the
+// customer asks about offers, else the one the assistant may bring up), the
+// customer's orders and the ones named, the 3 FAQ answers that fit.
 func (a *App) assistLookup(ctx context.Context, w *assistWorld, r *assistRoute, routed bool) error {
 	if w.c.Kind == "store" {
 		names, text := r.Products, ""
@@ -225,6 +229,16 @@ func (a *App) assistLookup(ctx context.Context, w *assistWorld, r *assistRoute, 
 		} else {
 			w.products = []assistProductFact{}
 		}
+		all, err := a.assistOffersOf(ctx, w)
+		if err != nil {
+			return err
+		}
+		w.tagProducts(all)
+		intent := r.Intent
+		if !routed {
+			intent = w.c.Intent
+		}
+		w.pickOffers(all, r.Offers, routed, intent)
 	}
 	if len(r.Orders) > 0 {
 		more, err := a.assistOrders(ctx, w.c, r.Orders)
@@ -475,7 +489,7 @@ func (a *App) assistThink(ctx context.Context, w *assistWorld, busy bool) (*assi
 
 // heldNote tells the model why its last answer was held back.
 var heldNote = map[string]string{
-	"money":   "Your previous answer was held back: it named an amount that is not a list price in PRODUCTS. Answer again without any amount of money.",
+	"money":   "Your previous answer was held back: it named an amount that is written nowhere in PRODUCTS, OFFERS or the minimum order. Answer again without any amount of money, or with the amounts exactly as written there.",
 	"promise": "Your previous answer was held back: it promised something (a refund, a coupon, a time...). Answer again without promising; say the staff confirm it.",
 }
 

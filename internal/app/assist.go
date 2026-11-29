@@ -67,8 +67,9 @@ var (
 const (
 	// assistPromptVersion goes up with every change of the fixed prompts;
 	// the platform's page shows it, and the evaluation records it. 2: the
-	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md).
-	assistPromptVersion = 2
+	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md);
+	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5).
+	assistPromptVersion = 3
 
 	assistDebounce = 3 * time.Second  // a customer often splits one sentence in three
 	assistWatching = 30 * time.Second // the staff have the conversation open: wait this long
@@ -142,32 +143,35 @@ func checkAssistLimit(key, v string) error {
 
 // AssistSettings is a store's message assistant (§7.4).
 type AssistSettings struct {
-	Enabled          bool       `json:"enabled"`
-	Mode             string     `json:"mode"` // instant, idle, closed
-	IdleMinutes      int        `json:"idle_minutes"`
-	Name             string     `json:"name"`
-	Greeting         string     `json:"greeting"`
-	Intents          []string   `json:"intents"`
-	BookingQuestions []string   `json:"booking_questions"`
-	HandoffWords     []string   `json:"handoff_words"`
-	UpdatedAt        *time.Time `json:"updated_at"`
-	UpdatedBy        string     `json:"updated_by"`
+	Enabled          bool     `json:"enabled"`
+	Mode             string   `json:"mode"` // instant, idle, closed
+	IdleMinutes      int      `json:"idle_minutes"`
+	Name             string   `json:"name"`
+	Greeting         string   `json:"greeting"`
+	Intents          []string `json:"intents"`
+	BookingQuestions []string `json:"booking_questions"`
+	HandoffWords     []string `json:"handoff_words"`
+	// Promote: the assistant may bring up one offer itself, once an
+	// inquiry, when the customer asks about products or a booking (§5.3).
+	Promote   bool       `json:"promote"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy string     `json:"updated_by"`
 	// Saved is false for a store that never changed anything: the defaults.
 	Saved bool `json:"saved"`
 }
 
 func defaultAssistSettings() *AssistSettings {
 	return &AssistSettings{Enabled: true, Mode: "instant", IdleMinutes: 3, Intents: slices.Clone(assistIntents),
-		BookingQuestions: []string{}, HandoffWords: []string{}}
+		BookingQuestions: []string{}, HandoffWords: []string{}, Promote: true}
 }
 
 func assistSettingsOf(ctx context.Context, q Querier, branchID int64) (*AssistSettings, error) {
 	s := defaultAssistSettings()
 	var at time.Time
 	err := q.QueryRow(ctx, `SELECT s.enabled, s.mode, s.idle_minutes, s.name, s.greeting, s.intents, s.booking_questions, s.handoff_words,
-			s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
+			s.promote, s.updated_at, COALESCE(NULLIF(u.display_name,''), u.username, '')
 		FROM assist_settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.branch_id=$1`, branchID).
-		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &at, &s.UpdatedBy)
+		Scan(&s.Enabled, &s.Mode, &s.IdleMinutes, &s.Name, &s.Greeting, &s.Intents, &s.BookingQuestions, &s.HandoffWords, &s.Promote, &at, &s.UpdatedBy)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -242,11 +246,11 @@ func (a *App) SaveAssistSettings(ctx context.Context, branchID, userID int64, in
 		return nil, err
 	}
 	_, err = a.DB.Exec(ctx, `INSERT INTO assist_settings (branch_id, enabled, mode, idle_minutes, name, greeting, intents, booking_questions,
-			handoff_words, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now())
+			handoff_words, promote, updated_by, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, now())
 		ON CONFLICT (branch_id) DO UPDATE SET enabled=EXCLUDED.enabled, mode=EXCLUDED.mode, idle_minutes=EXCLUDED.idle_minutes,
 			name=EXCLUDED.name, greeting=EXCLUDED.greeting, intents=EXCLUDED.intents, booking_questions=EXCLUDED.booking_questions,
-			handoff_words=EXCLUDED.handoff_words, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, userID)
+			handoff_words=EXCLUDED.handoff_words, promote=EXCLUDED.promote, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+		branchID, in.Enabled, in.Mode, in.IdleMinutes, in.Name, in.Greeting, intents, qs, words, in.Promote, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -366,16 +370,20 @@ type assistCase struct {
 	// RollingSummary sums up the messages up to RollingUpto.
 	RollingSummary string
 	RollingUpto    int64
+	// PromoMentioned is the offer the assistant brought up itself (once an inquiry).
+	PromoMentioned string
 }
 
 const assistCaseCols = `id, kind, thread_id, COALESCE(branch_id,0), COALESCE(brand_id,0), COALESCE(customer_id,0), party, status,
-	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto`
+	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto,
+	promo_mentioned`
 
 func scanAssistCase(row pgx.Row) (*assistCase, error) {
 	c := &assistCase{}
 	var fields, answered []byte
 	err := row.Scan(&c.ID, &c.Kind, &c.ThreadID, &c.BranchID, &c.BrandID, &c.CustomerID, &c.Party, &c.Status, &c.Intent, &c.Urgent,
-		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary, &c.Tier, &c.TierWhy, &c.RollingSummary, &c.RollingUpto)
+		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary, &c.Tier, &c.TierWhy, &c.RollingSummary, &c.RollingUpto,
+		&c.PromoMentioned)
 	if err != nil {
 		return nil, err
 	}
@@ -410,9 +418,11 @@ type assistEx struct {
 	Name    string        `json:"name"`
 	Choices []assistEntry `json:"choices,omitempty"`
 	Picker  bool          `json:"picker,omitempty"`
-	State   string        `json:"state,omitempty"` // the inquiry's state after this message
-	Nonce   string        `json:"n"`
-	Sig     string        `json:"sig"`
+	// Cards are products and offers shown under the message (§5.4).
+	Cards []assistCard `json:"cards,omitempty"`
+	State string       `json:"state,omitempty"` // the inquiry's state after this message
+	Nonce string       `json:"n"`
+	Sig   string       `json:"sig"`
 }
 
 // assistEntry is a button under an assistant's message: tapping it sends T,

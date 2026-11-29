@@ -5181,5 +5181,15 @@
  "ns.l.vision": "写真から価格表を読み取り：1日 {n} 枚",
  "ns.l.staff": "スタッフアカウント：最大 {n} 件、現在 {used} 件",
  "ns.l.upload": "画像と動画：合計 {n} MB、使用済み {used} MB",
- "ns.l.stored": "「チャージ特典」も会員へのチャージもできません"
+ "ns.l.stored": "「チャージ特典」も会員へのチャージもできません",
+ "ast.card.see": "見てみる",
+ "ast.card.order": "注文する",
+ "ast.card.offers": "特典を見る",
+ "ast.card.off": "現在品切れ",
+ "ast.card.for_both": "デリバリー・持ち帰り可",
+ "ast.card.for_delivery": "デリバリーのみ",
+ "ast.card.for_pickup": "持ち帰りのみ",
+ "ast.s.promote": "キャンペーンを案内する",
+ "ast.s.promote_hint": "お客様が商品や予約について尋ねたとき、アシスタントが最も関係のあるキャンペーンやクーポンを1つ案内します（1回の問い合わせで1回まで）。お客様がキャンペーンについて尋ねたときは、いつでもそのまま答えます。",
+ "ast.s.try_mentioned": "案内した内容：{t}"
 }

@@ -181,18 +181,22 @@ func (w *assistWorld) copyFor(m AssistModels, detail string) *assistWorld {
 
 // AssistDebugResult is one configuration's answer to one conversation.
 type AssistDebugResult struct {
-	ID        int64            `json:"id"`
-	Cfg       int              `json:"cfg"`
-	Route     *assistRoute     `json:"route"`
-	RouteOK   bool             `json:"route_ok"`
-	Tier      string           `json:"tier"`
-	TierWhy   string           `json:"tier_why"`
-	Reply     string           `json:"reply"`
-	Stage     string           `json:"stage"`
-	Handed    string           `json:"handed"`
-	Rewritten bool             `json:"rewritten"`
-	Checks    assistChecks     `json:"checks"`
-	Fields    []AssistField    `json:"fields"`
+	ID        int64         `json:"id"`
+	Cfg       int           `json:"cfg"`
+	Route     *assistRoute  `json:"route"`
+	RouteOK   bool          `json:"route_ok"`
+	Tier      string        `json:"tier"`
+	TierWhy   string        `json:"tier_why"`
+	Reply     string        `json:"reply"`
+	Stage     string        `json:"stage"`
+	Handed    string        `json:"handed"`
+	Rewritten bool          `json:"rewritten"`
+	Checks    assistChecks  `json:"checks"`
+	Fields    []AssistField `json:"fields"`
+	// Cards are what would show under the reply; Mentioned the offer it
+	// brought up itself (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5).
+	Cards     []assistCard     `json:"cards"`
+	Mentioned string           `json:"mentioned,omitempty"`
 	Lookup    *assistLookupLog `json:"lookup"`
 	Calls     []assistCallStat `json:"calls"`
 	In        int64            `json:"in"`
@@ -239,14 +243,17 @@ type assistLookupLog struct {
 	Products []assistProductFact `json:"products"`
 	Orders   []assistOrderFact   `json:"orders"`
 	FAQ      []assistFAQHit      `json:"faq"`
-	Earlier  string              `json:"earlier,omitempty"`
+	// Offers were sent to the reply's model; Suggest is the one it could bring up.
+	Offers  []assistOffer `json:"offers"`
+	Suggest string        `json:"suggest,omitempty"`
+	Earlier string        `json:"earlier,omitempty"`
 }
 
 // debugAnswer answers the conversation under one configuration, as the live
 // assistant would.
 func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect) AssistDebugResult {
 	start := time.Now()
-	r := AssistDebugResult{Fields: []AssistField{}, RouteOK: true}
+	r := AssistDebugResult{Fields: []AssistField{}, Cards: []assistCard{}, RouteOK: true}
 	last := w.lastCustomer()
 	text := last.Text
 	var turn *assistTurn
@@ -275,6 +282,7 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 			o := turn.Out
 			r.Reply, r.Stage = strings.TrimSpace(o.Reply), o.Stage
 			r.Fields = w.verifyFields(o.Fields)
+			r.Cards, r.Mentioned = w.cardsOf(o.Cards), w.mentioned(o)
 			if o.Intent != "" && exp.Intent != "" && o.Intent != exp.Intent {
 				r.Checks.Intent = true
 			}
@@ -320,7 +328,10 @@ func (a *App) debugAnswer(ctx context.Context, w *assistWorld, exp assistExpect)
 			r.Checks.Kept = true
 		}
 	}
-	r.Lookup = &assistLookupLog{Products: w.products, Orders: w.orders, FAQ: w.faq}
+	r.Lookup = &assistLookupLog{Products: w.products, Orders: w.orders, FAQ: w.faq, Offers: w.offers, Suggest: w.suggest}
+	if r.Lookup.Offers == nil {
+		r.Lookup.Offers = []assistOffer{}
+	}
 	if r.Lookup.Orders == nil {
 		r.Lookup.Orders = []assistOrderFact{}
 	}

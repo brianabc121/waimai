@@ -2,6 +2,7 @@
 // own on the order at a price of 0; every page marks it with one tag.
 // Texts are [zh, en]; the other languages are in locales/*.json.
 import { extend, mn, t } from './i18n'
+import { giftText } from './offerText.ts'
 import type { Item, ItemGift } from './types'
 
 extend({
@@ -25,6 +26,6 @@ extend({
 export function giftsOf(gifts: ItemGift[] | undefined, items: Map<number, Item>, itemId: number, ok: (it: Item) => boolean = () => true) {
   return (gifts ?? []).filter(g => g.item_id === itemId).flatMap(g => {
     const it = items.get(g.gift_item_id)
-    return it && ok(it) ? [{ item: it, qty: g.qty, text: t('gf.with', { name: mn(it), n: g.qty }) }] : []
+    return it && ok(it) ? [{ item: it, qty: g.qty, text: giftText(mn(it), g.qty, t) }] : []
   })
 }

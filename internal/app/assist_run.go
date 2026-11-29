@@ -172,7 +172,8 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 		return a.assistHandOn(ctx, w, upTo, handBlocked, nil)
 	}
 	status := caseActive
-	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0}
+	ex := assistEx{Picker: out.OrderPicker && len(w.orders) > 0, Cards: w.cardsOf(out.Cards)}
+	mentioned := w.mentioned(out)
 	switch out.Stage {
 	case "confirm":
 		status = caseConfirming
@@ -193,8 +194,10 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 	}
 	return a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+reply, ex, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE assist_cases SET status=$2, intent=$3, urgent=$4, lang=$5, fields=$6,
-				answered = answered || $7::jsonb, done_at = CASE WHEN $2='answered' THEN now() END WHERE id=$1`,
-			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}))
+				answered = answered || $7::jsonb, done_at = CASE WHEN $2='answered' THEN now() END,
+				promo_mentioned = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN $8 ELSE promo_mentioned END,
+				promo_mentioned_at = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN now() ELSE promo_mentioned_at END WHERE id=$1`,
+			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}), mentioned)
 		return err
 	})
 }

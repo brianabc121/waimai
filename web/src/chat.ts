@@ -41,6 +41,12 @@ export interface StoreChat extends ChatThread { phone_masked: string; orders: Ch
 export interface ChatEx { uid?: number; name?: string; brand?: number; ast?: string }
 // A button under the assistant's message: tapping it sends t.
 export interface AssistChoice { t: string; a?: string }
+// A card under the assistant's message (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.4):
+// a product or an offer, written by the server; go is where a tap leads.
+export interface AssistCard {
+  k: 'item' | 'offer'; id: number; name: string; price?: string; pic?: string; tag?: string; off?: boolean
+  text?: string; for?: 'both' | 'delivery' | 'pickup'; hours?: string; go: 'item' | 'store' | 'offers'; slug: string
+}
 
 // One message as the pages show it.
 export interface ChatMsg {
@@ -52,7 +58,7 @@ export interface ChatMsg {
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
   // the message assistant wrote it: its name, the buttons under it, whether
   // the customer is asked to pick an order, and the inquiry's state after it
-  bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number
+  bot?: boolean; botName?: string; choices?: AssistChoice[]; picker?: boolean; botState?: string; botCase?: number; cards?: AssistCard[]
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
 }
 export interface QuickReply { id: number; body: string }
@@ -123,6 +129,18 @@ function absolute(u: string, ws: boolean): string {
   return `${scheme}//${location.host}${u}`
 }
 
+// cardsOf keeps the cards that have the shape the page shows; a picture only
+// from this site or https.
+export function cardsOf(raw: unknown): AssistCard[] {
+  if (!Array.isArray(raw)) return []
+  const str = (v: unknown) => typeof v === 'string' ? v : ''
+  return raw.filter((c: any) => c && (c.k === 'item' || c.k === 'offer') && Number(c.id) > 0).slice(0, 3).map((c: any) => ({
+    k: c.k, id: Number(c.id), name: str(c.name), price: str(c.price), pic: /^(https:\/\/|\/)/.test(str(c.pic)) ? str(c.pic) : '', tag: str(c.tag), off: !!c.off,
+    text: str(c.text), for: ['both', 'delivery', 'pickup'].includes(c.for) ? c.for : undefined, hours: str(c.hours),
+    go: c.go === 'item' || c.go === 'offers' ? c.go : 'store', slug: str(c.slug),
+  }))
+}
+
 // toMsg turns the SDK's message into ours. What is not a text shows as a placeholder.
 function toMsg(m: any, self: string): ChatMsg {
   let staff = '', auto = false, brand = 0, ex: any = {}
@@ -135,7 +153,8 @@ function toMsg(m: any, self: string): ChatMsg {
   // forged one; its name is the assistant's, not a member of staff's
   if (ex.bot === true && m.contentType === 101) {
     Object.assign(out, { bot: true, staff: '', botName: String(ex.name ?? ''), botState: String(ex.state ?? ''), botCase: Number(ex.case) || 0, picker: !!ex.picker,
-      choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [] })
+      choices: Array.isArray(ex.choices) ? ex.choices.filter((c: any) => c && typeof c.t === 'string' && c.t).slice(0, 4).map((c: any) => ({ t: c.t, a: typeof c.a === 'string' ? c.a : '' })) : [],
+      cards: cardsOf(ex.cards) })
   }
   if (m.contentType === 101) { out.kind = 'text'; out.text = m.textElem?.content ?? '' }
   else if (m.contentType === 110) {

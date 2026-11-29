@@ -5311,5 +5311,15 @@
 "ast.s.st_good":"店員評“總結準”",
 "ast.input_desk":"輸入訊息，回車傳送…（你一發訊息，助手就不再插話）",
 "rp.p.chat.assistant":"訊息助手設定",
-"rp.d.chat.assistant":"開關訊息助手，改接待方式、名字、店鋪問答，看本月資料"
+"rp.d.chat.assistant":"開關訊息助手，改接待方式、名字、店鋪問答，看本月資料",
+"ast.card.see":"去看看",
+"ast.card.order":"去點單",
+"ast.card.offers":"查看優惠",
+"ast.card.off":"暫時沒貨",
+"ast.card.for_both":"外賣、自取可用",
+"ast.card.for_delivery":"外賣可用",
+"ast.card.for_pickup":"自取可用",
+"ast.s.promote":"主動提活動",
+"ast.s.promote_hint":"顧客問商品或預訂時，助手可以順帶提一個最相關的活動或券，每次諮詢最多一次；顧客自己問活動時總會照實回答。",
+"ast.s.try_mentioned":"主動提到了：{t}"
 }

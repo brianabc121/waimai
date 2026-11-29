@@ -320,6 +320,10 @@ type AssistTryOut struct {
 	// again one tier up.
 	Tier      string `json:"tier,omitempty"`
 	Rewritten bool   `json:"rewritten,omitempty"`
+	// Cards are the products and offers under the reply; Mentioned the offer
+	// it brought up itself (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5).
+	Cards     []assistCard `json:"cards"`
+	Mentioned string       `json:"mentioned,omitempty"`
 }
 
 const assistTriesPerDay = 100
@@ -353,7 +357,7 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 	}
 	ctx = withAIUse(ctx, AIUse{Feature: feature, BranchID: branchID, ActorKind: actorKind, ActorID: userID, ActorName: actorName, Detail: "try"})
 	ctx = withAIStep(ctx, "try")
-	out := &AssistTryOut{Choices: []assistEntry{}, Fields: []AssistField{}}
+	out := &AssistTryOut{Choices: []assistEntry{}, Fields: []AssistField{}, Cards: []assistCard{}}
 	last := w.lastCustomer()
 	text := ""
 	if last != nil {
@@ -411,6 +415,7 @@ func (a *App) AssistTry(ctx context.Context, branchID, userID int64, actorKind, 
 			break
 		}
 		out.Reply = a.assistFirst(ctx, w) + strings.TrimSpace(o.Reply)
+		out.Cards, out.Mentioned = w.cardsOf(o.Cards), w.mentioned(o)
 		if o.Stage == "confirm" {
 			out.Choices = a.confirmChoices(ctx, c.Kind, lang)
 		} else {
