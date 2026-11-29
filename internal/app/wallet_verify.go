@@ -92,6 +92,9 @@ func (a *App) RequestCreditCode(ctx context.Context, orderID int64, phone, purpo
 		if today >= creditCodesPerOrder {
 			return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes for this order today")
 		}
+		if purpose == "spend" && oc.AtDoor {
+			return errCreditAtDoor
+		}
 		if purpose == "spend" {
 			// what the order can be paid with: the refund balance and the
 			// stored value, as spending counts them (storeCreditOf)

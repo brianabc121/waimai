@@ -402,13 +402,15 @@ func listSettlements(ctx context.Context, q Querier, where string, args ...any) 
 
 // MakeSettlements writes last month's statement for every store whose
 // customers used platform coupons on completed orders, once the store's month
-// is over. It is safe to run any number of times.
+// is over. It is safe to run any number of times. A delivery platform's
+// order is left out: what that platform paid towards it, it pays the store
+// itself (docs/ORDER_TYPES_DESIGN.md §9.1).
 func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
 		SELECT b.id, (date_trunc('month', now() AT TIME ZONE b.timezone) - interval '1 month')::date, o.currency,
 			count(*), sum(o.platform_subsidy)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.platform_subsidy > 0 AND o.fulfillment_status IN ('delivered','picked_up')
+		WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND o.fulfillment_status IN ('delivered','picked_up')
 			AND o.completed_at >= now() - interval '70 days'
 			AND (o.completed_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone) - interval '1 month'
 			AND (o.completed_at AT TIME ZONE b.timezone) < date_trunc('month', now() AT TIME ZONE b.timezone)
@@ -435,7 +437,8 @@ func (a *App) SettlementOrders(ctx context.Context, branchID, id int64) ([]BillO
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.public_no, o.created_at, o.service_type, o.subtotal, o.delivery_fee,
 			o.total, o.platform_subsidy
 		FROM orders o JOIN branches b ON b.id = o.branch_id
-		WHERE o.branch_id=$1 AND o.currency=$3 AND o.platform_subsidy > 0 AND o.fulfillment_status IN ('delivered','picked_up')
+		WHERE o.branch_id=$1 AND o.currency=$3 AND o.platform_subsidy > 0 AND o.order_type <> 'platform'
+			AND o.fulfillment_status IN ('delivered','picked_up')
 			AND (o.completed_at AT TIME ZONE b.timezone) >= $2::date
 			AND (o.completed_at AT TIME ZONE b.timezone) < ($2::date + interval '1 month')
 		ORDER BY o.completed_at`, bid, month, cur)

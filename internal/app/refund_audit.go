@@ -123,3 +123,49 @@ func (a *App) RefundAudit(ctx context.Context, since time.Time) ([]RefundAuditRo
 	}
 	return out, nil
 }
+
+// SettlementAuditRow is a monthly platform statement that took in what a
+// delivery platform paid towards its own orders (CODEX_REVIEW_979ad91 H4):
+// that money comes from the delivery platform, not from this platform.
+type SettlementAuditRow struct {
+	SettlementID int64
+	BranchID     int64
+	Month        string
+	Currency     string
+	Status       string
+	Amount       int64 // what the statement says
+	Orders       int   // the delivery platforms' orders of its month
+	Right        int64 // what it should say: this platform's coupons only
+}
+
+// SettlementAudit lists the statements that say more than this platform's
+// coupons of their month add up to, because they were written before
+// delivery platform orders were left out. It only reads: a statement
+// already paid is put right by hand.
+func (a *App) SettlementAudit(ctx context.Context) ([]SettlementAuditRow, error) {
+	rows, err := a.DB.Query(ctx, `SELECT s.id, s.branch_id, to_char(s.month, 'YYYY-MM'), s.currency, s.status, s.amount,
+			count(o.id) FILTER (WHERE o.order_type = 'platform'),
+			COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0)
+		FROM platform_settlements s JOIN branches b ON b.id = s.branch_id
+		LEFT JOIN orders o ON o.branch_id = s.branch_id AND o.currency = s.currency
+			AND o.platform_subsidy > 0 AND o.fulfillment_status IN ('delivered','picked_up')
+			AND (o.completed_at AT TIME ZONE b.timezone) >= s.month
+			AND (o.completed_at AT TIME ZONE b.timezone) < s.month + interval '1 month'
+		GROUP BY s.id
+		HAVING count(o.id) FILTER (WHERE o.order_type = 'platform') > 0
+			AND s.amount > COALESCE(sum(o.platform_subsidy) FILTER (WHERE o.order_type <> 'platform'), 0)
+		ORDER BY s.month, s.branch_id, s.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SettlementAuditRow{}
+	for rows.Next() {
+		var r SettlementAuditRow
+		if err := rows.Scan(&r.SettlementID, &r.BranchID, &r.Month, &r.Currency, &r.Status, &r.Amount, &r.Orders, &r.Right); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

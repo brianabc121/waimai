@@ -1164,6 +1164,7 @@
 "sc.err.CREDIT_SPENT":"顧客已經用掉一部分，不能再改為現金",
 "sc.err.CREDIT_PHONE":"請填寫顧客的手機號",
 "sc.err.CREDIT_OWED":"還有顧客的店鋪餘額沒結清",
+ "sc.err.CREDIT_AT_DOOR": "騎手已經在門口收過錢了，差的錢請到核款頁處理",
 "sc.err.OTP_INVALID":"驗證碼不對或已過期",
 "sc.err.OTP_WAIT":"請稍等一分鐘再發",
 "sc.err.OTP_DAILY_LIMIT":"這張單今天發的驗證碼太多了",

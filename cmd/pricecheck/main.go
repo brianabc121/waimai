@@ -6,11 +6,14 @@
 //	DATABASE_URL=postgres://... pricecheck            # orders of the last 30 days
 //	DATABASE_URL=postgres://... pricecheck -days 0    # all orders
 //	DATABASE_URL=postgres://... pricecheck -refund-audit -days 0
+//	DATABASE_URL=postgres://... pricecheck -settlement-audit
 //
 // It exits with 1 when an order breaks a rule, and lists them. -refund-audit
 // instead lists the refunded orders worth a look (docs/CODE_REVIEW_FIX_PLAN.md
 // H01, H07): refunded more than they took in, or refunded in several goes
-// while an offer was on them. It changes nothing and always exits with 0.
+// while an offer was on them. -settlement-audit lists the monthly platform
+// statements that counted a delivery platform's own discounts
+// (CODEX_REVIEW_979ad91 H4). Both change nothing and always exit with 0.
 package main
 
 import (
@@ -30,6 +33,7 @@ import (
 func main() {
 	days := flag.Int("days", 30, "check the orders of the last this many days (0 = all)")
 	audit := flag.Bool("refund-audit", false, "list refunded orders to look at instead of checking (read-only)")
+	settlements := flag.Bool("settlement-audit", false, "list platform statements that counted delivery platforms' discounts (read-only)")
 	flag.Parse()
 	cfg := config.Load()
 	ctx := context.Background()
@@ -42,12 +46,28 @@ func main() {
 	if *days > 0 {
 		since = time.Now().AddDate(0, 0, -*days)
 	}
+	amt := func(v int64) string { return fmt.Sprintf("%d.%02d", v/100, v%100) }
+	if *settlements {
+		rows, err := app.New(pool, "").SettlementAudit(ctx)
+		if err != nil {
+			log.Fatalf("settlement audit: %v", err)
+		}
+		for _, r := range rows {
+			state := "未付"
+			if r.Status == "paid" {
+				state = "已付，要手动更正"
+			}
+			fmt.Printf("月结 %d（门店 %d，%s，%s）：金额 %s，应为 %s，多算 %s（当月 %d 张外卖平台单的平台出资优惠不该算进来；%s）\n",
+				r.SettlementID, r.BranchID, r.Month, r.Currency, amt(r.Amount), amt(r.Right), amt(r.Amount-r.Right), r.Orders, state)
+		}
+		fmt.Printf("共 %d 张月结需要看一下；这个命令只读，没有改任何数据\n", len(rows))
+		return
+	}
 	if *audit {
 		rows, err := app.New(pool, "").RefundAudit(ctx, since)
 		if err != nil {
 			log.Fatalf("refund audit: %v", err)
 		}
-		amt := func(v int64) string { return fmt.Sprintf("%d.%02d", v/100, v%100) }
 		for _, r := range rows {
 			why := "分次退款（带活动或券，没退完）"
 			if r.Why == "unpaid" {

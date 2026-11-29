@@ -178,6 +178,13 @@ type orderCredit struct {
 	Total, CreditPaid                    int64
 	// the part of CreditPaid that came from stored value
 	StoredPrincipal, StoredBonus int64
+	// Prepaid is what an unpaid order already took in another way: paid in
+	// advance before dishes were added (docs/PRICING_CHECK.md P1). A store
+	// balance pays only the rest (P4).
+	Prepaid int64
+	// AtDoor: the rider already took cash at the door (a cash collection);
+	// what is missing is settled on the cash page, not from a balance.
+	AtDoor bool
 }
 
 // refundCredit is what the order paid from the customer's refund balance.
@@ -187,9 +194,12 @@ func readOrderCredit(ctx context.Context, tx pgx.Tx, orderID int64) (*orderCredi
 	var c orderCredit
 	var cust, credit *int64
 	err := tx.QueryRow(ctx, `SELECT branch_id, customer_id, credit_customer_id, currency, order_type, acceptance_status,
-		payment_status, total, credit_paid, stored_principal_paid, stored_bonus_paid FROM orders WHERE id=$1`, orderID).
+		payment_status, total, credit_paid, stored_principal_paid, stored_bonus_paid,
+		CASE WHEN payment_status = 'unpaid' AND service_type <> 'dine_in' THEN COALESCE(amount_received, 0) ELSE 0 END,
+		EXISTS (SELECT 1 FROM cash_collections c WHERE c.order_id = orders.id)
+		FROM orders WHERE id=$1`, orderID).
 		Scan(&c.BranchID, &cust, &credit, &c.Currency, &c.Type, &c.Acceptance, &c.Payment, &c.Total, &c.CreditPaid,
-			&c.StoredPrincipal, &c.StoredBonus)
+			&c.StoredPrincipal, &c.StoredBonus, &c.Prepaid, &c.AtDoor)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -212,9 +222,13 @@ func journalSeq(ctx context.Context, tx pgx.Tx, orderID int64, kind string) (int
 	return n + 1, err
 }
 
+var errCreditAtDoor = Err(http.StatusConflict, "CREDIT_AT_DOOR",
+	"the rider already collected at the door: settle the rest on the cash page")
+
 // useCredit pays up to want of the order (the order row locked) from the
 // customer's balance at its store: never more than the balance holds or the
-// order still has to be paid. It returns how much was taken.
+// order still has to be paid, which leaves out what it was paid in advance
+// (rule P4). It returns how much was taken.
 func useCredit(ctx context.Context, tx pgx.Tx, orderID, customerID, want int64, actor Actor) (int64, error) {
 	o, err := readOrderCredit(ctx, tx, orderID)
 	if err != nil {
@@ -229,7 +243,10 @@ func useCredit(ctx context.Context, tx pgx.Tx, orderID, customerID, want int64, 
 	if o.CreditCustomer != 0 && o.CreditCustomer != customerID {
 		return 0, Err(http.StatusConflict, "CREDIT_OTHER_CUSTOMER", "the order is already paid from another customer's balance")
 	}
-	want = min(want, o.Total-o.CreditPaid)
+	if o.AtDoor {
+		return 0, errCreditAtDoor
+	}
+	want = min(want, o.Total-o.CreditPaid-o.Prepaid)
 	if want <= 0 {
 		return 0, nil
 	}
@@ -291,6 +308,14 @@ func useCredit(ctx context.Context, tx pgx.Tx, orderID, customerID, want int64, 
 		stored_principal_paid = stored_principal_paid + $4, stored_bonus_paid = stored_bonus_paid + $5,
 		version=version+1, updated_at=now() WHERE id=$1`, orderID, amount, customerID, p, b); err != nil {
 		return 0, err
+	}
+	// An order paid in advance whose added dishes the balance now covers is
+	// paid again (P1): nothing is left to collect at the door or counter.
+	if o.Prepaid > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid' WHERE id=$1 AND payment_status='unpaid'
+			AND amount_received IS NOT NULL AND total - credit_paid <= amount_received`, orderID); err != nil {
+			return 0, err
+		}
 	}
 	return amount, nil
 }
@@ -399,15 +424,43 @@ func giveCreditBack(ctx context.Context, tx pgx.Tx, orderID, amount int64, actor
 // to (rule W4) after its amounts changed: the cash still to collect goes
 // down first, then the balance gets the rest back (§5.4).
 func settleTenders(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	var total, paid int64
-	if err := tx.QueryRow(ctx, `SELECT total, credit_paid FROM orders WHERE id=$1`, orderID).Scan(&total, &paid); err != nil {
+	var total, paid, prepaid int64
+	if err := tx.QueryRow(ctx, `SELECT total, credit_paid, `+prepaidHeld+` FROM orders WHERE id=$1`, orderID).
+		Scan(&total, &paid, &prepaid); err != nil {
 		return err
 	}
-	if paid <= total {
+	// what was paid in advance stays paid; the balance gives back what
+	// the order no longer needs from it (rule P4)
+	owed := max(0, total-prepaid)
+	if paid <= owed {
 		return nil
 	}
-	return giveCreditBack(ctx, tx, orderID, paid-total, Actor{Type: "system"}, "order amount went down")
+	return giveCreditBack(ctx, tx, orderID, paid-owed, Actor{Type: "system"}, "order amount went down")
 }
+
+// returnOverpaid gives back what an order paid in advance took from a store
+// balance beyond what was left to pay (rule P4), before the order is handed
+// over or delivered. Only orders paid from a balance before useCredit left
+// out the advance payment have it; anything newer finds nothing to do.
+func returnOverpaid(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	var over int64
+	err := tx.QueryRow(ctx, `SELECT LEAST(credit_paid, credit_paid + amount_received - total) FROM orders
+		WHERE id=$1 AND payment_status = 'unpaid' AND amount_received IS NOT NULL AND credit_paid > 0
+			AND order_type <> 'platform' AND service_type <> 'dine_in'`, orderID).Scan(&over)
+	if isNoRows(err) || err == nil && over <= 0 {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return giveCreditBack(ctx, tx, orderID, over, Actor{Type: "system"}, "paid in advance: the balance paid too much")
+}
+
+// prepaidHeld is what an order not yet handed over was paid in advance
+// (a staff order marked as paid, the same orders as prepaidDue's), 0 for
+// any other order.
+const prepaidHeld = `CASE WHEN amount_received IS NOT NULL AND order_type <> 'platform' AND service_type <> 'dine_in'
+	AND acceptance_status IN ('pending', 'accepted') AND fulfillment_status IN ('none', 'awaiting_handoff', 'awaiting_pickup')
+	THEN amount_received ELSE 0 END`
 
 // creditDue is what is still to be collected on an order besides its store
 // balance.

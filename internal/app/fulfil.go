@@ -98,7 +98,8 @@ func (a *App) Accept(ctx context.Context, orderID int64, expectedVersion int, ac
 		if err := checkVersion(o, expectedVersion); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready' WHERE order_id=$1 AND NOT needs_prep`, o.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET prep_status='ready' WHERE order_id=$1 AND NOT needs_prep
+			AND prep_status <> 'cancelled'`, o.ID); err != nil {
 			return err
 		}
 		// Dispatch: fix each item's station as configured right now. Items whose
@@ -243,6 +244,9 @@ func (a *App) handoff(ctx context.Context, tx pgx.Tx, o *lockedOrder, actor Acto
 		}
 		// Pay-at-pickup: handing over at the counter is also when cash is taken.
 		if err := a.endPendingAddons(ctx, tx, o.ID, "expired"); err != nil {
+			return err
+		}
+		if err := returnOverpaid(ctx, tx, o.ID); err != nil {
 			return err
 		}
 		// Paid at the counter in cash unless recorded otherwise (prepaid, or
@@ -597,6 +601,9 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 		if _, err := tx.Exec(ctx, `UPDATE delivery_tasks SET status='delivered', delivered_at=now() WHERE id=$1`, taskID); err != nil {
 			return err
 		}
+		if err := returnOverpaid(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		paid := o.Payment
 		// what a store balance paid is not collected at the door
 		// nor is what was paid in advance, when dishes were added after
@@ -607,7 +614,15 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 			FROM orders WHERE id=$1`, o.ID).Scan(&due, &fromCredit, &prepaid); err != nil {
 			return err
 		}
-		if o.Payment == "unpaid" && due == 0 && fromCredit > 0 {
+		if o.Payment == "unpaid" && due <= 0 && prepaid > 0 {
+			// paid in advance, the added dishes from a balance (rule P4):
+			// the order keeps the method it was paid with in advance and
+			// what came in that way
+			if _, err := tx.Exec(ctx, `UPDATE orders SET amount_received=GREATEST(0, total - credit_paid) WHERE id=$1`, o.ID); err != nil {
+				return err
+			}
+			paid, collected = "paid", 0
+		} else if o.Payment == "unpaid" && due == 0 && fromCredit > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE orders SET pay_type='credit', amount_received=0 WHERE id=$1`, o.ID); err != nil {
 				return err
 			}
