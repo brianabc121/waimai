@@ -15,9 +15,14 @@ import (
 )
 
 // subscription describes what one SSE connection is allowed to hear about.
-// Exactly one of the fields is set.
+// Exactly one of the fields after typ is set.
 type subscription struct {
-	ch     chan struct{}
+	ch chan struct{}
+	// typing: the connection also hears "正在输入…" (app.Typing), which
+	// only the sides of a conversation may hear, not a queue screen or a
+	// table's page
+	typing bool
+	typ    chan []byte
 	branch int64
 	order  int64
 	rider  int64
@@ -26,9 +31,14 @@ type subscription struct {
 	// the members of a customer group, and a store's group desk
 	group       int64
 	groupBranch int64
+	// the administrators' support desk
+	platform bool
 }
 
 func (s *subscription) matches(ev app.Event) bool {
+	if s.platform {
+		return ev.Platform
+	}
 	if s.branch != 0 {
 		return s.branch == ev.BranchID
 	}
@@ -76,6 +86,20 @@ func (h *Hub) remove(s *subscription) {
 func (h *Hub) publish(ev app.Event, all bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if ev.Typing != nil {
+		// a hint with data, and nothing to fetch: a page that misses it
+		// misses a moment of "正在输入…"
+		data, _ := json.Marshal(ev.Typing)
+		for s := range h.subs {
+			if s.typ != nil && s.matches(ev) {
+				select {
+				case s.typ <- data:
+				default:
+				}
+			}
+		}
+		return
+	}
 	for s := range h.subs {
 		if all || s.matches(ev) {
 			select {
@@ -133,6 +157,9 @@ const (
 
 func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	sub.ch = make(chan struct{}, 1)
+	if sub.typing {
+		sub.typ = make(chan []byte, 4)
+	}
 	h.add(sub)
 	defer h.remove(sub)
 
@@ -156,6 +183,8 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 			return
 		case <-sub.ch:
 			_, _ = w.WriteString("event: refresh\ndata: {}\n\n")
+		case data := <-sub.typ:
+			_, _ = w.WriteString("event: typing\ndata: " + string(data) + "\n\n")
 		case <-beat.C:
 			_, _ = w.WriteString(": ping\n\n")
 		}

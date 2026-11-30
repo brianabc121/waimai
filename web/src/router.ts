@@ -67,6 +67,9 @@ export const router = createRouter({
       children: [
         { path: '', component: () => import('./views/im/InboxView.vue'), meta: { inbox: true } },
         { path: 'notices', component: () => import('./views/im/NoticesView.vue') },
+        // a conversation's information, and its pictures, links and cards (§6.16)
+        { path: 'about/:kind/:id(\\d+)', component: () => import('./views/im/ConvAboutPage.vue'), props: true },
+        { path: 'media/:kind/:id(\\d+)', component: () => import('./views/im/ConvMediaPage.vue'), props: true },
         { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
         { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
         { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },

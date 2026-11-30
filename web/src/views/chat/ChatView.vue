@@ -1,11 +1,15 @@
 <script setup lang="ts">
 // The customer's chat with one store.
 import { storePath } from '../../site'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
 import { touched } from '../../im/local'
+import { aboutPath, inPane, showAbout } from '../../im/pane'
+import { typingAt, typingOf, typingText } from '../../im/typing'
+import { useLive } from '../../live'
+import ConvFindBar from '../im/ConvFindBar.vue'
 import { customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
 import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { loadProfile } from '../me/me'
@@ -84,6 +88,24 @@ const current = computed(() => {
   const all = [...open, ...recent]
   return all.length ? { o: all[0], more: all.length - 1 } : null
 })
+// "正在输入…" (§6.14): heard on the customer's stream, which the inbox
+// beside an open conversation already keeps open
+const pane2 = inPane()
+useLive(() => pane2.value ? null : '/customer/events', () => {})
+const typingKey = computed(() => info.value?.thread_id ? `store:${info.value.thread_id}` : '')
+const theyType = typingOf(() => typingKey.value)
+// searching this conversation (§6.17): from the title's magnifier, or the information page's "搜索聊天"
+const searching = ref(route.query.search === '1')
+const found = typeof route.query.find === 'string' ? route.query.find : ''
+async function goFound(id: string) { if (!(await pane.value?.highlight(id))) note.value = t('ix.find_gone') }
+// another message of the same conversation found, while it is open beside the list
+watch(() => route.query.find, f => { if (typeof f === 'string' && f && pane.value) void goFound(f) })
+// the name opens the conversation's information (§6.16): beside it on a wide screen
+function whoClick() {
+  if (!info.value) return
+  if (info.value.thread_id) showAbout(router, 'store', info.value.thread_id)
+  else void router.push(storePath(info.value.slug))
+}
 const hours = computed(() => info.value?.open_time && info.value.close_time && info.value.open_time !== info.value.close_time ? `${info.value.open_time}–${info.value.close_time}` : '')
 </script>
 
@@ -92,13 +114,16 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <router-link v-if="info" class="ch-who" :to="storePath(info.slug)">
+      <a v-if="info" class="ch-who" :href="info.thread_id ? aboutPath('store', info.thread_id) : storePath(info.slug)" data-testid="chat-who" @click.prevent="whoClick">
         <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
         <span class="ch-ttl"><b>{{ name }}</b>
-          <small :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
-      </router-link>
+          <small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small>
+          <small v-else :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
+      </a>
       <b v-else class="ch-who">{{ t('ch.title') }}</b>
-      <span class="right row"><a v-if="info?.phone" class="ch-call" :href="`tel:${info.phone}`" :aria-label="t('ch.call')" :title="t('ch.call')">
+      <span class="right row"><button v-if="info?.thread_id" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg></button>
+        <a v-if="info?.phone" class="ch-call" :href="`tel:${info.phone}`" :aria-label="t('ch.call')" :title="t('ch.call')">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a>
         <button v-if="info" class="ch-call" :aria-label="t('ch.more')" :title="t('ch.more')" data-testid="chat-more" @click="menu = !menu">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button></span>
@@ -110,6 +135,7 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
       </div>
     </header>
     <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
+    <ConvFindBar v-if="searching && info?.thread_id" kind="store" :id="info.thread_id" @go="goFound" @close="searching = false" />
     <router-link v-if="current && current.o.token" class="ch-order" :to="`/o/${current.o.token}`" data-testid="chat-order-strip">
       <b>#{{ current.o.public_no }}</b><span>{{ t('s.' + current.o.status) }}<template v-if="current.more"> · {{ t('ix.more_orders', { n: current.more }) }}</template></span>
       <i>{{ t('ix.view') }} ›</i></router-link>
@@ -117,6 +143,7 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
+      :typing-key="typingKey" :typing="typingAt(`/customer/chats/${slug}`)" :find="found || undefined"
       :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>

@@ -9,6 +9,7 @@ import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, connect, day, dele
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
+import { typingAt, typingIn, typingOf, typingText } from '../im/typing'
 import './chat/deskpage.css'
 import MemberTag from './chat/MemberTag.vue'
 import ChatReport from './chat/ChatReport.vue'
@@ -58,6 +59,8 @@ async function showSource(id: string) {
   if (!(await pane.value?.highlight(id))) note.value = t('ast.no_src')
 }
 const talking = computed(() => cases.value[0]?.status === 'active' || cases.value[0]?.status === 'confirming')
+// the customer writes, or the assistant thinks (docs/IM_UX_DESIGN.md §6.14)
+const theyType = typingOf(() => current.value ? `store:${current.value.customer_id}` : null)
 // earlier requests: the ones done, or older than the one on the card
 const history = computed(() => cases.value.filter((c, i) => i > 0 || c.status === 'done'))
 function openOrderId(id: number) { void router.push({ path: '/merchant/orders', query: { order: id } }) }
@@ -195,7 +198,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <span class="ms-ava">{{ name(c).slice(0, 1) }}</span>
         <span class="grow">
           <span class="row between"><b><BrandTag :name="c.brand_name" :color="c.brand_color" /> {{ name(c) }} · {{ t('ch.tail', { n: c.phone_tail ?? '' }) }}</b><span class="small muted">{{ day(c.last_at) }}</span></span>
-          <span class="row between"><span class="last">{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
+          <span class="row between"><span v-if="typingIn(`store:${c.customer_id}`)" class="last ix-typing" data-testid="chat-row-typing">{{ typingText(typingIn(`store:${c.customer_id}`), true) }}</span><span v-else class="last">{{ lastLine(c, 'store') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
           <span v-if="c.order" class="tag warn">#{{ c.order.public_no }} {{ t('s.' + c.order.status) }}</span>
           <i v-if="assistTag(c.assist)" class="ast-tag" :class="assistTag(c.assist)!.cls" data-testid="chat-row-assist" :data-status="c.assist!.status">{{ assistTag(c.assist)!.text }}</i>
         </span>
@@ -215,7 +218,8 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <header class="ms-head">
           <button class="btn link ms-back" data-testid="chat-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="chat-with"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ name(current) }} · {{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</b>
-          <span class="small muted">{{ t('ch.orders_here', { n: current.order_count }) }}</span>
+          <span v-if="theyType" class="small ix-typing" data-testid="chat-typing">{{ typingText(theyType, true) }}</span>
+          <span v-else class="small muted">{{ t('ch.orders_here', { n: current.order_count }) }}</span>
           <MemberTag />
           <button type="button" class="btn link small ms-info-open" data-testid="chat-info-open" @click="infoOpen = !infoOpen">{{ t('ch.info_open') }}</button>
           <span v-if="!readOnly" class="ms-acts">
@@ -230,6 +234,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <ChatPane ref="pane" :key="current.peer" :peer="current.peer" self="store" :branch-id="bid" :staff="me" :peer-read-at="peerReadAt"
           :blocked="blocked" desk :upload-path="`/merchant/branches/${bid}/chats/${current.customer_id}/images`" :orders="current.orders" :brands="brandsHere()" :card-brand="current.brand_id"
           :bot-owner="current.brand_name || currentRole()?.branch_name || ''" :placeholder="talking ? t('ast.input_desk') : ''"
+          :typing-key="`store:${current.customer_id}`" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/chats/${current.customer_id}`)"
           @seen="seen" @activity="activity" @order="openOrder" @drafting="v => drafting = v">
           <template #above>
             <div v-if="setup && !blocked" class="ms-quick" data-testid="chat-quick">

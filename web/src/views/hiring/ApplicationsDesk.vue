@@ -132,7 +132,7 @@ function hired() { hiring.value = false; void load(); emit('changed') }
             <template v-else>{{ t('hr.a.no_phone') }} <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="app-ask-phone" @click="act(() => askPhone(bid, open!.id))">{{ t('hr.a.ask_phone') }}</button></template></dd>
           <template v-if="open.permit === 'have' && open.permit_ok"><dt></dt><dd class="small okc">✓ {{ t('hr.a.permit_ok') }}</dd></template>
         </dl>
-        <DealChat v-if="open.deal" :deal="open.deal" side="store" :at="at" @changed="load" />
+        <DealChat v-if="open.deal" :deal="open.deal" side="store" :at="at" :typing-key="`job:${open.id}`" @changed="load" />
       </template>
     </section>
 

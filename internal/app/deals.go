@@ -292,6 +292,9 @@ func (a *App) dealText(ctx context.Context, in *DealIn) ([]string, error) {
 
 // SendDeal writes a message in a conversation.
 func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in DealIn) (*SentDeal, error) {
+	// a message ends "正在输入…": the writer's next is news at once (typing.go)
+	typingDone("customerd" + idStr(threadID))
+	typingDone("otherd" + idStr(threadID))
 	tags, err := a.dealText(ctx, &in)
 	if err != nil {
 		return nil, err

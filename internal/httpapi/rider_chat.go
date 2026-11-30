@@ -53,7 +53,7 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 // wrote or is calling, on whatever page the customer is.
 func (s *Server) customerLive(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		s.Hub.serve(c, &subscription{customer: cu.ID})
+		s.Hub.serve(c, &subscription{customer: cu.ID, typing: true})
 	}
 }
 

@@ -514,7 +514,7 @@ func (s *Server) branchEvents(c *gin.Context) {
 	if !ok {
 		return
 	}
-	s.Hub.serve(c, &subscription{branch: bid})
+	s.Hub.serve(c, &subscription{branch: bid, typing: true})
 }
 
 func (s *Server) listRiders(c *gin.Context) {
@@ -1268,7 +1268,7 @@ func (s *Server) riderTasks(c *gin.Context) {
 }
 
 func (s *Server) riderEvents(c *gin.Context) {
-	s.Hub.serve(c, &subscription{rider: currentUser(c).ID})
+	s.Hub.serve(c, &subscription{rider: currentUser(c).ID, typing: true})
 }
 
 func (s *Server) riderAction(c *gin.Context) {

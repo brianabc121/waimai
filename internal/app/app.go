@@ -242,6 +242,11 @@ type Event struct {
 	// store's group desk (docs/CUSTOMER_GROUP_DESIGN.md §17.1).
 	GroupID     int64 `json:"g,omitempty"`
 	GroupBranch int64 `json:"gb,omitempty"`
+	// Platform is for the administrators' support desk.
+	Platform bool `json:"p,omitempty"`
+	// Typing is a "正在输入…" hint (typing.go): the pages that hear it
+	// show it and fetch nothing.
+	Typing *Typing `json:"t,omitempty"`
 }
 
 func notify(ctx context.Context, q Querier, ev Event) error {

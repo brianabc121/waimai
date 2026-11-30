@@ -43,6 +43,10 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     es.addEventListener('ready', () => { online.value = true; void run(); schedule() })
     // the hint is also passed on to whatever else on the page counts things (the unread chats in the navigation)
     es.addEventListener('refresh', () => { void run(); window.dispatchEvent(new Event('live-refresh')) })
+    // "正在输入…" carries its data and needs no read (im/typing.ts)
+    es.addEventListener('typing', e => {
+      try { window.dispatchEvent(new CustomEvent('live-typing', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }
+    })
     es.onerror = () => {
       online.value = false
       schedule()

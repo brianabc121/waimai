@@ -23,7 +23,8 @@ import { locError, type ChatLoc } from '../../locations'
 import type { BrandRef } from '../../types'
 import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
-import { draftOf, setDraft, touched } from '../../im/local'
+import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
+import { heard, pinger } from '../../im/typing'
 import MsgMeta, { type Tick } from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
 import LinkText from '../im/LinkText.vue'
@@ -54,6 +55,9 @@ const props = defineProps<{
   title?: string // who the conversation is with: over the pictures shown full screen
   unread?: number // how many of the other side's messages were new when it opened: the line over them
   draftKey?: string // the customer's side: where the words not sent are kept on this device (§6.5)
+  typingKey?: string // where "正在输入…" of the other side is heard (im/typing.ts): cleared when their message comes
+  typing?: () => Promise<unknown> // tells the other side this one writes (§6.14)
+  find?: string // a message found (§6.17): opened there, not at the first new one
 }>()
 const router = useRouter()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
@@ -99,16 +103,29 @@ function seen() { if (document.visibilityState === 'visible') emit('seen') }
 // the first new message when the conversation opened: "N new messages" over it
 const newId = ref(''), newCount = ref(0)
 
+// The customer's conversation as this device kept it shows at once (§8),
+// and is replaced by the server's when it comes: the sent messages only.
+const cacheKey = computed(() => props.self === 'customer' && props.draftKey ? 'msgs:' + props.draftKey : '')
+const plain = (ms: ChatMsg[]) => JSON.parse(JSON.stringify(ms.filter(m => m.state === 'sent').slice(-CACHE_MSGS))) as ChatMsg[]
+function keepList() { if (cacheKey.value && !loading.value && list.value.length) void keep(cacheKey.value, plain(list.value)) }
+onBeforeUnmount(keepList)
+
 async function load() {
   loading.value = true; error.value = ''; list.value = []; readAt.value = props.peerReadAt ? Date.parse(props.peerReadAt) : 0
   const peer = props.peer
   try {
+    const key = cacheKey.value
+    const kept = key ? await cached<ChatMsg[]>(key) : null
+    if (kept?.length && peer === props.peer && loading.value && !list.value.length) { list.value = kept; scroll.openAt() }
     const r = await history(props.branchId, peer)
     if (peer !== props.peer) return
     list.value = r.list; end.value = r.end
+    if (key) void keep(key, plain(r.list))
     const n = props.unread ?? 0, at = unreadFrom(r.list, n, m => !m.mine)
     newId.value = at >= 0 ? r.list[at].id : ''; newCount.value = n
-    scroll.openAt(newId.value ? '[data-new]' : undefined)
+    const found = props.find
+    if (found) void nextTick(() => highlight(found).then(ok => { if (!ok) scroll.openAt(newId.value ? '[data-new]' : undefined) }))
+    else scroll.openAt(newId.value ? '[data-new]' : undefined)
     if (r.list.some(m => !m.mine)) seen()
   } catch (e) { error.value = (e as Error).message }
   loading.value = false
@@ -168,6 +185,7 @@ async function highlight(id: string): Promise<boolean> {
 
 async function deliver(m: ChatMsg) {
   m.state = 'sending'; m.error = ''
+  ping.reset()
   try {
     const sent = await (m.retry ? m.retry() : sendText(props.branchId, props.peer, m.text, extra()))
     Object.assign(m, sent, { state: 'sent' })
@@ -441,7 +459,7 @@ onMounted(() => {
     if (peer !== props.peer || list.value.some(x => x.id === m.id)) return
     list.value.push(m)
     scroll.arrived(m.mine)
-    if (!m.mine) seen()
+    if (!m.mine) { seen(); heard(props.typingKey) }
     emit('activity'); touched()
   }, peer => { if (peer === props.peer) readAt.value = Date.now() })
   document.addEventListener('visibilitychange', onVisible)
@@ -484,6 +502,9 @@ function albumTick(i: number): Tick {
   if (ms.some(m => m.state === 'sending')) return 'sending'
   return tick(ms[ms.length - 1])
 }
+// "正在输入…": said while the box is written in, never for a draft brought back (§6.14)
+const ping = pinger(() => props.typing ? props.typing() : Promise.resolve())
+function typed() { if (props.typing && !props.blocked) ping(draft.value) }
 // the words kept on this device while not sent (§6.5)
 let draftTimer = 0
 watch(draft, v => { if (!props.draftKey) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(props.draftKey!, v), 300) })
@@ -501,7 +522,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <div ref="box" class="cp-list" role="log" :aria-label="title || t('ch.title')" data-testid="chat-list">
       <slot name="top" />
       <button v-if="!end && !loading && list.length" class="btn link small cp-more" data-testid="chat-earlier" @click="earlierKeep">{{ t('ch.earlier') }}</button>
-      <div v-if="loading" class="cp-note">{{ t('ch.connecting') }}</div>
+      <div v-if="loading && !list.length" class="cp-note">{{ t('ch.connecting') }}</div>
       <div v-else-if="error" class="banner bad" data-testid="chat-error">{{ error }}</div>
       <div v-else-if="!list.length" class="cp-note" data-testid="chat-empty">{{ emptyText || t(self === 'store' ? 'ch.start_desk' : 'ch.start') }}</div>
       <template v-for="(m, i) in list" :key="m.id">
@@ -628,7 +649,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="chat-stickers" @click="toggleStickers">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
         </button>
-        <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false; stk = false"></textarea>
+        <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @input="typed" @paste="onPaste" @focus="plus = false; stk = false"></textarea>
         <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false; stk = false">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20 11.500-7.800 7.800a5 5 0 0 1-7.100-7.100l8.300-8.300a3.400 3.400 0 0 1 4.800 4.800l-8.200 8.200a1.700 1.700 0 0 1-2.400-2.400l7.500-7.500" /></svg>
         </button>

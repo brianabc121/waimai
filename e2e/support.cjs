@@ -89,6 +89,15 @@ await crow.locator(tid('as-row-unread')).waitFor({ state: 'detached' })
 await page.waitForSelector(tid('chat-read'))
 step('the platform sees both in its inbox; opening the customer\'s reads it, and the customer sees "read"')
 
+// "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
+await page.fill(tid('chat-input'), '还有')
+await admin.waitForSelector(tid('as-typing'), { timeout: 8000 })
+await admin.waitForSelector(tid('as-row-typing'))
+await page.fill(tid('chat-input'), '')
+await admin.type(tid('chat-input'), '您好')
+await page.waitForSelector(tid('chat-typing'), { timeout: 8000 })
+step('the platform sees the customer typing, and the customer sees the platform typing')
+
 const answer = '您好，退款已经重新提交，1 到 3 个工作日到账。'
 await admin.fill(tid('chat-input'), answer)
 await admin.press(tid('chat-input'), 'Enter')

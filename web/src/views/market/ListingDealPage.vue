@@ -4,6 +4,7 @@
 // below them a picture or the card to meet. Hints of new messages come over
 // the customer's stream; the page reads itself again.
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { useLive } from '../../live'
 import { RATINGS, REVIEW_REPORT_REASONS, dealSide, listingDeal, marketError, meetSpots, phaseName, priceText, proposeMeet, replyMeet, reportReview, reviewDeal,
@@ -12,10 +13,13 @@ import { personPath, postPhoto } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { clientId } from '../../riderChat'
 import DealChat from '../jobs/DealChat.vue'
+import { aboutPath, showAbout } from '../../im/pane'
+import { cached, keep } from '../../im/local'
 import MePage from '../me/MePage.vue'
 import SoldSheet from './SoldSheet.vue'
 
 const props = defineProps<{ id: string }>()
+const router = useRouter()
 const id = Number(props.id)
 const at = dealSide(id)
 const v = ref<ListingDealView | null>(null)
@@ -25,10 +29,15 @@ const meet = ref({ at: '', place: '', spot: 0 })
 const spots = ref<MeetSpot[]>([])
 
 async function load() {
-  try { v.value = await listingDeal(id); error.value = '' } catch (e) { error.value = marketError(e) }
+  try { v.value = await listingDeal(id); error.value = ''; void keep('ldeal:' + id, JSON.parse(JSON.stringify(v.value))) } catch (e) { error.value = marketError(e) }
 }
 const ready = ref(false)
-onMounted(async () => { await load(); ready.value = true })
+// as this device kept it, at once; then the server's (docs/IM_UX_DESIGN.md §8)
+onMounted(async () => {
+  const kept = await cached<ListingDealView>('ldeal:' + id)
+  if (kept && !v.value) v.value = kept
+  await load(); ready.value = true
+})
 useLive(() => ready.value ? '/customer/events' : null, load)
 
 const writable = computed(() => !!v.value && v.value.open && !v.value.blocked && !v.value.blocked_me)
@@ -92,6 +101,8 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
 
 <template>
   <MePage :title="v ? v.other.name : t('xz.deal')" back="/messages">
+    <template #right><a class="btn link small ab-open" :href="aboutPath('deal', Number(id))" :aria-label="t('ix.ab_title')" :title="t('ix.ab_title')" data-testid="chat-who" @click.prevent="showAbout(router, 'deal', Number(id))">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg></a></template>
     <div v-if="error" class="banner bad" data-testid="ldeal-error">{{ error }}</div>
     <div v-if="!v" class="muted">{{ error ? '' : t('loading') }}</div>
     <template v-else>
@@ -109,7 +120,7 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
         <span class="side small muted">{{ v.side === 'seller' ? t('xz.you_seller') : '' }}</span>
       </div>
       <div class="card chat">
-        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" @changed="load" @meet="answerMeet" />
+        <DealChat :deal="v" side="customer" :at="at" :draft-key="`deal:${id}`" :typing-key="`deal:${id}`" @changed="load" @meet="answerMeet" />
         <div v-if="writable" class="tools">
           <label class="tool" data-testid="ldeal-photo"><input type="file" accept="image/*" hidden data-testid="ldeal-photo-input" :disabled="busy" @change="addPhoto" />🖼 <span>{{ t('xz.photo') }}</span></label>
           <button type="button" class="tool" :disabled="busy" data-testid="ldeal-meet" @click="openMeet">📅 <span>{{ t('xz.meet') }}</span></button>

@@ -19,6 +19,8 @@ import { monitor } from './monitor'
 import '../../brands'
 import { latest } from '../../retry'
 import './cardAdmin'
+import { useLive } from '../../live'
+import { typingAt, typingIn, typingOf, typingText } from '../../im/typing'
 
 extend({
   'as.search': ['搜索顾客、门店、商户、手机号、消息内容', 'Search customer, store, merchant, phone or message text'],
@@ -141,6 +143,10 @@ async function resolve() {
   await adminSupportResolve(d.party, !d.resolved_at).then(() => (party.value === d.party ? open(d.party) : Promise.resolve()).then(load), e => { error.value = e.message })
 }
 
+// "正在输入…" of customers and stores comes on the support desk's own stream
+// (docs/IM_UX_DESIGN.md §6.14); the list is read on its own below
+useLive(() => '/admin/support/events', () => {})
+const theyType = typingOf(() => party.value ? `support:${party.value}` : null)
 let stop = () => {}, timer = 0
 onMounted(async () => {
   void fromUsage()
@@ -182,7 +188,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
         <span class="asp-ava" :class="r.kind">{{ name(r).slice(0, 1) }}</span>
         <span class="grow">
           <span class="row between"><b>{{ name(r) }}<template v-if="r.kind === 'customer' && r.phone_tail"> · {{ r.phone_tail }}</template></b><span class="small muted">{{ day(r.last_at) }}</span></span>
-          <span class="row between"><span class="last">{{ last(r) }}</span><i v-if="r.unread" class="num" data-testid="as-row-unread">{{ r.unread > 99 ? '99+' : r.unread }}</i></span>
+          <span class="row between"><span v-if="typingIn(`support:${r.party}`)" class="last ix-typing" data-testid="as-row-typing">{{ typingText(typingIn(`support:${r.party}`), true) }}</span><span v-else class="last">{{ last(r) }}</span><i v-if="r.unread" class="num" data-testid="as-row-unread">{{ r.unread > 99 ? '99+' : r.unread }}</i></span>
           <span class="row" style="gap:6px">
             <span class="tag" :class="r.kind === 'store' ? 'info' : ''">{{ t(r.kind === 'store' ? 'as.store' : 'as.customer') }}</span>
             <span v-if="r.brand_name" class="asp-brand" data-testid="as-row-brand" :style="{ background: r.brand_color || '#a02c20' }">{{ r.brand_name }}</span>
@@ -206,6 +212,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
           <span class="tag" :class="detail.kind === 'store' ? 'info' : ''">{{ t(detail.kind === 'store' ? 'as.store' : 'as.customer') }}</span>
           <span v-if="detail.brand_name" class="asp-brand" data-testid="as-brand" :style="{ background: detail.brand_color || '#a02c20' }">{{ detail.brand_name }}</span>
           <span v-if="detail.resolved_at" class="tag ok">{{ t('as.resolved') }}</span>
+          <span v-if="theyType" class="small ix-typing" data-testid="as-typing">{{ typingText(theyType, true) }}</span>
           <button class="btn small asp-resolve" data-testid="as-resolve" :disabled="!detail.id" @click="resolve">{{ t(detail.resolved_at ? 'as.reopen' : 'as.resolve') }}</button>
         </header>
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"
@@ -213,6 +220,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
         <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at"
           :blocked="blocked" desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
           :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
+          :typing-key="`support:${detail.party}`" :typing="typingAt(`/admin/support/${detail.party}`)"
           @seen="seen" @activity="activity" @drafting="v => drafting = v" @vue:mounted="paneReady" />
       </template>
     </section>

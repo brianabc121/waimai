@@ -122,6 +122,7 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 		}
 		return a.assistHandOn(ctx, w, latest, handDown, nil)
 	}
+	a.botTyping(ctx, c)
 	turn, err := a.assistThink(ctx, w, a.assistBusy(ctx, c.BranchID, w.cfg))
 	if turn != nil && turn.Tier != "" && (turn.Tier != c.Tier || turn.TierWhy != c.TierWhy) {
 		c.Tier, c.TierWhy = turn.Tier, cutText(turn.TierWhy, 80)

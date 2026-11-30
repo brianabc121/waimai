@@ -85,11 +85,12 @@ export function useChatScroll(box: Ref<HTMLElement | null>, opts: ScrollOpts = {
       } else toBottom()
     })
   }
-  // reveal scrolls a message into the middle and lets it flash
-  function reveal(sel: string): boolean {
+  // reveal scrolls a message into the middle, and lets it flash (a message found)
+  function reveal(sel: string, flash = false): boolean {
     const at = box.value?.querySelector<HTMLElement>(sel)
     if (!at) return false
     at.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (flash) { at.classList.add('ix-flash'); window.setTimeout(() => at.classList.remove('ix-flash'), 2600) }
     return true
   }
 

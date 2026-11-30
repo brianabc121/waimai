@@ -29,12 +29,15 @@ import './chatpane.css'
 import '../im/im.css'
 import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
-import { draftOf, setDraft, touched } from '../../im/local'
+import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
+import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import MsgMeta, { type Tick } from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
 import ImageGrid from '../im/ImageGrid.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
+import ConvFindBar from '../im/ConvFindBar.vue'
+import { aboutPath, showAbout } from '../../im/pane'
 
 const props = defineProps<{ order: string; side: 'customer' | 'rider' }>()
 const route = useRoute(), router = useRouter()
@@ -65,9 +68,14 @@ function add(more: RiderMsg[]) {
     if (i >= 0) pending.splice(i, 1)
   }
   if (!grew) return
+  if (theirs && info.value) heard(`rider:${info.value.order_id}`)
   list.value.sort((a, b) => a.id - b.id)
   if (opened) scroll.arrived(!theirs, theirs)
 }
+// "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
+const theyType = typingOf(() => info.value ? `rider:${info.value.order_id}` : null)
+const ping = pinger(() => typingAt(base.value)())
+function typed() { if (info.value?.can_send) ping(draft.value) }
 const lastId = () => list.value.length ? list.value[list.value.length - 1].id : 0
 
 async function load() {
@@ -83,11 +91,22 @@ async function load() {
     newId.value = at >= 0 ? list.value[at].id : 0; newCount.value = v.unread
     scroll.openAt(newId.value ? '[data-new]' : undefined)
     if (props.side === 'customer' && !draft.value) draft.value = draftOf(`rider:${v.order_id}`)
+    if (typeof route.query.find === 'string' && route.query.find) { const f = route.query.find; void nextTick(() => locate(f)) }
   }
   // translations are made after the message arrived
   for (const [id, tr] of Object.entries(v.translations ?? {})) { const m = list.value.find(x => x.id === +id); if (m) m.tr = tr }
   ready.value = true
+  if (props.side === 'customer') void keep(cacheKey(), JSON.parse(JSON.stringify({ ...v, messages: list.value.slice(-CACHE_MSGS) })))
   if (v.unread > 0 && document.visibilityState === 'visible') void riderChatRead(base.value).catch(() => null).then(touched)
+}
+// the conversation as this device kept it shows at once, and the server's
+// news are added to it (docs/IM_UX_DESIGN.md §8)
+const cacheKey = () => 'rchat:' + props.order
+async function fromCache() {
+  const kept = await cached<RiderChat>(cacheKey())
+  if (!kept || info.value) return
+  info.value = kept; list.value = kept.messages
+  scroll.openAt()
 }
 // Hints come over the stream of whoever is signed in; useLive also asks again
 // every now and then, so a lost hint only delays a message.
@@ -103,6 +122,7 @@ onMounted(async () => {
     signedIn.value = true
     try { localStorage.setItem('rc.customer', '1') } catch { /* private mode */ } // the call layer looks for calls on every page from now on
     live?.reconnect()
+    await fromCache()
     await load().catch(e => { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message })
   }
   document.title = t(props.side === 'customer' ? 'rc.title' : 'rc.contact_customer')
@@ -119,6 +139,7 @@ onBeforeUnmount(() => {
 const draft = ref('')
 async function deliver(p: Pending) {
   p.state = 'sending'; p.error = ''
+  ping.reset()
   try { add([await p.again()]); touched() } catch (e) {
     p.state = 'failed'; p.error = riderChatError(e)
     void load().catch(() => null) // why it failed may show: closed, or another rider
@@ -276,7 +297,11 @@ function view(id: number) { picAt.value = pics.value.findIndex(p => p.key === St
 function locate(key: string) {
   picAt.value = -1
   if (scroll.reveal(`[data-mid="${key}"]`)) { lit.value = Number(key); window.setTimeout(() => { if (lit.value === Number(key)) lit.value = 0 }, 2500) }
+  else notice.value = t('ix.find_gone')
 }
+// searching this conversation (§6.17), the customer's side
+const searching = ref(route.query.search === '1')
+watch(() => route.query.find, f => { if (typeof f === 'string' && f && opened) locate(f) })
 const lit = ref(0)
 // the words not sent stay on this device (§6.5)
 let draftTimer = 0
@@ -296,18 +321,22 @@ function goBack() {
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="rc-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <span v-if="info" class="ch-who">
+      <component :is="side === 'customer' ? 'a' : 'span'" v-if="info" class="ch-who" :href="side === 'customer' ? aboutPath('rider', info.order_id) : undefined"
+        data-testid="chat-who" @click="(e: MouseEvent) => { if (side === 'customer' && info) { e.preventDefault(); showAbout(router, 'rider', info.order_id) } }">
         <span class="ch-ava" :class="{ rider: side === 'customer' }" aria-hidden="true">
           <svg v-if="side === 'customer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M8.5 17h5l3-6h-4l-2-3H8M16.5 11l2 6" /></svg>
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
         <span class="ch-ttl"><b data-testid="rc-peer">{{ peerName }}</b>
-          <small>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
-      </span>
+          <small v-if="theyType" class="ix-typing" data-testid="rc-typing">{{ typingText(theyType) }}</small>
+          <small v-else>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
+      </component>
       <b v-else class="ch-who">{{ t(side === 'customer' ? 'rc.title' : 'rc.contact_customer') }}</b>
       <span class="right row"><button v-if="info?.calls && info.can_send" class="ch-call" :aria-label="t('rc.call')" :title="t('rc.call')" data-testid="rc-call" @click="call">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /><path d="M15 4.500a5 5 0 0 1 4.500 4.500M15 1.500a8 8 0 0 1 7.500 7.500" /></svg></button>
         <a v-else-if="info?.peer.phone" class="ch-call" :href="`tel:${info.peer.phone}`" :aria-label="t('rc.call_phone')" :title="t('rc.call_phone')" data-testid="rc-phone">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a>
+        <button v-if="info && side === 'customer'" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg></button>
         <button v-if="info" class="ch-call" :aria-label="t('ch.more')" :title="t('ch.more')" data-testid="rc-more" @click="menu = !menu">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button></span>
       <div v-if="menu && info" class="ch-menu" data-testid="rc-menu">
@@ -318,6 +347,7 @@ function goBack() {
       </div>
     </header>
     <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
+    <ConvFindBar v-if="searching && info && side === 'customer'" kind="rider" :id="info.order_id" @go="locate" @close="searching = false" />
     <div v-if="error || failed" class="banner bad" style="margin:12px" data-testid="rc-error">{{ error || failed }}</div>
     <div v-if="notice" class="banner" style="margin:12px" data-testid="rc-notice" @click="notice = ''">{{ notice }}</div>
     <div v-if="info" class="cpane">
@@ -402,7 +432,7 @@ function goBack() {
             <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="rc-stickers" @click="stk = !stk">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
             </button>
-            <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key" @focus="stk = false"></textarea>
+            <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key" @input="typed" @focus="stk = false"></textarea>
             <button type="button" class="cp-tool" :title="t('lc.tool')" :aria-label="t('lc.tool')" data-testid="rc-loc" @click="placing = true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4-5-7-8.200-7-11.500a7 7 0 0 1 14 0C19 12.800 16 16 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg>
             </button>

@@ -95,3 +95,18 @@ export function piecesBy(text: string, ours: (href: string) => boolean): Piece[]
   if (last < text.length) out.push({ text: text.slice(last) })
   return out
 }
+
+// A search result's line (§6.17): the words around the first match, cut to
+// about room characters on each side, and the match itself to mark.
+export interface Snip { pre: string; hit: string; post: string }
+export function snippetBy(text: string, q: string, room = 16): Snip {
+  const s = text.replace(/\s+/g, ' ').trim(), n = q.trim()
+  const at = n ? s.toLowerCase().indexOf(n.toLowerCase()) : -1
+  if (at < 0) { const c = [...s]; return { pre: c.length > room * 3 ? c.slice(0, room * 3).join('') + '…' : s, hit: '', post: '' } }
+  const before = [...s.slice(0, at)], after = [...s.slice(at + n.length)]
+  return {
+    pre: before.length > room ? '…' + before.slice(-room).join('') : before.join(''),
+    hit: s.slice(at, at + n.length),
+    post: after.length > room * 2 ? after.slice(0, room * 2).join('') + '…' : after.join(''),
+  }
+}

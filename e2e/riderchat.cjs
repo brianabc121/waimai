@@ -91,9 +91,16 @@ await rider.locator(`${tid('rc-msg')}[data-mine=false]:has-text("${hello}")`).wa
 expect((await rider.locator(tid('rc-peer')).innerText()).includes('王小明'), 'the rider sees who the customer is')
 // the customer sees that it was read, without reloading
 await cust.locator(tid('rc-read')).waitFor()
+// "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
+await rider.fill(tid('rc-input'), '马上')
+await cust.locator(tid('rc-typing')).waitFor({ timeout: 8000 })
+await cust.fill(tid('rc-input'), '好')
+await rider.locator(tid('rc-typing')).waitFor({ timeout: 8000 })
+await rider.fill(tid('rc-input'), '')
+await cust.fill(tid('rc-input'), '')
 await rider.click(`${tid('rc-quick')} button[data-code=downstairs]`)
 await cust.locator(`${tid('rc-msg')}[data-mine=false]:has-text("我在楼下")`).waitFor()
-step('the rider read it (the customer sees "read") and answered with a ready-made sentence')
+step('the rider read it (the customer sees "read"), both saw the other typing, and the rider answered with a ready-made sentence')
 
 // a picture
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')

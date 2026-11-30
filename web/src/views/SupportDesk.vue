@@ -13,6 +13,7 @@ import MemberTag from './chat/MemberTag.vue'
 import AssistBar from './chat/AssistBar.vue'
 import BrandSeg from './brands/BrandSeg.vue'
 import OfficialBadge from './im/OfficialBadge.vue'
+import { typingAt, typingOf, typingText } from '../im/typing'
 
 const router = useRouter(), route = useRoute()
 const bid = session.branchId!
@@ -45,6 +46,8 @@ watch(pane, p => {
   p.put(say.slice(0, 200))
   void router.replace({ query: { ...route.query, say: undefined } })
 })
+// the platform writes, or its assistant thinks (docs/IM_UX_DESIGN.md §6.14)
+const theyType = typingOf(() => 'support:0')
 function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', query: { order: o.id } }) }
 </script>
 
@@ -58,7 +61,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
   <div class="spd" data-testid="store-support">
     <header class="spd-head">
       <span class="spd-ava">{{ t('sp.ava') }}</span>
-      <span class="grow"><b>{{ t('sp.title') }} <OfficialBadge /></b><span class="small muted">{{ t('ox.sp.shared') }}</span></span>
+      <span class="grow"><b>{{ t('sp.title') }} <OfficialBadge /></b><span v-if="theyType" class="small ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</span><span v-else class="small muted">{{ t('ox.sp.shared') }}</span></span>
       <MemberTag />
     </header>
     <div v-if="multiBrand()" class="spd-brands" data-testid="support-brand">
@@ -71,6 +74,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="`desk:${bid}`" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk
       :upload-path="`/merchant/branches/${bid}/support/images`" :orders="info.orders" :empty-text="t('sp.store_start')"
       :brand="brandPick || undefined" :brands="brandsHere()" :bot-owner="t('sp.title')"
+      typing-key="support:0" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/support`)"
       @seen="seen" @activity="load" @order="openOrder" />
   </div>
   <aside class="spd-side">
