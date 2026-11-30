@@ -2,11 +2,14 @@
 // A card message (docs/CARD_MESSAGE_DESIGN.md §5.2): products, an offer, a
 // coupon to claim, a top-up tier, a store, an order or a customer's coupon,
 // as they are now. One product is a big card; several are a row to swipe.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { money, t } from '../../i18n'
 import '../../cardSends'
 import { cardKey, couponWords, type CardMsg, type CardRef, type CardView } from '../../cards'
 import { clock } from '../../chat'
+import { locTitle } from '../../locations'
+import LocationCard from './LocationCard.vue'
+import LocationView from './LocationView.vue'
 
 const props = defineProps<{
   refs: CardRef[]
@@ -42,6 +45,9 @@ const go = (v: CardView) => { if (props.viewer === 'customer' && !dead(v) && !lo
 const stateWord = (v: CardView) => v.state === 'ok' ? '' : t('cm.state_' + v.state)
 const forWord = (v: CardView) => v.for ? t('cm.for_' + v.for) : ''
 const day = (s?: string) => s ? s.slice(5, 10) : ''
+// a customer's location (§9.1): everyone who sees it opens the map
+const opened = ref<CardView | null>(null)
+const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.customer_at'))
 </script>
 
 <template>
@@ -125,6 +131,10 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
           </span>
         </button>
 
+        <!-- a customer's location -->
+        <div v-else-if="v.k === 'loc'" class="cm-loc" data-testid="card-loc" :data-state="v.state">
+          <LocationCard :loc="v.state === 'ok' ? v.loc : null" :who="locWho" :when="v.created_at ? clock(v.created_at) : ''" @open="opened = v" />
+        </div>
         <!-- an order -->
         <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">
           <span class="body"><b>{{ t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
@@ -138,6 +148,8 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
     <!-- one of the store's offers (§8.3): the customer can say no more under it; the desk sees it counted -->
     <div v-if="info?.promo && !small" class="cm-promo-l" data-testid="card-promo-line">{{ t('mst.promo_line') }}<template v-if="viewer === 'customer'"> ·
       <button type="button" class="cm-nomore" data-testid="card-no-more" @click="emit('optout')">{{ t('mst.no_more') }}</button></template></div>
+    <LocationView v-if="opened?.loc" :loc="opened.loc" :title="locTitle(opened.loc, locWho)" :when="opened.created_at ? t('lc.at', { t: clock(opened.created_at) }) : ''"
+      :mode="viewer === 'customer' ? 'walking' : 'driving'" @close="opened = null" />
   </div>
 </template>
 
@@ -145,6 +157,7 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 /* The cards in the customer's colours: cream, gold and deep red. */
 .cmsg { width: 300px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .cmsg.me { margin-inline-start: auto; }
+.cmsg.loc { width: fit-content; }
 .cmsg.many, .cmsg.small { width: 100%; }
 .cm-row { display: flex; gap: 8px; }
 .many .cm-row { overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; scrollbar-width: thin; }

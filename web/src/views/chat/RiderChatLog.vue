@@ -6,12 +6,17 @@ import { clock } from '../../chat'
 import { t } from '../../i18n'
 import { riderLine, type RiderMsg } from '../../riderChat'
 import { deskCallLine } from '../../riderChatDesk'
+import { locTitle } from '../../locations'
+import LocationCard from './LocationCard.vue'
+import LocationView from './LocationView.vue'
 import './chatpane.css'
 
 const props = defineProps<{ messages: RiderMsg[]; customer: string; rider: string }>()
 const box = ref<HTMLElement | null>(null)
 const gone = ref(new Set<number>())
 const playing = ref(0)
+const viewing = ref<RiderMsg | null>(null)
+const whoAt = (m: RiderMsg) => t(m.sender === 'rider' ? 'lc.rider_at' : 'lc.customer_at')
 let audio: HTMLAudioElement | null = null
 
 function who(m: RiderMsg): string {
@@ -52,6 +57,7 @@ watch(() => props.messages.length, n => {
             <span>{{ m.sec }}″</span></button>
           <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" @error="gone.add(m.id)"></video>
           <span v-else-if="m.kind === 'call'" data-testid="rcd-call" :data-result="m.body">{{ deskCallLine(m) }}</span>
+          <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
           <template v-else>
             <span>{{ riderLine(m.kind, m.body) }}</span>
             <small v-if="m.tr" class="rc-tr" data-testid="rcd-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
@@ -59,6 +65,8 @@ watch(() => props.messages.length, n => {
         </div>
       </div>
     </template>
+    <LocationView v-if="viewing?.loc" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
+      mode="driving" @close="viewing = null" />
   </div>
 </template>
 

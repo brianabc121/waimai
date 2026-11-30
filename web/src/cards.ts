@@ -7,6 +7,8 @@ import { extend, money, t } from './i18n'
 import { offersPath, ownSite, ownSlug, storePath } from './site'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
+import './locations' // [位置] in the lists
+import type { ChatLoc } from './locations'
 export { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef }
 export const NOTE_MAX = 200
 
@@ -22,6 +24,7 @@ export interface CardView {
   public_no?: string; status?: string; created_at?: string; total?: number; token?: string
   slug?: string; store?: string; brand_color?: string
   where?: string // where a platform coupon works
+  loc?: ChatLoc // a customer's location; gone once cleared
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -73,6 +76,10 @@ export function cardLink(v: CardView): string {
   }
   return ''
 }
+
+// keepChatLocation keeps "my location" for a store's chat (§9.1); the card that follows names it.
+export const keepChatLocation = (slug: string, loc: ChatLoc) =>
+  post<{ id: number; card: CardRef }>('/customer/chat-locations', { slug, ...loc })
 
 // what a conversation list shows for a card message: "[商品] 椰香鸡饭"
 export function cardLine(kind: string, text: string): string {

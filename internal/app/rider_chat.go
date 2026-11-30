@@ -192,6 +192,9 @@ type RiderMessage struct {
 	SentAt    time.Time `json:"sent_at"`
 	// Tr is a typed text in the reader's language, when it was written in another.
 	Tr string `json:"tr,omitempty"`
+	// Loc is where a location message was sent from; nil once it was cleared
+	// (docs/CARD_MESSAGE_DESIGN.md §9).
+	Loc *ChatLocation `json:"loc,omitempty"`
 
 	lang string
 	tr   map[string]string
@@ -238,6 +241,9 @@ type RiderChatView struct {
 	Calls bool `json:"calls"`
 	// IBlocked: the viewer blocked the other side on this order.
 	IBlocked bool `json:"i_blocked"`
+	// Dest is the order's address, which both sides already know: the
+	// location page shows it beside a location (§9.4).
+	Dest *ChatLocation `json:"dest,omitempty"`
 }
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
@@ -312,6 +318,9 @@ func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
 	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr); err != nil {
 		return m, err
 	}
+	if m.Kind == "location" {
+		m.Loc, m.Body = riderLocation(m.Body), ""
+	}
 	if token != "" {
 		m.URL = riderMediaPath + token
 		if m.Kind == "video" {
@@ -329,6 +338,14 @@ func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after i
 		return nil, err
 	}
 	out := a.riderChatView(t, v)
+	var dlat, dlng *float64
+	var line string
+	if err := a.DB.QueryRow(ctx, `SELECT dest_lat, dest_lng, address_line FROM orders WHERE id=$1`, orderID).Scan(&dlat, &dlng, &line); err != nil {
+		return nil, err
+	}
+	if dlat != nil && dlng != nil {
+		out.Dest = &ChatLocation{Lat: *dlat, Lng: *dlng, Addr: line}
+	}
 	// a rider who was replaced reads what was written while the order was theirs
 	until := time.Now().Add(time.Hour)
 	if t.former && t.leftAt != nil {
@@ -363,10 +380,11 @@ func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after i
 type RiderChatInput struct {
 	Kind string `json:"kind"` // text, quick or image
 	Text string `json:"text"`
-	// Code names a ready-made sentence, Token an uploaded file.
-	Code     string `json:"code"`
-	Token    string `json:"token"`
-	ClientID string `json:"client_id"`
+	// Code names a ready-made sentence, Token an uploaded file, Loc a location.
+	Code     string        `json:"code"`
+	Token    string        `json:"token"`
+	Loc      *ChatLocation `json:"loc"`
+	ClientID string        `json:"client_id"`
 }
 
 // writable loads the conversation for someone who is about to write in it,
@@ -468,6 +486,11 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 				return err
 			}
 			token = in.Token
+		case "location":
+			// both sides send where they are (§9.1)
+			if body, err = riderLocationBody(ctx, tx, orderID, in.Loc); err != nil {
+				return err
+			}
 		default:
 			return ErrValidation("unknown kind of message")
 		}
@@ -492,8 +515,11 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 		out = m
 		// the lists show a text's beginning, or which ready-made sentence it was
 		last := body
-		if in.Kind == "text" {
+		switch in.Kind {
+		case "text":
 			last = preview("text", body)
+		case "location":
+			last = in.Loc.line()
 		}
 		// writing also means having read what came before
 		first := false

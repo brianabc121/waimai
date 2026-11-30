@@ -42,7 +42,7 @@ const (
 // cardKinds are the cards this system knows.
 var cardKinds = map[string]bool{
 	"item": true, "promo": true, "coupon": true, "tier": true, "store": true, "order": true, "mycoupon": true,
-	"pcoupon": true,
+	"pcoupon": true, "loc": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -50,7 +50,7 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc"},
 	"store":    {"item", "promo", "coupon", "tier", "store", "order"},
 	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon"},
 }
@@ -198,6 +198,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 			where += ` AND ((c.issuer='store' AND c.branch_id=$3) OR (c.issuer='platform' AND ` + platformCouponAt("c", "$3") + `))`
 		}
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_coupons c WHERE `+where+`)`, args...).Scan(&ok)
+	case "loc":
+		ok, err = locationSendable(ctx, q, s, r.ID)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -280,6 +282,8 @@ type CardView struct {
 	Deliver bool    `json:"delivery,omitempty"`
 	// Where a platform coupon works: its country and province, or the stores it names
 	Where string `json:"where,omitempty"`
+	// a customer's location (§9): gone once cleared, CreatedAt says when it was sent
+	Loc *ChatLocation `json:"loc,omitempty"`
 	// an order
 	PublicNo  string     `json:"public_no,omitempty"`
 	Status    string     `json:"status,omitempty"`
@@ -332,7 +336,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		fn func(context.Context, CardViewer, []*CardView, string) error
 	}{
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
-		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons},
+		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

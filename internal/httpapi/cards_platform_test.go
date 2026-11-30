@@ -64,3 +64,21 @@ func TestPlatformCardRoutes(t *testing.T) {
 	}
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/card-picks?tab=store", nil)
 }
+
+// "my location" for a store's chat (docs/CARD_MESSAGE_DESIGN.md §9.1): kept
+// first, then the card that names it is sent.
+func TestChatLocationRoute(t *testing.T) {
+	f := newFixture(t)
+	cust := verifiedCustomer(t)
+	out := cust.want(200, "", "POST", "/customer/chat-locations", map[string]any{"slug": f.slug, "lat": 14.556, "lng": 121.023, "acc": 20, "name": "Greenbelt 5"})
+	c := out["card"].(map[string]any)
+	if c["k"] != "loc" || c["id"] != out["id"] || out["id"].(float64) <= 0 {
+		t.Fatalf("the card to send: %v", out)
+	}
+	look := list(cust.want(200, "", "POST", "/customer/chat-cards", map[string]any{"cards": []any{c}}), "cards")
+	if v := look[0].(map[string]any); v["state"] != "ok" || v["loc"].(map[string]any)["name"] != "Greenbelt 5" {
+		t.Fatalf("the customer's card: %v", v)
+	}
+	cust.want(422, "VALIDATION", "POST", "/customer/chat-locations", map[string]any{"slug": f.slug, "lat": 0, "lng": 0})
+	newClient(t).want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/chat-locations", map[string]any{"slug": f.slug, "lat": 14.556, "lng": 121.023})
+}
