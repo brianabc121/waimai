@@ -34,6 +34,7 @@ func TestChatTranslate(t *testing.T) {
 	set := func(v string) {
 		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
 	}
+	keepIntegrations(t)
 	set("own")
 	tr := &tagTranslator{}
 	was := a.Translator
