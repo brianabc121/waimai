@@ -9,19 +9,20 @@ import { ApiError, get, put } from '../../api'
 import { t } from '../../i18n'
 import { fmtDateTime } from './util'
 
-interface Rules { city_stores: number; jobs_city: number; ai_search: boolean; ai_training: boolean; noindex: boolean
-  google_verify: string; bing_verify: string; indexnow_on: boolean; indexnow_key: string; google_jobs_on: boolean }
+interface Rules { city_stores: number; jobs_city: number; market_city: number; ai_search: boolean; ai_training: boolean; noindex: boolean
+  google_verify: string; bing_verify: string; indexnow_on: boolean; indexnow_key: string; google_jobs_on: boolean
+  index_market: boolean; index_plaza: boolean; index_people: boolean }
 interface Notify { kind: string; last_at: string | null; last_count: number; last_error: string }
 interface Log { kind: string; url: string; action: string; status: number; error: string; at: string }
-interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; listed: boolean; jobs_listed: boolean }
+interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; market: number; listed: boolean; jobs_listed: boolean; market_listed: boolean }
 interface Status { rules: Rules; noindex_env: boolean; noindex: boolean; indexing_key: boolean; sitemaps: Record<string, number>
   notify: Notify[]; log: Log[]; cities: City[]; key_url: string; origin: string; bots: Record<string, string[]> }
 interface Inspect { url: string; public: boolean; private: boolean; status?: number; location?: string; canonical?: string; robots?: string
   lang?: string; title?: string; description?: string; alternates?: { lang: string; url: string }[]; jsonld?: string; head?: string; body?: string }
 
 const view = ref<Status | null>(null)
-const form = reactive<Rules>({ city_stores: 3, jobs_city: 3, ai_search: true, ai_training: true, noindex: false, google_verify: '', bing_verify: '',
-  indexnow_on: true, indexnow_key: '', google_jobs_on: true })
+const form = reactive<Rules>({ city_stores: 3, jobs_city: 3, market_city: 5, ai_search: true, ai_training: true, noindex: false, google_verify: '', bing_verify: '',
+  indexnow_on: true, indexnow_key: '', google_jobs_on: true, index_market: true, index_plaza: true, index_people: true })
 const error = ref(''), saved = ref(false), busy = ref(false)
 const address = ref(''), seen = ref<Inspect | null>(null), looking = ref(false), lookErr = ref('')
 
@@ -37,7 +38,7 @@ onMounted(load)
 async function save() {
   busy.value = true; error.value = ''; saved.value = false
   try {
-    await put('/admin/seo', { ...form, city_stores: Number(form.city_stores), jobs_city: Number(form.jobs_city) })
+    await put('/admin/seo', { ...form, city_stores: Number(form.city_stores), jobs_city: Number(form.jobs_city), market_city: Number(form.market_city) })
     saved.value = true
     await load()
   } catch (e) { error.value = (e as ApiError).message }
@@ -83,7 +84,13 @@ const kindName = (k: string) => t('ad.seo.k_' + k)
           <div class="grid2">
             <label class="f"><b>{{ t('ad.seo.city_stores') }}</b><input v-model.number="form.city_stores" type="number" min="1" max="100" data-testid="seo-city-stores" /></label>
             <label class="f"><b>{{ t('ad.seo.jobs_city') }}</b><input v-model.number="form.jobs_city" type="number" min="1" max="100" /></label>
+            <label class="f"><b>{{ t('ad.seo.market_city') }}</b><input v-model.number="form.market_city" type="number" min="1" max="100" data-testid="seo-market-city" /></label>
           </div>
+          <div class="f"><b>{{ t('ad.seo.ugc') }}</b>
+            <label class="check"><input v-model="form.index_market" type="checkbox" data-testid="seo-index-market" />{{ t('ad.seo.index_market') }}</label>
+            <label class="check"><input v-model="form.index_plaza" type="checkbox" data-testid="seo-index-plaza" />{{ t('ad.seo.index_plaza') }}</label>
+            <label class="check"><input v-model="form.index_people" type="checkbox" :disabled="!form.index_plaza" data-testid="seo-index-people" />{{ t('ad.seo.index_people') }}</label>
+            <small>{{ t('ad.seo.ugc_hint') }}</small></div>
           <div class="f"><b>{{ t('ad.seo.ai') }}</b>
             <label class="check"><input v-model="form.ai_search" type="checkbox" data-testid="seo-ai-search" />{{ t('ad.seo.ai_search') }}</label>
             <small class="mono">{{ view.bots.search?.join(', ') }}</small>
@@ -97,7 +104,7 @@ const kindName = (k: string) => t('ad.seo.k_' + k)
       <div>
         <div class="card">
           <div class="head"><h2>{{ t('ad.seo.state') }}</h2></div>
-          <div v-for="k in ['mall', 'stores', 'jobs']" :key="k" class="stat"><span>sitemap-{{ k }}.xml</span><b>{{ view.sitemaps[k] ?? 0 }}</b></div>
+          <div v-for="k in ['mall', 'stores', 'jobs', 'market', 'plaza']" :key="k" class="stat" :data-sitemap="k"><span>sitemap-{{ k }}.xml</span><b>{{ view.sitemaps[k] ?? 0 }}</b></div>
           <div v-for="n in view.notify" :key="n.kind" class="stat" :data-kind="n.kind">
             <span>{{ kindName(n.kind) }} · {{ n.last_at ? fmtDateTime(n.last_at) : t('ad.seo.never') }}</span><b>{{ n.last_count }}</b>
             <small v-if="n.last_error" class="bad">{{ n.last_error }}</small></div>
@@ -109,11 +116,12 @@ const kindName = (k: string) => t('ad.seo.k_' + k)
         </div>
         <div class="card">
           <div class="head"><h2>{{ t('ad.seo.cities') }}</h2><router-link to="/admin/community/plazas" class="small">{{ t('ad.seo.cities_edit') }} ›</router-link></div>
-          <table class="tbl" data-testid="seo-cities"><thead><tr><th>{{ t('ad.seo.city') }}</th><th class="right">{{ t('ad.seo.stores') }}</th><th class="right">{{ t('ad.seo.jobs') }}</th></tr></thead>
+          <table class="tbl" data-testid="seo-cities"><thead><tr><th>{{ t('ad.seo.city') }}</th><th class="right">{{ t('ad.seo.stores') }}</th><th class="right">{{ t('ad.seo.jobs') }}</th><th class="right">{{ t('ad.seo.market') }}</th></tr></thead>
             <tbody><tr v-for="c in view.cities" :key="c.id">
               <td><a :href="`${view.origin}/mall/${c.country.toLowerCase()}/${c.slug}`" target="_blank" rel="noopener">{{ c.name }}</a> <span class="muted small">{{ c.country }} · {{ c.slug }}</span></td>
               <td class="right"><span :class="c.listed ? 'ok' : 'muted'">{{ c.stores }} {{ c.listed ? '✓' : '' }}</span></td>
-              <td class="right"><span :class="c.jobs_listed ? 'ok' : 'muted'">{{ c.jobs }} {{ c.jobs_listed ? '✓' : '' }}</span></td></tr></tbody></table>
+              <td class="right"><span :class="c.jobs_listed ? 'ok' : 'muted'">{{ c.jobs }} {{ c.jobs_listed ? '✓' : '' }}</span></td>
+              <td class="right"><span :class="c.market_listed ? 'ok' : 'muted'">{{ c.market }} {{ c.market_listed ? '✓' : '' }}</span></td></tr></tbody></table>
           <small class="muted">{{ t('ad.seo.cities_hint') }}</small>
         </div>
       </div>

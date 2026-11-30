@@ -7584,5 +7584,7 @@
  "ix.photos": "Fotos",
  "ix.camera": "Cámara",
  "ix.pick": "Elige un chat para empezar",
- "ix.pick_hint": "Tus chats con tiendas, repartidores, soporte y grupos están a la izquierda."
+ "ix.pick_hint": "Tus chats con tiendas, repartidores, soporte y grupos están a la izquierda.",
+ "pz.search_ok": "Permitir que los buscadores (como Google) muestren lo que publico",
+ "pz.search_ok_sub": "Incluye tus publicaciones en la plaza, tus artículos de segunda mano y tu página. Al desactivarlo ya no se entregan a los buscadores; lo que ya tienen desaparece cuando vuelven a revisar, normalmente en días o semanas"
 }

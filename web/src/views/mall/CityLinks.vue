@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // "按城市看" (docs/SEO_DESIGN.md §8.2, §8.4): the cities that have their
-// page, as links, at the foot of the mall and of the jobs channel. Nothing
-// shows until there is a city.
+// page, as links, at the foot of the mall, the jobs channel and second-hand
+// (§8.6). Nothing shows until there is a city.
 import { onMounted, ref, watch } from 'vue'
 import { listedCities, type CityCountry } from '../../cities'
 import { locale } from '../../i18n'
 
-const props = defineProps<{ kind: 'mall' | 'jobs' }>()
+const props = defineProps<{ kind: 'mall' | 'jobs' | 'market' | 'plaza' }>()
 const label = ref(''), countries = ref<CityCountry[]>([])
 const load = () => listedCities(props.kind).then(r => { label.value = r.label; countries.value = r.countries }, () => {})
 onMounted(load)

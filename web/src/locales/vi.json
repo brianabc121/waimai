@@ -7584,5 +7584,7 @@
  "ix.photos": "Ảnh",
  "ix.camera": "Chụp ảnh",
  "ix.pick": "Chọn một cuộc trò chuyện để bắt đầu",
- "ix.pick_hint": "Tin nhắn với cửa hàng, tài xế, hỗ trợ và nhóm fan đều ở bên trái."
+ "ix.pick_hint": "Tin nhắn với cửa hàng, tài xế, hỗ trợ và nhóm fan đều ở bên trái.",
+ "pz.search_ok": "Cho phép công cụ tìm kiếm (như Google) hiển thị nội dung tôi đăng",
+ "pz.search_ok_sub": "Gồm bài trên quảng trường, đồ cũ và trang cá nhân. Khi tắt sẽ không đưa cho công cụ tìm kiếm nữa; nội dung đã được thu thập sẽ biến mất khi họ quét lại, thường vài ngày đến vài tuần"
 }

@@ -46,6 +46,7 @@ type seoCity struct {
 	Open    string // auto, on, off
 	Stores  int    // the stores its page lists
 	Jobs    int    // the jobs open there
+	Market  int    // the things for sale there (docs/SEO_DESIGN.md §8.6)
 	// Changed is when a page of its stores last changed (lastmod).
 	Changed *time.Time
 }
@@ -69,6 +70,11 @@ func (c *seoCity) listed(r SEORules) bool {
 // jobsListed says they are given its jobs page (§8.9).
 func (c *seoCity) jobsListed(r SEORules) bool { return c.listed(r) && c.Jobs >= r.JobsCity }
 
+// marketListed says they are given its second-hand page (§8.6).
+func (c *seoCity) marketListed(r SEORules) bool {
+	return r.IndexMarket && c.listed(r) && c.Market >= r.MarketCity
+}
+
 // seoCities are the cities of a country ("" for all), the busiest first.
 func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error) {
 	if err := a.syncPlazas(ctx); err != nil {
@@ -78,7 +84,12 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT p.id, p.country_code, p.slug, p.name, p.names, p.open, coalesce(s.n, 0), coalesce(j.n, 0), s.changed
+	marketOff, err := a.marketOffCountries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT p.id, p.country_code, p.slug, p.name, p.names, p.open, coalesce(s.n, 0), coalesce(j.n, 0),
+			coalesce(mk.n, 0), s.changed
 		FROM plazas p
 		LEFT JOIN (SELECT pc.plaza_id, count(DISTINCT b.id) n, max(c.changed_at) changed
 			FROM `+cityStoreFrom+` JOIN `+plazaCityOf+`
@@ -86,8 +97,10 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 			WHERE `+cityStoreSQL+` GROUP BY pc.plaza_id) s ON s.plaza_id = p.id
 		LEFT JOIN (SELECT pc.plaza_id, count(*) n`+jobFromSQL+`JOIN `+plazaCityOf+`
 			WHERE `+jobLiveSQL+` GROUP BY pc.plaza_id) j ON j.plaza_id = p.id
+		LEFT JOIN (SELECT l.plaza_id, count(*) n FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
+			WHERE `+listingSEOSQL+` AND l.country_code <> ALL($3) GROUP BY l.plaza_id) mk ON mk.plaza_id = p.id
 		WHERE $2 = '' OR p.country_code = $2
-		ORDER BY p.country_code, coalesce(s.n, 0) DESC, coalesce(j.n, 0) DESC, p.id`, off, strings.ToUpper(country))
+		ORDER BY p.country_code, coalesce(s.n, 0) DESC, coalesce(j.n, 0) DESC, p.id`, off, strings.ToUpper(country), marketOff)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +109,7 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 	for rows.Next() {
 		c := &seoCity{}
 		var names []byte
-		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Jobs, &c.Changed); err != nil {
+		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Jobs, &c.Market, &c.Changed); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(names, &c.Names)
@@ -223,6 +236,7 @@ type CityLink struct {
 	Name   string `json:"name"`
 	Stores int    `json:"stores"`
 	Jobs   int    `json:"jobs"`
+	Market int    `json:"market"`
 	Path   string `json:"path"`
 	Listed bool   `json:"listed"`
 }
@@ -258,9 +272,11 @@ type CityPage struct {
 	Cats   []CityCat   `json:"cats"`
 	Stores []MallStore `json:"stores"`
 	Jobs   []*JobCard  `json:"jobs"`
-	Total  int         `json:"total"`
-	Page   int         `json:"page"`
-	Pages  int         `json:"pages"`
+	// Listings are a city's things for sale (§8.6)
+	Listings []*ListingCard `json:"listings"`
+	Total    int            `json:"total"`
+	Page     int            `json:"page"`
+	Pages    int            `json:"pages"`
 	// Texts are the page's other words, in its language.
 	Texts map[string]string `json:"texts"`
 
@@ -278,12 +294,13 @@ func (a *App) newCityPage(ctx context.Context, kind, country, lang string) *City
 	}
 	t := func(k string, args ...string) string { return a.sysText(ctx, lang, k, args...) }
 	return &CityPage{Kind: kind, Country: strings.ToLower(country), CountryName: countryName(country, lang), lang: lang,
-		Cities: []CityLink{}, Cats: []CityCat{}, Stores: []MallStore{}, Jobs: []*JobCard{}, Page: 1, Pages: 1,
+		Cities: []CityLink{}, Cats: []CityCat{}, Stores: []MallStore{}, Jobs: []*JobCard{}, Listings: []*ListingCard{}, Page: 1, Pages: 1,
 		Texts: map[string]string{
 			"mall": t("sys.seo.ot.t.mall"), "jobs": t("sys.seo.jb.title"), "all": t("sys.seo.all"),
 			"region_note": t("sys.seo.ml.region_note"), "near_me": t("sys.seo.near_me"), "prev": t("sys.seo.prev"),
 			"next": t("sys.seo.next"), "cities": t("sys.seo.cities_in", "country", countryName(country, lang)),
 			"none": t("sys.seo.city_none"), "jobs_none": t("sys.seo.jobs_none"),
+			"market": t("sys.seo.xz.title"), "market_none": t("sys.seo.market_none"),
 		}}
 }
 
@@ -506,17 +523,20 @@ func (a *App) JobsCityPage(ctx context.Context, country, slug, cat string, page 
 // have stores (the mall) or open jobs (the jobs).
 func (c *CityPage) fillCities(all []*seoCity, r SEORules, lang string) {
 	for _, x := range all {
-		l := CityLink{Slug: x.Slug, Name: x.nameIn(lang), Stores: x.Stores, Jobs: x.Jobs, Path: cityPath(c.Kind, c.Country, x.Slug, "")}
-		if c.Kind == "mall" {
+		l := CityLink{Slug: x.Slug, Name: x.nameIn(lang), Stores: x.Stores, Jobs: x.Jobs, Market: x.Market, Path: cityPath(c.Kind, c.Country, x.Slug, "")}
+		switch c.Kind {
+		case "mall":
 			l.Listed = x.listed(r)
-		} else {
+		case "jobs":
 			l.Listed = x.jobsListed(r)
+		default:
+			l.Listed = x.marketListed(r)
 		}
 		if x.ID == c.city.ID {
 			c.City = &l
 			continue
 		}
-		if (c.Kind == "mall" && x.Stores > 0) || (c.Kind == "jobs" && x.Jobs > 0) {
+		if (c.Kind == "mall" && x.Stores > 0) || (c.Kind == "jobs" && x.Jobs > 0) || (c.Kind == "market" && x.Market > 0) {
 			c.Cities = append(c.Cities, l)
 		}
 	}
@@ -575,10 +595,13 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 	}
 	var c *CityPage
 	var err error
-	if kind == "mall" {
+	switch kind {
+	case "mall":
 		c, err = a.MallCityPage(ctx, m[1], m[2], m[3], pg, p.lang)
-	} else {
+	case "jobs":
 		c, err = a.JobsCityPage(ctx, m[1], m[2], m[3], pg, p.lang)
+	default:
+		c, err = a.MarketCityPage(ctx, m[1], m[2], m[3], pg, p.lang)
 	}
 	if err == ErrNotFound || err == errCityPage {
 		return gonePage(http.StatusNotFound), nil
@@ -613,9 +636,12 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 
 	// where the page is: 商城 › 菲律宾 › 马卡蒂 › 中餐
 	crumbs := []fsLink{{Text: c.Texts["mall"], Href: p.local("/")}}
-	if kind == "jobs" {
+	switch kind {
+	case "jobs":
 		crumbs = append(crumbs, fsLink{Text: c.Texts["jobs"], Href: p.local("/jobs")})
-	} else {
+	case "market":
+		crumbs = append(crumbs, fsLink{Text: c.Texts["market"], Href: p.local("/market")})
+	default:
 		crumbs = append(crumbs, fsLink{Text: c.CountryName, Href: p.local(cityPath("mall", c.Country, "", ""))})
 	}
 	if c.City != nil {
@@ -636,8 +662,11 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 	}
 	for _, x := range c.Cities {
 		n := x.Stores
-		if kind == "jobs" {
+		switch kind {
+		case "jobs":
 			n = x.Jobs
+		case "market":
+			n = x.Market
 		}
 		v.Cities = append(v.Cities, fsLink{Text: x.Name + " " + strconv.Itoa(n), Href: p.local(x.Path)})
 	}
@@ -677,6 +706,16 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 				add(x.Name, mall+x.Path)
 			}
 		}
+	} else if kind == "market" {
+		for _, l := range c.Listings {
+			href := p.local(fmt.Sprintf("/market/%d", l.ID))
+			item := fsPlaceItem{Name: l.Title, Href: href, Line: p.listingLine(l), Price: p.listingPrice(l)}
+			if l.Cover != nil {
+				item.Img = p.abs(l.Cover.URL)
+			}
+			v.Items = append(v.Items, item)
+			add(l.Title, mall+fmt.Sprintf("/market/%d", l.ID))
+		}
 	} else {
 		for _, j := range c.Jobs {
 			href := p.local(fmt.Sprintf("/jobs/%d", j.ID))
@@ -688,8 +727,11 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 	}
 	if len(v.Items) == 0 && c.City != nil {
 		v.None = c.Texts["none"]
-		if kind == "jobs" {
+		switch kind {
+		case "jobs":
 			v.None = c.Texts["jobs_none"]
+		case "market":
+			v.None = c.Texts["market_none"]
 		}
 	}
 	if c.Page > 1 {
@@ -850,8 +892,8 @@ func (a *App) CitiesList(ctx context.Context, kind, lang string) (*CityList, err
 	return &CityList{Label: a.sysText(ctx, lang, "sys.seo.by_city"), Countries: l}, nil
 }
 
-// ListedCities are the cities whose mall (kind "mall") or jobs page search
-// engines are given, by country.
+// ListedCities are the cities whose mall (kind "mall"), jobs, second-hand
+// (market) or plaza page search engines are given, by country.
 func (a *App) ListedCities(ctx context.Context, kind, lang string) ([]CityCountry, error) {
 	if !IsLang(lang) {
 		lang = "en"
@@ -864,21 +906,35 @@ func (a *App) ListedCities(ctx context.Context, kind, lang string) ([]CityCountr
 	if err != nil {
 		return nil, err
 	}
+	var shown map[int64]bool
+	if kind == "plaza" {
+		if shown, err = a.shownPlazas(ctx); err != nil {
+			return nil, err
+		}
+	}
 	out := []CityCountry{}
 	for _, c := range all {
-		if (kind == "jobs" && !c.jobsListed(rules)) || (kind != "jobs" && !c.listed(rules)) {
+		var ok bool
+		switch kind {
+		case "jobs":
+			ok = c.jobsListed(rules)
+		case "market":
+			ok = c.marketListed(rules)
+		case "plaza":
+			ok = rules.IndexPlaza && shown[c.ID]
+		default:
+			kind, ok = "mall", c.listed(rules)
+		}
+		if !ok {
 			continue
 		}
 		cc := strings.ToLower(c.Country)
 		if n := len(out); n == 0 || out[n-1].Code != cc {
 			out = append(out, CityCountry{Code: cc, Name: countryName(cc, lang), Cities: []CityLink{}})
 		}
-		k := "mall"
-		if kind == "jobs" {
-			k = "jobs"
-		}
 		x := &out[len(out)-1]
-		x.Cities = append(x.Cities, CityLink{Slug: c.Slug, Name: c.nameIn(lang), Stores: c.Stores, Jobs: c.Jobs, Path: cityPath(k, cc, c.Slug, ""), Listed: true})
+		x.Cities = append(x.Cities, CityLink{Slug: c.Slug, Name: c.nameIn(lang), Stores: c.Stores, Jobs: c.Jobs, Market: c.Market,
+			Path: cityPath(kind, cc, c.Slug, ""), Listed: true})
 	}
 	return out, nil
 }
