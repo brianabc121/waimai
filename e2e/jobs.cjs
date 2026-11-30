@@ -173,7 +173,7 @@ step('the applicant sees it was read, the message and the interview card, and sa
 await owner.reload()
 await owner.waitForSelector(tid('app-open'))
 await owner.click(tid('app-hire'))
-await owner.waitForSelector(tid('hire-sheet'))
+await owner.waitForSelector(`${tid('hire-sheet')}[data-ready]`)
 expect((await owner.inputValue(tid('hire-name'))) === name, 'the name from the card')
 await owner.fill(tid('hire-username'), username)
 await owner.fill(tid('hire-password'), 'demo12345')

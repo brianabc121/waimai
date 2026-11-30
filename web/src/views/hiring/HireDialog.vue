@@ -18,7 +18,7 @@ const stations = ref<Station[]>([])
 const mayStaff = computed(() => can('staff.manage'))
 const owner = computed(() => currentRole()?.role === 'owner')
 const f = reactive({ add: true, username: '', password: '', display_name: '', phone: '', role: 'staff', stations: [] as number[], packing: false, rider: false, category: '' })
-const busy = ref(false), error = ref(''), given = ref(false)
+const busy = ref(false), error = ref(''), given = ref(false), loaded = ref(false)
 
 onMounted(async () => {
   f.add = mayStaff.value
@@ -34,6 +34,7 @@ onMounted(async () => {
       if (p.kind === 'rider') f.rider = true
     }
   } catch (e) { error.value = hireError(e) }
+  loaded.value = true
 })
 const posts = computed<StaffPost[]>(() => [
   ...f.stations.map(id => ({ kind: 'station' as const, station_id: id })),
@@ -57,7 +58,7 @@ async function go() {
 
 <template>
   <div class="sheet-mask hire" @click.self="emit('close')">
-    <form class="sheet" data-testid="hire-sheet" @submit.prevent="go">
+    <form class="sheet" data-testid="hire-sheet" :data-ready="loaded ? 1 : undefined" @submit.prevent="go">
       <div class="sheet-head"><b>{{ t('hr.h.title', { name: app.card?.name ?? '' }) }}</b></div>
       <div class="sheet-body fm">
         <p class="small muted">{{ t('hr.h.hint') }}</p>
