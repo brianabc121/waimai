@@ -8,10 +8,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { get, patch, post, put } from '../../api'
 import { t } from '../../i18n'
 import { LANGS } from '../../langs'
-import { dateIn, dateOut, size, words, type AdminCat, type AdminPack, type AdminSticker } from './stickerAdmin'
+import { aiError, dateIn, dateOut, size, words, type AdminCat, type AdminPack, type AdminSticker, type StickerSuggestion } from './stickerAdmin'
 import { fmtDateTime } from './util'
 
-const props = defineProps<{ id: number; packs: AdminPack[]; cats: AdminCat[] }>()
+// ai: a model may be asked for a name, tags and categories (Q18)
+const props = defineProps<{ id: number; packs: AdminPack[]; cats: AdminCat[]; ai?: boolean }>()
 const emit = defineEmits<{ close: []; changed: [s: AdminSticker] }>()
 
 const s = ref<AdminSticker | null>(null), error = ref(''), busy = ref(false), saved = ref(false)
@@ -46,6 +47,21 @@ async function save() {
     const x = await patch<AdminSticker>(`/admin/stickers/${s.value.id}`, body)
     fill(x); saved.value = true; emit('changed', x)
   } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
+
+// a model's suggestion, put into the form: saved only with "保存"
+const asking = ref(false), asked = ref('')
+async function askAI() {
+  if (!s.value || asking.value) return
+  asking.value = true; error.value = ''; asked.value = ''
+  try {
+    const x = await post<StickerSuggestion>(`/admin/stickers/${s.value.id}/suggest`)
+    f.name = x.name
+    if (x.meaning) f.meaning = x.meaning
+    f.tags = [...new Set([...words(f.tags), ...x.tags])].slice(0, 20).join('，')
+    if (s.value.kind === 'gif') f.cats = [...new Set([...f.cats, ...x.cats])]
+    asked.value = t('ad.stk.ai_filled')
+  } catch (e) { error.value = aiError(e) } finally { asking.value = false }
 }
 
 // deleting for good, for a complaint
@@ -103,7 +119,7 @@ const toggleCat = (id: number) => { f.cats = f.cats.includes(id) ? f.cats.filter
           <div v-if="gone" class="banner warn">{{ t('ad.stk.ed_deleted', { r: s.delete_reason ?? '' }) }}</div>
           <div class="ase-look">
             <div class="ase-chat"><img v-if="s.url" :src="s.url" :alt="s.name" :class="{ gif: s.kind === 'gif' }" /></div>
-            <div class="small stack" style="gap:4px">
+            <div class="small" style="display:flex;flex-direction:column;gap:4px;min-width:0">
               <span>{{ t('ad.stk.ed_numbers', { c: s.sent_7_customer, s: s.sent_7_store, t: s.sent_all }) }}</span>
               <span class="muted">{{ t('ad.stk.ed_orig', { name: s.orig_name || '—', mime: s.orig_mime, size: size(s.orig_size) }) }}</span>
               <span class="muted">{{ s.w }}×{{ s.h }}<template v-if="s.kind === 'gif'"> · {{ t('ad.stk.up_ms', { s: (s.ms / 1000).toFixed(1), f: s.frames }) }}</template> · {{ fmtDateTime(s.created_at) }}</span>
@@ -113,7 +129,9 @@ const toggleCat = (id: number) => { f.cats = f.cats.includes(id) ? f.cats.filter
           <template v-if="!gone">
             <label>{{ t('ad.stk.ed_name') }}
               <div class="row" style="gap:6px"><input v-model="f.name" maxlength="30" class="grow" data-testid="sticker-edit-name" />
-                <button type="button" class="btn small" data-testid="sticker-edit-tr" @click="openTr">{{ t('ad.stk.ed_trans') }}</button></div></label>
+                <button type="button" class="btn small" data-testid="sticker-edit-tr" @click="openTr">{{ t('ad.stk.ed_trans') }}</button>
+                <button v-if="ai" type="button" class="btn small" :disabled="asking" data-testid="sticker-edit-ai" @click="askAI">✨ {{ t(asking ? 'ad.stk.ai_busy' : 'ad.stk.ai_ask') }}</button></div></label>
+            <div v-if="asked" class="small" style="color:var(--ok)" data-testid="sticker-edit-ai-done">✓ {{ asked }}</div>
             <div v-if="trOpen && tr" class="ase-tr card" data-testid="sticker-tr">
               <div v-for="fl in tr.fields" :key="fl.field" class="stack" style="gap:4px">
                 <b class="small">{{ t('ad.stk.tr_field.' + fl.field) }}：{{ fl.text }}</b>

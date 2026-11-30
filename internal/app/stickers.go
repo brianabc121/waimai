@@ -58,10 +58,11 @@ var stickerCleanup = []string{
 // StickerSide is who looks at the panel or sends: a customer, a store (the
 // whole store, Q13) or an administrator answering for the platform.
 type StickerSide struct {
-	Kind       string // customer, store or platform
+	Kind       string // customer, store, platform or rider
 	CustomerID int64
 	BranchID   int64
 	AdminID    int64
+	RiderID    int64
 	Lang       string
 }
 
@@ -72,6 +73,8 @@ func (s StickerSide) owner() (string, int64) {
 		return "customer_id", s.CustomerID
 	case "store":
 		return "branch_id", s.BranchID
+	case "rider":
+		return "rider_id", s.RiderID
 	}
 	return "admin_id", s.AdminID
 }
@@ -109,12 +112,14 @@ type StickerView struct {
 // stickerSettings are the platform's settings of stickers.
 type stickerSettings struct {
 	CustomerGIF bool
-	Version     int64
+	// AISuggest: a model suggests a new sticker's name, tags and category (Q18)
+	AISuggest bool
+	Version   int64
 }
 
 func readStickerSettings(ctx context.Context, q Querier) (stickerSettings, error) {
 	s := stickerSettings{CustomerGIF: true, Version: 1}
-	err := q.QueryRow(ctx, `SELECT customer_gif, version FROM sticker_settings WHERE id=1`).Scan(&s.CustomerGIF, &s.Version)
+	err := q.QueryRow(ctx, `SELECT customer_gif, ai_suggest, version FROM sticker_settings WHERE id=1`).Scan(&s.CustomerGIF, &s.AISuggest, &s.Version)
 	if isNoRows(err) {
 		return s, nil
 	}
@@ -251,6 +256,12 @@ func (acc stickerAccess) may(r *stickerRow) error {
 		if r.needsMember() && !acc.member {
 			return errNeedMember
 		}
+	case "rider":
+		// the conversation of an order: stickers, no GIFs (Q9), and none
+		// the platform keeps to members
+		if r.Kind == "gif" || r.needsMember() {
+			return errStickerNotAllowed
+		}
 	}
 	return nil
 }
@@ -303,7 +314,7 @@ func noteStickerSent(ctx context.Context, tx pgx.Tx, side StickerSide, body stri
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sticker_uses (`+col+`, sticker_id, score, last_at) SELECT $1, id, 1, $3 FROM stickers WHERE id=$2
-		ON CONFLICT (COALESCE(customer_id, 0), COALESCE(branch_id, 0), COALESCE(admin_id, 0), sticker_id) DO UPDATE
+		ON CONFLICT (COALESCE(customer_id, 0), COALESCE(branch_id, 0), COALESCE(admin_id, 0), COALESCE(rider_id, 0), sticker_id) DO UPDATE
 		SET score = sticker_uses.score * power(0.5, GREATEST(extract(epoch FROM $3::timestamptz - sticker_uses.last_at), 0) / 86400 / $4) + 1,
 			last_at = GREATEST(sticker_uses.last_at, $3)`, who, id, at, stickerHalfLife); err != nil {
 		return err
@@ -456,7 +467,7 @@ func (a *App) StickerPanelOf(ctx context.Context, side StickerSide) (*StickerPan
 		p.Member = st
 		p.GIFs = st.Active
 	} else {
-		p.GIFs = side.Kind == "platform" || set.CustomerGIF
+		p.GIFs = side.Kind == "platform" || (side.Kind == "customer" && set.CustomerGIF)
 	}
 	loc, err := loadPlatformLocale(ctx, a.DB, side.Lang)
 	if err != nil {
@@ -880,7 +891,7 @@ func (a *App) SetStickerFav(ctx context.Context, side StickerSide, id int64, on 
 			return Err(http.StatusConflict, "STICKER_FAVS_FULL", "at most 100 favourites")
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO sticker_favs (`+col+`, sticker_id) SELECT $1, id FROM stickers WHERE id=$2 AND status <> 'deleted'
-			ON CONFLICT (COALESCE(customer_id, 0), COALESCE(branch_id, 0), COALESCE(admin_id, 0), sticker_id) DO UPDATE SET at = now()`, who, id)
+			ON CONFLICT (COALESCE(customer_id, 0), COALESCE(branch_id, 0), COALESCE(admin_id, 0), COALESCE(rider_id, 0), sticker_id) DO UPDATE SET at = now()`, who, id)
 		if err != nil {
 			return err
 		}

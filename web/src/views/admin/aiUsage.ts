@@ -25,6 +25,7 @@ extend({
   'ai.f.menu_image_read': ['图片识别导入', 'Import from pictures'], 'ai.f.vision_test': ['识别测试', 'Picture test'], 'ai.f.relay_test': ['连接测试', 'Connection test'],
   'ai.f.translate_menu': ['商品目录翻译', 'Catalog translation'], 'ai.f.translate_platform': ['商城文案翻译', 'Mall text translation'], 'ai.f.translate_ui': ['界面文字翻译', 'Interface translation'],
   'ai.f.chat_assistant': ['店铺消息助手', 'Store message assistant'], 'ai.f.support_assistant': ['平台客服助手', 'Support assistant'], 'ai.f.assistant_debug': ['调试', 'Debug'], 'ai.f.other': ['其他', 'Other'],
+  'ai.f.sticker_suggest': ['表情和动图的 AI 建议', 'Sticker suggestions'], 'ai.r.sticker': ['素材 #{id}', 'Sticker #{id}'],
   'ai.a.staff': ['门店员工', 'Store staff'], 'ai.a.admin': ['平台管理员', 'Administrator'], 'ai.a.system': ['系统', 'System'],
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
@@ -73,7 +74,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -125,7 +126,7 @@ export function refText(c: AICall): string {
   } else if ((c.ref_kind === 'chat_thread' || c.ref_kind === 'support_thread') && c.ref_id) {
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.message', { id: c.ref_item_id }))
-  } else if ((c.ref_kind === 'assist_debug_run' || c.ref_kind === 'assist_kb_run' || c.ref_kind === 'assist_branch') && c.ref_id) {
+  } else if ((c.ref_kind === 'assist_debug_run' || c.ref_kind === 'assist_kb_run' || c.ref_kind === 'assist_branch' || c.ref_kind === 'sticker') && c.ref_id) {
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
   } else if ((c.ref_kind === 'post' || c.ref_kind === 'comment') && c.ref_id) {
     // a store post, or a comment (the post, then the comment under it)
@@ -148,6 +149,8 @@ export function refLink(c: AICall): string {
   // the knowledge's upkeep and the weekly report: the store on the assistant's page
   if (c.ref_kind === 'assist_kb_run' && c.branch_id) return `/admin/assistant?tab=kb&branch=${c.branch_id}`
   if (c.ref_kind === 'assist_branch' && c.ref_id) return `/admin/assistant?tab=learning&branch=${c.ref_id}`
+  // a sticker's suggestion: the sticker, opened
+  if (c.ref_kind === 'sticker' && c.ref_id) return `/admin/stickers?edit=${c.ref_id}`
   return ''
 }
 

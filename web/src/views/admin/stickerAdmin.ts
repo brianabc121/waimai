@@ -1,5 +1,6 @@
 // The platform's page of stickers: what the server answers, and small helpers.
-import { isZh } from '../../i18n'
+import { ApiError } from '../../api'
+import { has, isZh, t } from '../../i18n'
 import './stickerAdminStrings'
 
 export interface AdminSticker {
@@ -17,6 +18,11 @@ export interface StickerUploaded {
   ok: boolean; sticker?: AdminSticker; problems: string[]; dup?: StickerRef; like: StickerRef[]
   mime?: string; w: number; h: number; ms: number; frames: number; size: number; files: { role: string; mime: string; size: number }[]
 }
+// a row of the sheet that comes with an upload, as the server read it
+export interface StickerSheetRow { line: number; file: string; name?: string; meaning?: string; tags: string[]; cats: number[]; pack_id?: number; problems: string[] }
+// what a model suggests for one (Q18)
+export interface StickerSuggestion { name: string; meaning: string; tags: string[]; cats: number[]; model: string }
+export interface StickerAIState { on: boolean; ready: boolean }
 export interface AdminPack { id: number; name: string; builtin?: boolean; icon_id: number | null; icon?: string; sort: number; status: string; show_from: string | null; show_to: string | null; customer_ok: boolean; count: number }
 export interface AdminCat { id: number; name: string; cover_id: number | null; cover?: string; sort: number; status: string; show_from: string | null; show_to: string | null; filters: string[]; tags: string[]; count: number }
 
@@ -25,6 +31,11 @@ export function side(s: string): string {
   const i = s.indexOf(' / ')
   if (i < 0) return s
   return isZh() ? s.slice(0, i) : s.slice(i + 3)
+}
+// aiError says why a model gave no suggestion, in the page's language
+export function aiError(e: unknown): string {
+  if (e instanceof ApiError && has('ad.stk.e_' + e.code)) return t('ad.stk.e_' + e.code)
+  return (e as Error)?.message ?? ''
 }
 export function size(n: number): string {
   if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + ' MB'

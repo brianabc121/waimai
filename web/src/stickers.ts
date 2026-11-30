@@ -27,9 +27,11 @@ export interface StickerList { items: StickerView[]; more: boolean; tags?: strin
 export interface StickerSearch { static: StickerView[]; gif: StickerView[]; more: boolean; related: string[]; try?: string[] }
 
 // StickerSide is whose panel it is: a customer's, a store's (the whole
-// store's, Q13) or the platform support's.
-export type StickerSide = { kind: 'customer' } | { kind: 'store'; bid: number } | { kind: 'platform' }
-export const sideBase = (s: StickerSide) => s.kind === 'customer' ? '/customer/stickers' : s.kind === 'store' ? `/merchant/branches/${s.bid}/stickers` : '/admin/chat-stickers'
+// store's, Q13), the platform support's, or a rider's (the conversations of
+// their orders, stickers only: Q9).
+export type StickerSide = { kind: 'customer' } | { kind: 'store'; bid: number } | { kind: 'platform' } | { kind: 'rider' }
+export const sideBase = (s: StickerSide) => s.kind === 'customer' ? '/customer/stickers' : s.kind === 'store' ? `/merchant/branches/${s.bid}/stickers`
+  : s.kind === 'rider' ? '/rider/stickers' : '/admin/chat-stickers'
 
 // ---- the stickers messages name, asked for together (§12.3) ----
 const views = reactive<Record<string, StickerView>>({})
@@ -183,7 +185,7 @@ export function stickerError(e: unknown): string {
 extend({
   'stk.kind_static': ['[表情]', '[Sticker]'], 'stk.kind_gif': ['[动图]', '[GIF]'],
   'stk.open': ['表情', 'Stickers'], 'stk.tab_emoji': ['表情符号', 'Emoji'], 'stk.tab_static': ['表情', 'Stickers'], 'stk.tab_gif': ['动图', 'GIFs'],
-  'stk.search': ['搜索表情和动图', 'Search stickers and GIFs'], 'stk.recent': ['常用', 'Recent'], 'stk.favs': ['收藏', 'Favourites'],
+  'stk.search': ['搜索表情和动图', 'Search stickers and GIFs'], 'stk.search_static': ['搜索表情', 'Search stickers'], 'stk.recent': ['常用', 'Recent'], 'stk.favs': ['收藏', 'Favourites'],
   'stk.recent_emoji': ['最近使用', 'Recently used'], 'stk.no_recent': ['发过的会出现在这里', 'What you send shows here'],
   'stk.no_favs': ['长按表情或动图，点“收藏”，就会出现在这里', 'Press and hold a sticker and tap "Favourite" to keep it here'],
   'stk.cats': ['分类', 'Categories'], 'stk.hot': ['大家都在发', 'Popular now'], 'stk.all': ['全部', 'All'], 'stk.back': ['返回', 'Back'],

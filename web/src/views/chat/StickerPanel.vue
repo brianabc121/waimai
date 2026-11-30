@@ -4,7 +4,8 @@
 // sends a sticker; a long press (or a right click) shows it big, with
 // "favourite" and "send", and letting go sends nothing. On a computer it is
 // a small window over the box and a pause of the mouse shows it bigger.
-// A store without the membership sees the GIFs with a lock.
+// A store without the membership sees the GIFs with a lock. In the
+// conversation of an order (noGif, Q9) there are no GIFs at all.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import {
@@ -13,7 +14,7 @@ import {
 } from '../../stickers'
 import StickerBig from './StickerBig.vue'
 
-const props = defineProps<{ side: StickerSide }>()
+const props = defineProps<{ side: StickerSide; noGif?: boolean }>()
 const emit = defineEmits<{ send: [v: StickerView, q: string]; emoji: [e: string]; locked: [v: StickerView | null]; close: [] }>()
 
 const panel = computed(() => panelOf(props.side))
@@ -26,7 +27,8 @@ const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !big.value) emit
 const view = (id: number) => stickerOf(props.side, id)
 const views = (ids: number[] | undefined) => (ids ?? []).map(view).filter((v): v is StickerView => !!v && !v.gone)
 
-const tab = computed(() => stickerPrefs.tab)
+const tab = computed(() => props.noGif && stickerPrefs.tab === 'gif' ? 'static' : stickerPrefs.tab)
+const tabs = computed(() => props.noGif ? (['emoji', 'static'] as const) : (['emoji', 'static', 'gif'] as const))
 function pickTab(x: 'emoji' | 'static' | 'gif') { setStickerTab(x); q.value = ''; cat.value = null; void nextTick(() => { if (body.value) body.value.scrollTop = 0 }) }
 
 // ---- stickers: what was sent lately, the favourites, each pack ----
@@ -92,7 +94,7 @@ watch(q, w => {
 async function search(word: string, page: number) {
   searching.value = true
   try {
-    const r = await searchStickers(props.side, word, page)
+    const r = await searchStickers(props.side, word, page, props.noGif ? 'static' : 'all')
     if (q.value.trim() !== word) return
     if (page > 1 && found.value) {
       found.value = { ...found.value, static: [...found.value.static, ...r.static], gif: [...found.value.gif, ...r.gif], more: r.more, page }
@@ -163,10 +165,10 @@ const emojiTitle = (k: string) => t('stk.emoji_' + k)
   <div class="stp" data-testid="sticker-panel" :data-tab="tab" @click.stop>
     <div class="stp-top">
       <div class="stp-tabs" role="tablist">
-        <button v-for="x in (['emoji', 'static', 'gif'] as const)" :key="x" type="button" role="tab" :aria-selected="tab === x" :class="{ on: tab === x }"
+        <button v-for="x in tabs" :key="x" type="button" role="tab" :aria-selected="tab === x" :class="{ on: tab === x }"
           :aria-label="t('stk.tab_' + x)" :data-testid="'sticker-tab-' + x" @click="pickTab(x)">{{ x === 'emoji' ? '😀' : t('stk.tab_' + x) }}</button>
       </div>
-      <input v-model="q" type="search" class="stp-q" :placeholder="t('stk.search')" maxlength="30" data-testid="sticker-search" @keydown.esc.stop="q ? (q = '') : emit('close')" />
+      <input v-model="q" type="search" class="stp-q" :placeholder="t(noGif ? 'stk.search_static' : 'stk.search')" maxlength="30" data-testid="sticker-search" @keydown.esc.stop="q ? (q = '') : emit('close')" />
     </div>
     <div v-if="error" class="stp-err small bad">{{ error }}</div>
 
@@ -184,7 +186,7 @@ const emojiTitle = (k: string) => t('stk.emoji_' + k)
                 <img :src="cellSrc(v)" :alt="v.name" loading="lazy" draggable="false" /></button>
             </div>
           </template>
-          <template v-if="found.gif.length">
+          <template v-if="found.gif.length && !noGif">
             <h5>{{ t('stk.found_gif') }}</h5>
             <div class="stp-grid gif">
               <button v-for="v in found.gif" :key="v.id" :ref="watchCell" type="button" class="stp-cell gif" :class="{ lock: v.lock }" :data-id="v.id" :title="v.name" data-testid="sticker-cell" data-kind="gif"
@@ -192,7 +194,7 @@ const emojiTitle = (k: string) => t('stk.emoji_' + k)
                 <img :src="cellSrc(v)" :alt="v.name" loading="lazy" draggable="false" /><i v-if="v.lock" class="stp-lock">🔒</i></button>
             </div>
           </template>
-          <div v-if="!found.static.length && !found.gif.length" class="stp-none" data-testid="sticker-not-found">
+          <div v-if="!found.static.length && (noGif || !found.gif.length)" class="stp-none" data-testid="sticker-not-found">
             <span>{{ t('stk.not_found', { q: found.q }) }}</span>
             <div class="stp-chips"><button v-for="w in found.try ?? []" :key="w" type="button" @click="searchWord(w)">{{ w }}</button></div>
           </div>

@@ -10,15 +10,20 @@ import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
   canRecord, clientId, mmss, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
-  riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderText, sendRiderVideo, sendRiderVoice,
+  riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg,
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
 import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
+import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import ChatReport from './ChatReport.vue'
 import LocationCard from './LocationCard.vue'
 import LocationPick from './LocationPick.vue'
 import LocationView from './LocationView.vue'
+import StickerBig from './StickerBig.vue'
+import StickerMsg from './StickerMsg.vue'
+import StickerPanel from './StickerPanel.vue'
+import StickerSuggest from './StickerSuggest.vue'
 import './chatpage.css'
 import './chatpane.css'
 
@@ -33,7 +38,7 @@ const box = ref<HTMLElement | null>(null)
 
 // What this page is still sending, or could not send: shown after the
 // messages the server has, until the server has them too.
-interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'location'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
+interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'location' | 'sticker'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
 const pending = reactive<Pending[]>([])
 
 function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
@@ -52,6 +57,8 @@ const lastId = () => list.value.length ? list.value[list.value.length - 1].id : 
 async function load() {
   const v = await riderChat(base.value, lastId())
   info.value = v
+  // the stickers come with the messages that name them
+  seedStickers(stickerSide.value, Object.values(v.stickers ?? {}))
   add(v.messages)
   // translations are made after the message arrived
   for (const [id, tr] of Object.entries(v.translations ?? {})) { const m = list.value.find(x => x.id === +id); if (m) m.tr = tr }
@@ -115,6 +122,28 @@ function pickVideo(e: Event) {
   if (file && info.value?.can_send) queue('video', '', id => sendRiderVideo(base.value, file, id))
 }
 
+// ---- stickers (docs/STICKER_DESIGN.md §5, Q9): both sides send them, no GIFs ----
+const stk = ref(false), input = ref<HTMLTextAreaElement | null>(null)
+const stickerSide = computed<StickerSide>(() => props.side === 'rider' ? { kind: 'rider' } : { kind: 'customer' })
+function sendStk(v: StickerView, q = '') {
+  if (!info.value?.can_send) return
+  queue('sticker', String(v.id), id => sendRiderSticker(base.value, v.id, id))
+  noteSent(stickerSide.value, v)
+  if (q) stickerPicked(stickerSide.value, q)
+}
+// a suggestion over the box: the sticker goes instead of the words
+function suggested(v: StickerView, q: string) { draft.value = ''; sendStk(v, q) }
+// an emoji goes into the words where the cursor is
+function putEmoji(e: string) {
+  const el = input.value, at = el?.selectionStart ?? draft.value.length, to = el?.selectionEnd ?? at
+  draft.value = draft.value.slice(0, at) + e + draft.value.slice(to)
+  void nextTick(() => { if (el && document.activeElement === el) el.setSelectionRange(at + e.length, at + e.length) })
+}
+// one in the conversation shown big, with "send this too"
+const bigMsg = ref<StickerView | null>(null)
+function sendSame(v: StickerView) { bigMsg.value = null; sendStk(v) }
+function stkLocked() { bigMsg.value = null; notice.value = t('ch.err_STICKER_NOT_ALLOWED') }
+
 // ---- locations (docs/CARD_MESSAGE_DESIGN.md §9): picked on a map, or for a
 // rider on the move straight from the phone ----
 const placing = ref(false), viewing = ref<RiderMsg | null>(null), locating = ref(false)
@@ -136,7 +165,7 @@ let rec: Recording | null = null, recTick = 0
 const recording = ref(false), recSec = ref(0), notice = ref('')
 async function startRec() {
   if (rec || !info.value?.can_send) return
-  notice.value = ''; player.pause()
+  notice.value = ''; player.pause(); stk.value = false
   try { rec = await recordVoice() } catch (e) { notice.value = riderChatError(e); return }
   recording.value = true; recSec.value = 0
   const began = Date.now()
@@ -242,7 +271,11 @@ function goBack() {
           <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rc-event" :data-code="m.body">{{ t('rc.ev.' + m.body) }}</div>
           <template v-else>
             <div class="cp-msg" :class="{ me: mine(m) }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind">
-              <div class="cp-bub">
+              <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rc-sticker">
+                <StickerMsg :id="Number(m.body)" :side="stickerSide" :mine="mine(m)" @open="v => (bigMsg = v)" />
+                <em v-if="m.rider_name">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
+              </div>
+              <div v-else class="cp-bub">
                 <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener" data-testid="rc-image"><img :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
                 <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (gone.has(m.id) || !m.url)" class="rc-gone" data-testid="rc-gone">{{ riderLine(m.kind, m.body) }} {{ t('rc.gone') }}</span>
                 <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :style="{ width: 76 + Math.min(m.sec ?? 0, 60) * 2 + 'px' }"
@@ -266,7 +299,8 @@ function goBack() {
         </template>
         <template v-for="p in pending" :key="p.client_id">
           <div class="cp-msg me" :class="{ failed: p.state === 'failed' }" data-testid="rc-msg" data-mine="true" :data-state="p.state">
-            <div class="cp-bub" @click="p.state === 'failed' && deliver(p)">
+            <div v-if="p.kind === 'sticker'" class="cp-stk" @click="p.state === 'failed' && deliver(p)"><StickerMsg :id="Number(p.body)" :side="stickerSide" mine /></div>
+            <div v-else class="cp-bub" @click="p.state === 'failed' && deliver(p)">
               <span v-if="p.kind === 'image'" class="cp-img"><img :src="p.image" :alt="t('ch.kind_image')" @load="toBottom" /></span>
               <span v-else-if="p.kind === 'voice'" class="rc-voice"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.500v13l10.500-6.500z" /></svg><span>{{ p.sec }}″</span></span>
               <span v-else>{{ riderLine(p.kind, p.body) }}</span>
@@ -279,7 +313,7 @@ function goBack() {
       </div>
       <div v-if="blocked" class="cp-blocked" data-testid="rc-blocked">{{ blocked }}</div>
       <template v-else>
-        <div class="rc-quick" data-testid="rc-quick" :aria-label="t('rc.quick')">
+        <div v-if="!stk" class="rc-quick" data-testid="rc-quick" :aria-label="t('rc.quick')">
           <button v-if="side === 'rider'" type="button" class="rc-qloc" :disabled="locating" data-testid="rc-quick-loc" @click="quickLoc">📍 {{ t('lc.quick') }}</button>
           <button v-for="q in info.quick" :key="q" type="button" :data-code="q" @click="quick(q)">{{ t('rc.q.' + q) }}</button>
         </div>
@@ -288,7 +322,9 @@ function goBack() {
           <span class="rc-rec-time"><i></i>{{ t('rc.rec', { t: mmss(recSec) }) }}<small>{{ t('rc.rec_hint') }}</small></span>
           <button type="button" class="btn primary" data-testid="rc-rec-send" @click="endRec(true)">{{ t('ch.send') }}</button>
         </div>
-        <form v-else class="cp-box" @submit.prevent="send">
+        <StickerSuggest v-if="!recording && !stk" :side="stickerSide" :text="draft" no-gif @pick="suggested" />
+        <div v-if="stk && !recording" class="cp-stkwrap"><StickerPanel :side="stickerSide" no-gif @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
+        <form v-if="!recording" class="cp-box" @submit.prevent="send">
           <label class="cp-tool" :title="t('ch.pic')" :aria-label="t('ch.pic')">
             <input type="file" accept="image/*" multiple hidden data-testid="rc-file" @change="pickImage" />
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
@@ -303,7 +339,10 @@ function goBack() {
           <button v-if="info.voice && canRecord()" type="button" class="cp-tool" :title="t('rc.voice')" :aria-label="t('rc.voice')" data-testid="rc-mic" @click="startRec">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" /></svg>
           </button>
-          <textarea v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key"></textarea>
+          <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key" @focus="stk = false"></textarea>
+          <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="rc-stickers" @click="stk = !stk">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
+          </button>
           <button class="btn primary" :disabled="!draft.trim()" data-testid="rc-send">{{ t('ch.send') }}</button>
         </form>
       </template>
@@ -311,6 +350,7 @@ function goBack() {
     <LocationPick v-if="placing && info" :start="destAt" :privacy="side === 'customer' ? 'lc.privacy' : ''" @send="sendLoc" @close="placing = false" />
     <LocationView v-if="viewing?.loc && info" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
       :dest="info.dest" :mode="side === 'customer' ? 'walking' : 'driving'" :track="side === 'customer' && info.delivering ? info.token : undefined" @close="viewing = null" />
+    <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />
   </div>
 </template>

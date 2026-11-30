@@ -7,12 +7,13 @@ import { extend, t } from './i18n'
 import './locations' // its words: [位置] and the refusals
 import type { ChatLoc } from './locations'
 import { shrink } from './photo'
+import { stickerLine, type StickerView } from './stickers'
 import { toUnicode } from './zawgyi'
 
 export type RiderSide = 'customer' | 'rider' | 'staff'
 export interface RiderMsg {
   id: number; sender: 'customer' | 'rider' | 'system'; rider_name?: string
-  kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event' | 'location'
+  kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event' | 'location' | 'sticker'
   body: string; url?: string; poster_url?: string; sec?: number; client_id?: string; sent_at: string
   tr?: string // the text in the reader's language, when it was written in another
   loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
@@ -27,6 +28,7 @@ export interface RiderChat {
   translations?: Record<string, string> // of messages the page has already, by id
   voice: boolean; video: boolean; calls: boolean; i_blocked: boolean
   dest?: ChatLoc // the order's address, shown beside a location
+  stickers?: Record<string, StickerView> // the stickers the messages name, as the reader sees them (docs/STICKER_DESIGN.md §5)
 }
 export interface RiderChatCard {
   order_id: number; token?: string; public_no: string; store: string; peer: string
@@ -108,6 +110,9 @@ export async function sendRiderVideo(base: string, file: File, client_id: string
 // sendRiderLocation sends where someone is (§9.1): the server keeps it only near the order.
 export const sendRiderLocation = (base: string, loc: ChatLoc, client_id: string) =>
   post<RiderMsg>(`${base}/messages`, { kind: 'location', loc, client_id })
+// sendRiderSticker sends a sticker (Q9: stickers, no GIFs); body is its number.
+export const sendRiderSticker = (base: string, sticker: number, client_id: string) =>
+  post<RiderMsg>(`${base}/messages`, { kind: 'sticker', sticker, client_id })
 export const riderChatBlock = (base: string, blocked: boolean) => post(`${base}/block`, { blocked })
 
 // A recording in progress. stop() gives the sound, or null when it was too
@@ -146,6 +151,9 @@ export function riderLine(kind: string, body: string): string {
     case 'event': return t('rc.ev.' + body)
     case 'image': return t('ch.kind_image')
     case 'location': return body ? `${t('rc.kind_location')} ${body}` : t('rc.kind_location')
+    // a list's last line says "sticker:static" with what it meant; a message carries its number
+    case 'sticker': return t('stk.kind_static')
+    case 'sticker:static': case 'sticker:gif': return stickerLine(kind, body)
     default: return t('rc.kind_' + kind)
   }
 }

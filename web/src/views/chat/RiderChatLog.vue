@@ -7,11 +7,15 @@ import { t } from '../../i18n'
 import { riderLine, type RiderMsg } from '../../riderChat'
 import { deskCallLine } from '../../riderChatDesk'
 import { locTitle } from '../../locations'
+import { seedStickers, type StickerSide, type StickerView } from '../../stickers'
 import LocationCard from './LocationCard.vue'
 import LocationView from './LocationView.vue'
+import StickerMsg from './StickerMsg.vue'
 import './chatpane.css'
 
-const props = defineProps<{ messages: RiderMsg[]; customer: string; rider: string }>()
+// side is who reads (the store or the platform); stickers come with the messages
+const props = defineProps<{ messages: RiderMsg[]; customer: string; rider: string; side: StickerSide; stickers?: Record<string, StickerView> }>()
+watch(() => props.stickers, vs => seedStickers(props.side, Object.values(vs ?? {})), { immediate: true })
 const box = ref<HTMLElement | null>(null)
 const gone = ref(new Set<number>())
 const playing = ref(0)
@@ -49,7 +53,8 @@ watch(() => props.messages.length, n => {
       <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rcd-event">{{ t('rc.ev.' + m.body) }} · {{ clock(m.sent_at) }}</div>
       <div v-else class="cp-msg rcl-msg" :class="{ me: m.sender === 'rider' }" data-testid="rcd-msg" :data-sender="m.sender" :data-kind="m.kind">
         <small class="rcl-who">{{ who(m) }} · {{ clock(m.sent_at) }}</small>
-        <div class="cp-bub">
+        <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rcd-sticker"><StickerMsg :id="Number(m.body)" :side="side" :mine="m.sender === 'rider'" /></div>
+        <div v-else class="cp-bub">
           <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener"><img :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
           <span v-else-if="(m.kind === 'voice' || m.kind === 'video') && (gone.has(m.id) || !m.url)" class="rc-gone">{{ riderLine(m.kind, m.body) }} {{ t('rc.gone') }}</span>
           <button v-else-if="m.kind === 'voice'" type="button" class="rc-voice" :class="{ on: playing === m.id }" :aria-label="t(playing === m.id ? 'rc.stop' : 'rc.play')" data-testid="rcd-voice" @click="play(m)">

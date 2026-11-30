@@ -244,6 +244,9 @@ type RiderChatView struct {
 	// Dest is the order's address, which both sides already know: the
 	// location page shows it beside a location (§9.4).
 	Dest *ChatLocation `json:"dest,omitempty"`
+	// Stickers are the stickers of these messages, so that every reader
+	// shows them without asking for them (docs/STICKER_DESIGN.md, Q9).
+	Stickers map[int64]StickerView `json:"stickers,omitempty"`
 }
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
@@ -373,13 +376,18 @@ func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after i
 	if err := a.riderChatTranslate(ctx, t, v, out, after, until); err != nil {
 		return nil, err
 	}
+	if err := a.riderChatStickers(ctx, v, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 // RiderChatInput is a message someone sends.
 type RiderChatInput struct {
-	Kind string `json:"kind"` // text, quick or image
+	Kind string `json:"kind"` // text, quick, image, voice, video, location or sticker
 	Text string `json:"text"`
+	// Sticker is the number of a sticker (docs/STICKER_DESIGN.md, Q9).
+	Sticker int64 `json:"sticker"`
 	// Code names a ready-made sentence, Token an uploaded file, Loc a location.
 	Code     string        `json:"code"`
 	Token    string        `json:"token"`
@@ -491,6 +499,11 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 			if body, err = riderLocationBody(ctx, tx, orderID, in.Loc); err != nil {
 				return err
 			}
+		case "sticker":
+			if err := a.riderStickerOK(ctx, tx, side, in.Sticker); err != nil {
+				return err
+			}
+			body = strconv.FormatInt(in.Sticker, 10)
 		default:
 			return ErrValidation("unknown kind of message")
 		}
@@ -514,23 +527,30 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 		}
 		out = m
 		// the lists show a text's beginning, or which ready-made sentence it was
-		last := body
+		last, lastKind := body, in.Kind
 		switch in.Kind {
 		case "text":
 			last = preview("text", body)
 		case "location":
 			last = in.Loc.line()
+		case "sticker":
+			// "[表情] 谢谢", as in the other conversations
+			lastKind, last = a.stickerStored(ctx, body)
+			sv := StickerSide{Kind: side, CustomerID: v.CustomerID, RiderID: v.RiderID}
+			if err := noteStickerSent(ctx, tx, sv, body, time.Now()); err != nil {
+				return err
+			}
 		}
 		// writing also means having read what came before
 		first := false
 		if side == "customer" {
 			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
 				rider_unread=rider_unread+1, customer_unread=0, customer_read_id=$5 WHERE order_id=$1 RETURNING rider_unread=1`,
-				orderID, in.Kind, last, side, id).Scan(&first)
+				orderID, lastKind, last, side, id).Scan(&first)
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
 				customer_unread=customer_unread+1, rider_unread=0, rider_read_id=$5 WHERE order_id=$1 RETURNING customer_unread=1`,
-				orderID, in.Kind, last, side, id).Scan(&first)
+				orderID, lastKind, last, side, id).Scan(&first)
 		}
 		if err != nil {
 			return err
