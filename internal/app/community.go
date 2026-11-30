@@ -65,6 +65,23 @@ type CommunityRules struct {
 	ReportLowWeight  float64 `json:"report_low_weight"`
 	// AppealDays: how long after a decision it may be appealed (Q25)
 	AppealDays int `json:"appeal_days"`
+	// Paused: the platform's switch (§12.5): no customer writes anywhere, the
+	// stores' posts go on; PausedAt is when it was switched on
+	Paused   bool       `json:"paused"`
+	PausedAt *time.Time `json:"paused_at,omitempty"`
+	// PlazaOpenStores: a city of the plaza is shown once it has this many stores (§10.2)
+	PlazaOpenStores int `json:"plaza_open_stores"`
+	// a city in "slow" (§12.4): one post a person in this many minutes, one comment in these seconds
+	SlowPostMinutes int `json:"slow_post_minutes"`
+	SlowCommentSecs int `json:"slow_comment_secs"`
+	// SameCount: the same text, or nearly the same picture, this many times in
+	// a day across the platform is held from this one on (§12.3)
+	SameCount int `json:"same_count"`
+	// PlazaDayHour: a store's day in the plaza starts at this hour, its own time (§7.5)
+	PlazaDayHour int `json:"plaza_day_hour"`
+	// StoreHeldDays: a store the platform decided against within these days,
+	// like a new store, has its post of the day held before the plaza (Q7)
+	StoreHeldDays int `json:"store_held_days"`
 }
 
 func defaultCommunityRules() CommunityRules {
@@ -75,7 +92,8 @@ func defaultCommunityRules() CommunityRules {
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30,
 		BrandPostsDay: 10, BrandRepliesMinute: 10,
 		ReportAbuseCount: 10, ReportAbusePct: 90, ReportLowWeight: 0.2,
-		AppealDays: 14,
+		AppealDays:      14,
+		PlazaOpenStores: 3, SlowPostMinutes: 30, SlowCommentSecs: 60, SameCount: 3, PlazaDayHour: 10, StoreHeldDays: 30,
 	}
 }
 
@@ -90,7 +108,8 @@ func (r CommunityRules) check() error {
 		!in(r.PostGapMinutes, 0, 1440), !in(r.CommentGapSecs, 0, 3600), !in(r.CommentsPerPost, 1, 500), !in(r.LikesPerMinute, 1, 1000),
 		!in(r.BrandPostsDay, 1, 100), !in(r.BrandRepliesMinute, 1, 1000),
 		!in(r.ReportAbuseCount, 1, 1000), !in(r.ReportAbusePct, 1, 100), r.ReportLowWeight < 0.1 || r.ReportLowWeight > 1,
-		!in(r.AppealDays, 1, 90):
+		!in(r.AppealDays, 1, 90), !in(r.PlazaOpenStores, 1, 1000), !in(r.SlowPostMinutes, 1, 1440), !in(r.SlowCommentSecs, 1, 3600),
+		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365):
 		return ErrValidation("a number of the community rules is out of range")
 	}
 	if utf8.RuneCountInString(r.AIModel) > 100 || (r.AIModel != "" && r.AIModel != "stub" && !validModelName(r.AIModel)) {
@@ -338,6 +357,9 @@ type CommunityMe struct {
 	Off      bool       `json:"off"`
 	Level    string     `json:"level"` // new, normal, limited
 	AgeMin   int        `json:"age_min"`
+	// AgeSaid is the age they said they are at least; Paused the platform's switch
+	AgeSaid int  `json:"age_said"`
+	Paused  bool `json:"paused,omitempty"`
 }
 
 const handleLetters = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -378,7 +400,11 @@ type writerState struct {
 	off      bool
 	joined   time.Time
 	writes   int // posts and comments that went out
+	posts    int // posts that went out
 	struckAt *time.Time
+	// ageMin is the age they said they are; phone their number (§13.1, §13.3)
+	ageMin int
+	phone  string
 }
 
 func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerState, error) {
@@ -389,10 +415,13 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 	w := &writerState{handle: h}
 	err = q.QueryRow(ctx, `SELECT c.nickname, c.created_at, p.age_ok_at IS NOT NULL, p.rules_ok_at IS NOT NULL, p.muted_until, p.off_at IS NOT NULL, p.struck_at,
 			EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.fulfillment_status IN ('delivered', 'picked_up')),
-			(SELECT count(*) FROM posts WHERE customer_id = c.id AND status IN ('published', 'folded'))
-			+ (SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded'))
+			(SELECT count(*) FROM posts WHERE customer_id = c.id AND status IN ('published', 'folded')),
+			(SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded')),
+			p.age_ok_min, c.phone
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
-		Scan(&w.nickname, &w.joined, &w.ageOK, &w.rulesOK, &w.muted, &w.off, &w.struckAt, &w.hasOrder, &w.writes)
+		Scan(&w.nickname, &w.joined, &w.ageOK, &w.rulesOK, &w.muted, &w.off, &w.struckAt, &w.hasOrder, &w.posts, &w.writes,
+			&w.ageMin, &w.phone)
+	w.writes += w.posts
 	if w.muted != nil && !w.muted.After(time.Now()) {
 		w.muted = nil
 	}
@@ -431,7 +460,7 @@ func (a *App) CommunityOf(ctx context.Context, customerID int64) (*CommunityMe, 
 		return nil, err
 	}
 	out := &CommunityMe{Handle: w.handle, Nickname: w.nickname, AgeOK: w.ageOK, RulesOK: w.rulesOK, HasOrder: w.hasOrder,
-		Muted: w.muted, Off: w.off, Level: w.level(rules), AgeMin: rules.AgeMin}
+		Muted: w.muted, Off: w.off, Level: w.level(rules), AgeMin: rules.AgeMin, AgeSaid: w.ageMin, Paused: rules.Paused}
 	err = a.DB.QueryRow(ctx, `SELECT avatar_at IS NOT NULL FROM customers WHERE id=$1`, customerID).Scan(&out.Avatar)
 	return out, err
 }
@@ -442,6 +471,9 @@ type CommunityJoin struct {
 	AgeOK    bool   `json:"age_ok"`
 	RulesOK  bool   `json:"rules_ok"`
 	Nickname string `json:"nickname"`
+	// AgeMin is the age they said they are at least: the platform's, or a
+	// country's that asks more (§13.1); 0 is the platform's
+	AgeMin int `json:"age_min"`
 }
 
 // JoinCommunity notes the customer's answers. A customer without a name
@@ -466,12 +498,22 @@ func (a *App) JoinCommunity(ctx context.Context, customerID int64, in CommunityJ
 			return nil, errBlocked(chk.BlockRule)
 		}
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if in.AgeMin < rules.AgeMin {
+		in.AgeMin = rules.AgeMin
+	}
+	if in.AgeMin > 21 {
+		return nil, ErrValidation("unknown age")
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := communityProfile(ctx, tx, customerID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET age_ok_at = coalesce(age_ok_at, now()),
-			rules_ok_at = coalesce(rules_ok_at, now()) WHERE customer_id=$1`, customerID); err != nil {
+			rules_ok_at = coalesce(rules_ok_at, now()), age_ok_min = greatest(age_ok_min, $2) WHERE customer_id=$1`, customerID, in.AgeMin); err != nil {
 			return err
 		}
 		if name == "" {
@@ -509,6 +551,9 @@ func errMuted(until time.Time) *Error {
 
 var errCommunityOff = Err(http.StatusForbidden, "COMMUNITY_OFF", "the community is switched off for this account")
 
+// errCommunityPaused is the platform's switch (§12.5): reading only, everywhere.
+var errCommunityPaused = Err(http.StatusForbidden, "COMMUNITY_PAUSED", "the community is read-only for now")
+
 // errDailyLimit and errTooSoon are the pace (§12.6): said plainly, never "system error".
 func errDailyLimit(what string, n int) *Error {
 	e := Err(http.StatusTooManyRequests, "DAILY_LIMIT", "that is all for today")
@@ -529,6 +574,9 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, rules, err
+	}
+	if rules.Paused {
+		return nil, rules, errCommunityPaused
 	}
 	// one writer's checks and writes one at a time: two quick comments are counted as two
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {

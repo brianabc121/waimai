@@ -8,7 +8,7 @@ import { locale, pick, setLocale, t } from '../../i18n'
 import { avatarUrl, displayName, me } from './me'
 import { ownSite, ownSlug, site } from '../../site'
 
-defineProps<{ active?: 'home' | 'orders' | 'me' }>()
+defineProps<{ active?: 'home' | 'plaza' | 'orders' | 'me' }>()
 // on a store's own page the bar is the store's: its name, and the chat with it
 const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name_en) : t('cn.brand'))
 const messages = computed(() => ownSite() ? `/chat/${ownSlug()}` : '/me/messages')
@@ -21,6 +21,7 @@ const unread = computed(() => me.profile ? me.profile.unread + me.profile.chat_u
       <router-link to="/" class="brand" :title="brand">{{ brand }}</router-link>
       <nav class="links">
         <router-link to="/" :class="{ on: active === 'home' }" :title="t(ownSite() ? 'site.order' : 'me.home')">{{ t(ownSite() ? 'site.order' : 'me.home') }}</router-link>
+        <router-link v-if="!ownSite()" to="/plaza" :class="{ on: active === 'plaza' }" data-testid="nav-plaza" :title="t('me.plaza')">{{ t('me.plaza') }}</router-link>
         <router-link to="/orders" :class="{ on: active === 'orders' }" data-testid="nav-orders" :title="t('cn.orders')">{{ t('cn.orders') }}</router-link>
         <router-link to="/me" :class="{ on: active === 'me' }" data-testid="nav-me" :title="t('cn.center')">{{ t('cn.center') }}</router-link>
       </nav>

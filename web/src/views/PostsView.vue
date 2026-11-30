@@ -155,6 +155,7 @@ const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
             <div class="txt">{{ p.body || '—' }}</div>
             <div class="sub">
               <span class="ox-pill" :class="stCls[p.status]" data-testid="post-status">{{ stText(p) }}</span>
+              <span v-if="p.plaza && p.status !== 'removed'" class="ox-pill plain" :class="{ info: p.plaza === 'in', warn: p.plaza === 'held' }" data-testid="post-plaza" :data-plaza="p.plaza">{{ t('ps.pz.' + p.plaza) }}</span>
               <span v-if="p.pinned" class="ox-tag gold">{{ t('fd.pinned') }}</span>
               <span v-if="multiBrand()" class="ox-tag">{{ brandName(p) }}</span>
               <span v-if="p.status !== 'scheduled'" class="muted small">{{ when(p.at) }}</span>

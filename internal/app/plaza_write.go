@@ -1,0 +1,652 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+// Customers' posts in the plaza (docs/FEED_PLAZA_DESIGN.md §8): words and
+// pictures (no video, Q10), one topic, and maybe a store they ordered from
+// with the products they had. They pass the gate, the levels and the pace
+// (§12), their city's state and their country's rules (§12.4, §13.3), the
+// word list, the same text or picture again (§12.3), and the model.
+
+const (
+	// postSameLeast: a post this long or longer is compared for "the same again"
+	postSameLeast = 6
+	// photoSameBits: two pictures this close (bits of their fingerprints) are the same picture
+	photoSameBits = 5
+	// photosPerHour a customer may upload
+	photosPerHour = 60
+)
+
+var postPhotoRe = regexp.MustCompile(`^` + regexp.QuoteMeta(imagePath) + `([0-9a-f]{16,64})$`)
+
+// ---- pictures ----
+
+// PostPhoto is a picture a customer uploaded for a post.
+type PostPhoto struct {
+	URL string `json:"url"`
+	W   int    `json:"w"`
+	H   int    `json:"h"`
+}
+
+// SavePostPhoto keeps a picture for a customer's post: the browser has
+// shrunk it and taken its location out (§8.2, §18.3). Its fingerprint is
+// kept to find the same picture again (§12.3).
+func (a *App) SavePostPhoto(ctx context.Context, customerID int64, up Upload, w, h int) (*PostPhoto, error) {
+	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	var n int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM post_photos WHERE customer_id=$1 AND created_at > now() - interval '1 hour'`,
+		customerID).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= photosPerHour {
+		return nil, errUploadLimit
+	}
+	f, err := a.place(ctx, "post_photo", 0, up, jpegOnly)
+	if err != nil {
+		return nil, err
+	}
+	body := f.Data
+	token := ""
+	if f.Object != nil {
+		token = *f.Object
+		if body == nil {
+			body = a.objectBytes(ctx, token)
+		}
+	} else {
+		// kept here: as short as a store's pictures, since /images/ takes a
+		// token of 32 for one in the object store
+		token = hex.EncodeToString(randomBytes(12))
+	}
+	var hash *int64
+	if h, ok := photoHash(body); ok {
+		hash = &h
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO post_photos (token, customer_id, image, object, w, h, hash) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		token, customerID, f.Data, f.Object, max(w, 0), max(h, 0), hash); err != nil {
+		return nil, err
+	}
+	return &PostPhoto{URL: imagePath + token, W: max(w, 0), H: max(h, 0)}, nil
+}
+
+// objectBytes reads a picture just put in the object store, to take its fingerprint; nil when it cannot.
+func (a *App) objectBytes(ctx context.Context, token string) []byte {
+	store := a.objects()
+	if store == nil {
+		return nil
+	}
+	var key, bucket string
+	if err := a.DB.QueryRow(ctx, `SELECT key, bucket FROM uploads WHERE token=$1`, token).Scan(&key, &bucket); err != nil {
+		return nil
+	}
+	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes, "")
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// photoHash is a picture's fingerprint (a difference hash): nearly the same
+// pictures, shrunk or saved again, differ in a few of its 64 bits.
+func photoHash(b []byte) (int64, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	img, _, err := image.Decode(bytes.NewReader(b))
+	if err != nil {
+		return 0, false
+	}
+	r := img.Bounds()
+	if r.Dx() < 9 || r.Dy() < 8 {
+		return 0, false
+	}
+	// the mean grey of 9×8 blocks
+	var grey [8][9]float64
+	for y := range 8 {
+		for x := range 9 {
+			x0, x1 := r.Min.X+x*r.Dx()/9, r.Min.X+(x+1)*r.Dx()/9
+			y0, y1 := r.Min.Y+y*r.Dy()/8, r.Min.Y+(y+1)*r.Dy()/8
+			var sum float64
+			n := 0
+			// a few points of each block are enough
+			for yy := y0; yy < y1; yy += max(1, (y1-y0)/6) {
+				for xx := x0; xx < x1; xx += max(1, (x1-x0)/6) {
+					cr, cg, cb, _ := img.At(xx, yy).RGBA()
+					sum += 0.299*float64(cr) + 0.587*float64(cg) + 0.114*float64(cb)
+					n++
+				}
+			}
+			if n > 0 {
+				grey[y][x] = sum / float64(n)
+			}
+		}
+	}
+	var h uint64
+	for y := range 8 {
+		for x := range 8 {
+			h <<= 1
+			if grey[y][x] > grey[y][x+1] {
+				h |= 1
+			}
+		}
+	}
+	return int64(h), true
+}
+
+// samePhotos counts the pictures of other posts of the last day that are
+// the same as one of these (§12.3).
+func samePhotos(ctx context.Context, q Querier, tokens []string) (int, error) {
+	if len(tokens) == 0 {
+		return 0, nil
+	}
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM post_photos o JOIN post_photos m ON m.token = ANY($1) AND m.hash IS NOT NULL
+		WHERE o.token <> ALL($1) AND o.hash IS NOT NULL AND o.created_at > now() - interval '1 day'
+		  AND bit_count((o.hash # m.hash)::bit(64)) <= $2
+		  AND EXISTS (SELECT 1 FROM posts p WHERE p.created_at > now() - interval '1 day'
+			AND p.media @> jsonb_build_array(jsonb_build_object('url', $3 || o.token)))`, tokens, photoSameBits, imagePath).Scan(&n)
+	return n, err
+}
+
+// ---- the stores a customer may tag ----
+
+// TagOrder is an order a customer may tag their post with: the store and
+// the products, never the order's number, total or address (§8.2).
+type TagOrder struct {
+	OrderID int64          `json:"order_id"`
+	Store   PostFace       `json:"store"`
+	BrandID int64          `json:"brand_id"`
+	PlazaID int64          `json:"plaza_id"`
+	At      time.Time      `json:"at"`
+	Items   []TagOrderItem `json:"items"`
+}
+
+// TagOrderItem is a product of the order.
+type TagOrderItem struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	NameEn string `json:"name_en,omitempty"`
+}
+
+// tagOrderSQL is an order (o) of the customer ($1) finished within the days a tag allows.
+const tagOrderSQL = `o.customer_id = $1 AND o.fulfillment_status IN ('delivered', 'picked_up') AND o.brand_id IS NOT NULL
+	AND coalesce(o.completed_at, o.updated_at) > now() - make_interval(days => ` + "90" + `)`
+
+// TagOrders lists the customer's orders of the last 90 days they may tag a post with (Q13).
+func (a *App) TagOrders(ctx context.Context, customerID int64) ([]TagOrder, error) {
+	if err := a.syncPlazas(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT o.id, o.brand_id, coalesce(pc.plaza_id, 0), o.created_at FROM orders o
+		JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
+		LEFT JOIN `+plazaCityOf+`
+		WHERE `+tagOrderSQL+` AND b.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 30`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (TagOrder, error) {
+		var t TagOrder
+		return t, r.Scan(&t.OrderID, &t.BrandID, &t.PlazaID, &t.At)
+	})
+	if err != nil || len(out) == 0 {
+		return []TagOrder{}, err
+	}
+	var brands, ids []int64
+	for _, t := range out {
+		brands, ids = append(brands, t.BrandID), append(ids, t.OrderID)
+	}
+	faces, err := brandFaces(ctx, a.DB, brands)
+	if err != nil {
+		return nil, err
+	}
+	items := map[int64][]TagOrderItem{}
+	irows, err := a.DB.Query(ctx, `SELECT DISTINCT ON (order_id, item_id) order_id, item_id, name, name_en FROM order_items
+		WHERE order_id = ANY($1) AND prep_status <> 'cancelled' AND item_id > 0 ORDER BY order_id, item_id, id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for irows.Next() {
+		var oid int64
+		var it TagOrderItem
+		if err := irows.Scan(&oid, &it.ID, &it.Name, &it.NameEn); err != nil {
+			irows.Close()
+			return nil, err
+		}
+		items[oid] = append(items[oid], it)
+	}
+	irows.Close()
+	if err := irows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Store = faces[out[i].BrandID]
+		out[i].Items = items[out[i].OrderID]
+		if out[i].Items == nil {
+			out[i].Items = []TagOrderItem{}
+		}
+	}
+	return out, nil
+}
+
+// ---- writing ----
+
+// CustomerPostIn is a post a customer writes.
+type CustomerPostIn struct {
+	Body   string      `json:"body"`
+	Photos []PostPhoto `json:"photos"`
+	Topic  string      `json:"topic"`
+	// OrderID tags the post with the store of one of their orders, Items the products they had
+	OrderID int64   `json:"order_id"`
+	Items   []int64 `json:"items"`
+	// At is where they are, PlazaID the city the page shows (§10.4)
+	At      *LatLng `json:"at"`
+	PlazaID int64   `json:"plaza_id"`
+	// Anyway: they saw the reminder (§8.4) and send it as it is
+	Anyway bool   `json:"anyway"`
+	Lang   string `json:"lang"`
+}
+
+func (in *CustomerPostIn) clean() error {
+	in.Body = strings.TrimSpace(in.Body)
+	if utf8.RuneCountInString(in.Body) > postBodyMax {
+		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
+	}
+	if in.Body == "" && len(in.Photos) == 0 {
+		return ErrValidation("write something or add a picture")
+	}
+	if len(in.Photos) > postImagesMax {
+		return ErrValidation(fmt.Sprintf("a post holds at most %d pictures", postImagesMax))
+	}
+	if !slices.Contains(customerTopics, in.Topic) {
+		return ErrValidation("pick a topic")
+	}
+	if len(in.Items) > plazaTagItems {
+		return ErrValidation(fmt.Sprintf("show at most %d products", plazaTagItems))
+	}
+	if in.OrderID == 0 {
+		in.Items = nil
+	}
+	if in.At != nil && !validLatLng(*in.At) {
+		in.At = nil
+	}
+	if !IsLang(in.Lang) {
+		in.Lang = ""
+	}
+	return nil
+}
+
+// readPhotos checks the pictures are the customer's own uploads.
+func readPhotos(ctx context.Context, q Querier, customerID int64, in []PostPhoto) ([]PostMedia, []string, error) {
+	out := []PostMedia{}
+	var tokens []string
+	for _, p := range in {
+		m := postPhotoRe.FindStringSubmatch(p.URL)
+		if m == nil {
+			return nil, nil, ErrValidation("a picture of the post is not one uploaded here")
+		}
+		var w, h int
+		err := q.QueryRow(ctx, `SELECT w, h FROM post_photos WHERE token=$1 AND customer_id=$2`, m[1], customerID).Scan(&w, &h)
+		if isNoRows(err) {
+			return nil, nil, ErrValidation("a picture of the post is not one uploaded here")
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if w == 0 {
+			w, h = max(p.W, 0), max(p.H, 0)
+		}
+		out = append(out, PostMedia{T: "image", URL: p.URL, W: w, H: h})
+		tokens = append(tokens, m[1])
+	}
+	return out, tokens, nil
+}
+
+// postTag reads the store and products a post is tagged with: an order of
+// the customer's, finished within 90 days, and products of it.
+func postTag(ctx context.Context, tx pgx.Tx, customerID, orderID int64, items []int64) (brandID, branchID int64, tag []tagItem, err error) {
+	err = tx.QueryRow(ctx, `SELECT o.brand_id, o.branch_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
+		WHERE o.id = $2 AND `+tagOrderSQL, customerID, orderID).Scan(&brandID, &branchID)
+	if isNoRows(err) {
+		return 0, 0, nil, Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a store you had an order from in the last 90 days")
+	}
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	tag = []tagItem{}
+	for _, id := range items {
+		if slices.ContainsFunc(tag, func(t tagItem) bool { return t.ID == id }) {
+			continue
+		}
+		var name string
+		err := tx.QueryRow(ctx, `SELECT name FROM order_items WHERE order_id=$1 AND item_id=$2 AND prep_status <> 'cancelled' ORDER BY id LIMIT 1`,
+			orderID, id).Scan(&name)
+		if isNoRows(err) {
+			return 0, 0, nil, ErrValidation("a product shown is not one of the order")
+		}
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		tag = append(tag, tagItem{ID: id, Name: name})
+	}
+	return brandID, branchID, tag, nil
+}
+
+// SavedPost is a post a customer just wrote: Status says whether it is out or waiting.
+type SavedPost struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+}
+
+// CreateCustomerPost writes a customer's post in their city (§8).
+func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in CustomerPostIn, idemKey string) (*SavedPost, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	chk, err := a.checkText(ctx, in.Body, false)
+	if err != nil {
+		return nil, err
+	}
+	// a store that moved to a city of the addresses with no city of the plaza yet
+	if err := a.syncPlazas(ctx); err != nil {
+		return nil, err
+	}
+	out := &SavedPost{}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		scope := fmt.Sprintf("customer_post:%d", customerID)
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), out); err != nil || replayed {
+			return err
+		}
+		w, rules, err := a.mayWrite(ctx, tx, customerID, "post", 0)
+		if err != nil {
+			return err
+		}
+		// the city: the tagged store's, or where they are (§10.4, Q23)
+		var brandID int64
+		var tag []tagItem
+		var plazaID int64
+		if in.OrderID != 0 {
+			var branchID int64
+			if brandID, branchID, tag, err = postTag(ctx, tx, customerID, in.OrderID, in.Items); err != nil {
+				return err
+			}
+			if plazaID, err = branchPlaza(ctx, tx, branchID); err != nil {
+				return err
+			}
+		} else {
+			here, _, err := a.customerPlaza(ctx, tx, customerID, in.At)
+			if err != nil {
+				return err
+			}
+			if here == 0 {
+				return errPlazaUnknown
+			}
+			if in.PlazaID != 0 && in.PlazaID != here {
+				return errPlazaNotHere
+			}
+			plazaID = here
+		}
+		if tag == nil {
+			tag = []tagItem{}
+		}
+		var place *plazaInfo
+		if plazaID != 0 {
+			if place, err = loadPlaza(ctx, tx, plazaID); err != nil {
+				return err
+			}
+			if !place.shown(rules) {
+				return errPlazaClosedOut
+			}
+		}
+		pc, err := a.checkPlace(ctx, tx, rules, w, customerID, place, "post", true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case chk.Contact != "":
+			return errContact(chk.Contact)
+		case chk.Block:
+			return errBlocked(chk.BlockRule)
+		case chk.Rude && !in.Anyway:
+			return errKindness
+		}
+		media, tokens, err := readPhotos(ctx, tx, customerID, in.Photos)
+		if err != nil {
+			return err
+		}
+		key := sameKey(in.Body, postSameLeast)
+		seen, err := seenBefore(ctx, tx, key, 0)
+		if err != nil {
+			return err
+		}
+		pics, err := samePhotos(ctx, tx, tokens)
+		if err != nil {
+			return err
+		}
+		dupe := key != "" && seen >= rules.SameCount-1 || pics >= rules.SameCount-1
+		src := ""
+		switch {
+		case chk.Held || chk.Rude:
+			src = "words"
+		case dupe:
+			src = "dupe"
+		case pc.held:
+			src = "strict"
+		case w.level(rules) == "limited", w.posts < rules.NewHeld:
+			src = "prereview"
+		}
+		held := src != ""
+		status := "published"
+		switch {
+		case held:
+			status = "pending"
+		case a.aiReviewOn(rules):
+			status = "checking"
+		}
+		mediaJSON, _ := json.Marshal(media)
+		tagJSON, _ := json.Marshal(tag)
+		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
+				tag_brand_id, tag_order_id, tag_items, same_key)
+			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12) RETURNING id`,
+			customerID, in.Body, in.Lang, mediaJSON, status, held, plazaID, in.Topic, brandID, in.OrderID, tagJSON, key).Scan(&out.ID); err != nil {
+			return err
+		}
+		out.Status = status
+		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, customerID, plazaID); err != nil {
+			return err
+		}
+		if err := a.afterCustomerPost(ctx, tx, rules, out.ID, customerID, status, src, chk); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// afterCustomerPost is what follows a customer's post being written: held
+// ones open a case, the model reads it, one in ten out straight away is looked at.
+func (a *App) afterCustomerPost(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, customerID int64, status, src string, chk *TextCheck) error {
+	if status == "pending" {
+		if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: postID, CustomerID: customerID, Source: src, Priority: 2, Words: chk.Hits}); err != nil {
+			return err
+		}
+	}
+	if a.aiReviewOn(rules) {
+		return enqueue(ctx, tx, "community_review", communityReviewJob{Kind: "post", ID: postID})
+	}
+	if status == "published" && sampled(rules) {
+		_, err := openCase(ctx, tx, caseIn{Kind: "post", ID: postID, CustomerID: customerID, Source: "sample", Priority: 3})
+		return err
+	}
+	return nil
+}
+
+// errEditLate: a customer's post is changed within 15 minutes, then only deleted (Q31).
+var errEditLate = Err(http.StatusConflict, "EDIT_LATE", "a post can be changed within 15 minutes; it can still be deleted")
+
+// EditCustomerPost changes a customer's post within 15 minutes: its words,
+// pictures and topic; it is checked again as a new one is (Q31).
+func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in CustomerPostIn) (*SavedPost, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	chk, err := a.checkText(ctx, in.Body, false)
+	if err != nil {
+		return nil, err
+	}
+	out := &SavedPost{ID: postID}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var status string
+		var created time.Time
+		var plazaID int64
+		err := tx.QueryRow(ctx, `SELECT status, created_at, coalesce(plaza_id, 0) FROM posts WHERE id=$1 AND customer_id=$2 FOR UPDATE`,
+			postID, customerID).Scan(&status, &created, &plazaID)
+		if isNoRows(err) || err == nil && (status == "deleted" || status == "removed") {
+			return errPostNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if time.Since(created) > postEditWindow {
+			return errEditLate
+		}
+		rules, err := a.communityRules(ctx)
+		if err != nil {
+			return err
+		}
+		if rules.Paused {
+			return errCommunityPaused
+		}
+		w, err := a.writer(ctx, tx, customerID)
+		if err != nil {
+			return err
+		}
+		if w.muted != nil {
+			return errMuted(*w.muted)
+		}
+		place, err := postPlaza(ctx, tx, "customer", plazaID, 0)
+		if err != nil {
+			return err
+		}
+		pc, err := a.checkPlace(ctx, tx, rules, w, customerID, place, "edit", true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case chk.Contact != "":
+			return errContact(chk.Contact)
+		case chk.Block:
+			return errBlocked(chk.BlockRule)
+		case chk.Rude && !in.Anyway:
+			return errKindness
+		}
+		media, tokens, err := readPhotos(ctx, tx, customerID, in.Photos)
+		if err != nil {
+			return err
+		}
+		key := sameKey(in.Body, postSameLeast)
+		seen, err := seenBefore(ctx, tx, key, postID)
+		if err != nil {
+			return err
+		}
+		pics, err := samePhotos(ctx, tx, tokens)
+		if err != nil {
+			return err
+		}
+		src := ""
+		switch {
+		case chk.Held || chk.Rude:
+			src = "words"
+		case key != "" && seen >= rules.SameCount-1 || pics >= rules.SameCount-1:
+			src = "dupe"
+		case pc.held:
+			src = "strict"
+		case status == "pending" || w.level(rules) == "limited":
+			src = "prereview"
+		}
+		next := "published"
+		switch {
+		case src != "":
+			next = "pending"
+		case a.aiReviewOn(rules):
+			next = "checking"
+		}
+		mediaJSON, _ := json.Marshal(media)
+		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, topic=$4, status=$5, held=$6, same_key=$7, tr='{}', edited_at=now(),
+				lang = CASE WHEN $8 = '' THEN lang ELSE $8 END WHERE id=$1`,
+			postID, in.Body, mediaJSON, in.Topic, next, src != "", key, in.Lang); err != nil {
+			return err
+		}
+		out.Status = next
+		return a.afterCustomerPost(ctx, tx, rules, postID, customerID, next, src, chk)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteMyPost takes down a customer's own post (§8.4: at any time); the
+// platform keeps it 90 days.
+func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now() WHERE id=$1 AND customer_id=$2 AND status NOT IN ('deleted', 'removed')`,
+			postID, customerID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errPostNotFound
+		}
+		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
+			WHERE target_kind='post' AND target_id=$1 AND status='open'`, postID)
+		return err
+	})
+}
+
+// DeleteCommentOnMyPost takes down a comment under the customer's own post
+// (§8.4: unlike a store, a customer may, to keep off those who harass them).
+func (a *App) DeleteCommentOnMyPost(ctx context.Context, customerID, commentID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadTarget(ctx, tx, "comment", commentID, true)
+		if err == ErrNotFound {
+			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
+		}
+		if err != nil {
+			return err
+		}
+		var owner int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(customer_id, 0) FROM posts WHERE id=$1`, t.PostID).Scan(&owner); err != nil {
+			return err
+		}
+		if owner != customerID || t.Status == "deleted" || t.Status == "removed" {
+			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
+		}
+		if err := setTargetStatus(ctx, tx, t, "deleted"); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='动态作者已删除'
+			WHERE target_kind='comment' AND target_id=$1 AND status='open'`, commentID)
+		return err
+	})
+}

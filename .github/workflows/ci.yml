@@ -147,6 +147,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/assistant-debug.cjs
       - name: Store posts and the community
         run: node -r ./e2e/patient-login.cjs e2e/posts.cjs
+      - name: The plaza nearby
+        run: node -r ./e2e/patient-login.cjs e2e/plaza.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

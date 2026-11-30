@@ -28,6 +28,8 @@ const f = reactive({
   at: '',
   pin: !!props.post?.pinned,
   comments: props.post ? props.post.comments_on : true,
+  // also to the plaza of the store's city (§7.5): once a day a branch
+  plaza: props.post ? !!props.post.plaza && props.post.plaza !== 'out' : true,
 })
 const views = reactive<Record<string, CardView>>(Object.fromEntries((props.post?.cards ?? []).map(v => [cardKey(v), v])))
 const error = ref(''), busy = ref(false), uploading = ref(0)
@@ -127,7 +129,7 @@ async function save() {
   const others = f.also ? props.brands.filter(b => b.id !== f.brand && b.active).map(b => b.id) : []
   const body: PostIn = {
     brand_ids: [f.brand, ...others], template: f.template, body: f.body.trim(), media: f.media, cards: f.cards,
-    publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin, comments_on: f.comments,
+    publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin, comments_on: f.comments, plaza: f.plaza,
   }
   try {
     if (editing) {
@@ -208,6 +210,8 @@ async function save() {
         <div class="fld">
           <label v-if="!editing" class="chk"><input v-model="f.pin" type="checkbox" data-testid="pc-pin" /> {{ t('ps.pin') }}</label>
           <label class="chk"><input v-model="f.comments" type="checkbox" data-testid="pc-comments" /> {{ t('ps.comments_on') }}</label>
+          <label v-if="!editing || props.post?.status === 'scheduled'" class="chk"><input v-model="f.plaza" type="checkbox" data-testid="pc-plaza" /> {{ t('ps.to_plaza') }}</label>
+          <p v-if="(!editing || props.post?.status === 'scheduled') && f.plaza" class="muted small pz-hint">{{ t('ps.to_plaza_hint') }}</p>
         </div>
       </section>
 
@@ -248,6 +252,7 @@ textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border
 .chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 14px; cursor: pointer; }
 .chips button.on { border-color: var(--brand); color: var(--brand); background: var(--pink); font-weight: 600; }
 .chk { display: flex; gap: 8px; align-items: center; }
+.pz-hint { margin: -4px 0 0 26px; }
 .media { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .thumb { position: relative; width: 92px; height: 92px; border-radius: 8px; overflow: hidden; background: #3b2a20; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }

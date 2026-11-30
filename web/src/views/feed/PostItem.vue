@@ -6,15 +6,17 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { post as send } from '../../api'
-import { cardKey, type CardView } from '../../cards'
+import { cardKey, cardLink, type CardView } from '../../cards'
 import { locale, pick, t } from '../../i18n'
+import { money } from '../../moneyFmt'
+import { blockPerson, canEdit, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
-import { fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+import { blocked, fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 
 const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean }>()
-const emit = defineEmits<{ card: [v: CardView]; open: [] }>()
+const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
 
@@ -93,8 +95,52 @@ async function removeMine(c: PostComment) {
 }
 
 const menu = ref(false)
-function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug) }
+function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug, p.value.author.kind === 'customer' ? p.value.author.handle : '') }
 const enter = () => { if (p.value.author.slug) void router.push(storePath(p.value.author.slug)) }
+
+// who wrote it: a customer's page, or the store (§9.1)
+const authorTo = (f: PostFace) => f.kind === 'customer' ? (f.handle ? personPath(f.handle) : '') : f.slug ? storePath(f.slug) : ''
+const isCustomer = computed(() => p.value.author.kind === 'customer')
+// the writer of a customer's post may take comments under it away (§8.4)
+const ownsPost = computed(() => !!p.value.mine && isCustomer.value)
+async function removeUnderMine(c: PostComment) {
+  if (!confirm(t('pz.cm_delete_confirm'))) return
+  try { await deleteCommentOnMine(p.value.id, c.id); await fresh(p.value) } catch (e) { note(plazaError(e)) }
+}
+
+// the store a customer ordered from, and what they had ("同款", §7.4)
+const tag = computed(() => p.value.tag)
+const go = (v: CardView) => { const to = cardLink(v); if (to) void router.push(to) }
+
+// "…": copy the link, block the writer, hide the store, change or delete one's own (§7.4)
+const link = () => `${location.origin}/p/${p.value.id}`
+async function share() {
+  menu.value = false
+  const url = link()
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ url }); return }
+    await navigator.clipboard.writeText(url)
+    note(t('pz.copied'))
+  } catch { /* the reader closed the sheet */ }
+}
+async function block() {
+  menu.value = false
+  const h = p.value.author.handle
+  if (!h || !(await signedIn(router, props.slug)) || !confirm(t('pz.block_confirm'))) return
+  try { await blockPerson(h, true); note(t('pz.blocked')); blocked(h); emit('gone') } catch (e) { note(plazaError(e)) }
+}
+async function hide() {
+  menu.value = false
+  const b = p.value.brand_id
+  if (!b || !(await signedIn(router, props.slug)) || !confirm(t('pz.hide_store_confirm'))) return
+  try { await hideBrand(b, true); note(t('pz.hidden_store')); emit('gone') } catch (e) { note(plazaError(e)) }
+}
+function edit() { menu.value = false; void router.push(`/plaza/edit/${p.value.id}`) }
+async function remove() {
+  menu.value = false
+  if (!confirm(t('pz.delete_confirm'))) return
+  try { await deleteMyPost(p.value.id); note(t('pz.deleted')); emit('gone') } catch (e) { note(plazaError(e)) }
+}
 </script>
 
 <template>
@@ -103,14 +149,18 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
     <div class="fp-main">
       <div class="fp-head">
-        <b class="nm">{{ nameOf(p.author) }}</b>
+        <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
+        <b v-else class="nm">{{ nameOf(p.author) }}</b>
         <i v-if="detail && p.author.kind === 'brand'" class="tag-store">{{ t('fd.store_tag') }}</i>
         <span class="grow"></span>
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
       </div>
-      <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+      <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.city"> · {{ p.city }}</template><template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+      <p v-if="p.mine && p.status === 'pending'" class="held" data-testid="post-checking">{{ t('pz.posted_check') }}</p>
+      <p v-else-if="p.mine && p.plaza === 'held'" class="held" data-testid="post-plaza-held">{{ t('pz.plaza_held') }}</p>
 
       <p ref="textEl" class="tx" :class="{ clip: !detail && !full }" data-testid="post-text">{{ textOf('post', p.id, p.body) }}</p>
+      <span v-if="p.topic" class="topic" data-testid="post-topic">#{{ topicName(p.topic) }}</span>
       <div class="tx-ops" v-if="long || foreign(p.lang)">
         <button v-if="long" type="button" class="link" data-testid="post-full" @click="full = !full">{{ full ? t('fd.less') : t('fd.full') }}</button>
         <button v-if="foreign(p.lang)" type="button" class="link" data-testid="post-translate" @click="translate('post', p.id)">{{ showTr.has('post' + p.id) ? t('fd.original') : t('fd.translate') }}</button>
@@ -125,6 +175,26 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
         <i class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
         <span class="vh">{{ t('fd.video') }}</span>
       </button>
+
+      <div v-if="tag" class="tagbar" data-testid="post-tag">
+        <span class="tlogo" :style="tag.store.brand_color && !tag.store.logo ? { background: tag.store.brand_color } : {}">
+          <img v-if="tag.store.logo" :src="tag.store.logo" alt="" /><template v-else>{{ [...(tag.store.name ?? '')][0] }}</template></span>
+        <span class="tname"><b>{{ tag.store.name }}</b><i class="ordered">✓ {{ t('pz.ordered_tag') }}</i>
+          <small v-if="tag.store.rating">★{{ tag.store.rating.toFixed(1) }}</small></span>
+        <button type="button" class="tgo" data-testid="post-tag-enter" @click="go(tag.store)">{{ t('pz.enter') }}</button>
+      </div>
+      <div v-if="tag && tag.items.length && detail" class="same" data-testid="post-same">
+        <h4>{{ t('pz.same_title') }}</h4>
+        <div class="same-list">
+          <div v-for="v in tag.items" :key="v.id" class="si" :class="{ off: v.state !== 'ok' }">
+            <span class="sp"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /></span>
+            <b>{{ itemName(v) }}</b>
+            <small v-if="v.price">{{ money(v.price, v.currency) }}</small>
+            <button type="button" :disabled="v.state !== 'ok'" data-testid="same-go" @click="go(v)">{{ t('pz.same') }}</button>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="tag && tag.items.length" class="same-line">{{ t('pz.same_title') }}：{{ tag.items.map(itemName).join('、') }}</div>
 
       <CardMessage v-if="p.cards.length" class="fp-cards" :refs="refs" :views="views" viewer="customer" :mine="false" :busy="claiming"
         @go="v => emit('card', v)" @claim="claim" />
@@ -141,7 +211,16 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
           <span>{{ p.comment_count || t('fd.comment') }}</span></button>
         <span class="menu-wrap">
           <button type="button" class="act dots" :aria-label="t('fd.report')" data-testid="post-more" @click="menu = !menu">⋯</button>
-          <span v-if="menu" class="menu"><button type="button" data-testid="post-report" @click="reportPost">{{ t('fd.report') }}</button></span>
+          <span v-if="menu" class="menu">
+            <button v-if="canEdit(p)" type="button" data-testid="post-edit" @click="edit">{{ t('pz.edit') }}</button>
+            <button v-if="ownsPost" type="button" data-testid="post-delete" @click="remove">{{ t('pz.delete') }}</button>
+            <button type="button" data-testid="post-share" @click="share">{{ t('pz.copy_link') }}</button>
+            <template v-if="!p.mine">
+              <button type="button" data-testid="post-report" @click="reportPost">{{ t('fd.report') }}</button>
+              <button v-if="isCustomer && p.author.handle" type="button" data-testid="post-block" @click="block">{{ t('pz.block') }}</button>
+              <button v-if="!isCustomer && p.brand_id && detail" type="button" data-testid="post-hide-store" @click="hide">{{ t('pz.hide_store') }}</button>
+            </template>
+          </span>
         </span>
       </div>
 
@@ -167,7 +246,7 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
       <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
-          <div class="who">{{ nameOf(c.author) }}<em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
           <p>{{ textOf('comment', c.id, c.body) }}</p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
@@ -175,7 +254,10 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
             <button v-if="!c.mine && p.comments_on" type="button" class="link" data-testid="cm-reply" @click="writeComment(router, p, slug, c)">{{ t('fd.reply') }}</button>
             <button v-if="foreign(c.lang)" type="button" class="link" @click="translate('comment', c.id)">{{ showTr.has('comment' + c.id) ? t('fd.original') : t('fd.translate') }}</button>
             <button v-if="c.mine" type="button" class="link" data-testid="cm-delete" @click="removeMine(c)">{{ t('fd.delete') }}</button>
-            <button v-else type="button" class="link" data-testid="cm-report" @click="reportIt(router, 'comment', c.id, slug)">{{ t('fd.report') }}</button>
+            <template v-else>
+              <button type="button" class="link" data-testid="cm-report" @click="reportIt(router, 'comment', c.id, slug, c.author.handle)">{{ t('fd.report') }}</button>
+              <button v-if="ownsPost" type="button" class="link" data-testid="cm-remove" @click="removeUnderMine(c)">{{ t('pz.cm_delete') }}</button>
+            </template>
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
             <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b>
@@ -186,7 +268,10 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
               <button v-if="!a.mine && p.comments_on" type="button" class="link" @click="writeComment(router, p, slug, a)">{{ t('fd.reply') }}</button>
               <button v-if="foreign(a.lang)" type="button" class="link" @click="translate('comment', a.id)">{{ showTr.has('comment' + a.id) ? t('fd.original') : t('fd.translate') }}</button>
               <button v-if="a.mine" type="button" class="link" @click="removeMine(a)">{{ t('fd.delete') }}</button>
-              <button v-else type="button" class="link" @click="reportIt(router, 'comment', a.id, slug)">{{ t('fd.report') }}</button>
+              <template v-else>
+                <button type="button" class="link" @click="reportIt(router, 'comment', a.id, slug, a.author.handle)">{{ t('fd.report') }}</button>
+                <button v-if="ownsPost" type="button" class="link" @click="removeUnderMine(a)">{{ t('pz.cm_delete') }}</button>
+              </template>
             </span>
           </div>
         </div>
@@ -205,6 +290,28 @@ const enter = () => { if (p.value.author.slug) void router.push(storePath(p.valu
 .fp-main { min-width: 0; }
 .fp-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .nm { color: var(--red, #9b1c1c); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.held { margin: 4px 0 0; font-size: 12px; color: #b7791f; }
+.topic { display: inline-block; margin-top: 4px; color: #3d5f8f; font-size: 14px; }
+.tagbar { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; background: #fdf6ea; border: 1px solid #f0dcc0; border-radius: 12px; max-width: 460px; }
+.tlogo { width: 40px; height: 40px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 700; }
+.tlogo img { width: 100%; height: 100%; object-fit: cover; }
+.tname { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.tname b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tname small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.ordered { font-style: normal; font-size: 11px; color: #2f7d4f; background: #e3f3e8; border-radius: 4px; padding: 0 5px; line-height: 18px; }
+.tgo { flex: none; border: 0; border-radius: 999px; background: var(--red, #9b1c1c); color: #fff; padding: 6px 14px; cursor: pointer; font-size: 13px; }
+.same { margin-top: 12px; }
+.same h4 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.same-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 460px; }
+.si { display: grid; gap: 3px; border: 1px solid #f0dcc0; border-radius: 10px; overflow: hidden; background: #fff; padding-bottom: 8px; }
+.si.off { opacity: .55; }
+.sp { aspect-ratio: 4 / 3; background: #f4ead9; }
+.sp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.si b { font-size: 13px; font-weight: 500; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si small { color: var(--red, #9b1c1c); font-weight: 600; padding: 0 8px; }
+.si button { margin: 2px 8px 0; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; border-radius: 999px; padding: 3px 0; cursor: pointer; font-size: 13px; }
+.si button:disabled { cursor: default; }
+.same-line { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .tag-store { font-style: normal; font-size: 11px; background: var(--red, #9b1c1c); color: #fff; border-radius: 4px; padding: 0 5px; line-height: 18px; flex: none; }
 .grow { flex: 1; }
 .enter { flex: none; border-radius: 999px; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; }
