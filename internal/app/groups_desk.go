@@ -45,6 +45,8 @@ type GroupDeskItem struct {
 	NoticeCards       []CardRef  `json:"notice_cards"`
 	WelcomeCards      []CardRef  `json:"welcome_cards"`
 	CreatedAt         time.Time  `json:"created_at"`
+	// Offers: what offers the group may still get today (§11.1)
+	Offers OfferRoom `json:"offers"`
 }
 
 // GroupDesk is the store's group page.
@@ -56,6 +58,12 @@ type GroupDesk struct {
 	Country     GroupCountry     `json:"country"`
 	HistoryDays int              `json:"history_days"`
 	SlowSteps   []int            `json:"slow_steps"`
+	// the night hours of the store's day without offers (§11.1)
+	QuietFrom int `json:"quiet_from"`
+	QuietTo   int `json:"quiet_to"`
+	MaxPolls  int `json:"max_polls"`
+	// Timezone: the store's, so times on the plan page read in store time
+	Timezone string `json:"timezone"`
 }
 
 // StoreGroups lists the store's groups of the brands the person works on.
@@ -64,12 +72,13 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	if err != nil {
 		return nil, err
 	}
-	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps}
+	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
+		QuietFrom: rules.QuietFrom, QuietTo: rules.QuietTo, MaxPolls: rules.MaxPolls}
 	if out.Limits, err = storeGroupLimits(ctx, a.DB, rules, branchID); err != nil {
 		return nil, err
 	}
 	var cc string
-	if err := a.DB.QueryRow(ctx, `SELECT country_code FROM branches WHERE id=$1`, branchID).Scan(&cc); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT country_code, timezone FROM branches WHERE id=$1`, branchID).Scan(&cc, &out.Timezone); err != nil {
 		return nil, err
 	}
 	if out.Country, err = groupCountryOf(ctx, a.DB, cc); err != nil {
@@ -89,6 +98,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	}
 	defer rows.Close()
 	brands := []int64{}
+	var live []*chatGroup
 	for rows.Next() {
 		var g chatGroup
 		var nc, wc []byte
@@ -116,6 +126,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		_ = json.Unmarshal(nc, &it.NoticeCards)
 		_ = json.Unmarshal(wc, &it.WelcomeCards)
 		out.Groups = append(out.Groups, it)
+		live = append(live, &g)
 		if !slices.Contains(brands, g.BrandID) {
 			brands = append(brands, g.BrandID)
 		}
@@ -124,6 +135,14 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		return nil, err
 	}
 	rows.Close()
+	now := time.Now()
+	for i, g := range live {
+		if g.active() {
+			if out.Groups[i].Offers, err = a.offerRoom(ctx, a.DB, g, rules, now); err != nil {
+				return nil, err
+			}
+		}
+	}
 	cr, err := a.DB.Query(ctx, `SELECT brand_id, code FROM group_codes WHERE group_id IS NULL AND brand_id = ANY($1)`, brands)
 	if err != nil {
 		return nil, err

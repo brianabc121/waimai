@@ -992,5 +992,33 @@
   "ja": "1時間後に待ち合わせです",
   "my": "နောက်တစ်နာရီအတွင်း တွေ့ဆုံရမည်",
   "km": "មួយម៉ោងទៀតដល់ពេលជួប"
+ },
+ "sys.push.grp.rush_soon": {
+  "zh": "你订阅的抢券 1 分钟后开始",
+  "en": "The coupon rush you asked about starts in a minute",
+  "zh-Hant": "你訂閱的搶券 1 分鐘後開始",
+  "th": "การแย่งคูปองที่คุณขอให้เตือนจะเริ่มในอีก 1 นาที",
+  "vi": "Đợt săn phiếu bạn đăng ký nhắc sẽ bắt đầu sau 1 phút",
+  "fr": "La course aux coupons que vous suivez commence dans une minute",
+  "ar": "يبدأ اقتناص القسائم الذي طلبت التذكير به بعد دقيقة",
+  "es": "La carrera de cupones que pediste recordar empieza en un minuto",
+  "ru": "Розыгрыш купонов, о котором вы просили напомнить, начнётся через минуту",
+  "ja": "リマインド設定したクーポン争奪戦が1分後に始まります",
+  "my": "သင်သတိပေးခိုင်းထားသော ကူပွန်လုပ်ယူခြင်း ၁ မိနစ်အတွင်း စတင်မည်",
+  "km": "ការដណ្តើមគូប៉ុងដែលអ្នកសុំរំលឹកនឹងចាប់ផ្តើមក្នុង 1 នាទីទៀត"
+ },
+ "sys.grp.poll_result": {
+  "zh": "投票结果",
+  "en": "Poll results",
+  "zh-Hant": "投票結果",
+  "th": "ผลโหวต",
+  "vi": "Kết quả bình chọn",
+  "fr": "Résultats du sondage",
+  "ar": "نتائج التصويت",
+  "es": "Resultados de la encuesta",
+  "ru": "Итоги опроса",
+  "ja": "投票結果",
+  "my": "မဲရလဒ်",
+  "km": "លទ្ធផលបោះឆ្នោត"
  }
 }

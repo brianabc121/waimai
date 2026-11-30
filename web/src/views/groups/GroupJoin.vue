@@ -7,6 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../../api'
 import { loadCustomer, loginRoute } from '../../customer'
+import { couponTitle } from '../../coupons'
 import { t } from '../../i18n'
 import { storePath } from '../../site'
 import { GROUP_SOURCES, groupError, groupJoinInfo, joinGroup, speakLine, type GroupJoinInfo } from '../../groups'
@@ -37,6 +38,8 @@ async function load() {
 onMounted(load)
 
 const here = computed(() => !!info.value?.mine && info.value.mine.id === info.value.group?.id)
+// the joining gift a first join brings (§7.3, §10.1); moving brings none
+const gift = computed(() => info.value?.gift && !other.value && !here.value ? couponTitle(info.value.gift, info.value.gift.currency) : '')
 async function join(move = false) {
   const i = info.value
   if (!i || busy.value) return
@@ -79,6 +82,10 @@ const blocked = computed(() => {
           <p class="small">{{ t('grp.speak_line', { how: speakLine(info.group.speak) }) }}</p>
         </div>
       </template>
+      <div v-if="gift && !blocked" class="gj-gift" data-testid="gj-gift">
+        <b>🎁 {{ t('grp.gift_offer', { what: gift }) }}</b>
+        <small>{{ t('grp.gift_note', { n: info.gift!.valid_days }) }}</small>
+      </div>
       <div v-if="error" class="banner bad" data-testid="gj-error">{{ error }}</div>
       <div v-if="blocked" class="banner warn" data-testid="gj-blocked">{{ blocked }}</div>
       <template v-else-if="other" >
@@ -113,4 +120,6 @@ const blocked = computed(() => {
 .gj-rules { justify-self: stretch; text-align: start; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .gj-rules ol { margin: 6px 0; padding-inline-start: 20px; color: var(--muted); font-size: 13.5px; }
 .gj-go { font-size: 16px; padding: 12px; }
+.gj-gift { justify-self: stretch; display: grid; gap: 2px; background: #fff6ec; border: 1px dashed #e6a26a; border-radius: 12px; padding: 10px 14px; }
+.gj-gift b { color: var(--red); } .gj-gift small { color: var(--muted); }
 </style>

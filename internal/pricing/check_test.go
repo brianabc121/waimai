@@ -242,6 +242,29 @@ func TestPricingCheckSamples(t *testing.T) {
 		// tax 262.00 × 12% = 31.44: 293.44. Line tax 252.00 × 12% = 30.24.
 		{"S21 撤销改价后：大份一份", Input{Lines: []Line{{Key: "noodle", Amount: 24000}}, Fees: pickup},
 			want{svc: 1200, tax: 3144, total: 29344, disc: []int64{0}, svcs: []int64{1200}, taxs: []int64{3024}}},
+		// S29 (docs/CUSTOMER_GROUP_DESIGN.md §13): a group coupon is a store coupon. The joining gift, no
+		// minimum 20.00, with the store's 100 off: the 100.00 as in S2 (91.85 / 8.15, 246.15 / 21.85 left),
+		// then the 20.00 on 268.00: 18.3694 / 1.6306 → 18.36 + 1.63, the cent to the chicken: 18.37 / 1.63.
+		// Each dish: 110.22 / 9.78; net 227.78 / 20.22 = 248.00. Service 12.40: 11.389 / 1.011 → 11.39 / 1.01.
+		// Tax (248.00 + 10.00 + 12.40) × 12% = 32.448 → 32.45; by 239.17 / 21.23 / 10.00: 28.702 / 2.548 / 1.200
+		// → 28.70 + 2.54 + 1.20, the cent to the water: 28.70 / 2.55. 368 + 10 + 69 + 12.40 − 120 + 32.45 = 371.85.
+		{"S29 外卖满减100 + 进群礼无门槛券20", Input{Lines: two, Fees: store, Adjustments: []Adjustment{
+			{Kind: "promotion", Stage: StageOrder, Amount: 10000},
+			{Kind: "store_free", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 12000, svc: 1240, tax: 3245, total: 37185,
+				disc: []int64{11022, 978}, svcs: []int64{1139, 101}, taxs: []int64{2870, 255}}},
+		// S30: a rush's "300 off 40" and the joining gift, no promotion, in the coupons' order (threshold,
+		// then no minimum; the threshold on the goods' prices, 368.00). 40.00 on 368.00: 36.7391 / 3.2609 → 36.73 + 3.26, the cent to the chicken: 36.74 / 3.26,
+		// 301.26 / 26.74 left; 20.00 on 328.00: 18.3695 / 1.6305 → 18.37 / 1.63. Each dish: 55.11 / 4.89;
+		// net 282.89 / 25.11 = 308.00. Service 15.40: 14.1445 / 1.2555 → 14.14 + 1.25, the cent to the water:
+		// 14.14 / 1.26. Tax (308.00 + 10.00 + 15.40) × 12% = 40.008 → 40.01; by 297.03 / 26.37 / 10.00:
+		// 35.6454 / 3.1646 / 1.2001 → 35.64 + 3.16 + 1.20, the cent to the chicken: 35.65 / 3.16.
+		// 368 + 10 + 69 + 15.40 − 60 + 40.01 = 442.41.
+		{"S30 外卖抢到的满300减40 + 进群礼无门槛券20", Input{Lines: two, Fees: store, Adjustments: []Adjustment{
+			{Kind: "store_threshold", Stage: StageOrder, Amount: 4000},
+			{Kind: "store_free", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 6000, svc: 1540, tax: 4001, total: 44241,
+				disc: []int64{5511, 489}, svcs: []int64{1414, 126}, taxs: []int64{3565, 316}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

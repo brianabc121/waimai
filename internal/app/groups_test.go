@@ -17,7 +17,8 @@ import (
 
 func groupDefaults() app.GroupRules {
 	return app.GroupRules{MaxGroups: 5, MaxMembers: 500, PerCustomer: 50, JoinsPerDay: 10, JoinBurst: 60, HistoryDays: 3,
-		SlowDefault: 30, CustomerDay: 50, LimitedDay: 10, ImagesHour: 10, RepeatMax: 2, StaffMinute: 20, NotifyGapMinutes: 30}
+		SlowDefault: 30, CustomerDay: 50, LimitedDay: 10, ImagesHour: 10, RepeatMax: 2, StaffMinute: 20, NotifyGapMinutes: 30,
+		OffersDay: 3, QuietFrom: 21, QuietTo: 9, MaxPolls: 3, BrakePct: 10, BrakeMin: 10, BrakeDays: 7}
 }
 
 // groupRules sets the platform's group numbers for a test and puts the

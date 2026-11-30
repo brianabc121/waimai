@@ -1,0 +1,56 @@
+// A perk being written on the perks page or the calendar, in the units the
+// form shows (amounts in the major unit), and what the server takes.
+import { toMajor, toMinor } from '../../i18n'
+import type { CouponKindG, GroupPerkIn, PerkView } from '../../groups'
+
+export interface PerkDraft {
+  kind: CouponKindG; value: number; threshold: number; total: number | ''; per: number | ''; days: number; starts_in: number; name: string
+  question: string; options: { text: string; item_id?: number }[]; multi: boolean; hours: number; note: string
+}
+
+export const newDraft = (): PerkDraft => ({
+  kind: 'store_threshold', value: 30, threshold: 250, total: '', per: '', days: 7, starts_in: 60, name: '',
+  question: '', options: [{ text: '' }, { text: '' }], multi: false, hours: 24, note: '',
+})
+
+// perkIn is the draft as the server takes it
+export function perkIn(kind: 'coupon' | 'rush' | 'poll', f: PerkDraft, brand: number, groups: number[]): GroupPerkIn {
+  const p: GroupPerkIn = { kind, brand_id: brand, group_ids: groups, note: f.note.trim() }
+  if (kind === 'poll') {
+    p.poll = { question: f.question.trim(), options: f.options.map(o => ({ text: o.text.trim(), ...(o.item_id ? { item_id: o.item_id } : {}) })), multi: f.multi, hours: f.hours }
+    return p
+  }
+  p.coupon = {
+    name: f.name.trim(), kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold), valid_days: Number(f.days),
+    total: f.total === '' ? null : Number(f.total), per_customer: kind === 'coupon' && f.per !== '' ? Number(f.per) : null,
+  }
+  if (kind === 'rush') p.starts_in = f.starts_in
+  return p
+}
+
+// fromPerkIn fills a draft from what a schedule keeps
+export function fromPerkIn(p: GroupPerkIn): PerkDraft {
+  const f = newDraft()
+  f.note = p.note ?? ''
+  if (p.poll) Object.assign(f, { question: p.poll.question, options: p.poll.options.map(o => ({ ...o })), multi: p.poll.multi, hours: p.poll.hours })
+  if (p.coupon) {
+    Object.assign(f, { kind: p.coupon.kind, value: toMajor(p.coupon.value), threshold: toMajor(p.coupon.threshold), days: p.coupon.valid_days,
+      total: p.coupon.total ?? '', per: p.coupon.per_customer ?? '', name: p.coupon.name })
+  }
+  if (p.starts_in) f.starts_in = p.starts_in
+  return f
+}
+
+// preview is the perk as a member would see it once sent
+export function preview(kind: 'coupon' | 'rush' | 'poll', f: PerkDraft, currency: string): PerkView {
+  if (kind === 'poll') {
+    return { id: 0, kind, state: 'ok', slug: '', question: f.question || '…', options: f.options.map(o => ({ text: o.text || '…' })), multi: f.multi,
+      ends_at: new Date(Date.now() + f.hours * 3600_000).toISOString() }
+  }
+  const total = f.total === '' ? undefined : Number(f.total)
+  return {
+    id: 0, kind, state: kind === 'rush' ? 'early' : 'ok', slug: '', coupon_kind: f.kind, name: f.name, value: toMinor(f.value),
+    threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold), valid_days: f.days, currency, total, left: total,
+    starts_at: kind === 'rush' ? new Date(Date.now() + f.starts_in * 60_000).toISOString() : undefined,
+  }
+}

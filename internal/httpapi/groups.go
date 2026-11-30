@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -33,6 +36,11 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/groups/:id/hide", w, s.groupHide)
 	api.DELETE("/customer/groups/:id/hide/:handle", w, s.groupUnhide)
 	api.POST("/customer/groups/:id/report", s.limit(s.reportLimit), s.groupReport)
+	api.POST("/customer/groups/:id/tap", s.groupTap)
+	api.GET("/customer/group-perks", s.groupPerks)
+	api.POST("/customer/group-perks/:id/claim", w, s.claimGroupPerk)
+	api.POST("/customer/group-perks/:id/remind", w, s.remindGroupPerk)
+	api.POST("/customer/group-perks/:id/vote", w, s.voteGroupPoll)
 
 	auth.GET("/merchant/branches/:bid/groups", s.storeGroups)
 	auth.POST("/merchant/branches/:bid/groups", s.createGroup)
@@ -56,6 +64,17 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/groups/:id/members/:cid/remove", s.groupMemberRemove)
 	auth.POST("/merchant/branches/:bid/groups/:id/members/:cid/ban", s.groupMemberBan)
 	auth.GET("/merchant/branches/:bid/groups/:id/log", s.groupLog)
+	auth.GET("/merchant/branches/:bid/group-gift", s.groupGift)
+	auth.PUT("/merchant/branches/:bid/group-gift", s.saveGroupGift)
+	auth.GET("/merchant/branches/:bid/group-perks", s.storeGroupPerks)
+	auth.POST("/merchant/branches/:bid/group-perks", s.sendGroupPerk)
+	auth.POST("/merchant/branches/:bid/group-perks/:id/end", s.endGroupPerk)
+	auth.POST("/merchant/branches/:bid/group-perks/:id/result", s.pollResult)
+	auth.GET("/merchant/branches/:bid/group-schedules", s.groupSchedules)
+	auth.POST("/merchant/branches/:bid/group-schedules", s.saveGroupSchedule)
+	auth.PUT("/merchant/branches/:bid/group-schedules/:id", s.saveGroupSchedule)
+	auth.POST("/merchant/branches/:bid/group-schedules/:id/cancel", s.cancelGroupSchedule)
+	auth.GET("/merchant/branches/:bid/group-stats", s.groupStats)
 
 	admin.GET("/community/groups", s.adminGroups)
 	admin.GET("/community/groups/:id", s.adminGroup)
@@ -227,6 +246,68 @@ func (s *Server) groupReport(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.ReportInGroup(c, cu.ID, id, in))
+}
+
+func (s *Server) groupTap(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	var in struct {
+		Seq int64 `json:"seq"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.TapGroupMsg(c, cu.ID, id, in.Seq))
+}
+
+// groupPerks are perks as the member sees them now (?ids=1,2,3).
+func (s *Server) groupPerks(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	var ids []int64
+	for _, x := range strings.Split(c.Query("ids"), ",") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	list, err := s.App.GroupPerks(c, cu.ID, ids, reqLang(c))
+	reply(c, gin.H{"perks": list}, err)
+}
+
+// myPerk reads the signed-in customer and the perk :id.
+func (s *Server) myPerk(c *gin.Context) (*app.Customer, int64, bool) {
+	return s.myGroup(c)
+}
+
+func (s *Server) claimGroupPerk(c *gin.Context) {
+	if cu, id, ok := s.myPerk(c); ok {
+		out, err := s.App.ClaimGroupPerk(c, cu.ID, id)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) remindGroupPerk(c *gin.Context) {
+	cu, id, ok := s.myPerk(c)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.RemindGroupPerk(c, cu.ID, id, in.On))
+}
+
+func (s *Server) voteGroupPoll(c *gin.Context) {
+	cu, id, ok := s.myPerk(c)
+	var in struct {
+		Choices []int `json:"choices"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.VoteGroupPoll(c, cu.ID, id, in.Choices, reqLang(c))
+	reply(c, out, err)
 }
 
 // ---- the store ----
@@ -441,6 +522,92 @@ func (s *Server) groupLog(c *gin.Context) {
 	if bid, id, ok := storeGroupScope(c, pChat); ok {
 		list, err := s.App.GroupLogOf(c, bid, currentUser(c), id)
 		reply(c, gin.H{"log": list}, err)
+	}
+}
+
+func (s *Server) groupGift(c *gin.Context) {
+	if bid, ok := branchScope(c, pGroupManage); ok {
+		out, err := s.App.GroupGiftOf(c, bid, currentUser(c), queryInt(c, "brand"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) saveGroupGift(c *gin.Context) {
+	bid, ok := branchScope(c, pGroupManage)
+	var in app.GroupGiftIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SaveGroupGift(c, bid, currentUser(c), in))
+}
+
+func (s *Server) storeGroupPerks(c *gin.Context) {
+	if bid, ok := branchScope(c, pGroupManage); ok {
+		list, err := s.App.StoreGroupPerks(c, bid, currentUser(c), queryInt(c, "brand"), reqLang(c))
+		reply(c, gin.H{"perks": list}, err)
+	}
+}
+
+func (s *Server) sendGroupPerk(c *gin.Context) {
+	bid, ok := branchScope(c, pGroupManage)
+	var in app.GroupPerkIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	in.Key = c.GetHeader("Idempotency-Key")
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.SendGroupPerk(c, bid, currentUser(c), in)
+	reply(c, out, err)
+}
+
+func (s *Server) endGroupPerk(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
+		reply(c, gin.H{"ok": true}, s.App.EndGroupPerk(c, bid, currentUser(c), id))
+	}
+}
+
+func (s *Server) pollResult(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
+		reply(c, gin.H{"ok": true}, s.App.PostPollResult(c, bid, currentUser(c), id, reqLang(c)))
+	}
+}
+
+func (s *Server) groupSchedules(c *gin.Context) {
+	if bid, ok := branchScope(c, pGroupManage); ok {
+		list, err := s.App.GroupSchedules(c, bid, currentUser(c), queryInt(c, "brand"))
+		reply(c, gin.H{"schedules": list}, err)
+	}
+}
+
+func (s *Server) saveGroupSchedule(c *gin.Context) {
+	bid, ok := branchScope(c, pGroupManage)
+	var in app.GroupScheduleIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	var id int64
+	if c.Param("id") != "" {
+		if id, ok = idParam(c, "id"); !ok {
+			return
+		}
+	}
+	id, err := s.App.SaveGroupSchedule(c, bid, currentUser(c), id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (s *Server) cancelGroupSchedule(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
+		reply(c, gin.H{"ok": true}, s.App.CancelGroupSchedule(c, bid, currentUser(c), id))
+	}
+}
+
+func (s *Server) groupStats(c *gin.Context) {
+	if bid, ok := branchScope(c, pGroupManage); ok {
+		out, err := s.App.GroupStatsOf(c, bid, currentUser(c), app.GroupStatsIn{BrandID: queryInt(c, "brand"), GroupID: queryInt(c, "group"),
+			From: c.Query("from"), To: c.Query("to")})
+		reply(c, out, err)
 	}
 }
 

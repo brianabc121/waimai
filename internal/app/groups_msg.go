@@ -58,7 +58,7 @@ type GroupMsg struct {
 	Seq      int64        `json:"seq"`
 	Who      GroupWho     `json:"who"`
 	Mine     bool         `json:"mine,omitempty"`
-	Kind     string       `json:"kind"` // text, sticker, image, cards, deleted
+	Kind     string       `json:"kind"` // text, sticker, image, cards, perk, deleted
 	Body     string       `json:"body,omitempty"`
 	Sticker  *StickerView `json:"sticker,omitempty"`
 	Image    string       `json:"image,omitempty"`
@@ -74,21 +74,24 @@ type GroupMsg struct {
 	ClientID  string    `json:"client_id,omitempty"`
 	Reports   int       `json:"reports,omitempty"`
 	SentAt    time.Time `json:"sent_at"`
+	// Perk: a perk's card (kind perk); Offer: one of the store's offers of the day (§11.1)
+	Perk  *PerkView `json:"perk,omitempty"`
+	Offer bool      `json:"offer,omitempty"`
 
-	customerID, userID, replyID int64
-	mentionIDs                  []int64
-	cardRefs                    []CardRef
+	customerID, userID, replyID, perkID int64
+	mentionIDs                          []int64
+	cardRefs                            []CardRef
 }
 
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
-	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id)`
+	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
-		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports)
+		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer)
 	if err != nil {
 		return nil, err
 	}
@@ -132,8 +135,11 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	people := []int64{}
 	quotes := []int64{}
 	var refs []CardRef
-	var stickers []int64
+	var stickers, perks []int64
 	for _, m := range ms {
+		if m.perkID != 0 && m.Status != "removed" && m.Status != "deleted" {
+			perks = append(perks, m.perkID)
+		}
 		if m.customerID != 0 {
 			people = append(people, m.customerID)
 		}
@@ -204,6 +210,10 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			return err
 		}
 	}
+	perkViews, err := a.perkViews(ctx, r, perks)
+	if err != nil {
+		return err
+	}
 	views := map[string]CardView{}
 	if len(refs) > 0 {
 		vs, err := a.cardViewsAll(ctx, viewer, refs, r.Lang)
@@ -232,6 +242,12 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 		}
 		if m.Image != "" {
 			m.Image = groupImagePath + m.Image
+		}
+		if !r.staffSide() {
+			m.Offer = false
+		}
+		if m.perkID != 0 {
+			m.Perk = perkViews[m.perkID]
 		}
 		if m.Kind == "sticker" {
 			id, _ := strconv.ParseInt(m.Body, 10, 64)
@@ -415,6 +431,8 @@ type GroupView struct {
 	// State changes with everything on the page but its messages: the group's
 	// settings and the customer's place in it (GroupNews)
 	State string `json:"state"`
+	// Gift is the joining gift the customer got from the brand (§10.1), shown with the welcome
+	Gift *GiftGot `json:"gift,omitempty"`
 }
 
 // GroupNews is what a member's page fetches on each hint (§17.6): the new
@@ -584,6 +602,9 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	if out.Welcome, err = a.groupNote(ctx, viewer, g.Welcome, g.WelcomeCards, &joined, lang); err != nil {
 		return nil, err
 	}
+	if out.Gift, err = giftGot(ctx, a.DB, g.BrandID, customerID); err != nil {
+		return nil, err
+	}
 	sees := customerSees(rules.HistoryDays)
 	var ms []*GroupMsg
 	switch {
@@ -611,7 +632,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 		}
 		slices.Reverse(ms)
 		if before == 0 {
-			if _, err := a.DB.Exec(ctx, `UPDATE chat_group_members SET notice_seen_at=now() WHERE group_id=$1 AND customer_id=$2`,
+			if _, err := a.DB.Exec(ctx, `UPDATE chat_group_members SET notice_seen_at=now(), rush_at=NULL WHERE group_id=$1 AND customer_id=$2`,
 				groupID, customerID); err != nil {
 				return nil, err
 			}
@@ -776,8 +797,11 @@ type groupMsgRow struct {
 	Mentions           []int64
 	Status             string
 	Hash               string
-	// LastKind and LastText: what the lists show of a sticker
+	// LastKind and LastText: what the lists show of a sticker or a perk
 	LastKind, LastText string
+	// PerkID: the perk of a perk's message; Offer: an offer of the store's (§11.1)
+	PerkID int64
+	Offer  bool
 }
 
 func putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
@@ -807,10 +831,10 @@ func putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, 
 		mentions = []int64{}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO chat_group_messages (group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status)
-		VALUES ($1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18) RETURNING id`,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer)
+		VALUES ($1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20) RETURNING id`,
 		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, r.In.Body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status).Scan(&id)
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer).Scan(&id)
 	return id, seq, err
 }
 
@@ -1148,6 +1172,20 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 				return err
 			}
 		}
+		// an offer counts against the group's day, and none at night (§11.1)
+		offer := cardsAreOffer(cards)
+		if offer {
+			if err := lockGroups(ctx, tx, []int64{groupID}); err != nil {
+				return err
+			}
+			room, err := a.offerRoom(ctx, tx, g, rules, time.Now())
+			if err != nil {
+				return err
+			}
+			if room.Why != "" {
+				return errNoOffers(room)
+			}
+		}
 		replyID, replyCustomer, _, err := groupReplyTo(ctx, tx, groupID, in.ReplyTo)
 		if err != nil {
 			return err
@@ -1168,7 +1206,8 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 			return err
 		}
 		id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
-			In: &in, Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", LastKind: stickerKind, LastText: stickerText})
+			In: &in, Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", LastKind: stickerKind, LastText: stickerText,
+			Offer: offer})
 		if err != nil {
 			return err
 		}
