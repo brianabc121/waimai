@@ -177,6 +177,9 @@ type TagOrder struct {
 	PlazaID int64          `json:"plaza_id"`
 	At      time.Time      `json:"at"`
 	Items   []TagOrderItem `json:"items"`
+	// Open: customers can write in the store's city now (open, in a country
+	// open to them, not read-only), for the order's "晒一晒" (§15)
+	Open bool `json:"open"`
 }
 
 // TagOrderItem is a product of the order.
@@ -236,12 +239,31 @@ func (a *App) TagOrders(ctx context.Context, customerID int64) ([]TagOrder, erro
 	if err := irows.Err(); err != nil {
 		return nil, err
 	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	open := map[int64]bool{}
+	if !rules.Paused {
+		prows, err := a.DB.Query(ctx, `SELECT `+plazaInfoCols+plazaInfoFrom+` WHERE p.id IN (SELECT plaza_id FROM plaza_cities)`)
+		if err != nil {
+			return nil, err
+		}
+		ps, err := pgx.CollectRows(prows, scanPlaza)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range ps {
+			open[p.ID] = p.shown(rules) && p.Mode == "open" && p.State() != "readonly"
+		}
+	}
 	for i := range out {
 		out[i].Store = faces[out[i].BrandID]
 		out[i].Items = items[out[i].OrderID]
 		if out[i].Items == nil {
 			out[i].Items = []TagOrderItem{}
 		}
+		out[i].Open = open[out[i].PlazaID]
 	}
 	return out, nil
 }

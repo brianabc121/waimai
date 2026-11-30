@@ -4,10 +4,11 @@
 // store's post has "进店点单" there too. Notices about comments link here,
 // and so does a shared link, which opens without signing in.
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { t } from '../../i18n'
 import { communityError, postDetail, type FeedPost } from '../../posts'
+import { postEvent, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import MePage from '../me/MePage.vue'
 import FeedDialogs from './FeedDialogs.vue'
@@ -16,17 +17,24 @@ import PostItem from './PostItem.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
+const route = useRoute()
 const post = ref<FeedPost | null>(null)
 const error = ref('')
+// where it was opened from: the plaza, a person's page, the store's page, or a link
+const from = String(route.query.from ?? '')
+const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
 onMounted(async () => {
-  try { post.value = await postDetail(Number(props.id)) } catch (e) { error.value = communityError(e) }
+  try {
+    post.value = await postDetail(Number(props.id))
+    postEvent(post.value.id, 'open', src)
+  } catch (e) { error.value = communityError(e) }
 })
 const slug = computed(() => post.value?.author.slug ?? '')
 // a customer's post comes from the plaza; a store's from its page
 const back = computed(() => post.value?.author.kind === 'customer' ? '/plaza' : slug.value ? storePath(slug.value) : '/')
 // deleted, blocked or hidden: back to where it came from
 function gone() { if (window.history.state?.back) router.back(); else void router.replace(back.value) }
-const order = () => { if (slug.value) void router.push(storePath(slug.value)) }
+const order = () => { if (slug.value) { postEvent(Number(props.id), 'enter', src); void router.push(storePath(slug.value)) } }
 function card(v: CardView) {
   const to = cardLink(v)
   if (to) void router.push(to)
@@ -38,7 +46,7 @@ function card(v: CardView) {
     <div v-if="error" class="banner bad" data-testid="post-error">{{ error }}</div>
     <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
     <template v-else>
-      <div class="pd card"><PostItem :post="post" :slug="slug" detail @card="card" @gone="gone" /></div>
+      <div class="pd card"><PostItem :post="post" :slug="slug" detail :src="src" @card="card" @gone="gone" /></div>
       <div class="pd-bar">
         <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
         <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">

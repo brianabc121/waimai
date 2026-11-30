@@ -14,6 +14,8 @@ import (
 const (
 	workerTick      = 5 * time.Second
 	cleanupInterval = 10 * time.Minute
+	// how often finished orders are given to the posts that brought them
+	attributionInterval = 2 * time.Minute
 	// workerOffline is how long without a heartbeat before an instance counts
 	// as gone: three missed turns of the loop.
 	workerOffline = 20 * time.Second
@@ -38,6 +40,7 @@ var workerTasks = []struct {
 	{"membership_reminders", cleanupInterval},
 	{"jobs_long", workerTick},
 	{"publish_posts", workerTick},
+	{"post_orders", attributionInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -46,17 +49,18 @@ const relayCheckInterval = time.Minute
 
 // Worker is one running worker loop.
 type Worker struct {
-	app         *App
-	logf        func(string, ...any)
-	instance    string
-	hostname    string
-	embedded    bool
-	startedAt   time.Time
-	lastCleanup time.Time
-	lastTrips   time.Time
-	lastDomains time.Time
-	lastBatches time.Time
-	lastRelays  time.Time
+	app             *App
+	logf            func(string, ...any)
+	instance        string
+	hostname        string
+	embedded        bool
+	startedAt       time.Time
+	lastCleanup     time.Time
+	lastAttribution time.Time
+	lastTrips       time.Time
+	lastDomains     time.Time
+	lastBatches     time.Time
+	lastRelays      time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -160,6 +164,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
 	w.runTask(ctx, "publish_posts", a.PublishDuePosts)
+	if time.Since(w.lastAttribution) > attributionInterval {
+		w.runTask(ctx, "post_orders", a.AttributePostOrders)
+		w.lastAttribution = time.Now()
+	}
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()

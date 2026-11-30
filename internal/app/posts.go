@@ -96,6 +96,8 @@ type FeedPost struct {
 	Mine bool `json:"mine,omitempty"`
 	// the store's own list: what the platform decided, and the appeal
 	Action *PostAction `json:"action,omitempty"`
+	// Stats: what it brought, for its store's list (§5.3)
+	Stats *PostStats `json:"stats,omitempty"`
 	// Template it started from, for the store's own list
 	Template string    `json:"template,omitempty"`
 	BrandID  int64     `json:"brand_id,omitempty"`
@@ -988,13 +990,20 @@ type StorePostList struct {
 	// Week sums up the last seven days, and the seven before (§5.3)
 	Week     StorePostWeek `json:"week"`
 	LastWeek StorePostWeek `json:"last_week"`
+	// AIWrite: "帮我写" is there (Q20)
+	AIWrite bool `json:"ai_write"`
 }
 
-// StorePostWeek is a week of a store's posts.
+// StorePostWeek is a week of a store's posts: written, liked, commented on;
+// people who saw them and the finished orders they brought, with their
+// total in the store's money (§5.3).
 type StorePostWeek struct {
-	Posts    int `json:"posts"`
-	Likes    int `json:"likes"`
-	Comments int `json:"comments"`
+	Posts    int   `json:"posts"`
+	Likes    int   `json:"likes"`
+	Comments int   `json:"comments"`
+	Views    int   `json:"views"`
+	Orders   int   `json:"orders"`
+	Amount   int64 `json:"amount"`
 }
 
 // StorePosts lists a store's posts for its back office: every state, with
@@ -1062,16 +1071,23 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 	if out.NewComments, err = a.StorePostBadge(ctx, branchID); err != nil {
 		return nil, err
 	}
-	week := func(from, to string, w *StorePostWeek) error {
-		return a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0), coalesce(sum(comments), 0) FROM posts
-			WHERE branch_id=$1 AND author='brand' AND status IN ('published', 'pending', 'folded') AND ($2::bigint = 0 OR brand_id = $2)
-			  AND publish_at > now() - `+from+` AND publish_at <= now() - `+to, branchID, brandID).Scan(&w.Posts, &w.Likes, &w.Comments)
-	}
-	if err := week(`interval '7 days'`, `interval '0 days'`, &out.Week); err != nil {
+	out.AIWrite = a.postWriteModel(rules) != ""
+	if err := a.storePostWeek(ctx, branchID, brandID, 7, 0, &out.Week); err != nil {
 		return nil, err
 	}
-	if err := week(`interval '14 days'`, `interval '7 days'`, &out.LastWeek); err != nil {
+	if err := a.storePostWeek(ctx, branchID, brandID, 14, 7, &out.LastWeek); err != nil {
 		return nil, err
+	}
+	ids := make([]int64, len(out.Posts))
+	for i, p := range out.Posts {
+		ids[i] = p.ID
+	}
+	stats, err := a.postStatsOf(ctx, branchID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Posts {
+		out.Posts[i].Stats = stats[out.Posts[i].ID]
 	}
 	return out, nil
 }

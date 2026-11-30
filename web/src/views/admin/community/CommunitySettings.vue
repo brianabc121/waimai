@@ -29,6 +29,9 @@ const levels = ['new', 'normal', 'limited'] as const
       <label class="fld"><span>{{ t('cy.s.new_held') }}</span><input v-model.number="r.new_held" type="number" min="0" max="50" /></label>
       <label class="fld"><span>{{ t('cy.s.age') }}</span><input v-model.number="r.age_min" type="number" min="13" max="21" /></label>
       <label class="fld"><span>{{ t('cy.s.appeal_days') }}</span><input v-model.number="r.appeal_days" type="number" min="1" max="90" /></label>
+      <h3>{{ t('cy.s.ai_write') }}</h3>
+      <label class="fld"><span>{{ t('cy.s.ai_write_model') }}</span><input v-model="r.ai_write_model" maxlength="100" data-testid="cys-ai-write-model" /></label>
+      <label class="fld"><span>{{ t('cy.s.ai_write_day') }}</span><input v-model.number="r.ai_write_day" type="number" min="0" max="500" data-testid="cys-ai-write-day" /></label>
     </div>
     <div class="card grid">
       <h3>{{ t('cy.s.levels') }}</h3>

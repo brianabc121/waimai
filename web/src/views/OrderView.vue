@@ -18,6 +18,7 @@ import { locale, money, pick, reasonText, setLocale, t, whenText, mn, sn } from 
 import { useLive } from '../live'
 import { closedStatus, finished as isFinished, orderAgain, stamp } from '../orders'
 import type { Order, OrderReview } from '../types'
+import { tagOrders, type TagOrder } from '../plaza'
 import './storeStrings'
 import TotalsTable from './TotalsTable.vue'
 import CustomerFrame from './me/CustomerFrame.vue'
@@ -97,6 +98,15 @@ watch(finished, async on => {
   // "review" on a card of the list opens the form straight away
   if (route.query.review && review.value?.can_review) { rv.open = true; await nextTick(); reviewCard.value?.scrollIntoView({ block: 'center' }) }
 }, { immediate: true })
+// "晒一晒" (docs/FEED_PLAZA_DESIGN.md §15): a finished order of a store
+// whose city's plaza is open goes into a post with its store and products
+const share = ref<TagOrder | null>(null)
+watch(finished, async on => {
+  if (!on || !order.value) return
+  const id = order.value.id
+  share.value = (await tagOrders().catch(() => [])).find(o => o.order_id === id && o.open) ?? null
+}, { immediate: true })
+const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: String(share.value.order_id), city: String(share.value.plaza_id) } }) }
 const scores = computed(() => ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery'] : [])] as ('rating' | 'taste' | 'packaging' | 'delivery')[])
 const scoreLabel = { rating: 'rv.overall', taste: 'sf.taste', packaging: 'sf.packaging', delivery: 'sf.delivery_score' }
 function quickRate(n: number) { rv.rating = n; rv.open = true }
@@ -318,6 +328,10 @@ async function copyNo() {
             <p v-if="review.review.comment" style="white-space:pre-wrap">{{ review.review.comment }}</p>
             <p class="muted small">{{ t('rv.shown_as', { name: review.review.display_name }) }}</p>
           </section>
+          <section v-if="share" class="od-card od-share" data-testid="order-share">
+            <span class="grow">{{ t('pz.share_order') }}</span>
+            <button type="button" class="pill" data-testid="order-share-go" @click="shareIt">{{ t('pz.share_go') }}</button>
+          </section>
         </div>
 
         <!-- what was bought: the store, the dishes, the sums -->
@@ -473,6 +487,9 @@ async function copyNo() {
 .od-as { gap: 8px; border-inline-start: 3px solid var(--gold); }
 .od-reply { background: #fbf1e1; border-radius: 10px; padding: 8px 10px; }
 .od-rate .ask { font-weight: 600; }
+.od-share { display: flex; align-items: center; gap: 10px; }
+.od-share .grow { flex: 1; min-width: 0; font-size: 14px; }
+.od-share .pill { flex: none; border: 1px solid var(--red); background: #fff; color: var(--red); font-weight: 600; border-radius: 999px; padding: 5px 16px; font-size: 13px; cursor: pointer; min-height: 30px; }
 .starpick button, .starpick i { border: 0; background: none; padding: 0 2px; font-size: 24px; line-height: 1; color: #e3d6c4; cursor: pointer; font-style: normal; }
 .starpick.static i { font-size: 16px; cursor: default; padding: 0 1px; }
 .starpick .on { color: var(--gold); text-shadow: 0 0 1px #c9962e; }

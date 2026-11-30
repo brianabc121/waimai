@@ -58,8 +58,12 @@ func TestRolePermissions(t *testing.T) {
 	// adds chat.rider_view (docs/RIDER_CHAT_DESIGN.md §7.1), the message
 	// assistant's settings add chat.assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §7.5),
 	// sending cards to customers by conditions adds card.send (docs/CARD_MESSAGE_DESIGN.md §8),
-	// the store's posts add post.write (docs/FEED_PLAZA_DESIGN.md §5.1)
-	if p := permsOf(t, owner); len(p) != 46 {
+	// the store's posts add post.write (docs/FEED_PLAZA_DESIGN.md §5.1),
+	// customer groups add group.manage (docs/CUSTOMER_GROUP_DESIGN.md §9.1, Q19)
+	if !slices.Contains(permsOf(t, mgr), "group.manage") || slices.Contains(permsOf(t, desk), "group.manage") {
+		t.Fatalf("managing customer groups: managers by default, order takers not")
+	}
+	if p := permsOf(t, owner); len(p) != 47 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

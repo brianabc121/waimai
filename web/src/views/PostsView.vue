@@ -6,7 +6,8 @@
 // comment. A post the platform took down shows why, with an appeal.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { intlTag, t } from '../i18n'
-import { session } from '../session'
+import { money } from '../moneyFmt'
+import { currentRole, session } from '../session'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, postsNew, REPORT_REASONS, reportComment, seenComments,
   storeComments, storePosts, storeReply, type FeedPost, type PostComment, type StorePostList } from '../posts'
@@ -112,7 +113,12 @@ async function sendReport() {
 }
 const replyAs = computed(() => drawer.value ? brandName(drawer.value) : '')
 const drawerCount = computed(() => comments.value ? comments.value.length : drawer.value?.comment_count ?? 0)
-const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
+// "比上周 +20%"
+function vs(a: number, b: number) {
+  const d = b ? Math.round((a - b) * 100 / b) : 0
+  return t('ps.vs_last', { d: (d > 0 ? '+' : '') + d + '%' })
+}
+const cur = computed(() => currentRole()?.currency || 'PHP')
 </script>
 
 <template>
@@ -130,15 +136,19 @@ const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
 
     <template v-if="compose">
       <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
-      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" @done="done" @cancel="compose = null" />
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :ai-write="!!data?.ai_write" @done="done" @cancel="compose = null" />
     </template>
 
     <template v-else>
-      <div v-if="data" class="ox-stats" data-testid="posts-week">
+      <div v-if="data" class="ox-stats" data-testid="posts-week" :title="t('ps.stats_hint')">
         <div class="ox-stat"><span class="l">{{ t('ps.w_posts') }}</span><span class="v">{{ data.week.posts }}</span>
           <small class="muted">{{ t('ps.w_last', { n: data.last_week.posts }) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('ps.w_views') }}</span><span class="v" data-testid="posts-week-views">{{ data.week.views }}</span>
+          <small v-if="data.last_week.views" class="muted">{{ vs(data.week.views, data.last_week.views) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('ps.w_orders') }}</span><span class="v" data-testid="posts-week-orders">{{ data.week.orders }}</span>
+          <small class="muted"><template v-if="data.week.amount">{{ money(data.week.amount, cur) }}</template><template v-if="data.last_week.orders"> · {{ vs(data.week.orders, data.last_week.orders) }}</template></small></div>
         <div class="ox-stat"><span class="l">{{ t('ps.w_likes') }}</span><span class="v">{{ data.week.likes }}</span>
-          <small class="muted" v-if="data.last_week.likes">{{ ago(data.week.likes, data.last_week.likes) >= 0 ? '+' : '' }}{{ ago(data.week.likes, data.last_week.likes) }}%</small></div>
+          <small class="muted" v-if="data.last_week.likes">{{ vs(data.week.likes, data.last_week.likes) }}</small></div>
         <div class="ox-stat"><span class="l">{{ t('ps.w_comments') }}</span><span class="v">{{ data.week.comments }}</span>
           <small v-if="newComments" class="new" data-testid="posts-new-comments">{{ t('ps.new_comments', { n: newComments }) }}</small></div>
       </div>
@@ -160,6 +170,10 @@ const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
               <span v-if="multiBrand()" class="ox-tag">{{ brandName(p) }}</span>
               <span v-if="p.status !== 'scheduled'" class="muted small">{{ when(p.at) }}</span>
               <span class="muted small">♡ {{ p.likes }} · {{ t('fd.comment') }} {{ p.comment_count }}</span>
+            </div>
+            <div v-if="p.stats && p.status !== 'scheduled' && p.status !== 'removed'" class="nums" data-testid="post-stats" :data-views="p.stats.views" :data-orders="p.stats.orders">
+              <span>{{ t('ps.stats', { views: p.stats.views, opens: p.stats.opens, enters: p.stats.enters }) }}</span>
+              <b v-if="p.stats.orders" class="got">{{ t('ps.stats_orders', { n: p.stats.orders, amount: money(p.stats.amount, cur) }) }}</b>
             </div>
             <div v-if="p.status === 'removed' && p.action" class="why" data-testid="post-removed">
               {{ t('ps.removed_why', { rule: p.action.rule }) }}
@@ -256,6 +270,8 @@ const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
 .main { min-width: 0; display: grid; gap: 6px; }
 .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f1810; font-weight: 600; }
 .sub { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.nums { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #6f5a4b; }
+.nums .got { color: var(--brand); }
 .why { color: var(--bad); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .apl { flex-basis: 100%; display: flex; gap: 8px; align-items: flex-start; }
 .apl textarea { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
