@@ -421,7 +421,7 @@ async function sendReport() {
           <div class="chips brand"><span v-for="p in promos.slice(0, 3)" :key="p.id" :title="mn(p)">{{ promoLabel(p, cur) }}</span></div>
           <button class="more" data-testid="promos-more" @click="showPromos = true">{{ t('sf.promos_n', { n: promos.length }) }} ›</button>
         </div>
-        <StoreCoupons :slug="slug" :currency="cur" />
+        <StoreCoupons :slug="slug" :currency="cur" :store="store ? sn(store.branch) : ''" />
         <router-link v-if="stored?.campaign" class="svbar" :to="offersPath(slug)" data-testid="offers-bar">
           <span class="svtag">{{ t('sv.c.topup') }}</span>
           <span class="grow">{{ bestTier ? t('sv.c.bar', { pay: money(bestTier.pay, cur), bonus: money(bestTier.bonus, cur) }) : stored.campaign.name_tr || stored.campaign.name }}</span>
@@ -540,6 +540,8 @@ async function sendReport() {
 
       <!-- the dish page -->
       <DishDetail v-if="dish" :item="dish" :currency="cur" :can-order="orderable(dish)" :qty="qtyOf(dish)"
+        :slug="appendTok ? undefined : slug" :brand="store?.brand && !store.brand.is_main ? store.brand.id : undefined" :store="store ? sn(store.branch) : ''"
+        :chat="chatOn && store && !appendTok ? `/chat/${store.branch.slug}` : ''"
         @add="addFromDish" @dec="dec(dish!)" @close="dish = null" />
 
       <!-- item options (C04/C05) -->

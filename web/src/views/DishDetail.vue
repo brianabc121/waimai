@@ -6,11 +6,27 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, t, mn, mt } from '../i18n'
 import type { Item } from '../types'
+import { copyCard } from '../cardClip'
+import { sawItem } from '../cardRecent'
 import './storeStrings'
 import '../notes'
 
-const props = defineProps<{ item: Item; currency: string; canOrder: boolean; qty: number }>()
+const props = defineProps<{
+  item: Item; currency: string; canOrder: boolean; qty: number
+  slug?: string; brand?: number; store?: string // the store and brand the product is shown as
+  chat?: string // where "contact the store" leads, when chat is set up
+}>()
 const emit = defineEmits<{ add: []; dec: []; close: [] }>()
+
+// "copy card" (docs/CARD_MESSAGE_DESIGN.md §6.6): the product of this brand,
+// without the options chosen (Q25), and no price in the text
+function copy() {
+  const b = props.brand || undefined
+  void copyCard({ card: { k: 'item', id: props.item.id, b }, name: name.value, pic: props.item.image_url || undefined, store: props.store, slug: props.slug },
+    [props.store, name.value].filter(Boolean).join(' · '))
+}
+// "contact the store": the product waits above the box until sent (§6.4)
+const chatTo = computed(() => props.chat ? `${props.chat}?item=${props.item.id}${props.brand ? '&b=' + props.brand : ''}` : '')
 
 const pictures = computed(() => [props.item.image_url, ...(props.item.photos ?? [])].filter(Boolean))
 const name = computed(() => mn(props.item))
@@ -33,6 +49,7 @@ const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
 // does not show through and a swipe on the dish does not scroll the menu.
 let overflow = ''
 onMounted(() => {
+  if (props.slug) sawItem(props.slug, props.item.id)
   addEventListener('keydown', onKey)
   overflow = document.documentElement.style.overflow
   document.documentElement.style.overflow = 'hidden'
@@ -48,6 +65,8 @@ onBeforeUnmount(() => {
     <div class="dish" role="dialog" :aria-label="name" data-testid="dish-detail">
       <button class="x" :aria-label="t('close')" data-testid="dish-close" @click="emit('close')">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+      <button v-if="slug" class="x cc" :aria-label="t('cc.copy')" :title="t('cc.copy')" data-testid="dish-copy-card" @click="copy">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg></button>
       <div class="gallery">
         <div v-if="pictures.length" ref="track" class="track" @scroll.passive="onScroll">
           <img v-for="(p, i) in pictures" :key="i + p" :src="p" alt="" :loading="i ? 'lazy' : 'eager'" draggable="false" />
@@ -72,6 +91,7 @@ onBeforeUnmount(() => {
               <span v-if="item.stock_qty != null">{{ t('stock_n', { n: item.stock_qty }) }}</span>
             </div>
             <div class="bigprice">{{ money(item.price, currency) }}</div>
+            <router-link v-if="chatTo" class="btn small ask" :to="chatTo" data-testid="dish-contact">{{ t('ch.contact_store') }}</router-link>
           </div>
           <p v-if="item.description" class="desc" data-testid="dish-desc">{{ mt(item.description, item.description_tr) }}</p>
           <section v-if="item.groups.length" class="block">
@@ -116,6 +136,8 @@ onBeforeUnmount(() => {
 .dish { position: relative; background: var(--paper, #fffaf2); width: 100%; max-width: 520px; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px 18px 0 0; }
 .x { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 3; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .x:hover { background: #fff; }
+.x.cc { inset-inline-end: 54px; color: var(--red, #a02c20); }
+.ask { margin-top: 10px; background: #fff; color: var(--red, #a02c20); border: 1px solid var(--red, #a02c20); border-radius: 999px; padding: 4px 14px; font-size: 13px; display: inline-flex; }
 .gallery { position: relative; flex: none; aspect-ratio: 1; max-height: 52vh; background: #efe4d3; }
 .track { display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .track::-webkit-scrollbar { display: none; }

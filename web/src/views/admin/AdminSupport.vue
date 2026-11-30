@@ -7,6 +7,7 @@ import { extend, money, t } from '../../i18n'
 import { session } from '../../session'
 import { adminSupport, adminSupportChat, adminSupportRead, adminSupportResolve, connect, day, describeChat, listen, type SupportDetail, type SupportRow } from '../../chat'
 import ChatPane from '../chat/ChatPane.vue'
+import { cardLine } from '../../cards'
 import AssistCard from '../chat/AssistCard.vue'
 import { adminDeleteSupportMemory, adminSupportAssistAct, adminSupportMemories, assistTag, isFact, memoryDay, topFacts,
   type AssistDo, type AssistMemory } from '../../assist'
@@ -16,6 +17,7 @@ import { fmtDate, fmtDateTime } from './util'
 import { monitor } from './monitor'
 import '../../brands'
 import { latest } from '../../retry'
+import './cardAdmin'
 
 extend({
   'as.search': ['搜索顾客、门店、商户、手机号、消息内容', 'Search customer, store, merchant, phone or message text'],
@@ -151,7 +153,7 @@ onBeforeUnmount(() => { stop(); clearInterval(timer) })
 
 const name = (r: { name: string; kind: string }) => r.name || t('as.guest')
 const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : '') +
-  (r.last_kind === 'image' ? t('as.image') : r.last_kind === 'order' ? t('as.order') : r.last_text)
+  (r.last_kind === 'image' ? t('as.image') : r.last_kind === 'order' ? t('as.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_text)
 const blocked = computed(() => enabled.value ? '' : t('as.off'))
 </script>
 

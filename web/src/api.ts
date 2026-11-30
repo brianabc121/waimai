@@ -53,6 +53,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
 function limitText(e: { code?: string; details?: any }): string | undefined {
   if (e.code === 'GIFT_HAS_OPTIONS') return t('gf.has_options')
   if (e.code === 'GIFT_NO_REFUND') return t('gf.no_refund')
+  if (e.code === 'CARD_SEND_PAUSED') return t('sd.e_paused') // its text comes with cardSends.ts, which every sending page loads
   if (e.code === 'NEW_STORE_LIMIT' && e.details?.kind) {
     const day = e.details.until ? new Date(e.details.until).toLocaleDateString(intlTag()) : ''
     return t('ns.e.' + e.details.kind, { day, n: e.details.limit ?? 0 })

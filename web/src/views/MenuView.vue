@@ -22,6 +22,9 @@ import '../toppings'
 import ToppingTemplates from './ToppingTemplates.vue'
 import '../menuPage'
 import MxIcon from './MxIcon.vue'
+import SendTo from './chat/SendTo.vue'
+import type { CardRef } from '../cards'
+import '../cardSends'
 import { useRoute, useRouter } from 'vue-router'
 
 const bid = session.branchId!
@@ -29,6 +32,9 @@ const base = `/merchant/branches/${bid}`
 const cur = currentRole()?.currency ?? 'PHP'
 const manager = computed(() => can('menu.edit'))
 const soldOut = computed(() => can('menu.soldout', 'menu.edit', 'kitchen'))
+// "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a product on sale goes out as a card.
+const canSend = computed(() => can('chat.reply'))
+const sendRefs = ref<CardRef[] | null>(null)
 const cats = ref<Category[]>([])
 const loaded = ref(false)
 const route = useRoute(), router = useRouter()
@@ -353,7 +359,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                   <button v-if="manager" class="op red" @click="edit(it)">{{ t('edit') }}</button>
                   <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                   <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                  <button v-if="manager || soldOut" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                  <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" :data-testid="'item-more-' + it.id" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                 </div></td>
               </tr>
               <tr v-if="!x.items.length"><td colspan="9" class="muted mx-emptyrow">{{ t('mx.empty_cat') }}</td></tr>
@@ -382,7 +388,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                       <button v-if="manager" class="op red" @click="edit(it)">{{ t('edit') }}</button>
                       <button v-if="soldOut" class="op" @click="quick(it, { sold_out: !it.sold_out })">{{ it.sold_out ? t('restore') : t('mx.sold_out') }}</button>
                       <LangsButton small :base="base" :scope="`item/${it.id}`" :name="it.name" />
-                      <button v-if="manager || soldOut" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
+                      <button v-if="manager || soldOut || canSend" class="op dots" :aria-label="t('mx.more')" @click.stop="openMenu('item', it.id, $event)"><MxIcon name="dots" /></button>
                     </div>
                   </div>
                 </div>
@@ -411,6 +417,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
 
     <!-- the "more" menu -->
     <div v-if="menuItem" class="mx-pop" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" data-testid="item-menu" @click.stop>
+      <button v-if="canSend && menuItem.published && !menuItem.sold_out" data-testid="item-send" @click="act(() => { sendRefs = [{ k: 'item', id: menuItem!.id }] })">{{ t('sd.send_to') }}</button>
       <button v-if="soldOut" @click="act(() => setStock(menuItem!))">{{ t('mx.stock_set') }}</button>
       <template v-if="manager">
         <button @click="act(() => quick(menuItem!, { published: !menuItem!.published }))">{{ menuItem.published ? t('unpublish') : t('publish') }}</button>
@@ -428,6 +435,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
     </div>
 
 
+    <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
       :platforms="platforms" :base="base" @saved="saved" @close="form.open = false" @manage-notes="form.open = false; setTab('notes')" @manage-toppings="form.open = false; setTab('toppings')" />
   </div>

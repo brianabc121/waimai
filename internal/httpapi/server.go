@@ -457,6 +457,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/review", s.limit(s.publicWrites), s.submitReview)
 	s.meRoutes(api)
 	s.chatRoutes(r, api)
+	s.cardRoutes(api)
 	s.mallRoutes(api)
 
 	// dine-in guests: scanned table code or paired tablet
@@ -635,6 +636,7 @@ func (s *Server) Router() *gin.Engine {
 	s.queueRoutes(api, auth)
 	s.uiTextRoutes(api, admin)
 	s.chatAdminRoutes(auth, admin)
+	s.cardAdminRoutes(auth, admin)
 	s.assistantRoutes(auth, admin)
 	s.assistMemoryRoutes(api, auth, admin)
 	s.memberRoutes(auth)
@@ -677,6 +679,10 @@ func (s *Server) static(r *gin.Engine) {
 			return
 		}
 		c.Header("Cache-Control", "no-cache")
+		if page, ok := s.indexWithPreview(c, dir); ok {
+			c.Data(http.StatusOK, "text/html; charset=utf-8", page)
+			return
+		}
 		c.File(filepath.Join(dir, "index.html"))
 	})
 }

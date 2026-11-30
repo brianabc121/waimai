@@ -7,7 +7,9 @@ import { get, post, put } from '../api'
 import { couponTitle } from '../coupons'
 import { money, t, toMajor, toMinor } from '../i18n'
 import LangsButton from './LangsButton.vue'
-import { session } from '../session'
+import { can, session } from '../session'
+import type { CardRef } from '../cards'
+import SendTo from './chat/SendTo.vue'
 import type { CouponBatch, CouponKind } from '../types'
 
 const props = defineProps<{ currency: string; brand?: number }>()
@@ -17,6 +19,8 @@ const error = ref(''), busy = ref(false), editing = ref(false)
 const blank = () => ({ id: 0, name: '', kind: 'store_threshold' as CouponKind, value: 15 as number | string, threshold: 100 as number | string,
   valid_days: 7 as number | string, total_quota: 100 as number | string, per_customer: 1 as number | string })
 const f = reactive(blank())
+// "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a coupon still to be claimed goes out as a card.
+const sendRefs = ref<CardRef[] | null>(null)
 
 async function load() {
   try {
@@ -80,11 +84,13 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
       <span class="tag" :class="{ ok: b.status === 'active' }">{{ t('cb.st.' + b.status) }}</span>
       <div v-if="b.status !== 'ended'" class="acts">
         <button class="btn small" @click="edit(b)">{{ t('edit') }}</button>
+        <button v-if="b.status === 'active' && can('chat.reply') && (!b.total_quota || b.issued_count < b.total_quota)" class="btn small" data-testid="claim-send" @click="sendRefs = [{ k: 'coupon', id: b.id }]">{{ t('sd.send_to') }}</button>
         <button v-if="b.status === 'active'" class="btn small" data-testid="claim-pause" @click="status(b, 'paused')">{{ t('cb.pause') }}</button>
         <button v-else class="btn small" @click="status(b, 'active')">{{ t('cb.resume') }}</button>
         <button class="btn small danger" @click="status(b, 'ended')">{{ t('cb.end') }}</button>
       </div>
     </div>
+    <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
   </div>
 </template>
 

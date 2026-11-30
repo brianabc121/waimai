@@ -260,6 +260,8 @@ func (s *Server) customerChatHide(c *gin.Context) {
 type chatReportIn struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail"`
+	// OptOut: the customer also takes no more of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
+	OptOut bool `json:"optout"`
 }
 
 func (s *Server) customerChatReport(c *gin.Context) {
@@ -268,7 +270,7 @@ func (s *Server) customerChatReport(c *gin.Context) {
 		return
 	}
 	if cid, bid, ok := s.customerChatOf(c); ok {
-		reply(c, gin.H{"ok": true}, s.App.ReportChat(c, "customer", bid, cid, 0, in.Reason, in.Detail))
+		reply(c, gin.H{"ok": true}, s.App.ReportChat(c, "customer", bid, cid, 0, in.Reason, in.Detail, in.OptOut))
 	}
 }
 
@@ -292,7 +294,7 @@ func (s *Server) storeChatReport(c *gin.Context) {
 		return
 	}
 	if cid, ok := idParam(c, "cid"); ok && s.chatInView(c, bid, cid) {
-		reply(c, gin.H{"ok": true}, s.App.ReportChat(c, "store", bid, cid, currentUser(c).ID, in.Reason, in.Detail))
+		reply(c, gin.H{"ok": true}, s.App.ReportChat(c, "store", bid, cid, currentUser(c).ID, in.Reason, in.Detail, false))
 	}
 }
 

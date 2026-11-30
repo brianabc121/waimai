@@ -46,3 +46,18 @@
 .cp-picks button .tag { margin-inline-start: auto; }
 .cp-sys { align-self: center; font-size: 12px; color: #6b5a4c; background: #ece3d6; border-radius: 10px; padding: 3px 10px; }
 @media (min-width: 768px) { .cp-msg { max-width: 62%; } .cp-list { padding: 16px 20px; } }
+/* card messages (docs/CARD_MESSAGE_DESIGN.md §5.3, §6.4, §6.6) */
+.cp-tool.on { color: var(--brand, #a02c20); }
+.cp-plus { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; background: #fff; border-top: 1px solid #eee; padding: 12px 12px 14px; }
+.cp-plus > button { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; font: inherit; font-size: 12px; color: #4b4f56; cursor: pointer; padding: 0; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.cp-plus > button i { width: 52px; height: 52px; border-radius: 14px; background: #f5efe6; color: var(--brand, #a02c20); display: grid; place-items: center; }
+.cp-plus > button:disabled { opacity: .4; cursor: default; }
+.cp-pend { display: flex; gap: 10px; align-items: center; background: #fffaf2; border-top: 1px solid #f0e2cc; padding: 8px 12px; }
+.cp-pend > :first-child { flex: 1; min-width: 0; }
+.cp-pend-act { flex: none; display: flex; gap: 6px; align-items: center; }
+.cp-hint { display: flex; gap: 8px; align-items: center; background: #fff8e8; border-top: 1px solid #f0e2cc; padding: 8px 12px; font-size: 13px; color: #6b4b2a; }
+.cp-hint > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cp-hint b { font-weight: 600; margin-inline-start: 4px; }
+.cp-botcards { max-width: 82%; }
+.cp-botcards.me { align-self: flex-end; }
+@media (min-width: 768px) { .cp-botcards { max-width: 62%; } }

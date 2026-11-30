@@ -54,6 +54,25 @@ type assistCard struct {
 	// Go is where the card leads: the store's page (with the product open) or its offers page.
 	Go   string `json:"go"`
 	Slug string `json:"slug"`
+	// ref is the card as a message carries it (docs/CARD_MESSAGE_DESIGN.md §6.5).
+	ref CardRef
+}
+
+// assistOfferCard is the card kind of an offer of the assistant's.
+var assistOfferCard = map[string]string{
+	"order_offer": "promo", "product_offer": "promo", "coupon_to_claim": "coupon", "my_coupon": "mycoupon", "top_up": "tier",
+}
+
+// cardRefsOf is what an assistant's message carries of its cards: kinds and
+// numbers, looked up by whoever opens them.
+func cardRefsOf(cs []assistCard) []CardRef {
+	out := []CardRef{}
+	for _, c := range cs {
+		if c.ref.K != "" {
+			out = append(out, c.ref)
+		}
+	}
+	return out
 }
 
 const (
@@ -362,7 +381,7 @@ func (w *assistWorld) cardsOf(ids []string) []assistCard {
 		if i := slices.IndexFunc(w.products, func(p assistProductFact) bool { return p.ID == id }); i >= 0 {
 			p := w.products[i]
 			out = append(out, assistCard{K: "item", ID: p.id, Name: p.Name, Price: p.Price, Pic: p.pic, Tag: strings.Join(p.Offers, " · "),
-				Off: !p.Available, Go: "item", Slug: slug})
+				Off: !p.Available, Go: "item", Slug: slug, ref: CardRef{K: "item", ID: p.id, B: w.c.BrandID}})
 			continue
 		}
 		if i := slices.IndexFunc(w.offers, func(o assistOffer) bool { return o.ID == id }); i >= 0 {
@@ -371,7 +390,8 @@ func (w *assistWorld) cardsOf(ids []string) []assistCard {
 			if o.Kind == "coupon_to_claim" || o.Kind == "top_up" || o.Kind == "my_coupon" {
 				g = "offers"
 			}
-			out = append(out, assistCard{K: "offer", ID: o.ref, Name: o.Name, Text: o.Text, For: o.forCode, Hours: o.Hours, Go: g, Slug: slug})
+			out = append(out, assistCard{K: "offer", ID: o.ref, Name: o.Name, Text: o.Text, For: o.forCode, Hours: o.Hours, Go: g, Slug: slug,
+				ref: CardRef{K: assistOfferCard[o.Kind], ID: o.ref}})
 		}
 	}
 	return out

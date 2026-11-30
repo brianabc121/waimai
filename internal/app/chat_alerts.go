@@ -284,7 +284,8 @@ type ChatReport struct {
 
 // ReportChat files a complaint for the platform. side is who complains;
 // staffID is the member of staff when it is the store.
-func (a *App) ReportChat(ctx context.Context, side string, branchID, customerID, staffID int64, reason, detail string) error {
+// optOutToo: the customer also takes no more of the store's offers (§8.3).
+func (a *App) ReportChat(ctx context.Context, side string, branchID, customerID, staffID int64, reason, detail string, optOutToo bool) error {
 	detail = strings.TrimSpace(detail)
 	if !chatReportReasons[reason] {
 		return ErrValidation("choose a reason")
@@ -296,13 +297,20 @@ func (a *App) ReportChat(ctx context.Context, side string, branchID, customerID,
 		return ErrValidation("describe the problem")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var threadID int64
-		err := tx.QueryRow(ctx, `SELECT id FROM chat_threads WHERE branch_id=$1 AND customer_id=$2 FOR UPDATE`, branchID, customerID).Scan(&threadID)
+		var threadID, brandID int64
+		err := tx.QueryRow(ctx, `SELECT t.id, COALESCE(t.brand_id, (SELECT x.id FROM brands x WHERE x.branch_id=t.branch_id AND x.is_main), 0)
+			FROM chat_threads t WHERE t.branch_id=$1 AND t.customer_id=$2 FOR UPDATE`, branchID, customerID).Scan(&threadID, &brandID)
 		if isNoRows(err) {
 			return ErrValidation("there is nothing to report yet")
 		}
 		if err != nil {
 			return err
+		}
+		if side == "customer" && optOutToo && brandID != 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO card_optouts (customer_id, branch_id, brand_id, via) VALUES ($1,$2,$3,'report')
+				ON CONFLICT (customer_id, brand_id) DO NOTHING`, customerID, branchID, brandID); err != nil {
+				return err
+			}
 		}
 		// one open complaint per side: a second one adds nothing for the platform
 		var open bool
@@ -320,6 +328,10 @@ func (a *App) ReportChat(ctx context.Context, side string, branchID, customerID,
 		}
 		if side != "customer" {
 			return nil
+		}
+		// too many customers saying no or reporting pause the store's sendings (card_sends.go)
+		if err := cardBrake(ctx, tx, branchID); err != nil {
+			return err
 		}
 		// a customer's complaint about a store also joins the store's other reports
 		storeReason := map[string]string{"fraud": "fraud", "other": "other"}[reason]

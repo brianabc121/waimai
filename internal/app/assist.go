@@ -489,8 +489,10 @@ type assistEx struct {
 	Name    string        `json:"name"`
 	Choices []assistEntry `json:"choices,omitempty"`
 	Picker  bool          `json:"picker,omitempty"`
-	// Cards are products and offers shown under the message (§5.4).
-	Cards []assistCard `json:"cards,omitempty"`
+	// C are the products and offers shown under the message (§5.4), as card
+	// messages carry them (docs/CARD_MESSAGE_DESIGN.md §6.5); the signature
+	// covers them. Older messages had them written out under "cards".
+	C []CardRef `json:"c,omitempty"`
 	// KB are the learnt pieces the answer had: the desk shows where they
 	// came from under the message (§8.1).
 	KB []int64 `json:"kb,omitempty"`
@@ -514,10 +516,14 @@ type assistEntry struct {
 	A string `json:"a,omitempty"`
 }
 
-func (a *App) assistSig(caseID int64, nonce string, at int64, from, to, text string) string {
+func (a *App) assistSig(caseID int64, nonce string, at int64, from, to, text string, cards []CardRef) string {
 	m := hmac.New(sha256.New, a.Secret)
 	fmt.Fprintf(m, "assist:%d:%s:%d:%s:%s:", caseID, nonce, at, from, to)
 	m.Write([]byte(strings.TrimSpace(text)))
+	if len(cards) > 0 {
+		// the cards too: the same text cannot go out under other cards
+		m.Write([]byte("\x00cards:" + cardsBody(cards)))
+	}
 	return hex.EncodeToString(m.Sum(nil))[:32]
 }
 
@@ -534,7 +540,7 @@ func (a *App) assistBotEx(ex, from, to, text string) (bool, int64) {
 	if age := time.Since(time.Unix(e.At, 0)); age > assistSigFor || age < -time.Minute {
 		return false, 0
 	}
-	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce, e.At, from, to, text))), e.Case
+	return hmac.Equal([]byte(e.Sig), []byte(a.assistSig(e.Case, e.Nonce, e.At, from, to, text, e.C))), e.Case
 }
 
 // ---- when a message comes ----

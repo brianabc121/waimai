@@ -6,6 +6,9 @@ import { money, t, whenText } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import '../../officeStrings'
 import ApproveDialog from '../ApproveDialog.vue'
+import SendTo from '../chat/SendTo.vue'
+import type { CardRef } from '../../cards'
+import '../../cardSends'
 import CampaignEditor from './CampaignEditor.vue'
 import {
   acceptStoredTerms, bonusRate, branchTopups, revokeTopup, setCampaignStatus, storedErr, storedOverview, tierCoupon, tierLimits,
@@ -18,6 +21,8 @@ const topups = ref<Topup[]>([])
 const error = ref(''), notice = ref('')
 const editing = ref<StoredCampaign | null | undefined>(undefined)
 const revoking = ref<Topup | null>(null)
+// "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a running top-up tier goes out as a card.
+const sendRefs = ref<CardRef[] | null>(null)
 const isOwner = computed(() => currentRole()?.role === 'owner')
 const cur = computed(() => data.value?.currency ?? 'PHP')
 const m = (v: number) => money(v, cur.value)
@@ -103,6 +108,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
               <div class="give">{{ t('sv.t.give', { amt: m(x.bonus) }) }} <small v-if="bonusRate(x)">{{ t('sv.t.rate', { pct: bonusRate(x) }) }}</small></div>
               <div v-if="x.coupon_qty" class="cp">{{ tierCoupon(x, cur) }}</div>
               <div v-if="tierLimits(x).length" class="lim">{{ tierLimits(x).join(' · ') }}</div>
+              <button v-if="c.state === 'running' && can('chat.reply')" type="button" class="btn small tier-send" data-testid="mk-tier-send" @click="sendRefs = [{ k: 'tier', id: x.id }]">{{ t('sd.send_to') }}</button>
             </div>
             <div v-if="c.custom_ok" class="tier other"><div class="pay">{{ t('sv.t.custom', { min: m(c.custom_min) }) }}</div></div>
           </div>
@@ -138,6 +144,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
   </div>
   <CampaignEditor v-if="editing !== undefined && data" :branch-id="bid" :currency="cur" :campaign="editing" :is-owner="isOwner"
     :approve-over="data.approve_over" @saved="saved" @close="editing = undefined" />
+  <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
   <ApproveDialog v-if="revoking" :branch-id="bid" perm="stored.cashout" :what="t('sv.revoke_what')" @approved="approved" @close="revoking = null" />
   </div>
 </template>
@@ -157,4 +164,5 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
 .tier .lim { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .tier .hot { position: absolute; top: -9px; inset-inline-end: 8px; background: #f4cf73; color: #5a3200; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 6px; }
 .tier.other { display: grid; place-items: center; border-style: dashed; }
+.tier .tier-send { margin-top: 8px; }
 </style>

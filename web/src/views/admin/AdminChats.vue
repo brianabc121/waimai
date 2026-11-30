@@ -7,11 +7,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../../api'
 import { extend, money, t } from '../../i18n'
 import { day } from '../../chat'
+import './cardAdmin'
 import Pager from './Pager.vue'
 import ChatKinds from './ChatKinds.vue'
 import './adminchats.css'
 import { fmtDate, fmtDateTime, qs } from './util'
 import { assistTag, intentName, type AssistCase } from '../../assist'
+import { cardKey, cardLine, lookCards, type CardMsg, type CardRef, type CardView } from '../../cards'
+import CardMessage from '../chat/CardMessage.vue'
 
 extend({
   'ax.search': ['搜索店名、顾客手机号、订单号、聊天内容', 'Search store, customer phone, order no. or message text'],
@@ -42,7 +45,7 @@ interface Row {
   brand_name?: string
 }
 interface Report { id: number; reported_by: 'customer' | 'store'; staff?: string; reason: string; detail: string; created_at: string; resolved_at: string | null }
-interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number }
+interface Line { id: number; sender: 'customer' | 'store' | 'system'; staff?: string; kind: string; body: string; order_no: string; sent_at: string; brand?: string; bot?: boolean; case?: number; cards?: CardRef[]; msg?: string }
 // the store, with the brand the customer wrote to when it is not the store's own name (docs/MULTI_BRAND_DESIGN.md §9)
 const storeOf = (r: Row) => r.brand_name && r.brand_name !== r.store_name ? `${r.store_name} · ${r.brand_name}` : r.store_name
 interface Order { id: number; public_no: string; status: string; total: number; currency: string; created_at: string }
@@ -88,6 +91,20 @@ async function toMsg() {
   await nextTick()
   document.querySelector(`[data-msg-id="${want}"]`)?.scrollIntoView({ block: 'center' })
 }
+// card messages, as the platform sees them now (docs/CARD_MESSAGE_DESIGN.md §6.6.7)
+const views = ref<Record<string, CardView>>({}), infos = ref<Record<string, CardMsg>>({})
+watch(() => detail.value?.messages.map(m => m.id).join(','), async () => {
+  const ms = (detail.value?.messages ?? []).filter(m => m.kind === 'cards' && m.cards?.length)
+  const refs = ms.flatMap(m => m.cards ?? []).filter(r => !views.value[cardKey(r)])
+  const msgs = ms.map(m => m.msg ?? '').filter(id => id && !infos.value[id])
+  if (!refs.length && !msgs.length) return
+  try {
+    const r = await lookCards({ kind: 'platform' }, refs.slice(0, 120), msgs.slice(0, 120))
+    const v = { ...views.value }
+    for (const c of r.cards) v[cardKey(c)] = c
+    views.value = v; infos.value = { ...infos.value, ...r.msgs }
+  } catch { /* the cards show their kind only */ }
+})
 async function earlier() {
   const d = detail.value
   if (!d || !d.messages.length) return
@@ -115,7 +132,7 @@ onMounted(async () => {
   stores.value = await get<{ branches: { id: number; name: string }[] }>('/admin/branches').then(r => r.branches, () => [])
 })
 const who = (r: { customer: string }) => r.customer || t('ax.guest')
-const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_text)
+const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_text)
 </script>
 
 <template>
@@ -163,6 +180,7 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
           <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="[m.sender, { bot: m.bot, lit: lit === m.id }]" data-testid="ax-msg" :data-sender="m.sender" :data-bot="m.bot || null" :data-msg-id="m.id">
             <div class="bub"><span v-if="m.kind === 'text' || m.kind === 'system'">{{ m.body }}</span>
               <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
+              <CardMessage v-else-if="m.kind === 'cards' && m.cards?.length" :refs="m.cards" :views="views" :info="m.msg ? infos[m.msg] : undefined" viewer="platform" :mine="m.sender === 'store'" small data-testid="ax-cards" />
               <span v-else data-testid="ax-order">{{ t('ax.order') }} #{{ m.order_no }}</span>
               <em>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
           </div>

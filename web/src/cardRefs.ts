@@ -1,0 +1,40 @@
+// What a card message carries (docs/CARD_MESSAGE_DESIGN.md §13.1): kinds
+// and numbers only. Kept apart from the API so that it can be tested alone.
+// pcoupon: a platform coupon the platform's support put into the customer's account
+// loc: a customer's location sent to a store (docs/CARD_MESSAGE_DESIGN.md §9.1)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc']
+// One card of a message. b is the brand a product or a store is shown as
+// (0: the store's main one); p, kept by the server, the price it was sent with.
+export interface CardRef { k: CardKind; id: number; b?: number; p?: number }
+export const CARD_MAX = 6
+
+export const cardKey = (r: { k: string; id: number; b?: number }) => `${r.k}:${r.id}:${r.b || 0}`
+
+// readRefs keeps what has the shape of a card: known kinds, numbers, six at
+// most, each once. A price that came with it is dropped: only the server's counts.
+export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
+  if (!Array.isArray(raw)) return []
+  const out: CardRef[] = []
+  for (const c of raw) {
+    if (!c || !cardKinds.includes(c.k) || !(Number(c.id) > 0) || !Number.isSafeInteger(Number(c.id))) continue
+    const r: CardRef = { k: c.k, id: Number(c.id) }
+    if ((c.k === 'item' || c.k === 'store') && Number(c.b) > 0) r.b = Number(c.b)
+    if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
+  }
+  return out.slice(0, max)
+}
+
+// clipLinkFor is the link "copy card" writes beside its line of text
+// (§6.6.2), on the address the customer is at: the store's page (store),
+// its offers page (offers). An order goes as its number, never as the
+// order page's own address, which works like a password (H04).
+export function clipLinkFor(origin: string, card: CardRef, at: { store: string; offers: string }, publicNo = ''): string {
+  switch (card.k) {
+    case 'item': return `${origin}${at.store}?item=${card.id}`
+    case 'coupon': return `${origin}${at.offers}?coupon=${card.id}`
+    case 'mycoupon': return `${origin}/me/coupons?c=${card.id}`
+    case 'order': return `${origin}/orders?no=${encodeURIComponent(publicNo)}`
+    default: return `${origin}${at.store}`
+  }
+}

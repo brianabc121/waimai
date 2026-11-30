@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The customer's chat with platform support.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -9,6 +9,7 @@ import { setupChatPush } from '../../webpush'
 import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import AssistBar from './AssistBar.vue'
+import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
 
 const route = useRoute(), router = useRouter()
@@ -28,6 +29,11 @@ onMounted(async () => {
   void platformInfo().then(p => { platform.value = p }, () => null)
   await load()
   void setupChatPush('customer')
+  // the card the customer copied, brought from the messages list (?paste=1)
+  await nextTick()
+  const c = route.query.paste && info.value?.enabled ? currentClip() : null
+  if (c) pane.value?.pend([c.card], [clipView(c)])
+  if (route.query.paste) void router.replace({ query: {} })
   // asked again every few seconds: whether the platform has read (the chat
   // server's own receipt can be missed)
   timer = window.setInterval(() => { if (document.visibilityState === 'visible' && info.value) void load() }, 6000)

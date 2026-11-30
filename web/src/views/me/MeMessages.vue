@@ -4,11 +4,16 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customerChats, day, lastLine, listen, connect, type ChatThread } from '../../chat'
+import '../../cardSends'
 import { riderChats, riderLastLine, type RiderChatCard } from '../../riderChat'
 import { t } from '../../i18n'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import { dateTime, describe, me, messageText, myMessages, readMessages, type Message } from './me'
+import { clip, clipView, currentClip, dropClip } from '../../cardClip'
+import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
+import { loadCustomer } from '../../customer'
+import CardMessage from '../chat/CardMessage.vue'
 
 const route = useRoute(), router = useRouter()
 
@@ -25,7 +30,8 @@ async function loadChats() {
     // Open on the notices where chat is not set up, and where only they have something new.
     const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0), chats0 = first
     first = false
-    if (!route.query.tab && !tabPicked && chats0 && ((!r.enabled && !r.chats.length && !rc.chats.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
+    // a card copied a moment ago keeps the chats open, where it is pasted
+    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
   } catch (e) { error.value = describe(e) }
 }
 let tabPicked = false, first = true
@@ -37,6 +43,30 @@ onMounted(() => {
   timer = window.setInterval(() => { if (document.visibilityState === 'visible') void loadChats() }, 30000)
 })
 onBeforeUnmount(() => { stop(); clearInterval(timer) })
+
+// ---- the card copied a moment ago (docs/CARD_MESSAGE_DESIGN.md §6.6.3) ----
+// Only what this app remembered, never the system clipboard. The rows that
+// can take it get a "paste" button; the card's own store, when the customer
+// has not talked to it, gets a row of its own.
+const targets = ref<PasteTarget[]>([]), clipViews = ref<Record<string, CardView>>({})
+async function loadClip() {
+  await loadCustomer()
+  const c = currentClip()
+  targets.value = []
+  if (!c) return
+  clipViews.value = { [cardKey(c.card)]: clipView(c) }
+  try {
+    const [r, l] = await Promise.all([pasteTargets(c.card), lookCards({ kind: 'customer' }, [c.card], []).catch(() => null)])
+    targets.value = r.targets
+    if (l?.cards[0]) clipViews.value = { [cardKey(c.card)]: l.cards[0] }
+  } catch { /* the bar shows without buttons */ }
+}
+const canPaste = (slug: string) => !!clip.now && chatOn.value && targets.value.some(x => x.kind === 'store' && x.slug === slug)
+const supportTakes = () => !!clip.now && chatOn.value && targets.value.some(x => x.kind === 'support')
+const newStores = () => clip.now && chatOn.value ? targets.value.filter(x => x.kind === 'store' && x.new) : []
+function paste(to: string) { void router.push(to === 'support' ? '/me/support/chat?paste=1' : `/chat/${to}?paste=1`) }
+function closeClip() { dropClip(); targets.value = [] }
+onMounted(() => void loadClip())
 
 // ---- notices ----
 const list = ref<Message[] | null>(null)
@@ -72,7 +102,8 @@ async function readAll() {
 
 <template>
   <MePage :title="t('mm.title')">
-    <template #right><button v-if="tab === 'notices' && me.profile?.unread" class="btn link small" data-testid="msg-read-all" @click="readAll">{{ t('mm.read_all') }}</button></template>
+    <template #right><button v-if="tab === 'notices' && me.profile?.unread" class="btn link small" data-testid="msg-read-all" @click="readAll">{{ t('mm.read_all') }}</button>
+      <router-link v-else-if="tab === 'chats' && me.profile" to="/me/message-settings" class="btn link small" data-testid="msg-settings">{{ t('mst.title') }}</router-link></template>
     <MeIntro :title="t('mi.msg')" :sub="t('mi.msg_sub')" :icon="'M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7zM8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01'" />
     <div class="mtabs" role="tablist">
       <button role="tab" :class="{ on: tab === 'chats' }" data-testid="msg-tab-chats" @click="pickTab('chats')">{{ t('ch.tab_chats') }}
@@ -92,19 +123,28 @@ async function readAll() {
           </span>
         </router-link>
       </div>
+      <div v-if="clip.now" class="card clipbar" data-testid="clip-bar">
+        <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="btn link small" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
+        <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
+        <span class="small muted">{{ t(targets.length && chatOn ? 'cc.pick_chat' : 'cc.no_chat') }}</span>
+        <div v-for="x in newStores()" :key="x.slug" class="row between newrow" data-testid="clip-new-store">
+          <span>{{ t('cc.new_store', { store: x.name ?? '' }) }}</span>
+          <button type="button" class="btn small" data-testid="clip-paste" :data-slug="x.slug" @click="paste(x.slug ?? '')">{{ t('cc.paste') }}</button>
+        </div>
+      </div>
       <div v-if="chats && !chats.length && !support && !riders.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
       <div v-if="chats?.length || support" class="card clist" data-testid="chats">
         <router-link v-if="support" to="/me/support/chat" class="crow" data-testid="chat-row-support">
           <span class="me-logo sp">{{ t('sp.ava') }}</span>
           <span class="grow">
-            <span class="row between"><b>{{ t('sp.title') }}</b><span class="small muted">{{ day(support.last_at) }}</span></span>
+            <span class="row between"><b>{{ t('sp.title') }}</b><button v-if="supportTakes()" type="button" class="btn small" data-testid="clip-paste" data-slug="support" @click.prevent.stop="paste('support')">{{ t('cc.paste') }}</button><span v-else class="small muted">{{ day(support.last_at) }}</span></span>
             <span class="row between"><span class="last">{{ lastLine(support, 'customer') }}</span><i v-if="support.unread" class="num" data-testid="chat-row-unread">{{ support.unread > 99 ? '99+' : support.unread }}</i></span>
           </span>
         </router-link>
         <router-link v-for="c in chats" :key="c.id" :to="`/chat/${c.slug}`" class="crow" data-testid="chat-row" :data-slug="c.slug">
           <span class="me-logo">{{ (c.store_name ?? '').slice(0, 1) }}</span>
           <span class="grow">
-            <span class="row between"><b>{{ c.store_name }}</b><span class="small muted">{{ day(c.last_at) }}</span></span>
+            <span class="row between"><b>{{ c.store_name }}<i v-if="c.promo" class="promo" data-testid="chat-row-promo">{{ t('mst.promo_line') }}</i></b><button v-if="canPaste(c.slug ?? '')" type="button" class="btn small" data-testid="clip-paste" :data-slug="c.slug" @click.prevent.stop="paste(c.slug ?? '')">{{ t('cc.paste') }}</button><span v-else class="small muted">{{ day(c.last_at) }}</span></span>
             <span class="row between"><span class="last">{{ lastLine(c, 'customer') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
             <span v-if="c.order" class="tag warn">#{{ c.order.public_no }} {{ t('s.' + c.order.status) }}</span>
           </span>
@@ -136,8 +176,13 @@ async function readAll() {
 .crow { display: flex; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); color: var(--ink); align-items: flex-start; }
 .crow:last-child { border-bottom: 0; }
 .crow .grow { min-width: 0; display: grid; gap: 2px; }
+.crow .promo { margin-inline-start: 6px; padding: 0 5px; border: 1px solid #e3c99b; border-radius: 4px; color: #a06a12; font-size: 10px; font-style: normal; font-weight: 400; vertical-align: 1px; }
 .crow .last { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .crow .tag { justify-self: start; }
+.crow .btn.small, .clipbar .btn.small { flex: none; background: #fff; color: var(--red); border: 1px solid var(--red); }
+.clipbar { display: grid; gap: 8px; border: 1px dashed var(--gold, #d9b25f); }
+.clipbar b { font-size: 14px; }
+.clipbar .newrow { gap: 8px; font-size: 13px; padding-top: 6px; border-top: 1px solid var(--line); }
 .me-logo.sp { background: var(--red, #8b1a1a); color: var(--gold, #f3c86b); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5352b; margin-inline-end: 6px; vertical-align: 1px; }
 </style>

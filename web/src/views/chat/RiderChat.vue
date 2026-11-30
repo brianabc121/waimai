@@ -10,11 +10,15 @@ import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
   canRecord, clientId, mmss, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
-  riderVoiceMaxSec, sendRiderImage, sendRiderQuick, sendRiderText, sendRiderVideo, sendRiderVoice,
+  riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg,
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
+import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
 import ChatReport from './ChatReport.vue'
+import LocationCard from './LocationCard.vue'
+import LocationPick from './LocationPick.vue'
+import LocationView from './LocationView.vue'
 import './chatpage.css'
 import './chatpane.css'
 
@@ -29,7 +33,7 @@ const box = ref<HTMLElement | null>(null)
 
 // What this page is still sending, or could not send: shown after the
 // messages the server has, until the server has them too.
-interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
+interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'location'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
 const pending = reactive<Pending[]>([])
 
 function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
@@ -110,6 +114,22 @@ function pickVideo(e: Event) {
   input.value = ''
   if (file && info.value?.can_send) queue('video', '', id => sendRiderVideo(base.value, file, id))
 }
+
+// ---- locations (docs/CARD_MESSAGE_DESIGN.md §9): picked on a map, or for a
+// rider on the move straight from the phone ----
+const placing = ref(false), viewing = ref<RiderMsg | null>(null), locating = ref(false)
+function sendLoc(l: ChatLoc) {
+  placing.value = false
+  if (info.value?.can_send) queue('location', locWords(l), id => sendRiderLocation(base.value, l, id))
+}
+async function quickLoc() {
+  if (!info.value?.can_send || locating.value) return
+  locating.value = true; notice.value = ''
+  try { const p = await myPosition(); sendLoc({ lat: p.at[0], lng: p.at[1], acc: p.acc }) } catch { notice.value = t('lc.denied') }
+  locating.value = false
+}
+const whoAt = (m: RiderMsg) => t(mine(m) ? 'lc.me' : m.sender === 'rider' ? 'lc.rider_at' : 'lc.customer_at')
+const destAt = computed(() => info.value?.dest ? [info.value.dest.lat, info.value.dest.lng] as [number, number] : null)
 
 // ---- voice messages: tap the microphone, speak, tap send ----
 let rec: Recording | null = null, recTick = 0
@@ -233,6 +253,7 @@ function goBack() {
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.8 5.8l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2.2 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg>
                   <span>{{ callResult(m.body, mine(m), m.sec ?? 0) }}</span></button>
                 <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @error="gone.add(m.id)"></video>
+                <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
                 <template v-else>
                   <span>{{ riderLine(m.kind, m.body) }}</span>
                   <small v-if="m.tr && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
@@ -259,6 +280,7 @@ function goBack() {
       <div v-if="blocked" class="cp-blocked" data-testid="rc-blocked">{{ blocked }}</div>
       <template v-else>
         <div class="rc-quick" data-testid="rc-quick" :aria-label="t('rc.quick')">
+          <button v-if="side === 'rider'" type="button" class="rc-qloc" :disabled="locating" data-testid="rc-quick-loc" @click="quickLoc">📍 {{ t('lc.quick') }}</button>
           <button v-for="q in info.quick" :key="q" type="button" :data-code="q" @click="quick(q)">{{ t('rc.q.' + q) }}</button>
         </div>
         <div v-if="recording" class="cp-box rc-rec" data-testid="rc-recording">
@@ -275,6 +297,9 @@ function goBack() {
             <input type="file" accept="video/*" hidden data-testid="rc-video-file" @change="pickVideo" />
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12.500" height="12" rx="2.500" /><path d="m15.500 10.500 5-3v9l-5-3z" /></svg>
           </label>
+          <button type="button" class="cp-tool" :title="t('lc.tool')" :aria-label="t('lc.tool')" data-testid="rc-loc" @click="placing = true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4-5-7-8.200-7-11.500a7 7 0 0 1 14 0C19 12.800 16 16 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg>
+          </button>
           <button v-if="info.voice && canRecord()" type="button" class="cp-tool" :title="t('rc.voice')" :aria-label="t('rc.voice')" data-testid="rc-mic" @click="startRec">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" /></svg>
           </button>
@@ -283,6 +308,9 @@ function goBack() {
         </form>
       </template>
     </div>
+    <LocationPick v-if="placing && info" :start="destAt" :privacy="side === 'customer' ? 'lc.privacy' : ''" @send="sendLoc" @close="placing = false" />
+    <LocationView v-if="viewing?.loc && info" :loc="viewing.loc" :title="locTitle(viewing.loc, whoAt(viewing))" :when="t('lc.at', { t: clock(viewing.sent_at) })"
+      :dest="info.dest" :mode="side === 'customer' ? 'walking' : 'driving'" :track="side === 'customer' && info.delivering ? info.token : undefined" @close="viewing = null" />
     <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />
   </div>
 </template>
@@ -292,6 +320,7 @@ function goBack() {
 .rc-quick { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; background: #fff; border-top: 1px solid #eee; scrollbar-width: none; }
 .rc-quick::-webkit-scrollbar { display: none; }
 .rc-quick button { flex: none; border: 1px solid #e2e5e9; background: #f7f8fa; color: var(--ink); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.rc-quick .rc-qloc { border-color: #f3c7b1; background: #fff6f1; color: #b93a08; }
 .rc-quick + .cp-box { border-top: 0; padding-top: 2px; }
 .rc-voice { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; min-width: 76px; max-width: 100%; }
 .rc-voice.on svg { animation: rc-pulse 1s infinite; }

@@ -105,7 +105,9 @@ func TestMallOverHTTP(t *testing.T) {
 	if len(stores) != 2 || stores[near.slug]["no_delivery"] != true || stores[far.slug]["no_delivery"] != true || out["region"] == nil {
 		t.Fatalf("20 km from the stores: %v", out)
 	}
-	stores, out = list(anon, fmt.Sprintf("lat=%f&lng=%f", lat0-0.46, lng0))
+	// 50.6 km: past mallNearM, still inside the first cut (mallReachDeg 0.46°),
+	// which lands on the store itself at exactly 0.46° and may miss it by a rounding
+	stores, out = list(anon, fmt.Sprintf("lat=%f&lng=%f", lat0-0.455, lng0))
 	if len(stores) != 0 || out["region"] == nil {
 		t.Fatalf("over 50 km from every store: %v", out)
 	}

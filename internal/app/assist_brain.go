@@ -440,6 +440,7 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 	}
 	defer rows.Close()
 	out := []assistLine{}
+	cards := map[int][]CardRef{}
 	for rows.Next() {
 		var l assistLine
 		var kind, body, no string
@@ -452,6 +453,8 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 			l.Text = "[photo]"
 		case "order":
 			l.Text = "[order card " + no + "]"
+		case "cards":
+			l.Text, cards[len(out)] = "[cards]", cardsOfBody(body)
 		default:
 			l.Text = body
 		}
@@ -460,6 +463,11 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	rows.Close()
+	// a card message is read as the names of its cards (docs/CARD_MESSAGE_DESIGN.md)
+	for i, refs := range cards {
+		out[i].Text = "[cards: " + a.cardsPreview(ctx, refs) + "]"
 	}
 	slices.Reverse(out)
 	for i := range out {

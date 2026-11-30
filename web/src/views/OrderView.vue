@@ -26,6 +26,7 @@ import '../voids'
 import { chatEnabled } from '../chat'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
+import { copyCard as copyOrderCard } from '../cardClip'
 
 // The "contact store" entry shows only where chat is set up.
 const chatOn = ref(false)
@@ -187,6 +188,12 @@ async function withdraw() {
   catch (e) { error.value = addonErr(e) }
 }
 
+// "copy card" (docs/CARD_MESSAGE_DESIGN.md §6.6): the order as a card; the
+// link in the text is /orders?no=, never this page's own address
+function copyCard() {
+  const o = order.value!, name = o.brand_name || storeName.value
+  void copyOrderCard({ card: { k: 'order', id: o.id }, name: '#' + o.public_no, store: name || undefined, slug: store.value?.slug }, t('cc.order', { store: name, no: o.public_no }), o.public_no)
+}
 const copied = ref(false)
 async function copyNo() {
   try { await navigator.clipboard.writeText(order.value!.public_no); copied.value = true; setTimeout(() => (copied.value = false), 1500) } catch { /* no clipboard */ }
@@ -351,7 +358,7 @@ async function copyNo() {
           </div>
           <dl class="od-info">
             <div><dt>{{ t('od.no') }}</dt>
-              <dd><span data-testid="order-no">{{ order.public_no }}</span><button class="od-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button></dd></div>
+              <dd><span data-testid="order-no">{{ order.public_no }}</span><button class="od-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button><button class="od-copy" data-testid="order-copy-card" @click="copyCard">{{ t('cc.copy') }}</button></dd></div>
             <div><dt>{{ t('ol.ordered_at') }}</dt><dd>{{ stamp(order.created_at, order.timezone) }}</dd></div>
             <div v-if="order.completed_at && finished"><dt>{{ t('od.done_at') }}</dt><dd>{{ stamp(order.completed_at, order.timezone) }}</dd></div>
             <div><dt>{{ t('od.service') }}</dt><dd>{{ t(order.service_type === 'delivery' ? 'od.store_delivery' : 'od.self_pickup') }}</dd></div>
