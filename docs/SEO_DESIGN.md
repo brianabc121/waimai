@@ -724,6 +724,17 @@ Sitemap: https://order.example.com/sitemap.xml
 
 第二批里涉及商品价格的显示，按 7.3 处理，PR 写“金额验算”一节并跑 `make pricing-check`。迁移号和样例编号合并前对最新 main 再查一次。
 
+**第一批实现情况（2026-11-30）**：
+
+- 店铺页（含 `…/offers`、`?item=`、老链接 `/s/<slug>`）和商城首页已经走后端：Nginx 把它们转给 Go 的 `/__page`（`internal/httpapi/seo.go`），Go 从 `web` 容器取 `index.html`（`PAGE_TEMPLATE_URL`，缓存 10 秒，取不到时用 10 分钟内的旧副本），放进预览标签、canonical、robots，带上状态码；Go 出错或 3 秒没回，Nginx 退回静态 `index.html`。所有人拿同一个页面，所以 `$link_reader` 这一批就删掉了（原计划第二批）。第二批在同一个 `/__page` 上加首屏内容、结构化数据和其他页面。
+- 规则在 `internal/app/seo.go`：canonical 按 5.2（自有域名 > 店铺号网址 > 商城店铺页），noindex 和状态码按 5.4（筹备中、商户被停用、试单链接 noindex；优惠活动页 `noindex, follow`；不存在 404；删除、品牌停用、店铺号网址的店已删 410；老链接、旧 slug 301）。店铺接口返回 `canonical`，前端 `StoreView` 用它，和服务器给的一致（A7）。
+- `slug_history`（迁移 00136）：品牌 slug 改了自动记旧 slug（触发器），旧网址 301 到新 slug；新店不会再分到别人的旧 slug。
+- `robots.txt`、`sitemap.xml`（商城是索引，下面 `sitemap-mall.xml`、`sitemap-stores.xml`；店铺号网址和自有域名各列自己）。`lastmod` 这一批先不写（还没有可靠的“店铺最后修改时间”），第三批做 IndexNow 时一起加。
+- 私密页：Nginx 和 Go 都加 `X-Robots-Tag: noindex, nofollow`，前端路由切换时加 `<meta name="robots" content="noindex">`。`robots.txt` 把 `/me` 写成 `/me$` 和 `/me/`，免得误伤以 `/me` 开头的其他网址。
+- `Referrer-Policy` 用 `strict-origin-when-cross-origin`（所有页面），没用 9.2 写的 `same-origin`：前者已经不会把带令牌的路径发给别的网站，而 `same-origin` 会让按来源网址限制的谷歌地图密钥在订单页失效。
+- 整站 noindex：`SEO_NOINDEX=true`，或者没设 `PUBLIC_BASE_URL`（测试站）时 `robots.txt` 全部禁止、页面带 noindex。第三批的平台后台“搜索引擎”页再加开关。
+- 测试：`internal/httpapi/seo_test.go`（各种状态码、canonical、自有域名、改 slug、筹备中、停用、私密页、sitemap、robots、测试站、取 `index.html` 的缓存和退回），`e2e/seo.cjs`（浏览器、Googlebot、WhatsApp、curl 拿到同一个页面，Vue 接管后 canonical 不变，切到私密页带 noindex）。
+
 ## 17. 测试和验收
 
 - **Go 测试**：每种页面的状态码（200/301/404/410）、`<head>` 内容（标题、canonical、hreflang、robots）、JSON-LD 能解析且字段齐全、首屏 HTML 转义、私密页 `noindex`、价格和 `StorefrontOf` 一致、配送范围不出现在任何公开 HTML；待审核、折叠、已删除、关了“搜索引擎”开关的动态和闲置不进 sitemap 且带 `noindex`；闲置的首屏 HTML 和结构化数据里没有坐标；顾客评论不在动态的首屏 HTML 里；招满、关闭、过期的职位没有 JobPosting 且带 `noindex`，`validThrough` 等于 `expires_at`；职位在店铺专属网站上的 canonical 指向商城。

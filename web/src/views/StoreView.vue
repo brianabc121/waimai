@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { checkoutPath, offersPath, ownSite, site, storePath, storeURL } from '../site'
+import { checkoutPath, offersPath, ownSite, storePath } from '../site'
+import { canonical } from '../seo'
 import LangButton from './LangButton.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -73,11 +74,6 @@ function openFeedItem(id: number) {
 }
 const showCart = ref(false)
 
-function canonical(href: string) {
-  let l = document.querySelector<HTMLLinkElement>('link[rel=canonical]')
-  if (!l) { l = document.createElement('link'); l.rel = 'canonical'; document.head.appendChild(l) }
-  l.href = href
-}
 onUnmounted(() => document.querySelector('link[rel=canonical]')?.remove())
 
 // the store's top-up offer, for the bar that leads to its offers page
@@ -98,8 +94,9 @@ async function load() {
     void storeStored(props.slug).then(r => { stored.value = r }).catch(() => null)
     pruneNoteTags(items.value)
     document.title = sn(s.branch)
-    // the store in the mall points search engines at the store's own page
-    if (!ownSite() && site.store_domain && s.branch.store_no) canonical(storeURL(s.branch))
+    // the address search engines should know the store by: its own domain,
+    // its own page, or here (docs/SEO_DESIGN.md §5.2)
+    if (s.canonical) canonical(s.canonical)
     // "Home" in the bottom navigation comes back to the store last looked at.
     rememberStore({ slug: props.slug, name: sn(s.branch), currency: s.branch.currency, country: s.branch.country_code })
     void isFavorite(props.slug).then(on => { favorite.value = on }).catch(() => null)

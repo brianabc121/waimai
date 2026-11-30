@@ -13,7 +13,8 @@ extend({
 })
 
 export interface SiteStore { slug: string; store_no: number; name: string; name_en: string }
-export interface SiteInfo { mode: 'mall' | 'web'; store?: SiteStore; store_domain: string }
+// noindex: the whole site keeps out of search engines (a test site)
+export interface SiteInfo { mode: 'mall' | 'web'; store?: SiteStore; store_domain: string; noindex?: boolean }
 
 export const site = reactive<SiteInfo>({ mode: 'mall', store_domain: '' })
 

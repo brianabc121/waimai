@@ -19,6 +19,7 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	a := New(pool, cfg.AppSecret)
 	a.OTPDevEcho = cfg.OTPDevEcho
 	a.PublicBaseURL = cfg.PublicBaseURL
+	a.SEONoIndex = cfg.SEONoIndex
 	a.base = cfg
 	if cfg.OpenIMAPIURL != "" {
 		// The secret signs every chat sign-in and the key guards the callbacks:

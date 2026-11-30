@@ -87,6 +87,8 @@ export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zo
   machine_translated?: boolean
   // opened with the owner's link to try ordering while the store gets ready
   try_mode?: boolean
+  // the address search engines should know the page by (docs/SEO_DESIGN.md §5.2)
+  canonical?: string
   // the brand's posts: the "动态" tab shows when there are any (docs/FEED_PLAZA_DESIGN.md §6.1)
   feed?: { count: number; latest?: string | null } }
 export interface Crop { x: number; y: number; w: number; h: number }

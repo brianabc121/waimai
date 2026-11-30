@@ -543,6 +543,10 @@ type Storefront struct {
 	// TryMode: the page was opened with the store's link to try ordering
 	// while it gets ready (set by the server from ?try=).
 	TryMode bool `json:"try_mode"`
+	// Canonical is the address search engines should know the page by: the
+	// store's own domain, its number page, or its page in the mall
+	// (docs/SEO_DESIGN.md §5.2; set by the server).
+	Canonical string `json:"canonical,omitempty"`
 }
 
 func (a *App) Storefront(ctx context.Context, slug string) (*Storefront, error) {

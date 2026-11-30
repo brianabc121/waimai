@@ -407,8 +407,9 @@ func slugFrom(name string) string {
 
 func slugFree(ctx context.Context, q Querier, slug string) (bool, error) {
 	var taken bool
-	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE slug=$1) OR EXISTS (SELECT 1 FROM brands WHERE slug=$1)`,
-		slug).Scan(&taken)
+	// an old address of a store still leads there (slug_history)
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE slug=$1) OR EXISTS (SELECT 1 FROM brands WHERE slug=$1)
+		OR EXISTS (SELECT 1 FROM slug_history WHERE slug=$1)`, slug).Scan(&taken)
 	return !taken, err
 }
 

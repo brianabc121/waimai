@@ -1,16 +1,13 @@
 package httpapi
 
-// Link previews (docs/CARD_MESSAGE_DESIGN.md §7.3, §13.5). In production
-// Nginx serves the pages and sends only link readers (WhatsApp, LINE,
-// Telegram, Messenger, Slack…) of a store's pages here, with the address they
-// asked for in X-Original-URI; a single binary with STATIC_DIR puts the tags
-// into index.html itself.
+// Link previews (docs/CARD_MESSAGE_DESIGN.md §7.3, §13.5). A store's pages
+// carry the preview's tags in their head for everyone, people, chat apps and
+// search engines alike (servePage in seo.go, docs/SEO_DESIGN.md §6.4);
+// /link-preview answers with the tags alone.
 
 import (
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 
 	"github.com/gin-gonic/gin"
 
@@ -56,22 +53,4 @@ func (s *Server) linkPreview(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "public, max-age=300")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(p.Page(lang)))
-}
-
-// indexWithPreview is index.html with a store page's preview in its head;
-// false when the page has none.
-func (s *Server) indexWithPreview(c *gin.Context, dir string) ([]byte, bool) {
-	// a server that only serves the pages (no app behind it) has nothing to add
-	if s.App == nil || !app.IsLinkPage(c.Request.URL.Path) {
-		return nil, false
-	}
-	p, _ := s.preview(c, c.Request.URL.RequestURI())
-	if p == nil {
-		return nil, false
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	if err != nil {
-		return nil, false
-	}
-	return []byte(p.InPage(string(b))), true
 }

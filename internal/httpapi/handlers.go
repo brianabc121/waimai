@@ -37,6 +37,11 @@ func (s *Server) storefront(c *gin.Context) {
 	}
 	// the owner's link to try ordering while the store gets ready
 	sf.TryMode = s.App.TryOK(sf.Branch, c.Query("try"))
+	// the address search engines should know the page by (docs/SEO_DESIGN.md §5.2)
+	if sf.Canonical, err = s.App.StoreHome(c, sf.Brand.ID, pageOrigin(c)); err != nil {
+		fail(c, err)
+		return
+	}
 	c.JSON(200, sf)
 }
 

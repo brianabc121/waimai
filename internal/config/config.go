@@ -69,6 +69,12 @@ type Config struct {
 	// StoreSiteDomain is the domain under which each store has its own page,
 	// <store_no>.<StoreSiteDomain> (docs/ORDER_TYPES_DESIGN.md §5).
 	StoreSiteDomain string
+	// SEONoIndex keeps the whole site out of search engines (true, false;
+	// empty: only while PUBLIC_BASE_URL is not set, a test site).
+	// PageTemplateURL is where the api reads the built index.html the
+	// public pages start from when it has no STATIC_DIR: the web container
+	// (http://web/index.html) by default (docs/SEO_DESIGN.md §6.2).
+	SEONoIndex, PageTemplateURL string
 	// RiderChatHours is how long after a delivery ended the customer and the
 	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
 	RiderChatHours string
@@ -229,6 +235,8 @@ func Load() Config {
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
+		SEONoIndex:         env("SEO_NOINDEX", ""),
+		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
 		LiveKitURL:         env("LIVEKIT_URL", ""),
 		LiveKitAPIKey:      env("LIVEKIT_API_KEY", ""),
