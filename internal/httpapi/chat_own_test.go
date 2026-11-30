@@ -62,6 +62,7 @@ func TestChatOwnEngine(t *testing.T) {
 	set := func(v string) {
 		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
 	}
+	keepIntegrations(t)
 
 	// without a chat server, chat is off until the platform picks this system
 	if cfg := anon.want(200, "", "GET", "/config", nil); cfg["chat"] != false {
@@ -197,4 +198,16 @@ func TestChatOwnEngine(t *testing.T) {
 	// back to the chat server: the pages are told to use it
 	set("")
 	cust.want(409, "CHAT_OPENIM", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"text": "hi"})
+}
+
+// keepIntegrations puts back, after the test, what saving the settings
+// builds again from the environment: the text and push senders, the router,
+// whether maps are off, the translator. Without it the next tests of the
+// package would run without maps (no Google key here), and the ones that
+// count on map zones fail. Called before the test saves any setting, so
+// that it runs after the test's own clean-up saved them back.
+func keepIntegrations(t *testing.T) {
+	t.Helper()
+	sms, push, router, mapsOff, tr := a.SMS, a.Push, a.Router, a.MapsOff, a.Translator
+	t.Cleanup(func() { a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = sms, push, router, mapsOff, tr })
 }
