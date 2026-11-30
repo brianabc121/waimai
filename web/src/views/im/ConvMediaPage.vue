@@ -109,7 +109,7 @@ const hhmm = (iso: string) => new Date(iso).toLocaleString(intlTag(), { month: '
         </div>
         <div v-else class="im-list">
           <div v-for="h in m.hits" :key="h.msg" class="im-card" data-testid="media-card">
-            <CardMessage v-if="refsOf(h).some(c => views[cardKey(c)])" :refs="refsOf(h).filter(c => views[cardKey(c)])" :views="views" viewer="customer" :mine="h.mine" :busy="claiming" @go="goCard" @claim="v => claim(h, v)" />
+            <CardMessage v-if="refsOf(h).some(c => views[cardKey(c)])" :refs="refsOf(h).filter(c => views[cardKey(c)])" :views="views" viewer="customer" :mine="false" :busy="claiming" @go="goCard" @claim="v => claim(h, v)" />
             <span v-else class="muted">{{ t('ix.find_card') }}</span>
             <button type="button" class="btn link small" @click="inChat(h.msg)">{{ hhmm(h.at) }} · {{ t('ix.media_in_chat') }}</button>
           </div>
