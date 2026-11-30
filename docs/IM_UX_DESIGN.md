@@ -625,7 +625,7 @@ views/im/
 
 brian 看了效果图 01 说“按照这种样式去优化，突出 IM 的功能”，又加了一条：平台客服前面要有“官方”标识，免得别人冒充。和上面方案不一样或者没写到的地方：
 
-- **接口**：`GET /customer/inbox`（店铺专属页面带 `?site=店铺`）；`PUT /customer/inbox/:kind/:id`，内容是 `pin`、`mute`（`8h`/`1w`/`always`/`off`）、`archive`、`unread`、`delete`。顾客自己的设置存在新表 `inbox_prefs`（迁移 00138），会话本身还在各自的表里。
+- **接口**：`GET /customer/inbox`（店铺专属页面带 `?site=店铺`）；`PUT /customer/inbox/:kind/:id`，内容是 `pin`、`mute`（`8h`/`1w`/`always`/`off`）、`archive`、`unread`、`delete`。顾客自己的设置存在新表 `inbox_prefs`（迁移 00140），会话本身还在各自的表里。
 - **合成**：收件箱在 Go 里把现有的六个列表和最新一条通知合起来排，不是第 11 节说的一条 UNION 查询。一个顾客的会话就几十个，先这样；以后慢了再换成一条查询。
 - **红点一处算**：`/customer/me` 新加的 `inbox_unread`、`/customer/unread`、收件箱都调 `inboxUnread`。旧的 `chat_unread` 还在（商家和别的页面在用）。
 - **免打扰“一直”**存成 9999-12-31。店铺聊天页原来的“不再提醒这家店”就是它，两边互相同步；粉丝群设免打扰时顺带关掉群提醒。推送都走 `pushConv`，免打扰的会话不推。
