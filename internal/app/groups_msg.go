@@ -1,0 +1,1473 @@
+package app
+
+import (
+	"context"
+	"crypto/md5"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+// Customer groups, second part: the messages (docs/CUSTOMER_GROUP_DESIGN.md
+// §6.2–6.5, §8, §12.1). A message goes out after the checks of §12.1, in
+// that order; the pages hear of it through an SSE hint and read it.
+
+const (
+	groupTextMax      = 500
+	groupImagePath    = "/api/v1/group-images/"
+	groupPageSize     = 50
+	groupNewMax       = 200
+	groupAlertAfter   = 20 * time.Second
+	groupStaffNameMax = 40
+)
+
+// GroupWho is who wrote a message: a customer by their community name, or
+// the store's staff under the brand.
+type GroupWho struct {
+	Kind   string `json:"kind"` // customer, staff
+	Handle string `json:"handle,omitempty"`
+	Name   string `json:"name"`
+	Avatar bool   `json:"avatar,omitempty"`
+	Owner  bool   `json:"owner,omitempty"`
+	// CustomerID is given to the store's desk and the platform, never to customers
+	CustomerID int64 `json:"customer_id,omitempty"`
+}
+
+// GroupQuote is the message a message answers.
+type GroupQuote struct {
+	Seq  int64  `json:"seq"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}
+
+// GroupMsg is one message as its reader sees it.
+type GroupMsg struct {
+	ID       int64        `json:"id"`
+	Seq      int64        `json:"seq"`
+	Who      GroupWho     `json:"who"`
+	Mine     bool         `json:"mine,omitempty"`
+	Kind     string       `json:"kind"` // text, sticker, image, cards, deleted
+	Body     string       `json:"body,omitempty"`
+	Sticker  *StickerView `json:"sticker,omitempty"`
+	Image    string       `json:"image,omitempty"`
+	Cards    []CardView   `json:"cards,omitempty"`
+	Reply    *GroupQuote  `json:"reply,omitempty"`
+	Mentions []string     `json:"mentions,omitempty"` // the names the staff @-ed
+	AtMe     bool         `json:"at_me,omitempty"`
+	AtStore  bool         `json:"at_store,omitempty"`
+	// Status: published; pending (a picture the platform looks at: its sender
+	// alone sees it); folded (reported: hidden from other customers)
+	Status    string    `json:"status"`
+	DeletedBy string    `json:"deleted_by,omitempty"`
+	ClientID  string    `json:"client_id,omitempty"`
+	Reports   int       `json:"reports,omitempty"`
+	SentAt    time.Time `json:"sent_at"`
+
+	customerID, userID, replyID int64
+	mentionIDs                  []int64
+	cardRefs                    []CardRef
+}
+
+const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
+	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
+	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id)`
+
+func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
+	var m GroupMsg
+	var cards []byte
+	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
+		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports)
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(cards, &m.cardRefs)
+	return &m, nil
+}
+
+func queryGroupMsgs(ctx context.Context, q Querier, where string, args ...any) ([]*GroupMsg, error) {
+	rows, err := q.Query(ctx, `SELECT `+groupMsgCols+` FROM chat_group_messages m WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*GroupMsg
+	for rows.Next() {
+		m, err := scanGroupMsg(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// groupReader is who reads a group's messages.
+type groupReader struct {
+	CustomerID int64 // a member
+	BranchID   int64 // the store's desk
+	Platform   bool
+	Lang       string
+}
+
+func (r groupReader) staffSide() bool { return r.BranchID != 0 || r.Platform }
+
+// dressGroupMsgs fills in who wrote, what they answer, whom they @-ed and
+// the cards as the reader sees them now.
+func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, ms []*GroupMsg) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	people := []int64{}
+	quotes := []int64{}
+	var refs []CardRef
+	var stickers []int64
+	for _, m := range ms {
+		if m.customerID != 0 {
+			people = append(people, m.customerID)
+		}
+		people = append(people, m.mentionIDs...)
+		if m.replyID != 0 {
+			quotes = append(quotes, m.replyID)
+		}
+		if m.Status != "removed" && m.Status != "deleted" {
+			refs = append(refs, m.cardRefs...)
+			if m.Kind == "sticker" {
+				if id, err := strconv.ParseInt(m.Body, 10, 64); err == nil && id > 0 {
+					stickers = append(stickers, id)
+				}
+			}
+		}
+	}
+	quoted := map[int64]*GroupMsg{}
+	if len(quotes) > 0 {
+		qs, err := queryGroupMsgs(ctx, a.DB, `m.id = ANY($1)`, quotes)
+		if err != nil {
+			return err
+		}
+		for _, q := range qs {
+			quoted[q.ID] = q
+			if q.customerID != 0 {
+				people = append(people, q.customerID)
+			}
+		}
+	}
+	faces, err := customerFaces(ctx, a.DB, people)
+	if err != nil {
+		return err
+	}
+	brand, err := brandFaces(ctx, a.DB, []int64{g.BrandID})
+	if err != nil {
+		return err
+	}
+	who := func(m *GroupMsg) GroupWho {
+		if m.Who.Kind == "staff" {
+			name := brand[g.BrandID].Name
+			if m.Who.Name != "" {
+				name += " · " + m.Who.Name
+			}
+			return GroupWho{Kind: "staff", Name: name, Owner: m.Who.Owner}
+		}
+		f := faces[m.customerID]
+		w := GroupWho{Kind: "customer", Handle: f.Handle, Name: f.Name, Avatar: f.Avatar}
+		if r.staffSide() {
+			w.CustomerID = m.customerID
+		}
+		return w
+	}
+	viewer := CardViewer{Kind: "customer", CustomerID: r.CustomerID}
+	if r.BranchID != 0 {
+		viewer = CardViewer{Kind: "store", BranchID: r.BranchID}
+	} else if r.Platform {
+		viewer = CardViewer{Kind: "platform"}
+	}
+	stickerViews := map[int64]StickerView{}
+	if len(stickers) > 0 {
+		side := StickerSide{Kind: "customer", CustomerID: r.CustomerID, Lang: r.Lang}
+		if r.BranchID != 0 {
+			side = StickerSide{Kind: "store", BranchID: r.BranchID, Lang: r.Lang}
+		} else if r.Platform {
+			side = StickerSide{Kind: "platform", Lang: r.Lang}
+		}
+		if stickerViews, err = a.stickerViews(ctx, side, uniqIDs(stickers)); err != nil {
+			return err
+		}
+	}
+	views := map[string]CardView{}
+	if len(refs) > 0 {
+		vs, err := a.cardViewsAll(ctx, viewer, refs, r.Lang)
+		if err != nil {
+			return err
+		}
+		for _, v := range vs {
+			views[fmt.Sprintf("%s:%d:%d", v.K, v.ID, v.B)] = v
+		}
+	}
+	for _, m := range ms {
+		m.Who = who(m)
+		m.Mine = r.CustomerID != 0 && m.customerID == r.CustomerID
+		if !m.Mine && !r.staffSide() {
+			m.ClientID = ""
+		}
+		if !r.staffSide() {
+			m.Reports = 0
+		}
+		if m.Status == "removed" || m.Status == "deleted" {
+			if m.DeletedBy == "" {
+				m.DeletedBy = "platform"
+			}
+			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions = "deleted", "", "", nil, nil, nil
+			continue
+		}
+		if m.Image != "" {
+			m.Image = groupImagePath + m.Image
+		}
+		if m.Kind == "sticker" {
+			id, _ := strconv.ParseInt(m.Body, 10, 64)
+			if v, ok := stickerViews[id]; ok {
+				m.Sticker = &v
+			} else {
+				m.Sticker = &StickerView{ID: id, Kind: "static", Gone: true}
+			}
+		}
+		for _, c := range m.cardRefs {
+			if v, ok := views[fmt.Sprintf("%s:%d:%d", c.K, c.ID, c.B)]; ok {
+				m.Cards = append(m.Cards, v)
+			}
+		}
+		for _, id := range m.mentionIDs {
+			m.Mentions = append(m.Mentions, faces[id].Name)
+			if id == r.CustomerID {
+				m.AtMe = true
+			}
+		}
+		if q, ok := quoted[m.replyID]; ok {
+			qt := &GroupQuote{Seq: q.Seq, Name: who(q).Name, Kind: q.Kind, Text: cutText(q.Body, 60)}
+			if q.Kind == "sticker" {
+				qt.Text = ""
+			}
+			if q.Status == "removed" || q.Status == "deleted" || (q.Status != "published" && !r.staffSide() && q.customerID != r.CustomerID) {
+				qt.Kind, qt.Text = "deleted", ""
+			}
+			m.Reply = qt
+			if q.customerID == r.CustomerID && r.CustomerID != 0 && m.Who.Kind == "staff" {
+				m.AtMe = true
+			}
+		}
+	}
+	return nil
+}
+
+// ---- a member ----
+
+type groupMember struct {
+	JoinedAt     time.Time
+	LeftAt       *time.Time
+	LeftHow      string
+	MutedUntil   *time.Time
+	ReadSeq      int64
+	AlertSeq     int64
+	Notify       bool
+	LastSpokeAt  *time.Time
+	NoticeSeenAt *time.Time
+}
+
+// loadMember is the customer's row in the group; nil when they never joined.
+func loadMember(ctx context.Context, q Querier, groupID, customerID int64) (*groupMember, error) {
+	var m groupMember
+	err := q.QueryRow(ctx, `SELECT joined_at, left_at, left_how, muted_until, read_seq, alert_seq, notify, last_spoke_at, notice_seen_at
+		FROM chat_group_members WHERE group_id=$1 AND customer_id=$2`, groupID, customerID).
+		Scan(&m.JoinedAt, &m.LeftAt, &m.LeftHow, &m.MutedUntil, &m.ReadSeq, &m.AlertSeq, &m.Notify, &m.LastSpokeAt, &m.NoticeSeenAt)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if m.MutedUntil != nil && !m.MutedUntil.After(time.Now()) {
+		m.MutedUntil = nil
+	}
+	return &m, nil
+}
+
+func (m *groupMember) in() bool { return m != nil && m.LeftAt == nil }
+
+// GroupMe is the reader's place in a group (§8.1): whether they can speak
+// now and, when not, why.
+type GroupMe struct {
+	Member   bool       `json:"member"`
+	CanSend  bool       `json:"can_send"`
+	Why      string     `json:"why,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+	SlowSecs int        `json:"slow_secs"`
+	WaitSecs int        `json:"wait_secs"`
+	// Gate: what they say once before their first words (age, rules), as in the community
+	Gate     []string   `json:"gate,omitempty"`
+	Nickname string     `json:"nickname"`
+	Notify   bool       `json:"notify"`
+	JoinedAt *time.Time `json:"joined_at,omitempty"`
+	LeftHow  string     `json:"left_how,omitempty"`
+	ReadSeq  int64      `json:"read_seq"`
+}
+
+// speakState says why a member may not speak now, "" when they may (§12.1 step 1).
+func (a *App) speakState(ctx context.Context, q Querier, g *chatGroup, m *groupMember, customerID int64, w *writerState) (string, *time.Time, error) {
+	if !g.active() {
+		return "dissolved", nil, nil
+	}
+	if !m.in() {
+		return "left", nil, nil
+	}
+	country, err := groupCountryOf(ctx, q, g.Country)
+	if err != nil {
+		return "", nil, err
+	}
+	switch {
+	case country.Mode == "closed":
+		return "country_closed", nil, nil
+	case country.Mode == "staff":
+		return "country_staff", nil, nil
+	case g.PlatformStaffOnly:
+		return "platform", nil, nil
+	case g.Speak == "staff":
+		return "staff", nil, nil
+	}
+	if country.LocalOnly {
+		var phone string
+		if err := q.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&phone); err != nil {
+			return "", nil, err
+		}
+		if !phoneIn(phone, country.CountryCode) {
+			return "local_only", nil, nil
+		}
+	}
+	switch {
+	case w.off:
+		return "community_off", nil, nil
+	case w.muted != nil:
+		return "community_muted", w.muted, nil
+	case g.allMuted():
+		return "all_muted", g.MutedUntil, nil
+	case m.MutedUntil != nil:
+		return "muted", m.MutedUntil, nil
+	}
+	if g.Speak == "ordered" {
+		var ok bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE customer_id=$1 AND brand_id=$2
+			AND fulfillment_status IN ('delivered', 'picked_up'))`, customerID, g.BrandID).Scan(&ok); err != nil {
+			return "", nil, err
+		}
+		if !ok {
+			return "need_order", nil, nil
+		}
+	}
+	return "", nil, nil
+}
+
+func errCantSpeak(why string, until *time.Time) *Error {
+	e := Err(http.StatusForbidden, "GROUP_CANT_SPEAK", "you cannot speak in this group now")
+	d := map[string]any{"why": why}
+	if until != nil {
+		if until.Year() >= 9000 {
+			d["forever"] = true
+		} else {
+			d["until"] = until
+		}
+	}
+	e.Details = d
+	return e
+}
+
+// ---- reading ----
+
+// GroupNote is the notice or the welcome: words with a card or two.
+type GroupNote struct {
+	Text  string     `json:"text"`
+	Cards []CardView `json:"cards"`
+	At    *time.Time `json:"at,omitempty"`
+}
+
+// GroupView is the group's page for a customer (§8.1).
+type GroupView struct {
+	Group    GroupFace  `json:"group"`
+	Code     string     `json:"code"`
+	Notice   *GroupNote `json:"notice,omitempty"`
+	Welcome  *GroupNote `json:"welcome,omitempty"`
+	Me       GroupMe    `json:"me"`
+	Messages []GroupMsg `json:"messages"`
+	// More: older messages can still be read; Gone: messages taken away lately
+	More        bool       `json:"more"`
+	Gone        []int64    `json:"gone"`
+	Hidden      []GroupWho `json:"hidden"`
+	HistoryDays int        `json:"history_days"`
+	Slug        string     `json:"slug"`
+}
+
+func (a *App) groupNote(ctx context.Context, v CardViewer, text string, refs []CardRef, at *time.Time, lang string) (*GroupNote, error) {
+	if strings.TrimSpace(text) == "" && len(refs) == 0 {
+		return nil, nil
+	}
+	n := &GroupNote{Text: text, Cards: []CardView{}, At: at}
+	if len(refs) > 0 {
+		vs, err := a.cardViewsAll(ctx, v, refs, lang)
+		if err != nil {
+			return nil, err
+		}
+		n.Cards = vs
+	}
+	return n, nil
+}
+
+// groupCode is the group's own code.
+func groupCode(ctx context.Context, q Querier, groupID int64) (string, error) {
+	var code string
+	err := q.QueryRow(ctx, `SELECT code FROM group_codes WHERE group_id=$1`, groupID).Scan(&code)
+	if isNoRows(err) {
+		return "", nil
+	}
+	return code, err
+}
+
+// customerSees is the condition on m (and $1 the group, $2 the customer)
+// for what a member reads: from a few days before they joined (Q14), not
+// what the platform looks at or folded unless it is theirs, nobody they hid.
+func customerSees(days int) string {
+	return fmt.Sprintf(`m.group_id = $1 AND m.created_at >= (SELECT joined_at FROM chat_group_members WHERE group_id=$1 AND customer_id=$2) - interval '%d days'
+		AND (m.status IN ('published', 'removed', 'deleted') OR m.customer_id = $2)
+		AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = $1 AND h.customer_id = $2 AND h.hidden_id = m.customer_id)`, days)
+}
+
+// GroupOf is a customer's page of a group: after gives the messages after a
+// seq, before older ones, neither the newest page.
+func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before int64, lang string) (*GroupView, error) {
+	g, err := loadGroup(ctx, a.DB, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	m, err := loadMember(ctx, a.DB, groupID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, errNotMember
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	faces, err := a.groupFaces(ctx, a.DB, []*chatGroup{g})
+	if err != nil {
+		return nil, err
+	}
+	out := &GroupView{Group: faces[0], Messages: []GroupMsg{}, Gone: []int64{}, Hidden: []GroupWho{}, HistoryDays: rules.HistoryDays,
+		Slug: faces[0].Brand.Slug}
+	if out.Code, err = groupCode(ctx, a.DB, groupID); err != nil {
+		return nil, err
+	}
+	w, err := a.writer(ctx, a.DB, customerID)
+	if err != nil {
+		return nil, err
+	}
+	out.Me = GroupMe{Member: m.in(), SlowSecs: g.SlowSecs, Nickname: w.nickname, Notify: m.Notify, ReadSeq: m.ReadSeq, LeftHow: m.LeftHow}
+	if !w.ageOK {
+		out.Me.Gate = append(out.Me.Gate, "age")
+	}
+	if !w.rulesOK {
+		out.Me.Gate = append(out.Me.Gate, "rules")
+	}
+	why, until, err := a.speakState(ctx, a.DB, g, m, customerID, w)
+	if err != nil {
+		return nil, err
+	}
+	out.Me.CanSend, out.Me.Why, out.Me.Until = why == "", why, until
+	if why == "" && g.SlowSecs > 0 && m.LastSpokeAt != nil {
+		if left := time.Duration(g.SlowSecs)*time.Second - time.Since(*m.LastSpokeAt); left > 0 {
+			out.Me.WaitSecs = int(left.Seconds() + 0.999)
+		}
+	}
+	if !m.in() {
+		return out, nil // left: the page offers to join again
+	}
+	joined := m.JoinedAt
+	out.Me.JoinedAt = &joined
+	viewer := CardViewer{Kind: "customer", CustomerID: customerID}
+	if out.Notice, err = a.groupNote(ctx, viewer, g.Notice, g.NoticeCards, g.NoticeAt, lang); err != nil {
+		return nil, err
+	}
+	if out.Welcome, err = a.groupNote(ctx, viewer, g.Welcome, g.WelcomeCards, &joined, lang); err != nil {
+		return nil, err
+	}
+	sees := customerSees(rules.HistoryDays)
+	var ms []*GroupMsg
+	switch {
+	case after > 0:
+		ms, err = queryGroupMsgs(ctx, a.DB, sees+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax), groupID, customerID, after)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := a.DB.Query(ctx, `SELECT seq FROM chat_group_messages WHERE group_id=$1 AND seq <= $2
+			AND gone_at > now() - interval '2 hours' AND (status IN ('removed', 'deleted') OR (status = 'folded' AND customer_id IS DISTINCT FROM $3))`,
+			groupID, after, customerID)
+		if err != nil {
+			return nil, err
+		}
+		if out.Gone, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+			return nil, err
+		}
+	default:
+		cond := sees
+		args := []any{groupID, customerID}
+		if before > 0 {
+			cond += ` AND m.seq < $3`
+			args = append(args, before)
+		}
+		ms, err = queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
+		if err != nil {
+			return nil, err
+		}
+		if len(ms) > groupPageSize {
+			out.More, ms = true, ms[:groupPageSize]
+		}
+		slices.Reverse(ms)
+		if before == 0 {
+			if _, err := a.DB.Exec(ctx, `UPDATE chat_group_members SET notice_seen_at=now() WHERE group_id=$1 AND customer_id=$2`,
+				groupID, customerID); err != nil {
+				return nil, err
+			}
+		}
+		// the people the customer hides, to show them again
+		rows, err := a.DB.Query(ctx, `SELECT hidden_id FROM chat_group_hides WHERE group_id=$1 AND customer_id=$2`, groupID, customerID)
+		if err != nil {
+			return nil, err
+		}
+		hid, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, err
+		}
+		hf, err := customerFaces(ctx, a.DB, hid)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range hid {
+			f := hf[id]
+			out.Hidden = append(out.Hidden, GroupWho{Kind: "customer", Handle: f.Handle, Name: f.Name, Avatar: f.Avatar})
+		}
+	}
+	if err := a.dressGroupMsgs(ctx, g, groupReader{CustomerID: customerID, Lang: lang}, ms); err != nil {
+		return nil, err
+	}
+	for _, x := range ms {
+		out.Messages = append(out.Messages, *x)
+	}
+	return out, nil
+}
+
+// ReadGroup notes what the customer has seen.
+func (a *App) ReadGroup(ctx context.Context, customerID, groupID, seq int64) error {
+	_, err := a.DB.Exec(ctx, `UPDATE chat_group_members m SET read_seq = greatest(m.read_seq, least($3, g.last_seq))
+		FROM chat_groups g WHERE g.id = m.group_id AND m.group_id=$1 AND m.customer_id=$2 AND m.left_at IS NULL`, groupID, customerID, seq)
+	return err
+}
+
+// ---- sending ----
+
+// GroupSendIn is a message to a group.
+type GroupSendIn struct {
+	Kind  string    `json:"kind"` // text, image, cards
+	Body  string    `json:"body"`
+	Image string    `json:"image"` // the token of a picture uploaded for this group
+	Cards []CardRef `json:"cards"`
+	// ReplyTo is the seq of the message answered
+	ReplyTo int64 `json:"reply_to"`
+	// AtStore: a customer @-ing the store; Mentions: the customers the staff @
+	AtStore  bool    `json:"at_store"`
+	Mentions []int64 `json:"mentions"`
+	ClientID string  `json:"client_id"`
+	Lang     string  `json:"lang"`
+}
+
+func (in *GroupSendIn) clean() error {
+	in.Body = strings.TrimSpace(in.Body)
+	if utf8.RuneCountInString(in.Body) > groupTextMax {
+		return ErrValidation(fmt.Sprintf("a message is at most %d characters", groupTextMax))
+	}
+	if len(in.ClientID) > 64 {
+		return ErrValidation("client id too long")
+	}
+	switch in.Kind {
+	case "text":
+		if in.Body == "" {
+			return ErrValidation("write something")
+		}
+		in.Image, in.Cards = "", nil
+	case "sticker":
+		if id, err := strconv.ParseInt(in.Body, 10, 64); err != nil || id <= 0 {
+			return ErrValidation("unreadable sticker")
+		}
+		in.Image, in.Cards = "", nil
+	case "image":
+		if in.Image == "" {
+			return ErrValidation("no picture")
+		}
+		in.Cards = nil
+	case "cards":
+		refs, err := readCards(in.Cards)
+		if err != nil {
+			return err
+		}
+		in.Cards, in.Image = refs, ""
+		if utf8.RuneCountInString(in.Body) > cardNoteMax {
+			return ErrValidation("the words with the cards are too long")
+		}
+	default:
+		return ErrValidation("unknown kind")
+	}
+	if len(in.Lang) > 12 {
+		in.Lang = ""
+	}
+	return nil
+}
+
+func normHash(s string) string {
+	n := normText(s)
+	if n == "" {
+		return ""
+	}
+	h := md5.Sum([]byte(n))
+	return hex.EncodeToString(h[:])
+}
+
+// groupCardsOK checks the cards of a message: a customer only the brand's
+// goods, the staff what the brand sells and its offers (§6.4).
+func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender string, customerID int64, refs []CardRef) ([]CardRef, error) {
+	var isMain bool
+	if err := q.QueryRow(ctx, `SELECT is_main FROM brands WHERE id=$1`, g.BrandID).Scan(&isMain); err != nil {
+		return nil, err
+	}
+	for i := range refs {
+		r := &refs[i]
+		if r.K == "order" || r.K == "mycoupon" || r.K == "loc" || r.K == "pcoupon" {
+			return nil, errCardNotHere
+		}
+		if sender == "customer" && r.K != "item" {
+			return nil, errCardNotHere
+		}
+		if r.K == "item" || r.K == "store" {
+			if r.B == 0 && !isMain || r.B != 0 && r.B != g.BrandID {
+				return nil, errCardNotHere
+			}
+		}
+	}
+	scope := cardScope{Sender: "store", BranchID: g.BranchID}
+	if sender == "customer" {
+		scope = cardScope{Sender: "customer", BranchID: g.BranchID, CustomerID: customerID}
+	}
+	if err := a.checkCards(ctx, q, scope, refs); err != nil {
+		return nil, err
+	}
+	stored, _, _ := a.cardsStored(ctx, cardsBody(refs))
+	return cardsOfBody(stored), nil
+}
+
+// groupReplyTo finds the message answered: one the sender can see.
+func groupReplyTo(ctx context.Context, q Querier, groupID, seq int64) (id, customerID int64, author string, err error) {
+	if seq <= 0 {
+		return 0, 0, "", nil
+	}
+	err = q.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0), author FROM chat_group_messages
+		WHERE group_id=$1 AND seq=$2 AND status IN ('published', 'folded')`, groupID, seq).Scan(&id, &customerID, &author)
+	if isNoRows(err) {
+		return 0, 0, "", ErrValidation("the message answered is gone")
+	}
+	return id, customerID, author, err
+}
+
+// putGroupMsg writes a message and moves the group on.
+type groupMsgRow struct {
+	GroupID            int64
+	Author             string
+	CustomerID, UserID int64
+	StaffName          string
+	StaffOwner         bool
+	In                 *GroupSendIn
+	Cards              []CardRef
+	ReplyID            int64
+	Mentions           []int64
+	Status             string
+	Hash               string
+	// LastKind and LastText: what the lists show of a sticker
+	LastKind, LastText string
+}
+
+func putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
+	lastKind, lastText := r.In.Kind, cutText(r.In.Body, 80)
+	if r.LastKind != "" {
+		lastKind, lastText = r.LastKind, r.LastText
+	}
+	setLast := `, last_at=now(), last_kind=$2, last_text=$3`
+	if r.Status != "published" {
+		setLast = ``
+	}
+	q := `UPDATE chat_groups SET last_seq = last_seq + 1` + setLast + ` WHERE id=$1 RETURNING last_seq`
+	args := []any{r.GroupID}
+	if setLast != "" {
+		args = append(args, lastKind, lastText)
+	}
+	if err := tx.QueryRow(ctx, q, args...).Scan(&seq); err != nil {
+		return 0, 0, err
+	}
+	cards := r.Cards
+	if cards == nil {
+		cards = []CardRef{}
+	}
+	cb, _ := json.Marshal(cards)
+	mentions := r.Mentions
+	if mentions == nil {
+		mentions = []int64{}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO chat_group_messages (group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status)
+		VALUES ($1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18) RETURNING id`,
+		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, r.In.Body, r.In.Image, cb, r.ReplyID,
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status).Scan(&id)
+	return id, seq, err
+}
+
+// groupAlertJob tells someone not looking that a message wants them (§15):
+// the store about an @, a customer about an @ or an answer, or the members
+// who asked for every message.
+type groupAlertJob struct {
+	GroupID    int64  `json:"group_id"`
+	To         string `json:"to"` // store, customer, notify
+	CustomerID int64  `json:"customer_id,omitempty"`
+	Seq        int64  `json:"seq"`
+	// Author: who wrote, so they are not told of their own message
+	Author int64 `json:"author,omitempty"`
+}
+
+// queueNotify asks the job to tell the members who want every message, when
+// any of them are due one.
+func queueNotify(ctx context.Context, tx pgx.Tx, groupID, seq, author int64, gapMinutes int) error {
+	var due bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id=$1 AND notify AND left_at IS NULL
+		AND customer_id IS DISTINCT FROM $2 AND (notified_at IS NULL OR notified_at < now() - make_interval(mins => $3)))`,
+		groupID, author, gapMinutes).Scan(&due); err != nil || !due {
+		return err
+	}
+	return enqueueAfter(ctx, tx, "group_alert", groupAlertJob{GroupID: groupID, To: "notify", Seq: seq, Author: author}, groupAlertAfter)
+}
+
+func groupNotify(ctx context.Context, q Querier, g *chatGroup) error {
+	return notify(ctx, q, Event{GroupID: g.ID, GroupBranch: g.BranchID})
+}
+
+// GroupSend is a customer's message (§12.1): who may speak, how much, what
+// leads off the platform, the word list, the picture's check.
+func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in GroupSendIn) (*GroupMsg, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	crules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var chk *TextCheck
+	var stickerKind, stickerText string
+	if in.Kind == "sticker" {
+		if err := a.checkStickerSend(ctx, "customer", 0, in.Body); err != nil {
+			return nil, err
+		}
+		stickerKind, stickerText = a.stickerStored(ctx, in.Body)
+	} else if in.Body != "" {
+		if chk, err = a.checkText(ctx, in.Body, false); err != nil {
+			return nil, err
+		}
+		if chk.Contact != "" {
+			return nil, errContact(chk.Contact)
+		}
+		if chk.Block {
+			return nil, errBlocked(chk.BlockRule)
+		}
+	}
+	var msgID int64
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {
+			return err
+		}
+		g, err := loadGroup(ctx, tx, groupID, false)
+		if err != nil {
+			return err
+		}
+		if in.ClientID != "" {
+			err := tx.QueryRow(ctx, `SELECT id FROM chat_group_messages WHERE group_id=$1 AND author='customer' AND customer_id=$2 AND client_id=$3`,
+				groupID, customerID, in.ClientID).Scan(&msgID)
+			if err == nil {
+				return nil // sent before: the same message again
+			}
+			if !isNoRows(err) {
+				return err
+			}
+		}
+		m, err := loadMember(ctx, tx, groupID, customerID)
+		if err != nil {
+			return err
+		}
+		if !m.in() {
+			return errNotMember
+		}
+		w, err := a.writer(ctx, tx, customerID)
+		if err != nil {
+			return err
+		}
+		why, until, err := a.speakState(ctx, tx, g, m, customerID, w)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return errCantSpeak(why, until)
+		}
+		var need []string
+		if !w.ageOK {
+			need = append(need, "age")
+		}
+		if !w.rulesOK {
+			need = append(need, "rules")
+		}
+		if len(need) > 0 {
+			return errGate(need...)
+		}
+		if gap := time.Duration(g.SlowSecs) * time.Second; gap > 0 && m.LastSpokeAt != nil && time.Since(*m.LastSpokeAt) < gap {
+			return errTooSoon(gap - time.Since(*m.LastSpokeAt))
+		}
+		limit := rules.CustomerDay
+		if w.level(crules) != "normal" {
+			limit = min(limit, rules.LimitedDay)
+		}
+		var today int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND customer_id=$2
+			AND created_at > now() - interval '1 day'`, groupID, customerID).Scan(&today); err != nil {
+			return err
+		}
+		if today >= limit {
+			return errDailyLimit("group_messages", limit)
+		}
+		hash := ""
+		if in.Body != "" && in.Kind != "sticker" {
+			hash = normHash(in.Body)
+			var again int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE customer_id=$1 AND norm_hash=$2
+				AND created_at > now() - interval '1 day'`, customerID, hash).Scan(&again); err != nil {
+				return err
+			}
+			if hash != "" && again >= rules.RepeatMax {
+				return Err(http.StatusTooManyRequests, "REPEATED", "you sent the same words several times today")
+			}
+		}
+		status := "published"
+		var review, note string
+		if in.Kind == "image" {
+			var used bool
+			err := tx.QueryRow(ctx, `SELECT review, review_note, used FROM chat_group_images WHERE token=$1 AND group_id=$2 AND customer_id=$3 FOR UPDATE`,
+				in.Image, groupID, customerID).Scan(&review, &note, &used)
+			if isNoRows(err) || err == nil && (used || review == "violation") {
+				return ErrValidation("send the picture again")
+			}
+			if err != nil {
+				return err
+			}
+			if review == "suspect" {
+				status = "pending"
+			}
+		}
+		var cards []CardRef
+		if in.Kind == "cards" {
+			if cards, err = a.groupCardsOK(ctx, tx, g, "customer", customerID, in.Cards); err != nil {
+				return err
+			}
+		}
+		replyID, _, _, err := groupReplyTo(ctx, tx, groupID, in.ReplyTo)
+		if err != nil {
+			return err
+		}
+		id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in,
+			Cards: cards, ReplyID: replyID, Status: status, Hash: hash, LastKind: stickerKind, LastText: stickerText})
+		if err != nil {
+			return err
+		}
+		msgID = id
+		if in.Kind == "sticker" {
+			if err := noteStickerSent(ctx, tx, StickerSide{Kind: "customer", CustomerID: customerID}, in.Body, time.Now()); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE chat_group_members SET last_spoke_at=now(), read_seq=greatest(read_seq, $3) WHERE group_id=$1 AND customer_id=$2`,
+			groupID, customerID, seq); err != nil {
+			return err
+		}
+		if in.Kind == "image" {
+			if _, err := tx.Exec(ctx, `UPDATE chat_group_images SET used=true WHERE token=$1`, in.Image); err != nil {
+				return err
+			}
+		}
+		if status == "pending" {
+			caseID, err := openCase(ctx, tx, caseIn{Kind: "gmsg", ID: id, CustomerID: customerID, BranchID: g.BranchID, Source: "ai", Priority: 2})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET ai_verdict='suspect', ai_reason=$2 WHERE id=$1`, caseID, cutText(note, 300)); err != nil {
+				return err
+			}
+			return nil // the sender alone sees it until the platform decides
+		}
+		if chk != nil && chk.Held {
+			if _, err := openCase(ctx, tx, caseIn{Kind: "gmsg", ID: id, CustomerID: customerID, BranchID: g.BranchID, Source: "words",
+				Priority: 3, Words: chk.Hits}); err != nil {
+				return err
+			}
+		} else if sampled(crules) {
+			if _, err := openCase(ctx, tx, caseIn{Kind: "gmsg", ID: id, CustomerID: customerID, BranchID: g.BranchID, Source: "sample", Priority: 3}); err != nil {
+				return err
+			}
+		}
+		if in.AtStore {
+			if err := enqueueAfter(ctx, tx, "group_alert", groupAlertJob{GroupID: groupID, To: "store", Seq: seq}, groupAlertAfter); err != nil {
+				return err
+			}
+		}
+		if err := queueNotify(ctx, tx, groupID, seq, customerID, rules.NotifyGapMinutes); err != nil {
+			return err
+		}
+		return groupNotify(ctx, tx, g)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.groupMsgFor(ctx, groupReader{CustomerID: customerID, Lang: in.Lang}, groupID, msgID)
+}
+
+// groupMsgFor reads back one message for its reader.
+func (a *App) groupMsgFor(ctx context.Context, r groupReader, groupID, id int64) (*GroupMsg, error) {
+	g, err := loadGroup(ctx, a.DB, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := queryGroupMsgs(ctx, a.DB, `m.id=$1 AND m.group_id=$2`, id, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if len(ms) == 0 {
+		return nil, ErrNotFound
+	}
+	if err := a.dressGroupMsgs(ctx, g, r, ms); err != nil {
+		return nil, err
+	}
+	return ms[0], nil
+}
+
+// staffName is how a member of staff signs in a group: their name, and whether they own the store.
+func staffName(ctx context.Context, q Querier, branchID int64, u *User) (string, bool, error) {
+	name := strings.TrimSpace(u.DisplayName)
+	if name == "" {
+		name = u.Username
+	}
+	owner := false
+	for _, r := range u.Roles {
+		if r.BranchID == branchID && r.Role == "owner" {
+			owner = true
+		}
+	}
+	return cutText(name, groupStaffNameMax), owner, nil
+}
+
+// GroupStaffSend is the store's message (§6.4, §12.1): staff are not slowed
+// and their pictures are not read by the model, but what leads off the
+// platform and the word list hold for them too.
+func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, groupID int64, in GroupSendIn) (*GroupMsg, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	in.AtStore = false
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var stickerKind, stickerText string
+	if in.Kind == "sticker" {
+		if err := a.checkStickerSend(ctx, "store", branchID, in.Body); err != nil {
+			return nil, err
+		}
+		stickerKind, stickerText = a.stickerStored(ctx, in.Body)
+	} else if in.Body != "" {
+		chk, err := a.checkText(ctx, in.Body, true)
+		if err != nil {
+			return nil, err
+		}
+		if chk.Contact != "" {
+			return nil, errContact(chk.Contact)
+		}
+		if chk.Block {
+			return nil, errBlocked(chk.BlockRule)
+		}
+	}
+	var msgID int64
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		g, err := storeGroup(ctx, tx, branchID, groupID, false)
+		if err != nil {
+			return err
+		}
+		if !u.MayUseBrand(branchID, g.BrandID) {
+			return ErrNotFound
+		}
+		if !g.active() {
+			return errGroupGone
+		}
+		country, err := groupCountryOf(ctx, tx, g.Country)
+		if err != nil {
+			return err
+		}
+		if country.Mode == "closed" {
+			return errGroupsOff
+		}
+		if in.ClientID != "" {
+			err := tx.QueryRow(ctx, `SELECT id FROM chat_group_messages WHERE group_id=$1 AND author='staff' AND user_id=$2 AND client_id=$3`,
+				groupID, u.ID, in.ClientID).Scan(&msgID)
+			if err == nil {
+				return nil
+			}
+			if !isNoRows(err) {
+				return err
+			}
+		}
+		var lastMinute int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE group_id=$1 AND author='staff'
+			AND created_at > now() - interval '1 minute'`, groupID).Scan(&lastMinute); err != nil {
+			return err
+		}
+		if lastMinute >= rules.StaffMinute {
+			return Err(http.StatusTooManyRequests, "TOO_FAST", "too many messages in a minute; wait a little")
+		}
+		if in.Kind == "image" {
+			var used bool
+			err := tx.QueryRow(ctx, `SELECT used FROM chat_group_images WHERE token=$1 AND group_id=$2 AND customer_id IS NULL FOR UPDATE`,
+				in.Image, groupID).Scan(&used)
+			if isNoRows(err) || err == nil && used {
+				return ErrValidation("send the picture again")
+			}
+			if err != nil {
+				return err
+			}
+		}
+		var cards []CardRef
+		if in.Kind == "cards" {
+			if cards, err = a.groupCardsOK(ctx, tx, g, "store", 0, in.Cards); err != nil {
+				return err
+			}
+		}
+		replyID, replyCustomer, _, err := groupReplyTo(ctx, tx, groupID, in.ReplyTo)
+		if err != nil {
+			return err
+		}
+		mentions := []int64{}
+		if len(in.Mentions) > 0 {
+			rows, err := tx.Query(ctx, `SELECT customer_id FROM chat_group_members WHERE group_id=$1 AND customer_id = ANY($2) AND left_at IS NULL
+				ORDER BY customer_id LIMIT 20`, groupID, in.Mentions)
+			if err != nil {
+				return err
+			}
+			if mentions, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+				return err
+			}
+		}
+		name, owner, err := staffName(ctx, tx, branchID, u)
+		if err != nil {
+			return err
+		}
+		id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
+			In: &in, Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", LastKind: stickerKind, LastText: stickerText})
+		if err != nil {
+			return err
+		}
+		msgID = id
+		if in.Kind == "sticker" {
+			if err := noteStickerSent(ctx, tx, StickerSide{Kind: "store", BranchID: branchID}, in.Body, time.Now()); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, $2) WHERE id=$1`, groupID, seq); err != nil {
+			return err
+		}
+		if in.Kind == "image" {
+			if _, err := tx.Exec(ctx, `UPDATE chat_group_images SET used=true WHERE token=$1`, in.Image); err != nil {
+				return err
+			}
+		}
+		told := map[int64]bool{}
+		alert := append(slices.Clone(mentions), replyCustomer)
+		for _, c := range alert {
+			if c == 0 || told[c] {
+				continue
+			}
+			told[c] = true
+			tag, err := tx.Exec(ctx, `UPDATE chat_group_members SET alert_seq=$3 WHERE group_id=$1 AND customer_id=$2 AND left_at IS NULL`, groupID, c, seq)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				continue
+			}
+			if err := enqueueAfter(ctx, tx, "group_alert", groupAlertJob{GroupID: groupID, To: "customer", CustomerID: c, Seq: seq}, groupAlertAfter); err != nil {
+				return err
+			}
+		}
+		if err := queueNotify(ctx, tx, groupID, seq, 0, rules.NotifyGapMinutes); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx, Event{CustomerID: 0, GroupID: g.ID, GroupBranch: g.BranchID}); err != nil {
+			return err
+		}
+		// the customers told about it hear of it wherever they are on the site
+		for c := range told {
+			if err := notify(ctx, tx, Event{CustomerID: c}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a.groupMsgFor(ctx, groupReader{BranchID: branchID, Lang: in.Lang}, groupID, msgID)
+}
+
+// runGroupAlert sends the push of a message that is still unread. A push
+// never carries what was written.
+func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
+	g, err := loadGroup(ctx, a.DB, j.GroupID, false)
+	if err == ErrNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !g.active() {
+		return nil
+	}
+	tag := fmt.Sprintf("grp-%d", g.ID)
+	url := fmt.Sprintf("/groups/%d", g.ID)
+	switch j.To {
+	case "store":
+		if g.StoreReadSeq >= j.Seq {
+			return nil
+		}
+		rows, err := a.DB.Query(ctx, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN users u ON u.id=r.user_id
+			WHERE r.branch_id=$1 AND u.active AND r.role IN ('owner','manager','cashier')
+			  AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id=r.user_id)`, g.BranchID)
+		if err != nil {
+			return err
+		}
+		users, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		m := PushMessage{TitleKey: "sys.push.grp.store_title", Body: g.Name, Tag: tag, URL: fmt.Sprintf("/merchant/groups?g=%d", g.ID)}
+		for _, u := range users {
+			if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil {
+				log.Printf("groups: reminder to user %d: %v", u, err)
+			}
+		}
+		return nil
+	case "customer":
+		m, err := loadMember(ctx, a.DB, g.ID, j.CustomerID)
+		if err != nil || !m.in() || m.ReadSeq >= j.Seq {
+			return err
+		}
+		return a.pushCustomer(ctx, j.CustomerID, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.wants_you", Tag: tag, URL: url})
+	case "notify":
+		rules, err := a.groupRules(ctx)
+		if err != nil {
+			return err
+		}
+		rows, err := a.DB.Query(ctx, `UPDATE chat_group_members SET notified_at=now() WHERE group_id=$1 AND notify AND left_at IS NULL
+			AND customer_id IS DISTINCT FROM $2 AND read_seq < $3 AND (notified_at IS NULL OR notified_at < now() - make_interval(mins => $4))
+			RETURNING customer_id`, g.ID, j.Author, j.Seq, rules.NotifyGapMinutes)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, c := range ids {
+			if err := a.pushCustomer(ctx, c, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.new", Tag: tag, URL: url}); err != nil {
+				log.Printf("groups: push to customer %d: %v", c, err)
+			}
+		}
+	}
+	return nil
+}
+
+// ---- pictures ----
+
+// GroupImage is a picture kept for a message, and what the check said.
+type GroupImage struct {
+	Token  string `json:"token"`
+	Review string `json:"review"` // pass, suspect
+}
+
+var errImageRefused = Err(http.StatusUnprocessableEntity, "IMAGE_REFUSED", "this picture cannot be sent: it breaks the community rules")
+
+// CustomerGroupImage keeps a customer's picture after the model looked at it
+// (§12.1 step 5): one that breaks the rules is refused, one it is unsure of
+// waits for the platform.
+func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64, up Upload) (*GroupImage, error) {
+	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := loadGroup(ctx, a.DB, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	m, err := loadMember(ctx, a.DB, groupID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	w, err := a.writer(ctx, a.DB, customerID)
+	if err != nil {
+		return nil, err
+	}
+	why, until, err := a.speakState(ctx, a.DB, g, m, customerID, w)
+	if err != nil {
+		return nil, err
+	}
+	if why != "" {
+		return nil, errCantSpeak(why, until)
+	}
+	var n int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_group_images WHERE customer_id=$1 AND created_at > now() - interval '1 hour'`,
+		customerID).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= rules.ImagesHour {
+		return nil, errDailyLimit("group_images", rules.ImagesHour)
+	}
+	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
+	if err != nil {
+		return nil, err
+	}
+	data := f.Data
+	if data == nil && f.Object != nil {
+		data = a.uploadBytes(ctx, *f.Object)
+	}
+	crules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
+	note := ""
+	if a.aiReviewOn(crules) {
+		v := a.reviewGroupImage(ctx, crules, g, customerID, data)
+		switch v.Verdict {
+		case "violation":
+			e := *errImageRefused
+			e.Details = map[string]any{"rule": v.Rule}
+			return nil, &e
+		case "suspect", "error":
+			out.Review, note = "suspect", v.Reason
+		}
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// StaffGroupImage keeps a picture the store is about to send.
+func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, groupID int64, up Upload) (*GroupImage, error) {
+	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
+	}
+	g, err := storeGroup(ctx, a.DB, branchID, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	if !u.MayUseBrand(branchID, g.BrandID) {
+		return nil, ErrNotFound
+	}
+	if !g.active() {
+		return nil, errGroupGone
+	}
+	var n int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_group_images WHERE group_id=$1 AND customer_id IS NULL
+		AND created_at > now() - interval '1 hour'`, groupID).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n >= chatImagesPerHour*2 {
+		return nil, Err(http.StatusTooManyRequests, "TOO_FAST", "too many pictures, wait a while")
+	}
+	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
+	if err != nil {
+		return nil, err
+	}
+	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object) VALUES ($1,$2,$3,$4,$5)`,
+		out.Token, groupID, u.ID, f.Data, f.Object)
+	return out, err
+}
+
+// GroupImageFile reads a group's picture by its token: the token is the
+// permission, given only to those who see the message.
+func (a *App) GroupImageFile(ctx context.Context, token string) (File, error) {
+	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM chat_group_images WHERE token=$1`, token)
+}
+
+// uploadBytes reads an uploaded file back from the object store, for the model.
+func (a *App) uploadBytes(ctx context.Context, token string) []byte {
+	store := a.objects()
+	if store == nil {
+		return nil
+	}
+	var bucket, key string
+	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, token).Scan(&bucket, &key); err != nil {
+		return nil
+	}
+	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes*2, "")
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+const groupImagePrompt = `You check a picture a customer is about to send in a restaurant's customer group on a food ordering app. Most pictures are fine: food, drinks, the shop, a receipt with nothing private on it, a funny picture.
+
+Say whether the picture breaks one of these rules:
+1. illegal content, sex, violence, gambling, drugs, hate or discrimination
+2. someone else's personal details (phone number, address, plate number, secret photos)
+3. sending people off the platform: QR codes, phone numbers, WeChat, Telegram, WhatsApp or other accounts, links
+5. spam or advertising for something else
+6. buying and selling that has nothing to do with food or the shop
+
+Answer "pass" when it breaks no rule, "suspect" when a person should look at it, "violation" when it clearly breaks a rule. Give the rule's number (0 for pass) and one short reason in Simplified Chinese.`
+
+// reviewGroupImage asks the model about a picture (§12.1 step 5).
+func (a *App) reviewGroupImage(ctx context.Context, r CommunityRules, g *chatGroup, customerID int64, data []byte) aiVerdict {
+	ctx = withAIUse(ctx, AIUse{Feature: "community_review", BranchID: g.BranchID, BrandID: g.BrandID, ActorKind: "system",
+		RefKind: "group", RefID: g.ID, Detail: fmt.Sprintf("group %d picture of customer %d", g.ID, customerID)})
+	if isStubModel(r.AIModel) {
+		// the stand-in of the tests reads words hidden in the file
+		s := strings.ToLower(string(data))
+		a.aiGateway().recordStub(ctx, r.AIModel, 1200, 30, false)
+		switch {
+		case strings.Contains(s, "stubviolation"):
+			return aiVerdict{Verdict: "violation", Rule: 3, Reason: "测试：违规"}
+		case strings.Contains(s, "stubsuspect"):
+			return aiVerdict{Verdict: "suspect", Rule: 2, Reason: "测试：可疑"}
+		}
+		return aiVerdict{Verdict: "pass", Reason: "stub"}
+	}
+	if len(data) == 0 {
+		return aiVerdict{Verdict: "error", Reason: "读不到图片"}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: groupImagePrompt,
+		Parts: []aiPart{{Data: data, MediaType: "image/jpeg"}}, MaxTokens: 200, Schema: reviewSchema, SchemaName: "review", Retries: 1, CacheSystem: true})
+	if err != nil {
+		return aiVerdict{Verdict: "error", Reason: cutText(err.Error(), 200)}
+	}
+	if res.Stop == "refusal" {
+		return aiVerdict{Verdict: "suspect", Reason: "模型拒绝回答"}
+	}
+	var v aiVerdict
+	if err := json.Unmarshal([]byte(replyJSON(res.Text)), &v); err != nil || !slices.Contains([]string{"pass", "suspect", "violation"}, v.Verdict) {
+		return aiVerdict{Verdict: "error", Reason: "读不懂模型的回答"}
+	}
+	v.Reason = cutText(v.Reason, 300)
+	return v
+}
+
+// ---- hiding and reporting ----
+
+// groupMsgBySeq is a message of the group a customer can see.
+func groupMsgBySeq(ctx context.Context, q Querier, groupID, seq int64) (id, customerID int64, err error) {
+	err = q.QueryRow(ctx, `SELECT id, coalesce(customer_id, 0) FROM chat_group_messages WHERE group_id=$1 AND seq=$2
+		AND status IN ('published', 'folded')`, groupID, seq).Scan(&id, &customerID)
+	if isNoRows(err) {
+		return 0, 0, ErrNotFound
+	}
+	return id, customerID, err
+}
+
+// HideInGroup stops showing the customer what the writer of a message says
+// in this group (§8.7). The writer does not know.
+func (a *App) HideInGroup(ctx context.Context, customerID, groupID, seq int64) error {
+	m, err := loadMember(ctx, a.DB, groupID, customerID)
+	if err != nil {
+		return err
+	}
+	if !m.in() {
+		return errNotMember
+	}
+	_, author, err := groupMsgBySeq(ctx, a.DB, groupID, seq)
+	if err != nil {
+		return err
+	}
+	if author == 0 || author == customerID {
+		return ErrValidation("only another customer's messages can be hidden")
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_hides (group_id, customer_id, hidden_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+		groupID, customerID, author)
+	return err
+}
+
+// UnhideInGroup shows someone hidden again.
+func (a *App) UnhideInGroup(ctx context.Context, customerID, groupID int64, handle string) error {
+	_, err := a.DB.Exec(ctx, `DELETE FROM chat_group_hides WHERE group_id=$1 AND customer_id=$2
+		AND hidden_id = (SELECT customer_id FROM community_profiles WHERE handle=$3)`, groupID, customerID, handle)
+	return err
+}
+
+// GroupReportIn is a customer's report of a message (Seq) or of the group (Seq 0).
+type GroupReportIn struct {
+	Seq    int64  `json:"seq"`
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+// ReportInGroup puts a report into the platform's queue (§8.7, §12.3).
+func (a *App) ReportInGroup(ctx context.Context, customerID, groupID int64, in GroupReportIn) error {
+	m, err := loadMember(ctx, a.DB, groupID, customerID)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		return errNotMember
+	}
+	if in.Seq == 0 {
+		return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "group", ID: groupID, Reason: in.Reason, Note: in.Note})
+	}
+	id, _, err := groupMsgBySeq(ctx, a.DB, groupID, in.Seq)
+	if err != nil {
+		return err
+	}
+	return a.Report(ctx, Reporter{CustomerID: customerID}, ReportIn{Kind: "gmsg", ID: id, Reason: in.Reason, Note: in.Note})
+}

@@ -55,9 +55,12 @@ const (
 	// PermPostWrite writes the store's posts and answers their comments
 	// (docs/FEED_PLAZA_DESIGN.md §5.1).
 	PermPostWrite = "post.write"
-	PermCash      = "cash"
-	PermBills     = "bills"
-	PermReconcile = "reconcile"
+	// PermGroupManage makes customer groups, changes their settings, bans
+	// customers from them and closes them (docs/CUSTOMER_GROUP_DESIGN.md §9.1)
+	PermGroupManage = "group.manage"
+	PermCash        = "cash"
+	PermBills       = "bills"
+	PermReconcile   = "reconcile"
 	// PermCashCount counts the drawer at the end of a shift
 	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
 	PermCashCount     = "cash.count"
@@ -114,6 +117,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChatSettings, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermChatAssistant, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermCardSend, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
+	{Code: PermGroupManage, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermSupport, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermRiderChat, Group: "customer", Cashier: false, Manager: true},
 	{Code: PermMenuSoldOut, Group: "menu", Cashier: true, Manager: true},

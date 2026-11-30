@@ -96,6 +96,22 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
+	case "gmsg":
+		// a message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §12.3); PostID is its group
+		var image string
+		err = q.QueryRow(ctx, `SELECT m.status, m.status = 'pending', CASE WHEN m.author = 'staff' THEN 'brand' ELSE 'customer' END,
+				coalesce(m.customer_id, 0), g.branch_id, g.brand_id, m.group_id, m.body, m.image, m.created_at
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At)
+		if err == nil && image != "" {
+			t.Media = []PostMedia{{T: "image", URL: groupImagePath + image}}
+		}
+	case "group":
+		// a customer group itself: its name, introduction and notice
+		err = q.QueryRow(ctx, `SELECT CASE WHEN status = 'active' THEN 'published' ELSE 'removed' END, false, 'brand', 0, branch_id, brand_id, id,
+				concat_ws(E'\n', name, nullif(intro, ''), nullif(notice, '')), created_at
+			FROM chat_groups WHERE id=$1`+forUpdate, id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
 	default:
 		return nil, ErrValidation("unknown kind")
 	}
@@ -113,6 +129,12 @@ func recountComments(ctx context.Context, q Querier, postID int64) error {
 
 // setTargetStatus moves a post or a comment: out again, hidden, taken down.
 func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	switch t.Kind {
+	case "gmsg":
+		return setGroupMsgStatus(ctx, q, t, status)
+	case "group":
+		return setGroupStatus(ctx, q, t, status)
+	}
 	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
 	extra := ""
 	switch status {
@@ -412,7 +434,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 	if utf8.RuneCountInString(in.Note) > 500 {
 		return ErrValidation("the note is at most 500 characters")
 	}
-	if in.Kind != "post" && in.Kind != "comment" {
+	if !slices.Contains([]string{"post", "comment", "gmsg", "group"}, in.Kind) {
 		return ErrValidation("unknown kind")
 	}
 	rules, err := a.communityRules(ctx)
@@ -449,6 +471,11 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 				weight = rules.ReportLowWeight
 			case !hasOrder:
 				weight = 0.5
+			}
+		} else if in.Kind == "gmsg" {
+			// a store reports a customer's message in its own group
+			if t.BranchID != who.BranchID || t.Author != "customer" {
+				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 		} else {
 			// a store reports comments under its own posts
@@ -488,7 +515,8 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
 			return err
 		}
-		if t.Status == "published" && (severe || score >= rules.FoldScore) {
+		// a group is not hidden by reports: the platform decides what to do with it
+		if t.Kind != "group" && t.Status == "published" && (severe || score >= rules.FoldScore) {
 			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
 				return err
 			}
@@ -543,6 +571,10 @@ type ModContent struct {
 	PostBody string `json:"post_body,omitempty"`
 	// a customer: their phone, for the platform only
 	Phone string `json:"phone,omitempty"`
+	// a group's message: the group, and the messages around it (§12.3)
+	GroupID   int64         `json:"group_id,omitempty"`
+	GroupName string        `json:"group_name,omitempty"`
+	Around    []GroupAround `json:"around,omitempty"`
 	// Gone: deleted for good after 90 days
 	Gone bool `json:"gone,omitempty"`
 }
@@ -685,6 +717,16 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		if err != nil {
 			return nil, err
 		}
+	case "gmsg", "group":
+		c, err := a.groupModContent(ctx, kind, id)
+		if err != nil {
+			return nil, err
+		}
+		if c == nil {
+			out.Gone = true
+			return out, nil
+		}
+		out, customerID, brandID, branchID = c.content, c.customerID, c.brandID, c.branchID
 	default:
 		out.Gone = true
 		return out, nil
@@ -991,7 +1033,7 @@ func (a *App) mute(ctx context.Context, tx pgx.Tx, actor AdminActor, customerID 
 		return 0, err
 	}
 	var until time.Time
-	if err := tx.QueryRow(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 < 0 THEN 'infinity'::timestamptz
+	if err := tx.QueryRow(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 < 0 THEN '9999-12-31 00:00:00+00'::timestamptz
 			ELSE greatest(coalesce(muted_until, now()), now() + make_interval(days => $2)) END
 		WHERE customer_id=$1 RETURNING muted_until`, customerID, days).Scan(&until); err != nil {
 		return 0, err
@@ -1164,8 +1206,14 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 
 func storeRemovedText(t *modTarget, rule, appealDays int) string {
 	what := "动态"
-	if t.Kind == "comment" {
+	switch t.Kind {
+	case "comment":
 		what = "回复"
+	case "gmsg":
+		what = "群消息"
+	case "group":
+		return fmt.Sprintf("你的客户群“%s”被平台解散了。原因：违反社区规范第 %d 条。觉得处理错了，可以联系平台客服。",
+			cutText(strings.SplitN(t.Body, "\n", 2)[0], 30), rule)
 	}
 	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：违反社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“店铺动态”里点“申诉”。",
 		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), rule, appealDays)
@@ -1215,6 +1263,13 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	return tell(ctx, tx, *customerID, m)
 }
 
+func restoredLink(t *modTarget) string {
+	if t.Kind == "gmsg" {
+		return fmt.Sprintf("/groups/%d", t.PostID)
+	}
+	return fmt.Sprintf("/p/%d", t.PostID)
+}
+
 // noticeRestored tells a customer their hidden words are back (§11.4).
 func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	if t.CustomerID == 0 {
@@ -1222,7 +1277,7 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 	}
 	excerpt := cutText(strings.Join(strings.Fields(t.Body), " "), 60)
 	return tell(ctx, tx, t.CustomerID, Message{Kind: "community", Title: "你的内容已恢复显示", TitleEn: "What you wrote is shown again",
-		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: fmt.Sprintf("/p/%d", t.PostID), Key: "community.restored",
+		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: restoredLink(t), Key: "community.restored",
 		Args: map[string]string{"excerpt": excerpt}})
 }
 

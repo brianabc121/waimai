@@ -1,0 +1,242 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Customer groups and the platform's queue (docs/CUSTOMER_GROUP_DESIGN.md
+// §12): a group's message or the group itself is a case like a post or a
+// comment (moderation.go asks here for what is particular to them).
+
+// GroupAround is a message next to the one a case is about, for its context.
+type GroupAround struct {
+	Seq    int64     `json:"seq"`
+	Who    string    `json:"who"`
+	Staff  bool      `json:"staff"`
+	Kind   string    `json:"kind"`
+	Body   string    `json:"body"`
+	Status string    `json:"status"`
+	This   bool      `json:"this"`
+	At     time.Time `json:"at"`
+}
+
+// groupCleanup is part of the daily clean-up (§6.5): words are kept 180
+// days and pictures 90, like the one-to-one chat; what was reported is
+// kept until the platform dealt with it, and 90 days more.
+var groupCleanup = []string{
+	fmt.Sprintf(`DELETE FROM chat_group_images i WHERE i.created_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages m JOIN moderation_cases c ON c.target_kind = 'gmsg' AND c.target_id = m.id
+			WHERE m.image = i.token AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))`, chatImageKeepDays, chatReportKeepDays),
+	fmt.Sprintf(`DELETE FROM chat_group_messages m WHERE m.created_at < now() - interval '%d days'
+		AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.target_kind = 'gmsg' AND c.target_id = m.id
+			AND (c.status = 'open' OR c.closed_at > now() - interval '%d days'))
+		AND NOT EXISTS (SELECT 1 FROM chat_group_messages r WHERE r.reply_to = m.id AND r.created_at >= now() - interval '%d days')`,
+		chatKeepDays, chatReportKeepDays, chatKeepDays),
+	`DELETE FROM chat_group_images WHERE NOT used AND created_at < now() - interval '1 day'`,
+	`DELETE FROM chat_group_log WHERE at < now() - interval '400 days'`,
+}
+
+// setGroupMsgStatus moves a group's message: out, folded, taken down.
+func setGroupMsgStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	extra := ""
+	switch status {
+	case "published":
+		extra = ", gone_at=NULL"
+	case "removed":
+		extra = ", gone_at=now(), deleted_by='platform'"
+	case "deleted":
+		extra = ", gone_at=now(), deleted_by=CASE WHEN deleted_by = '' THEN 'self' ELSE deleted_by END"
+	case "folded":
+		extra = ", gone_at=now()"
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_group_messages SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
+		return err
+	}
+	t.Status = status
+	return notify(ctx, q, Event{GroupID: t.PostID, GroupBranch: t.BranchID})
+}
+
+// setGroupStatus is what a decision on a group does: taking it down closes it.
+func setGroupStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	switch status {
+	case "removed":
+		if err := dissolveGroup(ctx, q, t.PostID, 0, true, "平台处理举报"); err != nil {
+			return err
+		}
+	case "published":
+		if err := restoreGroup(ctx, q, t.PostID, 0, true); err != nil {
+			return err
+		}
+	default:
+		return nil
+	}
+	t.Status = status
+	return nil
+}
+
+// dissolveGroup closes a group (§9.1, §12.5): its members are out, its
+// messages are kept for the platform until they expire.
+func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform bool, note string) error {
+	var branchID, brandID int64
+	var wasDefault bool
+	err := q.QueryRow(ctx, `SELECT branch_id, brand_id, is_default FROM chat_groups WHERE id=$1 AND status='active' FOR UPDATE`, groupID).
+		Scan(&branchID, &brandID, &wasDefault)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_groups SET status='dissolved', dissolved_at=now(), dissolved_note=$2, members=0,
+		is_default=false, muted_until=NULL WHERE id=$1`, groupID, cutText(note, 300)); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_group_members SET left_at=now(), left_how='dissolved', notify=false WHERE group_id=$1 AND left_at IS NULL`,
+		groupID); err != nil {
+		return err
+	}
+	if wasDefault {
+		if err := nextDefault(ctx, q, brandID); err != nil {
+			return err
+		}
+	}
+	if err := groupLog(ctx, q, groupLogIn{GroupID: groupID, Action: "dissolve", By: by, Platform: platform, Detail: map[string]any{"note": note}}); err != nil {
+		return err
+	}
+	return notify(ctx, q, Event{GroupID: groupID, GroupBranch: branchID})
+}
+
+// nextDefault makes the brand's oldest open group its default when it has none.
+func nextDefault(ctx context.Context, q Querier, brandID int64) error {
+	_, err := q.Exec(ctx, `UPDATE chat_groups SET is_default=true WHERE id = (SELECT id FROM chat_groups WHERE brand_id=$1 AND status='active'
+		ORDER BY id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM chat_groups WHERE brand_id=$1 AND status='active' AND is_default)`, brandID)
+	return err
+}
+
+// restoreGroup opens a dissolved group again (§12.5): those who were in it
+// when it closed are back, unless they joined another group of the brand since.
+func restoreGroup(ctx context.Context, q Querier, groupID, by int64, platform bool) error {
+	var branchID, brandID int64
+	var at time.Time
+	err := q.QueryRow(ctx, `UPDATE chat_groups SET status='active', dissolved_note='' WHERE id=$1 AND status='dissolved'
+		RETURNING branch_id, brand_id, coalesce(dissolved_at, now())`, groupID).Scan(&branchID, &brandID, &at)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_group_members m SET left_at=NULL, left_how='' WHERE m.group_id=$1 AND m.left_how='dissolved'
+		AND m.left_at >= $2::timestamptz - interval '1 minute'
+		AND NOT EXISTS (SELECT 1 FROM chat_group_members o WHERE o.brand_id = m.brand_id AND o.customer_id = m.customer_id AND o.left_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM chat_group_bans b WHERE b.brand_id = m.brand_id AND b.customer_id = m.customer_id)`, groupID, at); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE chat_groups SET members = (SELECT count(*) FROM chat_group_members WHERE group_id=$1 AND left_at IS NULL)
+		WHERE id=$1`, groupID); err != nil {
+		return err
+	}
+	if err := nextDefault(ctx, q, brandID); err != nil {
+		return err
+	}
+	if err := groupLog(ctx, q, groupLogIn{GroupID: groupID, Action: "restore", By: by, Platform: platform}); err != nil {
+		return err
+	}
+	return notify(ctx, q, Event{GroupID: groupID, GroupBranch: branchID})
+}
+
+type groupModOut struct {
+	content                       *ModContent
+	customerID, brandID, branchID int64
+}
+
+// groupModContent reads a group's message, or a group, for the platform,
+// with the messages around it (§12.3).
+func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*groupModOut, error) {
+	out := &groupModOut{content: &ModContent{Media: []PostMedia{}, Cards: []CardView{}}}
+	c := out.content
+	var groupID, seq int64
+	var cards []byte
+	switch kind {
+	case "gmsg":
+		var author, image, msgKind string
+		err := a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.image, m.cards, m.created_at, m.author, coalesce(m.customer_id, 0),
+				g.brand_id, g.branch_id, g.id, g.name, m.seq, b.name, m.kind
+			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id JOIN branches b ON b.id = g.branch_id WHERE m.id=$1`, id).
+			Scan(&c.Status, &c.Body, &c.Lang, &image, &cards, &c.At, &author, &out.customerID, &out.brandID, &out.branchID,
+				&groupID, &c.GroupName, &seq, &c.Store, &msgKind)
+		if isNoRows(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if msgKind == "sticker" {
+			_, meaning := a.stickerStored(ctx, c.Body)
+			c.Body = "[表情] " + meaning
+		}
+		if author == "customer" {
+			out.brandID = 0
+		} else {
+			out.customerID = 0
+		}
+		if image != "" {
+			c.Media = append(c.Media, PostMedia{T: "image", URL: groupImagePath + image})
+		}
+		var refs []CardRef
+		_ = json.Unmarshal(cards, &refs)
+		if len(refs) > 0 {
+			views, err := a.cardViewsAll(ctx, CardViewer{Kind: "platform"}, refs, "zh")
+			if err != nil {
+				return nil, err
+			}
+			c.Cards = views
+		}
+	case "group":
+		var status string
+		err := a.DB.QueryRow(ctx, `SELECT g.status, concat_ws(E'\n', g.intro, nullif(g.notice, '')), g.created_at, g.brand_id, g.branch_id, g.id, g.name,
+				g.last_seq + 1, b.name
+			FROM chat_groups g JOIN branches b ON b.id = g.branch_id WHERE g.id=$1`, id).
+			Scan(&status, &c.Body, &c.At, &out.brandID, &out.branchID, &groupID, &c.GroupName, &seq, &c.Store)
+		if isNoRows(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		c.Status = map[string]string{"active": "published", "dissolved": "removed"}[status]
+	}
+	c.GroupID = groupID
+	// five before and five after, or the last ten of a group
+	rows, err := a.DB.Query(ctx, `SELECT m.seq, CASE WHEN m.author = 'staff' THEN m.staff_name ELSE coalesce(nullif(cu.nickname, ''), '食客') END,
+			m.author = 'staff', m.kind, m.body, m.status, m.created_at
+		FROM chat_group_messages m LEFT JOIN customers cu ON cu.id = m.customer_id
+		WHERE m.group_id=$1 AND m.seq BETWEEN $2 - 10 AND $2 + 5 ORDER BY m.seq`, groupID, seq)
+	if err != nil {
+		return nil, err
+	}
+	around, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (GroupAround, error) {
+		var x GroupAround
+		err := r.Scan(&x.Seq, &x.Who, &x.Staff, &x.Kind, &x.Body, &x.Status, &x.At)
+		x.This = x.Seq == seq
+		x.Body = cutText(x.Body, 200)
+		if x.Kind == "sticker" {
+			x.Body = "[表情]"
+		}
+		return x, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// keep five before the message itself
+	for len(around) > 0 && kind == "gmsg" && around[0].Seq < seq-5 {
+		around = around[1:]
+	}
+	c.Around = around
+	return out, nil
+}

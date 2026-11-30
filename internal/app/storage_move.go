@@ -45,6 +45,7 @@ var moveSources = []moveSource{
 	{"poster", "store_media", "id", "poster", "poster_object", "poster", "'image/jpeg'", "branch_id"},
 	{"banner", "mall_banners", "id", "image", "object", "banner", "'image/jpeg'", "0"},
 	{"chat", "chat_images", "token", "content", "object", "chat", "'image/jpeg'", "branch_id"},
+	{"group", "chat_group_images", "token", "content", "object", "chat", "'image/jpeg'", "(SELECT g.branch_id FROM chat_groups g WHERE g.id = t.group_id)"},
 	{"support", "support_images", "token", "content", "object", "support", "'image/jpeg'", "0"},
 	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id"},
 	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'image/jpeg'", "0"},
