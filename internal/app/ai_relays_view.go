@@ -643,7 +643,7 @@ type AIRelayBrief struct {
 var aiRouteUses = []AIUse{{Feature: "chat_assistant"}, {Feature: "support_assistant"}, {Feature: "relay_test"},
 	{Feature: "chat_assistant", Step: "summary"}, {Feature: "menu_image_read"}, {Feature: "vision_test"},
 	{Feature: "translate_menu"}, {Feature: "translate_platform"}, {Feature: "translate_ui"}, {Feature: "assistant_debug"},
-	{Feature: "relay_check"}}
+	{Feature: "relay_check"}, {Feature: "community_review"}, {Feature: "translate_post"}}
 
 func (a *App) AIRoute(ctx context.Context) (*AIRouteView, error) {
 	g := a.aiGateway()

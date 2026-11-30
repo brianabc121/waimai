@@ -178,6 +178,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runCardSend(ctx, p)
+	case "community_review":
+		var p communityReviewJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runCommunityReview(ctx, p)
+	case "community_store_note":
+		var p storeNoteJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runStoreNote(ctx, p)
 	case "chat_alert":
 		var p chatAlertJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

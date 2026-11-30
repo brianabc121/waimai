@@ -1,0 +1,1877 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/storage"
+)
+
+// The platform's side of the community (docs/FEED_PLAZA_DESIGN.md §11): one
+// queue of cases (what was held before going out, what the model doubts,
+// what was reported, a random tenth), the decisions (keep, remove, severe,
+// mute, clean up), the notices that tell the writer why and how to appeal,
+// the one appeal, the word list and the numbers of the community.
+//
+// The model never takes down what is out (§11.2): it holds what is waiting
+// and puts the rest in the queue; removing and muting are a person's.
+
+// ---- cases ----
+
+// caseIn is a reason to look at a post, a comment or a person.
+type caseIn struct {
+	Kind       string // post, comment, person
+	ID         int64
+	CustomerID int64
+	BranchID   int64
+	// Source: prereview, ai, report, sample, words, rescan
+	Source   string
+	Priority int
+	Words    []string
+	// Score is what a report adds (§11.3)
+	Score float64
+}
+
+// openCase opens the target's case, or adds the reason to the one open: a
+// post has one case however many reasons it has, at the most urgent of them.
+func openCase(ctx context.Context, q Querier, in caseIn) (int64, error) {
+	words := in.Words
+	if words == nil {
+		words = []string{}
+	}
+	var id int64
+	err := q.QueryRow(ctx, `INSERT INTO moderation_cases (target_kind, target_id, customer_id, branch_id, sources, priority, hit_words, report_score)
+		VALUES ($1,$2,nullif($3,0),nullif($4,0),ARRAY[$5::text],$6,$7,$8)
+		ON CONFLICT (target_kind, target_id) WHERE status = 'open' DO UPDATE SET
+			sources = CASE WHEN $5 = ANY(moderation_cases.sources) THEN moderation_cases.sources ELSE moderation_cases.sources || $5::text END,
+			priority = least(moderation_cases.priority, EXCLUDED.priority),
+			hit_words = coalesce((SELECT array_agg(DISTINCT w) FROM unnest(moderation_cases.hit_words || EXCLUDED.hit_words) w), '{}'),
+			report_score = moderation_cases.report_score + EXCLUDED.report_score
+		RETURNING id`, in.Kind, in.ID, in.CustomerID, in.BranchID, in.Source, in.Priority, words, in.Score).Scan(&id)
+	return id, err
+}
+
+// modTarget is a post or a comment as the platform handles it.
+type modTarget struct {
+	Kind       string
+	ID         int64
+	Status     string
+	Held       bool
+	Author     string // brand, customer
+	CustomerID int64
+	BranchID   int64 // the store of a brand's post or answer
+	BrandID    int64
+	PostID     int64 // a comment's post
+	Body       string
+	Media      []PostMedia
+	At         time.Time
+}
+
+func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
+	t := &modTarget{Kind: kind, ID: id, Media: []PostMedia{}}
+	forUpdate := ""
+	if lock {
+		forUpdate = " FOR UPDATE"
+	}
+	var err error
+	switch kind {
+	case "post":
+		var media []byte
+		err = q.QueryRow(ctx, `SELECT status, held, author, coalesce(customer_id, 0), coalesce(branch_id, 0), coalesce(brand_id, 0), id,
+			body, media, created_at FROM posts WHERE id=$1`+forUpdate, id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &media, &t.At)
+		if err == nil {
+			_ = json.Unmarshal(media, &t.Media)
+		}
+	case "comment":
+		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END,
+			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
+			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
+	default:
+		return nil, ErrValidation("unknown kind")
+	}
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return t, err
+}
+
+// recountComments keeps a post's count of the comments that are out.
+func recountComments(ctx context.Context, q Querier, postID int64) error {
+	_, err := q.Exec(ctx, `UPDATE posts SET comments = (SELECT count(*) FROM post_comments WHERE post_id=$1 AND status='published') WHERE id=$1`, postID)
+	return err
+}
+
+// setTargetStatus moves a post or a comment: out again, hidden, taken down.
+func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
+	extra := ""
+	switch status {
+	case "published":
+		extra = ", held=false, gone_at=NULL"
+	case "removed", "deleted":
+		extra = ", gone_at=now()"
+		if t.Kind == "post" {
+			extra += ", pinned_at=NULL"
+		}
+	}
+	if _, err := q.Exec(ctx, `UPDATE `+table+` SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
+		return err
+	}
+	t.Status = status
+	if t.Kind == "comment" {
+		return recountComments(ctx, q, t.PostID)
+	}
+	return nil
+}
+
+// ---- the model ----
+
+type communityReviewJob struct {
+	Kind string `json:"kind"`
+	ID   int64  `json:"id"`
+}
+
+// aiReviewOn says the model reads what is written: switched on, and a model
+// service set up (or the stand-in of the tests).
+func (a *App) aiReviewOn(r CommunityRules) bool {
+	return r.AIOn && r.AIModel != "" && (isStubModel(r.AIModel) || a.aiGateway().on())
+}
+
+// aiVerdict is what the model says of a text and its pictures.
+type aiVerdict struct {
+	Verdict string `json:"verdict"` // pass, suspect, violation; error when it could not say
+	Rule    int    `json:"rule"`
+	Reason  string `json:"reason"`
+}
+
+const reviewPrompt = `You check what people write in the community of a food ordering app: the posts of restaurants and shops, and the comments of customers under them. Most of it is fine: new dishes, offers, opening hours, customers saying what they liked or did not like. Honest criticism of a shop is allowed.
+
+Say whether the text (and the pictures, if any) breaks one of these rules:
+1. illegal content, sex, violence, gambling, drugs, hate or discrimination
+2. harassment, insults, someone else's personal details (phone number, address, plate number, secret photos)
+3. scams, or sending people off the platform: phone numbers of customers, WeChat, Telegram or other accounts, links, QR codes (a shop may give its own phone number)
+4. fake reviews: a customer writing about an order that is not theirs
+5. spam: the same thing again and again, or text that means nothing
+6. buying and selling that has nothing to do with food or the shop: flats to rent, jobs, money exchange, visas, buying for others
+
+Answer "pass" when it breaks no rule, "suspect" when a person should look at it, "violation" when it clearly breaks a rule. Give the rule's number (0 for pass) and one short reason in Simplified Chinese.`
+
+var reviewSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"verdict": map[string]any{"type": "string", "enum": []string{"pass", "suspect", "violation"}},
+		"rule":    map[string]any{"type": "integer"},
+		"reason":  map[string]any{"type": "string"},
+	},
+	"required":             []string{"verdict", "rule", "reason"},
+	"additionalProperties": false,
+}
+
+// postImageBytes reads a picture of a post for the model: from the database,
+// or from the object store.
+func (a *App) postImageBytes(ctx context.Context, url string) []byte {
+	t := postImageRe.FindStringSubmatch(url)
+	if t == nil {
+		return nil
+	}
+	var data []byte
+	if err := a.DB.QueryRow(ctx, `SELECT content FROM store_images WHERE token=$1 AND content IS NOT NULL`, t[1]).Scan(&data); err == nil {
+		return data
+	}
+	store := a.objects()
+	if store == nil {
+		return nil
+	}
+	var bucket, key string
+	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, t[1]).Scan(&bucket, &key); err != nil {
+		return nil
+	}
+	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes*2, "")
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// aiReview asks the model about a post or a comment. A failure is a verdict
+// too ("error"): what waits for the model then waits for a person (§11.2).
+func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVerdict {
+	u := AIUse{Feature: "community_review", BranchID: t.BranchID, BrandID: t.BrandID, ActorKind: "system",
+		RefKind: t.Kind, RefID: t.ID, Detail: fmt.Sprintf("%s %d", t.Kind, t.ID)}
+	if t.Kind == "comment" {
+		u.RefKind, u.RefID, u.RefItemID = "post", t.PostID, t.ID
+	}
+	ctx = withAIUse(ctx, u)
+	if isStubModel(r.AIModel) {
+		return a.stubReview(ctx, r, t)
+	}
+	parts := []aiPart{{Text: "Text:\n" + t.Body}}
+	pics := 0
+	for _, m := range t.Media {
+		if pics >= 4 {
+			break
+		}
+		url := m.URL
+		if m.T == "video" {
+			if m.Poster == "" {
+				continue
+			}
+			var data []byte
+			var object *string
+			token := strings.TrimPrefix(m.URL, "/api/v1/media/")
+			if err := a.DB.QueryRow(ctx, `SELECT poster, poster_object FROM store_media WHERE token=$1`, token).Scan(&data, &object); err != nil {
+				continue
+			}
+			if data != nil {
+				parts = append(parts, aiPart{Data: data, MediaType: "image/jpeg"})
+				pics++
+			}
+			continue
+		}
+		if b := a.postImageBytes(ctx, url); len(b) > 0 {
+			parts = append(parts, aiPart{Data: b, MediaType: "image/jpeg"})
+			pics++
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: reviewPrompt, Parts: parts, MaxTokens: 300,
+		Schema: reviewSchema, SchemaName: "review", Retries: 1, CacheSystem: true})
+	if err != nil {
+		return aiVerdict{Verdict: "error", Reason: cutText(err.Error(), 200)}
+	}
+	if res.Stop == "refusal" {
+		return aiVerdict{Verdict: "suspect", Reason: "模型拒绝回答"}
+	}
+	var v aiVerdict
+	if err := json.Unmarshal([]byte(replyJSON(res.Text)), &v); err != nil || !slices.Contains([]string{"pass", "suspect", "violation"}, v.Verdict) {
+		return aiVerdict{Verdict: "error", Reason: "读不懂模型的回答"}
+	}
+	if v.Rule < 0 || v.Rule > 6 {
+		v.Rule = 0
+	}
+	v.Reason = cutText(v.Reason, 300)
+	return v
+}
+
+// stubReview stands in for the model in tests: words in the text say what it answers.
+func (a *App) stubReview(ctx context.Context, r CommunityRules, t *modTarget) aiVerdict {
+	n := normText(t.Body)
+	v := aiVerdict{Verdict: "pass", Reason: "stub"}
+	switch {
+	case strings.Contains(n, "stuberror"):
+		a.aiGateway().recordStub(ctx, r.AIModel, 0, 0, true)
+		return aiVerdict{Verdict: "error", Reason: "stub failure"}
+	case strings.Contains(n, "stubviolation") || strings.Contains(n, "违规测试"):
+		v = aiVerdict{Verdict: "violation", Rule: 1, Reason: "测试：违规"}
+	case strings.Contains(n, "stubsuspect") || strings.Contains(n, "可疑测试"):
+		v = aiVerdict{Verdict: "suspect", Rule: 2, Reason: "测试：可疑"}
+	}
+	a.aiGateway().recordStub(ctx, r.AIModel, int64(300+utf8.RuneCountInString(t.Body)), 40, false)
+	return v
+}
+
+// runCommunityReview is the job of the model reading a post or a comment.
+func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) error {
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	t, err := loadTarget(ctx, a.DB, j.Kind, j.ID, false)
+	if err == ErrNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !slices.Contains([]string{"checking", "pending", "published"}, t.Status) {
+		return nil
+	}
+	v := aiVerdict{Verdict: "error", Reason: "AI 审核已关闭"}
+	if a.aiReviewOn(rules) {
+		v = a.aiReview(ctx, rules, t)
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadTarget(ctx, tx, j.Kind, j.ID, true)
+		if err == ErrNotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return a.applyVerdict(ctx, tx, rules, t, v)
+	})
+}
+
+// applyVerdict does what the model's answer means for the target (§11.1).
+func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules, t *modTarget, v aiVerdict) error {
+	priority := map[string]int{"violation": 1, "suspect": 2, "error": 2}[v.Verdict]
+	note := func() error {
+		id, err := openCase(ctx, tx, caseIn{Kind: t.Kind, ID: t.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "ai", Priority: priority})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET ai_verdict=$2, ai_rule=$3, ai_reason=$4 WHERE id=$1`, id, v.Verdict, v.Rule, v.Reason)
+		return err
+	}
+	switch t.Status {
+	case "checking": // a customer's words waiting for the model
+		if v.Verdict == "pass" {
+			if sampled(rules) {
+				if _, err := openCase(ctx, tx, caseIn{Kind: t.Kind, ID: t.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "sample", Priority: 3}); err != nil {
+					return err
+				}
+			}
+			return a.contentOut(ctx, tx, t)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE `+map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]+` SET status='pending', held=true WHERE id=$1`, t.ID); err != nil {
+			return err
+		}
+		return note()
+	case "pending": // already held for the platform: what the model says goes on the case
+		var open bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM moderation_cases WHERE target_kind=$1 AND target_id=$2 AND status='open')`,
+			t.Kind, t.ID).Scan(&open); err != nil || !open {
+			return err
+		}
+		if priority == 0 {
+			priority = 2
+		}
+		return note()
+	case "published": // a store's words, out already
+		if v.Verdict == "pass" {
+			if t.Author == "brand" && sampled(rules) {
+				_, err := openCase(ctx, tx, caseIn{Kind: t.Kind, ID: t.ID, BranchID: t.BranchID, Source: "sample", Priority: 3})
+				return err
+			}
+			return nil
+		}
+		if v.Verdict == "error" {
+			priority = 3
+		}
+		return note()
+	}
+	return nil
+}
+
+// contentOut is a customer's post or comment going out after waiting.
+func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
+	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
+		return err
+	}
+	if t.Kind == "comment" {
+		return a.commentNotices(ctx, tx, t.ID)
+	}
+	return nil
+}
+
+// ---- reports ----
+
+// contentReasons are what a report can say (§8.5); the severe ones hide at once (§11.3).
+var (
+	contentReasons = []string{"illegal", "sexual", "violence", "harass", "privacy", "scam", "fake", "spam", "minor", "other"}
+	severeReasons  = []string{"illegal", "violence", "minor"}
+	// reportRule is the rule of the community a reason is about
+	reportRule = map[string]int{"illegal": 1, "sexual": 1, "violence": 1, "minor": 1, "harass": 2, "privacy": 2, "scam": 3, "fake": 4, "spam": 5}
+)
+
+// Reporter is who reports: a customer, or a store about comments under its posts.
+type Reporter struct {
+	CustomerID int64
+	BranchID   int64
+}
+
+// ReportIn is a report.
+type ReportIn struct {
+	Kind   string `json:"kind"` // post, comment
+	ID     int64  `json:"id"`
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+// reportsPerDay a customer may make: more is not a person reading.
+const reportsPerDay = 30
+
+// Report puts a report on a post or a comment (§11.3). Enough of them, or
+// one about a child, safety or the law, hide it until the platform decides.
+func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
+	if !slices.Contains(contentReasons, in.Reason) {
+		return ErrValidation("pick a reason")
+	}
+	in.Note = strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(in.Note) > 500 {
+		return ErrValidation("the note is at most 500 characters")
+	}
+	if in.Kind != "post" && in.Kind != "comment" {
+		return ErrValidation("unknown kind")
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadTarget(ctx, tx, in.Kind, in.ID, true)
+		if err == ErrNotFound || err == nil && t.Status != "published" && t.Status != "folded" {
+			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+		}
+		if err != nil {
+			return err
+		}
+		weight := 1.0
+		if who.CustomerID != 0 {
+			if t.CustomerID == who.CustomerID {
+				return ErrValidation("this is your own")
+			}
+			var today, month, kept int
+			var hasOrder bool
+			if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 day'),
+					count(*) FILTER (WHERE created_at > now() - interval '30 days'),
+					count(*) FILTER (WHERE created_at > now() - interval '30 days' AND outcome='kept'),
+					EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up'))
+				FROM content_reports WHERE customer_id=$1`, who.CustomerID).Scan(&today, &month, &kept, &hasOrder); err != nil {
+				return err
+			}
+			if today >= reportsPerDay {
+				return errDailyLimit("reports", reportsPerDay)
+			}
+			switch {
+			case month >= rules.ReportAbuseCount && kept*100 >= month*rules.ReportAbusePct:
+				weight = rules.ReportLowWeight
+			case !hasOrder:
+				weight = 0.5
+			}
+		} else {
+			// a store reports comments under its own posts
+			var own bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE id=$1 AND branch_id=$2 AND author='brand')`, t.PostID, who.BranchID).
+				Scan(&own); err != nil {
+				return err
+			}
+			if in.Kind != "comment" || !own || t.Author != "customer" {
+				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+			}
+		}
+		var reportID int64
+		err = tx.QueryRow(ctx, `INSERT INTO content_reports (target_kind, target_id, customer_id, branch_id, reason, note, weight)
+			VALUES ($1,$2,nullif($3,0),nullif($4,0),$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
+			in.Kind, in.ID, who.CustomerID, who.BranchID, in.Reason, in.Note, weight).Scan(&reportID)
+		if isNoRows(err) {
+			return nil // reported before: once is enough
+		}
+		if err != nil {
+			return err
+		}
+		severe := slices.Contains(severeReasons, in.Reason)
+		priority := 3
+		if severe {
+			priority = 1
+		}
+		caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
+			Priority: priority, Score: weight})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
+			return err
+		}
+		var score float64
+		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
+			return err
+		}
+		if t.Status == "published" && (severe || score >= rules.FoldScore) {
+			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
+			return err
+		}
+		return nil
+	})
+}
+
+// ---- the queue ----
+
+// ModCase is a case as the platform's queue shows it.
+type ModCase struct {
+	ID          int64      `json:"id"`
+	Kind        string     `json:"kind"`
+	TargetID    int64      `json:"target_id"`
+	Priority    int        `json:"priority"`
+	Sources     []string   `json:"sources"`
+	Status      string     `json:"status"`
+	AIVerdict   string     `json:"ai_verdict"`
+	AIRule      int        `json:"ai_rule"`
+	AIReason    string     `json:"ai_reason"`
+	HitWords    []string   `json:"hit_words"`
+	ReportScore float64    `json:"report_score"`
+	Reports     int        `json:"reports"`
+	OpenedAt    time.Time  `json:"opened_at"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	Decision    string     `json:"decision"`
+	Rule        int        `json:"rule"`
+	Note        string     `json:"note"`
+	ClosedBy    string     `json:"closed_by,omitempty"`
+	// what it is about
+	Content    *ModContent `json:"content"`
+	CustomerID int64       `json:"customer_id,omitempty"`
+	BranchID   int64       `json:"branch_id,omitempty"`
+}
+
+// ModContent is the post or comment of a case, as it is now.
+type ModContent struct {
+	Status string      `json:"status"`
+	Body   string      `json:"body"`
+	Lang   string      `json:"lang"`
+	Media  []PostMedia `json:"media"`
+	Cards  []CardView  `json:"cards"`
+	At     time.Time   `json:"at"`
+	Author PostFace    `json:"author"`
+	// the store of a brand's words
+	Store string `json:"store,omitempty"`
+	// a comment: the post it is under
+	PostID   int64  `json:"post_id,omitempty"`
+	PostBody string `json:"post_body,omitempty"`
+	// a customer: their phone, for the platform only
+	Phone string `json:"phone,omitempty"`
+	// Gone: deleted for good after 90 days
+	Gone bool `json:"gone,omitempty"`
+}
+
+// ModReport is one report of a case.
+type ModReport struct {
+	ID     int64     `json:"id"`
+	Reason string    `json:"reason"`
+	Note   string    `json:"note"`
+	Weight float64   `json:"weight"`
+	By     string    `json:"by"` // a customer's name, or a store's
+	At     time.Time `json:"at"`
+}
+
+// ModQueueFilter picks the cases.
+type ModQueueFilter struct {
+	Status string // open (the default), closed
+	Kind   string
+	Source string
+	Page   Page
+}
+
+// ModQueue lists the cases: the hidden first, then what waits to go out,
+// then the rest, each oldest first (§11.7).
+func (a *App) ModQueue(ctx context.Context, f ModQueueFilter) ([]ModCase, int, map[string]int, error) {
+	if f.Status == "" {
+		f.Status = "open"
+	}
+	if f.Status != "open" && f.Status != "closed" {
+		return nil, 0, nil, ErrValidation("unknown status")
+	}
+	limit, offset := f.Page.limitOffset()
+	order := `priority, opened_at`
+	if f.Status == "closed" {
+		order = `closed_at DESC`
+	}
+	where := `status=$1 AND ($2 = '' OR target_kind=$2) AND ($3 = '' OR $3 = ANY(sources))`
+	var total int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM moderation_cases WHERE `+where, f.Status, f.Kind, f.Source).Scan(&total); err != nil {
+		return nil, 0, nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id FROM moderation_cases WHERE `+where+` ORDER BY `+order+` LIMIT $4 OFFSET $5`,
+		f.Status, f.Kind, f.Source, limit, offset)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	out := []ModCase{}
+	for _, id := range ids {
+		c, err := a.modCase(ctx, id)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		out = append(out, *c)
+	}
+	// the counts on the tabs
+	counts := map[string]int{}
+	crows, err := a.DB.Query(ctx, `SELECT priority::text, count(*) FROM moderation_cases WHERE status='open' GROUP BY priority`)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	defer crows.Close()
+	for crows.Next() {
+		var p string
+		var n int
+		if err := crows.Scan(&p, &n); err != nil {
+			return nil, 0, nil, err
+		}
+		counts["p"+p] = n
+	}
+	var appeals int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM moderation_actions WHERE appeal='open'`).Scan(&appeals); err != nil {
+		return nil, 0, nil, err
+	}
+	counts["appeals"] = appeals
+	return out, total, counts, crows.Err()
+}
+
+func (a *App) modCase(ctx context.Context, id int64) (*ModCase, error) {
+	var c ModCase
+	err := a.DB.QueryRow(ctx, `SELECT m.id, m.target_kind, m.target_id, m.priority, m.sources, m.status, m.ai_verdict, m.ai_rule, m.ai_reason,
+			m.hit_words, m.report_score::float8, (SELECT count(*) FROM content_reports r WHERE r.case_id = m.id), m.opened_at, m.closed_at,
+			m.decision, m.rule, m.note, coalesce(u.display_name, ''), coalesce(m.customer_id, 0), coalesce(m.branch_id, 0)
+		FROM moderation_cases m LEFT JOIN users u ON u.id = m.closed_by WHERE m.id=$1`, id).
+		Scan(&c.ID, &c.Kind, &c.TargetID, &c.Priority, &c.Sources, &c.Status, &c.AIVerdict, &c.AIRule, &c.AIReason,
+			&c.HitWords, &c.ReportScore, &c.Reports, &c.OpenedAt, &c.ClosedAt, &c.Decision, &c.Rule, &c.Note, &c.ClosedBy,
+			&c.CustomerID, &c.BranchID)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	content, err := a.modContent(ctx, c.Kind, c.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	c.Content = content
+	return &c, nil
+}
+
+// modContent reads a post or a comment for the platform, whatever its state.
+func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModContent, error) {
+	out := &ModContent{Media: []PostMedia{}, Cards: []CardView{}}
+	var customerID, brandID, branchID int64
+	switch kind {
+	case "post":
+		var media, cards []byte
+		err := a.DB.QueryRow(ctx, `SELECT status, body, lang, media, cards, publish_at, coalesce(customer_id, 0), coalesce(brand_id, 0), coalesce(branch_id, 0)
+			FROM posts WHERE id=$1`, id).Scan(&out.Status, &out.Body, &out.Lang, &media, &cards, &out.At, &customerID, &brandID, &branchID)
+		if isNoRows(err) {
+			out.Gone = true
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(media, &out.Media)
+		var refs []CardRef
+		_ = json.Unmarshal(cards, &refs)
+		if len(refs) > 0 {
+			views, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer"}, refs, "zh")
+			if err != nil {
+				return nil, err
+			}
+			out.Cards = views
+		}
+	case "comment":
+		err := a.DB.QueryRow(ctx, `SELECT c.status, c.body, c.lang, c.created_at, coalesce(c.customer_id, 0), coalesce(c.brand_id, 0),
+				CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END, c.post_id, left(p.body, 200)
+			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`, id).
+			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &customerID, &brandID, &branchID, &out.PostID, &out.PostBody)
+		if isNoRows(err) {
+			out.Gone = true
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	default:
+		out.Gone = true
+		return out, nil
+	}
+	if brandID != 0 {
+		f, err := brandFaces(ctx, a.DB, []int64{brandID})
+		if err != nil {
+			return nil, err
+		}
+		out.Author = f[brandID]
+		if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&out.Store); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+	} else if customerID != 0 {
+		f, err := customerFaces(ctx, a.DB, []int64{customerID})
+		if err != nil {
+			return nil, err
+		}
+		out.Author = f[customerID]
+		if err := a.DB.QueryRow(ctx, `SELECT phone FROM customers WHERE id=$1`, customerID).Scan(&out.Phone); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// ModCaseDetail is one case with its reports, the writer's record and what was done.
+type ModCaseDetail struct {
+	ModCase
+	ReportList []ModReport `json:"report_list"`
+	// the writer: what was decided against them before
+	Person  *CommunityPerson `json:"person,omitempty"`
+	Actions []ModAction      `json:"actions"`
+}
+
+func (a *App) ModCaseDetail(ctx context.Context, id int64) (*ModCaseDetail, error) {
+	c, err := a.modCase(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := &ModCaseDetail{ModCase: *c, ReportList: []ModReport{}, Actions: []ModAction{}}
+	rows, err := a.DB.Query(ctx, `SELECT r.id, r.reason, r.note, r.weight::float8,
+			coalesce(nullif(cu.nickname, ''), b.name, '食客'), r.created_at
+		FROM content_reports r LEFT JOIN customers cu ON cu.id = r.customer_id LEFT JOIN branches b ON b.id = r.branch_id
+		WHERE r.target_kind=$1 AND r.target_id=$2 ORDER BY r.id`, c.Kind, c.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	reps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ModReport, error) {
+		var m ModReport
+		err := r.Scan(&m.ID, &m.Reason, &m.Note, &m.Weight, &m.By, &m.At)
+		return m, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.ReportList = reps
+	if c.CustomerID != 0 {
+		p, err := a.CommunityPersonOf(ctx, c.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		out.Person = p
+		out.Actions = p.Actions
+	} else if c.BranchID != 0 {
+		acts, err := a.modActions(ctx, `branch_id=$1`, c.BranchID)
+		if err != nil {
+			return nil, err
+		}
+		out.Actions = acts
+	}
+	return out, nil
+}
+
+// TranslateCase puts a case's words into Chinese for the platform (§11.7).
+func (a *App) TranslateCase(ctx context.Context, id int64) (string, error) {
+	c, err := a.modCase(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if c.Content == nil || c.Content.Gone || strings.TrimSpace(c.Content.Body) == "" {
+		return "", nil
+	}
+	return a.translateText(withAIUse(ctx, AIUse{Feature: "translate_post", BranchID: c.BranchID, ActorKind: "admin",
+		RefKind: c.Kind, RefID: c.TargetID}), c.Content.Lang, "zh", c.Content.Body)
+}
+
+// translateText translates one text, or answers it as it is when no
+// translation is needed or the service is not set up.
+func (a *App) translateText(ctx context.Context, from, to, text string) (string, error) {
+	if from != "" && sameReading(from, to) {
+		return text, nil
+	}
+	tr := a.translator()
+	if tr == nil {
+		return "", Err(http.StatusServiceUnavailable, "TRANSLATE_OFF", "translation is not set up")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := tr.Translate(cctx, from, to, []string{text})
+	if err != nil {
+		return "", Err(http.StatusBadGateway, "TRANSLATE_FAILED", "the translation did not work, try again")
+	}
+	if len(out) == 0 {
+		return "", nil
+	}
+	return out[0], nil
+}
+
+// ---- decisions ----
+
+// DecideIn is the platform's decision on a case.
+type DecideIn struct {
+	Decision string `json:"decision"` // keep, remove, severe
+	Rule     int    `json:"rule"`
+	Note     string `json:"note"`
+	// MuteDays also mutes the writer (customers): 1, 7, 30, or -1 for ever
+	MuteDays int `json:"mute_days"`
+}
+
+var muteDays = []int{0, 1, 7, 30, -1}
+
+func (in *DecideIn) clean() error {
+	in.Note = strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(in.Note) > 500 {
+		return ErrValidation("the note is at most 500 characters")
+	}
+	switch in.Decision {
+	case "keep":
+		in.Rule, in.MuteDays = 0, 0
+	case "remove":
+		if in.Rule < 1 || in.Rule > 6 {
+			return ErrValidation("say which rule it breaks")
+		}
+	case "severe":
+		if in.Rule < 1 || in.Rule > 6 {
+			in.Rule = 1
+		}
+		in.MuteDays = -1
+	default:
+		return ErrValidation("unknown decision")
+	}
+	if !slices.Contains(muteDays, in.MuteDays) {
+		return ErrValidation("mute for 1, 7 or 30 days, or for ever")
+	}
+	return nil
+}
+
+// DecideCase closes a case (§11.4): keep puts what was hidden back; remove
+// takes it down, counts it against the writer and tells them why and how to
+// appeal; severe also mutes them for ever (§11.6). Reporters learn the outcome.
+func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in DecideIn) error {
+	if err := in.clean(); err != nil {
+		return err
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	var storeNote *storeNoteJob
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		var kind, status string
+		var target int64
+		var sources []string
+		err := tx.QueryRow(ctx, `SELECT target_kind, target_id, status, sources FROM moderation_cases WHERE id=$1 FOR UPDATE`, id).
+			Scan(&kind, &target, &status, &sources)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != "open" {
+			return Err(http.StatusConflict, "CASE_CLOSED", "someone decided this case already")
+		}
+		t, err := loadTarget(ctx, tx, kind, target, true)
+		if err != nil && err != ErrNotFound {
+			return err
+		}
+		outcome := "kept"
+		switch {
+		case t == nil || t.Status == "deleted" || t.Status == "removed":
+			// the writer or another decision took it down meanwhile: nothing more to do to it
+			if in.Decision != "keep" {
+				outcome = "removed"
+			}
+		case in.Decision == "keep":
+			if t.Status != "published" {
+				wasFolded := t.Status == "folded"
+				if err := a.contentOut(ctx, tx, t); err != nil {
+					return err
+				}
+				if wasFolded {
+					if err := a.noticeRestored(ctx, tx, t); err != nil {
+						return err
+					}
+				}
+			}
+		default:
+			outcome = "removed"
+			if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
+				return err
+			}
+			auto := slices.Contains(sources, "ai") || slices.Contains(sources, "words") || slices.Contains(sources, "rescan")
+			kindOf := "remove"
+			if in.Decision == "severe" {
+				kindOf = "severe"
+			}
+			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: kindOf, Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID})
+			if err != nil {
+				return err
+			}
+			if t.CustomerID != 0 {
+				if err := strike(ctx, tx, t.CustomerID); err != nil {
+					return err
+				}
+				if err := a.noticeAction(ctx, tx, rules, act); err != nil {
+					return err
+				}
+				if in.MuteDays != 0 {
+					if _, err := a.mute(ctx, tx, actor, t.CustomerID, in.MuteDays, in.Rule, in.Note, id); err != nil {
+						return err
+					}
+				}
+			} else if t.BranchID != 0 {
+				storeNote = &storeNoteJob{BranchID: t.BranchID, Text: storeRemovedText(t, in.Rule, rules.AppealDays)}
+				if err := enqueue(ctx, tx, "community_store_note", storeNote); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), closed_by=$2, decision=$3, rule=$4, note=$5
+			WHERE id=$1`, id, actor.ID, in.Decision, in.Rule, in.Note); err != nil {
+			return err
+		}
+		if err := a.tellReporters(ctx, tx, kind, target, outcome); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.decide", "moderation_case", id,
+			map[string]any{"decision": in.Decision, "rule": in.Rule, "kind": kind, "target": target, "mute_days": in.MuteDays})
+	})
+	return err
+}
+
+// strike counts a decision against a customer: their level is "limited"
+// for a while (§12.1).
+func strike(ctx context.Context, q Querier, customerID int64) error {
+	if _, err := communityProfile(ctx, q, customerID); err != nil {
+		return err
+	}
+	_, err := q.Exec(ctx, `UPDATE community_profiles SET strikes = strikes + 1, struck_at = now() WHERE customer_id=$1`, customerID)
+	return err
+}
+
+// actionIn is a decision put down.
+type actionIn struct {
+	CaseID     int64
+	Kind       string
+	Target     *modTarget
+	CustomerID int64
+	Rule       int
+	Auto       bool
+	Until      *time.Time
+	Days       int
+	Removed    int
+	Targets    []map[string]any
+	Note       string
+	By         int64
+}
+
+func (a *App) recordAction(ctx context.Context, tx pgx.Tx, in actionIn) (int64, error) {
+	var tk, excerpt string
+	var tid, branchID, brandID int64
+	customerID := in.CustomerID
+	if in.Target != nil {
+		tk, tid, excerpt = in.Target.Kind, in.Target.ID, cutText(strings.Join(strings.Fields(in.Target.Body), " "), 60)
+		if in.Target.CustomerID != 0 {
+			customerID = in.Target.CustomerID
+		} else {
+			branchID, brandID = in.Target.BranchID, in.Target.BrandID
+		}
+	}
+	targets := in.Targets
+	if targets == nil {
+		targets = []map[string]any{}
+	}
+	tj, _ := json.Marshal(targets)
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO moderation_actions (case_id, kind, customer_id, branch_id, brand_id, target_kind, target_id, excerpt,
+			rule, auto, until, days, removed, targets, note, by_admin)
+		VALUES (nullif($1,0),$2,nullif($3,0),nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,nullif($16,0)) RETURNING id`,
+		in.CaseID, in.Kind, customerID, branchID, brandID, tk, tid, excerpt, in.Rule, in.Auto, in.Until, in.Days, in.Removed, tj,
+		cutText(in.Note, 1000), in.By).Scan(&id)
+	return id, err
+}
+
+// mute keeps a customer from writing for days (-1: for ever). They can
+// still read, like and order (§11.4).
+func (a *App) mute(ctx context.Context, tx pgx.Tx, actor AdminActor, customerID int64, days, rule int, note string, caseID int64) (int64, error) {
+	if days == 0 {
+		return 0, nil
+	}
+	if _, err := communityProfile(ctx, tx, customerID); err != nil {
+		return 0, err
+	}
+	var until time.Time
+	if err := tx.QueryRow(ctx, `UPDATE community_profiles SET muted_until = CASE WHEN $2 < 0 THEN 'infinity'::timestamptz
+			ELSE greatest(coalesce(muted_until, now()), now() + make_interval(days => $2)) END
+		WHERE customer_id=$1 RETURNING muted_until`, customerID, days).Scan(&until); err != nil {
+		return 0, err
+	}
+	id, err := a.recordAction(ctx, tx, actionIn{CaseID: caseID, Kind: "mute", CustomerID: customerID, Rule: rule, Until: &until, Days: days, Note: note, By: actor.ID})
+	if err != nil {
+		return 0, err
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return id, a.noticeAction(ctx, tx, rules, id)
+}
+
+// MuteIn is a mute from a person's page.
+type MuteIn struct {
+	Days int    `json:"days"`
+	Rule int    `json:"rule"`
+	Note string `json:"note"`
+}
+
+// MuteCustomer mutes a customer from their page (§11.4).
+func (a *App) MuteCustomer(ctx context.Context, actor AdminActor, customerID int64, in MuteIn) error {
+	if in.Days == 0 || !slices.Contains(muteDays, in.Days) {
+		return ErrValidation("mute for 1, 7 or 30 days, or for ever")
+	}
+	if in.Rule < 1 || in.Rule > 6 {
+		return ErrValidation("say which rule it breaks")
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := customerExists(ctx, tx, customerID); err != nil {
+			return err
+		}
+		if _, err := a.mute(ctx, tx, actor, customerID, in.Days, in.Rule, strings.TrimSpace(in.Note), 0); err != nil {
+			return err
+		}
+		if err := strike(ctx, tx, customerID); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.mute", "customer", customerID, map[string]any{"days": in.Days, "rule": in.Rule})
+	})
+}
+
+func customerExists(ctx context.Context, q Querier, id int64) error {
+	var ok bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE id=$1)`, id).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UnmuteCustomer lifts a mute early.
+func (a *App) UnmuteCustomer(ctx context.Context, actor AdminActor, customerID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until=NULL WHERE customer_id=$1 AND muted_until > now()`, customerID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return Err(http.StatusConflict, "NOT_MUTED", "this customer is not muted")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE customer_id=$1 AND kind IN ('mute', 'severe')
+			AND lifted_at IS NULL AND (until IS NULL OR until > now())`, customerID); err != nil {
+			return err
+		}
+		if err := tell(ctx, tx, customerID, Message{Kind: "community", Title: "你的禁言已解除", TitleEn: "You can write in the community again",
+			Link: "/me/community", Key: "community.unmuted"}); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.unmute", "customer", customerID, nil)
+	})
+}
+
+// CleanupIn takes down everything a customer wrote over the last days.
+type CleanupIn struct {
+	Days int    `json:"days"`
+	Rule int    `json:"rule"`
+	Note string `json:"note"`
+}
+
+// CleanupCustomer takes down all of a customer's posts and comments of the
+// last 1, 7 or 30 days in one go (spam, harassment), with one notice (§11.4).
+func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID int64, in CleanupIn) (int, error) {
+	if !slices.Contains([]int{1, 7, 30}, in.Days) {
+		return 0, ErrValidation("clean up 1, 7 or 30 days")
+	}
+	if in.Rule < 1 || in.Rule > 6 {
+		return 0, ErrValidation("say which rule it breaks")
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := customerExists(ctx, tx, customerID); err != nil {
+			return err
+		}
+		var targets []map[string]any
+		for _, k := range []string{"post", "comment"} {
+			table := map[string]string{"post": "posts", "comment": "post_comments"}[k]
+			rows, err := tx.Query(ctx, `SELECT id FROM `+table+` WHERE customer_id=$1 AND created_at > now() - make_interval(days => $2)
+				AND status IN ('checking', 'pending', 'published', 'folded') FOR UPDATE`, customerID, in.Days)
+			if err != nil {
+				return err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				return err
+			}
+			for _, id := range ids {
+				t, err := loadTarget(ctx, tx, k, id, false)
+				if err != nil {
+					return err
+				}
+				if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
+					return err
+				}
+				targets = append(targets, map[string]any{"k": k, "id": id})
+				// what was waiting for a decision has one now
+				if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), closed_by=$3, decision='remove', rule=$4,
+					note='清理' WHERE target_kind=$1 AND target_id=$2 AND status='open'`, k, id, actor.ID, in.Rule); err != nil {
+					return err
+				}
+			}
+		}
+		n = len(targets)
+		act, err := a.recordAction(ctx, tx, actionIn{Kind: "cleanup", CustomerID: customerID, Rule: in.Rule, Days: in.Days, Removed: n,
+			Targets: targets, Note: strings.TrimSpace(in.Note), By: actor.ID})
+		if err != nil {
+			return err
+		}
+		if err := strike(ctx, tx, customerID); err != nil {
+			return err
+		}
+		if n > 0 {
+			if err := a.noticeAction(ctx, tx, rules, act); err != nil {
+				return err
+			}
+		}
+		return adminAudit(ctx, tx, actor, "community.cleanup", "customer", customerID, map[string]any{"days": in.Days, "removed": n, "rule": in.Rule})
+	})
+	return n, err
+}
+
+// ---- notices ----
+
+// storeNoteJob is a platform message to a store (§16: a store's post was taken down).
+type storeNoteJob struct {
+	BranchID int64  `json:"branch_id"`
+	Text     string `json:"text"`
+}
+
+func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
+	var name string
+	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, j.BranchID).Scan(&name); isNoRows(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if a.IM == nil {
+		return nil
+	}
+	return a.sendPlatformNote(ctx, j.BranchID, name, j.Text)
+}
+
+func storeRemovedText(t *modTarget, rule, appealDays int) string {
+	what := "动态"
+	if t.Kind == "comment" {
+		what = "回复"
+	}
+	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：违反社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“店铺动态”里点“申诉”。",
+		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), rule, appealDays)
+}
+
+// noticeAction tells a customer what was done and how to appeal (§11.4).
+func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules, actionID int64) error {
+	var kind, excerpt, target string
+	var customerID *int64
+	var rule, days, removed int
+	var until *time.Time
+	if err := tx.QueryRow(ctx, `SELECT kind, customer_id, excerpt, target_kind, rule, days, removed, until FROM moderation_actions WHERE id=$1`, actionID).
+		Scan(&kind, &customerID, &excerpt, &target, &rule, &days, &removed, &until); err != nil {
+		return err
+	}
+	if customerID == nil {
+		return nil
+	}
+	args := map[string]string{"excerpt": excerpt, "rule": fmt.Sprint(rule), "days": fmt.Sprint(days), "n": fmt.Sprint(removed),
+		"appeal_days": fmt.Sprint(rules.AppealDays), "what": target}
+	m := Message{Kind: "community", Link: fmt.Sprintf("/me/community?action=%d", actionID), Args: args}
+	switch kind {
+	case "remove", "severe":
+		m.Key = "community.removed." + target
+		m.Title, m.TitleEn = "你的内容已被删除", "Something you wrote was taken down"
+		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
+	case "mute":
+		if until != nil && until.Year() >= 9000 {
+			m.Key = "community.muted_forever"
+			m.Title, m.TitleEn = "你已被永久禁言", "You can no longer write in the community"
+		} else {
+			m.Key = "community.muted"
+			if until != nil {
+				args["until"] = until.UTC().Format(time.RFC3339)
+			}
+			m.Title, m.TitleEn = fmt.Sprintf("你被禁言 %d 天", days), fmt.Sprintf("You cannot write in the community for %d days", days)
+		}
+		m.Body = fmt.Sprintf("违反社区规范第 %d 条。禁言期间不能发言和评论，可以正常点单。", rule)
+		m.BodyEn = fmt.Sprintf("Rule %d of the community. You can still read and order.", rule)
+	case "cleanup":
+		m.Key = "community.cleanup"
+		m.Title, m.TitleEn = fmt.Sprintf("你最近 %d 天的 %d 条发言已被清理", days, removed), fmt.Sprintf("%d of your posts and comments of the last %d days were taken down", removed, days)
+		m.Body = fmt.Sprintf("违反社区规范第 %d 条。可以在 %d 天内申诉。", rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("Rule %d of the community. You can appeal within %d days.", rule, rules.AppealDays)
+	}
+	return tell(ctx, tx, *customerID, m)
+}
+
+// noticeRestored tells a customer their hidden words are back (§11.4).
+func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error {
+	if t.CustomerID == 0 {
+		return nil
+	}
+	excerpt := cutText(strings.Join(strings.Fields(t.Body), " "), 60)
+	return tell(ctx, tx, t.CustomerID, Message{Kind: "community", Title: "你的内容已恢复显示", TitleEn: "What you wrote is shown again",
+		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: fmt.Sprintf("/p/%d", t.PostID), Key: "community.restored",
+		Args: map[string]string{"excerpt": excerpt}})
+}
+
+// tellReporters tells those who reported what came of it, without saying
+// what was done to the writer (§11.3).
+func (a *App) tellReporters(ctx context.Context, tx pgx.Tx, kind string, id int64, outcome string) error {
+	rows, err := tx.Query(ctx, `UPDATE content_reports SET outcome=$3 WHERE target_kind=$1 AND target_id=$2 AND outcome=''
+		RETURNING coalesce(customer_id, 0)`, kind, id, outcome)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, c := range ids {
+		if c == 0 {
+			continue
+		}
+		m := Message{Kind: "community", Key: "community.report_" + outcome, Link: "/me/messages"}
+		if outcome == "removed" {
+			m.Title, m.TitleEn = "你举报的内容已删除", "What you reported was taken down"
+		} else {
+			m.Title, m.TitleEn = "你举报的内容没有发现违规", "What you reported does not break the rules"
+		}
+		if err := tell(ctx, tx, c, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- appeals ----
+
+// ModAction is a decision as its writer, or the platform, sees it.
+type ModAction struct {
+	ID          int64      `json:"id"`
+	Kind        string     `json:"kind"`
+	Target      string     `json:"target_kind"`
+	TargetID    int64      `json:"target_id"`
+	Excerpt     string     `json:"excerpt"`
+	Rule        int        `json:"rule"`
+	Auto        bool       `json:"auto"`
+	Until       *time.Time `json:"until,omitempty"`
+	Forever     bool       `json:"forever,omitempty"`
+	Days        int        `json:"days"`
+	Removed     int        `json:"removed"`
+	Note        string     `json:"note,omitempty"`
+	At          time.Time  `json:"at"`
+	Lifted      bool       `json:"lifted,omitempty"`
+	Appeal      string     `json:"appeal"`
+	AppealText  string     `json:"appeal_text,omitempty"`
+	AppealAt    *time.Time `json:"appeal_at,omitempty"`
+	AppealNote  string     `json:"appeal_note,omitempty"`
+	AppealUntil *time.Time `json:"appeal_until,omitempty"`
+	// for the platform
+	By         string `json:"by,omitempty"`
+	AppealBy   string `json:"appeal_by,omitempty"`
+	CustomerID int64  `json:"customer_id,omitempty"`
+	BranchID   int64  `json:"branch_id,omitempty"`
+	Who        string `json:"who,omitempty"`
+}
+
+func (a *App) modActions(ctx context.Context, where string, args ...any) ([]ModAction, error) {
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT m.id, m.kind, m.target_kind, m.target_id, m.excerpt, m.rule, m.auto, m.until, m.days, m.removed, m.note,
+			m.created_at, m.lifted_at IS NOT NULL, m.appeal, m.appeal_text, m.appeal_at, m.appeal_note, coalesce(u.display_name, ''), coalesce(v.display_name, ''),
+			coalesce(m.customer_id, 0), coalesce(m.branch_id, 0), coalesce(nullif(c.nickname, ''), b.name, '')
+		FROM moderation_actions m LEFT JOIN users u ON u.id = m.by_admin LEFT JOIN users v ON v.id = m.appeal_by
+			LEFT JOIN customers c ON c.id = m.customer_id LEFT JOIN branches b ON b.id = m.branch_id
+		WHERE `+where+` ORDER BY m.id DESC LIMIT 100`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ModAction, error) {
+		var m ModAction
+		err := r.Scan(&m.ID, &m.Kind, &m.Target, &m.TargetID, &m.Excerpt, &m.Rule, &m.Auto, &m.Until, &m.Days, &m.Removed, &m.Note,
+			&m.At, &m.Lifted, &m.Appeal, &m.AppealText, &m.AppealAt, &m.AppealNote, &m.By, &m.AppealBy, &m.CustomerID, &m.BranchID, &m.Who)
+		if m.Until != nil && m.Until.Year() >= 9000 {
+			m.Until, m.Forever = nil, true
+		}
+		if m.Appeal == "" {
+			u := m.At.Add(time.Duration(rules.AppealDays) * 24 * time.Hour)
+			if u.After(time.Now()) {
+				m.AppealUntil = &u
+			}
+		}
+		return m, err
+	})
+}
+
+// MyCommunityActions are the decisions about a customer, for "我的 → 社区记录".
+func (a *App) MyCommunityActions(ctx context.Context, customerID int64) ([]ModAction, error) {
+	list, err := a.modActions(ctx, `m.customer_id=$1`, customerID)
+	for i := range list {
+		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+	}
+	return list, err
+}
+
+// StoreCommunityActions are the decisions about a store's posts and answers.
+func (a *App) StoreCommunityActions(ctx context.Context, branchID int64) ([]ModAction, error) {
+	list, err := a.modActions(ctx, `m.branch_id=$1`, branchID)
+	for i := range list {
+		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+	}
+	return list, err
+}
+
+// AppealIn is an appeal.
+type AppealIn struct {
+	Text string `json:"text"`
+}
+
+// Appeal appeals a decision once, within the days the rules give (§11.5).
+func (a *App) Appeal(ctx context.Context, who Reporter, actionID int64, in AppealIn) error {
+	in.Text = strings.TrimSpace(in.Text)
+	if in.Text == "" {
+		return ErrValidation("say why it was wrong")
+	}
+	if utf8.RuneCountInString(in.Text) > 1000 {
+		return ErrValidation("the appeal is at most 1000 characters")
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var appeal string
+		var at time.Time
+		err := tx.QueryRow(ctx, `SELECT appeal, created_at FROM moderation_actions WHERE id=$1
+			AND (($2::bigint <> 0 AND customer_id=$2) OR ($3::bigint <> 0 AND branch_id=$3)) FOR UPDATE`, actionID, who.CustomerID, who.BranchID).
+			Scan(&appeal, &at)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if appeal != "" {
+			return Err(http.StatusConflict, "APPEALED", "this decision was appealed already: one appeal each")
+		}
+		if time.Since(at) > time.Duration(rules.AppealDays)*24*time.Hour {
+			return Err(http.StatusConflict, "APPEAL_LATE", fmt.Sprintf("an appeal is made within %d days", rules.AppealDays))
+		}
+		_, err = tx.Exec(ctx, `UPDATE moderation_actions SET appeal='open', appeal_text=$2, appeal_at=now() WHERE id=$1`, actionID, in.Text)
+		return err
+	})
+}
+
+// Appeals lists the appeals: open ones first, oldest first.
+func (a *App) Appeals(ctx context.Context, status string) ([]ModAction, error) {
+	switch status {
+	case "", "open":
+		return a.modActions(ctx, `m.appeal='open'`)
+	case "done":
+		return a.modActions(ctx, `m.appeal IN ('upheld', 'overturned')`)
+	}
+	return nil, ErrValidation("unknown status")
+}
+
+// AppealDecision is the platform's answer to an appeal.
+type AppealDecision struct {
+	Overturn bool   `json:"overturn"`
+	Note     string `json:"note"`
+}
+
+// DecideAppeal answers an appeal (§11.5). Overturned, the words are shown
+// again, the mute is lifted and the decision no longer counts against them.
+// Another administrator should answer; with only one, the same may, and the
+// log says so.
+func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64, in AppealDecision) error {
+	in.Note = strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(in.Note) > 500 {
+		return ErrValidation("the note is at most 500 characters")
+	}
+	var note *storeNoteJob
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var kind, appeal, tk, excerpt string
+		var customerID, branchID *int64
+		var tid int64
+		var by *int64
+		var targetsJSON []byte
+		err := tx.QueryRow(ctx, `SELECT kind, appeal, customer_id, branch_id, target_kind, target_id, excerpt, by_admin, targets
+			FROM moderation_actions WHERE id=$1 FOR UPDATE`, actionID).Scan(&kind, &appeal, &customerID, &branchID, &tk, &tid, &excerpt, &by, &targetsJSON)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if appeal != "open" {
+			return Err(http.StatusConflict, "NO_APPEAL", "there is no open appeal on this decision")
+		}
+		result := "upheld"
+		if in.Overturn {
+			result = "overturned"
+			var targets []struct {
+				K  string `json:"k"`
+				ID int64  `json:"id"`
+			}
+			_ = json.Unmarshal(targetsJSON, &targets)
+			if tk != "" {
+				targets = append(targets, struct {
+					K  string `json:"k"`
+					ID int64  `json:"id"`
+				}{tk, tid})
+			}
+			for _, x := range targets {
+				t, err := loadTarget(ctx, tx, x.K, x.ID, true)
+				if err == ErrNotFound {
+					continue // gone for good
+				}
+				if err != nil {
+					return err
+				}
+				if t.Status == "removed" {
+					if err := a.contentOut(ctx, tx, t); err != nil {
+						return err
+					}
+				}
+			}
+			if kind == "mute" || kind == "severe" {
+				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET muted_until=NULL WHERE customer_id=$1`, customerID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
+					return err
+				}
+			}
+			if customerID != nil && kind != "mute" {
+				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
+					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET appeal=$2, appeal_by=$3, appeal_done_at=now(), appeal_note=$4 WHERE id=$1`,
+			actionID, result, actor.ID, in.Note); err != nil {
+			return err
+		}
+		if customerID != nil {
+			m := Message{Kind: "community", Key: "community.appeal_" + result, Link: fmt.Sprintf("/me/community?action=%d", actionID),
+				Args: map[string]string{"excerpt": excerpt}}
+			if in.Overturn {
+				m.Title, m.TitleEn = "申诉成功，已恢复", "Your appeal was upheld: it is undone"
+			} else {
+				m.Title, m.TitleEn = "申诉没有通过，维持原处理", "Your appeal was turned down"
+			}
+			m.Body, m.BodyEn = in.Note, in.Note
+			if err := tell(ctx, tx, *customerID, m); err != nil {
+				return err
+			}
+		} else if branchID != nil {
+			text := "你的申诉没有通过，维持原处理。"
+			if in.Overturn {
+				text = "你的申诉通过了，动态已恢复显示。"
+			}
+			if in.Note != "" {
+				text += "说明：" + in.Note
+			}
+			note = &storeNoteJob{BranchID: *branchID, Text: text}
+			if err := enqueue(ctx, tx, "community_store_note", note); err != nil {
+				return err
+			}
+		}
+		same := by != nil && *by == actor.ID
+		return adminAudit(ctx, tx, actor, "community.appeal", "moderation_action", actionID,
+			map[string]any{"result": result, "same_admin": same})
+	})
+	return err
+}
+
+// ---- people ----
+
+// CommunityPerson is a customer as the platform sees them in the community.
+type CommunityPerson struct {
+	CustomerID int64       `json:"customer_id"`
+	Handle     string      `json:"handle"`
+	Nickname   string      `json:"nickname"`
+	Phone      string      `json:"phone"`
+	Avatar     bool        `json:"avatar"`
+	Joined     time.Time   `json:"joined"`
+	Level      string      `json:"level"`
+	Strikes    int         `json:"strikes"`
+	Muted      *time.Time  `json:"muted_until,omitempty"`
+	Forever    bool        `json:"muted_forever,omitempty"`
+	Off        bool        `json:"off"`
+	Posts      int         `json:"posts"`
+	Comments   int         `json:"comments"`
+	Reported   int         `json:"reported"`
+	Reports    int         `json:"reports"`
+	Actions    []ModAction `json:"actions"`
+	Recent     []ModRecent `json:"recent"`
+}
+
+// ModRecent is something a person wrote lately.
+type ModRecent struct {
+	Kind   string    `json:"kind"`
+	ID     int64     `json:"id"`
+	PostID int64     `json:"post_id"`
+	Body   string    `json:"body"`
+	Status string    `json:"status"`
+	At     time.Time `json:"at"`
+}
+
+// CommunityPersonOf reads a customer's record in the community.
+func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*CommunityPerson, error) {
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := customerExists(ctx, a.DB, customerID); err != nil {
+		return nil, err
+	}
+	w, err := a.writer(ctx, a.DB, customerID)
+	if err != nil {
+		return nil, err
+	}
+	p := &CommunityPerson{CustomerID: customerID, Handle: w.handle, Nickname: w.nickname, Joined: w.joined, Level: w.level(rules), Off: w.off}
+	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until,
+			(SELECT count(*) FROM posts WHERE customer_id=c.id), (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
+			(SELECT count(*) FROM moderation_cases WHERE customer_id=c.id AND 'report' = ANY(sources)),
+			(SELECT count(*) FROM content_reports WHERE customer_id=c.id)
+		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
+		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.Posts, &p.Comments, &p.Reported, &p.Reports); err != nil {
+		return nil, err
+	}
+	if p.Muted != nil {
+		switch {
+		case p.Muted.Year() >= 9000:
+			p.Muted, p.Forever = nil, true
+		case !p.Muted.After(time.Now()):
+			p.Muted = nil
+		}
+	}
+	if p.Actions, err = a.modActions(ctx, `m.customer_id=$1`, customerID); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `(SELECT 'post', id, id, left(body, 200), status, created_at FROM posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
+		UNION ALL (SELECT 'comment', id, post_id, left(body, 200), status, created_at FROM post_comments WHERE customer_id=$1 ORDER BY id DESC LIMIT 30)
+		ORDER BY 6 DESC LIMIT 30`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	p.Recent, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ModRecent, error) {
+		var m ModRecent
+		err := r.Scan(&m.Kind, &m.ID, &m.PostID, &m.Body, &m.Status, &m.At)
+		return m, err
+	})
+	return p, err
+}
+
+// CommunityPeopleRow is one line of the people list.
+type CommunityPeopleRow struct {
+	CustomerID int64      `json:"customer_id"`
+	Handle     string     `json:"handle"`
+	Nickname   string     `json:"nickname"`
+	Phone      string     `json:"phone"`
+	Strikes    int        `json:"strikes"`
+	Muted      *time.Time `json:"muted_until,omitempty"`
+	Forever    bool       `json:"muted_forever,omitempty"`
+	Writes     int        `json:"writes"`
+	Last       *time.Time `json:"last,omitempty"`
+}
+
+// CommunityPeople finds customers who wrote in the community: by name,
+// page number or phone, or those with decisions against them.
+func (a *App) CommunityPeople(ctx context.Context, q, filter string) ([]CommunityPeopleRow, error) {
+	q = strings.TrimSpace(q)
+	where := `TRUE`
+	switch filter {
+	case "", "all":
+	case "muted":
+		where = `p.muted_until > now()`
+	case "struck":
+		where = `p.strikes > 0`
+	default:
+		return nil, ErrValidation("unknown filter")
+	}
+	rows, err := a.DB.Query(ctx, `SELECT c.id, p.handle, c.nickname, c.phone, p.strikes, p.muted_until,
+			(SELECT count(*) FROM posts WHERE customer_id=c.id) + (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
+			greatest((SELECT max(created_at) FROM posts WHERE customer_id=c.id), (SELECT max(created_at) FROM post_comments WHERE customer_id=c.id))
+		FROM community_profiles p JOIN customers c ON c.id = p.customer_id
+		WHERE `+where+` AND ($1 = '' OR c.nickname ILIKE '%' || $1 || '%' OR p.handle = lower($1) OR c.phone LIKE '%' || $1 || '%')
+		ORDER BY p.struck_at DESC NULLS LAST, c.id DESC LIMIT 100`, q)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (CommunityPeopleRow, error) {
+		var m CommunityPeopleRow
+		err := r.Scan(&m.CustomerID, &m.Handle, &m.Nickname, &m.Phone, &m.Strikes, &m.Muted, &m.Writes, &m.Last)
+		if m.Muted != nil {
+			switch {
+			case m.Muted.Year() >= 9000:
+				m.Muted, m.Forever = nil, true
+			case !m.Muted.After(time.Now()):
+				m.Muted = nil
+			}
+		}
+		return m, err
+	})
+}
+
+// ---- the rules and the word list ----
+
+// CommunityRulesOf answers the rules in force, read fresh.
+func (a *App) CommunityRulesOf(ctx context.Context) (CommunityRules, error) {
+	return readCommunityRules(ctx, a.DB)
+}
+
+// SaveCommunityRules changes the community's numbers (§12, Q16–Q18).
+func (a *App) SaveCommunityRules(ctx context.Context, actor AdminActor, r CommunityRules) (CommunityRules, error) {
+	r.AIModel = strings.TrimSpace(r.AIModel)
+	if err := r.check(); err != nil {
+		return r, err
+	}
+	b, _ := json.Marshal(r)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, rules, updated_at, updated_by) VALUES (true, $1, now(), $2)
+			ON CONFLICT (id) DO UPDATE SET rules=$1, updated_at=now(), updated_by=$2`, b, actor.ID); err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.rules", "community_settings", 0, r)
+	})
+	if err != nil {
+		return r, err
+	}
+	forgetCommunity()
+	return r, nil
+}
+
+// CommunityWord is one word of the list.
+type CommunityWord struct {
+	ID      int64     `json:"id"`
+	Word    string    `json:"word"`
+	Kind    string    `json:"kind"`
+	Rule    int       `json:"rule"`
+	Hits    int       `json:"hits"`
+	By      string    `json:"by"`
+	Created time.Time `json:"created_at"`
+}
+
+func (a *App) CommunityWordList(ctx context.Context) ([]CommunityWord, error) {
+	rows, err := a.DB.Query(ctx, `SELECT w.id, w.word, w.kind, w.rule, w.hits, coalesce(u.display_name, ''), w.created_at
+		FROM community_words w LEFT JOIN users u ON u.id = w.created_by ORDER BY w.kind, w.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (CommunityWord, error) {
+		var w CommunityWord
+		err := r.Scan(&w.ID, &w.Word, &w.Kind, &w.Rule, &w.Hits, &w.By, &w.Created)
+		return w, err
+	})
+}
+
+// WordIn adds words: one a line.
+type WordIn struct {
+	Words string `json:"words"`
+	Kind  string `json:"kind"`
+	Rule  int    `json:"rule"`
+}
+
+func (a *App) AddCommunityWords(ctx context.Context, actor AdminActor, in WordIn) (int, error) {
+	if in.Kind != "block" && in.Kind != "watch" && in.Kind != "rude" {
+		return 0, ErrValidation("unknown kind")
+	}
+	if in.Rule < 0 || in.Rule > 6 {
+		return 0, ErrValidation("unknown rule")
+	}
+	var words []string
+	for _, w := range strings.Split(in.Words, "\n") {
+		w = strings.TrimSpace(w)
+		if w == "" {
+			continue
+		}
+		if utf8.RuneCountInString(w) > 100 || normText(w) == "" {
+			return 0, ErrValidation("a word is 1 to 100 characters, with letters in it: " + cutText(w, 20))
+		}
+		words = append(words, w)
+	}
+	if len(words) == 0 {
+		return 0, ErrValidation("write a word")
+	}
+	if len(words) > 500 {
+		return 0, ErrValidation("at most 500 words at a time")
+	}
+	n := 0
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		for _, w := range words {
+			tag, err := tx.Exec(ctx, `INSERT INTO community_words (word, kind, rule, created_by) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (word) DO UPDATE SET kind=EXCLUDED.kind, rule=EXCLUDED.rule`, w, in.Kind, in.Rule, actor.ID)
+			if err != nil {
+				return err
+			}
+			n += int(tag.RowsAffected())
+		}
+		return adminAudit(ctx, tx, actor, "community.words_add", "community_words", 0, map[string]any{"kind": in.Kind, "rule": in.Rule, "n": len(words)})
+	})
+	forgetCommunity()
+	return n, err
+}
+
+func (a *App) DeleteCommunityWord(ctx context.Context, actor AdminActor, id int64) error {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var w string
+		err := tx.QueryRow(ctx, `DELETE FROM community_words WHERE id=$1 RETURNING word`, id).Scan(&w)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return adminAudit(ctx, tx, actor, "community.words_delete", "community_words", id, map[string]any{"word": w})
+	})
+	forgetCommunity()
+	return err
+}
+
+// ScanWords looks for the words of the list in what is out already (§11.1:
+// "查已有内容"): what has one is put in the queue. The last 90 days.
+func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int, error) {
+	if err := a.loadCommunity(ctx, true); err != nil {
+		return 0, err
+	}
+	words, err := a.communityWords(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var pick []communityWord
+	for _, w := range words {
+		if (len(ids) == 0 || slices.Contains(ids, w.ID)) && w.Kind != "rude" && w.norm != "" {
+			pick = append(pick, w)
+		}
+	}
+	if len(pick) == 0 {
+		return 0, nil
+	}
+	found := 0
+	for _, k := range []string{"post", "comment"} {
+		table := map[string]string{"post": "posts", "comment": "post_comments"}[k]
+		rows, err := a.DB.Query(ctx, `SELECT id, body FROM `+table+` WHERE status IN ('published', 'folded', 'pending')
+			AND created_at > now() - interval '90 days' ORDER BY id DESC LIMIT 20000`)
+		if err != nil {
+			return 0, err
+		}
+		type item struct {
+			id   int64
+			body string
+		}
+		items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (item, error) {
+			var it item
+			err := r.Scan(&it.id, &it.body)
+			return it, err
+		})
+		if err != nil {
+			return 0, err
+		}
+		for _, it := range items {
+			n := normText(it.body)
+			var hits []string
+			block := false
+			for _, w := range pick {
+				if strings.Contains(n, w.norm) {
+					hits = append(hits, w.Word)
+					block = block || w.Kind == "block"
+				}
+			}
+			if len(hits) == 0 {
+				continue
+			}
+			err := a.inTx(ctx, func(tx pgx.Tx) error {
+				t, err := loadTarget(ctx, tx, k, it.id, true)
+				if err != nil {
+					return err
+				}
+				priority := 2
+				if block {
+					priority = 1
+				}
+				_, err = openCase(ctx, tx, caseIn{Kind: k, ID: it.id, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "rescan",
+					Priority: priority, Words: hits})
+				return err
+			})
+			if err != nil && err != ErrNotFound {
+				return found, err
+			}
+			found++
+		}
+	}
+	err = adminAudit(ctx, a.DB, actor, "community.words_scan", "community_words", 0, map[string]any{"found": found, "words": len(pick)})
+	return found, err
+}
+
+// communityCleanup is part of the daily clean-up: what was removed or
+// deleted is kept 90 days for the platform, then it is gone (Q30); a post's
+// video nobody used goes after a week.
+var communityCleanup = []string{
+	fmt.Sprintf(`DELETE FROM post_comments WHERE gone_at < now() - interval '%d days'`, postTrashDays),
+	fmt.Sprintf(`DELETE FROM posts WHERE gone_at < now() - interval '%d days'`, postTrashDays),
+	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
+		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
+	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
+}
+
+// PublishDuePosts sends out the posts whose time came (§5.2).
+func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for range 50 {
+		done := false
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			var id, branchID, brandID int64
+			var body string
+			var pinned bool
+			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL FROM posts
+				WHERE status='scheduled' AND publish_at <= now() ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
+				Scan(&id, &branchID, &brandID, &body, &pinned)
+			if isNoRows(err) {
+				done = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if pinned {
+				if _, err := tx.Exec(ctx, `UPDATE posts SET pinned_at=NULL WHERE brand_id=$1 AND id<>$2 AND pinned_at IS NOT NULL`, brandID, id); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE posts SET status='published', pinned_at = CASE WHEN pinned_at IS NOT NULL THEN now() END WHERE id=$1`, id); err != nil {
+				return err
+			}
+			chk, err := a.checkText(ctx, body, true)
+			if err != nil {
+				return err
+			}
+			n++
+			return a.afterStorePost(ctx, tx, rules, id, branchID, chk)
+		})
+		if err != nil || done {
+			return n, err
+		}
+	}
+	return n, nil
+}

@@ -533,6 +533,8 @@ type Storefront struct {
 	Rating ReviewSummary `json:"rating"`
 	// Media are the promotional pictures and videos at the top of the page.
 	Media []Media `json:"media"`
+	// Feed says whether the brand has posts, for the "动态" tab (docs/FEED_PLAZA_DESIGN.md §6.1).
+	Feed StoreFeedInfo `json:"feed"`
 	// MachineTranslated: some of the menu is shown machine translated.
 	MachineTranslated bool `json:"machine_translated"`
 	// TryMode: the page was opened with the store's link to try ordering
@@ -648,7 +650,11 @@ func (a *App) StorefrontOf(ctx context.Context, slug string, brandID int64) (*St
 			tpl[ch] = t
 		}
 	}
+	feed, err := storeFeedInfo(ctx, a.DB, brand.ID)
+	if err != nil {
+		return nil, err
+	}
 	ref := brand.Ref()
 	return &Storefront{Brand: &ref, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Templates: tpl,
-		Sales: sales, Rating: *rating, Media: media}, nil
+		Sales: sales, Rating: *rating, Media: media, Feed: feed}, nil
 }
