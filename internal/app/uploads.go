@@ -53,6 +53,9 @@ var uploadKinds = map[string]uploadKind{
 	// for a few minutes, by those who may see the conversation
 	"chat":    {storage.Private, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff", "customer"}, false},
 	"support": {storage.Private, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff", "customer", "admin"}, false},
+	// a video of a store's chat or the support, and its still: turned into an
+	// MP4 by this server (chat_media.go), never through a ticket
+	"chat_video": {storage.Private, RiderVideoMaxBytes, []string{"video/mp4", jpegOnly}, photoTTL, nil, false},
 	// the rider's photo at the door, the customer's photo of their door, their own picture
 	"proof":  {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	"door":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
@@ -610,6 +613,8 @@ var objectRefs = [][2]string{
 	{"chat_images", "object"},
 	{"chat_group_images", "object"},
 	{"support_images", "object"},
+	{"chat_media", "object"},
+	{"chat_media", "poster_object"},
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},
 	{"customer_avatars", "object"},

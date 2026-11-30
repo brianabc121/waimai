@@ -3344,5 +3344,33 @@
   "ja": "傷あり・要修理",
   "my": "ချို့ယွင်းချက်ရှိ သို့မဟုတ် ပြင်ရန်လို",
   "km": "មានខូចខាត ឬត្រូវជួសជុល"
+ },
+ "sys.ast.voice": {
+  "zh": "语音已转给店员，请稍等。",
+  "en": "Your voice message has gone to the staff. They will answer shortly.",
+  "zh-Hant": "語音已轉給店員，請稍等。",
+  "th": "ส่งข้อความเสียงให้พนักงานแล้ว กรุณารอสักครู่",
+  "vi": "Tin nhắn thoại đã được chuyển cho nhân viên, vui lòng chờ một chút.",
+  "fr": "Votre message vocal a été transmis à l'équipe. Merci de patienter un instant.",
+  "ar": "تم تحويل رسالتك الصوتية إلى الموظفين، يرجى الانتظار قليلًا.",
+  "es": "Tu mensaje de voz ya está con el personal. Espera un momento, por favor.",
+  "ru": "Голосовое сообщение передано сотрудникам, подождите немного.",
+  "ja": "音声メッセージをスタッフに転送しました。少々お待ちください。",
+  "my": "အသံမက်ဆေ့ချ်ကို ဝန်ထမ်းထံ လွှဲပေးပြီးပါပြီ။ ခဏစောင့်ပေးပါ။",
+  "km": "សារជាសំឡេងត្រូវបានបញ្ជូនទៅបុគ្គលិកហើយ សូមរង់ចាំបន្តិច។"
+ },
+ "sys.ast.voice_support": {
+  "zh": "语音已转给客服，请稍等。",
+  "en": "Your voice message has gone to our support team. They will answer shortly.",
+  "zh-Hant": "語音已轉給客服，請稍等。",
+  "th": "ส่งข้อความเสียงให้ฝ่ายบริการลูกค้าแล้ว กรุณารอสักครู่",
+  "vi": "Tin nhắn thoại đã được chuyển cho bộ phận hỗ trợ, vui lòng chờ một chút.",
+  "fr": "Votre message vocal a été transmis au support. Merci de patienter un instant.",
+  "ar": "تم تحويل رسالتك الصوتية إلى فريق الدعم، يرجى الانتظار قليلًا.",
+  "es": "Tu mensaje de voz ya está con el equipo de soporte. Espera un momento, por favor.",
+  "ru": "Голосовое сообщение передано в поддержку, подождите немного.",
+  "ja": "音声メッセージをサポートに転送しました。少々お待ちください。",
+  "my": "အသံမက်ဆေ့ချ်ကို ဖောက်သည်ဝန်ဆောင်မှုထံ လွှဲပေးပြီးပါပြီ။ ခဏစောင့်ပေးပါ။",
+  "km": "សារជាសំឡេងត្រូវបានបញ្ជូនទៅផ្នែកជំនួយហើយ សូមរង់ចាំបន្តិច។"
  }
 }

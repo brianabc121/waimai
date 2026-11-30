@@ -678,8 +678,11 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 		if err := rows.Scan(&l.ID, &l.Sender, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt); err != nil {
 			return nil, err
 		}
-		if l.Kind == "image" {
+		switch l.Kind {
+		case "image":
 			l.Body = chatImagePath + l.Body
+		case "voice", "video":
+			l.Body = chatMediaPath + l.Body
 		}
 		l.cardLine()
 		out.Messages = append(out.Messages, l)

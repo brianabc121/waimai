@@ -91,6 +91,10 @@ type ChatLogin struct {
 	// Engine "own": no chat server to sign in to; the pages read and send
 	// through this system's API (chat_engine.go)
 	Engine string `json:"engine,omitempty"`
+	// what the pages may record (chat_media.go): voice messages; videos
+	// too where there is an object store
+	Voice bool `json:"voice,omitempty"`
+	Video bool `json:"video,omitempty"`
 }
 
 // chatAccount makes sure the account exists in OpenIM. nickname is what
@@ -131,7 +135,8 @@ func (a *App) storeAccount(ctx context.Context, branchID int64) error {
 // chatLogin returns a token for an account that exists.
 func (a *App) chatLogin(ctx context.Context, userID string) (*ChatLogin, error) {
 	if a.ChatOwn() {
-		return &ChatLogin{UserID: userID, Engine: chatOwn}, nil
+		voice, video := a.ChatMediaOn()
+		return &ChatLogin{UserID: userID, Engine: chatOwn, Voice: voice, Video: video}, nil
 	}
 	token, err := a.IM.UserToken(ctx, userID)
 	if err != nil {
@@ -452,6 +457,8 @@ type CustomerChat struct {
 	ThreadID    int64      `json:"thread_id"`
 	PeerReadAt  *time.Time `json:"peer_read_at"`
 	Quiet       bool       `json:"quiet"` // no reminders about this store's messages
+	// ReplyIn: how soon the store usually answers, "" for nothing to say (chat_reply_time.go)
+	ReplyIn string `json:"reply_in,omitempty"`
 	// Unread is how many of the store's messages the customer has not read:
 	// the page puts "N new messages" over them (docs/IM_UX_DESIGN.md §6.4)
 	Unread int `json:"unread"`
@@ -478,6 +485,9 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	out := &CustomerChat{BranchID: b.ID, BrandID: br.ID, Slug: b.Slug, StoreName: b.Name, StoreNameEn: b.NameEn, Phone: b.Phone,
 		OpenNow: b.takesOrders() && b.isOpen(time.Now()), OpenTime: b.OpenTime, CloseTime: b.CloseTime, Address: b.Address, Peer: branchIM(b.ID)}
 	if err := a.DB.QueryRow(ctx, `SELECT chat_enabled FROM branches WHERE id=$1`, b.ID).Scan(&out.Enabled); err != nil {
+		return nil, err
+	}
+	if out.ReplyIn, err = a.chatReplyIn(ctx, b); err != nil {
 		return nil, err
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT chat_muted_at IS NOT NULL FROM customers WHERE id=$1`, customerID).Scan(&out.Muted); err != nil {
@@ -731,6 +741,11 @@ func (h *ChatHook) content() (kind, body string, orderID int64, err error) {
 			return "cards", cardsBody(refs), 0, nil
 		case card.T == "sticker" && card.ID > 0:
 			return "sticker", strconv.FormatInt(card.ID, 10), 0, nil
+		case card.T == "quick" && chatQuick[card.Code] != "":
+			return "quick", card.Code, 0, nil
+		case (card.T == "voice" || card.T == "video") && card.Token != "":
+			// recorded here before (chat_media.go)
+			return card.T, card.Token, 0, nil
 		}
 	}
 	return "", "", 0, ErrValidation("this kind of message is not supported")
@@ -822,6 +837,11 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 	// order one this customer placed with this store
 	var ok bool
 	switch m.kind {
+	case "voice", "video":
+		if err := a.chatMediaSent(ctx, h, m.kind, m.body); err != nil {
+			return err
+		}
+		ok = true
 	case "image":
 		err = a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_images WHERE token=$1 AND branch_id=$2 AND customer_id=$3 AND sender=$4)`,
 			m.body, m.branchID, m.customerID, m.sender).Scan(&ok)
@@ -840,6 +860,12 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 			if _, err := a.promoAllowed(ctx, m.branchID, m.customerID, refs); err != nil {
 				return err
 			}
+		}
+		ok = true
+	case "quick":
+		// the customer's one-tap sentences (§6.5)
+		if m.sender != "customer" {
+			return ErrValidation("quick sentences are the customer's")
 		}
 		ok = true
 	case "sticker":
@@ -900,6 +926,9 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		at = time.UnixMilli(h.SendTime)
 	}
 	lastKind, lastText := m.kind, preview(m.kind, m.body)
+	if m.kind == "quick" {
+		lastText = m.body // the lists say it in the reader's language
+	}
 	if m.kind == "cards" {
 		// kept with the prices they had now; the lists show their names (cards.go)
 		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
@@ -1216,8 +1245,11 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled); err != nil {
 			return nil, err
 		}
-		if l.Kind == "image" {
+		switch l.Kind {
+		case "image":
 			l.Body = chatImagePath + l.Body
+		case "voice", "video":
+			l.Body = chatMediaPath + l.Body
 		}
 		l.cardLine()
 		out.Messages = append(out.Messages, l)

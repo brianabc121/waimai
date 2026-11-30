@@ -57,7 +57,7 @@ const lines = computed<string[]>(() => {
     case 'store': {
       const s = store.value
       if (!s) return []
-      return [[t(s.open_now ? 'ch.open' : 'ch.closed'), hours.value].filter(Boolean).join(' · '), s.address ?? ''].filter(Boolean)
+      return [[t(s.open_now ? 'ch.open' : 'ch.closed'), hours.value].filter(Boolean).join(' · '), s.reply_in ? t('ch.reply_' + s.reply_in) : '', s.address ?? ''].filter(Boolean)
     }
     case 'support': return [t('ix.ab_support')]
     case 'rider': {

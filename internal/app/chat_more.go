@@ -24,10 +24,23 @@ type chatCard struct {
 	// C are the cards of a card message (cards.go). The snapshot the browser
 	// adds for the chat server's notices ("s") is not read.
 	C []CardRef `json:"c,omitempty"`
+	// Code is a quick sentence's (chatQuick)
+	Code string `json:"code,omitempty"`
+}
+
+// chatQuick are the sentences a customer sends with one tap while an order
+// is on its way (docs/IM_UX_DESIGN.md §6.5, Q26). Only the code is kept: each
+// side reads it in their own language. The English is what the message
+// assistant reads.
+var chatQuick = map[string]string{
+	"eta":    "How much longer?",
+	"door":   "Can you leave it at the door?",
+	"thanks": "Thank you!",
 }
 
 const (
 	chatImagePath = "/api/v1/chat-images/"
+	chatMediaPath = "/api/v1/chat-media/" // a voice message or a video (chat_media.go)
 	// chatOrdersShown is how many of a customer's orders a conversation knows.
 	chatOrdersShown = 10
 	// chatImagesPerHour caps the pictures one side uploads to one conversation.
@@ -120,12 +133,14 @@ type ChatSetup struct {
 	QuickReplies []QuickReply `json:"quick_replies"`
 	AutoReplyOn  bool         `json:"auto_reply_on"`
 	AutoReply    string       `json:"auto_reply"` // "": the standard sentence
+	// ReplyTime: "通常 X 分钟内回复" is shown to customers (chat_reply_time.go)
+	ReplyTime bool `json:"reply_time"`
 }
 
 func (a *App) ChatSetup(ctx context.Context, branchID int64) (*ChatSetup, error) {
 	out := &ChatSetup{QuickReplies: []QuickReply{}}
-	if err := a.DB.QueryRow(ctx, `SELECT chat_auto_reply_on, chat_auto_reply FROM branches WHERE id=$1`, branchID).
-		Scan(&out.AutoReplyOn, &out.AutoReply); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT chat_auto_reply_on, chat_auto_reply, chat_reply_time FROM branches WHERE id=$1`, branchID).
+		Scan(&out.AutoReplyOn, &out.AutoReply, &out.ReplyTime); err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -171,12 +186,18 @@ func (a *App) DeleteQuickReply(ctx context.Context, branchID, id int64) error {
 	return err
 }
 
-func (a *App) SetChatAutoReply(ctx context.Context, branchID int64, on bool, text string) error {
+// SetChatAutoReply keeps the automatic answer, and whether customers see
+// how soon the store usually answers (nil: as it was).
+func (a *App) SetChatAutoReply(ctx context.Context, branchID int64, on bool, text string, replyTime *bool) error {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > chatQuickLen {
 		return ErrValidation("the automatic answer has 200 characters at most")
 	}
-	_, err := a.DB.Exec(ctx, `UPDATE branches SET chat_auto_reply_on=$2, chat_auto_reply=$3 WHERE id=$1`, branchID, on, text)
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET chat_auto_reply_on=$2, chat_auto_reply=$3, chat_reply_time=COALESCE($4, chat_reply_time) WHERE id=$1`,
+		branchID, on, text, replyTime)
+	if replyTime != nil {
+		replyTimes.Delete(branchID) // said, or not, from now on
+	}
 	return err
 }
 

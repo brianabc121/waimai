@@ -6,7 +6,7 @@
 // SDK. The lists and the unread counts come from this system's own API.
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
-import { ApiError, del, get, post, put } from './api'
+import { ApiError, del, get, post, put, upload } from './api'
 import { sendFile } from './directUpload'
 import { shrink } from './photo'
 import { extend, t } from './i18n'
@@ -16,7 +16,7 @@ import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
 
-export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own' }
+export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own'; voice?: boolean; video?: boolean }
 export interface OrderTag { id: number; public_no: string; status: string }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
@@ -32,6 +32,7 @@ export interface CustomerChat {
   branch_id: number; slug: string; store_name: string; store_name_en: string; phone: string; open_now: boolean; open_time: string
   close_time?: string; address?: string; unread?: number
   peer: string; enabled: boolean; muted: boolean; thread_id: number; peer_read_at: string | null; orders: ChatOrder[]; quiet: boolean
+  reply_in?: 'minutes' | 'hour' | 'hours' // how soon the store usually answers (§6.3, Q17)
   brand_id?: number; assist?: AssistState
 }
 // AssistState is the message assistant in one conversation, as the customer
@@ -62,11 +63,13 @@ export interface AssistCard {
 
 // One message as the pages show it.
 export interface ChatMsg {
-  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'other'; text: string; at: number
+  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'voice' | 'video' | 'other'; text: string; at: number
   state: 'sent' | 'sending' | 'failed'; staff?: string; error?: string
   image?: string   // the picture's address
   orderId?: number
   stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
+  // a voice message or a video (§6.11): where it plays from, its still, how long; gone when it expired
+  media?: string; poster?: string; sec?: number; gone?: boolean
   auto?: boolean   // the answer a closed store gives by itself
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
   // the message assistant wrote it: its name, the buttons under it, whether
@@ -83,8 +86,9 @@ export interface ChatMsg {
   reacts?: MsgReact[]
 }
 export interface QuickReply { id: number; body: string }
-export interface ChatSetup { quick_replies: QuickReply[]; auto_reply_on: boolean; auto_reply: string }
+export interface ChatSetup { quick_replies: QuickReply[]; auto_reply_on: boolean; auto_reply: string; reply_time: boolean }
 export const chatImageUrl = (token: string) => `/api/v1/chat-images/${token}`
+export const chatMediaUrl = (token: string) => `/api/v1/chat-media/${token}`
 
 // ---- this system's API ----
 export const customerChats = () => get<{ chats: ChatThread[]; support: ChatThread | null; enabled: boolean }>('/customer/chats')
@@ -98,7 +102,7 @@ export const storeChat = (bid: number, customerId: number) => get<StoreChat>(`/m
 export const chatSetup = (bid: number) => get<ChatSetup>(`/merchant/branches/${bid}/chat-setup`)
 export const addQuickReply = (bid: number, body: string) => post<QuickReply>(`/merchant/branches/${bid}/chat-quick-replies`, { body })
 export const deleteQuickReply = (bid: number, id: number) => del(`/merchant/branches/${bid}/chat-quick-replies/${id}`)
-export const setAutoReply = (bid: number, on: boolean, text: string) => put(`/merchant/branches/${bid}/chat-auto-reply`, { on, text })
+export const setAutoReply = (bid: number, on: boolean, text: string, replyTime?: boolean) => put(`/merchant/branches/${bid}/chat-auto-reply`, { on, text, reply_time: replyTime })
 export const chatCustomerOfOrder = (bid: number, orderId: number) => get<{ customer_id: number }>(`/merchant/branches/${bid}/chat-order/${orderId}`)
 export const customerChatQuiet = (slug: string, quiet: boolean) => post(`/customer/chats/${slug}/quiet`, { quiet })
 export const customerChatHide = (slug: string) => post(`/customer/chats/${slug}/hide`)
@@ -133,7 +137,8 @@ export const chatEnabled = () => onPromise ??= get<{ chat?: boolean }>('/config'
 
 // ---- the connection ----
 // state is what the pages show about the line to the chat server.
-export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down' | 'kicked'; user: string }>({ state: 'off', user: '' })
+// voice, video: what the pages may record, with this system as the engine (§6.11)
+export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down' | 'kicked'; user: string; voice: boolean; video: boolean }>({ state: 'off', user: '', voice: false, video: false })
 
 type Sdk = any
 let sdk: Sdk = null
@@ -188,6 +193,13 @@ function toMsg(m: any, self: string): ChatMsg {
       if (card.t === 'image' && /^[0-9a-f]+$/.test(card.token ?? '')) { out.kind = 'image'; out.image = chatImageUrl(card.token) }
       else if (card.t === 'order' && Number(card.order) > 0) { out.kind = 'order'; out.orderId = Number(card.order) }
       else if (card.t === 'sticker' && Number(card.id) > 0) { out.kind = 'sticker'; out.stickerId = Number(card.id) }
+      // a quick sentence: words, in the reader's language (§6.5)
+      else if (card.t === 'quick' && chatQuick.includes(card.code)) { out.kind = 'text'; out.text = t('ch.q.' + card.code) }
+      else if ((card.t === 'voice' || card.t === 'video') && (card.gone || /^[0-9a-f]+$/.test(card.token ?? ''))) {
+        out.kind = card.t; out.sec = Math.max(0, Number(card.sec) || 0)
+        if (card.gone) out.gone = true
+        else { out.media = chatMediaUrl(card.token); if (card.t === 'video') out.poster = chatMediaUrl(card.token) + '/poster' }
+      }
       else if (card.t === 'cards') {
         // kinds and numbers only: the page looks them up (cards.ts); the
         // sender's snapshot is for the chat server's notices
@@ -198,7 +210,10 @@ function toMsg(m: any, self: string): ChatMsg {
   }
   // recalled: the server sends the words to the platform only, which still reads them (§6.9)
   if (m.recalled) out.recalled = true
-  if (m.reply?.id) out.reply = { id: String(m.reply.id), mine: m.reply.sendID === self, kind: String(m.reply.kind ?? ''), text: String(m.reply.text ?? ''), recalled: !!m.reply.recalled }
+  if (m.reply?.id) {
+    const quick = m.reply.kind === 'quick' && chatQuick.includes(m.reply.text)
+    out.reply = { id: String(m.reply.id), mine: m.reply.sendID === self, kind: quick ? 'text' : String(m.reply.kind ?? ''), text: quick ? t('ch.q.' + m.reply.text) : String(m.reply.text ?? ''), recalled: !!m.reply.recalled }
+  }
   if (Array.isArray(m.reacts) && m.reacts.length) out.reacts = reactsOf(m.reacts, self)
   return out
 }
@@ -220,11 +235,12 @@ async function open(side: Side, loginPath: string): Promise<Sdk> {
   if (login.engine === 'own') {
     if (sdk && chat.user) await sdk.logout().catch(() => null) // the platform moved off the chat server
     own = { side }
-    chat.user = login.user_id; chat.state = 'on'
+    chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video
     ownHints()
     return { own: true }
   }
   own = null
+  chat.voice = chat.video = false
   const mod = await import('@openim/client-sdk')
   const s: Sdk = mod.getSDK()
   if (sdk && chat.user && chat.user !== login.user_id) await s.logout().catch(() => null)
@@ -381,6 +397,31 @@ export async function sendImage(branchId: Side, peer: string, uploadPath: string
   return sendCard(branchId, peer, { t: 'image', token }, extra)
 }
 
+// Voice messages and videos (§6.11), with this system as the engine: the
+// recording goes to the conversation's own address, which turns it into what
+// every phone plays, then its token is sent as a card.
+export const chatVoiceMaxSec = 60, chatVideoMaxSec = 30, chatVideoMaxBytes = 25 << 20
+async function sendRecording(branchId: Side, peer: string, kind: 'voice' | 'video', file: Blob, extra?: ChatEx): Promise<ChatMsg> {
+  await connect(branchId)
+  if (!own) throw new ApiError(0, 'CHAT_OPENIM', describeChat('CHAT_OPENIM'))
+  let token: string
+  try { token = (await upload<{ token: string }>(msgsPath(branchId, peer).replace(/\/messages$/, '/' + kind), file)).token } catch (e) {
+    const code = e instanceof ApiError ? e.code : 'NETWORK'
+    throw new ApiError(e instanceof ApiError ? e.status : 0, code, describeChat(code === 'VALIDATION' ? 'BAD_RECORDING' : code === 'FILE_TOO_LARGE' ? (kind === 'video' ? 'VIDEO_BIG' : 'BAD_RECORDING') : code))
+  }
+  return sendCard(branchId, peer, { t: kind, token }, extra)
+}
+export const sendVoice = (branchId: Side, peer: string, sound: Blob, extra?: ChatEx) => sendRecording(branchId, peer, 'voice', sound, extra)
+export const sendVideo = (branchId: Side, peer: string, file: File, extra?: ChatEx) => {
+  if (file.size > chatVideoMaxBytes) return Promise.reject(new ApiError(0, 'VIDEO_BIG', describeChat('VIDEO_BIG')))
+  return sendRecording(branchId, peer, 'video', file, extra)
+}
+
+// The customer's one-tap sentences while an order is on its way (§6.5, Q26):
+// only the code goes, and each side reads it in their own language.
+export const chatQuick = ['eta', 'door', 'thanks']
+export const sendQuick = (branchId: Side, peer: string, code: string, extra?: ChatEx) => sendCard(branchId, peer, { t: 'quick', code }, extra)
+
 export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?: ChatEx) =>
   sendCard(branchId, peer, { t: 'order', order: orderId }, extra)
 
@@ -500,7 +541,8 @@ export function day(at: number | string): string {
 }
 export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
   if (c.last_kind === 'recalled') return t(c.last_sender === self ? 'ix.recalled_me' : self === 'store' && c.last_sender === 'customer' ? 'ix.recalled_cust' : 'ix.recalled_them')
-  const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order')
+  const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order') : c.last_kind === 'voice' || c.last_kind === 'video' ? t('ch.kind_' + c.last_kind)
+    : c.last_kind === 'quick' ? t('ch.q.' + c.last_text)
     : c.last_kind.startsWith('card') ? cardLine(c.last_kind, c.last_text) : c.last_kind.startsWith('sticker') ? stickerLine(c.last_kind, c.last_text) : c.last_text
   return c.last_sender === self ? t('ch.you') + body : body
 }
@@ -522,7 +564,13 @@ extend({
   'ch.send': ['发送', 'Send'], 'ch.read': ['已读', 'Read'], 'ch.sending': ['发送中…', 'Sending…'], 'ch.failed': ['没发出去，点这里重发', 'Not sent. Tap to retry'],
   'ch.earlier': ['查看更早的消息', 'Earlier messages'], 'ch.start': ['有什么想问商家的，直接发消息。', 'Ask the store anything.'],
   'ch.start_desk': ['还没有消息。可以先给这位顾客发一条。', 'No messages yet. You can write first.'],
-  'ch.you': ['你：', 'You: '], 'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.other': ['[这条消息在这里看不了]', '[This message cannot be shown here]'],
+  'ch.you': ['你：', 'You: '], 'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.kind_voice': ['[语音]', '[Voice message]'], 'ch.kind_video': ['[视频]', '[Video]'],
+  'ch.q.eta': ['还要多久？', 'How much longer?'], 'ch.q.door': ['能帮我放门口吗？', 'Can you leave it at the door?'], 'ch.q.thanks': ['谢谢！', 'Thank you!'],
+  'ch.q_hide': ['收起常用句', 'Hide these'],
+  'ch.reply_minutes': ['通常几分钟内回复', 'Usually replies within minutes'], 'ch.reply_hour': ['通常 1 小时内回复', 'Usually replies within an hour'],
+  'ch.reply_hours': ['通常几小时内回复', 'Usually replies within a few hours'],
+  'ch.reply_time_on': ['告诉顾客本店通常多久回复', 'Tell customers how soon you usually reply'],
+  'ch.reply_time_hint': ['按最近 30 天营业时间内的回复速度算，回复少于 10 次时不显示', 'Worked out from your replies during opening hours in the last 30 days; not shown with fewer than 10'], 'ch.other': ['[这条消息在这里看不了]', '[This message cannot be shown here]'],
   'ch.open': ['营业中', 'Open'], 'ch.closed': ['已打烊', 'Closed'], 'ch.closed_note': ['商家现在不在营业时间，可能要晚一些才回复。急事请打电话。', 'The store is closed now and may answer later. Call for anything urgent.'],
   'ch.call': ['打电话给商家', 'Call the store'], 'ch.privacy': ['为了处理纠纷和保障安全，平台可以查看聊天内容（包括撤回的消息）。', 'To settle disputes and keep people safe, the platform can read chats, including unsent messages.'],
   'ch.connecting': ['正在连接…', 'Connecting…'], 'ch.down': ['聊天连接断开了，正在重试', 'Chat is disconnected, retrying'], 'ch.retry': ['重新连接', 'Reconnect'],
@@ -539,6 +587,10 @@ extend({
   'ch.err_VALIDATION': ['这条消息发不了（太长或格式不支持）', 'This message cannot be sent (too long or not supported)'],
   'ch.err_FORBIDDEN': ['你没有回复顾客的权限', 'You are not allowed to answer customers'],
   'ch.err_NOT_FOUND': ['找不到对方', 'The other side was not found'],
+  'ch.err_BAD_RECORDING': ['这段录音发不了，请再录一次', 'This recording cannot be sent. Record it again.'],
+  'ch.err_VIDEO_BIG': ['视频太大了，请发 30 秒以内、25 MB 以内的视频', 'The video is too large. Send one of at most 30 seconds and 25 MB.'],
+  'ch.err_CHAT_NO_VIDEO': ['这里暂时不能发视频', 'Videos cannot be sent here for now'],
+  'ch.err_RIDER_CHAT_NO_MEDIA': ['这里暂时不能发语音和视频', 'Voice messages and videos cannot be sent here for now'],
   'ch.err_BAD_IMAGE': ['这张图片发不了，请换一张（支持常见照片格式）', 'This picture cannot be sent. Try another one.'],
   'ch.err_CARD_PROMO_WEEK': ['顾客 48 小时内没说话，这张卡片算一次店铺优惠；7 天内已收过本店优惠，这次不能发', 'The customer has not written for 48 hours, so this card counts as one of your offers; they had one within 7 days, so it cannot go now'],
   'ch.err_CARD_PROMO_DAY': ['这位顾客今天收到的店铺优惠已经够多了，明天再发', 'This customer has had enough offers from stores today. Try tomorrow.'],

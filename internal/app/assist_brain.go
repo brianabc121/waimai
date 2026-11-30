@@ -31,7 +31,8 @@ type assistLine struct {
 
 	msgID   int64
 	act     string
-	staffID int64 // the member of staff who sent it from the back office
+	staffID int64  // the member of staff who sent it from the back office
+	kind    string // what the message is: text, image, voice…
 }
 
 // assistQA is a question and its answer the store (or the platform) wrote.
@@ -453,7 +454,14 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 		if err := rows.Scan(&l.msgID, &l.From, &kind, &body, &no, &l.act, &at, &l.staffID); err != nil {
 			return nil, err
 		}
+		l.kind = kind
 		switch kind {
+		case "quick":
+			l.Text = chatQuick[body]
+		case "voice":
+			l.Text = "[voice message]"
+		case "video":
+			l.Text = "[video]"
 		case "image":
 			l.Text = "[photo]"
 		case "order":

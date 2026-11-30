@@ -119,7 +119,7 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
         <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
         <span class="ch-ttl"><span class="ch-name"><b>{{ name }}</b><MerchantBadge /></span>
           <small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small>
-          <small v-else :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
+          <small v-else :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="info.open_now && info.reply_in"> · <span data-testid="chat-reply-in">{{ t('ch.reply_' + info.reply_in) }}</span></template><template v-else-if="hours"> · {{ hours }}</template></small></span>
       </a>
       <b v-else class="ch-who">{{ t('ch.title') }}</b>
       <span class="right row"><button v-if="info?.thread_id" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">

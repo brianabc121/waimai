@@ -255,6 +255,8 @@ onMounted(loadSettings)
           <div class="aa-lines">
             <div v-for="m in open.messages" :key="m.id" class="aa-line" :class="m.sender"><small>{{ fromName(m.sender) }} · {{ day(m.sent_at) }}</small>
               <span v-if="m.kind === 'image'"><a :href="m.body" target="_blank" rel="noopener">[{{ t('ch.kind_image') }}]</a></span>
+              <span v-else-if="m.kind === 'quick'">{{ t('ch.q.' + m.body) }}</span>
+              <span v-else-if="m.kind === 'voice' || m.kind === 'video'"><a :href="m.body" target="_blank" rel="noopener">{{ t('ch.kind_' + m.kind) }}</a></span>
               <span v-else-if="m.kind === 'order'">{{ t('ch.order_card', { no: m.order_no }) }}</span>
               <span v-else>{{ m.body }}</span></div>
           </div>

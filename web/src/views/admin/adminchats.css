@@ -1,5 +1,7 @@
 /* The platform's read-only conversation pages: AdminChats.vue and AdminRiderChats.vue. */
 .ax-msg .bub img { display: block; max-width: 220px; max-height: 260px; border-radius: 8px; }
+.ax-msg .bub .ax-audio { display: block; width: 240px; max-width: 100%; height: 36px; }
+.ax-msg .bub .ax-video { display: block; max-width: 240px; max-height: 300px; border-radius: 8px; background: #000; }
 .axc { display: grid; grid-template-columns: 380px minmax(0, 1fr) 250px; height: calc(100dvh - 52px); background: #fff; }
 .ax-list { border-inline-end: 1px solid var(--line); overflow-y: auto; min-width: 0; }
 .ax-search { padding: 12px 12px 6px; } .ax-search input { width: 100%; border: 0; background: #f1f3f5; border-radius: 10px; padding: 9px 12px; font: inherit; }

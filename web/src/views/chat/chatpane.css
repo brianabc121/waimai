@@ -67,3 +67,18 @@
 .cp-stk em { font-style: normal; font-size: 11px; color: #8a8f98; margin-top: 2px; }
 .cp-msg.failed .cp-stk { opacity: .6; }
 @media (min-width: 768px) { .cpane { position: relative; } .cp-stkwrap { position: relative; height: 0; } }
+/* voice messages and videos (docs/IM_UX_DESIGN.md §6.11) */
+.cp-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
+.cp-bub:has(.cp-video) { padding: 4px; background: #fff !important; }
+.cp-bub:has(.ixv) { min-width: 0; }
+.cp-gone { opacity: .7; font-size: 13px; }
+.cp-rec { align-items: center; justify-content: space-between; gap: 8px; }
+.cp-rec-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px; font-size: 15px; }
+.cp-rec-time i { width: 9px; height: 9px; border-radius: 50%; background: #d92d20; animation: cp-pulse 1s infinite; }
+.cp-rec-time small { color: var(--muted); font-size: 12px; }
+@keyframes cp-pulse { 50% { opacity: .3; } }
+/* the customer's one-tap sentences (§6.5) */
+.cp-quick { flex: none; display: flex; gap: 8px; align-items: center; overflow-x: auto; padding: 8px 12px 2px; scrollbar-width: none; }
+.cp-quick::-webkit-scrollbar { display: none; }
+.cp-quick button { flex: none; border: 1px solid #e8d9c4; background: #fffaf2; color: var(--ink); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.cp-quick button.x { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 2px 6px; line-height: 1; }
