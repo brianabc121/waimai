@@ -24,7 +24,8 @@ var (
 	jobReasons  = []string{"fee", "place", "pay", "discrim", "harass", "scam", "filled", "other"}
 	dealReasons = []string{"scam", "harass", "sexual", "privacy", "other"}
 	// the rule of the community a reason of a job or a message is about
-	hireReasonRule = map[string]int{"fee": 3, "place": 3, "scam": 3, "pay": 3, "discrim": 1, "harass": 2, "sexual": 1, "privacy": 2, "filled": 5}
+	hireReasonRule = map[string]int{"fee": 3, "place": 3, "scam": 3, "pay": 3, "discrim": 1, "harass": 2, "sexual": 1, "privacy": 2, "filled": 5,
+		"banned": 1, "fake": 3, "untrue": 3, "sold": 5}
 )
 
 // loadJobTarget reads a job as the queue handles it.
@@ -53,6 +54,7 @@ func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate stri
 	if err != nil {
 		return err
 	}
+	t.Market = sellerID != 0
 	switch {
 	case sender == "customer":
 		t.Author, t.CustomerID = "customer", customerID
@@ -119,6 +121,9 @@ func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 
 // hireTargetText is how a job or a message is named in a notice to the store.
 func hireTargetText(t *modTarget) (what, where string) {
+	if t.Kind == "deal" && t.Market {
+		return "买卖会话里的消息", "二手"
+	}
 	if t.Kind == "deal" {
 		return "应聘会话里的消息", "招聘"
 	}
@@ -148,11 +153,13 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		out.Link = fmt.Sprintf("/jobs/%d", id)
 		out.Flags = flags
 	case "deal":
-		var thread int64
-		var sender string
-		err = a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.sent_at, m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0)
+		var thread, sellerID, listingID int64
+		var sender, kind string
+		var data []byte
+		err = a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.sent_at, m.thread_id, m.sender, m.kind, m.data, t.customer_id, coalesce(t.branch_id, 0),
+				coalesce(t.seller_id, 0), coalesce(t.listing_id, 0)
 			FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, id).
-			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &customerID, &branchID)
+			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &kind, &data, &customerID, &branchID, &sellerID, &listingID)
 		if isNoRows(err) {
 			out.Gone = true
 			return 0, 0, 0, nil
@@ -166,9 +173,22 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 			return 0, 0, 0, e
 		}
 		out.Thread = msgs
-		if sender == "customer" {
+		if kind == "photo" {
+			var ph PostPhoto
+			_ = json.Unmarshal(data, &ph)
+			if ph.URL != "" {
+				out.Media = append(out.Media, PostMedia{URL: ph.URL, W: ph.W, H: ph.H})
+			}
+		}
+		if listingID != 0 {
+			out.Link = fmt.Sprintf("/market/%d", listingID)
+		}
+		switch {
+		case sender == "customer":
 			branchID = 0
-		} else {
+		case sellerID != 0:
+			customerID, branchID = sellerID, 0
+		default:
 			customerID = 0
 			if e := a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, branchID).Scan(&brandID); e != nil && !isNoRows(e) {
 				return 0, 0, 0, e
@@ -196,6 +216,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if !slices.Contains(dealReasons, in.Reason) {
 			return ErrValidation("pick a reason")
 		}
+	case "listing":
+		if !slices.Contains(listingReasons, in.Reason) || who.CustomerID == 0 {
+			return ErrValidation("pick a reason")
+		}
 	default:
 		return ErrValidation("unknown kind")
 	}
@@ -212,15 +236,19 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			return err
 		}
 		weight := 1.0
-		if in.Kind == "job" {
-			if t.Status != "published" && t.Status != "folded" {
+		if in.Kind == "job" || in.Kind == "listing" {
+			if t.Status != "published" && t.Status != "folded" || in.Kind == "listing" && t.CustomerID == who.CustomerID {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+			}
+			knows := `EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`
+			if in.Kind == "listing" {
+				knows = `EXISTS (SELECT 1 FROM deal_threads WHERE customer_id=$1 AND listing_id=$2)`
 			}
 			var today int
 			var hasOrder, applied bool
 			if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM content_reports WHERE customer_id=$1 AND created_at > now() - interval '1 day'),
 					EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined')),
-					EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`, who.CustomerID, in.ID).Scan(&today, &hasOrder, &applied); err != nil {
+					`+knows, who.CustomerID, in.ID).Scan(&today, &hasOrder, &applied); err != nil {
 				return err
 			}
 			if today >= reportsPerDay {
@@ -232,13 +260,14 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			}
 		} else {
 			// a message of the other side of one of the reporter's conversations
-			var thread, customerID, branchID int64
+			var thread, customerID, branchID, sellerID int64
 			var sender string
-			if err := tx.QueryRow(ctx, `SELECT m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0) FROM deal_messages m
-				JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, in.ID).Scan(&thread, &sender, &customerID, &branchID); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0) FROM deal_messages m
+				JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, in.ID).Scan(&thread, &sender, &customerID, &branchID, &sellerID); err != nil {
 				return err
 			}
-			mine := (who.CustomerID != 0 && who.CustomerID == customerID && sender == "other") || (who.BranchID != 0 && who.BranchID == branchID && sender == "customer")
+			mine := (who.CustomerID != 0 && who.CustomerID == customerID && sender == "other") || (who.BranchID != 0 && who.BranchID == branchID && sender == "customer") ||
+				(who.CustomerID != 0 && who.CustomerID == sellerID && sender == "customer")
 			if !mine {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
@@ -254,7 +283,8 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			return err
 		}
 		priority := 2
-		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam") {
+		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam") ||
+			in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") {
 			priority = 1
 		}
 		caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
@@ -265,15 +295,19 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
 			return err
 		}
-		if in.Kind != "job" {
+		if in.Kind == "deal" {
 			return nil
 		}
 		var score float64
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
 			return err
 		}
-		if t.Status == "published" && score >= rules.JobFoldScore {
-			if err := setHireStatus(ctx, tx, t, "folded"); err != nil {
+		fold := rules.JobFoldScore
+		if in.Kind == "listing" {
+			fold = rules.MarketFoldScore
+		}
+		if t.Status == "published" && score >= fold {
+			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
@@ -374,7 +408,7 @@ func (a *App) StopHiring(ctx context.Context, actor AdminActor, branchID int64, 
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var until time.Time
-		err := tx.QueryRow(ctx, `UPDATE branches SET hire_off_until = CASE WHEN $2 < 0 THEN 'infinity'::timestamptz
+		err := tx.QueryRow(ctx, `UPDATE branches SET hire_off_until = CASE WHEN $2 < 0 THEN '9999-12-31 00:00:00+00'::timestamptz
 				ELSE greatest(coalesce(hire_off_until, now()), now() + make_interval(days => $2)) END
 			WHERE id=$1 AND deleted_at IS NULL RETURNING hire_off_until`, branchID, in.Days).Scan(&until)
 		if isNoRows(err) {

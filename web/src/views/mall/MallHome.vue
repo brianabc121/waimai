@@ -15,6 +15,7 @@ import CustomerTabs from '../me/CustomerTabs.vue'
 import { displayName, loadProfile, me } from '../me/me'
 import MallLocation from './MallLocation.vue'
 import JobsChannel from './JobsChannel.vue'
+import MarketChannel from './MarketChannel.vue'
 import StoreCard from './StoreCard.vue'
 
 const router = useRouter()
@@ -183,6 +184,7 @@ onBeforeUnmount(() => clearInterval(timer))
       <!-- the channels on a wide screen (docs/SECONDHAND_JOBS_DESIGN.md §5.2) -->
       <nav class="mchan" data-testid="mall-channels">
         <a class="on" href="/" @click.prevent="clearAll">{{ t('jb.ch_food') }}</a>
+        <router-link to="/market" data-testid="mall-channel-market">{{ t('xz.nav') }}</router-link>
         <router-link to="/jobs" data-testid="mall-channel-jobs">{{ t('jb.nav') }}</router-link>
       </nav>
     </header>
@@ -218,7 +220,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
           </div>
 
-          <JobsChannel v-if="!narrowed" class="chcards" />
+          <div v-if="!narrowed" class="chcards" data-testid="mall-channel-cards"><MarketChannel /><JobsChannel /></div>
 
           <section v-if="frequent.length && !narrowed" class="freq" data-testid="mall-frequent">
             <h2>{{ t('ml.frequent') }}</h2>
@@ -329,6 +331,7 @@ onBeforeUnmount(() => clearInterval(timer))
 .msearch .clear { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }
 
 .mchan { display: none; }
+.chcards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
 .mbody { padding: 0 12px; }
 .mside { display: none; }
 .mmain { min-width: 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 12px; }

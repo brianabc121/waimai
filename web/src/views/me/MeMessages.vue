@@ -16,6 +16,7 @@ import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } fro
 import { loadCustomer } from '../../customer'
 import CardMessage from '../chat/CardMessage.vue'
 import { brandName, myApplications, statusName, type MyApplication } from '../../jobs'
+import { dealLast, myDeals, phaseName, type DealRow } from '../../market'
 
 const route = useRoute(), router = useRouter()
 
@@ -29,20 +30,24 @@ const groups = ref<MyGroup[]>([])
 // the conversations of job applications (docs/SECONDHAND_JOBS_DESIGN.md §5.3): those of the last 30 days
 const apps = ref<MyApplication[]>([])
 const recentApp = (a: MyApplication) => a.thread_id > 0 && (a.unread > 0 || Date.now() - new Date(a.last_at).getTime() < 30 * 86400000)
+// the conversations of listings, buying and selling (§6.4)
+const deals = ref<DealRow[]>([])
 async function loadChats() {
   try {
-    const [r, rc, gs, ja] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] })),
-      myGroups().catch(() => ({ groups: groups.value })), myApplications().catch(() => ({ applications: [] as MyApplication[] }))])
+    const [r, rc, gs, ja, md] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] })),
+      myGroups().catch(() => ({ groups: groups.value })), myApplications().catch(() => ({ applications: [] as MyApplication[] })),
+      myDeals().catch(() => ({ deals: [] as DealRow[] }))])
     chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support; riders.value = rc.chats; groups.value = gs.groups
     apps.value = ja.applications.filter(recentApp)
-    const appUnread = apps.value.reduce((n, a) => n + a.unread, 0)
+    deals.value = md.deals
+    const appUnread = apps.value.reduce((n, a) => n + a.unread, 0) + deals.value.reduce((n, d) => n + d.unread, 0)
     if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0) +
       gs.groups.filter(g => g.alert).length + appUnread
     // Open on the notices where chat is not set up, and where only they have something new.
     const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0) || gs.groups.some(g => g.alert) || appUnread > 0, chats0 = first
     first = false
     // a card copied a moment ago keeps the chats open, where it is pasted
-    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length && !gs.groups.length && !apps.value.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
+    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length && !gs.groups.length && !apps.value.length && !deals.value.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
   } catch (e) { error.value = describe(e) }
 }
 let tabPicked = false, first = true
@@ -144,6 +149,17 @@ async function readAll() {
           </span>
         </router-link>
       </div>
+      <div v-if="deals.length" class="card clist" data-testid="listing-chats">
+        <router-link v-for="d in deals" :key="d.id" :to="`/me/deals/${d.id}`" class="crow" data-testid="listing-chat-row" :data-side="d.side">
+          <img v-if="d.listing.cover" :src="d.listing.cover.url" alt="" class="me-logo pic" />
+          <span v-else class="me-logo">{{ [...d.other.name][0] }}</span>
+          <span class="grow">
+            <span class="row between"><b>{{ d.other.name }}</b><span class="small muted">{{ day(d.last_at) }}</span></span>
+            <span class="row between"><span class="last">{{ dealLast(d.last_text) }}</span><i v-if="d.unread" class="num" data-testid="listing-chat-unread">{{ d.unread > 99 ? '99+' : d.unread }}</i></span>
+            <span class="tag info">{{ t('xz.deals') }} · {{ d.listing.title }} · {{ d.side === 'seller' ? t('xz.you_seller') : phaseName(d.listing.phase) }}</span>
+          </span>
+        </router-link>
+      </div>
       <div v-if="clip.now" class="card clipbar" data-testid="clip-bar">
         <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="btn link small" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
         <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
@@ -163,7 +179,7 @@ async function readAll() {
           </span>
         </router-link>
       </div>
-      <div v-if="chats && !chats.length && !support && !riders.length && !groups.length && !apps.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
+      <div v-if="chats && !chats.length && !support && !riders.length && !groups.length && !apps.length && !deals.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
       <div v-if="chats?.length || support" class="card clist" data-testid="chats">
         <router-link v-if="support" to="/me/support/chat" class="crow" data-testid="chat-row-support">
           <span class="me-logo sp">{{ t('sp.ava') }}</span>

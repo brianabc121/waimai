@@ -24,6 +24,8 @@ export interface CustomerPostIn {
 export interface PersonPage {
   handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean
   visibility: 'all' | 'month' | 'self'; stores: PostFace[]; grid: FeedPost[]; more: boolean; mine?: boolean; blocked?: boolean
+  // what they have up in the second-hand channel
+  selling?: number
 }
 export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean }
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }

@@ -61,6 +61,13 @@ export const router = createRouter({
     { path: '/me/jobs', component: () => import('./views/jobs/MyJobs.vue') },
     { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
     { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
+    // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6)
+    { path: '/market', component: () => import('./views/market/MarketHome.vue') },
+    { path: '/market/new', component: () => import('./views/market/ListingForm.vue') },
+    { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
+    { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },
+    { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
+    { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },

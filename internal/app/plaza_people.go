@@ -33,6 +33,8 @@ type PersonPage struct {
 	City   string `json:"city,omitempty"`
 	Posts  int    `json:"posts"`
 	Likes  int    `json:"likes"`
+	// Selling: what they have up in the market (docs/SECONDHAND_JOBS_DESIGN.md §13)
+	Selling int `json:"selling"`
 	// Hidden: "TA 没有公开主页" (only their name and picture)
 	Hidden bool `json:"hidden"`
 	// Visibility is the owner's choice, told to the owner and as "最近 30 天" to others
@@ -94,6 +96,9 @@ func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, off
 	}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+status+window, id).
 		Scan(&out.Posts, &out.Likes); err != nil {
+		return nil, err
+	}
+	if out.Selling, err = sellingCount(ctx, a.DB, id); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.customer_id=$1 AND `+status+window+`
@@ -402,6 +407,14 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM customer_avatars WHERE customer_id=$1`,
 			`DELETE FROM customer_favorites WHERE customer_id=$1`,
 			`DELETE FROM customer_sessions WHERE customer_id=$1`,
+			// the market and the jobs: listings, conversations, the card, the applications (docs/SECONDHAND_JOBS_DESIGN.md §10)
+			`UPDATE market_listings l SET wants = greatest(l.wants - 1, 0) FROM market_wants w WHERE w.listing_id = l.id AND w.customer_id = $1`,
+			`DELETE FROM market_wants WHERE customer_id=$1`,
+			`DELETE FROM market_views WHERE customer_id=$1`,
+			`DELETE FROM deal_threads WHERE customer_id=$1 OR seller_id=$1`,
+			`DELETE FROM market_listings WHERE customer_id=$1`,
+			`DELETE FROM hire_applications WHERE customer_id=$1`,
+			`DELETE FROM seeker_cards WHERE customer_id=$1`,
 		} {
 			if _, err := tx.Exec(ctx, q, customerID); err != nil {
 				return err
