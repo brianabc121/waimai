@@ -4,7 +4,8 @@
 // a phone number, the platform's warnings. A link is never sent; a contact
 // goes with a warning to the other side. Each message of the other side can
 // be reported.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { intlTag, locale, t } from '../../i18n'
 import { DEAL_REPORT_REASONS, blockDeal, jobError, readDeal, reportDeal, riskText, sendDeal, timeText, type DealSide, type DealView, type Interview } from '../../jobs'
 import { googleMapsLink } from '../../maps'
@@ -13,6 +14,7 @@ import JobReport from './JobReport.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
+import ConvFindBar from '../im/ConvFindBar.vue'
 import { dayLabel, layout } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
 import { draftOf, setDraft, touched } from '../../im/local'
@@ -84,10 +86,24 @@ watch(() => props.deal.messages.length, (n, was) => {
   scroll.arrived(!fresh.some(m => !m.mine && m.sender !== 'system'), fresh.filter(m => !m.mine).length)
   markRead()
 })
+// searching this conversation (§6.17): the customer's, from the header or
+// from a message found in the inbox (?find=)
+const route = useRoute()
+const searching = ref(route.query.search === '1')
+const findIn = computed(() => {
+  const m = /^(deal|job):(\d+)$/.exec(props.typingKey ?? '')
+  return m && props.side === 'customer' ? { kind: m[1], id: Number(m[2]) } : null
+})
+function locate(id: string) {
+  if (!scroll.reveal(`[data-mid='${id}']`, true)) say(t('ix.find_gone'))
+}
+watch(() => route.query.find, f => { if (typeof f === 'string' && f) void nextTick(() => locate(f)) })
 onMounted(() => {
   const n = props.unread ?? 0, theirs = props.deal.messages.filter(m => !m.mine && m.sender !== 'system')
   newId.value = n > 0 ? theirs[Math.max(0, theirs.length - n)]?.id ?? 0 : 0
-  scroll.openAt(newId.value ? '[data-new]' : undefined)
+  const f = route.query.find
+  if (typeof f === 'string' && f) void nextTick(() => locate(f))
+  else scroll.openAt(newId.value ? '[data-new]' : undefined)
   markRead()
   if (props.draftKey && !body.value) body.value = draftOf(props.draftKey)
 })
@@ -104,8 +120,13 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
       <span v-else-if="theyType" class="ix-typing" data-testid="deal-typing">{{ typingText(theyType, side === 'store') }}</span>
       <span v-else-if="deal.closes_at" class="muted">{{ t('dl.closes', { day: dayOf(deal.closes_at) }) }}</span>
       <span v-else></span>
-      <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
+      <span class="dtools">
+        <button v-if="findIn" type="button" class="btn link small" data-testid="chat-find" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" @click="searching = !searching">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg></button>
+        <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
+      </span>
     </div>
+    <ConvFindBar v-if="searching && findIn" :kind="findIn.kind" :id="findIn.id" @go="locate" @close="searching = false" />
     <div class="ix-wrap dwrap">
     <div ref="list" class="msgs" role="log" data-testid="deal-messages">
       <template v-for="(m, i) in deal.messages" :key="m.id">
@@ -205,6 +226,7 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
 <style scoped>
 .deal { display: grid; gap: 8px; min-width: 0; }
 .dhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dtools { display: inline-flex; align-items: center; gap: 4px; }
 .msgs { display: grid; gap: 8px; align-content: start; max-height: 60vh; min-height: 160px; overflow-y: auto; padding: 8px 2px; }
 .day { text-align: center; color: var(--muted); font-size: 11px; }
 .ev { justify-self: center; max-width: 86%; text-align: center; font-size: 12px; color: #6b5a48; background: #f2ebe0; border-radius: 10px; padding: 4px 10px; }

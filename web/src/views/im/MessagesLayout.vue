@@ -3,21 +3,28 @@
 // 10): the inbox on the left and the conversation on the right, like WhatsApp
 // on the web. The address follows the conversation (/chat/<store>,
 // /groups/12 …), so reloading, sharing and the browser's back all work. A
-// phone sees one page at a time, as before.
+// phone sees one page at a time, as before. On 1280 or wider the open
+// conversation's information is a third column, which can be put away (§6.16).
 import { computed, onBeforeUnmount, provide, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
-import { IN_PANE } from '../../im/pane'
+import { IN_PANE, aboutFits, aboutShown, openConv, setAboutShown } from '../../im/pane'
 import CustomerNav from '../me/CustomerNav.vue'
 import InboxView from './InboxView.vue'
+import ConvAbout from './ConvAbout.vue'
 
 const route = useRoute()
 const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 768px)') : null
 const wide = ref(!!mq?.matches)
-const onWidth = () => { wide.value = !!mq?.matches }
+const mq3 = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1280px)') : null
+const onWidth = () => { wide.value = !!mq?.matches; aboutFits.value = !!mq3?.matches }
+onWidth()
 mq?.addEventListener('change', onWidth)
-onBeforeUnmount(() => mq?.removeEventListener('change', onWidth))
+mq3?.addEventListener('change', onWidth)
+onBeforeUnmount(() => { mq?.removeEventListener('change', onWidth); mq3?.removeEventListener('change', onWidth); aboutFits.value = false })
 provide(IN_PANE, wide)
+// the information column: a conversation is open and there is room
+const third = computed(() => aboutFits.value && aboutShown.value && !!openConv.value)
 
 // the inbox's own address: nothing is open on the right yet
 const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox === true)
@@ -27,7 +34,7 @@ const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox 
   <router-view v-if="!wide" />
   <div v-else class="mlx warm" data-testid="messages-two" :data-open="home ? null : route.path">
     <CustomerNav active="messages" />
-    <div class="mlx-body">
+    <div class="mlx-body" :class="{ three: third }">
       <aside class="mlx-list"><InboxView /></aside>
       <section class="mlx-chat" data-testid="messages-pane">
         <div v-if="home" class="mlx-pick" data-testid="messages-pick">
@@ -40,6 +47,9 @@ const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox 
         </div>
         <router-view v-else :key="route.path" />
       </section>
+      <aside v-if="third && openConv" class="mlx-about" data-testid="messages-about">
+        <ConvAbout :kind="openConv.kind" :id="openConv.id" side @close="setAboutShown(false)" />
+      </aside>
     </div>
   </div>
 </template>
@@ -50,6 +60,8 @@ const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox 
 .mlx-body { flex: 1; min-height: 0; width: 100%; max-width: 1480px; margin: 0 auto; display: grid; grid-template-columns: 340px minmax(0, 1fr);
   background: var(--paper); border-inline: 1px solid var(--line); }
 @media (min-width: 1024px) { .mlx-body { grid-template-columns: 380px minmax(0, 1fr); } }
+.mlx-body.three { grid-template-columns: 360px minmax(0, 1fr) 320px; max-width: 1640px; }
+.mlx-about { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-inline-start: 1px solid var(--line); background: var(--bg); }
 .mlx-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-inline-end: 1px solid var(--line); background: var(--paper); }
 .mlx-chat { min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative; background: var(--bg); }
 /* the pages were made to fill a phone's screen: here they fill the half */

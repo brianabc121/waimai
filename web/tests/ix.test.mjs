@@ -4,7 +4,7 @@
 // together, where "N new messages" goes and the links in a text.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutBy, unreadFrom, piecesBy, RUN_GAP, PHOTO_MAX } from '../src/im/runs.ts'
+import { layoutBy, unreadFrom, piecesBy, snippetBy, RUN_GAP, PHOTO_MAX } from '../src/im/runs.ts'
 
 const MIN = 60000
 const at0 = new Date(2026, 10, 30, 12, 0).getTime()
@@ -70,4 +70,16 @@ test('links are cut out of the words, without the punctuation after them', () =>
 test('a link with a name and password in it stays words; other schemes are words', () => {
   const p = piecesBy('登录 https://user:pass@bank.example/ 或 javascript:alert(1)', () => false)
   assert.deepEqual(p, [{ text: '登录 https://user:pass@bank.example/ 或 javascript:alert(1)' }])
+})
+
+test('a search result shows the words around the match, the match marked', () => {
+  assert.deepEqual(snippetBy('老板，剁椒鱼头可以少辣吗？', '鱼头'), { pre: '老板，剁椒', hit: '鱼头', post: '可以少辣吗？' })
+  // far from the start: cut before, and after when long
+  const long = '这是一段很长很长的话，说了很多很多别的事情，然后才说到 Fish Head 的事情，后面还有很多很多很多很多很多很多很多很多的字'
+  const s = snippetBy(long, 'fish head', 6)
+  assert.equal(s.hit, 'Fish Head') // as written, whatever the case asked
+  assert.equal(s.pre, '…然后才说到 ')
+  assert.ok(s.post.endsWith('…') && [...s.post].length === 13)
+  // no match (a picture, a card): the start of the text
+  assert.deepEqual(snippetBy('  好的\n谢谢  ', '鱼头'), { pre: '好的 谢谢', hit: '', post: '' })
 })

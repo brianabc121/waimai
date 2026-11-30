@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // The customer's chat with platform support.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { touched } from '../../im/local'
-import { inPane } from '../../im/pane'
+import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { customerTyping, typingOf, typingText } from '../../im/typing'
 import { useLive } from '../../live'
+import ConvFindBar from '../im/ConvFindBar.vue'
 import { customerSupport, customerSupportRead, type SupportChat } from '../../chat'
 import { setupChatPush } from '../../webpush'
 import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
@@ -52,6 +53,12 @@ const pane2 = inPane()
 useLive(() => pane2.value ? null : '/customer/events', () => {})
 const theyType = typingOf(() => 'support:0')
 const ping = customerTyping('support', 0)
+// searching this conversation (§6.17)
+const searching = ref(route.query.search === '1'), note = ref('')
+const found = typeof route.query.find === 'string' ? route.query.find : ''
+async function goFound(id: string) { if (!(await pane.value?.highlight(id))) note.value = t('ix.find_gone') }
+// another message of the same conversation found, while it is open beside the list
+watch(() => route.query.find, f => { if (typeof f === 'string' && f && pane.value) void goFound(f) })
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 </script>
 
@@ -60,16 +67,20 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <span class="ch-who">
+      <a class="ch-who" :href="aboutPath('support', 0)" data-testid="chat-who" @click.prevent="showAbout(router, 'support', 0)">
         <span class="ch-ava support" aria-hidden="true">{{ t('sp.ava') }}</span>
         <span class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small><small v-else-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></span>
-      </span>
-      <span class="right row"><a v-if="phone" class="ch-call" :href="`tel:${phone}`" :aria-label="t('sp.call')" :title="t('sp.call')" data-testid="support-call">
+      </a>
+      <span class="right row"><button v-if="info?.thread_id" class="ch-call" :aria-label="t('ix.find_in')" :title="t('ix.find_in')" data-testid="chat-find" @click="searching = !searching">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg></button>
+        <a v-if="phone" class="ch-call" :href="`tel:${phone}`" :aria-label="t('sp.call')" :title="t('sp.call')" data-testid="support-call">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a></span>
     </header>
+    <ConvFindBar v-if="searching && info?.thread_id" kind="support" :id="0" @go="goFound" @close="searching = false" />
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
+    <div v-if="note" class="banner info" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <AssistBar v-if="info" :state="info.assist" support :blocked="!info.enabled" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
       upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>

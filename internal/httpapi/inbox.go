@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -15,6 +16,60 @@ func (s *Server) inboxRoutes(api *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/customer/inbox", s.customerInbox)
 	api.PUT("/customer/inbox/:kind/:id", w, s.customerInboxPref)
+	// searching all of them, or one (internal/app/conv_find.go)
+	api.GET("/customer/inbox/search", s.limit(s.publicWrites), s.inboxSearch)
+	api.GET("/customer/inbox/:kind/:id/find", s.limit(s.publicWrites), s.convFind)
+	api.GET("/customer/inbox/:kind/:id/media", s.convMedia)
+}
+
+func (s *Server) inboxSearch(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	hits, err := s.App.FindInConvs(c, cu.ID, app.ConvFind{Q: c.Query("q"), Type: c.Query("type"), Limit: 60})
+	reply(c, gin.H{"hits": hits}, err)
+}
+
+// convFind: ?q= in one conversation, or ?type= (photo, link, card) page by
+// page from ?before= for its "媒体、链接和卡片"
+func (s *Server) convFind(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		fail(c, app.ErrValidation("bad id"))
+		return
+	}
+	f := app.ConvFind{Q: c.Query("q"), Type: c.Query("type"), Kind: c.Param("kind"), ID: id, Limit: 300}
+	if f.Q == "" {
+		f.Limit = 60 // a page of the media
+	}
+	if b := c.Query("before"); b != "" {
+		if f.Before, err = time.Parse(time.RFC3339Nano, b); err != nil {
+			fail(c, app.ErrValidation("bad time"))
+			return
+		}
+	}
+	hits, err := s.App.FindInConvs(c, cu.ID, f)
+	reply(c, gin.H{"hits": hits}, err)
+}
+
+// convMedia: what the conversation's information page counts and shows
+func (s *Server) convMedia(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		fail(c, app.ErrValidation("bad id"))
+		return
+	}
+	n, latest, err := s.App.CountInConv(c, cu.ID, c.Param("kind"), id)
+	reply(c, gin.H{"count": n, "latest": latest}, err)
 }
 
 // customerInbox: ?site=<slug> on a store's own page keeps to that store;

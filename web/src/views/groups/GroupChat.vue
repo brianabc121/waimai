@@ -34,7 +34,8 @@ import '../chat/chatpane.css'
 import '../im/im.css'
 import { layout, PHOTO_MAX } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
-import { draftOf, setDraft, touched } from '../../im/local'
+import '../../im/find' // its words: a message found too far back
+import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/local'
 import JumpDown from '../im/JumpDown.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
@@ -135,15 +136,27 @@ async function load(hint = false) {
     const fresh = list.value.filter(m => m.seq > v.me.read_seq && !m.mine && m.kind !== 'deleted')
     newSeq.value = fresh[0]?.seq ?? 0; newCount.value = fresh.length
     ats.value = fresh.filter(m => m.at_me).map(m => m.seq)
-    scroll.openAt(newSeq.value ? '[data-new]' : undefined)
+    const f = Number(route.query.find)
+    if (f > 0) void findSeq(f)
+    else scroll.openAt(newSeq.value ? '[data-new]' : undefined)
     if (!draft.value) draft.value = draftOf(`group:${gid.value}`)
   } else add(v.messages)
   takeAway(v.gone)
   if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
   ready.value = true
   document.title = v.group.name
+  void keep(cacheKey(), JSON.parse(JSON.stringify({ view: { ...v, messages: [] }, list: list.value.slice(-CACHE_MSGS) })))
   markNotice()
   markRead()
+}
+// the group as this device kept it shows at once, until the server's comes (§8)
+const cacheKey = () => 'gchat:' + gid.value
+async function fromCache() {
+  const kept = await cached<{ view: GroupView; list: GroupMsg[] }>(cacheKey())
+  if (!kept?.view || view.value) return
+  view.value = kept.view; list.value = kept.list
+  seedStickers(side, kept.list.flatMap(m => m.sticker ? [m.sticker] : []))
+  scroll.openAt()
 }
 const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load(true) })
 
@@ -151,6 +164,7 @@ onMounted(async () => {
   if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
   signedIn.value = true
   live.reconnect()
+  await fromCache()
   await load().catch(e => { error.value = groupError(e) })
 })
 onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
@@ -170,6 +184,15 @@ function older(): Promise<void> {
     } catch (e) { notice.value = groupError(e) }
   })().finally(() => { readingOlder = null })
 }
+
+// a message found in the inbox (?find=<seq>, docs/IM_UX_DESIGN.md §6.17):
+// read back a few pages until it is there, then show it lit
+async function findSeq(seq: number) {
+  for (let i = 0; i < 10 && more.value && list.value.length && seq < list.value[0].seq && !list.value.some(m => m.seq === seq); i++) await older()
+  await nextTick()
+  if (!scroll.reveal(`[data-seq="${seq}"]`, true)) { scroll.toBottom(); notice.value = t('ix.find_gone') }
+}
+watch(() => route.query.find, f => { if (ready.value && Number(f) > 0) void findSeq(Number(f)) })
 
 // ---- the notice: shown in full when tapped, lit once when new (§8.2) ----
 const noticeOpen = ref(false), noticeNew = ref(false)
@@ -407,7 +430,7 @@ const gift = computed(() => view.value?.gift)
 const giftLine = computed(() => gift.value ? couponTitle(gift.value, gift.value.currency) : '')
 
 // ---- the group's info (§8.6) ----
-const info = ref(false), busy = ref(false)
+const info = ref(route.query.info === '1'), busy = ref(false)
 async function setNotify(on: boolean) {
   if (!view.value) return
   busy.value = true

@@ -161,3 +161,68 @@
 .ix-typing::after { content: ''; display: inline-block; width: 1em; text-align: start; animation: ix-dots 1.2s steps(4, end) infinite; }
 @keyframes ix-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 @media (prefers-reduced-motion: reduce) { .ix-typing::after { animation: none; } }
+
+/* searching one conversation (§6.17): a box under the title, "1 / 3" and arrows */
+.ix-find { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #fffaf2; border-bottom: 1px solid var(--line, #eee); }
+.ix-find input { flex: 1; min-width: 0; border: 1px solid #e3d5c3; border-radius: 10px; padding: 7px 12px; font-size: 14px; background: #fff; outline: none; }
+.ix-find input:focus { border-color: var(--red, #a02c20); }
+.ix-find .n { min-width: 42px; text-align: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ix-find button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--red, #a02c20); cursor: pointer; padding: 0; }
+.ix-find button:disabled { color: #cdbfae; cursor: default; }
+.ix-find .x { font-size: 22px; color: var(--muted); }
+/* a message found flashes a moment (scroll.ts reveal) */
+.ix-flash .cp-bub, .ix-flash .bub, .ix-flash .gm-bub { animation: ix-lit 2.4s ease-out 1; }
+@keyframes ix-lit { 0%, 35% { box-shadow: 0 0 0 3px #f4b740; } 100% { box-shadow: 0 0 0 3px transparent; } }
+mark.ix-hit { background: #ffe39a; color: inherit; border-radius: 3px; padding: 0 1px; }
+
+/* ---- a conversation's information (§6.16, mockup 06) ---- */
+.ix-about { display: grid; gap: 10px; align-content: start; position: relative; }
+.ix-about .ab-head { background: var(--paper); border-radius: 12px; padding: 22px 14px 16px; display: grid; justify-items: center; gap: 4px; text-align: center; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+.ab-ava { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; object-fit: cover; background: var(--gold); color: var(--red); font-size: 34px; font-weight: 600; margin-bottom: 6px; }
+.ab-ava.k-support { background: var(--red); color: var(--gold); }
+.ab-ava.k-rider { background: #1f5b45; color: #fff; }
+.ab-ava.k-deal, .ab-ava.k-job { background: #c9b49a; color: #fff; }
+.ab-head h2 { margin: 0; font-size: 18px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.ab-head p { margin: 0; font-size: 13px; }
+.ab-acts { display: flex; justify-content: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.ab-act { min-width: 86px; padding: 10px 8px 8px; border: 1px solid #ead9c2; border-radius: 12px; background: #fff; color: var(--red); display: grid; justify-items: center; gap: 4px; font-size: 12px; cursor: pointer; text-decoration: none; }
+.ab-act:hover { border-color: var(--red); }
+.ab-sec { background: var(--paper); border-radius: 12px; overflow: hidden; display: block; color: inherit; text-decoration: none; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+.ab-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: start; text-decoration: none; }
+.ab-sec > .ab-row + .ab-row { border-top: 1px solid #f0e4d2; }
+button.ab-row, a.ab-row { cursor: pointer; }
+.ab-row.bad { color: var(--red); }
+.ab-title { min-height: 40px; font-size: 13px; color: var(--muted); }
+.ab-order b { font-weight: 600; }
+.ab-media .ab-row { min-height: 40px; font-size: 13px; color: var(--muted); }
+.ab-thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 0 14px 14px; }
+.ix-about.side .ab-thumbs { grid-template-columns: repeat(4, 1fr); }
+.ab-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #efe3d2; }
+/* a switch drawn from a checkbox */
+.ab-switch input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: #ddd0bd; position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
+.ab-switch input::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: inset-inline-start .15s; }
+.ab-switch input:checked { background: var(--red); }
+.ab-switch input:checked::after { inset-inline-start: 21px; }
+.ab-foot { text-align: center; margin: 0; }
+.ab-gone { text-align: center; padding: 24px 0; }
+.ab-x { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 1; border: 0; background: none; font-size: 24px; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }
+/* the third column beside the conversation (mockup 10) */
+.ix-about.side { padding: 0; gap: 0; background: var(--paper); min-height: 100%; }
+.ix-about.side .ab-head, .ix-about.side .ab-sec { border-radius: 0; box-shadow: none; border-bottom: 8px solid var(--bg); }
+.ix-about.side .ab-act { min-width: 72px; }
+
+/* ---- pictures, links and cards (§6.16, mockup 06 right) ---- */
+.ix-media { display: grid; gap: 6px; align-content: start; }
+.im-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--paper); border-radius: 12px; overflow: hidden; position: sticky; top: 52px; z-index: 2; }
+.im-tabs button { border: 0; background: none; padding: 12px 4px; font: inherit; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; }
+.im-tabs button.on { color: var(--red); border-bottom-color: var(--red); font-weight: 600; }
+.im-month { margin: 8px 4px 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.im-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+@media (min-width: 768px) { .im-grid { grid-template-columns: repeat(5, 1fr); } }
+.im-pic { position: relative; padding: 0; border: 0; background: #efe3d2; aspect-ratio: 1; cursor: pointer; overflow: hidden; }
+.im-pic img, .im-pic video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.im-pic i { position: absolute; inset-inline-start: 6px; bottom: 4px; color: #fff; font-style: normal; font-size: 13px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.im-list { display: grid; gap: 8px; }
+.im-link, .im-card { background: var(--paper); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; justify-items: start; word-break: break-word; }
+.im-none { text-align: center; padding: 20px 0; }
+.im-more { justify-self: center; }

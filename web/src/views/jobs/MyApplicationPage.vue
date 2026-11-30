@@ -9,6 +9,8 @@ import { useLive } from '../../live'
 import { brandName, customerDeal, jobError, myApplication, payText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
 import MePage from '../me/MePage.vue'
 import DealChat from './DealChat.vue'
+import { aboutPath, showAbout } from '../../im/pane'
+import { cached, keep } from '../../im/local'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -18,10 +20,15 @@ const id = Number(props.id)
 const at = customerDeal(id)
 
 async function load() {
-  try { app.value = await myApplication(id) } catch (e) { error.value = jobError(e) }
+  try { app.value = await myApplication(id); void keep('japp:' + id, JSON.parse(JSON.stringify(app.value))) } catch (e) { error.value = jobError(e) }
 }
 const ready = ref(false)
-onMounted(async () => { await load(); ready.value = true })
+// as this device kept it, at once; then the server's (docs/IM_UX_DESIGN.md §8)
+onMounted(async () => {
+  const kept = await cached<MyApplicationView>('japp:' + id)
+  if (kept && !app.value) app.value = kept
+  await load(); ready.value = true
+})
 useLive(() => ready.value ? '/customer/events' : null, load)
 
 const STEPS = ['new', 'seen', 'talking', 'interview', 'hired']
@@ -43,6 +50,8 @@ const answer = (reply: 'ok' | 'change', note: string) => act(() => replyIntervie
 
 <template>
   <MePage :title="t('jb.my_apps')" back="/me/jobs">
+    <template #right><a class="btn link small ab-open" :href="aboutPath('job', Number(id))" :aria-label="t('ix.ab_title')" :title="t('ix.ab_title')" data-testid="chat-who" @click.prevent="showAbout(router, 'job', Number(id))">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg></a></template>
     <div v-if="error" class="banner bad" data-testid="app-error">{{ error }}</div>
     <div v-if="!app" class="muted">{{ t('loading') }}</div>
     <template v-else>

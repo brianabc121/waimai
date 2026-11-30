@@ -31,7 +31,8 @@ func hearTyping(t *testing.T) func(time.Duration) *app.Event {
 				return
 			}
 			var ev app.Event
-			if json.Unmarshal([]byte(n.Payload), &ev) == nil && ev.Typing != nil {
+			// only what this test makes: another package's test may write too
+			if json.Unmarshal([]byte(n.Payload), &ev) == nil && ev.Typing != nil && ev.Typing.Kind != app.InboxStore && ev.Typing.Kind != app.InboxSupport {
 				ch <- ev
 			}
 		}
@@ -72,7 +73,7 @@ func TestTypingRiderAndDeal(t *testing.T) {
 	wantCode(t, a.RiderChatTyping(ctx, app.RiderChatViewer{CustomerID: cid + 999}, o.ID), "NOT_FOUND")
 	// the store's page only reads
 	noErr(t, a.RiderChatTyping(ctx, app.RiderChatViewer{BranchID: s.branchID}, o.ID))
-	if ev := heard(500 * time.Millisecond); ev != nil {
+	if ev := heard(500 * time.Millisecond); ev != nil && ev.Typing.Kind == app.InboxRider && ev.Typing.ID == o.ID {
 		t.Fatalf("from the store's page: %+v", ev)
 	}
 	// the customer's inbox names the conversation by the order; said again at once, nothing new goes

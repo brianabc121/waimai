@@ -10,7 +10,7 @@ import { connect, listen } from '../../chat'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { loginRoute } from '../../customer'
-import { ownSite } from '../../site'
+import { ownSite, ownSlug } from '../../site'
 import CustomerFrame from '../me/CustomerFrame.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import CardMessage from '../chat/CardMessage.vue'
@@ -19,9 +19,12 @@ import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { siteUnread } from '../../inboxBadge'
-import { draftOf, onTouched } from '../../im/local'
+import { CACHE_CONVS, cached, draftOf, keep, onTouched } from '../../im/local'
 import { typingIn, typingText } from '../../im/typing'
-import { inPane } from '../../im/pane'
+import { inPane, openConv } from '../../im/pane'
+import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '../../im/find'
+import '../../im/msgs' // its words: 我, [草稿]
+import './im.css'
 import {
   INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
@@ -42,9 +45,17 @@ async function load() {
     if (mine === seq) show(r)
   } catch (e) { if (mine === seq) error.value = describe(e) }
 }
+// The list kept on this device shows at once, before the server answers
+// (§8): only the rows, not the numbers, which wait for the fresh list.
+const cacheKey = () => 'inbox' + (ownSite() ? ':' + ownSlug() : '')
+async function fromCache() {
+  const c = await cached<Inbox>(cacheKey())
+  if (c && !box.value) box.value = c
+}
 // show puts a fresh list on the page, and its numbers where the rest of the app shows them
 function show(r: Inbox) {
   box.value = r; error.value = ''
+  void keep(cacheKey(), { ...r, rows: r.rows.slice(0, CACHE_CONVS + 1) })
   if (ownSite()) siteUnread.value = r.unread
   else if (me.profile) {
     me.profile.inbox_unread = r.unread
@@ -59,6 +70,7 @@ onMounted(async () => {
   if (!p) { await router.replace(loginRoute(route.fullPath)); return }
   ready.value = true
   live.reconnect()
+  await fromCache()
   await load()
   void loadClip()
   // a store's message moves its row to the top while the list is open
@@ -78,6 +90,12 @@ const untouch = onTouched(() => { if (pane.value) soon() })
 onBeforeUnmount(() => { untouch(); window.clearTimeout(soonTimer) })
 
 const all = computed(() => box.value?.rows ?? [])
+// the conversation open on the right: its information beside it (§6.16)
+watch([openPath, all], ([p, rows]) => {
+  const r = p ? rows.find(x => rowLink(x) === p) : undefined
+  openConv.value = r && r.kind !== 'notices' ? { kind: r.kind, id: r.id } : null
+}, { immediate: true })
+onBeforeUnmount(() => { openConv.value = null })
 const needle = computed(() => q.value.trim().toLowerCase())
 const hay = (r: InboxRow) => [rowName(r), rowLast(r), rowTag(r)?.text ?? ''].join(' ').toLowerCase()
 // searching looks in the archive too
@@ -90,6 +108,38 @@ const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
 const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0))
 const chipNum = (f: InboxFilter) => f === 'unread' || (f === 'order' && filter.value === 'order') ? count(f) : 0
 watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
+
+// ---- searching the messages (§6.17, mockup 07) ----
+// The words find the conversations by name here, and the messages on the
+// server; a kind (photos, links, cards, voice) lists those of every
+// conversation. A message found opens its conversation there.
+const ftype = ref<FindType>('')
+const hits = ref<ConvHit[] | null>(null), finding = ref(false)
+const byKey = computed(() => new Map(all.value.map(r => [convKey(r), r])))
+// only messages of conversations on the list: one deleted or left is not shown
+const hitRows = computed(() => (hits.value ?? []).map(h => ({ h, r: byKey.value.get(convKey(h as unknown as InboxRow)) })).filter((x): x is { h: ConvHit; r: InboxRow } => !!x.r))
+let findTimer = 0, findSeq = 0
+watch([needle, ftype], ([w, ty]) => {
+  window.clearTimeout(findTimer)
+  if (!w && !ty) { hits.value = null; finding.value = false; return }
+  finding.value = true
+  findTimer = window.setTimeout(async () => {
+    const mine = ++findSeq
+    try { const r = await searchInbox(w, ty); if (mine === findSeq) hits.value = r.hits }
+    catch { if (mine === findSeq) hits.value = [] }
+    if (mine === findSeq) finding.value = false
+  }, 300)
+})
+onBeforeUnmount(() => window.clearTimeout(findTimer))
+const hitLink = (x: { h: ConvHit; r: InboxRow }) => `${rowLink(x.r)}?find=${encodeURIComponent(x.h.msg)}`
+function openHit(e: MouseEvent, x: { h: ConvHit; r: InboxRow }) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+  e.preventDefault()
+  void router.push(hitLink(x))
+}
+const hitWhat = (h: ConvHit) => h.what === 'image' ? t('ix.find_photo') : h.what === 'video' ? t('ix.find_video') : h.what === 'voice' ? t('ix.find_voice')
+  : h.what === 'cards' ? t('ix.find_card') : ''
+const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 
 const keyOf = (r: InboxRow) => `${r.kind}-${r.id}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
@@ -221,7 +271,11 @@ function back() { void router.replace('/messages') }
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
         <input v-model="q" type="search" maxlength="40" :placeholder="t('ix.search')" data-testid="inbox-search" />
       </label>
-      <div class="ib-chips" role="tablist">
+      <div v-if="needle || ftype" class="ib-chips" data-testid="find-types">
+        <button v-for="f in FIND_TYPES" :key="f" type="button" class="ib-chip" :class="{ on: ftype === f }" :aria-pressed="ftype === f" :data-type="f" data-testid="find-type" @click="ftype = ftype === f ? '' : f">
+          {{ t('ix.find_t_' + f) }}</button>
+      </div>
+      <div v-else class="ib-chips" role="tablist">
         <button v-for="f in chips" :key="f" type="button" role="tab" class="ib-chip" :class="{ on: filter === f }" :aria-selected="filter === f" :data-filter="f" data-testid="inbox-filter" @click="filter = f">
           {{ t('ix.f_' + f) }}<i v-if="chipNum(f)">{{ num(chipNum(f)) }}</i></button>
       </div>
@@ -237,7 +291,7 @@ function back() { void router.replace('/messages') }
       </router-link>
       <p v-if="archived && !needle" class="ib-note">{{ t('ix.archived_note') }}</p>
 
-      <div v-if="clip.now && !archived" class="ib-clip" data-testid="clip-bar">
+      <div v-if="clip.now && !archived && !needle && !ftype" class="ib-clip" data-testid="clip-bar">
         <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="ib-x" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
         <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
         <span class="small muted">{{ t(targets.length && chatOn ? 'cc.pick_chat' : 'cc.no_chat') }}</span>
@@ -247,7 +301,8 @@ function back() { void router.replace('/messages') }
         </div>
       </div>
 
-      <div v-for="r in shown" :key="keyOf(r)" class="ib-sw" :class="{ live: drag?.key === keyOf(r) }">
+      <p v-if="needle && !ftype && shown.length" class="ib-sec" data-testid="find-chats">{{ t('ix.find_chats') }}</p>
+      <div v-for="r in (ftype ? [] : shown)" :key="keyOf(r)" class="ib-sw" :class="{ live: drag?.key === keyOf(r) }">
         <div class="ib-acts left" :style="{ width: RIGHT_W + 'px' }">
           <button type="button" class="act-read" data-testid="swipe-read" @click="toggleRead(r)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z" /><path v-if="isUnread(r)" d="m8.5 11.5 2.3 2.3 4.7-4.6" /><circle v-else cx="12" cy="11.5" r="2" fill="currentColor" /></svg>
@@ -305,7 +360,27 @@ function back() { void router.replace('/messages') }
         </a>
       </div>
 
-      <div v-if="box && !shown.length && !(archivedCount && !archived && !needle && filter === 'all')" class="ib-empty" data-testid="chats-empty">
+      <template v-if="hits && (needle || ftype)">
+        <p v-if="hitRows.length" class="ib-sec" data-testid="find-msgs">{{ t('ix.find_msgs', { n: hitRows.length }) }}</p>
+        <a v-for="x in hitRows" :key="x.h.kind + x.h.id + ':' + x.h.msg" :href="hitLink(x)" class="ib-row ib-hit" :class="'k-' + x.r.kind" data-testid="inbox-hit"
+          :data-kind="x.h.kind" :data-id="x.h.id" :data-msg="x.h.msg" @click="openHit($event, x)">
+          <span class="ava" :class="'a-' + x.r.kind" :style="x.r.kind === 'store' && x.r.face?.color && !x.r.face.logo ? { background: x.r.face.color } : undefined">
+            <img v-if="x.r.kind === 'store' && x.r.face?.logo" :src="x.r.face.logo" alt="" />
+            <template v-else-if="x.r.kind === 'support'">{{ t('sp.ava') }}</template>
+            <template v-else>{{ initial(rowName(x.r)) }}</template>
+          </span>
+          <span class="mid">
+            <span class="nm"><b>{{ rowName(x.r) }}</b><OfficialBadge v-if="x.r.official" /></span>
+            <span class="last"><img v-if="x.h.url && x.h.what === 'image'" class="th" :src="x.h.url" alt="" loading="lazy" />
+              <template v-if="x.h.text && needle"><span v-if="x.h.mine">{{ t('ix.me') }}: </span>{{ snip(x.h).pre }}<mark class="ix-hit">{{ snip(x.h).hit }}</mark>{{ snip(x.h).post }}</template>
+              <template v-else-if="x.h.text">{{ snip(x.h).pre }}</template>
+              <template v-else>{{ hitWhat(x.h) }}</template></span>
+          </span>
+          <span class="side"><span class="tm">{{ when(x.h.at) }}</span></span>
+        </a>
+        <div v-if="!finding && !hitRows.length && (ftype || !shown.length)" class="ib-empty" data-testid="find-none">{{ t('ix.find_none') }}</div>
+      </template>
+      <div v-if="box && !shown.length && !(archivedCount && !archived && !needle && filter === 'all') && !(needle || ftype)" class="ib-empty" data-testid="chats-empty">
         {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : chatOn ? t('ix.none') : t('ch.off') }}</div>
       <p v-if="shown.length && !archived" class="ib-keep">{{ t('ch.keep') }}</p>
     </main>
@@ -345,6 +420,8 @@ function back() { void router.replace('/messages') }
 .ib-search:focus-within { border-color: var(--red); color: var(--ink); }
 .ib-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; font-size: 14px; color: var(--ink); outline: none; box-shadow: none; }
 .ib-search input::placeholder { color: #b3a393; }
+.ib-sec { margin: 0; padding: 10px 16px 6px; font-size: 12px; color: var(--muted); background: #f7f0e6; }
+.ib-hit .last .th { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; vertical-align: middle; margin-inline-end: 6px; }
 .ib-chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .ib-chips::-webkit-scrollbar { display: none; }
 .ib-chip { flex: none; border: 1px solid var(--line); border-radius: 16px; padding: 3px 12px; font-size: 13px; white-space: nowrap; background: #fff; color: #5b4638; cursor: pointer; }
