@@ -11,11 +11,13 @@ import { locale, pick, t } from '../../i18n'
 import { money } from '../../moneyFmt'
 import { blockPerson, canEdit, deleteCommentOnMine, deleteMyPost, hideBrand, itemName, personPath, plazaError, topicName } from '../../plaza'
 import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
+import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
 import { blocked, fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 
-const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean }>()
+// src: where the post is shown, for what it brings (§5.3)
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; src?: PostSrc }>()
 const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
@@ -54,7 +56,7 @@ const oneRatio = computed(() => {
   const m = pics.value[0]
   return m?.w && m?.h ? Math.max(m.w / m.h, 0.75) : 1
 })
-const view = (i: number) => { fx.view = { media: p.value.media, at: i } }
+const view = (i: number) => { postEvent(p.value.id, 'open', props.src ?? ''); fx.view = { media: p.value.media, at: i } }
 
 // cards: what they are now; a coupon is claimed right here
 const refs = computed(() => p.value.cards.map(v => ({ k: v.k, id: v.id, b: v.b })))
@@ -96,7 +98,8 @@ async function removeMine(c: PostComment) {
 
 const menu = ref(false)
 function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug, p.value.author.kind === 'customer' ? p.value.author.handle : '') }
-const enter = () => { if (p.value.author.slug) void router.push(storePath(p.value.author.slug)) }
+const entered = () => postEvent(p.value.id, 'enter', props.src ?? '')
+const enter = () => { if (p.value.author.slug) { entered(); void router.push(storePath(p.value.author.slug)) } }
 
 // who wrote it: a customer's page, or the store (§9.1)
 const authorTo = (f: PostFace) => f.kind === 'customer' ? (f.handle ? personPath(f.handle) : '') : f.slug ? storePath(f.slug) : ''
@@ -110,7 +113,7 @@ async function removeUnderMine(c: PostComment) {
 
 // the store a customer ordered from, and what they had ("同款", §7.4)
 const tag = computed(() => p.value.tag)
-const go = (v: CardView) => { const to = cardLink(v); if (to) void router.push(to) }
+const go = (v: CardView) => { const to = cardLink(v); if (to) { entered(); void router.push(to) } }
 
 // "…": copy the link, block the writer, hide the store, change or delete one's own (§7.4)
 const link = () => `${location.origin}/p/${p.value.id}`
@@ -144,7 +147,7 @@ async function remove() {
 </script>
 
 <template>
-  <article class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
+  <article v-post-seen="[p.id, src ?? '']" class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
     <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
       <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
     <div class="fp-main">
@@ -197,7 +200,7 @@ async function remove() {
       <div v-else-if="tag && tag.items.length" class="same-line">{{ t('pz.same_title') }}：{{ tag.items.map(itemName).join('、') }}</div>
 
       <CardMessage v-if="p.cards.length" class="fp-cards" :refs="refs" :views="views" viewer="customer" :mine="false" :busy="claiming"
-        @go="v => emit('card', v)" @claim="claim" />
+        @go="v => { entered(); emit('card', v) }" @claim="claim" />
 
       <div class="meta">
         <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>

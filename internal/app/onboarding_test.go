@@ -96,7 +96,7 @@ func TestOpeningGuide(t *testing.T) {
 		t.Fatalf("goods %+v", g)
 	}
 	// a delivery store's next things: staff, riders, platforms, an offer, languages, the kitchen
-	if want := []string{"staff", "rider", "platforms", "promo", "translate", "kitchen"}; !slices.Equal(keysOf(o.More), want) {
+	if want := []string{"staff", "rider", "platforms", "promo", "post", "translate", "kitchen"}; !slices.Equal(keysOf(o.More), want) {
 		t.Fatalf("more %v", keysOf(o.More))
 	}
 

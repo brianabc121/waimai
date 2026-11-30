@@ -74,6 +74,8 @@ extend({
   'og.w.platforms': ['在 Grab、foodpanda 等平台也开了店的，加上以后就能录这些平台的单。', 'On Grab, foodpanda or the like too? Add them to enter those orders here.'],
   'og.s.promo': ['第一个优惠活动', 'Your first offer'],
   'og.w.promo': ['满减、折扣，新店开张拉人气。', 'Spend-and-save or a discount brings the first customers in.'],
+  'og.s.post': ['发第一条动态', 'Your first post'],
+  'og.w.post': ['像朋友圈一样发新品、特价。新店开业 30 天内的动态会进附近广场的“新店”话题。', 'New items and offers, like a social feed. In the first 30 days your posts show under "New places" in the plaza nearby.'],
   'og.s.translate': ['商品多语言', 'Items in other languages'],
   'og.w.translate': ['商品自动翻译成 12 种语言，看一遍译文，不对的改一下。', 'Your items are translated into 12 languages. Look the translations over and correct any that are off.'],
   'og.s.kitchen': ['后厨工位和出餐', 'Kitchen stations'],

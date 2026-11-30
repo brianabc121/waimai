@@ -15,7 +15,8 @@ export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity |
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
 export interface PostPhoto { url: string; w: number; h: number }
 export interface TagOrderItem { id: number; name: string; name_en?: string }
-export interface TagOrder { order_id: number; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[] }
+// open: its city's plaza takes posts now, for "晒一晒" on the order (§15)
+export interface TagOrder { order_id: number; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[]; open?: boolean }
 export interface CustomerPostIn {
   body: string; photos: PostPhoto[]; topic: string; order_id: number; items: number[]
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
@@ -281,4 +282,7 @@ extend({
   'pz.e_close_balance': ['账号里还有余额，用完或退出后才能注销', 'Spend or take out your balance first'],
   'pz.e_close_orders': ['还有正在进行的订单，完成后再注销', 'Wait for the orders under way to finish'],
   'pz.e_photo_same': ['这张图片别人刚发过', 'Someone posted this picture just now'],
+  // "晒一晒" on a finished order (§15)
+  'pz.share_order': ['晒到附近广场，别人看了可以点“同款”', 'Show this order in the plaza nearby, where others can order the same'],
+  'pz.share_go': ['晒一晒', 'Show it'],
 })

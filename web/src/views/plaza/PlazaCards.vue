@@ -8,7 +8,7 @@ import { coverOf } from '../../plaza'
 import type { FeedPost } from '../../posts'
 import PlazaCard from './PlazaCard.vue'
 
-const props = defineProps<{ posts: FeedPost[] }>()
+const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person' }>()
 const el = ref<HTMLElement | null>(null)
 const width = ref(window.innerWidth)
 let ro: ResizeObserver | null = null
@@ -42,7 +42,7 @@ const cols = computed(() => {
 <template>
   <div ref="el" class="pcols" :style="{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }" data-testid="plaza-cards">
     <div v-for="(c, i) in cols" :key="i" class="pcol">
-      <PlazaCard v-for="p in c" :key="p.id" :post="p" />
+      <PlazaCard v-for="p in c" :key="p.id" :post="p" :src="src" />
     </div>
   </div>
 </template>

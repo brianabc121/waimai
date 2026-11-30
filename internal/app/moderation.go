@@ -1963,6 +1963,10 @@ var communityCleanup = []string{
 	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
+	// the raw marks behind the posts' numbers (post_stats.go)
+	`DELETE FROM post_seen WHERE day < current_date - 7`,
+	`DELETE FROM post_touches WHERE at < now() - interval '7 days'`,
+	`DELETE FROM post_writes WHERE day < current_date - 7`,
 	// a customer's picture no post uses, a week after it was uploaded
 	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))`,

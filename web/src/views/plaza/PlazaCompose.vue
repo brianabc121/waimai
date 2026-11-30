@@ -41,8 +41,13 @@ const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.t
 onMounted(async () => {
   const [cl, os] = await Promise.all([plazaCities().catch(() => null), editing.value ? Promise.resolve([]) : tagOrders().catch(() => [])])
   cities.value = cl?.countries.flatMap(c => c.cities) ?? []
-  // a store a customer ordered from more than once: the latest order
-  orders.value = os.filter((o, i) => os.findIndex(x => x.brand_id === o.brand_id) === i)
+  // a store a customer ordered from more than once: the latest order, or the
+  // one "晒一晒" on an order came from, with all it had (§15)
+  const want = Number(route.query.order) || 0
+  const list = want ? [...os.filter(o => o.order_id === want), ...os.filter(o => o.order_id !== want)] : os
+  orders.value = list.filter((o, i) => list.findIndex(x => x.brand_id === o.brand_id) === i)
+  const from = want ? orders.value.find(o => o.order_id === want) : undefined
+  if (from) { form.order = from.order_id; form.items = from.items.slice(0, TAG_ITEMS_MAX).map(it => it.id) }
   if (editing.value) {
     try {
       const p = await postDetail(Number(props.id))
