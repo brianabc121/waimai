@@ -124,7 +124,7 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		{`SELECT t.id, '', 'stored_campaign/' || c.id, t.label FROM stored_tiers t JOIN stored_campaigns c ON c.id = t.campaign_id
 			WHERE c.branch_id=$1 AND NOT t.removed AND (c.ends_at IS NULL OR c.ends_at > now()) ORDER BY c.id, t.sort, t.id`, []string{"stored_tier.label"}},
 		{`SELECT id, name_en, 'coupon_batch/' || id, name FROM coupon_batches WHERE branch_id=$1 AND status <> 'ended' ORDER BY id`, []string{"coupon_batch.name"}},
-		{`SELECT id, '', 'media/' || id, title FROM store_media WHERE branch_id=$1 ORDER BY id`, []string{"media.title"}},
+		{`SELECT id, '', 'media/' || id, title FROM store_media WHERE branch_id=$1 AND purpose='carousel' ORDER BY id`, []string{"media.title"}},
 		{`SELECT id, label_en, 'queue/' || branch_id, label FROM queue_groups WHERE branch_id=$1 AND active ORDER BY sort, id`, []string{"queue_group.label"}},
 	}
 	for _, s := range steps {

@@ -619,6 +619,7 @@ var imageRefs = [][2]string{
 	{"channel_templates", "draft"},
 	{"pay_channels", "icon_url"},
 	{"delivery_platforms", "logo_url"},
+	{"posts", "media"},
 }
 
 // usedImageTokens is a query of the token of every picture in use, once per

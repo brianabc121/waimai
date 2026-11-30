@@ -84,7 +84,9 @@ export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zo
   // some of the menu is shown machine translated
   machine_translated?: boolean
   // opened with the owner's link to try ordering while the store gets ready
-  try_mode?: boolean }
+  try_mode?: boolean
+  // the brand's posts: the "动态" tab shows when there are any (docs/FEED_PLAZA_DESIGN.md §6.1)
+  feed?: { count: number; latest?: string | null } }
 export interface Crop { x: number; y: number; w: number; h: number }
 // A promotional picture, GIF or video at the top of the store page.
 export interface PromoMedia { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster_url: string; title: string; title_tr?: string

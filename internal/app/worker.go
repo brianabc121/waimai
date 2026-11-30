@@ -36,6 +36,7 @@ var workerTasks = []struct {
 	{"ai_relay_check", relayCheckInterval},
 	{"assist_nightly", cleanupInterval},
 	{"jobs_long", workerTick},
+	{"publish_posts", workerTick},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -157,6 +158,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
+	w.runTask(ctx, "publish_posts", a.PublishDuePosts)
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()

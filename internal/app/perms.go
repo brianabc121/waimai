@@ -52,9 +52,12 @@ const (
 	PermStoreDesign   = "store.design"
 	PermPromo         = "promo"
 	PermMall          = "mall"
-	PermCash          = "cash"
-	PermBills         = "bills"
-	PermReconcile     = "reconcile"
+	// PermPostWrite writes the store's posts and answers their comments
+	// (docs/FEED_PLAZA_DESIGN.md §5.1).
+	PermPostWrite = "post.write"
+	PermCash      = "cash"
+	PermBills     = "bills"
+	PermReconcile = "reconcile"
 	// PermCashCount counts the drawer at the end of a shift
 	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
 	PermCashCount     = "cash.count"
@@ -119,6 +122,7 @@ var PermCatalog = []PermDef{
 	{Code: PermStoreDesign, Group: "store", Cashier: false, Manager: true},
 	{Code: PermPromo, Group: "store", Cashier: false, Manager: true},
 	{Code: PermMall, Group: "store", Cashier: false, Manager: true},
+	{Code: PermPostWrite, Group: "store", Cashier: false, Manager: true},
 	{Code: PermCash, Group: "money", Cashier: false, Manager: true},
 	{Code: PermBills, Group: "money", Cashier: false, Manager: true},
 	{Code: PermReconcile, Group: "money", Cashier: false, Manager: true},

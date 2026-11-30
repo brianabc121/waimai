@@ -28,6 +28,8 @@ extend({
   'ai.a.staff': ['门店员工', 'Store staff'], 'ai.a.admin': ['平台管理员', 'Administrator'], 'ai.a.system': ['系统', 'System'],
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
+  'ai.f.community_review': ['社区审核', 'Community review'], 'ai.f.translate_post': ['动态翻译', 'Post translation'],
+  'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
   'ai.r.assist_debug_run': ['调试比较 #{id}', 'Comparison #{id}'],
@@ -71,7 +73,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -125,6 +127,10 @@ export function refText(c: AICall): string {
     if (c.ref_item_id) out.push(t('ai.r.message', { id: c.ref_item_id }))
   } else if ((c.ref_kind === 'assist_debug_run' || c.ref_kind === 'assist_kb_run' || c.ref_kind === 'assist_branch') && c.ref_id) {
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
+  } else if ((c.ref_kind === 'post' || c.ref_kind === 'comment') && c.ref_id) {
+    // a store post, or a comment (the post, then the comment under it)
+    out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
+    if (c.ref_item_id) out.push(t('ai.r.comment', { id: c.ref_item_id }))
   } else if (c.ref_kind && c.ref_id) out.push(`${c.ref_kind} #${c.ref_id}`)
   if (c.step) out.push(label('ai.step.', c.step))
   return out.join(' · ')
@@ -138,6 +144,7 @@ export function refLink(c: AICall): string {
   if (c.ref_kind === 'chat_thread' && c.ref_id) return `/admin/chats?id=${c.ref_id}${msg}`
   if (c.ref_kind === 'support_thread' && c.ref_id) return `/admin/support?thread=${c.ref_id}${msg}`
   if (c.ref_kind === 'assist_debug_run' && c.ref_id) return `/admin/assistant?tab=debug&run=${c.ref_id}`
+  if (c.ref_kind === 'post' && c.ref_id) return `/p/${c.ref_id}`
   // the knowledge's upkeep and the weekly report: the store on the assistant's page
   if (c.ref_kind === 'assist_kb_run' && c.branch_id) return `/admin/assistant?tab=kb&branch=${c.branch_id}`
   if (c.ref_kind === 'assist_branch' && c.ref_id) return `/admin/assistant?tab=learning&branch=${c.ref_id}`
