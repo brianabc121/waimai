@@ -611,11 +611,17 @@ func TestAssistantKnowledgeUpkeep(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/assistant/weekly", nil)
-	weeks := list(w, "weeks")
-	if len(weeks) != 1 {
+	// on a Monday the nightly run also makes last week's report for the
+	// store: this week's is the one asked for
+	var wk map[string]any
+	for _, x := range list(w, "weeks") {
+		if x.(map[string]any)["week"] == monday {
+			wk = x.(map[string]any)
+		}
+	}
+	if wk == nil {
 		t.Fatalf("the week's report: %v", w)
 	}
-	wk := weeks[0].(map[string]any)
 	gaps := list(wk, "gaps")
 	if wk["week"] != monday || wk["learned"].(float64) != 1 || wk["paused"].(float64) < 2 || len(gaps) == 0 {
 		t.Fatalf("the report: %v", wk)
