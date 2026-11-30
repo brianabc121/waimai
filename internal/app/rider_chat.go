@@ -195,6 +195,13 @@ type RiderMessage struct {
 	// Loc is where a location message was sent from; nil once it was cleared
 	// (docs/CARD_MESSAGE_DESIGN.md §9).
 	Loc *ChatLocation `json:"loc,omitempty"`
+	// Reply is the message it quotes (docs/IM_UX_DESIGN.md §6.7).
+	Reply *MsgQuote `json:"reply,omitempty"`
+	// Recalled: its sender took it back; only the platform still reads what
+	// it said (§6.9).
+	Recalled bool `json:"recalled,omitempty"`
+	// Reacts: one reaction from each side, w being the side (§6.8).
+	Reacts []Reaction `json:"reacts,omitempty"`
 
 	lang string
 	tr   map[string]string
@@ -247,6 +254,11 @@ type RiderChatView struct {
 	// Stickers are the stickers of these messages, so that every reader
 	// shows them without asking for them (docs/STICKER_DESIGN.md, Q9).
 	Stickers map[int64]StickerView `json:"stickers,omitempty"`
+	// Changed are messages the page has (asked with since) that were
+	// recalled or reacted to since then; Now is when this was read, the
+	// page's next since (docs/IM_UX_DESIGN.md §6.8, §6.9).
+	Changed []RiderMessage `json:"changed,omitempty"`
+	Now     int64          `json:"now"`
 }
 
 func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
@@ -311,16 +323,20 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 	return out
 }
 
-const riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
+var riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
 		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
-	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr`
+	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr, m.recalled_at IS NOT NULL,
+	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider")
 
 func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
 	var m RiderMessage
 	var token string
-	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr); err != nil {
+	var quote, reacts []byte
+	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr,
+		&m.Recalled, &quote, &reacts); err != nil {
 		return m, err
 	}
+	m.Reply, m.Reacts = readQuote(quote), readReacts(reacts)
 	if m.Kind == "location" {
 		m.Loc, m.Body = riderLocation(m.Body), ""
 	}
@@ -336,11 +352,18 @@ func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
 // RiderChat is the conversation of an order with the messages after `after`
 // (0: the latest ones).
 func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after int64) (*RiderChatView, error) {
+	return a.RiderChatSince(ctx, v, orderID, after, time.Time{})
+}
+
+// RiderChatSince is RiderChat with the messages up to `after` that changed
+// since `since` (recalled, reacted to).
+func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, after int64, since time.Time) (*RiderChatView, error) {
 	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
 	if err != nil {
 		return nil, err
 	}
 	out := a.riderChatView(t, v)
+	out.Now = time.Now().UnixMilli()
 	var dlat, dlng *float64
 	var line string
 	if err := a.DB.QueryRow(ctx, `SELECT dest_lat, dest_lng, address_line FROM orders WHERE id=$1`, orderID).Scan(&dlat, &dlng, &line); err != nil {
@@ -373,6 +396,23 @@ func (a *App) RiderChat(ctx context.Context, v RiderChatViewer, orderID, after i
 	for i, j := 0, len(out.Messages)-1; i < j; i, j = i+1, j-1 {
 		out.Messages[i], out.Messages[j] = out.Messages[j], out.Messages[i]
 	}
+	if after > 0 && !since.IsZero() {
+		rows, err := a.DB.Query(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
+			WHERE m.order_id=$1 AND m.id <= $3 AND m.sent_at <= $4 AND m.changed_at > $5 ORDER BY m.id LIMIT 100`, orderID, t.RiderID, after, until, since)
+		if err != nil {
+			return nil, err
+		}
+		changed, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (RiderMessage, error) { return scanRiderMessage(r) })
+		if err != nil {
+			return nil, err
+		}
+		out.Changed = changed
+	}
+	for _, ms := range [][]RiderMessage{out.Messages, out.Changed} {
+		for i := range ms {
+			ms[i].seenBy(v.Admin)
+		}
+	}
 	if err := a.riderChatTranslate(ctx, t, v, out, after, until); err != nil {
 		return nil, err
 	}
@@ -393,6 +433,8 @@ type RiderChatInput struct {
 	Token    string        `json:"token"`
 	Loc      *ChatLocation `json:"loc"`
 	ClientID string        `json:"client_id"`
+	// Reply is the id of the message it quotes (docs/IM_UX_DESIGN.md §6.7).
+	Reply int64 `json:"reply"`
 }
 
 // writable loads the conversation for someone who is about to write in it,
@@ -517,8 +559,20 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 		if in.Kind == "text" && IsLang(v.Lang) {
 			lang = v.Lang
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id, lang)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID, lang).Scan(&id); err != nil {
+		// the message it quotes: one of this order's that the sender can see
+		var replyTo *int64
+		if in.Reply > 0 {
+			var r int64
+			err := tx.QueryRow(ctx, `SELECT id FROM rider_messages WHERE id=$1 AND order_id=$2 AND sender <> 'system'`, in.Reply, orderID).Scan(&r)
+			if err != nil && !isNoRows(err) {
+				return err
+			}
+			if err == nil {
+				replyTo = &r
+			}
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id, lang, reply_to)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID, lang, replyTo).Scan(&id); err != nil {
 			return err
 		}
 		m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m WHERE m.order_id=$1 AND m.id=$3`,

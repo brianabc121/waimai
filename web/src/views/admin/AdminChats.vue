@@ -134,7 +134,7 @@ onMounted(async () => {
   stores.value = await get<{ branches: { id: number; name: string }[] }>('/admin/branches').then(r => r.branches, () => [])
 })
 const who = (r: { customer: string }) => r.customer || t('ax.guest')
-const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
+const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
 </script>
 
 <template>

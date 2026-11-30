@@ -7706,5 +7706,6 @@
  "ix.recalled_tag": "Retiré",
  "ix.reedit": "Modifier à nouveau",
  "ix.a_save": "Enregistrer l'image",
- "ix.them": "Interlocuteur"
+ "ix.them": "Interlocuteur",
+ "grp.recalled_by": "{name} a retiré un message"
 }

@@ -66,8 +66,9 @@ export function rowLast(r: InboxRow): string {
     case 'store': case 'support': return r.store ? lastLine(r.store, 'customer') : ''
     case 'rider': return r.rider ? riderLastLine(r.rider, 'customer') : ''
     case 'group': return r.group ? groupLastLine(r.group.last_kind, r.group.last_text) : ''
-    case 'deal': return r.deal ? (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text) : ''
-    case 'job': return r.job?.last_text ?? ''
+    case 'deal': return !r.deal ? '' : r.deal.last_text === '[recalled]' ? t(r.deal.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
+      : (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text)
+    case 'job': return dealLast(r.job?.last_text ?? '')
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }

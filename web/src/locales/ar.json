@@ -7706,5 +7706,6 @@
  "ix.recalled_tag": "تم السحب",
  "ix.reedit": "تعديل وإعادة الإرسال",
  "ix.a_save": "حفظ الصورة",
- "ix.them": "الطرف الآخر"
+ "ix.them": "الطرف الآخر",
+ "grp.recalled_by": "سحب {name} رسالة"
 }

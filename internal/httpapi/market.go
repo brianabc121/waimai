@@ -38,6 +38,8 @@ func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/customer/deals", s.myDeals)
 	api.GET("/customer/deals/:id", s.myDeal)
 	api.POST("/customer/deals/:id/messages", w, s.dealSend)
+	api.POST("/customer/deals/:id/messages/:mid/recall", w, s.dealRecallBy(s.listingThread))
+	api.PUT("/customer/deals/:id/messages/:mid/reaction", w, s.dealReactBy(s.listingThread))
 	api.POST("/customer/deals/:id/photo", w, s.dealPhoto)
 	api.POST("/customer/deals/:id/meet", w, s.dealMeet)
 	api.POST("/customer/deals/:id/meet/:mid", w, s.dealMeetReply)
@@ -464,4 +466,17 @@ func (s *Server) setMeetSpot(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"meet_spot": in.On}, s.App.SetMeetSpot(c, bid, in.On))
+}
+
+// listingThread is a second-hand conversation of the customer who asks.
+func (s *Server) listingThread(c *gin.Context) (app.DealParty, int64, bool) {
+	cu, id, ok := s.myDealID(c)
+	if !ok {
+		return app.DealParty{}, 0, false
+	}
+	if _, err := s.App.MyListingThread(c, cu, id); err != nil {
+		fail(c, err)
+		return app.DealParty{}, 0, false
+	}
+	return app.DealParty{CustomerID: cu}, id, true
 }

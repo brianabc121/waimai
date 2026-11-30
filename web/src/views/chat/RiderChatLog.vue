@@ -52,7 +52,7 @@ watch(() => props.messages.length, n => {
     <template v-for="m in messages" :key="m.id">
       <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rcd-event">{{ t('rc.ev.' + m.body) }} · {{ clock(m.sent_at) }}</div>
       <div v-else class="cp-msg rcl-msg" :class="{ me: m.sender === 'rider' }" data-testid="rcd-msg" :data-sender="m.sender" :data-kind="m.kind">
-        <small class="rcl-who">{{ who(m) }} · {{ clock(m.sent_at) }}</small>
+        <small class="rcl-who">{{ who(m) }} · {{ clock(m.sent_at) }}<i v-if="m.recalled" class="rcl-rtag" data-testid="rcd-recalled">{{ t('ix.recalled_tag') }}</i></small>
         <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rcd-sticker"><StickerMsg :id="Number(m.body)" :side="side" :mine="m.sender === 'rider'" /></div>
         <div v-else class="cp-bub">
           <a v-if="m.kind === 'image'" class="cp-img" :href="m.url" target="_blank" rel="noopener"><img :src="m.url" :alt="t('ch.kind_image')" @load="toBottom" /></a>
@@ -63,7 +63,9 @@ watch(() => props.messages.length, n => {
           <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" @error="gone.add(m.id)"></video>
           <span v-else-if="m.kind === 'call'" data-testid="rcd-call" :data-result="m.body">{{ deskCallLine(m) }}</span>
           <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
+          <span v-else-if="m.recalled && !m.body" class="muted">{{ t('ix.recalled_tag') }}</span>
           <template v-else>
+            <span v-if="m.reply" class="rcl-quote">{{ m.reply.recalled ? t('ix.quote_gone') : riderLine(m.reply.kind, m.reply.text ?? '') }}</span>
             <span>{{ riderLine(m.kind, m.body) }}</span>
             <small v-if="m.tr" class="rc-tr" data-testid="rcd-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
           </template>
@@ -79,6 +81,8 @@ watch(() => props.messages.length, n => {
 .rcl-msg { flex-direction: column; align-items: flex-start; gap: 3px; }
 .rcl-msg.me { align-items: flex-end; }
 .rcl-who { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.rcl-rtag { font-style: normal; margin-inline-start: 6px; padding: 0 5px; border-radius: 4px; background: #f2ebe0; color: #8a5a00; }
+.rcl-quote { display: block; font-size: 12.5px; opacity: .8; border-inline-start: 3px solid #d9b25f; padding-inline-start: 6px; margin-bottom: 4px; }
 .rcl .rc-voice { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0; cursor: pointer; min-width: 76px; }
 .rcl .rc-video { display: block; max-width: min(240px, 62vw); max-height: 320px; border-radius: 10px; background: #000; }
 .rcl .rc-gone { opacity: .7; font-size: 13px; }

@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import { t } from '../../i18n'
 import { brandName, catName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
 import MePage from '../me/MePage.vue'
+import { dealLast } from '../../market'
 
 const apps = ref<MyApplication[] | null>(null)
 const card = ref<SeekerCard | null | undefined>(undefined)
@@ -37,7 +38,7 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
     <router-link v-for="a in apps" :key="a.id" :to="`/me/jobs/${a.id}`" class="card app" data-testid="my-app" :data-status="a.status">
       <div class="row between"><b class="ttl">{{ a.job.title }}</b><span class="st" :class="tone(a.status)">{{ statusName(a.status) }}</span></div>
       <div class="row between small"><span class="muted">{{ brandName(a.job.store.brand) }}</span><span class="pay">{{ payText(a.job) }}</span></div>
-      <div class="row between small"><span class="last">{{ a.last_text || '' }}</span>
+      <div class="row between small"><span class="last">{{ dealLast(a.last_text || '') }}</span>
         <span class="muted">{{ dayAgo(a.last_at) }}<i v-if="a.unread" class="num" data-testid="my-app-unread">{{ a.unread }}</i></span></div>
     </router-link>
   </MePage>

@@ -4,14 +4,14 @@
 // (/work/chat/<order number>) are this same component.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clock } from '../../chat'
+import { clock, reactsOf } from '../../chat'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
-  canRecord, clientId, mmss, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
+  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
   riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
-  type Recording, type RiderChat, type RiderMsg,
+  type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
 import { callResult, calls, startCall } from '../../riderCall'
 import { locTitle, locWords, myPosition, type ChatLoc } from '../../locations'
@@ -38,6 +38,11 @@ import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { aboutPath, showAbout } from '../../im/pane'
+import { RECALL_MS } from '../../im/press'
+import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
+import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
+import QuoteBlock from '../im/MsgQuote.vue'
+import MsgReacts from '../im/MsgReacts.vue'
 
 const props = defineProps<{ order: string; side: 'customer' | 'rider' }>()
 const route = useRoute(), router = useRouter()
@@ -50,7 +55,7 @@ const box = ref<HTMLElement | null>(null)
 
 // What this page is still sending, or could not send: shown after the
 // messages the server has, until the server has them too.
-interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'location' | 'sticker'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg> }
+interface Pending { client_id: string; kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'location' | 'sticker'; body: string; sec?: number; image?: string; state: 'sending' | 'failed'; error: string; again: () => Promise<RiderMsg>; reply?: RiderQuote }
 const pending = reactive<Pending[]>([])
 
 // how the list scrolls, and where it opens (docs/IM_UX_DESIGN.md §6.4)
@@ -78,12 +83,19 @@ const ping = pinger(() => typingAt(base.value)())
 function typed() { if (info.value?.can_send) ping(draft.value) }
 const lastId = () => list.value.length ? list.value[list.value.length - 1].id : 0
 
+// when the page last read: what changed since (recalled, reacted to) comes with the news (§6.8, §6.9)
+let since = 0
 async function load() {
-  const v = await riderChat(base.value, lastId())
+  const v = await riderChat(base.value, lastId(), since)
   info.value = v
   // the stickers come with the messages that name them
   seedStickers(stickerSide.value, Object.values(v.stickers ?? {}))
   add(v.messages)
+  for (const c of v.changed ?? []) {
+    const i = list.value.findIndex(x => x.id === c.id)
+    if (i >= 0) list.value[i] = c.recalled ? c : { ...c, tr: c.tr ?? list.value[i].tr }
+  }
+  if (v.now) since = v.now
   if (!opened) {
     // the first read: open at the first new message, under "N new messages"
     opened = true
@@ -105,7 +117,7 @@ const cacheKey = () => 'rchat:' + props.order
 async function fromCache() {
   const kept = await cached<RiderChat>(cacheKey())
   if (!kept || info.value) return
-  info.value = kept; list.value = kept.messages
+  info.value = kept; list.value = kept.messages; since = kept.now ?? 0
   scroll.openAt()
 }
 // Hints come over the stream of whoever is signed in; useLive also asks again
@@ -145,9 +157,9 @@ async function deliver(p: Pending) {
     void load().catch(() => null) // why it failed may show: closed, or another rider
   }
 }
-function queue(kind: Pending['kind'], body: string, again: (id: string) => Promise<RiderMsg>, image?: string, sec?: number, wait = false) {
+function queue(kind: Pending['kind'], body: string, again: (id: string) => Promise<RiderMsg>, image?: string, sec?: number, wait = false, reply?: RiderQuote) {
   const client_id = clientId()
-  pending.push({ client_id, kind, body, image, sec, state: 'sending', error: '', again: () => again(client_id) })
+  pending.push({ client_id, kind, body, image, sec, state: 'sending', error: '', again: () => again(client_id), reply })
   toBottom()
   const p = pending[pending.length - 1]
   return wait ? deliver(p) : void deliver(p)
@@ -156,7 +168,10 @@ function send() {
   const text = draft.value.trim()
   if (!text || !info.value?.can_send) return
   draft.value = ''
-  queue('text', text, id => sendRiderText(base.value, text, id))
+  // the message it answers (§6.7)
+  const q = quoting.value ? quoteOf(quoting.value) : undefined
+  quoting.value = null
+  queue('text', text, id => sendRiderText(base.value, text, id, q?.id ?? 0), undefined, undefined, false, q)
 }
 function quick(code: string) { if (info.value?.can_send) queue('quick', code, id => sendRiderQuick(base.value, code, id)) }
 // pictures: up to 9 looked at first, with a line of words after them (§6.10),
@@ -267,6 +282,7 @@ async function block(on: boolean) {
 }
 
 function key(e: KeyboardEvent) {
+  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
   e.preventDefault(); send()
 }
@@ -284,14 +300,14 @@ const lastRead = computed(() => {
   return 0
 })
 // the days, the runs of one sender and the pictures sent together (§6.3)
-const lay = computed(() => layout(list.value, m => Date.parse(m.sent_at), m => m.kind === 'event' || m.kind === 'call' ? '' : (mine(m) ? 'me' : m.sender + (m.rider_name ? ':' + m.rider_name : '')),
-  m => m.kind === 'image' && !!m.url))
+const lay = computed(() => layout(list.value, m => Date.parse(m.sent_at), m => m.kind === 'event' || m.kind === 'call' || m.recalled ? '' : (mine(m) ? 'me' : m.sender + (m.rider_name ? ':' + m.rider_name : '')),
+  m => m.kind === 'image' && !!m.url && !m.recalled))
 function tick(m: RiderMsg): Tick { return mine(m) ? (info.value && m.id <= info.value.peer_read_id ? 'read' : 'sent') : '' }
 const album = (i: number) => lay.value.album[i].map(j => ({ key: String(list.value[j].id), src: list.value[j].url ?? '' }))
 // pictures full screen
 const picAt = ref(-1)
 const peerName = computed(() => info.value ? info.value.peer.name || t(props.side === 'customer' ? 'rc.rider' : 'rc.customer') : '')
-const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.url)
+const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.url && !m.recalled)
   .map(m => ({ key: String(m.id), src: m.url!, at: m.sent_at, who: mine(m) ? t('ix.me') : peerName.value })))
 function view(id: number) { picAt.value = pics.value.findIndex(p => p.key === String(id)) }
 function locate(key: string) {
@@ -310,6 +326,42 @@ const blocked = computed(() => {
   const v = info.value
   return !v || v.can_send ? '' : t(v.why === 'replaced' ? 'rc.replaced' : v.why === 'blocked' ? 'rc.blocked' : 'rc.closed')
 })
+// ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
+const can = computed(() => !!info.value?.can_send)
+const actsOn = (m: RiderMsg) => can.value && m.kind !== 'event' && m.kind !== 'call' && !m.recalled
+const recallable = (m: RiderMsg) => actsOn(m) && mine(m) && Date.now() - Date.parse(m.sent_at) < RECALL_MS
+const copyOf = (m: RiderMsg) => m.recalled ? '' : m.kind === 'text' ? m.body : m.kind === 'quick' ? riderLine('quick', m.body) : ''
+// recalled words come back to the box with "重新编辑" (this page only)
+const unsent = useUnsent(), unsentWords = unsent.words
+const acts = useMsgActions<RiderMsg>({
+  canReact: actsOn, canQuote: actsOn, canRecall: recallable, copyText: copyOf,
+  album(m) { const i = list.value.indexOf(m); return i >= 0 && lay.value.album[i]?.length ? lay.value.album[i].map(j => list.value[j]) : [m] },
+  apply(m, emoji) { const was = m.reacts; m.reacts = sideReacts(was, props.side, emoji); return () => { m.reacts = was } },
+  react: (m, emoji) => reactRider(base.value, m.id, emoji),
+  recall: m => recallRider(base.value, m.id),
+  recalled(m) { if (m.kind === 'text') unsent.keep(m.id, m.body); m.recalled = true; m.reacts = undefined; touched() },
+  quoted() { stk.value = false; void nextTick(() => input.value?.focus()) },
+})
+const { menu: msgMenu, quoting, toast, press } = acts
+const quoteOf = (m: RiderMsg): RiderQuote => ({ id: m.id, sender: mine(m) ? props.side : m.sender, kind: m.kind, text: m.body })
+const quoteName = (q: RiderQuote) => q.sender === props.side ? t('ix.me') : peerName.value
+const quoteLine = (q: RiderQuote) => q.recalled ? t('ix.quote_gone') : riderLine(q.kind, q.text ?? '')
+const myEmoji = (m: RiderMsg) => m.reacts?.find(r => r.w === props.side)?.e ?? ''
+function reedit(m: RiderMsg) {
+  const text = unsent.take(m.id)
+  if (text) { draft.value = draft.value.trim() ? draft.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
+}
+const menuItems = (m: RiderMsg): MenuItem[] => m.kind === 'image' && m.url && !m.recalled ? [{ key: 'save', label: t('ix.a_save') }] : []
+function menuPick(key: string) {
+  const m = msgMenu.value?.m
+  msgMenu.value = null
+  if (key === 'save' && m?.url) {
+    const a = document.createElement('a')
+    a.href = m.url; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
+    a.click()
+  }
+}
+
 function goBack() {
   if (window.history.state?.back) router.back()
   else void router.replace(props.side === 'rider' ? '/work' : info.value?.token ? `/o/${info.value.token}` : '/messages')
@@ -361,8 +413,15 @@ function goBack() {
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.id === newId" class="ix-new" data-new data-testid="rc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <div v-if="m.kind === 'event'" class="ch-tip" data-testid="rc-event" :data-code="m.body">{{ t('rc.ev.' + m.body) }}</div>
+          <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
+          <div v-else-if="m.recalled" class="cp-sys ix-recalled" data-testid="rc-recalled" :data-mid="m.id" :data-mine="mine(m)">
+            {{ t(mine(m) ? 'ix.recalled_me' : 'ix.recalled_them') }}
+            <button v-if="unsentWords[m.id]" type="button" class="ix-reedit" data-testid="rc-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
+          </div>
           <template v-else>
-            <div class="cp-msg" :class="{ me: mine(m), cont: !lay.head[i], tail: lay.tail[i], lit: lit === m.id }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind" :data-mid="m.id">
+            <div class="cp-msg" :class="{ me: mine(m), cont: !lay.head[i], tail: lay.tail[i], lit: lit === m.id }" data-testid="rc-msg" :data-mine="mine(m)" :data-kind="m.kind" :data-mid="m.id"
+              @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
+              @touchend="press.end($event)" @touchcancel="press.end()">
               <div v-if="m.kind === 'sticker'" class="cp-stk" data-testid="rc-sticker">
                 <StickerMsg :id="Number(m.body)" :side="stickerSide" :mine="mine(m)" @open="v => (bigMsg = v)" />
                 <em v-if="m.rider_name">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
@@ -386,13 +445,22 @@ function goBack() {
                 <video v-else-if="m.kind === 'video'" class="rc-video" :src="m.url" :poster="m.poster_url" controls playsinline preload="none" data-testid="rc-video" @error="gone.add(m.id)"></video>
                 <LocationCard v-else-if="m.kind === 'location'" :loc="m.loc" :who="whoAt(m)" :when="clock(m.sent_at)" @open="viewing = m" />
                 <template v-else>
+                  <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="mine(m)" @go="m.reply && locate(String(m.reply.id))" />
                   <span>{{ riderLine(m.kind, m.body) }}</span>
                   <small v-if="m.tr && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
                 </template>
                 <em v-if="m.rider_name" data-testid="rc-was">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
                 <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.sent_at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />
               </div>
+              <!-- on a computer: reply and the menu beside the bubble, on hover -->
+              <span v-if="acts.hasMenu(m)" class="ix-hov">
+                <button v-if="actsOn(m)" type="button" :title="t('ix.a_reply')" :aria-label="t('ix.a_reply')" data-testid="msg-hover-reply" @click.stop="acts.quote(m)">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11" /></svg></button>
+                <button type="button" :title="t('ix.a_actions')" :aria-label="t('ix.a_actions')" :aria-haspopup="true" data-testid="msg-more" @click.stop="acts.openAt($event, m)">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
+              </span>
             </div>
+            <MsgReacts v-if="m.reacts?.length" :reacts="reactsOf(m.reacts, side)" :mine="mine(m)" @toggle="e => acts.react(m, e)" />
           </template>
          </template>
         </template>
@@ -402,7 +470,10 @@ function goBack() {
             <div v-else class="cp-bub" @click="p.state === 'failed' && deliver(p)">
               <span v-if="p.kind === 'image'" class="cp-img"><img :src="p.image" :alt="t('ch.kind_image')" @load="scroll.grew()" /></span>
               <span v-else-if="p.kind === 'voice'" class="rc-voice"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5.500v13l10.500-6.500z" /></svg><span>{{ p.sec }}″</span></span>
-              <span v-else>{{ riderLine(p.kind, p.body) }}</span>
+              <template v-else>
+                <QuoteBlock v-if="p.reply" :name="quoteName(p.reply)" :text="quoteLine(p.reply)" mine @go="p.reply && locate(String(p.reply.id))" />
+                <span>{{ riderLine(p.kind, p.body) }}</span>
+              </template>
               <MsgMeta :over="p.kind === 'image'" :at="Date.now()" :tick="p.state === 'failed' ? 'failed' : 'sending'" />
             </div>
           </div>
@@ -424,6 +495,7 @@ function goBack() {
           <span class="rc-rec-time"><i></i>{{ t('rc.rec', { t: mmss(recSec) }) }}<small>{{ t('rc.rec_hint') }}</small></span>
           <button type="button" class="btn primary" data-testid="rc-rec-send" @click="endRec(true)">{{ t('ch.send') }}</button>
         </div>
+        <QuoteBlock v-if="quoting && !recording" bar :name="quoteName(quoteOf(quoting))" :text="quoteLine(quoteOf(quoting))" @close="quoting = null" />
         <StickerSuggest v-if="!recording && !stk" :side="stickerSide" :text="draft" no-gif @pick="suggested" />
         <div v-if="stk && !recording" class="cp-stkwrap"><StickerPanel :side="stickerSide" no-gif @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
         <!-- the box (docs/IM_UX_DESIGN.md §6.5): with no words the round button records a voice message -->
@@ -460,6 +532,11 @@ function goBack() {
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="peerName" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!!info?.can_send" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <ChatReport v-if="reporting" :path="`${base}/report`" :title="t('rc.report')" @close="reporting = false" @done="reporting = false; notice = t('ch.reported')" />
+    <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="actsOn(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="actsOn(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
+      :recall="msgMenu.all.some(recallable)" :items="menuItems(msgMenu.m)"
+      @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
+      @pick="menuPick" @close="msgMenu = null" />
+    <div v-if="toast" class="ix-toast" role="status" data-testid="rc-toast">{{ toast }}</div>
   </div>
 </template>
 

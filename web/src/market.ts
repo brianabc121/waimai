@@ -3,6 +3,7 @@
 // the other languages are in locales/. The prefix is xz. (mk. was taken).
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, intlTag, locale, money, t } from './i18n'
+import './im/msgs' // "已撤回"
 import type { PostFace } from './posts'
 import type { DealMessage, DealView } from './jobs'
 
@@ -136,7 +137,7 @@ export function replyText(mins?: number): string {
 export function dealLast(text: string): string {
   const m = /^\[(\w+)\]$/.exec(text)
   if (!m) return text
-  return m[1] === 'photo' ? t('dl.photo') : m[1] === 'meet' ? t('dl.meet') : ''
+  return m[1] === 'photo' ? t('dl.photo') : m[1] === 'meet' ? t('dl.meet') : m[1] === 'recalled' ? t('ix.recalled_tag') : ''
 }
 // the cover keeps its shape, at most 4:5 tall
 export const coverRatio = (p?: ListingPhoto) => p && p.w && p.h ? Math.max(p.w / p.h, 0.8) : 1

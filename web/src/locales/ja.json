@@ -7706,5 +7706,6 @@
  "ix.recalled_tag": "取り消し済み",
  "ix.reedit": "再編集",
  "ix.a_save": "画像を保存",
- "ix.them": "相手"
+ "ix.them": "相手",
+ "grp.recalled_by": "{name} がメッセージの送信を取り消しました"
 }

@@ -33,6 +33,8 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	api.POST("/customer/job-applications/:id/interview-reply", w, s.replyInterview)
 	api.POST("/customer/job-applications/:id/share-phone", w, s.sharePhone)
 	api.POST("/customer/job-applications/:id/messages", w, s.myDealSend)
+	api.POST("/customer/job-applications/:id/messages/:mid/recall", w, s.dealRecallBy(s.myThread))
+	api.PUT("/customer/job-applications/:id/messages/:mid/reaction", w, s.dealReactBy(s.myThread))
 	api.POST("/customer/job-applications/:id/read", s.myDealRead)
 	api.POST("/customer/job-applications/:id/block", w, s.myDealBlock)
 	api.POST("/customer/job-applications/:id/report", s.limit(s.reportLimit), s.myDealReport)
@@ -52,6 +54,8 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET(b+"/applications", s.storeApplications)
 	auth.GET(b+"/applications/:id", s.storeApplication)
 	auth.POST(b+"/applications/:id/messages", s.storeDealSend)
+	auth.POST(b+"/applications/:id/messages/:mid/recall", s.dealRecallBy(s.storeThread))
+	auth.PUT(b+"/applications/:id/messages/:mid/reaction", s.dealReactBy(s.storeThread))
 	auth.POST(b+"/applications/:id/read", s.storeDealRead)
 	auth.POST(b+"/applications/:id/block", s.storeDealBlock)
 	auth.POST(b+"/applications/:id/report", s.storeDealReport)
@@ -676,4 +680,35 @@ func (s *Server) writeJob(c *gin.Context) {
 	u := currentUser(c)
 	text, err := s.App.WriteJob(c, bid, u.ID, u.DisplayName, in)
 	reply(c, gin.H{"text": text}, err)
+}
+
+// dealRecallBy takes back one of the side's messages, the side being the
+// one find makes of the request (docs/IM_UX_DESIGN.md §6.9).
+func (s *Server) dealRecallBy(find func(*gin.Context) (app.DealParty, int64, bool)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, t, ok := find(c)
+		if !ok {
+			return
+		}
+		if mid, ok := idParam(c, "mid"); ok {
+			reply(c, gin.H{"ok": true}, s.App.DealRecall(c, p, t, mid))
+		}
+	}
+}
+
+// dealReactBy sets the side's reaction to a message, "" taking it back (§6.8).
+func (s *Server) dealReactBy(find func(*gin.Context) (app.DealParty, int64, bool)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, t, ok := find(c)
+		if !ok {
+			return
+		}
+		mid, ok := idParam(c, "mid")
+		var in struct {
+			Emoji string `json:"emoji"`
+		}
+		if ok && bind(c, &in) {
+			reply(c, gin.H{"ok": true}, s.App.DealReact(c, p, t, mid, in.Emoji))
+		}
+	}
 }

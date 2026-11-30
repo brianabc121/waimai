@@ -3,6 +3,7 @@ package httpapi
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,6 +30,8 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/customer/groups/:id", s.groupPage)
 	api.GET("/customer/groups/:id/events", s.groupEvents)
 	api.POST("/customer/groups/:id/messages", w, s.groupSend)
+	api.POST("/customer/groups/:id/messages/:seq/recall", w, s.groupRecall)
+	api.PUT("/customer/groups/:id/messages/:seq/reaction", w, s.groupReact)
 	api.POST("/customer/groups/:id/images", w, s.groupImageUp)
 	api.POST("/customer/groups/:id/read", s.groupRead)
 	api.POST("/customer/groups/:id/leave", w, s.groupLeave)
@@ -153,13 +156,52 @@ func (s *Server) groupPage(c *gin.Context) {
 		return
 	}
 	// a member's page after a hint: only what is new (§17.6)
+	// with what changed since the page last read (docs/IM_UX_DESIGN.md §6.8, §6.9)
+	now := time.Now().UnixMilli()
+	changed := func() ([]app.GroupMsg, error) {
+		return s.App.GroupChanged(c, cu.ID, id, queryInt(c, "after"), sinceParam(c), reqLang(c))
+	}
 	if after := queryInt(c, "after"); after > 0 && c.Query("news") == "1" {
 		out, err := s.App.GroupNews(c, cu.ID, id, after, reqLang(c))
+		if err == nil {
+			out.Now = now
+			out.Changed, err = changed()
+		}
 		reply(c, out, err)
 		return
 	}
 	out, err := s.App.GroupOf(c, cu.ID, id, queryInt(c, "after"), queryInt(c, "before"), reqLang(c))
+	if err == nil {
+		out.Now = now
+		out.Changed, err = changed()
+	}
 	reply(c, out, err)
+}
+
+// groupRecall takes back one of the member's messages (§6.9).
+func (s *Server) groupRecall(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	if seq, ok := idParam(c, "seq"); ok {
+		reply(c, gin.H{"ok": true}, s.App.GroupRecall(c, cu.ID, id, seq))
+	}
+}
+
+// groupReact sets the member's reaction to a message, "" taking it back (§6.8).
+func (s *Server) groupReact(c *gin.Context) {
+	cu, id, ok := s.myGroup(c)
+	if !ok {
+		return
+	}
+	seq, ok := idParam(c, "seq")
+	var in struct {
+		Emoji string `json:"emoji"`
+	}
+	if ok && bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.GroupReactTo(c, cu.ID, id, seq, in.Emoji))
+	}
 }
 
 // groupEvents is the stream of a group's hints, for its members.

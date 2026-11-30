@@ -7706,5 +7706,6 @@
  "ix.recalled_tag": "Đã thu hồi",
  "ix.reedit": "Sửa lại",
  "ix.a_save": "Lưu ảnh",
- "ix.them": "Đối phương"
+ "ix.them": "Đối phương",
+ "grp.recalled_by": "{name} đã thu hồi một tin nhắn"
 }

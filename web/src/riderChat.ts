@@ -1,9 +1,10 @@
 // A customer and the rider who carries their order write to each other
 // (docs/RIDER_CHAT_DESIGN.md). One conversation per order; both sides use the
 // same page (views/chat/RiderChat.vue) over this system's own API.
-import { ApiError, get, post, upload } from './api'
+import { ApiError, get, post, put, upload } from './api'
 import { describeChat } from './chat'
 import { extend, t } from './i18n'
+import './im/msgs' // "已撤回", "撤回了一条消息"
 import './locations' // its words: [位置] and the refusals
 import type { ChatLoc } from './locations'
 import { shrink } from './photo'
@@ -17,7 +18,10 @@ export interface RiderMsg {
   body: string; url?: string; poster_url?: string; sec?: number; client_id?: string; sent_at: string
   tr?: string // the text in the reader's language, when it was written in another
   loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
+  // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
+  reply?: RiderQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
 }
+export interface RiderQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface RiderPeer { name: string; phone: string }
 export interface RiderChat {
   order_id: number; public_no: string; store: string; token?: string; side: RiderSide
@@ -29,6 +33,8 @@ export interface RiderChat {
   voice: boolean; video: boolean; calls: boolean; i_blocked: boolean
   dest?: ChatLoc // the order's address, shown beside a location
   stickers?: Record<string, StickerView> // the stickers the messages name, as the reader sees them (docs/STICKER_DESIGN.md §5)
+  // the messages the page has that were recalled or reacted to since it last read, and when this was read
+  changed?: RiderMsg[]; now: number
 }
 export interface RiderChatCard {
   order_id: number; token?: string; public_no: string; store: string; peer: string
@@ -41,7 +47,10 @@ export interface RiderChatBrief { open: boolean; unread: number }
 export const riderChatBase = (side: RiderSide, order: string | number) =>
   side === 'customer' ? `/customer/rider-chat/${order}` : `/rider/chat/${order}`
 export const riderChatLive = (side: RiderSide) => side === 'customer' ? '/customer/events' : '/rider/events'
-export const riderChat = (base: string, after = 0) => get<RiderChat>(`${base}?after=${after}`)
+export const riderChat = (base: string, after = 0, since = 0) => get<RiderChat>(`${base}?after=${after}` + (after && since ? `&since=${since}` : ''))
+// taking back one's message within 15 minutes, and one's reaction ("" takes it back)
+export const recallRider = (base: string, id: number) => post(`${base}/messages/${id}/recall`)
+export const reactRider = (base: string, id: number, emoji: string) => put(`${base}/messages/${id}/reaction`, { emoji })
 export const riderChats = (side: RiderSide) => get<{ chats: RiderChatCard[] }>(side === 'customer' ? '/customer/rider-chats' : '/rider/chats')
 export const riderChatRead = (base: string) => post(`${base}/read`)
 
@@ -60,10 +69,10 @@ export function riderChatError(e: unknown): string {
   return describeChat(code || 'CHAT_DOWN')
 }
 
-export async function sendRiderText(base: string, text: string, client_id: string) {
+export async function sendRiderText(base: string, text: string, client_id: string, reply = 0) {
   // Zawgyi-encoded Burmese is stored as Unicode, like everything customers write
   const fixed = await toUnicode({ text }).then(r => r.body.text, () => text)
-  return post<RiderMsg>(`${base}/messages`, { kind: 'text', text: fixed, client_id })
+  return post<RiderMsg>(`${base}/messages`, { kind: 'text', text: fixed, client_id, reply: reply || undefined })
 }
 export const sendRiderQuick = (base: string, code: string, client_id: string) =>
   post<RiderMsg>(`${base}/messages`, { kind: 'quick', code, client_id })
@@ -154,11 +163,13 @@ export function riderLine(kind: string, body: string): string {
     // a list's last line says "sticker:static" with what it meant; a message carries its number
     case 'sticker': return t('stk.kind_static')
     case 'sticker:static': case 'sticker:gif': return stickerLine(kind, body)
+    case 'recalled': return t('ix.recalled_tag')
     default: return t('rc.kind_' + kind)
   }
 }
 export function riderLastLine(c: RiderChatCard, self: RiderSide): string {
   if (!c.last_kind) return t(c.open ? 'rc.none_yet' : 'rc.closed_short')
+  if (c.last_kind === 'recalled') return t(c.last_sender === self ? 'ix.recalled_me' : 'ix.recalled_them')
   const body = riderLine(c.last_kind, c.last_text)
   return c.last_sender === self ? t('ch.you') + body : body
 }

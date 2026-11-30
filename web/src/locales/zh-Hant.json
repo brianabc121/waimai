@@ -1491,6 +1491,7 @@
 "grp.deleted_staff":"店員刪除了一條訊息",
 "grp.deleted_platform":"一條訊息因違反社羣規範被刪除",
 "grp.deleted_self":"訊息已刪除",
+"grp.recalled_by":"{name} 撤回了一條訊息",
 "grp.more":"檢視更早的訊息",
 "grp.history_note":"新成員能看到進群前 {n} 天的訊息",
 "grp.reply":"回覆",
