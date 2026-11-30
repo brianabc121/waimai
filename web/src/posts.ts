@@ -19,10 +19,16 @@ export interface FeedPost {
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
   // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
+  // the store's own list: what it brought (§5.3)
+  stats?: PostStats
 }
+// people who saw, opened, went to the store; finished orders within 24 hours and their total
+export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
 export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
-export interface StorePostWeek { posts: number; likes: number; comments: number }
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek }
+export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean }
+// the line on the orders page (§5.1): no post yet, or none for some days
+export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
 export interface PostIn {
   brand_ids: number[]; template: string; body: string; media: PostMedia[]; cards: CardRef[]
   publish_at?: string | null; pin: boolean; comments_on: boolean
@@ -79,6 +85,9 @@ export const postsNew = ref(0)
 export const postBadge = (bid: number) => get<{ new_comments: number }>(`${base(bid)}/post-badge`)
 export const storeActions = (bid: number) => get<{ actions: ModAction[] }>(`${base(bid)}/post-actions`)
 export const appealStore = (bid: number, id: number, text: string) => post(`${base(bid)}/post-actions/${id}/appeal`, { text })
+export const postNudge = (bid: number) => get<PostNudge>(`${base(bid)}/post-nudge`)
+export const writeForMe = (bid: number, w: { brand_id: number; template: string; hint: string }) =>
+  post<{ text: string }>(`${base(bid)}/post-write`, { ...w, lang: document.documentElement.lang || '' })
 
 // ---- the "动态" tab's dot: a post of the last 7 days this device has not seen (§6.1) ----
 const seenKey = (slug: string) => 'feed-seen:' + slug
@@ -122,6 +131,9 @@ export function communityError(e: unknown): string {
     case 'TRANSLATE_OFF': case 'TRANSLATE_FAILED': return t('fd.e_translate')
     case 'CARD_NOT_HERE': return t('ps.e_card')
     case 'PHONE_NOT_VERIFIED': return t('fd.e_login')
+    case 'AI_WRITE_OFF': return t('ps.e_ai_off')
+    case 'AI_WRITE_LIMIT': return t('ps.e_ai_limit')
+    case 'AI_WRITE_FAILED': return t('ps.e_ai_failed')
   }
   return e.message
 }
@@ -277,4 +289,24 @@ extend({
   'ps.to_plaza_hint': ['每家门店每天进广场 1 条（从早上 10 点算起，几个品牌合计），附近的顾客都能看到', 'One post a day per branch goes to the plaza (from 10 am, all brands together), where customers nearby see it'],
   'ps.pz.in': ['已进广场', 'In the plaza'], 'ps.pz.held': ['进广场前审核中', 'Checked before the plaza'],
   'ps.pz.out': ['未进广场', 'Not in the plaza'], 'ps.pz.ask': ['发布时进广场', 'Goes to the plaza when posted'],
+  // what posts bring (§5.3)
+  'ps.w_views': ['本周看过', 'Seen this week'], 'ps.w_orders': ['带来订单', 'Orders they brought'],
+  'ps.vs_last': ['比上周 {d}', '{d} on last week'],
+  'ps.stats': ['看过 {views} · 点开 {opens} · 进店 {enters}', 'Seen {views} · opened {opens} · to the store {enters}'],
+  'ps.stats_orders': ['带来 {n} 单 · {amount}', '{n} orders · {amount}'],
+  'ps.stats_hint': ['按人数算，同一人一天算一次。带来订单：看过或点过之后 24 小时内在这家店完成的订单，一张单只算给最后接触的一条动态。', 'Counted in people, once a person a day. Orders: finished at this store within 24 hours of seeing or opening a post; each order goes to the last post the customer touched.'],
+  // "帮我写" (Q20)
+  'ps.ai': ['帮我写', 'Write it for me'],
+  'ps.ai_ph': ['说几个词，比如：芒果冰沙新品，周末第二杯半价', 'A few words, e.g. new mango smoothie, second half price at the weekend'],
+  'ps.ai_go': ['写', 'Write'], 'ps.ai_busy': ['正在写…', 'Writing…'],
+  'ps.ai_note': ['按上面选的模板写一段，写好后放进文字框，你可以再改。', 'It writes a text for the template above and puts it in the box for you to change.'],
+  'ps.ai_replace': ['写好的文字会替换现在框里的内容，确定吗？', 'The new text replaces what is in the box. Go ahead?'],
+  'ps.e_ai_off': ['平台还没有开通帮写', 'Writing help is not set up yet'],
+  'ps.e_ai_limit': ['今天的帮写次数用完了，明天再来', 'Today\'s writing help is used up; try again tomorrow'],
+  'ps.e_ai_failed': ['这次没写出来，换几个词再试试', 'Nothing came out this time; try other words'],
+  // the line on the orders page (§5.1)
+  'ps.nudge_first': ['还没发过动态。发一条新品照片，顾客在点单页和附近广场都能看到。', 'No posts yet. Post a picture of a new item: customers see it on your page and in the plaza nearby.'],
+  'ps.nudge_new': ['新店第一周：发第一条动态，附近广场的“新店”话题里就能看到你。', 'Your first week: post something and you show under "New places" in the plaza nearby.'],
+  'ps.nudge_quiet': ['已经 {n} 天没发动态了，发一条让老顾客知道你今天有什么。', 'No post for {n} days. Tell your regulars what you have today.'],
+  'ps.nudge_go': ['去发动态', 'Write a post'], 'ps.nudge_close': ['今天不再提醒', 'Not today'],
 })

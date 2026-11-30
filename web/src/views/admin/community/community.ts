@@ -38,6 +38,8 @@ export interface CommunityRules {
   // the plaza (§10, §12): when a city opens, the slow state, the same again, a store's day
   paused?: boolean; paused_at?: string
   plaza_open_stores: number; slow_post_minutes: number; slow_comment_secs: number; same_count: number; plaza_day_hour: number; store_held_days: number
+  // "帮我写" for stores (Q20): the model, and how many times a store a day (0 is off)
+  ai_write_model: string; ai_write_day: number
 }
 export interface AdminPlazaPlace { province: string; city: string; stores: number }
 export interface AdminPlaza {
@@ -48,6 +50,19 @@ export interface AdminPlaza {
 export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; updated_at?: string }
 export interface AdminPlazaPause { id: number; branch_id: number; store: string; rule: number; until: string; note: string }
 export interface AdminPlazaList { plazas: AdminPlaza[]; countries: AdminPlazaCountry[]; pauses: AdminPlazaPause[]; paused: boolean; paused_at?: string; open_stores: number }
+
+// "社区总览" (§11.8, §15)
+export interface OverviewCounts {
+  customer_posts: number; store_posts: number; comments: number; reports: number; cases_opened: number; cases_closed: number
+  avg_minutes: number; held_avg_minutes: number; held: number; held_in_30: number; removed: number; muted: number
+  appeals: number; overturned: number; upheld: number
+}
+export interface OverviewCity { id: number; name: string; country: string; customer_posts: number; store_posts: number; views: number; opens: number; enters: number; orders: number; all_orders: number }
+export interface CommunityOverview {
+  month: string; months: string[]; counts: OverviewCounts
+  queue: { p1: number; p2: number; p3: number; appeals: number; oldest?: string }
+  days: { day: string; opened: number; closed: number }[]; cities: OverviewCity[]
+}
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
@@ -81,6 +96,7 @@ export const cleanup = (id: number, days: number, rule: number, note: string) =>
 export const appeals = (status: 'open' | 'done') => get<{ appeals: ModAction[] }>(`${A}/appeals?status=${status}`)
 export const decideAppeal = (id: number, overturn: boolean, note: string) => post(`${A}/appeals/${id}/decide`, { overturn, note })
 export const rules = () => get<CommunityRules>(`${A}/settings`)
+export const overview = (month = '') => get<CommunityOverview>(`${A}/overview${month ? '?month=' + month : ''}`)
 export const saveRules = (r: CommunityRules) => put<CommunityRules>(`${A}/settings`, r)
 export const words = () => get<{ words: CommunityWord[] }>(`${A}/words`)
 export const addWords = (w: string, kind: string, rule: number) => post<{ added: number }>(`${A}/words`, { words: w, kind, rule })
@@ -195,7 +211,9 @@ extend({
   'cy.w.none': ['还没有词', 'No words yet'],
   // settings
   'cy.s.ai': ['AI 审核', 'AI review'], 'cy.s.ai_on': ['发出前用模型看一遍文字和图片', 'A model reads words and pictures before they go out'],
-  'cy.s.ai_model': ['模型', 'Model'], 'cy.s.sample': ['直接发出的抽检比例 %', 'Of what goes out, looked at afterwards (%)'],
+  'cy.s.ai_model': ['模型', 'Model'],
+  'cy.s.ai_write': ['商家“帮我写”', 'Writing help for stores'], 'cy.s.ai_write_model': ['模型', 'Model'],
+  'cy.s.ai_write_day': ['每家门店每天最多次数（0 是关闭）', 'Times a day per branch (0 is off)'], 'cy.s.sample': ['直接发出的抽检比例 %', 'Of what goes out, looked at afterwards (%)'],
   'cy.s.fold': ['举报满多少分自动折叠', 'Report points that hide it'], 'cy.s.new_held': ['新用户前几条先审后发', 'A new writer\'s first ones held'],
   'cy.s.age': ['发言最低年龄', 'Age to write'],
   'cy.s.levels': ['每天最多（动态 / 评论 / 点赞）', 'A day at most (posts / comments / likes)'],
@@ -217,6 +235,31 @@ extend({
   'cy.s.slow_comment': ['城市“慢速”时两条评论至少隔（秒）', 'Slow city: seconds between comments'],
   // the cities of the plaza (§10.2, §12.4, §12.5, §13.3)
   'cy.plazas': ['广场城市', 'Plaza cities'],
+  // "社区总览" (§11.8, §15)
+  'cy.overview': ['社区总览', 'Overview'],
+  'cy.ov.intro': ['一个月里社区发了多少、举报和处理了多少、处理用了多久、申诉改判多少，以及广场给每个城市带来的进店和订单。月份按 UTC 算。', 'A month of the community: what was written, reported and decided, how long that took, appeals turned round, and what the plaza brought each city. Months are in UTC.'],
+  'cy.ov.month': ['月份', 'Month'],
+  'cy.ov.posts': ['动态', 'Posts'], 'cy.ov.posts_split': ['顾客 {c} · 商家 {s}', 'Customers {c} · stores {s}'],
+  'cy.ov.comments': ['评论', 'Comments'], 'cy.ov.reports': ['举报', 'Reports'],
+  'cy.ov.cases': ['进审核队列', 'Into the queue'], 'cy.ov.closed': ['处理完 {n} 条', '{n} decided'],
+  'cy.ov.avg': ['人工处理平均用时', 'Average time to decide'],
+  'cy.ov.held': ['先审后发 30 分钟内处理', 'Held items decided in 30 minutes'],
+  'cy.ov.held_sub': ['{n} / {all} 条 · 平均 {avg}', '{n} of {all} · average {avg}'],
+  'cy.ov.removed': ['删除', 'Taken down'], 'cy.ov.muted': ['禁言 {n} 次', 'Muted {n} times'],
+  'cy.ov.appeals': ['申诉', 'Appeals'], 'cy.ov.overturned': ['改判 {n}（{pct}）', 'Overturned {n} ({pct})'],
+  'cy.ov.m': ['{n} 分钟', '{n} min'], 'cy.ov.hm': ['{h} 小时 {m} 分', '{h} h {m} min'],
+  'cy.ov.queue': ['现在的队列和最近 30 天', 'The queue now and the last 30 days'],
+  'cy.ov.q_all': ['待处理 {n} 条', '{n} waiting'], 'cy.ov.q_appeals': ['申诉 {n} 条', '{n} appeals'],
+  'cy.ov.q_oldest': ['最早的 {at}', 'Oldest {at}'], 'cy.ov.q_go': ['去审核', 'Review'],
+  'cy.ov.days': ['最近 30 天每天进队列和处理完的条数', 'Items into the queue and decided, each of the last 30 days'],
+  'cy.ov.day_tip': ['{day}：进 {o} 条，处理完 {c} 条', '{day}: {o} in, {c} decided'],
+  'cy.ov.opened': ['进队列', 'In'], 'cy.ov.closed_k': ['处理完', 'Decided'],
+  'cy.ov.cities': ['广场带来的进店和订单（按城市）', 'What the plaza brought, by city'],
+  'cy.ov.cities_hint': ['看过、点开、进店是广场和个人主页里的人数（同一人一天算一次）；广场带来的订单：看过或点过广场里的动态后 24 小时内完成的订单；占比是它占这个城市所有门店完成订单的比例。', 'Seen, opened and to the store count people in the plaza and on people\'s pages (once a person a day). Orders: finished within 24 hours of seeing or opening a post in the plaza. Share: of all finished orders of the city\'s stores.'],
+  'cy.ov.city': ['城市', 'City'], 'cy.ov.c_posts': ['顾客 / 商家动态', 'Customer / store posts'],
+  'cy.ov.c_views': ['看过', 'Seen'], 'cy.ov.c_opens': ['点开', 'Opened'], 'cy.ov.c_enters': ['进店', 'To the store'],
+  'cy.ov.c_orders': ['广场带来的订单', 'Orders from the plaza'], 'cy.ov.c_all': ['全部完成订单', 'All finished orders'], 'cy.ov.c_share': ['占比', 'Share'],
+  'cy.ov.total': ['合计', 'Total'], 'cy.ov.none': ['这个月还没有数据', 'Nothing this month yet'],
   'cy.pz.intro': ['城市由门店地址自动生成（名字先用英文）。可以把几个市合并成顾客理解的城市、起中文和其他语言的名字；店铺数够了自动开放，也可以手工开关。',
     'Cities come from the stores\' addresses (in English at first). Merge several into the city customers know, name it in each language; it opens with enough stores, or by hand.'],
   'cy.pz.pause': ['全平台紧急开关', 'Emergency switch'],

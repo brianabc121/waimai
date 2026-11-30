@@ -35,6 +35,10 @@ type CommunityRules struct {
 	// model ("stub" stands in for one in tests).
 	AIOn    bool   `json:"ai_on"`
 	AIModel string `json:"ai_model"`
+	// AIWriteModel writes stores' posts for them ("帮我写", Q20), at most
+	// AIWriteDay times a store a day; 0 turns it off.
+	AIWriteModel string `json:"ai_write_model"`
+	AIWriteDay   int    `json:"ai_write_day"`
 	// SamplePct of what goes out straight away is looked at afterwards (§11.1).
 	SamplePct int `json:"sample_pct"`
 	// FoldScore: reports adding up to this hide the post or comment (Q16).
@@ -86,7 +90,7 @@ type CommunityRules struct {
 
 func defaultCommunityRules() CommunityRules {
 	return CommunityRules{
-		AIOn: true, AIModel: assistModelHaiku, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
+		AIOn: true, AIModel: assistModelHaiku, AIWriteModel: assistModelHaiku, AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
 		New: CommunityLevel{2, 10, 100}, Normal: CommunityLevel{5, 50, 300}, Limited: CommunityLevel{1, 5, 100},
 		NewDays: 7, NewWrites: 3, LimitedDays: 30,
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30,
@@ -109,11 +113,13 @@ func (r CommunityRules) check() error {
 		!in(r.BrandPostsDay, 1, 100), !in(r.BrandRepliesMinute, 1, 1000),
 		!in(r.ReportAbuseCount, 1, 1000), !in(r.ReportAbusePct, 1, 100), r.ReportLowWeight < 0.1 || r.ReportLowWeight > 1,
 		!in(r.AppealDays, 1, 90), !in(r.PlazaOpenStores, 1, 1000), !in(r.SlowPostMinutes, 1, 1440), !in(r.SlowCommentSecs, 1, 3600),
-		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365):
+		!in(r.SameCount, 2, 100), !in(r.PlazaDayHour, 0, 23), !in(r.StoreHeldDays, 0, 365), !in(r.AIWriteDay, 0, 500):
 		return ErrValidation("a number of the community rules is out of range")
 	}
-	if utf8.RuneCountInString(r.AIModel) > 100 || (r.AIModel != "" && r.AIModel != "stub" && !validModelName(r.AIModel)) {
-		return ErrValidation("not a model name")
+	for _, m := range []string{r.AIModel, r.AIWriteModel} {
+		if utf8.RuneCountInString(m) > 100 || (m != "" && !isStubModel(m) && !validModelName(m)) {
+			return ErrValidation("not a model name")
+		}
 	}
 	return nil
 }

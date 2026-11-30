@@ -35,14 +35,14 @@ function card(v: CardView) {
   const to = cardLink(v)
   if (to) void router.push(to)
 }
-const open = (p: FeedPost) => router.push(`/p/${p.id}`)
+const open = (p: FeedPost) => router.push(`/p/${p.id}?from=store`)
 </script>
 
 <template>
   <div class="sfeed" data-testid="store-feed">
     <div v-if="state.error" class="banner bad" style="margin:12px 16px">{{ state.error }}</div>
     <p v-else-if="!state.busy && !state.posts.length" class="muted none">{{ t('fd.none') }}</p>
-    <PostItem v-for="p in state.posts" :key="p.id" :post="p" :slug="slug" @card="card" @open="open(p)" />
+    <PostItem v-for="p in state.posts" :key="p.id" :post="p" :slug="slug" src="store" @card="card" @open="open(p)" />
     <div v-if="state.more" class="section"><button class="btn block" :disabled="state.busy" data-testid="feed-more" @click="load(false)">{{ t('fd.more') }}</button></div>
     <FeedDialogs />
   </div>

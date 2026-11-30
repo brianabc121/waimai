@@ -29,6 +29,8 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	api.GET("/customer/community/actions", s.myCommunityActions)
 	api.POST("/customer/community/actions/:id/appeal", w, s.customerAppeal)
 	api.GET("/people/:handle/avatar", s.communityAvatar)
+	// who saw, opened, went to the store (post_stats.go)
+	api.POST("/posts/events", s.limit(s.mallLimit), s.postEvents)
 
 	// the store (§5)
 	auth.GET("/merchant/branches/:bid/posts", s.storePosts)
@@ -47,6 +49,8 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/post-actions/:id/appeal", s.storeAppeal)
 	auth.POST("/merchant/branches/:bid/post-videos", s.uploadPostVideo)
 	auth.POST("/merchant/branches/:bid/post-videos/:id/poster", s.uploadPostVideoPoster)
+	auth.GET("/merchant/branches/:bid/post-nudge", s.storePostNudge)
+	auth.POST("/merchant/branches/:bid/post-write", s.writePost)
 
 	// the platform (§11)
 	admin.GET("/community/queue", s.modQueue)
@@ -66,6 +70,44 @@ func (s *Server) postRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/community/words", s.addCommunityWords)
 	admin.DELETE("/community/words/:id", s.deleteCommunityWord)
 	admin.POST("/community/words/scan", s.scanCommunityWords)
+	admin.GET("/community/overview", s.communityOverview)
+}
+
+func (s *Server) postEvents(c *gin.Context) {
+	var in app.PostEventsIn
+	if !bind(c, &in) {
+		return
+	}
+	err := s.App.RecordPostEvents(c, s.viewer(c).CustomerID, in)
+	reply(c, gin.H{"ok": true}, err)
+}
+
+func (s *Server) storePostNudge(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	if !ok {
+		return
+	}
+	out, err := s.App.StorePostNudge(c, bid)
+	reply(c, out, err)
+}
+
+func (s *Server) writePost(c *gin.Context) {
+	bid, ok := branchScope(c, pPost)
+	var in app.PostWriteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	u := currentUser(c)
+	text, err := s.App.WritePost(c, bid, u.ID, u.DisplayName, in)
+	reply(c, gin.H{"text": text}, err)
+}
+
+func (s *Server) communityOverview(c *gin.Context) {
+	out, err := s.App.CommunityOverview(c, c.Query("month"))
+	reply(c, out, err)
 }
 
 // viewer is who reads: the signed-in customer, or nobody.
