@@ -23,9 +23,11 @@ export interface CardView {
   logo?: string; cover?: string; rating?: number; reviews?: number; open?: boolean; open_time?: string; pickup?: boolean; delivery?: boolean
   public_no?: string; status?: string; created_at?: string; total?: number; token?: string
   slug?: string; store?: string; brand_color?: string
-  where?: string // where a platform coupon works
+  where?: string // where a platform coupon works; a listing's area, a job's district
   members?: number; code?: string // a customer group: who is in it, the code that joins it
   loc?: ChatLoc // a customer's location; gone once cleared
+  // a listing (status: its phase) and a job (price to value a unit)
+  free?: boolean; unit?: string; job_kind?: string
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -49,10 +51,10 @@ export const unfurl = (s: CardSide, url: string) => get<Unfurled>(`${unfurlPath(
 export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, c: CardRef) =>
   post('/customer/chat-cards/open', { chat, slug, msg, k: c.k, id: c.id })
 export const pasteTargets = (c: CardRef) => post<{ targets: PasteTarget[] }>('/customer/chat-paste-targets', { k: c.k, id: c.id, b: c.b })
-export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store' | 'group', customer: number, brand?: number) =>
+export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store' | 'group' | 'job', customer: number, brand?: number) =>
   get<{ picks: CardPick[] }>(`/merchant/branches/${bid}/card-picks?tab=${tab}&customer=${customer || ''}${brand ? '&brand=' + brand : ''}`)
 // the platform's drawer (§7.4): any store, a store's products and offers, the manual platform batches
-export const adminCardPicks = (tab: 'store' | 'item' | 'offer' | 'pcoupon', brand = 0, q = '') =>
+export const adminCardPicks = (tab: 'store' | 'item' | 'offer' | 'pcoupon' | 'job', brand = 0, q = '') =>
   get<{ picks: CardPick[] }>(`/admin/card-picks?tab=${tab}${brand ? '&brand=' + brand : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)
 // a platform coupon goes into the customer's account first ("手工发"); the card only says so
 export const giveSupportCoupon = (party: string, batch: number) =>
@@ -75,6 +77,8 @@ export function cardLink(v: CardView): string {
     case 'mycoupon': return `/me/coupons?c=${v.id}`
     case 'pcoupon': return v.mine_id ? `/me/coupons?c=${v.mine_id}` : '/me/coupons'
     case 'group': return v.claimed ? `/groups/${v.id}` : v.code ? `/g/${v.code}?from=invite` : ''
+    case 'listing': return `/market/${v.id}`
+    case 'job': return `/jobs/${v.id}`
   }
   return ''
 }
@@ -88,6 +92,13 @@ export function cardLine(kind: string, text: string): string {
   const k = kind.startsWith('card:') ? kind.slice(5) : ''
   const label = t('cm.kind_' + (cardKinds.includes(k as CardKind) ? k : 'card'))
   return text ? `${label} ${text}` : label
+}
+
+// a job's pay: "₱700–850 / 天"
+export function payWords(v: CardView): string {
+  const cur = v.currency ?? ''
+  const range = (v.value ?? 0) > (v.price ?? 0) ? `${money(v.price ?? 0, cur)}–${money(v.value ?? 0, cur)}` : money(v.price ?? 0, cur)
+  return v.unit ? `${range} / ${t('cm.per_' + v.unit)}` : range
 }
 
 // the coupon in the pages' words: "满 ₱200 减 ₱20"
@@ -105,6 +116,11 @@ extend({
   'cm.kind_group': ['[粉丝群]', '[Group]'], 'cm.tab_group': ['粉丝群', 'Groups'],
   'cm.group_invite': ['邀请你加入粉丝群', 'Join our customer group'], 'cm.group_mark': ['群', 'G'],
   'cm.group_members': ['{n} 人在群里', '{n} members'], 'cm.group_join': ['加入', 'Join'], 'cm.group_open': ['进群聊聊', 'Open'],
+  'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
+  'cm.tab_job': ['招聘', 'Jobs'], 'cm.per_hour': ['小时', 'hour'], 'cm.per_day': ['天', 'day'], 'cm.per_month': ['月', 'month'],
+  'cm.job_part': ['兼职', 'Part-time'], 'cm.job_full': ['全职', 'Full-time'], 'cm.job_hourly': ['小时工', 'Hourly'],
+  'cm.free': ['免费送', 'Free'], 'cm.see_listing': ['看看', 'View'], 'cm.apply': ['看职位', 'View job'],
+  'cm.state_listing_ended': ['已卖出', 'Sold'], 'cm.state_job_gone': ['已招满', 'Filled'],
   'cm.in_account': ['已放入你的账户', 'Added to your account'], 'cm.pc_where': ['限{where}的店铺使用', 'At stores in {where}'],
   'cm.coupon_threshold': ['满 {min} 减 {off}', '{off} off {min}+'], 'cm.coupon_off': ['立减 {off}', '{off} off'],
   // the cards

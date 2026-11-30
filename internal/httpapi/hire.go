@@ -41,6 +41,7 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	b := "/merchant/branches/:bid/hire"
 	auth.GET(b+"/form", s.hireForm)
 	auth.POST(b+"/check", s.hireCheck)
+	auth.POST(b+"/write", s.writeJob)
 	auth.GET(b+"/posts", s.hirePosts)
 	auth.POST(b+"/posts", s.createJob)
 	auth.GET(b+"/posts/:id", s.hirePost)
@@ -661,4 +662,18 @@ func (s *Server) resumeHiring(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.ResumeHiring(c, adminActor(c), id))
+}
+
+func (s *Server) writeJob(c *gin.Context) {
+	bid, ok := branchScope(c, pHire)
+	var in app.JobWriteIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	u := currentUser(c)
+	text, err := s.App.WriteJob(c, bid, u.ID, u.DisplayName, in)
+	reply(c, gin.H{"text": text}, err)
 }

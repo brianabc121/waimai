@@ -319,6 +319,8 @@ type MeetIn struct {
 	At       time.Time `json:"at"`
 	Place    string    `json:"place"`
 	ClientID string    `json:"client_id"`
+	// Spot: a store that is a place to meet (§6.5); Place is its name when empty
+	Spot int64 `json:"spot"`
 }
 
 // meetCard is what a meet message holds.
@@ -329,12 +331,29 @@ type meetCard struct {
 	State    string `json:"state"`
 	By       string `json:"by"`
 	Reminded bool   `json:"reminded,omitempty"`
+	// Spot: the store named, a place to meet
+	Spot *MeetSpot `json:"spot,omitempty"`
 }
 
 // ProposeMeet sends the card to meet; the other side says yes or no. A new
 // card replaces the one still asked.
 func (a *App) ProposeMeet(ctx context.Context, customerID, threadID int64, in MeetIn) (*SentDeal, error) {
 	in.Place = strings.TrimSpace(in.Place)
+	var spot *MeetSpot
+	if in.Spot != 0 {
+		if _, _, err := listingThread(ctx, a.DB, customerID, threadID, false); err != nil {
+			return nil, err
+		}
+		s, err := meetSpotFor(ctx, a.DB, threadID, in.Spot)
+		if err != nil {
+			return nil, err
+		}
+		s.Km = 0
+		spot = s
+		if in.Place == "" {
+			in.Place = cutText(s.Name, 60)
+		}
+	}
 	switch {
 	case in.Place == "" || utf8.RuneCountInString(in.Place) > 60:
 		return nil, ErrValidation("say where, in at most 60 characters")
@@ -370,7 +389,7 @@ func (a *App) ProposeMeet(ctx context.Context, customerID, threadID int64, in Me
 			t.ID); err != nil {
 			return err
 		}
-		card := meetCard{At: in.At.UTC(), Place: in.Place, State: "asked", By: t.sideOf(p)}
+		card := meetCard{At: in.At.UTC(), Place: in.Place, State: "asked", By: t.sideOf(p), Spot: spot}
 		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "meet", Body: in.Place, Data: card, Client: in.ClientID, AlertKey: "meet"}, tags, out)
 	})
 	if err != nil {
@@ -485,6 +504,10 @@ type ListingDealView struct {
 	Side    string     `json:"side"`
 	Listing ListingPin `json:"listing"`
 	Other   PostFace   `json:"other"`
+	// Review: the reviews of the sale, once it was sold to this buyer (§6.7)
+	Review *DealReview `json:"review,omitempty"`
+	// Buyer: what sellers said of the buyer, for the seller only
+	Buyer *BuyerRecord `json:"buyer,omitempty"`
 }
 
 // ListingDealOf reads a conversation of a listing, up to 200 messages before an id.
@@ -511,6 +534,14 @@ func (a *App) ListingDealOf(ctx context.Context, customerID, threadID, before in
 		return nil, err
 	}
 	out.Other = faces[other]
+	if out.Review, err = reviewOf(ctx, a.DB, t, t.sideOf(p)); err != nil {
+		return nil, err
+	}
+	if out.Side == "seller" {
+		if out.Buyer, err = buyerRecord(ctx, a.DB, t.CustomerID); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 

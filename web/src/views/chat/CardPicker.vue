@@ -9,12 +9,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../../api'
 import { locale, mn, money, t } from '../../i18n'
-import { CARD_MAX, NOTE_MAX, adminCardPicks, cardKey, cardPicks, couponWords, giveSupportCoupon, type CardPick, type CardRef, type CardView } from '../../cards'
+import { CARD_MAX, NOTE_MAX, adminCardPicks, cardKey, cardPicks, couponWords, giveSupportCoupon, payWords, type CardPick, type CardRef, type CardView } from '../../cards'
 import { recentItems } from '../../cardRecent'
 import { latest } from '../../retry'
 import type { Storefront } from '../../types'
 
-type Tab = 'item' | 'offer' | 'store' | 'pcoupon' | 'group'
+type Tab = 'item' | 'offer' | 'store' | 'pcoupon' | 'group' | 'job'
 const props = defineProps<{
   mode: 'customer' | 'desk' | 'platform'
   slug?: string // the customer's store
@@ -30,7 +30,7 @@ const emit = defineEmits<{ send: [refs: CardRef[], note: string, views: CardView
 
 // the platform chooses a store before its products and offers
 const tab = ref<Tab>(props.mode === 'platform' && props.tab !== 'pcoupon' ? 'store' : props.tab ?? 'item')
-const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store', 'group'])
+const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store', 'group', 'job'])
   : props.mode === 'platform' ? ['store', 'item', 'offer', ...(props.party?.startsWith('c_') ? ['pcoupon' as const] : [])] : [])
 // the platform's chosen store (brand), whose products and offers it sends
 const store = ref<{ brand: number; name: string } | null>(null)
@@ -61,7 +61,7 @@ async function loadCustomer(): Promise<Loaded> {
   return { rows: out, cats: names }
 }
 async function loadDesk(): Promise<Loaded> {
-  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store' | 'group', props.customer ?? 0, props.brand)
+  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store' | 'group' | 'job', props.customer ?? 0, props.brand)
   return { rows: r.picks, cats: catsOf(r.picks) }
 }
 async function loadPlatform(): Promise<Loaded> {
@@ -125,6 +125,7 @@ function line(v: CardView): string {
     case 'store': return v.open ? t('cm.open') : t('cm.closed')
     case 'group': return t('cm.group_members', { n: v.members ?? 0 })
     case 'pcoupon': return couponWords(v) + (v.where ? ' · ' + t('cm.pc_where', { where: v.where }) : '')
+    case 'job': return [v.job_kind ? t('cm.job_' + v.job_kind) : '', payWords(v)].filter(Boolean).join(' · ')
     default: return v.text ?? ''
   }
 }

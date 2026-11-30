@@ -42,7 +42,7 @@ const (
 // cardKinds are the cards this system knows.
 var cardKinds = map[string]bool{
 	"item": true, "promo": true, "coupon": true, "tier": true, "store": true, "order": true, "mycoupon": true,
-	"pcoupon": true, "loc": true, "group": true,
+	"pcoupon": true, "loc": true, "group": true, "listing": true, "job": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -50,9 +50,9 @@ var cardKinds = map[string]bool{
 // what a store sells; the platform also a platform coupon it has just
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order", "loc"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group"},
-	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job"},
+	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job"},
 }
 
 // readCards checks a message's cards have the shape this system knows: 1 to
@@ -205,6 +205,10 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups g JOIN branches b ON b.id = g.branch_id
 			WHERE g.id=$1 AND `+branchMatch("g.branch_id", 2)+` AND g.status='active' AND b.deleted_at IS NULL
 			AND coalesce((SELECT mode FROM group_countries WHERE country_code = b.country_code), 'open') <> 'closed')`, r.ID, scope).Scan(&ok)
+	case "listing": // cards_market.go
+		err = q.QueryRow(ctx, listingSendableSQL, r.ID).Scan(&ok)
+	case "job":
+		err = q.QueryRow(ctx, jobSendableSQL, r.ID, scope).Scan(&ok)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -289,6 +293,11 @@ type CardView struct {
 	Where string `json:"where,omitempty"`
 	// a customer's location (§9): gone once cleared, CreatedAt says when it was sent
 	Loc *ChatLocation `json:"loc,omitempty"`
+	// a listing (Where is its area, Status its phase) and a job (Price to
+	// Value a Unit, JobKind full, part or hourly)
+	Free    bool   `json:"free,omitempty"`
+	Unit    string `json:"unit,omitempty"`
+	JobKind string `json:"job_kind,omitempty"`
 	// an order
 	PublicNo  string     `json:"public_no,omitempty"`
 	Status    string     `json:"status,omitempty"`
@@ -345,7 +354,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 	}{
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
-		{"group", a.viewGroupCards},
+		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

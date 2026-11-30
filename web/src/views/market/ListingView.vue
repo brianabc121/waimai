@@ -6,7 +6,8 @@
 // their switches instead.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { t } from '../../i18n'
+import { copyCard } from '../../cardClip'
+import { intlTag, t } from '../../i18n'
 import { dayAgo } from '../../jobs'
 import { LISTING_REPORT_REASONS, catName, condName, deleteListing, kmText, leavingText, listingDetail, marketError, priceText, replyText,
   reportListing, setPhase, sinceText, startDeal, wantListing, type ListingDetail } from '../../market'
@@ -78,6 +79,16 @@ async function copy() {
   menu.value = false
   try { await navigator.clipboard.writeText(location.origin + `/market/${props.id}`); say(t('xz.copied')) } catch { /* no clipboard */ }
 }
+// "copy card" (docs/CARD_MESSAGE_DESIGN.md §6.6, SECONDHAND_JOBS §13): pasted
+// to a store or support; the text has no price, which can change
+function copyListing() {
+  menu.value = false
+  const l = it.value
+  if (!l) return
+  void copyCard({ card: { k: 'listing', id: l.id }, name: l.title, pic: l.photo_list[0]?.url }, t('xz.clip', { title: l.title }))
+}
+const ratingMark = (r: string) => r === 'good' ? '👍' : r === 'bad' ? '👎' : '•'
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 async function report() { menu.value = false; if (await signedIn(router)) reporting.value = true }
 async function block() {
   menu.value = false
@@ -125,6 +136,7 @@ async function remove() {
     <div v-if="menu" class="menu card" data-testid="listing-menu-list">
       <button type="button" @click="share(); menu = false">{{ t('xz.share') }}</button>
       <button type="button" @click="copy">{{ t('xz.copy') }}</button>
+      <button v-if="it && (!it.status || it.status === 'published')" type="button" data-testid="listing-copy-card" @click="copyListing">{{ t('cc.copy') }}</button>
       <template v-if="it && !it.mine">
         <button type="button" data-testid="listing-report" @click="report">{{ t('xz.report') }}</button>
         <button v-if="it.seller.handle" type="button" data-testid="listing-block" @click="block">{{ t('xz.block') }}</button>
@@ -173,10 +185,19 @@ async function remove() {
       <div v-if="face" class="card seller" data-testid="listing-seller">
         <img v-if="pic" :src="pic" alt="" class="ava" /><span v-else class="ava ph">{{ [...face.name][0] }}</span>
         <span class="grow"><b>{{ face.name }} <span v-if="face.real" class="real">✓ {{ t('xz.real') }}</span></b>
-          <small class="muted">{{ sellerLine }}</small>
+          <small class="muted">{{ sellerLine }}<template v-if="face.reviews"> · <span class="good" data-testid="seller-good">{{ t('xz.good_n', { n: face.good }) }}</span></template></small>
           <small v-if="face.reply_mins !== undefined" class="muted">{{ replyText(face.reply_mins) }}</small>
           <small v-if="face.leaving_on" class="leave">{{ leavingText(face.leaving_on) }}</small></span>
         <router-link v-if="face.handle" :to="personPath(face.handle) + '?tab=selling'" class="btn small">{{ t('xz.seller_all') }}</router-link>
+      </div>
+
+      <div v-if="face?.recent?.length" class="card reviews" data-testid="seller-reviews">
+        <b>{{ t('xz.rv.recent') }}</b>
+        <div v-for="r in face.recent" :key="r.id" class="rv" :class="r.rating">
+          <span class="mk" :title="t('xz.rv.' + r.rating)">{{ ratingMark(r.rating) }}</span>
+          <span class="grow"><span>{{ r.body || t('xz.rv.' + r.rating) }}</span>
+            <small class="muted">{{ [r.from?.name, r.title, dayOf(r.at)].filter(Boolean).join(' · ') }}</small></span>
+        </div>
       </div>
 
       <div class="card safety" data-testid="listing-safety"><b>🛡 {{ t('xz.safety') }}</b><p>{{ t('xz.safety_text') }}</p></div>
@@ -256,6 +277,13 @@ h1 { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
 .seller b { font-size: 15px; }
 .real { font-size: 11px; font-weight: 500; color: #23784b; background: #e6f3ea; border-radius: 5px; padding: 1px 6px; }
 .leave { color: #9a5b00; font-size: 12px; }
+.good { color: #23784b; }
+.reviews { display: grid; gap: 8px; }
+.reviews > b { font-size: 14px; }
+.rv { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.5; }
+.rv .mk { flex: none; width: 20px; text-align: center; }
+.rv.bad .mk { filter: grayscale(.3); }
+.rv span { overflow-wrap: anywhere; }
 .safety { background: #fff8e8 !important; border: 1px solid #f0d49a; color: #7a4c00; }
 .safety p { margin: 4px 0 0; font-size: 13px; line-height: 1.7; }
 .alone { margin: 0 0 76px; line-height: 1.6; }

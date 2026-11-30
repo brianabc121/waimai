@@ -476,6 +476,9 @@ async function sendReport() {
         <section v-if="chatOn">
           <router-link class="btn block" data-testid="store-chat" :to="`/chat/${store.branch.slug}`">{{ t('ch.contact_store') }}</router-link>
         </section>
+        <section v-if="store.branch.meet_spot" data-testid="store-meet-spot">
+          <p class="meetspot">🤝 {{ t('sf.meet_spot') }}</p>
+        </section>
         <StoreJobsBlock :slug="slug" />
         <section v-if="store.branch.delivery_enabled && store.zones.length">
           <h3>{{ t('zones') }}</h3>
@@ -772,6 +775,7 @@ async function sendReport() {
 .about h3:first-child { margin-top: 0; }
 .about p { margin: 6px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .about .zone { padding: 6px 0 0; color: var(--muted); }
+.about .meetspot { margin: 0; color: #2f6a47; }
 .reportbtn { border: 0; background: none; padding: 0; color: #7a1b2b; font-size: 15px; cursor: pointer; }
 
 .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }

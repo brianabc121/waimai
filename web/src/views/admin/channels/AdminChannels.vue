@@ -171,6 +171,7 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <label class="fld"><span>{{ t('ad.ch.r.market_low_pct') }}</span><input v-model.number="s.rules.market_low_pct" type="number" min="0" max="100" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.market_fold_score') }}</span><input v-model.number="s.rules.market_fold_score" type="number" min="0.5" max="100" step="0.5" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.market_sample_pct') }}</span><input v-model.number="s.rules.market_sample_pct" type="number" min="0" max="100" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_fill_day') }}</span><input v-model.number="s.rules.market_fill_day" type="number" min="0" max="100" data-testid="ch-market-fill" /></label>
         <div class="mcats"><span class="small">{{ t('ad.ch.r.market_cats') }}</span>
           <div v-for="c in marketCats" :key="c" class="mcat" :data-testid="'chs-mcat-' + c">
             <label><input type="checkbox" :checked="s.rules.market_categories.includes(c)" @change="toggleMarketCat(c)" /> {{ listingCat(c) }}</label>

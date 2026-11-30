@@ -11,6 +11,7 @@ export interface MinWage { id: number; country: string; region: string; amount: 
 export interface JobForm {
   categories: HireCategory[]; perks: string[]; langs: string[]; shifts: JobShift[]; currency: string; address: string; located: boolean
   min_wage?: MinWage; brands: PostFace[]; brand_ids: number[]; job_days: number; jobs_on: boolean; off_until?: string; off_forever?: boolean
+  write?: boolean // "帮我写描述" is on
 }
 export interface JobIn {
   brand_id: number; category: string; title: string; kind: string; headcount: number; pay_min: number; pay_max: number; pay_unit: string
@@ -40,6 +41,8 @@ const hb = (bid: number) => `/merchant/branches/${bid}/hire`
 export const hireForm = (bid: number) => get<JobForm>(hb(bid) + '/form')
 export const hireCheck = (bid: number, job: JobIn, id = 0) => post<JobCheck>(hb(bid) + '/check' + (id ? `?id=${id}` : ''), job)
 export const storeJobList = (bid: number) => get<{ jobs: StoreJob[] }>(hb(bid) + '/posts')
+// writeJob: the description written from the form and a few words (§7.2), into the box, not posted
+export const writeJob = (bid: number, job: JobIn, hint: string) => post<{ text: string }>(hb(bid) + '/write', { ...job, hint })
 export const createJob = (bid: number, job: JobIn, key = newKey()) => post<{ id: number; status: string; flags: string[] }>(hb(bid) + '/posts', job, { 'Idempotency-Key': key })
 export const storeJob = (bid: number, id: number) => get<StoreJob>(hb(bid) + `/posts/${id}`)
 export const editJob = (bid: number, id: number, job: JobIn) => put<{ id: number; status: string; flags: string[] }>(hb(bid) + `/posts/${id}`, job)
@@ -93,6 +96,9 @@ export function hireError(e: unknown): string {
     case 'HIRED': return t('hr.e.hired')
     case 'PHONE_ASKED': return t('hr.e.phone_asked')
     case 'BRAND_UNKNOWN': return t('hr.e.brand')
+    case 'AI_WRITE_OFF': return t('hr.w.e_off')
+    case 'AI_WRITE_LIMIT': return t('hr.w.e_limit')
+    case 'AI_WRITE_FAILED': return t('hr.w.e_failed')
     case 'APPEALED': return t('fd.e_appealed')
     case 'APPEAL_LATE': return t('fd.e_appeal_late')
   }
@@ -138,6 +144,13 @@ extend({
   'hr.f.perks': ['福利', 'Perks'], 'hr.f.langs': ['语言', 'Languages'], 'hr.f.lang_hint': ['语言能力可以要求，民族不可以（“会说普通话”可以，“限华人”不行）', 'You may ask for a language, never a people ("speaks Mandarin" is fine, "Chinese only" is not)'],
   'hr.f.experience': ['经验', 'Experience'], 'hr.f.permit': ['工作身份（必选一项）', 'Right to work (pick one)'],
   'hr.f.body': ['描述', 'Description'],
+  'hr.w.go': ['帮我写描述', 'Write it for me'], 'hr.w.busy': ['正在写…', 'Writing…'],
+  'hr.w.hint_ph': ['补充几句（选填）：比如“周末忙，要能搬货”', 'A few words (optional), e.g. "busy weekends, some lifting"'],
+  'hr.w.note': ['先选好职位类型、名称和工资，AI 按表单写一段，你改好再发布；不会编造待遇', 'Choose the kind, name and pay first. AI writes from the form for you to change before posting; it makes nothing up'],
+  'hr.w.replace': ['用 AI 写的描述替换现在的内容？', 'Replace the description with what AI wrote?'],
+  'hr.w.e_off': ['平台还没有开通帮写', 'Writing help is not set up yet'],
+  'hr.w.e_limit': ['今天的帮写次数用完了，明天再来', 'Today\'s writing help is used up; try again tomorrow'],
+  'hr.w.e_failed': ['这次没写出来，补充几句再试试', 'Nothing came out this time; add a few words and try again'],
   'hr.f.body_ph': ['工作内容、要求、怎么来上班等，最多 1000 字。不能写联系方式和链接，不能写年龄、性别、相貌、婚育、籍贯、民族、宗教的要求，不能向求职者收任何费用。',
     'What the work is and what it asks, up to 1000 characters. No contacts or links; nothing about age, sex, looks, marriage, birthplace, people or religion; never ask an applicant for money.'],
   'hr.f.photos': ['照片（店内、后厨、宿舍，最多 6 张，可不传）', 'Pictures (the store, the kitchen, housing; up to 6, optional)'],

@@ -35,3 +35,11 @@ test('the copied link of an order is its number, never the order page', () => {
   // on the store's own site the link stays on it
   assert.equal(clipLinkFor('https://yipinxiang.example.com', { k: 'item', id: 12 }, { store: '/', offers: '/offers' }), 'https://yipinxiang.example.com/?item=12')
 })
+
+test('a listing and a job are their pages, with no brand', () => {
+  const at = { store: '/mall/s/yipinxiang', offers: '/mall/s/yipinxiang/offers' }
+  const o = 'https://order.example.com'
+  assert.equal(clipLinkFor(o, { k: 'listing', id: 44 }, at), 'https://order.example.com/market/44')
+  assert.equal(clipLinkFor(o, { k: 'job', id: 7 }, at), 'https://order.example.com/jobs/7')
+  assert.deepEqual(readRefs([{ k: 'listing', id: 44, b: 3 }, { k: 'job', id: 7 }]), [{ k: 'listing', id: 44 }, { k: 'job', id: 7 }])
+})
