@@ -158,6 +158,7 @@ export const router = createRouter({
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
+        { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },

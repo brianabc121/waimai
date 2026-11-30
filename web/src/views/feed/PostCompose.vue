@@ -6,14 +6,15 @@ import { computed, reactive, ref } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
-import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, type FeedPost, type PostIn, type PostMedia } from '../../posts'
+import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PostIn, type PostMedia } from '../../posts'
 import { newKey } from '../../api'
 import type { BrandRef } from '../../types'
 import CardPicker from '../chat/CardPicker.vue'
 import PostItem from './PostItem.vue'
 import { uploadPostImage, uploadPostVideo, VIDEO_MAX_MB, VIDEO_MAX_SECS, videoInfo } from './postUpload'
 
-const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null }>()
+// aiWrite: "帮我写" is set up (Q20)
+const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean }>()
 const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
 
 const editing = !!props.post
@@ -55,6 +56,19 @@ function useTemplate(x: string) {
   if (x === 'event' && !f.cards.length) picker.value = 'offer'
 }
 if (!editing && !f.body) fill()
+
+// ---- "帮我写" (Q20): a few words, and the model writes the text to change before posting ----
+const ai = reactive({ open: false, hint: '', busy: false, error: '' })
+async function write() {
+  if (ai.busy || (!ai.hint.trim() && !f.template)) return
+  if (f.body.trim() && f.body !== filled && !confirm(t('ps.ai_replace'))) return
+  ai.busy = true; ai.error = ''
+  const hint = [ai.hint.trim(), itemName.value].filter(Boolean).join(' · ').slice(0, 200)
+  try {
+    f.body = filled = (await writeForMe(props.bid, { brand_id: f.brand, template: f.template, hint })).text
+    ai.open = false
+  } catch (e) { ai.error = communityError(e) } finally { ai.busy = false }
+}
 
 // ---- pictures or a video ----
 const pics = computed(() => f.media.filter(m => m.t === 'image'))
@@ -171,6 +185,18 @@ async function save() {
           <textarea v-model="f.body" rows="5" :maxlength="POST_TEXT_MAX" :placeholder="t('ps.text_ph')" data-testid="pc-text"></textarea>
           <small class="muted count">{{ f.body.length }} / {{ POST_TEXT_MAX }}</small>
         </label>
+        <div v-if="aiWrite" class="ai" data-testid="pc-ai">
+          <button v-if="!ai.open" type="button" class="btn small" data-testid="pc-ai-open" @click="ai.open = true">✦ {{ t('ps.ai') }}</button>
+          <template v-else>
+            <div class="ai-row">
+              <input v-model="ai.hint" maxlength="200" :placeholder="t('ps.ai_ph')" data-testid="pc-ai-hint" @keydown.enter.prevent="write" />
+              <button type="button" class="btn primary small" :disabled="ai.busy || (!ai.hint.trim() && !f.template)" data-testid="pc-ai-write" @click="write">{{ ai.busy ? t('ps.ai_busy') : t('ps.ai_go') }}</button>
+              <button type="button" class="btn small" @click="ai.open = false">{{ t('ps.cancel') }}</button>
+            </div>
+            <small class="muted">{{ t('ps.ai_note') }}</small>
+          </template>
+          <small v-if="ai.error" class="bad" data-testid="pc-ai-error">{{ ai.error }}</small>
+        </div>
         <div class="fld">
           <span class="lb">{{ t('ps.media') }} <small class="muted">{{ t('ps.media_hint') }}</small></span>
           <div class="media">
@@ -242,6 +268,11 @@ async function save() {
 .lb small { font-weight: 400; }
 textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; min-height: 110px; }
 .count { justify-self: end; }
+.ai { display: grid; gap: 6px; margin-top: -6px; }
+.ai > .btn { justify-self: start; }
+.ai-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-row input { flex: 1; min-width: 180px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.ai .bad { color: var(--bad); }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; justify-self: start; }
 .seg button { border: 0; border-inline-end: 1px solid var(--line); background: none; color: var(--ink); padding: 6px 14px; font: inherit; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .seg button:last-child { border-inline-end: 0; }

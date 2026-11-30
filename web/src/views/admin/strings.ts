@@ -324,6 +324,8 @@ extend({
   'ad.task.ai_relay_check': ['中转站线路检查', 'Relay line check'], 'ad.count.ai_relay_check': ['试了 {n} 把密钥', '{n} keys tried'],
   'ad.task.assist_nightly': ['消息助手夜间整理', 'Assistant night tidy-up'], 'ad.count.assist_nightly': ['整理了 {n} 家店', '{n} stores tidied up'],
   'ad.task.membership_reminders': ['商家会员到期提醒', 'Store membership reminders'], 'ad.count.membership_reminders': ['发了 {n} 条', '{n} sent'],
+  'ad.task.publish_posts': ['发出定时动态', 'Publish scheduled posts'], 'ad.count.publish_posts': ['发出 {n} 条', '{n} published'],
+  'ad.task.post_orders': ['动态带来的订单', 'Orders brought by posts'], 'ad.count.post_orders': ['记下 {n} 单', '{n} orders matched'],
   'ad.wallet_ok': ['店铺余额账本最近一次核对（{at}）没有问题', 'The store balance books were last checked {at}: no problems'],
   'ad.wallet_bad': ['店铺余额账本核对发现 {n} 个问题（{at}），请检查：', 'The store balance check found {n} problems ({at}). Look into them:'],
   'ad.count.expire_pending': ['取消 {n} 单', '{n} cancelled'], 'ad.count.release_scheduled': ['放出 {n} 单', '{n} released'], 'ad.count.expire_addons': ['失效 {n} 次', '{n} dropped'], 'ad.count.jobs': ['处理 {n} 条', '{n} run'], 'ad.count.jobs_long': ['处理 {n} 条', '{n} run'], 'ad.count.rider_trips': ['检查 {n} 趟', '{n} checked'],

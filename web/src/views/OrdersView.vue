@@ -42,6 +42,7 @@ import { copyText, voidMessage, voidNote, voidsOf } from '../voids'
 import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
 import './start/startStrings'
+import PostNudge from './feed/PostNudge.vue'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
@@ -334,6 +335,7 @@ const guideCard = computed(() => {
     </div>
     <router-link v-if="guideCard" class="guidecard" to="/merchant/start" data-testid="guide-card">
       <span class="grow">{{ guideCard }}</span><b>{{ t('og.continue') }} ›</b></router-link>
+    <PostNudge v-else-if="can('post.write')" :bid="bid" />
     <div v-if="!online" class="banner warn" style="margin-bottom:12px">{{ t('offline') }}</div>
     <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
     <div v-else-if="approvedBy" class="banner ok" style="margin-bottom:12px" data-testid="approved-by">{{ approvedBy }}</div>

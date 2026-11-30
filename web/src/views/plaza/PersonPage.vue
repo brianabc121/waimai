@@ -9,6 +9,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, coverOf, personPage, plazaError, type PersonPage as Page } from '../../plaza'
 import { avatarOf } from '../../posts'
+import { vPostSeen } from '../../postStats'
 import { storePath } from '../../site'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, note, reportIt, signedIn } from '../feed/feed'
@@ -109,7 +110,7 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
           <template v-if="tab === 'posts'">
             <p v-if="!page.grid.length" class="muted none">{{ t('pz.no_posts') }}</p>
             <div class="grid" data-testid="person-grid">
-              <router-link v-for="p in page.grid" :key="p.id" :to="`/p/${p.id}`" class="cell" data-testid="person-post" :data-id="p.id">
+              <router-link v-for="p in page.grid" :key="p.id" v-post-seen="[p.id, 'person']" :to="`/p/${p.id}?from=person`" class="cell" data-testid="person-post" :data-id="p.id">
                 <img v-if="coverOf(p)" :src="coverOf(p)!.url" alt="" loading="lazy" />
                 <span v-else class="tx">{{ p.body }}</span>
                 <span class="lk">♡ {{ p.likes }}</span>

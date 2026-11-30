@@ -36,7 +36,7 @@ func communityRules(t *testing.T, mod func(*app.CommunityRules)) {
 }
 
 func defaultRules() app.CommunityRules {
-	return app.CommunityRules{AIOn: true, AIModel: "claude-haiku-5-5", SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
+	return app.CommunityRules{AIOn: true, AIModel: "claude-haiku-5-5", AIWriteModel: "claude-haiku-5-5", AIWriteDay: 30, SamplePct: 10, FoldScore: 3, NewHeld: 3, AgeMin: 16,
 		New: app.CommunityLevel{Posts: 2, Comments: 10, Likes: 100}, Normal: app.CommunityLevel{Posts: 5, Comments: 50, Likes: 300},
 		Limited: app.CommunityLevel{Posts: 1, Comments: 5, Likes: 100}, NewDays: 7, NewWrites: 3, LimitedDays: 30,
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30, BrandPostsDay: 10, BrandRepliesMinute: 10,

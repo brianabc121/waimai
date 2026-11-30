@@ -1,0 +1,97 @@
+// What people do with posts (docs/FEED_PLAZA_DESIGN.md §5.3, §15): a post
+// seen on the screen for a second, opened, or the way into its store. The
+// marks are sent a few at a time; the server counts each person once a day,
+// a device standing in for someone not signed in.
+import type { Directive } from 'vue'
+
+export type PostEventKind = 'view' | 'open' | 'enter'
+// where it happened: the store's page, the plaza, a person's page, a post opened by itself
+export type PostSrc = '' | 'store' | 'plaza' | 'person' | 'detail'
+interface Mark { id: number; k: PostEventKind; src: PostSrc }
+
+const deviceKey = 'post-device'
+let device = ''
+function deviceID(): string {
+  if (device) return device
+  try {
+    device = localStorage.getItem(deviceKey) ?? ''
+    if (!device) {
+      device = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')
+      localStorage.setItem(deviceKey, device)
+    }
+  } catch {
+    // private window: a device for this page only
+    if (!device) device = Math.random().toString(36).slice(2, 14).padEnd(12, '0')
+  }
+  return device
+}
+
+const queue: Mark[] = []
+// once a page: what was already sent
+const sent = new Set<string>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
+export function postEvent(id: number, k: PostEventKind, src: PostSrc = '') {
+  if (!id) return
+  // who opened a post or went to the store from it saw it too
+  if (k !== 'view') postEvent(id, 'view', src)
+  const key = `${id}:${k}:${src}`
+  if (sent.has(key)) return
+  sent.add(key)
+  queue.push({ id, k, src })
+  if (queue.length >= 40) flush()
+  else if (!timer) timer = setTimeout(flush, 3000)
+}
+
+export function flush() {
+  if (timer) { clearTimeout(timer); timer = undefined }
+  if (!queue.length) return
+  const events = queue.splice(0, 50)
+  // keepalive: it still goes out when the page closes
+  void fetch('/api/v1/posts/events', {
+    method: 'POST', credentials: 'same-origin', keepalive: true,
+    headers: { 'X-Requested-With': 'waimai-web', 'X-Session': 'staff', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device: deviceID(), events }),
+  }).catch(() => { /* a lost mark is only a number */ })
+  if (queue.length) timer = setTimeout(flush, 3000)
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush() })
+}
+
+// v-post-seen="[id, src]": counts a view once the post has been at least
+// half on the screen for a second.
+const watched = new WeakMap<Element, { id: number; src: PostSrc; t?: ReturnType<typeof setTimeout> }>()
+let observer: IntersectionObserver | undefined
+function watch(): IntersectionObserver | undefined {
+  if (observer || typeof IntersectionObserver === 'undefined') return observer
+  observer = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      const w = watched.get(e.target)
+      if (!w) continue
+      if (e.isIntersecting) {
+        if (!w.t) w.t = setTimeout(() => { postEvent(w.id, 'view', w.src); observer?.unobserve(e.target); watched.delete(e.target) }, 1000)
+      } else if (w.t) {
+        clearTimeout(w.t); w.t = undefined
+      }
+    }
+  }, { threshold: 0.5 })
+  return observer
+}
+
+export const vPostSeen: Directive<Element, [number, PostSrc] | undefined> = {
+  mounted(el, b) {
+    if (!b.value || !b.value[0]) return
+    const o = watch()
+    if (!o) return
+    watched.set(el, { id: b.value[0], src: b.value[1] })
+    o.observe(el)
+  },
+  beforeUnmount(el) {
+    const w = watched.get(el)
+    if (w?.t) clearTimeout(w.t)
+    watched.delete(el)
+    observer?.unobserve(el)
+  },
+}

@@ -6,7 +6,11 @@
 // the platform, which lets it out; somebody else chooses the city, finds the
 // card, opens the post and the writer's page; the writer hides the page, the
 // other one blocks them and unblocks again; the platform's emergency switch
-// makes the plaza read-only and is turned off again.
+// makes the plaza read-only and is turned off again. Third batch: the owner
+// has the text written ("帮我写", a stand-in model); the customer's finished
+// order says "晒一晒", which opens the writing with the store and what they
+// had chosen; the owner's list counts who saw the post; the platform's
+// "社区总览" lists the city.
 // Usage: BASE_URL=http://localhost:8080 node e2e/plaza.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -62,7 +66,8 @@ const admin = await open({ width: 1440, height: 900 })
 await login(admin, 'admin')
 const rulesBefore = await api(admin, 'GET', '/admin/community/settings')
 // and the owner's ten posts a day are not used up by runs earlier today
-await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, ai_on: false, brand_posts_day: 100 })
+// "帮我写" with the stand-in model, which writes the owner's words back
+await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, ai_on: false, brand_posts_day: 100, ai_write_model: 'stub', ai_write_day: 30 })
 const listBefore = await api(admin, 'GET', '/admin/community/plazas')
 const phBefore = listBefore.countries.find(c => c.code === 'PH') ?? { mode: 'stores', age_min: 0, phone_prefix: '' }
 const makati = listBefore.plazas.find(p => p.country === 'PH' && p.name === 'Makati')
@@ -89,6 +94,13 @@ await owner.goto(BASE + '/merchant/posts')
 await owner.click(tid('post-new'))
 await owner.waitForSelector(tid('post-compose'))
 expect(await owner.isChecked(tid('pc-plaza')), '"also to the plaza" is ticked to begin with')
+await owner.click(tid('pc-ai-open'))
+await owner.fill(tid('pc-ai-hint'), '卤肉饭加量')
+await owner.click(tid('pc-ai-write'))
+await owner.waitForFunction(() => document.querySelector('[data-testid=pc-text]')?.value.includes('欢迎来店里尝尝'))
+expect((await owner.inputValue(tid('pc-text'))).includes('卤肉饭加量'), '"帮我写" puts a text with the owner\'s words in the box')
+await shot(owner, 'pz-00-ai-write')
+step('"帮我写" writes the text from a few words, into the box to change')
 await owner.fill(tid('pc-text'), `今天的卤肉饭加量不加价 店${stamp}`)
 await owner.click(tid('pc-publish'))
 const srow = owner.locator(tid('store-post'), { hasText: `店${stamp}` })
@@ -140,6 +152,11 @@ await cust.locator('.bottombar .btn.primary').click()
 await cust.waitForURL('**/o/**')
 await cust.waitForSelector(tid('status'))
 await finish((await cust.locator(tid('order-no')).innerText()).trim())
+const orderPage = cust.url()
+await cust.reload()
+await cust.waitForSelector(tid('order-share'))
+await shot(cust, 'pz-01b-share')
+step('the finished order says "晒一晒"')
 
 await cust.goto(BASE + '/plaza')
 await cust.waitForSelector(`${tid('plaza')}[data-city="${makati.id}"]`)
@@ -152,20 +169,16 @@ await cust.click(tid('cities-close'))
 step('the plaza opens in the city of their last order; the city sheet lists it ticked')
 
 // ---- writing: a picture, the store, what they had; the gate the first time ----
-await cust.click(tid('plaza-write'))
+// "晒一晒" on the order: the store and what they had are chosen already
+await cust.goto(orderPage)
+await cust.click(tid('order-share-go'))
 await cust.waitForURL('**/plaza/write**')
 await cust.waitForSelector(tid('compose-body'))
+await cust.waitForSelector(`${tid('compose-same')} button.on`)
 await cust.fill(tid('compose-body'), `卤肉饭真的香，肉很入味 e2e${stamp}`)
 await cust.setInputFiles(tid('compose-file'), await picture(cust))
 await cust.waitForSelector(`${tid('compose-photo')}:not([data-busy])`)
 await cust.click('[data-topic=show]')
-await cust.click(tid('compose-tag'))
-await cust.waitForSelector(tid('tag-sheet'))
-const ord = cust.locator(tid('tag-order')).first()
-await ord.locator('.oh input').check()
-await ord.locator('.its input').first().check()
-await cust.click(tid('tag-ok'))
-await cust.waitForSelector(`${tid('compose-same')} button.on`)
 expect((await cust.locator(tid('compose-to')).innerText()).includes('Makati'), 'it goes to the store\'s city')
 await shot(cust, 'pz-03-compose')
 await cust.click(tid('compose-publish'))
@@ -179,7 +192,7 @@ const postId = Number(new URL(cust.url()).pathname.split('/').pop())
 let mine = await api(cust, 'GET', `/posts/${postId}`)
 expect(mine.tag && mine.tag.store.name, 'the store is tagged')
 expect(mine.tag.items.length === 1, 'with what they had')
-step(`a customer writes #${postId} with a picture, the store and "同款", joining the community on the way`)
+step(`from "晒一晒", a customer writes #${postId} with a picture, the store and "同款", joining the community on the way`)
 
 if (mine.status !== 'published') {
   // a new customer's first posts are looked at first (§12.2)
@@ -227,7 +240,7 @@ await shot(other, 'pz-06-plaza')
 step('somebody else chooses Makati and finds the card with "已下单"' + (inPlaza === 'in' ? ', the store\'s post among them' : ''))
 
 await card.click()
-await other.waitForURL(`**/p/${postId}`)
+await other.waitForURL(`**/p/${postId}?from=plaza`)
 await other.waitForSelector(tid('post-same'))
 await other.click(tid('post-author'))
 await other.waitForURL(`**/u/${handle}`)
@@ -237,11 +250,26 @@ await other.locator(`${tid('person-post')}`).first().waitFor()
 await shot(other, 'pz-07-person')
 step('the post opens with "同款"; the writer\'s name leads to their page with the post')
 
+// ---- what the store's post brought: somebody saw it on the store's page ----
+await other.goto(BASE + '/s/makati')
+await other.click(tid('tab-feed'))
+const seen = other.locator(`${tid('post')}[data-id="${storePost}"]`)
+await seen.waitFor()
+await seen.scrollIntoViewIfNeeded()
+await other.waitForTimeout(5000) // a second on the screen, then the marks go out a few seconds later
+await owner.goto(BASE + '/merchant/posts')
+const stats = owner.locator(`${tid('store-post')}[data-id="${storePost}"] ${tid('post-stats')}`)
+await stats.waitFor()
+expect(Number(await stats.getAttribute('data-views')) >= 1, 'the owner sees that somebody saw the post')
+expect(Number(await owner.locator(tid('posts-week-views')).innerText()) >= 1, 'and in the week\'s numbers')
+await shot(owner, 'pz-07b-stats')
+step('the owner\'s list counts who saw the post, and the week sums it up')
+
 // ---- the writer hides their page ----
 await cust.goto(BASE + '/me/privacy')
 await cust.click('[data-v=self]')
 await cust.waitForSelector(tid('privacy-saved'))
-await other.reload()
+await other.goto(BASE + `/u/${handle}`)
 await other.waitForSelector(tid('person-hidden'))
 expect(!(await other.locator(tid('person-post')).count()), 'nothing listed')
 await shot(other, 'pz-08-hidden')
@@ -285,6 +313,14 @@ expect(r.status() === 403 && rj.error?.code === 'COMMUNITY_PAUSED', `writing is 
 await admin.click(tid('cyp-pause-off'))
 await admin.waitForSelector(tid('community-paused-bar'), { state: 'detached' })
 step('the emergency switch makes the community read-only; off again')
+
+// ---- the platform's month ----
+await admin.goto(BASE + '/admin/community/overview')
+await admin.waitForSelector(tid('cyo-counts'))
+await admin.locator(`${tid('cyo-city')}[data-id="${makati.id}"]`).waitFor()
+expect(Number(await admin.locator(tid('cyo-posts')).innerText()) >= 2, 'the month counts the posts')
+await shot(admin, 'pz-11-overview')
+step('"社区总览" counts the month and lists Makati')
 
 // clean up: the posts go; the country and the city as they were
 await api(cust, 'DELETE', `/customer/posts/${postId}`)

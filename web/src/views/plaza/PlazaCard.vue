@@ -8,8 +8,10 @@ import { computed } from 'vue'
 import { pick, t } from '../../i18n'
 import { coverOf } from '../../plaza'
 import { avatarOf, type FeedPost } from '../../posts'
+import { vPostSeen } from '../../postStats'
 
-const props = defineProps<{ post: FeedPost }>()
+// src: the plaza, or a person's page (§5.3)
+const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person' }>()
 const p = computed(() => props.post)
 const cover = computed(() => coverOf(p.value))
 const name = computed(() => p.value.author.kind === 'brand' ? pick(p.value.author.name, p.value.author.name_en || p.value.author.name) : p.value.author.name)
@@ -18,7 +20,7 @@ const initial = computed(() => [...name.value][0] ?? '')
 </script>
 
 <template>
-  <router-link :to="`/p/${p.id}`" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
+  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="`/p/${p.id}?from=${src ?? 'plaza'}`" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
     <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img :src="cover.url" alt="" loading="lazy" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
