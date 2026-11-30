@@ -352,6 +352,8 @@ func TestSEOPageTemplate(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("index.html read %d times", hits.Load())
 	}
+	// the site comes with the page, so the app need not ask for it (§6.2)
+	seoGet(t, base, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug).has(t, "boot", `<script type="application/json" id="boot">{"site":{"mode":"mall"`)
 	req, _ := http.NewRequest("HEAD", base+"/__page", nil)
 	req.Host = "order.test"
 	req.Header.Set("X-Original-URI", "/mall/s/"+f.slug)

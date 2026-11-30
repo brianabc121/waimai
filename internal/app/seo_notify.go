@@ -457,6 +457,8 @@ type SEOStatus struct {
 	KeyURL      string              `json:"key_url"`
 	Origin      string              `json:"origin"`
 	Bots        map[string][]string `json:"bots"`
+	// From counts the last 30 days' orders by where their customers came from (§14)
+	From map[string]int `json:"from"`
 }
 
 type SEONotifyState struct {
@@ -488,6 +490,11 @@ type SEOCityStatus struct {
 	JobsListed bool   `json:"jobs_listed"`
 	// MarketListed: its second-hand page is given to search engines
 	MarketListed bool `json:"market_listed"`
+	// PlazaListed: its plaza is given to search engines; MarketOff,
+	// PlazaOff: the platform keeps its second-hand, its plaza out (§13.2)
+	PlazaListed bool `json:"plaza_listed"`
+	MarketOff   bool `json:"market_off"`
+	PlazaOff    bool `json:"plaza_off"`
 }
 
 // SEOStatus is the platform's page of the search engines.
@@ -497,7 +504,7 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		return nil, err
 	}
 	origin := a.mallOrigin(reqOrigin)
-	out := &SEOStatus{Rules: rules, NoIndex: a.SiteNoIndex(), IndexingKey: a.indexingAccount() != nil, Sitemaps: map[string]int{},
+	out := &SEOStatus{Rules: rules, NoIndex: a.SiteNoIndex(), IndexingKey: a.indexingAccount() != nil, Sitemaps: map[string]int{}, From: map[string]int{},
 		Notify: []SEONotifyState{}, Log: []SEONotifyLog{}, Cities: []SEOCityStatus{}, Origin: origin, Bots: aiBots,
 		KeyURL: origin + "/" + rules.IndexNowKey + ".txt"}
 	out.NoIndexEnv = out.NoIndex && !rules.NoIndex
@@ -526,7 +533,22 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		return nil, err
 	}
 	out.Sitemaps["plaza"] = len(plazaURLs)
-	rows, err := a.DB.Query(ctx, `SELECT kind, last_at, last_count, last_error FROM seo_notify_state ORDER BY kind`)
+	rows, err := a.DB.Query(ctx, `SELECT came_from, count(*) FROM orders WHERE created_at > now() - $1::interval AND came_from <> ''
+		GROUP BY came_from`, seoSince.String())
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var k string
+		var n int
+		if err := rows.Scan(&k, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.From[k] = n
+	}
+	rows.Close()
+	rows, err = a.DB.Query(ctx, `SELECT kind, last_at, last_count, last_error FROM seo_notify_state ORDER BY kind`)
 	if err != nil {
 		return nil, err
 	}
@@ -556,13 +578,17 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 	if err != nil {
 		return nil, err
 	}
+	shown, err := a.shownPlazas(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, c := range cities {
-		if c.Stores == 0 && c.Jobs == 0 && c.Market == 0 {
+		if c.Stores == 0 && c.Jobs == 0 && c.Market == 0 && !shown[c.ID] && !c.MarketOff && !c.PlazaOff {
 			continue
 		}
 		out.Cities = append(out.Cities, SEOCityStatus{ID: c.ID, Country: c.Country, Slug: c.Slug, Name: c.Name, Open: c.Open,
 			Stores: c.Stores, Jobs: c.Jobs, Market: c.Market, Listed: c.listed(rules), JobsListed: c.jobsListed(rules),
-			MarketListed: c.marketListed(rules)})
+			MarketListed: c.marketListed(rules), PlazaListed: rules.IndexPlaza && shown[c.ID], MarketOff: c.MarketOff, PlazaOff: c.PlazaOff})
 	}
 	return out, nil
 }

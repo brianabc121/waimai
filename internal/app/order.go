@@ -553,6 +553,9 @@ type PlaceOrderInput struct {
 	CreditExpected *int64 `json:"credit_expected"`
 	// OwnSite: ordered on the store's own page, set by the server.
 	OwnSite bool `json:"-"`
+	// CameFrom is where the customer came from this visit (search, gbp,
+	// social, direct), as the page saw it (docs/SEO_DESIGN.md §14); not money.
+	CameFrom string `json:"came_from"`
 }
 
 type PlacedOrder struct {
@@ -753,6 +756,11 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		}
 		if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
 			return err
+		}
+		if from := cameFrom(in.CameFrom); from != "" {
+			if _, err := tx.Exec(ctx, `UPDATE orders SET came_from=$2 WHERE id=$1`, orderID, from); err != nil {
+				return wrap("came from", err)
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders o SET customer_id = c.id FROM customers c WHERE o.id=$1 AND c.phone=$2`,
 			orderID, phone); err != nil {

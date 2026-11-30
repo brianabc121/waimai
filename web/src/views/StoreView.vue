@@ -379,7 +379,7 @@ async function sendReport() {
       <div class="hero" :class="{ media: media.length || tpl.cover_url }">
       <!-- promotional pictures and videos, else the cover: the same 16:9 frame in every store -->
       <div v-if="media.length" class="hero-media"><MediaCarousel :media="media" /><i class="lip"></i></div>
-      <div v-else-if="tpl.cover_url" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="tpl.cover_url" alt="" /></div><i class="lip"></i></div>
+      <div v-else-if="tpl.cover_url" class="hero-media"><div class="still" data-testid="hero-cover"><img :src="tpl.cover_url" alt="" fetchpriority="high" /></div><i class="lip"></i></div>
       <!-- the store card -->
       <header class="shophead">
         <div class="tools">

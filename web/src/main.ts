@@ -8,8 +8,11 @@ import { fitTexts } from './fit'
 import { watchStaleBuild } from './stale'
 import { initLocale } from './i18n'
 import { loadSite } from './site'
+import { noteCameFrom } from './cameFrom'
 
 watchStaleBuild(router)
+// before the address loses its utm_ part
+noteCameFrom()
 
 // a language other than Chinese or English loads its texts before the first paint
 // and the site (the mall or a store's own page) is known before the first route

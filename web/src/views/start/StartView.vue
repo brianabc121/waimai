@@ -14,7 +14,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { ackStep, dismissGuide, guide, hasTips, loadGuide, skipStep, stepLink, type GuideStep } from '../../onboarding'
 import { newTryLink, openStore, prep, restoreStore } from '../../prep'
-import { session } from '../../session'
+import { can, session } from '../../session'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
 
@@ -234,6 +234,13 @@ async function poster() {
         <ul class="small st-limits"><li v-for="l in limits" :key="l">{{ l }}</li></ul>
       </section>
 
+      <!-- once open: being found on Google (docs/SEO_DESIGN.md §13.1) -->
+      <section v-if="!info.preparing && can('settings')" class="ox-panel st-google" data-testid="start-google">
+        <div class="grow" style="min-width:0"><h2>{{ t('og.google') }}</h2>
+          <p class="small muted" style="margin:4px 0 0">{{ t('og.google_hint') }}</p></div>
+        <router-link class="btn primary" to="/merchant/site-link?tab=seo" data-testid="start-google-go">{{ t('og.google_go') }}</router-link>
+      </section>
+
       <!-- the next things worth doing -->
       <section class="ox-panel" data-testid="start-more">
         <div class="ox-panel-h"><h2>{{ t('og.more') }}</h2><span class="muted small">{{ t('og.more_hint') }}</span></div>
@@ -313,4 +320,6 @@ async function poster() {
   .st-party .st-qr { align-self: center; }
   .st-more { flex-wrap: wrap; }
 }
+.st-google { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.st-google h2 { margin: 0; font-size: 16px; }
 </style>

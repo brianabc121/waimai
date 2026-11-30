@@ -20,6 +20,7 @@ func (s *Server) siteRoutes(r *gin.Engine, api, auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/site", s.siteLinks)
 	auth.POST("/merchant/branches/:bid/domains", s.addDomain)
 	auth.DELETE("/merchant/branches/:bid/domains/:id", s.deleteDomain)
+	s.merchantSEORoutes(auth)
 	admin.GET("/domains", s.adminDomains)
 	admin.PUT("/domains/:id", s.adminUpdateDomain)
 }

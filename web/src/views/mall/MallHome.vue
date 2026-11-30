@@ -228,7 +228,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <h2>{{ t('ml.frequent') }}</h2>
             <div>
               <router-link v-for="s in frequent" :key="s.slug" :to="storePath(s.slug)">
-                <img v-if="s.logo_url || s.cover_url" :src="s.logo_url || s.cover_url" alt="" />
+                <img v-if="s.logo_url || s.cover_url" :src="s.logo_url || s.cover_url" alt="" loading="lazy" decoding="async" />
                 <span v-else class="letter">{{ sn(s).slice(0, 1) }}</span>
                 <span>{{ sn(s) }}</span>
               </router-link>

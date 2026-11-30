@@ -17,7 +17,7 @@ const line = computed(() => [condName(props.item.condition), kmText(props.item.d
 <template>
   <router-link :to="`/market/${item.id}`" class="li" :class="{ dim: item.phase === 'reserved' }" data-testid="listing-item" :data-id="item.id" :data-phase="item.phase">
     <span class="cover" :style="{ aspectRatio: String(ratio) }">
-      <img v-if="item.cover" :src="item.cover.url" alt="" loading="lazy" />
+      <img v-if="item.cover" :src="item.cover.url" :alt="item.title" loading="lazy" decoding="async" />
       <span v-if="item.leaving_on" class="badge left">{{ t('xz.leaving') }}</span>
       <span v-else-if="item.deliver" class="badge right">{{ t('xz.deliver') }}</span>
       <span v-if="item.phase === 'reserved'" class="held">{{ t('xz.ph.reserved') }}</span>
