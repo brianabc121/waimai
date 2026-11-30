@@ -61,7 +61,7 @@ brian 的要求：
 | 第 13.6 节 `stickers_stats.go` | 常用和热门写在 `stickers.go` 里，读的时候算 | 数据量小，不用夜里任务 |
 | 文案前缀 | 前端用 `stk.`、`mbr.`（平台后台 `ad.stk.`、`ad.mbs.`） | `st.`、`mb.` 已经被别的页面用了 |
 
-迁移 `00119_stickers.sql`。
+迁移 `00120_stickers.sql`（商家动态 PR #210 用 00119）。
 
 ## 1. 一句话方案
 
