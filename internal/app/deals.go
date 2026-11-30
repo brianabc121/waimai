@@ -30,8 +30,10 @@ type DealParty struct {
 	UserID     int64
 }
 
-func (p DealParty) side() string {
-	if p.BranchID != 0 {
+// sideOf is the party's side of the conversation: the customer's (the
+// applicant, the buyer), or the other (the store, the seller).
+func (t *dealThread) sideOf(p DealParty) string {
+	if p.BranchID != 0 || (t.SellerID != 0 && p.CustomerID == t.SellerID) {
 		return "other"
 	}
 	return "customer"
@@ -104,6 +106,8 @@ type dealMsg struct {
 	ForSide string
 	Lang    string
 	Client  string
+	// AlertKey: what the other side's reminder says, in place of "a new message"
+	AlertKey string
 }
 
 // postDeal writes a message and keeps the conversation's last line and
@@ -256,8 +260,9 @@ type SentDeal struct {
 	Tips []string `json:"tips"`
 }
 
-// SendDeal writes a message in a conversation.
-func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in DealIn) (*SentDeal, error) {
+// dealText checks a message before anything is written: its length, links
+// (never sent), the words of the platform. It returns the warning tags.
+func (a *App) dealText(ctx context.Context, in *DealIn) ([]string, error) {
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Body == "" {
 		return nil, ErrValidation("write something")
@@ -282,6 +287,15 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 	if tc.Block {
 		return nil, errBlocked(tc.BlockRule)
 	}
+	return tags, nil
+}
+
+// SendDeal writes a message in a conversation.
+func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in DealIn) (*SentDeal, error) {
+	tags, err := a.dealText(ctx, &in)
+	if err != nil {
+		return nil, err
+	}
 	rules, err := a.channelRules(ctx)
 	if err != nil {
 		return nil, err
@@ -295,70 +309,93 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 		if !t.belongs(p) {
 			return errDealNotFound
 		}
-		if !t.open() {
-			return errDealClosed
-		}
-		side := p.side()
-		mine, theirs := t.CustBlocked, t.OtherBlocked
-		if side == "other" {
-			mine, theirs = theirs, mine
-		}
-		if theirs {
-			return errDealBlocked
-		}
-		if mine {
-			return Err(http.StatusConflict, "DEAL_YOU_BLOCKED", "you blocked this conversation: unblock it to write")
-		}
-		perMinute := rules.MsgsMinute
-		if side == "customer" {
-			w, err := a.writer(ctx, tx, p.CustomerID)
-			if err != nil {
-				return err
-			}
-			// a mute of the community does not reach a conversation about a job;
-			// a decision against the customer slows them down (§9)
-			if w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour {
-				perMinute = rules.MsgsMinuteLimited
-			}
-		}
-		if err := dealRate(ctx, tx, t, side, perMinute); err != nil {
-			return err
-		}
-		id, err := postDeal(ctx, tx, t, dealMsg{Sender: side, By: p.UserID, Kind: "text", Body: in.Body, Risk: tags, Lang: in.Lang, Client: in.ClientID})
-		if err != nil {
-			return err
-		}
-		if id == 0 { // sent before
-			return tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, in.ClientID).Scan(&out.ID)
-		}
-		out.ID = id
-		if t.Kind == "application" && side == "other" {
-			// the store answered: the application is being talked about
-			if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='talking', updated_at=now() WHERE id=$1 AND status IN ('new', 'seen')`,
-				t.ApplicationID); err != nil {
-				return err
-			}
-		}
-		if len(tags) > 0 {
-			other := "other"
-			if side == "other" {
-				other = "customer"
-			}
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
-				Data: map[string]any{"tags": tags, "about": id}}); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE deal_threads SET risk = risk + $2 WHERE id=$1`, t.ID, len(tags)); err != nil {
-				return err
-			}
-			out.Tips = tags
-		}
-		return a.dealAlert(ctx, tx, t, side)
+		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "text", Body: in.Body, Lang: in.Lang, Client: in.ClientID}, tags, out)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// mayDeal says whether a side may write in a conversation now: open, not
+// blocked either way, not too fast.
+func (a *App) mayDeal(ctx context.Context, tx pgx.Tx, rules ChannelRules, p DealParty, t *dealThread) error {
+	if !t.open() {
+		return errDealClosed
+	}
+	side := t.sideOf(p)
+	mine, theirs := t.CustBlocked, t.OtherBlocked
+	if side == "other" {
+		mine, theirs = theirs, mine
+	}
+	if theirs {
+		return errDealBlocked
+	}
+	if mine {
+		return Err(http.StatusConflict, "DEAL_YOU_BLOCKED", "you blocked this conversation: unblock it to write")
+	}
+	perMinute := rules.MsgsMinute
+	if p.CustomerID != 0 {
+		w, err := a.writer(ctx, tx, p.CustomerID)
+		if err != nil {
+			return err
+		}
+		// a mute of the community does not reach a conversation about a job
+		// or a listing; a decision against the customer slows them down (§9)
+		if w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour {
+			perMinute = rules.MsgsMinuteLimited
+		}
+	}
+	return dealRate(ctx, tx, t, side, perMinute)
+}
+
+// sendDealIn writes a side's message in the caller's transaction: the
+// warning under it for the other side, the reminder on their devices.
+func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p DealParty, t *dealThread, m dealMsg, tags []string, out *SentDeal) error {
+	if err := a.mayDeal(ctx, tx, rules, p, t); err != nil {
+		return err
+	}
+	side := t.sideOf(p)
+	tags = dealTagsFor(t.Kind, tags)
+	m.Sender, m.By, m.Risk = side, p.UserID, tags
+	id, err := postDeal(ctx, tx, t, m)
+	if err != nil {
+		return err
+	}
+	if id == 0 { // sent before
+		return tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, m.Client).Scan(&out.ID)
+	}
+	out.ID = id
+	if t.Kind == "application" && side == "other" {
+		// the store answered: the application is being talked about
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='talking', updated_at=now() WHERE id=$1 AND status IN ('new', 'seen')`,
+			t.ApplicationID); err != nil {
+			return err
+		}
+	}
+	if len(tags) > 0 {
+		other := "other"
+		if side == "other" {
+			other = "customer"
+		}
+		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
+			Data: map[string]any{"tags": tags, "about": id}}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE deal_threads SET risk = risk + $2 WHERE id=$1`, t.ID, len(tags)); err != nil {
+			return err
+		}
+		out.Tips = tags
+	}
+	if t.Kind == "listing" && p.CustomerID != 0 {
+		if err := a.dealRiskCase(ctx, tx, t, p.CustomerID, id, tags); err != nil {
+			return err
+		}
+	}
+	if m.AlertKey != "" {
+		return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: otherSide(side), Key: m.AlertKey})
+	}
+	return a.dealAlert(ctx, tx, t, side)
 }
 
 // dealAlertJob reminds the side that did not write, on their devices.
@@ -387,6 +424,9 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	if err != nil {
 		return err
+	}
+	if t.Kind == "listing" {
+		return a.runListingAlert(ctx, t, j) // market_deal.go
 	}
 	var custUnread, otherUnread int
 	var store string
@@ -461,7 +501,7 @@ func (a *App) ReadDeal(ctx context.Context, p DealParty, threadID int64) error {
 			return errDealNotFound
 		}
 		col := "customer"
-		if p.side() == "other" {
+		if t.sideOf(p) == "other" {
 			col = "other"
 		}
 		_, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+`_unread = 0,
@@ -481,7 +521,7 @@ func (a *App) BlockDeal(ctx context.Context, p DealParty, threadID int64, on boo
 			return errDealNotFound
 		}
 		col := "customer_blocked_at"
-		if p.side() == "other" {
+		if t.sideOf(p) == "other" {
 			col = "other_blocked_at"
 		}
 		val := "NULL"
@@ -506,7 +546,7 @@ type DealView struct {
 }
 
 func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before int64) (*DealView, error) {
-	side := p.side()
+	side := t.sideOf(p)
 	v := &DealView{ID: t.ID, Kind: t.Kind, Open: t.open(), ClosesAt: t.ClosesAt}
 	v.Blocked, v.BlockedMe = t.CustBlocked, t.OtherBlocked
 	if side == "other" {

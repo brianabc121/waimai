@@ -92,7 +92,11 @@ func checkJobText(text string) *hireCheck {
 // warning says.
 var dealRiskWords = map[string][]string{
 	// money first: a deposit, a "guarantee" link, paying before meeting
-	"money": {"定金", "订金", "押金", "保证金", "担保链接", "担保交易", "先付款", "先转账", "先打款", "转账给我", "汇款", "gcash转", "deposit", "downpayment", "payfirst", "sendmoney", "transferfirst"},
+	"money": {"定金", "订金", "押金", "保证金", "担保链接", "担保交易", "先付款", "先转账", "先打款", "转账给我", "汇款", "gcash转", "运费先付", "先付运费", "代付",
+		"deposit", "downpayment", "payfirst", "sendmoney", "transferfirst", "shippingfee"},
+	// the fake buyer of a listing: "I paid, collect it", a courier, customs, paid too much (§6.4)
+	"fakebuyer": {"平台收款", "收款链接", "激活收款", "确认收款", "已付款截图", "付款截图", "多付了", "多转了", "退我差价", "退回差价", "海关", "快递代收", "代收货款",
+		"快递上门取", "escrow", "paymentlink", "overpaid", "refundthedifference", "customs", "courierpickup"},
 	// a code from a text message: the account is being taken
 	"otp": {"验证码", "校验码", "动态码", "otp", "verificationcode", "smscode"},
 	// a store asking for money (§7.6)
@@ -104,7 +108,26 @@ var dealRiskWords = map[string][]string{
 }
 
 // dealRiskOrder is the order of the warnings.
-var dealRiskOrder = []string{"contact", "otp", "money", "fee", "papers", "place"}
+var dealRiskOrder = []string{"contact", "otp", "money", "fakebuyer", "fee", "papers", "place"}
+
+// dealKindTags are the warnings that mean something in a kind of
+// conversation: a store asks no shipping, a buyer no training fee.
+var dealKindTags = map[string][]string{
+	"application": {"contact", "otp", "money", "fee", "papers", "place"},
+	"listing":     {"contact", "otp", "money", "fakebuyer", "papers"},
+}
+
+// dealTagsFor keeps the warnings of the kind of conversation.
+func dealTagsFor(kind string, tags []string) []string {
+	keep := dealKindTags[kind]
+	var out []string
+	for _, t := range tags {
+		if keep == nil || slices.Contains(keep, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // dealRisk says what a message looks like (§8.4): its tags, and the contact
 // it holds (a link is never sent; a contact is sent with a warning).

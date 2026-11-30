@@ -2,12 +2,13 @@
 // "二手和招聘设置" (docs/SECONDHAND_JOBS_DESIGN.md §11, §12, mockup 13): the
 // switches by country, the job numbers, the local minimum wages (a hint on
 // the form, never a block) and the kinds of job with what a hire of each is
-// offered on the staff page. The market's numbers come with the second part.
+// offered on the staff page, and the second-hand market's numbers and kinds.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { money, t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hireError, type HireCategory, type MinWage } from '../../../hiring'
 import { catName, perkName, PAY_UNITS } from '../../../jobs'
+import { catName as listingCat } from '../../../market'
 import { deleteMinWage, channelSettings, saveChannelCountry, saveChannelRules, saveHireCategories, saveMinWage, type ChannelCountry, type ChannelSettings } from './channels'
 
 const s = ref<ChannelSettings | null>(null), error = ref(''), busy = ref(false), saved = ref('')
@@ -38,6 +39,26 @@ const saveCountry = (c: ChannelCountry) => run('country:' + c.code, async () => 
 
 // numbers
 const saveRules = () => run('rules', async () => { if (s.value) s.value.rules = (await saveChannelRules(s.value.rules)).rules })
+const saveMarket = () => run('market', async () => { if (s.value) s.value.rules = (await saveChannelRules(s.value.rules)).rules })
+// the kinds of listing: those on, in their order, then those off
+const MARKET_CATS = ['furniture', 'appliances', 'phones', 'computers', 'baby', 'clothes', 'books', 'kitchen', 'sports', 'home'] as const
+const marketCats = computed(() => {
+  const on = s.value?.rules.market_categories ?? []
+  return [...on, ...MARKET_CATS.filter(c => !on.includes(c))]
+})
+function toggleMarketCat(c: string) {
+  const r = s.value?.rules
+  if (!r) return
+  r.market_categories = r.market_categories.includes(c) ? r.market_categories.filter(x => x !== c) : [...r.market_categories, c]
+}
+function moveMarketCat(c: string, by: number) {
+  const list = s.value?.rules.market_categories
+  if (!list) return
+  const i = list.indexOf(c)
+  if (i < 0 || i + by < 0 || i + by >= list.length) return
+  list.splice(i, 1)
+  list.splice(i + by, 0, c)
+}
 
 // minimum wages: the amount is typed in the money's whole units
 const w = reactive({ id: 0, country: 'PH', region: '', amount: '', unit: 'day', currency: '', since: '', source: '', note: '', open: false })
@@ -99,7 +120,7 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
                 <td><input v-model="c.jobs_on" type="checkbox" :data-testid="'chs-jobs-' + c.code" /></td>
                 <td><input v-model.number="c.apply_age" class="num" type="number" min="16" max="21" /></td>
                 <td><label v-for="p in s.country_perks" :key="p" class="perk"><input type="checkbox" :checked="c.perks.includes(p)" @change="togglePerk(c, p)" /> {{ perkName(p) }}</label></td>
-                <td><select v-model="c.market">
+                <td><select v-model="c.market" :data-testid="'chs-market-' + c.code">
                   <option value="open">{{ t('ad.ch.m.open') }}</option><option value="view">{{ t('ad.ch.m.view') }}</option><option value="off">{{ t('ad.ch.m.off') }}</option>
                 </select></td>
                 <td><input v-model.number="c.market_age" class="num" type="number" min="13" max="21" /></td>
@@ -133,6 +154,30 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <label class="fld"><span>{{ t('ad.ch.r.deal_keep_days') }}</span><input v-model.number="s.rules.deal_keep_days" type="number" min="30" max="3650" /></label>
         <div class="row"><button class="btn primary" :disabled="busy" data-testid="chs-rules-save">{{ t('ad.ch.save') }}</button>
           <span v-if="saved === 'rules'" class="ok small" data-testid="chs-rules-saved">✓ {{ t('ad.ch.saved') }}</span></div>
+      </form>
+
+      <form class="card grid" data-testid="chs-market" @submit.prevent="saveMarket">
+        <h3>{{ t('ad.ch.mrules') }}</h3>
+        <div class="fld trio"><span>{{ t('ad.ch.r.listings_live') }}</span>
+          <input v-model.number="s.rules.listings_live.new" type="number" min="0" max="1000" /><input v-model.number="s.rules.listings_live.normal" type="number" min="0" max="1000" /><input v-model.number="s.rules.listings_live.limited" type="number" min="0" max="1000" /></div>
+        <div class="fld trio"><span>{{ t('ad.ch.r.listings_day') }}</span>
+          <input v-model.number="s.rules.listings_day.new" type="number" min="0" max="500" /><input v-model.number="s.rules.listings_day.normal" type="number" min="0" max="500" /><input v-model.number="s.rules.listings_day.limited" type="number" min="0" max="500" /></div>
+        <div class="fld trio"><span>{{ t('ad.ch.r.deals_day') }}</span>
+          <input v-model.number="s.rules.deals_day.new" type="number" min="0" max="1000" /><input v-model.number="s.rules.deals_day.normal" type="number" min="0" max="1000" /><input v-model.number="s.rules.deals_day.limited" type="number" min="0" max="1000" /></div>
+        <label class="fld"><span>{{ t('ad.ch.r.deals_day_no_order') }}</span><input v-model.number="s.rules.deals_day_no_order" type="number" min="0" max="1000" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.listing_days') }}</span><input v-model.number="s.rules.listing_days" type="number" min="1" max="365" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_new_held') }}</span><input v-model.number="s.rules.market_new_held" type="number" min="0" max="50" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_high_usd') }}</span><input v-model.number="s.rules.market_high_usd" type="number" min="10" max="1000000" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_low_pct') }}</span><input v-model.number="s.rules.market_low_pct" type="number" min="0" max="100" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_fold_score') }}</span><input v-model.number="s.rules.market_fold_score" type="number" min="0.5" max="100" step="0.5" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.market_sample_pct') }}</span><input v-model.number="s.rules.market_sample_pct" type="number" min="0" max="100" /></label>
+        <div class="mcats"><span class="small">{{ t('ad.ch.r.market_cats') }}</span>
+          <div v-for="c in marketCats" :key="c" class="mcat" :data-testid="'chs-mcat-' + c">
+            <label><input type="checkbox" :checked="s.rules.market_categories.includes(c)" @change="toggleMarketCat(c)" /> {{ listingCat(c) }}</label>
+            <template v-if="s.rules.market_categories.includes(c)"><button type="button" class="btn sm" @click="moveMarketCat(c, -1)">↑</button><button type="button" class="btn sm" @click="moveMarketCat(c, 1)">↓</button></template>
+          </div></div>
+        <div class="row"><button class="btn primary" :disabled="busy" data-testid="chs-market-save">{{ t('ad.ch.save') }}</button>
+          <span v-if="saved === 'market'" class="ok small" data-testid="chs-market-saved">✓ {{ t('ad.ch.saved') }}</span></div>
       </form>
 
       <section class="card">
@@ -198,6 +243,9 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
 .grid { max-width: 760px; }
 h3 { margin: 0; font-size: 15px; }
 .tbl-wrap { overflow-x: auto; }
+.mcats { display: grid; gap: 6px; }
+.mcat { display: flex; align-items: center; gap: 6px; }
+.mcat label { min-width: 140px; }
 .tbl td, .tbl th { vertical-align: top; }
 .num { width: 64px; }
 .code { width: 60px; text-transform: uppercase; }

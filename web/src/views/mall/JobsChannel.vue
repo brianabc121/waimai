@@ -23,17 +23,15 @@ const sub = computed(() => {
 
 <template>
   <router-link v-if="home?.on" to="/jobs" class="jch" data-testid="mall-jobs-card">
-    <span class="ic">💼</span>
-    <span class="txt"><b>{{ t('jb.nav') }}</b><small data-testid="mall-jobs-sub">{{ sub }}</small></span>
+    <b><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg>{{ t('jb.nav') }}</b>
+    <small data-testid="mall-jobs-sub">{{ sub }}</small>
     <span v-if="home.top" class="top">{{ t('jb.home_top', { pay: payText(home.top) }) }}</span>
   </router-link>
 </template>
 
 <style scoped>
-.jch { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper); box-shadow: 0 3px 12px rgba(90, 40, 15, .08); color: var(--ink); text-decoration: none; }
-.ic { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--gold-soft, #f8e9c8); display: grid; place-items: center; font-size: 20px; }
-.txt { flex: 1; min-width: 0; }
-.txt b { display: block; font-size: 15px; }
-.txt small { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top { flex: none; font-size: 12px; font-weight: 700; color: var(--red, #9b1c1c); background: #fff1e8; border-radius: 8px; padding: 2px 8px; }
+.jch { position: relative; display: grid; align-content: start; gap: 4px; min-height: 92px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(135deg, #fff3ef, #fbdcd3); border: 1px solid #f2cfc4; color: var(--ink); text-decoration: none; overflow: hidden; }
+b { display: flex; align-items: center; gap: 5px; font-size: 16px; color: #8a1f1f; }
+small { font-size: 12px; color: #8a7462; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.top { justify-self: end; margin-top: auto; font-size: 11px; font-weight: 700; color: #fff; background: var(--red, #9b1c1c); border-radius: 7px; padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

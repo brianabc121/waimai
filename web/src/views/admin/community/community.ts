@@ -16,7 +16,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -26,6 +26,8 @@ export interface CommunityPerson {
   customer_id: number; handle: string; nickname: string; phone: string; avatar: boolean; joined: string; level: string; strikes: number
   muted_until?: string; muted_forever?: boolean; off: boolean; posts: number; comments: number; reported: number; reports: number
   actions: ModAction[]; recent: { kind: string; id: number; post_id: number; body: string; status: string; at: string }[]
+  // the second-hand channel (docs/SECONDHAND_JOBS_DESIGN.md §8.6)
+  market_off_until?: string; market_off_forever?: boolean; listings: number
 }
 export interface ModCaseDetail extends ModCase { report_list: ModReport[]; person?: CommunityPerson; actions: ModAction[] }
 export interface PeopleRow { customer_id: number; handle: string; nickname: string; phone: string; strikes: number; muted_until?: string; muted_forever?: boolean; writes: number; last?: string }
@@ -68,7 +70,7 @@ export interface CommunityOverview {
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'dupe', 'strict', 'plaza', 'sample', 'rescan'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'risk', 'dupe', 'strict', 'plaza', 'sample', 'rescan'] as const
 export const PAUSE_DAYS = [0, 7, 30] as const
 export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
@@ -94,6 +96,8 @@ export const people = (q: string, filter: string) => get<{ people: PeopleRow[] }
 export const person = (id: number) => get<CommunityPerson>(`${A}/people/${id}`)
 export const mute = (id: number, days: number, rule: number, note: string) => post(`${A}/people/${id}/mute`, { days, rule, note })
 export const unmute = (id: number) => post(`${A}/people/${id}/unmute`)
+export const marketOff = (id: number, days: number, rule: number, note: string) => post(`${A}/people/${id}/market-off`, { days, rule, note })
+export const marketOn = (id: number) => post(`${A}/people/${id}/market-on`)
 export const cleanup = (id: number, days: number, rule: number, note: string) => post<{ removed: number }>(`${A}/people/${id}/cleanup`, { days, rule, note })
 export const appeals = (status: 'open' | 'done') => get<{ appeals: ModAction[] }>(`${A}/appeals?status=${status}`)
 export const decideAppeal = (id: number, overturn: boolean, note: string) => post(`${A}/appeals/${id}/decide`, { overturn, note })
@@ -288,4 +292,22 @@ extend({
   'cy.pz.split': ['拆出', 'Split out'], 'cy.pz.split_confirm': ['把 {city} 拆成单独的城市？', 'Make {city} a city of its own?'],
   'cy.pz.pauses': ['暂停进广场的门店', 'Stores kept out of the plaza'], 'cy.pz.lift': ['提前恢复', 'Lift now'], 'cy.pz.no_pauses': ['没有', 'None'],
   'cy.pz.saved': ['已保存', 'Saved'], 'cy.pz.none': ['还没有城市：门店保存位置后会自动出现', 'No city yet: they appear once stores save their place'],
+})
+
+// the second-hand channel in the queue and on a person (docs/SECONDHAND_JOBS_DESIGN.md §8, §12)
+extend({
+  'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'], 'cy.src.risk': ['会话风险', 'Chat risk'],
+  'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
+  'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
+  'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],
+  'cy.mute_market': ['停用二手', 'Stop in the market'],
+  'cy.do_market_off': ['停用二手', 'Stop in the market'], 'cy.do_market_on': ['恢复二手', 'Let them back'],
+  'cy.market_on_confirm': ['让这个人重新发闲置、发起买卖会话？', 'Let them list and start chats again?'],
+  'cy.market_off_until': ['二手停用到 {day}', 'Market stopped until {day}'], 'cy.market_off_forever': ['二手永久停用', 'Market stopped for good'],
+  'cy.listings_n': ['闲置 {n} 件', '{n} listings'], 'cy.market_hint': ['只停二手（发闲置、发起会话），在卖的全部下架；点单和社区照常。', 'Only the market (listing, starting chats); what they have up comes off. Ordering and the community go on.'],
+  'hr.flag.new_seller': ['新卖家的前几件，平台先审', 'A new seller\'s first ones: the platform looks first'],
+  'hr.flag.same_photo': ['照片和别人的闲置一样', 'The same picture as someone else\'s listing'],
+  'hr.flag.strict': ['城市严格模式', 'The city is strict'],
+  'hr.flag.high_price': ['单价超过上限，平台先审', 'Above the price that is looked at first'],
+  'hr.flag.low_price': ['价格远低于同城同类，小心诈骗', 'Far under similar things in the city: may be a scam'],
 })
