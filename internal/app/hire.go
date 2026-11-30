@@ -1249,6 +1249,12 @@ const jobDetailCols = `, j.shifts, j.hours_note, j.days_week, j.hours_week, j.bo
 // JobOf is a job for anyone. One that is not out is not found, except by
 // whoever applied to it (they keep seeing what they applied to).
 func (a *App) JobOf(ctx context.Context, id, customerID int64, lat, lng *float64) (*JobDetail, error) {
+	return a.jobOf(ctx, id, customerID, lat, lng, true)
+}
+
+// jobOf is JobOf; count says a person read it (the server's own page for
+// search engines does not count, docs/SEO_DESIGN.md §7.6).
+func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64, count bool) (*JobDetail, error) {
 	var d JobDetail
 	var shifts, photos []byte
 	var langs []byte
@@ -1316,7 +1322,7 @@ func (a *App) JobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 			return nil, err
 		}
 	}
-	if d.Applied == nil && d.Phase == "open" {
+	if count && d.Applied == nil && d.Phase == "open" {
 		_, _ = a.DB.Exec(ctx, `UPDATE hire_posts SET views = views + 1 WHERE id=$1`, id)
 	}
 	return &d, nil

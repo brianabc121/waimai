@@ -31,6 +31,7 @@ services:
       # the pages' index.html from the web container.
       SEO_NOINDEX: ${SEO_NOINDEX:-}
       PAGE_TEMPLATE_URL: ${PAGE_TEMPLATE_URL:-http://web/index.html}
+      PAGE_CACHE_SECONDS: ${PAGE_CACHE_SECONDS:-60}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       GOOGLE_ROUTES_API_KEY: ${GOOGLE_ROUTES_API_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

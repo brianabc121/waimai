@@ -33,6 +33,15 @@ export function detect(list: readonly string[]): Locale {
   return 'en'
 }
 
+// The language in the page's address (/th/mall/s/x), which public pages
+// have for search engines (docs/SEO_DESIGN.md §5.3): it wins, and the app
+// keeps it as the visitor goes on (router.ts gives it to the router as base).
+const PREFIX = new RegExp(`^/(${['zh-Hant', ...CODES.filter(c => c !== 'zh-Hant')].join('|')})(/|$)`)
+export const langInPath = (path: string): Locale | null => (path.match(PREFIX)?.[1] as Locale | undefined) ?? null
+export const urlLang = langInPath(location.pathname)
+// withLang is a path of this site in the address's language: /jobs is /th/jobs.
+export const withLang = (path: string, l: Locale | null = urlLang) => !l ? path : path === '/' ? `/${l}/` : `/${l}${path}`
+
 const COOKIE = 'lang'
 export function readCookie(): Locale | null {
   const m = document.cookie.match(/(?:^|;\s*)lang=([^;]+)/)

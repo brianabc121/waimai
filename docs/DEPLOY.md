@@ -841,6 +841,13 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 结算、订单、登录、我的、后台、员工工作台等页面带 `X-Robots-Tag: noindex`，`robots.txt` 也禁止抓取。
 - Docker 部署时，`api` 容器从 `web` 容器取 `index.html`（`PAGE_TEMPLATE_URL`，默认 `http://web/index.html`），所以前端单独更新也对得上，不用改设置。
 
+第二批（首屏 HTML、结构化数据、语言网址）更新后也直接生效：
+
+- 店铺页、商城首页、招聘频道 `/jobs`、职位 `/jobs/编号`、店铺动态 `/p/编号` 由后端直接给出页面内容（店名、营业时间、地址、商品和价格、职位、动态正文），不跑脚本的爬虫和 AI 也能读到；脚本加载后换成完整页面。页面头里有按语言的标题和描述、`hreflang`、结构化数据（店铺 `Restaurant` + 商品目录、职位 `JobPosting`）。
+- 每个公开页面都有带语言的网址：`/zh/`、`/zh-Hant/`、`/en/`、`/th/`……（例如 `https://10001.example.com/th/`），打开就是那种语言，并且在站内继续保持。不带语言的网址照旧按顾客的选择和浏览器语言显示。每家店只把简中、繁中、英文和所在国家的语言交给搜索引擎。
+- 标题和描述的模板在平台后台“语言适配”里能改（`sys.seo.*`）。
+- 后端把每个公开页面读到的内容缓存 60 秒（`PAGE_CACHE_SECONDS`，0 表示不缓存），爬虫一次抓很多页时数据库压力不大；店铺改了资料最多 1 分钟后出现在服务器给出的页面里（顾客看到的完整页面一直是最新的）。
+
 **测试站、演示站**：没填 `PUBLIC_BASE_URL` 时整站不收录（`robots.txt` 全部禁止，页面带 `noindex`）。已经填了地址但不想被收录的测试站，在 `.env` 设 `SEO_NOINDEX=true`；正式站留空即可（想强制收录设 `false`）。
 
 **上线后做一次**（之后的批次会在平台后台加“搜索引擎”页）：
@@ -855,4 +862,5 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - `curl -s https://order.example.com/sitemap-stores.xml` 能看到店铺网址。
 - `curl -s -A Googlebot https://order.example.com/mall/s/店铺 | grep canonical` 和不带 `-A` 的结果一样，都指向店铺专属页面。
 - `curl -sI https://order.example.com/mall/s/不存在的店` 是 404。
+- `curl -s https://10001.example.com/th/ | grep hreflang` 能看到各语言的网址；把店铺网址贴进 [富媒体搜索结果测试](https://search.google.com/test/rich-results) 能看到“餐馆”和“菜单”（职位页能看到“职位发布”）。
 

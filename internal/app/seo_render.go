@@ -1,0 +1,198 @@
+package app
+
+// The first screen of a public page in plain HTML (docs/SEO_DESIGN.md §6.2):
+// what people see before the app's scripts are in, and what a search engine
+// or a chat app that runs no script reads. Every text goes through
+// html/template, so it is escaped; the app replaces it all when it mounts.
+
+import (
+	"html/template"
+	"log"
+	"strings"
+)
+
+type fsLink struct{ Text, Href string }
+
+type fsFact struct {
+	Label, Text string
+	Href        template.URL // a tel: link, made from digits only (telHref)
+}
+
+type fsItem struct {
+	Name, Price, Desc, Img string
+	SoldOut                bool
+}
+
+type fsSection struct {
+	Name  string
+	Items []fsItem
+}
+
+type fsStore struct {
+	Crumbs                     []fsLink
+	Hero, Logo                 string
+	Name, Place, Kinds, Rating string
+	Facts                      []fsFact
+	Notice, Intro              string
+	Sections                   []fsSection
+	SoldOut                    string
+	PostsLabel                 string
+	Posts                      []fsLink
+	JobsLabel                  string
+	Jobs                       []fsLink
+}
+
+type fsCity struct {
+	Name   string
+	Stores []fsLink
+}
+
+type fsCountry struct {
+	code   string
+	Name   string
+	Cities []fsCity
+}
+
+type fsMall struct {
+	H1, Intro string
+	Channels  []fsLink
+	Countries []fsCountry
+}
+
+type fsJob struct{ Title, Href, Store, Kind, Pay, Place string }
+
+type fsJobs struct {
+	Crumbs    []fsLink
+	H1, Intro string
+	Jobs      []fsJob
+}
+
+type fsJobPage struct {
+	Crumbs        []fsLink
+	Title         string
+	Store         fsLink
+	Line, Pay     string
+	Facts         []fsFact
+	BodyTag, Body string
+	Photos        []string
+	MoreLabel     string
+	More          []fsLink
+}
+
+type fsPost struct {
+	Author          fsLink
+	At, Body        string
+	Pics            []string
+	Likes, Comments string
+}
+
+// telHref is a tel: link to a phone number: its digits and a leading +.
+func telHref(phone string) template.URL {
+	var b strings.Builder
+	for i, r := range strings.TrimSpace(phone) {
+		if (r >= '0' && r <= '9') || (r == '+' && i == 0) {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() < 3 {
+		return ""
+	}
+	return template.URL("tel:" + b.String())
+}
+
+func render(t *template.Template, v any) string {
+	var b strings.Builder
+	if err := t.Execute(&b, v); err != nil {
+		log.Printf("first screen %s: %v", t.Name(), err)
+		return ""
+	}
+	return b.String()
+}
+
+func fsTemplate(name, body string) *template.Template {
+	return template.Must(template.New(name).Parse(strings.Join(strings.Fields(body), " ")))
+}
+
+const fsCrumbs = `{{define "crumbs"}}{{if .}}<nav class="fs-crumbs">{{range $i, $c := .}}{{if $i}} › {{end}}<a href="{{$c.Href}}">{{$c.Text}}</a>{{end}}</nav>{{end}}{{end}}`
+
+const fsFacts = `{{define "facts"}}{{if .}}<ul class="fs-facts">{{range .}}<li>{{if .Label}}<b>{{.Label}}</b> {{end}}{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}{{end}}`
+
+var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
+<main class="fs">
+{{template "crumbs" .Crumbs}}
+{{if .Hero}}<img class="fs-hero" src="{{.Hero}}" alt="" width="1280" height="720" fetchpriority="high">{{end}}
+<header class="fs-head">
+{{if .Logo}}<img class="fs-logo" src="{{.Logo}}" alt="" width="64" height="64">{{end}}
+<div><h1>{{.Name}}</h1>
+<p class="fs-sub">{{.Place}}{{if and .Place .Kinds}} · {{end}}{{.Kinds}}{{if .Rating}} · {{.Rating}}{{end}}</p></div>
+</header>
+{{template "facts" .Facts}}
+{{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
+{{if .Intro}}<p class="fs-text">{{.Intro}}</p>{{end}}
+{{range .Sections}}<section><h2>{{.Name}}</h2><ul class="fs-items">
+{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="{{.Name}}" width="72" height="72" loading="lazy">{{end}}
+<div><h3>{{.Name}}</h3>{{if .Desc}}<p>{{.Desc}}</p>{{end}}</div>
+<span class="fs-price">{{.Price}}{{if .SoldOut}} · {{$.SoldOut}}{{end}}</span></li>{{end}}
+</ul></section>{{end}}
+{{if .Posts}}<section><h2>{{.PostsLabel}}</h2><ul class="fs-links">{{range .Posts}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
+{{if .Jobs}}<section><h2>{{.JobsLabel}}</h2><ul class="fs-links">{{range .Jobs}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
+</main>`)
+
+var fsMallTpl = fsTemplate("mall", `
+<main class="fs">
+<h1>{{.H1}}</h1>
+<p class="fs-text">{{.Intro}}</p>
+<ul class="fs-chips">{{range .Channels}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>
+{{range .Countries}}<section><h2>{{.Name}}</h2>
+{{range .Cities}}<h3>{{.Name}}</h3><ul class="fs-links">{{range .Stores}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+</section>{{end}}
+</main>`)
+
+var fsJobsTpl = fsTemplate("jobs", fsCrumbs+`
+<main class="fs">
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="fs-text">{{.Intro}}</p>
+<ul class="fs-cards">{{range .Jobs}}<li><a href="{{.Href}}"><h2>{{.Title}}</h2></a>
+<p>{{.Store}} · {{.Kind}}{{if .Place}} · {{.Place}}{{end}}</p><p class="fs-price">{{.Pay}}</p></li>{{end}}</ul>
+</main>`)
+
+var fsJobTpl = fsTemplate("job", fsCrumbs+fsFacts+`
+<main class="fs">
+{{template "crumbs" .Crumbs}}
+<h1>{{.Title}}</h1>
+<p class="fs-sub">{{if .Store.Href}}<a href="{{.Store.Href}}">{{.Store.Text}}</a>{{else}}{{.Store.Text}}{{end}}{{if .Line}} · {{.Line}}{{end}}</p>
+<p class="fs-price">{{.Pay}}</p>
+{{template "facts" .Facts}}
+{{if .Body}}<section><h2>{{.BodyTag}}</h2><p class="fs-text fs-pre">{{.Body}}</p></section>{{end}}
+{{range .Photos}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{if .More}}<section><h2>{{.MoreLabel}}</h2><ul class="fs-links">{{range .More}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
+</main>`)
+
+var fsPostTpl = fsTemplate("post", `
+<main class="fs">
+<p class="fs-sub">{{if .Author.Href}}<a href="{{.Author.Href}}">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}} · <time>{{.At}}</time></p>
+<p class="fs-text fs-pre">{{.Body}}</p>
+{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+<p class="fs-sub">{{.Likes}} · {{.Comments}}</p>
+</main>`)
+
+// fsStyle is the first screen's look: the customer pages' deep red, beige
+// and gold, plainly.
+const fsStyle = `<style data-p>
+.fs{max-width:760px;margin:0 auto;padding:16px;font:14px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Noto Sans",sans-serif;color:#2b2118;background:#fbf6ee}
+.fs h1{font-size:22px;margin:4px 0;color:#7a1f1f}.fs h2{font-size:17px;margin:20px 0 8px;color:#7a1f1f;border-bottom:1px solid #e8dcc6;padding-bottom:4px}
+.fs h3{font-size:15px;margin:0}.fs a{color:#8b2323}.fs ul{list-style:none;margin:0;padding:0}
+.fs-crumbs{font-size:12px;color:#8a7a66;margin-bottom:8px}.fs-sub{color:#8a7a66;margin:0}
+.fs-hero{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin-bottom:12px}
+.fs-head{display:flex;gap:12px;align-items:center}.fs-logo{border-radius:10px;object-fit:cover;flex:none}
+.fs-facts li{margin:2px 0}.fs-facts b{color:#8a7a66;font-weight:normal}
+.fs-notice{background:#f6ead0;border-left:3px solid #c9a24a;padding:6px 10px}.fs-pre{white-space:pre-line}
+.fs-items li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #efe5d3}
+.fs-items img{border-radius:8px;object-fit:cover;flex:none}.fs-items div{flex:1;min-width:0}.fs-items p{margin:2px 0 0;color:#8a7a66;font-size:12px}
+.fs-price{color:#b0281c;font-weight:600;white-space:nowrap}
+.fs-links li,.fs-cards li{padding:6px 0;border-bottom:1px solid #efe5d3}.fs-cards p{margin:2px 0}
+.fs-chips{display:flex;flex-wrap:wrap;gap:8px}.fs-chips a{display:inline-block;padding:4px 12px;border:1px solid #8b2323;border-radius:16px;text-decoration:none}
+.fs-pic{display:block;max-width:100%;height:auto;border-radius:8px;margin:8px 0}
+</style>
+`

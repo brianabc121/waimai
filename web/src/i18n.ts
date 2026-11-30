@@ -1,11 +1,11 @@
 import { computed, ref, watch } from 'vue'
-import { detect, isLocale, langInfo, readCookie, writeCookie, type Locale } from './langs'
+import { detect, isLocale, langInfo, readCookie, urlLang, writeCookie, type Locale } from './langs'
 import { promoText, type PromoRule } from './offerText.ts'
 
 export type { Locale } from './langs'
 
-// The page's language. index.html already picked it (link ?lang=, cookie,
-// then the browser's languages) and put it on <html data-lang> before the
+// The page's language. index.html already picked it (the address's language,
+// link ?lang=, cookie, then the browser's languages) and put it on <html data-lang> before the
 // page painted; a language other than Chinese or English has its texts in
 // src/locales/<code>.json, loaded by initLocale() before the app mounts.
 const first = document.documentElement.dataset.lang
@@ -73,6 +73,15 @@ export async function initLocale() {
 // cookie (one year). null goes back to following the browser.
 export async function setLocale(l: Locale | null) {
   const next = l ?? detect(navigator.languages ?? [navigator.language])
+  if (urlLang && next !== urlLang) {
+    // the address says the language: the same page in the new one, or
+    // without one when the visitor goes back to following the browser
+    writeCookie(l)
+    await Promise.race([Promise.all(listeners.map(f => f(l))), new Promise(r => setTimeout(r, 1500))])
+    const rest = location.pathname.slice(urlLang.length + 1) || '/'
+    location.assign((l ? `/${l}${rest}` : rest) + location.search + location.hash)
+    return
+  }
   await load(next).catch(() => {})
   writeCookie(l)
   try { localStorage.removeItem('locale') } catch { /* private mode */ }
@@ -80,9 +89,9 @@ export async function setLocale(l: Locale | null) {
   locale.value = next
   for (const f of listeners) f(l)
 }
-const listeners: ((l: Locale | null) => void)[] = []
+const listeners: ((l: Locale | null) => unknown)[] = []
 // onLocaleChosen lets the signed-in customer's account remember the choice.
-export function onLocaleChosen(f: (l: Locale | null) => void) { listeners.push(f) }
+export function onLocaleChosen(f: (l: Locale | null) => unknown) { listeners.push(f) }
 
 // intlTag is what Intl and toLocale*() should be given: Arabic keeps 0–9.
 export function intlTag(): string {

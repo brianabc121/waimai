@@ -8,8 +8,9 @@
     <script>
       // Pick the language before anything paints, so that the page never
       // flashes in another language or flips from left-to-right to
-      // right-to-left: a link's ?lang= (remembered), then the cookie, then
-      // the browser's languages, else English. Same rules as src/langs.ts.
+      // right-to-left: the language in the address (/th/…) or a link's
+      // ?lang= (both remembered), then the cookie, then the browser's
+      // languages, else English. Same rules as src/langs.ts.
       (function () {
         var codes = ['zh', 'en', 'zh-Hant', 'th', 'vi', 'fr', 'ar', 'es', 'ru', 'ja', 'my', 'km']
         var tags = { zh: 'zh-CN', 'zh-Hant': 'zh-Hant' }
@@ -21,7 +22,12 @@
           return codes.indexOf(p) >= 0 ? p : null
         }
         var l = null
-        try {
+        var p = location.pathname.match(/^\/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km)(\/|$)/)
+        if (p) {
+          l = p[1]
+          document.cookie = 'lang=' + encodeURIComponent(l) + '; path=/; max-age=31536000; samesite=lax'
+        }
+        if (!l) try {
           var q = new URLSearchParams(location.search).get('lang')
           if (q && codes.indexOf(q) >= 0) {
             l = q

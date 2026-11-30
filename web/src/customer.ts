@@ -22,9 +22,7 @@ export async function loadCustomer(force = false): Promise<boolean> {
 }
 
 // The signed-in customer's account remembers what they pick.
-onLocaleChosen(l => {
-  if (customer.verified) void put('/customer/lang', { lang: l ?? '' }).catch(() => null)
-})
+onLocaleChosen(l => customer.verified ? put('/customer/lang', { lang: l ?? '' }).catch(() => null) : null)
 
 // See session.ts logout: a sign-out the server did not confirm is not one.
 export async function customerLogout(): Promise<boolean> {

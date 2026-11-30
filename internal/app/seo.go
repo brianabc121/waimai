@@ -11,8 +11,6 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
-	"html"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -59,7 +57,10 @@ func (a *App) hostOrigin(site *Site, host, reqOrigin string) string {
 // a token in its address. deploy/nginx.conf has the same list.
 var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|orders|checkout|o|t|q|screen|ipad|chat|g|groups|ticket)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit)(/|$)`)
 
-func PrivatePage(path string) bool { return privatePage.MatchString(path) }
+func PrivatePage(path string) bool {
+	_, rest := splitLang(path)
+	return privatePage.MatchString(rest)
+}
 
 // Robots is robots.txt for a host (§9.2): every crawler may read the public
 // pages, none the private ones; the sitemap is the host's own.
@@ -71,40 +72,26 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return `User-agent: *
-Disallow: /api/
-Disallow: /internal/
-Disallow: /merchant
-Disallow: /admin
-Disallow: /kitchen
-Disallow: /work
-Disallow: /rider
-Disallow: /login
-Disallow: /signup
-Disallow: /account/
-Disallow: /me$
-Disallow: /me/
-Disallow: /orders
-Disallow: /checkout
-Disallow: /mall/s/*/checkout
-Disallow: /s/*/checkout
-Disallow: /o/
-Disallow: /t/
-Disallow: /q/
-Disallow: /screen
-Disallow: /ipad
-Disallow: /chat/
-Disallow: /g/
-Disallow: /groups/
-Disallow: /ticket/
-Disallow: /market/new
-Disallow: /market/*/edit
-Disallow: /plaza/write
-Disallow: /plaza/edit/
-Allow: /
-
-Sitemap: ` + a.hostOrigin(site, host, reqOrigin) + "/sitemap.xml\n", nil
+	var b strings.Builder
+	b.WriteString("User-agent: *\nDisallow: /api/\nDisallow: /internal/\n")
+	// the private pages, also under a language (/th/checkout): a page opened
+	// in a language keeps it as the visitor goes on
+	for _, l := range append([]string{""}, pageLangs...) {
+		for _, x := range robotsPrivate {
+			if l != "" {
+				x = "/" + l + x
+			}
+			b.WriteString("Disallow: " + x + "\n")
+		}
+	}
+	b.WriteString("Allow: /\n\nSitemap: " + a.hostOrigin(site, host, reqOrigin) + "/sitemap.xml\n")
+	return b.String(), nil
 }
+
+// robotsPrivate are privatePage as robots.txt writes it.
+var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account/", "/me$", "/me/",
+	"/orders", "/checkout", "/mall/s/*/checkout", "/s/*/checkout", "/o/", "/t/", "/q/", "/screen", "/ipad", "/chat/", "/g/", "/groups/",
+	"/ticket/", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit/"}
 
 // ---- a store's address ----
 
@@ -120,11 +107,14 @@ type pageBrand struct {
 	Domain    string
 }
 
-const pageBrandCols = `br.id, br.slug, br.store_no, br.is_main, br.status = 'active', b.opened_at IS NULL, m.status = 'suspended',
+const (
+	pageBrandSel = `br.id, br.slug, br.store_no, br.is_main, br.status = 'active', b.opened_at IS NULL, m.status = 'suspended',
 	COALESCE((SELECT d.domain FROM branch_domains d WHERE d.branch_id = b.id AND d.status = 'active' AND d.domain <> ''
-		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), '')
-	FROM brands br JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL
+		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), '')`
+	pageBrandFrom = `FROM brands br JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL
 	JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL`
+	pageBrandCols = pageBrandSel + "\n\t" + pageBrandFrom
+)
 
 func scanPageBrand(r interface{ Scan(...any) error }) (*pageBrand, error) {
 	var p pageBrand
@@ -182,184 +172,6 @@ func (a *App) slugTarget(ctx context.Context, slug string) (p *pageBrand, moved 
 		EXISTS (SELECT 1 FROM brands WHERE slug=$1) OR EXISTS (SELECT 1 FROM branches WHERE slug=$1)
 			OR EXISTS (SELECT 1 FROM slug_history WHERE slug=$1)`, slug).Scan(&moved, &gone)
 	return nil, moved, gone && moved == "", err
-}
-
-// ---- a page's head ----
-
-// PageHead is what the server says about a public page (§5.4, §5.2).
-type PageHead struct {
-	Status int
-	// Location is where a 301 sends the visitor: a path on this host or
-	// another host's address.
-	Location string
-	// Canonical is the address search engines should know the page by.
-	Canonical string
-	// Robots is "" (index) or what the page asks of search engines.
-	Robots string
-	// Preview is what another app shows for a link to the page.
-	Preview *LinkPreview
-}
-
-const (
-	robotsNoIndex       = "noindex"
-	robotsNoIndexFollow = "noindex, follow"
-)
-
-// PageHead is the head of the public page at uri (a path with its query)
-// on host: a store's page, its offers page, the old link /s/<slug>, the mall's
-// home; nil for anything else. reqOrigin is the request's scheme and host.
-func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, lang string) (*PageHead, error) {
-	u, err := url.Parse(uri)
-	if err != nil {
-		return nil, nil
-	}
-	m := linkPagePath.FindStringSubmatch(u.Path)
-	if m == nil {
-		return nil, nil
-	}
-	site, err := a.SiteFor(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	h, err := a.pageHead(ctx, site, reqOrigin, host, u, m[1])
-	if err != nil || h == nil {
-		return h, err
-	}
-	if h.Status == http.StatusOK && h.Preview == nil {
-		if h.Preview, err = a.LinkPreview(ctx, a.hostOrigin(site, host, reqOrigin), host, uri, lang); err != nil {
-			return nil, err
-		}
-	}
-	if a.SiteNoIndex() {
-		h.Robots = robotsNoIndex
-	}
-	return h, nil
-}
-
-func (a *App) pageHead(ctx context.Context, site *Site, reqOrigin, host string, u *url.URL, slug string) (*PageHead, error) {
-	path := strings.TrimSuffix(u.Path, "/")
-	offers := strings.HasSuffix(path, "/offers") || path == "/offers"
-	old := slug != "" && !strings.HasPrefix(path, "/mall/") // the old link /s/<slug>
-	q := ""
-	if u.RawQuery != "" {
-		q = "?" + u.RawQuery
-	}
-	tail := "/"
-	if offers {
-		tail = "/offers"
-	}
-	gone := func(status int) *PageHead { return &PageHead{Status: status, Robots: robotsNoIndex} }
-
-	if site.OwnSite() {
-		if slug != "" {
-			// the mall's addresses are not on a store's own page: its home
-			if old {
-				return &PageHead{Status: http.StatusMovedPermanently, Location: tail + q}, nil
-			}
-			return &PageHead{Status: http.StatusMovedPermanently, Location: "/"}, nil
-		}
-		p, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.id=$1`, site.Store.BrandID))
-		if err == ErrNotFound {
-			return gone(http.StatusGone), nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		return a.brandHead(p, reqOrigin, u, offers), nil
-	}
-
-	if slug == "" {
-		// a store's number page whose store is gone shows the mall
-		if no, ok := storeNoOf(normHost(host), a.siteDomain()); ok {
-			var was bool
-			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE store_no=$1)`, no).Scan(&was); err != nil {
-				return nil, err
-			}
-			if was {
-				return gone(http.StatusGone), nil
-			}
-			return gone(http.StatusNotFound), nil
-		}
-		if offers {
-			// only a store's own page has /offers
-			return &PageHead{Status: http.StatusOK, Robots: robotsNoIndexFollow}, nil
-		}
-		return &PageHead{Status: http.StatusOK, Canonical: a.mallOrigin(reqOrigin) + "/"}, nil
-	}
-
-	p, moved, wasThere, err := a.slugTarget(ctx, slug)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case moved != "":
-		to := strings.Replace(u.Path, "/s/"+slug, "/s/"+url.PathEscape(moved), 1)
-		return &PageHead{Status: http.StatusMovedPermanently, Location: to + q}, nil
-	case p == nil && wasThere:
-		return gone(http.StatusGone), nil
-	case p == nil:
-		return gone(http.StatusNotFound), nil
-	case !p.Active:
-		// a brand the store stopped (§5.4)
-		return gone(http.StatusGone), nil
-	}
-	if old {
-		// the link merchants used to share: their own page, or the store in
-		// the mall while the platform has no domain for those pages; adding
-		// to an order stays in the mall (web/src/router.ts oldStoreLink)
-		if !u.Query().Has("append") {
-			if home := a.home(p, reqOrigin); !strings.Contains(home, "/mall/s/") {
-				return &PageHead{Status: http.StatusMovedPermanently, Location: strings.TrimSuffix(home, "/") + tail + q}, nil
-			}
-		}
-		to := "/mall/s/" + url.PathEscape(p.Slug)
-		if offers {
-			to += "/offers"
-		}
-		return &PageHead{Status: http.StatusMovedPermanently, Location: to + q}, nil
-	}
-	return a.brandHead(p, reqOrigin, u, offers), nil
-}
-
-// brandHead is the head of a brand's page or its offers page. The page in the
-// mall and the number page of a store with its own domain point at the
-// brand's home (§5.2); a product (?item=), a language (?lang=) and the like
-// are the same page (§5.5).
-func (a *App) brandHead(p *pageBrand, reqOrigin string, u *url.URL, offers bool) *PageHead {
-	h := &PageHead{Status: http.StatusOK, Canonical: a.home(p, reqOrigin)}
-	switch {
-	case offers:
-		// changes with the offers and needs signing in to use (§5.1)
-		h.Canonical, h.Robots = "", robotsNoIndexFollow
-	case !p.indexable() || u.Query().Has("try"):
-		h.Robots = robotsNoIndex
-	}
-	return h
-}
-
-// Tags are the head's tags for search engines; data-p marks them as the
-// server's, which the app takes out when it goes to another page.
-func (h *PageHead) Tags() string {
-	var b strings.Builder
-	if h.Canonical != "" {
-		fmt.Fprintf(&b, "<link rel=\"canonical\" href=\"%s\" data-p />\n", html.EscapeString(h.Canonical))
-	}
-	if h.Robots != "" {
-		fmt.Fprintf(&b, "<meta name=\"robots\" content=\"%s\" data-p />\n", html.EscapeString(h.Robots))
-	}
-	return b.String()
-}
-
-// InPage puts the head into the built index.html: the link preview's tags
-// in place of its title, then the tags for search engines.
-func (h *PageHead) InPage(index string) string {
-	if h.Preview != nil {
-		index = h.Preview.InPage(index)
-	}
-	if t := h.Tags(); t != "" {
-		index = strings.Replace(index, "</head>", t+"</head>", 1)
-	}
-	return index
 }
 
 // ---- sitemaps (§9.1) ----

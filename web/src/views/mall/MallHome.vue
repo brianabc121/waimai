@@ -5,6 +5,7 @@
 // leads to the messages. A store's delivery area is never shown: a store
 // delivers there, with its fee, minimum and time, or it does not.
 import { storePath } from '../../site'
+import { pageTitle } from '../../seo'
 import LangButton from '../LangButton.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -135,12 +136,12 @@ const bannerStore = (b: MallBanner) => {
   return st ? sn(st) : ''
 }
 
-function loadHome() { void mallHome().then(h => { home.value = h; document.title = mallName(h) }).catch(() => null) }
+function loadHome() { void mallHome().then(h => { home.value = h; pageTitle(mallName(h)) }).catch(() => null) }
 // categories and banners come in the customer's language
 watch(locale, loadHome)
 
 onMounted(async () => {
-  document.title = t('ml.brand')
+  pageTitle(t('ml.brand'))
   loadHome()
   void loadProfile()
   timer = window.setInterval(tick, 5000)
