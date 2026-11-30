@@ -57,6 +57,8 @@ var uploadKinds = map[string]uploadKind{
 	"proof":  {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	"door":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	"avatar": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// a customer's pictures of a post in the plaza: public, as the stores' are
+	"post_photo": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// the files of a sticker the server made, and the file the platform
 	// uploaded for it (stickers_files.go): put by this server only, never
 	// through a ticket
@@ -611,6 +613,7 @@ var objectRefs = [][2]string{
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},
 	{"customer_avatars", "object"},
+	{"post_photos", "object"},
 	{"sticker_files", "object"},
 	{"sticker_originals", "object"},
 }

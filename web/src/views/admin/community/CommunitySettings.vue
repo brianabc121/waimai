@@ -52,6 +52,15 @@ const levels = ['new', 'normal', 'limited'] as const
       <label class="fld"><span>{{ t('cy.s.abuse_pct') }}</span><input v-model.number="r.report_abuse_pct" type="number" min="1" max="100" /></label>
       <label class="fld"><span>{{ t('cy.s.abuse_weight') }}</span><input v-model.number="r.report_low_weight" type="number" min="0" max="1" step="0.1" /></label>
     </div>
+    <div class="card grid">
+      <h3>{{ t('cy.s.plaza') }}</h3>
+      <label class="fld"><span>{{ t('cy.s.open_stores') }}</span><input v-model.number="r.plaza_open_stores" type="number" min="1" max="1000" data-testid="cys-open-stores" /></label>
+      <label class="fld"><span>{{ t('cy.s.same_count') }}</span><input v-model.number="r.same_count" type="number" min="2" max="100" /></label>
+      <label class="fld"><span>{{ t('cy.s.day_hour') }}</span><input v-model.number="r.plaza_day_hour" type="number" min="0" max="23" /></label>
+      <label class="fld"><span>{{ t('cy.s.held_days') }}</span><input v-model.number="r.store_held_days" type="number" min="0" max="365" /></label>
+      <label class="fld"><span>{{ t('cy.s.slow_post') }}</span><input v-model.number="r.slow_post_minutes" type="number" min="1" max="1440" /></label>
+      <label class="fld"><span>{{ t('cy.s.slow_comment') }}</span><input v-model.number="r.slow_comment_secs" type="number" min="1" max="3600" /></label>
+    </div>
     <div class="foot">
       <button class="btn primary" :disabled="busy" data-testid="cys-save">{{ t('cy.s.save') }}</button>
       <span v-if="saved" class="small" style="color:var(--ok)" data-testid="cys-saved">✓ {{ t('cy.s.saved') }}</span>

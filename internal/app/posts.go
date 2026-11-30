@@ -31,6 +31,8 @@ const (
 	// postShownComments are shown under a post in the feed (§6.2)
 	postShownComments = 3
 	postLikerNames    = 10
+	// commentSameLeast: a comment this long or longer is compared for "the same again" (§12.3)
+	commentSameLeast = 10
 	// postEditWindow: a customer may change a post this long after it went out (Q31)
 	postEditWindow = 15 * time.Minute
 	// postTrashDays: removed and deleted posts and comments are kept this long for the platform (Q30)
@@ -98,6 +100,24 @@ type FeedPost struct {
 	Template string    `json:"template,omitempty"`
 	BrandID  int64     `json:"brand_id,omitempty"`
 	CardRefs []CardRef `json:"card_refs,omitempty"`
+	// the plaza (§7): its topic, its city, whether it is in the plaza (in,
+	// held, out, ask; for its writer), the store a customer tagged and the
+	// products they had ("同款"), and a coupon among its cards
+	Topic   string   `json:"topic,omitempty"`
+	PlazaID int64    `json:"plaza_id,omitempty"`
+	City    string   `json:"city,omitempty"`
+	Plaza   string   `json:"plaza,omitempty"`
+	Tag     *PostTag `json:"tag,omitempty"`
+	Coupon  bool     `json:"coupon,omitempty"`
+	// EditUntil: a customer may change their post until then (Q31)
+	EditUntil *time.Time `json:"edit_until,omitempty"`
+}
+
+// PostTag is the store a customer's post is about: one they ordered from
+// ("已下单"), never the order itself, and the products they had.
+type PostTag struct {
+	Store CardView   `json:"store"`
+	Items []CardView `json:"items"`
 }
 
 // PostComment is one comment.
@@ -139,7 +159,11 @@ type PostIn struct {
 	Pin        bool        `json:"pin"`
 	CommentsOn *bool       `json:"comments_on"`
 	Lang       string      `json:"lang"`
+	// Plaza: also to the plaza of the city (§7.5); nil is yes
+	Plaza *bool `json:"plaza"`
 }
+
+func (in *PostIn) toPlaza() bool { return in.Plaza == nil || *in.Plaza }
 
 var (
 	postImageRe = regexp.MustCompile(`^` + regexp.QuoteMeta(imagePath) + `([0-9a-f]{16,64})$`)
@@ -354,6 +378,15 @@ func (a *App) CreatePosts(ctx context.Context, branchID, userID int64, in PostIn
 				if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
 					return err
 				}
+				if in.toPlaza() {
+					if err := a.storeToPlaza(ctx, tx, rules, id, branchID); err != nil {
+						return err
+					}
+				}
+			} else if in.toPlaza() {
+				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='ask' WHERE id=$1`, id); err != nil {
+					return err
+				}
 			}
 		}
 		return idemSave(ctx, tx, fmt.Sprintf("posts:%d", branchID), idemKey, out)
@@ -437,25 +470,40 @@ func (a *App) EditPost(ctx context.Context, branchID, postID int64, in PostIn) e
 			next, at = s, &t
 		}
 		if _, err := tx.Exec(ctx, `UPDATE posts SET body=$2, media=$3, cards=$4, comments_on=$5, template=$6, tr='{}',
-				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN status='scheduled' THEN NULL ELSE now() END
-			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at); err != nil {
+				status=$7, publish_at=coalesce($8, publish_at), edited_at = CASE WHEN status='scheduled' THEN NULL ELSE now() END,
+				plaza = CASE WHEN status='scheduled' THEN (CASE WHEN $9 THEN 'ask' ELSE '' END) ELSE plaza END
+			WHERE id=$1`, postID, in.Body, mediaJSON, cardsJSON, comments, in.Template, next, at, in.toPlaza()); err != nil {
 			return err
 		}
 		if next == "published" {
-			return a.afterStorePost(ctx, tx, rules, postID, branchID, chk)
+			if err := a.afterStorePost(ctx, tx, rules, postID, branchID, chk); err != nil {
+				return err
+			}
+			if status == "scheduled" && in.toPlaza() {
+				return a.storeToPlaza(ctx, tx, rules, postID, branchID)
+			}
 		}
 		return nil
 	})
 }
 
-// DeletePost takes a store's post down; the platform keeps it 90 days.
+// DeletePost takes a store's post down; the platform keeps it 90 days. A
+// case open about it closes, as one about a customer's own post does: what
+// is gone no longer waits in the queue.
 func (a *App) DeletePost(ctx context.Context, branchID, postID int64) error {
-	tag, err := a.DB.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
-		WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed')`, postID, branchID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errPostNotFound
-	}
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL
+			WHERE id=$1 AND branch_id=$2 AND author='brand' AND status NOT IN ('deleted', 'removed')`, postID, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errPostNotFound
+		}
+		_, err = tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), note='作者已删除'
+			WHERE target_kind='post' AND target_id=$1 AND status='open'`, postID)
+		return err
+	})
 }
 
 // PinPost puts a post at the top of its brand's feed, in place of the one
@@ -498,21 +546,36 @@ type postRow struct {
 	branchID, brandID, customerID int64
 	cards                         []CardRef
 	held                          bool
+	tagBrandID                    int64
+	tagItems                      []tagItem
+	createdAt                     time.Time
+}
+
+// tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
+type tagItem struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
-	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held`
+	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
+	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
-	var media, cards []byte
+	var media, cards, items []byte
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
-		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held); err != nil {
+		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
+		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt); err != nil {
 		return nil, err
 	}
 	p.Media = []PostMedia{}
 	_ = json.Unmarshal(media, &p.Media)
 	_ = json.Unmarshal(cards, &p.cards)
+	_ = json.Unmarshal(items, &p.tagItems)
+	for _, c := range p.cards {
+		p.Coupon = p.Coupon || c.K == "coupon"
+	}
 	return &p, nil
 }
 
@@ -664,8 +727,12 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 		}
 		p.Folded = folded[p.ID]
 		p.Mine = v.CustomerID != 0 && p.customerID == v.CustomerID || v.BranchID != 0 && p.branchID == v.BranchID && p.brandID != 0
+		// a store's post: its brand, which a customer may hide from the plaza (§8.5)
+		if p.customerID == 0 {
+			p.BrandID = p.brandID
+		}
 	}
-	return nil
+	return a.dressPlaza(ctx, v, ps)
 }
 
 // postComments reads the comments of posts in the order written: the first
@@ -680,8 +747,11 @@ func (a *App) postComments(ctx context.Context, v PostViewer, postIDs []int64, a
 			coalesce(brand_id, 0), body, lang, status, store_folded_at IS NOT NULL, created_at
 		FROM (SELECT c.*, row_number() OVER (PARTITION BY post_id ORDER BY id) AS n FROM post_comments c
 			WHERE post_id = ANY($1) AND (status = 'published' OR (status IN ('checking', 'pending', 'folded') AND $2::bigint <> 0 AND customer_id = $2))
-			  AND (store_folded_at IS NULL OR $3)) c
-		WHERE n <= $4 ORDER BY post_id, id`, postIDs, v.CustomerID, v.BranchID != 0 || v.Platform || all, limit)
+			  AND (store_folded_at IS NULL OR $3)
+			  AND (customer_id IS NULL OR $5 OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = c.customer_id AND cp.off_at IS NOT NULL))
+			  AND ($2::bigint = 0 OR customer_id IS NULL OR customer_id = $2 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
+				WHERE (k.customer_id = $2 AND k.blocked_id = c.customer_id) OR (k.customer_id = c.customer_id AND k.blocked_id = $2)))) c
+		WHERE n <= $4 ORDER BY post_id, id`, postIDs, v.CustomerID, v.BranchID != 0 || v.Platform || all, limit, v.Platform)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -877,10 +947,22 @@ func (a *App) visiblePost(ctx context.Context, v PostViewer, id int64) (*postRow
 	p := ps[0]
 	own := v.CustomerID != 0 && p.customerID == v.CustomerID || v.BranchID != 0 && p.branchID == v.BranchID
 	switch {
-	case v.Platform, p.Status == "published":
-	case own && p.Status != "deleted":
-	default:
+	case v.Platform, own && p.Status != "deleted":
+		return p, nil
+	case p.Status != "published":
 		return nil, errPostNotFound
+	}
+	// a customer's post is not shown to one blocked either way, nor once they are switched off (§8.5, §13.1)
+	if p.customerID != 0 {
+		var hidden bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM community_profiles WHERE customer_id=$1 AND off_at IS NOT NULL)
+			OR ($2::bigint <> 0 AND EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1)))`,
+			p.customerID, v.CustomerID).Scan(&hidden); err != nil {
+			return nil, err
+		}
+		if hidden {
+			return nil, errPostNotFound
+		}
 	}
 	return p, nil
 }
@@ -1159,11 +1241,11 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 	}
 	out := &SavedComment{}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
-		var status string
+		var status, author string
 		var commentsOn bool
-		var postBranch, postCustomer *int64
-		err := tx.QueryRow(ctx, `SELECT status, comments_on, branch_id, customer_id FROM posts WHERE id=$1 FOR UPDATE`, postID).
-			Scan(&status, &commentsOn, &postBranch, &postCustomer)
+		var postBranch, postCustomer, postPlazaID int64
+		err := tx.QueryRow(ctx, `SELECT status, author, comments_on, coalesce(branch_id, 0), coalesce(customer_id, 0), coalesce(plaza_id, 0)
+			FROM posts WHERE id=$1 FOR UPDATE`, postID).Scan(&status, &author, &commentsOn, &postBranch, &postCustomer, &postPlazaID)
 		if isNoRows(err) || err == nil && status != "published" {
 			return errPostNotFound
 		}
@@ -1173,7 +1255,26 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		if !commentsOn {
 			return Err(http.StatusConflict, "COMMENTS_OFF", "comments are switched off for this post")
 		}
+		// one blocked by the writer, or who blocked them, sees nothing to comment on (§8.5)
+		if postCustomer != 0 && postCustomer != customerID {
+			var blocked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+				postCustomer, customerID).Scan(&blocked); err != nil {
+				return err
+			}
+			if blocked {
+				return errPostNotFound
+			}
+		}
 		w, rules, err := a.mayWrite(ctx, tx, customerID, "comment", postID)
+		if err != nil {
+			return err
+		}
+		place, err := postPlaza(ctx, tx, author, postPlazaID, postBranch)
+		if err != nil {
+			return err
+		}
+		pc, err := a.checkPlace(ctx, tx, rules, w, customerID, place, "comment", author == "customer")
 		if err != nil {
 			return err
 		}
@@ -1190,7 +1291,13 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		if err != nil {
 			return err
 		}
-		held := chk.Held || chk.Rude || w.level(rules) == "limited"
+		key := sameKey(in.Body, commentSameLeast)
+		seen, err := seenBefore(ctx, tx, key, 0)
+		if err != nil {
+			return err
+		}
+		dupe := key != "" && seen >= rules.SameCount-1
+		held := chk.Held || chk.Rude || w.level(rules) == "limited" || pc.held || dupe
 		status = "published"
 		switch {
 		case held:
@@ -1198,15 +1305,20 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 		case a.aiReviewOn(rules):
 			status = "checking"
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held)
-			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held).Scan(&out.ID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO post_comments (post_id, parent_id, reply_to, author, customer_id, body, lang, status, held, same_key)
+			VALUES ($1,$2,$3,'customer',$4,$5,$6,$7,$8,$9) RETURNING id`, postID, parent, to, customerID, in.Body, in.Lang, status, held, key).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status
 		if held {
 			src := "prereview"
-			if chk.Held || chk.Rude {
+			switch {
+			case chk.Held || chk.Rude:
 				src = "words"
+			case dupe:
+				src = "dupe"
+			case pc.held:
+				src = "strict"
 			}
 			if _, err := openCase(ctx, tx, caseIn{Kind: "comment", ID: out.ID, CustomerID: customerID, Source: src, Priority: 2, Words: chk.Hits}); err != nil {
 				return err

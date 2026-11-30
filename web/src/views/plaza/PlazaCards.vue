@@ -1,0 +1,54 @@
+<script setup lang="ts">
+// The plaza's waterfall (docs/FEED_PLAZA_DESIGN.md §7.3): two columns on a
+// phone, three on an iPad, four on a computer. Each card goes under the
+// column that is shortest so far, in the order of the list, so cards added
+// at the end never move the ones above.
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { coverOf } from '../../plaza'
+import type { FeedPost } from '../../posts'
+import PlazaCard from './PlazaCard.vue'
+
+const props = defineProps<{ posts: FeedPost[] }>()
+const el = ref<HTMLElement | null>(null)
+const width = ref(window.innerWidth)
+let ro: ResizeObserver | null = null
+onMounted(() => {
+  if (el.value) width.value = el.value.clientWidth
+  if ('ResizeObserver' in window && el.value) {
+    ro = new ResizeObserver(es => { width.value = es[0].contentRect.width })
+    ro.observe(el.value)
+  }
+})
+onBeforeUnmount(() => ro?.disconnect())
+
+const n = computed(() => width.value >= 960 ? 4 : width.value >= 700 ? 3 : 2)
+// a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
+const tall = (p: FeedPost) => {
+  const c = coverOf(p)
+  return c ? 1 / c.ratio + (p.body ? 0.42 : 0.2) : 0.62 + Math.min(1, p.body.length / 60) * 0.3
+}
+const cols = computed(() => {
+  const out: FeedPost[][] = Array.from({ length: n.value }, () => [])
+  const h = Array(n.value).fill(0)
+  for (const p of props.posts) {
+    const i = h.indexOf(Math.min(...h))
+    out[i].push(p)
+    h[i] += tall(p) + 0.06
+  }
+  return out
+})
+</script>
+
+<template>
+  <div ref="el" class="pcols" :style="{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }" data-testid="plaza-cards">
+    <div v-for="(c, i) in cols" :key="i" class="pcol">
+      <PlazaCard v-for="p in c" :key="p.id" :post="p" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pcols { display: grid; gap: 8px; align-items: start; }
+.pcol { display: grid; gap: 8px; align-content: start; min-width: 0; }
+@media (min-width: 768px) { .pcols, .pcol { gap: 14px; } }
+</style>
