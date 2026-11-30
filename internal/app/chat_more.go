@@ -183,7 +183,7 @@ func (a *App) SetChatAutoReply(ctx context.Context, branchID int64, on bool, tex
 // chatAutoReply answers for a store that is closed, once in a while, after a
 // customer wrote. It never fails the callback it is part of.
 func (a *App) chatAutoReply(ctx context.Context, branchID, customerID int64) {
-	if a.IM == nil {
+	if a.im() == nil {
 		return
 	}
 	b, err := a.BranchByID(ctx, branchID)
@@ -205,7 +205,7 @@ func (a *App) chatAutoReply(ctx context.Context, branchID, customerID int64) {
 	if text == "" {
 		text = "现在不在营业时间，营业后会尽快回复您。We are closed now and will answer when we open."
 	}
-	if err := a.IM.SendText(ctx, branchIM(branchID), customerIM(customerID), text, `{"auto":true}`); err != nil {
+	if err := a.im().SendText(ctx, branchIM(branchID), customerIM(customerID), text, `{"auto":true}`); err != nil {
 		log.Printf("chat: automatic answer of store %d: %v", branchID, err)
 	}
 }

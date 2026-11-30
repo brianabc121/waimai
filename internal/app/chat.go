@@ -77,8 +77,9 @@ func imParty(userID string) (kind string, id int64) {
 	return "", 0
 }
 
-// ChatOn reports whether a chat server is configured.
-func (a *App) ChatOn() bool { return a.IM != nil }
+// ChatOn reports whether the store chats work: with this system as the
+// engine (chat_engine.go), or a chat server configured.
+func (a *App) ChatOn() bool { return a.im() != nil }
 
 // ChatLogin is what a browser needs to sign in to the chat server.
 type ChatLogin struct {
@@ -87,12 +88,18 @@ type ChatLogin struct {
 	WSURL      string `json:"ws_url"`
 	APIURL     string `json:"api_url"`
 	PlatformID int    `json:"platform_id"`
+	// Engine "own": no chat server to sign in to; the pages read and send
+	// through this system's API (chat_engine.go)
+	Engine string `json:"engine,omitempty"`
 }
 
 // chatAccount makes sure the account exists in OpenIM. nickname is what
 // OpenIM shows other parties: a store's name, and no more than "customer" for
 // a customer (OpenIM refuses an empty one).
 func (a *App) chatAccount(ctx context.Context, userID, nickname string) error {
+	if a.ChatOwn() {
+		return nil // no accounts; nor is it remembered, for when OpenIM is chosen again
+	}
 	if a.IM == nil {
 		return ErrChatOff
 	}
@@ -123,6 +130,9 @@ func (a *App) storeAccount(ctx context.Context, branchID int64) error {
 
 // chatLogin returns a token for an account that exists.
 func (a *App) chatLogin(ctx context.Context, userID string) (*ChatLogin, error) {
+	if a.ChatOwn() {
+		return &ChatLogin{UserID: userID, Engine: chatOwn}, nil
+	}
 	token, err := a.IM.UserToken(ctx, userID)
 	if err != nil {
 		return nil, chatDown(err)
@@ -147,8 +157,8 @@ func (a *App) CustomerChatLogin(ctx context.Context, customerID int64) (*ChatLog
 // already handed out are ended; pages of people who may still chat sign in
 // again by themselves, the others are refused (CODE_REVIEW_FIX_PLAN H06).
 func (a *App) chatAccessChanged(ctx context.Context, branchID int64) {
-	if a.IM == nil {
-		return
+	if a.IM == nil || a.ChatOwn() {
+		return // with this system as the engine, every page's request is checked anyway
 	}
 	if err := a.IM.Logout(ctx, branchIM(branchID)); err != nil {
 		log.Printf("chat: sign out store %d after an access change: %v", branchID, err)
@@ -561,13 +571,13 @@ func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID in
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	// the chat server tells the other side's open pages, which then show "read"
-	if a.IM != nil {
+	// the engine tells the other side's open pages, which then show "read"
+	if im := a.im(); im != nil {
 		me, peer := customerIM(customerID), branchIM(branchID)
 		if side == "store" {
 			me, peer = peer, me
 		}
-		if err := a.IM.MarkRead(ctx, me, peer); err != nil {
+		if err := im.MarkRead(ctx, me, peer); err != nil {
 			log.Printf("chat: mark read %s: %v", me, err)
 		}
 	}
@@ -939,10 +949,10 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		var msgID int64
 		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, promo)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12)
+				client_msg_id, assist_act, promo, ex)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
-			h.ClientMsgID, m.act, m.promo).Scan(&msgID)
+			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}

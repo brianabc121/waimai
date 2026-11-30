@@ -1,7 +1,9 @@
-// Chat between a customer and a store. The messages go through an OpenIM
-// server (docs/CHAT_DESIGN.md): this module signs the browser in to it, and
-// is the only place that touches its SDK. The lists and the unread counts
-// come from this system's own API.
+// Chat between a customer and a store, and with platform support. The
+// messages go through an OpenIM server (docs/CHAT_DESIGN.md), or through this
+// system's own API when the platform chose that (docs/IM_UX_DESIGN.md §11.4:
+// the sign-in says engine "own"). This module is the only place that knows
+// which: it signs the browser in, and is the only place that touches the
+// SDK. The lists and the unread counts come from this system's own API.
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
 import { ApiError, del, get, post, put } from './api'
@@ -13,7 +15,7 @@ import type { AssistCase } from './assist'
 import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 
-export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number }
+export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own' }
 export interface OrderTag { id: number; public_no: string; status: string }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
@@ -128,6 +130,8 @@ type Sdk = any
 let sdk: Sdk = null
 let wanted = '' // the login url the current connection was made with
 let pending: Promise<Sdk> | null = null
+// own: signed in with this system as the engine, as this side
+let own: { side: Side } | null = null
 
 type Incoming = (peer: string, m: ChatMsg) => void
 const onMessage = new Set<Incoming>()
@@ -186,9 +190,17 @@ function toMsg(m: any, self: string): ChatMsg {
 }
 
 let kickedAt = 0
-async function open(loginPath: string): Promise<Sdk> {
+async function open(side: Side, loginPath: string): Promise<Sdk> {
   chat.state = 'connecting'
   const login = await post<ChatLogin>(loginPath)
+  if (login.engine === 'own') {
+    if (sdk && chat.user) await sdk.logout().catch(() => null) // the platform moved off the chat server
+    own = { side }
+    chat.user = login.user_id; chat.state = 'on'
+    ownHints()
+    return { own: true }
+  }
+  own = null
   const mod = await import('@openim/client-sdk')
   const s: Sdk = mod.getSDK()
   if (sdk && chat.user && chat.user !== login.user_id) await s.logout().catch(() => null)
@@ -216,7 +228,7 @@ async function open(loginPath: string): Promise<Sdk> {
       if (!path || Date.now() - kickedAt < 60000) return
       kickedAt = Date.now()
       wanted = path
-      pending = open(path).catch(e => { pending = null; wanted = ''; chat.state = 'kicked'; throw e })
+      pending = open(wantedSide, path).catch(e => { pending = null; wanted = ''; chat.state = 'kicked'; throw e })
       pending.catch(() => null)
     })
     const expired = () => { pending = null; wanted = ''; chat.state = 'down' }
@@ -245,14 +257,16 @@ export function connect(side?: Side): Promise<Sdk> {
     : typeof side === 'string' ? `/merchant/branches/${side.slice(5)}/support/login`
     : side ? `/merchant/branches/${side}/chats/login` : '/customer/chats/login'
   if (pending && wanted === path) return pending
-  wanted = path
-  pending = open(path).catch(e => { pending = null; wanted = ''; throw e })
+  wanted = path; wantedSide = side
+  pending = open(side, path).catch(e => { pending = null; wanted = ''; throw e })
   return pending
 }
+let wantedSide: Side
 
 export async function disconnect() {
   pending = null; wanted = ''
-  if (sdk) await sdk.logout().catch(() => null)
+  if (sdk && !own) await sdk.logout().catch(() => null)
+  own = null; seqs.clear(); watched.length = 0
   chat.state = 'off'; chat.user = ''
 }
 
@@ -282,6 +296,11 @@ async function conversationId(s: Sdk, peer: string): Promise<string> {
 // id of the oldest message already shown.
 export async function history(branchId: Side, peer: string, before = ''): Promise<{ list: ChatMsg[]; end: boolean }> {
   const s = await connect(branchId)
+  if (own) {
+    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + (before ? '?before=' + encodeURIComponent(before) : '')).catch(e => { throw ownError(e) })
+    noteSeq(peer, r.list); watch(peer)
+    return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
+  }
   try {
     const r = (await s.getAdvancedHistoryMessageList({ conversationID: await conversationId(s, peer), startClientMsgID: before, count: 30, viewType: 0 })).data
     const list = (r.messageList ?? []).filter((m: any) => m.contentType < 1000).map((m: any) => toMsg(m, chat.user))
@@ -294,6 +313,7 @@ export async function history(branchId: Side, peer: string, before = ''): Promis
 export async function sendText(branchId: Side, peer: string, text: string, extra?: ChatEx): Promise<ChatMsg> {
   const s = await connect(branchId)
   text = (await toUnicode(text).catch(() => ({ body: text }))).body // Zawgyi Burmese goes out as Unicode
+  if (own) return ownSend(branchId, peer, { text }, extra)
   try {
     const m = (await s.createTextMessage(text)).data
     if (extra) m.ex = JSON.stringify(extra)
@@ -304,6 +324,7 @@ export async function sendText(branchId: Side, peer: string, text: string, extra
 
 async function sendCard(branchId: Side, peer: string, card: object, extra?: ChatEx): Promise<ChatMsg> {
   const s = await connect(branchId)
+  if (own) return ownSend(branchId, peer, { data: JSON.stringify(card) }, extra)
   try {
     const m = (await s.createCustomMessage({ data: JSON.stringify(card), extension: '', description: '' })).data
     if (extra) m.ex = JSON.stringify(extra)
@@ -334,6 +355,86 @@ export const sendSticker = (branchId: Side, peer: string, id: number, extra?: Ch
 // says ("[商品] 椰香鸡饭"); the server and the pages never show them.
 export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: string[], extra?: ChatEx) =>
   sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map((n, i) => ({ n: refs[i].k === 'loc' ? '' : n.slice(0, 40) })) }, extra) // a place's name stays out of the chat server: it is cleared in 30 days (§9.6)
+
+// ---- this system as the engine ----
+// A message is sent to this system's API, which keeps it under the same rules
+// as the chat server's callbacks did; the other side's page hears a hint on
+// its event stream (live.ts: "live-chat") and fetches what is new. Hints can
+// be lost: the conversations open here are also fetched now and then.
+
+// Wire is a message as this system's API gives it: the chat server's shape.
+type Wire = { seq: number; clientMsgID: string; [k: string]: unknown }
+
+function msgsPath(side: Side, peer: string): string {
+  if (side === 'platform') return `/admin/support/${peer}/messages`
+  if (typeof side === 'string') return `/merchant/branches/${side.slice(5)}/support/messages`
+  if (side) return `/merchant/branches/${side}/im/${peer}/messages`
+  return `/customer/im/${peer}/messages`
+}
+
+// what the server said no with, in the words the chat server's refusals use
+function ownError(e: unknown): ApiError {
+  if (e instanceof ApiError) return new ApiError(e.status, e.code, describeChat(e.code))
+  return new ApiError(0, 'CHAT_DOWN', describeChat('CHAT_DOWN'))
+}
+
+// the latest message number seen in each conversation; the ids this page sent
+const seqs = new Map<string, number>()
+const sentHere = new Set<string>()
+const watched: string[] = [] // the conversations opened lately, fetched now and then
+function noteSeq(peer: string, list: Wire[]) {
+  for (const m of list) if (m.seq > (seqs.get(peer) ?? 0)) seqs.set(peer, m.seq)
+}
+function watch(peer: string) {
+  const i = watched.indexOf(peer)
+  if (i >= 0) watched.splice(i, 1)
+  watched.unshift(peer); watched.length = Math.min(watched.length, 3)
+}
+
+async function ownSend(side: Side, peer: string, body: { text?: string; data?: string }, extra?: ChatEx): Promise<ChatMsg> {
+  const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+  sentHere.add(id)
+  // which member of staff writes is the server's to say, from the sign-in
+  const m = await post<Wire>(msgsPath(side, peer), { ...body, brand: extra?.brand || 0, ast: extra?.ast || '', client_id: id }).catch(e => { throw ownError(e) })
+  return toMsg(m, chat.user)
+}
+
+// fetchNew reads what is new in a conversation and passes it on, one read at
+// a time for each conversation. One not open here: the lists only need to
+// hear of its latest message.
+const busy = new Set<string>(), again = new Set<string>()
+function fetchNew(peer: string) {
+  const at = own
+  if (!at) return
+  if (busy.has(peer)) { again.add(peer); return }
+  busy.add(peer)
+  const after = seqs.get(peer) ?? 0
+  get<{ list: Wire[] }>(msgsPath(at.side, peer) + (after ? '?after=' + after : '')).then(r => {
+    if (own !== at) return
+    noteSeq(peer, r.list)
+    for (const w of after ? r.list : r.list.slice(-1)) {
+      if (sentHere.has(w.clientMsgID)) continue
+      const msg = toMsg(w, chat.user)
+      onMessage.forEach(f => f(peer, msg))
+    }
+  }).catch(() => null).finally(() => { busy.delete(peer); if (again.delete(peer)) fetchNew(peer) })
+}
+
+let hooked = false
+function ownHints() {
+  if (hooked) return
+  hooked = true
+  window.addEventListener('live-chat', e => {
+    const h = (e as CustomEvent<{ u?: string; p?: string; r?: boolean }>).detail
+    if (!own || !h?.p || h.u !== chat.user) return
+    if (h.r) onRead.forEach(f => f(h.p!))
+    else fetchNew(h.p)
+  })
+  window.setInterval(() => {
+    if (!own || document.visibilityState !== 'visible' || !onMessage.size) return
+    for (const p of watched) if (seqs.has(p)) fetchNew(p)
+  }, 20000)
+}
 
 // ---- words ----
 export function clock(at: number | string): string {

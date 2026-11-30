@@ -1,5 +1,6 @@
 // Sending cards to customers, in a real browser (docs/CARD_MESSAGE_DESIGN.md
-// §7, §8). Needs the chat server (OPENIM_API_URL), seed data and OTP_DEV_ECHO=true.
+// §7, §8). Needs chat (OPENIM_API_URL or CHAT_ENGINE=own), seed data and
+// OTP_DEV_ECHO=true.
 //  - "发给顾客" on an offer: a customer who just wrote gets it as an answer;
 //  - "发给顾客" on a product to a customer who only ordered: it is one of the
 //    store's offers, marked so, with "不再接收" under it;
@@ -17,7 +18,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

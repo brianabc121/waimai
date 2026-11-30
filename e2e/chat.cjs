@@ -1,10 +1,10 @@
-// Chat between a customer and a store in a real browser, against a real OpenIM
-// server: the customer writes from the store's chat page, the store's desk
-// sees it and answers, both sides see "read" and their unread numbers, and the
+// Chat between a customer and a store in a real browser, with the chat engine
+// the server has (OpenIM, or this system's own: CHAT_ENGINE=own): the customer
+// writes from the store's chat page, the store's desk sees it and answers, both sides see "read" and their unread numbers, and the
 // platform reads the conversation and stops the customer from writing.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chat.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL;
-// without chat set up the test says so and passes)
+// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL
+// or CHAT_ENGINE=own; without chat set up the test says so and passes)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -14,7 +14,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

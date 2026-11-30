@@ -247,6 +247,9 @@ type Event struct {
 	// Typing is a "正在输入…" hint (typing.go): the pages that hear it
 	// show it and fetch nothing.
 	Typing *Typing `json:"t,omitempty"`
+	// Chat: a conversation has new messages or was read, with this system
+	// as the chat engine (chat_engine.go); the pages fetch what is new.
+	Chat *ChatHint `json:"m,omitempty"`
 }
 
 func notify(ctx context.Context, q Querier, ev Event) error {

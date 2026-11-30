@@ -565,7 +565,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 **消息助手**
 
-- 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要有 OpenIM 聊天和 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
+- 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要开通聊天（OpenIM 或本系统自己的接口，见第 19 节）和 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
 - 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。
 - 助手会记住顾客自己说过的口味、过敏、习惯（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 6 节），按门店加品牌分开存，店员和顾客都能看、能删，180 天没再提就删。默认开；平台后台“消息助手”里的“顾客记忆”开关（变量 `ASSISTANT_MEMORY_ON`，填 `false` 关）关掉后不记新的、回复也不读。每家门店最多记住多少位顾客（默认 500）和每位顾客最多几条（默认 20）在“消息助手 → 知识库上限”设；平台客服助手最多记住多少位顾客是 `SUPPORT_MEMORY_MAX_PEOPLE`（默认 500）。读顾客的话和清理也由 worker 跑。
@@ -607,7 +607,16 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 ## 19. 聊天（顾客和商家发消息）
 
-聊天是可选的，基于开源的 OpenIM。不开的话系统和以前一样，页面上不出现任何聊天入口。方案见 `docs/CHAT_DESIGN.md`。
+聊天是可选的。不开的话系统和以前一样，页面上不出现任何聊天入口。方案见 `docs/CHAT_DESIGN.md`。
+
+消息可以走两种通道（`docs/IM_UX_DESIGN.md` 第 11.4 节）：
+
+- **本系统自己的接口（推荐，不用装 OpenIM）**：平台后台“密钥设置 → 店铺聊天和平台客服 → 消息通道”选“本系统自己的接口”，保存就开通了；也可以在 `.env` 里写 `CHAT_ENGINE=own`（后台填的优先）。消息存在 PostgreSQL 里，通过页面已经在用的实时通道（SSE）告诉对方，不多占内存，也不多容器。已经打开的页面刷新一次才换过去。
+- **聊天服务器 OpenIM**：下面的步骤。这是原来的做法，默认还是它；没装 OpenIM 又没选上面那种，就没有店铺聊天和平台客服。
+
+从 OpenIM 换到本系统：聊天记录本来就在我们的库里有一份完整副本，换过去以后聊天页读的就是它，不用搬。建议换过去以后 OpenIM 先别停，留 7 天，有问题可以在后台切回去；切回 OpenIM 的话，用本系统那段时间发的消息在聊天页里看不到（平台“所有会话”里还有）。没问题以后启动时不带 `--profile im`，OpenIM 的容器就不再启动；数据卷 `im-mongo` 等确认不需要了再删。
+
+下面是用 OpenIM 时的做法。
 
 **需要什么**
 

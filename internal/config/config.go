@@ -82,6 +82,10 @@ type Config struct {
 	// RiderChatHours is how long after a delivery ended the customer and the
 	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
 	RiderChatHours string
+	// ChatEngine carries the store chats and platform support: "openim" (the
+	// OpenIM server below, the default) or "own" (this system's API and its
+	// event stream, no chat server; docs/IM_UX_DESIGN.md §11.4).
+	ChatEngine string
 	// LiveKit carries the voice calls between customers and riders: the
 	// address browsers connect to (wss://…) and the key pair that signs
 	// their passes. Without all three there are no calls.
@@ -248,6 +252,7 @@ func Load() Config {
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
+		ChatEngine:         env("CHAT_ENGINE", ""),
 		LiveKitURL:         env("LIVEKIT_URL", ""),
 		LiveKitAPIKey:      env("LIVEKIT_API_KEY", ""),
 		LiveKitAPISecret:   env("LIVEKIT_API_SECRET", ""),

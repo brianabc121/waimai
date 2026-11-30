@@ -357,7 +357,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 			return err
 		}
 		ex.State = status
-		return a.assistStore(ctx, tx, c, text)
+		return a.assistStore(ctx, tx, c, text, string(jsonOf(ex)))
 	})
 	if errors.Is(err, errAssistStale) {
 		return nil
@@ -365,10 +365,10 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	if err != nil {
 		return err
 	}
-	if a.IM == nil {
+	if a.im() == nil {
 		return nil
 	}
-	if err := a.IM.SendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
+	if err := a.im().SendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
 		log.Printf("assist: case %d: send: %v", c.ID, err)
 		if status == caseActive || status == caseConfirming || status == caseAnswered {
 			// the customer did not get it: the staff take over
@@ -390,14 +390,14 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 // chat server's callback for it is left alone (ChatAfterSend). The
 // customer has one more unread message; the store's side does not change:
 // nobody at the store wrote, nor read anything (§12.2).
-func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text string) error {
+func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, ex string) error {
 	nb := make([]byte, 8)
 	_, _ = rand.Read(nb)
 	id := "ast-" + hex.EncodeToString(nb)
 	pv := preview("text", text)
 	if c.Kind == "support" {
-		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id)
-			VALUES ($1,'platform','text',$2,$3, now(), true, $4)`, c.ThreadID, text, id, c.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id, ex)
+			VALUES ($1,'platform','text',$2,$3, now(), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
 			return err
 		}
 		var unread int
@@ -415,8 +415,8 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text st
 		}
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id)
-		VALUES ($1,'store','text',$2,$3, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $4)`, c.ThreadID, text, id, c.ID); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id, ex)
+		VALUES ($1,'store','text',$2,$3, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
 		return err
 	}
 	var unread int
@@ -570,7 +570,7 @@ func (a *App) runAssistAlert(ctx context.Context, j assistJob) error {
 // in the minutes the store set.
 func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
 	cfg := a.assistCfg()
-	if !cfg.On || a.IM == nil {
+	if !cfg.On || a.im() == nil {
 		return nil
 	}
 	var branchID, brandID, customerID int64

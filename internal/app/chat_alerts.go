@@ -417,12 +417,12 @@ type HealthChat struct {
 }
 
 func (a *App) chatHealth(ctx context.Context) HealthChat {
-	if a.IM == nil {
+	if a.im() == nil {
 		return HealthChat{State: "ok"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := a.IM.Check(ctx); err != nil {
+	if err := a.im().Check(ctx); err != nil {
 		return HealthChat{On: true, State: "bad", Error: err.Error()}
 	}
 	return HealthChat{On: true, State: "ok"}

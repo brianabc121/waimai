@@ -13,7 +13,7 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; rider_calls?: boolean; indexing?: boolean
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; chat_engine?: string; rider_calls?: boolean; indexing?: boolean
     ai?: { source: '' | 'pool' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean; relays: number; lines: number } }
   otp_sent_today?: number
   weak_secret: boolean
@@ -26,7 +26,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'chat', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -104,6 +104,7 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'translate') return { on: a.translate !== 'off', text: has('ad.set.tr_' + a.translate) ? t('ad.set.tr_' + a.translate) : a.translate }
   if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
   if (g === 'rider_call') return { on: !!a.rider_calls, text: t(a.rider_calls ? 'ad.set.on' : 'ad.set.off') }
+  if (g === 'chat') return { on: a.chat_engine !== 'off', text: t('ad.set.chat_' + (a.chat_engine || 'off')) }
   if (g === 'rider_chat') return { on: true, text: t('ad.set.rc_on', { h: a.rider_chat_hours ?? 3 }) }
   if (g === 'seo') return { on: !!a.indexing, text: t(a.indexing ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'site') return { on: !!a.site, text: a.site ? t('ad.set.site_on', { d: a.site }) : t('ad.set.off') }
@@ -198,7 +199,11 @@ function useModel(m: string) {
             <div v-if="s.source === 'admin' && s.updated_at" class="small muted">{{ t('ad.set.updated', { who: s.updated_by || '—', at: fmtDateTime(s.updated_at) }) }}</div>
           </div>
           <div class="set-edit">
-            <select v-if="s.key === 'SMS_PROVIDER'" v-model="draft[s.key]">
+            <select v-if="s.key === 'CHAT_ENGINE'" v-model="draft[s.key]" data-testid="chat-engine">
+              <option value="">{{ t('ad.set.chat_openim') }}</option>
+              <option value="own">{{ t('ad.set.chat_own') }}</option>
+            </select>
+            <select v-else-if="s.key === 'SMS_PROVIDER'" v-model="draft[s.key]">
               <option value="log">{{ t('ad.set.sms_log') }}</option>
               <option value="webhook">{{ t('ad.set.sms_webhook') }}</option>
               <option value="twilio">{{ t('ad.set.sms_twilio') }}</option>

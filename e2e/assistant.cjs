@@ -13,7 +13,7 @@
 // under 我的 and says "忘掉我的信息" (§6).
 // Usage: BASE_URL=http://localhost:8080 node e2e/assistant.cjs
 // (needs seed data, OTP_DEV_ECHO=true, EMBED_WORKER=true and the API started
-// with OPENIM_API_URL; the assistant runs on the stand-in model "stub", so no
+// with OPENIM_API_URL or CHAT_ENGINE=own; the assistant runs on the stand-in model "stub", so no
 // key is needed; without chat set up the test says so and passes)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -24,7 +24,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

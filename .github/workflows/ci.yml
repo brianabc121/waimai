@@ -83,9 +83,10 @@ jobs:
       - run: npm run build
         working-directory: site
 
-  # A smoke test in a real browser: one delivery order from the customer's
-  # phone to the rider's cash, and an order whose answer is lost on the way
-  # back. The other e2e scripts stay manual (make e2e).
+  # Tests in a real browser: one delivery order from the customer's phone to
+  # the rider's cash, an order whose answer is lost on the way back, and the
+  # scripts listed below (the chats with this system as the chat engine). The
+  # other e2e scripts stay manual (make e2e).
   e2e:
     runs-on: ubuntu-latest
     services:
@@ -126,7 +127,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start the server
         run: |
-          STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub MENU_VISION_MODEL=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 \
+          CHAT_ENGINE=own STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub MENU_VISION_MODEL=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 \
             LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=e2e LIVEKIT_API_SECRET=e2e-secret-e2e-secret-e2e-secret-0001 nohup ./bin/api > api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf "$BASE_URL/api/v1/config" > /dev/null && exit 0; sleep 1; done
           cat api.log; exit 1
@@ -142,6 +143,19 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/airelays.cjs
       - name: Customer and rider chat
         run: node -r ./e2e/patient-login.cjs e2e/riderchat.cjs
+      # the store chats and support with this system as the chat engine (CHAT_ENGINE=own above)
+      - name: Customers and stores chat
+        run: node -r ./e2e/patient-login.cjs e2e/chat.cjs
+      - name: Platform support
+        run: node -r ./e2e/patient-login.cjs e2e/support.cjs
+      - name: Stickers and GIFs in the chats
+        run: node -r ./e2e/patient-login.cjs e2e/stickers.cjs
+      - name: Sending cards to customers
+        run: node -r ./e2e/patient-login.cjs e2e/cardsends.cjs
+      - name: Support sends cards
+        run: node -r ./e2e/patient-login.cjs e2e/supportcards.cjs
+      - name: The message assistant
+        run: node -r ./e2e/patient-login.cjs e2e/assistant.cjs
       - name: Merchants open a store themselves
         run: node -r ./e2e/patient-login.cjs e2e/signup.cjs
       - name: Message assistant models and debug page
