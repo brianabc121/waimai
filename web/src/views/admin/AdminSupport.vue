@@ -43,7 +43,7 @@ const route = useRoute(), router = useRouter()
 const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, page: 1 })
 const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } | null>(null), enabled = ref(true)
 const error = ref(''), loaded = ref<SupportDetail | null>(null)
-const party = computed(() => /^[cb]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
+const party = computed(() => /^[cbs]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
 // What is on screen is the conversation picked in the list, or nothing: a
 // late answer for the one picked before is never shown, replied to or closed.
 const detail = computed(() => loaded.value?.party === party.value ? loaded.value : null)

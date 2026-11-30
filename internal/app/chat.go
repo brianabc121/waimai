@@ -390,6 +390,9 @@ type ChatOrder struct {
 	Currency  string    `json:"currency"`
 	CreatedAt time.Time `json:"created_at"`
 	Open      bool      `json:"open"`
+	// DoneAt is when the order was closed: the customer's chat page keeps it
+	// over the messages for 2 hours after (docs/IM_UX_DESIGN.md §6.2)
+	DoneAt *time.Time `json:"done_at,omitempty"`
 	// Token opens the order's page; only the customer's side gets it.
 	Token string `json:"token,omitempty"`
 	// StoreName is set in a support conversation, where orders come from any store.
@@ -403,7 +406,7 @@ type ChatOrder struct {
 
 func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limit int) ([]ChatOrder, error) {
 	rows, err := q.Query(ctx, `SELECT id, public_no, acceptance_status, fulfillment_status, service_type, total, currency, created_at,
-			closed_at IS NULL AND acceptance_status IN ('pending','accepted'), token_nonce
+			closed_at IS NULL AND acceptance_status IN ('pending','accepted'), token_nonce, closed_at
 		FROM orders WHERE branch_id=$1 AND customer_id=$2 AND channel <> 'dine_in' ORDER BY id DESC LIMIT $3`, branchID, customerID, limit)
 	if err != nil {
 		return nil, err
@@ -413,7 +416,7 @@ func chatOrders(ctx context.Context, q Querier, branchID, customerID int64, limi
 	for rows.Next() {
 		var o ChatOrder
 		var acc, ful string
-		if err := rows.Scan(&o.ID, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce); err != nil {
+		if err := rows.Scan(&o.ID, &o.PublicNo, &acc, &ful, &o.Service, &o.Total, &o.Currency, &o.CreatedAt, &o.Open, &o.nonce, &o.DoneAt); err != nil {
 			return nil, err
 		}
 		o.Status = DisplayStatus(acc, ful)
@@ -431,12 +434,17 @@ type CustomerChat struct {
 	Phone       string     `json:"phone"`
 	OpenNow     bool       `json:"open_now"`
 	OpenTime    string     `json:"open_time"`
+	CloseTime   string     `json:"close_time"`
+	Address     string     `json:"address"`
 	Peer        string     `json:"peer"`
 	Enabled     bool       `json:"enabled"` // false: the platform closed this store's chat
 	Muted       bool       `json:"muted"`   // the platform stopped this customer from writing
 	ThreadID    int64      `json:"thread_id"`
 	PeerReadAt  *time.Time `json:"peer_read_at"`
 	Quiet       bool       `json:"quiet"` // no reminders about this store's messages
+	// Unread is how many of the store's messages the customer has not read:
+	// the page puts "N new messages" over them (docs/IM_UX_DESIGN.md §6.4)
+	Unread int `json:"unread"`
 	// BrandID is the brand whose page the chat was opened on; the customer's
 	// messages carry it so the store's desk sees which brand they wrote to.
 	BrandID int64 `json:"brand_id"`
@@ -458,7 +466,7 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	}
 	b.forBrand(br)
 	out := &CustomerChat{BranchID: b.ID, BrandID: br.ID, Slug: b.Slug, StoreName: b.Name, StoreNameEn: b.NameEn, Phone: b.Phone,
-		OpenNow: b.takesOrders() && b.isOpen(time.Now()), OpenTime: b.OpenTime, Peer: branchIM(b.ID)}
+		OpenNow: b.takesOrders() && b.isOpen(time.Now()), OpenTime: b.OpenTime, CloseTime: b.CloseTime, Address: b.Address, Peer: branchIM(b.ID)}
 	if err := a.DB.QueryRow(ctx, `SELECT chat_enabled FROM branches WHERE id=$1`, b.ID).Scan(&out.Enabled); err != nil {
 		return nil, err
 	}
@@ -476,9 +484,9 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 		return nil, err
 	}
 	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
-			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now())
+			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread
 		FROM chat_threads t WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
-		Scan(&out.ThreadID, &out.PeerReadAt, &out.Quiet)
+		Scan(&out.ThreadID, &out.PeerReadAt, &out.Quiet, &out.Unread)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}

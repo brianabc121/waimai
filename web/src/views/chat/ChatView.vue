@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
+import { touched } from '../../im/local'
 import { customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
 import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { loadProfile } from '../me/me'
@@ -14,6 +15,7 @@ import AssistBar from './AssistBar.vue'
 import { clipView, currentClip } from '../../cardClip'
 import { cardOptOut } from '../../cardSends'
 import './chatpage.css'
+import '../im/im.css'
 
 const props = defineProps<{ slug: string }>()
 const route = useRoute(), router = useRouter()
@@ -54,7 +56,7 @@ function bring() {
   else if (q.paste) { const c = currentClip(); if (c) p.pend([c.card], [clipView(c)]) }
   if (q.item || q.paste) void router.replace({ query: {} })
 }
-async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile() }
+async function seen() { await customerChatRead(props.slug).catch(() => null); void loadProfile(); touched() }
 // "no more" under one of the store's offers (docs/CARD_MESSAGE_DESIGN.md §8.3)
 async function noMore(msg: string) {
   const store = info.value ? pick(info.value.store_name, info.value.store_name_en) : ''
@@ -73,16 +75,29 @@ async function hide() {
   await customerChatHide(props.slug).then(() => router.replace('/messages'), e => { error.value = e.message })
 }
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
+const name = computed(() => info.value ? pick(info.value.store_name, info.value.store_name_en) : '')
+// the order under way, fixed under the title; one closed less than 2 hours ago stays (§6.2)
+const current = computed(() => {
+  const os = info.value?.orders ?? []
+  const open = os.filter(o => o.open)
+  const recent = os.filter(o => !o.open && o.done_at && Date.now() - Date.parse(o.done_at) < 2 * 3600 * 1000)
+  const all = [...open, ...recent]
+  return all.length ? { o: all[0], more: all.length - 1 } : null
+})
+const hours = computed(() => info.value?.open_time && info.value.close_time && info.value.open_time !== info.value.close_time ? `${info.value.open_time}–${info.value.close_time}` : '')
 </script>
 
 <template>
-  <div class="phone chatpage" data-testid="chat-page">
+  <div class="phone chatpage warm" data-testid="chat-page">
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <b v-if="info" class="ch-ttl"><router-link :to="storePath(info.slug)">{{ pick(info.store_name, info.store_name_en) }}</router-link>
-        <small :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}</small></b>
-      <b v-else>{{ t('ch.title') }}</b>
+        <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+      <router-link v-if="info" class="ch-who" :to="storePath(info.slug)">
+        <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
+        <span class="ch-ttl"><b>{{ name }}</b>
+          <small :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
+      </router-link>
+      <b v-else class="ch-who">{{ t('ch.title') }}</b>
       <span class="right row"><a v-if="info?.phone" class="ch-call" :href="`tel:${info.phone}`" :aria-label="t('ch.call')" :title="t('ch.call')">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a>
         <button v-if="info" class="ch-call" :aria-label="t('ch.more')" :title="t('ch.more')" data-testid="chat-more" @click="menu = !menu">
@@ -95,10 +110,13 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
       </div>
     </header>
     <div v-if="menu" class="ch-menu-mask" @click="menu = false"></div>
+    <router-link v-if="current && current.o.token" class="ch-order" :to="`/o/${current.o.token}`" data-testid="chat-order-strip">
+      <b>#{{ current.o.public_no }}</b><span>{{ t('s.' + current.o.status) }}<template v-if="current.more"> · {{ t('ix.more_orders', { n: current.more }) }}</template></span>
+      <i>{{ t('ix.view') }} ›</i></router-link>
     <AssistBar v-if="info" :state="info.assist" :blocked="!!blocked" @staff="pane?.say(t('ast.to_staff_text'), { ast: 'staff' })" />
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
       :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>

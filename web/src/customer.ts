@@ -3,6 +3,7 @@ import { get, post, put } from './api'
 import { chosen, locale, onLocaleChosen, setLocale, t } from './i18n'
 import { signOut } from './retry'
 import { isLocale } from './langs'
+import { signedIn } from './im/local'
 
 // The logged-in customer (a phone number confirmed by a texted code). One
 // account works in every store.
@@ -12,6 +13,8 @@ export async function loadCustomer(force = false): Promise<boolean> {
   if (!customer.loaded || force) {
     const s = await get<{ verified: boolean; phone?: string; lang?: string }>('/customer/session').catch(() => ({ verified: false, phone: '', lang: '' }))
     Object.assign(customer, { loaded: true, verified: s.verified, phone: s.phone ?? '' })
+    // the chats this device keeps are of this account (docs/IM_UX_DESIGN.md §8)
+    if (s.verified && s.phone) signedIn(s.phone)
     // A new phone or browser opens in the language the account chose, unless
     // this browser already has a choice of its own; a choice made here before
     // signing in goes to an account that has none.
@@ -31,6 +34,7 @@ export async function customerLogout(): Promise<boolean> {
     return false
   }
   Object.assign(customer, { loaded: true, verified: false, phone: '' })
+  signedIn('') // the drafts and the chats kept on this device go too
   return true
 }
 

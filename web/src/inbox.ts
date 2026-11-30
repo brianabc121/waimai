@@ -30,6 +30,9 @@ const site = () => ownSite() ? `?site=${encodeURIComponent(ownSlug())}` : ''
 export const loadInbox = () => get<Inbox>('/customer/inbox' + site())
 export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${r.id}${site()}`, body)
 
+// the key a conversation's draft is kept under on this device (im/local.ts)
+export const convKey = (r: Pick<InboxRow, 'kind' | 'id'>) => `${r.kind}:${r.id}`
+
 export const INBOX_PIN_MAX = 3
 export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'
 export const INBOX_FILTERS: InboxFilter[] = ['all', 'unread', 'order', 'group', 'deal']
