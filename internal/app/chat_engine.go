@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -105,11 +106,17 @@ type ChatHint struct {
 	To   string `json:"u"` // the account whose page this is for
 	Peer string `json:"p"` // the other side of the conversation
 	Read bool   `json:"r,omitempty"`
+	// Edit: this message changed (recalled, reacted to); the page fetches it again
+	Edit string `json:"e,omitempty"`
 }
 
 // tellChat sends a hint to the pages of account to, about its conversation with peer.
 func (a *App) tellChat(ctx context.Context, to, peer string, read bool) {
-	ev := Event{Chat: &ChatHint{To: to, Peer: peer, Read: read}}
+	a.tellChatHint(ctx, to, ChatHint{To: to, Peer: peer, Read: read})
+}
+
+func (a *App) tellChatHint(ctx context.Context, to string, h ChatHint) {
+	ev := Event{Chat: &h}
 	switch kind, id := imParty(to); kind {
 	case "customer":
 		ev.CustomerID = id
@@ -151,6 +158,25 @@ type ChatWire struct {
 	Ex          string      `json:"ex"`
 	SendTime    int64       `json:"sendTime"`
 	Status      int         `json:"status"` // 2: sent
+	// Recalled: its sender took it back (§6.9); only the platform still reads it
+	Recalled bool       `json:"recalled,omitempty"`
+	Reply    *WireReply `json:"reply,omitempty"`
+	Reacts   []Reaction `json:"reacts,omitempty"`
+}
+
+// WireReply is the message a message quotes, as the quote shows it.
+type WireReply struct {
+	ID       string `json:"id"`
+	SendID   string `json:"sendID"`
+	Kind     string `json:"kind"`
+	Text     string `json:"text,omitempty"`
+	Recalled bool   `json:"recalled,omitempty"`
+}
+
+// Reaction is one side's reaction to a message: the emoji, and whose (an account).
+type Reaction struct {
+	Emoji string `json:"e"`
+	Who   string `json:"w"`
 }
 type wireText struct {
 	Content string `json:"content"`
@@ -205,50 +231,75 @@ func (c *chatConv) account(sender string) string {
 
 const chatPage = 30
 
+// ChatQuery is which messages a page asks for: the latest, those before the
+// message Before names (an id the page knows it by), those after the number
+// After, or the one message ID names (it changed: recalled, reacted to).
+type ChatQuery struct {
+	Before string
+	After  int64
+	ID     string
+}
+
 // ChatMessages reads a page of the conversation between self and peer, oldest
-// first: the latest, those before the message before names (an id the page
-// knows it by), or those after the number after. end: nothing older.
-func (a *App) ChatMessages(ctx context.Context, self, peer, before string, after int64) ([]ChatWire, bool, error) {
+// first. end: nothing older.
+func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) ([]ChatWire, bool, error) {
 	c, err := convOf(self, peer)
 	if err != nil {
 		return nil, false, err
 	}
+	msgs, kind := "chat_messages", "store"
 	table, where, args := "chat_messages m JOIN chat_threads t ON t.id=m.thread_id", "t.customer_id=$1 AND t.branch_id=$2", []any{c.customerID, c.branchID}
-	if k, _ := imParty(self); k == "customer" {
+	if k, _ := imParty(self); k == "customer" && !c.support {
 		// what came before the customer removed the conversation is gone for them
 		where += " AND m.sent_at > COALESCE(t.customer_hidden_at, '-infinity')"
 	}
 	if c.support {
+		msgs, kind = "support_messages", "support"
 		table, where, args = "support_messages m JOIN support_threads t ON t.id=m.thread_id", "t.party=$1 AND $2::bigint = $2", []any{c.party, int64(0)}
 	}
-	cols := `m.id, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, m.kind, m.body, COALESCE(m.order_id, 0), m.sent_at, m.bot, COALESCE(m.ex::text, '')`
+	cols := `m.id, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, m.kind, m.body, COALESCE(m.order_id, 0), m.sent_at, m.bot,
+		COALESCE(m.ex::text, ''), m.recalled_at IS NOT NULL,
+		COALESCE(NULLIF(r.client_msg_id, ''), r.im_msg_id, ''), COALESCE(r.sender, ''), COALESCE(r.kind, ''), COALESCE(r.body, ''),
+		r.recalled_at IS NOT NULL,
+		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
+			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]')`
+	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
 	switch {
-	case after > 0:
+	case q.ID != "":
+		where += " AND (m.client_msg_id = $3 OR m.im_msg_id = $3)"
+		args = append(args, q.ID)
+		limit = 1
+	case q.After > 0:
 		where += " AND m.id > $3"
-		args = append(args, after)
+		args = append(args, q.After)
 		order, limit = "ASC", 200
-	case before != "":
-		where += ` AND m.id < COALESCE((SELECT x.id FROM ` + map[bool]string{false: "chat_messages", true: "support_messages"}[c.support] + ` x
+	case q.Before != "":
+		where += ` AND m.id < COALESCE((SELECT x.id FROM ` + msgs + ` x
 			WHERE x.thread_id = m.thread_id AND (x.client_msg_id = $3 OR x.im_msg_id = $3) LIMIT 1), 0)`
-		args = append(args, before)
+		args = append(args, q.Before)
 	}
 	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s ORDER BY m.id %s LIMIT %d`, cols, table, where, order, limit+1), args...)
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
+	platform := self == platformIM
 	out := []ChatWire{}
 	for rows.Next() {
 		var (
-			w                      ChatWire
-			sender, kind, body, ex string
-			orderID                int64
-			at                     time.Time
-			bot                    bool
+			w                              ChatWire
+			sender, kind, body, ex         string
+			orderID                        int64
+			at                             time.Time
+			bot, recalled                  bool
+			reID, reSender, reKind, reBody string
+			reGone                         bool
+			reacts                         []byte
 		)
-		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex); err != nil {
+		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
+			&reID, &reSender, &reKind, &reBody, &reGone, &reacts); err != nil {
 			return nil, false, err
 		}
 		w.SendID = c.account(sender)
@@ -258,27 +309,19 @@ func (a *App) ChatMessages(ctx context.Context, self, peer, before string, after
 		}
 		w.SendTime, w.Status = at.UnixMilli(), 2
 		w.Ex = wireEx(ex, bot, c.self, w.SendID == c.self)
-		switch kind {
-		case "text", "system":
-			w.ContentType, w.TextElem = imText, &wireText{Content: body}
-		default:
-			var card any
-			switch kind {
-			case "image":
-				card = map[string]string{"t": "image", "token": body}
-			case "order":
-				card = map[string]any{"t": "order", "order": orderID}
-			case "sticker":
-				id, _ := strconv.ParseInt(body, 10, 64)
-				card = map[string]any{"t": "sticker", "id": id}
-			case "cards":
-				card = map[string]any{"t": "cards", "c": cardsOfBody(body)}
-			default:
-				card = map[string]string{"t": kind}
-			}
-			data, _ := json.Marshal(card)
-			w.ContentType, w.CustomElem = imCustom, &wireCustom{Data: string(data)}
+		w.Recalled = recalled
+		if recalled && !platform {
+			// the words stay for the platform only (§6.9)
+			kind, body, orderID, w.Ex = "text", "", 0, ""
 		}
+		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID)
+		if reID != "" {
+			w.Reply = &WireReply{ID: reID, SendID: c.account(reSender), Kind: reKind, Recalled: reGone}
+			if !reGone || platform {
+				w.Reply.Text = replyLine(reKind, reBody)
+			}
+		}
+		_ = json.Unmarshal(reacts, &w.Reacts)
 		out = append(out, w)
 	}
 	if err := rows.Err(); err != nil {
@@ -293,7 +336,43 @@ func (a *App) ChatMessages(ctx context.Context, self, peer, before string, after
 			out[i], out[j] = out[j], out[i]
 		}
 	}
-	return out, after == 0 && !more, nil
+	return out, q.After == 0 && q.ID == "" && !more, nil
+}
+
+// wireContent is a kept message as the chat server would carry it: a text,
+// or one of this system's cards.
+func wireContent(kind, body string, orderID int64) (int, *wireText, *wireCustom) {
+	var card any
+	switch kind {
+	case "text", "system":
+		return imText, &wireText{Content: body}, nil
+	case "image":
+		card = map[string]string{"t": "image", "token": body}
+	case "order":
+		card = map[string]any{"t": "order", "order": orderID}
+	case "sticker":
+		id, _ := strconv.ParseInt(body, 10, 64)
+		card = map[string]any{"t": "sticker", "id": id}
+	case "cards":
+		card = map[string]any{"t": "cards", "c": cardsOfBody(body)}
+	default:
+		card = map[string]string{"t": kind}
+	}
+	data, _ := json.Marshal(card)
+	return imCustom, nil, &wireCustom{Data: string(data)}
+}
+
+// replyLine is what a quote shows of the message it quotes: the start of a
+// text; of anything else, its kind (the page names it).
+func replyLine(kind, body string) string {
+	if kind != "text" && kind != "system" {
+		return ""
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	if r := []rune(body); len(r) > 80 {
+		return string(r[:80]) + "…"
+	}
+	return body
 }
 
 // wireEx is the message's ex as the reader may see it: which member of staff
@@ -326,6 +405,8 @@ type ChatSendIn struct {
 	Brand    int64  `json:"brand"`
 	Act      string `json:"ast"`
 	ClientID string `json:"client_id"`
+	// Reply: the message this one quotes (§6.7)
+	Reply string `json:"reply"`
 }
 
 // ChatStaff is who writes for a store or for the platform.
@@ -335,6 +416,9 @@ type ChatStaff struct {
 }
 
 var clientIDOK = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// msgIDOK: an id a page knows a message by (its own, the chat server's, the assistant's).
+var msgIDOK = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,160}$`)
 
 var errChatOpenIM = Err(http.StatusConflict, "CHAT_OPENIM", "the chats go through the chat server")
 
@@ -361,6 +445,12 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 	if in.Act != "" {
 		ex["ast"] = in.Act
 	}
+	if in.Reply != "" {
+		if !msgIDOK.MatchString(in.Reply) {
+			return nil, ErrValidation("bad reply")
+		}
+		ex["re"] = in.Reply
+	}
 	exb, _ := json.Marshal(ex)
 	h := ChatHook{SendID: self, RecvID: peer, Ex: string(exb), ClientMsgID: in.ClientID}
 	switch {
@@ -378,16 +468,14 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 		return nil, err
 	}
 	// the message as kept, for the sender's page
-	list, _, err := a.ChatMessages(ctx, self, peer, "", 0)
+	list, _, err := a.ChatMessages(ctx, self, peer, ChatQuery{ID: h.ClientMsgID})
 	if err != nil {
 		return nil, err
 	}
-	for i := len(list) - 1; i >= 0; i-- {
-		if list[i].ClientMsgID == h.ClientMsgID {
-			return &list[i], nil
-		}
+	if len(list) == 0 {
+		return nil, ErrNotFound
 	}
-	return nil, ErrNotFound
+	return &list[0], nil
 }
 
 // ChatStaffOf is who writes, from the sign-in.

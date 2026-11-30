@@ -58,4 +58,12 @@ extend({
   'ix.photos': ['照片', 'Photos'], 'ix.camera': ['拍照', 'Camera'],
   'ix.pick': ['选一个聊天开始', 'Pick a chat to start'],
   'ix.pick_hint': ['和商家、骑手、客服、粉丝群的消息都在左边。', 'Your chats with stores, riders, support and groups are on the left.'],
+  // a message's menu, quoting and recalling (§6.6–§6.9)
+  'ix.a_menu': ['消息操作', 'Message actions'], 'ix.a_more': ['更多表情', 'More reactions'],
+  'ix.a_reply': ['回复', 'Reply'], 'ix.a_copy': ['复制', 'Copy'], 'ix.a_recall': ['撤回', 'Unsend'], 'ix.a_copied': ['已复制', 'Copied'],
+  'ix.a_actions': ['更多操作', 'More actions'],
+  'ix.reply_to': ['回复 {name}', 'Replying to {name}'], 'ix.quote_gone': ['原消息已撤回', 'Original message was unsent'],
+  'ix.recalled_me': ['你撤回了一条消息', 'You unsent a message'], 'ix.recalled_them': ['对方撤回了一条消息', 'A message was unsent'],
+  'ix.recalled_cust': ['顾客撤回了一条消息', 'The customer unsent a message'], 'ix.recalled_tag': ['已撤回', 'Unsent'],
+  'ix.reedit': ['重新编辑', 'Edit again'], 'ix.a_save': ['保存图片', 'Save picture'], 'ix.them': ['对方', 'Them'],
 })

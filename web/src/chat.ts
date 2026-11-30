@@ -14,6 +14,7 @@ import type { BrandRef } from './types'
 import type { AssistCase } from './assist'
 import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
+import './im/msgs' // the words of a recalled message
 
 export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own' }
 export interface OrderTag { id: number; public_no: string; status: string }
@@ -44,7 +45,12 @@ export interface StoreChat extends ChatThread { phone_masked: string; orders: Ch
 // is writing; the customer's side which brand's page they wrote from; a store
 // writing to platform support which of its brands it writes about.
 // ast is what a customer's tap on a button under the assistant's message meant.
-export interface ChatEx { uid?: number; name?: string; brand?: number; ast?: string }
+// re is the message this one quotes (docs/IM_UX_DESIGN.md §6.7).
+export interface ChatEx { uid?: number; name?: string; brand?: number; ast?: string; re?: string }
+// A quoted message as the quote shows it; mine: I wrote it.
+export interface MsgQuote { id: string; mine: boolean; kind: string; text: string; recalled: boolean }
+// The reactions to a message, by emoji (§6.8).
+export interface MsgReact { e: string; n: number; mine: boolean }
 // A button under the assistant's message: tapping it sends t.
 export interface AssistChoice { t: string; a?: string }
 // A card under the assistant's message (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.4):
@@ -72,6 +78,9 @@ export interface ChatMsg {
   kb?: number[] // the learnt pieces the assistant's answer used
   forgot?: boolean // the assistant deleted what it remembered of the customer, as they asked
   retry?: () => Promise<ChatMsg>   // how a picture or a card that failed is sent again
+  recalled?: boolean // its sender took it back (§6.9)
+  reply?: MsgQuote   // the message it quotes
+  reacts?: MsgReact[]
 }
 export interface QuickReply { id: number; body: string }
 export interface ChatSetup { quick_replies: QuickReply[]; auto_reply_on: boolean; auto_reply: string }
@@ -136,6 +145,7 @@ let own: { side: Side } | null = null
 type Incoming = (peer: string, m: ChatMsg) => void
 const onMessage = new Set<Incoming>()
 const onRead = new Set<(peer: string) => void>()
+const onUpdate = new Set<Incoming>()
 
 function absolute(u: string, ws: boolean): string {
   if (!u.startsWith('/')) return u
@@ -185,6 +195,20 @@ function toMsg(m: any, self: string): ChatMsg {
         if (refs.length) { out.kind = 'cards'; out.refs = refs }
       }
     } catch { /* shown as "cannot be shown" */ }
+  }
+  // recalled: the server sends the words to the platform only, which still reads them (§6.9)
+  if (m.recalled) out.recalled = true
+  if (m.reply?.id) out.reply = { id: String(m.reply.id), mine: m.reply.sendID === self, kind: String(m.reply.kind ?? ''), text: String(m.reply.text ?? ''), recalled: !!m.reply.recalled }
+  if (Array.isArray(m.reacts) && m.reacts.length) out.reacts = reactsOf(m.reacts, self)
+  return out
+}
+
+// reactsOf counts the reactions by emoji, in the order they first came.
+export function reactsOf(list: { e: string; w: string }[], self: string): MsgReact[] {
+  const out: MsgReact[] = []
+  for (const r of list) {
+    const x = out.find(o => o.e === r.e)
+    if (x) { x.n++; x.mine ||= r.w === self } else out.push({ e: r.e, n: 1, mine: r.w === self })
   }
   return out
 }
@@ -270,9 +294,22 @@ export async function disconnect() {
   chat.state = 'off'; chat.user = ''
 }
 
-export function listen(message: Incoming, read: (peer: string) => void = () => {}): () => void {
-  onMessage.add(message); onRead.add(read)
-  return () => { onMessage.delete(message); onRead.delete(read) }
+// listen hears new messages, "read", and messages that changed (recalled,
+// reacted to; with this system as the engine only).
+export function listen(message: Incoming, read: (peer: string) => void = () => {}, update: Incoming = () => {}): () => void {
+  onMessage.add(message); onRead.add(read); onUpdate.add(update)
+  return () => { onMessage.delete(message); onRead.delete(read); onUpdate.delete(update) }
+}
+
+// canAct says whether quoting, reactions and recalling work: with this
+// system as the chat engine only (the chat server keeps its own copy).
+export const canAct = () => !!own
+
+export async function recall(side: Side, peer: string, id: string): Promise<void> {
+  await post(msgsPath(side, peer) + `/${encodeURIComponent(id)}/recall`).catch(e => { throw ownError(e) })
+}
+export async function react(side: Side, peer: string, id: string, emoji: string): Promise<void> {
+  await put(msgsPath(side, peer) + `/${encodeURIComponent(id)}/reaction`, { emoji }).catch(e => { throw ownError(e) })
 }
 
 // chatError turns what the SDK throws into an ApiError. When this system's
@@ -395,7 +432,7 @@ async function ownSend(side: Side, peer: string, body: { text?: string; data?: s
   const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
   sentHere.add(id)
   // which member of staff writes is the server's to say, from the sign-in
-  const m = await post<Wire>(msgsPath(side, peer), { ...body, brand: extra?.brand || 0, ast: extra?.ast || '', client_id: id }).catch(e => { throw ownError(e) })
+  const m = await post<Wire>(msgsPath(side, peer), { ...body, brand: extra?.brand || 0, ast: extra?.ast || '', reply: extra?.re || '', client_id: id }).catch(e => { throw ownError(e) })
   return toMsg(m, chat.user)
 }
 
@@ -420,14 +457,25 @@ function fetchNew(peer: string) {
   }).catch(() => null).finally(() => { busy.delete(peer); if (again.delete(peer)) fetchNew(peer) })
 }
 
+// fetchOne reads a message that changed and passes it on
+function fetchOne(peer: string, id: string) {
+  const at = own
+  if (!at) return
+  get<{ list: Wire[] }>(msgsPath(at.side, peer) + '?id=' + encodeURIComponent(id)).then(r => {
+    if (own !== at) return
+    for (const w of r.list) { const msg = toMsg(w, chat.user); onUpdate.forEach(f => f(peer, msg)) }
+  }).catch(() => null)
+}
+
 let hooked = false
 function ownHints() {
   if (hooked) return
   hooked = true
   window.addEventListener('live-chat', e => {
-    const h = (e as CustomEvent<{ u?: string; p?: string; r?: boolean }>).detail
+    const h = (e as CustomEvent<{ u?: string; p?: string; r?: boolean; e?: string }>).detail
     if (!own || !h?.p || h.u !== chat.user) return
     if (h.r) onRead.forEach(f => f(h.p!))
+    else if (h.e) fetchOne(h.p, h.e)
     else fetchNew(h.p)
   })
   window.setInterval(() => {
@@ -451,6 +499,7 @@ export function day(at: number | string): string {
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
+  if (c.last_kind === 'recalled') return t(c.last_sender === self ? 'ix.recalled_me' : self === 'store' && c.last_sender === 'customer' ? 'ix.recalled_cust' : 'ix.recalled_them')
   const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order')
     : c.last_kind.startsWith('card') ? cardLine(c.last_kind, c.last_text) : c.last_kind.startsWith('sticker') ? stickerLine(c.last_kind, c.last_text) : c.last_text
   return c.last_sender === self ? t('ch.you') + body : body
@@ -475,9 +524,10 @@ extend({
   'ch.start_desk': ['还没有消息。可以先给这位顾客发一条。', 'No messages yet. You can write first.'],
   'ch.you': ['你：', 'You: '], 'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.other': ['[这条消息在这里看不了]', '[This message cannot be shown here]'],
   'ch.open': ['营业中', 'Open'], 'ch.closed': ['已打烊', 'Closed'], 'ch.closed_note': ['商家现在不在营业时间，可能要晚一些才回复。急事请打电话。', 'The store is closed now and may answer later. Call for anything urgent.'],
-  'ch.call': ['打电话给商家', 'Call the store'], 'ch.privacy': ['为了处理纠纷和保障安全，平台可以查看聊天内容。', 'To settle disputes and keep people safe, the platform can read chats.'],
+  'ch.call': ['打电话给商家', 'Call the store'], 'ch.privacy': ['为了处理纠纷和保障安全，平台可以查看聊天内容（包括撤回的消息）。', 'To settle disputes and keep people safe, the platform can read chats, including unsent messages.'],
   'ch.connecting': ['正在连接…', 'Connecting…'], 'ch.down': ['聊天连接断开了，正在重试', 'Chat is disconnected, retrying'], 'ch.retry': ['重新连接', 'Reconnect'],
   'ch.kicked': ['这个账号在别处登录，这里已下线', 'Signed in elsewhere; this page is offline'],
+  'ch.err_RECALL_LATE': ['发出超过 15 分钟，不能撤回了', 'It has been more than 15 minutes; this message can no longer be unsent'],
   'ch.err_CHAT_DOWN': ['聊天暂时不可用，请稍后再试，急事请打电话', 'Chat is unavailable right now. Try again later, or call.'],
   'ch.err_CHAT_OFF': ['聊天功能暂时没有开通', 'Chat is not available yet'],
   'ch.err_CHAT_MUTED': ['你暂时不能发消息，如有疑问请联系平台客服', 'You cannot send messages for now. Contact support if this is a mistake.'],

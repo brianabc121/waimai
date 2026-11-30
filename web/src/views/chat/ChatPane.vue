@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, clock, connect, history, listen, sendCards, sendImage, sendOrder, sendSticker, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
+import { canAct, chat, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendSticker, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -31,6 +31,10 @@ import LinkText from '../im/LinkText.vue'
 import ImageGrid from '../im/ImageGrid.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
+import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
+import QuoteBlock from '../im/MsgQuote.vue'
+import MsgReacts from '../im/MsgReacts.vue'
+import { RECALL_MS, quoteText, usePress } from '../../im/press'
 import './chatpane.css'
 import '../im/im.css'
 
@@ -198,9 +202,11 @@ async function deliver(m: ChatMsg) {
 function send() {
   const text = draft.value.trim()
   if (!text || props.blocked) return
-  const m: ChatMsg = { id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text, at: Date.now(), state: 'sending', staff: props.staff?.name }
+  const q = quoting.value, peer = props.peer, branch = props.branchId, ex: ChatEx | undefined = q ? { ...(extra() ?? {}), re: q.id } : extra()
+  const m: ChatMsg = { id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text, at: Date.now(), state: 'sending', staff: props.staff?.name,
+    ...(q ? { reply: quoteOf(q), retry: () => sendText(branch, peer, text, ex) } : {}) }
   list.value.push(m)
-  draft.value = ''
+  draft.value = ''; quoting.value = null
   toBottom()
   void deliver(list.value[list.value.length - 1])
 }
@@ -448,6 +454,7 @@ defineExpose({ put, say, highlight, hasDraft, pend, closePanel })
 // Enter sends on every chat page, Shift+Enter breaks the line; Enter that
 // picks a word in a Chinese input method (isComposing, or Safari's 229) is left alone
 function key(e: KeyboardEvent) {
+  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
   e.preventDefault(); send()
 }
@@ -461,14 +468,18 @@ onMounted(() => {
     scroll.arrived(m.mine)
     if (!m.mine) { seen(); heard(props.typingKey) }
     emit('activity'); touched()
-  }, peer => { if (peer === props.peer) readAt.value = Date.now() })
+  }, peer => { if (peer === props.peer) readAt.value = Date.now() }, (peer, m) => {
+    // recalled or reacted to: the server's copy replaces ours
+    const i = peer === props.peer ? list.value.findIndex(x => x.id === m.id) : -1
+    if (i >= 0) list.value[i] = { ...m, state: 'sent' }
+  })
   document.addEventListener('visibilitychange', onVisible)
   void load()
   void checkClip()
   eventsTimer = window.setInterval(lookAgain, 20000)
 })
 onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
-watch(() => props.peer, () => { pending.value = null; linkCard.value = null; void load(); void checkClip() })
+watch(() => props.peer, () => { pending.value = null; linkCard.value = null; quoting.value = null; menu.value = null; void load(); void checkClip() })
 // back on line after a drop: read again what may have been missed
 watch(() => chat.state, (now, was) => { if (now === 'on' && (was === 'down' || was === 'kicked')) void load() })
 
@@ -482,7 +493,7 @@ const lastRead = computed(() => {
 })
 // the days, the runs of one sender and the pictures sent together (§6.3)
 const lay = computed(() => layout(list.value, m => m.at, m => (m.mine ? 'me' : 'them') + (m.bot ? ':bot' : ''),
-  m => m.kind === 'image' && !!m.image))
+  m => m.kind === 'image' && !!m.image && !m.recalled))
 function tick(m: ChatMsg): Tick {
   if (!m.mine) return ''
   if (m.state === 'failed') return 'failed'
@@ -502,6 +513,99 @@ function albumTick(i: number): Tick {
   if (ms.some(m => m.state === 'sending')) return 'sending'
   return tick(ms[ms.length - 1])
 }
+// ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
+// with this system as the chat engine; with the chat server, copying only
+const acts = computed(() => chat.state === 'on' && canAct())
+// a recalled message shows as a line, except to the platform, which reads it (§6.9)
+const gone = (m: ChatMsg) => !!m.recalled && props.self !== 'platform'
+const menu = ref<{ m: ChatMsg; all: ChatMsg[]; at: DOMRect } | null>(null)
+const quoting = ref<ChatMsg | null>(null)
+const toast = ref('')
+let toastTimer = 0
+function showToast(text: string) { toast.value = text; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toast.value = '' }, 2200) }
+onBeforeUnmount(() => clearTimeout(toastTimer))
+const canCopy = (m: ChatMsg) => m.kind === 'text' && !!m.text && !gone(m)
+const canQuote = (m: ChatMsg) => acts.value && realId(m) && !m.recalled && !props.blocked
+const recallable = (m: ChatMsg) => acts.value && realId(m) && m.mine && !m.bot && !m.auto && !m.recalled && Date.now() - m.at < RECALL_MS
+const hasMenu = (m: ChatMsg) => realId(m) && !gone(m) && (acts.value || canCopy(m))
+// the pictures of the album a message heads, or the message alone
+function albumOf(m: ChatMsg): ChatMsg[] {
+  const i = list.value.indexOf(m)
+  return i >= 0 && lay.value.album[i]?.length ? lay.value.album[i].map(j => list.value[j]) : [m]
+}
+function openMenu(m: ChatMsg, at: DOMRect) { if (hasMenu(m)) { closePanel(); menu.value = { m, all: albumOf(m), at } } }
+function menuAt(e: Event, m: ChatMsg) {
+  const el = (e.currentTarget as HTMLElement).closest('.cp-msg') as HTMLElement | null
+  if (el) openMenu(m, el.getBoundingClientRect())
+}
+function startQuote(m: ChatMsg) {
+  menu.value = null
+  if (!canQuote(m)) return
+  quoting.value = m
+  void nextTick(() => input.value?.focus())
+}
+const press = usePress<ChatMsg>(openMenu, startQuote)
+const quoteOf = (m: ChatMsg): MsgQuote => ({ id: m.id, mine: m.mine, kind: m.kind, text: m.text, recalled: !!m.recalled })
+const quoteName = (q: MsgQuote) => q.mine ? t('ix.me') : props.title || t('ix.them')
+function goQuote(q: MsgQuote) { void highlight(q.id).then(ok => { if (!ok) showToast(t('ix.find_gone')) }) }
+const myEmoji = (m: ChatMsg) => m.reacts?.find(r => r.mine)?.e ?? ''
+// a reaction shows at once and goes back if the server refuses it
+async function doReact(m: ChatMsg, emoji: string) {
+  menu.value = null
+  if (!acts.value || !realId(m)) return
+  const was = m.reacts
+  let next: MsgReact[] = (was ?? []).map(r => r.mine ? { ...r, n: r.n - 1, mine: false } : r).filter(r => r.n > 0)
+  if (emoji) {
+    const x = next.find(r => r.e === emoji)
+    next = x ? next.map(r => r === x ? { ...r, n: r.n + 1, mine: true } : r) : [...next, { e: emoji, n: 1, mine: true }]
+  }
+  m.reacts = next.length ? next : undefined
+  try { await react(props.branchId, props.peer, m.id, emoji) } catch (e) { m.reacts = was; showToast((e as Error).message) }
+}
+// recalled words come back to the box with "重新编辑" (this page only)
+const unsent = ref<Record<string, string>>({})
+async function doRecall(ms: ChatMsg[]) {
+  menu.value = null
+  for (const m of ms.filter(recallable)) {
+    try {
+      await recall(props.branchId, props.peer, m.id)
+      if (m.kind === 'text' && m.text) unsent.value = { ...unsent.value, [m.id]: m.text }
+      m.recalled = true
+      if (quoting.value?.id === m.id) quoting.value = null
+    } catch (e) { showToast((e as Error).message); return }
+  }
+  emit('activity')
+}
+function reedit(m: ChatMsg) {
+  const text = unsent.value[m.id]
+  if (!text) return
+  const rest = { ...unsent.value }
+  delete rest[m.id]
+  unsent.value = rest
+  put(draft.value.trim() ? draft.value + ' ' + text : text)
+}
+async function doCopy(m: ChatMsg) {
+  menu.value = null
+  try { await navigator.clipboard.writeText(m.text) } catch {
+    const ta = document.createElement('textarea')
+    ta.value = m.text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+    document.body.appendChild(ta); ta.select()
+    try { document.execCommand('copy') } catch { /* nothing more to try */ }
+    ta.remove()
+  }
+  showToast(t('ix.a_copied'))
+}
+const menuItems = (m: ChatMsg): MenuItem[] => m.kind === 'image' && m.image ? [{ key: 'save', label: t('ix.a_save') }] : []
+function menuPick(key: string) {
+  const m = menu.value?.m
+  menu.value = null
+  if (key === 'save' && m?.image) {
+    const a = document.createElement('a')
+    a.href = m.image; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
+    a.click()
+  }
+}
+
 // "正在输入…": said while the box is written in, never for a draft brought back (§6.14)
 const ping = pinger(() => props.typing ? props.typing() : Promise.resolve())
 function typed() { if (props.typing && !props.blocked) ping(draft.value) }
@@ -532,8 +636,15 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         <div v-if="brandAt(i)" class="cp-brand" data-testid="chat-msg-brand"><i :style="{ background: brandAt(i)!.color || '#a02c20' }">{{ brandAt(i)!.name }}</i> {{ brandNote || t('ch.from_brand') }}</div>
         <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
         <div v-if="m.bot && lay.head[i]" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
-        <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id, cont: !lay.head[i], tail: lay.tail[i] }" data-testid="chat-msg"
-          :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
+        <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
+        <div v-if="gone(m)" class="cp-sys ix-recalled" data-testid="chat-recalled" :data-mid="m.id" :data-mine="m.mine">
+          {{ t(m.mine ? 'ix.recalled_me' : self === 'store' && peer.startsWith('c_') ? 'ix.recalled_cust' : 'ix.recalled_them') }}
+          <button v-if="unsent[m.id]" type="button" class="ix-reedit" data-testid="chat-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
+        </div>
+        <div v-else class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id, cont: !lay.head[i], tail: lay.tail[i] }" data-testid="chat-msg"
+          :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id" :data-recalled="m.recalled || null"
+          @contextmenu="hasMenu(m) && press.menu($event, m)" @touchstart.passive="hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
+          @touchend="press.end($event)" @touchcancel="press.end()">
           <div v-if="m.kind === 'cards' && m.refs" class="cp-cardcol">
             <CardMessage :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
               @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
@@ -550,6 +661,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].at" :tick="albumTick(i)" />
           </div>
           <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
+            <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
             <LinkText v-if="m.kind === 'text'" :text="m.text" />
             <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>
             <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m.orderId)" @click.stop="orderOf(m.orderId) && emit('order', orderOf(m.orderId)!)">
@@ -565,7 +677,16 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
             <MsgMeta :over="m.kind === 'image'" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>
+          <!-- on a computer: reply and the menu beside the bubble, on hover -->
+          <span v-if="hasMenu(m)" class="ix-hov">
+            <button v-if="canQuote(m)" type="button" :title="t('ix.a_reply')" :aria-label="t('ix.a_reply')" data-testid="msg-hover-reply" @click.stop="startQuote(m)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11" /></svg></button>
+            <button type="button" :title="t('ix.a_actions')" :aria-label="t('ix.a_actions')" :aria-haspopup="true" data-testid="msg-more" @click.stop="menuAt($event, m)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
+          </span>
         </div>
+        <MsgReacts v-if="m.reacts?.length && !gone(m)" :reacts="m.reacts" :mine="m.mine" @toggle="e => doReact(m, e)" />
+        <div v-if="m.recalled && self === 'platform'" class="cp-learnt ix-rtag" :class="{ me: m.mine }" data-testid="chat-recalled-tag">{{ t('ix.recalled_tag') }}</div>
         <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
         <CardMessage v-if="m.bot && m.refs?.length" class="cp-botcards" :refs="m.refs" :views="views" :viewer="self" :mine="m.mine" :busy="claiming"
           @go="v => openCard(m, v)" @claim="v => claim(m, v)" />
@@ -640,6 +761,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
         <b>#{{ o.public_no }}</b><span v-if="o.store_name" class="small">{{ o.brand_name || o.store_name }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span><span class="small muted">{{ clock(o.created_at) }} · {{ money(o.total, o.currency) }}</span>
       </button>
     </div>
+    <!-- replying to a message: it shows over the box (§6.5) -->
+    <QuoteBlock v-if="quoting && !blocked" bar :name="quoteName(quoteOf(quoting))" :text="quoteText(quoting.kind, quoting.text)" @close="quoting = null" />
     <StickerSuggest v-if="!blocked && !stk" :side="stickerSide" :text="draft" @pick="suggested" />
     <div v-if="stk && !blocked" class="cp-stkwrap"><StickerPanel :side="stickerSide" @send="sendStk" @emoji="putEmoji" @locked="locked" @close="stk = false" /></div>
     <!-- the box (docs/IM_UX_DESIGN.md §6.5): 😊, the words, 📎 for the panel, 📷 on a phone, and the round send -->
@@ -670,5 +793,10 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
     <PhotoSend v-if="photos" :files="photos" :to="title" @close="photos = null" @send="sendPhotos" />
     <MediaViewer v-if="viewing >= 0 && pics.length" :pics="pics" :start="viewing" :title="title" @close="viewing = -1" @locate="locate" />
+    <MsgMenu v-if="menu" :anchor="menu.at" :react="acts && !menu.m.recalled" :mine-emoji="myEmoji(menu.m)" :reply="canQuote(menu.m)" :copy="canCopy(menu.m)"
+      :recall="menu.all.some(recallable)" :items="menuItems(menu.m)"
+      @react="e => menu && doReact(menu.m, e)" @reply="menu && startQuote(menu.m)" @copy="menu && doCopy(menu.m)" @recall="menu && doRecall(menu.all)"
+      @pick="menuPick" @close="menu = null" />
+    <div v-if="toast" class="ix-toast" role="status" data-testid="chat-toast">{{ toast }}</div>
   </div>
 </template>

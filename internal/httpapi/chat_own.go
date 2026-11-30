@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -23,11 +24,78 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/support/messages", s.deskIMSend)
 	admin.GET("/support/:party/messages", s.platformIMMessages)
 	admin.POST("/support/:party/messages", s.platformIMSend)
+
+	// recall one's own message, react to one (docs/IM_UX_DESIGN.md §6.8, §6.9)
+	api.POST("/customer/im/:peer/messages/:mid/recall", w, s.imAct(s.customerIMSides, recallAct))
+	api.PUT("/customer/im/:peer/messages/:mid/reaction", w, s.imAct(s.customerIMSides, reactAct))
+	auth.POST("/merchant/branches/:bid/im/:peer/messages/:mid/recall", s.imAct(s.storeIMSides, recallAct))
+	auth.PUT("/merchant/branches/:bid/im/:peer/messages/:mid/reaction", s.imAct(s.storeIMSides, reactAct))
+	auth.POST("/merchant/branches/:bid/support/messages/:mid/recall", s.imAct(s.deskIMSides, recallAct))
+	auth.PUT("/merchant/branches/:bid/support/messages/:mid/reaction", s.imAct(s.deskIMSides, reactAct))
+	admin.POST("/support/:party/messages/:mid/recall", s.imAct(platformIMSides, recallAct))
+	admin.PUT("/support/:party/messages/:mid/reaction", s.imAct(platformIMSides, reactAct))
 }
+
+// imSides works out, from the address and the sign-in, who is acting in
+// which conversation; false when it answered already.
+type imSides func(c *gin.Context) (self, peer string, ok bool)
+
+func (s *Server) customerIMSides(c *gin.Context) (string, string, bool) {
+	cu, ok := s.me(c)
+	if !ok {
+		return "", "", false
+	}
+	return app.CustomerParty(cu.ID), c.Param("peer"), true
+}
+
+func (s *Server) storeIMSides(c *gin.Context) (string, string, bool) {
+	bid, peer, ok := s.storeIMPeer(c)
+	return app.StoreChatParty(bid), peer, ok
+}
+
+func (s *Server) deskIMSides(c *gin.Context) (string, string, bool) {
+	bid, ok := branchScope(c, pSupport)
+	return app.StoreParty(bid), app.PlatformParty, ok
+}
+
+func platformIMSides(c *gin.Context) (string, string, bool) {
+	return app.PlatformParty, c.Param("party"), true
+}
+
+type imActFn func(s *Server, c *gin.Context, self, peer, mid string) error
+
+func recallAct(s *Server, c *gin.Context, self, peer, mid string) error {
+	return s.App.ChatRecall(c, self, peer, mid)
+}
+
+func reactAct(s *Server, c *gin.Context, self, peer, mid string) error {
+	var in struct {
+		Emoji string `json:"emoji"`
+	}
+	if !bind(c, &in) {
+		return errAnswered
+	}
+	return s.App.ChatReact(c, self, peer, mid, in.Emoji)
+}
+
+func (s *Server) imAct(sides imSides, act imActFn) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		self, peer, ok := sides(c)
+		if !ok {
+			return
+		}
+		if err := act(s, c, self, peer, c.Param("mid")); err != errAnswered {
+			reply(c, gin.H{"ok": true}, err)
+		}
+	}
+}
+
+// errAnswered: the handler already answered (a body it could not read).
+var errAnswered = errors.New("answered")
 
 func (s *Server) imMessages(c *gin.Context, self, peer string) {
 	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-	list, end, err := s.App.ChatMessages(c, self, peer, c.Query("before"), after)
+	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: c.Query("before"), After: after, ID: c.Query("id")})
 	reply(c, gin.H{"list": list, "end": end}, err)
 }
 
