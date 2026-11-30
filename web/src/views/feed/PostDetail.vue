@@ -1,0 +1,58 @@
+<script setup lang="ts">
+// One post on its own page (docs/FEED_PLAZA_DESIGN.md §6.2, /p/:id): every
+// comment with answers under it, and a box at the bottom to write. Notices
+// about comments link here.
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { cardLink, type CardView } from '../../cards'
+import { t } from '../../i18n'
+import { communityError, postDetail, type FeedPost } from '../../posts'
+import { storePath } from '../../site'
+import MePage from '../me/MePage.vue'
+import FeedDialogs from './FeedDialogs.vue'
+import { toggleLike, writeComment } from './feed'
+import PostItem from './PostItem.vue'
+
+const props = defineProps<{ id: string }>()
+const router = useRouter()
+const post = ref<FeedPost | null>(null)
+const error = ref('')
+onMounted(async () => {
+  try { post.value = await postDetail(Number(props.id)) } catch (e) { error.value = communityError(e) }
+})
+const slug = computed(() => post.value?.author.slug ?? '')
+const back = computed(() => slug.value ? storePath(slug.value) : '/')
+function card(v: CardView) {
+  const to = cardLink(v)
+  if (to) void router.push(to)
+}
+</script>
+
+<template>
+  <MePage :title="t('fd.detail')" open :back="back">
+    <div v-if="error" class="banner bad" data-testid="post-error">{{ error }}</div>
+    <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
+    <template v-else>
+      <div class="pd card"><PostItem :post="post" :slug="slug" detail @card="card" /></div>
+      <div class="pd-bar">
+        <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
+        <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          {{ post.likes }}</button>
+      </div>
+    </template>
+    <FeedDialogs />
+  </MePage>
+</template>
+
+<style scoped>
+.pd.card { padding: 0; overflow: hidden; margin-bottom: 64px; }
+.pd-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 12px; align-items: center; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--paper, #fff); border-top: 1px solid #efe3d1; }
+.ph { flex: 1; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+.lk.on { color: var(--red, #9b1c1c); }
+@media (min-width: 768px) {
+  .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
+  .pd.card { margin-bottom: 0; }
+}
+</style>

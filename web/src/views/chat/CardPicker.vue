@@ -23,12 +23,14 @@ const props = defineProps<{
   brand?: number
   tab?: Tab
   party?: string // the platform's conversation: c_<id> can be given a platform coupon
+  // a store post (docs/FEED_PLAZA_DESIGN.md §5.2): products and offers only, no note, "add" rather than "send"
+  post?: boolean
 }>()
 const emit = defineEmits<{ send: [refs: CardRef[], note: string, views: CardView[]]; close: [] }>()
 
 // the platform chooses a store before its products and offers
 const tab = ref<Tab>(props.mode === 'platform' && props.tab !== 'pcoupon' ? 'store' : props.tab ?? 'item')
-const tabs = computed<Tab[]>(() => props.mode === 'desk' ? ['item', 'offer', 'store']
+const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store'])
   : props.mode === 'platform' ? ['store', 'item', 'offer', ...(props.party?.startsWith('c_') ? ['pcoupon' as const] : [])] : [])
 // the platform's chosen store (brand), whose products and offers it sends
 const store = ref<{ brand: number; name: string } | null>(null)
@@ -190,8 +192,9 @@ async function send() {
       </div>
       <div class="cp-foot">
         <span class="small">{{ t('cm.chosen', { n: chosen.length, max: CARD_MAX }) }}</span>
-        <input v-model="note" :maxlength="NOTE_MAX" :placeholder="t('cm.note')" data-testid="card-note" />
-        <button type="button" class="btn primary" :disabled="!chosen.length || giving" data-testid="card-send" @click="send">{{ t(chosen[0]?.k === 'pcoupon' ? 'cm.give' : 'ch.send') }}</button>
+        <input v-if="!post" v-model="note" :maxlength="NOTE_MAX" :placeholder="t('cm.note')" data-testid="card-note" />
+        <span v-else class="grow"></span>
+        <button type="button" class="btn primary" :disabled="!chosen.length || giving" data-testid="card-send" @click="send">{{ t(chosen[0]?.k === 'pcoupon' ? 'cm.give' : post ? 'ps.add_cards' : 'ch.send') }}</button>
       </div>
     </div>
   </div>
@@ -231,5 +234,6 @@ async function send() {
 .cp-row.on .tick { background: #a02c20; border-color: #a02c20; box-shadow: inset 0 0 0 3px #fff; }
 .cp-foot { display: flex; gap: 8px; align-items: center; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid #ecdcc3; background: #fff; }
 .cp-foot .small { flex: none; color: #6f5a49; }
+.cp-foot .grow { flex: 1; }
 .cp-foot input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #ecdcc3; border-radius: 10px; font-size: 14px; }
 </style>

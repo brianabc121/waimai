@@ -21,7 +21,7 @@ export interface MyReview {
   id: number; rating: number; taste: number; packaging: number; delivery: number | null; comment: string
   created_at: string; display_name: string; items: { name: string; name_en: string }[]; store: StoreRef; token: string
 }
-export interface Message { id: number; kind: 'order' | 'service' | 'wallet'; title: string; title_en: string; body: string; body_en: string; link: string; created_at: string; read: boolean
+export interface Message { id: number; kind: 'order' | 'service' | 'wallet' | 'community'; title: string; title_en: string; body: string; body_en: string; link: string; created_at: string; read: boolean
   key?: string; args?: Record<string, string> }
 
 // messageText is a message in the reader's language of the moment: messages
@@ -138,7 +138,7 @@ extend({
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
   'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.reviews': ['我的评价', 'My reviews'],
   'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
-  'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.help': ['账号疑问', 'Account help'],
+  'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.help': ['账号疑问', 'Account help'],
   'me.common': ['常用服务', 'Everyday'], 'me.more_services': ['更多服务', 'More'],
   'me.need_login': ['请先登录', 'Please log in first'],
   // profile and settings
@@ -209,7 +209,7 @@ extend({
   'mr.order': ['查看订单', 'See the order'],
   // messages
   'mm.title': ['我的消息', 'Messages'], 'mm.none': ['还没有消息', 'No messages yet'], 'mm.read_all': ['全部已读', 'Mark all read'],
-  'mm.kind_order': ['订单', 'Order'], 'mm.kind_service': ['客服', 'Support'], 'mm.kind_wallet': ['钱包', 'Wallet'], 'mm.load_more': ['加载更多', 'Load more'],
+  'mm.kind_order': ['订单', 'Order'], 'mm.kind_service': ['客服', 'Support'], 'mm.kind_wallet': ['钱包', 'Wallet'], 'mm.kind_community': ['社区', 'Community'], 'mm.load_more': ['加载更多', 'Load more'],
   // opening a store: the sign-up (views/signup), and the applications sent before it
   'ma.title': ['免费开店', 'Open your store'],
   'ma.s_pending': ['审核中', 'In review'], 'ma.s_approved': ['已通过', 'Approved'], 'ma.s_rejected': ['未通过', 'Not approved'],
