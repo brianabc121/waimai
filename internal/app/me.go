@@ -85,8 +85,18 @@ func (a *App) SaveNickname(ctx context.Context, customerID int64, nickname strin
 	if utf8.RuneCountInString(nickname) > 20 {
 		return nil, ErrValidation("the nickname is at most 20 characters")
 	}
+	// the name is public in the community: once in 7 days, through the word list (§9.3)
+	dated, err := a.checkNewName(ctx, customerID, nickname)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := a.DB.Exec(ctx, `UPDATE customers SET nickname=$2 WHERE id=$1`, customerID, nickname); err != nil {
 		return nil, err
+	}
+	if dated {
+		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET name_at=now() WHERE customer_id=$1`, customerID); err != nil {
+			return nil, err
+		}
 	}
 	return a.CustomerProfile(ctx, customerID)
 }
@@ -95,6 +105,14 @@ func (a *App) SaveNickname(ctx context.Context, customerID int64, nickname strin
 func (a *App) SaveAvatar(ctx context.Context, customerID int64, up *Upload) (*Profile, error) {
 	f := &placed{}
 	if up != nil {
+		// a muted customer keeps the picture they have (§11.4: no changing their page)
+		var muted *time.Time
+		if err := a.DB.QueryRow(ctx, `SELECT muted_until FROM community_profiles WHERE customer_id=$1`, customerID).Scan(&muted); err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		if muted != nil && muted.After(time.Now()) {
+			return nil, errMuted(*muted)
+		}
 		if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 			return nil, ErrValidation("the picture must be a JPEG of at most 600 KB")
 		}

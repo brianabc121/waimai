@@ -49,6 +49,7 @@ var moveSources = []moveSource{
 	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id"},
 	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'image/jpeg'", "0"},
 	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0"},
+	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0"},
 	{"sticker", "sticker_files", "id", "data", "object", "sticker", "mime", "0"},
 	{"sticker_orig", "sticker_originals", "sticker_id", "data", "object", "sticker_orig", "mime", "0"},
 }

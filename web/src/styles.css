@@ -224,6 +224,7 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .adm-side a .badge { background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
 .adm-main { min-width: 0; }
 .adm-top { height: 52px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
+.adm-paused { display: block; background: #b42318; color: #fff; padding: 8px 20px; font-size: 14px; text-decoration: none; }
 .adm-page { padding: 18px 20px 28px; display: grid; gap: 14px; }
 .adm input, .adm select { padding: 7px 10px; }
 .adm .btn { padding: 7px 13px; min-height: 34px; }

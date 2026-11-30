@@ -149,6 +149,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/posts.cjs
       - name: "Jobs: post, apply, interview, hire"
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
+      - name: The plaza nearby
+        run: node -r ./e2e/patient-login.cjs e2e/plaza.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

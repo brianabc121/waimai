@@ -1,0 +1,237 @@
+<script setup lang="ts">
+// Writing in the plaza (docs/FEED_PLAZA_DESIGN.md §8, 效果图 04): words, up
+// to nine pictures (drawn again in the browser, so where they were taken is
+// left out), one topic, and if they like a store they ordered from in the
+// last 90 days with what they had ("同款"). It goes to the city they are in,
+// or the tagged store's. Within 15 minutes their post can be changed.
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, newKey } from '../../api'
+import { intlTag, pick, t } from '../../i18n'
+import { canEdit, createPost, editMyPost, here, itemName, PHOTOS_MAX, plazaCities, plazaError, postPhoto, TAG_ITEMS_MAX, tagOrders, topicName, WRITE_TOPICS,
+  type PlazaCity, type PostPhoto, type TagOrder } from '../../plaza'
+import { POST_TEXT_MAX, postDetail } from '../../posts'
+import FeedDialogs from '../feed/FeedDialogs.vue'
+import { gateOr, note } from '../feed/feed'
+import MePage from '../me/MePage.vue'
+
+const props = defineProps<{ id?: string }>()
+const route = useRoute(), router = useRouter()
+const editing = computed(() => !!props.id)
+const form = reactive({ body: '', topic: 'show', photos: [] as (PostPhoto & { busy?: boolean; key: number })[], order: 0, items: [] as number[] })
+const state = reactive({ busy: false, error: '', ready: false, kind: false })
+const cities = ref<PlazaCity[]>([])
+const orders = ref<TagOrder[]>([])
+const picking = ref(false), pickOrder = ref(0), pickItems = ref<number[]>([])
+// a post being changed keeps its store: only the words, pictures and topic change (Q31)
+const fixedTag = ref<{ name: string; items: string[] } | null>(null)
+const key = newKey()
+let photoKey = 0
+
+const cityID = computed(() => {
+  const o = orders.value.find(x => x.order_id === form.order)
+  return o ? o.plaza_id : Number(route.query.city) || 0
+})
+const cityName = computed(() => cities.value.find(c => c.id === cityID.value)?.name ?? '')
+const chosen = computed(() => orders.value.find(x => x.order_id === form.order) ?? null)
+const storeName = (o: TagOrder) => pick(o.store.name, o.store.name_en || o.store.name)
+const uploading = computed(() => form.photos.some(p => p.busy))
+const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.trim() || form.photos.length > 0))
+
+onMounted(async () => {
+  const [cl, os] = await Promise.all([plazaCities().catch(() => null), editing.value ? Promise.resolve([]) : tagOrders().catch(() => [])])
+  cities.value = cl?.countries.flatMap(c => c.cities) ?? []
+  // a store a customer ordered from more than once: the latest order
+  orders.value = os.filter((o, i) => os.findIndex(x => x.brand_id === o.brand_id) === i)
+  if (editing.value) {
+    try {
+      const p = await postDetail(Number(props.id))
+      if (!canEdit(p)) { state.error = plazaError(new ApiError(409, 'EDIT_LATE', '')) }
+      form.body = p.body
+      form.topic = p.topic || 'show'
+      form.photos = p.media.filter(m => m.t === 'image').map(m => ({ url: m.url, w: m.w ?? 0, h: m.h ?? 0, key: ++photoKey }))
+      if (p.tag) fixedTag.value = { name: p.tag.store.name ?? '', items: p.tag.items.map(itemName) }
+    } catch (e) { state.error = plazaError(e) }
+  }
+  state.ready = true
+})
+
+// ---- pictures ----
+const fileInput = ref<HTMLInputElement | null>(null)
+async function addPhotos(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = [...(input.files ?? [])].filter(f => f.type.startsWith('image/')).slice(0, PHOTOS_MAX - form.photos.length)
+  input.value = ''
+  await Promise.all(files.map(async f => {
+    const slot = reactive({ url: URL.createObjectURL(f), w: 0, h: 0, busy: true, key: ++photoKey })
+    form.photos.push(slot)
+    try {
+      const ph = await postPhoto(f)
+      URL.revokeObjectURL(slot.url)
+      Object.assign(slot, ph, { busy: false })
+    } catch {
+      form.photos = form.photos.filter(p => p.key !== slot.key)
+      note(t('pz.photo_failed'))
+    }
+  }))
+}
+const removePhoto = (k: number) => { form.photos = form.photos.filter(p => p.key !== k) }
+
+// ---- the store ----
+function openTag() {
+  pickOrder.value = form.order; pickItems.value = [...form.items]; picking.value = true
+}
+function pickIt(o: number) {
+  if (pickOrder.value !== o) { pickOrder.value = o; pickItems.value = [] }
+}
+function toggleItem(id: number) {
+  const i = pickItems.value.indexOf(id)
+  if (i >= 0) pickItems.value.splice(i, 1)
+  else if (pickItems.value.length < TAG_ITEMS_MAX) pickItems.value.push(id)
+}
+function tagDone() { form.order = pickOrder.value; form.items = [...pickItems.value]; picking.value = false }
+function toggleSame(id: number) {
+  const i = form.items.indexOf(id)
+  if (i >= 0) form.items.splice(i, 1)
+  else if (form.items.length < TAG_ITEMS_MAX) form.items.push(id)
+}
+
+// ---- sending ----
+async function publish(anyway = false) {
+  if (!canSend.value) { if (!form.body.trim() && !form.photos.length) state.error = t('pz.need_body'); return }
+  state.busy = true; state.error = ''; state.kind = false
+  const body = {
+    body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), topic: form.topic,
+    order_id: form.order, items: form.items, at: here(), plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
+  }
+  try {
+    const r = editing.value ? await editMyPost(Number(props.id), body) : await createPost(body, key)
+    note(r.status === 'published' || r.status === 'checking' ? t('pz.posted') : t('pz.posted_check'))
+    await router.replace(`/p/${r.id || props.id}`)
+  } catch (e) {
+    if (gateOr(e, () => void publish(anyway))) return
+    if (e instanceof ApiError && e.code === 'KINDNESS') { state.kind = true; return }
+    state.error = plazaError(e)
+  } finally { state.busy = false }
+}
+const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: '2-digit', day: '2-digit' })
+</script>
+
+<template>
+  <MePage :title="editing ? t('pz.edit_title') : t('pz.write_title')" back="/plaza" layout="narrow">
+    <template #right><button type="button" class="pub" :disabled="!canSend" data-testid="compose-publish" @click="publish()">{{ editing ? t('pz.save') : t('pz.publish') }}</button></template>
+    <div v-if="state.error" class="banner bad" data-testid="compose-error">{{ state.error }}</div>
+    <template v-if="state.ready">
+      <div class="card txt">
+        <textarea v-model="form.body" rows="6" :maxlength="POST_TEXT_MAX" :placeholder="t('pz.body_ph')" data-testid="compose-body"></textarea>
+        <span class="count">{{ [...form.body].length }} / {{ POST_TEXT_MAX }}</span>
+      </div>
+      <div class="pics">
+        <div v-for="p in form.photos" :key="p.key" class="pic" data-testid="compose-photo" :data-busy="p.busy || null">
+          <img :src="p.url" alt="" />
+          <span v-if="p.busy" class="up">{{ t('pz.uploading') }}</span>
+          <button type="button" class="x" :aria-label="t('ps.remove')" @click="removePhoto(p.key)">✕</button>
+        </div>
+        <label v-if="form.photos.length < PHOTOS_MAX" class="pic add" data-testid="compose-add-photo">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          <small>{{ form.photos.length ? t('pz.photos_left', { n: PHOTOS_MAX - form.photos.length }) : t('pz.add_photo') }}</small>
+          <input ref="fileInput" type="file" accept="image/*" multiple hidden data-testid="compose-file" @change="addPhotos" />
+        </label>
+      </div>
+      <div class="topics">
+        <button v-for="k in WRITE_TOPICS" :key="k" type="button" :class="{ on: form.topic === k }" :data-topic="k" @click="form.topic = k">#{{ topicName(k) }}</button>
+      </div>
+      <div class="card me-rows">
+        <button v-if="!editing" type="button" data-testid="compose-tag" @click="openTag">
+          <span class="lbl">{{ t('pz.tag') }}</span>
+          <span class="v"><template v-if="chosen"><b>{{ storeName(chosen) }}</b><i class="ok">✓ {{ t('pz.ordered_tag') }}</i></template>
+            <template v-else>{{ t('pz.tag_hint') }}</template></span>
+          <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <div v-else-if="fixedTag" class="row"><span class="lbl">{{ t('pz.tag') }}</span><span class="v"><b>{{ fixedTag.name }}</b><i class="ok">✓ {{ t('pz.ordered_tag') }}</i></span></div>
+        <div v-if="chosen && chosen.items.length" class="row same" data-testid="compose-same">
+          <span class="lbl">{{ t('pz.same_pick') }}</span>
+          <span class="chips"><button v-for="it in chosen.items" :key="it.id" type="button" :class="{ on: form.items.includes(it.id) }" :data-item="it.id" @click="toggleSame(it.id)">{{ itemName(it) }}</button></span>
+        </div>
+        <div v-else-if="fixedTag && fixedTag.items.length" class="row"><span class="lbl">{{ t('pz.same_pick') }}</span><span class="v">{{ fixedTag.items.join('、') }}</span></div>
+        <div v-if="!editing" class="row" data-testid="compose-to">
+          <span class="lbl">{{ t('pz.to') }}</span>
+          <span class="v"><b>{{ cityName || '—' }}</b><small>{{ chosen ? t('pz.to_store_city') : t('pz.to_here') }}</small></span>
+        </div>
+      </div>
+      <p class="note">🔒 {{ t('pz.write_note') }}</p>
+    </template>
+
+    <!-- a store they ordered from (§8.2) -->
+    <div v-if="picking" class="sheet-mask cdlg" @click.self="picking = false">
+      <div class="sheet" data-testid="tag-sheet">
+        <div class="sheet-head"><b>{{ t('pz.tag_title') }}</b><small class="muted"> · {{ t('pz.tag_sub') }}</small></div>
+        <div class="sheet-body">
+          <label class="ord" :class="{ on: !pickOrder }"><input type="radio" :checked="!pickOrder" @change="pickIt(0)" /> {{ t('pz.tag_none') }}</label>
+          <p v-if="!orders.length" class="muted">{{ t('pz.tag_empty') }}</p>
+          <div v-for="o in orders" :key="o.order_id" class="ord" :class="{ on: pickOrder === o.order_id }" data-testid="tag-order" :data-order="o.order_id">
+            <label class="oh"><input type="radio" :checked="pickOrder === o.order_id" @change="pickIt(o.order_id)" />
+              <span class="lg" :style="o.store.color && !o.store.logo ? { background: o.store.color } : {}"><img v-if="o.store.logo" :src="o.store.logo" alt="" /><template v-else>{{ [...storeName(o)][0] }}</template></span>
+              <b>{{ storeName(o) }}</b><small>{{ day(o.at) }} · {{ t('pz.tag_items', { n: o.items.length }) }}</small></label>
+            <div v-if="pickOrder === o.order_id && o.items.length" class="its">
+              <label v-for="it in o.items" :key="it.id"><input type="checkbox" :checked="pickItems.includes(it.id)" :data-item="it.id" @change="toggleItem(it.id)" /> {{ itemName(it) }}</label>
+              <small class="muted">{{ t('pz.same_hint') }}</small>
+            </div>
+          </div>
+          <p class="note">👁 {{ t('pz.tag_private') }}</p>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn primary block" data-testid="tag-ok" @click="tagDone">{{ t('pz.tag_ok') }}</button></div>
+      </div>
+    </div>
+
+    <!-- before something unkind goes out (§8.4) -->
+    <div v-if="state.kind" class="sheet-mask cdlg" @click.self="state.kind = false">
+      <div class="sheet" data-testid="kindness">
+        <div class="sheet-head"><b>{{ t('fd.kind_title') }}</b></div>
+        <div class="sheet-body"><p>{{ t('fd.kind_body') }}</p></div>
+        <div class="sheet-foot krow">
+          <button type="button" class="btn" data-testid="kind-send" :disabled="state.busy" @click="publish(true)">{{ t('fd.kind_send') }}</button>
+          <button type="button" class="btn primary" data-testid="kind-edit" @click="state.kind = false">{{ t('fd.kind_edit') }}</button>
+        </div>
+      </div>
+    </div>
+    <FeedDialogs />
+  </MePage>
+</template>
+
+<style scoped>
+.pub { border: 0; border-radius: 999px; background: var(--gold); color: var(--red-deep); font-weight: 700; padding: 6px 16px; cursor: pointer; font-size: 14px; }
+.pub:disabled { opacity: .5; cursor: default; }
+.txt { display: grid; gap: 6px; }
+.txt textarea { border: 0 !important; background: none !important; resize: vertical; min-height: 120px; font: inherit; font-size: 15px; line-height: 1.6; padding: 0; outline: none; }
+.count { justify-self: end; font-size: 12px; color: var(--muted); }
+.pics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pic { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #efe3d1; }
+.pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pic .x { position: absolute; top: 5px; inset-inline-end: 5px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.pic .up { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255, 255, 255, .55); font-size: 12px; color: var(--ink); }
+.pic.add { display: grid; place-content: center; justify-items: center; gap: 6px; border: 1.5px dashed #d9c3a4; background: var(--paper); color: var(--muted); cursor: pointer; text-align: center; padding: 6px; }
+.topics { display: flex; flex-wrap: wrap; gap: 8px; }
+.topics button { border: 1px solid #ddc9ad; background: var(--paper); color: var(--ink); border-radius: 999px; padding: 5px 14px; cursor: pointer; font-size: 14px; }
+.topics button.on { border-color: var(--red); color: var(--red); background: #fff3ea; font-weight: 600; }
+.me-rows .row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.me-rows .row:last-child { border-bottom: 0; }
+.lbl { flex: none; width: 64px; color: var(--muted); }
+.v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; text-align: start !important; margin-inline-start: 0 !important; }
+.v small { color: var(--muted); font-size: 12px; margin-inline-start: auto; }
+.ok { font-style: normal; font-size: 11px; color: #2f7d4f; background: #e3f3e8; border-radius: 4px; padding: 0 5px; line-height: 18px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { border: 1px solid #ddc9ad; background: #fff; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 13px; color: var(--ink); }
+.chips button.on { border-color: var(--red); color: var(--red); background: #fff3ea; }
+.cdlg { z-index: 80; }
+.ord { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.ord.on { border-color: var(--red); }
+.oh { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 8px; cursor: pointer; }
+.oh b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oh small { color: var(--muted); font-size: 12px; }
+.lg { width: 30px; height: 30px; border-radius: 8px; background: var(--red); color: #fff; display: grid; place-items: center; overflow: hidden; font-size: 13px; font-weight: 700; }
+.lg img { width: 100%; height: 100%; object-fit: cover; }
+.its { display: grid; gap: 6px; margin: 10px 0 2px 28px; }
+.its label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.krow { display: flex; justify-content: flex-end; gap: 10px; }
+</style>

@@ -1,0 +1,814 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The plaza (docs/FEED_PLAZA_DESIGN.md §7, §10, §12.4, §12.5, §13.3): the
+// posts of a city, the stores' and the customers', in two columns. A city of
+// the plaza is made of the cities of the stores' addresses, which the
+// platform merges, names and opens; a country may let customers write, show
+// the stores' posts only, or have no plaza. "推荐" is a score anyone can
+// read (§7.5): nothing here knows what a customer likes.
+
+const (
+	plazaPageSize = 20
+	// plazaFetchMax: the most posts one page of the plaza looks at
+	plazaFetchMax = 500
+	// plazaNearKm: a position belongs to the city of the nearest store this close
+	plazaNearKm = 50.0
+	// plazaTagDays: a customer tags a store they had an order from within these days (Q13)
+	plazaTagDays = 90
+	// plazaTagItems: the products of the order they may show ("同款")
+	plazaTagItems = 6
+	// plazaStoreRun: of any six posts in a row at most three are stores' (Q6)
+	plazaStoreRun, plazaStoreMax = 6, 3
+)
+
+// customerTopics are what a customer's post is about (§7.2); the stores'
+// posts are the topic "store", and "deal" too when they carry offers.
+var customerTopics = []string{"show", "ask", "new", "deal"}
+
+var plazaTopics = []string{"", "show", "ask", "new", "deal", "store"}
+
+// plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
+const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
+	AND EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND m.deleted_at IS NULL AND m.status = 'active')`
+
+// plazaCityMatch says a city of the plaza (pc) is a store's (b).
+const plazaCityMatch = `pc.country_code = upper(b.country_code) AND pc.province = b.province AND pc.city = b.city`
+
+// plazaCityOf joins a store (b) to its city of the plaza (pc).
+const plazaCityOf = `plaza_cities pc ON ` + plazaCityMatch
+
+var (
+	errPlazaNotFound  = Err(http.StatusNotFound, "PLAZA_NOT_FOUND", "no such city")
+	errPlazaUnknown   = Err(http.StatusUnprocessableEntity, "PLAZA_UNKNOWN", "choose your city first")
+	errPlazaStores    = Err(http.StatusForbidden, "PLAZA_STORES_ONLY", "customers cannot write here yet: only the stores' posts are shown")
+	errPlazaNotHere   = Err(http.StatusForbidden, "PLAZA_NOT_HERE", "you can write in the city you are in, or about a store you ordered from")
+	errPlazaClosedOut = Err(http.StatusNotFound, "PLAZA_CLOSED", "the plaza is not open here")
+)
+
+func errPlazaReadonly(city string) *Error {
+	e := Err(http.StatusForbidden, "PLAZA_READONLY", "this city's plaza is read-only for now")
+	e.Details = map[string]any{"city": city}
+	return e
+}
+
+func errPlazaPhone(prefix string) *Error {
+	e := Err(http.StatusForbidden, "PLAZA_PHONE", "customers with a number of this country can write here")
+	e.Details = map[string]any{"prefix": prefix}
+	return e
+}
+
+func errPlazaSlow(city string, wait time.Duration) *Error {
+	e := errTooSoon(wait)
+	if d, ok := e.Details.(map[string]any); ok {
+		d["slow"], d["city"] = true, city
+	}
+	return e
+}
+
+// ---- the cities ----
+
+// syncPlazas makes a city of the plaza for each city of the stores'
+// addresses that has none (§10.1), named in English as the address is.
+func (a *App) syncPlazas(ctx context.Context) error {
+	var missing bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM branches b WHERE b.deleted_at IS NULL AND b.country_code ~ '^[A-Za-z]{2}$'
+		AND b.city <> '' AND NOT EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+`))`).Scan(&missing); err != nil || !missing {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error { return syncPlazasTx(ctx, tx) })
+}
+
+func syncPlazasTx(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('plaza:sync'))`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT upper(b.country_code), b.province, b.city FROM branches b
+		WHERE b.deleted_at IS NULL AND b.country_code ~ '^[A-Za-z]{2}$' AND b.city <> ''
+		  AND NOT EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+`)`)
+	if err != nil {
+		return err
+	}
+	type place struct{ cc, province, city string }
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (place, error) {
+		var p place
+		return p, r.Scan(&p.cc, &p.province, &p.city)
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range list {
+		if _, err := tx.Exec(ctx, `WITH n AS (INSERT INTO plazas (country_code, name) VALUES ($1, left($3, 60)) RETURNING id)
+			INSERT INTO plaza_cities (country_code, province, city, plaza_id) SELECT $1, $2, $3, id FROM n`, p.cc, p.province, p.city); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// branchPlaza is the city of the plaza a store is in, 0 for none (no address yet).
+func branchPlaza(ctx context.Context, tx pgx.Tx, branchID int64) (int64, error) {
+	q := `SELECT pc.plaza_id FROM branches b JOIN ` + plazaCityOf + ` WHERE b.id=$1`
+	var id int64
+	err := tx.QueryRow(ctx, q, branchID).Scan(&id)
+	if !isNoRows(err) {
+		return id, err
+	}
+	if err := syncPlazasTx(ctx, tx); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRow(ctx, q, branchID).Scan(&id)
+	if isNoRows(err) {
+		return 0, nil
+	}
+	return id, err
+}
+
+// plazaInfo is a city of the plaza with what its country says.
+type plazaInfo struct {
+	ID          int64
+	Country     string
+	Name        string
+	Names       map[string]string
+	Open        string // auto, on, off
+	state       string
+	StateUntil  *time.Time
+	Mode        string // open, stores, closed
+	AgeMin      int
+	PhonePrefix string
+	Stores      int
+}
+
+const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
+	coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
+	(SELECT count(*) FROM branches b JOIN ` + plazaCityOf + ` WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `)`
+
+const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code`
+
+func scanPlaza(r pgx.CollectableRow) (*plazaInfo, error) {
+	p := &plazaInfo{}
+	var names []byte
+	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores); err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(names, &p.Names)
+	if p.Names == nil {
+		p.Names = map[string]string{}
+	}
+	return p, nil
+}
+
+func loadPlaza(ctx context.Context, q Querier, id int64) (*plazaInfo, error) {
+	rows, err := q.Query(ctx, `SELECT `+plazaInfoCols+plazaInfoFrom+` WHERE p.id=$1`, id)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, scanPlaza)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, errPlazaNotFound
+	}
+	return list[0], nil
+}
+
+// State is the city's state now: one set until a time is normal again after it.
+func (p *plazaInfo) State() string {
+	if p.StateUntil != nil && !p.StateUntil.After(time.Now()) {
+		return "normal"
+	}
+	return p.state
+}
+
+// shown says whether customers see the city (§10.2, §13.3).
+func (p *plazaInfo) shown(r CommunityRules) bool {
+	if p.Mode == "closed" {
+		return false
+	}
+	switch p.Open {
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	return p.Stores >= r.PlazaOpenStores
+}
+
+// nameIn is the city's name in a language: its own, the English one, the Chinese.
+func (p *plazaInfo) nameIn(lang string) string {
+	if lang == "zh" || lang == "" {
+		return p.Name
+	}
+	if n := p.Names[lang]; n != "" {
+		return n
+	}
+	if lang == "zh-Hant" {
+		return p.Name
+	}
+	if n := p.Names["en"]; n != "" {
+		return n
+	}
+	return p.Name
+}
+
+// PlazaCity is a city as customers see it in the list (§10.3).
+type PlazaCity struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"`
+	Stores  int    `json:"stores"`
+	// Open: shown; a city not open yet says "即将开放"
+	Open bool `json:"open"`
+	// Mode: open (customers write), stores (the stores' posts only)
+	Mode  string `json:"mode"`
+	State string `json:"state"`
+	// AgeMin is the age a customer says they are before writing here
+	AgeMin int `json:"age_min"`
+	// Phone: only numbers starting with this write here (Q28)
+	Phone string `json:"phone,omitempty"`
+}
+
+func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
+	return PlazaCity{ID: p.ID, Name: p.nameIn(lang), Country: p.Country, Stores: p.Stores, Open: p.shown(r), Mode: p.Mode, State: p.State(),
+		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix}
+}
+
+// PlazaCountry is a country's cities.
+type PlazaCountry struct {
+	Code   string      `json:"code"`
+	Cities []PlazaCity `json:"cities"`
+}
+
+// PlazaCityList is the cities to choose from, and the one the customer is in.
+type PlazaCityList struct {
+	Countries []PlazaCountry `json:"countries"`
+	Current   *PlazaCity     `json:"current"`
+	// By: how the city was found: position, order, last, or "" (choose one)
+	By     string `json:"by"`
+	Paused bool   `json:"paused,omitempty"`
+}
+
+// PlazaCities lists the cities with stores, by country (§10.3), and finds
+// the customer's: where their position is, else their last order's store,
+// else the one they last looked at.
+func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lang string) (*PlazaCityList, error) {
+	if err := a.syncPlazas(ctx); err != nil {
+		return nil, err
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+plazaInfoCols+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, scanPlaza)
+	if err != nil {
+		return nil, err
+	}
+	out := &PlazaCityList{Countries: []PlazaCountry{}, Paused: rules.Paused}
+	byID := map[int64]*plazaInfo{}
+	for _, p := range all {
+		byID[p.ID] = p
+		if p.Mode == "closed" || p.Stores == 0 || p.Open == "off" {
+			continue
+		}
+		if n := len(out.Countries); n == 0 || out.Countries[n-1].Code != p.Country {
+			out.Countries = append(out.Countries, PlazaCountry{Code: p.Country, Cities: []PlazaCity{}})
+		}
+		c := &out.Countries[len(out.Countries)-1]
+		c.Cities = append(c.Cities, p.city(rules, lang))
+	}
+	id, by, err := a.customerPlaza(ctx, a.DB, customerID, at)
+	if err != nil {
+		return nil, err
+	}
+	if p := byID[id]; p != nil && p.Mode != "closed" {
+		c := p.city(rules, lang)
+		out.Current, out.By = &c, by
+	}
+	return out, nil
+}
+
+// customerPlaza finds the city a customer is in (§10.3).
+func (a *App) customerPlaza(ctx context.Context, q Querier, customerID int64, at *LatLng) (int64, string, error) {
+	if at != nil && validLatLng(*at) {
+		reach := plazaNearKm / 111.32
+		lngReach := reach / math.Max(0.2, math.Cos(at[0]*math.Pi/180))
+		var id int64
+		err := q.QueryRow(ctx, `SELECT pc.plaza_id FROM branches b JOIN `+plazaCityOf+`
+			WHERE `+plazaStoreSQL+` AND b.lat BETWEEN $1 AND $2 AND b.lng BETWEEN $3 AND $4
+			ORDER BY power(b.lat - $5, 2) + power((b.lng - $6) * $7, 2), b.id LIMIT 1`,
+			at[0]-reach, at[0]+reach, at[1]-lngReach, at[1]+lngReach, at[0], at[1], math.Cos(at[0]*math.Pi/180)).Scan(&id)
+		if err == nil {
+			return id, "position", nil
+		}
+		if !isNoRows(err) {
+			return 0, "", err
+		}
+	}
+	if customerID == 0 {
+		return 0, "", nil
+	}
+	var id int64
+	err := q.QueryRow(ctx, `SELECT pc.plaza_id FROM orders o JOIN branches b ON b.id = o.branch_id JOIN `+plazaCityOf+`
+		WHERE o.customer_id=$1 ORDER BY o.created_at DESC LIMIT 1`, customerID).Scan(&id)
+	if err == nil {
+		return id, "order", nil
+	}
+	if !isNoRows(err) {
+		return 0, "", err
+	}
+	err = q.QueryRow(ctx, `SELECT plaza_id FROM community_profiles WHERE customer_id=$1 AND plaza_id IS NOT NULL`, customerID).Scan(&id)
+	if isNoRows(err) {
+		return 0, "", nil
+	}
+	return id, "last", err
+}
+
+// plazaStores are the stores of a city, and the middle of them.
+func plazaStores(ctx context.Context, q Querier, plazaID int64) ([]int64, *LatLng, error) {
+	rows, err := q.Query(ctx, `SELECT b.id, b.lat, b.lng FROM branches b JOIN `+plazaCityOf+` WHERE pc.plaza_id=$1 AND `+plazaStoreSQL, plazaID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	var lat, lng float64
+	n := 0
+	for rows.Next() {
+		var id int64
+		var la, ln *float64
+		if err := rows.Scan(&id, &la, &ln); err != nil {
+			return nil, nil, err
+		}
+		ids = append(ids, id)
+		if la != nil && ln != nil {
+			lat, lng, n = lat+*la, lng+*ln, n+1
+		}
+	}
+	if n == 0 {
+		return ids, nil, rows.Err()
+	}
+	return ids, &LatLng{lat / float64(n), lng / float64(n)}, rows.Err()
+}
+
+// ---- reading the plaza ----
+
+// PlazaQuery is what a page of the plaza asks for.
+type PlazaQuery struct {
+	Tab    string // rec (推荐, the default), new (最新), follow (关注)
+	Topic  string
+	Q      string
+	Offset int
+	At     *LatLng
+	Lang   string
+}
+
+// PlazaPage is a page of the plaza.
+type PlazaPage struct {
+	Posts []FeedPost `json:"posts"`
+	More  bool       `json:"more"`
+	City  PlazaCity  `json:"city"`
+	// NeedLogin: the "关注" tab is for those signed in
+	NeedLogin bool `json:"need_login,omitempty"`
+	Paused    bool `json:"paused,omitempty"`
+}
+
+// PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5).
+func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q PlazaQuery) (*PlazaPage, error) {
+	if q.Offset < 0 || q.Offset > plazaFetchMax {
+		return nil, ErrValidation("offset out of range")
+	}
+	if q.Tab == "" {
+		q.Tab = "rec"
+	}
+	if !slices.Contains([]string{"rec", "new", "follow"}, q.Tab) {
+		return nil, ErrValidation("unknown tab")
+	}
+	if !slices.Contains(plazaTopics, q.Topic) {
+		return nil, ErrValidation("unknown topic")
+	}
+	q.Q = strings.TrimSpace(q.Q)
+	if len([]rune(q.Q)) > 40 {
+		return nil, ErrValidation("search for at most 40 characters")
+	}
+	if q.At != nil && !validLatLng(*q.At) {
+		q.At = nil
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p, err := loadPlaza(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, err
+	}
+	if p.Mode == "closed" {
+		return nil, errPlazaClosedOut
+	}
+	out := &PlazaPage{Posts: []FeedPost{}, City: p.city(rules, q.Lang), Paused: rules.Paused}
+	if q.Tab == "follow" && v.CustomerID == 0 {
+		out.NeedLogin = true
+		return out, nil
+	}
+	stores, center, err := plazaStores(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, err
+	}
+	if v.CustomerID != 0 && q.Offset == 0 {
+		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, v.CustomerID, plazaID); err != nil {
+			return nil, err
+		}
+	}
+	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
+	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
+	// what is in the city's plaza; on "关注", the posts of the stores the customer keeps, wherever they are
+	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
+	if q.Tab == "follow" {
+		in = `(p.author = 'brand' AND EXISTS (SELECT 1 FROM customer_favorites f WHERE f.customer_id = $4 AND f.brand_id = p.brand_id))`
+	}
+	where := `((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)
+			OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND NOT $7))
+		AND (p.author = 'customer' OR NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = p.branch_id
+			AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
+		AND (p.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = p.customer_id AND cp.off_at IS NOT NULL))
+		AND ($4::bigint = 0 OR p.customer_id IS NULL OR p.customer_id = $4 OR NOT EXISTS (SELECT 1 FROM customer_blocks k
+			WHERE (k.customer_id = $4 AND k.blocked_id = p.customer_id) OR (k.customer_id = p.customer_id AND k.blocked_id = $4)))
+		AND ($4::bigint = 0 OR p.brand_id IS NULL OR NOT EXISTS (SELECT 1 FROM customer_hidden_brands h WHERE h.customer_id = $4 AND h.brand_id = p.brand_id))
+		AND (` + plazaTopicSQL + `)
+		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
+			OR EXISTS (SELECT 1 FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id IN (p.brand_id, p.tag_brand_id)
+				AND strpos(lower(CASE WHEN br.is_main THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
+	args = append(args, q.Tab == "follow")
+	order := `p.publish_at DESC, p.id DESC`
+	if q.Tab == "rec" {
+		score := plazaFreshSQL + ` + 15 * ln(1 + p.likes + 3 * p.comments)
+			+ CASE WHEN jsonb_array_length(p.media) > 0 THEN 10 ELSE 0 END
+			+ CASE WHEN p.tag_brand_id IS NOT NULL THEN 8 ELSE 0 END
+			+ CASE WHEN p.author = 'brand' AND jsonb_array_length(p.cards) > 0 THEN 5 ELSE 0 END
+			- CASE WHEN EXISTS (SELECT 1 FROM moderation_cases m WHERE m.target_kind = 'post' AND m.target_id = p.id AND m.status = 'open'
+				AND 'report' = ANY(m.sources)) THEN 30 ELSE 0 END`
+		if q.At != nil {
+			// near the customer: a store's distance, or the middle of the city for a post that names none
+			centreKm := plazaNearKm
+			if center != nil {
+				centreKm = metresBetween(*q.At, *center) / 1000
+			}
+			lat, lng, cos, ck := arg(q.At[0]), arg(q.At[1]), arg(math.Cos(q.At[0]*math.Pi/180)), arg(centreKm)
+			score += ` + 20 * exp(-coalesce((SELECT 111.32 * sqrt(power(b.lat - ` + lat + `, 2) + power((b.lng - ` + lng + `) * ` + cos + `, 2))
+				FROM branches b WHERE b.lat IS NOT NULL AND b.id = coalesce(p.branch_id, (SELECT br.branch_id FROM brands br WHERE br.id = p.tag_brand_id))),
+				` + ck + `::float8) / 5)`
+		}
+		order = `(` + score + `) DESC, p.id DESC`
+	}
+	limit := min(q.Offset+plazaPageSize*3, plazaFetchMax)
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE `+where+` ORDER BY `+order+` LIMIT `+arg(limit+1), args...)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := pgx.CollectRows(rows, scanPost)
+	if err != nil {
+		return nil, err
+	}
+	complete := len(ps) <= limit
+	if !complete {
+		ps = ps[:limit]
+	}
+	if q.Tab != "follow" {
+		ps = plazaAssemble(ps, complete)
+	}
+	if q.Offset >= len(ps) {
+		return out, nil
+	}
+	ps = ps[q.Offset:]
+	if len(ps) > plazaPageSize {
+		ps, out.More = ps[:plazaPageSize], true
+	} else {
+		out.More = !complete
+	}
+	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+		return nil, err
+	}
+	out.Posts = postsOf(ps)
+	return out, nil
+}
+
+// plazaFreshSQL: a post loses half its freshness each 12 hours, so after two days little is left (§7.5).
+const plazaFreshSQL = `100 * power(0.5, greatest(extract(epoch FROM now() - p.publish_at), 0) / 43200.0)`
+
+// plazaTopicSQL picks a topic ($5): a store's post is "store", and "deal"
+// with offers on it, and "new" from a store open less than 30 days.
+const plazaTopicSQL = `$5 = ''
+	OR ($5 = 'store' AND p.author = 'brand')
+	OR (p.author = 'customer' AND p.topic = $5)
+	OR ($5 = 'deal' AND p.author = 'brand' AND (p.cards @> '[{"k":"coupon"}]' OR p.cards @> '[{"k":"promo"}]' OR p.template = 'special'))
+	OR ($5 = 'new' AND p.author = 'brand' AND EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND b.opened_at > now() - interval '30 days'))`
+
+// plazaAssemble puts the posts in the order shown: of any six in a row at
+// most three are stores' (Q6); a store's post waits for the customers' to
+// come first, and once they are all shown (complete), the stores' follow.
+func plazaAssemble(ps []*postRow, complete bool) []*postRow {
+	out := make([]*postRow, 0, len(ps))
+	var waiting []*postRow
+	storesIn := func() int {
+		n := 0
+		for _, p := range out[max(0, len(out)-(plazaStoreRun-1)):] {
+			if p.brandID != 0 {
+				n++
+			}
+		}
+		return n
+	}
+	for _, p := range ps {
+		for len(waiting) > 0 && storesIn() < plazaStoreMax {
+			out, waiting = append(out, waiting[0]), waiting[1:]
+		}
+		if p.brandID != 0 && storesIn() >= plazaStoreMax {
+			waiting = append(waiting, p)
+			continue
+		}
+		out = append(out, p)
+	}
+	for len(waiting) > 0 && storesIn() < plazaStoreMax {
+		out, waiting = append(out, waiting[0]), waiting[1:]
+	}
+	if complete {
+		out = append(out, waiting...)
+	}
+	return out
+}
+
+// dressPlaza fills in what a post in the plaza shows: its city, the store a
+// customer tagged with the products they had, and until when they may change it.
+func (a *App) dressPlaza(ctx context.Context, v PostViewer, ps []*postRow) error {
+	var refs []CardRef
+	plazas := map[int64]string{}
+	for _, p := range ps {
+		if p.PlazaID != 0 {
+			plazas[p.PlazaID] = ""
+		}
+		if p.tagBrandID != 0 {
+			refs = append(refs, CardRef{K: "store", ID: p.tagBrandID})
+		}
+	}
+	if len(refs) == 0 && len(plazas) == 0 {
+		for _, p := range ps {
+			if !v.Platform && !p.Mine {
+				p.Plaza = ""
+			}
+		}
+		return nil
+	}
+	// the products are cards of the brand: of its main one, B is 0
+	mains := map[int64]bool{}
+	if len(refs) > 0 {
+		var ids []int64
+		for _, r := range refs {
+			ids = append(ids, r.ID)
+		}
+		rows, err := a.DB.Query(ctx, `SELECT id FROM brands WHERE id = ANY($1) AND is_main`, ids)
+		if err != nil {
+			return err
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, id := range got {
+			mains[id] = true
+		}
+	}
+	for _, p := range ps {
+		if p.tagBrandID == 0 {
+			continue
+		}
+		b := p.tagBrandID
+		if mains[b] {
+			b = 0
+		}
+		for _, it := range p.tagItems {
+			refs = append(refs, CardRef{K: "item", ID: it.ID, B: b})
+		}
+	}
+	views, err := a.cardViewsAll(ctx, CardViewer{Kind: "customer", CustomerID: v.CustomerID}, refs, v.Lang)
+	if err != nil {
+		return err
+	}
+	byRef := map[string]CardView{}
+	for _, c := range views {
+		byRef[fmt.Sprintf("%s:%d:%d", c.K, c.ID, c.B)] = c
+	}
+	if len(plazas) > 0 {
+		ids := make([]int64, 0, len(plazas))
+		for id := range plazas {
+			ids = append(ids, id)
+		}
+		rows, err := a.DB.Query(ctx, `SELECT `+plazaInfoCols+plazaInfoFrom+` WHERE p.id = ANY($1)`, ids)
+		if err != nil {
+			return err
+		}
+		list, err := pgx.CollectRows(rows, scanPlaza)
+		if err != nil {
+			return err
+		}
+		for _, pl := range list {
+			plazas[pl.ID] = pl.nameIn(v.Lang)
+		}
+	}
+	for _, p := range ps {
+		if !v.Platform && !p.Mine {
+			p.Plaza = ""
+		}
+		p.City = plazas[p.PlazaID]
+		if p.Author.Kind == "customer" && v.CustomerID != 0 && p.customerID == v.CustomerID {
+			if until := p.createdAt.Add(postEditWindow); until.After(time.Now()) && p.Status != "removed" {
+				p.EditUntil = &until
+			}
+		}
+		if p.tagBrandID == 0 {
+			continue
+		}
+		store, ok := byRef[fmt.Sprintf("store:%d:0", p.tagBrandID)]
+		if !ok {
+			continue
+		}
+		tag := &PostTag{Store: store, Items: []CardView{}}
+		b := p.tagBrandID
+		if mains[b] {
+			b = 0
+		}
+		for _, it := range p.tagItems {
+			if c, ok := byRef[fmt.Sprintf("item:%d:%d", it.ID, b)]; ok && c.State != "invalid" {
+				tag.Items = append(tag.Items, c)
+			}
+		}
+		p.Tag = tag
+	}
+	return nil
+}
+
+// ---- writing in a city ----
+
+// placeCheck is what a city and its country say about a customer writing
+// there now (§12.4, §13.1, §13.3): it may be held, or slowed, or refused.
+type placeCheck struct {
+	plaza *plazaInfo
+	held  bool
+}
+
+// checkPlace checks a customer may write in a city now. customers says
+// the writing is a customer's post or under one: that needs a country open
+// to customers; the stores' posts take comments wherever the store page is.
+func (a *App) checkPlace(ctx context.Context, tx pgx.Tx, rules CommunityRules, w *writerState, customerID int64, p *plazaInfo,
+	kind string, customers bool) (*placeCheck, error) {
+	out := &placeCheck{plaza: p}
+	if p == nil {
+		if customers {
+			return nil, errPlazaUnknown
+		}
+		return out, nil
+	}
+	if customers && p.Mode != "open" {
+		return nil, errPlazaStores
+	}
+	if p.PhonePrefix != "" && !strings.HasPrefix(w.phone, p.PhonePrefix) {
+		return nil, errPlazaPhone(p.PhonePrefix)
+	}
+	if need := max(rules.AgeMin, p.AgeMin); w.ageMin < need {
+		e := errGate("age")
+		e.Details = map[string]any{"need": []string{"age"}, "age_min": need}
+		return nil, e
+	}
+	switch p.State() {
+	case "readonly":
+		return nil, errPlazaReadonly(p.Name)
+	case "strict":
+		out.held = true
+	case "slow":
+		var last *time.Time
+		var gap time.Duration
+		if kind == "post" {
+			gap = time.Duration(rules.SlowPostMinutes) * time.Minute
+			if err := tx.QueryRow(ctx, `SELECT max(created_at) FROM posts WHERE customer_id=$1 AND created_at > now() - make_interval(secs => $2)`,
+				customerID, gap.Seconds()).Scan(&last); err != nil {
+				return nil, err
+			}
+		} else {
+			gap = time.Duration(rules.SlowCommentSecs) * time.Second
+			if err := tx.QueryRow(ctx, `SELECT max(created_at) FROM post_comments WHERE customer_id=$1 AND created_at > now() - make_interval(secs => $2)`,
+				customerID, gap.Seconds()).Scan(&last); err != nil {
+				return nil, err
+			}
+		}
+		if last != nil && time.Since(*last) < gap {
+			return nil, errPlazaSlow(p.Name, gap-time.Since(*last))
+		}
+	}
+	return out, nil
+}
+
+// postPlaza is the city a post is in: a customer's where it was written, a
+// store's where the store is now (§10.4).
+func postPlaza(ctx context.Context, tx pgx.Tx, author string, plazaID, branchID int64) (*plazaInfo, error) {
+	if author == "brand" {
+		id, err := branchPlaza(ctx, tx, branchID)
+		if err != nil || id == 0 {
+			return nil, err
+		}
+		plazaID = id
+	}
+	if plazaID == 0 {
+		return nil, nil
+	}
+	p, err := loadPlaza(ctx, tx, plazaID)
+	if err == errPlazaNotFound {
+		return nil, nil
+	}
+	return p, err
+}
+
+// sameKey is a text as compared for "the same again" (§12.3): too short a
+// text is said the same way by many, so is not compared.
+func sameKey(text string, least int) string {
+	n := normText(text)
+	if len([]rune(n)) < least {
+		return ""
+	}
+	return n
+}
+
+// seenBefore counts the times a text was written in the last day, across the platform.
+func seenBefore(ctx context.Context, q Querier, key string, exceptPost int64) (int, error) {
+	if key == "" {
+		return 0, nil
+	}
+	var n int
+	err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM posts WHERE same_key=$1 AND created_at > now() - interval '1 day' AND id <> $2)
+		+ (SELECT count(*) FROM post_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')`, key, exceptPost).Scan(&n)
+	return n, err
+}
+
+// ---- the stores' posts in the plaza ----
+
+// plazaDaySQL is a store's day in the plaza: its own date, starting at the
+// hour the rules say (§7.5: from 10:00).
+const plazaDaySQL = `(now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC') - make_interval(hours => $2))::date`
+
+// storeToPlaza decides whether a store's post that went out goes to the
+// plaza (§7.5, Q6, Q7): one a store a day, all its brands together; held
+// for the platform first for a new store or one decided against lately;
+// not while the store is kept out.
+func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
+	plazaID, err := branchPlaza(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	var day time.Time
+	var taken, paused, decided bool
+	if err := tx.QueryRow(ctx, `SELECT `+plazaDaySQL+`,
+			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
+				AND x.plaza_day = `+plazaDaySQL+`),
+			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = b.id AND ma.until > now()
+				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
+			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = b.id AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')
+				AND ma.appeal <> 'overturned' AND ma.created_at > now() - make_interval(days => $4))
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays).Scan(&day, &taken, &paused, &decided); err != nil {
+		return err
+	}
+	state := "in"
+	switch {
+	case plazaID == 0 || taken || paused:
+		state = "out"
+	default:
+		ns, err := newStoreOf(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if ns != nil || decided {
+			state = "held"
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2, plaza_day=$3, plaza_id=nullif($4, 0) WHERE id=$1`, postID, state, day, plazaID); err != nil {
+		return err
+	}
+	if state == "held" {
+		_, err := openCase(ctx, tx, caseIn{Kind: "post", ID: postID, BranchID: branchID, Source: "plaza", Priority: 2})
+		return err
+	}
+	return nil
+}

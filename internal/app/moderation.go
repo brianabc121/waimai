@@ -91,6 +91,9 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		if err == nil {
 			_ = json.Unmarshal(media, &t.Media)
 		}
+	case "person": // a customer's name and picture
+		err = q.QueryRow(ctx, `SELECT nickname, created_at FROM customers WHERE id=$1 AND closed_at IS NULL`+forUpdate, id).Scan(&t.Body, &t.At)
+		t.Status, t.Author, t.CustomerID = "published", "customer", id
 	case "comment":
 		err = q.QueryRow(ctx, `SELECT c.status, c.held, c.author, coalesce(c.customer_id, 0), CASE WHEN c.author='brand' THEN coalesce(p.branch_id, 0) ELSE 0 END,
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
@@ -121,6 +124,9 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 		return setHireStatus(ctx, q, t, status)
 	}
 	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
+	if table == "" {
+		return nil // a person stays; their name and picture are what is taken down (takeDownPerson)
+	}
 	extra := ""
 	switch status {
 	case "published":
@@ -407,8 +413,10 @@ type Reporter struct {
 
 // ReportIn is a report.
 type ReportIn struct {
-	Kind   string `json:"kind"` // post, comment
-	ID     int64  `json:"id"`
+	Kind string `json:"kind"` // post, comment, person
+	ID   int64  `json:"id"`
+	// Handle is the page of the person reported
+	Handle string `json:"handle"`
 	Reason string `json:"reason"`
 	Note   string `json:"note"`
 }
@@ -426,7 +434,18 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 	if utf8.RuneCountInString(in.Note) > 500 {
 		return ErrValidation("the note is at most 500 characters")
 	}
-	if in.Kind != "post" && in.Kind != "comment" {
+	switch in.Kind {
+	case "post", "comment":
+	case "person":
+		if who.CustomerID == 0 {
+			return ErrValidation("unknown kind")
+		}
+		if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, in.Handle).Scan(&in.ID); isNoRows(err) {
+			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+		} else if err != nil {
+			return err
+		}
+	default:
 		return ErrValidation("unknown kind")
 	}
 	rules, err := a.communityRules(ctx)
@@ -502,7 +521,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
 			return err
 		}
-		if t.Status == "published" && (severe || score >= rules.FoldScore) {
+		if t.Kind != "person" && t.Status == "published" && (severe || score >= rules.FoldScore) {
 			if err := setTargetStatus(ctx, tx, t, "folded"); err != nil {
 				return err
 			}
@@ -709,6 +728,16 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		if customerID, brandID, branchID, err = a.hireModContent(ctx, kind, id, out); err != nil || out.Gone {
 			return out, err
 		}
+	case "person":
+		err := a.DB.QueryRow(ctx, `SELECT nickname, created_at FROM customers WHERE id=$1 AND closed_at IS NULL`, id).Scan(&out.Body, &out.At)
+		if isNoRows(err) {
+			out.Gone = true
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		out.Status, customerID = "published", id
 	default:
 		out.Gone = true
 		return out, nil
@@ -822,14 +851,19 @@ func (a *App) translateText(ctx context.Context, from, to, text string) (string,
 
 // DecideIn is the platform's decision on a case.
 type DecideIn struct {
-	Decision string `json:"decision"` // keep, remove, severe
+	Decision string `json:"decision"` // keep, out (不进广场), remove, severe
 	Rule     int    `json:"rule"`
 	Note     string `json:"note"`
 	// MuteDays also mutes the writer (customers): 1, 7, 30, or -1 for ever
 	MuteDays int `json:"mute_days"`
+	// PauseDays keeps a store out of the plaza: 7 or 30 days (§11.4)
+	PauseDays int `json:"pause_days"`
 }
 
-var muteDays = []int{0, 1, 7, 30, -1}
+var (
+	muteDays  = []int{0, 1, 7, 30, -1}
+	pauseDays = []int{0, 7, 30}
+)
 
 func (in *DecideIn) clean() error {
 	in.Note = strings.TrimSpace(in.Note)
@@ -838,7 +872,12 @@ func (in *DecideIn) clean() error {
 	}
 	switch in.Decision {
 	case "keep":
-		in.Rule, in.MuteDays = 0, 0
+		in.Rule, in.MuteDays, in.PauseDays = 0, 0, 0
+	case "out":
+		if in.Rule < 1 || in.Rule > 6 {
+			return ErrValidation("say which rule it breaks")
+		}
+		in.MuteDays = 0
 	case "remove":
 		if in.Rule < 1 || in.Rule > 6 {
 			return ErrValidation("say which rule it breaks")
@@ -853,6 +892,9 @@ func (in *DecideIn) clean() error {
 	}
 	if !slices.Contains(muteDays, in.MuteDays) {
 		return ErrValidation("mute for 1, 7 or 30 days, or for ever")
+	}
+	if !slices.Contains(pauseDays, in.PauseDays) {
+		return ErrValidation("keep a store out of the plaza for 7 or 30 days")
 	}
 	return nil
 }
@@ -889,10 +931,11 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			return err
 		}
 		outcome := "kept"
+		auto := slices.Contains(sources, "ai") || slices.Contains(sources, "words") || slices.Contains(sources, "rescan")
 		switch {
 		case t == nil || t.Status == "deleted" || t.Status == "removed":
 			// the writer or another decision took it down meanwhile: nothing more to do to it
-			if in.Decision != "keep" {
+			if in.Decision != "keep" && in.Decision != "out" {
 				outcome = "removed"
 			}
 		case in.Decision == "keep":
@@ -907,12 +950,66 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 					}
 				}
 			}
+			// a store's post held before the plaza goes there (Q7)
+			if t.Kind == "post" {
+				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='in' WHERE id=$1 AND plaza='held'`, t.ID); err != nil {
+					return err
+				}
+			}
+		case in.Decision == "out":
+			// shown on the store page and the person's page, not in the plaza (§11.4)
+			if t.Kind != "post" {
+				return ErrValidation("only a post is kept out of the plaza")
+			}
+			if t.Status != "published" {
+				if err := a.contentOut(ctx, tx, t); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='out' WHERE id=$1`, t.ID); err != nil {
+				return err
+			}
+			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: "plaza_out", Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID})
+			if err != nil {
+				return err
+			}
+			if t.CustomerID != 0 {
+				if err := a.noticeAction(ctx, tx, rules, act); err != nil {
+					return err
+				}
+			} else if t.BranchID != 0 {
+				storeNote = &storeNoteJob{BranchID: t.BranchID, Text: fmt.Sprintf("你的一条动态“%s”不进附近广场了，店铺页照常显示。原因：社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“店铺动态”里点“申诉”。",
+					cutText(strings.Join(strings.Fields(t.Body), " "), 40), in.Rule, rules.AppealDays)}
+				if err := enqueue(ctx, tx, "community_store_note", storeNote); err != nil {
+					return err
+				}
+			}
+		case t.Kind == "person":
+			outcome = "removed"
+			if err := a.takeDownPerson(ctx, tx, t.CustomerID); err != nil {
+				return err
+			}
+			act, err := a.recordAction(ctx, tx, actionIn{CaseID: id, Kind: map[bool]string{true: "severe", false: "remove"}[in.Decision == "severe"],
+				Target: t, Rule: in.Rule, Auto: auto, Note: in.Note, By: actor.ID})
+			if err != nil {
+				return err
+			}
+			if err := strike(ctx, tx, t.CustomerID); err != nil {
+				return err
+			}
+			if err := a.noticeAction(ctx, tx, rules, act); err != nil {
+				return err
+			}
+			if in.MuteDays != 0 {
+				if _, err := a.mute(ctx, tx, actor, t.CustomerID, in.MuteDays, in.Rule, in.Note, id); err != nil {
+					return err
+				}
+			}
 		default:
 			outcome = "removed"
 			if err := setTargetStatus(ctx, tx, t, "removed"); err != nil {
 				return err
 			}
-			auto := slices.Contains(sources, "ai") || slices.Contains(sources, "words") || slices.Contains(sources, "rescan")
 			kindOf := "remove"
 			if in.Decision == "severe" {
 				kindOf = "severe"
@@ -940,6 +1037,12 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 				}
 			}
 		}
+		// a store kept out of the plaza for a while (§11.4)
+		if in.PauseDays != 0 && in.Decision != "keep" && t != nil && t.Author == "brand" && t.BranchID != 0 {
+			if err := a.pausePlaza(ctx, tx, actor, t.BranchID, in.PauseDays, in.Rule, in.Note, id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), closed_by=$2, decision=$3, rule=$4, note=$5
 			WHERE id=$1`, id, actor.ID, in.Decision, in.Rule, in.Note); err != nil {
 			return err
@@ -948,7 +1051,7 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "community.decide", "moderation_case", id,
-			map[string]any{"decision": in.Decision, "rule": in.Rule, "kind": kind, "target": target, "mute_days": in.MuteDays})
+			map[string]any{"decision": in.Decision, "rule": in.Rule, "kind": kind, "target": target, "mute_days": in.MuteDays, "pause_days": in.PauseDays})
 	})
 	return err
 }
@@ -1214,13 +1317,23 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	args := map[string]string{"excerpt": excerpt, "rule": fmt.Sprint(rule), "days": fmt.Sprint(days), "n": fmt.Sprint(removed),
 		"appeal_days": fmt.Sprint(rules.AppealDays), "what": target}
 	m := Message{Kind: "community", Link: fmt.Sprintf("/me/community?action=%d", actionID), Args: args}
-	switch kind {
-	case "remove", "severe":
+	switch {
+	case kind == "plaza_out":
+		m.Key = "community.plaza_out"
+		m.Title, m.TitleEn = "你的一条动态不进附近广场了", "A post of yours is no longer shown in the plaza"
+		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条，只在你的主页显示。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community: it is shown on your page only. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
+	case (kind == "remove" || kind == "severe") && target == "person":
+		m.Key = "community.removed.person"
+		m.Title, m.TitleEn = "你的昵称和头像已被重置", "Your name and picture were reset"
+		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
+	case kind == "remove" || kind == "severe":
 		m.Key = "community.removed." + target
 		m.Title, m.TitleEn = "你的内容已被删除", "Something you wrote was taken down"
 		m.Body = fmt.Sprintf("“%s” 违反社区规范第 %d 条。可以在 %d 天内申诉。", excerpt, rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("“%s” breaks rule %d of the community. You can appeal within %d days.", excerpt, rule, rules.AppealDays)
-	case "mute":
+	case kind == "mute":
 		if until != nil && until.Year() >= 9000 {
 			m.Key = "community.muted_forever"
 			m.Title, m.TitleEn = "你已被永久禁言", "You can no longer write in the community"
@@ -1233,7 +1346,7 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		}
 		m.Body = fmt.Sprintf("违反社区规范第 %d 条。禁言期间不能发言和评论，可以正常点单。", rule)
 		m.BodyEn = fmt.Sprintf("Rule %d of the community. You can still read and order.", rule)
-	case "cleanup":
+	case kind == "cleanup":
 		m.Key = "community.cleanup"
 		m.Title, m.TitleEn = fmt.Sprintf("你最近 %d 天的 %d 条发言已被清理", days, removed), fmt.Sprintf("%d of your posts and comments of the last %d days were taken down", removed, days)
 		m.Body = fmt.Sprintf("违反社区规范第 %d 条。可以在 %d 天内申诉。", rule, rules.AppealDays)
@@ -1484,9 +1597,16 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					}
 				}
 			}
-			if kind == "hire_off" && branchID != nil {
-				if _, err := tx.Exec(ctx, `UPDATE branches SET hire_off_until=NULL WHERE id=$1`, *branchID); err != nil {
+			switch kind {
+			case "plaza_out":
+				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='in' WHERE id=$1 AND plaza='out'`, tid); err != nil {
 					return err
+				}
+			case "plaza_pause", "hire_off":
+				if kind == "hire_off" && branchID != nil {
+					if _, err := tx.Exec(ctx, `UPDATE branches SET hire_off_until=NULL WHERE id=$1`, *branchID); err != nil {
+						return err
+					}
 				}
 				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
 					return err
@@ -1500,7 +1620,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					return err
 				}
 			}
-			if customerID != nil && kind != "mute" {
+			if customerID != nil && kind != "mute" && kind != "plaza_out" {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET strikes = greatest(strikes - 1, 0),
 					struck_at = CASE WHEN strikes <= 1 THEN NULL ELSE struck_at END WHERE customer_id=$1`, *customerID); err != nil {
 					return err
@@ -1525,13 +1645,19 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 			}
 		} else if branchID != nil {
 			text := "你的申诉没有通过，维持原处理。"
-			if in.Overturn {
-				text = map[string]string{"job": "你的申诉通过了，职位已恢复显示。", "deal": "你的申诉通过了，消息已恢复显示。"}[tk]
-				if kind == "hire_off" {
-					text = "你的申诉通过了，门店招聘已恢复。"
-				} else if text == "" {
-					text = "你的申诉通过了，动态已恢复显示。"
-				}
+			switch {
+			case in.Overturn && kind == "hire_off":
+				text = "你的申诉通过了，门店招聘已恢复。"
+			case in.Overturn && kind == "plaza_pause":
+				text = "你的申诉通过了，门店可以照常进附近广场。"
+			case in.Overturn && kind == "plaza_out":
+				text = "你的申诉通过了，动态回到附近广场。"
+			case in.Overturn && tk == "job":
+				text = "你的申诉通过了，职位已恢复显示。"
+			case in.Overturn && tk == "deal":
+				text = "你的申诉通过了，消息已恢复显示。"
+			case in.Overturn:
+				text = "你的申诉通过了，动态已恢复显示。"
 			}
 			if in.Note != "" {
 				text += "说明：" + in.Note
@@ -1692,8 +1818,14 @@ func (a *App) SaveCommunityRules(ctx context.Context, actor AdminActor, r Commun
 	if err := r.check(); err != nil {
 		return r, err
 	}
+	// the switch is turned on and off by itself (SetCommunityPause), never by a page saved before
+	cur, err := readCommunityRules(ctx, a.DB)
+	if err != nil {
+		return r, err
+	}
+	r.Paused, r.PausedAt = cur.Paused, cur.PausedAt
 	b, _ := json.Marshal(r)
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO community_settings (id, rules, updated_at, updated_by) VALUES (true, $1, now(), $2)
 			ON CONFLICT (id) DO UPDATE SET rules=$1, updated_at=now(), updated_by=$2`, b, actor.ID); err != nil {
 			return err
@@ -1878,6 +2010,9 @@ var communityCleanup = []string{
 	`DELETE FROM store_media m WHERE m.purpose = 'post' AND m.created_at < now() - interval '7 days'
 		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('media', m.id)))`,
 	`DELETE FROM content_reports WHERE created_at < now() - interval '400 days'`,
+	// a customer's picture no post uses, a week after it was uploaded
+	`DELETE FROM post_photos ph WHERE ph.created_at < now() - interval '7 days'
+		AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.media @> jsonb_build_array(jsonb_build_object('url', '` + imagePath + `' || ph.token)))`,
 }
 
 // PublishDuePosts sends out the posts whose time came (§5.2).
@@ -1891,11 +2026,11 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 		done := false
 		err := a.inTx(ctx, func(tx pgx.Tx) error {
 			var id, branchID, brandID int64
-			var body string
+			var body, plaza string
 			var pinned bool
-			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL FROM posts
+			err := tx.QueryRow(ctx, `SELECT id, branch_id, brand_id, body, pinned_at IS NOT NULL, plaza FROM posts
 				WHERE status='scheduled' AND publish_at <= now() ORDER BY publish_at LIMIT 1 FOR UPDATE SKIP LOCKED`).
-				Scan(&id, &branchID, &brandID, &body, &pinned)
+				Scan(&id, &branchID, &brandID, &body, &pinned, &plaza)
 			if isNoRows(err) {
 				done = true
 				return nil
@@ -1916,7 +2051,17 @@ func (a *App) PublishDuePosts(ctx context.Context) (int, error) {
 				return err
 			}
 			n++
-			return a.afterStorePost(ctx, tx, rules, id, branchID, chk)
+			if err := a.afterStorePost(ctx, tx, rules, id, branchID, chk); err != nil {
+				return err
+			}
+			if plaza != "ask" {
+				return nil
+			}
+			// the store's posts of the day are decided one at a time
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
+				return err
+			}
+			return a.storeToPlaza(ctx, tx, rules, id, branchID)
 		})
 		if err != nil || done {
 			return n, err

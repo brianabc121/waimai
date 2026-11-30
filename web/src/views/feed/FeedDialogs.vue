@@ -5,13 +5,14 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../api'
 import { pick, t } from '../../i18n'
-import { addComment, COMMENT_MAX, communityError, joinCommunity, myCommunity, report, REPORT_REASONS } from '../../posts'
-import { fresh, fx, note } from './feed'
+import { blockPerson, plazaError, reportPerson } from '../../plaza'
+import { addComment, COMMENT_MAX, joinCommunity, myCommunity, report, REPORT_REASONS } from '../../posts'
+import { blocked, fresh, fx, gateOr, note } from './feed'
 
 // ---- a comment ----
 const body = ref(''), error = ref(''), busy = ref(false)
 const box = ref<HTMLTextAreaElement | null>(null)
-const gate = reactive({ open: false, age: false, rules: false, nickname: '', age_min: 16, error: '' })
+const gate = reactive({ age: false, rules: false, nickname: '', age_min: 16, error: '' })
 const kind = ref(false)
 watch(() => fx.write, async w => {
   body.value = ''; error.value = ''
@@ -32,37 +33,45 @@ async function sendComment(anyway = false) {
     if (r.status !== 'published') note(t('fd.sent_check'))
     await fresh(w.post)
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { await openGate(); return }
+    if (gateOr(e, () => void sendComment())) return
     if (e instanceof ApiError && e.code === 'KINDNESS') { kind.value = true; return }
-    error.value = communityError(e)
+    error.value = plazaError(e)
   } finally { busy.value = false }
 }
 
-async function openGate() {
+// the first time: what they said before, and the age the place asks (a country may ask more)
+watch(() => fx.gate, async g => {
+  if (!g) return
   const me = await myCommunity().catch(() => null)
-  Object.assign(gate, { open: true, age: !!me?.age_ok, rules: !!me?.rules_ok, nickname: me?.nickname ?? '', age_min: me?.age_min || 16, error: '' })
-}
+  const need = Math.max(g.age_min, me?.age_min || 16)
+  Object.assign(gate, { age: !!me?.age_ok && (me?.age_said ?? 0) >= need, rules: !!me?.rules_ok, nickname: me?.nickname ?? '', age_min: need, error: '' })
+})
 async function join() {
-  if (!gate.age || !gate.rules) return
+  const g = fx.gate
+  if (!g || !gate.age || !gate.rules) return
   try {
-    await joinCommunity(gate.nickname.trim())
-    gate.open = false
-    await sendComment()
-  } catch (e) { gate.error = communityError(e) }
+    await joinCommunity(gate.nickname.trim(), gate.age_min)
+    fx.gate = null
+    g.then()
+  } catch (e) { gate.error = plazaError(e) }
 }
 
 // ---- a report ----
-const rep = reactive({ reason: '', note: '', busy: false, error: '' })
-watch(() => fx.report, () => Object.assign(rep, { reason: '', note: '', busy: false, error: '' }))
+const rep = reactive({ reason: '', note: '', block: false, busy: false, error: '' })
+watch(() => fx.report, () => Object.assign(rep, { reason: '', note: '', block: false, busy: false, error: '' }))
 async function sendReport() {
   const r = fx.report
   if (!r || !rep.reason || rep.busy) return
   rep.busy = true; rep.error = ''
   try {
-    await report(r.kind, r.id, rep.reason, rep.note.trim())
+    if (r.kind === 'person') await reportPerson(r.handle ?? '', rep.reason, rep.note.trim())
+    else await report(r.kind, r.id, rep.reason, rep.note.trim())
+    // "顺便拉黑 TA" (§8.5)
+    if (rep.block && r.handle) await blockPerson(r.handle, true)
     fx.report = null
     note(t('fd.report_done'))
-  } catch (e) { rep.error = communityError(e) } finally { rep.busy = false }
+    if (rep.block && r.handle) blocked(r.handle)
+  } catch (e) { rep.error = plazaError(e) } finally { rep.busy = false }
 }
 
 // ---- full screen ----
@@ -110,7 +119,7 @@ function keys(e: KeyboardEvent) {
   </div>
 
   <!-- the first time: old enough, the rules, a nickname (§8.1) -->
-  <div v-if="gate.open" class="sheet-mask fdlg" @click.self="gate.open = false">
+  <div v-if="fx.gate" class="sheet-mask fdlg" @click.self="fx.gate = null">
     <form class="sheet" data-testid="community-gate" @submit.prevent="join">
       <div class="sheet-head"><b>{{ t('fd.gate_title') }}</b></div>
       <div class="sheet-body">
@@ -148,6 +157,7 @@ function keys(e: KeyboardEvent) {
           <label v-for="r in REPORT_REASONS" :key="r" :class="{ on: rep.reason === r }"><input v-model="rep.reason" type="radio" :value="r" :data-reason="r" /> {{ t('fd.r.' + r) }}</label>
         </div>
         <textarea v-model="rep.note" rows="2" maxlength="300" :placeholder="t('fd.report_note')" data-testid="report-note"></textarea>
+        <label v-if="fx.report.handle" class="chk"><input v-model="rep.block" type="checkbox" data-testid="report-block" /> {{ t('pz.report_block') }}</label>
         <div v-if="rep.error" class="banner bad small">{{ rep.error }}</div>
       </div>
       <div class="sheet-foot"><button class="btn primary block" :disabled="!rep.reason || rep.busy" data-testid="report-send">{{ t('fd.report_send') }}</button></div>

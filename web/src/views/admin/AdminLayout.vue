@@ -68,6 +68,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/people" data-testid="nav-community-people">{{ t('cy.people') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
+      <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>
       <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
       <router-link to="/admin/hire-stores" data-testid="nav-hire-stores">{{ t('ad.hs.nav') }}</router-link>
       <router-link to="/admin/channels" data-testid="nav-channels">{{ t('ad.ch.nav') }}</router-link>
@@ -87,6 +88,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
         <span class="who">{{ session.user?.display_name }}</span>
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
       </div>
+      <router-link v-if="monitor.communityPaused && session.user?.is_platform_admin" to="/admin/community/plazas" class="adm-paused" data-testid="community-paused-bar">{{ t('cy.pz.paused_short') }}</router-link>
       <div v-if="!session.user?.is_platform_admin" class="adm-page"><div class="banner bad">{{ t('not_found') }}</div></div>
       <router-view v-else />
     </div>

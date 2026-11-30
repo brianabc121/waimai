@@ -1,0 +1,284 @@
+// The plaza (docs/FEED_PLAZA_DESIGN.md §7–§10): the cities and their posts,
+// what customers write there, people's pages, privacy, blocking, closing an
+// account; what the pages read and send, and their texts.
+import { reactive } from 'vue'
+import { ApiError, del, get, newKey, post, put } from './api'
+import { sendFile } from './directUpload'
+import { extend, intlTag, locale, t } from './i18n'
+import { mall } from './mall'
+import type { CardView } from './cards'
+import { communityError, type FeedPost, type PostFace } from './posts'
+
+export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string }
+export interface PlazaCountry { code: string; cities: PlazaCity[] }
+export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
+export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
+export interface PostPhoto { url: string; w: number; h: number }
+export interface TagOrderItem { id: number; name: string; name_en?: string }
+export interface TagOrder { order_id: number; store: PostFace; brand_id: number; plaza_id: number; at: string; items: TagOrderItem[] }
+export interface CustomerPostIn {
+  body: string; photos: PostPhoto[]; topic: string; order_id: number; items: number[]
+  at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
+}
+export interface PersonPage {
+  handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean
+  visibility: 'all' | 'month' | 'self'; stores: PostFace[]; grid: FeedPost[]; more: boolean; mine?: boolean; blocked?: boolean
+}
+export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean }
+export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
+
+// the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
+export const PLAZA_TOPICS = ['', 'show', 'ask', 'new', 'deal', 'store'] as const
+// what a customer picks when writing
+export const WRITE_TOPICS = ['show', 'ask', 'new', 'deal'] as const
+export const PHOTOS_MAX = 9
+export const TAG_ITEMS_MAX = 6
+export const EDIT_MINUTES = 15
+
+// where the customer is: the marketplace's place (§10.3), never asked again here
+export function here(): [number, number] | null {
+  const l = mall.loc
+  return l && l.source !== 'region' && typeof l.lat === 'number' && typeof l.lng === 'number' ? [l.lat, l.lng] : null
+}
+const at = () => { const h = here(); return h ? `lat=${h[0]}&lng=${h[1]}` : '' }
+const lang = () => `lang=${encodeURIComponent(locale.value)}`
+
+// ---- the city the customer looks at: chosen here, kept on this device ----
+const KEY = 'plaza_city'
+export const plaza = reactive<{ city: number }>({ city: (() => { try { return Number(localStorage.getItem(KEY)) || 0 } catch { return 0 } })() })
+export function chooseCity(id: number) {
+  plaza.city = id
+  try { localStorage.setItem(KEY, String(id)) } catch { /* a private window */ }
+}
+
+export const plazaCities = () => get<PlazaCityList>(`/plaza/cities?${at()}&${lang()}`)
+export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number }) {
+  const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
+  const h = here()
+  if (h) { p.set('lat', String(h[0])); p.set('lng', String(h[1])) }
+  return get<PlazaPage>(`/plaza/${id}/feed?${p}`)
+}
+export const personPage = (handle: string, offset = 0) => get<PersonPage>(`/people/${encodeURIComponent(handle)}?offset=${offset}&${lang()}`)
+export const createPost = (p: CustomerPostIn, key = newKey()) => post<{ id: number; status: string }>('/customer/posts', p, { 'Idempotency-Key': key })
+export const editMyPost = (id: number, p: CustomerPostIn) => put<{ id: number; status: string }>(`/customer/posts/${id}`, p)
+export const deleteMyPost = (id: number) => del(`/customer/posts/${id}`)
+export const deleteCommentOnMine = (postID: number, id: number) => del(`/customer/posts/${postID}/comments/${id}`)
+export const tagOrders = () => get<{ orders: TagOrder[] }>('/customer/posts/tag-orders').then(r => r.orders)
+export const myPrivacy = () => get<Privacy>('/customer/community/privacy')
+export const savePrivacy = (p: Privacy) => put<Privacy>('/customer/community/privacy', p)
+export const myBlocks = () => get<BlockList>('/customer/community/blocks')
+export const blockPerson = (handle: string, on: boolean) => put(`/people/${encodeURIComponent(handle)}/block`, { on })
+export const hideBrand = (id: number, on: boolean) => put(`/customer/community/hidden-brands/${id}`, { on })
+export const closeAccount = (confirm: string) => post('/customer/close', { confirm })
+export const reportPerson = (handle: string, reason: string, note: string) => post('/community/reports', { kind: 'person', handle, reason, note })
+
+// ---- a picture of a post: drawn again (no EXIF, no place), a JPEG of at most 1 MB (§8.2, §18.3) ----
+const EDGE = 1600, MAX = 1 << 20
+function load(file: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file)
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img) }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad picture')) }
+    img.src = url
+  })
+}
+export async function postPhoto(file: File): Promise<PostPhoto> {
+  const img = await load(file)
+  let edge = EDGE
+  for (let i = 0; ; i++) {
+    const k = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight))
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k))
+    const c = document.createElement('canvas')
+    c.width = w; c.height = h
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h)
+    g.drawImage(img, 0, 0, w, h)
+    const blob = await new Promise<Blob | null>(done => c.toBlob(done, 'image/jpeg', i < 2 ? 0.85 : 0.75))
+    if (!blob) throw new Error('bad picture')
+    if (blob.size <= MAX || i >= 4) {
+      return sendFile<PostPhoto>(`/customer/post-photos?w=${w}&h=${h}`, 'post_photo', new File([blob], 'p.jpg', { type: 'image/jpeg' }))
+    }
+    edge = Math.round(edge * 0.8)
+  }
+}
+
+// ---- what a post shows in the plaza ----
+// cover: the first picture (or a video's poster), at most 4:5 tall
+export function coverOf(p: FeedPost): { url: string; ratio: number } | null {
+  const m = p.media[0]
+  if (!m) return null
+  const url = m.t === 'video' ? m.poster ?? '' : m.url
+  if (!url) return null
+  const r = m.w && m.h ? m.w / m.h : 1
+  return { url, ratio: Math.max(r, 0.8) }
+}
+export const topicName = (k: string) => t('pz.topic.' + (k || 'all'))
+export const canEdit = (p: FeedPost) => !!p.mine && !!p.edit_until && new Date(p.edit_until).getTime() > Date.now()
+export const personPath = (handle: string) => `/u/${encodeURIComponent(handle)}`
+export const itemName = (v: CardView | TagOrderItem) => (locale.value.startsWith('zh') ? v.name : ('name_en' in v && v.name_en) || v.name) ?? ''
+
+// plazaError says plainly what stopped it (§12.6), on top of what posts.ts says
+export function plazaError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const d = e.details ?? {}
+    switch (e.code) {
+      case 'PLAZA_STORES_ONLY': return t('pz.e_stores_only')
+      case 'PLAZA_NOT_HERE': return t('pz.e_not_here')
+      case 'PLAZA_UNKNOWN': return t('pz.e_unknown')
+      case 'PLAZA_CLOSED': case 'PLAZA_NOT_FOUND': return t('pz.e_closed')
+      case 'PLAZA_READONLY': return t('pz.e_readonly', { city: String(d.city ?? '') })
+      case 'PLAZA_PHONE': return t('pz.e_phone', { prefix: String(d.prefix ?? '') })
+      case 'COMMUNITY_PAUSED': return t('pz.e_paused')
+      case 'TOO_SOON': if (d.slow) return t('pz.e_slow', { city: String(d.city ?? ''), n: Math.ceil(Number(d.wait_secs ?? 60) / 60) }); break
+      case 'TAG_NOT_YOURS': return t('pz.e_tag')
+      case 'EDIT_LATE': return t('pz.e_edit_late')
+      case 'NAME_TOO_SOON': return t('pz.e_name_soon', { day: d.next ? new Date(d.next).toLocaleDateString(intlTag()) : '' })
+      case 'PERSON_NOT_FOUND': return t('pz.e_person')
+      case 'ACCOUNT_HAS_BALANCE': return t('pz.e_close_balance')
+      case 'ACCOUNT_HAS_ORDERS': return t('pz.e_close_orders')
+      case 'PHOTO_SAME': return t('pz.e_photo_same')
+    }
+  }
+  return communityError(e)
+}
+
+extend({
+  'pz.title': ['附近广场', 'Plaza nearby'],
+  // the top (§7.2)
+  'pz.t.rec': ['推荐', 'For you'], 'pz.t.new': ['最新', 'Latest'], 'pz.t.follow': ['关注', 'Following'],
+  'pz.topic.all': ['全部', 'All'], 'pz.topic.show': ['晒单', 'Show & tell'], 'pz.topic.ask': ['求推荐', 'Ask'],
+  'pz.topic.new': ['新店', 'New places'], 'pz.topic.deal': ['优惠', 'Deals'], 'pz.topic.store': ['商家动态', 'From stores'],
+  'pz.search': ['搜索', 'Search'], 'pz.search_ph': ['搜店名、商品、话题', 'Stores, items or topics'],
+  'pz.choose_city': ['选择城市', 'Choose a city'],
+  'pz.write': ['发言', 'Post'],
+  'pz.none': ['这里还没有内容', 'Nothing here yet'],
+  'pz.none_follow': ['收藏的店发了动态会出现在这里', 'Posts of the stores you saved show here'],
+  'pz.follow_login': ['登录后看收藏的店的动态', 'Sign in to see the stores you saved'],
+  'pz.none_q': ['没有找到相关内容', 'Nothing found'],
+  'pz.end': ['没有更多了', 'That is all'],
+  'pz.store_tag': ['商家', 'Store'],
+  'pz.coupon': ['券', 'Coupon'],
+  'pz.ordered': ['已下单 · {name}', 'Ordered · {name}'],
+  'pz.ordered_tag': ['已下单', 'Ordered'],
+  'pz.paused': ['社区暂时只能看，不能发言和评论', 'For now the community can be read but not written in'],
+  'pz.stores_only': ['这里暂时只有商家动态', 'Only the stores post here for now'],
+  'pz.readonly': ['{city} 广场暂时只能看', 'The {city} plaza is read-only for now'],
+  'pz.slow': ['{city} 广场发言变慢了，请慢慢聊', 'The {city} plaza is slowed down for now'],
+  // the cities (§10.3)
+  'pz.cities': ['切换城市', 'Choose a city'],
+  'pz.city_search': ['搜城市', 'Find a city'],
+  'pz.current': ['当前', 'Current'],
+  'pz.here': ['当前位置', 'Where you are'],
+  'pz.here_in': ['属于 {city}', 'In {city}'],
+  'pz.stores_n': ['{n} 家店', '{n} stores'],
+  'pz.soon': ['即将开放', 'Coming soon'],
+  'pz.only_stores': ['只开放商家动态', 'Stores only'],
+  'pz.phone_only': ['{prefix} 号码才能发言', '{prefix} numbers can write'],
+  'pz.no_cities': ['还没有开放的城市', 'No city is open yet'],
+  'pz.pick_hint': ['选一个城市，看看附近的人在吃什么', 'Pick a city and see what people eat nearby'],
+  // the post's page (§7.4)
+  'pz.same_title': ['TA 点的同款', 'What they had'],
+  'pz.same': ['同款', 'Order this'],
+  'pz.enter': ['进店', 'Open'],
+  'pz.order_now': ['进店点单', 'Order from this store'],
+  'pz.report_block': ['顺便拉黑 TA', 'Block them too'],
+  'pz.share': ['分享', 'Share'], 'pz.copied': ['链接已复制', 'Link copied'], 'pz.copy_link': ['复制链接', 'Copy the link'],
+  'pz.block': ['拉黑 TA', 'Block'], 'pz.unblock': ['移出黑名单', 'Unblock'],
+  'pz.block_confirm': ['拉黑后你们互相看不到对方的发言，对方不会收到通知。确定拉黑？', 'You will not see each other\'s posts and comments; they are not told. Block?'],
+  'pz.blocked': ['已拉黑', 'Blocked'], 'pz.unblocked': ['已移出黑名单', 'Unblocked'],
+  'pz.hide_store': ['不看这家店', 'Hide this store'], 'pz.hide_store_confirm': ['广场里不再显示这家店的动态，店铺页照常能看。确定？', 'Its posts no longer show in the plaza; its page still does. Hide?'],
+  'pz.hidden_store': ['已不看这家店', 'Store hidden'],
+  'pz.edit': ['编辑', 'Edit'], 'pz.delete': ['删除', 'Delete'],
+  'pz.delete_confirm': ['删除后大家都看不到了，确定删除？', 'Nobody will see it any more. Delete?'],
+  'pz.deleted': ['已删除', 'Deleted'],
+  'pz.cm_delete': ['删除这条评论', 'Delete this comment'],
+  'pz.cm_delete_confirm': ['删除你动态下的这条评论？', 'Delete this comment under your post?'],
+  'pz.in_city': ['{city}', '{city}'],
+  'pz.plaza_held': ['审核中，通过后进入广场', 'Being checked; it joins the plaza once checked'],
+  // writing (§8)
+  'pz.write_title': ['发言', 'New post'], 'pz.edit_title': ['编辑发言', 'Edit post'],
+  'pz.cancel': ['取消', 'Cancel'], 'pz.publish': ['发布', 'Post'], 'pz.save': ['保存', 'Save'],
+  'pz.body_ph': ['分享你吃到的好东西，或者问问大家…', 'Share something good you had, or ask around…'],
+  'pz.add_photo': ['加图片', 'Add pictures'], 'pz.photos_left': ['还能加 {n} 张', '{n} more'],
+  'pz.topic': ['话题', 'Topic'],
+  'pz.tag': ['标店铺', 'Tag a store'], 'pz.tag_none': ['不标', 'None'], 'pz.tag_hint': ['只能选 90 天内下过单的店', 'Stores you ordered from in the last 90 days'],
+  'pz.tag_title': ['选你点过的店', 'A store you ordered from'],
+  'pz.tag_sub': ['只列 90 天内完成的订单', 'Orders finished in the last 90 days'],
+  'pz.tag_items': ['{n} 件', '{n} items'],
+  'pz.tag_private': ['别人只看到“已下单”，看不到订单号、金额、地址和时间', 'Others see "Ordered" only: never the order number, total, address or time'],
+  'pz.tag_ok': ['确定', 'Done'],
+  'pz.tag_empty': ['90 天内没有完成的订单', 'No order finished in the last 90 days'],
+  'pz.same_pick': ['同款', 'What you had'], 'pz.same_hint': ['最多选 6 件', '6 at most'],
+  'pz.to': ['发到', 'Posts to'], 'pz.to_store_city': ['店铺所在城市', 'The store\'s city'], 'pz.to_here': ['你所在的城市', 'Where you are'],
+  'pz.write_note': ['不能留手机号、微信号、链接。照片里的拍摄位置会自动去掉', 'No phone numbers, WeChat or links. Where a photo was taken is removed.'],
+  'pz.need_body': ['写点什么，或者加一张图片', 'Write something or add a picture'],
+  'pz.need_topic': ['选一个话题', 'Pick a topic'],
+  'pz.posted': ['已发布', 'Posted'],
+  'pz.posted_check': ['已发出，审核通过后大家就能看到', 'Sent. Everyone sees it once it is checked.'],
+  'pz.uploading': ['正在上传…', 'Uploading…'],
+  'pz.photo_failed': ['这张图片传不上去，换一张试试', 'This picture did not upload; try another'],
+  'pz.edit_until': ['{time} 前可以修改', 'Can be changed until {time}'],
+  'pz.need_order': ['要先有一张完成的订单才能发言和评论', 'You can post and comment once you have had an order'],
+  'pz.discard': ['放弃这次编辑？', 'Discard this post?'],
+  // a person's page (§9.1)
+  'pz.posts_n': ['发言', 'Posts'], 'pz.likes_n': ['获赞', 'Likes'], 'pz.stores_eaten': ['吃过的店', 'Stores'],
+  'pz.no_page': ['TA 没有公开主页', 'This page is not public'],
+  'pz.no_page_sub': ['你在广场里看到的 TA 的单条发言照常可以看', 'Their posts in the plaza can still be seen'],
+  'pz.month_only': ['只显示最近 30 天', 'The last 30 days only'],
+  'pz.no_posts': ['还没有发言', 'No posts yet'],
+  'pz.report_page': ['举报这个主页', 'Report this page'],
+  'pz.block_sub': ['互相看不到，对方不会收到通知', 'You will not see each other; they are not told'],
+  'pz.edit_profile': ['编辑资料', 'Edit profile'], 'pz.privacy': ['隐私设置', 'Privacy'],
+  'pz.you_blocked': ['你已拉黑 TA', 'You blocked them'],
+  // privacy (§9.2)
+  'pz.who_sees': ['谁能看我的主页', 'Who sees my page'],
+  'pz.v.all': ['所有人', 'Everyone'], 'pz.v.all_sub': ['点你头像的人能翻你发过的全部内容', 'Anyone who taps your picture sees everything you posted'],
+  'pz.v.month': ['只看最近 30 天', 'The last 30 days'], 'pz.v.month_sub': ['更早的只有你自己看得到', 'Older posts only you see'],
+  'pz.v.self': ['仅自己', 'Only me'], 'pz.v.self_sub': ['别人只看到头像和昵称', 'Others see your picture and name only'],
+  'pz.show_city': ['主页显示城市', 'Show my city'],
+  'pz.show_stores': ['主页显示“吃过的店”', 'Show the stores I ordered from'],
+  'pz.show_stores_sub': ['只显示店名，不显示订单', 'Their names only, never the orders'],
+  'pz.blocklist': ['黑名单', 'Blocked'], 'pz.people_n': ['{n} 人', '{n}'],
+  'pz.my_record': ['社区记录', 'Community record'],
+  'pz.rules': ['社区规范', 'Community rules'],
+  'pz.close': ['注销账号', 'Close my account'],
+  'pz.privacy_note': ['广场不会显示你的位置、手机号和订单信息。顾客之间不能私信', 'The plaza never shows your location, phone number or orders. Customers cannot message each other.'],
+  'pz.saved': ['已保存', 'Saved'],
+  // the block list
+  'pz.blocked_people': ['拉黑的人', 'People'], 'pz.hidden_stores': ['不看的店', 'Stores'],
+  'pz.blocks_none': ['没有拉黑任何人', 'Nobody blocked'], 'pz.hidden_none': ['没有隐藏的店', 'No store hidden'],
+  'pz.show_again': ['恢复显示', 'Show again'],
+  // the rules, in full (§8.3)
+  'pz.rules_intro': ['广场是大家分享吃喝的地方。请遵守下面几条，违反的内容会被删除，严重的会被禁言。', 'The plaza is for sharing food and drink. Please keep to these; what breaks them is taken down, serious cases are muted.'],
+  'pz.rules_appeal': ['觉得处理错了，可以在“我的 → 社区记录”里申诉一次。', 'If a decision was wrong, appeal once under My > Community record.'],
+  'pz.rules_report': ['看到违规内容，点“…”举报。举报是匿名的，结果会发到“我的 → 消息”。', 'Seen something wrong? Tap "…" to report it. Reports are anonymous; the outcome comes to My > Messages.'],
+  // closing an account (§9.4)
+  'pz.close_title': ['注销账号', 'Close my account'],
+  'pz.close_what': ['注销后：', 'Once closed:'],
+  'pz.close_1': ['你的发言、评论和点赞全部删除，主页不再显示', 'Your posts, comments and likes are deleted and your page is gone'],
+  'pz.close_2': ['昵称、头像、收货地址、收藏和登录都会清除', 'Your name, picture, addresses, favourites and sign-ins are removed'],
+  'pz.close_3': ['已经完成的订单留在店铺那里，用于对账和售后', 'Finished orders stay with the stores for their accounts and after-sales'],
+  'pz.close_4': ['正在处理的举报涉及的内容，平台保留 90 天后彻底删除', 'What an open report is about is kept by the platform for 90 days, then deleted'],
+  'pz.close_5': ['这个手机号以后可以重新注册，但看不到以前的内容', 'The number can sign up again, without what was here before'],
+  'pz.close_need': ['还有余额或正在进行的订单时不能注销', 'An account with a balance or an order under way cannot be closed'],
+  'pz.close_type': ['输入“{word}”确认', 'Type "{word}" to confirm'],
+  'pz.close_word': ['注销', 'CLOSE'],
+  'pz.close_go': ['注销账号', 'Close my account'],
+  'pz.closed': ['账号已注销', 'Your account is closed'],
+  // errors (§12.6)
+  'pz.e_stores_only': ['这个国家暂时只开放商家动态，顾客还不能发言', 'Customers cannot post in this country yet: only the stores post'],
+  'pz.e_not_here': ['只能发到你所在的城市，或者你下过单的店所在的城市', 'You can post in the city you are in, or about a store you ordered from'],
+  'pz.e_unknown': ['先选一个城市', 'Choose a city first'],
+  'pz.e_closed': ['这里的广场还没开放', 'The plaza is not open here'],
+  'pz.e_readonly': ['{city} 广场暂时只能看，不能发言', 'The {city} plaza is read-only for now'],
+  'pz.e_phone': ['这里只有 {prefix} 开头的号码能发言', 'Only numbers starting with {prefix} can write here'],
+  'pz.e_paused': ['社区暂时只能看，不能发言和评论', 'For now the community can be read but not written in'],
+  'pz.e_slow': ['{city} 广场发言变慢了，请 {n} 分钟后再发', 'The {city} plaza is slowed down: try again in {n} minutes'],
+  'pz.e_tag': ['只能标 90 天内下过单的店，同款也要是那一单里的', 'Tag a store you ordered from in the last 90 days, and items of that order'],
+  'pz.e_edit_late': ['发出超过 15 分钟不能修改了，可以删除', 'It can only be changed in its first 15 minutes; it can still be deleted'],
+  'pz.e_name_soon': ['昵称 7 天只能改一次，{day} 以后再改', 'The name can be changed once in 7 days: after {day}'],
+  'pz.e_person': ['找不到这个人', 'Nobody here'],
+  'pz.e_close_balance': ['账号里还有余额，用完或退出后才能注销', 'Spend or take out your balance first'],
+  'pz.e_close_orders': ['还有正在进行的订单，完成后再注销', 'Wait for the orders under way to finish'],
+  'pz.e_photo_same': ['这张图片别人刚发过', 'Someone posted this picture just now'],
+})

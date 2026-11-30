@@ -1,0 +1,63 @@
+<script setup lang="ts">
+// One card of the plaza's two columns (docs/FEED_PLAZA_DESIGN.md §7.3): the
+// first picture (at most 4:5 tall) or, without one, the first lines of text
+// on cream; two lines of text; who wrote it and its likes. A coupon among a
+// store's cards puts "券" in the corner, a store a customer ordered from
+// "已下单 · 店名".
+import { computed } from 'vue'
+import { pick, t } from '../../i18n'
+import { coverOf } from '../../plaza'
+import { avatarOf, type FeedPost } from '../../posts'
+
+const props = defineProps<{ post: FeedPost }>()
+const p = computed(() => props.post)
+const cover = computed(() => coverOf(p.value))
+const name = computed(() => p.value.author.kind === 'brand' ? pick(p.value.author.name, p.value.author.name_en || p.value.author.name) : p.value.author.name)
+const tagName = computed(() => p.value.tag?.store.name ?? '')
+const initial = computed(() => [...name.value][0] ?? '')
+</script>
+
+<template>
+  <router-link :to="`/p/${p.id}`" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
+    <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
+      <img :src="cover.url" alt="" loading="lazy" />
+      <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
+      <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
+    </div>
+    <div v-else class="txt"><p>{{ p.body }}</p>
+      <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
+    <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
+    <p v-if="cover && p.body" class="title">{{ p.body }}</p>
+    <div class="by">
+      <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+        <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
+      <span class="nm">{{ name }}</span>
+      <i v-if="p.author.kind === 'brand'" class="store">{{ t('pz.store_tag') }}</i>
+      <span class="grow"></span>
+      <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
+    </div>
+    <span v-if="p.status !== 'published' && p.mine" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
+  </router-link>
+</template>
+
+<style scoped>
+.pc { position: relative; display: block; background: var(--paper); border-radius: 12px; overflow: hidden; color: var(--ink); box-shadow: 0 2px 10px rgba(90, 40, 15, .07); break-inside: avoid; }
+.cv { position: relative; background: #f1e3cf; max-height: 420px; overflow: hidden; }
+.cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.play { position: absolute; top: 8px; inset-inline-start: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
+.txt { background: linear-gradient(180deg, #fbefdc, #f6e6cc); padding: 14px 12px 12px; position: relative; }
+.txt p { margin: 0; font-size: 15px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ordered { position: absolute; inset-inline-start: 8px; bottom: 8px; max-width: calc(100% - 16px); background: #2f7d4f; color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ordered.in { position: static; display: inline-block; margin-top: 8px; }
+.coupon { position: absolute; top: 8px; inset-inline-end: 8px; font-style: normal; background: var(--gold); color: var(--red-deep); font-weight: 700; font-size: 12px; line-height: 20px; padding: 0 6px; border-radius: 4px; }
+.title { margin: 8px 10px 0; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.by { display: flex; align-items: center; gap: 5px; padding: 8px 10px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
+.av { width: 20px; height: 20px; border-radius: 50%; background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 11px; overflow: hidden; flex: none; }
+.av img { width: 100%; height: 100%; object-fit: cover; }
+.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.store { font-style: normal; flex: none; background: var(--red); color: #fff; font-size: 10px; line-height: 16px; padding: 0 4px; border-radius: 3px; }
+.grow { flex: 1; }
+.lk { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.lk.on { color: var(--red); }
+.wait { position: absolute; top: 8px; inset-inline-start: 8px; background: rgba(183, 121, 31, .92); color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; }
+</style>

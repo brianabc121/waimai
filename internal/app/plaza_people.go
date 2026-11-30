@@ -1,0 +1,425 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// A customer's page and who may see it, blocking, the stores they hide, the
+// name they go by and closing the account (docs/FEED_PLAZA_DESIGN.md §8.5,
+// §9). A page shows posts within what its owner allows (Q14, Q15); a post
+// already in the plaza is shown there as it is.
+
+const (
+	personPageSize = 30
+	// nameEveryDays: a name is changed once in this many days (§9.3)
+	nameEveryDays = 7
+	personStores  = 10
+)
+
+var errPersonNotFound = Err(http.StatusNotFound, "PERSON_NOT_FOUND", "no such page")
+
+// PersonPage is a customer's page (§9.1).
+type PersonPage struct {
+	Handle string `json:"handle"`
+	Name   string `json:"name"`
+	Avatar bool   `json:"avatar"`
+	City   string `json:"city,omitempty"`
+	Posts  int    `json:"posts"`
+	Likes  int    `json:"likes"`
+	// Hidden: "TA 没有公开主页" (only their name and picture)
+	Hidden bool `json:"hidden"`
+	// Visibility is the owner's choice, told to the owner and as "最近 30 天" to others
+	Visibility string     `json:"visibility"`
+	Stores     []PostFace `json:"stores"`
+	Grid       []FeedPost `json:"grid"`
+	More       bool       `json:"more"`
+	Mine       bool       `json:"mine,omitempty"`
+	// Blocked: the reader blocked them
+	Blocked bool `json:"blocked,omitempty"`
+}
+
+// PersonPageOf is a customer's page as the reader may see it.
+func (a *App) PersonPageOf(ctx context.Context, v PostViewer, handle string, offset int) (*PersonPage, error) {
+	if offset < 0 || offset > 3000 {
+		return nil, ErrValidation("offset out of range")
+	}
+	var id int64
+	var vis string
+	var showCity, showStores, off bool
+	var plazaID int64
+	err := a.DB.QueryRow(ctx, `SELECT p.customer_id, p.visibility, p.show_city, p.show_stores, p.off_at IS NOT NULL, coalesce(p.plaza_id, 0)
+		FROM community_profiles p JOIN customers c ON c.id = p.customer_id WHERE p.handle=$1 AND c.closed_at IS NULL`, handle).
+		Scan(&id, &vis, &showCity, &showStores, &off, &plazaID)
+	if isNoRows(err) {
+		return nil, errPersonNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	faces, err := customerFaces(ctx, a.DB, []int64{id})
+	if err != nil {
+		return nil, err
+	}
+	f := faces[id]
+	out := &PersonPage{Handle: handle, Name: f.Name, Avatar: f.Avatar, Visibility: vis, Stores: []PostFace{}, Grid: []FeedPost{},
+		Mine: v.CustomerID == id}
+	var blockedBy bool
+	if v.CustomerID != 0 && !out.Mine {
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE customer_id=$1 AND blocked_id=$2),
+				EXISTS (SELECT 1 FROM customer_blocks WHERE customer_id=$2 AND blocked_id=$1)`, v.CustomerID, id).Scan(&out.Blocked, &blockedBy); err != nil {
+			return nil, err
+		}
+	}
+	if !out.Mine && !v.Platform && (vis == "self" || off || out.Blocked || blockedBy) {
+		out.Hidden = true
+		if !out.Mine {
+			out.Visibility = ""
+		}
+		return out, nil
+	}
+	window := ``
+	if vis == "month" && !out.Mine && !v.Platform {
+		window = ` AND p.publish_at > now() - interval '30 days'`
+	}
+	status := `p.status = 'published'`
+	if out.Mine {
+		status = `p.status IN ('published', 'checking', 'pending', 'folded')`
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0) FROM posts p WHERE p.customer_id=$1 AND `+status+window, id).
+		Scan(&out.Posts, &out.Likes); err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT `+postCols+` FROM posts p WHERE p.customer_id=$1 AND `+status+window+`
+		ORDER BY p.publish_at DESC, p.id DESC LIMIT $2 OFFSET $3`, id, personPageSize+1, offset)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := pgx.CollectRows(rows, scanPost)
+	if err != nil {
+		return nil, err
+	}
+	if len(ps) > personPageSize {
+		ps, out.More = ps[:personPageSize], true
+	}
+	if err := a.dressPosts(ctx, v, ps, false); err != nil {
+		return nil, err
+	}
+	out.Grid = postsOf(ps)
+	if showCity || out.Mine {
+		// the city of their latest post, else the one they last looked at
+		var latest int64
+		if err := a.DB.QueryRow(ctx, `SELECT coalesce((SELECT plaza_id FROM posts WHERE customer_id=$1 AND plaza_id IS NOT NULL
+			AND status = 'published' ORDER BY id DESC LIMIT 1), $2)`, id, plazaID).Scan(&latest); err != nil {
+			return nil, err
+		}
+		if latest != 0 {
+			if p, err := loadPlaza(ctx, a.DB, latest); err == nil {
+				out.City = p.nameIn(v.Lang)
+			} else if err != errPlazaNotFound {
+				return nil, err
+			}
+		}
+	}
+	if showStores || out.Mine && showStores {
+		// "吃过的店": the brands of their last orders, by name only
+		rows, err := a.DB.Query(ctx, `SELECT o.brand_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
+			WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up')
+			GROUP BY o.brand_id ORDER BY max(o.created_at) DESC LIMIT $2`, id, personStores)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, err
+		}
+		bf, err := brandFaces(ctx, a.DB, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range ids {
+			if f, ok := bf[b]; ok {
+				out.Stores = append(out.Stores, PostFace{Kind: "brand", Slug: f.Slug, Name: f.Name, NameEn: f.NameEn})
+			}
+		}
+	}
+	return out, nil
+}
+
+// ---- privacy ----
+
+// Privacy is who may see a customer's page (§9.2).
+type Privacy struct {
+	Visibility string `json:"visibility"` // all, month, self
+	ShowCity   bool   `json:"show_city"`
+	ShowStores bool   `json:"show_stores"`
+}
+
+// PrivacyOf answers a customer's settings.
+func (a *App) PrivacyOf(ctx context.Context, customerID int64) (*Privacy, error) {
+	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
+		return nil, err
+	}
+	p := &Privacy{}
+	err := a.DB.QueryRow(ctx, `SELECT visibility, show_city, show_stores FROM community_profiles WHERE customer_id=$1`, customerID).
+		Scan(&p.Visibility, &p.ShowCity, &p.ShowStores)
+	return p, err
+}
+
+// SavePrivacy changes who may see a customer's page.
+func (a *App) SavePrivacy(ctx context.Context, customerID int64, in Privacy) (*Privacy, error) {
+	if !slices.Contains([]string{"all", "month", "self"}, in.Visibility) {
+		return nil, ErrValidation("unknown visibility")
+	}
+	if _, err := communityProfile(ctx, a.DB, customerID); err != nil {
+		return nil, err
+	}
+	if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET visibility=$2, show_city=$3, show_stores=$4 WHERE customer_id=$1`,
+		customerID, in.Visibility, in.ShowCity, in.ShowStores); err != nil {
+		return nil, err
+	}
+	return a.PrivacyOf(ctx, customerID)
+}
+
+// ---- blocking ----
+
+// BlockedPerson is one of a customer's block list.
+type BlockedPerson struct {
+	Handle string    `json:"handle"`
+	Name   string    `json:"name"`
+	Avatar bool      `json:"avatar"`
+	At     time.Time `json:"at"`
+}
+
+// HiddenBrand is a store a customer no longer sees in the plaza.
+type HiddenBrand struct {
+	ID   int64     `json:"id"`
+	Face PostFace  `json:"store"`
+	At   time.Time `json:"at"`
+}
+
+// BlockList is a customer's blocks and hidden stores.
+type BlockList struct {
+	People []BlockedPerson `json:"people"`
+	Brands []HiddenBrand   `json:"brands"`
+}
+
+// Blocks lists who a customer blocked and the stores they hid.
+func (a *App) Blocks(ctx context.Context, customerID int64) (*BlockList, error) {
+	rows, err := a.DB.Query(ctx, `SELECT p.handle, coalesce(nullif(c.nickname, ''), '食客'), c.avatar_at IS NOT NULL, k.created_at
+		FROM customer_blocks k JOIN customers c ON c.id = k.blocked_id JOIN community_profiles p ON p.customer_id = k.blocked_id
+		WHERE k.customer_id=$1 ORDER BY k.created_at DESC`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (BlockedPerson, error) {
+		var b BlockedPerson
+		return b, r.Scan(&b.Handle, &b.Name, &b.Avatar, &b.At)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &BlockList{People: people, Brands: []HiddenBrand{}}
+	rows, err = a.DB.Query(ctx, `SELECT brand_id, created_at FROM customer_hidden_brands WHERE customer_id=$1 ORDER BY created_at DESC`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (HiddenBrand, error) {
+		var h HiddenBrand
+		return h, r.Scan(&h.ID, &h.At)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, h := range hidden {
+		ids = append(ids, h.ID)
+	}
+	faces, err := brandFaces(ctx, a.DB, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range hidden {
+		h.Face = faces[h.ID]
+		out.Brands = append(out.Brands, h)
+	}
+	return out, nil
+}
+
+// Block blocks a person, or takes the block off (§8.5). Nobody is told.
+func (a *App) Block(ctx context.Context, customerID int64, handle string, on bool) error {
+	var id int64
+	if err := a.DB.QueryRow(ctx, `SELECT customer_id FROM community_profiles WHERE handle=$1`, handle).Scan(&id); isNoRows(err) {
+		return errPersonNotFound
+	} else if err != nil {
+		return err
+	}
+	if id == customerID {
+		return ErrValidation("this is your own page")
+	}
+	if !on {
+		_, err := a.DB.Exec(ctx, `DELETE FROM customer_blocks WHERE customer_id=$1 AND blocked_id=$2`, customerID, id)
+		return err
+	}
+	var n int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM customer_blocks WHERE customer_id=$1`, customerID).Scan(&n); err != nil {
+		return err
+	}
+	if n >= 1000 {
+		return ErrValidation("the block list is full")
+	}
+	_, err := a.DB.Exec(ctx, `INSERT INTO customer_blocks (customer_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, customerID, id)
+	return err
+}
+
+// HideBrand hides a store's posts from the customer in the plaza ("不看这家店"), or shows them again.
+func (a *App) HideBrand(ctx context.Context, customerID, brandID int64, on bool) error {
+	if !on {
+		_, err := a.DB.Exec(ctx, `DELETE FROM customer_hidden_brands WHERE customer_id=$1 AND brand_id=$2`, customerID, brandID)
+		return err
+	}
+	tag, err := a.DB.Exec(ctx, `INSERT INTO customer_hidden_brands (customer_id, brand_id) SELECT $1, id FROM brands WHERE id=$2
+		ON CONFLICT DO NOTHING`, customerID, brandID)
+	if err == nil && tag.RowsAffected() == 0 {
+		var ok bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE id=$1)`, brandID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return Err(http.StatusNotFound, "BRAND_UNKNOWN", "no such store")
+		}
+	}
+	return err
+}
+
+// ---- the name ----
+
+// errNameTooSoon: a name is changed once in seven days (§9.3), so a
+// decision is not got round by a new name the next minute.
+func errNameTooSoon(next time.Time) *Error {
+	e := Err(http.StatusTooManyRequests, "NAME_TOO_SOON", "the name can be changed once in 7 days")
+	e.Details = map[string]any{"next": next}
+	return e
+}
+
+// checkNewName checks a name a customer in the community changes to: not
+// while muted, once in 7 days, through the word list. answers whether the
+// customer is in the community (their change is then dated).
+func (a *App) checkNewName(ctx context.Context, customerID int64, name string) (bool, error) {
+	var joined bool
+	var nameAt, muted *time.Time
+	var cur string
+	err := a.DB.QueryRow(ctx, `SELECT p.rules_ok_at IS NOT NULL, p.name_at, p.muted_until, c.nickname FROM customers c
+		JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).Scan(&joined, &nameAt, &muted, &cur)
+	if isNoRows(err) {
+		return false, nil
+	}
+	if err != nil || !joined || cur == name {
+		return false, err
+	}
+	if muted != nil && muted.After(time.Now()) {
+		return false, errMuted(*muted)
+	}
+	if nameAt != nil {
+		if next := nameAt.Add(nameEveryDays * 24 * time.Hour); next.After(time.Now()) {
+			return false, errNameTooSoon(next)
+		}
+	}
+	if name != "" {
+		chk, err := a.checkText(ctx, name, false)
+		if err != nil {
+			return false, err
+		}
+		if chk.Contact != "" {
+			return false, errContact(chk.Contact)
+		}
+		if chk.Block {
+			return false, errBlocked(chk.BlockRule)
+		}
+	}
+	return true, nil
+}
+
+// ---- closing the account ----
+
+var (
+	errCloseBalance = Err(http.StatusConflict, "ACCOUNT_HAS_BALANCE", "spend or take out the balance first")
+	errCloseOrders  = Err(http.StatusConflict, "ACCOUNT_HAS_ORDERS", "wait for the orders under way to finish")
+)
+
+// CloseAccount closes a customer's account (§9.4): what they wrote and liked
+// is taken down (the platform keeps it 90 days), their page, picture,
+// addresses and favourites go, their sessions end, and the number is free
+// to sign up again. Their orders stay with the stores. An account with
+// money on it, or an order under way, is not closed: the balances are only
+// read here, nothing is posted to the ledger.
+func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string) error {
+	if strings.TrimSpace(confirm) == "" || utf8.RuneCountInString(confirm) > 20 {
+		return ErrValidation("type the word asked to confirm")
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var phone string
+		var closed *time.Time
+		if err := tx.QueryRow(ctx, `SELECT phone, closed_at FROM customers WHERE id=$1 FOR UPDATE`, customerID).Scan(&phone, &closed); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if closed != nil {
+			return ErrNotFound
+		}
+		var money, orders bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM wallet_accounts WHERE customer_id=$1 AND balance <> 0),
+				EXISTS (SELECT 1 FROM orders WHERE customer_id=$1 AND acceptance_status IN ('pending', 'accepted')
+					AND closed_at IS NULL AND completed_at IS NULL AND created_at > now() - interval '30 days')`, customerID).Scan(&money, &orders); err != nil {
+			return err
+		}
+		if money {
+			return errCloseBalance
+		}
+		if orders {
+			return errCloseOrders
+		}
+		for _, q := range []string{
+			// what they liked
+			`UPDATE posts p SET likes = greatest(p.likes - 1, 0) FROM post_likes l WHERE l.post_id = p.id AND l.customer_id = $1`,
+			`DELETE FROM post_likes WHERE customer_id=$1`,
+			// what they wrote: kept 90 days for the platform, then gone (Q30)
+			`UPDATE posts SET status='deleted', gone_at=now(), pinned_at=NULL WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
+			`UPDATE post_comments SET status='deleted', gone_at=now() WHERE customer_id=$1 AND status NOT IN ('deleted', 'removed')`,
+			`UPDATE posts p SET comments = (SELECT count(*) FROM post_comments c WHERE c.post_id = p.id AND c.status = 'published')
+				WHERE p.id IN (SELECT DISTINCT post_id FROM post_comments WHERE customer_id=$1)`,
+			`UPDATE moderation_cases SET status='closed', closed_at=now(), note='账号已注销' WHERE customer_id=$1 AND status='open'`,
+			`DELETE FROM customer_blocks WHERE customer_id=$1 OR blocked_id=$1`,
+			`DELETE FROM customer_hidden_brands WHERE customer_id=$1`,
+			`DELETE FROM community_profiles WHERE customer_id=$1`,
+			`DELETE FROM customer_avatars WHERE customer_id=$1`,
+			`DELETE FROM customer_favorites WHERE customer_id=$1`,
+			`DELETE FROM customer_sessions WHERE customer_id=$1`,
+		} {
+			if _, err := tx.Exec(ctx, q, customerID); err != nil {
+				return err
+			}
+		}
+		// the addresses: orders point at them, so they are marked gone, and the photos of the doors deleted
+		if _, err := tx.Exec(ctx, `DELETE FROM customer_address_photos WHERE address_id IN (SELECT id FROM customer_addresses WHERE customer_id=$1)`,
+			customerID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE customer_addresses SET deleted_at = coalesce(deleted_at, now()), is_default = false WHERE customer_id=$1`,
+			customerID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM customer_sessions WHERE phone=$1`, phone); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE customers SET phone = 'closed:' || id, nickname = '', avatar_at = NULL, closed_at = now() WHERE id=$1`, customerID)
+		return err
+	})
+}

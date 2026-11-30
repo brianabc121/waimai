@@ -14,7 +14,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'job' | 'deal'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'job' | 'deal'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -35,17 +35,43 @@ export interface CommunityRules {
   post_gap_minutes: number; comment_gap_secs: number; comments_per_post: number; likes_per_minute: number
   brand_posts_day: number; brand_replies_minute: number
   report_abuse_count: number; report_abuse_pct: number; report_low_weight: number; appeal_days: number
+  // the plaza (§10, §12): when a city opens, the slow state, the same again, a store's day
+  paused?: boolean; paused_at?: string
+  plaza_open_stores: number; slow_post_minutes: number; slow_comment_secs: number; same_count: number; plaza_day_hour: number; store_held_days: number
 }
+export interface AdminPlazaPlace { province: string; city: string; stores: number }
+export interface AdminPlaza {
+  id: number; country: string; name: string; names: Record<string, string>; open: 'auto' | 'on' | 'off'; shown: boolean
+  state: 'normal' | 'slow' | 'strict' | 'readonly'; state_until?: string; stores: number; places: AdminPlazaPlace[]
+  posts_24h: number; store_posts_24h: number; open_cases: number; created_days: number
+}
+export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; updated_at?: string }
+export interface AdminPlazaPause { id: number; branch_id: number; store: string; rule: number; until: string; note: string }
+export interface AdminPlazaList { plazas: AdminPlaza[]; countries: AdminPlazaCountry[]; pauses: AdminPlazaPause[]; paused: boolean; paused_at?: string; open_stores: number }
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'sample', 'rescan'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'dupe', 'strict', 'plaza', 'sample', 'rescan'] as const
+export const PAUSE_DAYS = [0, 7, 30] as const
+export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
 const A = '/admin/community'
 export const queue = (status: 'open' | 'closed', kind = '', source = '', page = 1) =>
   get<{ cases: ModCase[]; total: number; counts: Record<string, number> }>(`${A}/queue?status=${status}&kind=${kind}&source=${source}&page=${page}&page_size=30`)
 export const caseDetail = (id: number) => get<ModCaseDetail>(`${A}/cases/${id}`)
-export const decide = (id: number, d: { decision: string; rule: number; note: string; mute_days: number }) => post(`${A}/cases/${id}/decide`, d)
+export const decide = (id: number, d: { decision: string; rule: number; note: string; mute_days: number; pause_days?: number }) => post(`${A}/cases/${id}/decide`, d)
+export const cleanSame = (id: number, rule: number) => post<{ removed: number }>(`${A}/cases/${id}/clean-same`, { rule })
+// the plaza's cities, countries and the switch (§10.2, §12.4, §12.5, §13.3)
+export const adminPlazas = () => get<AdminPlazaList>(`${A}/plazas`)
+export const savePlaza = (id: number, p: { name: string; names: Record<string, string>; open: string }) => put(`${A}/plazas/${id}`, p)
+export const setPlazaState = (id: number, state: string, hours: number) => post(`${A}/plazas/${id}/state`, { state, hours })
+export const mergePlazas = (into: number, from: number[]) => post(`${A}/plazas/${into}/merge`, { from })
+export const splitPlaza = (id: number, place: { country: string; province: string; city: string }) => post<{ id: number }>(`${A}/plazas/${id}/split`, place)
+export const translatePlazaName = (name: string) => post<{ names: Record<string, string> }>(`${A}/plazas/translate`, { name })
+export const savePlazaCountry = (cc: string, c: { mode: string; age_min: number; phone_prefix: string }) => put(`${A}/countries/${cc}`, c)
+export const communityPause = (on: boolean) => post<{ paused: boolean }>(`${A}/pause`, { on })
+export const pausePlazaStore = (bid: number, days: number, rule: number, note: string) => post(`${A}/stores/${bid}/plaza-pause`, { days, rule, note })
+export const liftPlazaPause = (id: number) => post(`${A}/plaza-pauses/${id}/lift`)
 export const translateCase = (id: number) => get<{ text: string }>(`${A}/cases/${id}/translation`)
 export const people = (q: string, filter: string) => get<{ people: PeopleRow[] }>(`${A}/people?q=${encodeURIComponent(q)}&filter=${filter}`)
 export const person = (id: number) => get<CommunityPerson>(`${A}/people/${id}`)
@@ -81,6 +107,7 @@ extend({
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
   'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
+  'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'],
   'cy.waited': ['等了 {t}', 'Waiting {t}'],
   'cy.none': ['没有要处理的内容', 'Nothing to review'],
   'cy.pick': ['从左边选一条', 'Pick one on the left'], 'cy.pic': ['[图片]', '[picture]'],
@@ -88,7 +115,7 @@ extend({
   'cy.ai.violation': ['AI：违规', 'AI: breaks the rules'], 'cy.ai.suspect': ['AI：可疑', 'AI: doubtful'], 'cy.ai.pass': ['AI：通过', 'AI: fine'], 'cy.ai.error': ['AI：没判断', 'AI: no answer'],
   'cy.ai_rule': ['第 {rule} 条', 'rule {rule}'],
   'cy.hits': ['命中词', 'Words found'],
-  'cy.kind_post': ['动态', 'Post'], 'cy.kind_comment': ['评论', 'Comment'],
+  'cy.kind_post': ['动态', 'Post'], 'cy.kind_comment': ['评论', 'Comment'], 'cy.kind_person': ['个人主页（昵称和头像）', 'Page (name and picture)'],
   'cy.under': ['在这条动态下：', 'Under the post:'],
   'cy.status.published': ['显示中', 'Shown'], 'cy.status.checking': ['审核中', 'Being checked'], 'cy.status.pending': ['等审核，未发出', 'Held, not out'],
   'cy.status.folded': ['已折叠', 'Hidden'], 'cy.status.removed': ['已删除', 'Taken down'], 'cy.status.deleted': ['作者已删', 'Deleted by the writer'],
@@ -107,6 +134,15 @@ extend({
   'cy.rule.5': ['5. 刷屏、无意义内容', '5. Spam, nothing meaningful'],
   'cy.rule.6': ['6. 无关买卖：租房、招聘、代购、换汇、签证', '6. Unrelated selling: flats, jobs, buying for others, money, visas'],
   'cy.this': ['这条内容', 'This'],
+  'cy.d.out': ['不进广场（店铺页和个人主页照常显示）', 'Out of the plaza (still on its page)'],
+  'cy.notice_out': ['你的一条动态（“{ex}”）不进附近广场了，店铺页照常显示。原因：社区规范第 {rule} 条。可以在 {days} 天内申诉一次。', 'Your post ("{ex}") is out of the plaza; it is still on its page. Rule {rule}. You can appeal once within {days} days.'],
+  'cy.notice_person': ['昵称会改回“食客 NNNN”，头像删除，并通知本人。', 'The name goes back to "Diner NNNN", the picture is removed, and they are told.'],
+  'cy.pause': ['门店暂停进广场', 'Keep the store out of the plaza'], 'cy.pause_0': ['不暂停', 'No'], 'cy.pause_7': ['7 天', '7 days'], 'cy.pause_30': ['30 天', '30 days'],
+  'cy.same_batch': ['疑似刷屏：这段文字最近 2 天出现了多次', 'Same again: these words came several times in 2 days'],
+  'cy.clean_same': ['清理这一批', 'Take down all of them'],
+  'cy.clean_same_confirm': ['删除最近 2 天里所有相同文字的动态和评论（依据第 {rule} 条），各自通知作者？', 'Take down every post and comment with these words of the last 2 days (rule {rule}), telling each writer?'],
+  'cy.clean_same_done': ['已清理 {n} 条', '{n} taken down'],
+  'cy.a.plaza_out': ['不进广场', 'Out of the plaza'], 'cy.a.plaza_pause': ['暂停进广场', 'Kept out of the plaza'],
   'cy.d.remove': ['删除', 'Take down'], 'cy.d.keep': ['没有违规，恢复显示', 'Fine: show it'], 'cy.d.severe': ['严重违法：删除并永久禁言', 'Serious crime: take down and mute for good'],
   'cy.severe_hint': ['儿童性剥削、恐怖主义、真实的人身威胁才用这一项。内容只给平台保留 90 天作证据，按当地法律报告。', 'Only for child sexual abuse, terrorism or a real threat to someone. The platform keeps it 90 days as evidence; report it as the law there says.'],
   'cy.severe_confirm': ['确定按严重违法处理？会删除并永久禁言。', 'Treat it as a serious crime? It is taken down and the writer is muted for good.'],
@@ -173,4 +209,38 @@ extend({
   'cy.s.abuse_pct': ['且没有违规的比例超过 %', 'and kept at least (%)'], 'cy.s.abuse_weight': ['以后每次举报只算', 'then each counts'],
   'cy.s.appeal_days': ['处理后多少天内可以申诉', 'Days to appeal'],
   'cy.s.save': ['保存', 'Save'], 'cy.s.saved': ['已保存，立即生效', 'Saved; it applies now'],
+  'cy.s.plaza': ['附近广场', 'The plaza'], 'cy.s.open_stores': ['一个城市满多少家店才开放', 'Stores that open a city'],
+  'cy.s.same_count': ['同样的文字或图片一天内第几次起先审（疑似刷屏）', 'The same words or picture held from this time in a day'],
+  'cy.s.day_hour': ['门店每天进广场 1 条，从几点算起（门店当地时间）', 'A branch\'s day in the plaza starts at (its own time)'],
+  'cy.s.held_days': ['新店期之外，被处理过的门店多少天内进广场先审', 'Days a store decided against is checked before the plaza'],
+  'cy.s.slow_post': ['城市“慢速”时两条动态至少隔（分钟）', 'Slow city: minutes between posts'],
+  'cy.s.slow_comment': ['城市“慢速”时两条评论至少隔（秒）', 'Slow city: seconds between comments'],
+  // the cities of the plaza (§10.2, §12.4, §12.5, §13.3)
+  'cy.plazas': ['广场城市', 'Plaza cities'],
+  'cy.pz.intro': ['城市由门店地址自动生成（名字先用英文）。可以把几个市合并成顾客理解的城市、起中文和其他语言的名字；店铺数够了自动开放，也可以手工开关。',
+    'Cities come from the stores\' addresses (in English at first). Merge several into the city customers know, name it in each language; it opens with enough stores, or by hand.'],
+  'cy.pz.pause': ['全平台紧急开关', 'Emergency switch'],
+  'cy.pz.pause_hint': ['打开后所有顾客只能看、不能发言和评论；商家动态照常。出现大规模刷屏或突发事件时用。', 'While on, customers everywhere can read but not post or comment; stores post as usual. For a flood of spam or an emergency.'],
+  'cy.pz.pause_on': ['打开紧急开关', 'Switch on'], 'cy.pz.pause_off': ['关闭紧急开关', 'Switch off'],
+  'cy.pz.pause_confirm': ['确定打开？所有顾客将不能发言和评论。', 'Switch on? No customer can post or comment.'],
+  'cy.pz.paused_short': ['社区紧急开关已打开：顾客只能看，不能发言和评论。点这里关闭', 'The community emergency switch is on: customers can only read. Click here to turn it off'],
+  'cy.pz.paused_bar': ['紧急开关已打开（{at} 起）：顾客只能看，不能发言和评论', 'The emergency switch is on (since {at}): customers can read but not write'],
+  'cy.pz.countries': ['国家规则', 'Countries'],
+  'cy.pz.c_code': ['国家', 'Country'], 'cy.pz.c_mode': ['开放程度', 'Open to'], 'cy.pz.c_age': ['最低年龄（0 = 平台）', 'Age (0 = the platform\'s)'], 'cy.pz.c_prefix': ['只许这个区号发言', 'Only this number prefix writes'],
+  'cy.pz.mode.open': ['顾客和商家都能发', 'Customers and stores'], 'cy.pz.mode.stores': ['只开放商家动态', 'Stores only'], 'cy.pz.mode.closed': ['不开放广场', 'Closed'],
+  'cy.pz.cities': ['城市', 'Cities'],
+  'cy.pz.name': ['名字', 'Name'], 'cy.pz.places': ['包含的市', 'Places'], 'cy.pz.stores': ['店铺', 'Stores'], 'cy.pz.open': ['开放', 'Open'],
+  'cy.pz.open.auto': ['自动（满 {n} 家）', 'By itself ({n} stores)'], 'cy.pz.open.on': ['手工开放', 'Open'], 'cy.pz.open.off': ['手工关闭', 'Closed'],
+  'cy.pz.shown': ['顾客能看到', 'Shown'], 'cy.pz.hidden': ['未开放', 'Not open'],
+  'cy.pz.state': ['状态', 'State'],
+  'cy.pz.st.normal': ['正常', 'Normal'], 'cy.pz.st.slow': ['慢速', 'Slow'], 'cy.pz.st.strict': ['严格（全部先审）', 'Strict (all held)'], 'cy.pz.st.readonly': ['只读', 'Read-only'],
+  'cy.pz.hours': ['持续（小时，0 = 一直）', 'For (hours, 0 = until changed)'], 'cy.pz.until': ['到 {at}', 'until {at}'],
+  'cy.pz.day': ['24 小时：顾客 {c} · 商家 {s} · 待审 {o}', '24h: customers {c} · stores {s} · open {o}'],
+  'cy.pz.rename': ['起名', 'Names'], 'cy.pz.zh': ['中文名', 'Chinese name'], 'cy.pz.auto_tr': ['自动翻译', 'Translate'],
+  'cy.pz.merge': ['合并', 'Merge'], 'cy.pz.merge_into': ['合并到“{name}”', 'Merge into "{name}"'],
+  'cy.pz.merge_hint': ['勾选同一个国家的几个城市，再在要保留的那个上点“合并到这里”', 'Tick cities of one country, then press "Merge here" on the one to keep'],
+  'cy.pz.merge_here': ['合并到这里', 'Merge here'], 'cy.pz.merge_confirm': ['把勾选的 {n} 个城市合并到“{name}”？它们的发言也一起搬过来。', 'Merge the {n} ticked cities into "{name}"? Their posts move too.'],
+  'cy.pz.split': ['拆出', 'Split out'], 'cy.pz.split_confirm': ['把 {city} 拆成单独的城市？', 'Make {city} a city of its own?'],
+  'cy.pz.pauses': ['暂停进广场的门店', 'Stores kept out of the plaza'], 'cy.pz.lift': ['提前恢复', 'Lift now'], 'cy.pz.no_pauses': ['没有', 'None'],
+  'cy.pz.saved': ['已保存', 'Saved'], 'cy.pz.none': ['还没有城市：门店保存位置后会自动出现', 'No city yet: they appear once stores save their place'],
 })

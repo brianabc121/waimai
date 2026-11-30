@@ -1,20 +1,25 @@
 <script setup lang="ts">
-// The customer's bottom navigation: the store, the orders, and "me".
+// The customer's bottom navigation: home, the plaza, the orders, and "me".
+// A store's own page has no plaza (docs/FEED_PLAZA_DESIGN.md §7.1).
 import { computed } from 'vue'
 import { t } from '../../i18n'
 import { homePath, me } from './me'
 import { ownSite } from '../../site'
 
-defineProps<{ active: 'home' | 'orders' | 'me' }>()
+defineProps<{ active: 'home' | 'plaza' | 'orders' | 'me' }>()
 const home = computed(() => homePath())
 </script>
 
 <template>
   <nav class="ctabs" data-testid="customer-tabs">
-    <div>
+    <div :style="{ gridTemplateColumns: `repeat(${ownSite() ? 3 : 4}, 1fr)` }">
       <router-link :to="home" :class="{ on: active === 'home' }" data-testid="tab-home">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" /></svg>
         <span>{{ t(ownSite() ? 'site.order' : 'me.home') }}</span>
+      </router-link>
+      <router-link v-if="!ownSite()" to="/plaza" :class="{ on: active === 'plaza' }" data-testid="tab-plaza">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
+        <span>{{ t('me.plaza') }}</span>
       </router-link>
       <router-link to="/orders" :class="{ on: active === 'orders' }" data-testid="tab-orders">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2.5" /><path d="M9 3v3M15 3v3M9 11h6M9 15h4" /></svg>

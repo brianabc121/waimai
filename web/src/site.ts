@@ -45,7 +45,8 @@ export function storeURL(b: { store_no?: number; slug: string }): string {
 // The customer's pages of the platform rather than of one store, which a
 // store's own page does not have; the messages there are the chat with the
 // store.
-const mallOnly = /^\/(mall(\/|$)|s\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help)(\/|$))/
+// The plaza and people's pages are the platform's too (docs/FEED_PLAZA_DESIGN.md §7.1).
+const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks)(\/|$))/
 export function ownSiteRedirect(path: string): string | null {
   if (!ownSite()) return null
   if (path === '/me/messages') return `/chat/${ownSlug()}`
