@@ -17,6 +17,7 @@ import RiderChatLog from './chat/RiderChatLog.vue'
 import '../officeStrings'
 
 const bid = session.branchId!
+const stickerSide = { kind: 'store', bid } as const // the stickers in the conversations, as the store sees them
 const route = useRoute(), router = useRouter()
 const filter = reactive({ q: '', state: '' as '' | 'active' | 'closed', missed: false, rider: 0, page: 1 })
 const { pick: brandPick } = useBrandPick('rider-chats', brandsHere, true)
@@ -120,7 +121,7 @@ const curState = computed(() => {
             <b data-testid="rcd-title">#{{ current.public_no }} · {{ current.customer?.name || t('rc.customer') }} ↔ {{ current.rider?.name }}</b>
             <span class="small muted">{{ curState }}</span>
           </header>
-          <RiderChatLog :messages="msgs" :customer="current.customer?.name || t('rc.customer')" :rider="current.rider?.name || ''" />
+          <RiderChatLog :messages="msgs" :customer="current.customer?.name || t('rc.customer')" :rider="current.rider?.name || ''" :side="stickerSide" :stickers="current.stickers" />
           <div class="rcd-note" data-testid="rcd-readonly">{{ t('rcd.readonly') }}</div>
         </template>
       </section>

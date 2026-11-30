@@ -441,6 +441,7 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 	defer rows.Close()
 	out := []assistLine{}
 	cards := map[int][]CardRef{}
+	stickers := map[int]string{}
 	for rows.Next() {
 		var l assistLine
 		var kind, body, no string
@@ -455,6 +456,8 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 			l.Text = "[order card " + no + "]"
 		case "cards":
 			l.Text, cards[len(out)] = "[cards]", cardsOfBody(body)
+		case "sticker":
+			l.Text, stickers[len(out)] = "[sticker]", body
 		default:
 			l.Text = body
 		}
@@ -468,6 +471,19 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 	// a card message is read as the names of its cards (docs/CARD_MESSAGE_DESIGN.md)
 	for i, refs := range cards {
 		out[i].Text = "[cards: " + a.cardsPreview(ctx, refs) + "]"
+	}
+	// a sticker is read as what it says: "[sticker: 谢谢]" (docs/STICKER_DESIGN.md §13.3)
+	if len(stickers) > 0 {
+		bodies := make([]string, 0, len(stickers))
+		for _, b := range stickers {
+			bodies = append(bodies, b)
+		}
+		says := a.stickerLines(ctx, bodies)
+		for i, b := range stickers {
+			if t := says[b]; t != "" {
+				out[i].Text = "[sticker: " + t + "]"
+			}
+		}
 	}
 	slices.Reverse(out)
 	for i := range out {

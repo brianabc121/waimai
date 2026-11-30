@@ -59,6 +59,11 @@ var uploadKinds = map[string]uploadKind{
 	"avatar": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// a customer's pictures of a post in the plaza: public, as the stores' are
 	"post_photo": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// the files of a sticker the server made, and the file the platform
+	// uploaded for it (stickers_files.go): put by this server only, never
+	// through a ticket
+	"sticker":      {storage.Public, StickerGIFMaxBytes, []string{"image/webp", "image/gif"}, photoTTL, nil, false},
+	"sticker_orig": {storage.Private, StickerGIFMaxBytes, []string{"image/gif", "image/png", "image/apng", "image/jpeg", "image/webp", "video/mp4"}, photoTTL, nil, false},
 }
 
 // maxOf is the largest file of a type the kind takes.
@@ -88,6 +93,9 @@ func (k uploadKind) allows(mime string) bool {
 // objectKey is where a file of the kind is kept. Public files are all under p/:
 // the address of a picture is worked out from its token alone.
 func objectKey(kind string, k uploadKind, token, mime string) string {
+	if kind == "sticker" {
+		return "st/" + token + mimeExt[mime]
+	}
 	if k.bucket == storage.Public {
 		return "p/" + token + mimeExt[mime]
 	}
@@ -110,7 +118,7 @@ const (
 	uploadCacheControl = "public, max-age=31536000, immutable"
 )
 
-var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/apng": ".png", "image/webp": ".webp", "image/gif": ".gif",
 	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
 
 // UploadActor is who uploads: staff (a merchant's user), admin, customer or rider.
@@ -605,6 +613,8 @@ var objectRefs = [][2]string{
 	{"customer_address_photos", "object"},
 	{"customer_avatars", "object"},
 	{"post_photos", "object"},
+	{"sticker_files", "object"},
+	{"sticker_originals", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

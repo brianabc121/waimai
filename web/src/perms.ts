@@ -39,6 +39,7 @@ const pages: [string, string[]][] = [
   ['/merchant/delivery-map', ['delivery.map']],
   ['/merchant/staff/roles', ['owner']],
   ['/merchant/start', ['owner']],
+  ['/merchant/membership', ['owner']],
   ['/merchant/staff/attendance', ['staff.attendance']],
   ['/merchant/staff/kitchen', ['staff.reports']],
   ['/merchant/staff/riders', ['staff.reports']],

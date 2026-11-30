@@ -9,6 +9,7 @@ import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, connect, day, dele
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
+import MemberTag from './chat/MemberTag.vue'
 import ChatReport from './chat/ChatReport.vue'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
@@ -214,6 +215,7 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
           <button class="btn link ms-back" data-testid="chat-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="chat-with"><BrandTag :name="current.brand_name" :color="current.brand_color" /> {{ name(current) }} · {{ t('ch.tail', { n: current.phone_tail ?? '' }) }}</b>
           <span class="small muted">{{ t('ch.orders_here', { n: current.order_count }) }}</span>
+          <MemberTag />
           <button type="button" class="btn link small ms-info-open" data-testid="chat-info-open" @click="infoOpen = !infoOpen">{{ t('ch.info_open') }}</button>
           <span v-if="!readOnly" class="ms-acts">
             <button class="btn link small" data-testid="chat-block" :data-on="current.blocked || null" @click="block">{{ t(current.blocked ? 'ch.unblock' : 'ch.block') }}</button>

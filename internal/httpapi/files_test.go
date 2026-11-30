@@ -187,7 +187,7 @@ func TestFilesInObjectStore(t *testing.T) {
 	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/storage/move", nil)
 	owner.want(401, "UNAUTHENTICATED", "POST", "/admin/storage/move/start", nil)
 	mv := admin.want(200, "", "GET", "/admin/storage/move", nil)
-	if mv["step"] == nil || len(mv["sources"].([]any)) != 10 || mv["observe_days"] != float64(14) {
+	if mv["step"] == nil || len(mv["sources"].([]any)) != 12 || mv["observe_days"] != float64(14) {
 		t.Fatalf("move: %v", mv)
 	}
 	admin.want(422, "VALIDATION", "POST", "/admin/storage/move/sideways", nil)
