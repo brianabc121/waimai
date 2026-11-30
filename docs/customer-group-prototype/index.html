@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商家客户群 · 原型</title>
+<link rel="stylesheet" href="../message-assistant-prototype/proto.css">
+<link rel="stylesheet" href="../card-message-prototype/card.css">
+<link rel="stylesheet" href="group.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…12。店名、人名、商品、价格都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20, sw = 1.9) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14s1.3 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01"/>',
+  gift: '<rect x="3" y="8" width="18" height="4"/><path d="M5 12v8h14v-8M12 8v12M12 8c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  mega: '<path d="M3 10v4h3l7 4V6L6 10z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5M18 14.8c2 .7 3.2 2.4 3.6 5.2"/>',
+  qr: '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  quote: '<path d="M7 7h4v5H8l-1 4M14 7h4v5h-3l-1 4"/>',
+  at: '<circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.5 6.9"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/>',
+  out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  ban: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  poll: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  warn: '<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  edit: '<path d="M4 20h4l11-11-4-4L4 16z"/>',
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+}
+const phones = (list, cls = '') => `<div class="phones ${cls}">${list.map(([body, cap, pcls]) => `<div><div class="phone ${pcls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const bar = (ttl, sub, right = '') => `<div class="bar"><span class="back">‹</span><div class="ttl">${ttl}${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const moreIc = `<span class="ic">${ic(I.more, 18)}</span>`
+const gava = (t = '湘', cls = '', q = true) => `<span class="gava ${cls}">${t}${q ? '<i class="gq">群</i>' : ''}</span>`
+const cav = (t, c) => `<span class="cav ${c}">${t}</span>`
+const day = (t) => `<div class="day">${t}</div>`
+// 群消息：顾客
+const cu = (name, c, html, o = {}) => `<div class="gmsg ${o.me ? 'me' : ''}">${o.me ? '' : cav(name[0], c)}<div>${o.me ? '' : `<div class="nm">${name}</div>`}${html.startsWith('<div class=') ? html : `<div class="bub">${o.q ? `<span class="qt">${o.q}</span>` : ''}${html}</div>`}</div></div>`
+// 群消息：店员
+const st = (html, who = '小林', o = {}) => `<div class="gmsg"><span class="gava sm">湘</span><div><div class="nm">一品湘 · ${who}<span class="stf ${o.own ? 'own' : ''}">${o.own ? '店主' : '店员'}</span></div>${html.startsWith('<div class=') ? html : `<div class="bub st">${o.q ? `<span class="qt">${o.q}</span>` : ''}${html}</div>`}</div></div>`
+const composer = (ph = '说点什么…', cls = '') => `<div class="composer ${cls}"><span class="emo">${ic(I.smile, 18)}</span><span class="input ${cls === 'wait' ? 'wait' : ''}">${ph}</span><span class="cb">${ic(I.plus, 18)}</span></div>`
+const notice = (t) => `<div class="notice"><b>${ic(I.mega, 16)} 公告</b><span>${t}</span></div>`
+const gbar = (name = '一品湘粉丝福利群', n = '486 人') => bar(`${name}`, `${n} · 下过单的顾客可以说话`, moreIc)
+
+// 卡片（和卡片消息原型同一套）
+const miniItem = (name, price, o = {}) => `<div class="cm"><div class="img ${o.img || ''}">${o.tag ? `<span class="ptag">${o.tag}</span>` : ''}</div><div class="pb"><b>${name}</b><div class="pr"><span class="price">${price}</span></div><div class="go">去看看</div></div></div>`
+const row = (items, n) => `<div><div class="cmrow ${items.length > 2 ? 'many' : ''}">${items.join('')}</div>${n ? `<div class="cmcount">${n}</div>` : ''}</div>`
+const promoCard = (k, text, sub, o = {}) => `<div class="cmp"><div class="ph"><span class="k">${k}</span>${text}</div><span class="muted">${sub}</span><div class="go">${o.btn || '去点单'}</div></div>`
+const coupon = (v, sub, title, desc, o = {}) => `<div class="cmc ${o.off ? 'off' : ''}">${o.stamp ? `<span class="stamp">${o.stamp}</span>` : ''}<div class="v"><b>${v}</b><small>${sub}</small></div><div class="t"><b>${title}</b><span>${desc}</span><span class="bt ${o.bt || ''}">${o.btn || '领取'}</span></div></div>`
+const rush = (o) => `<div class="rush ${o.off ? 'off' : ''}"><div class="rh"><span>${ic(I.clock, 14)} 限时抢券</span><i>群专享</i></div><div class="rb"><div class="v"><b>${o.v}</b><small>${o.c}</small></div><div class="t"><b>${o.title}</b>${o.mid}<span class="bt ${o.bt || ''}">${o.btn}</span></div></div></div>`
+const poll = (q, opts, ft, voted = true) => `<div class="poll"><div class="ph"><span class="k">投票</span>${q}</div>${opts.map(([t, p, mine]) => `<div class="popt ${mine ? 'mine' : ''}">${voted ? `<i style="width:${p}%"></i>` : ''}<span>${t}</span>${voted ? `<b>${p}%</b>` : ''}</div>`).join('')}<div class="ft">${ft}</div></div>`
+const QR = (n = 25, seed = 7) => {
+  let x = seed, out = ''
+  const rnd = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648
+  const finder = (cx, cy) => `<rect x="${cx}" y="${cy}" width="7" height="7" fill="#1f2328"/><rect x="${cx + 1}" y="${cy + 1}" width="5" height="5" fill="#fff"/><rect x="${cx + 2}" y="${cy + 2}" width="3" height="3" fill="#1f2328"/>`
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const inF = (i < 8 && j < 8) || (i < 8 && j > n - 9) || (i > n - 9 && j < 8)
+    if (!inF && rnd() > 0.52) out += `<rect x="${j}" y="${i}" width="1" height="1" fill="#1f2328"/>`
+  }
+  return `<svg viewBox="0 0 ${n} ${n}" width="100%" height="100%" shape-rendering="crispEdges">${out}${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}<rect x="${n / 2 - 2.5}" y="${n / 2 - 2.5}" width="5" height="5" rx="1" fill="#a02c20"/></svg>`
+}
+
+// ---- 商家后台公用 ----
+const NAV = [['订单'], ['点单'], ['消息', 'g'], ['客户消息', 's', 2], ['客户群', 's', 5, 1], ['骑手会话', 's'], ['平台消息', 's'], ['消息助手', 's'], ['客户管理'], ['商品'], ['店铺装修'], ['市场营销'], ['财务'], ['配送管理'], ['员工'], ['设置']]
+const side = (on) => `<aside class="side"><div class="shop">一品湘 · Makati<small>店主 owner5</small></div>${NAV.map(n => n[1] === 's'
+  ? `<div class="sub ${n[0] === on ? 'on' : ''}">${n[0]}${n[3] ? ' <span class="new">新</span>' : ''}${n[2] ? `<span class="cnt dot" style="margin-left:auto">${n[2]}</span>` : ''}</div>`
+  : `<div class="it ${n[0] === on ? 'on' : ''}">${n[0]}</div>`).join('')}</aside>`
+const dmsg = (me, who, html, o = {}) => `<div class="dmsg ${me ? 'me' : ''} ${o.hl ? 'hl' : ''}">${o.av || ''}<div>${o.hov || ''}<div class="who">${who}</div>${html.startsWith('<div class=') ? html : `<div class="bub">${o.q ? `<span class="qt">${o.q}</span>` : ''}${html}</div>`}</div></div>`
+const gl = (name, n, last, tm, tags, on, av = '湘', cls = '') => `<div class="gl ${on ? 'on' : ''}"><span class="gava sm ${cls}">${av}</span><div class="grow"><div class="row between"><b style="font-size:14px">${name}</b><span class="tiny muted num">${tm}</span></div><span class="last">${last}</span><div class="meta"><span class="tg2">${n}</span>${tags}</div></div></div>`
+const desk = (inner, cap, h) => `<div class="desk"><div class="win"${h ? ` style="height:${h}px"` : ''}>${inner}</div><div class="caption" style="max-width:none;margin-top:14px">${cap}</div></div>`
+
+const S = {}
+
+// 01 顾客：入口
+S[1] = () => phones([
+  [`${bar('一品湘 · 湘菜小馆', '营业中 · 10:00–21:00', moreIc)}
+   <div class="shop2"><div class="id"><span class="gava" style="width:48px;height:48px">湘</span><div class="grow"><h2>一品湘 · 湘菜小馆</h2><div class="meta"><span style="color:#e8a20c">★ 4.8</span><span>月售 1,260</span><span>外卖 · 自取</span></div></div></div>
+   <div class="cpstrip"><span class="muted">领券</span><span class="cpm">₱20</span><span class="cpm">满 400 减 40</span><span class="muted" style="margin-left:auto">›</span></div>
+   <div class="fanbar">${gava('湘', 'sm')}<div><b>粉丝群 · 进群领 ₱20 券</b><small>1,268 人在群里 · 每天午市有群专享券</small></div><span class="go">加入</span></div>
+   <div class="stabs2"><span class="on">选购</span><span>评价</span><span>动态</span><span>商家</span></div></div>
+   <div class="ilist">${[['a', '椰香鸡饭', '₱180', '第二件半价'], ['b', '剁椒鱼头', '₱420 起', '招牌'], ['c', '柠檬茶', '₱80', ''], ['d', '手撕包菜', '₱160', '']].map(([t, n, p, g]) => `<div class="ili"><span class="th ${t}"></span><div><b>${n}</b><div class="tiny muted">${g ? `<span class="tag warn">${g}</span>` : '今天有货'}</div><div class="pr">${p}</div></div><span class="add">+</span></div>`).join('')}</div>`,
+   '<b>① 店铺页</b>：领券条下面一条金色“粉丝群”，写清进群礼和人数。已经在群里的显示“进群聊聊”'],
+  [`${bar('下单成功', '', '')}
+   <div class="done"><span class="ok">${ic(I.check, 30, 3)}</span><h3>下单成功</h3><span class="muted small">一品湘 · 订单 #H1043 · 预计 12:35 送达</span>
+   <div class="row" style="gap:10px;margin-top:6px;width:100%"><span class="btn">看订单</span><span class="btn">继续逛逛</span></div></div>
+   <div class="scroll">
+     <div class="invite">${gava('湘', '')}<div><b>加入一品湘粉丝群</b><small>进群送 ₱20 券，下次点单就能用</small><small>1,268 人在群里</small></div><span class="go">加入</span><span class="x">×</span></div>
+     <div class="card small"><b>订单 #H1043</b><div class="muted" style="margin-top:4px">椰香鸡饭 ×2 · 柠檬茶 ×1</div><div class="row between" style="margin-top:6px"><span class="muted">实付</span><b style="color:var(--red)">₱430</b></div></div>
+     <div class="hint" style="text-align:center">订单送达后，订单详情里也有这张小卡；点 × 就不再显示</div>
+   </div>`, '<b>② 下单成功页、订单详情</b>：美团、饿了么的主入口。刚下完单最愿意进群'],
+  [`${bar('一品湘', '营业中 · 10:00–21:00', `<span class="ic">${ic(I.phone, 18)}</span>${moreIc}`)}
+   <div class="chat">${day('今天 14:10')}
+     ${cu('我', 'c1', '周末还有剁椒鱼头吗？', { me: 1 })}
+     <div class="gmsg"><span class="gava sm">湘</span><div><div class="nm">一品湘 · 小林</div><div class="bub">有的～我们粉丝群周五会发鱼头的接龙，进群还送 ₱20 券 😊</div></div></div>
+     <div class="gmsg"><span class="gava sm">湘</span><div><div class="gcard"><div class="gh">${gava('湘', 'sm')}<div><b>一品湘粉丝福利群</b><span class="muted">1,268 人 · 邀请你加入</span></div></div><div class="gb"><span>进群礼：₱20 无门槛券（7 天有效）</span><span class="muted">每天午市有群专享券，周五鱼头接龙</span><div class="go">加入粉丝群</div></div></div></div></div>
+     <div class="hint">你 48 小时内说过话，店员发邀请卡不算店铺优惠</div>
+   </div>
+   <div style="background:var(--paper);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:center;flex:none">
+     <div class="poster" style="width:92px;font-size:9px"><div class="ph" style="font-size:10px;padding:4px">一品湘粉丝群</div><div class="pb" style="padding:5px"><div style="width:58px;height:58px">${QR(21, 3)}</div><b style="font-size:11px">进群领 ₱20</b></div></div>
+     <div class="small"><b>店里的桌贴、外卖袋贴纸</b><div class="muted tiny">扫码打开进群页。商家后台一键下载 A5 桌贴和贴纸两种尺寸（效果图 06）</div></div></div>`,
+   '<b>③ 店员发邀请卡、扫码</b>：商家不能把人拉进群，只能发邀请卡、贴二维码，顾客自己点“加入”'],
+])
+
+// 02 顾客：进群页 → 进群后
+S[2] = () => phones([
+  [`<div class="joinp"><div class="jhead"><span class="row" style="align-self:flex-start;width:100%"><span class="back" style="font-size:24px">‹</span></span>
+     ${gava('湘', 'lg', false)}<h2>一品湘粉丝福利群</h2><small>1,268 人 · 一品湘 · 湘菜小馆 · Makati</small></div>
+     <div class="jbody">
+       <div class="jcard"><h4>进群礼</h4><div class="gift"><div class="v"><b>₱20</b><small>无门槛</small></div><div class="t"><b>店铺券 · 一品湘</b><span>进群当场放进账户 · 7 天有效</span><span>外卖、自取可用</span></div></div></div>
+       <div class="jcard"><h4>群介绍</h4>每天 11:00 发午市群专享券，周五剁椒鱼头接龙，新品先在群里投票 🐟</div>
+       <div class="jcard"><h4>群规</h4><ol class="rules"><li>不发广告、链接和联系方式</li><li>不发别人的个人信息</li><li>友善说话，有事可以 @店铺</li></ol><div class="tiny muted" style="margin-top:6px">在本店下过单的顾客可以说话；所有人都能领券、投票、接龙</div></div>
+     </div>
+     <div class="jfoot"><span class="btn pri">加入粉丝群</span><small>加入即表示愿意接收本群消息，随时可以退群</small></div></div>`,
+   '<b>① 进群页</b>：扫码、点入口都到这里。没登录先短信登录，然后一点就进，不用店员审批'],
+  [`${gbar('一品湘粉丝福利群', '1,269 人')}${notice('周末满 ₱300 减 ₱30，外卖自取都能用；周五午市剁椒鱼头接龙，限量 20 份')}
+   <div class="chat">
+     <div class="divider">以下是最近 3 天的消息</div>
+     ${st(`今天午市：椰香鸡饭第二件半价，11:00–14:00 🍚`)}
+     ${cu('Kenji', 'c4', '昨天的鱼头太下饭了 👍')}
+     <div class="divider">你加入了粉丝群</div>
+     <div class="onlyme"><span class="h">${ic(I.eyeoff, 14)} 只有你看得到</span>
+       <div class="row" style="align-items:flex-start;gap:8px"><span class="gava sm">湘</span><div class="bub st" style="font-size:14px">欢迎阿May！有想吃的随时 @店铺，周五记得来接龙～</div></div>
+       ${coupon('₱20', '无门槛', '进群礼 · 一品湘', '已放进你的账户 · 12-07 到期', { stamp: '已到账', btn: '去点单', bt: 'ghost' })}
+     </div>
+   </div>${composer('说点什么…')}`,
+   '<b>② 进群以后</b>：先看到最近 3 天的消息和公告。欢迎语和进群礼<b>只有自己看得到</b>，别人看不到“某某加入了群聊”，500 人的群不会被刷屏'],
+  [`${bar('一品湘粉丝福利群', '', '')}<div class="chat" style="background:#a69b8f"></div>
+   <div class="dim" style="background:rgba(0,0,0,.35)"></div>
+   <div class="sheet"><h3>你已经在一品湘粉丝群 2 群了</h3><p>同一个品牌只能在 1 个群里，店员发的东西你不会收两遍。</p><p class="tiny muted">换到这个群不会再送进群礼（每个品牌只送一次）。</p>
+     <div class="acts"><span class="btn">换到这个群</span><span class="btn pri">去 2 群</span></div>
+     <div style="height:1px;background:var(--line);margin:16px 0 12px"></div>
+     <h3 style="font-size:15px">群满了的时候</h3><p class="small">扫<b>品牌群码</b>会自动进有空位的群；扫的是某个群自己的码，满了就提示“进别的群”。</p>
+     <p class="small">退群：“退群后不再收到群消息；已经领的券照样能用；进群礼只送一次。”</p></div>`,
+   '<b>③ 已经在别的群、群满了、退群</b>：一个品牌只能在一个群；群满自动换群（像企业微信群活码）'],
+])
+
+// 03 顾客：群聊页
+S[3] = () => phones([
+  [`${gbar()}${notice('周末满 ₱300 减 ₱30，外卖自取都能用；周五午市剁椒鱼头接龙，限量 20 份')}
+   <div class="chat">${day('今天 10:58')}
+     ${st('今天午市推荐这三样，11 点开始送 🍚')}
+     <div class="gmsg" style="max-width:96%"><span style="width:32px;flex:none"></span>${row([miniItem('椰香鸡饭', '₱180', { tag: '第二件半价' }), miniItem('剁椒鱼头', '₱420<small> 起</small>', { img: 'd' }), miniItem('柠檬茶', '₱80', { img: 'c' })], '3 件 · 左右滑动')}</div>
+     ${cu('吃货老王', 'c2', '鱼头今天还有吗？')}
+     ${st('<span class="at">@吃货老王</span> 有的，今天还剩 6 份～', '小林', { q: '吃货老王：鱼头今天还有吗？' })}
+     ${cu('我', 'c1', '冲了，刚下单 🐟', { me: 1 })}
+   </div>${composer('说点什么…')}`,
+   '<b>① 群聊</b>：店员的消息有金色“店员”标签，卡片和一对一聊天一样能点单、领券。顾客只显示社区昵称和头像，没有手机号'],
+  [`${gbar()}${notice('周末满 ₱300 减 ₱30，外卖自取都能用；周五午市剁椒鱼头接龙，限量 20 份')}
+   <div class="chat">${day('今天 11:00')}
+     ${st('群专享：满 ₱250 减 ₱30，只有群里能领，今天领 3 天内用 🎁')}
+     <div class="gmsg"><span style="width:32px;flex:none"></span>${coupon('₱30', '满 ₱250 可用', '群专享 · 一品湘', '领取后 3 天有效 · 剩 42 张')}</div>
+     ${cu('Mia', 'c5', '领到了！')}
+     ${cu('Kenji', 'c4', `<div class="bub media"><div class="pic" style="background:linear-gradient(135deg,#e7b0a0,#b0503b)">🐟 剁椒鱼头</div></div>`)}
+     ${cu('Kenji', 'c4', '昨晚的鱼头，辣得刚好')}
+   </div><div class="composer locked"><span class="input">在本店下过单就能说话 · <b>去点单</b></span></div>`,
+   '<b>② 没下过单的人</b>：能看、能领券、投票、接龙，就是不能说话（推荐默认，防广告号）。图片发出前过 AI 审核'],
+  [`${gbar()}
+   <div class="chat">${day('今天 11:20')}
+     ${cu('我', 'c1', '<span class="at">@一品湘</span> BGC 能送吗？大概多久', { me: 1 })}
+     ${st('<span class="at">@阿May</span> 能送，BGC 大概 35 分钟', '小林', { q: '阿May：@一品湘 BGC 能送吗？大概多久' })}
+     ${cu('我', 'c1', '好的，谢谢！', { me: 1 })}
+     <div class="blockmsg">${ic(I.warn, 16)}<span><b>没发出去：</b>“加我微信 amay88 一起拼单”<br>群里不能发联系方式和链接，有事可以 @店铺。</span></div>
+     <div class="hint">本群慢速 30 秒：顾客每 30 秒发一条，店员不受限</div>
+   </div>${composer('28 秒后可以再发', 'wait')}`,
+   '<b>③ @店铺、慢速、拦导流</b>：顾客只能 @店铺，店员回复会推送给你；手机号、微信号、链接发出前就拦下'],
+])
+
+// 04 顾客：抢券、投票、接龙
+S[4] = () => phones([
+  [`${gbar()}
+   <div class="chat">${day('昨天 18:00')}
+     ${st('明天 11:00 开抢，₱50 大额券只有 30 张，点“提醒我” ⏰')}
+     <div class="gmsg"><span style="width:32px;flex:none"></span>${rush({ v: '₱50', c: '满 ₱300', title: '明天 11:00 开抢 · 30 张', mid: '<span class="cd">还有 <span>16</span>:<span>59</span>:<span>40</span></span><span class="muted">1 分钟前提醒你</span>', btn: '✓ 已设提醒', bt: 'ghost' })}</div>
+     ${day('今天 11:00')}
+     <div class="gmsg"><span style="width:32px;flex:none"></span>${rush({ v: '₱50', c: '满 ₱300', title: '正在抢 · 剩 12 张', mid: '<div class="bar3"><i style="width:60%"></i></div><span class="muted">领取后 3 天有效</span>', btn: '立即抢' })}</div>
+     ${day('今天 11:01')}
+     <div class="gmsg"><span style="width:32px;flex:none"></span>${rush({ v: '₱50', c: '满 ₱300', title: '30 张 · 42 秒抢光', mid: '<span class="muted">下次开抢：周三 11:00</span>', btn: '已抢光', bt: 'gray', off: 1 })}</div>
+   </div>${composer()}`,
+   '<b>① 限时抢券</b>：可以提前一天预告；点“提醒我”的人开抢前 1 分钟收到推送。走现有领券，不会超发'],
+  [`${gbar()}
+   <div class="chat">${day('今天 15:00')}
+     ${st('下周新品选哪个？投票最多的下周一上 🗳')}
+     <div class="gmsg"><span style="width:32px;flex:none"></span>${poll('下周新品选哪个？', [['小炒黄牛肉', 46, 1], ['外婆菜炒蛋', 31], ['擂辣椒皮蛋', 23]], '<span>136 人投了 · 匿名</span><span>12-05 截止</span>')}</div>
+     ${cu('Mia', 'c5', '黄牛肉！！')}
+     ${cu('吃货老王', 'c2', '皮蛋也想吃 😂')}
+     <div class="hint">投完才看到结果；截止前可以改一次。谁投了什么，店员也看不到</div>
+   </div>${composer()}`,
+   '<b>② 投票</b>：2–6 个选项，只显示票数和百分比。投票不算优惠消息'],
+  [`${gbar()}
+   <div class="chat">${day('今天 16:30')}
+     ${st('周五午市剁椒鱼头接龙！限量 20 份，12:00 送到，周四晚 8 点截止 🐟', '店主', { own: 1 })}
+     <div class="gmsg" style="max-width:96%"><span style="width:32px;flex:none"></span><div class="relay"><div class="rh"><b><span class="k">接龙</span>周五午市 · 剁椒鱼头限量</b><span class="muted">12-05（周五）12:00 送达 · 外卖 · 12-04 20:00 截止</span></div>
+       <div class="it"><span class="th b"></span><div class="grow"><b>剁椒鱼头（大份）</b><div class="row between"><span class="pr">₱480</span><span class="tiny muted">满 ₱300 减 ₱30 照常</span></div></div></div>
+       <div class="prog"><div class="row between tiny"><b>已接 14 份</b><span class="muted">还剩 6 份</span></div><div class="bar3"><i style="width:70%"></i></div></div>
+       <ol class="small"><li>K** · 剁椒鱼头 ×2</li><li>吃** · 剁椒鱼头 ×1</li><li>阿** · 剁椒鱼头 ×2 <span class="tag ok" style="font-size:11px">我</span></li><li class="muted">… 还有 8 位</li></ol>
+       <div class="go mine">✓ 你已接龙 · 订单 #H1088 ›</div></div></div>
+   </div>${composer()}`,
+   '<b>③ 预订接龙</b>：点“接龙”进结算页，商品和送达时间已经选好，下的是自己的一张预约单。名单只显示昵称第一个字'],
+])
+
+// 05 顾客：消息列表、群资料、举报
+S[5] = () => phones([
+  [`${bar('消息', '', '')}<div class="ctabs"><span class="on">聊天</span><span>通知</span></div>
+   <div style="flex:1;overflow:hidden">
+   ${[[gava('湘'), '一品湘粉丝福利群', '<span class="gtag">粉丝群</span>', '<span class="red">[有人@我]</span> 小林：@阿May 能送，BGC 大概 35 分钟', '11:21', '<span class="dot">1</span>'],
+      ['<span class="ava" style="background:#a02c20">湘</span>', '一品湘', '', '小林：有的～我们粉丝群周五会发鱼头的接龙', '昨天', ''],
+      [gava('金', 'b2'), '金龙茶餐厅粉丝群', '<span class="gtag">粉丝群</span>', '<span style="color:#8a5a00">[新公告]</span> 12 月起周一休息', '11:05', '<span class="grey">23</span>'],
+      ['<span class="ava" style="background:#6a5443">客</span>', '平台客服', '', '问题已经处理好了，有需要随时找我们', '11-28', ''],
+      [gava('B', 'b3'), 'Burger Bros 粉丝群', '<span class="gtag">粉丝群</span>', '[限时抢券] 周三 11:00 开抢', '11-27', '<span class="grey">99+</span>']].map(([a, n, t, l, tm, d]) => `<div class="conv">${a}<div class="grow"><div class="row between"><b style="font-size:15px">${n}${t}</b><span class="tiny muted">${tm}</span></div><div class="row" style="gap:6px"><span class="last grow">${l}</span>${d}</div></div></div>`).join('')}
+   </div><div class="tabbar"><span>首页</span><span>广场</span><span>订单</span><span class="on">我的</span></div>`,
+   '<b>① 消息列表</b>：群的新消息是<b>灰色数字</b>，不推送、不算进红点；只有 @我、店员回复我、我订阅的抢券开始才变红、推送'],
+  [`${bar('群资料', '', '')}<div class="scroll">
+     <div class="set"><div class="r">${gava('湘', '', false)}<div><b style="font-size:16px">一品湘粉丝福利群</b><small>1,269 人 · 一品湘 · 湘菜小馆</small></div></div>
+       <div class="r" style="display:block"><small>群介绍</small>每天 11:00 发午市群专享券，周五剁椒鱼头接龙，新品先在群里投票 🐟</div>
+       <div class="r"><span>说话方式</span><span class="v">下过单的顾客可以说<br>慢速 30 秒</span></div></div>
+     <div class="set"><div class="r"><span>我的群昵称</span><span class="v">阿May ›<br><span class="tiny">全平台同一个社区昵称</span></span></div>
+       <div class="r"><div><span>群消息提醒</span><small>打开后有新消息也推送，每 30 分钟最多一次</small></div><span class="sw2"></span></div>
+       <div class="r"><span>私聊店铺</span><span class="v">›</span></div>
+       <div class="r"><span>我领的群券</span><span class="v">2 张 ›</span></div></div>
+     <div class="set"><div class="r"><span>举报这个群</span><span class="v">›</span></div></div>
+     <div class="danger">退出粉丝群</div></div>`,
+   '<b>② 群资料和设置</b>：群消息提醒默认关；私聊店铺打开现有的一对一聊天。成员名单顾客看不到'],
+  [`${gbar()}<div class="chat" style="position:relative">${day('今天 12:02')}
+     ${cu('Mia', 'c5', '黄牛肉！！')}
+     <div style="position:relative">${cu('lucky_deal', 'c6', '外面团购便宜一半，私我')}</div>
+     <div class="lpmenu" style="left:52px;top:132px"><span>${ic(I.quote, 18)}引用</span><span class="on">${ic(I.flag, 18)}举报</span><span>${ic(I.eyeoff, 18)}不看 TA</span></div>
+   </div>
+   <div class="dim"></div>
+   <div class="sheet"><h3>举报这条消息</h3><p class="small muted">lucky_deal：外面团购便宜一半，私我</p>
+     <div class="rsn">${[['广告、导流', 1], ['骚扰、辱骂'], ['虚假信息'], ['色情、暴力'], ['泄露别人的个人信息'], ['其他']].map(([t, on]) => `<div><i class="${on ? 'on' : ''}"></i>${t}</div>`).join('')}</div>
+     <div class="acts"><span class="btn">取消</span><span class="btn pri">举报</span></div>
+     <p class="tiny muted" style="margin-top:10px">3 位顾客举报同一条会先自动折叠。处理结果在“我的 → 消息”里告诉你。</p></div>`,
+   '<b>③ 长按一条消息</b>：引用、举报、不看 TA（只是自己这边不显示，对方不知道）。举报进平台的社区审核队列'],
+])
+
+// 06 商家：客户群列表和建群
+S[6] = () => desk(`${side('客户群')}
+  <div class="main"><div class="row between" style="align-items:flex-start"><div><h1 style="font-size:20px;margin:0">客户群</h1><p style="margin:2px 0 12px;color:#6b7280;font-size:13px">顾客自己扫码或点入口进群。每个品牌最多 5 个群、每群 500 人；每个群每天最多发 3 条优惠。</p></div>
+    <div class="row"><span class="seg2"><span class="on">一品湘</span><span>好吃党</span></span><span class="btn2">${ic(I.cal, 16)} 福利日历</span><span class="btn2 pri">${ic(I.plus, 16)} 新建群</span></div></div>
+  <div class="cols"><div class="colL">
+    <table class="gtbl"><tr><th>群</th><th>人数</th><th class="r">今天进 / 退</th><th class="r">7 天退群率</th><th class="r">今天优惠</th><th>状态</th></tr>
+      <tr><td><div class="row" style="gap:9px">${gava('湘', 'sm')}<div><b>一品湘粉丝福利群</b> <span class="tg2 o">默认群</span><div class="tiny muted">慢速 30 秒 · 下过单的能说</div></div></div></td><td class="num">486 / 500<span class="cap"><i style="width:97%"></i></span></td><td class="r">+12 / −2</td><td class="r">1.8%</td><td class="r">1 / 3</td><td><span class="tg2 g">正常</span></td></tr>
+      <tr><td><div class="row" style="gap:9px">${gava('湘', 'sm')}<div><b>一品湘粉丝福利群 2 群</b><div class="tiny muted">满了以后新进的人自动来这里</div></div></div></td><td class="num">212 / 500<span class="cap"><i style="width:42%"></i></span></td><td class="r">+9 / −1</td><td class="r">2.4%</td><td class="r">1 / 3</td><td><span class="tg2 g">正常</span></td></tr>
+      <tr class="hot"><td><div class="row" style="gap:9px">${gava('B', 'sm b3')}<div><b>BGC 写字楼午餐群</b><div class="tiny muted">只有店员说话 · 发午市接龙</div></div></div></td><td class="num">96 / 500<span class="cap"><i style="width:19%"></i></span></td><td class="r">+0 / −4</td><td class="r" style="color:#b42318;font-weight:700">11.5%</td><td class="r">0 / 3</td><td><span class="tg2 r">暂停发优惠到 12-06</span></td></tr>
+    </table>
+    <div class="note2 r">${ic(I.warn, 16)}<span><b>BGC 写字楼午餐群</b> 7 天内退群加举报 11 人，超过群人数 10%，自动暂停发优惠 7 天。店员照常能说话。少发一点、发大家真想要的再试。</span></div>
+    <div class="ox"><h4>品牌群码 <span class="muted">扫了自动进有空位的群（像群活码）</span></h4>
+      <div class="row" style="gap:16px;align-items:flex-start"><div class="qr">${QR(25, 11)}</div>
+        <div class="poster"><div class="ph">一品湘粉丝福利群</div><div class="pb"><div style="width:84px;height:84px">${QR(21, 5)}</div><b>扫码进群领 ₱20</b><span class="muted">每天午市群专享券</span></div></div>
+        <div style="display:grid;gap:8px;font-size:13px"><span class="muted">链接 order.example.com/g/YPX8K2</span><span class="btn2 sm">${ic(I.dl, 14)} 下载 A5 桌贴</span><span class="btn2 sm">${ic(I.dl, 14)} 下载外卖袋贴纸</span><span class="btn2 sm">重置群码（旧码马上失效）</span></div></div></div>
+  </div>
+  <div class="colR" style="width:430px"><div class="ox"><h4>新建群</h4>
+    <div class="wiz"><span class="done"><i>✓</i>名字和介绍</span><em></em><span class="on"><i>2</i>规矩</span><em></em><span><i>3</i>欢迎和进群礼</span></div>
+    <div style="display:grid;gap:8px"><b style="font-size:13px">谁能说话</b>
+      <div class="opt"><i></i><div><b>所有人</b><small>进群的人都能说话，适合熟客多的小店</small></div></div>
+      <div class="opt on"><i></i><div><b>下过单的顾客（推荐）</b><small>在本品牌有 1 张完成订单才能说；没下过单的能看、能领券、能接龙</small></div></div>
+      <div class="opt"><i></i><div><b>只有店员</b><small>像公告频道，只发福利，不用管聊天</small></div></div>
+      <b style="font-size:13px;margin-top:4px">慢速 <span class="muted" style="font-weight:400">顾客两条消息至少隔多久，店员不受限</span></b>
+      <div class="pills"><span>关</span><span>10 秒</span><span class="on">30 秒</span><span>1 分钟</span><span>5 分钟</span></div>
+      <div class="note2">新进来的人能看到公告和最近 3 天的消息（平台统一）。顾客看不到成员名单和别人的手机号。</div>
+      <div class="row" style="justify-content:flex-end;margin-top:4px"><span class="btn2">上一步</span><span class="btn2 pri">下一步</span></div></div></div>
+    <div class="ox"><h4>进群礼 <span class="muted">一品湘所有群共用</span></h4><div class="kv"><span class="k">券</span><span>₱20 无门槛 · 7 天有效</span><span class="k">已送 / 已用</span><span>1,032 / 418 张</span><span class="k">预算</span><span>还剩 468 张</span></div></div>
+  </div></div></div>`,
+  '<b>商家后台 · 客户群</b>：左侧“消息”下新加“客户群”。每个群的人数、进退、退群率、今天还能发几条优惠一眼看到；品牌群码和海报一键下载；建群三步（右边是第二步“规矩”）')
+
+// 07 商家：群聊工作台
+S[7] = () => desk(`${side('客户群')}
+  <div class="clist" style="width:300px"><h1>客户群</h1><p>店里所有人共用；顾客 @一品湘 会出现在“@我”。</p><div class="search">搜索群里的消息、顾客昵称</div>
+    <div class="filters"><span class="chip on">全部</span><span class="chip">@我 2</span><span class="chip">有举报 1</span></div>
+    ${gl('一品湘粉丝福利群', '486 人', '阿May：@一品湘 BGC 能送吗？大概多久', '11:20', '<span class="tg2 o">@我 1</span><span class="tg2">未读 18</span>', 1)}
+    ${gl('一品湘粉丝福利群 2 群', '212 人', 'Mia：黄牛肉！！', '12:02', '<span class="tg2 r">举报 1</span>')}
+    ${gl('BGC 写字楼午餐群', '96 人', '小林：周五午市接龙开始啦', '昨天', '<span class="tg2 y">只有店员说</span>', 0, 'B', 'b3')}
+  </div>
+  <div class="cpane"><div class="chead">${gava('湘')}<div class="grow"><b style="font-size:16px">一品湘粉丝福利群</b> <span class="tg2 o">默认群</span><div class="tiny muted">486 人 · 下过单的能说 · 慢速 30 秒</div></div><span class="btn2 sm">${ic(I.mega, 14)} 公告</span><span class="btn2 sm">${ic(I.mute, 14)} 全员禁言</span></div>
+    <div class="chat" style="padding:14px 20px">${day('今天 10:58')}
+      ${dmsg(true, '小林 · 10:58', `<div class="cmp" style="width:260px"><div class="ph"><span class="k">满减</span>满 ₱300 减 ₱30</div><span class="muted">外卖和自取 · 周六日全天</span><div class="go">去点单</div></div>`)}
+      <div class="tiny muted" style="align-self:flex-end;margin-top:-4px">优惠 · 162 人点开 · 带来 9 单</div>
+      ${dmsg(false, '吃货老王 · 11:02 · 会员 100422 · 本店 6 单', '鱼头今天还有吗？', { av: cav('王', 'c2') })}
+      ${dmsg(true, '小林 · 11:03', '<span class="at">@吃货老王</span> 有的，今天还剩 6 份～', { q: '吃货老王：鱼头今天还有吗？' })}
+      ${dmsg(false, 'lucky_deal · 11:15 · 会员 100980 · 本店 1 单', '外面团购便宜一半，私我', { av: cav('L', 'c6'), hov: '<div class="hov"><span>引用</span><span>@TA</span><span>私聊</span><span class="on">删除</span><span>禁言 ▾</span><span>移出</span><span class="r">拉黑</span><span>举报给平台</span></div>' })}
+      ${dmsg(false, '阿May · 11:20 · 会员 100318 · 本店 12 单', '<span class="at">@一品湘</span> BGC 能送吗？大概多久', { av: cav('阿', 'c1'), hl: 1 })}
+    </div>
+    <div class="dcomp2"><div class="tools"><span class="tb">${ic(I.img, 15)}图片</span><span class="tb">${ic(I.smile, 15)}表情</span><span class="tb">${ic(I.card, 15)}卡片</span><span class="tb o">${ic(I.gift, 15)}福利 ▾</span><span class="tb">${ic(I.clock, 15)}定时</span><span class="quota">今天还能发 <b>2</b> 条优惠</span></div>
+      <div class="in2"><div><span class="at" style="color:#b93a08">@阿May</span> 回复：能送，BGC 大概 35 分钟</div><span class="sendb">发送</span></div></div></div>
+  <div class="info" style="width:300px"><div class="rtabs"><span>群资料</span><span class="on">成员</span><span>福利</span><span>数据</span></div>
+    <div class="search" style="margin:0 0 4px">搜索昵称、会员号</div>
+    <div class="row between tiny muted"><span>486 人 · 今天进 12 · 退 2</span><span>已拉黑 3 ›</span></div>
+    ${[['阿', 'c1', '阿May', '会员 100318 · 12 单', 1], ['王', 'c2', '吃货老王', '会员 100422 · 6 单'], ['L', 'c6', 'lucky_deal', '会员 100980 · 1 单 · 被举报 2'], ['K', 'c4', 'Kenji', '会员 100215 · 9 单']].map(([a, c, n, d, on]) => `<div class="mem ${on ? 'on' : ''}">${cav(a, c)}<div class="grow"><b>${n}</b><div class="tiny muted">${d}</div></div></div>`).join('')}
+    <div class="prof"><div class="row">${cav('阿', 'c1')}<div><b>阿May</b><div class="tiny muted">社区昵称 · 看不到手机号</div></div></div>
+      <div class="kv" style="grid-template-columns:86px 1fr"><span class="k">会员号</span><span>100318</span><span class="k">本品牌订单</span><span>12 单 · 最近 11-28</span><span class="k">进群</span><span>11-02 · 店铺页</span><span class="k">记录</span><span>没有被禁言过</span></div>
+      <div class="acts2"><div>私聊</div><div>@TA</div><div>禁言 ▾</div><div>移出</div><div class="r">拉黑</div><div>会员资料</div></div>
+      <div class="tiny muted">阿May 48 小时内 @过店铺，可以私聊。</div></div>
+  </div>`,
+  '<b>商家后台 · 群聊工作台</b>：左边群列表（@我、有举报），中间群聊，鼠标移到顾客消息上出操作（删除、禁言、移出、拉黑），右边成员和会员资料。输入框上方写着今天还能发几条优惠')
+
+// 08 商家：发福利
+S[8] = () => desk(`${side('客户群')}
+  <div class="main"><h1>发福利</h1><p>群里的券就是现有的店铺券，只是只能在群里领；结算、叠加、门槛都和店铺券一样。</p>
+  <div class="tabs"><span>进群礼</span><span>群专享券</span><span class="on">限时抢券</span><span>投票</span><span>预订接龙</span></div>
+  <div class="cols"><div class="colL"><div class="ox"><div class="frm">
+      <span class="k">券种</span><div class="pills"><span>无门槛</span><span class="on">满减</span><span>满减配送费</span></div>
+      <span class="k">面额 / 门槛</span><div class="row"><span class="f w">减 ₱50</span><span class="f" style="width:190px">满 ₱300（按商品原价）</span></div>
+      <span class="k">总张数</span><div class="row"><span class="f w">30 张</span><span class="muted small">抢券必须填；每人限 1 张</span></div>
+      <span class="k">领取后有效</span><span class="f w">3 天</span>
+      <span class="k">开抢时间</span><div class="row"><span class="f w">12-03（周三）11:00</span><span class="muted small">店铺时区 Asia/Manila</span></div>
+      <span class="k">预告</span><div class="row"><span class="ck"><i></i>提前发预告卡</span><span class="f w">前一天 18:00</span><span class="muted small">最早提前 24 小时；预告也算 1 条优惠</span></div>
+      <span class="k">发到</span><div class="row" style="flex-wrap:wrap;gap:12px"><span class="ck"><i></i>一品湘粉丝福利群</span><span class="ck"><i></i>2 群</span><span class="ck"><i class="off"></i>BGC 写字楼午餐群 <span class="tg2 r">暂停发优惠</span></span></div>
+      <span class="k">促销许可</span><div class="row"><span class="f" style="width:240px;color:#a3a9b2">DTI 许可编号（选填，会显示在券卡上）</span></div>
+    </div>
+    <div class="note2 y" style="margin-top:12px">${ic(I.warn, 16)}<span>各国对促销的规定不同（例如菲律宾的折扣、赠品要先向 DTI 申请促销许可），请按当地规定办理。平台不提供抽奖、现金红包。</span></div>
+    <div class="note2 g" style="margin-top:8px">${ic(I.check, 16)}<span>检查过了：周二 18:00 预告、周三 11:00 开抢，两个群这两天都还没满 3 条，也不在晚上 9 点到早上 9 点。</span></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="btn2">存成草稿</span><span class="btn2 pri">定好了，按时发</span></div></div>
+    <div class="ox"><h4>进行中的福利</h4><table class="tbl"><tr><th>福利</th><th>群</th><th class="r">领取 / 参与</th><th class="r">已用 / 下单</th><th>状态</th></tr>
+      <tr><td>进群礼 ₱20 无门槛</td><td>所有群</td><td class="r">1,032</td><td class="r">418 张</td><td><span class="tg2 g">进行中</span></td></tr>
+      <tr><td>群专享 满 ₱250 减 ₱30</td><td>福利群、2 群</td><td class="r">158 / 200</td><td class="r">71 张</td><td><span class="tg2 g">进行中</span></td></tr>
+      <tr><td>投票：下周新品选哪个</td><td>福利群</td><td class="r">136 人</td><td class="r">—</td><td><span class="tg2 b">12-05 截止</span></td></tr>
+      <tr><td>接龙：周五午市剁椒鱼头</td><td>福利群、BGC 群</td><td class="r">14 / 20 份</td><td class="r">11 单</td><td><span class="tg2 y">12-04 20:00 截止</span></td></tr></table></div></div>
+  <div class="colR" style="width:340px"><div class="ox"><h4>顾客看到的样子</h4><div class="mini-phone" style="margin:0 auto">${bar('一品湘粉丝福利群', '486 人', '')}
+      <div class="chat">${day('周二 18:00')}${st('明天 11:00 开抢，₱50 大额券只有 30 张 ⏰')}
+      <div class="gmsg">${rush({ v: '₱50', c: '满 ₱300', title: '周三 11:00 开抢 · 30 张', mid: '<span class="cd">还有 <span>16</span>:<span>59</span></span><span class="muted">DTI 许可 2026-1234</span>', btn: '提醒我', bt: 'ghost' })}</div></div></div></div>
+    <div class="ox"><h4>预订接龙 <span class="muted">另一个标签</span></h4><div class="kv" style="grid-template-columns:90px 1fr"><span class="k">商品</span><span>剁椒鱼头（大份）₱480，1–6 件</span><span class="k">送达时间</span><span>12-05 12:00（预约单）</span><span class="k">截止</span><span>12-04 20:00</span><span class="k">份数上限</span><span>20 份（选填）</span><span class="k">配送费</span><span>每人照常算，不集中送</span></div></div>
+  </div></div></div>`,
+  '<b>商家后台 · 发福利</b>：五个标签。限时抢券就是“有开抢时间的群专享券”；保存前检查每天 3 条和夜间；右边是顾客看到的样子。投票、接龙在同一页的另外两个标签', 930)
+
+// 09 商家：福利日历和数据
+S[9] = () => desk(`${side('客户群')}
+  <div class="main"><div class="row between"><div><h1 style="margin:0;font-size:20px">福利日历和数据</h1><p style="margin:2px 0 10px;color:#6b7280;font-size:13px">定时发送可以每周重复。优惠消息每个群每天最多 3 条，晚上 9 点到早上 9 点不能发。</p></div><span class="row"><span class="btn2 sm">套用模板：餐馆午市晚市 ▾</span><span class="btn2 sm pri">${ic(I.plus, 14)} 定时发送</span></span></div>
+  <div class="cols"><div class="colL">
+    <div class="cal">${['', '周一 12-01', '周二', '周三', '周四', '周五', '周六', '周日'].map((d, i) => `<div class="hd ${i === 1 ? 'today' : ''}">${d}</div>`).join('')}
+      <div class="tm">9:30</div>${['', '', '', '', '', '<div class="ev t">周末营业时间</div>', ''].map(x => `<div>${x}</div>`).join('')}
+      <div class="tm">11:00</div>${['<div class="ev c">午市券 满250减30</div>', '<div class="ev c">午市券 满250减30</div>', '<div class="ev r">抢券 ₱50 · 30 张</div>', '<div class="ev x">没发：券已领完</div>', '<div class="ev c">午市券 满250减30</div>', '<div class="ev c">家庭套餐</div>', '<div class="ev c">家庭套餐</div>'].map(x => `<div>${x}</div>`).join('')}
+      <div class="tm">15:00</div>${['<div class="ev p">投票：下周新品</div>', '', '', '<div class="ev r">接龙：周五鱼头</div>', '', '', ''].map(x => `<div>${x}</div>`).join('')}
+      <div class="tm">17:00</div>${['<div class="ev c">晚市新品卡</div>', '', '<div class="ev c">晚市新品卡</div>', '', '<div class="ev c">晚市新品卡</div>', '', ''].map(x => `<div>${x}</div>`).join('')}
+      <div class="tm">21:00–9:00</div>${Array(7).fill('<div class="night">不发优惠</div>').join('')}
+    </div>
+    <div class="row tiny muted" style="gap:14px"><span><span class="ev c" style="display:inline-block;margin:0">优惠</span> 算每天 3 条</span><span><span class="ev p" style="display:inline-block;margin:0">投票</span> 不算</span><span><span class="ev t" style="display:inline-block;margin:0">普通消息</span> 不算</span><span><span class="ev x" style="display:inline-block;margin:0">没发</span> 发之前再检查一次：券领完了、商品停售了、那天不营业就跳过</span></div>
+  </div>
+  <div class="colR" style="width:470px"><div class="ox"><h4>数据 <span class="muted">一品湘 · 3 个群 · 最近 30 天</span></h4>
+    <div class="stat4" style="grid-template-columns:repeat(3,1fr)"><div><b>794</b><span>群人数（+156 / −21）</span></div><div><b>2.6%</b><span>退群率</span></div><div><b>183</b><span>说过话的顾客</span></div><div><b>642</b><span>群成员下的单</span></div><div><b>118</b><span>点群里卡片后 24 小时内的单</span></div><div><b>489</b><span>群券用了（共 1,190 张）</span></div></div>
+    <h4 style="margin-top:14px">每天进群和退群</h4>
+    <div class="chart">${[[18, 3], [22, 2], [15, 4], [30, 1], [26, 2], [12, 6], [40, 2], [24, 3], [19, 1], [33, 2], [28, 4], [21, 2], [16, 1], [35, 3]].map(([a, b]) => `<div><i class="out" style="height:${b * 2}px"></i><i class="in" style="height:${a * 2}px"></i></div>`).join('')}</div>
+    <div class="chart-x" style="justify-content:space-between"><span style="flex:none">11-18</span><span style="flex:none">11-24</span><span style="flex:none">12-01</span></div>
+    <h4 style="margin-top:14px">30 天复购率</h4>
+    <div class="cmp2"><div class="cmpbar"><span>群成员</span><div class="tr2"><i style="width:38%"></i></div><b>38%</b></div><div class="cmpbar"><span>没进群的</span><div class="tr2"><i class="g" style="width:12%"></i></div><b>12%</b></div></div>
+    <div class="note2" style="margin-top:10px">只比较这段时间下过单的顾客。进群的本来就是更喜欢你的顾客，这个数说明群里的人值得经营，不等于“群让复购变成 3 倍”。</div>
+    <div class="tiny muted" style="margin-top:6px">订单金额只是把订单上的金额加起来，不进对账和账单。</div></div></div>
+  </div></div>`,
+  '<b>商家后台 · 福利日历和数据</b>：像瑞幸那样固定时间发福利，但每个群每天最多 3 条优惠；发之前再检查一次，没发的标红写原因。右边看群值不值得经营', 690)
+
+// 10 商家手机版
+S[10] = () => phones([
+  [`${bar('客户群', '一品湘 · 3 个群', `<span class="ic">${ic(I.plus, 18)}</span>`)}
+   <div class="filters" style="background:#fff;padding:10px 12px"><span class="chip on">全部</span><span class="chip">@我 2</span><span class="chip">有举报 1</span></div>
+   <div style="flex:1;background:#fff">${gl('一品湘粉丝福利群', '486 人', '阿May：@一品湘 BGC 能送吗？', '11:20', '<span class="tg2 o">@我 1</span><span class="tg2">未读 18</span>')}${gl('一品湘粉丝福利群 2 群', '212 人', 'Mia：黄牛肉！！', '12:02', '<span class="tg2 r">举报 1</span>')}${gl('BGC 写字楼午餐群', '96 人', '小林：周五午市接龙开始啦', '昨天', '<span class="tg2 y">只有店员说</span><span class="tg2 r">暂停发优惠</span>', 0, 'B', 'b3')}</div>`,
+   '<b>① 群列表</b>：和电脑一样的筛选；右上角“＋”建群', 'mph'],
+  [`${bar('一品湘粉丝福利群', '486 人 · 今天还能发 2 条优惠', moreIc)}
+   <div class="chat">${day('今天 11:20')}
+     ${cu('吃货老王', 'c2', '鱼头今天还有吗？')}
+     ${dmsg(true, '小林', '<span class="at">@吃货老王</span> 有的，今天还剩 6 份～')}
+     ${cu('阿May', 'c1', '<span class="at">@一品湘</span> BGC 能送吗？大概多久')}
+   </div>
+   <div class="panel" style="grid-template-columns:repeat(4,1fr)"><div><i>${ic(I.img, 22)}</i>图片</div><div><i>${ic(I.card, 22)}</i>卡片</div><div><i style="border-color:#f4b183;color:#b93a08">${ic(I.gift, 22)}</i><b style="color:#b93a08">福利</b></div><div><i>${ic(I.clock, 22)}</i>定时</div><div><i>${ic(I.mega, 22)}</i>公告</div><div><i>${ic(I.poll, 22)}</i>投票</div><div><i>${ic(I.list, 22)}</i>接龙</div><div><i>${ic(I.mute, 22)}</i>全员禁言</div></div>`,
+   '<b>② 群聊</b>：点“＋”出图片、卡片、福利、定时、公告、投票、接龙、全员禁言', 'mph'],
+  [`${bar('一品湘粉丝福利群', '486 人', moreIc)}<div class="chat">${cu('lucky_deal', 'c6', '外面团购便宜一半，私我')}</div>
+   <div class="dim"></div>
+   <div class="sheet" style="background:#fff"><div class="row">${cav('L', 'c6')}<div><b>lucky_deal</b><div class="tiny muted">会员 100980 · 本品牌 1 单 · 11-29 从二维码进群 · 被举报 2 次</div></div></div>
+     <div style="display:grid;gap:8px;margin-top:14px;font-size:14px">
+       <div class="row" style="gap:12px">${ic(I.trash, 18)}删除这条消息</div>
+       <div class="row" style="gap:12px">${ic(I.mute, 18)}禁言<span class="grow"></span><span class="pills"><span>10 分钟</span><span class="on">1 天</span><span>永久</span></span></div>
+       <div class="row" style="gap:12px">${ic(I.out, 18)}移出本群 <span class="tiny muted">能再进，不再送进群礼</span></div>
+       <div class="row" style="gap:12px;color:#b42318">${ic(I.ban, 18)}拉黑 <span class="tiny muted">一品湘所有群都进不来；不影响点单</span></div>
+       <div class="row" style="gap:12px">${ic(I.flag, 18)}举报给平台</div>
+       <div class="row" style="gap:12px;color:#9aa1ab">${ic(I.chat, 18)}私聊 <span class="tiny">TA 48 小时内没 @过店铺，不能私聊</span></div></div>
+     <div class="acts"><span class="btn gray">取消</span></div></div>`,
+   '<b>③ 管一位顾客</b>：长按消息或点头像。拉黑要“管理客户群”权限，其他接单员也能做', 'mph'],
+])
+
+// 11 平台后台
+S[11] = () => desk(`<aside class="side adm"><div class="shop">河马点餐系统<small>平台后台 · brian</small></div>
+   <div class="grp2">监控</div><div class="sub">总览</div><div class="sub">API 请求</div>
+   <div class="grp2">商户运营</div><div class="sub">商户</div><div class="sub">顾客服务</div><div class="sub">商城</div>
+   <div class="grp2">社区</div>${[['社区总览'], ['内容审核', 12], ['用户处罚'], ['申诉', 2], ['客户群', 3, 1], ['防刷屏设置'], ['词库'], ['广场城市']].map(([t, n, on]) => `<div class="sub ${on ? 'on' : ''}">${t}${on ? ' <span class="new">新</span>' : ''}${n ? `<span class="dot" style="margin-left:auto">${n}</span>` : ''}</div>`).join('')}
+   <div class="grp2">系统</div><div class="sub">密钥设置</div><div class="sub">操作记录</div></aside>
+  <div class="main"><h1>客户群</h1><p>全平台的商家粉丝群。平台不审每一条，处理举报、退群率高的群和导流；处罚和广场共用。</p>
+  <div class="tabs"><span class="on">全部群 1,206</span><span>举报 3</span><span>进群礼异常 1</span><span>默认值</span><span>国家开关</span></div>
+  <div class="cols"><div class="colL"><div class="row" style="gap:8px;font-size:13px"><span class="seg2"><span class="on">按风险</span><span>按人数</span><span>按最近</span></span><span class="f field" style="padding:4px 10px">国家：全部 ▾</span><span class="field" style="padding:4px 10px">城市：全部 ▾</span><span class="field" style="padding:4px 10px;color:#a3a9b2;min-width:200px">搜索店铺、群名</span></div>
+    <table class="gtbl"><tr><th>群</th><th>国家 · 城市</th><th class="r">人数</th><th class="r">7 天新进</th><th class="r">7 天退群率</th><th class="r">举报</th><th>状态</th><th></th></tr>
+      <tr class="hot"><td><b>BGC 写字楼午餐群</b><div class="tiny muted">一品湘 · Makati</div></td><td>菲律宾 · 大马尼拉</td><td class="r">96</td><td class="r">4</td><td class="r" style="color:#b42318;font-weight:700">11.5%</td><td class="r">2</td><td><span class="tg2 r">自动暂停优惠</span></td><td class="lk">查看</td></tr>
+      <tr class="hot"><td><b>Lucky 福利 3 群</b><div class="tiny muted">好运茶饮 · Pasig</div></td><td>菲律宾 · 大马尼拉</td><td class="r">488</td><td class="r">412</td><td class="r">3.1%</td><td class="r" style="color:#b42318;font-weight:700">7</td><td><span class="tg2 y">进群礼异常</span></td><td class="lk">查看</td></tr>
+      <tr><td><b>一品湘粉丝福利群</b><div class="tiny muted">一品湘 · Makati</div></td><td>菲律宾 · 大马尼拉</td><td class="r">486</td><td class="r">71</td><td class="r">1.8%</td><td class="r">0</td><td><span class="tg2 g">正常</span></td><td class="lk">查看</td></tr>
+      <tr><td><b>金龙茶餐厅粉丝群</b><div class="tiny muted">金龙茶餐厅 · KL Sentral</div></td><td>马来西亚 · 吉隆坡</td><td class="r">302</td><td class="r">40</td><td class="r">0.9%</td><td class="r">0</td><td><span class="tg2 g">正常</span></td><td class="lk">查看</td></tr>
+      <tr><td><b>Phở Sài Gòn Fans</b><div class="tiny muted">西贡粉 · Quận 1</div></td><td>越南 · 胡志明市</td><td class="r">155</td><td class="r">22</td><td class="r">1.2%</td><td class="r">0</td><td><span class="tg2 b">只让 +84 说话</span></td><td class="lk">查看</td></tr>
+      <tr><td><b>Burger Bros 粉丝群</b><div class="tiny muted">Burger Bros · Sydney CBD</div></td><td>澳大利亚 · 悉尼</td><td class="r">88</td><td class="r">9</td><td class="r">0.0%</td><td class="r">0</td><td><span class="tg2 y">只有店员说（国家）</span></td><td class="lk">查看</td></tr></table>
+    <div class="ox"><h4>Lucky 福利 3 群 · 进群礼异常</h4><div class="note2 y">${ic(I.warn, 16)}<span>11-29 02:10–02:40，同一网段 63 个注册不到 1 天的新号进群领进群礼，其中 58 个没有下过单。</span></div>
+      <div class="row" style="margin-top:8px;gap:8px"><span class="btn2 sm">看这些账号</span><span class="btn2 sm">暂停这家店的进群礼</span><span class="btn2 sm">没问题</span></div></div></div>
+  <div class="colR" style="width:380px"><div class="ox"><h4>国家开关 <span class="muted">和“广场城市”同一张国家表</span></h4>
+    <table class="tbl"><tr><th>国家</th><th>客户群</th><th>说明</th></tr>
+      <tr><td>菲律宾</td><td><span class="tg2 g">开放</span></td><td class="tiny muted">按商家设的说话方式</td></tr>
+      <tr><td>马来西亚</td><td><span class="tg2 g">开放</span></td><td></td></tr>
+      <tr><td>越南</td><td><span class="tg2 b">开放 · 只让 +84</span></td><td class="tiny muted">第 147 号政令</td></tr>
+      <tr><td>澳大利亚</td><td><span class="tg2 y">只有店员说</span></td><td class="tiny muted">等律师确认</td></tr>
+      <tr><td>新加坡</td><td><span class="tg2">关闭</span></td><td class="tiny muted">还没有店</td></tr></table></div>
+    <div class="ox"><h4>默认值 <span class="muted">可以按店改</span></h4><div class="kv" style="grid-template-columns:170px 1fr"><span class="k">每品牌群数 / 每群人数</span><span>5 / 500</span><span class="k">每群每天优惠</span><span>3 条 · 21:00–9:00 不发</span><span class="k">慢速默认</span><span>30 秒</span><span class="k">顾客每群每天</span><span>50 条（新顾客 10）</span><span class="k">新人能看</span><span>公告 + 最近 3 天</span><span class="k">自动刹车</span><span>7 天退群 + 举报 &gt; 10%（≥ 10 人）</span><span class="k">每天新进群</span><span>每人 10 个</span></div></div>
+    <div class="ox"><h4>对一个群能做的</h4><div class="row" style="flex-wrap:wrap;gap:6px"><span class="btn2 sm">看消息（只读）</span><span class="btn2 sm">暂停发优惠 7 / 30 天</span><span class="btn2 sm">设为只有店员说</span><span class="btn2 sm" style="color:#b42318">解散（写原因）</span></div></div>
+  </div></div></div>`,
+  '<b>平台后台 · 社区管理 → 客户群</b>：按风险排（退群率、举报、进群礼异常），能暂停、设为只有店员说、解散；按国家开关；所有默认值可以按店改')
+
+// 12 流程
+S[12] = () => {
+  const B = (x, y, w, h, cls, html) => `<div class="fb ${cls}" style="left:${x}px;top:${y}px;width:${w}px;min-height:${h}px">${html}</div>`
+  const L = (x, y, t) => `<span class="flbl" style="left:${x}px;top:${y}px">${t}</span>`
+  const steps = [[110, 1, '能不能说', '在群里、没被禁言或拉黑、说话方式、慢速、国家开关、16 岁确认、越南 +84', '不能 → 输入框直接写原因'],
+    [205, 2, '次数', '每群每天 50 条、图片每小时 10 张、同样的话 24 小时 3 次', '超了 → “今天说得够多了”'],
+    [300, 3, '导流识别（毫秒）', '手机号、微信号、Line、Telegram、链接、“加我”', '命中 → 拦下，提示可以 @店铺'],
+    [395, 4, '词库', '平台禁止词、可疑词（和广场同一份）', '禁止词拦下；可疑词照发进抽检'],
+    [490, 5, '图片：AI 审核（几秒）', '上传时就审，过了才能发；顺带认二维码', '违规拦下；可疑先进队列']]
+  return `<div class="desk"><div class="flow">
+    <div style="position:absolute;left:40px;top:28px;font-size:18px;font-weight:800">一条顾客群消息发出前</div>
+    <svg width="1400" height="800" style="position:absolute;left:0;top:0"><g stroke="#c9ced6" stroke-width="2" fill="none">
+      ${steps.map(([y], i) => (i < 4 ? `<path d="M180 ${y + 64}v31"/>` : '') + `<path d="M310 ${y + 30}h30"/>`).join('')}
+      <path d="M180 554v46"/><path d="M310 632h30"/><path d="M600 632h30"/><path d="M775 664v18"/></g></svg>
+    ${B(50, 60, 240, 40, 'k', '<b>顾客点发送</b>')}
+    ${steps.map(([y, n, t, d, r]) => B(50, y, 260, 64, '', `<b><span class="n">${n}</span>${t}</b>${d}`) + B(340, y + 6, 250, 52, 'bad', r)).join('')}
+    ${B(50, 600, 260, 64, 'ok', '<b>发出</b>群里所有人看得到；只推送给被 @ 的人')}
+    ${B(340, 600, 260, 64, '', '<b>店员管</b>删除、禁言、移出、拉黑（商家是第一道）')}
+    ${B(630, 600, 290, 64, 'o', '<b>举报</b>3 位顾客举报同一条 → 自动折叠，进平台“社区管理”队列（第二道）')}
+    ${B(630, 682, 290, 70, 'g', '<b>平台处理</b>删除、社区禁言（广场和群共用）、暂停群优惠、解散；通知并可申诉一次')}
+    ${B(340, 682, 260, 70, '', '<b>店员的消息</b>只查 1（国家、平台暂停）、2（每天 3 条优惠、夜间）、3、4，不过 AI')}
+    <div style="position:absolute;left:960px;top:28px;width:400px;height:740px;border-left:2px dashed #e2d3bd;padding-left:26px">
+      <b style="font-size:18px">进群 → 下单 → 复购</b>
+      ${[['入口', '店铺页、下单成功页、订单详情、桌贴二维码、动态、邀请卡', 'k'], ['进群', '顾客自己点“加入”，进群礼当场到账（每人每品牌一次）', 'g'], ['群里的福利', '群专享券、限时抢券、投票、预订接龙；每群每天最多 3 条优惠', 'o'], ['下单', '结算页照常：现有计价引擎、券叠加规则；接龙就是预约单', 'ok'], ['复购', '定时发送和福利日历，每周固定时间提醒', ''], ['商家看数据', '群成员订单、群带来的订单、复购率对比 → 愿意继续经营', 'k']].map(([t, d, c], i) => `<div class="fb ${c}" style="position:relative;left:0;top:0;margin-top:${i ? 30 : 16}px;width:340px"><b>${i + 1}. ${t}</b>${d}</div>${i < 5 ? '<div style="position:relative;height:0"><div style="position:absolute;left:160px;top:3px;color:#b59f86;font-size:18px">↓</div></div>' : ''}`).join('')}
+      <div class="small muted" style="margin-top:16px">钱的算法一分不变：群券是现有三种商家券换了个领的地方，按 PRICING_CHECK 加样例 GR-S1、GR-S2 验算。</div>
+    </div></div><div class="caption" style="max-width:none;margin-top:14px"><b>流程</b>：左边是一条顾客消息发出前的五道检查和发出后的两道管理；右边是群带来订单的闭环</div></div>`
+}
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
