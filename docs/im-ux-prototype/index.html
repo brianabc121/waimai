@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>顾客端聊天体验优化 · 原型</title>
+<link rel="stylesheet" href="im.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 原型：index.html?s=1…13（docs/IM_UX_DESIGN.md）。店名、人名、商品、价格都是示意数据。
+const s = new URLSearchParams(location.search).get('s') || '1'
+const ic = (d, w = 20, sw = 1.9, fill = false) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  more: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  pin: '<path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z"/>',
+  mute: '<path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8"/><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18"/>',
+  arch: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14s1.3 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01"/>',
+  clip: '<path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.5 3.5 0 0 1 5 5L10 17a2 2 0 0 1-3-3l7.5-7.5"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  send: '<path d="M3.5 11.5L20 4l-5.5 16.5-3-6.5z"/>',
+  one: '<path d="M5 12.5l5 5L20 7"/>',
+  two: '<path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  reply: '<path d="M10 7L4 12l6 5M4 12h10a6 6 0 0 1 6 6v1"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  tr: '<path d="M4 5h8M8 3v2M5.5 5c.8 3 3 5.5 6 7M10.5 5c-.8 3-3 5.5-6 7"/><path d="M13 21l4-10 4 10M14.5 17.5h5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  sel: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.5l3 3 5-6"/>',
+  share: '<path d="M12 3v12M8 7l4-4 4 4M5 12v8h14v-8"/>',
+  save: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  locate: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  play: '<path d="M7 5v14l12-7z"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  bike: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18"/>',
+  home: '<path d="M4 11L12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  compass: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  chat: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 3v3M15 3v3M9 11h6M9 15h4"/>',
+  user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+  img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-8 8"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7L11.5 6.8M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
+  wifi: '<path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5-2.7M19 13a10 10 0 0 0-2.4-1.6M2 9.5a15 15 0 0 1 4.5-2.8M22 9.5A15 15 0 0 0 11 5.1M12 20h.01"/>',
+  store: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9.5 20v-5h5v5"/>',
+  mega: '<path d="M3 10v4h3l7 4V6L6 10z"/><path d="M16 9a4 4 0 0 1 0 6"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  callnet: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/><path d="M15 3a6 6 0 0 1 6 6M15 6.5a2.5 2.5 0 0 1 2.5 2.5"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M12 8v5M12 16h.01"/>',
+  edit: '<path d="M4 20h4l11-11-4-4L4 16z"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  add: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
+}
+const fill = new Set(['more', 'play', 'send'])
+const g = (n, w = 20, sw = 1.9) => ic(I[n], w, sw, fill.has(n))
+
+// ---- 公用小块 ----
+const board = (title, lead, body) => `<div class="board"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}${body}</div>`
+const phones = (list) => `<div class="phones">${list.map(([body, cap, cls]) => `<div><div class="phone ${cls || ''}">${body}</div><div class="caption">${cap}</div></div>`).join('')}</div>`
+const sb = () => `<div class="sb"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const bar = (o) => `${sb()}<div class="bar">${o.back === false ? '' : `<span class="back">‹</span>`}${o.ava || ''}<div class="ttl">${o.title}${o.sub ? `<small class="${o.subCls || ''}">${o.sub}</small>` : ''}</div>${(o.right || []).map(r => `<span class="ic">${g(r, 18)}</span>`).join('')}</div>`
+const tabbar = (on = 'msg', n = 5) => `<div class="tabbar">${[['home', '首页', 'home'], ['compass', '广场', 'plaza'], ['chat', '消息', 'msg'], ['orders', '订单', 'orders'], ['user', '我的', 'me']]
+  .map(([i, t, k]) => `<span class="${on === k ? 'on' : ''}">${g(i, 21, 1.8)}${t}${k === 'msg' && n ? `<i class="badge">${n}</i>` : ''}</span>`).join('')}</div>`
+const tk = (st) => st === 'read' ? `<span class="tick">${g('two', 15, 2.2)}</span>` : st === 'sent' ? `<span class="tick grey">${g('one', 14, 2.2)}</span>`
+  : st === 'wait' ? `<span class="tick grey">${g('clock', 13, 2)}</span>` : st === 'fail' ? `<span class="tick" style="color:#e03131">${g('alert', 14, 2.2)}</span>` : ''
+const ava = (t, cls = '', extra = '') => `<span class="ava ${cls}">${t}${extra}</span>`
+const avaIc = (n, cls) => `<span class="ava ${cls}">${g(n, 22, 1.8)}</span>`
+// 一行会话
+const conv = (o) => `<div class="conv ${o.cls || ''}">${o.ava}<div class="mid"><div class="nm"><b>${o.name}</b>${o.nmx || ''}</div>
+  <div class="last">${o.st ? tk(o.st) : ''}${o.last}</div>${o.tag ? `<div class="tg">${o.tag}</div>` : ''}</div>
+  <div class="side"><span class="tm ${o.badge && !o.grey ? 'hot' : ''}">${o.time}</span><span class="icons">${o.at ? `<span class="badge at">@</span>` : ''}${o.mute ? g('mute', 15, 1.8) : ''}${o.pin ? g('pin', 15, 1.8) : ''}${o.badge ? `<span class="badge ${o.grey ? 'grey' : ''}">${o.badge}</span>` : ''}</span></div></div>`
+const wave = (n = 26, played = 0, seed = 3) => { let x = seed, out = ''; for (let i = 0; i < n; i++) { x = (x * 9301 + 49297) % 233280; const h = 5 + Math.round((x / 233280) * 17); out += `<i class="${i < played ? 'p' : ''}" style="height:${h}px"></i>` } return `<span class="wave">${out}</span>` }
+// 一条消息
+const msg = (o) => {
+  const meta = `<span class="meta">${o.edit ? '' : ''}${o.time || ''}${o.me ? tk(o.st || 'read') : ''}</span>`
+  let inner
+  if (o.html) inner = o.html
+  else if (o.voice) inner = `<div class="b"><div class="voice"><span class="pl">${g(o.playing ? 'pause' : 'play', 14)}</span>${wave(26, o.played || 0, o.seed || 3)}<span class="tiny">${o.voice}</span>${o.speed ? `<span class="sp">${o.speed}</span>` : ''}${o.unheard ? '<span class="ud"></span>' : ''}</div>${meta}</div>`
+  else inner = `<div class="b">${o.q ? `<span class="qt"><b>${o.q[0]}</b>${o.q[1]}</span>` : ''}${o.text}${o.tr ? `<span class="tr"><i>译</i>${o.tr}</span>` : ''}${meta}</div>`
+  return `<div class="m ${o.me ? 'me' : ''} ${o.tail === false ? '' : 'tail'} ${o.gap ? 'gap' : ''} ${o.cls || ''}">${o.who ? `<div class="who">${o.who}</div>` : ''}${inner}${o.rx ? `<span class="rx">${o.rx}</span>` : ''}</div>`
+}
+const day = (t, cls = '') => `<div class="day ${cls}">${t}</div>`
+const sys = (t) => `<div class="sys">${t}</div>`
+const composer = (o = {}) => `${o.reply ? `<div class="replybar"><div><b>回复 ${o.reply[0]}</b>${o.reply[1]}</div><span class="x">×</span></div>` : ''}<div class="composer"><div class="box"><span class="ic">${g('smile', 22, 1.7)}</span><span class="tx ${o.text ? 'typed' : ''}">${o.text || o.ph || '说点什么…'}</span>${o.noclip ? '' : `<span class="ic">${g('clip', 21, 1.7)}</span>`}${o.text || o.nocam ? '' : `<span class="ic">${g('cam', 21, 1.7)}</span>`}</div><span class="send">${o.text || o.nomic ? g('send', 20) : g('mic', 22, 1.9)}</span></div>`
+const quick = (list) => `<div class="quick">${list.map(t => `<span class="chip">${t}</span>`).join('')}<span class="x">×</span></div>`
+const grid4 = (more, o = {}) => `<div class="grid g2"><div class="ph a"><span class="bowl"></span></div><div class="ph v">${o.prog ? '<span class="prog"><i></i></span>' : ''}</div><div class="ph c"></div><div class="ph d ${more ? 'more' : ''}" data-more="${more || ''}"></div></div>`
+const searchBox = (t = '搜索聊天和消息', on = false) => `<div class="search ${on ? 'on' : ''}">${g('search', 17)}${t}</div>`
+const chips = (on, list = [['全部'], ['未读', 5], ['订单'], ['粉丝群'], ['闲置和招聘']]) => `<div class="chips">${list.map(([t, n]) => `<span class="chip ${t === on ? 'on' : ''}">${t}${n ? `<i>${n}</i>` : ''}</span>`).join('')}</div>`
+const storeBar = (sub = '营业中 · 通常 5 分钟内回复', subCls = '') => bar({ ava: ava('湘', 'sm gold'), title: '一品湘', sub, subCls, right: ['phone', 'more'] })
+const orderStrip = `<div class="strip"><span class="pill">#A123</span><span>备餐中 · 预计 18:55 送达</span><span class="go">查看 ›</span></div>`
+
+// 常用的会话行
+const R = {
+  yi: (o = {}) => conv({ ava: ava('湘', 'gold'), name: '一品湘', last: '不好意思，可乐卖完了，换成雪碧可以吗？', tag: '<em>#A123 备餐中</em>', time: '18:30', badge: 1, pin: true, cls: 'pin', ...o }),
+  rider: (o = {}) => conv({ ava: avaIc('bike', 'rd'), name: '骑手 Jun', last: '我到楼下了，在哪个门？', tag: '<em class="rd">骑手</em>茶语奶茶 · #B208 配送中', time: '18:28', badge: 2, ...o }),
+  notice: (o = {}) => conv({ ava: avaIc('bell', 'bell'), name: '通知', last: '订单 #B208 骑手已取餐，预计 18:40 送达', time: '18:25', badge: 1, ...o }),
+  group: (o = {}) => conv({ ava: ava('湘', '', '<i class="q">群</i>'), name: '一品湘粉丝福利群', last: '<span class="at">[有人@我]</span>小林：@阿明 周五接龙还剩 3 份', tag: '<em>粉丝群</em>486 人', time: '17:50', at: true, badge: 12, grey: true, ...o }),
+  deal: (o = {}) => conv({ ava: ava('', 'pic'), name: '小美', last: '<span class="draft">[草稿]</span>周六下午三点可以吗', tag: '<em class="gr">闲置</em>九成新电饭煲 · 你是买家', time: '16:02', ...o }),
+  support: (o = {}) => conv({ ava: ava('客', 'sp'), name: '平台客服', st: 'read', last: '好的，已经帮你退回店铺余额', time: '昨天', ...o }),
+  zhou: (o = {}) => conv({ ava: ava('粥', 'brn'), name: '老张粥铺', last: '周末粥品第二份半价，点单就能用', tag: '<em class="pr">店铺优惠</em>', time: '昨天', badge: 1, grey: true, mute: true, ...o }),
+  job: (o = {}) => conv({ ava: ava('金', 'job'), name: '金龙茶餐厅', last: '面试时间改到周三上午可以吗？', tag: '<em class="gr">应聘</em>服务员 · 已约面试', time: '星期一', ...o }),
+  tea: (o = {}) => conv({ ava: ava('茶', 'brn'), name: '茶语奶茶', st: 'read', last: '谢谢，少冰就好', tag: '<em>#B208 配送中</em>', time: '18:05', ...o }),
+}
+const archRow = (n = 2) => `<div class="arch">${g('arch', 20, 1.7)}<span>已归档</span><span class="n">${n}</span></div>`
+
+// ---- 13 张效果图 ----
+const S = {}
+
+S[1] = () => board('01 · 一个收件箱装下所有聊天', '底部新增“消息”；店铺、骑手、客服、粉丝群、闲置、应聘、通知按时间排在一起；红色数字要处理，灰色是免打扰和粉丝群普通消息',
+  phones([
+    [`${bar({ back: true, title: '我的消息' })}
+      <div style="padding:10px 12px;display:grid;gap:8px;flex:1;overflow:hidden">
+        <div style="display:flex;background:#fff;border-radius:999px;padding:4px"><span style="flex:1;text-align:center;background:var(--gold);color:var(--red);border-radius:999px;font-weight:700;padding:4px 0;font-size:14px">聊天 <span class="badge">3</span></span><span style="flex:1;text-align:center;color:var(--muted);padding:4px 0;font-size:14px">通知 <span class="badge">1</span></span></div>
+        <div style="background:var(--paper);border-radius:12px;border:1px solid var(--line)">${R.rider({ ava: avaIc('bike', 'rd sm'), name: 'Ana', last: '已送达，祝用餐愉快', tag: '骑手 · 一品湘 · #A098 · 已关闭', time: '11/27', badge: 0 })}</div>
+        <div style="background:var(--paper);border-radius:12px;border:1px solid var(--line)">${R.job({ ava: ava('金', 'job sm') })}</div>
+        <div style="background:var(--paper);border-radius:12px;border:1px solid var(--line)">${R.deal({ ava: ava('', 'pic sm'), last: '周六可以吗', time: '16:02' })}</div>
+        <div style="background:var(--paper);border-radius:12px;border:1px solid var(--line)">${R.group({ ava: ava('湘', 'sm', '<i class="q">群</i>') })}</div>
+        <div style="background:var(--paper);border-radius:12px;border:1px solid var(--line)">${R.support({ ava: ava('客', 'sp sm') })}${R.yi({ ava: ava('湘', 'gold sm'), pin: false, cls: '' })}</div>
+        <div style="background:#fdecea;border:1px dashed #b42318;color:#b42318;border-radius:10px;padding:8px 10px;font-size:12.5px">现在：按种类叠成五块，刚发来的店铺消息在最下面；没有搜索、置顶、筛选；底部没有“消息”</div>
+      </div>
+      <div class="tabbar">${[['home', '首页'], ['compass', '广场'], ['orders', '订单'], ['user', '我的']].map(([i, t], k) => `<span class="${k === 3 ? 'on' : ''}">${g(i, 21, 1.8)}${t}</span>`).join('')}</div>`, '<b>现在</b>：消息藏在“我的”里，五张卡片按种类叠放；骑手发来消息，商城红点却不亮（未读三处算法不一样）'],
+    [`${bar({ back: false, title: '<span style="font-size:20px">消息</span>', right: ['gear'] })}${searchBox()}${chips('全部')}
+      <div class="list">${archRow()}${R.yi()}${R.rider()}${R.notice()}${R.group()}${R.deal()}${R.support()}${R.zhou()}${R.job()}</div>${tabbar('msg', 5)}`,
+      '<b>改后</b>：一个列表按时间排。置顶（📌）的在最上；骑手、通知、粉丝群 @我 算红色；粉丝群普通消息和免打扰的店铺优惠是灰色；没发出去的字显示“[草稿]”'],
+    [`${bar({ back: false, title: '<span style="font-size:20px">消息</span>', right: ['gear'] })}${searchBox()}${chips('订单', [['全部'], ['未读', 5], ['订单', 3], ['粉丝群'], ['闲置和招聘']])}
+      <div class="list">${R.yi()}${R.rider()}
+        <div class="swipe">${R.tea({ last: '谢谢，少冰就好，到了放门口，我下楼拿' })}<div class="acts"><span class="act-pin">${g('pin', 20, 1.8)}置顶</span><span class="act-mute">${g('mute', 20, 1.8)}免打扰</span><span class="act-arch">${g('arch', 20, 1.8)}归档</span></div></div>
+        <div style="padding:14px 16px;display:grid;gap:8px;font-size:13px;color:#6a5443">
+          <div class="row" style="gap:8px">${g('arch', 18, 1.7)}<span>骑手会话结束 24 小时、闲置和应聘会话结束后<b>自动归档</b>，还能找回</span></div>
+          <div class="row" style="gap:8px">${g('bell', 18, 1.7)}<span>归档的店铺会话来了<b>和进行中订单有关</b>的消息，会自动回到列表</span></div>
+          <div class="row" style="gap:8px">${g('mute', 18, 1.7)}<span>免打扰：8 小时 / 1 周 / 一直；数字变灰、不推送</span></div>
+        </div></div>${tabbar('msg', 5)}`,
+      '<b>筛选“订单”</b>：只看骑手会话和有进行中订单的店铺。<b>左滑</b>一行出“置顶 / 免打扰 / 归档”，右滑“标为已读 / 未读”'],
+  ]))
+
+S[2] = () => board('02 · 新的聊天页', '进行中订单固定在顶上；每条消息有时间和勾；打开停在第一条没读的；引用、回应、合并、拼图、语音、撤回、回到底部',
+  phones([
+    [`${storeBar()}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ me: true, text: '老板，剁椒鱼头可以少辣吗？', time: '18:20' })}
+      ${msg({ text: '可以的，已经给您备注少辣 🙂', time: '18:21', gap: true, rx: '👍' })}
+      ${msg({ me: true, text: '谢谢！', time: '18:21', gap: true })}
+      <div class="newline">以下是 2 条新消息</div>
+      ${msg({ text: '不好意思，可乐卖完了', time: '18:30', tail: false })}
+      ${msg({ text: '换成雪碧可以吗？还是退可乐的钱？', time: '18:30' })}
+      ${msg({ me: true, text: '换雪碧就行，谢谢', time: '18:31', st: 'sent', q: ['一品湘', '换成雪碧可以吗？还是退可乐的钱？'], gap: true })}
+      </div>${quick(['还要多久？', '放门口就行', '谢谢！'])}${composer()}`,
+      '标题下“营业中 · 通常 5 分钟内回复”；<b>进行中订单条</b>点“查看”进订单；“以下是 2 条新消息”；顾客对店员那句点了 👍；<b>引用回复</b>；✓ 已发出、金色 ✓✓ 已读；输入框上方三句常用句；没打字时右边是 🎤'],
+    [`${storeBar('正在输入…', 'typing')}<div class="chat">${day('昨天', 'float')}<div style="height:26px"></div>
+      ${msg({ html: `<div class="b media">${grid4('+1')}<span class="ovmeta">19:02</span></div>`, tail: false })}
+      ${msg({ text: '新品周末上架，欢迎来试试', time: '19:02' })}
+      ${msg({ me: true, voice: '0:12', time: '19:05', played: 26, gap: true })}
+      ${sys('你撤回了一条消息')}
+      ${msg({ voice: '0:08', time: '19:07', unheard: true, seed: 7 })}
+      ${day('今天')}
+      ${msg({ me: true, text: '好的', time: '09:12', gap: true })}
+      ${msg({ text: '早上好！今天午市鱼头有货', time: '11:20', gap: true, tail: false })}
+      <span class="fab">${g('down', 22, 2.2)}<i class="badge">3</i></span>
+      </div>${composer({ text: '明天中午能订 4 个人的位子吗' })}`,
+      '往上翻时<b>日期浮在顶上</b>；对方在打字时标题下显示“正在输入…”；5 张图拼成四宫格“+1”；语音消息（没听过的有红点）；撤回留一行提示；右下角 <b>↓ 3</b> 回到底部；打字后 🎤 变成发送'],
+  ]))
+
+S[3] = () => board('03 · 长按菜单、撤回后重新编辑、右滑引用', '回应在最上面一排；自己的消息 15 分钟内能撤回，撤回后原文回到输入框；平台“所有会话”仍能看到原文',
+  phones([
+    [`${storeBar()}${orderStrip}<div class="chat dim">${day('今天')}
+      ${msg({ me: true, text: '老板，剁椒鱼头可以少辣吗？', time: '18:20' })}
+      ${msg({ text: '可以的，已经给您备注少辣 🙂', time: '18:21', gap: true })}
+      ${msg({ me: true, text: '谢谢！', time: '18:21', gap: true })}
+      </div><div class="mask"></div>
+      <div class="lift" style="top:300px"><div class="rxbar"><span>👍</span><span>❤️</span><span>😂</span><span>😮</span><span>😢</span><span>🙏</span><span class="pl">＋</span></div>
+      ${msg({ text: '不好意思，可乐卖完了，换成雪碧可以吗？', time: '18:30' })}
+      <div class="menu"><div>回复<span class="ic">${g('reply', 18)}</span></div><div>复制<span class="ic">${g('copy', 18)}</span></div><div>翻译<span class="ic">${g('tr', 18)}</span></div><div>分享…<span class="ic">${g('share', 18)}</span></div><div>删除<small>只删我这边</small></div><div>多选<span class="ic">${g('sel', 18)}</span></div><div class="bad">举报<span class="ic">${g('flag', 18)}</span></div></div></div>
+      <div style="position:absolute;bottom:0;left:0;right:0">${composer()}</div>`,
+      '长按<b>对方</b>的消息：最上面一排回应，下面回复、复制、翻译、分享（系统分享到微信 / WhatsApp）、删除、多选、举报'],
+    [`${storeBar()}${orderStrip}<div class="chat dim">${day('今天')}
+      ${msg({ me: true, text: '老板，剁椒鱼头可以少辣吗？', time: '18:20' })}
+      ${msg({ text: '可以的，已经给您备注少辣 🙂', time: '18:21', gap: true })}
+      ${msg({ text: '不好意思，可乐卖完了，换成雪碧可以吗？', time: '18:30', gap: true })}
+      </div><div class="mask"></div>
+      <div class="lift" style="top:330px;align-items:flex-end"><div class="rxbar" style="align-self:flex-end"><span>👍</span><span>❤️</span><span>😂</span><span>😮</span><span>😢</span><span>🙏</span><span class="pl">＋</span></div>
+      ${msg({ me: true, text: '换雪碧就行，谢谢', time: '18:31', st: 'read' })}
+      <div class="menu" style="align-self:flex-end"><div>回复<span class="ic">${g('reply', 18)}</span></div><div>复制<span class="ic">${g('copy', 18)}</span></div><div>撤回<small>还剩 12 分钟</small></div><div>删除<small>只删我这边</small></div><div>多选<span class="ic">${g('sel', 18)}</span></div></div></div>
+      <div style="position:absolute;bottom:0;left:0;right:0">${composer()}</div>`,
+      '长按<b>自己</b>的消息：发出 <b>15 分钟内</b>有“撤回”，对方读了也能撤；过了时间只剩“删除（只删我这边）”'],
+    [`${storeBar()}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ me: true, text: '老板，剁椒鱼头可以少辣吗？', time: '18:20' })}
+      <div class="m tail gap swipein">${`<span class="swipeicon">${g('reply', 16, 2)}</span>`}<div class="b">可以的，已经给您备注少辣 🙂<span class="meta">18:21</span></div></div>
+      ${msg({ text: '不好意思，可乐卖完了，换成雪碧可以吗？', time: '18:30', gap: true })}
+      <div class="sys">你撤回了一条消息<a>重新编辑</a></div>
+      <div style="margin-top:auto;display:grid;gap:6px">
+        <div style="align-self:center;background:#fff;border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;color:#6a5443;max-width:92%">
+          店员那边：<b>顾客撤回了一条消息</b>（看不到原文）<br>平台“所有会话”：原文还在，标“已撤回”</div></div>
+      </div>${composer({ text: '换雪碧就行，少冰，谢谢' })}`,
+      '撤回后自己这边是“你撤回了一条消息 · <b>重新编辑</b>”，点了原文回到输入框改了再发；<b>往右拉</b>一条气泡就进入引用回复'],
+  ]))
+
+S[4] = () => board('04 · 一次发 9 张图、全屏看图', '现在店铺聊天、客服、粉丝群一次只能发 1 张，点图片是新标签页打开原图',
+  phones([
+    [`<div class="viewer"><div class="top"><span>${g('x', 22)}</span><span>已选 5 张 · 发给 一品湘</span><span>${g('trash', 20)}</span></div>
+      <div class="img"><div class="ph a" style="width:360px;height:420px"><span class="bowl"></span></div></div>
+      <div class="thumbs"><div class="ph a on"></div><div class="ph v"></div><div class="ph c"></div><div class="ph d"></div><div class="ph a"></div><div class="ph" style="background:#2a2a2a;display:grid;place-items:center;font-size:20px;color:#aaa">＋</div></div>
+      <div class="cap"><span>添加说明…</span><span class="send">${g('send', 20)}</span></div><div style="height:12px"></div></div>`,
+      '<b>发前预览</b>：最多 9 张，可以删、再加，下面加一句说明（说明跟在图片后面作为一条文字发出）。浏览器先压到 1280 像素以内'],
+    [`${storeBar()}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ me: true, text: '我家门口找不到的话看这几张', time: '18:33' })}
+      ${msg({ me: true, html: `<div class="b media">${grid4('+1', { prog: true })}<span class="ovmeta">18:33 ${tk('wait')}</span></div>`, gap: true })}
+      ${msg({ me: true, text: '蓝色的门，按 3 号门铃', time: '18:33', st: 'sent' })}
+      ${msg({ text: '收到，骑手到了会按门铃', time: '18:34', gap: true, rx: '🙏' })}
+      </div>${composer()}`,
+      '连发的几张<b>拼成一块</b>（2 张并排、4 宫格，更多显示“+N”），上传时每张有进度；说明文字紧跟着'],
+    [`<div class="viewer"><div class="top"><span>‹</span><span>一品湘 · 3 / 5</span><span>${g('more', 20)}</span></div>
+      <div class="img"><div class="ph c" style="width:374px;height:470px"></div></div>
+      <div class="thumbs"><div class="ph a"></div><div class="ph v"></div><div class="ph c on"></div><div class="ph d"></div><div class="ph a"></div></div>
+      <div class="bot"><span>${g('reply', 22)}回复</span><span>${g('save', 22)}保存</span><span>${g('share', 22)}分享</span><span>${g('locate', 22)}在聊天中定位</span></div></div>`,
+      '<b>全屏看图</b>：左右滑看这个会话所有的图，双指放大，往下拉关掉；回复、保存、分享、跳回聊天里的位置'],
+  ]))
+
+S[5] = () => board('05 · 语音消息和“正在输入”', '店铺聊天和平台客服开放语音（60 秒），和骑手会话同一套录音和存储；粉丝群、闲置、应聘不开',
+  phones([
+    [`${storeBar()}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ text: '骑手已经出发了，大概 15 分钟', time: '18:40' })}
+      ${msg({ me: true, text: '好的', time: '18:41', gap: true })}
+      <div class="lockpill">${g('lock', 18)}${g('up', 18)}</div>
+      </div><div class="composer"><div class="rec"><span class="dot"></span><b>0:07</b><span class="muted" style="margin-left:auto">‹ 左滑取消</span></div><span class="send big">${g('mic', 28, 2)}</span></div>`,
+      '<b>按住 🎤 说话</b>，松开就发；往左滑取消；往上滑<b>锁定</b>，可以松手接着说。电脑上点一下开始、再点发送'],
+    [`${storeBar()}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ text: '骑手已经出发了，大概 15 分钟', time: '18:40' })}
+      ${msg({ me: true, text: '好的', time: '18:41', gap: true })}
+      </div><div class="recbar"><div class="row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:#e03131"></span><b>0:23</b>${wave(40, 40, 11)}</div>
+      <div class="ctl"><span>${g('trash', 22)}</span><span style="border:1.5px solid var(--line)">${g('pause', 20, 2.4)}</span><span class="go">${g('send', 20)}</span></div></div>`,
+      '<b>锁定后</b>：波形和计时，可以暂停、删除、发送；最长 60 秒，到 50 秒开始倒数'],
+    [`${storeBar('正在输入…', 'typing')}${orderStrip}<div class="chat">${day('今天')}
+      ${msg({ voice: '0:08', time: '18:42', played: 14, playing: true, speed: '1.5×', seed: 5 })}
+      ${msg({ voice: '0:05', time: '18:42', unheard: true, seed: 9 })}
+      ${msg({ me: true, voice: '0:12', time: '18:43', played: 26, gap: true, seed: 2 })}
+      ${msg({ text: '门口有保安，报房号就行', time: '18:44', gap: true })}
+      </div>${composer()}`,
+      '播放：波形能拖、<b>1× / 1.5× / 2×</b> 倍速；没听过的有红点，连着几条会接着播；对方打字时标题下“正在输入…”（不显示是哪位店员）'],
+  ]))
+
+S[6] = () => board('06 · 会话资料页', '点标题栏的名字进来；店铺、客服、骑手、粉丝群、闲置、应聘都是同一个样子，内容不同',
+  phones([
+    [`${bar({ title: '聊天资料' })}<div class="info"><div class="hero">${ava('湘', 'gold')}<h3>一品湘</h3><p>营业中 · 10:00–22:00 · 通常 5 分钟内回复</p><p>BGC 5th Ave 28 号</p>
+      <div class="btns"><span>${g('phone', 20)}电话</span><span>${g('bag', 20)}去点单</span><span>${g('search', 20)}搜索聊天</span></div></div>
+      <div class="sect"><div class="hd"><span>媒体、链接和卡片</span><span>23 ›</span></div><div class="thumbs3"><div class="ph a"></div><div class="ph v"></div><div class="ph c"></div><div class="ph d"></div><div class="ph a"></div></div></div>
+      <div class="sect"><div class="it">${g('orders', 20, 1.7)}我在这家店的订单<span class="v">3 张 ›</span></div></div>
+      <div class="sect"><div class="it">${g('mute', 20, 1.7)}免打扰<span class="v"><span class="tog"></span></span></div><div class="it">${g('pin', 20, 1.7)}置顶聊天<span class="v"><span class="tog on"></span></span></div>
+        <div class="it">${g('tr', 20, 1.7)}自动翻译<span class="v">跟随界面语言 ›</span></div></div>
+      <div class="sect"><div class="it bad">${g('flag', 20, 1.7)}举报这个商家</div><div class="it bad">${g('trash', 20, 1.7)}删除聊天<span class="v" style="color:var(--muted)">只在我这边</span></div></div></div>`,
+      '<b>店铺</b>：电话、去点单、搜索聊天；图片、链接、卡片汇总；我在这家店的订单；免打扰、置顶、自动翻译；举报、删除'],
+    [`${bar({ title: '媒体、链接和卡片' })}<div class="tabs"><span class="on">图片和视频</span><span>链接</span><span>卡片</span></div>
+      <div class="info"><div class="mon">11 月</div><div class="mgrid"><div class="ph a"></div><div class="ph v"><span class="dur">▶ 0:14</span></div><div class="ph c"></div><div class="ph d"></div><div class="ph a"></div><div class="ph c"></div></div>
+      <div class="mon">10 月</div><div class="mgrid"><div class="ph v"></div><div class="ph d"></div><div class="ph a"></div></div>
+      <div class="mon">卡片</div><div style="padding:8px 12px;display:grid;gap:8px">
+        <div class="card"><div class="hd">${g('bag', 14)}商品</div><div class="bd"><b>剁椒鱼头（大）</b><span class="muted">₱680 · 一品湘</span></div></div>
+        <div class="coupon"><div class="v"><b>₱50</b><small>满 ₱500</small></div><div class="t"><b>一品湘 满减券</b><span>11/30 前可用</span><span class="bt">已领取 · 去使用</span></div></div></div></div>`,
+      '<b>媒体、链接和卡片</b>：按月份排；卡片里的券照旧走原来的领券接口，不动钱'],
+  ]))
+
+S[7] = () => board('07 · 搜索全部聊天', '在服务器上搜我们自己的消息副本，只搜自己能看到的；点一条直接跳到那里、闪一下',
+  phones([
+    [`${bar({ back: true, title: '搜索' })}${searchBox('鱼头', true)}${chips('', [['照片'], ['链接'], ['卡片'], ['语音']])}
+      <div class="list res"><div class="hd">聊天</div>
+      ${conv({ ava: ava('湘', '', '<i class="q">群</i>'), name: '一品湘粉丝福利群', last: '公告：周五午市剁椒<mark>鱼头</mark>接龙，限量 20 份', time: '' })}
+      <div class="hd">消息 · 4 条</div>
+      <div class="hit">${ava('湘', 'gold sm')}<div class="mid"><b>一品湘</b><p>老板，剁椒<mark>鱼头</mark>可以少辣吗？</p></div><span class="tm">今天</span></div>
+      <div class="hit">${ava('湘', 'sm', '<i class="q">群</i>')}<div class="mid"><b>一品湘粉丝福利群 · 小林</b><p>…今天的<mark>鱼头</mark>是早上刚到的，周五…</p></div><span class="tm">星期三</span></div>
+      <div class="hit">${ava('湘', 'gold sm')}<div class="mid"><b>一品湘</b><p>[商品] 剁椒<mark>鱼头</mark>（大） ₱680</p></div><span class="tm">11/24</span></div>
+      <div class="hit">${ava('客', 'sp sm')}<div class="mid"><b>平台客服</b><p>…单子里的<mark>鱼头</mark>少了一份，已经…</p></div><span class="tm">11/20</span></div></div>`,
+      '搜<b>会话名字</b>和<b>消息内容</b>（文字、卡片上的名字、图片说明），分“聊天”和“消息”两段；可以只看照片、链接、卡片、语音'],
+    [`${storeBar()}<div class="findbar"><span class="q">鱼头</span><span class="n">1 / 3</span><span class="ar">${g('up', 20, 2.2)}${g('down', 20, 2.2)}</span></div><div class="chat">${day('今天')}
+      ${msg({ me: true, html: `<div class="b">老板，剁椒<mark>鱼头</mark>可以少辣吗？<span class="meta">18:20${tk('read')}</span></div>`, cls: 'lit' })}
+      ${msg({ text: '可以的，已经给您备注少辣 🙂', time: '18:21', gap: true, rx: '👍' })}
+      ${msg({ me: true, text: '谢谢！', time: '18:21', gap: true })}
+      ${msg({ text: '不好意思，可乐卖完了，换成雪碧可以吗？', time: '18:30', gap: true })}
+      </div>${composer()}`,
+      '点一条结果：打开会话、<b>跳到那条并闪一下</b>；会话里面也能搜（资料页“搜索聊天”），上下箭头一条一条跳'],
+  ]))
+
+S[8] = () => board('08 · 锁屏提醒、图标角标、iPhone 添加到主屏幕', '顾客有自己的“河马点餐”主屏幕应用（现在只有员工工作台的）；iPhone 只有加到主屏幕才收得到推送',
+  phones([
+    [`<div class="lock"><div class="note stack"><span class="app">河</span><div class="mid"><span class="t">现在</span><b>一品湘</b><br>不好意思，可乐卖完了，换成雪碧可以吗？</div></div>
+      <div class="note"><span class="app" style="background:#0f5132;color:#fff">${g('bike', 20, 1.8)}</span><div class="mid"><span class="t">2 分钟前</span><b>骑手 Jun</b><br>我到楼下了，在哪个门？</div></div>
+      <div class="home"><span><i style="background:#fff;color:#e03131;font-size:13px">30</i>日历</span><span><i style="background:linear-gradient(135deg,#f6c445,#e8615b,#7b5cd6);color:#fff">${g('img', 26, 1.8)}</i>相册</span><span><i class="hm">河</i>河马点餐<b class="badge">5</b></span><span><i style="background:var(--gold);color:var(--red)">湘</i>一品湘<b class="badge">1</b></span>
+        <span><i style="background:#1a73e8;color:#fff">G</i>地图</span><span><i style="background:#888;color:#fff">${g('gear', 26)}</i>设置</span><span><i style="background:#ff9500;color:#fff">${g('cam', 26)}</i>相机</span><span><i style="background:#555;color:#fff">${g('phone', 24)}</i>电话</span></div></div>`,
+      '推送默认显示“<b>店名：前 40 字</b>”（可以关）；同一会话多条合并；装到主屏幕后图标有<b>未读数角标</b>；店铺专属页面加到主屏幕是这家店自己的名字和头像'],
+    [`${bar({ back: false, title: '<span style="font-size:20px">消息</span>', right: ['gear'] })}${searchBox()}${chips('全部')}
+      <div class="list">${R.yi()}${R.rider()}${R.notice()}</div>
+      <div class="mask" style="z-index:7"></div>
+      <div class="sheet" style="bottom:46px"><h3>收不到提醒？把河马点餐加到主屏幕</h3><p>iPhone 只有从主屏幕打开，商家和骑手回你时才能提醒你。</p>
+        <div class="step"><b class="n">1</b><span>点 Safari 底部的<b>分享</b>按钮</span><span class="shot">${g('share', 22)}</span></div>
+        <div class="step"><b class="n">2</b><span>往下找，点<b>添加到主屏幕</b></span><span class="shot">${g('add', 22)}</span></div>
+        <div class="step"><b class="n">3</b><span>从主屏幕打开<b>河马点餐</b>，点“开启提醒”</span><span class="shot" style="background:var(--red);color:var(--gold);font-weight:800">河</span></div>
+        <div class="row" style="margin-top:12px"><span class="btn grow">以后再说</span><span class="btn pri grow">知道了</span></div></div>
+      <div class="safari"><span>‹</span><span>›</span><span class="hl" style="padding:4px">${g('share', 22)}</span><span>${g('orders', 22)}</span><span>${g('copy', 22)}</span></div>`,
+      '<b>iPhone 引导</b>：第一次发出消息后、在消息设置里出现；已经从主屏幕打开的不再提示。安卓和电脑 Chrome 直接弹“安装”'],
+    [`${bar({ title: '消息设置' })}<div class="info">
+      <div class="sect"><div class="hd"><span>提醒</span></div><div class="it">开启提醒<span class="v" style="color:var(--ok)">已开启</span></div><div class="it">通知里显示消息内容<span class="v"><span class="tog on"></span></span></div>
+        <div class="it">页面里新消息提示音<span class="v"><span class="tog on"></span></span></div><div class="it">添加到主屏幕<span class="v">怎么做 ›</span></div></div>
+      <div class="sect"><div class="hd"><span>聊天</span></div><div class="it">自动翻译成<span class="v">跟随界面语言（中文）›</span></div><div class="it">回车键发送<span class="v"><span class="tog on"></span></span></div></div>
+      <div class="sect"><div class="hd"><span>店铺优惠</span></div><div class="it">不再接收优惠的店铺<span class="v">2 家 ›</span></div></div>
+      <div class="sect"><div class="hd"><span>本机存储</span></div><div class="it">聊天记录占用<span class="v">3.2 MB</span></div><div class="it bad">清除本机聊天记录<span class="v" style="color:var(--muted)">服务器上的不受影响</span></div></div>
+      <p class="tiny muted" style="padding:10px 14px">网页推送不能在通知里直接打字回复，要点开回复。短信提醒照旧不带消息内容。</p></div>`,
+      '<b>消息设置</b>：现有的“店铺优惠退订”扩成提醒、聊天、店铺优惠、本机存储四组'],
+  ]))
+
+S[9] = () => board('09 · 打开先显示本机的，没网也能写', '本机存最近 50 个会话、每个最近 200 条；没网时写的消息排队，联网后按顺序发出；退出登录清掉本机记录',
+  phones([
+    [`${storeBar('连接中…')}<div class="offline">${g('wifi', 18)}没有网络，消息会在联网后发出</div><div class="chat">${day('今天')}
+      ${msg({ text: '骑手已经出发了，大概 15 分钟', time: '18:40' })}
+      ${msg({ me: true, text: '能帮我多放一双筷子吗', time: '18:44', st: 'wait', gap: true, tail: false })}
+      ${msg({ me: true, html: `<div class="b media"><div class="grid" style="width:180px"><div class="ph v" style="height:130px"></div></div><span class="ovmeta">18:44 ${tk('wait')}</span></div>`, tail: false })}
+      ${msg({ me: true, text: '谢谢', time: '18:45', st: 'wait' })}
+      ${msg({ me: true, text: '[动图] 拜托拜托', time: '18:45', st: 'fail', gap: true })}
+      <div class="failed">${g('alert', 13, 2.2)}这家店没开通动图会员，发不出去 · 点一下删除</div>
+      </div>${composer({ text: '再加一瓶水' })}`,
+      '<b>没网</b>：照样打字、发图、录语音；消息显示 ⏱，联网后同一会话<b>按顺序</b>发出、变成 ✓；被服务器拒绝的标红写原因'],
+    [`${bar({ back: false, title: '<span style="font-size:20px">消息</span><small>等待网络…</small>', right: ['gear'] })}<div class="offline">${g('wifi', 18)}没有网络，显示的是这台手机上存的记录</div>${searchBox()}${chips('全部')}
+      <div class="list">${R.yi({ st: 'wait', last: '谢谢', badge: 0, time: '18:45' })}${R.rider()}${R.notice()}${R.group()}
+        ${R.deal({ last: '<span class="draft">[草稿]</span>周六下午三点在 SM 见可以吗' })}${R.support()}</div>${tabbar('msg', 3)}`,
+      '<b>秒开</b>：收件箱和聊天页一打开就有内容，后台再和服务器对齐；最后一条带 ⏱ 的表示还没发出去；草稿也存在本机'],
+  ]))
+
+S[10] = () => `<div class="board"><h2>10 · 电脑和 iPad：两栏，再宽加一栏资料</h2><p class="lead">像 WhatsApp 网页版：左边收件箱，右边聊天；≥1280 像素时最右边开资料栏，可以收起；网址跟着会话走</p>
+  <div class="win"><div class="topnav"><b>河马点餐</b><span>首页</span><span>广场</span><span>订单</span><span>我的</span><span class="msg">${g('chat', 20, 1.8)}<i class="badge">5</i></span></div>
+  <div class="panes"><div class="pane-l"><div class="lt">消息<span class="ava xs bell" style="width:32px;height:32px">${g('gear', 18)}</span></div>${searchBox()}${chips('全部')}
+    <div class="list">${archRow()}${R.yi({ cls: 'pin sel' })}${R.rider()}${R.notice()}${R.group()}${R.deal()}${R.support()}${R.zhou()}</div></div>
+  <div class="pane-c"><div class="ch">${ava('湘', 'sm gold')}<div class="ttl"><b>一品湘</b><small>营业中 · 通常 5 分钟内回复</small></div><span class="ic">${g('search', 18)}</span><span class="ic">${g('phone', 18)}</span><span class="ic">${g('more', 18)}</span></div>${orderStrip}
+    <div class="chat">${day('今天')}
+      ${msg({ me: true, text: '老板，剁椒鱼头可以少辣吗？', time: '18:20' })}
+      ${msg({ text: '可以的，已经给您备注少辣 🙂', time: '18:21', gap: true, rx: '👍' })}
+      ${msg({ me: true, text: '谢谢！', time: '18:21', gap: true })}
+      <div class="newline">以下是 2 条新消息</div>
+      <div class="m tail" style="position:relative"><div class="b">不好意思，可乐卖完了，换成雪碧可以吗？还是退可乐的钱？<span class="meta">18:30</span></div><span class="hover"><span>😊</span><span>${g('reply', 15)}</span><span>${g('down', 15)}</span></span></div>
+    </div>${composer({ reply: ['一品湘', '不好意思，可乐卖完了，换成雪碧可以吗？…'], text: '换雪碧就行', nocam: true })}</div>
+  <div class="pane-r"><div class="hero" style="padding:16px 12px 12px">${ava('湘', 'gold')}<h3 style="font-size:17px">一品湘</h3><p>营业中 · 10:00–22:00</p><p>BGC 5th Ave 28 号</p></div>
+    <div class="sect"><div class="hd"><span>媒体、链接和卡片</span><span>23 ›</span></div><div class="thumbs3"><div class="ph a" style="width:58px;height:58px"></div><div class="ph v" style="width:58px;height:58px"></div><div class="ph c" style="width:58px;height:58px"></div><div class="ph d" style="width:58px;height:58px"></div></div></div>
+    <div class="sect"><div class="hd"><span>我在这家店的订单</span></div><div class="it"><b>#A123</b><span class="v">备餐中 · ₱860</span></div><div class="it">#A098<span class="v">已完成 · 11/27</span></div></div>
+    <div class="sect"><div class="it">免打扰<span class="v"><span class="tog"></span></span></div><div class="it">自动翻译<span class="v"><span class="tog on"></span></span></div></div></div>
+  </div></div><p class="lead" style="margin-top:12px">电脑上鼠标移到消息上出现 😊 回应、↩ 回复、⌄ 更多；回车发送、Shift+回车换行；Esc 取消引用</p></div>`
+
+S[11] = () => board('11 · 同一套聊天页装下骑手会话、粉丝群、闲置买卖', '各自特有的东西放在固定位置：标题栏下的固定条、消息流里的卡片、输入框上方的提示；规矩由服务器的能力表决定',
+  phones([
+    [`${bar({ ava: avaIc('bike', 'rd sm'), title: '骑手 Jun', sub: '配送中 · 预计 18:40 送达', right: ['callnet', 'more'] })}<div class="strip"><span class="pill" style="background:#0f5132">#B208</span><span>茶语奶茶 · 送达后 3 小时会话关闭</span><span class="go">查看 ›</span></div>
+      <div class="chat">${day('今天')}
+      ${msg({ text: 'I\'m downstairs, which gate?', tr: '我到楼下了，在哪个门？', time: '18:28' })}
+      ${msg({ me: true, text: '东门，蓝色的门', q: ['骑手 Jun', 'I\'m downstairs, which gate?'], time: '18:29', gap: true })}
+      ${msg({ voice: '0:06', time: '18:30', unheard: true, seed: 4, gap: true })}
+      ${msg({ text: 'OK, coming up', tr: '好的，马上上来', time: '18:31', rx: '🙏' })}
+      </div>${quick(['放门口就行', '我下来拿', '谢谢！'])}${composer()}`,
+      '<b>骑手会话</b>：标题栏右边是网络通话；固定条是订单和关闭时间；自动翻译（现有）；现在也能引用、回应'],
+    [`${bar({ ava: ava('湘', 'sm gold', '<i class="q">群</i>'), title: '一品湘粉丝福利群', sub: '486 人 · 下过单的顾客可以说话', right: ['more'] })}<div class="strip ann">${g('mega', 16)}<span><b>公告</b> 周五午市剁椒鱼头接龙，限量 20 份</span></div>
+      <div class="chat">${day('今天')}
+      ${msg({ who: '一品湘 · 小林<i class="stf">店员</i>', html: `<div class="coupon"><div class="v"><b>₱30</b><small>无门槛</small></div><div class="t"><b>群专享券</b><span>今天 23:59 前可用</span><span class="bt">领取</span></div></div>` })}
+      ${msg({ who: '阿芳', text: '上次的鱼头太好吃了', time: '17:46', gap: true, rx: '❤️ 12' })}
+      ${msg({ who: '一品湘 · 小林<i class="stf">店员</i>', text: '@阿明 还剩 3 份，赶紧接龙哦', q: ['阿明', '周五的接龙还有吗？'], time: '17:50', gap: true })}
+      <span class="fab at">@</span><span class="fab">${g('down', 22, 2.2)}<i class="badge">9</i></span>
+      </div>${composer({ nomic: true })}`,
+      '<b>粉丝群</b>：固定条是公告；福利卡在消息流里；回应只显示数量；有人 @我 右下角出现“@”一点就跳过去；不开语音（之前定的）'],
+    [`${bar({ ava: ava('', 'pic sm'), title: '小美', sub: '闲置 · 九成新电饭煲', right: ['more'] })}<div class="strip"><div class="ph a" style="width:34px;height:34px;border-radius:6px"></div><span><b>₱1,200</b> · 在售</span><span class="go">查看 ›</span></div>
+      <div class="chat">${day('今天')}
+      ${msg({ me: true, text: '还在吗？1,100 可以吗？', time: '15:40' })}
+      ${msg({ text: '可以，周六下午在 SM 见？', time: '15:52', gap: true })}
+      ${msg({ html: `<div class="card"><div class="hd">${g('cal', 14)}约见面</div><div class="bd"><b>周六 15:00</b><span class="muted">SM Megamall 一楼服务台</span></div><div class="ft" style="display:flex;gap:0"><span style="flex:1">好的</span><span style="flex:1;color:var(--muted)">换个时间</span></div></div>` })}
+      ${msg({ text: '加我 WhatsApp 0917 xxx xxxx 吧', time: '15:53' })}
+      <div class="risk">${g('shield', 16)}对方给了站外联系方式。离开这里聊，平台就看不到记录，出了问题帮不了你</div>
+      </div>${composer({ nomic: true, ph: '说点什么（不能发链接）' })}`,
+      '<b>闲置买卖</b>：固定条是这件闲置；约见面卡和骗局话术提醒原样保留；不能发链接、不开语音（之前定的）'],
+  ]))
+
+S[12] = () => `<div class="board"><h2>12 · 商家后台消息页：看得懂顾客端的新东西</h2><p class="lead">三栏布局不动；顾客的回应、引用、撤回、正在输入都看得到；店员也能引用回复、回应、15 分钟内撤回；顾客的外文自动翻成店员后台的语言</p>
+  <div class="win office" style="flex-direction:row"><div class="side2"><div class="shop">一品湘<small>BGC 店 · 店员 小林</small></div><div class="it">订单</div><div class="it">点单</div><div class="it">后厨</div><div class="it">消息</div><div class="sub on">客户消息<span class="n">3</span></div><div class="sub">平台消息</div><div class="sub">骑手会话</div><div class="it">客户管理</div><div class="it">市场营销</div><div class="it">财务</div></div>
+  <div class="olist"><h3>客户消息</h3>${searchBox('搜顾客称呼、手机尾号、订单号')}
+    <div class="orow sel">${ava('M', 'sm brn')}<div class="mid"><b>Maria · 尾号 4821</b><div class="last typing">正在输入…</div></div><span class="tiny muted">18:31</span></div>
+    <div class="orow">${ava('陈', 'sm')}<div class="mid"><b>陈小姐 · 尾号 1190</b><div class="last">换雪碧就行，谢谢</div></div><span class="badge">1</span></div>
+    <div class="orow">${ava('J', 'sm job')}<div class="mid"><b>John · 尾号 7765</b><div class="last">对你的消息回应了 👍</div></div><span class="tiny muted">18:02</span></div>
+    <div class="orow">${ava('王', 'sm brn')}<div class="mid"><b>王先生 · 尾号 3302</b><div class="last">[语音 0:09]</div></div><span class="badge">2</span></div>
+    <div class="orow">${ava('L', 'sm')}<div class="mid"><b>Liza · 尾号 5510</b><div class="last">顾客撤回了一条消息</div></div><span class="tiny muted">昨天</span></div></div>
+  <div class="ochat"><div class="hd">${ava('M', 'sm brn')}<div class="ttl"><b>Maria · 尾号 4821</b><small>正在输入…</small></div><span class="tag" style="background:#fff3d6;color:#9a6700;border-radius:6px;padding:2px 8px;font-size:12px">#A131 备餐中</span></div>
+    <div class="chat">${day('今天')}
+      ${msg({ text: 'Hi, can I get the fish head less spicy?', tr: '你好，鱼头可以少辣吗？', time: '18:20' })}
+      ${msg({ me: true, html: `<div class="b">可以的，已经备注少辣<span class="meta">18:21${tk('read')}</span></div>`, rx: '👍', gap: true })}<div class="m me"><span class="staff">小林</span></div>
+      ${msg({ text: 'Also no coriander please', tr: '另外请不要香菜', time: '18:24', gap: true })}
+      ${sys('顾客撤回了一条消息')}
+      ${msg({ me: true, html: `<div class="b">可乐卖完了，换成雪碧可以吗？<span class="meta">18:30${tk('read')}</span></div>`, gap: true })}
+      ${msg({ text: 'Sprite is fine, thanks!', tr: '雪碧可以，谢谢！', q: ['一品湘', '可乐卖完了，换成雪碧可以吗？'], time: '18:31', gap: true })}
+    </div>
+    <div class="ocomp"><div class="quickr"><span>好的，马上安排</span><span>已备注</span><span>骑手已出发</span><span>＋</span></div>
+      <div class="replybar"><div><b>回复 Maria</b>Sprite is fine, thanks!</div><span class="x">×</span></div>
+      <div class="inp"><span>${g('smile', 22, 1.7)}</span><span>${g('clip', 22, 1.7)}</span><span class="tx">好的，已经换成雪碧</span><span class="sendb">发送</span></div></div></div>
+  <div class="oright"><b>这位顾客</b><div class="bx"><b>#A131 · 备餐中</b><span class="muted">外卖 · ₱860 · 18:15 下单</span><span class="muted">剁椒鱼头（少辣、不要香菜）、米饭 ×2、可乐→雪碧</span></div>
+    <div class="bx"><span>在本店下单 6 次 · 会员 MK000128</span><span class="muted">界面语言 English，顾客看到的是你的话的英文译文</span></div>
+    <div class="bx"><span class="muted">翻译用量记到本店（Token 用量页“聊天翻译”）</span></div></div></div></div>`
+
+S[13] = () => `<div class="board"><h2>13 · 架构：现在和改后（Q1 选 B）</h2><p class="lead">现在顾客端有五套聊天页、两套实时通道、三处算未读；改后一个收件箱、一套聊天页、一个实时通道，OpenIM 并行一段时间后下线</p>
+  <div class="arch-wrap">
+  <div class="col"><h3>现在<small>五套页面、两套实时、未读三处算</small></h3><div class="lane">
+    <div class="boxr"><div class="bx ui" style="flex:1.3"><b>MeMessages</b>五个列表接口 + 每 30 秒轮询；五张卡片按种类叠放</div><div class="bx bad" style="flex:1"><b>未读三处算</b>/customer/me 不算骑手和群；/customer/unread 不算闲置应聘；页面自己再加一遍</div></div>
+    <div class="boxr"><div class="bx ui"><b>ChatView / SupportChat</b>+ ChatPane（店铺、客服）</div><div class="bx ui"><b>RiderChat</b>骑手</div><div class="bx ui"><b>GroupChat</b>粉丝群</div><div class="bx ui"><b>DealChat</b>闲置、应聘</div></div>
+    <div class="boxr"><div class="bx oi" style="flex:1"><b>OpenIM WebSocket</b>每次进页面先登录再拉历史；已读每 6 秒轮询补</div><div class="bx sse" style="flex:1"><b>SSE /customer/events</b>骑手、闲置、应聘</div><div class="bx sse" style="flex:.8"><b>群 SSE</b>每群一个</div></div>
+    <div class="boxr"><div class="bx oi" style="flex:1"><b>OpenIM + MongoDB / Redis / Kafka / etcd / MinIO</b>6 个容器、约 1 GB 内存；回调到后端；浏览器测试进不了 CI</div><div class="arrow">回调<br>→</div><div class="bx pg" style="flex:1.2"><b>Go 后端 + PostgreSQL</b>五套会话表、五套消息表；店铺和客服的消息是 OpenIM 回调写的完整副本</div></div>
+    <div class="boxr"><div class="bx bad" style="flex:1"><b>同一个动作五套写法</b>图片 1 张 / 9 张；语音只有骑手；引用只有群；翻译只有骑手；本机不存任何记录</div></div>
+  </div></div>
+  <div class="col"><h3>改后<small>一个收件箱、一套聊天页、一个实时通道</small></h3><div class="lane">
+    <div class="boxr"><div class="bx ui" style="flex:1"><b>InboxView</b>一个收件箱：六种会话 + 通知，按时间排；置顶、免打扰、归档、搜索</div><div class="bx new" style="flex:1"><b>本机缓存 + 发件箱</b>IndexedDB：最近 50 个会话 × 200 条；没网排队按顺序发</div></div>
+    <div class="boxr"><div class="bx ui" style="flex:1.4"><b>ChatShell</b>一套聊天页：气泡、输入框、长按菜单、看图、录音、资料页；按能力表显示按钮</div><div class="bx ui" style="flex:1"><b>5 个适配器</b>store · support · rider · group · deal</div></div>
+    <div class="boxr"><div class="bx sse" style="flex:1"><b>一个 SSE /customer/events</b>提示：inbox、msg、typing、read、react、recall（不带内容）；打开群时照旧订阅群通道</div></div>
+    <div class="boxr"><div class="bx pg" style="flex:1"><b>Go 后端</b>收件箱一条查询合六个来源 + inbox_prefs；未读只算一处；统一发送：规则、去重、引用、撤回、回应在同一个事务</div><div class="bx pg" style="flex:1"><b>PostgreSQL</b>原有五套消息表 + reply_to / recalled_at / client_id；msg_reactions；历史不用搬</div></div>
+    <div class="boxr"><div class="bx oi" style="flex:1;opacity:.75;text-decoration:line-through;text-decoration-color:#b42318"><b>OpenIM</b></div><div class="bx" style="flex:2;border-color:#9ca3af"><b>引擎开关</b>默认 OpenIM → 切到“系统自带”，并行 7 天、只读 30 天后从部署里拿掉（Q1 选 A 则保留，新功能在旁边另做一份）</div></div>
+  </div>
+  <ul class="pts"><li>前端碰 OpenIM 的只有 <code>chat.ts</code>，后端只有 <code>im.go</code> 的 7 个函数，换引擎时页面对外的函数不变</li><li>骑手、粉丝群、闲置应聘三次实现都已经选了自己的接口和 SSE</li><li>钱和余额不动：卡片里领券、接龙下单走原来的接口</li></ul></div>
+  </div>
+  <div class="legend" style="justify-content:center"><span><i style="border-color:#b98a2f;background:#fff7e6"></i>页面</span><span><i style="border-color:#0f5132;background:#e7f5ee"></i>我们自己的实时通道</span><span><i style="border-color:#6b7280;background:#f3f4f6"></i>OpenIM</span><span><i style="border-color:#a02c20;background:#fdf1ef"></i>后端和数据库</span><span><i style="border-color:#1d4ed8;background:#eef2ff"></i>新加</span><span><i style="border-color:#b42318;background:#fdecea"></i>问题</span></div></div>`
+
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
