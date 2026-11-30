@@ -155,7 +155,7 @@ extend({
   'ad.sf.kind.image': ['商品图、店铺图', 'Pictures of goods and stores'], 'ad.sf.kind.media': ['宣传图片和视频', 'Promotional pictures and videos'],
   'ad.sf.kind.poster': ['视频封面', 'Video covers'], 'ad.sf.kind.banner': ['商城横幅', 'Marketplace banners'], 'ad.sf.kind.chat': ['聊天图片', 'Chat pictures'],
   'ad.sf.kind.support': ['客服图片', 'Support pictures'], 'ad.sf.kind.proof': ['送达照片', 'Delivery photos'], 'ad.sf.kind.door': ['门口照片', 'Door photos'],
-  'ad.sf.kind.avatar': ['顾客头像', 'Customer pictures'],
+  'ad.sf.kind.avatar': ['顾客头像', 'Customer pictures'], 'ad.sf.kind.post_photo': ['广场图片', 'Plaza pictures'],
   'ad.sf.cleaned': ['最近 7 天自动清理', 'Cleaned up in the last 7 days'], 'ad.sf.c_expired': ['作废的上传（没传完或没确认）', 'Uploads that expired'],
   'ad.sf.c_trashed': ['没人用了，移进回收站', 'Moved to the trash, no longer used'], 'ad.sf.c_deleted': ['回收站到期，彻底删除', 'Deleted for good from the trash'],
   'ad.sf.rules': ['规则：上传后没确认的 1 天后删除；确认了但一直没被用上的 7 天后进回收站；换下来的 1 天后进回收站；回收站保留 {pub} 天，聊天图片和照片这类私有文件保留 {priv} 天。', 'Rules: uploads never confirmed are deleted after a day; confirmed but never used go to the trash after 7 days; replaced files after a day; the trash is kept {pub} days, private files (chat pictures, photos) {priv} days.'],

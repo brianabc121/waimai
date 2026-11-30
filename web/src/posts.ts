@@ -17,6 +17,8 @@ export interface FeedPost {
   pinned?: boolean; comments_on: boolean; at: string; edited?: boolean; likes: number; comment_count: number; liked?: boolean
   likers: string[]; comments: PostComment[]; folded: number; mine?: boolean
   action?: PostAction; template?: string; brand_id?: number; card_refs?: CardRef[]
+  // the plaza (§7): topic, city, whether it is in the plaza, the store a customer tagged and "同款"
+  topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
 }
 export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
 export interface StorePostWeek { posts: number; likes: number; comments: number }
@@ -24,8 +26,10 @@ export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments:
 export interface PostIn {
   brand_ids: number[]; template: string; body: string; media: PostMedia[]; cards: CardRef[]
   publish_at?: string | null; pin: boolean; comments_on: boolean
+  // also to the plaza of the store's city (§7.5)
+  plaza: boolean
 }
-export interface CommunityMe { handle: string; nickname: string; avatar: boolean; age_ok: boolean; rules_ok: boolean; has_order: boolean; muted_until?: string; off: boolean; level: string; age_min: number }
+export interface CommunityMe { handle: string; nickname: string; avatar: boolean; age_ok: boolean; rules_ok: boolean; has_order: boolean; muted_until?: string; off: boolean; level: string; age_min: number; age_said?: number; paused?: boolean }
 export interface ModAction {
   id: number; kind: string; target_kind: string; target_id: number; excerpt: string; rule: number; auto: boolean
   until?: string; forever?: boolean; days: number; removed: number; note?: string; at: string; lifted?: boolean
@@ -51,7 +55,7 @@ export const translatePost = (kind: 'post' | 'comment', id: number, lang: string
   get<{ text: string }>(`/${kind === 'post' ? 'posts' : 'post-comments'}/${id}/translation?lang=${lang}`)
 export const report = (kind: 'post' | 'comment', id: number, reason: string, note: string) => post('/community/reports', { kind, id, reason, note })
 export const myCommunity = () => get<CommunityMe>('/customer/community')
-export const joinCommunity = (nickname: string) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname })
+export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')
 export const appealMine = (id: number, text: string) => post(`/customer/community/actions/${id}/appeal`, { text })
 export const avatarOf = (f: PostFace) => f.kind === 'brand' ? f.logo ?? '' : f.avatar && f.handle ? `/api/v1/people/${f.handle}/avatar` : ''
@@ -268,4 +272,9 @@ extend({
   'ps.folded': ['已折叠', 'Folded'], 'ps.replied': ['已回复', 'Answered'],
   'ps.reply_to_as': ['以 {name} 回复 {to}', 'Answer {to} as {name}'],
   'fd.report_done_store': ['已举报给平台，平台会尽快处理', 'Reported to the platform; it will look at it soon'],
+  // the plaza (§7.5): one post a day per branch goes to the plaza of its city
+  'ps.to_plaza': ['同时发到附近广场', 'Also post to the plaza nearby'],
+  'ps.to_plaza_hint': ['每家门店每天进广场 1 条（从早上 10 点算起，几个品牌合计），附近的顾客都能看到', 'One post a day per branch goes to the plaza (from 10 am, all brands together), where customers nearby see it'],
+  'ps.pz.in': ['已进广场', 'In the plaza'], 'ps.pz.held': ['进广场前审核中', 'Checked before the plaza'],
+  'ps.pz.out': ['未进广场', 'Not in the plaza'], 'ps.pz.ask': ['发布时进广场', 'Goes to the plaza when posted'],
 })

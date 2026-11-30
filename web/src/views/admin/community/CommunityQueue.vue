@@ -8,7 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { pick, t } from '../../../i18n'
 import { avatarOf, communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
-import { caseDetail, decide, MUTE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
+import { caseDetail, cleanSame, decide, MUTE_DAYS, PAUSE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
 
 const route = useRoute(), router = useRouter()
 const status = ref<'open' | 'closed'>('open')
@@ -30,14 +30,14 @@ const appealDays = ref(14)
 onMounted(() => { void load(); void rules().then(r => { appealDays.value = r.appeal_days }).catch(() => null) })
 watch([status, kind, source], load)
 
-const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, tr: '' })
+const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '' })
 async function read() {
   cur.value = null; d.tr = ''
   if (!openId.value) return
   try {
     const c = await caseDetail(openId.value)
     cur.value = c
-    Object.assign(d, { decision: c.ai_verdict === 'pass' ? 'keep' : 'remove', rule: c.ai_rule || c.rule || 0, note: '', mute: 0 })
+    Object.assign(d, { decision: c.ai_verdict === 'pass' ? 'keep' : 'remove', rule: c.ai_rule || c.rule || (c.sources.includes('dupe') ? 5 : 0), note: '', mute: 0, pause: 0 })
   } catch (e) { error.value = communityError(e) }
 }
 watch(openId, read, { immediate: true })
@@ -54,11 +54,29 @@ const notice = computed(() => {
   const c = cur.value
   if (!c) return ''
   if (d.decision === 'keep') return t('cy.notice_keep')
+  if (c.kind === 'person') return t('cy.notice_person')
+  if (d.decision === 'out') return c.customer_id ? t('cy.notice_out', { ex: excerpt.value, rule: d.rule || '?', days: appealDays.value }) : t('cy.notice_store')
   if (!customer.value) return t('cy.notice_store')
   const days = d.decision === 'severe' ? -1 : d.mute
   const mute = days === -1 ? t('cy.notice_forever') : days > 0 ? t('cy.notice_mute', { n: days }) : ''
   return t('cy.notice_remove', { what: t('cy.kind_' + c.kind), ex: excerpt.value, rule: d.rule || '?', mute, days: appealDays.value })
 })
+// what can be decided: a post can also be kept out of the plaza (§11.4)
+const choices = computed(() => cur.value?.kind === 'post' ? ['remove', 'out', 'keep', 'severe'] : ['remove', 'keep', 'severe'])
+// "疑似刷屏": every one of the same words of the last two days at once (§12.3)
+const cleaned = ref(-1)
+async function cleanBatch() {
+  const c = cur.value
+  if (!c) return
+  const rule = d.rule || 5
+  if (!confirm(t('cy.clean_same_confirm', { rule }))) return
+  busy.value = true; error.value = ''
+  try {
+    cleaned.value = (await cleanSame(c.id, rule)).removed
+    await load()
+    await read()
+  } catch (e) { error.value = communityError(e) } finally { busy.value = false }
+}
 const canDo = computed(() => !!cur.value && cur.value.status === 'open' && !busy.value && (d.decision === 'keep' || d.rule > 0))
 async function go() {
   const c = cur.value
@@ -66,7 +84,8 @@ async function go() {
   if (d.decision === 'severe' && !confirm(t('cy.severe_confirm'))) return
   busy.value = true; error.value = ''
   try {
-    await decide(c.id, { decision: d.decision, rule: d.decision === 'keep' ? 0 : d.rule, note: d.note.trim(), mute_days: d.decision === 'remove' && customer.value ? d.mute : 0 })
+    await decide(c.id, { decision: d.decision, rule: d.decision === 'keep' ? 0 : d.rule, note: d.note.trim(), mute_days: d.decision === 'remove' && customer.value ? d.mute : 0,
+      pause_days: d.decision !== 'keep' && !customer.value && c.kind !== 'person' ? d.pause : 0 })
     next(c.id)
     await load()
   } catch (e) { error.value = communityError(e) } finally { busy.value = false }
@@ -153,6 +172,11 @@ function keys(e: KeyboardEvent) {
             </div>
           </div>
 
+          <div v-if="cur.sources.includes('dupe') && cur.status === 'open'" class="card dupe" data-testid="cyq-dupe">
+            <span>{{ t('cy.same_batch') }}</span>
+            <button type="button" class="btn small" :disabled="busy" data-testid="cyq-clean-same" @click="cleanBatch">{{ t('cy.clean_same') }}</button>
+          </div>
+          <p v-if="cleaned >= 0" class="small" data-testid="cyq-cleaned">{{ t('cy.clean_same_done', { n: cleaned }) }}</p>
           <div v-if="cur.report_list.length" class="card" data-testid="cyq-reports">
             <h3>{{ t('cy.reports') }} {{ cur.report_list.length }} <small class="muted">{{ t('cy.score', { n: cur.reports, score: cur.report_score }) }}</small></h3>
             <div v-for="r in cur.report_list" :key="r.id" class="rep">
@@ -173,13 +197,18 @@ function keys(e: KeyboardEvent) {
             <label class="fld"><span class="small">{{ t('cy.rule') }}</span>
               <select v-model.number="d.rule" data-testid="cyq-rule"><option :value="0" disabled>—</option><option v-for="r in RULES" :key="r" :value="r">{{ t('cy.rule.' + r) }}</option></select></label>
             <div class="fld"><span class="small">{{ t('cy.this') }}</span>
-              <label v-for="x in ['remove', 'keep', 'severe']" :key="x" class="radio" :class="{ severe: x === 'severe' }">
+              <label v-for="x in choices" :key="x" class="radio" :class="{ severe: x === 'severe' }">
                 <input v-model="d.decision" type="radio" :value="x" :data-decision="x" /> {{ t('cy.d.' + x) }}</label>
               <p v-if="d.decision === 'severe'" class="small bad-text">{{ t('cy.severe_hint') }}</p>
             </div>
             <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ t('cy.mute') }}</span>
               <div class="seg">
                 <button v-for="n in MUTE_DAYS" :key="n" type="button" :class="{ on: d.mute === n }" :data-mute="n" @click="d.mute = n">{{ t('cy.mute_' + n) }}</button>
+              </div>
+            </div>
+            <div v-if="!customer && cur.kind === 'post' && d.decision !== 'keep'" class="fld"><span class="small">{{ t('cy.pause') }}</span>
+              <div class="seg">
+                <button v-for="n in PAUSE_DAYS" :key="n" type="button" :class="{ on: d.pause === n }" :data-pause="n" @click="d.pause = n">{{ t('cy.pause_' + n) }}</button>
               </div>
             </div>
             <label class="fld"><span class="small">{{ t('cy.note') }}</span><input v-model="d.note" maxlength="500" data-testid="cyq-note" /></label>
@@ -232,6 +261,7 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .fld select, .fld input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .radio { display: flex; gap: 8px; align-items: center; }
 .radio.severe { color: var(--bad); }
+.dupe { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fdf0d5; }
 .bad-text { color: var(--bad); margin: 0; }
 .notice { background: #f6f2ec; border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .foot { margin-top: 4px; }

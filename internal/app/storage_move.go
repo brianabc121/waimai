@@ -49,6 +49,7 @@ var moveSources = []moveSource{
 	{"proof", "delivery_proofs", "task_id", "image", "object", "proof", "'image/jpeg'", "branch_id"},
 	{"door", "customer_address_photos", "address_id", "image", "object", "door", "'image/jpeg'", "0"},
 	{"avatar", "customer_avatars", "customer_id", "image", "object", "avatar", "'image/jpeg'", "0"},
+	{"post_photo", "post_photos", "token", "image", "object", "post_photo", "'image/jpeg'", "0"},
 }
 
 const (

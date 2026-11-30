@@ -2,6 +2,7 @@
 // on top of them (writing a comment, reporting, a picture full screen, a
 // short note) and the steps every page takes the same way.
 import { reactive } from 'vue'
+import { ApiError } from '../../api'
 import type { Router } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -10,10 +11,17 @@ import { communityError, likePost, postDetail, type FeedPost, type PostComment, 
 export const fx = reactive({
   // the box to write a comment, or an answer to one
   write: null as null | { post: FeedPost; reply?: PostComment; slug: string },
-  report: null as null | { kind: 'post' | 'comment'; id: number },
+  // handle: the writer, whom the reporter may block at the same time (a person: their page)
+  report: null as null | { kind: 'post' | 'comment' | 'person'; id: number; handle?: string },
+  // the first time someone writes (§8.1): then is what they were doing
+  gate: null as null | { age_min: number; then: () => void },
   view: null as null | { media: PostMedia[]; at: number },
   note: '',
+  // the last person blocked here: the lists take their posts out
+  blocked: '',
 })
+
+export function blocked(handle: string) { fx.blocked = handle }
 
 let noteTimer = 0
 export function note(s: string) {
@@ -49,9 +57,17 @@ export async function writeComment(router: Router, p: FeedPost, slug: string, re
   fx.write = { post: p, reply, slug }
 }
 
-export async function reportIt(router: Router, kind: 'post' | 'comment', id: number, slug = '') {
+export async function reportIt(router: Router, kind: 'post' | 'comment' | 'person', id: number, slug = '', handle = '') {
   if (!(await signedIn(router, slug))) return
-  fx.report = { kind, id }
+  fx.report = { kind, id, handle: handle || undefined }
+}
+
+// gateOr opens the first-time sheet when that is what stopped the writing,
+// and does `then` once it is done; answers whether it did.
+export function gateOr(e: unknown, then: () => void): boolean {
+  if (!(e instanceof ApiError) || e.code !== 'COMMUNITY_GATE') return false
+  fx.gate = { age_min: Number(e.details?.age_min ?? 0), then }
+  return true
 }
 
 // fresh reads a post again after the reader wrote under it

@@ -57,6 +57,8 @@ var uploadKinds = map[string]uploadKind{
 	"proof":  {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"rider"}, false},
 	"door":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	"avatar": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// a customer's pictures of a post in the plaza: public, as the stores' are
+	"post_photo": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 }
 
 // maxOf is the largest file of a type the kind takes.
@@ -602,6 +604,7 @@ var objectRefs = [][2]string{
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},
 	{"customer_avatars", "object"},
+	{"post_photos", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

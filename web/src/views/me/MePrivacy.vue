@@ -1,0 +1,72 @@
+<script setup lang="ts">
+// "我的 → 隐私设置" (docs/FEED_PLAZA_DESIGN.md §9.2, 效果图 05): who sees the
+// customer's page, whether it shows their city and the stores they ordered
+// from; the block list, the community record and rules, closing the account.
+import { onMounted, reactive, ref } from 'vue'
+import { t } from '../../i18n'
+import { myBlocks, myPrivacy, plazaError, savePrivacy, type Privacy } from '../../plaza'
+import MePage from './MePage.vue'
+
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false })
+const blocked = ref(0)
+const ready = ref(false), error = ref(''), saved = ref(false)
+onMounted(async () => {
+  try {
+    const [pv, bl] = await Promise.all([myPrivacy(), myBlocks()])
+    Object.assign(p, pv)
+    blocked.value = bl.people.length + bl.brands.length
+  } catch (e) { error.value = plazaError(e) }
+  ready.value = true
+})
+let timer = 0
+async function save() {
+  error.value = ''
+  try {
+    Object.assign(p, await savePrivacy({ ...p }))
+    saved.value = true
+    clearTimeout(timer); timer = window.setTimeout(() => { saved.value = false }, 1600)
+  } catch (e) { error.value = plazaError(e) }
+}
+const tiers = ['all', 'month', 'self'] as const
+</script>
+
+<template>
+  <MePage :title="t('me.privacy')" layout="narrow">
+    <div v-if="error" class="banner bad" data-testid="privacy-error">{{ error }}</div>
+    <template v-if="ready">
+      <div class="card">
+        <h2>{{ t('pz.who_sees') }}</h2>
+        <label v-for="v in tiers" :key="v" class="tier" :data-v="v">
+          <input v-model="p.visibility" type="radio" :value="v" @change="save" />
+          <span><b>{{ t('pz.v.' + v) }}</b><small>{{ t('pz.v.' + v + '_sub') }}</small></span>
+        </label>
+      </div>
+      <div class="card me-rows">
+        <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
+        <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
+      </div>
+      <div class="card me-rows">
+        <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ t('pz.people_n', { n: blocked }) }} ›</span></router-link>
+        <router-link to="/me/community">{{ t('pz.my_record') }}<span class="v">›</span></router-link>
+        <router-link to="/me/rules">{{ t('pz.rules') }}<span class="v">›</span></router-link>
+        <router-link to="/me/close" class="red" data-testid="privacy-close">{{ t('pz.close') }}<span class="v">›</span></router-link>
+      </div>
+      <p class="note">🛡 {{ t('pz.privacy_note') }}</p>
+    </template>
+    <div v-if="saved" class="me-toast" role="status" data-testid="privacy-saved">{{ t('pz.saved') }}</div>
+  </MePage>
+</template>
+
+<style scoped>
+.tier { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.tier:last-child { border-bottom: 0; }
+.tier input { margin-top: 3px; accent-color: var(--red); }
+.tier span { display: grid; gap: 2px; }
+.tier small, .sw small { color: var(--muted); font-size: 12px; display: block; }
+.sw { justify-content: space-between; }
+.sw input { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 14px; background: #e3d6c4; position: relative; cursor: pointer; flex: none; border: 0; transition: background .2s; }
+.sw input::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: inset-inline-start .2s; }
+.sw input:checked { background: var(--red); }
+.sw input:checked::after { inset-inline-start: 21px; }
+.red { color: var(--red) !important; }
+</style>

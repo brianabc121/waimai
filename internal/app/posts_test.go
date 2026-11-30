@@ -40,7 +40,8 @@ func defaultRules() app.CommunityRules {
 		New: app.CommunityLevel{Posts: 2, Comments: 10, Likes: 100}, Normal: app.CommunityLevel{Posts: 5, Comments: 50, Likes: 300},
 		Limited: app.CommunityLevel{Posts: 1, Comments: 5, Likes: 100}, NewDays: 7, NewWrites: 3, LimitedDays: 30,
 		PostGapMinutes: 5, CommentGapSecs: 10, CommentsPerPost: 10, LikesPerMinute: 30, BrandPostsDay: 10, BrandRepliesMinute: 10,
-		ReportAbuseCount: 10, ReportAbusePct: 90, ReportLowWeight: 0.2, AppealDays: 14}
+		ReportAbuseCount: 10, ReportAbusePct: 90, ReportLowWeight: 0.2, AppealDays: 14,
+		PlazaOpenStores: 3, SlowPostMinutes: 30, SlowCommentSecs: 60, SameCount: 3, PlazaDayHour: 10, StoreHeldDays: 30}
 }
 
 // eater is a customer who had an order at the store and took the rules:

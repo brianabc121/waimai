@@ -122,13 +122,19 @@ export function plain(minor: number): string {
   const v = minor / 100
   return (Number.isInteger(v) ? String(v) : v.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
-export const describe = (e: unknown) => (e as { code?: string }).code === 'NETWORK' ? t('offline') : (e as Error).message
+export function describe(e: unknown): string {
+  const x = e as { code?: string; message?: string; details?: { next?: string } }
+  if (x.code === 'NETWORK') return t('offline')
+  // a name is changed once in 7 days in the community (docs/FEED_PLAZA_DESIGN.md §9.3)
+  if (x.code === 'NAME_TOO_SOON') return t('me.e_name_soon', { day: x.details?.next ? new Date(x.details.next).toLocaleDateString(intlTag()) : '' })
+  return x.message ?? String(e)
+}
 
 extend({
   'cn.brand': ['外卖商城', 'Food Market'], 'cn.orders': ['我的订单', 'My orders'], 'cn.center': ['个人中心', 'My account'],
   'cn.g_wallet': ['资产和优惠', 'Money and offers'], 'cn.g_daily': ['常用服务', 'Everyday'], 'cn.g_more': ['更多服务', 'More'],
   'cn.recent': ['最近订单', 'Recent orders'], 'cn.all_orders': ['全部订单', 'All orders'], 'cn.no_orders': ['还没有订单，去商城逛逛吧', 'No orders yet. Have a look around.'],
-  'me.home': ['首页', 'Home'], 'me.orders': ['订单', 'Orders'], 'me.me': ['我的', 'Me'],
+  'me.home': ['首页', 'Home'], 'me.orders': ['订单', 'Orders'], 'me.me': ['我的', 'Me'], 'me.plaza': ['广场', 'Plaza'],
   'me.login': ['登录 / 注册', 'Log in or sign up'], 'me.login_hint': ['登录后查看订单、收藏和消息', 'Log in to see your orders, favourites and messages'],
   'me.member_no': ['会员号：{no}', 'Member no. {no}'], 'me.settings': ['设置', 'Settings'], 'me.share': ['分享', 'Share'],
   'me.link_copied': ['链接已复制', 'Link copied'],
@@ -138,7 +144,8 @@ extend({
   'me.no_offers': ['暂无可用优惠，去店铺看看吧', 'No offers right now. Have a look at a store.'],
   'me.favorites': ['我的收藏', 'Favourites'], 'me.support': ['我的客服', 'Support'], 'me.reviews': ['我的评价', 'My reviews'],
   'me.messages': ['我的消息', 'Messages'], 'me.apply': ['免费开店', 'Open your store'], 'me.addresses': ['收货地址', 'Addresses'],
-  'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.help': ['账号疑问', 'Account help'],
+  'me.store_credit': ['店铺余额', 'Store balances'], 'me.about': ['关于我们', 'About us'], 'me.feedback': ['意见反馈', 'Feedback'], 'me.community': ['社区记录', 'Community record'], 'me.privacy': ['隐私设置', 'Privacy'],
+  'me.e_name_soon': ['昵称 7 天只能改一次，{day} 以后再改', 'The name can be changed once in 7 days: after {day}'], 'me.help': ['账号疑问', 'Account help'],
   'me.common': ['常用服务', 'Everyday'], 'me.more_services': ['更多服务', 'More'],
   'me.need_login': ['请先登录', 'Please log in first'],
   // profile and settings

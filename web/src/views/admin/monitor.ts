@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0, communityPaused: false })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -42,6 +42,8 @@ export async function loadCommunity() {
   const c = (await get<{ counts: Record<string, number> }>('/admin/community/queue?page_size=1')).counts
   monitor.community = (c.p1 ?? 0) + (c.p2 ?? 0)
   monitor.appeals = c.appeals ?? 0
+  // the platform's switch (§12.5): while it is on every page says so
+  monitor.communityPaused = (await get<{ paused?: boolean }>('/admin/community/settings')).paused ?? false
 }
 
 export async function loadWorkerStatus(): Promise<WorkerStatus> {
