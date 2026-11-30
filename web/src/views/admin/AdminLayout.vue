@@ -3,13 +3,14 @@ import './strings'
 import './i18nStrings'
 import './newStoreStrings'
 import './cardSendStrings'
+import './community/community'
 import '../../bills'
 import '../../walletLedger'
 import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
-import { loadAIProblems, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
+import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
 
 const router = useRouter()
@@ -22,7 +23,7 @@ let stop = () => {}, stopSupport = () => {}
 onMounted(() => {
   if (!session.user?.is_platform_admin) return
   stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems()]).catch(() => {}), 60)
-  stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications()]).catch(() => {}), 20)
+  stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
 onUnmounted(() => { stop(); stopSupport() })
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/admin/login') }
@@ -58,6 +59,12 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/chats" :class="{ 'router-link-active': $route.path === '/admin/rider-chats' }" data-testid="nav-chats">{{ t('ad.chats') }}</router-link>
       <router-link to="/admin/card-sends" data-testid="nav-card-sends">{{ t('ad.cs.nav') }}</router-link>
       <router-link to="/admin/assistant" data-testid="nav-assistant">{{ t('ad.assistant') }}</router-link>
+      <div class="grp">{{ t('cy.nav') }}</div>
+      <router-link to="/admin/community" data-testid="nav-community">{{ t('cy.queue') }}<span v-if="monitor.community" class="badge" data-testid="community-badge">{{ monitor.community > 99 ? '99+' : monitor.community }}</span></router-link>
+      <router-link to="/admin/community/people" data-testid="nav-community-people">{{ t('cy.people') }}</router-link>
+      <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
+      <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
+      <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
       <div class="grp">{{ t('ad.g_system') }}</div>
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
       <router-link to="/admin/ai-relays" data-testid="nav-ai-relays">{{ t('ad.ai_relays') }}<span v-if="monitor.aiProblems" class="badge" data-testid="ai-relays-badge">{{ monitor.aiProblems }}</span></router-link>

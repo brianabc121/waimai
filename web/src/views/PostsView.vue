@@ -1,0 +1,284 @@
+<script setup lang="ts">
+// "店铺动态" in the back office (docs/FEED_PLAZA_DESIGN.md §5): the store's
+// posts with this week's numbers, writing and editing one, pinning, and a
+// drawer with each post's comments, where the store answers in its brand's
+// name, folds a comment or reports it. A store cannot delete a customer's
+// comment. A post the platform took down shows why, with an appeal.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { intlTag, t } from '../i18n'
+import { session } from '../session'
+import { brandsHere, multiBrand, useBrandPick } from '../brands'
+import { appealStore, communityError, deletePost, deleteStoreComment, foldComment, pinPost, postsNew, REPORT_REASONS, reportComment, seenComments,
+  storeComments, storePosts, storeReply, type FeedPost, type PostComment, type StorePostList } from '../posts'
+import BrandSeg from './brands/BrandSeg.vue'
+import PostCompose from './feed/PostCompose.vue'
+import '../officeStrings'
+
+const bid = session.branchId!
+const brands = computed(() => brandsHere().filter(b => b.active))
+const { pick: brand } = useBrandPick('posts', brandsHere, true)
+const filters = ['all', 'published', 'scheduled', 'held', 'removed'] as const
+const filter = ref<typeof filters[number]>('all')
+const data = ref<StorePostList | null>(null)
+const error = ref(''), note = ref(''), busy = ref(false)
+
+async function load(more = false) {
+  error.value = ''
+  try {
+    const r = await storePosts(bid, filter.value, more ? data.value?.posts.length ?? 0 : 0, brand.value)
+    data.value = more && data.value ? { ...r, posts: [...data.value.posts, ...r.posts] } : r
+  } catch (e) { error.value = communityError(e) }
+}
+const newComments = ref(0)
+onMounted(async () => {
+  await load()
+  newComments.value = data.value?.new_comments ?? 0
+  if (newComments.value) { void seenComments(bid).catch(() => null); postsNew.value = 0 }
+})
+watch([filter, brand], () => load())
+
+// ---- writing ----
+const compose = ref<{ post: FeedPost | null } | null>(null)
+function done(msg: string) {
+  compose.value = null
+  note.value = msg
+  setTimeout(() => { note.value = '' }, 4000)
+  void load()
+}
+
+// ---- a row ----
+const brandName = (p: FeedPost) => brands.value.find(b => b.id === p.brand_id)?.name ?? p.author.name
+const when = (at: string) => new Date(at).toLocaleString(intlTag(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const thumb = (p: FeedPost) => p.media[0]?.t === 'video' ? p.media[0].poster ?? '' : p.media[0]?.url ?? ''
+const stCls: Record<string, string> = { published: 'ok', scheduled: 'info', checking: 'warn', pending: 'warn', folded: 'warn', removed: 'bad' }
+function stText(p: FeedPost) {
+  return p.status === 'scheduled' ? t('ps.st.scheduled', { day: when(p.at) }) : t('ps.st.' + p.status)
+}
+async function run(f: () => Promise<unknown>) {
+  busy.value = true; error.value = ''
+  try { await f(); await load() } catch (e) { error.value = communityError(e) }
+  busy.value = false
+}
+const pin = (p: FeedPost) => run(() => pinPost(bid, p.id, !p.pinned))
+const remove = (p: FeedPost) => { if (confirm(t('ps.delete_confirm'))) void run(() => deletePost(bid, p.id)) }
+
+// ---- an appeal ----
+const appeal = reactive({ id: 0, text: '' })
+async function sendAppeal(p: FeedPost) {
+  if (!p.action || !appeal.text.trim()) return
+  await run(() => appealStore(bid, p.action!.id, appeal.text.trim()))
+  if (!error.value) { appeal.id = 0; appeal.text = ''; note.value = t('ps.appeal_sent') }
+}
+const canAppeal = (p: FeedPost) => !!p.action && !p.action.appeal && !!p.action.appeal_until && new Date(p.action.appeal_until).getTime() > Date.now()
+
+// ---- the comments drawer ----
+const drawer = ref<FeedPost | null>(null)
+const comments = ref<PostComment[] | null>(null)
+const reply = reactive({ to: null as PostComment | null, body: '', busy: false, error: '' })
+const rep = reactive({ id: 0, reason: '', note: '' })
+async function openComments(p: FeedPost) {
+  drawer.value = p; comments.value = null
+  Object.assign(reply, { to: null, body: '', error: '' })
+  await readComments()
+}
+async function readComments() {
+  if (!drawer.value) return
+  try { comments.value = (await storeComments(bid, drawer.value.id)).comments } catch (e) { reply.error = communityError(e) }
+}
+const tops = computed(() => (comments.value ?? []).filter(c => !c.parent_id))
+const answersOf = (c: PostComment) => (comments.value ?? []).filter(x => x.parent_id === c.id)
+const answered = (c: PostComment) => answersOf(c).some(x => x.author.kind === 'brand')
+async function sendReply() {
+  const p = drawer.value
+  if (!p || !reply.body.trim() || reply.busy) return
+  reply.busy = true; reply.error = ''
+  try {
+    await storeReply(bid, p.id, reply.body.trim(), reply.to?.id ?? 0)
+    reply.body = ''; reply.to = null
+    await readComments()
+    void load()
+  } catch (e) { reply.error = communityError(e) } finally { reply.busy = false }
+}
+async function act(f: () => Promise<unknown>) {
+  reply.error = ''
+  try { await f(); await readComments() } catch (e) { reply.error = communityError(e) }
+}
+const fold = (c: PostComment) => act(() => foldComment(bid, c.id, !c.folded))
+const dropMine = (c: PostComment) => { if (confirm(t('fd.delete_confirm'))) void act(() => deleteStoreComment(bid, c.id)) }
+async function sendReport() {
+  if (!rep.id || !rep.reason) return
+  await act(() => reportComment(bid, rep.id, rep.reason, rep.note.trim()))
+  if (!reply.error) { rep.id = 0; rep.reason = ''; rep.note = ''; note.value = t('fd.report_done_store') }
+}
+const replyAs = computed(() => drawer.value ? brandName(drawer.value) : '')
+const drawerCount = computed(() => comments.value ? comments.value.length : drawer.value?.comment_count ?? 0)
+const ago = (a: number, b: number) => b ? Math.round((a - b) * 100 / b) : 0
+</script>
+
+<template>
+  <div class="ox warm">
+  <div class="page ox-page" data-testid="posts-page">
+    <div class="ox-head">
+      <div><h1>{{ t('ps.nav') }}</h1><p class="ox-sub">{{ t('ps.intro') }}</p></div>
+      <div class="ox-acts">
+        <BrandSeg v-if="multiBrand() && !compose" v-model="brand" :brands="brands" all />
+        <button v-if="!compose" class="btn primary" data-testid="post-new" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
+      </div>
+    </div>
+    <div v-if="note" class="banner ok" data-testid="posts-note">{{ note }}</div>
+    <div v-if="error" class="banner bad" data-testid="posts-error">{{ error }}</div>
+
+    <template v-if="compose">
+      <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" @done="done" @cancel="compose = null" />
+    </template>
+
+    <template v-else>
+      <div v-if="data" class="ox-stats" data-testid="posts-week">
+        <div class="ox-stat"><span class="l">{{ t('ps.w_posts') }}</span><span class="v">{{ data.week.posts }}</span>
+          <small class="muted">{{ t('ps.w_last', { n: data.last_week.posts }) }}</small></div>
+        <div class="ox-stat"><span class="l">{{ t('ps.w_likes') }}</span><span class="v">{{ data.week.likes }}</span>
+          <small class="muted" v-if="data.last_week.likes">{{ ago(data.week.likes, data.last_week.likes) >= 0 ? '+' : '' }}{{ ago(data.week.likes, data.last_week.likes) }}%</small></div>
+        <div class="ox-stat"><span class="l">{{ t('ps.w_comments') }}</span><span class="v">{{ data.week.comments }}</span>
+          <small v-if="newComments" class="new" data-testid="posts-new-comments">{{ t('ps.new_comments', { n: newComments }) }}</small></div>
+      </div>
+
+      <div class="ox-tabs" role="tablist">
+        <button v-for="x in filters" :key="x" type="button" :class="{ on: filter === x }" :data-filter="x" @click="filter = x">{{ t('ps.f.' + x) }}</button>
+      </div>
+
+      <section class="ox-panel">
+        <div v-if="data && !data.posts.length" class="ox-empty" data-testid="posts-empty">{{ t('ps.empty') }}</div>
+        <div v-for="p in data?.posts ?? []" :key="p.id" class="prow" :class="{ gone: p.status === 'removed' }" data-testid="store-post" :data-id="p.id" :data-status="p.status">
+          <span class="th"><img v-if="thumb(p)" :src="thumb(p)" alt="" loading="lazy" /><i v-else>{{ [...(p.body || '·')][0] }}</i></span>
+          <div class="main">
+            <div class="txt">{{ p.body || '—' }}</div>
+            <div class="sub">
+              <span class="ox-pill" :class="stCls[p.status]" data-testid="post-status">{{ stText(p) }}</span>
+              <span v-if="p.pinned" class="ox-tag gold">{{ t('fd.pinned') }}</span>
+              <span v-if="multiBrand()" class="ox-tag">{{ brandName(p) }}</span>
+              <span v-if="p.status !== 'scheduled'" class="muted small">{{ when(p.at) }}</span>
+              <span class="muted small">♡ {{ p.likes }} · {{ t('fd.comment') }} {{ p.comment_count }}</span>
+            </div>
+            <div v-if="p.status === 'removed' && p.action" class="why" data-testid="post-removed">
+              {{ t('ps.removed_why', { rule: p.action.rule }) }}
+              <span v-if="p.action.appeal" class="ox-tag">{{ t('fd.ap.' + p.action.appeal) }}</span>
+              <button v-else-if="canAppeal(p) && appeal.id !== p.id" type="button" class="btn small" data-testid="post-appeal" @click="appeal.id = p.id; appeal.text = ''">{{ t('ps.appeal') }}</button>
+              <div v-if="appeal.id === p.id" class="apl">
+                <textarea v-model="appeal.text" rows="2" maxlength="500" :placeholder="t('ps.appeal_ph')" data-testid="post-appeal-text"></textarea>
+                <button type="button" class="btn primary small" :disabled="busy || !appeal.text.trim()" data-testid="post-appeal-send" @click="sendAppeal(p)">{{ t('fd.appeal_send') }}</button>
+              </div>
+            </div>
+          </div>
+          <span class="ox-ops">
+            <button v-if="p.status !== 'removed' && p.status !== 'scheduled'" class="op red" data-testid="post-comments" @click="openComments(p)">{{ t('ps.comments', { n: p.comment_count }) }}</button>
+            <button v-if="p.status !== 'removed'" class="op" data-testid="post-edit" @click="compose = { post: p }">{{ t('ps.do_edit') }}</button>
+            <button v-if="p.status === 'published'" class="op" :disabled="busy" data-testid="post-pin" @click="pin(p)">{{ p.pinned ? t('ps.pin_off') : t('ps.pin_on') }}</button>
+            <button class="op bad" :disabled="busy" data-testid="post-delete" @click="remove(p)">{{ t('ps.delete') }}</button>
+          </span>
+        </div>
+        <div v-if="data?.more" style="padding:12px"><button class="btn block" @click="load(true)">{{ t('fd.more') }}</button></div>
+      </section>
+      <button class="btn primary fab" data-testid="post-new-phone" @click="compose = { post: null }">＋ {{ t('ps.new') }}</button>
+    </template>
+
+    <!-- the comments of a post -->
+    <div v-if="drawer" class="sheet-mask side" @click.self="drawer = null">
+      <div class="sheet ps-drawer" data-testid="post-drawer">
+        <div class="sheet-head row between"><b class="ell">{{ t('ps.comments', { n: drawerCount }) }} · {{ drawer.body.slice(0, 20) }}</b>
+          <button type="button" class="btn link small" @click="drawer = null">{{ t('fd.close') }}</button></div>
+        <div class="sheet-body">
+          <p class="muted small">{{ t('ps.fold_hint') }}</p>
+          <div v-if="comments && !comments.length" class="muted" style="padding:20px 0;text-align:center">{{ t('ps.no_comments') }}</div>
+          <div v-for="c in tops" :key="c.id" class="dcm" :class="{ folded: c.folded }" data-testid="drawer-comment" :data-id="c.id">
+            <div class="hd"><b>{{ c.author.name }}</b><span class="muted small">{{ when(c.at) }}</span>
+              <span v-if="c.folded" class="ox-tag">{{ t('ps.folded') }}</span></div>
+            <div class="bd">{{ c.body }}</div>
+            <div class="ops">
+              <template v-if="c.author.kind === 'customer'">
+                <button type="button" class="link" data-testid="dc-reply" @click="reply.to = c">{{ answered(c) ? t('ps.replied') : t('fd.reply') }}</button>
+                <button type="button" class="link" data-testid="dc-fold" @click="fold(c)">{{ c.folded ? t('ps.unfold') : t('ps.fold') }}</button>
+                <button type="button" class="link" data-testid="dc-report" @click="rep.id = c.id; rep.reason = ''">{{ t('fd.report') }}</button>
+              </template>
+              <button v-else type="button" class="link" @click="dropMine(c)">{{ t('fd.delete') }}</button>
+            </div>
+            <div v-if="rep.id === c.id" class="rep">
+              <select v-model="rep.reason" data-testid="dc-report-reason"><option value="" disabled>{{ t('fd.report_title') }}</option>
+                <option v-for="r in REPORT_REASONS" :key="r" :value="r">{{ t('fd.r.' + r) }}</option></select>
+              <input v-model="rep.note" maxlength="300" :placeholder="t('fd.report_note')" />
+              <button type="button" class="btn small primary" :disabled="!rep.reason" data-testid="dc-report-send" @click="sendReport">{{ t('fd.report_send') }}</button>
+            </div>
+            <div v-for="a in answersOf(c)" :key="a.id" class="ans" :class="{ folded: a.folded }" data-testid="drawer-comment" :data-id="a.id">
+              <b :class="{ store: a.author.kind === 'brand' }">{{ a.author.name }}</b><template v-if="a.reply_to"> {{ t('fd.reply_to') }} {{ a.reply_to }}</template>：{{ a.body }}
+              <span class="ops">
+                <template v-if="a.author.kind === 'customer'">
+                  <button type="button" class="link" @click="reply.to = a">{{ t('fd.reply') }}</button>
+                  <button type="button" class="link" @click="fold(a)">{{ a.folded ? t('ps.unfold') : t('ps.fold') }}</button>
+                  <button type="button" class="link" @click="rep.id = a.id; rep.reason = ''">{{ t('fd.report') }}</button>
+                </template>
+                <button v-else type="button" class="link" @click="dropMine(a)">{{ t('fd.delete') }}</button>
+              </span>
+              <div v-if="rep.id === a.id" class="rep">
+                <select v-model="rep.reason"><option value="" disabled>{{ t('fd.report_title') }}</option>
+                  <option v-for="r in REPORT_REASONS" :key="r" :value="r">{{ t('fd.r.' + r) }}</option></select>
+                <input v-model="rep.note" maxlength="300" :placeholder="t('fd.report_note')" />
+                <button type="button" class="btn small primary" :disabled="!rep.reason" @click="sendReport">{{ t('fd.report_send') }}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-if="drawer.comments_on" class="sheet-foot">
+          <div class="small muted">{{ reply.to ? t('ps.reply_to_as', { name: replyAs, to: reply.to.author.name }) : t('ps.reply_as', { name: replyAs }) }}
+            <button v-if="reply.to" type="button" class="link" @click="reply.to = null">✕</button></div>
+          <div v-if="reply.error" class="banner bad small">{{ reply.error }}</div>
+          <div class="row">
+            <input v-model="reply.body" class="grow" maxlength="300" data-testid="dc-reply-box" @keydown.enter.prevent="sendReply" />
+            <button type="button" class="btn primary" :disabled="reply.busy || !reply.body.trim()" data-testid="dc-reply-send" @click="sendReply">{{ t('fd.reply') }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</template>
+
+<style scoped>
+.ps-h2 { font-size: 18px; margin: 0; color: #2f1810; }
+.ox-stat .new { color: var(--brand); font-weight: 700; }
+.ox-tabs > button.on { color: var(--brand); border-bottom: 2px solid var(--brand); }
+.prow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.prow.gone { background: #fff4f2; }
+.th { width: 64px; height: 64px; border-radius: 8px; background: #f1e3cf; overflow: hidden; display: grid; place-items: center; color: var(--brand); font-weight: 700; font-size: 22px; }
+.th img { width: 100%; height: 100%; object-fit: cover; }
+.th i { font-style: normal; }
+.main { min-width: 0; display: grid; gap: 6px; }
+.txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #2f1810; font-weight: 600; }
+.sub { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.why { color: var(--bad); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.apl { flex-basis: 100%; display: flex; gap: 8px; align-items: flex-start; }
+.apl textarea { flex: 1; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.fab { display: none; }
+.ps-drawer { width: 100%; }
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcm { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.dcm.folded > .bd, .ans.folded { opacity: .55; }
+.hd { display: flex; gap: 8px; align-items: center; }
+.bd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ops { display: inline-flex; gap: 12px; margin-inline-start: 6px; }
+.link { border: 0; background: none; padding: 0; color: #6f5a4b; cursor: pointer; font-size: 13px; }
+.ans { margin-top: 4px; background: #f7f1e8; border-radius: 6px; padding: 6px 10px; font-size: 14px; overflow-wrap: anywhere; }
+.ans b.store { color: var(--brand); }
+.rep { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.rep select, .rep input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.sheet-foot .row { display: flex; gap: 8px; margin-top: 6px; }
+.sheet-foot input.grow { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+@media (min-width: 768px) { .ps-drawer { max-width: 440px; height: 100%; max-height: none; border-radius: 0; } }
+@media (max-width: 767px) {
+  .prow { grid-template-columns: 56px minmax(0, 1fr); }
+  .th { width: 56px; height: 56px; }
+  .prow > .ox-ops { grid-column: 1 / -1; justify-content: flex-start; }
+  .ox-head .btn.primary { display: none; }
+  .fab { display: block; position: fixed; inset-inline-end: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 20; border-radius: 999px; padding: 12px 20px; box-shadow: 0 6px 18px rgba(160, 44, 32, .35); }
+}
+</style>

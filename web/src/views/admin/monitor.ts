@@ -4,7 +4,7 @@ import { reactive } from 'vue'
 import { get } from '../../api'
 import type { WorkerStatus } from './types'
 
-export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0 })
+export const monitor = reactive({ failedJobs: 0, supportUnread: 0, newApplications: 0, walletProblems: 0, newStores: 0, aiProblems: 0, community: 0, appeals: 0 })
 
 // loadNewApplications counts the applications to join nobody has contacted
 // yet (most come from the company website), for the "Customers" link.
@@ -34,6 +34,14 @@ export async function loadWalletCheck() {
 // keys it turned off, models in use that no line serves.
 export async function loadAIProblems() {
   monitor.aiProblems = (await get<{ problems: number }>('/admin/ai/relays/alerts')).problems
+}
+
+// loadCommunity counts what waits in the community's queue: hidden by
+// reports or held before going out (docs/FEED_PLAZA_DESIGN.md §11.7), and appeals.
+export async function loadCommunity() {
+  const c = (await get<{ counts: Record<string, number> }>('/admin/community/queue?page_size=1')).counts
+  monitor.community = (c.p1 ?? 0) + (c.p2 ?? 0)
+  monitor.appeals = c.appeals ?? 0
 }
 
 export async function loadWorkerStatus(): Promise<WorkerStatus> {

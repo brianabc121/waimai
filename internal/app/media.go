@@ -140,7 +140,7 @@ func scanMedia(row pgx.Row) (*Media, error) {
 }
 
 func listMedia(ctx context.Context, q Querier, branchID int64, activeOnly bool) ([]Media, error) {
-	rows, err := q.Query(ctx, `SELECT `+mediaCols+` FROM store_media WHERE branch_id=$1 AND (active OR NOT $2)
+	rows, err := q.Query(ctx, `SELECT `+mediaCols+` FROM store_media WHERE branch_id=$1 AND purpose='carousel' AND (active OR NOT $2)
 		ORDER BY sort, id`, branchID, activeOnly)
 	if err != nil {
 		return nil, err
@@ -164,10 +164,28 @@ func (a *App) ListMedia(ctx context.Context, branchID int64) ([]Media, error) {
 
 // AddMedia stores an uploaded picture, GIF or video at the end of the list.
 func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaInput) (*Media, error) {
+	return a.addMedia(ctx, branchID, up, in, "carousel")
+}
+
+// AddPostVideo keeps the video of a post (docs/FEED_PLAZA_DESIGN.md §5.2):
+// stored as promotional media are, but not one of the store page's.
+func (a *App) AddPostVideo(ctx context.Context, branchID int64, up Upload) (*Media, error) {
+	return a.addMedia(ctx, branchID, up, MediaInput{}, "post")
+}
+
+// SetPostVideoPoster keeps the still picture of a post's video.
+func (a *App) SetPostVideoPoster(ctx context.Context, branchID, id int64, up Upload) (*Media, error) {
+	return a.setPoster(ctx, branchID, id, up, "post")
+}
+
+func (a *App) addMedia(ctx context.Context, branchID int64, up Upload, in MediaInput, purpose string) (*Media, error) {
 	mime := ""
 	if up.Token == "" {
 		var kind string
-		if kind, mime = sniffMedia(up.Data); kind == "" {
+		if kind, mime = sniffMedia(up.Data); kind == "" || (purpose == "post" && kind != "video") {
+			if purpose == "post" {
+				return nil, ErrValidation("upload an MP4, MOV or WebM video")
+			}
 			return nil, ErrValidation("upload a JPEG, PNG, WebP or GIF picture, or an MP4, MOV or WebM video")
 		}
 		if len(up.Data) > mediaLimit[kind] {
@@ -178,18 +196,23 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 		return nil, err
 	}
 	// Before the file is given its place: a store that is full keeps nothing more.
-	var n int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM store_media WHERE branch_id=$1`, branchID).Scan(&n); err != nil {
-		return nil, err
-	}
-	if n >= MediaMaxPerStore {
-		return nil, errMediaFull
+	if purpose == "carousel" {
+		var n int
+		if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM store_media WHERE branch_id=$1 AND purpose='carousel'`, branchID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n >= MediaMaxPerStore {
+			return nil, errMediaFull
+		}
 	}
 	f, err := a.place(ctx, "media", branchID, up, mime)
 	if err != nil {
 		return nil, err
 	}
 	kind := mediaKindOf[f.Mime]
+	if purpose == "post" && kind != "video" {
+		return nil, ErrValidation("upload an MP4, MOV or WebM video")
+	}
 	crop := Crop{0, 0, 1, 1}
 	if in.Crop != nil {
 		crop = *in.Crop
@@ -217,10 +240,10 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM store_media WHERE branch_id=$1`, branchID).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM store_media WHERE branch_id=$1 AND purpose=$2`, branchID, purpose).Scan(&n); err != nil {
 			return err
 		}
-		if n >= MediaMaxPerStore {
+		if purpose == "carousel" && n >= MediaMaxPerStore {
 			return errMediaFull
 		}
 		if f.Object == nil {
@@ -230,11 +253,11 @@ func (a *App) AddMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 		}
 		var err error
 		out, err = scanMedia(tx.QueryRow(ctx, `INSERT INTO store_media
-			(branch_id, token, kind, mime, content, size, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, sort, object)
+			(branch_id, token, kind, mime, content, size, title, crop_x, crop_y, crop_w, crop_h, trim_start, trim_end, sort, object, purpose)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
-				(SELECT coalesce(max(sort), -1) + 1 FROM store_media WHERE branch_id=$1), $14)
+				(SELECT coalesce(max(sort), -1) + 1 FROM store_media WHERE branch_id=$1), $14, $15)
 			RETURNING `+mediaCols, branchID, hex.EncodeToString(tok), kind, f.Mime, f.Data, f.Size, title,
-			crop.X, crop.Y, crop.W, crop.H, start, end, f.Object))
+			crop.X, crop.Y, crop.W, crop.H, start, end, f.Object, purpose))
 		return err
 	})
 	return out, err
@@ -253,11 +276,15 @@ func (a *App) UpdateMedia(ctx context.Context, branchID, id int64, in MediaInput
 	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET title=coalesce($3, title),
 		crop_x=coalesce($4, crop_x), crop_y=coalesce($5, crop_y), crop_w=coalesce($6, crop_w), crop_h=coalesce($7, crop_h),
 		trim_start=coalesce($8, trim_start), trim_end=coalesce($9, trim_end), active=coalesce($10, active)
-		WHERE id=$1 AND branch_id=$2 RETURNING `+mediaCols, id, branchID, in.Title, x, y, w, h, in.TrimStart, in.TrimEnd, in.Active))
+		WHERE id=$1 AND branch_id=$2 AND purpose='carousel' RETURNING `+mediaCols, id, branchID, in.Title, x, y, w, h, in.TrimStart, in.TrimEnd, in.Active))
 }
 
 // SetMediaPoster keeps the still picture shown before a video plays.
 func (a *App) SetMediaPoster(ctx context.Context, branchID, id int64, up Upload) (*Media, error) {
+	return a.setPoster(ctx, branchID, id, up, "carousel")
+}
+
+func (a *App) setPoster(ctx context.Context, branchID, id int64, up Upload, purpose string) (*Media, error) {
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return nil, ErrValidation("the cover must be a JPEG of at most 600 KB")
 	}
@@ -265,12 +292,12 @@ func (a *App) SetMediaPoster(ctx context.Context, branchID, id int64, up Upload)
 	if err != nil {
 		return nil, err
 	}
-	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET poster=$3, poster_object=$4 WHERE id=$1 AND branch_id=$2
-		RETURNING `+mediaCols, id, branchID, f.Data, f.Object))
+	return scanMedia(a.DB.QueryRow(ctx, `UPDATE store_media SET poster=$3, poster_object=$4 WHERE id=$1 AND branch_id=$2 AND purpose=$5
+		RETURNING `+mediaCols, id, branchID, f.Data, f.Object, purpose))
 }
 
 func (a *App) DeleteMedia(ctx context.Context, branchID, id int64) error {
-	tag, err := a.DB.Exec(ctx, `DELETE FROM store_media WHERE id=$1 AND branch_id=$2`, id, branchID)
+	tag, err := a.DB.Exec(ctx, `DELETE FROM store_media WHERE id=$1 AND branch_id=$2 AND purpose='carousel'`, id, branchID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -282,7 +309,7 @@ func (a *App) DeleteMedia(ctx context.Context, branchID, id int64) error {
 func (a *App) ReorderMedia(ctx context.Context, branchID int64, ids []int64) ([]Media, error) {
 	_, err := a.DB.Exec(ctx, `UPDATE store_media m SET sort = o.pos FROM (
 			SELECT id, row_number() OVER (ORDER BY coalesce(array_position($2::bigint[], id), 2147483647), sort, id) AS pos
-			FROM store_media WHERE branch_id=$1) o
+			FROM store_media WHERE branch_id=$1 AND purpose='carousel') o
 		WHERE m.id = o.id`, branchID, ids)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,278 @@
+<script setup lang="ts">
+// Writing a store post (docs/FEED_PLAZA_DESIGN.md §5.2): the brand, a
+// template that fills in a text, the text, pictures or a video, cards, when
+// it goes out, pinning and comments; the customer's view beside it.
+import { computed, reactive, ref } from 'vue'
+import { ApiError } from '../../api'
+import { cardKey, type CardRef, type CardView } from '../../cards'
+import { t } from '../../i18n'
+import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, type FeedPost, type PostIn, type PostMedia } from '../../posts'
+import { newKey } from '../../api'
+import type { BrandRef } from '../../types'
+import CardPicker from '../chat/CardPicker.vue'
+import PostItem from './PostItem.vue'
+import { uploadPostImage, uploadPostVideo, VIDEO_MAX_MB, VIDEO_MAX_SECS, videoInfo } from './postUpload'
+
+const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null }>()
+const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
+
+const editing = !!props.post
+const f = reactive({
+  brand: props.post?.brand_id || props.brand || props.brands[0]?.id || 0,
+  also: false,
+  template: props.post?.template ?? 'new',
+  body: props.post?.body ?? '',
+  media: [...(props.post?.media ?? [])] as PostMedia[],
+  cards: [...(props.post?.card_refs ?? [])] as CardRef[],
+  later: false,
+  at: '',
+  pin: !!props.post?.pinned,
+  comments: props.post ? props.post.comments_on : true,
+})
+const views = reactive<Record<string, CardView>>(Object.fromEntries((props.post?.cards ?? []).map(v => [cardKey(v), v])))
+const error = ref(''), busy = ref(false), uploading = ref(0)
+const key = newKey() // one press, one post, even when the answer is lost
+
+// ---- templates: a text to start from, with the first product's name in it ----
+const itemName = computed(() => {
+  const c = f.cards.find(x => x.k === 'item')
+  return c ? views[cardKey(c)]?.name ?? '' : ''
+})
+let filled = ''
+function fill() {
+  if (!f.template) return
+  filled = t('ps.tx.' + f.template, { item: itemName.value || t('ps.item_ph') })
+  f.body = filled
+}
+function useTemplate(x: string) {
+  if (f.body.trim() && f.body !== filled && !confirm(t('ps.tpl_replace'))) return
+  f.template = x
+  if (!x) { if (f.body === filled) f.body = ''; filled = ''; return }
+  fill()
+  if ((x === 'new' || x === 'special') && !f.cards.length) picker.value = 'item'
+  if (x === 'event' && !f.cards.length) picker.value = 'offer'
+}
+if (!editing && !f.body) fill()
+
+// ---- pictures or a video ----
+const pics = computed(() => f.media.filter(m => m.t === 'image'))
+const hasVideo = computed(() => f.media.some(m => m.t === 'video'))
+const picInput = ref<HTMLInputElement | null>(null), videoInput = ref<HTMLInputElement | null>(null)
+async function addPics(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = [...(input.files ?? [])].slice(0, POST_IMAGES_MAX - pics.value.length)
+  input.value = ''
+  error.value = ''
+  for (const file of files) {
+    if (!/^image\/(jpeg|png|webp|gif|heic|heif)$/.test(file.type)) { error.value = t('ps.e_type'); continue }
+    uploading.value++
+    try { f.media.push(await uploadPostImage(props.bid, file)) } catch (err) { error.value = (err as Error).message } finally { uploading.value-- }
+  }
+}
+async function addVideo(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  error.value = ''
+  if (file.size > VIDEO_MAX_MB * 1024 * 1024) { error.value = t('ps.e_video_big', { n: VIDEO_MAX_MB }); return }
+  uploading.value++
+  try {
+    const info = await videoInfo(file)
+    if (info.secs > VIDEO_MAX_SECS + 0.5) { error.value = t('ps.e_video_long', { n: VIDEO_MAX_SECS }); return }
+    f.media = [await uploadPostVideo(props.bid, file, info)]
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('ps.e_type')
+  } finally { uploading.value-- }
+}
+const removeMedia = (m: PostMedia) => { f.media = f.media.filter(x => x !== m) }
+function move(m: PostMedia, by: number) {
+  const i = f.media.indexOf(m), j = i + by
+  if (j < 0 || j >= f.media.length) return
+  const list = [...f.media];[list[i], list[j]] = [list[j], list[i]]; f.media = list
+}
+
+// ---- cards ----
+const picker = ref<'' | 'item' | 'offer'>('')
+function picked(refs: CardRef[], _note: string, vs: CardView[]) {
+  picker.value = ''
+  for (const v of vs) views[cardKey(v)] = v
+  // one kind to a post, six at most
+  const kind = refs[0]?.k
+  const keep = f.cards.filter(c => c.k === kind && !refs.some(r => cardKey(r) === cardKey(c)))
+  f.cards = [...keep, ...refs].slice(0, 6)
+  if (f.template && f.body === filled) fill()
+}
+const removeCard = (c: CardRef) => { f.cards = f.cards.filter(x => cardKey(x) !== cardKey(c)) }
+const cardName = (c: CardRef) => { const v = views[cardKey(c)]; return v?.name || v?.text || t('cm.kind_' + c.k) }
+
+// ---- when ----
+const pad = (n: number) => String(n).padStart(2, '0')
+const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+const minAt = local(new Date(Date.now() + 5 * 60000)), maxAt = local(new Date(Date.now() + 7 * 86400000 - 60000))
+if (props.post?.status === 'scheduled') { f.later = true; f.at = local(new Date(props.post.at)) }
+
+// ---- the customer's view ----
+const brandRef = computed(() => props.brands.find(b => b.id === f.brand) ?? props.brands[0])
+const preview = computed<FeedPost>(() => ({
+  id: 0, author: { kind: 'brand', name: brandRef.value?.name ?? '', color: brandRef.value?.color }, body: f.body, lang: '',
+  media: f.media, cards: f.cards.map(c => views[cardKey(c)]).filter(Boolean), status: 'published', pinned: f.pin,
+  comments_on: f.comments, at: new Date().toISOString(), likes: 0, comment_count: 0, likers: [], comments: [], folded: 0,
+}))
+
+const can = computed(() => !busy.value && !uploading.value && (f.body.trim() || f.media.length) && (!f.later || !!f.at))
+async function save() {
+  if (!can.value) return
+  busy.value = true; error.value = ''
+  const others = f.also ? props.brands.filter(b => b.id !== f.brand && b.active).map(b => b.id) : []
+  const body: PostIn = {
+    brand_ids: [f.brand, ...others], template: f.template, body: f.body.trim(), media: f.media, cards: f.cards,
+    publish_at: f.later && f.at ? new Date(f.at).toISOString() : null, pin: f.pin, comments_on: f.comments,
+  }
+  try {
+    if (editing) {
+      await editPost(props.bid, props.post!.id, body)
+      emit('done', t('ps.saved'))
+    } else {
+      await createPosts(props.bid, body, key)
+      emit('done', f.later ? t('ps.scheduled_ok') : t('ps.posted'))
+    }
+  } catch (e) {
+    error.value = e instanceof ApiError && e.code === 'CARD_NOT_HERE' ? t('ps.e_card') : communityError(e)
+  } finally { busy.value = false }
+}
+</script>
+
+<template>
+  <div class="pc" data-testid="post-compose">
+    <div class="pc-form">
+      <section class="ox-panel pc-sec">
+        <div v-if="brands.length > 1 && !editing" class="fld">
+          <span class="lb">{{ t('ps.brand') }}</span>
+          <div class="seg">
+            <button v-for="b in brands" :key="b.id" type="button" :class="{ on: f.brand === b.id }" :data-testid="'pc-brand-' + b.id" @click="f.brand = b.id">
+              <i :style="{ background: b.color }"></i>{{ b.name }}</button>
+          </div>
+          <label class="chk"><input v-model="f.also" type="checkbox" data-testid="pc-also" /> {{ t('ps.also') }}</label>
+        </div>
+        <div class="fld">
+          <span class="lb">{{ t('ps.template') }} <small class="muted">{{ t('ps.template_hint') }}</small></span>
+          <div class="chips">
+            <button v-for="x in TEMPLATES" :key="x" type="button" :class="{ on: f.template === x }" :data-template="x" @click="useTemplate(x)">{{ t('ps.tpl.' + x) }}</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ox-panel pc-sec">
+        <label class="fld">
+          <span class="lb">{{ t('ps.text') }} <small class="muted">{{ t('ps.text_hint') }}</small></span>
+          <textarea v-model="f.body" rows="5" :maxlength="POST_TEXT_MAX" :placeholder="t('ps.text_ph')" data-testid="pc-text"></textarea>
+          <small class="muted count">{{ f.body.length }} / {{ POST_TEXT_MAX }}</small>
+        </label>
+        <div class="fld">
+          <span class="lb">{{ t('ps.media') }} <small class="muted">{{ t('ps.media_hint') }}</small></span>
+          <div class="media">
+            <div v-for="(m, i) in f.media" :key="m.url" class="thumb" data-testid="pc-media">
+              <img v-if="m.t === 'image'" :src="m.url" alt="" />
+              <img v-else-if="m.poster" :src="m.poster" alt="" /><span v-if="m.t === 'video'" class="vtag">▶ {{ t('fd.video') }}</span>
+              <button type="button" class="rm" :aria-label="t('ps.remove')" @click="removeMedia(m)">✕</button>
+              <span v-if="m.t === 'image' && pics.length > 1" class="mv">
+                <button type="button" :disabled="i === 0" @click="move(m, -1)">‹</button><button type="button" :disabled="i === f.media.length - 1" @click="move(m, 1)">›</button></span>
+            </div>
+            <button v-if="!hasVideo && pics.length < POST_IMAGES_MAX" type="button" class="add" data-testid="pc-add-pic" @click="picInput?.click()">＋<small>{{ t('ps.add_pic') }}</small></button>
+            <button v-if="!f.media.length" type="button" class="add" data-testid="pc-add-video" @click="videoInput?.click()">▶<small>{{ t('ps.add_video') }}</small></button>
+            <span v-if="uploading" class="muted small up">{{ t('ps.uploading') }}</span>
+          </div>
+          <input ref="picInput" type="file" accept="image/*" multiple hidden data-testid="pc-pic-input" @change="addPics" />
+          <input ref="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime" hidden data-testid="pc-video-input" @change="addVideo" />
+        </div>
+        <div class="fld">
+          <span class="lb">{{ t('ps.cards') }} <small class="muted">{{ t('ps.cards_hint') }}</small></span>
+          <div class="cards">
+            <span v-for="c in f.cards" :key="cardKey(c)" class="cd" data-testid="pc-card"><i>{{ t('cm.kind_' + c.k) }}</i>{{ cardName(c) }}
+              <button type="button" :aria-label="t('ps.remove')" @click="removeCard(c)">✕</button></span>
+            <button v-if="f.cards.length < 6" type="button" class="btn small" data-testid="pc-add-cards" @click="picker = 'item'">＋ {{ t('ps.add_cards') }}</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ox-panel pc-sec pc-row">
+        <div class="fld">
+          <span class="lb">{{ t('ps.when') }}</span>
+          <div class="seg">
+            <button type="button" :class="{ on: !f.later }" :disabled="editing && post?.status !== 'scheduled'" @click="f.later = false">{{ t('ps.now') }}</button>
+            <button type="button" :class="{ on: f.later }" :disabled="editing && post?.status !== 'scheduled'" data-testid="pc-later" @click="f.later = true">{{ t('ps.later') }}</button>
+          </div>
+          <input v-if="f.later" v-model="f.at" type="datetime-local" :min="minAt" :max="maxAt" data-testid="pc-at" />
+        </div>
+        <div class="fld">
+          <label v-if="!editing" class="chk"><input v-model="f.pin" type="checkbox" data-testid="pc-pin" /> {{ t('ps.pin') }}</label>
+          <label class="chk"><input v-model="f.comments" type="checkbox" data-testid="pc-comments" /> {{ t('ps.comments_on') }}</label>
+        </div>
+      </section>
+
+      <div v-if="error" class="banner bad" data-testid="pc-error">{{ error }}</div>
+      <div class="pc-foot">
+        <button type="button" class="btn" @click="emit('cancel')">{{ t('ps.cancel') }}</button>
+        <button type="button" class="btn primary" :disabled="!can" data-testid="pc-publish" @click="save">{{ editing ? t('ps.save') : t('ps.publish') }}</button>
+      </div>
+    </div>
+
+    <aside class="pc-preview">
+      <b>{{ t('ps.preview') }}</b>
+      <div class="phone-frame"><PostItem :post="preview" slug="" /></div>
+      <p class="muted small">{{ t('ps.check_note') }}</p>
+    </aside>
+
+    <CardPicker v-if="picker" mode="desk" :bid="bid" :brand="f.brand" :tab="picker" post @send="picked" @close="picker = ''" />
+  </div>
+</template>
+
+<style scoped>
+.pc { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.pc-form { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.pc-sec { padding: 14px 16px; display: grid; gap: 14px; }
+.pc-row { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.fld { display: grid; gap: 8px; min-width: 0; }
+.lb { font-weight: 700; color: #2f1810; }
+.lb small { font-weight: 400; }
+textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; min-height: 110px; }
+.count { justify-self: end; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; justify-self: start; }
+.seg button { border: 0; border-inline-end: 1px solid var(--line); background: none; color: var(--ink); padding: 6px 14px; font: inherit; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.seg button:last-child { border-inline-end: 0; }
+.seg button.on { background: var(--brand); color: #fff; }
+.seg button:disabled { opacity: .5; cursor: default; }
+.seg i { width: 9px; height: 9px; border-radius: 50%; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.chips button.on { border-color: var(--brand); color: var(--brand); background: var(--pink); font-weight: 600; }
+.chk { display: flex; gap: 8px; align-items: center; }
+.media { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.thumb { position: relative; width: 92px; height: 92px; border-radius: 8px; overflow: hidden; background: #3b2a20; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.vtag { position: absolute; left: 6px; bottom: 6px; color: #fff; font-size: 12px; }
+.rm { position: absolute; top: 4px; inset-inline-end: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .55); color: #fff; font-size: 11px; cursor: pointer; }
+.mv { position: absolute; bottom: 4px; inset-inline-end: 4px; display: flex; gap: 2px; }
+.mv button { width: 22px; height: 22px; border: 0; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
+.mv button:disabled { opacity: .3; }
+.add { width: 92px; height: 92px; border: 1.5px dashed #d8c6ad; border-radius: 8px; background: #fffaf2; color: #8b7563; display: grid; place-content: center; gap: 4px; font-size: 22px; cursor: pointer; }
+.add small { font-size: 12px; }
+.up { align-self: center; }
+.cards { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cd { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 5px 8px 5px 10px; font-size: 14px; max-width: 100%; }
+.cd i { font-style: normal; font-size: 12px; color: var(--brand); background: var(--pink); border-radius: 4px; padding: 0 5px; }
+.cd button { border: 0; background: none; color: var(--muted); cursor: pointer; }
+input[type=datetime-local] { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; justify-self: start; }
+.pc-foot { display: flex; gap: 10px; justify-content: flex-end; }
+.pc-preview { display: grid; gap: 10px; align-content: start; }
+.phone-frame { border: 10px solid #2f2622; border-radius: 28px; overflow: hidden; background: #fff; max-width: 360px; pointer-events: none; }
+@media (min-width: 1100px) {
+  .pc { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+  .pc-preview { position: sticky; top: 16px; }
+}
+@media (max-width: 767px) {
+  .pc-foot { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+  .pc-foot .btn { flex: 1; }
+}
+</style>
