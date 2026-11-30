@@ -1,0 +1,80 @@
+// The platform's side of the mall's two channels (docs/SECONDHAND_JOBS_DESIGN.md
+// §11, §12): the settings page and the page of hiring stores. Texts are [zh, en].
+import { del, get, post, put } from '../../../api'
+import { extend } from '../../../i18n'
+import type { HireCategory, MinWage } from '../../../hiring'
+
+export interface ChannelLevel { new: number; normal: number; limited: number }
+export interface ChannelRules {
+  jobs_live: number; jobs_day: number; job_days: number; job_fold_score: number; job_high_pay_x: number; job_new_days: number
+  job_new_orders: number; job_sample_pct: number; applies_new: number; applies_normal: number; applies_limited: number
+  msgs_minute: number; msgs_minute_limited: number; deal_close_days: number; deal_keep_days: number
+  listings_live: ChannelLevel; listings_day: ChannelLevel; deals_day: ChannelLevel; deals_day_no_order: number
+  market_fold_score: number; market_high_usd: number; market_low_pct: number; listing_days: number; market_new_held: number
+  market_sample_pct: number; market_categories: string[]
+}
+export interface ChannelCountry {
+  code: string; jobs_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
+}
+export interface ChannelSettings {
+  rules: ChannelRules; countries: ChannelCountry[]; min_wages: MinWage[]; hire_categories: HireCategory[]; perks: string[]; country_perks: string[]
+}
+export interface HireStore {
+  branch_id: number; name: string; merchant: string; country: string; city: string; open: number; total: number; applies: number
+  hired: number; reports: number; removed: number; off_until?: string; off_forever?: boolean; last_post_at?: string
+}
+
+const A = '/admin/channels'
+export const channelSettings = () => get<ChannelSettings>(A)
+export const saveChannelRules = (r: ChannelRules) => put<{ rules: ChannelRules }>(A + '/rules', r)
+export const saveChannelCountry = (c: ChannelCountry) => put<{ country: ChannelCountry }>(`${A}/countries/${c.code}`, c)
+export const saveMinWage = (w: MinWage) => w.id ? put<{ id: number }>(`${A}/min-wages/${w.id}`, w) : post<{ id: number }>(A + '/min-wages', w)
+export const deleteMinWage = (id: number) => del(`${A}/min-wages/${id}`)
+export const saveHireCategories = (cats: HireCategory[]) => put(A + '/hire-categories', { categories: cats })
+export const hireStores = (q: string, filter: string) => get<{ stores: HireStore[] }>(`/admin/hire/stores?q=${encodeURIComponent(q)}&filter=${filter}`)
+export const stopHiring = (id: number, days: number, rule: number, note: string) => post(`/admin/hire/stores/${id}/off`, { days, rule, note })
+export const resumeHiring = (id: number) => post(`/admin/hire/stores/${id}/on`)
+
+extend({
+  'ad.ch.nav': ['二手和招聘设置', 'Market & jobs settings'], 'ad.hs.nav': ['招聘门店', 'Hiring stores'],
+  'ad.ch.intro': ['按国家开关求职招聘、调年龄和福利；平台填的当地最低工资只做参考提示，不拦职位。', 'Turn jobs on by country, set ages and perks. The minimum wages here are hints on the form, never a block.'],
+  'ad.ch.countries': ['国家', 'Countries'], 'ad.ch.code': ['国家', 'Country'], 'ad.ch.stores': ['门店', 'Stores'],
+  'ad.ch.jobs_on': ['求职招聘', 'Jobs'], 'ad.ch.apply_age': ['投递年龄', 'Age to apply'], 'ad.ch.perks': ['本国福利', 'Local perks'],
+  'ad.ch.market': ['二手闲置', 'Market'], 'ad.ch.m.open': ['开放', 'Open'], 'ad.ch.m.view': ['只看', 'View only'], 'ad.ch.m.off': ['关闭', 'Off'],
+  'ad.ch.market_age': ['发闲置年龄', 'Age to sell'], 'ad.ch.local_phone': ['要本地手机号', 'Local phone needed'],
+  'ad.ch.default': ['默认（未保存）', 'Default (not saved)'], 'ad.ch.save': ['保存', 'Save'], 'ad.ch.saved': ['已保存', 'Saved'],
+  'ad.ch.rules': ['招聘规则', 'Job rules'],
+  'ad.ch.r.jobs_live': ['一家店在招职位上限', 'Jobs a store may have up'], 'ad.ch.r.jobs_day': ['一家店一天最多发', 'Jobs a store may post a day'],
+  'ad.ch.r.job_days': ['职位有效天数', 'Days a job stays up'], 'ad.ch.r.job_fold_score': ['举报分到多少先隐藏', 'Report score that hides a job'],
+  'ad.ch.r.job_high_pay_x': ['高于同城同类中位数几倍先审', 'Times the city median that holds a job'],
+  'ad.ch.r.job_new_days': ['新店期天数（先审后发）', 'New-store days (checked first)'], 'ad.ch.r.job_new_orders': ['完成多少单才不算新店', 'Orders before a store is not new'],
+  'ad.ch.r.job_sample_pct': ['先发后审抽检 %', 'Sample checked after (%)'],
+  'ad.ch.r.applies': ['每人每天投递上限（新 / 普通 / 受限）', 'Applications a day (new / normal / limited)'],
+  'ad.ch.r.msgs': ['会话每分钟消息（普通 / 受限）', 'Messages a minute (normal / limited)'],
+  'ad.ch.r.deal_close_days': ['结束后会话保留几天可回复', 'Days a conversation stays open after the end'],
+  'ad.ch.r.deal_keep_days': ['会话记录保存天数', 'Days a conversation is kept'],
+  'ad.ch.wages': ['当地最低工资参考', 'Local minimum wages'], 'ad.ch.w.region': ['地区（空 = 全国）', 'Region (empty = whole country)'],
+  'ad.ch.w.amount': ['金额', 'Amount'], 'ad.ch.w.unit': ['单位', 'Unit'], 'ad.ch.w.since': ['起始日期', 'Since'], 'ad.ch.w.source': ['出处', 'Source'],
+  'ad.ch.w.note': ['备注', 'Note'], 'ad.ch.w.add': ['加一条', 'Add'], 'ad.ch.w.edit': ['修改', 'Edit'], 'ad.ch.w.currency': ['币种（空 = 本国）', 'Money (empty = the country\'s)'], 'ad.ch.cancel': ['取消', 'Cancel'], 'ad.ch.w.delete': ['删除', 'Delete'], 'ad.ch.w.none': ['还没有填', 'None yet'],
+  'ad.ch.cats': ['岗位类别', 'Kinds of job'], 'ad.ch.c.active': ['启用', 'On'], 'ad.ch.c.role': ['录用时建议身份', 'Suggested role'],
+  'ad.ch.c.post': ['录用时建议岗位', 'Suggested post'], 'ad.ch.c.none': ['无', 'None'], 'ad.ch.c.station': ['工位', 'Station'],
+  'ad.ch.c.packing': ['打包', 'Packing'], 'ad.ch.c.rider': ['骑手', 'Rider'], 'ad.ch.up': ['上移', 'Up'], 'ad.ch.down': ['下移', 'Down'],
+  'ad.hs.intro': ['发过职位的门店，在招的排前面。停用招聘只影响职位，接单照常。', 'Stores that posted jobs, those hiring first. Stopping only takes their jobs down; ordering goes on.'],
+  'ad.hs.search': ['搜门店或商户', 'Search stores or merchants'], 'ad.hs.f.all': ['全部', 'All'], 'ad.hs.f.open': ['在招', 'Hiring'],
+  'ad.hs.f.reported': ['被举报', 'Reported'], 'ad.hs.f.off': ['已停用', 'Stopped'],
+  'ad.hs.store': ['门店', 'Store'], 'ad.hs.place': ['地区', 'Place'], 'ad.hs.jobs': ['在招 / 全部', 'Open / all'], 'ad.hs.applies': ['投递', 'Applied'],
+  'ad.hs.hired': ['录用', 'Hired'], 'ad.hs.reports': ['举报', 'Reports'], 'ad.hs.removed': ['被删', 'Removed'], 'ad.hs.last': ['最近发布', 'Last post'],
+  'ad.hs.off': ['停用招聘', 'Stop hiring'], 'ad.hs.on': ['恢复招聘', 'Resume'], 'ad.hs.off_until': ['停用到 {day}', 'Stopped until {day}'],
+  'ad.hs.off_forever': ['永久停用', 'Stopped for good'], 'ad.hs.days': ['停用多久', 'For how long'], 'ad.hs.d7': ['7 天', '7 days'], 'ad.hs.d30': ['30 天', '30 days'],
+  'ad.hs.dforever': ['永久', 'For good'], 'ad.hs.rule': ['违反第几条', 'Rule broken'], 'ad.hs.note': ['备注（门店看不到）', 'Note (the store does not see it)'],
+  'ad.hs.go': ['确认停用', 'Stop'], 'ad.hs.on_confirm': ['恢复这家店发职位？', 'Let this store post jobs again?'], 'ad.hs.none': ['没有门店', 'No stores'],
+  // the community queue: jobs and messages of conversations (§8, §12)
+  'cy.k_job': ['职位', 'Jobs'], 'cy.k_deal': ['会话消息', 'Messages'], 'cy.kind_job': ['职位', 'Job'], 'cy.kind_deal': ['会话消息', 'Message'],
+  'cy.flags': ['先审原因', 'Held because'], 'cy.open_job': ['打开职位页', 'Open the job'], 'cy.thread': ['整段会话', 'The conversation'],
+  'cy.side.customer': ['求职者', 'Applicant'], 'cy.side.other': ['门店', 'Store'], 'cy.side.system': ['系统', 'System'],
+  'cy.rr.fee': ['向我收费', 'Asked for money'], 'cy.rr.place': ['工作地点不符', 'Not at the store'], 'cy.rr.pay': ['工资和写的不一样', 'Pay not as written'],
+  'cy.rr.discrim': ['歧视', 'Discrimination'], 'cy.rr.filled': ['已招满还挂着', 'Already filled'],
+  'cy.a.hire_off': ['停用招聘', 'Hiring stopped'], 'cy.reported_msg': ['被举报的这条', 'The reported message'],
+  'cy.risk.contact': ['站外联系方式', 'Outside contact'], 'cy.risk.fee': ['收费', 'Fee'], 'cy.risk.money': ['要钱', 'Money'],
+  'cy.risk.otp': ['验证码', 'Code'], 'cy.risk.papers': ['证件', 'Papers'], 'cy.risk.place': ['换地点', 'Other place'],
+})

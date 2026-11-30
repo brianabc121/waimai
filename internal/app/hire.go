@@ -993,6 +993,8 @@ type JobPage struct {
 	Jobs []*JobCard `json:"jobs"`
 	More bool       `json:"more"`
 	On   bool       `json:"on"`
+	// Cats: the kinds of job the platform has on, for the row of kinds
+	Cats []string `json:"cats"`
 }
 
 // candidateJobs loads the live jobs a place can see, nearest first when it is known.
@@ -1104,7 +1106,14 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		}
 		return x.At.After(y.At)
 	})
-	out := &JobPage{Jobs: []*JobCard{}, On: true}
+	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}}
+	cats, err := a.HireCategories(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cats {
+		out.Cats = append(out.Cats, c.Code)
+	}
 	if q.Offset < len(list) {
 		end := min(q.Offset+hirePageSize, len(list))
 		out.Jobs = list[q.Offset:end]

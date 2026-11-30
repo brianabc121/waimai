@@ -13,7 +13,8 @@ import { loadProfile, me } from './me'
 // (those marked .cell) two by two; "split" keeps the form on the left and
 // what was sent before (.side) on the right; "narrow" keeps a short form
 // readable. A phone always shows one column.
-const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow' }>(), { open: false, back: '/me', layout: 'one' })
+// active: the tab of the bottom bar the page belongs to
+const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow'; active?: 'home' | 'orders' | 'me' }>(), { open: false, back: '/me', layout: 'one', active: 'me' })
 const route = useRoute(), router = useRouter()
 const ready = ref(props.open)
 
@@ -27,7 +28,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 
 <template>
   <div class="phone mepage warm">
-    <CustomerFrame active="me">
+    <CustomerFrame :active="active">
       <header class="mp-bar">
         <button :aria-label="t('back')" data-testid="me-back" @click="goBack">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>

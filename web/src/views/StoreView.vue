@@ -62,6 +62,8 @@ const error = ref('')
 const tab = ref<'menu' | 'reviews' | 'feed' | 'info'>(useRoute().query.tab === 'feed' ? 'feed' : 'menu')
 // the brand's posts (docs/FEED_PLAZA_DESIGN.md §6): no tab without any, a dot for one not seen here
 const StoreFeed = defineAsyncComponent(() => import('./feed/StoreFeed.vue'))
+// "本店在招" (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
+const StoreJobsBlock = defineAsyncComponent(() => import('./jobs/StoreJobsBlock.vue'))
 const feedDot = ref(false)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })
 function openFeedItem(id: number) {
@@ -472,6 +474,7 @@ async function sendReport() {
         <section v-if="chatOn">
           <router-link class="btn block" data-testid="store-chat" :to="`/chat/${store.branch.slug}`">{{ t('ch.contact_store') }}</router-link>
         </section>
+        <StoreJobsBlock :slug="slug" />
         <section v-if="store.branch.delivery_enabled && store.zones.length">
           <h3>{{ t('zones') }}</h3>
           <div v-for="z in store.zones" :key="z.id" class="row between zone">

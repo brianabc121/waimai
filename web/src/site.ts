@@ -52,6 +52,8 @@ export function ownSiteRedirect(path: string): string | null {
   if (path === '/checkout') return null
   if (mallOnly.test(path)) return '/'
   if (path.startsWith('/chat/') && path !== `/chat/${ownSlug()}`) return '/'
+  // the jobs channel is the mall's; a store's own page shows its own jobs (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
+  if (path === '/jobs') return '/'
   return null
 }
 export const onOwnSite = (path: string) => !ownSite() || ownSiteRedirect(path) === null

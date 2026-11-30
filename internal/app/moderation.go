@@ -1248,8 +1248,17 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 		return nil
 	}
 	excerpt := cutText(strings.Join(strings.Fields(t.Body), " "), 60)
+	link := fmt.Sprintf("/p/%d", t.PostID)
+	if t.Kind == "deal" {
+		// a message of a conversation: PostID is its conversation
+		var app int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(application_id, 0) FROM deal_threads WHERE id=$1`, t.PostID).Scan(&app); err != nil {
+			return err
+		}
+		link = fmt.Sprintf("/me/jobs/%d", app)
+	}
 	return tell(ctx, tx, t.CustomerID, Message{Kind: "community", Title: "你的内容已恢复显示", TitleEn: "What you wrote is shown again",
-		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: fmt.Sprintf("/p/%d", t.PostID), Key: "community.restored",
+		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: link, Key: "community.restored",
 		Args: map[string]string{"excerpt": excerpt}})
 }
 

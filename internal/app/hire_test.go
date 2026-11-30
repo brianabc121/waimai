@@ -122,10 +122,10 @@ func TestJobRules(t *testing.T) {
 
 	// asking for money, an age or a sex, work abroad, a contact: changed before it goes out
 	for text, failed := range map[string]string{
-		"入职先交押金 500":       "fee",
-		"限女，35岁以下，形象好":     "discrim",
-		"包机票，去迪拜工作":        "abroad",
-		"加微信 abcdef12 详谈":   "contact",
+		"入职先交押金 500":          "fee",
+		"限女，35岁以下，形象好":        "discrim",
+		"包机票，去迪拜工作":           "abroad",
+		"加微信 abcdef12 详谈":     "contact",
 		"apply at www.job.ph": "contact",
 	} {
 		in := waiterJob()
@@ -216,7 +216,9 @@ func TestJobRules(t *testing.T) {
 	// jobs switched off in a country: nothing posted, nothing shown
 	_, err = testApp.SaveChannelCountry(ctx, admin, app.ChannelCountry{Code: "ZZ", JobsOn: false, Market: "view", MarketAge: 16, ApplyAge: 18})
 	noErr(t, err)
-	t.Cleanup(func() { _, _ = testApp.DB.Exec(context.Background(), `DELETE FROM channel_countries WHERE country_code='ZZ'`) })
+	t.Cleanup(func() {
+		_, _ = testApp.DB.Exec(context.Background(), `DELETE FROM channel_countries WHERE country_code='ZZ'`)
+	})
 	_, err = testApp.CreateJob(ctx, hi.branchID, 0, waiterJob(), uniq("k"))
 	wantCode(t, err, "JOBS_OFF")
 }

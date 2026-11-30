@@ -5,6 +5,7 @@ import './newStoreStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
 import './community/community'
+import './channels/channels'
 import '../../bills'
 import '../../walletLedger'
 import { useRoute, useRouter } from 'vue-router'
@@ -68,6 +69,8 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/settings" data-testid="nav-community-settings">{{ t('cy.settings') }}</router-link>
+      <router-link to="/admin/hire-stores" data-testid="nav-hire-stores">{{ t('ad.hs.nav') }}</router-link>
+      <router-link to="/admin/channels" data-testid="nav-channels">{{ t('ad.ch.nav') }}</router-link>
       <div class="grp">{{ t('ad.g_system') }}</div>
       <router-link to="/admin/settings">{{ t('ad.settings') }}</router-link>
       <router-link to="/admin/ai-relays" data-testid="nav-ai-relays">{{ t('ad.ai_relays') }}<span v-if="monitor.aiProblems" class="badge" data-testid="ai-relays-badge">{{ monitor.aiProblems }}</span></router-link>

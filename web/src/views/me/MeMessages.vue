@@ -14,6 +14,7 @@ import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { loadCustomer } from '../../customer'
 import CardMessage from '../chat/CardMessage.vue'
+import { brandName, myApplications, statusName, type MyApplication } from '../../jobs'
 
 const route = useRoute(), router = useRouter()
 
@@ -22,16 +23,22 @@ const tab = ref<'chats' | 'notices'>(route.query.tab === 'notices' ? 'notices' :
 const chats = ref<ChatThread[] | null>(null), chatOn = ref(true)
 const riders = ref<RiderChatCard[]>([]) // the conversations with riders, one per order
 const support = ref<ChatThread | null>(null) // the conversation with platform support, kept on top
+// the conversations of job applications (docs/SECONDHAND_JOBS_DESIGN.md §5.3): those of the last 30 days
+const apps = ref<MyApplication[]>([])
+const recentApp = (a: MyApplication) => a.thread_id > 0 && (a.unread > 0 || Date.now() - new Date(a.last_at).getTime() < 30 * 86400000)
 async function loadChats() {
   try {
-    const [r, rc] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] }))])
+    const [r, rc, ja] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] })),
+      myApplications().catch(() => ({ applications: [] as MyApplication[] }))])
     chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support; riders.value = rc.chats
-    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0)
+    apps.value = ja.applications.filter(recentApp)
+    const appUnread = apps.value.reduce((n, a) => n + a.unread, 0)
+    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0) + appUnread
     // Open on the notices where chat is not set up, and where only they have something new.
-    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0), chats0 = first
+    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0) || appUnread > 0, chats0 = first
     first = false
     // a card copied a moment ago keeps the chats open, where it is pasted
-    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
+    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length && !apps.value.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
   } catch (e) { error.value = describe(e) }
 }
 let tabPicked = false, first = true
@@ -123,6 +130,16 @@ async function readAll() {
           </span>
         </router-link>
       </div>
+      <div v-if="apps.length" class="card clist" data-testid="job-chats">
+        <router-link v-for="a in apps" :key="a.id" :to="`/me/jobs/${a.id}`" class="crow" data-testid="job-chat-row">
+          <span class="me-logo">{{ brandName(a.job.store.brand).slice(0, 1) }}</span>
+          <span class="grow">
+            <span class="row between"><b>{{ brandName(a.job.store.brand) }}</b><span class="small muted">{{ day(a.last_at) }}</span></span>
+            <span class="row between"><span class="last">{{ a.last_text }}</span><i v-if="a.unread" class="num" data-testid="job-chat-unread">{{ a.unread > 99 ? '99+' : a.unread }}</i></span>
+            <span class="tag info">{{ t('dl.apps') }} · {{ a.job.title }} · {{ statusName(a.status) }}</span>
+          </span>
+        </router-link>
+      </div>
       <div v-if="clip.now" class="card clipbar" data-testid="clip-bar">
         <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="btn link small" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
         <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
@@ -132,7 +149,7 @@ async function readAll() {
           <button type="button" class="btn small" data-testid="clip-paste" :data-slug="x.slug" @click="paste(x.slug ?? '')">{{ t('cc.paste') }}</button>
         </div>
       </div>
-      <div v-if="chats && !chats.length && !support && !riders.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
+      <div v-if="chats && !chats.length && !support && !riders.length && !apps.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
       <div v-if="chats?.length || support" class="card clist" data-testid="chats">
         <router-link v-if="support" to="/me/support/chat" class="crow" data-testid="chat-row-support">
           <span class="me-logo sp">{{ t('sp.ava') }}</span>

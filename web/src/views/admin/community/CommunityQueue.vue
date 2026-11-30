@@ -5,8 +5,10 @@
 // notice the writer will get spelled out before it goes.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { pick, t } from '../../../i18n'
+import { has, pick, t } from '../../../i18n'
 import { avatarOf, communityError } from '../../../posts'
+import '../../../hiring'
+import '../channels/channels'
 import { fmtDateTime } from '../util'
 import { caseDetail, decide, MUTE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
 
@@ -102,7 +104,8 @@ function keys(e: KeyboardEvent) {
         <span class="tag warn">{{ t('cy.p2') }} {{ counts.p2 ?? 0 }}</span>
         <span class="tag">{{ t('cy.p3') }} {{ counts.p3 ?? 0 }}</span>
       </span>
-      <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option></select>
+      <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
+        <option value="job">{{ t('cy.k_job') }}</option><option value="deal">{{ t('cy.k_deal') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyq-error">{{ error }}</div>
@@ -139,13 +142,26 @@ function keys(e: KeyboardEvent) {
               <div v-if="cur.kind === 'comment' && cur.content.post_body" class="small muted under">{{ t('cy.under') }}{{ cur.content.post_body }}</div>
               <div class="body" data-testid="cyq-body">{{ cur.content.body }}</div>
               <div v-if="d.tr" class="tr"><b class="small">{{ t('cy.translated') }}</b><div>{{ d.tr }}</div></div>
-              <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ t('cy.status.' + cur.content.status) }} · {{ fmtDateTime(cur.content.at) }}
+              <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}
                 <button v-if="cur.content.lang && !cur.content.lang.startsWith('zh') && !d.tr" type="button" class="btn link small" @click="translate">{{ t('cy.translate') }}</button></div>
               <div v-if="cur.content.media.length" class="pics">
                 <a v-for="m in cur.content.media" :key="m.url" :href="m.url" target="_blank" rel="noopener">
                   <img v-if="m.t === 'image'" :src="m.url" alt="" /><video v-else :src="m.url" :poster="m.poster" controls preload="none"></video></a>
               </div>
             </template>
+            <div v-if="cur.content?.link || cur.content?.flags?.length" class="finds">
+              <div v-if="cur.content.flags?.length" data-testid="cyq-flags"><span class="tag warn">{{ t('cy.flags') }}</span> {{ cur.content.flags.map(f => t('hr.flag.' + f)).join('、') }}</div>
+              <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ t('cy.open_job') }} ↗</a>
+            </div>
+            <div v-if="cur.content?.thread?.length" class="thread" data-testid="cyq-thread">
+              <h3>{{ t('cy.thread') }}</h3>
+              <div v-for="m in cur.content.thread" :key="m.id" class="msg" :class="[m.sender, { hit: m.id === cur.target_id }]">
+                <small class="muted">{{ t('cy.side.' + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
+                <div>{{ m.body || m.kind }}</div>
+                <div v-if="m.risk?.length || m.removed" class="small"><span v-for="r in m.risk ?? []" :key="r" class="tag warn">{{ t('cy.risk.' + r) }}</span>
+                  <span v-if="m.removed" class="tag bad">{{ t('cy.status.removed') }}</span></div>
+              </div>
+            </div>
             <div class="finds">
               <div v-if="cur.ai_verdict"><span class="tag" :class="cur.ai_verdict === 'violation' ? 'bad' : cur.ai_verdict === 'suspect' ? 'warn' : ''">{{ t('cy.ai.' + cur.ai_verdict) }}</span>
                 <template v-if="cur.ai_rule"> {{ t('cy.ai_rule', { rule: cur.ai_rule }) }}</template> {{ cur.ai_reason }}</div>
@@ -156,7 +172,7 @@ function keys(e: KeyboardEvent) {
           <div v-if="cur.report_list.length" class="card" data-testid="cyq-reports">
             <h3>{{ t('cy.reports') }} {{ cur.report_list.length }} <small class="muted">{{ t('cy.score', { n: cur.reports, score: cur.report_score }) }}</small></h3>
             <div v-for="r in cur.report_list" :key="r.id" class="rep">
-              <span>{{ t('cy.report_by', { by: r.by, w: r.weight }) }}</span><span class="tag">{{ t('fd.r.' + r.reason) }}</span><span class="muted small">{{ r.note }}</span>
+              <span>{{ t('cy.report_by', { by: r.by, w: r.weight }) }}</span><span class="tag">{{ has('fd.r.' + r.reason) ? t('fd.r.' + r.reason) : t('cy.rr.' + r.reason) }}</span><span class="muted small">{{ r.note }}</span>
             </div>
           </div>
           <div v-if="cur.actions.length" class="card">
@@ -235,6 +251,11 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .bad-text { color: var(--bad); margin: 0; }
 .notice { background: #f6f2ec; border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
 .foot { margin-top: 4px; }
+.thread { margin-top: 12px; display: grid; gap: 6px; max-height: 420px; overflow: auto; }
+.msg { padding: 6px 10px; border-radius: 8px; background: #f6f2ec; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.other { justify-self: end; background: #eef4ff; }
+.msg.system { justify-self: center; background: none; color: var(--muted); font-size: 12.5px; }
+.msg.hit { outline: 2px solid var(--bad); }
 @media (min-width: 1100px) {
   .cyq-cols { grid-template-columns: 300px minmax(0, 1fr) 320px; }
   .cyq-list { max-height: calc(100vh - 180px); overflow: auto; align-content: start; }
