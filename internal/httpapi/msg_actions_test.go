@@ -22,6 +22,7 @@ func TestChatQuoteReactRecall(t *testing.T) {
 	set := func(v string) {
 		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
 	}
+	keepIntegrations(t)
 	set("own")
 	t.Cleanup(func() { set("") })
 	mine := "/customer/im/" + bIM + "/messages"
