@@ -160,6 +160,9 @@ type StickerAdminFilter struct {
 	Store    string // member, all
 	Sort     string
 	Page     int
+	// All: every one, without their files' addresses (the sheet)
+	All bool
+	TZ  string // the sheet's times, the admin's zone; UTC when not given
 }
 
 // AdminStickerPage is a page of the platform's list.
@@ -190,6 +193,10 @@ func (a *App) AdminStickers(ctx context.Context, f StickerAdminFilter) (*AdminSt
 			order = `(SELECT i.sort FROM sticker_category_items i WHERE i.sticker_id = s.id AND i.category_id = $5), s.id DESC`
 		}
 	}
+	size := stickerAdminPage
+	if f.All {
+		page, size = 1, stickerSheetMaxExport
+	}
 	rows, err := a.DB.Query(ctx, `SELECT `+adminStickerCols+`, count(*) OVER ()`+adminStickerFrom+`
 		WHERE s.kind = $1
 			AND CASE $2
@@ -208,11 +215,11 @@ func (a *App) AdminStickers(ctx context.Context, f StickerAdminFilter) (*AdminSt
 			AND ($6 = '' OR ($6 = 'yes') = (s.customer_send = 'yes' OR (s.customer_send = 'default' AND s.kind = 'static')))
 			AND ($7 = '' OR ($7 = 'member') = (s.store_send = 'member' OR (s.store_send = 'default' AND s.kind = 'gif')))
 		ORDER BY `+order+` LIMIT $8 OFFSET $9`,
-		f.Kind, f.Status, like, f.PackID, f.CatID, f.Customer, f.Store, stickerAdminPage, (page-1)*stickerAdminPage)
+		f.Kind, f.Status, like, f.PackID, f.CatID, f.Customer, f.Store, size, (page-1)*size)
 	if err != nil {
 		return nil, err
 	}
-	out := &AdminStickerPage{Items: []*AdminSticker{}, Page: page, Size: stickerAdminPage}
+	out := &AdminStickerPage{Items: []*AdminSticker{}, Page: page, Size: size}
 	for rows.Next() {
 		var total int
 		s, err := scanAdminSticker(rows, &total)
@@ -226,6 +233,9 @@ func (a *App) AdminStickers(ctx context.Context, f StickerAdminFilter) (*AdminSt
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if f.All {
+		return out, nil
 	}
 	return out, a.fillAdminStickers(ctx, out.Items, false)
 }
@@ -1339,6 +1349,10 @@ type StickerStats struct {
 	Missing      []StickerWord `json:"missing"`
 	Common       []StickerWord `json:"common"`
 	CustomerGIF  bool          `json:"customer_gif"`
+	// AISuggest is the switch of Q18; AIReady says a model can read pictures
+	// (the model of "图片识别导入" in the key settings).
+	AISuggest bool `json:"ai_suggest"`
+	AIReady   bool `json:"ai_ready"`
 }
 
 // StickerTop is a sticker of the most sent.
@@ -1386,7 +1400,7 @@ func (a *App) AdminStickerStats(ctx context.Context) (*StickerStats, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.CustomerGIF = set.CustomerGIF
+	out.CustomerGIF, out.AISuggest, out.AIReady = set.CustomerGIF, set.AISuggest, a.stickerReader() != nil
 	top := func(sides []string) ([]StickerTop, error) {
 		rows, err := a.DB.Query(ctx, `SELECT s.id, s.kind, s.name, sum(d.n)::int FROM sticker_daily d JOIN stickers s ON s.id = d.sticker_id
 			WHERE d.day > current_date - 7 AND d.side = ANY($1) AND s.status <> 'deleted' GROUP BY s.id ORDER BY 4 DESC, s.id LIMIT 20`, sides)
@@ -1475,16 +1489,33 @@ func (a *App) AdminNoteStickerWord(ctx context.Context, actor AdminActor, term s
 }
 
 // AdminSetStickerSettings changes whether customers may send GIFs (Q2).
-func (a *App) AdminSetStickerSettings(ctx context.Context, actor AdminActor, customerGIF bool) error {
+// StickerSettingsInput changes the platform's sticker settings; what is
+// left out stays.
+type StickerSettingsInput struct {
+	CustomerGIF *bool `json:"customer_gif"`
+	AISuggest   *bool `json:"ai_suggest"`
+}
+
+func (a *App) AdminSetStickerSettings(ctx context.Context, actor AdminActor, in StickerSettingsInput) error {
+	if in.CustomerGIF == nil && in.AISuggest == nil {
+		return ErrValidation("nothing to change")
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE sticker_settings SET customer_gif = $1, updated_by = NULLIF($2, 0), updated_at = now() WHERE id = 1`,
-			customerGIF, actor.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sticker_settings SET customer_gif = COALESCE($1, customer_gif), ai_suggest = COALESCE($2, ai_suggest),
+				updated_by = NULLIF($3, 0), updated_at = now() WHERE id = 1`, in.CustomerGIF, in.AISuggest, actor.ID); err != nil {
 			return err
 		}
 		if err := stickersChanged(ctx, tx); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "sticker.settings", "sticker_settings", 1, map[string]any{"customer_gif": customerGIF})
+		what := map[string]any{}
+		if in.CustomerGIF != nil {
+			what["customer_gif"] = *in.CustomerGIF
+		}
+		if in.AISuggest != nil {
+			what["ai_suggest"] = *in.AISuggest
+		}
+		return adminAudit(ctx, tx, actor, "sticker.settings", "sticker_settings", 1, what)
 	})
 }
 

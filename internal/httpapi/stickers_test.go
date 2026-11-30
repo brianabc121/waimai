@@ -10,8 +10,11 @@ import (
 	"math/rand"
 	"net/url"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
 // stickerMsg plays a sticker message through both callbacks and returns the
@@ -205,4 +208,71 @@ func merchantOf(t *testing.T, branchID int64) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// A rider's panel (Q9), the sheet that comes with an upload, its template,
+// the list as a sheet (§9.1, §9.2) and the suggestions' switch (Q18).
+func TestStickerSheetRoutes(t *testing.T) {
+	f := newFixture(t)
+	anon, admin, rider, owner := newClient(t), adminClient(t), login(t, f.rider), login(t, f.owner)
+
+	anon.want(401, "UNAUTHENTICATED", "GET", "/rider/stickers/panel", nil)
+	if p := rider.want(200, "", "GET", "/rider/stickers/panel", nil); p["gifs"] != false || len(list(p, "packs")) == 0 {
+		t.Fatalf("rider panel: %v", p)
+	}
+	rider.want(200, "", "GET", "/rider/stickers/suggest?q="+url.QueryEscape("谢谢"), nil)
+
+	// the template: two examples, or a row for each file
+	st, h, body := admin.raw("/admin/stickers/sheet-template?kind=gif")
+	if st != 200 || h.Get("Content-Type") != xlsx.ContentType || len(body) == 0 {
+		t.Fatalf("template: %d %s", st, h.Get("Content-Type"))
+	}
+	if st, _ := admin.do("POST", "/admin/stickers/sheet-template", map[string]any{"kind": "static", "files": []string{"a.png", "b.png"}}); st != 200 {
+		t.Fatalf("template with files: %d", st)
+	}
+	admin.want(422, "VALIDATION", "POST", "/admin/stickers/sheet-template", map[string]any{"kind": "video"})
+	if st, _, _ := owner.raw("/admin/stickers/sheet-template?kind=gif"); st != 401 {
+		t.Fatalf("a store's template: %d", st)
+	}
+
+	// the sheet, read
+	var sheet bytes.Buffer
+	if err := xlsx.Write(&sheet, xlsx.Sheet{Name: "素材", Rows: [][]any{{"文件名", "名字", "标签"}, {"a.png", "好的", "收到、OK"}}}); err != nil {
+		t.Fatal(err)
+	}
+	st, out := raw(t, admin, "/admin/stickers/sheet?kind=static", sheet.Bytes())
+	if st != 200 || len(list(out, "rows")) != 1 || list(out, "rows")[0].(map[string]any)["name"] != "好的" {
+		t.Fatalf("sheet: %d %v", st, out)
+	}
+	if st, out := raw(t, admin, "/admin/stickers/sheet?kind=static", []byte("not a sheet")); st != 422 || errCode(out) != "VALIDATION" {
+		t.Fatalf("not a sheet: %d %v", st, out)
+	}
+	if st, _ := raw(t, owner, "/admin/stickers/sheet?kind=static", sheet.Bytes()); st != 401 {
+		t.Fatalf("a store's sheet: %d", st)
+	}
+
+	// the list as a sheet
+	if st, h, _ := admin.raw("/admin/stickers/export?kind=static&lang=en"); st != 200 || h.Get("Content-Type") != xlsx.ContentType ||
+		!strings.Contains(h.Get("Content-Disposition"), "stickers-static-") {
+		t.Fatalf("export: %d %v", st, h)
+	}
+
+	// suggestions are off until the platform turns them on
+	items := list(admin.want(200, "", "GET", "/admin/stickers?kind=static", nil), "items")
+	if len(items) == 0 {
+		t.Fatal("no stickers")
+	}
+	id := int64(items[0].(map[string]any)["id"].(float64))
+	admin.want(409, "STICKER_AI_OFF", "POST", fmt.Sprintf("/admin/stickers/%d/suggest", id), nil)
+	if g := admin.want(200, "", "GET", "/admin/sticker-groups", nil); g["ai"].(map[string]any)["on"] != false {
+		t.Fatalf("ai state: %v", g["ai"])
+	}
+	admin.want(422, "VALIDATION", "PUT", "/admin/sticker-settings", map[string]any{})
+	admin.want(200, "", "PUT", "/admin/sticker-settings", map[string]any{"ai_suggest": true})
+	t.Cleanup(func() { admin.want(200, "", "PUT", "/admin/sticker-settings", map[string]any{"ai_suggest": false}) })
+	if s := admin.want(200, "", "GET", "/admin/sticker-stats", nil); s["ai_suggest"] != true || s["customer_gif"] != true {
+		t.Fatalf("settings: %v", s)
+	}
+	// no model reads pictures in the tests
+	admin.want(503, "STICKER_AI_NONE", "POST", fmt.Sprintf("/admin/stickers/%d/suggest", id), nil)
 }

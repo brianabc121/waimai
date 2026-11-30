@@ -152,7 +152,7 @@ onBeforeUnmount(() => { clearInterval(timer); clearTimeout(typing) })
           <button class="btn link ax-back" @click="router.push({ query: {} })">‹ {{ t('back') }}</button>
           <b data-testid="axr-title">#{{ detail.public_no }} · {{ detail.customer?.name || t('rc.customer') }} ↔ {{ detail.rider?.name }}</b><span class="tag">{{ t('ax.read_only') }}</span>
         </header>
-        <RiderChatLog :messages="msgs" :customer="detail.customer?.name || t('rc.customer')" :rider="detail.rider?.name || ''" />
+        <RiderChatLog :messages="msgs" :customer="detail.customer?.name || t('rc.customer')" :rider="detail.rider?.name || ''" :side="{ kind: 'platform' }" :stickers="detail.stickers" />
         <div class="ax-note">{{ t('axr.note') }}</div>
       </template>
     </section>

@@ -196,13 +196,14 @@ func TestStickerSend(t *testing.T) {
 	noErr(t, sendSticker(t, bIM, cIM, g.ID, staff))
 
 	// customers without GIFs (Q2 B), unless the sticker says so
-	noErr(t, a.AdminSetStickerSettings(ctx, admin, false))
-	t.Cleanup(func() { _ = a.AdminSetStickerSettings(ctx, admin, true) })
+	no, yes := false, true
+	noErr(t, a.AdminSetStickerSettings(ctx, admin, app.StickerSettingsInput{CustomerGIF: &no}))
+	t.Cleanup(func() { _ = a.AdminSetStickerSettings(ctx, admin, app.StickerSettingsInput{CustomerGIF: &yes}) })
 	wantCode(t, sendSticker(t, cIM, bIM, g.ID, ""), "STICKER_NOT_ALLOWED")
 	_, err = a.AdminEditSticker(ctx, admin, g.ID, app.StickerEdit{CustomerSend: ptr("yes")})
 	noErr(t, err)
 	noErr(t, sendSticker(t, cIM, bIM, g.ID, ""))
-	noErr(t, a.AdminSetStickerSettings(ctx, admin, true))
+	noErr(t, a.AdminSetStickerSettings(ctx, admin, app.StickerSettingsInput{CustomerGIF: &yes}))
 
 	// off the shelf, out of its time, made up: cannot be sent; old messages still show it
 	_, err = a.AdminEditSticker(ctx, admin, g.ID, app.StickerEdit{Status: ptr("off")})

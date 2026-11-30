@@ -2,12 +2,13 @@
 // The row over the box while typing (docs/STICKER_DESIGN.md §6.5, Q12): only
 // when what was typed is exactly a sticker's name, tag or synonym. A tap
 // sends that sticker and the words are not sent; "×" puts it away for these
-// words. It can be switched off in the panel.
+// words. It can be switched off in the panel. With noGif (the conversation
+// of an order, Q9) only stickers are suggested.
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { stickerPrefs, suggestStickers, type StickerSide, type StickerView } from '../../stickers'
 
-const props = defineProps<{ side: StickerSide; text: string }>()
+const props = defineProps<{ side: StickerSide; text: string; noGif?: boolean }>()
 const emit = defineEmits<{ pick: [v: StickerView, q: string] }>()
 const items = ref<StickerView[]>([]), word = ref(''), away = ref('')
 let timer = 0
@@ -19,7 +20,7 @@ watch(() => [props.text, stickerPrefs.suggest] as const, ([text, on]) => {
   timer = window.setTimeout(async () => {
     try {
       const r = await suggestStickers(props.side, w)
-      if (props.text.trim() === w) { items.value = r; word.value = w }
+      if (props.text.trim() === w) { items.value = props.noGif ? r.filter(v => v.kind === 'static') : r; word.value = w }
     } catch { items.value = [] }
   }, 250)
 }, { immediate: true })

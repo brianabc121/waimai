@@ -2,7 +2,8 @@
 // Numbers and searches (docs/STICKER_DESIGN.md §9.5): what was sent in 7
 // days, by whom (counted, never who to whom), the most sent, the words
 // searched in vain with what to do about each, the words searched most, and
-// whether customers may send GIFs (Q2).
+// whether customers may send GIFs (Q2), and whether a model suggests the
+// names and tags of new ones (Q18).
 import { onMounted, reactive, ref } from 'vue'
 import { get, post, put } from '../../api'
 import { t } from '../../i18n'
@@ -12,7 +13,9 @@ interface Word { term: string; searches: number; empty: number; picked: number; 
 interface Stats {
   sent_7_static: number; sent_7_gif: number; customers_7: number; stores_7: number; member_stores: number; members_gif_7: number
   searches_7: number; picked_7: number; empty_7: number; new_7: number; top_customer: Top[]; top_store: Top[]; missing: Word[]; common: Word[]; customer_gif: boolean
+  ai_suggest: boolean; ai_ready: boolean
 }
+const emit = defineEmits<{ changed: [] }>()
 const s = ref<Stats | null>(null), error = ref(''), who = ref<'c' | 's'>('c'), busy = ref(false)
 async function load() { try { s.value = await get<Stats>('/admin/sticker-stats') } catch (e) { error.value = (e as Error).message } }
 onMounted(load)
@@ -31,6 +34,7 @@ function apply() {
 }
 const note = (w: Word) => run(() => post('/admin/sticker-words/note', { term: w.term, noted: !w.noted }))
 const customerGif = (on: boolean) => run(() => put('/admin/sticker-settings', { customer_gif: on }))
+const aiSuggest = (on: boolean) => run(() => put('/admin/sticker-settings', { ai_suggest: on })).then(() => emit('changed'))
 </script>
 
 <template>
@@ -47,6 +51,11 @@ const customerGif = (on: boolean) => run(() => put('/admin/sticker-settings', { 
         <div class="card"><small>{{ t('ad.stk.n_new') }}</small><b>{{ s.new_7 }}</b></div>
       </div>
       <label class="card row" style="gap:8px"><input type="checkbox" :checked="s.customer_gif" :disabled="busy" data-testid="stk-customer-gif" @change="customerGif(($event.target as HTMLInputElement).checked)" /> {{ t('ad.stk.customer_gif') }}</label>
+      <div class="card stack" style="gap:4px">
+        <label class="row" style="gap:8px"><input type="checkbox" :checked="s.ai_suggest" :disabled="busy" data-testid="stk-ai-suggest" @change="aiSuggest(($event.target as HTMLInputElement).checked)" /> {{ t('ad.stk.ai_switch') }}</label>
+        <small class="muted">{{ t('ad.stk.ai_switch_hint') }}</small>
+        <small v-if="s.ai_suggest && !s.ai_ready" class="warn" data-testid="stk-ai-not-ready">{{ t('ad.stk.ai_not_ready') }}</small>
+      </div>
       <div class="grid2">
         <div class="card stack">
           <div class="row between"><h2 style="margin:0">{{ t('ad.stk.top') }}</h2>

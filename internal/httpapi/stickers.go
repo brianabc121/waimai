@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
 // Stickers and GIFs in conversations (internal/app/stickers.go,
@@ -37,6 +40,10 @@ func (s *Server) stickerRoutes(api, auth, admin *gin.RouterGroup) {
 	s.stickerSideRoutes(admin.Group("/chat-stickers"), w, func(c *gin.Context) (app.StickerSide, bool) {
 		return app.StickerSide{Kind: "platform", AdminID: currentUser(c).ID, Lang: reqLang(c)}, true
 	})
+	// a rider's, for the conversations of their orders: stickers only (Q9)
+	s.stickerSideRoutes(auth.Group("/rider/stickers"), w, func(c *gin.Context) (app.StickerSide, bool) {
+		return app.StickerSide{Kind: "rider", RiderID: currentUser(c).ID, Lang: reqLang(c)}, true
+	})
 
 	// the store membership
 	auth.GET("/merchant/branches/:bid/membership", s.storeMembership)
@@ -51,6 +58,13 @@ func (s *Server) stickerRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/stickers/:id/discard", s.adminDiscardSticker)
 	admin.POST("/stickers/:id/delete", s.adminDeleteSticker)
 	admin.POST("/stickers-bulk", s.adminBulkStickers)
+	// the sheet that comes with an upload, its template, the list as a sheet (§9.1, §9.2)
+	admin.POST("/stickers/sheet", s.adminStickerSheet)
+	admin.GET("/stickers/sheet-template", s.adminStickerTemplate)
+	admin.POST("/stickers/sheet-template", s.adminStickerTemplate)
+	admin.GET("/stickers/export", s.adminStickerExport)
+	// a model's suggestion for one (Q18)
+	admin.POST("/stickers/:id/suggest", s.adminSuggestSticker)
 	admin.GET("/sticker-groups", s.adminStickerGroups)
 	admin.POST("/sticker-packs", s.adminSaveStickerPack)
 	admin.PUT("/sticker-packs/:id", s.adminSaveStickerPack)
@@ -234,6 +248,60 @@ func (s *Server) adminUploadSticker(c *gin.Context) {
 	reply(c, out, err)
 }
 
+func (s *Server) adminStickerSheet(c *gin.Context) {
+	body, ok := recordingBody(c, 5<<20)
+	if !ok {
+		return
+	}
+	out, err := s.App.ReadStickerSheet(c, c.Query("kind"), body)
+	reply(c, out, err)
+}
+
+// adminStickerTemplate: GET gives two examples; POST {kind, files, lang}
+// gives a row for each file to be uploaded.
+func (s *Server) adminStickerTemplate(c *gin.Context) {
+	in := struct {
+		Kind  string   `json:"kind"`
+		Files []string `json:"files"`
+		Lang  string   `json:"lang"`
+	}{Kind: c.Query("kind"), Lang: c.Query("lang")}
+	if c.Request.Method == http.MethodPost && !bind(c, &in) {
+		return
+	}
+	en := in.Lang != "" && in.Lang != "zh" && in.Lang != "zh-Hant"
+	rows, help, err := s.App.StickerSheetTemplate(c, in.Kind, in.Files, en)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	w := func(zh, e string) string {
+		if en {
+			return e
+		}
+		return zh
+	}
+	sendXLSX(c, "stickers-"+in.Kind+"-template", xlsx.Sheet{Name: w("素材", "Stickers"), Rows: rows}, xlsx.Sheet{Name: w("填写说明", "How to"), Rows: help})
+}
+
+func (s *Server) adminStickerExport(c *gin.Context) {
+	w := words(c)
+	rows, err := s.App.AdminStickersSheet(c, app.StickerAdminFilter{Kind: c.Query("kind"), Q: c.Query("q"), Status: c.DefaultQuery("status", "all"),
+		PackID: queryInt(c, "pack"), CatID: queryInt(c, "cat"), Customer: c.Query("customer"), Store: c.Query("store"), Sort: c.Query("sort"),
+		TZ: c.Query("tz")}, w("zh", "en") == "en")
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	sendXLSX(c, "stickers-"+c.Query("kind")+"-"+time.Now().Format("20060102"), xlsx.Sheet{Name: w("素材", "Stickers"), Rows: rows})
+}
+
+func (s *Server) adminSuggestSticker(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		out, err := s.App.AdminSuggestSticker(c, adminActor(c), id)
+		reply(c, out, err)
+	}
+}
+
 func (s *Server) adminEditSticker(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	var in app.StickerEdit
@@ -270,7 +338,12 @@ func (s *Server) adminBulkStickers(c *gin.Context) {
 
 func (s *Server) adminStickerGroups(c *gin.Context) {
 	packs, cats, err := s.App.AdminStickerGroups(c)
-	reply(c, gin.H{"packs": packs, "cats": cats}, err)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	ai, err := s.App.StickerAIState(c)
+	reply(c, gin.H{"packs": packs, "cats": cats, "ai": ai}, err)
 }
 
 func (s *Server) adminSaveStickerPack(c *gin.Context) {
@@ -345,11 +418,9 @@ func (s *Server) adminNoteStickerWord(c *gin.Context) {
 }
 
 func (s *Server) adminStickerSettings(c *gin.Context) {
-	var in struct {
-		CustomerGIF bool `json:"customer_gif"`
-	}
+	var in app.StickerSettingsInput
 	if bind(c, &in) {
-		reply(c, gin.H{"ok": true}, s.App.AdminSetStickerSettings(c, adminActor(c), in.CustomerGIF))
+		reply(c, gin.H{"ok": true}, s.App.AdminSetStickerSettings(c, adminActor(c), in))
 	}
 }
 
