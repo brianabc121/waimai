@@ -16,6 +16,7 @@ import { clearLines, linePrice, quoteItems, useCart } from '../cart'
 import { customer, loadCustomer, loginRoute, prettyPhone } from '../customer'
 import { locale, money, pick, t, whenText, mn, sn } from '../i18n'
 import { mallAddressId } from '../mall'
+import { cameFrom } from '../cameFrom'
 import type { Item, Quote, Storefront } from '../types'
 import { discountLabel, kindBadge } from '../coupons'
 import './storeStrings'
@@ -280,6 +281,7 @@ async function submit() {
       // a delivery takes the name and the address from the saved address
       quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
+      came_from: cameFrom() || undefined,
     }, { 'Idempotency-Key': idemKey })
     placed(r.access_token)
   } catch (e) {

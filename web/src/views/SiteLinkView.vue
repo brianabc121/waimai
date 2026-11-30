@@ -1,16 +1,22 @@
 <script setup lang="ts">
 // "Store link": the store's own page, which shows this store only and never
 // the mall, its QR code, the merchant's own domain and asking the platform
-// to buy one (docs/ORDER_TYPES_DESIGN.md §5.3).
+// to buy one (docs/ORDER_TYPES_DESIGN.md §5.3); and in a second tab, how
+// search engines see the store (docs/SEO_DESIGN.md §13.1).
 import QRCode from 'qrcode'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { del, get, post } from '../api'
 import { extend, intlTag, t } from '../i18n'
 import '../officeStrings'
 import { currentRole, session } from '../session'
 import { site, storeURL } from '../site'
 
+const SiteSEO = defineAsyncComponent(() => import('./SiteSEO.vue'))
+
 extend({
+  'sl.tab.link': ['网址和域名', 'Link and domain'],
+  'sl.tab.seo': ['搜索引擎', 'Search engines'],
   'sl.intro': ['这是本店的专属页面：顾客打开后只看到本店，进不了商城，也看不到别的店。从这里下的单是网店订单（Online- 开头）。', 'Your store\'s own page: customers see this store only, with no way into the mall or to other stores. Orders placed here are online orders (Online-…).'],
   'sl.url': ['专属网址', 'Your page'],
   'sl.copy': ['复制链接', 'Copy link'],
@@ -52,6 +58,10 @@ interface Domain {
 interface Links { store_no: number; url: string; store_domain: string; target: string; domains: Domain[] }
 
 const bid = session.branchId!
+// the tab is in the address, so the start page can link to "search engines"
+const route = useRoute(), router = useRouter()
+const tab = ref<'link' | 'seo'>(route.query.tab === 'seo' ? 'seo' : 'link')
+watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'seo' ? 'seo' : undefined } }) })
 const base = `/merchant/branches/${bid}`
 const links = ref<Links | null>(null)
 const error = ref('')
@@ -92,6 +102,11 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
 
 <template>
   <div class="page ox-page stack" data-testid="site-link">
+    <nav class="ox-tabs" data-testid="sl-tabs">
+      <button v-for="x in (['link', 'seo'] as const)" :key="x" type="button" :class="{ on: tab === x }" :data-testid="'sl-tab-' + x" @click="tab = x">{{ t('sl.tab.' + x) }}</button>
+    </nav>
+    <SiteSEO v-if="tab === 'seo'" />
+    <template v-else>
     <div class="ox-panel stack">
       <div class="ox-panel-h" style="margin:0"><h2>{{ t('sl.url') }}</h2></div>
       <p class="muted small" style="margin:0">{{ t('sl.intro') }}</p>
@@ -144,6 +159,7 @@ const stClass = (s: string) => s === 'active' ? 'ok' : s === 'failed' || s === '
         <button class="btn small" @click="remove(d)">{{ d.kind === 'buy' && d.status !== 'active' ? t('sl.withdraw') : t('sl.remove') }}</button>
       </div>
     </div>
+    </template>
   </div>
 </template>
 

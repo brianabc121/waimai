@@ -12,7 +12,7 @@ defineProps<{ job: JobCard; applied?: boolean }>()
     <div class="jt"><b class="ttl">{{ job.title }}</b><b class="pay">{{ payText(job) }}</b></div>
     <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot }">{{ x.text }}</span></div>
     <div class="js">
-      <img v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" />
+      <img v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" loading="lazy" decoding="async" />
       <span v-else class="logo" :style="{ background: job.store.brand.color || '#9b1c1c' }">{{ brandName(job.store.brand).slice(0, 1) }}</span>
       <span class="sn">{{ brandName(job.store.brand) }}</span>
       <span v-if="job.store.new" class="badge new">{{ t('jb.new_store', { n: job.store.days }) }}</span>

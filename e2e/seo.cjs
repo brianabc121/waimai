@@ -14,10 +14,17 @@
 // second-hand and the plaza by city (/market/ph/makati, /plaza/ph/makati), a
 // listing, a person, 404 for what is not there, the sitemaps; the app opens a
 // city's plaza and second-hand from their addresses; a customer turns
-// "让搜索引擎显示我发的内容" off and on in the privacy settings.
+// "让搜索引擎显示我发的内容" off and on in the privacy settings. Fifth
+// batch: a customer who came from the store's Google Business Profile orders,
+// and the order says so; the merchant's "搜索引擎" tab (how complete the
+// store is, the search result, the link for Google, its other pages, which
+// go into the store's structured data, where customers came from) and the
+// opening guide's card leading there; the platform keeps a city's plaza out
+// of search engines and lets it in again.
 // Usage: BASE_URL=http://localhost:8080 node e2e/seo.cjs   (seed data, SEO_NOINDEX=false)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { customerLogin } = require('./lib.cjs')
 
 ;(async () => {
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
@@ -226,6 +233,61 @@ await pz.click('[data-testid=privacy-search]')
 await pz.waitForSelector('[data-testid=privacy-saved]')
 step('a customer turns “让搜索引擎显示我发的内容” off, it stays off, and back on')
 
+// ---- fifth batch: where customers came from, the merchant's tab ----
+const gbpCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' })
+const cu = await gbpCtx.newPage()
+cu.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+let sent = null
+cu.on('request', q => { if (q.method() === 'POST' && /"quote_id"/.test(q.postData() || '')) sent = JSON.parse(q.postData()) })
+await cu.goto(BASE + '/mall/s/makati?utm_source=google&utm_medium=gbp')
+await cu.waitForSelector('.item')
+await cu.click('.item:has-text("盐酥鸡") button')
+await cu.waitForSelector('.sheet')
+await cu.click('.sheet label.opt:has-text("中辣")')
+await cu.click('.sheet-foot .btn.primary')
+await cu.click('.item:has-text("冰柠檬茶") .stepper button.fill')
+await cu.click('.bottombar .btn.primary')
+await customerLogin(cu, null, { name: '谷歌来的' })
+await cu.waitForSelector('.totals')
+await cu.click('.bottombar .btn.primary')
+await cu.waitForURL('**/o/**')
+if (!sent || sent.came_from !== 'gbp') fail('the order did not say it came from Google: ' + JSON.stringify(sent))
+await gbpCtx.close()
+step('a customer from the store’s Google Business Profile orders, and the order says so')
+
+const desk = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN' })).newPage()
+desk.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+await desk.goto(BASE + '/login')
+await desk.fill('input[autocomplete=username]', 'owner1')
+await desk.fill('input[type=password]', 'demo1234')
+await desk.click('button.primary')
+await desk.waitForURL(u => !/\/login/.test(u.pathname))
+await desk.goto(BASE + '/merchant/start')
+await desk.click('[data-testid=start-google-go]')
+await desk.waitForURL(u => u.pathname === '/merchant/site-link' && u.searchParams.get('tab') === 'seo')
+await desk.waitForSelector('[data-testid=sx-checks] [data-key]')
+if (await desk.locator('[data-testid=sx-checks] [data-key]').count() !== 9) fail('资料完整度 has not nine lines')
+if (!(await desk.textContent('[data-testid=sx-gbp-url]')).includes('utm_medium=gbp')) fail('the Google link is not marked')
+if (!(await desk.textContent('[data-testid=sx-title]')).trim()) fail('the search result has no title')
+if (Number(await desk.textContent('[data-from=gbp] b')) < 1) fail('the order from Google is not counted')
+await desk.fill('[data-testid=sx-instagram]', 'https://evil.example/makati')
+await desk.click('[data-testid=sx-save]')
+await desk.waitForSelector('[data-testid=sx-error]')
+await desk.fill('[data-testid=sx-instagram]', 'instagram.com/makati.kitchen')
+await desk.click('[data-testid=sx-save]')
+await desk.waitForSelector('[data-testid=sx-saved]')
+if (await desk.inputValue('[data-testid=sx-instagram]') !== 'https://instagram.com/makati.kitchen') fail('the page was not kept as https')
+if (!(await desk.locator('[data-testid=sx-checks] [data-key=same_as][data-ok]').count())) fail('其他主页 not ticked')
+const withSame = await (await fetch(BASE + '/mall/s/makati')).text()
+if (!withSame.includes('"sameAs":["https://instagram.com/makati.kitchen"]')) fail('the structured data lacks sameAs')
+await desk.screenshot({ path: `${SHOTS}/seo-07-merchant.png`, fullPage: true })
+await desk.fill('[data-testid=sx-instagram]', '')
+await desk.click('[data-testid=sx-save]')
+await desk.waitForSelector('[data-testid=sx-checks] [data-key=same_as]:not([data-ok])')
+await desk.click('[data-testid=sl-tab-link]')
+await desk.waitForSelector('[data-testid=sl-url]')
+step('the merchant’s “搜索引擎” tab: checks, the search result, the Google link, other pages into the structured data, where customers came from')
+
 // the platform's page of the search engines
 const ap = await ctx.newPage()
 ap.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
@@ -243,6 +305,19 @@ await ap.waitForSelector('[data-testid=seo-seen-status]')
 if ((await ap.textContent('[data-testid=seo-seen-status]')).trim() !== '200') fail('看首屏: ' + await ap.textContent('[data-testid=seo-seen]'))
 await ap.screenshot({ path: `${SHOTS}/seo-04-admin.png`, fullPage: true })
 step('the platform sees the cities and what the server gives an address')
+
+// a city's plaza kept out, then let in again
+const plazaRobots = async () => /name="robots" content="noindex, follow"/.test(await (await fetch(BASE + '/zh/plaza/ph/makati')).text())
+const plazaBtn = ap.locator('[data-city=makati] [data-testid=seo-city-plaza]')
+ap.once('dialog', d => d.accept())
+await plazaBtn.click()
+await ap.waitForSelector('[data-city=makati] [data-testid=seo-city-plaza]:has-text("恢复收录")')
+if (!(await plazaRobots())) fail('the plaza of Makati is still listed')
+if (Number(await ap.textContent('[data-from=gbp] b').then(s => s.replace(/\D.*$/, ''))) < 1) fail('the platform does not count the order from Google')
+await plazaBtn.click()
+await ap.waitForSelector('[data-city=makati] [data-testid=seo-city-plaza]:has-text("暂停收录")')
+if (await plazaRobots()) fail('the plaza of Makati is not let in again')
+step('the platform keeps the plaza of a city out of search engines and lets it in again; it counts orders by where customers came from')
 
 if (errors.length) fail(errors.join('\n'))
 await browser.close()

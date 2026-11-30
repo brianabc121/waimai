@@ -47,6 +47,8 @@ type seoCity struct {
 	Stores  int    // the stores its page lists
 	Jobs    int    // the jobs open there
 	Market  int    // the things for sale there (docs/SEO_DESIGN.md §8.6)
+	// MarketOff, PlazaOff: the platform keeps its second-hand, its plaza out (§13.2)
+	MarketOff, PlazaOff bool
 	// Changed is when a page of its stores last changed (lastmod).
 	Changed *time.Time
 }
@@ -72,7 +74,7 @@ func (c *seoCity) jobsListed(r SEORules) bool { return c.listed(r) && c.Jobs >= 
 
 // marketListed says they are given its second-hand page (§8.6).
 func (c *seoCity) marketListed(r SEORules) bool {
-	return r.IndexMarket && c.listed(r) && c.Market >= r.MarketCity
+	return r.IndexMarket && !c.MarketOff && c.listed(r) && c.Market >= r.MarketCity
 }
 
 // seoCities are the cities of a country ("" for all), the busiest first.
@@ -89,7 +91,7 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT p.id, p.country_code, p.slug, p.name, p.names, p.open, coalesce(s.n, 0), coalesce(j.n, 0),
-			coalesce(mk.n, 0), s.changed
+			coalesce(mk.n, 0), s.changed, p.seo_market_off, p.seo_plaza_off
 		FROM plazas p
 		LEFT JOIN (SELECT pc.plaza_id, count(DISTINCT b.id) n, max(c.changed_at) changed
 			FROM `+cityStoreFrom+` JOIN `+plazaCityOf+`
@@ -109,7 +111,8 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 	for rows.Next() {
 		c := &seoCity{}
 		var names []byte
-		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Jobs, &c.Market, &c.Changed); err != nil {
+		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Jobs, &c.Market, &c.Changed,
+			&c.MarketOff, &c.PlazaOff); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(names, &c.Names)

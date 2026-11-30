@@ -936,12 +936,13 @@ func (p *page) post(id int64) (*PageHead, error) {
 			}
 		}
 	} else {
-		// a customer's (§8.7): listed when they allow it and it says something
-		ok, err := a.writerOK(ctx, customerID)
-		if err != nil {
+		// a customer's (§8.5, §8.7): the same rule as the sitemap and the
+		// city's page; listed when they allow it and it says something
+		var listed bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM posts p WHERE p.id=$1 AND `+postSEOSQL+`)`, id).Scan(&listed); err != nil {
 			return nil, err
 		}
-		if !rules.IndexPlaza || !ok || postTooThin(fp) {
+		if !rules.IndexPlaza || !listed {
 			h.Robots = robotsNoIndex
 		}
 		if fp.Author.Handle != "" {
@@ -1009,6 +1010,10 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item,
 	}
 	if imgs := nonEmpty(cover, logo); len(imgs) > 0 {
 		st["image"] = imgs
+	}
+	// its pages elsewhere, which the owner gave (§13.1)
+	if same, err := p.a.brandSameAs(p.ctx, b.ID); err == nil && len(same) > 0 {
+		st["sameAs"] = same
 	}
 	if br.Phone != "" {
 		st["telephone"] = br.Phone

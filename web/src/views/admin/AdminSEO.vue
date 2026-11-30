@@ -14,9 +14,10 @@ interface Rules { city_stores: number; jobs_city: number; market_city: number; a
   index_market: boolean; index_plaza: boolean; index_people: boolean }
 interface Notify { kind: string; last_at: string | null; last_count: number; last_error: string }
 interface Log { kind: string; url: string; action: string; status: number; error: string; at: string }
-interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; market: number; listed: boolean; jobs_listed: boolean; market_listed: boolean }
+interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; market: number; listed: boolean; jobs_listed: boolean; market_listed: boolean
+  plaza_listed: boolean; market_off: boolean; plaza_off: boolean }
 interface Status { rules: Rules; noindex_env: boolean; noindex: boolean; indexing_key: boolean; sitemaps: Record<string, number>
-  notify: Notify[]; log: Log[]; cities: City[]; key_url: string; origin: string; bots: Record<string, string[]> }
+  notify: Notify[]; log: Log[]; cities: City[]; key_url: string; origin: string; bots: Record<string, string[]>; from: Record<string, number> }
 interface Inspect { url: string; public: boolean; private: boolean; status?: number; location?: string; canonical?: string; robots?: string
   lang?: string; title?: string; description?: string; alternates?: { lang: string; url: string }[]; jsonld?: string; head?: string; body?: string }
 
@@ -53,6 +54,21 @@ async function inspect() {
 }
 const richTest = computed(() => seen.value ? 'https://search.google.com/test/rich-results?url=' + encodeURIComponent(seen.value.url) : '')
 const kindName = (k: string) => t('ad.seo.k_' + k)
+
+// a city's second-hand or plaza kept out of search engines, or let in again (§13.2)
+const cityBusy = ref(0)
+async function cityOff(c: City, what: 'market' | 'plaza', off: boolean) {
+  const name = t(what === 'market' ? 'ad.seo.market' : 'ad.seo.plaza')
+  if (off && !confirm(t('ad.seo.off_confirm', { city: c.name, what: name }))) return
+  cityBusy.value = c.id; error.value = ''
+  try {
+    await put(`/admin/seo/cities/${c.id}`, { market_off: what === 'market' ? off : c.market_off, plaza_off: what === 'plaza' ? off : c.plaza_off })
+    await load()
+  } catch (e) { error.value = (e as ApiError).message }
+  cityBusy.value = 0
+}
+const FROM = ['search', 'gbp', 'social', 'direct'] as const
+const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] ?? 0), 0))
 </script>
 
 <template>
@@ -116,13 +132,25 @@ const kindName = (k: string) => t('ad.seo.k_' + k)
         </div>
         <div class="card">
           <div class="head"><h2>{{ t('ad.seo.cities') }}</h2><router-link to="/admin/community/plazas" class="small">{{ t('ad.seo.cities_edit') }} ›</router-link></div>
-          <table class="tbl" data-testid="seo-cities"><thead><tr><th>{{ t('ad.seo.city') }}</th><th class="right">{{ t('ad.seo.stores') }}</th><th class="right">{{ t('ad.seo.jobs') }}</th><th class="right">{{ t('ad.seo.market') }}</th></tr></thead>
-            <tbody><tr v-for="c in view.cities" :key="c.id">
+          <table class="tbl" data-testid="seo-cities"><thead><tr><th>{{ t('ad.seo.city') }}</th><th class="right">{{ t('ad.seo.stores') }}</th><th class="right">{{ t('ad.seo.jobs') }}</th><th class="right">{{ t('ad.seo.market') }}</th><th class="right">{{ t('ad.seo.plaza') }}</th></tr></thead>
+            <tbody><tr v-for="c in view.cities" :key="c.id" :data-city="c.slug">
               <td><a :href="`${view.origin}/mall/${c.country.toLowerCase()}/${c.slug}`" target="_blank" rel="noopener">{{ c.name }}</a> <span class="muted small">{{ c.country }} · {{ c.slug }}</span></td>
               <td class="right"><span :class="c.listed ? 'ok' : 'muted'">{{ c.stores }} {{ c.listed ? '✓' : '' }}</span></td>
               <td class="right"><span :class="c.jobs_listed ? 'ok' : 'muted'">{{ c.jobs }} {{ c.jobs_listed ? '✓' : '' }}</span></td>
-              <td class="right"><span :class="c.market_listed ? 'ok' : 'muted'">{{ c.market }} {{ c.market_listed ? '✓' : '' }}</span></td></tr></tbody></table>
+              <td class="right"><span :class="c.market_listed ? 'ok' : 'muted'">{{ c.market }} {{ c.market_listed ? '✓' : '' }}</span>
+                <button type="button" class="btn link small" :class="{ bad: !c.market_off }" :disabled="cityBusy === c.id" data-testid="seo-city-market"
+                  @click="cityOff(c, 'market', !c.market_off)">{{ c.market_off ? t('ad.seo.let_in') : t('ad.seo.keep_out') }}</button></td>
+              <td class="right"><span :class="c.plaza_listed ? 'ok' : 'muted'">{{ c.plaza_listed ? '✓' : '—' }}</span>
+                <button type="button" class="btn link small" :class="{ bad: !c.plaza_off }" :disabled="cityBusy === c.id" data-testid="seo-city-plaza"
+                  @click="cityOff(c, 'plaza', !c.plaza_off)">{{ c.plaza_off ? t('ad.seo.let_in') : t('ad.seo.keep_out') }}</button></td></tr></tbody></table>
           <small class="muted">{{ t('ad.seo.cities_hint') }}</small>
+          <small class="muted">{{ t('ad.seo.off_hint') }}</small>
+        </div>
+        <div class="card" data-testid="seo-from">
+          <div class="head"><h2>{{ t('ad.seo.from') }}</h2></div>
+          <div v-for="k in FROM" :key="k" class="stat" :data-from="k"><span>{{ t('ad.seo.f_' + k) }}</span>
+            <b>{{ view.from[k] ?? 0 }}<small v-if="fromTotal" class="muted"> · {{ Math.round((view.from[k] ?? 0) * 100 / fromTotal) }}%</small></b></div>
+          <small class="muted">{{ t('ad.seo.from_hint') }}</small>
         </div>
       </div>
     </div>

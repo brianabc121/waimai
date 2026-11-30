@@ -54,6 +54,51 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/seo", s.adminSEO)
 	admin.PUT("/seo", s.adminSaveSEO)
 	admin.GET("/seo/inspect", s.adminInspectPage)
+	admin.PUT("/seo/cities/:id", s.adminSEOCity)
+}
+
+// the store's "搜索引擎" tab (§13.1)
+func (s *Server) merchantSEORoutes(auth *gin.RouterGroup) {
+	auth.GET("/merchant/branches/:bid/seo", s.merchantSEO)
+	auth.PUT("/merchant/branches/:bid/seo/same-as", s.saveSameAs)
+}
+
+func (s *Server) merchantSEO(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+	v, err := s.App.MerchantSEOOf(c, bid, brand, pageOrigin(c))
+	reply(c, v, err)
+}
+
+func (s *Server) saveSameAs(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	var in struct {
+		BrandID int64             `json:"brand_id"`
+		SameAs  map[string]string `json:"same_as"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	v, err := s.App.SaveSameAs(c, bid, in.BrandID, in.SameAs)
+	reply(c, gin.H{"same_as": v}, err)
+}
+
+func (s *Server) adminSEOCity(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.SEOCityIn
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SaveSEOCity(c, adminActor(c), id, in))
 }
 
 // cityPage answers a city page for the app: a country's cities, a city's
@@ -226,6 +271,7 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	if robots != "" {
 		c.Header("X-Robots-Tag", robots)
 	}
+	page = s.withBoot(c, page)
 	pageHeaders(c)
 	if !app.LangInPath(uri) {
 		// without a language in the address, the page is in the visitor's
@@ -233,6 +279,22 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	}
 	c.Data(status, "text/html; charset=utf-8", []byte(page))
 	return true
+}
+
+// withBoot puts what the app asks for before its first page into the page
+// (docs/SEO_DESIGN.md §6.2): the site, so that it need not wait for /site.
+func (s *Server) withBoot(c *gin.Context, page string) string {
+	site, err := s.App.SiteFor(c, c.Request.Host)
+	if err != nil {
+		return page
+	}
+	site.NoIndex = s.App.SiteNoIndex()
+	raw, err := json.Marshal(map[string]any{"site": site})
+	if err != nil {
+		return page
+	}
+	// json.Marshal writes <, > and & as \u003c and so on, so nothing ends the script early
+	return strings.Replace(page, "</head>", `<script type="application/json" id="boot">`+string(raw)+"</script></head>", 1)
 }
 
 // visitorLang is the language a page without one in its address is shown

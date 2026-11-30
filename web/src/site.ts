@@ -18,9 +18,17 @@ export interface SiteInfo { mode: 'mall' | 'web'; store?: SiteStore; store_domai
 
 export const site = reactive<SiteInfo>({ mode: 'mall', store_domain: '' })
 
-// loadSite asks once, before the first page: a failure leaves the mall.
+// loadSite asks once, before the first page: a failure leaves the mall. A
+// page the server filled in carries the answer already (docs/SEO_DESIGN.md
+// §6.2), which saves a round trip before the first screen.
 export async function loadSite() {
+  const boot = bootData()
+  if (boot?.site?.mode) { Object.assign(site, boot.site); return }
   try { Object.assign(site, await get<SiteInfo>('/site')) } catch { /* the mall */ }
+}
+
+function bootData(): { site?: SiteInfo } | null {
+  try { return JSON.parse(document.getElementById('boot')?.textContent || 'null') } catch { return null }
 }
 
 export const ownSite = () => site.mode === 'web' && !!site.store

@@ -22,7 +22,7 @@ const initial = computed(() => [...name.value][0] ?? '')
 <template>
   <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="`/p/${p.id}?from=${src ?? 'plaza'}`" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
     <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
-      <img :src="cover.url" alt="" loading="lazy" />
+      <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
     </div>

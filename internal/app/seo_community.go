@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -41,22 +40,26 @@ func writerOKSQL(col string) string {
 }
 
 // listingSEOSQL: a listing (l) search engines are given (§8.6): for sale or
-// reserved, passed, with a picture, from someone who allows it.
-var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND ` + writerOKSQL("l.customer_id")
+// reserved, passed, with a picture, from someone who allows it, in a city
+// whose second-hand the platform did not keep out (§13.2).
+var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND ` + writerOKSQL("l.customer_id") +
+	` AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = l.plaza_id AND pz.seo_market_off)`
 
 // postSEOSQL: a post (p) search engines are given (§8.7): out and passed;
 // a store's always, a customer's with something in it, from someone who
-// allows it.
+// allows it, in a city whose plaza the platform did not keep out (§13.2).
 var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now()
 	AND (p.author = 'brand' OR ((char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
-		AND ` + writerOKSQL("p.customer_id") + `))`
+		AND ` + writerOKSQL("p.customer_id") + `
+		AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = p.plaza_id AND pz.seo_plaza_off)))`
 
 // personSEOSQL: a person (cp) whose page search engines are given (§8.8).
 var personSEOSQL = `cp.visibility = 'all' AND cp.search_ok AND cp.off_at IS NULL
 	AND NOT EXISTS (SELECT 1 FROM customers cx WHERE cx.id = cp.customer_id AND cx.closed_at IS NOT NULL)
 	AND (SELECT count(*) FROM posts p WHERE p.customer_id = cp.customer_id AND p.author = 'customer' AND ` + postSEOSQL + `) >= ` + strconv.Itoa(personMinPosts)
 
-// shownPlazas are the cities whose plaza customers see (FEED_PLAZA_DESIGN §10.2).
+// shownPlazas are the cities whose plaza customers see (FEED_PLAZA_DESIGN
+// §10.2) and the platform did not keep out of search engines (§13.2).
 func (a *App) shownPlazas(ctx context.Context) (map[int64]bool, error) {
 	rules, err := a.communityRules(ctx)
 	if err != nil {
@@ -70,9 +73,13 @@ func (a *App) shownPlazas(ctx context.Context) (map[int64]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	var off []int64
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(id), '{}') FROM plazas WHERE seo_plaza_off`).Scan(&off); err != nil {
+		return nil, err
+	}
 	out := map[int64]bool{}
 	for _, p := range list {
-		if p.shown(rules) {
+		if p.shown(rules) && !slices.Contains(off, p.ID) {
 			out[p.ID] = true
 		}
 	}
@@ -322,13 +329,12 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		return nil, err
 	}
 	var status, phase string
-	var held, current, closed, writerOK bool
+	var held, closed, listed bool
 	var soldAt *time.Time
 	var plazaID int64
-	err = a.DB.QueryRow(ctx, `SELECT l.status, l.held, l.phase, l.sold_at, l.expires_at > now(), coalesce(l.plaza_id, 0),
-			c.closed_at IS NOT NULL, coalesce((SELECT cp.search_ok AND cp.off_at IS NULL FROM community_profiles cp WHERE cp.customer_id = l.customer_id), true)
+	err = a.DB.QueryRow(ctx, `SELECT l.status, l.held, l.phase, l.sold_at, coalesce(l.plaza_id, 0), c.closed_at IS NOT NULL, `+listingSEOSQL+`
 		FROM market_listings l JOIN customers c ON c.id = l.customer_id WHERE l.id=$1`, id).
-		Scan(&status, &held, &phase, &soldAt, &current, &plazaID, &closed, &writerOK)
+		Scan(&status, &held, &phase, &soldAt, &plazaID, &closed, &listed)
 	switch {
 	case isNoRows(err):
 		return gonePage(http.StatusNotFound), nil
@@ -355,8 +361,8 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		lang = ""
 	}
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(fmt.Sprintf("%s/market/%d", mall, id), lang), Lang: p.lang}
-	live := (d.Phase == "selling" || d.Phase == "reserved") && current
-	if !rules.IndexMarket || !live || !writerOK || len(d.PhotoList) == 0 || d.Market == "off" {
+	// the same rule as the sitemap and the city's page
+	if !rules.IndexMarket || !listed || d.Market == "off" {
 		h.Robots = robotsNoIndex
 	}
 	// the city it is in, and its page
@@ -818,18 +824,6 @@ func (p *page) postLD(h *PageHead, fp *FeedPost, author map[string]any, about ma
 		ld["inLanguage"] = hreflang(p.lang)
 	}
 	return ld
-}
-
-// writerOK says a customer lets search engines show what they write.
-func (a *App) writerOK(ctx context.Context, customerID int64) (bool, error) {
-	var ok bool
-	err := a.DB.QueryRow(ctx, `SELECT `+writerOKSQL("$1::bigint"), customerID).Scan(&ok)
-	return ok, err
-}
-
-// postTooThin: a customer's post with too little in it to be a search result (§8.5 point 4).
-func postTooThin(fp *FeedPost) bool {
-	return utf8.RuneCountInString(strings.TrimSpace(fp.Body)) < postMinRunes && len(fp.Media) == 0
 }
 
 // ---- the sitemaps ----
