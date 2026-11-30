@@ -98,6 +98,7 @@ step('the rider read it (the customer sees "read") and answered with a ready-mad
 // a picture
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 await rider.setInputFiles(tid('rc-file'), { name: 'door.png', mimeType: 'image/png', buffer: DOT })
+await rider.click(tid('photo-go')) // looked at first (docs/IM_UX_DESIGN.md §6.10)
 await cust.locator(`${tid('rc-msg')}[data-mine=false] ${tid('rc-image')} img`).waitFor()
 const src = await cust.locator(`${tid('rc-image')} img`).last().getAttribute('src')
 expect((await cust.request.get(BASE + src)).ok(), 'the picture should load')

@@ -3,6 +3,7 @@
 // page. An iPad adds the red top bar and centres the page. A computer adds the
 // list of every page of "me" on the left, and the page fills the rest.
 import { onMounted } from 'vue'
+import { inPane } from '../../im/pane'
 import CustomerNav from './CustomerNav.vue'
 import MeSide from './MeSide.vue'
 import { loadProfile, me } from './me'
@@ -10,14 +11,19 @@ import { loadProfile, me } from './me'
 defineProps<{ active: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
 // the bar and the side show who is logged in, also on pages that do not load it themselves
 onMounted(() => { if (!me.profile && window.matchMedia('(min-width: 768px)').matches) void loadProfile().catch(() => null) })
+// in the messages' two halves the bar is already above and the inbox on the left
+const pane = inPane()
 </script>
 
 <template>
-  <CustomerNav :active="active" />
-  <div class="cframe">
-    <MeSide />
-    <div class="cf-main"><slot /></div>
-  </div>
+  <slot v-if="pane" />
+  <template v-else>
+    <CustomerNav :active="active" />
+    <div class="cframe">
+      <MeSide />
+      <div class="cf-main"><slot /></div>
+    </div>
+  </template>
 </template>
 
 <style>

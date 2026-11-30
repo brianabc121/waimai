@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
+import { touched } from '../../im/local'
 import { customerSupport, customerSupportRead, type SupportChat } from '../../chat'
 import { setupChatPush } from '../../webpush'
 import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
@@ -12,6 +13,7 @@ import AssistBar from './AssistBar.vue'
 import OfficialBadge from '../im/OfficialBadge.vue'
 import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
+import '../im/im.css'
 
 const route = useRoute(), router = useRouter()
 const info = ref<SupportChat | null>(null), platform = ref<PlatformInfo | null>(null)
@@ -41,22 +43,25 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
-async function seen() { await customerSupportRead().catch(() => null); void loadProfile() }
+async function seen() { await customerSupportRead().catch(() => null); void loadProfile(); touched() }
 function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 </script>
 
 <template>
-  <div class="phone chatpage" data-testid="support-page">
+  <div class="phone chatpage warm" data-testid="support-page">
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <b class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></b>
+        <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+      <span class="ch-who">
+        <span class="ch-ava support" aria-hidden="true">{{ t('sp.ava') }}</span>
+        <span class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></span>
+      </span>
       <span class="right row"><a v-if="phone" class="ch-call" :href="`tel:${phone}`" :aria-label="t('sp.call')" :title="t('sp.call')" data-testid="support-call">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a></span>
     </header>
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <AssistBar v-if="info" :state="info.assist" support :blocked="!info.enabled" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')"
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')" :title="t('sp.title')" :unread="info.unread" draft-key="support:0"
       upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>

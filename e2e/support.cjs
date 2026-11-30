@@ -82,6 +82,7 @@ const crow = admin.locator(tid('as-row'), { hasText: question })
 await crow.waitFor()
 expect(await crow.locator(tid('as-row-unread')).count() === 1, 'the question is unread in the inbox')
 await admin.locator(tid('as-row'), { hasText: storeQ }).waitFor()
+const cparty = await crow.getAttribute('data-party') // the same answer may be in older test runs' rows
 await crow.click()
 await admin.waitForSelector(`${tid('chat-msg')}[data-mine=false]:has-text("${question}")`)
 await crow.locator(tid('as-row-unread')).waitFor({ state: 'detached' })
@@ -108,7 +109,7 @@ await page.screenshot({ path: `${SHOTS}/support-customer.png` })
 step('the platform answers the store, and the store gets it')
 
 // ---- resolved, and open again with the next question ----
-await admin.locator(tid('as-row'), { hasText: answer }).click()
+await admin.locator(`${tid('as-row')}[data-party="${cparty}"]`, { hasText: answer }).click()
 await admin.click(tid('as-resolve'))
 await admin.waitForSelector(`${tid('as-row')}[data-party] .tag.ok`)
 await admin.click(tid('as-open'))

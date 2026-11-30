@@ -13,6 +13,7 @@ import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
+import MsgMeta from '../im/MsgMeta.vue'
 
 const props = defineProps<{
   m: GroupMsg
@@ -24,9 +25,10 @@ const props = defineProps<{
   busy?: string // a card whose coupon is being claimed
   state?: 'sending' | 'failed'
   perkBusy?: boolean // its perk is being claimed or voted
+  cont?: boolean // goes on from the sender's message before: no name, no picture (docs/IM_UX_DESIGN.md §6.3)
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown] }>()
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown]; view: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -43,13 +45,14 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 
 <template>
   <div v-if="m.kind === 'deleted'" class="gm-tip" data-testid="gm-deleted" :data-by="m.deleted_by">{{ deletedLine(m) }}</div>
-  <div v-else class="gm" :class="{ right, staff, lit, on, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
-    <button v-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who')">
+  <div v-else class="gm" :class="{ right, staff, lit, on, cont, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
+    <span v-if="cont && (!right || viewer !== 'customer')" class="gm-ava gap" aria-hidden="true"></span>
+    <button v-else-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who')">
       <img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...(staff ? brand || m.who.name : m.who.name)][0] }}</i>
       <b v-if="staff" class="gm-mark">{{ t('grp.mark') }}</b>
     </button>
     <div class="gm-col">
-      <div v-if="!right || viewer !== 'customer'" class="gm-name">
+      <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
         <span>{{ name }}</span><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
@@ -69,9 +72,10 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       </template>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
-        <a v-if="m.kind === 'image' && m.image" class="gm-img" :href="m.image.startsWith('blob:') ? undefined : groupImageUrl(m.image)" target="_blank" rel="noopener" @click.stop>
-          <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></a>
+        <button v-if="m.kind === 'image' && m.image" type="button" class="gm-img" data-testid="gm-image" :aria-label="t('grp.kind_image')" @click.stop="m.image.startsWith('blob:') ? emit('pick') : emit('view')">
+          <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></button>
         <span v-else class="gm-text"><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b>{{ m.body }}</span>
+        <MsgMeta v-if="viewer === 'customer'" :over="m.kind === 'image'" :at="m.sent_at" :tick="state === 'failed' ? 'failed' : state === 'sending' ? 'sending' : ''" />
       </div>
       <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
@@ -110,7 +114,13 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-at { font-weight: 600; color: #c2410c; margin-inline-end: 4px; }
 .gm.right:not(.staff) .gm-at { color: #ffd9a8; }
 .gm-bub:has(.gm-img) { padding: 4px; background: #fff !important; }
+.gm-img { display: block; border: 0; padding: 0; background: none; cursor: zoom-in; }
 .gm-img img { display: block; max-width: min(220px, 60vw); max-height: 260px; border-radius: 10px; }
+.gm-bub:has(.gm-img) { position: relative; }
+.gm.cont { margin-top: -5px; }
+.gm-ava.gap { visibility: hidden; height: 1px; }
+.gm.right .ix-meta { color: rgba(255, 246, 227, .78); }
+.gm.right.staff .ix-meta { color: #9a8a7b; }
 .gm-stk { cursor: pointer; }
 .gm-cards { max-width: min(320px, 76vw); }
 .gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
