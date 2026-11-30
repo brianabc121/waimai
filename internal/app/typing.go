@@ -56,6 +56,33 @@ func typingSoon(key string) bool {
 // typingDone: a message went, so the writer's next "正在输入…" is news at once
 func typingDone(key string) { typingSeen.Delete(key) }
 
+// typingSent is typingDone for a store's chat or support message, by who
+// sent it to whom (c_5, b_2, s_2, p_1). Without it a writer who starts the
+// next message within a second of the last one is not heard: the page
+// starts counting again when it sends, and so must the server.
+func typingSent(send, recv string) {
+	kind, id := imParty(send)
+	switch kind {
+	case "customer":
+		// "c5s<slug>" on the store's page, "c5store<thread>" and "c5support0" from the inbox
+		pre := "c" + idStr(id)
+		typingSeen.Range(func(k, _ any) bool {
+			if key := k.(string); len(key) > len(pre) && key[:len(pre)] == pre && (key[len(pre)] < '0' || key[len(pre)] > '9') {
+				typingSeen.Delete(k)
+			}
+			return true
+		})
+	case "store":
+		if _, cid := imParty(recv); cid != 0 {
+			typingDone("b" + idStr(id) + "c" + idStr(cid))
+		}
+	case "desk":
+		typingDone("s" + idStr(id))
+	case "platform":
+		typingDone("p" + recv)
+	}
+}
+
 func (a *App) tellTyping(ctx context.Context, key string, ev Event) error {
 	if typingSoon(key) {
 		return nil

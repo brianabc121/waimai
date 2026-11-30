@@ -879,6 +879,7 @@ func preview(kind, body string) string {
 // ChatAfterSend keeps this system's copy of a message OpenIM has passed on.
 // A callback that comes twice is stored once.
 func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
+	typingSent(h.SendID, h.RecvID)
 	if h.support() {
 		return a.supportAfterSend(ctx, h)
 	}

@@ -48,13 +48,15 @@ async function load() {
 // The list kept on this device shows at once, before the server answers
 // (§8): only the rows, not the numbers, which wait for the fresh list.
 const cacheKey = () => 'inbox' + (ownSite() ? ':' + ownSlug() : '')
+// the server's list is on the page, not only the kept one (the tests wait for it)
+const fresh = ref(false)
 async function fromCache() {
   const c = await cached<Inbox>(cacheKey())
   if (c && !box.value) box.value = c
 }
 // show puts a fresh list on the page, and its numbers where the rest of the app shows them
 function show(r: Inbox) {
-  box.value = r; error.value = ''
+  box.value = r; error.value = ''; fresh.value = true
   void keep(cacheKey(), { ...r, rows: r.rows.slice(0, CACHE_CONVS + 1) })
   if (ownSite()) siteUnread.value = r.unread
   else if (me.profile) {
@@ -253,7 +255,7 @@ function back() { void router.replace('/messages') }
 </script>
 
 <template>
-  <div class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="box ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
+  <div class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="fresh ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
    <CustomerFrame active="messages">
     <header class="ib-head">
       <div class="ib-bar">
