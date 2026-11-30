@@ -33,6 +33,8 @@ type Site struct {
 	// StoreDomain is the domain the stores' own pages are under, "" when
 	// the platform has not set one; pages build store links with it.
 	StoreDomain string `json:"store_domain"`
+	// NoIndex: the whole site keeps out of search engines (SiteNoIndex).
+	NoIndex bool `json:"noindex,omitempty"`
 }
 
 type SiteStore struct {

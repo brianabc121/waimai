@@ -26,6 +26,11 @@ services:
       OTP_DEV_ECHO: ${OTP_DEV_ECHO:-false}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       STORE_SITE_DOMAIN: ${STORE_SITE_DOMAIN:-}
+      # Search engines (docs/SEO_DESIGN.md): true keeps a test site out of
+      # them; empty lists the site once PUBLIC_BASE_URL is set. The api reads
+      # the pages' index.html from the web container.
+      SEO_NOINDEX: ${SEO_NOINDEX:-}
+      PAGE_TEMPLATE_URL: ${PAGE_TEMPLATE_URL:-http://web/index.html}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       GOOGLE_ROUTES_API_KEY: ${GOOGLE_ROUTES_API_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

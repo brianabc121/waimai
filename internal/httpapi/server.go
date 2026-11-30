@@ -44,6 +44,8 @@ type Server struct {
 	// Guests at the tables usually share the restaurant's one public address,
 	// so the dine-in limit is per address but much wider.
 	tableLimit *limiter
+	// template is the built index.html the public pages start from (seo.go).
+	template *pageTemplate
 }
 
 func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
@@ -59,6 +61,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		loginLimit:   newLimiter(10, 10),
 		approveLimit: newLimiter(30, 30),
 		tableLimit:   newLimiter(600, 200),
+		template:     &pageTemplate{},
 	}
 }
 
@@ -651,6 +654,7 @@ func (s *Server) Router() *gin.Engine {
 	s.walletRoutes(api, auth, admin)
 	s.storedRoutes(api, auth, admin)
 	s.newStoreRoutes(auth, admin)
+	s.seoRoutes(r)
 
 	s.static(r)
 	return r
@@ -684,11 +688,15 @@ func (s *Server) static(r *gin.Engine) {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		c.Header("Cache-Control", "no-cache")
-		if page, ok := s.indexWithPreview(c, dir); ok {
-			c.Data(http.StatusOK, "text/html; charset=utf-8", page)
+		// a public page gets its head and status (docs/SEO_DESIGN.md §6)
+		if app.IsLinkPage(path) && s.servePage(c, c.Request.URL.RequestURI()) {
 			return
 		}
+		pageHeaders(c)
+		if s.App != nil && s.App.SiteNoIndex() {
+			c.Header("X-Robots-Tag", "noindex")
+		}
+		privateHeaders(c)
 		c.File(filepath.Join(dir, "index.html"))
 	})
 }

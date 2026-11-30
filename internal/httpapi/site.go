@@ -47,6 +47,7 @@ func (s *Server) siteFor(c *gin.Context, slug string) (*app.Site, bool) {
 
 func (s *Server) siteInfo(c *gin.Context) {
 	if site, ok := s.site(c); ok {
+		site.NoIndex = s.App.SiteNoIndex()
 		c.JSON(200, site)
 	}
 }

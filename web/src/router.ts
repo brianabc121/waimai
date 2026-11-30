@@ -3,6 +3,7 @@ import { can, homeFor, loadSession, officeRoles, scopeFor, useScope } from './se
 import { adminScope } from './i18n'
 import { get } from './api'
 import { ownSite, ownSiteRedirect, ownSlug, site, storeURL } from './site'
+import { watchPages } from './seo'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -250,6 +251,8 @@ function oldOrderPage(q: LocationQuery) {
 
 // The platform back office is in Chinese or English only (see i18n.ts).
 router.afterEach(to => { adminScope.value = to.path === '/admin' || to.path.startsWith('/admin/') })
+// what each page tells search engines
+watchPages(router)
 
 async function oldStoreLink(slug: string, query: LocationQuery, checkout: boolean) {
   if (ownSite()) return { path: slug === ownSlug() && checkout ? '/checkout' : '/', query }

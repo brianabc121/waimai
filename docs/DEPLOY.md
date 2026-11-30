@@ -40,7 +40,7 @@ chmod 600 .env
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` 生成。只在数据库第一次创建时生效 |
 | `DATABASE_URL` | 把里面的 `CHANGE` 换成同一个数据库密码 |
 | `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效，后台“密钥设置”页保存的密钥也会读不出来，要重填 |
-| `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠 |
+| `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
 | `COOKIE_SECURE` | 保持 `true` |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
 | `HTTP_PORT` | 保持 `127.0.0.1:8000`，只让本机的 Caddy 访问 |
@@ -825,7 +825,34 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
 方案见 `docs/CARD_MESSAGE_DESIGN.md` 第 7.3、13.5 节。店铺页（`/mall/s/店铺`、`/s/店铺`、店铺专属页面的 `/`）、优惠活动页（`…/offers`）和商品链接（`?item=商品号`）粘贴到聊天软件里时，显示店名、封面图、配送/自取和评分；商品链接显示商品名、价格和商品图。**不用另外开通**，更新后就有：
 
-- 用 Docker 部署时，`web` 容器的 nginx 认出这些聊天软件的抓取程序（看 User-Agent），只把它们转给 `/api/v1/link-preview` 拿一页只有标签的小页面；普通顾客打开还是原来的页面。
-- 不用 Docker、由 Go 直接出页面时（第 12 节），Go 把标签写进页面里，效果一样。
+- 店铺页由后端出页面头（第 24 节）：顾客、聊天软件、搜索引擎拿到的是同一个页面，标签就在里面，不再按 User-Agent 区分。后端出错或超过 3 秒时 nginx 退回普通页面，顾客照样能点餐，只是这次没有预览标签。
+- 不用 Docker、由 Go 直接出页面时（第 12 节），效果一样。
 - 检查：`curl -A WhatsApp https://order.example.com/mall/s/店铺` 能看到 `og:title` 和 `og:image`。
 - 聊天软件会缓存预览：改了店名或封面后，已经发过的链接可能还显示旧的，新发的链接会更新（WhatsApp、Telegram 大约几小时到一天）。
+
+
+## 24. 搜索引擎（让 Google 收录店铺）
+
+方案见 `docs/SEO_DESIGN.md`。第一批（急修）更新后就生效，**不用另外开通**：
+
+- 店铺页（`/mall/s/店铺`、店铺专属页面的 `/`）、商城首页由后端出页面头：规范网址（canonical，指向店铺自有域名 > 店铺号网址 > 商城店铺页）、`noindex`（筹备中、被平台停用、优惠活动页、试单链接），以及 WhatsApp 等用的预览标签。Googlebot 不再被当成聊天软件，拿到的是和顾客一样的页面。
+- 状态码：不存在的店 404，删掉的店或停用的品牌 410，老链接 `/s/店铺` 和平台改过的旧 slug 301 到现在的网址。
+- `robots.txt` 和 `sitemap.xml` 按网址各一份：商城的 `sitemap.xml` 列出商城首页和所有店铺（有自有域名的店除外，它们在自己域名的 `sitemap.xml` 里）；店铺号网址、自有域名各列自己。
+- 结算、订单、登录、我的、后台、员工工作台等页面带 `X-Robots-Tag: noindex`，`robots.txt` 也禁止抓取。
+- Docker 部署时，`api` 容器从 `web` 容器取 `index.html`（`PAGE_TEMPLATE_URL`，默认 `http://web/index.html`），所以前端单独更新也对得上，不用改设置。
+
+**测试站、演示站**：没填 `PUBLIC_BASE_URL` 时整站不收录（`robots.txt` 全部禁止，页面带 `noindex`）。已经填了地址但不想被收录的测试站，在 `.env` 设 `SEO_NOINDEX=true`；正式站留空即可（想强制收录设 `false`）。
+
+**上线后做一次**（之后的批次会在平台后台加“搜索引擎”页）：
+
+1. 打开 [Google Search Console](https://search.google.com/search-console)，添加“网域”资源，填主域名（例如 `example.com`，不带 `order.`），按提示在域名的 DNS 里加一条 TXT 记录验证。这样商城和所有店铺号网址（`10001.example.com` 等）都在同一个资源下。
+2. 在“站点地图”里提交 `https://order.example.com/sitemap.xml`。
+3. 可选：[Bing 网站管理员工具](https://www.bing.com/webmasters) 里选“从 Google Search Console 导入”。
+
+检查：
+
+- `curl -s https://order.example.com/robots.txt` 最后一行是 `Sitemap: https://order.example.com/sitemap.xml`。
+- `curl -s https://order.example.com/sitemap-stores.xml` 能看到店铺网址。
+- `curl -s -A Googlebot https://order.example.com/mall/s/店铺 | grep canonical` 和不带 `-A` 的结果一样，都指向店铺专属页面。
+- `curl -sI https://order.example.com/mall/s/不存在的店` 是 404。
+
