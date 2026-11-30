@@ -12,6 +12,7 @@ import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from 
 import type { StickerSide, StickerView } from '../../stickers'
 import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
+import PerkCard from './PerkCard.vue'
 
 const props = defineProps<{
   m: GroupMsg
@@ -22,8 +23,10 @@ const props = defineProps<{
   on?: boolean // its actions are open
   busy?: string // a card whose coupon is being claimed
   state?: 'sending' | 'failed'
+  perkBusy?: boolean // its perk is being claimed or voted
 }>()
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [] }>()
+// perk: what was done on a perk's card (claim, use, remind, vote, due, end, result)
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -50,12 +53,19 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
         <span>{{ name }}</span><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
+        <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>
       </div>
       <div v-if="m.kind === 'sticker'" class="gm-stk" data-testid="gm-sticker" @click="emit('pick')">
         <StickerMsg :id="Number(m.body)" :side="side" :mine="right" @open="v => emit('sticker', v)" />
       </div>
       <CardMessage v-else-if="m.kind === 'cards' && refs.length" class="gm-cards" :refs="refs" :views="views" :viewer="viewer" :mine="right" :busy="busy"
         @click="emit('pick')" @go="v => emit('go', v)" @claim="v => emit('claim', v)" />
+      <template v-else-if="m.kind === 'perk'">
+        <div v-if="m.body" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')"><span class="gm-text">{{ m.body }}</span></div>
+        <PerkCard v-if="m.perk" :p="m.perk" :viewer="viewer" :busy="perkBusy" @claim="emit('perk', 'claim')" @use="emit('perk', 'use')"
+          @remind="on => emit('perk', 'remind', on)" @vote="c => emit('perk', 'vote', c)" @due="emit('perk', 'due')" @end="emit('perk', 'end')" @result="emit('perk', 'result')" />
+        <div v-else class="gm-tip" data-testid="gm-perk-gone">{{ t('grp.pk.gone_msg') }}</div>
+      </template>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
         <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
         <a v-if="m.kind === 'image' && m.image" class="gm-img" :href="m.image.startsWith('blob:') ? undefined : groupImageUrl(m.image)" target="_blank" rel="noopener" @click.stop>
@@ -85,6 +95,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-name { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted, #7b6657); }
 .gm-staff { font-style: normal; font-size: 11px; background: var(--gold-soft, #fbe7b3); color: #8a5a00; border-radius: 4px; padding: 0 5px; }
 .gm-rep { color: #b42318; }
+.gm-offer { color: #9a3412; background: #ffedd5; border-radius: 4px; padding: 0 5px; }
 .gm-bub { background: #fff; border-radius: 4px 14px 14px 14px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .04); cursor: pointer; max-width: 100%; color: var(--ink); }
 .gm.right .gm-bub { background: var(--red, #a02c20); color: #fff; border-radius: 14px 4px 14px 14px; }

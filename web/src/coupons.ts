@@ -75,6 +75,7 @@ extend({
   'cb.end_confirm': ['结束后顾客不能再领，已领的券到期前仍可用。确定结束？', 'Customers can no longer claim it; coupons already claimed stay usable. End it?'],
   'cb.claim': ['领取', 'Claim'], 'cb.claimed': ['已领取', 'Claimed'], 'cb.gone': ['已领完', 'All gone'],
   'cb.strip': ['店铺优惠券', 'Store coupons'], 'cb.got': ['已领取，下单时自动使用', 'Claimed. It applies by itself at checkout'],
+  'cb.group': ['群专享', 'Group only'],
 })
 
 export const kindName = (k: OrderDiscount['kind']) => t('cp.kind.' + k)

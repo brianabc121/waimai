@@ -17,6 +17,8 @@ const pages: [string, string[]][] = [
   ['/merchant/addresses', ['member.view']],
   ['/merchant/tables', ['table.use']],
   ['/merchant/messages', ['chat.reply']],
+  ['/merchant/groups/perks', ['group.manage']],
+  ['/merchant/groups/plan', ['group.manage']],
   ['/merchant/groups', ['chat.reply', 'group.manage']],
   ['/merchant/rider-chats', ['chat.rider_view']],
   ['/merchant/assistant', ['chat.assistant']],

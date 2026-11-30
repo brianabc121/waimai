@@ -15,8 +15,10 @@ export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: s
 export interface GroupQuote { seq: number; name: string; kind: string; text: string }
 export interface GroupMsg {
   id: number; seq: number; who: GroupWho; mine?: boolean
-  kind: 'text' | 'sticker' | 'image' | 'cards' | 'deleted'
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'perk' | 'deleted'
   body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
+  // a perk's card (kind perk), its words in body; offer: one of the store's offers of the day (the desk alone sees it)
+  perk?: PerkView; offer?: boolean
   reply?: GroupQuote; mentions?: string[]; at_me?: boolean; at_store?: boolean
   // published; pending (a picture the platform looks at: its sender alone sees it); folded (reported)
   status: string; deleted_by?: string; client_id?: string; reports?: number; sent_at: string
@@ -29,6 +31,7 @@ export interface GroupNote { text: string; cards: CardView[]; at?: string }
 export interface GroupView {
   group: GroupFace; code: string; notice?: GroupNote; welcome?: GroupNote; me: GroupMe; messages: GroupMsg[]
   more: boolean; gone: number[]; hidden: GroupWho[]; history_days: number; slug: string
+  gift?: GiftGot // the joining gift they got, shown with the welcome (§10.1)
   // changes with everything on the page but its messages (GroupNews)
   state: string
 }
@@ -36,11 +39,33 @@ export interface GroupView {
 export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
+  gift?: GiftOffer // the joining gift this customer would get
 }
 export interface MyGroup extends GroupFace {
-  last_kind: string; last_text: string; last_at: string | null; unread: number; alert?: 'at' | 'reply'; new_notice: boolean; notify: boolean
+  last_kind: string; last_text: string; last_at: string | null; unread: number; alert?: 'at' | 'reply' | 'rush'; new_notice: boolean; notify: boolean
 }
 export interface GroupEntry { code: string; name: string; members: number; mine?: number }
+
+// ---- perks (§10): the joining gift, group coupons, rushes and polls ----
+export type CouponKindG = 'store_free' | 'store_threshold' | 'store_delivery'
+export const GIFT_KINDS: CouponKindG[] = ['store_free', 'store_threshold', 'store_delivery']
+export interface GiftOffer { kind: CouponKindG; value: number; threshold: number; valid_days: number; currency: string }
+export interface GiftGot { coupon_id: number; kind: CouponKindG; value: number; threshold: number; currency: string; expires_at: string; status: 'unused' | 'used' | 'expired' }
+export interface PollOptionView { text: string; item_id?: number; pic?: string; count?: number }
+// PerkView is a perk as whoever opens it sees it now. state: ok, early (a rush not started), gone (all claimed), ended
+export interface PerkView {
+  id: number; kind: 'coupon' | 'rush' | 'poll'; state: 'ok' | 'early' | 'gone' | 'ended'; slug: string
+  coupon_kind?: CouponKindG; name?: string; value?: number; threshold?: number; valid_days?: number; currency?: string
+  total?: number; left?: number; starts_at?: string; claimed?: boolean; mine_id?: number; reminded?: boolean
+  question?: string; options?: PollOptionView[]; multi?: boolean; ends_at?: string; voted?: number[]; changes_left?: number; voters?: number
+  // the store's: how it went
+  claims?: number; used?: number; spent?: number; gone_secs?: number; groups?: number[]; sent_at?: string; batch_id?: number
+}
+export const groupPerks = (ids: number[]) => get<{ perks: PerkView[] }>(`/customer/group-perks?ids=${ids.join(',')}`)
+export const claimGroupPerk = (id: number) => post<{ id: number }>(`/customer/group-perks/${id}/claim`)
+export const remindGroupPerk = (id: number, on: boolean) => post(`/customer/group-perks/${id}/remind`, { on })
+export const voteGroupPoll = (id: number, choices: number[]) => post<PerkView>(`/customer/group-perks/${id}/vote`, { choices })
+export const tapGroupMsg = (id: number, seq: number) => post(`/customer/groups/${id}/tap`, { seq })
 
 export const GROUP_TEXT_MAX = 500
 export const GROUP_SOURCES = ['store', 'order', 'qr', 'invite', 'post'] as const
@@ -52,7 +77,8 @@ export const groupJoinInfo = (code: string) => get<GroupJoinInfo>(`/groups/join-
 export const storeGroupEntry = (slug: string, brand = 0) =>
   get<{ group: GroupEntry | null }>(`/stores/${encodeURIComponent(slug)}/group${brand ? '?brand=' + brand : ''}`)
 export const myGroups = () => get<{ groups: MyGroup[] }>(C)
-export const joinGroup = (code: string, source: string, move = false) => post<{ group_id: number; already: boolean }>(`${C}/join`, { code, source, move })
+export const joinGroup = (code: string, source: string, move = false) =>
+  post<{ group_id: number; already: boolean; gift?: GiftGot }>(`${C}/join`, { code, source, move })
 export const groupPage = (id: number, q: { after?: number; before?: number } = {}) =>
   get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}`)
 export const groupNews = (id: number, after: number) => get<GroupNews>(`${C}/${id}?after=${after}&news=1`)
@@ -88,11 +114,15 @@ export interface GroupDeskItem {
   status: string; speak: Speak; slow_secs: number; muted_until?: string; last_kind: string; last_text: string; last_at: string | null
   unread: number; ats: number; reports: number; code: string; platform_staff_only: boolean; offers_paused_until?: string
   paused_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
+  offers?: OfferRoom // the offers it may still get today (§11.1)
 }
+// OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
+export interface OfferRoom { day: number; sent: number; left: number; why?: string; until?: string; note?: string }
 export interface GroupCountry { country_code: string; mode: 'open' | 'staff' | 'closed'; local_only: boolean }
 export interface GroupDesk {
   groups: GroupDeskItem[]; brand_codes: Record<string, string>; limits: { max_groups: number; max_members: number }
-  country: GroupCountry; history_days: number; slow_steps: number[]
+  country: GroupCountry; history_days: number; slow_steps: number[]; quiet_from: number; quiet_to: number; max_polls: number
+  timezone?: string
 }
 export interface GroupIn {
   brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number
@@ -132,6 +162,47 @@ export const groupBans = (bid: number, brand: number) => get<{ bans: GroupBan[] 
 export const unbanMember = (bid: number, brand: number, cid: number) => post(`${S(bid)}/group-bans/${cid}/unban?brand=${brand}`)
 export const groupLog = (bid: number, id: number) => get<{ log: GroupLogLine[] }>(`${S(bid)}/groups/${id}/log`)
 export const groupLink = (code: string) => `${location.origin}/g/${code}`
+
+export interface GroupGift {
+  brand_id: number; on: boolean; kind: CouponKindG; value: number; threshold: number; valid_days: number; total: number | null; currency: string
+  given: number; used: number; spent: number
+}
+export interface PerkCoupon { name: string; kind: CouponKindG; value: number; threshold: number; valid_days: number; total: number | null; per_customer: number | null }
+export interface PerkPoll { question: string; options: { text: string; item_id?: number }[]; multi: boolean; hours: number }
+export interface GroupPerkIn {
+  kind: 'coupon' | 'rush' | 'poll'; brand_id: number; group_ids: number[]; coupon?: PerkCoupon; starts_in?: number; poll?: PerkPoll; note: string; dry_run?: boolean
+}
+// PerkCheck: why: dissolved, closed, paused, auto_paused, quiet, day_limit, polls
+export interface PerkCheck { group_id: number; name: string; ok: boolean; why?: string; until?: string; left: number }
+export interface GroupPerkOut { perk_id: number; sent: number[]; checks: PerkCheck[]; again?: boolean }
+export interface ScheduleWhat { kind: 'text' | 'cards' | 'perk'; body?: string; cards?: CardRef[]; perk?: GroupPerkIn }
+export interface GroupScheduleIn { brand_id: number; group_ids: number[]; what: ScheduleWhat; at: string; once_on: string; weekdays: number[] }
+export interface GroupSchedule {
+  id: number; brand_id: number; group_ids: number[]; what: ScheduleWhat; offer: boolean; at: string; once_on?: string; weekdays: number[]
+  next_at: string | null; status: string; last_at: string | null; last_result: string; last_skips: { group_id: number; why: string }[]; by: string
+}
+export interface GroupCouponStats { given: number; used: number; off: number; sales: number }
+export interface GroupStats {
+  from: string; to: string; currency: string; members: number; start: number; joins: number; leaves: number; removed: number; leave_rate: number
+  speakers: number; messages: number; offers: number; offer_taps: { group_id: number; seq: number; kind: string; text: string; at: string; taps: number }[]
+  gift: GroupCouponStats; coupons: GroupCouponStats; rush: GroupCouponStats
+  member_orders: number; member_sales: number; group_orders: number; group_sales: number
+  days: { day: string; joins: number; leaves: number; messages: number; orders: number }[]
+}
+const Q = (brand: number) => brand ? `?brand=${brand}` : ''
+export const groupGift = (bid: number, brand: number) => get<GroupGift>(`${S(bid)}/group-gift${Q(brand)}`)
+export const saveGroupGift = (bid: number, g: Omit<GroupGift, 'currency' | 'given' | 'used' | 'spent'>) => put(`${S(bid)}/group-gift`, g)
+export const deskPerks = (bid: number, brand: number) => get<{ perks: PerkView[] }>(`${S(bid)}/group-perks${Q(brand)}`)
+export const sendGroupPerk = (bid: number, p: GroupPerkIn, key = '') =>
+  post<GroupPerkOut>(`${S(bid)}/group-perks`, p, key ? { 'Idempotency-Key': key } : undefined)
+export const endGroupPerk = (bid: number, id: number) => post(`${S(bid)}/group-perks/${id}/end`)
+export const postPollResult = (bid: number, id: number) => post(`${S(bid)}/group-perks/${id}/result`)
+export const groupSchedules = (bid: number, brand: number) => get<{ schedules: GroupSchedule[] }>(`${S(bid)}/group-schedules${Q(brand)}`)
+export const saveGroupSchedule = (bid: number, id: number, s: GroupScheduleIn) =>
+  id ? put<{ id: number }>(`${S(bid)}/group-schedules/${id}`, s) : post<{ id: number }>(`${S(bid)}/group-schedules`, s)
+export const cancelGroupSchedule = (bid: number, id: number) => post(`${S(bid)}/group-schedules/${id}/cancel`)
+export const groupStats = (bid: number, q: { brand: number; group: number; from: string; to: string }) =>
+  get<GroupStats>(`${S(bid)}/group-stats?brand=${q.brand}&group=${q.group}&from=${q.from}&to=${q.to}`)
 // the steps of muting one member (minutes; -1 is for good in this group)
 export const MUTE_STEPS = [10, 60, 1440, -1] as const
 export const MUTE_ALL_STEPS = [30, 60, 240, 1440] as const
@@ -148,6 +219,7 @@ export interface AdminGroupView extends AdminGroup {
 export interface GroupRules {
   max_groups: number; max_members: number; per_customer: number; joins_per_day: number; join_burst: number; history_days: number
   slow_default: number; customer_day: number; limited_day: number; images_hour: number; repeat_max: number; staff_minute: number; notify_gap_minutes: number
+  offers_day: number; quiet_from: number; quiet_to: number; max_polls: number; brake_pct: number; brake_min: number; brake_days: number
 }
 export interface GroupCountryRow extends GroupCountry { name: string; stores: number; groups: number; set: boolean }
 const A = '/admin/community'
@@ -159,8 +231,9 @@ export const groupRules = () => get<GroupRules>(`${A}/group-rules`)
 export const saveGroupRules = (r: GroupRules) => put<GroupRules>(`${A}/group-rules`, r)
 export const groupCountries = () => get<{ countries: GroupCountryRow[] }>(`${A}/group-countries`)
 export const setGroupCountry = (c: GroupCountry) => put(`${A}/group-countries`, c)
-export const groupLimits = (bid: number) => get<{ max_groups: number | null; max_members: number | null }>(`${A}/group-limits/${bid}`)
-export const setGroupLimits = (bid: number, l: { max_groups: number | null; max_members: number | null }) => put(`${A}/group-limits/${bid}`, l)
+export interface GroupStoreLimits { max_groups: number | null; max_members: number | null; offers_day: number | null }
+export const groupLimits = (bid: number) => get<GroupStoreLimits>(`${A}/group-limits/${bid}`)
+export const setGroupLimits = (bid: number, l: GroupStoreLimits) => put(`${A}/group-limits/${bid}`, l)
 
 // ---- words ----
 export const forever = (at?: string | null) => !!at && new Date(at).getFullYear() >= 9000
@@ -184,6 +257,7 @@ export function groupLastLine(kind: string, text: string): string {
   if (kind.startsWith('sticker')) return stickerLine(kind, text)
   if (kind === 'image') return t('grp.kind_image')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
+  if (kind === 'perk') return t('grp.kind_perk') + (text ? ' ' + text : '')
   return text
 }
 // quoteLine is the answered message in one line
@@ -191,6 +265,7 @@ export function quoteLine(q: GroupQuote): string {
   if (q.kind === 'sticker') return t('stk.kind_static')
   if (q.kind === 'image') return t('grp.kind_image')
   if (q.kind === 'cards') return t('grp.kind_cards')
+  if (q.kind === 'perk') return t('grp.kind_perk')
   if (q.kind === 'deleted') return t('grp.deleted')
   return q.text
 }
@@ -308,6 +383,50 @@ extend({
   'grp.none_yet': ['还没有消息', 'No messages yet'],
   'grp.kind_image': ['[图片]', '[Picture]'],
   'grp.kind_cards': ['[卡片]', '[Card]'],
+  'grp.kind_perk': ['[福利]', '[Perk]'],
+  'grp.alert.rush': ['[抢券开始了]', '[Flash coupons are on]'],
+  'grp.offer_mark': ['优惠', 'Offer'],
+  // the joining gift (§7.3, §10.1)
+  'grp.gift_offer': ['进群送 {what}', 'Join and get {what}'],
+  'grp.gift_note': ['进群就放进你的账户，{n} 天内有效；每人只送一次', 'Added to your account when you join, valid {n} days; once per person'],
+  'grp.gift_got': ['进群礼 {what} 已放进你的账户', 'Joining gift {what} is in your account'],
+  'grp.gift_until': ['{d} 前有效', 'Valid until {d}'],
+  'grp.gift_used': ['已使用', 'Used'],
+  'grp.gift_expired': ['已过期', 'Expired'],
+  // perks (§8.3, §10.2–10.4)
+  'grp.pk.coupon': ['群专享券', 'Group coupon'],
+  'grp.pk.rush': ['限时抢券', 'Flash coupon'],
+  'grp.pk.poll': ['投票', 'Poll'],
+  'grp.pk.only': ['群专享', 'Group only'],
+  'grp.pk.starts': ['{t} 开抢 · {n} 张', 'Opens {t} · {n} coupons'],
+  'grp.pk.in': ['还有', 'In'],
+  'grp.pk.rushing': ['正在抢 · 剩 {n} 张', 'On now · {n} left'],
+  'grp.pk.gone': ['已抢光', 'All gone'],
+  'grp.pk.gone_in': ['{n} 张 · {s} 秒抢光', '{n} coupons · gone in {s}s'],
+  'grp.pk.ended': ['活动已结束', 'This has ended'],
+  'grp.pk.gone_short': ['已抢光', 'All gone'],
+  'grp.pk.ended_short': ['已结束', 'Ended'],
+  'grp.pk.remind': ['提醒我', 'Remind me'],
+  'grp.pk.reminded': ['已设提醒', 'Reminder set'],
+  'grp.pk.remind_note': ['开抢前 1 分钟提醒你', 'You will be reminded a minute before'],
+  'grp.pk.grab': ['立即抢', 'Grab it'],
+  'grp.pk.got_use': ['已领取 · 去使用', 'Claimed · Use it'],
+  'grp.pk.got': ['{what} 已放进你的账户', '{what} is in your account'],
+  'grp.pk.how': ['已领 {c} · 已用 {u}', '{c} claimed · {u} used'],
+  'grp.pk.spent': ['用券减了 {m}', '{m} taken off'],
+  'grp.pk.end': ['结束', 'End'],
+  'grp.pk.vote': ['投票', 'Vote'],
+  'grp.pk.voters': ['{n} 人投了', '{n} voted'],
+  'grp.pk.single': ['单选', 'Pick one'],
+  'grp.pk.multi': ['多选', 'Pick any'],
+  'grp.pk.anon': ['匿名', 'Anonymous'],
+  'grp.pk.until': ['{t} 截止', 'Closes {t}'],
+  'grp.pk.poll_ended': ['已截止', 'Closed'],
+  'grp.pk.change': ['改投一次', 'Change my vote (once)'],
+  'grp.pk.see_after': ['投完才看到结果；谁投了什么，店员也看不到', 'Results show after you vote; no one, staff included, sees who voted what'],
+  'grp.pk.end_poll': ['提前截止', 'Close now'],
+  'grp.pk.post_result': ['发投票结果', 'Post the results'],
+  'grp.pk.gone_msg': ['这条福利已下架', 'This perk was taken down'],
   // refusals
   'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
   'grp.e.IMAGE_REFUSED': ['这张图片不符合社区规范，不能发送', 'This picture breaks the community rules and cannot be sent'],
@@ -323,4 +442,9 @@ extend({
   'grp.e.NOT_FOUND': ['找不到这个群', 'This group cannot be found'],
   'grp.e.TOO_FAST': ['发得太快了，稍等一下', 'Too fast. Wait a moment'],
   'grp.e.CARD_NOT_HERE': ['这张卡片不能发到这个群', 'This card cannot be sent to this group'],
+  'grp.e.COUPON_UNAVAILABLE': ['券已经领完了，或者你已经领过', 'None left, or you already have one'],
+  'grp.e.RUSH_NOT_STARTED': ['还没开抢', 'It has not opened yet'],
+  'grp.e.POLL_ENDED': ['投票已截止', 'The poll has closed'],
+  'grp.e.POLL_CHANGED': ['已经改过一次了', 'You already changed your vote once'],
+  'grp.e.GROUP_PERK_MEMBERS': ['在群里才能参加', 'Only members of the group can take part'],
 })

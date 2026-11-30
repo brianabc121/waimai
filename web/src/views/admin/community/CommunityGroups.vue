@@ -84,23 +84,26 @@ function logLine(l: AdminGroupView['log'][number]) {
 // ---- the defaults and a store's own limits ----
 const rules = ref<GroupRules | null>(null)
 const ruleKeys: (keyof GroupRules)[] = ['max_groups', 'max_members', 'per_customer', 'joins_per_day', 'join_burst', 'history_days', 'slow_default',
-  'customer_day', 'limited_day', 'images_hour', 'repeat_max', 'staff_minute', 'notify_gap_minutes']
+  'customer_day', 'limited_day', 'images_hour', 'repeat_max', 'staff_minute', 'notify_gap_minutes',
+  // the store's offers (§11.1), polls (§10.4) and the brake (§11.5)
+  'offers_day', 'quiet_from', 'quiet_to', 'max_polls', 'brake_pct', 'brake_min', 'brake_days']
 watch(tab, async v => { if (v === 'rules' && !rules.value) rules.value = await groupRules().catch(e => { error.value = groupError(e); return null }) }, { immediate: true })
 async function saveRules() {
   if (!rules.value) return
   try { rules.value = await saveGroupRules(rules.value); note.value = t('ad.grp.saved') } catch (e) { note.value = groupError(e) }
 }
-const lim = reactive({ bid: 0, loaded: false, max_groups: '' as number | '', max_members: '' as number | '' })
+const lim = reactive({ bid: 0, loaded: false, max_groups: '' as number | '', max_members: '' as number | '', offers_day: '' as number | '' })
 async function loadLimits() {
   if (!lim.bid) return
   try {
     const l = await groupLimits(lim.bid)
-    Object.assign(lim, { loaded: true, max_groups: l.max_groups ?? '', max_members: l.max_members ?? '' })
+    Object.assign(lim, { loaded: true, max_groups: l.max_groups ?? '', max_members: l.max_members ?? '', offers_day: l.offers_day ?? '' })
   } catch (e) { note.value = groupError(e) }
 }
 async function saveLimits() {
   try {
-    await setGroupLimits(lim.bid, { max_groups: lim.max_groups === '' ? null : Number(lim.max_groups), max_members: lim.max_members === '' ? null : Number(lim.max_members) })
+    const n = (v: number | '') => v === '' ? null : Number(v)
+    await setGroupLimits(lim.bid, { max_groups: n(lim.max_groups), max_members: n(lim.max_members), offers_day: n(lim.offers_day) })
     note.value = t('ad.grp.saved')
   } catch (e) { note.value = groupError(e) }
 }
@@ -202,6 +205,7 @@ async function setCountry(c: GroupCountryRow) {
         <template v-if="lim.loaded">
           <label class="fld"><span class="small">{{ t('ad.grp.r.max_groups') }}</span><input v-model="lim.max_groups" type="number" min="1" :placeholder="t('ad.grp.blank_default')" /></label>
           <label class="fld"><span class="small">{{ t('ad.grp.r.max_members') }}</span><input v-model="lim.max_members" type="number" min="1" :placeholder="t('ad.grp.blank_default')" /></label>
+          <label class="fld"><span class="small">{{ t('ad.grp.r.offers_day') }}</span><input v-model="lim.offers_day" type="number" min="0" max="20" :placeholder="t('ad.grp.blank_default')" data-testid="cyg-lim-offers" /></label>
           <button class="btn primary">{{ t('ad.grp.save') }}</button>
         </template>
       </form>

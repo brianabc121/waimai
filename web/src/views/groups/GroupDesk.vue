@@ -15,11 +15,12 @@ import { useLive } from '../../live'
 import { can, session } from '../../session'
 import { noteSent, seedStickers, type StickerSide, type StickerView } from '../../stickers'
 import {
-  banMember, clientId, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskRead, deskReport, deskSend,
-  dissolveGroup, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember, MUTE_ALL_STEPS,
-  MUTE_STEPS, removeMember, resetBrandCode, resetGroupCode, speakLine, unbanMember, updateGroup, whenShort,
-  type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type Speak,
+  banMember, clientId, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
+  dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
+  MUTE_ALL_STEPS, MUTE_STEPS, postPollResult, removeMember, resetBrandCode, resetGroupCode, speakLine, unbanMember, updateGroup, whenShort,
+  type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
 } from '../../groups'
+import { offerLine, perkLine } from './perkWords'
 import '../../officeStrings'
 import BrandSeg from '../brands/BrandSeg.vue'
 import BrandTag from '../brands/BrandTag.vue'
@@ -200,8 +201,27 @@ const allMenu = ref(false)
 const allMuted = computed(() => !!cur.value?.muted_until && new Date(cur.value.muted_until) > new Date())
 function setMuteAll(n: number) { allMenu.value = false; if (cur.value) void act(() => muteAll(bid, cur.value!.id, n)) }
 
+// ---- perks (§9.3): the 福利 menu opens the perks page for this group; the
+// offers left today stand over the box; a perk's card ends, a poll's result goes out ----
+const perkMenu = ref(false)
+function toPerks(kind: string) { perkMenu.value = false; if (cur.value) void router.push({ path: '/merchant/groups/perks', query: { tab: kind, g: String(cur.value.id) } }) }
+function toPlan() { if (cur.value) void router.push({ path: '/merchant/groups/plan', query: { g: String(cur.value.id), new: '1' } }) }
+const offers = computed(() => cur.value?.status === 'active' ? cur.value.offers : undefined)
+const perks = ref<PerkView[]>([])
+async function loadPerks() {
+  const g = cur.value
+  if (!g || !manage.value) { perks.value = []; return }
+  perks.value = (await deskPerks(bid, g.brand_id).catch(() => ({ perks: [] as PerkView[] }))).perks.filter(p => p.groups?.includes(g.id))
+}
+function perkAct(p: PerkView, what: string) {
+  if (!manage.value) return
+  if (what === 'end' && !window.confirm(t('grpd.pk.end_confirm'))) return
+  void act(() => what === 'end' ? endGroupPerk(bid, p.id) : postPollResult(bid, p.id), t(what === 'end' ? 'grpd.pk.ended' : 'grpd.pk.result_sent')).then(() => loadPerks())
+}
+
 // ---- the right: settings, people, log ----
-const tab = ref<'info' | 'members' | 'log'>('info'), infoOpen = ref(false)
+const tab = ref<'info' | 'members' | 'perks' | 'log'>('info'), infoOpen = ref(false)
+watch(tab, v => { if (v === 'perks') void loadPerks() })
 const edit = reactive({ name: '', intro: '', notice: '', welcome: '', speak: 'ordered' as Speak, slow_secs: 30, is_default: false,
   notice_cards: [] as CardRef[], welcome_cards: [] as CardRef[] })
 const editViews = ref<Record<string, CardView>>({})
@@ -359,7 +379,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <template v-for="(m, i) in msgs" :key="m.seq">
             <div v-if="stamp(i)" class="cp-day">{{ whenShort(m.sent_at) }}</div>
             <GroupBubble :m="m" viewer="store" :side="side" :brand="brandName" :logo="brandLogo" :on="picked === m.seq"
-              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="memberOf(m)" @sticker="v => (bigMsg = v)">
+              @pick="m.kind !== 'deleted' && pickMsg(m)" @who="memberOf(m)" @sticker="v => (bigMsg = v)" @perk="w => m.perk && (w === 'end' || w === 'result') && perkAct(m.perk, w)">
               <div v-if="picked === m.seq" class="gc-acts gd-msg-acts" data-testid="gd-acts">
                 <button v-if="canWrite" type="button" data-testid="gd-quote" @click="quote(m)">{{ t('grpd.quote') }}</button>
                 <template v-if="m.who.kind === 'customer' && m.who.customer_id">
@@ -393,6 +413,14 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <label class="btn small"><input type="file" accept="image/*" multiple hidden data-testid="gd-file" @change="pickImage" />🖼 {{ t('grpd.pic') }}</label>
             <button type="button" class="btn small" :class="{ on: stk }" data-testid="gd-stickers" @click="stk = !stk">☺ {{ t('grpd.stk') }}</button>
             <button type="button" class="btn small" data-testid="gd-cards" @click="picking = 'msg'">▭ {{ t('grpd.card') }}</button>
+            <span v-if="manage" class="gd-menu-wrap">
+              <button type="button" class="btn small" :class="{ on: perkMenu }" data-testid="gd-perk" @click="perkMenu = !perkMenu">🎁 {{ t('grpd.pk.menu') }} ▾</button>
+              <span v-if="perkMenu" class="gd-menu gd-menu-up" data-testid="gd-perk-menu">
+                <button v-for="k in ['coupon', 'rush', 'poll']" :key="k" type="button" :data-kind="k" @click="toPerks(k)">{{ t('grpd.pk.t_' + k) }}</button>
+              </span>
+            </span>
+            <button v-if="manage" type="button" class="btn small" data-testid="gd-plan" @click="toPlan">⏰ {{ t('grpd.pk.schedule') }}</button>
+            <span v-if="offers" class="gd-offers" :class="{ none: !!offers.why }" data-testid="gd-offers" :data-left="offers.left">{{ offerLine(offers) }}</span>
           </div>
           <form class="cp-box gd-box" @submit.prevent="send">
             <textarea ref="input" v-model="draft" rows="2" maxlength="500" :placeholder="t('grpd.input')" data-testid="gd-input" @keydown="key" @focus="stk = false"></textarea>
@@ -408,6 +436,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
       <div class="ox-tabs gd-tabs">
         <button :class="{ on: tab === 'info' }" data-testid="gd-t-info" @click="tab = 'info'">{{ t('grpd.t_info') }}</button>
         <button :class="{ on: tab === 'members' }" data-testid="gd-t-members" @click="tab = 'members'">{{ t('grpd.t_members') }}</button>
+        <button v-if="manage" :class="{ on: tab === 'perks' }" data-testid="gd-t-perks" @click="tab = 'perks'">{{ t('grpd.t_perks') }}</button>
         <button :class="{ on: tab === 'log' }" data-testid="gd-t-log" @click="tab = 'log'">{{ t('grpd.t_log') }}</button>
       </div>
 
@@ -499,6 +528,21 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
         </div>
       </div>
 
+      <div v-else-if="tab === 'perks'" class="gd-perks" data-testid="gd-perks">
+        <div class="row between">
+          <router-link :to="{ path: '/merchant/groups/perks', query: { g: String(cur.id) } }" class="btn small primary" data-testid="gd-perks-new">🎁 {{ t('grpd.pk.send') }}</router-link>
+          <router-link :to="{ path: '/merchant/groups/plan', query: { g: String(cur.id) } }" class="btn link small" data-testid="gd-perks-plan">{{ t('grpd.pk.plan') }} ›</router-link>
+        </div>
+        <div v-if="!perks.length" class="small muted">{{ t('grpd.pk.none') }}</div>
+        <div v-for="p in perks" :key="p.id" class="gd-perk" data-testid="gd-perk-row" :data-kind="p.kind" :data-state="p.state">
+          <span class="grow"><b>{{ perkLine(p) }}</b>
+            <small class="muted">{{ t('grpd.pk.st.' + p.state) }} · {{ p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 }) : t('grp.pk.how', { c: p.claims ?? 0, u: p.used ?? 0 }) }}
+              <template v-if="p.gone_secs"> · {{ t('grpd.pk.gone_in', { s: p.gone_secs }) }}</template></small></span>
+          <button v-if="p.state !== 'ended'" type="button" class="btn link small" data-testid="gd-perk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
+          <button v-else-if="p.kind === 'poll'" type="button" class="btn link small" data-testid="gd-perk-result" @click="perkAct(p, 'result')">{{ t('grp.pk.post_result') }}</button>
+        </div>
+      </div>
+
       <div v-else class="gd-log" data-testid="gd-log">
         <div v-if="!log.length" class="small muted">{{ t('grpd.log_none') }}</div>
         <div v-for="(l, i) in log" :key="i" class="gd-log-line"><span>{{ logLine(l) }}</span><small class="muted">{{ whenShort(l.at) }}</small></div>
@@ -556,6 +600,12 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
 .gd-msg-acts a { color: #fff; font-size: 13px; padding: 5px 10px; }
 .gd-tools { flex: none; display: flex; gap: 8px; padding: 8px 12px 0; background: #fff; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .gd-tools .btn.on { border-color: var(--brand); color: var(--brand); }
+.gd-menu-up { top: auto; bottom: calc(100% + 4px); inset-inline-end: auto; inset-inline-start: 0; }
+.gd-offers { align-self: center; margin-inline-start: auto; font-size: 12.5px; color: #9a3412; background: #fff3e6; border-radius: 10px; padding: 2px 10px; }
+.gd-offers.none { color: #6b5a4c; background: #f2ece7; }
+.gd-perks { display: grid; gap: 8px; }
+.gd-perk { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.gd-perk .grow { display: grid; gap: 2px; min-width: 0; }
 .gd-box { border-top: 0; }
 .gd-info { padding-top: 0; grid-auto-rows: max-content; }
 .gd-tabs { position: sticky; top: 0; z-index: 2; background: #fff; }

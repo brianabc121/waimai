@@ -19,7 +19,7 @@ import (
 // assistOffer is one offer as the reply's model reads it.
 type assistOffer struct {
 	ID   string `json:"id"`   // o1, o2…: what cards and offer_mentioned name
-	Kind string `json:"kind"` // order_offer, product_offer, coupon_to_claim, my_coupon, top_up
+	Kind string `json:"kind"` // order_offer, product_offer, coupon_to_claim, my_coupon, top_up, fan_group
 	Text string `json:"text"` // the pages' words: "满₱300减₱30"
 	Name string `json:"name,omitempty"`
 	// For: delivery and pickup, delivery only, pickup only.
@@ -61,6 +61,7 @@ type assistCard struct {
 // assistOfferCard is the card kind of an offer of the assistant's.
 var assistOfferCard = map[string]string{
 	"order_offer": "promo", "product_offer": "promo", "coupon_to_claim": "coupon", "my_coupon": "mycoupon", "top_up": "tier",
+	"fan_group": "group",
 }
 
 // cardRefsOf is what an assistant's message carries of its cards: kinds and
@@ -235,10 +236,54 @@ func (a *App) assistOffersOf(ctx context.Context, w *assistWorld) ([]assistOffer
 				Name: camp.Name, Limited: t.Quota != nil, Where: "the store's offers page; paid at the counter", ref: t.ID})
 		}
 	}
+	// the brand's fan group, for one not in it yet: only where the store lets
+	// the assistant bring offers up (docs/CUSTOMER_GROUP_DESIGN.md §9.7, Q25)
+	if w.settings != nil && w.settings.Promote {
+		o, err := a.fanGroupOffer(ctx, b, brand, c.CustomerID, tr)
+		if err != nil {
+			return nil, err
+		}
+		if o != nil {
+			out = append(out, *o)
+		}
+	}
 	for i := range out {
 		out[i].ID = fmt.Sprintf("o%d", i+1)
 	}
 	return out, nil
+}
+
+// fanGroupOffer is the brand's open group with room, when groups are open
+// where the store is and the customer is in none of the brand's: its text
+// is the joining gift they would get, or the group's name.
+func (a *App) fanGroupOffer(ctx context.Context, b *Branch, brandID, customerID int64, tr offerTr) (*assistOffer, error) {
+	country, err := groupCountryOf(ctx, a.DB, b.CountryCode)
+	if err != nil || country.Mode == "closed" {
+		return nil, err
+	}
+	if customerID != 0 {
+		var in bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE brand_id=$1 AND customer_id=$2 AND left_at IS NULL)`,
+			brandID, customerID).Scan(&in); err != nil || in {
+			return nil, err
+		}
+	}
+	gs, err := brandGroups(ctx, a.DB, brandID, false)
+	if err != nil || len(gs) == 0 {
+		return nil, err
+	}
+	g := gs[0]
+	o := &assistOffer{Kind: "fan_group", Name: g.Name, Text: g.Name, ref: g.ID,
+		Where: "the store's page, its fan group (粉丝群) entry; joining is free and leaving any time"}
+	gift, err := giftOffer(ctx, a.DB, brandID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	if gift != nil {
+		o.Text = offerCouponText(gift.Kind, gift.Value, gift.Threshold, gift.Currency, tr)
+		o.Where += "; this coupon is given on joining, once"
+	}
+	return o, nil
 }
 
 // capOffers keeps the first n, those running now first.

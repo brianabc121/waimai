@@ -278,15 +278,19 @@ func giftNewCustomer(ctx context.Context, tx pgx.Tx, customerID int64) error {
 
 // ---- the store's claimable coupons ----
 
+// ListStoreBatches lists the store's claimable batches, and its group
+// coupons (source group: the joining gift, group-only coupons and rushes,
+// docs/CUSTOMER_GROUP_DESIGN.md §10.2), which may be paused or ended here
+// but are set in the groups.
 func (a *App) ListStoreBatches(ctx context.Context, branchID int64) ([]BatchRow, error) {
-	return listBatches(ctx, a.DB, `branch_id=$1 AND source='claim'`, branchID)
+	return listBatches(ctx, a.DB, `branch_id=$1 AND source IN ('claim', 'group')`, branchID)
 }
 
-// StoreBatchBrand is the brand a store's claimable batch belongs to (0 = the
-// main brand, for batches from before brands).
+// StoreBatchBrand is the brand a store's claimable batch (or group coupon)
+// belongs to (0 = the main brand, for batches from before brands).
 func (a *App) StoreBatchBrand(ctx context.Context, branchID, id int64) (int64, error) {
 	var brand *int64
-	err := a.DB.QueryRow(ctx, `SELECT brand_id FROM coupon_batches WHERE id=$1 AND branch_id=$2 AND source='claim'`,
+	err := a.DB.QueryRow(ctx, `SELECT brand_id FROM coupon_batches WHERE id=$1 AND branch_id=$2 AND source IN ('claim', 'group')`,
 		id, branchID).Scan(&brand)
 	if isNoRows(err) {
 		return 0, ErrNotFound
@@ -373,7 +377,7 @@ func setBatchStatus(ctx context.Context, tx pgx.Tx, where string, id int64, to s
 
 func (a *App) SetStoreBatchStatus(ctx context.Context, branchID, id int64, to string, actor Actor) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		from, err := setBatchStatus(ctx, tx, `branch_id=$2 AND source='claim'`, id, to, branchID)
+		from, err := setBatchStatus(ctx, tx, `branch_id=$2 AND source IN ('claim', 'group')`, id, to, branchID)
 		if err != nil || from == to {
 			return err
 		}
