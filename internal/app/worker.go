@@ -35,6 +35,7 @@ var workerTasks = []struct {
 	{"new_stores", cleanupInterval},
 	{"ai_relay_check", relayCheckInterval},
 	{"assist_nightly", cleanupInterval},
+	{"membership_reminders", cleanupInterval},
 	{"jobs_long", workerTick},
 	{"publish_posts", workerTick},
 }
@@ -180,6 +181,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
 		w.runTask(ctx, "assist_nightly", a.AssistNightly)
+		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		w.lastCleanup = time.Now()
 	}
 }

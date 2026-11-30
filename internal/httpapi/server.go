@@ -637,6 +637,7 @@ func (s *Server) Router() *gin.Engine {
 	s.uiTextRoutes(api, admin)
 	s.chatAdminRoutes(auth, admin)
 	s.cardAdminRoutes(auth, admin)
+	s.stickerRoutes(api, auth, admin)
 	s.postRoutes(api, auth, admin)
 	s.assistantRoutes(auth, admin)
 	s.assistMemoryRoutes(api, auth, admin)

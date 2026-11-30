@@ -33,6 +33,7 @@ func main() {
 	seedPictures(ctx, a)
 	seedMall(ctx, a)
 	seedFailedJobs(ctx, a)
+	seedStickers(ctx, a)
 	log.Printf("seed done. Demo password for every account: %s", demoPassword)
 	log.Print("accounts: admin · owner1 cashier1 kitchen1 rider1 rider2 (store makati) · owner2 (store bgc)")
 }

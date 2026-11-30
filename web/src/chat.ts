@@ -11,6 +11,7 @@ import { extend, t } from './i18n'
 import type { BrandRef } from './types'
 import type { AssistCase } from './assist'
 import { cardLine, readRefs, type CardRef } from './cards'
+import { stickerLine } from './stickers'
 
 export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number }
 export interface OrderTag { id: number; public_no: string; status: string }
@@ -52,10 +53,11 @@ export interface AssistCard {
 
 // One message as the pages show it.
 export interface ChatMsg {
-  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'other'; text: string; at: number
+  id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'other'; text: string; at: number
   state: 'sent' | 'sending' | 'failed'; staff?: string; error?: string
   image?: string   // the picture's address
   orderId?: number
+  stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
   auto?: boolean   // the answer a closed store gives by itself
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
   // the message assistant wrote it: its name, the buttons under it, whether
@@ -170,6 +172,7 @@ function toMsg(m: any, self: string): ChatMsg {
       const card = JSON.parse(m.customElem?.data || '{}')
       if (card.t === 'image' && /^[0-9a-f]+$/.test(card.token ?? '')) { out.kind = 'image'; out.image = chatImageUrl(card.token) }
       else if (card.t === 'order' && Number(card.order) > 0) { out.kind = 'order'; out.orderId = Number(card.order) }
+      else if (card.t === 'sticker' && Number(card.id) > 0) { out.kind = 'sticker'; out.stickerId = Number(card.id) }
       else if (card.t === 'cards') {
         // kinds and numbers only: the page looks them up (cards.ts); the
         // sender's snapshot is for the chat server's notices
@@ -322,6 +325,10 @@ export async function sendImage(branchId: Side, peer: string, uploadPath: string
 export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?: ChatEx) =>
   sendCard(branchId, peer, { t: 'order', order: orderId }, extra)
 
+// sendSticker sends a sticker or a GIF: its number only, the pages look it up
+export const sendSticker = (branchId: Side, peer: string, id: number, extra?: ChatEx) =>
+  sendCard(branchId, peer, { t: 'sticker', id }, extra)
+
 // sendCards sends a card message. names are what the chat server's notice
 // says ("[商品] 椰香鸡饭"); the server and the pages never show them.
 export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: string[], extra?: ChatEx) =>
@@ -343,7 +350,7 @@ export function day(at: number | string): string {
 }
 export function lastLine(c: ChatThread, self: 'customer' | 'store'): string {
   const body = c.last_kind === 'image' ? t('ch.kind_image') : c.last_kind === 'order' ? t('ch.kind_order')
-    : c.last_kind.startsWith('card') ? cardLine(c.last_kind, c.last_text) : c.last_text
+    : c.last_kind.startsWith('card') ? cardLine(c.last_kind, c.last_text) : c.last_kind.startsWith('sticker') ? stickerLine(c.last_kind, c.last_text) : c.last_text
   return c.last_sender === self ? t('ch.you') + body : body
 }
 

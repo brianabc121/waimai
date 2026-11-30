@@ -8,6 +8,8 @@ import MerchantEdit from './MerchantEdit.vue'
 import { deleteMerchant, restoreMerchant, resumeMerchant, suspendMerchant } from './merchantActions'
 import type { AdminBranch, MerchantDetail, MerchantRow, MerchantUser } from './types'
 import { ago, fmtDate, fmtDateTime } from './util'
+import type { MembershipState } from '../../stickers'
+import './stickerAdminStrings'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -17,7 +19,10 @@ const editing = ref(false)
 const m = computed(() => d.value?.merchant)
 const live = computed(() => m.value?.status !== 'deleted')
 
+// each store's membership (docs/STICKER_DESIGN.md §9.6)
+const members = ref<{ branch_id: number; branch_name: string; state: MembershipState; gifs_30: number }[]>([])
 async function load() {
+  void get<{ items: typeof members.value }>(`/admin/memberships?merchant=${props.id}`).then(r => { members.value = r.items }, () => null)
   try { d.value = await get<MerchantDetail>(`/admin/merchants/${props.id}`); error.value = '' } catch (e) { error.value = (e as Error).message }
 }
 onMounted(load)
@@ -152,6 +157,18 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
               </div></td>
             </tr>
             <tr v-if="d.branches.length === 0"><td colspan="7" class="muted">{{ t('ad.empty') }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="members.length" class="card flush" data-testid="merchant-memberships">
+        <div class="head"><h2>{{ t('ad.mbs.merchant_title') }}</h2><router-link class="btn small" :to="{ path: '/admin/memberships', query: { merchant: props.id } }">{{ t('ad.mbs.manage') }}</router-link></div>
+        <table class="data">
+          <tbody>
+            <tr v-for="r in members" :key="r.branch_id"><td>{{ r.branch_name }}</td>
+              <td><span class="tag" :class="r.state.active ? (r.state.soon ? 'warn' : 'ok') : r.state.status === 'ended' ? 'bad' : ''">{{ t('mbr.s.' + r.state.status) }}</span></td>
+              <td class="small muted">{{ r.state.ends_at ? fmtDate(r.state.ends_at) : '—' }}</td>
+              <td class="num small">{{ t('ad.mbs.c_gifs') }} {{ r.gifs_30 }}</td></tr>
           </tbody>
         </table>
       </div>

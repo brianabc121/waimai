@@ -41,15 +41,39 @@ func platformFields(ctx context.Context, q Querier) ([]transField, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var id int64
 		var title, titleEn, sub, subEn string
 		if err := rows.Scan(&id, &title, &titleEn, &sub, &subEn); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		add("mall_banner", id, "title", title, titleEn)
 		add("mall_banner", id, "subtitle", sub, subEn)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// the stickers' names and meanings, the names of their packs and
+	// categories (docs/STICKER_DESIGN.md Q19): shown and searched in every language
+	rows, err = q.Query(ctx, `SELECT 'sticker', id, name, meaning FROM stickers WHERE status <> 'deleted'
+		UNION ALL SELECT 'sticker_pack', id, name, '' FROM sticker_packs
+		UNION ALL SELECT 'sticker_cat', id, name, '' FROM sticker_categories ORDER BY 1, 2`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entity, name, meaning string
+		var id int64
+		if err := rows.Scan(&entity, &id, &name, &meaning); err != nil {
+			return nil, err
+		}
+		add(entity, id, "name", name, "")
+		if strings.TrimSpace(meaning) != strings.TrimSpace(name) {
+			add(entity, id, "meaning", meaning, "")
+		}
 	}
 	return out, rows.Err()
 }
@@ -75,8 +99,12 @@ func loadPlatformTranslations(ctx context.Context, q Querier, langs []string) (m
 // QueueTranslatePlatform asks for the platform's texts to be translated a few
 // seconds from now.
 func (a *App) QueueTranslatePlatform(ctx context.Context) error {
+	return queueTranslatePlatform(ctx, a.DB)
+}
+
+func queueTranslatePlatform(ctx context.Context, q Querier) error {
 	p, _ := json.Marshal(map[string]any{})
-	_, err := a.DB.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at)
+	_, err := q.Exec(ctx, `INSERT INTO jobs (kind, payload, run_at)
 		SELECT 'translate_platform', $1::jsonb, now() + interval '3 seconds'
 		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind='translate_platform' AND status='pending' AND attempts=0)`, p)
 	return err
@@ -96,11 +124,18 @@ func (a *App) TranslatePlatform(ctx context.Context, force bool) error {
 	}
 	if _, err := a.DB.Exec(ctx, `DELETE FROM content_translations t WHERE branch_id IS NULL AND NOT (
 		(t.entity = 'mall_category' AND EXISTS (SELECT 1 FROM store_categories c WHERE c.id = t.entity_id)) OR
-		(t.entity = 'mall_banner' AND EXISTS (SELECT 1 FROM mall_banners b WHERE b.id = t.entity_id)))`); err != nil {
+		(t.entity = 'mall_banner' AND EXISTS (SELECT 1 FROM mall_banners b WHERE b.id = t.entity_id)) OR
+		(t.entity = 'sticker' AND EXISTS (SELECT 1 FROM stickers s WHERE s.id = t.entity_id AND s.status <> 'deleted')) OR
+		(t.entity = 'sticker_pack' AND EXISTS (SELECT 1 FROM sticker_packs p WHERE p.id = t.entity_id)) OR
+		(t.entity = 'sticker_cat' AND EXISTS (SELECT 1 FROM sticker_categories c WHERE c.id = t.entity_id)))`); err != nil {
 		return err
 	}
 	skip := func(_ transField, l string) bool { return l == platformLang }
-	return a.syncTranslations(ctx, nil, platformLang, fields, have, skip, force)
+	if err := a.syncTranslations(ctx, nil, platformLang, fields, have, skip, force); err != nil {
+		return err
+	}
+	// a sticker is found by its name in every language
+	return a.syncStickerTrTerms(ctx)
 }
 
 // platformLocale picks the platform's texts in one language.

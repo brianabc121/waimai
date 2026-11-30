@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The store's conversation with platform support. Everyone at the desk shares it.
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { useLive } from '../live'
 import { session } from '../session'
@@ -9,10 +9,11 @@ import { connect, describeChat, storeSupport, storeSupportRead, type ChatOrder, 
 import '../officeStrings'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import ChatPane from './chat/ChatPane.vue'
+import MemberTag from './chat/MemberTag.vue'
 import AssistBar from './chat/AssistBar.vue'
 import BrandSeg from './brands/BrandSeg.vue'
 
-const router = useRouter()
+const router = useRouter(), route = useRoute()
 const bid = session.branchId!
 const info = ref<SupportChat | null>(null)
 const error = ref(''), readOnly = ref(false)
@@ -35,6 +36,14 @@ onMounted(async () => {
 })
 async function seen() { if (!readOnly.value) await storeSupportRead(bid).catch(() => null) }
 const blocked = computed(() => readOnly.value ? t('admin_viewing') : info.value && !info.value.enabled ? t('ch.off') : '')
+// a sentence another page wrote for the owner ("I would like the store
+// membership", docs/STICKER_DESIGN.md §7.4): in the box, sent only when they tap send
+watch(pane, p => {
+  const say = typeof route.query.say === 'string' ? route.query.say : ''
+  if (!p || !say) return
+  p.put(say.slice(0, 200))
+  void router.replace({ query: { ...route.query, say: undefined } })
+})
 function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', query: { order: o.id } }) }
 </script>
 
@@ -49,6 +58,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
     <header class="spd-head">
       <span class="spd-ava">{{ t('sp.ava') }}</span>
       <span class="grow"><b>{{ t('sp.title') }}</b><span class="small muted">{{ t('ox.sp.shared') }}</span></span>
+      <MemberTag />
     </header>
     <div v-if="multiBrand()" class="spd-brands" data-testid="support-brand">
       <span class="small muted">{{ t('sp.about_brand') }}</span>

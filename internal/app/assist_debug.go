@@ -539,6 +539,12 @@ func (a *App) debugCaseLines(ctx context.Context, c *assistCase, upTo int64) ([]
 			m.Text = "[photo]"
 		case "order":
 			m.Text = "[order card]"
+		case "sticker":
+			if t := a.stickerLines(ctx, []string{m.Text})[m.Text]; t != "" {
+				m.Text = "[sticker: " + t + "]"
+			} else {
+				m.Text = "[sticker]"
+			}
 		}
 		out = append(out, m)
 	}
