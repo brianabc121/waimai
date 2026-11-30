@@ -266,30 +266,23 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 	return out, rows.Err()
 }
 
-// Unread is what the message button and the "my messages" row count.
+// Unread is what the message button and the "消息" tab count. It comes from
+// the inbox (inbox.go), the one place that decides what is red.
 type Unread struct {
-	Chats   int `json:"chats"`   // including the platform's answers
+	Chats   int `json:"chats"`   // every conversation, the platform's answers included
 	Support int `json:"support"` // the platform's answers alone
 	Riders  int `json:"riders"`  // what riders wrote about orders
 	// Groups: the customer groups where someone @-ed or answered them; the
-	// rest of a group's messages count nowhere (docs/CUSTOMER_GROUP_DESIGN.md §8.5)
-	Groups  int `json:"groups"`
+	// rest of a group's messages are grey and count nowhere (docs/CUSTOMER_GROUP_DESIGN.md §8.5)
+	Groups int `json:"groups"`
+	// Deals: listings and job applications
+	Deals   int `json:"deals"`
 	Notices int `json:"notices"`
 	Total   int `json:"total"`
 }
 
 func (a *App) CustomerUnread(ctx context.Context, customerID int64) (*Unread, error) {
-	var u Unread
-	err := a.DB.QueryRow(ctx, `SELECT
-		(SELECT COALESCE(sum(customer_unread),0) FROM chat_threads WHERE customer_id=$1),
-		(SELECT count(*) FROM customer_messages WHERE customer_id=$1 AND read_at IS NULL),
-		(SELECT COALESCE(sum(party_unread),0) FROM support_threads WHERE customer_id=$1),
-		(SELECT COALESCE(sum(customer_unread),0) FROM rider_threads WHERE customer_id=$1),
-		(SELECT count(*) FROM chat_group_members WHERE customer_id=$1 AND left_at IS NULL AND alert_seq > read_seq)`, customerID).
-		Scan(&u.Chats, &u.Notices, &u.Support, &u.Riders, &u.Groups)
-	u.Chats += u.Support + u.Riders + u.Groups
-	u.Total = u.Chats + u.Notices
-	return &u, err
+	return a.inboxUnread(ctx, customerID)
 }
 
 // ChatFilter narrows a store's or the platform's list.
@@ -482,7 +475,9 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	if err := a.storeAccount(ctx, b.ID); err != nil {
 		return nil, err
 	}
-	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet FROM chat_threads WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
+	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
+			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now())
+		FROM chat_threads t WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
 		Scan(&out.ThreadID, &out.PeerReadAt, &out.Quiet)
 	if err != nil && !isNoRows(err) {
 		return nil, err

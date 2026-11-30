@@ -672,7 +672,7 @@ func (a *App) runListingAlert(ctx context.Context, t *dealThread, j dealAlertJob
 	} else if unread == 0 {
 		return nil
 	}
-	return a.pushCustomer(ctx, to, PushMessage{TitleKey: key, Body: title, Tag: fmt.Sprintf("deal-%d", t.ID), URL: fmt.Sprintf("/me/deals/%d", t.ID)})
+	return a.pushConv(ctx, to, InboxDeal, t.ID, PushMessage{TitleKey: key, Body: title, Tag: fmt.Sprintf("deal-%d", t.ID), URL: fmt.Sprintf("/me/deals/%d", t.ID)})
 }
 
 // MyListingThread checks the conversation is one of a listing the customer

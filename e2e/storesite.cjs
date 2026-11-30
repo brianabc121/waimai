@@ -55,8 +55,16 @@ for (const p of ['/s/bgc', '/mall/s/bgc', '/me/favorites', '/me/apply']) {
   await cust.goto(OWN + p)
   await cust.waitForURL(u => u.pathname === '/')
 }
+// the messages keep to this store and the platform's support (docs/IM_UX_DESIGN.md §5.9)
 await cust.goto(OWN + '/me/messages')
-await cust.waitForURL(u => u.pathname === '/chat/makati')
+await cust.waitForURL(u => u.pathname === '/messages')
+await cust.waitForSelector('[data-testid=inbox][data-ready]')
+for (const id of ['notices-row', 'listing-chat-row', 'job-chat-row']) {
+  if (await cust.locator(`[data-testid=${id}]`).count()) throw new Error(`own page messages show ${id}`)
+}
+for (const r of await cust.locator('[data-testid=chat-row]').all()) {
+  if ((await r.getAttribute('data-slug')) !== 'makati') throw new Error('own page messages show another store')
+}
 await cust.goto(OWN + '/me')
 await cust.waitForSelector('[data-testid=me-who]')
 for (const id of ['me-favorites', 'me-support', 'me-apply', 'me-balance']) {

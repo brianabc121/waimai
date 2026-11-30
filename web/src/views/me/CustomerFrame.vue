@@ -7,7 +7,7 @@ import CustomerNav from './CustomerNav.vue'
 import MeSide from './MeSide.vue'
 import { loadProfile, me } from './me'
 
-defineProps<{ active: 'home' | 'plaza' | 'orders' | 'me' }>()
+defineProps<{ active: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
 // the bar and the side show who is logged in, also on pages that do not load it themselves
 onMounted(() => { if (!me.profile && window.matchMedia('(min-width: 768px)').matches) void loadProfile().catch(() => null) })
 </script>

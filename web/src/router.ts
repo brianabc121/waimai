@@ -60,7 +60,10 @@ export const router = createRouter({
     { path: '/me/support', component: () => import('./views/me/MeSupport.vue') },
     { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
-    { path: '/me/messages', component: () => import('./views/me/MeMessages.vue') },
+    // the messages (docs/IM_UX_DESIGN.md §5): every conversation in one list, the notices one row of it
+    { path: '/messages', component: () => import('./views/im/InboxView.vue') },
+    { path: '/messages/notices', component: () => import('./views/im/NoticesView.vue') },
+    { path: '/me/messages', redirect: to => to.query.tab === 'notices' ? '/messages/notices' : '/messages' },
     { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
     // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
     { path: '/jobs', component: () => import('./views/jobs/JobsHome.vue') },

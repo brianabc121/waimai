@@ -9,6 +9,7 @@ import { setupChatPush } from '../../webpush'
 import { loadProfile, platformInfo, type PlatformInfo } from '../me/me'
 import ChatPane from './ChatPane.vue'
 import AssistBar from './AssistBar.vue'
+import OfficialBadge from '../im/OfficialBadge.vue'
 import { clipView, currentClip } from '../../cardClip'
 import './chatpage.css'
 
@@ -41,7 +42,7 @@ onMounted(async () => {
 onBeforeUnmount(() => { clearInterval(timer); clearTimeout(soon) })
 const phone = computed(() => platform.value?.support_phone?.replace(/[^+\d]/g, '') ?? '')
 async function seen() { await customerSupportRead().catch(() => null); void loadProfile() }
-function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/me/support') }
+function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 </script>
 
 <template>
@@ -49,7 +50,7 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <header class="ch-bar">
       <button :aria-label="t('back')" data-testid="chat-back" @click="goBack">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
-      <b class="ch-ttl">{{ t('sp.title') }}<small v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></b>
+      <b class="ch-ttl"><span class="ch-name">{{ t('sp.title') }}<OfficialBadge /></span><small v-if="platform?.support_hours">{{ t('sp.hours', { h: platform.support_hours }) }}</small></b>
       <span class="right row"><a v-if="phone" class="ch-call" :href="`tel:${phone}`" :aria-label="t('sp.call')" :title="t('sp.call')" data-testid="support-call">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 3.5h2.6l1.3 3.6-1.8 1.4a12 12 0 0 0 5.800 5.800l1.4-1.800 3.600 1.300v2.600a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.600 5.700a2 2 0 0 1 2-2.200z" /></svg></a></span>
     </header>

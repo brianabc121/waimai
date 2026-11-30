@@ -35,9 +35,10 @@ type Profile struct {
 	// Unread counts messages not opened yet; Favorites the stores kept.
 	Unread    int `json:"unread"`
 	Favorites int `json:"favorites"`
-	// ChatUnread counts chat messages from stores, platform support and the
-	// conversations of applications (deal_threads) not read yet.
-	ChatUnread int `json:"chat_unread"`
+	// ChatUnread counts what waits in the conversations, InboxUnread the
+	// same with the notices: the number on the "消息" tab (inbox.go).
+	ChatUnread  int `json:"chat_unread"`
+	InboxUnread int `json:"inbox_unread"`
 }
 
 // wallets is what the customer holds on the platform's own balance and
@@ -62,15 +63,16 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 		(SELECT count(*) FROM customer_messages m WHERE m.customer_id = c.id AND m.read_at IS NULL),
 		(SELECT count(*) FROM customer_favorites f JOIN branches b ON b.id = f.branch_id
 			JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
-			WHERE f.customer_id = c.id AND b.deleted_at IS NULL),
-		(SELECT COALESCE(sum(t.customer_unread), 0) FROM chat_threads t WHERE t.customer_id = c.id)
-		+ (SELECT COALESCE(sum(s.party_unread), 0) FROM support_threads s WHERE s.customer_id = c.id)
-		+ (SELECT COALESCE(sum(CASE WHEN d.customer_id = c.id THEN d.customer_unread ELSE d.other_unread END), 0) FROM deal_threads d
-			WHERE (d.customer_id = c.id OR d.seller_id = c.id) AND (d.closes_at IS NULL OR d.closes_at > now() - interval '30 days'))
-		FROM customers c WHERE id=$1`, customerID).Scan(&p.Phone, &p.Nickname, &p.AvatarAt, &p.Unread, &p.Favorites, &p.ChatUnread)
+			WHERE f.customer_id = c.id AND b.deleted_at IS NULL)
+		FROM customers c WHERE id=$1`, customerID).Scan(&p.Phone, &p.Nickname, &p.AvatarAt, &p.Unread, &p.Favorites)
 	if err != nil {
 		return nil, err
 	}
+	u, err := a.inboxUnread(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	p.ChatUnread, p.InboxUnread = u.Chats, u.Total
 	p.Wallets, err = wallets(ctx, a.DB, customerID)
 	if p.Wallets == nil {
 		p.Wallets = []Wallet{}

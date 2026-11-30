@@ -1,0 +1,509 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The customer's inbox (docs/IM_UX_DESIGN.md §5): every conversation they
+// have, whatever it runs on (store chats and platform support on the chat
+// server, the riders, groups, listings and job applications on our own), in
+// one list with the latest on top, and the settings the customer gave each
+// one (inbox_prefs). The conversations stay in their own tables; the inbox
+// reads them with the lists each of them already has.
+//
+// What counts in the red number is decided here and nowhere else (§5.4): the
+// "消息" tab, the mall's message button, /customer/unread and the profile
+// all ask CustomerInbox.
+
+// The kinds of conversation in the inbox, and the ids they go by.
+const (
+	InboxStore   = "store"   // chat_threads.id
+	InboxSupport = "support" // 0: a customer has one conversation with the platform
+	InboxRider   = "rider"   // orders.id
+	InboxGroup   = "group"   // chat_groups.id
+	InboxDeal    = "deal"    // deal_threads.id (a listing)
+	InboxJob     = "job"     // hire_applications.id
+	InboxNotices = "notices" // 0: order updates, answers and wallet changes
+)
+
+// InboxPinMax is how many conversations can be pinned (Q5).
+const InboxPinMax = 3
+
+// riderArchiveAfter: a rider's conversation goes into the archive a day
+// after it closed (Q7).
+const riderArchiveAfter = 24 * time.Hour
+
+// InboxRow is one conversation in the inbox. Exactly one of Store, Rider,
+// Group, Deal, Job and Notice is set: the conversation as its own list has it.
+type InboxRow struct {
+	Kind string    `json:"kind"`
+	ID   int64     `json:"id"`
+	At   time.Time `json:"at"`
+	// Unread is the number shown; Red says it counts in the badge (else it
+	// is grey: a muted conversation, a group's everyday messages).
+	Unread int  `json:"unread"`
+	Red    bool `json:"red"`
+	// Official marks the platform's own conversation: shown with a badge
+	// nobody else can have, whatever they call themselves.
+	Official   bool       `json:"official,omitempty"`
+	Pinned     bool       `json:"pinned"`
+	Muted      bool       `json:"muted"`
+	MutedUntil *time.Time `json:"muted_until,omitempty"`
+	Archived   bool       `json:"archived"`
+	// Marked: the customer marked it unread for themselves
+	Marked bool `json:"marked"`
+	// Active: about an order under way (the "订单" filter)
+	Active bool `json:"active"`
+	Closed bool `json:"closed"`
+
+	Store  *ChatThread    `json:"store,omitempty"` // also the platform's (Kind support)
+	Face   *PostFace      `json:"face,omitempty"`  // the store's brand: its picture and colour
+	Rider  *RiderChatCard `json:"rider,omitempty"`
+	Group  *MyGroup       `json:"group,omitempty"`
+	Deal   *DealRow       `json:"deal,omitempty"`
+	Job    *MyApplication `json:"job,omitempty"`
+	Notice *Message       `json:"notice,omitempty"`
+
+	pinnedAt time.Time
+	red      int // what it adds to the red number
+}
+
+// Inbox is the customer's list and its numbers.
+type Inbox struct {
+	Rows []*InboxRow `json:"rows"`
+	// Unread is the red number (the "消息" tab, the mall's button): what
+	// waits outside the archive and the muted conversations.
+	Unread int `json:"unread"`
+	// ArchivedUnread is the number on the "archived" row.
+	ArchivedUnread int `json:"archived_unread"`
+	Pins           int `json:"pins"`
+	// Enabled: store chat is set up on this server
+	Enabled bool           `json:"enabled"`
+	parts   map[string]int // the red number by kind
+}
+
+// InboxScope narrows the inbox to a store's own page (§5.9, Q21): that store
+// (brand), the riders of its orders, its groups, and the platform.
+type InboxScope struct {
+	BranchID, BrandID int64
+}
+
+// InboxScopeOf is the scope of the store page a slug names.
+func (a *App) InboxScopeOf(ctx context.Context, slug string) (*InboxScope, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	br, err := brandBySlug(ctx, a.DB, b.ID, slug)
+	if err != nil {
+		return nil, err
+	}
+	return &InboxScope{BranchID: b.ID, BrandID: br.ID}, nil
+}
+
+type inboxPref struct {
+	PinnedAt, MutedUntil, ArchivedAt, KeptAt *time.Time
+	Marked                                   bool
+}
+
+func inboxKey(kind string, id int64) string { return kind + ":" + strconv.FormatInt(id, 10) }
+
+func inboxPrefs(ctx context.Context, q Querier, customerID int64) (map[string]*inboxPref, error) {
+	rows, err := q.Query(ctx, `SELECT kind, conv_id, pinned_at, muted_until, archived_at, kept_at, marked_unread
+		FROM inbox_prefs WHERE customer_id=$1`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*inboxPref{}
+	for rows.Next() {
+		var kind string
+		var id int64
+		p := &inboxPref{}
+		if err := rows.Scan(&kind, &id, &p.PinnedAt, &p.MutedUntil, &p.ArchivedAt, &p.KeptAt, &p.Marked); err != nil {
+			return nil, err
+		}
+		out[inboxKey(kind, id)] = p
+	}
+	return out, rows.Err()
+}
+
+// CustomerInbox puts together everything the customer talks in. A scope
+// leaves out what does not belong to that store's own page.
+func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxScope) (*Inbox, error) {
+	chats, err := a.CustomerChats(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	support, err := a.SupportThreadOf(ctx, CustomerParty(customerID))
+	if err != nil {
+		return nil, err
+	}
+	riders, err := a.RiderChats(ctx, RiderChatViewer{CustomerID: customerID})
+	if err != nil {
+		return nil, err
+	}
+	groups, err := a.MyGroups(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+	var deals []*DealRow
+	var jobs []*MyApplication
+	var notice *Message
+	var notices int
+	if scope == nil { // the mall's own: never on a store's page
+		if deals, err = a.MyDeals(ctx, customerID, 0); err != nil {
+			return nil, err
+		}
+		if jobs, err = a.MyJobApplications(ctx, customerID); err != nil {
+			return nil, err
+		}
+		if notice, notices, err = a.latestNotice(ctx, customerID); err != nil {
+			return nil, err
+		}
+	}
+	prefs, err := inboxPrefs(ctx, a.DB, customerID)
+	if err != nil {
+		return nil, err
+	}
+	brandIDs := []int64{}
+	for _, c := range chats {
+		brandIDs = append(brandIDs, c.BrandID)
+	}
+	faces, err := brandFaces(ctx, a.DB, brandIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	in := &Inbox{Rows: []*InboxRow{}, Enabled: a.ChatOn(), parts: map[string]int{}}
+	now := time.Now()
+	for i := range chats {
+		c := &chats[i]
+		if scope != nil && (c.BranchID != scope.BranchID || c.BrandID != scope.BrandID) {
+			continue
+		}
+		r := &InboxRow{Kind: InboxStore, ID: c.ID, At: c.LastAt, Unread: c.Unread, red: c.Unread, Store: c,
+			Active: c.Order != nil}
+		if f, ok := faces[c.BrandID]; ok {
+			r.Face = &f
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, c.LastSender == "store")
+	}
+	if support != nil {
+		r := &InboxRow{Kind: InboxSupport, ID: 0, At: support.LastAt, Unread: support.Unread, red: support.Unread, Store: support, Official: true}
+		in.add(r, prefs[inboxKey(r.Kind, 0)], now, nil, false)
+	}
+	for i := range riders {
+		c := &riders[i]
+		if scope != nil && c.BranchID != scope.BranchID {
+			continue
+		}
+		r := &InboxRow{Kind: InboxRider, ID: c.OrderID, At: c.LastAt, Unread: c.Unread, red: c.Unread, Rider: c,
+			Active: c.Open, Closed: !c.Open}
+		var archiveAt *time.Time
+		if c.ClosedAt != nil {
+			t := c.ClosedAt.Add(riderArchiveAfter)
+			archiveAt = &t
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, c.LastSender != "customer")
+	}
+	for i := range groups {
+		g := &groups[i]
+		if scope != nil && g.BrandID != scope.BrandID {
+			continue
+		}
+		r := &InboxRow{Kind: InboxGroup, ID: g.ID, Unread: g.Unread, Group: g}
+		if g.LastAt != nil {
+			r.At = *g.LastAt
+		}
+		if g.Alert != "" { // an @, an answer, a rush they asked about: red (§8.5); the rest grey
+			r.red = 1
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, nil, false)
+	}
+	for _, d := range deals {
+		r := &InboxRow{Kind: InboxDeal, ID: d.ID, At: d.LastAt, Unread: d.Unread, red: d.Unread, Deal: d, Closed: !d.Open}
+		var archiveAt *time.Time
+		if !d.Open {
+			archiveAt = &d.LastAt
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, false)
+	}
+	for _, j := range jobs {
+		if j.ThreadID == 0 { // nothing written yet
+			continue
+		}
+		r := &InboxRow{Kind: InboxJob, ID: j.ID, At: j.LastAt, Unread: j.Unread, red: j.Unread, Job: j}
+		var archiveAt *time.Time
+		switch j.Status {
+		case "rejected", "withdrawn", "closed":
+			r.Closed, archiveAt = true, &j.LastAt
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, false)
+	}
+	if notice != nil {
+		r := &InboxRow{Kind: InboxNotices, At: notice.CreatedAt, Unread: notices, red: notices, Notice: notice}
+		in.add(r, prefs[inboxKey(r.Kind, 0)], now, nil, false)
+	}
+
+	// pinned first, in the order they were pinned; then the latest
+	sort.SliceStable(in.Rows, func(i, j int) bool {
+		x, y := in.Rows[i], in.Rows[j]
+		if x.Pinned != y.Pinned {
+			return x.Pinned
+		}
+		if x.Pinned && !x.pinnedAt.Equal(y.pinnedAt) {
+			return x.pinnedAt.Before(y.pinnedAt)
+		}
+		return x.At.After(y.At)
+	})
+	return in, nil
+}
+
+// add applies the customer's settings to a row and counts it. archiveAt is
+// when a closed conversation goes into the archive by itself; fromThem says
+// the last message came from the other side.
+func (in *Inbox) add(r *InboxRow, p *inboxPref, now time.Time, archiveAt *time.Time, fromThem bool) {
+	if p == nil {
+		p = &inboxPref{}
+	}
+	if p.PinnedAt != nil {
+		r.Pinned, r.pinnedAt = true, *p.PinnedAt
+		in.Pins++
+	}
+	if p.MutedUntil != nil && p.MutedUntil.After(now) {
+		r.Muted, r.MutedUntil = true, p.MutedUntil
+	}
+	r.Marked = p.Marked
+	switch {
+	case p.ArchivedAt != nil:
+		// a message about an order under way takes it out again (Q6)
+		r.Archived = !(r.Active && fromThem && r.At.After(*p.ArchivedAt))
+	case archiveAt != nil && now.After(*archiveAt):
+		r.Archived = p.KeptAt == nil || p.KeptAt.Before(*archiveAt)
+	}
+	if r.Archived && r.Pinned {
+		r.Pinned = false
+		in.Pins--
+	}
+	n := r.red
+	if r.Marked && n == 0 {
+		n = 1
+	}
+	r.Red = n > 0 && !r.Muted
+	switch {
+	case !r.Red:
+	case r.Archived:
+		in.ArchivedUnread += n
+	default:
+		in.Unread += n
+		in.parts[r.Kind] += n
+	}
+	in.Rows = append(in.Rows, r)
+}
+
+// latestNotice is the newest notice and how many are not read.
+func (a *App) latestNotice(ctx context.Context, customerID int64) (*Message, int, error) {
+	m := &Message{}
+	var unread int
+	err := a.DB.QueryRow(ctx, `SELECT id, kind, title, title_en, body, body_en, link, created_at, read_at IS NOT NULL, msg_key, msg_args,
+			(SELECT count(*) FROM customer_messages u WHERE u.customer_id=$1 AND u.read_at IS NULL)
+		FROM customer_messages WHERE customer_id=$1 ORDER BY id DESC LIMIT 1`, customerID).
+		Scan(&m.ID, &m.Kind, &m.Title, &m.TitleEn, &m.Body, &m.BodyEn, &m.Link, &m.CreatedAt, &m.Read, &m.Key, &m.Args, &unread)
+	if isNoRows(err) {
+		return nil, 0, nil
+	}
+	return m, unread, err
+}
+
+// inboxUnread is what the badges count, from the inbox.
+func (a *App) inboxUnread(ctx context.Context, customerID int64) (*Unread, error) {
+	in, err := a.CustomerInbox(ctx, customerID, nil)
+	if err != nil {
+		return nil, err
+	}
+	u := &Unread{Support: in.parts[InboxSupport], Riders: in.parts[InboxRider], Groups: in.parts[InboxGroup],
+		Deals: in.parts[InboxDeal] + in.parts[InboxJob], Notices: in.parts[InboxNotices], Total: in.Unread}
+	u.Chats = u.Total - u.Notices
+	return u, nil
+}
+
+// ---- the customer's settings for a conversation ----
+
+// InboxPrefIn changes what the customer set for a conversation; what is left
+// out stays as it is.
+type InboxPrefIn struct {
+	Pin *bool `json:"pin"`
+	// Mute: 8h, 1w, always; off takes it back
+	Mute    *string `json:"mute"`
+	Archive *bool   `json:"archive"`
+	Unread  *bool   `json:"unread"`
+	// Delete takes it off the list: a store's comes back with its next
+	// message; a rider's, a listing's or an application's goes into the
+	// archive, where it can be found when there is a dispute (§5.3).
+	Delete bool `json:"delete"`
+}
+
+var errNotDeletable = Err(http.StatusUnprocessableEntity, "INBOX_KEEP", "this conversation cannot be deleted")
+
+// SetInboxPref saves the customer's settings for one of their conversations.
+func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, convID int64, in InboxPrefIn) error {
+	if err := a.inboxOwns(ctx, customerID, kind, convID); err != nil {
+		return err
+	}
+	muteSQL, always := "", false
+	if in.Mute != nil {
+		switch *in.Mute {
+		case "8h":
+			muteSQL = `muted_until=now() + interval '8 hours'`
+		case "1w":
+			muteSQL = `muted_until=now() + interval '7 days'`
+		case "always":
+			muteSQL, always = `muted_until='9999-12-31 00:00:00+00'`, true
+		case "off":
+			muteSQL = `muted_until=NULL`
+		default:
+			return ErrValidation("mute is 8h, 1w, always or off")
+		}
+	}
+	if in.Delete && (kind == InboxSupport || kind == InboxGroup || kind == InboxNotices) {
+		return errNotDeletable
+	}
+	if (in.Archive != nil || in.Delete) && kind == InboxNotices {
+		return errNotDeletable
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		// one customer's settings change one at a time: the pin limit holds
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, customerID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO inbox_prefs (customer_id, kind, conv_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+			customerID, kind, convID); err != nil {
+			return err
+		}
+		set := func(sql string, args ...any) error {
+			_, err := tx.Exec(ctx, `UPDATE inbox_prefs SET `+sql+`, updated_at=now() WHERE customer_id=$1 AND kind=$2 AND conv_id=$3`,
+				append([]any{customerID, kind, convID}, args...)...)
+			return err
+		}
+		if in.Pin != nil {
+			if *in.Pin {
+				var n int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM inbox_prefs WHERE customer_id=$1 AND pinned_at IS NOT NULL
+					AND archived_at IS NULL AND NOT (kind=$2 AND conv_id=$3)`, customerID, kind, convID).Scan(&n); err != nil {
+					return err
+				}
+				if n >= InboxPinMax {
+					return Err(http.StatusConflict, "INBOX_PIN_LIMIT", "at most 3 conversations are pinned")
+				}
+				if err := set(`pinned_at=coalesce(pinned_at, now()), archived_at=NULL`); err != nil {
+					return err
+				}
+			} else if err := set(`pinned_at=NULL`); err != nil {
+				return err
+			}
+		}
+		if in.Mute != nil {
+			if err := set(muteSQL); err != nil {
+				return err
+			}
+			switch kind {
+			case InboxStore: // the store chat's own switch says the same
+				if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_quiet=$3 WHERE id=$2 AND customer_id=$1`, customerID, convID, always); err != nil {
+					return err
+				}
+			case InboxGroup: // muted: no pushes for every message either
+				if *in.Mute != "off" {
+					if _, err := tx.Exec(ctx, `UPDATE chat_group_members SET notify=false WHERE group_id=$2 AND customer_id=$1`, customerID, convID); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if in.Archive != nil {
+			sql := `archived_at=NULL, kept_at=now()`
+			if *in.Archive {
+				sql = `archived_at=now(), kept_at=NULL, pinned_at=NULL`
+			}
+			if err := set(sql); err != nil {
+				return err
+			}
+		}
+		if in.Unread != nil {
+			if err := set(`marked_unread=$4`, *in.Unread); err != nil {
+				return err
+			}
+		}
+		if in.Delete {
+			if kind == InboxStore {
+				if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_hidden_at=now(), customer_unread=0, customer_read_at=now()
+					WHERE id=$2 AND customer_id=$1`, customerID, convID); err != nil {
+					return err
+				}
+				return set(`pinned_at=NULL, archived_at=NULL, marked_unread=false`)
+			}
+			return set(`archived_at=now(), kept_at=NULL, pinned_at=NULL, marked_unread=false`)
+		}
+		return nil
+	})
+}
+
+// inboxOwns says whether the conversation is the customer's.
+func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, convID int64) error {
+	var sql string
+	args := []any{customerID, convID}
+	switch kind {
+	case InboxStore:
+		sql = `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE customer_id=$1 AND id=$2)`
+	case InboxRider:
+		sql = `SELECT EXISTS (SELECT 1 FROM rider_threads WHERE customer_id=$1 AND order_id=$2)`
+	case InboxGroup:
+		sql = `SELECT EXISTS (SELECT 1 FROM chat_group_members WHERE customer_id=$1 AND group_id=$2 AND left_at IS NULL)`
+	case InboxDeal:
+		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='listing' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
+	case InboxJob:
+		sql = `SELECT EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND id=$2)`
+	case InboxSupport:
+		sql, args = `SELECT $2::bigint = 0 AND EXISTS (SELECT 1 FROM support_threads WHERE party=$1)`, []any{CustomerParty(customerID), convID}
+	case InboxNotices:
+		sql = `SELECT $2::bigint = 0 AND $1::bigint > 0`
+	default:
+		return ErrValidation("unknown kind of conversation")
+	}
+	var ok bool
+	if err := a.DB.QueryRow(ctx, sql, args...).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// pushConv is pushCustomer for a message in one of the customer's
+// conversations: nothing while they have it muted.
+func (a *App) pushConv(ctx context.Context, customerID int64, kind string, convID int64, m PushMessage) error {
+	muted, err := inboxMuted(ctx, a.DB, customerID, kind, convID)
+	if err != nil || muted {
+		return err
+	}
+	return a.pushCustomer(ctx, customerID, m)
+}
+
+// inboxMuted says whether the customer muted a conversation for now: no
+// pushes then (§5.3).
+func inboxMuted(ctx context.Context, q Querier, customerID int64, kind string, convID int64) (bool, error) {
+	var muted bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM inbox_prefs WHERE customer_id=$1 AND kind=$2 AND conv_id=$3 AND muted_until > now())`,
+		customerID, kind, convID).Scan(&muted)
+	return muted, err
+}

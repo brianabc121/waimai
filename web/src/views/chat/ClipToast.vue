@@ -9,7 +9,7 @@ import { onSite } from './clipSite'
 <template>
   <div v-if="clip.toast" class="cliptoast" role="status" data-testid="clip-toast">
     <span>{{ clip.toast }}</span>
-    <router-link v-if="onSite()" to="/me/messages" data-testid="clip-go" @click="clip.toast = ''">{{ t('cc.go_paste') }}</router-link>
+    <router-link v-if="onSite()" to="/messages" data-testid="clip-go" @click="clip.toast = ''">{{ t('cc.go_paste') }}</router-link>
   </div>
 </template>
 

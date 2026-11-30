@@ -57,7 +57,7 @@ func (a *App) hostOrigin(site *Site, host, reqOrigin string) string {
 // PrivatePage says whether the path is one search engines must keep out of
 // (§5.1, §9.2): ordering, orders, sign-in, the back offices, anything with
 // a token in its address. deploy/nginx.conf has the same list.
-var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|orders|checkout|o|t|q|screen|ipad|chat|g|groups|ticket)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit)(/|$)`)
+var privatePage = regexp.MustCompile(`^/(merchant|admin|kitchen|work|rider|login|signup|account|me|messages|orders|checkout|o|t|q|screen|ipad|chat|g|groups|ticket)(/|$)|^/(mall/)?s/[^/]+/checkout|^/market/(new|[0-9]+/edit)(/|$)|^/plaza/(write|edit)(/|$)`)
 
 func PrivatePage(path string) bool {
 	_, rest := splitLang(path)
@@ -106,7 +106,7 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 }
 
 // robotsPrivate are privatePage as robots.txt writes it.
-var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account/", "/me$", "/me/",
+var robotsPrivate = []string{"/merchant", "/admin", "/kitchen", "/work", "/rider", "/login", "/signup", "/account/", "/me$", "/me/", "/messages",
 	"/orders", "/checkout", "/mall/s/*/checkout", "/s/*/checkout", "/o/", "/t/", "/q/", "/screen", "/ipad", "/chat/", "/g/", "/groups/",
 	"/ticket/", "/market/new", "/market/*/edit", "/plaza/write", "/plaza/edit/"}
 
