@@ -61,7 +61,8 @@ func (s *Server) linkPreview(c *gin.Context) {
 // indexWithPreview is index.html with a store page's preview in its head;
 // false when the page has none.
 func (s *Server) indexWithPreview(c *gin.Context, dir string) ([]byte, bool) {
-	if !app.IsLinkPage(c.Request.URL.Path) {
+	// a server that only serves the pages (no app behind it) has nothing to add
+	if s.App == nil || !app.IsLinkPage(c.Request.URL.Path) {
 		return nil, false
 	}
 	p, _ := s.preview(c, c.Request.URL.RequestURI())
