@@ -154,6 +154,7 @@ func TestChatQuickAndReplyTime(t *testing.T) {
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
+	keepIntegrations(t)
 	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
 	t.Cleanup(func() {
 		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
