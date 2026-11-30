@@ -181,6 +181,7 @@ watch([range, statGroup], () => void loadStats())
 const cm = (n: number) => money(n, stats.value?.currency ?? currency.value)
 const used = computed(() => stats.value ? stats.value.gift.used + stats.value.coupons.used + stats.value.rush.used : 0)
 const given = computed(() => stats.value ? stats.value.gift.given + stats.value.coupons.given + stats.value.rush.given : 0)
+const pct = (a: number, n: number) => n ? Math.round(100 * a / n) + '%' : '—'
 const barMax = computed(() => Math.max(1, ...(stats.value?.days ?? []).map(d => d.joins + d.leaves)))
 </script>
 
@@ -255,6 +256,14 @@ const barMax = computed(() => Math.max(1, ...(stats.value?.days ?? []).map(d => 
             <div class="gpl-tile"><b>{{ stats.member_orders }}</b><span>{{ t('grpd.st.member_orders') }} · {{ cm(stats.member_sales) }}</span></div>
             <div class="gpl-tile"><b data-testid="gpl-group-orders">{{ stats.group_orders }}</b><span>{{ t('grpd.st.group_orders') }} · {{ cm(stats.group_sales) }}</span></div>
             <div class="gpl-tile"><b>{{ used }}</b><span>{{ t('grpd.st.coupons_used', { n: given }) }}</span></div>
+          </div>
+          <div v-if="stats.repurchase && (stats.repurchase.members || stats.repurchase.others)" class="gpl-again" data-testid="gpl-again">
+            <h3>{{ t('grpd.st.again') }}</h3>
+            <div class="gpl-again-row"><span>{{ t('grpd.st.again_members') }}</span><b data-testid="gpl-again-members">{{ pct(stats.repurchase.members_again, stats.repurchase.members) }}</b>
+              <small class="muted">{{ t('grpd.st.again_n', { a: stats.repurchase.members_again, n: stats.repurchase.members }) }}</small></div>
+            <div class="gpl-again-row"><span>{{ t('grpd.st.again_others') }}</span><b>{{ pct(stats.repurchase.others_again, stats.repurchase.others) }}</b>
+              <small class="muted">{{ t('grpd.st.again_n', { a: stats.repurchase.others_again, n: stats.repurchase.others }) }}</small></div>
+            <p class="small muted">{{ t('grpd.st.again_h') }}</p>
           </div>
           <h3>{{ t('grpd.st.joins_leaves') }}</h3>
           <div class="gpl-bars" data-testid="gpl-bars">
@@ -361,4 +370,8 @@ i.gpl-chip { display: inline-block; font-style: normal; margin-inline-end: 6px; 
 .gpl .gpk-groups { display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 1200px) { .gpl-cols { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .gpl-tiles { grid-template-columns: repeat(2, 1fr); } }
+.gpl-again { display: grid; gap: 4px; }
+.gpl-again-row { display: flex; gap: 10px; align-items: baseline; }
+.gpl-again-row span { min-width: 120px; }
+.gpl-again-row b { font-size: 18px; font-variant-numeric: tabular-nums; }
 </style>

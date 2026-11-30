@@ -8,6 +8,7 @@ import { whenShort, type OfferRoom, type PerkCheck, type PerkView } from '../../
 // perkLine names a perk in one line: "群专享 满₱250减₱30", "抢券 ₱50 · 30 张", "投票：下周新品选哪个"
 export function perkLine(p: PerkView): string {
   if (p.kind === 'poll') return t('grpd.pk.line_poll', { q: p.question ?? '' })
+  if (p.kind === 'relay') return t('grpd.rl.line', { q: p.question ?? '', t: p.serve_at ? whenShort(p.serve_at) : '' })
   const what = p.name || couponTitle({ kind: p.coupon_kind ?? 'store_free', value: p.value ?? 0, threshold: p.threshold ?? 0 }, p.currency ?? '')
   return t(p.kind === 'rush' ? 'grpd.pk.line_rush' : 'grpd.pk.line_coupon', { what, n: p.total ?? '∞' })
 }
@@ -35,6 +36,28 @@ extend({
   'grpd.pk.t_coupon': ['群专享券', 'Group coupon'],
   'grpd.pk.t_rush': ['限时抢券', 'Flash coupon'],
   'grpd.pk.t_poll': ['投票', 'Poll'],
+  'grpd.pk.t_relay': ['预订接龙', 'Pre-order relay'],
+  // a pre-order relay (§10.5)
+  'grpd.rl.line': ['接龙：{q} · {t}', 'Relay: {q} · {t}'],
+  'grpd.rl.title': ['标题', 'Title'],
+  'grpd.rl.title_ph': ['例如：周五午市 · 剁椒鱼头限量', 'e.g. Friday lunch · limited fish head'],
+  'grpd.rl.goods': ['商品', 'Goods'],
+  'grpd.rl.add_goods': ['选商品', 'Choose goods'],
+  'grpd.rl.goods_h': ['1–6 件本品牌商品，价格和活动按平时算；要选规格或必选加料的商品不能接龙', '1 to 6 of the brand\'s goods at their usual prices and offers; goods with choices to make cannot be in a relay'],
+  'grpd.rl.service': ['外卖还是自取', 'Delivery or pickup'],
+  'grpd.rl.serve_delivery': ['送达时间', 'Delivered at'],
+  'grpd.rl.serve_pickup': ['取餐时间', 'Picked up at'],
+  'grpd.rl.serve_h': ['要是店铺能接预约单的时间', 'A time the store takes scheduled orders for'],
+  'grpd.rl.ends': ['截止时间', 'Closes at'],
+  'grpd.rl.ends_h': ['到时自动结束', 'It ends by itself then'],
+  'grpd.rl.cap': ['最多几份', 'At most'],
+  'grpd.rl.cap_ph': ['不限', 'No limit'],
+  'grpd.rl.cap_h': ['所有人加起来，取消和退货的份数退回', 'All orders together; cancelled and returned ones count again'],
+  'grpd.rl.tip': ['每个人接龙下的是自己的一张预约单：配送费、活动、用券和平时一样，后厨照常收到。接龙算今天的一条优惠，不能定时发。', 'Each customer who joins places their own scheduled order: delivery fee, offers and coupons as usual, and the kitchen gets it as usual. A relay counts as one of the day\'s offers and cannot be scheduled.'],
+  'grpd.rl.taken': ['已接 {n} 份', '{n} taken'],
+  'grpd.rl.orders': ['订单', 'Orders'],
+  'grpd.rl.no_orders': ['还没有人接龙', 'No one has joined yet'],
+  'grpd.rl.qty': ['{n} 份', '×{n}'],
   'grpd.pk.send': ['发福利', 'Send a perk'],
   'grpd.pk.plan': ['福利日历和数据', 'Calendar and numbers'],
   'grpd.pk.none': ['还没有发过福利', 'No perks yet'],
@@ -176,6 +199,11 @@ extend({
   'grpd.st.speakers': ['说过话的顾客', 'Customers who spoke'],
   'grpd.st.member_orders': ['群成员下的单', 'Orders by members'],
   'grpd.st.group_orders': ['点群里卡片后 24 小时内的单', 'Orders within 24h of opening a card'],
+  'grpd.st.again': ['复购率：群成员和其他顾客', 'Ordering again: members and the others'],
+  'grpd.st.again_members': ['群成员', 'Members'],
+  'grpd.st.again_others': ['其他顾客', 'Other customers'],
+  'grpd.st.again_n': ['{n} 人里 {a} 人 30 天内又下单', '{a} of {n} ordered again within 30 days'],
+  'grpd.st.again_h': ['这段时间在本品牌下过单的顾客，第一单之后 30 天内又下单的比例；下第一单时在群里的算群成员', 'Of the customers who ordered at the brand in these days, how many ordered again within 30 days of their first order; one in the groups at that first order is a member'],
   'grpd.st.coupons_used': ['群券用了（共 {n} 张）', 'Group coupons used ({n} given)'],
   'grpd.st.joins_leaves': ['每天进群和退群', 'Joins and leaves a day'],
   'grpd.st.joins': ['进群', 'Joined'],

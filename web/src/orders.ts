@@ -41,6 +41,7 @@ extend({
   'od.fees': ['商品费用', 'Items and fees'], 'od.info': ['订单信息', 'Order details'],
   'od.address': ['配送地址', 'Deliver to'], 'od.pickup_at_store': ['取餐门店', 'Pick up at'], 'od.no': ['订单号', 'Order no.'], 'od.copy': ['复制', 'Copy'], 'od.copied': ['已复制', 'Copied'],
   'od.service': ['配送方式', 'Service'], 'od.store_delivery': ['门店配送', 'Store delivery'], 'od.self_pickup': ['到店自取', 'Pickup'],
+  'od.relay_from': ['来自接龙：{title}', 'From the relay: {title}'], 'od.relay_tag': ['接龙', 'Relay'],
   'od.wanted': ['期望时间', 'Wanted for'], 'od.asap': ['尽快送达', 'As soon as possible'], 'od.asap_pickup': ['尽快取餐', 'As soon as possible'],
   'od.done_at': ['完成时间', 'Completed'], 'od.all_orders': ['全部订单', 'All orders'],
 })

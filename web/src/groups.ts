@@ -6,6 +6,7 @@ import type { CardRef, CardView } from './cards'
 import { extend, intlTag, t } from './i18n'
 import { shrink } from './photo'
 import { communityError, type PostFace } from './posts'
+import { deviceID } from './postStats'
 import { stickerLine, type StickerView } from './stickers'
 import { toUnicode } from './zawgyi'
 
@@ -51,15 +52,22 @@ export type CouponKindG = 'store_free' | 'store_threshold' | 'store_delivery'
 export const GIFT_KINDS: CouponKindG[] = ['store_free', 'store_threshold', 'store_delivery']
 export interface GiftOffer { kind: CouponKindG; value: number; threshold: number; valid_days: number; currency: string }
 export interface GiftGot { coupon_id: number; kind: CouponKindG; value: number; threshold: number; currency: string; expires_at: string; status: 'unused' | 'used' | 'expired' }
-export interface PollOptionView { text: string; item_id?: number; pic?: string; count?: number }
+export interface PollOptionView { text: string; item_id?: number; pic?: string; count?: number; price?: number; currency?: string }
+// RelayLine is one order on a relay's list (§10.5): the first character of the
+// name and the goods; gone when cancelled or all taken back. The store also
+// sees the order itself.
+export interface RelayLine { who: string; goods: string; gone?: boolean; mine?: boolean; order_id?: number; public_no?: string; name?: string; status?: string; qty?: number }
 // PerkView is a perk as whoever opens it sees it now. state: ok, early (a rush not started), gone (all claimed), ended
+export type PerkKind = 'coupon' | 'rush' | 'poll' | 'relay'
 export interface PerkView {
-  id: number; kind: 'coupon' | 'rush' | 'poll'; state: 'ok' | 'early' | 'gone' | 'ended'; slug: string
+  id: number; kind: PerkKind; state: 'ok' | 'early' | 'gone' | 'ended'; slug: string
   coupon_kind?: CouponKindG; name?: string; value?: number; threshold?: number; valid_days?: number; currency?: string
   total?: number; left?: number; starts_at?: string; claimed?: boolean; mine_id?: number; reminded?: boolean
   question?: string; options?: PollOptionView[]; multi?: boolean; ends_at?: string; voted?: number[]; changes_left?: number; voters?: number
   // the store's: how it went
   claims?: number; used?: number; spent?: number; gone_secs?: number; groups?: number[]; sent_at?: string; batch_id?: number
+  // a relay (§10.5): its title is the question, its goods the options; ends_at is the deadline
+  service?: 'delivery' | 'pickup'; serve_at?: string; cap?: number; taken?: number; lines?: RelayLine[]; more?: number; joined?: boolean
 }
 export const groupPerks = (ids: number[]) => get<{ perks: PerkView[] }>(`/customer/group-perks?ids=${ids.join(',')}`)
 export const claimGroupPerk = (id: number) => post<{ id: number }>(`/customer/group-perks/${id}/claim`)
@@ -78,7 +86,7 @@ export const storeGroupEntry = (slug: string, brand = 0) =>
   get<{ group: GroupEntry | null }>(`/stores/${encodeURIComponent(slug)}/group${brand ? '?brand=' + brand : ''}`)
 export const myGroups = () => get<{ groups: MyGroup[] }>(C)
 export const joinGroup = (code: string, source: string, move = false) =>
-  post<{ group_id: number; already: boolean; gift?: GiftGot }>(`${C}/join`, { code, source, move })
+  post<{ group_id: number; already: boolean; gift?: GiftGot }>(`${C}/join`, { code, source, move, device: deviceID() })
 export const groupPage = (id: number, q: { after?: number; before?: number } = {}) =>
   get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}`)
 export const groupNews = (id: number, after: number) => get<GroupNews>(`${C}/${id}?after=${after}&news=1`)
@@ -123,6 +131,7 @@ export interface GroupDesk {
   groups: GroupDeskItem[]; brand_codes: Record<string, string>; limits: { max_groups: number; max_members: number }
   country: GroupCountry; history_days: number; slow_steps: number[]; quiet_from: number; quiet_to: number; max_polls: number
   timezone?: string
+  receipt_qr?: Record<string, boolean> // the brands whose receipts print their group code (§16)
 }
 export interface GroupIn {
   brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number
@@ -169,8 +178,10 @@ export interface GroupGift {
 }
 export interface PerkCoupon { name: string; kind: CouponKindG; value: number; threshold: number; valid_days: number; total: number | null; per_customer: number | null }
 export interface PerkPoll { question: string; options: { text: string; item_id?: number }[]; multi: boolean; hours: number }
+// PerkRelay: a pre-order relay (§10.5): 1 to 6 goods without choices, the deadline, the time it is served, how many at most
+export interface PerkRelay { title: string; items: number[]; service: 'delivery' | 'pickup'; ends_at: string; serve_at: string; cap: number | null }
 export interface GroupPerkIn {
-  kind: 'coupon' | 'rush' | 'poll'; brand_id: number; group_ids: number[]; coupon?: PerkCoupon; starts_in?: number; poll?: PerkPoll; note: string; dry_run?: boolean
+  kind: PerkKind; brand_id: number; group_ids: number[]; coupon?: PerkCoupon; starts_in?: number; poll?: PerkPoll; relay?: PerkRelay; note: string; dry_run?: boolean
 }
 // PerkCheck: why: dissolved, closed, paused, auto_paused, quiet, day_limit, polls
 export interface PerkCheck { group_id: number; name: string; ok: boolean; why?: string; until?: string; left: number }
@@ -188,6 +199,8 @@ export interface GroupStats {
   gift: GroupCouponStats; coupons: GroupCouponStats; rush: GroupCouponStats
   member_orders: number; member_sales: number; group_orders: number; group_sales: number
   days: { day: string; joins: number; leaves: number; messages: number; orders: number }[]
+  // of who ordered in the days, who ordered again within 30 days: members against the others (§9.6)
+  repurchase?: { members: number; members_again: number; others: number; others_again: number }
 }
 const Q = (brand: number) => brand ? `?brand=${brand}` : ''
 export const groupGift = (bid: number, brand: number) => get<GroupGift>(`${S(bid)}/group-gift${Q(brand)}`)
@@ -196,6 +209,11 @@ export const deskPerks = (bid: number, brand: number) => get<{ perks: PerkView[]
 export const sendGroupPerk = (bid: number, p: GroupPerkIn, key = '') =>
   post<GroupPerkOut>(`${S(bid)}/group-perks`, p, key ? { 'Idempotency-Key': key } : undefined)
 export const endGroupPerk = (bid: number, id: number) => post(`${S(bid)}/group-perks/${id}/end`)
+export const relayOrders = (bid: number, id: number) => get<{ orders: RelayLine[] }>(`${S(bid)}/group-perks/${id}/orders`)
+// the group code under the receipt (§16)
+export interface GroupReceiptCode { code?: string; brand?: string; gift?: GiftOffer }
+export const groupReceipt = (bid: number, brand: number) => get<GroupReceiptCode>(`${S(bid)}/group-receipt?brand=${brand}`)
+export const setGroupReceipt = (bid: number, brand: number, on: boolean) => put(`${S(bid)}/group-receipt`, { brand_id: brand, on })
 export const postPollResult = (bid: number, id: number) => post(`${S(bid)}/group-perks/${id}/result`)
 export const groupSchedules = (bid: number, brand: number) => get<{ schedules: GroupSchedule[] }>(`${S(bid)}/group-schedules${Q(brand)}`)
 export const saveGroupSchedule = (bid: number, id: number, s: GroupScheduleIn) =>
@@ -234,6 +252,12 @@ export const setGroupCountry = (c: GroupCountry) => put(`${A}/group-countries`, 
 export interface GroupStoreLimits { max_groups: number | null; max_members: number | null; offers_day: number | null }
 export const groupLimits = (bid: number) => get<GroupStoreLimits>(`${A}/group-limits/${bid}`)
 export const setGroupLimits = (bid: number, l: GroupStoreLimits) => put(`${A}/group-limits/${bid}`, l)
+// joining gifts to new accounts from one network in an hour, or one browser in a day (§12.5)
+export interface GiftAlert {
+  kind: 'net' | 'device'; key: string; from: string; to: string; gifts: number; stores: string[]
+  accounts: { id: number; phone: string; created: string; gift_at: string }[]; groups: number[]
+}
+export const groupGiftAlerts = (days = 7) => get<{ alerts: GiftAlert[] }>(`${A}/group-gift-alerts?days=${days}`)
 
 // ---- words ----
 export const forever = (at?: string | null) => !!at && new Date(at).getFullYear() >= 9000
@@ -427,6 +451,23 @@ extend({
   'grp.pk.end_poll': ['提前截止', 'Close now'],
   'grp.pk.post_result': ['发投票结果', 'Post the results'],
   'grp.pk.gone_msg': ['这条福利已下架', 'This perk was taken down'],
+  // a pre-order relay (§10.5)
+  'grp.rl.tag': ['预订接龙', 'Pre-order relay'],
+  'grp.rl.delivery': ['外卖', 'Delivery'],
+  'grp.rl.pickup': ['自取', 'Pickup'],
+  'grp.rl.serve_delivery': ['{t} 送达', 'Delivered {t}'],
+  'grp.rl.serve_pickup': ['{t} 取餐', 'Pick up {t}'],
+  'grp.rl.taken': ['已接 {n} 份', '{n} taken'],
+  'grp.rl.left': ['还剩 {n} 份', '{n} left'],
+  'grp.rl.full': ['已接满', 'Full'],
+  'grp.rl.more': ['还有 {n} 人接龙', '{n} more joined'],
+  'grp.rl.join': ['选好份数再接龙', 'Choose how many, then join'],
+  'grp.rl.join_n': ['接龙 {n} 份', 'Join with {n}'],
+  'grp.rl.joined': ['我已接龙', 'You joined'],
+  'grp.rl.joined_again': ['你已经接过了，还可以再下一单', 'You joined already; you may order again'],
+  'grp.rl.note': ['接龙就是下一张预约单：地址、付款、用券和平时一样', 'Joining places your own scheduled order: address, payment and coupons as usual'],
+  'grp.rl.less': ['少一份', 'One less'],
+  'grp.rl.more_one': ['多一份', 'One more'],
   // refusals
   'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
   'grp.e.IMAGE_REFUSED': ['这张图片不符合社区规范，不能发送', 'This picture breaks the community rules and cannot be sent'],
@@ -447,4 +488,10 @@ extend({
   'grp.e.POLL_ENDED': ['投票已截止', 'The poll has closed'],
   'grp.e.POLL_CHANGED': ['已经改过一次了', 'You already changed your vote once'],
   'grp.e.GROUP_PERK_MEMBERS': ['在群里才能参加', 'Only members of the group can take part'],
+  'grp.e.RELAY_CHOICES': ['要选规格或必选加料的商品不能接龙', 'Goods with choices to make cannot be in a relay'],
+  'grp.e.RELAY_TIME': ['截止时间要在送达时间之前，而且还没到', 'The closing time must be ahead, and before the time it is served'],
+  'grp.e.SCHEDULE_INVALID': ['店铺那个时间不接预约单，换一个时间', 'The store takes no scheduled orders for that time. Choose another'],
+  'grp.e.SCHEDULE_RELAY': ['接龙不能定时发', 'A relay cannot be scheduled'],
+  'grp.e.RELAY_FULL': ['接龙已接满', 'The relay is full'],
+  'grp.e.RELAY_ENDED': ['接龙已截止', 'The relay has closed'],
 })

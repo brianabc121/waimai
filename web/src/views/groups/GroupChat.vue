@@ -13,7 +13,8 @@ import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
-import { storePath } from '../../site'
+import { checkoutPath, storePath } from '../../site'
+import { startRelay } from '../../relay'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import { couponTitle } from '../../coupons'
 import {
@@ -329,6 +330,12 @@ async function perkAct(m: GroupMsg, what: string, arg?: unknown) {
   }
   tap(m)
   if (what === 'use') { void router.push(storePath(p.slug)); return }
+  if (what === 'relay') {
+    // the goods into the store's cart, then its checkout with the relay's time (§10.5)
+    startRelay(p.slug, { id: p.id, title: p.question ?? '', service: p.service ?? 'delivery', serve_at: p.serve_at ?? '' }, arg as { item_id: number; qty: number }[])
+    void router.push({ path: checkoutPath(p.slug), query: { relay: p.id } })
+    return
+  }
   perkBusy.value = p.id
   try {
     if (what === 'claim') {

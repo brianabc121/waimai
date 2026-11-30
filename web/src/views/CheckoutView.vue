@@ -7,7 +7,8 @@ import { cartTags, tagNames } from '../notes'
 import { fromCart, fromLineOptions, type Extras } from '../extras'
 import LineExtras from './LineExtras.vue'
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { endRelay, relayOf } from '../relay'
 import { listAddresses, sorted, usable, whoLine, type Address } from '../addresses'
 import { api, ApiError, get, post } from '../api'
 import { latest, stableKey } from '../retry'
@@ -23,8 +24,11 @@ const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
 const CouponSheet = defineAsyncComponent(() => import('./CouponSheet.vue'))
 
 const props = defineProps<{ slug: string }>()
-const router = useRouter()
+const router = useRouter(), route = useRoute()
 const cart = useCart(props.slug)
+// a relay joined from a group (docs/CUSTOMER_GROUP_DESIGN.md §10.5): its time and service, kept
+const relay = ref(relayOf(props.slug, Number(route.query.relay) || 0))
+function leaveRelay() { endRelay(props.slug); relay.value = null; scheduled.value = ''; void router.replace({ query: {} }); void requote() }
 
 const quote = ref<Quote | null>(null)
 const error = ref('')
@@ -41,6 +45,7 @@ const mapMode = computed(() => store.value?.branch.zone_mode === 'map')
 const mustSchedule = computed(() => !!store.value && !store.value.branch.open_now)
 async function loadStore() {
   store.value = await get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`).catch(() => null)
+  if (relay.value) { scheduled.value = relay.value.serve_at; cart.service = relay.value.service; return }
   if (scheduled.value && !slots.value.includes(scheduled.value)) scheduled.value = ''
   // Fall back to a service the store actually offers.
   const b = store.value?.branch
@@ -95,12 +100,13 @@ function bookChanged(list: Address[]) {
 // finds the first try instead of making a second order.
 const keys = stableKey(sessionStorage, 'order-key:' + props.slug)
 const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: quoteItems(),
-  when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, credit: useCredit.value })
+  when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, credit: useCredit.value, relay: relay.value?.id ?? 0 })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
 const pendingName = 'order-pending:' + props.slug
 function placed(token: string) {
   clearLines()
+  endRelay(props.slug)
   keys.done()
   sessionStorage.removeItem(pendingName)
   localStorage.setItem('last-order:' + props.slug, token)
@@ -132,6 +138,8 @@ function describe(e: unknown): string {
     case 'STORE_CLOSED': return t('closed')
     case 'STORE_OPENING_SOON': return t('sf.soon_hint')
     case 'SCHEDULE_INVALID': return t('schedule_invalid')
+    case 'RELAY_FULL': return e.details?.left ? t('co.e.RELAY_FULL', { n: e.details.left }) : t('co.e.RELAY_FULL_0')
+    case 'RELAY_ENDED': case 'RELAY_CHANGED': case 'RELAY_EMPTY': case 'RELAY_NOT_FOUND': case 'GROUP_PERK_MEMBERS': return t('co.e.' + e.code)
     case 'REQUIRED_MISSING': return t('required_missing_named', { names: ((e.details?.categories ?? []) as { name: string; name_en: string }[]).map(c => mn(c)).join('、') })
     case 'BELOW_MINIMUM': short.value = (e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0); return t('below_min', { amt: money((e.details?.minimum ?? 0) - (e.details?.subtotal ?? 0), quote.value?.currency) })
     default: return e.message
@@ -171,6 +179,7 @@ async function requote() {
       address_id: delivery.value ? cart.addressId : null,
       items: quoteItems(),
       scheduled_for: scheduled.value || null,
+      relay_id: relay.value?.id || undefined,
       // null lets the server choose the coupons that save most
       coupon_ids: couponIds.value,
       // the order keeps the dishes' names in this language
@@ -228,7 +237,7 @@ const image = (id: number) => items.value.get(id)?.image_url ?? ''
 const eta = computed(() => !delivery.value || !address.value ? null
   : mapMode.value ? address.value.delivery?.eta_minutes ?? null : store.value?.zones.find(z => z.id === cart.zoneId)?.eta_minutes ?? null)
 const showSlots = ref(false)
-function now() { if (mustSchedule.value) return; scheduled.value = ''; void requote() }
+function now() { if (mustSchedule.value || relay.value) return; scheduled.value = ''; void requote() }
 function later(s: string) { scheduled.value = s; showSlots.value = false; void requote() }
 // The button answers even when the order cannot go yet: it leads to what is missing.
 function press() {
@@ -302,7 +311,7 @@ async function submit() {
     </header>
     <div class="section two-cols co-body">
       <div class="stack co-main">
-      <div v-if="bothServices" class="co-seg" role="tablist" data-testid="service-toggle">
+      <div v-if="bothServices && !relay" class="co-seg" role="tablist" data-testid="service-toggle">
         <button type="button" role="tab" :aria-selected="delivery" :class="{ on: delivery }" data-testid="service-delivery" @click="setService('delivery')">{{ t('co.svc_delivery') }}</button>
         <button type="button" role="tab" :aria-selected="!delivery" :class="{ on: !delivery }" data-testid="service-pickup" @click="setService('pickup')">{{ t('co.svc_pickup') }}</button>
       </div>
@@ -337,7 +346,12 @@ async function submit() {
           </div>
           <label class="field" style="margin:10px 0 0"><span>{{ t('co.pickup_name') }}</span><input v-model="cart.name" maxlength="80" autocomplete="name" /></label>
         </div>
-        <div class="co-whens">
+        <div v-if="relay" class="co-relay" data-testid="checkout-relay">
+          <b>{{ t('co.relay', { title: relay.title }) }}</b>
+          <small>{{ t(delivery ? 'co.relay_delivery' : 'co.relay_pickup', { t: whenText(relay.serve_at, tz) }) }}</small>
+          <button type="button" class="btn link small" data-testid="checkout-relay-leave" @click="leaveRelay">{{ t('co.relay_leave') }}</button>
+        </div>
+        <div v-else class="co-whens">
           <button type="button" class="co-when" :class="{ on: !scheduled && !mustSchedule, off: mustSchedule }" :disabled="mustSchedule" data-testid="when-now" @click="now">
             <svg v-if="delivery" class="ic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="2.5" /><circle cx="18" cy="17" r="2.5" /><path d="M8.5 17h7M15 6h2l3 8.5M6 14.5V10h6l2 4.5M9 6h3v4" /></svg>
             <svg v-else class="ic" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>
@@ -568,6 +582,9 @@ async function submit() {
 .co-bar .go.off { background: #d9cfc3; border-color: #d9cfc3; color: #fff; opacity: 1; }
 
 .co-slots { display: grid; gap: 8px; }
+.co-relay { margin-top: 12px; display: grid; gap: 2px; justify-items: start; border: 1.5px solid var(--red); background: var(--gold-soft); border-radius: 12px; padding: 10px 12px; }
+.co-relay b { color: var(--red); }
+.co-relay small { color: var(--muted); }
 .co-slots button { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; text-align: start; cursor: pointer; }
 .co-slots button.on { border: 1.5px solid var(--red); background: var(--gold-soft); color: var(--red); font-weight: 600; }
 

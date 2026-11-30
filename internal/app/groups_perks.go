@@ -303,7 +303,7 @@ func giftGot(ctx context.Context, q Querier, brandID, customerID int64) (*GiftGo
 // its groups, once a lifetime (Q6): moving, leaving and coming back, being
 // removed and coming back give nothing more. None left, or none running:
 // nothing, and the welcome shows none.
-func giveJoinGift(ctx context.Context, tx pgx.Tx, brandID, customerID, groupID int64) (*GiftGot, error) {
+func giveJoinGift(ctx context.Context, tx pgx.Tx, brandID, customerID, groupID int64, from giftFrom) (*GiftGot, error) {
 	var batch int64
 	err := tx.QueryRow(ctx, `SELECT id FROM coupon_batches WHERE brand_id=$1 AND join_gift AND status='active'`, brandID).Scan(&batch)
 	if isNoRows(err) {
@@ -320,8 +320,8 @@ func giveJoinGift(ctx context.Context, tx pgx.Tx, brandID, customerID, groupID i
 	if err != nil || id == 0 {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_group_gifts (brand_id, customer_id, group_id, batch_id, coupon_id) VALUES ($1,$2,$3,$4,$5)`,
-		brandID, customerID, groupID, batch, id); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_group_gifts (brand_id, customer_id, group_id, batch_id, coupon_id, net, device)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`, brandID, customerID, groupID, batch, id, from.net(), cutText(from.Device, 64)); err != nil {
 		return nil, err
 	}
 	if err := groupLog(ctx, tx, groupLogIn{GroupID: groupID, CustomerID: customerID, Action: "gift", Detail: map[string]any{"coupon_id": id}}); err != nil {
@@ -359,14 +359,15 @@ type PerkPoll struct {
 
 // GroupPerkIn is a perk the store sends to some of a brand's groups.
 type GroupPerkIn struct {
-	Kind     string      `json:"kind"` // coupon, rush, poll
+	Kind     string      `json:"kind"` // coupon, rush, poll, relay
 	BrandID  int64       `json:"brand_id"`
 	GroupIDs []int64     `json:"group_ids"`
 	Coupon   *PerkCoupon `json:"coupon,omitempty"`
 	// StartsIn: a rush starts this many minutes after it is sent (1 to 1440)
-	StartsIn int       `json:"starts_in,omitempty"`
-	Poll     *PerkPoll `json:"poll,omitempty"`
-	Note     string    `json:"note"`
+	StartsIn int        `json:"starts_in,omitempty"`
+	Poll     *PerkPoll  `json:"poll,omitempty"`
+	Relay    *PerkRelay `json:"relay,omitempty"`
+	Note     string     `json:"note"`
 	// DryRun only says which groups may take it now (§17.3)
 	DryRun bool   `json:"dry_run"`
 	Key    string `json:"-"`
@@ -395,7 +396,14 @@ type GroupPerkOut struct {
 	Again  bool        `json:"again,omitempty"`
 }
 
-func (in *GroupPerkIn) offer() bool { return in.Kind == "coupon" || in.Kind == "rush" }
+// offer: coupons, and a relay selling the store's goods, count toward the
+// offers a day (§11.1); a poll does not.
+func (in *GroupPerkIn) offer() bool {
+	return in.Kind == "coupon" || in.Kind == "rush" || in.Kind == "relay"
+}
+
+// coupon: the perk gives coupons of a batch of its own
+func (in *GroupPerkIn) coupon() bool { return in.Kind == "coupon" || in.Kind == "rush" }
 
 // clean checks a perk as the store wrote it.
 func (a *App) cleanPerk(ctx context.Context, q Querier, branchID int64, in *GroupPerkIn) error {
@@ -436,7 +444,7 @@ func (a *App) cleanPerk(ctx context.Context, q Querier, branchID int64, in *Grou
 		if *c.PerCustomer < 1 || *c.PerCustomer > 10 {
 			return ErrValidation("each customer may claim 1 to 10")
 		}
-		in.Poll = nil
+		in.Poll, in.Relay = nil, nil
 		if in.Kind == "rush" {
 			if c.Total == nil {
 				return ErrValidation("a rush needs the number of coupons")
@@ -452,7 +460,7 @@ func (a *App) cleanPerk(ctx context.Context, q Querier, branchID int64, in *Grou
 		if p == nil {
 			return ErrValidation("set the poll")
 		}
-		in.Coupon, in.StartsIn = nil, 0
+		in.Coupon, in.StartsIn, in.Relay = nil, 0, nil
 		p.Question = strings.TrimSpace(p.Question)
 		if p.Question == "" || utf8.RuneCountInString(p.Question) > perkQuestionMax {
 			return ErrValidation(fmt.Sprintf("the question is 1 to %d characters", perkQuestionMax))
@@ -496,8 +504,12 @@ func (a *App) cleanPerk(ctx context.Context, q Querier, branchID int64, in *Grou
 				return err
 			}
 		}
+	case "relay":
+		if err := a.cleanRelay(ctx, q, branchID, in); err != nil {
+			return err
+		}
 	default:
-		return ErrValidation("kind must be coupon, rush or poll")
+		return ErrValidation("kind must be coupon, rush, poll or relay")
 	}
 	in.GroupIDs = uniqIDs(in.GroupIDs)
 	if len(in.GroupIDs) == 0 {
@@ -566,6 +578,8 @@ func perkLast(in *GroupPerkIn) string {
 	switch in.Kind {
 	case "poll":
 		return cutText(in.Poll.Question, 80)
+	case "relay":
+		return cutText(in.Relay.Title, 80)
 	default:
 		if in.Note != "" {
 			return cutText(in.Note, 80)
@@ -637,10 +651,11 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 			return errPerkBlocked(checks)
 		}
 		var batch *int64
-		var ends *time.Time
+		var ends, serveAt *time.Time
+		var cap *int
 		opts := []byte("[]")
-		question, multi := "", false
-		if in.offer() {
+		question, multi, service := "", false, ""
+		if in.coupon() {
 			c := in.Coupon
 			name, nameEn := c.Name, ""
 			if name == "" {
@@ -662,6 +677,19 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 				return err
 			}
 			batch = &id
+		} else if r := in.Relay; r != nil {
+			// the goods by name, for the list; the menu says what they cost when ordered
+			items := make([]PollOption, 0, len(r.Items))
+			for _, id := range r.Items {
+				var name string
+				if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(bi.name, ''), i.name) FROM menu_items i
+					LEFT JOIN brand_items bi ON bi.item_id = i.id AND bi.brand_id = $2 WHERE i.id=$1`, id, br.ID).Scan(&name); err != nil {
+					return err
+				}
+				items = append(items, PollOption{Text: cutText(name, perkOptionMax), ItemID: id})
+			}
+			opts, _ = json.Marshal(items)
+			ends, serveAt, question, service, cap = &r.EndsAt, &r.ServeAt, r.Title, r.Service, r.Cap
 		} else {
 			t := now.Add(time.Duration(in.Poll.Hours) * time.Hour)
 			ends, question, multi = &t, in.Poll.Question, in.Poll.Multi
@@ -669,9 +697,9 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 		}
 		var perk int64
 		if err := tx.QueryRow(ctx, `INSERT INTO group_perks (branch_id, brand_id, kind, batch_id, group_ids, question, options, multi, ends_at,
-				client_key, schedule_id, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,0),$12) RETURNING id`, branchID, br.ID, in.Kind, batch, targets, question, opts,
-			multi, ends, in.Key, in.scheduleID, u.ID).Scan(&perk); err != nil {
+				client_key, schedule_id, created_by, service, serve_at, cap)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,0),$12,$13,$14,$15) RETURNING id`, branchID, br.ID, in.Kind, batch, targets, question, opts,
+			multi, ends, in.Key, in.scheduleID, u.ID, service, serveAt, cap).Scan(&perk); err != nil {
 			return err
 		}
 		out.PerkID, out.Sent = perk, targets
@@ -729,6 +757,9 @@ type PollOptionView struct {
 	ItemID int64  `json:"item_id,omitempty"`
 	Pic    string `json:"pic,omitempty"`
 	Count  *int   `json:"count,omitempty"`
+	// a relay's goods: the price on the menu now
+	Price    int64  `json:"price,omitempty"`
+	Currency string `json:"currency,omitempty"`
 }
 
 // PerkView is a perk as whoever opens it sees it now. State: ok, early (a
@@ -759,6 +790,14 @@ type PerkView struct {
 	Voted       []int            `json:"voted,omitempty"`
 	ChangesLeft int              `json:"changes_left,omitempty"`
 	Voters      *int             `json:"voters,omitempty"`
+	// relays: the goods are Options (with their prices), the title Question
+	Service string      `json:"service,omitempty"`
+	ServeAt *time.Time  `json:"serve_at,omitempty"`
+	Cap     *int        `json:"cap,omitempty"`
+	Taken   int         `json:"taken,omitempty"`
+	Lines   []RelayLine `json:"lines,omitempty"`
+	More    int         `json:"more,omitempty"` // lines not shown
+	Joined  bool        `json:"joined,omitempty"`
 	// the store's: how it went
 	Claims   int        `json:"claims,omitempty"`
 	Used     int        `json:"used,omitempty"`
@@ -782,11 +821,15 @@ type perkRow struct {
 	bt                    CouponBatch
 	startsAt              *time.Time
 	slug                  string
+	// a relay
+	service string
+	serveAt *time.Time
+	cap     *int
 }
 
 func loadPerks(ctx context.Context, q Querier, where string, args ...any) ([]*perkRow, error) {
 	rows, err := q.Query(ctx, `SELECT p.id, p.branch_id, p.brand_id, p.kind, p.status, p.batch_id, p.group_ids, p.question, p.options, p.multi,
-			p.ends_at, p.gone_at, p.created_at, CASE WHEN br.is_main THEN b.slug ELSE br.slug END
+			p.ends_at, p.gone_at, p.created_at, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, p.service, p.serve_at, p.cap
 		FROM group_perks p JOIN brands br ON br.id = p.brand_id JOIN branches b ON b.id = p.branch_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -796,7 +839,7 @@ func loadPerks(ctx context.Context, q Querier, where string, args ...any) ([]*pe
 		var p perkRow
 		var opts []byte
 		if err := rows.Scan(&p.id, &p.branchID, &p.brandID, &p.kind, &p.status, &p.batch, &p.groups, &p.question, &opts, &p.multi,
-			&p.endsAt, &p.goneAt, &p.createdAt, &p.slug); err != nil {
+			&p.endsAt, &p.goneAt, &p.createdAt, &p.slug, &p.service, &p.serveAt, &p.cap); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -882,6 +925,10 @@ func (a *App) perkViews(ctx context.Context, r groupReader, ids []int64) (map[in
 					}
 					v.GoneSecs = max(int(p.goneAt.Sub(from).Seconds()), 1)
 				}
+			}
+		} else if p.kind == "relay" {
+			if err := a.relayView(ctx, r, p, v, now); err != nil {
+				return nil, err
 			}
 		} else {
 			v.Question, v.Multi, v.EndsAt = p.question, p.multi, p.endsAt
@@ -1194,7 +1241,7 @@ func (a *App) EndGroupPerk(ctx context.Context, branchID int64, u *User, perkID 
 		if p.status == "ended" {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE group_perks SET status='ended', ends_at = CASE WHEN kind='poll' THEN least(ends_at, now()) ELSE ends_at END
+		if _, err := tx.Exec(ctx, `UPDATE group_perks SET status='ended', ends_at = CASE WHEN kind IN ('poll', 'relay') THEN least(ends_at, now()) ELSE ends_at END
 			WHERE id=$1`, perkID); err != nil {
 			return err
 		}
@@ -1322,8 +1369,8 @@ func (a *App) RunGroupPerkClock(ctx context.Context) (int, error) {
 		}
 		n++
 	}
-	// polls past their end
-	rows, err = a.DB.Query(ctx, `UPDATE group_perks SET status='ended' WHERE kind='poll' AND status='active' AND ends_at <= now()
+	// polls and relays past their end
+	rows, err = a.DB.Query(ctx, `UPDATE group_perks SET status='ended' WHERE kind IN ('poll', 'relay') AND status='active' AND ends_at <= now()
 		RETURNING group_ids, branch_id`)
 	if err != nil {
 		return n, err

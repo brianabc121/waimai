@@ -505,6 +505,10 @@ type GroupJoinIn struct {
 	Source string `json:"source"`
 	// Move leaves the brand's other group for this one (§7.4)
 	Move bool `json:"move"`
+	// Device is the browser's own random mark and IP where the request came
+	// from (set by the server): kept with a joining gift only (§12.5)
+	Device string `json:"device"`
+	IP     string `json:"-"`
 }
 
 var groupSources = []string{"store", "order", "qr", "invite", "post"}
@@ -677,7 +681,7 @@ func (a *App) JoinGroup(ctx context.Context, customerID int64, in GroupJoinIn) (
 		if err := groupLog(ctx, tx, groupLogIn{GroupID: target.ID, CustomerID: customerID, Action: "join", Source: in.Source}); err != nil {
 			return err
 		}
-		if out.Gift, err = giveJoinGift(ctx, tx, brandID, customerID, target.ID); err != nil {
+		if out.Gift, err = giveJoinGift(ctx, tx, brandID, customerID, target.ID, giftFrom{IP: in.IP, Device: in.Device}); err != nil {
 			return err
 		}
 		out.GroupID = target.ID

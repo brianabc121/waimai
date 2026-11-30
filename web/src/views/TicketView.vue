@@ -11,12 +11,33 @@ import { useRoute } from 'vue-router'
 import { addonNo } from '../addon'
 import './manualStrings'
 import '../voids'
+import '../orders'
+import QRCode from 'qrcode'
+import { couponTitle } from '../coupons'
+import { extend } from '../i18n'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
 // in the first version; staff print from the browser when they need paper.
 const props = defineProps<{ id: string }>()
 const o = ref<Order | null>(null)
-onMounted(async () => { o.value = await get<Order>(`/merchant/orders/${props.id}`) })
+onMounted(async () => {
+  o.value = await get<Order>(`/merchant/orders/${props.id}`)
+  void groupCode()
+})
+extend({
+  'tk.group_join': ['扫码加入粉丝群', 'Scan to join our customer group'],
+  'tk.group_gift': ['进群送 {what}', 'Join and get {what}'],
+})
+// the brand's group code under the receipt, when the store turned it on (docs/CUSTOMER_GROUP_DESIGN.md §16)
+const group = ref<{ qr: string; code: string; gift: string } | null>(null)
+async function groupCode() {
+  const bid = o.value?.branch_id
+  if (!o.value || !bid || batch || voidId) return
+  const r = await get<{ code?: string; gift?: { kind: string; value: number; threshold: number; currency: string } }>(`/merchant/branches/${bid}/group-receipt?brand=${o.value.brand_id ?? 0}`).catch(() => null)
+  if (!r?.code) return
+  const qr = await QRCode.toDataURL(`${location.origin}/g/${r.code}`, { width: 240, margin: 1 }).catch(() => '')
+  if (qr) group.value = { qr, code: r.code, gift: r.gift ? couponTitle(r.gift, r.gift.currency) : '' }
+}
 const print = () => window.print()
 // An order split into baskets is printed basket by basket.
 // ?batch=N prints that batch only: an add-on, or a dine-in round (docs/ADD_ON_ORDER_DESIGN.md §7.1).
@@ -51,6 +72,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     </template>
     <h1 v-else>{{ o.public_no }}</h1>
     <p v-if="o.scheduled_for"><b>{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</b></p>
+    <p v-if="o.relay_id" data-testid="ticket-relay"><b>{{ t('od.relay_from', { title: o.relay_title ?? '' }) }}</b></p>
     <p><b>{{ t(o.service_type) }}</b> · {{ new Date(o.created_at).toLocaleString() }}</p>
     <p v-if="o.service_type === 'dine_in'" data-testid="ticket-table"><b>{{ t('table') }} {{ o.table_name }}</b><template v-if="o.table_tags?.length"> · {{ o.table_tags.join(' · ') }}</template></p>
     <p v-else>{{ contactName(o) }} · {{ contactPhone(o) }}
@@ -74,6 +96,12 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
     <p v-if="o.service_type === 'dine_in' && o.amount_received != null" data-testid="ticket-paid">
       {{ o.pay_method || t('dd.paid') }} {{ money(o.amount_received, o.currency) }} · {{ t('dd.change') }} {{ money(o.amount_received - o.totals.total, o.currency) }}</p>
     <p v-else>{{ t(o.payment_method) }} · {{ t(o.payment_status) }}</p>
+    <div v-if="group" class="gqr" data-testid="ticket-group">
+      <hr />
+      <img :src="group.qr" alt="" />
+      <p><b>{{ t('tk.group_join') }}</b></p>
+      <p v-if="group.gift">{{ t('tk.group_gift', { what: group.gift }) }}</p>
+    </div>
   </div>
 </template>
 
@@ -88,4 +116,6 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
 .vhead { font-size: 32px; letter-spacing: 6px; }
 .vline { font-size: 20px; }
 hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
+.gqr { text-align: center; }
+.gqr img { width: 32mm; height: 32mm; image-rendering: pixelated; }
 </style>

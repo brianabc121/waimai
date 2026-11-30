@@ -64,6 +64,8 @@ type GroupDesk struct {
 	MaxPolls  int `json:"max_polls"`
 	// Timezone: the store's, so times on the plan page read in store time
 	Timezone string `json:"timezone"`
+	// ReceiptQR: the brands whose receipts print their group code (§16)
+	ReceiptQR map[int64]bool `json:"receipt_qr"`
 }
 
 // StoreGroups lists the store's groups of the brands the person works on.
@@ -72,7 +74,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 	if err != nil {
 		return nil, err
 	}
-	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
+	out := &GroupDesk{Groups: []GroupDeskItem{}, BrandCodes: map[int64]string{}, ReceiptQR: map[int64]bool{}, HistoryDays: rules.HistoryDays, SlowSteps: groupSlowSteps,
 		QuietFrom: rules.QuietFrom, QuietTo: rules.QuietTo, MaxPolls: rules.MaxPolls}
 	if out.Limits, err = storeGroupLimits(ctx, a.DB, rules, branchID); err != nil {
 		return nil, err
@@ -156,7 +158,21 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		}
 		out.BrandCodes[id] = code
 	}
-	return out, cr.Err()
+	if err := cr.Err(); err != nil {
+		return nil, err
+	}
+	qr, err := a.DB.Query(ctx, `SELECT id FROM brands WHERE id = ANY($1) AND group_receipt_qr`, brands)
+	if err != nil {
+		return nil, err
+	}
+	on, err := pgx.CollectRows(qr, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range on {
+		out.ReceiptQR[id] = true
+	}
+	return out, nil
 }
 
 // GroupIn is a group's settings, made or changed (§9.2): fields left nil

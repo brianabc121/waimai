@@ -239,6 +239,7 @@ async function copyNo() {
                 </div>
                 <p>{{ hint }}</p>
                 <p v-if="order.scheduled_for" class="od-sched" data-testid="scheduled">{{ t(order.service_type === 'delivery' ? 'deliver_at' : 'pickup_at') }} {{ whenText(order.scheduled_for, order.timezone) }}</p>
+                <p v-if="order.relay_id" class="od-sched" data-testid="relay">{{ t('od.relay_from', { title: order.relay_title ?? '' }) }}</p>
               </div>
               <div v-if="order.service_type === 'pickup' && !closed && !finished" class="od-code">
                 <small>{{ t('pickup_code') }}</small><b>{{ order.pickup_code }}</b>
