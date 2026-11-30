@@ -14,19 +14,21 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // SiteNoIndex says the whole site keeps out of search engines: SEO_NOINDEX
 // is true, or it is not set and the site has no public address (a test or
-// demo site, whose data must never be found; §13.2).
+// demo site, whose data must never be found; §13.2), or the platform turned
+// the switch on its page.
 func (a *App) SiteNoIndex() bool {
 	switch strings.ToLower(strings.TrimSpace(a.SEONoIndex)) {
 	case "true", "1", "yes", "on":
 		return true
 	case "false", "0", "no", "off":
-		return false
+		return a.seoNoIndexSaved()
 	}
-	return a.PublicBaseURL == ""
+	return a.PublicBaseURL == "" || a.seoNoIndexSaved()
 }
 
 // mallOrigin is the mall's address: PUBLIC_BASE_URL, else the one the
@@ -72,7 +74,22 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 	if err != nil {
 		return "", err
 	}
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
+	// the AI crawlers the platform keeps off (§9.5): a crawler named here
+	// reads only its own group
+	for _, kind := range []string{"search", "training"} {
+		if (kind == "search" && rules.AISearch) || (kind == "training" && rules.AITraining) {
+			continue
+		}
+		for _, bot := range aiBots[kind] {
+			b.WriteString("User-agent: " + bot + "\n")
+		}
+		b.WriteString("Disallow: /\n\n")
+	}
 	b.WriteString("User-agent: *\nDisallow: /api/\nDisallow: /internal/\n")
 	// the private pages, also under a language (/th/checkout): a page opened
 	// in a language keeps it as the visitor goes on
@@ -177,9 +194,11 @@ func (a *App) slugTarget(ctx context.Context, slug string) (p *pageBrand, moved 
 // ---- sitemaps (§9.1) ----
 
 // Sitemap is the sitemap at path on host: on the mall the index of the
-// mall's sitemaps, its pages and every store's home that is under the
-// platform's domain (a store's own domain has its own); on a store's page
-// that page. ok is false for a sitemap the host does not have.
+// mall's sitemaps, its pages and cities, every store's home that is under
+// the platform's domain (a store's own domain has its own) and the jobs; on
+// a store's page that page. ok is false for a sitemap the host does not
+// have. Each address comes in every language search engines are given,
+// with when it last changed.
 func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc string, ok bool, err error) {
 	site, err := a.SiteFor(ctx, host)
 	if err != nil {
@@ -196,28 +215,46 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 		if path != "/sitemap.xml" {
 			return "", false, nil
 		}
-		p, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.id=$1`, site.Store.BrandID))
-		if err == ErrNotFound {
+		if site.Store.BrandID == 0 {
 			return urlset(nil), true, nil
 		}
+		list, err := a.storeHomes(ctx, reqOrigin, site.Store.BrandID)
 		if err != nil {
 			return "", false, err
 		}
 		// a number page whose store has its own domain lists nothing: the
 		// domain's sitemap lists the store
-		var urls []string
-		if home := a.home(p, reqOrigin); p.indexable() && strings.HasPrefix(home, origin+"/") {
-			urls = append(urls, home)
+		var urls []smURL
+		for _, u := range list {
+			if strings.HasPrefix(u.Loc, origin+"/") {
+				urls = append(urls, u)
+			}
 		}
 		return urlset(urls), true, nil
 	}
 	switch path {
 	case "/sitemap.xml":
-		return sitemapIndex(origin, "/sitemap-mall.xml", "/sitemap-stores.xml"), true, nil
+		return sitemapIndex(origin, "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml"), true, nil
 	case "/sitemap-mall.xml":
-		return urlset([]string{origin + "/"}), true, nil
+		urls, err := a.mallURLs(ctx, origin)
+		if err != nil {
+			return "", false, err
+		}
+		return urlset(urls), true, nil
 	case "/sitemap-stores.xml":
-		urls, err := a.storeHomes(ctx, reqOrigin)
+		list, err := a.storeHomes(ctx, reqOrigin, 0)
+		if err != nil {
+			return "", false, err
+		}
+		var urls []smURL
+		for _, u := range list {
+			if !u.own {
+				urls = append(urls, u)
+			}
+		}
+		return urlset(urls), true, nil
+	case "/sitemap-jobs.xml":
+		urls, err := a.jobURLs(ctx, origin)
 		if err != nil {
 			return "", false, err
 		}
@@ -226,25 +263,183 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 	return "", false, nil
 }
 
-// storeHomes are the homes of every brand search engines may list, except
-// those on a store's own domain.
-func (a *App) storeHomes(ctx context.Context, reqOrigin string) ([]string, error) {
-	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandCols+` ORDER BY br.id LIMIT 50000`)
+// smURL is a page in a sitemap: its address, when it last changed, and
+// its addresses in the languages search engines are given.
+type smURL struct {
+	Loc     string
+	LastMod *time.Time
+	Alts    []PageAlt
+	own     bool // on a store's own domain
+}
+
+// storeHomes are the homes of the brands search engines may list (one
+// brand, or 0 for all).
+func (a *App) storeHomes(ctx context.Context, reqOrigin string, brandID int64) ([]smURL, error) {
+	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandSel+`, coalesce(b.country_code, ''), b.menu_langs_off,
+			(SELECT c.changed_at FROM seo_page_changes c WHERE c.branch_id = b.id)
+		`+pageBrandFrom+` WHERE $1 = 0 OR br.id = $1 ORDER BY br.id LIMIT 50000`, brandID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var urls []string
+	var urls []smURL
 	for rows.Next() {
-		p, err := scanPageBrand(rows)
-		if err != nil {
+		var p pageBrand
+		var country string
+		var off []string
+		var changed *time.Time
+		if err := rows.Scan(&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain,
+			&country, &off, &changed); err != nil {
 			return nil, err
 		}
-		if p.indexable() && p.Domain == "" {
-			urls = append(urls, a.home(p, reqOrigin))
+		if !p.Main {
+			p.Domain = "" // as scanPageBrand
 		}
+		if !p.indexable() {
+			continue
+		}
+		home := a.home(&p, reqOrigin)
+		urls = append(urls, smURL{Loc: home, LastMod: changed, Alts: alternates(home, indexLangs([]string{country}, off)), own: p.Domain != ""})
 	}
 	return urls, rows.Err()
+}
+
+// mallURLs are the mall's home, its countries, its cities and its cities'
+// kinds of store that search engines are given (§8.3).
+func (a *App) mallURLs(ctx context.Context, origin string) ([]smURL, error) {
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cities, err := a.seoCities(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	kinds, err := a.cityStoreKinds(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	cats, err := mallCategories(ctx, a.DB, true)
+	if err != nil {
+		return nil, err
+	}
+	later := func(x, y *time.Time) *time.Time {
+		if x == nil || (y != nil && y.After(*x)) {
+			return y
+		}
+		return x
+	}
+	home := smURL{Loc: origin + "/"}
+	var countries []string
+	var places []smURL
+	for _, c := range cities {
+		if !c.listed(rules) {
+			continue
+		}
+		langs := indexLangs([]string{c.Country}, nil)
+		if n := len(countries); n == 0 || countries[n-1] != c.Country {
+			countries = append(countries, c.Country)
+			u := origin + cityPath("mall", c.Country, "", "")
+			places = append(places, smURL{Loc: u, Alts: alternates(u, langs)})
+		}
+		country := &places[len(places)-1]
+		country.LastMod = later(country.LastMod, c.Changed)
+		home.LastMod = later(home.LastMod, c.Changed)
+		u := origin + cityPath("mall", c.Country, c.Slug, "")
+		places = append(places, smURL{Loc: u, LastMod: c.Changed, Alts: alternates(u, langs)})
+		for _, k := range cats {
+			if n := kinds[c.ID][k.Code]; n.N >= rules.CityStores {
+				u := origin + cityPath("mall", c.Country, c.Slug, k.Code)
+				places = append(places, smURL{Loc: u, LastMod: n.Changed, Alts: alternates(u, langs)})
+			}
+		}
+	}
+	home.Alts = alternates(home.Loc, indexLangs(countries, nil))
+	return append([]smURL{home}, places...), nil
+}
+
+// jobURLs are the jobs channel, the cities' jobs pages and the open jobs
+// (§8.9).
+func (a *App) jobURLs(ctx context.Context, origin string) ([]smURL, error) {
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	off, err := a.jobsOffCountries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.DB.Query(ctx, `SELECT j.id, j.lang, j.seo_at, coalesce(b.country_code, '')`+jobFromSQL+`WHERE `+jobLiveSQL+`
+		ORDER BY j.id DESC LIMIT 40000`, off)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []smURL
+	var latest *time.Time
+	countries := map[string]bool{}
+	for rows.Next() {
+		var id int64
+		var lang, country string
+		var at time.Time
+		if err := rows.Scan(&id, &lang, &at, &country); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if !IsLang(lang) {
+			lang = ""
+		}
+		if latest == nil || at.After(*latest) {
+			latest = &at
+		}
+		countries[country] = true
+		jobs = append(jobs, smURL{Loc: langURL(origin+fmt.Sprintf("/jobs/%d", id), lang), LastMod: &at})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var urls []smURL
+	if len(jobs) >= 3 {
+		var cs []string
+		for c := range countries {
+			cs = append(cs, c)
+		}
+		u := origin + "/jobs"
+		urls = append(urls, smURL{Loc: u, LastMod: latest, Alts: alternates(u, indexLangs(cs, nil))})
+	}
+	cities, err := a.seoCities(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	kinds, err := a.cityJobKinds(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	codes, err := a.jobCodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cities {
+		if !c.jobsListed(rules) {
+			continue
+		}
+		langs := indexLangs([]string{c.Country}, nil)
+		u := origin + cityPath("jobs", c.Country, c.Slug, "")
+		var at *time.Time
+		for _, n := range kinds[c.ID] {
+			if at == nil || (n.Changed != nil && n.Changed.After(*at)) {
+				at = n.Changed
+			}
+		}
+		urls = append(urls, smURL{Loc: u, LastMod: at, Alts: alternates(u, langs)})
+		for _, code := range codes {
+			if n := kinds[c.ID][code]; n.N >= rules.JobsCity {
+				u := origin + cityPath("jobs", c.Country, c.Slug, code)
+				urls = append(urls, smURL{Loc: u, LastMod: n.Changed, Alts: alternates(u, langs)})
+			}
+		}
+	}
+	return append(urls, jobs...), nil
 }
 
 func xmlText(s string) string {
@@ -253,11 +448,28 @@ func xmlText(s string) string {
 	return b.String()
 }
 
-func urlset(urls []string) string {
+// urlset is a sitemap. A page in several languages is listed once in
+// each, every entry naming all of them (hreflang in sitemaps).
+func urlset(urls []smURL) string {
 	var b strings.Builder
-	b.WriteString(xml.Header + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	b.WriteString(xml.Header + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">` + "\n")
+	entry := func(loc string, u smURL) {
+		fmt.Fprintf(&b, "<url><loc>%s</loc>", xmlText(loc))
+		if u.LastMod != nil {
+			fmt.Fprintf(&b, "<lastmod>%s</lastmod>", u.LastMod.UTC().Format(time.RFC3339))
+		}
+		for _, x := range u.Alts {
+			fmt.Fprintf(&b, `<xhtml:link rel="alternate" hreflang="%s" href="%s"/>`, xmlText(x.Lang), xmlText(x.URL))
+		}
+		b.WriteString("</url>\n")
+	}
 	for _, u := range urls {
-		fmt.Fprintf(&b, "<url><loc>%s</loc></url>\n", xmlText(u))
+		entry(u.Loc, u)
+		for _, x := range u.Alts {
+			if x.URL != u.Loc {
+				entry(x.URL, u)
+			}
+		}
 	}
 	b.WriteString("</urlset>\n")
 	return b.String()

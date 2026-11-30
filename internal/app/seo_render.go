@@ -43,14 +43,14 @@ type fsStore struct {
 }
 
 type fsCity struct {
-	Name   string
-	Stores []fsLink
+	Name, Href string
+	Stores     []fsLink
 }
 
 type fsCountry struct {
-	code   string
-	Name   string
-	Cities []fsCity
+	code       string
+	Name, Href string
+	Cities     []fsCity
 }
 
 type fsMall struct {
@@ -62,9 +62,11 @@ type fsMall struct {
 type fsJob struct{ Title, Href, Store, Kind, Pay, Place string }
 
 type fsJobs struct {
-	Crumbs    []fsLink
-	H1, Intro string
-	Jobs      []fsJob
+	Crumbs      []fsLink
+	H1, Intro   string
+	CitiesLabel string
+	Cities      []fsLink
+	Jobs        []fsJob
 }
 
 type fsJobPage struct {
@@ -78,6 +80,21 @@ type fsJobPage struct {
 	MoreLabel     string
 	More          []fsLink
 }
+
+// fsPlace is a city page: a country's cities, a city's stores or jobs.
+type fsPlace struct {
+	Crumbs      []fsLink
+	H1, Intro   string
+	Note        string
+	Cats        []fsLink
+	Items       []fsPlaceItem
+	None        string
+	Prev, Next  *fsLink
+	CitiesLabel string
+	Cities      []fsLink
+}
+
+type fsPlaceItem struct{ Name, Href, Img, Line, Price string }
 
 type fsPost struct {
 	Author          fsLink
@@ -143,9 +160,23 @@ var fsMallTpl = fsTemplate("mall", `
 <h1>{{.H1}}</h1>
 <p class="fs-text">{{.Intro}}</p>
 <ul class="fs-chips">{{range .Channels}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>
-{{range .Countries}}<section><h2>{{.Name}}</h2>
-{{range .Cities}}<h3>{{.Name}}</h3><ul class="fs-links">{{range .Stores}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+{{range .Countries}}<section><h2>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2>
+{{range .Cities}}<h3>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h3><ul class="fs-links">{{range .Stores}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
 </section>{{end}}
+</main>`)
+
+var fsPlaceTpl = fsTemplate("place", fsCrumbs+`
+<main class="fs">
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="fs-text">{{.Intro}}</p>
+{{if .Note}}<p class="fs-notice">{{.Note}}</p>{{end}}
+{{if .Cats}}<ul class="fs-chips">{{range .Cats}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
+{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
+<a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul>{{end}}
+{{if .None}}<p class="fs-text">{{.None}}</p>{{end}}
+{{if or .Prev .Next}}<nav class="fs-pager">{{with .Prev}}<a href="{{.Href}}" rel="prev">{{.Text}}</a>{{end}}{{with .Next}}<a href="{{.Href}}" rel="next">{{.Text}}</a>{{end}}</nav>{{end}}
+{{if .Cities}}<section><h2>{{.CitiesLabel}}</h2><ul class="fs-chips">{{range .Cities}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 </main>`)
 
 var fsJobsTpl = fsTemplate("jobs", fsCrumbs+`
@@ -153,6 +184,7 @@ var fsJobsTpl = fsTemplate("jobs", fsCrumbs+`
 {{template "crumbs" .Crumbs}}
 <h1>{{.H1}}</h1>
 <p class="fs-text">{{.Intro}}</p>
+{{if .Cities}}<section><h2>{{.CitiesLabel}}</h2><ul class="fs-chips">{{range .Cities}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 <ul class="fs-cards">{{range .Jobs}}<li><a href="{{.Href}}"><h2>{{.Title}}</h2></a>
 <p>{{.Store}} · {{.Kind}}{{if .Place}} · {{.Place}}{{end}}</p><p class="fs-price">{{.Pay}}</p></li>{{end}}</ul>
 </main>`)
@@ -194,5 +226,7 @@ const fsStyle = `<style data-p>
 .fs-links li,.fs-cards li{padding:6px 0;border-bottom:1px solid #efe5d3}.fs-cards p{margin:2px 0}
 .fs-chips{display:flex;flex-wrap:wrap;gap:8px}.fs-chips a{display:inline-block;padding:4px 12px;border:1px solid #8b2323;border-radius:16px;text-decoration:none}
 .fs-pic{display:block;max-width:100%;height:auto;border-radius:8px;margin:8px 0}
+.fs-cards li:has(img){display:grid;grid-template-columns:56px 1fr;column-gap:10px}.fs-cards li img{grid-row:span 3;border-radius:8px;object-fit:cover}
+.fs-cards h2{border:0;margin:0;padding:0;font-size:15px}.fs-pager{display:flex;gap:16px;margin:12px 0}
 </style>
 `

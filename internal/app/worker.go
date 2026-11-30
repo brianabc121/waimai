@@ -45,6 +45,7 @@ var workerTasks = []struct {
 	{"market_sweep", cleanupInterval},
 	{"group_clock", workerTick},
 	{"group_brake", cleanupInterval},
+	{"seo_notify", seoNotifyInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -65,6 +66,7 @@ type Worker struct {
 	lastDomains     time.Time
 	lastBatches     time.Time
 	lastRelays      time.Time
+	lastSEO         time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -195,6 +197,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastRelays) > relayCheckInterval {
 		w.runTask(ctx, "ai_relay_check", a.RelayCheck)
 		w.lastRelays = time.Now()
+	}
+	if time.Since(w.lastSEO) > seoNotifyInterval {
+		w.runTask(ctx, "seo_notify", a.SEONotify)
+		w.lastSEO = time.Now()
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })

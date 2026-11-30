@@ -51,6 +51,9 @@ type PageHead struct {
 	JSONLD  any
 	Body    string
 	Preload string
+	// Verify are the codes Google and Bing check the site by (on the
+	// mall's home only, §9.3): meta name → code.
+	Verify map[string]string
 }
 
 const (
@@ -63,7 +66,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?/?)?$`)
 )
 
 // IsPublicPage says whether the server answers the page at path with its
@@ -100,7 +103,9 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	jm := jobPath.FindStringSubmatch(rest)
 	pm := postPath.FindStringSubmatch(rest)
 	jobs := strings.TrimSuffix(rest, "/") == "/jobs"
-	if m == nil && jm == nil && pm == nil && !jobs {
+	mp := mallPlacePath.FindStringSubmatch(rest)
+	jp := jobsPlacePath.FindStringSubmatch(rest)
+	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -124,6 +129,10 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	case jm != nil:
 		id, _ := strconv.ParseInt(jm[1], 10, 64)
 		h, err = p.job(id)
+	case mp != nil:
+		h, err = p.placePage("mall", mp)
+	case jp != nil:
+		h, err = p.placePage("jobs", jp)
 	default:
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
@@ -351,8 +360,21 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	// the page itself
 	v := fsStore{Name: name, Place: strings.Join(nonEmpty(br.District, br.City), " · "), Kinds: strings.Join(kinds, " · "),
 		Hero: hero, Logo: logo, Notice: firstOf(br.NoticeTr, br.Notice), Intro: firstOf(br.IntroTr, br.Intro), SoldOut: p.t("sys.seo.mx.sold_out")}
+	var crumbs []fsLink // in the mall: 商城 › 马卡蒂 › the store
 	if !p.site.OwnSite() {
-		v.Crumbs = []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}
+		crumbs = []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}
+		city, err := a.branchCity(ctx, br.ID)
+		if err != nil {
+			return nil, err
+		}
+		rules, err := a.seoRules(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if city != nil && city.listed(rules) {
+			crumbs = append(crumbs, fsLink{Text: city.nameIn(p.lang), Href: p.local(cityPath("mall", city.Country, city.Slug, ""))})
+		}
+		v.Crumbs = crumbs
 	}
 	if sf.Rating.Count >= 5 {
 		v.Rating = fmt.Sprintf("★%.1f (%d)", sf.Rating.Average, sf.Rating.Count)
@@ -409,7 +431,11 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	case here:
 		h.JSONLD = p.storeLD(h, b, sf, items, cuisine, logo, cover)
 	case !p.site.OwnSite():
-		h.JSONLD = breadcrumbs([]fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: a.mallOrigin(p.reqOrigin) + p.local("/")}, {Text: name, Href: p.self()}})
+		var ld []fsLink
+		for _, c := range crumbs {
+			ld = append(ld, fsLink{Text: c.Text, Href: a.mallOrigin(p.reqOrigin) + c.Href})
+		}
+		h.JSONLD = breadcrumbs(append(ld, fsLink{Text: name, Href: p.self()}))
 	}
 	return h, nil
 }
@@ -547,50 +573,53 @@ func (p *page) mallHome() (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang}
-	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandSel+`, coalesce(b.country_code, ''), coalesce(b.country, ''), coalesce(b.city, ''), br.name, br.name_en
-		`+pageBrandFrom+` ORDER BY coalesce(b.country_code, ''), coalesce(b.city, ''), br.id LIMIT 5000`)
+	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
 	}
-	type store struct {
-		country, countryName, city, name string
-		home                             string
+	cities, err := a.seoCities(ctx, "")
+	if err != nil {
+		return nil, err
 	}
-	var stores []store
-	countries := map[string]bool{}
+	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandSel+`, coalesce(pc.plaza_id, 0), br.name, br.name_en
+		`+pageBrandFrom+` LEFT JOIN `+plazaCityOf+` ORDER BY br.id LIMIT 5000`)
+	if err != nil {
+		return nil, err
+	}
+	type store struct{ name, home string }
+	byCity := map[int64][]store{}
 	for rows.Next() {
 		var b pageBrand
 		var s store
+		var plaza int64
 		var nameEn string
 		if err := rows.Scan(&b.ID, &b.Slug, &b.StoreNo, &b.Main, &b.Active, &b.Preparing, &b.Suspended, &b.Domain,
-			&s.country, &s.countryName, &s.city, &s.name, &nameEn); err != nil {
+			&plaza, &s.name, &nameEn); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if !b.Main {
 			b.Domain = ""
 		}
-		if !b.indexable() {
+		if !b.indexable() || plaza == 0 {
 			continue
 		}
 		if p.lang != "zh" && p.lang != "zh-Hant" && nameEn != "" {
 			s.name = nameEn
 		}
 		s.home = langURL(a.home(&b, p.reqOrigin), p.urlLang)
-		stores = append(stores, s)
-		if s.country != "" {
-			countries[s.country] = true
-		}
+		byCity[plaza] = append(byCity[plaza], s)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	var cs []string
-	for c := range countries {
-		cs = append(cs, c)
+	for _, c := range cities {
+		if len(byCity[c.ID]) > 0 && (len(cs) == 0 || cs[len(cs)-1] != c.Country) {
+			cs = append(cs, c.Country)
+		}
 	}
-	sort.Strings(cs)
 	langs := indexLangs(cs, nil)
 	if p.urlLang != "" && !hasLang(langs, p.urlLang) {
 		h.Robots = robotsNoIndex
@@ -602,27 +631,39 @@ func (p *page) mallHome() (*PageHead, error) {
 	h1 := p.t("sys.seo.mall_h1")
 	h.Title, h.Description = brand+" - "+h1, seoClip(p.t("sys.seo.mall_desc"), p.lang)
 	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
+	if rules.GoogleVerify != "" || rules.BingVerify != "" {
+		h.Verify = map[string]string{"google-site-verification": rules.GoogleVerify, "msvalidate.01": rules.BingVerify}
+	}
 
 	v := fsMall{H1: h1, Intro: h.Description, Channels: []fsLink{
 		{Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")},
 		{Text: p.t("sys.seo.xz.title"), Href: p.local("/market")},
 		{Text: p.t("sys.seo.pz.title"), Href: p.local("/plaza")},
 	}}
-	for _, s := range stores {
+	// the cities with the most stores first, each with six of its stores
+	// and, when it has its page, a link to it (§8.4)
+	for _, c := range cities {
+		list := byCity[c.ID]
+		if len(list) == 0 {
+			continue
+		}
 		n := len(v.Countries)
-		if n == 0 || v.Countries[n-1].code != s.country {
-			v.Countries = append(v.Countries, fsCountry{code: s.country, Name: firstOf(s.countryName, s.country)})
+		if n == 0 || v.Countries[n-1].code != c.Country {
+			v.Countries = append(v.Countries, fsCountry{code: c.Country, Name: countryName(c.Country, p.lang)})
 			n++
 		}
-		c := &v.Countries[n-1]
-		k := len(c.Cities)
-		if k == 0 || c.Cities[k-1].Name != s.city {
-			c.Cities = append(c.Cities, fsCity{Name: s.city})
-			k++
+		country := &v.Countries[n-1]
+		city := fsCity{Name: c.nameIn(p.lang)}
+		if c.listed(rules) {
+			city.Href = p.local(cityPath("mall", c.Country, c.Slug, ""))
+			country.Href = p.local(cityPath("mall", c.Country, "", ""))
 		}
-		if city := &c.Cities[k-1]; len(city.Stores) < 6 {
-			city.Stores = append(city.Stores, fsLink{Text: s.name, Href: s.home})
+		for i, s := range list {
+			if i < 6 {
+				city.Stores = append(city.Stores, fsLink{Text: s.name, Href: s.home})
+			}
 		}
+		country.Cities = append(country.Cities, city)
 	}
 	h.Body = render(fsMallTpl, v)
 	h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{
@@ -674,7 +715,21 @@ func (p *page) jobs() (*PageHead, error) {
 	h1 := p.t("sys.seo.jobs_h1")
 	h.Title, h.Description = h1+" - "+brand, seoClip(p.t("sys.seo.jobs_desc"), p.lang)
 	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = brand, h.Title, h.Description, h.Canonical
-	v := fsJobs{H1: h1, Intro: h.Description, Crumbs: []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}}}
+	v := fsJobs{H1: h1, Intro: h.Description, Crumbs: []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}},
+		CitiesLabel: p.t("sys.seo.by_city")}
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cities, err := a.seoCities(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cities {
+		if c.jobsListed(rules) {
+			v.Cities = append(v.Cities, fsLink{Text: c.nameIn(p.lang) + " " + strconv.Itoa(c.Jobs), Href: p.local(cityPath("jobs", c.Country, c.Slug, ""))})
+		}
+	}
 	for _, j := range list {
 		v.Jobs = append(v.Jobs, fsJob{Title: j.Title, Href: p.local(fmt.Sprintf("/jobs/%d", j.ID)), Store: j.Store.Name,
 			Kind: p.t("sys.seo.jb.kind." + j.Kind), Pay: p.pay(j.PayMin, j.PayMax, j.PayUnit, j.Currency),
@@ -764,11 +819,18 @@ func (p *page) job(id int64) (*PageHead, error) {
 	} else if err != ErrNotFound {
 		return nil, err
 	}
+	crumbs, more, err := p.jobPlace(d, br)
+	if err != nil {
+		return nil, err
+	}
 	v := fsJobPage{Title: d.Title, Store: fsLink{Text: store, Href: storeHref},
 		Line:    strings.Join(nonEmpty(kind, p.t("sys.seo.jb.headcount", "n", strconv.Itoa(d.Headcount))), " · "),
 		Pay:     pay + suffix(" · ", d.PayNote),
-		Crumbs:  []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}, {Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")}},
+		Crumbs:  crumbs,
 		BodyTag: p.t("sys.seo.jb.body"), Body: d.Body}
+	if len(more) > 0 {
+		v.MoreLabel, v.More = more[0].Text, more[1:]
+	}
 	add := func(label, text string) {
 		if text != "" {
 			v.Facts = append(v.Facts, fsFact{Label: label, Text: text})
@@ -1082,6 +1144,9 @@ func (h *PageHead) Tags() string {
 		fmt.Fprintf(&b, "<link rel=\"canonical\" href=\"%s\" data-p />\n", e(h.Canonical))
 	}
 	meta("name", "robots", h.Robots)
+	for _, k := range []string{"google-site-verification", "msvalidate.01"} {
+		meta("name", k, h.Verify[k])
+	}
 	for _, x := range h.Alternates {
 		fmt.Fprintf(&b, "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" data-p />\n", e(x.Lang), e(x.URL))
 	}

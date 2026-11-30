@@ -13,7 +13,7 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; rider_calls?: boolean
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; rider_calls?: boolean; indexing?: boolean
     ai?: { source: '' | 'pool' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean; relays: number; lines: number } }
   otp_sent_today?: number
   weak_secret: boolean
@@ -26,7 +26,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call', 'turnstile'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -105,6 +105,7 @@ function state(g: Group): { on: boolean; text: string } {
   if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
   if (g === 'rider_call') return { on: !!a.rider_calls, text: t(a.rider_calls ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'rider_chat') return { on: true, text: t('ad.set.rc_on', { h: a.rider_chat_hours ?? 3 }) }
+  if (g === 'seo') return { on: !!a.indexing, text: t(a.indexing ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'site') return { on: !!a.site, text: a.site ? t('ad.set.site_on', { d: a.site }) : t('ad.set.off') }
   return { on: a.sms !== 'log', text: t('ad.set.sms_' + a.sms) }
 }
@@ -210,7 +211,7 @@ function useModel(m: string) {
               </select>
               <input v-if="typed(s.key)" v-model="draft[s.key]" spellcheck="false" :placeholder="t('ad.set.model_ph')" :data-testid="'custom-' + s.key" />
             </div>
-            <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t('ad.set.fcm_ph')"></textarea>
+            <textarea v-else-if="s.key === 'FCM_SERVICE_ACCOUNT' || s.key === 'GOOGLE_INDEXING_ACCOUNT'" v-model="draft[s.key]" rows="3" spellcheck="false" :placeholder="t(s.key === 'FCM_SERVICE_ACCOUNT' ? 'ad.set.fcm_ph' : 'ad.set.indexing_ph')"></textarea>
             <input v-else v-model="draft[s.key]" :type="s.secret ? 'password' : 'text'" autocomplete="new-password" spellcheck="false"
               :placeholder="s.secret ? t(s.source === 'none' ? 'ad.set.enter' : 'ad.set.replace') : s.key === 'STORE_SITE_DOMAIN' ? 'abcfood.com' : s.key === 'RIDER_CHAT_HOURS' ? '3' : s.key === 'LIVEKIT_URL' ? 'wss://call.example.com' : ''" />
             <button v-if="s.source === 'admin' || s.unreadable" class="btn small danger" :disabled="busy" data-testid="clear" @click="clear(s)">{{ t('ad.set.clear') }}</button>

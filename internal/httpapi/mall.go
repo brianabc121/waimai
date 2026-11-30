@@ -17,6 +17,7 @@ func (s *Server) mallRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/stores", s.limit(s.mallLimit), s.cdnImages, s.mallStores)
 	api.GET("/mall/regions", s.mallRegions)
 	api.GET("/mall/banners/:token", s.mallBannerImage)
+	s.cityRoutes(api)
 }
 
 func (s *Server) mallHome(c *gin.Context) {

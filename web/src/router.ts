@@ -16,6 +16,7 @@ export const router = createRouter({
     { path: '/checkout', component: () => import('./views/CheckoutView.vue'), props: () => ({ slug: ownSlug() }),
       beforeEnter: () => ownSite() || '/' },
     { path: '/mall/s/:slug', component: () => import('./views/StoreView.vue'), props: true },
+    { path: '/mall/:cc([a-z]{2})/:city?/:cat?', component: () => import('./views/mall/MallCity.vue'), props: true },
     { path: '/mall/s/:slug/checkout', component: () => import('./views/CheckoutView.vue'), props: true },
     // the store's offers: top-ups, coupons, order offers (docs/STORED_VALUE_DESIGN.md §5)
     { path: '/mall/s/:slug/offers', component: () => import('./views/StoreOffers.vue'), props: true },
@@ -62,6 +63,8 @@ export const router = createRouter({
     // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
     { path: '/jobs', component: () => import('./views/jobs/JobsHome.vue') },
     { path: '/jobs/:id(\\d+)', component: () => import('./views/jobs/JobView.vue'), props: true },
+    // the cities' pages (docs/SEO_DESIGN.md §8)
+    { path: '/jobs/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/jobs/JobsCity.vue'), props: true },
     { path: '/me/jobs', component: () => import('./views/jobs/MyJobs.vue') },
     { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
     { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
@@ -195,6 +198,7 @@ export const router = createRouter({
         { path: 'ai-usage', component: () => import('./views/admin/AdminAIUsage.vue'), meta: { title: 'ad.ai_usage' } },
         { path: 'assistant', component: () => import('./views/admin/AdminAssistant.vue'), meta: { title: 'ad.assistant' } },
         { path: 'storage', component: () => import('./views/admin/AdminStorage.vue'), meta: { title: 'ad.storage' } },
+        { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },
         { path: 'i18n', component: () => import('./views/admin/AdminI18n.vue'), meta: { title: 'ad.i18n.nav' } },
         { path: 'audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'ad.audit' } },
       ],

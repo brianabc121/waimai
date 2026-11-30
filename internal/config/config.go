@@ -124,6 +124,10 @@ type Config struct {
 	// FCMServiceAccount is the Firebase service account for push to the
 	// Android and iPhone apps: the JSON itself or the path of its file.
 	FCMServiceAccount string
+	// GoogleIndexingAccount is the Google service account that tells
+	// Google's Indexing API about jobs (docs/SEO_DESIGN.md §9.4): the JSON
+	// itself or the path of its file. Search Console names it an owner.
+	GoogleIndexingAccount string
 
 	SMSProvider        string // log (default), webhook, twilio
 	SMSWebhookURL      string
@@ -214,10 +218,11 @@ func Load() Config {
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
 
-		VAPIDPublicKey:    env("VAPID_PUBLIC_KEY", ""),
-		VAPIDPrivateKey:   env("VAPID_PRIVATE_KEY", ""),
-		VAPIDSubject:      env("VAPID_SUBJECT", ""),
-		FCMServiceAccount: env("FCM_SERVICE_ACCOUNT", ""),
+		VAPIDPublicKey:        env("VAPID_PUBLIC_KEY", ""),
+		VAPIDPrivateKey:       env("VAPID_PRIVATE_KEY", ""),
+		VAPIDSubject:          env("VAPID_SUBJECT", ""),
+		FCMServiceAccount:     env("FCM_SERVICE_ACCOUNT", ""),
+		GoogleIndexingAccount: env("GOOGLE_INDEXING_ACCOUNT", ""),
 
 		AssistantOn:             env("ASSISTANT_ON", ""),
 		TurnstileSiteKey:        env("TURNSTILE_SITE_KEY", ""),

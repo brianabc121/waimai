@@ -142,9 +142,15 @@ type MallQuery struct {
 	At *LatLng
 	// Listing by city instead of around a point.
 	CountryCode, City, District string
-	Category                    string
-	Q                           string
-	Sort                        string // "", distance, rating, fee
+	// PlazaID lists a city of the plaza: the stores of every city of the
+	// addresses merged into it (the city pages, docs/SEO_DESIGN.md §8).
+	PlazaID int64
+	// All lists every store found, not the first mallMaxStores (a city
+	// page pages them itself).
+	All      bool
+	Category string
+	Q        string
+	Sort     string // "", distance, rating, fee
 	// Filters: open, promo, schedule, pickup.
 	Filters []string
 	// CustomerID, when someone is logged in, marks the stores they use.
@@ -175,9 +181,12 @@ const mallStoreSQL = `SELECT b.id,
 	FROM branches b
 	JOIN merchants m ON m.id = b.merchant_id
 	LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
-	WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+	WHERE ` + mallListedSQL + ` AND `
+
+// mallListedSQL is a store (b, of the merchant m) the mall lists.
+const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
-		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND `
+		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `)`
 
 // mallCandidateCap is how many stores one listing looks at.
 var mallCandidateCap = 1000
@@ -400,11 +409,12 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 			out.Region = &MallRegionRef{CountryCode: b.CountryCode, Country: b.Country, Province: b.Province, City: b.City, District: b.District}
 		}
 	} else {
-		if q.CountryCode == "" && q.City == "" {
+		if q.CountryCode == "" && q.City == "" && q.PlazaID == 0 {
 			return nil, ErrValidation("a position or a city is required")
 		}
-		cands, err := a.mallCandidates(ctx, `b.lat IS NOT NULL AND ($1 = '' OR b.country_code = $1) AND ($2 = '' OR b.city = $2) AND ($3 = '' OR b.district = $3)`,
-			``, strings.ToUpper(q.CountryCode), q.City, q.District)
+		cands, err := a.mallCandidates(ctx, `b.lat IS NOT NULL AND ($1 = '' OR b.country_code = $1) AND ($2 = '' OR b.city = $2) AND ($3 = '' OR b.district = $3)
+			AND ($4 = 0 OR EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+` AND pc.plaza_id = $4))`,
+			``, strings.ToUpper(q.CountryCode), q.City, q.District, q.PlazaID)
 		if err != nil {
 			return nil, err
 		}
@@ -487,7 +497,7 @@ func (a *App) MallStores(ctx context.Context, q MallQuery) (*MallList, error) {
 		}
 	}
 	for _, s := range mallSorted(listed, q.Sort) {
-		if keep(s) && len(out.Stores) < mallMaxStores {
+		if keep(s) && (q.All || len(out.Stores) < mallMaxStores) {
 			out.Stores = append(out.Stores, *s)
 		}
 	}

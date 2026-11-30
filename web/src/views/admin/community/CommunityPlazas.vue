@@ -6,6 +6,7 @@
 // stores kept out of the plaza for now.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { LANGS } from '../../../langs'
+import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
@@ -22,9 +23,15 @@ async function load() {
   } catch (e) { error.value = communityError(e) }
 }
 onMounted(load)
+// the city's address taken, or written wrong
+function plazaError(e: unknown): string {
+  if (e instanceof ApiError && e.code === 'PLAZA_SLUG_TAKEN') return t('cy.pz.slug_taken')
+  if (e instanceof ApiError && e.code === 'VALIDATION' && /address/.test(e.message)) return t('cy.pz.slug_bad')
+  return communityError(e)
+}
 async function run(fn: () => Promise<unknown>, done = t('cy.pz.saved')) {
   busy.value = true; error.value = ''; note.value = ''
-  try { await fn(); note.value = done; await load() } catch (e) { error.value = communityError(e) } finally { busy.value = false }
+  try { await fn(); note.value = done; await load() } catch (e) { error.value = plazaError(e) } finally { busy.value = false }
 }
 
 // ---- the switch ----
@@ -64,8 +71,8 @@ const setOpen = (p: AdminPlaza, open: string) => run(() => savePlaza(p.id, { nam
 
 // ---- names ----
 const others = LANGS.map(l => l.code).filter(c => c !== 'zh')
-const naming = ref<{ p: AdminPlaza; name: string; names: Record<string, string> } | null>(null)
-const openNames = (p: AdminPlaza) => { naming.value = { p, name: p.name, names: { ...p.names } } }
+const naming = ref<{ p: AdminPlaza; name: string; names: Record<string, string>; slug: string } | null>(null)
+const openNames = (p: AdminPlaza) => { naming.value = { p, name: p.name, names: { ...p.names }, slug: p.slug } }
 async function autoTr() {
   const n = naming.value
   if (!n || !n.name.trim()) return
@@ -75,7 +82,7 @@ async function autoTr() {
 function saveNames() {
   const n = naming.value
   if (!n) return
-  void run(async () => { await savePlaza(n.p.id, { name: n.name.trim(), names: n.names, open: n.p.open }); naming.value = null })
+  void run(async () => { await savePlaza(n.p.id, { name: n.name.trim(), names: n.names, open: n.p.open, slug: n.slug.trim().toLowerCase() }); naming.value = null })
 }
 
 const lift = (id: number) => run(() => liftPlazaPause(id))
@@ -120,7 +127,7 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
           <div v-for="p in g.plazas" :key="p.id" class="city" :class="{ off: !p.shown }" data-testid="cyp-city" :data-id="p.id">
             <label class="tk"><input type="checkbox" :checked="ticked.has(p.id)" @change="tick(p)" /></label>
             <div class="info">
-              <div class="row1"><b>{{ p.name }}</b>
+              <div class="row1"><b>{{ p.name }}</b><small class="muted mono" data-testid="cyp-slug-text">/{{ p.slug }}</small>
                 <span class="tag" :class="p.shown ? 'ok' : ''">{{ p.shown ? t('cy.pz.shown') : t('cy.pz.hidden') }}</span>
                 <span v-if="p.state !== 'normal'" class="tag warn">{{ t('cy.pz.st.' + p.state) }}<template v-if="p.state_until"> · {{ t('cy.pz.until', { at: fmtDateTime(p.state_until) }) }}</template></span>
                 <small class="muted">{{ t('cy.pz.stores') }} {{ p.stores }}</small></div>
@@ -160,6 +167,8 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
           <label><span>{{ t('cy.pz.zh') }}</span><input v-model="naming.name" maxlength="60" required data-testid="cyp-name-zh" /></label>
           <button type="button" class="btn small" :disabled="busy || !naming.name.trim()" data-testid="cyp-auto-tr" @click="autoTr">{{ t('cy.pz.auto_tr') }}</button>
           <label v-for="l in others" :key="l"><span>{{ LANGS.find(x => x.code === l)?.name ?? l }}</span><input v-model="naming.names[l]" maxlength="60" :data-lang="l" /></label>
+          <label class="slug"><span>{{ t('cy.pz.slug') }}</span><span class="pre mono">/mall/{{ naming.p.country.toLowerCase() }}/</span><input v-model="naming.slug" maxlength="50" pattern="[a-z0-9]+(-[a-z0-9]+)*" spellcheck="false" data-testid="cyp-slug" /></label>
+          <small class="muted">{{ t('cy.pz.slug_hint') }}</small>
         </div>
         <div class="sheet-foot row between"><button type="button" class="btn" @click="naming = null">{{ t('cancel') }}</button>
           <button class="btn primary" :disabled="busy" data-testid="cyp-names-save">{{ t('cy.s.save') }}</button></div>
@@ -195,5 +204,9 @@ select { width: auto; font: inherit; padding: 4px 6px; }
 .names { display: grid; gap: 8px; }
 .names label { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; align-items: center; }
 .names input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.names label.slug { grid-template-columns: 120px auto minmax(0, 1fr); gap: 4px; }
+.names .pre { color: var(--muted); font-size: 13px; }
+.names > small { margin-inline-start: 128px; }
+.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .names > .btn { justify-self: start; }
 </style>
