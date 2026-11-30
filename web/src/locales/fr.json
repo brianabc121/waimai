@@ -7707,5 +7707,7 @@
  "ix.reedit": "Modifier à nouveau",
  "ix.a_save": "Enregistrer l'image",
  "ix.them": "Interlocuteur",
- "grp.recalled_by": "{name} a retiré un message"
+ "grp.recalled_by": "{name} a retiré un message",
+ "ix.merchant": "Commerçant",
+ "ix.merchant_hint": "Le compte d'un commerce ouvert sur Hippo Order. Aucun client ne peut avoir ce badge, quel que soit son nom ou sa photo."
 }

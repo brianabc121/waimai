@@ -6,6 +6,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
+import MerchantBadge from '../im/MerchantBadge.vue'
 import { brandName, customerDeal, jobError, myApplication, payText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
 import MePage from '../me/MePage.vue'
 import DealChat from './DealChat.vue'
@@ -57,7 +58,7 @@ const answer = (reply: 'ok' | 'change', note: string) => act(() => replyIntervie
     <template v-else>
       <div class="card head" data-testid="my-application" :data-status="app.status">
         <div class="row between"><b class="ttl">{{ app.job.title }}</b><b class="pay">{{ payText(app.job) }}</b></div>
-        <div class="row between small"><span class="muted">{{ brandName(app.job.store.brand) }}</span>
+        <div class="row between small"><span class="muted">{{ brandName(app.job.store.brand) }} <MerchantBadge /></span>
           <router-link :to="`/jobs/${app.job.id}`" class="small">{{ t('jb.view_job') }} ›</router-link></div>
         <ol v-if="step >= 0" class="steps" data-testid="app-steps">
           <li v-for="(s, i) in STEPS" :key="s" :class="{ done: i <= step }">{{ statusName(s) }}</li>

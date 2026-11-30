@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §6.3, §8.1,
 // mockups 03 and 07), as a customer, the store's desk or the platform sees
-// it: the staff under the brand with a gold "店员" mark, customers by their
+// it: the staff under the brand with the "商家" badge and a gold "店员" mark, customers by their
 // community name; an answer quotes what it answers; cards are the same as in
 // the one-to-one chat.
 import { computed } from 'vue'
@@ -15,6 +15,7 @@ import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
 import MsgReacts from '../im/MsgReacts.vue'
+import MerchantBadge from '../im/MerchantBadge.vue'
 
 const props = defineProps<{
   m: GroupMsg
@@ -57,7 +58,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
     </button>
     <div class="gm-col">
       <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
-        <span>{{ name }}</span><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <span>{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>

@@ -48,6 +48,10 @@ export function inFilter(r: InboxRow, f: InboxFilter): boolean {
 
 // rowName is the name in bold: the store (its brand), the rider, the group,
 // the other side of a listing, the brand that is hiring.
+// merchantRow: the other side is a store's own account (its chat, a job it
+// offers), shown with the "商家" badge (views/im/MerchantBadge.vue)
+export const merchantRow = (r: InboxRow) => r.kind === 'store' || r.kind === 'job'
+
 export function rowName(r: InboxRow): string {
   switch (r.kind) {
     case 'store': return r.face ? pick(r.face.name, r.face.name_en ?? '') : r.store?.store_name ?? ''

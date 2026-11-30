@@ -7707,5 +7707,7 @@
  "ix.reedit": "تعديل وإعادة الإرسال",
  "ix.a_save": "حفظ الصورة",
  "ix.them": "الطرف الآخر",
- "grp.recalled_by": "سحب {name} رسالة"
+ "grp.recalled_by": "سحب {name} رسالة",
+ "ix.merchant": "تاجر",
+ "ix.merchant_hint": "حساب متجر مفتوح على Hippo Order. لا يمكن لأي عميل الحصول على هذه الشارة مهما كان اسمه أو صورته."
 }

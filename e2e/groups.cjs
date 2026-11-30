@@ -156,6 +156,9 @@ await shot(owner, 'grp-05-desk-answer')
 const back = cust.locator(`${tid('gm')}[data-staff=true]:has-text("${answer}")`)
 await back.waitFor({ timeout: 40000 })
 expect((await back.locator('.gm-at').innerText()).includes('群友小林'), 'the customer sees the @ of them')
+// the staff carry the "商家" badge, the customers never (docs/IM_UX_DESIGN.md §12.5)
+expect(await cust.locator(`${tid('gm')}[data-staff=true] ${tid('merchant-badge')}`).count() > 0, 'the staff speak with the merchant badge')
+expect(await cust.locator(`${tid('gm')}:not([data-staff=true]) ${tid('merchant-badge')}`).count() === 0, 'no customer has the merchant badge')
 step('the desk shows "@me", answers with a quote and an @; the customer sees it')
 
 // ---- a reaction, counted, and a recall (docs/IM_UX_DESIGN.md §6.8, §6.9) ----

@@ -8,6 +8,7 @@ import { pick, t } from '../../i18n'
 import { touched } from '../../im/local'
 import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { typingAt, typingOf, typingText } from '../../im/typing'
+import MerchantBadge from '../im/MerchantBadge.vue'
 import { useLive } from '../../live'
 import ConvFindBar from '../im/ConvFindBar.vue'
 import { customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
@@ -116,7 +117,7 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
         <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
       <a v-if="info" class="ch-who" :href="info.thread_id ? aboutPath('store', info.thread_id) : storePath(info.slug)" data-testid="chat-who" @click.prevent="whoClick">
         <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
-        <span class="ch-ttl"><b>{{ name }}</b>
+        <span class="ch-ttl"><span class="ch-name"><b>{{ name }}</b><MerchantBadge /></span>
           <small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small>
           <small v-else :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
       </a>

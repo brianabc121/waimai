@@ -7707,5 +7707,7 @@
  "ix.reedit": "Sửa lại",
  "ix.a_save": "Lưu ảnh",
  "ix.them": "Đối phương",
- "grp.recalled_by": "{name} đã thu hồi một tin nhắn"
+ "grp.recalled_by": "{name} đã thu hồi một tin nhắn",
+ "ix.merchant": "Cửa hàng",
+ "ix.merchant_hint": "Tài khoản của cửa hàng mở trên Hippo Order. Khách hàng dù đặt tên hay ảnh giống đến đâu cũng không có huy hiệu này."
 }

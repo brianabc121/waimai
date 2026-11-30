@@ -9,6 +9,7 @@ import { pick, t } from '../../i18n'
 import { coverOf } from '../../plaza'
 import { avatarOf, type FeedPost } from '../../posts'
 import { vPostSeen } from '../../postStats'
+import MerchantBadge from '../im/MerchantBadge.vue'
 
 // src: the plaza, or a person's page (§5.3)
 const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person' }>()
@@ -34,7 +35,7 @@ const initial = computed(() => [...name.value][0] ?? '')
       <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
       <span class="nm">{{ name }}</span>
-      <i v-if="p.author.kind === 'brand'" class="store">{{ t('pz.store_tag') }}</i>
+      <MerchantBadge v-if="p.author.kind === 'brand'" />
       <span class="grow"></span>
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>

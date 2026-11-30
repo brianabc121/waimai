@@ -7707,5 +7707,7 @@
  "ix.reedit": "Volver a editar",
  "ix.a_save": "Guardar imagen",
  "ix.them": "La otra parte",
- "grp.recalled_by": "{name} anuló el envío de un mensaje"
+ "grp.recalled_by": "{name} anuló el envío de un mensaje",
+ "ix.merchant": "Comercio",
+ "ix.merchant_hint": "La cuenta de un comercio abierto en Hippo Order. Ningún cliente puede tener esta insignia, por mucho que se parezcan su nombre o su foto."
 }

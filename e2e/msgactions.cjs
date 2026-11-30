@@ -50,6 +50,8 @@ await page.check(tid('login-agree'))
 await page.click(tid('login-send'))
 await page.waitForURL(u => u.pathname === '/chat/makati')
 await page.waitForSelector(tid('chat-pane') + '[data-state=on]')
+// a store's own account carries the "商家" badge, by the kind of conversation (§12.5)
+expect(await page.locator(`${tid('chat-who')} ${tid('merchant-badge')}`).count() === 1, 'the store chat names the store with the merchant badge')
 const first = '两碗牛肉面，一碗不要葱 ' + tail, oops = '地址写错了 ' + tail
 for (const text of [first, oops]) {
   await page.fill(tid('chat-input'), text)

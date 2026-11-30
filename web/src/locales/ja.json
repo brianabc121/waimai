@@ -7707,5 +7707,7 @@
  "ix.reedit": "再編集",
  "ix.a_save": "画像を保存",
  "ix.them": "相手",
- "grp.recalled_by": "{name} がメッセージの送信を取り消しました"
+ "grp.recalled_by": "{name} がメッセージの送信を取り消しました",
+ "ix.merchant": "店舗",
+ "ix.merchant_hint": "Hippo Order に出店している店舗のアカウントです。名前や写真をどれだけ似せても、お客様にはこのマークは付きません。"
 }

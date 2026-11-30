@@ -5,7 +5,7 @@
 .ch-bar > b { flex: 1; min-width: 0; font-size: 16px; }
 .ch-bar .right { flex: none; }
 .ch-ttl { display: grid; line-height: 1.2; } .ch-ttl a { color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ch-name { display: flex; align-items: center; gap: 6px; min-width: 0; } .ch-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-ttl small { font-size: 12px; font-weight: 400; color: var(--muted); } .ch-ttl small.on { color: var(--ok, #18794e); }
 .ch-call { color: var(--ink); display: grid; place-items: center; width: 40px; height: 40px; border: 0; background: none; cursor: pointer; padding: 0; }
 .ch-tip { align-self: center; background: #eceef1; color: #4b5563; font-size: 12px; border-radius: 10px; padding: 6px 12px; max-width: 92%; text-align: center; }
