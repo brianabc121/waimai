@@ -84,8 +84,9 @@ export interface RowTag { text: string; tone: '' | 'warn' | 'rider' | 'group' | 
 export function rowTag(r: InboxRow): RowTag | null {
   switch (r.kind) {
     case 'store':
-      if (r.store?.order) return { text: `#${r.store.order.public_no} ${t('s.' + r.store.order.status)}`, tone: 'warn' }
+      // the store's offer first: the customer should see an advert for what it is (CARD_MESSAGE_DESIGN §8.4)
       if (r.store?.promo) return { text: t('mst.promo_line'), tone: 'promo' }
+      if (r.store?.order) return { text: `#${r.store.order.public_no} ${t('s.' + r.store.order.status)}`, tone: 'warn' }
       return null
     case 'rider': {
       const c = r.rider

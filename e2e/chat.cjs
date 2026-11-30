@@ -1,10 +1,10 @@
-// Chat between a customer and a store in a real browser, against a real OpenIM
-// server: the customer writes from the store's chat page, the store's desk
-// sees it and answers, both sides see "read" and their unread numbers, and the
+// Chat between a customer and a store in a real browser, with the chat engine
+// the server has (OpenIM, or this system's own: CHAT_ENGINE=own): the customer
+// writes from the store's chat page, the store's desk sees it and answers, both sides see "read" and their unread numbers, and the
 // platform reads the conversation and stops the customer from writing.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chat.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL;
-// without chat set up the test says so and passes)
+// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL
+// or CHAT_ENGINE=own; without chat set up the test says so and passes)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -14,7 +14,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []
@@ -62,6 +62,8 @@ await desk.goto(BASE + '/merchant/messages')
 await desk.waitForSelector(tid('messages-page'))
 const row = desk.locator(tid('chat-row'), { hasText: hello })
 await row.waitFor()
+// the customer's row from here on: the last four digits can also be read across a time ("4125" + "19:26")
+const rowSel = `${tid('chat-row')}[data-customer="${await row.getAttribute('data-customer')}"]`
 expect(await row.locator(tid('chat-row-unread')).count() === 1, 'the new conversation should count as unread at the desk')
 expect(await desk.locator('.navnum').first().isVisible(), 'the navigation should show the unread number')
 await row.click()
@@ -101,7 +103,7 @@ const phone = await phoneCtx.newPage()
 watch(phone)
 await staffLogin(phone, 'cashier1')
 await phone.goto(BASE + '/merchant/messages')
-await phone.locator(tid('chat-row'), { hasText: local.slice(-4) }).click()
+await phone.click(rowSel)
 await phone.waitForSelector(`${tid('chat-msg')}:has-text("${hello}")`)
 const more = '大概多久能送到？'
 await page.fill(tid('chat-input'), more)
@@ -274,7 +276,7 @@ await page.click(tid('chat-send'))
 await desk.waitForSelector(tid('chat-toast'))
 await desk.click(`${tid('chat-toast')} a`)
 await desk.waitForURL(u => u.pathname === '/merchant/messages')
-await desk.locator(tid('chat-row'), { hasText: local.slice(-4) }).click()
+await desk.click(rowSel)
 await desk.waitForSelector(`${tid('chat-msg')}:has-text("我到店门口了")`)
 step('the order desk leads to the customer\'s chat, and is told when a customer writes')
 
@@ -354,7 +356,7 @@ watch(admin)
 await staffLogin(admin, 'admin')
 await admin.goto(BASE + '/admin/chats')
 await admin.waitForSelector(tid('admin-chats'))
-await admin.fill(tid('ax-search'), local.slice(-4))
+await admin.fill(tid('ax-search'), local) // the whole number: four digits can be in another's messages too
 await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('ax-row'))
 await admin.click(tid('ax-row'))
 await admin.waitForSelector(`${tid('ax-msg')}:has-text("${hello}")`)
@@ -424,7 +426,7 @@ step('the desk blocks the customer, who is then refused, reports them and lifts 
 
 await admin.goto(BASE + '/admin/chats')
 await admin.click(tid('ax-reported'))
-await admin.fill(tid('ax-search'), local.slice(-4))
+await admin.fill(tid('ax-search'), local) // the whole number: four digits can be in another's messages too
 await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('ax-row'))
 expect((await admin.locator(tid('ax-row-reports')).innerText()).includes('2'), 'the platform sees both reports on the conversation')
 await admin.click(tid('ax-row'))

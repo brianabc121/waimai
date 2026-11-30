@@ -307,9 +307,9 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		var msgID int64
 		err = tx.QueryRow(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
-			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act).Scan(&msgID)
+				client_msg_id, assist_act, ex)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
+			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -445,7 +445,7 @@ type SupportChat struct {
 // SupportOf opens a customer's (c_<id>) or a store's (b_<id>) conversation
 // with the platform. withTokens gives a customer the links to their orders.
 func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*SupportChat, error) {
-	out := &SupportChat{Enabled: a.IM != nil, Peer: platformIM, Orders: []ChatOrder{}}
+	out := &SupportChat{Enabled: a.im() != nil, Peer: platformIM, Orders: []ChatOrder{}}
 	kind, id, err := a.supportParty(ctx, party)
 	if err != nil {
 		return nil, err
@@ -466,7 +466,7 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 	if out.Assist, err = a.assistStateOf(ctx, "support", out.ThreadID, 0); err != nil {
 		return nil, err
 	}
-	if a.IM != nil {
+	if a.im() != nil {
 		// the platform's account must exist to be written to
 		if err := a.platformAccount(ctx); err != nil {
 			return nil, err
@@ -523,12 +523,12 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) er
 	if err != nil {
 		return err
 	}
-	if a.IM != nil {
+	if a.im() != nil {
 		me, peer := party, platformIM
 		if byPlatform {
 			me, peer = peer, me
 		}
-		if err := a.IM.MarkRead(ctx, me, peer); err != nil {
+		if err := a.im().MarkRead(ctx, me, peer); err != nil {
 			log.Printf("support: mark read %s: %v", me, err)
 		}
 	}
@@ -788,7 +788,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	if out.Cases, err = a.SupportCases(ctx, party); err != nil {
 		return nil, err
 	}
-	if a.IM != nil {
+	if a.im() != nil {
 		// the other side's account must exist to be written to
 		if kind == "customer" {
 			err = a.customerAccount(ctx, id)

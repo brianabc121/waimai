@@ -10,7 +10,7 @@
 //    its page of stickers lists the demo GIFs.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stickers.cjs
 // (needs seed data with ffmpeg, OTP_DEV_ECHO=true and the API started with
-// OPENIM_API_URL; without chat set up the test says so and passes)
+// OPENIM_API_URL or CHAT_ENGINE=own; without chat set up the test says so and passes)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -20,7 +20,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL): skipped'); return }
+if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

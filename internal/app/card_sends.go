@@ -583,7 +583,7 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 	if err := a.DB.QueryRow(ctx, `SELECT chat_enabled AND deleted_at IS NULL FROM branches WHERE id=$1`, branchID).Scan(&enabled); err != nil {
 		return nil, err
 	}
-	if !enabled || a.IM == nil {
+	if !enabled || a.im() == nil {
 		return nil, errChatClosed
 	}
 	set, err := readCardSendSettings(ctx, a.DB)
@@ -912,7 +912,7 @@ func (a *App) cardSendChunk(ctx context.Context, s *cardSend, set *CardSendSetti
 			}
 		}
 		data := string(jsonOf(map[string]any{"t": "cards", "c": s.Refs, "s": names}))
-		if a.IM != nil && enabled && cardOK {
+		if a.im() != nil && enabled && cardOK {
 			if err := a.storeAccount(ctx, s.BranchID); err != nil {
 				return chatDown(err)
 			}
@@ -922,7 +922,7 @@ func (a *App) cardSendChunk(ctx context.Context, s *cardSend, set *CardSendSetti
 				return err
 			}
 			switch {
-			case a.IM == nil || !enabled:
+			case a.im() == nil || !enabled:
 				err = a.markCardTarget(ctx, s.ID, id, "skipped", skipClosed)
 			case !cardOK:
 				err = a.markCardTarget(ctx, s.ID, id, "skipped", skipCard)
@@ -1003,7 +1003,7 @@ func (a *App) cardSendTo(ctx context.Context, s *cardSend, set *CardSendSettings
 	from, to := branchIM(s.BranchID), customerIM(customerID)
 	err = a.customerAccount(ctx, customerID)
 	if err == nil {
-		err = a.IM.SendCustom(ctx, from, to, data, a.signCardSend(s.ID, s.UserID, promo, from, to, "cards", cardsBody(s.Refs)))
+		err = a.im().SendCustom(ctx, from, to, data, a.signCardSend(s.ID, s.UserID, promo, from, to, "cards", cardsBody(s.Refs)))
 	}
 	if err != nil {
 		log.Printf("card send %d: customer %d: %v", s.ID, customerID, err)
@@ -1017,7 +1017,7 @@ func (a *App) cardSendTo(ctx context.Context, s *cardSend, set *CardSendSettings
 		})
 	}
 	if s.Note != "" {
-		if err := a.IM.SendText(ctx, from, to, s.Note, a.signCardSend(s.ID, s.UserID, promo, from, to, "text", s.Note)); err != nil {
+		if err := a.im().SendText(ctx, from, to, s.Note, a.signCardSend(s.ID, s.UserID, promo, from, to, "text", s.Note)); err != nil {
 			log.Printf("card send %d: customer %d: the sentence: %v", s.ID, customerID, err)
 		}
 	}

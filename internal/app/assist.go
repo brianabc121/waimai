@@ -582,7 +582,7 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		return g, err
 	}
 	cfg := a.assistCfg()
-	if !cfg.On || a.IM == nil {
+	if !cfg.On || a.im() == nil {
 		return g, nil
 	}
 	// "忘掉我的信息" is the code's to answer, whoever is talking (§6.2 of the second version)
@@ -828,7 +828,7 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		}
 	}
 	cfg := a.assistCfg()
-	if !cfg.SupportOn || a.IM == nil {
+	if !cfg.SupportOn || a.im() == nil {
 		return g, nil
 	}
 	var caseID int64
@@ -907,9 +907,9 @@ func (a *App) assistStateOf(ctx context.Context, kind string, threadID, branchID
 	cfg := a.assistCfg()
 	out := &AssistState{}
 	if kind == "support" {
-		out.On = cfg.SupportOn && a.IM != nil
+		out.On = cfg.SupportOn && a.im() != nil
 		out.Remember = out.On && a.memoryOn()
-	} else if cfg.On && a.IM != nil {
+	} else if cfg.On && a.im() != nil {
 		s, err := assistSettingsOf(ctx, a.DB, branchID)
 		if err != nil {
 			return nil, err

@@ -680,7 +680,7 @@ func (a *App) RemindMemberships(ctx context.Context) (int, error) {
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		if a.IM == nil {
+		if a.im() == nil {
 			continue
 		}
 		if err := a.sendPlatformNote(ctx, d.id, d.name, membershipReminderText(end, d.tz, days)); err != nil {

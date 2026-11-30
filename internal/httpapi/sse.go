@@ -18,11 +18,11 @@ import (
 // Exactly one of the fields after typ is set.
 type subscription struct {
 	ch chan struct{}
-	// typing: the connection also hears "正在输入…" (app.Typing), which
-	// only the sides of a conversation may hear, not a queue screen or a
-	// table's page
+	// typing: the connection also hears "正在输入…" (app.Typing) and that
+	// a conversation has new messages (app.ChatHint), which only the sides
+	// of a conversation may hear, not a queue screen or a table's page
 	typing bool
-	typ    chan []byte
+	typ    chan sseData
 	branch int64
 	order  int64
 	rider  int64
@@ -83,17 +83,30 @@ func (h *Hub) remove(s *subscription) {
 	h.mu.Unlock()
 }
 
+// sseData is an event that carries its data: "typing" or "chat".
+type sseData struct {
+	name string
+	data []byte
+}
+
 func (h *Hub) publish(ev app.Event, all bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if ev.Typing != nil {
-		// a hint with data, and nothing to fetch: a page that misses it
-		// misses a moment of "正在输入…"
-		data, _ := json.Marshal(ev.Typing)
+	if ev.Typing != nil || ev.Chat != nil {
+		// a hint with data: "正在输入…", which a page that misses it misses
+		// for a moment; or which conversation to fetch, which the page also
+		// fetches by itself now and then
+		d := sseData{name: "typing"}
+		if ev.Chat != nil {
+			d = sseData{name: "chat"}
+			d.data, _ = json.Marshal(ev.Chat)
+		} else {
+			d.data, _ = json.Marshal(ev.Typing)
+		}
 		for s := range h.subs {
 			if s.typ != nil && s.matches(ev) {
 				select {
-				case s.typ <- data:
+				case s.typ <- d:
 				default:
 				}
 			}
@@ -158,7 +171,7 @@ const (
 func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	sub.ch = make(chan struct{}, 1)
 	if sub.typing {
-		sub.typ = make(chan []byte, 4)
+		sub.typ = make(chan sseData, 16)
 	}
 	h.add(sub)
 	defer h.remove(sub)
@@ -183,8 +196,8 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 			return
 		case <-sub.ch:
 			_, _ = w.WriteString("event: refresh\ndata: {}\n\n")
-		case data := <-sub.typ:
-			_, _ = w.WriteString("event: typing\ndata: " + string(data) + "\n\n")
+		case d := <-sub.typ:
+			_, _ = w.WriteString("event: " + d.name + "\ndata: " + string(d.data) + "\n\n")
 		case <-beat.C:
 			_, _ = w.WriteString(": ping\n\n")
 		}

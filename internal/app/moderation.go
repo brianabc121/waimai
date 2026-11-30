@@ -1364,7 +1364,7 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 	} else if err != nil {
 		return err
 	}
-	if a.IM == nil {
+	if a.im() == nil {
 		return nil
 	}
 	return a.sendPlatformNote(ctx, j.BranchID, name, j.Text)

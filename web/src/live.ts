@@ -47,6 +47,10 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
     es.addEventListener('typing', e => {
       try { window.dispatchEvent(new CustomEvent('live-typing', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }
     })
+    // a conversation has new messages or was read, with this system as the chat engine (chat.ts)
+    es.addEventListener('chat', e => {
+      try { window.dispatchEvent(new CustomEvent('live-chat', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }
+    })
     es.onerror = () => {
       online.value = false
       schedule()

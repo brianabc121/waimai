@@ -44,6 +44,11 @@ type Server struct {
 	// Guests at the tables usually share the restaurant's one public address,
 	// so the dine-in limit is per address but much wider.
 	tableLimit *limiter
+	// A customer's messages and "正在输入…": one address can be a shop's
+	// Wi-Fi or a phone network full of people, and the app already counts
+	// each one's messages (chatRate) and typing (TypingGap), so this only
+	// stops floods, like tableLimit.
+	chatLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -62,6 +67,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		loginLimit:   newLimiter(10, 10),
 		approveLimit: newLimiter(30, 30),
 		tableLimit:   newLimiter(600, 200),
+		chatLimit:    newLimiter(600, 200),
 		template:     &pageTemplate{},
 		pages:        newPageCache(cfg.PageCacheSeconds),
 	}
@@ -643,6 +649,7 @@ func (s *Server) Router() *gin.Engine {
 	s.uiTextRoutes(api, admin)
 	s.chatAdminRoutes(auth, admin)
 	s.typingRoutes(api, auth, admin)
+	s.chatOwnRoutes(api, auth, admin)
 	s.cardAdminRoutes(auth, admin)
 	s.stickerRoutes(api, auth, admin)
 	s.postRoutes(api, auth, admin)
