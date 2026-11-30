@@ -48,6 +48,7 @@ export interface CommunityRules {
 export interface AdminPlazaPlace { province: string; city: string; stores: number }
 export interface AdminPlaza {
   id: number; country: string; name: string; names: Record<string, string>; open: 'auto' | 'on' | 'off'; shown: boolean
+  slug: string // the city's address: /mall/<country>/<slug> (docs/SEO_DESIGN.md §8.1)
   state: 'normal' | 'slow' | 'strict' | 'readonly'; state_until?: string; stores: number; places: AdminPlazaPlace[]
   posts_24h: number; store_posts_24h: number; open_cases: number; created_days: number
 }
@@ -86,7 +87,7 @@ export const decide = (id: number, d: { decision: string; rule: number; note: st
 export const cleanSame = (id: number, rule: number) => post<{ removed: number }>(`${A}/cases/${id}/clean-same`, { rule })
 // the plaza's cities, countries and the switch (§10.2, §12.4, §12.5, §13.3)
 export const adminPlazas = () => get<AdminPlazaList>(`${A}/plazas`)
-export const savePlaza = (id: number, p: { name: string; names: Record<string, string>; open: string }) => put(`${A}/plazas/${id}`, p)
+export const savePlaza = (id: number, p: { name: string; names: Record<string, string>; open: string; slug?: string }) => put(`${A}/plazas/${id}`, p)
 export const setPlazaState = (id: number, state: string, hours: number) => post(`${A}/plazas/${id}/state`, { state, hours })
 export const mergePlazas = (into: number, from: number[]) => post(`${A}/plazas/${into}/merge`, { from })
 export const splitPlaza = (id: number, place: { country: string; province: string; city: string }) => post<{ id: number }>(`${A}/plazas/${id}/split`, place)
@@ -296,6 +297,10 @@ extend({
   'cy.pz.hours': ['持续（小时，0 = 一直）', 'For (hours, 0 = until changed)'], 'cy.pz.until': ['到 {at}', 'until {at}'],
   'cy.pz.day': ['24 小时：顾客 {c} · 商家 {s} · 待审 {o}', '24h: customers {c} · stores {s} · open {o}'],
   'cy.pz.rename': ['起名', 'Names'], 'cy.pz.zh': ['中文名', 'Chinese name'], 'cy.pz.auto_tr': ['自动翻译', 'Translate'],
+  'cy.pz.slug': ['网址', 'Address'],
+  'cy.pz.slug_hint': ['城市页的网址，只能用小写英文字母、数字和 -，例如 makati、quezon-city。改了以后旧网址会自动跳到新网址，搜索引擎也会跟着换。', 'The address of the city pages: lowercase letters, digits and -, like makati or quezon-city. The old address moves to the new one, and search engines follow.'],
+  'cy.pz.slug_taken': ['这个国家已经有城市用过这个网址，换一个。', 'Another city of this country has or had this address; pick another.'],
+  'cy.pz.slug_bad': ['网址只能用小写英文字母、数字和 -（不能全是数字，最多 50 个字）。', 'Use lowercase letters, digits and - (not only digits, at most 50).'],
   'cy.pz.merge': ['合并', 'Merge'], 'cy.pz.merge_into': ['合并到“{name}”', 'Merge into "{name}"'],
   'cy.pz.merge_hint': ['勾选同一个国家的几个城市，再在要保留的那个上点“合并到这里”', 'Tick cities of one country, then press "Merge here" on the one to keep'],
   'cy.pz.merge_here': ['合并到这里', 'Merge here'], 'cy.pz.merge_confirm': ['把勾选的 {n} 个城市合并到“{name}”？它们的发言也一起搬过来。', 'Merge the {n} ticked cities into "{name}"? Their posts move too.'],

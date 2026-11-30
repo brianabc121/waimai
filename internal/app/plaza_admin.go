@@ -32,10 +32,12 @@ type AdminPlazaPlace struct {
 
 // AdminPlaza is a city of the plaza as the platform sees it.
 type AdminPlaza struct {
-	ID         int64             `json:"id"`
-	Country    string            `json:"country"`
-	Name       string            `json:"name"`
-	Names      map[string]string `json:"names"`
+	ID      int64             `json:"id"`
+	Country string            `json:"country"`
+	Name    string            `json:"name"`
+	Names   map[string]string `json:"names"`
+	// Slug is the city's address: /mall/ph/<slug> (docs/SEO_DESIGN.md §8.1).
+	Slug       string            `json:"slug"`
 	Open       string            `json:"open"`
 	Shown      bool              `json:"shown"`
 	State      string            `json:"state"`
@@ -93,7 +95,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 				AND x.plaza = 'in' AND x.created_at > now() - interval '1 day'),
 			(SELECT count(*) FROM moderation_cases m JOIN posts x ON m.target_kind = 'post' AND x.id = m.target_id
 				WHERE m.status = 'open' AND x.plaza_id = p.id),
-			extract(day FROM now() - p.created_at)::int`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
+			extract(day FROM now() - p.created_at)::int, p.slug`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +107,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		var names []byte
 		var x AdminPlaza
 		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores,
-			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays); err != nil {
+			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.Slug); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -178,7 +180,14 @@ type PlazaIn struct {
 	Name  string            `json:"name"`
 	Names map[string]string `json:"names"`
 	Open  string            `json:"open"`
+	// Slug changes the city's address; "" keeps it. The old one leads to
+	// the new (301).
+	Slug string `json:"slug"`
 }
+
+var plazaSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+var errPlazaSlugTaken = Err(http.StatusConflict, "PLAZA_SLUG_TAKEN", "another city of this country has or had this address")
 
 // SavePlaza names a city in each language and opens or closes it (§10.2).
 func (a *App) SavePlaza(ctx context.Context, actor AdminActor, id int64, in PlazaIn) error {
@@ -200,14 +209,33 @@ func (a *App) SavePlaza(ctx context.Context, actor AdminActor, id int64, in Plaz
 		}
 		names[k] = v
 	}
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	if in.Slug != "" && (!plazaSlugRe.MatchString(in.Slug) || len(in.Slug) > 50 || regexp.MustCompile(`^[0-9]+$`).MatchString(in.Slug)) {
+		return ErrValidation("a city's address is 1 to 50 lowercase letters, digits and -, not only digits")
+	}
 	nj, _ := json.Marshal(names)
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE plazas SET name=$2, names=$3, open=$4 WHERE id=$1`, id, in.Name, nj, in.Open)
-		if err != nil {
+		var country, slug string
+		if err := tx.QueryRow(ctx, `SELECT country_code, slug FROM plazas WHERE id=$1 FOR UPDATE`, id).Scan(&country, &slug); isNoRows(err) {
+			return errPlazaNotFound
+		} else if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errPlazaNotFound
+		if in.Slug == "" {
+			in.Slug = slug
+		}
+		if in.Slug != slug {
+			var taken bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM plazas WHERE country_code=$1 AND slug=$2 AND id<>$3)
+				OR EXISTS (SELECT 1 FROM plaza_slug_history WHERE country_code=$1 AND slug=$2 AND plaza_id<>$3)`, country, in.Slug, id).Scan(&taken); err != nil {
+				return err
+			}
+			if taken {
+				return errPlazaSlugTaken
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE plazas SET name=$2, names=$3, open=$4, slug=$5 WHERE id=$1`, id, in.Name, nj, in.Open, in.Slug); err != nil {
+			return err
 		}
 		return adminAudit(ctx, tx, actor, "plaza.save", "plaza", id, in)
 	})
@@ -285,6 +313,10 @@ func (a *App) MergePlazas(ctx context.Context, actor AdminActor, into int64, fro
 			return ErrValidation("cities of one country are merged")
 		}
 		for _, q := range []string{
+			// the merged cities' addresses lead to this one (301)
+			`INSERT INTO plaza_slug_history (country_code, slug, plaza_id) SELECT country_code, slug, $1 FROM plazas WHERE id = ANY($2)
+				ON CONFLICT (country_code, slug) DO UPDATE SET plaza_id = EXCLUDED.plaza_id, changed_at = now()`,
+			`UPDATE plaza_slug_history SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 			`UPDATE plaza_cities SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 			`UPDATE posts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 			`UPDATE community_profiles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,

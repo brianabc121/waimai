@@ -44,6 +44,7 @@ var settingDefs = []settingDef{
 	{"VAPID_PRIVATE_KEY", "web_push", true, func(c *config.Config) *string { return &c.VAPIDPrivateKey }},
 	{"VAPID_SUBJECT", "web_push", false, func(c *config.Config) *string { return &c.VAPIDSubject }},
 	{"FCM_SERVICE_ACCOUNT", "app_push", true, func(c *config.Config) *string { return &c.FCMServiceAccount }},
+	{"GOOGLE_INDEXING_ACCOUNT", "seo", true, func(c *config.Config) *string { return &c.GoogleIndexingAccount }},
 	{"SMS_PROVIDER", "sms", false, func(c *config.Config) *string { return &c.SMSProvider }},
 	{"SMS_WEBHOOK_URL", "sms", false, func(c *config.Config) *string { return &c.SMSWebhookURL }},
 	{"SMS_WEBHOOK_AUTH", "sms", true, func(c *config.Config) *string { return &c.SMSWebhookAuth }},
@@ -175,6 +176,7 @@ type integrations struct {
 	objects storage.Store
 	// objectsOn: new files go to the object store
 	objectsOn bool
+	indexing  *googleAccount
 }
 
 // buildIntegrations builds the services. pool holds the relays' lines; with
@@ -241,6 +243,13 @@ func buildIntegrations(cfg config.Config, pool *poolRows, rt *relayRuntime) (*in
 		}
 		in.push["android"], in.push["ios"] = fcm, fcm
 	}
+	if cfg.GoogleIndexingAccount != "" {
+		g, err := newGoogleAccount(cfg.GoogleIndexingAccount, indexingScope)
+		if err != nil {
+			return nil, err
+		}
+		in.indexing = g
+	}
 	return in, nil
 }
 
@@ -249,6 +258,7 @@ func (a *App) install(in *integrations, signature string) {
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
+	a.indexing = in.indexing
 	in.gw.rec, in.gw.event, in.gw.merchantOf = a.recordAICall, a.lineEvent, a.merchantOfBranch
 	if a.aiLearned == nil {
 		a.aiLearned = map[string]*aiLearned{}
@@ -532,6 +542,8 @@ type SettingsView struct {
 		RiderChatHours int `json:"rider_chat_hours"`
 		// RiderCalls: customers and riders can call each other (LiveKit is set up).
 		RiderCalls bool `json:"rider_calls"`
+		// Indexing: the Google Indexing API service account is set (jobs are told to Google).
+		Indexing bool `json:"indexing"`
 	} `json:"active"`
 	// WeakSecret: APP_SECRET is the development default, so the encryption
 	// protects nothing.
@@ -541,8 +553,11 @@ type SettingsView struct {
 	OTPSentToday *int `json:"otp_sent_today,omitempty"`
 }
 
+// accountKeys are the settings that hold a Google service account's JSON.
+var accountKeys = map[string]bool{"FCM_SERVICE_ACCOUNT": true, "GOOGLE_INDEXING_ACCOUNT": true}
+
 func maskSecret(key, v string) string {
-	if key == "FCM_SERVICE_ACCOUNT" {
+	if accountKeys[key] {
 		var sa struct {
 			ProjectID   string `json:"project_id"`
 			ClientEmail string `json:"client_email"`
@@ -618,6 +633,7 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 		}
 	}
 	out.Active.RiderCalls = liveKitOf(&cfg) != nil
+	out.Active.Indexing = cfg.GoogleIndexingAccount != ""
 	out.Active.Translate = "off"
 	if tr := newTranslator(cfg, gw); tr != nil {
 		out.Active.Translate = tr.Name()
@@ -650,10 +666,10 @@ func checkSetting(key, v string) error {
 		return ErrValidation(key + " is too long")
 	}
 	switch key {
-	case "FCM_SERVICE_ACCOUNT":
+	case "FCM_SERVICE_ACCOUNT", "GOOGLE_INDEXING_ACCOUNT":
 		// the environment may name a file; the back office takes the JSON only
 		if !strings.HasPrefix(v, "{") {
-			return ErrValidation("FCM_SERVICE_ACCOUNT must be the JSON content of the service account file")
+			return ErrValidation(key + " must be the JSON content of the service account file")
 		}
 	case "SMS_PROVIDER":
 		if v != "log" && v != "webhook" && v != "twilio" {
@@ -737,7 +753,7 @@ func checkSetting(key, v string) error {
 			return ErrValidation("VAPID_SUBJECT must start with mailto: or https://")
 		}
 	}
-	if key != "FCM_SERVICE_ACCOUNT" && strings.ContainsAny(v, "\r\n") {
+	if !accountKeys[key] && strings.ContainsAny(v, "\r\n") {
 		return ErrValidation(key + " must be a single line")
 	}
 	return nil

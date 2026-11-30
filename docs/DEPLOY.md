@@ -848,13 +848,20 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 标题和描述的模板在平台后台“语言适配”里能改（`sys.seo.*`）。
 - 后端把每个公开页面读到的内容缓存 60 秒（`PAGE_CACHE_SECONDS`，0 表示不缓存），爬虫一次抓很多页时数据库压力不大；店铺改了资料最多 1 分钟后出现在服务器给出的页面里（顾客看到的完整页面一直是最新的）。
 
+第三批（城市页、通知搜索引擎、平台“搜索引擎”页）更新后也直接生效：
+
+- 商城有了国家页和城市页（`/mall/ph`、`/mall/ph/makati`、`/mall/ph/makati/小吃分类`）和招聘城市页（`/jobs/ph/makati`）。城市就是“社区 → 广场城市”里的城市，网址（例如 `makati`）在那里的“起名”里改，改了旧网址自动跳到新网址。开着的店满 3 家的城市才交给搜索引擎，门槛在平台后台“系统 → 搜索引擎”里改。
+- 店铺、商品、城市页有变化时，worker 每 5 分钟自动通知 Bing、Yandex 等（IndexNow，不用申请）。用了自己的 `deploy/nginx.conf` 的，要像新版一样加上把 `/<32 位密钥>.txt` 转给 `api` 的那条 `location`，否则 Bing 验证不了密钥。
+- 职位想马上进 Google：在 [Google Cloud](https://console.cloud.google.com/) 建一个项目，启用 “Web Search Indexing API”，建服务账号、下载 JSON 密钥；在 Search Console 的“设置 → 用户和权限”里把服务账号的邮箱加成**所有者**；然后在平台后台“密钥设置 → 搜索引擎”把 JSON 整段粘贴进去（也可以写进 `.env` 的 `GOOGLE_INDEXING_ACCOUNT`）。不填也行，Google 会按 sitemap 慢一点收录。
+
 **测试站、演示站**：没填 `PUBLIC_BASE_URL` 时整站不收录（`robots.txt` 全部禁止，页面带 `noindex`）。已经填了地址但不想被收录的测试站，在 `.env` 设 `SEO_NOINDEX=true`；正式站留空即可（想强制收录设 `false`）。
 
-**上线后做一次**（之后的批次会在平台后台加“搜索引擎”页）：
+**上线后做一次**：
 
-1. 打开 [Google Search Console](https://search.google.com/search-console)，添加“网域”资源，填主域名（例如 `example.com`，不带 `order.`），按提示在域名的 DNS 里加一条 TXT 记录验证。这样商城和所有店铺号网址（`10001.example.com` 等）都在同一个资源下。
+1. 打开 [Google Search Console](https://search.google.com/search-console)，添加“网域”资源，填主域名（例如 `example.com`，不带 `order.`），按提示在域名的 DNS 里加一条 TXT 记录验证。这样商城和所有店铺号网址（`10001.example.com` 等）都在同一个资源下。不方便改 DNS 时，也可以添加“网址前缀”资源 `https://order.example.com/`，选“HTML 标记”，把 `content="…"` 里那串填进平台后台“系统 → 搜索引擎”的 Google 验证码，保存后回 Search Console 点“验证”（这样只覆盖商城，店铺号网址要另外加）。
 2. 在“站点地图”里提交 `https://order.example.com/sitemap.xml`。
-3. 可选：[Bing 网站管理员工具](https://www.bing.com/webmasters) 里选“从 Google Search Console 导入”。
+3. 可选：[Bing 网站管理员工具](https://www.bing.com/webmasters) 里选“从 Google Search Console 导入”，或者把 Bing 的验证码填进“系统 → 搜索引擎”。
+4. 在平台后台“系统 → 搜索引擎”的“看首屏”里贴一个店铺网址和一个城市页网址，确认状态码是 200、robots 是 `index, follow`。
 
 检查：
 
@@ -862,5 +869,6 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - `curl -s https://order.example.com/sitemap-stores.xml` 能看到店铺网址。
 - `curl -s -A Googlebot https://order.example.com/mall/s/店铺 | grep canonical` 和不带 `-A` 的结果一样，都指向店铺专属页面。
 - `curl -sI https://order.example.com/mall/s/不存在的店` 是 404。
+- `curl -s https://order.example.com/sitemap-mall.xml | grep /mall/` 能看到城市页；“系统 → 搜索引擎”里 IndexNow 一行有最近通知的时间、没有报错。
 - `curl -s https://10001.example.com/th/ | grep hreflang` 能看到各语言的网址；把店铺网址贴进 [富媒体搜索结果测试](https://search.google.com/test/rich-results) 能看到“餐馆”和“菜单”（职位页能看到“职位发布”）。
 

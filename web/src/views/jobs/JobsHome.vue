@@ -8,6 +8,7 @@ import { customer, loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { FILTER_PERKS, catName, jobError, jobs, langName, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
 import { mall, regionName, shortPlace, start } from '../../mall'
+import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
 import MePage from '../me/MePage.vue'
 import JobItem from './JobItem.vue'
@@ -138,6 +139,7 @@ onMounted(async () => {
         </div>
       </form>
     </div>
+    <CityLinks kind="jobs" />
     <MallLocation v-if="showLoc" @close="showLoc = false" />
   </MePage>
 </template>

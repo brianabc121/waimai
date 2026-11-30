@@ -18,6 +18,7 @@ import MallLocation from './MallLocation.vue'
 import JobsChannel from './JobsChannel.vue'
 import MarketChannel from './MarketChannel.vue'
 import StoreCard from './StoreCard.vue'
+import CityLinks from './CityLinks.vue'
 
 const router = useRouter()
 const home = ref<MallHome | null>(null)
@@ -295,6 +296,7 @@ onBeforeUnmount(() => clearInterval(timer))
           </template>
         </template>
 
+        <CityLinks kind="mall" />
         <footer class="mfoot">
           <span>{{ t('ml.apply') }}<router-link to="/me/apply">{{ t('ml.apply_link') }} ›</router-link></span>
           <router-link to="/login" data-testid="mall-staff-login">{{ t('ml.staff_login') }}</router-link>

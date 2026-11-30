@@ -751,6 +751,19 @@ Sitemap: https://order.example.com/sitemap.xml
 - 这一批没做、挪到第三批：商城首页和店铺页面包屑里的城市（城市页是第三批）、职位页的“同城同岗位职位”。
 - 测试：`internal/app/seo_page_test.go`（价格和 `StorefrontOf` 一致，含品牌价和“起”；标题、`hreflang`、收录语言、转义、配送范围不出现；职位的 `JobPosting`、招满、删除、浏览量），`internal/httpapi/seo_test.go` 加语言网址、访客语言和 `Vary`、语言下的私密页和 `robots.txt`、店铺动态、缓存；`e2e/seo.cjs` 加首屏内容和结构化数据、Vue 接管后首屏消失且标题不变、`/th/` 和 `/zh/` 页面。
 
+**第三批实现情况（2026-11-30）**：
+
+- 城市就是广场的城市（`plazas` + `plaza_cities`）。迁移 00137 给 `plazas` 加 `slug`（同一个国家里唯一，按城市的英文名自动生成，平台在“广场城市 → 起名”里能改），改名、合并城市时旧 slug 记进 `plaza_slug_history`，旧网址 301 到新网址。
+- 网址：国家页 `/mall/<国家>`（原方案没有，加上是为了让城市页有上一级、面包屑完整），城市页 `/mall/<国家>/<城市>`，城市 × 分类 `/mall/<国家>/<城市>/<分类>`，招聘城市页 `/jobs/<国家>/<城市>` 和城市 × 岗位 `/jobs/<国家>/<城市>/<岗位>`；都可以带语言前缀；翻页用 `?page=N`（每页 30 个），第 2 页起 canonical 是带 `?page=N` 的自己、标题加“第 N 页”。后端 `internal/app/seo_city.go`，首屏模板在 `seo_render.go`，前端 `MallCity.vue`、`JobsCity.vue`。
+- 什么时候收录（规则在平台后台“搜索引擎”能改）：城市的广场设为“开”且有店，或者“自动”且开着的店 ≥ 3（`city_stores`）；“关”的城市永远不收录。分类页要城市收录、这个分类的店也 ≥ 3。招聘城市页要商城城市页收录、在招职位 ≥ 3（`jobs_city`）。不收录的页面照样能看，带 `noindex, follow`。
+- 和原方案不同的地方：已知分类但这个城市一家都没有时给 200 + `noindex, follow`（页面写“这里暂时还没有店”），不是 404；不存在的城市、分类、超出最后一页才是 404。城市页列的是开在这个城市的店（开着的在前），页面上写明“能不能送到要选了收货地址才知道”，不显示配送范围。店铺专属网站上打开城市页会 301 到商城。
+- 商城首页的首屏按城市分组、链到城市页和国家页；店铺页和职位页的面包屑加上城市；职位页下面列同城同岗位的其他职位；商城首页和招聘频道页底加“按城市看”（只列已收录的城市）。分类横条在城市页上是链接。
+- sitemap：`sitemap-mall.xml` 加国家页、城市页、城市 × 分类页；新的 `sitemap-jobs.xml`（在招职位和招聘城市页）；每个网址带 `lastmod`（店铺按 `seo_page_changes` 里记的最后变化时间，职位按新加的 `hire_posts.seo_at`，由触发器在职位内容、状态、到期时间变化时更新）和各语言的 `xhtml:link hreflang`，每种语言的网址各占一条 `<url>`。
+- IndexNow：worker 每 5 分钟跑一次 `seo_notify`，把上次以来变过的网址（只取 1 分钟以前的变化，免得漏掉还没提交完的修改）按域名分组发给 `api.indexnow.org`；进度用 `seo_notify_state` 的游标比较后再改，两个 worker 不会重复发。密钥自动生成，`/<密钥>.txt` 在每个域名上都能取到（Nginx 加了一条转给 Go 的 location）。
+- Google Indexing API 只用于职位（Google 只允许职位和直播）：平台在“密钥设置 → 搜索引擎”贴服务账号 JSON，职位发布、修改时发 `URL_UPDATED`，招满、关闭、过期、删除时发 `URL_DELETED`，每次最多 50 个（Google 默认每天 200 个配额），失败的下次接着发。
+- 平台后台“系统 → 搜索引擎”（`/admin/seo`）：Google、Bing 验证码（放进商城首页的 `<meta>`）、IndexNow 和 Google 职位通知开关、收录门槛、两类 AI 爬虫开关、整站不收录开关；站点地图里各有多少网址、通知记录、每个城市的店铺数和职位数及是否收录；“看首屏”：填任意网址，看服务器给搜索引擎的状态码、标题、描述、canonical、robots、hreflang、结构化数据和首屏正文，并能一键打开 Google 富媒体搜索结果测试。
+- 测试：`internal/app/seo_city_test.go`（门槛、分类、404、国家页、语言、店铺页和商城首页的城市链接、改 slug 和合并城市的 301、关掉的城市 noindex、改门槛；招聘城市页；IndexNow 和 Google Indexing 用本地假服务器），`worker_test.go` 加 `seo_notify`；`e2e/seo.cjs` 加城市页首屏和结构化数据、1 家店不收录、404、sitemap、Vue 接管后在分类之间切换、商城页底的城市链接、平台“看首屏”。
+
 ## 17. 测试和验收
 
 - **Go 测试**：每种页面的状态码（200/301/404/410）、`<head>` 内容（标题、canonical、hreflang、robots）、JSON-LD 能解析且字段齐全、首屏 HTML 转义、私密页 `noindex`、价格和 `StorefrontOf` 一致、配送范围不出现在任何公开 HTML；待审核、折叠、已删除、关了“搜索引擎”开关的动态和闲置不进 sitemap 且带 `noindex`；闲置的首屏 HTML 和结构化数据里没有坐标；顾客评论不在动态的首屏 HTML 里；招满、关闭、过期的职位没有 JobPosting 且带 `noindex`，`validThrough` 等于 `expires_at`；职位在店铺专属网站上的 canonical 指向商城。

@@ -91,6 +91,9 @@ type App struct {
 	PriceChecker PriceChecker
 	// gateway is the model service every model call goes through.
 	gateway *modelGateway
+	// indexing tells Google's Indexing API about jobs (seo_notify.go); nil
+	// without a service account.
+	indexing *googleAccount
 	// aiLearned: what each model service turned down, by service
 	aiLearned map[string]*aiLearned
 	// relayRT is what the relay pool learned of each key; it outlives

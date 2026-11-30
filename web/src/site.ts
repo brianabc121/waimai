@@ -56,6 +56,8 @@ export function ownSiteRedirect(path: string): string | null {
   if (path.startsWith('/chat/') && path !== `/chat/${ownSlug()}`) return '/'
   // the jobs channel is the mall's; a store's own page shows its own jobs (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
   if (path === '/jobs') return '/'
+  // and so are its cities' pages (docs/SEO_DESIGN.md §8.9)
+  if (/^\/jobs\/[a-z]{2}\//.test(path)) return '/'
   // the second-hand channel is the mall's too: never on a store's own site
   if (path === '/market' || path.startsWith('/market/') || path === '/me/listings' || path.startsWith('/me/deals/')) return '/'
   return null

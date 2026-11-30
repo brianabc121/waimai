@@ -667,6 +667,9 @@ func (s *Server) Router() *gin.Engine {
 func (s *Server) static(r *gin.Engine) {
 	dir := s.Cfg.StaticDir
 	r.NoRoute(func(c *gin.Context) {
+		if s.indexNowKeyFile(c) {
+			return
+		}
 		if dir == "" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			fail(c, app.ErrNotFound)
 			return

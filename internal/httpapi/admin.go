@@ -119,6 +119,7 @@ func (s *Server) adminRoutes(admin *gin.RouterGroup) {
 	admin.GET("/settings", s.adminSettings)
 	admin.PUT("/settings", s.adminSaveSettings)
 	admin.POST("/settings/vapid", s.adminNewVAPIDKeys)
+	s.seoAdminRoutes(admin)
 }
 
 // ---- keys of outside services ----

@@ -8,6 +8,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,9 +33,138 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both := func(path string, h gin.HandlerFunc) { r.GET(path, h); r.HEAD(path, h) }
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
-	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml"} {
+	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml"} {
 		both(p, s.sitemap)
 	}
+}
+
+// the city pages (docs/SEO_DESIGN.md §8)
+func (s *Server) cityRoutes(api *gin.RouterGroup) {
+	api.GET("/mall/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("mall"))
+	api.GET("/jobs/city", s.limit(s.mallLimit), s.cityPage("jobs"))
+	api.GET("/mall/cities", func(c *gin.Context) {
+		l, err := s.App.CitiesList(c, c.Query("kind"), reqLang(c))
+		reply(c, l, err)
+	})
+}
+
+// the platform's page of the search engines (§13.2)
+func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
+	admin.GET("/seo", s.adminSEO)
+	admin.PUT("/seo", s.adminSaveSEO)
+	admin.GET("/seo/inspect", s.adminInspectPage)
+}
+
+// cityPage answers a city page for the app: a country's cities, a city's
+// stores or jobs, of one kind.
+func (s *Server) cityPage(kind string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		page := 1
+		if v := c.Query("page"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				fail(c, app.ErrValidation("page"))
+				return
+			}
+			page = n
+		}
+		cc, city, cat := strings.ToLower(c.Query("country")), strings.ToLower(c.Query("city")), strings.ToLower(c.Query("cat"))
+		var p *app.CityPage
+		var err error
+		if kind == "mall" {
+			p, err = s.App.MallCityPage(c, cc, city, cat, page, reqLang(c))
+		} else {
+			p, err = s.App.JobsCityPage(c, cc, city, cat, page, reqLang(c))
+		}
+		reply(c, p, err)
+	}
+}
+
+func (s *Server) adminSEO(c *gin.Context) {
+	v, err := s.App.SEOStatus(c, pageOrigin(c))
+	reply(c, v, err)
+}
+
+func (s *Server) adminSaveSEO(c *gin.Context) {
+	var in app.SEORules
+	if !bind(c, &in) {
+		return
+	}
+	r, err := s.App.SaveSEORules(c, adminActor(c), in)
+	reply(c, gin.H{"rules": r}, err)
+}
+
+// adminInspectPage shows what the server gives for an address (§13.2 看首屏):
+// its status, head, structured data and first screen.
+func (s *Server) adminInspectPage(c *gin.Context) {
+	raw := strings.TrimSpace(c.Query("url"))
+	u, err := url.Parse(raw)
+	if raw == "" || err != nil {
+		fail(c, app.ErrValidation("an address such as https://order.example.com/mall/ph/makati or /jobs"))
+		return
+	}
+	origin, host := pageOrigin(c), c.Request.Host
+	if u.Host != "" {
+		scheme := u.Scheme
+		if scheme == "" {
+			scheme = "https"
+		}
+		origin, host = scheme+"://"+u.Host, u.Host
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	uri := path
+	if u.RawQuery != "" {
+		uri += "?" + u.RawQuery
+	}
+	out := gin.H{"url": origin + uri, "public": app.IsPublicPage(path), "private": app.PrivatePage(path)}
+	if !app.IsPublicPage(path) {
+		reply(c, out, nil)
+		return
+	}
+	lang := c.Query("lang")
+	if !app.IsLang(lang) {
+		lang = "en"
+	}
+	h, err := s.App.PageHead(c, origin, host, uri, lang)
+	if err != nil || h == nil {
+		reply(c, out, err)
+		return
+	}
+	ld := ""
+	if h.JSONLD != nil {
+		if b, err := json.MarshalIndent(h.JSONLD, "", "  "); err == nil {
+			ld = string(b)
+		}
+	}
+	alts := []gin.H{}
+	for _, a := range h.Alternates {
+		alts = append(alts, gin.H{"lang": a.Lang, "url": a.URL})
+	}
+	out["status"], out["location"], out["canonical"], out["robots"], out["lang"] = h.Status, h.Location, h.Canonical, h.Robots, h.Lang
+	out["title"], out["description"], out["alternates"], out["jsonld"], out["head"], out["body"] =
+		h.Title, h.Description, alts, ld, h.Tags(), h.Body
+	reply(c, out, nil)
+}
+
+// keyFile is /<key>.txt, which IndexNow reads on each host to see that the
+// addresses it was told of come from the site (§9.3).
+var keyFile = regexp.MustCompile(`^/([0-9a-f]{32})\.txt$`)
+
+func (s *Server) indexNowKeyFile(c *gin.Context) bool {
+	m := keyFile.FindStringSubmatch(c.Request.URL.Path)
+	if m == nil || s.App == nil {
+		return false
+	}
+	if key := s.App.IndexNowKey(c); key == "" || key != m[1] {
+		c.Status(http.StatusNotFound)
+		return true
+	}
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(m[1]))
+	return true
 }
 
 // page answers Nginx for a public page: 502 sends it back to the plain page.

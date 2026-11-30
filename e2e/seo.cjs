@@ -6,7 +6,11 @@
 // drops the server's tags, and private pages say noindex; robots.txt and the
 // sitemaps answer; a store that never was is 404, the old link 301; a page in
 // a language (/th/…) is in it, and the app keeps the language as the visitor
-// goes on.
+// goes on. Third batch: the city pages (/mall/ph, /mall/ph/makati and its
+// kinds, /jobs/ph/makati) in plain HTML with their structured data, listed
+// from three stores, 404 for a city that is not; the app takes them over and
+// goes from kind to kind; "按城市看" on the mall; the platform's page of the
+// search engines shows what the server gives an address.
 // Usage: BASE_URL=http://localhost:8080 node e2e/seo.cjs   (seed data, SEO_NOINDEX=false)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -125,6 +129,65 @@ await zp.waitForSelector('.item')
 const zl = await zp.$$eval('link[rel=canonical]', ls => ls.map(l => l.href))
 if (zl.length !== 1 || zl[0] !== zhCanon) fail('canonical in Chinese after the app took over: ' + zl)
 step('/zh/…: the app keeps the address in Chinese as the canonical one')
+
+// ---- the city pages (third batch) ----
+const cityURL = BASE + '/zh/mall/ph/makati'
+r = await fetch(cityURL, { headers: { 'User-Agent': agents.googlebot } })
+const cityHTML = await r.text()
+if (r.status !== 200 || !cityHTML.includes(`<link rel="canonical" href="${cityURL}" data-p />`) || /name="robots"/.test(cityHTML)) fail(`city page: ${r.status} ` + cityHTML.slice(0, 900))
+const cityBody = (cityHTML.match(/<div id="app">([\s\S]*)<\/div>/) || [])[1] || ''
+if (!/<h1>Makati[^<]*外卖[^<]*<\/h1>/.test(cityBody) || !cityBody.includes('/zh/mall/s/makati"') || !cityBody.includes('/zh/mall/ph/makati/snacks')) fail('city first screen: ' + cityBody.slice(0, 900))
+const cityLD = JSON.parse((cityHTML.match(/<script type="application\/ld\+json" data-p>(.*?)<\/script>/) || [])[1] || '{}')
+const types = (cityLD['@graph'] || []).map(x => x['@type'])
+const list = (cityLD['@graph'] || []).find(x => x['@type'] === 'CollectionPage')?.mainEntity
+if (!types.includes('CollectionPage') || !types.includes('BreadcrumbList') || !(list?.numberOfItems >= 3)) fail('city structured data: ' + JSON.stringify(cityLD).slice(0, 600))
+for (const [u, want] of [['/mall/ph', 200], ['/mall/ph/no-such-city', 404], ['/mall/ph/makati/no-such-kind', 404], ['/mall/ph/makati?page=99', 404], ['/jobs/ph/makati', 200]]) {
+  r = await fetch(BASE + u)
+  if (r.status !== want) fail(`${u}: ${r.status}, not ${want}`)
+}
+const country = await (await fetch(BASE + '/zh/mall/ph')).text()
+if (!country.includes('href="/zh/mall/ph/makati"')) fail('the country page has no link to the city: ' + country.slice(0, 900))
+// Pasay has one store: shown, not listed
+const pasay = await (await fetch(BASE + '/mall/ph/pasay')).text()
+if (!pasay.includes('<meta name="robots" content="noindex, follow" data-p />')) fail('a city of one store is listed')
+const mallMap = await (await fetch(BASE + '/sitemap-mall.xml')).text()
+if (!mallMap.includes('/mall/ph/makati</loc>') || mallMap.includes('/mall/ph/pasay</loc>')) fail('sitemap-mall: ' + mallMap.slice(0, 900))
+if (!first.includes('/mall/ph/makati')) fail('the store page does not link its city')
+step('city pages: the country, the city and its kinds in plain HTML with structured data; one store is not enough to be listed; 404 for what is not there')
+
+const cp = await ctx.newPage()
+cp.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+await cp.goto(cityURL)
+await cp.waitForSelector('[data-testid=city-stores] .card, [data-testid=city-stores] > *')
+if (await cp.locator('main.fs').count()) fail('the first screen stayed on the city page')
+let cl = await cp.$$eval('link[rel=canonical]', ls => ls.map(l => l.href))
+if (cl.length !== 1 || cl[0] !== cityURL) fail('canonical of the city after the app took over: ' + cl)
+const all = Number(await cp.getAttribute('[data-testid=city-page]', 'data-total'))
+await cp.click('[data-testid=city-kinds] a[data-code=snacks]')
+await cp.waitForURL(u => u.pathname === '/zh/mall/ph/makati/snacks')
+await cp.waitForFunction(n => Number(document.querySelector('[data-testid=city-page]')?.getAttribute('data-total')) < n, all)
+await cp.waitForFunction(c => [...document.querySelectorAll('link[rel=canonical]')].map(l => l.href).join() === c, cityURL + '/snacks')
+await cp.screenshot({ path: `${SHOTS}/seo-03-city.png` })
+await cp.goto(BASE + '/zh/')
+await cp.waitForSelector('[data-testid=city-links] a[href="/zh/mall/ph/makati"]', { state: 'attached' })
+step('the app takes the city page over, goes from kind to kind with the address and canonical; the mall links its cities')
+
+// the platform's page of the search engines
+const ap = await ctx.newPage()
+ap.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+await ap.goto(BASE + '/admin/login')
+await ap.fill('input[autocomplete=username]', 'admin')
+await ap.fill('input[type=password]', 'demo1234')
+await ap.click('button.primary')
+await ap.waitForURL(u => !/\/login$/.test(u.pathname))
+await ap.goto(BASE + '/admin/seo')
+await ap.waitForSelector('[data-testid=seo-cities] tbody tr')
+await ap.fill('[data-testid=seo-inspect-url]', cityURL)
+await ap.click('[data-testid=seo-inspect]')
+await ap.waitForSelector('[data-testid=seo-seen-status]')
+if ((await ap.textContent('[data-testid=seo-seen-status]')).trim() !== '200') fail('看首屏: ' + await ap.textContent('[data-testid=seo-seen]'))
+await ap.screenshot({ path: `${SHOTS}/seo-04-admin.png`, fullPage: true })
+step('the platform sees the cities and what the server gives an address')
 
 if (errors.length) fail(errors.join('\n'))
 await browser.close()

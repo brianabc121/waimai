@@ -1,0 +1,529 @@
+package app
+
+// Telling search engines what changed (docs/SEO_DESIGN.md §9.3, §9.4).
+// Every five minutes the worker reads what changed since its last run, from
+// when store pages and jobs last changed (seo_page_changes, hire_posts.seo_at;
+// both kept by the database), and gives the addresses to IndexNow (Bing,
+// Yandex, Naver, Seznam and others share it) and the jobs to Google's
+// Indexing API, which Google offers for jobs only. Nothing is said while the
+// site keeps out of search engines.
+
+import (
+	"bytes"
+	"context"
+	"crypto/rsa"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const (
+	seoNotifyInterval = 5 * time.Minute
+	// seoNotifyLag: a change is told once it is this old, so that one
+	// written by a transaction still open is not passed over
+	seoNotifyLag = time.Minute
+	// googleJobsPerRun: Google gives 200 a day to begin with
+	googleJobsPerRun = 50
+	indexNowMax      = 10000
+)
+
+var (
+	// IndexNowURL and IndexingURL are where the notices go; tests point
+	// them at a server of their own.
+	IndexNowURL = "https://api.indexnow.org/indexnow"
+	IndexingURL = "https://indexing.googleapis.com/v3/urlNotifications:publish"
+	seoClient   = &http.Client{Timeout: 15 * time.Second}
+)
+
+// SEONotify tells search engines what changed since the last run.
+func (a *App) SEONotify(ctx context.Context) (int, error) {
+	if a.SiteNoIndex() {
+		return 0, nil
+	}
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n1, err1 := a.notifyIndexNow(ctx, rules)
+	n2, err2 := a.notifyGoogleJobs(ctx, rules)
+	return n1 + n2, errors.Join(err1, err2)
+}
+
+// notifyCursor reads where the last run of kind got to; the first run
+// starts now (what was there before is in the sitemaps).
+func (a *App) notifyCursor(ctx context.Context, kind string) (cur, upTo time.Time, first bool, err error) {
+	err = a.DB.QueryRow(ctx, `WITH n AS (INSERT INTO seo_notify_state (kind) VALUES ($1) ON CONFLICT (kind) DO NOTHING RETURNING cursor_at)
+		SELECT coalesce((SELECT cursor_at FROM n), (SELECT cursor_at FROM seo_notify_state WHERE kind=$1)), now() - $2::interval,
+			EXISTS (SELECT 1 FROM n)`, kind, seoNotifyLag.String()).Scan(&cur, &upTo, &first)
+	return cur, upTo, first, err
+}
+
+// moveCursor moves kind's cursor from one time to another, if no one else
+// moved it first; ok says this run has the stretch between.
+func (a *App) moveCursor(ctx context.Context, kind string, from, to time.Time) (bool, error) {
+	tag, err := a.DB.Exec(ctx, `UPDATE seo_notify_state SET cursor_at=$3 WHERE kind=$1 AND cursor_at=$2`, kind, from, to)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+// notifyDone records a run for the platform's page.
+func (a *App) notifyDone(ctx context.Context, kind string, n int, runErr error) {
+	msg := ""
+	if runErr != nil {
+		msg = truncate(runErr.Error(), 500)
+	}
+	_, _ = a.DB.Exec(ctx, `UPDATE seo_notify_state SET last_at=now(), last_count=$2, last_error=$3 WHERE kind=$1`, kind, n, msg)
+	// the log keeps two weeks
+	_, _ = a.DB.Exec(ctx, `DELETE FROM seo_notify_log WHERE kind=$1 AND at < now() - interval '14 days'`, kind)
+}
+
+func (a *App) notifyLog(ctx context.Context, kind, u, action string, status int, err error) {
+	msg := ""
+	if err != nil {
+		msg = truncate(err.Error(), 300)
+	}
+	_, _ = a.DB.Exec(ctx, `INSERT INTO seo_notify_log (kind, url, action, status, error) VALUES ($1,$2,$3,$4,$5)`, kind, truncate(u, 500), action, status, msg)
+}
+
+// ---- IndexNow ----
+
+func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
+	if !rules.IndexNowOn || rules.IndexNowKey == "" {
+		return 0, nil
+	}
+	cur, upTo, first, err := a.notifyCursor(ctx, "indexnow")
+	if err != nil || first || !upTo.After(cur) {
+		return 0, err
+	}
+	if ok, err := a.moveCursor(ctx, "indexnow", cur, upTo); !ok {
+		return 0, err
+	}
+	urls, err := a.changedURLs(ctx, cur, upTo)
+	if err == nil && len(urls) > 0 {
+		err = a.sendIndexNow(ctx, rules.IndexNowKey, urls)
+	}
+	if err != nil {
+		// the next run tries the same stretch again
+		_, _ = a.moveCursor(ctx, "indexnow", upTo, cur)
+	}
+	a.notifyDone(ctx, "indexnow", len(urls), err)
+	return len(urls), err
+}
+
+// changedURLs are the addresses of the store pages and jobs that changed
+// between two times, in every language search engines are given.
+func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	add := func(u string) {
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	// a store taken down is told too: search engines read its 410
+	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandSel+`, coalesce(b.country_code, ''), b.menu_langs_off
+		FROM seo_page_changes c JOIN branches b ON b.id = c.branch_id JOIN merchants m ON m.id = b.merchant_id
+		JOIN brands br ON br.branch_id = b.id
+		WHERE c.changed_at > $1 AND c.changed_at <= $2 ORDER BY br.id LIMIT 5000`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var p pageBrand
+		var country string
+		var off []string
+		if err := rows.Scan(&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain, &country, &off); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if !p.Main {
+			p.Domain = ""
+		}
+		home := a.home(&p, "")
+		if !strings.HasPrefix(home, "http") {
+			continue // no public address for the mall
+		}
+		for _, x := range alternates(home, indexLangs([]string{country}, off)) {
+			add(x.URL)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	mall := a.mallOrigin("")
+	if mall == "" {
+		return out, nil
+	}
+	rows, err = a.DB.Query(ctx, `SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL
+		ORDER BY id LIMIT 5000`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var lang string
+		if err := rows.Scan(&id, &lang); err != nil {
+			return nil, err
+		}
+		if !IsLang(lang) {
+			lang = ""
+		}
+		add(langURL(fmt.Sprintf("%s/jobs/%d", mall, id), lang))
+	}
+	return out, rows.Err()
+}
+
+// sendIndexNow posts the addresses, a request per host: each host shows
+// the key at /<key>.txt.
+func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) error {
+	byHost := map[string][]string{}
+	for _, s := range urls {
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		byHost[u.Host] = append(byHost[u.Host], s)
+	}
+	hosts := make([]string, 0, len(byHost))
+	for h := range byHost {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	var errs []error
+	for _, h := range hosts {
+		list := byHost[h]
+		if len(list) > indexNowMax {
+			list = list[:indexNowMax]
+		}
+		scheme := "https"
+		if strings.HasPrefix(list[0], "http://") {
+			scheme = "http"
+		}
+		body, _ := json.Marshal(map[string]any{"host": h, "key": key, "keyLocation": scheme + "://" + h + "/" + key + ".txt", "urlList": list})
+		status, err := postJSON(ctx, IndexNowURL, "", body)
+		if err == nil && status != http.StatusOK && status != http.StatusAccepted {
+			err = fmt.Errorf("IndexNow answered %d for %s", status, h)
+		}
+		a.notifyLog(ctx, "indexnow", h, fmt.Sprintf("%d", len(list)), status, err)
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func postJSON(ctx context.Context, to, bearer string, body []byte) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := seoClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
+	if resp.StatusCode >= 300 {
+		return resp.StatusCode, fmt.Errorf("%d: %s", resp.StatusCode, truncate(strings.TrimSpace(string(msg)), 200))
+	}
+	return resp.StatusCode, nil
+}
+
+// ---- Google's Indexing API, for jobs ----
+
+func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error) {
+	acct := a.indexingAccount()
+	if !rules.GoogleJobsOn || acct == nil {
+		return 0, nil
+	}
+	mall := a.mallOrigin("")
+	if mall == "" {
+		return 0, nil
+	}
+	cur, upTo, first, err := a.notifyCursor(ctx, "google_jobs")
+	if err != nil || first || !upTo.After(cur) {
+		return 0, err
+	}
+	off, err := a.jobsOffCountries(ctx)
+	if err != nil {
+		return 0, err
+	}
+	type job struct {
+		id   int64
+		lang string
+		at   time.Time
+		live bool
+	}
+	rows, err := a.DB.Query(ctx, `SELECT j.id, j.lang, j.seo_at, (`+jobLiveSQL+`)`+jobFromSQL+`
+		WHERE j.seo_at > $2 AND j.seo_at <= $3 AND j.published_at IS NOT NULL ORDER BY j.seo_at, j.id LIMIT $4`, off, cur, upTo, googleJobsPerRun)
+	if err != nil {
+		return 0, err
+	}
+	var jobs []job
+	for rows.Next() {
+		var j job
+		if err := rows.Scan(&j.id, &j.lang, &j.at, &j.live); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		jobs = append(jobs, j)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	to := upTo
+	if len(jobs) == googleJobsPerRun {
+		to = jobs[len(jobs)-1].at // the rest next time
+	}
+	if ok, err := a.moveCursor(ctx, "google_jobs", cur, to); !ok {
+		return 0, err
+	}
+	token := ""
+	if len(jobs) > 0 {
+		if token, err = acct.accessToken(ctx); err != nil {
+			_, _ = a.moveCursor(ctx, "google_jobs", to, cur)
+			a.notifyDone(ctx, "google_jobs", 0, err)
+			return 0, err
+		}
+	}
+	sent := 0
+	for _, j := range jobs {
+		lang := j.lang
+		if !IsLang(lang) {
+			lang = ""
+		}
+		u := langURL(fmt.Sprintf("%s/jobs/%d", mall, j.id), lang)
+		action := "URL_DELETED"
+		if j.live {
+			action = "URL_UPDATED"
+		}
+		body, _ := json.Marshal(map[string]string{"url": u, "type": action})
+		status, err := postJSON(ctx, IndexingURL, token, body)
+		a.notifyLog(ctx, "google_jobs", u, action, status, err)
+		if err != nil {
+			// this one and the ones after it, next time (out of quota, most likely)
+			_, _ = a.moveCursor(ctx, "google_jobs", to, j.at.Add(-time.Microsecond))
+			a.notifyDone(ctx, "google_jobs", sent, err)
+			return sent, err
+		}
+		sent++
+	}
+	a.notifyDone(ctx, "google_jobs", sent, nil)
+	return sent, nil
+}
+
+// googleAccount signs in to Google's APIs as a service account.
+type googleAccount struct {
+	email, tokenURL, scope string
+	key                    *rsa.PrivateKey
+
+	mu      sync.Mutex
+	token   string
+	expires time.Time
+}
+
+// newGoogleAccount reads a service account: the JSON itself or the path of
+// its file.
+func newGoogleAccount(account, scope string) (*googleAccount, error) {
+	account = strings.TrimSpace(account)
+	if !strings.HasPrefix(account, "{") {
+		b, err := os.ReadFile(account)
+		if err != nil {
+			return nil, fmt.Errorf("google service account file: %w", err)
+		}
+		account = string(b)
+	}
+	var sa struct {
+		ClientEmail string `json:"client_email"`
+		PrivateKey  string `json:"private_key"`
+		TokenURI    string `json:"token_uri"`
+	}
+	if err := json.Unmarshal([]byte(account), &sa); err != nil {
+		return nil, fmt.Errorf("google service account is not JSON: %w", err)
+	}
+	if sa.ClientEmail == "" || sa.PrivateKey == "" {
+		return nil, errors.New("google service account needs client_email and private_key")
+	}
+	key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(sa.PrivateKey))
+	if err != nil {
+		return nil, fmt.Errorf("google service account private key: %w", err)
+	}
+	if sa.TokenURI == "" {
+		sa.TokenURI = "https://oauth2.googleapis.com/token"
+	}
+	return &googleAccount{email: sa.ClientEmail, tokenURL: sa.TokenURI, scope: scope, key: key}, nil
+}
+
+func (g *googleAccount) accessToken(ctx context.Context) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.token != "" && time.Until(g.expires) > time.Minute {
+		return g.token, nil
+	}
+	now := time.Now()
+	assertion, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": g.email, "scope": g.scope, "aud": g.tokenURL, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+	}).SignedString(g.key)
+	if err != nil {
+		return "", err
+	}
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := seoClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	var out struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &out) != nil || out.AccessToken == "" {
+		return "", fmt.Errorf("google sign-in answered %d: %s", resp.StatusCode, truncate(string(body), 200))
+	}
+	g.token, g.expires = out.AccessToken, now.Add(time.Duration(out.ExpiresIn)*time.Second)
+	return g.token, nil
+}
+
+const indexingScope = "https://www.googleapis.com/auth/indexing"
+
+func (a *App) indexingAccount() *googleAccount {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.indexing
+}
+
+// ---- the platform's page ----
+
+// SEOStatus is what the platform's page shows of the search engines (§13.2).
+type SEOStatus struct {
+	Rules SEORules `json:"rules"`
+	// NoIndexEnv: SEO_NOINDEX, or no PUBLIC_BASE_URL, keeps the site out
+	// whatever the switch says.
+	NoIndexEnv  bool                `json:"noindex_env"`
+	NoIndex     bool                `json:"noindex"`
+	IndexingKey bool                `json:"indexing_key"`
+	Sitemaps    map[string]int      `json:"sitemaps"`
+	Notify      []SEONotifyState    `json:"notify"`
+	Log         []SEONotifyLog      `json:"log"`
+	Cities      []SEOCityStatus     `json:"cities"`
+	KeyURL      string              `json:"key_url"`
+	Origin      string              `json:"origin"`
+	Bots        map[string][]string `json:"bots"`
+}
+
+type SEONotifyState struct {
+	Kind      string     `json:"kind"`
+	LastAt    *time.Time `json:"last_at"`
+	LastCount int        `json:"last_count"`
+	LastError string     `json:"last_error"`
+}
+
+type SEONotifyLog struct {
+	Kind   string    `json:"kind"`
+	URL    string    `json:"url"`
+	Action string    `json:"action"`
+	Status int       `json:"status"`
+	Error  string    `json:"error"`
+	At     time.Time `json:"at"`
+}
+
+type SEOCityStatus struct {
+	ID         int64  `json:"id"`
+	Country    string `json:"country"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Open       string `json:"open"`
+	Stores     int    `json:"stores"`
+	Jobs       int    `json:"jobs"`
+	Listed     bool   `json:"listed"`
+	JobsListed bool   `json:"jobs_listed"`
+}
+
+// SEOStatus is the platform's page of the search engines.
+func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, error) {
+	rules, err := a.seoRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	origin := a.mallOrigin(reqOrigin)
+	out := &SEOStatus{Rules: rules, NoIndex: a.SiteNoIndex(), IndexingKey: a.indexingAccount() != nil, Sitemaps: map[string]int{},
+		Notify: []SEONotifyState{}, Log: []SEONotifyLog{}, Cities: []SEOCityStatus{}, Origin: origin, Bots: aiBots,
+		KeyURL: origin + "/" + rules.IndexNowKey + ".txt"}
+	out.NoIndexEnv = out.NoIndex && !rules.NoIndex
+	stores, err := a.storeHomes(ctx, reqOrigin, 0)
+	if err != nil {
+		return nil, err
+	}
+	out.Sitemaps["stores"] = len(stores)
+	mallURLs, err := a.mallURLs(ctx, origin)
+	if err != nil {
+		return nil, err
+	}
+	out.Sitemaps["mall"] = len(mallURLs)
+	jobURLs, err := a.jobURLs(ctx, origin)
+	if err != nil {
+		return nil, err
+	}
+	out.Sitemaps["jobs"] = len(jobURLs)
+	rows, err := a.DB.Query(ctx, `SELECT kind, last_at, last_count, last_error FROM seo_notify_state ORDER BY kind`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var s SEONotifyState
+		if err := rows.Scan(&s.Kind, &s.LastAt, &s.LastCount, &s.LastError); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.Notify = append(out.Notify, s)
+	}
+	rows.Close()
+	rows, err = a.DB.Query(ctx, `SELECT kind, url, action, status, error, at FROM seo_notify_log ORDER BY at DESC, id DESC LIMIT 30`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var l SEONotifyLog
+		if err := rows.Scan(&l.Kind, &l.URL, &l.Action, &l.Status, &l.Error, &l.At); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.Log = append(out.Log, l)
+	}
+	rows.Close()
+	cities, err := a.seoCities(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cities {
+		if c.Stores == 0 && c.Jobs == 0 {
+			continue
+		}
+		out.Cities = append(out.Cities, SEOCityStatus{ID: c.ID, Country: c.Country, Slug: c.Slug, Name: c.Name, Open: c.Open,
+			Stores: c.Stores, Jobs: c.Jobs, Listed: c.listed(rules), JobsListed: c.jobsListed(rules)})
+	}
+	return out, nil
+}
