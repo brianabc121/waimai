@@ -16,7 +16,7 @@ import { communityError, joinCommunity, myCommunity } from '../../posts'
 import { storePath } from '../../site'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import {
-  clientId, groupError, groupLive, groupNotify, groupPage, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup, leaveGroup, reportInGroup,
+  clientId, groupError, groupLive, groupNews, groupNotify, groupPage, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup, leaveGroup, reportInGroup,
   sendToGroup, speakLine, unhideInGroup, whyLine, type GroupMsg, type GroupSend, type GroupView,
 } from '../../groups'
 import CardMessage from '../chat/CardMessage.vue'
@@ -69,26 +69,51 @@ function countDown(n: number) {
   if (n > 0) tick = window.setInterval(() => { if (--wait.value <= 0) clearInterval(tick) }, 1000)
 }
 
-let readSent = 0
-async function load() {
-  if (!signedIn.value || !gid.value) return
-  const first = !ready.value
-  const v = await groupPage(gid.value, first ? {} : { after: lastSeq() })
-  view.value = v
-  if (first) { more.value = v.more; list.value = []; add(v.messages); toBottom() } else add(v.messages)
-  // what was taken away lately: deleted, removed by the platform, or reported
-  for (const seq of v.gone ?? []) {
+// what was taken away lately: deleted, removed by the platform, or reported
+function takeAway(gone: number[] | undefined) {
+  for (const seq of gone ?? []) {
     const m = list.value.find(x => x.seq === seq)
     if (m && m.kind !== 'deleted') Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, deleted_by: m.deleted_by || '' })
   }
+}
+
+// What has been read goes to the server at most every 10 seconds: in a busy
+// group 500 members read every message (§17.6).
+let readSent = 0, readSeen = 0, readAt = 0, readTimer = 0
+function markRead(now = false) {
+  const last = lastSeq()
+  clearTimeout(readTimer)
+  if (!gid.value || last <= Math.max(readSent, readSeen) || document.visibilityState !== 'visible') return
+  const left = 10_000 - (Date.now() - readAt)
+  if (left > 0 && !now) { readTimer = window.setTimeout(() => markRead(), left); return }
+  readSent = last; readAt = Date.now()
+  void groupRead(gid.value, last).catch(() => null)
+}
+
+// A hint brings only what is new (§17.6); the whole page is read again when
+// its state changed, and at least once a minute.
+let state = '', fullAt = 0
+async function load(hint = false) {
+  if (!signedIn.value || !gid.value) return
+  const first = !ready.value
+  if (hint && !first && state && lastSeq() > 0 && Date.now() - fullAt < 60_000) {
+    const n = await groupNews(gid.value, lastSeq())
+    add(n.messages)
+    takeAway(n.gone)
+    if (n.state === state) { markRead(); return }
+  }
+  const v = await groupPage(gid.value, first ? {} : { after: lastSeq() })
+  view.value = v
+  state = v.state; fullAt = Date.now(); readSeen = v.me.read_seq
+  if (first) { more.value = v.more; list.value = []; add(v.messages); toBottom() } else add(v.messages)
+  takeAway(v.gone)
   if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
   ready.value = true
   document.title = v.group.name
   markNotice()
-  const last = lastSeq()
-  if (last > Math.max(readSent, v.me.read_seq) && document.visibilityState === 'visible') { readSent = last; void groupRead(gid.value, last).catch(() => null) }
+  markRead()
 }
-const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load() })
+const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load(true) })
 
 onMounted(async () => {
   if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
@@ -96,8 +121,8 @@ onMounted(async () => {
   live.reconnect()
   await load().catch(e => { error.value = groupError(e) })
 })
-onBeforeUnmount(() => clearInterval(tick))
-watch(gid, () => { ready.value = false; list.value = []; view.value = null; void load().catch(e => { error.value = groupError(e) }) })
+onBeforeUnmount(() => { clearInterval(tick); markRead(true) })
+watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
 
 async function older() {
   if (!list.value.length) return
