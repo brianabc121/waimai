@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -220,15 +221,16 @@ func TestSEOJobPage(t *testing.T) {
 		t.Fatalf("job: %+v", h)
 	}
 	jp := pageLD(t, h)
-	var expires string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') FROM hire_posts WHERE id=$1`, id).Scan(&expires))
+	var expires time.Time
+	noErr(t, a.DB.QueryRow(ctx, `SELECT date_trunc('second', expires_at) FROM hire_posts WHERE id=$1`, id).Scan(&expires))
 	base := jp["baseSalary"].(map[string]any)["value"].(map[string]any)
 	if jp["@type"] != "JobPosting" || jp["employmentType"] != "FULL_TIME" || base["minValue"] != 18000.0 || base["maxValue"] != 22000.0 ||
 		base["unitText"] != "MONTH" || !strings.Contains(jp["description"].(string), "&lt;和&gt;") {
 		t.Fatalf("JobPosting: %v", jp)
 	}
-	if v := jp["validThrough"].(string); !strings.HasPrefix(v, expires[:10]) {
-		t.Fatalf("validThrough %s, expires %s", v, expires)
+	// in the store's time, the same moment
+	if v, err := time.Parse(time.RFC3339, jp["validThrough"].(string)); err != nil || !v.Equal(expires) {
+		t.Fatalf("validThrough %s, expires %s", jp["validThrough"], expires)
 	}
 	if !strings.Contains(h.Body, "₱18,000–22,000/月") || !strings.Contains(h.Body, "包吃") {
 		t.Fatalf("job body: %s", h.Body)
