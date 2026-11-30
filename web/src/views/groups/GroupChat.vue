@@ -373,7 +373,7 @@ async function setNotify(on: boolean) {
 }
 async function leave() {
   if (!window.confirm(t('grp.leave_confirm'))) return
-  try { await leaveGroup(gid.value); await router.replace('/me/messages') } catch (e) { notice.value = groupError(e) }
+  try { await leaveGroup(gid.value); await router.replace('/messages') } catch (e) { notice.value = groupError(e) }
 }
 async function unhide(handle?: string) {
   if (!handle) return
@@ -406,7 +406,7 @@ const closed = computed(() => {
   if (!v.me.member) return t('grp.left_note')
   return v.me.can_send ? '' : whyLine(v.me)
 })
-function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/me/messages') }
+function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 </script>
 
 <template>

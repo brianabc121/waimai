@@ -73,7 +73,7 @@ function search() { ask.q = typed.value.trim(); window.scrollTo({ top: 0 }) }
 function clearSearch() { typed.value = ''; ask.q = '' }
 function clearAll() { clearSearch(); ask.category = ''; ask.filters = [] }
 function toggle(f: string) { ask.filters = ask.filters.includes(f) ? ask.filters.filter(x => x !== f) : [...ask.filters, f] }
-function messages() { void router.push(customer.verified ? '/me/messages' : loginRoute('/me/messages')) }
+function messages() { void router.push(customer.verified ? '/messages' : loginRoute('/messages')) }
 
 // ---- banners ----
 // They play by themselves every five seconds and can be swiped left and right

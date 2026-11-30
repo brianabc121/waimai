@@ -677,6 +677,9 @@ type RiderChatCard struct {
 	LastAt     time.Time `json:"last_at"`
 	Unread     int       `json:"unread"`
 	Open       bool      `json:"open"`
+	// ClosedAt: when the conversation closed (or will close), once the order ended
+	ClosedAt *time.Time `json:"closed_at,omitempty"`
+	BranchID int64      `json:"-"`
 }
 
 // RiderChats lists the viewer's conversations: the ones that are open or
@@ -702,7 +705,11 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 		if err := rows.Scan(append(t.dest(), &c.LastKind, &c.LastText, &c.LastSender, &n)...); err != nil {
 			return nil, err
 		}
-		c.OrderID, c.PublicNo, c.Store, c.LastAt, c.Open = t.OrderID, t.PublicNo, t.Store, t.LastAt, t.open(window)
+		c.OrderID, c.PublicNo, c.Store, c.LastAt, c.Open, c.BranchID = t.OrderID, t.PublicNo, t.Store, t.LastAt, t.open(window), t.BranchID
+		if t.EndedAt != nil {
+			closed := t.EndedAt.Add(window)
+			c.ClosedAt = &closed
+		}
 		if v.side() == "customer" {
 			c.Token, c.Peer, c.Unread = a.orderToken(t.nonce), t.RiderName, t.CustomerUnread
 		} else {
@@ -815,7 +822,7 @@ func (a *App) runRiderChatAlert(ctx context.Context, j riderChatAlertJob) error 
 		if t.CustomerUnread == 0 || t.CustomerReadID >= j.MsgID {
 			return nil
 		}
-		return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.rider_chat.rider",
+		return a.pushConv(ctx, t.CustomerID, InboxRider, t.OrderID, PushMessage{TitleKey: "sys.push.rider_chat.rider",
 			Body: strings.TrimSpace(t.Store + " " + t.PublicNo), Tag: tag, URL: url})
 	case "sms":
 		if t.CustomerUnread == 0 || t.CustomerReadID >= j.MsgID {

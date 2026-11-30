@@ -44,16 +44,16 @@ export function storeURL(b: { store_no?: number; slug: string }): string {
 }
 
 // The customer's pages of the platform rather than of one store, which a
-// store's own page does not have; the messages there are the chat with the
-// store.
+// store's own page does not have. Its messages keep to the store and the
+// platform's support (docs/IM_UX_DESIGN.md §5.9).
 // The plaza and people's pages are the platform's too (docs/FEED_PLAZA_DESIGN.md §7.1).
 const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks)(\/|$))/
 export function ownSiteRedirect(path: string): string | null {
   if (!ownSite()) return null
-  if (path === '/me/messages') return `/chat/${ownSlug()}`
-  if (path === '/checkout') return null
+  if (path === '/checkout' || path === '/me/support/chat') return null
   if (mallOnly.test(path)) return '/'
-  if (path.startsWith('/chat/') && path !== `/chat/${ownSlug()}`) return '/'
+  // the riders of the store's orders are there too
+  if (path.startsWith('/chat/') && path !== `/chat/${ownSlug()}` && !path.startsWith('/chat/rider/')) return '/'
   // the jobs channel is the mall's; a store's own page shows its own jobs (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
   if (path === '/jobs') return '/'
   // and so are its cities' pages (docs/SEO_DESIGN.md §8.9)

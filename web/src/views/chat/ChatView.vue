@@ -70,9 +70,9 @@ async function quiet() {
 async function hide() {
   menu.value = false
   if (!confirm(t('ch.hide_confirm'))) return
-  await customerChatHide(props.slug).then(() => router.replace('/me/messages'), e => { error.value = e.message })
+  await customerChatHide(props.slug).then(() => router.replace('/messages'), e => { error.value = e.message })
 }
-function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/me/messages') }
+function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/messages') }
 </script>
 
 <template>

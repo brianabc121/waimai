@@ -84,18 +84,14 @@ step('the copied link opens the product')
 
 // ---- the messages list: "the card you just copied" ----
 await page.keyboard.press('Escape')
-await page.goto(BASE + '/me/messages')
-await page.waitForSelector(tid('msg-tab-chats'))
-await page.click(tid('msg-tab-chats'))   // without the chat server the page may open on the notices
+await page.goto(BASE + '/messages')
 await page.waitForSelector(tid('clip-bar'))
 await page.waitForSelector(`${tid('clip-bar')} ${tid('card-item')}:has-text("瓶装水")`)
 await page.screenshot({ path: `${SHOTS}/cards-messages-bar.png` })
 await page.click(tid('clip-bar-x'))
 await page.waitForSelector(tid('clip-bar'), { state: 'detached' })
 await page.reload()
-await page.waitForSelector(tid('msg-tab-chats'))
-await page.click(tid('msg-tab-chats'))
-await page.waitForSelector(`${tid('chats-empty')}, ${tid('chats')}`)
+await page.waitForSelector(`${tid('inbox')}[data-ready]`)
 expect(!(await page.locator(tid('clip-bar')).count()), 'a closed card stays closed')
 step('the messages list shows the copied card, and × puts it away')
 

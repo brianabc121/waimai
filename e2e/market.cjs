@@ -96,10 +96,13 @@ await owner.waitForFunction(() => document.querySelector('[data-testid=meet-spot
 await owner.locator(tid('meet-spot-card')).screenshot({ path: `${SHOTS}/xz-b3-01-meet-spot.png` })
 step('the Makati store turns on "二手交易见面点" in its settings')
 async function finish(no) {
+  // the newest with that number: numbers start again each day (Manila time), so an
+  // order of yesterday, made earlier in the same run, can carry it too
   let o
   for (const scope of ['active', 'history']) {
-    o = (await api(owner, 'GET', `/merchant/branches/${bid}/orders?scope=${scope}`)).orders.find(x => x.public_no === no)
-    if (o) break
+    for (const x of (await api(owner, 'GET', `/merchant/branches/${bid}/orders?scope=${scope}`)).orders) {
+      if (x.public_no === no && (!o || x.id > o.id)) o = x
+    }
   }
   expect(o, `order ${no} is on the desk`)
   o = await api(owner, 'POST', `/merchant/orders/${o.id}/accept`, { expected_version: o.version })
@@ -231,7 +234,7 @@ await shot(buyer, 'xz-09-buyer')
 step(`they write from the listing (conversation #${dealId}); a link is turned back`)
 
 // ---- the seller answers from "消息"; the card to meet ----
-await seller.goto(BASE + '/me/messages?tab=chats')
+await seller.goto(BASE + '/messages')
 const crow = seller.locator(`${tid('listing-chat-row')}[href="/me/deals/${dealId}"]`)
 await crow.waitFor()
 expect((await crow.getAttribute('data-side')) === 'seller', 'the seller\'s side')

@@ -438,13 +438,13 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	switch j.To {
 	case "customer":
 		if j.Key != "" {
-			return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.jobs." + j.Key, Body: store, Tag: tag,
+			return a.pushConv(ctx, t.CustomerID, InboxJob, t.ApplicationID, PushMessage{TitleKey: "sys.push.jobs." + j.Key, Body: store, Tag: tag,
 				URL: fmt.Sprintf("/me/jobs/%d", t.ApplicationID)})
 		}
 		if custUnread == 0 || t.CustBlocked {
 			return nil
 		}
-		return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.jobs.store_wrote", Body: store, Tag: tag,
+		return a.pushConv(ctx, t.CustomerID, InboxJob, t.ApplicationID, PushMessage{TitleKey: "sys.push.jobs.store_wrote", Body: store, Tag: tag,
 			URL: fmt.Sprintf("/me/jobs/%d", t.ApplicationID)})
 	case "other":
 		if otherUnread == 0 || t.OtherBlocked || t.BranchID == 0 {

@@ -171,7 +171,7 @@ await cust.waitForSelector(tid('gc-input'), { timeout: 40000 })
 step('a mute of 10 minutes closes the customer\'s box with the time; the member page lets them speak again')
 
 // ---- the customer: the group in their messages, a sticker, a report ----
-await cust.goto(BASE + '/me/messages?tab=chats')
+await cust.goto(BASE + '/messages')
 const groupRow = cust.locator(`${tid('group-row')}[data-id="${gid}"]`)
 await groupRow.waitFor()
 expect((await groupRow.innerText()).includes(name), 'the group is in the list')

@@ -172,7 +172,7 @@ const customerPages = [
   ['me-coupons', '/me/coupons', 'body'],
   ['me-addresses', '/me/addresses', 'body'],
   ['me-favorites', '/me/favorites', 'body'],
-  ['me-messages', '/me/messages', 'body'],
+  ['messages', '/messages', 'body'],
   ['me-support', '/me/support', 'body'],
   ['me-apply', '/me/apply', 'body'],
   ['me-feedback', '/me/feedback', 'body'],

@@ -1305,7 +1305,7 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 		if err != nil || !m.in() || m.ReadSeq >= j.Seq {
 			return err
 		}
-		return a.pushCustomer(ctx, j.CustomerID, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.wants_you", Tag: tag, URL: url})
+		return a.pushConv(ctx, j.CustomerID, InboxGroup, g.ID, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.wants_you", Tag: tag, URL: url})
 	case "notify":
 		rules, err := a.groupRules(ctx)
 		if err != nil {
@@ -1322,7 +1322,7 @@ func (a *App) runGroupAlert(ctx context.Context, j groupAlertJob) error {
 			return err
 		}
 		for _, c := range ids {
-			if err := a.pushCustomer(ctx, c, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.new", Tag: tag, URL: url}); err != nil {
+			if err := a.pushConv(ctx, c, InboxGroup, g.ID, PushMessage{Title: g.Name, BodyKey: "sys.push.grp.new", Tag: tag, URL: url}); err != nil {
 				log.Printf("groups: push to customer %d: %v", c, err)
 			}
 		}

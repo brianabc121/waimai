@@ -1505,7 +1505,7 @@ func (a *App) tellReporters(ctx context.Context, tx pgx.Tx, kind string, id int6
 		if c == 0 {
 			continue
 		}
-		m := Message{Kind: "community", Key: "community.report_" + outcome, Link: "/me/messages"}
+		m := Message{Kind: "community", Key: "community.report_" + outcome, Link: "/messages/notices"}
 		if outcome == "removed" {
 			m.Title, m.TitleEn = "你举报的内容已删除", "What you reported was taken down"
 		} else {

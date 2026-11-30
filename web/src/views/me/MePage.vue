@@ -14,7 +14,7 @@ import { loadProfile, me } from './me'
 // what was sent before (.side) on the right; "narrow" keeps a short form
 // readable. A phone always shows one column.
 // active: the tab of the bottom bar the page belongs to
-const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow'; active?: 'home' | 'orders' | 'me' }>(), { open: false, back: '/me', layout: 'one', active: 'me' })
+const props = withDefaults(defineProps<{ title: string; open?: boolean; back?: string; layout?: 'one' | 'two' | 'split' | 'narrow'; active?: 'home' | 'messages' | 'orders' | 'me' }>(), { open: false, back: '/me', layout: 'one', active: 'me' })
 const route = useRoute(), router = useRouter()
 const ready = ref(props.open)
 

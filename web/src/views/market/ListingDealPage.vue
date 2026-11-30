@@ -91,7 +91,7 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
 </script>
 
 <template>
-  <MePage :title="v ? v.other.name : t('xz.deal')" back="/me/messages">
+  <MePage :title="v ? v.other.name : t('xz.deal')" back="/messages">
     <div v-if="error" class="banner bad" data-testid="ldeal-error">{{ error }}</div>
     <div v-if="!v" class="muted">{{ error ? '' : t('loading') }}</div>
     <template v-else>

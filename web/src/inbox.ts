@@ -1,0 +1,183 @@
+// The customer's inbox (docs/IM_UX_DESIGN.md §5): every conversation, store,
+// platform support, riders, groups, listings, job applications and the
+// notices, in one list. The server puts it together and decides what is red
+// (internal/app/inbox.go); this file reads it and says each row in words.
+import { get, post, put } from './api'
+import { extend, t, pick, intlTag } from './i18n'
+import { lastLine, type ChatThread } from './chat'
+import { riderLastLine, type RiderChatCard } from './riderChat'
+import { groupLastLine, type MyGroup } from './groups'
+import { dealLast, phaseName, type DealRow } from './market'
+import { brandName, statusName, type MyApplication } from './jobs'
+import { messageText, type Message } from './views/me/me'
+import { ownSite, ownSlug } from './site'
+import './cardSends' // the store's offer line
+
+export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'notices'
+export interface InboxFace { slug?: string; name: string; name_en?: string; logo?: string; color?: string }
+export interface InboxRow {
+  kind: InboxKind; id: number; at: string
+  unread: number; red: boolean; official?: boolean
+  pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
+  active: boolean; closed: boolean
+  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; notice?: Message
+}
+export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number; enabled: boolean }
+export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
+
+// On a store's own page the inbox keeps to that store (§5.9).
+const site = () => ownSite() ? `?site=${encodeURIComponent(ownSlug())}` : ''
+export const loadInbox = () => get<Inbox>('/customer/inbox' + site())
+export const setInboxPref = (r: InboxRow, body: InboxPrefIn) => put<Inbox>(`/customer/inbox/${r.kind}/${r.id}${site()}`, body)
+
+export const INBOX_PIN_MAX = 3
+export type InboxFilter = 'all' | 'unread' | 'order' | 'group' | 'deal'
+export const INBOX_FILTERS: InboxFilter[] = ['all', 'unread', 'order', 'group', 'deal']
+export function inFilter(r: InboxRow, f: InboxFilter): boolean {
+  switch (f) {
+    case 'unread': return r.unread > 0 || r.marked
+    case 'order': return r.active
+    case 'group': return r.kind === 'group'
+    case 'deal': return r.kind === 'deal' || r.kind === 'job'
+    default: return true
+  }
+}
+
+// rowName is the name in bold: the store (its brand), the rider, the group,
+// the other side of a listing, the brand that is hiring.
+export function rowName(r: InboxRow): string {
+  switch (r.kind) {
+    case 'store': return r.face ? pick(r.face.name, r.face.name_en ?? '') : r.store?.store_name ?? ''
+    case 'support': return t('sp.title')
+    case 'rider': return r.rider?.peer || t('rc.rider')
+    case 'group': return r.group?.name ?? ''
+    case 'deal': return r.deal?.other.name ?? ''
+    case 'job': return r.job ? brandName(r.job.job.store.brand) : ''
+    case 'notices': return t('ix.notices')
+  }
+}
+
+// rowLast is the second line: the last message, as each list says it.
+export function rowLast(r: InboxRow): string {
+  switch (r.kind) {
+    case 'store': case 'support': return r.store ? lastLine(r.store, 'customer') : ''
+    case 'rider': return r.rider ? riderLastLine(r.rider, 'customer') : ''
+    case 'group': return r.group ? groupLastLine(r.group.last_kind, r.group.last_text) : ''
+    case 'deal': return r.deal ? (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text) : ''
+    case 'job': return r.job?.last_text ?? ''
+    case 'notices': return r.notice ? messageText(r.notice).title : ''
+  }
+}
+
+// mine: the last message is the customer's own, read by the other side or not
+export function rowMine(r: InboxRow): 'read' | 'sent' | '' {
+  if ((r.kind !== 'store' && r.kind !== 'support') || !r.store || r.store.last_sender !== 'customer') return ''
+  return r.store.peer_read_at && r.store.peer_read_at >= r.store.last_at ? 'read' : 'sent'
+}
+
+export interface RowTag { text: string; tone: '' | 'warn' | 'rider' | 'group' | 'info' | 'promo' }
+// rowTag is the small third line: the order under way, the store's offer,
+// whose rider, the group's size, the listing, the job.
+export function rowTag(r: InboxRow): RowTag | null {
+  switch (r.kind) {
+    case 'store':
+      if (r.store?.order) return { text: `#${r.store.order.public_no} ${t('s.' + r.store.order.status)}`, tone: 'warn' }
+      if (r.store?.promo) return { text: t('mst.promo_line'), tone: 'promo' }
+      return null
+    case 'rider': {
+      const c = r.rider
+      if (!c) return null
+      return { text: `${c.store} · #${c.public_no}${c.open ? '' : ' · ' + t('ix.closed')}`, tone: 'rider' }
+    }
+    case 'group': return r.group ? { text: t('ix.members', { n: r.group.members }), tone: 'group' } : null
+    case 'deal': {
+      const d = r.deal
+      if (!d) return null
+      return { text: `${d.listing.title} · ${d.side === 'seller' ? t('xz.you_seller') : phaseName(d.listing.phase)}`, tone: 'info' }
+    }
+    case 'job': return r.job ? { text: `${r.job.job.title} · ${statusName(r.job.status)}`, tone: 'info' } : null
+    default: return null
+  }
+}
+// the word before the tag
+export function tagLabel(r: InboxRow): string {
+  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t('grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : ''
+}
+
+// rowLink opens the conversation. Chat pages keep their addresses for now.
+export function rowLink(r: InboxRow): string {
+  switch (r.kind) {
+    case 'store': return `/chat/${r.store?.slug ?? ''}`
+    case 'support': return '/me/support/chat'
+    case 'rider': return `/chat/rider/${r.rider?.token ?? ''}`
+    case 'group': return `/groups/${r.id}`
+    case 'deal': return `/me/deals/${r.id}`
+    case 'job': return `/me/jobs/${r.id}`
+    case 'notices': return '/messages/notices'
+  }
+}
+
+// when: today the time, then "yesterday", the day of the week, the date
+export function when(at: string): string {
+  if (!at || at.startsWith('0001')) return ''
+  const d = new Date(at), now = new Date()
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((start(now) - start(d)) / 86400000)
+  const tag = intlTag()
+  if (days <= 0) return d.toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (days === 1) return t('ix.yesterday')
+  if (days < 7) return d.toLocaleDateString(tag, { weekday: 'short' })
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+}
+
+// markRead is "mark read" on a row: the conversation is read as if it was
+// opened, and the customer's own mark goes.
+export async function markRead(r: InboxRow) {
+  const reads: Promise<unknown>[] = []
+  if (r.unread > 0) {
+    switch (r.kind) {
+      case 'store': if (r.store?.slug) reads.push(post(`/customer/chats/${r.store.slug}/read`)); break
+      case 'support': reads.push(post('/customer/support/read')); break
+      case 'rider': if (r.rider?.token) reads.push(post(`/customer/rider-chat/${r.rider.token}/read`)); break
+      // the server keeps the seq to the group's last message
+      case 'group': reads.push(post(`/customer/groups/${r.id}/read`, { seq: Number.MAX_SAFE_INTEGER })); break
+      case 'deal': reads.push(post(`/customer/deals/${r.id}/read`)); break
+      case 'job': reads.push(post(`/customer/job-applications/${r.id}/read`)); break
+      case 'notices': reads.push(post('/customer/messages/read', { id: 0 })); break
+    }
+  }
+  await Promise.all(reads)
+  if (r.marked) await setInboxPref(r, { unread: false })
+}
+
+// what the long press and the swipe offer
+export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job'
+export const canArchive = (r: InboxRow) => r.kind !== 'notices'
+
+extend({
+  'ix.search': ['搜索聊天', 'Search chats'],
+  'ix.f_all': ['全部', 'All'], 'ix.f_unread': ['未读', 'Unread'], 'ix.f_order': ['订单', 'Orders'],
+  'ix.f_group': ['粉丝群', 'Groups'], 'ix.f_deal': ['闲置和招聘', 'Second-hand & jobs'],
+  'ix.archived': ['已归档', 'Archived'],
+  'ix.archived_note': ['归档的聊天来了新消息也留在这里；和进行中订单有关的消息会让它回到列表。骑手会话结束 24 小时、闲置和应聘结束后会自动归档。',
+    'Archived chats stay here when new messages come, except messages about an order under way. Rider chats are archived a day after they end, listings and applications when they end.'],
+  'ix.notices': ['通知', 'Notices'],
+  'ix.pin': ['置顶', 'Pin'], 'ix.unpin': ['取消置顶', 'Unpin'],
+  'ix.mute': ['免打扰', 'Mute'], 'ix.unmute': ['取消免打扰', 'Unmute'],
+  'ix.mute_8h': ['8 小时', '8 hours'], 'ix.mute_1w': ['1 周', '1 week'], 'ix.mute_always': ['一直', 'Always'],
+  'ix.mute_hint': ['免打扰的聊天不推送提醒，数字变成灰色，不算进底部的数字', 'Muted chats send no reminders; their number turns grey and is not counted'],
+  'ix.archive': ['归档', 'Archive'], 'ix.unarchive': ['移出归档', 'Unarchive'],
+  'ix.read': ['标为已读', 'Mark read'], 'ix.unread': ['标为未读', 'Mark unread'],
+  'ix.delete': ['删除聊天', 'Delete chat'],
+  'ix.delete_hint': ['只从你的列表删除，对方再发消息会重新出现', 'Only from your list: it comes back with their next message'],
+  'ix.pin_limit': ['最多置顶 3 个聊天，先取消一个', 'You can pin up to 3 chats. Unpin one first'],
+  'ix.more': ['更多', 'More'],
+  'ix.none': ['还没有聊天。下单后可以在这里联系店铺和骑手，也可以随时找平台客服。', 'No chats yet. After you order, talk to the store and the rider here, or write to support at any time.'],
+  'ix.none_filter': ['这里没有聊天', 'No chats here'],
+  'ix.none_archived': ['没有归档的聊天', 'No archived chats'],
+  'ix.yesterday': ['昨天', 'Yesterday'],
+  'ix.closed': ['已结束', 'Ended'],
+  'ix.members': ['{n} 人', '{n} members'],
+  'ix.deal': ['闲置', 'Second-hand'],
+  'ix.muted': ['已免打扰', 'Muted'], 'ix.pinned': ['已置顶', 'Pinned'],
+})

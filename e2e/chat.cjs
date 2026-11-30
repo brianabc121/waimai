@@ -252,8 +252,8 @@ await desk.waitForSelector(`${tid('chat-msg')}:has-text("我到店门口了")`)
 step('the order desk leads to the customer\'s chat, and is told when a customer writes')
 
 // ---- the customer's list of conversations ----
-await page.goto(BASE + '/me/messages')
-await page.waitForSelector(tid('chats'))
+await page.goto(BASE + '/messages')
+await page.waitForSelector(tid('chat-row'))
 expect(await page.locator(tid('chat-row')).count() === 1, 'the customer should have one conversation')
 expect((await page.locator(tid('chat-row')).innerText()).includes('我到店门口了'), 'the list should show the last message')
 await page.screenshot({ path: `${SHOTS}/chat-me-messages.png` })
@@ -354,8 +354,9 @@ step('the platform\'s front page shows the chat server as healthy')
 
 await page.click(tid('chat-more'))
 await page.click(tid('chat-hide'))
-await page.waitForURL(u => u.pathname === '/me/messages')
-await page.waitForSelector(tid('chats-empty'))
+await page.waitForURL(u => u.pathname === '/messages')
+await page.waitForSelector(`${tid('inbox')}[data-ready]`)
+expect(!(await page.locator(tid('chat-row')).count()), 'the store is off the list')
 step('the customer removes the conversation from their own list')
 
 expect(!errors.length, 'browser errors:\n' + errors.join('\n'))
