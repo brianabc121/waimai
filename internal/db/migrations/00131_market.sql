@@ -88,65 +88,66 @@ ALTER TABLE deal_threads ADD CONSTRAINT deal_threads_listing_id_fkey
 ALTER TABLE deal_threads ADD CONSTRAINT deal_threads_listing_check CHECK ((kind = 'listing') = (listing_id IS NOT NULL));
 CREATE UNIQUE INDEX deal_threads_listing ON deal_threads (listing_id, customer_id) WHERE listing_id IS NOT NULL;
 
--- photo: a picture of a detail; meet: the card to meet (§6.4)
-ALTER TABLE deal_messages DROP CONSTRAINT deal_messages_kind_check;
-ALTER TABLE deal_messages ADD CONSTRAINT deal_messages_kind_check
-    CHECK (kind IN ('text', 'interview', 'phone_ask', 'phone', 'hired', 'rejected', 'tip', 'event', 'photo', 'meet'));
-
 -- 停用二手 (§8.6): no listing, no new conversation, until then; ordering goes on.
 ALTER TABLE community_profiles ADD COLUMN market_off_until TIMESTAMPTZ;
 
--- Listings go through the community's queue too, with the reasons of a listing (§8.5).
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_target_kind_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'job', 'deal', 'listing'));
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_reason_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_reason_check
-    CHECK (reason IN ('illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other',
-        'fee', 'place', 'pay', 'discrim', 'filled', 'banned', 'untrue', 'sold'));
-ALTER TABLE moderation_cases DROP CONSTRAINT moderation_cases_target_kind_check;
-ALTER TABLE moderation_cases ADD CONSTRAINT moderation_cases_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'job', 'deal', 'listing'));
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_target_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_target_kind_check
-    CHECK (target_kind IN ('', 'post', 'comment', 'person', 'job', 'deal', 'listing'));
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_kind_check
-    CHECK (kind IN ('remove', 'mute', 'cleanup', 'severe', 'plaza_out', 'plaza_pause', 'hire_off', 'market_off'));
-
-ALTER TABLE customer_messages DROP CONSTRAINT customer_messages_kind_check;
-ALTER TABLE customer_messages ADD CONSTRAINT customer_messages_kind_check
-    CHECK (kind IN ('order', 'service', 'wallet', 'community', 'jobs', 'market'));
+-- Listings go through the community's queue too, with the reasons of a
+-- listing (§8.5); a listing's conversation has pictures and the card to meet
+-- (§6.4). Other migrations change these lists too and may run before or after
+-- this one (客户群 adds 'gmsg' and 'group'), so this adds to whatever list is
+-- there instead of writing the list out.
+-- +goose StatementBegin
+DO $$
+DECLARE r record; have text[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES
+            ('content_reports', 'content_reports_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('content_reports', 'content_reports_reason_check', 'reason', ARRAY['banned', 'untrue', 'sold']),
+            ('moderation_cases', 'moderation_cases_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('moderation_actions', 'moderation_actions_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('moderation_actions', 'moderation_actions_kind_check', 'kind', ARRAY['market_off']),
+            ('customer_messages', 'customer_messages_kind_check', 'kind', ARRAY['market']),
+            ('deal_messages', 'deal_messages_kind_check', 'kind', ARRAY['photo', 'meet'])) v(tbl, con, col, more) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have || r.more) k ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%I IN (%s))', r.tbl, r.con, r.col,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 
 -- +goose Down
 DELETE FROM customer_messages WHERE kind = 'market';
-ALTER TABLE customer_messages DROP CONSTRAINT customer_messages_kind_check;
-ALTER TABLE customer_messages ADD CONSTRAINT customer_messages_kind_check
-    CHECK (kind IN ('order', 'service', 'wallet', 'community', 'jobs'));
 DELETE FROM moderation_actions WHERE kind = 'market_off' OR target_kind = 'listing';
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_kind_check
-    CHECK (kind IN ('remove', 'mute', 'cleanup', 'severe', 'plaza_out', 'plaza_pause', 'hire_off'));
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_target_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_target_kind_check
-    CHECK (target_kind IN ('', 'post', 'comment', 'person', 'job', 'deal'));
 DELETE FROM moderation_cases WHERE target_kind = 'listing';
-ALTER TABLE moderation_cases DROP CONSTRAINT moderation_cases_target_kind_check;
-ALTER TABLE moderation_cases ADD CONSTRAINT moderation_cases_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'job', 'deal'));
 DELETE FROM content_reports WHERE target_kind = 'listing' OR reason IN ('banned', 'untrue', 'sold');
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_reason_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_reason_check
-    CHECK (reason IN ('illegal', 'sexual', 'violence', 'harass', 'privacy', 'scam', 'fake', 'spam', 'minor', 'other',
-        'fee', 'place', 'pay', 'discrim', 'filled'));
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_target_kind_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'job', 'deal'));
-ALTER TABLE community_profiles DROP COLUMN market_off_until;
 DELETE FROM deal_messages WHERE kind IN ('photo', 'meet');
-ALTER TABLE deal_messages DROP CONSTRAINT deal_messages_kind_check;
-ALTER TABLE deal_messages ADD CONSTRAINT deal_messages_kind_check
-    CHECK (kind IN ('text', 'interview', 'phone_ask', 'phone', 'hired', 'rejected', 'tip', 'event'));
+-- +goose StatementBegin
+DO $$
+DECLARE r record; have text[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES
+            ('content_reports', 'content_reports_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('content_reports', 'content_reports_reason_check', 'reason', ARRAY['banned', 'untrue', 'sold']),
+            ('moderation_cases', 'moderation_cases_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('moderation_actions', 'moderation_actions_target_kind_check', 'target_kind', ARRAY['listing']),
+            ('moderation_actions', 'moderation_actions_kind_check', 'kind', ARRAY['market_off']),
+            ('customer_messages', 'customer_messages_kind_check', 'kind', ARRAY['market']),
+            ('deal_messages', 'deal_messages_kind_check', 'kind', ARRAY['photo', 'meet'])) v(tbl, con, col, more) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have) k WHERE k <> ALL (r.more) ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%I IN (%s))', r.tbl, r.con, r.col,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
+ALTER TABLE community_profiles DROP COLUMN market_off_until;
 DELETE FROM deal_threads WHERE kind = 'listing';
 DROP INDEX deal_threads_listing;
 ALTER TABLE deal_threads DROP CONSTRAINT deal_threads_listing_check;
