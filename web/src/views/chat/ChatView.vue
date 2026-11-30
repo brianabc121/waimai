@@ -6,6 +6,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
 import { touched } from '../../im/local'
+import { inPane } from '../../im/pane'
+import { typingAt, typingOf, typingText } from '../../im/typing'
+import { useLive } from '../../live'
 import { customerChat, customerChatHide, customerChatQuiet, customerChatRead, describeChat, type CustomerChat } from '../../chat'
 import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { loadProfile } from '../me/me'
@@ -84,6 +87,12 @@ const current = computed(() => {
   const all = [...open, ...recent]
   return all.length ? { o: all[0], more: all.length - 1 } : null
 })
+// "正在输入…" (§6.14): heard on the customer's stream, which the inbox
+// beside an open conversation already keeps open
+const pane2 = inPane()
+useLive(() => pane2.value ? null : '/customer/events', () => {})
+const typingKey = computed(() => info.value?.thread_id ? `store:${info.value.thread_id}` : '')
+const theyType = typingOf(() => typingKey.value)
 const hours = computed(() => info.value?.open_time && info.value.close_time && info.value.open_time !== info.value.close_time ? `${info.value.open_time}–${info.value.close_time}` : '')
 </script>
 
@@ -95,7 +104,8 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
       <router-link v-if="info" class="ch-who" :to="storePath(info.slug)">
         <span class="ch-ava" aria-hidden="true">{{ [...name][0] || '' }}</span>
         <span class="ch-ttl"><b>{{ name }}</b>
-          <small :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
+          <small v-if="theyType" class="ix-typing" data-testid="chat-typing">{{ typingText(theyType) }}</small>
+          <small v-else :class="{ on: info.open_now }" data-testid="chat-open">{{ t(info.open_now ? 'ch.open' : 'ch.closed') }}<template v-if="hours"> · {{ hours }}</template></small></span>
       </router-link>
       <b v-else class="ch-who">{{ t('ch.title') }}</b>
       <span class="right row"><a v-if="info?.phone" class="ch-call" :href="`tel:${info.phone}`" :aria-label="t('ch.call')" :title="t('ch.call')">
@@ -117,6 +127,7 @@ const hours = computed(() => info.value?.open_time && info.value.close_time && i
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner ok" style="margin:12px" data-testid="chat-note">{{ note }}</div>
     <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="blocked" :title="name" :unread="info.unread" :draft-key="info.thread_id ? `store:${info.thread_id}` : `store:s:${info.slug}`"
+      :typing-key="typingKey" :typing="typingAt(`/customer/chats/${slug}`)"
       :upload-path="`/customer/chats/${slug}/images`" :orders="info.orders" :brand="info.brand_id" :slug="info.slug" :card-brand="info.brand_id" :bot-owner="pick(info.store_name, info.store_name_en)" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)" @optout="noMore">
       <template #top>
         <div class="ch-tip" data-testid="chat-privacy">{{ t('ch.privacy') }}<template v-if="info.assist?.on">{{ t(info.assist.remember ? 'ast.privacy_mem' : 'ast.privacy') }}</template></div>

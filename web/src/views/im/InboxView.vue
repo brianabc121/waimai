@@ -20,6 +20,7 @@ import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { siteUnread } from '../../inboxBadge'
 import { draftOf, onTouched } from '../../im/local'
+import { typingIn, typingText } from '../../im/typing'
 import { inPane } from '../../im/pane'
 import {
   INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
@@ -280,7 +281,8 @@ function back() { void router.replace('/messages') }
           </span>
           <span class="mid">
             <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /></span>
-            <span v-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
+            <span v-if="typingIn(convKey(r))" class="last ix-typing" data-testid="inbox-typing">{{ typingText(typingIn(convKey(r))) }}</span>
+            <span v-else-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
             <span v-else class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
                 <svg v-if="rowMine(r) === 'read'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7" /></svg>
                 <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5L20 7" /></svg></span><em v-if="r.group?.alert" class="at" data-testid="group-row-alert">{{ t('grp.alert.' + r.group.alert) }}</em><em v-else-if="r.group?.new_notice" class="at">{{ t('grp.notice_new') }}</em>{{ rowLast(r) }}</span>

@@ -439,6 +439,7 @@ func (a *App) riderChatWritable(ctx context.Context, tx pgx.Tx, v RiderChatViewe
 // RiderChatSend adds a message of the customer or the rider.
 func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int64, in RiderChatInput) (*RiderMessage, error) {
 	side := v.side()
+	typingDone(side + idStr(orderID))
 	in.Text, in.ClientID = strings.TrimSpace(in.Text), strings.TrimSpace(in.ClientID)
 	if len(in.ClientID) > 64 {
 		return nil, ErrValidation("client_id too long")

@@ -16,6 +16,7 @@ import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import { dayLabel, layout } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
 import { draftOf, setDraft, touched } from '../../im/local'
+import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import '../im/im.css'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const props = defineProps<{
   interview?: Interview | null; status?: string; phoneSent?: boolean; storeName?: string
   draftKey?: string // the customer's: where the words not sent are kept on this device
   unread?: number // the other side's messages not read when it opened: the line over them
+  typingKey?: string // where "正在输入…" of the other side is heard: deal:<thread>, job:<application>
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
@@ -55,6 +57,7 @@ async function send() {
   if (!text || busy.value) return
   busy.value = true; error.value = ''
   try {
+    ping.reset()
     const r = await sendDeal(props.at, text, clientId(), locale.value)
     body.value = ''
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
@@ -71,8 +74,13 @@ function changeTime() { emit('interview', 'change', changeNote.value.trim()); as
 // how the list scrolls: new messages count on the "↓" button while reading above
 const scroll = useChatScroll(list)
 function markRead() { if (document.visibilityState === 'visible') void readDeal(props.at).catch(() => null).then(touched) }
+// "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
+const theyType = typingOf(() => props.typingKey)
+const ping = pinger(() => typingAt(props.at.base)())
+function typed() { if (writable.value && props.typingKey) ping(body.value) }
 watch(() => props.deal.messages.length, (n, was) => {
   const fresh = props.deal.messages.slice(was ?? 0)
+  if (fresh.some(m => !m.mine && m.sender !== 'system')) heard(props.typingKey)
   scroll.arrived(!fresh.some(m => !m.mine && m.sender !== 'system'), fresh.filter(m => !m.mine).length)
   markRead()
 })
@@ -93,6 +101,7 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
   <div class="deal" data-testid="deal">
     <div class="dhead small">
       <span v-if="!deal.open" class="muted">{{ t('dl.closed') }}</span>
+      <span v-else-if="theyType" class="ix-typing" data-testid="deal-typing">{{ typingText(theyType, side === 'store') }}</span>
       <span v-else-if="deal.closes_at" class="muted">{{ t('dl.closes', { day: dayOf(deal.closes_at) }) }}</span>
       <span v-else></span>
       <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
@@ -183,7 +192,7 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
     <div v-else-if="deal.blocked_me" class="banner info small">{{ t('dl.blocked_me') }}</div>
     <div v-if="error" class="banner bad small" data-testid="deal-error">{{ error }}</div>
     <form v-if="writable" class="dbox" @submit.prevent="send">
-      <textarea v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send"></textarea>
+      <textarea v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send" @input="typed"></textarea>
       <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="deal-send">{{ t('dl.send') }}</button>
       <slot name="tools" />
     </form>

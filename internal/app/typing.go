@@ -1,0 +1,231 @@
+package app
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// "正在输入…" (docs/IM_UX_DESIGN.md §6.14). While one side of a one-to-one
+// conversation writes, its page tells the server every few seconds and the
+// other side hears it over the live stream; nothing is stored. A store's
+// customer sees "正在输入…", never which member of the staff writes; the
+// message assistant shows "助手正在输入…" while it thinks of an answer.
+// Groups have none.
+
+// Typing is the hint, as the side told reads it.
+type Typing struct {
+	Kind  string `json:"k"`            // store, support, rider, deal, job
+	ID    int64  `json:"id,omitempty"` // the conversation as that side knows it
+	Party string `json:"p,omitempty"`  // support, for the platform: c_<id> or s_<id>
+	Who   string `json:"w"`            // customer, store, platform, rider, bot
+	Secs  int    `json:"s,omitempty"`  // how long it holds; 6 when 0
+}
+
+// TypingGap is how often a page may say it is still writing. Pages say it
+// every 3 seconds; they start again at once after a message, which this
+// lets through.
+const TypingGap = time.Second
+
+var (
+	typingSeen  sync.Map // who and where -> when last told
+	typingCount atomic.Int64
+)
+
+// typingSoon says the same writer was told about a moment ago: once every
+// TypingGap is enough. Old entries are dropped now and then.
+func typingSoon(key string) bool {
+	now := time.Now()
+	if v, ok := typingSeen.Load(key); ok && now.Sub(v.(time.Time)) < TypingGap {
+		return true
+	}
+	typingSeen.Store(key, now)
+	if typingCount.Add(1)%500 == 0 {
+		typingSeen.Range(func(k, v any) bool {
+			if now.Sub(v.(time.Time)) > time.Minute {
+				typingSeen.Delete(k)
+			}
+			return true
+		})
+	}
+	return false
+}
+
+// typingDone: a message went, so the writer's next "正在输入…" is news at once
+func typingDone(key string) { typingSeen.Delete(key) }
+
+func (a *App) tellTyping(ctx context.Context, key string, ev Event) error {
+	if typingSoon(key) {
+		return nil
+	}
+	return notify(ctx, a.DB, ev)
+}
+
+// CustomerTyping: a customer writes in one of their conversations. id is the
+// conversation as their inbox names it (inbox.go): the thread of a store
+// chat, 0 for support, the order of a rider chat, the thread of a deal, the
+// application of a job.
+func (a *App) CustomerTyping(ctx context.Context, customerID int64, kind string, id int64) error {
+	key := "c" + idStr(customerID) + kind + idStr(id)
+	switch kind {
+	case InboxStore:
+		var bid int64
+		err := a.DB.QueryRow(ctx, `SELECT branch_id FROM chat_threads WHERE id=$1 AND customer_id=$2`, id, customerID).Scan(&bid)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// the store's desk knows the conversation by the customer
+		return a.tellTyping(ctx, key, Event{BranchID: bid, Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
+	case InboxSupport:
+		return a.tellTyping(ctx, key, Event{Platform: true, Typing: &Typing{Kind: InboxSupport, Party: CustomerParty(customerID), Who: "customer"}})
+	case InboxRider:
+		return a.RiderChatTyping(ctx, RiderChatViewer{CustomerID: customerID}, id)
+	case InboxDeal:
+		if _, err := a.MyListingThread(ctx, customerID, id); err != nil {
+			return err
+		}
+		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, id)
+	case InboxJob:
+		t, err := a.MyApplicationThread(ctx, customerID, id)
+		if err != nil {
+			return err
+		}
+		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, t)
+	}
+	return ErrValidation("this conversation has no typing")
+}
+
+// CustomerChatTyping: the customer writes on a store's chat page, which has
+// no conversation yet before the first message.
+func (a *App) CustomerChatTyping(ctx context.Context, customerID int64, slug string) error {
+	if typingSoon("c" + idStr(customerID) + "s" + slug) {
+		return nil
+	}
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return err
+	}
+	return notify(ctx, a.DB, Event{BranchID: b.ID, Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
+}
+
+// StoreTyping: someone at the store's desk writes to a customer.
+func (a *App) StoreTyping(ctx context.Context, branchID, customerID int64) error {
+	if typingSoon("b" + idStr(branchID) + "c" + idStr(customerID)) {
+		return nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT id FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, branchID, customerID)
+	if err != nil {
+		return err
+	}
+	ids, err := scanIDs(rows)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := notify(ctx, a.DB, Event{CustomerID: customerID, Typing: &Typing{Kind: InboxStore, ID: id, Who: "store"}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// StoreSupportTyping: a store writes to the platform.
+func (a *App) StoreSupportTyping(ctx context.Context, branchID int64) error {
+	return a.tellTyping(ctx, "s"+idStr(branchID), Event{Platform: true,
+		Typing: &Typing{Kind: InboxSupport, Party: StoreParty(branchID), Who: "store"}})
+}
+
+// PlatformTyping: an administrator answers a customer or a store.
+func (a *App) PlatformTyping(ctx context.Context, party string) error {
+	kind, id, err := a.supportParty(ctx, party)
+	if err != nil {
+		return err
+	}
+	ev := Event{Typing: &Typing{Kind: InboxSupport, Who: "platform"}}
+	if kind == "store" {
+		ev.BranchID = id
+	} else {
+		ev.CustomerID = id
+	}
+	return a.tellTyping(ctx, "p"+party, ev)
+}
+
+// RiderChatTyping: the customer or the rider writes about an order. A
+// rider who was replaced, and the store's page, only read.
+func (a *App) RiderChatTyping(ctx context.Context, v RiderChatViewer, orderID int64) error {
+	side := v.side()
+	if side != "customer" && side != "rider" {
+		return nil
+	}
+	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
+	if err != nil || t.former || !t.open(0) {
+		return err
+	}
+	ty := &Typing{Kind: InboxRider, ID: orderID, Who: side}
+	ev := Event{Typing: ty, CustomerID: t.CustomerID}
+	if side == "customer" {
+		if t.RiderID == 0 {
+			return nil
+		}
+		ev = Event{Typing: ty, RiderIDs: []int64{t.RiderID}}
+	}
+	return a.tellTyping(ctx, side+idStr(orderID), ev)
+}
+
+// DealTyping: a side of a second-hand deal or of a job application writes.
+// The seller and the buyer know a deal by its thread, both sides of a job by
+// the application.
+func (a *App) DealTyping(ctx context.Context, p DealParty, threadID int64) error {
+	t, err := loadDealThread(ctx, a.DB, threadID, false)
+	if err != nil {
+		return err
+	}
+	if !t.belongs(p) {
+		return errDealNotFound
+	}
+	if !t.open() {
+		return nil
+	}
+	kind, id := InboxDeal, t.ID
+	if t.ApplicationID != 0 {
+		kind, id = InboxJob, t.ApplicationID
+	}
+	ty := &Typing{Kind: kind, ID: id, Who: "customer"}
+	var ev Event
+	switch {
+	case t.sideOf(p) == "other": // the store or the seller, to the applicant or the buyer
+		if p.BranchID != 0 {
+			ty.Who = "store"
+		}
+		ev = Event{CustomerID: t.CustomerID, Typing: ty}
+	case t.BranchID != 0:
+		ev = Event{BranchID: t.BranchID, Typing: ty}
+	default:
+		ev = Event{CustomerID: t.SellerID, Typing: ty}
+	}
+	return a.tellTyping(ctx, t.sideOf(p)+"d"+idStr(threadID), ev)
+}
+
+// botTyping: the assistant is about to think of an answer (§6.14, Q16).
+func (a *App) botTyping(ctx context.Context, c *assistCase) {
+	ty := &Typing{Kind: c.Kind, Who: "bot", Secs: 20}
+	ev := Event{Typing: ty}
+	switch {
+	case c.Kind == InboxStore:
+		ty.ID, ev.CustomerID = c.ThreadID, c.CustomerID
+	case c.CustomerID != 0:
+		ev.CustomerID = c.CustomerID
+	case c.BranchID != 0:
+		ev.BranchID = c.BranchID
+	default:
+		return
+	}
+	_ = notify(ctx, a.DB, ev) // only a hint
+}
+
+func idStr(n int64) string { return strconv.FormatInt(n, 10) }

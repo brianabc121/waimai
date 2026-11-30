@@ -61,7 +61,7 @@ const answer = (reply: 'ok' | 'change', note: string) => act(() => replyIntervie
         </div>
       </div>
       <div v-if="app.deal" class="card">
-        <DealChat :deal="app.deal" side="customer" :at="at" :draft-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
+        <DealChat :deal="app.deal" side="customer" :at="at" :draft-key="`job:${app.id}`" :typing-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
           @changed="load" @interview="answer" @phone="givePhone" />
       </div>
       <p class="small muted pr">{{ t('jb.promise_text') }}</p>

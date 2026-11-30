@@ -30,6 +30,7 @@ import '../im/im.css'
 import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
 import { useChatScroll } from '../../im/scroll'
 import { draftOf, setDraft, touched } from '../../im/local'
+import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import MsgMeta, { type Tick } from '../im/MsgMeta.vue'
 import JumpDown from '../im/JumpDown.vue'
 import ImageGrid from '../im/ImageGrid.vue'
@@ -65,9 +66,14 @@ function add(more: RiderMsg[]) {
     if (i >= 0) pending.splice(i, 1)
   }
   if (!grew) return
+  if (theirs && info.value) heard(`rider:${info.value.order_id}`)
   list.value.sort((a, b) => a.id - b.id)
   if (opened) scroll.arrived(!theirs, theirs)
 }
+// "正在输入…" both ways (docs/IM_UX_DESIGN.md §6.14)
+const theyType = typingOf(() => info.value ? `rider:${info.value.order_id}` : null)
+const ping = pinger(() => typingAt(base.value)())
+function typed() { if (info.value?.can_send) ping(draft.value) }
 const lastId = () => list.value.length ? list.value[list.value.length - 1].id : 0
 
 async function load() {
@@ -119,6 +125,7 @@ onBeforeUnmount(() => {
 const draft = ref('')
 async function deliver(p: Pending) {
   p.state = 'sending'; p.error = ''
+  ping.reset()
   try { add([await p.again()]); touched() } catch (e) {
     p.state = 'failed'; p.error = riderChatError(e)
     void load().catch(() => null) // why it failed may show: closed, or another rider
@@ -301,7 +308,8 @@ function goBack() {
           <svg v-if="side === 'customer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3" /><circle cx="18.5" cy="17" r="3" /><path d="M8.5 17h5l3-6h-4l-2-3H8M16.5 11l2 6" /></svg>
           <template v-else>{{ [...peerName][0] || '' }}</template></span>
         <span class="ch-ttl"><b data-testid="rc-peer">{{ peerName }}</b>
-          <small>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
+          <small v-if="theyType" class="ix-typing" data-testid="rc-typing">{{ typingText(theyType) }}</small>
+          <small v-else>{{ t(side === 'customer' ? 'rc.rider' : 'rc.customer') }} · {{ info.store }} · {{ t('rc.order', { no: info.public_no }) }}</small></span>
       </span>
       <b v-else class="ch-who">{{ t(side === 'customer' ? 'rc.title' : 'rc.contact_customer') }}</b>
       <span class="right row"><button v-if="info?.calls && info.can_send" class="ch-call" :aria-label="t('rc.call')" :title="t('rc.call')" data-testid="rc-call" @click="call">
@@ -402,7 +410,7 @@ function goBack() {
             <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="rc-stickers" @click="stk = !stk">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
             </button>
-            <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key" @focus="stk = false"></textarea>
+            <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="t('ch.input')" data-testid="rc-input" @keydown="key" @input="typed" @focus="stk = false"></textarea>
             <button type="button" class="cp-tool" :title="t('lc.tool')" :aria-label="t('lc.tool')" data-testid="rc-loc" @click="placing = true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4-5-7-8.200-7-11.500a7 7 0 0 1 14 0C19 12.800 16 16 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg>
             </button>
