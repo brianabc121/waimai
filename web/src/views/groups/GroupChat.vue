@@ -18,7 +18,7 @@ import { startRelay } from '../../relay'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
 import { couponTitle } from '../../coupons'
 import {
-  claimGroupPerk, clientId, groupError, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
+  claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
   leaveGroup, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
@@ -31,6 +31,13 @@ import GroupBubble from './GroupBubble.vue'
 import GroupReport from './GroupReport.vue'
 import '../chat/chatpage.css'
 import '../chat/chatpane.css'
+import '../im/im.css'
+import { layout, PHOTO_MAX } from '../../im/msgs'
+import { useChatScroll } from '../../im/scroll'
+import { draftOf, setDraft, touched } from '../../im/local'
+import JumpDown from '../im/JumpDown.vue'
+import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
+import PhotoSend from '../im/PhotoSend.vue'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()
@@ -47,19 +54,33 @@ const signedIn = ref(false)
 interface Pending { m: GroupMsg; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
 const pending = reactive<Pending[]>([])
 
-function nearBottom() { const el = box.value; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120 }
-function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
-function add(ms: GroupMsg[]) {
-  const stick = nearBottom()
+// how the list scrolls (docs/IM_UX_DESIGN.md §6.4): earlier messages come in
+// at the top without a jump; new ones count on the "↓" button while reading above
+const scroll = useChatScroll(box, { older: () => older(), hasOlder: () => more.value })
+function toBottom() { scroll.toBottom() }
+// the first new message when the group opened, and the messages naming me
+// not seen yet: the "@" button goes to each in turn
+const newSeq = ref(0), newCount = ref(0), ats = ref<number[]>([])
+function add(ms: GroupMsg[], opening = false) {
   seedStickers(side, ms.flatMap(m => m.sticker ? [m.sticker] : []))
+  let theirs = 0
   for (const m of ms) {
     const i = list.value.findIndex(x => x.seq === m.seq)
-    if (i >= 0) list.value[i] = m; else list.value.push(m)
+    if (i >= 0) list.value[i] = m
+    else {
+      list.value.push(m)
+      if (!m.mine && m.kind !== 'deleted') theirs++
+      if (m.at_me && !opening && !scroll.atBottom.value) ats.value.push(m.seq)
+    }
     const p = m.client_id ? pending.findIndex(x => x.m.client_id === m.client_id) : -1
     if (p >= 0) pending.splice(p, 1)
   }
   list.value.sort((a, b) => a.seq - b.seq)
-  if (stick) toBottom()
+  if (!opening) scroll.arrived(!theirs, theirs)
+}
+function nextAt() {
+  const seq = ats.value.shift()
+  if (seq && scroll.reveal(`[data-seq="${seq}"]`)) { picked.value = 0 }
 }
 const lastSeq = () => list.value.length ? list.value[list.value.length - 1].seq : 0
 
@@ -90,7 +111,7 @@ function markRead(now = false) {
   const left = 10_000 - (Date.now() - readAt)
   if (left > 0 && !now) { readTimer = window.setTimeout(() => markRead(), left); return }
   readSent = last; readAt = Date.now()
-  void groupRead(gid.value, last).catch(() => null)
+  void groupRead(gid.value, last).catch(() => null).then(touched)
 }
 
 // A hint brings only what is new (§17.6); the whole page is read again when
@@ -108,7 +129,15 @@ async function load(hint = false) {
   const v = await groupPage(gid.value, first ? {} : { after: lastSeq() })
   view.value = v
   state = v.state; fullAt = Date.now(); readSeen = v.me.read_seq
-  if (first) { more.value = v.more; list.value = []; add(v.messages); toBottom() } else add(v.messages)
+  if (first) {
+    more.value = v.more; list.value = []; add(v.messages, true)
+    // open at the first message not read yet, under "N new messages" (§6.4)
+    const fresh = list.value.filter(m => m.seq > v.me.read_seq && !m.mine && m.kind !== 'deleted')
+    newSeq.value = fresh[0]?.seq ?? 0; newCount.value = fresh.length
+    ats.value = fresh.filter(m => m.at_me).map(m => m.seq)
+    scroll.openAt(newSeq.value ? '[data-new]' : undefined)
+    if (!draft.value) draft.value = draftOf(`group:${gid.value}`)
+  } else add(v.messages)
   takeAway(v.gone)
   if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
   ready.value = true
@@ -127,16 +156,19 @@ onMounted(async () => {
 onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
 watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
 
-async function older() {
-  if (!list.value.length) return
-  const el = box.value, h = el?.scrollHeight ?? 0
-  try {
-    const v = await groupPage(gid.value, { before: list.value[0].seq })
-    more.value = v.more
-    seedStickers(side, v.messages.flatMap(m => m.sticker ? [m.sticker] : []))
-    list.value = [...v.messages.filter(m => !list.value.some(x => x.seq === m.seq)), ...list.value]
-    void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - h })
-  } catch (e) { notice.value = groupError(e) }
+// older reads the page before the first message shown; the scroller keeps
+// what was on screen where it was
+let readingOlder: Promise<void> | null = null
+function older(): Promise<void> {
+  return readingOlder ??= (async () => {
+    if (!list.value.length || !more.value) return
+    try {
+      const v = await groupPage(gid.value, { before: list.value[0].seq })
+      more.value = v.more
+      seedStickers(side, v.messages.flatMap(m => m.sticker ? [m.sticker] : []))
+      list.value = [...v.messages.filter(m => !list.value.some(x => x.seq === m.seq)), ...list.value]
+    } catch (e) { notice.value = groupError(e) }
+  })().finally(() => { readingOlder = null })
 }
 
 // ---- the notice: shown in full when tapped, lit once when new (§8.2) ----
@@ -158,7 +190,7 @@ const canSend = computed(() => !!me.value?.member && !!me.value.can_send && view
 async function deliver(p: Pending) {
   p.state = 'sending'
   try {
-    add([await p.again()])
+    add([await p.again()]); touched()
     const slow = view.value?.me.slow_secs ?? 0
     if (slow > 0) countDown(slow)
   } catch (e) {
@@ -213,14 +245,24 @@ function stkLocked() { bigMsg.value = null; notice.value = t('ch.err_STICKER_NOT
 
 // "+": a picture, or the store's products as cards
 const plus = ref(false), picking = ref(false)
+// pictures: up to 9 looked at first, with a line of words after them (§6.10);
+// each still goes past the platform's check before others see it
+const photos = ref<File[] | null>(null)
 function pickImage(e: Event) {
-  const el = e.target as HTMLInputElement, file = el.files?.[0]
+  const el = e.target as HTMLInputElement, files = [...(el.files ?? [])]
   el.value = ''; plus.value = false
-  if (!file || wait.value > 0) return
-  const local = URL.createObjectURL(file)
-  if (!canSend.value) return
-  if (me.value?.gate?.length) { gateThen = () => pickFile(file, local); void openGate(); return }
-  pickFile(file, local)
+  if (!files.length || wait.value > 0 || !canSend.value) return
+  photos.value = files
+}
+function sendPhotos(files: File[], caption: string) {
+  photos.value = null
+  if (!canSend.value || wait.value > 0) return
+  const go = () => {
+    for (const file of files.slice(0, PHOTO_MAX)) pickFile(file, URL.createObjectURL(file))
+    if (caption) queue({ kind: 'text', body: caption })
+  }
+  if (me.value?.gate?.length) { gateThen = go; void openGate(); return }
+  go()
 }
 function pickFile(file: File, local: string) {
   const client_id = clientId()
@@ -386,8 +428,19 @@ async function unhide(handle?: string) {
 function reportGroup() { info.value = false; reporting.value = { seq: 0, title: t('grp.report_group_title') } }
 
 // ---- showing ----
-const stamp = (i: number) => i === 0 || Date.parse(list.value[i].sent_at) - Date.parse(list.value[i - 1].sent_at) > 5 * 60 * 1000
-const clockOf = (at: string) => new Date(at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// the days and the runs of one sender (§6.3)
+const lay = computed(() => layout(list.value, m => Date.parse(m.sent_at),
+  m => m.kind === 'deleted' || m.kind === 'perk' ? '' : m.mine ? 'me' : `${m.who.kind}:${m.who.handle ?? m.who.name}`))
+// pictures full screen: those every member can see
+const picAt = ref(-1)
+const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && !m.image.startsWith('blob:') && m.status !== 'pending')
+  .map(m => ({ key: String(m.seq), src: groupImageUrl(m.image!), at: m.sent_at, who: m.mine ? t('ix.me') : m.who.name })))
+function viewPic(m: GroupMsg) { picAt.value = pics.value.findIndex(p => p.key === String(m.seq)) }
+function locate(key: string) { picAt.value = -1; scroll.reveal(`[data-seq="${key}"]`) }
+// the words not sent stay on this device (§6.5)
+let draftTimer = 0
+watch(draft, v => { if (!gid.value) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(`group:${gid.value}`, v), 300) })
+onBeforeUnmount(() => { if (gid.value) { clearTimeout(draftTimer); setDraft(`group:${gid.value}`, draft.value) } })
 // the welcome stands where the member came in: after what was said before
 const welcomeAt = computed(() => {
   const j = me.value?.joined_at
@@ -427,8 +480,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <div v-if="notice" class="banner" style="margin:8px 12px 0" data-testid="gc-notice-line" @click="notice = ''">{{ notice }}</div>
 
     <div v-if="view" class="cpane">
-      <div ref="box" class="cp-list gc-list" data-testid="gc-list" @click.self="picked = 0">
-        <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="older">{{ t('grp.more') }}</button>
+      <div class="ix-wrap">
+      <div ref="box" class="cp-list gc-list" role="log" :aria-label="view.group.name" data-testid="gc-list" @click.self="picked = 0">
+        <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="scroll.older()">{{ t('grp.more') }}</button>
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
         <template v-for="(m, i) in list" :key="m.seq">
           <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
@@ -440,10 +494,11 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
               <router-link v-if="gift.status === 'unused' && view.slug" :to="storePath(view.slug)" data-testid="gc-gift-use">{{ t('cm.use') }}</router-link>
             </div>
           </div>
-          <div v-if="stamp(i)" class="cp-day">{{ clockOf(m.sent_at) }}</div>
-          <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming"
+          <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
+          <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
+          <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
             :perk-busy="!!m.perk && perkBusy === m.perk.id" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)">
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
               <button v-if="canSend" type="button" data-testid="gc-answer" @click="answer(m)">{{ t('grp.reply') }}</button>
               <button v-if="!m.mine && m.who.kind === 'customer'" type="button" data-testid="gc-hide" @click="hide(m)">{{ t('grp.hide') }}</button>
@@ -464,6 +519,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
           @pick="p.state === 'failed' && deliver(p)" />
         <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t('grp.slow_tip', { n: view.me.slow_secs }) }}</div>
       </div>
+      <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
+      <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" :at="ats.length" @down="scroll.toBottom(true)" @at="nextAt" />
+      </div>
 
       <div v-if="closed" class="cp-blocked gc-closed" data-testid="gc-closed" :data-why="view.me.member ? view.me.why : 'left'">
         {{ closed }}
@@ -479,19 +537,23 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <StickerSuggest v-if="!stk && wait <= 0" :side="side" :text="draft" @pick="suggested" />
         <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
         <div v-if="plus" class="gc-plus" data-testid="gc-plus-menu">
-          <label class="gc-plus-it"><input type="file" accept="image/*" hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
+          <label class="gc-plus-it"><input type="file" accept="image/*" multiple hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
           <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
           <button type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
         </div>
-        <form class="cp-box gc-box" @submit.prevent="send">
-          <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="gc-stickers" @click="stk = !stk; plus = false">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
-          </button>
-          <textarea ref="input" v-model="draft" rows="1" :maxlength="GROUP_TEXT_MAX" :placeholder="wait > 0 ? t('grp.wait', { n: wait }) : t('grp.input')" :class="{ waiting: wait > 0 }"
-            data-testid="gc-input" @keydown="key" @focus="stk = false; plus = false"></textarea>
-          <button v-if="!draft.trim()" type="button" class="cp-tool" :aria-label="t('ch.more')" :aria-expanded="plus" data-testid="gc-plus" @click="plus = !plus; stk = false">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg></button>
-          <button v-else class="btn primary" :disabled="wait > 0" data-testid="gc-send">{{ wait > 0 ? wait + 's' : t('ch.send') }}</button>
+        <form class="cp-box gc-box ix-box" @submit.prevent="send">
+          <div class="ix-pill">
+            <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="gc-stickers" @click="stk = !stk; plus = false">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
+            </button>
+            <textarea ref="input" v-model="draft" rows="1" :maxlength="GROUP_TEXT_MAX" :placeholder="wait > 0 ? t('grp.wait', { n: wait }) : t('grp.input')" :class="{ waiting: wait > 0 }"
+              data-testid="gc-input" @keydown="key" @focus="stk = false; plus = false"></textarea>
+            <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('ch.more')" :aria-label="t('ch.more')" :aria-expanded="plus" data-testid="gc-plus" @click="plus = !plus; stk = false">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg></button>
+          </div>
+          <button class="ix-send" :disabled="!draft.trim() || wait > 0" :aria-label="t('ch.send')" :title="t('ch.send')" data-testid="gc-send">
+            <span v-if="wait > 0" class="ix-wait">{{ wait }}s</span>
+            <svg v-else class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.400 20.400 21 12 3.400 3.600 3.400 10l12.600 2-12.600 2z" /></svg></button>
         </form>
       </template>
     </div>
@@ -543,6 +605,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     </div>
 
     <CardPicker v-if="picking && view" mode="customer" :slug="view.slug" @send="sendCards" @close="picking = false" />
+    <PhotoSend v-if="photos && view" :files="photos" :to="view.group.name" @close="photos = null" @send="sendPhotos" />
+    <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="view?.group.name" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canSend" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
   </div>

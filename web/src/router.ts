@@ -58,11 +58,23 @@ export const router = createRouter({
     { path: '/me/favorites', component: () => import('./views/me/MeFavorites.vue') },
     { path: '/me/memories', component: () => import('./views/me/MeMemories.vue') },
     { path: '/me/support', component: () => import('./views/me/MeSupport.vue') },
-    { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
-    // the messages (docs/IM_UX_DESIGN.md §5): every conversation in one list, the notices one row of it
-    { path: '/messages', component: () => import('./views/im/InboxView.vue') },
-    { path: '/messages/notices', component: () => import('./views/im/NoticesView.vue') },
+    // the messages (docs/IM_UX_DESIGN.md §5): every conversation in one list,
+    // the notices one row of it. On an iPad or a computer the conversations
+    // open on the right of the inbox (§5.10); their addresses stay as they were.
+    {
+      path: '/messages', component: () => import('./views/im/MessagesLayout.vue'),
+      children: [
+        { path: '', component: () => import('./views/im/InboxView.vue'), meta: { inbox: true } },
+        { path: 'notices', component: () => import('./views/im/NoticesView.vue') },
+        { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
+        { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
+        { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
+        { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
+        { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
+        { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
+      ],
+    },
     { path: '/me/messages', redirect: to => to.query.tab === 'notices' ? '/messages/notices' : '/messages' },
     { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
     // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
@@ -72,7 +84,6 @@ export const router = createRouter({
     { path: '/jobs/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/jobs/JobsCity.vue'), props: true },
     { path: '/me/jobs', component: () => import('./views/jobs/MyJobs.vue') },
     { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
-    { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
     // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6)
     { path: '/market', component: () => import('./views/market/MarketHome.vue') },
     { path: '/market/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/market/MarketCity.vue'), props: true },
@@ -80,20 +91,16 @@ export const router = createRouter({
     { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
     { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },
     { path: '/me/listings', component: () => import('./views/market/MyListings.vue') },
-    { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },
     { path: '/me/close', component: () => import('./views/me/MeClose.vue') },
     { path: '/me/message-settings', component: () => import('./views/me/MeMessageSettings.vue') },
-    { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
-    { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
     { path: '/me/apply', component: () => import('./views/me/MeApply.vue') },
     { path: '/me/about', component: () => import('./views/me/MeAbout.vue') },
     { path: '/me/feedback', component: () => import('./views/me/MeFeedback.vue') },
     // customer groups (docs/CUSTOMER_GROUP_DESIGN.md §17.4): a code's page, and a group
     { path: '/g/:code', component: () => import('./views/groups/GroupJoin.vue'), props: true },
-    { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },

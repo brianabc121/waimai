@@ -4,17 +4,26 @@
 // a phone number, the platform's warnings. A link is never sent; a contact
 // goes with a warning to the other side. Each message of the other side can
 // be reported.
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { intlTag, locale, t } from '../../i18n'
 import { DEAL_REPORT_REASONS, blockDeal, jobError, readDeal, reportDeal, riskText, sendDeal, timeText, type DealSide, type DealView, type Interview } from '../../jobs'
 import { googleMapsLink } from '../../maps'
 import { clientId } from '../../riderChat'
 import JobReport from './JobReport.vue'
+import MsgMeta from '../im/MsgMeta.vue'
+import JumpDown from '../im/JumpDown.vue'
+import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
+import { dayLabel, layout } from '../../im/msgs'
+import { useChatScroll } from '../../im/scroll'
+import { draftOf, setDraft, touched } from '../../im/local'
+import '../im/im.css'
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide
   // the customer's: the application's interview and whether the phone was given
   interview?: Interview | null; status?: string; phoneSent?: boolean; storeName?: string
+  draftKey?: string // the customer's: where the words not sent are kept on this device
+  unread?: number // the other side's messages not read when it opened: the line over them
 }>()
 const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
@@ -28,7 +37,14 @@ const lastInterview = computed(() => [...props.deal.messages].reverse().find(m =
 const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
-const newDay = (i: number) => i === 0 || dayOf(props.deal.messages[i - 1].at) !== dayOf(props.deal.messages[i].at)
+// the days and the runs of one sender (docs/IM_UX_DESIGN.md §6.3)
+const lay = computed(() => layout(props.deal.messages, m => Date.parse(m.at), m => m.sender === 'system' || !['text', 'phone', 'photo'].includes(m.kind) ? '' : m.mine ? 'me' : 'them'))
+const tick = (m: { mine: boolean; id: number }) => m.mine ? (m.id <= props.deal.other_read_id ? 'read' : 'sent') : ''
+// the first new message when it opened (§6.4)
+const newId = ref(0)
+// a listing's photos full screen
+const picAt = ref(-1)
+const pics = computed<ViewPic[]>(() => props.deal.messages.filter(m => m.kind === 'photo' && m.data?.url).map(m => ({ key: String(m.id), src: String(m.data.url), at: m.at })))
 // a listing's conversation says who did what (both sides are people)
 const who = (m: { sender: string; mine: boolean }) => props.deal.kind === 'listing' && m.sender !== 'system'
   ? (m.mine ? t('dl.you') : t('dl.them')) + (/^(zh|ja)/.test(locale.value) ? '' : ' ') : ''
@@ -42,7 +58,7 @@ async function send() {
     const r = await sendDeal(props.at, text, clientId(), locale.value)
     body.value = ''
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
-    emit('changed')
+    emit('changed'); touched()
   } catch (e) { error.value = jobError(e) }
   busy.value = false
 }
@@ -52,10 +68,25 @@ async function block() {
 }
 function changeTime() { emit('interview', 'change', changeNote.value.trim()); askingChange.value = false; changeNote.value = '' }
 
-async function scrollDown() { await nextTick(); if (list.value) list.value.scrollTop = list.value.scrollHeight }
-function markRead() { if (document.visibilityState === 'visible') void readDeal(props.at).catch(() => null) }
-watch(() => props.deal.messages.length, () => { void scrollDown(); markRead() })
-onMounted(() => { void scrollDown(); markRead() })
+// how the list scrolls: new messages count on the "↓" button while reading above
+const scroll = useChatScroll(list)
+function markRead() { if (document.visibilityState === 'visible') void readDeal(props.at).catch(() => null).then(touched) }
+watch(() => props.deal.messages.length, (n, was) => {
+  const fresh = props.deal.messages.slice(was ?? 0)
+  scroll.arrived(!fresh.some(m => !m.mine && m.sender !== 'system'), fresh.filter(m => !m.mine).length)
+  markRead()
+})
+onMounted(() => {
+  const n = props.unread ?? 0, theirs = props.deal.messages.filter(m => !m.mine && m.sender !== 'system')
+  newId.value = n > 0 ? theirs[Math.max(0, theirs.length - n)]?.id ?? 0 : 0
+  scroll.openAt(newId.value ? '[data-new]' : undefined)
+  markRead()
+  if (props.draftKey && !body.value) body.value = draftOf(props.draftKey)
+})
+// the words not sent stay on this device (§6.5)
+let draftTimer = 0
+watch(body, v => { if (!props.draftKey) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(props.draftKey!, v), 300) })
+onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft(props.draftKey, body.value) } })
 </script>
 
 <template>
@@ -66,9 +97,11 @@ onMounted(() => { void scrollDown(); markRead() })
       <span v-else></span>
       <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
     </div>
-    <div ref="list" class="msgs" data-testid="deal-messages">
+    <div class="ix-wrap dwrap">
+    <div ref="list" class="msgs" role="log" data-testid="deal-messages">
       <template v-for="(m, i) in deal.messages" :key="m.id">
-        <div v-if="newDay(i)" class="day">{{ dayOf(m.at) }}</div>
+        <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
+        <div v-if="m.id === newId" class="ix-new" data-new data-testid="deal-new-line">{{ t('ix.new_line_1') }}</div>
         <!-- what happened: centred -->
         <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event">
           {{ who(m) }}{{ t('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
@@ -128,20 +161,23 @@ onMounted(() => { void scrollDown(); markRead() })
         <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind">
           {{ t(side === 'customer' ? 'dl.' + m.kind : 'dl.' + m.kind + '_store') }}</div>
         <!-- words, and the phone number -->
-        <div v-else class="row" :class="{ mine: m.mine }" data-testid="deal-msg" :data-mine="m.mine">
-          <div class="bub" :class="{ gone: m.removed }">
+        <div v-else class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id">
+          <div class="bub" :class="{ gone: m.removed, tail: lay.tail[i] }">
             <template v-if="m.removed">{{ t('dl.removed') }}</template>
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
-            <a v-else-if="m.kind === 'photo'" :href="m.data.url" target="_blank" rel="noopener" class="pic" data-testid="deal-photo"><img :src="m.data.url" alt="" /></a>
+            <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img :src="m.data.url" alt="" /></button>
             <template v-else>{{ m.body }}</template>
-            <small class="meta">
-              <template v-if="m.by">{{ m.by }} · </template>{{ hhmm(m.at) }}
-              <template v-if="m.mine && m.id <= deal.other_read_id"> · {{ t('dl.read') }}</template>
+            <small v-if="m.by || (!m.mine && m.sender !== 'system' && !m.removed)" class="meta">
+              <template v-if="m.by">{{ m.by }}</template>
               <button v-if="!m.mine && m.sender !== 'system' && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
             </small>
+            <MsgMeta :at="m.at" :tick="tick(m)" :data-testid="m.mine && m.id <= deal.other_read_id ? 'deal-read' : undefined" />
           </div>
         </div>
       </template>
+    </div>
+    <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
+    <JumpDown :show="!scroll.atBottom.value" :count="scroll.unseen.value" @down="scroll.toBottom(true)" />
     </div>
     <div v-if="deal.blocked" class="banner info small">{{ t('dl.blocked') }}</div>
     <div v-else-if="deal.blocked_me" class="banner info small">{{ t('dl.blocked_me') }}</div>
@@ -153,6 +189,7 @@ onMounted(() => { void scrollDown(); markRead() })
     </form>
     <JobReport v-if="reporting" :reasons="DEAL_REPORT_REASONS" :send="(r, n) => reportDeal(at, reporting!, r, n)" @close="reporting = null" @done="reporting = null; say(t('jb.r.done'))" />
     <div v-if="note" class="dnote" role="status" data-testid="deal-note">{{ note }}</div>
+    <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" @close="picAt = -1" @locate="k => { picAt = -1; scroll.reveal(`[data-mid='${k}']`) }" />
   </div>
 </template>
 
@@ -168,8 +205,15 @@ onMounted(() => { void scrollDown(); markRead() })
 .tip p { margin: 4px 0 0; }
 .row { display: flex; }
 .row.mine { justify-content: flex-end; }
-.bub { max-width: 78%; padding: 8px 12px; border-radius: 14px; background: #fff; border: 1px solid #efe3d1; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-.mine .bub { background: #fbe7dc; border-color: #f2cdb9; }
+.bub { max-width: 78%; padding: 8px 12px; border-radius: 14px; background: #fffdf8; border: 1px solid #efe3d1; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+.bub.tail { border-end-start-radius: 4px; }
+.mine .bub { background: var(--red, #a02c20); border-color: var(--red, #a02c20); color: #fff6e3; }
+.mine .bub.tail { border-end-start-radius: 14px; border-end-end-radius: 4px; }
+.row.cont { margin-top: -5px; }
+.dwrap { min-height: 160px; max-height: 60vh; }
+.dwrap .msgs { max-height: none; }
+.mine .meta, .mine .rep { color: rgba(255, 246, 227, .78); }
+.pic { display: block; border: 0; padding: 0; background: none; cursor: zoom-in; }
 .bub.gone { color: var(--muted); font-style: italic; }
 .meta { display: flex; gap: 4px; align-items: center; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .rep { border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; padding: 0; margin-inline-start: 6px; text-decoration: underline; }

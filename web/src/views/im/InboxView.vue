@@ -19,8 +19,10 @@ import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
 import { siteUnread } from '../../inboxBadge'
+import { draftOf, onTouched } from '../../im/local'
+import { inPane } from '../../im/pane'
 import {
-  INBOX_FILTERS, canArchive, canDelete, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 
@@ -62,6 +64,17 @@ onMounted(async () => {
   if (box.value?.enabled) { stop = listen(() => void load()); void connect().catch(() => null) }
 })
 onBeforeUnmount(() => stop())
+
+// On an iPad or a computer the list stays on the left while a conversation is
+// open on the right (MessagesLayout): the row open there is marked, and the
+// list reads itself again when that conversation is read or written in.
+const pane = inPane()
+const openPath = computed(() => pane.value ? route.path : '')
+let soonTimer = 0
+function soon() { window.clearTimeout(soonTimer); soonTimer = window.setTimeout(() => void load(), 700) }
+watch(openPath, (p, was) => { if (pane.value && p !== was) soon() })
+const untouch = onTouched(() => { if (pane.value) soon() })
+onBeforeUnmount(() => { untouch(); window.clearTimeout(soonTimer) })
 
 const all = computed(() => box.value?.rows ?? [])
 const needle = computed(() => q.value.trim().toLowerCase())
@@ -189,7 +202,7 @@ function back() { void router.replace('/messages') }
 </script>
 
 <template>
-  <div class="phone ibx warm" data-testid="inbox" :data-ready="box ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
+  <div class="phone ibx warm" :class="{ 'in-pane': pane }" data-testid="inbox" :data-ready="box ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
    <CustomerFrame active="messages">
     <header class="ib-head">
       <div class="ib-bar">
@@ -253,7 +266,7 @@ function back() { void router.replace('/messages') }
             <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
             {{ t('ix.more') }}</button>
         </div>
-        <a :href="rowLink(r)" class="ib-row" :class="['k-' + r.kind, { pin: r.pinned, muted: r.muted, red: r.red }]" :style="{ transform: x(r) ? `translateX(${x(r)}px)` : '' }"
+        <a :href="rowLink(r)" class="ib-row" :class="['k-' + r.kind, { pin: r.pinned, muted: r.muted, red: r.red, on: !!openPath && openPath === rowLink(r) }]" :style="{ transform: x(r) ? `translateX(${x(r)}px)` : '' }"
           :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="r.id" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
           <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
@@ -267,7 +280,8 @@ function back() { void router.replace('/messages') }
           </span>
           <span class="mid">
             <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /></span>
-            <span class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
+            <span v-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
+            <span v-else class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
                 <svg v-if="rowMine(r) === 'read'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7" /></svg>
                 <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5L20 7" /></svg></span><em v-if="r.group?.alert" class="at" data-testid="group-row-alert">{{ t('grp.alert.' + r.group.alert) }}</em><em v-else-if="r.group?.new_notice" class="at">{{ t('grp.notice_new') }}</em>{{ rowLast(r) }}</span>
             <span v-if="rowTag(r)" class="tg"><em v-if="tagLabel(r)" :class="'t-' + r.kind">{{ tagLabel(r) }}</em><em v-else-if="rowTag(r)!.tone === 'promo'" class="t-promo" data-testid="chat-row-promo">{{ rowTag(r)!.text }}</em><em v-else :class="'t-' + rowTag(r)!.tone">{{ rowTag(r)!.text }}</em><template v-if="tagLabel(r)">{{ rowTag(r)!.text }}</template></span>
@@ -418,4 +432,12 @@ function back() { void router.replace('/messages') }
   .ib-mask { align-items: center; }
   .ib-sheet { max-width: 360px; border-radius: 16px; }
 }
+/* the left half of the messages (MessagesLayout): a plain list, its head kept in view */
+.ibx.in-pane { min-height: 0; padding: 0; background: var(--paper); }
+.ibx.in-pane .ib-head { position: sticky; top: 0; z-index: 12; background: var(--paper); }
+.ibx.in-pane .ib-bar { padding: 12px 14px 2px 18px; min-height: 52px; }
+.ibx.in-pane .ib-tools { position: sticky; top: 52px; z-index: 11; background: var(--paper); padding: 6px 14px 10px; }
+.ibx.in-pane .ib-list { border-radius: 0; box-shadow: none; border-top: 1px solid var(--line); }
+.ibx.in-pane .ib-err { margin: 0 14px 10px; }
+.ib-row.on, .ib-row.on:hover { background: #f8e8d2; box-shadow: inset 3px 0 0 var(--red); }
 </style>

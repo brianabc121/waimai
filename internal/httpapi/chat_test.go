@@ -219,7 +219,18 @@ func TestChatOverHTTP(t *testing.T) {
 	if len(cl) != 1 || cl[0].(map[string]any)["slug"] != f.slug || cl[0].(map[string]any)["unread"].(float64) != 1 || cl[0].(map[string]any)["count"].(float64) != 2 {
 		t.Fatalf("customer chats: %v", cl)
 	}
+	// the chat page puts "1 new message" over the store's answer, and keeps the open order over the messages
+	cc := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil)
+	if cc["unread"].(float64) != 1 || cc["close_time"] == nil || cc["address"] == nil {
+		t.Fatalf("customer chat page: %v", cc)
+	}
+	if os := list(cc, "orders"); len(os) != 1 || os[0].(map[string]any)["open"] != true || os[0].(map[string]any)["done_at"] != nil || os[0].(map[string]any)["token"] == "" {
+		t.Fatalf("the open order over the messages: %v", os)
+	}
 	cust.want(200, "", "POST", "/customer/chats/"+f.slug+"/read", nil)
+	if cc := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil); cc["unread"].(float64) != 0 {
+		t.Fatalf("read: %v", cc["unread"])
+	}
 	if u := cust.want(200, "", "GET", "/customer/unread", nil); u["chats"].(float64) != 0 {
 		t.Fatalf("after reading: %v", u)
 	}

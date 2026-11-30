@@ -21,7 +21,17 @@ import { noteSent, stickerPicked, type StickerSide, type StickerView } from '../
 import { can } from '../../session'
 import { locError, type ChatLoc } from '../../locations'
 import type { BrandRef } from '../../types'
+import { layout, unreadFrom, PHOTO_MAX } from '../../im/msgs'
+import { useChatScroll } from '../../im/scroll'
+import { draftOf, setDraft, touched } from '../../im/local'
+import MsgMeta, { type Tick } from '../im/MsgMeta.vue'
+import JumpDown from '../im/JumpDown.vue'
+import LinkText from '../im/LinkText.vue'
+import ImageGrid from '../im/ImageGrid.vue'
+import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
+import PhotoSend from '../im/PhotoSend.vue'
 import './chatpane.css'
+import '../im/im.css'
 
 const props = defineProps<{
   peer: string
@@ -41,6 +51,9 @@ const props = defineProps<{
   placeholder?: string // the box's hint, when the page has a better one
   slug?: string // the customer's chat with a store: the store, for its products and what is done with its cards
   cardBrand?: number // the brand the conversation is with: the products the desk's drawer offers
+  title?: string // who the conversation is with: over the pictures shown full screen
+  unread?: number // how many of the other side's messages were new when it opened: the line over them
+  draftKey?: string // the customer's side: where the words not sent are kept on this device (§6.5)
 }>()
 const router = useRouter()
 const extra = (): ChatEx | undefined => props.staff || props.brand ? { ...props.staff, ...(props.brand ? { brand: props.brand } : {}) } : undefined
@@ -79,8 +92,12 @@ watch(() => !!draft.value.trim(), on => emit('drafting', on))
 const readAt = ref(0)
 watch(() => props.peerReadAt, v => { readAt.value = Math.max(readAt.value, v ? Date.parse(v) : 0) }, { immediate: true })
 
-function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
+// how the list scrolls (docs/IM_UX_DESIGN.md §6.4): reaching the top reads earlier ones
+const scroll = useChatScroll(box, { older: () => earlier(), hasOlder: () => !end.value && !loading.value })
+function toBottom() { scroll.toBottom() }
 function seen() { if (document.visibilityState === 'visible') emit('seen') }
+// the first new message when the conversation opened: "N new messages" over it
+const newId = ref(''), newCount = ref(0)
 
 async function load() {
   loading.value = true; error.value = ''; list.value = []; readAt.value = props.peerReadAt ? Date.parse(props.peerReadAt) : 0
@@ -89,21 +106,27 @@ async function load() {
     const r = await history(props.branchId, peer)
     if (peer !== props.peer) return
     list.value = r.list; end.value = r.end
-    toBottom()
+    const n = props.unread ?? 0, at = unreadFrom(r.list, n, m => !m.mine)
+    newId.value = at >= 0 ? r.list[at].id : ''; newCount.value = n
+    scroll.openAt(newId.value ? '[data-new]' : undefined)
     if (r.list.some(m => !m.mine)) seen()
   } catch (e) { error.value = (e as Error).message }
   loading.value = false
 }
-async function earlier() {
-  const first = list.value[0]
-  if (!first) return
-  const el = box.value, from = el ? el.scrollHeight : 0
-  try {
-    const r = await history(props.branchId, props.peer, first.id)
-    list.value = [...r.list, ...list.value]; end.value = r.end
-    void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - from })
-  } catch (e) { error.value = (e as Error).message }
+// earlier reads the page before the first message shown; the scroller keeps
+// what was on screen where it was
+let readingEarlier: Promise<void> | null = null
+function earlier(): Promise<void> {
+  return readingEarlier ??= (async () => {
+    const first = list.value[0]
+    if (!first || end.value) return
+    try {
+      const r = await history(props.branchId, props.peer, first.id)
+      list.value = [...r.list.filter(m => !list.value.some(x => x.id === m.id)), ...list.value]; end.value = r.end
+    } catch (e) { error.value = (e as Error).message }
+  })().finally(() => { readingEarlier = null })
 }
+async function earlierKeep() { await scroll.older() }
 
 // a tap on a button under the assistant's latest message: sent as if typed,
 // with what it meant (docs/MESSAGE_ASSISTANT_DESIGN.md §6.1)
@@ -148,7 +171,7 @@ async function deliver(m: ChatMsg) {
   try {
     const sent = await (m.retry ? m.retry() : sendText(props.branchId, props.peer, m.text, extra()))
     Object.assign(m, sent, { state: 'sent' })
-    emit('activity')
+    emit('activity'); touched()
   } catch (e) {
     m.state = 'failed'; m.error = (e as Error).message
     if ((e as { code?: string }).code === 'CHAT_NEED_MEMBER') locking.value = true // a GIF without the membership: the same words as the lock (§7.2)
@@ -168,14 +191,38 @@ function local(kind: 'image' | 'order' | 'cards' | 'sticker', more: Partial<Chat
   toBottom()
   return list.value[list.value.length - 1]
 }
-// a picture: shown at once from the device, then uploaded and sent
+// pictures (§6.10): up to 9 are looked at first, with a line of words to go
+// after them; each is shown at once from the device, then uploaded and sent,
+// one after the other so that they arrive in order
+const photos = ref<File[] | null>(null)
 function pickImage(e: Event) {
-  const input = e.target as HTMLInputElement, file = input.files?.[0]
+  const input = e.target as HTMLInputElement, files = [...(input.files ?? [])].filter(f => f.type.startsWith('image/') || !f.type)
   input.value = ''
-  if (!file || props.blocked) return
-  const peer = props.peer, branch = props.branchId, path = props.uploadPath, staff = extra()
-  void deliver(local('image', { image: URL.createObjectURL(file), retry: () => sendImage(branch, peer, path, file, staff) }))
+  if (!files.length || props.blocked) return
+  photos.value = files
 }
+async function sendPhotos(files: File[], caption: string) {
+  photos.value = null
+  if (props.blocked) return
+  const peer = props.peer, branch = props.branchId, path = props.uploadPath, staff = extra()
+  const msgs = files.slice(0, PHOTO_MAX).map(file => local('image', { image: URL.createObjectURL(file), retry: () => sendImage(branch, peer, path, file, staff) }))
+  let words: ChatMsg | null = null
+  if (caption) {
+    list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text: caption, at: Date.now() + 1, state: 'sending', staff: props.staff?.name })
+    words = list.value[list.value.length - 1]
+  }
+  for (const m of msgs) await deliver(m)
+  if (words) await deliver(words)
+}
+// the hidden picker the panel's "photos" opens; the camera only on a phone
+const fileIn = ref<HTMLInputElement | null>(null)
+const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+// pictures full screen: every picture of the conversation, one swipe apart
+const viewing = ref(-1)
+const pics = computed<ViewPic[]>(() => list.value.filter(m => m.kind === 'image' && m.image && m.state !== 'failed')
+  .map(m => ({ key: m.id, src: m.image!, at: m.at, who: m.mine ? t('ix.me') : props.title })))
+function view(m: ChatMsg) { if (m.state === 'failed') { void deliver(m); return } viewing.value = pics.value.findIndex(p => p.key === m.id) }
+function locate(id: string) { viewing.value = -1; void highlight(id) }
 const picking = ref(false)
 function pickOrder(o: ChatOrder) {
   picking.value = false
@@ -393,9 +440,9 @@ onMounted(() => {
   stop = listen((peer, m) => {
     if (peer !== props.peer || list.value.some(x => x.id === m.id)) return
     list.value.push(m)
-    toBottom()
+    scroll.arrived(m.mine)
     if (!m.mine) seen()
-    emit('activity')
+    emit('activity'); touched()
   }, peer => { if (peer === props.peer) readAt.value = Date.now() })
   document.addEventListener('visibilitychange', onVisible)
   void load()
@@ -415,7 +462,33 @@ const lastRead = computed(() => {
   }
   return ''
 })
-const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at > 5 * 60 * 1000
+// the days, the runs of one sender and the pictures sent together (§6.3)
+const lay = computed(() => layout(list.value, m => m.at, m => (m.mine ? 'me' : 'them') + (m.bot ? ':bot' : ''),
+  m => m.kind === 'image' && !!m.image))
+function tick(m: ChatMsg): Tick {
+  if (!m.mine) return ''
+  if (m.state === 'failed') return 'failed'
+  if (m.state === 'sending') return 'sending'
+  return m.at <= readAt.value ? 'read' : 'sent'
+}
+// the pictures of an album, as the block shows them
+function album(i: number) {
+  return lay.value.album[i].map(j => { const m = list.value[j]; return { key: m.id, src: m.image!, state: m.state } })
+}
+function albumOpen(i: number, n: number) { view(list.value[lay.value.album[i][n]]) }
+function albumRetry(i: number, n: number) { void deliver(list.value[lay.value.album[i][n]]) }
+// the last of an album says how far all of it got: the worst of them
+function albumTick(i: number): Tick {
+  const ms = lay.value.album[i].map(j => list.value[j])
+  if (ms.some(m => m.state === 'failed')) return 'failed'
+  if (ms.some(m => m.state === 'sending')) return 'sending'
+  return tick(ms[ms.length - 1])
+}
+// the words kept on this device while not sent (§6.5)
+let draftTimer = 0
+watch(draft, v => { if (!props.draftKey) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(props.draftKey!, v), 300) })
+onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft(props.draftKey, draft.value) } })
+onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(props.draftKey) })
 </script>
 
 <template>
@@ -424,28 +497,40 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
       {{ t(chat.state === 'kicked' ? 'ch.kicked' : 'ch.down') }}
       <button class="btn link small" @click="connect(branchId).then(load).catch(() => null)">{{ t('ch.retry') }}</button>
     </div>
-    <div ref="box" class="cp-list" data-testid="chat-list">
+    <div class="ix-wrap">
+    <div ref="box" class="cp-list" role="log" :aria-label="title || t('ch.title')" data-testid="chat-list">
       <slot name="top" />
-      <button v-if="!end" class="btn link small cp-more" data-testid="chat-earlier" @click="earlier">{{ t('ch.earlier') }}</button>
+      <button v-if="!end && !loading && list.length" class="btn link small cp-more" data-testid="chat-earlier" @click="earlierKeep">{{ t('ch.earlier') }}</button>
       <div v-if="loading" class="cp-note">{{ t('ch.connecting') }}</div>
       <div v-else-if="error" class="banner bad" data-testid="chat-error">{{ error }}</div>
       <div v-else-if="!list.length" class="cp-note" data-testid="chat-empty">{{ emptyText || t(self === 'store' ? 'ch.start_desk' : 'ch.start') }}</div>
       <template v-for="(m, i) in list" :key="m.id">
-        <div v-if="stamp(i)" class="cp-day">{{ clock(m.at) }}</div>
+       <template v-if="!lay.inAlbum[i]">
+        <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]" data-testid="chat-day">{{ lay.day[i] }}</div>
+        <div v-if="m.id === newId" class="ix-new" data-new data-testid="chat-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
         <div v-if="brandAt(i)" class="cp-brand" data-testid="chat-msg-brand"><i :style="{ background: brandAt(i)!.color || '#a02c20' }">{{ brandAt(i)!.name }}</i> {{ brandNote || t('ch.from_brand') }}</div>
         <div v-if="tookOver(i)" class="cp-sys" data-testid="chat-took-over">{{ tookOver(i) }}</div>
-        <div v-if="m.bot" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
-        <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
-          <CardMessage v-if="m.kind === 'cards' && m.refs" :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
-            @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
+        <div v-if="m.bot && lay.head[i]" class="cp-who" :class="{ me: m.mine }" data-testid="chat-bot-name">{{ botOwner ? botOwner + ' · ' : '' }}{{ m.botName || t('ast.default_name') }}<i>{{ t('ast.ai') }}</i></div>
+        <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id, cont: !lay.head[i], tail: lay.tail[i] }" data-testid="chat-msg"
+          :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
+          <div v-if="m.kind === 'cards' && m.refs" class="cp-cardcol">
+            <CardMessage :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
+              @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
+            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
+          </div>
           <div v-else-if="m.kind === 'sticker' && m.stickerId" class="cp-stk">
             <StickerMsg :id="m.stickerId" :side="stickerSide" :mine="m.mine" @open="v => (bigMsg = v)" />
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
+            <MsgMeta class="stk" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
+          </div>
+          <div v-else-if="lay.album[i].length" class="cp-bub">
+            <ImageGrid :pics="album(i)" testid="chat-image" @open="n => albumOpen(i, n)" @retry="n => albumRetry(i, n)" @gone="() => null" />
+            <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].at" :tick="albumTick(i)" />
           </div>
           <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
-            <span v-if="m.kind === 'text'">{{ m.text }}</span>
-            <a v-else-if="m.kind === 'image'" class="cp-img" :href="m.image" target="_blank" rel="noopener" data-testid="chat-image" @click="m.state === 'failed' && $event.preventDefault()"><img :src="m.image" :alt="t('ch.kind_image')" @load="toBottom" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></a>
+            <LinkText v-if="m.kind === 'text'" :text="m.text" />
+            <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>
             <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m.orderId)" @click.stop="orderOf(m.orderId) && emit('order', orderOf(m.orderId)!)">
               <template v-if="orderOf(m.orderId)">
                 <b>{{ t('ch.order_card', { no: orderOf(m.orderId)!.public_no }) }}<i v-if="orderOf(m.orderId)!.brand_name && (brands?.length ?? 0) > 1" class="cp-obrand" data-testid="chat-order-brand" :style="{ background: orderOf(m.orderId)!.brand_color || '#a02c20' }">{{ orderOf(m.orderId)!.brand_name }}</i></b><i class="tag warn">{{ t('s.' + orderOf(m.orderId)!.status) }}</i>
@@ -454,9 +539,10 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
               </template>
               <b v-else>{{ t('ch.order_gone') }}</b>
             </button>
-            <span v-else class="muted">{{ t('ch.other') }}</span>
+            <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
+            <MsgMeta :over="m.kind === 'image'" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
           </div>
         </div>
         <div v-if="m.bot && self === 'store' && learnt(m)" class="cp-learnt" :class="{ me: m.mine }" data-testid="chat-bot-learnt">{{ learnt(m) }}</div>
@@ -473,10 +559,12 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
             <b>#{{ o.public_no }}</b><span class="small muted">{{ clock(o.created_at) }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span>
           </button>
         </div>
-        <div v-if="m.state === 'failed'" class="cp-state bad" data-testid="chat-failed" @click="deliver(m)">{{ m.error || t('ch.failed') }} · {{ t('ch.failed') }}</div>
-        <div v-else-if="m.state === 'sending'" class="cp-state">{{ t('ch.sending') }}</div>
-        <div v-else-if="m.id === lastRead" class="cp-state" data-testid="chat-read">{{ t('ch.read') }}</div>
+        <div v-if="m.state === 'failed' && !lay.album[i].length" class="cp-state bad" data-testid="chat-failed" @click="deliver(m)">{{ m.error || t('ch.failed') }} · {{ t('ch.failed') }}</div>
+       </template>
       </template>
+    </div>
+    <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
+    <JumpDown :show="!scroll.atBottom.value && !loading" :count="scroll.unseen.value" @down="scroll.toBottom(true)" />
     </div>
     <slot name="above" />
     <div v-if="blocked" class="cp-blocked" data-testid="chat-blocked">{{ blocked }}</div>
@@ -505,6 +593,8 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
       <button type="button" class="btn link small" data-testid="card-link-text" @click="linkCard = null">{{ t('cm.as_text') }}</button>
     </div>
     <div v-if="plus && !blocked" class="cp-plus" data-testid="chat-plus-panel">
+      <button type="button" data-testid="chat-plus-photo" @click="plus = false; fileIn?.click()"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg></i>{{ t('ix.photos') }}</button>
       <button type="button" data-testid="chat-plus-order" @click="plus = false; picking = !picking"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg></i>{{ t('cm.p_order') }}</button>
       <button v-if="canItems" type="button" data-testid="chat-plus-item" @click="openDrawer('item')"><i>
@@ -531,26 +621,33 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
     </div>
     <StickerSuggest v-if="!blocked && !stk" :side="stickerSide" :text="draft" @pick="suggested" />
     <div v-if="stk && !blocked" class="cp-stkwrap"><StickerPanel :side="stickerSide" @send="sendStk" @emoji="putEmoji" @locked="locked" @close="stk = false" /></div>
-    <form v-if="!blocked" class="cp-box" @submit.prevent="send">
-      <label class="cp-tool" :title="t('ch.pic')" :aria-label="t('ch.pic')">
-        <input type="file" accept="image/*" hidden data-testid="chat-file" @change="pickImage" />
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
-      </label>
-      <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false; stk = false">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg>
-      </button>
-      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false; stk = false"></textarea>
-      <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="chat-stickers" @click="toggleStickers">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
-      </button>
-      <!-- a place for more tools beside the send button (stickers, docs/STICKER_DESIGN.md) -->
-      <slot name="tools-end" />
-      <button class="btn primary" :disabled="!draft.trim()" data-testid="chat-send">{{ t('ch.send') }}</button>
+    <!-- the box (docs/IM_UX_DESIGN.md §6.5): 😊, the words, 📎 for the panel, 📷 on a phone, and the round send -->
+    <form v-if="!blocked" class="cp-box ix-box" @submit.prevent="send">
+      <input ref="fileIn" type="file" accept="image/*" multiple hidden data-testid="chat-file" @change="pickImage" />
+      <div class="ix-pill">
+        <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="chat-stickers" @click="toggleStickers">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
+        </button>
+        <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false; stk = false"></textarea>
+        <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false; stk = false">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20 11.500-7.800 7.800a5 5 0 0 1-7.100-7.100l8.300-8.300a3.400 3.400 0 0 1 4.800 4.800l-8.200 8.200a1.700 1.700 0 0 1-2.400-2.400l7.500-7.500" /></svg>
+        </button>
+        <label v-if="phone" class="cp-tool" :title="t('ix.camera')" :aria-label="t('ix.camera')">
+          <input type="file" accept="image/*" capture="environment" hidden data-testid="chat-camera" @change="pickImage" />
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.500-2.500h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.500" /></svg>
+        </label>
+        <!-- a place for more tools beside the send button (stickers, docs/STICKER_DESIGN.md) -->
+        <slot name="tools-end" />
+      </div>
+      <button class="ix-send" :disabled="!draft.trim()" :aria-label="t('ch.send')" :title="t('ch.send')" data-testid="chat-send">
+        <svg class="rtl-flip" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3.400 20.400 21 12 3.400 3.600 3.400 10l12.600 2-12.600 2z" /></svg></button>
     </form>
     <CardPicker v-if="drawer" :mode="self === 'customer' ? 'customer' : self === 'platform' ? 'platform' : 'desk'" :slug="slug" :bid="deskBid" :customer="customerOf" :brand="cardBrand" :tab="drawer"
       :party="self === 'platform' ? peer : undefined" @close="drawer = ''" @send="picked" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!blocked" :send-label="t('stk.send_same')" @send="sendSame" @locked="locked" @close="bigMsg = null" />
     <StickerLock v-if="locking" :bid="deskBid" :owner="owner" :customer="self === 'customer'" @close="locking = false" />
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
+    <PhotoSend v-if="photos" :files="photos" :to="title" @close="photos = null" @send="sendPhotos" />
+    <MediaViewer v-if="viewing >= 0 && pics.length" :pics="pics" :start="viewing" :title="title" @close="viewing = -1" @locate="locate" />
   </div>
 </template>
