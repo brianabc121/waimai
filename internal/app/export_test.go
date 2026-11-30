@@ -91,3 +91,21 @@ func (a *App) RunJobLane(ctx context.Context, long bool) (int, error) { return a
 
 // SetMallCandidateCap changes how many stores one mall listing looks at.
 func SetMallCandidateCap(n int) (old int) { old, mallCandidateCap = mallCandidateCap, n; return }
+
+// AssistOfferKinds are the kinds and texts of the offers the assistant is
+// given for a store's customer (brand 0: the main one), the store's switch
+// to bring offers up as set.
+func (a *App) AssistOfferKinds(ctx context.Context, branchID, brandID, customerID int64, promote bool) ([][2]string, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	w := &assistWorld{branch: b, c: &assistCase{Kind: "store", BranchID: branchID, BrandID: brandID, CustomerID: customerID},
+		settings: &AssistSettings{Promote: promote}}
+	os, err := a.assistOffersOf(ctx, w)
+	out := [][2]string{}
+	for _, o := range os {
+		out = append(out, [2]string{o.Kind, o.Text})
+	}
+	return out, err
+}

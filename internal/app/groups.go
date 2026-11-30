@@ -52,11 +52,25 @@ type GroupRules struct {
 	StaffMinute int `json:"staff_minute"`
 	// NotifyGapMinutes: a member who wants every message is told at most this often (§8.6)
 	NotifyGapMinutes int `json:"notify_gap_minutes"`
+	// OffersDay: the store's offers a group gets a day; none from QuietFrom
+	// to QuietTo o'clock of the store's day (§11.1)
+	OffersDay int `json:"offers_day"`
+	QuietFrom int `json:"quiet_from"`
+	QuietTo   int `json:"quiet_to"`
+	// MaxPolls: polls running in a group at once (§10.4)
+	MaxPolls int `json:"max_polls"`
+	// the brake (§11.5): more than BrakePct percent of a group, and at least
+	// BrakeMin people, left or reported it in BrakeDays days, and its offers
+	// stop for BrakeDays days
+	BrakePct  int `json:"brake_pct"`
+	BrakeMin  int `json:"brake_min"`
+	BrakeDays int `json:"brake_days"`
 }
 
 func defaultGroupRules() GroupRules {
 	return GroupRules{MaxGroups: 5, MaxMembers: 500, PerCustomer: 50, JoinsPerDay: 10, JoinBurst: 60, HistoryDays: 3,
-		SlowDefault: 30, CustomerDay: 50, LimitedDay: 10, ImagesHour: 10, RepeatMax: 2, StaffMinute: 20, NotifyGapMinutes: 30}
+		SlowDefault: 30, CustomerDay: 50, LimitedDay: 10, ImagesHour: 10, RepeatMax: 2, StaffMinute: 20, NotifyGapMinutes: 30,
+		OffersDay: 3, QuietFrom: 21, QuietTo: 9, MaxPolls: 3, BrakePct: 10, BrakeMin: 10, BrakeDays: 7}
 }
 
 // groupSlowSteps are the slow modes a store can pick (§6.2).
@@ -68,7 +82,8 @@ func (r GroupRules) check() error {
 	case !in(r.MaxGroups, 1, 50), !in(r.MaxMembers, 10, 2000), !in(r.PerCustomer, 1, 500), !in(r.JoinsPerDay, 1, 100),
 		!in(r.JoinBurst, 5, 10000), !in(r.HistoryDays, 0, 30), !slices.Contains(groupSlowSteps, r.SlowDefault),
 		!in(r.CustomerDay, 1, 1000), !in(r.LimitedDay, 1, 1000), !in(r.ImagesHour, 0, 100), !in(r.RepeatMax, 1, 20),
-		!in(r.StaffMinute, 1, 200), !in(r.NotifyGapMinutes, 1, 1440):
+		!in(r.StaffMinute, 1, 200), !in(r.NotifyGapMinutes, 1, 1440), !in(r.OffersDay, 0, 20), !in(r.QuietFrom, 0, 23),
+		!in(r.QuietTo, 0, 23), !in(r.MaxPolls, 1, 10), !in(r.BrakePct, 1, 100), !in(r.BrakeMin, 1, 1000), !in(r.BrakeDays, 1, 30):
 		return ErrValidation("a number of the group rules is out of range")
 	}
 	return nil
@@ -123,12 +138,13 @@ func readGroupRules(ctx context.Context, q Querier) (GroupRules, error) {
 type groupLimits struct {
 	MaxGroups  int `json:"max_groups"`
 	MaxMembers int `json:"max_members"`
+	OffersDay  int `json:"offers_day"`
 }
 
 func storeGroupLimits(ctx context.Context, q Querier, r GroupRules, branchID int64) (groupLimits, error) {
-	l := groupLimits{MaxGroups: r.MaxGroups, MaxMembers: r.MaxMembers}
-	var g, m *int
-	err := q.QueryRow(ctx, `SELECT max_groups, max_members FROM group_store_limits WHERE branch_id=$1`, branchID).Scan(&g, &m)
+	l := groupLimits{MaxGroups: r.MaxGroups, MaxMembers: r.MaxMembers, OffersDay: r.OffersDay}
+	var g, m, o *int
+	err := q.QueryRow(ctx, `SELECT max_groups, max_members, offers_day FROM group_store_limits WHERE branch_id=$1`, branchID).Scan(&g, &m, &o)
 	if err != nil && !isNoRows(err) {
 		return l, err
 	}
@@ -137,6 +153,9 @@ func storeGroupLimits(ctx context.Context, q Querier, r GroupRules, branchID int
 	}
 	if m != nil {
 		l.MaxMembers = *m
+	}
+	if o != nil {
+		l.OffersDay = *o
 	}
 	return l, nil
 }
@@ -388,6 +407,8 @@ type GroupJoinInfo struct {
 	Closed bool   `json:"closed"`
 	Store  string `json:"store"`
 	Slug   string `json:"slug"`
+	// Gift: the joining gift this customer would get (§10.1)
+	Gift *GiftOffer `json:"gift,omitempty"`
 }
 
 // GroupJoinInfoOf answers the page of a code; customerID 0 is someone not signed in.
@@ -448,6 +469,9 @@ func (a *App) GroupJoinInfoOf(ctx context.Context, code string, customerID int64
 		return nil, err
 	}
 	out.Group = &faces[0]
+	if out.Gift, err = giftOffer(ctx, a.DB, brandID, customerID); err != nil {
+		return nil, err
+	}
 	if customerID != 0 {
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_group_bans WHERE brand_id=$1 AND customer_id=$2)`,
 			brandID, customerID).Scan(&out.Banned); err != nil {
@@ -490,6 +514,8 @@ type GroupJoined struct {
 	GroupID int64 `json:"group_id"`
 	// Already: they were in it before
 	Already bool `json:"already"`
+	// Gift: the joining gift they got now (§10.1)
+	Gift *GiftGot `json:"gift,omitempty"`
 }
 
 func errInOtherGroup(g *chatGroup) *Error {
@@ -651,6 +677,9 @@ func (a *App) JoinGroup(ctx context.Context, customerID int64, in GroupJoinIn) (
 		if err := groupLog(ctx, tx, groupLogIn{GroupID: target.ID, CustomerID: customerID, Action: "join", Source: in.Source}); err != nil {
 			return err
 		}
+		if out.Gift, err = giveJoinGift(ctx, tx, brandID, customerID, target.ID); err != nil {
+			return err
+		}
 		out.GroupID = target.ID
 		return notify(ctx, tx, Event{GroupBranch: target.BranchID})
 	})
@@ -746,8 +775,8 @@ type MyGroup struct {
 	LastKind string     `json:"last_kind"`
 	LastText string     `json:"last_text"`
 	LastAt   *time.Time `json:"last_at"`
-	// Unread is shown grey and counts nowhere else; Alert ("at", "reply")
-	// is shown red and counts in the badge.
+	// Unread is shown grey and counts nowhere else; Alert ("at", "reply",
+	// "rush") is shown red and counts in the badge.
 	Unread    int    `json:"unread"`
 	Alert     string `json:"alert,omitempty"`
 	NewNotice bool   `json:"new_notice"`
@@ -762,7 +791,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 				AND x.customer_id IS DISTINCT FROM m.customer_id
 				AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = g.id AND h.customer_id = m.customer_id AND h.hidden_id = x.customer_id)),
 			coalesce((SELECT CASE WHEN m.customer_id = ANY(x.mentions) THEN 'at' ELSE 'reply' END FROM chat_group_messages x
-				WHERE x.group_id = g.id AND x.seq = m.alert_seq), '')
+				WHERE x.group_id = g.id AND x.seq = m.alert_seq), ''), m.rush_at IS NOT NULL
 		`+groupFrom+` JOIN chat_group_members m ON m.group_id = g.id
 		WHERE m.customer_id=$1 AND m.left_at IS NULL AND b.deleted_at IS NULL
 		ORDER BY coalesce(g.last_at, m.joined_at) DESC LIMIT 100`, customerID)
@@ -777,15 +806,19 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 		var mg MyGroup
 		var readSeq, alertSeq int64
 		var alert string
+		var rush bool
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 			&g.OffersPausedUntil, &g.PausedNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
-			&g.Country, &g.Timezone, &readSeq, &alertSeq, &mg.Notify, &mg.NewNotice, &mg.Unread, &alert); err != nil {
+			&g.Country, &g.Timezone, &readSeq, &alertSeq, &mg.Notify, &mg.NewNotice, &mg.Unread, &alert, &rush); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if alertSeq > readSeq {
 			mg.Alert = alert
+		}
+		if rush && mg.Alert == "" {
+			mg.Alert = "rush" // a rush they asked about started (§8.5)
 		}
 		mg.LastKind, mg.LastText, mg.LastAt = g.LastKind, g.LastText, g.LastAt
 		gs = append(gs, &g)

@@ -104,6 +104,9 @@ export const router = createRouter({
         { path: 'tables', component: () => import('./views/TablesView.vue') },
         { path: 'messages', component: () => import('./views/MessagesView.vue') },
         { path: 'groups', component: () => import('./views/groups/GroupDesk.vue') },
+        // the perks a group gets, and the calendar of what is sent when with the groups' numbers (§9.5, §9.6, §10)
+        { path: 'groups/perks', component: () => import('./views/groups/GroupPerks.vue') },
+        { path: 'groups/plan', component: () => import('./views/groups/GroupPlan.vue') },
         { path: 'rider-chats', component: () => import('./views/RiderChatsView.vue') },
         { path: 'assistant', component: () => import('./views/AssistantSettings.vue') },
         { path: 'support', component: () => import('./views/SupportDesk.vue') },

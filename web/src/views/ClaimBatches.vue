@@ -77,14 +77,15 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
     </form>
     <div v-if="!list.length && !editing" class="muted small">{{ t('cb.none') }}</div>
     <div v-for="b in list" :key="b.id" class="cb-row" :class="b.status" data-testid="claim-row">
-      <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b>
+      <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b><span v-if="b.source === 'group'" class="tag cb-group" data-testid="claim-group-tag">{{ t('cb.group') }}</span>
         <div class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cb.days_n', { n: b.valid_days }) }} ·
           {{ b.total_quota ? t('cb.left', { n: b.total_quota - b.issued_count, of: b.total_quota }) : t('cb.no_quota') }}</div>
         <div class="small">{{ t('cb.stats', { issued: b.stats.issued, used: b.stats.used, spent: money(b.stats.spent, b.currency) }) }}</div></div>
       <span class="tag" :class="{ ok: b.status === 'active' }">{{ t('cb.st.' + b.status) }}</span>
       <div v-if="b.status !== 'ended'" class="acts">
-        <button class="btn small" @click="edit(b)">{{ t('edit') }}</button>
-        <button v-if="b.status === 'active' && can('chat.reply') && (!b.total_quota || b.issued_count < b.total_quota)" class="btn small" data-testid="claim-send" @click="sendRefs = [{ k: 'coupon', id: b.id }]">{{ t('sd.send_to') }}</button>
+        <!-- a group coupon is set and sent in the groups (docs/CUSTOMER_GROUP_DESIGN.md §10.2): here it is only paused or ended -->
+        <button v-if="b.source !== 'group'" class="btn small" @click="edit(b)">{{ t('edit') }}</button>
+        <button v-if="b.source !== 'group' && b.status === 'active' && can('chat.reply') && (!b.total_quota || b.issued_count < b.total_quota)" class="btn small" data-testid="claim-send" @click="sendRefs = [{ k: 'coupon', id: b.id }]">{{ t('sd.send_to') }}</button>
         <button v-if="b.status === 'active'" class="btn small" data-testid="claim-pause" @click="status(b, 'paused')">{{ t('cb.pause') }}</button>
         <button v-else class="btn small" @click="status(b, 'active')">{{ t('cb.resume') }}</button>
         <button class="btn small danger" @click="status(b, 'ended')">{{ t('cb.end') }}</button>
@@ -98,6 +99,6 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
 .cb-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .cb-form .full { grid-column: 1 / -1; margin-bottom: 8px; }
 .cb-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
-.cb-row.ended { opacity: .6; } .cb-row .grow { flex: 1 1 220px; min-width: 0; }
+.cb-row.ended { opacity: .6; } .cb-group { margin-inline-start: 6px; background: #fbe7b3; color: #8a3b12; } .cb-row .grow { flex: 1 1 220px; min-width: 0; }
 .acts { display: flex; gap: 6px; }
 </style>

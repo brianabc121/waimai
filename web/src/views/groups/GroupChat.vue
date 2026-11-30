@@ -15,9 +15,11 @@ import { useLive } from '../../live'
 import { communityError, joinCommunity, myCommunity } from '../../posts'
 import { storePath } from '../../site'
 import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
+import { couponTitle } from '../../coupons'
 import {
-  clientId, groupError, groupLive, groupNews, groupNotify, groupPage, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup, leaveGroup, reportInGroup,
-  sendToGroup, speakLine, unhideInGroup, whyLine, type GroupMsg, type GroupSend, type GroupView,
+  claimGroupPerk, clientId, groupError, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
+  leaveGroup, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
+  type GroupView, type PerkView,
 } from '../../groups'
 import CardMessage from '../chat/CardMessage.vue'
 import CardPicker from '../chat/CardPicker.vue'
@@ -121,7 +123,7 @@ onMounted(async () => {
   live.reconnect()
   await load().catch(e => { error.value = groupError(e) })
 })
-onBeforeUnmount(() => { clearInterval(tick); markRead(true) })
+onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
 watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
 
 async function older() {
@@ -286,6 +288,7 @@ function go(v: CardView) { const to = cardLink(v); if (to) void router.push(to) 
 const claiming = ref('')
 async function claim(m: GroupMsg, v: CardView) {
   if (!v.slug || claiming.value) return
+  tap(m)
   claiming.value = cardKey(v)
   try {
     await claimFromCard(v.slug, v.id, 'chat', '')
@@ -293,6 +296,66 @@ async function claim(m: GroupMsg, v: CardView) {
     if (r.cards[0] && m.cards) m.cards = m.cards.map(x => cardKey(x) === cardKey(v) ? r.cards[0] : x)
   } catch (e) { notice.value = groupError(e) } finally { claiming.value = '' }
 }
+
+// A card or a perk the member opened: an order of theirs within a day is one the group brought (§9.6).
+const tapped = new Set<number>()
+function tap(m: GroupMsg) {
+  if (tapped.has(m.seq) || m.mine) return
+  tapped.add(m.seq)
+  void tapGroupMsg(gid.value, m.seq).catch(() => null)
+}
+
+// ---- perks: claim a coupon, grab in a rush, be reminded, vote (§8.3) ----
+const perkBusy = ref(0)
+function putPerks(ps: PerkView[]) {
+  for (const p of ps) for (const m of list.value) if (m.perk?.id === p.id) m.perk = p
+}
+async function refreshPerks(ids: number[]) {
+  if (!ids.length) return
+  const r = await groupPerks(ids).catch(() => null)
+  if (r) putPerks(r.perks)
+}
+const dueAsked = new Set<number>()
+async function perkAct(m: GroupMsg, what: string, arg?: unknown) {
+  const p = m.perk
+  if (!p || (perkBusy.value && what !== 'due')) return
+  if (what === 'due') {
+    // a rush's time came: read it again once (and again after 3 seconds if the clock here runs early)
+    if (dueAsked.has(p.id)) return
+    dueAsked.add(p.id)
+    await refreshPerks([p.id])
+    window.setTimeout(() => dueAsked.delete(p.id), 3000)
+    return
+  }
+  tap(m)
+  if (what === 'use') { void router.push(storePath(p.slug)); return }
+  perkBusy.value = p.id
+  try {
+    if (what === 'claim') {
+      await claimGroupPerk(p.id)
+      notice.value = t('grp.pk.got', { what: p.name || couponTitle({ kind: p.coupon_kind ?? '', value: p.value ?? 0, threshold: p.threshold ?? 0 }, p.currency ?? '') })
+      await refreshPerks([p.id])
+    } else if (what === 'remind') {
+      await remindGroupPerk(p.id, !!arg)
+      m.perk = { ...p, reminded: !!arg }
+    } else if (what === 'vote') {
+      m.perk = await voteGroupPoll(p.id, arg as number[])
+    }
+  } catch (e) {
+    notice.value = groupError(e)
+    await refreshPerks([p.id])
+  } finally { perkBusy.value = 0 }
+}
+// While a rush runs, what is left is read again every 5 seconds (only while the page is seen).
+const running = computed(() => list.value.flatMap(m => m.perk?.kind === 'rush' && m.perk.state === 'ok' ? [m.perk.id] : []))
+let rushTimer = 0
+watch(() => running.value.join(','), ids => {
+  clearInterval(rushTimer)
+  if (ids) rushTimer = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshPerks(running.value) }, 5000)
+}, { immediate: true })
+// the joining gift, with the welcome
+const gift = computed(() => view.value?.gift)
+const giftLine = computed(() => gift.value ? couponTitle(gift.value, gift.value.currency) : '')
 
 // ---- the group's info (§8.6) ----
 const info = ref(false), busy = ref(false)
@@ -321,7 +384,7 @@ const clockOf = (at: string) => new Date(at).toLocaleString(undefined, { month: 
 // the welcome stands where the member came in: after what was said before
 const welcomeAt = computed(() => {
   const j = me.value?.joined_at
-  if (!j || !view.value?.welcome) return -1
+  if (!j || !(view.value?.welcome || view.value?.gift)) return -1
   const i = list.value.findIndex(m => m.sent_at >= j)
   return i < 0 ? list.value.length : i
 })
@@ -362,12 +425,18 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
         <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
         <template v-for="(m, i) in list" :key="m.seq">
           <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
-            <small>{{ t('grp.welcome_tip') }}</small><p>{{ view.welcome!.text }}</p>
+            <small>{{ t('grp.welcome_tip') }}</small><p v-if="view.welcome">{{ view.welcome.text }}</p>
             <CardMessage v-if="welcomeRefs.length" :refs="welcomeRefs" :views="welcomeViews" viewer="customer" :mine="false" @go="go" />
+            <div v-if="gift" class="gc-gift" :class="gift.status" data-testid="gc-gift" :data-status="gift.status">
+              <b>🎁 {{ t('grp.gift_got', { what: giftLine }) }}</b>
+              <span>{{ gift.status === 'used' ? t('grp.gift_used') : gift.status === 'expired' ? t('grp.gift_expired') : t('grp.gift_until', { d: new Date(gift.expires_at).toLocaleDateString() }) }}</span>
+              <router-link v-if="gift.status === 'unused' && view.slug" :to="storePath(view.slug)" data-testid="gc-gift-use">{{ t('cm.use') }}</router-link>
+            </div>
           </div>
           <div v-if="stamp(i)" class="cp-day">{{ clockOf(m.sent_at) }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming"
-            @pick="pick(m)" @who="who(m)" @go="go" @claim="v => claim(m, v)" @sticker="v => (bigMsg = v)">
+            :perk-busy="!!m.perk && perkBusy === m.perk.id" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
               <button v-if="canSend" type="button" data-testid="gc-answer" @click="answer(m)">{{ t('grp.reply') }}</button>
               <button v-if="!m.mine && m.who.kind === 'customer'" type="button" data-testid="gc-hide" @click="hide(m)">{{ t('grp.hide') }}</button>
@@ -376,8 +445,13 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
           </GroupBubble>
         </template>
         <div v-if="welcomeAt === list.length" class="gc-welcome" data-testid="gc-welcome">
-          <small>{{ t('grp.welcome_tip') }}</small><p>{{ view.welcome!.text }}</p>
+          <small>{{ t('grp.welcome_tip') }}</small><p v-if="view.welcome">{{ view.welcome.text }}</p>
           <CardMessage v-if="welcomeRefs.length" :refs="welcomeRefs" :views="welcomeViews" viewer="customer" :mine="false" @go="go" />
+          <div v-if="gift" class="gc-gift" :class="gift.status" data-testid="gc-gift" :data-status="gift.status">
+            <b>🎁 {{ t('grp.gift_got', { what: giftLine }) }}</b>
+            <span>{{ gift.status === 'used' ? t('grp.gift_used') : gift.status === 'expired' ? t('grp.gift_expired') : t('grp.gift_until', { d: new Date(gift.expires_at).toLocaleDateString() }) }}</span>
+            <router-link v-if="gift.status === 'unused' && view.slug" :to="storePath(view.slug)" data-testid="gc-gift-use">{{ t('cm.use') }}</router-link>
+          </div>
         </div>
         <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
           @pick="p.state === 'failed' && deliver(p)" />
@@ -483,6 +557,9 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 .gc-older { align-self: center; }
 .gc-welcome { align-self: stretch; background: #fffaf0; border: 1px dashed #e6c36a; border-radius: 12px; padding: 8px 12px; display: grid; gap: 6px; }
 .gc-welcome small { color: #9a6700; font-size: 11.5px; } .gc-welcome p { margin: 0; white-space: pre-wrap; }
+.gc-gift { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; background: #fff; border: 1px solid #f0c9bc; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.gc-gift b { color: #a02c20; } .gc-gift span { color: #7b6657; font-size: 12px; } .gc-gift a { margin-inline-start: auto; color: #a02c20; font-weight: 600; }
+.gc-gift.used, .gc-gift.expired { opacity: .7; }
 .gc-slow { background: #fff6dc; color: #8a5a00; border: 1px solid #f1dfaa; }
 .gc-acts { display: flex; gap: 4px; background: #2f1d16; border-radius: 10px; padding: 4px; margin-top: 4px; }
 .gc-acts button { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }

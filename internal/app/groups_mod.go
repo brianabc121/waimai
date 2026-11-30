@@ -105,6 +105,12 @@ func dissolveGroup(ctx context.Context, q Querier, groupID, by int64, platform b
 			return err
 		}
 	}
+	// its scheduled sends leave it; one left with no group is cancelled (§9.5)
+	if _, err := q.Exec(ctx, `UPDATE group_schedules SET group_ids = array_remove(group_ids, $1), updated_at = now(),
+		status = CASE WHEN cardinality(array_remove(group_ids, $1)) = 0 THEN 'cancelled' ELSE status END
+		WHERE status = 'active' AND $1 = ANY(group_ids)`, groupID); err != nil {
+		return err
+	}
 	if err := groupLog(ctx, q, groupLogIn{GroupID: groupID, Action: "dissolve", By: by, Platform: platform, Detail: map[string]any{"note": note}}); err != nil {
 		return err
 	}

@@ -43,6 +43,8 @@ var workerTasks = []struct {
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
 	{"market_sweep", cleanupInterval},
+	{"group_clock", workerTick},
+	{"group_brake", cleanupInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -170,6 +172,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "post_orders", a.AttributePostOrders)
 		w.lastAttribution = time.Now()
 	}
+	// customer groups: rush reminders and starts, polls ending, scheduled sends (docs/CUSTOMER_GROUP_DESIGN.md §17.5)
+	w.runTask(ctx, "group_clock", func(ctx context.Context) (int, error) {
+		n, err := a.RunGroupPerkClock(ctx)
+		if err != nil {
+			return n, err
+		}
+		m, err := a.RunGroupSchedules(ctx)
+		return n + m, err
+	})
 	if time.Since(w.lastBatches) > aiBatchCheck {
 		w.runTask(ctx, "ai_batch_poll", a.AIBatchPoll)
 		w.lastBatches = time.Now()
@@ -194,6 +205,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
+		w.runTask(ctx, "group_brake", a.GroupBrake)
 		w.lastCleanup = time.Now()
 	}
 }

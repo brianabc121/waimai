@@ -210,13 +210,13 @@ func (a *App) ActOnGroup(ctx context.Context, actor AdminActor, id int64, in Adm
 			if in.Days != 7 && in.Days != 30 {
 				return ErrValidation("pause for 7 or 30 days")
 			}
-			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET offers_paused_until = now() + make_interval(days => $2), paused_note=$3 WHERE id=$1`,
+			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET offers_paused_until = now() + make_interval(days => $2), paused_note=$3, paused_by='platform' WHERE id=$1`,
 				id, in.Days, in.Note); err != nil {
 				return err
 			}
 			text = fmt.Sprintf("平台暂停了客户群“%s”发优惠 %d 天。店员可以正常说话。原因：%s", g.Name, in.Days, orDash(in.Note))
 		case "unpause":
-			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET offers_paused_until=NULL, paused_note='' WHERE id=$1`, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET offers_paused_until=NULL, paused_note='', paused_by='' WHERE id=$1`, id); err != nil {
 				return err
 			}
 			text = fmt.Sprintf("客户群“%s”可以发优惠了。", g.Name)
@@ -359,11 +359,13 @@ func (a *App) SetGroupCountry(ctx context.Context, actor AdminActor, c GroupCoun
 type GroupStoreLimits struct {
 	MaxGroups  *int `json:"max_groups"`
 	MaxMembers *int `json:"max_members"`
+	OffersDay  *int `json:"offers_day"`
 }
 
 func (a *App) GroupStoreLimitsOf(ctx context.Context, branchID int64) (*GroupStoreLimits, error) {
 	var l GroupStoreLimits
-	err := a.DB.QueryRow(ctx, `SELECT max_groups, max_members FROM group_store_limits WHERE branch_id=$1`, branchID).Scan(&l.MaxGroups, &l.MaxMembers)
+	err := a.DB.QueryRow(ctx, `SELECT max_groups, max_members, offers_day FROM group_store_limits WHERE branch_id=$1`, branchID).
+		Scan(&l.MaxGroups, &l.MaxMembers, &l.OffersDay)
 	if isNoRows(err) {
 		return &l, nil
 	}
@@ -371,16 +373,18 @@ func (a *App) GroupStoreLimitsOf(ctx context.Context, branchID int64) (*GroupSto
 }
 
 func (a *App) SetGroupStoreLimits(ctx context.Context, actor AdminActor, branchID int64, l GroupStoreLimits) error {
-	if l.MaxGroups != nil && (*l.MaxGroups < 1 || *l.MaxGroups > 50) || l.MaxMembers != nil && (*l.MaxMembers < 10 || *l.MaxMembers > 2000) {
-		return ErrValidation("groups 1 to 50, members 10 to 2000")
+	if l.MaxGroups != nil && (*l.MaxGroups < 1 || *l.MaxGroups > 50) || l.MaxMembers != nil && (*l.MaxMembers < 10 || *l.MaxMembers > 2000) ||
+		l.OffersDay != nil && (*l.OffersDay < 0 || *l.OffersDay > 20) {
+		return ErrValidation("groups 1 to 50, members 10 to 2000, offers a day 0 to 20")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := customerBranchExists(ctx, tx, branchID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO group_store_limits (branch_id, max_groups, max_members, updated_at, updated_by) VALUES ($1,$2,$3,now(),$4)
-			ON CONFLICT (branch_id) DO UPDATE SET max_groups=$2, max_members=$3, updated_at=now(), updated_by=$4`,
-			branchID, l.MaxGroups, l.MaxMembers, actor.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO group_store_limits (branch_id, max_groups, max_members, offers_day, updated_at, updated_by)
+			VALUES ($1,$2,$3,$4,now(),$5)
+			ON CONFLICT (branch_id) DO UPDATE SET max_groups=$2, max_members=$3, offers_day=$4, updated_at=now(), updated_by=$5`,
+			branchID, l.MaxGroups, l.MaxMembers, l.OffersDay, actor.ID); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "group.limits", "branch", branchID, l)
