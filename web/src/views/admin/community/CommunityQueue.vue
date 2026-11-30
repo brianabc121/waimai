@@ -10,6 +10,7 @@ import { avatarOf, communityError } from '../../../posts'
 import '../../../hiring'
 import '../channels/channels'
 import { fmtDateTime } from '../util'
+import './groupsAdmin'
 import { caseDetail, cleanSame, decide, MUTE_DAYS, PAUSE_DAYS, queue, rules, RULES, SOURCES, translateCase, waited, type ModCase, type ModCaseDetail } from './community'
 
 const route = useRoute(), router = useRouter()
@@ -124,6 +125,7 @@ function keys(e: KeyboardEvent) {
         <span class="tag">{{ t('cy.p3') }} {{ counts.p3 ?? 0 }}</span>
       </span>
       <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
+        <option value="gmsg">{{ t('cy.k_gmsg') }}</option><option value="group">{{ t('cy.k_group') }}</option>
         <option value="job">{{ t('cy.k_job') }}</option><option value="deal">{{ t('cy.k_deal') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
     </div>
@@ -159,6 +161,8 @@ function keys(e: KeyboardEvent) {
             <p v-if="cur.content?.gone" class="muted">{{ t('cy.gone') }}</p>
             <template v-else-if="cur.content">
               <div v-if="cur.kind === 'comment' && cur.content.post_body" class="small muted under">{{ t('cy.under') }}{{ cur.content.post_body }}</div>
+              <div v-if="cur.content.group_name" class="small muted under">{{ t('cy.in_group') }}<b>{{ cur.content.group_name }}</b>
+                <router-link v-if="cur.content.group_id" class="btn link small" :to="{ path: '/admin/community/groups', query: { id: cur.content.group_id } }" data-testid="cyq-group">{{ t('cy.see_group') }}</router-link></div>
               <div class="body" data-testid="cyq-body">{{ cur.content.body }}</div>
               <div v-if="d.tr" class="tr"><b class="small">{{ t('cy.translated') }}</b><div>{{ d.tr }}</div></div>
               <div class="small muted meta">{{ t('cy.kind_' + cur.kind) }} · {{ has('cy.status.' + cur.content.status) ? t('cy.status.' + cur.content.status) : cur.content.status }} · {{ fmtDateTime(cur.content.at) }}
@@ -168,6 +172,13 @@ function keys(e: KeyboardEvent) {
                   <img v-if="m.t === 'image'" :src="m.url" alt="" /><video v-else :src="m.url" :poster="m.poster" controls preload="none"></video></a>
               </div>
             </template>
+            <div v-if="cur.content?.around?.length" class="around" data-testid="cyq-around">
+              <b class="small">{{ t('cy.around') }}</b>
+              <div v-for="a in cur.content.around" :key="a.seq" class="ar" :class="{ this: a.this, staff: a.staff, gone: a.status !== 'published' }">
+                <span class="w">{{ a.who }}<template v-if="a.staff"> · {{ t('cy.store_author') }}</template></span>
+                <span class="b">{{ a.kind === 'image' ? t('cy.pic') : a.body }}</span><small class="muted">{{ fmtDateTime(a.at) }}</small>
+              </div>
+            </div>
             <div v-if="cur.content?.link || cur.content?.flags?.length" class="finds">
               <div v-if="cur.content.flags?.length" data-testid="cyq-flags"><span class="tag warn">{{ t('cy.flags') }}</span> {{ cur.content.flags.map(f => t('hr.flag.' + f)).join('、') }}</div>
               <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ t('cy.open_job') }} ↗</a>
@@ -269,6 +280,10 @@ function keys(e: KeyboardEvent) {
 .meta { margin-top: 6px; }
 .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pics img, .pics video { width: 120px; height: 120px; object-fit: cover; border-radius: 6px; background: #000; }
+.around { margin-top: 10px; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.ar { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px; font-size: 13px; padding: 3px 4px; border-radius: 6px; }
+.ar .w { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ar .b { overflow-wrap: anywhere; }
+.ar.this { background: #fff1c8; font-weight: 600; } .ar.staff .w { color: #2f7a2a; } .ar.gone .b { text-decoration: line-through; color: var(--muted); }
 .finds { display: grid; gap: 6px; margin-top: 10px; font-size: 13.5px; }
 h3 { margin: 0 0 8px; font-size: 15px; }
 .rep { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }

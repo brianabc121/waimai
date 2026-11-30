@@ -9,6 +9,7 @@ import { addQuickReply, chat, chatCustomerOfOrder, chatSetup, connect, day, dele
 import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../webpush'
 import '../officeStrings'
 import ChatPane from './chat/ChatPane.vue'
+import './chat/deskpage.css'
 import MemberTag from './chat/MemberTag.vue'
 import ChatReport from './chat/ChatReport.vue'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
@@ -303,62 +304,10 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 </template>
 
 <style>
-.ms-filters > button.hot:not(.on) { border-color: #f2b48c; color: #c2410c; }
 .ms-quick { display: flex; gap: 6px; padding: 6px 12px; background: #fff; border-top: 1px solid #eee; overflow-x: auto; scrollbar-width: none; }
 .ms-quick button { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid #d6dae0; border-radius: 14px; background: #fff; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .ms-quick button.more { border-style: dashed; color: var(--muted); }
 .ms-setup-body { padding: 14px 16px 18px; display: grid; gap: 8px; overflow-y: auto; }
 .ms-setup-body h4 { margin: 10px 0 0; } .ms-setup-body textarea, .ms-q input { font: inherit; padding: 8px 10px; border: 1px solid #d6dae0; border-radius: 8px; width: 100%; }
 .ms-q { display: flex; gap: 8px; align-items: center; } .ms-q span { flex: 1; min-width: 0; overflow-wrap: anywhere; background: #f6f7f8; border-radius: 8px; padding: 6px 10px; }
-.msg-page { grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--shell-top, 0px)); }
-.msgs { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 14px; min-height: 0; }
-.msgs.info { grid-template-columns: 320px minmax(0, 1fr) 260px; }
-.msgs > * { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.ms-list { overflow-y: auto; min-width: 0; }
-.ms-search { padding: 12px 12px 8px; } .ms-search .ox-search { max-width: none; display: block; }
-.ms-filters { padding: 2px 12px 10px; border-bottom: 1px solid var(--line); }
-.ms-brands { padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-.ms-row { display: flex; gap: 12px; padding: 12px; border: 0; border-bottom: 1px solid #f0e6d8; background: none; width: 100%; text-align: start; cursor: pointer; align-items: flex-start; color: var(--ink); font: inherit;
-  border-inline-start: 3px solid transparent; }
-.ms-row:hover { background: #fbf4ea; }
-.ms-row.on { background: var(--pink); border-inline-start-color: var(--brand); }
-.ms-row .grow { min-width: 0; display: grid; gap: 2px; } .ms-row .tag { justify-self: start; }
-.ms-row .last { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ms-row .num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5352b; color: #fff; font-size: 11px; font-style: normal; font-weight: 700; flex: none; }
-.ms-ava { width: 42px; height: 42px; border-radius: 50%; background: #c8641e; color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
-.ms-empty, .ms-pick { color: var(--muted); text-align: center; padding: 48px 20px; font-size: 14px; }
-.ms-shared { font-size: 12px; color: #a8927f; text-align: center; padding: 14px; }
-.ms-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #f3ece1; }
-.ms-head { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 12px; align-items: baseline; flex: none; }
-.ms-back { display: none; }
-.ms-acts { margin-inline-start: auto; display: flex; gap: 12px; white-space: nowrap; } .ms-head { flex-wrap: wrap; }
-.ms-push { padding-top: 0; }
-.ms-info { padding: 4px 16px 16px; overflow-y: auto; display: grid; gap: 6px; align-content: start; }
-.ms-info h4 { margin: 14px 0 2px; font-size: 14px; color: #2f1810; font-weight: 700; }
-.ms-order { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; }
-.ms-info .lnk { color: var(--brand); font-size: 14px; }
-.ms-info-top { display: flex; align-items: baseline; justify-content: space-between; } .ms-info-top button, .ms-info-open { display: none; }
-.ms-mem-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.ms-mem-h small { font-weight: 400; font-size: 12px; color: var(--muted); }
-.ms-mem { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; border-bottom: 1px solid #f1e8dc; padding: 5px 0; font-size: 13.5px; }
-.ms-mem > span:first-child { overflow-wrap: anywhere; } .ms-mem small { display: block; color: var(--muted); font-size: 12px; }
-.ms-mem.al b { color: #b42318; } .ms-mem.old > span:first-child { color: var(--muted); text-decoration: line-through; text-decoration-color: #d6c8b6; }
-.ms-mem.ep > span:first-child { color: #6b5a4c; }
-.ms-mem-acts { display: flex; gap: 6px; align-items: center; } .ms-mem-hint { margin: 4px 0 0; }
-.ms-info-mask { display: none; }
-@media (max-width: 1199px) {
-  .msgs, .msgs.info { grid-template-columns: 300px minmax(0, 1fr); } .ms-info { display: none; }
-  /* the details open over the chat ("点顾客名字打开顾客资料和助手记得的事", §8.3) */
-  .ms-info-open, .ms-info-top button { display: inline-flex; }
-  .ms-info.open { display: grid; position: fixed; z-index: 60; inset-inline-end: 0; top: 0; bottom: 0; width: min(360px, 92vw); border-radius: 0; box-shadow: -8px 0 24px rgba(47, 24, 16, .18); }
-  .ms-info-mask { display: block; position: fixed; inset: 0; z-index: 59; background: rgba(0, 0, 0, .3); border: 0; border-radius: 0; }
-}
-@media (max-width: 767px) {
-  .msgs, .msgs.info { grid-template-columns: minmax(0, 1fr); }
-  .msg-page { padding: 0; gap: 0; } .msg-page .ms-pagehead { padding: 12px 12px 10px; }
-  .msg-page.picked .ms-pagehead { display: none; }
-  .msgs > * { border-radius: 0; border-width: 1px 0 0; }
-  .msgs.picked .ms-list { display: none; } .msgs:not(.picked) .ms-chat { display: none; }
-  .ms-back { display: inline-flex; }
-}
 </style>

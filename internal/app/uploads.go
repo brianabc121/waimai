@@ -608,6 +608,7 @@ var objectRefs = [][2]string{
 	{"store_media", "poster_object"},
 	{"mall_banners", "object"},
 	{"chat_images", "object"},
+	{"chat_group_images", "object"},
 	{"support_images", "object"},
 	{"delivery_proofs", "object"},
 	{"customer_address_photos", "object"},

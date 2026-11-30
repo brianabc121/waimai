@@ -42,7 +42,7 @@ const (
 // cardKinds are the cards this system knows.
 var cardKinds = map[string]bool{
 	"item": true, "promo": true, "coupon": true, "tier": true, "store": true, "order": true, "mycoupon": true,
-	"pcoupon": true, "loc": true,
+	"pcoupon": true, "loc": true, "group": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -51,7 +51,7 @@ var cardKinds = map[string]bool{
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
 	"customer": {"item", "coupon", "mycoupon", "order", "loc"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group"},
 	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon"},
 }
 
@@ -200,6 +200,11 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_coupons c WHERE `+where+`)`, args...).Scan(&ok)
 	case "loc":
 		ok, err = locationSendable(ctx, q, s, r.ID)
+	case "group":
+		// a store's own open group (docs/CUSTOMER_GROUP_DESIGN.md §7.1)
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_groups g JOIN branches b ON b.id = g.branch_id
+			WHERE g.id=$1 AND `+branchMatch("g.branch_id", 2)+` AND g.status='active' AND b.deleted_at IS NULL
+			AND coalesce((SELECT mode FROM group_countries WHERE country_code = b.country_code), 'open') <> 'closed')`, r.ID, scope).Scan(&ok)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -294,6 +299,9 @@ type CardView struct {
 	Slug       string `json:"slug,omitempty"`
 	Store      string `json:"store,omitempty"`
 	BrandColor string `json:"brand_color,omitempty"`
+	// a customer group: how many are in it and the code that joins it
+	Members int    `json:"members,omitempty"`
+	Code    string `json:"code,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -337,6 +345,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 	}{
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
+		{"group", a.viewGroupCards},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {

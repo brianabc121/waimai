@@ -55,6 +55,9 @@ const (
 	// PermPostWrite writes the store's posts and answers their comments
 	// (docs/FEED_PLAZA_DESIGN.md §5.1).
 	PermPostWrite = "post.write"
+	// PermGroupManage makes customer groups, changes their settings, bans
+	// customers from them and closes them (docs/CUSTOMER_GROUP_DESIGN.md §9.1)
+	PermGroupManage = "group.manage"
 	// PermHireManage posts the store's jobs and handles the applications
 	// (docs/SECONDHAND_JOBS_DESIGN.md §7.2, Q33).
 	PermHireManage = "hire.manage"
@@ -117,6 +120,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChatSettings, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermChatAssistant, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermCardSend, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
+	{Code: PermGroupManage, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermSupport, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermRiderChat, Group: "customer", Cashier: false, Manager: true},
 	{Code: PermMenuSoldOut, Group: "menu", Cashier: true, Manager: true},

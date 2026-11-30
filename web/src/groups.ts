@@ -1,0 +1,321 @@
+// Customer groups (docs/CUSTOMER_GROUP_DESIGN.md): a brand's groups its
+// customers join by a code, talk in and get the store's news. The messages go
+// through this system's own API and stream, not OpenIM (§17.1).
+import { ApiError, del, get, patch, post, put, upload } from './api'
+import type { CardRef, CardView } from './cards'
+import { extend, intlTag, t } from './i18n'
+import { shrink } from './photo'
+import { communityError, type PostFace } from './posts'
+import { stickerLine, type StickerView } from './stickers'
+import { toUnicode } from './zawgyi'
+
+export type Speak = 'all' | 'ordered' | 'staff'
+export interface GroupFace { id: number; name: string; intro: string; members: number; speak: Speak; brand: PostFace; brand_id: number; status: string }
+export interface GroupWho { kind: 'customer' | 'staff'; handle?: string; name: string; avatar?: boolean; owner?: boolean; customer_id?: number }
+export interface GroupQuote { seq: number; name: string; kind: string; text: string }
+export interface GroupMsg {
+  id: number; seq: number; who: GroupWho; mine?: boolean
+  kind: 'text' | 'sticker' | 'image' | 'cards' | 'deleted'
+  body?: string; sticker?: StickerView; image?: string; cards?: CardView[]
+  reply?: GroupQuote; mentions?: string[]; at_me?: boolean; at_store?: boolean
+  // published; pending (a picture the platform looks at: its sender alone sees it); folded (reported)
+  status: string; deleted_by?: string; client_id?: string; reports?: number; sent_at: string
+}
+export interface GroupMe {
+  member: boolean; can_send: boolean; why?: string; until?: string; slow_secs: number; wait_secs: number
+  gate?: string[]; nickname: string; notify: boolean; joined_at?: string; left_how?: string; read_seq: number
+}
+export interface GroupNote { text: string; cards: CardView[]; at?: string }
+export interface GroupView {
+  group: GroupFace; code: string; notice?: GroupNote; welcome?: GroupNote; me: GroupMe; messages: GroupMsg[]
+  more: boolean; gone: number[]; hidden: GroupWho[]; history_days: number; slug: string
+}
+export interface GroupJoinInfo {
+  code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
+}
+export interface MyGroup extends GroupFace {
+  last_kind: string; last_text: string; last_at: string | null; unread: number; alert?: 'at' | 'reply'; new_notice: boolean; notify: boolean
+}
+export interface GroupEntry { code: string; name: string; members: number; mine?: number }
+
+export const GROUP_TEXT_MAX = 500
+export const GROUP_SOURCES = ['store', 'order', 'qr', 'invite', 'post'] as const
+export const GROUP_REPORT_REASONS = ['spam', 'scam', 'harass', 'fake', 'sexual', 'privacy', 'other'] as const
+
+// ---- customers ----
+const C = '/customer/groups'
+export const groupJoinInfo = (code: string) => get<GroupJoinInfo>(`/groups/join-info?code=${encodeURIComponent(code)}`)
+export const storeGroupEntry = (slug: string, brand = 0) =>
+  get<{ group: GroupEntry | null }>(`/stores/${encodeURIComponent(slug)}/group${brand ? '?brand=' + brand : ''}`)
+export const myGroups = () => get<{ groups: MyGroup[] }>(C)
+export const joinGroup = (code: string, source: string, move = false) => post<{ group_id: number; already: boolean }>(`${C}/join`, { code, source, move })
+export const groupPage = (id: number, q: { after?: number; before?: number } = {}) =>
+  get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}`)
+export const groupLive = (id: number) => `${C}/${id}/events`
+export const groupRead = (id: number, seq: number) => post(`${C}/${id}/read`, { seq })
+export const leaveGroup = (id: number) => post(`${C}/${id}/leave`)
+export const groupNotify = (id: number, on: boolean) => post(`${C}/${id}/notify`, { on })
+export const hideInGroup = (id: number, seq: number) => post(`${C}/${id}/hide`, { seq })
+export const unhideInGroup = (id: number, handle: string) => del(`${C}/${id}/hide/${encodeURIComponent(handle)}`)
+export const reportInGroup = (id: number, seq: number, reason: string, note: string) => post(`${C}/${id}/report`, { seq, reason, note })
+
+// What a customer or the store sends: words (with an answer, an @), a sticker, a picture or cards.
+export interface GroupSend {
+  kind: 'text' | 'sticker' | 'image' | 'cards'; body?: string; image?: string; cards?: CardRef[]
+  reply_to?: number; at_store?: boolean; mentions?: number[]; client_id: string
+}
+async function fixed(s: GroupSend): Promise<GroupSend> {
+  // Zawgyi-encoded Burmese is stored as Unicode, like everything customers write
+  if (s.kind !== 'text' || !s.body) return s
+  return { ...s, body: await toUnicode({ text: s.body }).then(r => r.body.text, () => s.body!) }
+}
+export const sendToGroup = async (id: number, s: GroupSend) => post<GroupMsg>(`${C}/${id}/messages`, await fixed(s))
+export async function groupPicture(path: string, file: File): Promise<{ token: string; review: string }> {
+  let small: Blob
+  try { small = await shrink(file) } catch { throw new ApiError(0, 'BAD_IMAGE', t('grp.e.BAD_IMAGE')) }
+  return upload<{ token: string; review: string }>(path, small)
+}
+export const groupImageUrl = (token: string) => `/api/v1/group-images/${token}`
+
+// ---- the store ----
+export interface GroupDeskItem {
+  id: number; brand_id: number; name: string; intro: string; notice: string; welcome: string; members: number; is_default: boolean
+  status: string; speak: Speak; slow_secs: number; muted_until?: string; last_kind: string; last_text: string; last_at: string | null
+  unread: number; ats: number; reports: number; code: string; platform_staff_only: boolean; offers_paused_until?: string
+  paused_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
+}
+export interface GroupCountry { country_code: string; mode: 'open' | 'staff' | 'closed'; local_only: boolean }
+export interface GroupDesk {
+  groups: GroupDeskItem[]; brand_codes: Record<string, string>; limits: { max_groups: number; max_members: number }
+  country: GroupCountry; history_days: number; slow_steps: number[]
+}
+export interface GroupIn {
+  brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number
+  welcome?: string; welcome_cards?: CardRef[]; notice?: string; notice_cards?: CardRef[]; is_default?: boolean
+}
+export interface GroupMember {
+  customer_id: number; handle: string; name: string; avatar: boolean; member_no?: number; orders: number; last_order_at?: string
+  joined_at: string; source: string; muted_until?: string; left_at?: string; left_how?: string; removed: number; muted: number; spoke: boolean
+}
+export interface GroupBan { customer_id: number; name: string; handle: string; by: string; at: string }
+export interface GroupLogLine { action: string; customer?: string; source?: string; by?: string; platform: boolean; detail: Record<string, any>; at: string }
+
+const S = (bid: number) => `/merchant/branches/${bid}`
+export const deskGroups = (bid: number) => get<GroupDesk>(`${S(bid)}/groups`)
+export const deskLive = (bid: number) => `${S(bid)}/groups/events`
+export const deskBadge = (bid: number) => get<{ unread: number; ats: number }>(`${S(bid)}/group-badge`)
+export const createGroup = (bid: number, g: GroupIn) => post<{ id: number }>(`${S(bid)}/groups`, g)
+export const updateGroup = (bid: number, id: number, g: GroupIn) => patch(`${S(bid)}/groups/${id}`, g)
+export const muteAll = (bid: number, id: number, minutes: number) => post(`${S(bid)}/groups/${id}/mute-all`, { minutes })
+export const resetGroupCode = (bid: number, id: number) => post<{ code: string }>(`${S(bid)}/groups/${id}/reset-code`)
+export const resetBrandCode = (bid: number, brand: number) => post<{ code: string }>(`${S(bid)}/group-codes/reset?brand=${brand}`)
+export const dissolveGroup = (bid: number, id: number) => post(`${S(bid)}/groups/${id}/dissolve`)
+export const deskMessages = (bid: number, id: number, q: { after?: number; before?: number } = {}) =>
+  get<{ messages: GroupMsg[]; more: boolean }>(`${S(bid)}/groups/${id}/messages?after=${q.after ?? 0}&before=${q.before ?? 0}`)
+export const deskSend = (bid: number, id: number, s: GroupSend) => post<GroupMsg>(`${S(bid)}/groups/${id}/messages`, s)
+export const deskImagePath = (bid: number, id: number) => `${S(bid)}/groups/${id}/images`
+export const deskRead = (bid: number, id: number, seq: number) => post(`${S(bid)}/groups/${id}/read`, { seq })
+export const deskDelete = (bid: number, id: number, msg: number) => post(`${S(bid)}/groups/${id}/messages/${msg}/delete`)
+export const deskReport = (bid: number, id: number, msg: number, reason: string, note: string) =>
+  post(`${S(bid)}/groups/${id}/messages/${msg}/report`, { reason, note })
+export const groupMembers = (bid: number, id: number, q = '', filter = '') =>
+  get<{ members: GroupMember[] }>(`${S(bid)}/groups/${id}/members?q=${encodeURIComponent(q)}&filter=${filter}`)
+export const muteMember = (bid: number, id: number, cid: number, minutes: number) => post(`${S(bid)}/groups/${id}/members/${cid}/mute`, { minutes })
+export const removeMember = (bid: number, id: number, cid: number) => post(`${S(bid)}/groups/${id}/members/${cid}/remove`)
+export const banMember = (bid: number, id: number, cid: number) => post(`${S(bid)}/groups/${id}/members/${cid}/ban`)
+export const groupBans = (bid: number, brand: number) => get<{ bans: GroupBan[] }>(`${S(bid)}/group-bans?brand=${brand}`)
+export const unbanMember = (bid: number, brand: number, cid: number) => post(`${S(bid)}/group-bans/${cid}/unban?brand=${brand}`)
+export const groupLog = (bid: number, id: number) => get<{ log: GroupLogLine[] }>(`${S(bid)}/groups/${id}/log`)
+export const groupLink = (code: string) => `${location.origin}/g/${code}`
+// the steps of muting one member (minutes; -1 is for good in this group)
+export const MUTE_STEPS = [10, 60, 1440, -1] as const
+export const MUTE_ALL_STEPS = [30, 60, 240, 1440] as const
+
+// ---- the platform ----
+export interface AdminGroup {
+  id: number; branch_id: number; store: string; brand: string; country: string; city: string; name: string; members: number
+  joined: number; left: number; left_rate: number; messages: number; reports: number; status: string
+  platform_staff_only: boolean; offers_paused_until?: string; paused_note?: string; dissolved_note?: string; speak: Speak; created_at: string
+}
+export interface AdminGroupView extends AdminGroup {
+  intro: string; notice: string; welcome: string; slow_secs: number; messages_list: GroupMsg[]; more: boolean; log: GroupLogLine[]
+}
+export interface GroupRules {
+  max_groups: number; max_members: number; per_customer: number; joins_per_day: number; join_burst: number; history_days: number
+  slow_default: number; customer_day: number; limited_day: number; images_hour: number; repeat_max: number; staff_minute: number; notify_gap_minutes: number
+}
+export interface GroupCountryRow extends GroupCountry { name: string; stores: number; groups: number; set: boolean }
+const A = '/admin/community'
+export const adminGroups = (q: { country?: string; q?: string; status?: string }) =>
+  get<{ groups: AdminGroup[] }>(`${A}/groups?country=${q.country ?? ''}&q=${encodeURIComponent(q.q ?? '')}&status=${q.status ?? ''}`)
+export const adminGroup = (id: number, before = 0) => get<AdminGroupView>(`${A}/groups/${id}?before=${before}`)
+export const adminGroupAct = (id: number, action: string, days = 0, note = '') => post(`${A}/groups/${id}/action`, { action, days, note })
+export const groupRules = () => get<GroupRules>(`${A}/group-rules`)
+export const saveGroupRules = (r: GroupRules) => put<GroupRules>(`${A}/group-rules`, r)
+export const groupCountries = () => get<{ countries: GroupCountryRow[] }>(`${A}/group-countries`)
+export const setGroupCountry = (c: GroupCountry) => put(`${A}/group-countries`, c)
+export const groupLimits = (bid: number) => get<{ max_groups: number | null; max_members: number | null }>(`${A}/group-limits/${bid}`)
+export const setGroupLimits = (bid: number, l: { max_groups: number | null; max_members: number | null }) => put(`${A}/group-limits/${bid}`, l)
+
+// ---- words ----
+export const forever = (at?: string | null) => !!at && new Date(at).getFullYear() >= 9000
+export function whenShort(at: string): string {
+  const d = new Date(at), now = new Date()
+  const time = d.toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' }) + ' ' + time
+}
+// whyLine says why a member cannot speak now (§8.1)
+export function whyLine(me: GroupMe): string {
+  const w = me.why ?? ''
+  if (!w) return ''
+  if ((w === 'muted' || w === 'community_muted' || w === 'all_muted') && me.until && !forever(me.until)) return t('grp.why.' + w, { t: whenShort(me.until) })
+  if (w === 'muted' || w === 'community_muted' || w === 'all_muted') return t('grp.why.' + w + '_forever')
+  return t('grp.why.' + w)
+}
+export const speakLine = (s: Speak) => t('grp.speak.' + s)
+// lastLine is what a list shows of a group's last message
+export function groupLastLine(kind: string, text: string): string {
+  if (!kind) return t('grp.none_yet')
+  if (kind.startsWith('sticker')) return stickerLine(kind, text)
+  if (kind === 'image') return t('grp.kind_image')
+  if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
+  return text
+}
+// quoteLine is the answered message in one line
+export function quoteLine(q: GroupQuote): string {
+  if (q.kind === 'sticker') return t('stk.kind_static')
+  if (q.kind === 'image') return t('grp.kind_image')
+  if (q.kind === 'cards') return t('grp.kind_cards')
+  if (q.kind === 'deleted') return t('grp.deleted')
+  return q.text
+}
+export function deletedLine(m: GroupMsg): string {
+  return t(m.deleted_by === 'staff' ? 'grp.deleted_staff' : m.deleted_by === 'platform' ? 'grp.deleted_platform' : m.deleted_by === 'self' ? 'grp.deleted_self' : 'grp.deleted')
+}
+// groupError says plainly what stopped a message or a join
+export function groupError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const d = (e.details ?? {}) as Record<string, any>
+    if (e.code === 'GROUP_CANT_SPEAK') return whyLine({ why: d.why, until: d.forever ? '9999-12-31T00:00:00Z' : d.until } as GroupMe)
+    const key = 'grp.e.' + e.code, s = t(key)
+    if (s !== key) return s
+    if (e.code?.startsWith('STICKER_')) return t('ch.err_' + e.code) !== 'ch.err_' + e.code ? t('ch.err_' + e.code) : e.message
+  }
+  return communityError(e)
+}
+export const clientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+
+extend({
+  // ---- customers (§7, §8) ----
+  'grp.title': ['粉丝群', 'Customer group'],
+  'grp.tag': ['粉丝群', 'Group'],
+  'grp.mark': ['群', 'G'],
+  'grp.members': ['{n} 人', '{n} members'],
+  'grp.speak.all': ['所有人可以说话', 'Everyone can speak'],
+  'grp.speak.ordered': ['下过单的顾客可以说话', 'Customers who ordered can speak'],
+  'grp.speak.staff': ['只有店员可以说话', 'Only staff can speak'],
+  'grp.staff': ['店员', 'Staff'],
+  'grp.owner': ['店主', 'Owner'],
+  'grp.notice': ['公告', 'Notice'],
+  'grp.notice_new': ['[新公告]', '[New notice]'],
+  'grp.welcome_tip': ['只有你看得到这条欢迎语', 'Only you see this welcome'],
+  'grp.input': ['说点什么…', 'Say something…'],
+  'grp.wait': ['{n} 秒后可以再发', 'You can send again in {n}s'],
+  'grp.slow_tip': ['本群慢速 {n} 秒：顾客每 {n} 秒发一条，店员不受限', 'Slow mode {n}s: customers send one message every {n} seconds; staff are not limited'],
+  'grp.go_order': ['去点单', 'Order now'],
+  'grp.why.need_order': ['在本店下过单就能说话', 'Order from this store once to speak'],
+  'grp.why.muted': ['你在本群被禁言到 {t}', 'You are muted here until {t}'],
+  'grp.why.muted_forever': ['你在本群被禁言', 'You are muted in this group'],
+  'grp.why.all_muted': ['店员开启了全员禁言，到 {t}', 'Everyone is muted until {t}'],
+  'grp.why.all_muted_forever': ['店员开启了全员禁言', 'Everyone is muted for now'],
+  'grp.why.staff': ['本群只有店员可以发言', 'Only staff can speak in this group'],
+  'grp.why.platform': ['平台暂时把本群设为只有店员可以发言', 'The platform has made this group staff-only for now'],
+  'grp.why.country_staff': ['当地的粉丝群目前只有店员可以发言', 'Here only staff can speak in groups for now'],
+  'grp.why.country_closed': ['当地的粉丝群已关闭', 'Groups are closed here'],
+  'grp.why.local_only': ['只有本地手机号的顾客可以在群里说话', 'Only customers with a local phone number can speak here'],
+  'grp.why.community_off': ['你的社区发言已被关闭，可以看、可以领券', 'Your community posting is off; you can still read and claim coupons'],
+  'grp.why.community_muted': ['你在社区被禁言到 {t}', 'You are muted in the community until {t}'],
+  'grp.why.community_muted_forever': ['你在社区被禁言', 'You are muted in the community'],
+  'grp.why.dissolved': ['这个群已解散', 'This group has closed'],
+  'grp.why.left': ['你已不在这个群里', 'You are no longer in this group'],
+  'grp.pending': ['图片审核中，只有你看得到', 'Being checked: only you can see it'],
+  'grp.folded': ['这条消息被举报了，其他人暂时看不到', 'This was reported; others cannot see it for now'],
+  'grp.deleted': ['一条消息已被撤下', 'A message was taken down'],
+  'grp.deleted_staff': ['店员删除了一条消息', 'Staff deleted a message'],
+  'grp.deleted_platform': ['一条消息因违反社区规范被删除', 'A message was removed for breaking the community rules'],
+  'grp.deleted_self': ['消息已删除', 'Message deleted'],
+  'grp.more': ['查看更早的消息', 'Earlier messages'],
+  'grp.history_note': ['新成员能看到进群前 {n} 天的消息', 'New members see the {n} days before they joined'],
+  'grp.reply': ['回复', 'Reply'],
+  'grp.hide': ['不看 TA 的消息', 'Hide their messages'],
+  'grp.hide_done': ['已不看 TA 的消息，可以在群资料里恢复', 'Hidden. You can show them again in the group info'],
+  'grp.report': ['举报', 'Report'],
+  'grp.report_title': ['举报这条消息', 'Report this message'],
+  'grp.report_group_title': ['举报这个群', 'Report this group'],
+  'grp.report_done': ['已收到举报，处理结果会发到“我的 → 消息”', 'Thanks. You will find the outcome in My > Messages.'],
+  'grp.at_store': ['@店铺', '@Store'],
+  'grp.at_store_on': ['店员会在“@我”里看到这条', 'Staff will see this under @me'],
+  'grp.answering': ['回复 {name}', 'Replying to {name}'],
+  'grp.info': ['群资料', 'Group info'],
+  'grp.intro': ['群介绍', 'About'],
+  'grp.my_name': ['我的群昵称', 'My name here'],
+  'grp.my_name_hint': ['群里显示你的社区昵称和头像，不显示手机号', 'The group shows your community name and picture, never your phone number'],
+  'grp.edit_name': ['去修改', 'Change'],
+  'grp.notify': ['群消息提醒', 'Message alerts'],
+  'grp.notify_hint': ['打开后有新消息也会提醒你，同一个群 30 分钟最多一次。有人 @你、店员回复你，总会提醒。', 'When on, you are told of new messages too, at most once every 30 minutes. Mentions and staff replies always reach you.'],
+  'grp.private': ['私聊店铺', 'Message the store'],
+  'grp.leave': ['退出粉丝群', 'Leave group'],
+  'grp.leave_confirm': ['退群后不再收到群消息；已经领的券照样能用；进群礼只送一次。确定退出？', 'You will no longer get its messages. Coupons you claimed still work; the joining gift is given once. Leave?'],
+  'grp.hidden': ['不看的人', 'Hidden people'],
+  'grp.unhide': ['恢复', 'Show again'],
+  'grp.rules': ['群规', 'Group rules'],
+  'grp.rule1': ['不发广告、联系方式和链接', 'No ads, contact details or links'],
+  'grp.rule2': ['不发别人的个人信息', "No one else's personal details"],
+  'grp.rule3': ['友善说话', 'Be kind'],
+  'grp.left_note': ['你已不在这个群里', 'You are no longer in this group'],
+  'grp.join_again': ['重新加入', 'Join again'],
+  'grp.gone': ['这个群已经解散了', 'This group has closed'],
+  // joining (§7.2)
+  'grp.join': ['加入粉丝群', 'Join group'],
+  'grp.join_login': ['登录后加入', 'Sign in to join'],
+  'grp.open': ['进群聊聊', 'Open chat'],
+  'grp.in_other': ['你已经在“{name}”了', 'You are already in “{name}”'],
+  'grp.go_other': ['去那个群', 'Go there'],
+  'grp.move': ['换到这个群', 'Move to this group'],
+  'grp.move_note': ['换群不再送进群礼', 'Moving does not bring the joining gift again'],
+  'grp.full': ['群满了，过几天再来', 'The groups are full. Try again in a few days'],
+  'grp.banned': ['你不能加入这家店的粉丝群', "You cannot join this store's groups"],
+  'grp.closed': ['当地暂不开放粉丝群', 'Customer groups are not open here'],
+  'grp.bad_code': ['这个群码已失效，可以去店铺页找新的入口', 'This group code no longer works. Look for the group on the store page'],
+  'grp.see_store': ['看看这家店', 'See the store'],
+  'grp.speak_line': ['说话方式：{how}', 'Who can speak: {how}'],
+  'grp.join_note': ['进群不用审批。群里只显示你的社区昵称和头像，不会显示手机号。', 'No approval needed. Only your community name and picture are shown, never your phone number.'],
+  'grp.of_store': ['{store} 的粉丝群', "{store}'s customer group"],
+  // the entries (§7.1)
+  'grp.entry_members': ['{n} 人在群里', '{n} members'],
+  'grp.entry_join': ['加入', 'Join'],
+  'grp.entry_open': ['进群聊聊', 'Open'],
+  'grp.order_card': ['加入{name}，店里的优惠和新品第一时间知道', 'Join {name} to hear of offers and new items first'],
+  'grp.order_card_x': ['不再显示', 'Hide'],
+  // the list (§8.5)
+  'grp.alert.at': ['[有人@我]', '[You were mentioned]'],
+  'grp.alert.reply': ['[店员回复了你]', '[Staff replied to you]'],
+  'grp.none_yet': ['还没有消息', 'No messages yet'],
+  'grp.kind_image': ['[图片]', '[Picture]'],
+  'grp.kind_cards': ['[卡片]', '[Card]'],
+  // refusals
+  'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
+  'grp.e.IMAGE_REFUSED': ['这张图片不符合社区规范，不能发送', 'This picture breaks the community rules and cannot be sent'],
+  'grp.e.BAD_IMAGE': ['这张图片打不开，换一张试试', 'This picture cannot be opened. Try another'],
+  'grp.e.GROUP_FULL': ['群满了，过几天再来', 'The group is full. Try again in a few days'],
+  'grp.e.GROUP_GONE': ['这个群已经解散了', 'This group has closed'],
+  'grp.e.GROUP_BANNED': ['你不能加入这家店的粉丝群', "You cannot join this store's groups"],
+  'grp.e.GROUPS_CLOSED': ['当地暂不开放粉丝群', 'Customer groups are not open here'],
+  'grp.e.GROUP_TOO_MANY': ['你加入的群太多了，先退出几个', 'You are in too many groups. Leave some first'],
+  'grp.e.GROUP_LIMIT': ['这家店的群数量到上限了', 'This store has as many groups as it may have'],
+  'grp.e.JOIN_BUSY': ['进群的人太多了，请稍后再试', 'Many people are joining. Try again shortly'],
+  'grp.e.NOT_MEMBER': ['你不在这个群里', 'You are not in this group'],
+  'grp.e.NOT_FOUND': ['找不到这个群', 'This group cannot be found'],
+  'grp.e.TOO_FAST': ['发得太快了，稍等一下', 'Too fast. Wait a moment'],
+  'grp.e.CARD_NOT_HERE': ['这张卡片不能发到这个群', 'This card cannot be sent to this group'],
+})

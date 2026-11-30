@@ -1,0 +1,487 @@
+<script setup lang="ts">
+// A customer group, as its member sees it (docs/CUSTOMER_GROUP_DESIGN.md
+// §8, mockups 03 and 05): the red bar with the group and its people, the
+// notice under it, the messages, and a box that says why it is closed when
+// the member may not speak now. Words, stickers, pictures and the store's
+// products go in; tapping a message answers it, hides its writer or reports it.
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError } from '../../api'
+import '../../chat' // its words: send, sending, a picture
+import { cardKey, cardLink, claimFromCard, lookCards, type CardRef, type CardView } from '../../cards'
+import { loadCustomer, loginRoute } from '../../customer'
+import { t } from '../../i18n'
+import { useLive } from '../../live'
+import { communityError, joinCommunity, myCommunity } from '../../posts'
+import { storePath } from '../../site'
+import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
+import {
+  clientId, groupError, groupLive, groupNotify, groupPage, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup, leaveGroup, reportInGroup,
+  sendToGroup, speakLine, unhideInGroup, whyLine, type GroupMsg, type GroupSend, type GroupView,
+} from '../../groups'
+import CardMessage from '../chat/CardMessage.vue'
+import CardPicker from '../chat/CardPicker.vue'
+import StickerBig from '../chat/StickerBig.vue'
+import StickerPanel from '../chat/StickerPanel.vue'
+import StickerSuggest from '../chat/StickerSuggest.vue'
+import GroupBubble from './GroupBubble.vue'
+import GroupReport from './GroupReport.vue'
+import '../chat/chatpage.css'
+import '../chat/chatpane.css'
+
+const props = defineProps<{ id: string }>()
+const route = useRoute(), router = useRouter()
+const gid = computed(() => Number(props.id) || 0)
+const side: StickerSide = { kind: 'customer' }
+
+const view = ref<GroupView | null>(null)
+const list = ref<GroupMsg[]>([])
+const more = ref(false), error = ref(''), notice = ref(''), ready = ref(false)
+const box = ref<HTMLElement | null>(null)
+const signedIn = ref(false)
+
+// What this page is still sending, or could not send.
+interface Pending { m: GroupMsg; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
+const pending = reactive<Pending[]>([])
+
+function nearBottom() { const el = box.value; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 120 }
+function toBottom() { void nextTick(() => { if (box.value) box.value.scrollTop = box.value.scrollHeight }) }
+function add(ms: GroupMsg[]) {
+  const stick = nearBottom()
+  seedStickers(side, ms.flatMap(m => m.sticker ? [m.sticker] : []))
+  for (const m of ms) {
+    const i = list.value.findIndex(x => x.seq === m.seq)
+    if (i >= 0) list.value[i] = m; else list.value.push(m)
+    const p = m.client_id ? pending.findIndex(x => x.m.client_id === m.client_id) : -1
+    if (p >= 0) pending.splice(p, 1)
+  }
+  list.value.sort((a, b) => a.seq - b.seq)
+  if (stick) toBottom()
+}
+const lastSeq = () => list.value.length ? list.value[list.value.length - 1].seq : 0
+
+// the time left before the next message, counted down here
+const wait = ref(0)
+let tick = 0
+function countDown(n: number) {
+  wait.value = n
+  clearInterval(tick)
+  if (n > 0) tick = window.setInterval(() => { if (--wait.value <= 0) clearInterval(tick) }, 1000)
+}
+
+let readSent = 0
+async function load() {
+  if (!signedIn.value || !gid.value) return
+  const first = !ready.value
+  const v = await groupPage(gid.value, first ? {} : { after: lastSeq() })
+  view.value = v
+  if (first) { more.value = v.more; list.value = []; add(v.messages); toBottom() } else add(v.messages)
+  // what was taken away lately: deleted, removed by the platform, or reported
+  for (const seq of v.gone ?? []) {
+    const m = list.value.find(x => x.seq === seq)
+    if (m && m.kind !== 'deleted') Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, deleted_by: m.deleted_by || '' })
+  }
+  if (first || v.me.wait_secs !== wait.value) countDown(v.me.wait_secs)
+  ready.value = true
+  document.title = v.group.name
+  markNotice()
+  const last = lastSeq()
+  if (last > Math.max(readSent, v.me.read_seq) && document.visibilityState === 'visible') { readSent = last; void groupRead(gid.value, last).catch(() => null) }
+}
+const live = useLive(() => signedIn.value && gid.value ? groupLive(gid.value) : null, async () => { await load() })
+
+onMounted(async () => {
+  if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath)); return }
+  signedIn.value = true
+  live.reconnect()
+  await load().catch(e => { error.value = groupError(e) })
+})
+onBeforeUnmount(() => clearInterval(tick))
+watch(gid, () => { ready.value = false; list.value = []; view.value = null; void load().catch(e => { error.value = groupError(e) }) })
+
+async function older() {
+  if (!list.value.length) return
+  const el = box.value, h = el?.scrollHeight ?? 0
+  try {
+    const v = await groupPage(gid.value, { before: list.value[0].seq })
+    more.value = v.more
+    seedStickers(side, v.messages.flatMap(m => m.sticker ? [m.sticker] : []))
+    list.value = [...v.messages.filter(m => !list.value.some(x => x.seq === m.seq)), ...list.value]
+    void nextTick(() => { if (el) el.scrollTop = el.scrollHeight - h })
+  } catch (e) { notice.value = groupError(e) }
+}
+
+// ---- the notice: shown in full when tapped, lit once when new (§8.2) ----
+const noticeOpen = ref(false), noticeNew = ref(false)
+function markNotice() {
+  const at = view.value?.notice?.at
+  if (!at) return
+  const key = 'grp-notice:' + gid.value
+  try {
+    if ((localStorage.getItem(key) ?? '') < at) { noticeNew.value = true; localStorage.setItem(key, at) }
+  } catch { /* private window */ }
+}
+
+// ---- sending ----
+const draft = ref(''), atStore = ref(false)
+const answering = ref<GroupMsg | null>(null)
+const me = computed(() => view.value?.me)
+const canSend = computed(() => !!me.value?.member && !!me.value.can_send && view.value?.group.status === 'active')
+async function deliver(p: Pending) {
+  p.state = 'sending'
+  try {
+    add([await p.again()])
+    const slow = view.value?.me.slow_secs ?? 0
+    if (slow > 0) countDown(slow)
+  } catch (e) {
+    p.state = 'failed'
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { gateThen = () => deliver(p); await openGate(); return }
+    if (e instanceof ApiError && e.code === 'TOO_SOON') countDown(Number(e.details?.wait_secs ?? 1))
+    notice.value = groupError(e)
+    void load().catch(() => null) // why it failed may show: muted, left, the group closed
+  }
+}
+function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}) {
+  if (!canSend.value) return
+  if (me.value?.gate?.length) { gateThen = () => queue(s, shown); void openGate(); return }
+  const client_id = clientId()
+  const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: me.value?.nickname ?? '' }, mine: true, kind: s.kind,
+    body: s.body, status: 'published', client_id, sent_at: new Date().toISOString(), at_store: s.at_store, ...shown }
+  const p: Pending = { m, state: 'sending', again: () => sendToGroup(gid.value, { ...s, client_id }) }
+  pending.push(p)
+  toBottom()
+  void deliver(pending[pending.length - 1])
+}
+function send() {
+  const text = draft.value.trim()
+  if (!text || wait.value > 0) return
+  const reply = answering.value
+  queue({ kind: 'text', body: text, reply_to: reply?.seq, at_store: atStore.value },
+    { reply: reply ? { seq: reply.seq, name: reply.who.name, kind: reply.kind, text: reply.body ?? '' } : undefined })
+  draft.value = ''; answering.value = null; atStore.value = false
+}
+function key(e: KeyboardEvent) {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+  e.preventDefault(); send()
+}
+
+// stickers: a customer sends them as in the one-to-one chat (GIFs too)
+const stk = ref(false), input = ref<HTMLTextAreaElement | null>(null)
+function sendStk(v: StickerView, q = '') {
+  if (wait.value > 0) return
+  queue({ kind: 'sticker', body: String(v.id) }, { sticker: v })
+  noteSent(side, v)
+  if (q) stickerPicked(side, q)
+}
+function suggested(v: StickerView, q: string) { draft.value = ''; sendStk(v, q) }
+function putEmoji(e: string) {
+  const el = input.value, at = el?.selectionStart ?? draft.value.length, to = el?.selectionEnd ?? at
+  draft.value = draft.value.slice(0, at) + e + draft.value.slice(to)
+  void nextTick(() => { if (el && document.activeElement === el) el.setSelectionRange(at + e.length, at + e.length) })
+}
+const bigMsg = ref<StickerView | null>(null)
+function sendSame(v: StickerView) { bigMsg.value = null; sendStk(v) }
+function stkLocked() { bigMsg.value = null; notice.value = t('ch.err_STICKER_NOT_ALLOWED') }
+
+// "+": a picture, or the store's products as cards
+const plus = ref(false), picking = ref(false)
+function pickImage(e: Event) {
+  const el = e.target as HTMLInputElement, file = el.files?.[0]
+  el.value = ''; plus.value = false
+  if (!file || wait.value > 0) return
+  const local = URL.createObjectURL(file)
+  if (!canSend.value) return
+  if (me.value?.gate?.length) { gateThen = () => pickFile(file, local); void openGate(); return }
+  pickFile(file, local)
+}
+function pickFile(file: File, local: string) {
+  const client_id = clientId()
+  const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'customer', name: '' }, mine: true, kind: 'image', image: local,
+    status: 'published', client_id, sent_at: new Date().toISOString() }
+  pending.push({ m, state: 'sending', again: async () => {
+    const up = await groupPicture(`/customer/groups/${gid.value}/images`, file)
+    return sendToGroup(gid.value, { kind: 'image', image: up.token, client_id })
+  } })
+  toBottom()
+  void deliver(pending[pending.length - 1])
+}
+function sendCards(refs: CardRef[], note: string, views: CardView[]) {
+  picking.value = false
+  queue({ kind: 'cards', cards: refs }, { cards: views })
+  if (note) queue({ kind: 'text', body: note })
+}
+
+// ---- the first words: old enough, the rules, a nickname (as in the community) ----
+const gate = reactive({ open: false, age: false, rules: false, nickname: '', age_min: 16, error: '' })
+let gateThen: (() => void) | null = null
+async function openGate() {
+  const c = await myCommunity().catch(() => null)
+  Object.assign(gate, { open: true, age: !!c?.age_ok, rules: !!c?.rules_ok, nickname: c?.nickname ?? '', age_min: c?.age_min || 16, error: '' })
+}
+async function passGate() {
+  if (!gate.age || !gate.rules) return
+  try {
+    await joinCommunity(gate.nickname.trim())
+    gate.open = false
+    if (view.value) view.value.me.gate = []
+    const go = gateThen
+    gateThen = null
+    pending.splice(0, pending.length, ...pending.filter(p => p.state !== 'failed'))
+    go?.()
+  } catch (e) { gate.error = communityError(e) }
+}
+
+// ---- a message's actions: answer, hide its writer, report ----
+const picked = ref(0)
+function pick(m: GroupMsg) { picked.value = picked.value === m.seq ? 0 : m.seq }
+function answer(m: GroupMsg) { picked.value = 0; answering.value = m; void nextTick(() => input.value?.focus()) }
+async function hide(m: GroupMsg) {
+  picked.value = 0
+  try {
+    await hideInGroup(gid.value, m.seq)
+    list.value = list.value.filter(x => x.who.kind !== 'customer' || x.who.handle !== m.who.handle)
+    notice.value = t('grp.hide_done')
+    void refreshHidden()
+  } catch (e) { notice.value = groupError(e) }
+}
+async function refreshHidden() {
+  const v = await groupPage(gid.value).catch(() => null)
+  if (v && view.value) view.value.hidden = v.hidden
+}
+const reporting = ref<{ seq: number; title: string } | null>(null)
+function report(m: GroupMsg) { picked.value = 0; reporting.value = { seq: m.seq, title: t('grp.report_title') } }
+const sendReport = (reason: string, note: string) => reportInGroup(gid.value, reporting.value?.seq ?? 0, reason, note)
+function who(m: GroupMsg) {
+  if (m.who.kind === 'staff' && view.value?.slug) { void router.push(`/chat/${view.value.slug}`); return }
+  pick(m)
+}
+
+// ---- cards: open, claim ----
+function go(v: CardView) { const to = cardLink(v); if (to) void router.push(to) }
+const claiming = ref('')
+async function claim(m: GroupMsg, v: CardView) {
+  if (!v.slug || claiming.value) return
+  claiming.value = cardKey(v)
+  try {
+    await claimFromCard(v.slug, v.id, 'chat', '')
+    const r = await lookCards({ kind: 'customer' }, [{ k: v.k, id: v.id, b: v.b }], [])
+    if (r.cards[0] && m.cards) m.cards = m.cards.map(x => cardKey(x) === cardKey(v) ? r.cards[0] : x)
+  } catch (e) { notice.value = groupError(e) } finally { claiming.value = '' }
+}
+
+// ---- the group's info (§8.6) ----
+const info = ref(false), busy = ref(false)
+async function setNotify(on: boolean) {
+  if (!view.value) return
+  busy.value = true
+  try { await groupNotify(gid.value, on); view.value.me.notify = on } catch (e) { notice.value = groupError(e) } finally { busy.value = false }
+}
+async function leave() {
+  if (!window.confirm(t('grp.leave_confirm'))) return
+  try { await leaveGroup(gid.value); await router.replace('/me/messages') } catch (e) { notice.value = groupError(e) }
+}
+async function unhide(handle?: string) {
+  if (!handle) return
+  try {
+    await unhideInGroup(gid.value, handle)
+    ready.value = false
+    await load()
+  } catch (e) { notice.value = groupError(e) }
+}
+function reportGroup() { info.value = false; reporting.value = { seq: 0, title: t('grp.report_group_title') } }
+
+// ---- showing ----
+const stamp = (i: number) => i === 0 || Date.parse(list.value[i].sent_at) - Date.parse(list.value[i - 1].sent_at) > 5 * 60 * 1000
+const clockOf = (at: string) => new Date(at).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+// the welcome stands where the member came in: after what was said before
+const welcomeAt = computed(() => {
+  const j = me.value?.joined_at
+  if (!j || !view.value?.welcome) return -1
+  const i = list.value.findIndex(m => m.sent_at >= j)
+  return i < 0 ? list.value.length : i
+})
+const welcomeRefs = computed(() => (view.value?.welcome?.cards ?? []).map(v => ({ k: v.k, id: v.id, b: v.b })))
+const welcomeViews = computed(() => Object.fromEntries((view.value?.welcome?.cards ?? []).map(v => [cardKey(v), v])))
+const noticeRefs = computed(() => (view.value?.notice?.cards ?? []).map(v => ({ k: v.k, id: v.id, b: v.b })))
+const noticeViews = computed(() => Object.fromEntries((view.value?.notice?.cards ?? []).map(v => [cardKey(v), v])))
+const brand = computed(() => view.value?.group.brand.name ?? '')
+const closed = computed(() => {
+  const v = view.value
+  if (!v) return ''
+  if (!v.me.member) return t('grp.left_note')
+  return v.me.can_send ? '' : whyLine(v.me)
+})
+function goBack() { if (window.history.state?.back) router.back(); else void router.replace('/me/messages') }
+</script>
+
+<template>
+  <div class="phone chatpage warm gchat" data-testid="group-chat">
+    <header class="ch-bar gc-bar">
+      <button :aria-label="t('back')" data-testid="gc-back" @click="goBack">
+        <svg class="rtl-flip" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
+      <b v-if="view" class="ch-ttl"><span data-testid="gc-name">{{ view.group.name }}</span>
+        <small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></b>
+      <b v-else>{{ t('grp.title') }}</b>
+      <button v-if="view" class="gc-more" :aria-label="t('grp.info')" data-testid="gc-info" @click="info = true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
+    </header>
+    <button v-if="view?.notice" type="button" class="gc-notice" :class="{ lit: noticeNew }" data-testid="gc-notice" @click="noticeOpen = !noticeOpen; noticeNew = false">
+      <b>📢 {{ t('grp.notice') }}</b><span :class="{ full: noticeOpen }">{{ view.notice.text }}</span></button>
+    <div v-if="noticeOpen && noticeRefs.length" class="gc-notice-cards"><CardMessage :refs="noticeRefs" :views="noticeViews" viewer="customer" :mine="false" @go="go" /></div>
+    <div v-if="error || (!ready && live.error.value)" class="banner bad" style="margin:12px" data-testid="gc-error">{{ error || live.error.value }}</div>
+    <div v-if="notice" class="banner" style="margin:8px 12px 0" data-testid="gc-notice-line" @click="notice = ''">{{ notice }}</div>
+
+    <div v-if="view" class="cpane">
+      <div ref="box" class="cp-list gc-list" data-testid="gc-list" @click.self="picked = 0">
+        <button v-if="more" type="button" class="btn link small gc-older" data-testid="gc-older" @click="older">{{ t('grp.more') }}</button>
+        <div v-else class="gm-tip">{{ t('grp.history_note', { n: view.history_days }) }}</div>
+        <template v-for="(m, i) in list" :key="m.seq">
+          <div v-if="i === welcomeAt" class="gc-welcome" data-testid="gc-welcome">
+            <small>{{ t('grp.welcome_tip') }}</small><p>{{ view.welcome!.text }}</p>
+            <CardMessage v-if="welcomeRefs.length" :refs="welcomeRefs" :views="welcomeViews" viewer="customer" :mine="false" @go="go" />
+          </div>
+          <div v-if="stamp(i)" class="cp-day">{{ clockOf(m.sent_at) }}</div>
+          <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming"
+            @pick="pick(m)" @who="who(m)" @go="go" @claim="v => claim(m, v)" @sticker="v => (bigMsg = v)">
+            <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
+              <button v-if="canSend" type="button" data-testid="gc-answer" @click="answer(m)">{{ t('grp.reply') }}</button>
+              <button v-if="!m.mine && m.who.kind === 'customer'" type="button" data-testid="gc-hide" @click="hide(m)">{{ t('grp.hide') }}</button>
+              <button v-if="!m.mine" type="button" class="bad" data-testid="gc-report" @click="report(m)">{{ t('grp.report') }}</button>
+            </div>
+          </GroupBubble>
+        </template>
+        <div v-if="welcomeAt === list.length" class="gc-welcome" data-testid="gc-welcome">
+          <small>{{ t('grp.welcome_tip') }}</small><p>{{ view.welcome!.text }}</p>
+          <CardMessage v-if="welcomeRefs.length" :refs="welcomeRefs" :views="welcomeViews" viewer="customer" :mine="false" @go="go" />
+        </div>
+        <GroupBubble v-for="p in pending" :key="p.m.client_id" :m="p.m" viewer="customer" :side="side" :brand="brand" :state="p.state"
+          @pick="p.state === 'failed' && deliver(p)" />
+        <div v-if="canSend && view.me.slow_secs > 0" class="gm-tip gc-slow">{{ t('grp.slow_tip', { n: view.me.slow_secs }) }}</div>
+      </div>
+
+      <div v-if="closed" class="cp-blocked gc-closed" data-testid="gc-closed" :data-why="view.me.member ? view.me.why : 'left'">
+        {{ closed }}
+        <router-link v-if="view.me.why === 'need_order' && view.slug" :to="storePath(view.slug)" data-testid="gc-go-order">{{ t('grp.go_order') }}</router-link>
+        <router-link v-else-if="!view.me.member && view.code && view.group.status === 'active'" :to="`/g/${view.code}`" data-testid="gc-join-again">{{ t('grp.join_again') }}</router-link>
+      </div>
+      <template v-else>
+        <div v-if="answering || atStore" class="gc-answering" data-testid="gc-answering">
+          <span v-if="answering">{{ t('grp.answering', { name: answering.who.name }) }}：{{ answering.body || t('grp.kind_' + answering.kind) }}</span>
+          <span v-else>{{ t('grp.at_store_on') }}</span>
+          <button type="button" class="btn link small" :aria-label="t('close')" @click="answering = null; atStore = false">×</button>
+        </div>
+        <StickerSuggest v-if="!stk && wait <= 0" :side="side" :text="draft" @pick="suggested" />
+        <div v-if="stk" class="cp-stkwrap"><StickerPanel :side="side" @send="sendStk" @emoji="putEmoji" @locked="stkLocked" @close="stk = false" /></div>
+        <div v-if="plus" class="gc-plus" data-testid="gc-plus-menu">
+          <label class="gc-plus-it"><input type="file" accept="image/*" hidden data-testid="gc-file" @change="pickImage" />🖼 {{ t('ch.pic') }}</label>
+          <button v-if="view.slug" type="button" class="gc-plus-it" data-testid="gc-cards" @click="plus = false; picking = true">🛍 {{ t('cm.tab_item') }}</button>
+          <button type="button" class="gc-plus-it" :class="{ on: atStore }" data-testid="gc-at-store" @click="plus = false; atStore = !atStore">@ {{ t('grp.at_store') }}</button>
+        </div>
+        <form class="cp-box gc-box" @submit.prevent="send">
+          <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="gc-stickers" @click="stk = !stk; plus = false">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
+          </button>
+          <textarea ref="input" v-model="draft" rows="1" :maxlength="GROUP_TEXT_MAX" :placeholder="wait > 0 ? t('grp.wait', { n: wait }) : t('grp.input')" :class="{ waiting: wait > 0 }"
+            data-testid="gc-input" @keydown="key" @focus="stk = false; plus = false"></textarea>
+          <button v-if="!draft.trim()" type="button" class="cp-tool" :aria-label="t('ch.more')" :aria-expanded="plus" data-testid="gc-plus" @click="plus = !plus; stk = false">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg></button>
+          <button v-else class="btn primary" :disabled="wait > 0" data-testid="gc-send">{{ wait > 0 ? wait + 's' : t('ch.send') }}</button>
+        </form>
+      </template>
+    </div>
+
+    <!-- the group's info (§8.6) -->
+    <div v-if="info && view" class="sheet-mask" @click.self="info = false">
+      <div class="sheet gc-info" data-testid="gc-info-sheet">
+        <div class="sheet-head row between"><b>{{ t('grp.info') }}</b><button class="btn link" @click="info = false">{{ t('close') }}</button></div>
+        <div class="gc-info-body">
+          <div class="gc-face">
+            <span class="gc-logo"><img v-if="view.group.brand.logo" :src="view.group.brand.logo" alt="" /><i v-else>{{ [...view.group.brand.name][0] }}</i><b>{{ t('grp.mark') }}</b></span>
+            <span><b>{{ view.group.name }}</b><small>{{ t('grp.members', { n: view.group.members }) }} · {{ speakLine(view.group.speak) }}</small></span>
+          </div>
+          <template v-if="view.group.intro"><h4>{{ t('grp.intro') }}</h4><p>{{ view.group.intro }}</p></template>
+          <template v-if="view.notice"><h4>{{ t('grp.notice') }}</h4><p>{{ view.notice.text }}</p></template>
+          <h4>{{ t('grp.my_name') }}</h4>
+          <div class="row between"><span>{{ view.me.nickname || '—' }}</span><router-link to="/me/community" class="btn link small">{{ t('grp.edit_name') }}</router-link></div>
+          <p class="small muted">{{ t('grp.my_name_hint') }}</p>
+          <label class="row between gc-switch"><span>{{ t('grp.notify') }}</span>
+            <input type="checkbox" :checked="view.me.notify" :disabled="busy" data-testid="gc-notify" @change="setNotify(($event.target as HTMLInputElement).checked)" /></label>
+          <p class="small muted">{{ t('grp.notify_hint') }}</p>
+          <router-link v-if="view.slug" class="btn block" :to="`/chat/${view.slug}`" data-testid="gc-private">{{ t('grp.private') }}</router-link>
+          <h4>{{ t('grp.rules') }}</h4>
+          <ol class="small gc-rules"><li>{{ t('grp.rule1') }}</li><li>{{ t('grp.rule2') }}</li><li>{{ t('grp.rule3') }}</li></ol>
+          <template v-if="view.hidden.length">
+            <h4>{{ t('grp.hidden') }}</h4>
+            <div v-for="h in view.hidden" :key="h.handle" class="row between" data-testid="gc-hidden">
+              <span>{{ h.name }}</span><button type="button" class="btn link small" data-testid="gc-unhide" @click="unhide(h.handle)">{{ t('grp.unhide') }}</button></div>
+          </template>
+          <button type="button" class="btn link small bad" data-testid="gc-report-group" @click="reportGroup">{{ t('grp.report_group_title') }}</button>
+          <button v-if="view.me.member" type="button" class="btn block gc-leave" data-testid="gc-leave" @click="leave">{{ t('grp.leave') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- the first words: as in the community (docs/FEED_PLAZA_DESIGN.md §8.1) -->
+    <div v-if="gate.open" class="sheet-mask" @click.self="gate.open = false">
+      <form class="sheet gc-gate" data-testid="community-gate" @submit.prevent="passGate">
+        <div class="sheet-head"><b>{{ t('fd.gate_title') }}</b></div>
+        <div class="gc-info-body">
+          <label class="row"><input v-model="gate.age" type="checkbox" data-testid="gate-age" /> {{ t('fd.gate_age', { n: gate.age_min }) }}</label>
+          <label class="row"><input v-model="gate.rules" type="checkbox" data-testid="gate-rules" /> {{ t('fd.gate_rules') }}</label>
+          <label class="field"><span class="small">{{ t('fd.gate_name') }}</span>
+            <input v-model="gate.nickname" maxlength="20" :placeholder="t('fd.gate_name_ph')" data-testid="gate-name" /></label>
+          <div v-if="gate.error" class="banner bad small">{{ gate.error }}</div>
+          <button class="btn primary block" :disabled="!gate.age || !gate.rules" data-testid="gate-ok">{{ t('fd.gate_ok') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <CardPicker v-if="picking && view" mode="customer" :slug="view.slug" @send="sendCards" @close="picking = false" />
+    <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canSend" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
+    <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
+  </div>
+</template>
+
+<style>
+.gchat { background: var(--bg); }
+.gchat .gc-bar { background: var(--red-bg); color: #fff; border-bottom: 0; height: 58px; }
+.gchat .gc-bar > button, .gchat .gc-bar .ch-ttl small { color: #fff; }
+.gchat .gc-bar .ch-ttl small { opacity: .85; }
+.gc-more { margin-inline-start: auto; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .14); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+.gc-notice { flex: none; display: flex; gap: 8px; align-items: flex-start; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); padding: 8px 14px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; width: 100%; }
+.gc-notice b { color: var(--red); white-space: nowrap; font-weight: 600; }
+.gc-notice span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: pre-wrap; }
+.gc-notice span.full { display: block; -webkit-line-clamp: unset; }
+.gc-notice.lit { background: #fff1c8; }
+.gc-notice-cards { flex: none; padding: 6px 14px 10px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.gc-list { background: var(--bg); gap: 12px; }
+.gc-older { align-self: center; }
+.gc-welcome { align-self: stretch; background: #fffaf0; border: 1px dashed #e6c36a; border-radius: 12px; padding: 8px 12px; display: grid; gap: 6px; }
+.gc-welcome small { color: #9a6700; font-size: 11.5px; } .gc-welcome p { margin: 0; white-space: pre-wrap; }
+.gc-slow { background: #fff6dc; color: #8a5a00; border: 1px solid #f1dfaa; }
+.gc-acts { display: flex; gap: 4px; background: #2f1d16; border-radius: 10px; padding: 4px; margin-top: 4px; }
+.gc-acts button { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+.gc-acts button:hover { background: rgba(255, 255, 255, .12); } .gc-acts button.bad { color: #ffb4a8; }
+.gc-closed { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; background: #f3e8d6; color: #6b5a4c; }
+.gc-closed a { color: var(--red); font-weight: 600; }
+.gc-answering { flex: none; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 12px; background: #fff8e8; border-top: 1px solid var(--line); font-size: 13px; color: #6b5a4c; }
+.gc-answering span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-plus { flex: none; display: flex; gap: 10px; padding: 10px 12px; background: #fff; border-top: 1px solid #eee; flex-wrap: wrap; }
+.gc-plus-it { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 8px 12px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
+.gc-plus-it.on { border-color: var(--red); color: var(--red); }
+.gc-box textarea.waiting::placeholder { color: #a06a12; }
+.gc-info-body { padding: 12px 16px 20px; display: grid; gap: 8px; overflow-y: auto; max-height: 75vh; }
+.gc-info-body h4 { margin: 8px 0 0; font-size: 14px; }
+.gc-info-body p { margin: 0; white-space: pre-wrap; }
+.gc-face { display: flex; gap: 12px; align-items: center; }
+.gc-face > span:last-child { display: grid; } .gc-face small { color: var(--muted); }
+.gc-logo { position: relative; width: 52px; height: 52px; border-radius: 14px; background: var(--red); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px; flex: none; }
+.gc-logo img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.gc-logo i { font-style: normal; }
+.gc-logo b { position: absolute; inset-inline-end: -4px; bottom: -4px; background: var(--gold); color: var(--red); font-size: 10px; padding: 0 4px; border-radius: 5px; }
+.gc-rules { margin: 0; padding-inline-start: 20px; color: var(--muted); }
+.gc-switch { padding: 6px 0; }
+.gc-leave { color: #b42318; border-color: #f0c4bd; margin-top: 6px; }
+.gc-gate .row { gap: 8px; }
+.gc-gate .field { display: grid; gap: 4px; } .gc-gate .field input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+</style>

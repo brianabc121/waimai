@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { customerChats, day, lastLine, listen, connect, type ChatThread } from '../../chat'
 import '../../cardSends'
 import { riderChats, riderLastLine, type RiderChatCard } from '../../riderChat'
+import { groupLastLine, myGroups, type MyGroup } from '../../groups'
 import { t } from '../../i18n'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
@@ -23,22 +24,25 @@ const tab = ref<'chats' | 'notices'>(route.query.tab === 'notices' ? 'notices' :
 const chats = ref<ChatThread[] | null>(null), chatOn = ref(true)
 const riders = ref<RiderChatCard[]>([]) // the conversations with riders, one per order
 const support = ref<ChatThread | null>(null) // the conversation with platform support, kept on top
+// the customer groups (docs/CUSTOMER_GROUP_DESIGN.md §8.5): new messages grey and counted nowhere, an @ or an answer red
+const groups = ref<MyGroup[]>([])
 // the conversations of job applications (docs/SECONDHAND_JOBS_DESIGN.md §5.3): those of the last 30 days
 const apps = ref<MyApplication[]>([])
 const recentApp = (a: MyApplication) => a.thread_id > 0 && (a.unread > 0 || Date.now() - new Date(a.last_at).getTime() < 30 * 86400000)
 async function loadChats() {
   try {
-    const [r, rc, ja] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] })),
-      myApplications().catch(() => ({ applications: [] as MyApplication[] }))])
-    chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support; riders.value = rc.chats
+    const [r, rc, gs, ja] = await Promise.all([customerChats(), riderChats('customer').catch(() => ({ chats: [] as RiderChatCard[] })),
+      myGroups().catch(() => ({ groups: groups.value })), myApplications().catch(() => ({ applications: [] as MyApplication[] }))])
+    chats.value = r.chats; chatOn.value = r.enabled; support.value = r.support; riders.value = rc.chats; groups.value = gs.groups
     apps.value = ja.applications.filter(recentApp)
     const appUnread = apps.value.reduce((n, a) => n + a.unread, 0)
-    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0) + appUnread
+    if (me.profile) me.profile.chat_unread = r.chats.reduce((n, c) => n + c.unread, 0) + (r.support?.unread ?? 0) + rc.chats.reduce((n, c) => n + c.unread, 0) +
+      gs.groups.filter(g => g.alert).length + appUnread
     // Open on the notices where chat is not set up, and where only they have something new.
-    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0) || appUnread > 0, chats0 = first
+    const unread = r.chats.some(c => c.unread > 0) || !!r.support?.unread || rc.chats.some(c => c.unread > 0) || gs.groups.some(g => g.alert) || appUnread > 0, chats0 = first
     first = false
     // a card copied a moment ago keeps the chats open, where it is pasted
-    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length && !apps.value.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
+    if (!route.query.tab && !tabPicked && chats0 && !currentClip() && ((!r.enabled && !r.chats.length && !rc.chats.length && !gs.groups.length && !apps.value.length) || (!unread && (me.profile?.unread ?? 0) > 0))) tab.value = 'notices'
   } catch (e) { error.value = describe(e) }
 }
 let tabPicked = false, first = true
@@ -149,7 +153,17 @@ async function readAll() {
           <button type="button" class="btn small" data-testid="clip-paste" :data-slug="x.slug" @click="paste(x.slug ?? '')">{{ t('cc.paste') }}</button>
         </div>
       </div>
-      <div v-if="chats && !chats.length && !support && !riders.length && !apps.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
+      <div v-if="groups.length" class="card clist" data-testid="group-rows">
+        <router-link v-for="g in groups" :key="g.id" :to="`/groups/${g.id}`" class="crow" data-testid="group-row" :data-id="g.id">
+          <span class="me-logo grp"><img v-if="g.brand.logo" :src="g.brand.logo" alt="" /><template v-else>{{ [...g.brand.name][0] }}</template><b>{{ t('grp.mark') }}</b></span>
+          <span class="grow">
+            <span class="row between"><b>{{ g.name }}<i class="promo">{{ t('grp.tag') }}</i></b><span class="small muted">{{ g.last_at ? day(g.last_at) : '' }}</span></span>
+            <span class="row between"><span class="last"><em v-if="g.alert" class="alert" data-testid="group-row-alert">{{ t('grp.alert.' + g.alert) }}</em><em v-else-if="g.new_notice" class="alert">{{ t('grp.notice_new') }}</em>{{ groupLastLine(g.last_kind, g.last_text) }}</span>
+              <i v-if="g.unread" class="num grey" data-testid="group-row-unread">{{ g.unread > 99 ? '99+' : g.unread }}</i></span>
+          </span>
+        </router-link>
+      </div>
+      <div v-if="chats && !chats.length && !support && !riders.length && !groups.length && !apps.length" class="card empty" data-testid="chats-empty">{{ t(chatOn ? 'ch.none' : 'ch.off') }}</div>
       <div v-if="chats?.length || support" class="card clist" data-testid="chats">
         <router-link v-if="support" to="/me/support/chat" class="crow" data-testid="chat-row-support">
           <span class="me-logo sp">{{ t('sp.ava') }}</span>
@@ -201,5 +215,10 @@ async function readAll() {
 .clipbar b { font-size: 14px; }
 .clipbar .newrow { gap: 8px; font-size: 13px; padding-top: 6px; border-top: 1px solid var(--line); }
 .me-logo.sp { background: var(--red, #8b1a1a); color: var(--gold, #f3c86b); }
+.me-logo.grp { position: relative; overflow: visible; background: var(--red, #8b1a1a); color: #fff; }
+.me-logo.grp img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.me-logo.grp b { position: absolute; inset-inline-end: -3px; bottom: -3px; background: var(--gold, #f3c86b); color: var(--red, #8b1a1a); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
+.crow .num.grey { background: #c9bfb2; }
+.crow .alert { font-style: normal; color: #d92d20; margin-inline-end: 4px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e5352b; margin-inline-end: 6px; vertical-align: 1px; }
 </style>

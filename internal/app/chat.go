@@ -271,6 +271,9 @@ type Unread struct {
 	Chats   int `json:"chats"`   // including the platform's answers
 	Support int `json:"support"` // the platform's answers alone
 	Riders  int `json:"riders"`  // what riders wrote about orders
+	// Groups: the customer groups where someone @-ed or answered them; the
+	// rest of a group's messages count nowhere (docs/CUSTOMER_GROUP_DESIGN.md §8.5)
+	Groups  int `json:"groups"`
 	Notices int `json:"notices"`
 	Total   int `json:"total"`
 }
@@ -281,8 +284,10 @@ func (a *App) CustomerUnread(ctx context.Context, customerID int64) (*Unread, er
 		(SELECT COALESCE(sum(customer_unread),0) FROM chat_threads WHERE customer_id=$1),
 		(SELECT count(*) FROM customer_messages WHERE customer_id=$1 AND read_at IS NULL),
 		(SELECT COALESCE(sum(party_unread),0) FROM support_threads WHERE customer_id=$1),
-		(SELECT COALESCE(sum(customer_unread),0) FROM rider_threads WHERE customer_id=$1)`, customerID).Scan(&u.Chats, &u.Notices, &u.Support, &u.Riders)
-	u.Chats += u.Support + u.Riders
+		(SELECT COALESCE(sum(customer_unread),0) FROM rider_threads WHERE customer_id=$1),
+		(SELECT count(*) FROM chat_group_members WHERE customer_id=$1 AND left_at IS NULL AND alert_seq > read_seq)`, customerID).
+		Scan(&u.Chats, &u.Notices, &u.Support, &u.Riders, &u.Groups)
+	u.Chats += u.Support + u.Riders + u.Groups
 	u.Total = u.Chats + u.Notices
 	return &u, err
 }
