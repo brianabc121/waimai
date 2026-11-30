@@ -27,6 +27,9 @@ type IM interface {
 	MarkRead(ctx context.Context, userID, peer string) error
 	// SendText sends a text for an account; ex travels with the message.
 	SendText(ctx context.Context, from, to, text, ex string) error
+	// SendCustom sends a custom message (a card message, chat.go) for an
+	// account: data is what the pages read, ex travels with it.
+	SendCustom(ctx context.Context, from, to, data, ex string) error
 	// Check reports whether the server answers.
 	Check(ctx context.Context) error
 	// Logout ends every browser sign-in of userID: tokens handed out before
@@ -222,6 +225,14 @@ func (o *OpenIM) SendText(ctx context.Context, from, to, text, ex string) error 
 		"sendID": from, "recvID": to, "senderPlatformID": imPlatformWeb,
 		"content": map[string]any{"content": text}, "contentType": 101, "sessionType": 1,
 		"isOnlineOnly": false, "notOfflinePush": false, "ex": ex,
+	}, nil)
+}
+
+func (o *OpenIM) SendCustom(ctx context.Context, from, to, data, ex string) error {
+	return o.admin(ctx, "/msg/send_msg", map[string]any{
+		"sendID": from, "recvID": to, "senderPlatformID": imPlatformWeb,
+		"content": map[string]any{"data": data, "description": "", "extension": ""}, "contentType": imCustom, "sessionType": 1,
+		"isOnlineOnly": false, "notOfflinePush": true, "ex": ex,
 	}, nil)
 }
 

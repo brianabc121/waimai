@@ -4,6 +4,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { customerChats, day, lastLine, listen, connect, type ChatThread } from '../../chat'
+import '../../cardSends'
 import { riderChats, riderLastLine, type RiderChatCard } from '../../riderChat'
 import { t } from '../../i18n'
 import MeIntro from './MeIntro.vue'
@@ -101,7 +102,8 @@ async function readAll() {
 
 <template>
   <MePage :title="t('mm.title')">
-    <template #right><button v-if="tab === 'notices' && me.profile?.unread" class="btn link small" data-testid="msg-read-all" @click="readAll">{{ t('mm.read_all') }}</button></template>
+    <template #right><button v-if="tab === 'notices' && me.profile?.unread" class="btn link small" data-testid="msg-read-all" @click="readAll">{{ t('mm.read_all') }}</button>
+      <router-link v-else-if="tab === 'chats' && me.profile" to="/me/message-settings" class="btn link small" data-testid="msg-settings">{{ t('mst.title') }}</router-link></template>
     <MeIntro :title="t('mi.msg')" :sub="t('mi.msg_sub')" :icon="'M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7zM8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01'" />
     <div class="mtabs" role="tablist">
       <button role="tab" :class="{ on: tab === 'chats' }" data-testid="msg-tab-chats" @click="pickTab('chats')">{{ t('ch.tab_chats') }}
@@ -142,7 +144,7 @@ async function readAll() {
         <router-link v-for="c in chats" :key="c.id" :to="`/chat/${c.slug}`" class="crow" data-testid="chat-row" :data-slug="c.slug">
           <span class="me-logo">{{ (c.store_name ?? '').slice(0, 1) }}</span>
           <span class="grow">
-            <span class="row between"><b>{{ c.store_name }}</b><button v-if="canPaste(c.slug ?? '')" type="button" class="btn small" data-testid="clip-paste" :data-slug="c.slug" @click.prevent.stop="paste(c.slug ?? '')">{{ t('cc.paste') }}</button><span v-else class="small muted">{{ day(c.last_at) }}</span></span>
+            <span class="row between"><b>{{ c.store_name }}<i v-if="c.promo" class="promo" data-testid="chat-row-promo">{{ t('mst.promo_line') }}</i></b><button v-if="canPaste(c.slug ?? '')" type="button" class="btn small" data-testid="clip-paste" :data-slug="c.slug" @click.prevent.stop="paste(c.slug ?? '')">{{ t('cc.paste') }}</button><span v-else class="small muted">{{ day(c.last_at) }}</span></span>
             <span class="row between"><span class="last">{{ lastLine(c, 'customer') }}</span><i v-if="c.unread" class="num" data-testid="chat-row-unread">{{ c.unread > 99 ? '99+' : c.unread }}</i></span>
             <span v-if="c.order" class="tag warn">#{{ c.order.public_no }} {{ t('s.' + c.order.status) }}</span>
           </span>
@@ -174,6 +176,7 @@ async function readAll() {
 .crow { display: flex; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); color: var(--ink); align-items: flex-start; }
 .crow:last-child { border-bottom: 0; }
 .crow .grow { min-width: 0; display: grid; gap: 2px; }
+.crow .promo { margin-inline-start: 6px; padding: 0 5px; border: 1px solid #e3c99b; border-radius: 4px; color: #a06a12; font-size: 10px; font-style: normal; font-weight: 400; vertical-align: 1px; }
 .crow .last { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .crow .tag { justify-self: start; }
 .crow .btn.small, .clipbar .btn.small { flex: none; background: #fff; color: var(--red); border: 1px solid var(--red); }

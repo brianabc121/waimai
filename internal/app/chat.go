@@ -213,6 +213,8 @@ type ChatThread struct {
 	BrandColor string `json:"brand_color,omitempty"`
 	// Assist is the message assistant's latest inquiry here (assist_desk.go)
 	Assist *ThreadAssist `json:"assist,omitempty"`
+	// Promo: the last message is one of the store's offers (§8.4)
+	Promo bool `json:"promo,omitempty"`
 }
 
 // threadBrand joins a conversation's brand (the main brand when it has none).
@@ -240,7 +242,8 @@ func orderTag(id *int64, no, acceptance, fulfillment *string) *OrderTag {
 func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread, error) {
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.branch_id, CASE WHEN tb.is_main IS NOT FALSE THEN b.slug ELSE tb.slug END,
 			CASE WHEN tb.is_main IS NOT FALSE THEN b.name ELSE tb.name END, t.last_kind, t.last_text, t.last_sender, t.last_at,
-			t.customer_unread, t.msg_count, t.store_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0)
+			t.customer_unread, t.msg_count, t.store_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
+			t.last_promo AND t.last_sender = 'store'
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id `+threadBrand+` `+activeOrder+`
 		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)
 		ORDER BY t.last_at DESC LIMIT 200`, customerID)
@@ -254,7 +257,7 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 		var oid *int64
 		var no, acc, ful *string
 		if err := rows.Scan(&t.ID, &t.BranchID, &t.Slug, &t.StoreName, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID); err != nil {
+			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo); err != nil {
 			return nil, err
 		}
 		t.Peer, t.Order = branchIM(t.BranchID), orderTag(oid, no, acc, ful)
@@ -597,6 +600,12 @@ type chatMsg struct {
 	// act is what a customer's button under an assistant's message meant:
 	// confirm, amend or staff ("talk to staff")
 	act string
+	// claimsSend: the ex says this system sent it for a sending of cards
+	// (card_sends.go); send is set once the signature is checked
+	claimsSend bool
+	send       *cardSendEx
+	// promo: one of the store's offers (§8.1), worked out before it is kept
+	promo bool
 }
 
 // read works out who is writing to whom and what. Only a customer and a store
@@ -625,9 +634,11 @@ func (h *ChatHook) read() (*chatMsg, error) {
 		Brand int64  `json:"brand"`
 		Bot   bool   `json:"bot"`
 		Act   string `json:"ast"`
+		Send  int64  `json:"send"`
 	}
 	_ = json.Unmarshal([]byte(h.Ex), &ex)
 	m.claimsBot = ex.Bot
+	m.claimsSend = ex.Send != 0
 	if m.sender == "store" {
 		m.staffID, m.auto = ex.UID, ex.Auto && ex.UID == 0 && m.kind == "text"
 	} else {
@@ -648,6 +659,11 @@ func (a *App) readChat(h *ChatHook) (*chatMsg, error) {
 	if m.claimsBot {
 		m.bot, m.botCase = a.assistBotEx(h.Ex, h.SendID, h.RecvID, m.body)
 		m.bot = m.bot && m.sender == "store" && m.kind == "text"
+	}
+	if m.claimsSend && m.sender == "store" && (m.kind == "cards" || m.kind == "text") {
+		if e, _ := a.cardSendOfEx(h.Ex, h.SendID, h.RecvID, m.kind, m.body); e != nil {
+			m.send, m.staffID, m.promo = e, e.UID, e.Promo
+		}
 	}
 	return m, nil
 }
@@ -709,6 +725,10 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 		// only this system's assistant writes as the assistant
 		return Err(http.StatusForbidden, "FORBIDDEN", "not the assistant")
 	}
+	if m.claimsSend && m.send == nil {
+		// only this system sends for a sending of cards
+		return Err(http.StatusForbidden, "FORBIDDEN", "not this system's sending")
+	}
 	var enabled, deleted, muted, exists, blocked bool
 	err = a.DB.QueryRow(ctx, `SELECT b.chat_enabled, b.deleted_at IS NOT NULL, c.chat_muted_at IS NOT NULL,
 			EXISTS (SELECT 1 FROM chat_threads t WHERE t.branch_id=b.id AND t.customer_id=c.id),
@@ -752,7 +772,7 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 				return Err(http.StatusTooManyRequests, "CHAT_TOO_MANY", "too many new conversations today")
 			}
 		}
-	} else if !m.auto {
+	} else if !m.auto && m.send == nil {
 		// the browser says which member of staff is writing; it must be one of this store's desk
 		var ok bool
 		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles r JOIN users u ON u.id=r.user_id
@@ -785,8 +805,16 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 			m.orderID, m.branchID, m.customerID).Scan(&ok)
 	case "cards":
 		// of this store, on sale or running, the customer's own (cards.go)
-		if err := a.checkCards(ctx, a.DB, cardScope{Sender: m.sender, BranchID: m.branchID, CustomerID: m.customerID}, cardsOfBody(m.body)); err != nil {
+		refs := cardsOfBody(m.body)
+		if err := a.checkCards(ctx, a.DB, cardScope{Sender: m.sender, BranchID: m.branchID, CustomerID: m.customerID}, refs); err != nil {
 			return err
+		}
+		if m.sender == "store" && m.send == nil {
+			// outside the window, an offer keeps to the limits (card_sends.go);
+			// a sending checked them itself
+			if _, err := a.promoAllowed(ctx, m.branchID, m.customerID, refs); err != nil {
+				return err
+			}
 		}
 		ok = true
 	default:
@@ -843,6 +871,16 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		// kept with the prices they had now; the lists show their names (cards.go)
 		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
 	}
+	// a card message a member of staff sent: one of the store's offers when
+	// the customer has not written within the window (card_sends.go)
+	window := 0
+	if m.sender == "store" && m.send == nil && m.kind == "cards" && promoCards(cardsOfBody(m.body)) {
+		set, err := readCardSendSettings(ctx, a.DB)
+		if err != nil {
+			return err
+		}
+		window = set.WindowHours
+	}
 	var fresh bool // false: a callback that was repeated
 	var gate assistGate
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
@@ -862,6 +900,14 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		if err != nil {
 			return err
 		}
+		if window > 0 {
+			var in bool
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(customer_said_at > $2::timestamptz - make_interval(hours => $3), false)
+				FROM chat_threads WHERE id=$1`, threadID, at, window).Scan(&in); err != nil {
+				return err
+			}
+			m.promo = !in
+		}
 		var staff *int64
 		if m.sender == "store" && m.staffID != 0 {
 			staff = &m.staffID
@@ -872,10 +918,10 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		var msgID int64
 		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11)
+				client_msg_id, assist_act, promo)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
-			h.ClientMsgID, m.act).Scan(&msgID)
+			h.ClientMsgID, m.act, m.promo).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -889,6 +935,24 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 			}
 		}
 		fresh = true
+		switch {
+		case m.send != nil && m.kind == "cards":
+			// a sending's message: its customer's line and offer name it now
+			if _, err := tx.Exec(ctx, `UPDATE card_send_targets SET client_msg_id=$3 WHERE send_id=$1 AND customer_id=$2 AND client_msg_id IS NULL`,
+				m.send.Send, m.customerID, h.ClientMsgID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE card_promos SET im_msg_id=$3 WHERE id = (SELECT id FROM card_promos
+				WHERE send_id=$1 AND customer_id=$2 AND im_msg_id IS NULL LIMIT 1)`, m.send.Send, m.customerID, h.ServerMsgID); err != nil {
+				return err
+			}
+		case m.promo && m.send == nil:
+			// an offer a member of staff sent: the limits count it
+			if _, err := tx.Exec(ctx, `INSERT INTO card_promos (customer_id, branch_id, im_msg_id, at) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (im_msg_id) DO NOTHING`, m.customerID, m.branchID, h.ServerMsgID, at); err != nil {
+				return err
+			}
+		}
 		// the message assistant may take the customer's message (assist.go)
 		if gate, err = a.assistStoreMessage(ctx, tx, m, threadID, msgID, at); err != nil {
 			return err
@@ -906,15 +970,28 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 			unread = `customer_unread = customer_unread + CASE WHEN customer_read_at >= $5 THEN 0 ELSE 1 END,
 				store_unread = 0, store_read_at = GREATEST(store_read_at, $5)`
 		}
+		if m.sender == "customer" {
+			// the window of the store's answers starts again (§8.1)
+			unread += `, customer_said_at = GREATEST(COALESCE(customer_said_at, $5), $5)`
+		}
 		var storeUnread, customerUnread int
-		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5,
+		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_promo=$6,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
-			threadID, lastKind, lastText, m.sender, at).Scan(&storeUnread, &customerUnread); err != nil {
+			threadID, lastKind, lastText, m.sender, at, m.promo).Scan(&storeUnread, &customerUnread); err != nil {
 			return err
 		}
 		// the other side's first unread message: remind them in a while if it
-		// is still unread then (chat_alerts.go)
-		if first := (m.sender == "customer" && storeUnread == 1 && !gate.Quiet) || (m.sender == "store" && customerUnread == 1); first && !m.auto {
+		// is still unread then (chat_alerts.go). The store's offers are never
+		// pushed nor texted (§8.4): the first unread message that is not one is.
+		first := (m.sender == "customer" && storeUnread == 1 && !gate.Quiet) || (m.sender == "store" && customerUnread == 1)
+		if m.sender == "store" && customerUnread > 1 && !m.promo && !m.auto {
+			if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM chat_messages WHERE thread_id=$1 AND sender='store' AND NOT promo
+				AND id <> $2 AND sent_at > (SELECT COALESCE(customer_read_at, '-infinity') FROM chat_threads WHERE id=$1))`,
+				threadID, msgID).Scan(&first); err != nil {
+				return err
+			}
+		}
+		if first && !m.auto && !m.promo {
 			if err := chatAlerts(ctx, tx, threadID, m.sender); err != nil {
 				return err
 			}

@@ -4,6 +4,7 @@
 // as they are now. One product is a big card; several are a row to swipe.
 import { computed } from 'vue'
 import { money, t } from '../../i18n'
+import '../../cardSends'
 import { cardKey, couponWords, type CardMsg, type CardRef, type CardView } from '../../cards'
 import { clock } from '../../chat'
 
@@ -16,7 +17,7 @@ const props = defineProps<{
   busy?: string // the card whose coupon is being claimed
   small?: boolean // the card waiting above the box
 }>()
-const emit = defineEmits<{ go: [v: CardView]; claim: [v: CardView] }>()
+const emit = defineEmits<{ go: [v: CardView]; claim: [v: CardView]; optout: [] }>()
 
 const cards = computed(() => props.refs.map(r => props.views[cardKey(r)] ?? { k: r.k, id: r.id, b: r.b, state: 'loading' as never }))
 const kind = computed(() => props.refs[0]?.k ?? 'item')
@@ -122,6 +123,9 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
       </template>
     </div>
     <div v-if="did" class="cm-did" data-testid="card-did">{{ did }}</div>
+    <!-- one of the store's offers (§8.3): the customer can say no more under it; the desk sees it counted -->
+    <div v-if="info?.promo && !small" class="cm-promo-l" data-testid="card-promo-line">{{ t('mst.promo_line') }}<template v-if="viewer === 'customer'"> ·
+      <button type="button" class="cm-nomore" data-testid="card-no-more" @click="emit('optout')">{{ t('mst.no_more') }}</button></template></div>
   </div>
 </template>
 
@@ -192,5 +196,8 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 .small .cm-store .body { padding: 6px 10px 6px 62px; min-height: 52px; justify-content: center; }
 .small .cm-store .logo { top: 6px; width: 40px; height: 40px; border: 0; }
 .cm-did { font-size: 11px; color: #8a6f5c; text-align: end; }
+.cm-promo-l { font-size: 11px; color: #a08672; }
+.cmsg.me .cm-promo-l { text-align: end; }
+.cm-nomore { background: none; border: 0; padding: 0; color: #8a6f5c; font: inherit; text-decoration: underline; cursor: pointer; }
 .cmsg:not(.me) .cm-did { text-align: start; }
 </style>

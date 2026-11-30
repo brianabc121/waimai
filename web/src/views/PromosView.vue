@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../api'
 import { money, promoLabel, t, toMajor, toMinor } from '../i18n'
-import { currentRole, session } from '../session'
+import { can, currentRole, session } from '../session'
 import type { Category, Promotion, Totals } from '../types'
 import { useRoute, useRouter } from 'vue-router'
 import CouponRules from './CouponRules.vue'
@@ -15,6 +15,8 @@ import '../officeStrings'
 import LangsButton from './LangsButton.vue'
 import './langsStrings'
 import '../gifts'
+import type { CardRef } from '../cards'
+import SendTo from './chat/SendTo.vue'
 
 // Three tabs: delivery promotions, dine-in promotions (the two never mix,
 // docs/CHECKOUT_DISCOUNT_DESIGN.md §4) and coupons. The tab is kept in the address.
@@ -28,6 +30,8 @@ const scope = computed(() => tab.value === 'dine' ? 'dine_in' : 'delivery')
 const dine = computed(() => scope.value === 'dine_in')
 
 const bid = session.branchId!
+// "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a running delivery offer goes out as a card.
+const sendRefs = ref<CardRef[] | null>(null)
 const cur = currentRole()?.currency ?? 'PHP'
 const promos = ref<Promotion[]>([])
 const error = ref('')
@@ -214,6 +218,7 @@ async function runTrial() {
                   <td class="right">
                     <span v-if="p.status !== 'ended'" class="ox-ops">
                       <button v-if="p.status === 'draft'" class="op red" @click="setStatus(p, 'active')">{{ t('publish') }}</button>
+                      <button v-if="p.status === 'active' && !dine && can('chat.reply')" class="op red" data-testid="promo-send" @click="sendRefs = [{ k: 'promo', id: p.id }]">{{ t('sd.send_to') }}</button>
                       <button v-if="p.status === 'active'" class="op" @click="setStatus(p, 'paused')">{{ t('pause') }}</button>
                       <button v-if="p.status === 'paused'" class="op red" @click="setStatus(p, 'active')">{{ t('resume') }}</button>
                       <button class="op red" @click="edit(p)">{{ t('edit') }}</button>
@@ -333,6 +338,7 @@ async function runTrial() {
       </form>
     </div>
     </template>
+    <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
   </div>
   </div>
 </template>

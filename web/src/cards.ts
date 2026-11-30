@@ -24,7 +24,8 @@ export interface CardView {
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
-export interface CardMsg { sent?: CardRef[]; opened?: CardRef[]; claimed?: CardRef[] }
+// promo: one of the store's offers, with "no more" under it for the customer (cardSends.ts)
+export interface CardMsg { promo?: boolean; sent?: CardRef[]; opened?: CardRef[]; claimed?: CardRef[] }
 export interface CardPick { card: CardRef; view: CardView; group?: 'mentioned' | 'recent' | 'all'; category?: string; code?: string; why?: string }
 export interface PasteTarget { kind: 'store' | 'support'; slug?: string; new?: boolean; name?: string }
 export interface Unfurled { card: CardRef; view: CardView }

@@ -39,7 +39,10 @@ const (
 	// PermChatAssistant: the message assistant's settings
 	// (docs/MESSAGE_ASSISTANT_DESIGN.md §7.5).
 	PermChatAssistant = "chat.assistant"
-	PermSupport       = "support"
+	// PermCardSend sends cards to customers picked by conditions
+	// (docs/CARD_MESSAGE_DESIGN.md §8.6).
+	PermCardSend = "card.send"
+	PermSupport  = "support"
 	// PermRiderChat: read the conversations between customers and riders
 	// (docs/RIDER_CHAT_DESIGN.md §7.1). Nobody in the store writes in them.
 	PermRiderChat     = "chat.rider_view"
@@ -107,6 +110,7 @@ var PermCatalog = []PermDef{
 	{Code: PermChatReply, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermChatSettings, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermChatAssistant, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
+	{Code: PermCardSend, Group: "customer", Cashier: false, Manager: true, Requires: []string{PermChatReply}},
 	{Code: PermSupport, Group: "customer", Cashier: true, Manager: true},
 	{Code: PermRiderChat, Group: "customer", Cashier: false, Manager: true},
 	{Code: PermMenuSoldOut, Group: "menu", Cashier: true, Manager: true},
