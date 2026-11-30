@@ -1,6 +1,7 @@
 // The customer's own pages ("me"): what they ask the server and the words they use.
 import { reactive } from 'vue'
-import { del, get, post, put } from '../../api'
+import { ApiError, del, get, post, put } from '../../api'
+import { cached, keep } from '../../im/local'
 import { sendFile } from '../../directUpload'
 import { customer, loadCustomer } from '../../customer'
 import { currencySymbol, extend, has, intlTag, money, pick, t } from '../../i18n'
@@ -72,8 +73,15 @@ export function loadProfile(): Promise<Profile | null> {
 }
 async function fetchProfile(): Promise<Profile | null> {
   if (!(await loadCustomer())) { me.profile = null; return null }
-  try { me.profile = await get<Profile>('/customer/me') }
-  catch { await loadCustomer(true); if (!customer.verified) me.profile = null }
+  try {
+    const p = await get<Profile>('/customer/me')
+    me.profile = p
+    void keep('me', p) // the plain answer: a reactive copy cannot be stored
+  } catch (e) {
+    // without signal: the profile kept on this device, so the kept chats open (docs/IM_UX_DESIGN.md §8)
+    if (e instanceof ApiError && e.status === 0) { me.profile ??= await cached<Profile>('me'); return me.profile }
+    await loadCustomer(true); if (!customer.verified) me.profile = null
+  }
   return me.profile
 }
 export const saveNickname = async (nickname: string) => { me.profile = await put<Profile>('/customer/me', { nickname }) }

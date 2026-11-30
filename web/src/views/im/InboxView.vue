@@ -16,6 +16,8 @@ import CustomerTabs from '../me/CustomerTabs.vue'
 import CardMessage from '../chat/CardMessage.vue'
 import OfficialBadge from './OfficialBadge.vue'
 import MerchantBadge from './MerchantBadge.vue'
+import InstallBar from './InstallBar.vue'
+import { flush, outbox } from '../../im/outbox'
 import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
@@ -72,12 +74,21 @@ onMounted(async () => {
   const p = await loadProfile()
   if (!p) { await router.replace(loginRoute(route.fullPath)); return }
   ready.value = true
+  void flush() // what waited for signal on this device goes out (§8)
   live.reconnect()
   await fromCache()
   await load()
   void loadClip()
-  // a store's message moves its row to the top while the list is open
-  if (box.value?.enabled) { stop = listen(() => void load()); void connect().catch(() => null) }
+})
+// a store's message moves its row to the top while the list is open: from
+// the first list that says chat is on (the live stream's first read can
+// overtake the one above, which then shows nothing)
+let hearing = false
+watch(() => box.value?.enabled, on => {
+  if (!on || hearing) return
+  hearing = true
+  stop = listen(() => void load())
+  void connect().catch(() => null)
 })
 onBeforeUnmount(() => stop())
 
@@ -100,6 +111,10 @@ watch([openPath, all], ([p, rows]) => {
 }, { immediate: true })
 onBeforeUnmount(() => { openConv.value = null })
 const needle = computed(() => q.value.trim().toLowerCase())
+// a logo that does not load (no signal, §8) leaves the initial instead of a broken picture
+const broken = ref(new Set<string>())
+const pic = (u?: string) => !!u && !broken.value.has(u)
+function noPic(u?: string) { if (u) broken.value = new Set(broken.value).add(u) }
 const hay = (r: InboxRow) => [rowName(r), rowLast(r), rowTag(r)?.text ?? ''].join(' ').toLowerCase()
 // searching looks in the archive too
 const shown = computed(() => (needle.value ? all.value : all.value.filter(r => r.archived === archived.value))
@@ -284,7 +299,9 @@ function back() { void router.replace('/messages') }
       </div>
     </div>
 
-    <div v-if="error" class="banner bad ib-err">{{ error }}</div>
+    <div v-if="!outbox.online" class="ib-offline" role="status" data-testid="inbox-offline">{{ t('ix.offline') }}</div>
+    <div v-else-if="error" class="banner bad ib-err">{{ error }}</div>
+    <InstallBar v-if="me.profile && !archived && !needle" />
 
     <main class="ib-list" data-testid="chats">
       <router-link v-if="!archived && !needle && archivedCount" to="/messages?view=archived" class="ib-arch" data-testid="inbox-archived">
@@ -329,10 +346,10 @@ function back() { void router.replace('/messages') }
           :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="r.id" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
           <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
-            <template v-if="r.kind === 'store'"><img v-if="r.face?.logo" :src="r.face.logo" alt="" />{{ r.face?.logo ? '' : initial(rowName(r)) }}</template>
+            <template v-if="r.kind === 'store'"><img v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}</template>
             <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
-            <template v-else-if="r.kind === 'group'"><img v-if="r.group?.brand.logo" :src="r.group.brand.logo" alt="" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
+            <template v-else-if="r.kind === 'group'"><img v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
             <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
             <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
             <template v-else>{{ initial(rowName(r)) }}</template>
@@ -431,6 +448,7 @@ function back() { void router.replace('/messages') }
 .ib-chip.on { background: var(--red); border-color: var(--red); color: #fff6e3; font-weight: 700; }
 .ib-chip i { font-style: normal; font-size: 11px; opacity: .85; margin-inline-start: 4px; }
 .ib-err { margin: 0 12px 8px; }
+.ib-offline { margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; background: #fff3c4; color: #6b4e00; font-size: 12.5px; text-align: center; }
 .ib-list { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .ib-arch { display: flex; gap: 14px; align-items: center; padding: 11px 16px 11px 26px; border-bottom: 1px solid var(--line); color: #5b4638; font-size: 14px; font-weight: 500; }
 .ib-arch .n { margin-inline-start: auto; color: var(--muted); font-size: 13px; }

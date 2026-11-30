@@ -85,3 +85,6 @@
 /* the other side's words in the reader's language (§6.13) */
 .cp-tr { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0,0,0,.08); font-size: 14px; color: var(--muted); white-space: pre-wrap; }
 .cp-tr i { font-style: normal; font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; margin-inline-end: 5px; opacity: .8; }
+/* without signal (docs/IM_UX_DESIGN.md §8): a yellow line on top */
+.cp-offline { position: sticky; top: 0; z-index: 3; margin: 0 -2px 6px; padding: 7px 12px; border-radius: 10px; background: #fff3c4; color: #6b4e00; font-size: 12.5px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.cp-drop { border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

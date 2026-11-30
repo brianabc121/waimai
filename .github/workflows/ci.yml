@@ -150,6 +150,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/support.cjs
       - name: Quote, react and recall
         run: node -r ./e2e/patient-login.cjs e2e/msgactions.cjs
+      - name: Home screen, reminders and no signal
+        run: node -r ./e2e/patient-login.cjs e2e/homeapp.cjs
       - name: Stickers and GIFs in the chats
         run: node -r ./e2e/patient-login.cjs e2e/stickers.cjs
       - name: Sending cards to customers

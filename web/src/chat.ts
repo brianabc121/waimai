@@ -47,7 +47,10 @@ export interface StoreChat extends ChatThread { phone_masked: string; orders: Ch
 // writing to platform support which of its brands it writes about.
 // ast is what a customer's tap on a button under the assistant's message meant.
 // re is the message this one quotes (docs/IM_UX_DESIGN.md §6.7).
-export interface ChatEx { uid?: number; name?: string; brand?: number; ast?: string; re?: string }
+export interface ChatEx {
+  uid?: number; name?: string; brand?: number; ast?: string; re?: string
+  cid?: string // the message's number made on this device: the same message sent again is kept once (im/outbox.ts)
+}
 // A quoted message as the quote shows it; mine: I wrote it.
 export interface MsgQuote { id: string; mine: boolean; kind: string; text: string; recalled: boolean }
 // The reactions to a message, by emoji (§6.8).
@@ -64,7 +67,8 @@ export interface AssistCard {
 // One message as the pages show it.
 export interface ChatMsg {
   id: string; mine: boolean; kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'voice' | 'video' | 'other'; text: string; at: number
-  state: 'sent' | 'sending' | 'failed'; staff?: string; error?: string
+  state: 'sent' | 'sending' | 'failed' | 'waiting'; staff?: string; error?: string
+  cid?: string // a message waiting to be sent without signal (im/outbox.ts)
   image?: string   // the picture's address
   orderId?: number
   stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
@@ -238,11 +242,13 @@ async function open(side: Side, loginPath: string): Promise<Sdk> {
   if (login.engine === 'own') {
     if (sdk && chat.user) await sdk.logout().catch(() => null) // the platform moved off the chat server
     own = { side }
+    if (side === undefined) try { localStorage.setItem(OWN, '1') } catch { /* only a hint */ }
     chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
     ownHints()
     return { own: true }
   }
   own = null
+  if (side === undefined) try { localStorage.removeItem(OWN) } catch { /* only a hint */ }
   chat.voice = chat.video = chat.translate = false
   const mod = await import('@openim/client-sdk')
   const s: Sdk = mod.getSDK()
@@ -323,6 +329,10 @@ export function listen(message: Incoming, read: (peer: string) => void = () => {
 // canAct says whether quoting, reactions and recalling work: with this
 // system as the chat engine only (the chat server keeps its own copy).
 export const canAct = () => !!own
+// wasOwn: the customer's chats ran on this system the last time this device
+// signed in to them; a page opened without signal goes by it (im/outbox.ts)
+const OWN = 'ix-own'
+export function wasOwn(): boolean { try { return localStorage.getItem(OWN) === '1' } catch { return false } }
 
 export async function recall(side: Side, peer: string, id: string): Promise<void> {
   await post(msgsPath(side, peer) + `/${encodeURIComponent(id)}/recall`).catch(e => { throw ownError(e) })
@@ -473,7 +483,7 @@ function watch(peer: string) {
 }
 
 async function ownSend(side: Side, peer: string, body: { text?: string; data?: string }, extra?: ChatEx): Promise<ChatMsg> {
-  const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
+  const id = extra?.cid || 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
   sentHere.add(id)
   // which member of staff writes is the server's to say, from the sign-in
   const m = await post<Wire>(msgsPath(side, peer), { ...body, brand: extra?.brand || 0, ast: extra?.ast || '', reply: extra?.re || '', client_id: id }).catch(e => { throw ownError(e) })

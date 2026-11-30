@@ -391,7 +391,11 @@ func (a *App) runSupportAlert(ctx context.Context, j supportAlertJob) error {
 	}
 	tag := fmt.Sprintf("support-%d", j.ThreadID)
 	if customer != nil {
-		return a.pushConv(ctx, *customer, InboxSupport, 0, PushMessage{TitleKey: "sys.push.support.title", BodyKey: "sys.push.support.answered", Tag: tag, URL: "/me/support/chat"})
+		m := PushMessage{TitleKey: "sys.push.support.title", BodyKey: "sys.push.support.answered", Tag: tag, URL: "/me/support/chat"}
+		if err := a.pushPreview(ctx, *customer, "support_messages", j.ThreadID, "'platform'", &m); err != nil {
+			return err
+		}
+		return a.pushConv(ctx, *customer, InboxSupport, 0, m)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT r.user_id FROM user_branch_roles r JOIN users u ON u.id=r.user_id
 		WHERE r.branch_id=$1 AND u.active AND r.role IN ('owner','manager','cashier')

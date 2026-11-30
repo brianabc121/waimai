@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { PHOTO_MAX } from '../../im/msgs'
+import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{ files: File[]; to?: string; noCaption?: boolean }>()
 const emit = defineEmits<{ close: []; send: [files: File[], caption: string] }>()
@@ -35,7 +36,7 @@ function add(e: Event) {
 }
 function send() { if (list.value.length) emit('send', list.value.map(x => x.f), words.value.trim()) }
 function key(e: KeyboardEvent) {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+  if (!sendKey(e)) return
   e.preventDefault(); send()
 }
 </script>
