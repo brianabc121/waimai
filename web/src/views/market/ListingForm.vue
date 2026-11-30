@@ -9,7 +9,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { currencySymbol, t } from '../../i18n'
-import { LISTING_PHOTOS_MAX, catName, condName, createListing, editListing, marketError, marketForm, myListing, type ListingIn, type ListingPhoto, type MarketForm } from '../../market'
+import { LISTING_PHOTOS_MAX, catName, condName, createListing, editListing, fillListing, marketError, marketForm, myListing, type ListingIn, type ListingPhoto, type MarketForm } from '../../market'
 import { mall, regionName, shortPlace } from '../../mall'
 import { newKey } from '../../api'
 import { joinCommunity, myCommunity } from '../../posts'
@@ -21,7 +21,7 @@ const props = defineProps<{ id?: string }>()
 const router = useRouter()
 const editing = computed(() => !!props.id)
 const form = ref<MarketForm | null>(null)
-const error = ref(''), busy = ref(false), uploading = ref(0), showBanned = ref(false), picking = ref(false)
+const error = ref(''), busy = ref(false), filling = ref(false), filled = ref(''), uploading = ref(0), showBanned = ref(false), picking = ref(false)
 const gate = reactive({ age: false, rules: false, nickname: '', error: '' })
 const f = reactive({
   category: '', title: '', body: '', condition: '', price: '', free: false, haggle: false, deliver: false, deliver_note: '',
@@ -81,6 +81,22 @@ async function addPhotos(e: Event) {
     try { f.photos.push(await postPhoto(file)) } catch { error.value = t('xz.e.photo') }
     uploading.value--
   }
+}
+// "帮我填" (§7.1): the first picture read for a draft; the seller checks it,
+// and the price is theirs to set
+async function fill() {
+  const p = f.photos[0]
+  if (!p || filling.value) return
+  filling.value = true; filled.value = ''; error.value = ''
+  try {
+    const d = await fillListing(p.url)
+    if (d.category && form.value?.categories.includes(d.category)) f.category = d.category
+    if (d.condition && form.value?.conditions.includes(d.condition)) f.condition = d.condition
+    if (d.title) f.title = d.title
+    if (d.body && (!f.body.trim() || confirm(t('xz.fill_replace')))) f.body = d.body
+    filled.value = t('xz.filled')
+  } catch (e) { error.value = marketError(e) }
+  filling.value = false
 }
 function dropPhoto(i: number) { f.photos.splice(i, 1) }
 function first(i: number) { if (i > 0) f.photos.unshift(...f.photos.splice(i, 1)) }
@@ -155,6 +171,10 @@ async function publish() {
           </label>
         </div>
         <p class="small muted">🔒 {{ t('xz.photos_hint') }}</p>
+        <div v-if="form.fill && f.photos.length && !editing" class="fillrow" data-testid="listing-fill-row">
+          <button type="button" class="btn small" :disabled="filling || !!uploading" data-testid="listing-fill" @click="fill">✨ {{ filling ? t('xz.filling') : t('xz.fill') }}</button>
+          <small class="muted">{{ filled || t('xz.fill_hint') }}</small>
+        </div>
 
         <label class="fld"><span>{{ t('xz.f_title') }}</span>
           <input v-model="f.title" maxlength="30" :placeholder="t('xz.f_title_ph')" data-testid="listing-title" /></label>
@@ -197,6 +217,9 @@ async function publish() {
 .pub { border: 0; background: #fff; color: var(--red, #9b1c1c); font-weight: 700; border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 .pub:disabled { opacity: .5; }
 @media (min-width: 768px) { .pub { background: var(--red, #9b1c1c); color: #fff; } }
+.fillrow { display: flex; align-items: center; gap: 10px; background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; }
+.fillrow .btn { flex: none; }
+.fillrow small { line-height: 1.5; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; line-height: 1.8; }
 .gate { display: grid; gap: 4px; }
 .gate h3 { margin: 0; }

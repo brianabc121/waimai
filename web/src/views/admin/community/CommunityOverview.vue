@@ -26,6 +26,8 @@ const pct = (a: number, b: number) => b ? Math.round(a * 1000 / b) / 10 + '%' : 
 const mins = (n: number) => n >= 60 ? t('cy.ov.hm', { h: Math.floor(n / 60), m: n % 60 }) : t('cy.ov.m', { n })
 const queueNow = computed(() => data.value ? data.value.queue.p1 + data.value.queue.p2 + data.value.queue.p3 : 0)
 const top = computed(() => Math.max(1, ...(data.value?.days ?? []).flatMap(d => [d.opened, d.closed])))
+const mk = computed(() => data.value?.market)
+const mkTop = computed(() => Math.max(1, ...(data.value?.days ?? []).flatMap(d => [d.listings ?? 0, d.sold ?? 0, d.applies ?? 0, d.hired ?? 0])))
 const dayLabel = (d: string) => d.slice(5).replace('-', '/')
 const cities = computed(() => (data.value?.cities ?? []).filter(x => x.customer_posts || x.store_posts || x.views || x.orders || x.all_orders))
 const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.views, opens: s.opens + x.opens, enters: s.enters + x.enters, orders: s.orders + x.orders, all: s.all + x.all_orders }),
@@ -73,6 +75,29 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
         <div class="axis"><span>{{ dayLabel(data.days[0]?.day ?? '') }}</span><span class="key"><i class="o"></i>{{ t('cy.ov.opened') }} <i class="c"></i>{{ t('cy.ov.closed_k') }}</span><span>{{ dayLabel(data.days[data.days.length - 1]?.day ?? '') }}</span></div>
       </div>
 
+      <div v-if="mk" class="card" data-testid="cyo-market">
+        <h3>{{ t('cy.ov.mk') }}</h3>
+        <p class="muted small">{{ t('cy.ov.mk_hint') }}</p>
+        <div class="tiles">
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_listings') }}</span><b data-testid="cyo-mk-listings">{{ mk.listings }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_sold') }}</span><b data-testid="cyo-mk-sold">{{ mk.sold }}</b><small>{{ t('cy.ov.mk_rate', { pct: pct(mk.sold, mk.listings) }) }}</small></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_deals') }}</span><b>{{ mk.deals }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_tips') }}</span><b>{{ mk.tips }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_jobs') }}</span><b data-testid="cyo-mk-jobs">{{ mk.jobs }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_applies') }}</span><b data-testid="cyo-mk-applies">{{ mk.applies }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_hired') }}</span><b>{{ mk.hired }}</b><small>{{ t('cy.ov.mk_hire_rate', { pct: pct(mk.hired, mk.applies) }) }}</small></div>
+        </div>
+        <div class="bars mkbars" role="img" :aria-label="t('cy.ov.mk')">
+          <div v-for="d in data.days" :key="d.day" class="bar" :title="t('cy.ov.mk_day_tip', { day: d.day, l: d.listings ?? 0, s: d.sold ?? 0, a: d.applies ?? 0, h: d.hired ?? 0 })">
+            <span class="ml" :style="{ height: ((d.listings ?? 0) * 100 / mkTop) + '%' }"></span><span class="ms" :style="{ height: ((d.sold ?? 0) * 100 / mkTop) + '%' }"></span>
+            <span class="ma" :style="{ height: ((d.applies ?? 0) * 100 / mkTop) + '%' }"></span><span class="mh" :style="{ height: ((d.hired ?? 0) * 100 / mkTop) + '%' }"></span>
+          </div>
+        </div>
+        <div class="axis"><span>{{ dayLabel(data.days[0]?.day ?? '') }}</span>
+          <span class="key"><i class="ml"></i>{{ t('cy.ov.mk_listings') }} <i class="ms"></i>{{ t('cy.ov.mk_sold') }} <i class="ma"></i>{{ t('cy.ov.mk_applies') }} <i class="mh"></i>{{ t('cy.ov.mk_hired') }}</span>
+          <span>{{ dayLabel(data.days[data.days.length - 1]?.day ?? '') }}</span></div>
+      </div>
+
       <div class="card">
         <h3>{{ t('cy.ov.cities') }}</h3>
         <p class="muted small">{{ t('cy.ov.cities_hint') }}</p>
@@ -118,6 +143,11 @@ h3 { margin: 0 0 8px; font-size: 15px; }
 .bar span { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; }
 .o { background: #c0392b; }
 .c { background: #8fb9a8; }
+.mkbars { margin-top: 12px; height: 90px; }
+.ml { background: #d4a24c; }
+.ms { background: #3e8f73; }
+.ma { background: #5b7fb8; }
+.mh { background: #8a5bb8; }
 .axis { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
 .key { display: inline-flex; gap: 6px; align-items: center; }
 .key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }

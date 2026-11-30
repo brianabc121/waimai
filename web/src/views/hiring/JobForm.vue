@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { newKey } from '../../api'
 import { currencySymbol, t, toMinor } from '../../i18n'
-import { CHECKS, createJob, editJob, hireCheck, hireError, minWageText, type JobCheck, type JobForm, type JobIn } from '../../hiring'
+import { CHECKS, createJob, editJob, hireCheck, hireError, minWageText, writeJob, type JobCheck, type JobForm, type JobIn } from '../../hiring'
 import { EXPERIENCE, HIRE_LANGS, JOB_KINDS, PAY_UNITS, catName, langName, payText, perkName } from '../../jobs'
 import { money } from '../../moneyFmt'
 import { uploadPostImage } from '../feed/postUpload'
@@ -19,6 +19,18 @@ const pay = reactive({ min: j.pay_min ? String(j.pay_min / 100) : '', max: j.pay
 watch(pay, p => { j.pay_min = toMinor(p.min); j.pay_max = toMinor(p.max) })
 const check = ref<JobCheck | null>(null)
 const busy = ref(false), error = ref(''), uploading = ref(false)
+// "帮我写描述" (§7.2): the form and a few words, into the box
+const hint = ref(''), writing = ref(false)
+const canWrite = computed(() => !!j.category && !!j.title.trim())
+async function write() {
+  if (!canWrite.value || writing.value) return
+  writing.value = true; error.value = ''
+  try {
+    const r = await writeJob(props.bid, j, hint.value.trim())
+    if (r.text && (!j.body.trim() || confirm(t('hr.w.replace')))) j.body = r.text
+  } catch (e) { error.value = hireError(e) }
+  writing.value = false
+}
 const key = newKey()
 
 let timer = 0
@@ -102,6 +114,11 @@ const brandName = (id: number) => props.form.brands.find((b, i) => props.form.br
         <div class="seg"><button v-for="x in EXPERIENCE" :key="x" type="button" :class="{ on: j.experience === x }" @click="j.experience = x">{{ t('jb.exp.' + x) }}</button></div></div>
       <div class="f"><span>{{ t('hr.f.permit') }}</span>
         <label v-for="p in ['have', 'help']" :key="p" class="radio"><input v-model="j.permit" type="radio" :value="p" :data-permit="p" /> {{ t('jb.permit.' + p) }}</label></div>
+      <div v-if="form.write" class="aiw" data-testid="job-write-row">
+        <input v-model="hint" maxlength="200" :placeholder="t('hr.w.hint_ph')" data-testid="job-write-hint" />
+        <button type="button" class="btn small" :disabled="writing || !canWrite" data-testid="job-write" @click="write">✨ {{ writing ? t('hr.w.busy') : t('hr.w.go') }}</button>
+        <small class="muted">{{ t('hr.w.note') }}</small>
+      </div>
       <label class="f"><span>{{ t('hr.f.body') }}</span>
         <textarea v-model="j.body" rows="6" maxlength="1000" :placeholder="t('hr.f.body_ph')" data-testid="job-body"></textarea>
         <small class="muted cnt">{{ j.body.length }} / 1000</small></label>
@@ -169,6 +186,8 @@ textarea { resize: vertical; }
 .lvl { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 320px; }
 .radio { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .cnt { justify-self: end; }
+.aiw { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; background: #fff8e8; border: 1px solid #f0d49a; border-radius: 10px; padding: 8px 10px; }
+.aiw small { grid-column: 1 / -1; }
 .photos { display: flex; flex-wrap: wrap; gap: 8px; }
 .ph { position: relative; width: 84px; height: 84px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); display: grid; place-items: center; background: #fbf6ee; cursor: pointer; font-size: 12px; color: #6f5a4b; text-align: center; }
 .ph img { width: 100%; height: 100%; object-fit: cover; }

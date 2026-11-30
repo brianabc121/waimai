@@ -65,8 +65,12 @@ export interface OverviewCity { id: number; name: string; country: string; custo
 export interface CommunityOverview {
   month: string; months: string[]; counts: OverviewCounts
   queue: { p1: number; p2: number; p3: number; appeals: number; oldest?: string }
-  days: { day: string; opened: number; closed: number }[]; cities: OverviewCity[]
+  days: OverviewDay[]; cities: OverviewCity[]
+  // the second-hand market and the jobs (docs/SECONDHAND_JOBS_DESIGN.md §16)
+  market?: OverviewMarket
 }
+export interface OverviewMarket { listings: number; sold: number; deals: number; tips: number; jobs: number; applies: number; hired: number }
+export interface OverviewDay extends Partial<OverviewMarket> { day: string; opened: number; closed: number }
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
@@ -260,6 +264,12 @@ extend({
   'cy.ov.days': ['最近 30 天每天进队列和处理完的条数', 'Items into the queue and decided, each of the last 30 days'],
   'cy.ov.day_tip': ['{day}：进 {o} 条，处理完 {c} 条', '{day}: {o} in, {c} decided'],
   'cy.ov.opened': ['进队列', 'In'], 'cy.ov.closed_k': ['处理完', 'Decided'],
+  'cy.ov.mk': ['二手闲置和求职招聘', 'Second-hand and jobs'],
+  'cy.ov.mk_hint': ['本月新发布、成交和会话；风险提醒是买卖会话里自动弹出的防骗提示', 'This month: new, sold and chats; tips are the scam warnings shown in sale chats'],
+  'cy.ov.mk_listings': ['新闲置', 'New listings'], 'cy.ov.mk_sold': ['已成交', 'Sold'], 'cy.ov.mk_deals': ['买卖会话', 'Sale chats'],
+  'cy.ov.mk_tips': ['风险提醒', 'Scam tips shown'], 'cy.ov.mk_jobs': ['新职位', 'New jobs'], 'cy.ov.mk_applies': ['投递', 'Applications'],
+  'cy.ov.mk_hired': ['已录用', 'Hired'], 'cy.ov.mk_rate': ['成交率 {pct}', '{pct} sold'], 'cy.ov.mk_hire_rate': ['录用率 {pct}', '{pct} hired'],
+  'cy.ov.mk_day_tip': ['{day}：新闲置 {l}，成交 {s}，投递 {a}，录用 {h}', '{day}: {l} new, {s} sold, {a} applied, {h} hired'],
   'cy.ov.cities': ['广场带来的进店和订单（按城市）', 'What the plaza brought, by city'],
   'cy.ov.cities_hint': ['看过、点开、进店是广场和个人主页里的人数（同一人一天算一次）；广场带来的订单：看过或点过广场里的动态后 24 小时内完成的订单；占比是它占这个城市所有门店完成订单的比例。', 'Seen, opened and to the store count people in the plaza and on people\'s pages (once a person a day). Orders: finished within 24 hours of seeing or opening a post in the plaza. Share: of all finished orders of the city\'s stores.'],
   'cy.ov.city': ['城市', 'City'], 'cy.ov.c_posts': ['顾客 / 商家动态', 'Customer / store posts'],
@@ -296,6 +306,7 @@ extend({
 
 // the second-hand channel in the queue and on a person (docs/SECONDHAND_JOBS_DESIGN.md §8, §12)
 extend({
+  'cy.k_review': ['交易评价', 'Sale reviews'], 'cy.kind_review': ['交易评价', 'Sale review'],
   'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'], 'cy.src.risk': ['会话风险', 'Chat risk'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
   'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],

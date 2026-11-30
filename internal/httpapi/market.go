@@ -13,7 +13,7 @@ import (
 // seller's switches, wanting, and the conversations of listings for
 // customers; stopping a customer's market for the platform.
 
-func (s *Server) marketRoutes(api, admin *gin.RouterGroup) {
+func (s *Server) marketRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/market/home", s.marketHome)
 	api.GET("/market/listings", s.marketListings)
@@ -44,6 +44,12 @@ func (s *Server) marketRoutes(api, admin *gin.RouterGroup) {
 	api.POST("/customer/deals/:id/read", s.dealRead)
 	api.POST("/customer/deals/:id/block", w, s.dealBlock)
 	api.POST("/customer/deals/:id/report", s.limit(s.reportLimit), s.dealReport)
+	api.GET("/customer/deals/:id/meet-spots", s.dealMeetSpots)
+	api.POST("/customer/deals/:id/review", w, s.dealReview)
+	api.POST("/market/reviews/:id/report", s.limit(s.reportLimit), s.reportReview)
+	api.POST("/customer/market/fill", w, s.fillListing)
+
+	auth.PUT("/merchant/branches/:bid/meet-spot", s.setMeetSpot)
 
 	admin.POST("/community/people/:id/market-off", s.marketOffCustomer)
 	admin.POST("/community/people/:id/market-on", s.marketOnCustomer)
@@ -391,4 +397,71 @@ func (s *Server) marketOnCustomer(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.MarketOnCustomer(c, adminActor(c), id))
+}
+
+// ---- 第三批: places to meet, reviews, filling in from the picture ----
+
+func (s *Server) dealMeetSpots(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	list, err := s.App.MeetSpotsFor(c, cu.ID, id)
+	reply(c, gin.H{"spots": list}, err)
+}
+
+func (s *Server) dealReview(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in app.ReviewIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.ReviewDeal(c, cu.ID, id, in)
+	reply(c, out, err)
+}
+
+func (s *Server) reportReview(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	var in app.ReportIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	in.Kind, in.ID = "review", id
+	reply(c, gin.H{"ok": true}, s.App.ReportHire(c, app.Reporter{CustomerID: cu.ID}, in))
+}
+
+func (s *Server) fillListing(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in app.FillIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	if in.Lang == "" {
+		in.Lang = reqLang(c)
+	}
+	out, err := s.App.FillListing(c, cu.ID, in)
+	reply(c, out, err)
+}
+
+func (s *Server) setMeetSpot(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	var in struct {
+		On bool `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"meet_spot": in.On}, s.App.SetMeetSpot(c, bid, in.On))
 }

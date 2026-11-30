@@ -88,6 +88,8 @@ extend({
   'msg.market.expired.body': ['“{title}” 30 天没更新，已不显示。还在卖的话，到“我的闲置”点续期。', '“{title}” was not updated for 30 days and is no longer shown. Still selling? Renew it in My listings.'],
   'msg.market.ending': ['还在卖吗？', 'Still selling?'], 'msg.market.ending.body': ['“{title}” 3 天后过期，点这里续期 30 天', '“{title}” expires in 3 days. Tap to renew it for 30 days'],
   'msg.market.meet_soon': ['1 小时后见面', 'Meeting in an hour'], 'msg.market.meet_soon.body': ['地点：{place}。约在公共场所，见面验货再付钱。', 'At {place}. Meet in public; see it before you pay.'],
+  'msg.market.cheaper': ['你想要的闲置降价了', 'Something you want got cheaper'], 'msg.market.cheaper.body': ['“{title}” {was} → {now}', '“{title}” {was} → {now}'],
+  'msg.market.free_now': ['你想要的闲置改成免费送了', 'Something you want is now free'], 'msg.market.free_now.body': ['“{title}” 现在免费送，先到先得', '“{title}” is now free to whoever comes first'],
   'msg.market.on': ['你可以重新使用二手闲置了', 'You can use second-hand again'],
   'msg.community.removed.gmsg': ['你的群消息已被删除', 'Your group message was taken down'],
   'msg.community.removed.gmsg.body': ['“{excerpt}” 违反社区规范第 {rule} 条。可以在 {appeal_days} 天内申诉。', '“{excerpt}” breaks rule {rule} of the community. You can appeal within {appeal_days} days.'],

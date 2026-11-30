@@ -105,6 +105,8 @@ onMounted(() => { void scrollDown(); markRead() })
             <b class="mh">📅 {{ t('xz.m.title') }}</b>
             <p><span>{{ t('xz.m.at') }}</span>{{ timeText(m.data.at) }}</p>
             <p><span>{{ t('xz.m.place') }}</span>{{ m.data.place }}</p>
+            <p v-if="m.data.spot" class="spot" data-testid="deal-meet-spot"><span>🏪</span><span class="sp">{{ t('xz.spot.is') }} · {{ m.data.spot.address }}
+              <a :href="googleMapsLink(m.data.spot.lat, m.data.spot.lng)" target="_blank" rel="noopener">{{ t('xz.spot.map') }}</a></span></p>
             <small v-if="m.data.state === 'ok'" class="done">✓ {{ t('xz.m.state_ok') }}</small>
             <small v-else-if="m.data.state === 'no'" class="muted">{{ t('xz.m.state_no') }}</small>
             <small v-else-if="m.data.state === 'replaced' || m.id !== lastMeet" class="muted">{{ t('xz.m.state_replaced') }}</small>
@@ -181,6 +183,9 @@ onMounted(() => { void scrollDown(); markRead() })
 .ivc .by { color: var(--muted); font-size: 11px; }
 .ivc.meet { padding: 0 0 10px; overflow: hidden; }
 .ivc.meet > * { margin-inline: 12px; }
+.ivc.meet .spot { flex-wrap: nowrap; }
+.ivc.meet .spot .sp { flex: 1; min-width: 0; font-size: 12px; color: #6b5a48; overflow-wrap: anywhere; }
+.ivc.meet .spot a { color: var(--red, #9b1c1c); margin-inline-start: 4px; }
 .ivc.meet .mh { margin: 0 0 4px; padding: 8px 12px; background: var(--red, #9b1c1c); color: #fff; }
 .pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }

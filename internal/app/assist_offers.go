@@ -384,6 +384,11 @@ func (w *assistWorld) cardsOf(ids []string) []assistCard {
 				Off: !p.Available, Go: "item", Slug: slug, ref: CardRef{K: "item", ID: p.id, B: w.c.BrandID}})
 			continue
 		}
+		if i := slices.IndexFunc(w.jobs, func(j assistHireJob) bool { return j.ID == id }); i >= 0 {
+			j := w.jobs[i]
+			out = append(out, assistCard{K: "job", ID: j.id, Name: j.Title, Price: j.Pay, Go: "job", Slug: slug, ref: CardRef{K: "job", ID: j.id}})
+			continue
+		}
 		if i := slices.IndexFunc(w.offers, func(o assistOffer) bool { return o.ID == id }); i >= 0 {
 			o := w.offers[i]
 			g := "store"

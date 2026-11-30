@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -44,11 +45,32 @@ type OverviewQueue struct {
 	Oldest  *time.Time `json:"oldest,omitempty"`
 }
 
-// OverviewDay is one of the last 30 days: cases opened and closed.
+// OverviewDay is one of the last 30 days: cases opened and closed; and
+// the second-hand market's and the jobs' day (docs/SECONDHAND_JOBS_DESIGN.md
+// §12): listings put up, sold, conversations started, warnings shown; jobs
+// put up, applications, people hired.
 type OverviewDay struct {
-	Day    string `json:"day"`
-	Opened int    `json:"opened"`
-	Closed int    `json:"closed"`
+	Day      string `json:"day"`
+	Opened   int    `json:"opened"`
+	Closed   int    `json:"closed"`
+	Listings int    `json:"listings"`
+	Sold     int    `json:"sold"`
+	Deals    int    `json:"deals"`
+	Tips     int    `json:"tips"`
+	Jobs     int    `json:"jobs"`
+	Applies  int    `json:"applies"`
+	Hired    int    `json:"hired"`
+}
+
+// OverviewMarket is the month of the second-hand market and of the jobs.
+type OverviewMarket struct {
+	Listings int `json:"listings"`
+	Sold     int `json:"sold"`
+	Deals    int `json:"deals"`
+	Tips     int `json:"tips"`
+	Jobs     int `json:"jobs"`
+	Applies  int `json:"applies"`
+	Hired    int `json:"hired"`
 }
 
 // OverviewCity is what the plaza brought a city in the month.
@@ -75,9 +97,20 @@ type CommunityOverview struct {
 	Queue  OverviewQueue  `json:"queue"`
 	Days   []OverviewDay  `json:"days"`
 	Cities []OverviewCity `json:"cities"`
+	Market OverviewMarket `json:"market"`
 }
 
 var monthRe = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
+
+// marketDaySQL counts the market's and the jobs' doings from $1 to $2.
+const marketDaySQL = `(SELECT count(*) FROM market_listings WHERE created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM market_listings WHERE phase = 'sold' AND sold_at >= $1 AND sold_at < $2),
+		(SELECT count(*) FROM deal_threads WHERE kind = 'listing' AND opened_at >= $1 AND opened_at < $2),
+		(SELECT count(*) FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id
+			WHERE t.kind = 'listing' AND m.kind = 'tip' AND m.sent_at >= $1 AND m.sent_at < $2),
+		(SELECT count(*) FROM hire_posts WHERE created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM hire_applications WHERE created_at >= $1 AND created_at < $2),
+		(SELECT count(*) FROM hire_applications WHERE status = 'hired' AND updated_at >= $1 AND updated_at < $2)`
 
 // CommunityOverview reads month ("2026-11"; "" is this one).
 func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOverview, error) {
@@ -125,16 +158,22 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 		FROM moderation_cases WHERE status = 'open'`).Scan(&q.P1, &q.P2, &q.P3, &q.Oldest, &q.Appeals); err != nil {
 		return nil, err
 	}
+	mk := &out.Market
+	if err := a.DB.QueryRow(ctx, `SELECT `+marketDaySQL, start, end).
+		Scan(&mk.Listings, &mk.Sold, &mk.Deals, &mk.Tips, &mk.Jobs, &mk.Applies, &mk.Hired); err != nil {
+		return nil, err
+	}
 	rows, err := a.DB.Query(ctx, `SELECT to_char(d, 'YYYY-MM-DD'),
 		(SELECT count(*) FROM moderation_cases WHERE opened_at >= d AND opened_at < d + interval '1 day'),
-		(SELECT count(*) FROM moderation_cases WHERE status='closed' AND closed_at >= d AND closed_at < d + interval '1 day')
+		(SELECT count(*) FROM moderation_cases WHERE status='closed' AND closed_at >= d AND closed_at < d + interval '1 day'),
+		`+strings.ReplaceAll(strings.ReplaceAll(marketDaySQL, "$1", "d"), "$2", "(d + interval '1 day')")+`
 		FROM generate_series(current_date - 29, current_date, interval '1 day') d ORDER BY d`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var d OverviewDay
-		if err := rows.Scan(&d.Day, &d.Opened, &d.Closed); err != nil {
+		if err := rows.Scan(&d.Day, &d.Opened, &d.Closed, &d.Listings, &d.Sold, &d.Deals, &d.Tips, &d.Jobs, &d.Applies, &d.Hired); err != nil {
 			rows.Close()
 			return nil, err
 		}

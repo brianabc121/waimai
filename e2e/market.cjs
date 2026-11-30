@@ -8,6 +8,12 @@
 // a message puts a warning on the seller's side. The seller answers from
 // "消息", sends the card to meet, the buyer says yes, and the seller marks it
 // sold to them: the buyer's conversation says so, and it is under "已卖出".
+//
+// The third batch on the way: "帮我填" drafts the listing from its picture (the
+// tests' stand-in model); the Makati store offers its door as a place to
+// meet, and the card to meet is set there; after the sale both sides review
+// each other, the seller's good reviews show on the listing, the buyer
+// copies the listing as a card, and the platform's overview counts it.
 // Usage: BASE_URL=http://localhost:8080 node e2e/market.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { customerLogin } = require('./lib.cjs')
@@ -66,7 +72,7 @@ await login(admin, 'admin')
 const settings = await api(admin, 'GET', '/admin/channels')
 const phBefore = settings.countries.find(c => c.code === 'PH')
 const community = await api(admin, 'GET', '/admin/community/settings')
-await api(admin, 'PUT', '/admin/community/settings', { ...community, ai_on: false })
+await api(admin, 'PUT', '/admin/community/settings', { ...community, ai_on: false, ai_write_model: 'stub', ai_write_day: Math.max(community.ai_write_day, 5) })
 await admin.goto(BASE + '/admin/channels')
 await admin.waitForSelector(tid('chs-country-PH'))
 await admin.selectOption(tid('chs-market-PH'), 'open')
@@ -81,6 +87,14 @@ const owner = await open({ width: 1440, height: 900 })
 await login(owner, 'owner1')
 const store = await api(owner, 'GET', '/stores/makati')
 const bid = store.branch.id
+const storeName = store.branch.name
+// the store offers its door as a place to meet (§6.5)
+await owner.goto(BASE + '/merchant/settings')
+await owner.waitForSelector(tid('meet-spot-card'))
+if (!(await owner.isChecked(tid('meet-spot-toggle')))) await owner.click(tid('meet-spot-toggle'))
+await owner.waitForFunction(() => document.querySelector('[data-testid=meet-spot-toggle]')?.checked === true)
+await owner.locator(tid('meet-spot-card')).screenshot({ path: `${SHOTS}/xz-b3-01-meet-spot.png` })
+step('the Makati store turns on "二手交易见面点" in its settings')
 async function finish(no) {
   let o
   for (const scope of ['active', 'history']) {
@@ -125,6 +139,13 @@ step('the mall\'s card leads to the channel; "发闲置" asks for the age, the r
 
 await seller.setInputFiles(tid('listing-photo-input'), await picture(seller))
 await seller.waitForSelector(tid('listing-photo') + ' img')
+// "帮我填" (§6.3, Q14): the stand-in model drafts a lamp; the seller writes over it
+await seller.click(tid('listing-fill'))
+await seller.waitForFunction(() => (document.querySelector('[data-testid=listing-title]')?.value ?? '') !== '')
+expect((await seller.inputValue(tid('listing-title'))).includes('台灯'), 'the draft\'s title')
+expect(await seller.locator('[data-cond=light].on').count() === 1, 'the draft\'s condition')
+await shot(seller, 'xz-b3-02-fill')
+step('"帮我填" drafts the title, kind, condition and description from the first picture')
 await seller.fill(tid('listing-title'), title)
 await seller.click('[data-cat=baby]')
 await seller.click('[data-cond=light]')
@@ -225,15 +246,18 @@ await seller.locator(`${tid('deal-msg')}[data-mine=true]`, { hasText: '见面看
 await seller.click(tid('ldeal-meet'))
 await seller.waitForSelector(tid('meet-sheet'))
 expect(!!(await seller.inputValue(tid('meet-at'))), 'tomorrow, to begin with')
-await seller.fill(tid('meet-place'), 'Greenbelt 1 门口')
+// the store near that is a place to meet (§6.5)
+await seller.locator(`${tid('meet-spot')}[data-id="${bid}"]`).click()
+expect((await seller.inputValue(tid('meet-place'))) === storeName, 'the place is the store')
 await shot(seller, 'xz-10-meet')
 await seller.click(tid('meet-send'))
 await seller.waitForSelector(tid('meet-sheet'), { state: 'detached' })
-await seller.locator(tid('deal-meet'), { hasText: 'Greenbelt' }).waitFor()
-step('the seller sees the warning about the deposit, answers and sends the card to meet')
+await seller.locator(tid('deal-meet'), { hasText: storeName }).waitFor()
+expect(await seller.locator(tid('deal-meet-spot')).count() > 0, 'the card says it is a place to meet')
+step('the seller sees the warning about the deposit, answers and sends the card to meet at the store')
 
 await buyer.reload()
-const meet = buyer.locator(tid('deal-meet'), { hasText: 'Greenbelt' })
+const meet = buyer.locator(tid('deal-meet'), { hasText: storeName })
 await meet.waitFor()
 await meet.locator(tid('meet-ok')).click()
 await buyer.waitForSelector(`${tid('deal-meet')}[data-state=ok]`)
@@ -261,8 +285,43 @@ expect((await buyer.locator(tid('ldeal-pin')).innerText()).includes('卖给了�
 await shot(buyer, 'xz-14-sold-you')
 step('the buyer\'s conversation says it was sold to them')
 
-// put the country back as it was
+// ---- the reviews (§6.7) ----
+await buyer.waitForSelector(tid('ldeal-review'))
+await buyer.click(tid('rv-good'))
+await buyer.fill(tid('rv-body'), '东西和描述一样，人很好')
+await buyer.click(tid('rv-send'))
+await buyer.waitForSelector(tid('rv-mine'))
+await shot(buyer, 'xz-b3-03-review')
+await seller.goto(BASE + `/me/deals/${dealId}`)
+await seller.waitForSelector(tid('rv-theirs'))
+expect((await seller.locator(tid('rv-theirs')).innerText()).includes('描述一样'), 'the seller reads the buyer\'s review')
+await seller.click(tid('rv-good'))
+await seller.click(tid('rv-send'))
+await seller.waitForSelector(tid('rv-mine'))
+expect(await seller.locator(tid('ldeal-buyer-record')).isVisible(), 'the seller sees what other sellers said of the buyer')
+step('after the sale the buyer and the seller review each other, once')
+
+await buyer.goto(BASE + `/market/${listingId}`)
+await buyer.waitForSelector(tid('seller-good'))
+expect((await buyer.locator(tid('seller-reviews')).innerText()).includes('描述一样'), 'the review under the seller')
+await shot(buyer, 'xz-b3-04-seller')
+// "复制卡片" (§13): to paste to a store or the platform's support
+await buyer.click(tid('listing-menu'))
+await buyer.click(tid('listing-copy-card'))
+await buyer.waitForSelector(tid('clip-toast'))
+step('the seller\'s good reviews show on the listing; the buyer copies it as a card')
+
+await admin.goto(BASE + '/admin/community/overview')
+await admin.waitForSelector(tid('cyo-market'))
+expect(Number(await admin.locator(tid('cyo-mk-listings')).innerText()) >= 1, 'the month\'s listings')
+expect(Number(await admin.locator(tid('cyo-mk-sold')).innerText()) >= 1, 'the month\'s sales')
+await admin.locator(tid('cyo-market')).screenshot({ path: `${SHOTS}/xz-b3-05-overview.png` })
+step('the community overview counts the second-hand market and the jobs')
+
+// put the country, the writing help and the place to meet back as they were
 if (phBefore) await api(admin, 'PUT', '/admin/channels/countries/PH', phBefore)
+await api(admin, 'PUT', '/admin/community/settings', community)
+await api(owner, 'PUT', `/merchant/branches/${bid}/meet-spot`, { on: false })
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

@@ -148,7 +148,7 @@ func (a *App) platformCouponWhere(ctx context.Context, country, province, scope 
 func (a *App) AdminCardPicks(ctx context.Context, tab string, brandID int64, q, lang string) ([]CardPick, error) {
 	out := []CardPick{}
 	switch tab {
-	case "item", "offer":
+	case "item", "offer", "job":
 		if brandID == 0 {
 			return out, nil
 		}

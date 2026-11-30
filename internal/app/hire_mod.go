@@ -220,6 +220,10 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if !slices.Contains(listingReasons, in.Reason) || who.CustomerID == 0 {
 			return ErrValidation("pick a reason")
 		}
+	case "review":
+		if !slices.Contains(reviewReasons, in.Reason) || who.CustomerID == 0 {
+			return ErrValidation("pick a reason")
+		}
 	default:
 		return ErrValidation("unknown kind")
 	}
@@ -258,6 +262,15 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			if !hasOrder && !applied {
 				weight = 0.5
 			}
+		} else if in.Kind == "review" {
+			// only the one it is about reports a review (§6.7)
+			var to int64
+			if err := tx.QueryRow(ctx, `SELECT to_id FROM market_reviews WHERE id=$1`, in.ID).Scan(&to); err != nil {
+				return err
+			}
+			if to != who.CustomerID || t.Status != "published" {
+				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+			}
 		} else {
 			// a message of the other side of one of the reporter's conversations
 			var thread, customerID, branchID, sellerID int64
@@ -295,7 +308,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
 			return err
 		}
-		if in.Kind == "deal" {
+		if in.Kind == "deal" || in.Kind == "review" {
 			return nil
 		}
 		var score float64
