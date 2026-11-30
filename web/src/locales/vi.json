@@ -7515,5 +7515,7 @@
  "grpd.ps.receipt": "In mã nhóm cuối hóa đơn",
  "grpd.ps.receipt_h": "Hóa đơn in mã thương hiệu và quà vào nhóm ở cuối",
  "og.s.group": "Lập nhóm khách",
- "og.w.group": "Khách vào nhóm từ trang cửa hàng hoặc quét QR và nhận quà; đăng món mới, phiếu riêng nhóm và danh sách đặt trước trong nhóm."
+ "og.w.group": "Khách vào nhóm từ trang cửa hàng hoặc quét QR và nhận quà; đăng món mới, phiếu riêng nhóm và danh sách đặt trước trong nhóm.",
+ "pz.search_ok": "Cho phép công cụ tìm kiếm (như Google) hiển thị nội dung tôi đăng",
+ "pz.search_ok_sub": "Gồm bài trên quảng trường, đồ cũ và trang cá nhân. Khi tắt sẽ không đưa cho công cụ tìm kiếm nữa; nội dung đã được thu thập sẽ biến mất khi họ quét lại, thường vài ngày đến vài tuần"
 }

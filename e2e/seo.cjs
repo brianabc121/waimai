@@ -10,7 +10,11 @@
 // kinds, /jobs/ph/makati) in plain HTML with their structured data, listed
 // from three stores, 404 for a city that is not; the app takes them over and
 // goes from kind to kind; "按城市看" on the mall; the platform's page of the
-// search engines shows what the server gives an address.
+// search engines shows what the server gives an address. Fourth batch:
+// second-hand and the plaza by city (/market/ph/makati, /plaza/ph/makati), a
+// listing, a person, 404 for what is not there, the sitemaps; the app opens a
+// city's plaza and second-hand from their addresses; a customer turns
+// "让搜索引擎显示我发的内容" off and on in the privacy settings.
 // Usage: BASE_URL=http://localhost:8080 node e2e/seo.cjs   (seed data, SEO_NOINDEX=false)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -172,6 +176,56 @@ await cp.goto(BASE + '/zh/')
 await cp.waitForSelector('[data-testid=city-links] a[href="/zh/mall/ph/makati"]', { state: 'attached' })
 step('the app takes the city page over, goes from kind to kind with the address and canonical; the mall links its cities')
 
+// ---- second-hand and the plaza (fourth batch) ----
+for (const [u, want] of [['/market', 200], ['/zh/market/ph/makati', 200], ['/market/ph/no-such-city', 404], ['/market/ph/makati/no-such-kind', 404],
+  ['/market/999999999', 404], ['/plaza', 200], ['/zh/plaza/ph/makati', 200], ['/plaza/ph/no-such-city', 404], ['/u/zzzzzzzzzz', 404]]) {
+  r = await fetch(BASE + u, { headers: { 'User-Agent': agents.googlebot } })
+  if (r.status !== want) fail(`${u}: ${r.status}, not ${want}`)
+  if (want === 200) {
+    const html = await r.text()
+    if (!html.includes(`<link rel="canonical" href="${BASE}${u}" data-p />`)) fail(`${u}: canonical ` + html.slice(0, 900))
+  }
+}
+const plazaHTML = await (await fetch(BASE + '/zh/plaza/ph/makati')).text()
+if (/name="robots"/.test(plazaHTML) || !/<h1>[^<]*附近广场<\/h1>/.test(plazaHTML)) fail('plaza city: ' + plazaHTML.slice(0, 1200))
+const smIndex = await (await fetch(BASE + '/sitemap.xml')).text()
+if (!smIndex.includes('/sitemap-market.xml') || !smIndex.includes('/sitemap-plaza.xml')) fail('sitemap index: ' + smIndex)
+const plazaMap = await (await fetch(BASE + '/sitemap-plaza.xml')).text()
+if (!plazaMap.includes('/plaza/ph/makati</loc>')) fail('sitemap-plaza: ' + plazaMap.slice(0, 900))
+step('second-hand and the plaza by city, listings and people: their pages, 404 for what is not there, the sitemaps')
+
+const makatiPlaza = (await (await fetch(BASE + '/api/v1/plaza/cities?lang=zh')).json()).countries.flatMap(c => c.cities).find(c => c.slug === 'makati')
+if (!makatiPlaza) fail('the plaza cities have no makati')
+const pz = await ctx.newPage()
+pz.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+await pz.goto(BASE + '/zh/plaza/ph/makati')
+await pz.waitForSelector(`[data-testid=plaza][data-city="${makatiPlaza.id}"]`)
+if (await pz.locator('main.fs').count()) fail('the first screen stayed on the plaza')
+await pz.goto(BASE + '/zh/market/ph/makati')
+await pz.waitForSelector('[data-testid=market-city-page]')
+cl = await pz.$$eval('link[rel=canonical]', ls => ls.map(l => l.href))
+if (cl.length !== 1 || cl[0] !== BASE + '/zh/market/ph/makati') fail('canonical of second-hand in Makati: ' + cl)
+await pz.screenshot({ path: `${SHOTS}/seo-05-market-city.png` })
+step('the app opens the plaza and second-hand of a city from their addresses')
+
+// a customer's switch
+await pz.goto(BASE + `/account/login?next=${encodeURIComponent('/me/privacy')}`)
+await pz.fill('[data-testid=login-phone]', '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+await pz.check('[data-testid=login-agree]')
+await pz.click('[data-testid=login-send]')
+await pz.waitForURL(u => u.pathname === '/me/privacy')
+await pz.waitForSelector('[data-testid=privacy-search]')
+if (!(await pz.isChecked('[data-testid=privacy-search]'))) fail('the switch starts off')
+await pz.click('[data-testid=privacy-search]')
+await pz.waitForSelector('[data-testid=privacy-saved]')
+await pz.screenshot({ path: `${SHOTS}/seo-06-privacy.png` })
+await pz.reload()
+await pz.waitForSelector('[data-testid=privacy-search]')
+if (await pz.isChecked('[data-testid=privacy-search]')) fail('the switch did not stay off')
+await pz.click('[data-testid=privacy-search]')
+await pz.waitForSelector('[data-testid=privacy-saved]')
+step('a customer turns “让搜索引擎显示我发的内容” off, it stays off, and back on')
+
 // the platform's page of the search engines
 const ap = await ctx.newPage()
 ap.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
@@ -182,6 +236,7 @@ await ap.click('button.primary')
 await ap.waitForURL(u => !/\/login$/.test(u.pathname))
 await ap.goto(BASE + '/admin/seo')
 await ap.waitForSelector('[data-testid=seo-cities] tbody tr')
+if (!(await ap.locator('[data-sitemap=market]').count()) || !(await ap.locator('[data-testid=seo-index-plaza]').isChecked())) fail('the platform page lacks second-hand and the plaza')
 await ap.fill('[data-testid=seo-inspect-url]', cityURL)
 await ap.click('[data-testid=seo-inspect]')
 await ap.waitForSelector('[data-testid=seo-seen-status]')

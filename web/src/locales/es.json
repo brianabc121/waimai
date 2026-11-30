@@ -7515,5 +7515,7 @@
  "grpd.ps.receipt": "Imprimir el código del grupo al pie del recibo",
  "grpd.ps.receipt_h": "Los recibos imprimen el código de la marca y el regalo de bienvenida al final",
  "og.s.group": "Crea un grupo de clientes",
- "og.w.group": "Los clientes se unen desde tu página o un código QR y reciben un regalo; publica allí novedades, cupones del grupo y pedidos en grupo."
+ "og.w.group": "Los clientes se unen desde tu página o un código QR y reciben un regalo; publica allí novedades, cupones del grupo y pedidos en grupo.",
+ "pz.search_ok": "Permitir que los buscadores (como Google) muestren lo que publico",
+ "pz.search_ok_sub": "Incluye tus publicaciones en la plaza, tus artículos de segunda mano y tu página. Al desactivarlo ya no se entregan a los buscadores; lo que ya tienen desaparece cuando vuelven a revisar, normalmente en días o semanas"
 }

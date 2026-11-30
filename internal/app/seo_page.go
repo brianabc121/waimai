@@ -66,7 +66,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40})?/?)?$`)
 )
 
 // IsPublicPage says whether the server answers the page at path with its
@@ -105,7 +105,13 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	jobs := strings.TrimSuffix(rest, "/") == "/jobs"
 	mp := mallPlacePath.FindStringSubmatch(rest)
 	jp := jobsPlacePath.FindStringSubmatch(rest)
-	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil {
+	// what customers write (fourth batch)
+	market := strings.TrimSuffix(rest, "/") == "/market"
+	kp := marketPlacePath.FindStringSubmatch(rest)
+	lm := listingPath.FindStringSubmatch(rest)
+	zp := plazaPath.FindStringSubmatch(rest)
+	up := personPath.FindStringSubmatch(rest)
+	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -133,6 +139,17 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 		h, err = p.placePage("mall", mp)
 	case jp != nil:
 		h, err = p.placePage("jobs", jp)
+	case market:
+		h, err = p.marketHome()
+	case kp != nil:
+		h, err = p.placePage("market", kp)
+	case lm != nil:
+		id, _ := strconv.ParseInt(lm[1], 10, 64)
+		h, err = p.listing(id)
+	case zp != nil:
+		h, err = p.plaza(zp[1], zp[2])
+	case up != nil:
+		h, err = p.person(up[1])
 	default:
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
@@ -857,26 +874,36 @@ func (p *page) job(id int64) (*PageHead, error) {
 
 // ---- a post ----
 
-// post is a store's post (§8.7). A customer's post waits for the privacy
-// switch (fourth batch): the plain page.
+// post is a store's post or a customer's (§8.5, §8.7). A customer's is
+// listed when it passed the checks, says something and its writer lets
+// search engines show it; one taken down is gone (410).
 func (p *page) post(id int64) (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	var author, status string
-	err := a.DB.QueryRow(ctx, `SELECT author, status FROM posts WHERE id=$1`, id).Scan(&author, &status)
+	var held, closed bool
+	var customerID int64
+	err := a.DB.QueryRow(ctx, `SELECT p.author, p.status, p.held, coalesce(p.customer_id, 0),
+			coalesce((SELECT c.closed_at IS NOT NULL FROM customers c WHERE c.id = p.customer_id), false)
+		FROM posts p WHERE p.id=$1`, id).Scan(&author, &status, &held, &customerID, &closed)
 	switch {
 	case isNoRows(err):
 		return gonePage(http.StatusNotFound), nil
 	case err != nil:
 		return nil, err
-	case author != "brand":
-		return nil, nil
-	case status == "deleted" || status == "removed":
+	case status == "deleted" || status == "removed" || closed:
 		return gonePage(http.StatusGone), nil
+	case author == "customer" && (status != "published" || held):
+		// being checked, hidden after reports (§5.4): shown to its writer, not listed
+		return gonePage(http.StatusOK), nil
 	}
 	fp, err := a.PostDetail(ctx, PostViewer{Lang: p.lang}, id)
 	if err == errPostNotFound {
 		return gonePage(http.StatusNotFound), nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -887,19 +914,55 @@ func (p *page) post(id int64) (*PageHead, error) {
 	}
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+fmt.Sprintf("/p/%d", id), pl), Lang: p.lang}
 	name := fp.Author.Name
-	if p.lang != "zh" && p.lang != "zh-Hant" && fp.Author.NameEn != "" {
+	if fp.Author.Kind == "brand" && p.lang != "zh" && p.lang != "zh-Hant" && fp.Author.NameEn != "" {
 		name = fp.Author.NameEn
 	}
 	text := oneLine(fp.Body)
-	h.Title = ellipsis(text, 30) + " - " + name
-	h.Description = seoClip(text, p.lang)
+	h.Title = firstOf(ellipsis(text, 30), name) + " - " + name
+	h.Description = seoClip(firstOf(text, name), p.lang)
 	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = p.t("sys.seo.brand"), h.Title, h.Description, h.Canonical
 	v := fsPost{Author: fsLink{Text: name}, At: fp.At.Format("2006-01-02"), Body: fp.Body,
 		Likes: p.t("sys.seo.fd.like") + " " + strconv.Itoa(fp.Likes), Comments: p.t("sys.seo.ps.comments", "n", strconv.Itoa(fp.Comments))}
-	if fp.Author.Slug != "" {
-		if pb, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.slug=$1`, fp.Author.Slug)); err == nil {
-			v.Author.Href = langURL(a.home(pb, p.reqOrigin), p.urlLang)
-		} else if err != ErrNotFound {
+	ldAuthor := map[string]any{"@type": "Person", "name": name}
+	if fp.Author.Kind == "brand" {
+		ldAuthor["@type"] = "Organization"
+		if fp.Author.Slug != "" {
+			if pb, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.slug=$1`, fp.Author.Slug)); err == nil {
+				home := a.home(pb, p.reqOrigin)
+				v.Author.Href = langURL(home, p.urlLang)
+				ldAuthor["url"] = home
+			} else if err != ErrNotFound {
+				return nil, err
+			}
+		}
+	} else {
+		// a customer's (§8.7): listed when they allow it and it says something
+		ok, err := a.writerOK(ctx, customerID)
+		if err != nil {
+			return nil, err
+		}
+		if !rules.IndexPlaza || !ok || postTooThin(fp) {
+			h.Robots = robotsNoIndex
+		}
+		if fp.Author.Handle != "" {
+			v.Author.Href = p.local("/u/" + fp.Author.Handle)
+			listed, err := a.personListed(ctx, fp.Author.Handle)
+			if err != nil {
+				return nil, err
+			}
+			if listed {
+				ldAuthor["url"] = mall + "/u/" + fp.Author.Handle
+			}
+		}
+	}
+	// the store a customer's post is about (晒单): a link to its page
+	var about map[string]any
+	if fp.Tag != nil && fp.Tag.Store.ID != 0 {
+		if pb, err := scanPageBrand(a.DB.QueryRow(ctx, `SELECT `+pageBrandCols+` WHERE br.id=$1`, fp.Tag.Store.ID)); err == nil && pb.indexable() {
+			home := a.home(pb, p.reqOrigin)
+			v.About = &fsLink{Text: fp.Tag.Store.Name, Href: langURL(home, p.urlLang)}
+			about = map[string]any{"@type": "Restaurant", "name": fp.Tag.Store.Name, "url": home}
+		} else if err != nil && err != ErrNotFound {
 			return nil, err
 		}
 	}
@@ -915,10 +978,13 @@ func (p *page) post(id int64) (*PageHead, error) {
 	}
 	if len(v.Pics) > 0 {
 		h.OGImage = v.Pics[0]
-	} else {
+	} else if fp.Author.Kind == "brand" {
 		h.OGImage = p.abs(fp.Author.Logo)
 	}
 	h.Body = render(fsPostTpl, v)
+	if h.Robots == "" {
+		h.JSONLD = p.postLD(h, fp, ldAuthor, about, v.Pics)
+	}
 	return h, nil
 }
 

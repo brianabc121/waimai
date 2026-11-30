@@ -33,7 +33,7 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both := func(path string, h gin.HandlerFunc) { r.GET(path, h); r.HEAD(path, h) }
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
-	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml"} {
+	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"} {
 		both(p, s.sitemap)
 	}
 }
@@ -42,6 +42,7 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 func (s *Server) cityRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("mall"))
 	api.GET("/jobs/city", s.limit(s.mallLimit), s.cityPage("jobs"))
+	api.GET("/market/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("market"))
 	api.GET("/mall/cities", func(c *gin.Context) {
 		l, err := s.App.CitiesList(c, c.Query("kind"), reqLang(c))
 		reply(c, l, err)
@@ -56,7 +57,7 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 }
 
 // cityPage answers a city page for the app: a country's cities, a city's
-// stores or jobs, of one kind.
+// stores, jobs or second-hand listings, of one kind.
 func (s *Server) cityPage(kind string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		page := 1
@@ -71,9 +72,12 @@ func (s *Server) cityPage(kind string) gin.HandlerFunc {
 		cc, city, cat := strings.ToLower(c.Query("country")), strings.ToLower(c.Query("city")), strings.ToLower(c.Query("cat"))
 		var p *app.CityPage
 		var err error
-		if kind == "mall" {
+		switch kind {
+		case "mall":
 			p, err = s.App.MallCityPage(c, cc, city, cat, page, reqLang(c))
-		} else {
+		case "market":
+			p, err = s.App.MarketCityPage(c, cc, city, cat, page, reqLang(c))
+		default:
 			p, err = s.App.JobsCityPage(c, cc, city, cat, page, reqLang(c))
 		}
 		reply(c, p, err)

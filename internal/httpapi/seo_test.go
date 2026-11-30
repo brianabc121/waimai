@@ -245,10 +245,14 @@ func TestSEOPages(t *testing.T) {
 			t.Fatalf("%s: %d %v", u, p.status, p.h)
 		}
 	}
-	for _, u := range []string{"/plaza", "/market/12", "/menu-x", "/media", "/th/plaza"} {
+	for _, u := range []string{"/plaza", "/menu-x", "/media", "/th/plaza"} {
 		if p := get(mall, u); p.h.Get("X-Robots-Tag") != "" {
 			t.Fatalf("%s is public: %v", u, p.h)
 		}
+	}
+	// a listing that never was (docs/SEO_DESIGN.md §8.6)
+	if p := get(mall, "/market/999999999"); p.status != 404 {
+		t.Fatalf("no such listing: %d", p.status)
 	}
 
 	// in a language: the page in it, its address in it, the others listed;

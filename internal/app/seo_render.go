@@ -101,6 +101,21 @@ type fsPost struct {
 	At, Body        string
 	Pics            []string
 	Likes, Comments string
+	// About is the store a customer's post is about (晒单)
+	About *fsLink
+}
+
+// fsListing is a second-hand listing's first screen (docs/SEO_DESIGN.md §8.6).
+type fsListing struct {
+	Crumbs       []fsLink
+	H1, Price    string
+	Notice       string
+	Facts        []fsFact
+	Body         string
+	Pics         []string
+	Seller       fsLink
+	SimilarLabel string
+	Similar      []fsPlaceItem
 }
 
 // telHref is a tel: link to a phone number: its digits and a leading +.
@@ -206,7 +221,22 @@ var fsPostTpl = fsTemplate("post", `
 <p class="fs-sub">{{if .Author.Href}}<a href="{{.Author.Href}}">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}} · <time>{{.At}}</time></p>
 <p class="fs-text fs-pre">{{.Body}}</p>
 {{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+{{with .About}}<p class="fs-sub">@ <a href="{{.Href}}">{{.Text}}</a></p>{{end}}
 <p class="fs-sub">{{.Likes}} · {{.Comments}}</p>
+</main>`)
+
+var fsListingTpl = fsTemplate("listing", fsCrumbs+fsFacts+`
+<main class="fs">
+{{template "crumbs" .Crumbs}}
+<h1>{{.H1}}</h1>
+<p class="fs-price">{{.Price}}</p>
+{{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
+{{template "facts" .Facts}}
+{{if .Body}}<p class="fs-text fs-pre">{{.Body}}</p>{{end}}
+{{range .Pics}}<img class="fs-pic" src="{{.}}" alt="" loading="lazy">{{end}}
+<p class="fs-sub">{{if .Seller.Href}}<a href="{{.Seller.Href}}">{{.Seller.Text}}</a>{{else}}{{.Seller.Text}}{{end}}</p>
+{{if .Similar}}<section><h2>{{.SimilarLabel}}</h2><ul class="fs-cards">{{range .Similar}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
+<a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul></section>{{end}}
 </main>`)
 
 // fsStyle is the first screen's look: the customer pages' deep red, beige

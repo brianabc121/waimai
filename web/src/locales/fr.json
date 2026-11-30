@@ -7515,5 +7515,7 @@
  "grpd.ps.receipt": "Imprimer le code du groupe sous les tickets",
  "grpd.ps.receipt_h": "Les tickets impriment le code de la marque et le cadeau de bienvenue en bas",
  "og.s.group": "Créer un groupe de clients",
- "og.w.group": "Les clients rejoignent depuis votre page ou un QR code et reçoivent un cadeau ; publiez-y nouveautés, coupons de groupe et précommandes groupées."
+ "og.w.group": "Les clients rejoignent depuis votre page ou un QR code et reçoivent un cadeau ; publiez-y nouveautés, coupons de groupe et précommandes groupées.",
+ "pz.search_ok": "Laisser les moteurs de recherche (comme Google) afficher mes publications",
+ "pz.search_ok_sub": "Vos publications sur la place, vos annonces d'occasion et votre page. Une fois désactivé, rien n'est plus transmis aux moteurs ; ce qu'ils ont déjà disparaît à leur prochain passage, en général sous quelques jours à quelques semaines"
 }

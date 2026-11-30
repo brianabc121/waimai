@@ -26,6 +26,14 @@ type SEORules struct {
 	// JobsCity: a city's jobs page (and a city × kind of job) is listed once
 	// it has this many open jobs (§8.9).
 	JobsCity int `json:"jobs_city"`
+	// MarketCity: a city's second-hand page (and a city × kind) is listed
+	// once this many things are for sale there (§8.6).
+	MarketCity int `json:"market_city"`
+	// What customers write (§8.5): listings, the plaza and its posts, and
+	// people's pages, each kept out at once when off.
+	IndexMarket bool `json:"index_market"`
+	IndexPlaza  bool `json:"index_plaza"`
+	IndexPeople bool `json:"index_people"`
 	// AI crawlers (§9.5): those that read a page to answer someone now, and
 	// those that read for training. Both allowed by default.
 	AISearch   bool `json:"ai_search"`
@@ -44,7 +52,8 @@ type SEORules struct {
 }
 
 func defaultSEORules() SEORules {
-	return SEORules{CityStores: 3, JobsCity: 3, AISearch: true, AITraining: true, IndexNowOn: true, GoogleJobsOn: true}
+	return SEORules{CityStores: 3, JobsCity: 3, MarketCity: 5, IndexMarket: true, IndexPlaza: true, IndexPeople: true,
+		AISearch: true, AITraining: true, IndexNowOn: true, GoogleJobsOn: true}
 }
 
 const seoCacheFor = 30 * time.Second
@@ -120,6 +129,8 @@ func (a *App) SaveSEORules(ctx context.Context, actor AdminActor, in SEORules) (
 		return in, ErrValidation("a city needs 1 to 100 stores")
 	case in.JobsCity < 1 || in.JobsCity > 100:
 		return in, ErrValidation("a city needs 1 to 100 jobs")
+	case in.MarketCity < 1 || in.MarketCity > 100:
+		return in, ErrValidation("a city needs 1 to 100 things for sale")
 	case !verifyCode.MatchString(in.GoogleVerify) || !verifyCode.MatchString(in.BingVerify):
 		return in, ErrValidation("a verification code is letters, digits, - and _")
 	}

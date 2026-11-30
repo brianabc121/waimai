@@ -95,7 +95,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 				AND x.plaza = 'in' AND x.created_at > now() - interval '1 day'),
 			(SELECT count(*) FROM moderation_cases m JOIN posts x ON m.target_kind = 'post' AND x.id = m.target_id
 				WHERE m.status = 'open' AND x.plaza_id = p.id),
-			extract(day FROM now() - p.created_at)::int, p.slug`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
+			extract(day FROM now() - p.created_at)::int`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +106,8 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		p := &plazaInfo{}
 		var names []byte
 		var x AdminPlaza
-		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores,
-			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.Slug); err != nil {
+		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
+			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -115,8 +115,8 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		if p.Names == nil {
 			p.Names = map[string]string{}
 		}
-		x.ID, x.Country, x.Name, x.Names, x.Open, x.Shown, x.State, x.StateUntil, x.Stores, x.Places =
-			p.ID, p.Country, p.Name, p.Names, p.Open, p.shown(rules), p.State(), p.StateUntil, p.Stores, []AdminPlazaPlace{}
+		x.ID, x.Country, x.Name, x.Names, x.Open, x.Shown, x.State, x.StateUntil, x.Stores, x.Places, x.Slug =
+			p.ID, p.Country, p.Name, p.Names, p.Open, p.shown(rules), p.State(), p.StateUntil, p.Stores, []AdminPlazaPlace{}, p.Slug
 		if x.State == "normal" {
 			x.StateUntil = nil
 		}

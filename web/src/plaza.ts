@@ -9,7 +9,7 @@ import { mall } from './mall'
 import type { CardView } from './cards'
 import { communityError, type FeedPost, type PostFace } from './posts'
 
-export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string }
+export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
@@ -27,7 +27,8 @@ export interface PersonPage {
   // what they have up in the second-hand channel
   selling?: number
 }
-export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean }
+// search: search engines may show what they write (docs/SEO_DESIGN.md §8.5)
+export interface Privacy { visibility: 'all' | 'month' | 'self'; show_city: boolean; show_stores: boolean; search: boolean }
 export interface BlockList { people: { handle: string; name: string; avatar: boolean; at: string }[]; brands: { id: number; store: PostFace; at: string }[] }
 
 // the topics of the plaza (§7.2): "" is all of them, "store" the stores' posts
@@ -53,6 +54,9 @@ export function chooseCity(id: number) {
   plaza.city = id
   try { localStorage.setItem(KEY, String(id)) } catch { /* a private window */ }
 }
+
+// a city's own address (docs/SEO_DESIGN.md §8.7)
+export const plazaPath = (c: PlazaCity) => c.slug ? `/plaza/${c.country.toLowerCase()}/${c.slug}` : '/plaza'
 
 export const plazaCities = () => get<PlazaCityList>(`/plaza/cities?${at()}&${lang()}`)
 export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number }) {
@@ -241,6 +245,9 @@ extend({
   'pz.show_city': ['主页显示城市', 'Show my city'],
   'pz.show_stores': ['主页显示“吃过的店”', 'Show the stores I ordered from'],
   'pz.show_stores_sub': ['只显示店名，不显示订单', 'Their names only, never the orders'],
+  // docs/SEO_DESIGN.md §8.5 point 3 (Q11)
+  'pz.search_ok': ['让搜索引擎（如 Google）显示我发的内容', 'Let search engines (such as Google) show what I post'],
+  'pz.search_ok_sub': ['包括广场动态、二手闲置和个人主页。关掉后不再给搜索引擎，已被收录的要等它们重新抓取才消失，通常几天到几周', 'Your plaza posts, second-hand listings and page. Once off, they are no longer given to search engines; what they already have goes when they look again, usually in days to weeks'],
   'pz.blocklist': ['黑名单', 'Blocked'], 'pz.people_n': ['{n} 人', '{n}'],
   'pz.my_record': ['社区记录', 'Community record'],
   'pz.rules': ['社区规范', 'Community rules'],

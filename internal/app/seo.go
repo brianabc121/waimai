@@ -234,7 +234,7 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 	}
 	switch path {
 	case "/sitemap.xml":
-		return sitemapIndex(origin, "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml"), true, nil
+		return sitemapIndex(origin, "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"), true, nil
 	case "/sitemap-mall.xml":
 		urls, err := a.mallURLs(ctx, origin)
 		if err != nil {
@@ -255,6 +255,18 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 		return urlset(urls), true, nil
 	case "/sitemap-jobs.xml":
 		urls, err := a.jobURLs(ctx, origin)
+		if err != nil {
+			return "", false, err
+		}
+		return urlset(urls), true, nil
+	case "/sitemap-market.xml":
+		urls, err := a.marketURLs(ctx, origin)
+		if err != nil {
+			return "", false, err
+		}
+		return urlset(urls), true, nil
+	case "/sitemap-plaza.xml":
+		urls, err := a.plazaURLs(ctx, origin)
 		if err != nil {
 			return "", false, err
 		}

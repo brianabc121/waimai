@@ -2,11 +2,13 @@
 // The plaza (docs/FEED_PLAZA_DESIGN.md §7): a city's posts of stores and
 // customers in two columns (three on an iPad, four on a computer). The top
 // says the city (tap to change it), the three tabs 推荐 · 最新 · 关注 and a
-// search; under it the topics. "发言" writes in this city.
+// search; under it the topics. "发言" writes in this city. A city has its
+// own address too, /plaza/<country>/<city> (docs/SEO_DESIGN.md §8.7): it
+// opens that city, and changing the city there changes the address.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, PLAZA_TOPICS, topicName, type PlazaCity, type PlazaCityList } from '../../plaza'
+import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type PlazaCity, type PlazaCityList } from '../../plaza'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, note, signedIn } from '../feed/feed'
@@ -16,6 +18,7 @@ import { loadProfile } from '../me/me'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
 
+const props = defineProps<{ cc?: string; city?: string }>()
 const router = useRouter(), route = useRoute()
 const cities = ref<PlazaCityList | null>(null)
 const city = ref<PlazaCity | null>(null)
@@ -56,8 +59,19 @@ function pickCity(c: PlazaCity) {
   choosing.value = false
   chooseCity(c.id)
   city.value = c
+  if (props.cc && c.slug) void router.replace({ path: plazaPath(c), query: route.query })
   void load(true)
 }
+
+// the city the address names, if customers see it
+function named(l: PlazaCityList) {
+  if (!props.cc || !props.city) return null
+  return l.countries.flatMap(c => c.cities).find(x => x.open && x.country.toLowerCase() === props.cc && x.slug === props.city) ?? null
+}
+watch(() => [props.cc, props.city].join('/'), () => {
+  const c = cities.value && named(cities.value)
+  if (c && c.id !== city.value?.id) { chooseCity(c.id); city.value = c; void load(true) }
+})
 
 onMounted(async () => {
   document.title = t('pz.title')
@@ -66,8 +80,11 @@ onMounted(async () => {
     const l = await plazaCities()
     cities.value = l
     const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
-    // the city chosen here before, else where the customer is (§10.3)
-    const c = all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+    // the city in the address, else the one chosen here before, else
+    // where the customer is (§10.3)
+    const at = named(l)
+    if (at) chooseCity(at.id)
+    const c = at ?? all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
     if (c) { city.value = c; await load(true) } else choosing.value = true
   } catch (e) { state.error = plazaError(e) }
 })
