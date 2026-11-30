@@ -161,7 +161,8 @@ var errAnswered = errors.New("answered")
 
 func (s *Server) imMessages(c *gin.Context, self, peer string) {
 	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: c.Query("before"), After: after, ID: c.Query("id")})
+	// tl: the language the page wants the other side's words in (§6.13); none, none
+	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: c.Query("before"), After: after, ID: c.Query("id"), Lang: c.Query("tl")})
 	reply(c, gin.H{"list": list, "end": end}, err)
 }
 
@@ -170,6 +171,7 @@ func (s *Server) imSend(c *gin.Context, self, peer string, staff *app.ChatStaff)
 	if !bind(c, &in) {
 		return
 	}
+	in.Lang = reqLang(c) // what the writer's page is in: the other side's translations start from it
 	m, err := s.App.ChatSend(c, self, peer, staff, in)
 	reply(c, m, err)
 }

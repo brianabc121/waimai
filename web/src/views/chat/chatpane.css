@@ -82,3 +82,6 @@
 .cp-quick::-webkit-scrollbar { display: none; }
 .cp-quick button { flex: none; border: 1px solid #e8d9c4; background: #fffaf2; color: var(--ink); border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .cp-quick button.x { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 2px 6px; line-height: 1; }
+/* the other side's words in the reader's language (§6.13) */
+.cp-tr { display: block; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(0,0,0,.08); font-size: 14px; color: var(--muted); white-space: pre-wrap; }
+.cp-tr i { font-style: normal; font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; margin-inline-end: 5px; opacity: .8; }

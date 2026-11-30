@@ -9,14 +9,14 @@ import { toUnicode } from './zawgyi'
 import { ApiError, del, get, post, put, upload } from './api'
 import { sendFile } from './directUpload'
 import { shrink } from './photo'
-import { extend, t } from './i18n'
+import { extend, locale, t } from './i18n'
 import type { BrandRef } from './types'
 import type { AssistCase } from './assist'
 import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
 
-export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own'; voice?: boolean; video?: boolean }
+export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own'; voice?: boolean; video?: boolean; translate?: boolean }
 export interface OrderTag { id: number; public_no: string; status: string }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
@@ -70,6 +70,7 @@ export interface ChatMsg {
   stickerId?: number // a sticker or a GIF (docs/STICKER_DESIGN.md §13.1)
   // a voice message or a video (§6.11): where it plays from, its still, how long; gone when it expired
   media?: string; poster?: string; sec?: number; gone?: boolean
+  tr?: string // the other side's words in the reader's language (§6.13)
   auto?: boolean   // the answer a closed store gives by itself
   brand?: number   // the brand a customer wrote to (docs/MULTI_BRAND_DESIGN.md §9)
   // the message assistant wrote it: its name, the buttons under it, whether
@@ -138,7 +139,8 @@ export const chatEnabled = () => onPromise ??= get<{ chat?: boolean }>('/config'
 // ---- the connection ----
 // state is what the pages show about the line to the chat server.
 // voice, video: what the pages may record, with this system as the engine (§6.11)
-export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down' | 'kicked'; user: string; voice: boolean; video: boolean }>({ state: 'off', user: '', voice: false, video: false })
+// translate: the other side's words can be put into the reader's language (§6.13)
+export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down' | 'kicked'; user: string; voice: boolean; video: boolean; translate: boolean }>({ state: 'off', user: '', voice: false, video: false, translate: false })
 
 type Sdk = any
 let sdk: Sdk = null
@@ -210,6 +212,7 @@ function toMsg(m: any, self: string): ChatMsg {
   }
   // recalled: the server sends the words to the platform only, which still reads them (§6.9)
   if (m.recalled) out.recalled = true
+  if (typeof m.tr === 'string' && m.tr) out.tr = m.tr
   if (m.reply?.id) {
     const quick = m.reply.kind === 'quick' && chatQuick.includes(m.reply.text)
     out.reply = { id: String(m.reply.id), mine: m.reply.sendID === self, kind: quick ? 'text' : String(m.reply.kind ?? ''), text: quick ? t('ch.q.' + m.reply.text) : String(m.reply.text ?? ''), recalled: !!m.reply.recalled }
@@ -235,12 +238,12 @@ async function open(side: Side, loginPath: string): Promise<Sdk> {
   if (login.engine === 'own') {
     if (sdk && chat.user) await sdk.logout().catch(() => null) // the platform moved off the chat server
     own = { side }
-    chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video
+    chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
     ownHints()
     return { own: true }
   }
   own = null
-  chat.voice = chat.video = false
+  chat.voice = chat.video = chat.translate = false
   const mod = await import('@openim/client-sdk')
   const s: Sdk = mod.getSDK()
   if (sdk && chat.user && chat.user !== login.user_id) await s.logout().catch(() => null)
@@ -350,7 +353,7 @@ async function conversationId(s: Sdk, peer: string): Promise<string> {
 export async function history(branchId: Side, peer: string, before = ''): Promise<{ list: ChatMsg[]; end: boolean }> {
   const s = await connect(branchId)
   if (own) {
-    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + (before ? '?before=' + encodeURIComponent(before) : '')).catch(e => { throw ownError(e) })
+    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor(peer) })).catch(e => { throw ownError(e) })
     noteSeq(peer, r.list); watch(peer)
     return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
   }
@@ -487,7 +490,7 @@ function fetchNew(peer: string) {
   if (busy.has(peer)) { again.add(peer); return }
   busy.add(peer)
   const after = seqs.get(peer) ?? 0
-  get<{ list: Wire[] }>(msgsPath(at.side, peer) + (after ? '?after=' + after : '')).then(r => {
+  get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ after: after || '', tl: trFor(peer) })).then(r => {
     if (own !== at) return
     noteSeq(peer, r.list)
     for (const w of after ? r.list : r.list.slice(-1)) {
@@ -499,13 +502,35 @@ function fetchNew(peer: string) {
 }
 
 // fetchOne reads a message that changed and passes it on
-function fetchOne(peer: string, id: string) {
+function fetchOne(peer: string, id: string, tl = trFor(peer)) {
   const at = own
   if (!at) return
-  get<{ list: Wire[] }>(msgsPath(at.side, peer) + '?id=' + encodeURIComponent(id)).then(r => {
+  get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ id, tl })).then(r => {
     if (own !== at) return
     for (const w of r.list) { const msg = toMsg(w, chat.user); onUpdate.forEach(f => f(peer, msg)) }
   }).catch(() => null)
+}
+
+// ---- translation (§6.13): what the other side wrote, in the reader's language ----
+// Into the page's language, or the one picked in the message settings; on
+// for every conversation but those it was turned off for (kept on this device).
+const TR_LANG = 'ix-tr-lang', TR_OFF = 'ix-tr-off'
+function readOff(): string[] { try { return JSON.parse(localStorage.getItem(TR_OFF) || '[]') } catch { return [] } }
+const trOff = new Set<string>(readOff())
+export function trTarget(): string { try { return localStorage.getItem(TR_LANG) || locale.value } catch { return locale.value } }
+export function setTrTarget(lang: string) { try { lang ? localStorage.setItem(TR_LANG, lang) : localStorage.removeItem(TR_LANG) } catch { /* only a preference */ } }
+export const translates = (peer: string) => !trOff.has(peer)
+export function setTranslate(peer: string, on: boolean) {
+  if (on) trOff.delete(peer); else trOff.add(peer)
+  try { localStorage.setItem(TR_OFF, JSON.stringify([...trOff].slice(-200))) } catch { /* only a preference */ }
+}
+const trFor = (peer: string) => chat.translate && translates(peer) ? trTarget() : ''
+// translateOne asks for one message in the reader's language, even where it
+// is off: it arrives as a change of that message
+export function translateOne(peer: string, id: string) { fetchOne(peer, id, trTarget()) }
+function query(q: Record<string, string | number>): string {
+  const s = Object.entries(q).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
+  return s ? '?' + s : ''
 }
 
 let hooked = false
@@ -567,6 +592,9 @@ extend({
   'ch.you': ['你：', 'You: '], 'ch.kind_image': ['[图片]', '[Picture]'], 'ch.kind_order': ['[订单]', '[Order]'], 'ch.kind_voice': ['[语音]', '[Voice message]'], 'ch.kind_video': ['[视频]', '[Video]'],
   'ch.q.eta': ['还要多久？', 'How much longer?'], 'ch.q.door': ['能帮我放门口吗？', 'Can you leave it at the door?'], 'ch.q.thanks': ['谢谢！', 'Thank you!'],
   'ch.q_hide': ['收起常用句', 'Hide these'],
+  'ch.tr': ['翻译', 'Translate'], 'ch.tr_hide': ['隐藏译文', 'Hide translation'], 'ch.tr_wait': ['正在翻译…', 'Translating…'],
+  'ch.tr_auto': ['自动翻译', 'Translate automatically'],
+  'ch.tr_auto_hint': ['对方用别的语言写的消息，下面加一行译文', 'Messages in another language get a translation under them'],
   'ch.reply_minutes': ['通常几分钟内回复', 'Usually replies within minutes'], 'ch.reply_hour': ['通常 1 小时内回复', 'Usually replies within an hour'],
   'ch.reply_hours': ['通常几小时内回复', 'Usually replies within a few hours'],
   'ch.reply_time_on': ['告诉顾客本店通常多久回复', 'Tell customers how soon you usually reply'],

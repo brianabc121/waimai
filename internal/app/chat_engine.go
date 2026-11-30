@@ -162,6 +162,8 @@ type ChatWire struct {
 	Recalled bool       `json:"recalled,omitempty"`
 	Reply    *WireReply `json:"reply,omitempty"`
 	Reacts   []Reaction `json:"reacts,omitempty"`
+	// Tr is the text in the reader's language, when they asked for it (chat_translate.go)
+	Tr string `json:"tr,omitempty"`
 }
 
 // WireReply is the message a message quotes, as the quote shows it.
@@ -238,6 +240,8 @@ type ChatQuery struct {
 	Before string
 	After  int64
 	ID     string
+	// Lang: translate what the other side wrote into it ("": no translation, §6.13)
+	Lang string
 }
 
 // ChatMessages reads a page of the conversation between self and peer, oldest
@@ -263,7 +267,8 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		r.recalled_at IS NOT NULL,
 		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
 			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
-		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END`
+		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END,
+		COALESCE(m.ex->>'lang', ''), m.tr::text`
 	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
@@ -288,6 +293,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	defer rows.Close()
 	platform := self == platformIM
 	out := []ChatWire{}
+	var trs []trRow
 	for rows.Next() {
 		var (
 			w                              ChatWire
@@ -299,10 +305,16 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reGone                         bool
 			reacts                         []byte
 			sec                            int
+			lang, tr                       string
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &reacts, &sec); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &reacts, &sec, &lang, &tr); err != nil {
 			return nil, false, err
+		}
+		if q.Lang != "" {
+			r := trRow{at: len(out), id: w.Seq, lang: lang, body: body, other: c.account(sender) != c.self, text: kind == "text" && !recalled && !bot}
+			_ = json.Unmarshal([]byte(tr), &r.tr)
+			trs = append(trs, r)
 		}
 		w.SendID = c.account(sender)
 		w.RecvID = c.self
@@ -327,6 +339,9 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		out = append(out, w)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if err := a.chatTranslate(ctx, c, q.Lang, trs, out); err != nil {
 		return nil, false, err
 	}
 	more := len(out) > limit
@@ -421,6 +436,9 @@ type ChatSendIn struct {
 	ClientID string `json:"client_id"`
 	// Reply: the message this one quotes (§6.7)
 	Reply string `json:"reply"`
+	// Lang is the language the writer's page is in, as the server tells it:
+	// what the other side's translations start from (§6.13)
+	Lang string `json:"-"`
 }
 
 // ChatStaff is who writes for a store or for the platform.
@@ -458,6 +476,9 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 	}
 	if in.Act != "" {
 		ex["ast"] = in.Act
+	}
+	if in.Text != "" && IsLang(in.Lang) {
+		ex["lang"] = in.Lang
 	}
 	if in.Reply != "" {
 		if !msgIDOK.MatchString(in.Reply) {

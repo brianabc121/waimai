@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, translateOne, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -653,10 +653,23 @@ async function doCopy(m: ChatMsg) {
   }
   showToast(t('ix.a_copied'))
 }
-const menuItems = (m: ChatMsg): MenuItem[] => m.kind === 'image' && m.image ? [{ key: 'save', label: t('ix.a_save') }] : []
+// the other side's words: "translate" one, or put its translation away (§6.13)
+const trHidden = ref(new Set<string>())
+function menuItems(m: ChatMsg): MenuItem[] {
+  if (m.kind === 'image' && m.image) return [{ key: 'save', label: t('ix.a_save') }]
+  if (m.kind === 'text' && !m.mine && !m.bot && acts.value && chat.translate && realId(m) && !gone(m)) {
+    return [m.tr && !trHidden.value.has(m.id) ? { key: 'tr_hide', label: t('ch.tr_hide') } : { key: 'tr', label: t('ch.tr') }]
+  }
+  return []
+}
 function menuPick(key: string) {
   const m = menu.value?.m
   menu.value = null
+  if (m && key === 'tr_hide') { trHidden.value = new Set([...trHidden.value, m.id]); return }
+  if (m && key === 'tr') {
+    if (m.tr) { const s = new Set(trHidden.value); s.delete(m.id); trHidden.value = s; return }
+    translateOne(props.peer, m.id); showToast(t('ch.tr_wait')); return
+  }
   if (key === 'save' && m?.image) {
     const a = document.createElement('a')
     a.href = m.image; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
@@ -721,6 +734,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
           <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
             <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
             <LinkText v-if="m.kind === 'text'" :text="m.text" />
+            <small v-if="m.kind === 'text' && m.tr && !m.mine && !trHidden.has(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
             <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>
             <button v-else-if="m.kind === 'order'" type="button" class="cp-order" data-testid="chat-order-card" :disabled="!orderOf(m.orderId)" @click.stop="orderOf(m.orderId) && emit('order', orderOf(m.orderId)!)">
               <template v-if="orderOf(m.orderId)">
