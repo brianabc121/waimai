@@ -57,6 +57,9 @@ type QuoteInput struct {
 	// Try is the store's link to try ordering while it gets ready
 	// (docs/MERCHANT_SIGNUP_DESIGN.md §7.5); nothing else changes with it.
 	Try string `json:"try,omitempty"`
+	// RelayID: the order joins this relay of the brand's groups
+	// (docs/CUSTOMER_GROUP_DESIGN.md §10.5); nothing else changes with it.
+	RelayID int64 `json:"relay_id,omitempty"`
 	// feeOverride replaces the zone's delivery fee (an order placed by staff).
 	feeOverride *int64
 }
@@ -272,6 +275,12 @@ func computeQuote(ctx context.Context, q Querier, b *Branch, in QuoteInput, phon
 	}
 	if err := checkItemLimits(ctx, q, b, brand.ID, in.ServiceType, phone, 0, lines); err != nil {
 		return nil, err
+	}
+	// an order joining a relay of the brand's groups (docs/CUSTOMER_GROUP_DESIGN.md §10.5): it only says no
+	if in.RelayID != 0 {
+		if err := checkRelay(ctx, q, b, brand.ID, in.RelayID, in.ServiceType, in.ScheduledFor, phone, 0, lines); err != nil {
+			return nil, err
+		}
 	}
 	// what the lines come with for free: lines of their own at 0, after the
 	// minimum, the required categories and the limits were checked on what

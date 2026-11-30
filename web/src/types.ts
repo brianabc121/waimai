@@ -169,6 +169,8 @@ export interface Order {
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
+  // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
+  relay_id?: number; relay_title?: string
   session_id: number | null; table_name: string; amount_received: number | null; payment_note: string
   pay_method?: string; table_tags?: string[]
   // how it was paid and who gave the discount at checkout (staff only)

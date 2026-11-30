@@ -2,8 +2,8 @@
 // "客户群" under the community (docs/CUSTOMER_GROUP_DESIGN.md §12.5, §12.6,
 // mockup 11): every store's groups, those losing people or reported most
 // first; one group's messages, read only, with what was done to it and the
-// platform's actions; the default numbers, a store's own limits, and what
-// each country allows.
+// platform's actions; the default numbers, a store's own limits, what
+// each country allows, and joining gifts taken by many new accounts at once.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
@@ -14,13 +14,15 @@ import {
 } from '../../../groups'
 import '../../groups/deskStrings'
 import GroupBubble from '../../groups/GroupBubble.vue'
+import GiftAlerts from './GiftAlerts.vue'
 import { fmtDateTime } from '../util'
 import './groupsAdmin'
 import '../../chat/chatpane.css'
 
 const route = useRoute(), router = useRouter()
 const side: StickerSide = { kind: 'platform' }
-const tab = ref<'list' | 'rules' | 'countries'>(route.query.tab === 'rules' ? 'rules' : route.query.tab === 'countries' ? 'countries' : 'list')
+type Tab = 'list' | 'rules' | 'countries' | 'alerts'
+const tab = ref<Tab>((['rules', 'countries', 'alerts'] as Tab[]).includes(route.query.tab as Tab) ? route.query.tab as Tab : 'list')
 watch(tab, v => void router.replace({ query: { ...route.query, tab: v === 'list' ? undefined : v } }))
 const error = ref(''), note = ref('')
 
@@ -124,6 +126,7 @@ async function setCountry(c: GroupCountryRow) {
       <button type="button" :class="{ on: tab === 'list' }" data-testid="cyg-t-list" @click="tab = 'list'">{{ t('ad.grp.t_list') }}</button>
       <button type="button" :class="{ on: tab === 'rules' }" data-testid="cyg-t-rules" @click="tab = 'rules'">{{ t('ad.grp.t_rules') }}</button>
       <button type="button" :class="{ on: tab === 'countries' }" data-testid="cyg-t-countries" @click="tab = 'countries'">{{ t('ad.grp.t_countries') }}</button>
+      <button type="button" :class="{ on: tab === 'alerts' }" data-testid="cyg-t-alerts" @click="tab = 'alerts'">{{ t('ad.grp.t_alerts') }}</button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="cyg-note" @click="note = ''">{{ note }}</div>
@@ -211,6 +214,7 @@ async function setCountry(c: GroupCountryRow) {
       </form>
     </template>
 
+    <GiftAlerts v-else-if="tab === 'alerts'" />
     <div v-else class="card" data-testid="cyg-countries">
       <p class="small muted">{{ t('ad.grp.countries_hint') }}</p>
       <table class="cyg-table">

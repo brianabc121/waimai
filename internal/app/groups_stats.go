@@ -77,6 +77,18 @@ type GroupStats struct {
 	GroupOrders  int            `json:"group_orders"`
 	GroupSales   int64          `json:"group_sales"`
 	Days         []GroupStatDay `json:"days"`
+	// Repurchase compares the members with the others (§9.6)
+	Repurchase GroupRepurchase `json:"repurchase"`
+}
+
+// GroupRepurchase: of the customers who ordered at the brand in the days,
+// how many ordered again within 30 days of their first order in them; a
+// member is one who was in the groups when placing that first order.
+type GroupRepurchase struct {
+	Members      int `json:"members"`
+	MembersAgain int `json:"members_again"`
+	Others       int `json:"others"`
+	OthersAgain  int `json:"others_again"`
 }
 
 // GroupStatsOf works the numbers out.
@@ -217,6 +229,22 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 				ORDER BY o.created_at LIMIT 1)
 			FROM chat_group_taps t WHERE t.group_id = ANY($1) AND t.at >= $2 AND t.at < $3)`, groups, from, end, branchID, br.ID).
 		Scan(&out.GroupOrders, &out.GroupSales); err != nil {
+		return nil, err
+	}
+	// members and the others: ordered again within 30 days of their first order in the days
+	live := `acceptance_status NOT IN ('rejected', 'cancelled')`
+	if err := a.DB.QueryRow(ctx, `WITH firsts AS (
+			SELECT DISTINCT ON (o.customer_id) o.customer_id, o.created_at FROM orders o
+			WHERE o.branch_id = $4 AND o.brand_id = $5 AND o.customer_id IS NOT NULL AND o.created_at >= $2 AND o.created_at < $3 AND o.`+live+`
+			ORDER BY o.customer_id, o.created_at),
+		z AS (SELECT EXISTS (SELECT 1 FROM chat_group_members m WHERE m.group_id = ANY($1) AND m.customer_id = f.customer_id
+				AND m.joined_at <= f.created_at AND (m.left_at IS NULL OR m.left_at > f.created_at)) AS member,
+			EXISTS (SELECT 1 FROM orders x WHERE x.customer_id = f.customer_id AND x.branch_id = $4 AND x.brand_id = $5
+				AND x.created_at > f.created_at AND x.created_at <= f.created_at + interval '30 days' AND x.`+live+`) AS again
+			FROM firsts f)
+		SELECT count(*) FILTER (WHERE member), count(*) FILTER (WHERE member AND again),
+			count(*) FILTER (WHERE NOT member), count(*) FILTER (WHERE NOT member AND again) FROM z`, groups, from, end, branchID, br.ID).
+		Scan(&out.Repurchase.Members, &out.Repurchase.MembersAgain, &out.Repurchase.Others, &out.Repurchase.OthersAgain); err != nil {
 		return nil, err
 	}
 	// by day, on the store's calendar

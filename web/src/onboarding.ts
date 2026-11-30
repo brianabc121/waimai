@@ -49,6 +49,7 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   platforms: { path: '/merchant/settings' },
   promo: { path: '/merchant/promos' },
   post: { path: '/merchant/posts' },
+  group: { path: '/merchant/groups' },
   translate: { path: '/merchant/settings' },
   kitchen: { path: '/merchant/settings' },
 }

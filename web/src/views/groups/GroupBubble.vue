@@ -25,7 +25,7 @@ const props = defineProps<{
   state?: 'sending' | 'failed'
   perkBusy?: boolean // its perk is being claimed or voted
 }>()
-// perk: what was done on a perk's card (claim, use, remind, vote, due, end, result)
+// perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
 const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
@@ -63,7 +63,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       <template v-else-if="m.kind === 'perk'">
         <div v-if="m.body" class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')"><span class="gm-text">{{ m.body }}</span></div>
         <PerkCard v-if="m.perk" :p="m.perk" :viewer="viewer" :busy="perkBusy" @claim="emit('perk', 'claim')" @use="emit('perk', 'use')"
-          @remind="on => emit('perk', 'remind', on)" @vote="c => emit('perk', 'vote', c)" @due="emit('perk', 'due')" @end="emit('perk', 'end')" @result="emit('perk', 'result')" />
+          @remind="on => emit('perk', 'remind', on)" @vote="c => emit('perk', 'vote', c)" @due="emit('perk', 'due')" @end="emit('perk', 'end')" @result="emit('perk', 'result')"
+          @relay="g => emit('perk', 'relay', g)" />
         <div v-else class="gm-tip" data-testid="gm-perk-gone">{{ t('grp.pk.gone_msg') }}</div>
       </template>
       <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
