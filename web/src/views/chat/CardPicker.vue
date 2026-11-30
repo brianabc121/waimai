@@ -2,8 +2,8 @@
 // The card drawer (docs/CARD_MESSAGE_DESIGN.md §6.1). A customer picks
 // products of the store they are talking to: what is in their cart, what
 // they looked at lately, then the menu. The store's desk picks products
-// (what the customer just named first, then what was sent lately), offers
-// and the store itself; what cannot be sent is grey and says why. The
+// (what the customer just named first, then what was sent lately), offers,
+// the store itself and its customer groups; what cannot be sent is grey and says why. The
 // platform's support first finds a store, then that store's products and
 // offers, and gives a customer a platform coupon (§7.4).
 import { computed, onMounted, ref, watch } from 'vue'
@@ -14,7 +14,7 @@ import { recentItems } from '../../cardRecent'
 import { latest } from '../../retry'
 import type { Storefront } from '../../types'
 
-type Tab = 'item' | 'offer' | 'store' | 'pcoupon'
+type Tab = 'item' | 'offer' | 'store' | 'pcoupon' | 'group'
 const props = defineProps<{
   mode: 'customer' | 'desk' | 'platform'
   slug?: string // the customer's store
@@ -30,7 +30,7 @@ const emit = defineEmits<{ send: [refs: CardRef[], note: string, views: CardView
 
 // the platform chooses a store before its products and offers
 const tab = ref<Tab>(props.mode === 'platform' && props.tab !== 'pcoupon' ? 'store' : props.tab ?? 'item')
-const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store'])
+const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store', 'group'])
   : props.mode === 'platform' ? ['store', 'item', 'offer', ...(props.party?.startsWith('c_') ? ['pcoupon' as const] : [])] : [])
 // the platform's chosen store (brand), whose products and offers it sends
 const store = ref<{ brand: number; name: string } | null>(null)
@@ -61,12 +61,12 @@ async function loadCustomer(): Promise<Loaded> {
   return { rows: out, cats: names }
 }
 async function loadDesk(): Promise<Loaded> {
-  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store', props.customer ?? 0, props.brand)
+  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store' | 'group', props.customer ?? 0, props.brand)
   return { rows: r.picks, cats: catsOf(r.picks) }
 }
 async function loadPlatform(): Promise<Loaded> {
   if ((tab.value === 'item' || tab.value === 'offer') && !store.value) return { rows: [], cats: [] }
-  const r = await adminCardPicks(tab.value, store.value?.brand ?? 0, tab.value === 'store' ? q.value.trim() : '')
+  const r = await adminCardPicks(tab.value as 'store' | 'item' | 'offer' | 'pcoupon', store.value?.brand ?? 0, tab.value === 'store' ? q.value.trim() : '')
   return { rows: r.picks, cats: catsOf(r.picks) }
 }
 // only the latest look-up is shown: a slow search never lands on another tab
@@ -123,6 +123,7 @@ function line(v: CardView): string {
     case 'coupon': return couponWords(v) + (v.left != null ? ' · ' + t('cm.left', { n: v.left }) : '')
     case 'tier': return t('cm.tier', { pay: money(v.pay ?? 0, v.currency), bonus: money(v.bonus ?? 0, v.currency) })
     case 'store': return v.open ? t('cm.open') : t('cm.closed')
+    case 'group': return t('cm.group_members', { n: v.members ?? 0 })
     case 'pcoupon': return couponWords(v) + (v.where ? ' · ' + t('cm.pc_where', { where: v.where }) : '')
     default: return v.text ?? ''
   }
@@ -177,7 +178,7 @@ async function send() {
           <div v-if="g.key && g.rows.length" class="cp-group">{{ t(g.key) }}</div>
           <div v-for="p in g.rows" :key="g.key + cardKey(p.card)" class="cp-pickline">
           <button type="button" class="cp-row" :class="{ on: on(p), dis: !!p.why }" data-testid="card-pick" :data-kind="p.card.k" :data-id="p.card.id" @click="toggle(p)">
-            <span v-if="p.card.k === 'item' || p.card.k === 'store'" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
+            <span v-if="p.card.k === 'item' || p.card.k === 'store' || p.card.k === 'group'" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
             <span v-else class="pic kind">{{ kindWord(p.view).replace(/[[\]]/g, '') }}</span>
             <span class="txt">
               <b>{{ p.code ? p.code + ' · ' : '' }}{{ p.view.k === 'promo' ? p.view.text : p.view.name }}</b>

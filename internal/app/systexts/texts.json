@@ -727,6 +727,48 @@
   "my": "သင့်ရဲ့ အရင်မေးခွန်းကို ပလက်ဖောင်း ဝန်ဆောင်မှုက ကိုင်တွယ်နေပါတယ်။ ဒီနေရာမှာ ပြန်ဖြေပေးပါမယ်။",
   "km": "ផ្នែកជំនួយកំពុងដោះស្រាយសំណួរមុនរបស់អ្នក ហើយនឹងឆ្លើយតបអ្នកនៅទីនេះ។"
  },
+ "sys.push.grp.store_title": {
+  "zh": "客户群里有人@店铺",
+  "en": "A customer @-ed your store in a group",
+  "zh-Hant": "客戶群裡有人@店鋪",
+  "th": "มีลูกค้า @ ร้านของคุณในกลุ่ม",
+  "vi": "Có khách @ quán trong nhóm",
+  "fr": "Un client a mentionné votre boutique dans un groupe",
+  "ar": "ذكر أحد العملاء متجرك في مجموعة",
+  "es": "Un cliente mencionó tu tienda en un grupo",
+  "ru": "Покупатель упомянул ваш магазин в группе",
+  "ja": "グループでお客様がお店を@しました",
+  "my": "အုပ်စုထဲတွင် ဖောက်သည်တစ်ဦးက ဆိုင်ကို @ ခဲ့သည်",
+  "km": "មានអតិថិជន @ ហាងរបស់អ្នកក្នុងក្រុម"
+ },
+ "sys.push.grp.wants_you": {
+  "zh": "店员在群里@了你或回复了你",
+  "en": "The store @-ed or answered you in the group",
+  "zh-Hant": "店員在群裡@了你或回覆了你",
+  "th": "ร้าน @ หรือตอบคุณในกลุ่ม",
+  "vi": "Quán đã @ hoặc trả lời bạn trong nhóm",
+  "fr": "La boutique vous a mentionné ou répondu dans le groupe",
+  "ar": "ذكرك المتجر أو ردّ عليك في المجموعة",
+  "es": "La tienda te mencionó o te respondió en el grupo",
+  "ru": "Магазин упомянул вас или ответил вам в группе",
+  "ja": "グループでお店があなたを@または返信しました",
+  "my": "အုပ်စုထဲတွင် ဆိုင်က သင့်ကို @ သို့မဟုတ် ပြန်ဖြေခဲ့သည်",
+  "km": "ហាងបាន @ ឬឆ្លើយតបអ្នកក្នុងក្រុម"
+ },
+ "sys.push.grp.new": {
+  "zh": "粉丝群有新消息",
+  "en": "New messages in the group",
+  "zh-Hant": "粉絲群有新訊息",
+  "th": "มีข้อความใหม่ในกลุ่ม",
+  "vi": "Có tin nhắn mới trong nhóm",
+  "fr": "Nouveaux messages dans le groupe",
+  "ar": "رسائل جديدة في المجموعة",
+  "es": "Mensajes nuevos en el grupo",
+  "ru": "Новые сообщения в группе",
+  "ja": "グループに新しいメッセージがあります",
+  "my": "အုပ်စုထဲတွင် မက်ဆေ့ချ်အသစ်များ ရှိသည်",
+  "km": "មានសារថ្មីក្នុងក្រុម"
+ },
  "sys.push.jobs.store_wrote": {
   "zh": "店家回复了你的应聘",
   "en": "The store answered your application",

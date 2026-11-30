@@ -2,8 +2,9 @@
 // and numbers only. Kept apart from the API so that it can be tested alone.
 // pcoupon: a platform coupon the platform's support put into the customer's account
 // loc: a customer's location sent to a store (docs/CARD_MESSAGE_DESIGN.md §9.1)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc']
+// group: an invitation to one of the store's customer groups (docs/CUSTOMER_GROUP_DESIGN.md §7.1)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one); p, kept by the server, the price it was sent with.
 export interface CardRef { k: CardKind; id: number; b?: number; p?: number }

@@ -131,6 +131,18 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
           </span>
         </button>
 
+        <!-- an invitation to one of the store's customer groups (docs/CUSTOMER_GROUP_DESIGN.md §7.1) -->
+        <button v-else-if="v.k === 'group'" type="button" class="cm-card cm-group" :class="{ off: v.state !== 'ok' }" data-testid="card-group" :data-state="v.state" @click="go(v)">
+          <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.store ?? v.name ?? '').slice(0, 1) }}</i><em>{{ t('cm.group_mark') }}</em></span>
+          <span class="body">
+            <small class="sub">{{ t('cm.group_invite') }}</small>
+            <b>{{ v.name }}</b>
+            <small>{{ t('cm.group_members', { n: v.members ?? 0 }) }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
+            <small v-if="v.text" class="intro">{{ v.text }}</small>
+            <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go" :class="{ primary: !v.claimed }">{{ t(v.claimed ? 'cm.group_open' : 'cm.group_join') }}</span>
+          </span>
+        </button>
+
         <!-- a customer's location -->
         <div v-else-if="v.k === 'loc'" class="cm-loc" data-testid="card-loc" :data-state="v.state">
           <LocationCard :loc="v.state === 'ok' ? v.loc : null" :who="locWho" :when="v.created_at ? clock(v.created_at) : ''" @open="opened = v" />
@@ -206,6 +218,15 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
 .cm-store .logo img { width: 100%; height: 100%; object-fit: cover; }
 .cm-store .logo i { font-style: normal; font-weight: 700; color: #a02c20; }
 .cm-order { padding: 10px 12px; }
+.cm-group { align-items: flex-start; gap: 10px; padding: 10px 12px; background: #fffaf2; border-color: #ecd6ad; }
+.cm-group .logo { position: relative; flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: visible; background: #a02c20; display: grid; place-items: center; }
+.cm-group .logo img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; }
+.cm-group .logo i { font-style: normal; font-weight: 700; color: #f3c86b; font-size: 18px; }
+.cm-group .logo em { position: absolute; inset-inline-end: -4px; bottom: -4px; padding: 0 3px; border-radius: 4px; background: #c99a45; color: #fff; font-size: 10px; font-style: normal; line-height: 14px; }
+.cm-group .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cm-group b { font-size: 14px; }
+.cm-group .intro { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.small .cm-group { padding-block: 6px; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }

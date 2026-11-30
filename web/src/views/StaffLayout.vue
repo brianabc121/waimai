@@ -25,6 +25,8 @@ import '../brands'
 import '../stored'
 import '../cardSends'
 import { postBadge, postsNew } from '../posts'
+import { deskBadge } from '../groups'
+import './groups/deskStrings'
 import { hireBadge, hireNew } from '../hiring'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
@@ -51,7 +53,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
-  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
+  cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
@@ -143,6 +145,15 @@ async function countPosts() {
 }
 onMounted(() => { void countPosts(); postTimer = window.setInterval(countPosts, 120000) })
 onBeforeUnmount(() => clearInterval(postTimer))
+// the customer groups (docs/CUSTOMER_GROUP_DESIGN.md §9.1): @me in red, counted in the group's number
+const groupAts = ref(0)
+let groupTimer = 0
+async function countGroups() {
+  if (!session.branchId || !show('/merchant/groups') || !can('chat.reply') || document.visibilityState !== 'visible') return
+  groupAts.value = (await deskBadge(session.branchId).catch(() => ({ ats: groupAts.value, unread: 0 }))).ats
+}
+onMounted(() => { void countGroups(); groupTimer = window.setInterval(countGroups, 60000); window.addEventListener('live-refresh', countGroups) })
+onBeforeUnmount(() => { clearInterval(groupTimer); window.removeEventListener('live-refresh', countGroups) })
 // new applications to the store's jobs (docs/SECONDHAND_JOBS_DESIGN.md §7.5), looked at every two minutes
 let hireTimer = 0
 async function countHires() {
@@ -243,10 +254,11 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         </template>
         <router-link v-if="show('/merchant/tables')" to="/merchant/tables">{{ t('tables') }}</router-link>
         <router-link v-if="show('/kitchen')" to="/kitchen">{{ t('kitchen') }}</router-link>
-        <template v-if="show('/merchant/messages') || show('/merchant/rider-chats') || show('/merchant/support')">
-          <button class="navgrp" :class="{ open: isOpen('msg') }" :aria-expanded="isOpen('msg')" data-testid="nav-msg" @click="toggleGrp('msg')"><span class="grow">{{ t('msg.nav') }}</span><span v-if="!isOpen('msg') && chatUnread + supportUnread" class="navnum" data-testid="nav-msg-unread">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span><i class="caret"></i></button>
+        <template v-if="show('/merchant/messages') || show('/merchant/groups') || show('/merchant/rider-chats') || show('/merchant/support')">
+          <button class="navgrp" :class="{ open: isOpen('msg') }" :aria-expanded="isOpen('msg')" data-testid="nav-msg" @click="toggleGrp('msg')"><span class="grow">{{ t('msg.nav') }}</span><span v-if="!isOpen('msg') && chatUnread + supportUnread + groupAts" class="navnum" data-testid="nav-msg-unread">{{ chatUnread + supportUnread + groupAts > 99 ? '99+' : chatUnread + supportUnread + groupAts }}</span><i class="caret"></i></button>
           <template v-if="isOpen('msg')">
             <router-link v-if="show('/merchant/messages')" to="/merchant/messages" class="navsub" data-testid="nav-messages" @click="countChats">{{ t('msg.customer') }}<span v-if="chatUnread" class="navnum" data-testid="nav-chat-unread">{{ chatUnread > 99 ? '99+' : chatUnread }}</span></router-link>
+            <router-link v-if="show('/merchant/groups')" to="/merchant/groups" class="navsub" data-testid="nav-groups" @click="countGroups">{{ t('grpd.nav') }}<span v-if="groupAts" class="navnum" data-testid="nav-group-ats">{{ groupAts > 99 ? '99+' : groupAts }}</span></router-link>
             <router-link v-if="show('/merchant/rider-chats')" to="/merchant/rider-chats" class="navsub" data-testid="nav-rider-chats">{{ t('rcd.nav') }}</router-link>
             <router-link v-if="show('/merchant/support')" to="/merchant/support" class="navsub" data-testid="nav-support" @click="countChats">{{ t('msg.platform') }}<span v-if="supportUnread" class="navnum" data-testid="nav-support-unread">{{ supportUnread > 99 ? '99+' : supportUnread }}</span></router-link>
             <router-link v-if="show('/merchant/assistant')" to="/merchant/assistant" class="navsub" data-testid="nav-assistant">{{ t('ast.nav') }}</router-link>

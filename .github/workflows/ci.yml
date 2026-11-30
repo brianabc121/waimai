@@ -153,6 +153,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/plaza.cjs
       - name: "Second-hand: list, find, chat, meet, sold"
         run: node -r ./e2e/patient-login.cjs e2e/market.cjs
+      - name: Customer groups
+        run: node -r ./e2e/patient-login.cjs e2e/groups.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

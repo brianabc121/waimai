@@ -24,6 +24,7 @@ import MenuList from './MenuList.vue'
 import StoreReviews from './StoreReviews.vue'
 import { feedIsNew } from '../posts'
 import StoreCoupons from './StoreCoupons.vue'
+import GroupEntry from './groups/GroupEntry.vue'
 import { storeStored, type StoredOffers } from '../stored'
 import './storeStrings'
 import './signup/signupStrings'
@@ -434,6 +435,7 @@ async function sendReport() {
           <button class="more" data-testid="promos-more" @click="showPromos = true">{{ t('sf.promos_n', { n: promos.length }) }} ›</button>
         </div>
         <StoreCoupons :slug="slug" :currency="cur" :store="store ? sn(store.branch) : ''" />
+        <GroupEntry :slug="slug" />
         <router-link v-if="stored?.campaign" class="svbar" :to="offersPath(slug)" data-testid="offers-bar">
           <span class="svtag">{{ t('sv.c.topup') }}</span>
           <span class="grow">{{ bestTier ? t('sv.c.bar', { pay: money(bestTier.pay, cur), bonus: money(bestTier.bonus, cur) }) : stored.campaign.name_tr || stored.campaign.name }}</span>

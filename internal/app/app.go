@@ -232,6 +232,10 @@ type Event struct {
 	// CustomerID is for what a customer hears about wherever they are on the
 	// site: a message or a call from the rider.
 	CustomerID int64 `json:"c,omitempty"`
+	// GroupID is for the pages of one customer group, GroupBranch for the
+	// store's group desk (docs/CUSTOMER_GROUP_DESIGN.md §17.1).
+	GroupID     int64 `json:"g,omitempty"`
+	GroupBranch int64 `json:"gb,omitempty"`
 }
 
 func notify(ctx context.Context, q Querier, ev Event) error {

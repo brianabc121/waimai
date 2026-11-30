@@ -5,6 +5,7 @@ import './newStoreStrings'
 import './cardSendStrings'
 import './stickerAdminStrings'
 import './community/community'
+import './community/groupsAdmin'
 import './channels/channels'
 import '../../bills'
 import '../../walletLedger'
@@ -66,6 +67,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div class="grp">{{ t('cy.nav') }}</div>
       <router-link to="/admin/community" data-testid="nav-community">{{ t('cy.queue') }}<span v-if="monitor.community" class="badge" data-testid="community-badge">{{ monitor.community > 99 ? '99+' : monitor.community }}</span></router-link>
       <router-link to="/admin/community/people" data-testid="nav-community-people">{{ t('cy.people') }}</router-link>
+      <router-link to="/admin/community/groups" data-testid="nav-community-groups">{{ t('ad.grp.nav') }}</router-link>
       <router-link to="/admin/community/appeals" data-testid="nav-community-appeals">{{ t('cy.appeals') }}<span v-if="monitor.appeals" class="badge">{{ monitor.appeals }}</span></router-link>
       <router-link to="/admin/community/words" data-testid="nav-community-words">{{ t('cy.words') }}</router-link>
       <router-link to="/admin/community/plazas" data-testid="nav-community-plazas">{{ t('cy.plazas') }}<span v-if="monitor.communityPaused" class="badge" data-testid="community-paused-badge">!</span></router-link>

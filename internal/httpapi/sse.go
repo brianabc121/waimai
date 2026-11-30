@@ -23,6 +23,9 @@ type subscription struct {
 	rider  int64
 	// a signed-in customer, wherever they are on the site
 	customer int64
+	// the members of a customer group, and a store's group desk
+	group       int64
+	groupBranch int64
 }
 
 func (s *subscription) matches(ev app.Event) bool {
@@ -34,6 +37,12 @@ func (s *subscription) matches(ev app.Event) bool {
 	}
 	if s.customer != 0 {
 		return s.customer == ev.CustomerID
+	}
+	if s.group != 0 {
+		return s.group == ev.GroupID
+	}
+	if s.groupBranch != 0 {
+		return s.groupBranch == ev.GroupBranch
 	}
 	for _, r := range ev.RiderIDs {
 		if r == s.rider {

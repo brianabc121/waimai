@@ -20,14 +20,23 @@ func box(x0, y0, x1, y1 float64) app.Polygon {
 	return app.Polygon{m(x0, y0), m(x1, y0), m(x1, y1), m(x0, y1)}
 }
 
+// mapsOn is the test app as where the platform has a map key. The test
+// database has none, so once an earlier test's job has read the saved keys
+// again (freshSettings) testApp itself has the map off.
+func mapsOn() *app.App {
+	on := *testApp
+	on.MapsOff = false
+	return &on
+}
+
 func (s *store) quoteAt(service string, p app.LatLng) (*app.Quote, error) {
-	return testApp.CreateQuote(context.Background(), s.slug, app.QuoteInput{ServiceType: service, Lat: &p[0], Lng: &p[1],
+	return mapsOn().CreateQuote(context.Background(), s.slug, app.QuoteInput{ServiceType: service, Lat: &p[0], Lng: &p[1],
 		Items: s.cart()}, "+639170000001")
 }
 
 func TestMapZones(t *testing.T) {
 	s := newStore(t, true)
-	a, ctx := testApp, context.Background()
+	a, ctx := mapsOn(), context.Background()
 
 	_, err := a.SaveLocation(ctx, s.branchID, app.LocationInput{Lat: 95, Lng: 0})
 	wantCode(t, err, "VALIDATION")
@@ -253,7 +262,7 @@ func TestMapZones(t *testing.T) {
 // was switched to the map still sells by zone list.
 func TestMapModeNeedsPlatformKey(t *testing.T) {
 	s := newStore(t, true)
-	a, ctx := testApp, context.Background()
+	a, ctx := mapsOn(), context.Background()
 	store := m(500, 500)
 	_, err := a.SaveLocation(ctx, s.branchID, app.LocationInput{Lat: store[0], Lng: store[1]})
 	noErr(t, err)

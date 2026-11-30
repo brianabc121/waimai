@@ -325,6 +325,8 @@ func TestImageRefsComplete(t *testing.T) {
 		"note_templates.icon":    true, // an emoji
 		"topping_templates.icon": true, // an emoji
 		"store_categories.icon":  true, // an emoji
+		// the token of a group's picture, kept in chat_group_images (docs/CUSTOMER_GROUP_DESIGN.md §17.1)
+		"chat_group_messages.image": true,
 	}
 	rows, err := testApp.DB.Query(ctx, `SELECT table_name || '.' || column_name FROM information_schema.columns
 		WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'ARRAY')

@@ -10,11 +10,13 @@ import type { ModAction, PostFace, PostMedia } from '../../../posts'
 export interface ModContent {
   status: string; body: string; lang: string; media: PostMedia[]; cards: CardView[]; at: string; author: PostFace
   store?: string; post_id?: number; post_body?: string; phone?: string; gone?: boolean
+  // a group's message or a group (docs/CUSTOMER_GROUP_DESIGN.md §12.3): the group and the messages around it
+  group_id?: number; group_name?: string; around?: { seq: number; who: string; staff: boolean; kind: string; body: string; status: string; this: boolean; at: string }[]
   // a job: its page and why it was held; a message: its conversation (docs/SECONDHAND_JOBS_DESIGN.md §12)
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'job' | 'deal' | 'listing'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number

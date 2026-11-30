@@ -639,6 +639,7 @@ func (s *Server) Router() *gin.Engine {
 	s.cardAdminRoutes(auth, admin)
 	s.stickerRoutes(api, auth, admin)
 	s.postRoutes(api, auth, admin)
+	s.groupRoutes(api, auth, admin)
 	s.hireRoutes(api, auth, admin)
 	s.plazaRoutes(api, admin)
 	s.marketRoutes(api, admin)

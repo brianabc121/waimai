@@ -24,6 +24,7 @@ export interface CardView {
   public_no?: string; status?: string; created_at?: string; total?: number; token?: string
   slug?: string; store?: string; brand_color?: string
   where?: string // where a platform coupon works
+  members?: number; code?: string // a customer group: who is in it, the code that joins it
   loc?: ChatLoc // a customer's location; gone once cleared
 }
 // What a card message has beside its cards: the prices it was sent with, and
@@ -48,7 +49,7 @@ export const unfurl = (s: CardSide, url: string) => get<Unfurled>(`${unfurlPath(
 export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, c: CardRef) =>
   post('/customer/chat-cards/open', { chat, slug, msg, k: c.k, id: c.id })
 export const pasteTargets = (c: CardRef) => post<{ targets: PasteTarget[] }>('/customer/chat-paste-targets', { k: c.k, id: c.id, b: c.b })
-export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store', customer: number, brand?: number) =>
+export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store' | 'group', customer: number, brand?: number) =>
   get<{ picks: CardPick[] }>(`/merchant/branches/${bid}/card-picks?tab=${tab}&customer=${customer || ''}${brand ? '&brand=' + brand : ''}`)
 // the platform's drawer (§7.4): any store, a store's products and offers, the manual platform batches
 export const adminCardPicks = (tab: 'store' | 'item' | 'offer' | 'pcoupon', brand = 0, q = '') =>
@@ -73,6 +74,7 @@ export function cardLink(v: CardView): string {
     case 'order': return v.token ? `/o/${v.token}` : ''
     case 'mycoupon': return `/me/coupons?c=${v.id}`
     case 'pcoupon': return v.mine_id ? `/me/coupons?c=${v.mine_id}` : '/me/coupons'
+    case 'group': return v.claimed ? `/groups/${v.id}` : v.code ? `/g/${v.code}?from=invite` : ''
   }
   return ''
 }
@@ -100,6 +102,9 @@ extend({
   'cm.kind_item': ['[商品]', '[Product]'], 'cm.kind_promo': ['[优惠]', '[Offer]'], 'cm.kind_coupon': ['[领券]', '[Coupon]'],
   'cm.kind_tier': ['[充值送]', '[Top-up]'], 'cm.kind_store': ['[店铺]', '[Store]'], 'cm.kind_order': ['[订单]', '[Order]'],
   'cm.kind_mycoupon': ['[我的券]', '[My coupon]'], 'cm.kind_card': ['[卡片]', '[Card]'], 'cm.kind_pcoupon': ['[平台券]', '[Platform coupon]'],
+  'cm.kind_group': ['[粉丝群]', '[Group]'], 'cm.tab_group': ['粉丝群', 'Groups'],
+  'cm.group_invite': ['邀请你加入粉丝群', 'Join our customer group'], 'cm.group_mark': ['群', 'G'],
+  'cm.group_members': ['{n} 人在群里', '{n} members'], 'cm.group_join': ['加入', 'Join'], 'cm.group_open': ['进群聊聊', 'Open'],
   'cm.in_account': ['已放入你的账户', 'Added to your account'], 'cm.pc_where': ['限{where}的店铺使用', 'At stores in {where}'],
   'cm.coupon_threshold': ['满 {min} 减 {off}', '{off} off {min}+'], 'cm.coupon_off': ['立减 {off}', '{off} off'],
   // the cards
