@@ -55,9 +55,12 @@ const (
 	// PermPostWrite writes the store's posts and answers their comments
 	// (docs/FEED_PLAZA_DESIGN.md §5.1).
 	PermPostWrite = "post.write"
-	PermCash      = "cash"
-	PermBills     = "bills"
-	PermReconcile = "reconcile"
+	// PermHireManage posts the store's jobs and handles the applications
+	// (docs/SECONDHAND_JOBS_DESIGN.md §7.2, Q33).
+	PermHireManage = "hire.manage"
+	PermCash       = "cash"
+	PermBills      = "bills"
+	PermReconcile  = "reconcile"
 	// PermCashCount counts the drawer at the end of a shift
 	// (docs/SHIFT_DESIGN.md §8); who reconciles may do it anyway.
 	PermCashCount     = "cash.count"
@@ -137,6 +140,7 @@ var PermCatalog = []PermDef{
 	{Code: PermStaffManage, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},
 	{Code: PermStaffAttend, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},
 	{Code: PermStaffReports, Group: "staff", Cashier: false, Manager: true, Requires: []string{PermStaffView}},
+	{Code: PermHireManage, Group: "staff", Cashier: false, Manager: true},
 	{Code: PermSettings, Group: "branch", Cashier: false, Manager: true},
 	{Code: PermKitchenScreen, Group: "branch", Cashier: true, Manager: true},
 	{Code: PermBrandManage, Group: "branch", Cashier: false, Manager: false},

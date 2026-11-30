@@ -1,0 +1,568 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The conversations of the two channels (docs/SECONDHAND_JOBS_DESIGN.md
+// §6.4, §7.5, §8.4): one per application here, one per listing and buyer in
+// the second part. Only from something to talk about, never from one person
+// to another; no phone numbers unless given, no links; a message that looks
+// like a scam puts a warning under it for the other side; it closes some
+// days after what it is about ended, and is deleted after half a year.
+
+const dealBodyMax = 1000
+
+// DealParty is who reads or writes: the customer's side, or the other (a
+// store's member of staff, or the seller).
+type DealParty struct {
+	CustomerID int64
+	BranchID   int64
+	UserID     int64
+}
+
+func (p DealParty) side() string {
+	if p.BranchID != 0 {
+		return "other"
+	}
+	return "customer"
+}
+
+// dealThread is a conversation as the checks need it.
+type dealThread struct {
+	ID            int64
+	Kind          string
+	ApplicationID int64
+	CustomerID    int64
+	BranchID      int64
+	SellerID      int64
+	ClosesAt      *time.Time
+	DeleteAt      *time.Time
+	CustBlocked   bool
+	OtherBlocked  bool
+	Risk          int
+}
+
+func (t *dealThread) open() bool { return t.ClosesAt == nil || t.ClosesAt.After(time.Now()) }
+
+// belongs says whether the party is a side of the conversation.
+func (t *dealThread) belongs(p DealParty) bool {
+	if p.BranchID != 0 {
+		return t.BranchID == p.BranchID
+	}
+	return p.CustomerID != 0 && (t.CustomerID == p.CustomerID || t.SellerID == p.CustomerID)
+}
+
+func loadDealThread(ctx context.Context, q Querier, id int64, lock bool) (*dealThread, error) {
+	t := &dealThread{ID: id}
+	forUpdate := ""
+	if lock {
+		forUpdate = " FOR UPDATE"
+	}
+	err := q.QueryRow(ctx, `SELECT kind, coalesce(application_id, 0), customer_id, coalesce(branch_id, 0), coalesce(seller_id, 0), closes_at, delete_at,
+			customer_blocked_at IS NOT NULL, other_blocked_at IS NOT NULL, risk FROM deal_threads WHERE id=$1`+forUpdate, id).
+		Scan(&t.Kind, &t.ApplicationID, &t.CustomerID, &t.BranchID, &t.SellerID, &t.ClosesAt, &t.DeleteAt, &t.CustBlocked, &t.OtherBlocked, &t.Risk)
+	if isNoRows(err) {
+		return nil, errDealNotFound
+	}
+	return t, err
+}
+
+var (
+	errDealNotFound = Err(http.StatusNotFound, "DEAL_NOT_FOUND", "no such conversation")
+	errDealClosed   = Err(http.StatusConflict, "DEAL_CLOSED", "the conversation has closed: it can only be read")
+	errDealBlocked  = Err(http.StatusConflict, "DEAL_BLOCKED", "the other side no longer takes messages here")
+	errDealLink     = Err(http.StatusUnprocessableEntity, "LINK_BLOCKED", "links are not sent here: talk here, meet at the store")
+)
+
+// openDealThread starts the conversation of an application.
+func openDealThread(ctx context.Context, tx pgx.Tx, applicationID, customerID, branchID int64, keepDays int) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, application_id, customer_id, branch_id, delete_at)
+		VALUES ('application', $1, $2, $3, now() + make_interval(days => $4))
+		ON CONFLICT (application_id) DO UPDATE SET closes_at = NULL RETURNING id`, applicationID, customerID, branchID, keepDays).Scan(&id)
+	return id, err
+}
+
+// dealMsg is one message to put down.
+type dealMsg struct {
+	Sender  string // customer, other, system
+	By      int64
+	Kind    string
+	Body    string
+	Data    any
+	Risk    []string
+	ForSide string
+	Lang    string
+	Client  string
+}
+
+// postDeal writes a message and keeps the conversation's last line and
+// unread counts. It returns the message's id (0 when the client's id was
+// seen before).
+func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, error) {
+	data := m.Data
+	if data == nil {
+		data = map[string]any{}
+	}
+	dj, _ := json.Marshal(data)
+	risk := m.Risk
+	if risk == nil {
+		risk = []string{}
+	}
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO deal_messages (thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id)
+		VALUES ($1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (thread_id, sender, client_id) WHERE client_id <> '' DO NOTHING RETURNING id`,
+		t.ID, m.Sender, m.By, m.Kind, m.Body, dj, risk, m.ForSide, m.Lang, m.Client).Scan(&id)
+	if isNoRows(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	// who it counts as unread for: the other side of a person's message,
+	// both of the system's, the one side of a warning
+	custUnread, otherUnread := 0, 0
+	switch {
+	case m.ForSide == "customer":
+		custUnread = 1
+	case m.ForSide == "other":
+		otherUnread = 1
+	case m.Sender == "customer":
+		otherUnread = 1
+	case m.Sender == "other":
+		custUnread = 1
+	default:
+		custUnread, otherUnread = 1, 1
+	}
+	last := m.Body
+	if m.Kind != "text" {
+		last = "[" + m.Kind + "]"
+	}
+	if m.ForSide == "" && m.Kind != "tip" {
+		_, err = tx.Exec(ctx, `UPDATE deal_threads SET last_at=now(), last_text=$2, last_sender=$3,
+			customer_unread = customer_unread + $4, other_unread = other_unread + $5 WHERE id=$1`, t.ID, cutText(last, 80), m.Sender, custUnread, otherUnread)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE deal_threads SET customer_unread = customer_unread + $2, other_unread = other_unread + $3 WHERE id=$1`,
+			t.ID, custUnread, otherUnread)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := notify(ctx, tx, Event{CustomerID: t.CustomerID}); err != nil {
+		return 0, err
+	}
+	if t.BranchID != 0 {
+		if err := notify(ctx, tx, Event{BranchID: t.BranchID}); err != nil {
+			return 0, err
+		}
+	}
+	if t.SellerID != 0 {
+		if err := notify(ctx, tx, Event{CustomerID: t.SellerID}); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
+}
+
+// DealMessage is one message as a side reads it.
+type DealMessage struct {
+	ID     int64           `json:"id"`
+	Sender string          `json:"sender"` // customer, other, system
+	Mine   bool            `json:"mine"`
+	Kind   string          `json:"kind"`
+	Body   string          `json:"body"`
+	Data   json.RawMessage `json:"data"`
+	Risk   []string        `json:"risk,omitempty"`
+	Lang   string          `json:"lang,omitempty"`
+	At     time.Time       `json:"at"`
+	// Removed: the platform took it down after a report
+	Removed bool `json:"removed,omitempty"`
+	// By: the member of staff who wrote it, for the store's side
+	By string `json:"by,omitempty"`
+}
+
+// dealMessages reads a side's messages, oldest first, up to 200 before an id.
+func dealMessages(ctx context.Context, q Querier, threadID int64, side string, before int64) ([]DealMessage, error) {
+	if before <= 0 {
+		before = 1 << 62
+	}
+	rows, err := q.Query(ctx, `SELECT m.id, m.sender, m.kind, m.body, m.data, m.risk, m.lang, m.sent_at, m.status = 'removed', coalesce(u.display_name, '')
+		FROM deal_messages m LEFT JOIN users u ON u.id = m.by_user_id
+		WHERE m.thread_id=$1 AND m.id < $2 AND (m.for_side = '' OR m.for_side = $3 OR $3 = 'platform')
+		ORDER BY m.id DESC LIMIT 200`, threadID, before, side)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DealMessage, error) {
+		var m DealMessage
+		var data []byte
+		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By)
+		m.Data = data
+		m.Mine = m.Sender == side
+		if m.Removed && side != "platform" {
+			m.Body, m.Data = "", json.RawMessage(`{}`)
+		}
+		if side != "other" && side != "platform" {
+			m.By = ""
+		}
+		// the warning tags of a message are the platform's and its
+		// writer's business; the other side reads the warning itself
+		if side != "platform" {
+			m.Risk = nil
+		}
+		return m, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(list)
+	return list, nil
+}
+
+// DealIn is a message a side writes.
+type DealIn struct {
+	Body     string `json:"body"`
+	ClientID string `json:"client_id"`
+	Lang     string `json:"lang"`
+}
+
+// dealRate keeps a side to so many messages a minute (§9).
+func dealRate(ctx context.Context, tx pgx.Tx, t *dealThread, side string, perMinute int) error {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND sent_at > now() - interval '1 minute'`,
+		t.ID, side).Scan(&n); err != nil {
+		return err
+	}
+	if n >= perMinute {
+		return errTooSoon(time.Minute)
+	}
+	return nil
+}
+
+// SentDeal is what a write did.
+type SentDeal struct {
+	ID int64 `json:"id"`
+	// Tips: the warnings the other side got about it
+	Tips []string `json:"tips"`
+}
+
+// SendDeal writes a message in a conversation.
+func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in DealIn) (*SentDeal, error) {
+	in.Body = strings.TrimSpace(in.Body)
+	if in.Body == "" {
+		return nil, ErrValidation("write something")
+	}
+	if utf8.RuneCountInString(in.Body) > dealBodyMax {
+		return nil, ErrValidation(fmt.Sprintf("a message is at most %d characters", dealBodyMax))
+	}
+	if utf8.RuneCountInString(in.ClientID) > 64 {
+		return nil, ErrValidation("client id too long")
+	}
+	if !IsLang(in.Lang) {
+		in.Lang = ""
+	}
+	tags, link := dealRisk(in.Body)
+	if link {
+		return nil, errDealLink
+	}
+	tc, err := a.checkText(ctx, in.Body, true)
+	if err != nil {
+		return nil, err
+	}
+	if tc.Block {
+		return nil, errBlocked(tc.BlockRule)
+	}
+	rules, err := a.channelRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &SentDeal{Tips: []string{}}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadDealThread(ctx, tx, threadID, true)
+		if err != nil {
+			return err
+		}
+		if !t.belongs(p) {
+			return errDealNotFound
+		}
+		if !t.open() {
+			return errDealClosed
+		}
+		side := p.side()
+		mine, theirs := t.CustBlocked, t.OtherBlocked
+		if side == "other" {
+			mine, theirs = theirs, mine
+		}
+		if theirs {
+			return errDealBlocked
+		}
+		if mine {
+			return Err(http.StatusConflict, "DEAL_YOU_BLOCKED", "you blocked this conversation: unblock it to write")
+		}
+		perMinute := rules.MsgsMinute
+		if side == "customer" {
+			w, err := a.writer(ctx, tx, p.CustomerID)
+			if err != nil {
+				return err
+			}
+			// a mute of the community does not reach a conversation about a job;
+			// a decision against the customer slows them down (§9)
+			if w.struckAt != nil && time.Since(*w.struckAt) < 30*24*time.Hour {
+				perMinute = rules.MsgsMinuteLimited
+			}
+		}
+		if err := dealRate(ctx, tx, t, side, perMinute); err != nil {
+			return err
+		}
+		id, err := postDeal(ctx, tx, t, dealMsg{Sender: side, By: p.UserID, Kind: "text", Body: in.Body, Risk: tags, Lang: in.Lang, Client: in.ClientID})
+		if err != nil {
+			return err
+		}
+		if id == 0 { // sent before
+			return tx.QueryRow(ctx, `SELECT id FROM deal_messages WHERE thread_id=$1 AND sender=$2 AND client_id=$3`, t.ID, side, in.ClientID).Scan(&out.ID)
+		}
+		out.ID = id
+		if t.Kind == "application" && side == "other" {
+			// the store answered: the application is being talked about
+			if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='talking', updated_at=now() WHERE id=$1 AND status IN ('new', 'seen')`,
+				t.ApplicationID); err != nil {
+				return err
+			}
+		}
+		if len(tags) > 0 {
+			other := "other"
+			if side == "other" {
+				other = "customer"
+			}
+			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
+				Data: map[string]any{"tags": tags, "about": id}}); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE deal_threads SET risk = risk + $2 WHERE id=$1`, t.ID, len(tags)); err != nil {
+				return err
+			}
+			out.Tips = tags
+		}
+		return a.dealAlert(ctx, tx, t, side)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// dealAlertJob reminds the side that did not write, on their devices.
+type dealAlertJob struct {
+	ThreadID int64  `json:"thread_id"`
+	To       string `json:"to"` // customer, other
+	// Key: what happened to an application (seen, interview, rejected,
+	// hired, closed), told in place of "a new message"
+	Key string `json:"key,omitempty"`
+}
+
+// dealAlert queues the reminder of a new message: a customer's browsers, or
+// the store's people who hire (§14).
+func (a *App) dealAlert(ctx context.Context, tx pgx.Tx, t *dealThread, from string) error {
+	to := "other"
+	if from == "other" {
+		to = "customer"
+	}
+	return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: to})
+}
+
+func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
+	t, err := loadDealThread(ctx, a.DB, j.ThreadID, false)
+	if err == errDealNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var custUnread, otherUnread int
+	var store string
+	if err := a.DB.QueryRow(ctx, `SELECT t.customer_unread, t.other_unread, coalesce(b.name, '') FROM deal_threads t
+		LEFT JOIN branches b ON b.id = t.branch_id WHERE t.id=$1`, t.ID).Scan(&custUnread, &otherUnread, &store); err != nil {
+		return err
+	}
+	tag := fmt.Sprintf("deal-%d", t.ID)
+	switch j.To {
+	case "customer":
+		if j.Key != "" {
+			return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.jobs." + j.Key, Body: store, Tag: tag,
+				URL: fmt.Sprintf("/me/jobs/%d", t.ApplicationID)})
+		}
+		if custUnread == 0 || t.CustBlocked {
+			return nil
+		}
+		return a.pushCustomer(ctx, t.CustomerID, PushMessage{TitleKey: "sys.push.jobs.store_wrote", Body: store, Tag: tag,
+			URL: fmt.Sprintf("/me/jobs/%d", t.ApplicationID)})
+	case "other":
+		if otherUnread == 0 || t.OtherBlocked || t.BranchID == 0 {
+			return nil
+		}
+		users, err := hireUsers(ctx, a.DB, t.BranchID)
+		if err != nil {
+			return err
+		}
+		m := PushMessage{TitleKey: "sys.push.jobs.applicant_wrote", Body: store, Tag: tag, URL: fmt.Sprintf("/merchant/hiring?a=%d", t.ApplicationID)}
+		for _, u := range users {
+			if err := a.sendPush(ctx, pushJob{UserID: u, Message: m}); err != nil && err != ErrNotFound {
+				continue
+			}
+		}
+	}
+	return nil
+}
+
+// hireUsers are the store's people who may hire and have a device to remind.
+func hireUsers(ctx context.Context, q Querier, branchID int64) ([]int64, error) {
+	conf, err := branchPerms(ctx, q, []int64{branchID})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT r.user_id, r.role FROM user_branch_roles r JOIN users u ON u.id = r.user_id
+		WHERE r.branch_id=$1 AND u.active AND u.deleted_at IS NULL AND EXISTS (SELECT 1 FROM rider_devices d WHERE d.user_id = r.user_id)`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		var role string
+		if err := rows.Scan(&id, &role); err != nil {
+			return nil, err
+		}
+		if slices.Contains(permsFor(conf, branchID, role), PermHireManage) {
+			out = append(out, id)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ReadDeal marks what a side has read.
+func (a *App) ReadDeal(ctx context.Context, p DealParty, threadID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadDealThread(ctx, tx, threadID, true)
+		if err != nil {
+			return err
+		}
+		if !t.belongs(p) {
+			return errDealNotFound
+		}
+		col := "customer"
+		if p.side() == "other" {
+			col = "other"
+		}
+		_, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+`_unread = 0,
+			`+col+`_read_id = coalesce((SELECT max(id) FROM deal_messages WHERE thread_id=$1), 0) WHERE id=$1`, threadID)
+		return err
+	})
+}
+
+// BlockDeal stops (or lets again) the other side writing to this side here.
+func (a *App) BlockDeal(ctx context.Context, p DealParty, threadID int64, on bool) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadDealThread(ctx, tx, threadID, true)
+		if err != nil {
+			return err
+		}
+		if !t.belongs(p) {
+			return errDealNotFound
+		}
+		col := "customer_blocked_at"
+		if p.side() == "other" {
+			col = "other_blocked_at"
+		}
+		val := "NULL"
+		if on {
+			val = "coalesce(" + col + ", now())"
+		}
+		_, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+` = `+val+` WHERE id=$1`, threadID)
+		return err
+	})
+}
+
+// DealView is a conversation with its messages, for one side.
+type DealView struct {
+	ID        int64         `json:"id"`
+	Kind      string        `json:"kind"`
+	Open      bool          `json:"open"`
+	ClosesAt  *time.Time    `json:"closes_at,omitempty"`
+	Blocked   bool          `json:"blocked"`    // this side blocked it
+	BlockedMe bool          `json:"blocked_me"` // the other side did
+	Messages  []DealMessage `json:"messages"`
+	ReadID    int64         `json:"other_read_id"`
+}
+
+func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before int64) (*DealView, error) {
+	side := p.side()
+	v := &DealView{ID: t.ID, Kind: t.Kind, Open: t.open(), ClosesAt: t.ClosesAt}
+	v.Blocked, v.BlockedMe = t.CustBlocked, t.OtherBlocked
+	if side == "other" {
+		v.Blocked, v.BlockedMe = t.OtherBlocked, t.CustBlocked
+	}
+	col := "other_read_id"
+	if side == "other" {
+		col = "customer_read_id"
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT `+col+` FROM deal_threads WHERE id=$1`, t.ID).Scan(&v.ReadID); err != nil {
+		return nil, err
+	}
+	msgs, err := dealMessages(ctx, a.DB, t.ID, side, before)
+	if err != nil {
+		return nil, err
+	}
+	v.Messages = msgs
+	return v, nil
+}
+
+// DealOf is a conversation for one of its sides.
+func (a *App) DealOf(ctx context.Context, p DealParty, threadID, before int64) (*DealView, error) {
+	t, err := loadDealThread(ctx, a.DB, threadID, false)
+	if err != nil {
+		return nil, err
+	}
+	if !t.belongs(p) {
+		return nil, errDealNotFound
+	}
+	return a.dealView(ctx, p, t, before)
+}
+
+// DealUnread is what a customer has not read in their conversations, for the
+// dot on the messages button (§5.3).
+func (a *App) DealUnread(ctx context.Context, customerID int64) (int, error) {
+	var n int
+	err := a.DB.QueryRow(ctx, `SELECT coalesce(sum(CASE WHEN customer_id=$1 THEN customer_unread ELSE other_unread END), 0)
+		FROM deal_threads WHERE (customer_id=$1 OR seller_id=$1) AND (closes_at IS NULL OR closes_at > now() - interval '30 days')`, customerID).Scan(&n)
+	return n, err
+}
+
+// closeDeal sets a conversation to close some days from now (§7.5).
+func closeDeal(ctx context.Context, q Querier, applicationID int64, days int) error {
+	_, err := q.Exec(ctx, `UPDATE deal_threads SET closes_at = now() + make_interval(days => $2)
+		WHERE application_id=$1 AND (closes_at IS NULL OR closes_at > now() + make_interval(days => $2))`, applicationID, days)
+	return err
+}
+
+// SweepDeals deletes the conversations past their time: half a year after
+// they opened, unless a report on them is still open (§10).
+func (a *App) SweepDeals(ctx context.Context) (int, error) {
+	tag, err := a.DB.Exec(ctx, `DELETE FROM deal_threads t WHERE t.delete_at < now()
+		AND NOT EXISTS (SELECT 1 FROM deal_messages m JOIN moderation_cases c ON c.target_kind='deal' AND c.target_id = m.id
+			WHERE m.thread_id = t.id AND (c.status = 'open' OR c.closed_at > now() - interval '90 days'))`)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
