@@ -57,8 +57,9 @@ func TestRolePermissions(t *testing.T) {
 	// work shifts add cash.count (docs/SHIFT_DESIGN.md §8), reading rider chats
 	// adds chat.rider_view (docs/RIDER_CHAT_DESIGN.md §7.1), the message
 	// assistant's settings add chat.assistant (docs/MESSAGE_ASSISTANT_DESIGN.md §7.5),
-	// sending cards to customers by conditions adds card.send (docs/CARD_MESSAGE_DESIGN.md §8)
-	if p := permsOf(t, owner); len(p) != 45 {
+	// sending cards to customers by conditions adds card.send (docs/CARD_MESSAGE_DESIGN.md §8),
+	// the store's posts add post.write (docs/FEED_PLAZA_DESIGN.md §5.1)
+	if p := permsOf(t, owner); len(p) != 46 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)
