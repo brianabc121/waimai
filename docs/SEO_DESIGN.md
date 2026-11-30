@@ -10,7 +10,7 @@
 3. **一家店（一个品牌）只认一个网址**：有自有域名用自有域名，没有就用店铺号网址（`10002.example.com`），商城里的店铺页指向它。这和 ORDER_TYPES_DESIGN 第 5.2 节已定的一致，只是补上自有域名。
 4. **语言要有自己的网址**：公开页面加语言前缀（`/en/`、`/th/`），配 `hreflang`。这一条要推翻多语言方案 I18N_DESIGN Q7 当时定的“不带语言”，当时 SEO 不是目标。
 5. **商城补上搜索引擎能走通的入口**：按城市（复用广场的城市）和“城市 × 分类”出落地页，满 3 家开放的店才让收录。现在的商城首页要定位才有店，爬虫进来是死路。
-6. **二手闲置和附近广场也让 Google 收录**（brian 2026-11-30 20:49 补充的要求）：按城市出二手频道页和广场页，每件闲置、每条动态都有能被抓取的网址和结构化数据。只收录审核通过的内容，只出已经公开的信息（二手只到区名），顾客可以在隐私设置里关掉“让搜索引擎显示我发的内容”（第 8.5–8.8 节）。
+6. **二手闲置、附近广场、招聘也让 Google 收录**（brian 2026-11-30 20:49、20:56 补充的要求）：按城市出二手、广场、招聘的频道页（招聘再按岗位分），每件闲置、每条动态、每个职位都有能被抓取的网址和结构化数据，职位进 Google 的招聘搜索。只收录审核通过的内容，只出已经公开的信息（二手只到区名），顾客可以在隐私设置里关掉“让搜索引擎显示我发的内容”（第 8.5–8.9 节）。
 7. **本地搜索靠 Google 商家资料**：顾客搜“附近的中餐”主要看地图结果。我们在商家后台引导店主把 Google 商家资料的“在线点餐”按钮指向自己的点餐页（Google 允许商家加自定义点餐链接）。
 8. 分五批做（第 16 节）。第一批是急修：把爬虫从空壳页里放出来、补 robots 和 sitemap、补 404，改动小、见效快。
 
@@ -25,6 +25,7 @@
 | [05-privacy-switch.png](seo-screens/05-privacy-switch.png) | 顾客隐私设置里新加的“让搜索引擎显示我发的内容” |
 | [06-merchant-seo.png](seo-screens/06-merchant-seo.png) | 商家后台“店铺链接 → 搜索引擎” |
 | [07-admin-seo.png](seo-screens/07-admin-seo.png) | 平台后台“系统 → 搜索引擎” |
+| [08-search-jobs.png](seo-screens/08-search-jobs.png) | 招聘被收录后：Google 招聘结果和招聘城市页的搜索结果 |
 
 ## 1. 范围
 
@@ -33,7 +34,7 @@
 | 店铺专属页面（每个品牌一个） | `10002.example.com/`、商家自有域名；含优惠活动页 `/offers` |
 | 商城里的店铺页 | `order.example.com/mall/s/<slug>`，老链接 `/s/<slug>` |
 | 商城首页和新的城市页、分类页 | `order.example.com/` 和第 8 节的新网址 |
-| 商城的其他公开页 | 二手闲置 `/market`、附近广场 `/plaza` 和动态 `/p/:id`、招聘 `/jobs`、个人主页 `/u/:handle` |
+| 商城的其他公开页 | 二手闲置 `/market`、附近广场 `/plaza` 和动态 `/p/:id`、招聘 `/jobs` 和职位 `/jobs/:id`、个人主页 `/u/:handle` |
 | 本地搜索 | Google 商家资料、Apple 商家、Bing 地点的引导 |
 | 分享预览 | 已有的 Open Graph（第 11 节），并入新的首屏 HTML |
 
@@ -147,7 +148,8 @@
 | 顾客发的动态 | `/p/:id` | **收录**（审核通过、没被折叠、发的人没关“搜索引擎”开关） | 自己 | 第 8.7 节 |
 | 附近广场（按城市） | `/plaza/ph/metro-manila`（新） | **收录**（城市开放才有） | 自己 | 第 8.7 节；现在的 `/plaza` 跳到所在城市 |
 | 个人主页 | `/u/:handle` | 主页设成“所有人”、开关开着、至少 3 条公开动态才收录 | 自己 | 第 8.8 节 |
-| 招聘频道和职位 | `/jobs`、`/jobs/:id` | **收录**，职位带 JobPosting | 自己 | 进 Google 招聘搜索（第 7.6 节，Q9） |
+| 招聘频道（按城市、按岗位） | `/jobs`、`/jobs/ph/metro-manila`、`/jobs/ph/metro-manila/cook`（新） | **收录**（满 3 个在招职位才收录） | 自己 | 第 8.9 节 |
+| 职位 | `/jobs/:id` | **收录**，带 JobPosting，进 Google 招聘搜索 | 商城的 `/jobs/:id`（在店铺专属网站上打开也指向它） | 第 7.6、8.9 节 |
 | 二手频道（按城市、按分类） | `/market`、`/market/ph/metro-manila`、`/market/ph/metro-manila/furniture`（新） | **收录**（满 5 件在卖的才收录） | 自己 | 第 8.6 节 |
 | 二手闲置 | `/market/:id` | **收录**（审核通过、在卖或已预订） | 自己 | 第 8.6 节；卖掉、过期按 5.4 处理 |
 | 结算、订单、加单、我的、登录、聊天、扫码点餐、排队、叫号屏、商家后台、平台后台、员工工作台 | `/checkout`、`/o/`、`/t/`、`/q/`、`/me`、`/login`、`/chat`、`/merchant`、`/admin`、`/work`… | 不收录，`robots.txt` 禁止抓取 | — | 私密或无意义；订单、桌台、排队链接里带令牌，绝不能被抓 |
@@ -198,7 +200,8 @@
 | slug 被平台改过 | 301 到新 slug | 新增 `slug_history`，记旧 slug（第 16 节第一批） |
 | 城市页店铺不够 3 家 | 200，`noindex, follow` | 照常显示 |
 | 城市或分类不存在 | 404 | — |
-| 职位过期、下架 | 200，`noindex`，结构化数据去掉 | 照常显示“已结束招聘”，并用 Indexing API 通知 Google（第 9.4 节） |
+| 职位招满、关闭、过期、被折叠 | 200，`noindex`，结构化数据去掉 | 照常显示“已结束招聘”和同城类似职位，并用 Indexing API 通知 Google（第 9.4 节） |
+| 招聘城市页、岗位页不够 3 个在招职位 | 200，`noindex, follow` | 照常显示 |
 | 职位删除 | 410 | — |
 | 闲置已售出 | 200，`noindex`，30 天后 410 | 显示“已售出”和同城类似闲置的链接 |
 | 闲置过期、卖家下架 | 200，`noindex` | 卖家续期或重新上架后恢复收录 |
@@ -240,7 +243,8 @@
 | 商城首页 | `<h1>`，国家 → 城市的链接（只列开放的城市），每个城市下 6 家店的链接，频道入口（招聘、二手、附近广场） |
 | 城市页 | `<h1>`“大马尼拉 外卖和自取”，一段自动生成的介绍（几家店、哪些分类、哪些区），分类链接，店铺列表（店名、区、分类、评分、起送价、营业时间、链接），附近城市链接 |
 | 城市 × 分类页 | 同上，只列这个分类的店，再链到同城其他分类 |
-| 职位 | 职位名、店名、工资、工作地点、工作时间、职责和要求、发布日期、截止日期 |
+| 招聘频道（城市、岗位） | `<h1>`“大马尼拉餐厅招聘 · 厨师”，岗位链接，在招职位列表（职位名、店名、全职/兼职/小时工、工资范围、区名、包吃包住、发布时间、链接），分页链接，同国家其他城市 |
+| 职位 | 职位名、店名（链到店铺）、全职/兼职/小时工、工资、工作地点（门店地址）、每周工时、包吃包住、要求的语言、职责和要求、发布日期、截止日期；同城同岗位职位 6 个 |
 | 动态（店铺或顾客发的） | 发的人（店名，或顾客昵称和头像）、发布时间、正文、图片、标的店和商品（晒单）、点赞数和评论数；店铺的回复。**顾客评论不放进首屏**，脚本加载后照常显示 |
 | 附近广场（城市） | `<h1>`“大马尼拉附近动态”，最新 20 条动态的摘要和链接，热门话题，动态里提到的店的链接 |
 | 二手频道（城市、分类） | `<h1>`，分类链接，最新 30 件在卖闲置（标题、价格、成色、区名、第一张图、链接），分页链接 |
@@ -272,6 +276,7 @@
 | 城市页 | `大马尼拉外卖 - 28 家餐厅在线点餐` / `Food Delivery in Metro Manila – 28 Restaurants` | `大马尼拉 28 家餐厅可以在线点外卖或自取，分布在马卡蒂、帕赛、BGC……中餐 12 家、奶茶 6 家。` |
 | 城市 × 分类 | `大马尼拉中餐外卖 - 12 家` / `Chinese Food Delivery in Metro Manila – 12 Restaurants` | 同上，按分类 |
 | 职位 | `招聘：服务员 - 好吃党（马卡蒂）` / `Hiring: Waiter – Hao Chi Dang, Makati` | 工资、时间、地点 |
+| 招聘频道 | `大马尼拉餐厅招聘厨师 - 12 个职位 · 河马点餐` / `Restaurant Cook Jobs in Metro Manila – 12 Openings` | 工资范围、区、全职兼职 |
 | 动态 | 正文前 30 字 + 店名或昵称 + 城市 | 正文前 75 字 |
 | 附近广场 | `大马尼拉附近动态 - 美食和店铺新鲜事 · 河马点餐` / `What's New in Metro Manila – Food & Local Stores · Hippo Order` | 最近的动态数、热门话题 |
 | 二手频道 | `大马尼拉二手家具 - 46 件在卖 · 河马点餐` / `Used Furniture in Metro Manila – 46 Listings` | 分类、区、价格区间 |
@@ -379,15 +384,38 @@
 
 ### 7.6 职位（JobPosting）
 
-`/jobs/:id` 放 `JobPosting`：`title`、`description`（HTML）、`datePosted`、`validThrough`（职位有截止日期才写，Google 明确说不知道截止日期就不要写，乱写远期日期被处罚过）、`employmentType`（全职 `FULL_TIME`、兼职 `PART_TIME`、临时 `TEMPORARY`）、`hiringOrganization`（店名、店铺网址、logo）、`jobLocation`（门店地址）、`baseSalary`（有工资才写，按小时/天/月）、`directApply: true`（在我们这里能直接投递）。
+只放在职位详情 `/jobs/:id` 上（Google 规定列表页不放 JobPosting），字段对应现有的 `hire_posts`：
 
-招聘频道现在只有中文职位描述的话，就只收录那一种语言（不为职位开 12 种语言）。
+```json
+{
+  "@context": "https://schema.org",
+  "@type": "JobPosting",
+  "title": "中餐炒锅师傅",
+  "description": "<p>负责炒锅，会做川菜优先……</p><p>要求：会说中文或英文。</p>",
+  "datePosted": "2026-11-28",
+  "validThrough": "2026-12-28T23:59:59+08:00",
+  "employmentType": "FULL_TIME",
+  "hiringOrganization": { "@type": "Organization", "name": "好吃党", "sameAs": "https://10002.example.com/", "logo": "https://cdn.example.com/…/logo.png" },
+  "jobLocation": { "@type": "Place", "address": { "@type": "PostalAddress", "streetAddress": "123 Legaspi St, Legaspi Village", "addressLocality": "Makati", "addressRegion": "Metro Manila", "postalCode": "1229", "addressCountry": "PH" } },
+  "baseSalary": { "@type": "MonetaryAmount", "currency": "PHP", "value": { "@type": "QuantitativeValue", "minValue": 18000, "maxValue": 22000, "unitText": "MONTH" } },
+  "workHours": "每周 48 小时",
+  "jobBenefits": "包吃、包住",
+  "directApply": true
+}
+```
+
+- `employmentType`：全职 `full` → `FULL_TIME`，兼职 `part` → `PART_TIME`，小时工 `hourly` → `PART_TIME`（工资单位写 `HOUR`）。
+- `validThrough` 用职位的到期时间 `expires_at`（每个职位都有）。招满、关闭、过期时去掉结构化数据并 `noindex`（5.4），同时调 Indexing API。不写任何“远期”日期：Google 明确说不知道截止日期就不写，乱写被人工处罚过。
+- `baseSalary` 用 `pay_min`–`pay_max` 和 `pay_unit`（时/天/月）。这是店铺写的工资，原样显示，不涉及订单金额。
+- 要求的语言（`langs`）、每周工时、包吃包住写进 `description` 和 `workHours`、`jobBenefits`。
+- 职位按店铺写的那种语言（`hire_posts.lang`）收录一种，不开多语言网址。
+- 规范网址：职位只认商城的 `order.example.com/jobs/:id`。店铺专属网站上“本店在招”点开的职位页 canonical 也指向它，避免同一个职位在 Google 招聘里出现两次。
 
 ### 7.7 分享卡片（Open Graph）
 
 每个公开页面都有 `og:title`、`og:description`、`og:image`、`og:url`（为准的网址）、`og:locale`（和备用语言 `og:locale:alternate`）、`og:site_name`、`twitter:card`。内容沿用 `LinkPreview`：店铺用封面图、商品用商品图和价格。补两处：图片走 CDN 的 1200×630 裁剪版本（现在直接用原图，可能太大或比例不对）；`og:locale` 跟页面语言。
 
-## 8. 商城的城市页、分类页，二手闲置和附近广场（新）
+## 8. 商城的城市页、分类页，二手闲置、附近广场和招聘（新）
 
 ### 8.1 网址
 
@@ -520,6 +548,26 @@ brian 2026-11-30 20:49 补充：“二手闲置、附近动态等页面也需要
 - 结构化数据：`ProfilePage`（Google 2023 年起支持，用于讨论区和社交内容的作者页），里面是 `Person`（昵称、头像、简介）。
 - “吃过的店”默认不公开（已有），公开了也不进首屏 HTML。
 
+### 8.9 招聘
+
+brian 2026-11-30 20:56 补充：招聘页面也要能被 Google 抓到。招聘是最适合 SEO 的一块：Google 搜索里有专门的招聘结果，海外华人找餐厅工作也习惯直接搜“马尼拉 厨师 招聘”。
+
+**网址**：
+
+| 页面 | 网址 | 收录条件 |
+|---|---|---|
+| 招聘首页 | `/jobs` | 收录；首屏列开放城市的招聘页链接 |
+| 城市 | `/jobs/ph/metro-manila` | 城市开放，且满 3 个在招职位 |
+| 城市 × 岗位 | `/jobs/ph/metro-manila/cook` | 满 3 个在招职位；岗位就是现有的 10 个（`waiter`、`cashier`、`cook`、`kitchen_help`、`dishwasher`、`packer`、`rider`、`drinks`、`manager`、`other`） |
+| 职位 | `/jobs/88` | 审核通过（`published`）且在招（`open`） |
+
+- 城市用 8.1 同一个 `plazas.slug`；现在 `/jobs` 的筛选（全职兼职、最低工资、包吃包住、语言、距离）不进网址收录，只有城市和岗位有自己的网址。
+- 城市页、岗位页：`CollectionPage` + `ItemList` + `BreadcrumbList`（招聘 › 大马尼拉 › 厨师），不放 JobPosting。
+- 职位页的结构化数据见 7.6；职位上架、改动、招满、关闭、过期、删除都调 Indexing API（9.4），Google 官方推荐招聘用它而不是只靠 sitemap。
+- 店铺页“本店在招”是真链接，指向商城的 `/jobs/:id`；职位页的店名链回店铺为准的网址。招聘和店铺互相带站内链接。
+- 防假职位：只有审核通过的才收录（SECONDHAND_JOBS_DESIGN 的审核和“门店有真实地址、真实订单”这层认证照旧）；被举报折叠的马上 `noindex` 并通知 Google。
+- 求职者的求职名片、投递记录都不公开，不收录（`/me/jobs` 在 robots 里禁止）。
+
 ## 9. sitemap、robots、通知搜索引擎
 
 ### 9.1 sitemap
@@ -528,7 +576,7 @@ brian 2026-11-30 20:49 补充：“二手闲置、附近动态等页面也需要
 
 | 网址 | sitemap 内容 |
 |---|---|
-| `order.example.com/sitemap.xml`（索引） | 指向 `sitemap-mall.xml`（首页、国家、城市、城市 × 分类）、`sitemap-stores.xml`（每家店为准的网址，可以跨域列出，见下）、`sitemap-jobs.xml`、`sitemap-market.xml`（二手城市页、分类页和可收录的闲置）、`sitemap-plaza.xml`（广场城市页、可收录的动态，按月分片）、`sitemap-people.xml`（可收录的个人主页） |
+| `order.example.com/sitemap.xml`（索引） | 指向 `sitemap-mall.xml`（首页、国家、城市、城市 × 分类）、`sitemap-stores.xml`（每家店为准的网址，可以跨域列出，见下）、`sitemap-jobs.xml`（招聘城市页、岗位页和在招职位）、`sitemap-market.xml`（二手城市页、分类页和可收录的闲置）、`sitemap-plaza.xml`（广场城市页、可收录的动态，按月分片）、`sitemap-people.xml`（可收录的个人主页） |
 | `10002.example.com/sitemap.xml` | 这家店为准的网址，各收录语言一条，带 `hreflang` |
 | 自有域名 `/sitemap.xml` | 同上 |
 
@@ -585,7 +633,7 @@ Sitemap: https://order.example.com/sitemap.xml
 
 ### 9.4 职位的 Indexing API
 
-职位上架、改动、过期、下架时，worker 调 Google Indexing API（`URL_UPDATED` / `URL_DELETED`）。要在平台后台填一个 Google 服务账号的 JSON 密钥（放在“密钥设置”里，和其他外部密钥一样）。没填就只靠 sitemap。
+职位上架、改动时调 `URL_UPDATED`；招满、关闭、过期、被折叠、删除时调 `URL_DELETED`（worker 做，失败重试）。Indexing API 官方只给职位和直播用，所以只用在职位上。要在平台后台“密钥设置”里填一个 Google 服务账号的 JSON 密钥（和其他外部密钥一样），并在 Search Console 里把这个服务账号加为所有者。没填就只靠 sitemap 和 `lastmod`。
 
 ### 9.5 AI 爬虫（Q12）
 
@@ -642,14 +690,14 @@ Sitemap: https://order.example.com/sitemap.xml
 ### 13.2 平台后台：“系统 → 搜索引擎”页（效果图 07）
 
 - **验证和提交**：Google Search Console 验证码（`<meta name="google-site-verification">`，也支持 DNS 方式说明）、Bing 验证码、IndexNow 密钥（自动生成）、Indexing API 服务账号（在“密钥设置”）。
-- **收录开关**：城市页门槛（默认 3 家店）、二手城市页门槛（默认 5 件）、收录哪些语言的规则（默认 5.3 的推荐）、二手和广场是否收录（默认收录，出问题时可以一键整块 `noindex`）、动态最少字数（默认 10）、AI 爬虫两类开关、整站紧急 `noindex`（测试环境用：没配主域名的测试站默认整站 `noindex`，避免测试数据被收录）。
+- **收录开关**：城市页门槛（默认 3 家店）、二手城市页门槛（默认 5 件）、招聘城市页门槛（默认 3 个职位）、收录哪些语言的规则（默认 5.3 的推荐）、二手和广场是否收录（默认收录，出问题时可以一键整块 `noindex`）、动态最少字数（默认 10）、AI 爬虫两类开关、整站紧急 `noindex`（测试环境用：没配主域名的测试站默认整站 `noindex`，避免测试数据被收录）。
 - **状态**：sitemap 里有多少网址（按类型）、最近一次 IndexNow 推送结果、Indexing API 最近的调用和错误。
 - **按城市暂停收录**：每个城市的店铺、二手、广场各有多少可收录、够不够门槛；某个城市出现广告或诈骗时，把它的二手或广场整块设为 `noindex`。
 - **看首屏**：输入任意网址，显示服务器给出的 HTML、标题、canonical、hreflang、结构化数据（并提供“用 Google 富媒体搜索结果测试打开”的链接），方便排查。
 
 ## 14. 怎么看效果
 
-- **Search Console**：收录数（按 sitemap 分组）、展示和点击（按页面类型：店铺、城市、职位、二手、广场）、核心网页指标。
+- **Search Console**：收录数（按 sitemap 分组）、展示和点击（按页面类型：店铺、城市、招聘、二手、广场）、招聘富结果报告、核心网页指标。
 - **订单来源**：顾客从搜索引擎进来（`document.referrer` 是 Google、Bing 等，或带 `utm_source=google&utm_medium=gbp`）时，前端在本次访问里记下来源，下单时带上，订单记一个“来源渠道”（search / gbp / social / direct）。商家对账页不用动，在“经营数据”里多一个按来源统计（第五批，非金额字段）。
 - **目标（上线后 3 个月看）**：开放的店铺 90% 以上被 Google 收录；店名搜索时专属页面排第一页；城市页、二手和广场开始有展示和点击；来自搜索的订单占比；从搜索进二手和广场的新顾客数。
 
@@ -670,7 +718,7 @@ Sitemap: https://order.example.com/sitemap.xml
 |---|---|---|
 | **第一批：急修** | Nginx `$link_reader` 去掉 googlebot/bingbot/applebot；按 Host 生成 `robots.txt` 和 `sitemap.xml`（商城、店铺号网址、自有域名）；店铺页和商城店铺页的 canonical 先放进服务器给的 HTML（复用 `indexWithPreview` 的做法）并加上自有域名；不存在的店 404、删除 410、`/s/<slug>` 服务端 301；`slug_history` 和改 slug 301；私密页 `noindex` 和 `X-Robots-Tag`；测试站整站 `noindex` 开关 | Nginx、Go 少量；1 个迁移 |
 | **第二批：首屏 HTML 和结构化数据** | `/__page`（Nginx 转发、退回机制、取 index.html、缓存）；店铺页、商城首页、职位、店铺动态的首屏 HTML 和 `<head>`；Restaurant/Menu/Breadcrumb/JobPosting/WebSite；标题描述模板进 `systexts`（12 种语言）；删掉 `$link_reader`；语言前缀网址、`hreflang`、`localePath()`、每店收录语言规则 | Go 新模块、Nginx、前端路由小改 |
-| **第三批：商城城市页** | `plazas.slug`；国家、城市、城市 × 分类页（Vue 页面 + 首屏 HTML）；商城首页和页底的城市链接；分类横条改链接；sitemap 加城市；IndexNow；Indexing API；平台后台“搜索引擎”页 | Go、前端新页面、1 个迁移 |
+| **第三批：商城城市页和招聘** | `plazas.slug`；国家、城市、城市 × 分类页（Vue 页面 + 首屏 HTML）；商城首页和页底的城市链接；分类横条改链接；招聘城市页和城市 × 岗位页、职位 canonical 统一到商城；sitemap 加城市和招聘；IndexNow；Indexing API；平台后台“搜索引擎”页 | Go、前端新页面、1 个迁移 |
 | **第四批：二手闲置和附近广场** | 二手城市页、分类页（`/market/<国家>/<城市>/<分类>`）和闲置的首屏 HTML、Product 结构化数据；广场按城市的网址（`/plaza/<国家>/<城市>`）、动态的首屏 HTML、DiscussionForumPosting；个人主页 ProfilePage 和收录条件；隐私设置“搜索引擎”开关（`community_profiles` 加一列）和隐私政策文字；卖掉、过期、折叠、删除时的 `noindex` / 410 和通知；sitemap 加二手、广场、个人主页；平台后台整块 `noindex` 开关 | Go、前端路由、1 个迁移 |
 | **第五批：商家端和速度** | 商家“搜索引擎”卡（体检、预览、Google 商家资料引导、其他主页）；订单来源渠道；首屏 `boot` 数据；图片尺寸和 WebP；入口脚本拆分；1200×630 分享图 | 前端为主、1 个迁移 |
 
@@ -678,7 +726,7 @@ Sitemap: https://order.example.com/sitemap.xml
 
 ## 17. 测试和验收
 
-- **Go 测试**：每种页面的状态码（200/301/404/410）、`<head>` 内容（标题、canonical、hreflang、robots）、JSON-LD 能解析且字段齐全、首屏 HTML 转义、私密页 `noindex`、价格和 `StorefrontOf` 一致、配送范围不出现在任何公开 HTML；待审核、折叠、已删除、关了“搜索引擎”开关的动态和闲置不进 sitemap 且带 `noindex`；闲置的首屏 HTML 和结构化数据里没有坐标；顾客评论不在动态的首屏 HTML 里。
+- **Go 测试**：每种页面的状态码（200/301/404/410）、`<head>` 内容（标题、canonical、hreflang、robots）、JSON-LD 能解析且字段齐全、首屏 HTML 转义、私密页 `noindex`、价格和 `StorefrontOf` 一致、配送范围不出现在任何公开 HTML；待审核、折叠、已删除、关了“搜索引擎”开关的动态和闲置不进 sitemap 且带 `noindex`；闲置的首屏 HTML 和结构化数据里没有坐标；顾客评论不在动态的首屏 HTML 里；招满、关闭、过期的职位没有 JobPosting 且带 `noindex`，`validThrough` 等于 `expires_at`；职位在店铺专属网站上的 canonical 指向商城。
 - **e2e**：`e2e/seo.cjs`：用不同 User-Agent（普通浏览器、Googlebot、WhatsApp、不跑脚本的 curl）请求同一个店铺页，拿到的 HTML 一样；浏览器里首屏内容被 Vue 接管、没有报错；带语言前缀的页面语言正确。
 - **手工**：Google 富媒体搜索结果测试、Schema 校验器、PageSpeed Insights、Search Console 的“网址检查”看 Google 渲染出来的样子；上线后两周看收录和错误报告。
 
@@ -707,7 +755,7 @@ Sitemap: https://order.example.com/sitemap.xml
 | Q6 | 店铺“筹备中”、平台停用、删除的页面怎么处理 | **筹备中和停用 `noindex`，删除 410，暂停营业照常收录** | 暂停营业也 `noindex` |
 | Q7 | 结构化数据里写不写评分 | **满 5 条才写**（Google 不显示星星，但 Bing 和 AI 能用） | 不写 |
 | Q8 | 结构化数据里的价格 | **只写原价（品牌价），活动价只写文字标签** | 写活动价（要在服务端另算一份，违反铁规则，不推荐） |
-| Q9 | 招聘职位进 Google 招聘 | **做**（JobPosting + Indexing API） | 只做普通收录 |
+| Q9 | 招聘（收录已按 brian 要求做）：要不要接 Google Indexing API，让职位上下架几分钟内同步到 Google 招聘 | **接**（要一个 Google 服务账号，平台后台填密钥） | 不接，只靠 sitemap（职位下架后 Google 可能还显示几天） |
 | Q10 | 二手闲置卖掉、过期后怎么处理（收录已按 brian 要求做） | **卖掉后页面留 30 天显示“已售出”、不收录，之后 410；过期或下架的不收录，续期后恢复** | 卖掉马上 410（外链和分享出去的链接会直接打不开） |
 | Q11 | 顾客发的内容（收录已按 brian 要求做）：隐私设置里“让搜索引擎显示我发的内容”开关默认开还是关；个人主页收不收录 | **开关默认开**（发到广场、二手本来就是公开的，多数社交平台的公开内容默认也能被搜到）；**个人主页只有设成“所有人”、开关开着、至少 3 条动态才收录** | 开关默认关（顾客要自己打开，收录量会少很多）；个人主页一律不收录 |
 | Q12 | AI 爬虫 | **AI 搜索和 AI 训练都允许**，后台可以一键禁止训练类 | 只允许 AI 搜索，禁止训练 |

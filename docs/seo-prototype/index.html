@@ -105,7 +105,7 @@
   .kv { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; font-size: 13px; align-items: center; }
   .kv .k { color: #6b7280; }
   input.f { border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 8px; font: inherit; width: 100%; }
-  .stat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
   .stat div { background: #f9fafb; border-radius: 8px; padding: 10px; }
   .stat b { font-size: 20px; display: block; }
   .stat span { font-size: 12px; color: #6b7280; }
@@ -415,6 +415,7 @@
           <div><b>58</b><span>商城城市页和分类页</span></div>
           <div><b>1,904</b><span>二手（城市页 + 闲置）</span></div>
           <div><b>6,215</b><span>广场（城市页 + 动态 + 主页）</span></div>
+          <div><b>486</b><span>招聘（城市页 + 在招职位）</span></div>
         </div>
       </div>
       <div class="grid2">
@@ -431,6 +432,7 @@
           <h3>收录规则</h3>
           <div class="kv">
             <span class="k">商城城市页门槛</span><span>满 <input class="f" style="width:56px" value="3"> 家开放的店</span>
+            <span class="k">招聘城市页门槛</span><span>满 <input class="f" style="width:56px" value="3"> 个在招职位</span>
             <span class="k">二手城市页门槛</span><span>满 <input class="f" style="width:56px" value="5"> 件在卖</span>
             <span class="k">动态最少字数</span><span><input class="f" style="width:56px" value="10"> 字（有图片不限）</span>
             <span class="k">收录二手闲置</span><span class="sw" style="transform:scale(.8);transform-origin:left"></span>
@@ -442,14 +444,57 @@
         </div>
       </div>
       <div class="ox">
-        <h3>按城市暂停收录 <small>某个城市出现广告或诈骗时，把它的二手或广场整块设为不收录</small></h3>
+        <h3>按城市暂停收录 <small>某个城市出现广告、假职位或诈骗时，把它的招聘、二手或广场整块设为不收录</small></h3>
         <table class="t2">
-          <tr><th>城市</th><th>店铺</th><th>二手</th><th>广场</th><th></th></tr>
-          <tr><td>大马尼拉</td><td>28 家 <span class="pill">收录</span></td><td>412 件 <span class="pill">收录</span></td><td>2,310 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
-          <tr><td>宿务</td><td>4 家 <span class="pill">收录</span></td><td>3 件 <span class="pill w">不够 5 件</span></td><td>96 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
-          <tr><td>金边</td><td>2 家 <span class="pill w">未开放</span></td><td>—</td><td>—</td><td></td></tr>
+          <tr><th>城市</th><th>店铺</th><th>招聘</th><th>二手</th><th>广场</th><th></th></tr>
+          <tr><td>大马尼拉</td><td>28 家 <span class="pill">收录</span></td><td>41 个 <span class="pill">收录</span></td><td>412 件 <span class="pill">收录</span></td><td>2,310 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
+          <tr><td>宿务</td><td>4 家 <span class="pill">收录</span></td><td>2 个 <span class="pill w">不够 3 个</span></td><td>3 件 <span class="pill w">不够 5 件</span></td><td>96 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
+          <tr><td>金边</td><td>2 家 <span class="pill w">未开放</span></td><td>—</td><td>—</td><td>—</td><td></td></tr>
         </table>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 招聘在搜索结果里 -->
+<section class="shot" id="s8" style="width:1160px">
+  <div class="cap">08 招聘被收录后<small>示意图，Google 招聘结果的样子由 Google 决定</small></div>
+  <div class="cols">
+    <div class="col">
+      <div class="serp">
+        <div class="q">马尼拉 中餐 厨师 招聘</div>
+        <div style="border:1px solid #dadce0;border-radius:12px;padding:12px 14px;max-width:560px;margin-bottom:16px">
+          <div style="font-size:15px;margin-bottom:8px">招聘信息</div>
+          <div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid #eee"><span class="fav" style="background:#fbe7b3;width:40px;height:40px;border-radius:8px">好</span><div><div style="color:#202124">中餐炒锅师傅</div><div class="d">好吃党 · Makati, Metro Manila · 来自 河马点餐</div><div class="rich"><span>2 天前</span><span>全职</span><span>₱18,000–22,000/月</span><span>包吃包住</span></div></div></div>
+          <div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid #eee"><span class="fav" style="background:#fbe7b3;width:40px;height:40px;border-radius:8px">川</span><div><div style="color:#202124">川菜厨师</div><div class="d">川味小馆 · Taguig, Metro Manila · 来自 河马点餐</div><div class="rich"><span>5 天前</span><span>全职</span><span>₱20,000–25,000/月</span></div></div></div>
+          <div style="color:#1a0dab;font-size:13px;padding-top:6px">查看另外 10 个职位 →</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>每个职位带 JobPosting：工资、全职兼职、地点、截止日期</li>
+        <li>上架、招满、过期几分钟内通知 Google（Indexing API）</li>
+        <li>只收录审核通过、在招的职位；求职者的资料不公开</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="serp">
+        <div class="q">metro manila restaurant jobs</div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › en › jobs › ph › metro-manila</div></div>
+          <div class="t">Restaurant Jobs in Metro Manila – 41 Openings · Hippo Order</div>
+          <div class="d">41 restaurant jobs in Metro Manila: cooks, waiters, cashiers, riders… in Makati, BGC and Pasay. Full-time and part-time, many with meals and housing.</div>
+        </div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › jobs › ph › metro-manila › cook</div></div>
+          <div class="t">大马尼拉餐厅招聘厨师 - 12 个职位 · 河马点餐</div>
+          <div class="d">大马尼拉 12 家餐厅在招厨师，月薪 ₱16,000–28,000，分布在马卡蒂、BGC、帕赛，多数包吃，部分包住。</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>按城市、按岗位出页面，满 3 个在招职位才收录</li>
+        <li>店铺页“本店在招”和职位页互相链接</li>
+        <li>职位只认商城的网址，店铺网站上打开的也指过来，不重复</li>
+      </ul>
     </div>
   </div>
 </section>
