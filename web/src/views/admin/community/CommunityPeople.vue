@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDate, fmtDateTime } from '../util'
-import { cleanup, MUTE_DAYS, mute, people, person, RULES, unmute, type CommunityPerson, type PeopleRow } from './community'
+import { cleanup, marketOff, marketOn, MUTE_DAYS, mute, people, person, RULES, unmute, type CommunityPerson, type PeopleRow } from './community'
 
 const route = useRoute(), router = useRouter()
 const q = ref(''), filter = ref('all')
@@ -33,6 +33,9 @@ const open = (r: PeopleRow) => router.replace({ query: { id: String(r.customer_i
 
 const m = reactive({ days: 7, rule: 0, note: '' })
 const c = reactive({ days: 7, rule: 0, note: '' })
+const mk = reactive({ days: 7, rule: 0, note: '' })
+const doMarketOff = () => run(async () => { await marketOff(id.value, mk.days, mk.rule, mk.note.trim()) })
+const doMarketOn = () => { if (confirm(t('cy.market_on_confirm'))) void run(async () => { await marketOn(id.value) }) }
 async function run(f: () => Promise<string | void>) {
   busy.value = true; error.value = ''; note.value = ''
   try { const msg = await f(); if (msg) note.value = msg; await read(); await load() } catch (e) { error.value = communityError(e) } finally { busy.value = false }
@@ -70,7 +73,8 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
           <h3>{{ cur.nickname || '—' }} <span class="tag">{{ t('cy.level.' + cur.level) }}</span>
             <span class="tag" :class="cur.muted_forever || cur.muted_until ? 'bad' : 'ok'" data-testid="cyp-state">{{ state(cur) }}</span></h3>
           <div class="small muted">{{ cur.handle }} · {{ cur.phone }} · {{ t('cy.joined', { day: fmtDate(cur.joined) }) }}</div>
-          <div class="small">{{ t('cy.counts', { p: cur.posts, c: cur.comments, r: cur.reported, x: cur.reports }) }} · {{ t('cy.c_strikes') }} {{ cur.strikes }}</div>
+          <div class="small">{{ t('cy.counts', { p: cur.posts, c: cur.comments, r: cur.reported, x: cur.reports }) }} · {{ t('cy.listings_n', { n: cur.listings }) }} · {{ t('cy.c_strikes') }} {{ cur.strikes }}</div>
+          <div v-if="cur.market_off_forever || cur.market_off_until" class="small"><span class="tag bad" data-testid="cyp-market-state">{{ cur.market_off_forever ? t('cy.market_off_forever') : t('cy.market_off_until', { day: fmtDateTime(cur.market_off_until ?? null) }) }}</span></div>
         </div>
         <div class="card acts">
           <form class="act" @submit.prevent="doMute">
@@ -80,6 +84,15 @@ const state = (r: { muted_until?: string; muted_forever?: boolean }) => r.muted_
             <input v-model="m.note" maxlength="500" :placeholder="t('cy.note')" />
             <button class="btn primary small" :disabled="busy || !m.rule" data-testid="cyp-mute">{{ t('cy.do_mute') }}</button>
             <button v-if="cur.muted_until || cur.muted_forever" type="button" class="btn small" :disabled="busy" data-testid="cyp-unmute" @click="doUnmute">{{ t('cy.do_unmute') }}</button>
+          </form>
+          <form class="act" @submit.prevent="doMarketOff">
+            <b>{{ t('cy.do_market_off') }}</b>
+            <select v-model.number="mk.days" data-testid="cyp-market-days"><option v-for="n in MUTE_DAYS.filter(x => x)" :key="n" :value="n">{{ t('cy.mute_' + n) }}</option></select>
+            <select v-model.number="mk.rule" required data-testid="cyp-market-rule"><option :value="0" disabled>{{ t('cy.rule') }}</option><option v-for="r in RULES" :key="r" :value="r">{{ t('cy.rule.' + r) }}</option></select>
+            <input v-model="mk.note" maxlength="500" :placeholder="t('cy.note')" />
+            <button class="btn primary small" :disabled="busy || !mk.rule" data-testid="cyp-market-off">{{ t('cy.do_market_off') }}</button>
+            <button v-if="cur.market_off_until || cur.market_off_forever" type="button" class="btn small" :disabled="busy" data-testid="cyp-market-on" @click="doMarketOn">{{ t('cy.do_market_on') }}</button>
+            <small class="muted">{{ t('cy.market_hint') }}</small>
           </form>
           <form class="act" @submit.prevent="doCleanup">
             <b>{{ t('cy.do_cleanup') }}</b>

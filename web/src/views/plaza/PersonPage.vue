@@ -5,7 +5,7 @@
 // and the name only. "…" reports the page or blocks them; one's own page
 // leads to the profile and the privacy settings.
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, coverOf, personPage, plazaError, type PersonPage as Page } from '../../plaza'
 import { avatarOf } from '../../posts'
@@ -15,12 +15,23 @@ import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, note, reportIt, signedIn } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
+import { personListings, type ListingCard } from '../../market'
+import { mall } from '../../mall'
+import ListingGrid from '../market/ListingGrid.vue'
 
 const props = defineProps<{ handle: string }>()
 const router = useRouter()
 const page = ref<Page | null>(null)
 const error = ref(''), busy = ref(false), menu = ref(false)
-const tab = ref<'posts' | 'stores'>('posts')
+const route = useRoute()
+const tab = ref<'posts' | 'stores' | 'selling'>(route.query.tab === 'selling' ? 'selling' : 'posts')
+// what they sell in the second-hand channel (docs/SECONDHAND_JOBS_DESIGN.md §13)
+const sells = ref<ListingCard[] | null>(null)
+async function loadSells() {
+  if (sells.value) return
+  try { sells.value = (await personListings(props.handle, mall.loc?.lat ?? undefined, mall.loc?.lng ?? undefined)).listings } catch { sells.value = [] }
+}
+watch(() => [tab.value, page.value?.selling ?? 0, page.value?.hidden] as const, ([tb, n, hid]) => { if (n && (tb === 'selling' || hid)) void loadSells() })
 
 async function load(more = false) {
   busy.value = true
@@ -32,7 +43,7 @@ async function load(more = false) {
   busy.value = false
 }
 onMounted(() => load())
-watch(() => props.handle, () => { page.value = null; void load() })
+watch(() => props.handle, () => { page.value = null; sells.value = null; void load() })
 
 const face = computed(() => page.value ? { kind: 'customer' as const, name: page.value.name, handle: page.value.handle, avatar: page.value.avatar } : null)
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
@@ -101,10 +112,15 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
             <button type="button" @click="block(!page.blocked)">⦸ {{ page.blocked ? t('pz.unblock') : t('pz.block') }}<small>{{ t('pz.block_sub') }}</small></button>
           </div>
         </div>
+        <div v-if="page.hidden && page.selling && sells?.length" data-testid="person-selling">
+          <h3 class="sellh">{{ t('xz.my.selling') }} {{ page.selling }}</h3>
+          <ListingGrid :items="sells" :seller="false" />
+        </div>
         <template v-else>
           <nav class="tabs">
             <button type="button" :class="{ on: tab === 'posts' }" data-testid="person-tab-posts" @click="tab = 'posts'">{{ t('pz.posts_n') }} {{ page.posts }}</button>
             <button v-if="page.stores.length" type="button" :class="{ on: tab === 'stores' }" data-testid="person-tab-stores" @click="tab = 'stores'">{{ t('pz.stores_eaten') }} {{ page.stores.length }}</button>
+            <button v-if="page.selling" type="button" :class="{ on: tab === 'selling' }" data-testid="person-tab-selling" @click="tab = 'selling'">{{ t('xz.my.selling') }} {{ page.selling }}</button>
           </nav>
           <p v-if="page.visibility === 'month' && !page.mine" class="muted small month">{{ t('pz.month_only') }}</p>
           <template v-if="tab === 'posts'">
@@ -119,6 +135,10 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
             </div>
             <div v-if="page.more" class="more"><button type="button" class="btn" :disabled="busy" @click="load(true)">{{ t('fd.more') }}</button></div>
           </template>
+          <div v-else-if="tab === 'selling'" data-testid="person-selling">
+            <p v-if="!sells" class="muted none">{{ t('loading') }}</p>
+            <ListingGrid v-else :items="sells" :seller="false" />
+          </div>
           <div v-else class="stores" data-testid="person-stores">
             <router-link v-for="s in page.stores" :key="s.slug" :to="storePath(s.slug ?? '')" class="st">
               <span class="lg" :style="s.color && !s.logo ? { background: s.color } : {}"><img v-if="s.logo" :src="s.logo" alt="" /><template v-else>{{ [...s.name][0] }}</template></span>
@@ -134,6 +154,7 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
 </template>
 
 <style scoped>
+.sellh { margin: 16px 0 8px; font-size: 15px; }
 .person { min-height: 100vh; padding-bottom: calc(var(--tabbar-h) + 24px); }
 .ph-top { background: var(--red-bg); color: #fff; padding-bottom: 16px; }
 .bar { display: flex; align-items: center; height: 48px; padding: 0 4px; max-width: 960px; margin: 0 auto; }

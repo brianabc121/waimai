@@ -16,7 +16,7 @@ const props = defineProps<{
   // the customer's: the application's interview and whether the phone was given
   interview?: Interview | null; status?: string; phoneSent?: boolean; storeName?: string
 }>()
-const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: [] }>()
+const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
 const body = ref(''), busy = ref(false), error = ref(''), note = ref('')
 const reporting = ref<number | null>(null)
@@ -29,7 +29,10 @@ const say = (s: string) => { note.value = s; window.setTimeout(() => { note.valu
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 const newDay = (i: number) => i === 0 || dayOf(props.deal.messages[i - 1].at) !== dayOf(props.deal.messages[i].at)
-const otherSender = computed(() => props.side === 'customer' ? 'other' : 'customer')
+// a listing's conversation says who did what (both sides are people)
+const who = (m: { sender: string; mine: boolean }) => props.deal.kind === 'listing' && m.sender !== 'system'
+  ? (m.mine ? t('dl.you') : t('dl.them')) + (/^(zh|ja)/.test(locale.value) ? '' : ' ') : ''
+const lastMeet = computed(() => [...props.deal.messages].reverse().find(m => m.kind === 'meet')?.id ?? 0)
 
 async function send() {
   const text = body.value.trim()
@@ -68,7 +71,7 @@ onMounted(() => { void scrollDown(); markRead() })
         <div v-if="newDay(i)" class="day">{{ dayOf(m.at) }}</div>
         <!-- what happened: centred -->
         <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event">
-          {{ t('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
+          {{ who(m) }}{{ t('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
         <!-- the platform's warning, to one side -->
         <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip">
           <b>⚠ {{ t('dl.tip') }}</b><p v-for="tg in m.data.tags ?? []" :key="tg">{{ riskText(tg) }}</p></div>
@@ -96,6 +99,23 @@ onMounted(() => { void scrollDown(); markRead() })
             <small v-if="m.by" class="by">{{ m.by }} · {{ hhmm(m.at) }}</small>
           </div>
         </div>
+        <!-- the card to meet, of a listing (§6.4) -->
+        <div v-else-if="m.kind === 'meet'" class="row" :class="{ mine: m.mine }">
+          <div class="ivc meet" data-testid="deal-meet" :data-state="m.data.state">
+            <b class="mh">📅 {{ t('xz.m.title') }}</b>
+            <p><span>{{ t('xz.m.at') }}</span>{{ timeText(m.data.at) }}</p>
+            <p><span>{{ t('xz.m.place') }}</span>{{ m.data.place }}</p>
+            <small v-if="m.data.state === 'ok'" class="done">✓ {{ t('xz.m.state_ok') }}</small>
+            <small v-else-if="m.data.state === 'no'" class="muted">{{ t('xz.m.state_no') }}</small>
+            <small v-else-if="m.data.state === 'replaced' || m.id !== lastMeet" class="muted">{{ t('xz.m.state_replaced') }}</small>
+            <div v-else-if="!m.mine && writable" class="acts">
+              <button type="button" class="btn small" data-testid="meet-no" @click="emit('meet', m.id, false)">{{ t('xz.m.no') }}</button>
+              <button type="button" class="btn primary small" data-testid="meet-ok" @click="emit('meet', m.id, true)">{{ t('xz.m.ok') }}</button>
+            </div>
+            <small v-else class="muted">{{ t('xz.m.asked') }}</small>
+            <small class="muted">{{ t('xz.m.note') }}</small>
+          </div>
+        </div>
         <!-- the store asks for the phone number -->
         <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask">
           <template v-if="side === 'customer'">{{ t('dl.phone_ask') }}
@@ -110,11 +130,12 @@ onMounted(() => { void scrollDown(); markRead() })
           <div class="bub" :class="{ gone: m.removed }">
             <template v-if="m.removed">{{ t('dl.removed') }}</template>
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
+            <a v-else-if="m.kind === 'photo'" :href="m.data.url" target="_blank" rel="noopener" class="pic" data-testid="deal-photo"><img :src="m.data.url" alt="" /></a>
             <template v-else>{{ m.body }}</template>
             <small class="meta">
               <template v-if="m.by">{{ m.by }} · </template>{{ hhmm(m.at) }}
               <template v-if="m.mine && m.id <= deal.other_read_id"> · {{ t('dl.read') }}</template>
-              <button v-if="m.sender === otherSender && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
+              <button v-if="!m.mine && m.sender !== 'system' && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
             </small>
           </div>
         </div>
@@ -158,6 +179,10 @@ onMounted(() => { void scrollDown(); markRead() })
 .ivc .chg input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .ivc .done { color: #23784b; margin-top: 4px; }
 .ivc .by { color: var(--muted); font-size: 11px; }
+.ivc.meet { padding: 0 0 10px; overflow: hidden; }
+.ivc.meet > * { margin-inline: 12px; }
+.ivc.meet .mh { margin: 0 0 4px; padding: 8px 12px; background: var(--red, #9b1c1c); color: #fff; }
+.pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }
 .dbox textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; max-height: 120px; }
 .dnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }

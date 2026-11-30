@@ -33,6 +33,8 @@ onMounted(() => { void load(); void rules().then(r => { appealDays.value = r.app
 watch([status, kind, source], load)
 
 const d = reactive({ decision: 'remove', rule: 0, note: '', mute: 0, pause: 0, tr: '' })
+// a listing, or a message of a listing's conversation: the stop is in the market, not the community (§8.6)
+const market = computed(() => cur.value?.kind === 'listing' || !!cur.value?.content?.link?.startsWith('/market/'))
 async function read() {
   cur.value = null; d.tr = ''
   if (!openId.value) return
@@ -51,6 +53,8 @@ async function translate() {
 }
 
 const customer = computed(() => !!cur.value?.customer_id)
+// the words that were hit; "#flag" is why it was held, shown with the flags
+const words = computed(() => (cur.value?.hit_words ?? []).filter(w => !w.startsWith('#')))
 const excerpt = computed(() => [...(cur.value?.content?.body ?? '')].slice(0, 20).join('') + ((cur.value?.content?.body.length ?? 0) > 20 ? '…' : ''))
 const notice = computed(() => {
   const c = cur.value
@@ -124,7 +128,7 @@ function keys(e: KeyboardEvent) {
         <span class="tag">{{ t('cy.p3') }} {{ counts.p3 ?? 0 }}</span>
       </span>
       <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
-        <option value="job">{{ t('cy.k_job') }}</option><option value="deal">{{ t('cy.k_deal') }}</option></select>
+        <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="deal">{{ t('cy.k_deal') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyq-error">{{ error }}</div>
@@ -170,12 +174,12 @@ function keys(e: KeyboardEvent) {
             </template>
             <div v-if="cur.content?.link || cur.content?.flags?.length" class="finds">
               <div v-if="cur.content.flags?.length" data-testid="cyq-flags"><span class="tag warn">{{ t('cy.flags') }}</span> {{ cur.content.flags.map(f => t('hr.flag.' + f)).join('、') }}</div>
-              <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ t('cy.open_job') }} ↗</a>
+              <a v-if="cur.content.link" :href="cur.content.link" target="_blank" rel="noopener" class="small">{{ market ? t('cy.open_listing') : t('cy.open_job') }} ↗</a>
             </div>
             <div v-if="cur.content?.thread?.length" class="thread" data-testid="cyq-thread">
               <h3>{{ t('cy.thread') }}</h3>
               <div v-for="m in cur.content.thread" :key="m.id" class="msg" :class="[m.sender, { hit: m.id === cur.target_id }]">
-                <small class="muted">{{ t('cy.side.' + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
+                <small class="muted">{{ t((market ? 'cy.side_m.' : 'cy.side.') + m.sender) }} · {{ fmtDateTime(m.at) }}<template v-if="m.id === cur.target_id"> · <b>{{ t('cy.reported_msg') }}</b></template></small>
                 <div>{{ m.body || m.kind }}</div>
                 <div v-if="m.risk?.length || m.removed" class="small"><span v-for="r in m.risk ?? []" :key="r" class="tag warn">{{ t('cy.risk.' + r) }}</span>
                   <span v-if="m.removed" class="tag bad">{{ t('cy.status.removed') }}</span></div>
@@ -184,7 +188,7 @@ function keys(e: KeyboardEvent) {
             <div class="finds">
               <div v-if="cur.ai_verdict"><span class="tag" :class="cur.ai_verdict === 'violation' ? 'bad' : cur.ai_verdict === 'suspect' ? 'warn' : ''">{{ t('cy.ai.' + cur.ai_verdict) }}</span>
                 <template v-if="cur.ai_rule"> {{ t('cy.ai_rule', { rule: cur.ai_rule }) }}</template> {{ cur.ai_reason }}</div>
-              <div v-if="cur.hit_words.length"><span class="tag warn">{{ t('cy.hits') }}</span> {{ cur.hit_words.join('、') }}</div>
+              <div v-if="words.length"><span class="tag warn">{{ t('cy.hits') }}</span> {{ words.join('、') }}</div>
             </div>
           </div>
 
@@ -217,7 +221,7 @@ function keys(e: KeyboardEvent) {
                 <input v-model="d.decision" type="radio" :value="x" :data-decision="x" /> {{ t('cy.d.' + x) }}</label>
               <p v-if="d.decision === 'severe'" class="small bad-text">{{ t('cy.severe_hint') }}</p>
             </div>
-            <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ t('cy.mute') }}</span>
+            <div v-if="customer && d.decision === 'remove'" class="fld"><span class="small">{{ market ? t('cy.mute_market') : t('cy.mute') }}</span>
               <div class="seg">
                 <button v-for="n in MUTE_DAYS" :key="n" type="button" :class="{ on: d.mute === n }" :data-mute="n" @click="d.mute = n">{{ t('cy.mute_' + n) }}</button>
               </div>
