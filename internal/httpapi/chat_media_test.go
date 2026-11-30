@@ -61,6 +61,7 @@ func TestChatVoiceMessages(t *testing.T) {
 	if st, out := raw(t, cust, "/customer/im/"+bIM+"/voice", voice); st == 200 {
 		t.Fatalf("recorded with OpenIM: %v", out)
 	}
+	keepIntegrations(t)
 	set("own")
 	t.Cleanup(func() { set("") })
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["voice"] != true || l["video"] == true {
