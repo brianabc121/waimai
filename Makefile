@@ -96,6 +96,7 @@ e2e:
 	$(E2E_NODE) e2e/account.cjs
 	$(E2E_NODE) e2e/chat.cjs
 	$(E2E_NODE) e2e/support.cjs
+	$(E2E_NODE) e2e/stickers.cjs
 	$(E2E_NODE) e2e/me.cjs
 	$(E2E_NODE) e2e/signup.cjs
 	$(E2E_NODE) e2e/orders.cjs

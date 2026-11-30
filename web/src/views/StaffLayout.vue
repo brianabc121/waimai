@@ -32,6 +32,7 @@ import './signup/signupStrings'
 import GuideTips from './start/GuideTips.vue'
 import './start/startStrings'
 import { guide, loadGuide } from '../onboarding'
+import { loadMemberBrief, memberBrief, memberDay } from '../stickers'
 
 const router = useRouter(), route = useRoute()
 const shell = useShell('store')
@@ -152,6 +153,20 @@ watch([() => session.branchId, owner, () => route.path], ([b, o], old) => {
   // a store that never had the guide is asked once
   if (!sameStore || guide.info?.listed) void loadGuide(b)
 }, { immediate: true })
+// the store membership ends within 7 days (docs/STICKER_DESIGN.md Q25): a line
+// over the pages for the owner and the managers, once a day
+const memberHidden = ref('')
+const memberKey = computed(() => memberBrief.state?.ends_at ? `mb-hide-${memberBrief.bid}-${memberBrief.state.ends_at}-${new Date().toDateString()}` : '')
+watch([() => session.branchId, role], ([b, r]) => {
+  if (b && (r === 'owner' || r === 'manager') && !viewing.value) void loadMemberBrief(b)
+}, { immediate: true })
+const memberSoon = computed(() => {
+  const s = memberBrief.state
+  if (!s?.soon || memberBrief.bid !== session.branchId || !(role.value === 'owner' || role.value === 'manager') || viewing.value) return null
+  try { if (memberHidden.value === memberKey.value || localStorage.getItem(memberKey.value)) return null } catch { /* shown */ }
+  return s
+})
+function hideMemberBanner() { memberHidden.value = memberKey.value; try { localStorage.setItem(memberKey.value, '1') } catch { /* this page only */ } }
 const onOpened = () => { if (session.branchId && owner.value) void loadGuide(session.branchId) }
 onMounted(() => window.addEventListener('store-opened', onOpened))
 onBeforeUnmount(() => window.removeEventListener('store-opened', onOpened))
@@ -257,6 +272,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
         <router-link v-if="show('/merchant/brands')" to="/merchant/brands" data-testid="nav-brands">{{ t('br.nav') }}</router-link>
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
+        <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
         <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
         <router-link v-if="posts.length" to="/work">{{ t('my_workbench') }}</router-link>
       </div>
@@ -283,6 +299,10 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <button :aria-label="t('close')" @click="chatNew = false">×</button></div>
       <div v-if="viewing" class="banner info no-print" style="border-radius:0" data-testid="admin-viewing">
         {{ t('admin_viewing') }} <button class="btn small" style="margin-inline-start:8px" @click="backToAdmin">{{ t('admin_back') }}</button></div>
+      <div v-if="memberSoon" class="banner warn no-print mb-banner" data-testid="membership-banner">
+        <span>{{ t('mbr.banner', { day: memberDay(memberSoon.ends_at), n: memberSoon.days_left ?? 0 }) }}</span>
+        <router-link v-if="role === 'owner'" to="/merchant/membership">{{ t('mbr.banner_go') }}</router-link>
+        <button type="button" class="btn link small" @click="hideMemberBanner">{{ t('mbr.banner_x') }}</button></div>
       <PrepBanner v-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
@@ -296,6 +316,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
 </template>
 
 <style>
+.mb-banner { border-radius: 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .navstart { display: flex !important; align-items: center; gap: 8px; background: rgba(248, 210, 122, .14); border-radius: 8px; font-weight: 600; }
 .navstart .navprog { font-size: 12px; background: #f8d27a; color: #5c1a0f; border-radius: 99px; padding: 1px 8px; font-weight: 700; }
 .shiftbtn { background: none; border: 1px solid #8b949e; color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }

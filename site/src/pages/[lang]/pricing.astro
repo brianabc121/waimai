@@ -13,12 +13,19 @@ const c = copy(lang), p = c.pricing
     <h1>{p.h1}</h1><p class="lead">{p.lead}</p>
   </div></div>
   <div class="wrap">
-    <div class="plans two">
+    <div class="plans three">
       <div class="plan best" data-testid="plan-free"><span class="tag">{p.free.for}</span>
         <h3>{p.free.name}</h3><p class="for">&nbsp;</p>
         <div class="price">{p.free.price}</div>
         <ul>{p.free.points.map(x => <li>{x}</li>)}</ul>
         <a class="btn main" href={signupHref(lang)} data-signup>{p.free.button}</a>
+      </div>
+      <div class="plan" data-testid="plan-member">
+        <h3>{p.member.name}</h3><p class="for">{p.member.for}</p>
+        <div class="price ask">{p.member.price}</div>
+        <p class="intro">{p.member.intro}</p>
+        <ul>{p.member.points.map(x => <li>{x}</li>)}</ul>
+        <div style="text-align:center"><Wechat lang={lang} /></div>
       </div>
       <div class="plan" data-testid="plan-custom">
         <h3>{p.custom.name}</h3><p class="for">{p.custom.for}</p>

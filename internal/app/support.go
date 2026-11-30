@@ -113,6 +113,17 @@ func (m *supportMsg) cardScope() cardScope {
 	return s
 }
 
+// stickerSide is whose "frequently used" a sticker sent here counts for.
+func (m *supportMsg) stickerSide() StickerSide {
+	switch m.sender {
+	case "customer":
+		return StickerSide{Kind: "customer", CustomerID: m.id}
+	case "store":
+		return StickerSide{Kind: "store", BranchID: m.id}
+	}
+	return StickerSide{Kind: "platform", AdminID: m.staffID}
+}
+
 // readSupportChat is readSupport, with the assistant's signature checked.
 func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
 	m, err := h.readSupport()
@@ -212,6 +223,11 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 		if err := a.checkCards(ctx, a.DB, m.cardScope(), cardsOfBody(m.body)); err != nil {
 			return err
 		}
+	case "sticker":
+		// a store sends GIFs here too only with the membership (Q8)
+		if err := a.checkStickerSend(ctx, m.sender, m.id, m.body); err != nil {
+			return err
+		}
 	}
 	if err != nil {
 		return err
@@ -255,6 +271,9 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 	if m.msgKind == "cards" {
 		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
 	}
+	if m.msgKind == "sticker" {
+		lastKind, lastText = a.stickerStored(ctx, m.body)
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var customer, branch *int64
 		if m.kind == "customer" {
@@ -296,6 +315,11 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		if err != nil {
 			return err
+		}
+		if m.msgKind == "sticker" {
+			if err := noteStickerSent(ctx, tx, m.stickerSide(), m.body, at); err != nil {
+				return err
+			}
 		}
 		// the conversation keeps the brand its latest message was about
 		if brand != nil {

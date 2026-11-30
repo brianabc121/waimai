@@ -61,3 +61,9 @@
 .cp-botcards { max-width: 82%; }
 .cp-botcards.me { align-self: flex-end; }
 @media (min-width: 768px) { .cp-botcards { max-width: 62%; } }
+/* stickers and GIFs (docs/STICKER_DESIGN.md §6.7): no bubble */
+.cp-stk { display: flex; flex-direction: column; align-items: flex-start; }
+.cp-msg.me .cp-stk { align-items: flex-end; }
+.cp-stk em { font-style: normal; font-size: 11px; color: #8a8f98; margin-top: 2px; }
+.cp-msg.failed .cp-stk { opacity: .6; }
+@media (min-width: 768px) { .cpane { position: relative; } .cp-stkwrap { position: relative; height: 0; } }

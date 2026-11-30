@@ -587,6 +587,8 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 	}
 	// "忘掉我的信息" is the code's to answer, whoever is talking (§6.2 of the second version)
 	forget := m.kind == "text" && m.customerID != 0 && forgetAsked(m.body)
+	// a lone "谢谢", "好的", "拜拜" sticker asks nothing: no answer, no cost (Q21)
+	polite := m.kind == "sticker" && a.stickerPolite(ctx, m.body)
 	var caseID int64
 	var status string
 	err := tx.QueryRow(ctx, `SELECT id, status FROM assist_cases WHERE kind='store' AND thread_id=$1 AND status IN `+openStates+` FOR UPDATE`,
@@ -594,9 +596,17 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 	if err != nil && !isNoRows(err) {
 		return g, err
 	}
+	if caseID == 0 && polite {
+		return g, nil
+	}
 	if caseID != 0 {
 		if _, err := tx.Exec(ctx, `UPDATE chat_messages SET assist_case_id=$2 WHERE id=$1`, msgID, caseID); err != nil {
 			return g, err
+		}
+		if polite {
+			// nothing to answer; while the assistant is on it the staff need not look
+			g.Quiet = status == caseActive || status == caseConfirming
+			return g, nil
 		}
 		if err := a.memorySoon(ctx, tx, caseID, msgID); err != nil {
 			return g, err
@@ -829,6 +839,10 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		return g, err
 	}
 	forget := m.kind == "customer" && m.msgKind == "text" && forgetAsked(m.body)
+	polite := m.msgKind == "sticker" && a.stickerPolite(ctx, m.body)
+	if caseID == 0 && polite {
+		return g, nil
+	}
 	if caseID == 0 && forget {
 		return g, a.forgetCase(ctx, tx, &g, "support", threadID, msgID, 0, m.brandID, m.id, m.party)
 	}
@@ -857,6 +871,10 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		if err := a.memorySoon(ctx, tx, caseID, msgID); err != nil {
 			return g, err
 		}
+	}
+	if polite {
+		g.Quiet = status == caseActive || status == caseConfirming
+		return g, nil
 	}
 	if status != caseActive && status != caseConfirming {
 		if forget {

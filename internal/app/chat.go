@@ -706,6 +706,8 @@ func (h *ChatHook) content() (kind, body string, orderID int64, err error) {
 				return "", "", 0, err
 			}
 			return "cards", cardsBody(refs), 0, nil
+		case card.T == "sticker" && card.ID > 0:
+			return "sticker", strconv.FormatInt(card.ID, 10), 0, nil
 		}
 	}
 	return "", "", 0, ErrValidation("this kind of message is not supported")
@@ -817,6 +819,13 @@ func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
 			}
 		}
 		ok = true
+	case "sticker":
+		// one that can be sent now, by this side: a store sends GIFs with
+		// the store membership (stickers.go)
+		if err := a.checkStickerSend(ctx, m.sender, m.branchID, m.body); err != nil {
+			return err
+		}
+		ok = true
 	default:
 		ok = true
 	}
@@ -870,6 +879,10 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 	if m.kind == "cards" {
 		// kept with the prices they had now; the lists show their names (cards.go)
 		m.body, lastKind, lastText = a.cardsStored(ctx, m.body)
+	}
+	if m.kind == "sticker" {
+		// the lists show "[表情] 谢谢" (stickers.go)
+		lastKind, lastText = a.stickerStored(ctx, m.body)
 	}
 	// a card message a member of staff sent: one of the store's offers when
 	// the customer has not written within the window (card_sends.go)
@@ -935,6 +948,16 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 			}
 		}
 		fresh = true
+		if m.kind == "sticker" {
+			// the sender's "frequently used" and the day's count
+			side := StickerSide{Kind: m.sender, CustomerID: m.customerID}
+			if m.sender == "store" {
+				side = StickerSide{Kind: "store", BranchID: m.branchID}
+			}
+			if err := noteStickerSent(ctx, tx, side, m.body, at); err != nil {
+				return err
+			}
+		}
 		switch {
 		case m.send != nil && m.kind == "cards":
 			// a sending's message: its customer's line and offer name it now

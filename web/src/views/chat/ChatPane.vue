@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { chat, clock, connect, history, listen, sendCards, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
+import { chat, clock, connect, history, listen, sendCards, sendImage, sendOrder, sendSticker, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -12,6 +12,13 @@ import AssistCards from './AssistCards.vue'
 import CardMessage from './CardMessage.vue'
 import CardPicker from './CardPicker.vue'
 import LocationPick from './LocationPick.vue'
+import StickerBig from './StickerBig.vue'
+import StickerLock from './StickerLock.vue'
+import StickerMsg from './StickerMsg.vue'
+import StickerPanel from './StickerPanel.vue'
+import StickerSuggest from './StickerSuggest.vue'
+import { noteSent, stickerPicked, type StickerSide, type StickerView } from '../../stickers'
+import { can } from '../../session'
 import { locError, type ChatLoc } from '../../locations'
 import type { BrandRef } from '../../types'
 import './chatpane.css'
@@ -142,7 +149,10 @@ async function deliver(m: ChatMsg) {
     const sent = await (m.retry ? m.retry() : sendText(props.branchId, props.peer, m.text, extra()))
     Object.assign(m, sent, { state: 'sent' })
     emit('activity')
-  } catch (e) { m.state = 'failed'; m.error = (e as Error).message }
+  } catch (e) {
+    m.state = 'failed'; m.error = (e as Error).message
+    if ((e as { code?: string }).code === 'CHAT_NEED_MEMBER') locking.value = true // a GIF without the membership: the same words as the lock (§7.2)
+  }
 }
 function send() {
   const text = draft.value.trim()
@@ -153,7 +163,7 @@ function send() {
   toBottom()
   void deliver(list.value[list.value.length - 1])
 }
-function local(kind: 'image' | 'order' | 'cards', more: Partial<ChatMsg>): ChatMsg {
+function local(kind: 'image' | 'order' | 'cards' | 'sticker', more: Partial<ChatMsg>): ChatMsg {
   list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind, text: '', at: Date.now(), state: 'sending', staff: props.staff?.name, ...more })
   toBottom()
   return list.value[list.value.length - 1]
@@ -250,7 +260,7 @@ function sendRefs(refs: CardRef[], note = '', vs: CardView[] = []) {
 
 // the "+" panel and the drawer
 const plus = ref(false), drawer = ref<'' | 'item' | 'offer' | 'store' | 'pcoupon'>('')
-function closePanel() { plus.value = false; picking.value = false }
+function closePanel() { plus.value = false; picking.value = false; stk.value = false }
 const deskBid = computed(() => cardSide.value.kind === 'store' ? cardSide.value.bid : 0)
 const customerOf = computed(() => props.self === 'store' && props.peer.startsWith('c_') ? Number(props.peer.slice(2)) : 0)
 const canItems = computed(() => (props.self === 'customer' && !!props.slug && chatKind.value === 'chat') || (props.self === 'store' && !!deskBid.value) || props.self === 'platform')
@@ -270,6 +280,37 @@ async function sendPlace(l: ChatLoc) {
     sendRefs([r.card], '', [{ k: 'loc', id: r.id, state: 'ok', loc: l, name: l.name || l.addr, created_at: new Date().toISOString() }])
   } catch (e) { placeErr.value = locError(e) || (e as Error).message } finally { placeBusy.value = false }
 }
+
+// ---- stickers and GIFs (docs/STICKER_DESIGN.md) ----
+// the 😊 panel takes the place of the "+" one: one is open at most
+const stk = ref(false)
+const stickerSide = computed<StickerSide>(() => {
+  const c = cardSide.value
+  return c.kind === 'store' ? { kind: 'store', bid: c.bid } : c.kind === 'platform' ? { kind: 'platform' } : { kind: 'customer' }
+})
+function toggleStickers() { plus.value = false; picking.value = false; stk.value = !stk.value }
+function sendStk(v: StickerView, q = '') {
+  if (props.blocked) return
+  const peer = props.peer, branch = props.branchId, staff = extra()
+  void deliver(local('sticker', { stickerId: v.id, retry: () => sendSticker(branch, peer, v.id, staff) }))
+  noteSent(stickerSide.value, v)
+  if (q) stickerPicked(stickerSide.value, q)
+}
+// a suggestion over the box: the sticker goes instead of the words (§6.5)
+function suggested(v: StickerView, q: string) { draft.value = ''; sendStk(v, q) }
+// an emoji goes into the words where the cursor is (§6.6)
+function putEmoji(e: string) {
+  const el = input.value, at = el?.selectionStart ?? draft.value.length, to = el?.selectionEnd ?? at
+  draft.value = draft.value.slice(0, at) + e + draft.value.slice(to)
+  void nextTick(() => { if (el && document.activeElement === el) el.setSelectionRange(at + e.length, at + e.length) })
+}
+// one in the conversation shown big, with "send this too" (§6.7)
+const bigMsg = ref<StickerView | null>(null)
+function sendSame(v: StickerView) { bigMsg.value = null; sendStk(v) }
+// the membership's words: a store's owner can ask the platform from there
+const locking = ref(false)
+const owner = computed(() => props.self === 'store' && can('owner'))
+function locked() { bigMsg.value = null; locking.value = true }
 
 // a card waiting above the box: from a product's "contact the store", from
 // the card the customer copied, or from a link pasted in. Sent only when tapped (Q26).
@@ -397,6 +438,11 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <div class="cp-msg" :class="{ me: m.mine, failed: m.state === 'failed', bot: m.bot, lit: lit === m.id }" data-testid="chat-msg" :data-mine="m.mine" :data-state="m.state" :data-bot="m.bot || null" :data-mid="m.id">
           <CardMessage v-if="m.kind === 'cards' && m.refs" :refs="m.refs" :views="views" :info="infos[m.id]" :viewer="self" :mine="m.mine" :busy="claiming"
             @click="m.state === 'failed' && deliver(m)" @go="v => openCard(m, v)" @claim="v => claim(m, v)" @optout="emit('optout', m.id)" />
+          <div v-else-if="m.kind === 'sticker' && m.stickerId" class="cp-stk">
+            <StickerMsg :id="m.stickerId" :side="stickerSide" :mine="m.mine" @open="v => (bigMsg = v)" />
+            <em v-if="m.auto">{{ t('ch.auto') }}</em>
+            <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
+          </div>
           <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
             <span v-if="m.kind === 'text'">{{ m.text }}</span>
             <a v-else-if="m.kind === 'image'" class="cp-img" :href="m.image" target="_blank" rel="noopener" data-testid="chat-image" @click="m.state === 'failed' && $event.preventDefault()"><img :src="m.image" :alt="t('ch.kind_image')" @load="toBottom" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></a>
@@ -483,21 +529,28 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <b>#{{ o.public_no }}</b><span v-if="o.store_name" class="small">{{ o.brand_name || o.store_name }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span><span class="small muted">{{ clock(o.created_at) }} · {{ money(o.total, o.currency) }}</span>
       </button>
     </div>
+    <StickerSuggest v-if="!blocked && !stk" :side="stickerSide" :text="draft" @pick="suggested" />
+    <div v-if="stk && !blocked" class="cp-stkwrap"><StickerPanel :side="stickerSide" @send="sendStk" @emoji="putEmoji" @locked="locked" @close="stk = false" /></div>
     <form v-if="!blocked" class="cp-box" @submit.prevent="send">
       <label class="cp-tool" :title="t('ch.pic')" :aria-label="t('ch.pic')">
         <input type="file" accept="image/*" hidden data-testid="chat-file" @change="pickImage" />
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.500" /><circle cx="8.500" cy="10" r="1.600" /><path d="m4 17 5-4.500 4 3.500 3-2.500 4 3.500" /></svg>
       </label>
-      <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false">
+      <button type="button" class="cp-tool" :class="{ on: plus }" :title="t('cm.plus')" :aria-label="t('cm.plus')" :aria-expanded="plus" data-testid="chat-plus" @click="plus = !plus; picking = false; stk = false">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.500" /><path d="M12 8v8M8 12h8" /></svg>
       </button>
-      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false"></textarea>
+      <textarea ref="input" v-model="draft" rows="1" maxlength="1000" :placeholder="placeholder || t(desk ? 'ch.input_desk' : 'ch.input')" data-testid="chat-input" @keydown="key" @paste="onPaste" @focus="plus = false; stk = false"></textarea>
+      <button type="button" class="cp-tool" :class="{ on: stk }" :title="t('stk.open')" :aria-label="t('stk.open')" :aria-expanded="stk" data-testid="chat-stickers" @click="toggleStickers">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.500" /><path d="M8.500 14.500a4.200 4.200 0 0 0 7 0" /><path d="M9 9.800h.01M15 9.800h.01" stroke-width="2.400" /></svg>
+      </button>
       <!-- a place for more tools beside the send button (stickers, docs/STICKER_DESIGN.md) -->
       <slot name="tools-end" />
       <button class="btn primary" :disabled="!draft.trim()" data-testid="chat-send">{{ t('ch.send') }}</button>
     </form>
     <CardPicker v-if="drawer" :mode="self === 'customer' ? 'customer' : self === 'platform' ? 'platform' : 'desk'" :slug="slug" :bid="deskBid" :customer="customerOf" :brand="cardBrand" :tab="drawer"
       :party="self === 'platform' ? peer : undefined" @close="drawer = ''" @send="picked" />
+    <StickerBig v-if="bigMsg" :view="bigMsg" :side="stickerSide" :send="!blocked" :send-label="t('stk.send_same')" @send="sendSame" @locked="locked" @close="bigMsg = null" />
+    <StickerLock v-if="locking" :bid="deskBid" :owner="owner" :customer="self === 'customer'" @close="locking = false" />
     <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
   </div>
 </template>

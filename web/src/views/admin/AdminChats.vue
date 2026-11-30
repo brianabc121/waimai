@@ -15,6 +15,8 @@ import { fmtDate, fmtDateTime, qs } from './util'
 import { assistTag, intentName, type AssistCase } from '../../assist'
 import { cardKey, cardLine, lookCards, type CardMsg, type CardRef, type CardView } from '../../cards'
 import CardMessage from '../chat/CardMessage.vue'
+import StickerMsg from '../chat/StickerMsg.vue'
+import { stickerLine } from '../../stickers'
 
 extend({
   'ax.search': ['搜索店名、顾客手机号、订单号、聊天内容', 'Search store, customer phone, order no. or message text'],
@@ -132,7 +134,7 @@ onMounted(async () => {
   stores.value = await get<{ branches: { id: number; name: string }[] }>('/admin/branches').then(r => r.branches, () => [])
 })
 const who = (r: { customer: string }) => r.customer || t('ax.guest')
-const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_text)
+const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
 </script>
 
 <template>
@@ -181,6 +183,7 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
             <div class="bub"><span v-if="m.kind === 'text' || m.kind === 'system'">{{ m.body }}</span>
               <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
               <CardMessage v-else-if="m.kind === 'cards' && m.cards?.length" :refs="m.cards" :views="views" :info="m.msg ? infos[m.msg] : undefined" viewer="platform" :mine="m.sender === 'store'" small data-testid="ax-cards" />
+              <StickerMsg v-else-if="m.kind === 'sticker'" :id="Number(m.body)" :side="{ kind: 'platform' }" :mine="m.sender === 'store'" small data-testid="ax-sticker" />
               <span v-else data-testid="ax-order">{{ t('ax.order') }} #{{ m.order_no }}</span>
               <em>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>
           </div>
