@@ -48,6 +48,10 @@ export function inFilter(r: InboxRow, f: InboxFilter): boolean {
 
 // rowName is the name in bold: the store (its brand), the rider, the group,
 // the other side of a listing, the brand that is hiring.
+// merchantRow: the other side is a store's own account (its chat, a job it
+// offers), shown with the "商家" badge (views/im/MerchantBadge.vue)
+export const merchantRow = (r: InboxRow) => r.kind === 'store' || r.kind === 'job'
+
 export function rowName(r: InboxRow): string {
   switch (r.kind) {
     case 'store': return r.face ? pick(r.face.name, r.face.name_en ?? '') : r.store?.store_name ?? ''
@@ -66,8 +70,9 @@ export function rowLast(r: InboxRow): string {
     case 'store': case 'support': return r.store ? lastLine(r.store, 'customer') : ''
     case 'rider': return r.rider ? riderLastLine(r.rider, 'customer') : ''
     case 'group': return r.group ? groupLastLine(r.group.last_kind, r.group.last_text) : ''
-    case 'deal': return r.deal ? (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text) : ''
-    case 'job': return r.job?.last_text ?? ''
+    case 'deal': return !r.deal ? '' : r.deal.last_text === '[recalled]' ? t(r.deal.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
+      : (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text)
+    case 'job': return dealLast(r.job?.last_text ?? '')
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }

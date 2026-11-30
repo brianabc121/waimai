@@ -54,6 +54,7 @@ type supportMsg struct {
 	claimsBot, bot bool
 	botCase        int64
 	act            string
+	replyTo        string // the message this one quotes, as in chatMsg
 }
 
 func (h *ChatHook) readSupport() (*supportMsg, error) {
@@ -81,9 +82,11 @@ func (h *ChatHook) readSupport() (*supportMsg, error) {
 		Brand int64  `json:"brand"`
 		Bot   bool   `json:"bot"`
 		Act   string `json:"ast"`
+		Re    string `json:"re"`
 	}
 	_ = json.Unmarshal([]byte(h.Ex), &ex)
 	m.claimsBot = ex.Bot
+	m.replyTo = ex.Re
 	if m.sender != "customer" {
 		m.staffID = ex.UID
 	}
@@ -307,9 +310,11 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		var msgID int64
 		err = tx.QueryRow(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, ex)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
-			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex)).Scan(&msgID)
+				client_msg_id, assist_act, ex, reply_to)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1))
+			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
+			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}

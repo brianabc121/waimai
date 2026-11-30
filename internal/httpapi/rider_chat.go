@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -21,6 +22,8 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.GET("/customer/rider-chats", s.riderChats)
 	api.GET("/customer/rider-chat/:order", s.riderChat)
 	api.POST("/customer/rider-chat/:order/messages", w, s.riderChatSend)
+	api.POST("/customer/rider-chat/:order/messages/:mid/recall", w, s.riderChatRecall)
+	api.PUT("/customer/rider-chat/:order/messages/:mid/reaction", w, s.riderChatReact)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
 	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
@@ -37,6 +40,8 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.GET("/rider/chats", s.riderChats)
 	auth.GET("/rider/chat/:order", s.riderChat)
 	auth.POST("/rider/chat/:order/messages", s.riderChatSend)
+	auth.POST("/rider/chat/:order/messages/:mid/recall", s.riderChatRecall)
+	auth.PUT("/rider/chat/:order/messages/:mid/reaction", s.riderChatReact)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
 	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
@@ -97,8 +102,41 @@ func (s *Server) riderChats(c *gin.Context) {
 func (s *Server) riderChat(c *gin.Context) {
 	if v, id, ok := s.riderChatAs(c); ok {
 		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-		view, err := s.App.RiderChat(c, v, id, max(after, 0))
+		view, err := s.App.RiderChatSince(c, v, id, max(after, 0), sinceParam(c))
 		reply(c, view, err)
+	}
+}
+
+// sinceParam is when the page last read (ms), to hear what changed since.
+func sinceParam(c *gin.Context) time.Time {
+	ms, _ := strconv.ParseInt(c.Query("since"), 10, 64)
+	if ms <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms)
+}
+
+// riderChatRecall takes back one of one's messages (docs/IM_UX_DESIGN.md §6.9).
+func (s *Server) riderChatRecall(c *gin.Context) {
+	if v, id, ok := s.riderChatAs(c); ok {
+		if mid, ok := idParam(c, "mid"); ok {
+			reply(c, gin.H{"ok": true}, s.App.RiderChatRecall(c, v, id, mid))
+		}
+	}
+}
+
+// riderChatReact sets one's reaction to a message, "" taking it back (§6.8).
+func (s *Server) riderChatReact(c *gin.Context) {
+	v, id, ok := s.riderChatAs(c)
+	if !ok {
+		return
+	}
+	mid, ok := idParam(c, "mid")
+	var in struct {
+		Emoji string `json:"emoji"`
+	}
+	if ok && bind(c, &in) {
+		reply(c, gin.H{"ok": true}, s.App.RiderChatReact(c, v, id, mid, in.Emoji))
 	}
 }
 
@@ -304,7 +342,7 @@ func (s *Server) storeRiderChat(c *gin.Context) {
 	}
 	if id, ok := idParam(c, "order"); ok {
 		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-		v, err := s.App.RiderChat(c, app.RiderChatViewer{BranchID: bid, Brands: brands, Lang: reqLang(c)}, id, max(after, 0))
+		v, err := s.App.RiderChatSince(c, app.RiderChatViewer{BranchID: bid, Brands: brands, Lang: reqLang(c)}, id, max(after, 0), sinceParam(c))
 		reply(c, v, err)
 	}
 }

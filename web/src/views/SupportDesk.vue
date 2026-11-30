@@ -71,7 +71,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
     <div v-if="error" class="banner bad" style="margin:12px" data-testid="support-error">{{ error }}</div>
     <AssistBar v-if="info" :state="info.assist" support :blocked="!!blocked" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
     <div v-if="info?.assist?.on" class="spd-ai" data-testid="chat-privacy">{{ t('ast.privacy') }}</div>
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="`desk:${bid}`" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="store" :branch-id="`desk:${bid}`" :staff="me" :peer-read-at="info.peer_read_at" :blocked="blocked" desk :title="t('sp.title')"
       :upload-path="`/merchant/branches/${bid}/support/images`" :orders="info.orders" :empty-text="t('sp.store_start')"
       :brand="brandPick || undefined" :brands="brandsHere()" :bot-owner="t('sp.title')"
       typing-key="support:0" :typing="readOnly ? undefined : typingAt(`/merchant/branches/${bid}/support`)"

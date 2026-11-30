@@ -3,7 +3,9 @@
 // through this system's own API and stream, not OpenIM (§17.1).
 import { ApiError, del, get, patch, post, put, upload } from './api'
 import type { CardRef, CardView } from './cards'
+import type { MsgReact } from './chat'
 import { extend, intlTag, t } from './i18n'
+import './im/msgs' // "已撤回"
 import { shrink } from './photo'
 import { communityError, type PostFace } from './posts'
 import { deviceID } from './postStats'
@@ -23,6 +25,8 @@ export interface GroupMsg {
   reply?: GroupQuote; mentions?: string[]; at_me?: boolean; at_store?: boolean
   // published; pending (a picture the platform looks at: its sender alone sees it); folded (reported)
   status: string; deleted_by?: string; client_id?: string; reports?: number; sent_at: string
+  // its sender took it back (a message deleted by them, docs/IM_UX_DESIGN.md §6.9); how many reacted with each emoji, never who (§6.8)
+  recalled?: boolean; reacts?: MsgReact[]
 }
 export interface GroupMe {
   member: boolean; can_send: boolean; why?: string; until?: string; slow_secs: number; wait_secs: number
@@ -35,9 +39,11 @@ export interface GroupView {
   gift?: GiftGot // the joining gift they got, shown with the welcome (§10.1)
   // changes with everything on the page but its messages (GroupNews)
   state: string
+  // the messages the page has that were recalled or reacted to since it last read, and when this was read
+  changed?: GroupMsg[]; now?: number
 }
 // what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
-export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string }
+export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string; changed?: GroupMsg[]; now?: number }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
   gift?: GiftOffer // the joining gift this customer would get
@@ -87,9 +93,12 @@ export const storeGroupEntry = (slug: string, brand = 0) =>
 export const myGroups = () => get<{ groups: MyGroup[] }>(C)
 export const joinGroup = (code: string, source: string, move = false) =>
   post<{ group_id: number; already: boolean; gift?: GiftGot }>(`${C}/join`, { code, source, move, device: deviceID() })
-export const groupPage = (id: number, q: { after?: number; before?: number } = {}) =>
-  get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}`)
-export const groupNews = (id: number, after: number) => get<GroupNews>(`${C}/${id}?after=${after}&news=1`)
+export const groupPage = (id: number, q: { after?: number; before?: number; since?: number } = {}) =>
+  get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}` + (q.after && q.since ? `&since=${q.since}` : ''))
+export const groupNews = (id: number, after: number, since = 0) => get<GroupNews>(`${C}/${id}?after=${after}&news=1` + (since ? `&since=${since}` : ''))
+// taking back one's message within 15 minutes, and one's reaction ("" takes it back)
+export const recallGroupMsg = (id: number, seq: number) => post(`${C}/${id}/messages/${seq}/recall`)
+export const reactGroupMsg = (id: number, seq: number, emoji: string) => put(`${C}/${id}/messages/${seq}/reaction`, { emoji })
 export const groupLive = (id: number) => `${C}/${id}/events`
 export const groupRead = (id: number, seq: number) => post(`${C}/${id}/read`, { seq })
 export const leaveGroup = (id: number) => post(`${C}/${id}/leave`)
@@ -278,6 +287,7 @@ export const speakLine = (s: Speak) => t('grp.speak.' + s)
 // lastLine is what a list shows of a group's last message
 export function groupLastLine(kind: string, text: string): string {
   if (!kind) return t('grp.none_yet')
+  if (kind === 'recalled') return t('ix.recalled_tag')
   if (kind.startsWith('sticker')) return stickerLine(kind, text)
   if (kind === 'image') return t('grp.kind_image')
   if (kind === 'cards') return t('grp.kind_cards') + (text ? ' ' + text : '')
@@ -294,6 +304,7 @@ export function quoteLine(q: GroupQuote): string {
   return q.text
 }
 export function deletedLine(m: GroupMsg): string {
+  if (m.recalled) return m.mine ? t('ix.recalled_me') : m.who.name ? t('grp.recalled_by', { name: m.who.name }) : t('ix.recalled_them')
   return t(m.deleted_by === 'staff' ? 'grp.deleted_staff' : m.deleted_by === 'platform' ? 'grp.deleted_platform' : m.deleted_by === 'self' ? 'grp.deleted_self' : 'grp.deleted')
 }
 // groupError says plainly what stopped a message or a join
@@ -348,6 +359,7 @@ extend({
   'grp.deleted_staff': ['店员删除了一条消息', 'Staff deleted a message'],
   'grp.deleted_platform': ['一条消息因违反社区规范被删除', 'A message was removed for breaking the community rules'],
   'grp.deleted_self': ['消息已删除', 'Message deleted'],
+  'grp.recalled_by': ['{name} 撤回了一条消息', '{name} unsent a message'],
   'grp.more': ['查看更早的消息', 'Earlier messages'],
   'grp.history_note': ['新成员能看到进群前 {n} 天的消息', 'New members see the {n} days before they joined'],
   'grp.reply': ['回复', 'Reply'],

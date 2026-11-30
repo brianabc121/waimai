@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §6.3, §8.1,
 // mockups 03 and 07), as a customer, the store's desk or the platform sees
-// it: the staff under the brand with a gold "店员" mark, customers by their
+// it: the staff under the brand with the "商家" badge and a gold "店员" mark, customers by their
 // community name; an answer quotes what it answers; cards are the same as in
 // the one-to-one chat.
 import { computed } from 'vue'
@@ -14,6 +14,8 @@ import CardMessage from '../chat/CardMessage.vue'
 import StickerMsg from '../chat/StickerMsg.vue'
 import PerkCard from './PerkCard.vue'
 import MsgMeta from '../im/MsgMeta.vue'
+import MsgReacts from '../im/MsgReacts.vue'
+import MerchantBadge from '../im/MerchantBadge.vue'
 
 const props = defineProps<{
   m: GroupMsg
@@ -26,9 +28,11 @@ const props = defineProps<{
   state?: 'sending' | 'failed'
   perkBusy?: boolean // its perk is being claimed or voted
   cont?: boolean // goes on from the sender's message before: no name, no picture (docs/IM_UX_DESIGN.md §6.3)
+  reedit?: boolean // recalled here: its words can come back to the box (§6.9)
 }>()
 // perk: what was done on a perk's card (claim, use, remind, vote, due, end, result, relay)
-const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown]; view: [] }>()
+// react: a reaction pill tapped ("" takes mine back); reedit: the recalled words back to the box
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: []; perk: [what: string, arg?: unknown]; view: []; react: [emoji: string]; reedit: [] }>()
 
 const staff = computed(() => props.m.who.kind === 'staff')
 // the customer's own on the right; at the desk and on the platform, the staff's
@@ -44,7 +48,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 </script>
 
 <template>
-  <div v-if="m.kind === 'deleted'" class="gm-tip" data-testid="gm-deleted" :data-by="m.deleted_by">{{ deletedLine(m) }}</div>
+  <div v-if="m.kind === 'deleted'" class="gm-tip" :class="{ 'ix-recalled': m.recalled }" data-testid="gm-deleted" :data-by="m.deleted_by" :data-recalled="m.recalled || null" :data-seq="m.seq">
+    {{ deletedLine(m) }}<button v-if="reedit" type="button" class="ix-reedit" data-testid="gm-reedit" @click="emit('reedit')">{{ t('ix.reedit') }}</button></div>
   <div v-else class="gm" :class="{ right, staff, lit, on, cont, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
     <span v-if="cont && (!right || viewer !== 'customer')" class="gm-ava gap" aria-hidden="true"></span>
     <button v-else-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who')">
@@ -53,7 +58,7 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
     </button>
     <div class="gm-col">
       <div v-if="!cont && (!right || viewer !== 'customer')" class="gm-name">
-        <span>{{ name }}</span><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <span>{{ name }}</span><MerchantBadge v-if="staff" /><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
         <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
         <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
         <small v-if="viewer !== 'customer' && m.offer" class="gm-offer" data-testid="gm-offer">{{ t('grp.offer_mark') }}</small>
@@ -80,6 +85,9 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
       <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
       <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
       <small v-if="state" class="gm-note" :class="{ bad: state === 'failed' }">{{ t(state === 'failed' ? 'ch.failed' : 'ch.sending') }}</small>
+      <!-- how many reacted with each emoji (§6.8): a customer taps one to react the same -->
+      <MsgReacts v-if="m.reacts?.length" class="gm-reacts" :class="{ ro: viewer !== 'customer' }" :reacts="m.reacts" :mine="right"
+        @toggle="e => viewer === 'customer' && emit('react', e)" />
       <slot />
     </div>
   </div>
@@ -124,6 +132,8 @@ const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
 .gm-stk { cursor: pointer; }
 .gm-cards { max-width: min(320px, 76vw); }
 .gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
+.gm-reacts { margin: -8px 6px 0; max-width: 100%; }
+.gm-reacts.ro button { cursor: default; }
 .gm-tip { align-self: center; background: rgba(0, 0, 0, .05); color: #7b6657; font-size: 12px; border-radius: 10px; padding: 4px 12px; max-width: 92%; text-align: center; }
 @media (min-width: 768px) { .gm { max-width: 70%; } }
 </style>

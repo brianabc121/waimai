@@ -43,3 +43,5 @@
 .ax-msg.lit .bub { box-shadow: 0 0 0 3px #f5a524; }
 .ax-case { display: grid; gap: 2px; padding: 6px 8px; border-radius: 8px; background: #fafafa; color: var(--ink); text-decoration: none; }
 .ax-case:hover { background: #f1f3f5; }
+/* a message its sender recalled: the platform still reads it (docs/IM_UX_DESIGN.md §6.9) */
+.ax-recalled { font-style: normal; color: #b42318; font-weight: 600; }

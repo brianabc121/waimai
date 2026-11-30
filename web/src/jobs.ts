@@ -34,10 +34,14 @@ export interface Interview { at: string; who: string; bring: string; address: st
 export interface DealMessage {
   id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string
   data: Record<string, any>; risk?: string[]; lang?: string; at: string; removed?: boolean; by?: string
+  // the message it quotes, whether its sender took it back, the reactions, w being the side (docs/IM_UX_DESIGN.md §6.7–§6.9)
+  reply?: DealQuote; recalled?: boolean; reacts?: { e: string; w: string }[]
 }
+export interface DealQuote { id: number; sender: string; kind: string; text?: string; recalled?: boolean }
 export interface DealView {
   id: number; kind: string; open: boolean; closes_at?: string; blocked: boolean; blocked_me: boolean
   messages: DealMessage[]; other_read_id: number
+  me?: 'customer' | 'other' // the reader's side
 }
 export interface MyApplication {
   id: number; status: string; job: JobCard; thread_id: number; unread: number; last_text: string; last_at: string
@@ -92,8 +96,11 @@ export const dealUnread = () => get<{ unread: number }>('/customer/deals/unread'
 // paths, or the store's (hiring.ts gives the store's base).
 export interface DealSide { base: string }
 export const customerDeal = (id: number): DealSide => ({ base: mine(id) })
-export const sendDeal = (s: DealSide, body: string, clientId: string, lang = '') =>
-  post<{ id: number; tips: string[] }>(s.base + '/messages', { body, client_id: clientId, lang })
+export const sendDeal = (s: DealSide, body: string, clientId: string, lang = '', reply = 0) =>
+  post<{ id: number; tips: string[] }>(s.base + '/messages', { body, client_id: clientId, lang, reply: reply || undefined })
+// taking back one's words or photo within 15 minutes, and one's reaction ("" takes it back)
+export const recallDeal = (s: DealSide, id: number) => post(`${s.base}/messages/${id}/recall`)
+export const reactDeal = (s: DealSide, id: number, emoji: string) => put(`${s.base}/messages/${id}/reaction`, { emoji })
 export const readDeal = (s: DealSide) => post(s.base + '/read')
 export const blockDeal = (s: DealSide, on: boolean) => post(s.base + '/block', { on })
 export const reportDeal = (s: DealSide, messageId: number, reason: string, note: string) => post(s.base + '/report', { message_id: messageId, reason, note })

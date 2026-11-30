@@ -160,7 +160,7 @@ onBeforeUnmount(() => { stop(); clearInterval(timer) })
 
 const name = (r: { name: string; kind: string }) => r.name || t('as.guest')
 const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : '') +
-  (r.last_kind === 'image' ? t('as.image') : r.last_kind === 'order' ? t('as.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
+  (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('as.image') : r.last_kind === 'order' ? t('as.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
 const blocked = computed(() => enabled.value ? '' : t('as.off'))
 </script>
 
@@ -217,7 +217,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
         </header>
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"
           @fill="text => pane?.put(text)" @highlight="showSource" @changed="activity" @memory="showMemory" />
-        <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at"
+        <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at" :title="name(detail)"
           :blocked="blocked" desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
           :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
           :typing-key="`support:${detail.party}`" :typing="typingAt(`/admin/support/${detail.party}`)"

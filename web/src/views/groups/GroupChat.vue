@@ -19,7 +19,7 @@ import { noteSent, seedStickers, stickerPicked, type StickerSide, type StickerVi
 import { couponTitle } from '../../coupons'
 import {
   claimGroupPerk, clientId, groupError, groupImageUrl, groupLive, groupNews, groupNotify, groupPage, groupPerks, groupPicture, groupRead, GROUP_TEXT_MAX, hideInGroup,
-  leaveGroup, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
+  leaveGroup, reactGroupMsg, recallGroupMsg, remindGroupPerk, reportInGroup, sendToGroup, speakLine, tapGroupMsg, unhideInGroup, voteGroupPoll, whyLine, type GroupMsg, type GroupSend,
   type GroupView, type PerkView,
 } from '../../groups'
 import CardMessage from '../chat/CardMessage.vue'
@@ -39,6 +39,9 @@ import { CACHE_MSGS, cached, draftOf, keep, setDraft, touched } from '../../im/l
 import JumpDown from '../im/JumpDown.vue'
 import MediaViewer, { type ViewPic } from '../im/MediaViewer.vue'
 import PhotoSend from '../im/PhotoSend.vue'
+import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
+import { RECALL_MS } from '../../im/press'
+import { countReacts, useMsgActions, useUnsent } from '../../im/actions'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()
@@ -118,17 +121,29 @@ function markRead(now = false) {
 // A hint brings only what is new (§17.6); the whole page is read again when
 // its state changed, and at least once a minute.
 let state = '', fullAt = 0
+// when the page last read: what changed since (recalled, reacted to) comes with the news (docs/IM_UX_DESIGN.md §6.8, §6.9)
+let since = 0
+function changed(ms: GroupMsg[] | undefined, now: number | undefined) {
+  for (const c of ms ?? []) {
+    const i = list.value.findIndex(x => x.seq === c.seq)
+    if (i >= 0) list.value[i] = c
+  }
+  if (now) since = now
+}
 async function load(hint = false) {
   if (!signedIn.value || !gid.value) return
   const first = !ready.value
   if (hint && !first && state && lastSeq() > 0 && Date.now() - fullAt < 60_000) {
-    const n = await groupNews(gid.value, lastSeq())
+    const n = await groupNews(gid.value, lastSeq(), since)
     add(n.messages)
     takeAway(n.gone)
+    changed(n.changed, n.now)
     if (n.state === state) { markRead(); return }
   }
-  const v = await groupPage(gid.value, first ? {} : { after: lastSeq() })
+  const v = await groupPage(gid.value, first ? {} : { after: lastSeq(), since })
   view.value = v
+  if (!first) changed(v.changed, v.now)
+  else if (v.now) since = v.now
   state = v.state; fullAt = Date.now(); readSeen = v.me.read_seq
   if (first) {
     more.value = v.more; list.value = []; add(v.messages, true)
@@ -168,7 +183,7 @@ onMounted(async () => {
   await load().catch(e => { error.value = groupError(e) })
 })
 onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
-watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
+watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
 
 // older reads the page before the first message shown; the scroller keeps
 // what was on screen where it was
@@ -344,6 +359,45 @@ async function refreshHidden() {
 const reporting = ref<{ seq: number; title: string } | null>(null)
 function report(m: GroupMsg) { picked.value = 0; reporting.value = { seq: m.seq, title: t('grp.report_title') } }
 const sendReport = (reason: string, note: string) => reportInGroup(gid.value, reporting.value?.seq ?? 0, reason, note)
+
+// ---- the menu of a message (docs/IM_UX_DESIGN.md §6.6–§6.9): held on a phone,
+// right-clicked or "更多操作" on a computer; reactions counted, never who ----
+const shown = (m: GroupMsg) => m.id > 0 && m.status === 'published' && m.kind !== 'deleted' && m.kind !== 'perk'
+const canReact = (m: GroupMsg) => !!me.value?.member && shown(m)
+const canAnswer = (m: GroupMsg) => canSend.value && shown(m)
+const recallable = (m: GroupMsg) => m.id > 0 && !!m.mine && m.kind !== 'deleted' && m.status !== 'removed' && Date.now() - Date.parse(m.sent_at) < RECALL_MS
+const copyOf = (m: GroupMsg) => m.kind === 'text' && shown(m) ? m.body ?? '' : ''
+const unsent = useUnsent(), unsentWords = unsent.words
+const acts = useMsgActions<GroupMsg>({
+  canReact, canQuote: canAnswer, canRecall: recallable, copyText: copyOf,
+  apply(m, emoji) { const was = m.reacts; m.reacts = countReacts(was, emoji); return () => { m.reacts = was } },
+  react: (m, emoji) => reactGroupMsg(gid.value, m.seq, emoji),
+  recall: m => recallGroupMsg(gid.value, m.seq),
+  recalled(m) {
+    if (m.kind === 'text') unsent.keep(m.seq, m.body ?? '')
+    Object.assign(m, { kind: 'deleted', body: '', image: '', cards: [], sticker: undefined, reacts: undefined, deleted_by: 'self', recalled: true })
+    if (answering.value?.seq === m.seq) answering.value = null
+    touched()
+  },
+})
+const { menu: msgMenu, toast, press } = acts
+const myEmoji = (m: GroupMsg) => m.reacts?.find(r => r.mine)?.e ?? ''
+function openMenu(e: Event, m: GroupMsg) { picked.value = 0; acts.openAt(e, m) }
+function reedit(m: GroupMsg) {
+  const text = unsent.take(m.seq)
+  if (text) { draft.value = draft.value.trim() ? draft.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
+}
+const menuItems = (m: GroupMsg): MenuItem[] => [
+  ...(!m.mine && m.who.kind === 'customer' ? [{ key: 'hide', label: t('grp.hide') }] : []),
+  ...(!m.mine ? [{ key: 'report', label: t('grp.report'), danger: true }] : []),
+]
+function menuAnswer(m: GroupMsg) { msgMenu.value = null; answer(m) }
+function menuPick(key: string) {
+  const m = msgMenu.value?.m
+  msgMenu.value = null
+  if (m && key === 'hide') void hide(m)
+  if (m && key === 'report') report(m)
+}
 function who(m: GroupMsg) {
   if (m.who.kind === 'staff' && view.value?.slug) { void router.push(`/chat/${view.value.slug}`); return }
   pick(m)
@@ -520,12 +574,16 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
           <div v-if="lay.day[i]" class="ix-day" :data-day="lay.day[i]">{{ lay.day[i] }}</div>
           <div v-if="m.seq === newSeq" class="ix-new" data-new data-testid="gc-new-line">{{ newCount > 1 ? t('ix.new_line', { n: newCount }) : t('ix.new_line_1') }}</div>
           <GroupBubble :m="m" viewer="customer" :side="side" :brand="brand" :logo="view.group.brand.logo" :on="picked === m.seq" :busy="claiming" :cont="!lay.head[i]"
-            :perk-busy="!!m.perk && perkBusy === m.perk.id" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
-            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)">
+            :perk-busy="!!m.perk && perkBusy === m.perk.id" :reedit="!!unsentWords[m.seq]" @pick="pick(m)" @who="who(m)" @go="v => { tap(m); go(v) }" @claim="v => claim(m, v)"
+            @sticker="v => (bigMsg = v)" @perk="(w, a) => perkAct(m, w, a)" @view="viewPic(m)" @react="e => acts.react(m, e)" @reedit="reedit(m)"
+            @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
+            @touchend="press.end($event)" @touchcancel="press.end()">
             <div v-if="picked === m.seq" class="gc-acts" data-testid="gc-acts">
               <button v-if="canSend" type="button" data-testid="gc-answer" @click="answer(m)">{{ t('grp.reply') }}</button>
+              <button v-if="recallable(m)" type="button" data-testid="gc-recall" @click="picked = 0; acts.recall([m])">{{ t('ix.a_recall') }}</button>
               <button v-if="!m.mine && m.who.kind === 'customer'" type="button" data-testid="gc-hide" @click="hide(m)">{{ t('grp.hide') }}</button>
               <button v-if="!m.mine" type="button" class="bad" data-testid="gc-report" @click="report(m)">{{ t('grp.report') }}</button>
+              <button v-if="canReact(m) || copyOf(m)" type="button" data-testid="gc-more" :aria-label="t('ix.a_actions')" :title="t('ix.a_actions')" @click.stop="openMenu($event, m)">⋯</button>
             </div>
           </GroupBubble>
         </template>
@@ -632,6 +690,11 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" :title="view?.group.name" @close="picAt = -1" @locate="locate" />
     <StickerBig v-if="bigMsg" :view="bigMsg" :side="side" :send="canSend" :send-label="t('stk.send_same')" @send="sendSame" @locked="stkLocked" @close="bigMsg = null" />
     <GroupReport v-if="reporting" :title="reporting.title" :send="sendReport" @close="reporting = null" @done="reporting = null; notice = t('grp.report_done')" />
+    <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="canReact(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="canAnswer(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
+      :recall="recallable(msgMenu.m)" :items="menuItems(msgMenu.m)"
+      @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && menuAnswer(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall([msgMenu.m])"
+      @pick="menuPick" @close="msgMenu = null" />
+    <div v-if="toast" class="ix-toast" role="status" data-testid="gc-toast">{{ toast }}</div>
   </div>
 </template>
 

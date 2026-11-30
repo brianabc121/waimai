@@ -108,6 +108,8 @@ type dealMsg struct {
 	Client  string
 	// AlertKey: what the other side's reminder says, in place of "a new message"
 	AlertKey string
+	// Reply: the id of the message it quotes (docs/IM_UX_DESIGN.md §6.7)
+	Reply int64
 }
 
 // postDeal writes a message and keeps the conversation's last line and
@@ -124,9 +126,12 @@ func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, 
 		risk = []string{}
 	}
 	var id int64
-	err := tx.QueryRow(ctx, `INSERT INTO deal_messages (thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id)
-		VALUES ($1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (thread_id, sender, client_id) WHERE client_id <> '' DO NOTHING RETURNING id`,
-		t.ID, m.Sender, m.By, m.Kind, m.Body, dj, risk, m.ForSide, m.Lang, m.Client).Scan(&id)
+	// the message it quotes: one of this conversation's that both sides see
+	err := tx.QueryRow(ctx, `INSERT INTO deal_messages (thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id, reply_to)
+		VALUES ($1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,
+			(SELECT r.id FROM deal_messages r WHERE r.id=$11 AND r.thread_id=$1 AND r.for_side='' AND r.sender <> 'system' AND r.status='published'))
+		ON CONFLICT (thread_id, sender, client_id) WHERE client_id <> '' DO NOTHING RETURNING id`,
+		t.ID, m.Sender, m.By, m.Kind, m.Body, dj, risk, m.ForSide, m.Lang, m.Client, m.Reply).Scan(&id)
 	if isNoRows(err) {
 		return 0, nil
 	}
@@ -162,20 +167,23 @@ func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	if err := notify(ctx, tx, Event{CustomerID: t.CustomerID}); err != nil {
-		return 0, err
+	return id, dealNotify(ctx, tx, t)
+}
+
+// dealNotify tells both sides' pages that the conversation changed.
+func dealNotify(ctx context.Context, q Querier, t *dealThread) error {
+	if err := notify(ctx, q, Event{CustomerID: t.CustomerID}); err != nil {
+		return err
 	}
 	if t.BranchID != 0 {
-		if err := notify(ctx, tx, Event{BranchID: t.BranchID}); err != nil {
-			return 0, err
+		if err := notify(ctx, q, Event{BranchID: t.BranchID}); err != nil {
+			return err
 		}
 	}
 	if t.SellerID != 0 {
-		if err := notify(ctx, tx, Event{CustomerID: t.SellerID}); err != nil {
-			return 0, err
-		}
+		return notify(ctx, q, Event{CustomerID: t.SellerID})
 	}
-	return id, nil
+	return nil
 }
 
 // DealMessage is one message as a side reads it.
@@ -193,6 +201,12 @@ type DealMessage struct {
 	Removed bool `json:"removed,omitempty"`
 	// By: the member of staff who wrote it, for the store's side
 	By string `json:"by,omitempty"`
+	// Reply is the message it quotes (docs/IM_UX_DESIGN.md §6.7).
+	Reply *MsgQuote `json:"reply,omitempty"`
+	// Recalled: its sender took it back; only the platform still reads it (§6.9).
+	Recalled bool `json:"recalled,omitempty"`
+	// Reacts: one reaction from each side, w being the side (§6.8).
+	Reacts []Reaction `json:"reacts,omitempty"`
 }
 
 // dealMessages reads a side's messages, oldest first, up to 200 before an id.
@@ -200,7 +214,8 @@ func dealMessages(ctx context.Context, q Querier, threadID int64, side string, b
 	if before <= 0 {
 		before = 1 << 62
 	}
-	rows, err := q.Query(ctx, `SELECT m.id, m.sender, m.kind, m.body, m.data, m.risk, m.lang, m.sent_at, m.status = 'removed', coalesce(u.display_name, '')
+	rows, err := q.Query(ctx, `SELECT m.id, m.sender, m.kind, m.body, m.data, m.risk, m.lang, m.sent_at, m.status = 'removed', coalesce(u.display_name, ''),
+			m.recalled_at IS NOT NULL, `+msgQuoteCol("deal_messages")+`, `+msgReactsCol("deal")+`
 		FROM deal_messages m LEFT JOIN users u ON u.id = m.by_user_id
 		WHERE m.thread_id=$1 AND m.id < $2 AND (m.for_side = '' OR m.for_side = $3 OR $3 = 'platform')
 		ORDER BY m.id DESC LIMIT 200`, threadID, before, side)
@@ -209,12 +224,17 @@ func dealMessages(ctx context.Context, q Querier, threadID int64, side string, b
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DealMessage, error) {
 		var m DealMessage
-		var data []byte
-		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By)
+		var data, quote, reacts []byte
+		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By, &m.Recalled, &quote, &reacts)
 		m.Data = data
 		m.Mine = m.Sender == side
+		m.Reply, m.Reacts = readQuote(quote), readReacts(reacts)
 		if m.Removed && side != "platform" {
 			m.Body, m.Data = "", json.RawMessage(`{}`)
+		}
+		if m.Recalled && side != "platform" {
+			// the words stay for the platform only (§6.9)
+			m.Kind, m.Body, m.Data, m.Lang, m.Reacts = "text", "", json.RawMessage(`{}`), "", nil
 		}
 		if side != "other" && side != "platform" {
 			m.By = ""
@@ -238,6 +258,8 @@ type DealIn struct {
 	Body     string `json:"body"`
 	ClientID string `json:"client_id"`
 	Lang     string `json:"lang"`
+	// Reply is the id of the message it quotes (docs/IM_UX_DESIGN.md §6.7).
+	Reply int64 `json:"reply"`
 }
 
 // dealRate keeps a side to so many messages a minute (§9).
@@ -312,7 +334,7 @@ func (a *App) SendDeal(ctx context.Context, p DealParty, threadID int64, in Deal
 		if !t.belongs(p) {
 			return errDealNotFound
 		}
-		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "text", Body: in.Body, Lang: in.Lang, Client: in.ClientID}, tags, out)
+		return a.sendDealIn(ctx, tx, rules, p, t, dealMsg{Kind: "text", Body: in.Body, Lang: in.Lang, Client: in.ClientID, Reply: in.Reply}, tags, out)
 	})
 	if err != nil {
 		return nil, err
@@ -546,11 +568,13 @@ type DealView struct {
 	BlockedMe bool          `json:"blocked_me"` // the other side did
 	Messages  []DealMessage `json:"messages"`
 	ReadID    int64         `json:"other_read_id"`
+	// Me is the reader's side (customer, other): reactions name the side (docs/IM_UX_DESIGN.md §6.8).
+	Me string `json:"me"`
 }
 
 func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before int64) (*DealView, error) {
 	side := t.sideOf(p)
-	v := &DealView{ID: t.ID, Kind: t.Kind, Open: t.open(), ClosesAt: t.ClosesAt}
+	v := &DealView{ID: t.ID, Kind: t.Kind, Open: t.open(), ClosesAt: t.ClosesAt, Me: side}
 	v.Blocked, v.BlockedMe = t.CustBlocked, t.OtherBlocked
 	if side == "other" {
 		v.Blocked, v.BlockedMe = t.OtherBlocked, t.CustBlocked

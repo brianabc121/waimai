@@ -77,6 +77,10 @@ type GroupMsg struct {
 	// Perk: a perk's card (kind perk); Offer: one of the store's offers of the day (§11.1)
 	Perk  *PerkView `json:"perk,omitempty"`
 	Offer bool      `json:"offer,omitempty"`
+	// Recalled: its sender took it back (docs/IM_UX_DESIGN.md §6.9); Reacts:
+	// how many reacted with each emoji, never who (§6.8)
+	Recalled bool         `json:"recalled,omitempty"`
+	Reacts   []GroupReact `json:"reacts,omitempty"`
 
 	customerID, userID, replyID, perkID int64
 	mentionIDs                          []int64
@@ -85,13 +89,14 @@ type GroupMsg struct {
 
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
-	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer`
+	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
+	m.recalled_at IS NOT NULL`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
-		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer)
+		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled)
 	if err != nil {
 		return nil, err
 	}
@@ -224,8 +229,13 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			views[fmt.Sprintf("%s:%d:%d", v.K, v.ID, v.B)] = v
 		}
 	}
+	reacts, err := groupReacts(ctx, a.DB, r, ms)
+	if err != nil {
+		return err
+	}
 	for _, m := range ms {
 		m.Who = who(m)
+		m.Reacts = reacts[m.ID]
 		m.Mine = r.CustomerID != 0 && m.customerID == r.CustomerID
 		if !m.Mine && !r.staffSide() {
 			m.ClientID = ""
@@ -237,7 +247,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 			if m.DeletedBy == "" {
 				m.DeletedBy = "platform"
 			}
-			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions = "deleted", "", "", nil, nil, nil
+			m.Kind, m.Body, m.Image, m.Cards, m.Reply, m.Mentions, m.Reacts = "deleted", "", "", nil, nil, nil, nil
 			continue
 		}
 		if m.Image != "" {
@@ -431,6 +441,10 @@ type GroupView struct {
 	// State changes with everything on the page but its messages: the group's
 	// settings and the customer's place in it (GroupNews)
 	State string `json:"state"`
+	// Changed: messages the page has that were recalled or reacted to since
+	// it last read; Now: the page's next "since" (GroupChanged)
+	Changed []GroupMsg `json:"changed,omitempty"`
+	Now     int64      `json:"now"`
 	// Gift is the joining gift the customer got from the brand (§10.1), shown with the welcome
 	Gift *GiftGot `json:"gift,omitempty"`
 }
@@ -443,6 +457,8 @@ type GroupNews struct {
 	Messages []GroupMsg `json:"messages"`
 	Gone     []int64    `json:"gone"`
 	State    string     `json:"state"`
+	Changed  []GroupMsg `json:"changed,omitempty"`
+	Now      int64      `json:"now"`
 }
 
 // groupState is the stamp of a group's settings and a member's place in it;

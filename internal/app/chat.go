@@ -624,6 +624,9 @@ type chatMsg struct {
 	send       *cardSendEx
 	// promo: one of the store's offers (§8.1), worked out before it is kept
 	promo bool
+	// replyTo: the message this one quotes, by the id the pages know it by
+	// (docs/IM_UX_DESIGN.md §6.7); kept when it is in this conversation
+	replyTo string
 }
 
 // read works out who is writing to whom and what. Only a customer and a store
@@ -653,10 +656,12 @@ func (h *ChatHook) read() (*chatMsg, error) {
 		Bot   bool   `json:"bot"`
 		Act   string `json:"ast"`
 		Send  int64  `json:"send"`
+		Re    string `json:"re"`
 	}
 	_ = json.Unmarshal([]byte(h.Ex), &ex)
 	m.claimsBot = ex.Bot
 	m.claimsSend = ex.Send != 0
+	m.replyTo = ex.Re
 	if m.sender == "store" {
 		m.staffID, m.auto = ex.UID, ex.Auto && ex.UID == 0 && m.kind == "text"
 	} else {
@@ -950,10 +955,11 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		}
 		var msgID int64
 		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, promo, ex)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13)
+				client_msg_id, assist_act, promo, ex, reply_to)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
+				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1))
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
-			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex)).Scan(&msgID)
+			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -1152,6 +1158,8 @@ type ChatLine struct {
 	// the page looks up what they are and what the customer did.
 	Cards []CardRef `json:"cards,omitempty"`
 	Msg   string    `json:"msg,omitempty"`
+	// Recalled: its sender took it back; the platform still reads it (docs/IM_UX_DESIGN.md §6.9)
+	Recalled bool `json:"recalled,omitempty"`
 }
 
 // cardLine fills a card message's cards from what is kept of it.
@@ -1195,7 +1203,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
 			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
-			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, '')
+			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
 		WHERE m.thread_id=$1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`, id, before, adminChatPage)
@@ -1205,7 +1213,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg); err != nil {
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled); err != nil {
 			return nil, err
 		}
 		if l.Kind == "image" {

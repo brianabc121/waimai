@@ -52,7 +52,7 @@ func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderCha
 	}
 	if after > 0 {
 		// messages the page has already: their translations may have arrived since
-		rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2 FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3
+		rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2 FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3 AND recalled_at IS NULL
 			AND sent_at <= $4 AND COALESCE(tr->>$2, '') <> '' ORDER BY id DESC LIMIT 100`, t.OrderID, v.Lang, after, until)
 		if err != nil {
 			return err

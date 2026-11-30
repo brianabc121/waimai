@@ -15,6 +15,7 @@ import CustomerFrame from '../me/CustomerFrame.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import CardMessage from '../chat/CardMessage.vue'
 import OfficialBadge from './OfficialBadge.vue'
+import MerchantBadge from './MerchantBadge.vue'
 import { describe, loadProfile, me } from '../me/me'
 import { clip, clipView, currentClip, dropClip } from '../../cardClip'
 import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
@@ -26,7 +27,7 @@ import { FIND_TYPES, searchInbox, snippet, type ConvHit, type FindType } from '.
 import '../../im/msgs' // its words: 我, [草稿]
 import './im.css'
 import {
-  INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  INBOX_FILTERS, canArchive, canDelete, convKey, inFilter, loadInbox, markRead, merchantRow, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
   type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
 } from '../../inbox'
 
@@ -337,7 +338,7 @@ function back() { void router.replace('/messages') }
             <template v-else>{{ initial(rowName(r)) }}</template>
           </span>
           <span class="mid">
-            <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /></span>
+            <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /><MerchantBadge v-else-if="merchantRow(r)" /></span>
             <span v-if="typingIn(convKey(r))" class="last ix-typing" data-testid="inbox-typing">{{ typingText(typingIn(convKey(r))) }}</span>
             <span v-else-if="draftOf(convKey(r))" class="last" data-testid="inbox-draft"><em class="at">{{ t('ix.draft') }}</em> {{ draftOf(convKey(r)) }}</span>
             <span v-else class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
@@ -372,7 +373,7 @@ function back() { void router.replace('/messages') }
             <template v-else>{{ initial(rowName(x.r)) }}</template>
           </span>
           <span class="mid">
-            <span class="nm"><b>{{ rowName(x.r) }}</b><OfficialBadge v-if="x.r.official" /></span>
+            <span class="nm"><b>{{ rowName(x.r) }}</b><OfficialBadge v-if="x.r.official" /><MerchantBadge v-else-if="merchantRow(x.r)" /></span>
             <span class="last"><img v-if="x.h.url && x.h.what === 'image'" class="th" :src="x.h.url" alt="" loading="lazy" />
               <template v-if="x.h.text && needle"><span v-if="x.h.mine">{{ t('ix.me') }}: </span>{{ snip(x.h).pre }}<mark class="ix-hit">{{ snip(x.h).hit }}</mark>{{ snip(x.h).post }}</template>
               <template v-else-if="x.h.text">{{ snip(x.h).pre }}</template>
@@ -391,7 +392,7 @@ function back() { void router.replace('/messages') }
 
     <div v-if="sheet" class="ib-mask" @click.self="sheet = null">
       <div class="ib-sheet" role="dialog" :aria-label="rowName(sheet)" data-testid="inbox-sheet">
-        <b class="ib-sheet-t">{{ rowName(sheet) }}<OfficialBadge v-if="sheet.official" /></b>
+        <b class="ib-sheet-t">{{ rowName(sheet) }}<OfficialBadge v-if="sheet.official" /><MerchantBadge v-else-if="merchantRow(sheet)" /></b>
         <template v-if="muting">
           <span class="ib-sheet-h">{{ t('ix.mute_hint') }}</span>
           <button v-for="m in (['8h', '1w', 'always'] as const)" :key="m" type="button" :data-mute="m" data-testid="sheet-mute-for" @click="act(sheet!, { mute: m })">{{ t('ix.mute_' + m) }}</button>

@@ -7,7 +7,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, locale, t } from '../../i18n'
-import { DEAL_REPORT_REASONS, blockDeal, jobError, readDeal, reportDeal, riskText, sendDeal, timeText, type DealSide, type DealView, type Interview } from '../../jobs'
+import {
+  DEAL_REPORT_REASONS, blockDeal, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
+  type DealMessage, type DealQuote, type DealSide, type DealView, type Interview,
+} from '../../jobs'
 import { googleMapsLink } from '../../maps'
 import { clientId } from '../../riderChat'
 import JobReport from './JobReport.vue'
@@ -20,6 +23,12 @@ import { useChatScroll } from '../../im/scroll'
 import { draftOf, setDraft, touched } from '../../im/local'
 import { heard, pinger, typingAt, typingOf, typingText } from '../../im/typing'
 import '../im/im.css'
+import { reactsOf } from '../../chat'
+import { RECALL_MS, quoteText } from '../../im/press'
+import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
+import MsgMenu from '../im/MsgMenu.vue'
+import QuoteBlock from '../im/MsgQuote.vue'
+import MsgReacts from '../im/MsgReacts.vue'
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide
@@ -60,8 +69,9 @@ async function send() {
   busy.value = true; error.value = ''
   try {
     ping.reset()
-    const r = await sendDeal(props.at, text, clientId(), locale.value)
-    body.value = ''
+    // the message it answers (§6.7)
+    const r = await sendDeal(props.at, text, clientId(), locale.value, quoting.value?.id ?? 0)
+    body.value = ''; quoting.value = null
     if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
     emit('changed'); touched()
   } catch (e) { error.value = jobError(e) }
@@ -111,6 +121,35 @@ onMounted(() => {
 let draftTimer = 0
 watch(body, v => { if (!props.draftKey) return; clearTimeout(draftTimer); draftTimer = window.setTimeout(() => setDraft(props.draftKey!, v), 300) })
 onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft(props.draftKey, body.value) } })
+
+// ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
+// words and photos; the cards and the platform's lines have their own buttons
+const me = computed(() => props.deal.me ?? (props.side === 'store' ? 'other' : 'customer'))
+const plain = (m: DealMessage) => m.sender !== 'system' && !m.removed && !m.recalled && (m.kind === 'text' || m.kind === 'photo')
+const actsOn = (m: DealMessage) => writable.value && plain(m)
+const recallable = (m: DealMessage) => plain(m) && m.mine && Date.now() - Date.parse(m.at) < RECALL_MS
+const copyOf = (m: DealMessage) => plain(m) && m.kind === 'text' ? m.body : ''
+const input = ref<HTMLTextAreaElement | null>(null)
+const unsent = useUnsent(), unsentWords = unsent.words
+const acts = useMsgActions<DealMessage>({
+  canReact: actsOn, canQuote: actsOn, canRecall: recallable, copyText: copyOf,
+  apply(m, emoji) { const was = m.reacts; m.reacts = sideReacts(was, me.value, emoji); return () => { m.reacts = was } },
+  react: (m, emoji) => reactDeal(props.at, m.id, emoji),
+  recall: m => recallDeal(props.at, m.id),
+  recalled(m) { if (m.kind === 'text') unsent.keep(m.id, m.body); m.recalled = true; m.reacts = undefined; emit('changed'); touched() },
+  quoted() { void nextTick(() => input.value?.focus()) },
+})
+const { menu: msgMenu, quoting, toast, press } = acts
+const quoteOf = (m: DealMessage): DealQuote => ({ id: m.id, sender: m.sender, kind: m.kind, text: m.body })
+const quoteName = (q: DealQuote) => q.sender === me.value ? t('ix.me') : props.side === 'customer' && props.storeName ? props.storeName : t('ix.them')
+const quoteLine = (q: DealQuote) => quoteText(q.kind, q.text ?? '', q.recalled)
+const myEmoji = (m: DealMessage) => m.reacts?.find(r => r.w === me.value)?.e ?? ''
+function goQuote(q: DealQuote) { locate(String(q.id)) }
+function reedit(m: DealMessage) {
+  const text = unsent.take(m.id)
+  if (text) { body.value = body.value.trim() ? body.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
+}
+function key(e: KeyboardEvent) { if (e.key === 'Escape' && quoting.value) quoting.value = null }
 </script>
 
 <template>
@@ -190,20 +229,37 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
         </div>
         <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind">
           {{ t(side === 'customer' ? 'dl.' + m.kind : 'dl.' + m.kind + '_store') }}</div>
+        <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
+        <div v-else-if="m.recalled" class="ev ix-recalled" data-testid="deal-recalled" :data-mid="m.id" :data-mine="m.mine">
+          {{ t(m.mine ? 'ix.recalled_me' : 'ix.recalled_them') }}
+          <button v-if="unsentWords[m.id]" type="button" class="ix-reedit" data-testid="deal-reedit" @click="reedit(m)">{{ t('ix.reedit') }}</button>
+        </div>
         <!-- words, and the phone number -->
-        <div v-else class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id">
+        <template v-else>
+        <div class="row" :class="{ mine: m.mine, cont: !lay.head[i] }" data-testid="deal-msg" :data-mine="m.mine" :data-mid="m.id"
+          @contextmenu="acts.hasMenu(m) && press.menu($event, m)" @touchstart.passive="acts.hasMenu(m) && press.start($event, m)" @touchmove.passive="press.move($event)"
+          @touchend="press.end($event)" @touchcancel="press.end()">
           <div class="bub" :class="{ gone: m.removed, tail: lay.tail[i] }">
             <template v-if="m.removed">{{ t('dl.removed') }}</template>
             <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
             <button v-else-if="m.kind === 'photo'" type="button" class="pic" data-testid="deal-photo" @click="picAt = pics.findIndex(p => p.key === String(m.id))"><img :src="m.data.url" alt="" /></button>
-            <template v-else>{{ m.body }}</template>
+            <template v-else><QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />{{ m.body }}</template>
             <small v-if="m.by || (!m.mine && m.sender !== 'system' && !m.removed)" class="meta">
               <template v-if="m.by">{{ m.by }}</template>
               <button v-if="!m.mine && m.sender !== 'system' && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
             </small>
             <MsgMeta :at="m.at" :tick="tick(m)" :data-testid="m.mine && m.id <= deal.other_read_id ? 'deal-read' : undefined" />
           </div>
+          <!-- on a computer: reply and the menu beside the bubble, on hover -->
+          <span v-if="acts.hasMenu(m)" class="ix-hov">
+            <button v-if="actsOn(m)" type="button" :title="t('ix.a_reply')" :aria-label="t('ix.a_reply')" data-testid="msg-hover-reply" @click.stop="acts.quote(m)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11" /></svg></button>
+            <button type="button" :title="t('ix.a_actions')" :aria-label="t('ix.a_actions')" :aria-haspopup="true" data-testid="msg-more" @click.stop="acts.openAt($event, m)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
+          </span>
         </div>
+        <MsgReacts v-if="m.reacts?.length" :reacts="reactsOf(m.reacts, me)" :mine="m.mine" @toggle="e => acts.react(m, e)" />
+        </template>
       </template>
     </div>
     <div v-if="scroll.floatDay.value" class="ix-day ix-float" aria-hidden="true">{{ scroll.floatDay.value }}</div>
@@ -212,14 +268,20 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
     <div v-if="deal.blocked" class="banner info small">{{ t('dl.blocked') }}</div>
     <div v-else-if="deal.blocked_me" class="banner info small">{{ t('dl.blocked_me') }}</div>
     <div v-if="error" class="banner bad small" data-testid="deal-error">{{ error }}</div>
+    <QuoteBlock v-if="writable && quoting" bar :name="quoteName(quoteOf(quoting))" :text="quoteLine(quoteOf(quoting))" @close="quoting = null" />
     <form v-if="writable" class="dbox" @submit.prevent="send">
-      <textarea v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send" @input="typed"></textarea>
+      <textarea ref="input" v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send" @keydown.esc="key" @input="typed"></textarea>
       <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="deal-send">{{ t('dl.send') }}</button>
       <slot name="tools" />
     </form>
     <JobReport v-if="reporting" :reasons="DEAL_REPORT_REASONS" :send="(r, n) => reportDeal(at, reporting!, r, n)" @close="reporting = null" @done="reporting = null; say(t('jb.r.done'))" />
     <div v-if="note" class="dnote" role="status" data-testid="deal-note">{{ note }}</div>
     <MediaViewer v-if="picAt >= 0 && pics.length" :pics="pics" :start="picAt" @close="picAt = -1" @locate="k => { picAt = -1; scroll.reveal(`[data-mid='${k}']`) }" />
+    <MsgMenu v-if="msgMenu" :anchor="msgMenu.at" :react="actsOn(msgMenu.m)" :mine-emoji="myEmoji(msgMenu.m)" :reply="actsOn(msgMenu.m)" :copy="!!copyOf(msgMenu.m)"
+      :recall="recallable(msgMenu.m)"
+      @react="e => msgMenu && acts.react(msgMenu.m, e)" @reply="msgMenu && acts.quote(msgMenu.m)" @copy="msgMenu && acts.copy(msgMenu.m)" @recall="msgMenu && acts.recall(msgMenu.all)"
+      @close="msgMenu = null" />
+    <div v-if="toast" class="ix-toast" role="status" data-testid="deal-toast">{{ toast }}</div>
   </div>
 </template>
 
@@ -265,5 +327,10 @@ onBeforeUnmount(() => { if (props.draftKey) { clearTimeout(draftTimer); setDraft
 .pic img { display: block; max-width: min(220px, 100%); max-height: 260px; border-radius: 10px; object-fit: cover; }
 .dbox { display: flex; gap: 8px; align-items: flex-end; }
 .dbox textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; max-height: 120px; }
+.msgs .ix-reacts { justify-self: start; margin: -12px 10px 0; }
+.msgs .ix-reacts.me { justify-self: end; }
+.row:hover .ix-hov { opacity: 1; }
+.row.mine .ix-hov { order: -1; }
+.ev.ix-recalled { display: flex; align-items: center; gap: 6px; }
 .dnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
 </style>

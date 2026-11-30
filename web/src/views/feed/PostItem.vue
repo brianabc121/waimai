@@ -14,6 +14,7 @@ import { avatarOf, communityError, deleteMyComment, translatePost, when, type Fe
 import { postEvent, vPostSeen, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
 import CardMessage from '../chat/CardMessage.vue'
+import MerchantBadge from '../im/MerchantBadge.vue'
 import { blocked, fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 
 // src: where the post is shown, for what it brings (§5.3)
@@ -154,7 +155,7 @@ async function remove() {
       <div class="fp-head">
         <router-link v-if="authorTo(p.author)" :to="authorTo(p.author)" class="nm" data-testid="post-author">{{ nameOf(p.author) }}</router-link>
         <b v-else class="nm">{{ nameOf(p.author) }}</b>
-        <i v-if="detail && p.author.kind === 'brand'" class="tag-store">{{ t('fd.store_tag') }}</i>
+        <MerchantBadge v-if="detail && p.author.kind === 'brand'" />
         <span class="grow"></span>
         <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
       </div>
@@ -231,7 +232,7 @@ async function remove() {
       <div v-if="!detail && (p.likers.length || shown.length || foldedHere)" class="box" data-testid="post-box">
         <div v-if="p.likers.length" class="likers">♡ {{ likersText }}</div>
         <div v-for="c in shown" :key="c.id" class="cm" data-testid="post-cm" :data-id="c.id" @click="tapComment(c)">
-          <b class="who" :class="{ store: c.author.kind === 'brand' }">{{ nameOf(c.author) }}</b>
+          <b class="who" :class="{ store: c.author.kind === 'brand' }">{{ nameOf(c.author) }}</b><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" />
           <template v-if="c.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ c.reply_to }}</b></template>：<span>{{ c.body }}</span>
           <em v-if="c.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
         </div>
@@ -249,7 +250,7 @@ async function remove() {
       <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
         <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
         <div class="dc-main">
-          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <div class="who"><router-link v-if="authorTo(c.author)" :to="authorTo(c.author)">{{ nameOf(c.author) }}</router-link><template v-else>{{ nameOf(c.author) }}</template><MerchantBadge v-if="c.author.kind === 'brand'" class="cm-mb" /><em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
           <p>{{ textOf('comment', c.id, c.body) }}</p>
           <div class="dc-ops">
             <time>{{ when(c.at) }}</time>
@@ -263,7 +264,7 @@ async function remove() {
             </template>
           </div>
           <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
-            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b>
+            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b><MerchantBadge v-if="a.author.kind === 'brand'" class="cm-mb" />
             <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ textOf('comment', a.id, a.body) }}
             <span class="dc-ops">
               <time>{{ when(a.at) }}</time>
@@ -315,7 +316,7 @@ async function remove() {
 .si button { margin: 2px 8px 0; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; border-radius: 999px; padding: 3px 0; cursor: pointer; font-size: 13px; }
 .si button:disabled { cursor: default; }
 .same-line { margin-top: 6px; font-size: 13px; color: var(--muted); }
-.tag-store { font-style: normal; font-size: 11px; background: var(--red, #9b1c1c); color: #fff; border-radius: 4px; padding: 0 5px; line-height: 18px; flex: none; }
+.cm-mb { margin: 0 2px 0 4px; }
 .grow { flex: 1; }
 .enter { flex: none; border-radius: 999px; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; }
 .sub { color: var(--muted); font-size: 12px; }

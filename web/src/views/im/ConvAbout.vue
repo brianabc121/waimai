@@ -7,7 +7,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
-import { canDelete, loadInbox, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
+import { canDelete, loadInbox, merchantRow, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
 import { customerChat, type CustomerChat } from '../../chat'
 import { riderChat, type RiderChat } from '../../riderChat'
 import { convMedia, type ConvMedia } from '../../im/find'
@@ -15,6 +15,7 @@ import { money } from '../../moneyFmt'
 import { storePath } from '../../site'
 import ChatReport from '../chat/ChatReport.vue'
 import OfficialBadge from './OfficialBadge.vue'
+import MerchantBadge from './MerchantBadge.vue'
 import './im.css'
 
 const props = defineProps<{ kind: string; id: number; side?: boolean }>()
@@ -115,7 +116,7 @@ const go = (to: string) => { void router.push(to) }
       <section class="ab-head">
         <img v-if="face" class="ab-ava" :src="face" alt="" />
         <span v-else class="ab-ava" :class="'k-' + row.kind" aria-hidden="true">{{ [...name][0] || '' }}</span>
-        <h2 data-testid="conv-about-name">{{ name }} <OfficialBadge v-if="row.official" /></h2>
+        <h2 data-testid="conv-about-name">{{ name }} <OfficialBadge v-if="row.official" /><MerchantBadge v-else-if="merchantRow(row)" /></h2>
         <p v-for="(l, i) in lines" :key="i" class="muted">{{ l }}</p>
         <div class="ab-acts">
           <a v-if="store?.phone" class="ab-act" :href="`tel:${store.phone}`" data-testid="about-call">

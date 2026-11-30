@@ -64,19 +64,19 @@ var convSources = []convSource{
 	{kind: InboxStore,
 		sel: `'store', t.id, coalesce(m.client_msg_id, ''), m.kind, m.body,
 			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at`,
-		from: `chat_messages m JOIN chat_threads t ON t.id = m.thread_id WHERE t.customer_id = $1 AND t.customer_hidden_at IS NULL`,
+		from: `chat_messages m JOIN chat_threads t ON t.id = m.thread_id WHERE t.customer_id = $1 AND t.customer_hidden_at IS NULL AND m.recalled_at IS NULL`,
 		one:  `t.id = $3`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind = 'image'`, card: `m.kind = 'cards'`, voice: `false`,
 		at: "m.sent_at", order: "m.id"},
 	{kind: InboxSupport,
 		sel: `'support', 0, coalesce(m.client_msg_id, ''), m.kind, m.body,
 			CASE WHEN m.kind = 'image' THEN '/api/v1/chat-images/' || m.body ELSE '' END, m.sender = 'customer', m.sent_at`,
-		from: `support_messages m JOIN support_threads t ON t.id = m.thread_id WHERE t.party = 'c_' || $1::bigint`,
+		from: `support_messages m JOIN support_threads t ON t.id = m.thread_id WHERE t.party = 'c_' || $1::bigint AND m.recalled_at IS NULL`,
 		one:  `$3 = 0`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind = 'image'`, card: `m.kind = 'cards'`, voice: `false`,
 		at: "m.sent_at", order: "m.id"},
 	{kind: InboxRider,
 		sel: `'rider', t.order_id, m.id::text, m.kind, CASE WHEN m.kind = 'text' THEN m.body ELSE '' END,
 			CASE WHEN m.kind IN ('image', 'video', 'voice') AND m.token <> '' THEN '/api/v1/rider-media/' || m.token ELSE '' END, m.sender = 'customer', m.sent_at`,
-		from: `rider_messages m JOIN rider_threads t ON t.order_id = m.order_id WHERE t.customer_id = $1`,
+		from: `rider_messages m JOIN rider_threads t ON t.order_id = m.order_id WHERE t.customer_id = $1 AND m.recalled_at IS NULL`,
 		one:  `t.order_id = $3`, kindCol: "m.kind", textCol: "m.body", photo: `m.kind IN ('image', 'video')`, card: `false`, voice: `m.kind = 'voice'`,
 		at: "m.sent_at", order: "m.id"},
 	// a deal or an application: the customer is the buyer or the applicant
@@ -86,7 +86,7 @@ var convSources = []convSource{
 			CASE WHEN m.kind = 'photo' THEN coalesce(m.data->>'url', '') ELSE '' END,
 			m.sender = CASE WHEN t.customer_id = $1 THEN 'customer' ELSE 'other' END, m.sent_at`,
 		from: `deal_messages m JOIN deal_threads t ON t.id = m.thread_id
-			WHERE (t.customer_id = $1 OR t.seller_id = $1) AND m.status = 'published'
+			WHERE (t.customer_id = $1 OR t.seller_id = $1) AND m.status = 'published' AND m.recalled_at IS NULL
 			AND m.for_side IN ('', CASE WHEN t.customer_id = $1 THEN 'customer' ELSE 'other' END)`,
 		kindCol: "m.kind", textCol: "m.body", photo: `m.kind = 'photo'`, card: `false`, voice: `false`,
 		at: "m.sent_at", order: "m.id"},
@@ -95,7 +95,7 @@ var convSources = []convSource{
 				CASE WHEN m.kind = 'cards' THEN m.cards::text ELSE m.body END,
 			CASE WHEN coalesce(m.image, '') <> '' THEN '/api/v1/group-images/' || m.image ELSE '' END, m.customer_id IS NOT DISTINCT FROM $1, m.created_at`,
 		from: `chat_group_messages m JOIN chat_group_members g ON g.group_id = m.group_id AND g.customer_id = $1 AND g.left_at IS NULL
-			WHERE m.status = 'published' AND m.gone_at IS NULL
+			WHERE m.status = 'published' AND m.gone_at IS NULL AND m.recalled_at IS NULL
 			AND NOT EXISTS (SELECT 1 FROM chat_group_hides h WHERE h.group_id = m.group_id AND h.customer_id = $1 AND h.hidden_id = m.customer_id)`,
 		one: `m.group_id = $3`, kindCol: "m.kind", textCol: "m.body", photo: `coalesce(m.image, '') <> ''`, card: `m.kind = 'cards'`, voice: `false`,
 		at: "m.created_at", order: "m.id"},

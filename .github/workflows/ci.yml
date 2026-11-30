@@ -148,6 +148,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/chat.cjs
       - name: Platform support
         run: node -r ./e2e/patient-login.cjs e2e/support.cjs
+      - name: Quote, react and recall
+        run: node -r ./e2e/patient-login.cjs e2e/msgactions.cjs
       - name: Stickers and GIFs in the chats
         run: node -r ./e2e/patient-login.cjs e2e/stickers.cjs
       - name: Sending cards to customers

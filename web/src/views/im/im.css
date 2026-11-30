@@ -226,3 +226,56 @@ button.ab-row, a.ab-row { cursor: pointer; }
 .im-link, .im-card { background: var(--paper); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; justify-items: start; word-break: break-word; }
 .im-none { text-align: center; padding: 20px 0; }
 .im-more { justify-self: center; }
+
+/* ---- a message's menu, quoting, reactions and recalling (§6.6–§6.9, mockup 03) ---- */
+/* a phone's long press opens our menu, not the browser's */
+@media (pointer: coarse) { .cp-msg, .gc-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+/* on a computer: ↩ and ⌄ beside the bubble on hover */
+.cp-msg { align-items: flex-start; }
+.ix-hov { flex: none; align-self: center; display: flex; gap: 2px; margin: 0 4px; opacity: 0; transition: opacity .12s; }
+.cp-msg.me .ix-hov { order: -1; }
+.cp-msg:hover .ix-hov, .ix-hov:focus-within { opacity: 1; }
+.ix-hov button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .9); color: #7b6657; display: grid; place-items: center; cursor: pointer; padding: 0; box-shadow: 0 1px 3px rgba(60, 30, 10, .18); }
+.ix-hov button:hover { color: var(--red, #a02c20); }
+@media (hover: none) { .ix-hov { display: none; } }
+
+/* the menu: the screen darkens; reactions on top, then the actions */
+.ix-mm-back { position: fixed; inset: 0; z-index: 140; background: rgba(30, 15, 8, .32); }
+.ix-mm { position: fixed; background: #fffdf8; border-radius: 14px; box-shadow: 0 10px 34px rgba(40, 15, 5, .28); overflow: hidden; display: grid; padding-bottom: 4px; }
+.ix-mm-emo { display: flex; justify-content: space-between; align-items: center; gap: 0; padding: 8px 6px 6px; border-bottom: 1px solid #f0e4d2; }
+.ix-mm-emo button, .ix-mm-all button { flex: none; border: 0; background: none; font-size: 23px; line-height: 1; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; padding: 0; display: grid; place-items: center; transition: transform .1s; }
+.ix-mm-emo button:hover, .ix-mm-all button:hover { transform: scale(1.18); background: #f6ecdd; }
+.ix-mm-emo button.on, .ix-mm-all button.on { background: #f7dcc0; }
+.ix-mm-emo .plus { font-size: 18px; color: #8a7a6c; background: #f3eadc; }
+.ix-mm-all { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; padding: 6px 8px; border-bottom: 1px solid #f0e4d2; }
+.ix-mm > button { display: flex; align-items: center; gap: 12px; border: 0; background: none; font: inherit; font-size: 15px; color: #3b1f14; text-align: start; padding: 11px 16px; cursor: pointer; }
+.ix-mm > button:hover, .ix-mm > button:focus-visible { background: #f8efe3; outline: none; }
+.ix-mm > button svg { color: #8a7a6c; flex: none; }
+.ix-mm > button.danger, .ix-mm > button.danger svg { color: #c62f1f; }
+
+/* the quote: in a bubble over its words, and over the box while writing */
+.ix-q { display: grid; gap: 1px; text-align: start; border: 0; border-inline-start: 3px solid var(--red, #a02c20); border-radius: 6px; background: rgba(160, 44, 32, .07); padding: 4px 8px; margin: 0 0 5px; font: inherit; color: inherit; min-width: 0; max-width: 100%; }
+.ix-q b { font-size: 12.5px; font-weight: 600; color: var(--red, #a02c20); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix-q span { font-size: 13px; line-height: 1.35; opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.ix-q.in { cursor: pointer; width: 100%; }
+.ix-q.in.me { border-inline-start-color: #f4cf73; background: rgba(255, 255, 255, .14); }
+.ix-q.in.me b { color: #ffe39c; }
+.ix-qbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; background: #fffaf2; border-top: 1px solid var(--line, #eee); }
+.ix-qbar .ix-q { flex: 1; margin: 0; }
+.ix-qbar .x { flex: none; width: 32px; height: 32px; border: 0; background: none; font-size: 22px; color: var(--muted, #8a7a6c); cursor: pointer; border-radius: 50%; }
+
+/* reactions: pills over the bubble's lower edge */
+.ix-reacts { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 4px; margin: -12px 10px 0; position: relative; z-index: 1; max-width: 82%; }
+.ix-reacts.me { align-self: flex-end; }
+.ix-reacts button { display: inline-flex; align-items: center; gap: 3px; border: 1px solid #efe2cf; background: #fff; border-radius: 12px; padding: 1px 7px; font: inherit; font-size: 14px; line-height: 20px; cursor: pointer; box-shadow: 0 1px 2px rgba(60, 30, 10, .1); }
+.ix-reacts button b { font-size: 12px; font-weight: 600; color: #7b6657; }
+.ix-reacts button.on { border-color: #e6b98a; background: #fff3e3; }
+
+/* recalled: a grey line; the platform sees the words, marked */
+.ix-recalled { display: inline-flex; align-items: center; gap: 6px; }
+.ix-reedit { border: 0; background: none; padding: 0; font: inherit; color: var(--red, #a02c20); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.ix-rtag { color: #b42318; }
+.cp-msg[data-recalled] .cp-bub { outline: 1px dashed #e0a39a; outline-offset: 1px; }
+
+/* a short word in the middle of the pane: copied, could not be sent */
+.ix-toast { position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; background: rgba(40, 20, 10, .84); color: #fff; font-size: 13.5px; padding: 8px 14px; border-radius: 18px; pointer-events: none; max-width: 80%; text-align: center; }
