@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { avatarUrl, displayName, me } from './me'
 import { onOwnSite, ownSite, ownSlug } from '../../site'
+import '../jobs/jobNav'
 
 const route = useRoute()
 interface Link { to: string; key: string; icon: string; dot?: boolean }
@@ -34,6 +35,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
   ] },
   { key: 'cn.g_more', links: [
     { to: '/me/reviews', key: 'me.reviews', icon: 'M19 12v5.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.5 13.5l6-6-2-2-6 6-.5 2.5z' },
+    { to: '/me/jobs', key: 'me.jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
     { to: '/me/community', key: 'me.community', icon: 'M12 3.5 5 6.5v5c0 4.2 2.9 7.9 7 9 4.1-1.1 7-4.8 7-9v-5zM9 12l2 2 4-4' },
     { to: '/me/privacy', key: 'me.privacy', icon: 'M7 10.5V8a5 5 0 0 1 10 0v2.5M5.5 10.5h13v10h-13zM12 14.5v2.5' },
     { to: '/me/feedback', key: 'me.feedback', icon: 'M4 6.5h16v11H4zM4.5 7l7.5 6 7.5-6' },

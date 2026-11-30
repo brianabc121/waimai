@@ -4,14 +4,17 @@
 import { del, get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { CardView } from '../../../cards'
+import type { DealMessage } from '../../../jobs'
 import type { ModAction, PostFace, PostMedia } from '../../../posts'
 
 export interface ModContent {
   status: string; body: string; lang: string; media: PostMedia[]; cards: CardView[]; at: string; author: PostFace
   store?: string; post_id?: number; post_body?: string; phone?: string; gone?: boolean
+  // a job: its page and why it was held; a message: its conversation (docs/SECONDHAND_JOBS_DESIGN.md §12)
+  link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'job' | 'deal'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number

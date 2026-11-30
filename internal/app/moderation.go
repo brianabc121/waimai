@@ -99,6 +99,10 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 			coalesce(c.brand_id, 0), c.post_id, c.body, c.created_at
 			FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE c.id=$1`+forUpdate+map[bool]string{true: " OF c", false: ""}[lock], id).
 			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &t.At)
+	case "job": // hire_mod.go
+		err = loadJobTarget(ctx, q, t, forUpdate)
+	case "deal":
+		err = loadDealTarget(ctx, q, t, forUpdate+map[bool]string{true: " OF m", false: ""}[lock])
 	default:
 		return nil, ErrValidation("unknown kind")
 	}
@@ -116,6 +120,9 @@ func recountComments(ctx context.Context, q Querier, postID int64) error {
 
 // setTargetStatus moves a post or a comment: out again, hidden, taken down.
 func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	if t.Kind == "job" || t.Kind == "deal" {
+		return setHireStatus(ctx, q, t, status)
+	}
 	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
 	if table == "" {
 		return nil // a person stays; their name and picture are what is taken down (takeDownPerson)
@@ -217,6 +224,10 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 	if t.Kind == "comment" {
 		u.RefKind, u.RefID, u.RefItemID = "post", t.PostID, t.ID
 	}
+	system := reviewPrompt
+	if t.Kind == "job" {
+		u.Feature, system = "hire_review", hireReviewPrompt
+	}
 	ctx = withAIUse(ctx, u)
 	if isStubModel(r.AIModel) {
 		return a.stubReview(ctx, r, t)
@@ -251,7 +262,7 @@ func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVe
 	}
 	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: reviewPrompt, Parts: parts, MaxTokens: 300,
+	res, err := a.aiGateway().Call(cctx, aiRequest{Model: r.AIModel, System: system, Parts: parts, MaxTokens: 300,
 		Schema: reviewSchema, SchemaName: "review", Retries: 1, CacheSystem: true})
 	if err != nil {
 		return aiVerdict{Verdict: "error", Reason: cutText(err.Error(), 200)}
@@ -356,7 +367,7 @@ func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		return note()
 	case "published": // a store's words, out already
 		if v.Verdict == "pass" {
-			if t.Author == "brand" && sampled(rules) {
+			if t.Author == "brand" && t.Kind == "post" && sampled(rules) {
 				_, err := openCase(ctx, tx, caseIn{Kind: t.Kind, ID: t.ID, BranchID: t.BranchID, Source: "sample", Priority: 3})
 				return err
 			}
@@ -372,6 +383,9 @@ func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 
 // contentOut is a customer's post or comment going out after waiting.
 func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
+	if t.Kind == "job" {
+		return a.jobOut(ctx, tx, t)
+	}
 	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
 		return err
 	}
@@ -564,6 +578,11 @@ type ModContent struct {
 	Phone string `json:"phone,omitempty"`
 	// Gone: deleted for good after 90 days
 	Gone bool `json:"gone,omitempty"`
+	// a job: its page, and why it waits (low_pay, high_pay, new_store, struck, words)
+	Link  string   `json:"link,omitempty"`
+	Flags []string `json:"flags,omitempty"`
+	// a message of a conversation: the conversation it is in (§8.4)
+	Thread []DealMessage `json:"thread,omitempty"`
 }
 
 // ModReport is one report of a case.
@@ -703,6 +722,11 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 		}
 		if err != nil {
 			return nil, err
+		}
+	case "job", "deal": // hire_mod.go
+		var err error
+		if customerID, brandID, branchID, err = a.hireModContent(ctx, kind, id, out); err != nil || out.Gone {
+			return out, err
 		}
 	case "person":
 		err := a.DB.QueryRow(ctx, `SELECT nickname, created_at FROM customers WHERE id=$1 AND closed_at IS NULL`, id).Scan(&out.Body, &out.At)
@@ -1266,12 +1290,15 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 }
 
 func storeRemovedText(t *modTarget, rule, appealDays int) string {
-	what := "动态"
-	if t.Kind == "comment" {
+	what, where := "动态", "店铺动态"
+	switch t.Kind {
+	case "comment":
 		what = "回复"
+	case "job", "deal":
+		what, where = hireTargetText(t)
 	}
-	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：违反社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“店铺动态”里点“申诉”。",
-		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), rule, appealDays)
+	return fmt.Sprintf("你的一条%s被平台删除了：“%s”。原因：违反社区规范第 %d 条。觉得处理错了，可以在 %d 天内到“%s”里点“申诉”。",
+		what, cutText(strings.Join(strings.Fields(t.Body), " "), 40), rule, appealDays, where)
 }
 
 // noticeAction tells a customer what was done and how to appeal (§11.4).
@@ -1334,8 +1361,17 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 		return nil
 	}
 	excerpt := cutText(strings.Join(strings.Fields(t.Body), " "), 60)
+	link := fmt.Sprintf("/p/%d", t.PostID)
+	if t.Kind == "deal" {
+		// a message of a conversation: PostID is its conversation
+		var app int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(application_id, 0) FROM deal_threads WHERE id=$1`, t.PostID).Scan(&app); err != nil {
+			return err
+		}
+		link = fmt.Sprintf("/me/jobs/%d", app)
+	}
 	return tell(ctx, tx, t.CustomerID, Message{Kind: "community", Title: "你的内容已恢复显示", TitleEn: "What you wrote is shown again",
-		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: fmt.Sprintf("/p/%d", t.PostID), Key: "community.restored",
+		Body: "“" + excerpt + "”", BodyEn: "“" + excerpt + "”", Link: link, Key: "community.restored",
 		Args: map[string]string{"excerpt": excerpt}})
 }
 
@@ -1566,7 +1602,12 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				if _, err := tx.Exec(ctx, `UPDATE posts SET plaza='in' WHERE id=$1 AND plaza='out'`, tid); err != nil {
 					return err
 				}
-			case "plaza_pause":
+			case "plaza_pause", "hire_off":
+				if kind == "hire_off" && branchID != nil {
+					if _, err := tx.Exec(ctx, `UPDATE branches SET hire_off_until=NULL WHERE id=$1`, *branchID); err != nil {
+						return err
+					}
+				}
 				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
 					return err
 				}
@@ -1605,10 +1646,16 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 		} else if branchID != nil {
 			text := "你的申诉没有通过，维持原处理。"
 			switch {
+			case in.Overturn && kind == "hire_off":
+				text = "你的申诉通过了，门店招聘已恢复。"
 			case in.Overturn && kind == "plaza_pause":
 				text = "你的申诉通过了，门店可以照常进附近广场。"
 			case in.Overturn && kind == "plaza_out":
 				text = "你的申诉通过了，动态回到附近广场。"
+			case in.Overturn && tk == "job":
+				text = "你的申诉通过了，职位已恢复显示。"
+			case in.Overturn && tk == "deal":
+				text = "你的申诉通过了，消息已恢复显示。"
 			case in.Overturn:
 				text = "你的申诉通过了，动态已恢复显示。"
 			}

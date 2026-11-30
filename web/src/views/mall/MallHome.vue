@@ -14,6 +14,7 @@ import { bannerSub, bannerTitle, catName, mall, mallHome, mallName, mallStores, 
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { displayName, loadProfile, me } from '../me/me'
 import MallLocation from './MallLocation.vue'
+import JobsChannel from './JobsChannel.vue'
 import StoreCard from './StoreCard.vue'
 
 const router = useRouter()
@@ -179,6 +180,11 @@ onBeforeUnmount(() => clearInterval(timer))
           </router-link>
         </nav>
       </div>
+      <!-- the channels on a wide screen (docs/SECONDHAND_JOBS_DESIGN.md §5.2) -->
+      <nav class="mchan" data-testid="mall-channels">
+        <a class="on" href="/" @click.prevent="clearAll">{{ t('jb.ch_food') }}</a>
+        <router-link to="/jobs" data-testid="mall-channel-jobs">{{ t('jb.nav') }}</router-link>
+      </nav>
     </header>
 
     <div class="mbody">
@@ -211,6 +217,8 @@ onBeforeUnmount(() => clearInterval(timer))
             <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span>{{ t('ml.all') }}</button>
             <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
           </div>
+
+          <JobsChannel v-if="!narrowed" class="chcards" />
 
           <section v-if="frequent.length && !narrowed" class="freq" data-testid="mall-frequent">
             <h2>{{ t('ml.frequent') }}</h2>
@@ -320,6 +328,7 @@ onBeforeUnmount(() => clearInterval(timer))
 .msearch .go { border: 0; background: var(--red); color: #fff; font-weight: 800; border-radius: 9px; height: 32px; padding: 0 18px; cursor: pointer; white-space: nowrap; letter-spacing: 1px; }
 .msearch .clear { border: 0; background: none; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }
 
+.mchan { display: none; }
 .mbody { padding: 0 12px; }
 .mside { display: none; }
 .mmain { min-width: 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 12px; }
@@ -412,6 +421,10 @@ h2 { font-size: 17px; }
   .mlinks .txt { display: block; }
   .mlinks .txt.wide { display: none; }
   .mlinks .avatar { display: grid; }
+  .mchan { display: flex; gap: 28px; max-width: 1320px; margin: 0 auto; padding: 0 24px; }
+  .mchan a { color: #fff3da; padding: 6px 0 9px; font-size: 15px; font-weight: 600; opacity: .82; text-decoration: none; }
+  .mchan a.on { opacity: 1; box-shadow: inset 0 -3px 0 var(--gold); }
+  .chcards { display: none; }
   .mbody { max-width: 1320px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 22px; align-items: start; }
   .mside { display: grid; gap: 2px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 10px; position: sticky; top: 16px; }
   .mside button { border: 0; background: none; border-radius: 10px; padding: 9px 12px; text-align: start; cursor: pointer; display: flex; gap: 10px; align-items: center; font-weight: 600; }
