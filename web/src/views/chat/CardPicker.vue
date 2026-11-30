@@ -3,41 +3,52 @@
 // products of the store they are talking to: what is in their cart, what
 // they looked at lately, then the menu. The store's desk picks products
 // (what the customer just named first, then what was sent lately), offers
-// and the store itself; what cannot be sent is grey and says why.
+// and the store itself; what cannot be sent is grey and says why. The
+// platform's support first finds a store, then that store's products and
+// offers, and gives a customer a platform coupon (§7.4).
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../../api'
 import { locale, mn, money, t } from '../../i18n'
-import { CARD_MAX, NOTE_MAX, cardKey, cardPicks, couponWords, type CardPick, type CardRef, type CardView } from '../../cards'
+import { CARD_MAX, NOTE_MAX, adminCardPicks, cardKey, cardPicks, couponWords, giveSupportCoupon, type CardPick, type CardRef, type CardView } from '../../cards'
 import { recentItems } from '../../cardRecent'
+import { latest } from '../../retry'
 import type { Storefront } from '../../types'
 
+type Tab = 'item' | 'offer' | 'store' | 'pcoupon'
 const props = defineProps<{
-  mode: 'customer' | 'desk'
+  mode: 'customer' | 'desk' | 'platform'
   slug?: string // the customer's store
   bid?: number // the desk's store
   customer?: number // the desk's customer, for "just named"
   brand?: number
-  tab?: 'item' | 'offer' | 'store'
+  tab?: Tab
+  party?: string // the platform's conversation: c_<id> can be given a platform coupon
 }>()
 const emit = defineEmits<{ send: [refs: CardRef[], note: string, views: CardView[]]; close: [] }>()
 
-const tab = ref<'item' | 'offer' | 'store'>(props.tab ?? 'item')
+// the platform chooses a store before its products and offers
+const tab = ref<Tab>(props.mode === 'platform' && props.tab !== 'pcoupon' ? 'store' : props.tab ?? 'item')
+const tabs = computed<Tab[]>(() => props.mode === 'desk' ? ['item', 'offer', 'store']
+  : props.mode === 'platform' ? ['store', 'item', 'offer', ...(props.party?.startsWith('c_') ? ['pcoupon' as const] : [])] : [])
+// the platform's chosen store (brand), whose products and offers it sends
+const store = ref<{ brand: number; name: string } | null>(null)
 const rows = ref<CardPick[] | null>(null), error = ref(''), q = ref('')
 const chosen = ref<CardRef[]>([]), note = ref('')
 const cats = ref<string[]>([]), cat = ref('')
 
-async function loadCustomer() {
+type Loaded = { rows: CardPick[]; cats: string[] }
+const catsOf = (ps: CardPick[]) => [...new Set(ps.map(p => p.category ?? '').filter(Boolean))]
+async function loadCustomer(): Promise<Loaded> {
   const s = await get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`)
   const b = s.brand && !s.brand.is_main ? s.brand.id : 0
   const cur = s.branch.currency
   const inCart = new Set<number>()
   try { for (const l of JSON.parse(localStorage.getItem('cart:' + props.slug) || '{}').lines ?? []) inCart.add(Number(l.item_id)) } catch { /* none */ }
   const seen = recentItems(props.slug ?? '')
-  const out: CardPick[] = []
-  cats.value = []
+  const out: CardPick[] = [], names: string[] = []
   for (const c of s.categories) {
     const cn = mn(c)
-    if (c.items.length) cats.value.push(cn)
+    if (c.items.length) names.push(cn)
     for (const it of c.items) {
       if (out.some(p => p.card.id === it.id)) continue
       const view: CardView = { k: 'item', id: it.id, b: b || undefined, state: it.sold_out ? 'sold_out' : 'ok', name: mn(it), pic: it.image_url, price: it.price, currency: cur }
@@ -45,21 +56,36 @@ async function loadCustomer() {
       out.push({ card: { k: 'item', id: it.id, b: b || undefined }, view, group, category: cn, why: it.sold_out ? 'sold_out' : '' })
     }
   }
-  rows.value = out
+  return { rows: out, cats: names }
 }
-async function loadDesk() {
-  const r = await cardPicks(props.bid!, tab.value, props.customer ?? 0, props.brand)
-  rows.value = r.picks
-  cats.value = [...new Set(r.picks.map(p => p.category ?? '').filter(Boolean))]
+async function loadDesk(): Promise<Loaded> {
+  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store', props.customer ?? 0, props.brand)
+  return { rows: r.picks, cats: catsOf(r.picks) }
 }
+async function loadPlatform(): Promise<Loaded> {
+  if ((tab.value === 'item' || tab.value === 'offer') && !store.value) return { rows: [], cats: [] }
+  const r = await adminCardPicks(tab.value, store.value?.brand ?? 0, tab.value === 'store' ? q.value.trim() : '')
+  return { rows: r.picks, cats: catsOf(r.picks) }
+}
+// only the latest look-up is shown: a slow search never lands on another tab
+const turn = latest()
 async function load() {
+  const mine = turn.next()
   rows.value = null; error.value = ''; cat.value = ''
-  try { await (props.mode === 'customer' ? loadCustomer() : loadDesk()) } catch (e) { error.value = (e as Error).message; rows.value = [] }
+  try {
+    const r = await (props.mode === 'customer' ? loadCustomer() : props.mode === 'platform' ? loadPlatform() : loadDesk())
+    if (mine()) { rows.value = r.rows; cats.value = r.cats }
+  } catch (e) { if (mine()) { error.value = (e as Error).message; rows.value = [] } }
 }
 onMounted(load)
-watch(tab, () => { chosen.value = []; void load() })
+let typing = 0
+watch(tab, () => { chosen.value = []; clearTimeout(typing); if (props.mode === 'platform') q.value = ''; void load() })
+// the platform searches stores on the server
+watch(q, () => { if (props.mode === 'platform' && tab.value === 'store') { clearTimeout(typing); typing = window.setTimeout(() => void load(), 300) } })
+function seeItems(p: CardPick) { store.value = { brand: p.card.id, name: p.view.name ?? '' }; tab.value = 'item' }
 
 const shown = computed(() => {
+  if (props.mode === 'platform' && tab.value === 'store') return rows.value ?? []
   const s = q.value.trim().toLowerCase()
   return (rows.value ?? []).filter(p => (!cat.value || p.category === cat.value) &&
     (!s || (p.view.name ?? '').toLowerCase().includes(s) || (p.code ?? '').toLowerCase() === s || (p.view.text ?? '').toLowerCase().includes(s)))
@@ -81,6 +107,8 @@ const on = (p: CardPick) => chosen.value.some(c => cardKey(c) === cardKey(p.card
 function toggle(p: CardPick) {
   if (p.why) return
   if (on(p)) { chosen.value = chosen.value.filter(c => cardKey(c) !== cardKey(p.card)); return }
+  // a platform coupon is given one at a time
+  if (p.card.k === 'pcoupon') { chosen.value = [p.card]; return }
   // one kind to a message (§5.3): another kind starts again
   if (chosen.value.length && chosen.value[0].k !== p.card.k) chosen.value = []
   if (chosen.value.length >= CARD_MAX) return
@@ -93,13 +121,27 @@ function line(v: CardView): string {
     case 'coupon': return couponWords(v) + (v.left != null ? ' · ' + t('cm.left', { n: v.left }) : '')
     case 'tier': return t('cm.tier', { pay: money(v.pay ?? 0, v.currency), bonus: money(v.bonus ?? 0, v.currency) })
     case 'store': return v.open ? t('cm.open') : t('cm.closed')
+    case 'pcoupon': return couponWords(v) + (v.where ? ' · ' + t('cm.pc_where', { where: v.where }) : '')
     default: return v.text ?? ''
   }
 }
 const kindWord = (v: CardView) => v.k === 'item' || v.k === 'store' ? '' : t('cm.kind_' + v.k)
-function send() {
-  if (!chosen.value.length) return
+const giving = ref(false)
+const giveWhy: Record<string, string> = { COUPON_HAD: 'cm.pc_had', COUPON_BUDGET: 'cm.why_budget' }
+async function send() {
+  if (!chosen.value.length || giving.value) return
   const vs = chosen.value.map(c => (rows.value ?? []).find(p => cardKey(p.card) === cardKey(c))?.view).filter((v): v is CardView => !!v)
+  // a platform coupon goes into the customer's account first, as "手工发" does; then the card says so
+  if (chosen.value[0].k === 'pcoupon') {
+    giving.value = true; error.value = ''
+    try { await giveSupportCoupon(props.party ?? '', chosen.value[0].id) } catch (e) {
+      const code = (e as { code?: string }).code ?? ''
+      error.value = giveWhy[code] ? t(giveWhy[code]) : (e as Error).message
+      giving.value = false
+      return
+    }
+    giving.value = false
+  }
   emit('send', chosen.value, note.value.trim().slice(0, NOTE_MAX), vs)
 }
 </script>
@@ -111,10 +153,15 @@ function send() {
         <b>{{ t('cm.pick_title') }}</b>
         <button type="button" class="btn link small" data-testid="card-picker-close" @click="emit('close')">{{ t('close') }}</button>
       </div>
-      <div v-if="mode === 'desk'" class="cp-tabs" role="tablist">
-        <button v-for="x in (['item', 'offer', 'store'] as const)" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-testid="'card-tab-' + x" @click="tab = x">{{ t('cm.tab_' + x) }}</button>
+      <div v-if="tabs.length" class="cp-tabs" role="tablist">
+        <button v-for="x in tabs" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-testid="'card-tab-' + x" @click="tab = x">{{ t('cm.tab_' + x) }}</button>
       </div>
-      <input v-if="tab !== 'store'" v-model="q" class="cp-q" type="search" :placeholder="t(mode === 'desk' && tab === 'item' ? 'cm.search_code' : 'cm.search')" data-testid="card-search" />
+      <div v-if="mode === 'platform' && (tab === 'item' || tab === 'offer') && store" class="cp-store" data-testid="card-store-on">
+        <b>{{ store.name }}</b><button type="button" class="btn link small" data-testid="card-store-change" @click="tab = 'store'">{{ t('cm.change_store') }}</button>
+      </div>
+      <input v-if="mode === 'platform' ? tab === 'store' || ((tab === 'item' || tab === 'offer') && store) : tab !== 'store'" v-model="q" class="cp-q" type="search"
+        :placeholder="t(mode === 'platform' && tab === 'store' ? 'cm.search_store' : mode !== 'customer' && tab === 'item' ? 'cm.search_code' : 'cm.search')" data-testid="card-search" />
+      <p v-if="tab === 'pcoupon'" class="muted small cp-pc-note" data-testid="card-pc-note">{{ t('cm.pc_note') }}</p>
       <div v-if="tab === 'item' && cats.length > 1" class="cp-cats">
         <button type="button" :class="{ on: !cat }" @click="cat = ''">{{ t('cm.all') }}</button>
         <button v-for="c in cats" :key="c" type="button" :class="{ on: cat === c }" @click="cat = c">{{ c }}</button>
@@ -122,10 +169,12 @@ function send() {
       <div class="cp-body">
         <div v-if="error" class="banner bad">{{ error }}</div>
         <div v-else-if="!rows" class="muted small cp-note">{{ t('loading') }}</div>
+        <div v-else-if="mode === 'platform' && (tab === 'item' || tab === 'offer') && !store" class="muted small cp-note" data-testid="card-pick-store-first">{{ t('cm.pick_store_first') }}</div>
         <div v-else-if="!shown.length" class="muted small cp-note" data-testid="card-picker-empty">{{ t('cm.none') }}</div>
         <template v-for="g in groups" :key="g.key">
           <div v-if="g.key && g.rows.length" class="cp-group">{{ t(g.key) }}</div>
-          <button v-for="p in g.rows" :key="g.key + cardKey(p.card)" type="button" class="cp-row" :class="{ on: on(p), dis: !!p.why }" data-testid="card-pick" :data-kind="p.card.k" :data-id="p.card.id" @click="toggle(p)">
+          <div v-for="p in g.rows" :key="g.key + cardKey(p.card)" class="cp-pickline">
+          <button type="button" class="cp-row" :class="{ on: on(p), dis: !!p.why }" data-testid="card-pick" :data-kind="p.card.k" :data-id="p.card.id" @click="toggle(p)">
             <span v-if="p.card.k === 'item' || p.card.k === 'store'" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
             <span v-else class="pic kind">{{ kindWord(p.view).replace(/[[\]]/g, '') }}</span>
             <span class="txt">
@@ -135,12 +184,14 @@ function send() {
             </span>
             <span class="tick" :aria-checked="on(p)" role="checkbox"></span>
           </button>
+          <button v-if="mode === 'platform' && p.card.k === 'store'" type="button" class="btn small cp-see" data-testid="card-pick-items" @click="seeItems(p)">{{ t('cm.see_items') }} ›</button>
+          </div>
         </template>
       </div>
       <div class="cp-foot">
         <span class="small">{{ t('cm.chosen', { n: chosen.length, max: CARD_MAX }) }}</span>
         <input v-model="note" :maxlength="NOTE_MAX" :placeholder="t('cm.note')" data-testid="card-note" />
-        <button type="button" class="btn primary" :disabled="!chosen.length" data-testid="card-send" @click="send">{{ t('ch.send') }}</button>
+        <button type="button" class="btn primary" :disabled="!chosen.length || giving" data-testid="card-send" @click="send">{{ t(chosen[0]?.k === 'pcoupon' ? 'cm.give' : 'ch.send') }}</button>
       </div>
     </div>
   </div>
@@ -161,7 +212,12 @@ function send() {
 .cp-body { flex: 1; min-height: 120px; overflow-y: auto; padding: 0 16px 8px; }
 .cp-note { padding: 16px 0; text-align: center; }
 .cp-group { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: #a02c20; }
-.cp-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; border: 0; border-bottom: 1px solid #f1e6d6; background: none; text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.cp-pickline { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #f1e6d6; }
+.cp-pickline .cp-row { border-bottom: 0; }
+.cp-see { flex: none; }
+.cp-store { display: flex; align-items: center; gap: 8px; padding: 0 16px 6px; font-size: 14px; }
+.cp-pc-note { margin: 0 16px 6px; }
+.cp-row { flex: 1; min-width: 0; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; border: 0; border-bottom: 1px solid #f1e6d6; background: none; text-align: start; font: inherit; color: inherit; cursor: pointer; }
 .cp-row.dis { opacity: .5; cursor: not-allowed; }
 .cp-row .pic { flex: none; width: 46px; height: 46px; border-radius: 8px; overflow: hidden; background: #f3e6d2; display: grid; place-items: center; }
 .cp-row .pic img { width: 100%; height: 100%; object-fit: cover; }

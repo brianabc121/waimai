@@ -4,15 +4,18 @@
 import { ApiError, get, post, upload } from './api'
 import { describeChat } from './chat'
 import { extend, t } from './i18n'
+import './locations' // its words: [位置] and the refusals
+import type { ChatLoc } from './locations'
 import { shrink } from './photo'
 import { toUnicode } from './zawgyi'
 
 export type RiderSide = 'customer' | 'rider' | 'staff'
 export interface RiderMsg {
   id: number; sender: 'customer' | 'rider' | 'system'; rider_name?: string
-  kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event'
+  kind: 'text' | 'quick' | 'image' | 'voice' | 'video' | 'call' | 'event' | 'location'
   body: string; url?: string; poster_url?: string; sec?: number; client_id?: string; sent_at: string
   tr?: string // the text in the reader's language, when it was written in another
+  loc?: ChatLoc // a location's point; missing once it was cleared (docs/CARD_MESSAGE_DESIGN.md §9.6)
 }
 export interface RiderPeer { name: string; phone: string }
 export interface RiderChat {
@@ -23,6 +26,7 @@ export interface RiderChat {
   peer_read_id: number; unread: number; quick: string[]; window_hours: number; messages: RiderMsg[]
   translations?: Record<string, string> // of messages the page has already, by id
   voice: boolean; video: boolean; calls: boolean; i_blocked: boolean
+  dest?: ChatLoc // the order's address, shown beside a location
 }
 export interface RiderChatCard {
   order_id: number; token?: string; public_no: string; store: string; peer: string
@@ -50,6 +54,7 @@ export function riderChatError(e: unknown): string {
   if (code === 'FILE_TOO_LARGE') return describeChat('BAD_IMAGE')
   if (code === 'REC_SHORT' || code === 'REC_DENIED' || code === 'VIDEO_LONG' || code === 'VIDEO_BIG' || code === 'BAD_FILE') return t('rc.err_' + code)
   if (code === 'RIDER_CHAT_NO_MEDIA') return t('rc.err_BAD_FILE')
+  if (code === 'LOCATION_FAR') return t('lc.far')
   return describeChat(code || 'CHAT_DOWN')
 }
 
@@ -100,6 +105,9 @@ export async function sendRiderVideo(base: string, file: File, client_id: string
   const token = await record(`${base}/video`, file, 'VIDEO_BIG')
   return post<RiderMsg>(`${base}/messages`, { kind: 'video', token, client_id })
 }
+// sendRiderLocation sends where someone is (§9.1): the server keeps it only near the order.
+export const sendRiderLocation = (base: string, loc: ChatLoc, client_id: string) =>
+  post<RiderMsg>(`${base}/messages`, { kind: 'location', loc, client_id })
 export const riderChatBlock = (base: string, blocked: boolean) => post(`${base}/block`, { blocked })
 
 // A recording in progress. stop() gives the sound, or null when it was too
@@ -137,6 +145,7 @@ export function riderLine(kind: string, body: string): string {
     case 'quick': return t('rc.q.' + body)
     case 'event': return t('rc.ev.' + body)
     case 'image': return t('ch.kind_image')
+    case 'location': return body ? `${t('rc.kind_location')} ${body}` : t('rc.kind_location')
     default: return t('rc.kind_' + kind)
   }
 }

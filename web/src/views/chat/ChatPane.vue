@@ -6,11 +6,13 @@ import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
 import { chat, clock, connect, history, listen, sendCards, sendImage, sendOrder, sendText, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
-import { cardKey, cardLink, cardOpened, claimFromCard, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
+import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
 import AssistCards from './AssistCards.vue'
 import CardMessage from './CardMessage.vue'
 import CardPicker from './CardPicker.vue'
+import LocationPick from './LocationPick.vue'
+import { locError, type ChatLoc } from '../../locations'
 import type { BrandRef } from '../../types'
 import './chatpane.css'
 
@@ -247,13 +249,27 @@ function sendRefs(refs: CardRef[], note = '', vs: CardView[] = []) {
 }
 
 // the "+" panel and the drawer
-const plus = ref(false), drawer = ref<'' | 'item' | 'offer' | 'store'>('')
+const plus = ref(false), drawer = ref<'' | 'item' | 'offer' | 'store' | 'pcoupon'>('')
 function closePanel() { plus.value = false; picking.value = false }
 const deskBid = computed(() => cardSide.value.kind === 'store' ? cardSide.value.bid : 0)
 const customerOf = computed(() => props.self === 'store' && props.peer.startsWith('c_') ? Number(props.peer.slice(2)) : 0)
-const canItems = computed(() => (props.self === 'customer' && !!props.slug && chatKind.value === 'chat') || (props.self === 'store' && !!deskBid.value))
-function openDrawer(tab: 'item' | 'offer' | 'store') { closePanel(); drawer.value = tab }
+const canItems = computed(() => (props.self === 'customer' && !!props.slug && chatKind.value === 'chat') || (props.self === 'store' && !!deskBid.value) || props.self === 'platform')
+// the platform's support sends any store's things, and a platform coupon to a customer (§7.4)
+const canOffers = computed(() => (props.self === 'store' && !!deskBid.value) || props.self === 'platform')
+function openDrawer(tab: 'item' | 'offer' | 'store' | 'pcoupon') { closePanel(); drawer.value = tab }
 function picked(refs: CardRef[], note: string, vs: CardView[]) { drawer.value = ''; sendRefs(refs, note, vs) }
+// "my location" for a store (docs/CARD_MESSAGE_DESIGN.md §9.1): kept first, then sent as a card
+const canLoc = computed(() => props.self === 'customer' && !!props.slug && chatKind.value === 'chat')
+const placing = ref(false), placeBusy = ref(false), placeErr = ref('')
+async function sendPlace(l: ChatLoc) {
+  if (!props.slug || placeBusy.value) return
+  placeBusy.value = true; placeErr.value = ''
+  try {
+    const r = await keepChatLocation(props.slug, l)
+    placing.value = false
+    sendRefs([r.card], '', [{ k: 'loc', id: r.id, state: 'ok', loc: l, name: l.name || l.addr, created_at: new Date().toISOString() }])
+  } catch (e) { placeErr.value = locError(e) || (e as Error).message } finally { placeBusy.value = false }
+}
 
 // a card waiting above the box: from a product's "contact the store", from
 // the card the customer copied, or from a link pasted in. Sent only when tapped (Q26).
@@ -447,12 +463,16 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.500h12v17l-3-2-3 2-3-2-3 2z" /><path d="M9 8.500h6M9 12.500h6" /></svg></i>{{ t('cm.p_order') }}</button>
       <button v-if="canItems" type="button" data-testid="chat-plus-item" @click="openDrawer('item')"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16l-1.500 11h-13z" /><path d="M8.500 8a3.500 3.500 0 0 1 7 0" /></svg></i>{{ t('cm.p_item') }}</button>
-      <template v-if="self === 'store' && deskBid">
+      <template v-if="canOffers">
         <button type="button" data-testid="chat-plus-offer" @click="openDrawer('offer')"><i>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 9.500V6h17v3.500a2.500 2.500 0 0 0 0 5V18h-17v-3.500a2.500 2.500 0 0 0 0-5z" /><path d="M10 9l4 6M10 9.500h.01M14 14.500h.01" /></svg></i>{{ t('cm.p_offer') }}</button>
         <button type="button" data-testid="chat-plus-store" @click="openDrawer('store')"><i>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v10h16V10M3 10l2-6h14l2 6zM9.500 20v-5h5v5" /></svg></i>{{ t('cm.p_store') }}</button>
       </template>
+      <button v-if="self === 'platform' && peer.startsWith('c_')" type="button" data-testid="chat-plus-pcoupon" @click="openDrawer('pcoupon')"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 9.500V6h17v3.500a2.500 2.500 0 0 0 0 5V18h-17v-3.500a2.500 2.500 0 0 0 0-5z" /><path d="M12 8.500v7M9.500 11h5" /></svg></i>{{ t('cm.p_pcoupon') }}</button>
+      <button v-if="canLoc" type="button" data-testid="chat-plus-loc" @click="plus = false; placeErr = ''; placing = true"><i>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4-5-7-8.200-7-11.500a7 7 0 0 1 14 0C19 12.800 16 16 12 21z" /><circle cx="12" cy="9.500" r="2.500" /></svg></i>{{ t('lc.tool') }}</button>
       <button v-if="self === 'customer'" type="button" :disabled="!hint" data-testid="chat-plus-paste" @click="hint && pasteClip(hint)"><i>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.500" width="12" height="16" rx="2" /><path d="M9.500 4.500V3h5v1.500M9 10h6M9 14h4" /></svg></i>{{ t('cm.p_paste') }}</button>
     </div>
@@ -476,7 +496,8 @@ const stamp = (i: number) => i === 0 || list.value[i].at - list.value[i - 1].at 
       <slot name="tools-end" />
       <button class="btn primary" :disabled="!draft.trim()" data-testid="chat-send">{{ t('ch.send') }}</button>
     </form>
-    <CardPicker v-if="drawer" :mode="self === 'customer' ? 'customer' : 'desk'" :slug="slug" :bid="deskBid" :customer="customerOf" :brand="cardBrand" :tab="drawer"
-      @close="drawer = ''" @send="picked" />
+    <CardPicker v-if="drawer" :mode="self === 'customer' ? 'customer' : self === 'platform' ? 'platform' : 'desk'" :slug="slug" :bid="deskBid" :customer="customerOf" :brand="cardBrand" :tab="drawer"
+      :party="self === 'platform' ? peer : undefined" @close="drawer = ''" @send="picked" />
+    <LocationPick v-if="placing" privacy="lc.privacy_store" :busy="placeBusy" :error="placeErr" @send="sendPlace" @close="placing = false" />
   </div>
 </template>

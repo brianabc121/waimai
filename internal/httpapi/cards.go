@@ -25,6 +25,21 @@ func (s *Server) cardRoutes(api *gin.RouterGroup) {
 	api.GET("/customer/message-settings", s.customerMessageSettings)
 	api.PUT("/customer/message-settings", w, s.customerSetMessageSettings)
 	api.DELETE("/customer/card-optouts/:brand", w, s.customerCardOptIn)
+	// "my location" for a store (§9.1): kept first, then sent as a card naming it
+	api.POST("/customer/chat-locations", w, s.customerChatLocation)
+}
+
+func (s *Server) customerChatLocation(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		app.ChatLocation
+		Slug string `json:"slug"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	id, err := s.App.AddChatLocation(c, cu.ID, in.Slug, in.ChatLocation)
+	reply(c, gin.H{"id": id, "card": app.CardRef{K: "loc", ID: id}}, err)
 }
 
 func (s *Server) cardAdminRoutes(auth, admin *gin.RouterGroup) {
@@ -33,6 +48,9 @@ func (s *Server) cardAdminRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/chat-unfurl", s.storeUnfurl)
 	auth.GET("/merchant/branches/:bid/card-picks", s.storeCardPicks)
 	admin.POST("/chat-cards", s.adminCards)
+	// the platform's support sends cards of any store, and gives a platform coupon (§7.4)
+	admin.GET("/card-picks", s.adminCardPicks)
+	admin.POST("/support/:party/platform-coupons", s.adminGiveCoupon)
 	admin.GET("/chat-unfurl", s.adminUnfurl)
 	// sending cards to customers (§7, §8)
 	auth.POST("/merchant/branches/:bid/card-sends", s.storeSendCards)
@@ -139,6 +157,23 @@ func (s *Server) adminCards(c *gin.Context) {
 	}
 	out, err := s.App.LookCards(c, app.CardViewer{Kind: "platform"}, in, reqLang(c))
 	reply(c, out, err)
+}
+
+func (s *Server) adminCardPicks(c *gin.Context) {
+	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+	list, err := s.App.AdminCardPicks(c, c.DefaultQuery("tab", "store"), brand, c.Query("q"), reqLang(c))
+	reply(c, gin.H{"picks": list}, err)
+}
+
+func (s *Server) adminGiveCoupon(c *gin.Context) {
+	var in struct {
+		Batch int64 `json:"batch"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	cp, err := s.App.GiveSupportCoupon(c, adminActor(c), c.Param("party"), in.Batch)
+	reply(c, gin.H{"coupon": cp, "card": app.CardRef{K: "pcoupon", ID: in.Batch}}, err)
 }
 
 func (s *Server) adminUnfurl(c *gin.Context) {

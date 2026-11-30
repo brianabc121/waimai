@@ -13,6 +13,8 @@ import (
 
 func (s *Server) siteRoutes(r *gin.Engine, api, auth, admin *gin.RouterGroup) {
 	api.GET("/site", s.siteInfo)
+	// what a shared link shows in another app (docs/CARD_MESSAGE_DESIGN.md §13.5)
+	api.GET("/link-preview", s.linkPreview)
 	// Caddy asks before it gets a certificate for a new host (on-demand TLS).
 	r.GET("/internal/tls-ask", s.tlsAsk)
 	auth.GET("/merchant/branches/:bid/site", s.siteLinks)

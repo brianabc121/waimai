@@ -325,7 +325,7 @@ export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?:
 // sendCards sends a card message. names are what the chat server's notice
 // says ("[商品] 椰香鸡饭"); the server and the pages never show them.
 export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: string[], extra?: ChatEx) =>
-  sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map(n => ({ n: n.slice(0, 40) })) }, extra)
+  sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map((n, i) => ({ n: refs[i].k === 'loc' ? '' : n.slice(0, 40) })) }, extra) // a place's name stays out of the chat server: it is cleared in 30 days (§9.6)
 
 // ---- words ----
 export function clock(at: number | string): string {

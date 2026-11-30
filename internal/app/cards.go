@@ -42,15 +42,17 @@ const (
 // cardKinds are the cards this system knows.
 var cardKinds = map[string]bool{
 	"item": true, "promo": true, "coupon": true, "tier": true, "store": true, "order": true, "mycoupon": true,
+	"pcoupon": true, "loc": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
 // own things and what they read on a store's page; a store and the platform
-// what a store sells.
+// what a store sells; the platform also a platform coupon it has just
+// given the customer (§7.4).
 var cardsFor = map[string][]string{
-	"customer": {"item", "coupon", "mycoupon", "order"},
+	"customer": {"item", "coupon", "mycoupon", "order", "loc"},
 	"store":    {"item", "promo", "coupon", "tier", "store", "order"},
-	"platform": {"item", "promo", "coupon", "tier", "store", "order"},
+	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon"},
 }
 
 // readCards checks a message's cards have the shape this system knows: 1 to
@@ -196,6 +198,16 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 			where += ` AND ((c.issuer='store' AND c.branch_id=$3) OR (c.issuer='platform' AND ` + platformCouponAt("c", "$3") + `))`
 		}
 		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_coupons c WHERE `+where+`)`, args...).Scan(&ok)
+	case "loc":
+		ok, err = locationSendable(ctx, q, s, r.ID)
+	case "pcoupon":
+		// the platform tells a customer about a coupon of a manual batch it
+		// gave them (GivePlatformCoupon): the card never gives one itself
+		if s.Sender != "platform" || s.CustomerID == 0 {
+			return false, nil
+		}
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM coupon_batches b JOIN customer_coupons c ON c.batch_id = b.id
+			WHERE b.id=$1 AND b.issuer='platform' AND b.source='manual' AND c.customer_id=$2)`, r.ID, s.CustomerID).Scan(&ok)
 	}
 	if isNoRows(err) {
 		return false, nil
@@ -268,6 +280,10 @@ type CardView struct {
 	Hours2  string  `json:"open_time,omitempty"`
 	Pickup  bool    `json:"pickup,omitempty"`
 	Deliver bool    `json:"delivery,omitempty"`
+	// Where a platform coupon works: its country and province, or the stores it names
+	Where string `json:"where,omitempty"`
+	// a customer's location (§9): gone once cleared, CreatedAt says when it was sent
+	Loc *ChatLocation `json:"loc,omitempty"`
 	// an order
 	PublicNo  string     `json:"public_no,omitempty"`
 	Status    string     `json:"status,omitempty"`
@@ -320,7 +336,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		fn func(context.Context, CardViewer, []*CardView, string) error
 	}{
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
-		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons},
+		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {
@@ -821,6 +837,8 @@ func cardsPreviewOf(vs []CardView) string {
 		switch {
 		case v.K == "order" && v.PublicNo != "":
 			names = append(names, "#"+v.PublicNo)
+		case v.K == "pcoupon" && v.Name != "":
+			names = append(names, v.Name) // as the platform named the batch
 		case v.Text != "" && v.K != "item" && v.K != "store":
 			names = append(names, v.Text)
 		case v.Name != "":

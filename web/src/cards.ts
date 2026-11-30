@@ -7,6 +7,8 @@ import { extend, money, t } from './i18n'
 import { offersPath, ownSite, ownSlug, storePath } from './site'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
+import './locations' // [位置] in the lists
+import type { ChatLoc } from './locations'
 export { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef }
 export const NOTE_MAX = 200
 
@@ -21,6 +23,8 @@ export interface CardView {
   logo?: string; cover?: string; rating?: number; reviews?: number; open?: boolean; open_time?: string; pickup?: boolean; delivery?: boolean
   public_no?: string; status?: string; created_at?: string; total?: number; token?: string
   slug?: string; store?: string; brand_color?: string
+  where?: string // where a platform coupon works
+  loc?: ChatLoc // a customer's location; gone once cleared
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -46,6 +50,12 @@ export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, 
 export const pasteTargets = (c: CardRef) => post<{ targets: PasteTarget[] }>('/customer/chat-paste-targets', { k: c.k, id: c.id, b: c.b })
 export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store', customer: number, brand?: number) =>
   get<{ picks: CardPick[] }>(`/merchant/branches/${bid}/card-picks?tab=${tab}&customer=${customer || ''}${brand ? '&brand=' + brand : ''}`)
+// the platform's drawer (§7.4): any store, a store's products and offers, the manual platform batches
+export const adminCardPicks = (tab: 'store' | 'item' | 'offer' | 'pcoupon', brand = 0, q = '') =>
+  get<{ picks: CardPick[] }>(`/admin/card-picks?tab=${tab}${brand ? '&brand=' + brand : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)
+// a platform coupon goes into the customer's account first ("手工发"); the card only says so
+export const giveSupportCoupon = (party: string, batch: number) =>
+  post<{ card: CardRef }>(`/admin/support/${party}/platform-coupons`, { batch })
 // claim takes the coupon of a card, as the store's page does; the store
 // sees under its message that it was claimed
 export const claimFromCard = (slug: string, batch: number, chat: 'chat' | 'support', msg: string) =>
@@ -62,9 +72,14 @@ export function cardLink(v: CardView): string {
     case 'tier': return slug ? offersPath(slug) : ''
     case 'order': return v.token ? `/o/${v.token}` : ''
     case 'mycoupon': return `/me/coupons?c=${v.id}`
+    case 'pcoupon': return v.mine_id ? `/me/coupons?c=${v.mine_id}` : '/me/coupons'
   }
   return ''
 }
+
+// keepChatLocation keeps "my location" for a store's chat (§9.1); the card that follows names it.
+export const keepChatLocation = (slug: string, loc: ChatLoc) =>
+  post<{ id: number; card: CardRef }>('/customer/chat-locations', { slug, ...loc })
 
 // what a conversation list shows for a card message: "[商品] 椰香鸡饭"
 export function cardLine(kind: string, text: string): string {
@@ -84,7 +99,8 @@ export function couponWords(v: CardView): string {
 extend({
   'cm.kind_item': ['[商品]', '[Product]'], 'cm.kind_promo': ['[优惠]', '[Offer]'], 'cm.kind_coupon': ['[领券]', '[Coupon]'],
   'cm.kind_tier': ['[充值送]', '[Top-up]'], 'cm.kind_store': ['[店铺]', '[Store]'], 'cm.kind_order': ['[订单]', '[Order]'],
-  'cm.kind_mycoupon': ['[我的券]', '[My coupon]'], 'cm.kind_card': ['[卡片]', '[Card]'],
+  'cm.kind_mycoupon': ['[我的券]', '[My coupon]'], 'cm.kind_card': ['[卡片]', '[Card]'], 'cm.kind_pcoupon': ['[平台券]', '[Platform coupon]'],
+  'cm.in_account': ['已放入你的账户', 'Added to your account'], 'cm.pc_where': ['限{where}的店铺使用', 'At stores in {where}'],
   'cm.coupon_threshold': ['满 {min} 减 {off}', '{off} off {min}+'], 'cm.coupon_off': ['立减 {off}', '{off} off'],
   // the cards
   'cm.gone': ['这张卡片已失效', 'This card is no longer available'], 'cm.from': ['起', 'from'],

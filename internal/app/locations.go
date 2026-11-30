@@ -1,0 +1,216 @@
+package app
+
+// Location cards (docs/CARD_MESSAGE_DESIGN.md §9). In the conversation of an
+// order the rider and the customer send where they are (a rider message of
+// kind "location"); in a store's chat the customer sends "my location" as a
+// card naming a row of chat_locations. A location is where someone was when
+// they sent it: it does not move. It has to be near the order (or the
+// store), and 30 days on only "a location was sent" is left (§9.6).
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// ChatLocation is a place someone sends.
+type ChatLocation struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+	// Acc is how exact the phone said it was, in metres; 0 for a place picked on the map.
+	Acc  int    `json:"acc,omitempty"`
+	Name string `json:"name,omitempty"`
+	Addr string `json:"addr,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+const (
+	// locationRange is how far from the order's address (or the store) a
+	// location may be (§9.6): anything further is a mistake or made up.
+	locationRange = 20000
+	// locationKeep is how long after the conversation a location keeps its point (Q21).
+	locationKeep = 30 * 24 * time.Hour
+	// a card names a location sent a moment ago, never an old one
+	locationFresh = time.Hour
+)
+
+var errLocationFar = Err(http.StatusUnprocessableEntity, "LOCATION_FAR", "the location is too far from the order")
+
+// clean checks a location's shape and trims its words.
+func (l *ChatLocation) clean() error {
+	if math.IsNaN(l.Lat) || math.IsNaN(l.Lng) || l.Lat < -90 || l.Lat > 90 || l.Lng < -180 || l.Lng > 180 || (l.Lat == 0 && l.Lng == 0) {
+		return ErrValidation("a location has a point on the map")
+	}
+	if l.Acc < 0 || l.Acc > 100000 {
+		return ErrValidation("accuracy is in metres")
+	}
+	cut := func(s string, n int) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if utf8.RuneCountInString(s) > n {
+			s = string([]rune(s)[:n])
+		}
+		return s
+	}
+	l.Name, l.Addr, l.Note = cut(l.Name, 80), cut(l.Addr, 200), cut(l.Note, 100)
+	return nil
+}
+
+// near says whether l is within locationRange of a point, when there is one.
+func (l *ChatLocation) near(lat, lng *float64) bool {
+	if lat == nil || lng == nil {
+		return true
+	}
+	return metresBetween(LatLng{l.Lat, l.Lng}, LatLng{*lat, *lng}) <= locationRange
+}
+
+// line is what a conversation list shows for a location.
+func (l *ChatLocation) line() string {
+	return firstOf(l.Name, l.Addr)
+}
+
+// riderLocationBody checks a location sent in the conversation of an order:
+// near the customer's pin, or the store when the order has none.
+func riderLocationBody(ctx context.Context, q Querier, orderID int64, l *ChatLocation) (string, error) {
+	if l == nil {
+		return "", ErrValidation("a location has a point on the map")
+	}
+	if err := l.clean(); err != nil {
+		return "", err
+	}
+	var lat, lng *float64
+	if err := q.QueryRow(ctx, `SELECT COALESCE(o.dest_lat, b.lat), COALESCE(o.dest_lng, b.lng) FROM orders o JOIN branches b ON b.id = o.branch_id
+		WHERE o.id=$1`, orderID).Scan(&lat, &lng); err != nil {
+		return "", err
+	}
+	if !l.near(lat, lng) {
+		return "", errLocationFar
+	}
+	b, _ := json.Marshal(l)
+	return string(b), nil
+}
+
+// riderLocation reads a location message's body; nil once it was cleared.
+func riderLocation(body string) *ChatLocation {
+	if body == "" {
+		return nil
+	}
+	var l ChatLocation
+	if json.Unmarshal([]byte(body), &l) != nil {
+		return nil
+	}
+	return &l
+}
+
+// AddChatLocation keeps "my location" a customer is about to send to a store
+// (§9.1, Q22); the card that follows names it. It has to be near the store.
+func (a *App) AddChatLocation(ctx context.Context, customerID int64, slug string, l ChatLocation) (int64, error) {
+	if err := l.clean(); err != nil {
+		return 0, err
+	}
+	bid, err := a.ChatBranch(ctx, slug)
+	if err != nil {
+		return 0, err
+	}
+	var lat, lng *float64
+	if err := a.DB.QueryRow(ctx, `SELECT lat, lng FROM branches WHERE id=$1`, bid).Scan(&lat, &lng); err != nil {
+		return 0, err
+	}
+	if !l.near(lat, lng) {
+		return 0, errLocationFar
+	}
+	var recent int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_locations WHERE customer_id=$1 AND created_at > now() - interval '1 hour'`,
+		customerID).Scan(&recent); err != nil {
+		return 0, err
+	}
+	if recent >= 30 {
+		return 0, Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many locations, wait a moment")
+	}
+	var id int64
+	err = a.DB.QueryRow(ctx, `INSERT INTO chat_locations (customer_id, lat, lng, acc, name, addr, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		customerID, l.Lat, l.Lng, l.Acc, l.Name, l.Addr, l.Note).Scan(&id)
+	return id, err
+}
+
+// locationSendable: only the customer sends their own location, a moment
+// after keeping it, and only to a store (the platform's support takes none).
+func locationSendable(ctx context.Context, q Querier, s cardScope, id int64) (bool, error) {
+	if s.Sender != "customer" || s.CustomerID == 0 || s.BranchID == 0 || s.AnyStore {
+		return false, nil
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_locations WHERE id=$1 AND customer_id=$2 AND cleared_at IS NULL
+		AND created_at > now() - make_interval(secs => $3))`, id, s.CustomerID, locationFresh.Seconds()).Scan(&ok)
+	return ok, err
+}
+
+// viewLocations shows location cards to the customer who sent them, a store
+// the customer talks to, and the platform. A cleared one says only when.
+func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _ string) error {
+	for _, c := range cs {
+		var owner int64
+		var lat, lng *float64
+		var at time.Time
+		var cleared *time.Time
+		var l ChatLocation
+		err := a.DB.QueryRow(ctx, `SELECT customer_id, lat, lng, acc, name, addr, note, created_at, cleared_at FROM chat_locations WHERE id=$1`, c.ID).
+			Scan(&owner, &lat, &lng, &l.Acc, &l.Name, &l.Addr, &l.Note, &at, &cleared)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		switch v.Kind {
+		case "customer":
+			if owner != v.CustomerID {
+				continue
+			}
+		case "store":
+			var ok bool
+			if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_threads WHERE branch_id=$1 AND customer_id=$2)`,
+				v.BranchID, owner).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
+		c.CreatedAt = &at
+		if cleared != nil || lat == nil || lng == nil {
+			c.State = "expired"
+			continue
+		}
+		l.Lat, l.Lng = *lat, *lng
+		c.Loc, c.State = &l, "ok"
+		c.Name = l.line()
+	}
+	return nil
+}
+
+// clearOldLocations takes the point and the words out of locations whose
+// conversation ended 30 days ago (run daily with the other clean-ups).
+func (a *App) clearOldLocations(ctx context.Context) error {
+	if _, err := a.DB.Exec(ctx, `UPDATE chat_locations SET lat=NULL, lng=NULL, acc=0, name='', addr='', note='', cleared_at=now()
+		WHERE cleared_at IS NULL AND created_at < now() - make_interval(secs => $1)`, locationKeep.Seconds()); err != nil {
+		return err
+	}
+	keep := a.riderChatWindow() + locationKeep
+	if _, err := a.DB.Exec(ctx, `UPDATE rider_messages m SET body='' FROM rider_threads t
+		WHERE t.order_id = m.order_id AND m.kind='location' AND m.body <> ''
+		  AND t.ended_at IS NOT NULL AND t.ended_at < now() - make_interval(secs => $1)`, keep.Seconds()); err != nil {
+		return err
+	}
+	// the lists named the place when it was the last message
+	if _, err := a.DB.Exec(ctx, `UPDATE rider_threads SET last_text='' WHERE last_kind='location' AND last_text <> ''
+		AND ended_at IS NOT NULL AND ended_at < now() - make_interval(secs => $1)`, keep.Seconds()); err != nil {
+		return err
+	}
+	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET last_text='' WHERE last_kind='card:loc' AND last_text <> ''
+		AND last_at < now() - make_interval(secs => $1)`, locationKeep.Seconds())
+	return err
+}
