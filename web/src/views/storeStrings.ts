@@ -4,6 +4,7 @@ import { extend } from '../i18n'
 
 extend({
   'sf.tab_menu': ['选购', 'Order'], 'sf.tab_reviews': ['评价', 'Reviews'], 'sf.tab_store': ['商家', 'Store'],
+  'sf.meet_spot': ['本店是二手交易见面点：附近买卖闲置可以约在门口见面', 'This store is a place to meet for second-hand sales nearby'],
   'sf.no_rating': ['暂无评分', 'No ratings yet'], 'sf.sales': ['销量 {n} 单', '{n} orders'],
   'sf.own_delivery': ['门店配送', 'Store delivery'], 'sf.self_pickup': ['到店自取', 'Pickup'], 'sf.cod': ['货到付款', 'Cash on delivery'],
   'sf.promo_over': ['满{th}可用', 'Orders over {th}'], 'sf.promo_any': ['无门槛', 'No minimum'], 'sf.promo_hours': ['每天 {from}–{to}', 'Daily {from}–{to}'], 'sf.promo_paused': ['当前时段不可用', 'Not running right now'], 'sf.promo_tip': ['结算时自动使用最划算的一项', 'The best offer is applied at checkout'],

@@ -45,6 +45,9 @@ type Branch struct {
 	DetourPercent      int  `json:"detour_percent"`
 	DetourMeters       int  `json:"detour_meters"`
 	OpenNow            bool `json:"open_now"`
+	// MeetSpot: the store says it is a public place for second-hand buyers
+	// and sellers to meet (docs/SECONDHAND_JOBS_DESIGN.md §6.5)
+	MeetSpot bool `json:"meet_spot"`
 	// Lat/Lng is where the store is, set on the delivery map page.
 	Lat *float64 `json:"lat"`
 	Lng *float64 `json:"lng"`
@@ -183,7 +186,7 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 	lat, lng, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent, detour_meters,
 	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
-	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce`
+	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -193,7 +196,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
-		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce)
+		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound

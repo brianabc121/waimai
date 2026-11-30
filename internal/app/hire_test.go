@@ -36,6 +36,7 @@ func channelRules(t *testing.T, mod func(*app.ChannelRules)) {
 	t.Cleanup(func() {
 		r := rules
 		r.JobSamplePct, r.JobNewOrders, r.JobNewDays, r.JobFoldScore, r.JobHighPayX = 10, 30, 30, 2, 2.5
+		r.MarketFillDay = 10
 		r.AppliesNew, r.AppliesNormal, r.AppliesLimited, r.MsgsMinute, r.MsgsMinuteLimited = 10, 20, 5, 20, 5
 		_, err := testApp.SaveChannelRules(context.Background(), admin, r)
 		noErr(t, err)

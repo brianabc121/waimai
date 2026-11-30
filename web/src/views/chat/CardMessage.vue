@@ -5,7 +5,7 @@
 import { computed, ref } from 'vue'
 import { money, t } from '../../i18n'
 import '../../cardSends'
-import { cardKey, couponWords, type CardMsg, type CardRef, type CardView } from '../../cards'
+import { cardKey, couponWords, payWords, type CardMsg, type CardRef, type CardView } from '../../cards'
 import { clock } from '../../chat'
 import { locTitle } from '../../locations'
 import LocationCard from './LocationCard.vue'
@@ -42,7 +42,8 @@ const did = computed(() => {
   return parts.join(' · ')
 })
 const go = (v: CardView) => { if (props.viewer === 'customer' && !dead(v) && !loading(v)) emit('go', v) }
-const stateWord = (v: CardView) => v.state === 'ok' ? '' : t('cm.state_' + v.state)
+const stateWord = (v: CardView) => v.state === 'ok' ? '' : v.k === 'listing' && v.state === 'ended' ? t('cm.state_listing_ended')
+  : v.k === 'job' && v.state === 'gone' ? t('cm.state_job_gone') : t('cm.state_' + v.state)
 const forWord = (v: CardView) => v.for ? t('cm.for_' + v.for) : ''
 const day = (s?: string) => s ? s.slice(5, 10) : ''
 // a customer's location (§9.1): everyone who sees it opens the map
@@ -147,6 +148,26 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
         <div v-else-if="v.k === 'loc'" class="cm-loc" data-testid="card-loc" :data-state="v.state">
           <LocationCard :loc="v.state === 'ok' ? v.loc : null" :who="locWho" :when="v.created_at ? clock(v.created_at) : ''" @open="opened = v" />
         </div>
+        <!-- a second-hand listing (docs/SECONDHAND_JOBS_DESIGN.md §13) -->
+        <button v-else-if="v.k === 'listing'" type="button" class="cm-card cm-item cm-listing" :class="{ off: v.state !== 'ok' }" data-testid="card-listing" :data-state="v.state" @click="go(v)">
+          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i>
+            <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
+          <span class="body">
+            <i class="kd">{{ t('cm.kind_listing').replace(/[[\]]/g, '') }}</i>
+            <b class="nm">{{ v.name }}</b>
+            <span class="pr"><span>{{ v.free ? t('cm.free') : money(v.price ?? 0, v.currency) }}</span></span>
+            <small class="sub">{{ v.where }}</small>
+            <span v-if="!many && viewer === 'customer'" class="btn small primary go">{{ t('cm.see_listing') }}</span>
+          </span>
+        </button>
+        <!-- a store's job -->
+        <button v-else-if="v.k === 'job'" type="button" class="cm-card cm-promo cm-job" :class="{ off: v.state !== 'ok' }" data-testid="card-job" :data-state="v.state" @click="go(v)">
+          <i class="badge">{{ t('cm.kind_job').replace(/[[\]]/g, '') }}</i>
+          <span class="body"><b>{{ v.name }}</b>
+            <small>{{ [v.job_kind ? t('cm.job_' + v.job_kind) : '', payWords(v)].filter(Boolean).join(' · ') }}</small>
+            <small class="sub">{{ [v.store, v.where].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small></span>
+          <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go">{{ t('cm.apply') }}</span>
+        </button>
         <!-- an order -->
         <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">
           <span class="body"><b>{{ t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
@@ -227,6 +248,8 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
 .cm-group b { font-size: 14px; }
 .cm-group .intro { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .small .cm-group { padding-block: 6px; }
+.cm-listing .kd { font-style: normal; font-size: 11px; color: #23784b; background: #e6f3ea; border-radius: 5px; padding: 0 6px; width: fit-content; }
+.cm-job .badge { background: #e7eefb; color: #2f5fa8; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }

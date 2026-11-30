@@ -123,6 +123,8 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		err = loadDealTarget(ctx, q, t, forUpdate+map[bool]string{true: " OF m", false: ""}[lock])
 	case "listing": // market_mod.go
 		err = loadListingTarget(ctx, q, t, forUpdate)
+	case "review": // market_more.go
+		err = loadReviewTarget(ctx, q, t, forUpdate)
 	default:
 		return nil, ErrValidation("unknown kind")
 	}
@@ -150,6 +152,9 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	}
 	if t.Kind == "listing" {
 		return setListingStatus(ctx, q, t, status)
+	}
+	if t.Kind == "review" {
+		return setReviewStatus(ctx, q, t, status)
 	}
 	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
 	if table == "" {
@@ -785,6 +790,11 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 	case "listing": // market_mod.go
 		var err error
 		if customerID, err = a.marketModContent(ctx, id, out); err != nil || out.Gone {
+			return out, err
+		}
+	case "review": // market_more.go
+		var err error
+		if customerID, err = a.reviewModContent(ctx, id, out); err != nil || out.Gone {
 			return out, err
 		}
 	case "person":
@@ -1462,6 +1472,8 @@ func (a *App) noticeRestored(ctx context.Context, tx pgx.Tx, t *modTarget) error
 	switch {
 	case t.Kind == "listing":
 		link = fmt.Sprintf("/market/%d", t.ID)
+	case t.Kind == "review":
+		link = fmt.Sprintf("/market/%d", t.PostID)
 	case t.Kind == "deal" && t.Market:
 		link = fmt.Sprintf("/me/deals/%d", t.PostID)
 	case t.Kind == "deal":

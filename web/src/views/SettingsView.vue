@@ -14,6 +14,7 @@ import LangsCard from './LangsCard.vue'
 import './langsStrings'
 import PaySettingsCard from './checkout/PaySettingsCard.vue'
 import OrderNumberingCard from './OrderNumberingCard.vue'
+import MeetSpotCard from './MeetSpotCard.vue'
 import WorkShiftsCard from './WorkShiftsCard.vue'
 import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
@@ -207,6 +208,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
     <div v-if="can('settings')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>
     <div v-if="can('settings')" id="set-platforms"><PlatformsCard :branch-id="bid" /></div>
+    <div v-if="can('settings') && branch" id="set-meet"><MeetSpotCard :branch="branch" @saved="on => branch && (branch.meet_spot = on)" /></div>
 
     <div v-if="can('menu.translate')" id="set-texts"><LangsCard ref="texts" :base="`/merchant/branches/${bid}`" /></div>
 

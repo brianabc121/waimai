@@ -62,6 +62,9 @@ type ChannelRules struct {
 	MarketNewHeld    int          `json:"market_new_held"`
 	MarketSamplePct  int          `json:"market_sample_pct"`
 	MarketCategories []string     `json:"market_categories"`
+	// times a customer may have the model fill a listing in from its
+	// picture a day (§6.3, Q14); 0 turns it off
+	MarketFillDay int `json:"market_fill_day"`
 }
 
 // ChannelLevel is one number for a new customer, the rest, and one with a
@@ -92,7 +95,7 @@ func defaultChannelRules() ChannelRules {
 		DealCloseDays: 30, DealKeepDays: 180,
 		ListingsLive: ChannelLevel{5, 50, 3}, ListingsDay: ChannelLevel{3, 10, 1}, DealsDay: ChannelLevel{30, 30, 5}, DealsDayNoOrder: 5,
 		MarketFoldScore: 3, MarketHighUSD: 2000, MarketLowPct: 30, ListingDays: 30, MarketNewHeld: 3, MarketSamplePct: 10,
-		MarketCategories: slices.Clone(MarketCategoryCodes),
+		MarketCategories: slices.Clone(MarketCategoryCodes), MarketFillDay: 10,
 	}
 }
 
@@ -108,7 +111,8 @@ func (r ChannelRules) check() error {
 		!in(r.MsgsMinute, 1, 200), !in(r.MsgsMinuteLimited, 1, 200), !in(r.DealCloseDays, 1, 365), !in(r.DealKeepDays, 30, 3650),
 		!lvl(r.ListingsLive, 1000), !lvl(r.ListingsDay, 500), !lvl(r.DealsDay, 1000), !in(r.DealsDayNoOrder, 0, 1000),
 		r.MarketFoldScore < 0.5 || r.MarketFoldScore > 100, !in(r.MarketHighUSD, 10, 1000000), !in(r.MarketLowPct, 0, 100),
-		!in(r.ListingDays, 1, 365), !in(r.MarketNewHeld, 0, 50), !in(r.MarketSamplePct, 0, 100):
+		!in(r.ListingDays, 1, 365), !in(r.MarketNewHeld, 0, 50), !in(r.MarketSamplePct, 0, 100),
+		!in(r.MarketFillDay, 0, 100):
 		return ErrValidation("a number of the channel rules is out of range")
 	}
 	for _, c := range r.MarketCategories {

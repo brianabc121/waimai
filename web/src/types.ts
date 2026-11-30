@@ -21,6 +21,8 @@ export interface Branch {
   contact_fields: string[]
   // where the store is, in words; empty until its location was saved on the map
   country_code: string; country: string; province: string; city: string; district: string; postal_code: string
+  // a place for neighbours to meet for second-hand sales (docs/SECONDHAND_JOBS_DESIGN.md §6.5)
+  meet_spot?: boolean
 }
 export interface Station { id: number; name: string; name_en: string; active: boolean; sort: number; item_count: number; open_tasks: number }
 export type LatLngPair = [number, number]

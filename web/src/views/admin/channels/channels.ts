@@ -11,7 +11,7 @@ export interface ChannelRules {
   msgs_minute: number; msgs_minute_limited: number; deal_close_days: number; deal_keep_days: number
   listings_live: ChannelLevel; listings_day: ChannelLevel; deals_day: ChannelLevel; deals_day_no_order: number
   market_fold_score: number; market_high_usd: number; market_low_pct: number; listing_days: number; market_new_held: number
-  market_sample_pct: number; market_categories: string[]
+  market_sample_pct: number; market_categories: string[]; market_fill_day: number
 }
 export interface ChannelCountry {
   code: string; jobs_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
@@ -55,6 +55,7 @@ extend({
   'ad.ch.r.market_low_pct': ['低于同城同类中位数百分之几先审', 'Below this % of the city\'s middle price it is checked first'],
   'ad.ch.r.market_fold_score': ['举报分到多少先隐藏', 'Report score that hides a listing'],
   'ad.ch.r.market_sample_pct': ['先发后审抽检 %', 'Sample checked after (%)'],
+  'ad.ch.r.market_fill_day': ['“帮我填”每人每天次数（0 关闭；模型用社区设置里的帮写模型）', '"Fill in for me" per person a day (0 off; uses the writing model of the community settings)'],
   'ad.ch.r.market_cats': ['闲置分类（勾选的显示，按顺序）', 'Kinds of listing (ticked are shown, in order)'],
   'ad.ch.r.jobs_live': ['一家店在招职位上限', 'Jobs a store may have up'], 'ad.ch.r.jobs_day': ['一家店一天最多发', 'Jobs a store may post a day'],
   'ad.ch.r.job_days': ['职位有效天数', 'Days a job stays up'], 'ad.ch.r.job_fold_score': ['举报分到多少先隐藏', 'Report score that hides a job'],

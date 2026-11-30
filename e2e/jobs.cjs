@@ -4,7 +4,8 @@
 // jobs channel, fills in a job card and applies; the store reads it (the
 // applicant hears so), writes, sets an interview the applicant takes, and
 // hires them, which adds them on the staff page. The platform's two pages
-// for the channels open.
+// for the channels open. On the way (third batch) "帮我写描述" writes the
+// description from the form with the tests' stand-in model.
 // Usage: BASE_URL=http://localhost:8080 node e2e/jobs.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -41,6 +42,17 @@ const stamp = String(Date.now() % 100000).padStart(5, '0')
 const title = `周末服务员${stamp}`
 const name = `林${stamp}`
 const username = `lin${stamp}`
+const api = async (page, method, path, data) => {
+  const r = await page.request.fetch(BASE + '/api/v1' + path, { method, data, headers: { 'X-Requested-With': 'e2e' } })
+  if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`)
+  return r.json()
+}
+
+// the writing help with the tests' stand-in model (§7.2)
+const admin = await open({ width: 1440, height: 900 })
+await login(admin, 'admin')
+const community = await api(admin, 'GET', '/admin/community/settings')
+await api(admin, 'PUT', '/admin/community/settings', { ...community, ai_write_model: 'stub', ai_write_day: Math.max(community.ai_write_day, 5) })
 
 // ---- the owner posts a job ----
 const owner = await open({ width: 1440, height: 900 })
@@ -58,6 +70,13 @@ await owner.fill(tid('job-headcount'), '2')
 await owner.fill(tid('job-pay-min'), '600')
 await owner.fill(tid('job-pay-max'), '800')
 await form.locator('[data-permit=have]').check()
+// "帮我写描述": written from the form into the box, for the owner to change
+await owner.fill(tid('job-write-hint'), '周末忙')
+await owner.click(tid('job-write'))
+await owner.waitForFunction(() => (document.querySelector('[data-testid=job-body]')?.value ?? '').includes('周末忙'))
+expect((await owner.inputValue(tid('job-body'))).includes(title), 'the description names the job')
+await shot(owner, 'jb-00-write')
+step('"帮我写描述" writes the description from the form')
 await owner.fill(tid('job-body'), '负责点单、上餐、收拾桌面，周末全天。会说普通话或英语。')
 await owner.waitForSelector(tid('job-checks'))
 await owner.waitForSelector(tid('job-save') + ':not([disabled])')
@@ -71,8 +90,6 @@ const first = await row.getAttribute('data-status')
 expect(first === 'published' || first === 'pending', `posted: ${first}`)
 step(`the owner posts job #${jobId} (${first})`)
 
-const admin = await open({ width: 1440, height: 900 })
-await login(admin, 'admin')
 if (first === 'pending') {
   // a new store: the platform looks first (§7.1)
   await admin.goto(BASE + '/admin/community')
@@ -208,6 +225,7 @@ await owner.goto(BASE + '/merchant/hiring')
 await row.waitFor()
 await row.locator(tid('job-close')).click()
 await owner.locator(`${tid('store-job-row')}[data-phase=closed]`, { hasText: title }).waitFor()
+await api(admin, 'PUT', '/admin/community/settings', community)
 
 await browser.close()
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }

@@ -279,6 +279,8 @@ type MarketForm struct {
 	TodayMax int        `json:"today_max"`
 	// Held: the next one is looked at first (a new seller's first few)
 	Held bool `json:"held"`
+	// Fill: "帮我填" can be offered (§7.1)
+	Fill bool `json:"fill"`
 }
 
 // MarketFormOf answers the form for a customer at a place.
@@ -350,6 +352,7 @@ func (a *App) MarketFormOf(ctx context.Context, customerID int64, at *LatLng) (*
 		return nil, err
 	}
 	out.Held = w.listed < rules.MarketNewHeld || out.Level == "limited"
+	out.Fill = a.marketFillModel(cr, rules) != ""
 	return out, nil
 }
 
@@ -622,10 +625,14 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 			status, phase string
 			lat, lng      float64
 			slat, slng    float64
+			price         int64
+			free          bool
+			currency      string
 		}
 		if id != 0 {
-			err := tx.QueryRow(ctx, `SELECT status, phase, lat, lng, shown_lat, shown_lng FROM market_listings WHERE id=$1 AND customer_id=$2 FOR UPDATE`, id, customerID).
-				Scan(&old.status, &old.phase, &old.lat, &old.lng, &old.slat, &old.slng)
+			err := tx.QueryRow(ctx, `SELECT status, phase, lat, lng, shown_lat, shown_lng, price, free, currency FROM market_listings
+				WHERE id=$1 AND customer_id=$2 FOR UPDATE`, id, customerID).
+				Scan(&old.status, &old.phase, &old.lat, &old.lng, &old.slat, &old.slng, &old.price, &old.free, &old.currency)
 			if isNoRows(err) {
 				return errListingNotFound
 			}
@@ -695,6 +702,19 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 		}
 		if err != nil {
 			return err
+		}
+		if old.status != "" && (in.Price != old.price || in.Free != old.free || currency != old.currency) {
+			// a new price counts as an update: its days start again (§6.6)
+			if _, err := tx.Exec(ctx, `UPDATE market_listings SET expires_at = greatest(expires_at, now() + make_interval(days => $2)), reminded_at=NULL
+				WHERE id=$1`, id, rules.ListingDays); err != nil {
+				return err
+			}
+			cheaper := currency == old.currency && !old.free && (in.Free || in.Price < old.price)
+			if cheaper && status == "published" && old.status == "published" {
+				if err := listingCheaper(ctx, tx, id, customerID, in.Title, currency, old.price, in.Price, in.Free); err != nil {
+					return err
+				}
+			}
 		}
 		out.ID, out.Status, out.Flags = id, status, chk.flags
 		if out.Flags == nil {
@@ -1243,6 +1263,10 @@ type SellerCard struct {
 	// ReplyMins: how long they take to answer, of their last conversations
 	ReplyMins *int    `json:"reply_mins,omitempty"`
 	Leaving   *string `json:"leaving_on,omitempty"`
+	// what buyers said of them (§6.7): how many reviews, the good ones, the last three
+	Reviews int          `json:"reviews"`
+	Good    int          `json:"good"`
+	Recent  []ReviewLine `json:"recent"`
 }
 
 // ListingDetail is one listing (§6.2).
@@ -1408,7 +1432,7 @@ func (a *App) sellerCard(ctx context.Context, d *ListingDetail) error {
 		m := int(math.Round(*reply))
 		s.ReplyMins = &m
 	}
-	return nil
+	return a.sellerReviews(ctx, s, d.sellerID)
 }
 
 // WantListing keeps a listing among what the customer wants (♡), or lets it go.

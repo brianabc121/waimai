@@ -412,6 +412,8 @@ type JobForm struct {
 	BrandIDs   []int64        `json:"brand_ids"`
 	JobDays    int            `json:"job_days"`
 	JobsOn     bool           `json:"jobs_on"`
+	// Write: "帮我写描述" can be offered (§7.2)
+	Write bool `json:"write"`
 	// Off: the platform stopped the store posting jobs until then
 	Off     *time.Time `json:"off_until,omitempty"`
 	Forever bool       `json:"off_forever,omitempty"`
@@ -434,7 +436,11 @@ func (a *App) JobFormOf(ctx context.Context, branchID int64) (*JobForm, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &JobForm{Categories: cats, Perks: append(slices.Clone(HirePerks), country.Perks...), Langs: HireLangs, Shifts: []JobShift{},
+	cr, err := a.communityRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &JobForm{Write: a.postWriteModel(cr) != "", Categories: cats, Perks: append(slices.Clone(HirePerks), country.Perks...), Langs: HireLangs, Shifts: []JobShift{},
 		Currency: st.Currency, Address: st.Address, Located: st.Lat != nil && st.Address != "", JobDays: rules.JobDays, JobsOn: country.JobsOn,
 		Brands: []PostFace{}, BrandIDs: []int64{}}
 	if st.off() {

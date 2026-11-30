@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SEO 方案示意图</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #e9e6e0; font: 14px/1.5 "WenQuanYi Zen Hei", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2328; }
+  .shot { background: #fff; margin: 0 0 32px; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .cap { background: #2b2b2b; color: #fff; padding: 10px 18px; font-size: 15px; }
+  .cap small { color: #bbb; margin-left: 8px; }
+  .note { font-size: 12px; color: #6b7280; padding: 8px 18px 14px; }
+
+  /* generic search results (not any real engine's look) */
+  .serp { padding: 18px 22px; }
+  .q { display: flex; align-items: center; gap: 10px; border: 1px solid #d0d4da; border-radius: 22px; padding: 8px 16px; width: 100%; max-width: 520px; margin-bottom: 16px; }
+  .q::before { content: "🔍"; }
+  .res { margin: 0 0 18px; max-width: 600px; }
+  .site { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #4d5156; }
+  .fav { width: 26px; height: 26px; border-radius: 50%; background: #f1f3f4; display: grid; place-items: center; font-size: 13px; }
+  .site b { display: block; color: #202124; font-weight: normal; font-size: 13px; }
+  .t { color: #1a0dab; font-size: 18px; margin: 4px 0 2px; }
+  .d { color: #4d5156; font-size: 13px; }
+  .rich { color: #4d5156; font-size: 13px; margin-top: 4px; }
+  .rich span { display: inline-block; margin-right: 10px; }
+  .thumbrow { display: flex; gap: 10px; align-items: flex-start; }
+  .thumb { width: 86px; height: 86px; border-radius: 8px; flex: none; background: linear-gradient(135deg, #c8a27a, #8a5a3a); }
+  .thumb.sofa { background: linear-gradient(135deg, #b9c4cf, #6f7f90); }
+  .thumb.noodle { background: linear-gradient(135deg, #e9b06a, #b4492b); }
+  .bad { opacity: .9; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; }
+  .col { padding: 0 0 6px; }
+  .col + .col { border-left: 1px solid #eee; }
+  .colh { padding: 12px 22px 0; font-weight: bold; }
+  .colh.now { color: #b42318; }
+  .colh.after { color: #18794e; }
+  .why { margin: 0 22px 16px; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; }
+  .why.now { background: #fdecea; color: #7a1d14; }
+  .why.after { background: #e6f6ed; color: #0f5132; }
+  .why li { margin: 2px 0; }
+
+  /* code view */
+  pre { margin: 0; padding: 14px 18px; background: #1e1e1e; color: #d4d4d4; font: 12px/1.55 "DejaVu Sans Mono", monospace; white-space: pre-wrap; word-break: break-all; min-height: 100%; }
+  pre .c { color: #6a9955; } pre .k { color: #569cd6; } pre .s { color: #ce9178; } pre .h { background: #3a3d41; }
+
+  /* warm customer theme */
+  .phone { width: 390px; margin: 18px auto; border: 1px solid #ddd; border-radius: 26px; overflow: hidden; background: #f8efe1; color: #3b1f14; }
+  .wtop { background: #a02c20; color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  .wtop .back { font-size: 18px; }
+  .wtop .ttl { font-size: 17px; font-weight: bold; flex: 1; }
+  .wbody { padding: 12px; }
+  .card { background: #fffaf2; border: 1px solid #e6d8c4; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .h1 { font-size: 17px; font-weight: bold; margin: 2px 0 4px; }
+  .muted { color: #7b6657; font-size: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 2px; }
+  .chip { border: 1px solid #a02c20; color: #a02c20; background: #fff; border-radius: 14px; padding: 2px 10px; font-size: 12px; }
+  .chip.on { background: #a02c20; color: #fff; }
+  .store { display: flex; gap: 10px; padding: 10px 0; border-top: 1px dashed #e6d8c4; }
+  .store:first-of-type { border-top: 0; }
+  .logo { width: 52px; height: 52px; border-radius: 10px; flex: none; background: linear-gradient(135deg, #f4cf73, #a02c20); }
+  .store b { font-size: 14px; }
+  .gold { color: #8f251b; background: #fbe7b3; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid #efe3d1; }
+  .row:first-child { border-top: 0; }
+  .row .lbl { font-size: 14px; }
+  .row .sub { font-size: 12px; color: #7b6657; margin-top: 2px; max-width: 270px; }
+  .sw { width: 44px; height: 26px; border-radius: 13px; background: #a02c20; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+  .sw.off { background: #cfc3b3; } .sw.off::after { left: 3px; right: auto; }
+  .new { background: #fff4d6; border: 1px solid #f4cf73; border-radius: 8px; padding: 0 0 0 0; }
+  .tag-new { font-size: 10px; background: #a02c20; color: #fff; border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+  .seg { display: flex; gap: 6px; }
+  .seg span { font-size: 12px; border: 1px solid #e6d8c4; border-radius: 12px; padding: 1px 8px; }
+  .seg span.on { border-color: #a02c20; color: #a02c20; background: #fff; }
+
+  /* back office */
+  .office { display: grid; grid-template-columns: 200px 1fr; min-height: 640px; background: #f6f6f4; }
+  .side { background: #fff; border-right: 1px solid #e5e7eb; padding: 14px 0; font-size: 13px; }
+  .side div { padding: 7px 18px; color: #374151; }
+  .side .grp { color: #9ca3af; font-size: 12px; padding-top: 12px; }
+  .side .on { background: #fff1e8; color: #d9480f; border-right: 3px solid #d9480f; font-weight: bold; }
+  .main { padding: 18px 22px; }
+  .main h2 { margin: 0 0 4px; font-size: 18px; }
+  .tabs { display: flex; gap: 18px; border-bottom: 1px solid #e5e7eb; margin: 10px 0 14px; font-size: 13px; }
+  .tabs span { padding: 8px 0; color: #6b7280; }
+  .tabs span.on { color: #d9480f; border-bottom: 2px solid #d9480f; font-weight: bold; }
+  .ox { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .ox h3 { margin: 0 0 10px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+  .ox h3 small { font-weight: normal; color: #6b7280; font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  .chk { display: flex; gap: 8px; padding: 6px 0; font-size: 13px; border-top: 1px solid #f1f1f1; align-items: flex-start; }
+  .chk:first-of-type { border-top: 0; }
+  .chk i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; flex: none; margin-top: 1px; }
+  .chk i.y { background: #e6f6ed; color: #18794e; } .chk i.n { background: #fff4d6; color: #b45309; }
+  .chk .go { margin-left: auto; color: #d9480f; font-size: 12px; white-space: nowrap; }
+  .chk .why2 { display: block; color: #6b7280; font-size: 12px; }
+  .bar { height: 8px; background: #f1f1f1; border-radius: 4px; overflow: hidden; margin: 2px 0 10px; }
+  .bar b { display: block; height: 100%; width: 78%; background: #18794e; }
+  .btn { display: inline-block; border: 1px solid #d9480f; color: #d9480f; border-radius: 6px; padding: 3px 10px; font-size: 12px; background: #fff; }
+  .btn.p { background: #d9480f; color: #fff; }
+  .copy { display: flex; align-items: center; gap: 8px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px 8px; font-size: 12px; margin: 4px 0 8px; }
+  .copy code { flex: 1; color: #1f2328; word-break: break-all; }
+  .steps { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+  .steps li { margin: 4px 0; }
+  .kv { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; font-size: 13px; align-items: center; }
+  .kv .k { color: #6b7280; }
+  input.f { border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 8px; font: inherit; width: 100%; }
+  .stat { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .stat div { background: #f9fafb; border-radius: 8px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; }
+  .stat span { font-size: 12px; color: #6b7280; }
+  table.t2 { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.t2 td, table.t2 th { padding: 6px 8px; border-top: 1px solid #f1f1f1; text-align: left; }
+  table.t2 th { color: #6b7280; font-weight: normal; }
+  .ok { color: #18794e; } .warn { color: #b45309; }
+  .pill { font-size: 11px; border-radius: 10px; padding: 1px 8px; background: #e6f6ed; color: #18794e; }
+  .pill.w { background: #fff4d6; color: #b45309; }
+  .mini-serp { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; }
+  .mini-serp .t { font-size: 16px; }
+  .langs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .langs span { font-size: 12px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 0 8px; }
+  .langs span.on { border-color: #d9480f; color: #d9480f; }
+</style>
+</head>
+<body>
+
+<!-- 01 店名搜索：现在和改后 -->
+<section class="shot" id="s1" style="width:1160px">
+  <div class="cap">01 顾客搜店名时，搜索结果里的样子<small>示意图，搜索引擎实际怎么显示由它决定</small></div>
+  <div class="cols">
+    <div class="col">
+      <div class="colh now">现在</div>
+      <div class="serp">
+        <div class="q">好吃党 马卡蒂</div>
+        <div class="res bad">
+          <div class="site"><span class="fav">🌐</span><div><b>10002.example.com</b>https://10002.example.com</div></div>
+          <div class="t">好吃党</div>
+          <div class="d">Delivery · Pickup · ★4.6</div>
+        </div>
+        <div class="res" style="opacity:.55">
+          <div class="site"><span class="fav">📍</span><div><b>某点评网站</b>https://…/makati/haochidang</div></div>
+          <div class="t">好吃党 – Makati 的点评和菜单</div>
+          <div class="d">……</div>
+        </div>
+      </div>
+      <ul class="why now">
+        <li>Google 拿到的是给聊天软件用的空壳页：只有店名和一行字</li>
+        <li>没有地址、营业时间、菜单，搜“马卡蒂 牛肉面”这种词时完全排不上</li>
+        <li>不跑脚本的 AI 爬虫（ChatGPT、Claude、Perplexity）什么都读不到</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="colh after">改后</div>
+      <div class="serp">
+        <div class="q">好吃党 马卡蒂</div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">好</span><div><b>好吃党</b>https://10002.example.com › zh</div></div>
+          <div class="t">好吃党（马卡蒂）- 外卖、自取，在线点餐</div>
+          <div class="d">好吃党在马卡蒂 Legaspi Village，中餐、便当。在线看菜单和价格，外卖和到店自取，每天 10:00–21:00。招牌：红烧牛肉面、卤肉饭、珍珠奶茶。</div>
+          <div class="rich"><span>📍 123 Legaspi St, Makati</span><span>🕙 营业中 · 21:00 打烊</span></div>
+        </div>
+        <div class="res" style="opacity:.55">
+          <div class="site"><span class="fav">📍</span><div><b>某点评网站</b>https://…/makati/haochidang</div></div>
+          <div class="t">好吃党 – Makati 的点评和菜单</div>
+          <div class="d">……</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>网站名显示店名（站点名称），标题和描述带区、分类、营业时间、招牌</li>
+        <li>页面 HTML 里直接有菜单和价格，结构化数据告诉搜索引擎“这是餐厅、在哪、几点开”</li>
+        <li>英文、繁中、当地语言各有网址，外国顾客搜英文店名也能找到</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 02 二手和广场在搜索结果里 -->
+<section class="shot" id="s2" style="width:1160px">
+  <div class="cap">02 二手闲置和附近广场被收录后<small>示意图</small></div>
+  <div class="cols">
+    <div class="col">
+      <div class="serp">
+        <div class="q">马尼拉 二手 沙发</div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › market › ph › metro-manila › furniture</div></div>
+          <div class="t">大马尼拉二手家具 - 46 件在卖 · 河马点餐</div>
+          <div class="d">大马尼拉 46 件二手家具在卖：沙发、床、书桌……分布在马卡蒂、BGC、帕赛。价格 ₱300 起，很多可以小刀，回国清仓专区。</div>
+        </div>
+        <div class="res">
+          <div class="thumbrow">
+            <div>
+              <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › market › 123</div></div>
+              <div class="t">九成新宜家三人沙发 ₱1,500 - 马卡蒂</div>
+              <div class="d">搬家出，用了一年，没有宠物。马卡蒂自取或附近送上门……</div>
+              <div class="rich"><span>₱1,500</span><span>二手 · 九成新</span><span>在卖</span></div>
+            </div>
+            <div class="thumb sofa"></div>
+          </div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>按城市、分类出页面，每件闲置一个网址，带价格和成色</li>
+        <li>只出区名，不出坐标和地图，不出卖家联系方式</li>
+        <li>卖掉后显示“已售出”并不再收录，30 天后删除</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="serp">
+        <div class="q">马卡蒂 牛肉面 好吃</div>
+        <div class="res">
+          <div class="thumbrow">
+            <div>
+              <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › p › 9876</div></div>
+              <div class="t">好吃党的红烧牛肉面真的绝了 - 阿明 · 大马尼拉</div>
+              <div class="d">下班路过点了一碗，牛腱炖得很烂，汤不咸……（晒单：好吃党 · 红烧牛肉面）</div>
+              <div class="rich"><span>👍 32</span><span>💬 5</span><span>11 月 30 日</span></div>
+            </div>
+            <div class="thumb noodle"></div>
+          </div>
+        </div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › plaza › ph › metro-manila</div></div>
+          <div class="t">大马尼拉附近动态 - 美食和店铺新鲜事 · 河马点餐</div>
+          <div class="d">大马尼拉的店铺和顾客最近在聊什么：新店开业、今日特价、晒单……</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>审核通过、没被折叠的动态才收录；太短的不收录</li>
+        <li>晒单链到那家店，给店铺页带来站内链接</li>
+        <li>顾客可以在隐私设置里关掉“让搜索引擎显示我发的内容”</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 03 爬虫拿到的 HTML -->
+<section class="shot" id="s3" style="width:1160px">
+  <div class="cap">03 搜索引擎和 AI 爬虫请求店铺页时拿到的 HTML<small>左：现在（Googlebot 走空壳页）；右：改后（人和爬虫同一份）</small></div>
+  <div class="cols" style="grid-template-columns:.8fr 1.2fr">
+<pre><span class="c">&lt;!-- 现在：Googlebot 请求商城店铺页，被 Nginx 当成聊天软件 --&gt;</span>
+&lt;!doctype html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+&lt;meta charset="utf-8" /&gt;
+&lt;title&gt;好吃党&lt;/title&gt;
+&lt;meta name="description" content="Delivery · Pickup · ★4.6" /&gt;
+&lt;meta property="og:type" content="website" /&gt;
+&lt;meta property="og:image" content="…/cover.jpg" /&gt;
+&lt;link rel="canonical" href="https://order.example.com/mall/s/haochidang" /&gt;
+&lt;/head&gt;
+&lt;body&gt;&lt;a href="…"&gt;好吃党&lt;/a&gt;&lt;/body&gt;
+&lt;/html&gt;
+
+<span class="c">&lt;!-- 现在：普通访问和 AI 爬虫 --&gt;</span>
+&lt;title&gt;外卖点餐&lt;/title&gt;
+…
+&lt;div id="app"&gt;&lt;/div&gt;   <span class="c">← 空的，要等 232 KB 脚本</span>
+</pre>
+<pre><span class="c">&lt;!-- 改后：所有人拿到同一份，脚本到了 Vue 接管 --&gt;</span>
+&lt;html lang="zh-Hans"&gt;
+&lt;head&gt;
+&lt;title&gt;好吃党（马卡蒂）- 外卖、自取，在线点餐&lt;/title&gt;
+&lt;meta name="description" content="好吃党在马卡蒂 Legaspi Village，中餐、便当……"&gt;
+<span class="h">&lt;link rel="canonical" href="https://10002.example.com/zh/"&gt;</span>
+<span class="h">&lt;link rel="alternate" hreflang="en" href="https://10002.example.com/en/"&gt;</span>
+&lt;link rel="alternate" hreflang="zh-Hant" href="https://10002.example.com/zh-Hant/"&gt;
+&lt;link rel="alternate" hreflang="x-default" href="https://10002.example.com/"&gt;
+&lt;meta property="og:title" content="好吃党（马卡蒂）"&gt; …
+<span class="h">&lt;script type="application/ld+json"&gt;{"@type":"Restaurant","name":"好吃党",
+ "address":{…},"openingHoursSpecification":[…],"hasMenu":{…}}&lt;/script&gt;</span>
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div id="app"&gt;
+  <span class="h">&lt;h1&gt;好吃党&lt;/h1&gt;</span>
+  &lt;p&gt;马卡蒂 · 中餐、便当 · 10:00–21:00 · 外卖 · 自取 · ★4.6（128）&lt;/p&gt;
+  &lt;p&gt;123 Legaspi St, Legaspi Village, Makati&lt;/p&gt;
+  &lt;h2&gt;招牌面&lt;/h2&gt;
+  &lt;ul&gt;&lt;li&gt;红烧牛肉面 ₱280 — 慢炖 4 小时牛腱&lt;/li&gt; …&lt;/ul&gt;
+  &lt;h2&gt;饭类&lt;/h2&gt; …
+&lt;/div&gt;
+&lt;script type="module" src="/assets/index-….js"&gt;&lt;/script&gt;
+</pre>
+  </div>
+</section>
+
+<!-- 04 城市页（手机） -->
+<section class="shot" id="s4" style="width:460px">
+  <div class="cap">04 新的城市 × 分类页（手机）</div>
+  <div class="phone">
+    <div class="wtop"><span class="back">‹</span><span class="ttl">大马尼拉 · 中餐</span><span>💬</span></div>
+    <div class="wbody">
+      <div class="card">
+        <div class="muted">商城 › 菲律宾 › 大马尼拉 › 中餐</div>
+        <div class="h1">大马尼拉中餐外卖和自取</div>
+        <div class="muted">12 家中餐馆在线点餐，分布在马卡蒂、BGC、帕赛、王城区。这里列的是开在这个城市的店，能不能送到你家要选了收货地址才知道。</div>
+        <div class="chips"><span class="chip">全部</span><span class="chip on">中餐</span><span class="chip">快餐</span><span class="chip">便当简餐</span><span class="chip">饮品</span><span class="chip">小吃</span><span class="chip">甜点</span></div>
+      </div>
+      <div class="card">
+        <div class="store"><div class="logo"></div><div><b>好吃党</b> <span class="gold">营业中</span><div class="muted">马卡蒂 · 中餐、便当 · ★4.6 · 月售 820</div><div class="muted">起送 ₱150 · 10:00–21:00</div></div></div>
+        <div class="store"><div class="logo"></div><div><b>川味小馆</b> <span class="gold">营业中</span><div class="muted">BGC · 中餐 · ★4.8 · 月售 410</div><div class="muted">起送 ₱200 · 11:00–22:00</div></div></div>
+        <div class="store"><div class="logo"></div><div><b>老王饺子</b><div class="muted">帕赛 · 中餐、小吃 · ★4.5 · 月售 300</div><div class="muted">起送 ₱100 · 今天 16:00 开门</div></div></div>
+      </div>
+      <div class="card">
+        <div class="muted" style="margin-bottom:4px">菲律宾其他城市</div>
+        <div class="chips"><span class="chip">宿务</span><span class="chip">达沃</span><span class="chip">克拉克</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 顾客隐私设置 -->
+<section class="shot" id="s5" style="width:460px">
+  <div class="cap">05 顾客：我的 → 隐私设置，新加一个开关</div>
+  <div class="phone">
+    <div class="wtop"><span class="back">‹</span><span class="ttl">隐私设置</span></div>
+    <div class="wbody">
+      <div class="card">
+        <div class="row"><div><div class="lbl">谁能看我的主页</div></div><div class="seg"><span class="on">所有人</span><span>最近 30 天</span><span>仅自己</span></div></div>
+        <div class="row"><div><div class="lbl">主页显示“吃过的店”</div></div><span class="sw off"></span></div>
+        <div class="row"><div><div class="lbl">主页显示所在城市</div></div><span class="sw"></span></div>
+      </div>
+      <div class="card new">
+        <div class="row" style="padding:12px">
+          <div><div class="lbl">让搜索引擎显示我发的内容<span class="tag-new">新</span></div>
+          <div class="sub">打开时，你在附近广场发的动态、你的闲置、你的公开主页可能出现在 Google 等搜索结果里。关掉后我们马上通知搜索引擎，已经显示的通常几天到几周内消失。</div></div>
+          <span class="sw"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><div class="lbl">黑名单</div><span class="muted">3 人 ›</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 商家后台 -->
+<section class="shot" id="s6" style="width:1200px">
+  <div class="cap">06 商家后台：店铺装修 → 店铺链接，新加“搜索引擎”标签</div>
+  <div class="office">
+    <div class="side">
+      <div>订单</div><div>点单</div><div class="grp">店铺装修</div><div>宣传物料</div><div>模板</div><div class="on">店铺链接</div><div class="grp">市场营销</div><div>活动和券</div><div>商品营销</div><div class="grp">设置</div><div>门店设置</div>
+    </div>
+    <div class="main">
+      <h2>店铺链接</h2>
+      <div class="tabs"><span>网址和二维码</span><span>自己的域名</span><span class="on">搜索引擎</span></div>
+      <div class="grid2">
+        <div>
+          <div class="ox">
+            <h3>资料完整度 <small>7 / 9 项</small></h3>
+            <div class="bar"><b></b></div>
+            <div class="chk"><i class="y">✓</i>封面图和店铺头像</div>
+            <div class="chk"><i class="y">✓</i>店铺位置（地图上的点）</div>
+            <div class="chk"><i class="y">✓</i>营业时间和电话</div>
+            <div class="chk"><i class="y">✓</i>英文店名</div>
+            <div class="chk"><i class="y">✓</i>菜单至少 10 个商品</div>
+            <div class="chk"><i class="n">!</i><span>店铺简介 30 字以上<span class="why2">简介会出现在搜索结果的描述里，写清楚你卖什么、有什么特色</span></span><span class="go">去填写 ›</span></div>
+            <div class="chk"><i class="n">!</i><span>商品图片比例 ≥ 60%（现在 41%）<span class="why2">有图的商品会进图片搜索，也更容易被点开</span></span><span class="go">去补图 ›</span></div>
+            <div class="chk"><i class="y">✓</i>其他主页（Facebook）</div>
+            <div class="chk"><i class="y">✓</i>开始营业</div>
+          </div>
+          <div class="ox">
+            <h3>在搜索结果里大概的样子</h3>
+            <div class="langs"><span class="on">简体中文</span><span>English</span><span>繁體中文</span></div>
+            <div class="mini-serp">
+              <div class="site"><span class="fav" style="background:#fbe7b3">好</span><div><b>好吃党</b>https://10002.example.com › zh</div></div>
+              <div class="t">好吃党（马卡蒂）- 外卖、自取，在线点餐</div>
+              <div class="d">好吃党在马卡蒂 Legaspi Village，中餐、便当。在线看菜单和价格，外卖和到店自取，每天 10:00–21:00。招牌：红烧牛肉面、卤肉饭、珍珠奶茶。</div>
+            </div>
+            <div class="muted" style="margin-top:6px;color:#6b7280;font-size:12px">标题和描述按你的资料自动生成；改了店名、简介、营业时间，几分钟后搜索引擎就会收到通知。</div>
+          </div>
+        </div>
+        <div>
+          <div class="ox">
+            <h3>Google 商家资料 <small>顾客在 Google 地图上看到你的地方</small></h3>
+            <div style="font-size:13px">把“在线点餐”和“菜单”按钮指向你的点餐页，顾客在地图上就能直接下单：</div>
+            <div class="copy"><code>https://10002.example.com/?utm_source=google&amp;utm_medium=gbp</code><span class="btn">复制</span></div>
+            <ol class="steps">
+              <li>打开 Google 商家资料，点“编辑资料”</li>
+              <li>找到“在线点餐”，点“添加链接”，粘贴上面的网址，设为首选</li>
+              <li>“菜单”链接也填同一个网址</li>
+              <li>核对店名、地址、电话、营业时间和下面一致</li>
+            </ol>
+            <div class="copy"><code>好吃党 · 123 Legaspi St, Legaspi Village, Makati · +63 917 000 0000 · 每天 10:00–21:00</code><span class="btn">复制</span></div>
+            <span class="btn p">打开 Google 商家资料</span>
+            <div style="margin-top:12px;font-size:13px;color:#6b7280">苹果地图（Apple Business Connect）、Bing 地点、Facebook 主页 ›</div>
+          </div>
+          <div class="ox">
+            <h3>其他主页 <small>可选，帮助搜索引擎认出是同一家店</small></h3>
+            <div class="kv">
+              <span class="k">Facebook</span><input class="f" value="https://www.facebook.com/haochidang.makati">
+              <span class="k">Instagram</span><input class="f" placeholder="https://www.instagram.com/…">
+              <span class="k">Google 地图链接</span><input class="f" placeholder="https://maps.app.goo.gl/…">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 07 平台后台 -->
+<section class="shot" id="s7" style="width:1200px">
+  <div class="cap">07 平台后台：系统 → 搜索引擎</div>
+  <div class="office">
+    <div class="side">
+      <div>概览</div><div>商户</div><div>商城</div><div class="grp">社区</div><div>社区管理</div><div>频道</div><div class="grp">系统</div><div>密钥设置</div><div>模型接入</div><div class="on">搜索引擎</div><div>对象存储</div><div>语言适配</div>
+    </div>
+    <div class="main">
+      <h2>搜索引擎</h2>
+      <div class="tabs"><span class="on">设置</span><span>收录情况</span><span>看首屏</span></div>
+      <div class="ox">
+        <h3>收录情况 <small>sitemap 里的网址，今天 20:00 更新</small></h3>
+        <div class="stat">
+          <div><b>312</b><span>店铺（为准的网址 × 语言）</span></div>
+          <div><b>58</b><span>商城城市页和分类页</span></div>
+          <div><b>1,904</b><span>二手（城市页 + 闲置）</span></div>
+          <div><b>6,215</b><span>广场（城市页 + 动态 + 主页）</span></div>
+          <div><b>486</b><span>招聘（城市页 + 在招职位）</span></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="ox">
+          <h3>验证和通知</h3>
+          <div class="kv">
+            <span class="k">Google 验证码</span><input class="f" value="google-site-verification: 3fA…">
+            <span class="k">Bing 验证码</span><input class="f" value="msvalidate.01: 9C2…">
+            <span class="k">IndexNow</span><span><span class="pill">已启用</span> 最近一次 20:41 推送 14 个网址 <span class="ok">成功</span></span>
+            <span class="k">Google 职位通知</span><span><span class="pill w">未配置</span> 在“密钥设置”填服务账号后启用</span>
+          </div>
+        </div>
+        <div class="ox">
+          <h3>收录规则</h3>
+          <div class="kv">
+            <span class="k">商城城市页门槛</span><span>满 <input class="f" style="width:56px" value="3"> 家开放的店</span>
+            <span class="k">招聘城市页门槛</span><span>满 <input class="f" style="width:56px" value="3"> 个在招职位</span>
+            <span class="k">二手城市页门槛</span><span>满 <input class="f" style="width:56px" value="5"> 件在卖</span>
+            <span class="k">动态最少字数</span><span><input class="f" style="width:56px" value="10"> 字（有图片不限）</span>
+            <span class="k">收录二手闲置</span><span class="sw" style="transform:scale(.8);transform-origin:left"></span>
+            <span class="k">收录附近广场</span><span class="sw" style="transform:scale(.8);transform-origin:left"></span>
+            <span class="k">AI 搜索爬虫</span><span>允许</span>
+            <span class="k">AI 训练爬虫</span><span>允许 <span class="btn">改成禁止</span></span>
+            <span class="k">整站不让收录</span><span>关（测试站请打开）</span>
+          </div>
+        </div>
+      </div>
+      <div class="ox">
+        <h3>按城市暂停收录 <small>某个城市出现广告、假职位或诈骗时，把它的招聘、二手或广场整块设为不收录</small></h3>
+        <table class="t2">
+          <tr><th>城市</th><th>店铺</th><th>招聘</th><th>二手</th><th>广场</th><th></th></tr>
+          <tr><td>大马尼拉</td><td>28 家 <span class="pill">收录</span></td><td>41 个 <span class="pill">收录</span></td><td>412 件 <span class="pill">收录</span></td><td>2,310 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
+          <tr><td>宿务</td><td>4 家 <span class="pill">收录</span></td><td>2 个 <span class="pill w">不够 3 个</span></td><td>3 件 <span class="pill w">不够 5 件</span></td><td>96 条 <span class="pill">收录</span></td><td><span class="btn">暂停</span></td></tr>
+          <tr><td>金边</td><td>2 家 <span class="pill w">未开放</span></td><td>—</td><td>—</td><td>—</td><td></td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 招聘在搜索结果里 -->
+<section class="shot" id="s8" style="width:1160px">
+  <div class="cap">08 招聘被收录后<small>示意图，Google 招聘结果的样子由 Google 决定</small></div>
+  <div class="cols">
+    <div class="col">
+      <div class="serp">
+        <div class="q">马尼拉 中餐 厨师 招聘</div>
+        <div style="border:1px solid #dadce0;border-radius:12px;padding:12px 14px;max-width:560px;margin-bottom:16px">
+          <div style="font-size:15px;margin-bottom:8px">招聘信息</div>
+          <div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid #eee"><span class="fav" style="background:#fbe7b3;width:40px;height:40px;border-radius:8px">好</span><div><div style="color:#202124">中餐炒锅师傅</div><div class="d">好吃党 · Makati, Metro Manila · 来自 河马点餐</div><div class="rich"><span>2 天前</span><span>全职</span><span>₱18,000–22,000/月</span><span>包吃包住</span></div></div></div>
+          <div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid #eee"><span class="fav" style="background:#fbe7b3;width:40px;height:40px;border-radius:8px">川</span><div><div style="color:#202124">川菜厨师</div><div class="d">川味小馆 · Taguig, Metro Manila · 来自 河马点餐</div><div class="rich"><span>5 天前</span><span>全职</span><span>₱20,000–25,000/月</span></div></div></div>
+          <div style="color:#1a0dab;font-size:13px;padding-top:6px">查看另外 10 个职位 →</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>每个职位带 JobPosting：工资、全职兼职、地点、截止日期</li>
+        <li>上架、招满、过期几分钟内通知 Google（Indexing API）</li>
+        <li>只收录审核通过、在招的职位；求职者的资料不公开</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="serp">
+        <div class="q">metro manila restaurant jobs</div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › en › jobs › ph › metro-manila</div></div>
+          <div class="t">Restaurant Jobs in Metro Manila – 41 Openings · Hippo Order</div>
+          <div class="d">41 restaurant jobs in Metro Manila: cooks, waiters, cashiers, riders… in Makati, BGC and Pasay. Full-time and part-time, many with meals and housing.</div>
+        </div>
+        <div class="res">
+          <div class="site"><span class="fav" style="background:#fbe7b3">河</span><div><b>河马点餐</b>https://order.example.com › jobs › ph › metro-manila › cook</div></div>
+          <div class="t">大马尼拉餐厅招聘厨师 - 12 个职位 · 河马点餐</div>
+          <div class="d">大马尼拉 12 家餐厅在招厨师，月薪 ₱16,000–28,000，分布在马卡蒂、BGC、帕赛，多数包吃，部分包住。</div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>按城市、按岗位出页面，满 3 个在招职位才收录</li>
+        <li>店铺页“本店在招”和职位页互相链接</li>
+        <li>职位只认商城的网址，店铺网站上打开的也指过来，不重复</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

@@ -270,6 +270,9 @@ func (a *App) assistLookup(ctx context.Context, w *assistWorld, r *assistRoute, 
 			intent = w.c.Intent
 		}
 		w.pickOffers(all, r.Offers, routed, intent)
+		if err := a.assistJobs(ctx, w); err != nil {
+			return err
+		}
 	}
 	if len(r.Orders) > 0 {
 		more, err := a.assistOrders(ctx, w.c, r.Orders)

@@ -278,7 +278,10 @@ func (a *App) UnfurlCard(ctx context.Context, v CardViewer, raw string, ownHosts
 		}
 	}
 	var ref CardRef
+	mk, isMarket := marketLinkCard(path)
 	switch {
+	case isMarket && own && !site.OwnSite():
+		ref = mk
 	case path == "/me/coupons" && num("c") > 0:
 		ref = CardRef{K: "mycoupon", ID: num("c")}
 	case path == "/orders" && q.Get("no") != "":
@@ -366,7 +369,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	}
 	card = refs[0]
 	out := []PasteTarget{}
-	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store") {
+	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store" || card.K == "listing") {
 		return out, nil
 	}
 	// the platform takes every card a customer may send it
@@ -606,6 +609,8 @@ func (a *App) StoreCardPicks(ctx context.Context, branchID, brandID, customerID 
 			}
 			out = append(out, p)
 		}
+	case "job": // cards_market.go
+		return a.storeJobPicks(ctx, branchID, lang)
 	case "store":
 		rows, err := a.DB.Query(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND status='active' ORDER BY is_main DESC, sort, id`, branchID)
 		if err != nil {

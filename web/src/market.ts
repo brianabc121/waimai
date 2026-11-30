@@ -2,7 +2,7 @@
 // and send, the conversation of a listing, and their texts. Texts are [zh, en];
 // the other languages are in locales/. The prefix is xz. (mk. was taken).
 import { ApiError, del, get, newKey, post, put } from './api'
-import { extend, intlTag, money, t } from './i18n'
+import { extend, intlTag, locale, money, t } from './i18n'
 import type { PostFace } from './posts'
 import type { DealMessage, DealView } from './jobs'
 
@@ -14,7 +14,15 @@ export interface ListingCard {
 }
 export interface SellerCard extends PostFace {
   real: boolean; joined_at: string; selling: number; sold: number; reply_mins?: number; leaving_on?: string
+  // what buyers said (§6.7)
+  reviews: number; good: number; recent: ReviewLine[]
 }
+export type Rating = 'good' | 'ok' | 'bad'
+export interface ReviewLine { id: number; rating: Rating; body: string; at: string; title?: string; from?: PostFace }
+export interface DealReview { can: boolean; until?: string; mine?: ReviewLine; theirs?: ReviewLine }
+export interface BuyerRecord { bought: number; good: number; ok: number; bad: number }
+export interface MeetSpot { id: number; name: string; address: string; slug: string; lat: number; lng: number; km?: number }
+export interface ListingDraft { category: string; title: string; condition: string; body: string }
 export interface ListingDetail extends ListingCard {
   photo_list: ListingPhoto[]; body: string; lang: string; deliver_note?: string; lat: number; lng: number
   updated_at: string; expires_at: string; seller_card: SellerCard; mine: boolean; wanted: boolean
@@ -25,7 +33,7 @@ export interface MarketHome { on: boolean; market: string; count: number; free: 
 export interface MarketForm {
   categories: string[]; conditions: string[]; currency: string; country: string; market: string
   need: string[]; age_min: number; phone_prefix?: string; stopped_until?: string; level: string
-  live: number; live_max: number; today: number; today_max: number; held: boolean
+  live: number; live_max: number; today: number; today_max: number; held: boolean; fill?: boolean
 }
 export interface ListingIn {
   category: string; title: string; body: string; lang?: string; condition: string; price: number; free: boolean; haggle: boolean
@@ -34,12 +42,12 @@ export interface ListingIn {
 export interface SavedListing { id: number; status: string; flags: string[] }
 export interface MyListing extends ListingCard { status: string; flags: string[]; views: number; deals: number; unread: number; expires_at: string }
 export interface ListingPin { id: number; title: string; price: number; currency: string; free: boolean; phase: string; cover?: ListingPhoto; gone?: boolean; sold_to_me?: boolean }
-export interface ListingDealView extends DealView { side: 'buyer' | 'seller'; listing: ListingPin; other: PostFace }
+export interface ListingDealView extends DealView { side: 'buyer' | 'seller'; listing: ListingPin; other: PostFace; review?: DealReview; buyer?: BuyerRecord }
 export interface DealRow {
   id: number; side: 'buyer' | 'seller'; listing: ListingPin; other: PostFace; last_text: string; last_sender: string; last_at: string
   unread: number; open: boolean; blocked: boolean
 }
-export interface MeetCard { at: string; place: string; state: 'asked' | 'ok' | 'no' | 'replaced'; by: string; reminded?: boolean }
+export interface MeetCard { at: string; place: string; state: 'asked' | 'ok' | 'no' | 'replaced'; by: string; reminded?: boolean; spot?: MeetSpot }
 export type { DealMessage }
 
 export const LISTING_TABS = ['near', 'new', 'free'] as const
@@ -47,6 +55,8 @@ export const MY_TABS = ['selling', 'reserved', 'sold', 'off'] as const
 export const LISTING_KMS = [1, 3, 5, 10, 0] as const
 export const LISTING_REPORT_REASONS = ['banned', 'fake', 'untrue', 'sold', 'scam', 'harass', 'other'] as const
 export const LISTING_DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'other'] as const
+export const REVIEW_REPORT_REASONS = ['untrue', 'harass', 'privacy', 'other'] as const
+export const RATINGS: Rating[] = ['good', 'ok', 'bad']
 export const LISTING_PHOTOS_MAX = 9
 
 function query(a: Record<string, unknown>): string {
@@ -92,8 +102,14 @@ export const listingDeal = (id: number, before = 0) => get<ListingDealView>(`${D
 export const dealSide = (id: number) => ({ base: `${D}/${id}` })
 export const sendDealPhoto = (id: number, photo: ListingPhoto, clientId: string) =>
   post<{ id: number; tips: string[] }>(`${D}/${id}/photo`, { photo, client_id: clientId }, { 'Idempotency-Key': newKey() })
-export const proposeMeet = (id: number, at: string, place: string, clientId: string) =>
-  post<{ id: number; tips: string[] }>(`${D}/${id}/meet`, { at, place, client_id: clientId }, { 'Idempotency-Key': newKey() })
+export const proposeMeet = (id: number, at: string, place: string, clientId: string, spot = 0) =>
+  post<{ id: number; tips: string[] }>(`${D}/${id}/meet`, { at, place, client_id: clientId, spot }, { 'Idempotency-Key': newKey() })
+// the stores near the listing that are a place to meet (§6.5)
+export const meetSpots = (id: number) => get<{ spots: MeetSpot[] }>(`${D}/${id}/meet-spots`)
+export const reviewDeal = (id: number, rating: Rating, body: string) => post<DealReview>(`${D}/${id}/review`, { rating, body }, { 'Idempotency-Key': newKey() })
+export const reportReview = (id: number, reason: string, note: string) => post(`/market/reviews/${id}/report`, { reason, note })
+// 帮我填 (§6.3): a draft from the first picture
+export const fillListing = (photo: string) => post<ListingDraft>(C + '/fill', { photo, lang: locale.value })
 export const replyMeet = (id: number, msg: number, ok: boolean) => post(`${D}/${id}/meet/${msg}`, { ok }, { 'Idempotency-Key': newKey() })
 
 // ---- words ----
@@ -143,6 +159,12 @@ export function marketError(e: unknown): string {
     case 'NEED_ORDER': return t('xz.e.need_order')
     case 'DEAL_PAUSED': return t('xz.e.paused')
     case 'MEET_ANSWERED': return t('xz.e.meet_answered')
+    case 'MEET_SPOT_NO_PLACE': return t('xz.e.meet_spot_place')
+    case 'REVIEW_CLOSED': return t('xz.e.review_closed')
+    case 'REVIEWED': return t('xz.e.reviewed')
+    case 'AI_FILL_OFF': case 'AI_FILL_FAILED': case 'AI_WRITE_FAILED': return t('xz.e.fill_off')
+    case 'AI_FILL_LIMIT': return t('xz.e.fill_limit')
+    case 'AI_FILL_UNSURE': return t('xz.e.fill_unsure')
     case 'MEET_PAST': return t('xz.e.meet_past')
     case 'TOO_EARLY': return t('xz.e.too_early')
     case 'DAILY_LIMIT': return t(d.what === 'listings_live' ? 'xz.e.live' : d.what === 'deals' ? 'xz.e.deals' : d.what === 'reports' ? 'jb.e.reports' : 'xz.e.today', { n: d.limit ?? 0 })
@@ -291,4 +313,34 @@ extend({
   'xz.e.contact': ['不能写联系方式（{found}），买家会在“聊一聊”里找你', 'No contacts ({found}): buyers write to you in the chat'],
   'xz.e.muted': ['你暂时不能发言', 'You cannot write for now'], 'xz.e.paused_all': ['社区暂停发言中', 'Writing is paused for now'],
   'xz.e.photo': ['照片传不上去，换一张试试', 'The picture did not upload; try another'],
+  // 第三批: places to meet (§6.5), reviews (§6.7), filling in (§6.3), cheaper (§6.6)
+  'xz.ms.title': ['二手交易见面点', 'A place to meet for second-hand sales'], 'xz.ms.on': ['已开启', 'On'], 'xz.ms.off': ['未开启', 'Off'],
+  'xz.ms.hint': ['开启后，附近顾客在二手闲置约见面时，可以选本店门口做见面点。', 'When on, neighbours setting up a second-hand handover nearby can choose your door as the place to meet.'],
+  'xz.ms.p1': ['本店不参与交易，不收钱，不保管东西', 'The store takes no part in the sale: no money, nothing to keep'],
+  'xz.ms.p2': ['顾客看到的是店名和地址，见面会带来进店的人', 'People see the store name and address; meeting here brings people to your door'],
+  'xz.ms.p3': ['店铺要先在地图上定好位置，随时可以关掉', 'The store must be placed on the map first; turn it off at any time'],
+  'xz.e.meet_spot_place': ['请先在店铺设置里把门店定位到地图上', 'Place the store on the map in the settings first'],
+  'xz.spot.is': ['二手交易见面点', 'A place to meet'], 'xz.spot.map': ['地图', 'Map'],
+  'xz.spot.near': ['附近的见面点', 'Places to meet nearby'], 'xz.spot.hint': ['这些店自愿做见面点：公共、明亮、有人在。店家不参与交易', 'These stores offer to be a place to meet: public, bright and busy. They take no part in the sale'],
+  'xz.spot.km': ['{km} km', '{km} km'],
+  'xz.rv.title': ['评价这次交易', 'Review this sale'], 'xz.rv.of_seller': ['评价卖家', 'Review the seller'], 'xz.rv.of_buyer': ['评价买家', 'Review the buyer'],
+  'xz.rv.good': ['好评', 'Good'], 'xz.rv.ok': ['一般', 'OK'], 'xz.rv.bad': ['差评', 'Bad'],
+  'xz.rv.ph': ['说一句（选填，最多 100 字）', 'A few words (optional, up to 100)'], 'xz.rv.send': ['提交评价', 'Send'],
+  'xz.rv.until': ['{day} 前可以评价，提交后不能修改', 'Until {day}; it cannot be changed once sent'],
+  'xz.rv.mine': ['你的评价', 'Your review'], 'xz.rv.theirs': ['对方对你的评价', 'Their review of you'],
+  'xz.rv.buyer_note': ['买家的评价只给卖家看', 'Reviews of buyers are shown to sellers only'],
+  'xz.rv.record': ['TA 在二手买过 {n} 件 · 卖家评价：好评 {good} · 一般 {ok} · 差评 {bad}', 'Bought {n} here · sellers said: good {good} · OK {ok} · bad {bad}'],
+  'xz.rv.record_none': ['TA 第一次在二手买东西', 'Their first buy here'],
+  'xz.rv.report': ['举报这条评价', 'Report this review'], 'xz.rv.reported': ['已举报，平台会尽快处理', 'Reported; the platform will look at it'],
+  'xz.rv.r.untrue': ['不是事实', 'Not true'], 'xz.rv.r.harass': ['辱骂或骚扰', 'Abuse or harassment'], 'xz.rv.r.privacy': ['泄露隐私', 'Private details'], 'xz.rv.r.other': ['其他', 'Other'],
+  'xz.clip': ['二手闲置：{title}', 'Second-hand: {title}'],
+  'xz.good_n': ['好评 {n}', '{n} good'], 'xz.rv.recent': ['买家评价', 'What buyers said'],
+  'xz.fill': ['帮我填', 'Fill in for me'], 'xz.fill_hint': ['AI 看第一张照片填分类、标题、成色和描述，你改好再发布；不给价格', 'AI reads the first picture for the kind, title, condition and description; check them before you publish. No price is suggested'],
+  'xz.fill_replace': ['用 AI 写的描述替换你已经写的？', 'Replace what you wrote with the AI description?'],
+  'xz.filling': ['正在看照片…', 'Looking at the picture…'], 'xz.filled': ['已填好草稿，请检查后再发布', 'Draft filled in. Check it before you publish'],
+  'xz.e.review_closed': ['只有成交的买卖双方，在成交后 14 天内可以评价', 'Only the buyer and seller of a sale can review it, within 14 days'],
+  'xz.e.reviewed': ['你已经评价过了', 'You reviewed this already'],
+  'xz.e.fill_off': ['暂时用不了，请自己填写', 'Not available now; fill it in yourself'], 'xz.e.fill_limit': ['今天的次数用完了，明天再试', 'Used up for today; try tomorrow'],
+  'xz.e.fill_unsure': ['看不出是什么，请自己填写', 'Could not tell what it is; fill it in yourself'],
+  'dl.ev.reviewed': ['评价了你', 'reviewed you'],
 })

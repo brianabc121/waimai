@@ -4,9 +4,10 @@
 // below them a picture or the card to meet. Hints of new messages come over
 // the customer's stream; the page reads itself again.
 import { computed, onMounted, ref } from 'vue'
-import { t } from '../../i18n'
+import { intlTag, t } from '../../i18n'
 import { useLive } from '../../live'
-import { dealSide, listingDeal, marketError, phaseName, priceText, proposeMeet, replyMeet, sendDealPhoto, type ListingDealView } from '../../market'
+import { RATINGS, REVIEW_REPORT_REASONS, dealSide, listingDeal, marketError, meetSpots, phaseName, priceText, proposeMeet, replyMeet, reportReview, reviewDeal,
+  sendDealPhoto, type ListingDealView, type MeetSpot, type Rating } from '../../market'
 import { personPath, postPhoto } from '../../plaza'
 import { avatarOf, type PostFace } from '../../posts'
 import { clientId } from '../../riderChat'
@@ -20,7 +21,8 @@ const at = dealSide(id)
 const v = ref<ListingDealView | null>(null)
 const error = ref(''), busy = ref(false), note = ref('')
 const meeting = ref(false), selling = ref(false)
-const meet = ref({ at: '', place: '' })
+const meet = ref({ at: '', place: '', spot: 0 })
+const spots = ref<MeetSpot[]>([])
 
 async function load() {
   try { v.value = await listingDeal(id); error.value = '' } catch (e) { error.value = marketError(e) }
@@ -53,13 +55,37 @@ function openMeet() {
   const d = new Date(Date.now() + 24 * 3600000)
   d.setMinutes(0, 0, 0)
   const pad = (n: number) => String(n).padStart(2, '0')
-  meet.value = { at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`, place: '' }
+  meet.value = { at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`, place: '', spot: 0 }
   meeting.value = true
+  // the stores near that are a place to meet (§6.5): suggested, never required
+  meetSpots(id).then(r => { spots.value = r.spots }).catch(() => { spots.value = [] })
+}
+function pickSpot(s: MeetSpot) {
+  if (meet.value.spot === s.id) { meet.value.spot = 0; meet.value.place = ''; return }
+  meet.value.spot = s.id
+  meet.value.place = s.name
 }
 async function sendMeet() {
   if (!meet.value.at || !meet.value.place.trim()) return
   meeting.value = false
-  await act(() => proposeMeet(id, new Date(meet.value.at).toISOString(), meet.value.place.trim(), clientId()))
+  const spot = spots.value.find(s => s.id === meet.value.spot && s.name === meet.value.place.trim()) ? meet.value.spot : 0
+  await act(() => proposeMeet(id, new Date(meet.value.at).toISOString(), meet.value.place.trim(), clientId(), spot))
+}
+
+// the reviews after the sale (§6.7)
+const rv = ref<{ rating: Rating | ''; body: string }>({ rating: '', body: '' })
+const review = computed(() => v.value?.review)
+const dayOf = (iso?: string) => iso ? new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' }) : ''
+async function sendReview() {
+  if (!rv.value.rating) return
+  const r = rv.value.rating
+  await act(() => reviewDeal(id, r, rv.value.body.trim()))
+}
+const reporting = ref(false), reportWhy = ref(''), reported = ref(false)
+async function sendReport() {
+  const r = review.value?.theirs
+  if (!r || !reportWhy.value) return
+  try { await reportReview(r.id, reportWhy.value, ''); reported.value = true; reporting.value = false } catch (e) { say(marketError(e)) }
 }
 const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok))
 </script>
@@ -90,6 +116,32 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
           <button v-if="v.side === 'seller' && pin && (pin.phase === 'selling' || pin.phase === 'reserved')" type="button" class="tool" data-testid="ldeal-sold" @click="selling = true">✓ <span>{{ t('xz.sold') }}</span></button>
         </div>
       </div>
+      <!-- what sellers said of this buyer, for the seller only (§6.7) -->
+      <p v-if="v.side === 'seller' && v.buyer" class="small muted rec" data-testid="ldeal-buyer-record">
+        {{ v.buyer.bought || v.buyer.good + v.buyer.ok + v.buyer.bad ? t('xz.rv.record', { n: v.buyer.bought, good: v.buyer.good, ok: v.buyer.ok, bad: v.buyer.bad }) : t('xz.rv.record_none') }}</p>
+      <!-- the reviews after the sale (§6.7) -->
+      <div v-if="review" class="card rv" data-testid="ldeal-review">
+        <template v-if="review.can">
+          <b>{{ v.side === 'buyer' ? t('xz.rv.of_seller') : t('xz.rv.of_buyer') }}</b>
+          <div class="rates">
+            <button v-for="r in RATINGS" :key="r" type="button" class="rate" :class="[r, { on: rv.rating === r }]" :data-testid="'rv-' + r" @click="rv.rating = r">{{ t('xz.rv.' + r) }}</button>
+          </div>
+          <textarea v-model="rv.body" rows="2" maxlength="100" :placeholder="t('xz.rv.ph')" data-testid="rv-body"></textarea>
+          <small class="muted">{{ t('xz.rv.until', { day: dayOf(review.until) }) }}<template v-if="v.side === 'seller'"> · {{ t('xz.rv.buyer_note') }}</template></small>
+          <button type="button" class="btn primary" :disabled="!rv.rating || busy" data-testid="rv-send" @click="sendReview">{{ t('xz.rv.send') }}</button>
+        </template>
+        <div v-if="review.mine" class="line" data-testid="rv-mine"><span class="muted">{{ t('xz.rv.mine') }}</span>
+          <i class="rt" :class="review.mine.rating">{{ t('xz.rv.' + review.mine.rating) }}</i> {{ review.mine.body }}</div>
+        <div v-if="review.theirs" class="line" data-testid="rv-theirs"><span class="muted">{{ t('xz.rv.theirs') }}</span>
+          <i class="rt" :class="review.theirs.rating">{{ t('xz.rv.' + review.theirs.rating) }}</i> {{ review.theirs.body }}
+          <button v-if="!reported" type="button" class="btn link small" data-testid="rv-report" @click="reporting = !reporting">{{ t('xz.rv.report') }}</button>
+          <small v-else class="muted">{{ t('xz.rv.reported') }}</small>
+          <div v-if="reporting" class="rr">
+            <label v-for="r in REVIEW_REPORT_REASONS" :key="r"><input v-model="reportWhy" type="radio" :value="r" /> {{ t('xz.rv.r.' + r) }}</label>
+            <button type="button" class="btn small" :disabled="!reportWhy" data-testid="rv-report-send" @click="sendReport">{{ t('xz.report') }}</button>
+          </div>
+        </div>
+      </div>
       <p class="small muted pr">{{ t('xz.safety_text') }}</p>
     </template>
 
@@ -99,6 +151,12 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
         <div class="sheet-body">
           <label class="fld"><span>{{ t('xz.m.at') }}</span><input v-model="meet.at" type="datetime-local" data-testid="meet-at" /></label>
           <label class="fld"><span>{{ t('xz.m.place') }}</span><input v-model="meet.place" maxlength="60" :placeholder="t('xz.m.place_ph')" data-testid="meet-place" /></label>
+          <div v-if="spots.length" class="spots" data-testid="meet-spots">
+            <span class="small muted">🏪 {{ t('xz.spot.near') }}</span>
+            <button v-for="s in spots" :key="s.id" type="button" class="spot" :class="{ on: meet.spot === s.id }" data-testid="meet-spot" :data-id="s.id" @click="pickSpot(s)">
+              <b>{{ s.name }}</b><small>{{ s.address }}<template v-if="s.km != null"> · {{ t('xz.spot.km', { km: s.km.toFixed(1) }) }}</template></small></button>
+            <small class="muted">{{ t('xz.spot.hint') }}</small>
+          </div>
           <p class="small muted">{{ t('xz.m.note') }}</p>
         </div>
         <div class="sheet-foot"><button class="btn primary block" :disabled="!meet.at || !meet.place.trim()" data-testid="meet-send">{{ t('xz.m.send') }}</button></div>
@@ -133,5 +191,22 @@ const answerMeet = (msg: number, ok: boolean) => act(() => replyMeet(id, msg, ok
 .fld { display: grid; gap: 4px; margin-bottom: 10px; }
 .fld span { font-size: 13px; color: var(--muted); }
 .fld input { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.spots { display: grid; gap: 6px; margin-bottom: 10px; }
+.spot { display: grid; gap: 1px; text-align: start; border: 1px solid #ecdcc3; background: #fff; border-radius: 10px; padding: 7px 10px; font: inherit; cursor: pointer; }
+.spot b { font-weight: 500; font-size: 14px; }
+.spot small { color: var(--muted); font-size: 12px; }
+.spot.on { border-color: var(--red, #9b1c1c); background: #fbf3ea; }
+.rec { text-align: center; }
+.rv { display: grid; gap: 8px; }
+.rates { display: flex; gap: 8px; }
+.rate { flex: 1; border: 1px solid #ecdcc3; background: #fff; border-radius: 999px; padding: 6px 0; font: inherit; font-size: 14px; cursor: pointer; }
+.rate.on.good { background: #e6f3ea; border-color: #23784b; color: #23784b; }
+.rate.on.ok { background: #fbe9c8; border-color: #9a5b00; color: #9a5b00; }
+.rate.on.bad { background: #f6e0dc; border-color: #9b1c1c; color: #9b1c1c; }
+.rv textarea { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: none; }
+.rv .line { font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.rt { font-style: normal; font-size: 12px; border-radius: 5px; padding: 0 6px; }
+.rt.good { background: #e6f3ea; color: #23784b; } .rt.ok { background: #fbe9c8; color: #9a5b00; } .rt.bad { background: #f6e0dc; color: #9b1c1c; }
+.rr { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; font-size: 13px; }
 .lnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
 </style>

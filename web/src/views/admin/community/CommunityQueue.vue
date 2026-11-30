@@ -130,7 +130,8 @@ function keys(e: KeyboardEvent) {
       </span>
       <select v-model="kind"><option value="">{{ t('cy.k_all') }}</option><option value="post">{{ t('cy.k_post') }}</option><option value="comment">{{ t('cy.k_comment') }}</option>
         <option value="gmsg">{{ t('cy.k_gmsg') }}</option><option value="group">{{ t('cy.k_group') }}</option>
-        <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="deal">{{ t('cy.k_deal') }}</option></select>
+        <option value="job">{{ t('cy.k_job') }}</option><option value="listing">{{ t('cy.k_listing') }}</option><option value="deal">{{ t('cy.k_deal') }}</option>
+        <option value="review">{{ t('cy.k_review') }}</option></select>
       <select v-model="source"><option v-for="s in SOURCES" :key="s" :value="s">{{ t('cy.src.' + s) }}</option></select>
     </div>
     <div v-if="error" class="banner bad" data-testid="cyq-error">{{ error }}</div>
