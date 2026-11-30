@@ -1,0 +1,262 @@
+<script setup lang="ts">
+// One post, the way a moments feed shows it (docs/FEED_PLAZA_DESIGN.md §6.2):
+// who wrote it, the text folded after six lines, the pictures in a grid, a
+// video behind its poster, the cards, the time, likes and comments. On the
+// post's own page (detail) every comment shows, with answers under it.
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { post as send } from '../../api'
+import { cardKey, type CardView } from '../../cards'
+import { locale, pick, t } from '../../i18n'
+import { avatarOf, communityError, deleteMyComment, translatePost, when, type FeedPost, type PostComment, type PostFace } from '../../posts'
+import { storePath } from '../../site'
+import CardMessage from '../chat/CardMessage.vue'
+import { fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
+
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean }>()
+const emit = defineEmits<{ card: [v: CardView]; open: [] }>()
+const router = useRouter()
+const p = computed(() => props.post)
+
+const nameOf = (f: PostFace) => f.kind === 'brand' ? pick(f.name, f.name_en || f.name) : f.name
+const initial = (f: PostFace) => [...nameOf(f)][0] ?? ''
+
+// the text: six lines, then "全文"
+const textEl = ref<HTMLElement | null>(null)
+const long = ref(false), full = ref(false)
+onMounted(async () => {
+  await nextTick()
+  const el = textEl.value
+  if (el && !props.detail) long.value = el.scrollHeight > el.clientHeight + 2
+})
+
+// a translation into the reader's language, kept while the page is open
+const tr = reactive<Record<string, string>>({})
+const showTr = reactive(new Set<string>())
+const foreign = (lang: string) => !!lang && lang !== locale.value && !(lang.startsWith('zh') && locale.value.startsWith('zh'))
+async function translate(kind: 'post' | 'comment', id: number) {
+  const key = kind + id
+  if (showTr.has(key)) { showTr.delete(key); return }
+  if (!tr[key]) {
+    try { tr[key] = (await translatePost(kind, id, locale.value)).text } catch (e) { note(communityError(e)); return }
+  }
+  showTr.add(key)
+}
+const textOf = (kind: 'post' | 'comment', id: number, body: string) => showTr.has(kind + id) ? tr[kind + id] : body
+
+// pictures: one as it is (at most 3:4 tall), two or four two by two, else three a row
+const pics = computed(() => p.value.media.filter(m => m.t === 'image'))
+const video = computed(() => p.value.media.find(m => m.t === 'video'))
+const grid = computed(() => pics.value.length === 1 ? 'one' : pics.value.length === 2 || pics.value.length === 4 ? 'two' : 'three')
+const oneRatio = computed(() => {
+  const m = pics.value[0]
+  return m?.w && m?.h ? Math.max(m.w / m.h, 0.75) : 1
+})
+const view = (i: number) => { fx.view = { media: p.value.media, at: i } }
+
+// cards: what they are now; a coupon is claimed right here
+const refs = computed(() => p.value.cards.map(v => ({ k: v.k, id: v.id, b: v.b })))
+const views = computed(() => Object.fromEntries(p.value.cards.map(v => [cardKey(v), v])))
+const claiming = ref('')
+async function claim(v: CardView) {
+  if (!v.slug || !(await signedIn(router, props.slug))) return
+  claiming.value = cardKey(v)
+  try {
+    await send(`/stores/${encodeURIComponent(v.slug)}/coupons/${v.id}/claim`)
+    v.claimed = true
+    note(t('fd.claimed'))
+  } catch (e) { note((e as Error).message) } finally { claiming.value = '' }
+}
+
+// likes: "阿May、小林 等 23 人"
+const likersText = computed(() => {
+  const names = p.value.likers.join(locale.value.startsWith('zh') || locale.value === 'ja' ? '、' : ', ')
+  return p.value.likes > p.value.likers.length ? t('fd.likers', { names, n: p.value.likes }) : t('fd.likers_few', { names })
+})
+
+// comments: the feed shows three (and the reader's own); the post's page all of them
+const openFolded = ref(false)
+const listed = computed(() => p.value.comments.filter(c => !c.folded))
+const shown = computed(() => props.detail ? p.value.comments : listed.value.filter((c, i) => i < 3 || c.mine))
+const more = computed(() => !props.detail && p.value.comment_count > shown.value.length)
+const tops = computed(() => shown.value.filter(c => !c.parent_id && (!c.folded || openFolded.value)))
+const answers = (c: PostComment) => shown.value.filter(x => x.parent_id === c.id && (!x.folded || openFolded.value))
+const foldedHere = computed(() => props.detail ? p.value.comments.filter(c => c.folded).length : p.value.folded)
+
+function tapComment(c: PostComment) {
+  if (c.mine) void removeMine(c)
+  else void writeComment(router, p.value, props.slug, c)
+}
+async function removeMine(c: PostComment) {
+  if (!confirm(t('fd.delete_confirm'))) return
+  try { await deleteMyComment(c.id); await fresh(p.value) } catch (e) { note(communityError(e)) }
+}
+
+const menu = ref(false)
+function reportPost() { menu.value = false; void reportIt(router, 'post', p.value.id, props.slug) }
+const enter = () => { if (p.value.author.slug) void router.push(storePath(p.value.author.slug)) }
+</script>
+
+<template>
+  <article class="fp" :class="{ detail }" data-testid="post" :data-id="p.id">
+    <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
+      <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><i v-else>{{ initial(p.author) }}</i></span>
+    <div class="fp-main">
+      <div class="fp-head">
+        <b class="nm">{{ nameOf(p.author) }}</b>
+        <i v-if="detail && p.author.kind === 'brand'" class="tag-store">{{ t('fd.store_tag') }}</i>
+        <span class="grow"></span>
+        <button v-if="detail && p.author.slug" type="button" class="btn small enter" data-testid="post-enter" @click="enter">{{ t('fd.enter_store') }}</button>
+      </div>
+      <time v-if="detail" class="sub">{{ when(p.at) }}<template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+
+      <p ref="textEl" class="tx" :class="{ clip: !detail && !full }" data-testid="post-text">{{ textOf('post', p.id, p.body) }}</p>
+      <div class="tx-ops" v-if="long || foreign(p.lang)">
+        <button v-if="long" type="button" class="link" data-testid="post-full" @click="full = !full">{{ full ? t('fd.less') : t('fd.full') }}</button>
+        <button v-if="foreign(p.lang)" type="button" class="link" data-testid="post-translate" @click="translate('post', p.id)">{{ showTr.has('post' + p.id) ? t('fd.original') : t('fd.translate') }}</button>
+      </div>
+
+      <div v-if="pics.length" class="pics" :class="grid" data-testid="post-pics">
+        <button v-for="(m, i) in pics" :key="m.url" type="button" class="pic" :style="grid === 'one' ? { aspectRatio: String(oneRatio) } : {}" @click="view(p.media.indexOf(m))">
+          <img :src="m.url" alt="" loading="lazy" /></button>
+      </div>
+      <button v-else-if="video" type="button" class="vid" data-testid="post-video" @click="view(p.media.indexOf(video))">
+        <img v-if="video.poster" :src="video.poster" alt="" loading="lazy" />
+        <i class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
+        <span class="vh">{{ t('fd.video') }}</span>
+      </button>
+
+      <CardMessage v-if="p.cards.length" class="fp-cards" :refs="refs" :views="views" viewer="customer" :mine="false" :busy="claiming"
+        @go="v => emit('card', v)" @claim="claim" />
+
+      <div class="meta">
+        <i v-if="p.pinned" class="pin">{{ t('fd.pinned') }}</i>
+        <time v-if="!detail">{{ when(p.at) }}<template v-if="p.edited"> · {{ t('fd.edited') }}</template></time>
+        <span class="grow"></span>
+        <button type="button" class="act" :class="{ on: p.liked }" data-testid="post-like" :aria-pressed="!!p.liked" @click="toggleLike(router, p, slug)">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          <span>{{ p.likes || t('fd.like') }}</span></button>
+        <button type="button" class="act" data-testid="post-comment" @click="writeComment(router, p, slug)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" /></svg>
+          <span>{{ p.comment_count || t('fd.comment') }}</span></button>
+        <span class="menu-wrap">
+          <button type="button" class="act dots" :aria-label="t('fd.report')" data-testid="post-more" @click="menu = !menu">⋯</button>
+          <span v-if="menu" class="menu"><button type="button" data-testid="post-report" @click="reportPost">{{ t('fd.report') }}</button></span>
+        </span>
+      </div>
+
+      <!-- the feed: likes and the first comments on a light ground -->
+      <div v-if="!detail && (p.likers.length || shown.length || foldedHere)" class="box" data-testid="post-box">
+        <div v-if="p.likers.length" class="likers">♡ {{ likersText }}</div>
+        <div v-for="c in shown" :key="c.id" class="cm" data-testid="post-cm" :data-id="c.id" @click="tapComment(c)">
+          <b class="who" :class="{ store: c.author.kind === 'brand' }">{{ nameOf(c.author) }}</b>
+          <template v-if="c.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ c.reply_to }}</b></template>：<span>{{ c.body }}</span>
+          <em v-if="c.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
+        </div>
+        <button v-if="more" type="button" class="link all" data-testid="post-all" @click="emit('open')">{{ t('fd.all_comments', { n: p.comment_count }) }} ›</button>
+        <button v-if="foldedHere" type="button" class="link folded" data-testid="post-folded" @click="emit('open')">{{ t('fd.folded', { n: foldedHere }) }}</button>
+      </div>
+
+    </div>
+    <!-- the post's page: every comment, answers under each -->
+    <section v-if="detail" class="cms" data-testid="post-comments">
+      <div v-if="p.likers.length" class="likers">♡ {{ likersText }}</div>
+      <h3>{{ t('fd.comments_n', { n: p.comment_count }) }}</h3>
+      <p v-if="!p.comments_on" class="sub">{{ t('fd.comments_off') }}</p>
+      <p v-else-if="!tops.length" class="sub">{{ t('fd.no_comments') }}</p>
+      <div v-for="c in tops" :key="c.id" class="dc" data-testid="post-cm" :data-id="c.id">
+        <span class="av sm"><img v-if="avatarOf(c.author)" :src="avatarOf(c.author)" alt="" /><i v-else>{{ initial(c.author) }}</i></span>
+        <div class="dc-main">
+          <div class="who">{{ nameOf(c.author) }}<em v-if="c.folded" class="fmark">{{ t('fd.folded_mark') }}</em></div>
+          <p>{{ textOf('comment', c.id, c.body) }}</p>
+          <div class="dc-ops">
+            <time>{{ when(c.at) }}</time>
+            <em v-if="c.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
+            <button v-if="!c.mine && p.comments_on" type="button" class="link" data-testid="cm-reply" @click="writeComment(router, p, slug, c)">{{ t('fd.reply') }}</button>
+            <button v-if="foreign(c.lang)" type="button" class="link" @click="translate('comment', c.id)">{{ showTr.has('comment' + c.id) ? t('fd.original') : t('fd.translate') }}</button>
+            <button v-if="c.mine" type="button" class="link" data-testid="cm-delete" @click="removeMine(c)">{{ t('fd.delete') }}</button>
+            <button v-else type="button" class="link" data-testid="cm-report" @click="reportIt(router, 'comment', c.id, slug)">{{ t('fd.report') }}</button>
+          </div>
+          <div v-for="a in answers(c)" :key="a.id" class="ans" data-testid="post-cm" :data-id="a.id">
+            <b class="who" :class="{ store: a.author.kind === 'brand' }">{{ nameOf(a.author) }}</b>
+            <template v-if="a.reply_to"> {{ t('fd.reply_to') }} <b class="who">{{ a.reply_to }}</b></template>：{{ textOf('comment', a.id, a.body) }}
+            <span class="dc-ops">
+              <time>{{ when(a.at) }}</time>
+              <em v-if="a.status !== 'published'" class="wait">{{ t('fd.checking') }}</em>
+              <button v-if="!a.mine && p.comments_on" type="button" class="link" @click="writeComment(router, p, slug, a)">{{ t('fd.reply') }}</button>
+              <button v-if="foreign(a.lang)" type="button" class="link" @click="translate('comment', a.id)">{{ showTr.has('comment' + a.id) ? t('fd.original') : t('fd.translate') }}</button>
+              <button v-if="a.mine" type="button" class="link" @click="removeMine(a)">{{ t('fd.delete') }}</button>
+              <button v-else type="button" class="link" @click="reportIt(router, 'comment', a.id, slug)">{{ t('fd.report') }}</button>
+            </span>
+          </div>
+        </div>
+      </div>
+      <button v-if="foldedHere && !openFolded" type="button" class="link folded" data-testid="post-folded" @click="openFolded = true">{{ t('fd.folded', { n: foldedHere }) }}</button>
+    </section>
+  </article>
+</template>
+
+<style scoped>
+.fp { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 16px; border-bottom: 1px solid #f1e7da; background: var(--paper, #fff); }
+.av { width: 44px; height: 44px; border-radius: 10px; background: var(--red, #9b1c1c); color: #fff; display: grid; place-items: center; overflow: hidden; flex: none; font-weight: 700; font-size: 18px; }
+.av img { width: 100%; height: 100%; object-fit: cover; }
+.av i { font-style: normal; }
+.av.sm { width: 32px; height: 32px; border-radius: 50%; font-size: 14px; background: #c98b4a; }
+.fp-main { min-width: 0; }
+.fp-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.nm { color: var(--red, #9b1c1c); font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-store { font-style: normal; font-size: 11px; background: var(--red, #9b1c1c); color: #fff; border-radius: 4px; padding: 0 5px; line-height: 18px; flex: none; }
+.grow { flex: 1; }
+.enter { flex: none; border-radius: 999px; border: 1px solid var(--red, #9b1c1c); color: var(--red, #9b1c1c); background: #fff; }
+.sub { color: var(--muted); font-size: 12px; }
+.tx { margin: 6px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tx.clip { display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.tx-ops { display: flex; gap: 14px; margin-top: 2px; }
+.link { border: 0; background: none; padding: 0; color: #3d5f8f; cursor: pointer; font-size: 14px; }
+.pics { display: grid; gap: 4px; margin-top: 10px; max-width: 380px; }
+.pics.one { grid-template-columns: minmax(0, 66%); }
+.pics.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 260px; }
+.pics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pic { border: 0; padding: 0; background: #f1e7da; aspect-ratio: 1; overflow: hidden; cursor: zoom-in; border-radius: 4px; }
+.pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vid { position: relative; display: block; width: 62%; max-width: 260px; aspect-ratio: 3 / 4; margin-top: 10px; border: 0; padding: 0; border-radius: 6px; background: #3b2a20; overflow: hidden; cursor: pointer; }
+.vid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.play { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
+.vh { position: absolute; inset-inline-end: 8px; bottom: 8px; color: #fff; font-size: 12px; background: rgba(0, 0, 0, .45); border-radius: 4px; padding: 0 6px; }
+.fp-cards { margin-top: 10px; max-width: min(420px, 100%); }
+/* one product: a line with its picture on the side, as in a moments feed */
+.fp-cards:not(.many) :deep(.cm-item) { flex-direction: row; align-items: center; }
+.fp-cards:not(.many) :deep(.cm-item .pic) { width: 72px; height: 72px; aspect-ratio: auto; margin: 8px; border-radius: 6px; }
+.fp-cards:not(.many) :deep(.cm-item .body) { flex: 1; padding: 8px 10px 8px 2px; }
+.meta { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.pin { font-style: normal; color: var(--red, #9b1c1c); }
+.act { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; font-size: 13px; }
+.act.on { color: var(--red, #9b1c1c); }
+.dots { font-size: 18px; line-height: 1; }
+.menu-wrap { position: relative; }
+.menu { position: absolute; inset-inline-end: 0; top: 26px; z-index: 5; background: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); padding: 4px; }
+.menu button { border: 0; background: none; padding: 8px 18px; white-space: nowrap; cursor: pointer; font-size: 14px; }
+.box { margin-top: 8px; background: #f7f1e8; border-radius: 6px; padding: 8px 10px; font-size: 14px; line-height: 1.6; }
+.likers { color: #3d5f8f; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid #ece1d1; overflow-wrap: anywhere; }
+.box .likers:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.cm { cursor: pointer; overflow-wrap: anywhere; }
+.who { color: #3d5f8f; font-weight: 500; }
+.who.store { color: var(--red, #9b1c1c); }
+.wait { font-style: normal; font-size: 12px; color: #b7791f; margin-inline-start: 6px; }
+.all, .folded { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
+.cms { grid-column: 1 / -1; margin: 2px -16px 0; border-top: 8px solid #f4ede3; padding: 12px 16px 0; }
+.cms .likers { border-bottom: 0; }
+.cms h3 { font-size: 15px; margin: 6px 0 10px; }
+.dc { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid #f4ede3; }
+.dc .who { color: var(--muted); font-size: 13px; }
+.dc p { margin: 2px 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.dc-ops .link { font-size: 12px; color: var(--muted); }
+.fmark { font-style: normal; margin-inline-start: 8px; font-size: 11px; color: #b7791f; }
+.ans { margin-top: 8px; background: #f7f1e8; border-radius: 6px; padding: 6px 10px; font-size: 14px; overflow-wrap: anywhere; }
+.ans .dc-ops { margin-top: 0; }
+@media (min-width: 768px) {
+  .fp { padding: 18px 24px; }
+  .cms { margin-inline: -24px; padding-inline: 24px; }
+}
+</style>

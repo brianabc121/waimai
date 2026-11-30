@@ -1,0 +1,202 @@
+<script setup lang="ts">
+// The sheets over the pages of posts (docs/FEED_PLAZA_DESIGN.md §6.2, §8):
+// writing a comment (with the gate the first time and the reminder before
+// something unkind), reporting, a picture or a video full screen, a note.
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { ApiError } from '../../api'
+import { pick, t } from '../../i18n'
+import { addComment, COMMENT_MAX, communityError, joinCommunity, myCommunity, report, REPORT_REASONS } from '../../posts'
+import { fresh, fx, note } from './feed'
+
+// ---- a comment ----
+const body = ref(''), error = ref(''), busy = ref(false)
+const box = ref<HTMLTextAreaElement | null>(null)
+const gate = reactive({ open: false, age: false, rules: false, nickname: '', age_min: 16, error: '' })
+const kind = ref(false)
+watch(() => fx.write, async w => {
+  body.value = ''; error.value = ''
+  if (w) { await nextTick(); box.value?.focus() }
+})
+const replyName = computed(() => {
+  const r = fx.write?.reply
+  return r ? (r.author.kind === 'brand' ? pick(r.author.name, r.author.name_en || r.author.name) : r.author.name) : ''
+})
+
+async function sendComment(anyway = false) {
+  const w = fx.write
+  if (!w || busy.value || !body.value.trim()) return
+  busy.value = true; error.value = ''
+  try {
+    const r = await addComment(w.post.id, body.value.trim(), w.reply?.id ?? 0, anyway)
+    fx.write = null; kind.value = false
+    if (r.status !== 'published') note(t('fd.sent_check'))
+    await fresh(w.post)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'COMMUNITY_GATE') { await openGate(); return }
+    if (e instanceof ApiError && e.code === 'KINDNESS') { kind.value = true; return }
+    error.value = communityError(e)
+  } finally { busy.value = false }
+}
+
+async function openGate() {
+  const me = await myCommunity().catch(() => null)
+  Object.assign(gate, { open: true, age: !!me?.age_ok, rules: !!me?.rules_ok, nickname: me?.nickname ?? '', age_min: me?.age_min || 16, error: '' })
+}
+async function join() {
+  if (!gate.age || !gate.rules) return
+  try {
+    await joinCommunity(gate.nickname.trim())
+    gate.open = false
+    await sendComment()
+  } catch (e) { gate.error = communityError(e) }
+}
+
+// ---- a report ----
+const rep = reactive({ reason: '', note: '', busy: false, error: '' })
+watch(() => fx.report, () => Object.assign(rep, { reason: '', note: '', busy: false, error: '' }))
+async function sendReport() {
+  const r = fx.report
+  if (!r || !rep.reason || rep.busy) return
+  rep.busy = true; rep.error = ''
+  try {
+    await report(r.kind, r.id, rep.reason, rep.note.trim())
+    fx.report = null
+    note(t('fd.report_done'))
+  } catch (e) { rep.error = communityError(e) } finally { rep.busy = false }
+}
+
+// ---- full screen ----
+const strip = ref<HTMLElement | null>(null)
+const at = ref(0)
+watch(() => fx.view, async v => {
+  if (!v) return
+  at.value = v.at
+  await nextTick()
+  const el = strip.value
+  if (el) el.scrollLeft = el.clientWidth * v.at * (document.dir === 'rtl' ? -1 : 1)
+})
+function scrolled() {
+  const el = strip.value
+  if (el && el.clientWidth) at.value = Math.round(Math.abs(el.scrollLeft) / el.clientWidth)
+}
+function step(d: number) {
+  const el = strip.value, n = fx.view?.media.length ?? 0
+  if (!el || !n) return
+  const to = Math.min(n - 1, Math.max(0, at.value + d))
+  el.scrollTo({ left: el.clientWidth * to * (document.dir === 'rtl' ? -1 : 1), behavior: 'smooth' })
+}
+function keys(e: KeyboardEvent) {
+  if (e.key === 'Escape') fx.view = null
+  if (e.key === 'ArrowRight') step(1)
+  if (e.key === 'ArrowLeft') step(-1)
+}
+</script>
+
+<template>
+  <!-- writing a comment -->
+  <div v-if="fx.write" class="sheet-mask fdlg" @click.self="fx.write = null">
+    <form class="sheet" data-testid="comment-sheet" @submit.prevent="sendComment()">
+      <div class="sheet-body">
+        <textarea ref="box" v-model="body" rows="3" :maxlength="COMMENT_MAX" data-testid="comment-box"
+          :placeholder="fx.write.reply ? t('fd.reply_ph', { name: replyName }) : t('fd.comment_ph')"
+          @keydown.enter.exact.prevent="sendComment()"></textarea>
+        <div v-if="error" class="banner bad small" data-testid="comment-error">{{ error }}</div>
+        <div class="row">
+          <span class="small muted">{{ body.length }} / {{ COMMENT_MAX }}</span>
+          <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="comment-send">{{ t('fd.send') }}</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- the first time: old enough, the rules, a nickname (§8.1) -->
+  <div v-if="gate.open" class="sheet-mask fdlg" @click.self="gate.open = false">
+    <form class="sheet" data-testid="community-gate" @submit.prevent="join">
+      <div class="sheet-head"><b>{{ t('fd.gate_title') }}</b></div>
+      <div class="sheet-body">
+        <h4>{{ t('fd.rules_title') }}</h4>
+        <ol class="rules"><li v-for="n in 6" :key="n">{{ t('fd.rule_' + n) }}</li></ol>
+        <p class="small muted">{{ t('fd.rules_note') }}</p>
+        <label class="chk"><input v-model="gate.age" type="checkbox" data-testid="gate-age" /> {{ t('fd.gate_age', { n: gate.age_min }) }}</label>
+        <label class="chk"><input v-model="gate.rules" type="checkbox" data-testid="gate-rules" /> {{ t('fd.gate_rules') }}</label>
+        <label class="field"><span class="small">{{ t('fd.gate_name') }}</span>
+          <input v-model="gate.nickname" maxlength="20" :placeholder="t('fd.gate_name_ph')" data-testid="gate-name" /></label>
+        <div v-if="gate.error" class="banner bad small">{{ gate.error }}</div>
+      </div>
+      <div class="sheet-foot"><button class="btn primary block" :disabled="!gate.age || !gate.rules" data-testid="gate-ok">{{ t('fd.gate_ok') }}</button></div>
+    </form>
+  </div>
+
+  <!-- before something unkind goes out (§8.4) -->
+  <div v-if="kind" class="sheet-mask fdlg" @click.self="kind = false">
+    <div class="sheet" data-testid="kindness">
+      <div class="sheet-head"><b>{{ t('fd.kind_title') }}</b></div>
+      <div class="sheet-body"><p>{{ t('fd.kind_body') }}</p></div>
+      <div class="sheet-foot row">
+        <button type="button" class="btn" data-testid="kind-send" :disabled="busy" @click="sendComment(true)">{{ t('fd.kind_send') }}</button>
+        <button type="button" class="btn primary" data-testid="kind-edit" @click="kind = false">{{ t('fd.kind_edit') }}</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- reporting (§8.5) -->
+  <div v-if="fx.report" class="sheet-mask fdlg" @click.self="fx.report = null">
+    <form class="sheet" data-testid="report-sheet" @submit.prevent="sendReport">
+      <div class="sheet-head"><b>{{ t('fd.report_title') }}</b></div>
+      <div class="sheet-body">
+        <div class="reasons">
+          <label v-for="r in REPORT_REASONS" :key="r" :class="{ on: rep.reason === r }"><input v-model="rep.reason" type="radio" :value="r" :data-reason="r" /> {{ t('fd.r.' + r) }}</label>
+        </div>
+        <textarea v-model="rep.note" rows="2" maxlength="300" :placeholder="t('fd.report_note')" data-testid="report-note"></textarea>
+        <div v-if="rep.error" class="banner bad small">{{ rep.error }}</div>
+      </div>
+      <div class="sheet-foot"><button class="btn primary block" :disabled="!rep.reason || rep.busy" data-testid="report-send">{{ t('fd.report_send') }}</button></div>
+    </form>
+  </div>
+
+  <!-- a picture or the video, full screen -->
+  <div v-if="fx.view" class="fd-view" data-testid="media-view" tabindex="0" @keydown="keys">
+    <button type="button" class="x" :aria-label="t('fd.close')" data-testid="media-close" @click="fx.view = null">✕</button>
+    <div ref="strip" class="strip" @scroll.passive="scrolled">
+      <div v-for="(m, i) in fx.view.media" :key="i" class="slide" @click.self="fx.view = null">
+        <video v-if="m.t === 'video'" :src="m.url" :poster="m.poster" controls playsinline :autoplay="i === fx.view.at"></video>
+        <img v-else :src="m.url" alt="" />
+      </div>
+    </div>
+    <template v-if="fx.view.media.length > 1">
+      <button type="button" class="nav prev" aria-label="‹" @click="step(-1)">‹</button>
+      <button type="button" class="nav next" aria-label="›" @click="step(1)">›</button>
+      <span class="count">{{ at + 1 }} / {{ fx.view.media.length }}</span>
+    </template>
+  </div>
+
+  <div v-if="fx.note" class="fd-note" role="status" data-testid="feed-note">{{ fx.note }}</div>
+</template>
+
+<style scoped>
+.fdlg { z-index: 80; }
+.fdlg textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.fdlg .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.fdlg .sheet-foot.row { justify-content: flex-end; margin-top: 0; }
+.fdlg .banner { margin-top: 8px; }
+.rules { margin: 6px 0 8px; padding-inline-start: 20px; font-size: 14px; line-height: 1.6; }
+h4 { margin: 0; font-size: 15px; }
+.chk { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 14px; }
+.field { display: grid; gap: 4px; margin-top: 8px; }
+.field input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.reasons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.reasons label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; font-size: 14px; }
+.reasons label.on { border-color: var(--red, #9b1c1c); color: var(--red, #9b1c1c); }
+.fd-view { position: fixed; inset: 0; z-index: 90; background: #000; outline: none; }
+.strip { display: flex; width: 100%; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+.slide { flex: 0 0 100%; height: 100%; display: grid; place-items: center; scroll-snap-align: center; }
+.slide img, .slide video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.x { position: absolute; top: calc(10px + env(safe-area-inset-top)); inset-inline-end: 12px; z-index: 2; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .15); color: #fff; font-size: 18px; cursor: pointer; }
+.nav { position: absolute; top: 50%; z-index: 2; width: 44px; height: 64px; margin-top: -32px; border: 0; background: rgba(255, 255, 255, .12); color: #fff; font-size: 30px; cursor: pointer; display: none; }
+.prev { inset-inline-start: 8px; }
+.next { inset-inline-end: 8px; }
+.count { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); color: #fff; font-size: 13px; }
+.fd-note { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; text-align: center; }
+@media (hover: hover) { .nav { display: block; } }
+</style>

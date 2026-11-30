@@ -23,6 +23,8 @@ export const router = createRouter({
     { path: '/s/:slug/checkout', component: () => import('./views/NotFound.vue'), beforeEnter: to => oldStoreLink(to.params.slug as string, to.query, true) },
     { path: '/orders', component: () => import('./views/CustomerOrders.vue') },
     { path: '/o/:token', component: () => import('./views/OrderView.vue'), props: true },
+    // one store post with every comment (docs/FEED_PLAZA_DESIGN.md §6.2)
+    { path: '/p/:id', component: () => import('./views/feed/PostDetail.vue'), props: true },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     { path: '/t/:code', component: () => import('./views/TableView.vue'), props: true },
     { path: '/screen', component: () => import('./views/queue/ScreenView.vue') },
@@ -48,6 +50,7 @@ export const router = createRouter({
     { path: '/me/support/chat', component: () => import('./views/chat/SupportChat.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
     { path: '/me/messages', component: () => import('./views/me/MeMessages.vue') },
+    { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
     { path: '/me/message-settings', component: () => import('./views/me/MeMessageSettings.vue') },
     { path: '/chat/rider/:order', component: () => import('./views/chat/RiderChat.vue'), props: r => ({ order: String(r.params.order), side: 'customer' }) },
     { path: '/chat/:slug', component: () => import('./views/chat/ChatView.vue'), props: true },
@@ -87,6 +90,8 @@ export const router = createRouter({
         { path: 'brand-menu/:id', component: () => import('./views/brands/BrandMenuView.vue') },
         { path: 'promos', component: () => import('./views/PromosView.vue') },
         { path: 'item-promos', component: () => import('./views/PromosView.vue'), props: { items: true } },
+        // the store's posts (docs/FEED_PLAZA_DESIGN.md §5)
+        { path: 'posts', component: () => import('./views/PostsView.vue') },
         { path: 'card-sends', component: () => import('./views/CardSendsView.vue') },
         { path: 'marketing', component: () => import('./views/marketing/MarketingView.vue') },
         { path: 'cash', component: () => import('./views/CashView.vue') },
@@ -138,6 +143,12 @@ export const router = createRouter({
         { path: 'chats', component: () => import('./views/admin/AdminChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'rider-chats', component: () => import('./views/admin/AdminRiderChats.vue'), meta: { title: 'ad.chats' } },
         { path: 'card-sends', component: () => import('./views/admin/AdminCardSends.vue'), meta: { title: 'ad.cs.nav' } },
+        // the community under store posts (docs/FEED_PLAZA_DESIGN.md §11)
+        { path: 'community', component: () => import('./views/admin/community/CommunityQueue.vue'), meta: { title: 'cy.queue' } },
+        { path: 'community/people', component: () => import('./views/admin/community/CommunityPeople.vue'), meta: { title: 'cy.people' } },
+        { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
+        { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
+        { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },
         { path: 'settings', component: () => import('./views/admin/AdminSettings.vue'), meta: { title: 'ad.settings' } },
         { path: 'ai-relays', component: () => import('./views/admin/AdminAIRelays.vue'), meta: { title: 'ad.ai_relays' } },

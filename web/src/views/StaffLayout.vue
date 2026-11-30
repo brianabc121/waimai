@@ -24,6 +24,7 @@ import { intentName } from '../assist'
 import '../brands'
 import '../stored'
 import '../cardSends'
+import { postBadge, postsNew } from '../posts'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
@@ -51,7 +52,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
-  dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends'],
+  dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -133,6 +134,14 @@ onBeforeUnmount(() => window.clearInterval(shiftTimer))
 onMounted(() => { void countChats(); chatTimer = window.setInterval(countChats, 20000); window.addEventListener('live-refresh', countSoon) })
 onBeforeUnmount(() => { clearInterval(chatTimer); clearTimeout(chatSoon); window.removeEventListener('live-refresh', countSoon) })
 watch(() => route.path, p => { if (p === '/merchant/messages') chatNew.value = false })
+// new comments under the store's posts (docs/FEED_PLAZA_DESIGN.md §5.3), looked at every two minutes
+let postTimer = 0
+async function countPosts() {
+  if (!session.branchId || !can('post.write') || document.visibilityState !== 'visible') return
+  postsNew.value = (await postBadge(session.branchId).catch(() => ({ new_comments: postsNew.value }))).new_comments
+}
+onMounted(() => { void countPosts(); postTimer = window.setInterval(countPosts, 120000) })
+onBeforeUnmount(() => clearInterval(postTimer))
 
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/login') }
 const viewing = computed(() => !!session.user?.is_platform_admin)
@@ -243,13 +252,14 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/site-link')" to="/merchant/site-link" class="navsub" data-testid="nav-site-link">{{ t('sl.title') }}</router-link>
           </template>
         </template>
-        <template v-if="show('/merchant/marketing') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends')">
-          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><i class="caret"></i></button>
+        <template v-if="show('/merchant/marketing') || show('/merchant/promos') || show('/merchant/item-promos') || show('/merchant/card-sends') || show('/merchant/posts')">
+          <button class="navgrp" :class="{ open: isOpen('mk') }" :aria-expanded="isOpen('mk')" data-testid="nav-mk" @click="toggleGrp('mk')"><span class="grow">{{ t('mk.nav') }}</span><span v-if="!isOpen('mk') && postsNew" class="navnum">{{ postsNew > 99 ? '99+' : postsNew }}</span><i class="caret"></i></button>
           <template v-if="isOpen('mk')">
             <router-link v-if="show('/merchant/marketing')" to="/merchant/marketing" class="navsub" data-testid="nav-marketing">{{ t('mk.campaigns') }}</router-link>
             <router-link v-if="show('/merchant/item-promos')" to="/merchant/item-promos" class="navsub" data-testid="nav-item-promos">{{ t('ip.page') }}</router-link>
             <router-link v-if="show('/merchant/promos')" to="/merchant/promos" class="navsub" data-testid="nav-promos">{{ t('promos') }}</router-link>
             <router-link v-if="show('/merchant/card-sends')" to="/merchant/card-sends" class="navsub" data-testid="nav-card-sends">{{ t('sd.nav') }}</router-link>
+            <router-link v-if="show('/merchant/posts')" to="/merchant/posts" class="navsub" data-testid="nav-posts">{{ t('ps.nav') }}<span v-if="postsNew" class="navnum" data-testid="nav-posts-new">{{ postsNew > 99 ? '99+' : postsNew }}</span></router-link>
           </template>
         </template>
         <template v-if="show('/merchant/cash') || show('/merchant/bills') || show('/merchant/reconcile') || show('/merchant/credit')">

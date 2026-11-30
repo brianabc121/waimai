@@ -22,6 +22,7 @@ import DishDetail from './DishDetail.vue'
 import MediaCarousel from './MediaCarousel.vue'
 import MenuList from './MenuList.vue'
 import StoreReviews from './StoreReviews.vue'
+import { feedIsNew } from '../posts'
 import StoreCoupons from './StoreCoupons.vue'
 import { storeStored, type StoredOffers } from '../stored'
 import './storeStrings'
@@ -58,7 +59,15 @@ function exitAppend() { router.replace(`/o/${appendTok}`) }
 
 const store = ref<Storefront | null>(null)
 const error = ref('')
-const tab = ref<'menu' | 'reviews' | 'info'>('menu')
+const tab = ref<'menu' | 'reviews' | 'feed' | 'info'>(useRoute().query.tab === 'feed' ? 'feed' : 'menu')
+// the brand's posts (docs/FEED_PLAZA_DESIGN.md §6): no tab without any, a dot for one not seen here
+const StoreFeed = defineAsyncComponent(() => import('./feed/StoreFeed.vue'))
+const feedDot = ref(false)
+watch(tab, v => { if (v === 'feed') feedDot.value = false })
+function openFeedItem(id: number) {
+  const it = items.value.get(id)
+  if (it) dish.value = it
+}
 const showCart = ref(false)
 
 function canonical(href: string) {
@@ -77,6 +86,7 @@ async function load() {
   try {
     const s = await get<Storefront>(withTry(props.slug, `/stores/${props.slug}?lang=${locale.value}`))
     store.value = s
+    feedDot.value = tab.value !== 'feed' && feedIsNew(props.slug, s.feed?.latest)
     if (openItem) {
       const it = items.value.get(openItem)
       if (it) dish.value = it
@@ -438,11 +448,13 @@ async function sendReport() {
       <nav class="shoptabs">
         <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ t('sf.tab_menu') }}</button>
         <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating.count">{{ store.rating.count }}</small></button>
+        <button v-if="store.feed?.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
         <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
       </nav>
 
       <div class="shop-cols"><div class="shop-main">
-      <StoreReviews v-if="tab === 'reviews'" :slug="slug" :summary="store.rating" :timezone="store.branch.timezone" :delivery="store.branch.delivery_enabled" />
+      <StoreFeed v-if="tab === 'feed'" :slug="slug" :latest="store.feed?.latest" @item="openFeedItem" @promos="showPromos = true" />
+      <StoreReviews v-else-if="tab === 'reviews'" :slug="slug" :summary="store.rating" :timezone="store.branch.timezone" :delivery="store.branch.delivery_enabled" />
 
       <!-- the store (C02) -->
       <div v-else-if="tab === 'info'" class="about">
@@ -732,6 +744,7 @@ async function sendReport() {
 .shoptabs button { position: relative; border: 0; background: none; padding: 0 2px; font-size: 16px; color: var(--muted); cursor: pointer; }
 .shoptabs button.on { color: var(--ink); font-weight: 700; }
 .shoptabs button.on::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 22px; height: 3px; margin-inline-start: -11px; border-radius: 2px; background: var(--brand); }
+.shoptabs .dot { position: absolute; top: 12px; inset-inline-end: -8px; width: 7px; height: 7px; border-radius: 50%; background: #e53935; }
 .shoptabs small { font-size: 11px; color: var(--muted); margin-inline-start: 2px; font-weight: 400; }
 
 /* The menu fills what is left of the screen, so the category rail runs to the
