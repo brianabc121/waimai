@@ -4,9 +4,12 @@ import { adminScope } from './i18n'
 import { get } from './api'
 import { ownSite, ownSiteRedirect, ownSlug, site, storeURL } from './site'
 import { watchPages } from './seo'
+import { urlLang } from './langs'
 
 export const router = createRouter({
-  history: createWebHistory(),
+  // a page opened in a language (/th/…) keeps it as the visitor goes on
+  // (docs/SEO_DESIGN.md §5.3): every route also works under it
+  history: createWebHistory(urlLang ? `/${urlLang}` : undefined),
   routes: [
     // the mall, or the store itself on its own page (site.ts)
     { path: '/', component: () => import('./views/HomeView.vue') },

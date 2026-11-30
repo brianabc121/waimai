@@ -75,6 +75,10 @@ type Config struct {
 	// public pages start from when it has no STATIC_DIR: the web container
 	// (http://web/index.html) by default (docs/SEO_DESIGN.md §6.2).
 	SEONoIndex, PageTemplateURL string
+	// PageCacheSeconds is how long the api keeps what it read for a public
+	// page (its head and first screen) before reading it again: 60 when not
+	// set, 0 reads it every time (docs/SEO_DESIGN.md §6.2).
+	PageCacheSeconds string
 	// RiderChatHours is how long after a delivery ended the customer and the
 	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
 	RiderChatHours string
@@ -237,6 +241,7 @@ func Load() Config {
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
+		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
 		LiveKitURL:         env("LIVEKIT_URL", ""),
 		LiveKitAPIKey:      env("LIVEKIT_API_KEY", ""),

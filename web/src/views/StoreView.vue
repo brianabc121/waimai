@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { checkoutPath, offersPath, ownSite, storePath } from '../site'
-import { canonical } from '../seo'
+import { canonical, pageTitle } from '../seo'
 import LangButton from './LangButton.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -93,7 +93,7 @@ async function load() {
     }
     void storeStored(props.slug).then(r => { stored.value = r }).catch(() => null)
     pruneNoteTags(items.value)
-    document.title = sn(s.branch)
+    pageTitle(sn(s.branch))
     // the address search engines should know the store by: its own domain,
     // its own page, or here (docs/SEO_DESIGN.md §5.2)
     if (s.canonical) canonical(s.canonical)

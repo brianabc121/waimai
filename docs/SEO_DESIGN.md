@@ -735,6 +735,22 @@ Sitemap: https://order.example.com/sitemap.xml
 - 整站 noindex：`SEO_NOINDEX=true`，或者没设 `PUBLIC_BASE_URL`（测试站）时 `robots.txt` 全部禁止、页面带 noindex。第三批的平台后台“搜索引擎”页再加开关。
 - 测试：`internal/httpapi/seo_test.go`（各种状态码、canonical、自有域名、改 slug、筹备中、停用、私密页、sitemap、robots、测试站、取 `index.html` 的缓存和退回），`e2e/seo.cjs`（浏览器、Googlebot、WhatsApp、curl 拿到同一个页面，Vue 接管后 canonical 不变，切到私密页带 noindex）。
 
+**第二批实现情况（2026-11-30）**：
+
+- 后端出页面：`internal/app/seo_page.go`（`PageHead`：店铺页、商城首页、招聘频道 `/jobs`、职位 `/jobs/<id>`、店铺动态 `/p/<id>`，都可以带语言前缀）、`seo_render.go`（首屏 HTML 模板，`html/template` 转义，内联一小段深红米金样式）、`seo_lang.go`（语言前缀、`hreflang`、每店收录语言）。Nginx 的公开页面正则和 Go 的 `publicPagePath` 是同一份清单。
+- 标题和描述模板、首屏用到的词都在 `systexts`（`sys.seo.*`，12 种语言，后台语言页能改）。首屏的词从前端语言包里同一个键取过来（`sys.seo.<前端键>`），和完整页面说法一致。
+- 价格只读：首屏和 `Menu` 结构化数据里的价格就是 `StorefrontOf` 给店铺页的品牌价，金额格式和前端 `money()` 一样（`offerMoney`）；必选规格里有加价的写“起”、`AggregateOffer` 的 `lowPrice`。不算活动价；活动的文字标签这一批没写（避免和店铺页的活动显示不一致，以后需要再加）。
+- 语言网址：`/zh/` `/zh-Hant/` `/en/` `/th/` …… 打开就是那种语言并记进 cookie；前端把前缀交给路由当 `base`，所以在站内点到哪都保持（包括结算、我的：`/th/checkout`，这些照样 `noindex`，`robots.txt` 也按语言列出）。在带前缀的页面里换语言，会跳到新语言的网址。不带前缀的网址按 `?lang=` → cookie → 浏览器语言显示，带 `Vary: Accept-Language, Cookie` 和 `Content-Language`。`?lang=` **没有** 301 到带前缀的网址（和 5.3 写的不同）：后台语言页的预览靠它，老链接也照常能用；它的 canonical 指向不带参数的网址，不会重复收录。
+- 每家店收录的语言：简中、繁中、英文 + 店铺所在国家的语言，去掉“商品目录不翻译”的语言；其他语言照样能看，但带 `noindex`、不列进 `hreflang`。`hreflang` 只出现在规范网址那一页（商城里的店铺页、带 `?item=` 的页面不列）。
+- 结构化数据：店铺页（规范网址那一页）`WebSite` + 按经营类型的 `Restaurant` / `FastFoodRestaurant` / `CafeOrCoffeeShop` / `Bakery` / `GroceryStore` / `FoodEstablishment`，带地址、坐标、营业时间、评分（满 5 条）、`hasMenu`（最多 300 个商品，售罄写 `OutOfStock`）、`OrderAction`；商城里的店铺页只出 `BreadcrumbList`；商城首页 `WebSite` + `Organization`；职位在招时出 `JobPosting`（`validThrough` 就是到期时间），招满、关闭、过期 `noindex` 且不出 `JobPosting`，删除 410。招聘频道在招不到 3 个时 `noindex, follow`。
+- 店铺动态：店铺发的出首屏（发的人链到店铺、正文、图片、赞和评论数），canonical 是商城的 `/p/<id>`，带上写的语言；顾客发的等第四批的隐私开关，先给普通页面；平台下架或店铺删除 410。
+- 缓存：没有用 Nginx `proxy_cache`（6.2 原写法），改成后端按“网址 + 语言”缓存读到的页面内容 60 秒（`PAGE_CACHE_SECONDS`），`index.html` 每秒向 `web` 容器确认一次（ETag）再拼起来。这样前端更新后，页面最多 1 秒还指向旧的脚本文件名（PR #66 那种问题），而不是缓存的 60 秒。
+- 速度：店铺页顶部那张图（第一张宣传图，没有就用封面）加 `<link rel="preload" fetchpriority="high">`，首屏里前 6 张商品图写宽高。
+- 前端：`seo.ts` 的 `pageTitle()` 让第一页保留服务器给的标题（Vue 接管后不改成只有店名）；`canonical()` 带上地址里的语言。
+- 职位页不算浏览量（`jobOf(..., count=false)`），爬虫不会把浏览数刷高。
+- 这一批没做、挪到第三批：商城首页和店铺页面包屑里的城市（城市页是第三批）、职位页的“同城同岗位职位”。
+- 测试：`internal/app/seo_page_test.go`（价格和 `StorefrontOf` 一致，含品牌价和“起”；标题、`hreflang`、收录语言、转义、配送范围不出现；职位的 `JobPosting`、招满、删除、浏览量），`internal/httpapi/seo_test.go` 加语言网址、访客语言和 `Vary`、语言下的私密页和 `robots.txt`、店铺动态、缓存；`e2e/seo.cjs` 加首屏内容和结构化数据、Vue 接管后首屏消失且标题不变、`/th/` 和 `/zh/` 页面。
+
 ## 17. 测试和验收
 
 - **Go 测试**：每种页面的状态码（200/301/404/410）、`<head>` 内容（标题、canonical、hreflang、robots）、JSON-LD 能解析且字段齐全、首屏 HTML 转义、私密页 `noindex`、价格和 `StorefrontOf` 一致、配送范围不出现在任何公开 HTML；待审核、折叠、已删除、关了“搜索引擎”开关的动态和闲置不进 sitemap 且带 `noindex`；闲置的首屏 HTML 和结构化数据里没有坐标；顾客评论不在动态的首屏 HTML 里；招满、关闭、过期的职位没有 JobPosting 且带 `noindex`，`validThrough` 等于 `expires_at`；职位在店铺专属网站上的 canonical 指向商城。

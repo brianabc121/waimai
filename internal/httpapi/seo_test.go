@@ -111,7 +111,7 @@ func TestSEOPages(t *testing.T) {
 	if p.status != 200 || p.h.Get("Link") != "<"+home+">; rel=\"canonical\"" || p.h.Get("X-Robots-Tag") != "" {
 		t.Fatalf("store in the mall: %d %v", p.status, p.h)
 	}
-	p.has(t, "store in the mall", canon(home), `<meta property="og:title" content="H" />`, `<div id="app"></div>`)
+	p.has(t, "store in the mall", canon(home), `<meta property="og:title" content="H" data-p />`, `<h1>H</h1>`, `"@type":"BreadcrumbList"`)
 	p.lacks(t, "store in the mall", "外卖点餐", `name="robots"`)
 	p = get(mall, fmt.Sprintf("/mall/s/%s?item=%d&utm_source=fb", f.slug, f.itemID))
 	p.has(t, "a product", canon(home), "<title>tea</title>")
@@ -166,7 +166,8 @@ func TestSEOPages(t *testing.T) {
 	if p = get(mall, "/"); p.status != 200 {
 		t.Fatalf("mall home %d", p.status)
 	}
-	p.has(t, "mall home", canon("https://order.test/"), "<title>外卖点餐</title>")
+	p.has(t, "mall home", canon("https://order.test/"), "<title>Hippo Order - Delivery &amp; Pickup from Restaurants Near You</title>",
+		`<a href="/jobs">Jobs</a>`, `"@type":"Organization"`)
 
 	// a domain of the merchant's own is the address (§5.2); the number page
 	// stays, pointing at it, and lists nothing
@@ -244,10 +245,62 @@ func TestSEOPages(t *testing.T) {
 			t.Fatalf("%s: %d %v", u, p.status, p.h)
 		}
 	}
-	for _, u := range []string{"/plaza", "/jobs/12", "/market/12", "/menu-x", "/media"} {
+	for _, u := range []string{"/plaza", "/market/12", "/menu-x", "/media", "/th/plaza"} {
 		if p := get(mall, u); p.h.Get("X-Robots-Tag") != "" {
 			t.Fatalf("%s is public: %v", u, p.h)
 		}
+	}
+
+	// in a language: the page in it, its address in it, the others listed;
+	// the private pages under a language are kept out too (§5.3)
+	p = get(domain, "/zh/")
+	if p.status != 200 || p.h.Get("Content-Language") != "zh-CN" || p.h.Get("Vary") != "" {
+		t.Fatalf("own page in Chinese: %d %v", p.status, p.h)
+	}
+	p.has(t, "own page in Chinese", canon(dhome+"zh/"), `<html lang="zh-CN" dir="ltr">`, `<link rel="alternate" hreflang="x-default" href="`+dhome+`" data-p />`,
+		`<link rel="alternate" hreflang="zh-Hant" href="`+dhome+`zh-Hant/" data-p />`)
+	get(domain, "/ar/").has(t, "own page in Arabic", `<html lang="ar" dir="rtl">`, `<meta name="robots" content="noindex" data-p />`)
+	get(mall, "/th/mall/s/"+f.slug).has(t, "store in the mall in Thai", canon(dhome+"th/"), `<a href="/th/">`)
+	if p = get(mall, "/zh/s/"+f.slug+"?item=1"); p.status != 301 || p.h.Get("Location") != "https://"+domain+"/zh/?item=1" {
+		t.Fatalf("old link in Chinese: %d %s", p.status, p.h.Get("Location"))
+	}
+	for _, u := range []string{"/th/checkout", "/zh-Hant/me", "/en/mall/s/" + f.slug + "/checkout", "/ja/o/secret"} {
+		if p := get(mall, u); p.status != 200 || p.h.Get("X-Robots-Tag") != "noindex, nofollow" {
+			t.Fatalf("%s: %d %v", u, p.status, p.h)
+		}
+	}
+	get(mall, "/robots.txt").has(t, "robots in languages", "Disallow: /th/checkout\n", "Disallow: /zh-Hant/me$\n", "Disallow: /km/o/\n")
+	// without a language in the address: the visitor's (the cookie they chose,
+	// else their browser's), and caches are told so
+	p = seoGet(t, base, domain, "/", "Cookie", "lang=zh", "Accept-Language", "ja")
+	if p.h.Get("Content-Language") != "zh-CN" || p.h.Get("Vary") != "Accept-Language, Cookie" {
+		t.Fatalf("visitor's language: %v", p.h)
+	}
+	p.has(t, "visitor's language", "<title>H - 外卖、自取，在线点餐</title>", canon(dhome))
+	seoGet(t, base, domain, "/", "Accept-Language", "ja-JP,ja;q=0.9").has(t, "browser's language", `<html lang="ja" dir="ltr">`, canon(dhome))
+
+	// a store's post: its page, the mall's address; a customer's waits for
+	// their privacy switch (the plain page); one taken down is gone
+	var brandID, postID int64
+	if err := a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, f.branchID).Scan(&brandID); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DB.QueryRow(ctx, `INSERT INTO posts (author, branch_id, brand_id, body, lang, status) VALUES ('brand', $1, $2, '新品<上市>', 'zh', 'published')
+		RETURNING id`, f.branchID, brandID).Scan(&postID); err != nil {
+		t.Fatal(err)
+	}
+	p = get(mall, fmt.Sprintf("/p/%d", postID))
+	if p.status != 200 {
+		t.Fatalf("post: %d", p.status)
+	}
+	p.has(t, "post", canon(fmt.Sprintf("https://order.test/zh/p/%d", postID)), "新品&lt;上市&gt;", `<a href="`+dhome+`">`)
+	get(own, "/").has(t, "store page lists its posts", fmt.Sprintf(`<a href="/p/%d">`, postID))
+	exec(`UPDATE posts SET status='removed' WHERE id=$1`, postID)
+	if p = get(mall, fmt.Sprintf("/p/%d", postID)); p.status != 410 {
+		t.Fatalf("removed post: %d", p.status)
+	}
+	if p = get(mall, "/p/999999999"); p.status != 404 {
+		t.Fatalf("no such post: %d", p.status)
 	}
 
 	// a test site keeps out of search engines altogether
@@ -288,7 +341,7 @@ func TestSEOPageTemplate(t *testing.T) {
 	f := newFixture(t)
 	for i := 0; i < 3; i++ {
 		p := seoGet(t, base, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug+"?item=1")
-		if p.status != 200 || !strings.Contains(p.body, `<meta property="og:title" content="H" />`) || !strings.Contains(p.body, `rel="canonical"`) {
+		if p.status != 200 || !strings.Contains(p.body, `<meta property="og:title" content="H" data-p />`) || !strings.Contains(p.body, `rel="canonical"`) {
 			t.Fatalf("page: %d %s", p.status, p.body)
 		}
 	}
@@ -306,6 +359,17 @@ func TestSEOPageTemplate(t *testing.T) {
 	if p := seoGet(t, base, "order.test", "/__page", "X-Original-URI", "/mall/s/no-such-"+f.slug); p.status != 404 {
 		t.Fatalf("no such store: %d", p.status)
 	}
+
+	// what was read for a page is kept a minute; the page is put together
+	// anew each time
+	_, base3 := seoSite(t, config.Config{PageTemplateURL: tpl.URL + "/index.html", PageCacheSeconds: "60"})
+	seoGet(t, base3, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug).has(t, "cached", "<h1>H</h1>")
+	if _, err := a.DB.Exec(context.Background(), `UPDATE branches SET name='H2' WHERE id=$1`, f.branchID); err != nil {
+		t.Fatal(err)
+	}
+	seoGet(t, base3, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug).has(t, "cached", "<h1>H</h1>")
+	seoGet(t, base3, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug+"?x=1").has(t, "another address", "<h1>H2</h1>")
+	seoGet(t, base, "order.test", "/__page", "X-Original-URI", "/mall/s/"+f.slug).has(t, "not kept", "<h1>H2</h1>")
 
 	// the web server cannot be reached and there is no copy: Nginx's turn
 	fail.Store(1)

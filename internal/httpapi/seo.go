@@ -13,8 +13,11 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,10 +54,16 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	if s.App == nil {
 		return false
 	}
-	h, err := s.App.PageHead(c, pageOrigin(c), c.Request.Host, uri, previewLang(c, uri))
-	if err != nil {
-		log.Printf("page %s: %v", uri, err)
-		return false
+	origin, lang := pageOrigin(c), visitorLang(c, uri)
+	key := origin + "\x00" + c.Request.Host + "\x00" + uri + "\x00" + lang
+	h, ok := s.pages.get(key)
+	if !ok {
+		var err error
+		if h, err = s.App.PageHead(c, origin, c.Request.Host, uri, lang); err != nil {
+			log.Printf("page %s: %v", uri, err)
+			return false
+		}
+		s.pages.put(key, h)
 	}
 	if h != nil && h.Status == http.StatusMovedPermanently {
 		c.Header("Cache-Control", "public, max-age=3600")
@@ -73,6 +82,9 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		if h.Canonical != "" {
 			c.Header("Link", "<"+h.Canonical+">; rel=\"canonical\"")
 		}
+		if h.Lang != "" {
+			c.Header("Content-Language", app.HTMLLang(h.Lang))
+		}
 	} else if s.App.SiteNoIndex() {
 		robots = "noindex"
 	}
@@ -80,8 +92,30 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		c.Header("X-Robots-Tag", robots)
 	}
 	pageHeaders(c)
+	if !app.LangInPath(uri) {
+		// without a language in the address, the page is in the visitor's
+		c.Header("Vary", "Accept-Language, Cookie")
+	}
 	c.Data(status, "text/html; charset=utf-8", []byte(page))
 	return true
+}
+
+// visitorLang is the language a page without one in its address is shown
+// in, by index.html's rules: the link's ?lang=, the cookie the visitor's
+// choice is kept in, the browser's languages, else English.
+func visitorLang(c *gin.Context, uri string) string {
+	if u, err := url.Parse(uri); err == nil {
+		if l := u.Query().Get("lang"); app.IsLang(l) {
+			return l
+		}
+	}
+	if l, err := c.Cookie("lang"); err == nil && app.IsLang(l) {
+		return l
+	}
+	if l := app.LangFromHeader(c.GetHeader("Accept-Language")); l != "" {
+		return l
+	}
+	return "en"
 }
 
 // pageHeaders are those of every page of the app: never kept (a new build
@@ -116,6 +150,60 @@ func (s *Server) sitemap(c *gin.Context) {
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(doc))
 }
 
+// ---- what was read for a page ----
+
+// pageCache keeps the head of each public page a minute, so that a crawler
+// reading many pages at once, or a link shared in a large group, reads the
+// database once a minute per page; a store's change shows within the minute.
+// The page is put together with the current index.html every time.
+type pageCache struct {
+	mu  sync.Mutex
+	ttl time.Duration
+	m   map[string]cachedPage
+}
+
+type cachedPage struct {
+	h  *app.PageHead
+	at time.Time
+}
+
+// pageCacheMax is how many pages are kept; past it the cache starts over.
+const pageCacheMax = 5000
+
+// newPageCache keeps pages for PAGE_CACHE_SECONDS; "" (a test's server) keeps none.
+func newPageCache(seconds string) *pageCache {
+	n, err := strconv.Atoi(strings.TrimSpace(seconds))
+	if err != nil || n < 0 {
+		n = 0
+	}
+	return &pageCache{ttl: time.Duration(n) * time.Second, m: map[string]cachedPage{}}
+}
+
+func (pc *pageCache) get(key string) (*app.PageHead, bool) {
+	if pc == nil || pc.ttl == 0 {
+		return nil, false
+	}
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	x, ok := pc.m[key]
+	if !ok || time.Since(x.at) >= pc.ttl {
+		return nil, false
+	}
+	return x.h, true
+}
+
+func (pc *pageCache) put(key string, h *app.PageHead) {
+	if pc == nil || pc.ttl == 0 {
+		return
+	}
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	if len(pc.m) >= pageCacheMax {
+		pc.m = map[string]cachedPage{}
+	}
+	pc.m[key] = cachedPage{h: h, at: time.Now()}
+}
+
 // ---- the built index.html ----
 
 // pageTemplate keeps the index.html fetched from the web server for a few
@@ -128,7 +216,9 @@ type pageTemplate struct {
 }
 
 const (
-	templateFresh = 10 * time.Second
+	// templateFresh is short: after the web server is updated, a page
+	// must not point at the scripts of the build before for long (PR #66)
+	templateFresh = time.Second
 	// templateStale is how long a copy still serves while the web server
 	// does not answer.
 	templateStale = 10 * time.Minute

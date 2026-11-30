@@ -46,6 +46,7 @@ type Server struct {
 	tableLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
+	pages    *pageCache
 }
 
 func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
@@ -62,6 +63,7 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		approveLimit: newLimiter(30, 30),
 		tableLimit:   newLimiter(600, 200),
 		template:     &pageTemplate{},
+		pages:        newPageCache(cfg.PageCacheSeconds),
 	}
 }
 
@@ -689,7 +691,7 @@ func (s *Server) static(r *gin.Engine) {
 			return
 		}
 		// a public page gets its head and status (docs/SEO_DESIGN.md §6)
-		if app.IsLinkPage(path) && s.servePage(c, c.Request.URL.RequestURI()) {
+		if app.IsPublicPage(path) && s.servePage(c, c.Request.URL.RequestURI()) {
 			return
 		}
 		pageHeaders(c)
