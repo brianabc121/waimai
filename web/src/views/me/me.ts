@@ -37,6 +37,7 @@ export function messageText(m: Message): { title: string; body: string } {
     if (a.kind) a.coupon = couponTitle({ kind: a.kind, value: Number(a.value), threshold: Number(a.threshold ?? 0) }, a.currency)
   }
   if (a.day) a.day = new Date(a.day + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
+  if (a.until) a.until = new Date(a.until).toLocaleString(intlTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   if (a.store_en !== undefined) a.store = pick(a.store, a.store_en)
   const bodyKey = a._body ?? 'msg.' + m.key + '.body'
   return { title: t('msg.' + m.key, a), body: has(bodyKey) ? t(bodyKey, a) : plain.body }

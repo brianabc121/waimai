@@ -57,6 +57,9 @@ export const router = createRouter({
     { path: '/me/apply', component: () => import('./views/me/MeApply.vue') },
     { path: '/me/about', component: () => import('./views/me/MeAbout.vue') },
     { path: '/me/feedback', component: () => import('./views/me/MeFeedback.vue') },
+    // customer groups (docs/CUSTOMER_GROUP_DESIGN.md §17.4): a code's page, and a group
+    { path: '/g/:code', component: () => import('./views/groups/GroupJoin.vue'), props: true },
+    { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
     { path: '/me/help', component: () => import('./views/me/MeHelp.vue') },
     {
       path: '/merchant', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
@@ -79,6 +82,7 @@ export const router = createRouter({
         { path: 'addresses', component: () => import('./views/CustomerAddressesView.vue') },
         { path: 'tables', component: () => import('./views/TablesView.vue') },
         { path: 'messages', component: () => import('./views/MessagesView.vue') },
+        { path: 'groups', component: () => import('./views/groups/GroupDesk.vue') },
         { path: 'rider-chats', component: () => import('./views/RiderChatsView.vue') },
         { path: 'assistant', component: () => import('./views/AssistantSettings.vue') },
         { path: 'support', component: () => import('./views/SupportDesk.vue') },
@@ -146,6 +150,7 @@ export const router = createRouter({
         // the community under store posts (docs/FEED_PLAZA_DESIGN.md §11)
         { path: 'community', component: () => import('./views/admin/community/CommunityQueue.vue'), meta: { title: 'cy.queue' } },
         { path: 'community/people', component: () => import('./views/admin/community/CommunityPeople.vue'), meta: { title: 'cy.people' } },
+        { path: 'community/groups', component: () => import('./views/admin/community/CommunityGroups.vue'), meta: { title: 'ad.grp.nav' } },
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },

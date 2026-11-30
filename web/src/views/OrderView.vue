@@ -27,6 +27,7 @@ import { chatEnabled } from '../chat'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
 import { copyCard as copyOrderCard } from '../cardClip'
+import GroupEntry from './groups/GroupEntry.vue'
 
 // The "contact store" entry shows only where chat is set up.
 const chatOn = ref(false)
@@ -285,6 +286,8 @@ async function copyNo() {
               <span>{{ t('cp.gift_sub', { store: pick(order.gift.store_name, order.gift.store_name_en) || t('cp.all_stores'), d: lastDay(order.gift.expires_at) }) }}</span></span>
             <span class="chev"><span class="rtl-flip">›</span></span>
           </router-link>
+
+          <GroupEntry v-if="store && !['cancelled', 'rejected'].includes(status)" :slug="store.slug" kind="order" />
 
           <TrackRider v-if="onTheWay" :token="token" />
 

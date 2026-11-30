@@ -80,7 +80,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 				AND m.status IN ('published', 'folded')),
 			(SELECT count(*) FROM chat_group_messages m WHERE m.group_id = g.id AND m.seq > g.store_read_seq AND m.at_store
 				AND m.status IN ('published', 'folded')),
-			(SELECT count(*) FROM moderation_cases c WHERE c.status = 'open' AND (c.target_kind = 'group' AND c.target_id = g.id
+			(SELECT count(*) FROM moderation_cases c WHERE c.status = 'open' AND 'report' = ANY(c.sources) AND (c.target_kind = 'group' AND c.target_id = g.id
 				OR c.target_kind = 'gmsg' AND c.target_id IN (SELECT id FROM chat_group_messages WHERE group_id = g.id))),
 			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), '')
 		`+groupFrom+` WHERE g.branch_id=$1 ORDER BY g.status = 'dissolved', g.brand_id, g.is_default DESC, g.id`, branchID)

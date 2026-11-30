@@ -1,0 +1,107 @@
+<script setup lang="ts">
+// One message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §6.3, §8.1,
+// mockups 03 and 07), as a customer, the store's desk or the platform sees
+// it: the staff under the brand with a gold "店员" mark, customers by their
+// community name; an answer quotes what it answers; cards are the same as in
+// the one-to-one chat.
+import { computed } from 'vue'
+import { cardKey, type CardView } from '../../cards'
+import { t } from '../../i18n'
+import { avatarOf } from '../../posts'
+import { deletedLine, groupImageUrl, quoteLine, whenShort, type GroupMsg } from '../../groups'
+import type { StickerSide, StickerView } from '../../stickers'
+import CardMessage from '../chat/CardMessage.vue'
+import StickerMsg from '../chat/StickerMsg.vue'
+
+const props = defineProps<{
+  m: GroupMsg
+  viewer: 'customer' | 'store' | 'platform'
+  side: StickerSide
+  brand: string // the brand's name, for the staff and an @ of the store
+  logo?: string
+  on?: boolean // its actions are open
+  busy?: string // a card whose coupon is being claimed
+  state?: 'sending' | 'failed'
+}>()
+const emit = defineEmits<{ pick: []; go: [v: CardView]; claim: [v: CardView]; sticker: [v: StickerView]; who: [] }>()
+
+const staff = computed(() => props.m.who.kind === 'staff')
+// the customer's own on the right; at the desk and on the platform, the staff's
+const right = computed(() => props.viewer === 'customer' ? !!props.m.mine : staff.value)
+// the server signs staff as "brand · name" already
+const name = computed(() => props.m.who.name)
+const pic = computed(() => staff.value ? props.logo ?? '' : avatarOf({ kind: 'customer', name: props.m.who.name, handle: props.m.who.handle, avatar: props.m.who.avatar }))
+const refs = computed(() => (props.m.cards ?? []).map(v => ({ k: v.k, id: v.id, b: v.b })))
+const views = computed(() => Object.fromEntries((props.m.cards ?? []).map(v => [cardKey(v), v])))
+// an @ of the store, or of the reader, stands out
+const lit = computed(() => props.viewer === 'customer' ? !!props.m.at_me : !!props.m.at_store)
+const tone = (s: string) => [...s].reduce((n, c) => n + c.charCodeAt(0), 0) % 6
+</script>
+
+<template>
+  <div v-if="m.kind === 'deleted'" class="gm-tip" data-testid="gm-deleted" :data-by="m.deleted_by">{{ deletedLine(m) }}</div>
+  <div v-else class="gm" :class="{ right, staff, lit, on, failed: state === 'failed' }" data-testid="gm" :data-seq="m.seq" :data-kind="m.kind" :data-mine="!!m.mine || null" :data-staff="staff || null">
+    <button v-if="!right || viewer !== 'customer'" type="button" class="gm-ava" :class="'t' + tone(m.who.name)" :aria-label="name" data-testid="gm-who" @click="emit('who')">
+      <img v-if="pic" :src="pic" alt="" loading="lazy" /><i v-else>{{ [...(staff ? brand || m.who.name : m.who.name)][0] }}</i>
+      <b v-if="staff" class="gm-mark">{{ t('grp.mark') }}</b>
+    </button>
+    <div class="gm-col">
+      <div v-if="!right || viewer !== 'customer'" class="gm-name">
+        <span>{{ name }}</span><i v-if="staff" class="gm-staff">{{ t(m.who.owner ? 'grp.owner' : 'grp.staff') }}</i>
+        <small v-if="viewer !== 'customer'">{{ whenShort(m.sent_at) }}</small>
+        <small v-if="viewer !== 'customer' && m.reports" class="gm-rep" data-testid="gm-reports">{{ t('grp.report') }} {{ m.reports }}</small>
+      </div>
+      <div v-if="m.kind === 'sticker'" class="gm-stk" data-testid="gm-sticker" @click="emit('pick')">
+        <StickerMsg :id="Number(m.body)" :side="side" :mine="right" @open="v => emit('sticker', v)" />
+      </div>
+      <CardMessage v-else-if="m.kind === 'cards' && refs.length" class="gm-cards" :refs="refs" :views="views" :viewer="viewer" :mine="right" :busy="busy"
+        @click="emit('pick')" @go="v => emit('go', v)" @claim="v => emit('claim', v)" />
+      <div v-else class="gm-bub" role="button" tabindex="0" @click="emit('pick')" @keydown.enter="emit('pick')">
+        <span v-if="m.reply" class="gm-quote" data-testid="gm-quote">{{ m.reply.name }}：{{ quoteLine(m.reply) }}</span>
+        <a v-if="m.kind === 'image' && m.image" class="gm-img" :href="m.image.startsWith('blob:') ? undefined : groupImageUrl(m.image)" target="_blank" rel="noopener" @click.stop>
+          <img :src="m.image.startsWith('blob:') ? m.image : groupImageUrl(m.image)" :alt="t('grp.kind_image')" loading="lazy" /></a>
+        <span v-else class="gm-text"><b v-if="m.at_store" class="gm-at">@{{ brand }}</b><b v-for="n in m.mentions ?? []" :key="n" class="gm-at">@{{ n }}</b>{{ m.body }}</span>
+      </div>
+      <small v-if="m.status === 'pending'" class="gm-note" data-testid="gm-pending">{{ t('grp.pending') }}</small>
+      <small v-else-if="m.status === 'folded'" class="gm-note" data-testid="gm-folded">{{ t('grp.folded') }}</small>
+      <small v-if="state" class="gm-note" :class="{ bad: state === 'failed' }">{{ t(state === 'failed' ? 'ch.failed' : 'ch.sending') }}</small>
+      <slot />
+    </div>
+  </div>
+</template>
+
+<style>
+.gm { display: flex; gap: 8px; align-items: flex-start; max-width: 88%; }
+.gm.right { align-self: flex-end; flex-direction: row-reverse; }
+.gm-ava { position: relative; width: 36px; height: 36px; border-radius: 10px; border: 0; padding: 0; flex: none; overflow: visible; display: grid; place-items: center; cursor: pointer;
+  background: #6f8f3a; color: #fff; font: inherit; font-weight: 700; font-size: 15px; }
+.gm-ava img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.gm-ava i { font-style: normal; }
+.gm-ava.t1 { background: #2f6ea3; } .gm-ava.t2 { background: #b4584a; } .gm-ava.t3 { background: #8a6a2b; } .gm-ava.t4 { background: #5d6fa8; } .gm-ava.t5 { background: #3f8a7a; }
+.gm.staff .gm-ava { background: var(--red, #a02c20); }
+.gm-mark { position: absolute; inset-inline-end: -3px; bottom: -3px; background: var(--gold, #f4cf73); color: var(--red, #a02c20); font-size: 9px; line-height: 13px; padding: 0 3px; border-radius: 4px; }
+.gm-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; align-items: flex-start; }
+.gm.right .gm-col { align-items: flex-end; }
+.gm-name { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; color: var(--muted, #7b6657); }
+.gm-staff { font-style: normal; font-size: 11px; background: var(--gold-soft, #fbe7b3); color: #8a5a00; border-radius: 4px; padding: 0 5px; }
+.gm-rep { color: #b42318; }
+.gm-bub { background: #fff; border-radius: 4px 14px 14px 14px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .04); cursor: pointer; max-width: 100%; color: var(--ink); }
+.gm.right .gm-bub { background: var(--red, #a02c20); color: #fff; border-radius: 14px 4px 14px 14px; }
+.gm.right.staff .gm-bub { background: #eaf4ea; color: var(--ink); border: 1px solid #cfe5cf; }
+.gm.lit .gm-bub { box-shadow: 0 0 0 2px #f08a4b; }
+.gm.on .gm-bub, .gm.on .gm-cards { outline: 2px solid #f5a524; outline-offset: 2px; }
+.gm.failed .gm-bub { opacity: .6; }
+.gm-quote { display: block; font-size: 12.5px; color: #6b5a4c; background: rgba(0, 0, 0, .05); border-inline-start: 3px solid #d9b25f; border-radius: 4px; padding: 3px 8px; margin-bottom: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.gm.right:not(.staff) .gm-quote { color: #fbe7b3; background: rgba(255, 255, 255, .14); }
+.gm-at { font-weight: 600; color: #c2410c; margin-inline-end: 4px; }
+.gm.right:not(.staff) .gm-at { color: #ffd9a8; }
+.gm-bub:has(.gm-img) { padding: 4px; background: #fff !important; }
+.gm-img img { display: block; max-width: min(220px, 60vw); max-height: 260px; border-radius: 10px; }
+.gm-stk { cursor: pointer; }
+.gm-cards { max-width: min(320px, 76vw); }
+.gm-note { font-size: 11.5px; color: #9a6700; } .gm-note.bad { color: #b42318; }
+.gm-tip { align-self: center; background: rgba(0, 0, 0, .05); color: #7b6657; font-size: 12px; border-radius: 10px; padding: 4px 12px; max-width: 92%; text-align: center; }
+@media (min-width: 768px) { .gm { max-width: 70%; } }
+</style>

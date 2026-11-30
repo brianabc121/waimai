@@ -66,7 +66,7 @@ async function loadDesk(): Promise<Loaded> {
 }
 async function loadPlatform(): Promise<Loaded> {
   if ((tab.value === 'item' || tab.value === 'offer') && !store.value) return { rows: [], cats: [] }
-  const r = await adminCardPicks(tab.value, store.value?.brand ?? 0, tab.value === 'store' ? q.value.trim() : '')
+  const r = await adminCardPicks(tab.value as 'store' | 'item' | 'offer' | 'pcoupon', store.value?.brand ?? 0, tab.value === 'store' ? q.value.trim() : '')
   return { rows: r.picks, cats: catsOf(r.picks) }
 }
 // only the latest look-up is shown: a slow search never lands on another tab
