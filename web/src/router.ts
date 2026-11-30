@@ -55,6 +55,12 @@ export const router = createRouter({
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
     { path: '/me/messages', component: () => import('./views/me/MeMessages.vue') },
     { path: '/me/community', component: () => import('./views/me/MeCommunity.vue') },
+    // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7)
+    { path: '/jobs', component: () => import('./views/jobs/JobsHome.vue') },
+    { path: '/jobs/:id(\\d+)', component: () => import('./views/jobs/JobView.vue'), props: true },
+    { path: '/me/jobs', component: () => import('./views/jobs/MyJobs.vue') },
+    { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
+    { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
     { path: '/me/privacy', component: () => import('./views/me/MePrivacy.vue') },
     { path: '/me/blocks', component: () => import('./views/me/MeBlocks.vue') },
     { path: '/me/rules', component: () => import('./views/me/MeRules.vue') },
@@ -118,6 +124,8 @@ export const router = createRouter({
         { path: 'staff/kitchen', component: () => import('./views/staff/KitchenReportView.vue') },
         { path: 'staff/riders', component: () => import('./views/staff/RiderReportView.vue') },
         { path: 'staff/trips/:id', component: () => import('./views/staff/TripView.vue') },
+        // hiring for the store (docs/SECONDHAND_JOBS_DESIGN.md §7.2, §7.5)
+        { path: 'hiring', component: () => import('./views/hiring/HiringView.vue') },
         { path: 'riders', component: () => import('./views/RidersView.vue') },
         { path: 'settings', component: () => import('./views/SettingsView.vue') },
         { path: 'membership', component: () => import('./views/MembershipView.vue') },
@@ -162,6 +170,9 @@ export const router = createRouter({
         { path: 'community/appeals', component: () => import('./views/admin/community/CommunityAppeals.vue'), meta: { title: 'cy.appeals' } },
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
+        // the two channels of the mall (docs/SECONDHAND_JOBS_DESIGN.md §12)
+        { path: 'channels', component: () => import('./views/admin/channels/AdminChannels.vue'), meta: { title: 'ad.ch.nav' } },
+        { path: 'hire-stores', component: () => import('./views/admin/channels/AdminHireStores.vue'), meta: { title: 'ad.hs.nav' } },
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
         { path: 'community/overview', component: () => import('./views/admin/community/CommunityOverview.vue'), meta: { title: 'cy.overview' } },
         { path: 'worker', component: () => import('./views/admin/AdminWorker.vue'), meta: { title: 'ad.worker' } },

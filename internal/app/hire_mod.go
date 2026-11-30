@@ -1,0 +1,579 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Jobs and the messages of the conversations in the community's queue
+// (docs/SECONDHAND_JOBS_DESIGN.md §8): reports with the reasons of a job,
+// hidden at two points (stricter than a post, §8.3); a job taken down
+// closes its applications; the platform can stop a store posting jobs
+// (§8.6); and the rounds of the worker: jobs ending, reminders, the
+// morning round-up, interviews soon, and what is kept no longer.
+
+var (
+	jobReasons  = []string{"fee", "place", "pay", "discrim", "harass", "scam", "filled", "other"}
+	dealReasons = []string{"scam", "harass", "sexual", "privacy", "other"}
+	// the rule of the community a reason of a job or a message is about
+	hireReasonRule = map[string]int{"fee": 3, "place": 3, "scam": 3, "pay": 3, "discrim": 1, "harass": 2, "sexual": 1, "privacy": 2, "filled": 5}
+)
+
+// loadJobTarget reads a job as the queue handles it.
+func loadJobTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
+	var title, body, payNote string
+	var photos []byte
+	err := q.QueryRow(ctx, `SELECT status, held, branch_id, coalesce(brand_id, 0), title, pay_note, body, photos, created_at FROM hire_posts WHERE id=$1`+forUpdate, t.ID).
+		Scan(&t.Status, &t.Held, &t.BranchID, &t.BrandID, &title, &payNote, &body, &photos, &t.At)
+	if err != nil {
+		return err
+	}
+	t.Author = "brand"
+	t.Body = strings.TrimSpace(title + "\n" + payNote + "\n" + body)
+	_ = json.Unmarshal(photos, &t.Media)
+	return nil
+}
+
+// loadDealTarget reads a message of a conversation: its writer is the
+// customer, or the store (the other side of an application).
+func loadDealTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
+	var sender string
+	var customerID, branchID, sellerID int64
+	err := q.QueryRow(ctx, `SELECT m.status, m.sender, m.body, m.sent_at, t.customer_id, coalesce(t.branch_id, 0), coalesce(t.seller_id, 0), m.thread_id
+		FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`+forUpdate, t.ID).
+		Scan(&t.Status, &sender, &t.Body, &t.At, &customerID, &branchID, &sellerID, &t.PostID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case sender == "customer":
+		t.Author, t.CustomerID = "customer", customerID
+	case branchID != 0:
+		t.Author, t.BranchID = "brand", branchID
+	default:
+		t.Author, t.CustomerID = "customer", sellerID
+	}
+	return nil
+}
+
+// setHireStatus moves a job or a message: out again, hidden, taken down. A
+// job taken down ends the applications still going (§8.6).
+func setHireStatus(ctx context.Context, q Querier, t *modTarget, status string) error {
+	if t.Kind == "deal" {
+		s := status
+		if s != "removed" {
+			s = "published"
+		}
+		_, err := q.Exec(ctx, `UPDATE deal_messages SET status=$2 WHERE id=$1`, t.ID, s)
+		t.Status = s
+		return err
+	}
+	extra := ""
+	switch status {
+	case "published":
+		// one held goes out now: its days start now
+		extra = `, held=false, gone_at=NULL, published_at=coalesce(published_at, now()),
+			expires_at = CASE WHEN published_at IS NULL THEN greatest(expires_at, now() + (expires_at - created_at)) ELSE expires_at END`
+	case "removed", "deleted":
+		extra = ", gone_at=now()"
+	}
+	if _, err := q.Exec(ctx, `UPDATE hire_posts SET status=$2`+extra+` WHERE id=$1`, t.ID, status); err != nil {
+		return err
+	}
+	t.Status = status
+	if status == "removed" {
+		if _, err := q.Exec(ctx, `WITH x AS (UPDATE hire_applications SET status='closed', updated_at=now()
+				WHERE post_id=$1 AND status IN ('new', 'seen', 'talking', 'interview') RETURNING id)
+			UPDATE deal_threads SET closes_at = now() + interval '30 days' WHERE application_id IN (SELECT id FROM x)
+				AND (closes_at IS NULL OR closes_at > now() + interval '30 days')`, t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// jobOut is a held job going out: the store hears it passed.
+func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
+	var title string
+	var published *time.Time
+	if err := tx.QueryRow(ctx, `SELECT title, published_at FROM hire_posts WHERE id=$1`, t.ID).Scan(&title, &published); err != nil {
+		return err
+	}
+	if err := setHireStatus(ctx, tx, t, "published"); err != nil {
+		return err
+	}
+	if published != nil {
+		return nil
+	}
+	return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: t.BranchID,
+		Text: fmt.Sprintf("你的职位“%s”已通过平台审核，顾客现在能看到了。", title)})
+}
+
+// hireTargetText is how a job or a message is named in a notice to the store.
+func hireTargetText(t *modTarget) (what, where string) {
+	if t.Kind == "deal" {
+		return "应聘会话里的消息", "招聘"
+	}
+	return "职位", "招聘"
+}
+
+// jobModContent reads a job or a message for the platform (§12).
+func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *ModContent) (customerID, brandID, branchID int64, err error) {
+	switch kind {
+	case "job":
+		var title, cat, unit, cur, payNote, body string
+		var lo, hi int64
+		var photos []byte
+		var flags []string
+		err = a.DB.QueryRow(ctx, `SELECT status, title, category, pay_min, pay_max, pay_unit, currency, pay_note, body, lang, photos, coalesce(published_at, created_at),
+				branch_id, coalesce(brand_id, 0), flags FROM hire_posts WHERE id=$1`, id).
+			Scan(&out.Status, &title, &cat, &lo, &hi, &unit, &cur, &payNote, &body, &out.Lang, &photos, &out.At, &branchID, &brandID, &flags)
+		if isNoRows(err) {
+			out.Gone = true
+			return 0, 0, 0, nil
+		}
+		if err != nil {
+			return
+		}
+		out.Body = strings.TrimSpace(fmt.Sprintf("【%s】%s\n%s %d–%d / %s %s\n%s", cat, title, cur, lo/100, hi/100, unit, payNote, body))
+		_ = json.Unmarshal(photos, &out.Media)
+		out.Link = fmt.Sprintf("/jobs/%d", id)
+		out.Flags = flags
+	case "deal":
+		var thread int64
+		var sender string
+		err = a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.sent_at, m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0)
+			FROM deal_messages m JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, id).
+			Scan(&out.Status, &out.Body, &out.Lang, &out.At, &thread, &sender, &customerID, &branchID)
+		if isNoRows(err) {
+			out.Gone = true
+			return 0, 0, 0, nil
+		}
+		if err != nil {
+			return
+		}
+		// the platform reads the conversation of a report (§8.4)
+		msgs, e := dealMessages(ctx, a.DB, thread, "platform", 0)
+		if e != nil {
+			return 0, 0, 0, e
+		}
+		out.Thread = msgs
+		if sender == "customer" {
+			branchID = 0
+		} else {
+			customerID = 0
+			if e := a.DB.QueryRow(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND is_main`, branchID).Scan(&brandID); e != nil && !isNoRows(e) {
+				return 0, 0, 0, e
+			}
+		}
+	}
+	return
+}
+
+// ---- reports ----
+
+// ReportHire puts a customer's report on a job, or a side's report on a
+// message of a conversation (§8.5).
+func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
+	in.Note = strings.TrimSpace(in.Note)
+	if utf8.RuneCountInString(in.Note) > 500 {
+		return ErrValidation("the note is at most 500 characters")
+	}
+	switch in.Kind {
+	case "job":
+		if !slices.Contains(jobReasons, in.Reason) || who.CustomerID == 0 {
+			return ErrValidation("pick a reason")
+		}
+	case "deal":
+		if !slices.Contains(dealReasons, in.Reason) {
+			return ErrValidation("pick a reason")
+		}
+	default:
+		return ErrValidation("unknown kind")
+	}
+	rules, err := a.channelRules(ctx)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		t, err := loadTarget(ctx, tx, in.Kind, in.ID, true)
+		if err == ErrNotFound {
+			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+		}
+		if err != nil {
+			return err
+		}
+		weight := 1.0
+		if in.Kind == "job" {
+			if t.Status != "published" && t.Status != "folded" {
+				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+			}
+			var today int
+			var hasOrder, applied bool
+			if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM content_reports WHERE customer_id=$1 AND created_at > now() - interval '1 day'),
+					EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined')),
+					EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`, who.CustomerID, in.ID).Scan(&today, &hasOrder, &applied); err != nil {
+				return err
+			}
+			if today >= reportsPerDay {
+				return errDailyLimit("reports", reportsPerDay)
+			}
+			// someone who applied knows the job; someone who never ordered nor applied counts half
+			if !hasOrder && !applied {
+				weight = 0.5
+			}
+		} else {
+			// a message of the other side of one of the reporter's conversations
+			var thread, customerID, branchID int64
+			var sender string
+			if err := tx.QueryRow(ctx, `SELECT m.thread_id, m.sender, t.customer_id, coalesce(t.branch_id, 0) FROM deal_messages m
+				JOIN deal_threads t ON t.id = m.thread_id WHERE m.id=$1`, in.ID).Scan(&thread, &sender, &customerID, &branchID); err != nil {
+				return err
+			}
+			mine := (who.CustomerID != 0 && who.CustomerID == customerID && sender == "other") || (who.BranchID != 0 && who.BranchID == branchID && sender == "customer")
+			if !mine {
+				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
+			}
+		}
+		var reportID int64
+		err = tx.QueryRow(ctx, `INSERT INTO content_reports (target_kind, target_id, customer_id, branch_id, reason, note, weight)
+			VALUES ($1,$2,nullif($3,0),nullif($4,0),$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
+			in.Kind, in.ID, who.CustomerID, who.BranchID, in.Reason, in.Note, weight).Scan(&reportID)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		priority := 2
+		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam") {
+			priority = 1
+		}
+		caseID, err := openCase(ctx, tx, caseIn{Kind: in.Kind, ID: in.ID, CustomerID: t.CustomerID, BranchID: t.BranchID, Source: "report",
+			Priority: priority, Score: weight})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE content_reports SET case_id=$2 WHERE id=$1`, reportID, caseID); err != nil {
+			return err
+		}
+		if in.Kind != "job" {
+			return nil
+		}
+		var score float64
+		if err := tx.QueryRow(ctx, `SELECT report_score FROM moderation_cases WHERE id=$1`, caseID).Scan(&score); err != nil {
+			return err
+		}
+		if t.Status == "published" && score >= rules.JobFoldScore {
+			if err := setHireStatus(ctx, tx, t, "folded"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE moderation_cases SET priority=1 WHERE id=$1`, caseID)
+			return err
+		}
+		return nil
+	})
+}
+
+// ---- stopping a store ----
+
+// HireStore is a store as the platform's page "招聘门店" lists it (§12).
+type HireStore struct {
+	BranchID int64      `json:"branch_id"`
+	Name     string     `json:"name"`
+	Merchant string     `json:"merchant"`
+	Country  string     `json:"country"`
+	City     string     `json:"city"`
+	Open     int        `json:"open"`
+	Total    int        `json:"total"`
+	Applies  int        `json:"applies"`
+	Hired    int        `json:"hired"`
+	Reports  int        `json:"reports"`
+	Removed  int        `json:"removed"`
+	OffUntil *time.Time `json:"off_until,omitempty"`
+	Forever  bool       `json:"off_forever,omitempty"`
+	Last     *time.Time `json:"last_post_at,omitempty"`
+}
+
+// HireStores lists the stores that posted jobs, those hiring first.
+func (a *App) HireStores(ctx context.Context, q, filter string) ([]HireStore, error) {
+	where := ""
+	switch filter {
+	case "", "all":
+	case "open":
+		where = ` AND s.open > 0`
+	case "reported":
+		where = ` AND s.reports > 0`
+	case "off":
+		where = ` AND b.hire_off_until > now()`
+	default:
+		return nil, ErrValidation("unknown filter")
+	}
+	rows, err := a.DB.Query(ctx, `WITH s AS (
+			SELECT j.branch_id,
+				count(*) FILTER (WHERE j.status='published' AND j.phase='open' AND j.expires_at > now()) AS open,
+				count(*) AS total, sum(j.applies) AS applies, max(j.created_at) AS last,
+				count(*) FILTER (WHERE j.status='removed') AS removed,
+				(SELECT count(*) FROM hire_applications x WHERE x.branch_id = j.branch_id AND x.status='hired') AS hired,
+				(SELECT count(*) FROM content_reports r JOIN hire_posts p ON p.id = r.target_id
+					WHERE r.target_kind='job' AND p.branch_id = j.branch_id AND r.created_at > now() - interval '30 days') AS reports
+			FROM hire_posts j WHERE j.status <> 'deleted' GROUP BY j.branch_id)
+		SELECT b.id, b.name, m.name, coalesce(b.country_code, ''), b.city, s.open, s.total, coalesce(s.applies, 0), s.hired, s.reports, s.removed,
+			b.hire_off_until, s.last
+		FROM s JOIN branches b ON b.id = s.branch_id JOIN merchants m ON m.id = b.merchant_id
+		WHERE ($1 = '' OR b.name ILIKE '%' || $1 || '%' OR m.name ILIKE '%' || $1 || '%')`+where+`
+		ORDER BY (b.hire_off_until > now()) DESC NULLS LAST, s.reports DESC, s.open DESC, s.last DESC LIMIT 300`, strings.TrimSpace(q))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (HireStore, error) {
+		var s HireStore
+		err := r.Scan(&s.BranchID, &s.Name, &s.Merchant, &s.Country, &s.City, &s.Open, &s.Total, &s.Applies, &s.Hired, &s.Reports, &s.Removed, &s.OffUntil, &s.Last)
+		if s.OffUntil != nil {
+			if !s.OffUntil.After(time.Now()) {
+				s.OffUntil = nil
+			} else if s.OffUntil.Year() >= 9000 {
+				s.OffUntil, s.Forever = nil, true
+			}
+		}
+		return s, err
+	})
+}
+
+// HireOffIn stops a store posting jobs: 7 or 30 days, or for ever (-1).
+type HireOffIn struct {
+	Days int    `json:"days"`
+	Rule int    `json:"rule"`
+	Note string `json:"note"`
+}
+
+// StopHiring stops a store posting jobs; what it is hiring for leaves the
+// channel, ordering goes on (§8.6). The store hears why and how to appeal.
+func (a *App) StopHiring(ctx context.Context, actor AdminActor, branchID int64, in HireOffIn) error {
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Days != 7 && in.Days != 30 && in.Days != -1 {
+		return ErrValidation("7 or 30 days, or for ever")
+	}
+	if in.Rule < 1 || in.Rule > 6 {
+		in.Rule = 3
+	}
+	if utf8.RuneCountInString(in.Note) > 500 {
+		return ErrValidation("the note is at most 500 characters")
+	}
+	rules, err := a.communityRules(ctx)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var until time.Time
+		err := tx.QueryRow(ctx, `UPDATE branches SET hire_off_until = CASE WHEN $2 < 0 THEN 'infinity'::timestamptz
+				ELSE greatest(coalesce(hire_off_until, now()), now() + make_interval(days => $2)) END
+			WHERE id=$1 AND deleted_at IS NULL RETURNING hire_off_until`, branchID, in.Days).Scan(&until)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO moderation_actions (kind, branch_id, target_kind, target_id, excerpt, rule, until, days, note, by_admin)
+			VALUES ('hire_off', $1, 'job', 0, '', $2, $3, $4, $5, $6)`, branchID, in.Rule, until, in.Days, in.Note, actor.ID); err != nil {
+			return err
+		}
+		text := fmt.Sprintf("你的门店被平台停用招聘 %d 天：在招的职位暂时不显示，也不能发新职位，接单不受影响。原因：违反社区规范第 %d 条。", in.Days, in.Rule)
+		if in.Days < 0 {
+			text = fmt.Sprintf("你的门店被平台永久停用招聘：在招的职位不再显示，也不能发新职位，接单不受影响。原因：违反社区规范第 %d 条。", in.Rule)
+		}
+		if in.Note != "" {
+			text += "说明：" + in.Note + "。"
+		}
+		text += fmt.Sprintf("觉得处理错了，可以在 %d 天内到“员工 → 招聘”里申诉。", rules.AppealDays)
+		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: text}); err != nil {
+			return err
+		}
+		forgetJobsHome()
+		return adminAudit(ctx, tx, actor, "hire.off", "branch", branchID, in)
+	})
+}
+
+// ResumeHiring lets a store post jobs again.
+func (a *App) ResumeHiring(ctx context.Context, actor AdminActor, branchID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE branches SET hire_off_until=NULL WHERE id=$1 AND hire_off_until IS NOT NULL`, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE branch_id=$1 AND kind='hire_off' AND lifted_at IS NULL`, branchID); err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: branchID, Text: "平台已恢复你的门店招聘：在招的职位重新显示，也可以发新职位了。"}); err != nil {
+			return err
+		}
+		forgetJobsHome()
+		return adminAudit(ctx, tx, actor, "hire.on", "branch", branchID, nil)
+	})
+}
+
+// StoreHireActions are the platform's decisions about the store's jobs and
+// its hiring, with their appeals, for the store's page.
+func (a *App) StoreHireActions(ctx context.Context, branchID int64) ([]ModAction, error) {
+	list, err := a.modActions(ctx, `m.branch_id=$1 AND (m.target_kind IN ('job', 'deal') OR m.kind='hire_off')`, branchID)
+	for i := range list {
+		list[i].By, list[i].AppealBy, list[i].Note, list[i].Who = "", "", "", ""
+	}
+	return list, err
+}
+
+// ---- the worker's rounds ----
+
+// HireSweep is the round of the jobs (§16.4), every ten minutes: jobs past
+// their days end and their applications close; stores hear three days
+// before; applicants hear two hours before an interview; in the store's
+// morning, applications waiting more than a day are counted to it once;
+// half a year after a job closed the copies of the cards go; the
+// conversations past their time are deleted.
+func (a *App) HireSweep(ctx context.Context) (int, error) {
+	rules, err := a.channelRules(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	// jobs that ended
+	rows, err := a.DB.Query(ctx, `SELECT id FROM hire_posts WHERE phase='open' AND status IN ('pending', 'published', 'folded') AND expires_at < now() LIMIT 200`)
+	if err != nil {
+		return n, err
+	}
+	ended, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return n, err
+	}
+	for _, id := range ended {
+		err := a.inTx(ctx, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE hire_posts SET phase='expired', closed_at=now() WHERE id=$1 AND phase='open' AND expires_at < now()`, id)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			return a.closeApplications(ctx, tx, rules, id)
+		})
+		if err != nil {
+			return n, err
+		}
+		n++
+	}
+	// three days before
+	rows, err = a.DB.Query(ctx, `UPDATE hire_posts SET reminded_at=now() WHERE phase='open' AND status='published' AND reminded_at IS NULL
+		AND expires_at < now() + interval '3 days' AND expires_at > now() RETURNING branch_id, title`)
+	if err != nil {
+		return n, err
+	}
+	type due struct {
+		branch int64
+		title  string
+	}
+	soon, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
+		var d due
+		return d, r.Scan(&d.branch, &d.title)
+	})
+	if err != nil {
+		return n, err
+	}
+	for _, d := range soon {
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.branch,
+				Text: fmt.Sprintf("你的职位“%s”3 天后到期。还要招人的话，到“员工 → 招聘”点“续期”。", d.title)})
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	// interviews in the next two hours
+	rows, err = a.DB.Query(ctx, `UPDATE hire_applications SET interview = interview || '{"reminded": true}'
+		WHERE status='interview' AND interview ? 'at' AND NOT coalesce((interview->>'reminded')::boolean, false)
+			AND (interview->>'at')::timestamptz BETWEEN now() AND now() + interval '2 hours' RETURNING id`)
+	if err != nil {
+		return n, err
+	}
+	soonIV, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return n, err
+	}
+	for _, id := range soonIV {
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			return tellApplicant(ctx, tx, id, "interview_soon", "面试快到了", "Your interview is soon")
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	// the morning round-up: between 9 and 11 in the store's time, once a day
+	rows, err = a.DB.Query(ctx, `WITH w AS (
+			SELECT x.branch_id, count(*) AS n FROM hire_applications x JOIN branches b ON b.id = x.branch_id
+			WHERE x.status='new' AND x.created_at < now() - interval '1 day'
+				AND extract(hour FROM now() AT TIME ZONE b.timezone) BETWEEN 9 AND 10
+				AND NOT EXISTS (SELECT 1 FROM hire_applications y WHERE y.branch_id = x.branch_id AND y.nagged_at > now() - interval '20 hours')
+			GROUP BY x.branch_id)
+		SELECT branch_id, n FROM w`)
+	if err != nil {
+		return n, err
+	}
+	type nag struct {
+		branch int64
+		n      int
+	}
+	nags, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (nag, error) {
+		var x nag
+		return x, r.Scan(&x.branch, &x.n)
+	})
+	if err != nil {
+		return n, err
+	}
+	for _, x := range nags {
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE hire_applications SET nagged_at=now() WHERE branch_id=$1 AND status='new' AND created_at < now() - interval '1 day'`,
+				x.branch); err != nil {
+				return err
+			}
+			return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: x.branch,
+				Text: fmt.Sprintf("有 %d 份投递超过 24 小时还没看。求职者在等回复，到“员工 → 招聘 → 应聘”看看吧。", x.n)})
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	// half a year after a job closed, the store keeps only that someone applied (§10)
+	tag, err := a.DB.Exec(ctx, `UPDATE hire_applications x SET card='{}', phone='', note='' FROM hire_posts p
+		WHERE p.id = x.post_id AND p.closed_at < now() - interval '180 days' AND x.card <> '{}'`)
+	if err != nil {
+		return n, err
+	}
+	n += int(tag.RowsAffected())
+	gone, err := a.SweepDeals(ctx)
+	if err != nil {
+		return n, err
+	}
+	if len(ended) > 0 {
+		forgetJobsHome()
+	}
+	return n + gone, nil
+}
+
+// hireReviewPrompt is what the model is told about a job (§8.3).
+const hireReviewPrompt = `You check the job posts restaurants and shops write on a food ordering app, for the people who look for work there. The place of work is always the shop itself. Most posts are fine: a waiter, a cook, a rider, the pay, the hours, meals and a room offered.
+
+Say whether the job (and its pictures, if any) breaks one of these rules:
+1. discrimination: asking for an age, a sex, looks, height, marriage or children, a people, a birthplace or a religion (asking for a language is allowed); or illegal work
+2. harassment or insults
+3. a scam: the applicant pays anything (a deposit, training, a uniform, a medical check, a placement fee), work in another city or country, flights or visas arranged, contacts off the platform (phone numbers, WeChat, WhatsApp, links), pay far too good to be true, a job that is not at this shop
+5. spam: the same job again and again, or text that means nothing
+
+Answer "pass" when it breaks no rule, "suspect" when a person should look at it, "violation" when it clearly breaks a rule. Give the rule's number (0 for pass) and one short reason in Simplified Chinese.`

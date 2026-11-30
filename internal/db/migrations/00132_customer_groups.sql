@@ -196,15 +196,27 @@ CREATE UNIQUE INDEX chat_group_messages_client ON chat_group_messages (group_id,
     WHERE client_id <> '';
 
 -- the platform's queue takes group messages and groups (§12.3)
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_target_kind_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'gmsg', 'group'));
-ALTER TABLE moderation_cases DROP CONSTRAINT moderation_cases_target_kind_check;
-ALTER TABLE moderation_cases ADD CONSTRAINT moderation_cases_target_kind_check
-    CHECK (target_kind IN ('post', 'comment', 'person', 'gmsg', 'group'));
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_target_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_target_kind_check
-    CHECK (target_kind IN ('', 'post', 'comment', 'person', 'gmsg', 'group'));
+-- Other features add their own kinds to the same three lists (jobs and
+-- deals in 00130, listings in 00131) in migrations that may run before or
+-- after this one, so this adds 'gmsg' and 'group' to whatever list is there
+-- instead of writing the list out.
+-- +goose StatementBegin
+DO $$
+DECLARE r record; have text[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES ('content_reports', 'content_reports_target_kind_check'),
+            ('moderation_cases', 'moderation_cases_target_kind_check'),
+            ('moderation_actions', 'moderation_actions_target_kind_check')) v(tbl, con) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have || ARRAY['gmsg', 'group']) k ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (target_kind IN (%s))', r.tbl, r.con,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 
 -- the store's "管理客户群" (Q19): owners and managers have it, order takers not
 UPDATE branch_role_perms SET perms = perms || '{group.manage}'
@@ -215,12 +227,23 @@ UPDATE branch_role_perms SET perms = array_remove(perms, 'group.manage');
 DELETE FROM moderation_actions WHERE target_kind IN ('gmsg', 'group');
 DELETE FROM moderation_cases WHERE target_kind IN ('gmsg', 'group');
 DELETE FROM content_reports WHERE target_kind IN ('gmsg', 'group');
-ALTER TABLE moderation_actions DROP CONSTRAINT moderation_actions_target_kind_check;
-ALTER TABLE moderation_actions ADD CONSTRAINT moderation_actions_target_kind_check CHECK (target_kind IN ('', 'post', 'comment', 'person'));
-ALTER TABLE moderation_cases DROP CONSTRAINT moderation_cases_target_kind_check;
-ALTER TABLE moderation_cases ADD CONSTRAINT moderation_cases_target_kind_check CHECK (target_kind IN ('post', 'comment', 'person'));
-ALTER TABLE content_reports DROP CONSTRAINT content_reports_target_kind_check;
-ALTER TABLE content_reports ADD CONSTRAINT content_reports_target_kind_check CHECK (target_kind IN ('post', 'comment', 'person'));
+-- +goose StatementBegin
+DO $$
+DECLARE r record; have text[];
+BEGIN
+    FOR r IN SELECT * FROM (VALUES ('content_reports', 'content_reports_target_kind_check'),
+            ('moderation_cases', 'moderation_cases_target_kind_check'),
+            ('moderation_actions', 'moderation_actions_target_kind_check')) v(tbl, con) LOOP
+        SELECT array_agg(m[1]) INTO have
+            FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') m
+            WHERE c.conname = r.con AND c.conrelid = r.tbl::regclass;
+        have := ARRAY(SELECT DISTINCT k FROM unnest(have) k WHERE k NOT IN ('gmsg', 'group') ORDER BY k);
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', r.tbl, r.con);
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (target_kind IN (%s))', r.tbl, r.con,
+            (SELECT string_agg(quote_literal(k), ', ') FROM unnest(have) k));
+    END LOOP;
+END $$;
+-- +goose StatementEnd
 DROP TABLE chat_group_messages;
 DROP TABLE chat_group_images;
 DROP TABLE chat_group_hides;

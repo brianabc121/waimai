@@ -1,0 +1,164 @@
+<script setup lang="ts">
+// The conversation of an application (docs/SECONDHAND_JOBS_DESIGN.md §6.4,
+// §7.5, §8.4), from either side: words, the interview card, the request for
+// a phone number, the platform's warnings. A link is never sent; a contact
+// goes with a warning to the other side. Each message of the other side can
+// be reported.
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { intlTag, locale, t } from '../../i18n'
+import { DEAL_REPORT_REASONS, blockDeal, jobError, readDeal, reportDeal, riskText, sendDeal, timeText, type DealSide, type DealView, type Interview } from '../../jobs'
+import { googleMapsLink } from '../../maps'
+import { clientId } from '../../riderChat'
+import JobReport from './JobReport.vue'
+
+const props = defineProps<{
+  deal: DealView; side: 'customer' | 'store'; at: DealSide
+  // the customer's: the application's interview and whether the phone was given
+  interview?: Interview | null; status?: string; phoneSent?: boolean; storeName?: string
+}>()
+const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: [] }>()
+
+const body = ref(''), busy = ref(false), error = ref(''), note = ref('')
+const reporting = ref<number | null>(null)
+const changeNote = ref(''), askingChange = ref(false)
+const list = ref<HTMLElement | null>(null)
+
+const writable = computed(() => props.deal.open && !props.deal.blocked && !props.deal.blocked_me)
+const lastInterview = computed(() => [...props.deal.messages].reverse().find(m => m.kind === 'interview')?.id ?? 0)
+const say = (s: string) => { note.value = s; window.setTimeout(() => { note.value = '' }, 3200) }
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(intlTag(), { hour: '2-digit', minute: '2-digit' })
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
+const newDay = (i: number) => i === 0 || dayOf(props.deal.messages[i - 1].at) !== dayOf(props.deal.messages[i].at)
+const otherSender = computed(() => props.side === 'customer' ? 'other' : 'customer')
+
+async function send() {
+  const text = body.value.trim()
+  if (!text || busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    const r = await sendDeal(props.at, text, clientId(), locale.value)
+    body.value = ''
+    if (r.tips?.length) say(t('dl.tip_sent', { tips: r.tips.map(riskText).join(' ') }))
+    emit('changed')
+  } catch (e) { error.value = jobError(e) }
+  busy.value = false
+}
+async function block() {
+  if (!props.deal.blocked && !confirm(t('dl.block_confirm'))) return
+  try { await blockDeal(props.at, !props.deal.blocked); emit('changed') } catch (e) { error.value = jobError(e) }
+}
+function changeTime() { emit('interview', 'change', changeNote.value.trim()); askingChange.value = false; changeNote.value = '' }
+
+async function scrollDown() { await nextTick(); if (list.value) list.value.scrollTop = list.value.scrollHeight }
+function markRead() { if (document.visibilityState === 'visible') void readDeal(props.at).catch(() => null) }
+watch(() => props.deal.messages.length, () => { void scrollDown(); markRead() })
+onMounted(() => { void scrollDown(); markRead() })
+</script>
+
+<template>
+  <div class="deal" data-testid="deal">
+    <div class="dhead small">
+      <span v-if="!deal.open" class="muted">{{ t('dl.closed') }}</span>
+      <span v-else-if="deal.closes_at" class="muted">{{ t('dl.closes', { day: dayOf(deal.closes_at) }) }}</span>
+      <span v-else></span>
+      <button type="button" class="btn link small" data-testid="deal-block" @click="block">{{ deal.blocked ? t('dl.unblock') : t('dl.block') }}</button>
+    </div>
+    <div ref="list" class="msgs" data-testid="deal-messages">
+      <template v-for="(m, i) in deal.messages" :key="m.id">
+        <div v-if="newDay(i)" class="day">{{ dayOf(m.at) }}</div>
+        <!-- what happened: centred -->
+        <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event">
+          {{ t('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
+        <!-- the platform's warning, to one side -->
+        <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip">
+          <b>⚠ {{ t('dl.tip') }}</b><p v-for="tg in m.data.tags ?? []" :key="tg">{{ riskText(tg) }}</p></div>
+        <!-- the interview card -->
+        <div v-else-if="m.kind === 'interview'" class="row" :class="{ mine: m.mine }">
+          <div class="ivc" data-testid="deal-interview">
+            <b>📅 {{ t('dl.iv.title') }}</b>
+            <p><span>{{ t('dl.iv.at') }}</span>{{ timeText(m.data.at) }}</p>
+            <p><span>{{ t('dl.iv.where') }}</span>{{ m.data.address }}
+              <a v-if="m.data.lat != null && m.data.lng != null" :href="googleMapsLink(m.data.lat, m.data.lng)" target="_blank" rel="noopener">{{ t('dl.iv.nav') }}</a></p>
+            <p v-if="m.data.who"><span>{{ t('dl.iv.who') }}</span>{{ m.data.who }}</p>
+            <p v-if="m.data.bring"><span>{{ t('dl.iv.bring') }}</span>{{ m.data.bring }}</p>
+            <small class="muted">{{ t('dl.iv.note') }}</small>
+            <template v-if="side === 'customer' && m.id === lastInterview && status === 'interview'">
+              <div v-if="interview?.reply" class="done small">{{ t(interview.reply === 'ok' ? 'dl.iv.replied_ok' : 'dl.iv.replied_change') }}</div>
+              <div v-else-if="askingChange" class="chg">
+                <input v-model="changeNote" maxlength="100" :placeholder="t('dl.iv.change_ph')" data-testid="iv-change-note" />
+                <button type="button" class="btn small" data-testid="iv-change-send" @click="changeTime">{{ t('dl.send') }}</button>
+              </div>
+              <div v-else class="acts">
+                <button type="button" class="btn small" data-testid="iv-change" @click="askingChange = true">{{ t('dl.iv.change') }}</button>
+                <button type="button" class="btn primary small" data-testid="iv-ok" @click="emit('interview', 'ok', '')">{{ t('dl.iv.ok') }}</button>
+              </div>
+            </template>
+            <small v-if="m.by" class="by">{{ m.by }} · {{ hhmm(m.at) }}</small>
+          </div>
+        </div>
+        <!-- the store asks for the phone number -->
+        <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask">
+          <template v-if="side === 'customer'">{{ t('dl.phone_ask') }}
+            <button v-if="!phoneSent" type="button" class="btn primary small" data-testid="deal-give-phone" @click="emit('phone')">{{ t('dl.phone_give') }}</button>
+            <span v-else class="muted"> · {{ t('dl.phone_given') }}</span></template>
+          <template v-else>{{ t('dl.phone_ask_store') }}</template>
+        </div>
+        <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind">
+          {{ t(side === 'customer' ? 'dl.' + m.kind : 'dl.' + m.kind + '_store') }}</div>
+        <!-- words, and the phone number -->
+        <div v-else class="row" :class="{ mine: m.mine }" data-testid="deal-msg" :data-mine="m.mine">
+          <div class="bub" :class="{ gone: m.removed }">
+            <template v-if="m.removed">{{ t('dl.removed') }}</template>
+            <template v-else-if="m.kind === 'phone'">📞 {{ t('dl.phone', { phone: m.data.phone }) }}</template>
+            <template v-else>{{ m.body }}</template>
+            <small class="meta">
+              <template v-if="m.by">{{ m.by }} · </template>{{ hhmm(m.at) }}
+              <template v-if="m.mine && m.id <= deal.other_read_id"> · {{ t('dl.read') }}</template>
+              <button v-if="m.sender === otherSender && !m.removed" type="button" class="rep" data-testid="deal-report" @click="reporting = m.id">{{ t('dl.report') }}</button>
+            </small>
+          </div>
+        </div>
+      </template>
+    </div>
+    <div v-if="deal.blocked" class="banner info small">{{ t('dl.blocked') }}</div>
+    <div v-else-if="deal.blocked_me" class="banner info small">{{ t('dl.blocked_me') }}</div>
+    <div v-if="error" class="banner bad small" data-testid="deal-error">{{ error }}</div>
+    <form v-if="writable" class="dbox" @submit.prevent="send">
+      <textarea v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send"></textarea>
+      <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="deal-send">{{ t('dl.send') }}</button>
+      <slot name="tools" />
+    </form>
+    <JobReport v-if="reporting" :reasons="DEAL_REPORT_REASONS" :send="(r, n) => reportDeal(at, reporting!, r, n)" @close="reporting = null" @done="reporting = null; say(t('jb.r.done'))" />
+    <div v-if="note" class="dnote" role="status" data-testid="deal-note">{{ note }}</div>
+  </div>
+</template>
+
+<style scoped>
+.deal { display: grid; gap: 8px; min-width: 0; }
+.dhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.msgs { display: grid; gap: 8px; align-content: start; max-height: 60vh; min-height: 160px; overflow-y: auto; padding: 8px 2px; }
+.day { text-align: center; color: var(--muted); font-size: 11px; }
+.ev { justify-self: center; max-width: 86%; text-align: center; font-size: 12px; color: #6b5a48; background: #f2ebe0; border-radius: 10px; padding: 4px 10px; }
+.ev.ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.ev.big { font-size: 13px; background: #fff3dc; color: #7a4c00; padding: 8px 12px; }
+.tip { border: 1px solid #f0c27a; background: #fff8e8; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #7a4c00; }
+.tip p { margin: 4px 0 0; }
+.row { display: flex; }
+.row.mine { justify-content: flex-end; }
+.bub { max-width: 78%; padding: 8px 12px; border-radius: 14px; background: #fff; border: 1px solid #efe3d1; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+.mine .bub { background: #fbe7dc; border-color: #f2cdb9; }
+.bub.gone { color: var(--muted); font-style: italic; }
+.meta { display: flex; gap: 4px; align-items: center; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.rep { border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; padding: 0; margin-inline-start: 6px; text-decoration: underline; }
+.ivc { width: min(320px, 86%); display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #e6c98f; font-size: 14px; }
+.ivc p { margin: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.ivc p span { color: var(--muted); min-width: 44px; }
+.ivc .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.ivc .chg { display: flex; gap: 6px; margin-top: 6px; }
+.ivc .chg input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.ivc .done { color: #23784b; margin-top: 4px; }
+.ivc .by { color: var(--muted); font-size: 11px; }
+.dbox { display: flex; gap: 8px; align-items: flex-end; }
+.dbox textarea { flex: 1; min-width: 0; resize: none; font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; max-height: 120px; }
+.dnote { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 95; max-width: calc(100% - 32px); background: rgba(30, 20, 14, .88); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; }
+</style>

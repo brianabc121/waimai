@@ -184,6 +184,18 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runCommunityReview(ctx, p)
+	case "deal_alert":
+		var p dealAlertJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runDealAlert(ctx, p)
+	case "hire_new":
+		var p hireNewJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runHireNew(ctx, p)
 	case "community_store_note":
 		var p storeNoteJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
