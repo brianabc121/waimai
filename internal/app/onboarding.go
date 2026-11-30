@@ -32,7 +32,7 @@ var guideAckSteps = []string{"profile", "payments", "translate", "kitchen"}
 // guideSkippable are the steps that may be put off. Every step but the first
 // and the last may: a required one is still asked for before opening.
 var guideSkippable = []string{"profile", "place", "goods", "tables", "images", "payments", "try",
-	"staff", "rider", "app", "platforms", "promo", "post", "translate", "kitchen"}
+	"staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen"}
 
 // GuideStep is one line of the guide.
 type GuideStep struct {
@@ -106,7 +106,7 @@ type guideData struct {
 	goods, tables                         int
 	accepted, waiting                     bool
 	staff, rider, app, platforms, promoOn bool
-	posted                                bool
+	posted, grouped                       bool
 }
 
 func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
@@ -127,11 +127,12 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM branch_platforms p WHERE p.branch_id = b.id AND p.enabled),
 		EXISTS (SELECT 1 FROM promotions p WHERE p.branch_id = b.id AND p.status = 'active'
 			AND (p.ends_at IS NULL OR p.ends_at > now())),
-		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded'))
+		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded')),
+		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active')
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
-			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted)
+			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -182,6 +183,8 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	more = append(more, step("promo", d.promoOn, false))
 	// optional: it does not stand in the way of opening (docs/FEED_PLAZA_DESIGN.md §5.1)
 	more = append(more, step("post", d.posted, false))
+	// optional too: a fan group of the store's customers (docs/CUSTOMER_GROUP_DESIGN.md §16)
+	more = append(more, step("group", d.grouped, false))
 	more = append(more, step("translate", acked("translate"), false))
 	more = append(more, step("kitchen", acked("kitchen"), false))
 	return steps, more, modes

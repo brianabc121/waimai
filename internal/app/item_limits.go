@@ -206,5 +206,9 @@ func checkOrderLimits(ctx context.Context, q Querier, b *Branch, orderID int64, 
 	if err := q.QueryRow(ctx, `SELECT brand_id, customer_phone FROM orders WHERE id=$1`, orderID).Scan(&brandID, &phone); err != nil {
 		return err
 	}
-	return checkItemLimits(ctx, q, b, brandID, service, phone, orderID, lines)
+	if err := checkItemLimits(ctx, q, b, brandID, service, phone, orderID, lines); err != nil {
+		return err
+	}
+	// an order of a relay takes more of its goods only while it is open and has room
+	return checkOrderRelay(ctx, q, b, orderID, lines)
 }

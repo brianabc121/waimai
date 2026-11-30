@@ -70,6 +70,9 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/group-perks", s.sendGroupPerk)
 	auth.POST("/merchant/branches/:bid/group-perks/:id/end", s.endGroupPerk)
 	auth.POST("/merchant/branches/:bid/group-perks/:id/result", s.pollResult)
+	auth.GET("/merchant/branches/:bid/group-perks/:id/orders", s.relayOrders)
+	auth.GET("/merchant/branches/:bid/group-receipt", s.groupReceipt)
+	auth.PUT("/merchant/branches/:bid/group-receipt", s.setGroupReceipt)
 	auth.GET("/merchant/branches/:bid/group-schedules", s.groupSchedules)
 	auth.POST("/merchant/branches/:bid/group-schedules", s.saveGroupSchedule)
 	auth.PUT("/merchant/branches/:bid/group-schedules/:id", s.saveGroupSchedule)
@@ -83,6 +86,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.PUT("/community/group-rules", s.saveGroupRules)
 	admin.GET("/community/group-countries", s.groupCountries)
 	admin.PUT("/community/group-countries", s.setGroupCountry)
+	admin.GET("/community/group-gift-alerts", s.groupGiftAlerts)
 	admin.GET("/community/group-limits/:bid", s.groupLimits)
 	admin.PUT("/community/group-limits/:bid", s.setGroupLimits)
 }
@@ -128,6 +132,7 @@ func (s *Server) joinGroup(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
+	in.IP = c.ClientIP()
 	out, err := s.App.JoinGroup(c, cu.ID, in)
 	reply(c, out, err)
 }
@@ -574,6 +579,34 @@ func (s *Server) pollResult(c *gin.Context) {
 	}
 }
 
+func (s *Server) relayOrders(c *gin.Context) {
+	if bid, id, ok := storeGroupScope(c, pGroupManage); ok {
+		lines, err := s.App.RelayOrders(c, bid, currentUser(c), id)
+		reply(c, gin.H{"orders": lines}, err)
+	}
+}
+
+// groupReceipt is the brand's group code a receipt prints (§16): anyone who
+// reads the store's orders prints receipts.
+func (s *Server) groupReceipt(c *gin.Context) {
+	if bid, ok := branchScope(c, pOrderRead); ok {
+		out, err := s.App.GroupReceipt(c, bid, queryInt(c, "brand"))
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) setGroupReceipt(c *gin.Context) {
+	bid, ok := branchScope(c, pGroupManage)
+	var in struct {
+		BrandID int64 `json:"brand_id"`
+		On      bool  `json:"on"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SetGroupReceipt(c, bid, currentUser(c), in.BrandID, in.On))
+}
+
 func (s *Server) groupSchedules(c *gin.Context) {
 	if bid, ok := branchScope(c, pGroupManage); ok {
 		list, err := s.App.GroupSchedules(c, bid, currentUser(c), queryInt(c, "brand"))
@@ -616,6 +649,11 @@ func (s *Server) groupStats(c *gin.Context) {
 func (s *Server) adminGroups(c *gin.Context) {
 	list, err := s.App.AdminGroups(c, app.AdminGroupFilter{Country: c.Query("country"), Q: c.Query("q"), Status: c.Query("status")})
 	reply(c, gin.H{"groups": list}, err)
+}
+
+func (s *Server) groupGiftAlerts(c *gin.Context) {
+	list, err := s.App.GroupGiftAlerts(c, int(queryInt(c, "days")))
+	reply(c, gin.H{"alerts": list}, err)
 }
 
 func (s *Server) adminGroup(c *gin.Context) {

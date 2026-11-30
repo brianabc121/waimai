@@ -17,10 +17,12 @@ import { noteSent, seedStickers, type StickerSide, type StickerView } from '../.
 import {
   banMember, clientId, createGroup, deletedLine, deskDelete, deskGroups, deskImagePath, deskLive, deskMessages, deskPerks, deskRead, deskReport, deskSend,
   dissolveGroup, endGroupPerk, forever, groupBans, groupError, groupLastLine, groupLink, groupLog, groupMembers, groupPicture, muteAll, muteMember,
-  MUTE_ALL_STEPS, MUTE_STEPS, postPollResult, removeMember, resetBrandCode, resetGroupCode, speakLine, unbanMember, updateGroup, whenShort,
+  MUTE_ALL_STEPS, MUTE_STEPS, groupGift, postPollResult, removeMember, resetBrandCode, resetGroupCode, setGroupReceipt, speakLine, unbanMember, updateGroup, whenShort,
   type GroupBan, type GroupDesk, type GroupDeskItem, type GroupLogLine, type GroupMember, type GroupMsg, type GroupSend, type PerkView, type Speak,
 } from '../../groups'
 import { offerLine, perkLine } from './perkWords'
+import { drawPoster, type PosterSize } from './poster'
+import { couponTitle } from '../../coupons'
 import '../../officeStrings'
 import BrandSeg from '../brands/BrandSeg.vue'
 import BrandTag from '../brands/BrandTag.vue'
@@ -254,6 +256,32 @@ function resetBrand() { if (cur.value && window.confirm(t('grpd.reset_confirm'))
 function dissolve() { if (cur.value && window.confirm(t('grpd.dissolve_confirm', { name: cur.value.name }))) void act(() => dissolveGroup(bid, cur.value!.id)) }
 const brandCode = computed(() => cur.value ? desk.value?.brand_codes[String(cur.value.brand_id)] ?? '' : '')
 
+// the brand code's posters, drawn here (§7.1), and the code under receipts (§16)
+const posting = ref('')
+async function poster(size: PosterSize) {
+  const g = cur.value
+  if (!g || posting.value) return
+  posting.value = size
+  try {
+    const code = brandCode.value || g.code
+    const gift = await groupGift(bid, g.brand_id).catch(() => null)
+    const url = await drawPoster({ size, brand: brandById(g.brand_id)?.name ?? g.name, group: g.name, code, link: groupLink(code),
+      gift: gift?.on ? couponTitle(gift, gift.currency) : '' })
+    const a = document.createElement('a')
+    a.href = url; a.download = `group-${code}-${size}.png`; a.click()
+  } catch (e) { note.value = groupError(e) } finally { posting.value = '' }
+}
+const receiptOn = computed(() => !!cur.value && !!desk.value?.receipt_qr?.[String(cur.value.brand_id)])
+async function toggleReceipt() {
+  const g = cur.value
+  if (!g || !desk.value) return
+  const on = !receiptOn.value
+  try {
+    await setGroupReceipt(bid, g.brand_id, on)
+    desk.value.receipt_qr = { ...(desk.value.receipt_qr ?? {}), [String(g.brand_id)]: on }
+  } catch (e) { note.value = groupError(e) }
+}
+
 const members = ref<GroupMember[]>([]), mq = ref(''), mfilter = ref<'' | 'left'>(''), openMember = ref(0)
 const bans = ref<GroupBan[] | null>(null)
 async function loadMembers() {
@@ -482,6 +510,14 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
             <small class="muted">{{ t('grpd.brand_code_hint') }}</small>
           </template>
           <a v-if="qr" class="gd-qr" :href="qr" download="group-qr.png" data-testid="gd-qr-img"><img :src="qr" alt="QR" /><span class="small">{{ t('grpd.qr_save') }}</span></a>
+          <h4>{{ t('grpd.ps.title') }}</h4>
+          <div class="gd-code">
+            <button type="button" class="btn small" :disabled="!!posting" data-testid="gd-poster-a5" @click="poster('a5')">⬇ {{ t('grpd.ps.a5') }}</button>
+            <button type="button" class="btn small" :disabled="!!posting" data-testid="gd-poster-bag" @click="poster('bag')">⬇ {{ t('grpd.ps.bag') }}</button>
+          </div>
+          <small class="muted">{{ t('grpd.ps.h') }}</small>
+          <label v-if="manage" class="chk gd-receipt"><input type="checkbox" :checked="receiptOn" data-testid="gd-receipt-qr" @change="toggleReceipt" /> {{ t('grpd.ps.receipt') }}</label>
+          <small v-if="manage" class="muted">{{ t('grpd.ps.receipt_h') }}</small>
           <button v-if="manage" type="button" class="btn block gd-dissolve" data-testid="gd-dissolve" @click="dissolve">{{ t('grpd.dissolve') }}</button>
         </template>
       </form>

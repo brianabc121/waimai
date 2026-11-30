@@ -157,6 +157,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/groups.cjs
       - name: Group perks, the calendar and the numbers
         run: node -r ./e2e/patient-login.cjs e2e/group-perks.cjs
+      - name: Pre-order relays, posters, the receipt's code and gift alerts
+        run: node -r ./e2e/patient-login.cjs e2e/group-relay.cjs
       - name: "Search engines: the same page for everyone, canonical, noindex, 404/301"
         run: node -r ./e2e/patient-login.cjs e2e/seo.cjs
       - if: failure()

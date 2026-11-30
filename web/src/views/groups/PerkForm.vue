@@ -2,16 +2,17 @@
 // The fields of a perk (docs/CUSTOMER_GROUP_DESIGN.md §10.2–10.4, mockup
 // 08): a group coupon like the store page's coupons, a rush that opens some
 // minutes after it is sent, a poll of 2 to 6 answers (words, or the brand's
-// products). The perks page sends it now; the calendar sends it later.
+// products), a pre-order relay of 1 to 6 goods (§10.5). The perks page sends
+// it now; the calendar sends it later (a relay only now).
 import { ref } from 'vue'
 import { t } from '../../i18n'
-import { GIFT_KINDS } from '../../groups'
+import { GIFT_KINDS, type PerkKind } from '../../groups'
 import type { CardRef, CardView } from '../../cards'
 import CardPicker from '../chat/CardPicker.vue'
 import type { PerkDraft } from './perkDraft'
 import './perkWords'
 
-const props = defineProps<{ kind: 'coupon' | 'rush' | 'poll'; bid: number; brand: number; maxPolls?: number }>()
+const props = defineProps<{ kind: PerkKind; bid: number; brand: number; maxPolls?: number }>()
 const f = defineModel<PerkDraft>({ required: true })
 
 const STARTS = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
@@ -19,11 +20,18 @@ const HOURS = [1, 3, 6, 12, 24, 48, 72, 168]
 const span = (m: number) => m < 60 ? t('grpd.pk.mins', { n: m }) : t('grpd.pk.hours', { n: m / 60 })
 const opensAt = () => new Date(Date.now() + f.value.starts_in * 60_000).toLocaleString(undefined, { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })
 
-// a product as an answer
+// a product as an answer, or the relay's goods (picking is then -2)
 const picking = ref(-1)
 function picked(refs: CardRef[], _note: string, views: CardView[]) {
   const i = picking.value
   picking.value = -1
+  if (i === -2) {
+    for (const r of refs.filter(x => x.k === 'item')) {
+      const v = views.find(x => x.k === 'item' && x.id === r.id)
+      if (f.value.goods.length < 6 && !f.value.goods.some(g => g.item_id === r.id)) f.value.goods.push({ item_id: r.id, text: v?.name ?? '#' + r.id, pic: v?.pic, price: v?.price })
+    }
+    return
+  }
   const r = refs.find(x => x.k === 'item'), v = views.find(x => x.k === 'item')
   if (i < 0 || !r || !f.value.options[i]) return
   f.value.options[i] = { text: v?.name ?? f.value.options[i].text, item_id: r.id }
@@ -34,7 +42,7 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
 
 <template>
   <div class="pkf" :data-kind="props.kind">
-    <template v-if="kind !== 'poll'">
+    <template v-if="kind === 'coupon' || kind === 'rush'">
       <span class="l">{{ t('grpd.pk.kind') }}</span>
       <div class="pkf-kinds">
         <button v-for="k in GIFT_KINDS" :key="k" type="button" :class="{ on: f.kind === k }" :data-testid="'pkf-kind-' + k" @click="f.kind = k">{{ t('cp.kind.' + k) }}</button>
@@ -64,6 +72,30 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
       <div><input v-model="f.name" maxlength="30" data-testid="pkf-name" /></div>
     </template>
 
+    <template v-else-if="kind === 'relay'">
+      <span class="l">{{ t('grpd.rl.title') }}</span>
+      <div><input v-model="f.title" maxlength="40" required :placeholder="t('grpd.rl.title_ph')" data-testid="pkf-title" /></div>
+      <span class="l">{{ t('grpd.rl.goods') }}</span>
+      <div class="pkf-opts">
+        <div v-for="(g, i) in f.goods" :key="g.item_id" class="pkf-opt pkf-good" data-testid="pkf-good">
+          <img v-if="g.pic" :src="g.pic" alt="" /><span>{{ g.text }}</span>
+          <button type="button" class="btn link small" :aria-label="t('close')" @click="f.goods.splice(i, 1)">×</button>
+        </div>
+        <div><button v-if="f.goods.length < 6" type="button" class="btn small" data-testid="pkf-add-good" @click="picking = -2">＋ {{ t('grpd.rl.add_goods') }}</button>
+          <span class="h">{{ t('grpd.rl.goods_h') }}</span></div>
+      </div>
+      <span class="l">{{ t('grpd.rl.service') }}</span>
+      <div class="pkf-kinds">
+        <button v-for="sv in (['delivery', 'pickup'] as const)" :key="sv" type="button" :class="{ on: f.service === sv }" :data-testid="'pkf-service-' + sv" @click="f.service = sv">{{ t('grp.rl.' + sv) }}</button>
+      </div>
+      <span class="l">{{ t(f.service === 'pickup' ? 'grpd.rl.serve_pickup' : 'grpd.rl.serve_delivery') }}</span>
+      <div><input v-model="f.serve" type="datetime-local" required data-testid="pkf-serve" /> <span class="h">{{ t('grpd.rl.serve_h') }}</span></div>
+      <span class="l">{{ t('grpd.rl.ends') }}</span>
+      <div><input v-model="f.ends" type="datetime-local" required data-testid="pkf-ends" /> <span class="h">{{ t('grpd.rl.ends_h') }}</span></div>
+      <span class="l">{{ t('grpd.rl.cap') }}</span>
+      <div><input v-model="f.cap" type="number" min="1" max="999" :placeholder="t('grpd.rl.cap_ph')" data-testid="pkf-cap" /> <span class="h">{{ t('grpd.rl.cap_h') }}</span></div>
+    </template>
+
     <template v-else>
       <span class="l">{{ t('grpd.pk.question') }}</span>
       <div><input v-model="f.question" maxlength="100" required data-testid="pkf-question" /></div>
@@ -86,7 +118,7 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
 
     <span class="l">{{ t('grpd.pk.note') }}</span>
     <div><textarea v-model="f.note" rows="2" maxlength="500" data-testid="pkf-note"></textarea></div>
-    <CardPicker v-if="picking >= 0" mode="desk" :bid="bid" :brand="brand" post tab="item" @send="picked" @close="picking = -1" />
+    <CardPicker v-if="picking !== -1" mode="desk" :bid="bid" :brand="brand" post tab="item" @send="picked" @close="picking = -1" />
   </div>
 </template>
 
@@ -103,5 +135,7 @@ function dropOption(i: number) { if (f.value.options.length > 2) f.value.options
 .pkf-opts { display: grid; gap: 6px; }
 .pkf-opt { display: flex; gap: 6px; align-items: center; }
 .pkf-opt .on { color: var(--brand); }
+.pkf-good img { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; }
+.pkf-good span { flex: 1; min-width: 0; }
 @media (max-width: 640px) { .pkf { grid-template-columns: 1fr; gap: 4px; } .pkf .l { margin-top: 6px; } }
 </style>

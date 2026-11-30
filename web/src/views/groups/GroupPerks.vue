@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // 发福利 (docs/CUSTOMER_GROUP_DESIGN.md §10, mockup 08): the joining gift of
-// the brand, a group coupon, a rush and a poll, each a tab; which groups it
+// the brand, a group coupon, a rush, a poll and a pre-order relay, each a tab; which groups it
 // goes to, each with the offers it may still get today; a check before it
 // goes (every group must be able to take it); what customers will see on the
-// right; and every perk below with how it went.
+// right; and every perk below with how it went, a relay with its orders.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { brandsHere, multiBrand, useBrandPick } from '../../brands'
-import { clientId, deskGroups, deskPerks, endGroupPerk, groupError, groupGift, postPollResult, saveGroupGift, sendGroupPerk, GIFT_KINDS,
-  type GroupDesk, type GroupGift, type PerkCheck, type PerkView } from '../../groups'
+import { clientId, deskGroups, deskPerks, endGroupPerk, groupError, groupGift, postPollResult, relayOrders, saveGroupGift, sendGroupPerk, GIFT_KINDS,
+  type GroupDesk, type GroupGift, type PerkCheck, type PerkView, type RelayLine } from '../../groups'
 import { ApiError } from '../../api'
 import { money, t, toMajor, toMinor } from '../../i18n'
 import { session } from '../../session'
@@ -22,8 +22,8 @@ import './deskStrings'
 
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
-type Tab = 'gift' | 'coupon' | 'rush' | 'poll'
-const TABS: Tab[] = ['gift', 'coupon', 'rush', 'poll']
+type Tab = 'gift' | 'coupon' | 'rush' | 'poll' | 'relay'
+const TABS: Tab[] = ['gift', 'coupon', 'rush', 'poll', 'relay']
 const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'coupon')
 watch(tab, v => { checks.value = []; void router.replace({ query: { ...route.query, tab: v } }) })
 const { pick: brand } = useBrandPick('groups-perks', brandsHere)
@@ -121,6 +121,21 @@ async function perkAct(p: PerkView, what: 'end' | 'result') {
   } catch (e) { error.value = groupError(e) }
 }
 const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn', ended: 'plain' }
+const stateWord = (p: PerkView) => t(p.kind === 'relay' && p.state === 'gone' ? 'grp.rl.full' : 'grpd.pk.st.' + p.state)
+
+// ---- a relay's orders: each its own scheduled order, opened on the orders desk (§10.5) ----
+const opened = ref(0)
+const relayLines = ref<RelayLine[]>([])
+async function toggleOrders(p: PerkView) {
+  if (opened.value === p.id) { opened.value = 0; return }
+  error.value = ''
+  try { relayLines.value = (await relayOrders(bid, p.id)).orders; opened.value = p.id } catch (e) { error.value = groupError(e) }
+}
+// the order's state: accepted or not, then how far it has gone
+const statusWord = (st?: string) => !st ? '' : t('s.' + st) !== 's.' + st ? t('s.' + st) : t('a.' + st)
+const claimsCell = (p: PerkView) => p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 })
+  : p.kind === 'relay' ? t('grpd.rl.taken', { n: p.taken ?? 0 }) + (p.cap ? ' / ' + p.cap : '')
+  : (p.claims ?? 0) + (p.total ? ' / ' + p.total : '')
 </script>
 
 <template>
@@ -169,14 +184,15 @@ const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn
             </label>
           </div>
         </div>
-        <div v-if="kind !== 'poll'" class="ox-tip gpk-law">⚠ {{ t('grpd.pk.law') }}</div>
+        <div v-if="kind === 'coupon' || kind === 'rush'" class="ox-tip gpk-law">⚠ {{ t('grpd.pk.law') }}</div>
+        <div v-else-if="kind === 'relay'" class="ox-tip gpk-law">{{ t('grpd.rl.tip') }}</div>
         <div v-if="checks.length" class="gpk-checks" :class="{ ok: allOk }" data-testid="gpk-checks">
           <b v-if="allOk">✓ {{ t('grpd.pk.checked') }}</b>
           <div v-for="c in checks" :key="c.group_id" :class="{ bad: !c.ok }" data-testid="gpk-check" :data-ok="c.ok">{{ checkLine(c) }}</div>
         </div>
         <div class="row gpk-end gpk-go">
           <button type="button" class="btn" :disabled="!chosen.length" data-testid="gpk-check-btn" @click="check">{{ t('grpd.pk.check') }}</button>
-          <button type="button" class="btn" :disabled="!chosen.length" data-testid="gpk-later" @click="schedule">⏰ {{ t('grpd.pk.go_later') }}</button>
+          <button v-if="kind !== 'relay'" type="button" class="btn" :disabled="!chosen.length" data-testid="gpk-later" @click="schedule">⏰ {{ t('grpd.pk.go_later') }}</button>
           <button class="btn primary" :disabled="busy || !chosen.length" data-testid="gpk-send">{{ t('grpd.pk.go') }}</button>
         </div>
       </form>
@@ -198,17 +214,31 @@ const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn
         <table class="gpk-table" data-testid="gpk-list">
           <thead><tr><th>{{ t('grpd.pk.c_perk') }}</th><th>{{ t('grpd.pk.c_groups') }}</th><th class="num">{{ t('grpd.pk.c_claims') }}</th><th class="num">{{ t('grpd.pk.c_used') }}</th><th>{{ t('grpd.pk.c_state') }}</th><th></th></tr></thead>
           <tbody>
-            <tr v-for="p in perks" :key="p.id" data-testid="gpk-row" :data-kind="p.kind" :data-state="p.state">
+            <template v-for="p in perks" :key="p.id">
+            <tr data-testid="gpk-row" :data-kind="p.kind" :data-state="p.state">
               <td>{{ perkLine(p) }}<small v-if="p.gone_secs" class="muted"> · {{ t('grpd.pk.gone_in', { s: p.gone_secs }) }}</small></td>
               <td>{{ groupNames(p.groups) }}</td>
-              <td class="num">{{ p.kind === 'poll' ? t('grp.pk.voters', { n: p.voters ?? 0 }) : (p.claims ?? 0) + (p.total ? ' / ' + p.total : '') }}</td>
-              <td class="num">{{ p.kind === 'poll' ? '—' : (p.used ?? 0) }}<small v-if="p.spent" class="muted"> · {{ money(p.spent, p.currency ?? cur) }}</small></td>
-              <td><span class="ox-pill" :class="statePill[p.state]">{{ t('grpd.pk.st.' + p.state) }}</span></td>
+              <td class="num">{{ claimsCell(p) }}</td>
+              <td class="num">{{ p.kind === 'poll' || p.kind === 'relay' ? '—' : (p.used ?? 0) }}<small v-if="p.spent" class="muted"> · {{ money(p.spent, p.currency ?? cur) }}</small></td>
+              <td><span class="ox-pill" :class="statePill[p.state]">{{ stateWord(p) }}</span></td>
               <td class="gpk-acts">
-                <button v-if="p.state !== 'ended'" type="button" class="btn small" data-testid="gpk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
+                <button v-if="p.kind === 'relay'" type="button" class="btn small" :class="{ primary: opened === p.id }" data-testid="gpk-orders" @click="toggleOrders(p)">{{ t('grpd.rl.orders') }}</button>
+                <button v-if="p.state !== 'ended'" type="button" class="btn small" data-testid="gpk-end" @click="perkAct(p, 'end')">{{ t(p.kind === 'poll' || p.kind === 'relay' ? 'grp.pk.end_poll' : 'grp.pk.end') }}</button>
                 <button v-else-if="p.kind === 'poll'" type="button" class="btn small" data-testid="gpk-result" @click="perkAct(p, 'result')">{{ t('grp.pk.post_result') }}</button>
               </td>
             </tr>
+            <tr v-if="opened === p.id" class="gpk-sub" data-testid="gpk-relay-orders">
+              <td colspan="6">
+                <div v-if="!relayLines.length" class="small muted">{{ t('grpd.rl.no_orders') }}</div>
+                <div v-for="l in relayLines" :key="l.order_id" class="gpk-rl" :class="{ gone: l.gone }" data-testid="gpk-relay-order">
+                  <router-link :to="{ path: '/merchant/orders', query: { order: l.order_id } }">{{ l.public_no }}</router-link>
+                  <span>{{ l.name || l.who }}</span><span class="grow">{{ l.goods }}</span>
+                  <span class="muted">{{ t('grpd.rl.qty', { n: l.qty ?? 0 }) }}</span>
+                  <span class="ox-pill" :class="l.gone ? 'plain' : 'ok'">{{ statusWord(l.status) }}</span>
+                </div>
+              </td>
+            </tr>
+            </template>
           </tbody>
         </table>
       </div>
@@ -238,5 +268,10 @@ const statePill: Record<string, string> = { ok: 'ok', early: 'info', gone: 'warn
 .gpk-table th { color: var(--muted); font-weight: 500; font-size: 13px; }
 .gpk-table .num { text-align: end; white-space: nowrap; }
 .gpk-acts { text-align: end; white-space: nowrap; }
+.gpk-acts .btn + .btn { margin-inline-start: 6px; }
+.gpk-sub td { background: #fbf6ef; }
+.gpk-rl { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
+.gpk-rl .grow { flex: 1; min-width: 120px; }
+.gpk-rl.gone > span:not(.ox-pill) { text-decoration: line-through; color: var(--muted); }
 @media (max-width: 1100px) { .gpk-cols { grid-template-columns: 1fr; } }
 </style>

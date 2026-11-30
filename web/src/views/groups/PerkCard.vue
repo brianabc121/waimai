@@ -2,8 +2,9 @@
 // A perk in a customer group (docs/CUSTOMER_GROUP_DESIGN.md §8.3, §10,
 // mockup 04): a group coupon to claim; a rush, counted down before it starts
 // ("提醒我"), then "立即抢" with what is left, then "已抢光"; a poll whose
-// results a member sees once they voted, and the store always. The store and
-// the platform see how it went instead of the buttons.
+// results a member sees once they voted, and the store always; a pre-order
+// relay (§10.5): its goods with how many to take, what is left, and the list
+// of who joined. The store and the platform see how it went instead of the buttons.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { couponStub, couponTitle } from '../../coupons'
 import { money, t } from '../../i18n'
@@ -14,7 +15,8 @@ const props = defineProps<{
   viewer: 'customer' | 'store' | 'platform'
   busy?: boolean
 }>()
-const emit = defineEmits<{ claim: []; use: []; remind: [on: boolean]; vote: [choices: number[]]; due: []; end: []; result: [] }>()
+const emit = defineEmits<{ claim: []; use: []; remind: [on: boolean]; vote: [choices: number[]]; due: []; end: []; result: []
+  relay: [goods: { item_id: number; qty: number }[]] }>()
 
 const customer = computed(() => props.viewer === 'customer')
 const cur = computed(() => props.p.currency ?? '')
@@ -59,6 +61,21 @@ function sendVotes() { if (picks.value.length) { emit('vote', [...picks.value].s
 function change() { changing.value = true; picks.value = [...(props.p.voted ?? [])] }
 watch(() => props.p.voted, () => { changing.value = false; picks.value = [] })
 const mine = (i: number) => (props.p.voted ?? []).includes(i)
+
+// ---- a relay ----
+const qty = ref<Record<number, number>>({})
+const want = computed(() => Object.values(qty.value).reduce((n, q) => n + q, 0))
+const room = computed(() => props.p.cap ? Math.max((props.p.left ?? 0) - want.value, 0) : 99)
+function step(id: number, by: number) {
+  const n = (qty.value[id] ?? 0) + by
+  if (n < 0 || (by > 0 && room.value <= 0) || n > 99) return
+  qty.value = { ...qty.value, [id]: n }
+}
+function joinRelay() {
+  if (!want.value || props.busy) return
+  emit('relay', Object.entries(qty.value).map(([id, q]) => ({ item_id: Number(id), qty: q })).filter(g => g.qty > 0))
+}
+const relayOn = computed(() => props.p.kind === 'relay' && props.p.state === 'ok')
 </script>
 
 <template>
@@ -85,6 +102,43 @@ const mine = (i: number) => (props.p.voted ?? []).includes(i)
     <div v-if="viewer === 'store'" class="pk-acts">
       <button v-if="p.state === 'ok'" type="button" class="btn small" data-testid="perk-end" @click="emit('end')">{{ t('grp.pk.end_poll') }}</button>
       <button v-else type="button" class="btn small" data-testid="perk-result" @click="emit('result')">{{ t('grp.pk.post_result') }}</button>
+    </div>
+  </div>
+
+  <!-- a pre-order relay -->
+  <div v-else-if="p.kind === 'relay'" class="pk pk-relay" :class="p.state" data-testid="perk" data-kind="relay" :data-state="p.state">
+    <div class="pk-head"><span>📋 {{ t('grp.rl.tag') }}</span><i>{{ t('grp.pk.only') }}</i></div>
+    <div class="pk-rl-body">
+      <b class="pk-title">{{ p.question }}</b>
+      <span class="pk-rl-when">{{ t(p.service === 'pickup' ? 'grp.rl.serve_pickup' : 'grp.rl.serve_delivery', { t: when(p.serve_at) }) }}</span>
+      <small>{{ p.state === 'ended' ? t('grp.pk.poll_ended') : t('grp.pk.until', { t: when(p.ends_at) }) }}</small>
+      <div class="pk-goods">
+        <div v-for="o in p.options ?? []" :key="o.item_id" class="pk-good" data-testid="relay-good">
+          <img v-if="o.pic" :src="o.pic" alt="" loading="lazy" />
+          <span class="tx">{{ o.text }}<small v-if="o.price != null">{{ money(o.price, o.currency ?? cur) }}</small></span>
+          <span v-if="customer && relayOn" class="pk-step">
+            <button type="button" :disabled="!(qty[o.item_id!] ?? 0)" :aria-label="t('grp.rl.less')" @click="step(o.item_id!, -1)">−</button>
+            <b data-testid="relay-qty">{{ qty[o.item_id!] ?? 0 }}</b>
+            <button type="button" :disabled="room <= 0" :aria-label="t('grp.rl.more_one')" data-testid="relay-plus" @click="step(o.item_id!, 1)">＋</button>
+          </span>
+        </div>
+      </div>
+      <span class="pk-rl-count" data-testid="relay-count">{{ t('grp.rl.taken', { n: p.taken ?? 0 }) }}<template v-if="p.cap"> · {{ p.state === 'gone' ? t('grp.rl.full') : t('grp.rl.left', { n: p.left ?? 0 }) }}</template></span>
+      <span v-if="p.cap" class="pk-bar"><i :style="{ width: Math.round(100 * (p.taken ?? 0) / p.cap) + '%' }"></i></span>
+      <ol v-if="p.lines?.length" class="pk-rl-list" data-testid="relay-lines">
+        <li v-for="(l, i) in p.lines" :key="i" :class="{ gone: l.gone, mine: l.mine }" data-testid="relay-line">{{ l.who }} · {{ l.goods }}</li>
+      </ol>
+      <small v-if="p.more" class="pk-hint pk-rl-more">{{ t('grp.rl.more', { n: p.more }) }}</small>
+      <div v-if="customer" class="pk-acts">
+        <span v-if="p.joined && !relayOn" class="pk-off">✓ {{ t('grp.rl.joined') }}</span>
+        <button v-else-if="relayOn" type="button" class="btn small primary" :disabled="!want || busy" data-testid="relay-join" @click="joinRelay">
+          {{ want ? t('grp.rl.join_n', { n: want }) : t('grp.rl.join') }}</button>
+        <span v-else class="pk-off">{{ p.state === 'gone' ? t('grp.rl.full') : t('grp.pk.ended_short') }}</span>
+      </div>
+      <div v-else-if="viewer === 'store' && p.state !== 'ended'" class="pk-acts">
+        <button type="button" class="btn small" data-testid="perk-end" @click="emit('end')">{{ t('grp.pk.end_poll') }}</button>
+      </div>
+      <small v-if="customer && relayOn" class="pk-hint pk-rl-note">{{ p.joined ? t('grp.rl.joined_again') : t('grp.rl.note') }}</small>
     </div>
   </div>
 
@@ -150,6 +204,24 @@ const mine = (i: number) => (props.p.voted ?? []).includes(i)
 .pk-cp.gone .pk-head, .pk-cp.ended .pk-head { background: #9b857a; }
 .pk-cp.gone .pk-amt, .pk-cp.ended .pk-amt { color: #9b857a; }
 .pk-cp.claimed .pk-head { background: linear-gradient(90deg, #a02c20, #c0392b); }
+/* a relay */
+.pk-rl-body { display: flex; flex-direction: column; gap: 4px; padding: 9px 12px; }
+.pk-rl-when { color: #a02c20; font-weight: 600; }
+.pk-goods { display: flex; flex-direction: column; gap: 5px; margin: 4px 0; }
+.pk-good { display: flex; align-items: center; gap: 8px; }
+.pk-good img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; flex: none; }
+.pk-good .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.pk-good .tx small { color: #a02c20; }
+.pk-step { display: flex; align-items: center; gap: 6px; flex: none; }
+.pk-step button { width: 26px; height: 26px; border-radius: 50%; border: 1px solid #a02c20; background: #fff; color: #a02c20; font: inherit; line-height: 1; cursor: pointer; padding: 0; }
+.pk-step button:disabled { opacity: .35; cursor: default; }
+.pk-step b { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.pk-rl-count { color: #6b5a4c; }
+.pk-rl-list { margin: 2px 0 0; padding-inline-start: 22px; color: #4b3a2e; display: grid; gap: 2px; }
+.pk-rl-list li.gone { text-decoration: line-through; color: #a08672; }
+.pk-rl-list li.mine { color: #a02c20; }
+.pk-rl-more, .pk-rl-note { padding: 0; }
+.pk-relay.gone .pk-head, .pk-relay.ended .pk-head { background: #9b857a; }
 /* a poll */
 .pk-poll { padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
 .pk-q { display: flex; gap: 6px; align-items: baseline; }

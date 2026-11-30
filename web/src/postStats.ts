@@ -11,7 +11,9 @@ interface Mark { id: number; k: PostEventKind; src: PostSrc }
 
 const deviceKey = 'post-device'
 let device = ''
-function deviceID(): string {
+// deviceID is this browser's own random mark, nothing else about it (also
+// sent when a joining gift is asked for, docs/CUSTOMER_GROUP_DESIGN.md §12.5)
+export function deviceID(): string {
   if (device) return device
   try {
     device = localStorage.getItem(deviceKey) ?? ''
