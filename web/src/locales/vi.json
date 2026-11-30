@@ -7631,5 +7631,7 @@
  "ix.media_card": "Thẻ",
  "ix.media_in_chat": "Xem trong trò chuyện",
  "ix.media_none": "Chưa có gì",
- "ix.media_more": "Tải thêm"
+ "ix.media_more": "Tải thêm",
+ "pz.search_ok": "Cho phép công cụ tìm kiếm (như Google) hiển thị nội dung tôi đăng",
+ "pz.search_ok_sub": "Gồm bài trên quảng trường, đồ cũ và trang cá nhân. Khi tắt sẽ không đưa cho công cụ tìm kiếm nữa; nội dung đã được thu thập sẽ biến mất khi họ quét lại, thường vài ngày đến vài tuần"
 }

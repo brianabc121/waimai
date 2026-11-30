@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // "我的 → 隐私设置" (docs/FEED_PLAZA_DESIGN.md §9.2, 效果图 05): who sees the
 // customer's page, whether it shows their city and the stores they ordered
-// from; the block list, the community record and rules, closing the account.
+// from; whether search engines may show what they write (docs/SEO_DESIGN.md
+// §8.5); the block list, the community record and rules, closing the account.
 import { onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { myBlocks, myPrivacy, plazaError, savePrivacy, type Privacy } from '../../plaza'
 import MePage from './MePage.vue'
 
-const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false })
+const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true })
 const blocked = ref(0)
 const ready = ref(false), error = ref(''), saved = ref(false)
 onMounted(async () => {
@@ -44,6 +45,9 @@ const tiers = ['all', 'month', 'self'] as const
       <div class="card me-rows">
         <label class="sw"><span>{{ t('pz.show_city') }}</span><input v-model="p.show_city" type="checkbox" role="switch" data-testid="privacy-city" @change="save" /></label>
         <label class="sw"><span>{{ t('pz.show_stores') }}<small>{{ t('pz.show_stores_sub') }}</small></span><input v-model="p.show_stores" type="checkbox" role="switch" data-testid="privacy-stores" @change="save" /></label>
+      </div>
+      <div class="card me-rows">
+        <label class="sw"><span>{{ t('pz.search_ok') }}<small>{{ t('pz.search_ok_sub') }}</small></span><input v-model="p.search" type="checkbox" role="switch" data-testid="privacy-search" @change="save" /></label>
       </div>
       <div class="card me-rows">
         <router-link to="/me/blocks" data-testid="privacy-blocks">{{ t('pz.blocklist') }}<span class="v">{{ t('pz.people_n', { n: blocked }) }} ›</span></router-link>

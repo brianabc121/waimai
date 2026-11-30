@@ -9,6 +9,7 @@ import { customer, loginRoute } from '../../customer'
 import { currencySymbol, t } from '../../i18n'
 import { LISTING_KMS, LISTING_TABS, catName, condName, listings, marketError, type ListingCard } from '../../market'
 import { mall, regionName, shortPlace, start } from '../../mall'
+import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
 import MePage from '../me/MePage.vue'
 import ListingGrid from './ListingGrid.vue'
@@ -93,6 +94,7 @@ onMounted(() => { void load(); void start() })
       <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="market-more" @click="load(false)">{{ t('jb.more') }}</button>
       <p v-else-if="spot && ask.km && list.length" class="end">{{ t('xz.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="market-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
     </template>
+    <CityLinks v-if="market !== 'off'" kind="market" />
 
     <button v-if="market === 'open'" type="button" class="fab" data-testid="market-sell" @click="sell">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z" /><circle cx="12" cy="13.2" r="3.2" /></svg>{{ t('xz.post') }}</button>

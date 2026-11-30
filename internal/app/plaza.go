@@ -149,18 +149,19 @@ type plazaInfo struct {
 	AgeMin      int
 	PhonePrefix string
 	Stores      int
+	Slug        string // its address, /plaza/<country>/<slug> (SEO_DESIGN §8.7)
 }
 
 const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
 	coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
-	(SELECT count(*) FROM branches b JOIN ` + plazaCityOf + ` WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `)`
+	(SELECT count(*) FROM branches b JOIN ` + plazaCityOf + ` WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `), coalesce(p.slug, '')`
 
 const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code`
 
 func scanPlaza(r pgx.CollectableRow) (*plazaInfo, error) {
 	p := &plazaInfo{}
 	var names []byte
-	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores); err != nil {
+	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(names, &p.Names)
@@ -239,11 +240,13 @@ type PlazaCity struct {
 	AgeMin int `json:"age_min"`
 	// Phone: only numbers starting with this write here (Q28)
 	Phone string `json:"phone,omitempty"`
+	// Slug: the city's address, /plaza/<country>/<slug>
+	Slug string `json:"slug"`
 }
 
 func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
 	return PlazaCity{ID: p.ID, Name: p.nameIn(lang), Country: p.Country, Stores: p.Stores, Open: p.shown(r), Mode: p.Mode, State: p.State(),
-		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix}
+		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix, Slug: p.Slug}
 }
 
 // PlazaCountry is a country's cities.

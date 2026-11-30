@@ -7631,5 +7631,7 @@
  "ix.media_card": "Cartes",
  "ix.media_in_chat": "Voir dans la discussion",
  "ix.media_none": "Rien pour le moment",
- "ix.media_more": "Charger plus"
+ "ix.media_more": "Charger plus",
+ "pz.search_ok": "Laisser les moteurs de recherche (comme Google) afficher mes publications",
+ "pz.search_ok_sub": "Vos publications sur la place, vos annonces d'occasion et votre page. Une fois désactivé, rien n'est plus transmis aux moteurs ; ce qu'ils ont déjà disparaît à leur prochain passage, en général sous quelques jours à quelques semaines"
 }

@@ -3844,6 +3844,8 @@
 "pz.show_city":"主頁顯示城市",
 "pz.show_stores":"主頁顯示“吃過的店”",
 "pz.show_stores_sub":"只顯示店名，不顯示訂單",
+"pz.search_ok":"讓搜尋引擎（如 Google）顯示我發的內容",
+"pz.search_ok_sub":"包括廣場動態、二手閒置和個人主頁。關掉後不再給搜尋引擎，已被收錄的要等它們重新抓取才消失，通常幾天到幾周",
 "pz.blocklist":"黑名單",
 "pz.people_n":"{n} 人",
 "pz.my_record":"社羣記錄",

@@ -31,6 +31,8 @@ export const router = createRouter({
     // one store post with every comment (docs/FEED_PLAZA_DESIGN.md §6.2)
     { path: '/p/:id', component: () => import('./views/feed/PostDetail.vue'), props: true },
     { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue') },
+    // a city's plaza (docs/SEO_DESIGN.md §8.7)
+    { path: '/plaza/:cc([a-z]{2})/:city', component: () => import('./views/plaza/PlazaHome.vue'), props: true },
     { path: '/plaza/write', component: () => import('./views/plaza/PlazaCompose.vue') },
     { path: '/plaza/edit/:id', component: () => import('./views/plaza/PlazaCompose.vue'), props: true },
     { path: '/u/:handle', component: () => import('./views/plaza/PersonPage.vue'), props: true },
@@ -87,6 +89,7 @@ export const router = createRouter({
     { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
     // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6)
     { path: '/market', component: () => import('./views/market/MarketHome.vue') },
+    { path: '/market/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/market/MarketCity.vue'), props: true },
     { path: '/market/new', component: () => import('./views/market/ListingForm.vue') },
     { path: '/market/:id(\\d+)', component: () => import('./views/market/ListingView.vue'), props: true },
     { path: '/market/:id(\\d+)/edit', component: () => import('./views/market/ListingForm.vue'), props: true },

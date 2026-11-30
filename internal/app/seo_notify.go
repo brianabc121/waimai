@@ -2,8 +2,8 @@ package app
 
 // Telling search engines what changed (docs/SEO_DESIGN.md §9.3, §9.4).
 // Every five minutes the worker reads what changed since its last run, from
-// when store pages and jobs last changed (seo_page_changes, hire_posts.seo_at;
-// both kept by the database), and gives the addresses to IndexNow (Bing,
+// when store pages, jobs, listings, posts and people's pages last changed
+// (seo_page_changes and the seo_at columns, kept by the database), and gives the addresses to IndexNow (Bing,
 // Yandex, Naver, Seznam and others share it) and the jobs to Google's
 // Indexing API, which Google offers for jobs only. Nothing is said while the
 // site keeps out of search engines.
@@ -165,22 +165,47 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 	if mall == "" {
 		return out, nil
 	}
-	rows, err = a.DB.Query(ctx, `SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL
-		ORDER BY id LIMIT 5000`, from, to)
+	// jobs, second-hand listings and posts (each in the language it was
+	// written in), and people's pages; one taken down is told too
+	for _, q := range []struct{ sql, path string }{
+		{`SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL ORDER BY id LIMIT 5000`, "/jobs/%d"},
+		{`SELECT id, lang FROM market_listings WHERE seo_at > $1 AND seo_at <= $2 ORDER BY id LIMIT 5000`, "/market/%d"},
+		// a post set for later is told when it goes out
+		{`SELECT id, lang FROM posts WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
+			ORDER BY id LIMIT 5000`, "/p/%d"},
+	} {
+		rows, err = a.DB.Query(ctx, q.sql, from, to)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var lang string
+			if err := rows.Scan(&id, &lang); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if !IsLang(lang) {
+				lang = ""
+			}
+			add(langURL(fmt.Sprintf(mall+q.path, id), lang))
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	rows, err = a.DB.Query(ctx, `SELECT handle FROM community_profiles WHERE seo_at > $1 AND seo_at <= $2 AND handle <> '' ORDER BY customer_id LIMIT 5000`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id int64
-		var lang string
-		if err := rows.Scan(&id, &lang); err != nil {
+		var handle string
+		if err := rows.Scan(&handle); err != nil {
 			return nil, err
 		}
-		if !IsLang(lang) {
-			lang = ""
-		}
-		add(langURL(fmt.Sprintf("%s/jobs/%d", mall, id), lang))
+		add(mall + "/u/" + handle)
 	}
 	return out, rows.Err()
 }
@@ -458,8 +483,11 @@ type SEOCityStatus struct {
 	Open       string `json:"open"`
 	Stores     int    `json:"stores"`
 	Jobs       int    `json:"jobs"`
+	Market     int    `json:"market"`
 	Listed     bool   `json:"listed"`
 	JobsListed bool   `json:"jobs_listed"`
+	// MarketListed: its second-hand page is given to search engines
+	MarketListed bool `json:"market_listed"`
 }
 
 // SEOStatus is the platform's page of the search engines.
@@ -488,6 +516,16 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		return nil, err
 	}
 	out.Sitemaps["jobs"] = len(jobURLs)
+	marketURLs, err := a.marketURLs(ctx, origin)
+	if err != nil {
+		return nil, err
+	}
+	out.Sitemaps["market"] = len(marketURLs)
+	plazaURLs, err := a.plazaURLs(ctx, origin)
+	if err != nil {
+		return nil, err
+	}
+	out.Sitemaps["plaza"] = len(plazaURLs)
 	rows, err := a.DB.Query(ctx, `SELECT kind, last_at, last_count, last_error FROM seo_notify_state ORDER BY kind`)
 	if err != nil {
 		return nil, err
@@ -519,11 +557,12 @@ func (a *App) SEOStatus(ctx context.Context, reqOrigin string) (*SEOStatus, erro
 		return nil, err
 	}
 	for _, c := range cities {
-		if c.Stores == 0 && c.Jobs == 0 {
+		if c.Stores == 0 && c.Jobs == 0 && c.Market == 0 {
 			continue
 		}
 		out.Cities = append(out.Cities, SEOCityStatus{ID: c.ID, Country: c.Country, Slug: c.Slug, Name: c.Name, Open: c.Open,
-			Stores: c.Stores, Jobs: c.Jobs, Listed: c.listed(rules), JobsListed: c.jobsListed(rules)})
+			Stores: c.Stores, Jobs: c.Jobs, Market: c.Market, Listed: c.listed(rules), JobsListed: c.jobsListed(rules),
+			MarketListed: c.marketListed(rules)})
 	}
 	return out, nil
 }
