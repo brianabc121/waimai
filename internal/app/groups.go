@@ -851,3 +851,106 @@ func (a *App) groupTextOK(ctx context.Context, text string, max int) error {
 	}
 	return nil
 }
+
+// GroupEntry is the line on a store's page and the card on an order (§7.1):
+// the brand's code, how many are in its groups, and the group the customer
+// is in already.
+type GroupEntry struct {
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Members int    `json:"members"`
+	Mine    int64  `json:"mine,omitempty"`
+}
+
+// StoreGroupEntry answers nil when the brand has no open group, or groups
+// are closed where the store is. brandID 0 is the brand the slug names.
+func (a *App) StoreGroupEntry(ctx context.Context, slug string, brandID, customerID int64) (*GroupEntry, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return nil, err
+	}
+	var br *Brand
+	if brandID == 0 {
+		br, err = brandBySlug(ctx, a.DB, b.ID, slug)
+	} else {
+		br, err = loadBrand(ctx, a.DB, b.ID, brandID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	country, err := groupCountryOf(ctx, a.DB, b.CountryCode)
+	if err != nil || country.Mode == "closed" {
+		return nil, err
+	}
+	gs, err := brandGroups(ctx, a.DB, br.ID, false)
+	if err != nil || len(gs) == 0 {
+		return nil, err
+	}
+	out := &GroupEntry{Name: gs[0].Name}
+	for _, g := range gs {
+		out.Members += g.Members
+	}
+	err = a.DB.QueryRow(ctx, `SELECT code FROM group_codes WHERE brand_id=$1 AND group_id IS NULL`, br.ID).Scan(&out.Code)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if customerID != 0 {
+		err := a.DB.QueryRow(ctx, `SELECT group_id FROM chat_group_members WHERE brand_id=$1 AND customer_id=$2 AND left_at IS NULL`,
+			br.ID, customerID).Scan(&out.Mine)
+		if err != nil && !isNoRows(err) {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// viewGroupCards shows the invitation cards of groups (§7.1): the group's
+// name, intro and members under its brand, its code, and whether the
+// customer looking is in it already (Claimed).
+func (a *App) viewGroupCards(ctx context.Context, v CardViewer, cs []*CardView, lang string) error {
+	stores := cardBranches{}
+	for _, c := range cs {
+		g, err := loadGroup(ctx, a.DB, c.ID, false)
+		if err == ErrNotFound {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if v.Kind == "store" && v.BranchID != g.BranchID {
+			continue
+		}
+		cb, err := stores.get(ctx, a, g.BranchID, g.BrandID)
+		if err != nil {
+			return err
+		}
+		if cb == nil {
+			continue
+		}
+		cb.dress(c)
+		c.Name, c.Text, c.Members, c.Logo = g.Name, g.Intro, g.Members, cb.brand.LogoURL
+		if c.Code, err = groupCode(ctx, a.DB, g.ID); err != nil {
+			return err
+		}
+		c.State = "ok"
+		country, err := groupCountryOf(ctx, a.DB, g.Country)
+		if err != nil {
+			return err
+		}
+		if !g.active() || country.Mode == "closed" {
+			c.State, c.Code = "ended", ""
+			continue
+		}
+		if v.Kind == "customer" && v.CustomerID != 0 {
+			m, err := loadMember(ctx, a.DB, g.ID, v.CustomerID)
+			if err != nil {
+				return err
+			}
+			c.Claimed = m.in()
+		}
+	}
+	return nil
+}

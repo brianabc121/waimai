@@ -19,6 +19,7 @@ var (
 func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/groups/join-info", s.groupJoinInfo)
+	api.GET("/stores/:slug/group", s.storeGroupEntry)
 	api.GET("/group-images/:token", s.groupImage)
 	api.GET("/customer/groups", s.myGroups)
 	api.POST("/customer/groups/join", w, s.joinGroup)
@@ -76,6 +77,16 @@ func (s *Server) groupJoinInfo(c *gin.Context) {
 	}
 	out, err := s.App.GroupJoinInfoOf(c, c.Query("code"), cid)
 	reply(c, out, err)
+}
+
+// storeGroupEntry is the line on a store's page: null when it has no group.
+func (s *Server) storeGroupEntry(c *gin.Context) {
+	var cid int64
+	if cu, err := s.customer(c); err == nil {
+		cid = cu.ID
+	}
+	out, err := s.App.StoreGroupEntry(c, c.Param("slug"), queryInt(c, "brand"), cid)
+	reply(c, gin.H{"group": out}, err)
 }
 
 func (s *Server) groupImage(c *gin.Context) {

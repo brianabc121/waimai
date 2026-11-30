@@ -149,6 +149,11 @@ func TestGroupJoining(t *testing.T) {
 		desk.Limits.MaxMembers != 10 || desk.Groups[0].Speak != "ordered" {
 		t.Fatalf("the first group: %+v %+v", desk.Groups, desk.Limits)
 	}
+	entry, err := a.StoreGroupEntry(ctx, s.slug, 0, 0)
+	noErr(t, err)
+	if entry == nil || entry.Code != brand || entry.Members != 0 || entry.Mine != 0 {
+		t.Fatalf("the store page's line: %+v", entry)
+	}
 	info, err := a.GroupJoinInfoOf(ctx, strings.ToUpper(brand), 0)
 	noErr(t, err)
 	if info.Group == nil || info.Group.ID != first || info.SignedIn || info.Full || info.Slug != s.slug {
@@ -212,6 +217,9 @@ func TestGroupJoining(t *testing.T) {
 	}
 	if g := joinGroup(t, late, brand); g != first {
 		t.Fatalf("the default group has room again: %d", g)
+	}
+	if entry, _ := a.StoreGroupEntry(ctx, s.slug, 0, people[0]); entry == nil || entry.Mine != second || entry.Members != 20 {
+		t.Fatalf("the store page's line: %+v", entry)
 	}
 	mine, err := a.MyGroups(ctx, people[0])
 	noErr(t, err)

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Card messages in conversations (docs/CARD_MESSAGE_DESIGN.md): what a stored
@@ -625,6 +627,31 @@ func (a *App) StoreCardPicks(ctx context.Context, branchID, brandID, customerID 
 		}
 		for i, v := range views {
 			out = append(out, CardPick{Card: refs[i], View: v})
+		}
+	case "group":
+		rows, err := a.DB.Query(ctx, `SELECT id FROM chat_groups WHERE branch_id=$1 AND status='active' AND ($2::bigint = 0 OR brand_id = $2)
+			ORDER BY brand_id, is_default DESC, id`, branchID, brandID)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return nil, err
+		}
+		refs := make([]CardRef, len(ids))
+		for i, id := range ids {
+			refs[i] = CardRef{K: "group", ID: id}
+		}
+		views, err := a.CardViews(ctx, CardViewer{Kind: "store", BranchID: branchID}, refs, lang)
+		if err != nil {
+			return nil, err
+		}
+		for i, v := range views {
+			p := CardPick{Card: refs[i], View: v}
+			if v.State != "ok" {
+				p.Why = v.State
+			}
+			out = append(out, p)
 		}
 	default:
 		return nil, ErrValidation("unknown tab")
