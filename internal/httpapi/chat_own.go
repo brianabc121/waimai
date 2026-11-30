@@ -14,7 +14,7 @@ import (
 // the rules are the same as with OpenIM (app.ChatBeforeSend).
 
 func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
-	w := s.limit(s.publicWrites)
+	w := s.limit(s.chatLimit)
 	api.GET("/customer/im/:peer/messages", s.customerIMMessages)
 	api.POST("/customer/im/:peer/messages", w, s.customerIMSend)
 	auth.GET("/merchant/branches/:bid/im/:peer/messages", s.storeIMMessages)

@@ -18,11 +18,13 @@ import (
 
 func (s *Server) chatRoutes(r *gin.Engine, api *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
+	// signing in to the chat and "read" come with every message (server.go: chatLimit)
+	cw := s.limit(s.chatLimit)
 	api.GET("/customer/unread", s.customerUnread)
 	api.GET("/customer/chats", s.customerChats)
-	api.POST("/customer/chats/login", w, s.customerChatLogin)
+	api.POST("/customer/chats/login", cw, s.customerChatLogin)
 	api.GET("/customer/chats/:slug", s.customerChat)
-	api.POST("/customer/chats/:slug/read", w, s.customerChatRead)
+	api.POST("/customer/chats/:slug/read", cw, s.customerChatRead)
 	api.POST("/customer/chats/:slug/images", w, s.customerChatImage)
 	api.GET("/chat-images/:token", s.chatImage)
 	api.POST("/customer/chats/:slug/quiet", w, s.customerChatQuiet)
@@ -31,7 +33,7 @@ func (s *Server) chatRoutes(r *gin.Engine, api *gin.RouterGroup) {
 	api.POST("/customer/devices", w, s.customerDevice)
 	api.DELETE("/customer/devices/:id", w, s.customerDeviceRemove)
 	api.GET("/customer/support", s.customerSupport)
-	api.POST("/customer/support/read", w, s.customerSupportRead)
+	api.POST("/customer/support/read", cw, s.customerSupportRead)
 	api.POST("/customer/support/images", w, s.customerSupportImage)
 
 	// OpenIM calls back here from inside the private network. Its callbacks

@@ -12,7 +12,7 @@ import (
 // answer is always an empty ok, and a page that is told no just stops.
 
 func (s *Server) typingRoutes(api, auth, admin *gin.RouterGroup) {
-	w := s.limit(s.publicWrites)
+	w := s.limit(s.chatLimit)
 	api.POST("/customer/typing", w, s.customerTyping)
 	// the same, where each conversation's page already writes
 	api.POST("/customer/chats/:slug/typing", w, s.customerChatTyping)
