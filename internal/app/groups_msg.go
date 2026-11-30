@@ -412,6 +412,79 @@ type GroupView struct {
 	Hidden      []GroupWho `json:"hidden"`
 	HistoryDays int        `json:"history_days"`
 	Slug        string     `json:"slug"`
+	// State changes with everything on the page but its messages: the group's
+	// settings and the customer's place in it (GroupNews)
+	State string `json:"state"`
+}
+
+// GroupNews is what a member's page fetches on each hint (§17.6): the new
+// messages, those taken away, and the State; when the State is not the one
+// the page has, the page reads the whole group again. Five hundred members
+// fetch on every message, so this reads the little it must.
+type GroupNews struct {
+	Messages []GroupMsg `json:"messages"`
+	Gone     []int64    `json:"gone"`
+	State    string     `json:"state"`
+}
+
+// groupState is the stamp of a group's settings and a member's place in it;
+// the member count and the last message are left out, as they change with
+// every join and every message.
+func groupState(ctx context.Context, q Querier, groupID, customerID int64) (string, error) {
+	var st string
+	err := q.QueryRow(ctx, `SELECT md5(concat_ws('|', g.name, g.intro, g.notice, g.notice_cards::text, g.notice_at, g.speak, g.slow_secs,
+			g.muted_until, g.status, g.platform_staff_only, g.offers_paused_until, m.left_at, m.left_how, m.muted_until, m.notify))
+		FROM chat_groups g JOIN chat_group_members m ON m.group_id = g.id AND m.customer_id = $2 WHERE g.id = $1`, groupID, customerID).Scan(&st)
+	if isNoRows(err) {
+		return "", errNotMember
+	}
+	return st, err
+}
+
+// goneSince lists the messages up to a seq that were taken away in the last
+// two hours, for a page to take them off: deleted, removed, and folded ones
+// but the customer's own.
+func goneSince(ctx context.Context, q Querier, groupID, after, customerID int64) ([]int64, error) {
+	rows, err := q.Query(ctx, `SELECT seq FROM chat_group_messages WHERE group_id=$1 AND seq <= $2
+		AND gone_at > now() - interval '2 hours' AND (status IN ('removed', 'deleted') OR (status = 'folded' AND customer_id IS DISTINCT FROM $3))`,
+		groupID, after, customerID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// GroupNews answers a member's page after a hint: three or four reads where
+// the whole page takes a dozen.
+func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, lang string) (*GroupNews, error) {
+	st, err := groupState(ctx, a.DB, groupID, customerID)
+	if err != nil {
+		return nil, err
+	}
+	out := &GroupNews{Messages: []GroupMsg{}, Gone: []int64{}, State: st}
+	g, err := loadGroup(ctx, a.DB, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := a.groupRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
+		groupID, customerID, after)
+	if err != nil {
+		return nil, err
+	}
+	if out.Gone, err = goneSince(ctx, a.DB, groupID, after, customerID); err != nil {
+		return nil, err
+	}
+	if err := a.dressGroupMsgs(ctx, g, groupReader{CustomerID: customerID, Lang: lang}, ms); err != nil {
+		return nil, err
+	}
+	for _, x := range ms {
+		out.Messages = append(out.Messages, *x)
+	}
+	return out, nil
 }
 
 func (a *App) groupNote(ctx context.Context, v CardViewer, text string, refs []CardRef, at *time.Time, lang string) (*GroupNote, error) {
@@ -472,6 +545,9 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	}
 	out := &GroupView{Group: faces[0], Messages: []GroupMsg{}, Gone: []int64{}, Hidden: []GroupWho{}, HistoryDays: rules.HistoryDays,
 		Slug: faces[0].Brand.Slug}
+	if out.State, err = groupState(ctx, a.DB, groupID, customerID); err != nil {
+		return nil, err
+	}
 	if out.Code, err = groupCode(ctx, a.DB, groupID); err != nil {
 		return nil, err
 	}
@@ -516,13 +592,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 		if err != nil {
 			return nil, err
 		}
-		rows, err := a.DB.Query(ctx, `SELECT seq FROM chat_group_messages WHERE group_id=$1 AND seq <= $2
-			AND gone_at > now() - interval '2 hours' AND (status IN ('removed', 'deleted') OR (status = 'folded' AND customer_id IS DISTINCT FROM $3))`,
-			groupID, after, customerID)
-		if err != nil {
-			return nil, err
-		}
-		if out.Gone, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+		if out.Gone, err = goneSince(ctx, a.DB, groupID, after, customerID); err != nil {
 			return nil, err
 		}
 	default:

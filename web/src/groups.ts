@@ -29,7 +29,11 @@ export interface GroupNote { text: string; cards: CardView[]; at?: string }
 export interface GroupView {
   group: GroupFace; code: string; notice?: GroupNote; welcome?: GroupNote; me: GroupMe; messages: GroupMsg[]
   more: boolean; gone: number[]; hidden: GroupWho[]; history_days: number; slug: string
+  // changes with everything on the page but its messages (GroupNews)
+  state: string
 }
+// what the page fetches on a hint (§17.6): only the new; a new state means read the whole group again
+export interface GroupNews { messages: GroupMsg[]; gone: number[]; state: string }
 export interface GroupJoinInfo {
   code: string; group?: GroupFace; full: boolean; signed_in: boolean; mine?: GroupFace; banned: boolean; closed: boolean; store: string; slug: string
 }
@@ -51,6 +55,7 @@ export const myGroups = () => get<{ groups: MyGroup[] }>(C)
 export const joinGroup = (code: string, source: string, move = false) => post<{ group_id: number; already: boolean }>(`${C}/join`, { code, source, move })
 export const groupPage = (id: number, q: { after?: number; before?: number } = {}) =>
   get<GroupView>(`${C}/${id}?after=${q.after ?? 0}&before=${q.before ?? 0}`)
+export const groupNews = (id: number, after: number) => get<GroupNews>(`${C}/${id}?after=${after}&news=1`)
 export const groupLive = (id: number) => `${C}/${id}/events`
 export const groupRead = (id: number, seq: number) => post(`${C}/${id}/read`, { seq })
 export const leaveGroup = (id: number) => post(`${C}/${id}/leave`)

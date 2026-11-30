@@ -708,3 +708,52 @@ func TestGroupModeration(t *testing.T) {
 		t.Fatalf("back: %+v", mine)
 	}
 }
+
+// TestGroupNews: what a member's page fetches on each hint (§17.6) brings the
+// new messages and those taken away, and a state that changes only when the
+// rest of the page did.
+func TestGroupNews(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	communityRules(t, nil)
+	groupRules(t, nil)
+	owner := userByLogin(t, s.ownerName)
+	gid, _, code := newGroup(t, s, owner, app.GroupIn{})
+	ann := eater(t, s)
+	joinGroup(t, ann, code)
+	first := staffSay(t, s, owner, gid, app.GroupSendIn{Body: "今天上新"})
+	v := groupPage(t, ann, gid)
+	if v.State == "" {
+		t.Fatal("the page has a state")
+	}
+
+	// a message, then another taken away: the state stays
+	second := staffSay(t, s, owner, gid, app.GroupSendIn{Body: "第二条"})
+	noErr(t, a.StoreGroupDelete(ctx, s.branchID, owner, gid, first.ID))
+	n, err := a.GroupNews(ctx, ann, gid, first.Seq, "zh")
+	noErr(t, err)
+	if len(n.Messages) != 1 || n.Messages[0].Seq != second.Seq || !slices.Contains(n.Gone, first.Seq) || n.State != v.State {
+		t.Fatalf("news after the first: %+v (state was %s)", n, v.State)
+	}
+	// the member muted, the group's notice changed: the page reads it all again
+	noErr(t, a.MuteGroupMember(ctx, s.branchID, owner, gid, ann, 10))
+	n2, err := a.GroupNews(ctx, ann, gid, second.Seq, "zh")
+	noErr(t, err)
+	if len(n2.Messages) != 0 || n2.State == v.State {
+		t.Fatalf("after a mute: %+v", n2)
+	}
+	notice := "周五满减"
+	noErr(t, a.UpdateGroup(ctx, s.branchID, owner, gid, app.GroupIn{Notice: &notice}))
+	n3, err := a.GroupNews(ctx, ann, gid, second.Seq, "zh")
+	noErr(t, err)
+	if n3.State == n2.State {
+		t.Fatal("a new notice changes the state")
+	}
+	if full := groupPage(t, ann, gid); full.State != n3.State {
+		t.Fatalf("the whole page has the same state: %s, %s", full.State, n3.State)
+	}
+	// not a member: nothing
+	bob, _ := customer(t)
+	_, err = a.GroupNews(ctx, bob, gid, 1, "zh")
+	wantCode(t, err, "NOT_MEMBER")
+}

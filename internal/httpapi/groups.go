@@ -128,6 +128,12 @@ func (s *Server) groupPage(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// a member's page after a hint: only what is new (§17.6)
+	if after := queryInt(c, "after"); after > 0 && c.Query("news") == "1" {
+		out, err := s.App.GroupNews(c, cu.ID, id, after, reqLang(c))
+		reply(c, out, err)
+		return
+	}
 	out, err := s.App.GroupOf(c, cu.ID, id, queryInt(c, "after"), queryInt(c, "before"), reqLang(c))
 	reply(c, out, err)
 }
