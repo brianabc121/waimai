@@ -356,7 +356,7 @@ watch(admin)
 await staffLogin(admin, 'admin')
 await admin.goto(BASE + '/admin/chats')
 await admin.waitForSelector(tid('admin-chats'))
-await admin.fill(tid('ax-search'), local.slice(-4))
+await admin.fill(tid('ax-search'), local) // the whole number: four digits can be in another's messages too
 await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('ax-row'))
 await admin.click(tid('ax-row'))
 await admin.waitForSelector(`${tid('ax-msg')}:has-text("${hello}")`)
@@ -426,7 +426,7 @@ step('the desk blocks the customer, who is then refused, reports them and lifts 
 
 await admin.goto(BASE + '/admin/chats')
 await admin.click(tid('ax-reported'))
-await admin.fill(tid('ax-search'), local.slice(-4))
+await admin.fill(tid('ax-search'), local) // the whole number: four digits can be in another's messages too
 await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('ax-row'))
 expect((await admin.locator(tid('ax-row-reports')).innerText()).includes('2'), 'the platform sees both reports on the conversation')
 await admin.click(tid('ax-row'))
