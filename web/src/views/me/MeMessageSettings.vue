@@ -25,7 +25,7 @@ const day = (at: string) => new Date(at).toLocaleDateString(intlTag(), { month: 
 </script>
 
 <template>
-  <MePage :title="t('mst.title')" back="/me/messages" layout="narrow">
+  <MePage :title="t('mst.title')" back="/messages" layout="narrow">
     <div v-if="error" class="banner bad" data-testid="mst-error">{{ error }}</div>
     <template v-if="set">
       <div class="card me-rows">

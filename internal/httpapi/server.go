@@ -462,6 +462,7 @@ func (s *Server) Router() *gin.Engine {
 	api.POST("/customer/orders/:token/review", s.limit(s.publicWrites), s.submitReview)
 	s.meRoutes(api)
 	s.chatRoutes(r, api)
+	s.inboxRoutes(api)
 	s.cardRoutes(api)
 	s.mallRoutes(api)
 

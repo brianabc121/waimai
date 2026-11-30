@@ -94,7 +94,9 @@ func (a *App) runChatAlert(ctx context.Context, j chatAlertJob) error {
 	var quiet, notifySMS bool
 	var store, slug string
 	var texted *int64
-	err := a.DB.QueryRow(ctx, `SELECT t.branch_id, t.customer_id, t.store_unread, t.customer_unread, t.customer_quiet, t.sms_order_id,
+	err := a.DB.QueryRow(ctx, `SELECT t.branch_id, t.customer_id, t.store_unread, t.customer_unread,
+			t.customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p WHERE p.customer_id=t.customer_id AND p.kind='store'
+				AND p.conv_id=t.id AND p.muted_until > now()), t.sms_order_id,
 			b.name, b.slug, b.notify_sms
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id WHERE t.id=$1`, j.ThreadID).
 		Scan(&branchID, &customerID, &storeUnread, &customerUnread, &quiet, &texted, &store, &slug, &notifySMS)
@@ -232,9 +234,22 @@ func (a *App) chatSMS(ctx context.Context, threadID, branchID, customerID int64,
 // ---- what a customer can do with a conversation ----
 
 // SetChatQuiet turns reminders about one store's messages off or on again.
+// It is the inbox's "mute: always" (inbox.go) and says the same there.
 func (a *App) SetChatQuiet(ctx context.Context, customerID, branchID int64, quiet bool) error {
-	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET customer_quiet=$3 WHERE customer_id=$1 AND branch_id=$2`, customerID, branchID, quiet)
-	return err
+	var id int64
+	err := a.DB.QueryRow(ctx, `UPDATE chat_threads SET customer_quiet=$3 WHERE customer_id=$1 AND branch_id=$2 RETURNING id`,
+		customerID, branchID, quiet).Scan(&id)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	mute := "off"
+	if quiet {
+		mute = "always"
+	}
+	return a.SetInboxPref(ctx, customerID, InboxStore, id, InboxPrefIn{Mute: &mute})
 }
 
 // HideChat takes a conversation off the customer's list. The store and the

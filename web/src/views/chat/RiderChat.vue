@@ -233,7 +233,7 @@ const blocked = computed(() => {
 })
 function goBack() {
   if (window.history.state?.back) router.back()
-  else void router.replace(props.side === 'rider' ? '/work' : info.value?.token ? `/o/${info.value.token}` : '/me/messages')
+  else void router.replace(props.side === 'rider' ? '/work' : info.value?.token ? `/o/${info.value.token}` : '/messages')
 }
 </script>
 

@@ -12,6 +12,7 @@ import ChatPane from './chat/ChatPane.vue'
 import MemberTag from './chat/MemberTag.vue'
 import AssistBar from './chat/AssistBar.vue'
 import BrandSeg from './brands/BrandSeg.vue'
+import OfficialBadge from './im/OfficialBadge.vue'
 
 const router = useRouter(), route = useRoute()
 const bid = session.branchId!
@@ -57,7 +58,7 @@ function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', 
   <div class="spd" data-testid="store-support">
     <header class="spd-head">
       <span class="spd-ava">{{ t('sp.ava') }}</span>
-      <span class="grow"><b>{{ t('sp.title') }}</b><span class="small muted">{{ t('ox.sp.shared') }}</span></span>
+      <span class="grow"><b>{{ t('sp.title') }} <OfficialBadge /></b><span class="small muted">{{ t('ox.sp.shared') }}</span></span>
       <MemberTag />
     </header>
     <div v-if="multiBrand()" class="spd-brands" data-testid="support-brand">

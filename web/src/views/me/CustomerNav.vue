@@ -6,13 +6,12 @@ import LangButton from '../LangButton.vue'
 import { computed } from 'vue'
 import { locale, pick, setLocale, t } from '../../i18n'
 import { avatarUrl, displayName, me } from './me'
-import { ownSite, ownSlug, site } from '../../site'
+import { ownSite, site } from '../../site'
+import { countText, inboxCount } from '../../inboxBadge'
 
-defineProps<{ active?: 'home' | 'plaza' | 'orders' | 'me' }>()
-// on a store's own page the bar is the store's: its name, and the chat with it
+defineProps<{ active?: 'home' | 'plaza' | 'messages' | 'orders' | 'me' }>()
+// on a store's own page the bar is the store's: its name, and the messages kept to it
 const brand = computed(() => ownSite() ? pick(site.store!.name, site.store!.name_en) : t('cn.brand'))
-const messages = computed(() => ownSite() ? `/chat/${ownSlug()}` : '/me/messages')
-const unread = computed(() => me.profile ? me.profile.unread + me.profile.chat_unread : 0)
 </script>
 
 <template>
@@ -27,9 +26,9 @@ const unread = computed(() => me.profile ? me.profile.unread + me.profile.chat_u
       </nav>
       <span class="grow"></span>
       <LangButton class="lang" />
-      <router-link :to="messages" class="msg" :aria-label="t('me.messages')" data-testid="nav-messages">
+      <router-link to="/messages" class="msg" :class="{ on: active === 'messages' }" :aria-label="t('ix.title')" :title="t('ix.title')" data-testid="nav-messages">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.150-2.9-.400L5 20l.9-3.300C4.400 15.400 3.500 13.600 3.500 11.500c0-3.900 3.800-7 8.500-7z" /><path d="M8.5 11.500h.01M12 11.500h.01M15.5 11.500h.01" /></svg>
-        <i v-if="unread">{{ unread > 99 ? '99+' : unread }}</i>
+        <i v-if="inboxCount">{{ countText(inboxCount) }}</i>
       </router-link>
       <router-link to="/me" class="avatar" :aria-label="t('me.me')">
         <img v-if="me.profile && avatarUrl(me.profile)" :src="avatarUrl(me.profile)" alt="" />
@@ -54,6 +53,7 @@ const unread = computed(() => me.profile ? me.profile.unread + me.profile.chat_u
   .lang, .msg, .avatar { flex: none; }
   .lang { border: 1px solid rgba(255, 255, 255, .7); background: none; color: #fff; border-radius: 6px; padding: 1px 8px; font-size: 12px; cursor: pointer; margin-inline-end: -12px; }
   .msg { position: relative; width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .16); color: #fff; display: grid; place-items: center; }
+  .msg.on { background: var(--gold); color: var(--red); }
   .msg i { position: absolute; inset-inline-end: -6px; top: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--gold); color: var(--red); font-style: normal; font-size: 11px; font-weight: 700; display: grid; place-items: center; border: 1.5px solid var(--red); }
   .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: var(--red); font-weight: 700; display: grid; place-items: center; overflow: hidden; margin-inline-start: -12px; }
   .avatar img { width: 100%; height: 100%; object-fit: cover; }

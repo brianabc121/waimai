@@ -1,0 +1,421 @@
+<script setup lang="ts">
+// The customer's messages (docs/IM_UX_DESIGN.md §5, mockup 01): stores,
+// platform support, riders, groups, listings, job applications and the
+// notices in one list, the pinned ones first and then the latest. A search
+// box and filters on top; a swipe, a long press or "⋯" to pin, mute, archive
+// or mark a conversation; the archived ones behind a row of their own.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { connect, listen } from '../../chat'
+import { t } from '../../i18n'
+import { useLive } from '../../live'
+import { loginRoute } from '../../customer'
+import { ownSite } from '../../site'
+import CustomerFrame from '../me/CustomerFrame.vue'
+import CustomerTabs from '../me/CustomerTabs.vue'
+import CardMessage from '../chat/CardMessage.vue'
+import OfficialBadge from './OfficialBadge.vue'
+import { describe, loadProfile, me } from '../me/me'
+import { clip, clipView, currentClip, dropClip } from '../../cardClip'
+import { cardKey, lookCards, pasteTargets, type CardView, type PasteTarget } from '../../cards'
+import { siteUnread } from '../../inboxBadge'
+import {
+  INBOX_FILTERS, canArchive, canDelete, inFilter, loadInbox, markRead, rowLast, rowLink, rowMine, rowName, rowTag, setInboxPref, tagLabel, when,
+  type Inbox, type InboxFilter, type InboxPrefIn, type InboxRow,
+} from '../../inbox'
+
+const route = useRoute(), router = useRouter()
+const box = ref<Inbox | null>(null), error = ref(''), ready = ref(false)
+const archived = computed(() => route.query.view === 'archived')
+const filter = ref<InboxFilter>('all'), q = ref('')
+
+// ---- the list ----
+let seq = 0
+async function load() {
+  if (!ready.value) return
+  const mine = ++seq
+  try {
+    const r = await loadInbox()
+    if (mine === seq) show(r)
+  } catch (e) { if (mine === seq) error.value = describe(e) }
+}
+// show puts a fresh list on the page, and its numbers where the rest of the app shows them
+function show(r: Inbox) {
+  box.value = r; error.value = ''
+  if (ownSite()) siteUnread.value = r.unread
+  else if (me.profile) {
+    me.profile.inbox_unread = r.unread
+    const n = r.rows.find(x => x.kind === 'notices')
+    if (n) me.profile.unread = n.unread
+  }
+}
+const live = useLive(() => ready.value ? '/customer/events' : null, load)
+let stop = () => {}
+onMounted(async () => {
+  const p = await loadProfile()
+  if (!p) { await router.replace(loginRoute(route.fullPath)); return }
+  ready.value = true
+  live.reconnect()
+  await load()
+  void loadClip()
+  // a store's message moves its row to the top while the list is open
+  if (box.value?.enabled) { stop = listen(() => void load()); void connect().catch(() => null) }
+})
+onBeforeUnmount(() => stop())
+
+const all = computed(() => box.value?.rows ?? [])
+const needle = computed(() => q.value.trim().toLowerCase())
+const hay = (r: InboxRow) => [rowName(r), rowLast(r), rowTag(r)?.text ?? ''].join(' ').toLowerCase()
+// searching looks in the archive too
+const shown = computed(() => (needle.value ? all.value : all.value.filter(r => r.archived === archived.value))
+  .filter(r => inFilter(r, filter.value) && (!needle.value || hay(r).includes(needle.value))))
+const here = computed(() => all.value.filter(r => r.archived === archived.value))
+const archivedCount = computed(() => all.value.filter(r => r.archived).length)
+const count = (f: InboxFilter) => here.value.filter(r => inFilter(r, f)).length
+// groups and second-hand show only for whoever has some; the numbers are of the list on screen
+const chips = computed(() => INBOX_FILTERS.filter(f => f === 'all' || f === 'unread' || f === 'order' || count(f) > 0))
+const chipNum = (f: InboxFilter) => f === 'unread' || (f === 'order' && filter.value === 'order') ? count(f) : 0
+watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
+
+const keyOf = (r: InboxRow) => `${r.kind}-${r.id}`
+const num = (n: number) => n > 99 ? '99+' : String(n)
+// the test ids the list had before, kept for each kind
+const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', notices: 'notices-row' }
+const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', notices: 'notices-unread' }
+function initial(s: string) { return [...(s || '·')][0] }
+
+// ---- opening, the swipe, the long press ----
+const opened = ref('') // "<key>:l" shows the actions on the right, "<key>:r" the one on the left
+const drag = ref<{ key: string; dx: number } | null>(null)
+const LEFT_W = 216, RIGHT_W = 76
+let start: { key: string; x: number; y: number; axis: '' | 'x' | 'y'; base: number } | null = null
+let pressTimer = 0, swallow = false
+function x(r: InboxRow): number {
+  const k = keyOf(r)
+  if (drag.value?.key === k) return drag.value.dx
+  return opened.value === k + ':l' ? -LEFT_W : opened.value === k + ':r' ? RIGHT_W : 0
+}
+function down(e: PointerEvent, r: InboxRow) {
+  swallow = false
+  if (e.pointerType === 'mouse') return
+  const key = keyOf(r)
+  start = { key, x: e.clientX, y: e.clientY, axis: '', base: x(r) }
+  window.clearTimeout(pressTimer)
+  pressTimer = window.setTimeout(() => { if (start && !start.axis) { start = null; swallow = true; openSheet(r) } }, 520)
+}
+function move(e: PointerEvent) {
+  if (!start) return
+  const dx = e.clientX - start.x, dy = e.clientY - start.y
+  if (!start.axis) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+    window.clearTimeout(pressTimer)
+    start.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y'
+    if (start.axis === 'y') { start = null; return }
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  }
+  drag.value = { key: start.key, dx: Math.max(-LEFT_W, Math.min(RIGHT_W, start.base + dx)) }
+}
+function up() {
+  window.clearTimeout(pressTimer)
+  if (start?.axis === 'x' && drag.value) {
+    swallow = true
+    const dx = drag.value.dx
+    opened.value = dx < -70 ? start.key + ':l' : dx > 46 ? start.key + ':r' : ''
+  }
+  drag.value = null; start = null
+}
+function open(e: MouseEvent, r: InboxRow) {
+  if (swallow || opened.value) { e.preventDefault(); swallow = false; opened.value = ''; return }
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return // a new tab or window: the browser's
+  e.preventDefault()
+  if (r.marked) void setInboxPref(r, { unread: false }).catch(() => null)
+  void router.push(rowLink(r))
+}
+
+// ---- what can be done to a row ----
+const sheet = ref<InboxRow | null>(null), muting = ref(false)
+function openSheet(r: InboxRow) { opened.value = ''; muting.value = false; sheet.value = r }
+const tip = ref('')
+let tipTimer = 0
+function say(s: string) { tip.value = s; window.clearTimeout(tipTimer); tipTimer = window.setTimeout(() => { tip.value = '' }, 2600) }
+async function act(r: InboxRow, body: InboxPrefIn) {
+  sheet.value = null; opened.value = ''
+  try { show(await setInboxPref(r, body)) }
+  catch (e) { say((e as { code?: string }).code === 'INBOX_PIN_LIMIT' ? t('ix.pin_limit') : describe(e)) }
+}
+const isUnread = (r: InboxRow) => r.unread > 0 || r.marked
+async function toggleRead(r: InboxRow) {
+  if (!isUnread(r)) return act(r, { unread: true })
+  sheet.value = null; opened.value = ''
+  try { await markRead(r); await load() } catch (e) { say(describe(e)) }
+}
+function mute(r: InboxRow) {
+  if (r.muted) return act(r, { mute: 'off' })
+  opened.value = ''; muting.value = true; sheet.value = r
+}
+async function remove(r: InboxRow) {
+  if (!window.confirm(`${t('ix.delete')}？\n${t('ix.delete_hint')}`)) return
+  await act(r, { delete: true })
+}
+
+// ---- the card copied a moment ago (docs/CARD_MESSAGE_DESIGN.md §6.6.3) ----
+// Only what this app remembered, never the system clipboard. The rows that
+// can take it get a "paste" button; the card's own store, when the customer
+// has not talked to it, gets a row of its own.
+const targets = ref<PasteTarget[]>([]), clipViews = ref<Record<string, CardView>>({})
+async function loadClip() {
+  const c = currentClip()
+  targets.value = []
+  if (!c) return
+  clipViews.value = { [cardKey(c.card)]: clipView(c) }
+  try {
+    const [r, l] = await Promise.all([pasteTargets(c.card), lookCards({ kind: 'customer' }, [c.card], []).catch(() => null)])
+    targets.value = r.targets
+    if (l?.cards[0]) clipViews.value = { [cardKey(c.card)]: l.cards[0] }
+  } catch { /* the bar shows without buttons */ }
+}
+const chatOn = computed(() => !!box.value?.enabled)
+function pasteTo(r: InboxRow): string {
+  if (!clip.now || !chatOn.value) return ''
+  if (r.kind === 'support') return targets.value.some(x => x.kind === 'support') ? 'support' : ''
+  const slug = r.kind === 'store' ? r.store?.slug ?? '' : ''
+  return slug && targets.value.some(x => x.kind === 'store' && x.slug === slug) ? slug : ''
+}
+const newStores = () => clip.now && chatOn.value ? targets.value.filter(x => x.kind === 'store' && x.new) : []
+function paste(to: string) { void router.push(to === 'support' ? '/me/support/chat?paste=1' : `/chat/${to}?paste=1`) }
+function closeClip() { dropClip(); targets.value = [] }
+
+function back() { void router.replace('/messages') }
+</script>
+
+<template>
+  <div class="phone ibx warm" data-testid="inbox" :data-ready="box ? 'true' : null" :data-view="archived ? 'archived' : 'all'">
+   <CustomerFrame active="messages">
+    <header class="ib-head">
+      <div class="ib-bar">
+        <button v-if="archived" class="ib-back" :aria-label="t('back')" data-testid="inbox-back" @click="back">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <h1>{{ t(archived ? 'ix.archived' : 'ix.title') }}</h1>
+        <router-link v-if="me.profile" to="/me/message-settings" class="ib-ic" :aria-label="t('mst.title')" :title="t('mst.title')" data-testid="msg-settings">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+        </router-link>
+      </div>
+    </header>
+
+    <div class="ib-tools">
+      <label class="ib-search">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+        <input v-model="q" type="search" maxlength="40" :placeholder="t('ix.search')" data-testid="inbox-search" />
+      </label>
+      <div class="ib-chips" role="tablist">
+        <button v-for="f in chips" :key="f" type="button" role="tab" class="ib-chip" :class="{ on: filter === f }" :aria-selected="filter === f" :data-filter="f" data-testid="inbox-filter" @click="filter = f">
+          {{ t('ix.f_' + f) }}<i v-if="chipNum(f)">{{ num(chipNum(f)) }}</i></button>
+      </div>
+    </div>
+
+    <div v-if="error" class="banner bad ib-err">{{ error }}</div>
+
+    <main class="ib-list" data-testid="chats">
+      <router-link v-if="!archived && !needle && archivedCount" to="/messages?view=archived" class="ib-arch" data-testid="inbox-archived">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10h14V9M10 13h4" /></svg>
+        <span>{{ t('ix.archived') }}</span>
+        <span class="n" :class="{ hot: box?.archived_unread }">{{ box?.archived_unread ? num(box.archived_unread) : archivedCount }}</span>
+      </router-link>
+      <p v-if="archived && !needle" class="ib-note">{{ t('ix.archived_note') }}</p>
+
+      <div v-if="clip.now && !archived" class="ib-clip" data-testid="clip-bar">
+        <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="ib-x" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
+        <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
+        <span class="small muted">{{ t(targets.length && chatOn ? 'cc.pick_chat' : 'cc.no_chat') }}</span>
+        <div v-for="s in newStores()" :key="s.slug" class="row between ib-newrow" data-testid="clip-new-store">
+          <span>{{ t('cc.new_store', { store: s.name ?? '' }) }}</span>
+          <button type="button" class="ib-paste" data-testid="clip-paste" :data-slug="s.slug" @click="paste(s.slug ?? '')">{{ t('cc.paste') }}</button>
+        </div>
+      </div>
+
+      <div v-for="r in shown" :key="keyOf(r)" class="ib-sw" :class="{ live: drag?.key === keyOf(r) }">
+        <div class="ib-acts left" :style="{ width: RIGHT_W + 'px' }">
+          <button type="button" class="act-read" data-testid="swipe-read" @click="toggleRead(r)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z" /><path v-if="isUnread(r)" d="m8.5 11.5 2.3 2.3 4.7-4.6" /><circle v-else cx="12" cy="11.5" r="2" fill="currentColor" /></svg>
+            {{ t(isUnread(r) ? 'ix.read' : 'ix.unread') }}</button>
+        </div>
+        <div class="ib-acts right" :style="{ width: LEFT_W + 'px' }">
+          <button type="button" class="act-pin" data-testid="swipe-pin" @click="act(r, { pin: !r.pinned })">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z" /></svg>
+            {{ t(r.pinned ? 'ix.unpin' : 'ix.pin') }}</button>
+          <button type="button" class="act-mute" data-testid="swipe-mute" @click="mute(r)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8" /><path d="M10 20a2 2 0 0 0 4 0" /><path v-if="!r.muted" d="M3 3l18 18" /></svg>
+            {{ t(r.muted ? 'ix.unmute' : 'ix.mute') }}</button>
+          <button v-if="canArchive(r)" type="button" class="act-arch" data-testid="swipe-archive" @click="act(r, { archive: !r.archived })">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10h14V9M10 13h4" /></svg>
+            {{ t(r.archived ? 'ix.unarchive' : 'ix.archive') }}</button>
+          <button v-else type="button" class="act-more" @click="openSheet(r)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+            {{ t('ix.more') }}</button>
+        </div>
+        <a :href="rowLink(r)" class="ib-row" :class="['k-' + r.kind, { pin: r.pinned, muted: r.muted, red: r.red }]" :style="{ transform: x(r) ? `translateX(${x(r)}px)` : '' }"
+          :data-testid="TID[r.kind]" :data-kind="r.kind" :data-id="r.id" :data-slug="r.store?.slug" :data-side="r.deal?.side" :data-pinned="r.pinned" :data-muted="r.muted" :data-archived="r.archived"
+          @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
+          <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
+            <template v-if="r.kind === 'store'"><img v-if="r.face?.logo" :src="r.face.logo" alt="" />{{ r.face?.logo ? '' : initial(rowName(r)) }}</template>
+            <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}</template>
+            <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
+            <template v-else-if="r.kind === 'group'"><img v-if="r.group?.brand.logo" :src="r.group.brand.logo" alt="" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
+            <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
+            <svg v-else-if="r.kind === 'notices'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>
+            <template v-else>{{ initial(rowName(r)) }}</template>
+          </span>
+          <span class="mid">
+            <span class="nm"><b>{{ rowName(r) }}</b><OfficialBadge v-if="r.official" /></span>
+            <span class="last"><span v-if="rowMine(r)" class="tick" :class="rowMine(r)" :aria-label="rowMine(r)">
+                <svg v-if="rowMine(r) === 'read'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7" /></svg>
+                <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l5 5L20 7" /></svg></span><em v-if="r.group?.alert" class="at" data-testid="group-row-alert">{{ t('grp.alert.' + r.group.alert) }}</em><em v-else-if="r.group?.new_notice" class="at">{{ t('grp.notice_new') }}</em>{{ rowLast(r) }}</span>
+            <span v-if="rowTag(r)" class="tg"><em v-if="tagLabel(r)" :class="'t-' + r.kind">{{ tagLabel(r) }}</em><em v-else-if="rowTag(r)!.tone === 'promo'" class="t-promo" data-testid="chat-row-promo">{{ rowTag(r)!.text }}</em><em v-else :class="'t-' + rowTag(r)!.tone">{{ rowTag(r)!.text }}</em><template v-if="tagLabel(r)">{{ rowTag(r)!.text }}</template></span>
+          </span>
+          <span class="side">
+            <button v-if="pasteTo(r)" type="button" class="ib-paste" data-testid="clip-paste" :data-slug="pasteTo(r)" @click.prevent.stop="paste(pasteTo(r))">{{ t('cc.paste') }}</button>
+            <span v-else class="tm" :class="{ hot: r.red }">{{ when(r.at) }}</span>
+            <span class="icons">
+              <span v-if="r.group?.alert" class="badge at" :class="{ mark: r.group.alert !== 'at' }" data-testid="group-row-at">{{ r.group.alert === 'at' ? '@' : '' }}</span>
+              <svg v-if="r.muted" class="ic-mute" :aria-label="t('ix.muted')" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8" /><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18" /></svg>
+              <svg v-if="r.pinned" class="ic-pin" :aria-label="t('ix.pinned')" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z" /></svg>
+              <!-- a group's messages are counted in grey; what is for the customer is the red mark beside -->
+              <span v-if="r.unread" class="badge" :class="{ grey: !r.red || r.kind === 'group' }" :data-testid="UNREAD_TID[r.kind]">{{ num(r.unread) }}</span>
+              <span v-else-if="r.marked" class="badge mark" data-testid="row-marked"></span>
+            </span>
+          </span>
+          <button type="button" class="ib-more" :aria-label="t('ix.more')" :title="t('ix.more')" data-testid="row-more" @click.prevent.stop="openSheet(r)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg></button>
+        </a>
+      </div>
+
+      <div v-if="box && !shown.length && !(archivedCount && !archived && !needle && filter === 'all')" class="ib-empty" data-testid="chats-empty">
+        {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : chatOn ? t('ix.none') : t('ch.off') }}</div>
+      <p v-if="shown.length && !archived" class="ib-keep">{{ t('ch.keep') }}</p>
+    </main>
+   </CustomerFrame>
+    <CustomerTabs active="messages" />
+
+    <div v-if="sheet" class="ib-mask" @click.self="sheet = null">
+      <div class="ib-sheet" role="dialog" :aria-label="rowName(sheet)" data-testid="inbox-sheet">
+        <b class="ib-sheet-t">{{ rowName(sheet) }}<OfficialBadge v-if="sheet.official" /></b>
+        <template v-if="muting">
+          <span class="ib-sheet-h">{{ t('ix.mute_hint') }}</span>
+          <button v-for="m in (['8h', '1w', 'always'] as const)" :key="m" type="button" :data-mute="m" data-testid="sheet-mute-for" @click="act(sheet!, { mute: m })">{{ t('ix.mute_' + m) }}</button>
+        </template>
+        <template v-else>
+          <button type="button" data-testid="sheet-pin" @click="act(sheet!, { pin: !sheet!.pinned })">{{ t(sheet.pinned ? 'ix.unpin' : 'ix.pin') }}</button>
+          <button type="button" data-testid="sheet-mute" @click="mute(sheet!)">{{ t(sheet.muted ? 'ix.unmute' : 'ix.mute') }}</button>
+          <button v-if="canArchive(sheet)" type="button" data-testid="sheet-archive" @click="act(sheet!, { archive: !sheet!.archived })">{{ t(sheet.archived ? 'ix.unarchive' : 'ix.archive') }}</button>
+          <button type="button" data-testid="sheet-read" @click="toggleRead(sheet!)">{{ t(isUnread(sheet) ? 'ix.read' : 'ix.unread') }}</button>
+          <button v-if="canDelete(sheet)" type="button" class="bad" data-testid="sheet-delete" @click="remove(sheet!)">{{ t('ix.delete') }}</button>
+        </template>
+        <button type="button" class="cancel" @click="sheet = null">{{ t('cancel') }}</button>
+      </div>
+    </div>
+    <div v-if="tip" class="me-toast" role="status" data-testid="inbox-tip">{{ tip }}</div>
+  </div>
+</template>
+
+<style scoped>
+.ibx { font-size: 14px; min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
+.ib-head { position: sticky; top: 0; z-index: 12; background: var(--red-bg); color: #fff6e3; }
+.ib-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px 6px 16px; }
+.ib-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-back { border: 0; background: none; color: inherit; padding: 6px; margin-inline-start: -10px; display: flex; cursor: pointer; border-radius: 50%; }
+.ib-ic { width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 246, 227, .16); color: inherit; display: grid; place-items: center; flex: none; }
+.ib-tools { position: sticky; top: 56px; z-index: 11; background: var(--bg); padding: 10px 12px 6px; display: grid; gap: 8px; }
+.ib-search { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; color: #b3a393; }
+.ib-search:focus-within { border-color: var(--red); color: var(--ink); }
+.ib-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; font-size: 14px; color: var(--ink); outline: none; box-shadow: none; }
+.ib-search input::placeholder { color: #b3a393; }
+.ib-chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ib-chips::-webkit-scrollbar { display: none; }
+.ib-chip { flex: none; border: 1px solid var(--line); border-radius: 16px; padding: 3px 12px; font-size: 13px; white-space: nowrap; background: #fff; color: #5b4638; cursor: pointer; }
+.ib-chip.on { background: var(--red); border-color: var(--red); color: #fff6e3; font-weight: 700; }
+.ib-chip i { font-style: normal; font-size: 11px; opacity: .85; margin-inline-start: 4px; }
+.ib-err { margin: 0 12px 8px; }
+.ib-list { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ib-arch { display: flex; gap: 14px; align-items: center; padding: 11px 16px 11px 26px; border-bottom: 1px solid var(--line); color: #5b4638; font-size: 14px; font-weight: 500; }
+.ib-arch .n { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
+.ib-arch .n.hot { color: var(--red); font-weight: 700; }
+.ib-note { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--muted); line-height: 1.6; border-bottom: 1px solid var(--line); background: #fdf6ea; }
+.ib-clip { display: grid; gap: 8px; margin: 10px 12px; padding: 10px 12px; border: 1px dashed #d9b25f; border-radius: 12px; background: #fff; }
+.ib-clip b { font-size: 14px; }
+.ib-x { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 4px; }
+.ib-newrow { gap: 8px; font-size: 13px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ib-paste { flex: none; border: 1px solid var(--red); background: #fff; color: var(--red); border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+
+/* one conversation; the swipe slides it over the actions underneath */
+.ib-sw { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.ib-acts { position: absolute; top: 0; bottom: 0; display: flex; }
+.ib-acts.left { inset-inline-start: 0; }
+.ib-acts.right { inset-inline-end: 0; }
+.ib-acts button { flex: 1; border: 0; color: #fff; font-size: 12px; display: grid; place-items: center; align-content: center; gap: 3px; cursor: pointer; padding: 0 2px; }
+.act-pin { background: #b98a2f; } .act-mute { background: #6b7280; } .act-arch { background: #3b6ea8; } .act-read { background: #2f9e44; } .act-more { background: #8a7a6a; }
+.ib-row { position: relative; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: var(--paper); color: var(--ink);
+  transition: transform .18s ease; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.ib-sw.live .ib-row { transition: none; }
+.ib-row.pin { background: #fdf3e2; }
+.ib-row:hover { background: #fbf1e3; }
+.ib-row.pin:hover { background: #f9ebd3; }
+.ava { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none; position: relative; background: var(--red); color: #fff6e3; font-size: 17px; font-weight: 700; }
+.ava img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.ava.a-store { background: var(--gold); color: var(--red); }
+.ava.a-support { background: var(--red-deep); color: var(--gold); border: 2px solid var(--gold); }
+.ava.a-rider { background: #0f5132; color: #fff; }
+.ava.a-notices { background: #efe4d2; color: var(--red); }
+.ava.a-deal { background: linear-gradient(135deg, #d7c6b0, #9f8a72); }
+.ava.a-job { background: #5b6b8a; }
+.ava .q { position: absolute; inset-inline-end: -4px; bottom: -3px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; border: 1.5px solid var(--paper); font-style: normal; }
+.mid { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.nm { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 15px; }
+.nm b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.last { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; }
+.last .tick { display: inline-flex; vertical-align: -3px; margin-inline-end: 3px; color: #c9962b; }
+.last .tick.sent { color: #b3a393; }
+.last .at { font-style: normal; color: #b42318; margin-inline-end: 3px; }
+.tg { font-size: 11.5px; color: #8a6d4f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tg em { font-style: normal; background: #f6e6c8; color: #8a5a00; border-radius: 4px; padding: 0 5px; margin-inline-end: 4px; }
+.tg em.t-rider { background: #e3f1ea; color: #0f5132; }
+.tg em.t-promo { background: #fdecea; color: #b42318; }
+.tg em.t-deal, .tg em.t-job { background: #eceef1; color: #6b7280; }
+.side { display: grid; justify-items: end; gap: 4px; flex: none; align-self: stretch; align-content: center; }
+.tm { font-size: 12px; color: #a08f80; white-space: nowrap; }
+.tm.hot { color: var(--red); font-weight: 700; }
+.icons { display: flex; gap: 4px; color: #b3a393; align-items: center; min-height: 20px; }
+.badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e03131; color: #fff; font-size: 11.5px; font-weight: 700; font-style: normal; }
+.badge.grey { background: #c9bfb2; }
+.badge.mark { min-width: 12px; width: 12px; height: 12px; padding: 0; }
+.ib-more { display: none; position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--muted); cursor: pointer; place-items: center; }
+@media (hover: hover) and (pointer: fine) {
+  .ib-row:hover .ib-more, .ib-more:focus-visible { display: grid; }
+  .ib-row:hover .side { visibility: hidden; }
+}
+.ib-empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 13px; line-height: 1.7; }
+.ib-keep { text-align: center; color: var(--muted); font-size: 12px; margin: 0; padding: 14px; }
+
+/* the long press: a sheet from the bottom */
+.ib-mask { position: fixed; inset: 0; z-index: 60; background: rgba(40, 20, 10, .42); display: flex; align-items: flex-end; justify-content: center; }
+.ib-sheet { width: 100%; max-width: 520px; background: var(--paper); border-radius: 16px 16px 0 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); display: grid; }
+.ib-sheet-t { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 10px 16px 8px; font-size: 15px; color: var(--ink); border-bottom: 1px solid var(--line); }
+.ib-sheet-h { padding: 8px 20px 4px; font-size: 12px; color: var(--muted); text-align: center; }
+.ib-sheet button { border: 0; background: none; padding: 13px 20px; font-size: 15px; color: var(--ink); cursor: pointer; border-bottom: 1px solid var(--line); }
+.ib-sheet button:hover { background: #fbf1e3; }
+.ib-sheet button.bad { color: #b42318; }
+.ib-sheet button.cancel { border-bottom: 0; border-top: 6px solid var(--bg); color: var(--muted); }
+
+/* an iPad or a computer: the red bar above is CustomerNav; the list is a card */
+@media (min-width: 768px) {
+  .ibx.phone { max-width: none; padding-bottom: 40px; }
+  .ib-head { position: static; background: none; color: var(--ink); }
+  .ib-bar { padding: 0 0 4px; min-height: 40px; }
+  .ib-bar h1 { font-size: 22px; }
+  .ib-ic { background: #fff; border: 1px solid var(--line); color: var(--ink); }
+  .ib-tools { position: static; padding: 6px 0 10px; background: none; }
+  .ib-list { border: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+  .ib-err { margin: 0 0 10px; }
+  .ib-mask { align-items: center; }
+  .ib-sheet { max-width: 360px; border-radius: 16px; }
+}
+</style>

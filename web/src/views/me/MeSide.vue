@@ -6,15 +6,16 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { avatarUrl, displayName, me } from './me'
-import { onOwnSite, ownSite, ownSlug } from '../../site'
+import { onOwnSite } from '../../site'
+import { inboxCount } from '../../inboxBadge'
 import '../jobs/jobNav'
 import '../market/marketNav'
 
 const route = useRoute()
 interface Link { to: string; key: string; icon: string; dot?: boolean }
-// a store's own page keeps the pages of that store; its messages are the chat with it
+// a store's own page keeps the pages of that store
 const groups = computed(() => allGroups.value
-  .map(g => ({ ...g, links: g.links.map(l => l.to === '/me/messages' && ownSite() ? { ...l, to: `/chat/${ownSlug()}` } : l).filter(l => onOwnSite(l.to)) }))
+  .map(g => ({ ...g, links: g.links.filter(l => onOwnSite(l.to)) }))
   .filter(g => g.links.length))
 // Only a customer with an old platform balance still sees it (BALANCE_REVIEW Q2).
 const legacy = computed(() => (me.profile?.wallets ?? []).some(w => w.balance !== 0 || w.bonus !== 0))
@@ -31,7 +32,7 @@ const allGroups = computed<{ key: string; links: Link[] }[]>(() => [
   { key: 'cn.g_daily', links: [
     { to: '/me/addresses', key: 'me.addresses', icon: 'M12 13a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2zM12 21s6.5-5.8 6.5-10.6a6.5 6.5 0 0 0-13 0C5.5 15.2 12 21 12 21z' },
     { to: '/me/favorites', key: 'me.favorites', icon: 'M12 20s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z' },
-    { to: '/me/messages', key: 'me.messages', dot: !!me.profile && me.profile.unread + me.profile.chat_unread > 0, icon: 'M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5zM8.5 10h.01M12 10h.01M15.5 10h.01' },
+    { to: '/messages', key: 'me.messages', dot: inboxCount.value > 0, icon: 'M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5l-4.5 4v-4H7a2.5 2.5 0 0 1-2.5-2.5zM8.5 10h.01M12 10h.01M15.5 10h.01' },
     { to: '/me/support', key: 'me.support', icon: 'M5 13v-1a7 7 0 0 1 14 0v1M5 13h2.5v5H6a1 1 0 0 1-1-1zM19 13h-2.5v5H18a1 1 0 0 0 1-1zM16.5 18c0 1.7-1.5 2.5-3.5 2.5' },
   ] },
   { key: 'cn.g_more', links: [

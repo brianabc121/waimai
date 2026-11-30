@@ -141,8 +141,7 @@ await desk.click(tid('send-to-x'))
 step('"发给顾客" on a product finds B by the order number and counts as an offer')
 
 // ---- B: the chat row says so, the card has "不再接收" ----
-await b.goto(BASE + '/me/messages')
-await b.click(tid('msg-tab-chats'))
+await b.goto(BASE + '/messages')
 const bChat = b.locator(tid('chat-row'), { has: b.locator(tid('chat-row-promo')) }).first()
 await bChat.waitFor()
 await b.screenshot({ path: `${SHOTS}/cardsends-list.png` })

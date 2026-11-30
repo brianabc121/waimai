@@ -120,7 +120,7 @@ await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 2, 
 step('the platform marks a question resolved; the next message opens it again')
 
 // ---- the customer's message list keeps support on top ----
-await page.goto(BASE + '/me/messages')
+await page.goto(BASE + '/messages')
 await page.waitForSelector(tid('chat-row-support'))
 await page.screenshot({ path: `${SHOTS}/support-me-messages.png` })
 const adminPhone = await (await browser.newContext(phoneSize)).newPage()
