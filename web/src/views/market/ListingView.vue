@@ -131,7 +131,7 @@ async function remove() {
 </script>
 
 <template>
-  <MePage :title="t('xz.detail')" open back="/market" active="home">
+  <MePage :title="t('xz.detail')" open back="/market" active="plaza">
     <template #right><button type="button" class="dots" :aria-label="t('more')" data-testid="listing-menu" @click="menu = !menu">⋯</button></template>
     <div v-if="menu" class="menu card" data-testid="listing-menu-list">
       <button type="button" @click="share(); menu = false">{{ t('xz.share') }}</button>

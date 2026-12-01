@@ -75,7 +75,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <MePage :title="t('jb.title')" open back="/" active="home">
+  <MePage :title="t('jb.title')" open back="/plaza" active="plaza">
     <template #right><router-link :to="customer.verified ? '/me/jobs' : loginRoute('/me/jobs')" class="mine" :title="t('jb.mine')" :aria-label="t('jb.mine')" data-testid="jobs-mine">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg><span class="lbl">{{ t('jb.mine') }}</span></router-link></template>
     <div class="jhead">

@@ -5,6 +5,8 @@
 // search; under it the topics. "发言" writes in this city. A city has its
 // own address too, /plaza/<country>/<city> (docs/SEO_DESIGN.md §8.7): it
 // opens that city, and changing the city there changes the address.
+// Above the posts, the two channels 二手闲置 and 求职招聘 (they moved here from
+// the mall's home, brian 2026-12-01).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
@@ -15,6 +17,8 @@ import { fx, note, signedIn } from '../feed/feed'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
 import { loadProfile } from '../me/me'
+import JobsChannel from './JobsChannel.vue'
+import MarketChannel from './MarketChannel.vue'
 import PlazaCards from './PlazaCards.vue'
 import PlazaCities from './PlazaCities.vue'
 
@@ -143,6 +147,7 @@ const login = () => signedIn(router)
     </nav>
 
     <main class="pbody">
+      <div v-if="!ask.q && !ask.topic" class="chans" data-testid="plaza-channels"><MarketChannel :country="city?.country" /><JobsChannel :country="city?.country" /></div>
       <div v-if="banner" class="pnote" data-testid="plaza-banner">{{ banner }}</div>
       <div v-if="state.error" class="banner bad" data-testid="plaza-error">{{ state.error }}</div>
       <div v-if="!city && !choosing && !state.error" class="empty">{{ t('pz.pick_hint') }}
@@ -185,6 +190,8 @@ const login = () => signedIn(router)
 .topics button { flex: none; border: 1px solid #ddc9ad; background: var(--paper); color: var(--ink); border-radius: 999px; padding: 5px 14px; font-size: 14px; cursor: pointer; }
 .topics button.on { background: #3b1f14; border-color: #3b1f14; color: #fff; }
 .pbody { max-width: 1240px; margin: 0 auto; padding: 0 10px; }
+.chans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.chans:empty { display: none; }
 .pnote { background: var(--gold-soft); color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 13px; margin-bottom: 10px; }
 .banner { margin-bottom: 10px; }
 .empty { display: grid; justify-items: center; gap: 14px; text-align: center; color: var(--muted); padding: 60px 20px; font-size: 14px; margin: 0; }
@@ -201,6 +208,7 @@ const login = () => signedIn(router)
   .psearch { padding: 6px 20px 0; }
   .psearch input { border: 1px solid var(--line); }
   .topics, .pbody { padding-inline: 20px; }
+  .chans { grid-template-columns: repeat(2, minmax(0, 340px)); gap: 14px; margin-bottom: 14px; }
   .fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
 }
 </style>

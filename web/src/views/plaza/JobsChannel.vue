@@ -1,17 +1,21 @@
 <script setup lang="ts">
-// The jobs channel's card in the mall (docs/SECONDHAND_JOBS_DESIGN.md §5.1):
-// how many stores near are hiring and for what, and the best pay. A country
-// that turned the channel off shows no card.
+// The jobs channel's card at the top of the plaza (it was on the mall's home
+// until 2026-12-01, docs/SECONDHAND_JOBS_DESIGN.md §5.1): how many stores
+// near are hiring and for what, and the best pay. Where the customer is comes
+// from the mall's place, else the plaza's city's country. A country that
+// turned the channel off shows no card.
 import { computed, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { catName, jobsHome, payText, type JobsHome } from '../../jobs'
 import { mall } from '../../mall'
 
+const props = defineProps<{ country?: string }>()
 const home = ref<JobsHome | null>(null)
-const key = computed(() => [mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.country_code].join('|'))
+const cc = computed(() => mall.loc?.region?.country_code || props.country || undefined)
+const key = computed(() => [mall.loc?.lat, mall.loc?.lng, cc.value].join('|'))
 watch(key, async () => {
   const l = mall.loc
-  home.value = await jobsHome(l?.lat, l?.lng, l?.region?.country_code).catch(() => null)
+  home.value = await jobsHome(l?.lat, l?.lng, cc.value).catch(() => null)
 }, { immediate: true })
 const sub = computed(() => {
   const h = home.value
@@ -22,9 +26,9 @@ const sub = computed(() => {
 </script>
 
 <template>
-  <router-link v-if="home?.on" to="/jobs" class="jch" data-testid="mall-jobs-card">
+  <router-link v-if="home?.on" to="/jobs" class="jch" data-testid="plaza-jobs-card">
     <b><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg>{{ t('jb.nav') }}</b>
-    <small data-testid="mall-jobs-sub">{{ sub }}</small>
+    <small data-testid="plaza-jobs-sub">{{ sub }}</small>
     <span v-if="home.top" class="top">{{ t('jb.home_top', { pay: payText(home.top) }) }}</span>
   </router-link>
 </template>

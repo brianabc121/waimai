@@ -62,7 +62,7 @@ function applied(id: number) { applying.value = false; say(t('jb.apply_done')); 
 </script>
 
 <template>
-  <MePage :title="t('jb.detail')" open back="/jobs" active="home">
+  <MePage :title="t('jb.detail')" open back="/jobs" active="plaza">
     <div v-if="error" class="banner bad" data-testid="job-error">{{ error }}</div>
     <div v-else-if="!job" class="muted">{{ t('loading') }}</div>
     <template v-else>

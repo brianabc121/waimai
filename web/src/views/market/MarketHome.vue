@@ -61,7 +61,7 @@ onMounted(() => { void load(); void start() })
 </script>
 
 <template>
-  <MePage :title="t('xz.title')" open back="/" active="home">
+  <MePage :title="t('xz.title')" open back="/plaza" active="plaza">
     <template #right><router-link :to="customer.verified ? '/me/listings' : loginRoute('/me/listings')" class="mine" :title="t('xz.mine')" :aria-label="t('xz.mine')" data-testid="market-mine">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8" /></svg><span class="lbl">{{ t('xz.mine') }}</span></router-link></template>
     <div class="mhead">
