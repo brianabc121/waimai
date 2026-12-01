@@ -261,6 +261,8 @@ async function loadClip() {
   } catch { /* the bar shows without buttons */ }
 }
 const chatOn = computed(() => !!box.value?.enabled)
+// a new customer with a few chats at most: the list says how a chat starts (mockup plaza-inbox-redesign/03)
+const fewChats = computed(() => !!box.value && chatOn.value && !ownSite() && !archived.value && !needle.value && !ftype.value && filter.value === 'all' && here.value.length <= 3)
 function pasteTo(r: InboxRow): string {
   if (!clip.now || !chatOn.value) return ''
   if (r.kind === 'support') return targets.value.some(x => x.kind === 'support') ? 'support' : ''
@@ -286,22 +288,22 @@ function back() { void router.replace('/messages') }
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         </router-link>
       </div>
-    </header>
-
-    <div class="ib-tools">
       <label class="ib-search">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
         <input v-model="q" type="search" maxlength="40" :placeholder="t('ix.search')" data-testid="inbox-search" />
       </label>
+
+    <div class="ib-tools">
       <div v-if="needle || ftype" class="ib-chips" data-testid="find-types">
         <button v-for="f in FIND_TYPES" :key="f" type="button" class="ib-chip" :class="{ on: ftype === f }" :aria-pressed="ftype === f" :data-type="f" data-testid="find-type" @click="ftype = ftype === f ? '' : f">
           {{ t('ix.find_t_' + f) }}</button>
       </div>
       <div v-else class="ib-chips" role="tablist">
         <button v-for="f in chips" :key="f" type="button" role="tab" class="ib-chip" :class="{ on: filter === f }" :aria-selected="filter === f" :data-filter="f" data-testid="inbox-filter" @click="filter = f">
-          {{ t('ix.f_' + f) }}<i v-if="chipNum(f)">{{ num(chipNum(f)) }}</i></button>
+          {{ t('ix.f_' + f) }}<i v-if="chipNum(f)" :class="{ g: f !== 'unread' }">{{ num(chipNum(f)) }}</i></button>
       </div>
     </div>
+    </header>
 
     <div v-if="!outbox.online" class="ib-offline" role="status" data-testid="inbox-offline">{{ t('ix.offline') }}</div>
     <div v-else-if="error" class="banner bad ib-err">{{ error }}</div>
@@ -351,7 +353,7 @@ function back() { void router.replace('/messages') }
           @click="open($event, r)" @contextmenu.prevent="openSheet(r)" @pointerdown="down($event, r)" @pointermove="move" @pointerup="up" @pointercancel="up">
           <span class="ava" :class="'a-' + r.kind" :style="r.kind === 'store' && r.face?.color && !r.face.logo ? { background: r.face.color } : undefined">
             <template v-if="r.kind === 'store'"><img v-if="pic(r.face?.logo)" :src="r.face!.logo" alt="" @error="noPic(r.face!.logo)" /><template v-else>{{ initial(rowName(r)) }}</template></template>
-            <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}</template>
+            <template v-else-if="r.kind === 'support'">{{ t('sp.ava') }}<i class="sh" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z" /></svg></i></template>
             <svg v-else-if="r.kind === 'rider'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3" /><circle cx="18" cy="17" r="3" /><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18" /></svg>
             <template v-else-if="r.kind === 'group'"><img v-if="pic(r.group?.brand.logo)" :src="r.group!.brand.logo" alt="" @error="noPic(r.group!.brand.logo)" /><template v-else>{{ initial(r.group?.brand.name ?? '') }}</template><i class="q">{{ t('grp.mark') }}</i></template>
             <template v-else-if="r.kind === 'deal'"><img v-if="r.deal?.listing.cover" :src="r.deal.listing.cover.url" alt="" /><template v-else>{{ initial(rowName(r)) }}</template></template>
@@ -404,9 +406,22 @@ function back() { void router.replace('/messages') }
         </a>
         <div v-if="!finding && !hitRows.length && (ftype || !shown.length)" class="ib-empty" data-testid="find-none">{{ t('ix.find_none') }}</div>
       </template>
-      <div v-if="box && !shown.length && !(archivedCount && !archived && !needle && filter === 'all') && !(needle || ftype)" class="ib-empty" data-testid="chats-empty">
+      <div v-if="box && !shown.length && !fewChats && !(archivedCount && !archived && !needle && filter === 'all') && !(needle || ftype)" class="ib-empty" data-testid="chats-empty">
         {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : chatOn ? t('ix.none') : t('ch.off') }}</div>
-      <p v-if="shown.length && !archived" class="ib-keep">{{ t('ch.keep') }}</p>
+      <p v-if="shown.length && !archived" class="ib-keep">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>{{ t('ch.keep') }}</p>
+      <!-- few chats yet (a new customer): how a chat starts, and two ways on -->
+      <div v-if="fewChats" class="ib-start" data-testid="inbox-start">
+        <svg viewBox="0 0 120 84" width="120" height="84" aria-hidden="true"><ellipse cx="60" cy="78" rx="44" ry="5" fill="#efdcc0" /><rect x="14" y="10" width="62" height="40" rx="14" fill="#a02c20" /><path d="M26 50l-6 12 16-12z" fill="#a02c20" /><circle cx="34" cy="30" r="3.5" fill="#f4cf73" /><circle cx="45" cy="30" r="3.5" fill="#f4cf73" /><circle cx="56" cy="30" r="3.5" fill="#f4cf73" /><rect x="58" y="34" width="50" height="32" rx="12" fill="#fbe7b3" /><path d="M98 66l6 10-14-10z" fill="#fbe7b3" /><path d="M70 50h26" stroke="#c9962b" stroke-width="3" stroke-linecap="round" /></svg>
+        <b>{{ t('ix.start_t') }}</b>
+        <p>{{ t('ix.start_s') }}</p>
+        <div class="ib-quick">
+          <router-link to="/" data-testid="inbox-start-home"><span class="qi home"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z" /></svg></span>
+            <span><b>{{ t('ix.go_home') }}</b><small>{{ t('ix.go_home_s') }}</small></span></router-link>
+          <router-link to="/me/support/chat" data-testid="inbox-start-support"><span class="qi sup"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z" /></svg></span>
+            <span><b>{{ t('ix.go_support') }}</b><small>{{ t('ix.go_support_s') }}</small></span></router-link>
+        </div>
+      </div>
     </main>
    </CustomerFrame>
     <CustomerTabs active="messages" />
@@ -435,26 +450,29 @@ function back() { void router.replace('/messages') }
 <style scoped>
 .ibx { font-size: 14px; min-height: 100vh; background: var(--bg); padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px); }
 .ib-head { position: sticky; top: 0; z-index: 12; background: var(--red-bg); color: #fff6e3; }
-.ib-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px 6px 16px; }
+.ib-bar { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 12px 2px 16px; }
 .ib-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-back { border: 0; background: none; color: inherit; padding: 6px; margin-inline-start: -10px; display: flex; cursor: pointer; border-radius: 50%; }
 .ib-ic { width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 246, 227, .16); color: inherit; display: grid; place-items: center; flex: none; }
-.ib-tools { position: sticky; top: 56px; z-index: 11; background: var(--bg); padding: 10px 12px 6px; display: grid; gap: 8px; }
-.ib-search { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; color: #b3a393; }
-.ib-search:focus-within { border-color: var(--red); color: var(--ink); }
-.ib-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; font-size: 14px; color: var(--ink); outline: none; box-shadow: none; }
-.ib-search input::placeholder { color: #b3a393; }
+/* the search in the red head, the filters under it on the page's cream */
+.ib-search { display: flex; align-items: center; gap: 8px; margin: 2px 14px 12px; height: 38px; background: rgba(255, 250, 242, .95); border: 1px solid transparent; border-radius: 19px; padding: 0 14px; color: #a8968a; }
+.ib-search:focus-within { color: var(--ink); background: #fff; }
+.ib-search input { flex: 1; min-width: 0; width: auto; border: 0; background: none; padding: 0; height: 36px; font-size: 14px; color: var(--ink); outline: none; box-shadow: none; }
+.ib-search input::placeholder { color: #a8968a; }
+.ib-tools { background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--line); }
 .ib-sec { margin: 0; padding: 10px 16px 6px; font-size: 12px; color: var(--muted); background: #f7f0e6; }
 .ib-hit .last .th { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; vertical-align: middle; margin-inline-end: 6px; }
-.ib-chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ib-chips { display: flex; gap: 20px; height: 42px; align-items: stretch; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .ib-chips::-webkit-scrollbar { display: none; }
-.ib-chip { flex: none; border: 1px solid var(--line); border-radius: 16px; padding: 3px 12px; font-size: 13px; white-space: nowrap; background: #fff; color: #5b4638; cursor: pointer; }
-.ib-chip.on { background: var(--red); border-color: var(--red); color: #fff6e3; font-weight: 700; }
-.ib-chip i { font-style: normal; font-size: 11px; opacity: .85; margin-inline-start: 4px; }
-.ib-err { margin: 0 12px 8px; }
-.ib-offline { margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; background: #fff3c4; color: #6b4e00; font-size: 12.5px; text-align: center; }
-.ib-list { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.ib-arch { display: flex; gap: 14px; align-items: center; padding: 11px 16px 11px 26px; border-bottom: 1px solid var(--line); color: #5b4638; font-size: 14px; font-weight: 500; }
+.ib-chip { position: relative; flex: none; display: inline-flex; align-items: center; gap: 3px; border: 0; border-radius: 0; padding: 0; min-height: 0; font-size: 14.5px; white-space: nowrap; background: none; color: #7b6657; cursor: pointer; }
+.ib-chip.on { color: var(--red); font-weight: 700; }
+.ib-chip.on::after { content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 2.5px; border-radius: 2px; background: var(--red); }
+.ib-chip i { font-style: normal; font-size: 10.5px; font-weight: 700; min-width: 16px; height: 16px; line-height: 16px; padding: 0 4px; border-radius: 8px; text-align: center; background: #e03131; color: #fff; }
+.ib-chip i.g { background: #cbbfb0; }
+.ib-err { margin: 10px 12px 8px; }
+.ib-offline { margin: 10px 12px 8px; padding: 8px 12px; border-radius: 10px; background: #fff3c4; color: #6b4e00; font-size: 12.5px; text-align: center; }
+.ib-list { background: var(--paper); }
+.ib-arch { display: flex; gap: 14px; align-items: center; padding: 11px 16px 11px 28px; border-bottom: 1px solid #f0e6d7; color: #5b4638; font-size: 14px; font-weight: 500; }
 .ib-arch .n { margin-inline-start: auto; color: var(--muted); font-size: 13px; }
 .ib-arch .n.hot { color: var(--red); font-weight: 700; }
 .ib-note { margin: 0; padding: 10px 16px; font-size: 12px; color: var(--muted); line-height: 1.6; border-bottom: 1px solid var(--line); background: #fdf6ea; }
@@ -465,29 +483,32 @@ function back() { void router.replace('/messages') }
 .ib-paste { flex: none; border: 1px solid var(--red); background: #fff; color: var(--red); border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
 
 /* one conversation; the swipe slides it over the actions underneath */
-.ib-sw { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.ib-sw { position: relative; overflow: hidden; }
+/* the line between two rows starts after the picture */
+.ib-sw::after { content: ""; position: absolute; z-index: 2; inset-inline-start: 74px; inset-inline-end: 0; bottom: 0; height: 1px; background: #f0e6d7; pointer-events: none; }
 .ib-acts { position: absolute; top: 0; bottom: 0; display: flex; }
 .ib-acts.left { inset-inline-start: 0; }
 .ib-acts.right { inset-inline-end: 0; }
 .ib-acts button { flex: 1; border: 0; color: #fff; font-size: 12px; display: grid; place-items: center; align-content: center; gap: 3px; cursor: pointer; padding: 0 2px; }
 .act-pin { background: #b98a2f; } .act-mute { background: #6b7280; } .act-arch { background: #3b6ea8; } .act-read { background: #2f9e44; } .act-more { background: #8a7a6a; }
-.ib-row { position: relative; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: var(--paper); color: var(--ink);
+.ib-row { position: relative; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 11px 14px; background: var(--paper); color: var(--ink);
   transition: transform .18s ease; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .ib-sw.live .ib-row { transition: none; }
-.ib-row.pin { background: #fdf3e2; }
+.ib-row.pin { background: #fdf4e4; }
 .ib-row:hover { background: #fbf1e3; }
 .ib-row.pin:hover { background: #f9ebd3; }
-.ava { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; flex: none; position: relative; background: var(--red); color: #fff6e3; font-size: 17px; font-weight: 700; }
+.ava { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; position: relative; background: var(--red); color: #fff6e3; font-size: 18px; font-weight: 700; }
 .ava img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .ava.a-store { background: var(--gold); color: var(--red); }
-.ava.a-support { background: var(--red-deep); color: var(--gold); border: 2px solid var(--gold); }
-.ava.a-rider { background: #0f5132; color: #fff; }
-.ava.a-notices { background: #efe4d2; color: var(--red); }
+.ava.a-support { background: radial-gradient(circle at 35% 30%, #b83a2b, #8f251b); color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
+.ava .sh { position: absolute; inset-inline-end: -2px; bottom: -2px; width: 18px; height: 18px; border-radius: 50%; background: var(--gold); color: var(--red-deep); display: grid; place-items: center; border: 2px solid var(--paper); font-style: normal; }
+.ava.a-rider { background: #2f7d4f; color: #fff; }
+.ava.a-notices { background: var(--gold-soft); color: var(--red); }
 .ava.a-deal { background: linear-gradient(135deg, #d7c6b0, #9f8a72); }
 .ava.a-job { background: #5b6b8a; }
 .ava .q { position: absolute; inset-inline-end: -4px; bottom: -3px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; border: 1.5px solid var(--paper); font-style: normal; }
 .mid { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.nm { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 15px; }
+.nm { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 15.5px; }
 .nm b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .last { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; }
 .last .tick { display: inline-flex; vertical-align: -3px; margin-inline-end: 3px; color: #c9962b; }
@@ -499,11 +520,11 @@ function back() { void router.replace('/messages') }
 .tg em.t-promo { background: #fdecea; color: #b42318; }
 .tg em.t-deal, .tg em.t-job { background: #eceef1; color: #6b7280; }
 .side { display: grid; justify-items: end; gap: 4px; flex: none; align-self: stretch; align-content: center; }
-.tm { font-size: 12px; color: #a08f80; white-space: nowrap; }
+.tm { font-size: 12px; color: #a8968a; white-space: nowrap; }
 .tm.hot { color: var(--red); font-weight: 700; }
 .icons { display: flex; gap: 4px; color: #b3a393; align-items: center; min-height: 20px; }
-.badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e03131; color: #fff; font-size: 11.5px; font-weight: 700; font-style: normal; }
-.badge.grey { background: #c9bfb2; }
+.badge { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: #e03131; color: #fff; font-size: 11.5px; font-weight: 700; font-style: normal; }
+.badge.grey { background: #cdbfae; }
 .badge.mark { min-width: 12px; width: 12px; height: 12px; padding: 0; }
 .ib-more { display: none; position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--muted); cursor: pointer; place-items: center; }
 @media (hover: hover) and (pointer: fine) {
@@ -511,7 +532,19 @@ function back() { void router.replace('/messages') }
   .ib-row:hover .side { visibility: hidden; }
 }
 .ib-empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 13px; line-height: 1.7; }
-.ib-keep { text-align: center; color: var(--muted); font-size: 12px; margin: 0; padding: 14px; }
+.ib-keep { display: flex; align-items: center; justify-content: center; gap: 5px; color: #b3a393; font-size: 12px; margin: 0; padding: 16px 14px 10px; background: var(--bg); }
+/* few chats yet: how one starts, and two ways on */
+.ib-start { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 8px 14px 18px; background: var(--bg); color: var(--muted); font-size: 13px; line-height: 1.6; }
+.ib-start > b { font-size: 16px; color: var(--ink); }
+.ib-start p { margin: 0; max-width: 300px; }
+.ib-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 420px; margin-top: 8px; text-align: start; }
+.ib-quick a { display: flex; align-items: center; gap: 9px; background: #fff; border-radius: 12px; padding: 10px; box-shadow: 0 2px 8px rgba(90, 40, 15, .06); color: var(--ink); text-decoration: none; min-width: 0; }
+.ib-quick a > span:last-child { min-width: 0; display: grid; }
+.ib-quick b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-quick small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-quick .qi { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
+.ib-quick .qi.home { background: var(--gold-soft); color: var(--red); }
+.ib-quick .qi.sup { background: var(--red); color: var(--gold); }
 
 /* the long press: a sheet from the bottom */
 .ib-mask { position: fixed; inset: 0; z-index: 60; background: rgba(40, 20, 10, .42); display: flex; align-items: flex-end; justify-content: center; }
@@ -530,8 +563,12 @@ function back() { void router.replace('/messages') }
   .ib-bar { padding: 0 0 4px; min-height: 40px; }
   .ib-bar h1 { font-size: 22px; }
   .ib-ic { background: #fff; border: 1px solid var(--line); color: var(--ink); }
-  .ib-tools { position: static; padding: 6px 0 10px; background: none; }
+  .ib-search { margin: 6px 0 4px; background: #fff; border-color: var(--line); }
+  .ib-search:focus-within { border-color: var(--red); }
+  .ib-tools { background: none; margin-bottom: 12px; }
+  .ib-chips { padding: 0 2px; }
   .ib-list { border: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+  .ib-keep, .ib-start { background: var(--paper); }
   .ib-err { margin: 0 0 10px; }
   .ib-mask { align-items: center; }
   .ib-sheet { max-width: 360px; border-radius: 16px; }
@@ -540,8 +577,10 @@ function back() { void router.replace('/messages') }
 .ibx.in-pane { min-height: 0; padding: 0; background: var(--paper); }
 .ibx.in-pane .ib-head { position: sticky; top: 0; z-index: 12; background: var(--paper); }
 .ibx.in-pane .ib-bar { padding: 12px 14px 2px 18px; min-height: 52px; }
-.ibx.in-pane .ib-tools { position: sticky; top: 52px; z-index: 11; background: var(--paper); padding: 6px 14px 10px; }
-.ibx.in-pane .ib-list { border-radius: 0; box-shadow: none; border-top: 1px solid var(--line); }
+.ibx.in-pane .ib-search { margin: 6px 14px 4px; }
+.ibx.in-pane .ib-tools { background: var(--paper); margin-bottom: 0; }
+.ibx.in-pane .ib-chips { padding: 0 16px; }
+.ibx.in-pane .ib-list { border-radius: 0; box-shadow: none; }
 .ibx.in-pane .ib-err { margin: 0 14px 10px; }
 .ib-row.on, .ib-row.on:hover { background: #f8e8d2; box-shadow: inset 3px 0 0 var(--red); }
 </style>

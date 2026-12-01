@@ -96,8 +96,8 @@ async function openAddressMap(page) {
 }
 
 // toPlaza goes from the mall's home to the plaza with the bottom tab (a phone),
-// where the channels 二手闲置 and 求职招聘 are. A plaza with no city open there
-// first asks for a city: that is closed again, the channels are there either way.
+// whose bar has the channels 动态 · 二手闲置 · 求职招聘. A plaza with no city
+// open there first asks for a city: that is closed again, the bar is there either way.
 async function toPlaza(page) {
   await page.click('[data-testid=tab-plaza]')
   await page.waitForURL(u => u.pathname === '/plaza')

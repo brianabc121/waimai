@@ -1,16 +1,18 @@
 <script setup lang="ts">
-// The jobs channel (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 06): the
-// kinds of job in a row, nearest / newest / best paid, a filter, and the
-// jobs of stores near the mall's place. No guessing what someone likes.
+// The jobs channel (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 06), one of
+// the plaza's three channels since 2026-12-01 (PlazaFrame: the mall's place
+// and the search are in the plaza's bar): nearest / newest / best paid, a
+// filter, the kinds of job in a row, and the jobs of stores near the mall's
+// place. No guessing what someone likes.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { customer, loadCustomer, loginRoute } from '../../customer'
+import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { FILTER_PERKS, catName, jobError, jobs, langName, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
-import MePage from '../me/MePage.vue'
+import PlazaFrame from '../plaza/PlazaFrame.vue'
 import JobItem from './JobItem.vue'
 
 const router = useRouter()
@@ -75,34 +77,27 @@ onMounted(async () => {
 </script>
 
 <template>
-  <MePage :title="t('jb.title')" open back="/plaza" active="plaza">
-    <template #right><router-link :to="customer.verified ? '/me/jobs' : loginRoute('/me/jobs')" class="mine" :title="t('jb.mine')" :aria-label="t('jb.mine')" data-testid="jobs-mine">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg><span class="lbl">{{ t('jb.mine') }}</span></router-link></template>
-    <div class="jhead">
-      <button type="button" class="where" data-testid="jobs-loc" @click="showLoc = true">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
-        <span>{{ t('jb.near') }} · {{ place }}</span><span class="chev">▾</span>
-      </button>
-      <span v-if="spot" class="muted small">{{ ask.km ? t('jb.range', { km: ask.km }) : t('jb.city') }}</span>
+  <PlazaFrame channel="jobs" data-testid="jobs-home" :where="place" where-id="jobs-loc"
+    v-model="typed" :query="ask.q" :placeholder="t('jb.search_ph')" search-id="jobs-search" @search="search" @clear="typed = ''; ask.q = ''" @where="showLoc = true">
+    <div v-if="noCard" class="cardtip" data-testid="jobs-card-tip">
+      <span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
+      <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
+      <button type="button" class="btn gold small" data-testid="jobs-card-go" @click="goCard">{{ t('jb.card_go') }}</button>
     </div>
-    <form class="jsearch" role="search" @submit.prevent="search">
-      <input v-model="typed" type="search" enterkeyhint="search" :placeholder="t('jb.search_ph')" data-testid="jobs-search" />
-      <button v-if="ask.q" type="button" class="btn link small" @click="typed = ''; ask.q = ''">✕</button>
-    </form>
-    <div class="jcats" data-testid="jobs-cats">
+    <div class="pz-sub">
+      <div class="pz-seg" role="tablist">
+        <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" role="tab" :aria-selected="ask.sort === s" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
+      </div>
+      <div class="pz-end">
+        <span v-if="spot">{{ ask.km ? t('jb.range', { km: ask.km }) : t('jb.city') }}</span>
+        <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="jobs-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
+      </div>
+    </div>
+    <nav class="pz-chips" data-testid="jobs-cats">
       <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
       <button v-for="c in cats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
-    </div>
-    <div class="jsorts">
-      <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
-      <button type="button" class="filt" :class="{ on: filters }" data-testid="jobs-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template> ▿</button>
-    </div>
-
-    <div v-if="noCard" class="cardtip" data-testid="jobs-card-tip">
-      <span class="ic">🪪</span>
-      <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
-      <button type="button" class="btn primary small" data-testid="jobs-card-go" @click="goCard">{{ t('jb.card_go') }}</button>
-    </div>
+    </nav>
 
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-else-if="!on" class="card empty">{{ t('jb.off') }}</div>
@@ -115,60 +110,43 @@ onMounted(async () => {
       <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="jobs-more" @click="load(false)">{{ t('jb.more') }}</button>
       <p v-else-if="spot && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
     </template>
-
-    <div v-if="showFilter" class="sheet-mask jfilt" @click.self="showFilter = false">
-      <form class="sheet" data-testid="jobs-filter-sheet" @submit.prevent="applyFilter">
-        <div class="sheet-head"><b>{{ t('jb.filter') }}</b></div>
-        <div class="sheet-body">
-          <h4>{{ t('jb.f.kind') }}</h4>
-          <div class="chips"><button v-for="k in ['full', 'part']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
-          <h4>{{ t('jb.f.min_pay') }}</h4>
-          <div class="pay"><input v-model="ask.minPay" type="number" min="0" inputmode="decimal" data-testid="jobs-min-pay" />
-            <div class="seg"><button v-for="u in ['hour', 'day', 'month']" :key="u" type="button" :class="{ on: ask.minUnit === u }" @click="ask.minUnit = u">{{ t('jb.unit.' + u) }}</button></div></div>
-          <small class="muted">{{ t('jb.f.pay_hint') }}</small>
-          <h4>{{ t('jb.f.perks') }}</h4>
-          <div class="chips"><button v-for="p in FILTER_PERKS" :key="p" type="button" :class="{ on: ask.perks.includes(p) }" :data-fperk="p" @click="toggle(ask.perks, p)">{{ perkName(p) }}</button></div>
-          <h4>{{ t('jb.f.lang') }}</h4>
-          <div class="chips"><button v-for="l in FILTER_LANGS" :key="l" type="button" :class="{ on: ask.lang === l }" @click="ask.lang = ask.lang === l ? '' : l">{{ langName(l) }}</button></div>
-          <template v-if="spot"><h4>{{ t('jb.f.km') }}</h4>
-            <div class="chips"><button v-for="k in KMS" :key="k" type="button" :class="{ on: ask.km === k }" @click="ask.km = k">{{ kmText(k) }}</button></div></template>
-        </div>
-        <div class="sheet-foot two">
-          <button type="button" class="btn" @click="resetFilter">{{ t('jb.f.reset') }}</button>
-          <button class="btn primary" data-testid="jobs-filter-go">{{ t('jb.f.show') }}</button>
-        </div>
-      </form>
-    </div>
     <CityLinks kind="jobs" />
-    <MallLocation v-if="showLoc" @close="showLoc = false" />
-  </MePage>
+
+    <template #after>
+      <div v-if="showFilter" class="sheet-mask jfilt" @click.self="showFilter = false">
+        <form class="sheet" data-testid="jobs-filter-sheet" @submit.prevent="applyFilter">
+          <div class="sheet-head"><b>{{ t('jb.filter') }}</b></div>
+          <div class="sheet-body">
+            <h4>{{ t('jb.f.kind') }}</h4>
+            <div class="chips"><button v-for="k in ['full', 'part']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
+            <h4>{{ t('jb.f.min_pay') }}</h4>
+            <div class="pay"><input v-model="ask.minPay" type="number" min="0" inputmode="decimal" data-testid="jobs-min-pay" />
+              <div class="seg"><button v-for="u in ['hour', 'day', 'month']" :key="u" type="button" :class="{ on: ask.minUnit === u }" @click="ask.minUnit = u">{{ t('jb.unit.' + u) }}</button></div></div>
+            <small class="muted">{{ t('jb.f.pay_hint') }}</small>
+            <h4>{{ t('jb.f.perks') }}</h4>
+            <div class="chips"><button v-for="p in FILTER_PERKS" :key="p" type="button" :class="{ on: ask.perks.includes(p) }" :data-fperk="p" @click="toggle(ask.perks, p)">{{ perkName(p) }}</button></div>
+            <h4>{{ t('jb.f.lang') }}</h4>
+            <div class="chips"><button v-for="l in FILTER_LANGS" :key="l" type="button" :class="{ on: ask.lang === l }" @click="ask.lang = ask.lang === l ? '' : l">{{ langName(l) }}</button></div>
+            <template v-if="spot"><h4>{{ t('jb.f.km') }}</h4>
+              <div class="chips"><button v-for="k in KMS" :key="k" type="button" :class="{ on: ask.km === k }" @click="ask.km = k">{{ kmText(k) }}</button></div></template>
+          </div>
+          <div class="sheet-foot two">
+            <button type="button" class="btn" @click="resetFilter">{{ t('jb.f.reset') }}</button>
+            <button class="btn primary" data-testid="jobs-filter-go">{{ t('jb.f.show') }}</button>
+          </div>
+        </form>
+      </div>
+      <MallLocation v-if="showLoc" @close="showLoc = false" />
+    </template>
+  </PlazaFrame>
 </template>
 
 <style scoped>
-.jhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.where { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; color: var(--ink); cursor: pointer; font-size: 14px; min-width: 0; }
-.where span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chev { color: var(--muted); }
-/* the bar is 48px wide on a phone: the icon there, the words beside it from 768px */
-.mine { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 40px; height: 40px; color: #fff; text-decoration: none; }
-.mine .lbl { display: none; }
-@media (min-width: 768px) { .mine { color: var(--red); } .mine .lbl { display: inline; font-size: 14px; } }
-.jsearch { display: flex; align-items: center; gap: 6px; background: var(--paper); border: 1px solid #e8dcc8; border-radius: 12px; padding: 0 6px 0 12px; }
-.jsearch input { flex: 1; min-width: 0; border: 0; background: none; height: 40px; font-size: 15px; outline: none; }
-.jsearch input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-.jcats { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-.jcats::-webkit-scrollbar { display: none; }
-.jcats button { flex: none; border: 1px solid #e3d5c0; background: var(--paper); color: #5b4636; border-radius: 999px; padding: 5px 14px; font-size: 14px; cursor: pointer; }
-.jcats button.on { background: #3b2416; border-color: #3b2416; color: #fff; }
-.jsorts { display: flex; align-items: center; gap: 18px; font-size: 15px; }
-.jsorts button { border: 0; background: none; padding: 4px 0; color: var(--muted); cursor: pointer; font: inherit; }
-.jsorts button.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--red, #9b1c1c); }
-.jsorts .filt { margin-inline-start: auto; box-shadow: none !important; }
-.jsorts .filt.on { color: var(--red, #9b1c1c); }
-.cardtip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed #e5b98c; border-radius: 12px; background: #fff8ee; }
-.cardtip .ic { font-size: 22px; }
+.cardtip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #efd29a; border-radius: 12px; background: linear-gradient(120deg, #fff3d6, #fde2b0); }
+.cardtip .ic { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--red); color: var(--gold); display: grid; place-items: center; }
+.cardtip .btn { flex: none; }
 .cardtip b { display: block; font-size: 14px; }
-.cardtip small { display: block; color: var(--muted); font-size: 12px; }
+.cardtip small { display: block; color: #8a6d4f; font-size: 12px; }
 .grow { flex: 1; min-width: 0; }
 .jlist { display: grid; gap: 10px; }
 .jlist.dim { opacity: .6; }
