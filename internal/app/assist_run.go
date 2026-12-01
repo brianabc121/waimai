@@ -98,6 +98,9 @@ func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	case act == "" && forgetAsked(text):
 		// "忘掉我的信息": deleted there and then (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §6.2)
 		return a.assistForget(ctx, w, latest)
+	case act == "" && last != nil && (last.kind == "voice" || last.kind == "video"):
+		// the assistant does not listen: the staff take it at once
+		return a.assistHandOn(ctx, w, latest, handVoice, nil)
 	case act == "staff" || wantsStaff(text, w.settings.HandoffWords):
 		return a.assistHandOn(ctx, w, latest, handCustomer, nil)
 	case sensitiveKind(text) != "":
@@ -262,6 +265,10 @@ func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reas
 		text = a.sysText(ctx, lang, "sys.ast.unavailable")
 	case reason == handNotTaken && c.Kind == "store":
 		text = a.sysText(ctx, lang, "sys.ast.noted")
+	case reason == handVoice && c.Kind == "support":
+		text = a.sysText(ctx, lang, "sys.ast.voice_support")
+	case reason == handVoice:
+		text = a.sysText(ctx, lang, "sys.ast.voice")
 	case reason == handBlocked:
 		text = a.sysText(ctx, lang, needs) + "\n" + a.handedLine(ctx, w)
 	case reason == handSensitive:

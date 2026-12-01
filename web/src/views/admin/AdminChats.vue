@@ -134,7 +134,7 @@ onMounted(async () => {
   stores.value = await get<{ branches: { id: number; name: string }[] }>('/admin/branches').then(r => r.branches, () => [])
 })
 const who = (r: { customer: string }) => r.customer || t('ax.guest')
-const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
+const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax.from_customer')) + '：' + (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('ax.image') : r.last_kind === 'voice' || r.last_kind === 'video' ? t('ch.kind_' + r.last_kind) : r.last_kind === 'quick' ? t('ch.q.' + r.last_text) : r.last_kind === 'order' ? t('ax.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
 </script>
 
 <template>
@@ -181,8 +181,11 @@ const last = (r: Row) => (r.last_sender === 'store' ? t('ax.from_store') : t('ax
           <button v-if="more" class="btn link small" style="align-self:center" data-testid="ax-earlier" @click="earlier">{{ t('ax.earlier') }}</button>
           <div v-for="m in detail.messages" :key="m.id" class="ax-msg" :class="[m.sender, { bot: m.bot, lit: lit === m.id }]" data-testid="ax-msg" :data-sender="m.sender" :data-bot="m.bot || null" :data-msg-id="m.id">
             <div class="bub"><span v-if="m.kind === 'text' || m.kind === 'system'">{{ m.body }}</span>
+              <span v-else-if="m.kind === 'quick'" data-testid="ax-quick">{{ t('ch.q.' + m.body) }}</span>
               <a v-else-if="m.kind === 'image'" :href="m.body" target="_blank" rel="noopener" data-testid="ax-image"><img :src="m.body" alt="" @error="m.kind = 'system'; m.body = t('ax.img_gone')" /></a>
               <CardMessage v-else-if="m.kind === 'cards' && m.cards?.length" :refs="m.cards" :views="views" :info="m.msg ? infos[m.msg] : undefined" viewer="platform" :mine="m.sender === 'store'" small data-testid="ax-cards" />
+              <audio v-else-if="m.kind === 'voice'" class="ax-audio" :src="m.body" controls preload="none" data-testid="ax-voice"></audio>
+              <video v-else-if="m.kind === 'video'" class="ax-video" :src="m.body" :poster="m.body + '/poster'" controls playsinline preload="none" data-testid="ax-video"></video>
               <StickerMsg v-else-if="m.kind === 'sticker'" :id="Number(m.body)" :side="{ kind: 'platform' }" :mine="m.sender === 'store'" small data-testid="ax-sticker" />
               <span v-else data-testid="ax-order">{{ t('ax.order') }} #{{ m.order_no }}</span>
               <em><i v-if="m.recalled" class="ax-recalled" data-testid="ax-recalled">{{ t('ix.recalled_tag') }} · </i>{{ m.bot ? t('ax.bot') : m.sender === 'store' ? t('ax.from_store') + ' · ' + (m.staff || t('ch.auto')) : t('ax.from_customer') + (m.brand && m.brand !== detail.store_name ? ' → ' + m.brand : '') }} · {{ fmtDateTime(m.sent_at) }}</em></div>

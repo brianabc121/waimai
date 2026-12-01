@@ -482,11 +482,12 @@ func (s *Server) setChatAutoReply(c *gin.Context) {
 		return
 	}
 	var in struct {
-		On   bool   `json:"on"`
-		Text string `json:"text"`
+		On        bool   `json:"on"`
+		Text      string `json:"text"`
+		ReplyTime *bool  `json:"reply_time"`
 	}
 	if bind(c, &in) {
-		reply(c, gin.H{"ok": true}, s.App.SetChatAutoReply(c, bid, in.On, in.Text))
+		reply(c, gin.H{"ok": true}, s.App.SetChatAutoReply(c, bid, in.On, in.Text, in.ReplyTime))
 	}
 }
 

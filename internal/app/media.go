@@ -330,7 +330,7 @@ type MediaFile struct {
 	q       Querier
 	token   string
 	pos     int64
-	// table holds the file: store_media unless it says otherwise
+	// table holds the file: store_media unless it says otherwise (rider_media, chat_media)
 	table string
 }
 
@@ -365,7 +365,7 @@ func (f *MediaFile) Read(p []byte) (int, error) {
 	n := min(int64(len(p)), f.Size-f.pos, 1<<20)
 	var chunk []byte
 	table := "store_media"
-	if f.table == "rider_media" {
+	if f.table == "rider_media" || f.table == "chat_media" {
 		table = f.table
 	}
 	if err := f.q.QueryRow(f.ctx, `SELECT substring(content FROM $2::int FOR $3::int) FROM `+table+` WHERE token=$1`,

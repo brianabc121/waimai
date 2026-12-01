@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -34,6 +35,71 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.PUT("/merchant/branches/:bid/support/messages/:mid/reaction", s.imAct(s.deskIMSides, reactAct))
 	admin.POST("/support/:party/messages/:mid/recall", s.imAct(platformIMSides, recallAct))
 	admin.PUT("/support/:party/messages/:mid/reaction", s.imAct(platformIMSides, reactAct))
+
+	// voice messages and videos (§6.11): recorded first, then sent as a message with the token
+	for _, kind := range []string{"voice", "video"} {
+		api.POST("/customer/im/:peer/"+kind, w, s.imRecord(s.customerIMSides, kind))
+		auth.POST("/merchant/branches/:bid/im/:peer/"+kind, s.imRecord(s.storeIMSides, kind))
+		auth.POST("/merchant/branches/:bid/support/"+kind, s.imRecord(s.deskIMSides, kind))
+		admin.POST("/support/:party/"+kind, s.imRecord(platformIMSides, kind))
+	}
+	// by the token, as the rider chat's: who has the message has the address
+	api.GET("/chat-media/:token", s.chatMedia)
+	api.GET("/chat-media/:token/poster", s.chatMediaPoster)
+}
+
+// imRecord keeps a recording of one side for the message that follows.
+func (s *Server) imRecord(sides imSides, kind string) gin.HandlerFunc {
+	max := app.RiderVoiceMaxBytes
+	if kind == "video" {
+		max = app.RiderVideoMaxBytes
+	}
+	return func(c *gin.Context) {
+		self, peer, ok := sides(c)
+		if !ok {
+			return
+		}
+		if body, ok := recordingBody(c, max); ok {
+			token, err := s.App.AddChatMedia(c, self, peer, kind, body)
+			reply(c, gin.H{"token": token}, err)
+		}
+	}
+}
+
+func (s *Server) chatMedia(c *gin.Context) {
+	f, err := s.App.OpenChatMedia(c, c.Param("token"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if f.URL != "" {
+		// a video, in the object store: an address good for a few minutes
+		c.Header("Cache-Control", "private, no-store")
+		c.Redirect(http.StatusFound, f.URL)
+		return
+	}
+	h := c.Writer.Header()
+	h.Set("Content-Type", f.Mime)
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	h.Set("X-Content-Type-Options", "nosniff")
+	// ServeContent answers range requests, which audio players need
+	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
+}
+
+func (s *Server) chatMediaPoster(c *gin.Context) {
+	f, err := s.App.ChatMediaPoster(c, c.Param("token"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if f.URL != "" {
+		c.Header("Cache-Control", "private, no-store")
+		c.Redirect(http.StatusFound, f.URL)
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=31536000, immutable")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(200, "image/jpeg", f.Data)
 }
 
 // imSides works out, from the address and the sign-in, who is acting in

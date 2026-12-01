@@ -3,7 +3,9 @@
 // from the desk, the customer goes to the quoted message and reacts to the
 // answer, takes a message back and gets its words back in the box; the desk
 // sees the reaction and "顾客撤回了一条消息", the platform still reads the
-// words, marked recalled.
+// words, marked recalled. On a server with ffmpeg the customer sends two voice
+// messages (§6.11): the desk sees them not played yet, plays the first at
+// 1.5×, and the second goes on by itself.
 // Usage: BASE_URL=http://localhost:8080 node e2e/msgactions.cjs
 // (needs seed data, OTP_DEV_ECHO=true and the API started with CHAT_ENGINE=own;
 // with the chat server the menu only copies, and the test says so and passes)
@@ -18,7 +20,8 @@ mkdirSync(SHOTS, { recursive: true })
 const conf = await (await fetch(BASE + '/api/v1/config')).json()
 if (!conf.chat) { console.log('chat is not set up on this server: skipped'); return }
 
-const browser = await chromium.launch()
+// a microphone that plays a tone, and sound that may start by itself (the next voice message)
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
 const errors = []
 const watch = p => {
   p.on('pageerror', e => errors.push(`pageerror: ${e.stack || e.message}`))
@@ -148,6 +151,35 @@ const kept = admin.locator(tid('ax-msg'), { hasText: oops })
 await kept.waitFor()
 expect(await kept.locator(tid('ax-recalled')).count() === 1, 'the platform reads the recalled words, marked so')
 step('the platform still reads the recalled message, marked "已撤回"')
+
+// ---- voice messages (a server with ffmpeg, §6.11) ----
+await page.fill(tid('chat-input'), '')
+if (await page.locator(tid('chat-mic')).count()) {
+  await ctx.grantPermissions(['microphone'])
+  const sent = page.locator(`${tid('chat-msg')}[data-state=sent] ${tid('voice')}`)
+  for (let n = 0; n < 2; n++) {
+    await page.click(tid('chat-mic'))
+    await page.locator(tid('chat-recording')).waitFor()
+    await page.waitForTimeout(1600)
+    await page.click(tid('chat-rec-send'))
+    await sent.nth(n).waitFor({ timeout: 30000 })
+  }
+  expect(await page.locator(tid('voice-new')).count() === 0, 'one\'s own voice messages carry no red dot')
+  await page.screenshot({ path: `${SHOTS}/msgactions-voice-phone.png` })
+  const voices = desk.locator(`${tid('chat-msg')}[data-mine=false] ${tid('voice')}`)
+  await voices.nth(1).waitFor({ timeout: 15000 })
+  expect(await voices.locator(tid('voice-new')).count() === 2, 'the two not played yet carry the red dot')
+  expect(/^0:0[1-3]$/.test(await voices.nth(0).locator(tid('voice-time')).innerText()), 'the voice message says how long it is')
+  await desk.screenshot({ path: `${SHOTS}/msgactions-voice.png` })
+  await voices.nth(0).locator(tid('voice-speed')).click()
+  expect((await voices.nth(1).locator(tid('voice-speed')).innerText()).trim() === '1.5×', 'one speed for all of them')
+  await voices.nth(0).locator(tid('voice-play')).click()
+  await voices.nth(0).and(desk.locator('[data-playing]')).waitFor()
+  // when it ends, the next one not played yet goes on by itself
+  await voices.nth(1).and(desk.locator('[data-playing]')).waitFor({ timeout: 15000 })
+  expect(await voices.locator(tid('voice-new')).count() === 0, 'played ones lose the red dot')
+  step('the customer sends two voice messages; the desk plays the first at 1.5× and the second goes on by itself')
+} else console.log('- this server has no ffmpeg: voice messages are not offered')
 
 expect(!errors.length, 'browser errors:\n' + errors.join('\n'))
 await browser.close()

@@ -184,6 +184,17 @@ await page.goBack()
 await page.waitForSelector(tid('chat-pane') + '[data-state=on]')
 step('the customer sends an order as a card; it opens the order')
 
+// ---- one-tap sentences while the order is open (docs/IM_UX_DESIGN.md §6.5), this system as the engine ----
+const quickOn = await page.locator(tid('chat-quick')).waitFor({ timeout: 5000 }).then(() => true, () => false)
+if (quickOn) {
+  expect(await page.locator(`${tid('chat-quick-say')}[data-code=door]`).count() === 0, 'no "at the door" for a pickup')
+  await page.click(`${tid('chat-quick-say')}[data-code=eta]`)
+  await page.waitForSelector(`${tid('chat-msg')}[data-mine=true][data-state=sent]:has-text("还要多久？")`)
+  await desk.waitForSelector(`${tid('chat-msg')}[data-mine=false]:has-text("还要多久？")`)
+  expect(await page.locator(tid('chat-quick')).count() === 0, 'sent once, it is put away for the day')
+  step('the customer taps "还要多久？" over the box; the desk reads it')
+}
+
 // ---- card messages (docs/CARD_MESSAGE_DESIGN.md) ----
 // the customer picks a product from the store's drawer and adds a word
 await page.click(tid('chat-plus'))
@@ -360,7 +371,8 @@ await admin.fill(tid('ax-search'), local) // the whole number: four digits can b
 await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('ax-row'))
 await admin.click(tid('ax-row'))
 await admin.waitForSelector(`${tid('ax-msg')}:has-text("${hello}")`)
-expect(await admin.locator(tid('ax-msg')).count() === 15, 'the platform should see all fifteen messages')
+expect(await admin.locator(tid('ax-msg')).count() === 15 + (quickOn ? 1 : 0), 'the platform should see all the messages')
+expect(!quickOn || (await admin.locator(tid('ax-quick')).innerText()) === '还要多久？', 'the platform reads the sentence')
 expect(await admin.locator(tid('ax-cards')).count() === 5, 'the platform should see the five card messages as cards')
 expect(await admin.locator(tid('ax-image')).count() === 2 && (await admin.locator(tid('ax-order')).innerText()).includes(orderNo), 'the platform should see the pictures and the order')
 expect((await admin.locator(tid('ax-messages')).innerText()).includes('owner1'), 'the answer should name the member of staff')
@@ -382,7 +394,7 @@ if (refused) {
 await page.waitForSelector(tid('chat-blocked'))
 await admin.reload()
 await admin.waitForSelector(`${tid('ax-msg')}:has-text("${hello}")`)
-expect(await admin.locator(tid('ax-msg')).count() === 15, 'a refused message must not be kept')
+expect(await admin.locator(tid('ax-msg')).count() === 15 + (quickOn ? 1 : 0), 'a refused message must not be kept')
 step('a customer the platform has muted is refused by the chat server, and then can read but not write')
 await admin.click(tid('ax-mute'))
 await admin.waitForSelector(tid('ax-mute') + ':not([data-on])')

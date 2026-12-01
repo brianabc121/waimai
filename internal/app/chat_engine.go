@@ -262,7 +262,8 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 		COALESCE(NULLIF(r.client_msg_id, ''), r.im_msg_id, ''), COALESCE(r.sender, ''), COALESCE(r.kind, ''), COALESCE(r.body, ''),
 		r.recalled_at IS NOT NULL,
 		COALESCE((SELECT json_agg(json_build_object('e', x.emoji, 'w', x.who) ORDER BY x.at) FROM msg_reactions x
-			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]')`
+			WHERE x.kind='` + kind + `' AND x.msg_id=m.id), '[]'),
+		CASE WHEN m.kind IN ('voice','video') THEN COALESCE((SELECT f.sec FROM chat_media f WHERE f.token=m.body), -1) ELSE 0 END`
 	table += " LEFT JOIN " + msgs + " r ON r.id = m.reply_to"
 	limit := chatPage
 	order := "DESC"
@@ -297,9 +298,10 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			reID, reSender, reKind, reBody string
 			reGone                         bool
 			reacts                         []byte
+			sec                            int
 		)
 		if err := rows.Scan(&w.Seq, &w.ClientMsgID, &sender, &kind, &body, &orderID, &at, &bot, &ex, &recalled,
-			&reID, &reSender, &reKind, &reBody, &reGone, &reacts); err != nil {
+			&reID, &reSender, &reKind, &reBody, &reGone, &reacts, &sec); err != nil {
 			return nil, false, err
 		}
 		w.SendID = c.account(sender)
@@ -314,7 +316,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			// the words stay for the platform only (§6.9)
 			kind, body, orderID, w.Ex = "text", "", 0, ""
 		}
-		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID)
+		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, sec)
 		if reID != "" {
 			w.Reply = &WireReply{ID: reID, SendID: c.account(reSender), Kind: reKind, Recalled: reGone}
 			if !reGone || platform {
@@ -341,11 +343,20 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 
 // wireContent is a kept message as the chat server would carry it: a text,
 // or one of this system's cards.
-func wireContent(kind, body string, orderID int64) (int, *wireText, *wireCustom) {
+func wireContent(kind, body string, orderID int64, sec int) (int, *wireText, *wireCustom) {
 	var card any
 	switch kind {
+	case "voice", "video":
+		// sec -1: the file has expired (chat_media.go), the message stays
+		if sec < 0 {
+			card = map[string]any{"t": kind, "gone": true}
+			break
+		}
+		card = map[string]any{"t": kind, "token": body, "sec": sec}
 	case "text", "system":
 		return imText, &wireText{Content: body}, nil
+	case "quick":
+		card = map[string]string{"t": "quick", "code": body}
 	case "image":
 		card = map[string]string{"t": "image", "token": body}
 	case "order":
@@ -365,6 +376,9 @@ func wireContent(kind, body string, orderID int64) (int, *wireText, *wireCustom)
 // replyLine is what a quote shows of the message it quotes: the start of a
 // text; of anything else, its kind (the page names it).
 func replyLine(kind, body string) string {
+	if kind == "quick" {
+		return body // its code: the page says it
+	}
 	if kind != "text" && kind != "system" {
 		return ""
 	}

@@ -53,6 +53,7 @@ const (
 	handDown      = "unavailable" // the model failed, or a cap was reached
 	handNotTaken  = "not_taken"   // a kind of request the store does not let it take
 	handBlocked   = "needs_staff" // the answer promised or named money and was not sent
+	handVoice     = "voice"       // a voice message or a video: the assistant does not listen (docs/IM_UX_DESIGN.md §6.11)
 )
 
 // The kinds of request of a store's customers (§5.3), in the settings' order.

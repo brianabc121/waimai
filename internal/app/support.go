@@ -209,6 +209,12 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 		return Err(http.StatusForbidden, "FORBIDDEN", "not allowed to write for this side")
 	}
 	switch m.msgKind {
+	case "quick":
+		return ErrValidation("quick sentences are for a store's conversation")
+	case "voice", "video":
+		if err := a.chatMediaSent(ctx, h, m.msgKind, m.body); err != nil {
+			return err
+		}
 	case "image":
 		side := "party"
 		if m.sender == "platform" {

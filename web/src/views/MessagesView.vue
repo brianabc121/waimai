@@ -120,10 +120,10 @@ async function block() {
 // ---- quick replies and the automatic answer ----
 const pane = ref<InstanceType<typeof ChatPane> | null>(null)
 const setup = ref<ChatSetup | null>(null), managing = ref(false), newQuick = ref(''), setupError = ref('')
-const auto = reactive({ on: true, text: '' })
+const auto = reactive({ on: true, text: '', replyTime: true })
 const manager = computed(() => can('chat.settings'))
 async function loadSetup() {
-  try { setup.value = await chatSetup(bid); auto.on = setup.value.auto_reply_on; auto.text = setup.value.auto_reply } catch { /* the page works without them */ }
+  try { setup.value = await chatSetup(bid); auto.on = setup.value.auto_reply_on; auto.text = setup.value.auto_reply; auto.replyTime = setup.value.reply_time } catch { /* the page works without them */ }
 }
 const quickDefaults = () => [t('ch.q1'), t('ch.q2'), t('ch.q3'), t('ch.q4')]
 async function addQuick(text: string) {
@@ -137,7 +137,7 @@ async function removeQuick(id: number) {
 }
 async function saveAuto() {
   setupError.value = ''
-  try { await setAutoReply(bid, auto.on, auto.text); managing.value = false } catch (e) { setupError.value = (e as Error).message }
+  try { await setAutoReply(bid, auto.on, auto.text, auto.replyTime); managing.value = false } catch (e) { setupError.value = (e as Error).message }
 }
 function openOrder(o: ChatOrder) { void router.push({ path: '/merchant/orders', query: { order: o.id } }) }
 
@@ -299,6 +299,8 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
           <p class="small muted">{{ t('ch.auto_hint') }}<template v-if="!manager"> {{ t('ch.auto_manager') }}</template></p>
           <label class="row" style="gap:8px"><input v-model="auto.on" type="checkbox" :disabled="!manager" data-testid="chat-auto-on" /> {{ t('ch.auto_title') }}</label>
           <textarea v-model="auto.text" rows="2" maxlength="200" :disabled="!manager || !auto.on" :placeholder="t('ch.auto_placeholder')" data-testid="chat-auto-text"></textarea>
+          <label class="row" style="gap:8px;margin-top:10px"><input v-model="auto.replyTime" type="checkbox" :disabled="!manager" data-testid="chat-reply-time-on" /> {{ t('ch.reply_time_on') }}</label>
+          <p class="small muted">{{ t('ch.reply_time_hint') }}</p>
           <button v-if="manager" class="btn primary" data-testid="chat-auto-save" @click="saveAuto">{{ t('save') }}</button>
         </div>
       </div>
