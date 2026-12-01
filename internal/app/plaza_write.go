@@ -345,13 +345,15 @@ func readPhotos(ctx context.Context, q Querier, customerID int64, in []PostPhoto
 	return out, tokens, nil
 }
 
+var errTagNotYours = Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a store you had an order from in the last 90 days")
+
 // postTag reads the store and products a post is tagged with: an order of
 // the customer's, finished within 90 days, and products of it.
 func postTag(ctx context.Context, tx pgx.Tx, customerID, orderID int64, items []int64) (brandID, branchID int64, tag []tagItem, err error) {
 	err = tx.QueryRow(ctx, `SELECT o.brand_id, o.branch_id FROM orders o JOIN brands br ON br.id = o.brand_id AND br.status = 'active'
 		WHERE o.id = $2 AND `+tagOrderSQL, customerID, orderID).Scan(&brandID, &branchID)
 	if isNoRows(err) {
-		return 0, 0, nil, Err(http.StatusUnprocessableEntity, "TAG_NOT_YOURS", "tag a store you had an order from in the last 90 days")
+		return 0, 0, nil, errTagNotYours
 	}
 	if err != nil {
 		return 0, 0, nil, err
@@ -404,10 +406,14 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		if err != nil {
 			return err
 		}
-		// the city: the tagged store's, or where they are (§10.4, Q23)
+		// where it is and its city (PLAZA_RADIUS_DESIGN §7): the tagged
+		// store's; else where they are, their address, their last order's
+		// store, some hundred metres off, or the middle of the city they look at
 		var brandID int64
 		var tag []tagItem
 		var plazaID int64
+		var pt *LatLng
+		var area string
 		if in.OrderID != 0 {
 			var branchID int64
 			if brandID, branchID, tag, err = postTag(ctx, tx, customerID, in.OrderID, in.Items); err != nil {
@@ -416,18 +422,23 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			if plazaID, err = branchPlaza(ctx, tx, branchID); err != nil {
 				return err
 			}
-		} else {
-			here, _, err := a.customerPlaza(ctx, tx, customerID, in.At)
+			if pt, area, err = branchPoint(ctx, tx, branchID); err != nil {
+				return err
+			}
+		}
+		if pt == nil {
+			pl, err := a.customerPlace(ctx, tx, rules, customerID, in.At, in.PlazaID)
 			if err != nil {
 				return err
 			}
-			if here == 0 {
-				return errPlazaUnknown
+			if in.OrderID == 0 {
+				plazaID = pl.plaza.ID
 			}
-			if in.PlazaID != 0 && in.PlazaID != here {
-				return errPlazaNotHere
+			at := pl.at
+			if pl.by != "city" {
+				at[0], at[1] = blurPoint(at[0], at[1])
 			}
-			plazaID = here
+			pt, area = &at, pl.area
 		}
 		if tag == nil {
 			tag = []tagItem{}
@@ -489,9 +500,9 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		mediaJSON, _ := json.Marshal(media)
 		tagJSON, _ := json.Marshal(tag)
 		if err := tx.QueryRow(ctx, `INSERT INTO posts (author, customer_id, body, lang, media, status, held, plaza_id, plaza, topic,
-				tag_brand_id, tag_order_id, tag_items, same_key)
-			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12) RETURNING id`,
-			customerID, in.Body, in.Lang, mediaJSON, status, held, plazaID, in.Topic, brandID, in.OrderID, tagJSON, key).Scan(&out.ID); err != nil {
+				tag_brand_id, tag_order_id, tag_items, same_key, lat, lng, area)
+			VALUES ('customer',$1,$2,$3,$4,$5,$6,$7,'in',$8,nullif($9,0),nullif($10,0),$11,$12,$13,$14,left($15, 80)) RETURNING id`,
+			customerID, in.Body, in.Lang, mediaJSON, status, held, plazaID, in.Topic, brandID, in.OrderID, tagJSON, key, pt[0], pt[1], area).Scan(&out.ID); err != nil {
 			return err
 		}
 		out.Status = status

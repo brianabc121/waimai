@@ -94,10 +94,14 @@ func (a *App) cityMarketKinds(ctx context.Context, plazaID int64) (map[int64]map
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT l.plaza_id, l.category, count(*), max(l.seo_at)
+	// those in the city's circle, in its country (docs/PLAZA_RADIUS_DESIGN.md §10); a city with no middle yet: its own
+	rows, err := a.DB.Query(ctx, `WITH z AS (`+plazaCircleSQL+` WHERE $2::bigint = 0 OR p.id = $2)
+		SELECT z.id, l.category, count(*), max(l.seo_at)
 		FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
-		WHERE l.plaza_id IS NOT NULL AND ($2 = 0 OR l.plaza_id = $2) AND `+listingSEOSQL+` AND l.country_code <> ALL($1)
-		GROUP BY l.plaza_id, l.category`, off, plazaID)
+		JOIN z ON CASE WHEN z.lat IS NULL THEN l.plaza_id = z.id
+			ELSE l.country_code = z.country_code AND `+circleHasSQL("l.shown_lat", "l.shown_lng")+` END
+		WHERE `+listingSEOSQL+` AND l.country_code <> ALL($1)
+		GROUP BY z.id, l.category`, off, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,10 +162,21 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 	}
 	c.Path = cityPath("market", country, city.Slug, cat)
 	// the listings search engines are given: what the page shows them is what it shows people
-	where, args := ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND `+writerOKSQL("l.customer_id")+` AND l.plaza_id = $3`, []any{city.ID}
+	// those in the city's circle (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
+	where, args := ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND `+writerOKSQL("l.customer_id"), []any{}
+	circle, err := circleOf(ctx, a.DB, city.ID)
+	if err != nil {
+		return nil, err
+	}
+	if circle != nil {
+		w, x := circle.circleWhere("l.shown_lat", "l.shown_lng", 4)
+		where, args = where+` AND l.country_code = $3`+w, append([]any{circle.Country}, x...)
+	} else {
+		where, args = where+` AND l.plaza_id = $3`, []any{city.ID}
+	}
 	if cat != "" {
-		where += ` AND l.category = $4`
 		args = append(args, cat)
+		where += fmt.Sprintf(` AND l.category = $%d`, len(args)+2)
 	}
 	list, err := a.candidateListings(ctx, 0, nil, 0, where, args...)
 	if err != nil {
@@ -503,8 +518,19 @@ func (a *App) listedPosts(ctx context.Context, plazaID, customerID int64, n int)
 		where = ` AND p.customer_id = $2`
 		args = append(args, customerID)
 	case plazaID != 0:
-		where += ` AND p.plaza_id = $2`
-		args = append(args, plazaID)
+		// the posts in the city's circle, of its country (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
+		circle, err := circleOf(ctx, a.DB, plazaID)
+		if err != nil {
+			return nil, err
+		}
+		if circle == nil {
+			where += ` AND p.plaza_id = $2`
+			args = append(args, plazaID)
+			break
+		}
+		w, x := circle.circleWhere("p.lat", "p.lng", 3)
+		where += ` AND EXISTS (SELECT 1 FROM plazas x WHERE x.id = p.plaza_id AND x.country_code = $2)` + w
+		args = append(append(args, circle.Country), x...)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.media, p.publish_at, p.likes, p.comments
 		FROM posts p WHERE `+postSEOSQL+where+` ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`, args...)

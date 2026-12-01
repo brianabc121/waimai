@@ -130,6 +130,7 @@ func (s *Server) jobs(c *gin.Context) {
 	}
 	q.MinPay = queryInt(c, "min_pay")
 	q.DistKm = int(queryInt(c, "km"))
+	q.PlazaID, q.Far = queryInt(c, "plaza"), c.Query("far") == "1"
 	out, err := s.App.Jobs(c, q)
 	reply(c, out, err)
 }

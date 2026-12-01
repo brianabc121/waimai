@@ -16,7 +16,8 @@ const countryName = (cc: string) => { try { return regions?.of(cc) ?? cc } catch
 const groups = computed(() => {
   const s = q.value.trim().toLowerCase()
   return props.list.countries
-    .map(c => ({ code: c.code, name: countryName(c.code), cities: c.cities.filter(x => !s || x.name.toLowerCase().includes(s) || countryName(c.code).toLowerCase().includes(s)) }))
+    .map(c => ({ code: c.code, name: countryName(c.code), cities: c.cities.filter(x => !s || x.name.toLowerCase().includes(s) || countryName(c.code).toLowerCase().includes(s)
+      || (x.places ?? []).some(n => n.toLowerCase().includes(s))) }))
     .filter(c => c.cities.length)
 })
 function pick(c: PlazaCity) { if (c.open) emit('pick', c) }
@@ -46,7 +47,8 @@ function pick(c: PlazaCity) { if (c.open) emit('pick', c) }
             <span class="nm"><b>{{ c.name }}</b>
               <i v-if="c.open && c.mode === 'stores'" class="chip">{{ t('pz.only_stores') }}</i>
               <i v-if="c.open && c.mode === 'open' && c.phone" class="chip">{{ t('pz.phone_only', { prefix: c.phone }) }}</i></span>
-            <small>{{ t('pz.stores_n', { n: c.stores }) }}<template v-if="!c.open"> · {{ t('pz.soon') }}</template></small>
+            <small>{{ t('pz.radius', { km: c.radius_km }) }} · {{ t('pz.stores_n', { n: c.stores }) }}<template v-if="!c.open"> · {{ t('pz.soon') }}</template></small>
+            <small v-if="c.places && c.places.length > 1" class="places" data-testid="city-places">{{ t('pz.places', { list: c.places.slice(0, 3).join(t('pz.sep')), n: c.places.length }) }}</small>
             <svg v-if="c.id === chosen" class="ok" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
           </button>
         </div>
@@ -69,11 +71,12 @@ function pick(c: PlazaCity) { if (c.open) emit('pick', c) }
 .now { font-style: normal; background: var(--gold-soft); color: var(--red); font-size: 12px; padding: 2px 8px; border-radius: 6px; }
 h3 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 8px 4px 4px; }
 .list { background: var(--paper); border-radius: 12px; padding: 0 14px; box-shadow: 0 2px 10px rgba(90, 40, 15, .06); }
-.city { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nm ok' 'sub ok'; gap: 2px 10px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 12px 0; text-align: start; cursor: pointer; color: var(--ink); align-items: center; }
+.city { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nm ok' 'sub ok' 'pl ok'; gap: 2px 10px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 12px 0; text-align: start; cursor: pointer; color: var(--ink); align-items: center; }
 .city:last-child { border-bottom: 0; }
 .city .nm { grid-area: nm; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; }
 .city .nm b { font-weight: 500; }
 .city small { grid-area: sub; color: var(--muted); font-size: 12px; }
+.city small.places { grid-area: pl; }
 .city .ok { grid-area: ok; color: var(--red); }
 .city.soon { cursor: default; }
 .city.soon .nm b { color: var(--muted); }

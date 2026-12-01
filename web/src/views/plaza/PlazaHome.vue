@@ -6,7 +6,9 @@
 // own address too, /plaza/<country>/<city> (docs/SEO_DESIGN.md §8.7): it
 // opens that city, and changing the city there changes the address.
 // Since 2026-12-01 the plaza has three channels in one bar (PlazaFrame):
-// this is 动态; 二手闲置 and 求职招聘 are /market and /jobs.
+// this is 动态; 二手闲置 and 求职招聘 are /market and /jobs. A city is read
+// 100 km around its middle; once that is all, what is farther in its country
+// follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4).
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
@@ -27,6 +29,8 @@ const choosing = ref(false)
 const ask = reactive({ tab: String(route.query.tab || 'rec'), topic: String(route.query.topic || ''), q: '' })
 const typed = ref('')
 const state = reactive({ posts: [] as FeedPost[], more: false, busy: false, error: '', needLogin: false, paused: false, done: false })
+// "更远的动态": past the city's circle, once what is in it is all shown
+const far = reactive({ posts: [] as FeedPost[], more: false, busy: false, on: false })
 
 const tabs = ['rec', 'new', 'follow'] as const
 const banner = computed(() => {
@@ -45,6 +49,7 @@ async function load(reset: boolean) {
   if (!c) return
   const n = ++seq
   state.busy = true; state.error = ''
+  if (reset) Object.assign(far, { posts: [], more: false, busy: false, on: false })
   try {
     const p = await plazaFeed(c.id, { ...ask, offset: reset ? 0 : state.posts.length })
     if (n !== seq) return
@@ -52,8 +57,24 @@ async function load(reset: boolean) {
     state.more = p.more; state.needLogin = !!p.need_login; state.paused = !!p.paused; state.done = true
     city.value = { ...c, ...p.city }
   } catch (e) { if (n === seq) state.error = plazaError(e) }
-  if (n === seq) state.busy = false
+  if (n !== seq) return
+  state.busy = false
+  if (!state.more && !state.error && ask.tab !== 'follow' && !far.on) void loadFar()
 }
+async function loadFar() {
+  const c = city.value
+  if (!c || far.busy) return
+  const n = seq
+  far.busy = true
+  try {
+    const p = await plazaFeed(c.id, { ...ask, offset: far.posts.length, far: true })
+    if (n !== seq) return
+    far.posts = [...far.posts, ...p.posts.filter(x => !far.posts.some(y => y.id === x.id) && !state.posts.some(y => y.id === x.id))]
+    far.more = p.more; far.on = true
+  } catch { /* the city's own list stands */ }
+  if (n === seq) far.busy = false
+}
+const next = () => state.more ? load(false) : far.more ? loadFar() : undefined
 watch(() => [ask.tab, ask.topic, ask.q].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
 
 function pickCity(c: PlazaCity) {
@@ -96,7 +117,7 @@ let watcher: IntersectionObserver | null = null
 onMounted(async () => {
   await nextTick()
   if (!('IntersectionObserver' in window) || !end.value) return
-  watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && state.more && !state.busy) void load(false) }, { rootMargin: '600px' })
+  watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !state.busy && !far.busy) void next() }, { rootMargin: '600px' })
   watcher.observe(end.value)
 })
 onBeforeUnmount(() => watcher?.disconnect())
@@ -146,9 +167,13 @@ const login = () => signedIn(router)
       </template>
     </div>
     <PlazaCards :posts="state.posts" />
+    <template v-if="far.on && far.posts.length && city">
+      <div class="farline" data-testid="plaza-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
+      <PlazaCards :posts="far.posts" far data-testid="plaza-far-cards" />
+    </template>
     <div ref="end" class="end">
-      <button v-if="state.more" type="button" class="btn" :disabled="state.busy" data-testid="plaza-more" @click="load(false)">{{ t('fd.more') }}</button>
-      <span v-else-if="state.posts.length > 6" class="muted small">{{ t('pz.end') }}</span>
+      <button v-if="state.more || far.more" type="button" class="btn" :disabled="state.busy || far.busy" data-testid="plaza-more" @click="next()">{{ t('fd.more') }}</button>
+      <span v-else-if="state.posts.length + far.posts.length > 6" class="muted small">{{ t('pz.end') }}</span>
     </div>
 
     <template #after>
@@ -161,6 +186,8 @@ const login = () => signedIn(router)
 </template>
 
 <style scoped>
+.farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
+.farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
 .ill { margin-bottom: 2px; }

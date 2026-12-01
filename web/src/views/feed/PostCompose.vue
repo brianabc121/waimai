@@ -6,15 +6,16 @@ import { computed, reactive, ref } from 'vue'
 import { ApiError } from '../../api'
 import { cardKey, type CardRef, type CardView } from '../../cards'
 import { t } from '../../i18n'
-import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PostIn, type PostMedia } from '../../posts'
+import { communityError, createPosts, editPost, POST_IMAGES_MAX, POST_TEXT_MAX, TEMPLATES, writeForMe, type FeedPost, type PlazaReach, type PostIn, type PostMedia } from '../../posts'
 import { newKey } from '../../api'
 import type { BrandRef } from '../../types'
 import CardPicker from '../chat/CardPicker.vue'
 import PostItem from './PostItem.vue'
 import { uploadPostImage, uploadPostVideo, VIDEO_MAX_MB, VIDEO_MAX_SECS, videoInfo } from './postUpload'
 
-// aiWrite: "帮我写" is set up (Q20)
-const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean }>()
+// aiWrite: "帮我写" is set up (Q20); reach: where its posts show in the
+// plaza, or that the store is not on the map (docs/PLAZA_RADIUS_DESIGN.md §12)
+const props = defineProps<{ bid: number; brands: BrandRef[]; brand: number; post?: FeedPost | null; aiWrite?: boolean; reach?: PlazaReach | null }>()
 const emit = defineEmits<{ done: [note: string]; cancel: [] }>()
 
 const editing = !!props.post
@@ -237,7 +238,12 @@ async function save() {
           <label v-if="!editing" class="chk"><input v-model="f.pin" type="checkbox" data-testid="pc-pin" /> {{ t('ps.pin') }}</label>
           <label class="chk"><input v-model="f.comments" type="checkbox" data-testid="pc-comments" /> {{ t('ps.comments_on') }}</label>
           <label v-if="!editing || props.post?.status === 'scheduled'" class="chk"><input v-model="f.plaza" type="checkbox" data-testid="pc-plaza" /> {{ t('ps.to_plaza') }}</label>
-          <p v-if="(!editing || props.post?.status === 'scheduled') && f.plaza" class="muted small pz-hint">{{ t('ps.to_plaza_hint') }}</p>
+          <template v-if="(!editing || props.post?.status === 'scheduled') && f.plaza">
+            <div v-if="reach && !reach.located" class="banner warn small pz-nomap" data-testid="pc-no-map">{{ t('ps.no_map') }}
+              <router-link to="/merchant/delivery-map">{{ t('ps.no_map_go') }} ›</router-link></div>
+            <p v-else-if="reach && reach.city" class="small pz-reach" data-testid="pc-reach">✓ {{ t('ps.reach', { city: reach.city, km: reach.radius_km }) }}</p>
+            <p class="muted small pz-hint">{{ t('ps.to_plaza_hint') }}</p>
+          </template>
         </div>
       </section>
 
@@ -284,6 +290,9 @@ textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border
 .chips button.on { border-color: var(--brand); color: var(--brand); background: var(--pink); font-weight: 600; }
 .chk { display: flex; gap: 8px; align-items: center; }
 .pz-hint { margin: -4px 0 0 26px; }
+.pz-reach { margin: -4px 0 0 26px; color: var(--green, #2f7d4f); }
+.pz-nomap { margin: 0 0 0 26px; }
+.pz-nomap a { white-space: nowrap; }
 .media { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .thumb { position: relative; width: 92px; height: 92px; border-radius: 8px; overflow: hidden; background: #3b2a20; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }

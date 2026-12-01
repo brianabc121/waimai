@@ -3,16 +3,17 @@
 // first picture (at most 4:5 tall) or, without one, the first lines of text
 // on cream; two lines of text; who wrote it and its likes. A coupon among a
 // store's cards puts "券" in the corner, a store a customer ordered from
-// "已下单 · 店名".
+// "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
+// 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
 import { computed } from 'vue'
 import { pick, t } from '../../i18n'
-import { coverOf } from '../../plaza'
+import { coverOf, kmName } from '../../plaza'
 import { avatarOf, type FeedPost } from '../../posts'
 import { vPostSeen } from '../../postStats'
 import MerchantBadge from '../im/MerchantBadge.vue'
 
 // src: the plaza, or a person's page (§5.3)
-const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person' }>()
+const props = defineProps<{ post: FeedPost; src?: 'plaza' | 'person'; far?: boolean }>()
 const p = computed(() => props.post)
 const cover = computed(() => coverOf(p.value))
 const name = computed(() => p.value.author.kind === 'brand' ? pick(p.value.author.name, p.value.author.name_en || p.value.author.name) : p.value.author.name)
@@ -21,6 +22,7 @@ const initial = computed(() => [...name.value][0] ?? '')
 // a news passed on to the plaza (docs/NEWS_DESIGN.md §5.5): its picture
 // and title stand for the post
 const news = computed(() => p.value.cards.find(c => c.k === 'news'))
+const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
 </script>
 
 <template>
@@ -37,6 +39,9 @@ const news = computed(() => p.value.cards.find(c => c.k === 'news'))
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
     <p v-if="(cover || news) && p.body" class="title">{{ p.body }}</p>
+    <div v-if="where" class="loc" :class="{ far }" data-testid="card-where">
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
+      <span>{{ where }}</span></div>
     <div class="by">
       <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
@@ -65,6 +70,11 @@ const news = computed(() => p.value.cards.find(c => c.k === 'news'))
 .ordered.in { position: static; display: inline-block; margin-top: 8px; }
 .coupon { position: absolute; top: 8px; inset-inline-end: 8px; font-style: normal; background: var(--gold); color: var(--red-deep); font-weight: 700; font-size: 12px; line-height: 20px; padding: 0 6px; border-radius: 4px; }
 .title { margin: 8px 10px 0; font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.loc { display: flex; align-items: center; gap: 3px; margin: 6px 10px 0; font-size: 11px; color: #8a6d4f; min-width: 0; }
+.loc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc svg { flex: none; color: #c9962b; }
+.loc.far { color: #5b6474; }
+.loc.far svg { color: #8b95a5; }
 .by { display: flex; align-items: center; gap: 5px; padding: 8px 10px 10px; font-size: 12px; color: var(--muted); min-width: 0; }
 .av { width: 20px; height: 20px; border-radius: 50%; background: #c98b4a; color: #fff; display: grid; place-items: center; font-size: 11px; overflow: hidden; flex: none; }
 .av img { width: 100%; height: 100%; object-fit: cover; }

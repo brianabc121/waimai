@@ -31,6 +31,10 @@ func newPlace(t *testing.T) plazaPlace {
 	cc := fmt.Sprintf("X%c", 'A'+byte(n%26))
 	// somewhere in the southern ocean, a new spot each run: old runs' stores stay in the database
 	p := plazaPlace{cc: cc, city: uniq("City"), lat: -65 + rand.Float64()*40, lng: -175 + rand.Float64()*50}
+	// the country's rules as a new one's, but its cities merge only when a test says (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0)
+		ON CONFLICT (country_code) DO UPDATE SET mode='open', age_min=NULL, phone_prefix='', radius_km=100, merge_km=0`, cc)
+	noErr(t, err)
 	t.Cleanup(func() {
 		_, _ = testApp.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
 	})
@@ -316,13 +320,17 @@ func TestCustomerPosts(t *testing.T) {
 	// a contact is taken out first
 	_, err = customerPost(t, ann, s, "加我微信 abc12345")
 	wantCode(t, err, "CONTACT_FOUND")
-	// the city they are not in
+	// looking at a city they are not in: it goes where they are (PLAZA_RADIUS_DESIGN §7)
 	other := newPlace(t)
 	far := newStore(t, false)
 	other.in(t, far, 0)
-	_, err = testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "外地", Topic: "ask",
+	away, err := testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "外地", Topic: "ask",
 		At: &app.LatLng{p.lat, p.lng}, PlazaID: plazaOf(t, far)}, uniq("k"))
-	wantCode(t, err, "PLAZA_NOT_HERE")
+	noErr(t, err)
+	if !has(feedIDs(t, app.PostViewer{}, plaza, app.PlazaQuery{Tab: "new"}), away.ID) ||
+		has(feedIDs(t, app.PostViewer{}, plazaOf(t, far), app.PlazaQuery{Tab: "new"}), away.ID) {
+		t.Fatal("written where they are, not in the city they look at")
+	}
 
 	// tagging a store: an order of their own, and its products
 	var orderID int64

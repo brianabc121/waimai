@@ -52,6 +52,7 @@ var workerTasks = []struct {
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
 	{"market_sweep", cleanupInterval},
+	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
 	{"group_brake", cleanupInterval},
 	{"seo_notify", seoNotifyInterval},
@@ -242,6 +243,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
+		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		w.runTask(ctx, "group_brake", a.GroupBrake)
 		w.lastCleanup = time.Now()
 	}
