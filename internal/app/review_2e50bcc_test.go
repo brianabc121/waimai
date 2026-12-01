@@ -542,3 +542,130 @@ func TestSeekerCardFirstAndRetired(t *testing.T) {
 		t.Fatalf("the rest of a card with a retired kind: %+v", c)
 	}
 }
+
+// Review 2e50bcc M13: what the translation service and the Chinese
+// conversion made is of the text and of the language it was written in.
+// Once either changes, customers read the original (or a person's own
+// translation) until the job has made it again; rows made before the
+// language counted are still taken while the text is the same.
+func TestTranslationsFollowTheText(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	s := newStore(t, false)
+	a := app.New(testApp.DB, "test-secret")
+	a.Translator = &markTranslator{}
+	_, err := a.DB.Exec(ctx, `UPDATE branches SET notice='今天休息' WHERE id=$1`, s.branchID)
+	noErr(t, err)
+	var group, banner int64
+	noErr(t, a.DB.QueryRow(ctx, `INSERT INTO queue_groups (branch_id, letter, label, min_people, max_people) VALUES ($1,'A','靠窗小桌',1,2) RETURNING id`,
+		s.branchID).Scan(&group))
+	noErr(t, a.DB.QueryRow(ctx, `INSERT INTO mall_banners (title, subtitle, sort, active) VALUES ('新店开业', '', 98, true) RETURNING id`).Scan(&banner))
+	t.Cleanup(func() { _, _ = a.DB.Exec(ctx, `DELETE FROM mall_banners WHERE id=$1`, banner) })
+	noErr(t, a.TranslateMenu(ctx, s.branchID, false))
+	noErr(t, a.TranslatePlatform(ctx, false))
+
+	view := func(lang string) *app.Storefront {
+		sf, err := a.Storefront(ctx, s.slug)
+		noErr(t, err)
+		noErr(t, a.LocalizeStorefront(ctx, sf, lang))
+		return sf
+	}
+	label := func(lang string) string {
+		m, err := a.Texts(ctx, lang, "queue_group", "label", []int64{group})
+		noErr(t, err)
+		return m[group]
+	}
+	bannerTitle := func(lang string) string {
+		h, err := a.MallHome(ctx)
+		noErr(t, err)
+		noErr(t, a.LocalizeMallHome(ctx, h, lang))
+		for _, b := range h.Banners {
+			if b.ID == banner {
+				return b.TitleTr
+			}
+		}
+		t.Fatal("the banner is not on the mall's home")
+		return ""
+	}
+	sf := view("th")
+	if it := findItem(sf, s.chicken); it.NameTr != "th:chicken" || sf.Branch.NoticeTr != "th:今天休息" || !sf.MachineTranslated {
+		t.Fatalf("before: %q / %q", it.NameTr, sf.Branch.NoticeTr)
+	}
+	if l, b := label("th"), bannerTitle("th"); l != "th:靠窗小桌" || b != "th:新店开业" {
+		t.Fatalf("before: queue %q, banner %q", l, b)
+	}
+
+	// the texts change and the job has not run yet (no service, an error,
+	// still waiting): the old wording's translation is not shown, a
+	// person's own is
+	noErr(t, a.SaveTranslation(ctx, s.branchID, app.TranslationEdit{Entity: "item", EntityID: s.tea, Field: "name",
+		Lang: "th", Text: "ชา"}, s.staff))
+	for _, q := range []string{`UPDATE menu_items SET name='chicken wings' WHERE id=$1`, `UPDATE menu_items SET name='green tea' WHERE id=$2`,
+		`UPDATE branches SET notice='明天休息' WHERE id=$3`, `UPDATE queue_groups SET label='大桌' WHERE id=$4`,
+		`UPDATE mall_banners SET title='周末特价' WHERE id=$5`} {
+		_, err := a.DB.Exec(ctx, `WITH x AS (SELECT $1::bigint, $2::bigint, $3::bigint, $4::bigint, $5::bigint) `+q,
+			s.chicken, s.tea, s.branchID, group, banner)
+		noErr(t, err)
+	}
+	sf = view("th")
+	if it := findItem(sf, s.chicken); it.NameTr != "" {
+		t.Fatalf("the old name's translation is shown for the new one: %q", it.NameTr)
+	}
+	if it := findItem(sf, s.tea); it.NameTr != "ชา" {
+		t.Fatalf("the merchant's own Thai: %q", it.NameTr)
+	}
+	if sf.Branch.NoticeTr != "" {
+		t.Fatalf("the old notice's translation: %q", sf.Branch.NoticeTr)
+	}
+	if l, b := label("th"), bannerTitle("th"); l != "" || b != "" {
+		t.Fatalf("old translations: queue %q, banner %q", l, b)
+	}
+	if it := findItem(view("zh-Hant"), s.chicken); it.NameTr == "chicken" {
+		t.Fatal("the old conversion is shown")
+	}
+
+	// the job makes them again
+	noErr(t, a.TranslateMenu(ctx, s.branchID, false))
+	noErr(t, a.TranslatePlatform(ctx, false))
+	sf = view("th")
+	if it := findItem(sf, s.chicken); it.NameTr != "th:chicken wings" || sf.Branch.NoticeTr != "th:明天休息" {
+		t.Fatalf("made again: %q / %q", it.NameTr, sf.Branch.NoticeTr)
+	}
+	if l, b := label("th"), bannerTitle("th"); l != "th:大桌" || b != "th:周末特价" {
+		t.Fatalf("made again: queue %q, banner %q", l, b)
+	}
+
+	// a row from before the language counted: of the text alone
+	_, err = a.DB.Exec(ctx, `UPDATE content_translations SET source_hash = md5('chicken wings')
+		WHERE entity='item' AND entity_id=$1 AND field='name' AND lang='th'`, s.chicken)
+	noErr(t, err)
+	if it := findItem(view("th"), s.chicken); it.NameTr != "th:chicken wings" {
+		t.Fatalf("a translation made before: %q", it.NameTr)
+	}
+
+	// the store says its catalog is written in English now: what was made
+	// from Chinese is out of date until made again from English; a person's
+	// own stays
+	noErr(t, a.SaveTranslation(ctx, s.branchID, app.TranslationEdit{Entity: "item", EntityID: s.chicken, Field: "name",
+		Lang: "fr", Text: "ailes de poulet"}, s.staff))
+	noErr(t, a.SaveMenuLangs(ctx, s.branchID, "en", nil))
+	sf = view("th")
+	if it := findItem(sf, s.chicken); it.NameTr != "" || sf.Branch.NoticeTr != "" || sf.MachineTranslated {
+		t.Fatalf("made from the language before: %q / %q", it.NameTr, sf.Branch.NoticeTr)
+	}
+	if it := findItem(view("fr"), s.chicken); it.NameTr != "ailes de poulet" {
+		t.Fatalf("the merchant's own French: %q", it.NameTr)
+	}
+	if l := label("th"); l != "" {
+		t.Fatalf("queue made from the language before: %q", l)
+	}
+	noErr(t, a.TranslateMenu(ctx, s.branchID, false))
+	if it := findItem(view("th"), s.chicken); it.NameTr != "th:chicken wings" {
+		t.Fatalf("made again from English: %q", it.NameTr)
+	}
+	// saving the same language again leaves them alone
+	noErr(t, a.SaveMenuLangs(ctx, s.branchID, "en", []string{"fr"}))
+	if it := findItem(view("th"), s.chicken); it.NameTr != "th:chicken wings" {
+		t.Fatalf("the same language saved again: %q", it.NameTr)
+	}
+}
