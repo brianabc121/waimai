@@ -307,6 +307,10 @@ func TestTagOrdersOpen(t *testing.T) {
 		return os[0].Open
 	}
 	openCity(t, s, p)
+	if !open() {
+		t.Fatal("a country is open to customers by default: yes")
+	}
+	p.mode(t, "stores", "")
 	if open() {
 		t.Fatal("a country open to stores only: no")
 	}
