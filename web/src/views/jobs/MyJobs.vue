@@ -1,11 +1,16 @@
 <script setup lang="ts">
 // "我的求职" (docs/SECONDHAND_JOBS_DESIGN.md §5.3, §7.4): the job card on
-// top, then every application with its job, store, status and last words.
-import { onMounted, ref } from 'vue'
+// top as the stores get it (docs/SEEKER_CARD_DESIGN.md §7), on the red that
+// runs on from the bar as on "我的评价"; then every application with its job,
+// store, status and last words.
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { brandName, catName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
+import { brandName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
+import { cardDone } from '../../seekerCard'
 import MePage from '../me/MePage.vue'
 import { dealLast } from '../../market'
+import SeekerCardFace from './SeekerCardFace.vue'
 
 const apps = ref<MyApplication[] | null>(null)
 const card = ref<SeekerCard | null | undefined>(undefined)
@@ -16,21 +21,29 @@ onMounted(async () => {
     apps.value = a.applications; card.value = c.card
   } catch (e) { error.value = jobError(e) }
 })
+const router = useRouter()
+const done = computed(() => card.value ? cardDone(card.value) : null)
 const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : s === 'rejected' || s === 'withdrawn' || s === 'closed' ? 'off' : 'info'
 </script>
 
 <template>
   <MePage :title="t('jb.mine')" back="/me">
+    <div class="mj-head">
+      <div v-if="card" class="mj-card" data-testid="my-card">
+        <SeekerCardFace :card="card" short edit @edit="router.push('/me/jobs/card')" />
+        <router-link v-if="done && done.missing.length" to="/me/jobs/card" class="mj-meter" data-testid="my-card-meter">
+          <span class="mt">{{ t('jb.sc.done_n', { n: done.n, total: done.total }) }}<i class="trk"><i :style="{ width: (done.n / done.total * 100) + '%' }"></i></i></span>
+          <span class="go">{{ t('jb.sc.m.' + done.missing[0]) }} ›</span></router-link>
+        <p v-else class="mj-note">{{ card.updated_at ? t('jb.sc.changed', { day: dayAgo(card.updated_at) }) : t('jb.sc.privacy') }}</p>
+      </div>
+      <router-link v-else-if="card === null" to="/me/jobs/card" class="mj-card mj-none" data-testid="my-card">
+        <span class="ic"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6h17v12h-17zM9.5 11.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM6.8 15.2c.4-1.4 1.5-2.2 2.7-2.2s2.3.8 2.7 2.2M14.5 10h3.2M14.5 13.5h3.2" /></svg></span>
+        <span class="grow"><b>{{ t('jb.card') }}</b><small>{{ t('jb.card_none') }} · {{ t('jb.card_prompt_sub') }}</small></span>
+        <span class="go">{{ t('jb.card_go') }} ›</span>
+      </router-link>
+      <div v-else class="mj-card mj-wait muted">{{ t('loading') }}</div>
+    </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
-    <router-link to="/me/jobs/card" class="card mycard" data-testid="my-card">
-      <span class="ic">🪪</span>
-      <span class="grow">
-        <b>{{ t('jb.card') }}</b>
-        <small v-if="card">{{ card.name }}<template v-if="card.wants.length"> · {{ card.wants.map(catName).join('、') }}</template></small>
-        <small v-else-if="card === null" class="muted">{{ t('jb.card_none') }} · {{ t('jb.card_prompt_sub') }}</small>
-      </span>
-      <span class="go">{{ card ? t('jb.edit_card') : t('jb.card_go') }} ›</span>
-    </router-link>
     <h2 class="me-sec">{{ t('jb.my_apps') }}</h2>
     <div v-if="!apps" class="muted">{{ t('loading') }}</div>
     <div v-else-if="!apps.length" class="card empty" data-testid="my-apps-none">
@@ -45,11 +58,27 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
 </template>
 
 <style scoped>
-.mycard { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
-.mycard .ic { font-size: 26px; }
-.mycard b { display: block; font-size: 15px; }
-.mycard small { display: block; font-size: 12px; margin-top: 2px; }
+/* the head: the bar's red runs on and ends in a curve behind the card, as MeIntro */
+.mj-head { margin: -12px -12px 2px; padding: 6px 12px 0; position: relative; }
+.mj-head::before { content: ""; position: absolute; inset-inline: 0; top: 0; height: 50px; --motif-y: -52px; background: var(--red-bg); border-radius: 0 0 50% 50% / 0 0 16px 16px; }
+.mj-card { position: relative; display: grid; gap: 0; background: var(--paper); border-radius: 16px; box-shadow: 0 6px 18px rgba(90, 40, 15, .12); overflow: hidden; }
+.mj-card :deep(.scf) { border: 0; border-radius: 0; }
+.mj-meter { display: flex; align-items: center; gap: 10px; padding: 8px 13px 10px; border-top: 1px dashed #ecdcc4; text-decoration: none; color: #9a6a12; font-size: 12.5px; background: #fdf3df; }
+.mj-meter .mt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.trk { flex: 1; max-width: 140px; height: 5px; border-radius: 3px; background: #efe2cc; overflow: hidden; }
+.trk i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e7b54a, #d39424); }
+.mj-note { margin: 0; padding: 7px 13px 9px; border-top: 1px dashed #ecdcc4; font-size: 12px; color: var(--muted); background: #fdf3df; line-height: 1.5; }
+.mj-none { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+.mj-none .ic { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #f9dcd6; color: var(--red); display: grid; place-items: center; }
+.mj-none b { display: block; font-size: 15px; font-weight: 600; }
+.mj-none small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.mj-wait { padding: 16px; }
 .grow { flex: 1; min-width: 0; }
+@media (min-width: 768px) {
+  .mj-head { margin: 0; padding: 0; }
+  .mj-head::before { display: none; }
+  .mj-card { box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+}
 .go { color: var(--red, #9b1c1c); font-size: 13px; flex: none; }
 .empty { text-align: center; color: var(--muted); }
 .app { display: grid; gap: 6px; color: var(--ink); text-decoration: none; }

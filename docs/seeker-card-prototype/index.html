@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>求职名片改版 · 效果图</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+// 效果图原型：?s=1..6 只显示一张，不带参数全部显示。
+const P = {
+  back: 'm15 5-7 7 7 7', chev: 'm9 6 6 6-6 6', pen: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', x: 'M6 6l12 12M18 6 6 18', plus: 'M12 5v14M5 12h14',
+  check: 'M5 12.5l4.5 4.5L19 7.5', bag: 'M4 8h16v11H4zM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 13h16', clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  lang: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5', star: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z',
+  quote: 'M7 7h4v4c0 3-2 5-4 5M14 7h4v4c0 3-2 5-4 5', pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  shield: 'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4', spark: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
+  arrow: 'M3 11l18-8-8 18-2-8z', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', card: 'M3 6h18v12H3zM7 10h4M7 14h6M15 10h2',
+  sunrise: 'M3 18h18M7 18a5 5 0 0 1 10 0M12 5v4M5.6 10.6 7 12M18.4 10.6 17 12', sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z', home: 'M3 11l9-7 9 7v9H3z', msg: 'M4 5h16v11H9l-5 4z', user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', heart: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
+  // 岗位图标
+  waiter: 'M4 17h16M6 17a6 6 0 0 1 12 0M12 9V7M10 7h4M3 20h18', cashier: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  cook: 'M7 14a4 4 0 1 1 1.5-7.7 4 4 0 0 1 7 0A4 4 0 1 1 17 14v6H7zM7 17h10', help: 'M3 21l9-9M12 12l7.5-7.5a1.5 1.5 0 0 1 2 2C19 10 16 13 13 13z',
+  wash: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9.5 14.5a2.5 2.5 0 0 0 2.5 2.5', pack: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2',
+  rider: 'M5.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 16.5h7l2.5-7H14M12 9.5l-1-3H8.5M17.5 9.5H20',
+  drink: 'M7 8h10l-1.5 12h-7zM6 8h12M12 8l2.5-5H17', boss: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0M12 13.5l-1.2 3 1.2 2 1.2-2z', dots: 'M6 12h.01M12 12h.01M18 12h.01',
+}
+const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24"${k === 'dots' ? ' style="stroke-width:3.2"' : ''}><path d="${P[k] || k}"/></svg>`
+const CATS = [['waiter', '服务员'], ['cashier', '收银'], ['cook', '厨师'], ['help', '帮厨'], ['wash', '洗碗 / 清洁'], ['pack', '打包'], ['rider', '骑手'], ['drink', '饮品 / 奶茶'], ['boss', '店长 / 经理'], ['dots', '其他']]
+
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>9:41</span><span>●●● 5G ▮</span></div>`
+const bar = (title, right = '') => `<div class="bar"><span>${I('back', 'l')}</span><b>${title}</b><span class="r">${right}</span></div>`
+const phone = (inner, cap, cls = '') => `<div class="col"><div class="phone ${cls}">${inner}</div><div class="caption">${cap}</div></div>`
+const board = (n, title, lead, body) => `<section class="board" data-n="${n}"><h2>${title}</h2><p class="lead">${lead}</p>${body}</section>`
+
+// 名片头
+function hero(o) {
+  const tags = (o.tags || []).map(t => `<span class="tg ${t[1] || ''}">${t[0]}</span>`).join('')
+  const meter = o.meter ? `<div class="meter"><div class="mt"><span>名片完成 <b>${o.meter[0]} / 7</b></span><span>${o.meter[2] || ''}</span></div>
+    <div class="trk"><i style="width:${o.meter[0] / 7 * 100}%"></i></div><div class="tip">${o.meter[1]}</div></div>` : ''
+  return `<div class="hero"><div class="nc"><div class="nc-top">
+    <span class="av${o.name ? '' : ' empty'}">${o.name ? o.name[0] : I('user', 'l')}</span>
+    <div class="grow"><div class="nc-name">${o.name || '<span class="faint" style="font-weight:500">店家怎么称呼你？</span>'} ${I('pen', 'm pen')}</div>
+      <div class="nc-tags">${tags}</div></div></div>${meter}</div></div>`
+}
+const sh = (ic, t, act = '') => `<div class="sec-h"><span class="ic">${I(ic, 's')}</span>${t}${act ? `<span class="act">${act}</span>` : ''}</div>`
+const fr = (k, v, req) => `<div class="fr"><span class="k">${k}${req ? '<em>*</em>' : ''}</span><div class="v">${v}</div>${I('chev', 'm chev')}</div>`
+const week = (on) => `<div class="week">${'一二三四五六日'.split('').map((d, i) => `<span class="${on.includes(i + 1) ? 'on' : ''}">${d}</span>`).join('')}</div>`
+const privacy = `<div class="privacy">${I('lock', 's')}<span>名片只给你投递的店看，店家看不到你投了别的哪些店。不收生日、年龄、性别、照片、证件和签证。<a>看看店家收到的样子 ›</a></span></div>`
+
+// 填好的名片页（新版）
+function fullPage(o = {}) {
+  return `${sb()}${bar('求职名片', `${I('eye', 'm')}预览`)}<div class="scroll">
+  ${hero({ name: '陈师傅', tags: [['全职'], ['兼职'], ['马上能上岗', 'go']] })}
+  <div class="sec">${sh('bag', '求职意向')}
+    ${fr('想做', `<div class="pills"><span class="pl">厨师</span><span class="pl">帮厨</span></div>`, 1)}
+    ${fr('在哪一带', 'Makati、BGC<span class="hint">只显示区名，不给店家看准确位置</span>')}
+  </div>
+  <div class="sec">${sh('clock', '上班时间')}
+    ${fr('哪几天', week([1, 2, 3, 4, 5, 6]) + `<div class="shiftline">中班<i>·</i>晚班</div>`)}
+    ${fr('哪天起', '<span class="b" style="color:var(--green)">马上能上岗</span>')}
+  </div>
+  <div class="sec">${sh('star', '语言和经验')}
+    ${fr('语言', `<div class="pills" style="gap:10px"><span class="lang">普通话<small>流利</small></span><span class="lang">粤语<small class="n">会说</small></span><span class="lang">英语<small class="n">会说</small></span></div>`)}
+    <div class="fr" style="border:0;padding-bottom:4px"><span class="k">经验</span><div class="v"><div class="tl">
+      <div><span class="dot"></span><span><b>厨师</b><small>湘菜馆 · 炒锅</small></span><span class="yr">6 年</span></div>
+      <div><span class="dot"></span><span><b>厨师</b><small>川菜馆</small></span><span class="yr">2 年</span></div>
+    </div><span class="add" style="font-size:13px;margin-top:-2px">${I('plus', 's')}加一段（最多 5 段）</span></div></div></div>
+  <div class="sec">${sh('quote', '一句话介绍')}
+    <div class="fr"><div class="v quote">会做湘菜川菜，出菜快，能吃苦，想找包住的。</div>${I('chev', 'm chev')}</div></div>
+  ${privacy}
+  </div>${o.toast ? `<div class="toast">${I('check', 'm')}已保存</div>` : ''}`
+}
+
+// 还没填完（从投递进来）
+function halfPage() {
+  return `${sb()}${bar('求职名片', `${I('eye', 'm')}预览`)}<div class="scroll">
+  ${hero({ name: '小林', tags: [['兼职']], meter: [3, '再填 <b>上班时间</b> 和 <b>会的语言</b>，店家最先看这两项', ''] })}
+  <div class="sec">${sh('bag', '求职意向')}
+    ${fr('想做', `<div class="pills"><span class="pl">服务员</span><span class="pl">饮品 / 奶茶</span></div>`, 1)}
+    ${fr('在哪一带', `<span class="add">${I('pin', 's')}用我的位置：Binondo</span><span class="hint">商城定位在这一带，点一下就填上</span>`)}
+  </div>
+  <div class="sec">${sh('clock', '上班时间')}
+    <div style="padding:8px 0 12px"><div class="dash">${I('plus', 'm')}<span><b>哪几天、哪个班</b>能上</span><span class="why">店家最先看</span></div></div></div>
+  <div class="sec">${sh('star', '语言和经验')}
+    <div style="padding:8px 0 4px"><div class="dash">${I('plus', 'm')}<span>加上<b>会的语言</b></span><span class="why">店家常看</span></div></div>
+    <div style="padding:4px 0 12px"><div class="dash">${I('plus', 'm')}<span>做过的岗位，<b>没做过也可以不填</b></span></div></div></div>
+  <div class="sec">${sh('quote', '一句话介绍')}
+    <div style="padding:8px 0 12px"><div class="dash">${I('plus', 'm')}<span>一句话说说自己，<b>点选常用句</b>就行</span></div></div></div>
+  </div>
+  <div class="stick"><div class="btn">回去投递“奶茶店店员（晚班）”</div></div>`
+}
+
+const sheet = (title, cnt, sub, body, foot = '<div class="btn">完成</div>') => `<div class="mask"></div><div class="sheet">
+  <div class="hd"><div class="t">${title}${cnt ? `<span class="cnt">${cnt}</span>` : ''}<span class="x">${I('x', 'l')}</span></div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
+  <div class="bd">${body}</div><div class="ft">${foot}</div></div>`
+const tiles = (on, dim) => `<div class="tiles">${CATS.map(([k, n]) => `<div class="tile ${on.includes(k) ? 'on' : dim ? 'dim' : ''}"><span class="ti">${I(k, 'l')}</span>${n}</div>`).join('')}</div>`
+const days = (on) => `<div class="days">${'一二三四五六日'.split('').map((d, i) => `<span class="${on.includes(i + 1) ? 'on' : ''}">${d}</span>`).join('')}</div>`
+const shifts = (on) => `<div class="shifts">${[['sunrise', '早班', '上午'], ['sun', '中班', '中午到下午'], ['moon', '晚班', '晚上']].map(([ic, n, s], i) => `<div class="sh ${on.includes(i) ? 'on' : ''}"><span class="si">${I(ic, 'l')}</span><b>${n}</b><small>${s}</small></div>`).join('')}</div>`
+const kinds = (on) => `<div class="seg3">${[['全职', '每周 5–6 天'], ['兼职', '每周几天或几个班'], ['小时工', '按小时，临时顶班']].map(([n, s], i) => `<div class="kd ${on.includes(i) ? 'on' : ''}"><b>${n}</b><small>${s}</small></div>`).join('')}</div>`
+const keys = `<div class="keys"><div>${'qwertyuiop'.split('').map(c => `<span>${c}</span>`).join('')}</div><div>${'asdfghjkl'.split('').map(c => `<span>${c}</span>`).join('')}</div><div><span class="g">⇧</span>${'zxcvbnm'.split('').map(c => `<span>${c}</span>`).join('')}<span class="g">⌫</span></div><div><span class="g">123</span><span class="g">中</span><span class="w">空格</span><span class="g" style="max-width:70px;background:var(--red);color:#fff">完成</span></div></div>`
+
+// 精简名片（投递弹窗、预览、店家看到的）
+function mini(o = {}) {
+  return `<div class="mini"><div class="top"><span class="av sm">陈</span><div><b>陈师傅</b><div class="nc-tags" style="margin-top:2px"><span class="tg">全职</span><span class="tg">兼职</span><span class="tg go">马上能上岗</span></div></div>${o.edit ? `<span class="ed">${I('pen', 's')}修改</span>` : ''}</div>
+    <div class="ln"><span>想做</span><span class="wt">厨师、帮厨</span></div>
+    <div class="ln"><span>上班</span><span>周一至周六 · 中班、晚班</span></div>
+    <div class="ln"><span>在</span><span>Makati、BGC</span></div>
+    <div class="ln"><span>语言</span><span>普通话（流利）· 粤语 · 英语</span></div>
+    ${o.short ? '' : `<div class="ln"><span>经验</span><span>厨师 6 年（湘菜馆 · 炒锅）· 厨师 2 年（川菜馆）</span></div>
+    <div class="ln"><span>介绍</span><span>会做湘菜川菜，出菜快，能吃苦，想找包住的。</span></div>`}</div>`
+}
+
+const boards = []
+
+// ① 现在和改版
+boards.push(board(1, '求职名片改版 ① 现在和改版后', '改版后像一张“名片”：上面是店家看到的你（称呼、全职兼职、能不能马上上岗），下面按“求职意向、上班时间、语言和经验、一句话介绍”四组，点哪一行改哪一项，改完马上保存。顶部和“我的评价”一样：红色往下延伸成弧形，名片压在上面。', `<div class="phones">
+  ${phone(`<img src="now.png" alt="">`, '<span class="tagnow">现在</span>一整页 9 个问题平铺，40 多个同样的小按钮；看不出哪项必填、填到哪了；星期和早中晚挤在一起；保存按钮要滑到最底下', 'shot')}
+  ${phone(fullPage({ toast: true }), '<span class="tagnew">改版</span><b>填好的名片</b>：名片头一眼看到称呼和“马上能上岗”；每组一张卡，点一行弹出那一项来改，改完自动保存（底部提示“已保存”），不再有大保存按钮。右上角“预览”看店家收到的样子')}
+  ${phone(halfPage(), '<span class="tagnew">改版</span><b>还没填完</b>：名片头下面显示“名片完成 3 / 7”和下一步该填什么；空着的项是虚线框，写明“店家最先看”。从投递点进来的，底部一直有“回去投递”')}
+</div>`))
+
+// ② 分项编辑：岗位、上班时间、语言
+boards.push(board(2, '求职名片改版 ② 点一项，弹出来只改这一项', '弹层里一次只问一件事，标题写清楚“最多几个”“已选几个”；选项按意思做成方格或大按钮，不再是一长串同样的小圆角按钮。最上面一行灰底字告诉你“店家会看到什么”。', `<div class="phones">
+  ${phone(fullPage() + sheet('想做的岗位', '已选 3 / 3', '最多选 3 个。想换一个，先点掉一个已选的', tiles(['cook', 'help', 'wash'], true) + `<div class="limit">${I('info', 's')}已经选满 3 个，其他岗位先变灰</div>`), '<b>想做的岗位</b>：带图标的方格，一屏看全 10 个；选中打红勾，满 3 个其他变灰并说明原因（现在是按钮突然点不动）')}
+  ${phone(fullPage() + sheet('上班时间', '', '', `<div class="sees">${I('eye', 's')}<span>店家会看到：<b>周一至周六 · 中班、晚班 · 马上能上岗</b></span></div>
+     <div class="lbl">全职 / 兼职<small>可多选</small></div>${kinds([0, 1])}
+     <div class="lbl">哪几天<span class="qk"><span>每天</span><span>工作日</span><span>周末</span></span></div>${days([1, 2, 3, 4, 5, 6])}
+     <div class="lbl">哪个班<small>可多选</small></div>${shifts([1, 2])}
+     <div class="lbl">哪天起能上岗</div><div class="ch"><span class="on">${I('check', 's')}马上</span><span>下周一（12 月 7 日）</span><span>${I('cal', 's')}选日期</span></div>`), '<b>上班时间</b>：全职兼职、星期、班次、上岗日期放在一起；星期有“每天 / 工作日 / 周末”快捷；早中晚改成带图标的“早班 / 中班 / 晚班”；上岗日期先给“马上”“下周一”，不用先碰日历')}
+  ${phone(fullPage() + sheet('会的语言', '已选 3 / 6', '', `<div class="lrow"><b>普通话</b><span class="seg"><span>会说</span><span class="on">流利</span></span><span class="rm">${I('x', 'm')}</span></div>
+     <div class="lrow"><b>粤语</b><span class="seg"><span class="on">会说</span><span>流利</span></span><span class="rm">${I('x', 'm')}</span></div>
+     <div class="lrow"><b>英语</b><span class="seg"><span class="on">会说</span><span>流利</span></span><span class="rm">${I('x', 'm')}</span></div>
+     <div class="lbl" style="margin-top:4px">再加一种<small>菲律宾常用的排在前面</small></div>
+     <div class="ch sm"><span>${I('plus', 's')}他加禄语</span><span>${I('plus', 's')}闽南话</span><span>${I('plus', 's')}客家话</span><span>${I('plus', 's')}越南语</span><span class="more">更多 8 种 ▾</span></div>`), '<b>会的语言</b>：已选的排成一列，每种直接点“会说 / 流利”，不再下面冒出一排下拉框；没选的按店铺所在国家常用排前面，其余收进“更多”')}
+</div>`))
+
+// ③ 经验、介绍、预览
+boards.push(board(3, '求职名片改版 ③ 经验、介绍和“店家看到的样子”', '经验一段一段加，岗位和年限都是点选；介绍可以点常用短句拼起来，写联系方式当场提醒；右上角“预览”看店家收到的名片，和商家后台“应聘管理”里显示的一模一样。', `<div class="phones">
+  ${phone(fullPage() + sheet('加一段经验', '第 3 段 · 最多 5 段', '', `<div class="lbl">做的什么岗位</div><div class="ch sm"><span>服务员</span><span>收银</span><span class="sel">厨师</span><span>帮厨</span><span>洗碗 / 清洁</span><span>打包</span><span>骑手</span><span>饮品 / 奶茶</span><span>店长 / 经理</span><span>其他</span></div>
+     <div class="lbl">做了多久</div><div class="ch sm"><span>3 个月</span><span class="sel">半年</span><span>1 年</span><span>2 年</span><span>3 年</span><span>5 年以上</span></div>
+     <div class="lbl">在哪做的<small>选填，可以只写菜系</small></div><div class="inp focus">粤菜茶餐厅<span class="caret" style="margin-left:0"></span></div>`, '<div class="btn">保存这一段</div>'), '<b>经验</b>：岗位、做了多久都是点选，“在哪做的”选填；一段一张小卡，在名片里排成时间线，年限金色标出来')}
+  ${phone(fullPage() + sheet('一句话介绍', '', '', `<div class="ta">会做湘菜川菜，出菜快，能吃苦，想找包住的。<span class="n">22 / 200</span></div>
+     <div class="lbl">点一下加进去<small>按你想做的“厨师、帮厨”推荐</small></div>
+     <div class="ch sm"><span class="sel">${I('check', 's')}出菜快</span><span class="sel">${I('check', 's')}能吃苦</span><span>能上夜班</span><span>会看火候</span><span>能长期做</span><span class="sel">${I('check', 's')}想找包住的</span><span>想找包吃的</span></div>
+     <div class="warnline">${I('info', 's')}不能写电话、微信、WhatsApp，店家会在应聘会话里找你</div>`) + '', '<b>一句话介绍</b>：不知道写什么就点常用短句，按想做的岗位推荐；写联系方式的提醒提前放在框下面，真写了当场标黄（现在要点保存才报错）')}
+  ${phone(fullPage() + sheet('店家收到的名片', '', '投递时店家拿到的是名片现在的样子，之后再改不影响已经投出去的', mini() + `<div class="sees">${I('lock', 's')}<span>只有你投递的那家店、有“招聘”权限的店员能看到。<b>手机号默认不给</b>，投递时你自己勾了才给</span></div>`, '<div class="btn ghost">知道了</div>'), '<b>预览</b>：顶栏右上角“预览”，看到的就是店家在“应聘管理”里看到的名片（同一个组件），写清楚谁能看、手机号默认不给')}
+</div>`))
+
+// ④ 第一次：三步做好名片
+const qtop = (n) => `<div class="qs-top">${I('x', 'l')}<div class="stp">${[1, 2, 3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div><span class="skip">${n}/3</span></div>`
+boards.push(board(4, '求职名片改版 ④ 第一次：三步做好名片', '还没有名片的人（从“我的求职”或第一次点“投递”进来），先一问一屏走三步，只问店家最想知道的：想做什么、什么时候能上班、怎么称呼你。大约 30 秒做好，其余的以后再补。', `<div class="phones">
+  ${phone(`${sb(1)}<div class="qs">${qtop(1)}<div class="qs-q"><small>第 1 步</small><h3>你想做什么工作？</h3><p>最多选 3 个，以后随时能改</p></div>
+    <div class="qs-bd">${tiles(['waiter', 'drink'])}</div><div class="qs-ft">${privacy.replace(/<a>.*<\/a>/, '')}<div class="btn">下一步</div></div></div>`, '<b>1 / 3 想做什么</b>：和改版后的岗位方格一样')}
+  ${phone(`${sb(1)}<div class="qs">${qtop(2)}<div class="qs-q"><small>第 2 步</small><h3>什么时候能上班？</h3><p>店家最先看这一项</p></div>
+    <div class="qs-bd" style="gap:11px">${kinds([1])}<div class="lbl">哪几天<span class="qk"><span>每天</span><span>工作日</span><span class="on">周末</span></span></div>${days([6, 7])}
+    <div class="lbl">哪个班</div>${shifts([2])}<div class="lbl">哪天起能上岗</div><div class="ch"><span class="on">${I('check', 's')}马上</span><span>下周一</span><span>${I('cal', 's')}选日期</span></div></div>
+    <div class="qs-ft"><div class="btn">下一步</div><div class="back">上一步</div></div></div>`, '<b>2 / 3 什么时候能上班</b>：全职兼职、星期、班次、上岗日期一屏点完')}
+  ${phone(`${sb(1)}<div class="qs">${qtop(3)}<div class="qs-q"><small>第 3 步</small><h3>店家怎么称呼你？</h3><p>不用真名，例如“小林”“Kenji”</p></div>
+    <div class="qs-bd" style="gap:11px"><div class="inp focus">小林<span class="caret" style="margin-left:0"></span></div>
+    <div class="lbl">会说哪些话<small>可以先不选</small></div><div class="ch sm"><span class="sel">${I('check', 's')}普通话</span><span>粤语</span><span>闽南话</span><span class="sel">${I('check', 's')}英语</span><span class="sel">${I('check', 's')}他加禄语</span><span class="more">更多 ▾</span></div></div>
+    <div class="qs-ft"><div class="btn">做好名片</div></div>${keys}</div>`, '<b>3 / 3 怎么称呼你</b>：称呼加常用语言，键盘弹起时按钮跟着上移')}
+  ${phone(`${sb(1)}<div class="done"><div class="ok"><span class="ring">${I('check', 'xl')}</span><h3>名片做好了</h3><p>这是店家会看到的样子</p></div>
+    <div class="mini"><div class="top"><span class="av sm">小</span><div><b>小林</b><div class="nc-tags" style="margin-top:2px"><span class="tg">兼职</span><span class="tg go">马上能上岗</span></div></div></div>
+      <div class="ln"><span>想做</span><span class="wt">服务员、饮品 / 奶茶</span></div><div class="ln"><span>上班</span><span>周六、周日 · 晚班</span></div><div class="ln"><span>语言</span><span>普通话 · 英语 · 他加禄语</span></div></div>
+    <div class="sees" style="background:rgba(251,231,179,.5)">${I('spark', 's')}<span>再补 <b>经验</b> 和 <b>一句话介绍</b>，店家回得更快。也可以以后在“我的求职”里补</span></div>
+    <div style="margin-top:auto;display:grid;gap:10px;padding-bottom:20px"><div class="btn">继续投递“奶茶店店员（晚班）”</div><div class="btn ghost">再补两项</div></div></div>`, '<b>做好了</b>：马上给看名片的样子；从投递进来的，主按钮是“继续投递”，回到投递弹窗')}
+</div>`))
+
+// ⑤ 投递、我的求职、改称呼
+function myJobs() {
+  return `${sb()}${bar('我的求职')}<div class="scroll" style="padding-top:12px">
+    <div class="sec" style="padding:12px 14px"><div class="row" style="margin-bottom:10px"><b style="font-size:15px">我的求职名片</b><span class="red" style="margin-left:auto;font-size:13px;display:flex;align-items:center;gap:2px">${I('pen', 's')}修改</span></div>${mini({ short: 1 })}
+      <div class="privacy" style="padding:10px 2px 0">${I('lock', 's')}<span>11 月 28 日改过 · 只给你投递的店看，已经投出去的不受影响</span></div></div>
+    <div style="font-size:15px;font-weight:600;padding:4px 4px 0">我的投递</div>
+    <div class="sec" style="padding:12px 14px;display:grid;gap:5px"><div class="row"><b style="font-size:15px">中餐炒锅师傅</b><span style="margin-left:auto;font-size:12px;padding:1px 8px;border-radius:999px;background:#fff1d9;color:#9a5b00">约面试</span></div>
+      <div class="row" style="font-size:12px"><span class="muted">一品湘 · 湘菜小馆</span><span style="margin-left:auto;color:var(--red);font-weight:700">₱700–850/天</span></div>
+      <div class="row" style="font-size:12px"><span class="muted ell">王经理：周四下午 3 点来店里试一下锅？</span><span class="faint" style="margin-left:auto">10 分钟前</span></div></div>
+    <div class="sec" style="padding:12px 14px;display:grid;gap:5px"><div class="row"><b style="font-size:15px">厨房主管</b><span style="margin-left:auto;font-size:12px;padding:1px 8px;border-radius:999px;background:#eef2fb;color:#3a5aa8">已查看</span></div>
+      <div class="row" style="font-size:12px"><span class="muted">港记茶餐厅</span><span style="margin-left:auto;color:var(--red);font-weight:700">₱25,000–30,000/月</span></div>
+      <div class="row" style="font-size:12px"><span class="muted ell">店家看过你的名片了</span><span class="faint" style="margin-left:auto">昨天</span></div></div>
+  </div>`
+}
+function applySheet() {
+  return `${sb()}<div class="bar" style="grid-template-columns:48px 1fr 48px"><span>${I('back', 'l')}</span><b>中餐炒锅师傅</b><span></span></div><div class="scroll" style="padding-top:12px;opacity:.9"><div class="sec" style="height:300px"></div></div>
+  <div class="mask"></div><div class="sheet" style="max-height:92%">
+  <div class="hd"><div class="t">投递“中餐炒锅师傅”<span class="x">${I('x', 'l')}</span></div><div class="s">一品湘 · 湘菜小馆 · 离你 1.2 公里</div></div>
+  <div class="bd" style="gap:10px"><div class="lbl">你的求职名片<small>店家拿到的是现在这张</small></div>${mini({ edit: 1, short: 1 })}
+    <div class="chk"><span class="box on">${I('check', 's')}</span><span>我已年满 18 岁，同意求职招聘规范</span></div>
+    <div class="chk" style="align-items:center"><span>同时把手机号给这家店<br><small class="muted">默认不给，店家只能在应聘会话里找你</small></span><span class="sw"></span></div>
+    <div class="inp" style="font-size:14px;padding:9px 12px"><span class="ph">留言（选填）：想说的话，不能写联系方式</span></div>
+    <div class="promise">${I('shield', 's')}<span>工作地点就是这家店 · 店家不能向你收任何费用 · 面试在店里 · 不要交出护照和证件原件</span></div></div>
+  <div class="ft"><div class="btn">确认投递</div></div></div>`
+}
+boards.push(board(5, '求职名片改版 ⑤ 投递时、我的求职、改称呼', '名片的“精简版”到处用同一个：投递弹窗、我的求职、预览、商家后台。投递弹窗不再把整张表单塞进去，点“修改”进名片页改完再回来。', `<div class="phones">
+  ${phone(applySheet(), '<b>投递弹窗</b>：上面是精简名片和“修改”；“把手机号给这家店”做成开关，默认关；平台承诺改成绿底带盾牌图标')}
+  ${phone(myJobs(), '<b>我的求职</b>：最上面直接显示我的精简名片（现在只有一行“🪪 求职名片”）；没填全时这里也显示完成度和下一项该填什么；下面是投递列表')}
+  ${phone(fullPage() + sheet('称呼', '3 / 20', '店家会这样叫你，例如“陈师傅你好”。不用真名', `<div class="inp focus">陈师傅<span class="caret" style="margin-left:0"></span></div>
+     <div class="ch sm"><span>${I('user', 's')}用“我的”里的昵称：Chen</span></div>`) .replace('<div class="ft">', '<div class="ft" style="padding-bottom:10px">').replace(/<\/div><\/div>$/, '</div>' + keys + '</div>'), '<b>改称呼</b>：一个输入框，写明店家会怎么叫你、不用真名；可以一键用“我的”里的昵称')}
+</div>`))
+
+// ⑥ 电脑版和商家后台
+function pcSec() {
+  return `<div class="sec">${sh('bag', '求职意向')}${fr('想做的岗位', `<div class="pills"><span class="pl">厨师</span><span class="pl">帮厨</span></div>`, 1)}${fr('在哪一带', 'Makati、BGC')}</div>
+  <div class="sec">${sh('clock', '上班时间')}${fr('全职 / 兼职', '全职、兼职')}${fr('哪几天', week([1, 2, 3, 4, 5, 6]) + `<div class="shiftline">中班<i>·</i>晚班</div>`)}${fr('哪天起', '<span class="b" style="color:var(--green)">马上能上岗</span>')}</div>
+  <div class="sec">${sh('star', '语言和经验')}${fr('语言', `<div class="pills" style="gap:10px"><span class="lang">普通话<small>流利</small></span><span class="lang">粤语<small class="n">会说</small></span><span class="lang">英语<small class="n">会说</small></span></div>`)}
+    ${fr('经验', `<div class="tl"><div><span class="dot"></span><span><b>厨师</b><small>湘菜馆 · 炒锅</small></span><span class="yr">6 年</span></div><div><span class="dot"></span><span><b>厨师</b><small>川菜馆</small></span><span class="yr">2 年</span></div></div>`)}</div>
+  <div class="sec">${sh('quote', '一句话介绍')}<div class="fr"><div class="v quote">会做湘菜川菜，出菜快，能吃苦，想找包住的。</div>${I('chev', 'm chev')}</div></div>`
+}
+const sideLinks = [['home', '个人中心'], ['list', '我的订单'], ['card', '我的优惠'], ['pin', '收货地址'], ['heart', '收藏'], ['msg', '消息'], ['quote', '我的评价'], ['pack', '我的闲置'], ['bag', '我的求职', 1], ['lock', '隐私设置']]
+const apps = [['陈', '陈师傅', '厨师、帮厨 · 全职/兼职', '10 分钟前', 1], ['小', '小林', '服务员、饮品 / 奶茶 · 兼职', '1 小时前'], ['K', 'Kenji', '帮厨 · 小时工', '昨天']]
+boards.push(board(6, '求职名片改版 ⑥ 电脑版和商家后台', '电脑和 iPad 上左边是名片头和分组，点一行在原地弹出小窗改；右边一直显示“店家收到的名片”，改一项右边马上变。商家后台“应聘管理”看一位时，用的是同一张名片，求职者预览到的和店家看到的完全一样。', `<div style="display:grid;justify-items:center;gap:26px;padding-top:14px">
+  <div class="col"><div class="pc" style="height:990px"><div class="pc-chrome"><i></i><i></i><i></i><span>order.example.com/me/jobs/card</span></div>
+    <div class="pc-nav"><span class="logo"><i>河</i>河马点餐</span><a>外卖</a><a>广场</a><a class="on">我的</a><span class="srch">${I('search', 's')}搜店铺、商品</span></div>
+    <div class="pc-body"><div class="side"><div class="me"><span class="av xs">陈</span><div><b>Chen</b><div class="faint" style="font-size:12px">会员号 100236</div></div></div>
+      ${sideLinks.map(([ic, n, on]) => `<a class="${on ? 'on' : ''}">${I(ic, 'm')}${n}</a>`).join('')}</div>
+    <div class="pc-main" style="grid-template-rows:auto auto"><div class="pc-h"><h1>求职名片</h1><span>改完自动保存</span></div>
+      <div class="pc-cols"><div class="l">${hero({ name: '陈师傅', tags: [['全职'], ['兼职'], ['马上能上岗', 'go']] }).replace('class="hero"', 'class="hero" style="margin:0;padding:0"').replace('<div class="hero"', '<div')}${pcSec()}</div>
+      <div class="r" style="position:sticky;top:0"><div class="cap">${I('eye', 'm')}店家收到的名片<span style="margin-left:auto;font-weight:500;color:var(--faint)">和商家后台里一模一样</span></div>${mini()}
+        ${privacy.replace(/<a>.*<\/a>/, '')}
+        <div class="sees" style="background:rgba(251,231,179,.5)">${I('info', 's')}<span>投递时店家拿到的是名片当时的样子，之后再改不影响已经投出去的</span></div></div></div></div></div></div>
+    <div class="caption" style="max-width:900px"><b>电脑版</b>：左边名片头和分组，点一行弹出小窗改；右边一直是店家收到的名片。左侧“我的”菜单和其他“我的”页面一样</div></div>
+  <div class="col"><div class="desk" style="width:1100px;height:auto;grid-template-columns:180px 300px 1fr"><div class="dl"><div class="h">招聘 · 应聘</div><a class="on">新投递<i>3</i></a><a>沟通中<i>5</i></a><a>约面试<i>1</i></a><a>已录用<i>2</i></a><a>不合适<i>4</i></a></div>
+    <div class="dl" style="padding:10px 8px;gap:2px">${apps.map(([a, n, w, t, on]) => `<div style="display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;${on ? 'background:#fdf3f1' : ''}"><span class="av xs">${a}</span><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>${n}</b><small style="color:#9ca3af">${t}</small></div><small style="color:#6b7280">${w}</small></div></div>`).join('')}</div>
+    <div class="dm"><div class="hh"><b>陈师傅</b><span class="st">已查看</span><span style="font-size:12px;color:#6b7280">投递“中餐炒锅师傅” · 10 分钟前</span><span class="bt"><span>不合适</span><span>约面试</span><span class="p">录用</span></span></div>
+      ${mini()}
+      <div class="note"><b>留言：</b>做了 6 年湘菜炒锅，周四以后都能来试锅。</div>
+      <div class="note" style="color:#9ca3af">应聘会话 ……</div></div></div>
+    <div class="caption" style="max-width:860px"><b>商家后台“应聘管理”</b>：中间列表不变，右边看一位时换成同一张名片（现在是一列“想做 / 上班 / 语言…”的文字表格），求职者在“预览”里看到的就是这张</div></div>
+</div>`))
+
+const s = new URLSearchParams(location.search).get('s')
+document.getElementById('root').innerHTML = boards.join('')
+if (s) document.querySelector(`.board[data-n="${s}"]`).classList.add('show'); else document.body.dataset.s = 'all'
+</script>
+</body>
+</html>

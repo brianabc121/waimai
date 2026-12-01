@@ -173,7 +173,17 @@ func (s *Server) mySeekerCard(c *gin.Context) {
 		return
 	}
 	card, err := s.App.SeekerCardOf(c, cu.ID)
-	reply(c, gin.H{"card": card}, err)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	// the kinds of job on offer, in the platform's order: the card page's tiles
+	cats, err := s.App.HireCategories(c, false)
+	codes := make([]string, len(cats))
+	for i, k := range cats {
+		codes[i] = k.Code
+	}
+	reply(c, gin.H{"card": card, "cats": codes}, err)
 }
 
 func (s *Server) saveSeekerCard(c *gin.Context) {

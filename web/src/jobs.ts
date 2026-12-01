@@ -1,9 +1,11 @@
 // 求职招聘 (docs/SECONDHAND_JOBS_DESIGN.md §7): what the channel's pages
 // read and send, the conversation of an application, and the texts of the
 // customer's pages. The store's side is in hiring.ts.
+import { ref } from 'vue'
 import { ApiError, get, newKey, post, put } from './api'
 import { extend, intlTag, money, pick, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
+import { dayRuns, presetOf, startsNow } from './seekerCard'
 
 export interface JobLang { code: string; level: 'speak' | 'fluent' }
 export interface JobShift { name: string; start: string; end: string }
@@ -81,7 +83,14 @@ export const storeJobs = (slug: string) => get<{ jobs: JobCard[] }>(`/stores/${e
 export const reportJob = (id: number, reason: string, note: string) => post(`/jobs/${id}/report`, { reason, note })
 
 // ---- the applicant ----
-export const mySeekerCard = () => get<{ card: SeekerCard | null }>('/customer/seeker-card')
+// the kinds of job on offer, in the platform's order, as the card's page last
+// read them (the tiles of "想做的岗位"); the seeded ones until then
+export const jobCats = ref<string[]>([...HIRE_CATS])
+export async function mySeekerCard() {
+  const r = await get<{ card: SeekerCard | null; cats?: string[] }>('/customer/seeker-card')
+  if (r.cats?.length) jobCats.value = r.cats
+  return r
+}
 export const saveSeekerCard = (c: SeekerCard) => put<{ card: SeekerCard }>('/customer/seeker-card', c)
 export const applyJob = (id: number, a: ApplyIn, key = newKey()) => post<{ id: number; thread_id: number }>(`/customer/jobs/${id}/apply`, a, { 'Idempotency-Key': key })
 export const myApplications = () => get<{ applications: MyApplication[] }>('/customer/job-applications')
@@ -116,6 +125,27 @@ export const langName = (l: string) => t('jb.lang.' + l)
 export const kindName = (k: string) => t('jb.kind.' + k)
 export const statusName = (s: string) => t('jb.st.' + s)
 export const brandName = (f: PostFace) => pick(f.name, f.name_en || f.name)
+
+// The card's lines in words (docs/SEEKER_CARD_DESIGN.md §7): "周一至周六",
+// "中班、晚班", "马上能上岗" or "12月7日起", "厨师 6 年（茶餐厅）".
+export function weekText(days: number[]): string {
+  const p = presetOf(days)
+  if (p) return t('jb.sc.p.' + p)
+  const name = (d: number) => t('jb.sc.dn.' + d)
+  return dayRuns(days).map(r => r.length === 2 ? t('jb.sc.range', { a: name(r[0]), b: name(r[1]) }) : name(r[0])).join(t('jb.sc.sep'))
+}
+// dayDot: a day in a small circle: the short name when it is short (一, Mon,
+// Пн), else the narrowest the language has (Arabic and Burmese names are long)
+export function dayDot(d: number): string {
+  const s = t('jb.day.' + d)
+  return [...s].length <= 3 ? s : new Date(2024, 0, d).toLocaleDateString(intlTag(), { weekday: 'narrow' })
+}
+export const partsText = (parts: string[]) => SEEKER_PARTS.filter(p => parts.includes(p)).map(p => t('jb.part.' + p)).join(t('jb.sc.sep'))
+export const dayShort = (ymd: string) => new Date(ymd + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
+export const startText = (startOn: string) => !startOn ? '' : startsNow(startOn) ? t('jb.sc.now') : t('jb.sc.from_day', { day: dayShort(startOn) })
+export const whenText = (c: SeekerCard) => [weekText(c.days), partsText(c.parts)].filter(Boolean).join(' · ')
+export const expText = (e: SeekerExp) => `${catName(e.cat)} ${t('jb.span.' + e.span)}` + (e.note ? `（${e.note}）` : '')
+export const langText = (l: JobLang) => langName(l.code) + (l.level === 'fluent' ? `（${t('jb.level.fluent')}）` : '')
 
 // payText: "₱700–850/天"
 export function payText(j: { pay_min: number; pay_max: number; pay_unit: string; currency: string }): string {
@@ -167,6 +197,7 @@ export function jobError(e: unknown): string {
     case 'TOO_SOON': return t('dl.e.soon')
     case 'DAILY_LIMIT': return t(d.what === 'reports' ? 'jb.e.reports' : 'jb.e.applies', { n: d.limit ?? 0 })
     case 'NEED_CARD': return t('jb.e.need_card')
+    case 'NEED_WANTS': return t('jb.sc.need_wants')
     case 'AGE_NEEDED': return t('jb.e.age', { n: d.age ?? 18 })
     case 'PERMIT_OK_NEEDED': return t('jb.e.permit')
     case 'APPLIED': return t('jb.e.applied')
@@ -254,21 +285,89 @@ extend({
   'jb.snapshot': ['店家拿到的是名片现在的样子，之后改名片不影响这次投递', 'The store gets your card as it is now; changing it later does not change this application'],
   // the job card (§7.4)
   'jb.card': ['求职名片', 'Job card'], 'jb.card_none': ['还没有名片', 'No card yet'],
-  'jb.card_intro': ['店家只看得到你投给它的名片。不收生日、年龄、性别、照片、证件和签证状态。', 'A store sees only the card you sent it. We never ask your birthday, age, sex, photo, papers or visa.'],
   'jb.c.name': ['称呼', 'Name'], 'jb.c.name_ph': ['例如“小林”，不用真名', 'For example "Lin"; not your full name'],
-  'jb.c.wants': ['想做的岗位（最多 3 个）', 'Jobs you want (up to 3)'], 'jb.c.kinds': ['全职 / 兼职', 'Full or part time'],
-  'jb.c.when': ['什么时候能上班', 'When you can work'], 'jb.c.start_on': ['哪天起能上岗', 'From'],
+  'jb.c.kinds': ['全职 / 兼职', 'Full or part time'], 'jb.c.start_on': ['哪天起能上岗', 'From'],
   'jb.c.area': ['想在哪一带', 'Where'], 'jb.c.area_ph': ['例如 Makati、马尼拉中国城', 'For example Makati, Binondo'],
-  'jb.c.langs': ['会的语言', 'Languages'], 'jb.c.exp': ['经验（最多 5 段）', 'Jobs you did (up to 5)'],
-  'jb.c.add_exp': ['加一段', 'Add one'], 'jb.c.exp_note_ph': ['店名（可不写）', 'The store (optional)'],
+  'jb.c.langs': ['会的语言', 'Languages'],
   'jb.c.intro': ['一句话介绍', 'About you'], 'jb.c.intro_ph': ['最多 200 字，不能写联系方式', 'Up to 200 characters; no contacts'],
-  'jb.c.save': ['保存名片', 'Save the card'], 'jb.c.saved': ['名片已保存', 'Card saved'],
   'jb.c.remove': ['删掉', 'Remove'],
   'jb.day.1': ['一', 'Mon'], 'jb.day.2': ['二', 'Tue'], 'jb.day.3': ['三', 'Wed'], 'jb.day.4': ['四', 'Thu'], 'jb.day.5': ['五', 'Fri'], 'jb.day.6': ['六', 'Sat'], 'jb.day.7': ['日', 'Sun'],
-  'jb.part.morning': ['早', 'Morning'], 'jb.part.noon': ['中', 'Midday'], 'jb.part.evening': ['晚', 'Evening'],
+  'jb.part.morning': ['早班', 'Morning'], 'jb.part.noon': ['中班', 'Midday'], 'jb.part.evening': ['晚班', 'Evening'],
   'jb.span.m3': ['3 个月', '3 months'], 'jb.span.m6': ['半年', '6 months'], 'jb.span.y1': ['1 年', '1 year'],
   'jb.span.y2': ['2 年', '2 years'], 'jb.span.y3': ['3 年', '3 years'], 'jb.span.y5': ['5 年以上', '5 years+'],
   'jb.weekly': ['周{days}', '{days}'],
+  // the card as a card (docs/SEEKER_CARD_DESIGN.md §4–§8)
+  'jb.sc.sec_want': ['求职意向', 'What you want'], 'jb.sc.sec_time': ['上班时间', 'When you can work'],
+  'jb.sc.sec_skill': ['语言和经验', 'Languages and jobs done'],
+  'jb.sc.wants_title': ['想做的岗位', 'Jobs you want'], 'jb.sc.want': ['想做', 'Jobs'], 'jb.sc.days': ['哪几天', 'Days'], 'jb.sc.from': ['哪天起', 'Start'],
+  'jb.sc.langs': ['语言', 'Languages'], 'jb.sc.exp': ['经验', 'Jobs done'],
+  'jb.sc.area_hint': ['只显示区名，不给店家看准确位置', 'Only the area shows; stores never see where exactly'],
+  'jb.sc.now': ['马上能上岗', 'Can start now'], 'jb.sc.from_day': ['{day}起', 'From {day}'],
+  'jb.sc.add_exp': ['加一段（最多 5 段）', 'Add one (up to 5)'],
+  'jb.sc.done_n': ['名片完成 {n} / {total}', 'Card {n} of {total} done'],
+  'jb.sc.next1': ['再填{a}，店家回得更快', 'Add {a} and stores answer sooner'],
+  'jb.sc.next2': ['再填{a}和{b}，店家最先看这两项', 'Add {a} and {b}: stores look at them first'],
+  'jb.sc.m.name': ['称呼', 'your name'], 'jb.sc.m.wants': ['想做的岗位', 'the jobs you want'], 'jb.sc.m.kinds': ['全职 / 兼职', 'full or part time'],
+  'jb.sc.m.time': ['上班时间', 'when you can work'], 'jb.sc.m.area': ['在哪一带', 'where'], 'jb.sc.m.langs': ['会的语言', 'your languages'],
+  'jb.sc.m.intro': ['一句话介绍', 'a line about you'],
+  'jb.sc.e.wants': ['选想做的岗位', 'Choose the jobs you want'], 'jb.sc.e.time': ['哪几天、哪个班能上', 'Which days and shifts'],
+  'jb.sc.e.langs': ['加上会的语言', 'Add the languages you speak'], 'jb.sc.e.exp': ['做过的岗位，没做过也可以不填', 'Jobs you did; leave it if none'],
+  'jb.sc.e.intro': ['一句话说说自己，点选常用句就行', 'A line about you: tap ready phrases'], 'jb.sc.e.area': ['想在哪一带上班', 'Where you want to work'],
+  'jb.sc.first': ['店家最先看', 'Stores look first'], 'jb.sc.often': ['店家常看', 'Stores look'],
+  'jb.sc.privacy': ['名片只给你投递的店看，店家看不到你投了别的哪些店。不收生日、年龄、性别、照片、证件和签证。',
+    'Only the stores you apply to see your card, and no store sees where else you applied. We never ask your birthday, age, sex, photo, papers or visa.'],
+  'jb.sc.see_store': ['看看店家收到的样子', 'See what a store gets'], 'jb.sc.saved': ['已保存', 'Saved'],
+  'jb.sc.back_apply': ['回去投递', 'Back to applying'],
+  'jb.sc.use_here': ['用我的位置：{place}', 'Use where I am: {place}'],
+  'jb.sc.use_here_hint': ['商城定位在这一带，点一下就填上', 'The marketplace has you here: tap to fill it in'],
+  'jb.sc.done': ['完成', 'Done'], 'jb.sc.chosen': ['已选 {n} / {max}', '{n} of {max}'], 'jb.sc.multi': ['可多选', 'Choose any'],
+  'jb.sc.wants_sub': ['最多选 3 个。想换一个，先点掉一个已选的', 'Up to 3. To change one, tap a chosen one off first'],
+  'jb.sc.wants_full': ['已经选满 3 个，其他岗位先变灰', '3 chosen: the others wait'],
+  'jb.sc.sees': ['店家会看到：{text}', 'Stores see: {text}'],
+  'jb.sc.kh.full': ['每周 5–6 天', '5–6 days a week'], 'jb.sc.kh.part': ['每周几天或几个班', 'Some days or shifts a week'],
+  'jb.sc.kh.hourly': ['按小时，临时顶班', 'By the hour, filling in'],
+  'jb.sc.p.all': ['每天', 'Every day'], 'jb.sc.p.work': ['工作日', 'Weekdays'], 'jb.sc.p.end': ['周末', 'Weekends'],
+  'jb.sc.shift': ['哪个班', 'Shifts'],
+  'jb.sc.ph.morning': ['上午', 'Mornings'], 'jb.sc.ph.noon': ['中午到下午', 'Midday to afternoon'], 'jb.sc.ph.evening': ['晚上', 'Evenings'],
+  'jb.sc.start_now': ['马上', 'Now'], 'jb.sc.start_mon': ['下周一（{day}）', 'Next Monday ({day})'], 'jb.sc.start_pick': ['选日期', 'Pick a date'],
+  'jb.sc.langs_add': ['再加一种', 'Add one'], 'jb.sc.langs_add_sub': ['常用的排在前面', 'Common ones first'], 'jb.sc.langs_more': ['更多 {n} 种', '{n} more'],
+  'jb.sc.exp_add': ['加一段经验', 'Add a job you did'], 'jb.sc.exp_edit': ['改这一段经验', 'Change this job'],
+  'jb.sc.exp_n': ['第 {n} 段 · 最多 5 段', 'No. {n} · up to 5'], 'jb.sc.exp_cat': ['做的什么岗位', 'What job'], 'jb.sc.exp_span': ['做了多久', 'How long'],
+  'jb.sc.exp_where': ['在哪做的', 'Where'], 'jb.sc.optional': ['选填', 'optional'],
+  'jb.sc.exp_where_ph': ['店名或店的类型，例如 茶餐厅、奶茶店', 'A store or its kind, e.g. a tea house'],
+  'jb.sc.exp_save': ['保存这一段', 'Save this one'], 'jb.sc.exp_del': ['删掉这一段', 'Remove this one'],
+  'jb.sc.intro_tap': ['点一下加进去', 'Tap to add'], 'jb.sc.intro_for': ['按你想做的岗位推荐', 'For the jobs you want'],
+  'jb.sc.no_contact': ['不能写电话、微信、WhatsApp，店家会在应聘会话里找你', 'No phone, WeChat or WhatsApp: the store writes to you here'],
+  'jb.sc.name_sub': ['店家会这样叫你。不用真名，例如“小林”“Kenji”', 'What stores call you. Not your full name: "Lin", "Kenji"'],
+  'jb.sc.use_nick': ['用“我的”里的昵称：{name}', 'Use my nickname: {name}'],
+  'jb.sc.pv_title': ['店家收到的名片', 'The card a store gets'],
+  'jb.sc.pv_sub': ['投递时店家拿到的是名片当时的样子，之后再改不影响已经投出去的', 'A store gets the card as it is when you apply; changing it later does not change what was sent'],
+  'jb.sc.pv_who': ['只有你投递的那家店、有“招聘”权限的店员能看到。手机号默认不给，投递时你自己勾了才给',
+    'Only the store you apply to, and only its staff who hire, can see it. Your phone stays yours unless you give it when you apply'],
+  'jb.sc.got_it': ['知道了', 'Got it'],
+  'jb.sc.f.when': ['上班', 'Works'], 'jb.sc.f.area': ['在', 'Area'], 'jb.sc.f.intro': ['介绍', 'About'],
+  'jb.sc.dn.1': ['周一', 'Mon'], 'jb.sc.dn.2': ['周二', 'Tue'], 'jb.sc.dn.3': ['周三', 'Wed'], 'jb.sc.dn.4': ['周四', 'Thu'],
+  'jb.sc.dn.5': ['周五', 'Fri'], 'jb.sc.dn.6': ['周六', 'Sat'], 'jb.sc.dn.7': ['周日', 'Sun'],
+  'jb.sc.range': ['{a}至{b}', '{a}–{b}'], 'jb.sc.sep': ['、', ', '], 'jb.sc.intro_sep': ['，', ', '],
+
+  'jb.sc.changed': ['{day}改过 · 只给你投递的店看，已经投出去的不受影响', 'Changed {day} · only stores you apply to see it; what was sent stays as it was'],
+  'jb.sc.apply_sub': ['店家拿到的是现在这张', 'The store gets it as it is now'],
+  'jb.sc.need_wants': ['先在名片里选想做的岗位', 'Choose the jobs you want on your card first'],
+  // ready phrases of "about you"
+  'jb.ph.fast': ['出餐快', 'Works fast'], 'jb.ph.hard': ['能吃苦', 'Hard-working'], 'jb.ph.night': ['能上夜班', 'Can work nights'],
+  'jb.ph.heat': ['会看火候', 'Knows the heat'], 'jb.ph.long': ['能长期做', 'Here to stay'], 'jb.ph.room': ['想找包住的', 'Looking for a room'],
+  'jb.ph.meals': ['想找包吃的', 'Looking for meals'], 'jb.ph.smile': ['爱笑、有耐心', 'Friendly and patient'], 'jb.ph.cash': ['算账细心', 'Careful with money'],
+  'jb.ph.weekend': ['周末都可以', 'Weekends are fine'], 'jb.ph.clean': ['爱干净', 'Tidy'], 'jb.ph.road': ['熟悉附近的路', 'Knows the streets'],
+  'jb.ph.bike': ['有自己的摩托', 'Has a motorbike'], 'jb.ph.drinks': ['会做奶茶咖啡', 'Makes milk tea and coffee'], 'jb.ph.lead': ['带过团队', 'Has led a team'],
+  'jb.ph.langs': ['会说几种语言', 'Speaks several languages'], 'jb.ph.learn': ['学得快', 'Learns fast'], 'jb.ph.cook': ['会做家常小炒', 'Cooks home-style stir-fries'],
+  // the first time: three steps (§6)
+  'jb.qs.step': ['第 {n} 步', 'Step {n}'], 'jb.qs.q1': ['你想做什么工作？', 'What work do you want?'], 'jb.qs.s1': ['最多选 3 个，以后随时能改', 'Up to 3; change it any time'],
+  'jb.qs.q2': ['什么时候能上班？', 'When can you work?'], 'jb.qs.s2': ['店家最先看这一项', 'Stores look at this first'],
+  'jb.qs.q3': ['店家怎么称呼你？', 'What should stores call you?'], 'jb.qs.langs': ['会说哪些话', 'Languages you speak'], 'jb.qs.langs_sub': ['可以先不选', 'You can skip this'],
+  'jb.qs.next': ['下一步', 'Next'], 'jb.qs.prev': ['上一步', 'Back'], 'jb.qs.make': ['做好名片', 'Make my card'],
+  'jb.qs.done': ['名片做好了', 'Your card is ready'], 'jb.qs.done_sub': ['这是店家会看到的样子', 'This is what stores see'],
+  'jb.qs.more_tip': ['再补经验和一句话介绍，店家回得更快。也可以以后在“我的求职”里补', 'Add jobs you did and a line about you, and stores answer sooner. You can do it later in My jobs'],
+  'jb.qs.go_apply': ['继续投递“{title}”', 'Go on applying: {title}'], 'jb.qs.more': ['再补两项', 'Add those two'],
   // my applications (§7.4)
   'jb.my_apps': ['我的投递', 'My applications'], 'jb.no_apps': ['还没有投递过。去看看附近的职位吧。', 'No applications yet. Have a look at jobs near you.'],
   'jb.go_jobs': ['看看职位', 'See jobs'],
