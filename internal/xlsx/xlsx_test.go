@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWrite(t *testing.T) {
@@ -66,5 +68,45 @@ func TestWrite(t *testing.T) {
 	}
 	if col(0) != "A" || col(25) != "Z" || col(26) != "AA" || col(27) != "AB" || col(701) != "ZZ" || col(702) != "AAA" {
 		t.Fatal("column letters")
+	}
+}
+
+// review 58fcf7d M41: two sheets with the same name of more than 31
+// characters get different names, at most 31 characters, and Write ends.
+func TestWriteLongSameNames(t *testing.T) {
+	long := strings.Repeat("门店月度汇总报表", 5) // 40 characters
+	done := make(chan error, 1)
+	var buf bytes.Buffer
+	go func() { done <- Write(&buf, Sheet{Name: long}, Sheet{Name: long}, Sheet{Name: long}) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Write did not end")
+	}
+	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wb string
+	for _, f := range z.File {
+		if f.Name == "xl/workbook.xml" {
+			r, _ := f.Open()
+			b, _ := io.ReadAll(r)
+			wb = string(b)
+		}
+	}
+	names := regexp.MustCompile(`name="([^"]*)"`).FindAllStringSubmatch(wb, -1)
+	seen := map[string]bool{}
+	for _, m := range names {
+		if len([]rune(m[1])) > 31 || seen[m[1]] {
+			t.Fatalf("sheet names: %v", names)
+		}
+		seen[m[1]] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("sheet names: %v", names)
 	}
 }

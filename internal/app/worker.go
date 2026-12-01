@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"os"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The background worker: a loop of periodic tasks. Every run of a task and
@@ -112,10 +114,24 @@ func (w *Worker) runTask(ctx context.Context, name string, fn func(context.Conte
 }
 
 func truncate(s string, n int) string {
+	// what goes into a text column is valid UTF-8, cut between characters:
+	// one bad message failed the whole metrics write, the heartbeat too
+	// (review 58fcf7d M39)
+	s = strings.ToValidUTF8(s, "\uFFFD")
 	if len(s) <= n {
 		return s
 	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
 	return s[:n]
+}
+
+// SearchText is a search box's words for a query: valid UTF-8, trimmed, at
+// most n characters. Cutting the bytes split a Chinese character and the
+// database refused the query (review 58fcf7d M40).
+func SearchText(q string, n int) string {
+	return firstRunes(strings.TrimSpace(strings.ToValidUTF8(q, "")), n)
 }
 
 // Tick runs every task that is due once and then reports the heartbeat.

@@ -282,6 +282,8 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 	}
 	res := &aiResult{Stop: "end"}
 	var text, refusal strings.Builder
+	// finished: a choice said why it stopped, or the stream said [DONE]
+	finished := false
 	take := func(r *openaiReply) error {
 		if r.Error != nil {
 			return &aiError{Code: "server", Transient: true, Msg: shortError(r.Error.Message)}
@@ -296,6 +298,9 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 			text.WriteString(openaiText(c.Delta.Content))
 			text.WriteString(openaiText(c.Message.Content))
 			refusal.WriteString(c.Delta.Refusal + c.Message.Refusal)
+			if c.FinishReason != "" {
+				finished = true
+			}
 			switch c.FinishReason {
 			case "length":
 				res.Stop = "max_tokens"
@@ -321,6 +326,7 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 			}
 			data = strings.TrimSpace(data)
 			if data == "[DONE]" {
+				finished = true
 				break
 			}
 			var chunk openaiReply
@@ -333,6 +339,11 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 		}
 		if err := sc.Err(); err != nil {
 			return nil, meta, transportError(ctx, err)
+		}
+		// a stream cut off halfway is no answer: tried again, or on another
+		// line, not kept as half a translation (review 58fcf7d M34)
+		if !finished {
+			return nil, meta, &aiError{Code: "server", Transient: true, Msg: "the stream stopped before the answer ended"}
 		}
 	} else {
 		// a relay that answers in one piece although a stream was asked for

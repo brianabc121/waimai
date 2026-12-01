@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -59,8 +60,13 @@ func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBat
 	if batch && same && !isStubModel(model) {
 		if l := a.batchLine(ctx, model); l != nil {
 			err := a.sendBatch(ctx, l, kind, jobs)
+			var taken *batchTaken
 			if err == nil {
 				return nil
+			} else if errors.As(err, &taken) {
+				// the service has the batch and charges for it: asking each
+				// again now would pay twice (review 58fcf7d H6)
+				return err
 			}
 			log.Printf("ai batch: %s: sent one by one: %v", kind, err)
 		}
@@ -132,10 +138,46 @@ func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []a
 	if l.keyID != 0 {
 		line = strconv.FormatInt(l.keyID, 10)
 	}
-	_, err = a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO ai_batches (kind, line, external_id, model, status, items) VALUES ($1,$2,$3,$4,'sent',$5)`,
-		kind, line, sent.ID, jobs[0].Req.Model, jsonOf(stored))
-	return err
+	// From here the service has the batch: it is kept, or called off, but
+	// never asked again one at a time (review 58fcf7d H6).
+	bg := context.WithoutCancel(ctx)
+	for try := 1; ; try++ {
+		_, err = a.DB.Exec(bg, `INSERT INTO ai_batches (kind, line, external_id, model, status, items) VALUES ($1,$2,$3,$4,'sent',$5)`,
+			kind, line, sent.ID, jobs[0].Req.Model, jsonOf(stored))
+		if err == nil {
+			return nil
+		}
+		if try == batchSaveTries {
+			break
+		}
+		time.Sleep(time.Duration(try) * batchSaveWait)
+	}
+	// unsaved, its answers could never be read: call it off so the requests
+	// not yet answered are not charged
+	if _, cerr := l.anth.Messages.Batches.Cancel(bg, sent.ID, anthropic.MessageBatchCancelParams{}); cerr != nil {
+		log.Printf("ai batch: %s: cancel %s: %v", kind, sent.ID, cerr)
+	}
+	return &batchTaken{id: sent.ID, err: err}
 }
+
+// batchSaveTries and batchSaveWait: how often, and how far apart, a batch
+// the service took is saved before it is called off.
+var (
+	batchSaveTries = 3
+	batchSaveWait  = 200 * time.Millisecond
+)
+
+// batchTaken says the service took a batch that could not be saved here.
+type batchTaken struct {
+	id  string
+	err error
+}
+
+func (e *batchTaken) Error() string {
+	return fmt.Sprintf("ai batch %s was taken but not saved (called off): %v", e.id, e.err)
+}
+
+func (e *batchTaken) Unwrap() error { return e.err }
 
 // probeBatchOf asks a service whether it has the batch endpoint: yes, no,
 // or "" when the answer said nothing either way.
@@ -161,7 +203,7 @@ const aiBatchCheck = 5 * time.Minute
 
 // AIBatchPoll reads the answers of the batches that ended (the worker).
 func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, kind, line, external_id, model, items, created_at FROM ai_batches WHERE status='sent'
+	rows, err := a.DB.Query(ctx, `SELECT id, kind, line, external_id, model, items, created_at, billed_ids, read_ids FROM ai_batches WHERE status='sent'
 		AND (checked_at IS NULL OR checked_at < now() - make_interval(secs => $1)) ORDER BY id LIMIT 5`, aiBatchCheck.Seconds())
 	if err != nil {
 		return 0, err
@@ -174,12 +216,14 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 		model   string
 		items   []aiBatchStored
 		created time.Time
+		billed  []string
+		read    []string
 	}
 	var list []open
 	for rows.Next() {
 		var o open
 		var raw []byte
-		if err := rows.Scan(&o.id, &o.kind, &o.line, &o.ext, &o.model, &raw, &o.created); err != nil {
+		if err := rows.Scan(&o.id, &o.kind, &o.line, &o.ext, &o.model, &raw, &o.created, &o.billed, &o.read); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -193,7 +237,8 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	g := a.aiGateway()
 	n := 0
 	for _, o := range list {
-		done, err := a.readBatch(ctx, g, o.kind, o.line, o.ext, o.model, o.items, o.created)
+		done, err := a.readBatch(ctx, g, batchRead{id: o.id, kind: o.kind, line: o.line, ext: o.ext, model: o.model, items: o.items,
+			created: o.created, billed: o.billed, read: o.read})
 		status, msg := "sent", ""
 		switch {
 		case err != nil && time.Since(o.created) > 30*time.Hour:
@@ -212,12 +257,23 @@ func (a *App) AIBatchPoll(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// batchRead is one batch out with the service, and how far it was read.
+type batchRead struct {
+	id                     int64
+	kind, line, ext, model string
+	items                  []aiBatchStored
+	created                time.Time
+	// the answers whose usage is recorded, and those their reader took
+	billed, read []string
+}
+
 // readBatch reads one batch's answers once it ended; done is false while it
-// is still at work.
-func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, model string, items []aiBatchStored, created time.Time) (bool, error) {
+// is still at work. Each answer is billed once and read once: a read that
+// stopped halfway goes on where it stopped (review 58fcf7d H6).
+func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool, error) {
 	// a batch is read on the line it went to
 	var l *relayLine
-	if id, err := strconv.ParseInt(line, 10, 64); err == nil && id != 0 {
+	if id, err := strconv.ParseInt(o.line, 10, 64); err == nil && id != 0 {
 		l = g.line(id)
 	} else if g != nil && !g.pooled && len(g.lines) > 0 {
 		l = g.lines[0]
@@ -225,11 +281,11 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, m
 	if l == nil || !l.on() || l.protocol != "anthropic" {
 		return false, fmt.Errorf("the line of the batch is gone or off")
 	}
-	read := aiBatchReaders[kind]
+	read := aiBatchReaders[o.kind]
 	if read == nil {
-		return false, fmt.Errorf("no reader for %s", kind)
+		return false, fmt.Errorf("no reader for %s", o.kind)
 	}
-	b, err := l.anth.Messages.Batches.Get(ctx, ext, anthropic.MessageBatchGetParams{})
+	b, err := l.anth.Messages.Batches.Get(ctx, o.ext, anthropic.MessageBatchGetParams{})
 	if err != nil {
 		return false, anthropicErr(ctx, err)
 	}
@@ -237,10 +293,22 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, m
 		return false, nil
 	}
 	byID := map[string]aiBatchStored{}
-	for _, it := range items {
+	for _, it := range o.items {
 		byID[it.ID] = it
 	}
-	stream := l.anth.Messages.Batches.ResultsStreaming(ctx, ext, anthropic.MessageBatchResultsParams{})
+	billed, took := map[string]bool{}, map[string]bool{}
+	for _, id := range o.billed {
+		billed[id] = true
+	}
+	for _, id := range o.read {
+		took[id] = true
+	}
+	// mark keeps that an answer was billed or read
+	mark := func(col, id string) error {
+		_, err := a.DB.Exec(context.WithoutCancel(ctx), `UPDATE ai_batches SET `+col+` = array_append(`+col+`, $2) WHERE id=$1`, o.id, id)
+		return err
+	}
+	stream := l.anth.Messages.Batches.ResultsStreaming(ctx, o.ext, anthropic.MessageBatchResultsParams{})
 	defer stream.Close()
 	seen := map[string]bool{}
 	for stream.Next() {
@@ -250,6 +318,9 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, m
 			continue
 		}
 		seen[r.CustomID] = true
+		if billed[it.ID] && took[it.ID] {
+			continue
+		}
 		var res *aiResult
 		var rerr error
 		if r.Result.Type == "succeeded" {
@@ -262,19 +333,32 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, kind, line, ext, m
 			rerr = &aiError{Code: "server", Msg: shortError(msg)}
 		}
 		uctx := withAIUse(ctx, it.Use)
-		if g.rec != nil {
-			g.rec(uctx, l.record(uctx, callTrace{asked: model, route: "batch"}, "", 1, created, res, callMeta{status: 200}, rerr))
+		if !billed[it.ID] {
+			if g.rec != nil {
+				g.rec(uctx, l.record(uctx, callTrace{asked: o.model, route: "batch"}, "", 1, o.created, res, callMeta{status: 200}, rerr))
+			}
+			if err := mark("billed_ids", it.ID); err != nil {
+				return false, err
+			}
 		}
-		if err := read(uctx, a, it.Ref, res, rerr); err != nil {
-			return false, err
+		if !took[it.ID] {
+			if err := read(uctx, a, it.Ref, res, rerr); err != nil {
+				return false, err
+			}
+			if err := mark("read_ids", it.ID); err != nil {
+				return false, err
+			}
 		}
 	}
 	if err := stream.Err(); err != nil {
 		return false, anthropicErr(ctx, err)
 	}
-	for _, it := range items {
-		if !seen[it.ID] {
+	for _, it := range o.items {
+		if !seen[it.ID] && !took[it.ID] {
 			_ = read(withAIUse(ctx, it.Use), a, it.Ref, nil, &aiError{Code: "server", Msg: "no answer in the batch"})
+			if err := mark("read_ids", it.ID); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, nil

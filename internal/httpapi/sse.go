@@ -67,9 +67,17 @@ func (s *subscription) matches(ev app.Event) bool {
 type Hub struct {
 	mu   sync.Mutex
 	subs map[*subscription]struct{}
+	// closing ends the open streams when the server shuts down
+	closing   chan struct{}
+	closeOnce sync.Once
 }
 
-func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}} }
+func NewHub() *Hub { return &Hub{subs: map[*subscription]struct{}{}, closing: make(chan struct{})} }
+
+// Close ends the open streams: the server is shutting down, and the clients
+// reconnect (to the next server) while the requests at work finish (review
+// 58fcf7d M38).
+func (h *Hub) Close() { h.closeOnce.Do(func() { close(h.closing) }) }
 
 func (h *Hub) add(s *subscription) {
 	h.mu.Lock()
@@ -191,6 +199,8 @@ func (h *Hub) serve(c *gin.Context, sub *subscription) {
 	for {
 		select {
 		case <-c.Request.Context().Done():
+			return
+		case <-h.closing:
 			return
 		case <-deadline.C:
 			return

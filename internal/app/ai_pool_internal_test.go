@@ -278,6 +278,9 @@ func newFakeService(t *testing.T, answer func(key string, n int, w http.Response
 	f := &fakeService{hits: map[string]int{}, answer: answer}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("X-Api-Key")
+		if key == "" { // the OpenAI format
+			key = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		}
 		f.mu.Lock()
 		f.hits[key]++
 		n := f.hits[key]

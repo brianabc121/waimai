@@ -521,6 +521,14 @@ func (a *App) FillListing(ctx context.Context, customerID int64, in FillIn) (*Li
 	if model == "" {
 		return nil, errFillOff
 	}
+	// the picture is read first: one that cannot be read asks nothing and
+	// counts nothing (review 58fcf7d M36)
+	var data []byte
+	if !isStubModel(model) {
+		if data = a.postImageBytes(ctx, in.Photo); len(data) == 0 {
+			return nil, errAIWriteFailed
+		}
+	}
 	// the day's cap, counted before asking: a call that fails counts too
 	var n int
 	err = a.DB.QueryRow(ctx, `INSERT INTO market_fills (customer_id, day, n) VALUES ($1, current_date, 1)
@@ -543,10 +551,6 @@ func (a *App) FillListing(ctx context.Context, customerID int64, in FillIn) (*Li
 			d.Category = cats[0]
 		}
 		return d, nil
-	}
-	data := a.postImageBytes(ctx, in.Photo)
-	if len(data) == 0 {
-		return nil, errAIWriteFailed
 	}
 	lang := langNames[in.Lang]
 	if lang == "" {

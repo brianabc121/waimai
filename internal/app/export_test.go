@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"sync"
 	"time"
@@ -20,8 +21,10 @@ func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 // batchEcho is a kind of batch work for the tests: the reader keeps each
 // answer's text (or error) by the job's id.
 var (
-	batchEchoMu  sync.Mutex
-	batchEchoGot = map[string]string{}
+	batchEchoMu    sync.Mutex
+	batchEchoGot   = map[string]string{}
+	batchEchoReads = map[string]int{}
+	batchEchoFail  = map[string]int{}
 )
 
 func init() {
@@ -30,6 +33,11 @@ func init() {
 		_ = json.Unmarshal(ref, &id)
 		batchEchoMu.Lock()
 		defer batchEchoMu.Unlock()
+		batchEchoReads[id]++
+		if batchEchoFail[id] > 0 {
+			batchEchoFail[id]--
+			return errors.New("the answer could not be saved")
+		}
 		if err != nil {
 			batchEchoGot[id] = "error: " + err.Error()
 		} else {
@@ -43,6 +51,7 @@ func init() {
 func (a *App) BatchEcho(ctx context.Context, model string, batch bool, ids ...string) error {
 	batchEchoMu.Lock()
 	clear(batchEchoGot)
+	clear(batchEchoReads)
 	batchEchoMu.Unlock()
 	var jobs []aiBatchJob
 	for _, id := range ids {
@@ -50,6 +59,26 @@ func (a *App) BatchEcho(ctx context.Context, model string, batch bool, ids ...st
 			Ref: id, Req: aiRequest{Model: model, MaxTokens: 100, System: "Say the word.", Parts: []aiPart{{Text: id}}}})
 	}
 	return a.aiBatch(ctx, "test_echo", batch, jobs)
+}
+
+// BatchEchoFailOnce makes the reader fail the next time it is given the id.
+func BatchEchoFailOnce(id string) {
+	batchEchoMu.Lock()
+	defer batchEchoMu.Unlock()
+	batchEchoFail[id]++
+}
+
+// BatchEchoReads is how often the reader was given each id.
+func BatchEchoReads() map[string]int {
+	batchEchoMu.Lock()
+	defer batchEchoMu.Unlock()
+	return maps.Clone(batchEchoReads)
+}
+
+// SetBatchSave sets how often a batch the service took is saved before it
+// is called off, and the wait between tries.
+func SetBatchSave(tries int, wait time.Duration) {
+	batchSaveTries, batchSaveWait = tries, wait
 }
 
 // BatchEchoGot is what the reader was given, by id.
@@ -109,3 +138,12 @@ func (a *App) AssistOfferKinds(ctx context.Context, branchID, brandID, customerI
 	}
 	return out, err
 }
+
+// PostImageBytes reads a picture of a post as the model is given it.
+func (a *App) PostImageBytes(ctx context.Context, url string) []byte {
+	return a.postImageBytes(ctx, url)
+}
+
+// SetReconcileOrphansMax sets how many files without a row one storage
+// comparison notes.
+func SetReconcileOrphansMax(n int) { reconcileOrphansMax = n }

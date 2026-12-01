@@ -227,6 +227,28 @@ type useMark struct {
 	tok      int64
 	usd      float64
 	merchant int64
+	// doneAt is when the request ended: its ai_calls row was written by
+	// then. Zero while it is still out.
+	doneAt time.Time
+}
+
+// synced says whether the sync at the time read the request from ai_calls:
+// it had ended and been recorded before. A request still out is in no row
+// yet, so this process keeps counting it (review 58fcf7d M33).
+func (m *useMark) synced(at time.Time) bool {
+	return !m.doneAt.IsZero() && m.doneAt.Before(at)
+}
+
+// syncMarks are the marks kept at a sync: those the sync did not read, and
+// those of the last minute (counted when the sync gets old).
+func syncMarks(marks []*useMark, at time.Time) []*useMark {
+	out := marks[:0]
+	for _, m := range marks {
+		if !m.synced(at) || m.at.After(at.Add(-time.Minute)) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func newRelayRuntime() *relayRuntime {
@@ -288,14 +310,12 @@ func (rt *relayRuntime) usable(id int64) bool {
 // this one's, as of the last sync, and this one's since.
 func (rt *relayRuntime) used(k *keyRun, now time.Time) (req, tok int64) {
 	from := now.Add(-time.Minute)
-	if now.Sub(rt.syncedAt) < 15*time.Second {
+	fresh := now.Sub(rt.syncedAt) < 15*time.Second
+	if fresh {
 		req, tok = k.dbReq, k.dbTok
-		if rt.syncedAt.After(from) {
-			from = rt.syncedAt
-		}
 	}
 	for _, m := range k.marks {
-		if m.at.After(from) {
+		if m.at.After(from) && !(fresh && m.synced(rt.syncedAt)) {
 			req++
 			tok += m.tok
 		}
@@ -355,7 +375,7 @@ func (rt *relayRuntime) fits(l *relayLine, k *keyRun, now time.Time, est int64, 
 	if l.dailyUSD > 0 {
 		spent := k.todayUSD
 		for _, m := range k.marks {
-			if m.at.After(rt.syncedAt) {
+			if !m.synced(rt.syncedAt) {
 				spent += m.usd
 			}
 		}
@@ -727,12 +747,13 @@ func (g *modelGateway) load(merchant int64) (pool, mine float64) {
 		pool = math.Max(pool, float64(tok)/float64(tpm))
 		if merchant > 0 {
 			m := g.rt.merchant[merchant]
-			if now.Sub(g.rt.syncedAt) >= 15*time.Second {
+			fresh := now.Sub(g.rt.syncedAt) < 15*time.Second
+			if !fresh {
 				m = 0
 			}
 			for _, k := range g.rt.keys {
 				for _, mk := range k.marks {
-					if mk.merchant == merchant && mk.at.After(g.rt.syncedAt) && mk.at.After(now.Add(-time.Minute)) {
+					if mk.merchant == merchant && mk.at.After(now.Add(-time.Minute)) && !(fresh && mk.synced(g.rt.syncedAt)) {
 						m += mk.tok
 					}
 				}
@@ -935,16 +956,17 @@ func (g *modelGateway) sendOn(ctx context.Context, l *relayLine, req aiRequest, 
 	if last != nil && last.Cost != nil {
 		mark.usd = *last.Cost
 	}
+	mark.doneAt = g.rt.now()
 	k.marks = recentMarks(k.marks, g.rt.now().Add(-time.Minute), g.rt.syncedAt)
 	return res, last, g.observe(l, k, req.Model, tr.route, meta, time.Since(start), err, ctx.Err()), err
 }
 
-// recentMarks keeps the marks of the last minute, and those since the last
-// sync (today's spending).
+// recentMarks keeps the marks of the last minute, and those the last sync
+// did not read (today's spending, the requests still out).
 func recentMarks(marks []*useMark, from, synced time.Time) []*useMark {
 	out := marks[:0]
 	for _, m := range marks {
-		if m.at.After(from) || m.at.After(synced) {
+		if m.at.After(from) || !m.synced(synced) {
 			out = append(out, m)
 		}
 	}
