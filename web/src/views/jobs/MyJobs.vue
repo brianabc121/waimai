@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // "我的求职" (docs/SECONDHAND_JOBS_DESIGN.md §5.3, §7.4): the job card on
 // top, then every application with its job, store, status and last words.
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { t } from '../../i18n'
 import { brandName, catName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
+import MeIntro from '../me/MeIntro.vue'
 import MePage from '../me/MePage.vue'
 import { dealLast } from '../../market'
 
@@ -16,21 +17,19 @@ onMounted(async () => {
     apps.value = a.applications; card.value = c.card
   } catch (e) { error.value = jobError(e) }
 })
+// the card in a line: the name and the jobs wanted, or what a card is for
+const cardSub = computed(() => card.value ? [card.value.name, card.value.wants.map(catName).join('、')].filter(Boolean).join(' · ')
+  : card.value === null ? t('jb.card_none') + ' · ' + t('jb.card_prompt_sub') : '')
 const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : s === 'rejected' || s === 'withdrawn' || s === 'closed' ? 'off' : 'info'
 </script>
 
 <template>
   <MePage :title="t('jb.mine')" back="/me">
-    <div v-if="error" class="banner bad">{{ error }}</div>
-    <router-link to="/me/jobs/card" class="card mycard" data-testid="my-card">
-      <span class="ic">🪪</span>
-      <span class="grow">
-        <b>{{ t('jb.card') }}</b>
-        <small v-if="card">{{ card.name }}<template v-if="card.wants.length"> · {{ card.wants.map(catName).join('、') }}</template></small>
-        <small v-else-if="card === null" class="muted">{{ t('jb.card_none') }} · {{ t('jb.card_prompt_sub') }}</small>
-      </span>
+    <MeIntro :title="t('jb.card')" :sub="cardSub" to="/me/jobs/card" data-testid="my-card"
+      icon="M3.5 6h17v12h-17zM9.5 11.2a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM6.8 15.2c.4-1.4 1.5-2.2 2.7-2.2s2.3.8 2.7 2.2M14.5 10h3.2M14.5 13.5h3.2">
       <span class="go">{{ card ? t('jb.edit_card') : t('jb.card_go') }} ›</span>
-    </router-link>
+    </MeIntro>
+    <div v-if="error" class="banner bad">{{ error }}</div>
     <h2 class="me-sec">{{ t('jb.my_apps') }}</h2>
     <div v-if="!apps" class="muted">{{ t('loading') }}</div>
     <div v-else-if="!apps.length" class="card empty" data-testid="my-apps-none">
@@ -45,11 +44,6 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
 </template>
 
 <style scoped>
-.mycard { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
-.mycard .ic { font-size: 26px; }
-.mycard b { display: block; font-size: 15px; }
-.mycard small { display: block; font-size: 12px; margin-top: 2px; }
-.grow { flex: 1; min-width: 0; }
 .go { color: var(--red, #9b1c1c); font-size: 13px; flex: none; }
 .empty { text-align: center; color: var(--muted); }
 .app { display: grid; gap: 6px; color: var(--ink); text-decoration: none; }

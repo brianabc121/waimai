@@ -1,17 +1,19 @@
 <script setup lang="ts">
 // The head of a page under "me": the red of the bar runs on under a card that
 // says what the page is for, and ends in a curve. `icon` is a 24×24 path; a
-// page may put its own drawing in the "icon" slot instead.
-defineProps<{ title: string; sub?: string; icon?: string }>()
+// page may put its own drawing in the "icon" slot instead. With `to` the
+// card is a link (the job card on "我的求职").
+import { RouterLink } from 'vue-router'
+defineProps<{ title: string; sub?: string; icon?: string; to?: string }>()
 </script>
 
 <template>
   <div class="me-intro">
-    <div class="info">
+    <component :is="to ? RouterLink : 'div'" :to="to" class="info">
       <span class="ic"><slot name="icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path :d="icon" /></svg></slot></span>
       <p><b>{{ title }}</b><span v-if="sub">{{ sub }}</span></p>
       <slot />
-    </div>
+    </component>
   </div>
 </template>
 
@@ -25,6 +27,7 @@ defineProps<{ title: string; sub?: string; icon?: string }>()
 .me-intro b { font-size: 15px; font-weight: 600; line-height: 1.4; }
 .me-intro p span { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .me-intro .ic svg { width: 24px; height: 24px; }
+.me-intro a.info { color: var(--ink); text-decoration: none; }
 /* an iPad or a computer: the bar above is red already, the card stands alone */
 @media (min-width: 768px) {
   .me-intro { margin: 0; padding: 0; }

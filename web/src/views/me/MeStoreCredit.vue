@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
 import { offersPath, storePath } from '../../site'
 import { myStoredEntries } from '../../stored'
+import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import { dateTime, describe, me, myStoreCreditEntries, myStoreCredits, type StoreCredit } from './me'
 
@@ -73,6 +74,7 @@ function pick(k: 'cash' | 'bonus') {
 
 <template>
   <MePage :title="current ? current.store_name : t('sc.title')" :back="branchID ? '/me/store-credit' : '/me'" :layout="branchID ? 'split' : 'one'">
+    <MeIntro v-if="!branchID" :title="t('mi.credit')" :sub="t('mi.credit_sub')" icon="M4 8h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 8l11-3.5V8M20 11.5h-3.5a1.75 1.75 0 0 0 0 3.5H20" />
     <div v-if="error" class="banner bad">{{ error }}</div>
 
     <!-- every store the customer holds a balance at -->
