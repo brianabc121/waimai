@@ -703,7 +703,7 @@ brian 回“给我按照这个设计方案 全面落实代码”，Q1–Q26 全�
 - **开关**：平台后台“密钥设置 → 店铺聊天和平台客服 → 消息通道”（`CHAT_ENGINE`：`openim` 或 `own`），默认还是 OpenIM，也可以写在 `.env`（后台填的优先）。不用重启；已经打开的页面刷新一次换过去。没装 OpenIM 的服务器选“本系统”就有店铺聊天和客服。切换和切回的做法写在 `docs/DEPLOY.md` 第 19 节。
 - **接口**（`internal/app/chat_engine.go`、`internal/httpapi/chat_own.go`），按谁在发分四个地址，同一个地址 GET 读历史（`before=消息编号` 往前翻，`after=序号` 只取新的），POST 发：
   - 顾客 `/customer/im/:peer/messages`，peer 是 `b_门店` 或 `p_1`（平台客服）；
-  - 店员 `/merchant/branches/:bid/im/:peer/messages`，要“客户消息”权限，只管部分品牌的员工只能读写自己品牌的会话（OpenIM 时这一条只在列表上管得住）；
+  - 店员 `/merchant/branches/:bid/im/:peer/messages`，要“客户消息”权限，只管部分品牌的员工只能读写自己品牌的会话。OpenIM 通道下门店共用一个能看所有会话的账号，所以只管部分品牌的员工登录不了门店聊天（`CHAT_BRANDS_OPENIM`，提示请平台切到“本系统”）；店主收窄员工的品牌时注销门店的 OpenIM 令牌，已打开的页面重新登录时按新范围判断（复查 2e50bcc H02、N1）。门店实时通道里的新消息和“正在输入”也只推给管这个品牌的人，没有“客户消息”权限的人收不到（复查 2e50bcc M05）；
   - 门店找平台 `/merchant/branches/:bid/support/messages`，要“平台消息”权限；
   - 平台 `/admin/support/:party/messages`。
   - 方案里的统一接口 `/customer/conv/:kind/:id/messages` 没做：其余四种会话已经有自己的接口，第四批做引用、撤回时再看要不要合。
