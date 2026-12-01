@@ -7779,5 +7779,14 @@
  "mst.clear": "Borrar chats de este dispositivo",
  "mst.clear_q": "¿Borrar los chats, borradores y mensajes sin enviar guardados en este dispositivo? Tus chats en el servidor se mantienen.",
  "mst.cleared": "Borrado",
- "vo.quote_wait": "El importe aún se está calculando. Inténtalo de nuevo en un momento."
+ "vo.quote_wait": "El importe aún se está calculando. Inténtalo de nuevo en un momento.",
+ "pz.empty_t": "Todo tranquilo por aquí",
+ "pz.empty_s": "Aquí aparecerán las novedades y ofertas de las tiendas y lo que comparte la gente",
+ "pz.go_mall": "Ver tiendas",
+ "ix.start_t": "¿Quieres preguntarle algo a una tienda?",
+ "ix.start_s": "Toca \"Contactar tienda\" en su página para chatear: pregunta por productos, cambia la dirección o reclama un pedido",
+ "ix.go_home": "Buscar una tienda",
+ "ix.go_home_s": "Tiendas abiertas cerca",
+ "ix.go_support": "Soporte de la plataforma",
+ "ix.go_support_s": "Reembolsos y quejas"
 }

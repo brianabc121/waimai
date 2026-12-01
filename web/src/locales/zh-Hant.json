@@ -7779,5 +7779,14 @@
 "wc.filter":"班次",
 "rp.p.cash.count":"交班點鈔",
 "rp.d.cash.count":"班結束時點錢箱、填實點金額。更正已經點過的要有“對賬”許可權",
-"vo.quote_wait":"金額還沒算好，請稍等再確認"
+"vo.quote_wait":"金額還沒算好，請稍等再確認",
+"pz.empty_t":"這裡還很安靜",
+"pz.empty_s":"店鋪的新品、優惠和大家的曬單會出現在這裡",
+"pz.go_mall":"去首頁逛逛",
+"ix.start_t":"想問店家點什麼？",
+"ix.start_s":"在店鋪頁點「聯絡商家」就能直接聊，問商品、改地址、催單都可以",
+"ix.go_home":"去首頁找店",
+"ix.go_home_s":"看看附近在營業的店",
+"ix.go_support":"聯繫平台客服",
+"ix.go_support_s":"退款、投訴找我們"
 }

@@ -1,0 +1,151 @@
+<script setup lang="ts">
+// The plaza's frame (docs/FEED_PLAZA_DESIGN.md §7.2, brian chose "direction
+// B" on 2026-12-01, mockup plaza-inbox-redesign/02): one red bar for its three
+// channels 动态 · 二手闲置 · 求职招聘. On it the place (the plaza's city for
+// 动态, the mall's place for the other two), a search box whose hint follows
+// the channel, the way to "mine" of the channel, and the channels under them.
+// Each channel keeps its own address (/plaza, /market, /jobs), so a channel
+// is a link and Google still finds each page. On an iPad or a computer the
+// red top bar is CustomerNav's, and this bar turns light under it.
+import { computed, onMounted, watch } from 'vue'
+import { customer, loginRoute } from '../../customer'
+import { t } from '../../i18n'
+import { mall } from '../../mall'
+import { channels, checkChannels } from '../../plazaChannels'
+import CustomerNav from '../me/CustomerNav.vue'
+import CustomerTabs from '../me/CustomerTabs.vue'
+
+const props = defineProps<{
+  channel: 'feed' | 'market' | 'jobs'
+  where: string; whereId: string
+  modelValue: string; query: string; placeholder: string; searchId: string
+  country?: string
+}>()
+const emit = defineEmits<{ 'update:modelValue': [v: string]; search: []; clear: []; where: [] }>()
+
+const MINE = { feed: ['/me/community', 'fd.me_title', 'plaza-mine'], market: ['/me/listings', 'xz.mine', 'market-mine'], jobs: ['/me/jobs', 'jb.mine', 'jobs-mine'] } as const
+const mine = computed(() => {
+  const [to, label, id] = MINE[props.channel]
+  return { to: customer.verified ? to : loginRoute(to), label: t(label), id }
+})
+const check = () => checkChannels(props.country)
+onMounted(check)
+watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.country_code].join('|'), check)
+</script>
+
+<template>
+  <div class="pzf mepage warm" :data-channel="channel">
+    <CustomerNav active="plaza" />
+    <header class="pz-top">
+      <div class="pz-in">
+        <div class="pz-row">
+          <button type="button" class="pz-where" :data-testid="whereId" @click="emit('where')">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z" /><circle cx="12" cy="10" r="2.6" /></svg>
+            <b>{{ where }}</b>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          <form class="pz-search" role="search" @submit.prevent="emit('search')">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+            <input :value="modelValue" type="search" enterkeyhint="search" maxlength="60" :placeholder="placeholder" :aria-label="placeholder" :data-testid="searchId"
+              @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" />
+            <button v-if="query" type="button" class="pz-x" :aria-label="t('close')" @click="emit('clear')">✕</button>
+          </form>
+          <router-link :to="mine.to" class="pz-mine" :title="mine.label" :aria-label="mine.label" :data-testid="mine.id">
+            <svg v-if="channel === 'market'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8" /></svg>
+            <svg v-else-if="channel === 'jobs'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></svg>
+            <svg v-else viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" /></svg>
+            <span class="lbl">{{ mine.label }}</span>
+          </router-link>
+        </div>
+        <nav class="pz-chans" data-testid="plaza-channels">
+          <router-link to="/plaza" :class="{ on: channel === 'feed' }" data-testid="plaza-ch-feed">{{ t('fd.tab') }}</router-link>
+          <router-link v-if="channels.market || channel === 'market'" to="/market" :class="{ on: channel === 'market' }" data-testid="plaza-ch-market">{{ t('xz.nav') }}</router-link>
+          <router-link v-if="channels.jobs || channel === 'jobs'" to="/jobs" :class="{ on: channel === 'jobs' }" data-testid="plaza-ch-jobs">{{ t('jb.nav') }}</router-link>
+        </nav>
+      </div>
+      <div class="pz-curve"></div>
+    </header>
+    <main class="pz-body"><slot /></main>
+    <slot name="after" />
+    <CustomerTabs active="plaza" />
+  </div>
+</template>
+
+<style scoped>
+.pzf { min-height: 100vh; padding-bottom: calc(var(--tabbar-h) + 28px + env(safe-area-inset-bottom)); }
+.pz-top { position: sticky; top: 0; z-index: 20; background: var(--red-bg); color: #fff; }
+.pz-in { max-width: 1240px; margin: 0 auto; padding: 4px 12px 0; }
+.pz-row { display: flex; align-items: center; gap: 10px; height: 46px; min-width: 0; }
+.pz-where { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 42%; border: 0; background: none; color: #fff; padding: 0; cursor: pointer; }
+.pz-where b { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pz-where svg { flex: none; }
+.pz-where svg:first-child { opacity: .9; }
+.pz-search { flex: 1 1 0; min-width: 96px; display: flex; align-items: center; gap: 6px; height: 36px; border-radius: 18px; background: rgba(255, 250, 242, .95); color: var(--muted); padding: 0 6px 0 12px; }
+.pz-search input { flex: 1; min-width: 0; width: auto; height: 34px; border: 0; padding: 0; background: none; color: var(--ink); font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+.pz-search input::placeholder { color: #a8968a; font-size: 14px; }
+.pz-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.pz-x { flex: none; border: 0; background: none; color: var(--muted); width: 28px; height: 28px; cursor: pointer; padding: 0; }
+.pz-mine { flex: none; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 246, 227, .16); color: #fff; display: grid; place-items: center; text-decoration: none; }
+.pz-mine .lbl { display: none; }
+.pz-chans { display: flex; gap: 24px; height: 42px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.pz-chans::-webkit-scrollbar { display: none; }
+.pz-chans a { position: relative; flex: none; color: rgba(255, 246, 227, .76); font-size: 16px; padding: 8px 0; white-space: nowrap; text-decoration: none; }
+.pz-chans a.on { color: #fff; font-weight: 700; font-size: 17px; }
+.pz-chans a.on::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--gold); }
+.pz-curve { height: 12px; background: var(--bg); border-radius: 14px 14px 0 0; }
+.pz-body { max-width: 1240px; margin: 0 auto; padding: 0 10px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+@media (min-width: 768px) {
+  .pzf { padding-bottom: 40px; }
+  .pz-top { position: static; background: none; color: var(--ink); }
+  .pz-in { padding: 18px 20px 0; }
+  .pz-row { height: 44px; gap: 16px; }
+  .pz-where { color: var(--ink); max-width: 30%; }
+  .pz-where b { font-size: 20px; }
+  .pz-search { max-width: 560px; background: var(--paper); border: 1px solid var(--line); }
+  .pz-mine { margin-inline-start: auto; width: auto; height: 36px; border-radius: 999px; padding: 0 14px; gap: 6px; display: inline-flex; align-items: center; background: none; color: var(--red); box-shadow: inset 0 0 0 1px #e3cfb3; }
+  .pz-mine .lbl { display: inline; font-size: 14px; white-space: nowrap; }
+  .pz-chans { gap: 30px; border-bottom: 1px solid var(--line); margin-top: 6px; }
+  .pz-chans a { color: var(--muted); }
+  .pz-chans a.on { color: var(--red); }
+  .pz-chans a.on::after { background: var(--red); bottom: -1px; width: 100%; left: 0; margin-left: 0; }
+  .pz-curve { display: none; }
+  .pz-body { padding: 14px 20px 0; gap: 14px; }
+}
+</style>
+
+<style>
+/* what the three channels share under the bar: the small switch (推荐 · 最新 ·
+   关注, 附近 · 最新 · …), the row of kinds, the button at the corner */
+.pzf .pz-sub { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pzf .pz-seg { display: flex; flex: none; background: #efe3d0; border-radius: 10px; padding: 3px; }
+.pzf .pz-seg button { border: 0; background: none; min-height: 0; font-size: 13.5px; line-height: 1.4; padding: 4px 12px; border-radius: 8px; color: #6f5a4b; cursor: pointer; white-space: nowrap; }
+.pzf .pz-seg button.on { background: #fff; color: var(--red); font-weight: 700; box-shadow: 0 1px 3px rgba(90, 40, 15, .12); }
+.pzf .pz-end { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--muted); }
+.pzf .pz-end > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pzf .pz-filter { flex: none; display: inline-flex; align-items: center; gap: 3px; border: 0; background: none; padding: 4px 0; color: #6f5a4b; font-size: 13.5px; cursor: pointer; }
+.pzf .pz-filter.on { color: var(--red); font-weight: 700; }
+.pzf .pz-chips { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; }
+.pzf .pz-chips::-webkit-scrollbar { display: none; }
+.pzf .pz-chips button { flex: none; border: 0; background: none; min-height: 0; color: #6f5a4b; font-size: 14px; line-height: 1.4; padding: 4px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.pzf .pz-chips button.on { background: var(--gold-soft); color: var(--red-deep); font-weight: 700; }
+.pzf .pz-fab { position: fixed; inset-inline-end: 16px; bottom: calc(var(--tabbar-h) + 18px + env(safe-area-inset-bottom)); z-index: 24; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 15px; font-weight: 700; padding: 10px 17px 10px 14px; box-shadow: 0 6px 16px rgba(143, 37, 27, .35), inset 0 0 0 1.5px rgba(244, 207, 115, .6); cursor: pointer; }
+.pzf .pz-note { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #8a6d4f; padding: 7px 10px; border-radius: 10px; background: rgba(251, 231, 179, .45); border: 1px dashed #e7c98e; }
+.pzf .pz-note svg { flex: none; color: #c9962b; }
+.pzf .pz-empty { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 26px 18px 10px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.pzf .pz-empty h3 { margin: 0; font-size: 16px; color: var(--ink); }
+.pzf .pz-empty p { margin: 0; }
+.pzf .pz-empty .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+/* the cards and buttons of the customer's pages (as MePage has them; the
+   channels do not load MePage) */
+.pzf .card { border: 0; border-radius: 12px; padding: 12px 14px; background: var(--paper); box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+.pzf .btn { border-radius: 999px; background: none; border-color: #d9c7ae; font-weight: 500; min-height: 36px; padding: 7px 16px; }
+.pzf .btn.small { min-height: 28px; padding: 3px 12px; font-size: 12px; }
+.pzf .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+.pzf .btn.primary:hover:not(:disabled) { background: var(--red-deep); }
+.pzf .btn.gold { background: var(--gold); border-color: var(--gold); color: var(--red-deep); font-weight: 700; }
+.pzf .btn.link { border: 0; min-height: 0; padding: 4px; }
+.pzf .banner { font-size: 13px; }
+@media (min-width: 768px) {
+  .pzf .pz-fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
+}
+</style>

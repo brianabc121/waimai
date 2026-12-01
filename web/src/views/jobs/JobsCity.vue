@@ -38,7 +38,7 @@ watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|')
 </script>
 
 <template>
-  <MePage :title="page?.city?.name || t('jb.title')" open back="/jobs" active="home">
+  <MePage :title="page?.city?.name || t('jb.title')" open back="/jobs" active="plaza">
     <div v-if="missing" class="card empty" data-testid="city-missing">{{ t('not_found') }}</div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <div v-else class="cityp" :class="{ dim: busy }" data-testid="jobs-city-page" :data-total="page.total">

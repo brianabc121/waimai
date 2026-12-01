@@ -8,6 +8,7 @@
 // description from the form with the tests' stand-in model.
 // Usage: BASE_URL=http://localhost:8080 node e2e/jobs.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
+const { toPlaza } = require('./lib.cjs')
 const { mkdirSync } = require('node:fs')
 
 ;(async () => {
@@ -117,8 +118,9 @@ await cust.check(tid('login-agree'))
 await cust.click(tid('login-send'))
 await cust.waitForURL(u => u.pathname !== '/account/login')
 await cust.goto(BASE + '/')
-await cust.waitForSelector(tid('mall-jobs-card'))
-await cust.click(tid('mall-jobs-card'))
+await cust.waitForSelector(tid('mall'))
+await toPlaza(cust)
+await cust.click(tid('plaza-ch-jobs'))
 await cust.waitForURL(u => u.pathname === '/jobs')
 await cust.waitForSelector(tid('jobs-card-tip'))
 await cust.fill(tid('jobs-search'), title)
@@ -131,7 +133,7 @@ await cust.waitForSelector(tid('job-detail'))
 expect((await cust.locator(tid('job-pay')).innerText()).includes('600'), 'the pay range')
 expect(await cust.locator(tid('job-promise')).isVisible(), 'the platform promise')
 await shot(cust, 'jb-05-job')
-step('the mall\'s jobs card leads to the channel; the job is near, with its pay and the promise')
+step('the plaza\'s jobs card leads to the channel; the job is near, with its pay and the promise')
 
 await cust.click(tid('job-apply'))
 await cust.waitForSelector(tid('apply-sheet'))

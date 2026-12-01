@@ -7779,5 +7779,14 @@
  "mst.clear": "Effacer les discussions de cet appareil",
  "mst.clear_q": "Effacer les discussions, brouillons et messages non envoyés gardés sur cet appareil ? Vos discussions sur le serveur restent.",
  "mst.cleared": "Effacé",
- "vo.quote_wait": "Le montant est encore en cours de calcul. Réessayez dans un instant."
+ "vo.quote_wait": "Le montant est encore en cours de calcul. Réessayez dans un instant.",
+ "pz.empty_t": "C'est encore calme ici",
+ "pz.empty_s": "Les nouveautés et offres des commerces, et ce que partagent les gens, s'affichent ici",
+ "pz.go_mall": "Voir les commerces",
+ "ix.start_t": "Une question pour un commerce ?",
+ "ix.start_s": "Touchez « Contacter le restaurant » sur sa page pour discuter : produits, changement d'adresse ou relance d'une commande",
+ "ix.go_home": "Trouver un commerce",
+ "ix.go_home_s": "Commerces ouverts à proximité",
+ "ix.go_support": "Service client",
+ "ix.go_support_s": "Remboursements et réclamations"
 }
