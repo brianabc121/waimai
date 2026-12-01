@@ -510,3 +510,35 @@ func TestFarListsPastTheCap(t *testing.T) {
 		}
 	}
 }
+
+// Review 2e50bcc M11 and L03: the three quick steps make a first card and
+// never write over one made meanwhile; a kind of job the platform stopped
+// offering stays on a card that has it, but a card cannot take it anew.
+func TestSeekerCardFirstAndRetired(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	id, _ := customer(t)
+	card := app.SeekerCard{Name: "小林", Wants: []string{"waiter"}, Experience: []app.SeekerExp{{Cat: "waiter", Span: "y1"}}}
+	_, err := a.SaveSeekerCard(ctx, id, card, true)
+	noErr(t, err)
+	_, err = a.SaveSeekerCard(ctx, id, app.SeekerCard{Name: "别人", Wants: []string{"cook"}}, true)
+	wantCode(t, err, "CARD_EXISTS")
+	if c, err := a.SeekerCardOf(ctx, id); err != nil || c.Name != "小林" || len(c.Experience) != 1 {
+		t.Fatalf("written over: %+v %v", c, err)
+	}
+
+	_, err = a.DB.Exec(ctx, `UPDATE hire_categories SET active = false WHERE code = 'waiter'`)
+	noErr(t, err)
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE hire_categories SET active = true WHERE code = 'waiter'`)
+	})
+	other, _ := customer(t)
+	_, err = a.SaveSeekerCard(ctx, other, app.SeekerCard{Name: "新人", Wants: []string{"waiter"}}, false)
+	wantCode(t, err, "VALIDATION")
+	card.Intro = "做过一年服务员"
+	c, err := a.SaveSeekerCard(ctx, id, card, false)
+	noErr(t, err)
+	if c.Intro != card.Intro || !slices.Equal(c.Wants, []string{"waiter"}) {
+		t.Fatalf("the rest of a card with a retired kind: %+v", c)
+	}
+}

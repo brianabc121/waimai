@@ -90,10 +90,17 @@ export const reportJob = (id: number, reason: string, note: string) => post(`/jo
 export const jobCats = ref<string[]>([...HIRE_CATS])
 export async function mySeekerCard() {
   const r = await get<{ card: SeekerCard | null; cats?: string[] }>('/customer/seeker-card')
-  if (r.cats?.length) jobCats.value = r.cats
+  // an empty list too: no kind of job is on offer now (review 2e50bcc L03)
+  if (r.cats) jobCats.value = r.cats
   return r
 }
-export const saveSeekerCard = (c: SeekerCard) => put<{ card: SeekerCard }>('/customer/seeker-card', c)
+// create: the first card, from the three quick steps; it never writes over
+// one made meanwhile (CARD_EXISTS, review 2e50bcc M11)
+export const saveSeekerCard = (c: SeekerCard, create = false) => put<{ card: SeekerCard }>('/customer/seeker-card' + (create ? '?create=1' : ''), c)
+// what was put into "投递" for each job, kept while the customer goes to the
+// card page and back (review 2e50bcc L02): gone once sent or closed
+export interface ApplyDraft { age: boolean; permit: boolean; phone: boolean; note: string; key: string }
+export const applyDrafts = new Map<number, ApplyDraft>()
 export const applyJob = (id: number, a: ApplyIn, key = newKey()) => post<{ id: number; thread_id: number }>(`/customer/jobs/${id}/apply`, a, { 'Idempotency-Key': key })
 export const myApplications = () => get<{ applications: MyApplication[] }>('/customer/job-applications')
 const mine = (id: number) => `/customer/job-applications/${id}`
@@ -200,6 +207,7 @@ export function jobError(e: unknown): string {
     case 'DAILY_LIMIT': return t(d.what === 'reports' ? 'jb.e.reports' : 'jb.e.applies', { n: d.limit ?? 0 })
     case 'NEED_CARD': return t('jb.e.need_card')
     case 'NEED_WANTS': return t('jb.sc.need_wants')
+    case 'CARD_EXISTS': return t('jb.qs.had')
     case 'AGE_NEEDED': return t('jb.e.age', { n: d.age ?? 18 })
     case 'PERMIT_OK_NEEDED': return t('jb.e.permit')
     case 'APPLIED': return t('jb.e.applied')
@@ -368,6 +376,7 @@ extend({
   'jb.qs.q3': ['店家怎么称呼你？', 'What should stores call you?'], 'jb.qs.langs': ['会说哪些话', 'Languages you speak'], 'jb.qs.langs_sub': ['可以先不选', 'You can skip this'],
   'jb.qs.next': ['下一步', 'Next'], 'jb.qs.prev': ['上一步', 'Back'], 'jb.qs.make': ['做好名片', 'Make my card'],
   'jb.qs.done': ['名片做好了', 'Your card is ready'], 'jb.qs.done_sub': ['这是店家会看到的样子', 'This is what stores see'],
+  'jb.qs.had': ['你已经有一张名片了（可能刚在别的页面做好），这里显示的是原来那张，刚才填的没有覆盖它', 'You already have a card (perhaps just made on another page). This is that card: what you just filled in did not replace it'],
   'jb.qs.more_tip': ['再补经验和一句话介绍，店家回得更快。也可以以后在“我的求职”里补', 'Add jobs you did and a line about you, and stores answer sooner. You can do it later in My jobs'],
   'jb.qs.go_apply': ['继续投递“{title}”', 'Go on applying: {title}'], 'jb.qs.more': ['再补两项', 'Add those two'],
   // my applications (§7.4)

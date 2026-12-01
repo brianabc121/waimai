@@ -62,15 +62,24 @@ function tapPhrase(k: string) {
   if ([...next].length <= 200) draft.intro = next
 }
 
-async function done(drop = false) {
+// what "完成" saves: the draft, with the job added, changed or taken out on a
+// copy, so that pressing it again after a failure changes it once only
+// (review 2e50bcc M12)
+function toSave(drop: boolean): SeekerCard {
+  const c: SeekerCard = JSON.parse(JSON.stringify(draft))
   if (props.field === 'exp') {
     const e = { cat: job.cat, span: job.span, note: (job.note ?? '').trim() }
-    if (drop && editing) draft.experience.splice(props.exp!, 1)
-    else if (editing) draft.experience.splice(props.exp!, 1, e)
-    else if (draft.experience.length < 5) draft.experience.push(e)
+    if (drop && editing) c.experience.splice(props.exp!, 1)
+    else if (editing) c.experience.splice(props.exp!, 1, e)
+    else if (c.experience.length < 5) c.experience.push(e)
   }
+  return c
+}
+
+async function done(drop = false) {
+  if (busy.value) return
   busy.value = true; error.value = ''
-  try { await props.save(draft); emit('close') } catch (e) { error.value = jobError(e) }
+  try { await props.save(toSave(drop)); emit('close') } catch (e) { error.value = jobError(e) }
   busy.value = false
 }
 </script>

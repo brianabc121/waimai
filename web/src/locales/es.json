@@ -7919,5 +7919,7 @@
  "pz.places": "Incluye {list} · {n} ciudades",
  "pz.sep": ", ",
  "st.e.ELSEWHERE": "También trabaja en un local que no gestionas: su cuenta (contraseña, usuario, teléfono, desactivación) la debe cambiar el dueño de ese local o la propia persona",
- "ch.err_CHAT_BRANDS_OPENIM": "Solo trabajas con algunas marcas y el canal de mensajes actual no las separa. Pide a la plataforma que cambie el canal de mensajes a «este sistema» en la configuración de claves"
+ "ch.err_CHAT_BRANDS_OPENIM": "Solo trabajas con algunas marcas y el canal de mensajes actual no las separa. Pide a la plataforma que cambie el canal de mensajes a «este sistema» en la configuración de claves",
+ "wk.channels_failed": "No se pudieron cargar los métodos de pago",
+ "jb.qs.had": "Ya tienes una ficha (quizá recién hecha en otra página). Esta es esa ficha: lo que acabas de rellenar no la ha reemplazado"
 }

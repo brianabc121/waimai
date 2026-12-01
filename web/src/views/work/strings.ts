@@ -33,6 +33,7 @@ extend({
   'wk.exact': ['刚好 {amt}', 'Exact {amt}'], 'wk.change': ['收 {got} 找零 {change}', 'Take {got}, give {change} change'],
   'wk.short': ['比应收少 {amt}，会记下差额', '{amt} short; the difference is recorded'],
   'wk.confirm_deliver_cash': ['确认送达并收款 {amt}', 'Delivered, collected {amt}'], 'wk.confirm_deliver': ['确认送达', 'Confirm delivered'],
+  'wk.channels_failed': ['收款方式没有加载出来', 'Could not load the payment methods'],
   'wk.problem': ['配送异常', 'Delivery problem'], 'wk.problem_hint': ['说明原因，门店会接着处理这一单。', 'Say what happened; the store takes it from here.'],
   'wk.r.unreachable': ['联系不上顾客', "Can't reach the customer"], 'wk.r.address': ['地址找不到', "Can't find the address"],
   'wk.r.refused': ['顾客拒收', 'Customer refused'], 'wk.r.vehicle': ['车坏了 / 出事故', 'Vehicle trouble'],
