@@ -186,7 +186,11 @@ func TestReviewPerkSameKeyAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outs[i], errs[i] = a.SendGroupPerk(ctx, s.branchID, owner, in)
+			// each request reads its own body, and SendGroupPerk tidies the
+			// coupon it is given: one shared *PerkCoupon would race
+			mine, c := in, *in.Coupon
+			mine.Coupon = &c
+			outs[i], errs[i] = a.SendGroupPerk(ctx, s.branchID, owner, mine)
 		}()
 	}
 	wg.Wait()
