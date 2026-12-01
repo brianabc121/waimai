@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>广场按城市附近 100 公里 · 效果图</title>
+<link rel="stylesheet" href="proto.css" />
+<link rel="stylesheet" href="radius.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 广场、二手闲置、求职招聘按“城市附近 100 公里”看 · 效果图原型。?s=1..3 每一张图。
+const I = {
+  chev: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  search: (s = 17) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>`,
+  pin: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8"/></svg>',
+  case: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17"/></svg>',
+  heart: (on) => `<svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  plus: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
+  info: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  bell: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>`,
+  shield: '<svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>',
+  shieldO: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/><path d="m9 12 2 2 4-4" stroke-linecap="round"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 9.5 5.5 4h13L20 9.5M5 10v10h14V10M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/></svg>',
+  ticks: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5l5 5L17 7M10 16l1.5 1.5L22 7"/></svg>',
+  mute: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H8"/><path d="M10 20a2 2 0 0 0 4 0M3 3l18 18"/></svg>',
+  pinS: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z"/></svg>',
+  rider: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l3.5-7h5l3.5 7M9.5 10L8 7H5.5M14.5 10l1-3H18"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/></svg>',
+  home: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/></svg>',
+  card: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3"/></svg>',
+}
+const tabIcons = {
+  home: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>',
+  plaza: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>',
+  msg: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/></svg>',
+  orders: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/></svg>',
+  me: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>',
+}
+function tabs(on, unread = 0) {
+  const t = [['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']]
+  return `<nav class="tabs5">${t.map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${tabIcons[k]}${n}${k === 'msg' && unread ? `<i>${unread}</i>` : ''}</a>`).join('')}</nav>`
+}
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const shot = (src) => `<div class="phone shot"><img src="${src}" alt=""></div>`
+
+// ---------- 广场的卡片 ----------
+
+I.x = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+I.check = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+I.loc = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.4"/></svg>'
+I.gps = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>'
+I.img = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>'
+I.warn = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/></svg>'
+I.ok = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.5 9"/></svg>'
+I.merge = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v5a5 5 0 0 0 5 5h7M14 10l4 4-4 4M6 20v-3"/></svg>'
+
+// ---------- 卡片：带“区名 · 距离” ----------
+function rcard(c) {
+  const loc = `<div class="loc${c.far ? ' far' : ''}">${I.loc}<span>${c.at}</span>${c.km ? `<span class="dot">·</span><span>${c.km}</span>` : ''}</div>`
+  const by = `<div class="by"><span class="av" style="background:${c.ac || '#c98b4a'}">${c.a}</span><span class="ell">${c.who}</span>${c.mb ? '<span class="mb">商家</span>' : ''}<span class="lk${c.liked ? ' on' : ''}">${I.heart(c.liked)}${c.likes}</span></div>`
+  if (c.text) return `<div class="card"><div class="tx">${c.text}</div>${loc}${by}</div>`
+  return `<div class="card">${c.cp ? '<i class="cp">券</i>' : ''}<div class="cv ${c.g}" style="height:${c.h}px">${c.em}${c.ord ? `<span class="ord">${c.ord}</span>` : ''}</div><div class="tt">${c.title}</div>${loc}${by}</div>`
+}
+const rwf = (l, r) => `<div class="wf"><div class="wcol">${l.map(rcard).join('')}</div><div class="wcol">${r.map(rcard).join('')}</div></div>`
+function head(city, ch = '动态') {
+  const chs = ['动态', '二手闲置', '求职招聘'].map(x => x === ch ? `<b>${x}</b>` : `<span>${x}</span>`).join('')
+  return `<div class="ph"><div class="ph-row"><span class="city">${I.pin}${city} ${I.chev}</span><span class="ph-search">${I.search(15)}搜动态、店铺</span></div>
+    <div class="chtabs">${chs}</div><div class="ph-curve"></div></div>`
+}
+const sub = (n) => `<div class="subbar"><div class="seg"><span class="on">推荐</span><span>最新</span><span>关注</span></div><span class="range">${I.gps}<span>中心 100 公里内${n ? ` · ${n}` : ''}</span></span></div>`
+
+// ---------- 01 看 ----------
+function board1() {
+  const city = (nm, inc, n, on, soon) => `<div class="crow${on ? ' on' : ''}"><div class="grow"><div class="cn">${nm}${on ? `<span class="cur">当前</span>` : ''}</div>
+    <div class="ci">${inc}</div></div><div class="cs">${soon ? '<span class="soon">即将开放</span>' : `<b>${n}</b> 家店<small>附近 100 公里</small>`}</div>${on ? `<span class="ck">${I.check}</span>` : ''}</div>`
+  const p1 = phone(sb() + head('大马尼拉') + `<div class="pbody dim">${sub()}${rwf(feedL.slice(0, 2), feedR.slice(0, 2))}</div>
+    <div class="sheet"><div class="sh-hd"><b>选择城市</b><span class="sh-x">${I.x}</span></div>
+      <div class="sh-search">${I.search(15)}搜城市或区，比如 Makati</div>
+      <div class="near">${I.gps}<div class="grow"><b>离我最近：大马尼拉</b><small>你现在在 Makati 附近</small></div></div>
+      <div class="grp">菲律宾</div>
+      ${city('大马尼拉', '含 Manila、Makati、Pasay、Quezon City 等 12 个市', 128, true)}
+      ${city('克拉克', '含 Angeles、Mabalacat', 9)}
+      ${city('宿务', '含 Cebu City、Mandaue、Lapu-Lapu', 23)}
+      ${city('达沃', 'Davao City', 0, false, true)}
+      <div class="grp">柬埔寨</div>
+      ${city('金边', 'Phnom Penh', 41)}
+      <div class="sh-note">每个城市看的是中心往外 100 公里内的内容；离得很近的市已经合成一个，不用再分 Makati、Pasay</div>
+    </div>` + tabs('plaza', 2))
+  const p2 = phone(sb() + head('大马尼拉') + `<div class="pbody">${sub()}
+    <div class="topics">${['全部', '晒单', '求推荐', '新店', '优惠', '商家动态'].map((x, i) => `<span class="${i === 0 ? 'on' : ''}">${x}</span>`).join('')}</div>
+    ${rwf(feedL, feedR)}</div><div class="fab">${I.pen}发言</div>` + tabs('plaza', 2))
+  const p3 = phone(sb() + head('大马尼拉') + `<div class="pbody">${sub()}
+    ${rwf(tailL, tailR)}
+    <div class="farline"><span>附近 100 公里就这些了 · 下面是更远的</span></div>
+    ${rwf(farL, farR)}</div><div class="fab">${I.pen}发言</div>` + tabs('plaza', 2))
+  return `<div class="board"><h2>01 · 顾客怎么看：选城市，看它中心 100 公里内的所有内容</h2>
+  <p class="lead">城市只是一个名字和中心点；Makati、Pasay、Quezon City 这些离得很近的市合成“大马尼拉”。每张卡片底部写这条内容在哪一带、离我多远；圈里的看完了，接着给同一个国家更远的</p>
+  <div class="phones">${col(p1, '<span class="tagnew">选城市</span>每个城市一行，写清含哪些市、圈里几家店；搜“Makati”也能找到大马尼拉；最上面是离我最近的城市')}
+  ${col(p2, '<span class="tagnew">列表</span>推荐 · 最新 · 关注照旧；右边小字说明看的范围；每张卡片多一行“Makati · 3 公里”，克拉克那边 82 公里的也在圈里')}
+  ${col(p3, '<span class="tagnew">滑到底</span>圈里没有更多时出一条分隔“下面是更远的”，接着列同一个国家 30 天内的，按距离由近到远，人少的城市也不会空着')}</div></div>`
+}
+const feedL = [
+  { g: 'g1', h: 140, em: '🐟', ord: '已下单 · 一品湘', title: '剁椒鱼头真的绝了！辣得很香，鱼肉超嫩', a: '阿', who: '阿May', likes: 128, liked: true, at: 'Makati', km: '3 公里' },
+  { text: '求推荐：BGC 附近有没有正宗的兰州拉面？🙏', a: '林', ac: '#3f7f8f', who: '小林在马尼拉', likes: 23, at: 'Taguig', km: '5 公里' },
+  { g: 'g3', h: 128, em: '🧋', cp: true, title: '新品杨枝甘露买一送一，到周日', a: '茶', ac: '#c9862b', who: '茶语奶茶', mb: true, likes: 56, at: 'Binondo', km: '8 公里' },
+]
+const feedR = [
+  { g: 'g2', h: 116, em: '🍗', cp: true, title: '炸鸡桶周末 8 折，三个口味任选', a: '好', ac: '#c2541c', who: '好吃党', mb: true, likes: 87, at: 'Pasay', km: '6 公里' },
+  { g: 'g8', h: 96, em: '🥟', title: '克拉克新开的饺子馆，周末去试了', a: '周', ac: '#8a5a9e', who: '周周', likes: 12, at: 'Angeles', km: '82 公里' },
+  { g: 'g5', h: 130, em: '🍜', ord: '已下单 · 江西小吃', title: '加班到 10 点，还好有这碗拌粉续命', a: '王', ac: '#2f7d4f', who: '吃货老王', likes: 41, at: 'Quezon City', km: '14 公里' },
+]
+const tailL = [
+  { g: 'g6', h: 120, em: '🍲', title: '火锅底料自己炒的，分享做法', a: '张', ac: '#7b6657', who: '张姐', likes: 9, at: 'Parañaque', km: '15 公里' },
+]
+const tailR = [
+  { text: 'Laguna 这边有没有中餐能送到 Sta. Rosa？', a: 'K', ac: '#3f7f8f', who: 'Kevin', likes: 4, at: 'Santa Rosa', km: '37 公里' },
+]
+const farL = [
+  { g: 'g4', h: 130, em: '🥗', title: '碧瑶山上的这家云南米线很地道', a: '杨', ac: '#2f7d4f', who: '杨杨', likes: 31, at: '碧瑶', km: '210 公里', far: true },
+  { g: 'g7', h: 104, em: '🦐', cp: true, title: '海鲜大排档开业，满 1000 减 150', a: '海', ac: '#3f6fa6', who: '海港酒家', mb: true, likes: 18, at: '宿务', km: '571 公里', far: true },
+]
+const farR = [
+  { text: '在宿务开了第二家店，欢迎大家来坐坐 🎉', a: '湘', ac: '#a02c20', who: '湘味小厨', mb: true, likes: 22, at: '宿务', km: '572 公里', far: true },
+  { g: 'g2', h: 110, em: '🍢', title: '达沃夜市的烤串，比想象中好吃', a: '吴', ac: '#c2541c', who: '吴先生', likes: 7, at: '达沃', km: '960 公里', far: true },
+]
+
+// ---------- 02 发 ----------
+function board2() {
+  const c1 = phone(sb(true) + `<div class="wh"><span>取消</span><b>发动态</b><span class="pub">发布</span></div>
+    <div class="wbody">
+      <div class="wtext">周末带娃去吃了这家早茶，虾饺皮很薄，推荐给在马尼拉的朋友们～</div>
+      <div class="wpics"><span class="g1">🦐</span><span class="g3">🥟</span><span class="add">${I.img}</span></div>
+      <div class="wrow"><span>标记店铺</span><span class="v">不标 ${I.right}</span></div>
+      <div class="wrow"><span>话题</span><span class="v">晒单 ${I.right}</span></div>
+      <div class="where">
+        <div class="w1">${I.gps}<span>会出现在</span><b>大马尼拉 · 附近 100 公里</b></div>
+        <div class="w2"><span>位置：Makati 附近（不显示准确地址）</span><span class="chg">换位置 ${I.right}</span></div>
+        <div class="w3">用的是你现在的定位；没开定位时，依次用商城地址、收货地址、最近一张订单的店</div>
+      </div>
+    </div>`)
+  const opt = (on, t, s) => `<div class="opt${on ? ' on' : ''}"><span class="rd"></span><div class="grow"><b>${t}</b><small>${s}</small></div></div>`
+  const c2 = phone(sb(true) + `<div class="wh"><span>取消</span><b>发动态</b><span class="pub">发布</span></div><div class="wbody dim">
+      <div class="wtext">周末带娃去吃了这家早茶，虾饺皮很薄……</div></div>
+    <div class="sheet low"><div class="sh-hd"><b>这条发在哪</b><span class="sh-x">${I.x}</span></div>
+      ${opt(true, '现在的位置', 'Makati 附近 · 手机定位')}
+      ${opt(false, '商城地址', 'Salcedo Village, Makati')}
+      ${opt(false, '收货地址 · 家', 'Pasay')}
+      ${opt(false, '收货地址 · 公司', 'BGC, Taguig')}
+      <div class="sh-note">只能用你自己的位置或收货地址，不能选别的城市（防止外地账号刷别的城市）。标了店的发言，位置就是那家店，不用选</div>
+      <div class="sh-btn"><span class="btn red" style="display:block;text-align:center;padding:10px">确定</span></div>
+    </div>`)
+  const m = `<div class="desk"><div class="dk-hd"><span class="crumb">店铺动态</span><b>写动态</b></div>
+    <div class="dk-body">
+      <div class="dk-warn">${I.warn}<div class="grow"><b>门店还没设置地图位置，这条动态进不了附近广场</b><small>只会出现在店铺页和收藏了你的顾客的“关注”里。设好位置以后，之后的动态会自动进广场</small></div><span class="btn ghost">去设置门店位置</span></div>
+      <div class="dk-form"><div class="dk-ta">本周新品：港式菠萝包 + 冻柠茶套餐 ₱180，周一到周五下午 2–5 点</div>
+        <div class="dk-pics"><span class="g2">🍞</span><span class="g3">🍋</span><span class="add">${I.img}</span></div></div>
+      <div class="dk-to bad">会出现在：<span>店铺页</span><span>关注</span><s>附近广场</s></div>
+    </div>
+    <div class="dk-sep">门店设好位置以后</div>
+    <div class="dk-body">
+      <div class="dk-to good">${I.ok}会出现在：<span>店铺页</span><span>关注</span><span class="on">大马尼拉附近 100 公里的广场</span><small>门店在 Makati</small></div>
+    </div></div>`
+  return `<div class="board"><h2>02 · 发的时候：每条内容自动带一个位置，没人需要手动选城市</h2>
+  <p class="lead">商家动态用门店位置；顾客发言标了店用店的位置，没标店用当时的定位，拿不到依次用商城地址、收货地址、最近订单的店（发言本来就要求有完成的订单，所以一定有）。二手闲置发布时已经必填位置，职位用门店位置，都不变</p>
+  <div class="phones">${col(c1, '<span class="tagnew">顾客发言</span>发布前写清“会出现在哪个城市的广场”和大概位置；准确位置不公开，偏移 300–500 米后才用来算距离')}
+  ${col(c2, '<span class="tagnew">换位置</span>只能在自己的定位和收货地址里选，不能随便发到别的城市')}
+  ${col(m, '<span class="tagnew">商家后台 · 写动态</span>门店没设地图位置时黄条提示，动态照常发到店铺页和“关注”；设好以后下面写“会出现在大马尼拉附近 100 公里的广场”')}</div></div>`
+}
+
+// ---------- 03 平台后台 ----------
+function board3() {
+  const side = ['社区总览', '内容审核', '用户处罚', '申诉', '防刷屏设置', '词库', '广场城市', '社区规范']
+  const chips = (a, more) => a.map(x => `<span class="chip">${x}</span>`).join('') + (more ? `<span class="more">+${more}</span>` : '')
+  const row = (o) => `<tr class="${o.on ? 'on' : ''}"><td><b>${o.nm}</b>${o.auto ? '<span class="tg">自动合并</span>' : ''}${o.manual ? '<span class="tg m">拆开过</span>' : ''}<small>${o.en}</small></td>
+    <td>${chips(o.inc, o.more)}</td><td class="r">${o.r}<small>${o.rs}</small></td><td class="r">${o.st}</td><td class="r">${o.posts}</td><td><span class="stt ${o.cls}">${o.state}</span></td></tr>`
+  const rows = [
+    { nm: '大马尼拉', en: 'Metro Manila', auto: true, inc: ['Manila', 'Makati', 'Pasay', 'Taguig', 'Quezon City'], more: 7, r: '100 公里', rs: '国家默认', st: 128, posts: '1,284', state: '开放', cls: 'ok', on: true },
+    { nm: '克拉克', en: 'Clark', auto: true, inc: ['Angeles', 'Mabalacat'], r: '100 公里', rs: '国家默认', st: 9, posts: 86, state: '开放', cls: 'ok' },
+    { nm: '宿务', en: 'Cebu', inc: ['Cebu City', 'Mandaue', 'Lapu-Lapu'], r: '100 公里', rs: '国家默认', st: 23, posts: 310, state: '开放', cls: 'ok' },
+    { nm: '达沃', en: 'Davao City', inc: ['Davao City'], r: '100 公里', rs: '国家默认', st: 2, posts: 4, state: '即将开放（不到 3 家）', cls: 'wait' },
+    { nm: '金边', en: 'Phnom Penh', inc: ['Phnom Penh'], r: '100 公里', rs: '国家默认', st: 41, posts: 512, state: '开放', cls: 'ok' },
+    { nm: '新加坡', en: 'Singapore', manual: true, inc: ['Singapore'], r: '50 公里', rs: '单独设', st: 37, posts: 402, state: '开放', cls: 'ok' },
+  ]
+  const map = `<svg viewBox="0 0 420 300" class="map">
+    <rect width="420" height="300" fill="#dfe9ef"/>
+    <path d="M150 0 L300 0 L310 40 L290 70 L300 110 L270 140 L285 180 L250 210 L262 250 L220 300 L120 300 L140 250 L105 215 L130 180 L112 150 L140 120 L128 80 L150 40Z" fill="#f3ecdd" stroke="#d9ccb4"/>
+    <path d="M300 110 L360 120 L380 170 L340 200 L285 180 L270 140Z" fill="#f3ecdd" stroke="#d9ccb4"/>
+    <path d="M196 150 q14 -8 24 4 q-6 14 -24 -4z" fill="#c9dbe6"/>
+    <circle cx="205" cy="160" r="112" fill="rgba(160,44,32,.07)" stroke="#a02c20" stroke-width="2" stroke-dasharray="6 5"/>
+    <circle cx="205" cy="160" r="34" fill="none" stroke="#c9962b" stroke-width="1.5" stroke-dasharray="3 4"/>
+    ${[[198, 152], [210, 166], [216, 158], [202, 170], [222, 172], [190, 160], [214, 148], [206, 178], [230, 160], [195, 140], [176, 92], [182, 88], [240, 222], [248, 236], [158, 222]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="#a02c20" stroke="#fff" stroke-width="1"/>`).join('')}
+    <g transform="translate(205 160)"><circle r="8" fill="#fff" stroke="#a02c20" stroke-width="2.5"/><circle r="3" fill="#a02c20"/></g>
+    <text x="86" y="164" font-size="12" font-weight="700" fill="#3b1f14">中心 · Binondo</text><path d="M172 160 L194 160" stroke="#3b1f14" stroke-width="1"/>
+    <text x="150" y="80" font-size="11" fill="#5b4638">Angeles / 克拉克</text>
+    <text x="232" y="246" font-size="11" fill="#5b4638">Batangas</text>
+    <text x="168" y="210" font-size="10.5" fill="#9a6a12">30 公里内自动合并</text>
+    <text x="300" y="58" font-size="11.5" font-weight="700" fill="#a02c20">100 公里</text>
+    <path d="M205 160 L289 86" stroke="#a02c20" stroke-width="1.3"/>
+  </svg>`
+  return `<div class="board"><h2>03 · 平台后台“广场城市”：中心点、半径、自动合并</h2>
+  <p class="lead">每个城市有一个中心点（默认是城市里门店的中间，可以在地图上拖）和半径（默认用国家的 100 公里，也可以单独设）；中心相距 30 公里内的市每天自动合并一次，平台可以改名、拆开，拆开的不会再被合并回去；被合并的城市旧网址 301 到合并后的城市</p>
+  <div class="admin"><div class="ad-side"><div class="brand">河马点餐系统<small>平台后台 · brian</small></div><div class="grp">社区</div>${side.map(x => `<a class="${x === '广场城市' ? 'on' : ''}">${x}</a>`).join('')}</div>
+    <div class="ad-main"><div class="ad-hd"><small>社区</small><h1>广场城市</h1></div>
+      <div class="ad-cols">
+        <div class="panel">
+          <div class="sug"><div class="sg-hd">${I.merge}<b>建议合并</b><small>中心相距 30 公里内，每天早上自动合并；也可以现在就合并</small></div>
+            <div class="sg-row"><span>Antipolo</span><span class="ar">→</span><b>大马尼拉</b><small>相距 18 公里 · 3 家店</small><span class="btn small">合并</span><span class="btn small light">不合并</span></div>
+            <div class="sg-row"><span>Bacoor</span><span class="ar">→</span><b>大马尼拉</b><small>相距 16 公里 · 2 家店</small><span class="btn small">合并</span><span class="btn small light">不合并</span></div>
+          </div>
+          <table class="tb"><thead><tr><th>城市</th><th>含哪些市</th><th class="r">看的范围</th><th class="r">店铺</th><th class="r">30 天内容</th><th>状态</th></tr></thead>
+            <tbody>${rows.map(row).join('')}</tbody></table>
+        </div>
+        <div class="panel right">
+          <div class="pn-hd"><b>大马尼拉</b><span class="tg">自动合并</span><span class="grow"></span><span class="btn small light">改名</span><span class="btn small light">拆开…</span></div>
+          ${map}
+          <div class="kv"><span>中心点</span><b>14.600, 120.975 · Binondo</b><span class="btn small light">在地图上拖</span></div>
+          <div class="kv"><span>半径</span><span class="inp">100</span><span>公里</span><small>空着就用菲律宾的默认 100 公里</small></div>
+          <div class="kv"><span>圈里</span><b>128 家店 · 30 天 1,284 条动态 · 356 件闲置 · 42 个职位</b></div>
+          <div class="pn-hd" style="margin-top:14px"><b>国家设置</b></div>
+          <table class="tb small"><thead><tr><th>国家</th><th class="r">默认半径</th><th class="r">自动合并距离</th></tr></thead>
+            <tbody><tr><td>菲律宾</td><td class="r"><span class="inp">100</span> 公里</td><td class="r"><span class="inp">30</span> 公里</td></tr>
+            <tr><td>柬埔寨</td><td class="r"><span class="inp">100</span> 公里</td><td class="r"><span class="inp">30</span> 公里</td></tr>
+            <tr><td>新加坡</td><td class="r"><span class="inp">50</span> 公里</td><td class="r"><span class="inp">30</span> 公里</td></tr></tbody></table>
+        </div>
+      </div></div></div></div>`
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [board1, board2, board3][s - 1]()
+</script>
+</body>
+</html>
