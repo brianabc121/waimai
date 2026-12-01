@@ -184,6 +184,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/news.cjs
       - name: "News, second batch: inbox, links, topics, AI draft, complaints, licences, Traditional Chinese"
         run: node -r ./e2e/patient-login.cjs e2e/news2.cjs
+      - name: "News, third batch: pushes, share codes, today on the mall, fan groups, the data page"
+        run: node -r ./e2e/patient-login.cjs e2e/news3.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

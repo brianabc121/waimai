@@ -432,6 +432,9 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
           <label>{{ t('ad.nw.f.comment_days') }}<input v-model.number="f.comment_days" type="number" min="0" max="365" /></label>
           <label v-if="!out || a?.status === 'scheduled'">{{ t('ad.nw.f.publish_at') }}<input v-model="publishAt" type="datetime-local" data-testid="nf-publish-at" /></label>
           <label class="chk"><input v-model="f.used_ai" type="checkbox" /> {{ t('ad.nw.f.used_ai') }}</label>
+          <!-- 推送 (§5.7): a safety alert, ticked by one who may review; another reviews it before it goes -->
+          <label v-if="f.push || section?.alert && (info?.admin || info?.can_review)" class="chk full"><input v-model="f.push" type="checkbox" data-testid="nf-push"
+            :disabled="!info?.admin && !info?.can_review" /> {{ t('ad.nw.f.push') }}</label>
         </section>
 
         <section v-if="a?.status === 'published'" class="card">

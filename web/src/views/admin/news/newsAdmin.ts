@@ -117,12 +117,29 @@ export const saveTopic = (x: NewsTopic) => x.id ? put<{ id: number }>(`${D}/topi
 export const newsComplaints = (status: string, page = 1) => get<{ items: NewsComplaint[]; total: number }>(`${D}/complaints?status=${status}&page=${page}`)
 export const handleComplaint = (id: number, a: { action: 'reject' | 'correct' | 'remove'; result: string; correction?: string }) => post(`${D}/complaints/${id}`, a)
 export const draftNews = (d: { kind: string; refs: string; sources: NewsSource[] }) => post<NewsDraft>(D + '/ai-draft', d)
+// 新闻数据 (§6.8): who may review sees it
+export interface NewsStatDay { day: string; reads: number; done: number }
+export interface NewsStatRow { name: string; code?: string; articles: number; reads: number; avg_reads?: number }
+export interface NewsStatArticle {
+  id: number; title: string; kind: string; section: string; published_at: string | null; status: string; reads: number; done: number
+  from_search: number; from_share: number; from_push: number; likes: number; comments: number; saves: number; shares: number
+  ways: Record<string, number>; signups: number
+}
+export interface NewsStatsPage {
+  from: string; to: string; days: NewsStatDay[]; total: NewsStatArticle; sections: NewsStatRow[]; sources: NewsStatRow[]; editors: NewsStatRow[]
+  ips: { country: string; month: string; ips: number }[]; articles: NewsStatArticle[]
+  singapore: { this: number; last: number; limit: number; near: boolean }
+  pushes: { kind: 'alert' | 'daily'; title: string; article_id: number; country: string; city: string; sent: number; at: string }[]
+}
+export const newsStats = (days: number) => get<NewsStatsPage>(`${D}/stats?days=${days}`)
 
 // the counts in the menu, kept current on every page of the desk (§6.4, §6.9)
-export const deskCounts = reactive({ inbox: 0, urgent: 0, complaints: 0, late: 0, ending: 0 })
+// lead: may review (the platform's admins too), who see the data page
+export const deskCounts = reactive({ inbox: 0, urgent: 0, complaints: 0, late: 0, ending: 0, lead: false })
 export async function loadDeskCounts() {
   const i = await deskInfo()
-  Object.assign(deskCounts, { inbox: i.inbox, urgent: i.urgent, complaints: i.complaints, late: i.complaints_late, ending: i.licenses_ending })
+  Object.assign(deskCounts, { inbox: i.inbox, urgent: i.urgent, complaints: i.complaints, late: i.complaints_late, ending: i.licenses_ending,
+    lead: i.admin || i.can_review })
 }
 
 // ---- pictures: drawn here, a JPEG under 1 MB, then kept ----
@@ -265,7 +282,7 @@ extend({
   'ad.nw.f.refs_ph': ['把原文贴在这里：查重用它，看你的正文有没有照抄', 'Paste the original here: the likeness check compares your text with it'],
   'ad.nw.f.cover': ['封面', 'Cover'], 'ad.nw.f.credit': ['图片来源', 'Picture from'], 'ad.nw.f.credit_name': ['来源名称', 'Credit'],
   'ad.nw.f.sensitive': ['涉及', 'Touches on'], 'ad.nw.f.comments': ['评论', 'Comments'], 'ad.nw.f.comment_days': ['评论开放天数（0 是一直开放）', 'Days open for comments (0: always)'],
-  'ad.nw.f.publish_at': ['定时发布（空着就是马上发）', 'Publish at (empty: now)'], 'ad.nw.f.push': ['推送给这个国家的顾客（第三批开放）', 'Push to customers in the country (third batch)'],
+  'ad.nw.f.publish_at': ['定时发布（空着就是马上发）', 'Publish at (empty: now)'], 'ad.nw.f.push': ['推送给这个国家（城市稿推这个城市）打开了安全提醒的顾客，每人每天最多 2 条；要另一位编辑复核后才发', 'Push to customers of the country (of the city for a city story) with safety alerts on, 2 a day each at most; another editor reviews it first'],
   'ad.nw.f.used_ai': ['用了 AI 翻译或整理', 'AI helped translate or organize'], 'ad.nw.f.lang': ['语言', 'Language'],
   'ad.nw.f.correction': ['更正说明（改了事实就要写，会显示在文末）', 'Correction (needed when a fact changed; shown at the end)'],
   'ad.nw.f.note': ['这次改了什么（只给编辑看）', 'What changed (editors only)'],
@@ -376,6 +393,27 @@ extend({
   'ad.nw.facts': ['要核对的事实', 'Facts to check'], 'ad.nw.facts_hint': ['AI 列出来的，一条条去来源核对后打勾', 'Listed by AI: check each against the sources and tick it'],
   // complaints (§6.9)
   'ad.nw.complaints': ['投诉', 'Complaints'],
+  // 新闻数据 (§6.8)
+  'ad.nw.stats': ['数据', 'Data'],
+  'ad.nw.da.intro': ['阅读：同一个人一天只算一次；读完：滚到正文 75%；只存每篇每天的数字和转发码的数字，不记谁看了哪篇', 'Reads: a person once a day; finished: scrolled 75% down the text. Only counts per story per day and per share code are kept, never who read what'],
+  'ad.nw.da.days': ['最近 {n} 天', 'Last {n} days'],
+  'ad.nw.da.reads': ['阅读', 'Reads'], 'ad.nw.da.done': ['读完率', 'Read to the end'], 'ad.nw.da.shares': ['转发', 'Shares'],
+  'ad.nw.da.from_share': ['转发带来的阅读', 'Reads from shares'], 'ad.nw.da.signups': ['注册 {n}', '{n} sign-ups'],
+  'ad.nw.da.from_search': ['从搜索来', 'From search'], 'ad.nw.da.from_push': ['从推送来', 'From pushes'],
+  'ad.nw.da.by_day': ['每天阅读', 'Reads by day'], 'ad.nw.da.by_section': ['按栏目（阅读）', 'By section (reads)'], 'ad.nw.da.ways': ['转发渠道', 'Where shared'],
+  'ad.nw.da.articles': ['每篇', 'Stories'], 'ad.nw.da.title': ['新闻', 'Story'], 'ad.nw.da.likes': ['有用', 'Useful'], 'ad.nw.da.comments': ['评论', 'Comments'],
+  'ad.nw.da.saves': ['收藏', 'Saves'], 'ad.nw.da.signups_h': ['带来注册', 'Sign-ups'], 'ad.nw.da.none': ['这几天还没有数据', 'No data for these days yet'],
+  'ad.nw.da.editors': ['编辑', 'Editors'], 'ad.nw.da.editor': ['编辑', 'Editor'], 'ad.nw.da.n_articles': ['稿子', 'Stories'], 'ad.nw.da.avg': ['平均阅读', 'Average reads'],
+  'ad.nw.da.sources': ['来源被写成稿子', 'Sources written up'], 'ad.nw.da.source': ['来源', 'Source'], 'ad.nw.da.times': ['次数', 'Times'],
+  'ad.nw.da.ips': ['按国家（每月访问 IP 数）', 'By country (addresses a month)'], 'ad.nw.da.country': ['国家', 'Country'], 'ad.nw.da.month': ['月份', 'Month'],
+  'ad.nw.da.pushes': ['推送记录', 'Pushes sent'], 'ad.nw.da.push_kind.alert': ['安全提醒', 'Safety alert'], 'ad.nw.da.push_kind.daily': ['每日要闻', 'Morning news'],
+  'ad.nw.da.sent': ['推送人数', 'Sent to'], 'ad.nw.da.when': ['时间', 'When'], 'ad.nw.da.where': ['地方', 'Where'],
+  'ad.nw.da.sg': ['新加坡：本月 {this} 个新加坡 IP 访问，上月 {last} 个（网络新闻牌照门槛：连续两个月每月 {limit}，且每周有新加坡新闻）。到 80% 时这里变红提醒。', 'Singapore: {this} Singapore addresses this month, {last} last month (the online news licence starts at {limit} a month for two months running, with Singapore news every week). This turns red at 80%.'],
+  'ad.nw.da.sg_near': ['新加坡访问量接近网络新闻牌照门槛：要么准备申请牌照，要么减少新加坡新闻', 'Singapore readers are near the online news licence threshold: prepare to apply, or publish less Singapore news'],
+  'ad.nw.way.system': ['系统分享', 'Share sheet'], 'ad.nw.way.link': ['复制链接', 'Copied link'], 'ad.nw.way.plaza': ['发到广场', 'Plaza'],
+  'ad.nw.way.card': ['复制卡片', 'Copied card'], 'ad.nw.way.group': ['粉丝群', 'Fan groups'], 'ad.nw.way.image': ['分享图', 'Share picture'],
+  'ad.nw.way.wechat': ['微信分享图', 'WeChat picture'], 'ad.nw.way.whatsapp': ['WhatsApp', 'WhatsApp'], 'ad.nw.way.telegram': ['Telegram', 'Telegram'],
+  'ad.nw.way.facebook': ['Facebook', 'Facebook'], 'ad.nw.way.line': ['LINE', 'LINE'], 'ad.nw.way.viber': ['Viber', 'Viber'], 'ad.nw.way.messenger': ['Messenger', 'Messenger'],
   'ad.nw.cp.intro': ['顾客和权利人在新闻页底部提交的投诉。2 个工作日内处理，超时标红；处理结果会写进记录，版权投诉成立的会记在来源上。', 'Complaints sent from the foot of a news. Handle them within 2 working days (late ones turn red); a copyright complaint upheld counts against the source.'],
   'ad.nw.cp.st.open': ['待处理', 'Open'], 'ad.nw.cp.st.done': ['已处理', 'Handled'], 'ad.nw.cp.st.all': ['全部', 'All'],
   'ad.nw.cp.st.rejected': ['已驳回', 'Rejected'], 'ad.nw.cp.st.corrected': ['已改稿', 'Corrected'], 'ad.nw.cp.st.removed': ['已下架', 'Taken down'],

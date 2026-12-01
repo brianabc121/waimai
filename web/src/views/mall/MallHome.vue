@@ -7,7 +7,7 @@
 import { storePath } from '../../site'
 import { pageTitle } from '../../seo'
 import LangButton from '../LangButton.vue'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { customer, loginRoute } from '../../customer'
 import { locale, setLocale, t, sn } from '../../i18n'
@@ -17,6 +17,8 @@ import { displayName, loadProfile, me } from '../me/me'
 import MallLocation from './MallLocation.vue'
 import StoreCard from './StoreCard.vue'
 import CityLinks from './CityLinks.vue'
+// 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
+const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
 
 const router = useRouter()
 const home = ref<MallHome | null>(null)
@@ -209,6 +211,7 @@ onBeforeUnmount(() => clearInterval(timer))
             </div>
             <div v-if="banners.length > 1" class="dots"><i v-for="(b, i) in banners" :key="b.id" :class="{ on: i === slide }" @click="pickDot(i)"></i></div>
           </div>
+          <NewsToday v-if="!narrowed" />
 
           <div v-if="categories.length" class="cats" data-testid="mall-categories">
             <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span>{{ t('ml.all') }}</button>

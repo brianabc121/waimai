@@ -328,6 +328,7 @@ extend({
   'ad.task.post_orders': ['动态带来的订单', 'Orders brought by posts'], 'ad.count.post_orders': ['记下 {n} 单', '{n} orders matched'],
   'ad.task.seo_notify': ['通知搜索引擎', 'Tell search engines'], 'ad.count.seo_notify': ['通知 {n} 个网址', '{n} addresses told'],
   'ad.task.news_fetch': ['拉取新闻来源', 'Read the news sources'], 'ad.count.news_fetch': ['新到 {n} 条', '{n} new items'],
+  'ad.task.news_push': ['新闻推送', 'Send the news pushes'], 'ad.count.news_push': ['推送 {n} 人', 'Sent to {n}'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
   'ad.task.rider_calls': ['结束没人接或太长的骑手通话', 'End rider calls nobody answered or that ran too long'], 'ad.count.rider_calls': ['结束 {n} 通', '{n} ended'],
   'ad.task.assist_sweep': ['消息助手到时转交和结束', 'Assistant hand-overs and closing by time'], 'ad.count.assist_sweep': ['处理 {n} 条', '{n} moved'],

@@ -46,6 +46,8 @@ type GroupDeskItem struct {
 	NoticeCards       []CardRef  `json:"notice_cards"`
 	WelcomeCards      []CardRef  `json:"welcome_cards"`
 	CreatedAt         time.Time  `json:"created_at"`
+	// NewsOn: members may pass the news on to the group (docs/NEWS_DESIGN.md §5.5)
+	NewsOn bool `json:"news_on"`
 	// Offers: what offers the group may still get today (§11.1)
 	Offers OfferRoom `json:"offers"`
 }
@@ -94,7 +96,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 				AND m.status IN ('published', 'folded')),
 			(SELECT count(*) FROM moderation_cases c WHERE c.status = 'open' AND 'report' = ANY(c.sources) AND (c.target_kind = 'group' AND c.target_id = g.id
 				OR c.target_kind = 'gmsg' AND c.target_id IN (SELECT id FROM chat_group_messages WHERE group_id = g.id))),
-			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), '')
+			coalesce((SELECT code FROM group_codes WHERE group_id = g.id), ''), g.news_on
 		`+groupFrom+` WHERE g.branch_id=$1 ORDER BY g.status = 'dissolved', g.brand_id, g.is_default DESC, g.id`, branchID)
 	if err != nil {
 		return nil, err
@@ -109,7 +111,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
 			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
-			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code); err != nil {
+			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn); err != nil {
 			return nil, err
 		}
 		if !u.MayUseBrand(branchID, g.BrandID) {
@@ -190,6 +192,8 @@ type GroupIn struct {
 	Notice       *string    `json:"notice"`
 	NoticeCards  *[]CardRef `json:"notice_cards"`
 	IsDefault    *bool      `json:"is_default"`
+	// NewsOn: members may pass the news on to it (docs/NEWS_DESIGN.md §5.5)
+	NewsOn *bool `json:"news_on"`
 }
 
 const (
@@ -407,6 +411,9 @@ func (a *App) UpdateGroup(ctx context.Context, branchID int64, u *User, id int64
 		if in.SlowSecs != nil && *in.SlowSecs != g.SlowSecs {
 			set("slow_secs", *in.SlowSecs)
 			changed["slow_secs"] = *in.SlowSecs
+		}
+		if in.NewsOn != nil {
+			set("news_on", *in.NewsOn)
 		}
 		if in.Welcome != nil {
 			set("welcome", *in.Welcome)

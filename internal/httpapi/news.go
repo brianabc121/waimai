@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -28,6 +29,8 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/news/:id/share", w, s.shareNews)
 	// the second batch (docs/NEWS_DESIGN.md §13): the lists, a translation, a complaint
 	api.GET("/news/list", s.newsList)
+	api.GET("/news/today", s.newsToday)
+	api.POST("/news/shares/:code/signup", w, s.newsShareSignup)
 	api.POST("/news/:id/translate", w, s.translateNews)
 	api.POST("/news/:id/complaints", w, s.complainNews)
 	api.GET("/news-comments/:id/replies", s.newsCommentReplies)
@@ -35,6 +38,8 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	api.DELETE("/customer/news-comments/:id", w, s.deleteMyNewsComment)
 	api.GET("/customer/news/saves", s.myNewsSaves)
 	api.GET("/customer/news/comments", s.myNewsComments)
+	api.GET("/customer/news/prefs", s.myNewsPrefs)
+	api.PUT("/customer/news/prefs", w, s.setMyNewsPrefs)
 
 	desk := auth.Group("/admin/news", s.requireNewsDesk)
 	desk.GET("/me", s.newsDeskMe)
@@ -80,6 +85,7 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	desk.GET("/topics", s.newsTopics)
 	desk.POST("/topics", s.saveNewsTopic)
 	desk.PUT("/topics/:id", s.saveNewsTopic)
+	desk.GET("/stats", s.newsStats)
 	desk.GET("/complaints", s.newsComplaints)
 	desk.POST("/complaints/:id", s.handleNewsComplaint)
 	desk.POST("/ai-draft", s.draftNews)
@@ -239,12 +245,20 @@ func (s *Server) keepNews(c *gin.Context) {
 }
 
 // viewNews counts a reading; anyone's, once a page is opened.
+// viewNews counts a reading (§6.8): who is the customer, or the address and
+// the browser; the country of the address when the network in front of us
+// (Cloudflare) says it, else the country whose news they read.
 func (s *Server) viewNews(c *gin.Context) {
 	id, ok := idParam(c, "id")
-	if !ok {
+	var in app.NewsViewIn
+	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.ViewNews(c, id))
+	r := app.NewsReader{IP: c.ClientIP(), Agent: c.Request.UserAgent(), IPCountry: c.GetHeader("CF-IPCountry"), Country: c.Query("cc")}
+	if cu, err := s.customer(c); err == nil {
+		r.CustomerID = cu.ID
+	}
+	reply(c, gin.H{"ok": true}, s.App.ViewNews(c, id, r, in))
 }
 
 // shareNews counts a forwarding that left the site: a copied link, the
@@ -253,12 +267,52 @@ func (s *Server) viewNews(c *gin.Context) {
 func (s *Server) shareNews(c *gin.Context) {
 	id, ok := idParam(c, "id")
 	var in struct {
-		Way string `json:"way"`
+		Way  string `json:"way"`
+		Code string `json:"code"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.ShareNews(c, id, in.Way))
+	code, err := s.App.ShareNews(c, id, in.Way, in.Code)
+	reply(c, gin.H{"ok": true, "code": code}, err)
+}
+
+// newsShareSignup: a new customer came by a news passed on (§5.5).
+func (s *Server) newsShareSignup(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		reply(c, gin.H{"ok": true}, s.App.NewsShareSignup(c, cu.ID, c.Param("code")))
+	}
+}
+
+func (s *Server) newsToday(c *gin.Context) {
+	list, err := s.App.NewsToday(c, s.newsViewer(c))
+	reply(c, gin.H{"items": list}, err)
+}
+
+func (s *Server) myNewsPrefs(c *gin.Context) {
+	if cu, ok := s.me(c); ok {
+		out, err := s.App.NewsPrefsOf(c, cu.ID)
+		reply(c, out, err)
+	}
+}
+
+func (s *Server) setMyNewsPrefs(c *gin.Context) {
+	cu, ok := s.me(c)
+	var in struct {
+		Alert *bool `json:"alert"`
+		Daily *bool `json:"daily"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	out, err := s.App.SetNewsPrefs(c, cu.ID, in.Alert, in.Daily)
+	reply(c, out, err)
+}
+
+func (s *Server) newsStats(c *gin.Context) {
+	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
+	out, err := s.App.NewsStats(c, newsDesk(c), app.NewsStatsQuery{Days: days})
+	reply(c, out, err)
 }
 
 func (s *Server) myNewsSaves(c *gin.Context) {

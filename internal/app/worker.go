@@ -60,6 +60,8 @@ var workerTasks = []struct {
 	// the news's sources read, the licences looked at (docs/NEWS_DESIGN.md §6.4, §4.2)
 	{"news_fetch", newsFetchInterval},
 	{"news_sweep", newsSweepInterval},
+	// the safety alerts and the morning news pushed (§5.7)
+	{"news_push", newsPushInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -83,6 +85,7 @@ type Worker struct {
 	lastSEO         time.Time
 	lastNewsFetch   time.Time
 	lastNewsSweep   time.Time
+	lastNewsPush    time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -247,6 +250,10 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	if time.Since(w.lastNewsSweep) > newsSweepInterval {
 		w.runTask(ctx, "news_sweep", a.NewsSweep)
 		w.lastNewsSweep = time.Now()
+	}
+	if time.Since(w.lastNewsPush) > newsPushInterval {
+		w.runTask(ctx, "news_push", a.NewsPush)
+		w.lastNewsPush = time.Now()
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })

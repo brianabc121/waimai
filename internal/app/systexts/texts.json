@@ -3960,5 +3960,47 @@
   "ja": "原文を読む",
   "my": "မူရင်းကို ဖတ်ရန်",
   "km": "អានអត្ថបទដើម"
+ },
+ "sys.push.news": {
+  "zh": "河马新闻",
+  "en": "Hippo News",
+  "zh-Hant": "河馬新聞",
+  "th": "Hippo News",
+  "vi": "Hippo News",
+  "fr": "Hippo News",
+  "ar": "Hippo News",
+  "es": "Hippo News",
+  "ru": "Hippo News",
+  "ja": "河馬ニュース",
+  "my": "Hippo News",
+  "km": "Hippo News"
+ },
+ "sys.push.news_alert": {
+  "zh": "安全提醒 · 河马新闻",
+  "en": "Safety alert · Hippo News",
+  "zh-Hant": "安全提醒 · 河馬新聞",
+  "th": "แจ้งเตือนความปลอดภัย · Hippo News",
+  "vi": "Cảnh báo an toàn · Hippo News",
+  "fr": "Alerte sécurité · Hippo News",
+  "ar": "تنبيه أمني · Hippo News",
+  "es": "Alerta de seguridad · Hippo News",
+  "ru": "Предупреждение · Hippo News",
+  "ja": "安全情報 · 河馬ニュース",
+  "my": "လုံခြုံရေး သတိပေးချက် · Hippo News",
+  "km": "ការជូនដំណឹងសុវត្ថិភាព · Hippo News"
+ },
+ "sys.push.news_daily": {
+  "zh": "今日要闻 · 河马新闻",
+  "en": "Today’s top story · Hippo News",
+  "zh-Hant": "今日要聞 · 河馬新聞",
+  "th": "ข่าวเด่นวันนี้ · Hippo News",
+  "vi": "Tin chính hôm nay · Hippo News",
+  "fr": "À la une · Hippo News",
+  "ar": "أبرز خبر اليوم · Hippo News",
+  "es": "Noticia del día · Hippo News",
+  "ru": "Главное за день · Hippo News",
+  "ja": "今日の主要ニュース · 河馬ニュース",
+  "my": "ယနေ့ အဓိကသတင်း · Hippo News",
+  "km": "ព័ត៌មានសំខាន់ថ្ងៃនេះ · Hippo News"
  }
 }

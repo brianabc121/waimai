@@ -8,24 +8,31 @@
 // this phone. A licensed copy says whose it is; a link is its title and
 // sentence and the way to its original, with no comments. "查看翻译"
 // turns a news in another language into the reader's; "投诉" is at the foot.
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+// The third batch: the reading is counted with the code of the link it came
+// by and where it came from (a push, a search engine), and once more when
+// the reader gets three quarters down the text; WeChat's browser gets a
+// line on sharing from there; Google's "Add to favorites" at the end.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { cameFrom } from '../../cameFrom'
 import { t } from '../../i18n'
 import { cardLink } from '../../cards'
 import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
 import {
-  addNewsComment, complainNews, COMPLAINT_REASONS, likeNews, markSeen, newsAgo, newsDetail, newsError, newsPath, newsSize, newsTime, NEWS_SIZES,
-  saveNews, setNewsSize, translateNews, viewedNews, type NewsComment, type NewsTranslation, type NewsView,
+  addNewsComment, complainNews, COMPLAINT_REASONS, inWeChat, keepNewsCode, likeNews, markSeen, newsAgo, newsDetail, newsError, newsFrom, newsPath,
+  newsSize, newsTime, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsComment, type NewsTranslation, type NewsView,
 } from '../../news'
 import MePage from '../me/MePage.vue'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note, signedIn } from '../feed/feed'
 import NewsComments from './NewsComments.vue'
+import NewsGoogle from './NewsGoogle.vue'
 import NewsShare from './NewsShare.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
+const route = useRoute()
 const news = ref<NewsView | null>(null)
 const error = ref('')
 const sharing = ref(false), sizing = ref(false)
@@ -39,13 +46,38 @@ async function load() {
     news.value = await newsDetail(Number(props.id))
     document.title = news.value.title + ' - ' + t('nw.title')
     markSeen(news.value.id)
-    void viewedNews(news.value.id).catch(() => null)
+    // the code of the link they came by, kept a week in case they sign up (§5.5)
+    const code = typeof route.query.s === 'string' ? route.query.s : ''
+    keepNewsCode(code)
+    // the first page of the visit has no page before it in this tab's history
+    const first = !(window.history.state as { back?: string } | null)?.back
+    void viewedNews(news.value.id, { s: code, from: newsFrom(route.query, cameFrom(), first) }).catch(() => null)
+    readTo = 0
+    await nextTick(); onScroll()
     // "我的新闻" links to the comments
     if (location.hash === '#comments' || location.hash === '#corrections') { await nextTick(); document.querySelector(location.hash)?.scrollIntoView() }
   } catch (e) { error.value = newsError(e); news.value = null }
 }
-onMounted(load)
+onMounted(() => { void load(); window.addEventListener('scroll', onScroll, { passive: true }) })
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 watch(() => props.id, () => { window.scrollTo({ top: 0 }); void load() })
+
+// 读完 (§6.8): the bottom of the screen past three quarters of the text, once a page
+const bodyEl = ref<HTMLElement | null>(null)
+let readTo = 0
+function onScroll() {
+  const n = news.value, el = bodyEl.value
+  if (!n || !el || readTo === n.id) return
+  const r = el.getBoundingClientRect()
+  if (window.innerHeight - r.top >= r.height * 0.75) {
+    readTo = n.id
+    void viewedNews(n.id, { done: true }).catch(() => null)
+  }
+}
+
+// WeChat's own browser: how to pass it on from there, how to read on (§5.5)
+const wechat = inWeChat()
+const wechatOff = ref(false)
 
 // "查看翻译": fetched once, then switched back and forth (§5.8)
 const tr = ref<NewsTranslation | null>(null)
@@ -144,6 +176,8 @@ async function send(anyway = false) {
       <button v-if="news" type="button" class="btn link bar-ic" :aria-label="t('nw.share')" data-testid="news-share-top" @click="sharing = true">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg></button>
     </template>
+    <div v-if="wechat && !wechatOff" class="nwa-wx" data-testid="news-wechat-hint">
+      <span>{{ t('nw.wx_hint') }}</span><button type="button" :aria-label="t('close')" @click="wechatOff = true">×</button></div>
     <div v-if="sizing" class="card nwa-size" data-testid="news-sizes">
       <span>{{ t('nw.size') }}</span>
       <button v-for="n in NEWS_SIZES" :key="n" type="button" class="pill" :class="{ red: size === n }" :style="{ fontSize: (n - 3) + 'px' }" @click="pickSize(n)">A</button>
@@ -176,7 +210,7 @@ async function send(anyway = false) {
         <figure v-if="news.cover" class="cover"><img :src="news.cover.url" alt="" :width="news.cover.w || 1200" :height="news.cover.h || 675" />
           <figcaption v-if="credit">{{ credit }}</figcaption></figure>
 
-        <div class="body" data-testid="news-body">
+        <div ref="bodyEl" class="body" data-testid="news-body">
           <template v-for="(b, i) in text?.body ?? []" :key="i">
             <p v-if="b.t === 'p'">{{ b.x }}</p>
             <h2 v-else-if="b.t === 'h'">{{ b.x }}</h2>
@@ -225,6 +259,8 @@ async function send(anyway = false) {
       </section>
 
       <NewsComments v-if="!isLink" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
+
+      <NewsGoogle />
 
       <p class="nwa-foot"><button type="button" class="linkish" data-testid="news-complain" @click="complain">{{ t('nw.complain') }}</button> ·
         <router-link to="/news/policy">{{ t('nw.policy') }}</router-link> · <router-link to="/news/about">{{ t('nw.about') }}</router-link></p>
@@ -321,6 +357,9 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .nwa-rel b { font-size: 15px; font-weight: 500; }
 .nwa-rel small { color: var(--muted); font-size: 12px; }
 .nwa-foot { text-align: center; font-size: 12px; color: var(--muted); margin: 4px 0 64px; }
+.nwa-wx { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: #e9f7ef; color: #155d35; font-size: 13px; }
+.nwa-wx span { flex: 1; }
+.nwa-wx button { border: 0; background: none; font-size: 18px; color: inherit; cursor: pointer; line-height: 1; }
 .nwa-foot a, .nwa-foot .linkish { color: var(--muted); }
 .linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
 .nwa .repost { margin: 0; font-size: 13px; color: #6f5a4b; background: #fbf1df; border: 1px solid #f0dcb8; border-radius: 8px; padding: 6px 10px; }

@@ -131,6 +131,7 @@ export interface GroupDeskItem {
   status: string; speak: Speak; slow_secs: number; muted_until?: string; last_kind: string; last_text: string; last_at: string | null
   unread: number; ats: number; reports: number; code: string; platform_staff_only: boolean; offers_paused_until?: string
   paused_note?: string; staff_only_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
+  news_on?: boolean // members may pass the news on to it (docs/NEWS_DESIGN.md §5.5)
   offers?: OfferRoom // the offers it may still get today (§11.1)
 }
 // OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
@@ -144,7 +145,7 @@ export interface GroupDesk {
 }
 export interface GroupIn {
   brand_id?: number; name?: string; intro?: string; speak?: Speak; slow_secs?: number
-  welcome?: string; welcome_cards?: CardRef[]; notice?: string; notice_cards?: CardRef[]; is_default?: boolean
+  welcome?: string; welcome_cards?: CardRef[]; notice?: string; notice_cards?: CardRef[]; is_default?: boolean; news_on?: boolean
 }
 export interface GroupMember {
   customer_id: number; handle: string; name: string; avatar: boolean; member_no?: number; orders: number; last_order_at?: string
@@ -484,6 +485,7 @@ extend({
   'grp.e.REPEATED': ['同样的话今天发太多次了', 'You sent the same words too many times today'],
   'grp.e.IMAGE_REFUSED': ['这张图片不符合社区规范，不能发送', 'This picture breaks the community rules and cannot be sent'],
   'grp.e.BAD_IMAGE': ['这张图片打不开，换一张试试', 'This picture cannot be opened. Try another'],
+  'grp.e.GROUP_NO_NEWS': ['这个群的群主没有开放发新闻', 'The group’s owner does not let news stories in'],
   'grp.e.GROUP_FULL': ['群满了，过几天再来', 'The group is full. Try again in a few days'],
   'grp.e.GROUP_GONE': ['这个群已经解散了', 'This group has closed'],
   'grp.e.GROUP_BANNED': ['你不能加入这家店的粉丝群', "You cannot join this store's groups"],

@@ -48,6 +48,7 @@ extend({
   'grpd.slow': ['慢速', 'Slow mode'],
   'grpd.history': ['新成员能看到进群前 {n} 天的消息（平台统一）', 'New members see the {n} days before they joined (set by the platform)'],
   'grpd.is_default': ['设为默认群（扫品牌群码先进这个群）', 'Default group (the brand code fills it first)'],
+  'grpd.news_on': ['允许群员发新闻（河马新闻的新闻卡）', 'Members may share Hippo News stories here'],
   'grpd.code': ['群码', 'Group code'],
   'grpd.code_hint': ['扫这个码只进这个群', 'This code leads to this group only'],
   'grpd.brand_code': ['品牌群码', 'Brand code'],
