@@ -1,14 +1,16 @@
 // Which of the plaza's channels a country has (docs/FEED_PLAZA_DESIGN.md §7.2,
-// 2026-12-01): 动态 always, 二手闲置 and 求职招聘 unless the platform turned
-// them off there (docs/SECONDHAND_JOBS_DESIGN.md §11). Asked once per country
+// 2026-12-01): 动态 always, 新闻 (docs/NEWS_DESIGN.md §5.1), 二手闲置 and
+// 求职招聘 unless the platform turned them off there
+// (docs/SECONDHAND_JOBS_DESIGN.md §11). Asked once per country
 // and place (the server keeps the answers ten minutes); until the answer
 // comes, both show, so the bar does not jump on a page load.
 import { reactive } from 'vue'
 import { jobsHome } from './jobs'
 import { mall } from './mall'
 import { marketHome } from './market'
+import { newsOn } from './news'
 
-export const channels = reactive<{ market: boolean; jobs: boolean }>({ market: true, jobs: true })
+export const channels = reactive<{ news: boolean; market: boolean; jobs: boolean }>({ news: true, market: true, jobs: true })
 let asked = ''
 
 export function checkChannels(country?: string) {
@@ -20,4 +22,5 @@ export function checkChannels(country?: string) {
   const lat = l?.lat ?? undefined, lng = l?.lng ?? undefined
   void marketHome(lat, lng, cc || undefined).then(h => { if (asked === key) channels.market = h.on }).catch(() => null)
   void jobsHome(lat, lng, cc || undefined).then(h => { if (asked === key) channels.jobs = h.on }).catch(() => null)
+  void newsOn(cc).then(on => { if (asked === key) channels.news = on }).catch(() => null)
 }

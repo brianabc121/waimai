@@ -16,7 +16,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -312,7 +312,10 @@ extend({
 // the second-hand channel in the queue and on a person (docs/SECONDHAND_JOBS_DESIGN.md §8, §12)
 extend({
   'cy.k_review': ['交易评价', 'Sale reviews'], 'cy.kind_review': ['交易评价', 'Sale review'],
-  'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'], 'cy.src.risk': ['会话风险', 'Chat risk'],
+  'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'],
+  // the comments under the news (docs/NEWS_DESIGN.md §6.7)
+  'cy.k_news_comment': ['新闻评论', 'News comments'], 'cy.kind_news_comment': ['新闻评论', 'News comment'],
+  'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
   'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],

@@ -369,7 +369,7 @@ func (a *App) PasteTargets(ctx context.Context, customerID int64, card CardRef) 
 	}
 	card = refs[0]
 	out := []PasteTarget{}
-	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store" || card.K == "listing") {
+	if !(card.K == "item" || card.K == "coupon" || card.K == "mycoupon" || card.K == "order" || card.K == "store" || card.K == "listing" || card.K == "news") {
 		return out, nil
 	}
 	// the platform takes every card a customer may send it

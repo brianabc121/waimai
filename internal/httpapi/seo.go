@@ -33,7 +33,8 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 	both := func(path string, h gin.HandlerFunc) { r.GET(path, h); r.HEAD(path, h) }
 	both("/__page", s.page)
 	both("/robots.txt", s.robots)
-	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"} {
+	for _, p := range []string{"/sitemap.xml", "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml",
+		"/sitemap-news.xml", "/sitemap-news-archive.xml", "/sitemap-news-pages.xml"} {
 		both(p, s.sitemap)
 	}
 }
@@ -334,7 +335,11 @@ func (s *Server) robots(c *gin.Context) {
 }
 
 func (s *Server) sitemap(c *gin.Context) {
-	doc, ok, err := s.App.Sitemap(c, c.Request.Host, pageOrigin(c), c.Request.URL.Path)
+	path := c.Request.URL.Path
+	if c.Request.URL.RawQuery != "" {
+		path += "?" + c.Request.URL.RawQuery
+	}
+	doc, ok, err := s.App.Sitemap(c, c.Request.Host, pageOrigin(c), path)
 	if err != nil {
 		fail(c, err)
 		return

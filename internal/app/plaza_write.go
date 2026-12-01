@@ -284,6 +284,9 @@ type CustomerPostIn struct {
 	// Anyway: they saw the reminder (§8.4) and send it as it is
 	Anyway bool   `json:"anyway"`
 	Lang   string `json:"lang"`
+	// NewsID passes a news on to the plaza (docs/NEWS_DESIGN.md §5.5): its
+	// card is the post, the words are the customer's and may be none
+	NewsID int64 `json:"news_id"`
 }
 
 func (in *CustomerPostIn) clean() error {
@@ -291,13 +294,14 @@ func (in *CustomerPostIn) clean() error {
 	if utf8.RuneCountInString(in.Body) > postBodyMax {
 		return ErrValidation(fmt.Sprintf("a post is at most %d characters", postBodyMax))
 	}
-	if in.Body == "" && len(in.Photos) == 0 {
+	if in.Body == "" && len(in.Photos) == 0 && in.NewsID == 0 {
 		return ErrValidation("write something or add a picture")
 	}
 	if len(in.Photos) > postImagesMax {
 		return ErrValidation(fmt.Sprintf("a post holds at most %d pictures", postImagesMax))
 	}
-	if !slices.Contains(customerTopics, in.Topic) {
+	// a news passed on has no topic of its own: it shows under 全部
+	if !slices.Contains(customerTopics, in.Topic) && (in.NewsID == 0 || in.Topic != "") {
 		return ErrValidation("pick a topic")
 	}
 	if len(in.Items) > plazaTagItems {
@@ -492,6 +496,9 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 		}
 		out.Status = status
 		if _, err := tx.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, customerID, plazaID); err != nil {
+			return err
+		}
+		if err := a.attachNews(ctx, tx, out.ID, in.NewsID); err != nil {
 			return err
 		}
 		if err := a.afterCustomerPost(ctx, tx, rules, out.ID, customerID, status, src, chk); err != nil {

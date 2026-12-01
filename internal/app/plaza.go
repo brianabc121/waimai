@@ -762,7 +762,8 @@ func seenBefore(ctx context.Context, q Querier, key string, exceptPost int64) (i
 	}
 	var n int
 	err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM posts WHERE same_key=$1 AND created_at > now() - interval '1 day' AND id <> $2)
-		+ (SELECT count(*) FROM post_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')`, key, exceptPost).Scan(&n)
+		+ (SELECT count(*) FROM post_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')
+		+ (SELECT count(*) FROM news_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')`, key, exceptPost).Scan(&n)
 	return n, err
 }
 

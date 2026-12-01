@@ -447,7 +447,7 @@ func (u *User) MayUseBrand(branchID, brandID int64) bool {
 		}
 	}
 	// The platform looks at every store and every brand.
-	return u.Entry == EntryAdmin
+	return u.PlatformView()
 }
 
 // BrandsOf is the brands of the store the person works on; nil is all of them.

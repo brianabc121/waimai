@@ -59,7 +59,7 @@ export const addComment = (id: number, body: string, replyTo = 0, anyway = false
 export const deleteMyComment = (id: number) => del(`/customer/post-comments/${id}`)
 export const translatePost = (kind: 'post' | 'comment', id: number, lang: string) =>
   get<{ text: string }>(`/${kind === 'post' ? 'posts' : 'post-comments'}/${id}/translation?lang=${lang}`)
-export const report = (kind: 'post' | 'comment', id: number, reason: string, note: string) => post('/community/reports', { kind, id, reason, note })
+export const report = (kind: 'post' | 'comment' | 'news_comment', id: number, reason: string, note: string) => post('/community/reports', { kind, id, reason, note })
 export const myCommunity = () => get<CommunityMe>('/customer/community')
 export const joinCommunity = (nickname: string, ageMin = 0) => post<CommunityMe>('/customer/community/join', { age_ok: true, rules_ok: true, nickname, age_min: ageMin })
 export const myActions = () => get<{ actions: ModAction[] }>('/customer/community/actions')

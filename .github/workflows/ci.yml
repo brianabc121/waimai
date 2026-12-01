@@ -180,6 +180,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/group-relay.cjs
       - name: "Search engines: the same page for everyone, canonical, noindex, 404/301"
         run: node -r ./e2e/patient-login.cjs e2e/seo.cjs
+      - name: "News: an editor writes and publishes, a customer comments and passes it on, taken down"
+        run: node -r ./e2e/patient-login.cjs e2e/news.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

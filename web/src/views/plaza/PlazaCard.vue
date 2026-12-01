@@ -18,6 +18,9 @@ const cover = computed(() => coverOf(p.value))
 const name = computed(() => p.value.author.kind === 'brand' ? pick(p.value.author.name, p.value.author.name_en || p.value.author.name) : p.value.author.name)
 const tagName = computed(() => p.value.tag?.store.name ?? '')
 const initial = computed(() => [...name.value][0] ?? '')
+// a news passed on to the plaza (docs/NEWS_DESIGN.md §5.5): its picture
+// and title stand for the post
+const news = computed(() => p.value.cards.find(c => c.k === 'news'))
 </script>
 
 <template>
@@ -27,10 +30,13 @@ const initial = computed(() => [...name.value][0] ?? '')
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
       <span v-if="tagName" class="ordered" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span>
     </div>
+    <div v-else-if="news" class="nws" data-testid="card-news" :class="{ off: news.state !== 'ok' }">
+      <img v-if="news.pic && news.state === 'ok'" :src="news.pic" alt="" loading="lazy" decoding="async" />
+      <span><i>{{ t('nw.title') }}</i>{{ news.name }}</span></div>
     <div v-else class="txt"><p>{{ p.body }}</p>
       <span v-if="tagName" class="ordered in" data-testid="card-ordered">{{ t('pz.ordered', { name: tagName }) }}</span></div>
     <i v-if="p.coupon" class="coupon" data-testid="card-coupon">{{ t('pz.coupon') }}</i>
-    <p v-if="cover && p.body" class="title">{{ p.body }}</p>
+    <p v-if="(cover || news) && p.body" class="title">{{ p.body }}</p>
     <div class="by">
       <span class="av" :style="p.author.color && !avatarOf(p.author) ? { background: p.author.color } : {}">
         <img v-if="avatarOf(p.author)" :src="avatarOf(p.author)" alt="" loading="lazy" /><template v-else>{{ initial }}</template></span>
@@ -48,6 +54,11 @@ const initial = computed(() => [...name.value][0] ?? '')
 .cv { position: relative; background: #f1e3cf; max-height: 420px; overflow: hidden; }
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play { position: absolute; top: 8px; inset-inline-start: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; }
+.nws { background: #fbefdc; }
+.nws img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.nws span { display: block; padding: 8px 10px; font-size: 14px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nws i { font-style: normal; font-size: 11px; color: #fff; background: var(--red); border-radius: 3px; padding: 0 4px; margin-inline-end: 5px; vertical-align: 1px; font-weight: 600; }
+.nws.off span { color: #9b8b7d; }
 .txt { background: linear-gradient(180deg, #fbefdc, #f6e6cc); padding: 14px 12px 12px; position: relative; }
 .txt p { margin: 0; font-size: 15px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ordered { position: absolute; inset-inline-start: 8px; bottom: 8px; max-width: calc(100% - 16px); background: #2f7d4f; color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
