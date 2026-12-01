@@ -19,10 +19,12 @@ func (t *tagTranslator) Translate(_ context.Context, _, to string, texts []strin
 	return out, nil
 }
 
-// TestChatTranslate: in a store's chat and in support, what the other side
-// wrote in another language gets a line in the reader's language, made once
-// in the background (docs/IM_UX_DESIGN.md §6.13); the writer, a reader of
-// the same language and a page that asks for none get none.
+// TestChatTranslate: in a store's chat and in support nothing is translated
+// by itself; as in WeChat, the reader asks for one message of the other
+// side's ("translate" in its menu), it is made once in the background, and
+// from then on that side reads it with the line in its language
+// (docs/IM_UX_DESIGN.md §6.13). The writer, a reader of the same language and
+// a page that asks for none get none.
 func TestChatTranslate(t *testing.T) {
 	f := newFixture(t)
 	a.IM = nil
@@ -46,20 +48,31 @@ func TestChatTranslate(t *testing.T) {
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["translate"] != true {
 		t.Fatalf("the page may translate: %v", l)
 	}
-
-	// the customer's page is in Chinese, the desk reads English
-	cust.want(200, "", "POST", mine+"?lang=zh", map[string]any{"text": "可以少放辣吗", "client_id": "t1"})
 	last := func(c *client, path string) map[string]any {
 		t.Helper()
 		page := wire(t, c.want(200, "", "GET", path, nil))
 		return page[len(page)-1]
 	}
-	if m := last(owner, desk+"?tl=en"); m["tr"] != nil {
-		t.Fatalf("translated before the worker ran: %v", m)
+	run := func() {
+		t.Helper()
+		if err := a.RunJobs(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := a.RunJobs(ctx); err != nil {
-		t.Fatal(err)
+	into := func(lang string) map[string]any { return map[string]any{"lang": lang} }
+
+	// the customer's page is in Chinese, the desk reads English: reading translates nothing
+	cust.want(200, "", "POST", mine+"?lang=zh", map[string]any{"text": "可以少放辣吗", "client_id": "t1"})
+	last(owner, desk+"?tl=en")
+	run()
+	if m := last(owner, desk+"?tl=en"); m["tr"] != nil || tr.calls != 0 {
+		t.Fatalf("translated without being asked: %d %v", tr.calls, m)
 	}
+	// the desk asks for it: made in the background, then there whenever the desk reads
+	if st := owner.want(200, "", "POST", desk+"/t1/translate", into("en")); st["pending"] != true || st["tr"] != nil {
+		t.Fatalf("asked: %v", st)
+	}
+	run()
 	if m := last(owner, desk+"?tl=en"); m["tr"] != "en:可以少放辣吗" {
 		t.Fatalf("the desk's translation: %v", m)
 	}
@@ -68,13 +81,16 @@ func TestChatTranslate(t *testing.T) {
 		t.Fatalf("one message: %v", m)
 	}
 	calls := tr.calls
-	// once made, it is not made again; the writer, the other Chinese script and no tl get none
-	if m := last(owner, desk+"?tl=en"); m["tr"] == nil || tr.calls != calls {
-		t.Fatalf("made again: %d", tr.calls)
+	// asked again, it is not made again
+	if st := owner.want(200, "", "POST", desk+"/t1/translate", into("en")); st["tr"] != "en:可以少放辣吗" || st["pending"] != nil || tr.calls != calls {
+		t.Fatalf("made again: %d %v", tr.calls, st)
 	}
-	if m := last(cust, mine+"?tl=en"); m["tr"] != nil {
-		t.Fatalf("the writer got a translation: %v", m)
+	// the writer may not ask for their own words; the other Chinese script needs none; no tl shows none
+	cust.want(404, "NOT_FOUND", "POST", mine+"/t1/translate", into("en"))
+	if st := owner.want(200, "", "POST", desk+"/t1/translate", into("zh-Hant")); len(st) != 0 {
+		t.Fatalf("between the Chinese scripts: %v", st)
 	}
+	owner.want(422, "VALIDATION", "POST", desk+"/t1/translate", into("xx"))
 	if m := last(owner, desk+"?tl=zh-Hant"); m["tr"] != nil {
 		t.Fatalf("between the Chinese scripts: %v", m)
 	}
@@ -82,22 +98,30 @@ func TestChatTranslate(t *testing.T) {
 		t.Fatalf("a page that asked for none: %v", m)
 	}
 
-	// the store answers in English; the customer reads Chinese
+	// the store answers in English; the customer reads Chinese and asks
 	owner.want(200, "", "POST", desk+"?lang=en", map[string]any{"text": "Sure, mild it is", "client_id": "t2"})
-	last(cust, mine+"?tl=zh")
-	if err := a.RunJobs(ctx); err != nil {
-		t.Fatal(err)
+	run()
+	if m := last(cust, mine+"?tl=zh"); m["tr"] != nil {
+		t.Fatalf("translated without being asked: %v", m)
 	}
+	cust.want(200, "", "POST", mine+"/t2/translate", into("zh"))
+	run()
 	if m := last(cust, mine+"?tl=zh"); m["tr"] != "zh:Sure, mild it is" {
 		t.Fatalf("the customer's translation: %v", m)
 	}
+	// a recalled message is not translated
+	owner.want(200, "", "POST", desk+"?lang=en", map[string]any{"text": "Wrong chat", "client_id": "t3"})
+	owner.want(200, "", "POST", desk+"/t3/recall", nil)
+	cust.want(404, "NOT_FOUND", "POST", mine+"/t3/translate", into("zh"))
 
-	// support: the platform reads English
-	cust.want(200, "", "POST", "/customer/im/p_1/messages?lang=zh", map[string]any{"text": "我的券不见了"})
-	last(admin, "/admin/support/"+cIM+"/messages?tl=en")
-	if err := a.RunJobs(ctx); err != nil {
-		t.Fatal(err)
+	// support: the platform reads English and asks
+	cust.want(200, "", "POST", "/customer/im/p_1/messages?lang=zh", map[string]any{"text": "我的券不见了", "client_id": "t4"})
+	run()
+	if m := last(admin, "/admin/support/"+cIM+"/messages?tl=en"); m["tr"] != nil {
+		t.Fatalf("translated without being asked: %v", m)
 	}
+	admin.want(200, "", "POST", "/admin/support/"+cIM+"/messages/t4/translate", into("en"))
+	run()
 	if m := last(admin, "/admin/support/"+cIM+"/messages?tl=en"); m["tr"] != "en:我的券不见了" {
 		t.Fatalf("support's translation: %v", m)
 	}

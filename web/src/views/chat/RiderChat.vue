@@ -4,12 +4,12 @@
 // (/work/chat/<order number>) are this same component.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { clock, reactsOf } from '../../chat'
+import { clock, hideTr, reactsOf, trShown } from '../../chat'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import {
-  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine,
+  canRecord, clientId, mmss, reactRider, recallRider, recordVoice, riderChat, riderChatBase, riderChatBlock, riderChatError, riderChatLive, riderChatRead, riderLine, translateRider,
   riderVoiceMaxSec, sendRiderImage, sendRiderLocation, sendRiderQuick, sendRiderSticker, sendRiderText, sendRiderVideo, sendRiderVoice,
   type Recording, type RiderChat, type RiderMsg, type RiderQuote,
 } from '../../riderChat'
@@ -352,10 +352,30 @@ function reedit(m: RiderMsg) {
   const text = unsent.take(m.id)
   if (text) { draft.value = draft.value.trim() ? draft.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
 }
-const menuItems = (m: RiderMsg): MenuItem[] => m.kind === 'image' && m.url && !m.recalled ? [{ key: 'save', label: t('ix.a_save') }] : []
+// the other side's words: "translate" one (as in WeChat, nothing is
+// translated by itself) or put its translation away, kept on this device (§6.13)
+const trKey = (m: RiderMsg) => 'r' + m.id
+const trOn = (m: RiderMsg) => !!m.tr && trShown(trKey(m))
+function menuItems(m: RiderMsg): MenuItem[] {
+  if (m.recalled) return []
+  if (m.kind === 'image' && m.url) return [{ key: 'save', label: t('ix.a_save') }]
+  if (m.kind === 'text' && !mine(m) && m.sender !== 'system') return [trOn(m) ? { key: 'tr_hide', label: t('ch.tr_hide') } : { key: 'tr', label: t('ch.tr') }]
+  return []
+}
+async function translate(m: RiderMsg) {
+  hideTr(trKey(m), false)
+  if (m.tr) return
+  try {
+    const st = await translateRider(base.value, m.id)
+    if (st.tr) m.tr = st.tr
+    else acts.say(t(st.pending ? 'ch.tr_wait' : 'ch.tr_none'))
+  } catch (e) { acts.say(riderChatError(e)) }
+}
 function menuPick(key: string) {
   const m = msgMenu.value?.m
   msgMenu.value = null
+  if (m && key === 'tr_hide') { hideTr(trKey(m), true); return }
+  if (m && key === 'tr') { void translate(m); return }
   if (key === 'save' && m?.url) {
     const a = document.createElement('a')
     a.href = m.url; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
@@ -448,7 +468,7 @@ function goBack() {
                 <template v-else>
                   <QuoteBlock v-if="m.reply" :name="quoteName(m.reply)" :text="quoteLine(m.reply)" :mine="mine(m)" @go="m.reply && locate(String(m.reply.id))" />
                   <span>{{ riderLine(m.kind, m.body) }}</span>
-                  <small v-if="m.tr && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
+                  <small v-if="trOn(m) && !mine(m)" class="rc-tr" data-testid="rc-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
                 </template>
                 <em v-if="m.rider_name" data-testid="rc-was">{{ t('rc.was_rider', { name: m.rider_name }) }}</em>
                 <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.sent_at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'rc-read' : undefined" />

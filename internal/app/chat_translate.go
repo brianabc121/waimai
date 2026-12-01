@@ -11,11 +11,12 @@ import (
 
 // Translation in a store's chat and the platform's support
 // (docs/IM_UX_DESIGN.md §6.13), the rider chat's way (rider_chat_more.go):
-// a text the other side wrote in a language the reader does not read gets a
-// line in the reader's language under it. It is made the first time someone
-// reading that language opens it, in the background, kept on the message so
-// that it is paid for once, and the pages are told to fetch the message
-// again. A store's chat is counted to the store, support to the platform.
+// as in WeChat, nothing is translated by itself. The reader long-presses a
+// text the other side wrote and picks "translate": it is made in the
+// background, kept on the message so that it is paid for once, and the pages
+// are told to fetch the message again; from then on the line in the reader's
+// language is under it whenever that side reads it. A store's chat is counted
+// to the store, support to the platform.
 
 // trRow is what a page's read needs to know of a message to translate it.
 type trRow struct {
@@ -32,44 +33,81 @@ type chatTrJob struct {
 	Lang    string  `json:"lang"`
 }
 
-// chatTranslate fills in the reader's language on a page of messages, and
-// orders the translations that are not there yet.
-func (a *App) chatTranslate(ctx context.Context, c *chatConv, lang string, rows []trRow, out []ChatWire) error {
-	if !IsLang(lang) || a.translator() == nil {
-		return nil
+// chatTranslate fills in the translations into the reader's language that
+// were asked for (ChatTranslate); it orders none.
+func (a *App) chatTranslate(lang string, rows []trRow, out []ChatWire) {
+	if !IsLang(lang) {
+		return
 	}
-	var want []int64
 	for _, r := range rows {
-		if !r.other || !r.text || !IsLang(r.lang) || sameReading(r.lang, lang) {
+		if !r.other || !r.text || sameReading(r.lang, lang) {
 			continue
 		}
-		tr, asked := r.tr[lang]
-		switch {
-		case !asked:
-			want = append(want, r.id)
-		case tr != "" && tr != r.body:
+		if tr := r.tr[lang]; tr != "" && tr != r.body {
 			out[r.at].Tr = tr
 		}
 	}
-	if len(want) == 0 {
-		return nil
+}
+
+// ChatTrState is where one message's translation stands: Tr is there, it is
+// being made (Pending), or there is none to make (both empty: written in the
+// reader's language, or in one not known).
+type ChatTrState struct {
+	Tr      string `json:"tr,omitempty"`
+	Pending bool   `json:"pending,omitempty"`
+}
+
+// ChatTranslate is "translate" on a text the other side of self's
+// conversation wrote: into lang, made in the background when it is not there
+// yet; the pages hear when it is.
+func (a *App) ChatTranslate(ctx context.Context, self, peer, id, lang string) (ChatTrState, error) {
+	var st ChatTrState
+	if !a.ChatOwn() {
+		return st, errChatOpenIM
+	}
+	if !IsLang(lang) {
+		return st, ErrValidation("which language to translate into")
+	}
+	c, err := convOf(self, peer)
+	if err != nil {
+		return st, err
+	}
+	m, err := a.convMsg(ctx, a.DB, c, id, false)
+	if err != nil {
+		return st, err
 	}
 	table := "chat_messages"
 	if c.support {
 		table = "support_messages"
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	var kind, from, body, tr string
+	var asked bool
+	if err := a.DB.QueryRow(ctx, `SELECT kind, COALESCE(ex->>'lang', ''), body, COALESCE(tr->>$2, ''), tr ? $2 FROM `+table+` WHERE id=$1`,
+		m.id, lang).Scan(&kind, &from, &body, &tr, &asked); err != nil {
+		return st, err
+	}
+	switch {
+	case c.account(m.sender) == self || m.bot || m.recalled || kind != "text":
+		return st, ErrNotFound
+	case !IsLang(from) || sameReading(from, lang) || tr == body:
+		return st, nil
+	case tr != "":
+		st.Tr = tr
+		return st, nil
+	case a.translator() == nil:
+		return st, errNoTranslator
+	}
+	st.Pending = true
+	if asked {
+		return st, nil // being made
+	}
+	return st, a.inTx(ctx, func(tx pgx.Tx) error {
 		// '' marks "asked for": two readers do not both order it
-		rows, err := tx.Query(ctx, `UPDATE `+table+` SET tr = tr || jsonb_build_object($2::text, '')
-			WHERE id = ANY($1) AND NOT tr ? $2 RETURNING id`, want, lang)
-		if err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE `+table+` SET tr = tr || jsonb_build_object($2::text, '') WHERE id=$1 AND NOT tr ? $2`, m.id, lang)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil || len(ids) == 0 {
-			return err
-		}
-		return enqueue(ctx, tx, "chat_tr", chatTrJob{Support: c.support, IDs: ids, Lang: lang})
+		return enqueue(ctx, tx, "chat_tr", chatTrJob{Support: c.support, IDs: []int64{m.id}, Lang: lang})
 	})
 }
 

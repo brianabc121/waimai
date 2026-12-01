@@ -368,6 +368,33 @@ await plat.click(tid('axr-rider-off'))
 await plat.locator(tid('axr-chat-off')).waitFor({ state: 'detached' })
 step('the platform read it, dealt with the report, stopped the rider from writing and let them again')
 
+// ---- translation (docs/IM_UX_DESIGN.md §6.13): nothing by itself; the rider reads English and asks, as in WeChat ----
+const setTr = v => plat.request.put(BASE + '/api/v1/admin/settings', { headers: { 'X-Requested-With': 'waimai-web' }, data: { values: { TRANSLATE_PROVIDER: v } } })
+expect((await setTr('stub')).ok(), 'turning the stub translation on')
+try {
+  await rider.context().addCookies([{ name: 'lang', value: 'en', url: BASE }])
+  await rider.goto(`${BASE}/work/chat/${chatId}`)
+  const words = '放在门口就好 ' + (Date.now() % 100000)
+  await cust.fill(tid('rc-input'), words)
+  await cust.click(tid('rc-send'))
+  const got = rider.locator(`${tid('rc-msg')}[data-mine=false]`, { hasText: words })
+  await got.waitFor({ timeout: 15000 })
+  await rider.waitForTimeout(4000)
+  expect(await got.locator(tid('rc-tr')).count() === 0, 'a message was translated without being asked')
+  await got.click({ button: 'right' })
+  await rider.click(tid('msg-tr'))
+  await got.locator(tid('rc-tr')).waitFor({ timeout: 20000 })
+  expect((await got.locator(tid('rc-tr')).innerText()).includes('[en] ' + words), 'the rider reads it in English under the words')
+  expect(await cust.locator(`${tid('rc-msg')}[data-mine=true]`, { hasText: words }).locator(tid('rc-tr')).count() === 0, 'the writer got a translation')
+  await got.click({ button: 'right' })
+  await rider.click(tid('msg-tr_hide'))
+  await got.locator(tid('rc-tr')).waitFor({ state: 'detached' })
+  step('nothing is translated by itself; the rider picks "Translate" in the menu, reads it in English, and puts it away')
+} finally {
+  await setTr('')
+  await rider.context().clearCookies({ name: 'lang' })
+}
+
 // ---- nobody else reads it ----
 const other = await open({ width: 390, height: 844 })
 await login(other, 'rider2')

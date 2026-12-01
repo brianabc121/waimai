@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, translateOne, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -701,23 +701,28 @@ async function doCopy(m: ChatMsg) {
   }
   showToast(t('ix.a_copied'))
 }
-// the other side's words: "translate" one, or put its translation away (§6.13)
-const trHidden = ref(new Set<string>())
+// the other side's words: "translate" one, as in WeChat nothing is translated
+// by itself, or put its translation away (§6.13)
 function menuItems(m: ChatMsg): MenuItem[] {
   if (m.kind === 'image' && m.image) return [{ key: 'save', label: t('ix.a_save') }]
   if (m.kind === 'text' && !m.mine && !m.bot && acts.value && chat.translate && realId(m) && !gone(m)) {
-    return [m.tr && !trHidden.value.has(m.id) ? { key: 'tr_hide', label: t('ch.tr_hide') } : { key: 'tr', label: t('ch.tr') }]
+    return [m.tr && trShown(m.id) ? { key: 'tr_hide', label: t('ch.tr_hide') } : { key: 'tr', label: t('ch.tr') }]
   }
   return []
+}
+async function translate(m: ChatMsg) {
+  hideTr(m.id, false)
+  if (m.tr) return
+  try {
+    const st = await translateOne(props.branchId, props.peer, m.id)
+    if (st !== 'shown') showToast(t(st === 'wait' ? 'ch.tr_wait' : 'ch.tr_none'))
+  } catch (e) { showToast((e as Error).message) }
 }
 function menuPick(key: string) {
   const m = menu.value?.m
   menu.value = null
-  if (m && key === 'tr_hide') { trHidden.value = new Set([...trHidden.value, m.id]); return }
-  if (m && key === 'tr') {
-    if (m.tr) { const s = new Set(trHidden.value); s.delete(m.id); trHidden.value = s; return }
-    translateOne(props.peer, m.id); showToast(t('ch.tr_wait')); return
-  }
+  if (m && key === 'tr_hide') { hideTr(m.id, true); return }
+  if (m && key === 'tr') { void translate(m); return }
   if (key === 'save' && m?.image) {
     const a = document.createElement('a')
     a.href = m.image; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
@@ -797,7 +802,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <video v-else-if="m.kind === 'video'" class="cp-video" :src="m.media" :poster="m.poster" controls playsinline preload="none" data-testid="chat-video" @click.stop @error="m.gone = true"></video>
             <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
             <!-- the other side's words in the reader's language (§6.13), after the chain above -->
-            <small v-if="m.kind === 'text' && m.tr && !m.mine && !trHidden.has(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
+            <small v-if="m.kind === 'text' && m.tr && !m.mine && trShown(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
             <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />

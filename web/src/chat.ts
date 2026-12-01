@@ -363,7 +363,7 @@ async function conversationId(s: Sdk, peer: string): Promise<string> {
 export async function history(branchId: Side, peer: string, before = ''): Promise<{ list: ChatMsg[]; end: boolean }> {
   const s = await connect(branchId)
   if (own) {
-    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor(peer) })).catch(e => { throw ownError(e) })
+    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor() })).catch(e => { throw ownError(e) })
     noteSeq(peer, r.list); watch(peer)
     return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
   }
@@ -500,7 +500,7 @@ function fetchNew(peer: string) {
   if (busy.has(peer)) { again.add(peer); return }
   busy.add(peer)
   const after = seqs.get(peer) ?? 0
-  get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ after: after || '', tl: trFor(peer) })).then(r => {
+  get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ after: after || '', tl: trFor() })).then(r => {
     if (own !== at) return
     noteSeq(peer, r.list)
     for (const w of after ? r.list : r.list.slice(-1)) {
@@ -512,7 +512,7 @@ function fetchNew(peer: string) {
 }
 
 // fetchOne reads a message that changed and passes it on
-function fetchOne(peer: string, id: string, tl = trFor(peer)) {
+function fetchOne(peer: string, id: string, tl = trFor()) {
   const at = own
   if (!at) return
   get<{ list: Wire[] }>(msgsPath(at.side, peer) + query({ id, tl })).then(r => {
@@ -522,22 +522,32 @@ function fetchOne(peer: string, id: string, tl = trFor(peer)) {
 }
 
 // ---- translation (§6.13): what the other side wrote, in the reader's language ----
-// Into the page's language, or the one picked in the message settings; on
-// for every conversation but those it was turned off for (kept on this device).
-const TR_LANG = 'ix-tr-lang', TR_OFF = 'ix-tr-off'
-function readOff(): string[] { try { return JSON.parse(localStorage.getItem(TR_OFF) || '[]') } catch { return [] } }
-const trOff = new Set<string>(readOff())
+// As in WeChat, nothing is translated by itself: the reader long-presses a
+// message and picks "translate". It goes into the page's language, or the one
+// picked in the message settings; reads bring the translations that were
+// asked for. "Hide translation" is kept on this device.
+const TR_LANG = 'ix-tr-lang', TR_HIDE = 'ix-tr-hide'
 export function trTarget(): string { try { return localStorage.getItem(TR_LANG) || locale.value } catch { return locale.value } }
 export function setTrTarget(lang: string) { try { lang ? localStorage.setItem(TR_LANG, lang) : localStorage.removeItem(TR_LANG) } catch { /* only a preference */ } }
-export const translates = (peer: string) => !trOff.has(peer)
-export function setTranslate(peer: string, on: boolean) {
-  if (on) trOff.delete(peer); else trOff.add(peer)
-  try { localStorage.setItem(TR_OFF, JSON.stringify([...trOff].slice(-200))) } catch { /* only a preference */ }
+const trFor = () => chat.translate ? trTarget() : ''
+// translateOne asks for one of the other side's messages: 'shown' (it was
+// there: it comes as a change of that message), 'wait' (being made: it comes
+// when it is ready) or 'none' (written in the reader's language, or in one
+// not known)
+export async function translateOne(side: Side, peer: string, id: string): Promise<'shown' | 'wait' | 'none'> {
+  const st = await post<{ tr?: string; pending?: boolean }>(msgsPath(side, peer) + `/${encodeURIComponent(id)}/translate`, { lang: trTarget() })
+    .catch(e => { throw ownError(e) })
+  if (st.tr) { fetchOne(peer, id); return 'shown' }
+  return st.pending ? 'wait' : 'none'
 }
-const trFor = (peer: string) => chat.translate && translates(peer) ? trTarget() : ''
-// translateOne asks for one message in the reader's language, even where it
-// is off: it arrives as a change of that message
-export function translateOne(peer: string, id: string) { fetchOne(peer, id, trTarget()) }
+function readHidden(): string[] { try { return JSON.parse(localStorage.getItem(TR_HIDE) || '[]') } catch { return [] } }
+const trHidden = reactive(new Set<string>(readHidden()))
+// trShown: a translation is shown unless it was hidden on this device
+export const trShown = (id: string | number) => !trHidden.has(String(id))
+export function hideTr(id: string | number, hide: boolean) {
+  if (hide) trHidden.add(String(id)); else trHidden.delete(String(id))
+  try { localStorage.setItem(TR_HIDE, JSON.stringify([...trHidden].slice(-300))) } catch { /* only a preference */ }
+}
 function query(q: Record<string, string | number>): string {
   const s = Object.entries(q).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')
   return s ? '?' + s : ''
@@ -603,8 +613,7 @@ extend({
   'ch.q.eta': ['还要多久？', 'How much longer?'], 'ch.q.door': ['能帮我放门口吗？', 'Can you leave it at the door?'], 'ch.q.thanks': ['谢谢！', 'Thank you!'],
   'ch.q_hide': ['收起常用句', 'Hide these'],
   'ch.tr': ['翻译', 'Translate'], 'ch.tr_hide': ['隐藏译文', 'Hide translation'], 'ch.tr_wait': ['正在翻译…', 'Translating…'],
-  'ch.tr_auto': ['自动翻译', 'Translate automatically'],
-  'ch.tr_auto_hint': ['对方用别的语言写的消息，下面加一行译文', 'Messages in another language get a translation under them'],
+  'ch.tr_none': ['这条消息不用翻译', 'This message needs no translation'],
   'ch.reply_minutes': ['通常几分钟内回复', 'Usually replies within minutes'], 'ch.reply_hour': ['通常 1 小时内回复', 'Usually replies within an hour'],
   'ch.reply_hours': ['通常几小时内回复', 'Usually replies within a few hours'],
   'ch.reply_time_on': ['告诉顾客本店通常多久回复', 'Tell customers how soon you usually reply'],
