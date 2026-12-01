@@ -79,6 +79,7 @@ export function cardLink(v: CardView): string {
     case 'group': return v.claimed ? `/groups/${v.id}` : v.code ? `/g/${v.code}?from=invite` : ''
     case 'listing': return `/market/${v.id}`
     case 'job': return `/jobs/${v.id}`
+    case 'news': return `/news/${v.id}`
   }
   return ''
 }
@@ -117,6 +118,7 @@ extend({
   'cm.group_invite': ['邀请你加入粉丝群', 'Join our customer group'], 'cm.group_mark': ['群', 'G'],
   'cm.group_members': ['{n} 人在群里', '{n} members'], 'cm.group_join': ['加入', 'Join'], 'cm.group_open': ['进群聊聊', 'Open'],
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
+  'cm.kind_news': ['[新闻]', '[News]'], 'cm.read_news': ['看全文', 'Read'],
   'cm.tab_job': ['招聘', 'Jobs'], 'cm.per_hour': ['小时', 'hour'], 'cm.per_day': ['天', 'day'], 'cm.per_month': ['月', 'month'],
   'cm.job_part': ['兼职', 'Part-time'], 'cm.job_full': ['全职', 'Full-time'], 'cm.job_hourly': ['小时工', 'Hourly'],
   'cm.free': ['免费送', 'Free'], 'cm.see_listing': ['看看', 'View'], 'cm.apply': ['看职位', 'View job'],

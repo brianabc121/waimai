@@ -338,6 +338,7 @@ async function remove() {
 /* one product: a line with its picture on the side, as in a moments feed */
 .fp-cards:not(.many) :deep(.cm-item) { flex-direction: row; align-items: center; }
 .fp-cards:not(.many) :deep(.cm-item .pic) { width: 72px; height: 72px; aspect-ratio: auto; margin: 8px; border-radius: 6px; }
+.fp-cards:not(.many) :deep(.cm-news .pic) { width: 112px; height: 63px; }
 .fp-cards:not(.many) :deep(.cm-item .body) { flex: 1; padding: 8px 10px 8px 2px; }
 .meta { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .pin { font-style: normal; color: var(--red, #9b1c1c); }

@@ -1,7 +1,7 @@
 # 新闻页 · 设计方案 v0.1
 
 - 日期：2026-12-01
-- 状态：方案，等 brian 确认第 17 节的问题。只写方案，不改代码。
+- 状态：brian 2026-12-01 确认第 17 节全部按推荐，要求全面落实；分三批实现（第 13 节），第一批已实现，实现时的取舍写在 13.1。
 - brian 的要求：“再给我新增一个新闻页的页面，这里的新闻由管理员端负责采集和发布，所有用户都可以评价以及转发给其他用户。这个页面也需要做 SEO 优化。先给我调研下业内专家的做法，再给我写一份设计方案和效果图。”
 - 相关：[SEO_DESIGN.md](SEO_DESIGN.md)（首屏 HTML、sitemap、IndexNow）、[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（广场、评论、审核、防刷屏）、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)（城市 100 公里）、[CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md)（卡片和复制卡片）、[IM_UX_DESIGN.md](IM_UX_DESIGN.md)（“官方”标识、推送）、[CUSTOMER_GROUP_DESIGN.md](CUSTOMER_GROUP_DESIGN.md)（粉丝群）
 - 不涉及金额和余额：新闻里不卖东西、不发券、不算钱（第 12 节）。
@@ -672,6 +672,19 @@ Google 新闻看重透明度，这几页第一批就要有：
 - Google 首选来源按钮。
 
 每批一个 PR，CI 过了合并（和前面几个功能一样）。
+
+### 13.1 第一批实现说明
+
+和方案不一样或方案没写细的地方：
+
+- **数据**：迁移 `00155_news.sql`。每个国家开不开新闻放在 `channel_countries.news_on`（和二手、招聘一样在后台“频道和国家”里勾），默认都开。
+- **新闻编辑账号**：平台管理员在“新闻 → 新闻编辑”加，填登录名和署名，系统生成初始密码只显示一次（可重置）。编辑在 `/admin/login` 登录，只看得到“新闻”分组，其他后台页面前端跳回 `/admin/news`、接口返回 403。平台管理员没给自己加署名时，稿件署“河马新闻编辑部”；页面顶上提示可以“给我自己加署名”。
+- **转发到广场**：新闻卡在广场里是一条没有话题（topic 为空）的动态，可以不写字；和其他动态一样发到顾客**所在**的城市（位置、最近下单的店、上次发言的城市），不是正在看的城市（FEED_PLAZA_DESIGN.md §10.4）。
+- **图片**：封面、正文图、编辑头像都走对象存储直传，上传种类 `news`，只收 1 MB 以内的 JPEG（浏览器先压好）；拿票地址是 `/admin/news/uploads`，编辑不用平台管理员的。
+- **归档 sitemap**：`/sitemap-news-archive.xml?m=2026-12`，按月分页；新闻 sitemap 只列 48 小时内的。
+- **关于页和编辑方针**：内容是系统文案（`internal/app/systexts/texts.json`），接口 `/news/pages/:which`（`about`、`policy`），首屏 HTML 也用同一份。
+- **审核队列**：“新闻评论”是新的内容种类 `news_comment`，队列里显示是哪篇新闻、能点开。
+- e2e：`e2e/news.cjs`（CI 里在 SEO 之后跑）。
 
 ## 14. 测试和验收
 

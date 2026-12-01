@@ -241,7 +241,7 @@ func allowed(c *gin.Context, branchID int64, perms []string) bool {
 func permError(c *gin.Context, branchID int64, perms []string) error {
 	u := currentUser(c)
 	role := u.RoleIn(branchID)
-	if role == "" && u.Entry == app.EntryAdmin {
+	if role == "" && u.PlatformView() {
 		// The platform can look at any store's back office but not act in it:
 		// accepting orders or reconciling cash stays with the merchant.
 		if c.Request.Method == http.MethodGet {
@@ -656,6 +656,7 @@ func (s *Server) Router() *gin.Engine {
 	s.groupRoutes(api, auth, admin)
 	s.hireRoutes(api, auth, admin)
 	s.plazaRoutes(api, admin)
+	s.newsRoutes(api, auth)
 	s.marketRoutes(api, auth, admin)
 	s.assistantRoutes(auth, admin)
 	s.assistMemoryRoutes(api, auth, admin)

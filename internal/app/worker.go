@@ -194,7 +194,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
-	w.runTask(ctx, "publish_posts", a.PublishDuePosts)
+	// the stores' posts and the news, each at its time (docs/NEWS_DESIGN.md §6.3)
+	w.runTask(ctx, "publish_posts", func(ctx context.Context) (int, error) {
+		n, err := a.PublishDuePosts(ctx)
+		if err != nil {
+			return n, err
+		}
+		m, err := a.PublishDueNews(ctx)
+		return n + m, err
+	})
 	if time.Since(w.lastAttribution) > attributionInterval {
 		w.runTask(ctx, "post_orders", a.AttributePostOrders)
 		w.lastAttribution = time.Now()

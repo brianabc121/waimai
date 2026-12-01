@@ -69,7 +69,16 @@ type User struct {
 	// PhoneVerified: Phone was confirmed with a texted code; the person signs
 	// in and resets the password with it (docs/MERCHANT_SIGNUP_DESIGN.md §10.1).
 	PhoneVerified bool `json:"phone_verified"`
+	// NewsEditor: the person works on the news (docs/NEWS_DESIGN.md §6.10);
+	// one who is not a platform administrator signs in to the platform's
+	// back office and sees the news only.
+	NewsEditor *NewsEditorRole `json:"news_editor,omitempty"`
 }
+
+// PlatformView says the sign-in is the platform's administrator's, who looks
+// at every store's back office (read only). A news editor signs in to the
+// platform's back office too, but sees the news only.
+func (u *User) PlatformView() bool { return u.Entry == EntryAdmin && u.IsPlatformAdmin }
 
 // Where a sign-in leads.
 const (
@@ -147,6 +156,9 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if u.NewsEditor, err = loadNewsRole(ctx, a.DB, id); err != nil {
+		return nil, err
+	}
 	posts, err := loadPosts(ctx, a.DB, `p.user_id=$1`, id)
 	if err != nil {
 		return nil, err
@@ -214,7 +226,7 @@ func (a *App) login(ctx context.Context, username, password, kind, entry string,
 	switch {
 	case entry != EntryOffice && entry != EntryWork && entry != EntryAdmin:
 		return "", nil, ErrValidation("entry must be office, work or admin")
-	case (entry == EntryAdmin) != u.IsPlatformAdmin:
+	case (entry == EntryAdmin) != (u.IsPlatformAdmin || u.NewsEditor != nil):
 		return "", nil, errBadLogin
 	case entry == EntryOffice && !u.InOffice():
 		entry = EntryWork

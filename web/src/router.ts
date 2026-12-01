@@ -36,6 +36,12 @@ export const router = createRouter({
     { path: '/plaza/write', component: () => import('./views/plaza/PlazaCompose.vue') },
     { path: '/plaza/edit/:id', component: () => import('./views/plaza/PlazaCompose.vue'), props: true },
     { path: '/u/:handle', component: () => import('./views/plaza/PersonPage.vue'), props: true },
+    // the news, one of the plaza's channels (docs/NEWS_DESIGN.md §5)
+    { path: '/news', component: () => import('./views/news/NewsHome.vue') },
+    { path: '/news/:id(\\d+)', component: () => import('./views/news/NewsArticle.vue'), props: true },
+    { path: '/news/author/:slug', component: () => import('./views/news/NewsAuthor.vue'), props: true },
+    { path: '/news/:which(about|policy)', component: () => import('./views/news/NewsAbout.vue'), props: true },
+    { path: '/me/news', component: () => import('./views/news/MyNews.vue') },
     { path: '/o/:token/append', component: () => import('./views/AddonCheckout.vue'), props: true },
     { path: '/t/:code', component: () => import('./views/TableView.vue'), props: true },
     { path: '/screen', component: () => import('./views/queue/ScreenView.vue') },
@@ -204,6 +210,13 @@ export const router = createRouter({
         { path: 'community/words', component: () => import('./views/admin/community/CommunityWords.vue'), meta: { title: 'cy.words' } },
         { path: 'community/settings', component: () => import('./views/admin/community/CommunitySettings.vue'), meta: { title: 'cy.settings' } },
         // the two channels of the mall (docs/SECONDHAND_JOBS_DESIGN.md §12)
+        // the news desk (docs/NEWS_DESIGN.md §6): a news editor sees only these
+        { path: 'news', component: () => import('./views/admin/news/NewsDesk.vue'), meta: { title: 'ad.nw.nav', news: true } },
+        { path: 'news/new', component: () => import('./views/admin/news/NewsEdit.vue'), meta: { title: 'ad.nw.write', news: true } },
+        { path: 'news/:id(\\d+)', component: () => import('./views/admin/news/NewsEdit.vue'), props: true, meta: { title: 'ad.nw.edit', news: true } },
+        { path: 'news/sources', component: () => import('./views/admin/news/NewsSources.vue'), meta: { title: 'ad.nw.sources', news: true } },
+        { path: 'news/sections', component: () => import('./views/admin/news/NewsSections.vue'), meta: { title: 'ad.nw.sections', news: true } },
+        { path: 'news/editors', component: () => import('./views/admin/news/NewsEditors.vue'), meta: { title: 'ad.nw.editors' } },
         { path: 'channels', component: () => import('./views/admin/channels/AdminChannels.vue'), meta: { title: 'ad.ch.nav' } },
         { path: 'hire-stores', component: () => import('./views/admin/channels/AdminHireStores.vue'), meta: { title: 'ad.hs.nav' } },
         { path: 'community/plazas', component: () => import('./views/admin/community/CommunityPlazas.vue'), meta: { title: 'cy.plazas' } },
@@ -242,6 +255,8 @@ router.beforeEach(async to => {
   if (to.meta.staff) {
     const u = await loadSession()
     if (scope === 'admin') {
+      // a news editor signs in here too, and sees the news only (docs/NEWS_DESIGN.md §6.10)
+      if (!u?.is_platform_admin && u?.entry === 'admin' && u.news_editor) return to.meta.news ? true : '/admin/news'
       if (!u?.is_platform_admin) return { path: '/admin/login', query: { next: to.fullPath } }
       return true
     }

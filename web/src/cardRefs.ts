@@ -4,8 +4,9 @@
 // loc: a customer's location sent to a store (docs/CARD_MESSAGE_DESIGN.md §9.1)
 // group: an invitation to one of the store's customer groups (docs/CUSTOMER_GROUP_DESIGN.md §7.1)
 // listing, job: a second-hand listing and a store's job (docs/SECONDHAND_JOBS_DESIGN.md §13)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job']
+// news: a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one); p, kept by the server, the price it was sent with.
 export interface CardRef { k: CardKind; id: number; b?: number; p?: number }
@@ -39,6 +40,7 @@ export function clipLinkFor(origin: string, card: CardRef, at: { store: string; 
     case 'order': return `${origin}/orders?no=${encodeURIComponent(publicNo)}`
     case 'listing': return `${origin}/market/${card.id}`
     case 'job': return `${origin}/jobs/${card.id}`
+    case 'news': return `${origin}/news/${card.id}`
     default: return `${origin}${at.store}`
   }
 }

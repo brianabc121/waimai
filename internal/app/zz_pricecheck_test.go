@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Runs after the other tests of the package (files go in name order) over
@@ -14,7 +13,7 @@ import (
 // new way to change an order's money is checked here without more code.
 func TestPricingCheckOverAllOrders(t *testing.T) {
 	need(t)
-	n, broken, err := testApp.CheckAllOrderMoney(context.Background(), time.Now().Add(-30*time.Minute))
+	n, broken, err := testApp.CheckAllOrderMoney(context.Background(), pkgStart)
 	noErr(t, err)
 	for id, bad := range broken {
 		t.Errorf("order %d:\n  %s", id, strings.Join(bad, "\n  "))

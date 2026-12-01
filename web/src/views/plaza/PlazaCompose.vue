@@ -7,6 +7,8 @@
 // Above the button it says where it shows: "会出现在：大马尼拉 · 附近 100 公里 ·
 // 位置 Makati 附近"; "换位置" picks among their own place and addresses only
 // (docs/PLAZA_RADIUS_DESIGN.md §7, screen 02).
+// From a news (docs/NEWS_DESIGN.md §5.5) the news's card is in it already and
+// the words may be none.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
@@ -19,6 +21,7 @@ import { POST_TEXT_MAX, postDetail } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note } from '../feed/feed'
 import MePage from '../me/MePage.vue'
+import { newsDetail, type NewsView } from '../../news'
 
 const props = defineProps<{ id?: string }>()
 const route = useRoute(), router = useRouter()
@@ -32,6 +35,8 @@ const picking = ref(false), pickOrder = ref(0), pickItems = ref<number[]>([])
 const fixedTag = ref<{ name: string; items: string[] } | null>(null)
 const key = newKey()
 let photoKey = 0
+const newsID = editing.value ? 0 : Number(route.query.news) || 0
+const news = ref<NewsView | null>(null)
 
 const cityID = computed(() => {
   const o = orders.value.find(x => x.order_id === form.order)
@@ -41,7 +46,7 @@ const cityName = computed(() => cities.value.find(c => c.id === cityID.value)?.n
 const chosen = computed(() => orders.value.find(x => x.order_id === form.order) ?? null)
 const storeName = (o: TagOrder) => pick(o.store.name, o.store.name_en || o.store.name)
 const uploading = computed(() => form.photos.some(p => p.busy))
-const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.trim() || form.photos.length > 0))
+const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.trim() || form.photos.length > 0 || !!news.value))
 
 // ---- where it shows (§7): from the mall's place, or an address of theirs they pick ----
 const where = ref<PostWhere | null>(null)
@@ -64,6 +69,7 @@ const addrName = (a: Address) => a.label ? t('ad.label_' + a.label) : t('pz.w_ad
 
 onMounted(async () => {
   const [cl, os] = await Promise.all([plazaCities().catch(() => null), editing.value ? Promise.resolve([]) : tagOrders().catch(() => [])])
+  if (newsID) { try { news.value = await newsDetail(newsID) } catch (e) { state.error = plazaError(e) } }
   cities.value = cl?.countries.flatMap(c => c.cities) ?? []
   // a store a customer ordered from more than once: the latest order, or the
   // one "晒一晒" on an order came from, with all it had (§15)
@@ -128,10 +134,10 @@ function toggleSame(id: number) {
 
 // ---- sending ----
 async function publish(anyway = false) {
-  if (!canSend.value) { if (!form.body.trim() && !form.photos.length) state.error = t('pz.need_body'); return }
+  if (!canSend.value) { if (!form.body.trim() && !form.photos.length && !news.value) state.error = t('pz.need_body'); return }
   state.busy = true; state.error = ''; state.kind = false
   const body = {
-    body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), topic: form.topic,
+    body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), topic: news.value ? '' : form.topic, news_id: news.value?.id,
     order_id: form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
   }
   try {
@@ -156,6 +162,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
         <textarea v-model="form.body" rows="6" :maxlength="POST_TEXT_MAX" :placeholder="t('pz.body_ph')" data-testid="compose-body"></textarea>
         <span class="count">{{ [...form.body].length }} / {{ POST_TEXT_MAX }}</span>
       </div>
+      <div v-if="news" class="card nwc" data-testid="compose-news">
+        <img v-if="news.cover" :src="news.cover.small || news.cover.url" alt="" />
+        <span><i>{{ t('nw.title') }}</i><b>{{ news.title }}</b><small v-if="news.dek">{{ news.dek }}</small></span>
+      </div>
       <div class="pics">
         <div v-for="p in form.photos" :key="p.key" class="pic" data-testid="compose-photo" :data-busy="p.busy || null">
           <img :src="p.url" alt="" />
@@ -168,7 +178,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
           <input ref="fileInput" type="file" accept="image/*" multiple hidden data-testid="compose-file" @change="addPhotos" />
         </label>
       </div>
-      <div class="topics">
+      <div v-if="!news" class="topics">
         <button v-for="k in WRITE_TOPICS" :key="k" type="button" :class="{ on: form.topic === k }" :data-topic="k" @click="form.topic = k">#{{ topicName(k) }}</button>
       </div>
       <div class="card me-rows">
@@ -249,6 +259,12 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
 </template>
 
 <style scoped>
+.nwc { display: flex; gap: 10px; align-items: center; padding: 10px; }
+.nwc img { flex: none; width: 96px; height: 54px; border-radius: 6px; object-fit: cover; background: #efe3d0; }
+.nwc span { display: grid; gap: 2px; min-width: 0; }
+.nwc i { font-style: normal; font-size: 11px; color: var(--red); font-weight: 600; }
+.nwc b { font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nwc small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub { border: 0; border-radius: 999px; background: var(--gold); color: var(--red-deep); font-weight: 700; padding: 6px 16px; cursor: pointer; font-size: 14px; }
 .pub:disabled { opacity: .5; cursor: default; }
 .txt { display: grid; gap: 6px; }
