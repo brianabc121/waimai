@@ -7915,5 +7915,7 @@
  "pz.w_note": "Chỉ dùng vị trí hoặc địa chỉ nhận hàng của chính bạn, không chọn thành phố khác. Bài có gắn cửa hàng sẽ ở vị trí của cửa hàng đó",
  "ps.reach": "Hiển thị ở quảng trường trong {km} km quanh {city}",
  "ps.no_map": "Cửa hàng chưa đặt vị trí trên bản đồ: bài này không vào quảng trường gần đây, chỉ hiện ở trang cửa hàng và mục \"Theo dõi\" của khách",
- "ps.no_map_go": "Đặt vị trí cửa hàng"
+ "ps.no_map_go": "Đặt vị trí cửa hàng",
+ "pz.places": "Gồm {list} · {n} thành phố",
+ "pz.sep": ", "
 }

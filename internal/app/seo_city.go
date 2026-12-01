@@ -82,43 +82,64 @@ func (a *App) seoCities(ctx context.Context, country string) ([]*seoCity, error)
 	if err := a.syncPlazas(ctx); err != nil {
 		return nil, err
 	}
-	off, err := a.jobsOffCountries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	marketOff, err := a.marketOffCountries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := a.DB.Query(ctx, `SELECT p.id, p.country_code, p.slug, p.name, p.names, p.open, coalesce(s.n, 0), coalesce(j.n, 0),
-			coalesce(mk.n, 0), s.changed, p.seo_market_off, p.seo_plaza_off
+	// the stores are the city's own (its page lists them by city, docs/PLAZA_RADIUS_DESIGN.md §10);
+	// its jobs and things for sale are those in its circle
+	rows, err := a.DB.Query(ctx, `SELECT p.id, p.country_code, p.slug, p.name, p.names, p.open, coalesce(s.n, 0),
+			s.changed, p.seo_market_off, p.seo_plaza_off
 		FROM plazas p
 		LEFT JOIN (SELECT pc.plaza_id, count(DISTINCT b.id) n, max(c.changed_at) changed
 			FROM `+cityStoreFrom+` JOIN `+plazaCityOf+`
 			LEFT JOIN seo_page_changes c ON c.branch_id = b.id
 			WHERE `+cityStoreSQL+` GROUP BY pc.plaza_id) s ON s.plaza_id = p.id
-		LEFT JOIN (SELECT pc.plaza_id, count(*) n`+jobFromSQL+`JOIN `+plazaCityOf+`
-			WHERE `+jobLiveSQL+` GROUP BY pc.plaza_id) j ON j.plaza_id = p.id
-		LEFT JOIN (SELECT l.plaza_id, count(*) n FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
-			WHERE `+listingSEOSQL+` AND l.country_code <> ALL($3) GROUP BY l.plaza_id) mk ON mk.plaza_id = p.id
-		WHERE $2 = '' OR p.country_code = $2
-		ORDER BY p.country_code, coalesce(s.n, 0) DESC, coalesce(j.n, 0) DESC, p.id`, off, strings.ToUpper(country), marketOff)
+		WHERE $1 = '' OR p.country_code = $1
+		ORDER BY p.country_code, coalesce(s.n, 0) DESC, p.id`, strings.ToUpper(country))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []*seoCity
 	for rows.Next() {
 		c := &seoCity{}
 		var names []byte
-		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Jobs, &c.Market, &c.Changed,
+		if err := rows.Scan(&c.ID, &c.Country, &c.Slug, &c.Name, &names, &c.Open, &c.Stores, &c.Changed,
 			&c.MarketOff, &c.PlazaOff); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		_ = json.Unmarshal(names, &c.Names)
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	jobs, err := a.cityJobKinds(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	market, err := a.cityMarketKinds(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		for _, n := range jobs[c.ID] {
+			c.Jobs += n.N
+		}
+		for _, n := range market[c.ID] {
+			c.Market += n.N
+		}
+	}
+	// the busiest first: stores, then jobs
+	sort.SliceStable(out, func(i, j int) bool {
+		x, y := out[i], out[j]
+		if x.Country != y.Country {
+			return x.Country < y.Country
+		}
+		if x.Stores != y.Stores {
+			return x.Stores > y.Stores
+		}
+		return x.Jobs > y.Jobs
+	})
+	return out, nil
 }
 
 // cityOf finds the city an address names, with the other cities of its
@@ -174,14 +195,19 @@ func (a *App) cityStoreKinds(ctx context.Context, plazaID int64) (map[int64]map[
 	return out, rows.Err()
 }
 
-// cityJobKinds counts the open jobs of each kind in a city (0: every city).
+// cityJobKinds counts the open jobs of each kind in a city (0: every city):
+// those in its circle (docs/PLAZA_RADIUS_DESIGN.md §10).
 func (a *App) cityJobKinds(ctx context.Context, plazaID int64) (map[int64]map[string]catCount, error) {
 	off, err := a.jobsOffCountries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT pc.plaza_id, j.category, count(*), max(j.seo_at)`+jobFromSQL+`JOIN `+plazaCityOf+`
-		WHERE ($2 = 0 OR pc.plaza_id = $2) AND `+jobLiveSQL+` GROUP BY pc.plaza_id, j.category`, off, plazaID)
+	// the jobs in the city's circle, in its country (docs/PLAZA_RADIUS_DESIGN.md §10); a city with no middle yet: its own stores'
+	rows, err := a.DB.Query(ctx, `WITH z AS (`+plazaCircleSQL+` WHERE $2::bigint = 0 OR p.id = $2)
+		SELECT z.id, j.category, count(*), max(j.seo_at)`+jobFromSQL+`JOIN z ON CASE WHEN z.lat IS NULL
+			THEN EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+` AND pc.plaza_id = z.id)
+			ELSE upper(coalesce(nullif(b.country_code, ''), 'PH')) = z.country_code AND `+circleHasSQL("b.lat", "b.lng")+` END
+		WHERE `+jobLiveSQL+` GROUP BY z.id, j.category`, off, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -476,10 +502,19 @@ func (a *App) JobsCityPage(ctx context.Context, country, slug, cat string, page 
 		return nil, ErrNotFound
 	}
 	c.Path = cityPath("jobs", country, city.Slug, cat)
+	// the jobs in the city's circle (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its stores'
 	where, args := ` AND EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+` AND pc.plaza_id = $2)`, []any{city.ID}
+	circle, err := circleOf(ctx, a.DB, city.ID)
+	if err != nil {
+		return nil, err
+	}
+	if circle != nil {
+		w, x := circle.circleWhere("b.lat", "b.lng", 3)
+		where, args = ` AND upper(coalesce(nullif(b.country_code, ''), 'PH')) = $2`+w, append([]any{circle.Country}, x...)
+	}
 	if cat != "" {
-		where += ` AND j.category = $3`
 		args = append(args, cat)
+		where += fmt.Sprintf(` AND j.category = $%d`, len(args)+1)
 	}
 	list, err := a.candidateJobs(ctx, nil, nil, 0, where, args...)
 	if err != nil {

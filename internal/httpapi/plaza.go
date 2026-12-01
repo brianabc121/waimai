@@ -35,6 +35,7 @@ func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 	admin.GET("/community/plazas", s.adminPlazas)
 	admin.PUT("/community/plazas/:id", s.savePlaza)
 	admin.POST("/community/plazas/:id/state", s.setPlazaState)
+	admin.PUT("/community/plazas/:id/circle", s.savePlazaCircle)
 	admin.POST("/community/plazas/:id/merge", s.mergePlazas)
 	admin.POST("/community/plazas/:id/split", s.splitPlaza)
 	admin.POST("/community/plazas/translate", s.translatePlazaName)
@@ -242,6 +243,16 @@ func (s *Server) savePlaza(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.SavePlaza(c, adminActor(c), id, in))
+}
+
+// savePlazaCircle sets a city's middle and reach (docs/PLAZA_RADIUS_DESIGN.md §11).
+func (s *Server) savePlazaCircle(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	var in app.PlazaCircleIn
+	if !ok || !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.SavePlazaCircle(c, adminActor(c), id, in))
 }
 
 func (s *Server) setPlazaState(c *gin.Context) {

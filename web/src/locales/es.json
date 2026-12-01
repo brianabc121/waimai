@@ -7915,5 +7915,7 @@
  "pz.w_note": "Solo tu ubicación o tus direcciones, nunca otra ciudad. Una publicación que etiqueta una tienda está donde está la tienda.",
  "ps.reach": "Se verá en la plaza a {km} km a la redonda de {city}",
  "ps.no_map": "La tienda aún no está en el mapa: esta publicación no entra en la plaza, solo en la página de la tienda y en «Siguiendo»",
- "ps.no_map_go": "Ubicar la tienda en el mapa"
+ "ps.no_map_go": "Ubicar la tienda en el mapa",
+ "pz.places": "Incluye {list} · {n} ciudades",
+ "pz.sep": ", "
 }
