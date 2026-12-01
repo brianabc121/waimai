@@ -8074,5 +8074,6 @@
  "st.e.ELSEWHERE": "Người này còn làm ở cửa hàng mà bạn không quản lý: tài khoản (mật khẩu, tên đăng nhập, số điện thoại, tạm ngưng) phải do chủ cửa hàng đó hoặc chính họ thay đổi",
  "ch.err_CHAT_BRANDS_OPENIM": "Bạn chỉ phụ trách một số thương hiệu, kênh tin nhắn hiện tại không tách được thương hiệu. Hãy nhờ nền tảng chuyển kênh tin nhắn sang \"hệ thống này\" trong \"Cài đặt khóa\"",
  "wk.channels_failed": "Không tải được phương thức thanh toán",
- "jb.qs.had": "Bạn đã có một danh thiếp (có thể vừa tạo ở trang khác). Đây là danh thiếp đó, những gì bạn vừa điền không ghi đè lên nó"
+ "jb.qs.had": "Bạn đã có một danh thiếp (có thể vừa tạo ở trang khác). Đây là danh thiếp đó, những gì bạn vừa điền không ghi đè lên nó",
+ "rc.cash_earlier": "Trong đó thu từ trước kỳ này"
 }

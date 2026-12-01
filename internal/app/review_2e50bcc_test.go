@@ -669,3 +669,128 @@ func TestTranslationsFollowTheText(t *testing.T) {
 		t.Fatalf("the same language saved again: %q", it.NameTr)
 	}
 }
+
+// Sample S36 (review 2e50bcc M02, rule P3, brian 2026-12-01 "按交钱那天算"):
+// cash a rider takes in on one day and hands in on the next comes into the
+// drawer on the day it was handed in; the day it was taken in stays as it
+// was. A tea delivered cash on delivery is 161.34 (sample S17):
+//
+//	yesterday: rider collects 161.34 for order 1, keeps it
+//	  collected 161.34, handed in 0, not handed in 161.34, drawer 0 — the same
+//	  whether looked at before or after it was handed in today
+//	today: order 1's 161.34 handed in; order 2 collected 161.34 and handed in
+//	  collected 161.34, handed in 161.34 + 161.34 = 322.68 (of which taken in
+//	  before today 161.34), not handed in 0, drawer 322.68
+//	both days: collected 322.68, handed in 322.68, none taken in before,
+//	  drawer 322.68 = 0 + 322.68
+//
+// Shifts the same way (the three shifts of S22, a tax-inclusive store: a tea
+// delivered is 82.45 + 69.00 = 151.45): collected at 10:00 in 早班 and handed
+// in at 18:00 in 中班, it is in 中班's drawer (167.45 + 151.45 = 318.90), not in
+// 早班's (82.45); the day's drawer is 82.45 + 318.90 + 41.50 = 442.85.
+func TestPricingSampleS36_RiderCashOnTheDayHandedIn(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	tea := []app.QuoteLineInput{{ItemID: s.tea, Qty: 1}}
+	cashOf := func(o *app.Order) *app.CashCollection {
+		t.Helper()
+		l, err := a.ListCash(ctx, s.branchID)
+		noErr(t, err)
+		for _, c := range l {
+			if c.OrderID == o.ID {
+				return c
+			}
+		}
+		t.Fatal("no cash collection")
+		return nil
+	}
+	b, err := a.BranchByID(ctx, s.branchID)
+	noErr(t, err)
+	loc, err := time.LoadLocation(b.Timezone)
+	noErr(t, err)
+	today := time.Now().In(loc).Format("2006-01-02")
+	yesterday := time.Now().In(loc).AddDate(0, 0, -1).Format("2006-01-02")
+	recon := func(from, to string) *app.Reconcile {
+		t.Helper()
+		rc, err := a.Reconciliation(ctx, s.branchID, nil, from, to)
+		noErr(t, err)
+		return rc
+	}
+	type riderWant struct{ cash, collected, returned, earlier, pending, drawer int64 }
+	want := func(step string, rc *app.Reconcile, w riderWant) {
+		t.Helper()
+		got := riderWant{reconRow(rc, "cash"), rc.Cash.RiderCollected, rc.Cash.RiderReturned, rc.Cash.RiderEarlier,
+			rc.Cash.RiderPending, rc.Cash.Expected}
+		if got != w {
+			t.Fatalf("%s:\n got  %+v\n want %+v", step, got, w)
+		}
+	}
+
+	// yesterday: the rider takes in 161.34 and keeps it overnight
+	o1 := deliverCollect(t, s, s.place(t, "delivery", tea), 16134)
+	if o1.PaymentStatus != "paid" || o1.Totals.Total != 16134 {
+		t.Fatalf("order 1: %s %+v", o1.PaymentStatus, o1.Totals)
+	}
+	c1 := cashOf(o1)
+	tamper(t, `UPDATE orders SET created_at = created_at - interval '1 day', paid_at = paid_at - interval '1 day' WHERE id=$1`, o1.ID)
+	tamper(t, `UPDATE cash_collections SET created_at = created_at - interval '1 day' WHERE id=$1`, c1.ID)
+	checked(t, "S36 collected yesterday", o1.ID)
+	before := recon(yesterday, yesterday)
+	want("yesterday", before, riderWant{16134, 16134, 0, 0, 16134, 0})
+
+	// today: handed in; yesterday stays as it was
+	_, err = a.Reconcile(ctx, c1.ID, 16134, "", s.staff)
+	noErr(t, err)
+	checked(t, "S36 handed in today", o1.ID)
+	after := recon(yesterday, yesterday)
+	want("yesterday looked at again", after, riderWant{16134, 16134, 0, 0, 16134, 0})
+	if after.Cash != before.Cash {
+		t.Fatalf("yesterday changed: before %+v, after %+v", before.Cash, after.Cash)
+	}
+	want("today, order 1 handed in", recon(today, today), riderWant{0, 0, 16134, 16134, 0, 16134})
+
+	// order 2 collected and handed in today
+	o2 := deliverCollect(t, s, s.place(t, "delivery", tea), 16134)
+	_, err = a.Reconcile(ctx, cashOf(o2).ID, 16134, "", s.staff)
+	noErr(t, err)
+	checked(t, "S36 order 2 handed in", o2.ID)
+	want("today", recon(today, today), riderWant{16134, 16134, 32268, 16134, 0, 32268})
+	want("both days", recon(yesterday, today), riderWant{32268, 32268, 32268, 0, 0, 32268})
+	want("yesterday at the end", recon(yesterday, yesterday), riderWant{16134, 16134, 0, 0, 16134, 0})
+
+	// shifts: taken in in 早班, handed in in 中班
+	st := newShiftStory(t, threeShifts)
+	o := deliverCollect(t, st.store, st.place(t, "delivery", []app.QuoteLineInput{{ItemID: st.tea, Qty: 1}}), 15145)
+	if o.Totals.Total != 15145 {
+		t.Fatalf("a tea delivered in a tax-inclusive store: %+v, hand-worked 15145", o.Totals)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE orders o SET created_at = $2::timestamp AT TIME ZONE b.timezone, paid_at = $2::timestamp AT TIME ZONE b.timezone
+		FROM branches b WHERE b.id = o.branch_id AND o.id = $1`, o.ID, st.day+" 10:00")
+	noErr(t, err)
+	tamper(t, `UPDATE cash_collections c SET created_at = $2::timestamp AT TIME ZONE b.timezone
+		FROM branches b WHERE b.id = c.branch_id AND c.order_id = $1`, o.ID, st.day+" 10:00")
+	l, err := a.ListCash(ctx, st.branchID)
+	noErr(t, err)
+	_, err = a.Reconcile(ctx, l[0].ID, 15145, "", st.staff)
+	noErr(t, err)
+	tamper(t, `UPDATE cash_collections c SET reconciled_at = $2::timestamp AT TIME ZONE b.timezone
+		FROM branches b WHERE b.id = c.branch_id AND c.order_id = $1`, o.ID, st.day+" 18:00")
+	checked(t, "S36 shifts", o.ID)
+	r, err := a.ShiftDay(ctx, st.branchID, nil, st.day)
+	noErr(t, err)
+	// 早班: A and B placed and the delivery (269.90 + 151.45 = 421.35); A and the delivery paid (82.45 + 151.45 = 233.90)
+	wantShiftColumn(t, r.Shifts[0], shiftWant{"早班", 3, 0, 42135, 2, 23390, 0, 23390, 8245})
+	wantShiftColumn(t, r.Shifts[1], shiftWant{"中班", 1, 0, 4150, 1, 18745, 2000, 16745, 31890})
+	wantShiftColumn(t, r.Shifts[2], shiftWant{"晚班", 0, 1, 0, 1, 4150, 0, 4150, 4150})
+	if k := r.Shifts[0].Takings.Cash; k.RiderCollected != 15145 || k.RiderPending != 15145 || k.RiderReturned != 0 {
+		t.Fatalf("早班's rider cash: %+v", k)
+	}
+	if k := r.Shifts[1].Takings.Cash; k.RiderCollected != 0 || k.RiderReturned != 15145 || k.RiderEarlier != 15145 || k.RiderPending != 0 {
+		t.Fatalf("中班's rider cash: %+v", k)
+	}
+	if k := r.Total.Takings.Cash; k.RiderCollected != 15145 || k.RiderReturned != 15145 || k.RiderEarlier != 0 || k.RiderPending != 0 ||
+		k.Expected != 44285 {
+		t.Fatalf("the day's rider cash: %+v, drawer hand-worked 44285", k)
+	}
+	shiftsAddUp(t, r)
+}
