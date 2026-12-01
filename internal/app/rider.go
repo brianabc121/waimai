@@ -226,6 +226,11 @@ type PushMessage struct {
 	// them in its own language, in place of Title and Body.
 	TitleKey string `json:"title_key,omitempty"`
 	BodyKey  string `json:"body_key,omitempty"`
+	// Icon is the picture a customer's reminder shows (the hippo, not the
+	// workbench's); Badge, the number on the home screen icon after it
+	// (docs/IM_UX_DESIGN.md §7.2, §7.3). Staff reminders carry neither.
+	Icon  string `json:"icon,omitempty"`
+	Badge *int   `json:"badge,omitempty"`
 }
 
 // in fills in the message's texts in one language.

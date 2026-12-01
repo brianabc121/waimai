@@ -86,8 +86,9 @@ func chatAlerts(ctx context.Context, tx pgx.Tx, threadID int64, sender string) e
 	return enqueueAfter(ctx, tx, "chat_alert", chatAlertJob{ThreadID: threadID, To: "sms"}, chatSMSAfter)
 }
 
-// runChatAlert sends a reminder if the message is still unread. Neither a
-// push nor a text carries what was written.
+// runChatAlert sends a reminder if the message is still unread. A push to a
+// customer shows the first words of the store's last message unless they
+// switched that off (pushPreview); a text never carries what was written.
 func (a *App) runChatAlert(ctx context.Context, j chatAlertJob) error {
 	var branchID, customerID int64
 	var storeUnread, customerUnread int
@@ -135,7 +136,11 @@ func (a *App) runChatAlert(ctx context.Context, j chatAlertJob) error {
 		if customerUnread == 0 || quiet {
 			return nil
 		}
-		return a.pushCustomer(ctx, customerID, PushMessage{Title: store, BodyKey: "sys.push.chat.sent_you", Tag: tag, URL: "/chat/" + slug})
+		m := PushMessage{Title: store, BodyKey: "sys.push.chat.sent_you", Tag: tag, URL: "/chat/" + slug}
+		if err := a.pushPreview(ctx, customerID, "chat_messages", j.ThreadID, "'store','system'", &m); err != nil {
+			return err
+		}
+		return a.pushCustomer(ctx, customerID, m)
 	case "sms":
 		if customerUnread == 0 || quiet || !notifySMS {
 			return nil
@@ -145,8 +150,12 @@ func (a *App) runChatAlert(ctx context.Context, j chatAlertJob) error {
 	return nil
 }
 
-// pushCustomer sends to every browser the customer switched reminders on in.
-// A server without web push keys sends nothing.
+// customerPushIcon is the customers' app icon (web/public/icons).
+const customerPushIcon = "/icons/hippo-192.png"
+
+// pushCustomer sends to every browser the customer switched reminders on in,
+// with the hippo and the number of unread conversations for the home screen
+// icon. A server without web push keys sends nothing.
 func (a *App) pushCustomer(ctx context.Context, customerID int64, m PushMessage) error {
 	sender := a.pushSender("web")
 	if sender == nil {
@@ -162,6 +171,13 @@ func (a *App) pushCustomer(ctx context.Context, customerID int64, m PushMessage)
 	})
 	if err != nil {
 		return err
+	}
+	if len(devices) == 0 {
+		return nil
+	}
+	m.Icon = customerPushIcon
+	if u, err := a.inboxUnread(ctx, customerID); err == nil {
+		m.Badge = &u.Total
 	}
 	var sent int
 	var last error

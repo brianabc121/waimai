@@ -10,7 +10,12 @@ import { reactive } from 'vue'
 export type ConvKey = string
 
 const PREFIX = 'ix.d:'
+const OUTBOX = 'ix.o:' // the messages waiting for signal (outbox.ts)
+// the account last signed in on this device: a page opened without signal
+// still knows whose chats it shows (§8); gone at sign-out
+const ACCOUNT = 'ix.acct'
 let owner = '' // the account the drafts and the cache are of
+export const account = () => owner
 const ls = (): Storage | null => { try { return window.localStorage } catch { return null } }
 
 // drafts, by conversation; the inbox shows "[Draft] …" from this
@@ -95,7 +100,7 @@ async function trim() {
   const keys = await tx<IDBValidKey[]>('readonly', s => s.getAllKeys())
   const ats = await tx<Kept<unknown>[]>('readonly', s => s.getAll())
   if (!keys || !ats) return
-  const mine = keys.map((k, i) => ({ k, at: ats[i]?.at ?? 0 })).filter(x => String(x.k).startsWith(owner + ':') && String(x.k) !== owner + ':inbox')
+  const mine = keys.map((k, i) => ({ k, at: ats[i]?.at ?? 0 })).filter(x => String(x.k).startsWith(owner + ':') && String(x.k) !== owner + ':inbox' && String(x.k) !== owner + ':me')
   const others = keys.filter(k => !String(k).startsWith(owner + ':'))
   const old = mine.sort((a, b) => b.at - a.at).slice(CACHE_CONVS).map(x => x.k)
   const gone = [...old, ...others]
@@ -104,14 +109,18 @@ async function trim() {
 // usage says how much this device keeps, for the message settings
 export async function usage(): Promise<{ convs: number; bytes: number }> {
   const all = await tx<Kept<unknown>[]>('readonly', s => s.getAll())
+  const keys = await tx<IDBValidKey[]>('readonly', s => s.getAllKeys())
   const bytes = (all ?? []).reduce((n, k) => n + JSON.stringify(k).length * 2, 0)
-  return { convs: Math.max(0, (all?.length ?? 0) - 1), bytes }
+  // the conversations, not the list, the profile or a chat's heading
+  const convs = (keys ?? []).filter(k => !/:(inbox(:.*)?|me|info:.*)$/.test(String(k))).length
+  return { convs, bytes }
 }
 
 // forget clears everything this device keeps of the chats: on sign-out, by hand
 export async function forget() {
   const s = ls()
   if (s) for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k?.startsWith(PREFIX)) s.removeItem(k) }
+  if (!owner) try { s?.removeItem(ACCOUNT); for (let i = (s?.length ?? 0) - 1; i >= 0; i--) { const k = s!.key(i); if (k?.startsWith(OUTBOX)) s!.removeItem(k) } } catch { /* nothing kept */ }
   for (const k of Object.keys(drafts)) delete drafts[k]
   await tx('readwrite', st => st.clear())
 }
@@ -122,6 +131,14 @@ export function signedIn(account: string) {
   if (account === owner) return
   owner = account
   const s = ls()
-  if (s) for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k?.startsWith(PREFIX) && !k.startsWith(PREFIX + account + ':')) s.removeItem(k) }
+  if (s) for (let i = s.length - 1; i >= 0; i--) {
+    const k = s.key(i)
+    if ((k?.startsWith(PREFIX) && !k.startsWith(PREFIX + account + ':')) || (k?.startsWith(OUTBOX) && k !== OUTBOX + account)) s.removeItem(k)
+  }
+  try { s?.setItem(ACCOUNT, account) } catch { /* only for opening without signal */ }
   loadDrafts()
 }
+
+// lastAccount is the account signed in on this device before, for a page
+// opened without signal; '' when there is none
+export function lastAccount(): string { try { return ls()?.getItem(ACCOUNT) ?? '' } catch { return '' } }

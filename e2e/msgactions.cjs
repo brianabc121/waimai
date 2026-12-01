@@ -181,6 +181,34 @@ if (await page.locator(tid('chat-mic')).count()) {
   step('the customer sends two voice messages; the desk plays the first at 1.5× and the second goes on by itself')
 } else console.log('- this server has no ffmpeg: voice messages are not offered')
 
+// ---- translation (§6.13): the platform turns a translation service on; the desk reads English ----
+const setTr = v => admin.request.put(BASE + '/api/v1/admin/settings', { headers: { 'X-Requested-With': 'waimai-web' }, data: { values: { TRANSLATE_PROVIDER: v } } })
+expect((await setTr('stub')).ok(), 'turning the stub translation on')
+try {
+  await desk.evaluate(() => localStorage.setItem('ix-tr-lang', 'en')) // "翻译成" in the message settings
+  await desk.reload()
+  await desk.locator(tid('chat-row'), { hasText: tail }).first().click()
+  await desk.waitForSelector(tid('chat-pane') + '[data-state=on]')
+  const ask = '能快点吗 ' + tail
+  await page.fill(tid('chat-input'), ask)
+  await page.click(tid('chat-send'))
+  const asked = msg(desk, ask)
+  await asked.locator(tid('chat-tr')).waitFor({ timeout: 20000 })
+  expect((await asked.locator(tid('chat-tr')).innerText()).includes('[en] ' + ask), 'the desk reads it in English under the words')
+  expect(await msg(page, ask).locator(tid('chat-tr')).count() === 0, 'the writer gets no translation')
+  await desk.screenshot({ path: `${SHOTS}/msgactions-translate.png` })
+  // the menu puts it away and back
+  await asked.click({ button: 'right' })
+  await desk.click(tid('msg-tr_hide'))
+  await asked.locator(tid('chat-tr')).waitFor({ state: 'detached' })
+  await asked.click({ button: 'right' })
+  await desk.click(tid('msg-tr'))
+  await asked.locator(tid('chat-tr')).waitFor()
+  step('the desk reads the customer\'s words in English under them, and puts the translation away from the menu')
+} finally {
+  await setTr('')
+}
+
 expect(!errors.length, 'browser errors:\n' + errors.join('\n'))
 await browser.close()
 console.log('msgactions: all passed')

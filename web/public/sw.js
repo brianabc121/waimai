@@ -1,7 +1,14 @@
-// Service worker of the staff workbench, also registered by the chat pages
-// for their reminders. It keeps the workbench's page shell so that it opens
-// without signal, and shows push reminders. API calls are never cached.
+// Service worker of the staff workbench and of the customers' app on the
+// home screen (docs/IM_UX_DESIGN.md §7, §8). It keeps the page shell so that
+// either opens without signal, and shows push reminders with the number on
+// the home screen icon. API calls are never cached.
 const SHELL = 'work-shell-v1'
+// the customers' pages are one app: the last one opened stands in for all
+const CUSTOMER = '/__customer'
+// staff pages that are not the workbench are never kept
+const STAFF = /^\/(merchant|admin|screen|rider|kitchen|ipad|login|signup|account)(\/|$)/
+// built files kept at most; the oldest go first (each build adds its own)
+const MAX_FILES = 400
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -9,20 +16,29 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
   await self.clients.claim()
 })()))
 
+async function prune(cache) {
+  const keys = await cache.keys()
+  const files = keys.filter(r => new URL(r.url).pathname.startsWith('/assets/'))
+  for (const r of files.slice(0, Math.max(0, files.length - MAX_FILES))) await cache.delete(r)
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request
   const url = new URL(req.url)
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
   if (req.mode === 'navigate') {
+    const work = url.pathname.startsWith('/work')
+    if (!work && STAFF.test(url.pathname)) return
+    const key = work ? '/work' : CUSTOMER
     // Always the newest page when online; the saved one when not.
     e.respondWith((async () => {
       const cache = await caches.open(SHELL)
       try {
         const res = await fetch(req)
-        if (res.ok && url.pathname.startsWith('/work')) await cache.put('/work', res.clone())
+        if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) await cache.put(key, res.clone())
         return res
       } catch (err) {
-        const saved = url.pathname.startsWith('/work') && await cache.match('/work')
+        const saved = await cache.match(key)
         if (saved) return saved
         throw err
       }
@@ -36,7 +52,10 @@ self.addEventListener('fetch', e => {
       const hit = await cache.match(req)
       if (hit) return hit
       const res = await fetch(req)
-      if (res.ok) await cache.put(req, res.clone())
+      if (res.ok) {
+        await cache.put(req, res.clone())
+        if (Math.random() < 0.05) await prune(cache)
+      }
       return res
     })())
   }
@@ -45,10 +64,16 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let m = {}
   try { m = e.data.json() } catch { m = { title: e.data ? e.data.text() : '' } }
-  e.waitUntil(self.registration.showNotification(m.title || '新消息 New message', {
-    body: m.body || '', tag: m.tag, renotify: !!m.tag, icon: '/icons/work-192.png', badge: '/icons/work-192.png',
+  // a customer's reminder carries the hippo and the number for the icon
+  const icon = m.icon || '/icons/work-192.png'
+  const jobs = [self.registration.showNotification(m.title || '新消息 New message', {
+    body: m.body || '', tag: m.tag, renotify: !!m.tag, icon, badge: m.icon ? '/icons/hippo-badge-96.png' : '/icons/work-192.png',
     data: { url: m.url || '/work' },
-  }))
+  })]
+  if (typeof m.badge === 'number' && self.navigator.setAppBadge) {
+    jobs.push((m.badge > 0 ? self.navigator.setAppBadge(m.badge) : self.navigator.clearAppBadge()).catch(() => {}))
+  }
+  e.waitUntil(Promise.all(jobs))
 })
 
 self.addEventListener('notificationclick', e => {

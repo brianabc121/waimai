@@ -255,14 +255,23 @@ func (s *Server) customerMessageSettings(c *gin.Context) {
 func (s *Server) customerSetMessageSettings(c *gin.Context) {
 	cu, ok := s.me(c)
 	var in struct {
-		PromoOn bool `json:"promo_on"`
+		PromoOn     *bool `json:"promo_on"`
+		PushPreview *bool `json:"push_preview"`
 	}
 	if !ok || !bind(c, &in) {
 		return
 	}
-	if err := s.App.SetPromoOn(c, cu.ID, in.PromoOn); err != nil {
-		reply(c, nil, err)
-		return
+	if in.PromoOn != nil {
+		if err := s.App.SetPromoOn(c, cu.ID, *in.PromoOn); err != nil {
+			reply(c, nil, err)
+			return
+		}
+	}
+	if in.PushPreview != nil {
+		if err := s.App.SetPushPreview(c, cu.ID, *in.PushPreview); err != nil {
+			reply(c, nil, err)
+			return
+		}
 	}
 	out, err := s.App.MessageSettings(c, cu.ID)
 	reply(c, out, err)

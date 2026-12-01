@@ -1153,8 +1153,11 @@ func (a *App) CardOptOut(ctx context.Context, customerID int64, slug, msg string
 
 // MessageSettings is "my → message settings" (§8.3).
 type MessageSettings struct {
-	PromoOn bool         `json:"promo_on"`
-	OptOuts []CardOptRow `json:"optouts"`
+	PromoOn bool `json:"promo_on"`
+	// PushPreview: reminders show the first words of the message
+	// (docs/IM_UX_DESIGN.md §7.2, Q15).
+	PushPreview bool         `json:"push_preview"`
+	OptOuts     []CardOptRow `json:"optouts"`
 }
 
 type CardOptRow struct {
@@ -1166,7 +1169,7 @@ type CardOptRow struct {
 
 func (a *App) MessageSettings(ctx context.Context, customerID int64) (*MessageSettings, error) {
 	out := &MessageSettings{OptOuts: []CardOptRow{}}
-	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT promo_off_at IS NULL, push_preview FROM customers WHERE id=$1`, customerID).Scan(&out.PromoOn, &out.PushPreview); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT x.brand_id, CASE WHEN br.is_main THEN b.name ELSE br.name END, CASE WHEN br.is_main THEN b.slug ELSE br.slug END, x.at
@@ -1190,6 +1193,12 @@ func (a *App) MessageSettings(ctx context.Context, customerID int64) (*MessageSe
 func (a *App) SetPromoOn(ctx context.Context, customerID int64, on bool) error {
 	_, err := a.DB.Exec(ctx, `UPDATE customers SET promo_off_at = CASE WHEN $2 THEN NULL ELSE COALESCE(promo_off_at, now()) END WHERE id=$1`,
 		customerID, on)
+	return err
+}
+
+// SetPushPreview says whether the customer's reminders show what was written.
+func (a *App) SetPushPreview(ctx context.Context, customerID int64, on bool) error {
+	_, err := a.DB.Exec(ctx, `UPDATE customers SET push_preview=$2 WHERE id=$1`, customerID, on)
 	return err
 }
 

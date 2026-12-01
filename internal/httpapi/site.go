@@ -13,6 +13,8 @@ import (
 
 func (s *Server) siteRoutes(r *gin.Engine, api, auth, admin *gin.RouterGroup) {
 	api.GET("/site", s.siteInfo)
+	// the customers' home screen app for this host (docs/IM_UX_DESIGN.md §7.1)
+	api.GET("/manifest", s.siteManifest)
 	// what a shared link shows in another app (docs/CARD_MESSAGE_DESIGN.md §13.5)
 	api.GET("/link-preview", s.linkPreview)
 	// Caddy asks before it gets a certificate for a new host (on-demand TLS).
@@ -44,6 +46,16 @@ func (s *Server) siteFor(c *gin.Context, slug string) (*app.Site, bool) {
 		return nil, false
 	}
 	return site, ok
+}
+
+func (s *Server) siteManifest(c *gin.Context) {
+	site, ok := s.site(c)
+	if !ok {
+		return
+	}
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Content-Type", "application/manifest+json; charset=utf-8")
+	c.JSON(200, s.App.SiteManifest(c, site, reqLang(c)))
 }
 
 func (s *Server) siteInfo(c *gin.Context) {

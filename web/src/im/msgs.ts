@@ -44,6 +44,8 @@ extend({
   'ix.to_at': ['看 @我 的消息', 'Go to where you were mentioned'],
   'ix.t_wait': ['等待发送', 'Waiting to send'], 'ix.t_sending': ['发送中', 'Sending'], 'ix.t_sent': ['已发出', 'Sent'],
   'ix.t_read': ['已读', 'Read'], 'ix.t_failed': ['没发出去，点一下重发', 'Not sent. Tap to try again'],
+  'ix.offline': ['没有网络，消息会在联网后发出', 'No connection. Messages will be sent when you are back online'],
+  'ix.drop': ['删除', 'Delete'],
   'ix.link_q': ['即将打开 {host}', 'You are about to open {host}'],
   'ix.link_warn': ['这个网站不是河马点餐的，注意不要在里面输入验证码和银行卡。', 'This site is not ours. Do not enter codes or card details there.'],
   'ix.link_open': ['打开', 'Open'],

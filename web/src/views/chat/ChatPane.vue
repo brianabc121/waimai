@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, translateOne, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -39,6 +39,9 @@ import { canRecord, mmss, recordVoice, videoSeconds, type Recording } from '../.
 import VoiceBubble from '../im/VoiceBubble.vue'
 import './chatpane.css'
 import '../im/im.css'
+import { ding, sendKey } from '../../im/prefs'
+import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, waitingIn, type Waiting } from '../../im/outbox'
+import { afterSend } from '../../homeApp'
 
 const props = defineProps<{
   peer: string
@@ -133,8 +136,34 @@ async function load() {
     if (found) void nextTick(() => highlight(found).then(ok => { if (!ok) scroll.openAt(newId.value ? '[data-new]' : undefined) }))
     else scroll.openAt(newId.value ? '[data-new]' : undefined)
     if (r.list.some(m => !m.mine)) seen()
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (!offline(e) || !outKey.value) error.value = (e as Error).message }
+  if (peer === props.peer) list.value.push(...waiting())
   loading.value = false
+  void flush()
+}
+// ---- without signal (§8): a customer's words wait on this device with ⏱ ----
+const outKey = computed(() => props.self === 'customer' && props.draftKey && keeps() ? props.draftKey : '')
+const holds = new Map<string, Waiting>() // the messages written on this page that can wait
+function waiting(): ChatMsg[] {
+  if (!outKey.value) return []
+  return waitingIn(outKey.value).filter(w => !list.value.some(m => m.cid === w.cid)).map(w => {
+    holds.set(w.cid, w)
+    return { id: 'local-' + w.cid, cid: w.cid, mine: true, kind: 'text', text: w.text, at: w.at, reply: w.reply,
+      state: w.failed ? 'failed' : 'waiting', error: w.failed, retry: () => sendText(w.side, w.peer, w.text, w.ex) }
+  })
+}
+function hold(m: ChatMsg): boolean {
+  const w = m.cid ? holds.get(m.cid) : undefined
+  if (!w || !outKey.value) return false
+  w.failed = undefined
+  queue(w)
+  m.state = 'waiting'; m.error = ''
+  return true
+}
+// drop a message that cannot go (the server said no): from the page and the device
+function dropOut(m: ChatMsg) {
+  if (m.cid) drop(m.cid)
+  list.value = list.value.filter(x => x !== m)
 }
 // earlier reads the page before the first message shown; the scroller keeps
 // what was on screen where it was
@@ -194,9 +223,12 @@ async function deliver(m: ChatMsg) {
   ping.reset()
   try {
     const sent = await (m.retry ? m.retry() : sendText(props.branchId, props.peer, m.text, extra()))
+    if (m.cid) drop(m.cid)
     Object.assign(m, sent, { state: 'sent' })
     emit('activity'); touched()
+    if (props.self === 'customer') afterSend()
   } catch (e) {
+    if (offline(e) && hold(m)) return
     m.state = 'failed'; m.error = (e as Error).message
     if ((e as { code?: string }).code === 'CHAT_NEED_MEMBER') locking.value = true // a GIF without the membership: the same words as the lock (§7.2)
   }
@@ -204,13 +236,17 @@ async function deliver(m: ChatMsg) {
 function send() {
   const text = draft.value.trim()
   if (!text || props.blocked) return
-  const q = quoting.value, peer = props.peer, branch = props.branchId, ex: ChatEx | undefined = q ? { ...(extra() ?? {}), re: q.id } : extra()
-  const m: ChatMsg = { id: 'local-' + Date.now() + Math.random(), mine: true, kind: 'text', text, at: Date.now(), state: 'sending', staff: props.staff?.name,
-    ...(q ? { reply: quoteOf(q), retry: () => sendText(branch, peer, text, ex) } : {}) }
+  const q = quoting.value, peer = props.peer, branch = props.branchId, cid = newCid()
+  const ex: ChatEx = { ...(extra() ?? {}), ...(q ? { re: q.id } : {}), cid }
+  const m: ChatMsg = { id: 'local-' + cid, cid, mine: true, kind: 'text', text, at: Date.now(), state: 'sending', staff: props.staff?.name,
+    ...(q ? { reply: quoteOf(q) } : {}), retry: () => sendText(branch, peer, text, ex) }
+  if (outKey.value) holds.set(cid, { cid, conv: outKey.value, side: branch, peer, text, ex, at: m.at, reply: m.reply })
   list.value.push(m)
   draft.value = ''; quoting.value = null
   toBottom()
-  void deliver(list.value[list.value.length - 1])
+  const at = list.value[list.value.length - 1]
+  if (!navigator.onLine && hold(at)) return
+  void deliver(at)
 }
 function local(kind: 'text' | 'image' | 'order' | 'cards' | 'sticker' | 'voice' | 'video', more: Partial<ChatMsg>): ChatMsg {
   list.value.push({ id: 'local-' + Date.now() + Math.random(), mine: true, kind, text: '', at: Date.now(), state: 'sending', staff: props.staff?.name, ...more })
@@ -509,11 +545,11 @@ function linkAway() {
 }
 const cardName = (r: CardRef) => { const v = views.value[cardKey(r)]; return v ? [v.store, v.k === 'promo' || v.k === 'coupon' ? v.text : v.name || (v.public_no ? '#' + v.public_no : '')].filter(Boolean).join(' · ') : '' }
 defineExpose({ put, say, highlight, hasDraft, pend, closePanel })
-// Enter sends on every chat page, Shift+Enter breaks the line; Enter that
-// picks a word in a Chinese input method (isComposing, or Safari's 229) is left alone
+// Enter sends on every chat page, Shift+Enter breaks the line (a customer can
+// make Enter a new line in the message settings: im/prefs.ts)
 function key(e: KeyboardEvent) {
   if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+  if (!sendKey(e)) return
   e.preventDefault(); send()
 }
 
@@ -524,19 +560,30 @@ onMounted(() => {
     if (peer !== props.peer || list.value.some(x => x.id === m.id)) return
     list.value.push(m)
     scroll.arrived(m.mine)
-    if (!m.mine) { seen(); heard(props.typingKey) }
+    if (!m.mine) { seen(); heard(props.typingKey); if (props.self === 'customer') ding() }
     emit('activity'); touched()
   }, peer => { if (peer === props.peer) readAt.value = Date.now() }, (peer, m) => {
     // recalled or reacted to: the server's copy replaces ours
     const i = peer === props.peer ? list.value.findIndex(x => x.id === m.id) : -1
     if (i >= 0) list.value[i] = { ...m, state: 'sent' }
   })
+  // what waited on this device went out, or was refused
+  stopOut = onOutbox((w, sent, why) => {
+    const m = w.conv === outKey.value ? list.value.find(x => x.cid === w.cid) : undefined
+    if (!m) return
+    if (sent) { Object.assign(m, sent, { state: 'sent' }); emit('activity'); touched(); afterSend() }
+    else { m.state = 'failed'; m.error = why }
+  })
   document.addEventListener('visibilitychange', onVisible)
   void load()
   void checkClip()
   eventsTimer = window.setInterval(lookAgain, 20000)
 })
-onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
+let stopOut = () => {}
+// back on line after opening without signal: read what the server has
+const onOnline = () => { if (error.value || chat.state !== 'on') void load() }
+window.addEventListener('online', onOnline)
+onBeforeUnmount(() => { stop(); stopOut(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
 watch(() => props.peer, () => { void endRec(false); pending.value = null; linkCard.value = null; quoting.value = null; menu.value = null; void load(); void checkClip() })
 // back on line after a drop: read again what may have been missed
 watch(() => chat.state, (now, was) => { if (now === 'on' && (was === 'down' || was === 'kicked')) void load() })
@@ -556,6 +603,7 @@ function tick(m: ChatMsg): Tick {
   if (!m.mine) return ''
   if (m.state === 'failed') return 'failed'
   if (m.state === 'sending') return 'sending'
+  if (m.state === 'waiting') return 'wait'
   return m.at <= readAt.value ? 'read' : 'sent'
 }
 // the pictures of an album, as the block shows them
@@ -653,10 +701,23 @@ async function doCopy(m: ChatMsg) {
   }
   showToast(t('ix.a_copied'))
 }
-const menuItems = (m: ChatMsg): MenuItem[] => m.kind === 'image' && m.image ? [{ key: 'save', label: t('ix.a_save') }] : []
+// the other side's words: "translate" one, or put its translation away (§6.13)
+const trHidden = ref(new Set<string>())
+function menuItems(m: ChatMsg): MenuItem[] {
+  if (m.kind === 'image' && m.image) return [{ key: 'save', label: t('ix.a_save') }]
+  if (m.kind === 'text' && !m.mine && !m.bot && acts.value && chat.translate && realId(m) && !gone(m)) {
+    return [m.tr && !trHidden.value.has(m.id) ? { key: 'tr_hide', label: t('ch.tr_hide') } : { key: 'tr', label: t('ch.tr') }]
+  }
+  return []
+}
 function menuPick(key: string) {
   const m = menu.value?.m
   menu.value = null
+  if (m && key === 'tr_hide') { trHidden.value = new Set([...trHidden.value, m.id]); return }
+  if (m && key === 'tr') {
+    if (m.tr) { const s = new Set(trHidden.value); s.delete(m.id); trHidden.value = s; return }
+    translateOne(props.peer, m.id); showToast(t('ch.tr_wait')); return
+  }
   if (key === 'save' && m?.image) {
     const a = document.createElement('a')
     a.href = m.image; a.download = ''; a.target = '_blank'; a.rel = 'noopener'
@@ -682,6 +743,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     </div>
     <div class="ix-wrap">
     <div ref="box" class="cp-list" role="log" :aria-label="title || t('ch.title')" data-testid="chat-list" data-voices>
+      <div v-if="outKey && !outbox.online" class="cp-offline" role="status" data-testid="chat-offline">{{ t('ix.offline') }}</div>
       <slot name="top" />
       <button v-if="!end && !loading && list.length" class="btn link small cp-more" data-testid="chat-earlier" @click="earlierKeep">{{ t('ch.earlier') }}</button>
       <div v-if="loading && !list.length" class="cp-note">{{ t('ch.connecting') }}</div>
@@ -734,6 +796,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <VoiceBubble v-else-if="m.kind === 'voice'" :src="m.media!" :sec="m.sec ?? 0" :mine="m.mine" @gone="m.gone = true" />
             <video v-else-if="m.kind === 'video'" class="cp-video" :src="m.media" :poster="m.poster" controls playsinline preload="none" data-testid="chat-video" @click.stop @error="m.gone = true"></video>
             <span v-else class="muted">{{ m.text || t('ch.other') }}</span>
+            <!-- the other side's words in the reader's language (§6.13), after the chain above -->
+            <small v-if="m.kind === 'text' && m.tr && !m.mine && !trHidden.has(m.id)" class="cp-tr" data-testid="chat-tr"><i>{{ t('rc.tr') }}</i>{{ m.tr }}</small>
             <em v-if="m.auto">{{ t('ch.auto') }}</em>
             <em v-else-if="m.staff && (m.mine ? self !== 'customer' : self === 'platform')">{{ m.staff }}</em>
             <MsgMeta :over="m.kind === 'image' || m.kind === 'video'" :at="m.at" :tick="tick(m)" :data-testid="m.id === lastRead ? 'chat-read' : undefined" />
@@ -762,7 +826,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <b>#{{ o.public_no }}</b><span class="small muted">{{ clock(o.created_at) }}</span><span class="tag warn">{{ t('s.' + o.status) }}</span>
           </button>
         </div>
-        <div v-if="m.state === 'failed' && !lay.album[i].length" class="cp-state bad" data-testid="chat-failed" @click="deliver(m)">{{ m.error || t('ch.failed') }} · {{ t('ch.failed') }}</div>
+        <div v-if="m.state === 'failed' && !lay.album[i].length" class="cp-state bad" data-testid="chat-failed" @click="deliver(m)">{{ m.error || t('ch.failed') }} · {{ t('ch.failed') }}<template v-if="m.cid">
+          · <button type="button" class="cp-drop" data-testid="chat-failed-drop" @click.stop="dropOut(m)">{{ t('ix.drop') }}</button></template></div>
        </template>
       </template>
     </div>

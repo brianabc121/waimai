@@ -1,12 +1,47 @@
 <script setup lang="ts">
-// "我的 > 消息设置" (docs/CARD_MESSAGE_DESIGN.md §8.3): one switch for every
-// store's offers, and the stores said no to one by one, each with a way back.
-// Messages about an order and staff replies never stop; only offers do.
-import { ref, watch } from 'vue'
-import { intlTag, t } from '../../i18n'
-import { cardOptIn, messageSettings, setPromoOn, type MessageSettings } from '../../cardSends'
+// "消息设置" (docs/IM_UX_DESIGN.md §7.5, mockup 08; the offers part from
+// docs/CARD_MESSAGE_DESIGN.md §8.3): reminders (allowed or not, what they
+// show, a sound on an open page, the home screen), chats (the language
+// they are translated into, Enter sends), the stores' offers, and what this
+// device keeps. Reminders' contents are the account's; the rest is this
+// device's own.
+import { onMounted, ref, watch } from 'vue'
+import { extend, intlTag, t } from '../../i18n'
+import { cardOptIn, messageSettings, setPromoOn, setPushPreview, type MessageSettings } from '../../cardSends'
+import { setTrTarget } from '../../chat'
+import { LANGS } from '../../langs'
+import { chatPush, disableChatPush, enableChatPush, setupChatPush } from '../../webpush'
+import { home, install, showGuide } from '../../homeApp'
+import { enterSends, setEnterSends, setSounds, sounds } from '../../im/prefs'
+import { forget, usage } from '../../im/local'
+import { forgetOutbox } from '../../im/outbox'
 import MePage from './MePage.vue'
 import { describe, me } from './me'
+
+extend({
+  'mst.h_alerts': ['提醒', 'Alerts'], 'mst.h_chats': ['聊天', 'Chats'], 'mst.h_offers': ['店铺优惠', 'Store offers'], 'mst.h_device': ['本机存储', 'This device'],
+  'mst.push': ['开启提醒', 'Alerts'],
+  'mst.push_on': ['已开启', 'On'], 'mst.push_off_state': ['未开启', 'Off'],
+  'mst.push_denied': ['浏览器不允许通知，要在浏览器设置里打开', 'Blocked by the browser; allow notifications in its settings'],
+  'mst.push_none': ['这个浏览器收不到提醒', 'This browser cannot get alerts'],
+  'mst.push_ios': ['iPhone 要先添加到主屏幕', 'On iPhone, add it to your Home Screen first'],
+  'mst.preview': ['通知显示消息内容', 'Show message text in alerts'],
+  'mst.preview_hint': ['关掉后只显示“谁发来 1 条新消息”。短信提醒从不带消息内容。', 'When off, alerts only say who wrote. Text messages never show what was written.'],
+  'mst.sound': ['页面里新消息提示音', 'Sound for new messages on the page'],
+  'mst.home': ['添加到主屏幕', 'Add to Home Screen'],
+  'mst.home_done': ['已从主屏幕打开', 'Opened from the Home Screen'],
+  'mst.home_menu': ['用浏览器菜单里的“安装”或“添加到主屏幕”', 'Use “Install” or “Add to Home Screen” in the browser menu'],
+  'mst.tr': ['自动翻译成', 'Translate into'],
+  'mst.tr_page': ['跟随页面语言', 'The page’s language'],
+  'mst.tr_hint': ['店铺和客服用别的语言写的消息，下面加一行这种语言的译文。每个聊天的资料页里可以关掉。', 'Messages from stores and support in another language get a translation in this one. Each chat’s info page can turn it off.'],
+  'mst.enter': ['回车键发送', 'Enter sends'],
+  'mst.enter_hint': ['关掉后回车换行，点发送键才发出', 'When off, Enter starts a new line and the send button sends'],
+  'mst.kept': ['本机存了 {n} 个聊天，约 {size}', '{n} chats kept on this device, about {size}'],
+  'mst.kept_none': ['本机没有存聊天记录', 'Nothing kept on this device'],
+  'mst.clear': ['清除本机聊天记录', 'Clear chats on this device'],
+  'mst.clear_q': ['清除这台设备上存的聊天记录、草稿和没发出去的消息？服务器上的聊天记录不受影响。', 'Clear the chats, drafts and unsent messages kept on this device? Your chats on the server stay.'],
+  'mst.cleared': ['已清除', 'Cleared'],
+})
 
 const set = ref<MessageSettings | null>(null), error = ref(''), busy = ref(false)
 async function load() {
@@ -20,18 +55,75 @@ async function run(fn: () => Promise<unknown>) {
   busy.value = false
 }
 const toggle = (on: boolean) => run(() => setPromoOn(on))
+const preview = (on: boolean) => run(() => setPushPreview(on))
 const restore = (brand: number) => run(() => cardOptIn(brand))
 const day = (at: string) => new Date(at).toLocaleDateString(intlTag(), { month: 'long', day: 'numeric' })
+const on = (e: Event) => (e.target as HTMLInputElement).checked
+
+// alerts on this browser
+onMounted(() => { void setupChatPush('customer'); void readUsage() })
+const pushSwitch = (want: boolean) => want ? enableChatPush('customer') : disableChatPush('customer')
+
+// translation: '' follows the page's language
+const trLang = ref((() => { try { return localStorage.getItem('ix-tr-lang') || '' } catch { return '' } })())
+watch(trLang, v => setTrTarget(v))
+
+// what this device keeps
+const kept = ref<{ convs: number; bytes: number } | null>(null), cleared = ref(false)
+async function readUsage() { kept.value = await usage().catch(() => null) }
+const size = (b: number) => b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1024 / 1024).toFixed(1) + ' MB'
+async function clearDevice() {
+  if (!confirm(t('mst.clear_q'))) return
+  await forget(); await forgetOutbox()
+  cleared.value = true
+  await readUsage()
+}
 </script>
 
 <template>
   <MePage :title="t('mst.title')" back="/messages" layout="narrow">
     <div v-if="error" class="banner bad" data-testid="mst-error">{{ error }}</div>
+
+    <h3 class="mst-h">{{ t('mst.h_alerts') }}</h3>
+    <div class="card me-rows">
+      <div class="mst-on" data-testid="mst-push">
+        <span class="grow">{{ t('mst.push') }}
+          <small v-if="chatPush.supported">{{ t(chatPush.denied ? 'mst.push_denied' : chatPush.on ? 'mst.push_on' : 'mst.push_off_state') }}</small>
+          <small v-else>{{ t(home.ios && !home.standalone ? 'mst.push_ios' : 'mst.push_none') }}</small></span>
+        <input v-if="chatPush.supported" type="checkbox" class="switch" :checked="chatPush.on" :disabled="chatPush.busy || (chatPush.denied && !chatPush.on)"
+          data-testid="mst-push-on" @change="pushSwitch(on($event))" />
+        <button v-else-if="home.ios && !home.standalone" type="button" class="pill" data-testid="mst-push-how" @click="showGuide">{{ t('hi.how') }}</button>
+      </div>
+      <label v-if="set" class="mst-on"><span class="grow">{{ t('mst.preview') }}<small>{{ t('mst.preview_hint') }}</small></span>
+        <input type="checkbox" class="switch" :checked="set.push_preview" :disabled="busy" data-testid="mst-preview" @change="preview(on($event))" /></label>
+      <label class="mst-on"><span class="grow">{{ t('mst.sound') }}</span>
+        <input type="checkbox" class="switch" :checked="sounds" data-testid="mst-sound" @change="setSounds(on($event))" /></label>
+      <div class="mst-on" data-testid="mst-home">
+        <span class="grow">{{ t('mst.home') }}<small v-if="home.standalone">{{ t('mst.home_done') }}</small>
+          <small v-else-if="!home.canInstall && !home.ios">{{ t('mst.home_menu') }}</small></span>
+        <button v-if="!home.standalone && home.canInstall" type="button" class="pill" data-testid="mst-install" @click="install">{{ t('hi.install') }}</button>
+        <button v-else-if="!home.standalone && home.ios" type="button" class="pill" data-testid="mst-home-how" @click="showGuide">{{ t('hi.how') }}</button>
+      </div>
+    </div>
+
+    <h3 class="mst-h">{{ t('mst.h_chats') }}</h3>
+    <div class="card me-rows">
+      <label class="mst-on"><span class="grow">{{ t('mst.tr') }}</span>
+        <select v-model="trLang" class="mst-select" data-testid="mst-tr-lang">
+          <option value="">{{ t('mst.tr_page') }}</option>
+          <option v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.name }}</option>
+        </select></label>
+      <label class="mst-on"><span class="grow">{{ t('mst.enter') }}<small>{{ t('mst.enter_hint') }}</small></span>
+        <input type="checkbox" class="switch" :checked="enterSends" data-testid="mst-enter" @change="setEnterSends(on($event))" /></label>
+    </div>
+    <p class="note mst-note">{{ t('mst.tr_hint') }}</p>
+
     <template v-if="set">
+      <h3 class="mst-h">{{ t('mst.h_offers') }}</h3>
       <div class="card me-rows">
         <label class="mst-on"><span>{{ t('mst.promo_on') }}</span>
           <input type="checkbox" class="switch" :checked="set.promo_on" :disabled="busy" data-testid="mst-promo-on"
-            @change="toggle(($event.target as HTMLInputElement).checked)" /></label>
+            @change="toggle(on($event))" /></label>
       </div>
       <p class="note mst-note">{{ t('mst.promo_hint') }}</p>
 
@@ -45,19 +137,31 @@ const day = (at: string) => new Date(at).toLocaleDateString(intlTag(), { month: 
         </div>
       </div>
     </template>
+
+    <h3 class="mst-h">{{ t('mst.h_device') }}</h3>
+    <div class="card me-rows">
+      <div class="mst-on" data-testid="mst-kept">
+        <span class="grow">{{ kept && kept.convs ? t('mst.kept', { n: kept.convs, size: size(kept.bytes) }) : t('mst.kept_none') }}
+          <small v-if="cleared" data-testid="mst-cleared">{{ t('mst.cleared') }}</small></span>
+        <button type="button" class="pill" :disabled="!kept || !kept.convs" data-testid="mst-clear" @click="clearDevice">{{ t('mst.clear') }}</button>
+      </div>
+    </div>
   </MePage>
 </template>
 
 <style scoped>
 .mst-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; cursor: pointer; }
+.mst-on small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
 .mst-note { margin: 0; padding: 0 6px; }
 .mst-h { margin: 8px 6px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .mst-row { display: flex; align-items: center; gap: 10px; cursor: default; }
 .mst-row b { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .mst-row small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .mst-logo { width: 28px; height: 28px; border-radius: 8px; font-size: 13px; }
+.mst-select { flex: none; max-width: 48%; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; font-size: 13px; padding: 0 8px; }
 .grow { flex: 1; min-width: 0; }
 .switch { appearance: none; -webkit-appearance: none; width: 46px; height: 26px; border-radius: 13px; background: #d9d2c8; position: relative; cursor: pointer; flex: none; border: 0; padding: 0; margin: 0; }
 .switch::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: inset-inline-start .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .switch:checked { background: var(--brand); } .switch:checked::after { inset-inline-start: 23px; }
+.switch:disabled { opacity: .5; cursor: default; }
 </style>

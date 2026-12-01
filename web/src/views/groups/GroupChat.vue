@@ -42,6 +42,7 @@ import PhotoSend from '../im/PhotoSend.vue'
 import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import { RECALL_MS } from '../../im/press'
 import { countReacts, useMsgActions, useUnsent } from '../../im/actions'
+import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute(), router = useRouter()
@@ -259,7 +260,7 @@ function send() {
   draft.value = ''; answering.value = null; atStore.value = false
 }
 function key(e: KeyboardEvent) {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+  if (!sendKey(e)) return
   e.preventDefault(); send()
 }
 

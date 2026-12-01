@@ -427,3 +427,55 @@ func (a *App) AdminUpdateDomain(ctx context.Context, actor AdminActor, id int64,
 	}
 	return &ds[0], nil
 }
+
+// SiteManifest is the customers' "add to home screen" file for the host
+// (docs/IM_UX_DESIGN.md §7.1): the mall is 河马点餐 with the hippo; a store's
+// own page is that store, with its logo when it has one. The staff
+// workbench keeps its own file (web/public/manifest.webmanifest), with
+// another id.
+func (a *App) SiteManifest(ctx context.Context, site *Site, lang string) map[string]any {
+	zh := lang == "zh" || lang == "zh-Hant"
+	name, short := "Hippo Order", "Hippo Order"
+	if zh {
+		name, short = "河马点餐", "河马点餐"
+		if lang == "zh-Hant" {
+			name, short = "河馬點餐", "河馬點餐"
+		}
+	}
+	icons := []map[string]string{
+		{"src": "/icons/hippo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+		{"src": "/icons/hippo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+		{"src": "/icons/hippo-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+	}
+	if site.OwnSite() {
+		name = site.Store.Name
+		if !zh && site.Store.NameEn != "" {
+			name = site.Store.NameEn
+		}
+		short = name
+		var logo string
+		// a brand's own logo, else the store's (both are cut square, 400 wide)
+		_ = a.DB.QueryRow(ctx, `SELECT COALESCE(NULLIF((SELECT logo_url FROM brands WHERE id=$2 AND NOT is_main), ''),
+			(SELECT published->>'logo_url' FROM channel_templates WHERE branch_id=$1 AND channel='delivery'), '')`,
+			site.Store.ID, site.Store.BrandID).Scan(&logo)
+		switch {
+		case strings.HasSuffix(strings.ToLower(logo), ".svg"):
+			icons = []map[string]string{{"src": logo, "sizes": "any", "type": "image/svg+xml", "purpose": "any"}}
+		case logo != "":
+			icons = []map[string]string{{"src": logo, "sizes": "400x400", "purpose": "any"}}
+		}
+	}
+	tag := lang
+	if lang == "zh" {
+		tag = "zh-CN"
+	}
+	dir := "ltr"
+	if lang == "ar" {
+		dir = "rtl"
+	}
+	return map[string]any{
+		"id": "/", "name": name, "short_name": short, "start_url": "/", "scope": "/",
+		"display": "standalone", "orientation": "portrait", "lang": tag, "dir": dir,
+		"background_color": "#f8efe1", "theme_color": "#a02c20", "icons": icons,
+	}
+}

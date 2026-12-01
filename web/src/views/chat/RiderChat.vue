@@ -43,6 +43,7 @@ import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu, { type MenuItem } from '../im/MsgMenu.vue'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
+import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{ order: string; side: 'customer' | 'rider' }>()
 const route = useRoute(), router = useRouter()
@@ -283,7 +284,7 @@ async function block(on: boolean) {
 
 function key(e: KeyboardEvent) {
   if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+  if (!sendKey(e)) return
   e.preventDefault(); send()
 }
 

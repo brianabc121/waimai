@@ -1,9 +1,9 @@
 import { reactive } from 'vue'
-import { get, post, put } from './api'
+import { ApiError, get, post, put } from './api'
 import { chosen, locale, onLocaleChosen, setLocale, t } from './i18n'
 import { signOut } from './retry'
 import { isLocale } from './langs'
-import { signedIn } from './im/local'
+import { lastAccount, signedIn } from './im/local'
 
 // The logged-in customer (a phone number confirmed by a texted code). One
 // account works in every store.
@@ -11,8 +11,14 @@ export const customer = reactive<{ loaded: boolean; verified: boolean; phone: st
 
 export async function loadCustomer(force = false): Promise<boolean> {
   if (!customer.loaded || force) {
-    const s = await get<{ verified: boolean; phone?: string; lang?: string }>('/customer/session').catch(() => ({ verified: false, phone: '', lang: '' }))
-    Object.assign(customer, { loaded: true, verified: s.verified, phone: s.phone ?? '' })
+    let off = false
+    const s = await get<{ verified: boolean; phone?: string; lang?: string }>('/customer/session').catch(e => {
+      // without signal the account last signed in here stands, so that the
+      // chats kept on this device open (docs/IM_UX_DESIGN.md §8); asked again next time
+      off = e instanceof ApiError && e.status === 0 && !!lastAccount()
+      return off ? { verified: true, phone: lastAccount(), lang: '' } : { verified: false, phone: '', lang: '' }
+    })
+    Object.assign(customer, { loaded: !off, verified: s.verified, phone: s.phone ?? '' })
     // the chats this device keeps are of this account (docs/IM_UX_DESIGN.md §8)
     if (s.verified && s.phone) signedIn(s.phone)
     // A new phone or browser opens in the language the account chose, unless

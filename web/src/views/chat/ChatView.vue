@@ -5,7 +5,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { pick, t } from '../../i18n'
-import { touched } from '../../im/local'
+import { cached, keep, touched } from '../../im/local'
+import { offline } from '../../im/outbox'
 import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { typingAt, typingOf, typingText } from '../../im/typing'
 import MerchantBadge from '../im/MerchantBadge.vue'
@@ -33,7 +34,16 @@ let soon = 0
 function again() { clearTimeout(soon); soon = window.setTimeout(() => void customerChat(props.slug).then(v => { info.value = v }, () => null), 1500) }
 
 async function load() {
-  try { info.value = await customerChat(props.slug) } catch (e) { error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message }
+  try {
+    const v = await customerChat(props.slug)
+    info.value = v
+    void keep('info:store:' + props.slug, v) // the plain answer: a reactive copy cannot be stored
+  } catch (e) {
+    // without signal the heading this device kept: the kept messages show, and words wait (§8)
+    const kept = offline(e) ? await cached<CustomerChat>('info:store:' + props.slug) : null
+    if (kept) info.value = kept
+    else error.value = (e as { code?: string }).code === 'NOT_FOUND' ? t('not_found') : (e as Error).message
+  }
 }
 onMounted(async () => {
   if (!(await loadCustomer())) { await router.replace(loginRoute(route.fullPath, props.slug)); return }

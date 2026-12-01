@@ -203,6 +203,7 @@ button.ab-row, a.ab-row { cursor: pointer; }
 .ab-switch input::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: inset-inline-start .15s; }
 .ab-switch input:checked { background: var(--red); }
 .ab-switch input:checked::after { inset-inline-start: 21px; }
+.ab-sub { display: block; font-size: 12px; margin-top: 2px; }
 .ab-foot { text-align: center; margin: 0; }
 .ab-gone { text-align: center; padding: 24px 0; }
 .ab-x { position: absolute; top: 4px; inset-inline-end: 4px; z-index: 1; border: 0; background: none; font-size: 24px; color: var(--muted); width: 36px; height: 36px; cursor: pointer; }

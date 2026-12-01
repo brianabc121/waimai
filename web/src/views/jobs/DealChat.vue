@@ -29,6 +29,7 @@ import { sideReacts, useMsgActions, useUnsent } from '../../im/actions'
 import MsgMenu from '../im/MsgMenu.vue'
 import QuoteBlock from '../im/MsgQuote.vue'
 import MsgReacts from '../im/MsgReacts.vue'
+import { sendKey } from '../../im/prefs'
 
 const props = defineProps<{
   deal: DealView; side: 'customer' | 'store'; at: DealSide
@@ -149,7 +150,10 @@ function reedit(m: DealMessage) {
   const text = unsent.take(m.id)
   if (text) { body.value = body.value.trim() ? body.value + ' ' + text : text; void nextTick(() => input.value?.focus()) }
 }
-function key(e: KeyboardEvent) { if (e.key === 'Escape' && quoting.value) quoting.value = null }
+function key(e: KeyboardEvent) {
+  if (e.key === 'Escape' && quoting.value) { quoting.value = null; return }
+  if (sendKey(e)) { e.preventDefault(); send() }
+}
 </script>
 
 <template>
@@ -270,7 +274,7 @@ function key(e: KeyboardEvent) { if (e.key === 'Escape' && quoting.value) quotin
     <div v-if="error" class="banner bad small" data-testid="deal-error">{{ error }}</div>
     <QuoteBlock v-if="writable && quoting" bar :name="quoteName(quoteOf(quoting))" :text="quoteLine(quoteOf(quoting))" @close="quoting = null" />
     <form v-if="writable" class="dbox" @submit.prevent="send">
-      <textarea ref="input" v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown.enter.exact.prevent="send" @keydown.esc="key" @input="typed"></textarea>
+      <textarea ref="input" v-model="body" rows="1" maxlength="1000" :placeholder="t('dl.ph')" data-testid="deal-input" @keydown="key" @input="typed"></textarea>
       <button class="btn primary small" :disabled="busy || !body.trim()" data-testid="deal-send">{{ t('dl.send') }}</button>
       <slot name="tools" />
     </form>

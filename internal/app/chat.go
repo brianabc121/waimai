@@ -95,6 +95,8 @@ type ChatLogin struct {
 	// too where there is an object store
 	Voice bool `json:"voice,omitempty"`
 	Video bool `json:"video,omitempty"`
+	// Translate: the other side's words can be translated (chat_translate.go)
+	Translate bool `json:"translate,omitempty"`
 }
 
 // chatAccount makes sure the account exists in OpenIM. nickname is what
@@ -136,7 +138,7 @@ func (a *App) storeAccount(ctx context.Context, branchID int64) error {
 func (a *App) chatLogin(ctx context.Context, userID string) (*ChatLogin, error) {
 	if a.ChatOwn() {
 		voice, video := a.ChatMediaOn()
-		return &ChatLogin{UserID: userID, Engine: chatOwn, Voice: voice, Video: video}, nil
+		return &ChatLogin{UserID: userID, Engine: chatOwn, Voice: voice, Video: video, Translate: a.translator() != nil}, nil
 	}
 	token, err := a.IM.UserToken(ctx, userID)
 	if err != nil {

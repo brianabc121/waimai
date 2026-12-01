@@ -2,10 +2,31 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 )
+
+// wroteBy says whether a message's ex names the staff member who wrote it
+// (it may carry more, such as the language it was written in).
+func wroteBy(ex any, name string, uid int64) bool {
+	var who struct {
+		Name string `json:"name"`
+		UID  int64  `json:"uid"`
+	}
+	s, _ := ex.(string)
+	return json.Unmarshal([]byte(s), &who) == nil && who.Name == name && who.UID == uid
+}
+
+// names says whether a message's ex tells who of the staff wrote it; the
+// other side sees at most the language it was written in.
+func names(ex any) bool {
+	var who map[string]any
+	s, _ := ex.(string)
+	_ = json.Unmarshal([]byte(s), &who)
+	return who["name"] != nil || who["uid"] != nil
+}
 
 // heard waits for the next chat hint on the stream; nil when none comes.
 func heard(ch chan sseEvent, d time.Duration) map[string]any {
@@ -121,14 +142,14 @@ func TestChatOwnEngine(t *testing.T) {
 
 	// the store answers: who wrote is the sign-in's, kept for the store and not shown to the customer
 	ans := owner.want(200, "", "POST", "/merchant/branches/"+bid+"/im/"+cIM+"/messages", map[string]any{"text": "sure", "client_id": "s1"})
-	if ans["ex"] != fmt.Sprintf(`{"name":"O","uid":%d}`, ownerID) {
+	if !wroteBy(ans["ex"], "O", ownerID) {
 		t.Fatalf("the store's own page sees who wrote: %v", ans)
 	}
 	if h := heard(me, 3*time.Second); h == nil || h["u"] != cIM || h["p"] != bIM {
 		t.Fatalf("customer heard %v", h)
 	}
 	page = wire(t, cust.want(200, "", "GET", fmt.Sprintf("/customer/im/%s/messages?after=%d", bIM, int64(first)), nil))
-	if len(page) != 1 || page[0]["clientMsgID"] != "s1" || page[0]["sendID"] != bIM || page[0]["ex"] != "" {
+	if len(page) != 1 || page[0]["clientMsgID"] != "s1" || page[0]["sendID"] != bIM || names(page[0]["ex"]) {
 		t.Fatalf("customer fetches what is new, without the staff's name: %v", page)
 	}
 	var kept string
@@ -173,7 +194,7 @@ func TestChatOwnEngine(t *testing.T) {
 	}
 	admin.want(200, "", "POST", "/admin/support/"+cIM+"/messages", map[string]any{"text": "on its way", "client_id": "p2"})
 	page = wire(t, cust.want(200, "", "GET", "/customer/im/p_1/messages", nil))
-	if len(page) != 2 || page[1]["sendID"] != "p_1" || page[1]["ex"] != "" {
+	if len(page) != 2 || page[1]["sendID"] != "p_1" || names(page[1]["ex"]) {
 		t.Fatalf("customer reads support: %v", page)
 	}
 	if st, _ := owner.do("GET", "/admin/support/"+cIM+"/messages", nil); st == 200 {
@@ -186,12 +207,12 @@ func TestChatOwnEngine(t *testing.T) {
 		t.Fatalf("platform heard %v", h)
 	}
 	page = wire(t, admin.want(200, "", "GET", "/admin/support/"+sIM+"/messages", nil))
-	if len(page) != 1 || page[0]["sendID"] != sIM || page[0]["ex"] != fmt.Sprintf(`{"name":"O","uid":%d}`, ownerID) {
+	if len(page) != 1 || page[0]["sendID"] != sIM || !wroteBy(page[0]["ex"], "O", ownerID) {
 		t.Fatalf("platform reads the store: %v", page)
 	}
 	admin.want(200, "", "POST", "/admin/support/"+sIM+"/messages", map[string]any{"text": "answered"})
 	page = wire(t, owner.want(200, "", "GET", "/merchant/branches/"+bid+"/support/messages", nil))
-	if len(page) != 2 || page[1]["sendID"] != "p_1" || page[1]["ex"] != "" || page[0]["ex"] == "" {
+	if len(page) != 2 || page[1]["sendID"] != "p_1" || names(page[1]["ex"]) || page[0]["ex"] == "" {
 		t.Fatalf("the store reads support, the platform's staff unnamed: %v", page)
 	}
 

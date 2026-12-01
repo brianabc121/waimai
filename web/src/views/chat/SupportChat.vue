@@ -4,7 +4,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { touched } from '../../im/local'
+import { cached, keep, touched } from '../../im/local'
+import { offline } from '../../im/outbox'
 import { aboutPath, inPane, showAbout } from '../../im/pane'
 import { customerTyping, typingOf, typingText } from '../../im/typing'
 import { useLive } from '../../live'
@@ -27,7 +28,16 @@ let soon = 0
 function again() { clearTimeout(soon); soon = window.setTimeout(() => void load(), 1500) }
 
 async function load() {
-  try { info.value = await customerSupport() } catch (e) { error.value = (e as Error).message }
+  try {
+    const v = await customerSupport()
+    info.value = v
+    void keep('info:support', v) // the plain answer: a reactive copy cannot be stored
+  } catch (e) {
+    // without signal the heading this device kept (§8)
+    const kept = offline(e) && !info.value ? await cached<NonNullable<typeof info.value>>('info:support') : null
+    if (kept) info.value = kept
+    else if (!(offline(e) && info.value)) error.value = (e as Error).message
+  }
 }
 let timer = 0
 onMounted(async () => {
