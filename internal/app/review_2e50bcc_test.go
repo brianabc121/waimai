@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -369,5 +370,41 @@ func TestPlazaMergeKeepsRestrictions(t *testing.T) {
 	noErr(t, err)
 	if plazaOf(t, small) != off {
 		t.Fatal("the city went back to normal but did not take the small one in")
+	}
+}
+
+// Review 2e50bcc M08: a city's second-hand page lists what search engines
+// are given by the same test as its counts and the sitemap: nothing of a
+// city whose second-hand the platform kept out.
+func TestSEOMarketCityKeepsCityOut(t *testing.T) {
+	ctx := context.Background()
+	a := seoApp(t)
+	m := newMarket(t)
+	channelRules(t, func(r *app.ChannelRules) {
+		r.MarketSamplePct, r.MarketNewHeld = 0, 0
+		r.ListingsDay = app.ChannelLevel{New: 20, Normal: 20, Limited: 1}
+		r.ListingsLive = app.ChannelLevel{New: 20, Normal: 20, Limited: 1}
+	})
+	for range 3 {
+		cityStore(t, m.p, "chinese")
+	}
+	cc := strings.ToLower(m.p.cc)
+	id, slug := citySlug(t, m.s)
+	l := m.list(t, m.seller(t), "宜家三人沙发")
+	c, err := a.MarketCityPage(ctx, cc, slug, "", 1, "zh")
+	noErr(t, err)
+	if c.Total != 1 || len(c.Listings) != 1 {
+		t.Fatalf("one listing: %+v", c)
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE plazas SET seo_market_off = true WHERE id=$1`, id)
+	noErr(t, err)
+	t.Cleanup(func() { _, _ = a.DB.Exec(context.Background(), `UPDATE plazas SET seo_market_off = false WHERE id=$1`, id) })
+	c, err = a.MarketCityPage(ctx, cc, slug, "", 1, "zh")
+	noErr(t, err)
+	if c.Total != 0 || len(c.Listings) != 0 {
+		t.Fatalf("kept out, still listed: %+v", c)
+	}
+	if strings.Contains(pageAt(t, a, "/market/"+cc+"/"+slug).Body, fmt.Sprintf(`/market/%d"`, l.ID)) {
+		t.Fatal("kept out, still on the page")
 	}
 }

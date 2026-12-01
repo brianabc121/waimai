@@ -163,7 +163,8 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 	c.Path = cityPath("market", country, city.Slug, cat)
 	// the listings search engines are given: what the page shows them is what it shows people
 	// those in the city's circle (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
-	where, args := ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND `+writerOKSQL("l.customer_id"), []any{}
+	// the same test as the counts and the sitemap: not of a city kept out (review 2e50bcc M08)
+	where, args := ` AND `+listingSEOSQL, []any{}
 	circle, err := circleOf(ctx, a.DB, city.ID)
 	if err != nil {
 		return nil, err
