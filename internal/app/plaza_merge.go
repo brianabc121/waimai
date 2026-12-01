@@ -45,12 +45,29 @@ func (p *plazaInfo) circleWhere(lat, lng string, n int) (string, []any) {
 		[]any{c[0] - reach, c[0] + reach, c[1] - reach/cos, c[1] + reach/cos, c[0], c[1], cos, float64(p.RadiusKm)}
 }
 
+// plazaStateSQL is a city's state (x its alias) as it stands now: a state
+// whose time is up is normal again.
+func plazaStateSQL(x string) string {
+	return `(CASE WHEN ` + x + `.state_until IS NOT NULL AND ` + x + `.state_until <= now() THEN 'normal' ELSE ` + x + `.state END)`
+}
+
+// plazaRestrictedSQL says the platform holds a city back (x its alias): its
+// customers slowed, held or kept from writing, the city closed, or kept out
+// of search engines. Merging would lose that, so such a city is never merged
+// by itself (review 2e50bcc M07).
+func plazaRestrictedSQL(x string) string {
+	return `(` + plazaStateSQL(x) + ` <> 'normal' OR ` + x + `.open = 'off' OR ` + x + `.seo_market_off OR ` + x + `.seo_plaza_off)`
+}
+
 // mergeCity is a city as merging sees it.
 type mergeCity struct {
 	id      int64
 	country string
 	noAuto  bool
-	km      int
+	// restricted: the platform holds the city back (plazaRestrictedSQL), so
+	// it is merged by hand only (review 2e50bcc M07)
+	restricted bool
+	km         int
 	// listed: the stores the mall lists; stores: all those on the map
 	listed, stores int
 	at             *LatLng
@@ -59,7 +76,7 @@ type mergeCity struct {
 // mergeCities are the cities of the countries given (nil: every one) that
 // merge by themselves, the biggest of each country first.
 func mergeCities(ctx context.Context, q Querier, countries []string) ([]mergeCity, error) {
-	rows, err := q.Query(ctx, `SELECT p.id, p.country_code, p.no_auto, coalesce(c.merge_km, $2), coalesce(s.listed, 0), coalesce(s.n, 0),
+	rows, err := q.Query(ctx, `SELECT p.id, p.country_code, p.no_auto, `+plazaRestrictedSQL("p")+`, coalesce(c.merge_km, $2), coalesce(s.listed, 0), coalesce(s.n, 0),
 			coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng)
 		FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code
 		LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE `+plazaStoreSQL+`) listed, count(*) n, avg(b.lat) lat, avg(b.lng) lng
@@ -73,7 +90,7 @@ func mergeCities(ctx context.Context, q Querier, countries []string) ([]mergeCit
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (mergeCity, error) {
 		var c mergeCity
 		var lat, lng *float64
-		if err := r.Scan(&c.id, &c.country, &c.noAuto, &c.km, &c.listed, &c.stores, &lat, &lng); err != nil {
+		if err := r.Scan(&c.id, &c.country, &c.noAuto, &c.restricted, &c.km, &c.listed, &c.stores, &lat, &lng); err != nil {
 			return c, err
 		}
 		if lat != nil && lng != nil {
@@ -98,11 +115,11 @@ func autoMergeTx(ctx context.Context, tx pgx.Tx, countries []string) (int, error
 	into := map[int64][]int64{}
 	var hubs []int64
 	for i, hub := range list {
-		if gone[hub.id] || hub.at == nil || hub.km <= 0 {
+		if gone[hub.id] || hub.at == nil || hub.km <= 0 || hub.restricted {
 			continue
 		}
 		for _, c := range list[i+1:] {
-			if c.country != hub.country || gone[c.id] || c.noAuto || c.at == nil || metresBetween(*hub.at, *c.at) > float64(hub.km)*1000 {
+			if c.country != hub.country || gone[c.id] || c.noAuto || c.restricted || c.at == nil || metresBetween(*hub.at, *c.at) > float64(hub.km)*1000 {
 				continue
 			}
 			gone[c.id] = true
@@ -169,6 +186,9 @@ type PlazaMergeHint struct {
 	From     int64  `json:"from"`
 	FromName string `json:"from_name"`
 	Km       int    `json:"km"`
+	// Restricted: one of them is held back by the platform, so they were
+	// not merged by themselves (review 2e50bcc M07)
+	Restricted bool `json:"restricted"`
 }
 
 // mergeHints are the cities of a country close enough to merge that are not
@@ -196,7 +216,8 @@ func mergeHints(ctx context.Context, q Querier, names map[int64]string) ([]Plaza
 			if m > float64(km)*1000 {
 				continue
 			}
-			out = append(out, PlazaMergeHint{Into: x.id, IntoName: names[x.id], From: y.id, FromName: names[y.id], Km: int(math.Round(m / 1000))})
+			out = append(out, PlazaMergeHint{Into: x.id, IntoName: names[x.id], From: y.id, FromName: names[y.id], Km: int(math.Round(m / 1000)),
+				Restricted: x.restricted || y.restricted})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b PlazaMergeHint) int { return a.Km - b.Km })

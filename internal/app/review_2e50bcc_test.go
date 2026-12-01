@@ -311,3 +311,63 @@ func TestPersonPageFollowsPrivacy(t *testing.T) {
 		t.Fatal("the plaza's page")
 	}
 }
+
+// Review 2e50bcc M07: a city the platform holds back (its state, closed, or
+// kept out of search engines) is not merged by itself, in either direction;
+// it is listed among the cities to merge, marked; merged by hand only into a
+// city held back the same way.
+func TestPlazaMergeKeepsRestrictions(t *testing.T) {
+	need(t)
+	ctx, a := context.Background(), testApp
+	communityRules(t, nil)
+	admin := adminActor(t)
+	p := newPlace(t)
+	s := newStore(t, false)
+	p.in(t, s, 0)
+	for range 2 {
+		p.in(t, newStore(t, false), 0.01)
+	}
+	big := plazaOf(t, s)
+	near := newStore(t, false)
+	p.cityAt(t, near, p.city+"-Held", 0.1)
+	held := plazaOf(t, near)
+	noErr(t, a.SetPlazaState(ctx, admin, held, app.PlazaStateIn{State: "readonly"}))
+	// and a big one kept out of search engines, with a small one near it
+	s2 := newStore(t, false)
+	p.cityAt(t, s2, p.city+"-Off", 0.5)
+	off := plazaOf(t, s2)
+	for range 2 {
+		x := newStore(t, false)
+		p.cityAt(t, x, p.city+"-Off", 0.5)
+	}
+	small := newStore(t, false)
+	p.cityAt(t, small, p.city+"-Small", 0.6)
+	_, err := a.DB.Exec(ctx, `UPDATE plazas SET seo_plaza_off = true WHERE id=$1`, off)
+	noErr(t, err)
+
+	km := 30
+	noErr(t, a.SavePlazaCountry(ctx, admin, p.cc, app.PlazaCountryIn{Mode: "open", MergeKm: &km}))
+	if plazaOf(t, near) != held || plazaOf(t, small) == off {
+		t.Fatal("a city held back merged by itself, or took another in")
+	}
+	if h := mergeHint(t, big, held); h == nil || !h.Restricted {
+		t.Fatalf("the hint: %+v", h)
+	}
+	wantCode(t, a.MergePlazas(ctx, admin, big, []int64{held}), "PLAZA_MERGE_RESTRICTED")
+	// the same state where it goes: merged, and the city stays read-only
+	noErr(t, a.SetPlazaState(ctx, admin, big, app.PlazaStateIn{State: "readonly"}))
+	noErr(t, a.MergePlazas(ctx, admin, big, []int64{held}))
+	var state string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT state FROM plazas WHERE id=$1`, big).Scan(&state))
+	if plazaOf(t, near) != big || state != "readonly" {
+		t.Fatalf("merged by hand: %d %s", plazaOf(t, near), state)
+	}
+	// a state whose time is up holds nothing back: the small one goes in
+	_, err = a.DB.Exec(ctx, `UPDATE plazas SET seo_plaza_off = false, state = 'strict', state_until = now() - interval '1 hour' WHERE id=$1`, off)
+	noErr(t, err)
+	_, err = a.AutoMergePlazas(ctx)
+	noErr(t, err)
+	if plazaOf(t, small) != off {
+		t.Fatal("the city went back to normal but did not take the small one in")
+	}
+}
