@@ -41,6 +41,7 @@ var workerTasks = []struct {
 	{"move_files", workerTick}, // only while files are being moved
 	{"check_domains", tripInterval},
 	{"cleanup", cleanupInterval},
+	{"settlements", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
@@ -228,6 +229,9 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
+		// the platform's monthly statements, apart from the cleanup so that
+		// nothing there keeps them from being written (review 2e50bcc M03)
+		w.runTask(ctx, "settlements", a.MakeSettlements)
 		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)

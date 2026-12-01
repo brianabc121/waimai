@@ -309,7 +309,7 @@ extend({
   'ad.duration': ['耗时', 'Took'], 'ad.result': ['结果', 'Result'], 'ad.ok': ['成功', 'OK'], 'ad.failed': ['失败', 'Failed'], 'ad.not_run': ['还没运行', 'Not run yet'],
   'ad.n_seconds': ['{n} 秒', '{n} s'], 'ad.n_minutes': ['{n} 分钟', '{n} min'], 'ad.failures_n': ['累计失败 {n} 次', '{n} failures so far'],
   'ad.task.expire_pending': ['待接单超时取消', 'Cancel orders not accepted in time'], 'ad.task.release_scheduled': ['预约单到点放单', 'Release scheduled orders'], 'ad.task.expire_addons': ['顾客加单超时失效', 'Drop add-ons not answered in time'],
-  'ad.task.jobs': ['任务队列处理', 'Run the job queue'], 'ad.task.jobs_long': ['长任务处理（识图、翻译）', 'Run long jobs (images, translations)'], 'ad.task.rider_trips': ['骑手出车记录', 'Rider trips'], 'ad.task.cleanup': ['过期数据清理', 'Clean up expired data'], 'ad.freeze_credits': ['冻结店铺余额', 'Freeze store balances'], 'ad.unfreeze_credits': ['解冻店铺余额', 'Unfreeze store balances'],
+  'ad.task.jobs': ['任务队列处理', 'Run the job queue'], 'ad.task.jobs_long': ['长任务处理（识图、翻译）', 'Run long jobs (images, translations)'], 'ad.task.rider_trips': ['骑手出车记录', 'Rider trips'], 'ad.task.cleanup': ['过期数据清理', 'Clean up expired data'], 'ad.task.settlements': ['平台券月结', 'Monthly platform coupon statements'], 'ad.count.settlements': ['生成 {n} 张', '{n} written'], 'ad.freeze_credits': ['冻结店铺余额', 'Freeze store balances'], 'ad.unfreeze_credits': ['解冻店铺余额', 'Unfreeze store balances'],
   'ad.freeze_credits_confirm': ['冻结“{name}”所有顾客的店铺余额？冻结后顾客不能再用（店铺停业时用）。', 'Freeze every customer balance at "{name}"? They can no longer be spent (for a store that closed).'],
   'ad.unfreeze_credits_confirm': ['解冻“{name}”所有顾客的店铺余额？', 'Unfreeze every customer balance at "{name}"?'],
   'ad.freeze_credits_note': ['店铺停业', 'Store closed'],

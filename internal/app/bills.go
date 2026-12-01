@@ -401,22 +401,29 @@ func listSettlements(ctx context.Context, q Querier, where string, args ...any) 
 	return out, rows.Err()
 }
 
-// MakeSettlements writes last month's statement for every store whose
-// customers used platform coupons on completed orders, once the store's month
-// is over. It is safe to run any number of times. A delivery platform's
-// order is left out: what that platform paid towards it, it pays the store
-// itself (docs/ORDER_TYPES_DESIGN.md §9.1).
+// settlementMonthsBack is how many of a store's complete months
+// MakeSettlements looks over for a statement that was never written.
+const settlementMonthsBack = 12
+
+// MakeSettlements writes the statement of every store whose customers used
+// platform coupons on completed orders, once the store's month is over. It
+// writes each month of the last twelve that has none yet (one per store,
+// month and currency), so a month missed while the worker was down or failing
+// is written when it runs again; a statement already written, pending or
+// paid, is never touched (review 2e50bcc M03). It is safe to run any number
+// of times. A delivery platform's order is left out: what that platform paid
+// towards it, it pays the store itself (docs/ORDER_TYPES_DESIGN.md §9.1).
 func (a *App) MakeSettlements(ctx context.Context) (int, error) {
 	tag, err := a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount)
-		SELECT b.id, (date_trunc('month', now() AT TIME ZONE b.timezone) - interval '1 month')::date, o.currency,
+		SELECT b.id, date_trunc('month', o.completed_at AT TIME ZONE b.timezone)::date AS month, o.currency,
 			count(*), sum(o.platform_subsidy)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
 		WHERE o.platform_subsidy > 0 AND o.order_type <> 'platform' AND o.fulfillment_status IN ('delivered','picked_up')
-			AND o.completed_at >= now() - interval '70 days'
-			AND (o.completed_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone) - interval '1 month'
+			AND o.completed_at >= now() - make_interval(days => 31 * ($1 + 1))
+			AND (o.completed_at AT TIME ZONE b.timezone) >= date_trunc('month', now() AT TIME ZONE b.timezone) - make_interval(months => $1)
 			AND (o.completed_at AT TIME ZONE b.timezone) < date_trunc('month', now() AT TIME ZONE b.timezone)
-		GROUP BY b.id, b.timezone, o.currency
-		ON CONFLICT (branch_id, month, currency) DO NOTHING`)
+		GROUP BY b.id, month, o.currency
+		ON CONFLICT (branch_id, month, currency) DO NOTHING`, settlementMonthsBack)
 	if err != nil {
 		return 0, err
 	}

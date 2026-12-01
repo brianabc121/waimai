@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -138,4 +140,81 @@ func TestReconcileWritesKeepToBrands(t *testing.T) {
 	wantCode(t, err, "BRAND_FORBIDDEN")
 	_, err = a.ChatCustomerOfOrder(ctx, s.branchID, o2.ID, mine)
 	wantCode(t, err, "CHAT_NO_ACCOUNT")
+}
+
+// docs/PRICING_CHECK.md sample S35 (review 2e50bcc M03): the platform's
+// monthly statement of a month the worker missed is written when it runs
+// again. Three months ago: two pickups with platform coupons of 5.00 and
+// 3.00; two months ago: one with 4.00, whose statement was written then and
+// paid; fourteen months ago: one with 2.00, past the twelve months looked at.
+//
+//	three months ago: a new statement, 2 orders, 8.00 (5.00 + 3.00)
+//	two months ago: the paid statement as it was, 1 order, 4.00, paid
+//	fourteen months ago: none
+//	run again: nothing more
+func TestPricingSampleS35_MissedMonthWritten(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	b, err := a.BranchByID(ctx, s.branchID)
+	noErr(t, err)
+	// the middle of the store's month, n months before this one
+	monthAgo := func(n int) string {
+		return fmt.Sprintf(`((date_trunc('month', now() AT TIME ZONE '%[1]s') - interval '%[2]d months' + interval '10 days') AT TIME ZONE '%[1]s')`,
+			b.Timezone, n)
+	}
+	completed := func(coupon int64, months int) int64 {
+		t.Helper()
+		cust, phone := customer(t)
+		pf := s.give(t, cust, app.CouponPlatformFree, coupon, 0, 30)
+		q := s.quoteAs(t, phone, "pickup", &[]int64{pf})
+		p, err := a.PlaceOrder(ctx, s.slug, phone, uniq("k"), app.PlaceOrderInput{QuoteID: q.ID, CustomerName: "Ann"})
+		noErr(t, err)
+		checked(t, fmt.Sprintf("S35 %d months ago", months), p.OrderID)
+		_, err = a.DB.Exec(ctx, `UPDATE orders SET acceptance_status='accepted', fulfillment_status='picked_up',
+			completed_at=`+monthAgo(months)+`, created_at=LEAST(created_at, `+monthAgo(months)+`) WHERE id=$1`, p.OrderID)
+		noErr(t, err)
+		return p.OrderID
+	}
+	completed(500, 3)
+	completed(300, 3)
+	completed(400, 2)
+	completed(200, 14)
+	// what the worker wrote two months ago, and the platform paid
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settlements (branch_id, month, currency, orders, amount, status, paid_on)
+		VALUES ($1, (date_trunc('month', now() AT TIME ZONE $2) - interval '2 months')::date, $3, 1, 400, 'paid', current_date)`,
+		s.branchID, b.Timezone, b.Currency)
+	noErr(t, err)
+
+	type row struct {
+		ago            int
+		orders, amount int64
+		status         string
+	}
+	mine := func() []row {
+		t.Helper()
+		rows, err := a.DB.Query(ctx, `SELECT (extract(year FROM age(date_trunc('month', now() AT TIME ZONE $2)::date, month)) * 12
+				+ extract(month FROM age(date_trunc('month', now() AT TIME ZONE $2)::date, month)))::int, orders, amount, status
+			FROM platform_settlements WHERE branch_id=$1 ORDER BY month`, s.branchID, b.Timezone)
+		noErr(t, err)
+		defer rows.Close()
+		var out []row
+		for rows.Next() {
+			var r row
+			noErr(t, rows.Scan(&r.ago, &r.orders, &r.amount, &r.status))
+			out = append(out, r)
+		}
+		noErr(t, rows.Err())
+		return out
+	}
+	want := []row{{3, 2, 800, "pending"}, {2, 1, 400, "paid"}}
+	_, err = a.MakeSettlements(ctx)
+	noErr(t, err)
+	if got := mine(); !slices.Equal(got, want) {
+		t.Fatalf("statements %+v, hand-worked %+v", got, want)
+	}
+	_, err = a.MakeSettlements(ctx)
+	noErr(t, err)
+	if got := mine(); !slices.Equal(got, want) {
+		t.Fatalf("run again: %+v, hand-worked %+v", got, want)
+	}
 }
