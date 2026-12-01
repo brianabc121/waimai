@@ -7772,5 +7772,14 @@
  "mst.clear": "Xóa trò chuyện trên thiết bị này",
  "mst.clear_q": "Xóa các cuộc trò chuyện, bản nháp và tin nhắn chưa gửi lưu trên thiết bị này? Trò chuyện trên máy chủ vẫn còn.",
  "mst.cleared": "Đã xóa",
- "vo.quote_wait": "Số tiền vẫn đang được tính. Vui lòng đợi một chút rồi xác nhận lại."
+ "vo.quote_wait": "Số tiền vẫn đang được tính. Vui lòng đợi một chút rồi xác nhận lại.",
+ "pz.empty_t": "Ở đây còn yên ắng",
+ "pz.empty_s": "Sản phẩm mới, ưu đãi của các cửa hàng và những gì mọi người chia sẻ sẽ hiện ở đây",
+ "pz.go_mall": "Xem các cửa hàng",
+ "ix.start_t": "Muốn hỏi cửa hàng điều gì?",
+ "ix.start_s": "Nhấn \"Liên hệ cửa hàng\" trên trang cửa hàng để nhắn tin: hỏi về sản phẩm, đổi địa chỉ hay giục đơn đều được",
+ "ix.go_home": "Tìm cửa hàng",
+ "ix.go_home_s": "Cửa hàng đang mở gần bạn",
+ "ix.go_support": "CSKH của nền tảng",
+ "ix.go_support_s": "Hoàn tiền và khiếu nại"
 }

@@ -95,4 +95,16 @@ async function openAddressMap(page) {
   await page.waitForSelector(tid('picker'))
 }
 
-module.exports = { customerLogin, addAddress, pickZone, openAddressMap }
+// toPlaza goes from the mall's home to the plaza with the bottom tab (a phone),
+// whose bar has the channels 动态 · 二手闲置 · 求职招聘. A plaza with no city
+// open there first asks for a city: that is closed again, the bar is there either way.
+async function toPlaza(page) {
+  await page.click('[data-testid=tab-plaza]')
+  await page.waitForURL(u => u.pathname === '/plaza')
+  await page.waitForSelector('[data-testid=plaza][data-city], [data-testid=plaza-cities]')
+  const close = page.locator('[data-testid=cities-close]')
+  if (await close.isVisible()) await close.click()
+  await page.waitForSelector('[data-testid=plaza-channels]')
+}
+
+module.exports = { customerLogin, addAddress, pickZone, openAddressMap, toPlaza }
