@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -398,7 +399,9 @@ func TestSEOMarketCityKeepsCityOut(t *testing.T) {
 	}
 	_, err = a.DB.Exec(ctx, `UPDATE plazas SET seo_market_off = true WHERE id=$1`, id)
 	noErr(t, err)
-	t.Cleanup(func() { _, _ = a.DB.Exec(context.Background(), `UPDATE plazas SET seo_market_off = false WHERE id=$1`, id) })
+	t.Cleanup(func() {
+		_, _ = a.DB.Exec(context.Background(), `UPDATE plazas SET seo_market_off = false WHERE id=$1`, id)
+	})
 	c, err = a.MarketCityPage(ctx, cc, slug, "", 1, "zh")
 	noErr(t, err)
 	if c.Total != 0 || len(c.Listings) != 0 {
@@ -406,5 +409,104 @@ func TestSEOMarketCityKeepsCityOut(t *testing.T) {
 	}
 	if strings.Contains(pageAt(t, a, "/market/"+cc+"/"+slug).Body, fmt.Sprintf(`/market/%d"`, l.ID)) {
 		t.Fatal("kept out, still on the page")
+	}
+}
+
+// Review 2e50bcc L04: one rule for what is in a circle, the same in Go and
+// in both SQL tests, across ±180° too.
+func TestCircleOneRule(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	check := func(c, at app.LatLng, km float64, want bool) {
+		t.Helper()
+		known, row, goes, err := a.CircleHasAt(ctx, c, km, at)
+		noErr(t, err)
+		if known != want || row != want || goes != want {
+			t.Fatalf("%v from %v, %v km: SQL %v, SQL by row %v, Go %v; want %v", at, c, km, known, row, goes, want)
+		}
+	}
+	manila := app.LatLng{14.55, 121.0}
+	cos := math.Cos(14.55 * math.Pi / 180)
+	check(manila, app.LatLng{14.55, 121.0 + 99.9/111.32/cos}, 100, true)
+	check(manila, app.LatLng{14.55, 121.0 + 100.1/111.32/cos}, 100, false)
+	check(manila, app.LatLng{14.55 - 99.9/111.32, 121.0}, 100, true)
+	check(manila, app.LatLng{14.55 - 100.1/111.32, 121.0}, 100, false)
+	// Fiji: 0.7° of longitude across ±180° at 17° south is 0.7 × cos 17° × 111.32 = 74.5 km; 1.4° is 149 km
+	check(app.LatLng{-17, 179.8}, app.LatLng{-17, -179.5}, 100, true)
+	check(app.LatLng{-17, 179.8}, app.LatLng{-17, -178.8}, 100, false)
+	check(app.LatLng{-17, -179.8}, app.LatLng{-17, 179.5}, 100, true)
+	check(app.LatLng{-17, -179.8}, app.LatLng{-17, 178.8}, 100, false)
+}
+
+// Review 2e50bcc M10: the plaza measures a reader from a grid of about a
+// kilometre, never from where they are to the metre.
+func TestPlazaReaderOnGrid(t *testing.T) {
+	for _, at := range []app.LatLng{{14.5547, 121.0244}, {-33.8688, 151.2093}, {64.1466, -21.9426}, {-17.0049, 179.9991}} {
+		g := app.PlazaGrid(at)
+		if math.Abs(g[0]*100-math.Round(g[0]*100)) > 1e-6 || g[1] < -180 || g[1] > 180 || metres(at[0], at[1], g[0], g[1]) > 800 {
+			t.Fatalf("%v on the grid: %v (%.0f m)", at, g, metres(at[0], at[1], g[0], g[1]))
+		}
+		if h := app.PlazaGrid(g); math.Abs(h[0]-g[0]) > 1e-9 || math.Abs(h[1]-g[1]) > 1e-9 {
+			t.Fatalf("a point of the grid is its own: %v %v", g, h)
+		}
+	}
+	// two readers a few hundred metres apart in one cell: the same point
+	if x, y := app.PlazaGrid(app.LatLng{14.5512, 121.0213}), app.PlazaGrid(app.LatLng{14.5488, 121.0181}); x != y {
+		t.Fatalf("one cell, two points: %v %v", x, y)
+	}
+}
+
+// Review 2e50bcc M09: what is past a city's circle is found however much is
+// in it: the lists read the nearest past it, not the newest of the country.
+func TestFarListsPastTheCap(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	m := newMarket(t)
+	channelRules(t, func(r *app.ChannelRules) {
+		r.MarketSamplePct, r.MarketNewHeld = 0, 0
+		r.ListingsDay = app.ChannelLevel{New: 20, Normal: 20, Limited: 1}
+		r.ListingsLive = app.ChannelLevel{New: 20, Normal: 20, Limited: 1}
+	})
+	city := plazaOf(t, m.s)
+	// a store some 155 km off in the same country, and what is there
+	fs := cityStore(t, plazaPlace{cc: m.p.cc, city: m.p.city + "-Far", lat: m.p.lat + 1.4, lng: m.p.lng}, "chinese")
+	ns := cityStore(t, m.p, "chinese")
+	ann := m.seller(t)
+	in := m.listingIn(t, ann, "远处的沙发")
+	in.Lat = m.p.lat + 1.4
+	farL, err := testApp.CreateListing(ctx, ann, in, uniq("k"))
+	noErr(t, err)
+	farJ := postJob(t, fs, waiterJob())
+	// then more in the circle than a list reads (4 listings, 2 jobs)
+	for i := range 5 {
+		m.list(t, ann, fmt.Sprintf("近处的东西 %d", i))
+	}
+	for i := range 3 {
+		j := waiterJob()
+		j.Title = fmt.Sprintf("服务员 %d", i)
+		postJob(t, ns, j)
+	}
+	defer app.SetCandidateCap(4)()
+
+	lp, err := testApp.Listings(ctx, app.ListingQuery{PlazaID: city, Far: true})
+	noErr(t, err)
+	// the nearest past the circle first (earlier tests may have left more of the country's further off)
+	if len(lp.Listings) == 0 || lp.Listings[0].ID != farL.ID {
+		t.Fatalf("second-hand past the circle: %d listings, the far one %d", len(lp.Listings), farL.ID)
+	}
+	for _, l := range lp.Listings {
+		if l.DistanceKm == nil || *l.DistanceKm <= 100 {
+			t.Fatalf("in the circle, among what is past it: %d %v", l.ID, l.DistanceKm)
+		}
+	}
+	jp, err := testApp.Jobs(ctx, app.JobQuery{PlazaID: city, Far: true})
+	noErr(t, err)
+	if len(jp.Jobs) == 0 || jp.Jobs[0].ID != farJ.ID {
+		t.Fatalf("jobs past the circle: %d jobs, the far one %d", len(jp.Jobs), farJ.ID)
+	}
+	for _, j := range jp.Jobs {
+		if j.DistanceM == nil || *j.DistanceM <= 100000 {
+			t.Fatalf("in the circle, among what is past it: %d %v", j.ID, j.DistanceM)
+		}
 	}
 }

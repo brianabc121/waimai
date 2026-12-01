@@ -286,7 +286,7 @@ func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
 
 // holds says a point is in the city's circle (§6.2): no further from its middle than its reach.
 func (p *plazaInfo) holds(at LatLng) bool {
-	return p.Center != nil && metresBetween(*p.Center, at) <= float64(p.RadiusKm)*1000
+	return p.Center != nil && circleKm(*p.Center, at) <= float64(p.RadiusKm)
 }
 
 // origin is where "附近" is measured from in the city (§6.5): the reader
@@ -296,6 +296,16 @@ func (p *plazaInfo) origin(at *LatLng) *LatLng {
 		return at
 	}
 	return p.Center
+}
+
+// plazaGrid puts a reader's point on a grid of about a kilometre
+// (docs/PLAZA_RADIUS_DESIGN.md §9, review 2e50bcc M10): the order and the
+// distances of the plaza come from there, so asking from many points close
+// to each other tells no more than asking from one.
+func plazaGrid(at LatLng) LatLng {
+	lat := math.Round(at[0]*100) / 100
+	step := 0.01 / math.Max(math.Cos(lat*math.Pi/180), 0.1)
+	return LatLng{lat, math.Remainder(math.Round(at[1]/step)*step, 360)}
 }
 
 // plazaKm is a distance as the plaza's cards say it (§6.3, §9): whole
@@ -506,6 +516,10 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if q.At != nil && !validLatLng(*q.At) {
 		q.At = nil
 	}
+	if q.At != nil {
+		at := plazaGrid(*q.At)
+		q.At = &at
+	}
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -548,13 +562,11 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
 	dist := ""
 	if circle {
-		c := *p.Center
-		cos := math.Max(0.1, math.Cos(c[0]*math.Pi/180))
-		lat, lng, k := arg(c[0]), arg(c[1]), arg(cos)
-		dist = `(111.32 * sqrt(power(p.lat - ` + lat + `, 2) + power((p.lng - ` + lng + `) * ` + k + `, 2)))`
-		reach := float64(p.RadiusKm) / 111.32
-		inCircle := `(p.lat BETWEEN ` + arg(c[0]-reach) + ` AND ` + arg(c[0]+reach) + ` AND p.lng BETWEEN ` + arg(c[1]-reach/cos) + ` AND ` + arg(c[1]+reach/cos) +
-			` AND ` + dist + ` <= ` + arg(float64(p.RadiusKm)) + `)`
+		// one rule for what is in a circle (circleKm, review 2e50bcc L04)
+		inCircle := circleSQL("p.lat", "p.lng", *p.Center, float64(p.RadiusKm), arg)
+		if far {
+			dist = circleDistSQL("p.lat", "p.lng", *p.Center, arg)
+		}
 		// the same country only (§6.6); a customer's where the country lets
 		// them write, a store's while it is in the mall (the city's own stores are)
 		own := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))
@@ -603,9 +615,8 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			if p.Center != nil {
 				centreKm = metresBetween(*q.At, *p.Center) / 1000
 			}
-			lat, lng, cos, ck := arg(q.At[0]), arg(q.At[1]), arg(math.Max(0.1, math.Cos(q.At[0]*math.Pi/180))), arg(centreKm)
-			score += ` + 20 * exp(-coalesce(111.32 * sqrt(power(p.lat - ` + lat + `, 2) + power((p.lng - ` + lng + `) * ` + cos + `, 2)),
-				` + ck + `::float8) / ` + arg(plazaDecayKm) + `)`
+			score += ` + 20 * exp(-coalesce(` + circleDistSQL("p.lat", "p.lng", *q.At, arg) + `,
+				` + arg(centreKm) + `::float8) / ` + arg(plazaDecayKm) + `)`
 		}
 		order = `(` + score + `) DESC, p.id DESC`
 	}

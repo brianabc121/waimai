@@ -1007,8 +1007,10 @@ type JobPage struct {
 	Cats []string `json:"cats"`
 }
 
-// candidateJobs loads the live jobs a place can see, nearest first when it is known.
-func (a *App) candidateJobs(ctx context.Context, lat, lng *float64, km int, where string, args ...any) ([]*JobCard, error) {
+// candidateJobs loads the live jobs a place can see (near: where the store
+// is, by circleKm's rule; nil anywhere), with their distance from near's
+// point when it looks within a circle.
+func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, args ...any) ([]*JobCard, error) {
 	off, err := a.jobsOffCountries(ctx)
 	if err != nil {
 		return nil, err
@@ -1017,37 +1019,29 @@ func (a *App) candidateJobs(ctx context.Context, lat, lng *float64, km int, wher
 		off = []string{}
 	}
 	all := append([]any{off}, args...)
-	box := ""
-	if lat != nil && lng != nil {
-		// a box around the place first, the distance after
-		d := float64(km) / 111.0
-		dl := d / math.Max(math.Cos(*lat*math.Pi/180), 0.1)
-		box = fmt.Sprintf(` AND b.lat BETWEEN %f AND %f AND b.lng BETWEEN %f AND %f`, *lat-d, *lat+d, *lng-dl, *lng+dl)
-	}
-	rows, err := a.DB.Query(ctx, `SELECT `+jobCardCols+jobFromSQL+`WHERE `+jobLiveSQL+box+where+` ORDER BY j.id DESC LIMIT 1000`, all...)
+	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
+	box, order := near.sql("b.lat", "b.lng", arg)
+	rows, err := a.DB.Query(ctx, `SELECT `+jobCardCols+jobFromSQL+`WHERE `+jobLiveSQL+box+where+` ORDER BY `+order+`j.id DESC LIMIT `+arg(candidateCap/2), all...)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, scanJobCard)
-	if err != nil {
-		return nil, err
+	if err != nil || near == nil || near.far {
+		return list, err
 	}
-	if lat == nil || lng == nil {
-		return list, nil
-	}
-	out := list[:0]
 	for _, c := range list {
-		if c.lat == nil || c.lng == nil {
-			continue
-		}
-		m := int(math.Round(metresBetween(LatLng{*lat, *lng}, LatLng{*c.lat, *c.lng})))
-		if m > km*1000 {
-			continue
-		}
+		m := int(math.Round(metresBetween(near.at, LatLng{*c.lat, *c.lng})))
 		c.DistanceM = &m
-		out = append(out, c)
 	}
-	return out, nil
+	return list, nil
+}
+
+// latLngOf is a point given as two numbers, nil unless both are.
+func latLngOf(lat, lng *float64) *LatLng {
+	if lat == nil || lng == nil {
+		return nil
+	}
+	return &LatLng{*lat, *lng}
 }
 
 // Jobs lists the channel (§7.3): what is near, newest, or best paid; no
@@ -1102,7 +1096,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	case city == nil && q.Far:
 		list = []*JobCard{}
 	case city == nil:
-		list, err = a.candidateJobs(ctx, q.Lat, q.Lng, km, where, args...)
+		list, err = a.candidateJobs(ctx, nearOf(latLngOf(q.Lat, q.Lng), km), where, args...)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
 		where += ` AND upper(coalesce(nullif(b.country_code, ''), 'PH')) = ` + arg(city.Country)
@@ -1113,15 +1107,12 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		from := city.origin(at)
 		switch {
 		case q.Far:
-			if list, err = a.candidateJobs(ctx, nil, nil, 0, where, args...); err == nil {
-				list = slices.DeleteFunc(list, func(c *JobCard) bool {
-					return c.lat == nil || c.lng == nil || city.holds(LatLng{*c.lat, *c.lng})
-				})
-			}
+			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
+			list, err = a.candidateJobs(ctx, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
 		case q.DistKm > 0:
-			list, err = a.candidateJobs(ctx, &from[0], &from[1], km, where, args...)
+			list, err = a.candidateJobs(ctx, nearOf(from, km), where, args...)
 		default:
-			list, err = a.candidateJobs(ctx, &city.Center[0], &city.Center[1], city.RadiusKm, where, args...)
+			list, err = a.candidateJobs(ctx, nearOf(city.Center, city.RadiusKm), where, args...)
 		}
 		for _, c := range list {
 			m := int(math.Round(metresBetween(*from, LatLng{*c.lat, *c.lng})))
@@ -1218,7 +1209,7 @@ func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (
 	if ok && time.Since(cell.at) < jobsHomeFor {
 		return cell.out, nil
 	}
-	list, err := a.candidateJobs(ctx, lat, lng, hireNearKm, "")
+	list, err := a.candidateJobs(ctx, nearOf(latLngOf(lat, lng), hireNearKm), "")
 	if err != nil {
 		return nil, err
 	}
@@ -1382,7 +1373,7 @@ func (a *App) StoreJobs(ctx context.Context, slug string) ([]*JobCard, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := a.candidateJobs(ctx, nil, nil, 0, ` AND j.branch_id = $2`, b.ID)
+	list, err := a.candidateJobs(ctx, nil, ` AND j.branch_id = $2`, b.ID)
 	if err != nil {
 		return nil, err
 	}

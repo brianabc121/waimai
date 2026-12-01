@@ -25,24 +25,97 @@ const plazaMergeKm = 30
 const plazaCircleSQL = `SELECT p.id, p.country_code, coalesce(p.center_lat, s.lat) lat, coalesce(p.center_lng, s.lng) lng,
 	coalesce(p.radius_km, c.radius_km, 100)::float8 km, greatest(0.1, cos(radians(coalesce(p.center_lat, s.lat)))) cos` + plazaInfoFrom
 
+// circleKm is how far a point is from a circle's middle by the one rule
+// every circle test uses, in Go and in SQL alike (review 2e50bcc L04): flat,
+// a degree of latitude 111.32 km and one of longitude that times the cosine
+// of the middle's latitude (at least 0.1), the difference of longitudes
+// taken the short way round, across ±180° too. Fine within some hundred km;
+// the distances people are shown are on the sphere (metresBetween).
+func circleKm(c, at LatLng) float64 {
+	cos := math.Max(0.1, math.Cos(c[0]*math.Pi/180))
+	return 111.32 * math.Hypot(at[0]-c[0], math.Remainder(at[1]-c[1], 360)*cos)
+}
+
+// wrapLngSQL is a difference of longitudes the short way round, in -180..180.
+func wrapLngSQL(d string) string { return `((` + d + `) - 360 * round((` + d + `) / 360))` }
+
+// circleKmSQL is circleKm in SQL: the point's lat and lng columns, the
+// middle's lat, lng and cosine.
+func circleKmSQL(lat, lng, clat, clng, cos string) string {
+	return `(111.32 * sqrt(power(` + lat + ` - ` + clat + `, 2) + power(` + wrapLngSQL(lng+` - `+clng) + ` * ` + cos + `, 2)))`
+}
+
 // circleHasSQL is the test that a point (its lat and lng columns) is in the
 // circle of the city z of plazaCircleSQL: a box first, for the index.
 func circleHasSQL(lat, lng string) string {
 	return lat + ` BETWEEN z.lat - z.km / 111.32 AND z.lat + z.km / 111.32
-		AND ` + lng + ` BETWEEN z.lng - z.km / 111.32 / z.cos AND z.lng + z.km / 111.32 / z.cos
-		AND 111.32 * sqrt(power(` + lat + ` - z.lat, 2) + power((` + lng + ` - z.lng) * z.cos, 2)) <= z.km`
+		AND abs(` + wrapLngSQL(lng+` - z.lng`) + `) <= z.km / 111.32 / z.cos
+		AND ` + circleKmSQL(lat, lng, "z.lat", "z.lng", "z.cos") + ` <= z.km`
+}
+
+// circleDistSQL is how far a point (its lat and lng columns) is from c by
+// circleKm's rule; arg adds a parameter and names it.
+func circleDistSQL(lat, lng string, c LatLng, arg func(any) string) string {
+	cos := math.Max(0.1, math.Cos(c[0]*math.Pi/180))
+	return circleKmSQL(lat, lng, arg(c[0])+`::float8`, arg(c[1])+`::float8`, arg(cos)+`::float8`)
+}
+
+// circleSQL is the test that a point (its lat and lng columns) is within km
+// of c by circleKm's rule: a box first, for the index, in two parts when it
+// crosses ±180°.
+func circleSQL(lat, lng string, c LatLng, km float64, arg func(any) string) string {
+	cos := math.Max(0.1, math.Cos(c[0]*math.Pi/180))
+	reach := km / 111.32
+	f := func(x float64) string { return arg(x) + `::float8` }
+	box := lat + ` BETWEEN ` + f(c[0]-reach) + ` AND ` + f(c[0]+reach)
+	switch w, e := c[1]-reach/cos, c[1]+reach/cos; {
+	case e-w >= 360:
+	case w < -180:
+		box += ` AND (` + lng + ` >= ` + f(w+360) + ` OR ` + lng + ` <= ` + f(e) + `)`
+	case e > 180:
+		box += ` AND (` + lng + ` >= ` + f(w) + ` OR ` + lng + ` <= ` + f(e-360) + `)`
+	default:
+		box += ` AND ` + lng + ` BETWEEN ` + f(w) + ` AND ` + f(e)
+	}
+	return `(` + box + ` AND ` + circleDistSQL(lat, lng, c, arg) + ` <= ` + f(km) + `)`
 }
 
 // circleWhere is the test that a point (its lat and lng columns) is in the
 // city's circle, its arguments numbered from $n. The city has a middle.
 func (p *plazaInfo) circleWhere(lat, lng string, n int) (string, []any) {
-	c := *p.Center
-	reach := float64(p.RadiusKm) / 111.32
-	cos := math.Max(0.1, math.Cos(c[0]*math.Pi/180))
-	arg := func(i int) string { return fmt.Sprintf("$%d::float8", n+i) }
-	return ` AND ` + lat + ` BETWEEN ` + arg(0) + ` AND ` + arg(1) + ` AND ` + lng + ` BETWEEN ` + arg(2) + ` AND ` + arg(3) +
-			` AND 111.32 * sqrt(power(` + lat + ` - ` + arg(4) + `, 2) + power((` + lng + ` - ` + arg(5) + `) * ` + arg(6) + `, 2)) <= ` + arg(7),
-		[]any{c[0] - reach, c[0] + reach, c[1] - reach/cos, c[1] + reach/cos, c[0], c[1], cos, float64(p.RadiusKm)}
+	var args []any
+	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", n+len(args)-1) }
+	return ` AND ` + circleSQL(lat, lng, *p.Center, float64(p.RadiusKm), arg), args
+}
+
+// nearRule is where a list of things on the map looks, by circleKm's rule:
+// within km of at; with far, past that circle instead, the nearest to from
+// first, so that what is in the circle does not crowd it out (review
+// 2e50bcc M09). Nil: anywhere, the newest first.
+type nearRule struct {
+	at   LatLng
+	km   int
+	far  bool
+	from LatLng
+}
+
+func nearOf(at *LatLng, km int) *nearRule {
+	if at == nil {
+		return nil
+	}
+	return &nearRule{at: *at, km: km}
+}
+
+// sql is the rule for a point's lat and lng columns, and what to order by first.
+func (n *nearRule) sql(lat, lng string, arg func(any) string) (where, order string) {
+	if n == nil {
+		return "", ""
+	}
+	in := circleSQL(lat, lng, n.at, float64(n.km), arg)
+	if !n.far {
+		return ` AND ` + in, ""
+	}
+	return ` AND ` + lat + ` IS NOT NULL AND ` + lng + ` IS NOT NULL AND NOT ` + in, circleDistSQL(lat, lng, n.from, arg) + `, `
 }
 
 // plazaStateSQL is a city's state (x its alias) as it stands now: a state
