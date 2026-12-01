@@ -52,8 +52,9 @@ export function useLive(url: () => string | null, refresh: () => Promise<void> |
       try { window.dispatchEvent(new CustomEvent('live-chat', { detail: JSON.parse((e as MessageEvent).data) })) } catch { /* only a hint */ }
     })
     es.onerror = () => {
-      online.value = false
-      schedule()
+      // the quick reads start when the stream goes down; a stream failing
+      // every few seconds does not put them off each time (review 58fcf7d M30)
+      if (online.value) { online.value = false; schedule() }
       // EventSource retries by itself unless the server closed it for good.
       if (es && es.readyState === EventSource.CLOSED) {
         es = null

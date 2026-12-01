@@ -40,12 +40,14 @@ async function loadChat(fresh = false) {
   if (!id) { current.value = null; msgs.value = []; return }
   const after = fresh || current.value?.order_id !== id ? 0 : msgs.value[msgs.value.length - 1]?.id ?? 0
   try {
-    const v = await storeRiderChat(bid, id, after)
+    const v = await storeRiderChat(bid, id, after, after ? current.value?.now ?? 0 : 0)
     if (selectedId.value !== id) return
     if (after === 0) msgs.value = v.messages
     else {
       const seen = new Set(msgs.value.map(m => m.id))
-      msgs.value = [...msgs.value, ...v.messages.filter(m => !seen.has(m.id))]
+      // recalled and reacted to since the last read (review 58fcf7d L40)
+      const changed = new Map((v.changed ?? []).map(m => [m.id, m]))
+      msgs.value = [...msgs.value.map(m => changed.get(m.id) ?? m), ...v.messages.filter(m => !seen.has(m.id))]
       if (v.translations) for (const m of msgs.value) if (v.translations[m.id]) m.tr = v.translations[m.id]
     }
     current.value = v

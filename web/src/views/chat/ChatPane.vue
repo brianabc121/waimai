@@ -40,7 +40,7 @@ import VoiceBubble from '../im/VoiceBubble.vue'
 import './chatpane.css'
 import '../im/im.css'
 import { ding, sendKey } from '../../im/prefs'
-import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, waitingIn, type Waiting } from '../../im/outbox'
+import { drop, flush, keeps, newCid, offline, onOutbox, outbox, queue, retryLater, waitingIn, type Waiting } from '../../im/outbox'
 import { afterSend } from '../../homeApp'
 
 const props = defineProps<{
@@ -136,17 +136,23 @@ async function load() {
     if (found) void nextTick(() => highlight(found).then(ok => { if (!ok) scroll.openAt(newId.value ? '[data-new]' : undefined) }))
     else scroll.openAt(newId.value ? '[data-new]' : undefined)
     if (r.list.some(m => !m.mine)) seen()
-  } catch (e) { if (!offline(e) || !outKey.value) error.value = (e as Error).message }
+  } catch (e) { if (!offline(e) || !outKey()) error.value = (e as Error).message }
   if (peer === props.peer) list.value.push(...waiting())
   loading.value = false
   void flush()
 }
 // ---- without signal (§8): a customer's words wait on this device with ⏱ ----
-const outKey = computed(() => props.self === 'customer' && props.draftKey && keeps() ? props.draftKey : '')
+// read each time, not kept: keeps() turns true once the chat connects, and a
+// computed would have kept its first '' for good (review 58fcf7d M22)
+const outKey = () => props.self === 'customer' && props.draftKey && keeps() ? props.draftKey : ''
 const holds = new Map<string, Waiting>() // the messages written on this page that can wait
 function waiting(): ChatMsg[] {
-  if (!outKey.value) return []
-  return waitingIn(outKey.value).filter(w => !list.value.some(m => m.cid === w.cid)).map(w => {
+  const key = outKey()
+  if (!key) return []
+  // the server kept it, but its answer was lost: it went out, and is shown
+  // once (review 58fcf7d M23)
+  for (const w of waitingIn(key)) if (list.value.some(m => m.id === w.cid)) drop(w.cid)
+  return waitingIn(key).filter(w => !list.value.some(m => m.cid === w.cid)).map(w => {
     holds.set(w.cid, w)
     return { id: 'local-' + w.cid, cid: w.cid, mine: true, kind: 'text', text: w.text, at: w.at, reply: w.reply,
       state: w.failed ? 'failed' : 'waiting', error: w.failed, retry: () => sendText(w.side, w.peer, w.text, w.ex) }
@@ -154,10 +160,13 @@ function waiting(): ChatMsg[] {
 }
 function hold(m: ChatMsg): boolean {
   const w = m.cid ? holds.get(m.cid) : undefined
-  if (!w || !outKey.value) return false
-  w.failed = undefined
+  if (!w || !outKey()) return false
+  w.failed = undefined; w.tries = 0
   queue(w)
   m.state = 'waiting'; m.error = ''
+  // the device is on line but the server did not answer (a time-out, a 502):
+  // nothing else would send it, so it is tried again in a while (review 58fcf7d M24)
+  if (navigator.onLine) retryLater()
   return true
 }
 // drop a message that cannot go (the server said no): from the page and the device
@@ -240,7 +249,8 @@ function send() {
   const ex: ChatEx = { ...(extra() ?? {}), ...(q ? { re: q.id } : {}), cid }
   const m: ChatMsg = { id: 'local-' + cid, cid, mine: true, kind: 'text', text, at: Date.now(), state: 'sending', staff: props.staff?.name,
     ...(q ? { reply: quoteOf(q) } : {}), retry: () => sendText(branch, peer, text, ex) }
-  if (outKey.value) holds.set(cid, { cid, conv: outKey.value, side: branch, peer, text, ex, at: m.at, reply: m.reply })
+  const key = outKey()
+  if (key) holds.set(cid, { cid, conv: key, side: branch, peer, text, ex, at: m.at, reply: m.reply })
   list.value.push(m)
   draft.value = ''; quoting.value = null
   toBottom()
@@ -279,12 +289,18 @@ async function sendPhotos(files: File[], caption: string) {
 // ---- voice messages and videos (§6.11), with this system as the engine ----
 // the round button records when the box is empty: tap, speak, tap send
 const canVoice = computed(() => chat.voice && canRecord())
-let rec: Recording | null = null, recTick = 0
+// starting: the microphone is being asked for; left: the page went meanwhile,
+// so a recording that starts then is stopped, not left on (review 58fcf7d M28)
+let rec: Recording | null = null, recTick = 0, starting = false, left = false
 const recording = ref(false), recSec = ref(0)
 async function startRec() {
-  if (rec || props.blocked) return
+  if (rec || starting || props.blocked) return
   closePanel()
-  try { rec = await recordVoice() } catch (e) { showToast((e as Error).message); return }
+  starting = true
+  let r: Recording | null = null
+  try { r = await recordVoice() } catch (e) { if (!left) showToast((e as Error).message); return } finally { starting = false }
+  if (left || rec) { r.cancel(); return }
+  rec = r
   recording.value = true; recSec.value = 0
   const began = Date.now()
   recTick = window.setInterval(() => {
@@ -303,7 +319,7 @@ async function endRec(send: boolean) {
   const peer = props.peer, branch = props.branchId, staff = extra()
   void deliver(local('voice', { media: URL.createObjectURL(sound), sec, retry: () => sendVoice(branch, peer, sound, staff) }))
 }
-onBeforeUnmount(() => { clearInterval(recTick); rec?.cancel(); rec = null })
+onBeforeUnmount(() => { left = true; clearInterval(recTick); rec?.cancel(); rec = null })
 // a video from the phone: 30 seconds at most, made smaller by the server
 const videoIn = ref<HTMLInputElement | null>(null)
 async function pickVideo(e: Event) {
@@ -569,7 +585,7 @@ onMounted(() => {
   })
   // what waited on this device went out, or was refused
   stopOut = onOutbox((w, sent, why) => {
-    const m = w.conv === outKey.value ? list.value.find(x => x.cid === w.cid) : undefined
+    const m = w.conv === outKey() ? list.value.find(x => x.cid === w.cid) : undefined
     if (!m) return
     if (sent) { Object.assign(m, sent, { state: 'sent' }); emit('activity'); touched(); afterSend() }
     else { m.state = 'failed'; m.error = why }
@@ -748,7 +764,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
     </div>
     <div class="ix-wrap">
     <div ref="box" class="cp-list" role="log" :aria-label="title || t('ch.title')" data-testid="chat-list" data-voices>
-      <div v-if="outKey && !outbox.online" class="cp-offline" role="status" data-testid="chat-offline">{{ t('ix.offline') }}</div>
+      <div v-if="outKey() && !outbox.online" class="cp-offline" role="status" data-testid="chat-offline">{{ t('ix.offline') }}</div>
       <slot name="top" />
       <button v-if="!end && !loading && list.length" class="btn link small cp-more" data-testid="chat-earlier" @click="earlierKeep">{{ t('ch.earlier') }}</button>
       <div v-if="loading && !list.length" class="cp-note">{{ t('ch.connecting') }}</div>
@@ -785,7 +801,7 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
             <ImageGrid :pics="album(i)" testid="chat-image" @open="n => albumOpen(i, n)" @retry="n => albumRetry(i, n)" @gone="() => null" />
             <MsgMeta over :at="list[lay.album[i][lay.album[i].length - 1]].at" :tick="albumTick(i)" />
           </div>
-          <div v-else class="cp-bub" @click="m.state === 'failed' && deliver(m)">
+          <div v-else class="cp-bub" @click="(m.state === 'failed' || m.state === 'waiting') && deliver(m)">
             <QuoteBlock v-if="m.reply && m.kind === 'text'" :name="quoteName(m.reply)" :text="quoteText(m.reply.kind, m.reply.text, m.reply.recalled)" :mine="m.mine" @go="m.reply && goQuote(m.reply)" />
             <LinkText v-if="m.kind === 'text'" :text="m.text" />
             <button v-else-if="m.kind === 'image'" type="button" class="cp-img" data-testid="chat-image" :aria-label="t('ch.kind_image')" @click.stop="view(m)"><img :src="m.image" :alt="t('ch.kind_image')" @load="scroll.grew()" @error="m.kind = 'other'; m.text = t('ch.img_gone')" /></button>

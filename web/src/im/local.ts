@@ -100,10 +100,15 @@ async function trim() {
   const keys = await tx<IDBValidKey[]>('readonly', s => s.getAllKeys())
   const ats = await tx<Kept<unknown>[]>('readonly', s => s.getAll())
   if (!keys || !ats) return
-  const mine = keys.map((k, i) => ({ k, at: ats[i]?.at ?? 0 })).filter(x => String(x.k).startsWith(owner + ':') && String(x.k) !== owner + ':inbox' && String(x.k) !== owner + ':me')
-  const others = keys.filter(k => !String(k).startsWith(owner + ':'))
-  const old = mine.sort((a, b) => b.at - a.at).slice(CACHE_CONVS).map(x => x.k)
-  const gone = [...old, ...others]
+  // the conversations count apart from their headings (info:…) and the
+  // lists, which took their places: fewer than 50 were kept (review 58fcf7d L36)
+  const all = keys.map((k, i) => ({ k, rest: String(k).slice(owner.length + 1), at: ats[i]?.at ?? 0, mine: String(k).startsWith(owner + ':') }))
+  const others = all.filter(x => !x.mine).map(x => x.k)
+  const lists = (x: { rest: string }) => x.rest === 'inbox' || x.rest.startsWith('inbox:') || x.rest === 'me'
+  const heads = all.filter(x => x.mine && x.rest.startsWith('info:'))
+  const convs = all.filter(x => x.mine && !lists(x) && !x.rest.startsWith('info:'))
+  const oldest = (xs: typeof all) => xs.sort((a, b) => b.at - a.at).slice(CACHE_CONVS).map(x => x.k)
+  const gone = [...oldest(convs), ...oldest(heads), ...others]
   if (gone.length) await tx('readwrite', s => { for (const k of gone) s.delete(k) })
 }
 // usage says how much this device keeps, for the message settings

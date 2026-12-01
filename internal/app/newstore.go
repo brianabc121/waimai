@@ -366,12 +366,13 @@ func checkNewStoreStaff(ctx context.Context, q Querier, branchID int64) error {
 	return nil
 }
 
-// storeBytes is what a store keeps in files: uploads to the object store,
+// storeBytes is what a store keeps in files: its uploads to the object store
+// (not what customers sent it),
 // and pictures and videos kept in the database.
 func storeBytes(ctx context.Context, q Querier, branchID int64) (int64, error) {
 	var n int64
 	err := q.QueryRow(ctx, `SELECT
-		coalesce((SELECT sum(size) FROM uploads WHERE branch_id=$1 AND state IN ('pending', 'ready') AND actor_type <> 'move'), 0)
+		coalesce((SELECT sum(size) FROM uploads WHERE branch_id=$1 AND state IN ('pending', 'ready') AND actor_type NOT IN ('move', 'customer')), 0)
 		+ coalesce((SELECT sum(octet_length(content)) FROM store_images WHERE branch_id=$1 AND object IS NULL), 0)
 		+ coalesce((SELECT sum(size) FROM store_media WHERE branch_id=$1 AND object IS NULL), 0)`, branchID).Scan(&n)
 	return n, err

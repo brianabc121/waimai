@@ -624,6 +624,12 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 	out := &GroupPerkOut{Sent: []int64{}}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if in.Key != "" && !in.DryRun {
+			// the same key twice at once: the second waits for the first and
+			// answers what it sent, instead of failing on the key (review 58fcf7d L44)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('group_perk:' || $1::bigint::text || ':' || $2, 0))`,
+				branchID, in.Key); err != nil {
+				return err
+			}
 			var id int64
 			var gs []int64
 			err := tx.QueryRow(ctx, `SELECT id, group_ids FROM group_perks WHERE branch_id=$1 AND client_key=$2`, branchID, in.Key).Scan(&id, &gs)
@@ -1348,7 +1354,7 @@ func (a *App) RunGroupPerkClock(ctx context.Context) (int, error) {
 	}
 	// started: red in the lists of those who asked, and the cards turn on the pages
 	rows, err = a.DB.Query(ctx, `UPDATE group_perks p SET started_at=now() FROM coupon_batches b
-		WHERE b.id = p.batch_id AND p.kind='rush' AND p.started_at IS NULL AND b.starts_at <= now() RETURNING p.id, p.group_ids, p.branch_id`)
+		WHERE b.id = p.batch_id AND p.kind='rush' AND p.started_at IS NULL AND p.status='active' AND b.starts_at <= now() RETURNING p.id, p.group_ids, p.branch_id`)
 	if err != nil {
 		return n, err
 	}

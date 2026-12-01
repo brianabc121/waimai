@@ -241,9 +241,12 @@ func (a *App) BeginUpload(ctx context.Context, actor UploadActor, branchID int64
 		if hour >= uploadsPerActorHour || pending >= uploadsPendingMax || day >= uploadsPerBranchDay || dayBytes+size > uploadBytesPerBranch {
 			return errUploadLimit
 		}
-		// a new store keeps at most its total (docs/MERCHANT_SIGNUP_DESIGN.md §8.2)
-		if err := checkNewStoreUpload(ctx, tx, branchID, size); err != nil {
-			return err
+		// a new store keeps at most its total (docs/MERCHANT_SIGNUP_DESIGN.md §8.2):
+		// its own files, not what customers send it (review 58fcf7d M20)
+		if actor.Type != "customer" {
+			if err := checkNewStoreUpload(ctx, tx, branchID, size); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO uploads (token, kind, bucket, key, mime, size, branch_id, actor_type, actor_id, direct, state)
 			VALUES ($1,$2,$3,$4,$5,$6,nullif($7,0),$8,$9,true,'pending')`,
@@ -446,8 +449,10 @@ func (a *App) putObject(ctx context.Context, store storage.Store, kind string, a
 	if by == "" {
 		by = "system"
 	}
-	if err := checkNewStoreUpload(ctx, a.DB, branchID, int64(len(body))); err != nil {
-		return "", err
+	if actor.Type != "customer" {
+		if err := checkNewStoreUpload(ctx, a.DB, branchID, int64(len(body))); err != nil {
+			return "", err
+		}
 	}
 	// The row first: a file without a row would be found only by the weekly
 	// comparison; a row without a file expires by itself.

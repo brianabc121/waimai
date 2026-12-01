@@ -401,3 +401,21 @@ func (a *App) GroupChanged(ctx context.Context, customerID, groupID, after int64
 	}
 	return out, nil
 }
+
+// changesOverlap is how far back the next "what changed since" read starts:
+// a change written in a transaction that began before a read but ended after
+// it carries a time before the read's.
+const changesOverlap = 5 * time.Second
+
+// ChangesSince is the "now" a page sends back as its next since, to hear
+// of messages recalled or reacted to: by the database's clock, which writes
+// changed_at, and a little back (a change heard twice is shown once). The
+// application server's clock missed changes when it ran ahead (review
+// 58fcf7d M27).
+func (a *App) ChangesSince(ctx context.Context) (int64, error) {
+	var at time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&at); err != nil {
+		return 0, err
+	}
+	return at.Add(-changesOverlap).UnixMilli(), nil
+}

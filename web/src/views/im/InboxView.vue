@@ -9,7 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { connect, listen } from '../../chat'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
-import { loginRoute } from '../../customer'
+import { customer, loginRoute } from '../../customer'
 import { ownSite, ownSlug } from '../../site'
 import CustomerFrame from '../me/CustomerFrame.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
@@ -72,7 +72,11 @@ const live = useLive(() => ready.value ? '/customer/events' : null, load)
 let stop = () => {}
 onMounted(async () => {
   const p = await loadProfile()
-  if (!p) { await router.replace(loginRoute(route.fullPath)); return }
+  // without signal and no profile kept on this device yet (the first time
+  // after an update, a cleared device), the account last signed in here
+  // stands: the kept chats open instead of the sign-in page (review 58fcf7d M26)
+  const offlineHere = customer.verified && !customer.loaded
+  if (!p && !offlineHere) { await router.replace(loginRoute(route.fullPath)); return }
   ready.value = true
   void flush() // what waited for signal on this device goes out (§8)
   live.reconnect()

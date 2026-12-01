@@ -21,6 +21,7 @@ export interface Waiting {
   at: number
   reply?: MsgQuote
   failed?: string // why the server refused it; it is not tried again by itself
+  tries?: number // how often the server failed it (5xx) while the device was on line
 }
 
 export const outbox = reactive({ items: [] as Waiting[], online: typeof navigator === 'undefined' ? true : navigator.onLine })
@@ -70,6 +71,11 @@ const ears = new Set<Heard>()
 export function onOutbox(f: Heard): () => void { ears.add(f); return () => ears.delete(f) }
 
 let running = false, again = false, later = 0
+// serverTries: how often the server may fail one message before it stops the others no more
+const serverTries = 3
+// retryLater sends what waits again in a while: the server did not answer
+// although the device is on line, so no "online" will come (review 58fcf7d M24)
+export function retryLater() { clearTimeout(later); later = window.setTimeout(() => void flush(), 30000) }
 // flush sends what waits, in order; it stops at the first sign of no signal
 export async function flush() {
   sync()
@@ -84,7 +90,11 @@ export async function flush() {
         drop(w.cid)
         for (const f of ears) f(w, m, '')
       } catch (e) {
-        if (offline(e)) { clearTimeout(later); later = window.setTimeout(() => void flush(), 30000); break }
+        // no signal: all wait. The server failing this one again and again
+        // while the device is on line: it shows ❗ to send by hand, and the
+        // ones after it go on (review 58fcf7d L37)
+        const down = !navigator.onLine || !(e instanceof ApiError) || e.status === 0
+        if (offline(e) && (down || (w.tries = (w.tries ?? 0) + 1) < serverTries)) { save(); retryLater(); break }
         w.failed = (e as Error).message || 'error'
         save()
         for (const f of ears) f(w, null, w.failed)

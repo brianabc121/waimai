@@ -360,13 +360,15 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 	if err := a.inboxOwns(ctx, customerID, kind, convID); err != nil {
 		return err
 	}
+	// a mute for a while does not cut short one for always (the store chat's
+	// "quiet" switch is one): only "off" ends it (review 58fcf7d L38)
 	muteSQL, always := "", false
 	if in.Mute != nil {
 		switch *in.Mute {
 		case "8h":
-			muteSQL = `muted_until=now() + interval '8 hours'`
+			muteSQL = `muted_until=CASE WHEN muted_until >= '9999-01-01' THEN muted_until ELSE now() + interval '8 hours' END`
 		case "1w":
-			muteSQL = `muted_until=now() + interval '7 days'`
+			muteSQL = `muted_until=CASE WHEN muted_until >= '9999-01-01' THEN muted_until ELSE now() + interval '7 days' END`
 		case "always":
 			muteSQL, always = `muted_until='9999-12-31 00:00:00+00'`, true
 		case "off":
@@ -397,10 +399,18 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 		}
 		if in.Pin != nil {
 			if *in.Pin {
-				var n int
-				if err := tx.QueryRow(ctx, `SELECT count(*) FROM inbox_prefs WHERE customer_id=$1 AND pinned_at IS NOT NULL
-					AND archived_at IS NULL AND NOT (kind=$2 AND conv_id=$3)`, customerID, kind, convID).Scan(&n); err != nil {
+				// the pins the list shows: one gone into the archive by itself
+				// (a rider's a day after the order), or no longer there, takes
+				// no place (review 58fcf7d L39)
+				list, err := a.CustomerInbox(ctx, customerID, nil)
+				if err != nil {
 					return err
+				}
+				n := 0
+				for _, r := range list.Rows {
+					if r.Pinned && !(r.Kind == kind && r.ID == convID) {
+						n++
+					}
 				}
 				if n >= InboxPinMax {
 					return Err(http.StatusConflict, "INBOX_PIN_LIMIT", "at most 3 conversations are pinned")
@@ -417,9 +427,11 @@ func (a *App) SetInboxPref(ctx context.Context, customerID int64, kind string, c
 				return err
 			}
 			switch kind {
-			case InboxStore: // the store chat's own switch says the same
-				if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_quiet=$3 WHERE id=$2 AND customer_id=$1`, customerID, convID, always); err != nil {
-					return err
+			case InboxStore: // the store chat's own switch says the same: on for always, off for off
+				if always || *in.Mute == "off" {
+					if _, err := tx.Exec(ctx, `UPDATE chat_threads SET customer_quiet=$3 WHERE id=$2 AND customer_id=$1`, customerID, convID, always); err != nil {
+						return err
+					}
 				}
 			case InboxGroup: // muted: no pushes for every message either
 				if *in.Mute != "off" {

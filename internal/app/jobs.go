@@ -156,7 +156,18 @@ func (a *App) claimJob(ctx context.Context, long bool) (*claimedJob, error) {
 	return &j, err
 }
 
+// jobTryKey carries which try of its job a run is.
+type jobTryKey struct{}
+
+// lastJobTry says the job is run for the last time: a failure now is final,
+// so what it promised (a "being made" mark) is taken back.
+func lastJobTry(ctx context.Context) bool {
+	n, _ := ctx.Value(jobTryKey{}).(int)
+	return n >= jobMaxAttempts
+}
+
 func (a *App) runJob(ctx context.Context, j *claimedJob) error {
+	ctx = context.WithValue(ctx, jobTryKey{}, j.Attempts)
 	switch j.Kind {
 	case "sms":
 		var p smsJob

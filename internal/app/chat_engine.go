@@ -82,6 +82,18 @@ func (a *App) ownSend(ctx context.Context, h ChatHook) (ChatHook, error) {
 	h.SessionType = 1
 	h.ServerMsgID = "own-" + h.SendID + "-" + h.RecvID + "-" + h.ClientMsgID
 	h.SendTime = time.Now().UnixMilli()
+	// sent again (offline, or the answer was lost) and kept already: it went
+	// out, and the checks before sending are not asked again. A cap reached
+	// since, or a chat closed since, would call it failed (review 58fcf7d M21).
+	var kept bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_messages WHERE im_msg_id=$1)
+		OR EXISTS (SELECT 1 FROM support_messages WHERE im_msg_id=$1)`, h.ServerMsgID).Scan(&kept); err != nil {
+		return h, err
+	}
+	if kept {
+		a.tellChat(ctx, h.SendID, h.RecvID, false)
+		return h, nil
+	}
 	if err := a.ChatBeforeSend(ctx, h); err != nil {
 		return h, err
 	}

@@ -30,9 +30,12 @@ function qs(f: RiderChatQuery): string {
 }
 
 export const storeRiderChats = (bid: number, f: RiderChatQuery) => get<RiderChatList>(`/merchant/branches/${bid}/rider-chats${qs(f)}`)
-export const storeRiderChat = (bid: number, order: number, after = 0) => get<RiderChat>(`/merchant/branches/${bid}/rider-chats/${order}?after=${after}`)
+// since (the "now" of the last read) brings what was recalled or reacted to meanwhile (review 58fcf7d L40)
+export const storeRiderChat = (bid: number, order: number, after = 0, since = 0) =>
+  get<RiderChat>(`/merchant/branches/${bid}/rider-chats/${order}?after=${after}` + (after && since ? `&since=${since}` : ''))
 export const adminRiderChats = (f: RiderChatQuery) => get<RiderChatList>(`/admin/rider-chats${qs(f)}`)
-export const adminRiderChat = (order: number, after = 0) => get<AdminRiderChat>(`/admin/rider-chats/${order}?after=${after}`)
+export const adminRiderChat = (order: number, after = 0, since = 0) =>
+  get<AdminRiderChat>(`/admin/rider-chats/${order}?after=${after}` + (after && since ? `&since=${since}` : ''))
 export const adminRiderChatResolve = (order: number) => post(`/admin/rider-chats/${order}/resolve`)
 export const adminRiderChatOff = (order: number, off: boolean) => post(`/admin/rider-chats/${order}/rider-off`, { off })
 

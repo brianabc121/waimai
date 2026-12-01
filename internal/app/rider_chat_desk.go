@@ -180,8 +180,10 @@ type AdminRiderChatView struct {
 }
 
 // AdminRiderChat opens a conversation for the platform. Each opening is
-// written to the audit log; asking again for newer messages is not.
-func (a *App) AdminRiderChat(ctx context.Context, actor AdminActor, orderID, after int64) (*AdminRiderChatView, error) {
+// written to the audit log; asking again for newer messages is not. Since
+// brings what was recalled or reacted to since the page last read, as for
+// the store's page (review 58fcf7d L40).
+func (a *App) AdminRiderChat(ctx context.Context, actor AdminActor, orderID, after int64, since time.Time) (*AdminRiderChatView, error) {
 	t, err := riderThreadFor(ctx, a.DB, RiderChatViewer{Admin: true}, orderID, false)
 	if err != nil {
 		return nil, err
@@ -191,7 +193,7 @@ func (a *App) AdminRiderChat(ctx context.Context, actor AdminActor, orderID, aft
 			return nil, err
 		}
 	}
-	v, err := a.RiderChat(ctx, RiderChatViewer{Admin: true}, orderID, after)
+	v, err := a.RiderChatSince(ctx, RiderChatViewer{Admin: true}, orderID, after, since)
 	if err != nil {
 		return nil, err
 	}

@@ -144,7 +144,7 @@ onMounted(async () => {
 })
 let timer = 0
 onBeforeUnmount(() => {
-  clearInterval(timer); clearInterval(recTick); rec?.cancel(); player.pause()
+  left = true; clearInterval(timer); clearInterval(recTick); rec?.cancel(); rec = null; player.pause()
   if (info.value && props.side === 'customer') { clearTimeout(draftTimer); setDraft(`rider:${info.value.order_id}`, draft.value) }
 })
 
@@ -234,12 +234,18 @@ const whoAt = (m: RiderMsg) => t(mine(m) ? 'lc.me' : m.sender === 'rider' ? 'lc.
 const destAt = computed(() => info.value?.dest ? [info.value.dest.lat, info.value.dest.lng] as [number, number] : null)
 
 // ---- voice messages: tap the microphone, speak, tap send ----
-let rec: Recording | null = null, recTick = 0
+// starting: the microphone is being asked for; left: the page went meanwhile,
+// so a recording that starts then is stopped, not left on (review 58fcf7d M28)
+let rec: Recording | null = null, recTick = 0, starting = false, left = false
 const recording = ref(false), recSec = ref(0), notice = ref('')
 async function startRec() {
-  if (rec || !info.value?.can_send) return
+  if (rec || starting || !info.value?.can_send) return
   notice.value = ''; player.pause(); stk.value = false
-  try { rec = await recordVoice() } catch (e) { notice.value = riderChatError(e); return }
+  starting = true
+  let r: Recording | null = null
+  try { r = await recordVoice() } catch (e) { notice.value = riderChatError(e); return } finally { starting = false }
+  if (left || rec) { r.cancel(); return }
+  rec = r
   recording.value = true; recSec.value = 0
   const began = Date.now()
   recTick = window.setInterval(() => {

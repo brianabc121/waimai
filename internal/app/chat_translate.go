@@ -172,11 +172,26 @@ func (a *App) runChatTr(ctx context.Context, j chatTrJob) error {
 			texts[i] = m.body
 		}
 		got, err := tr.Translate(withAIUse(ctx, use), from, j.Lang, texts)
-		if err != nil {
-			return err
+		if err == nil && len(got) != len(list) {
+			err = fmt.Errorf("chat: %d translations for %d texts", len(got), len(list))
 		}
-		if len(got) != len(list) {
-			return fmt.Errorf("chat: %d translations for %d texts", len(got), len(list))
+		if err != nil {
+			if lastJobTry(ctx) {
+				// tried for the last time: forget it was asked, and tell the
+				// pages, so "翻译" can be tapped again instead of "翻译中" for
+				// good (review 58fcf7d M25)
+				ids := make([]int64, len(list))
+				for i, m := range list {
+					ids[i] = m.id
+				}
+				if _, uerr := a.DB.Exec(ctx, `UPDATE `+table+` SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, ids, j.Lang); uerr != nil {
+					return uerr
+				}
+				for _, m := range list {
+					a.tellChange(ctx, chatConvOf(j.Support, m.customerID, m.branchID, m.party), m.key)
+				}
+			}
+			return err
 		}
 		for i, m := range list {
 			s := strings.TrimSpace(got[i])
@@ -187,14 +202,19 @@ func (a *App) runChatTr(ctx context.Context, j chatTrJob) error {
 			if _, err := a.DB.Exec(ctx, `UPDATE `+table+` SET tr = tr || $2::jsonb WHERE id=$1`, m.id, string(b)); err != nil {
 				return err
 			}
-			c := &chatConv{support: j.Support, customerID: m.customerID, branchID: m.branchID, party: m.party}
-			if j.Support {
-				c.self, c.peer = platformIM, m.party
-			} else {
-				c.self, c.peer = customerIM(m.customerID), branchIM(m.branchID)
-			}
-			a.tellChange(ctx, c, m.key)
+			a.tellChange(ctx, chatConvOf(j.Support, m.customerID, m.branchID, m.party), m.key)
 		}
 	}
 	return nil
+}
+
+// chatConvOf is a conversation, as a job that has only its numbers tells its pages.
+func chatConvOf(support bool, customerID, branchID int64, party string) *chatConv {
+	c := &chatConv{support: support, customerID: customerID, branchID: branchID, party: party}
+	if support {
+		c.self, c.peer = platformIM, party
+	} else {
+		c.self, c.peer = customerIM(customerID), branchIM(branchID)
+	}
+	return c
 }

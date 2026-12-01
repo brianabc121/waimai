@@ -37,14 +37,25 @@ export async function signedIn(router: Router, slug = ''): Promise<boolean> {
   return false
 }
 
+// a post's likes go to the server one after another, and only the last
+// tap's answer is shown: quick taps left the heart and the number apart
+// (review 58fcf7d L35)
+const liking = new Map<number, Promise<unknown>>()
 export async function toggleLike(router: Router, p: FeedPost, slug = '') {
   if (!(await signedIn(router, slug))) return
   const on = !p.liked
   p.liked = on
   p.likes = Math.max(0, p.likes + (on ? 1 : -1))
+  const req = (liking.get(p.id) ?? Promise.resolve()).catch(() => null).then(() => likePost(p.id, on))
+  liking.set(p.id, req)
   try {
-    p.likes = (await likePost(p.id, on)).likes
+    const out = await req
+    if (liking.get(p.id) !== req) return
+    liking.delete(p.id)
+    p.likes = out.likes; p.liked = out.liked
   } catch (e) {
+    if (liking.get(p.id) !== req) return
+    liking.delete(p.id)
     p.liked = !on
     p.likes = Math.max(0, p.likes + (on ? -1 : 1))
     note(communityError(e))

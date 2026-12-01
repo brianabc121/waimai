@@ -80,10 +80,12 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	if !ok {
 		return "", ErrNotFound
 	}
-	// refused before the work: as many in an hour as the rider chat allows
+	// refused before the work: as many in an hour as the rider chat allows,
+	// in each conversation (the platform's support answers many customers:
+	// review 58fcf7d M19)
 	var n int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_media WHERE owner=$1 AND kind=$2 AND created_at > now() - interval '1 hour'`,
-		self, kind).Scan(&n); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM chat_media WHERE owner=$1 AND peer=$2 AND kind=$3 AND created_at > now() - interval '1 hour'`,
+		self, peer, kind).Scan(&n); err != nil {
 		return "", err
 	}
 	if n >= perHour {
