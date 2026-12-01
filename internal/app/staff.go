@@ -309,11 +309,19 @@ func keepAnOwner(ctx context.Context, tx pgx.Tx, branchID, leaving int64) error 
 var errSeniorElsewhere = Err(http.StatusForbidden, "OWNER_ONLY",
 	"this person is an owner or manager at another store: only that store's owner can change their account")
 
+// errElsewhere: the account works at another store the actor does not
+// manage, and a change to the account reaches there (review 2e50bcc H01).
+var errElsewhere = Err(http.StatusForbidden, "ELSEWHERE",
+	"this person also works at a store you do not manage: only someone who manages them there, or they themselves, can change their account")
+
 // accountChangeAllowed refuses a change to the account itself (not to the
-// role here) of someone who is an owner or manager at another store whose
-// owner the actor is not: a manager here must not get a way into a store
-// the person runs (review 58fcf7d M1). Disabling also keeps an active owner
-// at every store the person owns.
+// role here) of someone who works at another store the actor cannot manage
+// them in: the password, sign-in name, number and disabling reach every store
+// the account is at, so a manager here must not get a way into another one
+// (review 58fcf7d M1, review 2e50bcc H01). At each other store the actor must
+// be its owner when the person is an owner or manager there, else its owner
+// or one allowed to manage its staff. The person may always change their own.
+// Disabling also keeps an active owner at every store the person owns.
 func accountChangeAllowed(ctx context.Context, tx pgx.Tx, branchID, userID int64, by *User, disabling bool) error {
 	if userID == by.ID {
 		return nil
@@ -335,8 +343,12 @@ func accountChangeAllowed(ctx context.Context, tx pgx.Tx, branchID, userID int64
 		return err
 	}
 	for _, h := range roles {
-		if senior(h.role) && by.RoleIn(h.branch) != "owner" {
+		owner := by.RoleIn(h.branch) == "owner"
+		if senior(h.role) && !owner {
 			return errSeniorElsewhere
+		}
+		if !owner && !by.Can(h.branch, PermStaffManage) {
+			return errElsewhere
 		}
 		if disabling && h.role == "owner" {
 			if err := keepAnOwner(ctx, tx, h.branch, userID); err != nil {

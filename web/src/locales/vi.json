@@ -7917,5 +7917,7 @@
  "ps.no_map": "Cửa hàng chưa đặt vị trí trên bản đồ: bài này không vào quảng trường gần đây, chỉ hiện ở trang cửa hàng và mục \"Theo dõi\" của khách",
  "ps.no_map_go": "Đặt vị trí cửa hàng",
  "pz.places": "Gồm {list} · {n} thành phố",
- "pz.sep": ", "
+ "pz.sep": ", ",
+ "st.e.ELSEWHERE": "Người này còn làm ở cửa hàng mà bạn không quản lý: tài khoản (mật khẩu, tên đăng nhập, số điện thoại, tạm ngưng) phải do chủ cửa hàng đó hoặc chính họ thay đổi",
+ "ch.err_CHAT_BRANDS_OPENIM": "Bạn chỉ phụ trách một số thương hiệu, kênh tin nhắn hiện tại không tách được thương hiệu. Hãy nhờ nền tảng chuyển kênh tin nhắn sang \"hệ thống này\" trong \"Cài đặt khóa\""
 }

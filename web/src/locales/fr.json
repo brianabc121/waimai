@@ -7917,5 +7917,7 @@
  "ps.no_map": "Le commerce n'est pas encore sur la carte : ce message n'apparaît pas sur la place, seulement sur la page du commerce et dans « Abonnements »",
  "ps.no_map_go": "Placer le commerce sur la carte",
  "pz.places": "Comprend {list} · {n} villes",
- "pz.sep": ", "
+ "pz.sep": ", ",
+ "st.e.ELSEWHERE": "Cette personne travaille aussi dans un établissement que vous ne gérez pas : son compte (mot de passe, identifiant, téléphone, désactivation) doit être modifié par le propriétaire de cet établissement ou par elle-même",
+ "ch.err_CHAT_BRANDS_OPENIM": "Vous ne travaillez que sur certaines marques et la messagerie actuelle ne sait pas les séparer. Demandez à la plateforme de passer la messagerie sur « ce système » dans les réglages des clés"
 }

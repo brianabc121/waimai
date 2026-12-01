@@ -97,6 +97,7 @@ extend({
   'st.e.USERNAME_TAKEN': ['这个登录账号已经有人用了', 'That username is taken'],
   'st.e.FORBIDDEN': ['你的角色不能做这件事', 'Your role cannot do this'],
   'st.e.OWNER_ONLY': ['只有店主能任命和管理经理、店主', 'Only an owner can appoint or manage managers and owners'],
+  'st.e.ELSEWHERE': ['这位员工也在你管不到的门店上班：账号（密码、登录名、手机号、停用）要请那家店的店主或员工本人改', 'They also work at a store you do not manage: their account (password, username, phone, disabling) must be changed by that store\'s owner or by themselves'],
   'st.e.READ_ONLY': ['平台查看模式，只能看不能改', 'Platform view: read-only'],
   'wk.att.title': ['我的考勤', 'My attendance'], 'wk.att.days': ['出勤', 'Days worked'], 'wk.att.n_days': ['{n} 天', '{n} days'],
   'wk.att.hours': ['工时（小时:分）', 'Hours (h:mm)'], 'wk.att.show': ['看每一班（{n}）', 'Show shifts ({n})'], 'wk.att.hide': ['收起', 'Hide'],

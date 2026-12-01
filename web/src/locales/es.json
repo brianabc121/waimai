@@ -7917,5 +7917,7 @@
  "ps.no_map": "La tienda aún no está en el mapa: esta publicación no entra en la plaza, solo en la página de la tienda y en «Siguiendo»",
  "ps.no_map_go": "Ubicar la tienda en el mapa",
  "pz.places": "Incluye {list} · {n} ciudades",
- "pz.sep": ", "
+ "pz.sep": ", ",
+ "st.e.ELSEWHERE": "También trabaja en un local que no gestionas: su cuenta (contraseña, usuario, teléfono, desactivación) la debe cambiar el dueño de ese local o la propia persona",
+ "ch.err_CHAT_BRANDS_OPENIM": "Solo trabajas con algunas marcas y el canal de mensajes actual no las separa. Pide a la plataforma que cambie el canal de mensajes a «este sistema» en la configuración de claves"
 }

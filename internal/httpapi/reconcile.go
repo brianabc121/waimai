@@ -46,7 +46,7 @@ func (s *Server) savePlatformPayout(c *gin.Context, bid int64) {
 
 func (s *Server) deletePlatformPayout(c *gin.Context, bid int64) {
 	if id, ok := idParam(c, "pid"); ok {
-		reply(c, gin.H{"ok": true}, s.App.DeletePlatformPayout(c, bid, id, staffActor(c)))
+		reply(c, gin.H{"ok": true}, s.App.DeletePlatformPayout(c, bid, id, staffActor(c), myBrands(c, bid)))
 	}
 }
 
@@ -225,7 +225,7 @@ func (s *Server) reconcileChecks(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SetPaymentChecks(c, bid, in.OrderIDs, in.Status, in.Note, staffActor(c)))
+	reply(c, gin.H{"ok": true}, s.App.SetPaymentChecks(c, bid, in.OrderIDs, in.Status, in.Note, staffActor(c), myBrands(c, bid)))
 }
 
 func (s *Server) cashCount(c *gin.Context, bid int64) {

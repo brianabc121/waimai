@@ -625,6 +625,7 @@ extend({
   'ch.err_RECALL_LATE': ['发出超过 15 分钟，不能撤回了', 'It has been more than 15 minutes; this message can no longer be unsent'],
   'ch.err_CHAT_DOWN': ['聊天暂时不可用，请稍后再试，急事请打电话', 'Chat is unavailable right now. Try again later, or call.'],
   'ch.err_CHAT_OFF': ['聊天功能暂时没有开通', 'Chat is not available yet'],
+  'ch.err_CHAT_BRANDS_OPENIM': ['你只管部分品牌，现在的消息通道分不开品牌。请平台在后台“密钥设置”把消息通道切到“本系统”后再用', 'You work on some brands only, and the current chat engine cannot keep brands apart. Ask the platform to switch the chat engine to "this system" in key settings.'],
   'ch.err_CHAT_MUTED': ['你暂时不能发消息，如有疑问请联系平台客服', 'You cannot send messages for now. Contact support if this is a mistake.'],
   'ch.err_CHAT_CLOSED': ['暂时无法联系这家店，请打电话', 'This store cannot be messaged right now. Please call.'],
   'ch.err_CHAT_BLOCKED': ['暂时无法联系这家店，请打电话', 'This store cannot be messaged right now. Please call.'],
