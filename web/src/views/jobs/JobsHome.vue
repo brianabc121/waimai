@@ -3,15 +3,19 @@
 // the plaza's three channels since 2026-12-01 (PlazaFrame: the mall's place
 // and the search are in the plaza's bar): nearest / newest / best paid, a
 // filter, the kinds of job in a row, and the jobs of stores near the mall's
-// place. No guessing what someone likes.
+// place. No guessing what someone likes. It is read in the plaza's city
+// (docs/PLAZA_RADIUS_DESIGN.md §6.5): "全城" is the city's 100 km, then
+// what is farther in its country; 3–10 km are from where the customer is.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { FILTER_PERKS, catName, jobError, jobs, langName, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
 import { mall, regionName, shortPlace, start } from '../../mall'
+import { channelCity, type PlazaCity } from '../../plaza'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
+import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import JobItem from './JobItem.vue'
 
@@ -25,6 +29,9 @@ const list = ref<JobCard[] | null>(null)
 const cats = ref<string[]>([])
 const more = ref(false), busy = ref(false), error = ref(''), on = ref(true)
 const showLoc = ref(false), showFilter = ref(false)
+const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
+// past the city's 100 km, once "全城" is all shown
+const far = ref<JobCard[]>([]), farMore = ref(false)
 const applied = ref(new Set<number>())
 const noCard = ref(false)
 
@@ -32,33 +39,52 @@ const spot = computed(() => {
   const l = mall.loc
   return l && l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : null
 })
-const place = computed(() => mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc'))
+const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
+const ranged = computed(() => !!(spot.value || city.value))
+const rangeName = computed(() => ask.km ? t('jb.range', { km: ask.km }) : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city'))
 const filters = computed(() => (ask.kind ? 1 : 0) + ask.perks.length + (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
 const narrowed = computed(() => !!(ask.cat || ask.q || filters.value))
 
 let seq = 0
+const asked = (offset: number, isFar = false) => ({
+  lat: spot.value?.lat, lng: spot.value?.lng, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, perks: ask.perks, lang: ask.lang,
+  min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
+  km: ranged.value ? ask.km : undefined, plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
+})
 async function load(reset = true) {
   const n = ++seq
   busy.value = true; error.value = ''
+  if (reset) { far.value = []; farMore.value = false }
   try {
-    const p = await jobs({
-      lat: spot.value?.lat, lng: spot.value?.lng, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, perks: ask.perks, lang: ask.lang,
-      min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
-      km: spot.value ? ask.km : undefined, offset: reset ? 0 : list.value?.length ?? 0,
-    })
+    const p = await jobs(asked(reset ? 0 : list.value?.length ?? 0))
     if (n !== seq) return
     list.value = reset ? p.jobs : [...(list.value ?? []), ...p.jobs]
     more.value = p.more; on.value = p.on; cats.value = p.cats
+    if (!p.more && !ask.km && city.value) {
+      const f = await jobs(asked(0, true))
+      if (n !== seq) return
+      far.value = f.jobs; farMore.value = f.more
+    }
   } catch (e) { if (n === seq) error.value = jobError(e) }
   if (n === seq) busy.value = false
 }
-watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.sort, ask.km].join('|'), () => void load())
+async function loadFar() {
+  const n = seq
+  busy.value = true
+  try {
+    const f = await jobs(asked(far.value.length, true))
+    if (n === seq) { far.value = [...far.value, ...f.jobs]; farMore.value = f.more }
+  } catch (e) { if (n === seq) error.value = jobError(e) }
+  if (n === seq) busy.value = false
+}
+watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.sort, ask.km, city.value?.id].join('|'), () => void load())
+function pickCity(c: PlazaCity) { pick(c) }
 
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
 function resetFilter() { ask.kind = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
 function applyFilter() { showFilter.value = false; void load() }
-const kmText = (k: number) => k ? `${k} km` : t('jb.city')
+const kmText = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
 
 async function goCard() {
   if (!(await loadCustomer())) { void router.push(loginRoute('/me/jobs/card')); return }
@@ -66,8 +92,8 @@ async function goCard() {
 }
 
 onMounted(async () => {
-  void load()
   void start()
+  if (!(await initCity())) void load()
   if (await loadCustomer()) {
     const [apps, card] = await Promise.all([myApplications().catch(() => null), mySeekerCard().catch(() => null)])
     applied.value = new Set((apps?.applications ?? []).filter(a => a.status !== 'withdrawn').map(a => a.job.id))
@@ -77,8 +103,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PlazaFrame channel="jobs" data-testid="jobs-home" :where="place" where-id="jobs-loc"
-    v-model="typed" :query="ask.q" :placeholder="t('jb.search_ph')" search-id="jobs-search" @search="search" @clear="typed = ''; ask.q = ''" @where="showLoc = true">
+  <PlazaFrame channel="jobs" data-testid="jobs-home" :where="place" where-id="jobs-loc" :country="city?.country"
+    v-model="typed" :query="ask.q" :placeholder="t('jb.search_ph')" search-id="jobs-search" @search="search" @clear="typed = ''; ask.q = ''"
+    @where="cityList ? choosing = true : showLoc = true">
     <div v-if="noCard" class="cardtip" data-testid="jobs-card-tip">
       <span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
       <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
@@ -89,7 +116,7 @@ onMounted(async () => {
         <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" role="tab" :aria-selected="ask.sort === s" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
       </div>
       <div class="pz-end">
-        <span v-if="spot">{{ ask.km ? t('jb.range', { km: ask.km }) : t('jb.city') }}</span>
+        <span v-if="ranged" data-testid="jobs-range">{{ rangeName }}</span>
         <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="jobs-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
       </div>
@@ -108,7 +135,14 @@ onMounted(async () => {
       </div>
       <div v-if="!list.length" class="card empty" data-testid="jobs-none">{{ narrowed ? t('jb.none_filtered') : t('jb.none') }}</div>
       <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="jobs-more" @click="load(false)">{{ t('jb.more') }}</button>
-      <p v-else-if="spot && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
+      <template v-else-if="far.length && city">
+        <div class="farline" data-testid="jobs-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
+        <div class="jlist" :class="{ dim: busy }" data-testid="jobs-far-list">
+          <JobItem v-for="j in far" :key="j.id" :job="j" :applied="applied.has(j.id)" />
+        </div>
+        <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="jobs-far-more" @click="loadFar">{{ t('jb.more') }}</button>
+      </template>
+      <p v-else-if="ranged && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
     </template>
     <CityLinks kind="jobs" />
 
@@ -127,7 +161,7 @@ onMounted(async () => {
             <div class="chips"><button v-for="p in FILTER_PERKS" :key="p" type="button" :class="{ on: ask.perks.includes(p) }" :data-fperk="p" @click="toggle(ask.perks, p)">{{ perkName(p) }}</button></div>
             <h4>{{ t('jb.f.lang') }}</h4>
             <div class="chips"><button v-for="l in FILTER_LANGS" :key="l" type="button" :class="{ on: ask.lang === l }" @click="ask.lang = ask.lang === l ? '' : l">{{ langName(l) }}</button></div>
-            <template v-if="spot"><h4>{{ t('jb.f.km') }}</h4>
+            <template v-if="ranged"><h4>{{ t('jb.f.km') }}</h4>
               <div class="chips"><button v-for="k in KMS" :key="k" type="button" :class="{ on: ask.km === k }" @click="ask.km = k">{{ kmText(k) }}</button></div></template>
           </div>
           <div class="sheet-foot two">
@@ -137,6 +171,7 @@ onMounted(async () => {
         </form>
       </div>
       <MallLocation v-if="showLoc" @close="showLoc = false" />
+      <PlazaCities v-if="choosing && cityList" :list="cityList" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
     </template>
   </PlazaFrame>
 </template>
@@ -149,6 +184,8 @@ onMounted(async () => {
 .cardtip small { display: block; color: #8a6d4f; font-size: 12px; }
 .grow { flex: 1; min-width: 0; }
 .jlist { display: grid; gap: 10px; }
+.farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
+.farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
 .jlist.dim { opacity: .6; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
 .end { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0; }

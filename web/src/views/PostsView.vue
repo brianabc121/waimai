@@ -136,7 +136,7 @@ const cur = computed(() => currentRole()?.currency || 'PHP')
 
     <template v-if="compose">
       <h2 class="ps-h2">{{ compose.post ? t('ps.edit') : t('ps.new') }}</h2>
-      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :ai-write="!!data?.ai_write" @done="done" @cancel="compose = null" />
+      <PostCompose :bid="bid" :brands="brands" :brand="brand" :post="compose.post" :ai-write="!!data?.ai_write" :reach="data?.reach" @done="done" @cancel="compose = null" />
     </template>
 
     <template v-else>

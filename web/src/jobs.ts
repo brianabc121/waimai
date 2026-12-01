@@ -66,7 +66,9 @@ export const JOB_REPORT_REASONS = ['fee', 'place', 'pay', 'discrim', 'harass', '
 export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'other'] as const
 
 // ---- anyone ----
-export interface JobAsk { lat?: number; lng?: number; cat?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number }
+export interface JobAsk { lat?: number; lng?: number; cat?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
+  // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
+  plaza?: number; far?: 1 }
 function query(a: Record<string, unknown>): string {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(a)) {
@@ -222,7 +224,7 @@ extend({
   'jb.home_top': ['最高 {pay}', 'Up to {pay}'],
   // the channel (§7.3)
   'jb.mine': ['我的求职', 'My jobs'],
-  'jb.near': ['附近', 'Near'], 'jb.range': ['范围 {km} km', 'Within {km} km'], 'jb.city': ['全城', 'Whole city'],
+  'jb.near': ['附近', 'Near'], 'jb.range': ['范围 {km} km', 'Within {km} km'], 'jb.city': ['全城', 'Whole city'], 'jb.city_km': ['全城（{km} 公里）', 'Whole city ({km} km)'],
   'jb.search_ph': ['搜职位、店名', 'Search jobs or stores'],
   'jb.all': ['全部', 'All'],
   'jb.sort.near': ['附近', 'Nearest'], 'jb.sort.new': ['最新', 'Newest'], 'jb.sort.pay': ['工资高', 'Best paid'],

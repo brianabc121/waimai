@@ -1,7 +1,7 @@
 // The plaza (docs/FEED_PLAZA_DESIGN.md §7–§10): the cities and their posts,
 // what customers write there, people's pages, privacy, blocking, closing an
 // account; what the pages read and send, and their texts.
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { sendFile } from './directUpload'
 import { extend, intlTag, locale, t } from './i18n'
@@ -9,7 +9,8 @@ import { mall } from './mall'
 import type { CardView } from './cards'
 import { communityError, type FeedPost, type PostFace } from './posts'
 
-export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string }
+// radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
+export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
@@ -59,12 +60,47 @@ export function chooseCity(id: number) {
 export const plazaPath = (c: PlazaCity) => c.slug ? `/plaza/${c.country.toLowerCase()}/${c.slug}` : '/plaza'
 
 export const plazaCities = () => get<PlazaCityList>(`/plaza/cities?${at()}&${lang()}`)
-export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number }) {
+// far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4)
+export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean }) {
   const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
+  if (q.far) p.set('far', '1')
   const h = here()
   if (h) { p.set('lat', String(h[0])); p.set('lng', String(h[1])) }
   return get<PlazaPage>(`/plaza/${id}/feed?${p}`)
 }
+// where a post would go (PLAZA_RADIUS_DESIGN §7): about the store of an order,
+// or from a point of the customer's, or the city they look at
+export interface PostWhere { city: PlazaCity | null; area: string; by: 'store' | 'position' | 'address' | 'order' | 'city' }
+export function postWhere(q: { at?: [number, number] | null; city?: number; order?: number }) {
+  const p = new URLSearchParams({ lang: locale.value })
+  if (q.at) { p.set('lat', String(q.at[0])); p.set('lng', String(q.at[1])) }
+  if (q.city) p.set('city', String(q.city))
+  if (q.order) p.set('order', String(q.order))
+  return get<PostWhere>(`/customer/posts/where?${p}`)
+}
+
+// the city the plaza's three channels are read in (PLAZA_RADIUS_DESIGN
+// §6.5): the one chosen on this device, else where the customer is
+export function channelCity() {
+  const list = ref<PlazaCityList | null>(null)
+  const city = ref<PlazaCity | null>(null)
+  const choosing = ref(false)
+  async function init() {
+    try {
+      const l = await plazaCities()
+      list.value = l
+      const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
+      city.value = all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+    } catch { /* the channel reads around the reader then */ }
+    return city.value
+  }
+  function pick(c: PlazaCity) { chooseCity(c.id); city.value = c; choosing.value = false }
+  return { list, city, choosing, init, pick }
+}
+
+// how far a card says it is: whole km, 0 for "within one" (§6.3)
+export const kmName = (km: number) => km < 1 ? t('pz.km_in1') : t('pz.km', { km })
+
 export const personPage = (handle: string, offset = 0) => get<PersonPage>(`/people/${encodeURIComponent(handle)}?offset=${offset}&${lang()}`)
 export const createPost = (p: CustomerPostIn, key = newKey()) => post<{ id: number; status: string }>('/customer/posts', p, { 'Idempotency-Key': key })
 export const editMyPost = (id: number, p: CustomerPostIn) => put<{ id: number; status: string }>(`/customer/posts/${id}`, p)
@@ -230,6 +266,23 @@ extend({
   'pz.edit_until': ['{time} 前可以修改', 'Can be changed until {time}'],
   'pz.need_order': ['要先有一张完成的订单才能发言和评论', 'You can post and comment once you have had an order'],
   'pz.discard': ['放弃这次编辑？', 'Discard this post?'],
+  // a city and 100 km around it (docs/PLAZA_RADIUS_DESIGN.md)
+  'pz.km': ['{km} 公里', '{km} km'], 'pz.km_in1': ['1 公里内', 'Within 1 km'],
+  'pz.radius': ['附近 {km} 公里', 'Within {km} km'],
+  'pz.far_line': ['附近 {km} 公里就这些了 · 下面是更远的', 'That is all within {km} km · farther away below'],
+  'pz.w_title': ['会出现在', 'Shows in'],
+  'pz.w_city': ['{city} · 附近 {km} 公里', '{city} · within {km} km'],
+  'pz.w_at': ['位置：{area} 附近（不显示准确地址）', 'Near {area} (the exact place is never shown)'],
+  'pz.w_store': ['位置：标记的店铺所在地', 'Where the tagged store is'],
+  'pz.w_by.position': ['用的是你现在的位置', 'From where you are now'],
+  'pz.w_by.address': ['没有定位，用的是你的收货地址', 'No position: from your address'],
+  'pz.w_by.order': ['没有定位和收货地址，用的是最近一单的店', 'No position or address: from the store of your last order'],
+  'pz.w_by.city': ['没有你的位置，用的是正在看的城市', 'No place of yours: from the city you are looking at'],
+  'pz.w_change': ['换位置', 'Change'],
+  'pz.w_sheet': ['这条发在哪', 'Where this goes'],
+  'pz.w_here': ['现在的位置', 'Where you are now'],
+  'pz.w_addr': ['收货地址', 'Address'],
+  'pz.w_note': ['只能用你自己的位置或收货地址，不能选别的城市。标了店的发言，位置就是那家店', 'Only your own position or addresses, never another city. A post that tags a store is where the store is.'],
   // a person's page (§9.1)
   'pz.posts_n': ['发言', 'Posts'], 'pz.likes_n': ['获赞', 'Likes'], 'pz.stores_eaten': ['吃过的店', 'Stores'],
   'pz.no_page': ['TA 没有公开主页', 'This page is not public'],

@@ -992,6 +992,10 @@ type JobQuery struct {
 	// DistKm: how far; 0 is the whole city
 	DistKm int
 	Offset int
+	// PlazaID: the city the plaza's channels are read in (PLAZA_RADIUS_DESIGN
+	// §6.5): "全城" is its circle; Far what is past it, in its country
+	PlazaID int64
+	Far     bool
 }
 
 // JobPage is a page of the channel.
@@ -1089,9 +1093,46 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		where += ` AND (j.title ILIKE ` + arg(like) + ` OR b.name ILIKE $` + fmt.Sprint(len(args)+1) +
 			` OR EXISTS (SELECT 1 FROM brands x WHERE x.id = j.brand_id AND (x.name ILIKE $` + fmt.Sprint(len(args)+1) + ` OR x.name_en ILIKE $` + fmt.Sprint(len(args)+1) + `)))`
 	}
-	list, err := a.candidateJobs(ctx, q.Lat, q.Lng, km, where, args...)
+	city, err := circleOf(ctx, a.DB, q.PlazaID)
 	if err != nil {
 		return nil, err
+	}
+	var list []*JobCard
+	switch {
+	case city == nil && q.Far:
+		list = []*JobCard{}
+	case city == nil:
+		list, err = a.candidateJobs(ctx, q.Lat, q.Lng, km, where, args...)
+	default:
+		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
+		where += ` AND upper(coalesce(nullif(b.country_code, ''), 'PH')) = ` + arg(city.Country)
+		var at *LatLng
+		if q.Lat != nil && q.Lng != nil {
+			at = &LatLng{*q.Lat, *q.Lng}
+		}
+		from := city.origin(at)
+		switch {
+		case q.Far:
+			if list, err = a.candidateJobs(ctx, nil, nil, 0, where, args...); err == nil {
+				list = slices.DeleteFunc(list, func(c *JobCard) bool {
+					return c.lat == nil || c.lng == nil || city.holds(LatLng{*c.lat, *c.lng})
+				})
+			}
+		case q.DistKm > 0:
+			list, err = a.candidateJobs(ctx, &from[0], &from[1], km, where, args...)
+		default:
+			list, err = a.candidateJobs(ctx, &city.Center[0], &city.Center[1], city.RadiusKm, where, args...)
+		}
+		for _, c := range list {
+			m := int(math.Round(metresBetween(*from, LatLng{*c.lat, *c.lng})))
+			c.DistanceM = &m
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if q.Far {
+		q.Sort = "near"
 	}
 	if q.MinPay > 0 && slices.Contains(hireUnits, q.MinUnit) {
 		want := perHour(q.MinPay, q.MinUnit)
