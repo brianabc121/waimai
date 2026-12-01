@@ -66,6 +66,8 @@ var uploadKinds = map[string]uploadKind{
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
 	"news": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin", "editor"}, false},
+	// the picture of a source's signed licence (§6.5): private, read by the desk only
+	"news_doc": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin", "editor"}, false},
 	// the files of a sticker the server made, and the file the platform
 	// uploaded for it (stickers_files.go): put by this server only, never
 	// through a ticket
@@ -659,6 +661,7 @@ var objectRefs = [][2]string{
 	{"sticker_files", "object"},
 	{"sticker_originals", "object"},
 	{"news_images", "object"},
+	{"news_licenses", "file_object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded
@@ -683,6 +686,7 @@ var imageRefs = [][2]string{
 	{"news_articles", "cover"},
 	{"news_articles", "body"},
 	{"news_editors", "avatar"},
+	{"news_topics", "cover"},
 }
 
 // usedImageTokens is a query of the token of every picture in use, once per

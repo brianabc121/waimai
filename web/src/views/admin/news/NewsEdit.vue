@@ -5,7 +5,9 @@
 // where it is from, the comments; on the right where it stands, what it
 // lacks, the checklist and the likeness check, and the steps it may take.
 // Tabs show it as readers and search engines will, its comments (answered
-// as 河马新闻) and its versions.
+// as 河马新闻) and its versions. A licensed copy names its licence; a link
+// is a title, a sentence and the original's address. "AI 初稿" drafts from
+// the reference text and lists the facts the editor ticks off.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { t } from '../../../i18n'
@@ -13,9 +15,10 @@ import { countryName } from '../../../coupons'
 import { fmtDateTime } from '../util'
 import type { NewsBlock, NewsSource } from '../../../news'
 import {
-  approveComment, BODY_RUNES, bodyPicture, CHECKS, copyArticle, coverFrom, CREDIT_KINDS, deleteDraft, DEK_MAX, deskArticle, deskComments, deskError, deskInfo,
-  hideComment, IMPACT_MAX, KINDS, missingWord, MODES, newsSources, pickComment, replyComment, saveArticle, SCOPES, SENSITIVE, setCommentMode, similarSentences,
-  SOURCE_USES, stepArticle, TITLE_MAX, titleCover, WEIGHTS, type NewsDeskArticle, type NewsDeskComment, type NewsDeskInfo, type NewsIn, type NewsSourceRow, type NewsStep,
+  approveComment, BODY_RUNES, bodyPicture, checksOf, copyArticle, coverFrom, CREDIT_KINDS, deleteDraft, DEK_MAX, deskArticle, deskComments, deskError, deskInfo,
+  draftNews, hideComment, IMPACT_MAX, KINDS, missingWord, MODES, newsLicenses, newsSources, pickComment, replyComment, saveArticle, SCOPES, SENSITIVE,
+  setCommentMode, similarSentences, SOURCE_USES, stepArticle, TITLE_MAX, titleCover, WEIGHTS, type NewsDeskArticle, type NewsDeskComment, type NewsDeskInfo,
+  type NewsDraft, type NewsIn, type NewsLicense, type NewsSourceRow, type NewsStep,
 } from './newsAdmin'
 
 const props = defineProps<{ id?: string }>()
@@ -30,6 +33,7 @@ const blank = (): NewsIn => ({
   kind: 'report', lang: 'zh', title: '', dek: '', body: [{ t: 'p', x: '' }], impact: ['', ''], cover: null, section_id: 0, scope: 'country', country: '',
   plaza_id: 0, weight: 'normal', pinned_until: null, sensitive: [], comment_mode: '', comment_days: 7, push: false, used_ai: false,
   sources: [{ name: '', url: '', title: '', use: 'ref' }], checks: {}, refs: '', publish_at: null, correction: '', note: '',
+  topic_id: 0, license_id: 0, link_url: '', facts: [],
 })
 const f = reactive<NewsIn>(blank())
 const isNew = computed(() => !props.id)
@@ -43,6 +47,7 @@ function fill(x: NewsDeskArticle) {
     weight: x.weight, pinned_until: x.pinned_until, sensitive: [...(x.sensitive ?? [])], comment_mode: x.comment_mode, comment_days: x.comment_days,
     push: x.push, used_ai: x.used_ai, sources: x.sources.length ? x.sources.map(s => ({ ...s })) : [{ name: '', url: '', title: '', use: 'ref' }],
     checks: { ...x.checks }, refs: x.refs, publish_at: x.publish_at, correction: '', note: '',
+    topic_id: x.topic_id ?? 0, license_id: x.license_id ?? 0, link_url: x.link_url ?? '', facts: (x.facts ?? []).map(k => ({ ...k })),
   })
   a.value = x
   similar.value = x.similar ?? []
@@ -52,8 +57,8 @@ function fill(x: NewsDeskArticle) {
 
 onMounted(async () => {
   try {
-    const [i, lib] = await Promise.all([deskInfo(), newsSources().catch(() => [])])
-    info.value = i; library.value = lib.filter(s => s.status !== 'off')
+    const [i, lib, lics] = await Promise.all([deskInfo(), newsSources().catch(() => []), newsLicenses().catch(() => [])])
+    info.value = i; library.value = lib.filter(s => s.status !== 'off'); licenses.value = lics
     if (props.id) fill(await deskArticle(Number(props.id)))
     else {
       const sec = i.sections.find(s => s.active)
@@ -69,6 +74,11 @@ onBeforeRouteLeave(() => !state.dirty || !editable.value || confirm(t('ad.nw.lea
 
 // ---- what the story is ----
 const section = computed(() => info.value?.sections.find(s => s.id === f.section_id))
+const isLink = computed(() => f.kind === 'link'), isRepost = computed(() => f.kind === 'repost')
+// a licensed copy's licence: one of the whole text, in force (§4.2)
+const licenses = ref<NewsLicense[]>([])
+const fullLicenses = computed(() => licenses.value.filter(l => l.scope === 'full' && (l.usable || l.id === f.license_id)))
+const topics = computed(() => (info.value?.topics ?? []).filter(x => x.active || x.id === f.topic_id))
 watch(() => f.section_id, (_, was) => {
   // a new section brings its comments and its place (§6.6)
   if (!was) return
@@ -152,16 +162,18 @@ const needsReview = computed(() => !!section.value && (section.value.review || s
 const missing = computed(() => {
   const m: string[] = []
   if (!f.title.trim() || len(f.title) > TITLE_MAX) m.push('title')
-  if (len(f.dek) > DEK_MAX) m.push('dek')
-  if (bodyRunes.value < lim.value[0] || bodyRunes.value > lim.value[1]) m.push('body')
+  if (len(f.dek) > DEK_MAX || isLink.value && !f.dek.trim()) m.push('dek')
+  if (isLink.value) { if (!f.link_url.trim()) m.push('link') } else if (bodyRunes.value < lim.value[0] || bodyRunes.value > lim.value[1]) m.push('body')
   const imp = f.impact.filter(x => x.trim()).length
   if (f.kind === 'report' && (imp < 2 || imp > IMPACT_MAX)) m.push('impact')
   if (!f.sources.some(s => s.name.trim())) m.push('sources')
+  if (isRepost.value && !fullLicenses.value.some(l => l.id === f.license_id && l.usable)) m.push('license')
   if (!f.cover && f.kind === 'report') m.push('cover')
   if (f.cover && !['own', 'title'].includes(f.cover.credit_kind) && !f.cover.credit) m.push('cover_credit')
-  if (f.body.some(b => b.t === 'img' && !b.credit?.trim())) m.push('img_credit')
-  if (CHECKS.some(k => !f.checks[k]) || f.used_ai && !f.checks.ai) m.push('checks')
-  if (similar.value.length) m.push('similar')
+  if (!isLink.value && f.body.some(b => b.t === 'img' && !b.credit?.trim())) m.push('img_credit')
+  if (checksOf(f.kind).some(k => !f.checks[k]) || f.used_ai && !f.checks.ai) m.push('checks')
+  if (f.facts.some(x => !x.ok)) m.push('facts')
+  if ((f.kind === 'report' || f.kind === 'brief') && similar.value.length) m.push('similar')
   if (f.scope === 'country' && !f.country || f.scope === 'city' && !f.plaza_id) m.push('where')
   if (!section.value) m.push('section')
   return m
@@ -169,12 +181,16 @@ const missing = computed(() => {
 
 // what goes to the server: empty rows left out
 function clean(): NewsIn {
+  const link = f.kind === 'link'
   return {
     ...f,
     title: f.title.trim(), dek: f.dek.trim(),
-    body: f.body.filter(b => b.t === 'img' ? !!b.url : b.t === 'store' ? !!b.id : b.t === 'ul' ? !!b.items?.length : !!b.x?.trim())
+    body: link ? [] : f.body.filter(b => b.t === 'img' ? !!b.url : b.t === 'store' ? !!b.id : b.t === 'ul' ? !!b.items?.length : !!b.x?.trim())
       .map(b => b.t === 'store' ? { t: 'store', id: Number(b.id) } : b),
-    impact: f.impact.map(x => x.trim()).filter(Boolean),
+    impact: link ? [] : f.impact.map(x => x.trim()).filter(Boolean),
+    cover: link ? null : f.cover,
+    link_url: link ? f.link_url.trim() : '',
+    license_id: f.kind === 'repost' ? f.license_id : 0,
     sources: f.sources.filter(s => s.name.trim() || s.url.trim()).map(s => ({ ...s, name: s.name.trim(), url: s.url.trim(), title: s.title?.trim() })),
     comment_mode: f.comment_mode || section.value?.comment_mode || 'open',
     comment_days: f.comment_days ?? 7,
@@ -248,6 +264,29 @@ const saveMode = () => cAct(async () => { await setCommentMode(a.value!.id, mode
 const sendAnswer = () => cAct(async () => { await replyComment(a.value!.id, answer.body.trim(), answer.to); answer.body = ''; answer.to = 0 })
 const whoIs = (c: NewsDeskComment) => c.author.kind === 'editor' ? (c.editor ? t('ad.nw.c.by_editor', { name: c.editor }) : t('ad.nw.brand')) : c.author.name
 
+// ---- "AI 初稿" (§6.3): from the reference text; every line is the editor's to check ----
+const draft = ref<NewsDraft | null>(null), drafting = ref(false), pickTitle = ref(0)
+async function askDraft() {
+  if (!f.refs.trim()) { state.error = t('ad.nw.ai.need_refs'); return }
+  drafting.value = true; state.error = ''
+  try { draft.value = await draftNews({ kind: f.kind === 'brief' ? 'brief' : 'report', refs: f.refs, sources: clean().sources }); pickTitle.value = 0 }
+  catch (e) { state.error = deskError(e) }
+  drafting.value = false
+}
+function useDraft() {
+  const d = draft.value
+  if (!d) return
+  const has = f.title.trim() || f.dek.trim() || bodyRunes.value > 0
+  if (has && !confirm(t('ad.nw.ai.replace_ask'))) return
+  f.title = d.titles[pickTitle.value] ?? d.titles[0] ?? f.title
+  f.dek = d.dek
+  f.body = d.body.length ? d.body.map(b => ({ ...b })) : [{ t: 'p', x: '' }]
+  if (f.kind === 'report') f.impact = d.impact.length ? [...d.impact] : ['', '']
+  f.facts = d.facts.map(x => ({ x: x.x, ok: false }))
+  f.used_ai = true
+  draft.value = null
+}
+
 // ---- the preview ----
 const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
 </script>
@@ -286,6 +325,18 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
           <label>{{ t('ad.nw.f.weight') }}<select v-model="f.weight"><option v-for="w in WEIGHTS" :key="w" :value="w">{{ t('ad.nw.w.' + w) }}</option></select></label>
           <label>{{ t('ad.nw.f.pin') }}<input v-model="pinnedUntil" type="datetime-local" /></label>
           <label>{{ t('ad.nw.f.lang') }}<select v-model="f.lang" :disabled="out"><option value="zh">中文</option><option value="en">English</option></select></label>
+          <label>{{ t('ad.nw.f.topic') }}<select v-model.number="f.topic_id" data-testid="nf-topic"><option :value="0">—</option>
+            <option v-for="x in topics" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+          <template v-if="isRepost">
+            <label class="full">{{ t('ad.nw.f.license') }}<select v-model.number="f.license_id" data-testid="nf-license"><option :value="0">—</option>
+              <option v-for="l in fullLicenses" :key="l.id" :value="l.id">{{ l.source }} · {{ l.starts_on }} – {{ l.ends_on || t('ad.nw.s.no_end') }}</option></select></label>
+            <p v-if="!fullLicenses.length" class="full small warnc">{{ t('ad.nw.f.license_none') }}</p>
+            <p class="full small muted">{{ t('ad.nw.f.repost_hint') }}</p>
+          </template>
+          <template v-if="isLink">
+            <label class="full">{{ t('ad.nw.f.link') }}<input v-model="f.link_url" type="url" placeholder="https://" data-testid="nf-link" /></label>
+            <p class="full small muted">{{ t('ad.nw.f.link_hint') }}</p>
+          </template>
         </section>
 
         <section class="card">
@@ -295,7 +346,7 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
             <textarea v-model="f.dek" rows="2" data-testid="nf-dek"></textarea></label>
         </section>
 
-        <section class="card blocks">
+        <section v-if="!isLink" class="card blocks">
           <div class="row between"><b>{{ t('ad.nw.f.body') }}</b>
             <small class="cnt" :class="{ over: bodyRunes < lim[0] || bodyRunes > lim[1] }" data-testid="nf-body-count">{{ t('ad.nw.body_count', { n: bodyRunes, min: lim[0], max: lim[1] }) }}</small></div>
           <div v-for="(b, i) in f.body" :key="i" class="blk" :data-t="b.t">
@@ -318,7 +369,7 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
             <button v-for="k in (['p', 'h', 'ul', 'quote', 'img', 'store'] as const)" :key="k" type="button" class="btn sm" :data-add="k" @click="addBlock(k)">{{ t('ad.nw.b.' + k) }}</button></div>
         </section>
 
-        <section class="card">
+        <section v-if="!isLink" class="card">
           <b>{{ t('ad.nw.f.impact') }}</b><small class="muted">{{ t('ad.nw.f.impact_hint') }}</small>
           <div v-for="(_, i) in f.impact" :key="i" class="row line"><input v-model="f.impact[i]" class="grow" data-testid="nf-impact" />
             <button type="button" class="btn link sm" @click="f.impact.splice(i, 1)">✕</button></div>
@@ -337,10 +388,25 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
             <button type="button" class="btn link sm" @click="f.sources.splice(i, 1)">✕</button>
           </div>
           <button type="button" class="btn sm add1" @click="f.sources.push({ name: '', url: '', title: '', use: 'ref' })">{{ t('ad.nw.add') }}</button>
-          <label class="full">{{ t('ad.nw.f.refs') }}<textarea v-model="f.refs" rows="4" :placeholder="t('ad.nw.f.refs_ph')" data-testid="nf-refs"></textarea></label>
+          <label v-if="!isLink" class="full">{{ t('ad.nw.f.refs') }}<textarea v-model="f.refs" rows="4" :placeholder="t('ad.nw.f.refs_ph')" data-testid="nf-refs"></textarea></label>
+          <div v-if="info?.ai_draft && (f.kind === 'report' || f.kind === 'brief') && editable" class="ai" data-testid="nf-ai">
+            <div class="row"><button type="button" class="btn sm" :disabled="drafting" data-testid="nf-ai-draft" @click="askDraft">✦ {{ drafting ? t('ad.nw.ai.busy') : t('ad.nw.ai.draft') }}</button>
+              <small class="muted">{{ t('ad.nw.ai.hint') }}</small></div>
+            <div v-if="draft" class="draft" data-testid="nf-ai-result">
+              <b>{{ t('ad.nw.ai.titles') }}</b>
+              <label v-for="(x, i) in draft.titles" :key="i" class="chk"><input v-model="pickTitle" type="radio" :value="i" /> {{ x }}</label>
+              <p class="dek">{{ draft.dek }}</p>
+              <p v-for="(b, i) in draft.body" :key="i" class="small">{{ b.x ?? (b.items ?? []).join(' / ') }}</p>
+              <ul v-if="draft.impact.length" class="small"><li v-for="(x, i) in draft.impact" :key="i">{{ x }}</li></ul>
+              <b>{{ t('ad.nw.facts') }}</b>
+              <ul class="small"><li v-for="(x, i) in draft.facts" :key="i">{{ x.x }}</li></ul>
+              <div class="row"><button type="button" class="btn primary sm" data-testid="nf-ai-use" @click="useDraft">{{ t('ad.nw.ai.use') }}</button>
+                <button type="button" class="btn sm" @click="draft = null">{{ t('cancel') }}</button></div>
+            </div>
+          </div>
         </section>
 
-        <section class="card">
+        <section v-if="!isLink" class="card">
           <b>{{ t('ad.nw.f.cover') }}</b><small class="muted">{{ t('ad.nw.cover.hint') }}</small>
           <div class="cvr">
             <div v-if="f.cover" class="cv"><img :src="f.cover.url" alt="" data-testid="nf-cover" /></div>
@@ -377,10 +443,14 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
       <aside class="side">
         <section class="card">
           <b>{{ t('ad.nw.checks') }}</b>
-          <label v-for="k in CHECKS" :key="k" class="chk"><input v-model="f.checks[k]" type="checkbox" :disabled="!editable" :data-check="k" /> {{ t('ad.nw.chk.' + k) }}</label>
+          <label v-for="k in checksOf(f.kind)" :key="k" class="chk"><input v-model="f.checks[k]" type="checkbox" :disabled="!editable" :data-check="k" /> {{ t('ad.nw.chk.' + k) }}</label>
           <label v-if="f.used_ai" class="chk"><input v-model="f.checks.ai" type="checkbox" :disabled="!editable" data-check="ai" /> {{ t('ad.nw.chk.ai') }}</label>
         </section>
-        <section class="card">
+        <section v-if="f.facts.length" class="card" data-testid="nf-facts">
+          <b>{{ t('ad.nw.facts') }}</b><small class="muted">{{ t('ad.nw.facts_hint') }}</small>
+          <label v-for="(x, i) in f.facts" :key="i" class="chk"><input v-model="x.ok" type="checkbox" :disabled="!editable" data-testid="nf-fact" /> {{ x.x }}</label>
+        </section>
+        <section v-if="f.kind === 'report' || f.kind === 'brief'" class="card">
           <b>{{ t('ad.nw.similar') }}</b>
           <p v-if="!similar.length" class="small ok">✓ {{ t('ad.nw.similar_none') }}</p>
           <template v-else><p class="small bad">{{ t('ad.nw.similar_some') }}</p>
@@ -552,5 +622,9 @@ input.big { font-size: 17px; font-weight: 600; }
 .answer .btn { justify-self: end; }
 .cm p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cm.sub { margin-inline-start: 28px; }
+.ai { display: grid; gap: 8px; margin-top: 8px; }
+.ai .draft { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: #fbf8f2; }
+.ai .draft p, .ai .draft ul { margin: 0; }
+.ai .draft .dek { color: #6f5a4b; }
 .ver { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); }
 </style>

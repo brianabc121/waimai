@@ -127,7 +127,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start the server
         run: |
-          CHAT_ENGINE=own STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub MENU_VISION_MODEL=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 \
+          CHAT_ENGINE=own STATIC_DIR=web/dist EMBED_WORKER=true OTP_DEV_ECHO=true GOOGLE_MAPS_API_KEY=stub MENU_VISION_MODEL=stub SEO_NOINDEX=false PAGE_CACHE_SECONDS=0 NEWS_FETCH_LOCAL=true \
             LIVEKIT_URL=ws://127.0.0.1:7880 LIVEKIT_API_KEY=e2e LIVEKIT_API_SECRET=e2e-secret-e2e-secret-e2e-secret-0001 nohup ./bin/api > api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf "$BASE_URL/api/v1/config" > /dev/null && exit 0; sleep 1; done
           cat api.log; exit 1
@@ -182,6 +182,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/seo.cjs
       - name: "News: an editor writes and publishes, a customer comments and passes it on, taken down"
         run: node -r ./e2e/patient-login.cjs e2e/news.cjs
+      - name: "News, second batch: inbox, links, topics, AI draft, complaints, licences, Traditional Chinese"
+        run: node -r ./e2e/patient-login.cjs e2e/news2.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

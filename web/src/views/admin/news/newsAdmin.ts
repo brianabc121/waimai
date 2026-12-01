@@ -1,7 +1,8 @@
 // 河马新闻 in the platform's back office (docs/NEWS_DESIGN.md §6): the desk's
-// list, the writing page, sources, sections and the editors. A news editor
-// signs in here and sees these pages only. Texts are [zh, en]; the prefix is
-// ad.nw.
+// list, the writing page, the inbox, sources and licences, sections and
+// topics, complaints and the editors. A news editor signs in here and sees
+// these pages only. Texts are [zh, en]; the prefix is ad.nw.
+import { reactive } from 'vue'
 import { ApiError, del, get, post, put } from '../../../api'
 import { extend, t } from '../../../i18n'
 import { sendFile } from '../../../directUpload'
@@ -15,7 +16,31 @@ export interface NewsSection {
 export interface NewsPlace { id: number; country: string; name: string; slug: string }
 export interface NewsDeskInfo {
   admin: boolean; can_review: boolean; editor?: NewsEditorRole; sections: NewsSection[]; places: NewsPlace[]; countries: string[]; waiting: number
+  // the second batch: the inbox, licences ending, complaints, topics, what AI does
+  inbox: number; urgent: number; licenses_ending: number; complaints: number; complaints_late: number; topics: NewsTopic[]; ai_draft: boolean; translate: boolean
 }
+export interface NewsFact { x: string; ok: boolean }
+export interface NewsTopic {
+  id: number; slug: string; name: string; names: Record<string, string>; intro: string; cover: NewsCover | null; starts_on: string; ends_on: string
+  active: boolean; articles: number
+}
+export interface NewsLicense {
+  id: number; source_id: number; source: string; scope: 'full' | 'summary' | 'image'; starts_on: string; ends_on: string; may_retitle: boolean
+  may_index: boolean; contact: string; note: string; has_file: boolean; usable: boolean; ending: boolean; ended: boolean; reposts: number; created_at?: string
+}
+export interface NewsLeadItem { id: number; source_id: number; source: string; trust: string; url: string; title: string; summary?: string; lang?: string; published_at?: string }
+export interface NewsLead {
+  id: number; title: string; note?: string; section_id: number; section?: string; country?: string; plaza_id: number; city?: string
+  weight: 'normal' | 'important' | 'urgent'; status: 'new' | 'written' | 'ignored' | 'merged'; merged_into?: number; article_id?: number
+  first_at: string; ai_read: boolean; items: NewsLeadItem[]
+}
+export interface NewsInboxPage { items: NewsLead[]; total: number; counts: Record<string, number>; ai: boolean }
+export interface NewsLinkIn { item_id: number; title: string; dek: string; section_id: number; scope: string; country: string; plaza_id: number }
+export interface NewsComplaint {
+  id: number; article_id: number; title: string; article_status: string; reason: string; body: string; email: string; signed_in: boolean
+  status: 'open' | 'rejected' | 'corrected' | 'removed'; result: string; handled_by?: string; handled_at?: string; created_at: string; overdue: boolean
+}
+export interface NewsDraft { titles: string[]; dek: string; body: NewsBlock[]; impact: string[]; facts: NewsFact[] }
 export interface NewsDeskRow {
   id: number; kind: string; status: string; title: string; section_id: number; section: string; alert: boolean; scope: string; country: string
   plaza?: string; weight: string; pinned: boolean; author_id: number; author: string; mine: boolean; publish_at?: string; published_at?: string
@@ -27,6 +52,8 @@ export interface NewsIn {
   scope: string; country: string; plaza_id: number; weight: string; pinned_until: string | null; sensitive: string[]; comment_mode: string
   comment_days: number | null; push: boolean; used_ai: boolean; sources: NewsSource[]; checks: Record<string, boolean>; refs: string
   publish_at: string | null; correction?: string; note?: string
+  // the second batch (§4.1, §6.3): its topic, a licensed copy's licence, a link's original, the facts AI asks to check
+  topic_id: number; license_id: number; link_url: string; facts: NewsFact[]
 }
 export interface NewsVersion { id: number; by: string; title: string; dek: string; body: NewsBlock[]; impact: string[]; note: string; at: string }
 export interface NewsDeskArticle extends Omit<NewsIn, 'comment_days'> {
@@ -40,6 +67,8 @@ export interface NewsDeskComment extends NewsComment { held: boolean; sources?: 
 export interface NewsSourceRow {
   id: number; name: string; url: string; rss: string; kind: string; country: string; plaza_id: number; lang: string; use: string; trust: string
   every_min: number; status: string; fetched_at?: string; error?: string; articles: number; created_at?: string
+  // fetched (§6.5): failing since, leads in 7 days, complaints upheld, the licence ("" none, "-" no end, else its last day)
+  error_since?: string; leads_7d?: number; complaints?: number; license_until?: string; license_soon?: boolean
 }
 export interface NewsEditor {
   user_id: number; username: string; name: string; slug: string; bio: string; avatar: string; can_review: boolean; active: boolean; admin: boolean
@@ -72,6 +101,29 @@ export const newsEditors = () => get<{ items: NewsEditor[] }>(D + '/editors').th
 export const createEditor = (e: NewsEditorIn) => post<{ editor: NewsEditor; password: string }>(D + '/editors', e)
 export const saveEditor = (uid: number, e: NewsEditorIn) => put(`${D}/editors/${uid}`, e)
 export const resetEditorPassword = (uid: number) => post<{ password: string }>(`${D}/editors/${uid}/password`)
+// the second batch: fetching, the inbox, licences, topics, complaints, AI drafts
+export const fetchSource = (id: number) => post<{ new: number; error: string }>(`${D}/sources/${id}/fetch`)
+export const newsInbox = (q: { status: string; section: number; country: string; weight: string; q: string; page: number }) =>
+  get<NewsInboxPage>(`${D}/inbox?status=${q.status}&section=${q.section || ''}&country=${encodeURIComponent(q.country)}&weight=${q.weight}&q=${encodeURIComponent(q.q)}&page=${q.page}`)
+export const writeLead = (id: number) => post<{ id: number }>(`${D}/leads/${id}/write`)
+export const linkLead = (id: number, l: NewsLinkIn) => post<{ id: number; status: string }>(`${D}/leads/${id}/link`, l)
+export const setLead = (id: number, what: 'ignore' | 'reopen' | 'merge', into = 0) => post(`${D}/leads/${id}/${what}`, { into })
+export const newsLicenses = (source = 0) => get<{ items: NewsLicense[] }>(`${D}/licenses?source=${source || ''}`).then(r => r.items)
+export const saveLicense = (l: NewsLicense) => l.id ? put<{ id: number }>(`${D}/licenses/${l.id}`, l) : post<{ id: number }>(D + '/licenses', l)
+export const licenseFile = (id: number, file: Blob) => sendFile(`${D}/licenses/${id}/file`, 'news_doc', file)
+export const licenseFileURL = (id: number) => `/api/v1${D}/licenses/${id}/file`
+export const newsTopics = () => get<{ items: NewsTopic[] }>(D + '/topics').then(r => r.items)
+export const saveTopic = (x: NewsTopic) => x.id ? put<{ id: number }>(`${D}/topics/${x.id}`, x) : post<{ id: number }>(D + '/topics', x)
+export const newsComplaints = (status: string, page = 1) => get<{ items: NewsComplaint[]; total: number }>(`${D}/complaints?status=${status}&page=${page}`)
+export const handleComplaint = (id: number, a: { action: 'reject' | 'correct' | 'remove'; result: string; correction?: string }) => post(`${D}/complaints/${id}`, a)
+export const draftNews = (d: { kind: string; refs: string; sources: NewsSource[] }) => post<NewsDraft>(D + '/ai-draft', d)
+
+// the counts in the menu, kept current on every page of the desk (§6.4, §6.9)
+export const deskCounts = reactive({ inbox: 0, urgent: 0, complaints: 0, late: 0, ending: 0 })
+export async function loadDeskCounts() {
+  const i = await deskInfo()
+  Object.assign(deskCounts, { inbox: i.inbox, urgent: i.urgent, complaints: i.complaints, late: i.complaints_late, ending: i.licenses_ending })
+}
 
 // ---- pictures: drawn here, a JPEG under 1 MB, then kept ----
 export const COVER_W = 1200, COVER_H = 675, SMALL_W = 480, SMALL_H = 270
@@ -162,7 +214,7 @@ export function deskError(e: unknown): string {
   return (e as Error)?.message || String(e)
 }
 
-export const KINDS = ['report', 'brief'] as const
+export const KINDS = ['report', 'brief', 'repost', 'link'] as const
 export const STATUSES = ['draft', 'review', 'scheduled', 'published', 'removed'] as const
 export const WEIGHTS = ['normal', 'important', 'top'] as const
 export const SCOPES = ['city', 'country', 'global'] as const
@@ -175,7 +227,12 @@ export const SOURCE_KINDS = ['gov', 'embassy', 'local', 'chinese', 'group', 'oth
 export const SOURCE_RIGHTS = ['link', 'quote', 'licensed', 'public'] as const
 export const SOURCE_TRUSTS = ['official', 'major', 'normal', 'watch'] as const
 export const TITLE_MAX = 40, DEK_MAX = 80, IMPACT_MAX = 5
-export const BODY_RUNES: Record<string, [number, number]> = { report: [150, 5000], brief: [30, 300] }
+export const BODY_RUNES: Record<string, [number, number]> = { report: [150, 5000], brief: [30, 300], repost: [30, 20000] }
+// the checklist of a kind (the server's newsChecksOf)
+export const checksOf = (kind: string): readonly string[] => kind === 'repost' ? ['sources', 'no_names'] : kind === 'link' ? ['sources'] : CHECKS
+export const LICENSE_SCOPES = ['full', 'summary', 'image'] as const
+export const LEAD_WEIGHTS = ['normal', 'important', 'urgent'] as const
+export const COMPLAINT_REASONS = ['copyright', 'privacy', 'false', 'other'] as const
 
 extend({
   'ad.nw.g': ['新闻', 'News'],
@@ -187,6 +244,7 @@ extend({
   'ad.nw.st.all': ['全部', 'All'], 'ad.nw.st.draft': ['草稿', 'Drafts'], 'ad.nw.st.review': ['待复核', 'To review'], 'ad.nw.st.scheduled': ['定时', 'Scheduled'],
   'ad.nw.st.published': ['已发布', 'Published'], 'ad.nw.st.removed': ['已下架', 'Taken down'],
   'ad.nw.k.report': ['报道', 'Report'], 'ad.nw.k.brief': ['快讯', 'Brief'], 'ad.nw.k_all': ['全部种类', 'All kinds'],
+  'ad.nw.k.repost': ['授权转载', 'Licensed copy'], 'ad.nw.k.link': ['外链', 'Link'],
   'ad.nw.sec_all': ['全部栏目', 'All sections'], 'ad.nw.cc_all': ['全部国家', 'All countries'], 'ad.nw.mine': ['只看我的', 'Mine only'],
   'ad.nw.search': ['搜标题', 'Search titles'], 'ad.nw.none': ['没有稿件', 'No stories'],
   'ad.nw.col.title': ['标题', 'Title'], 'ad.nw.col.kind': ['种类', 'Kind'], 'ad.nw.col.section': ['栏目', 'Section'], 'ad.nw.col.where': ['范围', 'Where'],
@@ -265,7 +323,20 @@ extend({
   'ad.nw.c.st.checking': ['机器审核中', 'Being checked'], 'ad.nw.c.st.pending': ['待审核', 'Waiting'], 'ad.nw.c.st.published': ['显示中', 'Showing'],
   'ad.nw.c.st.folded': ['已折叠', 'Folded'], 'ad.nw.c.st.removed': ['已删除', 'Removed'],
   // sources
-  'ad.nw.s.intro': ['写稿时选的来源。第一批只记来源，不自动拉取。', 'The sources stories cite. Nothing is fetched yet.'],
+  'ad.nw.s.intro': ['写稿时选的来源。填了 RSS 的按“拉取间隔”自动拉标题进采集箱（只拉标题和摘要，不抓全文，遵守对方 robots.txt）；连续失败 24 小时标红。签了授权的在“授权”里登记，到期前 14 天提醒、到期自动下架转载稿。', 'The sources stories cite. Those with an RSS feed are read on their interval into the inbox (titles and summaries only, robots.txt obeyed); 24 hours of failures turn red. Licences are kept under “Licences”: reminded 14 days ahead, the copies taken down when they end.'],
+  'ad.nw.s.every': ['拉取间隔（分钟）', 'Every (minutes)'], 'ad.nw.s.fetched': ['上次拉取', 'Last read'], 'ad.nw.s.leads': ['7 天线索', 'Leads (7 days)'],
+  'ad.nw.s.complaints': ['投诉成立', 'Complaints upheld'], 'ad.nw.s.license': ['授权', 'Licence'], 'ad.nw.s.no_license': ['无', 'None'],
+  'ad.nw.s.no_end': ['长期', 'No end'], 'ad.nw.s.until': ['到 {date}', 'until {date}'], 'ad.nw.s.fetch': ['立即拉取', 'Read now'],
+  'ad.nw.s.fetched_n': ['拉到 {n} 条新的', '{n} new'], 'ad.nw.s.failing': ['从 {since} 起拉取失败：{error}', 'Failing since {since}: {error}'],
+  'ad.nw.s.licenses': ['授权', 'Licences'],
+  'ad.nw.l.intro': ['和媒体签的转载授权。授权转载稿只能选“全文”授权、在有效期内；到期后这个来源的转载稿自动下架（410），已写的报道不受影响。', 'Licences signed with publishers. A licensed copy needs a licence of the whole text, in force; when it ends, the copies of that source go down (410), the reports stay.'],
+  'ad.nw.l.new': ['登记授权', 'Add a licence'], 'ad.nw.l.source': ['来源', 'Source'], 'ad.nw.l.scope': ['范围', 'Covers'],
+  'ad.nw.l.sc.full': ['全文转载', 'Whole text'], 'ad.nw.l.sc.summary': ['摘要', 'Summaries'], 'ad.nw.l.sc.image': ['图片', 'Pictures'],
+  'ad.nw.l.starts': ['开始', 'From'], 'ad.nw.l.ends': ['结束（空着是长期）', 'Until (empty: no end)'], 'ad.nw.l.retitle': ['可以改标题', 'May retitle'],
+  'ad.nw.l.index': ['可以让搜索引擎收录（对方同意我们首发）', 'May be indexed (they agreed we publish first)'], 'ad.nw.l.contact': ['对方联系人', 'Contact'],
+  'ad.nw.l.note': ['备注', 'Note'], 'ad.nw.l.file': ['授权书', 'Signed licence'], 'ad.nw.l.upload': ['上传照片', 'Upload a photo'], 'ad.nw.l.view': ['查看', 'View'],
+  'ad.nw.l.reposts': ['{n} 篇转载', '{n} copies'], 'ad.nw.l.usable': ['有效', 'In force'], 'ad.nw.l.ending': ['快到期', 'Ending soon'], 'ad.nw.l.ended': ['已到期', 'Ended'],
+  'ad.nw.l.waiting': ['未开始', 'Not begun'], 'ad.nw.l.none': ['还没有授权', 'No licences yet'],
   'ad.nw.s.search': ['搜名称或网址', 'Search names or addresses'], 'ad.nw.s.none': ['还没有来源', 'No sources yet'],
   'ad.nw.s.new': ['新来源', 'New source'], 'ad.nw.s.name': ['名称', 'Name'], 'ad.nw.s.url': ['网站', 'Website'], 'ad.nw.s.rss': ['RSS 地址', 'RSS feed'],
   'ad.nw.s.kind': ['种类', 'Kind'], 'ad.nw.s.country': ['国家', 'Country'], 'ad.nw.s.lang': ['语言', 'Language'], 'ad.nw.s.use': ['能怎么用', 'May be used'],
@@ -274,6 +345,46 @@ extend({
   'ad.nw.sk.chinese': ['华文媒体', 'Chinese media'], 'ad.nw.sk.group': ['社团', 'Association'], 'ad.nw.sk.other': ['其他', 'Other'],
   'ad.nw.su.link': ['只能链接', 'Link only'], 'ad.nw.su.quote': ['可以引用', 'May quote'], 'ad.nw.su.licensed': ['已授权', 'Licensed'], 'ad.nw.su.public': ['政府公开', 'Public'],
   'ad.nw.tr.official': ['官方', 'Official'], 'ad.nw.tr.major': ['主流', 'Major'], 'ad.nw.tr.normal': ['一般', 'Normal'], 'ad.nw.tr.watch': ['要小心', 'Careful'],
+  // the inbox (§6.4)
+  'ad.nw.inbox': ['采集箱', 'Inbox'],
+  'ad.nw.i.intro': ['来源 RSS 拉来的标题，同一件事的多条报道合成一条线索；AI 翻成中文、分好栏目、标出紧急的。挑一条“写成新闻”或“设成外链”，不用的“忽略”，48 小时内没人处理的自动收起。', 'Titles read from the sources’ feeds; reports of the same event are one lead. AI puts them in Chinese, picks a section and marks the urgent. Write a lead up, make it a link, or ignore it; leads nobody touched in 48 hours fold away.'],
+  'ad.nw.i.st.new': ['待处理', 'New'], 'ad.nw.i.st.written': ['已写', 'Written'], 'ad.nw.i.st.ignored': ['已忽略', 'Ignored'], 'ad.nw.i.st.all': ['全部', 'All'],
+  'ad.nw.i.w.normal': ['普通', 'Normal'], 'ad.nw.i.w.important': ['重要', 'Important'], 'ad.nw.i.w.urgent': ['紧急', 'Urgent'], 'ad.nw.i.w_all': ['全部程度', 'Any weight'],
+  'ad.nw.i.urgent_n': ['{n} 条紧急', '{n} urgent'], 'ad.nw.i.none': ['采集箱是空的。在“来源”里填 RSS 地址就会自动拉。', 'Nothing here. Sources with an RSS feed fill it.'],
+  'ad.nw.i.reports': ['{n} 家来源报道', '{n} sources'], 'ad.nw.i.ai_off': ['平台没配置模型：标题没翻译，栏目和紧急程度靠来源', 'No model set: titles are as read, sections and weights come from the source'],
+  'ad.nw.i.ai_waiting': ['AI 还没看过', 'Not read by AI yet'],
+  'ad.nw.i.write': ['写成新闻', 'Write it up'], 'ad.nw.i.link': ['设成外链', 'Make a link'], 'ad.nw.i.ignore': ['忽略', 'Ignore'], 'ad.nw.i.reopen': ['放回待处理', 'Back to new'],
+  'ad.nw.i.merge': ['合并到…', 'Merge into…'], 'ad.nw.i.merge_ask': ['合并到哪条线索？输入线索编号', 'Merge into which lead? Its number'],
+  'ad.nw.i.open': ['看稿子', 'Open story'], 'ad.nw.i.link_title': ['外链：标题和一句话，点了去原网站', 'A link: a title and one sentence; it opens the original'],
+  'ad.nw.i.link_item': ['链到哪条报道', 'Which report it opens'], 'ad.nw.i.link_go': ['发外链', 'Post the link'], 'ad.nw.i.link_review': ['已提交复核', 'Sent for review'],
+  'ad.nw.i.link_out': ['已发布', 'Published'], 'ad.nw.urgent_banner': ['采集箱有 {n} 条紧急线索', '{n} urgent leads in the inbox'], 'ad.nw.go_see': ['去看看', 'See them'],
+  // topics (§6.6)
+  'ad.nw.topics': ['专题', 'Topics'],
+  'ad.nw.tp.intro': ['把同一件事的稿子串起来，如“2026 年度报告怎么办”。在写稿页选专题；进行中的专题显示在新闻频道“专题”里，满 3 篇才让搜索引擎收录专题页。', 'Strings stories of one subject together. Pick the topic on the writing page; running topics show in the channel, and a topic page is indexed from 3 stories.'],
+  'ad.nw.tp.new': ['新专题', 'New topic'], 'ad.nw.tp.name': ['名称', 'Name'], 'ad.nw.tp.slug': ['网址短名', 'Address'], 'ad.nw.tp.slug_hint': ['小写字母、数字和横线，如 annual-report-2026', 'Lower-case letters, digits and dashes, like annual-report-2026'],
+  'ad.nw.tp.intro_f': ['简介', 'About'], 'ad.nw.tp.cover': ['封面', 'Cover'], 'ad.nw.tp.starts': ['开始', 'From'], 'ad.nw.tp.ends': ['结束', 'Until'],
+  'ad.nw.tp.active': ['启用', 'On'], 'ad.nw.tp.articles': ['稿件', 'Stories'], 'ad.nw.tp.none': ['还没有专题', 'No topics yet'], 'ad.nw.tp.page': ['专题页', 'Topic page'],
+  'ad.nw.f.topic': ['专题', 'Topic'], 'ad.nw.f.license': ['授权记录', 'Licence'], 'ad.nw.f.link': ['原文网址', 'Original’s address'],
+  'ad.nw.f.license_none': ['没有在有效期内的全文授权：先到“来源 → 授权”登记', 'No licence of the whole text in force: add one under Sources → Licences'],
+  'ad.nw.f.repost_hint': ['授权转载：正文贴原文，标题按授权能不能改；页面会写“转载自某某，已获授权”，不让搜索引擎收录（授权里写明可以的除外）', 'Licensed copy: the original text; the page says whose it is and is not indexed unless the licence allows'],
+  'ad.nw.f.link_hint': ['外链：只有标题和一句话（≤ 80 字），点了在新窗口打开原文，不能评论', 'Link: a title and one sentence (80 characters at most); it opens the original, with no comments'],
+  'ad.nw.miss.link': ['原文网址', 'original’s address'], 'ad.nw.miss.license': ['授权记录', 'licence'], 'ad.nw.miss.facts': ['AI 标出的事实没核对完', 'facts AI asked to check'],
+  // AI drafts (§6.3)
+  'ad.nw.ai.draft': ['AI 初稿', 'AI draft'], 'ad.nw.ai.hint': ['按参考资料写一版初稿：3 个标题选一个，导语、正文、“对你有什么影响”，再列出要核对的事实。初稿要你逐句改，发布前每条事实都要打勾。', 'A first draft from the reference text: three titles to pick from, the lead, the text and what it means, and the facts to check. Go through it line by line; every fact is ticked before it goes out.'],
+  'ad.nw.ai.go': ['写初稿', 'Draft it'], 'ad.nw.ai.busy': ['AI 在写…', 'Drafting…'], 'ad.nw.ai.need_refs': ['先在“参考资料”里贴原文', 'Paste the reference text first'],
+  'ad.nw.ai.use': ['用这版', 'Use this'], 'ad.nw.ai.titles': ['标题（选一个）', 'Titles (pick one)'], 'ad.nw.ai.replace_ask': ['用初稿替换现在的标题、导语、正文和影响？', 'Replace the title, lead, text and what it means with the draft?'],
+  'ad.nw.facts': ['要核对的事实', 'Facts to check'], 'ad.nw.facts_hint': ['AI 列出来的，一条条去来源核对后打勾', 'Listed by AI: check each against the sources and tick it'],
+  // complaints (§6.9)
+  'ad.nw.complaints': ['投诉', 'Complaints'],
+  'ad.nw.cp.intro': ['顾客和权利人在新闻页底部提交的投诉。2 个工作日内处理，超时标红；处理结果会写进记录，版权投诉成立的会记在来源上。', 'Complaints sent from the foot of a news. Handle them within 2 working days (late ones turn red); a copyright complaint upheld counts against the source.'],
+  'ad.nw.cp.st.open': ['待处理', 'Open'], 'ad.nw.cp.st.done': ['已处理', 'Handled'], 'ad.nw.cp.st.all': ['全部', 'All'],
+  'ad.nw.cp.st.rejected': ['已驳回', 'Rejected'], 'ad.nw.cp.st.corrected': ['已改稿', 'Corrected'], 'ad.nw.cp.st.removed': ['已下架', 'Taken down'],
+  'ad.nw.cp.r.copyright': ['侵犯版权', 'Copyright'], 'ad.nw.cp.r.privacy': ['侵犯隐私', 'Privacy'], 'ad.nw.cp.r.false': ['内容不实', 'Not true'], 'ad.nw.cp.r.other': ['其他', 'Other'],
+  'ad.nw.cp.news': ['新闻', 'News'], 'ad.nw.cp.reason': ['原因', 'Reason'], 'ad.nw.cp.body': ['说明', 'Details'], 'ad.nw.cp.email': ['投诉人邮箱', 'Email'],
+  'ad.nw.cp.at': ['时间', 'At'], 'ad.nw.cp.status': ['状态', 'Status'], 'ad.nw.cp.overdue': ['超过 2 个工作日', 'Over 2 working days'], 'ad.nw.cp.signed': ['已登录顾客', 'Signed-in customer'],
+  'ad.nw.cp.reject': ['驳回', 'Reject'], 'ad.nw.cp.correct': ['改稿', 'Correct'], 'ad.nw.cp.remove': ['下架', 'Take down'],
+  'ad.nw.cp.result': ['处理结果（会回复给投诉人）', 'What was done (sent back to them)'], 'ad.nw.cp.correction': ['更正说明（显示在文末）', 'Correction (shown at the end)'],
+  'ad.nw.cp.go': ['确定', 'Confirm'], 'ad.nw.cp.none': ['没有投诉', 'No complaints'], 'ad.nw.cp.late_n': ['{n} 条超时', '{n} late'],
   // sections
   'ad.nw.x.intro': ['顾客端新闻频道的栏目。安全提醒类栏目的稿子都要复核。', 'The sections of the news channel. Safety alert sections always need a review.'],
   'ad.nw.x.new': ['新栏目', 'New section'], 'ad.nw.x.code': ['代码', 'Code'], 'ad.nw.x.name': ['名称', 'Name'], 'ad.nw.x.sort': ['排序', 'Order'],
@@ -295,5 +406,10 @@ extend({
   'ad.nw.e.OWN_NEWS': ['不能复核自己写的稿子', 'You cannot review your own story'], 'ad.nw.e.NEWS_STATE': ['稿件状态已经变了，刷新看看', 'The story moved on; reload'],
   'ad.nw.e.SECTION_CODE_TAKEN': ['代码被别的栏目用了', 'Another section has this code'], 'ad.nw.e.FORBIDDEN': ['没有权限', 'Not allowed'],
   'ad.nw.e.USERNAME_TAKEN': ['登录名已被使用', 'This sign-in name is taken'], 'ad.nw.e.EDITOR_EXISTS': ['这个账号已经有署名了', 'This account has a byline already'],
+  'ad.nw.e.NEWS_LICENSE': ['授权转载要选一条在有效期内的全文授权', 'A licensed copy needs a licence of the whole text, in force'],
+  'ad.nw.e.AI_OFF': ['平台没有配置写稿用的模型', 'No model is set for drafts'], 'ad.nw.e.AI_DRAFT_FAILED': ['AI 这次没写出来，再试一次或自己写', 'AI could not draft this time: try again or write it yourself'],
+  'ad.nw.e.TOPIC_SLUG_TAKEN': ['专题网址被用了', 'This topic address is taken'],
+  'ad.nw.e.LEAD_MERGED': ['这条线索已经合并到别的线索了', 'This lead was put into another'], 'ad.nw.e.LEAD_HANDLED': ['这条线索已经处理过了', 'This lead was handled already'],
+  'ad.nw.e.LEAD_NOT_FOUND': ['没有这条线索', 'No such lead'], 'ad.nw.e.COMPLAINT_DONE': ['这条投诉已经处理过了', 'This complaint was handled already'],
   'ad.nw.e.PICKED_FULL': ['每篇最多精选 3 条', 'At most 3 picks a story'], 'ad.nw.e.STORE_OFF': ['这个品牌现在不能放进新闻', 'This brand cannot go in a story now'], 'ad.nw.e.SLUG_TAKEN': ['作者页网址已被使用', 'This address is taken'],
 })
