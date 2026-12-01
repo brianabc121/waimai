@@ -570,3 +570,7 @@ svg { flex:none; display:block; }
 .paybox .pick span { padding:5px 9px; }
 .chk.tight > div { padding:5px 0; font-size:13px; }
 .chk.tight .ck { width:18px; height:18px; }
+/* v0.2：商家后台手机版、方格角标 */
+.bar.lt { background:#fff; color:#1f2328; border-bottom:1px solid #eceef1; }
+.bar.lt .r { color:#6b7280; }
+.tile .tb { position:absolute; top:6px; right:8px; font-style:normal; font-size:10.5px; font-weight:700; color:#fff; background:var(--red); border-radius:999px; min-width:16px; height:16px; line-height:16px; padding:0 4px; }
