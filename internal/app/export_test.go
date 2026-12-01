@@ -18,6 +18,12 @@ func (a *App) ReadImportImage(ctx context.Context, imageID int64) error {
 	return a.readImportImage(ctx, imageID)
 }
 
+// NewsPushAt is the worker's news push as if it were then: the morning news
+// goes out at eight in each country.
+func (a *App) NewsPushAt(ctx context.Context, now time.Time) (int, error) {
+	return a.newsPushAt(ctx, now)
+}
+
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 

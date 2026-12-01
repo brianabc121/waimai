@@ -2,25 +2,35 @@
 // 我的新闻 (docs/NEWS_DESIGN.md §5.6, 效果图 06): the news this customer
 // saved (a news taken down says so) and what they said under news, with how
 // each comment does: showing, under review, folded or removed, the likes and
-// the replies. The push settings come with the pushes (the third batch).
+// the replies; 推送设置 (§5.7): the safety alerts (on until switched off)
+// and the morning news (off until switched on), of the country and city
+// whose news they read, and whether this browser gets reminders at all.
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { deleteMyNewsComment, myNewsComments, myNewsSaves, newsAgo, newsError, newsPath, type MyNewsComment, type NewsCard } from '../../news'
+import {
+  deleteMyNewsComment, myNewsComments, myNewsSaves, newsAgo, newsError, newsPath, newsPrefs, setNewsPrefs, type MyNewsComment, type NewsCard, type NewsPrefs,
+} from '../../news'
+import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { communityError } from '../../posts'
 import MePage from '../me/MePage.vue'
 import MeIntro from '../me/MeIntro.vue'
 
 const route = useRoute(), router = useRouter()
-type Tab = 'saves' | 'comments'
-const tab = ref<Tab>(route.query.tab === 'comments' ? 'comments' : 'saves')
+type Tab = 'saves' | 'comments' | 'push'
+const TABS: Tab[] = ['saves', 'comments', 'push']
+const tab = ref<Tab>(TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'saves')
+const prefs = ref<NewsPrefs | null>(null)
 const saves = ref<NewsCard[] | null>(null), comments = ref<MyNewsComment[] | null>(null)
 const more = ref(false), busy = ref(false), error = ref('')
 
 async function load(reset = true) {
   busy.value = true; error.value = ''
   try {
-    if (tab.value === 'saves') {
+    if (tab.value === 'push') {
+      prefs.value = await newsPrefs()
+      await setupChatPush('customer')
+    } else if (tab.value === 'saves') {
       const r = await myNewsSaves(reset ? 0 : saves.value?.length ?? 0)
       saves.value = reset ? r.items : [...saves.value ?? [], ...r.items]; more.value = r.more
     } else {
@@ -33,6 +43,19 @@ async function load(reset = true) {
 onMounted(() => void load())
 watch(tab, v => { more.value = false; void router.replace({ query: { tab: v === 'saves' ? undefined : v } }); void load() })
 
+async function setPref(p: { alert?: boolean; daily?: boolean }) {
+  error.value = ''
+  try { prefs.value = await setNewsPrefs(p) } catch (e) { error.value = newsError(e); prefs.value = await newsPrefs().catch(() => prefs.value) }
+}
+async function remindHere() {
+  await enableChatPush('customer')
+  prefs.value = await newsPrefs().catch(() => prefs.value)
+}
+const placeOf = (p: NewsPrefs) => {
+  let c = p.country
+  try { c = p.country ? new Intl.DisplayNames([navigator.language], { type: 'region' }).of(p.country) ?? p.country : '' } catch { /* old browser */ }
+  return [c, p.city].filter(Boolean).join(' · ')
+}
 const stateWord = (c: MyNewsComment) => t('nw.st_' + (['published', 'pending', 'checking', 'folded', 'removed'].includes(c.status) ? c.status : 'removed'))
 async function remove(c: MyNewsComment) {
   if (!confirm(t('nw.c_delete_ask'))) return
@@ -45,11 +68,28 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
   <MePage :title="t('nw.mine')" back="/me" data-testid="my-news">
     <MeIntro :title="t('nw.mine')" :sub="t('nw.my_sub')" :icon="ICON" />
     <div class="mtabs" role="tablist">
-      <button v-for="x in (['saves', 'comments'] as const)" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-tab="x" @click="tab = x">{{ t('nw.my_' + x) }}</button>
+      <button v-for="x in TABS" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-tab="x" @click="tab = x">{{ t('nw.my_' + x) }}</button>
     </div>
     <div v-if="error" class="banner bad">{{ error }}</div>
 
-    <template v-if="tab === 'saves'">
+    <template v-if="tab === 'push'">
+      <div v-if="!prefs" class="muted">{{ t('loading') }}</div>
+      <template v-else>
+        <div class="card pf" data-testid="news-prefs">
+          <label class="sw"><span><b>{{ t('nw.p_alert') }}</b><small>{{ t('nw.p_alert_h') }}</small></span>
+            <input type="checkbox" :checked="prefs.alert" data-testid="news-pref-alert" @change="setPref({ alert: ($event.target as HTMLInputElement).checked })" /></label>
+          <label class="sw"><span><b>{{ t('nw.p_daily') }}</b><small>{{ t('nw.p_daily_h') }}</small></span>
+            <input type="checkbox" :checked="prefs.daily" data-testid="news-pref-daily" @change="setPref({ daily: ($event.target as HTMLInputElement).checked })" /></label>
+          <p class="small muted where" data-testid="news-pref-where">{{ prefs.country ? t('nw.p_where', { place: placeOf(prefs) }) : t('nw.p_nowhere') }}</p>
+        </div>
+        <div v-if="!chatPush.on" class="card pf-dev" data-testid="news-pref-device">
+          <p class="small">{{ chatPush.denied ? t('nw.p_denied') : chatPush.supported ? (prefs.devices ? t('nw.p_other_devices') : t('nw.p_no_device')) : t('nw.p_unsupported') }}</p>
+          <button v-if="chatPush.supported && !chatPush.denied" type="button" class="btn primary small" :disabled="chatPush.busy" @click="remindHere">{{ t('nw.p_turn_on') }}</button>
+        </div>
+        <p class="small muted">{{ t('nw.p_note') }}</p>
+      </template>
+    </template>
+    <template v-else-if="tab === 'saves'">
       <div v-if="!saves" class="muted">{{ t('loading') }}</div>
       <div v-else-if="!saves.length" class="card empty" data-testid="my-news-none">{{ t('nw.my_none_saves') }}<br /><router-link to="/news" class="btn small go">{{ t('nw.title') }}</router-link></div>
       <ul v-else class="card list">
@@ -85,6 +125,16 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
 </template>
 
 <style scoped>
+.pf { display: grid; gap: 4px; padding: 6px 14px; }
+.sw { display: flex; align-items: center; gap: 12px; padding: 10px 0; cursor: pointer; }
+.sw + .sw { border-top: 1px solid var(--line); }
+.sw span { flex: 1; display: grid; gap: 3px; }
+.sw b { font-size: 15px; font-weight: 600; }
+.sw small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.sw input { width: 20px; height: 20px; accent-color: var(--red); flex: none; }
+.pf .where { margin: 0 0 6px; }
+.pf-dev { display: flex; align-items: center; gap: 10px; }
+.pf-dev p { flex: 1; margin: 0; }
 .mtabs { display: flex; gap: 20px; font-size: 15px; padding: 0 4px; }
 .mtabs button { border: 0; background: none; padding: 4px 0; color: var(--muted); cursor: pointer; font: inherit; }
 .mtabs button.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--red, #9b1c1c); }

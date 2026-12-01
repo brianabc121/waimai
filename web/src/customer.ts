@@ -26,8 +26,19 @@ export async function loadCustomer(force = false): Promise<boolean> {
     // signing in goes to an account that has none.
     if (s.verified && !chosen.value && isLocale(s.lang)) void setLocale(s.lang)
     else if (s.verified && chosen.value && !s.lang) void put('/customer/lang', { lang: locale.value }).catch(() => null)
+    if (s.verified && !off) claimNewsCode()
   }
   return customer.verified
+}
+
+// A news passed on that brought someone who then signed up (docs/NEWS_DESIGN.md
+// §5.5): the code of the link they came by, kept a week by the news page
+// (news.ts keepNewsCode). The server counts it only for an account a day old.
+function claimNewsCode() {
+  let kept: { code?: string; at?: number } | null = null
+  try { kept = JSON.parse(localStorage.getItem('news-came-by') || 'null'); localStorage.removeItem('news-came-by') } catch { return }
+  if (!kept?.code || !kept.at || Date.now() - kept.at > 7 * 24 * 3600 * 1000) return
+  void post(`/news/shares/${encodeURIComponent(kept.code)}/signup`).catch(() => null)
 }
 
 // The signed-in customer's account remembers what they pick.
