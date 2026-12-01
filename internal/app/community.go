@@ -514,6 +514,14 @@ func (a *App) JoinCommunity(ctx context.Context, customerID int64, in CommunityJ
 	if in.AgeMin > 21 {
 		return nil, ErrValidation("unknown age")
 	}
+	// one already in the community changes the name here as on "my page":
+	// not while muted, once in 7 days (review 58fcf7d M6)
+	dated := false
+	if name != "" {
+		if dated, err = a.checkNewName(ctx, customerID, name); err != nil {
+			return nil, err
+		}
+	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := communityProfile(ctx, tx, customerID); err != nil {
 			return err
@@ -527,8 +535,14 @@ func (a *App) JoinCommunity(ctx context.Context, customerID int64, in CommunityJ
 			_, err := tx.Exec(ctx, `UPDATE customers SET nickname=$2 WHERE id=$1 AND nickname = ''`, customerID, name)
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE customers SET nickname=$2 WHERE id=$1`, customerID, name)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE customers SET nickname=$2 WHERE id=$1`, customerID, name); err != nil {
+			return err
+		}
+		if dated {
+			_, err := tx.Exec(ctx, `UPDATE community_profiles SET name_at=now() WHERE customer_id=$1`, customerID)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

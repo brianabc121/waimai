@@ -496,6 +496,13 @@ func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, l
 		return nil, err
 	}
 	out := &GroupNews{Messages: []GroupMsg{}, Gone: []int64{}, State: st}
+	// one who left, was removed or banned reads nothing new: the state tells
+	// the page to show "join again", as GroupOf does (review 58fcf7d H3)
+	if m, err := loadMember(ctx, a.DB, groupID, customerID); err != nil {
+		return nil, err
+	} else if !m.in() {
+		return out, nil
+	}
 	g, err := loadGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err

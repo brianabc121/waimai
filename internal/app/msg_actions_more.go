@@ -376,6 +376,10 @@ func (a *App) GroupChanged(ctx context.Context, customerID, groupID, after int64
 	if after <= 0 || since.IsZero() {
 		return out, nil
 	}
+	// nothing for one who is no longer in the group (review 58fcf7d H3)
+	if m, err := loadMember(ctx, a.DB, groupID, customerID); err != nil || !m.in() {
+		return out, err
+	}
 	g, err := loadGroup(ctx, a.DB, groupID, false)
 	if err != nil {
 		return nil, err

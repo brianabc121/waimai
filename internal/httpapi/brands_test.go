@@ -52,6 +52,24 @@ func TestBrandsOverHTTP(t *testing.T) {
 	// docs/CODE_REVIEW_FIX_PLAN.md H03: only the owner sets who works on which brand; nobody lifts their own limit
 	desk.want(403, "OWNER_ONLY", "PUT", "/merchant/branches/"+b+"/staff/"+deskID+"/brands", map[string]any{"brand_ids": []any{}})
 	desk.want(403, "BRAND_FORBIDDEN", "GET", "/merchant/branches/"+b+"/member-list", nil)
+	// review 58fcf7d M2: made a manager who may manage brands, still kept to
+	// the new brand, they change that brand but not the main one
+	tb := owner.want(200, "", "GET", "/merchant/branches/"+b+"/role-perms", nil)
+	owner.want(200, "", "PUT", "/merchant/branches/"+b+"/role-perms",
+		map[string]any{"cashier": tb["cashier"], "manager": append(tb["manager"].([]any), "brand.manage")})
+	owner.want(200, "", "PATCH", "/merchant/branches/"+b+"/staff/"+deskID, map[string]any{"role": "manager"})
+	var mainID string
+	for _, x := range l["brands"].([]any) {
+		if id := fmt.Sprint(x.(map[string]any)["id"]); id != bid {
+			mainID = id
+		}
+	}
+	desk.want(403, "BRAND_FORBIDDEN", "PUT", "/merchant/branches/"+b+"/brands/"+mainID,
+		map[string]any{"name": "被改了", "code": "ZZ", "delivery": true})
+	desk.want(200, "", "PUT", "/merchant/branches/"+b+"/brands/"+bid,
+		map[string]any{"name": "好吃党二店", "name_en": "Hao Chi Dang", "code": code, "delivery": true, "mall_visible": true})
+	owner.want(200, "", "PATCH", "/merchant/branches/"+b+"/staff/"+deskID, map[string]any{"role": "cashier"})
+
 	// Back to every brand.
 	owner.want(200, "", "PUT", "/merchant/branches/"+b+"/staff/"+deskID+"/brands", map[string]any{"brand_ids": []any{}})
 	desk.want(200, "", "GET", "/merchant/branches/"+b+"/member-list", nil)

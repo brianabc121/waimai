@@ -128,6 +128,10 @@ var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "imag
 type UploadActor struct {
 	Type string
 	ID   int64
+	// Branch, when set, is the store whose permission let the actor finish
+	// the upload: one started for another store is not found (review
+	// 58fcf7d L2).
+	Branch int64
 }
 
 // UploadTicket answers a request to upload.
@@ -402,6 +406,9 @@ func (a *App) uploadOf(ctx context.Context, actor UploadActor, token string) (*u
 		return nil, err
 	}
 	if u.actorType != actor.Type || u.actorID == nil || *u.actorID != actor.ID {
+		return nil, ErrNotFound
+	}
+	if actor.Branch != 0 && (u.branchID == nil || *u.branchID != actor.Branch) {
 		return nil, ErrNotFound
 	}
 	return u, nil

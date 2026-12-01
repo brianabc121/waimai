@@ -494,7 +494,7 @@ func (s *Server) storeGroupRead(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.StoreGroupRead(c, bid, id, in.Seq))
+	reply(c, gin.H{"ok": true}, s.App.StoreGroupRead(c, bid, currentUser(c), id, in.Seq))
 }
 
 func (s *Server) storeGroupDelete(c *gin.Context) {

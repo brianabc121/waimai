@@ -683,7 +683,11 @@ func (a *App) dressPosts(ctx context.Context, v PostViewer, ps []*postRow, allCo
 	likers := map[int64][]string{}
 	rows, err := a.DB.Query(ctx, `SELECT l.post_id, coalesce(nullif(c.nickname, ''), '食客') FROM (
 			SELECT post_id, customer_id, created_at, row_number() OVER (PARTITION BY post_id ORDER BY created_at) AS n
-			FROM post_likes WHERE post_id = ANY($1)) l JOIN customers c ON c.id = l.customer_id
+			FROM post_likes k WHERE post_id = ANY($1)
+				-- a writer's list of likes does not name one blocked either way (L6)
+				AND NOT EXISTS (SELECT 1 FROM posts p JOIN customer_blocks b ON (b.customer_id = p.customer_id AND b.blocked_id = k.customer_id)
+					OR (b.customer_id = k.customer_id AND b.blocked_id = p.customer_id) WHERE p.id = k.post_id)) l
+			JOIN customers c ON c.id = l.customer_id
 		WHERE l.n <= $2 ORDER BY l.post_id, l.created_at`, ids, postLikerNames)
 	if err != nil {
 		return err
@@ -1140,11 +1144,25 @@ func (a *App) LikePost(ctx context.Context, customerID, postID int64, on bool) (
 	var n int
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT status FROM posts WHERE id=$1 FOR UPDATE`, postID).Scan(&status); isNoRows(err) || status != "published" {
+		var writer int64
+		if err := tx.QueryRow(ctx, `SELECT status, coalesce(customer_id, 0) FROM posts WHERE id=$1 FOR UPDATE`, postID).
+			Scan(&status, &writer); isNoRows(err) || status != "published" {
 			if err == nil || isNoRows(err) {
 				return errPostNotFound
 			}
 			return err
+		}
+		// one blocked by the writer, or who blocked them, cannot like it, as
+		// they cannot comment (§8.5, review 58fcf7d L6)
+		if on && writer != 0 && writer != customerID {
+			var blocked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customer_blocks WHERE (customer_id=$1 AND blocked_id=$2) OR (customer_id=$2 AND blocked_id=$1))`,
+				writer, customerID).Scan(&blocked); err != nil {
+				return err
+			}
+			if blocked {
+				return errPostNotFound
+			}
 		}
 		if on {
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('community:' || $1::bigint::text))`, customerID); err != nil {

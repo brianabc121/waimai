@@ -318,12 +318,7 @@ func (s *Server) currentTable(c *gin.Context) {
 			fail(c, err)
 			return
 		}
-		// which cook made each dish stays in the store
-		if bill.Order != nil {
-			for i := range bill.Order.Items {
-				bill.Order.Items[i].StartedBy, bill.Order.Items[i].ReadyBy = "", ""
-			}
-		}
+		hideCooks(bill)
 	}
 	c.JSON(200, gin.H{"access": acc, "bill": bill})
 }
@@ -347,7 +342,18 @@ func (s *Server) guestBatch(c *gin.Context) {
 		return
 	}
 	bill.Order.Cash, bill.Order.Delivery = nil, nil
+	hideCooks(bill) // as on the table's page (review 58fcf7d L1)
 	c.JSON(200, bill)
+}
+
+// hideCooks keeps in the store which cook made each dish.
+func hideCooks(bill *app.Bill) {
+	if bill == nil || bill.Order == nil {
+		return
+	}
+	for i := range bill.Order.Items {
+		bill.Order.Items[i].StartedBy, bill.Order.Items[i].ReadyBy = "", ""
+	}
 }
 
 // tableEvents streams refresh hints. A phone follows its session's order; a

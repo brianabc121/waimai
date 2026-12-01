@@ -330,13 +330,18 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 			kind, body, orderID, w.Ex = "text", "", 0, ""
 		}
 		w.ContentType, w.TextElem, w.CustomElem = wireContent(kind, body, orderID, sec)
-		if reID != "" {
+		// a message taken back shows nothing of it: not what it quoted, not
+		// the reactions it had (review 58fcf7d L4); the platform sees all
+		hide := recalled && !platform
+		if reID != "" && !hide {
 			w.Reply = &WireReply{ID: reID, SendID: c.account(reSender), Kind: reKind, Recalled: reGone}
 			if !reGone || platform {
 				w.Reply.Text = replyLine(reKind, reBody)
 			}
 		}
-		_ = json.Unmarshal(reacts, &w.Reacts)
+		if !hide {
+			_ = json.Unmarshal(reacts, &w.Reacts)
+		}
 		out = append(out, w)
 	}
 	if err := rows.Err(); err != nil {

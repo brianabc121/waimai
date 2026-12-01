@@ -10,11 +10,14 @@ let pushKey = ''
 let reg: ServiceWorkerRegistration | null = null
 
 export async function setupWorkbench() {
-  if (!document.querySelector('link[rel=manifest]')) {
-    const link = document.createElement('link')
-    link.rel = 'manifest'; link.href = '/manifest.webmanifest'
+  // the workbench's own file, also when a customer page left the customers' one (L9)
+  let link = document.querySelector<HTMLLinkElement>('link[rel=manifest]')
+  if (!link) {
+    link = document.createElement('link')
+    link.rel = 'manifest'
     document.head.appendChild(link)
   }
+  if (link.getAttribute('href') !== '/manifest.webmanifest') link.setAttribute('href', '/manifest.webmanifest')
   if (native) { await setupNative(); return }
   if (!('serviceWorker' in navigator)) return
   try {

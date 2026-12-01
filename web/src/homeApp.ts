@@ -83,9 +83,11 @@ async function touchIcon(href: string) {
 function forPage(path: string) {
   customerArea = !staffPath(path)
   if (!customerArea) {
-    // the workbench adds its own file (views/work/push.ts); the back office has none
+    // the workbench adds its own file (views/work/push.ts); the back office has none.
+    // Come from a customer page, the customers' file is taken off the workbench
+    // too: it must not install as the customers' app (review 58fcf7d L9)
     const l = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]')
-    if (l && !path.startsWith('/work')) l.remove()
+    if (l && (!path.startsWith('/work') || l.getAttribute('href')?.startsWith('/api/v1/manifest'))) l.remove()
     meta('theme-color', '#d9480f')
     return
   }
