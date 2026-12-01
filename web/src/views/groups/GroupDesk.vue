@@ -113,14 +113,24 @@ watch(selId, () => {
 })
 
 // ---- sending ----
-interface Pending { m: GroupMsg; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
+interface Pending { m: GroupMsg; g: number; state: 'sending' | 'failed'; again: () => Promise<GroupMsg> }
 const pending = reactive<Pending[]>([])
 const draft = ref(''), answering = ref<GroupMsg | null>(null), mentions = ref<{ id: number; name: string }[]>([])
 const me = computed(() => session.user?.display_name || session.user?.username || '')
 const canWrite = computed(() => !!cur.value && cur.value.status === 'active' && talk.value && desk.value?.country.mode !== 'closed')
 async function deliver(p: Pending) {
   p.state = 'sending'
-  try { merge([await p.again()]); pending.splice(pending.indexOf(p), 1); toBottom() } catch (e) { p.state = 'failed'; note.value = groupError(e) }
+  try {
+    const m = await p.again()
+    // it may have left the list meanwhile (the list read it, another group
+    // opened): only it goes, and its message only into its own group (review 58fcf7d L42)
+    const i = pending.indexOf(p)
+    if (i >= 0) pending.splice(i, 1)
+    if (cur.value?.id === p.g) { merge([m]); toBottom() }
+  } catch (e) {
+    if (!pending.includes(p)) return
+    p.state = 'failed'; note.value = groupError(e)
+  }
 }
 function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}, again?: (id: string) => Promise<GroupMsg>) {
   const g = cur.value
@@ -128,7 +138,7 @@ function queue(s: Omit<GroupSend, 'client_id'>, shown: Partial<GroupMsg> = {}, a
   const client_id = clientId()
   const m: GroupMsg = { id: 0, seq: Number.MAX_SAFE_INTEGER - pending.length, who: { kind: 'staff', name: me.value }, mine: true, kind: s.kind,
     body: s.body, status: 'published', client_id, sent_at: new Date().toISOString(), ...shown }
-  pending.push({ m, state: 'sending', again: again ? () => again(client_id) : () => deskSend(bid, g.id, { ...s, client_id }) })
+  pending.push({ m, g: g.id, state: 'sending', again: again ? () => again(client_id) : () => deskSend(bid, g.id, { ...s, client_id }) })
   toBottom()
   void deliver(pending[pending.length - 1])
 }

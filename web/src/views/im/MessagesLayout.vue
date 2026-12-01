@@ -31,7 +31,8 @@ const home = computed(() => route.matched[route.matched.length - 1]?.meta.inbox 
 </script>
 
 <template>
-  <router-view v-if="!wide" />
+  <!-- keyed: one store's or group's page is not reused for the next (review 58fcf7d M29, L43) -->
+  <router-view v-if="!wide" :key="route.path" />
   <div v-else class="mlx warm" data-testid="messages-two" :data-open="home ? null : route.path">
     <CustomerNav active="messages" />
     <div class="mlx-body" :class="{ three: third }">

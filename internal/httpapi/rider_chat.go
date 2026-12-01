@@ -370,7 +370,7 @@ func (s *Server) adminRiderChats(c *gin.Context) {
 func (s *Server) adminRiderChat(c *gin.Context) {
 	if id, ok := idParam(c, "order"); ok {
 		after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-		v, err := s.App.AdminRiderChat(c, adminActor(c), id, max(after, 0))
+		v, err := s.App.AdminRiderChat(c, adminActor(c), id, max(after, 0), sinceParam(c))
 		reply(c, v, err)
 	}
 }

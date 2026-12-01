@@ -80,7 +80,8 @@ export function rowLast(r: InboxRow): string {
 // mine: the last message is the customer's own, read by the other side or not
 export function rowMine(r: InboxRow): 'read' | 'sent' | '' {
   if ((r.kind !== 'store' && r.kind !== 'support') || !r.store || r.store.last_sender !== 'customer') return ''
-  return r.store.peer_read_at && r.store.peer_read_at >= r.store.last_at ? 'read' : 'sent'
+  // by the time, not the text: "…:05Z" sorts after "…:05.1Z" as text (review 58fcf7d L41)
+  return r.store.peer_read_at && Date.parse(r.store.peer_read_at) >= Date.parse(r.store.last_at) ? 'read' : 'sent'
 }
 
 export interface RowTag { text: string; tone: '' | 'warn' | 'rider' | 'group' | 'info' | 'promo' }

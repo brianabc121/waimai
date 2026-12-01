@@ -68,20 +68,25 @@ function toBottom() { scroll.toBottom() }
 const newSeq = ref(0), newCount = ref(0), ats = ref<number[]>([])
 function add(ms: GroupMsg[], opening = false) {
   seedStickers(side, ms.flatMap(m => m.sticker ? [m.sticker] : []))
-  let theirs = 0
+  let theirs = 0, mine = false
   for (const m of ms) {
     const i = list.value.findIndex(x => x.seq === m.seq)
     if (i >= 0) list.value[i] = m
     else {
       list.value.push(m)
       if (!m.mine && m.kind !== 'deleted') theirs++
+      if (m.mine) mine = true
       if (m.at_me && !opening && !scroll.atBottom.value) ats.value.push(m.seq)
     }
     const p = m.client_id ? pending.findIndex(x => x.m.client_id === m.client_id) : -1
     if (p >= 0) pending.splice(p, 1)
   }
   list.value.sort((a, b) => a.seq - b.seq)
-  if (!opening) scroll.arrived(!theirs, theirs)
+  // only a message new at the end moves the list: a read that brought none
+  // (every 30 seconds, after a hint) leaves the reader where they were (review 58fcf7d M31)
+  if (opening) return
+  if (theirs) scroll.arrived(false, theirs)
+  else if (mine) scroll.arrived(true)
 }
 function nextAt() {
   const seq = ats.value.shift()
@@ -184,7 +189,11 @@ onMounted(async () => {
   await load().catch(e => { error.value = groupError(e) })
 })
 onBeforeUnmount(() => { clearInterval(tick); clearInterval(rushTimer); markRead(true) })
-watch(gid, () => { ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
+watch(gid, (now, was) => {
+  // the words being written, and the message answered, stay with the group they were for (review 58fcf7d L43)
+  if (was) { clearTimeout(draftTimer); setDraft(`group:${was}`, draft.value) }
+  draft.value = now ? draftOf(`group:${now}`) : ''; answering.value = null; atStore.value = false
+  ready.value = false; list.value = []; view.value = null; state = ''; since = 0; readSent = readSeen = readAt = 0; void load().catch(e => { error.value = groupError(e) }) })
 
 // older reads the page before the first message shown; the scroller keeps
 // what was on screen where it was

@@ -136,3 +136,79 @@ func TestChatTranslate(t *testing.T) {
 		t.Fatalf("support's translation: %v", m)
 	}
 }
+
+// downTranslator fails every time.
+type downTranslator struct{}
+
+func (downTranslator) Name() string { return "down" }
+func (downTranslator) Translate(context.Context, string, string, []string) ([]string, error) {
+	return nil, fmt.Errorf("the translator is down")
+}
+
+// review 58fcf7d M25: when the last try to translate fails, the message is
+// no longer "being translated": tapping "translate" orders it again.
+func TestChatTranslateGivesUp(t *testing.T) {
+	f := newFixture(t)
+	a.IM = nil
+	cust, admin := verifiedCustomer(t), adminClient(t)
+	owner := login(t, f.owner)
+	bid := fmt.Sprint(f.branchID)
+	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
+	set := func(v string) {
+		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
+	}
+	keepIntegrations(t)
+	set("own")
+	ctx := context.Background()
+	if err := a.RunJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	was := a.Translator
+	a.Translator = downTranslator{}
+	t.Cleanup(func() { a.Translator = was; set("") })
+	desk := "/merchant/branches/" + bid + "/im/" + fmt.Sprintf("c_%d", custID) + "/messages"
+	cust.want(200, "", "POST", "/customer/im/b_"+bid+"/messages?lang=zh", map[string]any{"text": "能开发票吗", "client_id": "g1"})
+	kept := func() string {
+		t.Helper()
+		var s string
+		if err := a.DB.QueryRow(ctx, `SELECT tr::text FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+			WHERE t.customer_id=$1 AND t.branch_id=$2 AND m.client_msg_id='g1'`, custID, f.branchID).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if st := owner.want(200, "", "POST", desk+"/g1/translate", map[string]any{"lang": "en"}); st["pending"] != true {
+		t.Fatalf("asked: %v", st)
+	}
+	// the first try fails: it is tried again later, still "being made"
+	if err := a.RunJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := kept(); s != `{"en": ""}` {
+		t.Fatalf("after one failure: %s", s)
+	}
+	// the last try fails too: the mark goes
+	if _, err := a.DB.Exec(ctx, `UPDATE jobs SET attempts = 4, run_at = now() WHERE kind='chat_tr' AND status='pending'
+		AND payload::text LIKE '%"en"%'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s := kept(); s != "{}" {
+		t.Fatalf("after the last try: %s", s)
+	}
+	// asked again: ordered again
+	var before int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='chat_tr' AND status='pending'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	owner.want(200, "", "POST", desk+"/g1/translate", map[string]any{"lang": "en"})
+	var after int
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='chat_tr' AND status='pending'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before+1 {
+		t.Fatalf("asked again: %d jobs, were %d", after, before)
+	}
+}

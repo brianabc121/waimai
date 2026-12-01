@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
@@ -431,12 +432,12 @@ func TestRiderChatDesk(t *testing.T) {
 		return n
 	}
 	before = count()
-	av, err := a.AdminRiderChat(ctx, admin, o.ID, 0)
+	av, err := a.AdminRiderChat(ctx, admin, o.ID, 0, time.Time{})
 	noErr(t, err)
 	if len(av.Reports) != 1 || av.Reports[0].Reason != "harassment" || av.Customer == nil || strings.Contains(av.Customer.Phone, "•") {
 		t.Fatalf("the platform's view: %+v", av)
 	}
-	_, err = a.AdminRiderChat(ctx, admin, o.ID, av.Messages[len(av.Messages)-1].ID)
+	_, err = a.AdminRiderChat(ctx, admin, o.ID, av.Messages[len(av.Messages)-1].ID, time.Time{})
 	noErr(t, err)
 	if after = count(); after != before+1 {
 		t.Fatalf("openings logged: %d then %d", before, after)

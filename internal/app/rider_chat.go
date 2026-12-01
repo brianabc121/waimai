@@ -363,7 +363,9 @@ func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, af
 		return nil, err
 	}
 	out := a.riderChatView(t, v)
-	out.Now = time.Now().UnixMilli()
+	if out.Now, err = a.ChangesSince(ctx); err != nil {
+		return nil, err
+	}
 	var dlat, dlng *float64
 	var line string
 	if err := a.DB.QueryRow(ctx, `SELECT dest_lat, dest_lng, address_line FROM orders WHERE id=$1`, orderID).Scan(&dlat, &dlng, &line); err != nil {

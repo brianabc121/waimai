@@ -74,10 +74,12 @@ async function newer() {
   if (!d || document.hidden) return
   const turn = opens.next()
   try {
-    const v = await adminRiderChat(d.order_id, msgs.value[msgs.value.length - 1]?.id ?? 0)
+    const v = await adminRiderChat(d.order_id, msgs.value[msgs.value.length - 1]?.id ?? 0, d.now)
     if (!turn() || detail.value?.order_id !== d.order_id) return
     const seen = new Set(msgs.value.map(m => m.id))
-    msgs.value = [...msgs.value, ...v.messages.filter(m => !seen.has(m.id))]
+    // recalled and reacted to since the last read (review 58fcf7d L40)
+    const changed = new Map((v.changed ?? []).map(m => [m.id, m]))
+    msgs.value = [...msgs.value.map(m => changed.get(m.id) ?? m), ...v.messages.filter(m => !seen.has(m.id))]
     if (v.translations) for (const m of msgs.value) if (v.translations[m.id]) m.tr = v.translations[m.id]
     detail.value = { ...v, messages: [] }
   } catch { /* the next round tries again */ }

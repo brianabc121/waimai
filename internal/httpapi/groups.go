@@ -3,7 +3,6 @@ package httpapi
 import (
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -157,7 +156,12 @@ func (s *Server) groupPage(c *gin.Context) {
 	}
 	// a member's page after a hint: only what is new (§17.6)
 	// with what changed since the page last read (docs/IM_UX_DESIGN.md §6.8, §6.9)
-	now := time.Now().UnixMilli()
+	// by the database's clock, which writes when a message changed (review 58fcf7d M27)
+	now, err := s.App.ChangesSince(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	changed := func() ([]app.GroupMsg, error) {
 		return s.App.GroupChanged(c, cu.ID, id, queryInt(c, "after"), sinceParam(c), reqLang(c))
 	}
