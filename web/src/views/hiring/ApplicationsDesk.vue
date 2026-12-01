@@ -5,11 +5,12 @@
 // sent to it, and cannot write to anyone who did not apply.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { intlTag, t } from '../../i18n'
+import { t } from '../../i18n'
 import { useLive } from '../../live'
 import { APP_TABS, REJECT_REASONS, askPhone, hireError, rejectApp, setInterview, storeApp, storeApps, storeDeal, type StoreApplication, type StoreJob } from '../../hiring'
 import { catName, dayAgo, langName, statusName } from '../../jobs'
 import DealChat from '../jobs/DealChat.vue'
+import SeekerCardFace from '../jobs/SeekerCardFace.vue'
 import HireDialog from './HireDialog.vue'
 
 const props = defineProps<{ bid: number; jobs: StoreJob[]; address: string }>()
@@ -43,9 +44,6 @@ useLive(() => `/merchant/branches/${props.bid}/events`, load)
 const at = computed(() => storeDeal(props.bid, openId.value))
 const card = computed(() => open.value?.card ?? null)
 const ended = computed(() => ['hired', 'rejected', 'withdrawn', 'closed'].includes(open.value?.status ?? ''))
-// one character a day (一二三, 月火水) runs together; longer names get a space
-const weekdays = (d: number[]) => d.map(x => t('jb.day.' + x)).join([...t('jb.day.1')].length > 1 ? ' ' : '')
-const startOn = (s: string) => new Date(s + 'T12:00:00').toLocaleDateString(intlTag(), { month: 'short', day: 'numeric' })
 
 async function act(f: () => Promise<unknown>) {
   busy.value = true; error.value = ''
@@ -107,7 +105,8 @@ function hired() { hiring.value = false; void load(); emit('changed') }
       <div v-if="!open" class="ox-empty">{{ t('hr.a.pick') }}</div>
       <template v-else>
         <div class="who" data-testid="app-open" :data-status="open.status">
-          <span class="ava big">{{ (card?.name ?? '?').slice(0, 1) }}</span>
+          <!-- the picture is on the card below -->
+          <span v-if="!card" class="ava big">?</span>
           <div class="grow"><b class="nm">{{ card?.name }}</b>
             <div class="small muted">{{ t('hr.a.applied_to', { title: open.job_title }) }} · <span class="ox-pill plain info">{{ statusName(open.status) }}</span>
               <span v-if="open.reject_reason" class="small"> {{ t('hr.a.reason', { reason: t('hr.rj.' + open.reject_reason) }) }}</span></div></div>
@@ -118,14 +117,9 @@ function hired() { hiring.value = false; void load(); emit('changed') }
           </div>
           <span v-else-if="open.hired_user_id" class="ox-tag gold">{{ t('hr.a.hired_staff') }}</span>
         </div>
-        <dl v-if="card" class="ox-kv cardkv">
-          <template v-if="card.wants.length"><dt>{{ t('hr.a.wants') }}</dt><dd>{{ card.wants.map(catName).join('、') }}<template v-if="card.kinds.length"> · {{ card.kinds.map(k => t('jb.kind.' + k)).join(' / ') }}</template></dd></template>
-          <template v-if="card.days.length || card.parts.length || card.start_on"><dt>{{ t('hr.a.when') }}</dt>
-            <dd>{{ weekdays(card.days) }} {{ card.parts.map(p => t('jb.part.' + p)).join('') }}<template v-if="card.start_on"> · {{ t('hr.a.start_on', { day: startOn(card.start_on) }) }}</template></dd></template>
-          <template v-if="card.area"><dt>{{ t('hr.a.area') }}</dt><dd>{{ card.area }}</dd></template>
-          <template v-if="card.langs.length"><dt>{{ t('hr.a.langs') }}</dt><dd>{{ card.langs.map(l => langName(l.code) + (l.level === 'fluent' ? '（' + t('jb.level.fluent') + '）' : '')).join(' · ') }}</dd></template>
-          <template v-if="card.experience.length"><dt>{{ t('hr.a.exp') }}</dt><dd>{{ card.experience.map(e => catName(e.cat) + ' ' + t('jb.span.' + e.span) + (e.note ? '（' + e.note + '）' : '')).join(' · ') }}</dd></template>
-          <template v-if="card.intro"><dt>{{ t('hr.a.intro') }}</dt><dd>{{ card.intro }}</dd></template>
+        <!-- the card as the applicant sent it, as they saw it (docs/SEEKER_CARD_DESIGN.md §7) -->
+        <SeekerCardFace v-if="card" :card="card" class="appface" data-testid="app-card" />
+        <dl class="ox-kv cardkv">
           <template v-if="open.note"><dt>{{ t('hr.a.note') }}</dt><dd>{{ open.note }}</dd></template>
           <dt>{{ t('hr.a.phone') }}</dt>
           <dd><template v-if="open.phone"><a :href="'tel:' + open.phone" data-testid="app-phone">{{ open.phone }}</a></template>
@@ -182,6 +176,7 @@ function hired() { hiring.value = false; void load(); emit('changed') }
 .who { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .nm { font-size: 18px; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.appface { margin-bottom: 8px; }
 .cardkv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 10px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #fbf6ee; }
 .cardkv dt { color: var(--muted); }
 .cardkv dd { margin: 0; }

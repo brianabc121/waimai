@@ -1,7 +1,8 @@
 // 求职招聘 in a real browser (docs/SECONDHAND_JOBS_DESIGN.md, first batch):
 // the owner posts a job (held first while the store is new, let out by the
 // platform from the queue); a customer near the store finds it in the mall's
-// jobs channel, fills in a job card and applies; the store reads it (the
+// jobs channel, makes a job card in three steps, fills in the rest on the
+// card page (docs/SEEKER_CARD_DESIGN.md) and applies; the store reads it (the
 // applicant hears so), writes, sets an interview the applicant takes, and
 // hires them, which adds them on the staff page. The platform's two pages
 // for the channels open. On the way (third batch) "帮我写描述" writes the
@@ -135,11 +136,61 @@ expect(await cust.locator(tid('job-promise')).isVisible(), 'the platform promise
 await shot(cust, 'jb-05-job')
 step('the plaza\'s jobs card leads to the channel; the job is near, with its pay and the promise')
 
+// no card yet: three quick steps first (docs/SEEKER_CARD_DESIGN.md §6)
 await cust.click(tid('job-apply'))
-await cust.waitForSelector(tid('apply-sheet'))
+await cust.waitForSelector(`${tid('seeker-qs')}[data-step="1"]`)
+expect(await cust.isDisabled(tid('seeker-qs-next')), 'a job wanted first')
+await cust.click('[data-want=waiter]')
+await cust.click('[data-want=drinks]')
+await cust.click(tid('seeker-qs-next'))
+await cust.waitForSelector(`${tid('seeker-qs')}[data-step="2"]`)
+await cust.click('[data-kind=part]')
+await cust.click('[data-preset=end]')
+await cust.click('[data-part=evening]')
+await cust.click('[data-start=now]')
+await cust.click(tid('seeker-qs-next'))
+await cust.waitForSelector(`${tid('seeker-qs')}[data-step="3"]`)
 await cust.fill(tid('seeker-name'), name)
+await cust.click('button[data-lang=zh]') // <html> has a data-lang too
+await shot(cust, 'jb-06a-quick')
+await cust.click(tid('seeker-qs-next'))
+await cust.waitForSelector(tid('seeker-qs-done'))
+expect(await cust.locator(`${tid('seeker-qs-done')} ${tid('seeker-face-now')}`).isVisible(), 'can start now')
+await cust.click(tid('seeker-qs-apply'))
+await cust.waitForSelector(tid('apply-sheet'))
+expect((await cust.locator(tid('apply-card')).innerText()).includes(name), 'the card as the store gets it')
+step('no card yet: three steps make one and lead back to applying')
+
+// "修改": the card page, one part at a time, each saved as it is done; then back to applying
+await cust.click(`${tid('apply-card')} ${tid('seeker-face-edit')}`)
+await cust.waitForSelector(tid('seeker-page'))
+const filled = await cust.locator(tid('seeker-meter')).getAttribute('data-n')
+expect(filled === '5', `five of seven, the area and about you to go (${filled})`)
+await cust.click(tid('seeker-row-area'))
 await cust.fill(tid('seeker-area'), 'Makati')
-await cust.fill(tid('seeker-intro'), '在奶茶店做过一年，周末都有空')
+await cust.click(tid('seeker-sheet-done'))
+await cust.waitForSelector(tid('seeker-sheet-area'), { state: 'detached' })
+await cust.waitForSelector(tid('seeker-saved'))
+await cust.click(tid('seeker-row-intro'))
+await cust.fill(tid('seeker-intro'), '加微 abc12345')
+expect(await cust.isDisabled(tid('seeker-sheet-done')), 'no contacts in about you')
+await cust.fill(tid('seeker-intro'), '在奶茶店做过一年')
+await cust.click('[data-phrase=weekend]')
+expect((await cust.inputValue(tid('seeker-intro'))) === '在奶茶店做过一年，周末都可以', 'a ready phrase goes on the end')
+await cust.click(tid('seeker-sheet-done'))
+await cust.waitForSelector(tid('seeker-sheet-intro'), { state: 'detached' })
+await cust.reload()
+await cust.waitForSelector(tid('seeker-page'))
+expect((await cust.locator(tid('seeker-row-intro')).innerText()).includes('周末都可以'), 'saved without a save button')
+expect(!(await cust.locator(tid('seeker-meter')).count()), 'a full card: no meter')
+await shot(cust, 'jb-06b-card')
+await cust.click(tid('seeker-preview-open'))
+expect((await cust.locator(`${tid('seeker-preview')} ${tid('seeker-face-name')}`).innerText()) === name, 'the preview is the card a store gets')
+await cust.locator(`${tid('seeker-preview')} .ft button`).click()
+await cust.click(tid('seeker-back'))
+await cust.waitForSelector(tid('apply-sheet'))
+step('the card page changes one part at a time, saves each, and goes back to applying')
+
 expect(!(await cust.isEnabled(tid('apply-send'))), 'not before the age and the right to work')
 await cust.check(tid('apply-age'))
 await cust.check(tid('apply-permit'))
@@ -160,6 +211,8 @@ await arow.waitFor()
 await arow.click()
 await owner.waitForSelector(tid('app-open'))
 expect((await owner.locator(tid('app-open')).innerText()).includes(name), 'the card')
+expect((await owner.locator(`${tid('app-card')} ${tid('seeker-face-name')}`).innerText()) === name, 'the store sees the card the applicant saw')
+expect((await owner.locator(`${tid('app-card')} ${tid('seeker-face-wants')}`).innerText()).includes('服务员'), 'the jobs wanted')
 expect(await owner.locator(tid('app-ask-phone')).isVisible(), 'no phone: the store can ask for it')
 await owner.fill(tid('deal-input'), '你好，看到你的投递了，明天下午能来店里聊聊吗？')
 await owner.click(tid('deal-send'))
