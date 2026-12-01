@@ -38,11 +38,16 @@ func TestChatTranslate(t *testing.T) {
 	}
 	keepIntegrations(t)
 	set("own")
+	ctx := context.Background()
+	// jobs waiting from before (a new store's catalog translation) go first, so
+	// that what the translator is asked below is this test's alone
+	if err := a.RunJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
 	tr := &tagTranslator{}
 	was := a.Translator
 	a.Translator = tr
 	t.Cleanup(func() { a.Translator = was; set("") })
-	ctx := context.Background()
 	mine := "/customer/im/" + bIM + "/messages"
 	desk := "/merchant/branches/" + bid + "/im/" + cIM + "/messages"
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["translate"] != true {
@@ -65,8 +70,13 @@ func TestChatTranslate(t *testing.T) {
 	cust.want(200, "", "POST", mine+"?lang=zh", map[string]any{"text": "可以少放辣吗", "client_id": "t1"})
 	last(owner, desk+"?tl=en")
 	run()
-	if m := last(owner, desk+"?tl=en"); m["tr"] != nil || tr.calls != 0 {
-		t.Fatalf("translated without being asked: %d %v", tr.calls, m)
+	var kept string
+	if err := a.DB.QueryRow(ctx, `SELECT tr::text FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+		WHERE t.customer_id=$1 AND t.branch_id=$2 AND m.client_msg_id='t1'`, custID, f.branchID).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if m := last(owner, desk+"?tl=en"); m["tr"] != nil || kept != "{}" || tr.calls != 0 {
+		t.Fatalf("translated without being asked: %s %d %v", kept, tr.calls, m)
 	}
 	// the desk asks for it: made in the background, then there whenever the desk reads
 	if st := owner.want(200, "", "POST", desk+"/t1/translate", into("en")); st["pending"] != true || st["tr"] != nil {
