@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>新闻页效果图</title>
+<link rel="stylesheet" href="proto.css" />
+<link rel="stylesheet" href="news.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 新闻页 · 效果图原型。?s=1..11 每一张图（docs/NEWS_DESIGN.md）。新闻、人名、数字都是示意。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 15, 2.6),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  search: (s = 16) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  pin: (s = 16) => sv('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', s, 2),
+  share: (s = 18) => sv('<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6"/>', s, 2),
+  more: sv('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', 18, 2.4),
+  chat: (s = 18) => sv('<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>', s, 1.9),
+  thumb: (s = 18) => sv('<path d="M7 10v10H4V10zM7 10l4-6c1.4 0 2.3 1 2 2.4L12.4 10H18a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/>', s, 1.9),
+  star: (s = 18) => sv('<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>', s, 1.9),
+  link: (s = 13) => sv('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', s, 2),
+  ext: (s = 12) => sv('<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>', s, 2.2),
+  bolt: sv('<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', 13, 2.2),
+  warn: (s = 15) => sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', s, 2),
+  info: (s = 14) => sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', s, 2),
+  check: (s = 13) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  flag: (s = 16) => sv('<path d="M5 21V4h11l-1.5 4L16 12H5"/>', s, 1.9),
+  lock: (s = 13) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2),
+  news: (s = 20) => sv('<rect x="3.5" y="5" width="13" height="14" rx="1.5"/><path d="M16.5 9h3v8.5a1.5 1.5 0 0 1-3 0zM6.5 9h7M6.5 12.5h7M6.5 16h4"/>', s, 1.8),
+  bell: (s = 18) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>', s, 1.9),
+  plaza: (s = 22) => sv('<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>', s, 1.8),
+  group: (s = 22) => sv('<circle cx="9" cy="9" r="3.2"/><circle cx="16.5" cy="10" r="2.6"/><path d="M3.5 19c.8-3 3-4.6 5.5-4.6s4.7 1.6 5.5 4.6M14.5 15c2.5-.4 4.6 1 5.5 3.6"/>', s, 1.8),
+  copy: (s = 22) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>', s, 1.8),
+  img: (s = 22) => sv('<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 3.5 3 3-2.5L20 17"/>', s, 1.8),
+  x: sv('<path d="M6 6l12 12M18 6 6 18"/>', 13, 2.6),
+  sparkle: (s = 14) => sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>', s, 2),
+  user: (s = 20) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  shield: (s = 15) => sv('<path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/><path d="m9 12 2 2 4-4"/>', s, 2.2),
+}
+// 配图里画的简单图形（示意）
+const art = {
+  office: '<svg width="120" height="80" viewBox="0 0 120 80" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="3"><path d="M10 30 60 8l50 22M16 30h88M22 34v30M40 34v30M58 34v30M76 34v30M94 34v30M10 70h100"/></svg>',
+  sky: '<svg width="130" height="80" viewBox="0 0 130 80" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="3"><path d="M30 46a14 14 0 0 1 6-27 18 18 0 0 1 34 2 12 12 0 0 1 4 25z"/><path d="M38 56l-6 12M56 56l-6 12M74 56l-6 12M92 50l-6 12"/><path d="M96 20c10 2 18 8 20 18" stroke-dasharray="4 5"/></svg>',
+  money: '<svg width="120" height="80" viewBox="0 0 120 80" fill="rgba(255,255,255,.85)" font-family="Arial" font-weight="700"><text x="12" y="52" font-size="40">¥</text><text x="44" y="46" font-size="22">⇄</text><text x="76" y="54" font-size="40">₱</text></svg>',
+  lantern: '<svg width="120" height="80" viewBox="0 0 120 80" fill="none" stroke="rgba(255,240,200,.9)" stroke-width="3"><path d="M20 4v10M60 0v12M100 4v10"/><ellipse cx="20" cy="30" rx="13" ry="16"/><ellipse cx="60" cy="30" rx="15" ry="18"/><ellipse cx="100" cy="30" rx="13" ry="16"/><path d="M20 46v8M60 48v10M100 46v8"/></svg>',
+  airport: '<svg width="120" height="80" viewBox="0 0 120 80" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="3"><path d="M10 50 70 30l26-10c6-2 10 2 6 6L80 40 70 66l-8 2 2-22-24 8-6 10-6 1 2-12-20-2z"/></svg>',
+  street: '<svg width="120" height="80" viewBox="0 0 120 80" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="3"><path d="M8 70V30h24v40M40 70V18h30v52M78 70V36h34v34M4 72h112"/><path d="M14 38h12M14 48h12M46 28h18M46 40h18M84 44h22"/></svg>',
+}
+function cover(kind, h, o = {}) {
+  if (kind === 'title') return `<div class="cover title${o.sm ? ' sm' : ''}" style="height:${h}px"><span class="cp">${o.sec || '签证移民'}</span><h5>${o.t || '外国人年度报告 1 月 2 日开始办理'}</h5><span class="brand">河马新闻 · HIPPO NEWS</span></div>`
+  const big = !o.sm
+  return `<div class="cover ${kind}" style="height:${h}px">${big ? `<span class="art-ic">${art[kind]}</span>` : `<span class="art-ic" style="transform:scale(.55)">${art[kind]}</span>`}${o.ov ? `<span class="shade"></span><span class="ovt"><b>${o.ov}</b>${o.ovm ? `<small>${o.ovm}</small>` : ''}</span>` : ''}${o.cr ? `<span class="cr">${o.cr}</span>` : ''}</div>`
+}
+const thumb = (k, o = {}) => `<span class="th">${cover(k, 70, { sm: true, ...o })}</span>`
+const N = {
+  annual: { sec: '签证移民', t: '移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止', src: '河马新闻', tm: '18:30', cm: 36, img: 'office' },
+  typhoon: { sec: '安全提醒', t: '台风预警：周三起大马尼拉部分学校停课', src: '河马新闻', tm: '1 小时前', cm: 12, img: 'sky', al: 1 },
+  rate: { sec: '生活', t: '本周汇率：1 元人民币约换 8.1 比索，月底前或小幅走高', src: '河马新闻', tm: '3 小时前', cm: 8, img: 'money' },
+  fair: { sec: '华社活动', t: '马卡蒂春节庙会 1 月 25 日开幕，60 个摊位开始报名', src: '河马新闻', tm: '昨天', cm: 21, img: 'lantern' },
+  flight: { sec: '中国', t: '春运加班机：马尼拉至厦门、广州 1 月新增 12 班', src: '河马新闻', tm: '昨天', cm: 5, img: 'airport' },
+  naia: { sec: '本地', t: '机场 3 号航站楼 12 月 10 日起调整接机通道', src: '河马新闻', tm: '2 天前', cm: 9, img: 'street', read: 1 },
+  visaext: { sec: '签证移民', t: '旅游签证续签：网上预约系统 12 月起改版', src: 'Philippine News Agency', tm: '5 小时前', link: 1 },
+  charity: { sec: '华社活动', t: '菲华商联总会举办年度慈善义卖，所得捐助台风灾民', src: '菲律宾商报', tm: '今天', rp: 1, img: 'street' },
+  aep: { sec: '签证移民', t: '外国人工作证（AEP）续办要带什么：一张表看懂', src: '河马新闻', tm: '3 天前', cm: 14, img: 'title', tt: '外国人工作证续办要带什么' },
+  holiday: { sec: '生活', t: '12 月放假安排：8 日、24 日、25 日、30 日、31 日', src: '河马新闻', tm: '2 天前', cm: 3, img: 'title', tt: '12 月放假安排' },
+}
+function ni(n) {
+  const tags = (n.al ? '<span class="stag al">安全提醒</span>' : '') + (n.link ? '<span class="stag link">外链</span>' : '') + (n.rp ? '<span class="stag rp">转载</span>' : '')
+  const right = n.link ? '' : thumb(n.img, n.img === 'title' ? { sec: n.sec, t: n.tt } : {})
+  const meta = `<div class="nmeta">${tags}<span>${n.src}</span><span>· ${n.tm}</span>${n.cm ? `<span class="cm">· ${I.chat(12)}${n.cm}</span>` : ''}${n.link ? `<span class="go">原网站 ${I.ext()}</span>` : ''}</div>`
+  return `<div class="ni${n.read ? ' read' : ''}"><div class="tx"><h4>${n.t}</h4>${meta}</div>${right}</div>`
+}
+
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+function tabs(on, unread = 0) {
+  const t = [['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']]
+  return `<nav class="tabs5">${t.map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${sv(tabIcons[k], 22, 1.7)}${n}${k === 'msg' && unread ? `<i>${unread}</i>` : ''}</a>`).join('')}</nav>`
+}
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const bar = (t, r = '') => `<div class="bar"><span>${I.back}</span><b>${t}</b><span class="r">${r}</span></div>`
+const board = (title, lead, inner) => `<div class="board show"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+function headNews(where = '马尼拉', on = '新闻') {
+  return `<div class="ph"><div class="ph-row"><span class="city">${I.pin()}${where} ${I.chev}</span><span class="ph-search">${I.search(15)}搜新闻</span><span class="ph-ic" title="我的新闻">${I.star(19)}</span></div>
+    <div class="chtabs">${['动态', '新闻', '二手闲置', '求职招聘'].map(c => c === on ? `<b>${c}</b>` : `<span>${c}</span>`).join('')}</div><div class="ph-curve"></div></div>`
+}
+const SECS = ['推荐', '本地', '签证移民', '安全提醒', '华社活动', '生活', '中国', '国际']
+const secs = (on) => `<div class="secs">${SECS.map(s => `<span class="${s === on ? 'on' : ''}${s === '安全提醒' && s !== on ? ' al' : ''}">${s === '安全提醒' ? I.warn(13) : ''}${s}</span>`).join('')}</div>`
+const AV = { 阿明: '#c77a2a', Lily: '#4f7cc2', 老陈: '#2f7d6f', 小周: '#8a5ab8', 黄姐: '#b8433a', Ken: '#5b6b7a' }
+const av = (n) => `<span class="av" style="background:${AV[n] || '#7b6657'}">${n[0]}</span>`
+
+// ---------- 01 新闻频道 ----------
+function b1() {
+  const a = phone(sb() + headNews() + `<div class="pbody">
+    ${secs('推荐')}
+    <div class="topcard">${cover('office', 196, { ov: N.annual.t, ovm: '<span class="stag top">头条</span>签证移民 · 河马新闻 · 18:30 · 36 条评论', cr: '图：河马新闻' })}</div>
+    <div class="flash"><div class="fh"><span class="bolt">${I.bolt}</span>快讯<small>更多 ${I.right}</small></div>
+      <div class="fl"><time>17:52</time><span><span class="stag al">安全提醒</span> 台风预警：周三起大马尼拉部分学校停课</span></div>
+      <div class="fl"><time>16:20</time><span>EDSA 公交专用道今晚 10 点起封闭维修 6 小时</span></div>
+      <div class="fl"><time>14:05</time><span>中国驻菲使馆：12 月 20 日起领事大厅周六不对外</span></div></div>
+    <div class="nlist">${ni(N.rate)}${ni(N.fair)}</div>
+    </div>` + tabs('plaza', 2))
+  const b = phone(sb() + headNews() + `<div class="pbody">
+    ${secs('签证移民')}
+    <div class="ntp big" style="flex-direction:row;align-items:center">${I.news(26)}<div style="display:grid;gap:2px;flex:1"><b>专题：2026 年度报告怎么办</b><small>6 篇 · 去哪办、带什么、逾期罚多少</small></div>${I.right}</div>
+    <div class="nlist">${ni(N.annual)}${ni(N.visaext)}${ni(N.aep)}${ni(N.charity)}${ni(N.naia)}</div>
+    </div>` + tabs('plaza', 2))
+  const c = phone(sb() + `<div class="mallhd"><div class="r1"><span class="loc">${I.pin()}Legaspi Village ${I.chev}</span><span class="bell">${I.bell(17)}</span></div><div class="srch">${I.search(15)}搜店铺、商品</div></div>
+    <div class="pbody" style="padding-top:10px">
+      <div class="banner"><b>周末满 ₱500 减 ₱80</b><span>只限本周六、周日 · 示意</span><span class="dots"><i class="on"></i><i></i><i></i></span></div>
+      <div class="ticker"><span class="tk">要闻</span><span class="tt">移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止</span>${I.right}<span class="x">${I.x}</span><span class="call">几秒换一条 · 最多 3 条 · × 关 7 天</span></div>
+      <div class="cats">${[['🥢', '中餐'], ['🍱', '便当'], ['🍔', '快餐'], ['🧋', '饮品'], ['🍰', '甜品'], ['🥟', '小吃'], ['🥗', '轻食'], ['🛒', '超市'], ['🏷️', '优惠'], ['⋯', '更多']].map(([e, n]) => `<div><i>${e}</i>${n}</div>`).join('')}</div>
+      <div class="lblrow">附近的店<small>综合排序 ${I.chev}</small></div>
+      <div class="shop"><span class="lg" style="background:#a02c20">湘</span><div class="tx"><b>一品湘 · 湖南菜</b>4.8 分 · 月售 1,240 · 1.2 km<span><span class="stag hot">满 ₱300 减 ₱30</span></span></div></div>
+      <div class="shop"><span class="lg" style="background:#c9862b">粥</span><div class="tx"><b>好粥道 · 粥粉面</b>4.7 分 · 月售 860 · 2.0 km</div></div>
+    </div>` + tabs('home', 2))
+  return board('01 · 新闻频道：在广场里，按城市圈看本地、本国、中国和国际',
+    '广场顶栏从三个频道变四个：“动态 · 新闻 · 二手闲置 · 求职招聘”，城市、搜索沿用；栏目一排可左右滑；“推荐”里先是头条大图卡，再是 24 小时快讯、新闻列表；外链标“外链”、点了去原网站，授权转载标“转载”；看过的标题变灰；商城首页横幅下面加一行“今日要闻”',
+    `<div class="phones">${col(a, '<span class="tagnew">推荐</span>头条（这个城市圈优先）、快讯条（安全提醒是黄色标）、新闻列表；右上角星标是“我的新闻”')}
+    ${col(b, '<span class="tagnew">签证移民</span>栏目顶部是专题入口；列表里有外链（右边“原网站”）、转载（紫色标）、看过变灰')}
+    ${col(c, '<span class="tagnew">商城首页</span>横幅下面一行“今日要闻”，只换这个城市圈和本国的重要新闻，点了进新闻频道')}</div>`)
+}
+
+// ---------- 02 新闻详情 ----------
+function b2() {
+  const abar = (on, n = 36) => `<div class="abar"><span class="inp2">写评论…</span><span class="ic">${I.chat(20)}<em>${n}</em>评论</span><span class="ic${on ? ' on' : ''}">${I.thumb(20)}有用</span><span class="ic">${I.share(20)}转发</span></div>`
+  const a = phone(sb() + bar('', I.share(19) + I.more) + `<div class="art">
+    <div class="secline">签证移民 <span class="wh">· 菲律宾</span></div>
+    <h1>移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止</h1>
+    <p class="dek">在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</p>
+    <div class="byline"><span class="av">河</span><span><b>河马新闻编辑部 · 林晓</b><br>12月1日 18:30 · <span class="up">12月2日 10:20 更新</span></span></div>
+    ${cover('office', 190, { cr: '图：河马新闻' })}
+    <p>菲律宾移民局（BI）12 月 1 日发布公告，2026 年度报告从 1 月 2 日开始办理，到 3 月 1 日截止。</p>
+    <p>公告说，持有 ACR I-Card 的外国人都要本人办理，<q>逾期将按规定处以罚款</q>（移民局公告原话）。</p>
+    </div>` + abar(0))
+  const b = phone(sb() + bar('', I.share(19) + I.more) + `<div class="art" style="padding-top:12px">
+    <div class="impact"><div class="h">${I.info(16)}对你有什么影响</div><ol><li>只要拿着 ACR I-Card，1 月 2 日到 3 月 1 日之间去办</li><li>带护照原件、I-Card、缴费单（金额以移民局为准）</li><li>马尼拉总部和各分局都能办，建议先在网上预约</li></ol></div>
+    <div class="srcbox"><div class="h">${I.link(14)}信息来源</div>
+      <div class="src"><i>1</i><span><span class="n">菲律宾移民局</span> · 公告：2026 Annual Report<span class="lg">英文</span><br><span class="u">immigration.gov.ph/…</span></span></div>
+      <div class="src"><i>2</i><span><span class="n">Philippine News Agency</span> · BI reminds foreigners…<span class="lg">英文</span><br><span class="u">pna.gov.ph/…</span></span></div></div>
+    <div class="corr"><b>更正记录</b><br>12月2日 10:20：截止日期是 3 月 1 日，不是 3 月 31 日。</div>
+    <div class="edn">本文由河马新闻编辑参考以上来源编写，AI 辅助翻译和整理。</div>
+    <div class="acts3"><span class="on">${I.thumb(16)}有用 128</span><span>${I.star(16)}收藏</span><span>${I.share(16)}转发</span></div>
+    <div class="lblrow" style="padding-top:2px">相关新闻</div>
+    <div class="nlist" style="box-shadow:none;background:#fbf4e8">${ni(N.aep)}</div>
+    <div class="foot2">投诉 · 编辑方针 · 关于河马新闻</div>
+    </div>` + abar(1))
+  const c = phone(sb() + bar('', I.share(19) + I.more) + `<div class="art">
+    <div class="secline" style="color:#b06d00">${I.warn(14)}安全提醒 <span class="wh">· 大马尼拉 · 快讯</span></div>
+    <h1>台风预警：周三起大马尼拉部分学校停课</h1>
+    <div class="byline"><span class="av">河</span><span><b>河马新闻编辑部 · 周文</b><br>12月1日 17:52</span></div>
+    <div class="alertbar">${I.warn(16)}<span>气象局把大马尼拉的风暴信号升到 2 级。Makati、Pasay、Manila 市周三公立学校停课，私立学校看各校通知。</span></div>
+    <p>请备好饮用水、手电和充电宝，少去低洼地方。餐厅和外卖可能临时停业或延迟，下单前看店铺通知。</p>
+    <div class="srcbox"><div class="h">${I.link(14)}信息来源</div>
+      <div class="src"><i>1</i><span><span class="n">PAGASA 气象局</span> · Tropical Cyclone Bulletin<span class="lg">英文</span></span></div>
+      <div class="src"><i>2</i><span><span class="n">马卡蒂市政府</span> · 停课通知<span class="lg">英文</span></span></div></div>
+    <div class="nline y">${I.info(14)}<span>这篇新闻的评论审核后显示</span></div>
+    <div class="acts3"><span>${I.thumb(16)}有用 412</span><span>${I.star(16)}收藏</span><span>${I.share(16)}转发</span></div>
+    </div>` + abar(0, 12))
+  return board('02 · 新闻详情：署名、来源、更正一样不少，最后告诉你“对你有什么影响”',
+    '正文 17px 大字；署名行点名字进作者页，改过的写“几点更新”；封面下写图片来源；报道最后一定有“对你有什么影响”；文末列信息来源（原文链接）、更正记录、编辑说明（用了 AI 就写“AI 辅助翻译和整理”）；底部固定写评论、评论数、有用、转发',
+    `<div class="phones">${col(a, '<span class="tagnew">报道 · 上半</span>栏目和国家、标题、导语、署名和更新时间、封面（图：河马新闻）、正文引用原话加引号写出处')}
+    ${col(b, '<span class="tagnew">报道 · 下半</span>对你有什么影响、信息来源、更正记录、编辑说明、有用/收藏/转发、相关新闻、投诉和编辑方针')}
+    ${col(c, '<span class="tagnew">快讯 · 安全提醒</span>黄色标；几句话说清楚；这类新闻评论默认先审，页面上写明')}</div>`)
+}
+
+// ---------- 03 评论 ----------
+function cmt(n, tx, o = {}) {
+  return `<div class="cm">${av(n)}<div class="cbd"><div class="nm"><b>${n}</b>${o.pk ? '<span class="pkb">精选</span>' : ''}${o.pend ? `<span class="pend">${I.clock(11)}审核中，只有你看得到</span>` : ''}<span>· ${o.tm || '1 小时前'}</span></div>
+    <div class="tx">${tx}</div>${o.rp || ''}<div class="ft"><span>回复</span><span>${I.flag(13)}</span><span class="lk${o.on ? ' on' : ''}">${I.thumb(14)}${o.lk || ''}</span></div></div></div>`
+}
+function b3() {
+  const off = `<div class="reply"><span><b>河马新闻</b> <span class="offb">${I.check(9)}官方</span>：缴费金额以移民局窗口为准，我们已在正文第 2 条写明，谢谢提醒。</span><span class="more">展开 6 条回复 ${I.chev}</span></div>`
+  const a = phone(sb() + bar('评论 36', I.more) + `<div class="art" style="padding-top:10px;gap:8px">
+    <div class="picks"><div class="ph3">${I.star(13)}编辑精选</div>
+      ${cmt('老陈', '提醒一句：去年我在分局办，上午 9 点前到基本不用排队，带好 I-Card 复印件。', { pk: 1, tm: '2 小时前', lk: 86, on: 1 })}
+      ${cmt('Lily', '网上预约的链接在移民局官网首页右上角，手机打不开就换电脑。', { pk: 1, tm: '3 小时前', lk: 41 })}</div>
+    <div class="cmh">全部评论<div class="seg"><span class="on">热门</span><span>最新</span></div></div>
+    ${cmt('阿明', '罚款具体多少？我朋友去年晚了几天被罚了。', { tm: '1 小时前', lk: 23, rp: off })}
+    ${cmt('黄姐', '学生签证的也要做吗？', { tm: '40 分钟前', lk: 5 })}
+    </div><div class="abar"><span class="inp2">写评论…</span><span class="ic">${I.thumb(20)}有用</span><span class="ic">${I.share(20)}转发</span></div>`)
+  const b = phone(sb() + bar('', I.share(19) + I.more) + `<div class="art" style="gap:9px">
+    <div class="secline" style="color:#b06d00">${I.warn(14)}安全提醒 <span class="wh">· 大马尼拉</span></div>
+    <h1 style="font-size:19px">台风预警：周三起大马尼拉部分学校停课</h1>
+    <div class="nline y">${I.info(14)}<span>这篇新闻的评论审核后显示。一般 30 分钟内审完。</span></div>
+    <div class="cmh">评论 12</div>
+    ${cmt('小周', '我们小区已经停水了，Pasay 这边有人知道哪里能买到桶装水吗？', { pend: 1, tm: '刚刚' })}
+    ${cmt('Ken', 'BGC 这边风很大，大家出门小心。', { tm: '20 分钟前', lk: 15 })}
+    </div>` + `<div class="mask" style="top:420px;background:rgba(40,20,10,.25)"></div><div class="sheet"><div class="hd"><div class="t">写评论<span class="x">取消</span></div></div>
+      <div class="sbd"><div class="ta">有人知道 Pasay 哪个超市还有桶装水吗<span class="cur"></span></div>
+      <div class="asme">${'<span class="av">周</span>'}以个人身份发言 · 小周<span style="margin-left:auto">${I.img(18)}</span></div>
+      <div class="nline">${I.shield(14)}<span>不点名指控别人、不发联系方式和链接。没下过单的新号，前 3 条评论会先审。</span></div></div>
+      <div class="ft"><span class="bt">发布</span></div></div>`)
+  const c = phone(sb() + bar('评论 58', I.more) + `<div class="art" style="padding-top:10px;gap:8px">
+    <div class="nline">${I.lock(14)}<span>评论已关闭（发布 7 天后自动关闭）。已有的评论照常显示。</span></div>
+    ${cmt('阿明', '庙会今年还有舞狮吗？去年带孩子去看了很热闹。', { tm: '8 天前', lk: 31 })}
+    ${cmt('Lily', '摊位费贵不贵，有人报名了吗', { tm: '8 天前', lk: 4 })}
+    </div>` + `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">举报这条评论<span class="x">取消</span></div><div class="s">我们会尽快处理；举报多的评论会先自动折叠</div></div>
+      <div class="sbd"><div class="rsn"><span>违法</span><span>色情低俗</span><span>暴力</span><span class="on">骚扰辱骂</span><span>泄露隐私</span><span>诈骗</span><span>内容不实</span><span>广告引流</span><span>涉及未成年人</span><span>其他</span></div></div>
+      <div class="ft"><span class="bt">提交举报</span></div></div>`)
+  return board('03 · 评论：所有登录的顾客都能评论，编辑精选、官方回复、先审和自动关闭',
+    '评论区顶部“编辑精选”最多 3 条；“热门 / 最新”切换；编辑用“河马新闻”回复，名字后面是“官方”标识（按账号种类显示，防冒充）；每篇新闻能设“开放 / 先审后显示 / 关闭”，安全提醒、案件、伤亡、政治宗教默认先审；没下过单的新号前 3 条先审；发布 7 天后自动关闭；举报原因和广场一样，举报多了自动折叠',
+    `<div class="phones">${col(a, '<span class="tagnew">评论区</span>编辑精选、热门排序、官方回复和“展开 6 条回复”；只能以个人身份评论，不能用店铺身份')}
+    ${col(b, '<span class="tagnew">先审的新闻</span>顶部写明“审核后显示”；自己的评论显示“审核中，只有你看得到”；写评论时提醒规则')}
+    ${col(c, '<span class="tagnew">已关闭 · 举报</span>7 天后关闭评论；举报原因 10 种，和广场共用审核队列')}</div>`)
+}
+
+// ---------- 04 站内转发 ----------
+const ncard = (n, o = {}) => `<div class="ncard${o.gone ? ' gone' : ''}">${o.gone ? '' : `<span class="th">${cover(n.img, 66, n.img === 'title' ? { sm: true, sec: n.sec, t: n.tt } : { sm: true })}</span>`}<div class="cbd"><div class="t">${o.gone ? '这条新闻已下架' : n.t}</div><div class="m"><b style="color:var(--red)">河马新闻</b><span class="offb">${I.check(9)}官方</span><span>· ${n.sec}</span></div></div></div>`
+function b4() {
+  const shareSheet = `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">转发<span class="x">取消</span></div></div>
+    <div class="sbd" style="gap:12px">
+      <div class="shlbl">站内<small>· 在河马里的人看得到</small></div>
+      <div class="shrow"><div class="o"><i class="in">${I.plaza(24)}</i>发到广场</div><div class="o"><i class="in">${I.group(24)}</i>发到粉丝群</div><div class="o"><i class="in">${I.copy(22)}</i>复制卡片<br><small style="color:var(--faint)">粘给商家、客服</small></div><div class="o"><i class="in">${I.img(22)}</i>分享图</div></div>
+      <div class="shlbl">站外<small>· 发给朋友</small></div>
+      <div class="shrow"><div class="o"><i style="background:#25d366">W</i>WhatsApp</div><div class="o"><i style="background:#07c160">微</i>微信</div><div class="o"><i style="background:#7360f2">V</i>Viber</div><div class="o"><i style="background:linear-gradient(135deg,#0a7cff,#a033ff)">M</i>Messenger</div>
+        <div class="o"><i style="background:#06c755">L</i>LINE</div><div class="o"><i style="background:#229ed9">T</i>Telegram</div><div class="o"><i style="background:#1877f2">f</i>Facebook</div><div class="o"><i style="background:#8a7666">${I.link(20)}</i>复制链接</div></div>
+      <div class="nline">${I.info(14)}<span>顾客之间不能私信。想发给某个朋友，用 WhatsApp、微信这些。</span></div></div><div style="height:14px"></div></div>`
+  const a = phone(sb() + bar('', I.share(19) + I.more) + `<div class="art"><div class="secline">签证移民 <span class="wh">· 菲律宾</span></div><h1>${N.annual.t}</h1><p class="dek">在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</p></div>` + shareSheet)
+  const b = phone(sb() + `<div class="bar" style="grid-template-columns:60px 1fr 60px"><span style="font-size:14px">取消</span><b>发到广场</b><span class="r" style="color:var(--gold);font-weight:700">发布</span></div>
+    <div class="page" style="background:var(--paper)">
+      <div class="ta" style="border-color:#e3d3bd;min-height:110px">这个一定要提醒家里人，去年我妈就是晚了几天被罚。大家别忘了！<span class="cur"></span></div>
+      ${ncard(N.annual)}
+      <div class="setg" style="padding:0;background:transparent"><div class="setr"><span class="t">发到<small>默认是新闻的城市</small></span><span class="v">马尼拉广场 ${I.right}</span></div>
+      <div class="setr"><span class="t">谁能看<small>和广场发言一样</small></span><span class="v">所有人 ${I.right}</span></div></div>
+      <div class="nline">${I.info(14)}<span>这条会出现在马尼拉广场的“动态”里，算进你今天的发言条数。转发的动态不让搜索引擎收录。</span></div>
+    </div>`)
+  const c = phone(sb() + headNews('马尼拉', '动态') + `<div class="pbody">
+    <div class="subbar"><div class="seg"><span class="on">推荐</span><span>最新</span><span>关注</span></div></div>
+    <div class="post"><div class="who"><span class="av" style="background:${AV['阿明']}">阿</span><span><b>阿明</b>转发了新闻 · 2 分钟前</span></div>
+      <div class="tx">这个一定要提醒家里人，去年我妈就是晚了几天被罚。大家别忘了！</div>${ncard(N.annual)}
+      <div class="ft"><span>${I.thumb(15)}12</span><span>${I.chat(15)}3</span><span>${I.share(15)}</span></div></div>
+    <div class="post"><div class="who"><span class="av" style="background:#a02c20">湘</span><span><b>一品湘</b>商家动态 · 1 小时前</span></div>
+      <div class="tx">今天的剁椒鱼头到了，鱼是早上刚到的，限量 20 份。</div></div>
+    </div>` + tabs('plaza', 2))
+  const d = phone(sb() + bar('一品湘粉丝群（128）', I.more) + `<div class="grp">
+    <span class="sysline">群主允许群员发新闻卡</span>
+    <div class="gm">${'<span class="av" style="background:#2f7d6f">陈</span>'}<div class="bx"><span class="nm">老陈</span><div class="bb">台风来了，大家这两天点外卖早点下单</div></div></div>
+    <div class="gm">${'<span class="av" style="background:#c77a2a">阿</span>'}<div class="bx"><span class="nm">阿明</span>${ncard(N.typhoon)}</div></div>
+    <div class="gm">${'<span class="av" style="background:#a02c20">湘</span>'}<div class="bx"><span class="nm">一品湘 <span class="stag sec">商家</span></span><div class="bb">收到，周三我们照常营业，配送可能慢一点</div></div></div>
+    <div class="gm me">${'<span class="av" style="background:#4f7cc2">L</span>'}<div class="bx">${ncard(N.annual, { gone: 0 })}</div></div>
+    <div class="gm">${'<span class="av" style="background:#8a5ab8">周</span>'}<div class="bx"><span class="nm">小周</span>${ncard(N.naia, { gone: 1 })}</div></div>
+    </div><div class="abar"><span class="inp2">发消息…</span><span class="ic">${I.img(20)}</span></div>`)
+  return board('04 · 转发（站内）：发到广场、发到粉丝群、复制卡片',
+    '点“转发”出面板：上排站内，下排站外。顾客之间不开私信（广场方案定过），所以站内是“发到广场”（城市里的人都看得到）、“发到粉丝群”（我加入的、允许发言的群）、“复制卡片”（粘给商家或平台客服）；新闻卡显示“河马新闻 官方”，按卡片种类显示，发卡片的人改不了；新闻下架后卡片变灰',
+    `<div class="phones" style="gap:28px">${col(a, '<span class="tagnew">转发面板</span>站内 4 个、站外 8 个；手机上点右上角“分享”图标直接调系统分享面板')}
+    ${col(b, '<span class="tagnew">发到广场</span>新闻卡放好了，加一句话就能发；默认发到新闻所在城市')}
+    ${col(c, '<span class="tagnew">广场里</span>就是一条普通动态，能点赞评论；转发的动态不进搜索引擎')}
+    ${col(d, '<span class="tagnew">粉丝群里</span>群员能发新闻卡，群主可以关；下架的新闻卡变灰')}</div>`)
+}
+
+// ---------- 05 站外分享 ----------
+function qr(n = 25) {
+  let s = 7, cells = ''
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280
+  const fin = (x, y) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let on
+    if (fin(x, y)) { const fx = x >= n - 7 ? x - (n - 7) : x, fy = y >= n - 7 ? y - (n - 7) : y; on = fx === 0 || fx === 6 || fy === 0 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4) }
+    else on = rnd() > 0.52
+    if (on) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`
+  }
+  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"><rect x="-1" y="-1" width="${n + 2}" height="${n + 2}" fill="#fff"/><g fill="#1f2328">${cells}</g></svg>`
+}
+function b5() {
+  const a = phone(`<div class="sb light" style="background:#075e54;color:#fff"><span>18:31</span><span>5G ▮▮▮</span></div><div class="wa"><div class="wh">${I.back}<span class="av">M</span><span><b>妈妈</b><small>在线</small></span></div>
+    <div class="wb"><div class="in">在吗</div>
+      <div class="out"><div class="lp">${cover('office', 150, {})}<div class="lt"><b>移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止 - 河马新闻</b><span>在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</span><small>hippo.order</small></div></div>
+        <div class="mt">妈，这个你记得去办 👇<br><a>https://hippo.order/news/12345?s=k7Qm2xPa</a></div><div class="tm">18:31 ✓✓</div></div>
+      <div class="in">好的，我周一去</div></div><div class="wf"><span></span><i></i></div></div>`)
+  const b = phone(sb() + `<div class="poster-bg">
+    <div class="poster">${cover('office', 170, {})}<div class="pb2"><div class="secline">签证移民 <span class="wh">· 菲律宾</span></div><h4>${N.annual.t}</h4><p>在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</p></div>
+      <div class="pf"><div class="l"><b>河马新闻</b>海外华人身边的新闻<br>12月1日 · 长按识别二维码，看全文</div>${qr()}</div></div>
+    <div class="pbtns"><span class="a">保存图片</span><span class="b">关闭</span></div>
+    <div class="ptip">微信里看不到我们的预览卡片：保存这张图，到微信里发给朋友或发朋友圈</div></div>`)
+  const c = phone(`<div class="sb light" style="background:#ededed"><span>18:31</span><span>5G ▮▮▮</span></div><div class="wx"><span>✕</span><b>河马新闻</b><span>···</span></div>
+    <div class="wxbar">${I.info(14)}想看更多新闻、下单，在浏览器里打开<b>怎么做</b></div>
+    <div class="art"><div class="secline">签证移民 <span class="wh">· 菲律宾</span></div><h1>${N.annual.t}</h1><p class="dek">在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</p>
+      <div class="byline"><span class="av">河</span><span><b>河马新闻编辑部 · 林晓</b><br>12月1日 18:30</span></div>${cover('office', 170, { cr: '图：河马新闻' })}
+      <p>菲律宾移民局（BI）12 月 1 日发布公告，2026 年度报告从 1 月 2 日开始办理……</p></div>
+    <div class="mask" style="background:rgba(20,10,5,.35)"></div>
+    <div class="wxhint"><svg class="arr" viewBox="0 0 60 60" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 54C14 30 28 16 50 8M38 6l12 2-4 11"/></svg><div class="bub">点右上角 <b>···</b><br>选“发送给朋友”或“分享到朋友圈”</div></div>`)
+  return board('05 · 转发（站外）：WhatsApp 等显示成卡片，微信用分享图',
+    '新闻页有 Open Graph（标题、导语、1200×675 封面、发布时间、站点名），WhatsApp、Viber、LINE、Telegram、Facebook 里都是带图卡片；链接带 8 位转发码（不含顾客编号），用来统计“转发带来的阅读”，搜索引擎收录时去掉；海外域名在微信里出不了预览卡，所以点“微信”直接出分享图（带二维码），在微信里打开时提示点右上角发送',
+    `<div class="phones">${col(a, '<span class="tagnew">WhatsApp</span>链接预览卡：封面、标题、导语、网址；文字是“标题 + 链接”，粘到哪都看得懂')}
+    ${col(b, '<span class="tagnew">分享图</span>封面、栏目、标题、导语、二维码；在浏览器里画好，保存到相册')}
+    ${col(c, '<span class="tagnew">在微信里打开</span>顶部提示到浏览器打开；第一次打开出“点右上角 ··· 发送给朋友”的引导')}</div>`)
+}
+
+// ---------- 06 我的新闻和推送 ----------
+function b6() {
+  const head = (on) => `<div class="mi"><div class="r"><span>${I.back}</span><b>我的新闻</b><span></span></div></div>
+    <div class="mic"><span class="ic">${I.news(22)}</span><div><b>收藏、评论和推送都在这里</b>新闻频道右上角的星标也能进来</div></div>
+    <div class="utab2">${['收藏', '我的评论', '推送设置'].map(t => `<span class="${t === on ? 'on' : ''}">${t}</span>`).join('')}</div>`
+  const a = phone(sb() + head('收藏') + `<div class="pbody" style="padding-top:8px"><div class="nlist">${ni(N.annual)}${ni(N.aep)}${ni(N.fair)}${ni(N.holiday)}
+    <div class="ni"><div class="tx"><h4 style="color:#9b8a7c">这条新闻已下架</h4><div class="nmeta"><span>收藏于 11月20日</span><span class="go" style="color:var(--faint)">移除</span></div></div></div></div></div>` + tabs('me'))
+  const b = phone(sb() + head('我的评论') + `<div class="pbody" style="padding-top:8px">
+    <div class="mycm"><div class="q">${I.news(14)}<span class="ell">移民局：外国人年度报告 1 月 2 日开始办理…</span></div><div class="tx">提醒一句：去年我在分局办，上午 9 点前到基本不用排队，带好 I-Card 复印件。</div>
+      <div class="ft"><span class="st pk">编辑精选</span><span class="st ok">显示中</span><span>${I.thumb(12)} 86</span><span>${I.chat(12)} 4 条回复</span><span style="margin-left:auto">2 小时前</span></div></div>
+    <div class="mycm"><div class="q">${I.news(14)}<span class="ell">台风预警：周三起大马尼拉部分学校停课</span></div><div class="tx">有人知道 Pasay 哪个超市还有桶装水吗</div>
+      <div class="ft"><span class="st wait">审核中</span><span>只有你看得到</span><span style="margin-left:auto">刚刚</span></div></div>
+    <div class="mycm"><div class="q">${I.news(14)}<span class="ell">本周汇率：1 元人民币约换 8.1 比索…</span></div><div class="tx">这汇率还不如去年……</div>
+      <div class="ft"><span class="st fold">被折叠</span><span>举报较多，平台核查中</span><span style="margin-left:auto">昨天</span></div></div>
+    </div>` + tabs('me'))
+  const c = phone(`<div class="lock"><div class="tm2">8:02</div><div class="dt">12月2日 星期三</div>
+    <div class="notif"><span class="ic">河</span><div class="h">河马新闻 · 安全提醒<span>现在</span></div><div class="b"><b>台风预警：周三起大马尼拉部分学校停课</b>气象局把大马尼拉的风暴信号升到 2 级……</div></div>
+    <div class="notif"><span class="ic">河</span><div class="h">河马新闻 · 每日要闻<span>8:00</span></div><div class="b"><b>移民局：外国人年度报告 1 月 2 日开始办理</b>3 月 1 日截止，逾期会被罚款……</div></div>
+    <div class="setg" style="margin-top:8px;color:var(--ink)">
+      <div class="setr"><span class="t">安全提醒<small>台风、使馆提醒、重大事故 · 每天最多 2 条</small></span><span class="tg on"></span></div>
+      <div class="setr"><span class="t">推送范围<small>安全提醒按城市圈还是全国</small></span><span class="v">马尼拉圈 ${I.right}</span></div>
+      <div class="setr"><span class="t">每日要闻<small>每天早上 8 点一条，默认关</small></span><span class="tg on"></span></div>
+      <div class="setr"><span class="t">评论回复<small>进“消息 → 通知”，不弹推送</small></span><span class="tg on"></span></div></div></div>`)
+  return board('06 · 我的新闻和推送：收藏、我的评论、推送设置',
+    '“我的 → 新闻”，顶部用“我的”子页面统一的红色弧形 + 说明卡；收藏里下架的显示“已下架”；我的评论显示状态（显示中、审核中、被折叠、编辑精选）；推送只有两种：安全提醒（默认开，每天最多 2 条，可选城市圈或全国）和每日要闻（默认关，早上 8 点一条），推送前 40 字',
+    `<div class="phones">${col(a, '<span class="tagnew">收藏</span>和新闻列表同一个样子；下架的能移除')}
+    ${col(b, '<span class="tagnew">我的评论</span>每条的状态、赞和回复；被折叠的告诉原因')}
+    ${col(c, '<span class="tagnew">推送</span>锁屏上的安全提醒和每日要闻（这位顾客自己打开了每日要闻）；下面是推送设置')}</div>`)
+}
+
+// ---------- 07 电脑版 ----------
+function b7() {
+  const pc = `<div class="desk" style="width:1300px;height:780px"><div class="dh"><i></i><i></i><i></i><span>hippo.order/news/12345</span></div><div class="db"><div class="pcw">
+    <div class="pctop"><span class="logo">河马点餐</span><span class="nav"><span>首页</span><b>广场</b><span>消息</span><span>订单</span><span>我的</span></span><span class="sr">${I.search(14)}搜新闻</span></div>
+    <div class="pcch"><span>动态</span><b>新闻</b><span>二手闲置</span><span>求职招聘</span><span style="margin-left:auto;font-size:13px;color:#fff6e3;display:flex;gap:4px;align-items:center">${I.pin(14)}马尼拉 · ${I.star(14)} 我的新闻</span></div>
+    <div class="pcnews"><div style="display:grid;gap:12px;align-content:start"><div class="pcsec">${SECS.map(s => `<div class="${s === '签证移民' ? 'on' : ''}">${s === '安全提醒' ? I.warn(14) : ''}${s}</div>`).join('')}</div>
+      <div class="pcsec"><div class="g">专题</div><div>2026 年度报告怎么办</div><div>春节回国</div><div>台风季</div></div></div>
+      <div class="pcart"><div class="secline">签证移民 <span class="wh">· 菲律宾</span></div><h1>${N.annual.t}</h1><p class="dek" style="color:#7b6657;font-size:15.5px">在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。</p>
+        <div class="byline"><span class="av">河</span><span><b>河马新闻编辑部 · 林晓</b> · 12月1日 18:30 · <span class="up">12月2日 10:20 更新</span></span><span style="margin-left:auto;display:flex;gap:14px;color:var(--red)">${I.thumb(17)} 有用 128 ${I.star(17)} 收藏 ${I.share(17)} 转发</span></div>
+        ${cover('office', 300, { cr: '图：河马新闻' })}
+        <p>菲律宾移民局（BI）12 月 1 日发布公告，2026 年度报告从 1 月 2 日开始办理，到 3 月 1 日截止。持有 ACR I-Card 的外国人都要本人办理，<q>逾期将按规定处以罚款</q>（移民局公告原话）。</p>
+        <div class="impact"><div class="h">${I.info(16)}对你有什么影响</div><ol><li>只要拿着 ACR I-Card，1 月 2 日到 3 月 1 日之间去办</li><li>带护照原件、I-Card、缴费单（金额以移民局为准）</li></ol></div></div>
+      <div class="pcside"><div class="pcbox"><div class="h">${I.bolt} 快讯</div>
+        <div class="rank tm"><i class="t" style="font-size:11px">17:52</i><span><span class="stag al">安全提醒</span> 台风预警：周三起大马尼拉部分学校停课</span></div>
+        <div class="rank tm"><i class="t" style="font-size:11px">16:20</i><span>EDSA 公交专用道今晚 10 点起封闭维修</span></div>
+        <div class="rank tm"><i class="t" style="font-size:11px">14:05</i><span>中国驻菲使馆：领事大厅周六不对外</span></div></div>
+        <div class="pcbox"><div class="h">24 小时最多人看</div>${[N.typhoon, N.annual, N.rate, N.fair, N.flight].map((n, i) => `<div class="rank"><i class="${i < 3 ? 't' : ''}">${i + 1}</i><span>${n.t}</span></div>`).join('')}</div></div>
+    </div></div></div></div>`
+  return board('07 · 电脑和 iPad：左边栏目和专题，中间正文，右边快讯和热榜',
+    '顶栏用顾客端电脑版的红色顶栏，“广场”下面四个频道；正文最宽 680px，大字；右边“快讯”和“24 小时最多人看”；评论在正文下面（图里没画到）；iPad 横屏一样，竖屏去掉右栏',
+    `<div class="desks">${pc}</div>`)
+}
+
+// ---------- 后台公用 ----------
+function adminSide(on) {
+  const items = [['g', '新闻'], ['', '稿件'], ['', '采集箱', 7], ['', '来源', '!'], ['', '栏目和专题'], ['', '数据'], ['', '投诉', 1], ['g', '社区管理'], ['', '审核队列', 23], ['', '社区设置'], ['g', '系统'], ['', '新闻编辑'], ['', '搜索引擎']]
+  return `<div class="side">${items.map(([g, n, b]) => `<div class="${g ? 'g' : n === on ? 'on' : ''}" style="display:flex;justify-content:space-between">${n}${b ? `<span style="background:${b === '!' ? '#e0b100' : '#e03131'};color:#fff;border-radius:8px;font-size:10px;padding:0 5px;line-height:15px">${b}</span>` : ''}</div>`).join('')}</div>`
+}
+const desk = (url, side, main, h = 430, w) => `<div class="desk" style="height:${h}px${w ? `;width:${w}px` : ''}"><div class="dh"><i></i><i></i><i></i><span>${url}</span></div><div class="db">${side}<div class="main">${main}</div></div></div>`
+
+// ---------- 08 稿件和写稿 ----------
+function b8() {
+  const rows = [
+    ['移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止', '报道', '签证移民', '菲律宾', '林晓', '<span class="flag g">已发布</span> 头条', '12-01 18:30', '9,842', '36', '316'],
+    ['台风预警：周三起大马尼拉部分学校停课', '快讯', '安全提醒', '马尼拉圈', '周文', '<span class="flag g">已发布</span> 已推送', '12-01 17:52', '14,210', '12', '502'],
+    ['春运加班机：马尼拉至厦门、广州 1 月新增 12 班', '报道', '中国', '全球', '林晓', '<span class="flag y">待复核</span>', '—', '—', '—', '—'],
+    ['外国人工作证（AEP）续办要带什么：一张表看懂', '报道', '签证移民', '菲律宾', '林晓', '<span class="flag b">定时 12-03 09:00</span>', '—', '—', '—', '—'],
+    ['菲华商联总会举办年度慈善义卖', '转载', '华社活动', '马尼拉圈', '周文', '<span class="flag g">已发布</span> 不收录', '12-01 11:00', '1,204', '4', '22'],
+  ]
+  const cols = 'grid-template-columns:2.6fr 50px 70px 70px 46px 1.1fr 82px 52px 40px 40px'
+  const list = desk('admin / 新闻 / 稿件', adminSide('稿件'), `<h4>稿件 <small>草稿 4 · 待复核 1 · 定时 1 · 已发布 218 · 已下架 3</small><span style="margin-left:auto" class="pbtn">＋ 写稿</span></h4>
+    <div class="ftabs"><span class="on">全部</span><span>草稿</span><span>待复核</span><span>定时</span><span>已发布</span><span>已下架</span><span class="sep"></span><span>栏目 ${I.chev}</span><span>国家 ${I.chev}</span><span>编辑 ${I.chev}</span><span>种类 ${I.chev}</span></div>
+    <div class="tbl"><div class="tr th" style="${cols}"><span>标题</span><span>种类</span><span>栏目</span><span>范围</span><span>编辑</span><span>状态</span><span>发布</span><span>阅读</span><span>评论</span><span>转发</span></div>
+    ${rows.map((r, i) => `<div class="tr${i === 2 ? ' sel' : ''}" style="${cols}">${r.map((c, j) => `<span${j === 0 ? ' style="font-weight:600"' : ''}>${c}</span>`).join('')}</div>`).join('')}</div>`, 330, 1300)
+  const form = `<div style="display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start">
+    <div style="display:grid;gap:8px">
+      <div class="fgrid"><div class="fld"><label>种类</label><div class="box dd">报道 ${I.chev}</div></div><div class="fld"><label>栏目</label><div class="box dd">中国 ${I.chev}</div></div><div class="fld"><label>范围</label><div class="box dd">全球 ${I.chev}</div></div><div class="fld"><label>重要程度</label><div class="box dd">重要 ${I.chev}</div></div></div>
+      <div class="fld"><label>标题<em>*</em><small>24 / 40</small></label><div class="box big">春运加班机：马尼拉至厦门、广州 1 月新增 12 班</div></div>
+      <div class="fld"><label>导语<small>38 / 80</small></label><div class="box">1 月 10 日到 2 月 10 日，两家航空公司加开马尼拉往返厦门、广州的航班。</div></div>
+      <div class="fld"><label>正文<em>*</em><small>AI 初稿 · 高亮的事实要逐条核对</small></label><div class="box ed">
+        <p><mark class="f ok">厦门航空</mark>和<mark class="f ok">南方航空</mark>宣布，春运期间（<mark class="f ok">1 月 10 日</mark>到<mark class="f">2 月 10 日</mark>）加开马尼拉往返厦门、广州的航班，共 <mark class="f">12 班</mark>。</p>
+        <p>加班机已经可以在两家航空公司的官网和 App 订票。去年同期，马尼拉往返厦门的经济舱往返票价约 <mark class="f">₱18,000</mark>。</p>
+        <p style="color:#9ca3af">＋ 段落　＋ 小标题　＋ 图片　＋ 引用　＋ 店铺卡</p></div></div>
+      <div class="fgrid" style="grid-template-columns:1.2fr 1fr 1fr"><div class="fld"><label>封面<em>*</em></label><div class="box" style="display:flex;gap:6px;align-items:center"><span style="width:64px;height:36px;border-radius:4px;overflow:hidden;display:block">${cover('title', 36, { sm: true, sec: '中国', t: '春运加班机' })}</span>自动标题图 · 图片来源：自动生成</div></div>
+        <div class="fld"><label>评论</label><div class="box">先审后显示（栏目默认） · 7 天后关</div></div><div class="fld"><label>来源</label><div class="box">厦门航空公告 · 南方航空公告 · 菲律宾商报</div></div></div>
+    </div>
+    <div class="rpanel" style="min-height:470px"><div class="rtabs"><span>${I.sparkle(12)} AI 初稿</span><span class="on">核对清单 4/6</span><span>预览</span><span>评论</span><span>版本</span></div>
+      <div class="rbody">
+        <div class="ck"><span class="cbx on">✓</span><span><b>厦门航空、南方航空</b><br><small>来源：两家公司公告</small></span><span></span></div>
+        <div class="ck"><span class="cbx on">✓</span><span><b>1 月 10 日</b> 开始<br><small>厦门航空公告第 1 段</small></span><span></span></div>
+        <div class="ck"><span class="cbx"></span><span><b>2 月 10 日</b> 结束<br><small>两家公告写的不一样：南航写 2 月 8 日</small></span><span class="w">要改</span></div>
+        <div class="ck"><span class="cbx"></span><span><b>12 班</b><br><small>只在菲律宾商报看到，航空公司公告是 8 + 3</small></span><span class="w">要改</span></div>
+        <div class="ck"><span class="cbx on">✓</span><span>来源都能打开</span><span></span></div>
+        <div class="ck"><span class="cbx on">✓</span><span>图片来源已选 · 没有点名普通人</span><span></span></div>
+        <div class="ck"><span class="cbx dash"></span><span><b>₱18,000</b>（去年票价）<br><small>来源里没有：AI 加的，删掉或找来源</small></span><span class="w">来源里没有</span></div>
+        <div class="warnbox">${I.warn(14)}查重：和来源相同的句子 0 句 · 有 3 项没核对，不能发布</div>
+        <div class="mini"><div class="miniph">${cover('title', 84, { sm: true, sec: '中国', t: '春运加班机：马尼拉至厦门、广州新增班次' })}<div class="t">春运加班机：马尼拉至厦门、广州 1 月新增 12 班</div><div class="m">河马新闻编辑部 · 林晓</div><span class="l"></span><span class="l"></span><span class="l" style="width:60%"></span></div>
+          <div style="display:grid;gap:8px;flex:1"><div class="gres"><span class="u"><i>河</i>河马新闻 · hippo.order › news</span><span class="t">春运加班机：马尼拉至厦门、广州 1 月新增 12 班 - 河马新闻</span><span class="d">1 月 10 日到 2 月 10 日，两家航空公司加开马尼拉往返厦门、广州的航班。</span></div>
+            <div class="nline" style="font-size:11.5px">“中国”栏目设了要复核：发布前要另一位能复核的编辑看过</div></div></div>
+        <div class="btnrow"><span class="abtn">保存草稿</span><span class="abtn">定时</span><span class="pbtn off">提交复核（还有 3 项）</span></div>
+      </div></div></div>`
+  const write = desk('admin / 新闻 / 写稿 / 春运加班机', adminSide('稿件'), form, 790, 1300)
+  return board('08 · 平台后台：稿件和写稿（AI 初稿、核对清单、查重、预览、复核）',
+    '新闻组在后台左边单独一组；稿件按状态分；写稿页左边写、右边看：AI 初稿里每个数字、日期、人名、机构名都高亮，右边“核对清单”逐条对来源，来源里没有的事实（AI 加的）标出来，查重标出和来源太像的句子；都核对完才能发布或提交复核；安全提醒、涉及案件伤亡、政治宗教、未成年人、要推送的，以及设了“要复核”的栏目（比如“中国”），要另一位编辑复核；右边还有手机和搜索结果预览',
+    `<div class="desks">${list}${write}</div>`)
+}
+
+// ---------- 09 采集箱和来源 ----------
+function b9() {
+  const cols = 'grid-template-columns:58px 2.2fr 1.3fr 64px 70px 58px'
+  const inbox = desk('admin / 新闻 / 采集箱', adminSide('采集箱'), `<h4>采集箱 <small>没处理 31 · 重要 7 · 每 15 分钟拉一次</small></h4>
+    <div class="ftabs"><span class="on">没处理</span><span>已写</span><span>已忽略</span><span class="sep"></span><span>紧急</span><span class="on">重要</span><span>普通</span><span class="sep"></span><span>菲律宾 ${I.chev}</span></div>
+    <div class="tbl"><div class="tr th" style="${cols}"><span>程度</span><span>线索（中文是 AI 翻的）</span><span>来源</span><span>栏目</span><span>城市</span><span>最早</span></div>
+      <div class="tr sel" style="${cols}"><span><span class="flag">紧急</span></span><span class="lead2"><b>台风信号升到 2 级，大马尼拉周三停课</b><small>Signal No. 2 raised over Metro Manila; classes suspended</small></span><span>3 个来源<br><small style="color:#6b7280">PAGASA · Inquirer · 马卡蒂市政府</small></span><span>安全提醒</span><span>马尼拉圈</span><span>14 分钟</span></div>
+      <div class="tr" style="${cols}"><span><span class="flag y">重要</span></span><span class="lead2"><b>移民局公布 2026 年度报告时间</b><small>BI: 2026 Annual Report from Jan 2</small></span><span>2 个来源<br><small style="color:#6b7280">移民局 · PNA</small></span><span>签证移民</span><span>全国</span><span>1 小时</span></div>
+      <div class="tr" style="${cols}"><span><span class="flag y">重要</span></span><span class="lead2"><b>中国驻菲使馆：领事大厅 12 月 20 日起周六不对外</b><small>使馆官网通知</small></span><span>1 个来源<br><small style="color:#6b7280">中国驻菲律宾大使馆</small></span><span>签证移民</span><span>全国</span><span>3 小时</span></div>
+      <div class="tr" style="${cols}"><span><span class="flag b">普通</span></span><span class="lead2"><b>EDSA 公交专用道今晚封闭维修 6 小时</b><small>MMDA: EDSA busway closure tonight</small></span><span>1 个来源<br><small style="color:#6b7280">MMDA</small></span><span>本地</span><span>马尼拉圈</span><span>4 小时</span></div></div>
+    <div class="dpanel"><b>台风信号升到 2 级，大马尼拉周三停课</b>
+      <span style="color:#6b7280">AI：气象局 17:00 公告把大马尼拉风暴信号升到 2 级；马卡蒂市宣布周三公立学校停课。建议写快讯、栏目“安全提醒”、推送马尼拉圈。</span>
+      <span style="font-size:12px">· PAGASA：Tropical Cyclone Bulletin #6（17:00）${I.ext()}<br>· Inquirer：Classes suspended in Metro Manila…（17:20）${I.ext()}<br>· 马卡蒂市政府 Facebook：No classes on Wednesday（17:31）${I.ext()}</span>
+      <div class="btnrow"><span class="pbtn">写成新闻</span><span class="abtn">设成外链</span><span class="abtn">合并到…</span><span class="abtn d">忽略</span></div></div>`, 650, 860)
+  const scol = 'grid-template-columns:1.4fr 66px 46px 92px 58px 70px'
+  const src = desk('admin / 新闻 / 来源', adminSide('来源'), `<h4>来源 <small>42 个 · 菲律宾 26 · 中国 9 · 其他 7</small><span style="margin-left:auto" class="abtn">＋ 加来源</span></h4>
+    <div class="ftabs"><span class="on">全部</span><span>政府和使领馆</span><span>当地媒体</span><span>华文媒体</span><span>社团</span><span class="sep"></span><span>授权快到期 1</span><span>出错 1</span></div>
+    <div class="tbl"><div class="tr th" style="${scol}"><span>来源</span><span>种类</span><span>语言</span><span>能怎么用</span><span>可信度</span><span>7 天线索 / 写成</span></div>
+      <div class="tr" style="${scol}"><span><b>菲律宾移民局</b><br><small style="color:#6b7280">immigration.gov.ph · RSS</small></span><span>政府</span><span>英文</span><span><span class="flag g">政府公开</span></span><span>官方</span><span>6 / 4</span></div>
+      <div class="tr" style="${scol}"><span><b>中国驻菲律宾大使馆</b><br><small style="color:#6b7280">网页 · 每 30 分钟</small></span><span>使领馆</span><span>中文</span><span><span class="flag g">政府公开</span></span><span>官方</span><span>3 / 3</span></div>
+      <div class="tr" style="${scol}"><span><b>Inquirer</b><br><small style="color:#6b7280">RSS</small></span><span>当地媒体</span><span>英文</span><span><span class="flag">只能链接</span></span><span>主流</span><span>48 / 9</span></div>
+      <div class="tr sel" style="${scol}"><span><b>菲律宾商报</b><br><small style="color:#6b7280">RSS</small></span><span>华文媒体</span><span>中文</span><span><span class="flag b">授权全文</span><br><span class="flag y">14 天后到期</span></span><span>主流</span><span>21 / 6</span></div>
+      <div class="tr" style="${scol}"><span><b>某某华人群公众号</b><br><small style="color:#b03020">拉取出错 26 小时</small></span><span>其他</span><span>中文</span><span><span class="flag">只能链接</span></span><span>待观察</span><span>0 / 0</span></div></div>
+    <div class="dpanel"><div class="row"><b>授权记录 · 菲律宾商报</b><span class="flag b">全文 + 图片</span></div>
+      <div class="kv" style="grid-template-columns:96px 1fr;font-size:12px"><span>期限</span><span>2025-12-15 至 2026-12-14（<b style="color:#8a5a00">14 天后到期</b>，到期后转载稿自动下架）</span><span>能改标题</span><span>不能</span><span>能让搜索引擎收录</span><span>不能（转载稿 noindex）</span><span>联系人</span><span>编辑部 · 王先生</span><span>授权文件</span><span>授权书.pdf（私有）</span></div>
+      <div class="btnrow"><span class="abtn">续期</span><span class="abtn">改授权</span><span class="abtn d">停用这个来源</span></div></div>`, 650, 860)
+  return board('09 · 平台后台：采集箱（找线索）和来源（能怎么用）',
+    '采集箱只拉 RSS 里的标题、链接、时间、摘要，不拉全文；48 小时内同一件事合成一条“线索”，写明几个来源；AI 翻标题、分栏目、标城市、估重要程度，紧急的在后台顶部弹提示；编辑点“写成新闻”，来源和摘要带进写稿页。来源登记“能怎么用”：只能链接（默认）、能摘要引用、授权全文（要有授权记录）、政府公开；授权快到期提醒，到期自动下架转载稿',
+    `<div class="desks two" style="grid-template-columns:repeat(2,860px)">${inbox}${src}</div>`)
+}
+
+// ---------- 10 审核、数据、投诉、编辑账号 ----------
+function b10() {
+  const qc = 'grid-template-columns:1.8fr 1.2fr 1.3fr 52px'
+  const q = desk('admin / 社区管理 / 审核队列', adminSide('审核队列'), `<h4>审核队列 <small>新闻评论 · 23 条</small></h4>
+    <div class="ftabs"><span>全部</span><span>动态</span><span>二手</span><span>招聘</span><span class="on">新闻评论</span></div>
+    <div class="tbl"><div class="tr th" style="${qc}"><span>评论</span><span>新闻</span><span>为什么进队列</span><span>提交</span></div>
+      <div class="tr sel" style="${qc}"><span><b>小周</b>：有人知道 Pasay 哪个超市还有桶装水吗</span><span>台风预警：周三起…</span><span><span class="flag y">先审的新闻</span></span><span>2 分钟</span></div>
+      <div class="tr" style="${qc}"><span><b>Ken99</b>：那个开餐厅的 XX 就是骗子，大家别去</span><span>马卡蒂一餐厅被查封</span><span><span class="flag">点名指控</span><span class="flag y">AI：可能诽谤</span></span><span>8 分钟</span></div>
+      <div class="tr" style="${qc}"><span><b>新用户 4821</b>：加我 WhatsApp 换汇更便宜</span><span>本周汇率：1 元…</span><span><span class="flag">导流</span><span class="flag y">新号前 3 条</span></span><span>15 分钟</span></div>
+      <div class="tr" style="${qc}"><span><b>老王</b>：这汇率还不如去年……</span><span>本周汇率：1 元…</span><span><span class="flag">举报 2 分</span>已折叠</span><span>1 小时</span></div></div>
+    <div class="dpanel"><b>Ken99 · 在社区 40 天 · 被处理过 1 次</b><span style="color:#6b7280">新闻评论里点名指控普通人，按编辑方针不能放；可以删掉并提醒</span>
+      <div class="btnrow"><span class="abtn p">放行</span><span class="abtn d">删除</span><span class="abtn k">禁言 7 天 / 30 天 / 永久</span></div></div>`, 470, 860)
+  const stats = desk('admin / 新闻 / 数据', adminSide('数据'), `<h4>新闻数据 <small>最近 7 天 · 菲律宾</small></h4>
+    <div class="kpis"><div class="kpi"><small>阅读</small><b>86,420</b><em>↑ 18%</em></div><div class="kpi"><small>读完率</small><b>41%</b><em>↑ 3 点</em></div><div class="kpi"><small>转发</small><b>2,316</b><em>↑ 26%</em></div><div class="kpi"><small>转发带来的阅读</small><b>19,804</b><em>注册 212</em></div><div class="kpi"><small>从搜索来</small><b>21,370</b><em>↑ 40%</em></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="dpanel"><b>按栏目（阅读）</b><div class="bars">${[['安全提醒', 100, '24,110'], ['签证移民', 82, '19,760'], ['生活', 56, '13,420'], ['华社活动', 38, '9,120'], ['中国', 30, '7,210']].map(([n, w, v]) => `<div class="b"><span>${n}</span><i style="width:${w}%"></i><span>${v}</span></div>`).join('')}</div></div>
+      <div class="dpanel"><b>转发渠道</b><div class="bars">${[['WhatsApp', 100, '1,040'], ['微信分享图', 52, '540'], ['Viber', 34, '352'], ['发到广场', 20, '208'], ['Messenger', 14, '146']].map(([n, w, v]) => `<div class="b"><span>${n}</span><i style="width:${w}%;background:#c9862b"></i><span>${v}</span></div>`).join('')}</div></div></div>
+    <div class="warnbox">${I.info(14)}新加坡：本月 6,210 个新加坡 IP 访问（网络新闻牌照门槛：连续两个月每月 5 万，且每周有新加坡新闻）。到 3 万时再提醒。</div>`, 470, 860)
+  const cc = 'grid-template-columns:1.7fr 70px 1.3fr 80px 70px'
+  const comp = desk('admin / 新闻 / 投诉', adminSide('投诉'), `<h4>投诉 <small>2 个工作日内处理</small></h4>
+    <div class="tbl"><div class="tr th" style="${cc}"><span>新闻</span><span>原因</span><span>投诉人</span><span>状态</span><span>剩余</span></div>
+      <div class="tr sel" style="${cc}"><span>马卡蒂春节庙会 1 月 25 日开幕…</span><span><span class="flag">版权</span></span><span>摄影师 · j***@gmail.com<br><small style="color:#6b7280">说封面是他拍的</small></span><span><span class="flag y">待处理</span></span><span style="color:#b03020">6 小时</span></div>
+      <div class="tr" style="${cc}"><span>马卡蒂一餐厅被查封</span><span><span class="flag b">隐私</span></span><span>店主 · 电话已核</span><span><span class="flag g">已改稿</span></span><span>—</span></div>
+      <div class="tr" style="${cc}"><span>本周汇率：1 元人民币…</span><span><span class="flag y">不实</span></span><span>读者</span><span>驳回</span><span>—</span></div></div>
+    <div class="dpanel"><span style="font-size:12px">封面来源登记的是“免版权图库 · Unsplash · 作者 Li”，投诉人附了原图和拍摄时间。</span>
+      <div class="btnrow"><span class="abtn">驳回（写原因）</span><span class="abtn">换封面并写更正</span><span class="abtn d">下架</span></div></div>`, 360, 860)
+  const ec = 'grid-template-columns:1fr 1.2fr 70px 60px 90px'
+  const eds = desk('admin / 系统 / 新闻编辑', adminSide('新闻编辑'), `<h4>新闻编辑 <small>只看得到“新闻”和审核队列里的新闻评论</small><span style="margin-left:auto" class="abtn">＋ 加新闻编辑</span></h4>
+    <div class="tbl"><div class="tr th" style="${ec}"><span>名字</span><span>作者页</span><span>能复核</span><span>稿子</span><span>最近登录</span></div>
+      <div class="tr" style="${ec}"><span><b>林晓</b><br><small style="color:#6b7280">+63 917 *** 2210</small></span><span>/news/author/lin-xiao</span><span><span class="sw on"></span></span><span>142</span><span>10 分钟前</span></div>
+      <div class="tr" style="${ec}"><span><b>周文</b><br><small style="color:#6b7280">+63 905 *** 8812</small></span><span>/news/author/zhou-wen</span><span><span class="sw"></span></span><span>76</span><span>1 小时前</span></div></div>
+    <div class="nline" style="font-size:12px">新闻编辑不能看商户、订单、钱和设置；“能复核”的才能复核敏感稿、推送、下架别人的稿、管授权和投诉</div>`, 360, 860)
+  return board('10 · 平台后台：新闻评论审核、新闻数据、投诉、新闻编辑账号',
+    '新闻评论进现有“社区管理 → 审核队列”，多一个“新闻评论”筛选，敏感词、AI 审核、禁言、举报权重都共用；数据看阅读、读完率、转发和渠道、转发带来的阅读和注册、从搜索来的阅读，新加坡访问量单独提醒；投诉 2 个工作日内处理（驳回 / 改稿 / 下架）；新闻编辑是新的账号种类，只能进新闻',
+    `<div class="desks two" style="grid-template-columns:repeat(2,860px)">${q}${stats}${comp}${eds}</div>`)
+}
+
+// ---------- 11 搜索引擎和流程 ----------
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+function b11() {
+  const g = `<div class="gwin"><div class="gsearch"><span class="glogo"><span style="color:#4285f4">G</span><span style="color:#ea4335">o</span><span style="color:#fbbc05">o</span><span style="color:#4285f4">g</span><span style="color:#34a853">l</span><span style="color:#ea4335">e</span></span>菲律宾 年度报告 2026</div>
+    <div class="gh">头条新闻</div>
+    <div class="tstories"><div class="tst">${cover('office', 92, {})}<div class="tb"><span class="p"><i>河</i>河马新闻</span><b>移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止</b><small>2 小时前</small></div></div>
+      <div class="tst dim"><div class="cover street" style="height:92px"></div><div class="tb"><span class="p"><i style="background:#555;color:#fff">P</i>某当地媒体</span><b>BI reminds foreigners of 2026 annual report</b><small>5 小时前</small></div></div>
+      <div class="tst dim"><div class="cover airport" style="height:92px"></div><div class="tb"><span class="p"><i style="background:#2b6cb0;color:#fff">S</i>某华文媒体</span><b>年度报告明年 1 月开始</b><small>1 天前</small></div></div></div>
+    <div class="gres2"><span class="u"><i><b>河</b></i><span>河马新闻<small>https://hippo.order › news › 12345</small></span></span><span class="t">移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止 - 河马新闻</span><span class="d"><em>2 小时前 — </em>在菲律宾持有 ACR I-Card 的外国人每年都要做，逾期会被罚款。对你有什么影响：只要拿着 ACR I-Card，1 月 2 日到 3 月 1 日之间去办……</span></div>
+    <div class="ctitle" style="margin-top:4px">Discover（手机上的 Google 推荐）</div>
+    <div class="disc">${cover('office', 190, {})}<div class="db2"><b>移民局：外国人年度报告 1 月 2 日开始办理，3 月 1 日截止</b><small><span style="width:16px;height:16px;border-radius:50%;background:var(--red);color:var(--gold);display:grid;place-items:center;font-size:9px;font-weight:800">河</span>河马新闻 · 2 小时</small></div></div>
+    <div style="font-size:11.5px;color:#6b7280">搜索结果和 Discover 的样子是示意，Google 实际怎么显示由它决定</div></div>`
+  const code1 = `<span class="c">&lt;!-- /news/12345 的首屏 HTML（Go 出，人和爬虫一样）--&gt;</span>
+${esc('<title>')}移民局：外国人年度报告 1 月 2 日开始办理… - 河马新闻${esc('</title>')}
+${esc('<link rel="canonical" href="https://hippo.order/news/12345">')}
+${esc('<link rel="alternate" hreflang="zh-Hant" href="…/zh-Hant/news/12345">')}
+${esc('<meta name="robots" content="max-image-preview:large">')}
+${esc('<meta property="og:type" content="article">')}
+<span class="c">&lt;!-- 授权转载的稿子这里是 noindex --&gt;</span>
+${esc('<script type="application/ld+json">')}
+{ <span class="a">"@type"</span>: <span class="s">"NewsArticle"</span>,
+  <span class="a">"headline"</span>: <span class="s">"移民局：外国人年度报告 1 月 2 日开始办理…"</span>,
+  <span class="a">"image"</span>: [<span class="s">"…/news/12345/cover-1200.jpg"</span>],
+  <span class="a">"datePublished"</span>: <span class="s">"2026-12-01T18:30:00+08:00"</span>,
+  <span class="a">"dateModified"</span>:  <span class="s">"2026-12-02T10:20:00+08:00"</span>,
+  <span class="a">"author"</span>: [{ <span class="a">"@type"</span>: <span class="s">"Person"</span>, <span class="a">"name"</span>: <span class="s">"林晓"</span>,
+              <span class="a">"url"</span>: <span class="s">"…/news/author/lin-xiao"</span> }],
+  <span class="a">"publisher"</span>: { <span class="a">"@type"</span>: <span class="s">"NewsMediaOrganization"</span>, <span class="a">"name"</span>: <span class="s">"河马新闻"</span>,
+                 <span class="a">"publishingPrinciples"</span>: <span class="s">"…/news/policy"</span> },
+  <span class="a">"isBasedOn"</span>: [<span class="s">"https://immigration.gov.ph/…"</span>] }
+${esc('<\/script>')}`
+  const code2 = `<span class="c">&lt;!-- sitemap-news.xml：只列 48 小时内的 --&gt;</span>
+${esc('<url><loc>https://hippo.order/news/12345</loc>')}
+  ${esc('<news:news><news:publication>')}
+    ${esc('<news:name>河马新闻</news:name><news:language>zh-cn</news:language>')}
+  ${esc('</news:publication>')}
+  ${esc('<news:publication_date>2026-12-01T18:30:00+08:00</news:publication_date>')}
+  ${esc('<news:title>移民局：外国人年度报告 1 月 2 日开始办理…</news:title>')}
+${esc('</news:news></url>')}
+<span class="c">&lt;!-- 发布、修改、下架 → IndexNow（Bing 等）；下架返回 410 --&gt;</span>`
+  const flow = `<div class="flow">
+    <div class="fstep"><h5><i>1</i>来源</h5>政府、使领馆、当地媒体、华文媒体、社团的 RSS；编辑手填<span class="who">登记“能怎么用”</span></div>
+    <div class="fstep"><h5><i>2</i>采集箱</h5>只拉标题、链接、摘要；同一件事合并；AI 翻译、分栏目、估重要程度<span class="who">worker 每 15 分钟</span></div>
+    <div class="fstep"><h5><i>3</i>写稿</h5>AI 初稿 → 编辑用自己的话改；加“对你有什么影响”；选图片来源<span class="who">新闻编辑</span></div>
+    <div class="fstep y"><h5><i>4</i>核对和查重</h5>每个事实对来源；和来源太像的句子要改；来源里没有的删掉<span class="who">核对清单全勾才能发</span></div>
+    <div class="fstep y"><h5><i>5</i>复核</h5>安全提醒、案件、伤亡、政治宗教、未成年人、要推送的，第二个人看<span class="who">能复核的编辑</span></div>
+    <div class="fstep g"><h5><i>6</i>发布</h5>顾客端、首页要闻、推送；首屏 HTML、新闻 sitemap、IndexNow<span class="who">定时也行</span></div>
+    <div class="fstep g"><h5><i>7</i>之后</h5>评论（7 天关）、转发；更正记录；下架 410；投诉 2 天内处理<span class="who">编辑和平台</span></div></div>
+    <div class="fsub"><div><b>四种稿件</b>报道、快讯：收录 · 授权转载：noindex · 外链：没有自己的页面</div><div><b>AI 不做的</b>不自己发稿、不署名、不生成“现场照片”、不编来源里没有的事</div><div><b>版权底线</b>引用最多两句加引号；不整篇翻译；照片只用有权用的</div><div><b>透明度</b>署名和作者页、发布和更新时间、更正记录、编辑方针和联系方式</div></div>`
+  return `<div class="board show"><h2>11 · 搜索引擎里的样子，和一篇新闻从采集到下架</h2><p class="lead">Go 出带全文的首屏 HTML、NewsArticle、新闻 sitemap（48 小时内）、IndexNow、大图预览；Google 新闻不用申请，自动收录，看的是透明度和内容本身</p>
+    <div class="seo">${g}<div style="display:grid;gap:12px;align-content:start"><div class="ctitle">新闻页的头部</div><div class="code">${code1}</div><div class="ctitle">新闻 sitemap</div><div class="code">${code2}</div></div></div>${flow}</div>`
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11][s - 1]()
+</script>
+</body>
+</html>

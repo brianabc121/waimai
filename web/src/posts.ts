@@ -21,12 +21,16 @@ export interface FeedPost {
   topic?: string; plaza_id?: number; city?: string; plaza?: 'in' | 'held' | 'out' | 'ask'; tag?: { store: CardView; items: CardView[] }; coupon?: boolean; edit_until?: string
   // the store's own list: what it brought (§5.3)
   stats?: PostStats
+  // in the plaza's list: the city of the address where it is, and how far in whole km, 0 within one (PLAZA_RADIUS_DESIGN §6.3)
+  area?: string; km?: number
 }
 // people who saw, opened, went to the store; finished orders within 24 hours and their total
 export interface PostStats { views: number; opens: number; enters: number; orders: number; amount: number }
 export interface FeedPage { posts: FeedPost[]; more: boolean; brand?: PostFace }
 export interface StorePostWeek { posts: number; likes: number; comments: number; views: number; orders: number; amount: number }
-export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean }
+// reach: where its posts show in the plaza, or that the store is not on the map (PLAZA_RADIUS_DESIGN §12)
+export interface PlazaReach { city: string; radius_km: number; located: boolean }
+export interface StorePostList { posts: FeedPost[]; more: boolean; new_comments: number; week: StorePostWeek; last_week: StorePostWeek; ai_write: boolean; reach?: PlazaReach | null }
 // the line on the orders page (§5.1): no post yet, or none for some days
 export interface PostNudge { kind: '' | 'first' | 'quiet'; days?: number; new?: boolean }
 export interface PostIn {
@@ -285,6 +289,9 @@ extend({
   'fd.report_done_store': ['已举报给平台，平台会尽快处理', 'Reported to the platform; it will look at it soon'],
   // the plaza (§7.5): one post a day per branch goes to the plaza of its city
   'ps.to_plaza': ['同时发到附近广场', 'Also post to the plaza nearby'],
+  'ps.reach': ['会出现在：{city}附近 {km} 公里的广场', 'Shows in the plaza within {km} km of {city}'],
+  'ps.no_map': ['门店还没设置地图位置，这条动态进不了附近广场，只会出现在店铺页和顾客的“关注”里', 'The store is not on the map yet: this post stays out of the plaza, on the store page and under "Following" only'],
+  'ps.no_map_go': ['去设置门店位置', 'Set the store\'s place'],
   'ps.to_plaza_hint': ['每家门店每天进广场 1 条（从早上 10 点算起，几个品牌合计），附近的顾客都能看到', 'One post a day per branch goes to the plaza (from 10 am, all brands together), where customers nearby see it'],
   'ps.pz.in': ['已进广场', 'In the plaza'], 'ps.pz.held': ['进广场前审核中', 'Checked before the plaza'],
   'ps.pz.out': ['未进广场', 'Not in the plaza'], 'ps.pz.ask': ['发布时进广场', 'Goes to the plaza when posted'],

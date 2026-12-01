@@ -106,8 +106,9 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		p := &plazaInfo{}
 		var names []byte
 		var x AdminPlaza
+		var lat, lng *float64
 		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays); err != nil {
+			&lat, &lng, &p.RadiusKm, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -71,6 +71,8 @@ function query(a: Record<string, unknown>): string {
 export interface ListingAsk {
   lat?: number; lng?: number; cat?: string; q?: string; tab?: string; condition?: string; min_price?: number; max_price?: number
   km?: number; deliver?: boolean; leaving?: boolean; offset?: number
+  // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
+  plaza?: number; far?: 1
 }
 export const marketHome = (lat?: number, lng?: number, country?: string) => get<MarketHome>('/market/home' + query({ lat, lng, country }))
 export const listings = (a: ListingAsk) => get<ListingPage>('/market/listings' + query({ ...a }))

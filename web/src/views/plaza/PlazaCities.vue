@@ -46,7 +46,7 @@ function pick(c: PlazaCity) { if (c.open) emit('pick', c) }
             <span class="nm"><b>{{ c.name }}</b>
               <i v-if="c.open && c.mode === 'stores'" class="chip">{{ t('pz.only_stores') }}</i>
               <i v-if="c.open && c.mode === 'open' && c.phone" class="chip">{{ t('pz.phone_only', { prefix: c.phone }) }}</i></span>
-            <small>{{ t('pz.stores_n', { n: c.stores }) }}<template v-if="!c.open"> · {{ t('pz.soon') }}</template></small>
+            <small>{{ t('pz.radius', { km: c.radius_km }) }} · {{ t('pz.stores_n', { n: c.stores }) }}<template v-if="!c.open"> · {{ t('pz.soon') }}</template></small>
             <svg v-if="c.id === chosen" class="ok" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
           </button>
         </div>
