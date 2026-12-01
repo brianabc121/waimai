@@ -146,7 +146,7 @@ function board2() {
       <div class="where">
         <div class="w1">${I.gps}<span>会出现在</span><b>大马尼拉 · 附近 100 公里</b></div>
         <div class="w2"><span>位置：Makati 附近（不显示准确地址）</span><span class="chg">换位置 ${I.right}</span></div>
-        <div class="w3">用的是你现在的定位；没开定位时，依次用商城地址、收货地址、最近一张订单的店</div>
+        <div class="w3">用的是你现在的定位；没开定位时，依次用商城地址、收货地址、最近订单的店，都没有就用正在看的城市</div>
       </div>
     </div>`)
   const opt = (on, t, s) => `<div class="opt${on ? ' on' : ''}"><span class="rd"></span><div class="grow"><b>${t}</b><small>${s}</small></div></div>`
@@ -172,7 +172,7 @@ function board2() {
       <div class="dk-to good">${I.ok}会出现在：<span>店铺页</span><span>关注</span><span class="on">大马尼拉附近 100 公里的广场</span><small>门店在 Makati</small></div>
     </div></div>`
   return `<div class="board"><h2>02 · 发的时候：每条内容自动带一个位置，没人需要手动选城市</h2>
-  <p class="lead">商家动态用门店位置；顾客发言标了店用店的位置，没标店用当时的定位，拿不到依次用商城地址、收货地址、最近订单的店（发言本来就要求有完成的订单，所以一定有）。二手闲置发布时已经必填位置，职位用门店位置，都不变</p>
+  <p class="lead">商家动态用门店位置；顾客发言标了店用店的位置，没标店用当时的定位，拿不到依次用商城地址、收货地址、最近订单的店，都没有就用正在看的城市，所以一定有（发言不再要求下过单，没下过单的前 3 条先审核）。二手闲置发布时已经必填位置，职位用门店位置，都不变</p>
   <div class="phones">${col(c1, '<span class="tagnew">顾客发言</span>发布前写清“会出现在哪个城市的广场”和大概位置；准确位置不公开，偏移 300–500 米后才用来算距离')}
   ${col(c2, '<span class="tagnew">换位置</span>只能在自己的定位和收货地址里选，不能随便发到别的城市')}
   ${col(m, '<span class="tagnew">商家后台 · 写动态</span>门店没设地图位置时黄条提示，动态照常发到店铺页和“关注”；设好以后下面写“会出现在大马尼拉附近 100 公里的广场”')}</div></div>`

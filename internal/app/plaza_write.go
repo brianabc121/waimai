@@ -471,7 +471,7 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			src = "dupe"
 		case pc.held:
 			src = "strict"
-		case w.level(rules) == "limited", w.posts < rules.NewHeld:
+		case w.level(rules) == "limited", w.posts < rules.NewHeld, w.heldNoOrder(rules):
 			src = "prereview"
 		}
 		held := src != ""
