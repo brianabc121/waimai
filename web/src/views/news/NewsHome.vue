@@ -3,7 +3,8 @@
 // The sections in a row (推荐 first); under 推荐 the top story, the briefs
 // of the last day and then the list, pinned first and then by weight, place
 // and freshness. The city is the plaza's: choosing one here chooses it there
-// too. A title read before turns grey (on this phone only).
+// too. A title read before turns grey (on this phone only). The topics
+// running slide across under the briefs; a link opens its original.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
@@ -11,6 +12,7 @@ import { chooseCity, plaza, plazaCities, type PlazaCity, type PlazaCityList } fr
 import { newsAgo, newsError, newsHome, newsPath, newsTime, seenNews, type NewsCard, type NewsHome } from '../../news'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
+import NewsRow from './NewsRow.vue'
 
 const router = useRouter(), route = useRoute()
 const ask = reactive({ section: String(route.query.s || ''), kind: '', q: '' })
@@ -81,6 +83,7 @@ function clearSearch() { typed.value = ''; ask.q = '' }
 function briefs() { ask.section = ''; ask.kind = 'brief' }
 const title = (c: NewsCard) => c.title + (c.unconfirmed ? t('nw.unconfirmed') : '')
 const place = (c: NewsCard) => c.city || (c.scope === 'country' ? countryName(c.country) : '')
+const country = computed(() => (home.value?.country || '').toLowerCase())
 </script>
 
 <template>
@@ -115,19 +118,24 @@ const place = (c: NewsCard) => c.city || (c.scope === 'country' ? countryName(c.
           <time>{{ newsTime(c.at).split(' ').pop() }}</time><span><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</span></router-link>
       </section>
 
+      <!-- 专题 -->
+      <section v-if="rec && home.topics?.length" class="nw-topics" data-testid="news-topics">
+        <header><b>{{ t('nw.topics') }}</b></header>
+        <div class="row-scroll">
+          <router-link v-for="tp in home.topics" :key="tp.slug" :to="`/news/topic/${tp.slug}`" class="card" data-testid="news-topic" :data-slug="tp.slug">
+            <img v-if="tp.pic" :src="tp.pic" alt="" loading="lazy" width="240" height="135" /><span v-else class="ph"></span>
+            <b>{{ tp.name }}</b><small>{{ t('nw.topic_n', { n: tp.articles }) }}</small>
+          </router-link>
+        </div>
+      </section>
+
       <div v-if="state.done && !state.busy && !state.items.length && !(rec && (home.top || home.flash.length))" class="pz-empty" data-testid="news-empty">
         <p>{{ ask.q ? t('nw.none_q') : t('nw.none') }}</p></div>
       <ul class="card nw-list">
-        <li v-for="c in state.items" :key="c.id" :class="{ seen: seen.has(c.id) }" data-testid="news-item" :data-id="c.id">
-          <router-link :to="newsPath(c.id)">
-            <span class="tx">
-              <b><i v-if="c.pinned" class="pin">{{ t('nw.pinned') }}</i><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</b>
-              <small>{{ [c.section, place(c), newsAgo(c.at), c.comments ? t('nw.comments_n', { n: c.comments }) : ''].filter(Boolean).join(' · ') }}</small>
-            </span>
-            <img v-if="c.pic" :src="c.pic" alt="" loading="lazy" width="112" height="63" />
-          </router-link>
-        </li>
+        <NewsRow v-for="c in state.items" :key="c.id" :c="c" :seen="seen.has(c.id)" @opened="id => seen.add(id)" />
       </ul>
+      <p v-if="rec && country && state.items.length" class="nw-more-lists">
+        <router-link :to="`/news/${country}`" data-testid="news-country-list">{{ t('nw.all_news') }} ›</router-link></p>
     </template>
     <div ref="end" class="end">
       <button v-if="state.more" type="button" class="btn" :disabled="state.busy" data-testid="news-more" @click="load(false)">{{ t('fd.more') }}</button>
@@ -159,17 +167,16 @@ const place = (c: NewsCard) => c.city || (c.scope === 'country' ? countryName(c.
 .nw-list { list-style: none; margin: 0; padding: 0 14px; }
 .nw-list:empty { display: none; }
 .nw-list li + li { border-top: 1px solid var(--line); }
-.nw-list a { display: flex; gap: 12px; align-items: center; padding: 12px 0; color: var(--ink); text-decoration: none; }
-.nw-list .tx { flex: 1; display: grid; gap: 6px; min-width: 0; }
-.nw-list b { font-size: 16px; font-weight: 600; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.nw-list small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nw-list img { flex: none; width: 112px; height: 63px; object-fit: cover; border-radius: 6px; background: #efe3d0; }
 .seen b, .seen span, a.seen b { color: #9b8b7d; }
-.al, .pin { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-inline-end: 5px; vertical-align: 2px; }
-.al { background: #fbe7a6; color: #7a5200; }
-.pin { background: var(--gold-soft, #fbe7b3); color: var(--red-deep, #7d1d14); }
-@media (min-width: 768px) {
-  .nw-list b { font-size: 17px; }
-  .nw-list img { width: 160px; height: 90px; }
-}
+.al { font-style: normal; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-inline-end: 5px; vertical-align: 2px; background: #fbe7a6; color: #7a5200; }
+.nw-topics header { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 8px; }
+.nw-topics header b { font-size: 15px; color: var(--ink); }
+.nw-topics .row-scroll { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; scrollbar-width: none; }
+.nw-topics .row-scroll::-webkit-scrollbar { display: none; }
+.nw-topics a { flex: none; width: 200px; padding: 0; overflow: hidden; display: grid; gap: 2px; color: var(--ink); text-decoration: none; scroll-snap-align: start; padding-bottom: 8px; }
+.nw-topics img, .nw-topics .ph { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; background: linear-gradient(135deg, #b8322a, #7d1d14); }
+.nw-topics b { font-size: 14px; line-height: 1.4; padding: 4px 10px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nw-topics small { font-size: 12px; color: var(--muted); padding: 0 10px; }
+.nw-more-lists { text-align: center; margin: 4px 0 0; font-size: 13px; }
+.nw-more-lists a { color: var(--red); }
 </style>

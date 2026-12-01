@@ -470,6 +470,14 @@ type NewsSourceRow struct {
 	Error     string     `json:"error,omitempty"`
 	Articles  int        `json:"articles"`
 	CreatedAt time.Time  `json:"created_at"`
+	// the second batch (§6.5): failing since, the leads of the last week,
+	// copyright complaints that held, the licence in force
+	ErrorSince *time.Time `json:"error_since,omitempty"`
+	Leads7     int        `json:"leads_7d"`
+	Complaints int        `json:"complaints"`
+	// LicenseUntil: the last day of the licence in force ("" none, "-" no end)
+	LicenseUntil string `json:"license_until"`
+	LicenseSoon  bool   `json:"license_soon,omitempty"`
 }
 
 var (
@@ -482,15 +490,26 @@ var (
 func (a *App) NewsSources(ctx context.Context, q string) ([]NewsSourceRow, error) {
 	rows, err := a.DB.Query(ctx, `SELECT s.id, s.name, s.url, s.rss, s.kind, s.country, coalesce(s.plaza_id, 0), s.lang, s.use_kind, s.trust,
 			s.every_min, s.status, s.fetched_at, s.error,
-			(SELECT count(*) FROM news_articles n WHERE n.sources @> jsonb_build_array(jsonb_build_object('source_id', s.id))), s.created_at
+			(SELECT count(*) FROM news_articles n WHERE n.sources @> jsonb_build_array(jsonb_build_object('source_id', s.id))), s.created_at,
+			s.error_since, (SELECT count(DISTINCT i.lead_id) FROM news_feed_items i WHERE i.source_id = s.id AND i.fetched_at > now() - interval '7 days'),
+			s.complaints,
+			coalesce((SELECT CASE WHEN bool_or(l.ends_on IS NULL) THEN '-' ELSE to_char(max(l.ends_on), 'YYYY-MM-DD') END FROM news_licenses l
+				WHERE l.source_id = s.id AND l.scope = 'full' AND l.ended_at IS NULL AND l.starts_on <= current_date
+				AND (l.ends_on IS NULL OR l.ends_on >= current_date)), '')
 		FROM news_sources s WHERE $1 = '' OR s.name ILIKE $1 OR s.url ILIKE $1 ORDER BY s.status = 'off', s.name LIMIT 500`, likeOrEmpty(q))
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (NewsSourceRow, error) {
 		var s NewsSourceRow
-		return s, r.Scan(&s.ID, &s.Name, &s.URL, &s.RSS, &s.Kind, &s.Country, &s.PlazaID, &s.Lang, &s.Use, &s.Trust, &s.EveryMin, &s.Status,
-			&s.FetchedAt, &s.Error, &s.Articles, &s.CreatedAt)
+		err := r.Scan(&s.ID, &s.Name, &s.URL, &s.RSS, &s.Kind, &s.Country, &s.PlazaID, &s.Lang, &s.Use, &s.Trust, &s.EveryMin, &s.Status,
+			&s.FetchedAt, &s.Error, &s.Articles, &s.CreatedAt, &s.ErrorSince, &s.Leads7, &s.Complaints, &s.LicenseUntil)
+		if s.LicenseUntil != "" && s.LicenseUntil != "-" {
+			if t, perr := time.Parse("2006-01-02", s.LicenseUntil); perr == nil {
+				s.LicenseSoon = !t.After(time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, newsLicenseDays))
+			}
+		}
+		return s, err
 	})
 }
 
@@ -570,8 +589,15 @@ func (a *App) SaveNewsSource(ctx context.Context, d NewsDesk, id int64, in NewsS
 			if was == "licensed" && in.Use != was && !d.lead() {
 				return errNewsLead
 			}
+			// a new RSS address is read afresh, at once
 			_, err = tx.Exec(ctx, `UPDATE news_sources SET name=$2, url=$3, rss=$4, kind=$5, country=$6, plaza_id=nullif($7,0), lang=$8, use_kind=$9,
-				trust=$10, every_min=$11, status=$12 WHERE id=$1`,
+				trust=$10, every_min=$11, status=$12,
+				etag = CASE WHEN rss <> $4 THEN '' ELSE etag END, last_modified = CASE WHEN rss <> $4 THEN '' ELSE last_modified END,
+				fails = CASE WHEN rss <> $4 OR $12 <> status THEN 0 ELSE fails END,
+				error = CASE WHEN rss <> $4 OR $12 <> status THEN '' ELSE error END,
+				error_since = CASE WHEN rss <> $4 OR $12 <> status THEN NULL ELSE error_since END,
+				next_fetch_at = CASE WHEN rss <> $4 OR $12 <> status THEN NULL ELSE next_fetch_at END
+				WHERE id=$1`,
 				id, in.Name, in.URL, in.RSS, in.Kind, in.Country, in.PlazaID, in.Lang, in.Use, in.Trust, in.EveryMin, in.Status)
 		}
 		if isForeignKey(err) {
@@ -709,6 +735,16 @@ type NewsDeskInfo struct {
 	Countries []string `json:"countries"`
 	// Waiting: news waiting for a reviewer (not the asker's own)
 	Waiting int `json:"waiting"`
+	// the second batch: the inbox's new and urgent leads, the licences
+	// ending, the complaints open and late, the topics, a model to draft
+	Inbox     int         `json:"inbox"`
+	Urgent    int         `json:"urgent"`
+	Ending    int         `json:"licenses_ending"`
+	Complain  int         `json:"complaints"`
+	Late      int         `json:"complaints_late"`
+	Topics    []NewsTopic `json:"topics"`
+	AIDraft   bool        `json:"ai_draft"`
+	Translate bool        `json:"translate"`
 }
 
 // NewsDeskInfoOf answers the desk's frame.
@@ -735,6 +771,24 @@ func (a *App) NewsDeskInfoOf(ctx context.Context, d NewsDesk) (*NewsDeskInfo, er
 			return nil, err
 		}
 	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'new'), count(*) FILTER (WHERE status = 'new' AND weight = 'urgent')
+		FROM news_leads`).Scan(&out.Inbox, &out.Urgent); err != nil {
+		return nil, err
+	}
+	if out.Ending, err = a.newsLicenseEnding(ctx); err != nil {
+		return nil, err
+	}
+	if out.Complain, out.Late, err = a.newsComplaintsOpen(ctx); err != nil {
+		return nil, err
+	}
+	if out.Topics, err = a.NewsTopics(ctx, false); err != nil {
+		return nil, err
+	}
+	m, err := a.newsAIModel(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	out.AIDraft, out.Translate = m != "", a.translator() != nil
 	return out, nil
 }
 
@@ -749,5 +803,6 @@ var newsCleanup = []string{
 	`DELETE FROM news_images i WHERE i.created_at < now() - interval '30 days'
 		AND NOT EXISTS (SELECT 1 FROM news_articles n WHERE n.cover::text LIKE '%' || i.token || '%' OR n.body::text LIKE '%' || i.token || '%')
 		AND NOT EXISTS (SELECT 1 FROM news_versions v WHERE v.body::text LIKE '%' || i.token || '%')
-		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.avatar LIKE '%' || i.token || '%')`,
+		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.avatar LIKE '%' || i.token || '%')
+		AND NOT EXISTS (SELECT 1 FROM news_topics t WHERE t.cover::text LIKE '%' || i.token || '%')`,
 }

@@ -60,6 +60,10 @@ type NewsCard struct {
 	Weight      string    `json:"weight"`
 	// Gone: taken down since (a customer's saved news)
 	Gone bool `json:"gone,omitempty"`
+	// Link: a link's original, opened in a new window (§4.1)
+	Link string `json:"link,omitempty"`
+	// Source: the first source's name (a link's, a licensed copy's)
+	Source string `json:"source,omitempty"`
 }
 
 // NewsSectionTab is a section as the channel's tabs show it.
@@ -78,6 +82,7 @@ type NewsHomePage struct {
 	Sections []NewsSectionTab `json:"sections"`
 	Top      *NewsCard        `json:"top,omitempty"`
 	Flash    []NewsCard       `json:"flash"`
+	Topics   []NewsTopicRef   `json:"topics"`
 	Items    []NewsCard       `json:"items"`
 	More     bool             `json:"more"`
 }
@@ -105,7 +110,8 @@ const newsRankSQL = `(n.pinned_until > now()) IS TRUE DESC,
 	 - extract(epoch FROM now() - n.published_at) / 3600) DESC, n.id DESC`
 
 const newsCardCols = `n.id, n.kind, n.title, n.dek, s.code, s.name, s.names, s.alert, n.scope, n.country, coalesce(p.name, ''), n.cover,
-	n.published_at, n.comments, n.likes, n.unconfirmed, (n.pinned_until > now()) IS TRUE, n.weight, n.status`
+	n.published_at, n.comments, n.likes, n.unconfirmed, (n.pinned_until > now()) IS TRUE, n.weight, n.status, n.link_url,
+	coalesce(n.sources->0->>'name', '')`
 
 const newsCardFrom = ` FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id`
 
@@ -119,7 +125,7 @@ func (a *App) scanNewsCards(ctx context.Context, rows pgx.Rows, lang string) ([]
 		var status string
 		sec := NewsSection{}
 		if err := rows.Scan(&c.ID, &c.Kind, &c.Title, &c.Dek, &sec.Code, &sec.Name, &names, &c.Alert, &c.Scope, &c.Country, &c.City, &cover,
-			&at, &c.Comments, &c.Likes, &c.Unconfirmed, &c.Pinned, &c.Weight, &status); err != nil {
+			&at, &c.Comments, &c.Likes, &c.Unconfirmed, &c.Pinned, &c.Weight, &status, &c.Link, &c.Source); err != nil {
 			return nil, err
 		}
 		_ = unjson(names, &sec.Names)
@@ -132,6 +138,15 @@ func (a *App) scanNewsCards(ctx context.Context, rows pgx.Rows, lang string) ([]
 			c.At = *at
 		}
 		c.Gone = status != "published"
+		if c.Kind != "link" {
+			c.Link = ""
+		}
+		if c.Kind != "link" && c.Kind != "repost" {
+			c.Source = ""
+		}
+		if lang == "zh-Hant" {
+			c.toHant()
+		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -146,7 +161,7 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	if runes(q.Q) > 50 {
 		return nil, ErrValidation("search for at most 50 characters")
 	}
-	out := &NewsHomePage{Sections: []NewsSectionTab{}, Flash: []NewsCard{}, Items: []NewsCard{}}
+	out := &NewsHomePage{Sections: []NewsSectionTab{}, Flash: []NewsCard{}, Topics: []NewsTopicRef{}, Items: []NewsCard{}}
 	if v.PlazaID != 0 {
 		err := a.DB.QueryRow(ctx, `SELECT country_code, name FROM plazas WHERE id=$1`, v.PlazaID).Scan(&v.Country, &out.City)
 		if isNoRows(err) {
@@ -212,6 +227,10 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 			return nil, err
 		}
 		if out.Flash, err = a.scanNewsCards(ctx, rows, v.Lang); err != nil {
+			return nil, err
+		}
+		// 专题 (§5.2)
+		if out.Topics, err = a.newsHomeTopics(ctx, v.Lang, v.Country, v.PlazaID); err != nil {
 			return nil, err
 		}
 	}
@@ -314,6 +333,15 @@ type NewsView struct {
 	Saved       bool             `json:"saved"`
 	Comment     NewsCommentState `json:"comment"`
 	Related     []NewsCard       `json:"related"`
+	// LinkURL: a link's original (it has no page of its own, §4.1)
+	LinkURL string `json:"link_url,omitempty"`
+	// Repost: a licensed copy's source and original (§5.3)
+	Repost *NewsSourceRef `json:"repost,omitempty"`
+	Topic  *NewsTopicRef  `json:"topic,omitempty"`
+	// CanTranslate: "查看翻译" is offered (§5.8)
+	CanTranslate bool `json:"can_translate,omitempty"`
+	// Hant: the words were turned into Traditional Chinese
+	Hant bool `json:"hant,omitempty"`
 }
 
 var errNewsGone = Err(http.StatusGone, "NEWS_GONE", "this news was taken down")
@@ -348,7 +376,31 @@ func (a *App) newsView(ctx context.Context, v NewsViewer, n *newsRow) (*NewsView
 	out := &NewsView{ID: n.ID, Kind: n.Kind, Lang: n.Lang, Title: n.Title, Dek: n.Dek, Body: n.Body, Impact: n.Impact, Cover: n.Cover,
 		Section: NewsSectionRef{Code: sec.Code, Name: sec.nameIn(a, ctx, v.Lang), Alert: sec.Alert}, Scope: n.Scope, Country: n.Country,
 		Unconfirmed: n.Unconfirmed, Publisher: newsPublisher, Sources: n.Sources, UsedAI: n.UsedAI,
-		Likes: n.Likes, Comments: n.Comments, Saves: n.Saves, Shares: n.Shares, Comment: n.commentState(), Related: []NewsCard{}}
+		Likes: n.Likes, Comments: n.Comments, Saves: n.Saves, Shares: n.Shares, Comment: n.commentState(), Related: []NewsCard{},
+		CanTranslate: a.newsCanTranslate(n.Lang, v.Lang)}
+	switch n.Kind {
+	case "link":
+		out.LinkURL = n.LinkURL
+	case "repost":
+		if len(n.Sources) > 0 {
+			src := n.Sources[0]
+			out.Repost = &src
+		}
+	}
+	if n.TopicID != 0 {
+		var t NewsTopicRef
+		err := a.DB.QueryRow(ctx, `SELECT slug, name, coalesce(names->>$2, '') FROM news_topics WHERE id=$1 AND active`, n.TopicID, v.Lang).
+			Scan(&t.Slug, &t.Name, &t.Intro)
+		if err == nil {
+			if t.Intro != "" && v.Lang != "zh" {
+				t.Name = t.Intro
+			}
+			t.Intro = ""
+			out.Topic = &t
+		} else if !isNoRows(err) {
+			return nil, err
+		}
+	}
 	if v.Lang != "" && v.Lang != "zh" && v.Lang != "zh-Hant" {
 		out.Publisher = newsPublisherEn
 	}
@@ -408,15 +460,23 @@ func (a *App) newsView(ctx context.Context, v NewsViewer, n *newsRow) (*NewsView
 			return nil, err
 		}
 	}
-	// related: the same section and place, the month's
-	rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE n.status = 'published' AND n.id <> $1 AND n.section_id = $2
-			AND n.scope = $3 AND n.country = $4 AND coalesce(n.plaza_id, 0) = $5 AND n.published_at > now() - interval '30 days'
-		ORDER BY n.published_at DESC LIMIT 5`, n.ID, n.SectionID, n.Scope, n.Country, n.PlazaID)
+	// related: the same topic, then the same section and place, the month's
+	rows, err := a.DB.Query(ctx, `SELECT `+newsCardCols+newsCardFrom+` WHERE n.status = 'published' AND n.id <> $1
+			AND ((n.topic_id = $6 AND $6 <> 0) OR (n.section_id = $2 AND n.scope = $3 AND n.country = $4 AND coalesce(n.plaza_id, 0) = $5
+				AND n.published_at > now() - interval '30 days'))
+		ORDER BY (n.topic_id = $6 AND $6 <> 0) IS TRUE DESC, n.published_at DESC LIMIT 5`, n.ID, n.SectionID, n.Scope, n.Country, n.PlazaID, n.TopicID)
 	if err != nil {
 		return nil, err
 	}
 	if out.Related, err = a.scanNewsCards(ctx, rows, v.Lang); err != nil {
 		return nil, err
+	}
+	// a reader of Traditional Chinese reads it so (§5.8); the cards are already
+	if v.Lang == "zh-Hant" && n.Lang == "zh" {
+		related := out.Related
+		out.Related = nil
+		out.toHant()
+		out.Related, out.Hant = related, true
 	}
 	return out, nil
 }

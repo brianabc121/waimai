@@ -9,15 +9,24 @@ import type { CardView } from './cards'
 import type { PostFace } from './posts'
 
 export interface NewsCard {
-  id: number; kind: 'report' | 'brief'; title: string; dek?: string; section: string; section_code: string; alert?: boolean
+  id: number; kind: 'report' | 'brief' | 'repost' | 'link'; title: string; dek?: string; section: string; section_code: string; alert?: boolean
   scope: 'global' | 'country' | 'city'; country?: string; city?: string; pic?: string; cover?: string; at: string
   comments: number; likes: number; unconfirmed?: boolean; pinned?: boolean; weight: string; gone?: boolean
+  // a link's original, opened in a new window; a link's or a licensed copy's source (§4.1)
+  link?: string; source?: string
 }
+export interface NewsTopicRef { slug: string; name: string; intro?: string; cover?: NewsCover; pic?: string; articles: number }
 export interface NewsSectionTab { code: string; name: string; alert?: boolean }
 export interface NewsHome {
   on: boolean; country: string; plaza_id: number; city?: string; sections: NewsSectionTab[]
-  top?: NewsCard; flash: NewsCard[]; items: NewsCard[]; more: boolean
+  top?: NewsCard; flash: NewsCard[]; topics: NewsTopicRef[]; items: NewsCard[]; more: boolean
 }
+// a list of a country, a section, a city, a topic (§7.1)
+export interface NewsList {
+  kind: 'country' | 'section' | 'city' | 'topic' | 'global'; country?: string; section?: NewsSectionTab; city?: string; city_slug?: string
+  plaza_id?: number; topic?: NewsTopicRef; items: NewsCard[]; more: boolean; total: number
+}
+export interface NewsTranslation { lang: string; title: string; dek: string; body: NewsBlock[]; impact: string[] }
 export interface NewsBlock { t: 'p' | 'h' | 'ul' | 'quote' | 'img' | 'store'; x?: string; by?: string; items?: string[]; url?: string; w?: number; h?: number; credit?: string; id?: number; store?: CardView }
 export interface NewsCover { url: string; w: number; h: number; small?: string; credit_kind: string; credit?: string }
 export interface NewsSource { source_id?: number; name: string; url: string; title?: string; lang?: string; use: 'ref' | 'quote' | 'image' }
@@ -30,6 +39,7 @@ export interface NewsView {
   corrections: { note: string; at: string }[]; used_ai?: boolean
   likes: number; comments: number; saves: number; shares: number; liked: boolean; saved: boolean
   comment: NewsCommentState; related: NewsCard[]
+  link_url?: string; repost?: NewsSource; topic?: NewsTopicRef; can_translate?: boolean; hant?: boolean
 }
 export interface NewsComment {
   id: number; parent_id?: number; author: Omit<PostFace, 'kind'> & { kind: 'customer' | 'editor' }; reply_to?: string; body: string; lang: string
@@ -64,6 +74,11 @@ export const sharedNews = (id: number, way: 'link' | 'system' | 'card') => post(
 export const myNewsSaves = (offset = 0) => get<{ items: NewsCard[]; more: boolean }>(`/customer/news/saves?offset=${offset}&${lang()}`)
 export const myNewsComments = (offset = 0) => get<{ items: MyNewsComment[]; more: boolean }>(`/customer/news/comments?offset=${offset}`)
 export const newsAuthor = (slug: string, offset = 0) => get<NewsAuthor>(`/news/author/${encodeURIComponent(slug)}?offset=${offset}&${lang()}`)
+export const newsList = (q: { place?: string; sub?: string; topic?: string }, offset = 0) =>
+  get<NewsList>(`/news/list?place=${encodeURIComponent(q.place ?? '')}&sub=${encodeURIComponent(q.sub ?? '')}&topic=${encodeURIComponent(q.topic ?? '')}&offset=${offset}&${lang()}`)
+export const translateNews = (id: number) => post<NewsTranslation>(`/news/${id}/translate`, { lang: locale.value })
+export const COMPLAINT_REASONS = ['copyright', 'privacy', 'false', 'other'] as const
+export const complainNews = (id: number, c: { reason: string; body: string; email: string; website: string }) => post(`/news/${id}/complaints`, c)
 export const newsTextPage = (which: 'about' | 'policy') => get<{ title: string; lines: string[] }>(`/news/pages/${which}?${lang()}`)
 
 // ---- what the pages show ----
@@ -113,6 +128,8 @@ export function newsError(e: unknown): string {
   if (code === 'NEWS_NOT_FOUND' || code === 'NOT_FOUND') return t('nw.not_found')
   if (code === 'COMMENTS_CLOSED') return t('nw.c_closed')
   if (code === 'PHONE_NOT_VERIFIED') return t('nw.login')
+  if (code === 'COMPLAINT_LIMIT') return t('nw.cp_limit')
+  if (code === 'TRANSLATE_OFF' || code === 'TRANSLATE_FAILED') return t('nw.tr_failed')
   return (e as Error)?.message || String(e)
 }
 
@@ -200,4 +217,32 @@ extend({
   'nw.gone_tag': ['已下架', 'Taken down'],
   'nw.likes_n': ['{n} 赞', '{n} likes'],
   'nw.replies_n': ['{n} 回复', '{n} replies'],
+  // the second batch: links, licensed copies, topics, lists, translation, complaints
+  'nw.link': ['外链', 'Link'],
+  'nw.link_note': ['原文在 {source} 的网站，点了会离开河马', 'The story is on {source}’s site: you will leave Hippo'],
+  'nw.open_original': ['查看原文', 'Read the original'],
+  'nw.repost': ['转载自 {source}，已获授权', 'Republished from {source} with permission'],
+  'nw.topics': ['专题', 'Topics'],
+  'nw.topic_n': ['{n} 篇', '{n} stories'],
+  'nw.in_topic': ['专题：{name}', 'Topic: {name}'],
+  'nw.list_title': ['{name}新闻', '{name} news'],
+  'nw.place_sec': ['{place}{section}', '{place} {section}'],
+  'nw.all_news': ['全部新闻', 'All news'],
+  'nw.translate': ['查看翻译', 'See translation'],
+  'nw.translating': ['翻译中…', 'Translating…'],
+  'nw.show_original': ['看原文', 'Show the original'],
+  'nw.machine': ['机器翻译，仅供参考', 'Machine translation, for reference only'],
+  'nw.tr_failed': ['现在翻译不了，稍后再试', 'Translation is not available now: try again later'],
+  'nw.complain': ['投诉', 'Report a problem'],
+  'nw.cp_title': ['投诉这篇新闻', 'Report a problem with this news'],
+  'nw.cp_reason': ['什么问题', 'What is wrong'],
+  'nw.cp_r_copyright': ['侵犯版权', 'Copyright'],
+  'nw.cp_r_privacy': ['侵犯隐私', 'Privacy'],
+  'nw.cp_r_false': ['内容不实', 'Not true'],
+  'nw.cp_r_other': ['其他', 'Something else'],
+  'nw.cp_body': ['说明：具体哪里有问题，有证明的附上链接', 'Details: what exactly is wrong, with links to any proof'],
+  'nw.cp_email': ['你的邮箱（处理结果发到这里）', 'Your email (we answer here)'],
+  'nw.cp_send': ['提交', 'Send'],
+  'nw.cp_sent': ['已收到，我们会在 2 个工作日内处理并回复你', 'Received. We handle it within 2 working days and write back'],
+  'nw.cp_limit': ['提交太频繁了，一小时后再试', 'Too many reports from here: try again in an hour'],
 })

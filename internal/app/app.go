@@ -64,6 +64,9 @@ type App struct {
 	// SEONoIndex keeps the whole site out of search engines: true, false, or
 	// "" for "when there is no PublicBaseURL" (SiteNoIndex, docs/SEO_DESIGN.md).
 	SEONoIndex string
+	// NewsFetchLocal lets the news's sources be on this machine or network
+	// (the tests' own feeds); never on a server.
+	NewsFetchLocal bool
 	// CaptchaVerify checks the sign-up's human check; nil asks Cloudflare
 	// Turnstile (tests put their own).
 	CaptchaVerify CaptchaVerifier

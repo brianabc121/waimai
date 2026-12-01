@@ -36,18 +36,17 @@ const (
 )
 
 var (
-	// newsKindsNow are the kinds written now (§13: the second batch adds repost and link)
-	newsKindsNow     = []string{"report", "brief"}
+	// newsKinds: a report, a brief, a licensed copy, a link (§4.1)
+	newsKinds        = []string{"report", "brief", "repost", "link"}
 	newsSensitive    = []string{"case", "casualty", "politics", "minor"}
 	newsCreditKinds  = []string{"own", "licensed", "public", "stock", "title"}
 	newsSourceUsesIn = []string{"ref", "quote", "image"}
 	newsWeights      = []string{"normal", "important", "top"}
 	newsCommentModes = []string{"open", "review", "off"}
-	// newsMustCheck are the lines of the checklist the editor ticks; the
-	// pictures' sources and the likeness are checked here (§6.3)
-	newsMustCheck = []string{"facts", "sources", "no_names"}
-	// newsBodyRunes are the lengths of the text by kind (§4.1)
-	newsBodyRunes = map[string][2]int{"report": {150, 5000}, "brief": {30, 300}}
+	// newsBodyRunes are the lengths of the text by kind (§4.1); a link has none
+	newsBodyRunes = map[string][2]int{"report": {150, 5000}, "brief": {30, 300}, "repost": {30, 20000}}
+	// newsFactsMax are the facts of an AI draft the editor checks (§4.5)
+	newsFactsMax = 40
 )
 
 // NewsBlock is a piece of the text: a paragraph (p), a heading (h), a list
@@ -86,6 +85,13 @@ type NewsSourceRef struct {
 	Use      string `json:"use"` // ref, quote, image
 }
 
+// NewsFact is a number, a date, a name of an AI draft: the editor checks
+// each before the news goes out (§4.5).
+type NewsFact struct {
+	X  string `json:"x"`
+	OK bool   `json:"ok"`
+}
+
 // NewsIn is a news as the editor writes it.
 type NewsIn struct {
 	Kind        string      `json:"kind"`
@@ -115,6 +121,13 @@ type NewsIn struct {
 	// a published news changed: Correction goes at its end, Note says what changed
 	Correction string `json:"correction"`
 	Note       string `json:"note"`
+	// TopicID puts it in a topic (§6.6)
+	TopicID int64 `json:"topic_id"`
+	// LicenseID: a licensed copy's licence (§4.1)
+	LicenseID int64 `json:"license_id"`
+	// LinkURL: a link's original (§4.1)
+	LinkURL string     `json:"link_url"`
+	Facts   []NewsFact `json:"facts"`
 }
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
@@ -169,8 +182,10 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		in.Scope = "country"
 	}
 	switch {
-	case !slices.Contains(newsKindsNow, in.Kind):
-		return ErrValidation("a news is a report or a brief")
+	case !slices.Contains(newsKinds, in.Kind):
+		return ErrValidation("a news is a report, a brief, a licensed copy or a link")
+	case len(in.Facts) > newsFactsMax:
+		return ErrValidation(fmt.Sprintf("at most %d facts to check", newsFactsMax))
 	case !IsLang(in.Lang):
 		return ErrValidation("unknown language")
 	case runes(in.Title) > 60 || runes(in.Dek) > 120:
@@ -362,6 +377,9 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		srcs = append(srcs, s)
 	}
 	in.Sources = srcs
+	if err := a.cleanNewsKind(ctx, q, in); err != nil {
+		return err
+	}
 	checks := map[string]bool{}
 	for k, v := range in.Checks {
 		if v && len(k) <= 30 {
@@ -404,8 +422,9 @@ func errNewsNotReady(missing []string) *Error {
 	return e
 }
 
-// newsMissing is what a news lacks to go out (§4.1, §4.4, §6.3).
-func newsMissing(in *NewsIn, sec *NewsSection, refs string) []string {
+// newsMissing is what a news lacks to go out (§4.1, §4.4, §4.5, §6.3); lic
+// is a licensed copy's licence.
+func newsMissing(in *NewsIn, sec *NewsSection, refs string, lic *newsLic) []string {
 	var miss []string
 	add := func(k string) {
 		if !slices.Contains(miss, k) {
@@ -418,15 +437,27 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string) []string {
 	if runes(in.Dek) > newsDekMax {
 		add("dek")
 	}
-	lim := newsBodyRunes[in.Kind]
-	if n := newsTextRunes(in.Body); n < lim[0] || n > lim[1] {
-		add("body")
+	if in.Kind == "link" {
+		// a link is its title, one sentence and the original's address
+		if in.Dek == "" {
+			add("dek")
+		}
+		if in.LinkURL == "" {
+			add("link")
+		}
+	} else if lim := newsBodyRunes[in.Kind]; true {
+		if n := newsTextRunes(in.Body); n < lim[0] || n > lim[1] {
+			add("body")
+		}
 	}
 	if in.Kind == "report" && (len(in.Impact) < newsImpactMin || len(in.Impact) > newsImpactMax) {
 		add("impact")
 	}
 	if len(in.Sources) == 0 {
 		add("sources")
+	}
+	if in.Kind == "repost" && (lic == nil || !lic.usable(time.Now())) {
+		add("license")
 	}
 	switch {
 	case in.Cover == nil && in.Kind == "report":
@@ -441,7 +472,7 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string) []string {
 			add("img_credit")
 		}
 	}
-	for _, k := range newsMustCheck {
+	for _, k := range newsChecksOf(in.Kind) {
 		if !in.Checks[k] {
 			add("checks")
 		}
@@ -449,7 +480,13 @@ func newsMissing(in *NewsIn, sec *NewsSection, refs string) []string {
 	if in.UsedAI && !in.Checks["ai"] {
 		add("checks")
 	}
-	if len(newsSimilar(refs, in.Body)) > 0 {
+	for _, f := range in.Facts {
+		if !f.OK {
+			add("facts")
+		}
+	}
+	// a licensed copy is the original's words: there is nothing to rewrite
+	if (in.Kind == "report" || in.Kind == "brief") && len(newsSimilar(refs, in.Body)) > 0 {
 		add("similar")
 	}
 	switch {
@@ -700,20 +737,27 @@ type newsRow struct {
 	Views         int             `json:"views"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
+	TopicID       int64           `json:"topic_id"`
+	LicenseID     int64           `json:"license_id"`
+	LeadID        int64           `json:"lead_id"`
+	LinkURL       string          `json:"link_url"`
+	Facts         []NewsFact      `json:"facts"`
 }
 
 const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impact, n.cover, n.section_id, n.scope, n.country, coalesce(n.plaza_id, 0),
 	n.weight, n.pinned_until, n.sensitive, n.unconfirmed, n.comment_mode, n.comment_days, n.comments_until, n.push, n.used_ai, n.sources, n.checks,
 	coalesce(n.author_id, 0), coalesce(n.reviewer_id, 0), n.submitted_at, n.publish_at, n.published_at, n.modified_at, n.removed_at, n.removed_reason,
-	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at`
+	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at,
+	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts`
 
 func scanNews(r pgx.Row) (*newsRow, error) {
 	n := &newsRow{}
-	var body, impact, cover, sources, checks []byte
+	var body, impact, cover, sources, checks, facts []byte
 	err := r.Scan(&n.ID, &n.Kind, &n.Status, &n.Lang, &n.Title, &n.Dek, &body, &impact, &cover, &n.SectionID, &n.Scope, &n.Country, &n.PlazaID,
 		&n.Weight, &n.PinnedUntil, &n.Sensitive, &n.Unconfirmed, &n.CommentMode, &n.CommentDays, &n.CommentsUntil, &n.Push, &n.UsedAI, &sources, &checks,
 		&n.AuthorID, &n.ReviewerID, &n.SubmittedAt, &n.PublishAt, &n.PublishedAt, &n.ModifiedAt, &n.RemovedAt, &n.RemovedReason,
-		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt)
+		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt,
+		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts)
 	if err != nil {
 		return nil, err
 	}
@@ -721,6 +765,10 @@ func scanNews(r pgx.Row) (*newsRow, error) {
 	_ = json.Unmarshal(impact, &n.Impact)
 	_ = json.Unmarshal(sources, &n.Sources)
 	_ = json.Unmarshal(checks, &n.Checks)
+	_ = json.Unmarshal(facts, &n.Facts)
+	if n.Facts == nil {
+		n.Facts = []NewsFact{}
+	}
 	if len(cover) > 0 && string(cover) != "null" {
 		n.Cover = &NewsCover{}
 		_ = json.Unmarshal(cover, n.Cover)
@@ -762,7 +810,8 @@ func (n *newsRow) in() NewsIn {
 	days := n.CommentDays
 	return NewsIn{Kind: n.Kind, Lang: n.Lang, Title: n.Title, Dek: n.Dek, Body: n.Body, Impact: n.Impact, Cover: n.Cover, SectionID: n.SectionID,
 		Scope: n.Scope, Country: n.Country, PlazaID: n.PlazaID, Weight: n.Weight, PinnedUntil: n.PinnedUntil, Sensitive: n.Sensitive,
-		CommentMode: n.CommentMode, CommentDays: &days, Push: n.Push, UsedAI: n.UsedAI, Sources: n.Sources, Checks: n.Checks, PublishAt: n.PublishAt}
+		CommentMode: n.CommentMode, CommentDays: &days, Push: n.Push, UsedAI: n.UsedAI, Sources: n.Sources, Checks: n.Checks, PublishAt: n.PublishAt,
+		TopicID: n.TopicID, LicenseID: n.LicenseID, LinkURL: n.LinkURL, Facts: n.Facts}
 }
 
 // NewsVersion is a saved state of a published news.
@@ -854,8 +903,12 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		return nil, err
 	}
 	in := n.in()
+	lic, err := newsLicOf(ctx, a.DB, n.LicenseID)
+	if err != nil {
+		return nil, err
+	}
 	out.NeedsReview = needsReview(&in, sec)
-	out.Missing = newsMissing(&in, sec, out.Refs)
+	out.Missing = newsMissing(&in, sec, out.Refs, lic)
 	if out.Missing == nil {
 		out.Missing = []string{}
 	}
@@ -904,10 +957,20 @@ var (
 // published news, whose versions are kept and whose correction is shown
 // at its end (§4.3 rule 7, §6.3).
 func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (int64, error) {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		id, err = a.saveNewsTx(ctx, tx, d, id, in)
+		return err
+	})
+	return id, err
+}
+
+// saveNewsTx is SaveNews in the caller's transaction.
+func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, in NewsIn) (int64, error) {
 	if in.Push && !d.lead() {
 		return 0, errNewsLead
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err := func() error {
 		if err := a.cleanNews(ctx, tx, &in); err != nil {
 			return err
 		}
@@ -955,7 +1018,11 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 				if in.Refs != "" {
 					refs = in.Refs
 				}
-				if miss := newsMissing(&in, sec, refs); len(miss) > 0 {
+				lic, err := newsLicOf(ctx, tx, in.LicenseID)
+				if err != nil {
+					return err
+				}
+				if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
 					return errNewsNotReady(miss)
 				}
 				oldSec, err := newsSection(ctx, tx, was.SectionID)
@@ -972,6 +1039,7 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 		impact, _ := json.Marshal(in.Impact)
 		sources, _ := json.Marshal(in.Sources)
 		checks, _ := json.Marshal(in.Checks)
+		facts, _ := json.Marshal(in.Facts)
 		var cover []byte
 		if in.Cover != nil {
 			cover, _ = json.Marshal(in.Cover)
@@ -979,15 +1047,19 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 		search := strings.TrimSpace(in.Title + " " + in.Dek)
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO news_articles (kind, lang, title, dek, body, impact, cover, section_id, scope, country, plaza_id, weight,
-					pinned_until, sensitive, comment_mode, comment_days, push, used_ai, sources, checks, author_id, publish_at, search)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,0),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
+					pinned_until, sensitive, comment_mode, comment_days, push, used_ai, sources, checks, author_id, publish_at, search,
+					topic_id, license_id, link_url, facts)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,0),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,
+					nullif($24,0),nullif($25,0),$26,$27) RETURNING id`,
 				in.Kind, in.Lang, in.Title, in.Dek, body, impact, cover, in.SectionID, in.Scope, in.Country, in.PlazaID, in.Weight,
-				in.PinnedUntil, in.Sensitive, in.CommentMode, days, in.Push, in.UsedAI, sources, checks, d.UserID, in.PublishAt, search).Scan(&id)
+				in.PinnedUntil, in.Sensitive, in.CommentMode, days, in.Push, in.UsedAI, sources, checks, d.UserID, in.PublishAt, search,
+				in.TopicID, in.LicenseID, in.LinkURL, facts).Scan(&id)
 			if err != nil {
 				return err
 			}
 		} else {
-			changed := was.Title != in.Title || was.Dek != in.Dek || !jsonSame(was.Body, in.Body) || !jsonSame(was.Impact, in.Impact)
+			changed := was.Title != in.Title || was.Dek != in.Dek || !jsonSame(was.Body, in.Body) || !jsonSame(was.Impact, in.Impact) ||
+				was.LinkURL != in.LinkURL
 			if was.Status == "published" && changed {
 				// the state before the change is kept (§6.3)
 				ob, _ := json.Marshal(was.Body)
@@ -1018,11 +1090,14 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 					country=$11, plaza_id=nullif($12,0), weight=$13, pinned_until=$14, sensitive=$15, comment_mode=$16, comment_days=$17, push=$18,
 					used_ai=$19, sources=$20, checks=$21, publish_at=$22, search=$23, comments_until=$24, updated_at=now(),
 					modified_at = CASE WHEN status = 'published' AND $25 THEN now() ELSE modified_at END,
-					unconfirmed = CASE WHEN status = 'published' THEN $26 ELSE unconfirmed END
+					unconfirmed = CASE WHEN status = 'published' THEN $26 ELSE unconfirmed END,
+					topic_id=nullif($27,0), license_id=nullif($28,0), link_url=$29, facts=$30,
+					-- the translations readers asked for are of the old words
+					tr = CASE WHEN $25 THEN '{}' ELSE tr END
 				WHERE id=$1`,
 				id, in.Kind, in.Lang, in.Title, in.Dek, body, impact, cover, in.SectionID, in.Scope, in.Country, in.PlazaID, in.Weight,
 				in.PinnedUntil, in.Sensitive, in.CommentMode, days, in.Push, in.UsedAI, sources, checks, publishAt, search, until, changed,
-				newsUnconfirmed(ctx, tx, in.Sources))
+				newsUnconfirmed(ctx, tx, in.Sources), in.TopicID, in.LicenseID, in.LinkURL, facts)
 			if err != nil {
 				return err
 			}
@@ -1041,7 +1116,7 @@ func (a *App) SaveNews(ctx context.Context, d NewsDesk, id int64, in NewsIn) (in
 			return adminAudit(ctx, tx, d.actor(), "news.edit", "news_article", id, map[string]any{"correction": in.Correction, "note": in.Note})
 		}
 		return nil
-	})
+	}()
 	return id, err
 }
 
@@ -1103,7 +1178,11 @@ func (a *App) newsReadyTx(ctx context.Context, tx pgx.Tx, id int64) (*newsRow, *
 		return nil, nil, false, err
 	}
 	in := n.in()
-	if miss := newsMissing(&in, sec, refs); len(miss) > 0 {
+	lic, err := newsLicOf(ctx, tx, n.LicenseID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if miss := newsMissing(&in, sec, refs, lic); len(miss) > 0 {
 		return nil, nil, false, errNewsNotReady(miss)
 	}
 	return n, sec, needsReview(&in, sec), nil

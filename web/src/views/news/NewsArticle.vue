@@ -5,7 +5,9 @@
 // the corrections, how it was written; 有用 · 收藏 · 转发, related news, the
 // comments, and at the foot the editorial policy and "about". A bar at the
 // bottom writes a comment. The size of the text is the reader's, kept on
-// this phone.
+// this phone. A licensed copy says whose it is; a link is its title and
+// sentence and the way to its original, with no comments. "查看翻译"
+// turns a news in another language into the reader's; "投诉" is at the foot.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
@@ -13,8 +15,8 @@ import { cardLink } from '../../cards'
 import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
 import {
-  addNewsComment, likeNews, markSeen, newsAgo, newsDetail, newsError, newsPath, newsSize, newsTime, NEWS_SIZES, saveNews, setNewsSize,
-  viewedNews, type NewsComment, type NewsView,
+  addNewsComment, complainNews, COMPLAINT_REASONS, likeNews, markSeen, newsAgo, newsDetail, newsError, newsPath, newsSize, newsTime, NEWS_SIZES,
+  saveNews, setNewsSize, translateNews, viewedNews, type NewsComment, type NewsTranslation, type NewsView,
 } from '../../news'
 import MePage from '../me/MePage.vue'
 import FeedDialogs from '../feed/FeedDialogs.vue'
@@ -32,6 +34,7 @@ const comments = ref<InstanceType<typeof NewsComments> | null>(null)
 
 async function load() {
   error.value = ''
+  tr.value = null; showTr.value = false
   try {
     news.value = await newsDetail(Number(props.id))
     document.title = news.value.title + ' - ' + t('nw.title')
@@ -44,7 +47,21 @@ async function load() {
 onMounted(load)
 watch(() => props.id, () => { window.scrollTo({ top: 0 }); void load() })
 
-const title = computed(() => news.value ? news.value.title + (news.value.unconfirmed ? t('nw.unconfirmed') : '') : '')
+// "查看翻译": fetched once, then switched back and forth (§5.8)
+const tr = ref<NewsTranslation | null>(null)
+const showTr = ref(false), trBusy = ref(false)
+const text = computed(() => (showTr.value && tr.value) || news.value)
+async function translate() {
+  const n = news.value
+  if (!n || trBusy.value) return
+  if (tr.value) { showTr.value = !showTr.value; return }
+  trBusy.value = true
+  try { tr.value = await translateNews(n.id); showTr.value = true } catch (e) { note(newsError(e)) }
+  trBusy.value = false
+}
+
+const title = computed(() => news.value && text.value ? text.value.title + (news.value.unconfirmed ? t('nw.unconfirmed') : '') : '')
+const isLink = computed(() => news.value?.kind === 'link')
 const placeWord = computed(() => {
   const n = news.value
   if (!n) return ''
@@ -79,6 +96,19 @@ async function keep() {
   busy.value = ''
 }
 function pickSize(n: number) { size.value = n; setNewsSize(n); sizing.value = false }
+
+// 投诉: anyone, signed in or not, leaves an email for the answer (§4.6)
+const complaint = ref<null | { reason: string; body: string; email: string; website: string }>(null)
+const cpError = ref(''), cpBusy = ref(false)
+function complain() { sizing.value = false; cpError.value = ''; complaint.value = { reason: '', body: '', email: '', website: '' } }
+async function sendComplaint() {
+  const n = news.value, c = complaint.value
+  if (!n || !c || cpBusy.value || !c.reason || !c.body.trim() || !c.email.trim()) return
+  cpBusy.value = true; cpError.value = ''
+  try { await complainNews(n.id, { ...c, body: c.body.trim(), email: c.email.trim() }); complaint.value = null; note(t('nw.cp_sent')) }
+  catch (e) { cpError.value = newsError(e) }
+  cpBusy.value = false
+}
 
 // writing a comment
 const writing = ref<null | { reply?: NewsComment }>(null)
@@ -117,26 +147,37 @@ async function send(anyway = false) {
     <div v-if="sizing" class="card nwa-size" data-testid="news-sizes">
       <span>{{ t('nw.size') }}</span>
       <button v-for="n in NEWS_SIZES" :key="n" type="button" class="pill" :class="{ red: size === n }" :style="{ fontSize: (n - 3) + 'px' }" @click="pickSize(n)">A</button>
+      <button v-if="news" type="button" class="btn link small cp" data-testid="news-complain-top" @click="complain">{{ t('nw.complain') }}</button>
     </div>
     <div v-if="error" class="card empty" data-testid="news-error">{{ error }}
       <div style="margin-top:12px"><router-link to="/news" class="btn">{{ t('nw.title') }}</router-link></div></div>
     <div v-else-if="!news" class="muted">{{ t('loading') }}</div>
     <template v-else>
-      <article class="card nwa" data-testid="news-article" :data-id="news.id" :style="{ '--nw-size': size + 'px' }">
-        <p class="sec"><i :class="{ alert: news.section.alert }">{{ news.section.name }}</i><span v-if="placeWord"> · {{ placeWord }}</span></p>
+      <article class="card nwa" data-testid="news-article" :data-id="news.id" :data-kind="news.kind" :style="{ '--nw-size': size + 'px' }">
+        <p v-if="news.repost" class="repost" data-testid="news-repost">{{ t('nw.repost', { source: news.repost.name }) }}
+          <template v-if="news.repost.url"> · <a :href="news.repost.url" target="_blank" rel="noopener">{{ t('nw.open_original') }}</a></template></p>
+        <p class="sec"><i :class="{ alert: news.section.alert }">{{ news.section.name }}</i><span v-if="placeWord"> · {{ placeWord }}</span>
+          <router-link v-if="news.topic" :to="`/news/topic/${news.topic.slug}`" class="topic" data-testid="news-topic-link">{{ t('nw.in_topic', { name: news.topic.name }) }}</router-link></p>
         <h1 data-testid="news-title">{{ title }}</h1>
-        <p v-if="news.dek" class="dek">{{ news.dek }}</p>
+        <p v-if="text?.dek" class="dek">{{ text.dek }}</p>
+        <a v-if="isLink && news.link_url" :href="news.link_url" target="_blank" rel="noopener nofollow" class="btn primary go" data-testid="news-open-link"
+          @click="viewedNews(news.id).catch(() => null)">{{ t('nw.open_original') }} ↗</a>
+        <p v-if="isLink && news.sources[0]" class="small muted">{{ t('nw.link_note', { source: news.sources[0].name }) }}</p>
         <p class="by">
           <b>{{ news.publisher }}</b>
           <template v-if="news.author.slug"> · <router-link :to="`/news/author/${news.author.slug}`" data-testid="news-author">{{ news.author.name }}</router-link></template>
           <span class="when"><time :datetime="news.published_at">{{ newsTime(news.published_at) }}</time>
             <template v-if="news.modified_at"> · {{ t('nw.updated', { time: newsTime(news.modified_at) }) }}</template></span>
         </p>
+        <p v-if="news.can_translate" class="tr">
+          <button type="button" class="btn link small" :disabled="trBusy" data-testid="news-translate" @click="translate">
+            {{ trBusy ? t('nw.translating') : showTr ? t('nw.show_original') : t('nw.translate') }}</button>
+          <small v-if="showTr" class="muted" data-testid="news-machine">{{ t('nw.machine') }}</small></p>
         <figure v-if="news.cover" class="cover"><img :src="news.cover.url" alt="" :width="news.cover.w || 1200" :height="news.cover.h || 675" />
           <figcaption v-if="credit">{{ credit }}</figcaption></figure>
 
         <div class="body" data-testid="news-body">
-          <template v-for="(b, i) in news.body" :key="i">
+          <template v-for="(b, i) in text?.body ?? []" :key="i">
             <p v-if="b.t === 'p'">{{ b.x }}</p>
             <h2 v-else-if="b.t === 'h'">{{ b.x }}</h2>
             <ul v-else-if="b.t === 'ul'"><li v-for="(it, j) in b.items" :key="j">{{ it }}</li></ul>
@@ -150,9 +191,9 @@ async function send(anyway = false) {
           </template>
         </div>
 
-        <section v-if="news.impact.length" class="impact" data-testid="news-impact">
+        <section v-if="text?.impact.length" class="impact" data-testid="news-impact">
           <h2>{{ t('nw.impact') }}</h2>
-          <ul><li v-for="(x, i) in news.impact" :key="i">{{ x }}</li></ul>
+          <ul><li v-for="(x, i) in text.impact" :key="i">{{ x }}</li></ul>
         </section>
         <section v-if="news.sources.length" class="srcs" data-testid="news-sources">
           <h2>{{ t('nw.sources') }}</h2>
@@ -183,11 +224,12 @@ async function send(anyway = false) {
         <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
       </section>
 
-      <NewsComments ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
+      <NewsComments v-if="!isLink" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
 
-      <p class="nwa-foot"><router-link to="/news/policy">{{ t('nw.policy') }}</router-link> · <router-link to="/news/about">{{ t('nw.about') }}</router-link></p>
+      <p class="nwa-foot"><button type="button" class="linkish" data-testid="news-complain" @click="complain">{{ t('nw.complain') }}</button> ·
+        <router-link to="/news/policy">{{ t('nw.policy') }}</router-link> · <router-link to="/news/about">{{ t('nw.about') }}</router-link></p>
 
-      <div class="nwa-bar">
+      <div v-if="!isLink" class="nwa-bar">
         <button type="button" class="box" data-testid="news-write" @click="write()">{{ canWrite ? t('nw.c_ph') : (news.comment.mode === 'off' ? t('nw.c_off') : t('nw.c_closed')) }}</button>
         <button type="button" class="ic" :class="{ on: news.liked }" :aria-label="t('nw.useful')" @click="like">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7.5 10.5v9H4.5v-9zM7.5 10.5l4-7c1.4 0 2.3 1 2 2.4l-.8 3.6h5.6c1.2 0 2 1.1 1.7 2.3l-1.7 6.5c-.2.9-1 1.7-2 1.7H7.5" /></svg><small>{{ news.likes || '' }}</small></button>
@@ -196,6 +238,23 @@ async function send(anyway = false) {
       </div>
 
       <NewsShare v-if="sharing" :news="news" @close="sharing = false" />
+      <div v-if="complaint" class="sheet-mask" @click.self="complaint = null">
+        <form class="sheet" data-testid="news-complaint-sheet" @submit.prevent="sendComplaint">
+          <div class="sheet-body cp-form">
+            <b>{{ t('nw.cp_title') }}</b>
+            <fieldset><legend class="small muted">{{ t('nw.cp_reason') }}</legend>
+              <label v-for="r in COMPLAINT_REASONS" :key="r" class="pill" :class="{ red: complaint.reason === r }">
+                <input v-model="complaint.reason" type="radio" name="cp-reason" :value="r" :data-testid="`news-cp-${r}`" />{{ t(`nw.cp_r_${r}`) }}</label>
+            </fieldset>
+            <textarea v-model="complaint.body" rows="4" maxlength="2000" :placeholder="t('nw.cp_body')" data-testid="news-cp-body"></textarea>
+            <input v-model="complaint.email" type="email" maxlength="200" autocomplete="email" :placeholder="t('nw.cp_email')" data-testid="news-cp-email" />
+            <!-- left empty by people; robots fill it in -->
+            <input v-model="complaint.website" class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+            <div v-if="cpError" class="banner bad small" data-testid="news-cp-error">{{ cpError }}</div>
+            <button class="btn primary" :disabled="cpBusy || !complaint.reason || !complaint.body.trim() || !complaint.email.trim()" data-testid="news-cp-send">{{ t('nw.cp_send') }}</button>
+          </div>
+        </form>
+      </div>
       <div v-if="writing" class="sheet-mask" @click.self="writing = null">
         <form class="sheet" data-testid="news-comment-sheet" @submit.prevent="send()">
           <div class="sheet-body">
@@ -262,7 +321,21 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .nwa-rel b { font-size: 15px; font-weight: 500; }
 .nwa-rel small { color: var(--muted); font-size: 12px; }
 .nwa-foot { text-align: center; font-size: 12px; color: var(--muted); margin: 4px 0 64px; }
-.nwa-foot a { color: var(--muted); }
+.nwa-foot a, .nwa-foot .linkish { color: var(--muted); }
+.linkish { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.nwa .repost { margin: 0; font-size: 13px; color: #6f5a4b; background: #fbf1df; border: 1px solid #f0dcb8; border-radius: 8px; padding: 6px 10px; }
+.nwa .repost a { color: var(--red); }
+.nwa .sec .topic { margin-inline-start: 8px; color: var(--red); font-size: 12px; border: 1px solid currentColor; border-radius: 10px; padding: 0 8px; text-decoration: none; }
+.nwa .go { justify-self: start; }
+.nwa .tr { margin: 0; display: flex; align-items: center; gap: 8px; }
+.nwa .tr .btn { padding: 0; color: var(--red); }
+.nwa-size .cp { margin-inline-start: auto; }
+.cp-form { display: grid; gap: 10px; }
+.cp-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-form fieldset legend { width: 100%; margin-bottom: 4px; }
+.cp-form label.pill { cursor: pointer; }
+.cp-form label.pill input { position: absolute; opacity: 0; pointer-events: none; }
+.cp-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .nwa-bar { position: fixed; inset-inline: 0; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--paper); border-top: 1px solid var(--line); }
 .nwa-bar .box { flex: 1; text-align: start; border: 0; border-radius: 18px; background: #f1e6d6; color: var(--muted); height: 36px; padding: 0 14px; font-size: 14px; cursor: text; }
 .nwa-bar .ic { border: 0; background: none; color: #6f5a4b; display: inline-flex; align-items: center; gap: 2px; cursor: pointer; padding: 4px; }
