@@ -16,6 +16,7 @@ import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
 import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
 import { useShell } from '../../shell'
+import { deskCounts, loadDeskCounts } from './news/newsAdmin'
 
 const router = useRouter()
 const route = useRoute()
@@ -26,13 +27,15 @@ const platform = computed(() => !!session.user?.is_platform_admin)
 const newsOnly = computed(() => !platform.value && !!session.user?.news_editor)
 // the failed-job badge stays current on every page; errors here are shown by the page itself
 // and so does the number of support messages nobody has read
-let stop = () => {}, stopSupport = () => {}
+let stop = () => {}, stopSupport = () => {}, stopNews = () => {}
 onMounted(() => {
+  // the inbox, its urgent leads and the complaints, for whoever works the news desk
+  if (session.user?.is_platform_admin || session.user?.news_editor) stopNews = poll(() => loadDeskCounts().catch(() => {}), 60)
   if (!session.user?.is_platform_admin) return
   stop = poll(() => Promise.all([loadWorkerStatus(), loadWalletCheck(), loadNewStores(), loadAIProblems()]).catch(() => {}), 60)
   stopSupport = poll(() => Promise.all([loadSupportUnread(), loadNewApplications(), loadCommunity()]).catch(() => {}), 20)
 })
-onUnmounted(() => { stop(); stopSupport() })
+onUnmounted(() => { stop(); stopSupport(); stopNews() })
 async function out() { if (!(await logout())) return; session.loaded = true; router.replace('/admin/login') }
 </script>
 
@@ -83,8 +86,12 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       </template>
       <div class="grp">{{ t('ad.nw.g') }}</div>
       <router-link to="/admin/news" :class="{ 'router-link-active': /^\/admin\/news\/(new|\d+)$/.test($route.path) }" data-testid="nav-news">{{ t('ad.nw.nav') }}</router-link>
-      <router-link to="/admin/news/sources" data-testid="nav-news-sources">{{ t('ad.nw.sources') }}</router-link>
+      <router-link to="/admin/news/inbox" data-testid="nav-news-inbox">{{ t('ad.nw.inbox') }}<span v-if="deskCounts.urgent" class="badge" data-testid="news-urgent-badge">{{ deskCounts.urgent }}</span>
+        <span v-else-if="deskCounts.inbox" class="badge soft" data-testid="news-inbox-badge">{{ deskCounts.inbox > 99 ? '99+' : deskCounts.inbox }}</span></router-link>
+      <router-link to="/admin/news/sources" data-testid="nav-news-sources">{{ t('ad.nw.sources') }}<span v-if="deskCounts.ending" class="badge soft">{{ deskCounts.ending }}</span></router-link>
       <router-link to="/admin/news/sections" data-testid="nav-news-sections">{{ t('ad.nw.sections') }}</router-link>
+      <router-link to="/admin/news/topics" data-testid="nav-news-topics">{{ t('ad.nw.topics') }}</router-link>
+      <router-link to="/admin/news/complaints" data-testid="nav-news-complaints">{{ t('ad.nw.complaints') }}<span v-if="deskCounts.complaints" class="badge" :class="{ soft: !deskCounts.late }" data-testid="news-complaints-badge">{{ deskCounts.complaints }}</span></router-link>
       <router-link v-if="platform" to="/admin/news/editors" data-testid="nav-news-editors">{{ t('ad.nw.editors') }}</router-link>
       <template v-if="platform">
       <div class="grp">{{ t('ad.g_system') }}</div>
@@ -106,6 +113,8 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
       </div>
       <router-link v-if="monitor.communityPaused && session.user?.is_platform_admin" to="/admin/community/plazas" class="adm-paused" data-testid="community-paused-bar">{{ t('cy.pz.paused_short') }}</router-link>
+      <router-link v-if="deskCounts.urgent && route.meta.news && route.path !== '/admin/news/inbox'" to="/admin/news/inbox?weight=urgent" class="adm-paused" data-testid="news-urgent-bar">
+        {{ t('ad.nw.urgent_banner', { n: deskCounts.urgent }) }} · {{ t('ad.nw.go_see') }} ›</router-link>
       <div v-if="!platform && !(newsOnly && route.meta.news)" class="adm-page"><div class="banner bad">{{ t('not_found') }}</div></div>
       <router-view v-else />
     </div>

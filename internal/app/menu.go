@@ -798,7 +798,7 @@ func (a *App) Cleanup(ctx context.Context) error {
 			WHERE ad.id = p.address_id AND ad.deleted_at < now() - interval '30 days'`,
 		purgeUnusedImages,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
-		append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...)...)...) {
+		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), newsLeadCleanup...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
 			errs = append(errs, err)
 		}

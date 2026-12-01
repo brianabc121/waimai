@@ -36,8 +36,16 @@ const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS 
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
-// a Philippine mobile number is 9 and nine digits; each customer of the test has their own
-const phoneLocal = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+// a Philippine mobile number is 9 and nine digits; each customer of the test has their own,
+// and their own last four digits too: the desk shows a customer as "尾号 1234" and the
+// test finds their row by them (two alike once made the row ambiguous)
+const tails = new Set()
+const phoneLocal = () => {
+  for (;;) {
+    const p = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+    if (!tails.has(p.slice(-4))) { tails.add(p.slice(-4)); return p }
+  }
+}
 const local = phoneLocal()
 const staffLogin = async (p, user) => {
   await p.goto(BASE + (/^admin/.test(user) ? '/admin/login' : '/login'))

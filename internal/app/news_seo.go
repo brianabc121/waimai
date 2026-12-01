@@ -20,7 +20,10 @@ import (
 // The second batch adds the countries', sections' and cities' pages and the
 // Traditional Chinese ones (hreflang).
 
-var newsPagePath = regexp.MustCompile(`^/news(?:/([0-9]+)|/author/([a-z0-9-]+)|/(about|policy))?/?$`)
+var newsPagePath = regexp.MustCompile(`^/news(?:/([0-9]+)|/author/([a-z0-9-]+)|/(about|policy)|/topic/([a-z0-9-]+)|/(china|world|[a-z]{2})(?:/([a-z0-9-]+))?)?/?$`)
+
+// newsListMin: a list with fewer news than this is read, not listed (§6.6, §7.1)
+const newsListMin = 3
 
 // newsIndexMin: a brief shorter than this is read, not listed (§4.1).
 const newsIndexMin = 80
@@ -109,6 +112,9 @@ type fsNews struct {
 	MoreLabel   string
 	More        []fsLink
 	Foot        []fsLink
+	// a licensed copy's source, a link's original (§5.3, §4.1)
+	Repost   string
+	Original *fsLink
 }
 
 type fsNewsPage struct {
@@ -135,8 +141,10 @@ var fsNewsTpl = fsTemplate("news", fsCrumbs+`
 <main class="fs">
 {{template "crumbs" .Crumbs}}
 <p class="fs-sub">{{.Section}}</p>
+{{if .Repost}}<p class="fs-sub">{{.Repost}}{{with .Original}} · <a href="{{.Href}}" target="_blank" rel="noopener">{{.Text}}</a>{{end}}</p>{{end}}
 <h1>{{.Title}}</h1>
 {{if .Dek}}<p class="fs-text">{{.Dek}}</p>{{end}}
+{{if and .Original (not .Repost)}}<p class="fs-text"><a href="{{.Original.Href}}" target="_blank" rel="noopener">{{.Original.Text}}</a></p>{{end}}
 <p class="fs-sub">{{.Desk}}{{if .Author.Text}} · {{if .Author.Href}}<a href="{{.Author.Href}}" rel="author">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}}{{end}}
  · <time datetime="{{.AtISO}}">{{.At}}</time>{{if .Updated}} · <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>{{end}}</p>
 {{if .Cover}}<figure><img class="fs-hero" src="{{.Cover}}" alt="" width="{{.CoverW}}" height="{{.CoverH}}" fetchpriority="high">{{if .Credit}}<figcaption class="fs-sub">{{.Credit}}</figcaption>{{end}}</figure>{{end}}
@@ -176,6 +184,10 @@ func (p *page) news(m []string) (*PageHead, error) {
 		return p.newsAuthor(m[2])
 	case m[3] != "":
 		return p.newsAbout(m[3])
+	case m[4] != "":
+		return p.newsList("", "", m[4])
+	case m[5] != "":
+		return p.newsList(m[5], m[6], "")
 	}
 	return p.newsHome()
 }
@@ -190,13 +202,29 @@ func (p *page) newsBrand() string { return p.t("sys.seo.nw.brand") }
 // the language the news are written in (§7.1).
 func (p *page) newsHead(path string) *PageHead {
 	mall := p.a.mallOrigin(p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+path, "zh"), Lang: p.lang}
-	if p.urlLang != "" && p.urlLang != "zh" {
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+path, p.newsCanonLang("zh")), Lang: p.lang, Alternates: newsAlternates(mall + path)}
+	if p.urlLang != "" && p.urlLang != "zh" && p.urlLang != "zh-Hant" {
 		// the pages in another language than the news's own are read, not listed
 		h.Robots = robotsNoIndex
 	}
 	h.SiteName = p.newsBrand()
 	return h
+}
+
+// newsCanonLang is the language a news page is listed in: Traditional
+// Chinese when the address asks for it and the news is in Chinese (§5.8).
+func (p *page) newsCanonLang(own string) string {
+	if own == "zh" && p.urlLang == "zh-Hant" {
+		return "zh-Hant"
+	}
+	return own
+}
+
+// newsAlternates are a page of the news in Simplified and Traditional
+// Chinese; the Simplified is for everyone else (§7.1).
+func newsAlternates(base string) []PageAlt {
+	return []PageAlt{{Lang: hreflang("zh"), URL: langURL(base, "zh")}, {Lang: "zh-Hant", URL: langURL(base, "zh-Hant")},
+		{Lang: "x-default", URL: langURL(base, "zh")}}
 }
 
 func (p *page) newsItem(c NewsCard) fsNewsItem {
@@ -283,7 +311,7 @@ func (p *page) newsHome() (*PageHead, error) {
 	h.Body = render(fsNewsListTpl, v)
 	var items []any
 	for i, c := range list {
-		items = append(items, map[string]any{"@type": "ListItem", "position": i + 1, "url": a.mallOrigin(p.reqOrigin) + fmt.Sprintf("/zh/news/%d", c.ID)})
+		items = append(items, map[string]any{"@type": "ListItem", "position": i + 1, "url": langURL(a.mallOrigin(p.reqOrigin)+fmt.Sprintf("/news/%d", c.ID), p.newsCanonLang("zh"))})
 	}
 	if h.Robots == "" {
 		h.JSONLD = []any{
@@ -324,11 +352,24 @@ func (p *page) newsArticle(id int64) (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := p.newsHead(fmt.Sprintf("/news/%d", id))
-	h.Canonical = langURL(mall+fmt.Sprintf("/news/%d", id), n.Lang)
-	if p.urlLang != "" && p.urlLang != n.Lang {
+	canon := p.newsCanonLang(n.Lang)
+	h.Canonical = langURL(mall+fmt.Sprintf("/news/%d", id), canon)
+	if n.Lang != "zh" {
+		h.Alternates = nil
+	}
+	if p.urlLang != "" && p.urlLang != canon {
 		h.Robots = robotsNoIndex
 	}
-	if !newsListed(n.Kind, n.Body) {
+	listed := newsListed(n.Kind, n.Body)
+	if n.Kind == "repost" {
+		// a licensed copy is the original's: listed only when the licence says we may (§4.1)
+		lic, err := newsLicOf(ctx, a.DB, n.LicenseID)
+		if err != nil {
+			return nil, err
+		}
+		listed = lic != nil && lic.MayIndex && newsTextRunes(n.Body) >= newsIndexMin
+	}
+	if !listed {
 		h.Robots = robotsNoIndex
 	}
 	brand := p.newsBrand()
@@ -362,6 +403,15 @@ func (p *page) newsArticle(id int64) (*PageHead, error) {
 		ImpactLabel: p.t("sys.seo.nw.impact"), Impact: v.Impact, SourceLabel: p.t("sys.seo.nw.sources"), FixLabel: p.t("sys.seo.nw.corrections"),
 		Counts:    strings.Join([]string{p.t("sys.seo.nw.useful", "n", strconv.Itoa(v.Likes)), p.t("sys.seo.ps.comments", "n", strconv.Itoa(v.Comments))}, " · "),
 		MoreLabel: p.t("sys.seo.nw.related"), Foot: p.newsFoot()}
+	switch {
+	case v.Repost != nil:
+		fs.Repost = p.t("sys.seo.nw.repost", "source", v.Repost.Name)
+		if v.Repost.URL != "" {
+			fs.Original = &fsLink{Text: p.t("sys.seo.nw.original"), Href: v.Repost.URL}
+		}
+	case v.LinkURL != "":
+		fs.Original = &fsLink{Text: p.t("sys.seo.nw.original"), Href: v.LinkURL}
+	}
 	if v.Author.Name != newsDeskName {
 		fs.Author = fsLink{Text: v.Author.Name}
 		if v.Author.Slug != "" {
@@ -427,7 +477,7 @@ func (p *page) newsArticle(id int64) (*PageHead, error) {
 	if h.Robots == "" {
 		ld := map[string]any{"@context": "https://schema.org", "@type": "NewsArticle", "mainEntityOfPage": h.Canonical,
 			"headline": title, "description": h.Description, "datePublished": v.PublishedAt.In(zone).Format(time.RFC3339),
-			"dateModified": modified.In(zone).Format(time.RFC3339), "articleSection": v.Section.Name, "inLanguage": hreflang(n.Lang),
+			"dateModified": modified.In(zone).Format(time.RFC3339), "articleSection": v.Section.Name, "inLanguage": hreflang(canon),
 			"publisher": p.newsPublisherLD(), "isAccessibleForFree": true,
 			"interactionStatistic": []any{map[string]any{"@type": "InteractionCounter", "interactionType": "https://schema.org/CommentAction",
 				"userInteractionCount": v.Comments}}}
@@ -563,14 +613,27 @@ func (a *App) newsSitemap(ctx context.Context, origin string) (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString(xml.Header + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">` + "\n")
-	for i, r := range list {
-		if i == 1000 {
-			break
+	n := 0
+	for _, r := range list {
+		// a news in Chinese is listed in Traditional Chinese too (§5.8)
+		langs := []string{r.Lang}
+		if r.Lang == "zh" {
+			langs = append(langs, "zh-Hant")
 		}
-		fmt.Fprintf(&b, "<url><loc>%s</loc><news:news><news:publication><news:name>%s</news:name><news:language>%s</news:language></news:publication>"+
-			"<news:publication_date>%s</news:publication_date><news:title>%s</news:title></news:news></url>\n",
-			xmlText(langURL(origin+fmt.Sprintf("/news/%d", r.ID), r.Lang)), xmlText(newsPublisher), newsLangCode(r.Lang),
-			r.Published.UTC().Format(time.RFC3339), xmlText(r.Title))
+		for _, l := range langs {
+			if n == 1000 {
+				break
+			}
+			n++
+			title := r.Title
+			if l == "zh-Hant" {
+				title = newsHant(title)
+			}
+			fmt.Fprintf(&b, "<url><loc>%s</loc><news:news><news:publication><news:name>%s</news:name><news:language>%s</news:language></news:publication>"+
+				"<news:publication_date>%s</news:publication_date><news:title>%s</news:title></news:news></url>\n",
+				xmlText(langURL(origin+fmt.Sprintf("/news/%d", r.ID), l)), xmlText(newsPublisher), newsLangCode(l),
+				r.Published.UTC().Format(time.RFC3339), xmlText(title))
+		}
 	}
 	b.WriteString("</urlset>\n")
 	return b.String(), nil
@@ -594,16 +657,22 @@ func (a *App) newsArchive(ctx context.Context, origin, month string) (string, bo
 	var b strings.Builder
 	b.WriteString(xml.Header + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">` + "\n")
 	for _, r := range list {
-		fmt.Fprintf(&b, "<url><loc>%s</loc><lastmod>%s</lastmod>", xmlText(langURL(origin+fmt.Sprintf("/news/%d", r.ID), r.Lang)),
-			r.Modified.UTC().Format(time.RFC3339))
-		if r.Cover != "" {
-			img := r.Cover
-			if strings.HasPrefix(img, "/") {
-				img = origin + img
-			}
-			fmt.Fprintf(&b, "<image:image><image:loc>%s</image:loc></image:image>", xmlText(img))
+		langs := []string{r.Lang}
+		if r.Lang == "zh" {
+			langs = append(langs, "zh-Hant")
 		}
-		b.WriteString("</url>\n")
+		for _, l := range langs {
+			fmt.Fprintf(&b, "<url><loc>%s</loc><lastmod>%s</lastmod>", xmlText(langURL(origin+fmt.Sprintf("/news/%d", r.ID), l)),
+				r.Modified.UTC().Format(time.RFC3339))
+			if r.Cover != "" {
+				img := r.Cover
+				if strings.HasPrefix(img, "/") {
+					img = origin + img
+				}
+				fmt.Fprintf(&b, "<image:image><image:loc>%s</image:loc></image:image>", xmlText(img))
+			}
+			b.WriteString("</url>\n")
+		}
 	}
 	b.WriteString("</urlset>\n")
 	return b.String(), true, nil
@@ -653,7 +722,11 @@ func (a *App) newsPageURLs(ctx context.Context, origin string) ([]smURL, error) 
 		}
 		urls = append(urls, smURL{Loc: origin + "/zh/news/author/" + slug, LastMod: &at})
 	}
-	return urls, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lists, err := a.newsListURLs(ctx, origin)
+	return append(urls, lists...), err
 }
 
 // newsSitemaps answers the news's sitemaps; ok is false for another path.
@@ -705,6 +778,170 @@ func (a *App) newsChangedURLs(ctx context.Context, mall string, from, to time.Ti
 			return nil, err
 		}
 		out = append(out, langURL(mall+fmt.Sprintf("/news/%d", id), lang))
+		if lang == "zh" {
+			out = append(out, langURL(mall+fmt.Sprintf("/news/%d", id), "zh-Hant"))
+		}
+	}
+	return out, rows.Err()
+}
+
+// ---- the lists of a country, a section, a city, a topic (§7.1) ----
+
+// newsList is a list's first screen: its news, 20 a page with real links;
+// listed once it has enough (a city: in the last 30 days).
+func (p *page) newsList(place, sub, topic string) (*PageHead, error) {
+	a, ctx := p.a, p.ctx
+	q := p.u.Query()
+	n, _ := strconv.Atoi(q.Get("page"))
+	if n < 1 {
+		n = 1
+	}
+	if n > 100 {
+		return gonePage(http.StatusNotFound), nil
+	}
+	l, err := a.NewsList(ctx, p.lang, NewsListQuery{Place: place, Sub: sub, Topic: topic, Offset: (n - 1) * newsPageSize})
+	if err != nil {
+		if e, ok := err.(*Error); ok && e.Status == http.StatusNotFound {
+			return gonePage(http.StatusNotFound), nil
+		}
+		return nil, err
+	}
+	path := "/news/" + place
+	if sub != "" {
+		path += "/" + sub
+	}
+	if topic != "" {
+		path = "/news/topic/" + topic
+	}
+	mall := a.mallOrigin(p.reqOrigin)
+	h := p.newsHead(path)
+	if n > 1 {
+		h.Canonical += "?page=" + strconv.Itoa(n)
+	}
+	for k := range q {
+		if k != "page" {
+			h.Robots = robotsNoIndexFollow
+		}
+	}
+	brand := p.newsBrand()
+	name := ""
+	switch l.Kind {
+	case "topic":
+		name = l.Topic.Name
+	case "global":
+		name = l.Section.Name
+	case "country":
+		name = countryName(l.Country, p.lang)
+	case "section":
+		name = p.t("sys.seo.nw.place_sec", "place", countryName(l.Country, p.lang), "section", l.Section.Name)
+	case "city":
+		name = l.City
+	}
+	h1 := p.t("sys.seo.nw.list_title", "name", name)
+	if l.Kind == "topic" {
+		h1 = p.t("sys.seo.nw.topic_title", "name", name)
+	}
+	h.Title = h1 + " - " + brand
+	if n > 1 {
+		h.Title = p.t("sys.seo.page_n", "n", strconv.Itoa(n)) + " - " + h.Title
+	}
+	intro := p.t("sys.seo.nw.list_desc", "name", name)
+	if l.Topic != nil && l.Topic.Intro != "" {
+		intro = l.Topic.Intro
+		if p.lang == "zh-Hant" {
+			intro = newsHant(intro)
+		}
+	}
+	h.Description = seoClip(intro, p.lang)
+	h.OGTitle, h.OGDescription, h.OGURL = h.Title, h.Description, h.Canonical
+	if l.Topic != nil && l.Topic.Cover != nil {
+		h.OGImage = p.abs(l.Topic.Cover.URL)
+	}
+	// enough to be worth a search engine's while (§6.6, §7.1)
+	enough := len(l.Items) >= newsListMin || n > 1
+	if l.Kind == "city" {
+		enough = l.Total >= newsListMin
+	}
+	if l.Kind == "country" {
+		enough = len(l.Items) > 0
+	}
+	if !enough && h.Robots == "" {
+		h.Robots = robotsNoIndexFollow
+	}
+	crumbs := []fsLink{{Text: brand, Href: p.local("/news")}}
+	ldCrumbs := []fsLink{{Text: brand, Href: mall + "/zh/news"}}
+	if l.Kind == "section" || l.Kind == "city" {
+		cn := countryName(l.Country, p.lang)
+		crumbs = append(crumbs, fsLink{Text: cn, Href: p.local("/news/" + place)})
+		ldCrumbs = append(ldCrumbs, fsLink{Text: cn, Href: langURL(mall+"/news/"+place, p.newsCanonLang("zh"))})
+	}
+	ldCrumbs = append(ldCrumbs, fsLink{Text: name, Href: h.Canonical})
+	v := fsNewsList{Crumbs: crumbs, H1: h1, Intro: h.Description, Foot: p.newsFoot()}
+	for _, c := range l.Items {
+		v.Items = append(v.Items, p.newsItem(c))
+	}
+	if len(v.Items) == 0 {
+		v.None = p.t("sys.seo.nw.none")
+	}
+	if n > 1 {
+		href := p.local(path)
+		if n > 2 {
+			href += "?page=" + strconv.Itoa(n-1)
+		}
+		v.Prev = &fsLink{Text: p.t("sys.seo.prev"), Href: href}
+	}
+	if l.More {
+		v.Next = &fsLink{Text: p.t("sys.seo.next"), Href: p.local(path) + "?page=" + strconv.Itoa(n+1)}
+	}
+	h.Body = render(fsNewsListTpl, v)
+	if h.Robots == "" {
+		var items []any
+		for i, c := range l.Items {
+			items = append(items, map[string]any{"@type": "ListItem", "position": i + 1,
+				"url": langURL(mall+fmt.Sprintf("/news/%d", c.ID), p.newsCanonLang("zh"))})
+		}
+		h.JSONLD = []any{
+			map[string]any{"@context": "https://schema.org", "@type": "CollectionPage", "name": h1, "url": h.Canonical, "inLanguage": hreflang(p.newsCanonLang("zh")),
+				"mainEntity": map[string]any{"@type": "ItemList", "itemListElement": items}},
+			breadcrumbs(ldCrumbs),
+		}
+	}
+	return h, nil
+}
+
+// newsListURLs are the lists worth listing (§7.4): the countries with news,
+// their sections with three, the cities with three of the last 30 days,
+// China, the world and the topics with three.
+func (a *App) newsListURLs(ctx context.Context, origin string) ([]smURL, error) {
+	rows, err := a.DB.Query(ctx, `WITH out AS (
+			SELECT n.id, n.country, n.scope, n.plaza_id, n.topic_id, s.code, s.scope AS sscope, n.published_at
+			FROM news_articles n JOIN news_sections s ON s.id = n.section_id WHERE n.status = 'published' AND s.active)
+		SELECT '/news/' || lower(o.country), max(o.published_at) FROM out o LEFT JOIN channel_countries c ON c.country_code = o.country
+			WHERE o.country <> '' AND coalesce(c.news_on, true) GROUP BY o.country
+		UNION ALL SELECT '/news/' || lower(o.country) || '/' || o.code, max(o.published_at) FROM out o LEFT JOIN channel_countries c ON c.country_code = o.country
+			WHERE o.country <> '' AND coalesce(c.news_on, true) AND o.sscope = 'country' GROUP BY o.country, o.code HAVING count(*) >= $1
+		UNION ALL SELECT '/news/' || o.code, max(o.published_at) FROM out o WHERE o.code IN ('china', 'world') GROUP BY o.code HAVING count(*) >= $1
+		UNION ALL SELECT '/news/' || lower(p.country_code) || '/' || p.slug, max(o.published_at) FROM out o JOIN plazas p ON p.id = o.plaza_id
+			WHERE o.scope = 'city' AND coalesce(p.slug, '') <> '' AND p.open <> 'off' AND o.published_at > now() - interval '30 days'
+			GROUP BY p.country_code, p.slug HAVING count(*) >= $1
+		UNION ALL SELECT '/news/topic/' || t.slug, max(o.published_at) FROM out o JOIN news_topics t ON t.id = o.topic_id WHERE t.active
+			GROUP BY t.slug HAVING count(*) >= $1
+		ORDER BY 1`, newsListMin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []smURL
+	for rows.Next() {
+		var path string
+		var at time.Time
+		if err := rows.Scan(&path, &at); err != nil {
+			return nil, err
+		}
+		for _, l := range []string{"zh", "zh-Hant"} {
+			t := at
+			out = append(out, smURL{Loc: langURL(origin+path, l), LastMod: &t})
+		}
 	}
 	return out, rows.Err()
 }
