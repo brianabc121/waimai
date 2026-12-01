@@ -185,3 +185,14 @@ func SetSEOBatches(jobs, indexNow int) func() {
 	googleJobsPerRun, indexNowMax = jobs, indexNow
 	return func() { googleJobsPerRun, indexNowMax = j, i }
 }
+
+// TrashUploadLate moves a file to the trash as a second worker would that
+// read it before first() (another worker) did the same (review 2e50bcc M04).
+func (a *App) TrashUploadLate(ctx context.Context, token string, first func()) (bool, error) {
+	u, err := scanUpload(a.DB.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE token=$1`, token))
+	if err != nil {
+		return false, err
+	}
+	first()
+	return a.trashUpload(ctx, a.objects(), u)
+}

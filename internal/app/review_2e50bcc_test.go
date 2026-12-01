@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // Review 2e50bcc H01: one who works at store A and store B as a cashier: A's
@@ -216,5 +217,46 @@ func TestPricingSampleS35_MissedMonthWritten(t *testing.T) {
 	noErr(t, err)
 	if got := mine(); !slices.Equal(got, want) {
 		t.Fatalf("run again: %+v, hand-worked %+v", got, want)
+	}
+}
+
+// Review 2e50bcc M04: the cleaning of uploads runs in one worker at a time;
+// and a worker that read a file before another moved it to the trash leaves
+// the trash alone, so the file can still be brought back.
+func TestUploadCleanupOneAtATime(t *testing.T) {
+	s := newStore(t, false)
+	ctx, a := context.Background(), testApp
+	m := useMem(t)
+	url, err := a.AddImage(ctx, app.UploadActor{Type: "staff", ID: ownerOf(t, s.branchID).ID}, s.branchID, realJPEG(t, 20, 20))
+	noErr(t, err)
+	tok := token(url)
+	_, err = a.DB.Exec(ctx, `UPDATE uploads SET confirmed_at = now() - interval '8 days' WHERE token=$1`, tok)
+	noErr(t, err)
+	inTrash := func() bool { return m.Has(storage.Private, "trash/public/p/"+tok+".jpg") }
+
+	// another worker is cleaning: this one does nothing
+	conn, err := a.DB.Acquire(ctx)
+	noErr(t, err)
+	_, err = conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext('upload_clean'))`)
+	noErr(t, err)
+	noErr(t, a.CleanUploads(ctx))
+	if st := uploadState(t, tok); st != "ready" {
+		t.Fatalf("cleaned while another worker was at it: %s", st)
+	}
+	_, err = conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtext('upload_clean'))`)
+	noErr(t, err)
+	conn.Release()
+
+	// a second worker read the file before the first trashed it
+	done, err := a.TrashUploadLate(ctx, tok, func() { noErr(t, a.CleanUploads(ctx)) })
+	noErr(t, err)
+	if done || uploadState(t, tok) != "trashed" || !inTrash() {
+		t.Fatalf("the late worker: done %v, state %s, in the trash %v", done, uploadState(t, tok), inTrash())
+	}
+	var id int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM uploads WHERE token=$1`, tok).Scan(&id))
+	noErr(t, a.RestoreUpload(ctx, id))
+	if uploadState(t, tok) != "ready" || !m.Has(storage.Public, "p/"+tok+".jpg") {
+		t.Fatal("the file did not come back from the trash")
 	}
 }
