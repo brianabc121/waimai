@@ -877,11 +877,28 @@ func priceOf(model string) (aiPrice, bool) {
 	}
 	m := strings.ReplaceAll(strings.ToLower(model), ".", "-")
 	for _, e := range aiPrices {
-		if strings.Contains(m, e.match) {
+		if hasModel(m, e.match) {
 			return e.p, true
 		}
 	}
 	return aiPrice{}, false
+}
+
+// hasModel says whether the model's name holds the family name as a whole:
+// "claude-fable-5-20261001" is fable-5 of that date, not fable-5-2 (review
+// 58fcf7d L49), so a digit may not follow the name.
+func hasModel(model, family string) bool {
+	for i := 0; ; {
+		j := strings.Index(model[i:], family)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(family)
+		if end == len(model) || model[end] < '0' || model[end] > '9' {
+			return true
+		}
+		i += j + 1
+	}
 }
 
 // aiCost estimates a call; ok is false for a model without a known price.

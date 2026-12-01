@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -96,16 +97,25 @@ func (c Config) Complete() bool {
 	return c.Endpoint != "" && c.AccessKeyID != "" && c.SecretKey != "" && c.PublicBucket != "" && c.PrivateBucket != "" && c.CDNBase != ""
 }
 
+// r2Account is a Cloudflare account id, which stands for its R2 endpoint.
+var r2Account = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
+
 // Normalize fills in what follows from the provider and tidies the addresses.
 // An R2 endpoint may be given as the bare account id.
 func (c Config) Normalize() Config {
 	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
 	c.Endpoint = strings.TrimRight(strings.TrimSpace(c.Endpoint), "/")
 	c.CDNBase = strings.TrimRight(strings.TrimSpace(c.CDNBase), "/")
+	// Without a provider, the endpoint says which: an R2 account id or
+	// address is R2, anything else (minio:9000, an S3 address) is not
+	// rewritten into one (review 58fcf7d L59).
 	if c.Provider == "" {
-		c.Provider = "r2"
+		c.Provider = "other"
+		if c.Endpoint == "" || r2Account.MatchString(c.Endpoint) || strings.Contains(c.Endpoint, ".r2.cloudflarestorage.com") {
+			c.Provider = "r2"
+		}
 	}
-	if c.Provider == "r2" && c.Endpoint != "" && !strings.Contains(c.Endpoint, ".") {
+	if c.Provider == "r2" && r2Account.MatchString(c.Endpoint) {
 		c.Endpoint = "https://" + c.Endpoint + ".r2.cloudflarestorage.com"
 	}
 	if c.Endpoint != "" && !strings.Contains(c.Endpoint, "://") {

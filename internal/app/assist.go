@@ -378,26 +378,51 @@ func (a *App) SaveAssistFAQ(ctx context.Context, branchID, userID int64, f Assis
 		})
 		return &f, err
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE assist_faqs SET question=$3, answer=$4, origin='manual', updated_by=$5, updated_at=now(),
-			prev = CASE WHEN branch_id IS NULL THEN NULL ELSE jsonb_build_object('question', question, 'answer', answer, 'origin', origin,
-				'status', status, 'paused_reason', paused_reason, 'taught_by', taught_by, 'at', now()) END
-		WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'`, f.ID, branch, f.Question, f.Answer, userID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return nil, ErrNotFound
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var brand int64
+		err := tx.QueryRow(ctx, `UPDATE assist_faqs SET question=$3, answer=$4, origin='manual', updated_by=$5, updated_at=now(),
+				prev = CASE WHEN branch_id IS NULL THEN NULL ELSE jsonb_build_object('question', question, 'answer', answer, 'origin', origin,
+					'status', status, 'paused_reason', paused_reason, 'taught_by', taught_by, 'at', now()) END
+			WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq' RETURNING COALESCE(brand_id, 0)`,
+			f.ID, branch, f.Question, f.Answer, userID).Scan(&brand)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil || branchID == 0 {
+			return err
+		}
+		// what changed the knowledge is on its page, as when it is changed
+		// there (review 58fcf7d L50)
+		return addLearnEvent(ctx, tx, learnEvent{BranchID: branchID, BrandID: brand, Kind: "edited", ItemID: f.ID, ActorID: userID,
+			Question: f.Question, Answer: f.Answer})
+	})
+	if err != nil {
+		return nil, err
 	}
-	return &f, err
+	return &f, nil
 }
 
-func (a *App) DeleteAssistFAQ(ctx context.Context, branchID, id int64) error {
+// DeleteAssistFAQ takes a question away; a store's is kept on its
+// knowledge's page as deleted, and by whom.
+func (a *App) DeleteAssistFAQ(ctx context.Context, branchID, userID, id int64) error {
 	var branch *int64
 	if branchID != 0 {
 		branch = &branchID
 	}
-	tag, err := a.DB.Exec(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'`, id, branch)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var q, ans string
+		var brand int64
+		err := tx.QueryRow(ctx, `DELETE FROM assist_faqs WHERE id=$1 AND branch_id IS NOT DISTINCT FROM $2 AND kind='faq'
+			RETURNING question, answer, COALESCE(brand_id, 0)`, id, branch).Scan(&q, &ans, &brand)
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		if err != nil || branchID == 0 {
+			return err
+		}
+		return addLearnEvent(ctx, tx, learnEvent{BranchID: branchID, BrandID: brand, Kind: "deleted", ItemID: id, ActorID: userID,
+			Question: q, Answer: ans})
+	})
 }
 
 // ---- the inquiry ----

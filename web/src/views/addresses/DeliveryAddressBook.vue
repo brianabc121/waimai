@@ -92,9 +92,14 @@ function errText(e: unknown): string {
 const { pick: brandPick } = useBrandPick('addresses', brandsHere, true)
 const adminBrand = ref(0)
 const adminBrands = ref<BrandRef[]>([])
+// a store picked after another while the first one's brands were on their
+// way: only the last store's list is kept (review 58fcf7d L34)
 watch(() => sc.branch, async id => {
   adminBrand.value = 0; adminBrands.value = []
-  if (props.admin && id) adminBrands.value = (await get<{ brands: BrandRef[] }>(`/admin/delivery-addresses/brands?branch_id=${id}`).catch(() => ({ brands: [] }))).brands
+  if (props.admin && id) {
+    const got = (await get<{ brands: BrandRef[] }>(`/admin/delivery-addresses/brands?branch_id=${id}`).catch(() => ({ brands: [] }))).brands
+    if (sc.branch === id) adminBrands.value = got
+  }
 })
 const brandQ = () => props.admin ? (sc.branch ? adminBrand.value : 0) : brandPick.value
 function qs(extra: Record<string, string | number>) {

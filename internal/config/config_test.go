@@ -4,6 +4,8 @@ import (
 	"os"
 	"regexp"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestPooledDatabaseURL(t *testing.T) {
@@ -58,6 +60,25 @@ func TestComposePassesConfig(t *testing.T) {
 		}
 		if !regexp.MustCompile(`(?m)^      ` + m[1] + `: \$\{` + m[1] + `:-`).Match(compose) {
 			t.Errorf("docker-compose.yml does not pass %s on", m[1])
+		}
+	}
+}
+
+// L61: a DATABASE_URL in the keyword form stays one pgx can read, with the
+// mode a pooler needs; the URL form too.
+func TestReviewPoolerSafeKeywordForm(t *testing.T) {
+	for _, in := range []string{
+		"host=pool port=6432 user=u password=p dbname=db sslmode=disable",
+		"host=pool dbname=db ",
+		"postgres://u:p@pool:6432/db?sslmode=disable",
+		"postgresql://u:p@pool/db",
+	} {
+		cfg, err := pgx.ParseConfig(PoolerSafe(in))
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if cfg.Host != "pool" || cfg.Database != "db" || cfg.DefaultQueryExecMode != pgx.QueryExecModeCacheDescribe {
+			t.Fatalf("%q: %s %s %v", in, cfg.Host, cfg.Database, cfg.DefaultQueryExecMode)
 		}
 	}
 }

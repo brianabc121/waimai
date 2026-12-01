@@ -36,13 +36,22 @@ func TestWorkerHeartbeatAndTasks(t *testing.T) {
 	// before the first run every task is listed and counts as fine
 	st, err := a.WorkerStatus(ctx)
 	noErr(t, err)
-	if len(st.Tasks) != 20 || st.Tasks[0].Task != "expire_pending" || st.Tasks[5].IntervalSeconds != 600 || st.Tasks[6].Task != "wallet_check" ||
-		st.Tasks[7].Task != "opening_reminders" || st.Tasks[8].Task != "new_stores" || st.Tasks[9].Task != "ai_relay_check" || st.Tasks[9].IntervalSeconds != 60 ||
-		st.Tasks[10].Task != "assist_nightly" || st.Tasks[10].IntervalSeconds != 600 || st.Tasks[11].Task != "membership_reminders" || st.Tasks[12].Task != "jobs_long" ||
-		st.Tasks[13].Task != "publish_posts" ||
-		st.Tasks[14].Task != "post_orders" || st.Tasks[14].IntervalSeconds != 120 || st.Tasks[15].Task != "hire_sweep" || st.Tasks[16].Task != "market_sweep" ||
-		st.Tasks[17].Task != "group_clock" || st.Tasks[17].IntervalSeconds != 5 || st.Tasks[18].Task != "group_brake" || st.Tasks[18].IntervalSeconds != 600 ||
-		st.Tasks[19].Task != "seo_notify" || st.Tasks[19].IntervalSeconds != 300 {
+	// in order, with their intervals (rider_calls, assist_sweep,
+	// ai_batch_poll, move_files and check_domains listed too: review
+	// 58fcf7d L33)
+	want := []struct {
+		task string
+		secs int
+	}{{"expire_pending", 5}, {"expire_addons", 5}, {"release_scheduled", 5}, {"rider_calls", 5}, {"rider_trips", 60}, {"jobs", 5},
+		{"assist_sweep", 5}, {"ai_batch_poll", 300}, {"move_files", 5}, {"check_domains", 60}, {"cleanup", 600}, {"wallet_check", 3600},
+		{"opening_reminders", 600}, {"new_stores", 600}, {"ai_relay_check", 60}, {"assist_nightly", 600}, {"membership_reminders", 600},
+		{"jobs_long", 5}, {"publish_posts", 5}, {"post_orders", 120}, {"hire_sweep", 600}, {"market_sweep", 600}, {"group_clock", 5},
+		{"group_brake", 600}, {"seo_notify", 300}}
+	ok := len(st.Tasks) == len(want)
+	for i := 0; ok && i < len(want); i++ {
+		ok = st.Tasks[i].Task == want[i].task && st.Tasks[i].IntervalSeconds == want[i].secs
+	}
+	if !ok {
 		t.Fatalf("tasks: %+v", st.Tasks)
 	}
 	for _, task := range st.Tasks {

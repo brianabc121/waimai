@@ -67,11 +67,17 @@ let seq = 0
 async function load() {
   if (!from.value) choose('today')
   if (from.value > to.value) return
-  const mine = ++seq
+  const mine = ++seq, asked = range()
   try {
-    const r = await get<Report>(`/merchant/branches/${bid}/reports/kitchen?${range()}`)
+    const r = await get<Report>(`/merchant/branches/${bid}/reports/kitchen?${asked}`)
     if (mine !== seq) return
-    if (r.timezone !== tz.value) { tz.value = r.timezone; choose(preset.value === 'custom' ? 'today' : preset.value); return }
+    if (r.timezone !== tz.value) {
+      tz.value = r.timezone
+      // the store's days: read again only when they are other days; the same
+      // days, this answer stands (review 58fcf7d M15: else the page stayed empty)
+      choose(preset.value === 'custom' ? 'today' : preset.value)
+      if (range() !== asked) return
+    }
     report.value = r; error.value = ''
     if (who.value === null || !r.people.some(p => p.id === who.value)) who.value = r.people.find(p => p.id !== 0)?.id ?? r.people[0]?.id ?? null
     await loadDetail()

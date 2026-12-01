@@ -387,8 +387,10 @@ func (a *App) tellOrder(ctx context.Context, tx pgx.Tx, orderID int64, key, zh, 
 	var customerID *int64
 	var store, publicNo string
 	var nonce []byte
-	if err := tx.QueryRow(ctx, `SELECT o.customer_id, b.name, o.public_no, o.token_nonce
-		FROM orders o JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).
+	// the name the customer ordered under: the brand's, not the store's
+	// (review 58fcf7d L21)
+	if err := tx.QueryRow(ctx, `SELECT o.customer_id, br.name, o.public_no, o.token_nonce
+		FROM orders o JOIN brands br ON br.id = o.brand_id WHERE o.id=$1`, orderID).
 		Scan(&customerID, &store, &publicNo, &nonce); err != nil || customerID == nil {
 		return err
 	}

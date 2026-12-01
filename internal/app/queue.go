@@ -344,6 +344,11 @@ func (a *App) SaveQueueGroups(ctx context.Context, branchID int64, in []QueueGro
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7070, $1::int)`, branchID); err != nil {
 			return err
 		}
+		// and the line's own lock, which taking a number holds: a number is
+		// not given a group being retired meanwhile (review 58fcf7d M10)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7071, $1::int)`, branchID); err != nil {
+			return err
+		}
 		// The rows are replaced: retire every active group (the letters are
 		// free again), add the new list, and move the numbers in line over.
 		if _, err := tx.Exec(ctx, `UPDATE queue_groups SET active=false WHERE branch_id=$1 AND active`, branchID); err != nil {
@@ -363,6 +368,16 @@ func (a *App) SaveQueueGroups(ctx context.Context, branchID int64, in []QueueGro
 					return err
 				}
 			}
+		}
+		// Numbers waiting in a group left out go to the group that now takes
+		// their party size, else the nearest: left in it, nobody could call
+		// them (review 58fcf7d M11). Their letter stays: it is on the paper.
+		if _, err := tx.Exec(ctx, `UPDATE queue_tickets t SET group_id = (SELECT g.id FROM queue_groups g WHERE g.branch_id=$1 AND g.active
+				ORDER BY CASE WHEN t.people BETWEEN g.min_people AND g.max_people THEN 0
+					ELSE least(abs(t.people - g.min_people), abs(t.people - g.max_people)) END, g.sort LIMIT 1)
+			WHERE t.branch_id=$1 AND t.status IN ('waiting','called','skipped')
+				AND t.group_id IN (SELECT id FROM queue_groups WHERE branch_id=$1 AND NOT active)`, branchID); err != nil {
+			return err
 		}
 		if err := audit(ctx, tx, branchID, 0, actor, "queue.groups", in); err != nil {
 			return err

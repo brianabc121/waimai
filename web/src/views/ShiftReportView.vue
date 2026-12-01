@@ -10,6 +10,7 @@ import '../bills'
 import '../orderTypes'
 import '../stored'
 import { get } from '../api'
+import { latest } from '../retry'
 import { channelName } from '../checkout'
 import { locale, money, t } from '../i18n'
 import { platformName } from '../platforms'
@@ -44,20 +45,26 @@ function choose(p: Preset) {
 const { pick: brandPick } = useBrandPick('shifts', brandsHere, true)
 const bq = () => brandPick.value ? `&brand=${brandPick.value}` : ''
 const base = `/merchant/branches/${bid}/shift-report`
+// only the last read counts: an answer for the day or period picked before
+// does not land under the one picked now (review 58fcf7d M15)
+const reads = latest()
 async function load() {
   error.value = ''
+  const fresh = reads.next()
   try {
     if (mode.value === 'day') {
       if (!day.value) return
       const r = await get<ShiftDayReport>(`${base}/day?day=${day.value}${bq()}`)
+      if (!fresh()) return
       tz.value = r.timezone
       rep.value = r
       if (sel.value !== null && !r.shifts.some(c => c.id === sel.value)) sel.value = null
     } else {
       if (!from.value || !to.value || from.value > to.value) return
-      range.value = await get<ShiftRangeReport>(`${base}/range?from=${from.value}&to=${to.value}${bq()}`)
+      const r = await get<ShiftRangeReport>(`${base}/range?from=${from.value}&to=${to.value}${bq()}`)
+      if (fresh()) range.value = r
     }
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
 onMounted(async () => {
   // "today" is the store's day, so its time zone comes first

@@ -12,6 +12,7 @@ import '../../officeStrings'
 import '../../checkout'
 import PayPicker from '../checkout/PayPicker.vue'
 import ApproveDialog from '../ApproveDialog.vue'
+import { dayOf } from '../staff/time'
 import {
   branchTopups, confirmTopup, startStaffTopup, storedErr, storedOverview, tierCoupon,
   type StoredCampaign, type StoredOverview, type Topup,
@@ -32,9 +33,11 @@ const sel = ref<Topup | null>(null)
 const pay = ref<PayChoice>({ type: 'cash', channel_id: 0 })
 const busy = ref(false), approving = ref(false)
 
+// "today" is the store's day, not the browser's (review 58fcf7d L17)
 async function loadToday() {
-  const d = new Date().toDateString()
-  today.value = (await branchTopups(bid).catch(() => [])).filter(x => new Date(x.paid_at ?? x.created_at).toDateString() === d)
+  const tz = ov.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  const d = dayOf(Date.now(), tz)
+  today.value = (await branchTopups(bid).catch(() => [])).filter(x => dayOf(x.paid_at ?? x.created_at, tz) === d)
 }
 onMounted(async () => {
   try {

@@ -166,6 +166,27 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+// L59: without a provider an R2 account id still means R2, and any other
+// endpoint is left as it is (MinIO was made an R2 address).
+func TestReviewConfigWithoutProvider(t *testing.T) {
+	for in, want := range map[string][3]string{
+		"8f3c21d0a7b94e6f9d2a5c1e7b604a13":                                  {"r2", "https://8f3c21d0a7b94e6f9d2a5c1e7b604a13.r2.cloudflarestorage.com", "auto"},
+		"https://8f3c21d0a7b94e6f9d2a5c1e7b604a13.r2.cloudflarestorage.com": {"r2", "https://8f3c21d0a7b94e6f9d2a5c1e7b604a13.r2.cloudflarestorage.com", "auto"},
+		"http://minio:9000": {"other", "http://minio:9000", "us-east-1"},
+		"minio:9000":        {"other", "https://minio:9000", "us-east-1"},
+		"localhost":         {"other", "https://localhost", "us-east-1"},
+		"https://s3.ap-southeast-1.amazonaws.com": {"other", "https://s3.ap-southeast-1.amazonaws.com", "us-east-1"},
+	} {
+		c := Config{Endpoint: in}.Normalize()
+		if got := [3]string{c.Provider, c.Endpoint, c.Region}; got != want {
+			t.Errorf("%s: %v, want %v", in, got, want)
+		}
+	}
+	if c := (Config{Provider: "minio", Endpoint: "minio"}).Normalize(); c.Endpoint != "https://minio" {
+		t.Errorf("minio: %s", c.Endpoint)
+	}
+}
+
 func TestMem(t *testing.T) {
 	m := NewMem()
 	defer m.Close()

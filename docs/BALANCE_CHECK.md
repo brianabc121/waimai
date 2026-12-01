@@ -327,7 +327,8 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 - 账本表、规则表、日终表、老的平台钱包表：触发器拒绝 `UPDATE/DELETE`（追加型）。
 - 账户余额：只有记账触发器能改（看 `pg_trigger_depth()`，会话变量开不了门）。
 - 应用角色 `waimai_app` 没有账本表的写权限，只能调 `wallet_post_journal`；冻结、备注这几列可以改。迁移用表的所有者跑（`MIGRATE_DATABASE_URL`），应用用 `waimai_app`（`DATABASE_URL`），设置见 DEPLOY.md。用错了角色，后台“余额账本”页会显示安全警告 `APP_ROLE`。
-- `order_refunds` 金额列不能改；存进余额 + 撤回 恒定；不能删。
+- `order_refunds` 金额列不能改；存进余额 + 撤回 恒定；不能删。谁退的、谁批的、什么时候、原因、顾客同意方式、对应的售后单也不能改；付款方式、撤回时间和撤回人只有撤回（改成现金）时跟着变（迁移 00151，2026-12-01 审查 L12，`TestReviewRefundKeepsWhoAndWhen`）。
+- 记账时只有“顾客余额会变成负数”（约束 `wallet_accounts_not_negative`）才报“余额不足”`CREDIT_SHORT`；别的规则被违反是代码错误，按错误报出来，不再说成余额不够（审查 L13，`TestReviewOnlyShortIsCreditShort`）。
 
 ### 5.1a 并发时的排队
 
@@ -345,7 +346,12 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 
 ### 5.4 自动检查和告警
 
-后台任务每小时查一次新记的账（W1、W2、W15、W16、W18 和新动过的订单），每 24 小时查一次全部（再加 W8、W14、W19）。发现问题：
+后台任务每小时查一次新记的账（W1、W2、W15、W16、W18 和新动过的订单），每 24 小时查一次全部（再加 W8、W14、W19）。
+
+- “新记的”从**上上次**检查记下的编号算起，不是上一次：凭证的编号在写的时候就拿了，提交可能晚一点，上一次检查读最大编号时还没提交的凭证编号比它小，从上上次算起下一个小时还会再查到它（2026-12-01 审查 L10，`TestReviewWalletCheckRereadsLateJournals`）。
+- 同一时间只有一个 worker 在查：先拿会话级的 advisory 锁 `wallet_check`，拿不到就这次不查，不会两个 worker 一起查、重复告警（审查 L11，`TestReviewWalletCheckOneAtATime`）。
+
+发现问题：
 
 - 平台后台左侧“余额账本”出红色数字，页面顶部列出每一条问题；
 - 配了 `WALLET_ALERT_WEBHOOK`（企业微信、钉钉、Slack、Telegram 机器人都可以）就推送一条，6 小时内不重复推。

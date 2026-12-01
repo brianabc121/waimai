@@ -293,6 +293,19 @@ func (a *App) PatchItem(ctx context.Context, branchID, id int64, p ItemPatch) er
 	if p.StockSet && p.StockQty != nil && *p.StockQty < 0 {
 		return ErrValidation("stock_qty must not be negative")
 	}
+	// a dish brought back from the archive keeps its code only while no
+	// dish on sale has taken it meanwhile (review 58fcf7d L18)
+	if p.Archived != nil && !*p.Archived {
+		var taken string
+		err := a.DB.QueryRow(ctx, `SELECT o.name FROM menu_items i JOIN menu_items o ON o.branch_id = i.branch_id AND o.id <> i.id
+			AND NOT o.archived AND upper(o.code) = upper(i.code)
+			WHERE i.id=$1 AND i.branch_id=$2 AND i.archived AND i.code <> '' LIMIT 1`, id, branchID).Scan(&taken)
+		if err == nil {
+			return ErrD(http.StatusConflict, "CODE_TAKEN", "another dish already has this code", map[string]any{"name": taken})
+		} else if !isNoRows(err) {
+			return err
+		}
+	}
 	tag, err := a.DB.Exec(ctx, `UPDATE menu_items SET
 		sold_out  = coalesce($3::bool, sold_out),
 		published = coalesce($4::bool, published),

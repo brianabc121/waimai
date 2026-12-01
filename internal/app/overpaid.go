@@ -230,7 +230,7 @@ func (a *App) OverpaidOrders(ctx context.Context, branchID int64) ([]OverpaidOrd
 			COALESCE(NULLIF(o.pay_method, ''), o.pay_type), o.amount_received + o.credit_paid, `+prepaidCostSQL+`,
 			`+overpaidSQL+`, `+overpaidBackSQL+`, o.acceptance_status, o.fulfillment_status, COALESCE(o.paid_at, o.created_at)
 		FROM orders o WHERE o.branch_id = $1 AND `+prepaidSQL+` AND `+overpaidSQL+` > `+overpaidBackSQL+`
-		ORDER BY o.paid_at, o.id LIMIT 500`, branchID)
+		ORDER BY COALESCE(o.paid_at, o.created_at), o.id LIMIT 500`, branchID)
 	if err != nil {
 		return nil, err
 	}

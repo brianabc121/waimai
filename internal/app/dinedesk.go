@@ -187,9 +187,11 @@ func (a *App) RushItem(ctx context.Context, itemID int64, actor Actor) (*Bill, e
 }
 
 // DineTop lists the menu items eaten in most over the last 30 days, best first.
+// What was given away with another dish is not what people ordered (review
+// 58fcf7d L22).
 func (a *App) DineTop(ctx context.Context, branchID int64) ([]int64, error) {
 	rows, err := a.DB.Query(ctx, `SELECT i.item_id FROM order_items i JOIN orders o ON o.id = i.order_id
-		WHERE o.branch_id=$1 AND o.service_type='dine_in' AND i.prep_status <> 'cancelled'
+		WHERE o.branch_id=$1 AND o.service_type='dine_in' AND i.prep_status <> 'cancelled' AND NOT i.is_gift
 		AND o.created_at > now() - interval '30 days'
 		GROUP BY i.item_id ORDER BY sum(i.qty) DESC, i.item_id LIMIT 20`, branchID)
 	if err != nil {

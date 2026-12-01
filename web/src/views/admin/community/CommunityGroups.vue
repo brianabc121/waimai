@@ -160,6 +160,7 @@ async function setCountry(c: GroupCountryRow) {
             <div class="row between"><h3>{{ cur.name }}</h3><span class="tag" :class="{ warn: cur.status !== 'active' }">{{ t('ad.grp.st.' + cur.status) }}</span></div>
             <p class="small muted">{{ cur.store }}<template v-if="cur.brand && cur.brand !== cur.store"> · {{ cur.brand }}</template> · {{ cur.city || cur.country }} · {{ t('grp.members', { n: cur.members }) }} · {{ speakLine(cur.speak) }} · {{ cur.slow_secs ? t('ad.grp.slow', { n: cur.slow_secs }) : t('ad.grp.slow_off') }} · {{ fmtDateTime(cur.created_at) }}</p>
             <p v-if="paused" class="small warn-text">{{ t('ad.grp.paused_until', { t: whenShort(cur.offers_paused_until!) }) }}<template v-if="cur.paused_note"> · {{ cur.paused_note }}</template></p>
+            <p v-if="cur.platform_staff_only" class="small warn-text">{{ t('ad.grp.st.staff') }}<template v-if="cur.staff_only_note"> · {{ cur.staff_only_note }}</template></p>
             <p v-if="cur.dissolved_note" class="small warn-text">{{ cur.dissolved_note }}</p>
             <dl class="cyg-dl">
               <template v-if="cur.intro"><dt>{{ t('ad.grp.about') }}</dt><dd>{{ cur.intro }}</dd></template>

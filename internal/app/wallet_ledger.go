@@ -104,7 +104,7 @@ func (f *LedgerFilter) where() (string, []any, error) {
 		add(`w.branch_id = ?`, f.BranchID)
 	}
 	if p := strings.TrimSpace(f.Phone); p != "" {
-		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE '%' || ?)`, p)
+		add(`w.customer_id IN (SELECT id FROM customers WHERE phone LIKE ?)`, "%"+likeEscape(p))
 	}
 	if o := strings.TrimSpace(f.Order); o != "" {
 		add(`j.order_id IN (SELECT id FROM orders WHERE public_no = ? OR id::text = ?)`, o)

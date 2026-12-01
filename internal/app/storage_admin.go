@@ -346,15 +346,21 @@ func testStorage(ctx context.Context, s *storage.S3, origins []string) []Storage
 		if err := s.Put(ctx, storage.Private, tmp, "text/plain", "", body); err != nil {
 			return fmt.Errorf("write: %w", err)
 		}
-		if info, err := s.Head(ctx, storage.Private, tmp); err != nil || info.Size != int64(len(body)) {
-			return fmt.Errorf("read back: %v", err)
+		// what went wrong, never "<nil>" (review 58fcf7d L60)
+		if info, err := s.Head(ctx, storage.Private, tmp); err != nil {
+			return fmt.Errorf("read back: %w", err)
+		} else if info.Size != int64(len(body)) {
+			return fmt.Errorf("read back: the store has %d bytes, %d were written", info.Size, len(body))
 		}
 		if err := s.Copy(ctx, storage.Private, tmp, storage.Public, pub, "text/plain", "public, max-age=60", ""); err != nil {
 			return fmt.Errorf("copy to the public bucket: %w", err)
 		}
 		got, err := s.Get(ctx, storage.Public, pub, 1024, "")
-		if err != nil || !bytes.Equal(got, body) {
-			return fmt.Errorf("read the copy: %v", err)
+		if err != nil {
+			return fmt.Errorf("read the copy: %w", err)
+		}
+		if !bytes.Equal(got, body) {
+			return errors.New("read the copy: the public bucket gives back something else than was copied")
 		}
 		if err := s.Delete(ctx, storage.Private, tmp); err != nil {
 			return fmt.Errorf("delete: %w", err)
@@ -437,7 +443,7 @@ func testStorage(ctx context.Context, s *storage.S3, origins []string) []Storage
 				bare = bare[:i]
 			}
 			if code, _, err := anonymous(ctx, http.MethodGet, bare, nil, nil); err != nil {
-				add("private", "warn", "%v", err)
+				add("private", "warn", "cannot try reading the private bucket without a signature: %v", err)
 			} else if code/100 == 2 {
 				add("private", "bad", "the private bucket %s can be read by anyone", cfg.PrivateBucket)
 			} else {
@@ -449,7 +455,7 @@ func testStorage(ctx context.Context, s *storage.S3, origins []string) []Storage
 	code, got, err := anonymous(ctx, http.MethodGet, s.PublicURL(pub), nil, nil)
 	switch {
 	case err != nil:
-		add("cdn", "bad", "%v", err)
+		add("cdn", "bad", "cannot read the test file at %s: %v", s.PublicURL(pub), err)
 	case code != http.StatusOK:
 		add("cdn", "bad", "%s answers HTTP %d: is the domain connected to the bucket %s?", cfg.CDNBase, code, cfg.PublicBucket)
 	case !bytes.Equal(got, body):

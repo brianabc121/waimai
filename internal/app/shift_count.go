@@ -166,6 +166,13 @@ func (a *App) SaveShiftCount(ctx context.Context, branchID int64, day string, sh
 		by = &actor.ID
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		// two first counts of one shift at once: the second waits here and
+		// then finds the first (review 58fcf7d L16), instead of failing on
+		// the row the first one wrote
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('cash_count:' || $1::bigint || ':' || $2::text || ':' || $3::bigint, 0))`,
+			branchID, day, shiftID); err != nil {
+			return err
+		}
 		var oldExpected, oldCounted int64
 		var oldNote string
 		err := tx.QueryRow(ctx, `SELECT expected, counted, note FROM cash_counts

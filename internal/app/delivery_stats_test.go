@@ -88,6 +88,15 @@ func TestDeliveryStats(t *testing.T) {
 		len(m.Stores) != 1 || m.TooMany {
 		t.Fatalf("map: %+v", m)
 	}
+	// more addresses than the map takes (here none): the totals are still
+	// of all of them, and it says there are too many (review 58fcf7d L31)
+	restore := app.SetMapLimit(0)
+	m, err = a.DeliveryPoints(ctx, own, nov)
+	restore()
+	noErr(t, err)
+	if !m.TooMany || len(m.Points) != 0 || m.Orders != 5 || m.Unpinned != 1 {
+		t.Fatalf("map over the limit: %+v", m)
+	}
 
 	// The address list: every customer's every address and unit, any time.
 	l, err := a.CustomerAddresses(ctx, app.CustomerAddressFilter{DeliveryScope: own})

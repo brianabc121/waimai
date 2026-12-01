@@ -81,7 +81,13 @@ async function load() {
   try {
     const s = await get<Summary>(`/merchant/branches/${bid}/reconcile?${q()}`)
     if (!fresh()) return
-    if (s.timezone !== tz.value) { tz.value = s.timezone; if (preset.value !== 'custom') { choose(preset.value); return } }
+    if (s.timezone !== tz.value) {
+      tz.value = s.timezone
+      // the store's days: read again only when they are other days; the same
+      // days, this answer stands (review 58fcf7d M15: else the page stayed empty)
+      const asked = q()
+      if (preset.value !== 'custom') { choose(preset.value); if (q() !== asked) return }
+    }
     sum.value = s
     countDay.value = s.from === s.to ? s.from : ''
     if (s.cash_count) Object.assign(count, { text: String(s.cash_count.counted / 100), note: s.cash_count.note })

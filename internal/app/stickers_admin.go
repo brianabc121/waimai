@@ -834,8 +834,11 @@ func (a *App) AdminBulkStickers(ctx context.Context, actor AdminActor, in Sticke
 		if len(tags) == 0 {
 			return 0, ErrValidation("write the tags")
 		}
-		sql, args = `UPDATE stickers SET tags = (SELECT array_agg(DISTINCT t) FROM unnest(tags || $2::text[]) t), updated_at = now()
-			WHERE id = ANY($1) AND status <> 'deleted' AND cardinality(tags) + cardinality($2::text[]) <= 40`, append(args, tags)
+		// The same limit as editing one (stickerTagsMax): a sticker that
+		// would pass it is left as it is, so it can still be edited after.
+		sql, args = `UPDATE stickers SET tags = tags || ARRAY(SELECT t FROM unnest($2::text[]) t WHERE NOT t = ANY(tags)), updated_at = now()
+			WHERE id = ANY($1) AND status <> 'deleted'
+			AND cardinality(tags) + (SELECT count(*) FROM unnest($2::text[]) t WHERE NOT t = ANY(tags)) <= $3`, append(args, tags, stickerTagsMax)
 	case "remove_tags":
 		sql, args = `UPDATE stickers SET tags = COALESCE((SELECT array_agg(t) FROM unnest(tags) t WHERE NOT (t = ANY($2))), '{}'), updated_at = now()
 			WHERE id = ANY($1) AND status <> 'deleted'`, append(args, tags)
@@ -1067,7 +1070,8 @@ func (a *App) AdminSaveStickerPack(ctx context.Context, actor AdminActor, id int
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if in.IconID != nil && *in.IconID != 0 {
 			var fits bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stickers WHERE id = $1 AND kind = 'static' AND ($2 = 0 OR pack_id = $2))`,
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stickers WHERE id = $1 AND kind = 'static' AND status <> 'deleted'
+				AND ($2 = 0 OR pack_id = $2))`,
 				*in.IconID, id).Scan(&fits); err != nil {
 				return err
 			}

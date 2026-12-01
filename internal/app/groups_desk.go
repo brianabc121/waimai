@@ -41,6 +41,7 @@ type GroupDeskItem struct {
 	PlatformStaffOnly bool       `json:"platform_staff_only"`
 	OffersPaused      *time.Time `json:"offers_paused_until,omitempty"`
 	PausedNote        string     `json:"paused_note,omitempty"`
+	StaffOnlyNote     string     `json:"staff_only_note,omitempty"`
 	DissolvedNote     string     `json:"dissolved_note,omitempty"`
 	NoticeCards       []CardRef  `json:"notice_cards"`
 	WelcomeCards      []CardRef  `json:"welcome_cards"`
@@ -107,7 +108,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		var it GroupDeskItem
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
-			&g.OffersPausedUntil, &g.PausedNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
+			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
 			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code); err != nil {
 			return nil, err
 		}
@@ -121,6 +122,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		}
 		it.LastKind, it.LastText, it.LastAt = g.LastKind, g.LastText, g.LastAt
 		it.PlatformStaffOnly, it.PausedNote, it.DissolvedNote, it.CreatedAt = g.PlatformStaffOnly, g.PausedNote, g.DissolvedNote, g.CreatedAt
+		it.StaffOnlyNote = g.StaffOnlyNote
 		if g.offersPaused() {
 			it.OffersPaused = g.OffersPausedUntil
 		}

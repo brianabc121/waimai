@@ -408,7 +408,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           </span>
         </header>
         <div v-if="cur.status === 'dissolved'" class="banner warn gd-banner">{{ t('grpd.dissolved_note') }}<template v-if="cur.dissolved_note"> · {{ cur.dissolved_note }}</template></div>
-        <div v-if="cur.platform_staff_only" class="banner warn gd-banner">{{ t('grpd.platform_staff') }}<template v-if="cur.paused_note"> · {{ cur.paused_note }}</template></div>
+        <div v-if="cur.platform_staff_only" class="banner warn gd-banner">{{ t('grpd.platform_staff') }}<template v-if="cur.staff_only_note"> · {{ cur.staff_only_note }}</template></div>
         <div v-if="cur.offers_paused_until && new Date(cur.offers_paused_until) > new Date()" class="banner warn gd-banner">{{ t('grpd.offers_paused', { t: whenShort(cur.offers_paused_until) }) }}</div>
         <div v-if="note" class="banner ok gd-banner" data-testid="gd-note" @click="note = ''">{{ note }}</div>
         <div v-if="!talk" class="ms-pick">{{ t('grpd.readonly') }}</div>

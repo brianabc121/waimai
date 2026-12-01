@@ -344,6 +344,7 @@ func (a *App) mallURLs(ctx context.Context, origin string) ([]smURL, error) {
 	home := smURL{Loc: origin + "/"}
 	var countries []string
 	var places []smURL
+	country := 0 // the country's entry in places, of the cities after it too
 	for _, c := range cities {
 		if !c.listed(rules) {
 			continue
@@ -352,10 +353,10 @@ func (a *App) mallURLs(ctx context.Context, origin string) ([]smURL, error) {
 		if n := len(countries); n == 0 || countries[n-1] != c.Country {
 			countries = append(countries, c.Country)
 			u := origin + cityPath("mall", c.Country, "", "")
+			country = len(places)
 			places = append(places, smURL{Loc: u, Alts: alternates(u, langs)})
 		}
-		country := &places[len(places)-1]
-		country.LastMod = later(country.LastMod, c.Changed)
+		places[country].LastMod = later(places[country].LastMod, c.Changed)
 		home.LastMod = later(home.LastMod, c.Changed)
 		u := origin + cityPath("mall", c.Country, c.Slug, "")
 		places = append(places, smURL{Loc: u, LastMod: c.Changed, Alts: alternates(u, langs)})

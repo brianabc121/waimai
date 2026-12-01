@@ -413,19 +413,36 @@ func (a *App) CloseWalletDays(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// WalletCheckDue checks the books every hour (whichever worker gets there
-// first): what was written since the last check, and once a day
-// everything. It closes the days that ended first, keeps what it found for
-// the platform's monitor page and raises the alarm on a problem. It returns
-// how many problems it found.
+// WalletCheckDue checks the books every hour (one worker at a time, whichever
+// gets there first): what was written since the check before the last one,
+// and once a day everything. It closes the days that ended first, keeps what
+// it found for the platform's monitor page and raises the alarm on a problem.
+// It returns how many problems it found.
+//
+// A journal's id is taken when it is written, not when it is committed: one
+// that committed after the last check had read max(id) has an id below it.
+// Starting from the check before the last one reads such a journal again an
+// hour later (review 58fcf7d L10).
 func (a *App) WalletCheckDue(ctx context.Context) (int, error) {
+	// two workers checking at once would raise the same alarm twice (L11)
+	conn, err := a.DB.Acquire(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Release()
+	var mine bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext('wallet_check'))`).Scan(&mine); err != nil || !mine {
+		return 0, err
+	}
+	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('wallet_check'))`) }()
+
 	var due, fullDue bool
 	var lastJ, lastP int64
 	if err := a.DB.QueryRow(ctx, `SELECT
 			NOT EXISTS (SELECT 1 FROM wallet_check_runs WHERE ran_at > now() - make_interval(secs => $1)),
 			NOT EXISTS (SELECT 1 FROM wallet_check_runs WHERE full_check AND ran_at > now() - make_interval(secs => $2)),
-			COALESCE((SELECT last_journal_id FROM wallet_check_runs ORDER BY id DESC LIMIT 1), 0),
-			COALESCE((SELECT last_posting_id FROM wallet_check_runs ORDER BY id DESC LIMIT 1), 0)`,
+			COALESCE((SELECT last_journal_id FROM wallet_check_runs ORDER BY id DESC LIMIT 1 OFFSET 1), 0),
+			COALESCE((SELECT last_posting_id FROM wallet_check_runs ORDER BY id DESC LIMIT 1 OFFSET 1), 0)`,
 		(walletCheckInterval-5*time.Minute).Seconds(), (walletFullInterval-time.Hour).Seconds()).
 		Scan(&due, &fullDue, &lastJ, &lastP); err != nil || !due {
 		return 0, err

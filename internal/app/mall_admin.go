@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -76,6 +77,14 @@ func (a *App) SaveMallListing(ctx context.Context, branchID int64, in MallListin
 	if utf8.RuneCountInString(in.Tagline) > 40 {
 		return nil, ErrValidation("the introduction must be at most 40 characters")
 	}
+	// a category chosen twice is chosen once, not "unknown" (review 58fcf7d L29)
+	var ids []int64
+	for _, id := range in.CategoryIDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	in.CategoryIDs = ids
 	if len(in.CategoryIDs) > maxStoreCategories {
 		return nil, ErrValidation("choose at most 2 categories")
 	}
@@ -316,6 +325,13 @@ func (a *App) AdminSetBannerImage(ctx context.Context, actor AdminActor, id int6
 	if up != nil {
 		if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
 			return ErrValidation("the picture must be a JPEG of at most 1 MB")
+		}
+		// the banner is there before its picture is kept (review 58fcf7d L30)
+		var there bool
+		if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mall_banners WHERE id=$1)`, id).Scan(&there); err != nil {
+			return err
+		} else if !there {
+			return ErrNotFound
 		}
 		var err error
 		if f, err = a.place(ctx, "banner", 0, *up, jpegOnly); err != nil {

@@ -30,6 +30,9 @@ const MaxStatsDays = 31
 // MaxMapPoints is the most addresses the map is sent at once.
 const MaxMapPoints = 20000
 
+// mapLimit is MaxMapPoints; the tests make it small.
+var mapLimit = MaxMapPoints
+
 // DeliveryScope is whose deliveries: one store (BranchID), one merchant's
 // stores, or every store, optionally in one country or city.
 type DeliveryScope struct {
@@ -453,23 +456,26 @@ func (a *App) DeliveryPoints(ctx context.Context, s DeliveryScope, r DeliveryRan
 				(array_agg(id ORDER BY created_at DESC, id DESC) FILTER (WHERE dest_lat IS NOT NULL))[1] AS pin_id,
 				mode() WITHIN GROUP (ORDER BY brand_id) AS brand
 			FROM f GROUP BY akey)
-		SELECT g.akey, po.dest_lat, po.dest_lng, g.n, g.c, btrim(po.address_line), g.last_at, COALESCE(g.brand, 0)
+		SELECT g.akey, po.dest_lat, po.dest_lng, g.n, g.c, btrim(po.address_line), g.last_at, COALESCE(g.brand, 0),
+			-- the totals are of every address, not only of the ones sent (review 58fcf7d L31)
+			sum(g.n) OVER ()::bigint, count(*) FILTER (WHERE po.dest_lat IS NULL OR po.dest_lng IS NULL) OVER (),
+			count(*) FILTER (WHERE po.dest_lat IS NOT NULL AND po.dest_lng IS NOT NULL) OVER ()
 		FROM g LEFT JOIN orders po ON po.id = g.pin_id
-		ORDER BY g.n DESC, g.akey LIMIT `+args.add(MaxMapPoints*2), args...)
+		ORDER BY g.n DESC, g.akey LIMIT `+args.add(mapLimit+1), args...)
 	if err != nil {
 		return nil, err
 	}
+	var pinned int
 	for rows.Next() {
 		var p MapPoint
 		var lat, lng *float64
 		var line *string
-		if err := rows.Scan(&p.Key, &lat, &lng, &p.N, &p.Customers, &line, &p.LastAt, &p.Brand); err != nil {
+		if err := rows.Scan(&p.Key, &lat, &lng, &p.N, &p.Customers, &line, &p.LastAt, &p.Brand,
+			&out.Orders, &out.Unpinned, &pinned); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out.Orders += p.N
 		if lat == nil || lng == nil {
-			out.Unpinned++
 			continue
 		}
 		p.Lat, p.Lng, p.Line = *lat, *lng, *line
@@ -479,7 +485,7 @@ func (a *App) DeliveryPoints(ctx context.Context, s DeliveryScope, r DeliveryRan
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(out.Points) > MaxMapPoints {
+	if pinned > mapLimit {
 		out.Points, out.TooMany = []MapPoint{}, true
 	}
 

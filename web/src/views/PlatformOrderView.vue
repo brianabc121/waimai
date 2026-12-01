@@ -56,12 +56,18 @@ const shop = computed(() => shops.value.find(s => s.key === f.shop) ?? null)
 const platform = computed(() => shop.value?.p ?? null)
 const shopName = (s: Shop) => multiBrand() ? `${s.brand.name} ${platformName(s.p)}` : platformName(s.p)
 // the brand's menu: its dishes, names and prices; dishes it does not sell leave the order
-let menuBrand = -1
+// The brand counts as loaded once its menu came: a read that failed is tried
+// again, and an answer for a brand picked before is dropped (review 58fcf7d M17).
+let menuBrand = -1, menuAsk = 0
 async function loadMenu() {
   const slug = currentRole()?.slug, brand = shop.value?.brand.id ?? 0
-  if (!slug || brand === menuBrand) return
+  if (!slug) return
+  const mine = ++menuAsk
+  if (brand === menuBrand) return
+  const s = await get<Storefront>(`/stores/${slug}?brand=${brand}`)
+  if (mine !== menuAsk) return
   menuBrand = brand
-  store.value = await get<Storefront>(`/stores/${slug}?brand=${brand}`)
+  store.value = s
   const ids = new Set(items.value.map(i => i.id))
   lines.value = lines.value.filter(l => ids.has(l.item.id)).map(l => ({ ...l, item: items.value.find(i => i.id === l.item.id)! }))
 }

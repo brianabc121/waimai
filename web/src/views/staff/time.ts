@@ -33,5 +33,5 @@ export const monthEnd = (day: string) => { const [y, m] = day.split('-').map(Num
 export const addMonths = (day: string, n: number) => { const [y, m] = day.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10) }
 export const weekday = (day: string) => new Date(day + 'T00:00:00Z').getUTCDay()
 /** minutes as "4:12" */
-export const hm = (min: number) => `${Math.floor(min / 60)}:${String(Math.round(min) % 60).padStart(2, '0')}`
+export const hm = (min: number) => { const r = Math.round(min); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}` }
 export const metres = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`

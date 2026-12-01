@@ -310,39 +310,41 @@ func (a *App) SaveRolePerms(ctx context.Context, actor int64, branchID int64, in
 			return nil, ErrValidation("unknown permission " + c)
 		}
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		conf, err := branchPerms(ctx, tx, []int64{branchID})
-		if err != nil {
-			return err
-		}
-		for _, role := range []string{"cashier", "manager"} {
-			next := normalizePerms(role, in.Cashier)
-			if role == "manager" {
-				next = normalizePerms(role, in.Manager)
-			}
-			prev := permsFor(conf, branchID, role)
-			if slices.Equal(prev, next) {
-				continue
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO branch_role_perms (branch_id, role, perms, updated_by, updated_at)
-				VALUES ($1,$2,$3,$4,now()) ON CONFLICT (branch_id, role) DO UPDATE SET perms=EXCLUDED.perms,
-				updated_by=EXCLUDED.updated_by, updated_at=now()`, branchID, role, next, actor); err != nil {
-				return err
-			}
-			added, removed := diffPerms(prev, next)
-			if _, err := tx.Exec(ctx, `INSERT INTO role_perm_log (branch_id, role, actor_id, added, removed) VALUES ($1,$2,$3,$4,$5)`,
-				branchID, role, actor, added, removed); err != nil {
-				return err
-			}
-		}
-		// open back offices refresh their menus
-		return notify(ctx, tx, Event{BranchID: branchID})
-	})
-	if err != nil {
+	if err := a.inTx(ctx, func(tx pgx.Tx) error { return saveRolePerms(ctx, tx, actor, branchID, in) }); err != nil {
 		return nil, err
 	}
 	a.chatAccessChanged(ctx, branchID)
 	return a.RolePerms(ctx, branchID)
+}
+
+// saveRolePerms writes one store's table in the caller's transaction.
+func saveRolePerms(ctx context.Context, tx pgx.Tx, actor int64, branchID int64, in RolePermsInput) error {
+	conf, err := branchPerms(ctx, tx, []int64{branchID})
+	if err != nil {
+		return err
+	}
+	for _, role := range []string{"cashier", "manager"} {
+		next := normalizePerms(role, in.Cashier)
+		if role == "manager" {
+			next = normalizePerms(role, in.Manager)
+		}
+		prev := permsFor(conf, branchID, role)
+		if slices.Equal(prev, next) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO branch_role_perms (branch_id, role, perms, updated_by, updated_at)
+			VALUES ($1,$2,$3,$4,now()) ON CONFLICT (branch_id, role) DO UPDATE SET perms=EXCLUDED.perms,
+			updated_by=EXCLUDED.updated_by, updated_at=now()`, branchID, role, next, actor); err != nil {
+			return err
+		}
+		added, removed := diffPerms(prev, next)
+		if _, err := tx.Exec(ctx, `INSERT INTO role_perm_log (branch_id, role, actor_id, added, removed) VALUES ($1,$2,$3,$4,$5)`,
+			branchID, role, actor, added, removed); err != nil {
+			return err
+		}
+	}
+	// open back offices refresh their menus
+	return notify(ctx, tx, Event{BranchID: branchID})
 }
 
 func diffPerms(prev, next []string) (added, removed []string) {
@@ -374,13 +376,27 @@ func (a *App) CopyRolePerms(ctx context.Context, u *User, from int64, to []int64
 	if err != nil {
 		return err
 	}
-	for _, b := range to {
-		if b == from {
-			continue
+	// every store or none: one that fails leaves the others as they were
+	// (review 58fcf7d L32)
+	in := RolePermsInput{Cashier: src.Cashier, Manager: src.Manager}
+	var done []int64
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		done = done[:0]
+		for _, b := range to {
+			if b == from || slices.Contains(done, b) {
+				continue
+			}
+			if err := saveRolePerms(ctx, tx, u.ID, b, in); err != nil {
+				return err
+			}
+			done = append(done, b)
 		}
-		if _, err := a.SaveRolePerms(ctx, u.ID, b, RolePermsInput{Cashier: src.Cashier, Manager: src.Manager}); err != nil {
-			return err
-		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, b := range done {
+		a.chatAccessChanged(ctx, b)
 	}
 	return nil
 }

@@ -302,10 +302,14 @@ func Load() Config {
 // prepared statements, which pgx caches per connection by default, end up on
 // the wrong connection ("prepared statement already exists / does not exist").
 // cache_describe keeps typed parameters but never leaves a statement behind.
-// A mode already chosen in the URL is kept.
+// A mode already chosen in the URL is kept. The keyword form
+// (host=... dbname=...) takes it as one more keyword (review 58fcf7d L61).
 func PoolerSafe(url string) string {
 	if strings.Contains(url, "default_query_exec_mode=") {
 		return url
+	}
+	if u := strings.TrimSpace(url); !strings.HasPrefix(u, "postgres://") && !strings.HasPrefix(u, "postgresql://") {
+		return strings.TrimRight(url, " ") + " default_query_exec_mode=cache_describe"
 	}
 	sep := "?"
 	if strings.Contains(url, "?") {

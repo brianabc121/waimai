@@ -829,7 +829,7 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 				delivery_available = COALESCE($6, delivery_available),
 				pickup_available = COALESCE($7, pickup_available),
 				stock_qty = CASE WHEN $8 THEN $9 ELSE stock_qty END,
-				station_id = CASE WHEN $10 <> '' THEN $11 ELSE station_id END,
+				station_id = CASE WHEN NOT COALESCE($5::bool, needs_prep) THEN NULL WHEN $10 <> '' THEN $11 ELSE station_id END,
 				dine_in_available = COALESCE($13, dine_in_available),
 				published = COALESCE($14, published),
 				image_url = CASE WHEN $15 THEN $16 ELSE image_url END,

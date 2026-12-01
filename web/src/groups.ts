@@ -130,7 +130,7 @@ export interface GroupDeskItem {
   id: number; brand_id: number; name: string; intro: string; notice: string; welcome: string; members: number; is_default: boolean
   status: string; speak: Speak; slow_secs: number; muted_until?: string; last_kind: string; last_text: string; last_at: string | null
   unread: number; ats: number; reports: number; code: string; platform_staff_only: boolean; offers_paused_until?: string
-  paused_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
+  paused_note?: string; staff_only_note?: string; dissolved_note?: string; notice_cards: CardRef[]; welcome_cards: CardRef[]; created_at: string
   offers?: OfferRoom // the offers it may still get today (§11.1)
 }
 // OfferRoom: why none now: paused (by the platform), auto_paused (the brake), quiet (night hours) or day_limit
@@ -238,7 +238,7 @@ export const MUTE_ALL_STEPS = [30, 60, 240, 1440] as const
 export interface AdminGroup {
   id: number; branch_id: number; store: string; brand: string; country: string; city: string; name: string; members: number
   joined: number; left: number; left_rate: number; messages: number; reports: number; status: string
-  platform_staff_only: boolean; offers_paused_until?: string; paused_note?: string; dissolved_note?: string; speak: Speak; created_at: string
+  platform_staff_only: boolean; offers_paused_until?: string; paused_note?: string; staff_only_note?: string; dissolved_note?: string; speak: Speak; created_at: string
 }
 export interface AdminGroupView extends AdminGroup {
   intro: string; notice: string; welcome: string; slow_secs: number; messages_list: GroupMsg[]; more: boolean; log: GroupLogLine[]
