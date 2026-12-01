@@ -60,6 +60,8 @@ func (c *SeekerCard) clean(cats []string) error {
 	switch {
 	case c.Name == "" || utf8.RuneCountInString(c.Name) > 20:
 		return ErrValidation("a name of 1 to 20 characters")
+	case len(c.Wants) == 0:
+		return errNeedWants
 	case len(c.Wants) > 3:
 		return ErrValidation("at most 3 kinds of job")
 	case utf8.RuneCountInString(c.Area) > 60:
@@ -241,6 +243,11 @@ type Applied struct {
 
 var errApplied = Err(http.StatusConflict, "APPLIED", "you applied to this job already")
 
+// errNeedWants: a card says at least one kind of job it is for
+// (docs/SEEKER_CARD_DESIGN.md Q4); a card saved before that rule is asked
+// for one when it is sent.
+var errNeedWants = Err(http.StatusUnprocessableEntity, "NEED_WANTS", "choose at least one kind of job on your card")
+
 // Apply sends the customer's card to the store of a job.
 func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, idemKey string) (*Applied, error) {
 	in.Note = strings.TrimSpace(in.Note)
@@ -327,6 +334,9 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		}
 		if card == nil {
 			return Err(http.StatusUnprocessableEntity, "NEED_CARD", "fill in your job card first")
+		}
+		if len(card.Wants) == 0 {
+			return errNeedWants
 		}
 		if !card.AgeOK {
 			e := Err(http.StatusUnprocessableEntity, "AGE_NEEDED", "say you are old enough to apply and take the rules")

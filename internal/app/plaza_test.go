@@ -117,8 +117,8 @@ func TestPlazaCities(t *testing.T) {
 		}
 		return nil
 	}
-	if c := city(nil); c == nil || c.Open || c.Stores != 2 || c.Mode != "stores" {
-		t.Fatalf("two stores: listed as coming soon, the stores' posts only: %+v", c)
+	if c := city(nil); c == nil || c.Open || c.Stores != 2 || c.Mode != "open" {
+		t.Fatalf("two stores: listed as coming soon, customers may write (the default): %+v", c)
 	}
 	a3 := newStore(t, false)
 	p.in(t, a3, 0.02)
@@ -291,6 +291,7 @@ func TestCustomerPosts(t *testing.T) {
 	}
 	plaza := plazaOf(t, s)
 	ann := eater(t, s)
+	p.mode(t, "stores", "")
 	_, err := customerPost(t, ann, s, "好吃")
 	wantCode(t, err, "PLAZA_STORES_ONLY")
 	p.mode(t, "open", "")

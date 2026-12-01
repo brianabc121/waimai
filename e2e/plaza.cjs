@@ -69,7 +69,7 @@ const rulesBefore = await api(admin, 'GET', '/admin/community/settings')
 // "帮我写" with the stand-in model, which writes the owner's words back
 await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, ai_on: false, brand_posts_day: 100, ai_write_model: 'stub', ai_write_day: 30 })
 const listBefore = await api(admin, 'GET', '/admin/community/plazas')
-const phBefore = listBefore.countries.find(c => c.code === 'PH') ?? { mode: 'stores', age_min: 0, phone_prefix: '' }
+const phBefore = listBefore.countries.find(c => c.code === 'PH') ?? { mode: 'open', age_min: 0, phone_prefix: '' }
 const makati = listBefore.plazas.find(p => p.country === 'PH' && p.name === 'Makati')
 expect(makati, 'Makati is a city of the plaza, made from the stores\' addresses')
 

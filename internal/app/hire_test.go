@@ -245,12 +245,20 @@ func TestJobApplyHire(t *testing.T) {
 	nobody, _ := customer(t)
 	_, err = testApp.Apply(ctx, nobody, job.ID, app.ApplyIn{PermitOK: true}, uniq("k"))
 	wantCode(t, err, "NEED_CARD")
-	_, err = testApp.SaveSeekerCard(ctx, nobody, app.SeekerCard{Name: "阿明", Intro: "call 09171234567"})
+	_, err = testApp.SaveSeekerCard(ctx, nobody, app.SeekerCard{Name: "阿明", Wants: []string{"cook"}, Intro: "call 09171234567"})
 	wantCode(t, err, "CONTACT_FOUND")
+	// a card is for at least one kind of job (docs/SEEKER_CARD_DESIGN.md Q4)
 	_, err = testApp.SaveSeekerCard(ctx, nobody, app.SeekerCard{Name: "阿明"})
+	wantCode(t, err, "NEED_WANTS")
+	_, err = testApp.SaveSeekerCard(ctx, nobody, app.SeekerCard{Name: "阿明", Wants: []string{"cook"}})
 	noErr(t, err)
 	_, err = testApp.Apply(ctx, nobody, job.ID, app.ApplyIn{PermitOK: true}, uniq("k"))
 	wantCode(t, err, "AGE_NEEDED")
+	// a card saved before the rule, with no kind of job, is asked for one when it is sent
+	_, err = testApp.DB.Exec(ctx, `UPDATE seeker_cards SET wants='{}' WHERE customer_id=$1`, nobody)
+	noErr(t, err)
+	_, err = testApp.Apply(ctx, nobody, job.ID, app.ApplyIn{PermitOK: true, AgeOK: true}, uniq("k"))
+	wantCode(t, err, "NEED_WANTS")
 
 	cust := seeker(t)
 	// the job needs the right to work already: the applicant says so
