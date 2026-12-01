@@ -181,7 +181,7 @@ if (await page.locator(tid('chat-mic')).count()) {
   step('the customer sends two voice messages; the desk plays the first at 1.5× and the second goes on by itself')
 } else console.log('- this server has no ffmpeg: voice messages are not offered')
 
-// ---- translation (§6.13): the platform turns a translation service on; the desk reads English ----
+// ---- translation (§6.13): the platform turns a translation service on; the desk reads English and asks ----
 const setTr = v => admin.request.put(BASE + '/api/v1/admin/settings', { headers: { 'X-Requested-With': 'waimai-web' }, data: { values: { TRANSLATE_PROVIDER: v } } })
 expect((await setTr('stub')).ok(), 'turning the stub translation on')
 try {
@@ -193,18 +193,29 @@ try {
   await page.fill(tid('chat-input'), ask)
   await page.click(tid('chat-send'))
   const asked = msg(desk, ask)
+  await asked.waitFor()
+  // as in WeChat nothing is translated by itself: the desk long-presses (right-clicks) and picks "翻译"
+  await desk.waitForTimeout(4000)
+  expect(await asked.locator(tid('chat-tr')).count() === 0, 'nothing is translated without being asked')
+  await asked.click({ button: 'right' })
+  await desk.click(tid('msg-tr'))
   await asked.locator(tid('chat-tr')).waitFor({ timeout: 20000 })
   expect((await asked.locator(tid('chat-tr')).innerText()).includes('[en] ' + ask), 'the desk reads it in English under the words')
   expect(await msg(page, ask).locator(tid('chat-tr')).count() === 0, 'the writer gets no translation')
   await desk.screenshot({ path: `${SHOTS}/msgactions-translate.png` })
-  // the menu puts it away and back
+  // the menu puts it away, and it stays away on this device
   await asked.click({ button: 'right' })
   await desk.click(tid('msg-tr_hide'))
   await asked.locator(tid('chat-tr')).waitFor({ state: 'detached' })
-  await asked.click({ button: 'right' })
+  await desk.reload()
+  await desk.locator(tid('chat-row'), { hasText: tail }).first().click()
+  await msg(desk, ask).waitFor()
+  await desk.waitForTimeout(1500)
+  expect(await msg(desk, ask).locator(tid('chat-tr')).count() === 0, 'a hidden translation stays hidden after a reload')
+  await msg(desk, ask).click({ button: 'right' })
   await desk.click(tid('msg-tr'))
-  await asked.locator(tid('chat-tr')).waitFor()
-  step('the desk reads the customer\'s words in English under them, and puts the translation away from the menu')
+  await msg(desk, ask).locator(tid('chat-tr')).waitFor()
+  step('nothing is translated by itself; the desk picks "翻译" in the menu, reads the customer\'s words in English, and puts the translation away')
 } finally {
   await setTr('')
 }

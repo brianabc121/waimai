@@ -35,6 +35,11 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.PUT("/merchant/branches/:bid/support/messages/:mid/reaction", s.imAct(s.deskIMSides, reactAct))
 	admin.POST("/support/:party/messages/:mid/recall", s.imAct(platformIMSides, recallAct))
 	admin.PUT("/support/:party/messages/:mid/reaction", s.imAct(platformIMSides, reactAct))
+	// "translate" on the other side's words, from the message's menu (§6.13)
+	api.POST("/customer/im/:peer/messages/:mid/translate", w, s.imTranslate(s.customerIMSides))
+	auth.POST("/merchant/branches/:bid/im/:peer/messages/:mid/translate", s.imTranslate(s.storeIMSides))
+	auth.POST("/merchant/branches/:bid/support/messages/:mid/translate", s.imTranslate(s.deskIMSides))
+	admin.POST("/support/:party/messages/:mid/translate", s.imTranslate(platformIMSides))
 
 	// voice messages and videos (§6.11): recorded first, then sent as a message with the token
 	for _, kind := range []string{"voice", "video"} {
@@ -156,12 +161,32 @@ func (s *Server) imAct(sides imSides, act imActFn) gin.HandlerFunc {
 	}
 }
 
+// imTranslate asks for one message in a language (the page's, or the one
+// picked in the message settings): there, being made, or none to make.
+func (s *Server) imTranslate(sides imSides) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		self, peer, ok := sides(c)
+		if !ok {
+			return
+		}
+		var in struct {
+			Lang string `json:"lang"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		st, err := s.App.ChatTranslate(c, self, peer, c.Param("mid"), in.Lang)
+		reply(c, st, err)
+	}
+}
+
 // errAnswered: the handler already answered (a body it could not read).
 var errAnswered = errors.New("answered")
 
 func (s *Server) imMessages(c *gin.Context, self, peer string) {
 	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
-	// tl: the language the page wants the other side's words in (§6.13); none, none
+	// tl: the language the page reads the other side's words in (§6.13): the
+	// translations into it that were asked for come along
 	list, end, err := s.App.ChatMessages(c, self, peer, app.ChatQuery{Before: c.Query("before"), After: after, ID: c.Query("id"), Lang: c.Query("tl")})
 	reply(c, gin.H{"list": list, "end": end}, err)
 }

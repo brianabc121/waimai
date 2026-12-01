@@ -240,7 +240,8 @@ type ChatQuery struct {
 	Before string
 	After  int64
 	ID     string
-	// Lang: translate what the other side wrote into it ("": no translation, §6.13)
+	// Lang: show the translations into it of what the other side wrote, those
+	// the reader asked for ("": none, §6.13)
 	Lang string
 }
 
@@ -341,9 +342,7 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	if err := rows.Err(); err != nil {
 		return nil, false, err
 	}
-	if err := a.chatTranslate(ctx, c, q.Lang, trs, out); err != nil {
-		return nil, false, err
-	}
+	a.chatTranslate(q.Lang, trs, out)
 	more := len(out) > limit
 	if more {
 		out = out[:limit]

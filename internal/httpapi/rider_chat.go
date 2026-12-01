@@ -24,6 +24,7 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	api.POST("/customer/rider-chat/:order/messages", w, s.riderChatSend)
 	api.POST("/customer/rider-chat/:order/messages/:mid/recall", w, s.riderChatRecall)
 	api.PUT("/customer/rider-chat/:order/messages/:mid/reaction", w, s.riderChatReact)
+	api.POST("/customer/rider-chat/:order/messages/:mid/translate", w, s.riderChatTranslate)
 	api.POST("/customer/rider-chat/:order/read", w, s.riderChatRead)
 	api.POST("/customer/rider-chat/:order/images", w, s.riderChatImage)
 	api.POST("/customer/rider-chat/:order/voice", w, s.riderChatVoice)
@@ -42,6 +43,7 @@ func (s *Server) riderChatRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/rider/chat/:order/messages", s.riderChatSend)
 	auth.POST("/rider/chat/:order/messages/:mid/recall", s.riderChatRecall)
 	auth.PUT("/rider/chat/:order/messages/:mid/reaction", s.riderChatReact)
+	auth.POST("/rider/chat/:order/messages/:mid/translate", s.riderChatTranslate)
 	auth.POST("/rider/chat/:order/read", s.riderChatRead)
 	auth.POST("/rider/chat/:order/images", s.riderChatImage)
 	auth.POST("/rider/chat/:order/voice", s.riderChatVoice)
@@ -121,6 +123,17 @@ func (s *Server) riderChatRecall(c *gin.Context) {
 	if v, id, ok := s.riderChatAs(c); ok {
 		if mid, ok := idParam(c, "mid"); ok {
 			reply(c, gin.H{"ok": true}, s.App.RiderChatRecall(c, v, id, mid))
+		}
+	}
+}
+
+// riderChatTranslate is "translate" on one of the other side's messages,
+// into the page's language (docs/IM_UX_DESIGN.md §6.13).
+func (s *Server) riderChatTranslate(c *gin.Context) {
+	if v, id, ok := s.riderChatAs(c); ok {
+		if mid, ok := idParam(c, "mid"); ok {
+			st, err := s.App.RiderChatTranslate(c, v, id, mid)
+			reply(c, st, err)
 		}
 	}
 }

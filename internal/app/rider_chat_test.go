@@ -287,18 +287,33 @@ func TestRiderChatTranslateBlockReport(t *testing.T) {
 	s := newStore(t, true)
 	ctx := context.Background()
 	a := app.New(testApp.DB, "test-secret")
-	a.Translator = &markTranslator{}
 	o, customer := riderChatOrder(t, s)
+	// jobs waiting from before (a new store's catalog translation) read the
+	// saved settings again, which would put the test translator away: run them first
+	noErr(t, a.RunJobs(ctx))
+	a.Translator = &markTranslator{}
 	cu := app.RiderChatViewer{CustomerID: customer, Lang: "zh"}
 	r1 := app.RiderChatViewer{RiderID: s.rider1, Lang: "en"}
 
 	m, err := a.RiderChatSend(ctx, cu, o.ID, app.RiderChatInput{Kind: "text", Text: "请放前台"})
 	noErr(t, err)
-	// the first read orders the translation, the worker makes it, the next read has it
+	jobs := func() int {
+		var n int
+		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='rider_chat_tr' AND (payload->>'order_id')::bigint=$1`, o.ID).Scan(&n))
+		return n
+	}
+	// reading translates nothing (as in WeChat, the reader asks: docs/IM_UX_DESIGN.md §6.13)
 	v, err := a.RiderChat(ctx, r1, o.ID, 0)
 	noErr(t, err)
-	if v.Messages[0].Tr != "" {
-		t.Fatalf("translated before the worker ran: %+v", v.Messages[0])
+	noErr(t, a.RunJobs(ctx))
+	if v.Messages[0].Tr != "" || jobs() != 0 {
+		t.Fatalf("translated without being asked: %d %+v", jobs(), v.Messages[0])
+	}
+	// the rider asks: made in the background, the next read has it
+	st, err := a.RiderChatTranslate(ctx, r1, o.ID, m.ID)
+	noErr(t, err)
+	if !st.Pending || st.Tr != "" {
+		t.Fatalf("asked: %+v", st)
 	}
 	noErr(t, a.RunJobs(ctx))
 	v, err = a.RiderChat(ctx, r1, o.ID, m.ID)
@@ -311,19 +326,23 @@ func TestRiderChatTranslateBlockReport(t *testing.T) {
 	if v.Messages[0].Tr != "en:请放前台" {
 		t.Fatalf("translation: %+v", v.Messages[0])
 	}
-	// the writer, and someone who reads the other Chinese script, get none
+	if st, err = a.RiderChatTranslate(ctx, r1, o.ID, m.ID); err != nil || st.Tr != "en:请放前台" || jobs() != 1 {
+		t.Fatalf("asked again: %d %+v %v", jobs(), st, err)
+	}
+	// the writer may not ask, and gets none; someone who reads the other Chinese script needs none
+	_, err = a.RiderChatTranslate(ctx, cu, o.ID, m.ID)
+	wantCode(t, err, "NOT_FOUND")
 	v, err = a.RiderChat(ctx, cu, o.ID, 0)
 	noErr(t, err)
 	if v.Messages[0].Tr != "" {
 		t.Fatalf("the writer got a translation: %+v", v.Messages[0])
 	}
-	var asked int
-	v, err = a.RiderChat(ctx, app.RiderChatViewer{BranchID: s.branchID, Lang: "zh-Hant"}, o.ID, 0)
-	noErr(t, err)
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind='rider_chat_tr' AND status <> 'done' AND (payload->>'order_id')::bigint=$1`, o.ID).Scan(&asked))
-	if asked != 0 || v.Messages[0].Tr != "" {
-		t.Fatalf("a translation between the Chinese scripts: %d %+v", asked, v.Messages[0])
+	if st, err := a.RiderChatTranslate(ctx, app.RiderChatViewer{RiderID: s.rider1, Lang: "zh-Hant"}, o.ID, m.ID); err != nil || st.Pending || st.Tr != "" || jobs() != 1 {
+		t.Fatalf("a translation between the Chinese scripts: %d %+v %v", jobs(), st, err)
 	}
+	// the store's read-only page asks for none
+	_, err = a.RiderChatTranslate(ctx, app.RiderChatViewer{BranchID: s.branchID, Lang: "en"}, o.ID, m.ID)
+	wantCode(t, err, "NOT_FOUND")
 
 	// the rider blocks the customer: the customer's messages no longer arrive, and nobody tells them why
 	noErr(t, a.RiderChatBlock(ctx, r1, o.ID, true))

@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // Rider chat, second part (docs/RIDER_CHAT_DESIGN.md): what was typed in
-// another language is translated for the reader, either side can block the
+// another language is translated when the reader asks (long-press,
+// "translate", as in WeChat: docs/IM_UX_DESIGN.md §6.13), either side can block the
 // other on an order or report the conversation, and old files and messages
 // are thrown away.
 
@@ -30,62 +32,96 @@ type riderChatTrJob struct {
 	Lang    string  `json:"lang"`
 }
 
-// riderChatTranslate fills in the reader's language on the messages of a
-// view, and asks for the translations that do not exist yet: they are made
-// in the background and reach the page with its next read.
+// riderChatTranslate fills in the translations into the reader's language
+// that were asked for (RiderChatTranslate), on the messages of a view and,
+// for a page that has older ones, on those: they may have been made since.
+// It orders none.
 func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderChatViewer, out *RiderChatView, after int64, until any) error {
-	if !IsLang(v.Lang) || a.translator() == nil {
+	if !IsLang(v.Lang) {
 		return nil
 	}
 	side := v.side()
-	var want []int64
-	for i := range out.Messages {
-		m := &out.Messages[i]
-		if m.Kind != "text" || m.Sender == side || m.lang == "" || sameReading(m.lang, v.Lang) {
-			continue
-		}
-		if tr, asked := m.tr[v.Lang]; asked {
-			m.Tr = tr
-		} else {
-			want = append(want, m.ID)
-		}
-	}
-	if after > 0 {
-		// messages the page has already: their translations may have arrived since
-		rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2 FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3 AND recalled_at IS NULL
-			AND sent_at <= $4 AND COALESCE(tr->>$2, '') <> '' ORDER BY id DESC LIMIT 100`, t.OrderID, v.Lang, after, until)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		out.Translations = map[int64]string{}
-		for rows.Next() {
-			var id int64
-			var s string
-			if err := rows.Scan(&id, &s); err != nil {
-				return err
+	for _, ms := range [][]RiderMessage{out.Messages, out.Changed} {
+		for i := range ms {
+			m := &ms[i]
+			if m.Kind != "text" || m.Sender == side || m.Recalled {
+				continue
 			}
-			out.Translations[id] = s
-		}
-		if err := rows.Err(); err != nil {
-			return err
+			if tr := m.tr[v.Lang]; tr != "" && tr != m.Body {
+				m.Tr = tr
+			}
 		}
 	}
-	if len(want) == 0 {
+	if after <= 0 {
 		return nil
 	}
-	return a.inTx(ctx, func(tx pgx.Tx) error {
+	rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2 FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3 AND recalled_at IS NULL
+		AND sent_at <= $4 AND sender <> $5 AND COALESCE(tr->>$2, '') NOT IN ('', body) ORDER BY id DESC LIMIT 100`, t.OrderID, v.Lang, after, until, side)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out.Translations = map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var s string
+		if err := rows.Scan(&id, &s); err != nil {
+			return err
+		}
+		out.Translations[id] = s
+	}
+	return rows.Err()
+}
+
+// RiderChatTranslate is "translate" on a text the other side of an order's
+// conversation wrote: into the reader's language, made in the background when
+// it is not there yet; the pages hear when it is.
+func (a *App) RiderChatTranslate(ctx context.Context, v RiderChatViewer, orderID, msgID int64) (ChatTrState, error) {
+	var st ChatTrState
+	side := v.side()
+	if side == "staff" || !IsLang(v.Lang) {
+		return st, ErrNotFound
+	}
+	t, err := riderThreadFor(ctx, a.DB, v, orderID, false)
+	if err != nil {
+		return st, err
+	}
+	until := time.Now().Add(time.Hour)
+	if t.former && t.leftAt != nil {
+		until = *t.leftAt
+	}
+	var sender, kind, from, body, tr string
+	var asked, recalled bool
+	err = a.DB.QueryRow(ctx, `SELECT sender, kind, lang, body, COALESCE(tr->>$3, ''), tr ? $3, recalled_at IS NOT NULL FROM rider_messages
+		WHERE id=$1 AND order_id=$2 AND sent_at <= $4`, msgID, orderID, v.Lang, until).Scan(&sender, &kind, &from, &body, &tr, &asked, &recalled)
+	if isNoRows(err) {
+		return st, ErrNotFound
+	}
+	if err != nil {
+		return st, err
+	}
+	switch {
+	case sender == side || kind != "text" || recalled:
+		return st, ErrNotFound
+	case !IsLang(from) || sameReading(from, v.Lang) || tr == body:
+		return st, nil
+	case tr != "":
+		st.Tr = tr
+		return st, nil
+	case a.translator() == nil:
+		return st, errNoTranslator
+	}
+	st.Pending = true
+	if asked {
+		return st, nil // being made
+	}
+	return st, a.inTx(ctx, func(tx pgx.Tx) error {
 		// the empty text marks "asked for": two readers do not both order it
-		rows, err := tx.Query(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, '')
-			WHERE id = ANY($1) AND NOT tr ? $2 RETURNING id`, want, v.Lang)
-		if err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, '') WHERE id=$1 AND NOT tr ? $2`, msgID, v.Lang)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil || len(ids) == 0 {
-			return err
-		}
-		return enqueue(ctx, tx, "rider_chat_tr", riderChatTrJob{OrderID: t.OrderID, IDs: ids, Lang: v.Lang})
+		return enqueue(ctx, tx, "rider_chat_tr", riderChatTrJob{OrderID: orderID, IDs: []int64{msgID}, Lang: v.Lang})
 	})
 }
 
@@ -138,13 +174,13 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 		}
 		for i, m := range list {
 			s := strings.TrimSpace(got[i])
-			if s == "" || s == m.text {
-				continue // nothing to show: the text reads the same
+			if s == "" {
+				s = m.text // nothing to show: the page shows none when it reads the same
 			}
 			if _, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, $3::text) WHERE id=$1`, m.id, j.Lang, s); err != nil {
 				return err
 			}
-			done = true
+			done = done || s != m.text
 		}
 	}
 	if !done {

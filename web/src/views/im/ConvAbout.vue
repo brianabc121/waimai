@@ -8,7 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { canDelete, loadInbox, merchantRow, rowLink, rowName, setInboxPref, type InboxRow } from '../../inbox'
-import { customerChat, setTranslate, translates, type CustomerChat } from '../../chat'
+import { customerChat, type CustomerChat } from '../../chat'
 import { riderChat, type RiderChat } from '../../riderChat'
 import { convMedia, type ConvMedia } from '../../im/find'
 import { money } from '../../moneyFmt'
@@ -104,11 +104,6 @@ async function remove() {
   if (!error.value) void router.replace('/messages')
 }
 const go = (to: string) => { void router.push(to) }
-// automatic translation, for the store's chat and support (§6.13): kept on this device
-const trPeer = computed(() => row.value?.kind === 'store' ? store.value?.peer ?? '' : row.value?.kind === 'support' ? 'p_1' : '')
-const trOn = ref(true)
-watch(trPeer, p => { trOn.value = !p || translates(p) }, { immediate: true })
-function toggleTr() { if (trPeer.value) { trOn.value = !trOn.value; setTranslate(trPeer.value, trOn.value) } }
 </script>
 
 <template>
@@ -158,10 +153,6 @@ function toggleTr() { if (trPeer.value) { trOn.value = !trOn.value; setTranslate
         <label class="ab-row ab-switch">
           <span>{{ t('ix.ab_pin') }}</span>
           <input type="checkbox" role="switch" :checked="row.pinned" :disabled="busy" data-testid="about-pin" @change="pref({ pin: !row.pinned })" />
-        </label>
-        <label v-if="trPeer" class="ab-row ab-switch">
-          <span>{{ t('ch.tr_auto') }}<small class="ab-sub muted">{{ t('ch.tr_auto_hint') }}</small></span>
-          <input type="checkbox" role="switch" :checked="trOn" data-testid="about-translate" @change="toggleTr" />
         </label>
       </section>
 

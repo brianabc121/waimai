@@ -50,6 +50,9 @@ export const riderChatLive = (side: RiderSide) => side === 'customer' ? '/custom
 export const riderChat = (base: string, after = 0, since = 0) => get<RiderChat>(`${base}?after=${after}` + (after && since ? `&since=${since}` : ''))
 // taking back one's message within 15 minutes, and one's reaction ("" takes it back)
 export const recallRider = (base: string, id: number) => post(`${base}/messages/${id}/recall`)
+// translateRider is "translate" on one of the other side's messages, into the
+// page's language (docs/IM_UX_DESIGN.md §6.13): there, being made, or none to make
+export const translateRider = (base: string, id: number) => post<{ tr?: string; pending?: boolean }>(`${base}/messages/${id}/translate`)
 export const reactRider = (base: string, id: number, emoji: string) => put(`${base}/messages/${id}/reaction`, { emoji })
 export const riderChats = (side: RiderSide) => get<{ chats: RiderChatCard[] }>(side === 'customer' ? '/customer/rider-chats' : '/rider/chats')
 export const riderChatRead = (base: string) => post(`${base}/read`)
