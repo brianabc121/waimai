@@ -190,11 +190,18 @@ func (a *App) useCreditVerify(ctx context.Context, tx pgx.Tx, orderID int64, pur
 
 // SpendCreditByCode pays an order the staff entered from the store balance
 // of the customer whose texted code they typed in: as much as the balance
-// holds, up to what is still to pay.
-func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVerify, actor Actor) (*Order, error) {
+// holds, up to what is still to pay. Asked again with the same
+// Idempotency-Key (the answer was lost) it gives the order as it is, instead
+// of refusing the code that was used (review 58fcf7d J7).
+func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVerify, idemKey string, actor Actor) (*Order, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {
+			return err
+		}
+		scope := fmt.Sprintf("credit-spend:%d", o.ID)
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(v), &done); err != nil || replayed {
 			return err
 		}
 		if o.Payment == "paid" || o.Acceptance == "rejected" || o.Acceptance == "cancelled" {
@@ -212,6 +219,9 @@ func (a *App) SpendCreditByCode(ctx context.Context, orderID int64, v CreditVeri
 			return Err(http.StatusConflict, "CREDIT_NONE", "this customer has no balance at the store")
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.credit_used", map[string]any{"amount": used}); err != nil {
+			return err
+		}
+		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})

@@ -59,11 +59,15 @@ func pickName(en, zh string) string {
 var currencySymbols = map[string]string{"PHP": "₱", "CNY": "¥", "USD": "$", "SGD": "S$", "MYR": "RM", "THB": "฿",
 	"HKD": "HK$", "TWD": "NT$", "IDR": "Rp", "VND": "₫", "JPY": "¥", "KRW": "₩", "EUR": "€", "GBP": "£", "AUD": "A$"}
 
-// fmtMoney writes a minor-unit amount the short way: ₱20, ₱12.50.
+// fmtMoney writes a minor-unit amount the short way: ₱20, ₱12.50, -₱0.50
+// (the sign in front, review 58fcf7d J23).
 func fmtMoney(v int64, currency string) string {
 	sym, ok := currencySymbols[currency]
 	if !ok {
 		sym = currency + " "
+	}
+	if v < 0 {
+		return "-" + fmtMoney(-v, currency)
 	}
 	s := strconv.FormatInt(v/100, 10)
 	if r := v % 100; r != 0 {

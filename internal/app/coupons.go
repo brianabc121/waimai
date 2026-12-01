@@ -313,6 +313,10 @@ func applyCoupons(quote *Quote, wallet []CustomerCoupon, cfg TaxConfig, dish []*
 		sub += l.LineTotal
 		lines = append(lines, pricing.Line{Key: strconv.Itoa(i), Amount: l.LineTotal})
 	}
+	// A coupon's threshold is on the dishes after the dish promotions (a
+	// discounted dish, the second one half price) and before the order's
+	// promotion: the same amount the order's promotion is judged on
+	// (docs/COUPON_DESIGN.md §4, review 58fcf7d D2).
 	sub -= dishOff(dishAdj)
 	pick, err := pickCoupons(wallet, derefIDs(in.CouponIDs), in.CouponIDs == nil, in.ServiceType, sub, fee, promoD)
 	if err != nil {

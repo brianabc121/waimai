@@ -181,7 +181,7 @@ func TestPlatformOrderChain(t *testing.T) {
 	o, err = a.SetPlatformCommission(ctx, o.ID, &amt, "合同价", s.staff)
 	noErr(t, err)
 	checked(t, "手改佣金", o.ID)
-	o, err = a.AddPlatformFee(ctx, o.ID, 800, "广告费", s.staff)
+	o, err = a.AddPlatformFee(ctx, o.ID, 800, "广告费", "", s.staff)
 	noErr(t, err)
 	checked(t, "其他扣费", o.ID)
 	if c, p := platformFees(t, o); c != 3500 || o.Platform.OtherFees != 800 || p != 12700-3500-800 {
@@ -199,7 +199,7 @@ func TestPlatformOrderChain(t *testing.T) {
 	}
 
 	// what Grab took back for a complaint is a refund paid by the platform
-	o, err = a.RecordPlatformDeduction(ctx, o.ID, 3600, "漏了一瓶水", s.staff)
+	o, err = a.RecordPlatformDeduction(ctx, o.ID, 3600, "漏了一瓶水", "", s.staff)
 	noErr(t, err)
 	checked(t, "记录平台扣款", o.ID)
 	if o.Refunded != 3600 || o.Platform.Deducted != 3600 || o.Platform.Payout != 12700-3600-3660-800 {

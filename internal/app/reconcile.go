@@ -411,9 +411,13 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		FROM branches b WHERE b.id = $1`, branchID, from, to, brands).Scan(&out.Cash.Refunded); err != nil {
 		return nil, err
 	}
+	// The refunds as they were made that day: one put into a balance and
+	// changed to cash later stays "into a balance" here (to_credit +
+	// revoked_credit is what went in); its cash leaves the drawer on the
+	// day it was changed (Cash.Refunded above). docs/PRICING_CHECK.md S32.
 	if err := a.DB.QueryRow(ctx, `SELECT count(*), COALESCE(sum(r.amount), 0),
-			COALESCE(sum(r.amount - r.to_credit) FILTER (WHERE r.pay_type = 'cash'), 0),
-			COALESCE(sum(r.to_credit - r.principal_part - r.bonus_part), 0), COALESCE(sum(r.principal_part + r.bonus_part), 0)
+			COALESCE(sum(r.amount - r.to_credit - r.revoked_credit) FILTER (WHERE r.pay_type = 'cash'), 0),
+			COALESCE(sum(r.to_credit + r.revoked_credit - r.principal_part - r.bonus_part), 0), COALESCE(sum(r.principal_part + r.bonus_part), 0)
 		FROM order_refunds r JOIN branches b ON b.id = r.branch_id JOIN orders o ON o.id = r.order_id
 		WHERE r.branch_id = $1 AND `+w.in("r.created_at")+`
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,

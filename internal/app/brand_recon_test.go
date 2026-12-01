@@ -57,7 +57,7 @@ func TestBrandReconciliation(t *testing.T) {
 	h, err := a.PlacePlatformOrder(ctx, b.branchID, b.staff, uniq("k"), in(b.hcd))
 	noErr(t, err)
 	checked(t, "好吃党 Grab", h.ID)
-	h, err = a.RecordPlatformDeduction(ctx, h.ID, 1000, "漏米饭", b.staff)
+	h, err = a.RecordPlatformDeduction(ctx, h.ID, 1000, "漏米饭", "", b.staff)
 	noErr(t, err)
 	checked(t, "好吃党 Grab 扣款", h.ID)
 	// 好吃党 Grab pays 126.00 − 31.50 − 10.00 = 84.50, typed in from its statement.

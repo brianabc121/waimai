@@ -114,14 +114,21 @@ const quick = computed(() => {
 const got = computed(() => toMinor(cash.value))
 const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
 // a customer may pay the rider online at the door (docs/CHECKOUT_DISCOUNT_DESIGN.md §6.2)
-const door = reactive<{ online: boolean; channel: number; list: PayChannel[] | null }>({ online: false, channel: 0, list: null })
+// The ways are the order's store's: a rider carrying orders of two stores
+// gets each store's own (review 58fcf7d J25), and a late answer for the
+// order before is dropped.
+const door = reactive<{ online: boolean; channel: number; list: PayChannel[] | null; branch: number }>({ online: false, channel: 0, list: null, branch: 0 })
 watch(() => cur.value?.id, () => { door.online = false; door.channel = 0 })
 async function payOnline() {
   door.online = true
-  if (!door.list && cur.value) {
-    try { door.list = (await get<PayOptions>(`/merchant/branches/${cur.value.branch_id}/pay-options`)).channels } catch { door.list = [] }
-    if (door.list.length === 1) door.channel = door.list[0].id
-  }
+  const o = cur.value
+  if (!o || (door.list && door.branch === o.branch_id)) return
+  door.list = null; door.channel = 0; door.branch = o.branch_id
+  let list: PayChannel[]
+  try { list = (await get<PayOptions>(`/merchant/branches/${o.branch_id}/pay-options`)).channels } catch { list = [] }
+  if (cur.value?.id !== o.id) return
+  door.list = list
+  if (list.length === 1) door.channel = list[0].id
 }
 async function deliver(o: Order) {
   const online = due(o) && door.online

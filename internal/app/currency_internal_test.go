@@ -28,3 +28,19 @@ func TestCurrencyTableMatchesMigration(t *testing.T) {
 		}
 	}
 }
+
+// A shortfall prints with its sign in front of the symbol, never as "₱-0.-5"
+// (review 58fcf7d J23).
+func TestFmtMoneyNegative(t *testing.T) {
+	for _, c := range []struct {
+		v         int64
+		cur, want string
+	}{
+		{0, "PHP", "₱0"}, {5, "PHP", "₱0.05"}, {1650, "PHP", "₱16.5"}, {-1650, "PHP", "-₱16.5"},
+		{-5, "PHP", "-₱0.05"}, {-10000, "PHP", "-₱100"}, {-12345, "XYZ", "-XYZ 123.45"},
+	} {
+		if got := fmtMoney(c.v, c.cur); got != c.want {
+			t.Errorf("fmtMoney(%d, %s) = %q, want %q", c.v, c.cur, got, c.want)
+		}
+	}
+}

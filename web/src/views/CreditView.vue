@@ -4,6 +4,7 @@
 // owner's limits, and taking back a refund the store then paid in cash.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { branchCredit, creditErr, revokeCredit, saveCreditLimits, type BranchCredit, type CreditAlert } from '../credit'
+import { stableKey } from '../retry'
 import { money, t, toMajor, toMinor, whenText } from '../i18n'
 import { currentRole, session } from '../session'
 import '../officeStrings'
@@ -35,10 +36,15 @@ async function load() {
 }
 onMounted(load)
 
+// one key per refund until it is changed: a retry after a lost answer is the same change
+const revokeKeys = stableKey()
 async function revoke(refundID: number) {
   if (!confirm(t('sc.p.revoke_ask'))) return
   busy.value = refundID; error.value = ''
-  try { await revokeCredit(refundID); notice.value = t('sc.p.revoked_ok'); await load() } catch (e) { error.value = creditErr(e) }
+  try {
+    await revokeCredit(refundID, revokeKeys.for({ refund: refundID })); revokeKeys.done()
+    notice.value = t('sc.p.revoked_ok'); await load()
+  } catch (e) { error.value = creditErr(e) }
   busy.value = 0
 }
 async function saveLimits() {

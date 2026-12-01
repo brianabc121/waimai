@@ -144,7 +144,7 @@ func (s *Server) revokeCreditRefund(c *gin.Context) {
 	if !allowed(c, bid, pWalletRefund) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.RevokeCreditRefund(c, id, staffActor(c)))
+	reply(c, gin.H{"ok": true}, s.App.RevokeCreditRefund(c, id, c.GetHeader("Idempotency-Key"), staffActor(c)))
 }
 
 // requestCreditCode texts the customer of an order the staff entered a code
@@ -181,7 +181,7 @@ func (s *Server) spendCreditByCode(c *gin.Context) {
 	if !ok {
 		return
 	}
-	o, err := s.App.SpendCreditByCode(c, id, in, staffActor(c))
+	o, err := s.App.SpendCreditByCode(c, id, in, c.GetHeader("Idempotency-Key"), staffActor(c))
 	reply(c, o, err)
 }
 

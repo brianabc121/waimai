@@ -246,11 +246,11 @@ const done = ref(false)
       <div class="dd-modal" data-testid="dd-closed">
         <div class="mh"><h3>{{ t('dd.closed_title', { name: bill.table_name }) }}</h3></div>
         <div class="mb">
-          <div class="kv"><span>{{ t('dd.due') }}</span><b>{{ m(o.totals.total) }}</b></div>
-          <div v-if="o.totals.staff_discount" class="kv"><span>{{ t('ck.staff_disc') }}</span><b>−{{ m(o.totals.staff_discount) }}</b></div>
-          <div v-if="o.totals.round_off" class="kv"><span>{{ t('ck.round_off') }}</span><b>−{{ m(o.totals.round_off) }}</b></div>
-          <div class="kv"><span>{{ t('dd.received') }} · {{ payText(o) }}</span><b data-testid="dd-closed-received">{{ m(o.amount_received ?? 0) }}</b></div>
+          <!-- the staff's discount at checkout, percent and round-off or a set total together, as the order page names it (J17) -->
+          <div v-if="o.totals.staff_discount || o.totals.round_off" class="kv"><span>{{ t('ck.staff_disc') }}</span><b>−{{ m((o.totals.staff_discount ?? 0) + (o.totals.round_off ?? 0)) }}</b></div>
           <div v-if="o.credit_paid" class="kv"><span>{{ t('co.credit_line') }}</span><b>−{{ m(o.credit_paid) }}</b></div>
+          <div class="kv"><span>{{ t('dd.due') }}</span><b data-testid="dd-closed-due">{{ m(Math.max(0, o.totals.total - (o.credit_paid ?? 0))) }}</b></div>
+          <div class="kv"><span>{{ t('dd.received') }} · {{ payText(o) }}</span><b data-testid="dd-closed-received">{{ m(o.amount_received ?? 0) }}</b></div>
           <div v-if="(o.amount_received ?? 0) > o.totals.total - (o.credit_paid ?? 0)" class="kv"><span>{{ t('dd.change') }}</span><b>{{ m((o.amount_received ?? 0) - o.totals.total + (o.credit_paid ?? 0)) }}</b></div>
         </div>
         <div class="mf"><a class="dd-big ghost" :href="`/ticket/${o.id}`" target="_blank" rel="noopener">{{ t('dd.print') }}</a>

@@ -253,7 +253,7 @@ func TestPlatformVoidKeepsPayout(t *testing.T) {
 	amt := int64(6000)
 	_, err = a.SetPlatformCommission(ctx, o.ID, &amt, "合同价", s.staff)
 	noErr(t, err)
-	o, err = a.AddPlatformFee(ctx, o.ID, 10000, "广告费", s.staff)
+	o, err = a.AddPlatformFee(ctx, o.ID, 10000, "广告费", "", s.staff)
 	noErr(t, err)
 	if _, p := platformFees(t, o); p != 28200 {
 		t.Fatalf("payout %d", p)

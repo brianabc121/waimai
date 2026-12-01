@@ -467,7 +467,7 @@ func TestBalanceSamplePrepaidAddonFromBalance(t *testing.T) {
 		if sp.Balance != holds {
 			t.Fatalf("the code shows %d, hand-worked %d", sp.Balance, holds)
 		}
-		o, err = a.SpendCreditByCode(ctx, o.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, s.staff)
+		o, err = a.SpendCreditByCode(ctx, o.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, "", s.staff)
 		noErr(t, err)
 		return o
 	}
@@ -631,7 +631,7 @@ func TestBalanceSamplePrepaidCancelledBalanceBack(t *testing.T) {
 	}
 	sp, err := a.RequestCreditCode(ctx, r.Order.ID, "", "spend", s.staff)
 	noErr(t, err)
-	o, err := a.SpendCreditByCode(ctx, r.Order.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, s.staff)
+	o, err := a.SpendCreditByCode(ctx, r.Order.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, "", s.staff)
 	noErr(t, err)
 	if o.PaymentStatus != "paid" || o.CreditPaid != 3528 || o.StoredPrincipalPaid != 2940 || o.StoredBonusPaid != 588 || o.Overpaid != 0 {
 		t.Fatalf("from the balance: %s %d = %d + %d, overpaid %d; hand-worked 35.28 = 29.40 + 5.88, nothing overpaid",

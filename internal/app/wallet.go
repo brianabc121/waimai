@@ -84,7 +84,9 @@ func walletAccount(ctx context.Context, tx pgx.Tx, kind string, branchID, custom
 	if branchID != 0 {
 		branch = &branchID
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, customer_id, currency) VALUES ($1,$2,$3,$4)
+	// a customer's account opened at a store whose balances are frozen starts frozen (J5)
+	if _, err := tx.Exec(ctx, `INSERT INTO wallet_accounts (kind, branch_id, customer_id, currency, frozen)
+		VALUES ($1,$2,$3,$4, $3::bigint IS NOT NULL AND COALESCE((SELECT credit_frozen FROM branches WHERE id=$2), false))
 		ON CONFLICT DO NOTHING`, kind, branch, cust, currency); err != nil {
 		return nil, wrap("open wallet account", err)
 	}
@@ -544,7 +546,9 @@ func creditRefund(ctx context.Context, tx pgx.Tx, orderID, refundID, customerID,
 // creditRefundLimits holds back a refund of cash into a store balance above
 // the owner's limits (§6.4): one above the single limit needs a manager's
 // approval, a person's total for the day above the daily limit the owner's.
-// The owner is not limited.
+// The owner is not limited. A refund later paid in cash instead still counts
+// with what it put in, so "refund, revoke, refund again" does not get round
+// the daily limit (review 58fcf7d D3).
 func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, actor Actor) error {
 	owner, err := isOwner(ctx, tx, actor.ID, branchID)
 	if err != nil || owner {
@@ -557,11 +561,12 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 		return err
 	}
 	var over, daily, today int64
-	if err := tx.QueryRow(ctx, `SELECT b.credit_approve_over, b.credit_daily_limit,
-		COALESCE((SELECT sum(r.to_credit - (r.amount - r.cash_part)) FROM order_refunds r
+	var currency string
+	if err := tx.QueryRow(ctx, `SELECT b.credit_approve_over, b.credit_daily_limit, b.currency,
+		COALESCE((SELECT sum(r.to_credit + r.revoked_credit - (r.amount - r.cash_part)) FROM order_refunds r
 			WHERE r.branch_id = b.id AND r.refunded_by = $2
 			AND (r.created_at AT TIME ZONE b.timezone)::date = (now() AT TIME ZONE b.timezone)::date), 0)
-		FROM branches b WHERE b.id=$1`, branchID, actor.ID).Scan(&over, &daily, &today); err != nil {
+		FROM branches b WHERE b.id=$1`, branchID, actor.ID).Scan(&over, &daily, &currency, &today); err != nil {
 		return err
 	}
 	if today+amount > daily {
@@ -571,13 +576,13 @@ func creditRefundLimits(ctx context.Context, tx pgx.Tx, branchID, amount int64, 
 		}
 		if !ok {
 			return ErrD(http.StatusForbidden, "CREDIT_DAILY_LIMIT", "today's refunds into balances are over the store's limit: the owner has to approve",
-				map[string]any{"perm": PermWalletRefund, "limit": daily, "today": today, "owner": true})
+				map[string]any{"perm": PermWalletRefund, "limit": daily, "today": today, "owner": true, "currency": currency})
 		}
 		return nil
 	}
 	if amount > over && actor.ApprovedBy == 0 {
 		return ErrD(http.StatusForbidden, "CREDIT_NEEDS_APPROVAL", "a refund this large into a balance needs a manager",
-			map[string]any{"perm": PermWalletRefund, "limit": over})
+			map[string]any{"perm": PermWalletRefund, "limit": over, "currency": currency})
 	}
 	return nil
 }

@@ -165,5 +165,5 @@ func (s *Server) adminSettlementPaid(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.MarkSettlementPaid(c, adminActor(c), id, in.PaidOn, in.TransferRef))
+	reply(c, gin.H{"ok": true}, s.App.MarkSettlementPaid(c, adminActor(c), id, in.PaidOn, in.TransferRef, c.GetHeader("Idempotency-Key")))
 }

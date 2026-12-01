@@ -742,6 +742,10 @@ func (a *App) CloseTable(ctx context.Context, sessionID int64, in CloseInput, ac
 		var adjusted *priced
 		var b *Branch
 		if !in.Adjust.empty() {
+			// the same checks as an order's discount at checkout (SetOrderAdjust)
+			if err := in.Adjust.validate(); err != nil {
+				return err
+			}
 			if b, err = readBranch(ctx, tx, s.BranchID); err != nil {
 				return err
 			}

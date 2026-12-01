@@ -166,6 +166,9 @@ func (s *Server) refundOverpaid(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
+	// sent again after a lost answer, with the approval it already spent, it
+	// finds the refund the first try made (review 58fcf7d J21)
+	replayable(c)
 	id, ok := s.orderScope(c, pAftersale)
 	if !ok {
 		return

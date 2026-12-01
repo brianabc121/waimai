@@ -136,16 +136,18 @@ const imagePriceMax = 10_000_000 * 100
 func parseMenuPrice(text string) (int64, bool) {
 	s := strings.TrimSpace(toHalfWidth(text))
 	s = strings.TrimPrefix(s, "+")
-	// A trailing K is thousands (12K, 12.5k), as price lists in Vietnam and
-	// Indonesia write it.
+	// A K right after the number is thousands (12K, 12.5k, 25k đ, 12K VND),
+	// as price lists in Vietnam and Indonesia write it; a word that starts
+	// with K (KRW) is not (review 58fcf7d J11).
 	mult := int64(1)
+	if thousandsK(s) {
+		mult = 1000
+	}
 	var b strings.Builder
-	for i, r := range s {
+	for _, r := range s {
 		switch {
 		case unicode.IsDigit(r) && r < 128, r == '.', r == ',':
 			b.WriteRune(r)
-		case (r == 'k' || r == 'K') && i == len(s)-1 && b.Len() > 0:
-			mult = 1000
 		case r == '-', r == '/', r == '~', r == '+':
 			return 0, false // a range, two prices or a negative number
 		case unicode.IsSpace(r), unicode.Is(unicode.Sc, r), unicode.IsLetter(r):
@@ -192,6 +194,20 @@ func parseMenuPrice(text string) (int64, bool) {
 		return 0, false
 	}
 	return minor, true
+}
+
+// thousandsK tells whether a K follows the last digit of a price, with only
+// spaces between, and is a word of its own: "12K", "25k đ", "12 K VND".
+func thousandsK(s string) bool {
+	last := strings.LastIndexFunc(s, func(r rune) bool { return unicode.IsDigit(r) && r < 128 })
+	if last < 0 {
+		return false
+	}
+	rest := []rune(strings.TrimLeft(s[last+1:], " "))
+	if len(rest) == 0 || (rest[0] != 'k' && rest[0] != 'K') {
+		return false
+	}
+	return len(rest) == 1 || !unicode.IsLetter(rest[1])
 }
 
 // ---- names ----

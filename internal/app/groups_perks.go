@@ -176,7 +176,7 @@ func (a *App) GroupGiftOf(ctx context.Context, branchID int64, u *User, brandID 
 	}
 	out.On, out.Kind, out.Value, out.Threshold, out.ValidDays, out.Total = bt.Status == "active", bt.Kind, bt.Value, bt.Threshold, bt.ValidDays, bt.TotalQuota
 	err = a.DB.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE c.status='used'), COALESCE(sum(d.amount) FILTER (WHERE c.status='used'), 0)
-		FROM customer_coupons c LEFT JOIN order_discounts d ON d.coupon_id = c.id WHERE c.batch_id=$1`, bt.ID).Scan(&out.Given, &out.Used, &out.Spent)
+		FROM customer_coupons c `+couponUseJoin+` WHERE c.batch_id=$1`, bt.ID).Scan(&out.Given, &out.Used, &out.Spent)
 	return out, err
 }
 
@@ -191,6 +191,12 @@ func (in *GroupGiftIn) validate() error {
 	in.Threshold = r.Threshold
 	return nil
 }
+
+// couponUseJoin joins a coupon to what it took off on the order it is used on
+// now: a coupon given back by a cancelled order and used again has a
+// discount line on each order, and only the last one counts (review
+// 58fcf7d J14).
+const couponUseJoin = `LEFT JOIN order_discounts d ON d.coupon_id = c.id AND d.order_id = c.order_id`
 
 // SaveGroupGift sets the brand's joining gift; off pauses it (coupons given stay usable).
 func (a *App) SaveGroupGift(ctx context.Context, branchID int64, u *User, in GroupGiftIn) error {
@@ -915,7 +921,7 @@ func (a *App) perkViews(ctx context.Context, r groupReader, ids []int64) (map[in
 			if r.staffSide() {
 				v.Claims, v.BatchID = bt.IssuedCount, bt.ID
 				if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE c.status='used'), COALESCE(sum(d.amount) FILTER (WHERE c.status='used'), 0)
-					FROM customer_coupons c LEFT JOIN order_discounts d ON d.coupon_id = c.id WHERE c.batch_id=$1`, bt.ID).Scan(&v.Used, &v.Spent); err != nil {
+					FROM customer_coupons c `+couponUseJoin+` WHERE c.batch_id=$1`, bt.ID).Scan(&v.Used, &v.Spent); err != nil {
 					return nil, err
 				}
 				if p.goneAt != nil {

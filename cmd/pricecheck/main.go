@@ -46,7 +46,14 @@ func main() {
 	if *days > 0 {
 		since = time.Now().AddDate(0, 0, -*days)
 	}
-	amt := func(v int64) string { return fmt.Sprintf("%d.%02d", v/100, v%100) }
+	// a negative amount keeps its sign in front: -0.50, not 0.-50 (review 58fcf7d J23)
+	amt := func(v int64) string {
+		sign := ""
+		if v < 0 {
+			sign, v = "-", -v
+		}
+		return fmt.Sprintf("%s%d.%02d", sign, v/100, v%100)
+	}
 	if *settlements {
 		rows, err := app.New(pool, "").SettlementAudit(ctx)
 		if err != nil {
@@ -57,8 +64,12 @@ func main() {
 			if r.Status == "paid" {
 				state = "已付，要手动更正"
 			}
-			fmt.Printf("月结 %d（门店 %d，%s，%s）：金额 %s，应为 %s，多算 %s（当月 %d 张外卖平台单的平台出资优惠不该算进来；%s）\n",
-				r.SettlementID, r.BranchID, r.Month, r.Currency, amt(r.Amount), amt(r.Right), amt(r.Amount-r.Right), r.Orders, state)
+			diff, word := r.Amount-r.Right, "多算"
+			if diff < 0 {
+				diff, word = -diff, "少算"
+			}
+			fmt.Printf("月结 %d（门店 %d，%s，%s）：金额 %s，应为 %s，%s %s（当月 %d 张外卖平台单的平台出资优惠不该算进来；%s）\n",
+				r.SettlementID, r.BranchID, r.Month, r.Currency, amt(r.Amount), amt(r.Right), word, amt(diff), r.Orders, state)
 		}
 		fmt.Printf("共 %d 张月结需要看一下；这个命令只读，没有改任何数据\n", len(rows))
 		return

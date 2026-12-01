@@ -66,12 +66,13 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 | C1 | 每道菜的结果就是输入的那道菜；优惠 0 ≤ 优惠 ≤ 原价，净额 = 原价 − 优惠，服务费、税不为负 |
 | C2 | 小计 = 各道菜原价之和 |
 | C3 | 每条优惠减的钱等于它自己的规则在“这一步还剩下的钱”上算出来的数：固定金额封顶到剩余；比例 = 剩余 × 比例（有封顶就封顶）；结账打折 = 剩余 − 剩余 × 还收的比例；免配送费 = 剩余配送费。阶段顺序固定：单品 → 整单 → 结账打折 → 配送费 → 服务费/税 → 平台出资 → 抹零/改实收，和传入顺序无关 |
-| C4 | 每条菜品上的优惠分摊到它覆盖的菜：分摊之和 = 它减的钱；只分给它覆盖的菜（指定菜品活动不会落到别的菜上）；每份 ≤ 那道菜还剩的钱；每份和精确比例相差不到 1 分（最大余数法）；每道菜的优惠 = 各条优惠分给它的之和 |
+| C4 | 每条菜品上的优惠分摊到它覆盖的菜：分摊之和 = 它减的钱；只分给它覆盖的菜（指定菜品活动不会落到别的菜上）；每份 ≤ 那道菜还剩的钱；每份和精确比例相差不到 1 分（最大余数法；比较时用大整数，越南盾这类数字大的币种、金额很大的单也不会溢出，2026-12-01 审查 J22）；每道菜的优惠 = 各条优惠分给它的之和 |
 | C5 | 订单的菜品优惠 = 单品 + 整单各条之和；结账打折、配送费优惠、平台出资、抹零同理；各道菜优惠之和 = 菜品优惠 + 结账打折；配送费优惠 ≤ 配送费 |
 | C6 | 服务费 = 各道菜净额之和 × 服务费率（折后收服务费）；各道菜服务费之和 = 服务费 |
 | C7 | 税 = (菜品净额 + 包装费 + 服务费) × 税率，含税时 × 税率 /(1 + 税率)；**配送费不计税**；各道菜的税之和 ≤ 税（差额是包装费那一份），没有包装费时相等 |
 | C8 | 应付 = 小计 + 包装费 + 配送费 + 服务费 − 菜品优惠 − 结账打折 − 配送费优惠（+ 税，不含税时）− 平台出资 − 抹零；平台出资不超过平台出资前的应付；应付 ≥ 0 |
 | C9 | 改实收时，应付就是输入的那个数 |
+| C10 | 平台出资和抹零/改实收**每一条**都按自己的规则、在轮到它时“还剩的应付”上算，不只是加起来对：平台出资 = 它的金额，封顶到还剩的应付；抹零 = 它的金额；改实收 = 还剩的应付 − 输入的数。2026-12-01 审查 J22 加：之前只验了合计，两条平台出资一多一少能互相抵掉 |
 
 ### 2.2 库里的订单（`App.CheckOrderMoney`，编号 D 和 R）
 
@@ -86,7 +87,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0   # 全部订单
 | D7 | 退款之和 ≤ 应付（逐单检查）；把菜全部退完、每次都按建议金额退时正好等于应付，不多不少一分：最后一道菜的建议金额是“还没退的全部”，包括包装费、它的税和配送费（样例 S11；`TestPricingCheckChain`、`TestRefundLastDishTakesFees` 验） |
 | D7a | **分次退 = 一次退**：按菜退款的建议金额 = “去掉之前退过的菜的单” − “再去掉这次的菜的单”（都按第 2.1 节重新算），所以同样几道菜分几次退、和一次退，累计一样多（样例 S12、S13；`TestRefundSplitSamples_S12_S13`、`TestRefundSplitEqualsOnce` 验）。2026-11-28 之前每次都拿整张原单来减，带菜品活动会多退、带满减（顾客原因）会少退；老订单用 `pricecheck -refund-audit` 列出来看，不自动更正 |
 | D7b | **只退收到的**：可退的上限 = 实收 − 已退。实收 = 已付的单是应付；没付清的单（骑手少收或没收）是 店铺余额/储值付的 + 骑手收到的现金，不超过应付（样例 S14；`TestRefundOnlyWhatWasReceived` 验）。现金和余额各退多少的比例也按实收算 |
-| D7c | **订单记住下单时的活动条款**：满减、折扣、免配送费这类整单活动，优惠行（`order_discounts.rule`）存下单时的种类、门槛、面额、封顶；之后退菜、退款、加菜重新算时用存下来的条款，不读活动现在的设置。店铺改了活动、结束了活动，旧单不受影响。按菜退款（顾客已收到或已结账）只算订单自己的活动，不换到别的活动，堂食也一样（样例 S15；`TestPricingSampleS15_OrderKeepsItsPromotion`、`TestDineRefundStaysWithItsPromotion`）。2026-11-28 之前的订单没存条款，仍按活动现在的设置算 |
+| D7c | **订单记住下单时的活动条款**：满减、折扣、免配送费这类整单活动，优惠行（`order_discounts.rule`）存下单时的种类、门槛、面额、封顶；之后退菜、退款、加菜重新算时用存下来的条款，不读活动现在的设置。店铺改了活动、结束了活动，旧单不受影响。按菜退款（顾客已收到或已结账）只算订单自己的活动，不换到别的活动，堂食也一样（样例 S15；`TestPricingSampleS15_OrderKeepsItsPromotion`、`TestDineRefundStaysWithItsPromotion`）。**送达前顾客原因退菜重新挑活动时，同一个活动也只用存下来的条款**，商家后来改的门槛、面额不算；能换的只有别的活动（2026-12-01 brian 定，审查 D1；样例 S31，`TestPricingSampleS31_SamePromotionKeepsItsTerms`）。2026-11-28 之前的订单没存条款，仍按活动现在的设置算 |
 | D8 | 各道菜服务费之和 = 服务费；各道菜税之和 ≤ 税，没有包装费时相等 |
 | D9 | 各道菜优惠之和 = 各条优惠明细的分摊之和 + 结账打折 |
 | D10 | 平台单（`order_type='platform'`）：服务费、配送费、结账打折、抹零都是 0；优惠明细只有 `platform_merchant_promo`（商家在平台上的活动，店铺出资）和 `platform_promo`（平台出资，税后）两种，不带本店的活动和券（docs/ORDER_TYPES_DESIGN.md 9.1） |
@@ -165,30 +166,30 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 |---|---|---|
 | 1 | 外卖、自取、堂食三种，含税和不含税两种 | 样例 S1、S4、S7；`TestDineInFullLoop`、`TestVoidDelivery` |
 | 2 | 满减、折扣（含封顶）、免配送费，自动挑最省的；堂食、外卖活动互不通用 | 样例 S2、S7；`TestCouponsStackInOrder`、`TestDineCheckoutDiscount` |
-| 3 | 指定菜品打折、第二份优惠（两件一组：第 2、4 件优惠，第 3、5 件原价）；菜品活动之后满减按折后金额算门槛；商品限购（每单、每人每天）只拦下单、不改金额，被拦下的加单不动订单 | 样例 S5、S19；`TestDishPromotions`、`TestDishPromotionAddon`、`TestPricingSampleS19_SecondHalfInPairs`、`TestItemLimitPerOrder`、`TestItemLimitPerDay`、`TestItemLimitDineIn` |
-| 4 | 店铺券（满减券、无门槛券、配送费券）、平台券，固定顺序叠加；平台券在税后 | 样例 S3；`TestCouponsStackInOrder`、`TestPricingCheckChain` |
-| 5 | 结账打折、抹零、改实收；打折只打菜品，抹零和改实收不影响税 | 样例 S3、S6；`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid` |
+| 3 | 指定菜品打折、第二份优惠（两件一组：第 2、4 件优惠，第 3、5 件原价）；菜品活动之后满减按折后金额算门槛；商品限购（每单、每人每天）只拦下单、不改金额，被拦下的加单不动订单；店铺券的门槛也按减完商品活动后的商品金额判断，和整单满减活动一样（2026-12-01 brian 定，审查 D2） | 样例 S5、S19；`TestDishPromotions`、`TestDishPromotionAddon`、`TestPricingSampleS19_SecondHalfInPairs`、`TestItemLimitPerOrder`、`TestItemLimitPerDay`、`TestItemLimitDineIn`；样例 S34；`TestPricingSampleS34_CouponAfterDishPromotions` |
+| 4 | 店铺券（满减券、无门槛券、配送费券）、平台券，固定顺序叠加；平台券在税后；满减券、满减配送费券的门槛按减完商品活动后的商品金额（D2） | 样例 S3；`TestCouponsStackInOrder`、`TestPricingCheckChain`、`TestPricingSampleS34_CouponAfterDishPromotions` |
+| 5 | 结账打折、抹零、改实收；打折只打菜品，抹零和改实收不影响税；堂食结账的打折和别处一样校验：改实收要原因、不能和百分比打折叠加、不认识的方式不当抹零（审查 J2） | 样例 S3、S6；`TestDineCheckoutDiscount`、`TestStaffOrderDiscountAndPrepaid`、`TestCloseTableChecksTheDiscount` |
 | 6 | 规格加价、加料；图片识别导入写进来的商品（多个价格转成“最低价 + 规格加价”）、导入改价和撤销改价之后，新单按新价、老单不变 | `TestStaffOrderOptionQuantities`、`TestToppingTemplates`；样例 S21，`TestPricingSampleS21_ImageImport`、`TestParseMenuPrice`、`TestImageRowSpecs` |
 | 7 | 代客下单 | `TestStoreMembersAndStaffOrders`、`TestPricingFixStaffOrderPromotion` |
 | 8 | 加单：活动只升不降、配送费不另收、打折跟着走、抹零清掉、新加的菜能凑第二份；顾客加单没收到回复再发一次、重新打开页面再发，都只加一次（同一个幂等键） | `TestStaffAddonDelivery`、`TestAddonPromotionOnlyGoesUp`、`TestDishPromotionAddon`、`TestCustomerAddonSentAgainAddsOnce` |
-| 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余；接单前退掉的菜接单后仍是退掉的 | 样例 S24；`TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines`、`TestPricingSampleS24_VoidBeforeAccept` |
+| 9 | 退菜：顾客原因按剩下的菜重算门槛；店铺原因活动按比例保留；券封顶到活动减完后的剩余；接单前退掉的菜接单后仍是退掉的；顾客原因退菜重新挑活动时，同一个活动只用存下来的条款，能换的只有别的活动（D1）；手动退赠品不改金额、不算活动降了（J19） | 样例 S24；`TestVoidDelivery`、`TestVoidDineIn`、`TestPricingFixVoidDiscountLines`、`TestPricingSampleS24_VoidBeforeAccept`；样例 S31、S33；`TestPricingSampleS31_SamePromotionKeepsItsTerms`、`TestPricingSampleS33_ReorderLeavesGiftOut` |
 | 10 | 按菜退款：带上活动、券、结账打折和抹零；退款进对账；分几次退和一次退一样多；只能退实际收到的（骑手少收、没收的单） | 样例 S8、S11、S12、S13、S14、S15；`TestPricingFixDineRefundPromo`、`TestPricingFixRefundStaffDiscount`、`TestRefundLastDishTakesFees`、`TestRefundSplitSamples_S12_S13`、`TestRefundSplitEqualsOnce`、`TestRefundOnlyWhatWasReceived`、`TestPricingSampleS15_OrderKeepsItsPromotion`、`TestDineRefundStaysWithItsPromotion` |
 | 11 | 商家改了活动规则、服务费率、税率之后，老订单的改单仍按下单（开台）时的快照 | `TestPricingFixServiceChargeDrift`、`TestPricingFixPromoKindDrift`、`TestDishPromotions` |
 | 12 | 一张单走完全程：下单（菜品活动 + 满减 + 店铺券 + 平台券）→ 打 9 折 → 加单 → 店铺原因退菜 → 顾客原因退菜 → 抹零 → 取走 → 逐道退款到全部退完，每一步都验 | `TestPricingCheckChain` |
 | 13 | 金额流水：每种改动都有记录、合计等于应付、不能改删 | `TestMoneyLedgerOverAllOrders` |
-| 14 | 对账、账单的各项合计和订单、退款对得上；平台单按平台汇总（应收、佣金、扣费、扣款、预计到账、实际到账）、营业额按类型合计等于收款合计、平台单不进现金；预付单改成现金付后差额不重复算进钱箱；河马平台月结和平台券统计只算河马自己的平台券，不算外卖平台（Grab 等）自己出的优惠 | 样例 S25、S26；`TestReconciliation`、`TestBills`、`TestPlatformReconciliation`、`TestPricingSampleS25_CorrectedToCash`、`TestSettlementLeavesOutDeliveryPlatforms` |
+| 14 | 对账、账单的各项合计和订单、退款对得上；平台单按平台汇总（应收、佣金、扣费、扣款、预计到账、实际到账）、营业额按类型合计等于收款合计、平台单不进现金；预付单改成现金付后差额不重复算进钱箱；河马平台月结和平台券统计只算河马自己的平台券，不算外卖平台（Grab 等）自己出的优惠；退进余额后又改成现金：退款那天仍算“退进余额”，现金在改的那天出钱箱，账单的“退进余额”也算上改成现金的（审查 J3） | 样例 S25、S26；`TestReconciliation`、`TestBills`、`TestPlatformReconciliation`、`TestPricingSampleS25_CorrectedToCash`、`TestSettlementLeavesOutDeliveryPlatforms`；样例 S32；`TestPricingSampleS32_RevokedRefundKeepsItsDay` |
 | 15 | 币种：按店铺国家定币种，老订单保留原币种 | `TestCurrencyTableMatchesMigration` |
-| 16 | 平台订单：平台价下单（手设价优先，没设按加价取整）、商家出资 + 平台出资优惠、一律含税、佣金；店铺原因退菜商家优惠按比例保留、平台优惠不变；改了加价之后加单仍按下单时的加价；顾客原因退菜；手改佣金、其他扣费、记录平台扣款（进退款）、平台取消；不套本店活动 | 样例 S9；`TestPlatformOrder`、`TestPlatformOrderChain`、`TestPlatformOrderOverHTTP`、`TestPlatformReconciliation` |
+| 16 | 平台订单：平台价下单（手设价优先，没设按加价取整）、商家出资 + 平台出资优惠、一律含税、佣金；店铺原因退菜商家优惠按比例保留、平台优惠不变；改了加价之后加单仍按下单时的加价；顾客原因退菜；手改佣金、其他扣费、记录平台扣款（进退款）、平台取消；不套本店活动；手加其他扣费、记录平台扣款，同一个幂等键重发只记一次（审查 J4）；预计到账在订单页、报价、核对各处用同一个算法（应收 = 应付 + 平台出资 − 平台扣款，预计到账 = 应收 − 佣金 − 其他扣费，审查 J16） | 样例 S9；`TestPlatformOrder`、`TestPlatformOrderChain`、`TestPlatformOrderOverHTTP`、`TestPlatformReconciliation`、`TestPlatformChargesOncePerKey` |
 | 17 | 商城单和网店单：同一购物车在商城和店铺专属页面下单金额一分不差（没有平台券时）；网店单不用平台券（不列、点名要也不用），顾客多付的正好是平台券的钱；商城报价不能拿到专属页面下单 | `TestMallVsWebOrder`、`TestStoreSiteOverHTTP` |
 | 18 | 一店多品牌：同一购物车在两个品牌下单按各自的品牌价；活动、券不跨品牌（列表里不出现、点名也不用）；加单按订单品牌的菜单价；代客单号和会员按品牌；顾客在品牌专属页面/商城品牌卡片下单按该品牌的价和活动（S10 的 150.00 / 157.00），一个品牌页面的报价不能拿到另一个品牌下单，商城单号按品牌各自编；平台单按“品牌 + 平台”的店：平台价从品牌价加价、佣金按这家店（S10a）；对账、账单按品牌相加 = 合并，平台到账按“品牌 + 平台”录（规则 R） | 样例 S10、S10a；`TestBrandPricing`、`TestBrandPromoCouponScope`、`TestBrandAddonPrice`、`TestBrands`、`TestBrandSites`、`TestBrandPlatformOrder`、`TestBrandReconciliation`（规则 R） |
-| 19 | 店铺余额付款和退到店铺余额：下单用余额（结账页显示的金额变了要重新确认）→ 加单 → 退菜 → 结账打折（订单变小时先减还没收的现金，再把多出的余额退回）→ 取走（只用余额付清的单记“店铺余额”）→ 按菜退款两种去向（退钱时余额付的那份回余额；顾客同意后全部存入余额）→ 全部退完现金那份正好是向下取整的比例 → 取消单退回余额 → 两单同时抢同一笔余额只扣一次 → 重复提交退款只记一次 → 别的门店、别的币种看不到也用不了 → 冻结后不能用 → 限额（单笔要经理、每日要店主）和撤回（顾客已用掉就不能撤）→ 店员录入的单要短信验证码，A 品牌退进去、B 品牌用掉 → 改坏数据能被 W4、W7 抓到 | 样例 W-S1、W-S2、W-S3；`TestStoreCreditFlow`、`TestStoreCreditOrderShrinks`、`TestStoreCreditConcurrentSpend`、`TestStoreCreditLimitsAndRevoke`、`TestStoreCreditByCode`、`TestStoreCreditCheckCatchesTampering`、`TestWalletCheckOverAll`、`TestStoreCreditRoutes` |
-| 20 | 储值充值和消费（充值送）：充值（顾客出示充值码 / 店员按手机号发短信验证码）→ 首充限一次、档位关了不能充 → 用储值下单（先用退款余额，再按比例扣本金和赠送）→ 加单 → 退菜、结账打折让订单变小（先减没收的现金，再按这张单用掉的比例退回退款余额、本金、赠送）→ 取走 → 按菜退款两次退完（储值那份回储值，本金、赠送各自正好退回）→ 和现金混合付、取消单全退回 → 充值用过了不能撤销 → 退储值（顾客原因扣掉已用赠送 / 门店原因退全部本金，金额变了要重新确认）→ 多张单同时抢同一笔储值只扣一次 → 别的门店、别的币种看不到 → 国家关掉后不能再充 → 超过上限要经理授权 → 对账钱箱、储值卡片和账单列对上 → 改坏数据能被 W8、W11、W13 抓到 | 样例 SV-S1 到 SV-S7；`TestStoredTakeSamples`、`TestCreditGiveBackSamples`、`TestStoredRefundSplitSamples`、`TestCashoutPaySamples`、`TestStoredValueFlow`、`TestStoredValueCashout`、`TestStoredValueConcurrentSpend`、`TestStoredValueReconcile`、`TestStoredValueCheckCatchesTampering` |
+| 19 | 店铺余额付款和退到店铺余额：下单用余额（结账页显示的金额变了要重新确认）→ 加单 → 退菜 → 结账打折（订单变小时先减还没收的现金，再把多出的余额退回）→ 取走（只用余额付清的单记“店铺余额”）→ 按菜退款两种去向（退钱时余额付的那份回余额；顾客同意后全部存入余额）→ 全部退完现金那份正好是向下取整的比例 → 取消单退回余额 → 两单同时抢同一笔余额只扣一次 → 重复提交退款只记一次 → 别的门店、别的币种看不到也用不了 → 冻结后不能用 → 限额（单笔要经理、每日要店主）和撤回（顾客已用掉就不能撤）→ 店员录入的单要短信验证码，A 品牌退进去、B 品牌用掉 → 改坏数据能被 W4、W7 抓到；配送失败结束订单，余额、券、活动都退回（审查 J1）；退进余额又改成现金的仍算进当天的限额（D3）；用余额付（验证码）、改成现金，同一个幂等键重发找回第一次的结果（J7） | 样例 W-S1、W-S2、W-S3；`TestStoreCreditFlow`、`TestStoreCreditOrderShrinks`、`TestStoreCreditConcurrentSpend`、`TestStoreCreditLimitsAndRevoke`、`TestStoreCreditByCode`、`TestStoreCreditCheckCatchesTampering`、`TestWalletCheckOverAll`、`TestStoreCreditRoutes`；样例 B-S13、B-S14；`TestBalanceSampleFailedDeliveryGivesBack`、`TestBalanceSampleRevokedStillCounts`、`TestBalanceButtonsReplay` |
+| 20 | 储值充值和消费（充值送）：充值（顾客出示充值码 / 店员按手机号发短信验证码）→ 首充限一次、档位关了不能充 → 用储值下单（先用退款余额，再按比例扣本金和赠送）→ 加单 → 退菜、结账打折让订单变小（先减没收的现金，再按这张单用掉的比例退回退款余额、本金、赠送）→ 取走 → 按菜退款两次退完（储值那份回储值，本金、赠送各自正好退回）→ 和现金混合付、取消单全退回 → 充值用过了不能撤销 → 退储值（顾客原因扣掉已用赠送 / 门店原因退全部本金，金额变了要重新确认）→ 多张单同时抢同一笔储值只扣一次 → 别的门店、别的币种看不到 → 国家关掉后不能再充 → 超过上限要经理授权 → 对账钱箱、储值卡片和账单列对上 → 改坏数据能被 W8、W11、W13 抓到；平台冻结了门店的余额，储值也不能充（柜台等确认的、没开过账户的顾客都不行，冻结期间新开的账户也是冻结的），解冻后照常（审查 J5） | 样例 SV-S1 到 SV-S7；`TestStoredTakeSamples`、`TestCreditGiveBackSamples`、`TestStoredRefundSplitSamples`、`TestCashoutPaySamples`、`TestStoredValueFlow`、`TestStoredValueCashout`、`TestStoredValueConcurrentSpend`、`TestStoredValueReconcile`、`TestStoredValueCheckCatchesTampering`；样例 B-S15；`TestBalanceSampleFrozenStoreTakesNoTopup` |
 | 21 | 收款：预付单加菜只收差额（外卖骑手收、自取取餐时收、把加的菜退掉又是已付）；差额用店铺余额付（只付差额、马上已付、加的菜退掉余额退回、门口收过钱后不能再用余额、老代码多扣的在取餐或送达时退回）；骑手少收的单在核款页“补收了 / 差额不收了”；现金按钱动的那天进对账；改了活动的旧单退款不变 | 样例 S15、S16、S17、S18、S23；`TestPricingSampleS16_PrepaidOrderAddon`、`TestPricingSampleS17_ShortCollectionSettled`、`TestPricingSampleS18_RefundCashDay`、`TestBalanceSamplePrepaidAddonFromBalance` |
-| 22 | 买赠（买商品送商品）：赠品 0 元、不计入满减门槛、不分摊优惠；买几件送几件；赠品卖完或下架照常下单不送；加单带赠品；退买的商品赠品跟着退；手动退赠品金额不变；按商品退款不退赠品；堂食、代客下单一样；限购只算买的不算送的 | 样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder` |
+| 22 | 买赠（买商品送商品）：赠品 0 元、不计入满减门槛、不分摊优惠；买几件送几件；赠品卖完或下架照常下单不送；加单带赠品；退买的商品赠品跟着退；手动退赠品金额不变；按商品退款不退赠品；堂食、代客下单一样；限购只算买的不算送的；“再来一单”不带赠品，新单照样送（审查 J6） | 样例 S20；`TestPricingSampleS20_BuyOneGetAnother`、`TestGiftRules`、`TestGiftDineIn`、`TestGiftStaffOrder`；样例 S33；`TestPricingSampleS33_ReorderLeavesGiftOut` |
 | 23 | 班次报表：跨班收款（一个班下单、下一个班付款）、跨午夜、班次日开始前的单算前一天、拒单、现金退款按退的时间归班；各班相加 = 全天；班次从 00:00 开始时全天 = 对账页；按品牌看不显示钱箱；储值充值、撤销、用储值付款 | 样例 S22；`TestPricingSampleS22_ShiftReport`、`TestShiftReportMatchesReconciliation`、`TestBalanceSampleShiftReport` |
 | 24 | 预付单多收：预付单退货后变小，多收的钱在订单页、核款页提示，顾客取走前不能记“已退”，取走后可分几次退、同一次按两次只记一次、超过还要退的不行；对账营业额按应付，多收、已退另列，钱箱算现金那部分；取消、拒单的预付单不算营业额，预付的全部要退；没预付的单没有多收 | 样例 S27、S28；`TestPricingSampleS27_PrepaidVoidGivesBack`、`TestPricingSampleS28_PrepaidCancelledGivesAllBack`、`TestOverpaidOnlyForOrdersPaidInAdvance`、`TestOverpaidRefundOverHTTP`、`TestBalanceSamplePrepaidCancelledBalanceBack` |
 | 25 | 卡片消息（docs/CARD_MESSAGE_DESIGN.md 第 10 节）：卡片只展示不计价。聊天里领券卡领到的券和店铺页领的是同一张券（`ClaimCoupon`），同一购物车下单金额逐项一样；平台客服发平台券卡就是“手工发”（`IssuePlatform`）换了入口，先放进顾客账户再发卡片，预算、每人一张不变，和按手机号手工发的券同一单金额逐项一样，平台出资一样 | 样例 S3（平台券在税后）；`TestCardCouponSameMoney`、`TestPlatformCouponCard` |
-| 26 | 客户群（docs/CUSTOMER_GROUP_DESIGN.md 第 13 节）：群券（进群礼、群专享、限时抢券）和店铺券同一套，是 `coupon_batches` 里 `source='group'` 的一批，只经 `issueCoupon` 发、走同一个结算和计价引擎，叠加顺序、门槛按商品原价算都不变；群里领的和店铺页领的同样的券，同一购物车下单金额逐项一样；退群后已经领的券照样能用；限时抢券 100 人同时抢 30 张正好发出 30 张；接龙单就是普通预约单：接龙只拦（不在群里、截止、时间或外卖自取不符、满了），不改金额，同一购物车接龙和不接龙金额逐项一样，加单、退货、取消照常算，接龙结束后订单金额不变 | 样例 S29、S30；`TestPricingSampleS29_GroupJoinGift`、`TestPricingSampleS30_GroupRushAndGift`、`TestGroupRushAtOnce`、`TestGroupRelayMoney` |
+| 26 | 客户群（docs/CUSTOMER_GROUP_DESIGN.md 第 13 节）：群券（进群礼、群专享、限时抢券）和店铺券同一套，是 `coupon_batches` 里 `source='group'` 的一批，只经 `issueCoupon` 发、走同一个结算和计价引擎，叠加顺序、门槛算法（减完商品活动后的商品金额，D2）都不变；群里领的和店铺页领的同样的券，同一购物车下单金额逐项一样；退群后已经领的券照样能用；限时抢券 100 人同时抢 30 张正好发出 30 张；接龙单就是普通预约单：接龙只拦（不在群里、截止、时间或外卖自取不符、满了），不改金额，同一购物车接龙和不接龙金额逐项一样，加单、退货、取消照常算，接龙结束后订单金额不变 | 样例 S29、S30；`TestPricingSampleS29_GroupJoinGift`、`TestPricingSampleS30_GroupRushAndGift`、`TestGroupRushAtOnce`、`TestGroupRelayMoney` |
 
 ---
 
@@ -578,6 +579,41 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 - 同一位顾客再用一张群专享“满 300 减 40”和一张店铺页领的“满 300 减 40”，同一购物车各下一单：两单应付、每件的优惠/服务费/税、优惠明细逐项一样
 
 两个样例的每个数都是手算的，另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差；那个脚本顺带算出 S2 也一分不差。
+
+### S31 顾客原因退菜重新挑活动：同一个活动只用存下来的条款（真库测试 `TestPricingSampleS31_SamePromotionKeepsItsTerms`，规则 D7c，2026-12-01 审查 D1）
+
+门店同 S16（自取，税 12% 不含税、服务费 5%、包装费 10.00）。活动“满 100 减 20”，自取茶 + 两瓶水：
+
+- 下单：129.00 − 20.00 = 109.00；20.00 按 69 : 60 分：10.6977 / 9.3023 → 10.69 + 9.30 差 1 分，茶小数大 → 茶 **10.70**、水 **9.30**；服务费 109.00 × 5% = **5.45**（2.915 / 2.535，小数一样，给前一道 → 2.92 / 2.53）；税 (109.00 + 10.00 + 5.45) × 12% = 14.934 → **14.93**（权重 61.22 / 53.23 / 10.00：7.3444 / 6.3859 / 1.1997 → 7.34 + 6.38 + 1.19 差 2 分，给包装费和水 → **7.34 / 6.39** / 1.20）；应付 **139.38**
+- 店铺把这个活动改成“满 50 减 10”。接单后顾客原因退一瓶水：剩 99.00，按订单存下来的“满 100 减 20”不够门槛，不减；服务费 4.95，税 113.95 × 12% = 13.674 → 13.67，应付 **127.62**（和 S27 同一组数）
+- 如果店里同时还有别的活动“满 90 减 5”，就换到它：5.00 按 69 : 30 分：3.4848 / 1.5152 → 3.48 + 1.51 差 1 分给水 → **3.48 / 1.52**；净额 94.00，服务费 **4.70**（3.276 / 1.424 → 3.28 / 1.42），税 (94.00 + 10.00 + 4.70) × 12% = 13.044 → **13.04**（权重 68.80 / 29.90 / 10.00：8.2535 / 3.5869 / 1.1996 → **8.25 / 3.59** / 1.20），应付 **121.74**
+- 改之前：重新挑活动时把订单自己的活动按**现在的**条款“满 50 减 10”算，89.00 应付 **115.86**，顾客退一瓶水反而少付了 11.76，店铺吃亏
+
+### S32 退进余额后改成现金：退款那天的对账不变（真库测试 `TestPricingSampleS32_RevokedRefundKeepsItsDay`，规则 P3，2026-12-01 审查 J3）
+
+含税门店，自取鸡一份，取走后按菜退 **20.00** 进店铺余额（顾客当面同意）。两天后顾客要现金，店员把这笔退款改成现金：
+
+- 退款那天的对账：退款合计 **20.00**，其中退进余额 **20.00**、现金 **0**，钱箱退出 **0**；改成现金前后完全一样
+- 改的那天（今天）：钱箱退出现金 **20.00**；今天没有新的退款，退款合计 **0**
+- 今天的账单：已退 **20.00**，其中“退进余额” **20.00**（这一笔先进了余额、再从余额里换成现金，见 BALANCE_CHECK.md B-S14）
+- 改之前：改成现金后，退款那天的退款明细回头变成“现金 20.00、退进余额 0”，和那天的钱箱（那天没出现金）对不上；账单的“退进余额”也少算了这 20.00
+
+### S33 “再来一单”不带赠品（真库测试 `TestPricingSampleS33_ReorderLeavesGiftOut`，规则 D16，2026-12-01 审查 J6、J19）
+
+门店同 S20，买茶送水。自取一杯茶 **92.34**（69.00 + 3.45 + 10.00 + 税 82.45 × 12% = 9.89），送一瓶水。
+
+- “再来一单”只带茶一杯，不带 0 元的水；重新下单照样送一瓶，仍是 **92.34**。改之前：水按原价进购物车，顾客多付 30.00 再加它的服务费和税
+- 两杯茶 + “满 100 减 10”：138.00 − 10.00 = 128.00，服务费 **6.40**，税 (128.00 + 10.00 + 6.40) × 12% = 17.328 → **17.33**，应付 **161.73**，送两瓶水
+- 手动退一瓶赠品：应付不变 161.73，少收 0，也不提示“活动降了”（赠品不在门槛里）。改之前会提示活动降了，让店员以为要补差价
+
+### S34 店铺券的门槛按减完商品活动后的金额（真库测试 `TestPricingSampleS34_CouponAfterDishPromotions`，2026-12-01 brian 定，审查 D2，docs/COUPON_DESIGN.md 第 4 节）
+
+门店同 S16，茶第二杯半价，顾客有一张“满 120 减 20”的店铺券：
+
+- 两杯茶：138.00 − 34.50 = 103.50，不到 120.00，券用不了（还差 **16.50**）；服务费 103.50 × 5% = 5.175 → **5.18**，税 (103.50 + 10.00 + 5.18) × 12% = 14.2416 → **14.24**（包装费那份 14.24 × 10.00 / 118.68 = 1.1999 → 1.20，茶 13.04），应付 **132.92**
+- 三杯茶：207.00 − 34.50 = 172.50 ≥ 120.00，再减券 20.00 = 152.50；服务费 7.625 → **7.63**，税 (152.50 + 10.00 + 7.63) × 12% = 20.4156 → **20.42**（包装费 20.42 × 10.00 / 170.13 = 1.2003，茶 19.2197，差 1 分给小数大的茶 → **19.22** / 1.20），应付 **190.55**
+
+S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也写进了 `TestPricingCheckSamples`；S31–S34 的每个数都另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差。
 
 ## 5. 改动流程（每个涉及金额的 PR 都要做）
 

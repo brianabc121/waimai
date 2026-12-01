@@ -7771,5 +7771,6 @@
  "mst.kept_none": "Rien n’est gardé sur cet appareil",
  "mst.clear": "Effacer les discussions de cet appareil",
  "mst.clear_q": "Effacer les discussions, brouillons et messages non envoyés gardés sur cet appareil ? Vos discussions sur le serveur restent.",
- "mst.cleared": "Effacé"
+ "mst.cleared": "Effacé",
+ "vo.quote_wait": "Le montant est encore en cours de calcul. Réessayez dans un instant."
 }

@@ -199,7 +199,9 @@ func loadCampaigns(ctx context.Context, q Querier, where string, args ...any) ([
 
 // StoredOverview is the store's marketing page (§4.2).
 type StoredOverview struct {
-	Currency    string            `json:"currency"`
+	Currency string `json:"currency"`
+	// Timezone is the store's: an offer's days are its days (review 58fcf7d J10).
+	Timezone    string            `json:"timezone"`
 	Enabled     bool              `json:"enabled"`
 	Cap         int64             `json:"cap"`
 	TermsAt     *time.Time        `json:"terms_at"`
@@ -221,7 +223,7 @@ func (a *App) StoredOverview(ctx context.Context, branchID int64) (*StoredOvervi
 	if err != nil {
 		return nil, err
 	}
-	out := &StoredOverview{Currency: b.Currency}
+	out := &StoredOverview{Currency: b.Currency, Timezone: b.Timezone}
 	if out.Enabled, out.Cap, err = storedRules(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
@@ -534,6 +536,7 @@ func customerBalance(ctx context.Context, q Querier, branchID, customerID int64,
 // coupons and promotions come from the store's own endpoints.
 type StoredOffers struct {
 	Currency string          `json:"currency"`
+	Timezone string          `json:"timezone"`
 	Enabled  bool            `json:"enabled"`
 	Campaign *StoredCampaign `json:"campaign"`
 	Balance  *StoredBalance  `json:"balance"`
@@ -550,7 +553,7 @@ func (a *App) StoredOffers(ctx context.Context, slug string, customerID int64) (
 	if err != nil {
 		return nil, err
 	}
-	out := &StoredOffers{Currency: b.Currency}
+	out := &StoredOffers{Currency: b.Currency, Timezone: b.Timezone}
 	if out.Enabled, _, err = storedRules(ctx, a.DB, b); err != nil {
 		return nil, err
 	}
@@ -701,6 +704,19 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 	if !on {
 		return nil, errStoredOff()
 	}
+	// a frozen store value, or a store whose balances are frozen for an
+	// account not opened yet, takes no top-up (J5; ConfirmTopup checks again)
+	var frozen bool
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.branch_id=$1 AND w.customer_id=$2
+			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3)
+		THEN EXISTS (SELECT 1 FROM wallet_accounts w WHERE w.branch_id=$1 AND w.customer_id=$2
+			AND w.kind IN ('stored_principal', 'stored_bonus') AND w.currency=$3 AND w.frozen)
+		ELSE (SELECT credit_frozen FROM branches WHERE id=$1) END`, b.ID, customerID, b.Currency).Scan(&frozen); err != nil {
+		return nil, err
+	}
+	if frozen {
+		return nil, Err(http.StatusConflict, "CREDIT_FROZEN", "this store balance is frozen")
+	}
 	camp, err := runningCampaign(ctx, tx, b.ID, brandID)
 	if err != nil {
 		return nil, err
@@ -738,7 +754,7 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 		}
 		if bal.Principal+bal.Bonus+pay+bonus > cap {
 			return nil, ErrD(http.StatusConflict, "STORED_CAP", "this would hold more than the most one customer may hold at a store",
-				map[string]any{"cap": cap, "holds": bal.Principal + bal.Bonus})
+				map[string]any{"cap": cap, "holds": bal.Principal + bal.Bonus, "currency": b.Currency})
 		}
 	}
 	// one waiting top-up per customer at a store: a new one replaces it
@@ -1054,7 +1070,7 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 			}
 			if !mgr && actor.ApprovedBy == 0 {
 				return ErrD(http.StatusForbidden, "STORED_NEEDS_APPROVAL", "a top-up this large needs a manager",
-					map[string]any{"perm": PermStoredCashout, "limit": approveOver})
+					map[string]any{"perm": PermStoredCashout, "limit": approveOver, "currency": b.Currency})
 			}
 		}
 		channel, method, err := resolvePay(ctx, tx, branchID, PayInput{Type: in.PayType, ChannelID: in.ChannelID})
@@ -1099,7 +1115,7 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		}
 		if cap > 0 && prin.Balance+bon.Balance+pay+bonus > cap {
 			return ErrD(http.StatusConflict, "STORED_CAP", "this would hold more than the most one customer may hold at a store",
-				map[string]any{"cap": cap, "holds": prin.Balance + bon.Balance})
+				map[string]any{"cap": cap, "holds": prin.Balance + bon.Balance, "currency": currency})
 		}
 		topAcct, err := walletAccount(ctx, tx, acctTopup, branchID, 0, currency)
 		if err != nil {
@@ -1409,7 +1425,7 @@ func (a *App) StoredCashout(ctx context.Context, branchID, customerID int64, in 
 			}
 			if !owner && !byOwner {
 				return ErrD(http.StatusForbidden, "STORED_CASHOUT_OWNER", "paying back this much needs the owner",
-					map[string]any{"perm": PermStoredCashout, "limit": storedCashoutApproval, "owner": true})
+					map[string]any{"perm": PermStoredCashout, "limit": storedCashoutApproval, "owner": true, "currency": b.Currency})
 			}
 		}
 		var by, approved *int64

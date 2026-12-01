@@ -307,7 +307,9 @@ func (a *App) Reorder(ctx context.Context, token string) (*Reorder, error) {
 	}
 lines:
 	for _, it := range o.Items {
-		if it.VoidReason != "" {
+		// a gift is given again by its promotion when the new order earns it;
+		// copied as a line it would be charged (review 58fcf7d J6)
+		if it.VoidReason != "" || it.Gift {
 			continue
 		}
 		opts, ok := menu[it.ItemID]

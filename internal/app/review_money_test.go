@@ -140,7 +140,7 @@ func TestBalanceSampleStoredValueByCode(t *testing.T) {
 	if sp.Balance != 120000 {
 		t.Fatalf("the code is for %d", sp.Balance)
 	}
-	o, err = a.SpendCreditByCode(ctx, o.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, s.staff)
+	o, err = a.SpendCreditByCode(ctx, o.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, "", s.staff)
 	noErr(t, err)
 	if o.CreditPaid != 33800 || o.StoredPrincipalPaid != 28167 || o.StoredBonusPaid != 5633 || o.Due != 0 {
 		t.Fatalf("paid %d = %d + %d, due %d", o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Due)
@@ -513,7 +513,7 @@ func TestPricingSampleS18_RefundCashDay(t *testing.T) {
 		ToCredit: true, Consent: "in_person", Amount: i64(2000)}, ownerOf(t, s.branchID))
 	noErr(t, err)
 	tamper(t, `UPDATE order_refunds SET created_at = created_at - interval '2 days' WHERE id=$1`, rq.RefundID)
-	noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, s.staff))
+	noErr(t, a.RevokeCreditRefund(ctx, rq.RefundID, "", s.staff))
 	checked(t, "S18 paid in cash after all", o.ID)
 	b, err := a.BranchByID(ctx, s.branchID)
 	noErr(t, err)

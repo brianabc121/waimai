@@ -902,7 +902,10 @@ func (a *App) Redeliver(ctx context.Context, orderID, riderID int64, actor Actor
 }
 
 // CloseFailed ends a failed delivery without another attempt. The food was
-// made, so limited stock is not returned and nothing is recorded as paid.
+// made, so limited stock is not returned and nothing is recorded as paid. As
+// with any closed order the customer did not get (closeOrder), what a store
+// balance paid goes back to it, and the promotion's use and the coupons are
+// given back (docs/BALANCE_CHECK.md B-S13, rule W4).
 func (a *App) CloseFailed(ctx context.Context, orderID int64, reason string, actor Actor) (*Order, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -911,6 +914,18 @@ func (a *App) CloseFailed(ctx context.Context, orderID int64, reason string, act
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if o.Acceptance != "accepted" || o.Fulfillment != "delivery_failed" {
 			return ErrInvalidState("only a failed delivery can be closed this way")
+		}
+		if err := releasePromotion(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if err := releaseCoupons(ctx, tx, o.ID); err != nil {
+			return err
+		}
+		if err := giveCreditBack(ctx, tx, o.ID, o.Total, actor, "order cancelled after a failed delivery"); err != nil {
+			return err
+		}
+		if err := a.endPendingAddons(ctx, tx, o.ID, "cancelled"); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET acceptance_status='cancelled', close_reason=$2, closed_at=now(),
 			version=version+1, updated_at=now() WHERE id=$1`, o.ID, reason); err != nil {
