@@ -5,12 +5,12 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../api'
 import { creditErr, requestCreditCode } from '../credit'
-import { money, t, toMinor } from '../i18n'
+import { has, money, t, toMinor } from '../i18n'
 import { can } from '../session'
 import type { Order, RefundQuote } from '../types'
 import { customerReasons, kindOf, splitList, voidErr } from '../voids'
 import ApproveDialog from './ApproveDialog.vue'
-import '../stored'
+import { storedErr } from '../stored'
 
 const props = defineProps<{ order: Order; branchId: number }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
@@ -81,6 +81,14 @@ async function sendCode() {
   }
 }
 
+// A refund's errors are the dishes' (vd), the balance's (sc) or the stored
+// value's (sv): each in the staff's language (review 58fcf7d L27).
+function refundErr(e: unknown): string {
+  if (e instanceof ApiError && has(`vd.err.${e.code}`)) return voidErr(e)
+  if (e instanceof ApiError && has(`sv.err.${e.code}`)) return storedErr(e)
+  return creditErr(e)
+}
+
 async function go(headers?: Record<string, string>) {
   if (!ready.value) return
   if (!headers && !can(perm.value)) { approving.value = perm.value; return }
@@ -98,7 +106,7 @@ async function go(headers?: Record<string, string>) {
     // above the store's limits: a manager (or the owner) approves this one
     if (e instanceof ApiError && (e.code === 'CREDIT_NEEDS_APPROVAL' || e.code === 'CREDIT_DAILY_LIMIT') && !headers) {
       error.value = creditErr(e); approving.value = 'wallet.refund'
-    } else error.value = e instanceof ApiError && e.code.startsWith('CREDIT') || e instanceof ApiError && e.code.startsWith('OTP') ? creditErr(e) : voidErr(e)
+    } else error.value = refundErr(e)
   }
   s.busy = false
 }

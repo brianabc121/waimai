@@ -104,7 +104,7 @@ func (s *Server) deleteStoreAssistFAQ(c *gin.Context) {
 		return
 	}
 	if id, ok := idParam(c, "id"); ok {
-		reply(c, gin.H{"ok": true}, s.App.DeleteAssistFAQ(c, bid, id))
+		reply(c, gin.H{"ok": true}, s.App.DeleteAssistFAQ(c, bid, currentUser(c).ID, id))
 	}
 }
 
@@ -210,7 +210,7 @@ func (s *Server) adminSaveAssistFAQ(c *gin.Context) {
 
 func (s *Server) adminDeleteAssistFAQ(c *gin.Context) {
 	if id, ok := idParam(c, "id"); ok {
-		reply(c, gin.H{"ok": true}, s.App.DeleteAssistFAQ(c, 0, id))
+		reply(c, gin.H{"ok": true}, s.App.DeleteAssistFAQ(c, 0, currentUser(c).ID, id))
 	}
 }
 

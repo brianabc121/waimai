@@ -9,7 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
 import { stableKey } from '../retry'
-import { clearLines, quoteItems, useCart } from '../cart'
+import { clearLines, moveCart, quoteItems, useCart } from '../cart'
 import { money, mn, pick, t } from '../i18n'
 import { addonErr } from '../addon'
 import type { AddonQuote, Order } from '../types'
@@ -76,10 +76,8 @@ async function send() {
 // The rider took the order meanwhile: the same dishes go into a new order instead.
 function newOrder() {
   if (!cart || !slug.value) return
-  const lines = cart.lines.map(l => ({ ...l }))
-  clearLines()
-  const main = useCart(slug.value)
-  for (const l of lines) main.lines.push(l)
+  moveCart(slug.value)
+  cart = null
   router.replace(storePath(slug.value))
 }
 </script>

@@ -100,14 +100,20 @@ func (a *App) SaveQueueSettings(ctx context.Context, branchID int64, in QueueSet
 	if err := in.validate(); err != nil {
 		return in, err
 	}
-	b, _ := json.Marshal(in)
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE branches SET queue_settings=$2 WHERE id=$1`, branchID, b)
-		if err != nil {
+		// "pause" is the queue page's own button: saving the settings keeps
+		// what it is now, not what the settings page read (review 58fcf7d M12)
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT queue_settings FROM branches WHERE id=$1 FOR UPDATE`, branchID).Scan(&raw); err != nil {
+			if isNoRows(err) {
+				return ErrNotFound
+			}
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		in.Paused = parseQueueSettings(raw).Paused
+		b, _ := json.Marshal(in)
+		if _, err := tx.Exec(ctx, `UPDATE branches SET queue_settings=$2 WHERE id=$1`, branchID, b); err != nil {
+			return err
 		}
 		if err := audit(ctx, tx, branchID, 0, actor, "queue.settings", in); err != nil {
 			return err

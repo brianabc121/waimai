@@ -567,49 +567,57 @@ func couponWords(kind string, value, threshold int64, currency string) (string, 
 // the next three days and has not been used. Coupons given less than a day
 // ago are left alone.
 func (a *App) RemindExpiringCoupons(ctx context.Context) (int, error) {
-	rows, err := a.DB.Query(ctx, `UPDATE customer_coupons c SET reminded_at = now()
-		WHERE c.status='unused' AND c.reminded_at IS NULL AND c.expires_at > now()
-			AND c.expires_at <= now() + interval '3 days' AND c.issued_at < now() - interval '1 day'
-		RETURNING c.customer_id, c.kind, c.value, c.threshold, c.currency, c.expires_at,
-			COALESCE((SELECT name FROM branches b WHERE b.id = c.branch_id), '')`)
-	if err != nil {
-		return 0, err
-	}
-	type due struct {
-		cust             int64
-		kind, cur, store string
-		value, threshold int64
-		exp              time.Time
-	}
-	var list []due
-	for rows.Next() {
-		var d due
-		if err := rows.Scan(&d.cust, &d.kind, &d.value, &d.threshold, &d.cur, &d.exp, &d.store); err != nil {
-			rows.Close()
-			return 0, err
+	// marked and told in one go: a message that fails leaves every coupon
+	// of the round to the next one, none marked without its message
+	// (review 58fcf7d L46)
+	n := 0
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE customer_coupons c SET reminded_at = now()
+			WHERE c.status='unused' AND c.reminded_at IS NULL AND c.expires_at > now()
+				AND c.expires_at <= now() + interval '3 days' AND c.issued_at < now() - interval '1 day'
+			RETURNING c.customer_id, c.kind, c.value, c.threshold, c.currency, c.expires_at,
+				COALESCE((SELECT name FROM branches b WHERE b.id = c.branch_id), '')`)
+		if err != nil {
+			return err
 		}
-		list = append(list, d)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	for _, d := range list {
-		zh, en := couponWords(d.kind, d.value, d.threshold, d.cur)
-		body, bodyEn := "全平台通用", "Any store on the platform"
-		args := map[string]string{"kind": d.kind, "value": strconv.FormatInt(d.value, 10),
-			"threshold": strconv.FormatInt(d.threshold, 10), "currency": d.cur, "_body": "msg.any_store"}
-		if d.store != "" {
-			body, bodyEn = d.store, d.store
-			delete(args, "_body")
+		type due struct {
+			cust             int64
+			kind, cur, store string
+			value, threshold int64
+			exp              time.Time
 		}
-		if err := tell(ctx, a.DB, d.cust, Message{Kind: "wallet", Title: "你的" + zh + "快过期了",
-			TitleEn: "Your coupon expires soon: " + en, Body: body, BodyEn: bodyEn, Link: "/me/coupons",
-			Key: "coupon_expiring", Args: args}); err != nil {
-			return 0, err
+		var list []due
+		for rows.Next() {
+			var d due
+			if err := rows.Scan(&d.cust, &d.kind, &d.value, &d.threshold, &d.cur, &d.exp, &d.store); err != nil {
+				rows.Close()
+				return err
+			}
+			list = append(list, d)
 		}
-	}
-	return len(list), nil
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, d := range list {
+			zh, en := couponWords(d.kind, d.value, d.threshold, d.cur)
+			body, bodyEn := "全平台通用", "Any store on the platform"
+			args := map[string]string{"kind": d.kind, "value": strconv.FormatInt(d.value, 10),
+				"threshold": strconv.FormatInt(d.threshold, 10), "currency": d.cur, "_body": "msg.any_store"}
+			if d.store != "" {
+				body, bodyEn = d.store, d.store
+				delete(args, "_body")
+			}
+			if err := tell(ctx, tx, d.cust, Message{Kind: "wallet", Title: "你的" + zh + "快过期了",
+				TitleEn: "Your coupon expires soon: " + en, Body: body, BodyEn: bodyEn, Link: "/me/coupons",
+				Key: "coupon_expiring", Args: args}); err != nil {
+				return err
+			}
+		}
+		n = len(list)
+		return nil
+	})
+	return n, err
 }
 
 // MyCoupons lists a customer's coupons: available ones first, those running

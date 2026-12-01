@@ -695,7 +695,7 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 			_, err = tx.Exec(ctx, `UPDATE market_listings SET plaza_id=$3, country_code=$4, category=$5, title=$6, body=$7, lang=$8, condition=$9, price=$10,
 					currency=$11, free=$12, haggle=$13, deliver=$14, deliver_note=$15, leaving_on=$16, photos=$17, lat=$18, lng=$19, area=$20,
 					shown_lat=$21, shown_lng=$22, status=$23, held=$24, flags=$25, same_key=$26, updated_at=now(),
-					published_at = CASE WHEN $23 = 'published' THEN coalesce(published_at, now()) END
+					published_at = CASE WHEN $23 = 'published' THEN coalesce(published_at, now()) ELSE published_at END
 				WHERE id=$1 AND customer_id=$2`, id, customerID, place.ID, c.Code, in.Category, in.Title, in.Body, in.Lang, in.Condition, in.Price,
 				currency, in.Free, in.Haggle, in.Deliver, in.DeliverNote, leaving, photosJSON, in.Lat, in.Lng, in.Area, slat, slng,
 				status, status == "pending", chk.flags, key)

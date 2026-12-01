@@ -47,6 +47,12 @@ func TestAICost(t *testing.T) {
 		{"claude-haiku-5-5", 2_000_000, 1_000_000, 0, 0, "0.700000", true}, // 0.20 + 0.50
 		{"claude-sonnet-5-5", 100, 10, 0, 0, "0.000300", true},             // 0.0002 + 0.0001
 		{"gpt-relay", 100, 10, 0, 0, "0.000000", false},
+		// a dated name is its family's, not one whose name starts the same
+		// (review 58fcf7d L49): Fable 5 $10 in, Fable 5.2 $8 in
+		{"claude-fable-5-20261001", 1_000_000, 0, 0, 0, "10.000000", true},
+		{"claude-fable-5-2", 1_000_000, 0, 0, 0, "8.000000", true},
+		{"claude-fable-5-2-20270101", 1_000_000, 0, 0, 0, "8.000000", true},
+		{"claude-opus-5-5-20260601", 1_000_000, 0, 0, 0, "4.000000", true},
 	} {
 		got, ok := aiCost(c.model, c.in, c.out, c.cr, c.cw)
 		if fmt.Sprintf("%.6f", got) != c.want || ok != c.priced {

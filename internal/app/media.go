@@ -205,6 +205,13 @@ func (a *App) addMedia(ctx context.Context, branchID int64, up Upload, in MediaI
 			return nil, errMediaFull
 		}
 	}
+	// a file sent to the store is looked at before it is given its place:
+	// one refused afterwards would be left there (review 58fcf7d L30)
+	if up.Token != "" && purpose == "post" {
+		if u, err := a.uploadOf(ctx, up.By, up.Token); err == nil && mediaKindOf[u.mime] != "video" {
+			return nil, ErrValidation("upload an MP4, MOV or WebM video")
+		}
+	}
 	f, err := a.place(ctx, "media", branchID, up, mime)
 	if err != nil {
 		return nil, err
@@ -287,6 +294,14 @@ func (a *App) SetMediaPoster(ctx context.Context, branchID, id int64, up Upload)
 func (a *App) setPoster(ctx context.Context, branchID, id int64, up Upload, purpose string) (*Media, error) {
 	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
 		return nil, ErrValidation("the cover must be a JPEG of at most 600 KB")
+	}
+	// the video is there before its cover is kept (L30)
+	var there bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM store_media WHERE id=$1 AND branch_id=$2 AND purpose=$3)`,
+		id, branchID, purpose).Scan(&there); err != nil {
+		return nil, err
+	} else if !there {
+		return nil, ErrNotFound
 	}
 	f, err := a.place(ctx, "poster", branchID, up, jpegOnly)
 	if err != nil {

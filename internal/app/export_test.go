@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ReadImportImage lets the tests run the reading of one picture without the
@@ -147,3 +150,38 @@ func (a *App) PostImageBytes(ctx context.Context, url string) []byte {
 // SetReconcileOrphansMax sets how many files without a row one storage
 // comparison notes.
 func SetReconcileOrphansMax(n int) { reconcileOrphansMax = n }
+
+// PostTestJournal writes one journal of kind through postJournal, moving
+// amount from one account to another, under the store branchID (0: none).
+func (a *App) PostTestJournal(ctx context.Context, kind string, branchID int64, currency string, from, to, amount int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		_, _, err := postJournal(ctx, tx, journal{Kind: kind, Idem: fmt.Sprintf("test_journal:%d", time.Now().UnixNano()),
+			BranchID: branchID, Currency: currency, Actor: Actor{Type: "system"}},
+			posting{Account: from, Amount: -amount}, posting{Account: to, Amount: amount})
+		return err
+	})
+}
+
+// TellOrderDelivered leaves the customer of an order the message of its
+// delivery.
+func (a *App) TellOrderDelivered(ctx context.Context, orderID int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		return a.tellOrder(ctx, tx, orderID, "order.delivered", "订单已送达，欢迎评价", "Your order was delivered. Tell us how it was.")
+	})
+}
+
+// SetMapLimit makes the delivery map's most addresses n; the returned
+// function puts it back.
+func SetMapLimit(n int) func() {
+	was := mapLimit
+	mapLimit = n
+	return func() { mapLimit = was }
+}
+
+// SetSEOBatches sets how many jobs a run tells Google and how many
+// addresses a request to IndexNow takes; the func puts them back.
+func SetSEOBatches(jobs, indexNow int) func() {
+	j, i := googleJobsPerRun, indexNowMax
+	googleJobsPerRun, indexNowMax = jobs, indexNow
+	return func() { googleJobsPerRun, indexNowMax = j, i }
+}

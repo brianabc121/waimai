@@ -338,64 +338,85 @@ func cacheOf(b storage.Bucket) string {
 }
 
 // finishUpload looks at a file the browser sent to the store, and copies it
-// to its place. A file that is in place already is left alone.
+// to its place. A file that is in place already is left alone. Calls for
+// one upload go one at a time: one sent again while the first is still at it
+// (its answer slow or lost) waits for it and answers the same, instead of
+// finding the file already moved (review 58fcf7d M13).
 func (a *App) finishUpload(ctx context.Context, store storage.Store, u *uploadRow) error {
-	switch u.state {
-	case "ready":
-		return nil
-	case "rejected":
-		return errUploadRejected(u.rejectedBy)
-	case "pending":
-	default:
-		return Err(http.StatusGone, "UPLOAD_EXPIRED", "this upload has expired, upload the file again")
-	}
-	info, err := store.Head(ctx, storage.Private, tmpKey(u.token))
-	if errors.Is(err, storage.ErrNotFound) {
-		return Err(http.StatusConflict, "UPLOAD_MISSING", "the file has not arrived yet")
-	}
-	if err != nil {
-		return wrap("look at upload", err)
-	}
-	reason := ""
-	if info.Size != u.size {
-		reason = "its size is not the size asked for"
-	} else {
-		read := int64(uploadHead)
-		if u.mime == jpegOnly {
-			read = u.size + 1
-		}
-		// the version looked at is the version checked and the version
-		// placed: a file put again meanwhile is refused (codex review
-		// 979ad91 M9)
-		body, err := store.Get(ctx, storage.Private, tmpKey(u.token), read, info.ETag)
-		if errors.Is(err, storage.ErrChanged) {
-			reason = "the file changed while it was checked"
-		} else if err != nil {
-			return wrap("read upload", err)
-		} else {
-			reason = checkUploaded(u, body)
-		}
-	}
-	if reason == "" {
-		// The type and the caching of the copy are set here, not taken from the browser.
-		err := store.Copy(ctx, storage.Private, tmpKey(u.token), u.bucket, u.key, u.mime, cacheOf(u.bucket), info.ETag)
-		if errors.Is(err, storage.ErrChanged) {
-			reason = "the file changed while it was checked"
-		} else if err != nil {
-			return wrap("place upload", err)
-		}
-	}
-	if reason != "" {
-		if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
-			return wrap("delete rejected upload", err)
-		}
-		if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='rejected', reject_reason=$2 WHERE id=$1 AND state='pending'`, u.id, reason); err != nil {
+	var refused error
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT state, reject_reason FROM uploads WHERE id=$1 FOR UPDATE`, u.id).Scan(&u.state, &u.rejectedBy); err != nil {
 			return err
 		}
-		return errUploadRejected(reason)
-	}
-	if _, err := a.DB.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1 AND state='pending'`, u.id); err != nil {
+		switch u.state {
+		case "ready":
+			return nil
+		case "rejected":
+			refused = errUploadRejected(u.rejectedBy)
+			return nil
+		case "pending":
+		default:
+			return Err(http.StatusGone, "UPLOAD_EXPIRED", "this upload has expired, upload the file again")
+		}
+		info, err := store.Head(ctx, storage.Private, tmpKey(u.token))
+		if errors.Is(err, storage.ErrNotFound) {
+			// placed by a call that stopped before it could say so
+			if placed, err := store.Head(ctx, u.bucket, u.key); err == nil && placed.Size == u.size {
+				_, err := tx.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1`, u.id)
+				return err
+			}
+			return Err(http.StatusConflict, "UPLOAD_MISSING", "the file has not arrived yet")
+		}
+		if err != nil {
+			return wrap("look at upload", err)
+		}
+		reason := ""
+		if info.Size != u.size {
+			reason = "its size is not the size asked for"
+		} else {
+			read := int64(uploadHead)
+			if u.mime == jpegOnly {
+				read = u.size + 1
+			}
+			// the version looked at is the version checked and the version
+			// placed: a file put again meanwhile is refused (codex review
+			// 979ad91 M9)
+			body, err := store.Get(ctx, storage.Private, tmpKey(u.token), read, info.ETag)
+			if errors.Is(err, storage.ErrChanged) {
+				reason = "the file changed while it was checked"
+			} else if err != nil {
+				return wrap("read upload", err)
+			} else {
+				reason = checkUploaded(u, body)
+			}
+		}
+		if reason == "" {
+			// The type and the caching of the copy are set here, not taken from the browser.
+			err := store.Copy(ctx, storage.Private, tmpKey(u.token), u.bucket, u.key, u.mime, cacheOf(u.bucket), info.ETag)
+			if errors.Is(err, storage.ErrChanged) {
+				reason = "the file changed while it was checked"
+			} else if err != nil {
+				return wrap("place upload", err)
+			}
+		}
+		if reason != "" {
+			if err := store.Delete(ctx, storage.Private, tmpKey(u.token)); err != nil {
+				return wrap("delete rejected upload", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE uploads SET state='rejected', reject_reason=$2 WHERE id=$1`, u.id, reason); err != nil {
+				return err
+			}
+			refused = errUploadRejected(reason)
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE uploads SET state='ready', confirmed_at=now() WHERE id=$1`, u.id)
 		return err
+	})
+	if err != nil {
+		return err
+	}
+	if refused != nil {
+		return refused
 	}
 	// Left behind, the store's own rule removes it within a day.
 	_ = store.Delete(ctx, storage.Private, tmpKey(u.token))

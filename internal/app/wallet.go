@@ -154,7 +154,7 @@ func postJournal(ctx context.Context, tx pgx.Tx, j journal, ps ...posting) (id i
 	err = tx.QueryRow(ctx, `SELECT o_id, o_fresh FROM wallet_post_journal($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		j.Kind, j.Idem, nz(j.BranchID), j.Currency, nz(j.OrderID), nz(j.RefundID), nz(j.TopupID), nz(j.Cashout),
 		j.Actor.Type, nz(j.Actor.ID), nz(j.Actor.ApprovedBy), j.Note, nz(j.Reverses), accts, amts).Scan(&id, &fresh)
-	if isCheck(err) {
+	if isShort(err) {
 		return 0, false, Err(http.StatusConflict, "CREDIT_SHORT", "the store balance does not hold that much")
 	} else if err != nil {
 		return 0, false, wrap("wallet journal", err)
@@ -495,9 +495,12 @@ func refundSplit(total, creditPaid, refundedBefore, cashPartBefore, amount int64
 
 // isCheck says whether err is a broken CHECK constraint (a balance that
 // would go below zero).
-func isCheck(err error) bool {
+// isShort says a customer's balance would have gone below zero: that rule
+// only. Any other rule of the books broken is a fault of the code, not "not
+// enough balance", and is reported as one (review 58fcf7d L13).
+func isShort(err error) bool {
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "23514"
+	return errors.As(err, &pg) && pg.Code == "23514" && pg.ConstraintName == "wallet_accounts_not_negative"
 }
 
 // creditRefund puts amount of a refund into the customer's store balance.

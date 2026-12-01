@@ -86,6 +86,23 @@ export function replaceCart(slug: string, service: 'delivery' | 'pickup', lines:
 
 export function clearLines() { cart.lines = []; cart.basket = 1 }
 
+// moveCart moves the lines of the cart now open into the store's cart,
+// joining the same dish already there, and forgets the first cart (review
+// 58fcf7d L26: an add-on the rider was too late for becomes a new order).
+export function moveCart(slug: string) {
+  const lines = cart.lines.map(l => ({ ...l, option_ids: [...l.option_ids], note_tags: [...(l.note_tags ?? [])] }))
+  const from = cart.slug
+  clearLines()
+  // saved by the watcher only once the cart is the store's: forget it here
+  try { localStorage.removeItem('cart:' + from) } catch { /* ignore */ }
+  useCart(slug)
+  for (const l of lines) {
+    const same = cart.lines.find(x => x.key === l.key)
+    if (same) same.qty = Math.min(99, same.qty + l.qty)
+    else cart.lines.push(l)
+  }
+}
+
 // linePrice returns the unit price of a cart line against the current menu,
 // or null when the item or one of its options is gone.
 export function linePrice(line: CartLine, items: Map<number, Item>): number | null {

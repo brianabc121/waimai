@@ -162,7 +162,8 @@ func (a *App) SavePlatform(ctx context.Context, actor AdminActor, id int64, in P
 	} else {
 		var tag interface{ RowsAffected() int64 }
 		tag, err = a.DB.Exec(ctx, `UPDATE delivery_platforms SET name=$2, names=$3, prefix=$4, countries=$5, color=$6,
-			logo_url=$7, no_hint=$8, no_pattern=$9, commission_bp=$10, commission_base=$11, markup_bp=$12, active=$13, sort=$14
+			logo_url=$7, no_hint=$8, no_pattern=$9, commission_bp=$10, commission_base=$11, markup_bp=$12, active=$13,
+			sort=COALESCE(NULLIF($14, 0), sort)
 			WHERE id=$1`, id, in.Name, raw, in.Prefix, countries, in.Color, in.LogoURL, in.NoHint, in.NoPattern,
 			in.CommissionBP, in.CommissionBase, in.MarkupBP, in.Active, in.Sort)
 		if err == nil && tag.RowsAffected() == 0 {

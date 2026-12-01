@@ -23,7 +23,9 @@ const (
 	workerOffline = 20 * time.Second
 )
 
-// workerTasks lists the periodic tasks in the order they run, with how often.
+// workerTasks lists the periodic tasks in the order they run, with how often:
+// every task runTask is given, so the platform's monitor shows each (review
+// 58fcf7d L33; TestReviewWorkerTasksListed).
 var workerTasks = []struct {
 	Name     string
 	Interval time.Duration
@@ -31,8 +33,13 @@ var workerTasks = []struct {
 	{"expire_pending", workerTick},
 	{"expire_addons", workerTick},
 	{"release_scheduled", workerTick},
-	{"jobs", workerTick},
+	{"rider_calls", workerTick},
 	{"rider_trips", tripInterval},
+	{"jobs", workerTick},
+	{"assist_sweep", workerTick},
+	{"ai_batch_poll", aiBatchCheck},
+	{"move_files", workerTick}, // only while files are being moved
+	{"check_domains", tripInterval},
 	{"cleanup", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	{"opening_reminders", cleanupInterval},

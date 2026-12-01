@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -109,4 +110,30 @@ func TestWriteLongSameNames(t *testing.T) {
 	if len(seen) != 3 {
 		t.Fatalf("sheet names: %v", names)
 	}
+}
+
+// L62: NaN and infinity leave the cell empty; a number is still a number.
+func TestReviewNoNaN(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Write(&buf, Sheet{Rows: [][]any{{"率"}, {math.NaN()}, {math.Inf(1)}, {math.Inf(-1)}, {0.5}}}); err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range z.File {
+		if f.Name != "xl/worksheets/sheet1.xml" {
+			continue
+		}
+		r, _ := f.Open()
+		b, _ := io.ReadAll(r)
+		r.Close()
+		s := string(b)
+		if strings.Contains(s, "NaN") || strings.Contains(s, "Inf") || strings.Contains(s, `r="A2"`) || !strings.Contains(s, `<c r="A5"><v>0.5</v></c>`) {
+			t.Fatalf("%s", s)
+		}
+		return
+	}
+	t.Fatal("no sheet")
 }

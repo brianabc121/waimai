@@ -6,6 +6,7 @@ import '../stored'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
+import { latest } from '../retry'
 import { sourceName } from '../bills'
 import { discountLabel, kindName } from '../coupons'
 import { locale, money, t } from '../i18n'
@@ -43,17 +44,29 @@ function choose(p: Preset) {
 // one brand, or every brand together (docs/MULTI_BRAND_DESIGN.md §12)
 const { pick: brandPick } = useBrandPick('bills', brandsHere, true)
 const bq = () => brandPick.value ? `&brand=${brandPick.value}` : ''
+// only the last read counts: an answer for the period picked before does not
+// land under the period picked now (review 58fcf7d M15)
+const reads = latest()
 async function load() {
   if (!from.value || !to.value || from.value > to.value) return
+  const fresh = reads.next()
   error.value = ''
   const q = `from=${from.value}&to=${to.value}` + bq()
   try {
     if (tab.value === 'orders') {
       const l = await get<BillList>(`/merchant/branches/${bid}/bills?${q}&filter=${filter.value}`)
-      if (l.timezone !== tz.value) { tz.value = l.timezone; if (preset.value !== 'custom') { choose(preset.value); return } }
+      if (!fresh()) return
+      if (l.timezone !== tz.value) {
+        tz.value = l.timezone
+        // the store's days: read again only when they are other days
+        if (preset.value !== 'custom') { choose(preset.value); if (`from=${from.value}&to=${to.value}` + bq() !== q) return }
+      }
       list.value = l
-    } else sum.value = await get<BillSummary>(`/merchant/branches/${bid}/bills/summary?${q}`)
-  } catch (e) { error.value = (e as Error).message }
+    } else {
+      const s = await get<BillSummary>(`/merchant/branches/${bid}/bills/summary?${q}`)
+      if (fresh()) sum.value = s
+    }
+  } catch (e) { if (fresh()) error.value = (e as Error).message }
 }
 onMounted(() => { choose('month'); void load() })
 watch([from, to, filter, tab, brandPick], () => { void load() })

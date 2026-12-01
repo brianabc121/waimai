@@ -116,9 +116,23 @@ func (a *App) ImageImportStatus(ctx context.Context, branchID int64) (*VisionSta
 	}
 	s := &VisionStatus{Enabled: r != nil, Limit: limit, MaxImages: imageImportMaxImages,
 		MaxEdge: imageImportMaxEdge, PDF: readsPDF(r)}
-	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_import_images
-		WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&s.Used)
+	err = a.DB.QueryRow(ctx, visionUsedSQL, branchID).Scan(&s.Used)
 	return s, err
+}
+
+// visionUsedSQL is how many readings a store's last day took: every picture
+// not answered from an earlier reading, and every second try, also one
+// waiting to be read. Shown, checked on a new picture and on a try again
+// alike (review 58fcf7d L48).
+const visionUsedSQL = `SELECT count(*) + COALESCE(sum(GREATEST(attempts - 1, 0)), 0)
+		+ count(*) FILTER (WHERE status = 'queued' AND attempts > 0)
+	FROM menu_import_images WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`
+
+// lockVision queues a store's new pictures and tries again, so that two at
+// once do not both find the last reading of the day.
+func lockVision(ctx context.Context, tx pgx.Tx, branchID int64) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('vision:' || $1::bigint, 0))`, branchID)
+	return err
 }
 
 // CreateImageImport starts a picture import. Nothing is read yet.
@@ -221,8 +235,10 @@ func (a *App) AddImportImage(ctx context.Context, branchID, importID int64, file
 			return err
 		}
 		if !again {
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM menu_import_images
-				WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&used); err != nil {
+			if err := lockVision(ctx, tx, branchID); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, visionUsedSQL, branchID).Scan(&used); err != nil {
 				return err
 			}
 			limit, err := a.visionLimitFor(ctx, tx, branchID)
@@ -708,9 +724,11 @@ func (a *App) RetryImportImage(ctx context.Context, branchID, importID, imageID 
 		if _, _, err := lockImageImport(ctx, tx, branchID, importID); err != nil {
 			return err
 		}
+		if err := lockVision(ctx, tx, branchID); err != nil {
+			return err
+		}
 		var used int
-		if err := tx.QueryRow(ctx, `SELECT count(*) + COALESCE(sum(GREATEST(attempts - 1, 0)), 0) FROM menu_import_images
-			WHERE branch_id=$1 AND NOT cached AND created_at > now() - interval '24 hours'`, branchID).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, visionUsedSQL, branchID).Scan(&used); err != nil {
 			return err
 		}
 		limit, err := a.visionLimitFor(ctx, tx, branchID)

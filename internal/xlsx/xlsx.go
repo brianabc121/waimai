@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -119,7 +120,11 @@ func sheetXML(sh Sheet) string {
 			case int64:
 				fmt.Fprintf(&b, `<c r="%s"%s><v>%d</v></c>`, ref, style, v)
 			case float64:
-				fmt.Fprintf(&b, `<c r="%s"%s><v>%s</v></c>`, ref, style, strconv.FormatFloat(v, 'f', -1, 64))
+				// NaN and infinity are no number Excel reads: the file would
+				// be called damaged (review 58fcf7d L62); the cell stays empty
+				if !math.IsNaN(v) && !math.IsInf(v, 0) {
+					fmt.Fprintf(&b, `<c r="%s"%s><v>%s</v></c>`, ref, style, strconv.FormatFloat(v, 'f', -1, 64))
+				}
 			default:
 				if s := fmt.Sprint(v); s != "" {
 					fmt.Fprintf(&b, `<c r="%s"%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, ref, style, esc(s))

@@ -62,7 +62,12 @@ func like(q string) string {
 	if q == "" {
 		return ""
 	}
-	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
+	return "%" + likeEscape(q) + "%"
+}
+
+// likeEscape makes % and _ in text match themselves in a LIKE pattern.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // ---- merchants ----

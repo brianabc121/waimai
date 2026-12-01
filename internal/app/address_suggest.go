@@ -120,20 +120,20 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 				SELECT address_line AS line, address_unit AS unit, address_note AS note, dest_lat AS lat, dest_lng AS lng,
 					($3 <> '' AND customer_phone = $3 AND brand_id = $4) AS mine, created_at AS at, place_name AS pname, place_id AS pid
 				FROM orders WHERE branch_id=$1 AND service_type='delivery' AND address_line <> ''
-					AND ($2 = '' OR address_line ILIKE '%' || $2 || '%' OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
+					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT address_line, address_unit, address_note, lat, lng, ($3 <> '' AND phone = $3), updated_at, place_name, place_id
 				FROM store_members WHERE brand_id=$4 AND address_line <> '' AND `+liveMember+`
-					AND ($2 = '' OR address_line ILIKE '%' || $2 || '%' OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
+					AND ($2 = '' OR address_line ILIKE $5 OR addr_key(address_line) LIKE '%' || addr_key($2) || '%')
 				UNION ALL
 				SELECT a.address_line, a.address_unit, a.address_note, a.lat, a.lng, ($3 <> '' AND m.phone = $3), a.last_used_at,
 					a.place_name, a.place_id
 				FROM store_member_addresses a JOIN store_members m ON m.id = a.member_id
-				WHERE m.brand_id=$4 AND `+liveMember+` AND ($2 = '' OR a.address_line ILIKE '%' || $2 || '%'
+				WHERE m.brand_id=$4 AND `+liveMember+` AND ($2 = '' OR a.address_line ILIKE $5
 					OR addr_key(a.address_line) LIKE '%' || addr_key($2) || '%')
 			) x WHERE addr_key(line) <> '' AND ($2 <> '' OR mine)
 			ORDER BY addr_key(line), mine DESC, at DESC
-		) y ORDER BY mine DESC, at DESC LIMIT 12`, branchID, q, phone, brandID)
+		) y ORDER BY mine DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
 	if err != nil {
 		return nil, err
 	}

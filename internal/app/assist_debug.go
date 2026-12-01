@@ -521,8 +521,10 @@ func (a *App) debugCaseLines(ctx context.Context, c *assistCase, upTo int64) ([]
 	if c.Kind == "support" {
 		who = `CASE WHEN m.bot THEN 'assistant' WHEN m.sender='platform' THEN 'staff' ELSE 'customer' END`
 	}
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body FROM %s m
-		WHERE m.assist_case_id=$1 AND ($2 = 0 OR m.id <= $2) ORDER BY m.id LIMIT 30`, who, msgTable(c.Kind)), c.ID, upTo)
+	// the last 30, oldest first: what came just before the message looked at
+	// (review 58fcf7d L51)
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, who, kind, body FROM (SELECT m.id, %s AS who, m.kind, m.body FROM %s m
+		WHERE m.assist_case_id=$1 AND ($2 = 0 OR m.id <= $2) ORDER BY m.id DESC LIMIT 30) x ORDER BY id`, who, msgTable(c.Kind)), c.ID, upTo)
 	if err != nil {
 		return nil, err
 	}

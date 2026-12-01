@@ -633,7 +633,7 @@ func (a *App) writeJob(ctx context.Context, branchID, userID, jobID int64, in Jo
 			_, err = tx.Exec(ctx, `UPDATE hire_posts SET brand_id=$3, category=$4, title=$5, kind=$6, headcount=$7, pay_min=$8, pay_max=$9, pay_unit=$10,
 					pay_note=$11, shifts=$12, hours_note=$13, days_week=$14, hours_week=$15, perks=$16, langs=$17, experience=$18, permit=$19, body=$20,
 					lang=$21, photos=$22, status=$23, held=$24, flags=$25, tr='{}', updated_at=now(),
-					published_at = CASE WHEN $23 = 'published' THEN coalesce(published_at, now()) END
+					published_at = CASE WHEN $23 = 'published' THEN coalesce(published_at, now()) ELSE published_at END
 				WHERE id=$1 AND branch_id=$2`, jobID, branchID, br.ID, in.Category, in.Title, in.Kind, in.Headcount, in.PayMin, in.PayMax, in.PayUnit,
 				in.PayNote, shiftsJSON, in.HoursNote, in.DaysWeek, in.HoursWeek, in.Perks, langsJSON, in.Experience, in.Permit, in.Body, in.Lang,
 				photosJSON, status, status == "pending", chk.Flags)
@@ -1074,8 +1074,15 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	for _, p := range q.Perks {
 		where += ` AND ` + arg(p) + ` = ANY(j.perks)`
 	}
+	// only a language a job can ask for: anything else matches no job
+	// (and is never spelt into JSON by hand; review 58fcf7d L58)
 	if q.Lang != "" {
-		where += ` AND j.langs @> ` + arg(fmt.Sprintf(`[{"code":%q}]`, q.Lang)) + `::jsonb`
+		if slices.Contains(HireLangs, q.Lang) {
+			want, _ := json.Marshal([]map[string]string{{"code": q.Lang}})
+			where += ` AND j.langs @> ` + arg(string(want)) + `::jsonb`
+		} else {
+			where += ` AND false`
+		}
 	}
 	if s := strings.TrimSpace(q.Q); s != "" {
 		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"

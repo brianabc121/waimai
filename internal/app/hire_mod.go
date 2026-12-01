@@ -517,51 +517,61 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 		}
 		n++
 	}
-	// three days before
-	rows, err = a.DB.Query(ctx, `UPDATE hire_posts SET reminded_at=now() WHERE phase='open' AND status='published' AND reminded_at IS NULL
-		AND expires_at < now() + interval '3 days' AND expires_at > now() RETURNING branch_id, title`)
-	if err != nil {
-		return n, err
-	}
-	type due struct {
-		branch int64
-		title  string
-	}
-	soon, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
-		var d due
-		return d, r.Scan(&d.branch, &d.title)
-	})
-	if err != nil {
-		return n, err
-	}
-	for _, d := range soon {
-		if err := a.inTx(ctx, func(tx pgx.Tx) error {
-			return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.branch,
-				Text: fmt.Sprintf("你的职位“%s”3 天后到期。还要招人的话，到“员工 → 招聘”点“续期”。", d.title)})
-		}); err != nil {
-			return n, err
+	// three days before; the mark and the message are kept together, so a
+	// message that could not be queued is tried again (review 58fcf7d L47)
+	var told int
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE hire_posts SET reminded_at=now() WHERE phase='open' AND status='published' AND reminded_at IS NULL
+			AND expires_at < now() + interval '3 days' AND expires_at > now() RETURNING branch_id, title`)
+		if err != nil {
+			return err
 		}
-		n++
-	}
-	// interviews in the next two hours
-	rows, err = a.DB.Query(ctx, `UPDATE hire_applications SET interview = interview || '{"reminded": true}'
-		WHERE status='interview' AND interview ? 'at' AND NOT coalesce((interview->>'reminded')::boolean, false)
-			AND (interview->>'at')::timestamptz BETWEEN now() AND now() + interval '2 hours' RETURNING id`)
-	if err != nil {
-		return n, err
-	}
-	soonIV, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return n, err
-	}
-	for _, id := range soonIV {
-		if err := a.inTx(ctx, func(tx pgx.Tx) error {
-			return tellApplicant(ctx, tx, id, "interview_soon", "面试快到了", "Your interview is soon")
-		}); err != nil {
-			return n, err
+		type due struct {
+			branch int64
+			title  string
 		}
-		n++
+		soon, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
+			var d due
+			return d, r.Scan(&d.branch, &d.title)
+		})
+		if err != nil {
+			return err
+		}
+		for _, d := range soon {
+			if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.branch,
+				Text: fmt.Sprintf("你的职位“%s”3 天后到期。还要招人的话，到“员工 → 招聘”点“续期”。", d.title)}); err != nil {
+				return err
+			}
+		}
+		told = len(soon)
+		return nil
+	}); err != nil {
+		return n, err
 	}
+	n += told
+	// interviews in the next two hours, the same way
+	if err := a.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE hire_applications SET interview = interview || '{"reminded": true}'
+			WHERE status='interview' AND interview ? 'at' AND NOT coalesce((interview->>'reminded')::boolean, false)
+				AND (interview->>'at')::timestamptz BETWEEN now() AND now() + interval '2 hours' RETURNING id`)
+		if err != nil {
+			return err
+		}
+		soonIV, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		for _, id := range soonIV {
+			if err := tellApplicant(ctx, tx, id, "interview_soon", "面试快到了", "Your interview is soon"); err != nil {
+				return err
+			}
+		}
+		told = len(soonIV)
+		return nil
+	}); err != nil {
+		return n, err
+	}
+	n += told
 	// the morning round-up: between 9 and 11 in the store's time, once a day
 	rows, err = a.DB.Query(ctx, `WITH w AS (
 			SELECT x.branch_id, count(*) AS n FROM hire_applications x JOIN branches b ON b.id = x.branch_id

@@ -241,14 +241,14 @@ func (a *App) AdminStorageTrash(ctx context.Context, q string, page int) ([]Tras
 	}
 	q = strings.TrimSpace(q)
 	const where = ` FROM uploads u LEFT JOIN branches b ON b.id = u.branch_id
-		WHERE u.state='trashed' AND ($1 = '' OR u.key ILIKE '%' || $1 || '%' OR b.name ILIKE '%' || $1 || '%' OR u.kind = $1)`
+		WHERE u.state='trashed' AND ($1 = '' OR u.key ILIKE $2 OR b.name ILIKE $2 OR u.kind = $1)`
 	var total int
-	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+where, q).Scan(&total); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+where, q, like(q)).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT u.id, u.kind, u.key, u.mime, u.size, u.bucket='private', u.branch_id, coalesce(b.name, ''), u.trashed_at,
-		u.trashed_at + make_interval(days => CASE WHEN u.bucket='private' THEN $4::int ELSE $5::int END)`+where+`
-		ORDER BY u.trashed_at DESC, u.id DESC LIMIT $2 OFFSET $3`, q, trashPageSize, (page-1)*trashPageSize, PrivateTrashDays, storage.TrashDays)
+		u.trashed_at + make_interval(days => CASE WHEN u.bucket='private' THEN $5::int ELSE $6::int END)`+where+`
+		ORDER BY u.trashed_at DESC, u.id DESC LIMIT $3 OFFSET $4`, q, like(q), trashPageSize, (page-1)*trashPageSize, PrivateTrashDays, storage.TrashDays)
 	if err != nil {
 		return nil, 0, err
 	}

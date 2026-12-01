@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Rider work summary: per rider the trips, orders and distance of a period,
 // and below it every trip of the rider picked.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { get } from '../../api'
 import { money, t } from '../../i18n'
 import { session } from '../../session'
@@ -37,11 +37,17 @@ const range = () => `from=${from.value}&to=${to.value}` + (shift.value ? `&shift
 let seq = 0
 async function load() {
   if (!from.value || from.value > to.value) return
-  const mine = ++seq
+  const mine = ++seq, asked = range()
   try {
-    const r = await get<Report>(`/merchant/branches/${bid}/reports/riders?${range()}`)
+    const r = await get<Report>(`/merchant/branches/${bid}/reports/riders?${asked}`)
     if (mine !== seq) return
-    if (r.timezone !== tz.value) { tz.value = r.timezone; return }
+    if (r.timezone !== tz.value) {
+      tz.value = r.timezone
+      // the period bar starts over from the store's today: read again only
+      // when those are other days (review 58fcf7d M15: else the page stayed empty)
+      await nextTick()
+      if (range() !== asked) return
+    }
     report.value = r; error.value = ''
     if (who.value === null || !r.riders.some(x => x.id === who.value)) who.value = r.riders[0]?.id ?? null
     await loadDetail()

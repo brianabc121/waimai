@@ -33,14 +33,25 @@ const notice = ref('')
 const today = computed(() => dayOf(Date.now(), tz.value))
 
 const range = computed(() => !day.value ? ['', ''] : mode.value === 'day' ? [day.value, day.value] : [monthStart(day.value), monthEnd(day.value)])
+// guessed: the day was taken as today before the store's time zone was
+// known; that zone's today replaces it (review 58fcf7d M15: the page opened on
+// the wrong day). Only the last read counts.
+let guessed = '', seq = 0
 async function load() {
-  if (!day.value) day.value = today.value
+  if (!day.value) { day.value = today.value; guessed = day.value }
   const [from, to] = range.value
+  const mine = ++seq
   try {
     const d = await get<Attendance>(`/merchant/branches/${bid}/attendance?from=${from}&to=${to}`)
-    if (d.timezone !== tz.value) { tz.value = d.timezone }
+    if (mine !== seq) return
+    if (d.timezone !== tz.value) {
+      tz.value = d.timezone
+      // still the guessed day (not one picked meanwhile): the watch reads the store's today
+      if (guessed && day.value === guessed && day.value !== today.value) { guessed = ''; day.value = today.value; return }
+    }
+    guessed = ''
     data.value = d; error.value = ''
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { if (mine === seq) error.value = (e as Error).message }
 }
 onMounted(load)
 watch([mode, day], load)

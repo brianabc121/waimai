@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,12 +34,14 @@ const (
 	// seoNotifyLag: a change is told once it is this old, so that one
 	// written by a transaction still open is not passed over
 	seoNotifyLag = time.Minute
-	// googleJobsPerRun: Google gives 200 a day to begin with
-	googleJobsPerRun = 50
-	indexNowMax      = 10000
 )
 
 var (
+	// googleJobsPerRun: Google gives 200 a day to begin with
+	googleJobsPerRun = 50
+	// indexNowMax: the addresses a request to IndexNow takes
+	indexNowMax = 10000
+
 	// IndexNowURL and IndexingURL are where the notices go; tests point
 	// them at a server of their own.
 	IndexNowURL = "https://api.indexnow.org/indexnow"
@@ -68,10 +72,22 @@ func (a *App) notifyCursor(ctx context.Context, kind string) (cur, upTo time.Tim
 	return cur, upTo, first, err
 }
 
-// moveCursor moves kind's cursor from one time to another, if no one else
+// seoCursor is where a run got to: the time, and for the jobs told to
+// Google the last one told at that time (several can change at the same
+// time, more than a run tells; review 58fcf7d L55). allTold: every change
+// at that time was told.
+type seoCursor struct {
+	At time.Time
+	ID int64
+}
+
+const allTold = math.MaxInt64
+
+// moveCursor moves kind's cursor from one place to another, if no one else
 // moved it first; ok says this run has the stretch between.
-func (a *App) moveCursor(ctx context.Context, kind string, from, to time.Time) (bool, error) {
-	tag, err := a.DB.Exec(ctx, `UPDATE seo_notify_state SET cursor_at=$3 WHERE kind=$1 AND cursor_at=$2`, kind, from, to)
+func (a *App) moveCursor(ctx context.Context, kind string, from, to seoCursor) (bool, error) {
+	tag, err := a.DB.Exec(ctx, `UPDATE seo_notify_state SET cursor_at=$4, cursor_id=$5 WHERE kind=$1 AND cursor_at=$2 AND cursor_id=$3`,
+		kind, from.At, from.ID, to.At, to.ID)
 	return err == nil && tag.RowsAffected() == 1, err
 }
 
@@ -104,7 +120,8 @@ func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
 	if err != nil || first || !upTo.After(cur) {
 		return 0, err
 	}
-	if ok, err := a.moveCursor(ctx, "indexnow", cur, upTo); !ok {
+	from, to := seoCursor{cur, allTold}, seoCursor{upTo, allTold}
+	if ok, err := a.moveCursor(ctx, "indexnow", from, to); !ok {
 		return 0, err
 	}
 	urls, err := a.changedURLs(ctx, cur, upTo)
@@ -113,7 +130,7 @@ func (a *App) notifyIndexNow(ctx context.Context, rules SEORules) (int, error) {
 	}
 	if err != nil {
 		// the next run tries the same stretch again
-		_, _ = a.moveCursor(ctx, "indexnow", upTo, cur)
+		_, _ = a.moveCursor(ctx, "indexnow", to, from)
 	}
 	a.notifyDone(ctx, "indexnow", len(urls), err)
 	return len(urls), err
@@ -131,10 +148,12 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 		}
 	}
 	// a store taken down is told too: search engines read its 410
-	rows, err := a.DB.Query(ctx, `SELECT `+pageBrandSel+`, coalesce(b.country_code, ''), b.menu_langs_off
+	// everything in the stretch, however much: the cursor moves past it
+	// (review 58fcf7d L55); IndexNow takes it 10,000 at a time
+	rows, err := a.DB.Query(ctx, `SELECT DISTINCT ON (br.id) `+pageBrandSel+`, coalesce(b.country_code, ''), b.menu_langs_off
 		FROM seo_page_changes c JOIN branches b ON b.id = c.branch_id JOIN merchants m ON m.id = b.merchant_id
 		JOIN brands br ON br.branch_id = b.id
-		WHERE c.changed_at > $1 AND c.changed_at <= $2 ORDER BY br.id LIMIT 5000`, from, to)
+		WHERE c.changed_at > $1 AND c.changed_at <= $2 ORDER BY br.id`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -168,11 +187,11 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 	// jobs, second-hand listings and posts (each in the language it was
 	// written in), and people's pages; one taken down is told too
 	for _, q := range []struct{ sql, path string }{
-		{`SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL ORDER BY id LIMIT 5000`, "/jobs/%d"},
-		{`SELECT id, lang FROM market_listings WHERE seo_at > $1 AND seo_at <= $2 ORDER BY id LIMIT 5000`, "/market/%d"},
+		{`SELECT id, lang FROM hire_posts WHERE seo_at > $1 AND seo_at <= $2 AND published_at IS NOT NULL ORDER BY id`, "/jobs/%d"},
+		{`SELECT id, lang FROM market_listings WHERE seo_at > $1 AND seo_at <= $2 ORDER BY id`, "/market/%d"},
 		// a post set for later is told when it goes out
 		{`SELECT id, lang FROM posts WHERE ((seo_at > $1 AND seo_at <= $2) OR (publish_at > $1 AND publish_at <= $2)) AND publish_at <= $2
-			ORDER BY id LIMIT 5000`, "/p/%d"},
+			ORDER BY id`, "/p/%d"},
 	} {
 		rows, err = a.DB.Query(ctx, q.sql, from, to)
 		if err != nil {
@@ -195,7 +214,7 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 			return nil, err
 		}
 	}
-	rows, err = a.DB.Query(ctx, `SELECT handle FROM community_profiles WHERE seo_at > $1 AND seo_at <= $2 AND handle <> '' ORDER BY customer_id LIMIT 5000`, from, to)
+	rows, err = a.DB.Query(ctx, `SELECT handle FROM community_profiles WHERE seo_at > $1 AND seo_at <= $2 AND handle <> '' ORDER BY customer_id`, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -228,22 +247,23 @@ func (a *App) sendIndexNow(ctx context.Context, key string, urls []string) error
 	sort.Strings(hosts)
 	var errs []error
 	for _, h := range hosts {
-		list := byHost[h]
-		if len(list) > indexNowMax {
-			list = list[:indexNowMax]
-		}
+		all := byHost[h]
 		scheme := "https"
-		if strings.HasPrefix(list[0], "http://") {
+		if strings.HasPrefix(all[0], "http://") {
 			scheme = "http"
 		}
-		body, _ := json.Marshal(map[string]any{"host": h, "key": key, "keyLocation": scheme + "://" + h + "/" + key + ".txt", "urlList": list})
-		status, err := postJSON(ctx, IndexNowURL, "", body)
-		if err == nil && status != http.StatusOK && status != http.StatusAccepted {
-			err = fmt.Errorf("IndexNow answered %d for %s", status, h)
-		}
-		a.notifyLog(ctx, "indexnow", h, fmt.Sprintf("%d", len(list)), status, err)
-		if err != nil {
-			errs = append(errs, err)
+		// a request takes 10,000; the rest go in the next ones
+		for list := range slices.Chunk(all, indexNowMax) {
+			body, _ := json.Marshal(map[string]any{"host": h, "key": key, "keyLocation": scheme + "://" + h + "/" + key + ".txt", "urlList": list})
+			status, err := postJSON(ctx, IndexNowURL, "", body)
+			if err == nil && status != http.StatusOK && status != http.StatusAccepted {
+				err = fmt.Errorf("IndexNow answered %d for %s", status, h)
+			}
+			a.notifyLog(ctx, "indexnow", h, fmt.Sprintf("%d", len(list)), status, err)
+			if err != nil {
+				errs = append(errs, err)
+				break
+			}
 		}
 	}
 	return errors.Join(errs...)
@@ -281,8 +301,12 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 	if mall == "" {
 		return 0, nil
 	}
-	cur, upTo, first, err := a.notifyCursor(ctx, "google_jobs")
-	if err != nil || first || !upTo.After(cur) {
+	curAt, upTo, first, err := a.notifyCursor(ctx, "google_jobs")
+	if err != nil || first || !upTo.After(curAt) {
+		return 0, err
+	}
+	cur := seoCursor{At: curAt}
+	if err := a.DB.QueryRow(ctx, `SELECT cursor_id FROM seo_notify_state WHERE kind='google_jobs'`).Scan(&cur.ID); err != nil {
 		return 0, err
 	}
 	off, err := a.jobsOffCountries(ctx)
@@ -296,7 +320,8 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		live bool
 	}
 	rows, err := a.DB.Query(ctx, `SELECT j.id, j.lang, j.seo_at, (`+jobLiveSQL+`)`+jobFromSQL+`
-		WHERE j.seo_at > $2 AND j.seo_at <= $3 AND j.published_at IS NOT NULL ORDER BY j.seo_at, j.id LIMIT $4`, off, cur, upTo, googleJobsPerRun)
+		WHERE (j.seo_at, j.id) > ($2, $5) AND j.seo_at <= $3 AND j.published_at IS NOT NULL ORDER BY j.seo_at, j.id LIMIT $4`,
+		off, cur.At, upTo, googleJobsPerRun, cur.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -313,9 +338,10 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	to := upTo
+	to := seoCursor{upTo, allTold}
 	if len(jobs) == googleJobsPerRun {
-		to = jobs[len(jobs)-1].at // the rest next time
+		// the rest next time, those changed at the same time as the last too
+		to = seoCursor{jobs[len(jobs)-1].at, jobs[len(jobs)-1].id}
 	}
 	if ok, err := a.moveCursor(ctx, "google_jobs", cur, to); !ok {
 		return 0, err
@@ -328,7 +354,7 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 			return 0, err
 		}
 	}
-	sent := 0
+	sent, told := 0, cur
 	for _, j := range jobs {
 		lang := j.lang
 		if !IsLang(lang) {
@@ -344,11 +370,11 @@ func (a *App) notifyGoogleJobs(ctx context.Context, rules SEORules) (int, error)
 		a.notifyLog(ctx, "google_jobs", u, action, status, err)
 		if err != nil {
 			// this one and the ones after it, next time (out of quota, most likely)
-			_, _ = a.moveCursor(ctx, "google_jobs", to, j.at.Add(-time.Microsecond))
+			_, _ = a.moveCursor(ctx, "google_jobs", to, told)
 			a.notifyDone(ctx, "google_jobs", sent, err)
 			return sent, err
 		}
-		sent++
+		sent, told = sent+1, seoCursor{j.at, j.id}
 	}
 	a.notifyDone(ctx, "google_jobs", sent, nil)
 	return sent, nil

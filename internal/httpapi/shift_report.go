@@ -67,6 +67,13 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 		return
 	}
 	w := words(c)
+	if !r.Enabled || r.Total.Takings == nil {
+		// a day without shifts has nothing to put in columns: said so, not a
+		// crash (review 58fcf7d M14)
+		sendXLSX(c, "shifts_"+r.Day, xlsx.Sheet{Name: w("班次报表", "Shift report"), Rows: [][]any{
+			{w("班次日 ", "Shift day ") + r.Day}, {w("这天没有开班次", "There were no shifts on this day")}}})
+		return
+	}
 	m := func(v int64) float64 { return float64(v) / 100 }
 	cols := append(append([]app.ShiftColumn{}, r.Shifts...), r.Total)
 	name := func(x app.ShiftColumn) string {

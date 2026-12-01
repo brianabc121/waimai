@@ -37,6 +37,7 @@ type AdminGroup struct {
 	PlatformStaffOnly bool       `json:"platform_staff_only"`
 	OffersPaused      *time.Time `json:"offers_paused_until,omitempty"`
 	PausedNote        string     `json:"paused_note,omitempty"`
+	StaffOnlyNote     string     `json:"staff_only_note,omitempty"`
 	DissolvedNote     string     `json:"dissolved_note,omitempty"`
 	Speak             string     `json:"speak"`
 	CreatedAt         time.Time  `json:"created_at"`
@@ -62,7 +63,7 @@ func (a *App) AdminGroups(ctx context.Context, f AdminGroupFilter) ([]AdminGroup
 			(SELECT count(*) FROM chat_group_messages m WHERE m.group_id = g.id AND m.created_at > now() - interval '7 days'),
 			(SELECT count(*) FROM content_reports r WHERE r.created_at > now() - interval '7 days' AND (r.target_kind = 'group' AND r.target_id = g.id
 				OR r.target_kind = 'gmsg' AND r.target_id IN (SELECT id FROM chat_group_messages WHERE group_id = g.id))),
-			g.status, g.platform_staff_only, g.offers_paused_until, g.paused_note, g.dissolved_note, g.speak, g.created_at
+			g.status, g.platform_staff_only, g.offers_paused_until, g.paused_note, g.staff_only_note, g.dissolved_note, g.speak, g.created_at
 		FROM chat_groups g JOIN branches b ON b.id = g.branch_id JOIN brands br ON br.id = g.brand_id
 		WHERE b.deleted_at IS NULL AND ($1 = '' OR b.country_code = $1)
 			AND ($2 = '' OR g.name ILIKE '%' || $2 || '%' OR b.name ILIKE '%' || $2 || '%' OR br.name ILIKE '%' || $2 || '%')
@@ -80,7 +81,7 @@ func (a *App) AdminGroups(ctx context.Context, f AdminGroupFilter) ([]AdminGroup
 		var x AdminGroup
 		var city string
 		err := r.Scan(&x.ID, &x.BranchID, &x.Store, &x.Brand, &x.Country, &city, &x.Name, &x.Members, &x.Joined, &x.Left, &x.Messages,
-			&x.Reports, &x.Status, &x.PlatformStaffOnly, &x.OffersPaused, &x.PausedNote, &x.DissolvedNote, &x.Speak, &x.CreatedAt)
+			&x.Reports, &x.Status, &x.PlatformStaffOnly, &x.OffersPaused, &x.PausedNote, &x.StaffOnlyNote, &x.DissolvedNote, &x.Speak, &x.CreatedAt)
 		x.City = city
 		if x.OffersPaused != nil && !x.OffersPaused.After(time.Now()) {
 			x.OffersPaused = nil
@@ -232,12 +233,12 @@ func (a *App) ActOnGroup(ctx context.Context, actor AdminActor, id int64, in Adm
 			}
 			text = fmt.Sprintf("客户群“%s”可以发优惠了。", g.Name)
 		case "staff_only":
-			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET platform_staff_only=true, paused_note=$2 WHERE id=$1`, id, in.Note); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET platform_staff_only=true, staff_only_note=$2 WHERE id=$1`, id, in.Note); err != nil {
 				return err
 			}
 			text = fmt.Sprintf("平台把客户群“%s”设为只有店员能说话。原因：%s", g.Name, orDash(in.Note))
 		case "open_up":
-			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET platform_staff_only=false WHERE id=$1`, id); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE chat_groups SET platform_staff_only=false, staff_only_note='' WHERE id=$1`, id); err != nil {
 				return err
 			}
 			text = fmt.Sprintf("客户群“%s”的顾客又可以说话了。", g.Name)

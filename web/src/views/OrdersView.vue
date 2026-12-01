@@ -131,7 +131,8 @@ const riders = ref<RiderInfo[]>([])
 // ?order=ID opens that order (from the cooking progress page)
 const selectedId = ref<number | null>(Number(useRoute().query.order) || null)
 const error = ref('')
-const sound = ref(localStorage.getItem('order-sound') !== 'off')
+// storage the browser refuses (a private window, blocked site data) does not stop the page (review 58fcf7d L25)
+const sound = ref((() => { try { return localStorage.getItem('order-sound') !== 'off' } catch { return true } })())
 const now = useNow(15000)
 
 let knownPending = new Set<number | string>()
@@ -154,7 +155,11 @@ function chime() {
 }
 
 async function load() {
-  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?scope=${scope.value}`)
+  const asked = scope.value
+  const r = await get<{ orders: Order[] }>(`/merchant/branches/${bid}/orders?scope=${asked}`)
+  // switched between "in progress" and "history" meanwhile: this answer is
+  // the other list's, and must not set what rings (review 58fcf7d M16)
+  if (asked !== scope.value) return
   orders.value = r.orders
   if (scope.value === 'active') {
     // a new order, or a customer's add-on waiting to be confirmed, rings
@@ -184,7 +189,11 @@ const unread = (o: Order) => !!o.delivery && o.delivery.status === 'assigned' &&
 const selected = computed(() => orders.value.find(o => o.id === selectedId.value) ?? null)
 const pendingCount = computed(() => orders.value.filter(o => o.acceptance_status === 'pending').length)
 
-function toggleSound() { sound.value = !sound.value; localStorage.setItem('order-sound', sound.value ? 'on' : 'off'); if (sound.value) chime() }
+function toggleSound() {
+  sound.value = !sound.value
+  try { localStorage.setItem('order-sound', sound.value ? 'on' : 'off') } catch { /* for this visit only */ }
+  if (sound.value) chime()
+}
 function setScope(s: 'active' | 'history') { scope.value = s; selectedId.value = null; first = true; void refreshNow() }
 
 async function act(o: Order, action: string, body: Record<string, unknown> = {}, headers?: Record<string, string>) {
@@ -226,6 +235,8 @@ function assign(o: Order, e: Event) {
 
 const failed = (o: Order) => o.acceptance_status === 'accepted' && o.fulfillment_status === 'delivery_failed'
 const redeliverTo = ref(0)
+// the rider picked for one failed order is not carried to the next (review 58fcf7d L24)
+watch(selectedId, () => { redeliverTo.value = 0 })
 function redeliver(o: Order) {
   const id = redeliverTo.value || o.delivery?.rider_id || 0
   if (id) void act(o, 'redeliver', { rider_id: id })
