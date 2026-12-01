@@ -87,6 +87,9 @@ func (a *App) SaveNickname(ctx context.Context, customerID int64, nickname strin
 	if utf8.RuneCountInString(nickname) > 20 {
 		return nil, ErrValidation("the nickname is at most 20 characters")
 	}
+	if err := checkReservedName(nickname); err != nil {
+		return nil, err
+	}
 	// the name is public in the community: once in 7 days, through the word list (§9.3)
 	dated, err := a.checkNewName(ctx, customerID, nickname)
 	if err != nil {

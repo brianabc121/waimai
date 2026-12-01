@@ -679,7 +679,8 @@ func dropSessions(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `DELETE FROM sessions s USING users u WHERE u.id = s.user_id AND NOT u.is_platform_admin
 		AND NOT EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id
 			JOIN merchants m ON m.id = b.merchant_id
-			WHERE r.user_id = u.id AND b.deleted_at IS NULL AND m.deleted_at IS NULL)`)
+			WHERE r.user_id = u.id AND b.deleted_at IS NULL AND m.deleted_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM news_editors e WHERE e.user_id = u.id AND e.active)`)
 	return err
 }
 

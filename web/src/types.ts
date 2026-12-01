@@ -302,7 +302,9 @@ export interface RiderInfo extends StaffMember { lat: number | null; lng: number
 export interface Tracking { active: boolean; rider_name?: string; rider_phone?: string; lat: number | null; lng: number | null; located_at: string | null; dest_lat: number | null; dest_lng: number | null; distance_m: number | null }
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean
   // the mobile number the account signs in and resets its password with, when verified (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
-  phone?: string; phone_verified?: boolean }
+  phone?: string; phone_verified?: boolean
+  // works on the news (docs/NEWS_DESIGN.md §6.10)
+  news_editor?: { name: string; slug: string; can_review: boolean } }
 // Where a sign-in leads (docs/STAFF_ACCESS_DESIGN.md §5).
 export type Entry = 'office' | 'work' | 'admin'
 

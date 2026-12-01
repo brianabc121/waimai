@@ -48,7 +48,7 @@ var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.p
 // postSEOSQL: a post (p) search engines are given (§8.7): out and passed;
 // a store's always, a customer's with something in it, from someone who
 // allows it, in a city whose plaza the platform did not keep out (§13.2).
-var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now()
+var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL
 	AND (p.author = 'brand' OR ((char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
 		AND ` + writerOKSQL("p.customer_id") + `
 		AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = p.plaza_id AND pz.seo_plaza_off)))`

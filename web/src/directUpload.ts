@@ -57,6 +57,8 @@ export async function uploadImage(base: string, file: Blob): Promise<string> {
 export function ticketPath(target: string): string {
   const branch = target.match(/^\/merchant\/branches\/\d+/)
   if (branch) return branch[0] + '/uploads'
+  // the news desk's pictures: a news editor may not ask the platform's own
+  if (target.startsWith('/admin/news/')) return '/admin/news/uploads'
   return '/' + target.split('/')[1] + '/uploads' // /customer, /rider, /admin
 }
 

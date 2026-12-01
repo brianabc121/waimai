@@ -590,6 +590,8 @@ func (a *App) CleanSame(ctx context.Context, actor AdminActor, caseID int64, rul
 			err = tx.QueryRow(ctx, `SELECT same_key FROM posts WHERE id=$1`, target).Scan(&key)
 		case "comment":
 			err = tx.QueryRow(ctx, `SELECT same_key FROM post_comments WHERE id=$1`, target).Scan(&key)
+		case "news_comment":
+			err = tx.QueryRow(ctx, `SELECT same_key FROM news_comments WHERE id=$1`, target).Scan(&key)
 		}
 		if err != nil && !isNoRows(err) {
 			return err
@@ -600,6 +602,8 @@ func (a *App) CleanSame(ctx context.Context, actor AdminActor, caseID int64, rul
 		rows, err := tx.Query(ctx, `SELECT 'post', id FROM posts WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
 				AND status NOT IN ('deleted', 'removed')
 			UNION ALL SELECT 'comment', id FROM post_comments WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
+				AND status NOT IN ('deleted', 'removed')
+			UNION ALL SELECT 'news_comment', id FROM news_comments WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
 				AND status NOT IN ('deleted', 'removed')`, key)
 		if err != nil {
 			return err

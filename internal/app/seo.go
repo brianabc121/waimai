@@ -200,6 +200,8 @@ func (a *App) slugTarget(ctx context.Context, slug string) (p *pageBrand, moved 
 // have. Each address comes in every language search engines are given,
 // with when it last changed.
 func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc string, ok bool, err error) {
+	// the news archive is one sitemap a month: ?m=2026-11 (NEWS_DESIGN §10)
+	path, query, _ := strings.Cut(path, "?")
 	site, err := a.SiteFor(ctx, host)
 	if err != nil {
 		return "", false, err
@@ -232,9 +234,17 @@ func (a *App) Sitemap(ctx context.Context, host, reqOrigin, path string) (doc st
 		}
 		return urlset(urls), true, nil
 	}
+	if strings.HasPrefix(path, "/sitemap-news") {
+		q, _ := url.ParseQuery(query)
+		return a.newsSitemaps(ctx, origin, path, q.Get("m"))
+	}
 	switch path {
 	case "/sitemap.xml":
-		return sitemapIndex(origin, "/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"), true, nil
+		news, err := a.newsSitemapPaths(ctx)
+		if err != nil {
+			return "", false, err
+		}
+		return sitemapIndex(origin, append([]string{"/sitemap-mall.xml", "/sitemap-stores.xml", "/sitemap-jobs.xml", "/sitemap-market.xml", "/sitemap-plaza.xml"}, news...)...), true, nil
 	case "/sitemap-mall.xml":
 		urls, err := a.mallURLs(ctx, origin)
 		if err != nil {

@@ -55,7 +55,7 @@ export function storeURL(b: { store_no?: number; slug: string }): string {
 // store's own page does not have. Its messages keep to the store and the
 // platform's support (docs/IM_UX_DESIGN.md §5.9).
 // The plaza and people's pages are the platform's too (docs/FEED_PLAZA_DESIGN.md §7.1).
-const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks)(\/|$))/
+const mallOnly = /^\/(mall(\/|$)|s\/|plaza(\/|$)|news(\/|$)|u\/|me\/(favorites|wallet|support|reviews|apply|about|feedback|help|privacy|blocks|news)(\/|$))/
 export function ownSiteRedirect(path: string): string | null {
   if (!ownSite()) return null
   if (path === '/checkout' || path === '/me/support/chat') return null

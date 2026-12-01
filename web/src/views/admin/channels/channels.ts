@@ -14,7 +14,7 @@ export interface ChannelRules {
   market_sample_pct: number; market_categories: string[]; market_fill_day: number
 }
 export interface ChannelCountry {
-  code: string; jobs_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
+  code: string; jobs_on: boolean; news_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
 }
 export interface ChannelSettings {
   rules: ChannelRules; countries: ChannelCountry[]; min_wages: MinWage[]; hire_categories: HireCategory[]; perks: string[]; country_perks: string[]
@@ -40,7 +40,7 @@ extend({
   'ad.ch.intro': ['按国家开关求职招聘、调年龄和福利；平台填的当地最低工资只做参考提示，不拦职位。', 'Turn jobs on by country, set ages and perks. The minimum wages here are hints on the form, never a block.'],
   'ad.ch.countries': ['国家', 'Countries'], 'ad.ch.code': ['国家', 'Country'], 'ad.ch.stores': ['门店', 'Stores'],
   'ad.ch.jobs_on': ['求职招聘', 'Jobs'], 'ad.ch.apply_age': ['投递年龄', 'Age to apply'], 'ad.ch.perks': ['本国福利', 'Local perks'],
-  'ad.ch.market': ['二手闲置', 'Market'], 'ad.ch.m.open': ['开放', 'Open'], 'ad.ch.m.view': ['只看', 'View only'], 'ad.ch.m.off': ['关闭', 'Off'],
+  'ad.ch.news_on': ['新闻', 'News'], 'ad.ch.market': ['二手闲置', 'Market'], 'ad.ch.m.open': ['开放', 'Open'], 'ad.ch.m.view': ['只看', 'View only'], 'ad.ch.m.off': ['关闭', 'Off'],
   'ad.ch.market_age': ['发闲置年龄', 'Age to sell'], 'ad.ch.local_phone': ['要本地手机号', 'Local phone needed'],
   'ad.ch.default': ['默认（未保存）', 'Default (not saved)'], 'ad.ch.save': ['保存', 'Save'], 'ad.ch.saved': ['已保存', 'Saved'],
   'ad.ch.rules': ['招聘规则', 'Job rules'],

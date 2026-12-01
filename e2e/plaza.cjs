@@ -244,6 +244,9 @@ await other.check(tid('login-agree'))
 await other.click(tid('login-send'))
 await other.waitForURL('**/plaza')
 await other.waitForSelector(tid('plaza'))
+// the page either opens the city list itself or settles on a city once the
+// list has loaded; decide only after one of the two
+await other.waitForFunction(() => document.querySelector('[data-testid=plaza-cities]') || document.querySelector('[data-testid=plaza][data-city]'))
 if (!(await other.locator(tid('plaza-cities')).count())) await other.click(tid('plaza-city'))
 await other.click(`${tid('city')}[data-id="${makati.id}"]`)
 await other.waitForSelector(`${tid('plaza')}[data-city="${makati.id}"]`)

@@ -22,6 +22,8 @@ export interface TagOrder { order_id: number; store: PostFace; brand_id: number;
 export interface CustomerPostIn {
   body: string; photos: PostPhoto[]; topic: string; order_id: number; items: number[]
   at?: [number, number] | null; plaza_id: number; anyway?: boolean; lang?: string
+  // a news passed on (docs/NEWS_DESIGN.md §5.5)
+  news_id?: number
 }
 export interface PersonPage {
   handle: string; name: string; avatar: boolean; city?: string; posts: number; likes: number; hidden: boolean

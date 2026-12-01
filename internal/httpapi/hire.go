@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -611,11 +612,19 @@ func (s *Server) saveChannelRules(c *gin.Context) {
 }
 
 func (s *Server) saveChannelCountry(c *gin.Context) {
-	var in app.ChannelCountry
+	code := strings.ToUpper(c.Param("code"))
+	// what the page leaves out (the news switch, on an older page) stays
+	in, err := s.App.ChannelCountryOf(c, code)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	// a list read into is written over in place: never the cached one's
+	in.Perks = slices.Clone(in.Perks)
 	if !bind(c, &in) {
 		return
 	}
-	in.Code = strings.ToUpper(c.Param("code"))
+	in.Code = code
 	out, err := s.App.SaveChannelCountry(c, adminActor(c), in)
 	reply(c, gin.H{"country": out}, err)
 }

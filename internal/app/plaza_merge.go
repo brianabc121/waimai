@@ -152,6 +152,8 @@ func mergePlazasTx(ctx context.Context, tx pgx.Tx, into int64, from []int64, aut
 		`UPDATE posts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE market_listings SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 		`UPDATE community_profiles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE news_articles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
+		`UPDATE news_sources SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
 	} {
 		if _, err := tx.Exec(ctx, q, into, from); err != nil {
 			return err

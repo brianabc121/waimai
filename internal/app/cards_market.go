@@ -171,7 +171,7 @@ func (a *App) storeOpenJobs(ctx context.Context, branchID int64, limit int) ([]C
 	return out, rows.Err()
 }
 
-// marketLinkCard is the card a link to a listing or a job is.
+// marketLinkCard is the card a link to a listing, a job or a news is.
 func marketLinkCard(path string) (CardRef, bool) {
 	if m := marketLinkRe.FindStringSubmatch(path); m != nil {
 		var id int64
@@ -183,5 +183,5 @@ func marketLinkCard(path string) (CardRef, bool) {
 		_, _ = fmt.Sscan(m[1], &id)
 		return CardRef{K: "job", ID: id}, id > 0
 	}
-	return CardRef{}, false
+	return newsLinkCard(path) // news_read.go
 }
