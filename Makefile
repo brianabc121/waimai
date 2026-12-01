@@ -108,6 +108,7 @@ e2e:
 	$(E2E_NODE) e2e/seo.cjs
 	$(E2E_NODE) e2e/news.cjs
 	$(E2E_NODE) e2e/news2.cjs
+	$(E2E_NODE) e2e/news3.cjs
 	$(E2E_NODE) e2e/orders.cjs
 	$(E2E_NODE) e2e/media.cjs
 	$(E2E_NODE) e2e/mall.cjs

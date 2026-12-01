@@ -3,7 +3,7 @@
 // The prefix is nw.
 import { del, get, post, put } from './api'
 import { extend, intlTag, locale, t } from './i18n'
-import { mall } from './mall'
+import { mallCountry } from './mall'
 import { plaza } from './plaza'
 import type { CardView } from './cards'
 import type { PostFace } from './posts'
@@ -53,11 +53,10 @@ export interface NewsAuthor { author: NewsByline; items: NewsCard[]; more: boole
 const lang = () => `lang=${encodeURIComponent(locale.value)}`
 // where the reader is: the plaza's city, else the mall's country
 export function newsWhere(): string {
-  const cc = mall.loc?.region?.country_code || ''
-  return `plaza=${plaza.city || 0}&cc=${encodeURIComponent(cc)}`
+  return `plaza=${plaza.city || 0}&cc=${encodeURIComponent(mallCountry())}`
 }
 export const newsHome = (q: { section: string; kind?: string; q: string; offset: number }, plazaID = plaza.city) =>
-  get<NewsHome>(`/news/home?plaza=${plazaID || 0}&cc=${encodeURIComponent(mall.loc?.region?.country_code || '')}&section=${encodeURIComponent(q.section)}`
+  get<NewsHome>(`/news/home?plaza=${plazaID || 0}&cc=${encodeURIComponent(mallCountry())}&section=${encodeURIComponent(q.section)}`
     + `&kind=${q.kind ?? ''}&q=${encodeURIComponent(q.q)}&offset=${q.offset}&${lang()}`)
 export const newsOn = (cc: string) => get<{ on: boolean }>(`/news/on?cc=${encodeURIComponent(cc)}`).then(r => r.on)
 export const newsDetail = (id: number) => get<NewsView>(`/news/${id}?${newsWhere()}&${lang()}`)
@@ -69,8 +68,20 @@ export const deleteMyNewsComment = (id: number) => del(`/customer/news-comments/
 export const likeNewsComment = (id: number, on: boolean) => put<{ likes: number; liked: boolean }>(`/news-comments/${id}/like`, { on })
 export const likeNews = (id: number, on: boolean) => put<{ likes: number; liked: boolean }>(`/news/${id}/like`, { on })
 export const saveNews = (id: number, on: boolean) => put<{ saves: number; saved: boolean }>(`/news/${id}/save`, { on })
-export const viewedNews = (id: number) => post(`/news/${id}/view`, {})
-export const sharedNews = (id: number, way: 'link' | 'system' | 'card') => post(`/news/${id}/share`, { way })
+// a reading (§6.8): the share code it came by, where from (search, push), or reading to the end
+export const viewedNews = (id: number, v: { s?: string; from?: string; done?: boolean } = {}) =>
+  post(`/news/${id}/view?cc=${encodeURIComponent(mallCountry())}`, v)
+export type NewsShareWay = 'link' | 'system' | 'card' | 'group' | 'image' | 'wechat' | 'whatsapp' | 'line' | 'telegram' | 'facebook' | 'viber' | 'messenger'
+// a forwarding: its code goes on the link (/news/12345?s=k7Qm2xPa, §5.5). The
+// page makes the code up, so that the link is ready in the tap that copies or
+// shares it (Safari refuses one that waits for the server), and tells us after.
+export const sharedNews = (id: number, way: NewsShareWay, code = '') => post<{ ok: boolean; code: string }>(`/news/${id}/share`, { way, code }).then(r => r.code)
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+export function newsShareCode(): string {
+  const b = new Uint8Array(8)
+  crypto.getRandomValues(b)
+  return [...b].map(x => CODE_LETTERS[x % CODE_LETTERS.length]).join('')
+}
 export const myNewsSaves = (offset = 0) => get<{ items: NewsCard[]; more: boolean }>(`/customer/news/saves?offset=${offset}&${lang()}`)
 export const myNewsComments = (offset = 0) => get<{ items: MyNewsComment[]; more: boolean }>(`/customer/news/comments?offset=${offset}`)
 export const newsAuthor = (slug: string, offset = 0) => get<NewsAuthor>(`/news/author/${encodeURIComponent(slug)}?offset=${offset}&${lang()}`)
@@ -79,10 +90,33 @@ export const newsList = (q: { place?: string; sub?: string; topic?: string }, of
 export const translateNews = (id: number) => post<NewsTranslation>(`/news/${id}/translate`, { lang: locale.value })
 export const COMPLAINT_REASONS = ['copyright', 'privacy', 'false', 'other'] as const
 export const complainNews = (id: number, c: { reason: string; body: string; email: string; website: string }) => post(`/news/${id}/complaints`, c)
+// the third batch: "今日要闻" on the mall's home, a reader's pushes (§5.1, §5.7)
+export const newsToday = () => get<{ items: NewsCard[] }>(`/news/today?${newsWhere()}&${lang()}`).then(r => r.items)
+export interface NewsPrefs { alert: boolean; daily: boolean; country: string; plaza_id: number; city: string; devices: number }
+export const newsPrefs = () => get<NewsPrefs>('/customer/news/prefs')
+export const setNewsPrefs = (p: { alert?: boolean; daily?: boolean }) => put<NewsPrefs>('/customer/news/prefs', p)
 export const newsTextPage = (which: 'about' | 'policy') => get<{ title: string; lines: string[] }>(`/news/pages/${which}?${lang()}`)
 
 // ---- what the pages show ----
 export const newsPath = (id: number) => `/news/${id}`
+
+// The code of the link a reader came by (?s=…), kept a week: if they sign up
+// meanwhile, the news passed on brought them (§5.5). customer.ts claims it
+// (under the same name) once they are signed in.
+export function keepNewsCode(code: string) {
+  if (!/^[A-Za-z0-9]{8}$/.test(code)) return
+  try { localStorage.setItem('news-came-by', JSON.stringify({ code, at: Date.now() })) } catch { /* a private window */ }
+}
+
+// where this reading came from: a push's link, or a search engine when the
+// news is the first page of the visit (a later page of it did not come from there)
+export function newsFrom(query: Record<string, unknown>, cameFrom: string, firstPage: boolean): string {
+  if (query.from === 'push') return 'push'
+  return firstPage && cameFrom === 'search' ? 'search' : ''
+}
+
+// WeChat's own browser: its share is the "···" at the top right (§5.5)
+export const inWeChat = () => typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent)
 
 // newsTime: "18:30" today, "12月1日 18:30" this year, the date before
 export function newsTime(iso: string, now = new Date()): string {
@@ -245,4 +279,35 @@ extend({
   'nw.cp_send': ['提交', 'Send'],
   'nw.cp_sent': ['已收到，我们会在 2 个工作日内处理并回复你', 'Received. We handle it within 2 working days and write back'],
   'nw.cp_limit': ['提交太频繁了，一小时后再试', 'Too many reports from here: try again in an hour'],
+  // the third batch: pushes, sharing out, 今日要闻, Google
+  'nw.my_push': ['推送设置', 'Notifications'],
+  'nw.p_alert': ['安全提醒', 'Safety alerts'],
+  'nw.p_alert_h': ['台风停课、使馆安全提醒、重大事故，每天最多 2 条', 'Typhoon closures, embassy warnings, major accidents: 2 a day at most'],
+  'nw.p_daily': ['每日要闻', 'Morning news'],
+  'nw.p_daily_h': ['每天早上 8 点推一条当天最重要的本地新闻', 'At 8 every morning, the most important local news of the day'],
+  'nw.p_where': ['推送 {place} 的新闻（跟着你最近看的新闻频道）', 'News of {place} (where you last read the news)'],
+  'nw.p_nowhere': ['打开一次新闻频道，就会推送你所在地方的新闻', 'Open the news once to get the news of where you are'],
+  'nw.p_no_device': ['这个浏览器还没打开提醒，打开后才收得到推送', 'Reminders are off in this browser: turn them on to get pushes'],
+  'nw.p_other_devices': ['推送会发到你打开过提醒的其他设备；这个浏览器还没打开', 'Pushes go to your other devices with reminders on; this browser has them off'],
+  'nw.p_denied': ['这个浏览器拦住了通知，要在浏览器设置里允许', 'This browser blocks notifications: allow them in its settings'],
+  'nw.p_unsupported': ['这个浏览器收不到推送，把河马加到主屏幕或换个浏览器试试', 'This browser cannot get pushes: add Hippo to your home screen or try another browser'],
+  'nw.p_turn_on': ['打开提醒', 'Turn on'],
+  'nw.p_note': ['评论被回复、被精选的通知在“消息 → 通知”里，不弹推送', 'Replies to your comments and editors’ picks are in Messages → Notifications, without a push'],
+  'nw.s_group': ['发到粉丝群', 'To a fan group'],
+  'nw.s_group_ph': ['说一句（可以不写）', 'Add a line (optional)'],
+  'nw.s_group_sent': ['已发到“{name}”', 'Sent to “{name}”'],
+  'nw.s_no_groups': ['你还没有加入粉丝群', 'You are not in any fan group yet'],
+  'nw.s_members': ['{n} 人', '{n} members'],
+  'nw.s_wechat': ['微信', 'WeChat'],
+  'nw.s_wechat_h': ['微信里不显示链接预览：保存这张图，在微信里发给朋友', 'WeChat shows no link previews: save this picture and send it in WeChat'],
+  'nw.s_image': ['分享图', 'Share picture'],
+  'nw.s_image_h': ['长按图片保存，或点下面的按钮', 'Press and hold the picture to save it, or tap below'],
+  'nw.s_save': ['保存图片', 'Save picture'],
+  'nw.img_scan': ['长按识别二维码，看全文', 'Scan the code to read the full story'],
+  'nw.img_tag': ['海外华人身边的新闻', 'News for Chinese communities abroad'],
+  'nw.wx_hint': ['点右上角 ··· 可以发给朋友；想看更多新闻，在浏览器里打开', 'Tap ··· at the top right to send it to a friend; open it in a browser for more news'],
+  'nw.google': ['在 Google 上收藏河马新闻', 'Add Hippo News to favorites on Google'],
+  'nw.google_h': ['Google 搜索的“头条新闻”里会多显示河马新闻', 'See more from Hippo News in Google’s Top Stories'],
+  'nw.today': ['要闻', 'News'],
+  'nw.today_off': ['7 天内不再显示', 'Hide for 7 days'],
 })

@@ -234,14 +234,14 @@ function perkAct(p: PerkView, what: string) {
 // ---- the right: settings, people, log ----
 const tab = ref<'info' | 'members' | 'perks' | 'log'>('info'), infoOpen = ref(false)
 watch(tab, v => { if (v === 'perks') void loadPerks() })
-const edit = reactive({ name: '', intro: '', notice: '', welcome: '', speak: 'ordered' as Speak, slow_secs: 30, is_default: false,
+const edit = reactive({ name: '', intro: '', notice: '', welcome: '', speak: 'ordered' as Speak, slow_secs: 30, is_default: false, news_on: true,
   notice_cards: [] as CardRef[], welcome_cards: [] as CardRef[] })
 const editViews = ref<Record<string, CardView>>({})
 const saving = ref(false)
 function fillEdit() {
   const g = cur.value
   if (!g) return
-  Object.assign(edit, { name: g.name, intro: g.intro, notice: g.notice, welcome: g.welcome, speak: g.speak, slow_secs: g.slow_secs, is_default: g.is_default,
+  Object.assign(edit, { name: g.name, intro: g.intro, notice: g.notice, welcome: g.welcome, speak: g.speak, slow_secs: g.slow_secs, is_default: g.is_default, news_on: g.news_on !== false,
     notice_cards: [...(g.notice_cards ?? [])], welcome_cards: [...(g.welcome_cards ?? [])] })
   const refs = [...edit.notice_cards, ...edit.welcome_cards]
   if (refs.length) void lookCards({ kind: 'store', bid }, refs, []).then(r => { for (const v of r.cards) editViews.value[cardKey(v)] = v }).catch(() => null)
@@ -501,6 +501,7 @@ const editRefs = (k: 'notice_cards' | 'welcome_cards') => edit[k]
           <label><span>{{ t('grpd.slow') }}</span>
             <select v-model.number="edit.slow_secs" data-testid="gd-slow"><option v-for="s in desk?.slow_steps ?? [0, 10, 30, 60, 300]" :key="s" :value="s">{{ s ? t('grpd.slow_n', { n: s }) : t('grpd.slow_off') }}</option></select></label>
           <label class="chk"><input v-model="edit.is_default" type="checkbox" /> {{ t('grpd.is_default') }}</label>
+          <label class="chk"><input v-model="edit.news_on" type="checkbox" data-testid="gd-news-on" /> {{ t('grpd.news_on') }}</label>
           <small class="muted">{{ t('grpd.history', { n: desk?.history_days ?? 3 }) }}</small>
           <button v-if="manage" class="btn primary" :disabled="saving" data-testid="gd-save">{{ t('grpd.save') }}</button>
         </fieldset>

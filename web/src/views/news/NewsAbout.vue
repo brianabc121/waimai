@@ -5,6 +5,7 @@ import { onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { newsError, newsTextPage } from '../../news'
 import MePage from '../me/MePage.vue'
+import NewsGoogle from './NewsGoogle.vue'
 
 const props = defineProps<{ which: 'about' | 'policy' }>()
 const page = ref<{ title: string; lines: string[] } | null>(null)
@@ -29,6 +30,7 @@ watch(() => props.which, load)
         <router-link v-if="which !== 'about'" to="/news/about">{{ t('nw.about') }}</router-link>
         <router-link to="/news">{{ t('nw.title') }}</router-link></p>
     </article>
+    <NewsGoogle v-if="page && which === 'about'" />
   </MePage>
 </template>
 

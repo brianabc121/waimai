@@ -182,6 +182,12 @@ func (a *App) NewsHome(ctx context.Context, v NewsViewer, q NewsQuery) (*NewsHom
 	if out.On = on; !on {
 		return out, nil
 	}
+	// a signed-in reader's pushes are of the place they read (§5.7)
+	if q.Offset == 0 {
+		if err := a.noteNewsPlace(ctx, v.CustomerID, v.Country, v.PlazaID); err != nil {
+			return nil, err
+		}
+	}
 	secs, err := a.NewsSections(ctx, false)
 	if err != nil {
 		return nil, err
@@ -552,26 +558,25 @@ func (a *App) KeepNews(ctx context.Context, customerID, id int64, on bool) (int,
 	return a.markNews(ctx, "news_saves", "saves", customerID, id, on)
 }
 
-// ViewNews counts a reading. The server keeps the count only, never who read (§6.8).
-func (a *App) ViewNews(ctx context.Context, id int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE news_articles SET views = views + 1 WHERE id=$1 AND status='published'`, id)
-	return err
-}
-
 // newsShareWays are where a news is passed on (§5.5).
-var newsShareWays = map[string]bool{"system": true, "link": true, "plaza": true, "card": true, "whatsapp": true, "viber": true, "messenger": true,
-	"line": true, "telegram": true, "facebook": true, "wechat": true}
+var newsShareWays = map[string]bool{"system": true, "link": true, "plaza": true, "card": true, "group": true, "image": true, "whatsapp": true,
+	"viber": true, "messenger": true, "line": true, "telegram": true, "facebook": true, "wechat": true}
 
-// ShareNews counts a news passed on. Who passed it on is not kept.
-func (a *App) ShareNews(ctx context.Context, id int64, way string) error {
+// ShareNews counts a news passed on, and answers the code its link carries
+// (§5.5): code, when the page made one up, else a new one. Who passed it on
+// is not kept.
+func (a *App) ShareNews(ctx context.Context, id int64, way, code string) (string, error) {
 	if !newsShareWays[way] {
-		return ErrValidation("unknown way")
+		return "", ErrValidation("unknown way")
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE news_articles SET shares = shares + 1 WHERE id=$1 AND status='published'`, id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return errNewsNotFound
+	var ok bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM news_articles WHERE id=$1 AND status='published')`, id).Scan(&ok); err != nil {
+		return "", err
 	}
-	return err
+	if !ok {
+		return "", errNewsNotFound
+	}
+	return a.newsShared(ctx, a.DB, id, way, code)
 }
 
 // NewsOn says whether the news channel is open in a country (§5.1).
@@ -752,7 +757,7 @@ func (a *App) attachNews(ctx context.Context, tx pgx.Tx, postID, newsID int64) e
 	if _, err := tx.Exec(ctx, `UPDATE posts SET news_id=$2, cards=$3 WHERE id=$1`, postID, newsID, cardsBody([]CardRef{{K: "news", ID: newsID}})); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE news_articles SET shares = shares + 1 WHERE id=$1`, newsID)
+	_, err := a.newsShared(ctx, tx, newsID, "plaza", "")
 	return err
 }
 

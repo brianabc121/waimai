@@ -329,7 +329,11 @@ func TestNewsForward(t *testing.T) {
 	if !slices.Contains(newsIDs(saves), id) {
 		t.Fatal("not in my saves")
 	}
-	noErr(t, testApp.ShareNews(ctx, id, "link"))
+	code, err := testApp.ShareNews(ctx, id, "link", "")
+	noErr(t, err)
+	if len(code) != 8 {
+		t.Fatalf("share code %q", code)
+	}
 
 	// passed on to the plaza with no words: the post is the news's card
 	p := newPlace(t)
