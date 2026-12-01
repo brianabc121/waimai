@@ -37,6 +37,9 @@ const reconcileGrace = time.Hour
 // storageTestPrefix is where "test connection" writes its file in the public bucket.
 const storageTestPrefix = "selftest/"
 
+// reconcileOrphansMax is how many files without a row one comparison notes.
+var reconcileOrphansMax = 5000
+
 // ReconcileResult is what a comparison found.
 type ReconcileResult struct {
 	Orphans int `json:"orphans"`
@@ -87,6 +90,9 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 	res := &ReconcileResult{}
 	for _, b := range []storage.Bucket{storage.Public, storage.Private} {
 		var orphans []storage.Object
+		// the whole bucket is listed: a file not reached would be reported
+		// "missing", and taken away when the administrator deals with it
+		// (review 58fcf7d H4). Only the first ones without a row are noted.
 		err := store.List(ctx, b, "", func(o storage.Object) bool {
 			if id, ok := known[string(b)+"/"+o.Key]; ok {
 				delete(wanted, id)
@@ -97,8 +103,10 @@ func (a *App) ReconcileUploads(ctx context.Context) (*ReconcileResult, error) {
 			if strings.HasPrefix(o.Key, storage.TmpPrefix) || strings.HasPrefix(o.Key, storageTestPrefix) || time.Since(o.Modified) < reconcileGrace {
 				return true
 			}
-			orphans = append(orphans, o)
-			return len(orphans) < 5000
+			if len(orphans) < reconcileOrphansMax {
+				orphans = append(orphans, o)
+			}
+			return true
 		})
 		if err != nil {
 			return nil, wrap("list bucket", err)

@@ -149,9 +149,18 @@ func Write(w io.Writer, sheets ...Sheet) error {
 	var types, tabs, rels strings.Builder
 	seen := map[string]bool{}
 	for i, sh := range sheets {
-		name := sheetName(sh.Name, i)
-		for seen[strings.ToLower(name)] {
-			name = sheetName(fmt.Sprintf("%s %d", name, i+1), i)
+		// a name taken already gets a number, the name shortened to make room
+		// for it: a long name cut back to 31 characters looped forever
+		// (review 58fcf7d M41)
+		base := sheetName(sh.Name, i)
+		name := base
+		for n := i + 1; seen[strings.ToLower(name)]; n++ {
+			suffix := fmt.Sprintf(" %d", n)
+			r := []rune(base)
+			if keep := 31 - len(suffix); len(r) > keep {
+				r = r[:keep]
+			}
+			name = string(r) + suffix
 		}
 		seen[strings.ToLower(name)] = true
 		fmt.Fprintf(&types, `<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="%s.worksheet+xml"/>`, i+1, typeMain)

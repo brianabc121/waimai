@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"testing"
+)
 
 func TestPooledDatabaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://u:p@pool:6432/db?sslmode=require")
@@ -28,5 +32,32 @@ func TestPooledDatabaseURL(t *testing.T) {
 	}
 	if got := PoolerSafe("postgres://u:p@pool/db"); got != "postgres://u:p@pool/db?default_query_exec_mode=cache_describe" {
 		t.Fatalf("no query string: %s", got)
+	}
+}
+
+// review 58fcf7d M42: every setting the servers read from the environment
+// is passed on by docker-compose.yml, or a line in .env does nothing.
+func TestComposePassesConfig(t *testing.T) {
+	src, err := os.ReadFile("config.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose, err := os.ReadFile("../../docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the container sets these itself, or they are for one machine
+	inside := map[string]bool{"ADDR": true, "EMBED_WORKER": true, "STATIC_DIR": true}
+	names := regexp.MustCompile(`env(?:Bool)?\("([A-Z0-9_]+)"`).FindAllStringSubmatch(string(src), -1)
+	if len(names) < 50 {
+		t.Fatalf("read %d names from config.go", len(names))
+	}
+	for _, m := range names {
+		if inside[m[1]] {
+			continue
+		}
+		if !regexp.MustCompile(`(?m)^      ` + m[1] + `: \$\{` + m[1] + `:-`).Match(compose) {
+			t.Errorf("docker-compose.yml does not pass %s on", m[1])
+		}
 	}
 }

@@ -155,10 +155,7 @@ type CustomerAddressList struct {
 // textMatch is what q finds: every word in the address, the name, or the
 // phone's digits.
 func textMatch(q string, args *sqlArgs) string {
-	q = strings.TrimSpace(q)
-	if len(q) > 100 {
-		q = q[:100]
-	}
+	q = SearchText(q, 100)
 	if q == "" {
 		return ""
 	}

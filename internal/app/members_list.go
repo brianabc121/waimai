@@ -110,10 +110,7 @@ func (a *App) ListMembers(ctx context.Context, f MemberFilter) (*MemberList, err
 	if f.Source != "" {
 		where = append(where, "m.source = "+arg(f.Source))
 	}
-	if q := strings.TrimSpace(f.Q); q != "" {
-		if len(q) > 100 {
-			q = q[:100]
-		}
+	if q := SearchText(f.Q, 100); q != "" {
 		cond := []string{"m.name ILIKE " + arg(like(q)), "m.contact ILIKE $" + strconv.Itoa(len(args)),
 			"m.address_line ILIKE $" + strconv.Itoa(len(args)), "m.note ILIKE $" + strconv.Itoa(len(args))}
 		if n, err := strconv.Atoi(strings.TrimLeft(q, "0")); err == nil && n > 0 && n <= 99999999 {

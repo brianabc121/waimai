@@ -223,23 +223,34 @@ var reviewSchema = map[string]any{
 	"additionalProperties": false,
 }
 
-// postImageBytes reads a picture of a post for the model: from the database,
-// or from the object store.
+// postImageBytes reads a picture of a post for the model: a store's
+// (store_images) or a customer's (post_photos), from the database, or from
+// the object store (review 58fcf7d M36: customers' pictures were not looked
+// for).
 func (a *App) postImageBytes(ctx context.Context, url string) []byte {
 	t := postImageRe.FindStringSubmatch(url)
 	if t == nil {
 		return nil
 	}
 	var data []byte
-	if err := a.DB.QueryRow(ctx, `SELECT content FROM store_images WHERE token=$1 AND content IS NOT NULL`, t[1]).Scan(&data); err == nil {
+	var object *string
+	err := a.DB.QueryRow(ctx, `SELECT content, object FROM store_images WHERE token=$1
+		UNION ALL SELECT image, object FROM post_photos WHERE token=$1 LIMIT 1`, t[1]).Scan(&data, &object)
+	if err == nil && len(data) > 0 {
 		return data
+	}
+	// a picture moved to the object store names its upload; one uploaded
+	// there straight away is the upload
+	upload := t[1]
+	if err == nil && object != nil {
+		upload = *object
 	}
 	store := a.objects()
 	if store == nil {
 		return nil
 	}
 	var bucket, key string
-	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, t[1]).Scan(&bucket, &key); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, upload).Scan(&bucket, &key); err != nil {
 		return nil
 	}
 	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes*2, "")

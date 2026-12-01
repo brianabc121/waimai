@@ -389,21 +389,28 @@ func (a *App) poolBusyTenMinutes(ctx context.Context, limit int64, busyAt int) (
 	return n >= 10, err
 }
 
-var modelDate = regexp.MustCompile(`[-@](20\d{6}|\d{4}-\d{2}-\d{2}|latest)$`)
+var (
+	modelDate    = regexp.MustCompile(`[-@](20\d{6}|\d{4}-\d{2}-\d{2}|latest)$`)
+	modelVersion = regexp.MustCompile(`-v\d+(:\d+)?$`)
+	modelVendor  = regexp.MustCompile(`^(anthropic|openai|google|meta|mistral)\.`)
+)
 
 // sameModel says the model that answered is the one asked for, give or
-// take a relay's prefix, a date at the end and dots for dashes.
+// take a relay's prefix ("openai/", "anthropic."), a date or a version at the
+// end and dots for dashes. Anything more is another model: claude-opus-5
+// for claude-opus-5-5, gpt-4o-mini for gpt-4o (review 58fcf7d M35).
 func sameModel(asked, served string) bool {
 	norm := func(s string) string {
 		s = strings.ToLower(strings.TrimSpace(s))
 		if i := strings.LastIndex(s, "/"); i >= 0 {
 			s = s[i+1:]
 		}
-		s = strings.ReplaceAll(s, ".", "-")
-		return modelDate.ReplaceAllString(s, "")
+		s = modelVendor.ReplaceAllString(s, "")
+		s = modelVersion.ReplaceAllString(s, "")
+		s = modelDate.ReplaceAllString(s, "")
+		return strings.ReplaceAll(s, ".", "-")
 	}
-	x, y := norm(asked), norm(served)
-	return x == y || strings.HasPrefix(y, x) || strings.HasPrefix(x, y)
+	return norm(asked) == norm(served)
 }
 
 // relayMismatch flags a relay whose answers of the last day came from

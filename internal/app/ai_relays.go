@@ -414,13 +414,8 @@ func (a *App) SyncRelayPool(ctx context.Context) error {
 		}
 		u := minute[id]
 		k.dbReq, k.dbTok, k.todayUSD = u.req, u.tok, today[id]
-		kept := k.marks[:0]
-		for _, m := range k.marks {
-			if m.at.After(start) {
-				kept = append(kept, m)
-			}
-		}
-		k.marks = kept
+		// the requests still out are in no row yet: they stay counted here
+		k.marks = syncMarks(k.marks, start)
 	}
 	for key, until := range off {
 		rt.off[key] = until

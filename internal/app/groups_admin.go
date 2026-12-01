@@ -47,6 +47,8 @@ type AdminGroupFilter struct {
 	Country string
 	Q       string
 	Status  string // "", active, paused, staff, dissolved
+	// ID reads one group (its page)
+	ID int64
 }
 
 // AdminGroups lists the groups, those losing members or reported most first.
@@ -64,7 +66,13 @@ func (a *App) AdminGroups(ctx context.Context, f AdminGroupFilter) ([]AdminGroup
 		FROM chat_groups g JOIN branches b ON b.id = g.branch_id JOIN brands br ON br.id = g.brand_id
 		WHERE b.deleted_at IS NULL AND ($1 = '' OR b.country_code = $1)
 			AND ($2 = '' OR g.name ILIKE '%' || $2 || '%' OR b.name ILIKE '%' || $2 || '%' OR br.name ILIKE '%' || $2 || '%')
-		ORDER BY g.status = 'dissolved', g.id DESC LIMIT 500`, f.Country, f.Q)
+			AND ($3::bigint = 0 OR g.id = $3)
+			AND CASE $4 WHEN '' THEN true
+				WHEN 'dissolved' THEN g.status = 'dissolved'
+				WHEN 'staff' THEN g.status = 'active' AND g.platform_staff_only
+				WHEN 'paused' THEN g.status = 'active' AND NOT g.platform_staff_only AND g.offers_paused_until > now()
+				ELSE g.status = 'active' AND NOT g.platform_staff_only AND (g.offers_paused_until IS NULL OR g.offers_paused_until <= now()) END
+		ORDER BY g.status = 'dissolved', g.id DESC LIMIT 500`, f.Country, f.Q, f.ID, f.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +101,8 @@ func (a *App) AdminGroups(ctx context.Context, f AdminGroupFilter) ([]AdminGroup
 	if err != nil {
 		return nil, err
 	}
+	// the status is chosen in the query, before the 500 (review 58fcf7d
+	// M37); what is read here says the same
 	if f.Status != "" {
 		list = slices.DeleteFunc(list, func(x AdminGroup) bool { return x.Status != f.Status })
 	}
@@ -134,7 +144,8 @@ func (a *App) AdminGroupOf(ctx context.Context, id, before int64) (*AdminGroupVi
 	if err != nil {
 		return nil, err
 	}
-	list, err := a.AdminGroups(ctx, AdminGroupFilter{})
+	// read by its id: an old group is past the list's 500 (review 58fcf7d M37)
+	list, err := a.AdminGroups(ctx, AdminGroupFilter{ID: id})
 	if err != nil {
 		return nil, err
 	}

@@ -66,9 +66,7 @@ func (s *Server) marketListings(c *gin.Context) {
 	q := app.ListingQuery{Viewer: s.viewer(c).CustomerID, At: position(c), Cat: c.Query("cat"), Q: c.Query("q"), Tab: c.Query("tab"),
 		Condition: c.Query("condition"), MinPrice: queryInt(c, "min_price"), MaxPrice: queryInt(c, "max_price"), DistKm: int(queryInt(c, "km")),
 		Deliver: c.Query("deliver") == "1", Leaving: c.Query("leaving") == "1", Offset: offsetOf(c)}
-	if len([]rune(q.Q)) > 60 {
-		q.Q = string([]rune(q.Q)[:60])
-	}
+	q.Q = app.SearchText(q.Q, 60)
 	out, err := s.App.Listings(c, q)
 	reply(c, out, err)
 }

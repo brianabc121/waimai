@@ -196,9 +196,7 @@ var (
 // SignupRobot records a sign-up thrown away as a robot's, for the
 // platform's numbers (§9.4).
 func (a *App) SignupRobot(ctx context.Context, ip, device string) {
-	if len(device) > 64 {
-		device = device[:64]
-	}
+	device = truncate(device, 64)
 	if _, err := a.DB.Exec(ctx, `INSERT INTO signup_attempts (ip, device, outcome) VALUES ($1,$2,'robot')`, ip, device); err != nil {
 		log.Printf("sign-up: record a robot: %v", err)
 	}

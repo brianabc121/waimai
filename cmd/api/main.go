@@ -61,18 +61,31 @@ func main() {
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}
+	// open SSE streams end at once and their clients reconnect
+	srv.RegisterOnShutdown(hub.Close)
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
-		// Stop taking requests; open SSE streams end and clients reconnect.
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// Stop taking requests and let those at work finish (a checkout
+		// halfway) before the database pool closes (review 58fcf7d M38).
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownWait)
 		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
 	}()
 	log.Printf("api listening on %s", cfg.Addr)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	// ListenAndServe returns as soon as the shutdown starts: wait for it
+	<-shutdownDone
 	// let the embedded worker sign off and the last counts be written before the pool closes
 	<-workerDone
 	<-metricsDone
 }
+
+// shutdownWait is how long the requests at work have to finish: within the
+// grace docker gives (stop_grace_period in docker-compose.yml).
+const shutdownWait = 25 * time.Second
