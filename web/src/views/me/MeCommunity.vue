@@ -5,6 +5,7 @@ import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { appealMine, communityError, myActions, type ModAction } from '../../posts'
+import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 
 const route = useRoute()
@@ -39,7 +40,7 @@ async function send(a: ModAction) {
 
 <template>
   <MePage :title="t('fd.me_title')">
-    <p class="small muted intro">{{ t('fd.me_intro') }}</p>
+    <MeIntro :title="t('mi.community')" :sub="t('mi.community_sub')" icon="M8.5 4h7v3h-7zM8.5 5.5H5.5v15h13v-15h-3M8.5 11.5h7M8.5 15h4.5" />
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
     <p v-if="!busy && !list.length" class="muted none" data-testid="community-none">{{ t('fd.me_none') }}</p>
     <div v-for="a in list" :key="a.id" class="card act" :class="{ lit: lit === a.id }" data-testid="community-action" :data-action="a.id">
@@ -69,7 +70,6 @@ async function send(a: ModAction) {
 </template>
 
 <style scoped>
-.intro { margin: 0 4px; }
 .none { text-align: center; padding: 30px 0; }
 .act { display: grid; gap: 6px; }
 .act.lit { outline: 2px solid var(--gold, #d4a24c); }

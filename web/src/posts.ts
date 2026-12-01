@@ -217,7 +217,6 @@ extend({
   'fd.report_done': ['已收到举报，处理结果会发到“我的 → 消息”', 'Thanks. You will find the outcome in My > Messages.'],
   // my record in the community (§11.4, §11.5)
   'fd.me_title': ['社区记录', 'Community record'],
-  'fd.me_intro': ['平台对你的发言做过的处理都在这里。觉得处理错了，可以在期限内申诉一次。', 'What the platform decided about what you wrote. If it was wrong, you can appeal once in time.'],
   'fd.me_none': ['没有处理记录', 'Nothing here'],
   'fd.a.remove': ['删除内容', 'Taken down'], 'fd.a.severe': ['删除并永久禁言', 'Taken down and muted for good'],
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
