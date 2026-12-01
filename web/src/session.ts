@@ -30,8 +30,19 @@ export const session = reactive<{ user: User | null; loaded: boolean; branchId: 
 })
 
 const USER_KEY = 'session_user'
-function remember() { if (session.user) localStorage.setItem(USER_KEY, JSON.stringify(session.user)) }
-function remembered(): User | null { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null') } catch { return null } }
+// Only staff are remembered for opening without signal: a platform
+// administrator on a shared device is never brought back from storage, so
+// the store's pages cannot open as them offline (review 58fcf7d L7).
+function remember() {
+  if (session.user && session.user.entry !== 'admin') localStorage.setItem(USER_KEY, JSON.stringify(session.user))
+  else localStorage.removeItem(USER_KEY)
+}
+function remembered(): User | null {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null') as User | null
+    return u && u.entry !== 'admin' ? u : null
+  } catch { return null }
+}
 
 export async function loadSession(): Promise<User | null> {
   if (!session.loaded) {

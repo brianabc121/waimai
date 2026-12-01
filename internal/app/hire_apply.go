@@ -619,9 +619,19 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 		if status == "hired" {
 			return Err(http.StatusConflict, "HIRED", "you were hired: talk to the store")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='withdrawn', card='{}', phone='', note='', interview=NULL, updated_at=now()
-			WHERE id=$1`, id); err != nil {
+		// a store's "no" (or a job that closed) stays: the copy of the card
+		// goes, but the application is not "withdrawn", which could be sent
+		// again as a new one (review 58fcf7d M7)
+		next := "withdrawn"
+		if status == "rejected" || status == "closed" {
+			next = status
+		}
+		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status=$2, card='{}', phone='', note='', interview=NULL, updated_at=now()
+			WHERE id=$1`, id, next); err != nil {
 			return err
+		}
+		if next != "withdrawn" {
+			return nil
 		}
 		if threadID != 0 {
 			t, err := loadDealThread(ctx, tx, threadID, true)

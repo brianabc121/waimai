@@ -495,7 +495,7 @@ func TestGroupSpeaking(t *testing.T) {
 	if len(ms) == 0 || ms[0].Who.Kind == "customer" && ms[0].Who.CustomerID == 0 {
 		t.Fatalf("the store sees who wrote: %+v", ms)
 	}
-	noErr(t, a.StoreGroupRead(ctx, s.branchID, gid, ms[len(ms)-1].Seq))
+	noErr(t, a.StoreGroupRead(ctx, s.branchID, nil, gid, ms[len(ms)-1].Seq))
 	if desk, _ := a.StoreGroups(ctx, s.branchID, owner); desk.Groups[0].Unread != 0 {
 		t.Fatalf("read: %+v", desk.Groups[0])
 	}

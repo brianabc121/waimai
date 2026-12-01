@@ -523,6 +523,15 @@ func (a *App) afterCustomerPost(ctx context.Context, tx pgx.Tx, rules CommunityR
 	return nil
 }
 
+// countedPost is how many of the writer's counted posts (published or folded) a
+// post in this status is: 1 or 0.
+func countedPost(status string) int {
+	if status == "published" || status == "folded" {
+		return 1
+	}
+	return 0
+}
+
 // errEditLate: a customer's post is changed within 15 minutes, then only deleted (Q31).
 var errEditLate = Err(http.StatusConflict, "EDIT_LATE", "a post can be changed within 15 minutes; it can still be deleted")
 
@@ -603,13 +612,19 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			src = "dupe"
 		case pc.held:
 			src = "strict"
-		case status == "pending" || w.level(rules) == "limited":
+		case status == "pending" || w.level(rules) == "limited" || w.posts-countedPost(status) < rules.NewHeld:
+			// one of a new writer's first posts is looked at again after a
+			// change, as it was when first written (review 58fcf7d M5)
 			src = "prereview"
 		}
 		next := "published"
 		switch {
 		case src != "":
 			next = "pending"
+		case status == "folded":
+			// folded after reports it stays folded: changing it does not undo
+			// the reports (review 58fcf7d M4)
+			next = "folded"
 		case a.aiReviewOn(rules):
 			next = "checking"
 		}
@@ -620,6 +635,9 @@ func (a *App) EditCustomerPost(ctx context.Context, customerID, postID int64, in
 			return err
 		}
 		out.Status = next
+		if next == "folded" {
+			return nil
+		}
 		return a.afterCustomerPost(ctx, tx, rules, postID, customerID, next, src, chk)
 	})
 	if err != nil {

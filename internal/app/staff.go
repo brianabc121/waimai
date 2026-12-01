@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -303,6 +304,49 @@ func keepAnOwner(ctx context.Context, tx pgx.Tx, branchID, leaving int64) error 
 	return nil
 }
 
+// errSeniorElsewhere: the account runs another store too, and a change to
+// the account (password, sign-in name, number, disabling it) reaches there.
+var errSeniorElsewhere = Err(http.StatusForbidden, "OWNER_ONLY",
+	"this person is an owner or manager at another store: only that store's owner can change their account")
+
+// accountChangeAllowed refuses a change to the account itself (not to the
+// role here) of someone who is an owner or manager at another store whose
+// owner the actor is not: a manager here must not get a way into a store
+// the person runs (review 58fcf7d M1). Disabling also keeps an active owner
+// at every store the person owns.
+func accountChangeAllowed(ctx context.Context, tx pgx.Tx, branchID, userID int64, by *User, disabling bool) error {
+	if userID == by.ID {
+		return nil
+	}
+	type held struct {
+		branch int64
+		role   string
+	}
+	var roles []held
+	if err := rowsEach(ctx, tx, `SELECT branch_id, role FROM user_branch_roles WHERE user_id=$1 AND branch_id <> $2`,
+		[]any{userID, branchID}, func(r pgx.Rows) error {
+			var h held
+			if err := r.Scan(&h.branch, &h.role); err != nil {
+				return err
+			}
+			roles = append(roles, h)
+			return nil
+		}); err != nil {
+		return err
+	}
+	for _, h := range roles {
+		if senior(h.role) && by.RoleIn(h.branch) != "owner" {
+			return errSeniorElsewhere
+		}
+		if disabling && h.role == "owner" {
+			if err := keepAnOwner(ctx, tx, h.branch, userID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // UpdateStaff edits a person's details, back-office role, posts or active flag.
 func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffPatch, by *User) error {
 	byRole := by.RoleIn(branchID)
@@ -315,6 +359,20 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 		}
 		if senior(cur.role) && byRole != "owner" && userID != by.ID {
 			return errOwnerOnly
+		}
+		// the form sends the name and number every time: only a real change counts
+		var curName, curPhone string
+		if err := tx.QueryRow(ctx, `SELECT display_name, phone FROM users WHERE id=$1`, userID).Scan(&curName, &curPhone); err != nil {
+			return err
+		}
+		disabling := in.Active != nil && !*in.Active && cur.active
+		if disabling || (in.Active != nil && *in.Active != cur.active) ||
+			(in.Username != nil && strings.ToLower(strings.TrimSpace(*in.Username)) != cur.username) ||
+			(in.DisplayName != nil && strings.TrimSpace(*in.DisplayName) != curName) ||
+			(in.Phone != nil && strings.TrimSpace(*in.Phone) != curPhone) {
+			if err := accountChangeAllowed(ctx, tx, branchID, userID, by, disabling); err != nil {
+				return err
+			}
 		}
 		changed := map[string]any{"user_id": userID}
 		if in.Role != nil && *in.Role != cur.role {
@@ -354,7 +412,8 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 				} else if n > 0 {
 					return errHasDeliveries
 				}
-				if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+				// signed out everywhere, the phone's pushes and the shift too (H2)
+				if err := endAllSessions(ctx, tx, userID); err != nil {
 					return err
 				}
 			}
@@ -394,7 +453,12 @@ func (a *App) UpdateStaff(ctx context.Context, branchID, userID int64, in StaffP
 			changed["display_name"] = name
 		}
 		if in.Phone != nil {
-			if _, err := tx.Exec(ctx, `UPDATE users SET phone=$2 WHERE id=$1`, userID, strings.TrimSpace(*in.Phone)); err != nil {
+			// A number typed in here is not verified: it cannot sign in or
+			// reset the password until its owner proves it with a code
+			// (BindPhone). Only the same number keeps its check (review
+			// 58fcf7d H1).
+			if _, err := tx.Exec(ctx, `UPDATE users SET phone=$2,
+				phone_verified_at = CASE WHEN phone = $2 THEN phone_verified_at END WHERE id=$1`, userID, strings.TrimSpace(*in.Phone)); err != nil {
 				return err
 			}
 		}
@@ -429,11 +493,14 @@ func (a *App) ResetStaffPassword(ctx context.Context, branchID, userID int64, pa
 		if senior(cur.role) && by.RoleIn(branchID) != "owner" && userID != by.ID {
 			return errOwnerOnly
 		}
+		if err := accountChangeAllowed(ctx, tx, branchID, userID, by, false); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2 WHERE id=$1`, userID, hash); err != nil {
 			return err
 		}
 		if userID != by.ID {
-			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+			if err := endAllSessions(ctx, tx, userID); err != nil {
 				return err
 			}
 		}
@@ -477,12 +544,26 @@ func (a *App) DeleteStaff(ctx context.Context, branchID, userID int64, by *User)
 		}
 		if !elsewhere {
 			// '~' is not allowed in usernames, so the retired name cannot clash.
-			if _, err := tx.Exec(ctx, `UPDATE users SET active=false, deleted_at=now(), username = username || '~' || id
-				WHERE id=$1`, userID); err != nil {
+			// the number is let go too: its owner can open a store or join
+			// another one with it later (M9)
+			if _, err := tx.Exec(ctx, `UPDATE users SET active=false, deleted_at=now(), username = username || '~' || id,
+				phone_verified_at = NULL WHERE id=$1`, userID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+			if err := endAllSessions(ctx, tx, userID); err != nil {
 				return err
+			}
+		} else {
+			// still working at another store: a shift open at this one ends (H2)
+			var here bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_shifts WHERE user_id=$1 AND branch_id=$2
+				AND ended_at IS NULL AND NOT voided)`, userID, branchID).Scan(&here); err != nil {
+				return err
+			}
+			if here {
+				if err := clockOff(ctx, tx, userID, "manager", time.Now(), nil); err != nil {
+					return err
+				}
 			}
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: by.ID}, "staff.delete",

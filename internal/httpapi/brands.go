@@ -169,7 +169,8 @@ func (s *Server) createBrand(c *gin.Context) {
 func (s *Server) updateBrand(c *gin.Context) {
 	bid, id, ok := staffScope(c, pBrands)
 	var in app.BrandInput
-	if !ok || !bind(c, &in) {
+	// a manager kept to some brands changes only those (review 58fcf7d M2)
+	if !ok || !s.mayUseBrand(c, bid, id) || !bind(c, &in) {
 		return
 	}
 	b, err := s.App.UpdateBrand(c, bid, id, staffActor(c), in)

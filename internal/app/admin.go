@@ -900,7 +900,7 @@ func (a *App) AdminSetUserActive(ctx context.Context, actor AdminActor, id int64
 			return err
 		}
 		if !active {
-			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+			if err := endAllSessions(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -940,7 +940,8 @@ func (a *App) AdminResetPassword(ctx context.Context, actor AdminActor, id int64
 		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2 WHERE id=$1`, id, hash); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, id); err != nil {
+		// signed out everywhere, the phone's pushes and the shift too (review 58fcf7d H2)
+		if err := endAllSessions(ctx, tx, id); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "user.reset_password", "user", id, map[string]any{"username": username})

@@ -163,13 +163,16 @@ type JobRow struct {
 }
 
 // maskPhone keeps the country code, the first digits and the last two:
-// "+639171234589" becomes "+63917•••••89".
+// "+639171234589" becomes "+63917•••••89". At least four digits are hidden,
+// also in a short number: "+65912345" is "+65••••45" (review 58fcf7d L8).
 func maskPhone(p string) string {
 	p = strings.TrimSpace(p)
 	if len(p) < 9 {
 		return "••••"
 	}
-	return p[:6] + strings.Repeat("•", len(p)-8) + p[len(p)-2:]
+	hidden := max(4, len(p)-8)
+	keep := len(p) - 2 - hidden
+	return p[:keep] + strings.Repeat("•", hidden) + p[len(p)-2:]
 }
 
 var orderLinkRe = regexp.MustCompile(`/o/[A-Za-z0-9_-]+`)

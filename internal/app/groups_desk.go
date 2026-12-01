@@ -572,9 +572,17 @@ func (a *App) StoreGroupMessages(ctx context.Context, branchID int64, u *User, i
 	return out, more, nil
 }
 
-// StoreGroupRead notes what the store's desk has seen.
-func (a *App) StoreGroupRead(ctx context.Context, branchID int64, id, seq int64) error {
-	_, err := a.DB.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, least($3, last_seq)) WHERE id=$1 AND branch_id=$2`,
+// StoreGroupRead notes what the store's desk has seen. One kept to some
+// brands marks only their groups (review 58fcf7d L3).
+func (a *App) StoreGroupRead(ctx context.Context, branchID int64, u *User, id, seq int64) error {
+	g, err := storeGroup(ctx, a.DB, branchID, id, false)
+	if err != nil {
+		return err
+	}
+	if err := groupMayUse(u, branchID, g.BrandID); err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `UPDATE chat_groups SET store_read_seq = greatest(store_read_seq, least($3, last_seq)) WHERE id=$1 AND branch_id=$2`,
 		id, branchID, seq)
 	return err
 }

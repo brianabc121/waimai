@@ -674,6 +674,29 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 	}
 	var sendID int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.Mode == "target" {
+			// two people sending at once each counted "500 left" before
+			// either was saved: the day's count is taken again here, one
+			// sending at a time per store, and what is over waits for
+			// tomorrow (review 58fcf7d M8)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('card_quota:' || $1::bigint::text, 0))`, branchID); err != nil {
+				return err
+			}
+			q, err := cardQuota(ctx, tx, set, branchID)
+			if err != nil {
+				return err
+			}
+			if len(plan.send) > q.Left {
+				for _, id := range plan.send[q.Left:] {
+					plan.skip[id] = skipQuota
+					delete(plan.promo, id)
+				}
+				plan.send = plan.send[:q.Left]
+			}
+			if len(plan.send) == 0 {
+				return ErrValidation("nobody to send to")
+			}
+		}
 		o := plan.out()
 		var key *string
 		if idem != "" {

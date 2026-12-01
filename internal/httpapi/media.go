@@ -284,8 +284,10 @@ func (s *Server) merchantBeginUpload(c *gin.Context) {
 }
 
 func (s *Server) merchantCompleteUpload(c *gin.Context) {
-	if _, ok := branchScope(c, pImage); ok {
-		s.completeUpload(c, uploadActor(c, "staff"))
+	if bid, ok := branchScope(c, pImage); ok {
+		actor := uploadActor(c, "staff")
+		actor.Branch = bid // only an upload started for this store (L2)
+		s.completeUpload(c, actor)
 	}
 }
 

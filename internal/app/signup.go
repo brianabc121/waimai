@@ -80,7 +80,8 @@ var (
 	errSignupLimit     = Err(http.StatusTooManyRequests, "SIGNUP_LIMIT", "too many stores were opened from this network today, please try again tomorrow")
 )
 
-// phoneTaken says whether a verified account uses the number.
+// phoneTaken says whether a verified account uses the number. A retired
+// (deleted) account lets its number go (review 58fcf7d M9, DeleteStaff).
 func phoneTaken(ctx context.Context, q Querier, phone string, except int64) (bool, error) {
 	var taken bool
 	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE phone=$1 AND phone_verified_at IS NOT NULL AND id <> $2)`,
