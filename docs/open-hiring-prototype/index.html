@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>求职招聘开放效果图</title>
+<link rel="stylesheet" href="proto.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 求职招聘开放给个人和各行业 · 效果图原型。?s=1..10 每一张图（docs/OPEN_HIRING_DESIGN.md）。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 15, 2.6),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  search: (s = 16) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  pin: (s = 16) => sv('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', s, 2),
+  pinF: '<svg viewBox="0 0 24 24" width="28" height="28"><path d="M12 22s7-6.2 7-11.5a7 7 0 1 0-14 0C5 15.8 12 22 12 22z" fill="currentColor"/><circle cx="12" cy="10.5" r="2.8" fill="#fff"/></svg>',
+  plus: sv('<path d="M12 5v14M5 12h14"/>', 17, 2.8),
+  filter: sv('<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/>', 15, 2),
+  share: sv('<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6"/>', 18, 2),
+  flag: sv('<path d="M5 21V4h11l-1.5 4L16 12H5"/>', 18, 1.9),
+  shield: sv('<path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/><path d="m9 12 2 2 4-4"/>', 15, 2.2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  warn: sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', 15, 2),
+  lock: sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 13, 2),
+  check: sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 13, 3),
+  x: sv('<path d="M6 6l12 12M18 6 6 18"/>', 12, 3),
+  cal: sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', 15, 2),
+  clock: sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 15, 2),
+  cam: sv('<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>', 18, 1.9),
+  doc: sv('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>', 18, 1.9),
+  user: (s = 20) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  chat: sv('<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>', 18, 1.9),
+  case: (s = 16) => sv('<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17"/>', s, 2),
+  send: sv('<path d="M4 12 20 4l-4 16-4-6z"/><path d="m12 14 8-10"/>', 17, 2),
+  more: sv('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', 18, 2.4),
+}
+// 行业图标
+const ind = {
+  food: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M16 3c-1.7 1.4-2.5 3.7-2.5 6.5 0 1.7.8 2.5 2.5 2.5V21"/>',
+  retail: '<path d="M4 6h2l2 10h10l2-7H7.4"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
+  home: '<path d="M4 11 12 4l8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+  care: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  edu: '<path d="M3 9 12 5l9 4-9 4z"/><path d="M7 11v5c1.5 1.3 3.2 2 5 2s3.5-.7 5-2v-5"/>',
+  beauty: '<circle cx="7" cy="17" r="2.6"/><circle cx="17" cy="17" r="2.6"/><path d="M9 15.5 17 4M15 15.5 7 4"/>',
+  fix: '<path d="M14.5 5.5a4 4 0 0 0 4.9 5L12 18a2.1 2.1 0 0 1-3-3l7.5-7.4a4 4 0 0 0-2-2.1z"/><path d="m5 19 3-3"/>',
+  car: '<path d="M5 15V11l2-4.5h10L19 11v4"/><path d="M3.5 15h17v3h-17z"/><circle cx="7.5" cy="18" r="1.4"/><circle cx="16.5" cy="18" r="1.4"/>',
+  ware: '<path d="M3 9.5 12 5l9 4.5V20H3z"/><path d="M7 20v-6h10v6M7 17h10"/>',
+  office: '<rect x="4" y="4" width="16" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>',
+  sales: '<path d="M4 13v-2l12-5v12L4 13z"/><path d="M8 14.5V19h3v-3.4M18.5 9.5v5"/>',
+  hotel: '<path d="M3 19V7M3 13h18v6M21 19v-4a3 3 0 0 0-3-3h-7v1"/><circle cx="7" cy="10.5" r="1.8"/>',
+  tech: '<rect x="3.5" y="5" width="17" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  gig: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+}
+const II = (k, s = 15, w = 2) => sv(ind[k], s, w)
+const INDS = [['food', '餐饮', 86], ['retail', '零售超市', 24], ['home', '家政保洁', 18], ['care', '育儿照护', 11], ['edu', '教育培训', 9], ['beauty', '美容美发', 8], ['fix', '装修维修', 7], ['car', '司机物流', 12], ['ware', '仓储工厂', 6], ['office', '办公室', 10], ['sales', '销售客服', 5], ['hotel', '酒店旅游', 3], ['tech', '技术设计', 4], ['gig', '临时帮工', 14]]
+
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+function tabs(on, unread = 0) {
+  const t = [['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']]
+  return `<nav class="tabs5">${t.map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${sv(tabIcons[k], 22, 1.7)}${n}${k === 'msg' && unread ? `<i>${unread}</i>` : ''}</a>`).join('')}</nav>`
+}
+const sb = (light) => `<div class="sb${light ? ' light' : ''}"><span>18:31</span><span>5G ▮▮▮</span></div>`
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`
+const col = (ph, cap) => `<div class="col">${ph}<div class="caption">${cap}</div></div>`
+const bar = (t, r = '') => `<div class="bar"><span>${I.back}</span><b>${t}</b><span class="r">${r}</span></div>`
+const board = (title, lead, inner) => `<div class="board show"><h2>${title}</h2><p class="lead">${lead}</p>${inner}</div>`
+function headJobs(where = 'Makati') {
+  return `<div class="ph"><div class="ph-row"><span class="city">${I.pin()}${where} ${I.chev}</span><span class="ph-search">${I.search(15)}搜职位、店名、企业名</span></div>
+    <div class="chtabs"><span>动态</span><span>二手闲置</span><b>求职招聘</b></div><div class="ph-curve"></div></div>`
+}
+const badge = { store: '<span class="pb store">认证门店</span>', co: '<span class="pb co">已核验企业</span>', per: '<span class="pb per">个人发布</span>' }
+function job(j) {
+  const lg = j.kind === 'per' ? `<span class="lg per">${I.user(14)}</span>` : j.kind === 'co' ? `<span class="lg co">${j.l}</span>` : `<span class="lg" style="background:${j.c}">${j.l}</span>`
+  return `<div class="job"><div class="top"><h4><span class="ii">${II(j.i, 13)}</span><span class="ell">${j.t}</span></h4><span class="pay">${j.pay}<small>${j.u}</small></span></div>
+    <div class="chips">${j.tags.map(x => `<span class="${x.startsWith('包') ? 'ok' : x === '急招' ? 'hot' : x.startsWith('临时') || /月\d|日/.test(x) && x.includes('月') ? 'tmp' : x === '住家' ? 'live' : ''}">${x}</span>`).join('')}</div>
+    <div class="st">${lg}<b>${j.s}</b>${badge[j.kind]}<span>· ${j.when}</span><span class="km">${j.km}</span></div></div>`
+}
+const J = {
+  waiter: { i: 'food', t: '前厅服务员（全职）', pay: '₱600–800', u: '/天', tags: ['急招', '包两餐', '会中文优先'], kind: 'store', c: '#a02c20', l: '湘', s: '一品湘', when: '今天', km: '1.2km' },
+  shelf: { i: 'retail', t: '超市理货员', pay: '₱650–700', u: '/天', tags: ['全职', '包午餐', '月休 4 天'], kind: 'co', l: '金', s: '金源超市', when: '2 小时前', km: '2.3km' },
+  nanny: { i: 'home', t: '住家保姆（照顾一位老人）', pay: '₱18,000–22,000', u: '/月', tags: ['住家', '包吃住', '会普通话'], kind: 'per', s: '陈太太', when: '昨天', km: '约 1.5km' },
+  move: { i: 'gig', t: '周六搬家帮手 2 人', pay: '₱1,500', u: '/次', tags: ['临时', '12月6日 9:00–13:00', '约 4 小时'], kind: 'per', s: '林先生', when: '3 小时前', km: '约 3km' },
+  clean: { i: 'home', t: '钟点工 · 每周两次打扫', pay: '₱120–150', u: '/时', tags: ['兼职', '周二、周五上午'], kind: 'per', s: 'Mrs. Tan', when: '今天', km: '约 2km' },
+  cook: { i: 'home', t: '做饭阿姨（会做家常中餐）', pay: '₱15,000–18,000', u: '/月', tags: ['全职', '包午饭', '会普通话'], kind: 'per', s: '黄先生', when: '2 天前', km: '约 4km' },
+  hk: { i: 'home', t: '公司宿舍保洁', pay: '₱620–680', u: '/天', tags: ['全职', '包午餐'], kind: 'co', l: '华', s: '华通物流', when: '5 小时前', km: '6.1km' },
+  pet: { i: 'home', t: '遛狗 + 喂猫（出差 5 天）', pay: '₱500', u: '/次', tags: ['临时', '12月10–14日'], kind: 'per', s: 'Jenny', when: '今天', km: '约 1km' },
+}
+
+// ---------- 01 频道 ----------
+function b1() {
+  const indRow = (on) => `<div class="inds">${[['', '全部'], ...INDS.slice(0, 5).map(x => [x[0], x[1]])].map(([k, n]) => `<span class="${(on || '') === k ? 'on' : ''}">${k ? II(k, 14) : ''}${n}</span>`).join('')}</div>`
+  const a = phone(sb() + headJobs() + `<div class="pbody">
+    <div class="subbar"><div class="seg"><span class="on">附近</span><span>最新</span><span>工资高</span></div><span class="more">筛选 ${I.filter}</span></div>
+    ${indRow('')}
+    ${[J.waiter, J.shelf, J.nanny, J.move].map(job).join('')}
+    </div><div class="fab">${I.plus}发招聘</div>` + tabs('plaza', 2))
+  const b = phone(sb() + headJobs() + `<div class="pbody">
+    <div class="subbar"><div class="seg"><span class="on">附近</span><span>最新</span><span>工资高</span></div><span class="more">筛选 ${I.filter}</span></div>
+    ${indRow('home')}
+    <div class="roles"><span class="on">全部</span><span>钟点工/保洁</span><span>住家保姆</span><span>做饭阿姨</span><span>宠物照顾</span></div>
+    ${[J.clean, J.nanny, J.hk, J.pet, J.cook].map(job).join('')}
+    </div><div class="fab">${I.plus}发招聘</div>` + tabs('plaza', 2))
+  const c = phone(sb() + headJobs() + `<div class="pbody">
+    <div class="subbar"><div class="seg"><span class="on">附近</span><span>最新</span><span>工资高</span></div><span class="more">筛选 ${I.filter}</span></div>
+    ${indRow('')}${[J.waiter, J.shelf].map(job).join('')}</div>` + tabs('plaza', 2) +
+    `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">全部行业<span class="x">完成</span></div><div class="s">数字是这个城市圈里在招的职位</div></div>
+    <div class="sbd"><div class="tiles ind">${INDS.slice(0, 12).map(([k, n, c], i) => `<div class="tile${k === 'home' ? ' on' : ''}"><span class="ti">${II(k, 20, 1.8)}</span>${n}<small>${c} 个</small></div>`).join('')}</div>
+    <div class="lbl b" style="font-size:13.5px;margin-top:2px">发布者</div>
+    <div class="pick"><span class="on">都看</span><span>认证门店</span><span>已核验企业</span><span>个人发布</span></div>
+    <div class="lbl b" style="font-size:13.5px">类型</div>
+    <div class="pick"><span>全职</span><span class="on">兼职</span><span>小时工</span><span>临时（一次性）</span></div></div>
+    <div class="ft"><span class="bt ghost">重置</span><span class="bt">看 18 个职位</span></div></div>`)
+  return board('01 · 求职招聘频道：行业放开，三种发布者一眼分清',
+    '岗位那一排换成行业一排（按这个城市圈里在招的多少排），选了行业下面出这个行业的岗位；职位卡上发布者分三种标记：认证门店（红）、已核验企业（青绿）、个人发布（灰）；个人的距离是“约”多少；右下角从“我的投递”改成“发招聘”（我的投递在顶栏右边“我的求职”里）',
+    `<div class="phones">${col(a, '<span class="tagnew">首页</span>行业一排 + 三种职位卡：门店的服务员、已核验企业的超市理货员、个人的住家保姆和周六搬家帮手（临时、按次）')}
+    ${col(b, '<span class="tagnew">选了家政保洁</span>下面一排是这个行业的岗位；家政类职位个人和企业都能发，个人的只给区名和大约距离')}
+    ${col(c, '<span class="tagnew">全部行业</span>14 个行业方格（图里露出 12 个）；筛选里多了“发布者”和“临时（一次性）”')}</div>`)
+}
+
+// ---------- 02 职位详情 ----------
+function b2() {
+  const a = phone(sb() + bar('职位详情', I.share + I.more) + `<div class="page">
+    <div class="pn"><h3>住家保姆（照顾一位老人）</h3><div class="pay">₱18,000–22,000<small>/月</small></div>
+      <div class="chips"><span class="live">住家</span><span class="ok">包吃住</span><span>全职</span><span>会普通话</span><span>月休 4 天</span></div></div>
+    <div class="pn"><div class="poster"><span class="pa per">${I.user(22)}</span><span class="pt"><b>陈太太 ${badge.per}</b><small>本地手机号已验证 · 在平台 1 年 · 招过 1 次人</small></span></div>
+      <div class="pnote">${I.info}<span>个人发布的职位：平台核对过发布人的本地手机号，<b>没核对身份</b>。第一次见面可以约在见面点。</span></div></div>
+    <div class="pn"><div class="h">${I.pin(14)}工作地点<small>约 1.5 km</small></div>
+      <div class="map sm"><span class="circ"></span><span class="lab">Makati · San Lorenzo 一带</span></div>
+      <div class="lock">${I.lock}准确地址约面试时才给你</div></div>
+    <div class="pn"><div class="kv"><span>上班</span><span>住家，每周休 1 天，每月 4 天</span><span>做什么</span><span>照顾 80 多岁的老人起居、做三餐、简单打扫</span><span>工作身份</span><span>需要已有菲律宾合法工作身份</span></div></div>
+    <div class="promise"><b>${I.shield}平台承诺</b><ul><li>发布人不能向你收任何费用</li><li>准确地址约面试时才给你，可以先在见面点见</li><li>不要交出护照和证件原件</li><li>遇到收费、刷单、借卡，马上举报</li></ul></div>
+    </div><div class="bbar"><span class="s">${I.flag}举报</span><span class="bt">投递</span></div>`)
+  const b = phone(sb() + bar('职位详情', I.share + I.more) + `<div class="page">
+    <div class="pn"><h3>超市理货员</h3><div class="pay">₱650–700<small>/天</small></div>
+      <div class="chips"><span>全职</span><span class="ok">包午餐</span><span>月休 4 天</span><span>会英语或他加禄语</span></div></div>
+    <div class="pn"><div class="poster"><span class="pa co">金</span><span class="pt"><b>金源超市 ${badge.co}</b><small>营业登记已核对 · 地址已核对 · 2026 年 12 月核验</small></span><span class="go">${I.right}</span></div>
+      <div class="kv" style="border-top:1px solid #f1e6d6;padding-top:7px"><span>行业</span><span>零售超市 · Binondo</span><span>在招</span><span>3 个职位（理货员、收银员、仓管）</span></div></div>
+    <div class="pn"><div class="h">${I.pin(14)}工作地点<small>2.3 km</small></div>
+      <div class="map sm"><span class="pinx">${I.pinF}</span><span class="lab">Ongpin St 728, Binondo</span></div>
+      <div class="lock">企业的营业地址已经平台核对过，公开显示</div></div>
+    <div class="pn"><div class="kv"><span>上班</span><span>早班 07:00–16:00 或 晚班 13:00–22:00</span><span>做什么</span><span>上架补货、整理货架、看保质期</span></div></div>
+    <div class="promise"><b>${I.shield}平台承诺</b><ul><li>工作地点就是这家企业的营业地址</li><li>企业不能向你收任何费用</li><li>不要交出护照和证件原件</li></ul></div>
+    </div><div class="bbar"><span class="s">${I.flag}举报</span><span class="bt">投递</span></div>`)
+  const c = phone(sb() + bar('职位详情', I.share + I.more) + `<div class="page">
+    <div class="pn"><h3>前厅服务员（全职）</h3><div class="pay">₱600–800<small>/天</small></div>
+      <div class="chips"><span class="ok">包两餐</span><span>全职</span><span>会中文优先</span></div></div>
+    <div class="pn"><div class="poster"><span class="pa store">湘</span><span class="pt"><b>一品湘 ${badge.store}</b><small>在平台营业 2 年 · 完成 1.2 万单 · ★4.8</small></span><span class="go">${I.right}</span></div></div>
+    <div class="pn"><div class="h">${I.pin(14)}工作地点<small>1.2 km</small></div>
+      <div class="map sm"><span class="pinx">${I.pinF}</span><span class="lab">Jupiter St 33, Makati</span></div></div>
+    <div class="pn"><div class="kv"><span>上班</span><span>中班 11:00–15:00 + 晚班 17:00–21:00</span><span>做什么</span><span>点单、上餐、收台</span></div></div>
+    <div class="promise"><b>${I.shield}平台承诺</b><ul><li>工作地点就是这家店 · 面试在店里</li><li>店家不能向你收任何费用</li></ul></div>
+    <div class="pnote blue">${I.info}<span>门店的职位<b>和现在一样</b>，只是岗位多了别的行业（比如超市门店招理货员）</span></div>
+    </div><div class="bbar"><span class="s">${I.flag}举报</span><span class="bt">投递</span></div>`)
+  return board('02 · 职位详情：三种发布者各写清“平台核对过什么”',
+    '发布者卡按种类换：个人写“本地手机号已验证、在平台多久、招过几次人”，并直说“没核对身份”；企业写“营业登记已核对、地址已核对”，点开是企业小页；门店不变。个人的工作地点只画 500 米的圈，门牌约面试时才给；平台承诺按种类写',
+    `<div class="phones">${col(a, '<span class="tagnew">个人发布</span>区名 + 500 米的圈，“准确地址约面试时才给你”；灰色提醒写清只核对了手机号')}
+    ${col(b, '<span class="tagnew">已核验企业</span>企业卡写核对了什么、在招几个；营业地址公开；登记号和证明照片不公开')}
+    ${col(c, '<span class="tagnow">认证门店</span>不变，只是岗位可以是别的行业')}</div>`)
+}
+
+// ---------- 03 发招聘：选身份、门槛、岗位 ----------
+function b3() {
+  const a = phone(sb() + headJobs() + `<div class="pbody">${[J.waiter, J.shelf, J.nanny].map(job).join('')}</div>` + tabs('plaza', 2) +
+    `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">你要给谁招人？<span class="x">${I.x}</span></div><div class="s">三种身份规则不一样，职位上显示的标记也不一样</div></div>
+    <div class="sbd">
+      <div class="opt"><span class="oi store">${sv('<path d="M4 9.5 5.5 4h13L20 9.5M5 10v10h14V10M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/>', 22, 1.9)}</span><span class="ot"><b>我在平台开店</b><small>去商家后台发，职位显示“认证门店”，录用后能直接加员工</small></span><span class="go">${I.right}</span></div>
+      <div class="opt"><span class="oi co">${sv('<path d="M4 20V6l8-3v17M12 9h8v11M7.5 8.5v.01M7.5 12v.01M7.5 15.5v.01M16 13v.01M16 16.5v.01M2.5 20h19"/>', 22, 1.9)}</span><span class="ot"><b>公司或店铺招人</b><small>店不在平台上也可以。第一次要做企业核验（营业登记 + 门头照片），约 1 个工作日</small></span><span class="go">${I.right}</span></div>
+      <div class="opt on"><span class="oi per">${II('home', 22, 1.9)}</span><span class="ot"><b>家里或个人请人</b><small>保姆、钟点工、家教、照顾老人、请师傅上门、搬家帮手这类家里和临时的活</small></span><span class="go">${I.right}</span></div>
+      <div class="foot">${I.info}替别人招人（中介、代招）不能在这里发</div>
+    </div><div style="height:14px"></div></div>`)
+  const b = phone(sb() + bar('家里或个人请人') + `<div class="page">
+    <div class="pn"><div class="h" style="font-size:14px">发职位之前，确认这几样</div>
+      <div class="chk">
+        <div><span class="ck y">${I.check}</span><span class="tx"><b>已登录 · 称呼“陈太太”</b><small>职位上显示称呼，不用真名</small></span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx"><b>我年满 18 岁</b></span></div>
+        <div><span class="ck w">!</span><span class="tx"><b>手机号 +86，工作地点在菲律宾</b><small>要用菲律宾号码，或者在菲律宾完成过 3 张订单</small><small class="ok">你在菲律宾完成过 5 张订单，可以发 ✓</small></span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx"><b>同意招聘规范</b><small>不向求职者收钱 · 不写年龄性别等要求 · 门牌晚点给 · 只给自己家招 · <span class="red">看全文</span></small></span></div>
+      </div></div>
+    <div class="pn" style="background:#fff8ea"><div class="h">${I.clock}前 3 个职位平台先看一眼</div><div style="font-size:13px;color:#6f5a4b;line-height:1.55">提交后平台人工看过才上线，工作时间通常 2 小时内。住家岗位每次都先看。之后发的直接上线。</div></div>
+    <div class="pn"><div class="h">个人能发的</div><div style="font-size:13px;line-height:1.6;color:#5b4636">家政保洁 · 育儿照护 · 家教和中文老师 · 私人司机 · 宠物照顾 · 请师傅上门 · 搬家和活动帮工</div>
+      <div class="pnote">${I.info}<span>招店员、销售、客服、文员这些生意上的岗位，请用“公司或店铺招人”。</span></div></div>
+    </div><div class="bbar"><span class="bt">下一步：选岗位</span></div>`)
+  const g = (k, n, items, on) => `<div class="grp"><div class="gh">${II(k, 14)}${n}</div><div class="tiles c4">${items.map(x => `<div class="tile${x === on ? ' on' : ''}">${x}</div>`).join('')}</div></div>`
+  const c = phone(sb() + bar('你想请什么人？', '<span>1 / 2</span>') + `<div class="page" style="gap:12px">
+    ${g('home', '家政保洁', ['钟点工/保洁', '住家保姆', '做饭阿姨', '宠物照顾'], '住家保姆')}
+    ${g('care', '育儿照护', ['育儿嫂', '月嫂', '照顾老人', '护工/陪护'])}
+    ${g('edu', '教育培训', ['家教', '中文老师'])}
+    ${g('fix', '装修维修', ['装修工', '水电工', '空调/电器维修'])}
+    ${g('car', '司机物流', ['私人司机', '搬运工'])}
+    ${g('gig', '临时帮工', ['搬家帮手', '活动帮工', '其他临时'])}
+    </div><div class="bbar"><span class="bt">下一步：写职位</span></div>`)
+  return board('03 · 点“发招聘”：先选身份，个人先过门槛',
+    '三个选项：我在平台开店（去商家后台）/ 公司或店铺招人（企业核验）/ 家里或个人请人。个人的门槛：18 岁、同意规范、本国手机号（或在本国完成过 3 张订单）；前 3 个职位平台先看；只列个人能发的岗位',
+    `<div class="phones">${col(a, '<span class="tagnew">选身份</span>每个选项写清会发生什么；最下面一行：中介、代招不能发')}
+    ${col(b, '<span class="tagnew">个人门槛</span>+86 号码但在菲律宾完成过 5 张订单，可以发；说清前 3 个先审和“个人能发什么”')}
+    ${col(c, '<span class="tagnew">选岗位</span>只出“个人可发”的岗位，按行业分组；平台后台能改哪些岗位个人可发')}</div>`)
+}
+
+// ---------- 04 个人写职位 ----------
+function b4() {
+  const a = phone(sb() + bar('写职位', '<span>2 / 2</span>') + `<div class="page" style="gap:8px">
+    <div class="fs"><div class="fh">岗位<small>家政保洁</small></div>
+      <div class="fr"><span class="k">岗位</span><span class="v"><b>住家保姆</b></span><span class="chev">${I.right}</span></div>
+      <div class="fr"><span class="k">职位名称<em>*</em></span><span class="v"><span class="inp">住家保姆（照顾一位老人）</span></span></div>
+      <div class="fr"><span class="k">类型</span><span class="v"><div class="pick"><span class="on">全职</span><span>兼职</span><span>小时工</span><span>临时</span></div></span></div>
+      <div class="fr"><span class="k">住家</span><span class="v">住在雇主家里<small>住家岗位每次都由平台先看一眼；按菲律宾《家政工人法》要签书面合同</small></span><span class="tog on"></span></div></div>
+    <div class="fs"><div class="fh">工资<small>必须写范围</small></div>
+      <div class="fr col"><div class="paybox">₱<span class="inp">18,000</span>–<span class="inp">22,000</span><div class="pick"><span>时</span><span>天</span><span class="on">月</span></div></div>
+        <div class="hintline">${I.check}高于平台填的家政工最低工资参考（NCR ₱6,500/月，仅供参考）</div></div>
+      <div class="fr"><span class="k">福利</span><span class="v"><div class="pick"><span class="on">包吃</span><span class="on">包住</span><span>交通补贴</span><span>带薪假</span></div></span></div></div>
+    <div class="fs"><div class="fh">上班时间</div>
+      <div class="fr"><span class="k">休息</span><span class="v">每周休 1 天，每月 4 天</span><span class="chev">${I.right}</span></div>
+      <div class="fr"><span class="k">语言</span><span class="v">普通话 · 会说</span><span class="chev">${I.right}</span></div></div>
+    </div>`)
+  const b = phone(sb() + bar('写职位', '<span>2 / 2</span>') + `<div class="page" style="gap:8px">
+    <div class="fs"><div class="fh">工作地点<small>只存不公开</small></div>
+      <div class="fr col"><div class="map sm" style="height:70px"><span class="circ"></span><span class="pinx">${I.pinF}</span></div>
+        <span class="inp">${I.pin(14)}Dasmariñas Village, 12 Mahogany St</span>
+        <div class="lock">${I.lock}对外只显示“Makati · San Lorenzo 一带”和 500 米的圈，约面试时才把准确地址给对方</div></div></div>
+    <div class="fs"><div class="fh">描述<small>142 / 1000</small></div>
+      <div class="fr col"><div class="inp ta">照顾我父亲（80 多岁，能自己走路）的起居，做三餐，简单打扫。会普通话最好。试用期一个月，<mark>先交押金 ₱2,000</mark>，做满三个月退。</div></div></div>
+    <div class="pn"><div class="h">发前检查<small>边写边打勾</small></div>
+      <div class="chk tight">
+        <div><span class="ck y">${I.check}</span><span class="tx">工资写了范围</span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">工作地点在菲律宾</span></div>
+        <div><span class="ck n">${I.x}</span><span class="tx">没有向求职者收钱<small class="bad">描述里有“押金”。不能向求职者收任何钱，删掉才能发</small></span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">没有年龄、性别等要求</span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">没有电话、微信、链接</span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">不是“不收的工作”（刷单、在家兼职、借卡……）</span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">是个人可发的岗位</span></div>
+      </div></div>
+    </div><div class="bbar"><span class="bt off">还有 1 项要改</span></div>`)
+  const c = phone(sb() + bar('写职位', '<span>2 / 2</span>') + `<div class="page" style="gap:8px">
+    <div class="fs"><div class="fh">岗位<small>临时帮工</small></div>
+      <div class="fr"><span class="k">岗位</span><span class="v"><b>搬家帮手</b></span><span class="chev">${I.right}</span></div>
+      <div class="fr"><span class="k">职位名称<em>*</em></span><span class="v"><span class="inp">周六搬家帮手 2 人</span></span></div>
+      <div class="fr"><span class="k">类型</span><span class="v"><div class="pick"><span>全职</span><span>兼职</span><span>小时工</span><span class="on">临时</span></div></span></div>
+      <div class="fr"><span class="k">招几人</span><span class="v">2 人</span><span class="chev">${I.right}</span></div></div>
+    <div class="fs"><div class="fh">哪天、几点<small>临时才有</small></div>
+      <div class="fr"><span class="k">日期</span><span class="v"><div class="pick"><span class="on">12月6日 周六</span><span>+ 再加一天</span></div></span></div>
+      <div class="fr"><span class="k">时间</span><span class="v">09:00 – 13:00<small>大约 4 小时</small></span><span class="chev">${I.right}</span></div></div>
+    <div class="fs"><div class="fh">工资</div>
+      <div class="fr col"><div class="paybox">₱<span class="inp">1,500</span><div class="pick"><span class="on">按次</span><span>时</span><span>天</span></div></div>
+        <div class="hintline">${I.check}折成时薪约 ₱375，按写的 4 小时算</div></div></div>
+    <div class="fs"><div class="fh">工作地点</div>
+      <div class="fr"><span class="k">从</span><span class="v">BGC · Fort Bonifacio 一带<small>准确地址只存不公开</small></span><span class="chev">${I.right}</span></div></div>
+    </div><div class="bbar"><span class="bt">提交</span></div>`)
+  const d = phone(sb() + bar('已提交') + `<div class="page">
+    <div class="done"><div class="big">${sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 32, 2)}</div><h3>已提交，平台看过就上线</h3><p>工作时间通常 2 小时内，晚上可能要到明天早上。<br>结果会发到“消息”里。</p></div>
+    <div class="pn"><div class="steps">
+      <div><span class="d y">✓</span><span><b>已提交</b><small>18:31</small></span></div>
+      <div><span class="d now">2</span><span><b>平台看一眼</b><small>个人的前 3 个职位、住家岗位都先看</small></span></div>
+      <div><span class="d">3</span><span><b>上线，附近的人能看到</b><small>有人投递会通知你</small></span></div></div></div>
+    <div class="job"><div class="top"><h4><span class="ii">${II('home', 13)}</span><span class="ell">住家保姆（照顾一位老人）</span></h4><span class="pay">₱18,000–22,000<small>/月</small></span></div>
+      <div class="chips"><span class="live">住家</span><span class="ok">包吃住</span><span>会普通话</span></div>
+      <div class="st"><span class="lg per">${I.user(14)}</span><b>陈太太</b>${badge.per}<span class="pb wait">审核中</span><span class="km">约 1.5km</span></div></div>
+    <div class="pnote">${I.info}<span>在“我的 → 我的招聘”里能看进度、改职位、看投递。</span></div>
+    </div><div class="bbar"><span class="bt ghost">去我的招聘</span></div>`)
+  return board('04 · 个人写职位：门牌不公开，住家和临时单独处理，发前检查一直在',
+    '和门店表单一样的项不变；不同的是：只能选个人可发的岗位、工作地点只存不公开、住家开关（每次先审 + 合同提示）、临时（一次性）要写日期，可以“按次”给钱；发前检查多两项：不是“不收的工作”、是个人可发的岗位；前 3 个职位提交后先审',
+    `<div class="phones four">${col(a, '<span class="tagnew">表单上半</span>住家开关和合同提示；工资必须写范围，和平台的最低工资参考比')}
+    ${col(b, '<span class="tagnew">表单下半</span>工作地点只存不公开；描述写了“押金”，发前检查当场标红，删掉才能发')}
+    ${col(c, '<span class="tagnew">临时帮工</span>选“临时”要写哪天几点，可以“按次”给钱，系统按时长折成时薪比较')}
+    ${col(d, '<span class="tagnew">提交以后</span>前 3 个先审：写清多久、下一步；职位卡显示“审核中”')}</div>`)
+}
+
+// ---------- 05 企业核验 ----------
+function b5() {
+  const a = phone(sb() + bar('企业核验', '<span>草稿已存</span>') + `<div class="page" style="gap:8px">
+    <div class="pnote">${I.shield}<span>核验一次，以后发职位都显示“已核验企业”。<b>登记号和照片只给平台核验员看</b>，不公开。</span></div>
+    <div class="fs"><div class="fh">企业</div>
+      <div class="fr"><span class="k">登记名称<em>*</em></span><span class="v"><span class="inp">Kim Yuan Trading</span></span></div>
+      <div class="fr"><span class="k">招牌名</span><span class="v"><span class="inp">金源超市</span></span></div>
+      <div class="fr"><span class="k">登记种类</span><span class="v"><div class="pick"><span class="on">菲律宾 DTI 商号</span><span>SEC 公司</span></div></span></div>
+      <div class="fr"><span class="k">登记号<em>*</em></span><span class="v"><span class="inp">3487 2216</span><small>平台会去 DTI 官网核对名字和地址</small></span></div>
+      <div class="fr"><span class="k">主行业</span><span class="v">零售超市</span><span class="chev">${I.right}</span></div></div>
+    <div class="fs"><div class="fh">营业地址<small>要和登记证明对得上</small></div>
+      <div class="fr"><span class="k">地址</span><span class="v">Ongpin St 728, Binondo<small>地图已选点</small></span><span class="chev">${I.right}</span></div>
+      <div class="fr"><span class="k">你的职务</span><span class="v"><div class="pick"><span class="on">老板</span><span>经理</span><span>人事</span><span>其他</span></div></span></div></div>
+    <div class="fs"><div class="fh">照片<small>各一张</small></div>
+      <div class="fr" style="gap:10px;align-items:flex-start"><div style="display:grid;gap:3px;justify-items:center;font-size:11px;color:var(--muted)"><div class="doc" style="width:96px;height:60px;border-radius:6px;background:repeating-linear-gradient(0deg,#f3f4f6 0 8px,#fff 8px 12px);border:1px solid #d9dde3;display:grid;place-items:center;color:#6b7280">${I.doc}</div>登记证明 ✓</div>
+        <div style="display:grid;gap:3px;justify-items:center;font-size:11px;color:var(--muted)"><div style="width:96px;height:60px;border-radius:6px;background:linear-gradient(180deg,#a02c20 0 34%,#e8dccb 34%);color:#fff;font-size:11px;font-weight:700;text-align:center;padding-top:3px">金源超市</div>门头照片 ✓</div>
+        <span style="font-size:11.5px;color:var(--faint);line-height:1.5;flex:1">营业执照、DTI/SEC 证书、市长许可都行；门头要看得到招牌</span></div></div>
+    </div><div class="bbar"><span class="bt">提交核验</span></div>`)
+  const b = phone(sb() + bar('企业核验') + `<div class="page">
+    <div class="done"><div class="big">${sv('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>', 30, 1.9)}</div><h3>核验中</h3><p>平台核验员会去 DTI 官网核对登记号、名字和地址，<br>一般 1 个工作日内有结果。</p></div>
+    <div class="pn"><div class="steps">
+      <div><span class="d y">✓</span><span><b>已提交材料</b><small>12 月 1 日 18:31</small></span></div>
+      <div><span class="d now">2</span><span><b>平台核对</b><small>登记号查得到、名字地址对得上、门头照片清楚</small></span></div>
+      <div><span class="d">3</span><span><b>通过</b><small>职位显示“已核验企业”，每年复核一次</small></span></div></div></div>
+    <div class="pn"><div class="h">先写好的职位<small>核验通过才上线</small></div>
+      <div class="mj" style="box-shadow:none;padding:6px 0"><div class="t"><span class="ii" style="color:#b07d2a">${II('retail', 15)}</span><b>超市理货员</b><span class="pb off">等核验</span></div><div class="n"><span>₱650–700/天</span><span>全职 · 包午餐</span></div></div>
+      <div class="mj" style="box-shadow:none;padding:6px 0;border-top:1px solid #f1e6d6;border-radius:0"><div class="t"><span class="ii" style="color:#b07d2a">${II('retail', 15)}</span><b>收银员（会普通话）</b><span class="pb off">等核验</span></div><div class="n"><span>₱650–750/天</span><span>全职</span></div></div></div>
+    <div class="pnote">${I.info}<span>被退回时会写清哪一项要补，比如“登记证明上的地址和地图不一致，请说明”。</span></div>
+    </div><div class="bbar"><span class="bt ghost">再写一个职位</span></div>`)
+  const c = phone(sb() + bar('金源超市') + `<div class="page">
+    <div class="pn" style="justify-items:center;text-align:center;gap:6px;padding-top:16px">
+      <div class="poster" style="flex-direction:column"><span class="pa co" style="width:58px;height:58px;font-size:24px;border-radius:16px">金</span></div>
+      <b style="font-size:18px">金源超市</b>${badge.co}
+      <div style="font-size:12.5px;color:var(--muted)">零售超市 · Binondo, Manila</div>
+      <div class="chk" style="width:100%;text-align:left;margin-top:4px">
+        <div><span class="ck y">${I.check}</span><span class="tx">营业登记已核对<small>DTI 商号登记，名字和地址一致</small></span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">营业地址已核对<small>Ongpin St 728, Binondo</small></span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">2026 年 12 月核验<small>每年复核一次</small></span></div></div></div>
+    <div class="sec" style="padding:0 2px">在招 3 个<small>全部 ›</small></div>
+    ${job({ ...J.shelf, when: '今天' })}
+    ${job({ i: 'retail', t: '收银员（会普通话）', pay: '₱650–750', u: '/天', tags: ['全职', '包午餐'], kind: 'co', l: '金', s: '金源超市', when: '今天', km: '2.3km' })}
+    <div class="pnote">${I.lock}<span>登记号、证明照片、核验人都不公开；照片核验结束 30 天后删除。</span></div>
+    </div>`)
+  return board('05 · 企业核验：登记号查得到、地址对得上，才显示“已核验企业”',
+    '不在平台上的公司、店铺用顾客账号做一次企业核验：登记名称和招牌名、国家和登记号（按国家提示 DTI/SEC、UEN、SSM、ABN……）、登记证明和门头照片、营业地址、职务。平台人工去官方查，1 个工作日内；核验期间可以先写职位，通过才上线',
+    `<div class="phones">${col(a, '<span class="tagnew">填资料</span>登记号按国家提示种类；两张照片；地址要和登记证明对得上')}
+    ${col(b, '<span class="tagnew">核验中</span>写清平台核对什么、多久；写好的职位“等核验”，通过后自动上线')}
+    ${col(c, '<span class="tagnew">企业小页</span>求职者点企业卡看到：核对了什么、在招几个；登记号和照片不公开')}</div>`)
+}
+
+// ---------- 06 我的招聘 ----------
+function b6() {
+  const a = phone(sb() + bar('我的招聘') + `<div class="page" style="gap:9px">
+    <div class="idc"><span class="poster"><span class="pa per">${I.user(22)}</span></span><span class="pt"><b>陈太太 ${badge.per}</b><small>在招 2 / 最多 2 个 · 今天还能发 0 个</small></span><span class="nb">${I.plus}发新职位</span></div>
+    <div class="utabs"><b>职位</b><span>应聘 <em>3</em></span></div>
+    <div class="mj"><div class="t"><span style="color:#b07d2a">${II('home', 16)}</span><b class="ell">住家保姆（照顾一位老人）</b><span class="pb live">在招</span></div>
+      <div class="n"><span>看过 <b>86</b></span><span>投递 <b>5</b></span><span>新 <b class="red">3</b></span><span>还剩 27 天</span></div>
+      <div class="a"><span class="r">看应聘</span><span>改</span><span>已招满</span><span>关闭</span></div></div>
+    <div class="mj"><div class="t"><span style="color:#b07d2a">${II('gig', 16)}</span><b class="ell">周六搬家帮手 2 人</b><span class="pb wait">审核中</span></div>
+      <div class="why">平台在看（个人的前 3 个职位都先看），通常 2 小时内</div>
+      <div class="a"><span>改</span><span>撤回</span></div></div>
+    <div class="mj"><div class="t"><span style="color:#b07d2a">${II('home', 16)}</span><b class="ell">钟点工 · 每周两次</b><span class="pb off">已招满</span></div>
+      <div class="n"><span>看过 <b>140</b></span><span>投递 <b>9</b></span><span>录用 <b>1</b></span></div>
+      <div class="a"><span>重新招</span><span>删除</span></div></div>
+    <div class="pnote">${I.info}<span>个人同时最多在招 2 个职位，每天最多新发 1 个。</span></div>
+    </div>` + tabs('me'))
+  const b = phone(sb() + bar('我的招聘') + `<div class="page" style="gap:9px">
+    <div class="utabs"><span>职位</span><b>应聘 <em>3</em></b></div>
+    <div class="row" style="gap:6px"><span class="inp" style="flex:1;font-size:13px">住家保姆（照顾一位老人） ${I.chev}</span></div>
+    <div class="stseg"><span class="on">新投递 3</span><span>沟通中 1</span><span>约面试 1</span><span>已录用</span><span>不合适</span></div>
+    <div class="ap new"><span class="av">丽</span><span class="m"><b>阿丽</b><small>想做：住家保姆 · 照顾老人 · 马上能上岗</small><small>普通话 流利 · 照顾老人 3 年</small></span><span class="tm">10 分钟</span></div>
+    <div class="ap new"><span class="av">M</span><span class="m"><b>Marites</b><small>想做：住家保姆 · 做饭阿姨</small><small>他加禄语 · 英语 · 会说一点普通话</small></span><span class="tm">1 小时</span></div>
+    <div class="ap new"><span class="av">周</span><span class="m"><b>周姐</b><small>想做：育儿嫂 · 住家保姆 · 12 月 15 日起</small><small>普通话 · 闽南话 · 育儿嫂 5 年</small></span><span class="tm">昨天</span></div>
+    <div class="pnote">${I.lock}<span>你看到的是对方投递时的名片；手机号对方愿意给才有。不能主动联系没投递的人。</span></div>
+    </div>` + tabs('me'))
+  const c = phone(sb() + bar('阿丽 · 住家保姆', I.more) + `<div class="chat">
+    <div class="face"><div class="hd"><span class="av">丽</span><b>阿丽</b><span class="tg">全职</span><span class="tg go">马上能上岗</span></div>
+      <div class="ln"><span>想做</span><span class="rd">住家保姆 · 照顾老人</span></div><div class="ln"><span>语言</span><span>普通话 流利 · 英语 会说</span></div><div class="ln"><span>经验</span><span>照顾老人 3 年 · 住家保姆 1 年</span></div></div>
+    <div class="msg l">陈太太您好，我照顾过一位 85 岁的阿婆三年，会做家常饭。<small>18:02</small></div>
+    <div class="msg r">你好阿丽，方便周四上午见一面吗？<small>18:20</small></div>
+    </div>` + `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">约面试<span class="x">${I.x}</span></div></div>
+    <div class="sbd">
+      <div class="fr" style="padding:2px 0;min-height:0;border:0"><span class="k">时间</span><span class="v"><b>12 月 4 日 周四 10:00</b></span><span class="chev">${I.right}</span></div>
+      <div class="place on"><span class="rd"></span><span class="pt"><b>附近的见面点</b><small>公共、有人，第一次见面推荐</small>
+        <div class="spots"><span class="on">${I.pin(13)}一品湘（见面点）<em>0.6 km</em></span><span>${I.pin(13)}茶语奶茶（见面点）<em>1.1 km</em></span></div></span></div>
+      <div class="place"><span class="rd"></span><span class="pt"><b>工作地点</b><small>会把准确地址只给阿丽</small></span></div>
+      <div class="place"><span class="rd"></span><span class="pt"><b>其他公共场所</b><small>自己写名字，比如商场里的咖啡店</small></span></div>
+    </div><div class="ft"><span class="bt">发面试卡</span></div></div>`)
+  return board('06 · 我的招聘（顾客端）：个人和企业在手机上管职位、看应聘、约面试',
+    '“我的 → 我的招聘”：顶部身份卡和“发新职位”，两个标签：职位（审核中 / 在招 / 已招满……）、应聘（按状态分）；点一位进应聘会话，名片在最上面；约面试的地点三选一：附近的见面点（门店）、工作地点（准确地址只给这一位）、其他公共场所。这就是商家后台“应聘管理”的顾客端版本',
+    `<div class="phones">${col(a, '<span class="tagnew">职位</span>每个职位写状态和数字；审核中的写为什么、多久；个人最多同时 2 个')}
+    ${col(b, '<span class="tagnew">应聘</span>按状态分，新投递左边红条；看到的是名片快照，手机号默认没有')}
+    ${col(c, '<span class="tagnew">约面试</span>个人和企业的面试卡可以选见面点、工作地点或公共场所')}</div>`)
+}
+
+// ---------- 07 求职者 ----------
+function b7() {
+  const a = phone(sb() + bar('求职名片') + `<div class="page" style="opacity:.5"></div>` + tabs('me') +
+    `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">想做的岗位<span style="font-size:12.5px;font-weight:600;color:var(--gold-ink);background:var(--gold-soft);border-radius:999px;padding:1px 8px">已选 2 / 3</span><span class="x">${I.x}</span></div><div class="s">可以跨行业，比如“钟点工 + 店员”</div></div>
+    <div class="sbd"><div class="inds" style="flex-wrap:nowrap"><span>常用</span><span>${II('food', 13)}餐饮</span><span>${II('retail', 13)}零售</span><span class="on">${II('home', 13)}家政</span><span>${II('care', 13)}育儿照护</span><span class="all">全部 ${I.chev}</span></div>
+      <div class="tiles">${[['钟点工/保洁', 0], ['住家保姆', 1], ['做饭阿姨', 0], ['宠物照顾', 0]].map(([n, on]) => `<div class="tile${on ? ' on' : ''}"><span class="ti">${II('home', 18, 1.8)}</span>${n}</div>`).join('')}</div>
+      <div class="lbl b" style="font-size:12.5px;color:var(--muted);font-weight:500">已选</div>
+      <div class="pick"><span class="on">住家保姆 ×</span><span class="on">照顾老人 ×</span><span class="dis">再选 1 个</span></div>
+      <div class="pnote">${I.info}<span>“常用”是餐饮最常用的 6 个 + 这个城市在招最多的 3 个岗位。</span></div></div>
+    <div class="ft"><span class="bt">完成</span></div></div>`)
+  const b = phone(sb() + bar('职位详情') + `<div class="page" style="opacity:.5"><div class="pn"><h3>住家保姆（照顾一位老人）</h3></div></div>` +
+    `<div class="mask"></div><div class="sheet"><div class="hd"><div class="t">投递给 陈太太${badge.per}<span class="x">${I.x}</span></div></div>
+    <div class="sbd">
+      <div class="pnote">${I.info}<span>个人发布的职位：平台核对过对方的本地手机号，没核对身份。第一次见面可以约在见面点，不要交押金和证件。</span></div>
+      <div class="face"><div class="hd"><span class="av">丽</span><b>阿丽</b><span class="tg">全职</span><span class="tg go">马上能上岗</span><span style="margin-left:auto;color:var(--red);font-size:12.5px">修改</span></div>
+        <div class="ln"><span>想做</span><span class="rd">住家保姆 · 照顾老人</span></div><div class="ln"><span>语言</span><span>普通话 流利 · 英语 会说</span></div></div>
+      <div class="chk"><div><span class="ck y">${I.check}</span><span class="tx">我年满 18 岁，同意招聘规范</span></div>
+        <div><span class="ck y">${I.check}</span><span class="tx">我有菲律宾合法工作身份<small>只在这次投递里记“是”，不存进名片</small></span></div>
+        <div><span class="ck o"></span><span class="tx">同时把手机号给对方<small>默认不给，在应聘会话里聊就行</small></span></div></div>
+      <span class="inp" style="color:var(--faint)">留言（选填）：我照顾过老人三年……</span>
+    </div><div class="ft"><span class="bt">确认投递</span></div></div>`)
+  const c = phone(sb() + bar('陈太太 · 住家保姆', I.more) + `<div class="chat">
+    <div class="pinned">${I.info}<span>这是个人发布的职位。平台核对过对方的本地手机号，没核对身份。第一次见面可以约在见面点，不要交押金和证件。</span></div>
+    <div class="msg r">陈太太您好，我照顾过一位 85 岁的阿婆三年，会做家常饭。<small>18:02</small></div>
+    <div class="msg l">好的。上班前要先交 ₱2,000 押金，做满三个月退。<small>18:15</small></div>
+    <div class="tipm">${I.warn}<span><b>平台提醒：</b>对方提到了“押金”。雇主不能向你收任何钱，菲律宾法律也不允许向家政工收介绍费。可以点右上角举报。</span></div>
+    <div class="icard"><div class="ih">${I.cal}面试邀请</div><div class="ib">
+      <div class="row">${I.clock}<span>12 月 4 日 周四 10:00</span></div>
+      <div class="row">${I.pin(15)}<span><b>工作地点</b><br>Dasmariñas Village, 12 Mahogany St</span></div>
+      <div class="ex">${I.lock} 准确地址只给你；去之前告诉家人或朋友</div></div>
+      <div class="ia"><span>确认参加</span><span class="m">想改时间</span><span>想先在见面点见</span></div></div>
+    </div><div class="composer"><span class="pl">${I.plus}</span><span class="in">说点什么…</span><span class="pl" style="background:var(--red);color:#fff">${I.send}</span></div>`)
+  return board('07 · 求职者：名片按行业选岗位，投递和会话里多一层提醒',
+    '求职名片“想做的岗位”最多 3 个，可以跨行业，方格上面一排行业切换（和求职名片改版对齐，PR #246）；投递个人职位时，弹窗最上面写清只核对了手机号；应聘会话固定一条提醒，对方提到押金等就插平台提醒；面试卡在工作地点时，准确地址只给这一位，求职者可以点“想先在见面点见”',
+    `<div class="phones">${col(a, '<span class="tagnew">名片选岗位</span>行业切换 + 岗位方格，“常用”放最前面')}
+    ${col(b, '<span class="tagnew">投递个人职位</span>名片短版 + 个人发布提醒；手机号默认不给，工作身份只记这一次')}
+    ${col(c, '<span class="tagnew">应聘会话</span>固定提醒、押金话术提醒、面试卡（门牌只给你、可以提议去见面点）')}</div>`)
+}
+
+// ---------- 08 平台后台 ----------
+function adminSide(on) {
+  const items = [['g', '社区管理'], ['', '审核队列'], ['', '企业核验'], ['', '招聘发布者'], ['', '频道设置'], ['', '社区总览'], ['g', '顾客服务'], ['', '顾客'], ['', '平台客服']]
+  return `<div class="side">${items.map(([g, n]) => `<div class="${g ? 'g' : n === on ? 'on' : ''}">${n}</div>`).join('')}</div>`
+}
+const desk = (url, side, main, h = 430) => `<div class="desk" style="height:${h}px"><div class="dh"><i></i><i></i><i></i><span>${url}</span></div><div class="db">${side}<div class="main">${main}</div></div></div>`
+function b8() {
+  const q = desk('admin / 社区管理 / 审核队列', adminSide('审核队列'), `<h4>审核队列 <small>招聘 · 先审的 7 条</small></h4>
+    <div class="ftabs"><span>全部</span><span>动态</span><span>二手</span><span class="on">招聘</span><span>会话</span><span>·</span><span class="on">个人</span><span>企业</span><span>门店</span></div>
+    <div class="tbl">
+      <div class="tr th" style="grid-template-columns:1.6fr 1fr 1.4fr 70px"><span>职位</span><span>发布人</span><span>为什么先审</span><span>提交</span></div>
+      <div class="tr sel" style="grid-template-columns:1.6fr 1fr 1.4fr 70px"><span><b>住家保姆（照顾一位老人）</b><br>₱18,000–22,000/月 · Makati</span><span>陈太太 <span class="flag g">个人</span><br>+86 · 本国 5 单</span><span><span class="flag y">个人前 3 个</span><span class="flag y">住家</span><span class="flag b">号码不是本国</span></span><span>12 分钟</span></div>
+      <div class="tr" style="grid-template-columns:1.6fr 1fr 1.4fr 70px"><span><b>在家兼职 · 手机打字</b><br>₱800–1,500/天 · Pasay</span><span>Anna L <span class="flag g">个人</span><br>+63 · 0 单</span><span><span class="flag">拦下过 2 次：在家兼职</span><span class="flag">同文多号 ×4</span></span><span>30 分钟</span></div>
+      <div class="tr" style="grid-template-columns:1.6fr 1fr 1.4fr 70px"><span><b>周六搬家帮手 2 人</b><br>₱1,500/次 · BGC</span><span>林先生 <span class="flag g">个人</span><br>+63 · 12 单</span><span><span class="flag y">个人前 3 个</span></span><span>1 小时</span></div>
+      <div class="tr" style="grid-template-columns:1.6fr 1fr 1.4fr 70px"><span><b>按摩师（正规门店）</b><br>₱700–900/天 · Malate</span><span>悦容养生馆 <span class="flag b">企业</span></span><span><span class="flag y">岗位设了先审</span><span class="flag y">核验后 30 天内</span></span><span>2 小时</span></div>
+    </div>
+    <div class="dpanel"><b>住家保姆（照顾一位老人）</b><span style="color:#6b7280">准确地址：Dasmariñas Village, 12 Mahogany St（只给核验员和收到面试卡的求职者）</span>
+      <div class="row" style="gap:6px"><span class="abtn p">放行上线</span><span class="abtn">退回让改</span><span class="abtn d">删除</span><span class="abtn k">停用招聘 7 天 / 30 天 / 永久</span></div></div>`, 500)
+  const v = desk('admin / 社区管理 / 企业核验', adminSide('企业核验'), `<h4>企业核验 <small>等核对 3 · 今天通过 5</small></h4>
+    <div style="display:grid;grid-template-columns:150px 1fr;gap:10px">
+      <div class="tbl"><div class="tr sel"><span><b>金源超市</b><br>菲律宾 · DTI · 2 小时前</span></div><div class="tr"><span><b>悦容养生馆</b><br>菲律宾 · DTI · 5 小时前</span></div><div class="tr"><span><b>Lim Builders</b><br>新加坡 · UEN · 昨天</span></div></div>
+      <div class="dpanel"><div class="row" style="gap:10px"><b style="font-size:14px">Kim Yuan Trading（金源超市）</b><span class="flag b">零售超市</span></div>
+        <div class="kv" style="grid-template-columns:70px 1fr;font-size:12.5px"><span>登记号</span><span>DTI 3487 2216 · <span style="color:#2563eb">去 DTI 官网查 ↗</span></span><span>登记地址</span><span>728 Ongpin St, Binondo, Manila</span><span>地图选点</span><span>Ongpin St 728（相差 20 米）</span><span>经办人</span><span>老板 · +63 917 *** 2211 · 在平台 2 年 · 41 单</span></div>
+        <div class="ph2"><div class="doc">${I.doc}登记证明</div><div class="doc shop">金源超市</div></div>
+        <div class="row" style="gap:12px;font-size:12px;color:#4b5563;flex-wrap:wrap"><span><span class="cbx on">✓</span> 登记号查得到</span><span><span class="cbx on">✓</span> 名字一致</span><span><span class="cbx on">✓</span> 地址一致</span><span><span class="cbx on">✓</span> 门头看得到招牌</span></div>
+        <div class="row" style="gap:6px"><span class="abtn p">通过</span><span class="abtn">退回让补（写哪一项）</span><span class="abtn d">拒绝</span></div>
+        <span style="color:#6b7280;font-size:11.5px">照片核验结束 30 天后删除，只留登记号、结果、核验人和时间</span></div></div>`, 500)
+  const tree = (ind, rows) => `<div class="tr" style="grid-template-columns:1.3fr repeat(3,52px) 52px;background:#faf7f2"><span><b>${ind}</b></span><span></span><span></span><span></span><span></span></div>` +
+    rows.map(([n, s, c, p, pre]) => `<div class="tr" style="grid-template-columns:1.3fr repeat(3,52px) 52px"><span style="padding-left:14px">${n}</span><span><span class="cbx ${s ? 'on' : ''}">${s ? '✓' : ''}</span></span><span><span class="cbx ${c ? 'on' : ''}">${c ? '✓' : ''}</span></span><span><span class="cbx ${p ? 'on' : ''}">${p ? '✓' : ''}</span></span><span><span class="sw ${pre ? 'on' : ''}"></span></span></div>`).join('')
+  const s = desk('admin / 社区管理 / 频道设置', adminSide('频道设置'), `<h4>行业和岗位 <small>14 个行业 · 61 个岗位 · 拖动排序</small></h4>
+    <div class="tbl"><div class="tr th" style="grid-template-columns:1.3fr repeat(3,52px) 52px"><span>行业 / 岗位</span><span>门店</span><span>企业</span><span>个人</span><span>先审</span></div>
+      ${tree('餐饮', [['服务员/前厅', 1, 1, 0, 0], ['厨师', 1, 1, 0, 0]])}
+      ${tree('家政保洁', [['钟点工/保洁', 1, 1, 1, 0], ['住家保姆', 1, 1, 1, 0]])}
+      ${tree('育儿照护', [['月嫂', 1, 1, 1, 1], ['护工/陪护', 1, 1, 1, 1]])}
+      ${tree('美容美发', [['按摩推拿（正规门店）', 1, 1, 0, 1]])}
+    </div><span style="color:#6b7280">“个人”打勾的岗位才出现在个人的发招聘里；住家岗位对个人永远先审（写在代码里）</span>`, 500)
+  const cn = desk('admin / 社区管理 / 频道设置 / 国家', adminSide('频道设置'), `<h4>各国开关 <small>招聘部分</small></h4>
+    <div class="tbl"><div class="tr th" style="grid-template-columns:90px repeat(4,1fr)"><span>国家</span><span>个人发布</span><span>企业发布</span><span>个人要本国号码</span><span>低于最低工资</span></div>
+      ${[['菲律宾', 1, 1, 1, 0], ['新加坡', 1, 1, 1, 0], ['马来西亚', 1, 1, 1, 0], ['澳大利亚', 1, 1, 1, 1]].map(([n, p, c, l, b]) => `<div class="tr" style="grid-template-columns:90px repeat(4,1fr)"><span><b>${n}</b></span><span><span class="sw ${p ? 'on' : ''}"></span></span><span><span class="sw ${c ? 'on' : ''}"></span></span><span><span class="sw ${l ? 'on' : ''}"></span></span><span><span class="segm"><span class="${b ? '' : 'on'}">提示</span><span class="${b ? 'on' : ''}">拦下</span></span></span></div>`).join('')}
+    </div>
+    <h4 style="margin-top:4px">额度 <small>个人 / 企业 / 门店</small></h4>
+    <div class="tbl"><div class="tr" style="grid-template-columns:1.4fr repeat(3,1fr)"><span>同时在招</span><span>2</span><span>10</span><span>10</span></div>
+      <div class="tr" style="grid-template-columns:1.4fr repeat(3,1fr)"><span>每天新发</span><span>1</span><span>5</span><span>5</span></div>
+      <div class="tr" style="grid-template-columns:1.4fr repeat(3,1fr)"><span>先审 / 抽检</span><span>前 3 个 / 30%</span><span>核验后 30 天 / 10%</span><span>新店 / 10%</span></div></div>`, 500)
+  return board('08 · 平台后台：审核队列、企业核验、行业和岗位、各国开关',
+    '社区管理下：审核队列多了“个人 / 企业 / 门店”筛选和先审原因（个人前 3 个、住家、号码不是本国、同文多号、岗位设了先审……）；企业核验队列并排看登记号（带去官网查的链接）、登记地址和地图、经办人、两张照片；频道设置里行业和岗位按“谁能发”打勾、可设先审；各国开关加个人发布、企业发布、本国号码、最低工资“提示 / 拦下”（澳大利亚拦下）',
+    `<div class="desks two">${q}${v}</div><div class="dcap"><b>左：审核队列</b>（个人的住家保姆：前 3 个 + 住家 + 号码不是本国；在家兼职被拦过还同文多号）　<b>右：企业核验</b>（四项打勾才通过，照片 30 天后删）</div>
+    <div class="desks two" style="padding-top:18px">${s}${cn}</div><div class="dcap"><b>左：行业和岗位</b>（谁能发、先审）　<b>右：各国开关和额度</b></div>`)
+}
+
+// ---------- 09 电脑版 + 商家后台 ----------
+function b9() {
+  const jobsL = [J.clean, J.nanny, J.hk, J.pet].map(job).join('')
+  const pc = `<div class="desk" style="width:900px;height:560px"><div class="dh"><i></i><i></i><i></i><span>hippo.order / jobs</span></div><div class="db"><div class="pcw">
+    <div class="pctop"><span class="logo">河马点餐</span><span class="nav"><span>首页</span><b>广场</b><span>订单</span><span>我的</span></span><span class="sr">${I.search(14)}搜职位、店名、企业名</span></div>
+    <div class="pcch"><span>动态</span><span>二手闲置</span><b>求职招聘</b><span style="margin-left:auto;font-size:13px;color:#fff6e3">${I.pin(14)}</span><span style="font-size:13px;color:#fff6e3">Makati 附近 · 我的求职 · <b style="color:var(--gold)">＋ 发招聘</b></span></div>
+    <div class="pcbody"><div class="indnav"><div>全部<em>223</em></div>${INDS.slice(0, 3).map(([k, n, c]) => `<div class="${k === 'home' ? 'on' : ''}">${II(k, 15)}${n}<em>${c}</em></div>`).join('')}
+      <div class="sub on">全部</div><div class="sub">钟点工/保洁</div><div class="sub">住家保姆</div><div class="sub">做饭阿姨</div><div class="sub">宠物照顾</div>
+      ${INDS.slice(3, 9).map(([k, n, c]) => `<div>${II(k, 15)}${n}<em>${c}</em></div>`).join('')}<div style="color:var(--red)">全部行业 ${I.chev}</div></div>
+      <div class="pclist"><div class="subbar"><div class="seg"><span class="on">附近</span><span>最新</span><span>工资高</span></div><span class="more">发布者：都看 ${I.chev}　类型 ${I.chev}</span></div>${jobsL}</div>
+      <div class="pcdet"><b style="font-size:16px">住家保姆（照顾一位老人）</b><span style="color:var(--red);font-weight:800;font-size:18px">₱18,000–22,000/月</span>
+        <div class="poster"><span class="pa per" style="width:36px;height:36px">${I.user(18)}</span><span class="pt"><b style="font-size:14px">陈太太 ${badge.per}</b><small>本地手机号已验证 · 在平台 1 年</small></span></div>
+        <div class="map sm" style="height:80px"><span class="circ" style="width:70px;height:70px;margin:-35px 0 0 -35px"></span><span class="lab">San Lorenzo 一带</span></div>
+        <div class="promise" style="font-size:12px"><b>${I.shield}平台承诺</b><ul><li>发布人不能向你收任何费用</li><li>准确地址约面试时才给你</li></ul></div>
+        <div class="bbar" style="padding:0;border:0;background:none"><span class="bt" style="height:38px">投递</span></div></div>
+    </div></div></div></div>`
+  const m = `<div class="desk" style="width:420px;height:560px"><div class="dh"><i></i><i></i><i></i><span>merchant / 员工 / 招聘 / 新职位</span></div><div class="db"><div class="main" style="background:#fff">
+    <h4>新职位 <small>金源便利店 · Binondo 门店</small></h4>
+    <div style="font-size:12.5px;color:#6b7280">岗位类别 <span style="color:#b03020">*</span></div>
+    <div class="tbl"><div class="tr" style="grid-template-columns:120px 1fr;align-items:start;padding:0;gap:0">
+      <div style="border-right:1px solid #eef0f3;display:grid">${INDS.slice(0, 8).map(([k, n]) => `<div style="padding:6px 10px;display:flex;gap:6px;align-items:center;${k === 'retail' ? 'background:#fff8eb;box-shadow:inset 3px 0 0 var(--gold);font-weight:700;color:var(--red-deep)' : 'color:#4b5563'}">${II(k, 14)}${n}</div>`).join('')}<div style="padding:6px 10px;color:#9ca3af">更多 6 个…</div></div>
+      <div style="display:grid;gap:6px;padding:8px 10px;align-content:start">${['店员/导购', '收银员', '理货/补货', '仓管', '店长'].map((n, i) => `<div style="padding:7px 10px;border-radius:6px;border:1px solid ${i === 2 ? 'var(--red)' : '#e5e7eb'};${i === 2 ? 'background:#fff7f3;color:var(--red);font-weight:700' : ''}">${n}</div>`).join('')}
+        <div style="font-size:11.5px;color:#6b7280;line-height:1.5;margin-top:4px">默认停在这家门店上次用的行业，第一次停在“餐饮”。录用后建议的后台身份和岗位照旧（理货 → 员工）。</div></div></div></div>
+    <div style="font-size:12.5px;color:#6b7280">职位名称 <span style="color:#b03020">*</span></div><div class="inp" style="font-size:13px">超市理货员（早班）</div>
+    <div style="font-size:12px;color:#6b7280">其余（工资、班次、福利、语言、发前检查、手机预览）和现在一样</div>
+    </div></div></div>`
+  return `<div class="board show"><h2>09 · 电脑版频道和商家后台</h2><p class="lead">电脑版左边一列行业（选中的行业展开岗位），中间列表，右边看一个职位；顶部“＋ 发招聘”。商家后台门店写职位，“岗位类别”改成左行业右岗位，默认停在门店上次用的行业，其余不变</p>
+    <div class="desks" style="grid-template-columns:900px 420px">${pc}${m}</div>
+    <div class="dcap"><b>左：顾客电脑版</b>（行业 → 岗位，个人职位右侧只画圈）　<b>右：商家后台发职位</b>（超市门店选“零售超市 → 理货/补货”）</div></div>`
+}
+
+// ---------- 10 规则和骗局 ----------
+function b10() {
+  const rows = [
+    ['是谁', '平台上的门店', '不在平台上的公司、店铺、工作室', '家里请人、一次性找帮手'],
+    ['门槛', '门店有地图位置（不变）', '企业核验：登记号官方查得到、名字地址对得上、门头照片', '18 岁 · 同意规范 · 本国手机号（或本国 3 张订单）'],
+    ['能发什么', '按岗位“谁能发”，默认全部', '按岗位“谁能发”，默认全部', '只有家政、育儿照护、家教、私人司机、宠物照顾、请师傅、临时帮工'],
+    ['工作地点', '门店地址，公开', '营业地址或另加的工作地点，公开', '区名 + 500 米圈；门牌只给收到面试卡的人'],
+    ['先审', '新店、被处理过、工资偏高', '核验后 30 天内；之后同门店', '前 3 个；住家每次；号码不是本国'],
+    ['额度', '同时 10 · 每天 5', '同时 10 · 每天 5', '同时 2 · 每天 1'],
+    ['在哪管', '商家后台“员工 → 招聘”', '我的 → 我的招聘', '我的 → 我的招聘'],
+    ['录用以后', '一键加为员工', '录用通知', '录用通知（按国家提醒签合同）'],
+  ]
+  const cmp = `<div class="cmp"><div class="h h0"></div><div class="h store">认证门店</div><div class="h co">已核验企业</div><div class="h per">个人发布</div>
+    ${rows.map(r => `<div class="k">${r[0]}</div><div>${r[1]}</div><div>${r[2]}</div><div>${r[3]}</div>`).join('')}</div>`
+  const scam = [
+    ['写职位时拦下', [['刷单、点赞、做任务', '“不收的工作”清单直接拦'], ['在家兼职、打字员', '第一版不收远程，每个职位要有本国工作地点'], ['押金、培训费、服装费', '收费词，删掉才能发'], ['出国、包机票、博彩客服', '出境词 + 博彩词'], ['个人招“销售”“客服”', '个人只能选个人可发的岗位']]],
+    ['上线前平台看', [['新号、陌生号', '个人前 3 个、号码不是本国先审'], ['住家岗位', '每次先审（假住家工）'], ['同一段话几个号在发', '同文多号先审'], ['工资高得离谱', '同城同类中位数 2.5 倍先审'], ['冒名企业', '企业核验：登记号、地址、门头']]],
+    ['聊天时提醒', [['先交钱、先垫付', '话术识别，给求职者插提醒'], ['借卡、代收转账', '新加的话术组'], ['要护照、证件原件', '原有话术'], ['拉去 WhatsApp、发链接', '链接不发出，联系方式提醒'], ['换地方面试', '面试卡只能在工作地点、见面点、公共场所']]],
+    ['事后处理', [['举报 2 分', '自动隐藏，进优先队列'], ['被 2 人以上拉黑或举报', '暂停发新职位，等人工看'], ['停用招聘', '个人和企业 7 天 / 30 天 / 永久，点单照常'], ['撤销核验', '企业标记去掉，职位全部下线'], ['诈骗、人口贩卖嫌疑', '转平台客服：封号、报警指引']]],
+  ]
+  const sc = `<div class="scam">${scam.map(([h, its], i) => `<div class="scol"><h5><i>${i + 1}</i>${h}</h5>${its.map(([a, b]) => `<div class="it${i === 3 ? ' g' : ''}"><b>${a}</b><br>${b}</div>`).join('')}</div>`).join('')}</div>`
+  return `<div class="board show"><h2>10 · 三种发布者的规则，骗局在哪一步被挡住</h2><p class="lead">放开给个人和各行业以后，原来的底线（工资写范围、不收钱、不写歧视条件、不收出境、不收中介）一条不松；新加“不收的工作”清单、个人和企业的先审、个人门牌晚点给</p>
+    <div class="flowwrap">${cmp}${sc}</div></div>`
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10][s - 1]()
+</script>
+</body>
+</html>
