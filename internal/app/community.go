@@ -357,7 +357,7 @@ type CommunityMe struct {
 	Avatar   bool   `json:"avatar"`
 	AgeOK    bool   `json:"age_ok"`
 	RulesOK  bool   `json:"rules_ok"`
-	// HasOrder: a finished order, needed to write (Q2)
+	// HasOrder: a finished order; without one the first posts and comments wait for the platform (§8.1)
 	HasOrder bool       `json:"has_order"`
 	Muted    *time.Time `json:"muted_until,omitempty"`
 	Off      bool       `json:"off"`
@@ -432,6 +432,12 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 		w.muted = nil
 	}
 	return w, err
+}
+
+// heldNoOrder: a customer who has had no order here waits for the platform
+// with their first posts and comments (rules.NewHeld of them, §8.1).
+func (w *writerState) heldNoOrder(r CommunityRules) bool {
+	return !w.hasOrder && w.writes < r.NewHeld
 }
 
 // level is the customer's level (§12.1).
@@ -590,6 +596,8 @@ func errTooSoon(wait time.Duration) *Error {
 
 // mayWrite checks the customer can write now: the gate (§8.1), mutes, and
 // how much they wrote today. What is "a comment" or "a post" is the caller's.
+// No order is needed (brian, 2026-12-01): a customer who has had none has
+// their first few held for the platform instead (heldNoOrder).
 func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind string, postID int64) (*writerState, CommunityRules, error) {
 	rules, err := a.communityRules(ctx)
 	if err != nil {
@@ -618,8 +626,6 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		return nil, rules, errCommunityOff
 	case len(need) > 0:
 		return nil, rules, errGate(need...)
-	case !w.hasOrder:
-		return nil, rules, errNeedOrder
 	case w.muted != nil:
 		return nil, rules, errMuted(*w.muted)
 	}

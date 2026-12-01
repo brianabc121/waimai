@@ -1331,7 +1331,7 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 			return err
 		}
 		dupe := key != "" && seen >= rules.SameCount-1
-		held := chk.Held || chk.Rude || w.level(rules) == "limited" || pc.held || dupe
+		held := chk.Held || chk.Rude || w.level(rules) == "limited" || pc.held || dupe || w.heldNoOrder(rules)
 		status = "published"
 		switch {
 		case held:

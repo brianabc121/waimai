@@ -148,7 +148,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	if err := prows.Err(); err != nil {
 		return nil, err
 	}
-	crows, err := a.DB.Query(ctx, `SELECT x.code, coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), c.updated_at
+	crows, err := a.DB.Query(ctx, `SELECT x.code, coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), c.updated_at
 		FROM (SELECT DISTINCT country_code AS code FROM plazas UNION SELECT country_code FROM plaza_countries) x
 		LEFT JOIN plaza_countries c ON c.country_code = x.code ORDER BY x.code`)
 	if err != nil {

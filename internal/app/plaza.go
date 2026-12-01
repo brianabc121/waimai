@@ -153,7 +153,7 @@ type plazaInfo struct {
 }
 
 const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
-	coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
+	coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
 	(SELECT count(*) FROM branches b JOIN ` + plazaCityOf + ` WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `), coalesce(p.slug, '')`
 
 const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code`

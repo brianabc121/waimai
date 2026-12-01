@@ -204,8 +204,9 @@ func TestStorePosts(t *testing.T) {
 	wantCode(t, err, "DAILY_LIMIT")
 }
 
-// Only customers who had an order and took the rules write; the pace and
-// the word list apply; a store answers and folds, and cannot delete.
+// Customers who took the rules write; one who has had no order waits for
+// the platform with their first few; the pace and the word list apply; a
+// store answers and folds, and cannot delete.
 func TestPostComments(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
@@ -218,8 +219,12 @@ func TestPostComments(t *testing.T) {
 	wantCode(t, err, "COMMUNITY_GATE")
 	_, err = a.JoinCommunity(ctx, stranger, app.CommunityJoin{AgeOK: true, RulesOK: true})
 	noErr(t, err)
-	_, err = a.AddComment(ctx, stranger, post, app.CommentIn{Body: "好吃吗"})
-	wantCode(t, err, "NEED_ORDER")
+	first, err := a.AddComment(ctx, stranger, post, app.CommentIn{Body: "好吃吗"})
+	noErr(t, err)
+	if first.Status != "pending" {
+		t.Fatalf("no order needed; a customer who has had none waits for the platform first: %+v", first)
+	}
+	noErr(t, a.DeleteMyComment(ctx, stranger, first.ID))
 	me, err := a.CommunityOf(ctx, stranger)
 	noErr(t, err)
 	if !strings.HasPrefix(me.Nickname, "食客 ") || me.HasOrder || me.Handle == "" {
