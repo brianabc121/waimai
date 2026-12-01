@@ -7771,5 +7771,6 @@
  "mst.kept_none": "No hay nada guardado en este dispositivo",
  "mst.clear": "Borrar chats de este dispositivo",
  "mst.clear_q": "¿Borrar los chats, borradores y mensajes sin enviar guardados en este dispositivo? Tus chats en el servidor se mantienen.",
- "mst.cleared": "Borrado"
+ "mst.cleared": "Borrado",
+ "vo.quote_wait": "El importe aún se está calculando. Inténtalo de nuevo en un momento."
 }

@@ -294,6 +294,18 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	if err != nil {
 		return nil, Discount{}, false, err
 	}
+	// The order's own promotion counts only with the terms it was placed
+	// under (D7c, above); what the store changed in it since does not apply,
+	// and switching is to another promotion only (review 58fcf7d D1).
+	if m.Promo != nil {
+		others := promos[:0:0]
+		for _, p := range promos {
+			if p.ID != m.Promo.ID {
+				others = append(others, p)
+			}
+		}
+		promos = others
+	}
 	best, d := bestPromotion(promos, pol.at, b.location(), m.ServiceType, sub, m.DeliveryFee)
 	if best != nil && (cur == nil || best.ID != cur.ID) && d.total() > off.total() {
 		return best, d, m.Promo == nil || best.ID != m.Promo.ID, nil

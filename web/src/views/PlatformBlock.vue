@@ -11,6 +11,7 @@ import { money, t, toMinor } from '../i18n'
 import { can } from '../session'
 import type { Order } from '../types'
 import { bpToPct, platformName } from '../platforms'
+import { stableKey } from '../retry'
 import '../platformOrders'
 
 const props = defineProps<{ order: Order }>()
@@ -31,13 +32,17 @@ async function run(fn: () => Promise<unknown>) {
   try { await fn(); form.value = ''; emit('changed') } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 const url = (s: string) => `/merchant/orders/${props.order.id}/${s}`
+// A charge or a deduction is recorded once: pressing again, or trying again
+// after a lost answer, sends the same Idempotency-Key until it is saved.
+const keys = stableKey()
 function save() {
   if (amt.value.trim() === '' || isNaN(Number(amt.value))) { error.value = t('po.o.amount'); return }
   if (!reason.value.trim()) { error.value = t('reason_required'); return }
   const body = { amount: toMinor(amt.value), reason: reason.value.trim() }
   if (form.value === 'commission') return run(() => put(url('platform-commission'), body))
-  if (form.value === 'fee') return run(() => post(url('platform-fees'), body))
-  return run(() => post(url('platform-deductions'), body))
+  const path = form.value === 'fee' ? 'platform-fees' : 'platform-deductions'
+  const key = keys.for({ order: props.order.id, path, body })
+  return run(async () => { await post(url(path), body, { 'Idempotency-Key': key }); keys.done() })
 }
 const autoCommission = () => run(() => put(url('platform-commission'), { amount: null }))
 const dropFee = (id: number) => run(() => del(url(`platform-fees/${id}`)))

@@ -9,6 +9,7 @@ import { money, t } from '../../i18n'
 import { setAdminView } from '../../session'
 import type { BillOrder, Settlement } from '../../types'
 import { addDays, addMonths, dayOf, monthEnd, monthStart } from '../staff/time'
+import { stableKey } from '../../retry'
 import '../../bills'
 
 interface StoreBill { branch_id: number; name: string; slug: string; currency: string; orders: number; food: number
@@ -62,13 +63,19 @@ function viewStore(s: StoreBill) { setAdminView({ id: s.branch_id, name: s.name,
 
 const paying = ref<Settlement | null>(null)
 const f = reactive({ paid_on: today, transfer_ref: '' })
+// one save at a time, and the same key while it is the same transfer: a
+// second click or a retry finds the first save (review 58fcf7d J24)
+const marking = ref(false)
+const payKeys = stableKey()
 async function markPaid() {
   const s = paying.value!
-  error.value = ''; note.value = ''
+  if (marking.value) return
+  error.value = ''; note.value = ''; marking.value = true
   try {
-    await post(`/admin/settlements/${s.id}/paid`, { paid_on: f.paid_on, transfer_ref: f.transfer_ref })
-    paying.value = null; f.transfer_ref = ''; await load()
-  } catch (e) { error.value = (e as Error).message }
+    const body = { paid_on: f.paid_on, transfer_ref: f.transfer_ref }
+    await post(`/admin/settlements/${s.id}/paid`, body, { 'Idempotency-Key': payKeys.for({ id: s.id, ...body }) })
+    payKeys.done(); paying.value = null; f.transfer_ref = ''; await load()
+  } catch (e) { error.value = (e as Error).message } finally { marking.value = false }
 }
 async function showOrders(s: Settlement) {
   if (orders.value[s.id]) { delete orders.value[s.id]; return }
@@ -137,7 +144,7 @@ async function showOrders(s: Settlement) {
                 <form class="row wrap pay" style="gap:8px" data-testid="abl-pay-form" @submit.prevent="markPaid">
                   <label class="field"><span>{{ t('abl.paid_on') }}</span><input v-model="f.paid_on" type="date" required data-testid="abl-paid-on" /></label>
                   <label class="field"><span>{{ t('abl.ref') }}</span><input v-model="f.transfer_ref" maxlength="100" required data-testid="abl-ref" /></label>
-                  <button class="btn primary" data-testid="abl-pay">{{ t('save') }}</button><button type="button" class="btn" @click="paying = null">{{ t('cancel') }}</button>
+                  <button class="btn primary" :disabled="marking" data-testid="abl-pay">{{ t('save') }}</button><button type="button" class="btn" @click="paying = null">{{ t('cancel') }}</button>
                 </form></td></tr>
               <tr v-if="orders[s.id]"><td colspan="6">
                 <div v-for="o in orders[s.id]" :key="o.id" class="small row between"><span>{{ o.public_no }} · {{ dayOf(o.created_at, 'Asia/Manila') }}</span>

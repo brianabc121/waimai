@@ -429,7 +429,7 @@ func TestStoreCreditLimitsAndRevoke(t *testing.T) {
 	checked(t, "refunds into the balance", o.ID)
 
 	// paid in cash after all: the cash part comes out of the balance
-	noErr(t, a.RevokeCreditRefund(ctx, r1.RefundID, s.staff))
+	noErr(t, a.RevokeCreditRefund(ctx, r1.RefundID, "", s.staff))
 	if creditAt(t, cust, s.branchID) != 6500 || refundRowOf(t, r1.RefundID).ToCredit != 0 {
 		t.Fatalf("revoked: balance %d, refund %+v", creditAt(t, cust, s.branchID), refundRowOf(t, r1.RefundID))
 	}
@@ -440,7 +440,7 @@ func TestStoreCreditLimitsAndRevoke(t *testing.T) {
 		t.Fatalf("taken back %d, the balance went from 8500 to 6500", revoked)
 	}
 	checked(t, "revoked", o.ID)
-	err = a.RevokeCreditRefund(ctx, r1.RefundID, s.staff)
+	err = a.RevokeCreditRefund(ctx, r1.RefundID, "", s.staff)
 	wantCode(t, err, "INVALID_STATE")
 
 	// once spent, it cannot be taken back
@@ -459,7 +459,7 @@ func TestStoreCreditLimitsAndRevoke(t *testing.T) {
 			last = e.RefundID
 		}
 	}
-	err = a.RevokeCreditRefund(ctx, last, s.staff)
+	err = a.RevokeCreditRefund(ctx, last, "", s.staff)
 	wantCode(t, err, "CREDIT_SPENT")
 	if bc.ApproveOver != 1000 || bc.DailyLimit != 3000 || bc.In != 8500 || bc.Revoked != 2000 {
 		t.Fatalf("store page: %+v", bc)
@@ -507,14 +507,14 @@ func TestStoreCreditByCode(t *testing.T) {
 
 	// the main brand of the same store spends it, again by code
 	m := place(0, 1)
-	_, err = a.SpendCreditByCode(ctx, m.ID, app.CreditVerify{ID: sent.ID, Code: sent.DevCode}, bs.staff)
+	_, err = a.SpendCreditByCode(ctx, m.ID, app.CreditVerify{ID: sent.ID, Code: sent.DevCode}, "", bs.staff)
 	wantCode(t, err, "OTP_INVALID")
 	sp, err := a.RequestCreditCode(ctx, m.ID, "", "spend", bs.staff)
 	noErr(t, err)
 	if sp.Balance != rq.CashPart+rq.CreditPart {
 		t.Fatalf("balance %d, refunded %+v", sp.Balance, rq)
 	}
-	m, err = a.SpendCreditByCode(ctx, m.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, bs.staff)
+	m, err = a.SpendCreditByCode(ctx, m.ID, app.CreditVerify{ID: sp.ID, Code: sp.DevCode}, "", bs.staff)
 	noErr(t, err)
 	if m.CreditPaid != min(sp.Balance, m.Totals.Total) || m.Due != m.Totals.Total-m.CreditPaid {
 		t.Fatalf("spent: %+v", m)

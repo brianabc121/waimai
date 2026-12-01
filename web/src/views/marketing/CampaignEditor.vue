@@ -7,15 +7,19 @@ import { currencySymbol, t, toMajor, toMinor } from '../../i18n'
 import LangsButton from '../LangsButton.vue'
 import { brandsHere, multiBrand } from '../../brands'
 import { saveCampaign, storedErr, type StoredCampaign } from '../../stored'
+import { addDays, dayOf, fromInput } from '../staff/time'
 
-const props = defineProps<{ branchId: number; currency: string; campaign: StoredCampaign | null; isOwner: boolean; approveOver: number }>()
+const props = defineProps<{ branchId: number; currency: string; timezone: string; campaign: StoredCampaign | null; isOwner: boolean; approveOver: number }>()
 const emit = defineEmits<{ (e: 'saved'): void; (e: 'close'): void }>()
 
 interface TierForm {
   id: number; pay: string; bonus: string; coupon_kind: '' | 'store_free' | 'store_threshold'; coupon_value: string; coupon_min: string
   coupon_qty: number; coupon_days: number; label: string; per_customer: string; first_only: boolean; quota: string
 }
-const day = (s: string | null) => s ? s.slice(0, 10) : ''
+// An offer runs from the start of its first day to the end of its last, in
+// the store's time zone, whatever the browser's is: read back, the days are
+// the ones picked (review 58fcf7d J10).
+const day = (s: string | null) => s ? dayOf(s, props.timezone) : ''
 const c = props.campaign
 const f = reactive({
   name: c?.name ?? '', name_en: c?.name_en ?? '', starts: day(c?.starts_at ?? null), ends: day(c?.ends_at ?? null),
@@ -35,7 +39,11 @@ function blank(pay = 0, bonus = 0): TierForm {
 const rate = (x: TierForm) => Number(x.pay) > 0 ? Math.round(Number(x.bonus || 0) * 100 / Number(x.pay)) : 0
 const rich = computed(() => f.tiers.some(x => rate(x) > 30))
 const error = ref(''), busy = ref(false)
-const toDate = (d: string, end = false) => d ? new Date(d + (end ? 'T23:59:59' : 'T00:00:00')).toISOString() : null
+const toDate = (d: string, end = false) => {
+  if (!d) return null
+  const at = fromInput((end ? addDays(d, 1) : d) + 'T00:00', props.timezone)
+  return at && end ? new Date(Date.parse(at) - 1000).toISOString() : at
+}
 const int = (s: string) => s.trim() ? Math.round(Number(s)) : null
 
 async function save() {

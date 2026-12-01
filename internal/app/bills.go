@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -287,7 +288,7 @@ func (a *App) BillSummary(ctx context.Context, branchID int64, brands []int64, f
 		return nil, err
 	}
 	s.Takings = s.Paid + s.PlatformDiscount
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0), COALESCE(sum(r.to_credit), 0),
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0), COALESCE(sum(r.to_credit + r.revoked_credit), 0),
 			COALESCE(sum(r.principal_part + r.bonus_part), 0) FROM order_refunds r
 		JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = o.branch_id WHERE `+in+done, branchID, from, to, brands).
 		Scan(&s.Refunded, &s.RefundedToCredit, &s.RefundedToStored); err != nil {
@@ -471,8 +472,11 @@ func (a *App) ListSettlements(ctx context.Context, status string) ([]Settlement,
 	return nil, ErrValidation("status must be pending or paid")
 }
 
-// MarkSettlementPaid records the platform's transfer to the store.
-func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64, paidOn, ref string) error {
+// MarkSettlementPaid records the platform's transfer to the store. Sent
+// again with the same Idempotency-Key (a double click, a lost answer) it
+// finds the first one done instead of saying it is already paid (review
+// 58fcf7d J24).
+func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64, paidOn, ref, idemKey string) error {
 	if _, err := time.Parse("2006-01-02", paidOn); err != nil {
 		return ErrValidation("the date paid must be like 2026-12-05")
 	}
@@ -488,6 +492,11 @@ func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64
 		} else if err != nil {
 			return err
 		}
+		scope := fmt.Sprintf("settlement-paid:%d", id)
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON([]string{paidOn, ref}), &done); err != nil || replayed {
+			return err
+		}
 		if status == "paid" {
 			return ErrInvalidState("this statement is already paid")
 		}
@@ -495,7 +504,10 @@ func (a *App) MarkSettlementPaid(ctx context.Context, actor AdminActor, id int64
 			paid_at=now() WHERE id=$1`, id, paidOn, ref, actor.ID); err != nil {
 			return err
 		}
-		return adminAudit(ctx, tx, actor, "settlement.paid", "platform_settlement", id, map[string]any{"paid_on": paidOn, "ref": ref})
+		if err := adminAudit(ctx, tx, actor, "settlement.paid", "platform_settlement", id, map[string]any{"paid_on": paidOn, "ref": ref}); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 }
 

@@ -2,7 +2,7 @@
 // into the customer's balance at this store, the texted code for an order the
 // staff entered, and the store's page of balances. Texts are [zh, en].
 import { ApiError, get, post, put } from './api'
-import { extend, has, t } from './i18n'
+import { extend, has, money, t } from './i18n'
 
 export interface CreditCodeSent { id: number; phone: string; balance: number; dev_code?: string }
 export interface CreditEntry {
@@ -19,17 +19,24 @@ export interface BranchCredit {
 
 export const requestCreditCode = (orderID: number, purpose: 'spend' | 'refund', phone = '') =>
   post<CreditCodeSent>(`/merchant/orders/${orderID}/credit-code`, { purpose, phone })
-export const spendCreditByCode = <T>(orderID: number, id: number, code: string) => post<T>(`/merchant/orders/${orderID}/credit`, { id, code })
+// Both buttons below move a balance: each try of one press sends the same
+// Idempotency-Key, so a retry after a lost answer finds the first one.
+export const spendCreditByCode = <T>(orderID: number, id: number, code: string, key: string) =>
+  post<T>(`/merchant/orders/${orderID}/credit`, { id, code }, { 'Idempotency-Key': key })
 export const branchCredit = (branchID: number, q: Record<string, string | number> = {}) => {
   const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => [k, String(v)])).toString()
   return get<BranchCredit>(`/merchant/branches/${branchID}/credit${qs ? '?' + qs : ''}`)
 }
 export const saveCreditLimits = (branchID: number, approveOver: number, dailyLimit: number) =>
   put(`/merchant/branches/${branchID}/credit-limits`, { approve_over: approveOver, daily_limit: dailyLimit })
-export const revokeCredit = (refundID: number) => post(`/merchant/refunds/${refundID}/revoke-credit`, {})
+export const revokeCredit = (refundID: number, key: string) => post(`/merchant/refunds/${refundID}/revoke-credit`, {}, { 'Idempotency-Key': key })
+
+// limitText is a limit the server sent back (in hundredths) as money, e.g. ₱500 (J15).
+export const limitText = (d: { limit?: number; currency?: string } | undefined): string =>
+  typeof d?.limit === 'number' ? money(d.limit, d.currency) : ''
 
 export function creditErr(e: unknown): string {
-  if (e instanceof ApiError && has(`sc.err.${e.code}`)) return t(`sc.err.${e.code}`, { amt: String(e.details?.limit ?? '') })
+  if (e instanceof ApiError && has(`sc.err.${e.code}`)) return t(`sc.err.${e.code}`, { amt: limitText(e.details) })
   return (e as Error).message
 }
 

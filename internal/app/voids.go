@@ -389,7 +389,8 @@ func (a *App) voidLine(ctx context.Context, tx pgx.Tx, itemID int64, in VoidInpu
 	q.After = after
 	q.Less = q.Before.Total - after.Total
 	q.PromoAfter = after.PromotionName
-	q.PromoDown = after.PromotionDiscount < promoBefore
+	// a gift changes no amount, so no promotion went down (review 58fcf7d J19)
+	q.PromoDown = !isGift && after.PromotionDiscount < promoBefore
 	if dry {
 		return q, nil
 	}

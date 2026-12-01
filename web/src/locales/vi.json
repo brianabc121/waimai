@@ -7771,5 +7771,6 @@
  "mst.kept_none": "Không lưu gì trên thiết bị này",
  "mst.clear": "Xóa trò chuyện trên thiết bị này",
  "mst.clear_q": "Xóa các cuộc trò chuyện, bản nháp và tin nhắn chưa gửi lưu trên thiết bị này? Trò chuyện trên máy chủ vẫn còn.",
- "mst.cleared": "Đã xóa"
+ "mst.cleared": "Đã xóa",
+ "vo.quote_wait": "Số tiền vẫn đang được tính. Vui lòng đợi một chút rồi xác nhận lại."
 }

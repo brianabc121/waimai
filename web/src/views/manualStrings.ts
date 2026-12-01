@@ -58,6 +58,7 @@ extend({
   'vo.save_member': ['保存会员资料（先不下单）', 'Save member (no order yet)'], 'vo.member_saved': ['会员资料已保存', 'Member saved'],
   'vo.confirm': ['确认下单 · {s}', 'Place order · {s}'], 'vo.placing': ['正在下单…', 'Placing…'],
   'vo.need_items': ['先加商品', 'Add an item first'],
+  'vo.quote_wait': ['金额还没算好，请稍等再确认', 'The amount is still being worked out. Try again in a moment.'],
   'vo.err.PHONE_REQUIRED': ['请填电话', 'Enter a phone number'], 'vo.err.SOURCE_REQUIRED': ['请选客户来源', 'Choose where the customer asked'],
   'vo.err.ADDRESS_REQUIRED': ['配送单要填地址', 'A delivery needs an address'],
   'vo.err.OUT_OF_ZONE': ['这个位置不在配送范围内：可以点“配送费调整”自己定配送费后照送', 'Outside the delivery area: set a fee with "Adjust fee" to deliver anyway'],

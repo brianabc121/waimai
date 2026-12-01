@@ -265,6 +265,37 @@ func TestPricingCheckSamples(t *testing.T) {
 			{Kind: "store_free", Stage: StageOrder, Amount: 2000}}},
 			want{goods: 6000, svc: 1540, tax: 4001, total: 44241,
 				disc: []int64{5511, 489}, svcs: []int64{1414, 126}, taxs: []int64{3565, 316}}},
+		// S31 (review 58fcf7d D1): pickup, a tea and two waters, "100 off 20". 20.00 on 69 : 60:
+		// 10.6977 / 9.3023 → 10.69 + 9.30, the cent to the tea: 10.70 / 9.30; net 58.30 / 50.70 = 109.00.
+		// Service 5.45: 2.915 / 2.535 → 2.91 + 2.53, the same fraction, the cent to the first: 2.92 / 2.53.
+		// Tax (109.00 + 10.00 + 5.45) × 12% = 14.934 → 14.93; by 61.22 / 53.23 / 10.00: 7.3444 / 6.3859 /
+		// 1.1997 → 7.34 + 6.38 + 1.19, two cents to the packaging and the water: 7.34 / 6.39 / 1.20. 139.38.
+		{"S31 自取茶 + 两瓶水，满100减20", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "water", Amount: 6000}},
+			Fees: pickup, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 2000, svc: 545, tax: 1493, total: 13938, disc: []int64{1070, 930}, svcs: []int64{292, 253}, taxs: []int64{734, 639}}},
+		// A water voided for the customer's reason: 99.00 is under the order's own 100 (its stored terms,
+		// not the store's new "50 off 10"); another promotion "90 off 5" takes over. 5.00 on 69 : 30:
+		// 3.4848 / 1.5152 → 3.48 + 1.51, the cent to the water: 3.48 / 1.52; net 65.52 / 28.48 = 94.00.
+		// Service 4.70: 3.276 / 1.424 → 3.28 / 1.42. Tax (94.00 + 10.00 + 4.70) × 12% = 13.044 → 13.04; by
+		// 68.80 / 29.90 / 10.00: 8.2535 / 3.5869 / 1.1996 → 8.25 + 3.58 + 1.19, two cents to the packaging
+		// and the water: 8.25 / 3.59 / 1.20. 121.74. (Without the other promotion it is S27's 127.62.)
+		{"S31 退一瓶水后换成满90减5", Input{Lines: []Line{{Key: "tea", Amount: 6900}, {Key: "water", Amount: 3000}},
+			Fees: pickup, Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 500}}},
+			want{goods: 500, svc: 470, tax: 1304, total: 12174, disc: []int64{348, 152}, svcs: []int64{328, 142}, taxs: []int64{825, 359}}},
+		// S34 (review 58fcf7d D2): pickup, the second tea half price, a "120 off 20" coupon judged on the
+		// dishes after the dish promotion. Two teas: 138.00 − 34.50 = 103.50, short of 120.00: no coupon.
+		// Service 103.50 × 5% = 5.175 → 5.18; tax 118.68 × 12% = 14.2416 → 14.24, the packaging's
+		// 14.24 × 10.00 / 118.68 = 1.1999 → 1.20, the tea's 13.04. 132.92.
+		{"S34 自取两杯茶第二杯半价，满120减20的券不够门槛", Input{Lines: []Line{{Key: "tea", Amount: 13800}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "dish_second", Stage: StageItem, Amount: 3450, Lines: []string{"tea"}}}},
+			want{goods: 3450, svc: 518, tax: 1424, total: 13292, disc: []int64{3450}, svcs: []int64{518}, taxs: []int64{1304}}},
+		// Three teas: 207.00 − 34.50 = 172.50 ≥ 120.00, the coupon − 20.00 = 152.50. Service 7.625 → 7.63;
+		// tax 170.13 × 12% = 20.4156 → 20.42, the packaging's 20.42 × 10.00 / 170.13 = 1.2003 → 1.20 (the
+		// tea's 19.2197 has the larger fraction and takes the cent: 19.22). 190.55.
+		{"S34 自取三杯茶第二杯半价，再用满120减20的券", Input{Lines: []Line{{Key: "tea", Amount: 20700}}, Fees: pickup,
+			Adjustments: []Adjustment{{Kind: "dish_second", Stage: StageItem, Amount: 3450, Lines: []string{"tea"}},
+				{Kind: "store_threshold", Stage: StageOrder, Amount: 2000}}},
+			want{goods: 5450, svc: 763, tax: 2042, total: 19055, disc: []int64{5450}, svcs: []int64{763}, taxs: []int64{1922}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -461,6 +492,63 @@ func TestPricingCheckCatches(t *testing.T) {
 		if Check(in, r) == nil {
 			t.Errorf("%s: not caught", name)
 		}
+	}
+
+	// C10 (review 58fcf7d J22): two platform coupons and a round-off. Moving
+	// money between them keeps every total, so only the rule of each one
+	// catches it. Pickup tea 92.34 by hand: 69.00 + service 3.45 + packaging
+	// 10.00 + tax 82.45 × 12% = 9.89 → 92.34; coupons 10.00 and 5.00 leave
+	// 77.34, a round-off of 0.34 leaves 77.00.
+	tea := Input{Lines: []Line{{Key: "tea", Amount: 6900}},
+		Fees: Fees{TaxRateBP: 1200, ServiceChargeBP: 500, Packaging: 1000},
+		Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 1000},
+			{Kind: "platform_free", Stage: StagePlatform, Amount: 500},
+			{Kind: "round_off", Stage: StageRound, Amount: 34}}}
+	r, err := Price(tea)
+	if err != nil || Check(tea, r) != nil || r.Totals.Total != 7700 || r.Applied[0].Off != 1000 || r.Applied[1].Off != 500 || r.Applied[2].Off != 34 {
+		t.Fatal(err, Check(tea, r), r.Totals, r.Applied)
+	}
+	for name, br := range map[string]func(r *Result){
+		"platform coupons swapped": func(r *Result) { r.Applied[0].Off, r.Applied[1].Off = 500, 1000 },
+		"round-off moved to platform": func(r *Result) {
+			r.Applied[1].Off += 34
+			r.Applied[2].Off -= 34
+			r.Totals.PlatformDiscount += 34
+			r.Totals.RoundOff -= 34
+		},
+		"platform coupon over its sum": func(r *Result) { r.Applied[0].Off += 10; r.Applied[1].Off -= 10 },
+	} {
+		r, _ := Price(tea)
+		br(&r)
+		if Check(tea, r) == nil {
+			t.Errorf("%s: not caught", name)
+		}
+	}
+	// set_total: typed 80.00 of 77.34 left after the coupons takes 77.34 − 80.00 < 0: refused by the engine;
+	// typed 70.00 takes 7.34
+	set := Input{Lines: tea.Lines, Fees: tea.Fees, Adjustments: []Adjustment{{Kind: "platform_free", Stage: StagePlatform, Amount: 1500},
+		{Kind: "set_total", Stage: StageRound, Amount: 7000}}}
+	if r, err := Price(set); err != nil || Check(set, r) != nil || r.Applied[1].Off != 734 || r.Totals.Total != 7000 {
+		t.Fatal(err, Check(set, r), r.Applied)
+	}
+
+	// C4 on a big order in dong (J22): 40,000,000 đ and 10,000,000 đ with
+	// 45,000,000 đ off. The shares by hand: 45,000,000 × 4/5 = 36,000,000 đ
+	// and 9,000,000 đ; share × base is past int64, and is no false alarm.
+	big := Input{Lines: []Line{{Key: "a", Amount: 4_000_000_000}, {Key: "b", Amount: 1_000_000_000}},
+		Adjustments: []Adjustment{{Kind: "store_free", Stage: StageOrder, Amount: 4_500_000_000}}}
+	r, err = Price(big)
+	if err != nil || Check(big, r) != nil || r.Applied[0].PerLine["a"] != 3_600_000_000 || r.Applied[0].PerLine["b"] != 900_000_000 {
+		t.Fatal(err, Check(big, r), r.Applied)
+	}
+	r.Applied[0].PerLine["a"] -= 100
+	r.Applied[0].PerLine["b"] += 100
+	r.Lines[0].Discount -= 100
+	r.Lines[0].Net += 100
+	r.Lines[1].Discount += 100
+	r.Lines[1].Net -= 100
+	if Check(big, r) == nil {
+		t.Error("a share 1.00 off on a big order: not caught")
 	}
 }
 

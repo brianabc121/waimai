@@ -6,6 +6,7 @@ import { reactive } from 'vue'
 import { ApiError } from '../api'
 import { creditErr, requestCreditCode, spendCreditByCode } from '../credit'
 import { money, t } from '../i18n'
+import { stableKey } from '../retry'
 import '../voids'
 import type { Order } from '../types'
 
@@ -23,9 +24,14 @@ async function send() {
     s.error = creditErr(e)
   }
 }
+// the same code for the same order is one payment, however often it is sent
+const keys = stableKey()
 async function go() {
   s.busy = true; s.error = ''
-  try { emit('done', await spendCreditByCode<Order>(props.order.id, s.id, s.code)) } catch (e) { s.error = creditErr(e) }
+  try {
+    const o = await spendCreditByCode<Order>(props.order.id, s.id, s.code, keys.for({ order: props.order.id, id: s.id, code: s.code }))
+    keys.done(); emit('done', o)
+  } catch (e) { s.error = creditErr(e) }
   s.busy = false
 }
 </script>

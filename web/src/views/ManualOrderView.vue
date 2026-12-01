@@ -7,7 +7,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post, put } from '../api'
-import { stableKey } from '../retry'
+import { latest, stableKey } from '../retry'
 import { has, mn, money, pick, promoLabel, t, whenText } from '../i18n'
 import { can, currentRole, session } from '../session'
 import { dialOf, e164, localDigits, splitPhone } from '../dial'
@@ -54,15 +54,24 @@ const items = computed<Item[]>(() => (store.value?.categories ?? []).flatMap(c =
 const dial = computed(() => dialOf(store.value?.branch.country_code))
 // The menu is the brand's (docs/MULTI_BRAND_DESIGN.md §5): its dishes, names
 // and prices; dishes the brand does not sell leave the cart when it changes.
+// Only the menu asked for last is used: a late answer for the brand picked
+// before does not replace it (review 58fcf7d J9).
+const storeTurn = latest()
 async function loadStore(brandId: number) {
   const slug = currentRole()?.slug
   if (!slug) return
-  try { store.value = await get<Storefront>(`/stores/${slug}` + (brandId ? `?brand=${brandId}` : '')) } catch (e) { loadError.value = (e as Error).message }
+  const mine = storeTurn.next()
+  try {
+    const s = await get<Storefront>(`/stores/${slug}` + (brandId ? `?brand=${brandId}` : ''))
+    if (!mine()) return
+    store.value = s; loadError.value = ''
+  } catch (e) { if (mine()) loadError.value = (e as Error).message; return }
   const sold = new Map(items.value.map(i => [i.id, i]))
   lines.value = lines.value.filter(l => sold.has(l.item.id)).map(l => ({ ...l, item: sold.get(l.item.id)! }))
 }
 onMounted(async () => {
-  await loadStore(appendId ? 0 : brandPick.value)
+  // adding to an order loads the order's brand's menu once the order is in (loadTarget)
+  if (!appendId) await loadStore(brandPick.value)
   if (store.value && !store.value.branch.delivery_enabled && store.value.branch.pickup_enabled) service.value = 'pickup'
   try { payOpts.value = await get<PayOptions>(`${base}/pay-options`) } catch { /* only cash on delivery */ }
 })
@@ -79,7 +88,7 @@ const aq = ref<AddonQuote | null>(null)
 async function loadTarget() {
   try { target.value = await get<Order>(`/merchant/orders/${appendId}`) } catch { targetErr.value = t('ao.m.missing') }
   // dishes are added at the order's brand's names and prices
-  if (target.value?.brand_id && target.value.brand_id !== store.value?.brand?.id) void loadStore(target.value.brand_id)
+  if (target.value && (!store.value || (target.value.brand_id ?? 0) !== (store.value.brand?.id ?? 0))) void loadStore(target.value.brand_id ?? 0)
 }
 if (appendId) {
   void loadTarget()
@@ -513,17 +522,21 @@ const adjLabel = computed(() => {
   return parts.join(' · ') + (a.reason ? ` · ${a.reason}` : '')
 })
 let quoteTimer = 0, quoteSeq = 0
-watch(() => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value]), () => {
+// what the amounts on screen were worked out for: placing checks against a
+// quote of what is on screen now, never one for an earlier cart (J8)
+const quoteInputs = () => JSON.stringify([brandPick.value, orderBody().items, service.value, zoneId.value, f.lat, f.lng, feeOverride.value, when.value, phoneE164.value, roundTags.value, adjust.value])
+let quotedFor = ''
+watch(quoteInputs, () => {
   clearTimeout(quoteTimer)
   quoteTimer = window.setTimeout(requote, 300)
 })
 async function requote() {
-  const seq = ++quoteSeq
-  if (appendId) return requoteAddon(seq)
+  const seq = ++quoteSeq, key = quoteInputs()
+  if (appendId) return requoteAddon(seq, key)
   if (!lines.value.length) { quote.value = null; quoteError.value = ''; return }
   try {
     const q = await post<Quote>(`${base}/staff-quotes`, orderBody())
-    if (seq === quoteSeq) { quote.value = q; quoteError.value = '' }
+    if (seq === quoteSeq) { quote.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
     if (seq !== quoteSeq) return
     quote.value = null
@@ -531,17 +544,28 @@ async function requote() {
     quoteError.value = e instanceof ApiError && e.code === 'OUT_OF_ZONE' && f.lat == null && !listMode.value ? '' : errText(e)
   }
 }
-async function requoteAddon(seq: number) {
+async function requoteAddon(seq: number, key: string) {
   if (!lines.value.length) { aq.value = null; quoteError.value = ''; return }
   try {
     const q = await post<AddonQuote>(`/merchant/orders/${appendId}/append/quote`, { items: orderBody().items, round_tags: roundTags.value })
-    if (seq === quoteSeq) { aq.value = q; quoteError.value = '' }
+    if (seq === quoteSeq) { aq.value = q; quoteError.value = ''; quotedFor = key }
   } catch (e) {
     if (seq !== quoteSeq) return
     aq.value = null; quoteError.value = addonErr(e)
   }
 }
 const totals = computed(() => quote.value?.totals ?? null)
+// freshQuote makes sure the amounts shown are the server's for what is on
+// screen, asking again when they are not; false when it cannot be priced.
+async function freshQuote(): Promise<boolean> {
+  const have = appendId ? aq.value : quote.value
+  if (have && quotedFor === quoteInputs()) return true
+  clearTimeout(quoteTimer)
+  await requote()
+  const now = appendId ? aq.value : quote.value
+  if (!now || quotedFor !== quoteInputs()) { error.value = quoteError.value || t('vo.quote_wait'); return false }
+  return true
+}
 // what the lines come with for free (买赠), as the server priced them
 const giftRows = computed(() => ((appendId ? aq.value?.lines : quote.value?.lines) ?? []).filter(l => l.gift))
 const giftMark = (on?: boolean) => on ? `【${t('gf.tag')}】` : ''
@@ -583,7 +607,7 @@ function message(o?: Order, token?: string): string {
   const name = brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
   const out: string[] = []
   if (o) out.push(t('vo.msg.head', { store: name, no: o.public_no }))
-  const rows = o ? o.items.filter(i => i.prep_status !== 'cancelled' || !i.gift).map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: giftMark(i.gift) + i.name, qty: i.qty, sum: i.line_total,
+  const rows = o ? o.items.filter(i => i.prep_status !== 'cancelled').map(i => ({ code: items.value.find(x => x.id === i.item_id)?.code ?? '', name: giftMark(i.gift) + i.name, qty: i.qty, sum: i.line_total,
     opts: [...i.options.map(x => x.name), ...(i.note_tags ?? []).map(x => x.name)], note: i.note }))
     : lines.value.map(l => ({ code: l.item.code ?? '', name: l.item.name, qty: l.qty, sum: unit(l) * l.qty,
       opts: [...optionsOf(l).filter(x => x.n).map(x => x.n > 1 ? `${x.o.name} ×${x.n}` : x.o.name), ...noteTagsOf(l)], note: l.note }))
@@ -631,7 +655,9 @@ async function place() {
   if (appendId) return placeAddon()
   placing.value = true
   try {
-    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value?.total ?? null : null }
+    // a discount or a payment taken now is checked against the amount the staff saw
+    if ((adjust.value || payChannel.value) && !await freshQuote()) return
+    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null }
     const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
@@ -646,7 +672,8 @@ const doneSeq = ref(0)
 async function placeAddon() {
   placing.value = true
   try {
-    const body = { items: orderBody().items, round_tags: roundTags.value, expected_total: aq.value?.after.total ?? null }
+    if (!await freshQuote()) return
+    const body = { items: orderBody().items, round_tags: roundTags.value, expected_total: aq.value!.after.total }
     const r = await post<{ order: Order; seq: number; access_token: string }>(`/merchant/orders/${appendId}/append`,
       body, { 'Idempotency-Key': addonKeys.for(body) })
     addonKeys.done()

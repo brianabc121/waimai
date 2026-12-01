@@ -152,6 +152,19 @@ type PlatformInfo struct {
 	Payout     int64 `json:"payout"`
 }
 
+// platformReceivable is what the platform owes the store for an order: what
+// the customer paid and the platform's own discount, less what the platform
+// took back. platformPayout is that less the platform's charges. The block on
+// the order, the quote when it is entered and the check on a new charge all
+// count it here (review 58fcf7d J16).
+func platformReceivable(total, platformSubsidy, deducted int64) int64 {
+	return total + platformSubsidy - deducted
+}
+
+func platformPayout(receivable, charges int64) int64 {
+	return receivable - charges
+}
+
 // commissionBase is what a commission is counted on: the dishes after the
 // store's discount, or before it.
 func commissionBase(kind string, subtotal, merchantDiscount int64) int64 {
@@ -202,7 +215,7 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `SELECT o.id, p.id, p.name, p.names, p.prefix, p.color, p.logo_url, o.platform_order_no,
-		o.platform_pickup, o.platform_markup_bp, o.total + o.platform_subsidy,
+		o.platform_pickup, o.platform_markup_bp, o.total, o.platform_subsidy,
 		COALESCE((SELECT sum(r.amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
 		FROM orders o JOIN delivery_platforms p ON p.id = o.platform_id WHERE o.id = ANY($1)`, ids)
 	if err != nil {
@@ -212,15 +225,15 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		var id int64
 		var x PlatformInfo
 		var names []byte
-		var owed int64
+		var total, subsidy int64
 		if err := rows.Scan(&id, &x.PlatformID, &x.Name, &names, &x.Prefix, &x.Color, &x.LogoURL, &x.OrderNo, &x.Pickup,
-			&x.MarkupBP, &owed, &x.Deducted); err != nil {
+			&x.MarkupBP, &total, &subsidy, &x.Deducted); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		x.Names = map[string]string{}
 		_ = json.Unmarshal(names, &x.Names)
-		x.Receivable = owed - x.Deducted
+		x.Receivable = platformReceivable(total, subsidy, x.Deducted)
 		x.Fees = []PlatformFee{}
 		out[id] = &x
 	}
@@ -250,7 +263,7 @@ func platformInfo(ctx context.Context, q Querier, ids []int64) (map[int64]*Platf
 		}
 	}
 	for _, x := range out {
-		x.Payout = x.Receivable - x.Commission - x.OtherFees
+		x.Payout = platformPayout(x.Receivable, x.Commission+x.OtherFees)
 	}
 	return out, rows.Err()
 }
@@ -425,7 +438,7 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 	if t.PlatformSubsidy != in.PlatformPromo {
 		return nil, ErrValidation("the platform's discount is more than the order")
 	}
-	out := &PlatformQuote{Currency: b.Currency, Lines: lines, Totals: t, Receivable: t.Total + t.PlatformSubsidy,
+	out := &PlatformQuote{Currency: b.Currency, Lines: lines, Totals: t, Receivable: platformReceivable(t.Total, t.PlatformSubsidy, 0),
 		CommissionRate: bp.Commission, CommissionBase: bp.CommissionBase, platform: bp, pr: p, pricer: pp, no: in.PlatformNo,
 		brand: brand}
 	out.CommissionAuto = pricing.Commission(commissionBase(bp.CommissionBase, t.Subtotal, t.MerchantDiscount), bp.Commission)
@@ -433,7 +446,7 @@ func platformQuote(ctx context.Context, q Querier, b *Branch, in PlatformOrderIn
 	if in.Commission != nil {
 		out.Commission = *in.Commission
 	}
-	out.Payout = out.Receivable - out.Commission
+	out.Payout = platformPayout(out.Receivable, out.Commission)
 	if in.PlatformNo != "" {
 		if out.Duplicate, err = platformDuplicate(ctx, q, b, bp.ID, in.PlatformNo); err != nil {
 			return nil, err
@@ -654,21 +667,22 @@ func (a *App) SetPlatformCommission(ctx context.Context, orderID int64, amount *
 // checkPayout refuses charges that are more than the store gets for the order
 // (D11); what the platform took back later is not counted.
 func checkPayout(ctx context.Context, tx pgx.Tx, orderID int64) error {
-	var payout int64
-	if err := tx.QueryRow(ctx, `SELECT o.total + o.platform_subsidy
-		- COALESCE((SELECT sum(f.amount) FROM order_platform_fees f WHERE f.order_id = o.id), 0)
-		FROM orders o WHERE o.id=$1`, orderID).Scan(&payout); err != nil {
+	var total, subsidy, charges int64
+	if err := tx.QueryRow(ctx, `SELECT o.total, o.platform_subsidy,
+		COALESCE((SELECT sum(f.amount) FROM order_platform_fees f WHERE f.order_id = o.id), 0)
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&total, &subsidy, &charges); err != nil {
 		return err
 	}
-	if payout < 0 {
+	if platformPayout(platformReceivable(total, subsidy, 0), charges) < 0 {
 		return ErrValidation("the charges are more than the store receives for this order")
 	}
 	return nil
 }
 
 // AddPlatformFee records another charge of the platform on an order (an
-// advertising fee, a packaging charge).
-func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, reason string, actor Actor) (*Order, error) {
+// advertising fee, a packaging charge). The same Idempotency-Key records it
+// once: a double click or a retry after a lost reply does not charge twice.
+func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, reason, idemKey string, actor Actor) (*Order, error) {
 	reason = strings.TrimSpace(reason)
 	if amount <= 0 || amount > 100_000_000 {
 		return nil, ErrValidation("the amount must be more than 0")
@@ -677,6 +691,12 @@ func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, r
 		return nil, ErrValidation("say what the charge is for")
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		scope := fmt.Sprintf("platform-fee:%d", o.ID)
+		req := hashJSON(map[string]any{"amount": amount, "reason": reason})
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, req, &done); err != nil || replayed {
+			return err
+		}
 		var platformID *int64
 		if err := tx.QueryRow(ctx, `SELECT platform_id FROM orders WHERE id=$1`, o.ID).Scan(&platformID); err != nil {
 			return err
@@ -699,7 +719,10 @@ func (a *App) AddPlatformFee(ctx context.Context, orderID int64, amount int64, r
 		if err := bump(ctx, tx, o.ID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_fee", map[string]any{"amount": amount, "reason": reason})
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_fee", map[string]any{"amount": amount, "reason": reason}); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 }
 
@@ -724,8 +747,9 @@ func (a *App) DeletePlatformFee(ctx context.Context, orderID, feeID int64, actor
 // RecordPlatformDeduction records money the platform took back from the store
 // for an order (a complaint, a missing dish). The platform refunds the
 // customer itself; the store only keeps the record, as a refund paid by the
-// platform, so the reconciliation shows it (§7.4).
-func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount int64, reason string, actor Actor) (*Order, error) {
+// platform, so the reconciliation shows it (§7.4). The same Idempotency-Key
+// records it once.
+func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount int64, reason, idemKey string, actor Actor) (*Order, error) {
 	reason = strings.TrimSpace(reason)
 	if amount <= 0 {
 		return nil, ErrValidation("the amount must be more than 0")
@@ -734,6 +758,12 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		return nil, ErrValidation("say why the platform took it back")
 	}
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
+		scope := fmt.Sprintf("platform-deduction:%d", o.ID)
+		req := hashJSON(map[string]any{"amount": amount, "reason": reason})
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, req, &done); err != nil || replayed {
+			return err
+		}
 		var platformID *int64
 		var refunded int64
 		if err := tx.QueryRow(ctx, `SELECT platform_id, COALESCE((SELECT sum(amount) FROM order_refunds r WHERE r.order_id = o.id), 0)
@@ -766,6 +796,9 @@ func (a *App) RecordPlatformDeduction(ctx context.Context, orderID int64, amount
 		}
 		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "order.platform_deduction",
 			map[string]any{"amount": amount, "reason": reason}); err != nil {
+			return err
+		}
+		if err := idemSave(ctx, tx, scope, idemKey, true); err != nil {
 			return err
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: o.ID})

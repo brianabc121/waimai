@@ -10,6 +10,7 @@ import SendTo from '../chat/SendTo.vue'
 import type { CardRef } from '../../cards'
 import '../../cardSends'
 import CampaignEditor from './CampaignEditor.vue'
+import { dayOf } from '../staff/time'
 import {
   acceptStoredTerms, bonusRate, branchTopups, revokeTopup, setCampaignStatus, storedErr, storedOverview, tierCoupon, tierLimits,
   type StoredCampaign, type StoredOverview, type Topup,
@@ -25,6 +26,7 @@ const revoking = ref<Topup | null>(null)
 const sendRefs = ref<CardRef[] | null>(null)
 const isOwner = computed(() => currentRole()?.role === 'owner')
 const cur = computed(() => data.value?.currency ?? 'PHP')
+const tz = computed(() => data.value?.timezone || 'UTC')
 const m = (v: number) => money(v, cur.value)
 
 async function load() {
@@ -51,7 +53,7 @@ async function revoke(x: Topup, headers?: Record<string, string>) {
 }
 function approved(tok: string) { const x = revoking.value!; revoking.value = null; void revoke(x, { 'X-Approval': tok }) }
 const period = (c: StoredCampaign) => !c.starts_at && !c.ends_at ? t('sv.m.always')
-  : t('sv.m.period', { from: c.starts_at ? c.starts_at.slice(0, 10) : '…', to: c.ends_at ? c.ends_at.slice(0, 10) : '…' })
+  : t('sv.m.period', { from: c.starts_at ? dayOf(c.starts_at, tz.value) : '…', to: c.ends_at ? dayOf(c.ends_at, tz.value) : '…' })
 const stateCls: Record<string, string> = { running: 'ok', upcoming: 'gold', ended: 'off', paused: 'off' }
 function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); void load() }
 </script>
@@ -142,7 +144,7 @@ function saved() { editing.value = undefined; notice.value = t('sv.m.saved'); vo
       </section>
     </template>
   </div>
-  <CampaignEditor v-if="editing !== undefined && data" :branch-id="bid" :currency="cur" :campaign="editing" :is-owner="isOwner"
+  <CampaignEditor v-if="editing !== undefined && data" :branch-id="bid" :currency="cur" :timezone="tz" :campaign="editing" :is-owner="isOwner"
     :approve-over="data.approve_over" @saved="saved" @close="editing = undefined" />
   <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
   <ApproveDialog v-if="revoking" :branch-id="bid" perm="stored.cashout" :what="t('sv.revoke_what')" @approved="approved" @close="revoking = null" />

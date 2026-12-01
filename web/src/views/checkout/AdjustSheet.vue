@@ -45,9 +45,15 @@ const before = ref<Totals | null>(null)
 const afterPct = ref<Totals | null>(null)
 const now = ref<Totals | null>(null)
 const error = ref('')
+// the amount before any discount failing to come is kept on show: without it
+// there is nothing to compare, so nothing can be applied (review 58fcf7d J18)
+const beforeError = ref('')
+// a preview on its way: apply waits for it, so what is applied is what is shown
+const pricing = ref(true)
 let seq = 0
 async function price() {
   const my = ++seq
+  pricing.value = true
   error.value = ''
   const a = adj.value
   try {
@@ -57,14 +63,14 @@ async function price() {
         ? props.preview({ ...a, reason: a.reason || (a.mode === 'set_total' ? '-' : '') }) : Promise.resolve(null)])
     if (my !== seq) return
     afterPct.value = p; now.value = n ?? p
-  } catch (e) { if (my === seq) error.value = (e as Error).message }
+  } catch (e) { if (my === seq) error.value = (e as Error).message } finally { if (my === seq) pricing.value = false }
 }
 onMounted(async () => {
-  try { before.value = await props.preview({ percent_bp: 0, mode: '', amount: 0, reason: '' }) } catch (e) { error.value = (e as Error).message }
+  try { before.value = await props.preview({ percent_bp: 0, mode: '', amount: 0, reason: '' }) } catch (e) { beforeError.value = (e as Error).message }
   void price()
 })
 let timer = 0
-watch(adj, () => { clearTimeout(timer); timer = window.setTimeout(price, 200) }, { deep: true })
+watch(adj, () => { pricing.value = true; clearTimeout(timer); timer = window.setTimeout(price, 200) }, { deep: true })
 
 // the round-offs offered: drop the cents, down to a ten, down to a hundred
 const rounds = computed(() => {
@@ -85,7 +91,7 @@ watch(rounds, r => { if (s.mode === 'round' && !s.roundOther && !r.includes(s.ro
 
 const needReason = computed(() => s.mode === 'set_total')
 const off = computed(() => before.value && now.value ? before.value.total - now.value.total : 0)
-const ok = computed(() => !error.value && !!now.value && (!needReason.value || !!reason.value) && (s.mode !== 'set_total' || amount.value >= 0)
+const ok = computed(() => !error.value && !beforeError.value && !pricing.value && !!before.value && !!now.value && (!needReason.value || !!reason.value) && (s.mode !== 'set_total' || amount.value >= 0)
   && (s.mode !== 'round' || adj.value.amount > 0) && (!s.pctOther || (typedPct.value > 0 && typedPct.value < 10000)))
 const empty = computed(() => !adj.value.percent_bp && !adj.value.mode)
 function apply() { if (empty.value) emit('apply', null, before.value); else emit('apply', adj.value, now.value) }
@@ -131,7 +137,7 @@ function apply() { if (empty.value) emit('apply', null, before.value); else emit
           <input v-if="s.writing" v-model="s.reasonText" class="ck-in" maxlength="40" :placeholder="t('ck.reason')" />
           <button v-else class="ck-ch add" @click="s.writing = true">＋</button>
         </div>
-        <div v-if="error" class="banner bad small" data-testid="adj-error">{{ error }}</div>
+        <div v-if="error || beforeError" class="banner bad small" data-testid="adj-error">{{ error || beforeError }}</div>
       </div>
       <div class="ck-f">
         <button class="ck-btn ghost" data-testid="adj-clear" @click="emit('apply', null, before)">{{ t('ck.clear') }}</button>

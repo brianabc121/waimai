@@ -46,9 +46,9 @@ func TestPlatformReconciliation(t *testing.T) {
 	o, err := a.PlacePlatformOrder(ctx, s.branchID, s.staff, uniq("k"), in)
 	noErr(t, err)
 	checked(t, "平台单", o.ID)
-	_, err = a.AddPlatformFee(ctx, o.ID, 500, "广告费", s.staff)
+	_, err = a.AddPlatformFee(ctx, o.ID, 500, "广告费", "", s.staff)
 	noErr(t, err)
-	o, err = a.RecordPlatformDeduction(ctx, o.ID, 3600, "顾客投诉漏菜", s.staff)
+	o, err = a.RecordPlatformDeduction(ctx, o.ID, 3600, "顾客投诉漏菜", "", s.staff)
 	noErr(t, err)
 	checked(t, "平台扣款", o.ID)
 	if o.Platform.Payout != 23340 {

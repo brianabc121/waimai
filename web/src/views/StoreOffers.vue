@@ -10,6 +10,7 @@ import { get } from '../api'
 import { loadCustomer, loginRoute } from '../customer'
 import { locale, money, mn, promoLabel, sn, t, toMinor, whenText } from '../i18n'
 import { storePath } from '../site'
+import { dayOf } from './staff/time'
 import type { Storefront } from '../types'
 import MePage from './me/MePage.vue'
 import StoreCoupons from './StoreCoupons.vue'
@@ -115,7 +116,7 @@ const ready = computed(() => !!camp.value && (chosen.value ? !chosen.value.close
 
       <!-- top up and get more -->
       <div v-if="camp && !pending" class="card" data-testid="offers-topup">
-        <h3>{{ t('sv.c.topup') }} <small v-if="camp.ends_at" class="muted">{{ t('sv.m.period', { from: '', to: camp.ends_at.slice(0, 10) }) }}</small></h3>
+        <h3>{{ t('sv.c.topup') }} <small v-if="camp.ends_at" class="muted">{{ t('sv.m.period', { from: '', to: dayOf(camp.ends_at, data?.timezone || 'UTC') }) }}</small></h3>
         <div class="tiers">
           <button v-for="x in camp.tiers" :key="x.id" class="tier" :class="{ on: pick === x.id, off: !!x.closed }" :disabled="!!x.closed"
             data-testid="offers-tier" @click="pick = x.id">

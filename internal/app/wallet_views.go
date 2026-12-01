@@ -289,9 +289,12 @@ func creditAlerts(ctx context.Context, q Querier, branchID int64) ([]CreditAlert
 		out = append(out, al)
 	}
 	rows.Close()
-	rows, err = q.Query(ctx, `SELECT o.id, o.public_no, r.to_credit
+	// A refund later paid in cash instead still counts with what it put into
+	// the balance (to_credit + revoked_credit): "refund, revoke, refund again"
+	// is the pattern these look for (review 58fcf7d D3).
+	rows, err = q.Query(ctx, `SELECT o.id, o.public_no, r.to_credit + r.revoked_credit
 		FROM order_refunds r JOIN orders o ON o.id = r.order_id
-		WHERE r.branch_id=$1 AND r.to_credit > r.amount - r.cash_part AND r.created_at > now() - interval '30 days'
+		WHERE r.branch_id=$1 AND r.to_credit + r.revoked_credit > r.amount - r.cash_part AND r.created_at > now() - interval '30 days'
 			AND r.created_at < o.created_at + interval '30 minutes'
 		ORDER BY r.id DESC LIMIT 20`, branchID)
 	if err != nil {
@@ -307,9 +310,9 @@ func creditAlerts(ctx context.Context, q Querier, branchID int64) ([]CreditAlert
 	}
 	rows.Close()
 	rows, err = q.Query(ctx, `WITH per AS (
-			SELECT r.refunded_by AS uid, count(*) AS n, sum(r.to_credit - (r.amount - r.cash_part)) AS amt
+			SELECT r.refunded_by AS uid, count(*) AS n, sum(r.to_credit + r.revoked_credit - (r.amount - r.cash_part)) AS amt
 			FROM order_refunds r WHERE r.branch_id=$1 AND r.refunded_by IS NOT NULL
-				AND r.to_credit > r.amount - r.cash_part AND r.created_at > now() - interval '30 days'
+				AND r.to_credit + r.revoked_credit > r.amount - r.cash_part AND r.created_at > now() - interval '30 days'
 			GROUP BY r.refunded_by)
 		SELECT u.display_name, per.n, per.amt FROM per JOIN users u ON u.id = per.uid
 		WHERE per.n >= 3 AND per.n > 2 * (SELECT avg(n) FROM per) AND (SELECT count(*) FROM per) > 1
@@ -369,7 +372,9 @@ func (a *App) RefundBranch(ctx context.Context, refundID int64) (int64, error) {
 // RevokeCreditRefund takes back out of the balance the cash part of a refund
 // the store had put there, when the store pays it in cash after all (§7.2):
 // only while the balance still holds it. The refund then counts as cash.
-func (a *App) RevokeCreditRefund(ctx context.Context, refundID int64, actor Actor) error {
+// Asked again with the same Idempotency-Key (the answer was lost) it
+// succeeds without doing it twice (review 58fcf7d J7).
+func (a *App) RevokeCreditRefund(ctx context.Context, refundID int64, idemKey string, actor Actor) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var orderID int64
 		if err := tx.QueryRow(ctx, `SELECT order_id FROM order_refunds WHERE id=$1`, refundID).Scan(&orderID); err != nil {
@@ -380,6 +385,11 @@ func (a *App) RevokeCreditRefund(ctx context.Context, refundID int64, actor Acto
 		}
 		o, err := lockOrder(ctx, tx, orderID)
 		if err != nil {
+			return err
+		}
+		scope := fmt.Sprintf("revoke-credit:%d", refundID)
+		var done bool
+		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(refundID), &done); err != nil || replayed {
 			return err
 		}
 		var amount, cashPart, toCredit int64
@@ -433,7 +443,10 @@ func (a *App) RevokeCreditRefund(ctx context.Context, refundID int64, actor Acto
 			Args: map[string]string{"amount": amt}}); err != nil {
 			return err
 		}
-		return audit(ctx, tx, o.BranchID, o.ID, actor, "wallet.revoke", map[string]any{"refund_id": refundID, "amount": back})
+		if err := audit(ctx, tx, o.BranchID, o.ID, actor, "wallet.revoke", map[string]any{"refund_id": refundID, "amount": back}); err != nil {
+			return err
+		}
+		return idemSave(ctx, tx, scope, idemKey, true)
 	})
 }
 
@@ -469,16 +482,28 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 }
 
 // AdminFreezeBranchCredits freezes every balance at a store, for a store
-// that closed (§7.3).
+// that closed (§7.3). The store itself is marked too, so that a customer who
+// holds nothing there, or has no account yet, cannot top up: an account
+// opened while it is marked starts frozen (review 58fcf7d J5). The count is
+// of the balances holding money.
 func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, branchID int64, frozen bool, note string) (int64, error) {
+	if len([]rune(note)) > 200 {
+		return 0, ErrValidation("note too long")
+	}
 	var n int64
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts SET frozen=$2, frozen_note=$3, updated_at=now()
-			WHERE branch_id=$1 AND kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND (balance > 0 OR frozen)`, branchID, frozen, note)
+		tag, err := tx.Exec(ctx, `UPDATE branches SET credit_frozen=$2 WHERE id=$1`, branchID, frozen)
 		if err != nil {
 			return err
 		}
-		n = tag.RowsAffected()
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts SET frozen=$2, frozen_note=$3, updated_at=now()
+			WHERE branch_id=$1 AND kind IN ('store_credit', 'stored_principal', 'stored_bonus') RETURNING balance)
+			SELECT count(*) FILTER (WHERE balance > 0) FROM u`, branchID, frozen, note).Scan(&n); err != nil {
+			return err
+		}
 		return adminAudit(ctx, tx, actor, map[bool]string{true: "wallet.freeze_store", false: "wallet.unfreeze_store"}[frozen],
 			"branch", branchID, map[string]any{"note": note, "accounts": n})
 	})

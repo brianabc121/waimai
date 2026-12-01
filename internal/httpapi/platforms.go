@@ -116,7 +116,7 @@ func (s *Server) addPlatformFee(c *gin.Context) {
 		fail(c, app.ErrValidation("amount is required"))
 		return
 	}
-	o, err := s.App.AddPlatformFee(c, id, *in.Amount, in.Reason, staffActor(c))
+	o, err := s.App.AddPlatformFee(c, id, *in.Amount, in.Reason, c.GetHeader("Idempotency-Key"), staffActor(c))
 	reply(c, o, err)
 }
 
@@ -143,7 +143,7 @@ func (s *Server) platformDeduction(c *gin.Context) {
 		fail(c, app.ErrValidation("amount is required"))
 		return
 	}
-	o, err := s.App.RecordPlatformDeduction(c, id, *in.Amount, in.Reason, staffActor(c))
+	o, err := s.App.RecordPlatformDeduction(c, id, *in.Amount, in.Reason, c.GetHeader("Idempotency-Key"), staffActor(c))
 	reply(c, o, err)
 }
 

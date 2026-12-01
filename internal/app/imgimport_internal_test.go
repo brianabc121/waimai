@@ -30,6 +30,13 @@ func TestParseMenuPrice(t *testing.T) {
 		"38元":        3800,
 		" 95 ":       9500,
 		"10,000,000": 1000000000,
+		// a K followed by the currency is still thousands (J11): 25 × 1000 = 25,000.00
+		"25k đ":    2500000,
+		"12K VND":  1200000,
+		"12.5K ₫":  1250000,
+		"30 K":     3000000,
+		"KRW 3500": 350000, // KRW is a currency, not thousands
+		"₫25k":     2500000,
 	}
 	for text, want := range good {
 		if got, ok := parseMenuPrice(text); !ok || got != want {

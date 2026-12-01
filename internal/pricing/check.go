@@ -2,6 +2,7 @@ package pricing
 
 import (
 	"fmt"
+	"math/big"
 	"sort"
 )
 
@@ -92,7 +93,7 @@ func Check(in Input, r Result) []string {
 					continue
 				case v < 0 || v > left[j]:
 					fail("C4 %s gave line %s %d of the %d left", a.Kind, k, v, left[j])
-				case base > 0 && abs(v*base-ap.Off*left[j]) >= base:
+				case base > 0 && offShare(v, base, ap.Off, left[j]):
 					// largest remainder: within one hundredth of the exact share
 					fail("C4 %s gave line %s %d, its share is %d×%d/%d", a.Kind, k, v, ap.Off, left[j], base)
 				}
@@ -185,7 +186,42 @@ func Check(in Input, r Result) []string {
 	if last >= 0 && in.Adjustments[last].Kind == "set_total" && t.Total != max(in.Adjustments[last].Amount, 0) {
 		fail("C9 amount to pay typed %d, total %d", in.Adjustments[last].Amount, t.Total)
 	}
+	// C10 each of the platform's parts and each round-off takes what its own
+	// rule gives off what is left to pay at its turn, not only all of them
+	// together (review 58fcf7d J22): the platform's part its amount, at most
+	// what is left; a round-off its amount; an amount to pay typed in what
+	// is left less that amount
+	pay := beforePlatform
+	for _, st := range []Stage{StagePlatform, StageRound} {
+		for i, a := range in.Adjustments {
+			if a.Stage != st {
+				continue
+			}
+			var want int64
+			switch {
+			case st == StagePlatform:
+				want = min(max(a.Amount, 0), max(pay, 0))
+			case a.Kind == "set_total":
+				want = pay - max(a.Amount, 0)
+			default:
+				want = max(a.Amount, 0)
+			}
+			if off := r.Applied[i].Off; off != want || off < 0 || off > max(pay, 0) {
+				fail("C10 %s took %d off the %d left to pay, its rule gives %d", a.Kind, off, pay, want)
+			}
+			pay -= r.Applied[i].Off
+		}
+	}
 	return bad
+}
+
+// offShare says a share v of off is a hundredth or more away from the exact
+// off×left/base. The products are worked out without overflowing: a large
+// order in a currency of big numbers (dong) goes past int64 (J22).
+func offShare(v, base, off, left int64) bool {
+	d := new(big.Int).Mul(big.NewInt(v), big.NewInt(base))
+	d.Sub(d, new(big.Int).Mul(big.NewInt(off), big.NewInt(left)))
+	return d.Abs(d).Cmp(big.NewInt(base)) >= 0
 }
 
 // wantOff is what a dish-stage adjustment takes off base by its rule.

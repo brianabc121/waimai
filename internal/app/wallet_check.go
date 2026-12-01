@@ -354,28 +354,34 @@ func walletWarnings(ctx context.Context, q Querier) ([]string, error) {
 const (
 	walletCheckInterval = time.Hour
 	walletFullInterval  = 24 * time.Hour
-	// a day is closed this long after it ends, for transactions that began
-	// before midnight to commit
-	walletDayGrace = 15 * time.Minute
+	// a day is closed this long after it ends, by the database's clock, for
+	// transactions that began before midnight to commit: a journal is dated
+	// when its transaction began, and a closed day is not written again
+	// (review 58fcf7d J12)
+	walletDayGrace = time.Hour
 )
 
 // CloseWalletDays writes the daily balances of every day that has ended
 // and is not closed yet, store by store (the platform as store 0).
 func (a *App) CloseWalletDays(ctx context.Context) (int, error) {
 	type scope struct {
-		id   int64
-		tz   string
-		last *time.Time
-		from *time.Time
+		id        int64
+		tz        string
+		last      *time.Time
+		from      *time.Time
+		lastEnded time.Time
 	}
 	var scopes []scope
+	// The last day that ended is the database's, which also dates the
+	// journals, not this server's clock (J12).
 	err := rowsEach(ctx, a.DB, `SELECT s.id, s.tz, c.day,
-			(SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j WHERE COALESCE(j.branch_id, 0) = s.id)
+			(SELECT min((j.created_at AT TIME ZONE s.tz)::date) FROM wallet_journals j WHERE COALESCE(j.branch_id, 0) = s.id),
+			((now() - make_interval(secs => $1)) AT TIME ZONE s.tz)::date - 1
 		FROM (SELECT DISTINCT COALESCE(w.branch_id, 0) AS id, COALESCE(b.timezone, 'UTC') AS tz
 			FROM wallet_accounts w LEFT JOIN branches b ON b.id = w.branch_id) s
-		LEFT JOIN wallet_days_closed c ON c.scope_id = s.id ORDER BY s.id`, nil, func(r pgx.Rows) error {
+		LEFT JOIN wallet_days_closed c ON c.scope_id = s.id ORDER BY s.id`, []any{walletDayGrace.Seconds()}, func(r pgx.Rows) error {
 		var sc scope
-		if err := r.Scan(&sc.id, &sc.tz, &sc.last, &sc.from); err != nil {
+		if err := r.Scan(&sc.id, &sc.tz, &sc.last, &sc.from, &sc.lastEnded); err != nil {
 			return err
 		}
 		scopes = append(scopes, sc)
@@ -386,12 +392,7 @@ func (a *App) CloseWalletDays(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, sc := range scopes {
-		loc, err := time.LoadLocation(sc.tz)
-		if err != nil {
-			loc = time.UTC
-		}
-		now := time.Now().Add(-walletDayGrace).In(loc)
-		lastEnded := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+		lastEnded := sc.lastEnded
 		var day time.Time
 		switch {
 		case sc.last != nil:

@@ -4,7 +4,7 @@
 import { ApiError, get, post, put } from './api'
 import { extend, has, money, t } from './i18n'
 import { tierCouponText } from './offerText.ts'
-import type { CreditCodeSent } from './credit'
+import { limitText, type CreditCodeSent } from './credit'
 
 export interface StoredTier {
   id: number; pay: number; bonus: number; coupon_kind: '' | 'store_free' | 'store_threshold'; coupon_value: number; coupon_min: number
@@ -19,7 +19,7 @@ export interface StoredCampaign {
   name_tr?: string; note_tr?: string
 }
 export interface StoredOverview {
-  currency: string; enabled: boolean; cap: number; terms_at: string | null; approve_over: number; principal: number; bonus: number
+  currency: string; timezone: string; enabled: boolean; cap: number; terms_at: string | null; approve_over: number; principal: number; bonus: number
   holders: number; new_holders: number; month_count: number; month_paid: number; month_given: number
   month_spent_principal: number; month_spent_bonus: number; campaigns: StoredCampaign[]
 }
@@ -30,7 +30,7 @@ export interface Topup {
   status: 'pending' | 'paid' | 'cancelled' | 'revoked' | 'expired'; code?: string; token?: string; expires_at: string
   pay_type: string; pay_method: string; received_by: string; paid_at: string | null; revoked_at: string | null; created_at: string; revocable: boolean
 }
-export interface StoredOffers { currency: string; enabled: boolean; campaign: StoredCampaign | null; balance: StoredBalance | null; pending: Topup | null }
+export interface StoredOffers { currency: string; timezone: string; enabled: boolean; campaign: StoredCampaign | null; balance: StoredBalance | null; pending: Topup | null }
 export interface TopupStarted { topup: Topup; verify: CreditCodeSent; balance: StoredBalance }
 export interface CashoutQuote {
   customer_id: number; phone: string; currency: string; reason: 'customer' | 'store'; topped_up: number; bonus_given: number
@@ -78,7 +78,7 @@ export const myStoredEntries = (bid: number) => get<{ items: StoredEntry[] }>(`/
 
 export function storedErr(e: unknown): string {
   if (e instanceof ApiError) {
-    const vars = { amt: String(e.details?.limit ?? ''), cap: String(e.details?.cap ?? '') }
+    const vars = { amt: limitText(e.details), cap: typeof e.details?.cap === 'number' ? money(e.details.cap, e.details.currency) : '' }
     if (has(`sv.err.${e.code}`)) return t(`sv.err.${e.code}`, vars)
     if (has(`sc.err.${e.code}`)) return t(`sc.err.${e.code}`, vars)
   }
