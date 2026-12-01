@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { MY_TABS, deleteListing, marketError, myListings, myWants, phaseName, priceText, renewListing, setPhase, takeAllOff, type ListingCard, type MyListing } from '../../market'
 import { mall } from '../../mall'
+import MeIntro from '../me/MeIntro.vue'
 import MePage from '../me/MePage.vue'
 import ListingGrid from './ListingGrid.vue'
 import SoldSheet from './SoldSheet.vue'
@@ -56,6 +57,7 @@ async function allOff() {
 <template>
   <MePage :title="t('xz.mine')" back="/me">
     <template #right><router-link to="/market/new" class="sell" data-testid="my-listings-new">＋</router-link></template>
+    <MeIntro :title="t('mi.listings')" :sub="t('mi.listings_sub')" icon="M4 12.5V5a1 1 0 0 1 1-1h7.5l8 8-8.5 8.5zM8.5 8.5h.01" />
     <div class="mtabs" data-testid="my-listings-tabs">
       <button v-for="x in MY_TABS" :key="x" type="button" :class="{ on: tab === x }" :data-tab="x" @click="tab = x">{{ t('xz.my.' + x) }}</button>
       <button type="button" :class="{ on: tab === 'wants' }" data-tab="wants" @click="tab = 'wants'">{{ t('xz.my.wants') }}</button>
