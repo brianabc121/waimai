@@ -334,6 +334,7 @@ extend({
   'ad.task.check_domains': ['检查商家自己的域名', 'Check merchants\' own domains'], 'ad.count.check_domains': ['检查 {n} 个', '{n} checked'],
   'ad.task.hire_sweep': ['招聘到期和提醒', 'Job posts ending and reminders'], 'ad.count.hire_sweep': ['处理 {n} 条', '{n} handled'],
   'ad.task.market_sweep': ['二手到期和提醒', 'Second-hand listings ending and reminders'], 'ad.count.market_sweep': ['处理 {n} 条', '{n} handled'],
+  'ad.task.plaza_merge': ['相近的城市自动合并', 'Merging cities that are one place'], 'ad.count.plaza_merge': ['合并 {n} 个', '{n} merged'],
   'ad.task.group_clock': ['客户群抢券、投票、定时发送', 'Group rushes, polls and scheduled sends'], 'ad.count.group_clock': ['处理 {n} 条', '{n} handled'],
   'ad.task.group_brake': ['客户群刹车（退群、举报太多）', 'Group brake (too many leaving or reporting)'], 'ad.count.group_brake': ['暂停 {n} 个群', '{n} groups paused'],
   // the search engines page (docs/SEO_DESIGN.md §13.2)

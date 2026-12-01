@@ -31,6 +31,10 @@ func newPlace(t *testing.T) plazaPlace {
 	cc := fmt.Sprintf("X%c", 'A'+byte(n%26))
 	// somewhere in the southern ocean, a new spot each run: old runs' stores stay in the database
 	p := plazaPlace{cc: cc, city: uniq("City"), lat: -65 + rand.Float64()*40, lng: -175 + rand.Float64()*50}
+	// the country's rules as a new one's, but its cities merge only when a test says (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO plaza_countries (country_code, merge_km) VALUES ($1, 0)
+		ON CONFLICT (country_code) DO UPDATE SET mode='open', age_min=NULL, phone_prefix='', radius_km=100, merge_km=0`, cc)
+	noErr(t, err)
 	t.Cleanup(func() {
 		_, _ = testApp.DB.Exec(context.Background(), `DELETE FROM plaza_countries WHERE country_code=$1`, cc)
 	})

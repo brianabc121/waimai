@@ -114,9 +114,19 @@ func syncPlazasTx(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
+	var countries []string
 	for _, p := range list {
 		if _, err := tx.Exec(ctx, `WITH n AS (INSERT INTO plazas (country_code, name) VALUES ($1, left($3, 60)) RETURNING id)
 			INSERT INTO plaza_cities (country_code, province, city, plaza_id) SELECT $1, $2, $3, id FROM n`, p.cc, p.province, p.city); err != nil {
+			return err
+		}
+		if !slices.Contains(countries, p.cc) {
+			countries = append(countries, p.cc)
+		}
+	}
+	// a new city close to one there is goes into it (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+	if len(countries) > 0 {
+		if _, err := autoMergeTx(ctx, tx, countries); err != nil {
 			return err
 		}
 	}
@@ -264,6 +274,9 @@ type PlazaCity struct {
 	Slug string `json:"slug"`
 	// RadiusKm: the city is read with what is this far from its middle (PLAZA_RADIUS_DESIGN §5.2)
 	RadiusKm int `json:"radius_km"`
+	// Places: the cities of the addresses merged into it, when more than one
+	// ("含 Makati、Pasay 等 12 个市", found by any of them; §5.5)
+	Places []string `json:"places,omitempty"`
 }
 
 func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
@@ -330,6 +343,10 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 		return nil, err
 	}
 	out := &PlazaCityList{Countries: []PlazaCountry{}, Paused: rules.Paused}
+	places, err := plazaPlaces(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	byID := map[int64]*plazaInfo{}
 	for _, p := range all {
 		byID[p.ID] = p
@@ -340,7 +357,9 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 			out.Countries = append(out.Countries, PlazaCountry{Code: p.Country, Cities: []PlazaCity{}})
 		}
 		c := &out.Countries[len(out.Countries)-1]
-		c.Cities = append(c.Cities, p.city(rules, lang))
+		x := p.city(rules, lang)
+		x.Places = places[p.ID]
+		c.Cities = append(c.Cities, x)
 	}
 	id, by, err := a.customerPlaza(ctx, a.DB, customerID, at)
 	if err != nil {
@@ -351,6 +370,28 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 		out.Current, out.By = &c, by
 	}
 	return out, nil
+}
+
+// plazaPlaces are the cities of the addresses with a store of each city
+// made of more than one, the busiest first (docs/PLAZA_RADIUS_DESIGN.md §5.5).
+func plazaPlaces(ctx context.Context, q Querier) (map[int64][]string, error) {
+	rows, err := q.Query(ctx, `SELECT pc.plaza_id, array_agg(pc.city ORDER BY s.n DESC, pc.city) FROM plaza_cities pc
+		JOIN LATERAL (SELECT count(*) n FROM branches b WHERE `+plazaCityMatch+` AND b.deleted_at IS NULL) s ON s.n > 0
+		GROUP BY pc.plaza_id HAVING count(*) > 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]string{}
+	for rows.Next() {
+		var id int64
+		var list []string
+		if err := rows.Scan(&id, &list); err != nil {
+			return nil, err
+		}
+		out[id] = slices.Compact(list)
+	}
+	return out, rows.Err()
 }
 
 // customerPlaza finds the city a customer is in (§10.3).

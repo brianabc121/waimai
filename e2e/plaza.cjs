@@ -85,6 +85,23 @@ await city.locator('.tag.ok').waitFor()
 await shot(admin, 'pz-01-admin-cities')
 step(`the platform opens the Philippines to customers and turns Makati (#${makati.id}) on`)
 
+// ---- the city's circle (docs/PLAZA_RADIUS_DESIGN.md §5, §11) ----
+// Pasay, 3 km off, went into Makati by itself
+expect(await city.locator(`${tid('cyp-place')}[data-auto]`, { hasText: 'Pasay' }).count() === 1, 'Pasay merged into Makati by itself')
+expect((await city.locator(tid('cyp-reach')).innerText()).includes('100'), 'Makati reads 100 km around it')
+async function reach(km) {
+  await city.locator(tid('cyp-circle')).click()
+  await admin.waitForSelector(tid('cyp-circle-sheet'))
+  await admin.fill(tid('cyp-radius'), km)
+  await admin.click(tid('cyp-circle-save'))
+  await admin.waitForSelector(tid('cyp-circle-sheet'), { state: 'detached' })
+  await city.locator(tid('cyp-reach'), { hasText: `${km || 100} ` }).waitFor()
+}
+await reach('80')
+await shot(admin, 'pz-01b-admin-circle')
+await reach('')
+step('Pasay went into Makati by itself; the platform sets its reach and gives it back to the country\'s 100 km')
+
 // ---- the owner's post goes to the plaza as well ----
 const owner = await open({ width: 1440, height: 900 })
 await login(owner, 'owner1')

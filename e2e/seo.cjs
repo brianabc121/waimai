@@ -158,13 +158,13 @@ for (const [u, want] of [['/mall/ph', 200], ['/mall/ph/no-such-city', 404], ['/m
 }
 const country = await (await fetch(BASE + '/zh/mall/ph')).text()
 if (!country.includes('href="/zh/mall/ph/makati"')) fail('the country page has no link to the city: ' + country.slice(0, 900))
-// Pasay has one store: shown, not listed
-const pasay = await (await fetch(BASE + '/mall/ph/pasay')).text()
-if (!pasay.includes('<meta name="robots" content="noindex, follow" data-p />')) fail('a city of one store is listed')
+// Pasay, 3 km from Makati, went into it by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3, §10): its address leads there
+r = await fetch(BASE + '/mall/ph/pasay', { redirect: 'manual' })
+if (r.status !== 301 || !/\/mall\/ph\/makati$/.test(r.headers.get('location') || '')) fail(`Pasay merged into Makati: ${r.status} ${r.headers.get('location')}`)
 const mallMap = await (await fetch(BASE + '/sitemap-mall.xml')).text()
 if (!mallMap.includes('/mall/ph/makati</loc>') || mallMap.includes('/mall/ph/pasay</loc>')) fail('sitemap-mall: ' + mallMap.slice(0, 900))
 if (!first.includes('/mall/ph/makati')) fail('the store page does not link its city')
-step('city pages: the country, the city and its kinds in plain HTML with structured data; one store is not enough to be listed; 404 for what is not there')
+step('city pages: the country, the city and its kinds in plain HTML with structured data; a city merged into another leads there (301); 404 for what is not there')
 
 const cp = await ctx.newPage()
 cp.on('pageerror', e => errors.push(`pageerror: ${e.message}`))

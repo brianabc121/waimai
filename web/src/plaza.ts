@@ -10,7 +10,8 @@ import type { CardView } from './cards'
 import { communityError, type FeedPost, type PostFace } from './posts'
 
 // radius_km: the city is read with what is this far from its middle (docs/PLAZA_RADIUS_DESIGN.md §5.2)
-export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number }
+// places: the cities of the addresses merged into it, when more than one (§5.5)
+export interface PlazaCity { id: number; name: string; country: string; stores: number; open: boolean; mode: 'open' | 'stores' | 'closed'; state: string; age_min: number; phone?: string; slug: string; radius_km: number; places?: string[] }
 export interface PlazaCountry { code: string; cities: PlazaCity[] }
 export interface PlazaCityList { countries: PlazaCountry[]; current: PlazaCity | null; by: '' | 'position' | 'order' | 'last'; paused?: boolean }
 export interface PlazaPage { posts: FeedPost[]; more: boolean; city: PlazaCity; need_login?: boolean; paused?: boolean }
@@ -269,6 +270,7 @@ extend({
   // a city and 100 km around it (docs/PLAZA_RADIUS_DESIGN.md)
   'pz.km': ['{km} 公里', '{km} km'], 'pz.km_in1': ['1 公里内', 'Within 1 km'],
   'pz.radius': ['附近 {km} 公里', 'Within {km} km'],
+  'pz.places': ['含 {list} 等 {n} 个市', 'Includes {list} · {n} cities'], 'pz.sep': ['、', ', '],
   'pz.far_line': ['附近 {km} 公里就这些了 · 下面是更远的', 'That is all within {km} km · farther away below'],
   'pz.w_title': ['会出现在', 'Shows in'],
   'pz.w_city': ['{city} · 附近 {km} 公里', '{city} · within {km} km'],

@@ -7915,5 +7915,7 @@
  "pz.w_note": "Uniquement votre position ou vos adresses, jamais une autre ville. Un message qui identifie un commerce se trouve là où est ce commerce.",
  "ps.reach": "Visible sur la place dans un rayon de {km} km autour de {city}",
  "ps.no_map": "Le commerce n'est pas encore sur la carte : ce message n'apparaît pas sur la place, seulement sur la page du commerce et dans « Abonnements »",
- "ps.no_map_go": "Placer le commerce sur la carte"
+ "ps.no_map_go": "Placer le commerce sur la carte",
+ "pz.places": "Comprend {list} · {n} villes",
+ "pz.sep": ", "
 }
