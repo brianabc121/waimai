@@ -54,6 +54,38 @@ type PageHead struct {
 	// Verify are the codes Google and Bing check the site by (on the
 	// mall's home only, §9.3): meta name → code.
 	Verify map[string]string
+	// person is the handle of a person's page, and privacy what their
+	// settings were when it was made: a page kept for a while is made again
+	// once they change (review 2e50bcc M06; PageCurrent).
+	person, privacy string
+}
+
+// personPrivacySQL is what decides what a person's page shows: who may see
+// it, whether search engines may, what is shown, and whether the person left.
+const personPrivacySQL = `SELECT concat_ws('|', p.visibility, p.search_ok, p.show_city, p.show_stores, p.off_at IS NOT NULL,
+		c.closed_at IS NOT NULL, c.nickname, c.avatar_at)
+	FROM community_profiles p JOIN customers c ON c.id = p.customer_id WHERE p.handle = $1`
+
+// personPrivacy is a person's settings as personPrivacySQL reads them; ""
+// when there is no such person.
+func (a *App) personPrivacy(ctx context.Context, handle string) (string, error) {
+	var out string
+	err := a.DB.QueryRow(ctx, personPrivacySQL, handle).Scan(&out)
+	if isNoRows(err) {
+		return "", nil
+	}
+	return out, err
+}
+
+// PageCurrent says whether a page kept since it was made may still be
+// served: a person's page only while their settings are as they were then.
+// It reads the database, so every server of the site agrees.
+func (a *App) PageCurrent(ctx context.Context, h *PageHead) bool {
+	if h == nil || h.person == "" {
+		return true
+	}
+	now, err := a.personPrivacy(ctx, h.person)
+	return err == nil && now == h.privacy
 }
 
 const (

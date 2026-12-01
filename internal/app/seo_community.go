@@ -760,16 +760,23 @@ func (p *page) person(handle string) (*PageHead, error) {
 	if p.site.OwnSite() {
 		return p.toMall(), nil
 	}
+	// read first: a change made while the page is made shows on the next visit
+	privacy, err := a.personPrivacy(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
 	pp, err := a.PersonPageOf(ctx, PostViewer{Lang: p.lang}, handle, 0)
 	if err == errPersonNotFound {
-		return gonePage(http.StatusNotFound), nil
+		g := gonePage(http.StatusNotFound)
+		g.person, g.privacy = handle, privacy
+		return g, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	// a person writes in any language: one address
-	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang, person: handle, privacy: privacy}
 	listed, err := a.personListed(ctx, handle)
 	if err != nil {
 		return nil, err

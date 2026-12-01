@@ -260,3 +260,54 @@ func TestUploadCleanupOneAtATime(t *testing.T) {
 		t.Fatal("the file did not come back from the trash")
 	}
 }
+
+// Review 2e50bcc M06: a person's page kept for a while is made again once
+// they change who may see it, or leave.
+func TestPersonPageFollowsPrivacy(t *testing.T) {
+	ctx, a := context.Background(), testApp
+	cust, _ := customer(t)
+	open := app.Privacy{Visibility: "all", ShowCity: true, ShowStores: true}
+	_, err := a.SavePrivacy(ctx, cust, open)
+	noErr(t, err)
+	handle := handleOf(t, cust)
+	h := pageAt(t, a, "/u/"+handle)
+	if h.Status != 200 || !a.PageCurrent(ctx, h) {
+		t.Fatalf("a page just made: %d %v", h.Status, a.PageCurrent(ctx, h))
+	}
+	// the same settings saved again: still current
+	_, err = a.SavePrivacy(ctx, cust, open)
+	noErr(t, err)
+	if !a.PageCurrent(ctx, h) {
+		t.Fatal("nothing changed, yet the page is made again")
+	}
+	shut := open
+	shut.Visibility = "self"
+	_, err = a.SavePrivacy(ctx, cust, shut)
+	noErr(t, err)
+	if a.PageCurrent(ctx, h) {
+		t.Fatal("the page kept from before the person closed it is still served")
+	}
+	h = pageAt(t, a, "/u/"+handle)
+	if !a.PageCurrent(ctx, h) || h.Robots != "noindex" {
+		t.Fatalf("made again: %v %q", a.PageCurrent(ctx, h), h.Robots)
+	}
+	no := false
+	_, err = a.SavePrivacy(ctx, cust, app.Privacy{Visibility: "self", Search: &no})
+	noErr(t, err)
+	if a.PageCurrent(ctx, h) {
+		t.Fatal("search engines turned away, yet the page is current")
+	}
+	h = pageAt(t, a, "/u/"+handle)
+	_, err = a.DB.Exec(ctx, `UPDATE customers SET closed_at=now() WHERE id=$1`, cust)
+	noErr(t, err)
+	if a.PageCurrent(ctx, h) {
+		t.Fatal("the person left, yet the page is current")
+	}
+	if h := pageAt(t, a, "/u/"+handle); h.Status != 404 || !a.PageCurrent(ctx, h) {
+		t.Fatalf("a person who left: %d", h.Status)
+	}
+	// pages that are not a person's are served as they were kept
+	if !a.PageCurrent(ctx, pageAt(t, a, "/plaza")) {
+		t.Fatal("the plaza's page")
+	}
+}
