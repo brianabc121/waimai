@@ -8,7 +8,8 @@ import { coverOf } from '../../plaza'
 import type { FeedPost } from '../../posts'
 import PlazaCard from './PlazaCard.vue'
 
-const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person' }>()
+// far: the cards past the city's circle (docs/PLAZA_RADIUS_DESIGN.md §6.4)
+const props = defineProps<{ posts: FeedPost[]; src?: 'plaza' | 'person'; far?: boolean }>()
 const el = ref<HTMLElement | null>(null)
 const width = ref(window.innerWidth)
 let ro: ResizeObserver | null = null
@@ -25,7 +26,7 @@ const n = computed(() => width.value >= 960 ? 4 : width.value >= 700 ? 3 : 2)
 // a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
 const tall = (p: FeedPost) => {
   const c = coverOf(p)
-  return c ? 1 / c.ratio + (p.body ? 0.42 : 0.2) : 0.62 + Math.min(1, p.body.length / 60) * 0.3
+  return (c ? 1 / c.ratio + (p.body ? 0.42 : 0.2) : 0.62 + Math.min(1, p.body.length / 60) * 0.3) + (p.area ? 0.1 : 0)
 }
 const cols = computed(() => {
   const out: FeedPost[][] = Array.from({ length: n.value }, () => [])
@@ -42,7 +43,7 @@ const cols = computed(() => {
 <template>
   <div ref="el" class="pcols" :style="{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }" data-testid="plaza-cards">
     <div v-for="(c, i) in cols" :key="i" class="pcol">
-      <PlazaCard v-for="p in c" :key="p.id" :post="p" :src="src" />
+      <PlazaCard v-for="p in c" :key="p.id" :post="p" :src="src" :far="far" />
     </div>
   </div>
 </template>

@@ -4,12 +4,17 @@
 // left out), one topic, and if they like a store they ordered from in the
 // last 90 days with what they had ("同款"). It goes to the city they are in,
 // or the tagged store's. Within 15 minutes their post can be changed.
-import { computed, onMounted, reactive, ref } from 'vue'
+// Above the button it says where it shows: "会出现在：大马尼拉 · 附近 100 公里 ·
+// 位置 Makati 附近"; "换位置" picks among their own place and addresses only
+// (docs/PLAZA_RADIUS_DESIGN.md §7, screen 02).
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, newKey } from '../../api'
 import { intlTag, pick, t } from '../../i18n'
-import { canEdit, createPost, editMyPost, here, itemName, PHOTOS_MAX, plazaCities, plazaError, postPhoto, TAG_ITEMS_MAX, tagOrders, topicName, WRITE_TOPICS,
-  type PlazaCity, type PostPhoto, type TagOrder } from '../../plaza'
+import { canEdit, createPost, editMyPost, here, itemName, PHOTOS_MAX, plazaCities, plazaError, postPhoto, postWhere, TAG_ITEMS_MAX, tagOrders, topicName, WRITE_TOPICS,
+  type PlazaCity, type PostPhoto, type PostWhere, type TagOrder } from '../../plaza'
+import { listAddresses, type Address } from '../../addresses'
+import { mall } from '../../mall'
 import { POST_TEXT_MAX, postDetail } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note } from '../feed/feed'
@@ -38,6 +43,25 @@ const storeName = (o: TagOrder) => pick(o.store.name, o.store.name_en || o.store
 const uploading = computed(() => form.photos.some(p => p.busy))
 const canSend = computed(() => !state.busy && !uploading.value && (!!form.body.trim() || form.photos.length > 0))
 
+// ---- where it shows (§7): from the mall's place, or an address of theirs they pick ----
+const where = ref<PostWhere | null>(null)
+const mine = here()
+const spot = ref<[number, number] | null>(mine)
+const spotKey = ref(mine ? 'here' : '')
+const addrs = ref<Address[]>([])
+const moving = ref(false)
+async function locate() {
+  if (editing.value) return
+  try { where.value = await postWhere({ at: spot.value, city: Number(route.query.city) || 0, order: form.order }) } catch { where.value = null }
+}
+watch(() => [form.order, spotKey.value].join('|'), () => void locate())
+async function openMove() {
+  if (!addrs.value.length) addrs.value = (await listAddresses().catch(() => null))?.addresses.filter(a => a.lat != null && a.lng != null) ?? []
+  moving.value = true
+}
+function moveTo(key: string, at: [number, number]) { spotKey.value = key; spot.value = at }
+const addrName = (a: Address) => a.label ? t('ad.label_' + a.label) : t('pz.w_addr')
+
 onMounted(async () => {
   const [cl, os] = await Promise.all([plazaCities().catch(() => null), editing.value ? Promise.resolve([]) : tagOrders().catch(() => [])])
   cities.value = cl?.countries.flatMap(c => c.cities) ?? []
@@ -48,6 +72,7 @@ onMounted(async () => {
   orders.value = list.filter((o, i) => list.findIndex(x => x.brand_id === o.brand_id) === i)
   const from = want ? orders.value.find(o => o.order_id === want) : undefined
   if (from) { form.order = from.order_id; form.items = from.items.slice(0, TAG_ITEMS_MAX).map(it => it.id) }
+  void locate()
   if (editing.value) {
     try {
       const p = await postDetail(Number(props.id))
@@ -107,7 +132,7 @@ async function publish(anyway = false) {
   state.busy = true; state.error = ''; state.kind = false
   const body = {
     body: form.body.trim(), photos: form.photos.map(p => ({ url: p.url, w: p.w, h: p.h })), topic: form.topic,
-    order_id: form.order, items: form.items, at: here(), plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
+    order_id: form.order, items: form.items, at: spot.value, plaza_id: Number(route.query.city) || 0, anyway, lang: document.documentElement.lang || '',
   }
   try {
     const r = editing.value ? await editMyPost(Number(props.id), body) : await createPost(body, key)
@@ -159,10 +184,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
           <span class="chips"><button v-for="it in chosen.items" :key="it.id" type="button" :class="{ on: form.items.includes(it.id) }" :data-item="it.id" @click="toggleSame(it.id)">{{ itemName(it) }}</button></span>
         </div>
         <div v-else-if="fixedTag && fixedTag.items.length" class="row"><span class="lbl">{{ t('pz.same_pick') }}</span><span class="v">{{ fixedTag.items.join('、') }}</span></div>
-        <div v-if="!editing" class="row" data-testid="compose-to">
-          <span class="lbl">{{ t('pz.to') }}</span>
-          <span class="v"><b>{{ cityName || '—' }}</b><small>{{ chosen ? t('pz.to_store_city') : t('pz.to_here') }}</small></span>
-        </div>
+      </div>
+      <div v-if="!editing" class="where" data-testid="compose-to">
+        <div class="w1"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="2.5" fill="currentColor" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke-linecap="round" /></svg>
+          {{ t('pz.w_title') }} <b>{{ where?.city ? t('pz.w_city', { city: where.city.name, km: where.city.radius_km }) : cityName || '—' }}</b></div>
+        <div class="w2"><span>{{ where?.by === 'store' ? t('pz.w_store') : where?.area ? t('pz.w_at', { area: where.area }) : '' }}</span>
+          <button v-if="!chosen" type="button" class="chg" data-testid="compose-move" @click="openMove">{{ t('pz.w_change') }} ›</button></div>
+        <div v-if="where && where.by !== 'store'" class="w3" data-testid="compose-by">{{ t('pz.w_by.' + where.by) }}</div>
       </div>
       <p class="note">🔒 {{ t('pz.write_note') }}</p>
     </template>
@@ -186,6 +214,22 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
           <p class="note">👁 {{ t('pz.tag_private') }}</p>
         </div>
         <div class="sheet-foot"><button type="button" class="btn primary block" data-testid="tag-ok" @click="tagDone">{{ t('pz.tag_ok') }}</button></div>
+      </div>
+    </div>
+
+    <!-- where it shows: their own place or an address of theirs, never another city (§7) -->
+    <div v-if="moving" class="sheet-mask cdlg" @click.self="moving = false">
+      <div class="sheet" data-testid="move-sheet">
+        <div class="sheet-head"><b>{{ t('pz.w_sheet') }}</b></div>
+        <div class="sheet-body">
+          <label v-if="mine" class="ord opt" :class="{ on: spotKey === 'here' }"><input type="radio" :checked="spotKey === 'here'" @change="moveTo('here', mine)" />
+            <span><b>{{ t('pz.w_here') }}</b><small>{{ mall.loc?.name }}</small></span></label>
+          <label v-for="a in addrs" :key="a.id" class="ord opt" :class="{ on: spotKey === 'a' + a.id }" data-testid="move-addr">
+            <input type="radio" :checked="spotKey === 'a' + a.id" @change="moveTo('a' + a.id, [a.lat!, a.lng!])" />
+            <span><b>{{ addrName(a) }}</b><small>{{ a.place_name }}</small></span></label>
+          <p class="note">{{ t('pz.w_note') }}</p>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn primary block" data-testid="move-ok" @click="moving = false">{{ t('pz.tag_ok') }}</button></div>
       </div>
     </div>
 
@@ -229,6 +273,16 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
 .chips button { border: 1px solid #ddc9ad; background: #fff; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 13px; color: var(--ink); }
 .chips button.on { border-color: var(--red); color: var(--red); background: #fff3ea; }
 .cdlg { z-index: 80; }
+.where { background: #fff; border-radius: 12px; padding: 12px; display: grid; gap: 7px; box-shadow: 0 2px 10px rgba(90, 40, 15, .07); border: 1px solid #efd29a; }
+.where .w1 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); }
+.where .w1 svg { color: var(--red); flex: none; }
+.where .w1 b { color: var(--red); font-size: 14.5px; }
+.where .w2 { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.where .chg { flex: none; border: 0; background: none; color: var(--red); font-weight: 600; cursor: pointer; padding: 2px 0; font-size: 13px; white-space: nowrap; }
+.where .w3 { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.opt { display: flex; align-items: center; gap: 10px; }
+.opt span { display: grid; min-width: 0; }
+.opt small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ord { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
 .ord.on { border-color: var(--red); }
 .oh { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 8px; cursor: pointer; }

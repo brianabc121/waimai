@@ -23,6 +23,7 @@ func (s *Server) plazaRoutes(api, admin *gin.RouterGroup) {
 	api.DELETE("/customer/posts/:id", w, s.deleteMyPost)
 	api.DELETE("/customer/posts/:id/comments/:cid", w, s.deleteCommentOnMyPost)
 	api.GET("/customer/posts/tag-orders", s.tagOrders)
+	api.GET("/customer/posts/where", s.postWhere)
 	api.POST("/customer/post-photos", w, s.savePostPhoto)
 	api.GET("/customer/community/privacy", s.myPrivacy)
 	api.PUT("/customer/community/privacy", w, s.saveMyPrivacy)
@@ -67,7 +68,18 @@ func (s *Server) plazaFeed(c *gin.Context) {
 	}
 	v := s.viewer(c)
 	out, err := s.App.PlazaFeed(c, v, id, app.PlazaQuery{Tab: c.Query("tab"), Topic: c.Query("topic"), Q: c.Query("q"),
-		Offset: offsetOf(c), At: position(c), Lang: v.Lang})
+		Offset: offsetOf(c), At: position(c), Lang: v.Lang, Far: c.Query("far") == "1"})
+	reply(c, out, err)
+}
+
+// postWhere says where a customer's post would go (docs/PLAZA_RADIUS_DESIGN.md
+// §7): about the store of ?order=, or from ?lat=&lng=, or the ?city= they look at.
+func (s *Server) postWhere(c *gin.Context) {
+	cu, ok := s.me(c)
+	if !ok {
+		return
+	}
+	out, err := s.App.PostWhereOf(c, cu.ID, position(c), queryInt(c, "city"), queryInt(c, "order"), s.viewer(c).Lang)
 	reply(c, out, err)
 }
 

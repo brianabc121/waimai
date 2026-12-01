@@ -316,13 +316,17 @@ func TestCustomerPosts(t *testing.T) {
 	// a contact is taken out first
 	_, err = customerPost(t, ann, s, "加我微信 abc12345")
 	wantCode(t, err, "CONTACT_FOUND")
-	// the city they are not in
+	// looking at a city they are not in: it goes where they are (PLAZA_RADIUS_DESIGN §7)
 	other := newPlace(t)
 	far := newStore(t, false)
 	other.in(t, far, 0)
-	_, err = testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "外地", Topic: "ask",
+	away, err := testApp.CreateCustomerPost(ctx, ann, app.CustomerPostIn{Body: "外地", Topic: "ask",
 		At: &app.LatLng{p.lat, p.lng}, PlazaID: plazaOf(t, far)}, uniq("k"))
-	wantCode(t, err, "PLAZA_NOT_HERE")
+	noErr(t, err)
+	if !has(feedIDs(t, app.PostViewer{}, plaza, app.PlazaQuery{Tab: "new"}), away.ID) ||
+		has(feedIDs(t, app.PostViewer{}, plazaOf(t, far), app.PlazaQuery{Tab: "new"}), away.ID) {
+		t.Fatal("written where they are, not in the city they look at")
+	}
 
 	// tagging a store: an order of their own, and its products
 	var orderID int64

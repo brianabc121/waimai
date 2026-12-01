@@ -1091,6 +1091,10 @@ type ListingQuery struct {
 	Deliver   bool
 	Leaving   bool
 	Offset    int
+	// PlazaID: the city the plaza's channels are read in (PLAZA_RADIUS_DESIGN
+	// §6.5): "全城" is its circle; Far what is past it, in its country
+	PlazaID int64
+	Far     bool
 }
 
 // ListingPage is a page of the channel.
@@ -1148,7 +1152,35 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 		p := arg(like)
 		where += ` AND (l.title ILIKE ` + p + ` OR l.body ILIKE ` + p + `)`
 	}
-	list, err := a.candidateListings(ctx, q.Viewer, q.At, km, where, args...)
+	city, err := circleOf(ctx, a.DB, q.PlazaID)
+	if err != nil {
+		return nil, err
+	}
+	var list []*ListingCard
+	switch {
+	case city == nil && q.Far:
+		list = []*ListingCard{}
+	case city == nil:
+		list, err = a.candidateListings(ctx, q.Viewer, q.At, km, where, args...)
+	default:
+		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
+		where += ` AND l.country_code = ` + arg(city.Country)
+		from := city.origin(q.At)
+		switch {
+		case q.Far:
+			if list, err = a.candidateListings(ctx, q.Viewer, nil, 0, where, args...); err == nil {
+				list = slices.DeleteFunc(list, func(c *ListingCard) bool { return city.holds(c.shown) })
+			}
+		case q.DistKm > 0:
+			list, err = a.candidateListings(ctx, q.Viewer, from, km, where, args...)
+		default:
+			list, err = a.candidateListings(ctx, q.Viewer, city.Center, city.RadiusKm, where, args...)
+		}
+		for _, c := range list {
+			d := shownKm(*from, c.shown[0], c.shown[1])
+			c.DistanceKm = &d
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1157,13 +1189,19 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 		if (x.Phase == "reserved") != (y.Phase == "reserved") {
 			return y.Phase == "reserved"
 		}
-		if q.Tab != "new" && x.DistanceKm != nil && y.DistanceKm != nil && *x.DistanceKm != *y.DistanceKm {
+		if (q.Tab != "new" || q.Far) && x.DistanceKm != nil && y.DistanceKm != nil && *x.DistanceKm != *y.DistanceKm {
 			return *x.DistanceKm < *y.DistanceKm
 		}
 		return x.At.After(y.At)
 	})
 	out := &ListingPage{Listings: []*ListingCard{}, Cats: slices.Clone(rules.MarketCategories), Market: "view"}
-	if q.At != nil {
+	if city != nil {
+		c, err := a.channelCountry(ctx, city.Country)
+		if err != nil {
+			return nil, err
+		}
+		out.Market = c.Market
+	} else if q.At != nil {
 		if p, err := a.marketPlace(ctx, a.DB, *q.At); err == nil {
 			c, err := a.channelCountry(ctx, p.Country)
 			if err != nil {
