@@ -25,7 +25,7 @@ import AddrText from './AddrText.vue'
 import './manualStrings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
-import { cartTags, hasNotes, toggleTag } from '../notes'
+import { cartTags, itemNote, toggleTag } from '../notes'
 import { deliveryBrands, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 
@@ -135,12 +135,14 @@ function copyLine(l: Line) {
   lines.value.splice(lines.value.indexOf(l) + 1, 0, c)
   selKey.value = c.key
 }
-// The note cell (docs/NOTE_TEMPLATE_DESIGN.md 6.2): on a dish with flavour
-// notes it opens a panel of its tags under the cell (from the bottom on a
-// phone). What is typed filters the tags; Enter picks the first match, or
+// The note cell (docs/OPTION_TEMPLATE_DESIGN.md §4.5): every item has its
+// item note; on an item with tags (its free templates, the item note's own)
+// it opens a panel of them under the cell (from the bottom on a phone). What is typed filters the tags; Enter picks the first match, or
 // keeps the words as the note when nothing matches. Tab or Esc closes it.
 const noteKey = ref(0)
 const notePos = ref<Record<string, string>>({})
+const hasNotes = (it: Item) => (it.notes ?? []).some(n => n.tags.length > 0)
+const noteMax = (it: Item) => itemNote(it)?.max_chars ?? 50
 const noteLine = computed(() => lines.value.find(x => x.key === noteKey.value && hasNotes(x.item)) ?? null)
 const noteTagsOf = (l: Line) => cartTags(l.item, l.tags)
 function openNote(l: Line, e: Event) {
@@ -747,7 +749,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
       <div v-if="noteLine" class="note-pop" :style="notePos" data-testid="mo-note-pop" @mousedown.prevent>
         <div class="np-head"><b>{{ mn(noteLine.item) }}</b><span class="muted small">{{ t('nt.free') }}</span>
           <button type="button" class="np-done" @click="noteKey = 0">{{ t('nt.done') }}</button></div>
-        <input ref="notePopIn" v-model="noteLine.note" class="note-in np-in" maxlength="100" :placeholder="t('vo.note_ph')" data-testid="mo-note-pop-in"
+        <input ref="notePopIn" v-model="noteLine.note" class="note-in np-in" :maxlength="noteMax(noteLine.item)" :placeholder="t('vo.note_ph')" data-testid="mo-note-pop-in"
           @keydown.enter.prevent="noteEnter(noteLine)" @keydown.esc="noteKey = 0" />
         <NotePicker v-model="noteLine.tags" :groups="noteLine.item.notes ?? []" :filter="noteLine.note.trim()" />
         <div v-if="noteLine.note.trim() && !noteMatch(noteLine)" class="muted small np-foot">{{ t('nt.enter_note', { s: noteLine.note.trim() }) }}</div>
@@ -780,7 +782,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
               <span class="r">{{ m(unit(l)) }}</span><span class="r b">{{ m(unit(l) * l.qty) }}</span>
               <div class="note-cell" :class="{ open: noteKey === l.key && hasNotes(l.item), tpl: hasNotes(l.item) }" data-testid="mo-note" @click.stop="openNote(l, $event)">
                 <span v-for="(n, ti) in noteTagsOf(l)" :key="ti" class="nchip">{{ n }}<button type="button" aria-label="✕" @click.stop="dropTag(l, l.tags[ti])">✕</button></span>
-                <input v-model="l.note" class="note-in" :placeholder="l.tags.length ? '' : hasNotes(l.item) ? t('nt.choose') + ' / ' + t('vo.note_ph') : t('vo.note_ph')" maxlength="100"
+                <input v-model="l.note" class="note-in" :placeholder="l.tags.length ? '' : hasNotes(l.item) ? t('nt.choose') + ' / ' + t('vo.note_ph') : t('vo.note_ph')" :maxlength="noteMax(l.item)"
                   data-testid="mo-note-in" @focus="openNote(l, $event)" @keydown.enter.prevent="noteEnter(l)" @keydown.esc="noteKey = 0" @keydown.tab="noteKey = 0" />
               </div>
               <span class="ops"><button :title="t('vo.copy_line')" @click.stop="copyLine(l)">⧉</button><button class="del" :title="t('vo.remove')" data-testid="mo-remove" @click.stop="removeLine(l)">✕</button></span>

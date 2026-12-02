@@ -1,0 +1,161 @@
+package httpapi
+
+import (
+	"github.com/brianabc121/waimai/internal/app"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): the store's own routes
+// and the platform's, on the same handlers.
+
+func (s *Server) optionTemplateRoutes(auth, admin *gin.RouterGroup) {
+	for _, r := range []struct {
+		g     *gin.RouterGroup
+		base  string
+		admin bool
+	}{{auth, "/merchant/branches/:bid", false}, {admin, "/branches/:bid", true}} {
+		h := tplHandlers{s, r.admin}
+		r.g.GET(r.base+"/option-templates", h.list)
+		r.g.GET(r.base+"/option-templates/starters", h.starters)
+		r.g.POST(r.base+"/option-templates/starters", s.menuChanged, h.addStarters)
+		r.g.POST(r.base+"/option-templates", s.menuChanged, h.save)
+		r.g.PUT(r.base+"/option-templates/:id", s.menuChanged, h.save)
+		r.g.DELETE(r.base+"/option-templates/:id", s.menuChanged, h.remove)
+		r.g.PUT(r.base+"/option-template-order", h.reorder)
+		r.g.PUT(r.base+"/option-templates/:id/items", s.menuChanged, h.items)
+	}
+}
+
+type tplHandlers struct {
+	s     *Server
+	admin bool
+}
+
+// scope reads the store and checks who may do this: on the store's side,
+// reading needs any back-office role and changing needs menu editing.
+func (h tplHandlers) scope(c *gin.Context, write bool, action string) (int64, bool) {
+	if !h.admin {
+		perms := pAny
+		if write {
+			perms = pMenuEdit
+		}
+		return branchScope(c, perms)
+	}
+	bid, ok := idParam(c, "bid")
+	if !ok {
+		return 0, false
+	}
+	var tid int64
+	if c.Param("id") != "" {
+		if tid, ok = idParam(c, "id"); !ok {
+			return 0, false
+		}
+	}
+	if err := h.s.App.AdminOptionTemplateChange(c, adminActor(c), bid, tid, action); err != nil {
+		fail(c, err)
+		return 0, false
+	}
+	return bid, true
+}
+
+func (h tplHandlers) list(c *gin.Context) {
+	bid, ok := h.scope(c, false, "")
+	if !ok {
+		return
+	}
+	l, err := h.s.App.OptionTemplates(c, bid)
+	reply(c, gin.H{"templates": l}, err)
+}
+
+func (h tplHandlers) starters(c *gin.Context) {
+	bid, ok := h.scope(c, false, "")
+	if !ok {
+		return
+	}
+	l, err := h.s.App.StarterOptionTemplates(c, bid)
+	reply(c, gin.H{"starters": l}, err)
+}
+
+func (h tplHandlers) addStarters(c *gin.Context) {
+	bid, ok := h.scope(c, true, "option_template.starters")
+	if !ok {
+		return
+	}
+	var in struct {
+		Keys []string `json:"keys"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	ids, err := h.s.App.AddStarterTemplates(c, bid, in.Keys)
+	reply(c, gin.H{"ids": ids}, err)
+}
+
+func (h tplHandlers) save(c *gin.Context) {
+	action := "option_template.create"
+	if c.Param("id") != "" {
+		action = "option_template.update"
+	}
+	bid, ok := h.scope(c, true, action)
+	if !ok {
+		return
+	}
+	id, ok := optionalID(c)
+	if !ok {
+		return
+	}
+	var in app.OptionTemplateInput
+	if !bind(c, &in) {
+		return
+	}
+	id, err := h.s.App.SaveOptionTemplate(c, bid, id, in)
+	reply(c, gin.H{"id": id}, err)
+}
+
+func (h tplHandlers) remove(c *gin.Context) {
+	bid, ok := h.scope(c, true, "option_template.delete")
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	ok2(c, h.s.App.DeleteOptionTemplate(c, bid, id))
+}
+
+func (h tplHandlers) reorder(c *gin.Context) {
+	bid, ok := h.scope(c, true, "")
+	if !ok {
+		return
+	}
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	ok2(c, h.s.App.ReorderOptionTemplates(c, bid, in.IDs))
+}
+
+func (h tplHandlers) items(c *gin.Context) {
+	bid, ok := h.scope(c, true, "option_template.items")
+	if !ok {
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		ItemIDs []int64 `json:"item_ids"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	ok2(c, h.s.App.SetOptionTemplateItems(c, bid, id, in.ItemIDs))
+}
+
+// ok2 is ok() for handlers whose own variable is named ok.
+func ok2(c *gin.Context, err error) { ok(c, err) }

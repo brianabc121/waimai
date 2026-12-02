@@ -1,7 +1,7 @@
 // The menu page as redrawn (菜单管理): the category rail with counts, search
 // and filters, list and grid, the "more" menu, moving a dish down (kept by the
-// server), and the topping tab's live preview with sold-out toppings and the
-// toppings' total. Usage: BASE_URL=http://localhost:8080 node e2e/menupage.cjs  (needs seed data)
+// server), and the option templates tab's live preview with sold-out choices
+// and the choices' total. Usage: BASE_URL=http://localhost:8080 node e2e/menupage.cjs  (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -99,26 +99,26 @@ await owner.waitForFunction(ids => ids.every(id => !document.querySelector(`[dat
 step('several dishes marked sold out and back at once')
 await owner.screenshot({ path: `${SHOTS}/mp-list.png` })
 
-// ---- the topping tab: a sold-out topping cannot be picked, the total adds up ----
-const tpl = await api(owner, 'POST', '/merchant/branches/1/topping-templates', { name: 'E2E预览', icon: '🧋', title: '加点好料', max_select: 2,
-  options: [['P1', '珍珠', 1500, false], ['P2', '布丁', 2000, false], ['P3', '椰果', 1000, true]].map(([code, name, price, sold_out]) => ({ id: 0, code, name, name_en: '', price, sold_out })) })
-await owner.goto(BASE + '/merchant/menu?tab=toppings')
-await owner.click(tid('tp-item-E2E预览'))
-await owner.waitForSelector(tid('tp-preview'))
-const opts = owner.locator(tid('tp-pv-opt'))
-expect(await opts.nth(2).isDisabled(), 'a sold-out topping cannot be picked')
+// ---- the option templates tab: a sold-out choice cannot be picked, the total adds up ----
+const tpl = await api(owner, 'POST', '/merchant/branches/1/option-templates', { purpose: 'addon', name: 'E2E预览', icon: '🧋', title: '加点好料', min_select: 0, max_select: 2, priced: true,
+  items: [['P1', '珍珠', 1500, false], ['P2', '布丁', 2000, false], ['P3', '椰果', 1000, true]].map(([code, name, price, sold_out]) => ({ id: 0, code, name, name_en: '', price, sold_out, active: true })) })
+await owner.goto(BASE + '/merchant/menu?tab=templates')
+await owner.click(tid('ot-item-E2E预览'))
+await owner.waitForSelector(tid('ot-preview'))
+const opts = owner.locator(tid('ot-pv-opt'))
+expect(await opts.nth(2).isDisabled(), 'a sold-out choice cannot be picked')
 await opts.nth(0).click(); await opts.nth(1).click()
-expect((await owner.locator(tid('tp-pv-sum')).innerText()).includes('35'), 'two toppings add up to 35')
-await owner.locator(tid('tp-row')).nth(1).locator(tid('tp-sold')).check()
-await owner.waitForFunction(() => document.querySelector('[data-testid="tp-pv-sum"]').innerText.includes('15'))
-await owner.screenshot({ path: `${SHOTS}/mp-toppings.png` })
-await api(owner, 'DELETE', `/merchant/branches/1/topping-templates/${tpl.id}`)
-step('the topping preview skips sold-out toppings and adds up the chosen ones')
+expect((await owner.locator(tid('ot-pv-sum')).innerText()).includes('35'), 'two choices add up to 35')
+await owner.locator(tid('ot-row')).nth(1).locator(tid('ot-sold')).check()
+await owner.waitForFunction(() => document.querySelector('[data-testid="ot-pv-sum"]').innerText.includes('15'))
+await owner.screenshot({ path: `${SHOTS}/mp-templates.png` })
+await api(owner, 'DELETE', `/merchant/branches/1/option-templates/${tpl.id}`)
+step('the template preview skips sold-out choices and adds up the chosen ones')
 
 // ---- a phone: nothing runs off the side ----
 const phone = await open({ width: 390, height: 844 })
 await login(phone, 'owner1')
-for (const q of ['', '?tab=notes', '?tab=toppings']) {
+for (const q of ['', '?tab=templates', '?tab=import']) {
   await phone.goto(BASE + '/merchant/menu' + q)
   await phone.waitForTimeout(800)
   const over = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)

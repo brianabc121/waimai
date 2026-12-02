@@ -228,12 +228,24 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 	milkTea := item(app.ItemInput{CategoryID: drinks, Code: "D2", Name: "珍珠奶茶", NameEn: "Bubble Milk Tea", Price: 11900, NeedsPrep: true, StationID: bar})
 	item(app.ItemInput{CategoryID: drinks, Code: "D3", Name: "瓶装水", NameEn: "Bottled Water", Price: 3000, NeedsPrep: false})
 
-	// Flavour note templates (docs/NOTE_TEMPLATE_DESIGN.md): milk tea, stir-fry and general.
-	tpls, err := a.AddStarterNoteTemplates(ctx, bid, []string{"milk_tea", "stir_fry", "general"})
+	// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): sweetness, ice and
+	// toppings on the milk tea, leave-outs on the noodles (their spiciness is
+	// their own group); the item note every item has, with its common tags.
+	tpls, err := a.AddStarterTemplates(ctx, bid, []string{"sweetness", "ice", "leave_out", "toppings"})
 	must(err)
-	must(a.SetNoteTemplateItems(ctx, bid, tpls[0], []int64{milkTea}))
-	must(a.SetNoteTemplateItems(ctx, bid, tpls[1], []int64{beefNoodle}))
-	must(a.SetNoteTemplateItems(ctx, bid, tpls[2], []int64{beefNoodle, milkTea}))
+	must(a.SetOptionTemplateItems(ctx, bid, tpls[0], []int64{milkTea}))
+	must(a.SetOptionTemplateItems(ctx, bid, tpls[1], []int64{milkTea}))
+	must(a.SetOptionTemplateItems(ctx, bid, tpls[2], []int64{beefNoodle}))
+	must(a.SetOptionTemplateItems(ctx, bid, tpls[3], []int64{milkTea}))
+	all, err := a.OptionTemplates(ctx, bid)
+	must(err)
+	if all[0].Purpose != app.PurposeItemNote {
+		log.Fatalf("the item note comes first, not %q", all[0].Purpose)
+	}
+	_, err = a.SaveOptionTemplate(ctx, bid, all[0].ID, app.OptionTemplateInput{Name: all[0].Name, Title: all[0].Title, TitleEn: all[0].TitleEn,
+		MaxChars: 50, Placeholder: all[0].Placeholder, Items: []app.OptionItemInput{{Name: "分开装", NameEn: "Pack separately"},
+			{Name: "不要葱", NameEn: "No scallion"}, {Name: "汤分开", NameEn: "Soup on the side"}}})
+	must(err)
 
 	i64 := func(v int64) *int64 { return &v }
 	for _, p := range []app.PromotionInput{

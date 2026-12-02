@@ -9,7 +9,7 @@ import type { Item } from '../types'
 import { copyCard } from '../cardClip'
 import { sawItem } from '../cardRecent'
 import './storeStrings'
-import '../notes'
+import { blocks, hasChoices, rule, tagRule } from '../notes'
 
 const props = defineProps<{
   item: Item; currency: string; canOrder: boolean; qty: number
@@ -94,19 +94,18 @@ onBeforeUnmount(() => {
             <router-link v-if="chatTo" class="btn small ask" :to="chatTo" data-testid="dish-contact">{{ t('ch.contact_store') }}</router-link>
           </div>
           <p v-if="item.description" class="desc" data-testid="dish-desc">{{ mt(item.description, item.description_tr) }}</p>
-          <section v-if="item.groups.length" class="block">
+          <section v-if="hasChoices(item)" class="block" data-testid="dish-notes">
             <h3>{{ t('dd.options') }}</h3>
-            <div v-for="g in item.groups" :key="g.id" class="opts">
-              <div class="gname">{{ mn(g) }}</div>
-              <div class="ochips"><span v-for="o in g.options" :key="o.id" :class="{ off: o.sold_out }">{{ mn(o) }}<small v-if="o.price_delta">+{{ money(o.price_delta, currency) }}</small></span></div>
-            </div>
-          </section>
-          <section v-if="item.notes?.length" class="block" data-testid="dish-notes">
-            <h3>{{ t('nt.title') }}</h3>
-            <div v-for="g in item.notes" :key="g.id" class="opts">
-              <div class="gname">{{ g.name ? mn(g) : '' }} <small class="muted">{{ g.multi ? t('nt.multi') : t('nt.single') }}</small></div>
-              <div class="ochips"><span v-for="x in g.tags" :key="x.id">{{ mn(x) }}</span></div>
-            </div>
+            <template v-for="b in blocks(item)" :key="b.kind + (b.kind === 'group' ? b.group.id : b.notes.id)">
+              <div v-if="b.kind === 'group'" class="opts">
+                <div class="gname">{{ mn(b.group) }} <small class="muted">{{ rule(b.group.min_select, b.group.max_select) }}</small></div>
+                <div class="ochips"><span v-for="o in b.group.options" :key="o.id" :class="{ off: o.sold_out }">{{ mn(o) }}<small v-if="o.price_delta">+{{ money(o.price_delta, currency) }}</small></span></div>
+              </div>
+              <div v-else-if="b.notes.tags.length" class="opts">
+                <div class="gname">{{ mn(b.notes) }} <small class="muted">{{ tagRule(b.notes) }}</small></div>
+                <div class="ochips"><span v-for="x in b.notes.tags" :key="x.id">{{ mn(x) }}</span></div>
+              </div>
+            </template>
           </section>
           <section class="block">
             <h3>{{ t('dd.details') }}</h3>
@@ -116,8 +115,8 @@ onBeforeUnmount(() => {
         <div class="foot">
           <div class="fprice"><span class="price">{{ money(item.price, currency) }}</span></div>
           <span v-if="!canOrder" class="tag">{{ t('sold_out') }}</span>
-          <button v-else-if="item.groups.length || item.notes?.length" class="btn primary" data-testid="dish-choose" @click="emit('add')">
-            {{ item.groups.length ? t('choose') : t('nt.choose') }}<span v-if="qty"> · {{ qty }}</span></button>
+          <button v-else-if="hasChoices(item)" class="btn primary" data-testid="dish-choose" @click="emit('add')">
+            {{ t('choose') }}<span v-if="qty"> · {{ qty }}</span></button>
           <span v-else-if="qty" class="stepper">
             <button @click="emit('dec')" :aria-label="t('ax.less', { name })">−</button><span>{{ qty }}</span>
             <button class="fill" data-testid="dish-add" @click="emit('add')" :aria-label="t('ax.add', { name })">+</button></span>

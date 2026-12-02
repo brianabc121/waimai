@@ -18,7 +18,8 @@ type QuoteLineInput struct {
 	Qty       int     `json:"qty"`
 	OptionIDs []int64 `json:"option_ids"`
 	Note      string  `json:"note"`
-	// NoteTagIDs are the chosen flavour notes (note_templates.go).
+	// NoteTagIDs are the chosen tags of free option templates and the item
+	// note (option_templates.go).
 	NoteTagIDs []int64 `json:"note_tag_ids,omitempty"`
 	// Basket is 1 to 4; 0 means the first.
 	Basket int `json:"basket,omitempty"`
@@ -72,24 +73,26 @@ type LineOption struct {
 	Name       string `json:"name"`
 	NameEn     string `json:"name_en"`
 	PriceDelta int64  `json:"price_delta"`
-	// Qty is how many of it, when more than one (orders placed by staff);
+	// Qty is how many of it, when more than one (staff orders, and templates
+	// that allow several portions such as 珍珠 ×2);
 	// PriceDelta is then for all of them and the name says "× n".
 	Qty int `json:"qty,omitempty"`
 	// In the customer's language, when it differs.
 	GroupTr string `json:"group_tr,omitempty"`
 	NameTr  string `json:"name_tr,omitempty"`
-	// Topping marks an extra the customer pays for on top of the dish (加料):
-	// one from a topping template, or a priced choice in an optional group.
-	// Receipts and the customer's pages list toppings apart from the specs.
+	// Topping marks an extra the customer pays for on top of the item: a
+	// choice of an optional priced template (加料, 加项), or a priced choice in
+	// an optional group. Receipts and the customer's pages list them apart
+	// from the specs, under their group's title.
 	Topping bool `json:"topping,omitempty"`
 }
 
 // maxOptionPortions is how many of one option a staff line may hold.
 const maxOptionPortions = 20
 
-// isTopping says whether a chosen option is an extra (加料), as LineOption.Topping.
+// isTopping says whether a chosen option is an extra, as LineOption.Topping.
 func isTopping(g OptionGroup, o Option) bool {
-	return g.ToppingTemplateID != nil || (g.MinSelect == 0 && o.PriceDelta > 0)
+	return g.MinSelect == 0 && (g.TemplateID != nil || o.PriceDelta > 0)
 }
 
 type QuoteLine struct {
@@ -457,9 +460,17 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 		if pp != nil {
 			unit = pp.dish(it.ID, it.Price)
 		}
+		// one choice more than once: staff lines, and a template that allows
+		// it (珍珠 ×2)
+		qtyOK := map[int64]bool{}
+		for _, g := range it.Groups {
+			for _, o := range g.Options {
+				qtyOK[o.ID] = line.repeat || g.Qty
+			}
+		}
 		chosen := map[int64]int{}
 		for _, id := range line.OptionIDs {
-			if chosen[id] > 0 && !line.repeat {
+			if chosen[id] > 0 && !qtyOK[id] {
 				return nil, 0, ErrValidation("duplicate option")
 			}
 			chosen[id]++
@@ -515,7 +526,7 @@ func priceLinesOn(ctx context.Context, q Querier, branchID int64, brand *Brand, 
 			unavailable = append(unavailable, line.ItemID)
 			continue
 		}
-		if ql.NoteTags, err = pickNotes(it, line.NoteTagIDs); err != nil {
+		if ql.NoteTags, err = pickNotes(it, line.NoteTagIDs, line.Note); err != nil {
 			return nil, 0, err
 		}
 		ql.UnitPrice = unit

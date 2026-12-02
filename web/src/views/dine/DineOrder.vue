@@ -7,13 +7,14 @@ export interface DeskLine { item_id: number; option_ids: number[]; note_tags: nu
 // Taking a round at a table by tapping (docs/DINE_IN_ORDER_DESIGN.md §7):
 // categories on the left, dish tiles with pictures in the middle (one tap
 // adds one; a dish with a required option or flavour notes opens the choice
-// sheet), this round on the right, then "send to kitchen". A phone shows the
+// sheet), this round on the right, then "send to kitchen". Tapping a line of
+// the round opens it again, to change it or write its item note. A phone shows the
 // dishes as a list and the round in a bar at the bottom.
 import { useNow } from '../../now'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
 import { mn, money, t } from '../../i18n'
-import { cartTags, hasNotes } from '../../notes'
+import { blocks, cartTags, itemNote, tagsMissing, type Block } from '../../notes'
 import type { Bill, DinePresets, Item, OptionGroup, Storefront } from '../../types'
 import NotePicker from '../NotePicker.vue'
 import { presetList, sinceText } from './strings'
@@ -84,7 +85,10 @@ function optText(l: DeskLine) {
   const it = items.value.get(l.item_id)
   if (!it) return ''
   const all = new Map(it.groups.flatMap(g => g.options).map(o => [o.id, o]))
-  return l.option_ids.map(id => all.get(id)).filter(Boolean).map(o => mn(o!) + (o!.price_delta ? ` +${m(o!.price_delta)}` : '')).join(' · ')
+  const n = new Map<number, number>()
+  for (const id of l.option_ids) n.set(id, (n.get(id) ?? 0) + 1)
+  return [...n].map(([id, k]) => [all.get(id), k] as const).filter(([o]) => !!o)
+    .map(([o, k]) => mn(o!) + (k > 1 ? ` ×${k}` : '') + (o!.price_delta ? ` +${m(o!.price_delta * k)}` : '')).join(' · ')
 }
 const tagText = (l: DeskLine) => [...cartTags(items.value.get(l.item_id), l.note_tags), l.note].filter(Boolean)
 function setQty(l: Line, d: number) {
@@ -96,8 +100,9 @@ const roundTags = computed(() => presetList(props.presets, 'round_tags'))
 function toggleRound(x: string) { const i = round.tags.indexOf(x); if (i >= 0) round.tags.splice(i, 1); else round.tags.push(x) }
 
 // ---- tapping a dish ----
-// a dish with toppings (加料 templates) opens the sheet too, so they can be picked
-const needsSheet = (it: Item) => it.groups.some(g => g.min_select > 0 || g.topping_template_id) || hasNotes(it)
+// a dish with option templates (加料, 甜度…) opens the sheet too, so they can be picked
+const hasTags = (it: Item) => (it.notes ?? []).some(n => !n.free && n.tags.length > 0)
+const needsSheet = (it: Item) => it.groups.some(g => g.min_select > 0 || g.template_id) || hasTags(it)
 function tapDish(it: Item) {
   if (it.sold_out) return
   if (needsSheet(it)) openSheet(it)
@@ -111,20 +116,33 @@ function openSheet(it: Item, l?: Line) {
   Object.assign(sheet, { item: it, chosen: l ? [...l.option_ids] : [], tags: l ? [...l.note_tags] : [], note: l?.note ?? '', qty: l?.qty ?? 1,
     editing: l?.key ?? '', writing: false, text: '' })
 }
-function editLine(l: Line) { const it = items.value.get(l.item_id); sel.value = l.key; if (it && (it.groups.length || hasNotes(it))) openSheet(it, l) }
+// every dish has its item note, so every line opens again
+function editLine(l: Line) { const it = items.value.get(l.item_id); sel.value = l.key; if (it) openSheet(it, l) }
+const portions = (id: number) => sheet.chosen.filter(x => x === id).length
+// one more of a choice: a template that allows several portions adds another (珍珠 ×2)
 function toggleOpt(g: OptionGroup, id: number) {
   const inGroup = g.options.filter(o => sheet.chosen.includes(o.id)).map(o => o.id)
-  if (sheet.chosen.includes(id)) { sheet.chosen = sheet.chosen.filter(x => x !== id); return }
+  if (sheet.chosen.includes(id)) {
+    if (g.qty && portions(id) < 20) sheet.chosen = [...sheet.chosen, id]
+    else sheet.chosen = sheet.chosen.filter(x => x !== id)
+    return
+  }
   if (g.max_select === 1) sheet.chosen = sheet.chosen.filter(x => !inGroup.includes(x))
-  else if (inGroup.length >= g.max_select) return
+  else if (new Set(inGroup).size >= g.max_select) return
   sheet.chosen = [...sheet.chosen, id]
 }
-const missing = computed(() => sheet.item?.groups.find(g => g.options.filter(o => sheet.chosen.includes(o.id)).length < g.min_select) ?? null)
+function lessOpt(id: number) { const i = sheet.chosen.lastIndexOf(id); if (i >= 0) sheet.chosen = sheet.chosen.filter((_, k) => k !== i) }
+const sheetBlocks = computed<Block[]>(() => sheet.item ? blocks(sheet.item) : [])
+const sheetNote = computed(() => itemNote(sheet.item ?? undefined))
+const missing = computed(() => {
+  if (!sheet.item) return null
+  const g = sheet.item.groups.find(g => new Set(g.options.filter(o => sheet.chosen.includes(o.id)).map(o => o.id)).size < g.min_select)
+  return g ?? tagsMissing(sheet.item, sheet.tags)
+})
 const sheetUnit = computed(() => sheet.item ? unit({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }) : 0)
 const sheetSummary = computed(() => {
   if (!sheet.item) return ''
-  const opts = sheet.item.groups.flatMap(g => g.options).filter(o => sheet.chosen.includes(o.id)).map(o => mn(o))
-  return [...opts, ...cartTags(sheet.item, sheet.tags), sheet.note].filter(Boolean).join(' · ')
+  return [optText({ item_id: sheet.item.id, option_ids: sheet.chosen, note_tags: [], note: '' }), ...cartTags(sheet.item, sheet.tags), sheet.note].filter(Boolean).join(' · ')
 })
 function groupHint(g: OptionGroup) { return g.max_select === 1 ? t('dd.paid_single') : t('dd.paid_multi') }
 function confirmSheet() {
@@ -142,7 +160,7 @@ function removeEditing() {
   if (old) round.lines.splice(round.lines.indexOf(old), 1)
   sheet.item = null
 }
-function addWritten() { sheet.note = sheet.text.trim().slice(0, 100); sheet.writing = false }
+function addWritten() { sheet.note = sheet.text.trim().slice(0, sheetNote.value?.max_chars ?? 50); sheet.writing = false }
 const minFrom = (it: Item) => it.groups.some(g => g.min_select > 0 && g.options.some(o => o.price_delta > 0))
 
 // "one more" from the bill
@@ -225,7 +243,7 @@ const cartOpen = ref(false)
             <img v-if="photos && it.image_url" class="th" :src="it.image_url" alt="" loading="lazy" /><span v-else-if="photos" class="th none">{{ mn(it).slice(0, 2) }}</span>
             <div class="tx"><div><span v-if="it.code" class="code">{{ it.code }}</span> <b>{{ mn(it) }}</b></div>
               <div class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}
-                <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasNotes(it)" class="mk">{{ t('dd.notes') }}</span></div></div>
+                <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span></div></div>
             <span v-if="it.sold_out" class="muted small r">{{ t('sold_out') }}</span>
             <button v-else-if="needsSheet(it)" class="dd-sel r" :data-testid="`dd-add-${it.id}`" @click="openSheet(it)">{{ it.groups.length ? t('dd.spec') : t('dd.notes') }}<b v-if="qtyOf(it)">{{ qtyOf(it) }}</b></button>
             <span v-else class="dd-stp r"><button v-if="qtyOf(it)" @click="setQty(round.lines.find(l => l.item_id === it.id && !l.option_ids.length && !l.note_tags.length && !l.note)!, -1)">−</button>
@@ -240,7 +258,7 @@ const cartOpen = ref(false)
             <span v-if="it.code" class="code">{{ it.code }}</span>
             <span class="tx"><b class="nm">{{ mn(it) }}</b>
               <span class="ft"><span class="pr">{{ minFrom(it) ? t('dd.from_price', { p: m(it.price) }) : m(it.price) }}</span>
-                <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasNotes(it)" class="mk">{{ t('dd.notes') }}</span>
+                <span v-if="it.groups.length" class="mk">{{ t('dd.spec') }}</span><span v-if="hasTags(it)" class="mk">{{ t('dd.notes') }}</span>
                 <span v-if="it.sold_out" class="so">{{ t('sold_out') }}</span>
                 <span v-else-if="it.stock_qty !== null && it.stock_qty <= 5" class="left">{{ t('dd.left', { n: it.stock_qty }) }}</span></span></span>
           </button>
@@ -289,24 +307,31 @@ const cartOpen = ref(false)
           <span class="price">{{ minFrom(sheet.item) ? t('dd.from_price', { p: m(sheet.item.price) }) : m(sheet.item.price) }}</span>
           <button class="x" @click="sheet.item = null">✕</button></div>
         <div class="mb">
-          <div v-for="g in sheet.item.groups" :key="g.id" class="grp" :class="{ miss: missing?.id === g.id }">
-            <div class="dd-lbl">{{ mn(g) }} <span v-if="g.min_select > 0" class="req">{{ t('dd.required') }}</span><small>{{ groupHint(g) }}</small></div>
-            <div class="dd-chs">
-              <button v-for="o in g.options" :key="o.id" class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out" data-testid="dd-opt" @click="toggleOpt(g, o.id)">
-                <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ t('sold_out') }}</small></button>
+          <template v-for="b in sheetBlocks" :key="b.kind + (b.kind === 'group' ? b.group.id : b.notes.id)">
+            <div v-if="b.kind === 'group'" class="grp" :class="{ miss: missing?.id === b.group.id }">
+              <div class="dd-lbl">{{ mn(b.group) }} <span v-if="b.group.min_select > 0" class="req">{{ t('dd.required') }}</span><small>{{ groupHint(b.group) }}</small></div>
+              <div class="dd-chs">
+                <template v-for="o in b.group.options" :key="o.id">
+                  <button class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out" data-testid="dd-opt" @click="toggleOpt(b.group, o.id)">
+                    <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ t('sold_out') }}</small></button>
+                  <button v-if="b.group.qty && portions(o.id)" class="dd-ch sm" :aria-label="t('ax.less', { name: mn(o) })" data-testid="dd-opt-less" @click="lessOpt(o.id)">−</button>
+                </template>
+              </div>
             </div>
-          </div>
-          <div v-if="hasNotes(sheet.item)" class="grp notes">
-            <NotePicker v-model="sheet.tags" :groups="sheet.item.notes ?? []" />
-          </div>
-          <div class="grp">
-            <div class="dd-chs">
-              <button v-if="sheet.note && !sheet.writing" class="dd-ch on" @click="sheet.note = ''">{{ sheet.note }} ✕</button>
-              <button v-if="!sheet.writing" class="dd-ch add" data-testid="dd-write" @click="sheet.writing = true; sheet.text = sheet.note">{{ t('dd.write') }}</button>
-              <span v-else class="dd-write"><input v-model="sheet.text" maxlength="100" :placeholder="t('dd.write_ph')" @keydown.enter.prevent="addWritten" />
-                <button class="dd-ch on" @click="addWritten">{{ t('dd.write_add') }}</button></span>
+            <div v-else-if="b.kind === 'tags'" class="grp notes" :class="{ miss: missing?.id === b.notes.id }">
+              <NotePicker v-model="sheet.tags" :groups="[b.notes]" />
             </div>
-          </div>
+            <div v-else class="grp notes" data-testid="dd-item-note">
+              <div class="dd-lbl">{{ mn(b.notes) }}</div>
+              <NotePicker v-if="b.notes.tags.length" v-model="sheet.tags" :groups="[b.notes]" bare />
+              <div class="dd-chs" style="margin-top:8px">
+                <button v-if="sheet.note && !sheet.writing" class="dd-ch on" @click="sheet.note = ''">{{ sheet.note }} ✕</button>
+                <button v-if="!sheet.writing" class="dd-ch add" data-testid="dd-write" @click="sheet.writing = true; sheet.text = sheet.note">{{ t('dd.write') }}</button>
+                <span v-else class="dd-write"><input v-model="sheet.text" :maxlength="b.notes.max_chars ?? 50" :placeholder="b.notes.placeholder || t('dd.write_ph')" @keydown.enter.prevent="addWritten" />
+                  <button class="dd-ch on" @click="addWritten">{{ t('dd.write_add') }}</button></span>
+              </div>
+            </div>
+          </template>
         </div>
         <div class="mf">
           <span class="dd-stp big"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)">−</button><b>{{ sheet.qty }}</b><button class="f" @click="sheet.qty = Math.min(99, sheet.qty + 1)">＋</button></span>

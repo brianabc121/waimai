@@ -322,6 +322,16 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S37 K-S1(c) 服务订单不买洗发水，不够满1500", Input{Lines: []Line{{Key: "colour", Amount: 120000}, {Key: "scalp", Amount: 28000}},
 			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 15857, total: 148000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{12857, 3000}}},
+		// S38 (docs/OPTION_TEMPLATE_DESIGN.md T-S1): milk tea 120.00, large +20.00 (a spec template),
+		// pearls +15.00 twice and coconut jelly +15.00 (a priced add-on template), sugar and ice tags free.
+		// One cup = 120.00 + 20.00 + 15.00 × 2 + 15.00 = 185.00; the two cups have different item notes so
+		// they are two lines of 185.00 (T6). Tax 12% included: 370.00 × 12/112 = 39.642 → 39.64, split
+		// 1 : 1 → 19.82 / 19.82. Payable 370.00, the same as one line of two.
+		{"S38 T-S1 奶茶两杯备注不同分两行，规格加料按模板加价，口味和备注0元", Input{Lines: []Line{{Key: "tea1", Amount: 18500}, {Key: "tea2", Amount: 18500}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 3964, total: 37000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{1982, 1982}}},
+		{"S38 T-S1 同样两杯一行×2", Input{Lines: []Line{{Key: "tea", Amount: 37000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 3964, total: 37000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{3964}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

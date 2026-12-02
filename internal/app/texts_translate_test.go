@@ -8,7 +8,7 @@ import (
 )
 
 // The texts outside the store's own catalog (docs/I18N_SIMPLE_DESIGN.md §4.8):
-// brands, a brand's own categories and item names, toppings on their template,
+// brands, a brand's own categories and item names, the choices of an option template,
 // stored value campaigns, coupons, queue groups.
 func TestMoreTranslations(t *testing.T) {
 	need(t)
@@ -19,11 +19,11 @@ func TestMoreTranslations(t *testing.T) {
 	tr := &markTranslator{}
 	a.Translator = tr
 
-	// a topping template on two items
-	tpl, err := a.SaveToppingTemplate(ctx, s.branchID, 0, app.ToppingTemplateInput{Name: "奶茶加料", Title: "加料", Options: []app.ToppingOptionInput{
-		{Code: "T1", Name: "珍珠", Price: 500}, {Code: "T2", Name: "布丁", Price: 800}}})
+	// a priced option template on two items
+	tpl, err := a.SaveOptionTemplate(ctx, s.branchID, 0, app.OptionTemplateInput{Purpose: "addon", Name: "奶茶加料", Title: "加料", Priced: true,
+		Items: []app.OptionItemInput{{Code: "T1", Name: "珍珠", Price: 500}, {Code: "T2", Name: "布丁", Price: 800}}})
 	noErr(t, err)
-	noErr(t, a.SetToppingTemplateItems(ctx, s.branchID, tpl, []int64{b.pork, b.rice}))
+	noErr(t, a.SetOptionTemplateItems(ctx, s.branchID, tpl, []int64{b.pork, b.rice}))
 	// a queue group, a stored value campaign with a tier, a coupon campaign: only their texts matter here
 	var group, campaign, tier, batch int64
 	noErr(t, a.DB.QueryRow(ctx, `INSERT INTO queue_groups (branch_id, letter, label, min_people, max_people) VALUES ($1,'A','靠窗小桌',1,2) RETURNING id`,
@@ -43,13 +43,14 @@ func TestMoreTranslations(t *testing.T) {
 	for _, f := range all.Fields {
 		count[f.Entity+"."+f.Field]++
 	}
-	// a topping is one text however many items use it, and the items' copies are not translated
+	// a choice is one text however many items use it, and the items' copies are not translated; the
+	// item note every store has is there too (its title and its placeholder)
 	var copies int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM content_translations t WHERE t.branch_id=$1 AND ((t.entity='option' AND EXISTS
-		(SELECT 1 FROM options o WHERE o.id = t.entity_id AND o.topping_id IS NOT NULL)) OR (t.entity='group' AND EXISTS
-		(SELECT 1 FROM option_groups g WHERE g.id = t.entity_id AND g.topping_template_id IS NOT NULL)))`, s.branchID).Scan(&copies))
-	if count["topping_option.name"] != 2 || count["topping_template.title"] != 1 || copies != 0 {
-		t.Fatalf("topping texts: %v, %d translations of the items' copies", count, copies)
+		(SELECT 1 FROM options o WHERE o.id = t.entity_id AND o.template_item_id IS NOT NULL)) OR (t.entity='group' AND EXISTS
+		(SELECT 1 FROM option_groups g WHERE g.id = t.entity_id AND g.template_id IS NOT NULL)))`, s.branchID).Scan(&copies))
+	if count["option_item.name"] != 2 || count["option_template.title"] != 2 || count["option_template.placeholder"] != 1 || copies != 0 {
+		t.Fatalf("template texts: %v, %d translations of the items' copies", count, copies)
 	}
 	for _, k := range []string{"brand.name", "brand.intro", "brand_category.name", "brand_item.name", "queue_group.label",
 		"stored_campaign.name", "stored_campaign.note", "stored_tier.label", "coupon_batch.name"} {
@@ -57,11 +58,11 @@ func TestMoreTranslations(t *testing.T) {
 			t.Fatalf("%s: %d texts (%v)", k, count[k], count)
 		}
 	}
-	// the window of a topping template holds its title and its toppings
-	v, err := a.MenuTranslations(ctx, s.branchID, "topping_template/"+itoa(tpl))
+	// the window of a template holds its title and its choices
+	v, err := a.MenuTranslations(ctx, s.branchID, "option_template/"+itoa(tpl))
 	noErr(t, err)
 	if len(v.Fields) != 3 {
-		t.Fatalf("topping window: %+v", v.Fields)
+		t.Fatalf("template window: %+v", v.Fields)
 	}
 
 	// the brand's page for a Thai reader
@@ -96,7 +97,7 @@ func TestMoreTranslations(t *testing.T) {
 	}
 	var topping string
 	for _, g := range pork.Groups {
-		if g.ToppingTemplateID != nil {
+		if g.TemplateID != nil {
 			if g.NameTr != "th:加料" {
 				t.Fatalf("topping group %q", g.NameTr)
 			}
@@ -114,8 +115,8 @@ func TestMoreTranslations(t *testing.T) {
 		{Entity: "brand_item", EntityID: b.hcd<<32 + b.pork, Field: "name", Lang: "en", Text: "Chili Pork"},
 	}, s.staff))
 	var topID int64
-	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM topping_options WHERE template_id=$1 AND name='珍珠'`, tpl).Scan(&topID))
-	noErr(t, a.SaveTranslation(ctx, s.branchID, app.TranslationEdit{Entity: "topping_option", EntityID: topID, Field: "name", Lang: "en", Text: "Pearls"}, s.staff))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id FROM option_template_items WHERE template_id=$1 AND name='珍珠'`, tpl).Scan(&topID))
+	noErr(t, a.SaveTranslation(ctx, s.branchID, app.TranslationEdit{Entity: "option_item", EntityID: topID, Field: "name", Lang: "en", Text: "Pearls"}, s.staff))
 	var in app.BrandMenuInput
 	noErr(t, jsonInto(`{"own_menu": true, "categories": [{"key": "a", "name": "招牌"}, {"key": "b", "name": "主食"}],
 		"items": [{"item_id": `+itoa(b.pork)+`, "category_key": "a", "name": "辣椒炒肉", "name_en": "Chili Pork", "price": 5200, "published": true},
@@ -134,11 +135,11 @@ func TestMoreTranslations(t *testing.T) {
 			t.Fatalf("the corrected category after a save: %q", c.NameTr)
 		}
 	}
-	// the merchant's own English is kept on the records, and on the items' copies of a topping
+	// the merchant's own English is kept on the records, and on the items' copies of a choice
 	var en1, en2 string
 	noErr(t, a.DB.QueryRow(ctx, `SELECT name_en FROM brand_items WHERE brand_id=$1 AND item_id=$2`, b.hcd, b.pork).Scan(&en1))
-	noErr(t, a.DB.QueryRow(ctx, `SELECT name_en FROM topping_options WHERE id=$1`, topID).Scan(&en2))
-	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM options WHERE topping_id=$1 AND name_en='Pearls'`, topID).Scan(&copies))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT name_en FROM option_template_items WHERE id=$1`, topID).Scan(&en2))
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM options WHERE template_item_id=$1 AND name_en='Pearls'`, topID).Scan(&copies))
 	if en1 != "Chili Pork" || en2 != "Pearls" || copies != 2 {
 		t.Fatalf("english kept on the records: %q %q %d", en1, en2, copies)
 	}

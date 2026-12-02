@@ -2,8 +2,10 @@ import { reactive, watch } from 'vue'
 import type { Item } from './types'
 
 // basket is 1 to MAX_BASKETS: a customer may keep the dishes of one order apart (one bowl each, say).
+// option_ids may name one choice more than once (珍珠 ×2).
 export interface CartLine { key: string; item_id: number; qty: number; option_ids: number[]; note: string; basket: number
-  // the chosen flavour notes (docs/NOTE_TEMPLATE_DESIGN.md); carts saved before them have none
+  // the chosen tags of free option templates and of the item note
+  // (docs/OPTION_TEMPLATE_DESIGN.md); carts saved before them have none
   note_tags?: number[] }
 export const MAX_BASKETS = 4
 
@@ -48,6 +50,19 @@ export function addLine(item: Item, optionIds: number[], qty: number, note: stri
   const existing = cart.lines.find(l => l.key === key)
   if (existing) existing.qty = Math.min(99, existing.qty + qty)
   else cart.lines.push({ key, item_id: item.id, qty, option_ids: ids, note: note.trim(), basket: cart.basket, note_tags: [...tags] })
+}
+
+// setLineNote changes the item note of a cart line (its tags and words),
+// joining the same item with the same note already there: a different note is
+// a different line (docs/OPTION_TEMPLATE_DESIGN.md T6).
+export function setLineNote(line: CartLine, note: string, tags: number[]) {
+  const ids = [...new Set(tags)]
+  const key = lineKey(line.basket, line.item_id, line.option_ids, note, ids)
+  const there = cart.lines.find(l => l.key === key)
+  if (there && there !== line) {
+    there.qty = Math.min(99, there.qty + line.qty)
+    cart.lines.splice(cart.lines.indexOf(line), 1)
+  } else { line.note = note.trim(); line.note_tags = ids; line.key = key }
 }
 
 // moveLine puts a line into another basket, joining the same dish already there.
