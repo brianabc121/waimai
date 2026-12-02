@@ -41,7 +41,7 @@ func relayKeySealName(id int64) string { return "ai_relay_key:" + strconv.Format
 // changes when the administrator changes any of them.
 func (a *App) readRelayPool(ctx context.Context, q Querier) (*poolRows, string, error) {
 	rows, err := q.Query(ctx, `SELECT r.id, r.name, r.kind, r.protocol, r.base_url, r.tier, r.weight, r.models_mode, r.models,
-			r.model_map, r.price_ratio::float8, r.can_pdf, r.can_batch, r.enabled,
+			r.model_map, r.price_ratio::float8, r.can_pdf, r.can_batch, r.enabled, r.web_model, r.web_only,
 			k.id, k.secret, COALESCE(k.hint, ''), COALESCE(k.rpm, 0), COALESCE(k.tpm, 0), COALESCE(k.daily_usd, 0)::float8,
 			COALESCE(k.max_inflight, 0), COALESCE(k.enabled, false), COALESCE(k.state, 'ok'), COALESCE(k.state_reason, ''),
 			k.cool_until, COALESCE(k.cool_reason, ''), COALESCE(k.learned_rpm, 0), COALESCE(k.learned_tpm, 0)
@@ -59,7 +59,7 @@ func (a *App) readRelayPool(ctx context.Context, q Querier) (*poolRows, string, 
 		var keyID *int64
 		var sealed []byte
 		if err := rows.Scan(&s.RelayID, &s.RelayName, &s.Kind, &s.Protocol, &s.BaseURL, &s.Tier, &s.Weight, &mode, &s.Models,
-			&mapJSON, &s.Ratio, &s.CanPDF, &s.CanBatch, &s.RelayOn, &keyID, &sealed, &s.Hint, &s.RPM, &s.TPM, &s.DailyUSD,
+			&mapJSON, &s.Ratio, &s.CanPDF, &s.CanBatch, &s.RelayOn, &s.WebModel, &s.WebOnly, &keyID, &sealed, &s.Hint, &s.RPM, &s.TPM, &s.DailyUSD,
 			&s.MaxInflight, &s.KeyOn, &s.State, &s.StateReason, &s.CoolUntil, &s.CoolReason, &s.LearnedRPM, &s.LearnedTPM); err != nil {
 			return nil, "", err
 		}
@@ -442,6 +442,10 @@ type AIRelayInput struct {
 	Enabled    *bool             `json:"enabled"`
 	Note       string            `json:"note"`
 	Keys       []AIRelayKeyInput `json:"keys"`
+	// WebModel is the model it answers web search questions with, "" for
+	// none, and WebOnly keeps the relay to those (docs/GEO_DESIGN.md §8.3).
+	WebModel string `json:"web_model"`
+	WebOnly  bool   `json:"web_only"`
 }
 
 // AIRelayKeyInput is a key. On a change an empty Key keeps the key.
@@ -544,6 +548,13 @@ func (in *AIRelayInput) check() error {
 		return ErrValidation("the price ratio must be from 0.01 to 100")
 	}
 	in.PriceRatio = math.Round(in.PriceRatio*1000) / 1000
+	in.WebModel = strings.TrimSpace(in.WebModel)
+	if in.WebModel != "" && !validModelName(in.WebModel) {
+		return ErrValidation(in.WebModel + " is not a model name")
+	}
+	if in.WebOnly && in.WebModel == "" {
+		return ErrValidation("a relay kept to web search needs its web search model")
+	}
 	for i := range in.Keys {
 		if err := in.Keys[i].check(true); err != nil {
 			return err
@@ -602,10 +613,10 @@ func insertRelay(ctx context.Context, q Querier, in AIRelayInput, by int64) (int
 	enabled := in.Enabled == nil || *in.Enabled
 	var id int64
 	err := q.QueryRow(ctx, `INSERT INTO ai_relays (name, kind, protocol, base_url, tier, weight, models_mode, models, model_map,
-			price_ratio, enabled, note, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+			price_ratio, enabled, note, updated_by, web_model, web_only)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
 		in.Name, in.Kind, in.Protocol, in.BaseURL, in.Tier, in.Weight, in.ModelsMode, in.Models, mm, in.PriceRatio, enabled,
-		in.Note, nullID(by)).Scan(&id)
+		in.Note, nullID(by), in.WebModel, in.WebOnly).Scan(&id)
 	return id, err
 }
 
@@ -691,11 +702,12 @@ func (a *App) AdminUpdateRelay(ctx context.Context, actor AdminActor, id int64, 
 		enabled := in.Enabled == nil || *in.Enabled
 		if _, err := tx.Exec(ctx, `UPDATE ai_relays SET name = $2, kind = $3, protocol = $4, base_url = $5, tier = $6, weight = $7,
 				models_mode = $8, models = $9, model_map = $10, price_ratio = $11, enabled = $12, note = $13, updated_by = $14,
-				updated_at = now(),
+				web_model = $15, web_only = $16, updated_at = now(),
+				web_ok = CASE WHEN protocol = $4 AND base_url = $5 AND web_model = $15 THEN web_ok END,
 				can_pdf = CASE WHEN protocol = $4 AND base_url = $5 THEN can_pdf END,
 				can_batch = CASE WHEN protocol = $4 AND base_url = $5 THEN can_batch END
 			WHERE id = $1`, id, in.Name, in.Kind, in.Protocol, in.BaseURL, in.Tier, in.Weight, in.ModelsMode, in.Models, mm,
-			in.PriceRatio, enabled, in.Note, nullID(actor.ID)); err != nil {
+			in.PriceRatio, enabled, in.Note, nullID(actor.ID), in.WebModel, in.WebOnly); err != nil {
 			return err
 		}
 		if err := a.adminRelayEvent(ctx, tx, actor, id, 0, "admin", "changed"); err != nil {
@@ -703,7 +715,7 @@ func (a *App) AdminUpdateRelay(ctx context.Context, actor AdminActor, id int64, 
 		}
 		return adminAudit(ctx, tx, actor, "ai.relay.update", "ai_relay", id, map[string]any{"name": in.Name, "protocol": in.Protocol,
 			"base_url": in.BaseURL, "tier": in.Tier, "weight": in.Weight, "models_mode": in.ModelsMode, "models": len(in.Models),
-			"price_ratio": in.PriceRatio, "enabled": enabled})
+			"price_ratio": in.PriceRatio, "enabled": enabled, "web_model": in.WebModel, "web_only": in.WebOnly})
 	})
 	if err != nil {
 		return nil, wrap("change relay", err)
@@ -876,13 +888,17 @@ func (a *App) AdminEnableRelayKey(ctx context.Context, actor AdminActor, keyID i
 // AIRelayTest is what a relay's test found: each key's answer, the relay's
 // model list and what it can do.
 type AIRelayTest struct {
-	Keys       []AITestResult `json:"keys"`
-	Models     []string       `json:"models"`
-	ModelsErr  string         `json:"models_error,omitempty"`
-	CanPDF     *bool          `json:"can_pdf"`
-	CanBatch   *bool          `json:"can_batch"`
-	Pool       *AIPoolView    `json:"pool"`
-	TestedWith string         `json:"tested_with"`
+	Keys []AITestResult `json:"keys"`
+	// Web is what asking the relay's web search model found: ok (it cited
+	// pages), none (it answered without), or the error; "" when the relay
+	// has no web search model (docs/GEO_DESIGN.md §8.3).
+	Web        string      `json:"web,omitempty"`
+	Models     []string    `json:"models"`
+	ModelsErr  string      `json:"models_error,omitempty"`
+	CanPDF     *bool       `json:"can_pdf"`
+	CanBatch   *bool       `json:"can_batch"`
+	Pool       *AIPoolView `json:"pool"`
+	TestedWith string      `json:"tested_with"`
 }
 
 // AdminTestRelay asks the model through each of the relay's keys, reads its
@@ -950,7 +966,30 @@ func (a *App) AdminTestRelay(ctx context.Context, actor AdminActor, relayID int6
 			}
 		}
 	}
+	var webOK *bool
+	if probe.webModel != "" {
+		// a question only a search answers, through the first key that answered
+		wctx, wcancel := context.WithTimeout(a.adminUse(ctx, actor, "relay_test"), 3*time.Minute)
+		res, err := g.Call(withAIDetail(wctx, "web"), aiRequest{Model: probe.webModel, MaxTokens: 400, Line: probe.keyID, WebSearch: true,
+			Parts: []aiPart{{Text: "What is the latest news today? Answer in one sentence and cite the page you read."}}})
+		wcancel()
+		ok := err == nil && len(res.Citations) > 0
+		webOK = &ok
+		switch {
+		case err != nil:
+			out.Web = asAIError(err).Error()
+		case ok:
+			out.Web = "ok"
+		default:
+			out.Web = "none"
+		}
+	}
 	anyOK := good != nil
+	if webOK != nil {
+		if _, err := a.DB.Exec(ctx, `UPDATE ai_relays SET web_ok = $2 WHERE id = $1`, relayID, *webOK); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := a.DB.Exec(ctx, `UPDATE ai_relays SET tested_at = now(), test_ok = $2,
 			fetched_models = CASE WHEN $3::text[] IS NOT NULL AND cardinality($3::text[]) > 0 THEN $3 ELSE fetched_models END,
 			fetched_at = CASE WHEN $3::text[] IS NOT NULL AND cardinality($3::text[]) > 0 THEN now() ELSE fetched_at END,
@@ -970,6 +1009,10 @@ func (a *App) AdminTestRelay(ctx context.Context, actor AdminActor, relayID int6
 // worked on it, the first it lists, else the one pictures are read with.
 func (a *App) relayTestModel(ctx context.Context, relayID int64) string {
 	var model string
+	// a relay kept to web search is tried with its web search model
+	if err := a.DB.QueryRow(ctx, `SELECT web_model FROM ai_relays WHERE id = $1 AND web_only`, relayID).Scan(&model); err == nil && model != "" {
+		return model
+	}
 	if err := a.DB.QueryRow(ctx, `SELECT model FROM ai_calls WHERE relay_id = $1 AND status = 'ok' AND source <> 'stub'
 		ORDER BY id DESC LIMIT 1`, relayID).Scan(&model); err == nil && model != "" {
 		return model

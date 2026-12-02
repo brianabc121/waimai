@@ -564,7 +564,7 @@ func (a *App) relayModelList(ctx context.Context) ([]string, AIServiceState, err
 			models = append(models, m.Model)
 		}
 		for _, l := range g.lines {
-			if l.on() && l.protocol == "anthropic" && l.canBatch != nil && *l.canBatch {
+			if l.on() && !l.webOnly && l.protocol == "anthropic" && l.canBatch != nil && *l.canBatch {
 				st.Batch = "yes"
 			}
 		}

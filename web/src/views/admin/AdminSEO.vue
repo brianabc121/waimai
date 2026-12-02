@@ -4,17 +4,20 @@
 // needs before its pages are listed, the AI crawlers, the switch that keeps
 // the whole site out; what the sitemaps hold, what was told to IndexNow and
 // to Google, the cities; and "看首屏": what the server gives for an address.
-// The "AI 搜索" tab (docs/GEO_DESIGN.md §10) is AdminSEOAI.vue.
+// The "AI 搜索" tab (docs/GEO_DESIGN.md §10) is AdminSEOAI.vue, the "AI 抽查"
+// tab (§8) AdminSEOCheck.vue.
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, put } from '../../api'
 import { t } from '../../i18n'
 import { fmtDateTime } from './util'
 import AdminSEOAI from './AdminSEOAI.vue'
+import AdminSEOCheck from './AdminSEOCheck.vue'
 
 const route = useRoute(), router = useRouter()
-const tab = ref<'engines' | 'ai'>(route.query.tab === 'ai' ? 'ai' : 'engines')
-watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'ai' ? 'ai' : undefined } }) })
+type Tab = 'engines' | 'ai' | 'check'
+const tab = ref<Tab>(route.query.tab === 'ai' || route.query.tab === 'check' ? route.query.tab : 'engines')
+watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'engines' ? undefined : v } }) })
 
 interface Rules { city_stores: number; jobs_city: number; market_city: number; ai_search: boolean; ai_training: boolean; noindex: boolean
   google_verify: string; bing_verify: string; indexnow_on: boolean; indexnow_key: string; google_jobs_on: boolean
@@ -88,8 +91,10 @@ const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] 
     <div class="tabs seo-tabs" role="tablist">
       <button :class="{ on: tab === 'engines' }" role="tab" data-testid="seo-tab-engines" @click="tab = 'engines'">{{ t('ad.seo.tab_engines') }}</button>
       <button :class="{ on: tab === 'ai' }" role="tab" data-testid="seo-tab-ai" @click="tab = 'ai'">{{ t('ad.seo.tab_ai') }}</button>
+      <button :class="{ on: tab === 'check' }" role="tab" data-testid="seo-tab-check" @click="tab = 'check'">{{ t('ad.seo.tab_check') }}</button>
     </div>
     <AdminSEOAI v-if="tab === 'ai'" />
+    <AdminSEOCheck v-else-if="tab === 'check'" />
     <template v-else>
     <div class="banner info">{{ t('ad.seo.intro') }}</div>
     <div v-if="view?.noindex" class="banner warn" data-testid="seo-noindex">{{ view.noindex_env ? t('ad.seo.noindex_env') : t('ad.seo.noindex_on') }}</div>

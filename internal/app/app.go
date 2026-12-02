@@ -64,6 +64,8 @@ type App struct {
 	// SiteDomain is the domain of the stores' own pages when the App is not
 	// built from a configuration (tests); see siteDomain().
 	SiteDomain string
+	// geoCitiesOnly, in a test, are the only cities the AI check asks about.
+	geoCitiesOnly []int64
 	// SEONoIndex keeps the whole site out of search engines: true, false, or
 	// "" for "when there is no PublicBaseURL" (SiteNoIndex, docs/SEO_DESIGN.md).
 	SEONoIndex string

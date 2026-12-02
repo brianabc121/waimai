@@ -89,6 +89,9 @@ type MerchantSEO struct {
 	From map[string]int `json:"from"`
 	// AI is "AI 助手来过" (docs/GEO_DESIGN.md §9.3)
 	AI *MerchantGeo `json:"ai"`
+	// Mentions is "在 AI 回答里被提到" (§9.4), nil while the platform's AI
+	// check is off
+	Mentions *GeoMentions `json:"mentions"`
 }
 
 // MerchantSEOOf is the tab for one brand of the store (0: its main brand).
@@ -241,6 +244,9 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		return nil, err
 	}
 	if out.AI, err = a.merchantGeo(ctx, branchID, out.BrandID); err != nil {
+		return nil, err
+	}
+	if out.Mentions, err = a.geoMentionsOf(ctx, branchID, out.BrandID); err != nil {
 		return nil, err
 	}
 	return out, nil

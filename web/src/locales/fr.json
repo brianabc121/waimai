@@ -8282,5 +8282,14 @@
  "sfc.none": "Aucun de ces éléments",
  "crk.label": "Classements",
  "crk.more": "Voir le top {n}",
- "crk.less": "Afficher moins"
+ "crk.less": "Afficher moins",
+ "sx.m": "Cité dans les réponses d’IA",
+ "sx.m_sub": "Vérifié chaque semaine par la plateforme, {n} dernières semaines",
+ "sx.m_q": "Question",
+ "sx.m_named": "Vous cite",
+ "sx.m_weeks": "{a} sur {b} semaines",
+ "sx.m_never": "Pas encore",
+ "sx.m_said": "Ce que l’IA a dit :",
+ "sx.m_none": "Ces dernières semaines, la plateforme n’a pas encore posé de question sur votre ville.",
+ "sx.m_hint": "Chaque dimanche, la plateforme pose ces questions à une IA qui cherche sur le web ; touchez une ligne pour voir ce qu’elle a dit de vous. Les réponses changent à chaque fois : regardez la tendance sur plusieurs semaines. Compléter « Votre boutique est-elle complète » et demander des avis à vos clients augmente vos chances d’être cité."
 }

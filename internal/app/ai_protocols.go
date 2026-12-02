@@ -63,8 +63,26 @@ func anthropicParams(req aiRequest, o reqOpts) anthropic.MessageNewParams {
 		}
 		params.OutputConfig = oc
 	}
+	if o.web {
+		ws := anthropic.WebSearchTool20250305Param{MaxUses: anthropic.Int(webSearchMaxUses)}
+		if p := req.Place; p.City != "" || p.Country != "" {
+			if p.City != "" {
+				ws.UserLocation.City = anthropic.String(p.City)
+			}
+			if len(p.Country) == 2 {
+				ws.UserLocation.Country = anthropic.String(strings.ToUpper(p.Country))
+			}
+			if p.Timezone != "" {
+				ws.UserLocation.Timezone = anthropic.String(p.Timezone)
+			}
+		}
+		params.Tools = []anthropic.ToolUnionParam{{OfWebSearchTool20250305: &ws}}
+	}
 	return params
 }
+
+// webSearchMaxUses is the most searches one answer may make.
+const webSearchMaxUses = 5
 
 // anthropicResult is a finished message as the gateway returns it.
 func anthropicResult(msg *anthropic.Message) *aiResult {
@@ -81,11 +99,22 @@ func anthropicResult(msg *anthropic.Message) *aiResult {
 	}
 	var text strings.Builder
 	for _, b := range msg.Content {
-		if b.Type == "text" {
-			text.WriteString(b.Text)
+		if b.Type != "text" {
+			continue
+		}
+		text.WriteString(b.Text)
+		// what a web search answer says it read (docs/GEO_DESIGN.md §8.3)
+		for _, c := range b.Citations {
+			switch c.Type {
+			case "web_search_result_location":
+				res.cite(c.URL, c.Title)
+			case "search_result_location":
+				res.cite(c.Source, c.Title)
+			}
 		}
 	}
 	res.Text = text.String()
+	res.Searches = int(msg.Usage.ServerToolUse.WebSearchRequests)
 	return res
 }
 
@@ -161,14 +190,25 @@ type openaiUsage struct {
 
 type openaiChoice struct {
 	Delta struct {
-		Content json.RawMessage `json:"content"`
-		Refusal string          `json:"refusal"`
+		Content     json.RawMessage    `json:"content"`
+		Refusal     string             `json:"refusal"`
+		Annotations []openaiAnnotation `json:"annotations"`
 	} `json:"delta"`
 	Message struct {
-		Content json.RawMessage `json:"content"`
-		Refusal string          `json:"refusal"`
+		Content     json.RawMessage    `json:"content"`
+		Refusal     string             `json:"refusal"`
+		Annotations []openaiAnnotation `json:"annotations"`
 	} `json:"message"`
 	FinishReason string `json:"finish_reason"`
+}
+
+// openaiAnnotation is a page OpenAI's search models cite.
+type openaiAnnotation struct {
+	Type        string `json:"type"`
+	URLCitation struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	} `json:"url_citation"`
 }
 
 type openaiReply struct {
@@ -177,6 +217,13 @@ type openaiReply struct {
 	Choices []openaiChoice `json:"choices"`
 	Usage   *openaiUsage   `json:"usage"`
 	Error   *openaiErrBody `json:"error"`
+	// Perplexity's Sonar puts the pages it read beside the choices: the
+	// addresses, and the search results with their titles.
+	Citations     []string `json:"citations"`
+	SearchResults []struct {
+		Title string `json:"title"`
+		URL   string `json:"url"`
+	} `json:"search_results"`
 }
 
 type openaiErrBody struct {
@@ -240,6 +287,10 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 	if o.streamUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
+	if o.web {
+		// OpenAI's search models search with it; Perplexity searches anyway
+		body["web_search_options"] = map[string]any{}
+	}
 	switch o.schema {
 	case "json_schema":
 		name := req.SchemaName
@@ -294,7 +345,19 @@ func (l *relayLine) openaiOnce(ctx context.Context, req aiRequest, o reqOpts) (*
 		if r.Model != "" {
 			res.Model = firstRunes(r.Model, 100)
 		}
+		titles := map[string]string{}
+		for _, sr := range r.SearchResults {
+			titles[sr.URL] = sr.Title
+		}
+		for _, u := range r.Citations {
+			res.cite(u, titles[u])
+		}
 		for _, c := range r.Choices {
+			for _, a := range append(c.Delta.Annotations, c.Message.Annotations...) {
+				if a.Type == "url_citation" {
+					res.cite(a.URLCitation.URL, a.URLCitation.Title)
+				}
+			}
 			text.WriteString(openaiText(c.Delta.Content))
 			text.WriteString(openaiText(c.Message.Content))
 			refusal.WriteString(c.Delta.Refusal + c.Message.Refusal)
