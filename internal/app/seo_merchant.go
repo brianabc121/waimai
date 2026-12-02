@@ -31,8 +31,9 @@ var sameAsHosts = map[string]*regexp.Regexp{
 	"google_maps": regexp.MustCompile(`^(www\.|maps\.)?google\.[a-z.]{2,6}$|^(maps\.app\.)?goo\.gl$|^g\.page$`),
 }
 
-// CameFrom are where an order's customer came from (§14).
-var CameFrom = []string{"search", "gbp", "social", "direct"}
+// CameFrom are where an order's customer came from (§14); ai is an AI
+// assistant, the order's came_ai saying which (docs/GEO_DESIGN.md §5.1).
+var CameFrom = []string{"search", "gbp", "social", "direct", "ai"}
 
 // cameFrom is what the page said, or "" when it is not one of them.
 func cameFrom(s string) string {
@@ -82,6 +83,8 @@ type MerchantSEO struct {
 	SameAs map[string]string `json:"same_as"`
 	// From counts the last 30 days' orders by where the customer came from
 	From map[string]int `json:"from"`
+	// AI is "AI 助手来过" (docs/GEO_DESIGN.md §9.3)
+	AI *MerchantGeo `json:"ai"`
 }
 
 // MerchantSEOOf is the tab for one brand of the store (0: its main brand).
@@ -196,16 +199,23 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var k string
 		var n int
 		if err := rows.Scan(&k, &n); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out.From[k] = n
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.AI, err = a.merchantGeo(ctx, branchID, out.BrandID); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SaveSameAs keeps a brand's pages elsewhere; an empty one is taken off.

@@ -1,7 +1,8 @@
 # 平台 GEO 方案（让 AI 搜索找到、引用、推荐我们）v0.1
 
 > 2026-12-02。brian 要求：为平台新增 GEO 优化，先调研业内专家的做法，再写设计方案和效果图。
-> 这份文档只写方案，不改代码。第 18 节是要 brian 定的问题，每个都标了推荐；第 19 节是不用写代码、要 brian 自己去做的几件事。
+> 2026-12-02 15:07 brian 回“给我按照这个方案 全面落实代码”：Q1–Q15 全按推荐，四批各一个 PR、检查过了合并。各批实现情况写在第 15 节表格下面。
+> 方案原文：第 18 节是要 brian 定的问题，每个都标了推荐；第 19 节是不用写代码、要 brian 自己去做的几件事。
 > 涉及商品价格的只有“价格区间”一处，只读不算（第 14 节）；不涉及余额。
 
 ## 0. 先说结论
@@ -559,6 +560,17 @@ AI 认“实体”靠名字在各处一致。现在官网、商城、App 商店�
 | **第二批：店铺事实** | 速览、本店资料、评价摘录（首屏 HTML 和 Vue“商家”标签）；`staff_langs`、`features` 两个新字段和门店设置；结构化数据补 `paymentAccepted`、`priceRange`、`knowsLanguage`、`amenityFeature`、`WebPage.dateModified`；商家“搜索和 AI”标签（资料完整度 13 项、AI 读到的本店资料）；点单页无障碍名称；招聘城市 × 岗位页的统计句、职位页更新日期；12 种语言的模板和清单 | Go、前端、1 个迁移；**写“金额验算”** |
 | **第三批：榜单、数据稿、平台品牌** | 城市页、城市 × 分类页的五个榜单（每天计算）；每月城市数据稿（草稿进新闻后台）；`Organization` 统一 `@id` 和平台 `sameAs`（后台可填）；官网一页说明、更新日志、指南和对比页的页面框架和第一批文章（文章内容给 brian 核对）；llms.txt（看 Q11） | Go、前端、`site/`、1 个迁移 |
 | **第四批：AI 抽查** | 模型线路“能联网”标记和三种回答格式；问题集；每周运行和月度上限；结果、引用率趋势、品牌问题人工核对；商家“在 AI 回答里被提到” | Go、前端、1 个迁移 |
+
+**第一批实现情况（2026-12-02）**：
+
+- 来源识别：`internal/app/aisearch.go`（`AIFrom`、`aiHosts`）和 `web/src/cameFrom.ts`（`aiFrom`）是同一份清单，按 5.1 的顺序：Google 商家资料链接 → `utm_source` → 来源网址，排在“搜索”前面，`gemini.google.com` 不再算搜索；`notchatgpt.com` 这种只是名字像的不算。下单时前端带 `came_from=ai` 和 `came_ai`，后端只在 `came_from=ai` 时记 `came_ai`，乱写的 AI 名不记（订单仍算 AI，名字为空，后台算“其他 AI”）。迁移 `00159_geo.sql`（00158 留给同时在做的“招聘开放”）：`orders.came_from` 加 `ai`、新列 `came_ai`（数据库约束只有 AI 订单能有），`geo_visits`、`geo_bot_hits`、`geo_state`（开始统计的时间）。
+- 计数：`GeoTally` 在内存里攒，每分钟写一次（按天 UTC、AI 或机器人、页面种类、状态码），进程退出前再写一次；后台打开“AI 搜索”页或商家的标签时先把本进程的写掉。`PageHead` 加了 `Kind`（store、mall、city、jobs、job、market、plaza、post、news）和 `BrandID`；`robots.txt` 记 `robots`，sitemap 记 `sitemap`。品牌只给“替人读”的机器人记（商家“AI 助手来过”只用这个），搜索索引和训练类只记全站，表不会随店铺数变大。AI 带来的访问只算人的 GET 且返回 200。计数一年多（400 天）后清掉。不存 IP、网址、是谁；不按 User-Agent 改内容。
+- 告警：开始统计满 7 天后，`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Bingbot` 哪个 7 天没来就标黄（平台关了“允许 AI 搜索引用”时只看 Bingbot）；7 天里至少 20 次、其中 403/429/5xx 超过 10% 也标黄。测试站整块变灰。
+- 平台后台“系统 → 搜索引擎”分成“搜索引擎”“AI 搜索”两个标签（`?tab=ai`），“AI 搜索”页（`AdminSEOAI.vue`，接口 `GET /api/v1/admin/seo/ai`）：爬虫表（搜索和替人读类全部列出，没来过的也列；训练类来过才列）、“替人读”14 天柱状图、AI 来源（近 30 天访问、订单、主要落在哪种页面）、外部报告链接、`Content-Signal` 行。“按国家分”第一版没做（计数里没有国家），以后需要再从品牌所在国家算。“平台的其他主页（sameAs）”放第三批。
+- 商家“店铺链接 → 搜索引擎”标签加“AI 助手来过”卡（替顾客打开本店页面的次数和是哪个 AI、从 AI 点进来的访问、AI 订单，按 AI 分），“顾客从哪里来”加“AI 助手”。标签改名“搜索和 AI”放第二批，和资料完整度 13 项一起。12 种语言都有。
+- `robots.txt`：`User-agent: *` 一组加 `Content-Signal: search=yes, ai-input=…, ai-train=…`，`ai-input` 跟“允许 AI 搜索引用”，`ai-train` 跟“允许 AI 训练抓取”（5.5 原文只写了 ai-train 跟开关，ai-input 也跟着开关更一致）。
+- DEPLOY.md 第 25 节：Cloudflare 放行、不开托管 robots.txt、查安全事件、一周后看爬虫表；Search Console 和 Bing 的报告怎么看。
+- 测试：`internal/app/aisearch_test.go`（来源识别、机器人识别、计数合并、告警、订单来源和商家卡）、`internal/httpapi/geo_test.go`（真实请求计数、`/__page`、robots、404、后台接口）、`web/tests/camefrom.test.mjs`、`e2e/geo.cjs`（爬虫拿到同一个页面、从 ChatGPT 来的顾客下单、商家卡和平台页，已加进 CI）。不涉及金额和余额。
 
 ## 16. 测试和验收
 

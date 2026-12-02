@@ -8075,5 +8075,18 @@
  "ch.err_CHAT_BRANDS_OPENIM": "Vous ne travaillez que sur certaines marques et la messagerie actuelle ne sait pas les séparer. Demandez à la plateforme de passer la messagerie sur « ce système » dans les réglages des clés",
  "wk.channels_failed": "Impossible de charger les moyens de paiement",
  "jb.qs.had": "Vous avez déjà une fiche (peut-être créée à l'instant sur une autre page). Voici cette fiche : ce que vous venez de remplir ne l'a pas remplacée",
- "rc.cash_earlier": "Dont encaissé avant cette période"
+ "rc.cash_earlier": "Dont encaissé avant cette période",
+ "ai.n.doubao": "Doubao",
+ "ai.n.yuanbao": "Yuanbao",
+ "ai.n.other_ai": "Autre IA",
+ "sx.f.ai": "Assistants IA",
+ "sx.ai": "Passages des assistants IA",
+ "sx.ai_sub": "30 derniers jours",
+ "sx.ai_reads": "fois qu'une IA a ouvert votre page pour un client",
+ "sx.ai_visits": "visites venues d'une IA",
+ "sx.ai_orders": "commandes venues d'une IA",
+ "sx.ai_by": "Ouverte pour des clients par : {list}",
+ "sx.ai_n": "{v} visites · {o} commandes",
+ "sx.ai_hint": "Quand un client demande à ChatGPT, Perplexity, Gemini ou une autre IA « où bien manger près d'ici », l'IA ouvre et cite votre page, et le client passe directement de sa réponse à la commande. Plus les points de « Votre boutique est-elle complète » sont remplis, plus l'IA vous recommande facilement.",
+ "sx.ai_none": "Aucune IA n'est passée ces 30 derniers jours. Complétez les points de « Votre boutique est-elle complète » : l'IA comprendra et recommandera plus facilement votre boutique."
 }

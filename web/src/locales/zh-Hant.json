@@ -8075,5 +8075,18 @@
 "ch.err_CHAT_BRANDS_OPENIM":"你只管部分品牌，現在的訊息通道分不開品牌。請平台在後台「金鑰設定」把訊息通道切到「本系統」後再用",
 "wk.channels_failed":"收款方式沒有載入出來",
 "jb.qs.had":"你已經有一張名片了（可能剛在別的頁面做好），這裡顯示的是原來那張，剛才填的沒有覆蓋它",
-"rc.cash_earlier":"其中是之前收的"
+"rc.cash_earlier":"其中是之前收的",
+"ai.n.doubao":"豆包",
+"ai.n.yuanbao":"元寶",
+"ai.n.other_ai":"其他 AI",
+"sx.f.ai":"AI 助手",
+"sx.ai":"AI 助手來過",
+"sx.ai_sub":"近 30 天",
+"sx.ai_reads":"次 AI 替顧客打開了本店頁面",
+"sx.ai_visits":"次從 AI 點進來",
+"sx.ai_orders":"單從 AI 來的訂單",
+"sx.ai_by":"替顧客打開的：{list}",
+"sx.ai_n":"{v} 次 · {o} 單",
+"sx.ai_hint":"顧客問 ChatGPT、Perplexity、Gemini 等 AI“附近有什麼好吃的”時，AI 會打開和引用本店頁面，顧客也會從 AI 的回答直接點進來下單。“資料完整度”裡的各項越完整，越容易被 AI 推薦。",
+"sx.ai_none":"近 30 天還沒有 AI 來過。把“資料完整度”裡的各項補完整，AI 更容易讀懂和推薦本店。"
 }

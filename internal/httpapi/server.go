@@ -32,6 +32,9 @@ type Server struct {
 	Hub *Hub
 	// Metrics, when set, counts every API request for the back office.
 	Metrics *app.Metrics
+	// Geo, when set, counts the crawlers' reads of the public pages and the
+	// visits AI assistants send (docs/GEO_DESIGN.md §5).
+	Geo *app.GeoTally
 
 	publicWrites *limiter // quotes, orders
 	reportLimit  *limiter // reports against a store
