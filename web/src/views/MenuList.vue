@@ -90,10 +90,10 @@ defineExpose({ scrollTo })
                     {{ it.groups.length ? t('choose') : t('nt.choose') }}<span v-if="qtyOf(it)"> · {{ qtyOf(it) }}</span></button>
                   <span v-else class="stepper">
                     <template v-if="qtyOf(it)">
-                      <button @click.stop="$emit('dec', it)" aria-label="-">−</button>
+                      <button @click.stop="$emit('dec', it)" :aria-label="t('ax.less', { name: mn(it) })">−</button>
                       <span>{{ qtyOf(it) }}</span>
                     </template>
-                    <button class="fill" @click.stop="$emit('add', it)" aria-label="+">+</button>
+                    <button class="fill" @click.stop="$emit('add', it)" :aria-label="t('ax.add', { name: mn(it) })">+</button>
                   </span>
                 </div>
               </div>

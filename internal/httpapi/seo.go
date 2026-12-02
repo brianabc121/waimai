@@ -43,6 +43,8 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 func (s *Server) cityRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("mall"))
 	api.GET("/jobs/city", s.limit(s.mallLimit), s.cityPage("jobs"))
+	// what the store's "商家" tab says first (docs/GEO_DESIGN.md §6.2, §6.3)
+	api.GET("/stores/:slug/facts", s.storeFacts)
 	api.GET("/market/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("market"))
 	api.GET("/mall/cities", func(c *gin.Context) {
 		l, err := s.App.CitiesList(c, c.Query("kind"), reqLang(c))
@@ -75,6 +77,40 @@ func (s *Server) flushGeo(c *gin.Context) {
 func (s *Server) merchantSEORoutes(auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/seo", s.merchantSEO)
 	auth.PUT("/merchant/branches/:bid/seo/same-as", s.saveSameAs)
+	// the staff's languages and the store's features (docs/GEO_DESIGN.md §6.4)
+	auth.GET("/merchant/branches/:bid/facts", s.branchFacts)
+	auth.PUT("/merchant/branches/:bid/facts", s.saveBranchFacts)
+}
+
+func (s *Server) storeFacts(c *gin.Context) {
+	v, err := s.App.StoreFactsOf(c, c.Param("slug"), reqLang(c))
+	reply(c, v, err)
+}
+
+func (s *Server) branchFacts(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	v, err := s.App.BranchFactsOf(c, bid, reqLang(c))
+	reply(c, v, err)
+}
+
+func (s *Server) saveBranchFacts(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	var in app.BranchFactsInput
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SaveBranchFacts(c, bid, in, staffActor(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	v, err := s.App.BranchFactsOf(c, bid, reqLang(c))
+	reply(c, v, err)
 }
 
 func (s *Server) merchantSEO(c *gin.Context) {
