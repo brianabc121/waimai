@@ -124,3 +124,29 @@
 .k.b4 { background:#2b6c8f; color:#fff; } .k.b5 { background:#6b6259; color:#fff; } .k.b1 { background:var(--red); color:#fff; }
 .ind.sm { gap:6px; } .ind.sm span { padding:5px 4px; font-size:12px; } .ind.sm span i { font-size:16px; }
 .warnbox b { display:flex; gap:5px; align-items:center; }
+
+/* 选项：时长、加项、房间（顾客端） */
+.optg { display:grid; gap:0; }
+.optg .gh { display:flex; align-items:baseline; gap:6px; margin-bottom:2px; }
+.optg .gh b { font-size:14.5px; }
+.optg .gh small { font-size:11.5px; color:var(--muted); }
+.optg .gh .req { font-size:10.5px; font-weight:700; color:var(--red); background:#fdecea; border-radius:4px; padding:0 4px; }
+.opt { display:flex; align-items:center; gap:9px; padding:8px 2px; border-bottom:1px solid #f1e6d6; font-size:14px; }
+.opt:last-child { border-bottom:0; }
+.opt .t { flex:1; min-width:0; }
+.opt .t div { font-size:11.5px; color:var(--muted); }
+.opt .pr { font-weight:700; white-space:nowrap; }
+.opt .pr.z { color:var(--muted); font-weight:400; }
+.opt.on { background:#fff3e3; border-radius:10px; box-shadow:inset 0 0 0 1.5px var(--red); padding:8px 8px; margin:0 -6px; border-bottom-color:transparent; }
+.opt.dis { color:#b3a595; }
+.opt.dis .pr { color:#b3a595; }
+.box { width:20px; height:20px; border-radius:6px; border:1.5px solid #c9b59c; flex:none; display:grid; place-items:center; background:#fff; }
+.box.on { border-color:var(--red); background:var(--red); color:#fff; }
+.slots span.part { color:#8a6d4f; background:#fbf3e4; border:1px dashed #e7c98e; font-weight:600; line-height:1.05; padding:5px 0 4px; }
+.slots span.part small { display:block; font-size:10px; font-weight:400; }
+.mini { font-size:12px; color:var(--muted); }
+.ncard { counter-increment:none; }
+.ncard .nh { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.ncard .nh .no { width:22px; height:22px; border-radius:50%; background:var(--red); color:#fff; display:grid; place-items:center; font-size:12px; font-weight:800; flex:none; }
+.ncard .nh h3 { font-size:15.5px; }
+.ncard .nh .path { font-size:12px; color:var(--o-muted); }

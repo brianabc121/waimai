@@ -9,7 +9,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 服务行业通用方法 · 效果图原型。?s=1..10 每一张图（docs/SERVICE_DESIGN.md）。店名、人名、价格都是示意数据。
+// 服务行业通用方法 · 效果图原型。?s=1..12 每一张图（docs/SERVICE_DESIGN.md）。店名、人名、价格都是示意数据。
 const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
   back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
@@ -465,6 +465,103 @@ S[10] = () => {
   return `<div class="board"><h2>10 · 通用模型：七个问题 → 十二块积木 → 行业模板</h2><p class="lead">每个服务行业回答同样七个问题；答案对应到积木；行业模板就是“默认开哪些积木、叫什么、后台首页是什么”。● 模板默认打开，○ 店里可以打开。积木下面是哪一批做；第五批（AI 和搜索）所有行业都用，不单列。</p>
     <div style="display:grid;justify-items:center;padding-top:16px"><div class="qs">${qs.map((q, i) => `<div class="q"><h6><span>${i + 1}</span>${q[0]}</h6><p>${q[1]}</p></div>`).join('')}</div>${mx}
     <div class="rules" style="width:1560px"><div class="r"><h6>同一份数据，不同的主屏</h6><p>预约、预约行、“谁什么时候被占”（人和房间场地都在里面）、到店服务单。预约日历、房态和排钟、课表、行程、场地状态只是不同的看法，店里可以换。</p></div><div class="r"><h6>钱只在到店以后算，引擎不加阶段</h6><p>时长档是规格；点钟费和级别差价是系统规格；加钟是加单；台费是按块的普通行；上门费走配送费；小费不进订单金额。规则 G1–G9，样例 G-S1 到 G-S4。</p></div><div class="r"><h6>合规按国家</h6><p>新加坡 2026-12-01 起所有按摩店要警方执照，菲律宾要卫生许可和持证技师：填执照号、平台核对前不进商城；上门按摩要平台审核；实名、打卡、站内联系。</p></div></div></div></div>`
+}
+
+// ===================== 11 顾客选：全身按摩 + 精油 + 独立房间 =====================
+S[11] = () => {
+  const opt = (on, name, d, pr, kind = 'box', cls = '') => `<div class="opt ${on ? 'on' : ''} ${cls}"><span class="${kind} ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span><div class="t">${name}${d ? `<div>${d}</div>` : ''}</div><span class="pr ${pr.startsWith('不') ? 'z' : ''}">${pr}</span></div>`
+  const pick = phone(`${sb()}${bar('全身按摩', '1 / 3')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><div class="row"><span style="font-size:26px">💆</span><div class="grow"><b style="font-size:16px">全身按摩</b> <span class="chip">泰式手法</span><div class="sub">Siam 泰式按摩 · BGC · 可加精油、热石</div></div></div>
+      <div class="optg" style="margin-top:9px"><div class="gh"><b>时长</b><span class="req">必选</span></div>
+      <div class="gtabs">${[['60 分钟', 600], ['90 分钟', 900, 'on'], ['120 分钟', 1150]].map(([t, v, c]) => `<span class="${c || ''}"><b>${t}</b><br><small>${P(v)}</small></span>`).join('')}</div></div></div>
+    <div class="cc" style="padding:8px 12px"><div class="optg"><div class="gh"><b>加项</b><small>可多选</small></div>
+      ${opt(1, '精油', '换成精油推，不加时间', '+₱150')}
+      ${opt(0, '热石', '多 15 分钟', '+₱200')}
+      ${opt(0, '头部按摩', '多 15 分钟', '+₱100')}</div></div>
+    <div class="cc" style="padding:8px 12px"><div class="optg"><div class="gh"><b>房间</b><span class="req">必选</span><small>到店分房号</small></div>
+      ${opt(0, '大厅按摩床', '帘子隔开', '不加钱', 'radio')}
+      ${opt(1, '独立房间', '关门、安静，一间一位', '+₱100', 'radio')}
+      ${opt(0, '双人房', '约 2 位时可选', '+₱150', 'radio', 'dis')}</div></div>
+    <div class="cc" style="padding:9px 12px"><div class="row"><b style="font-size:14.5px">技师</b><span class="sp"></span><div class="seg" style="width:180px"><span>不限</span><span class="on">女技师</span><span>男技师</span></div></div>
+      <div class="sub" style="margin-top:5px">下一步可以指定某位（点钟），不指定按基础价</div></div>
+  </div>
+  <div class="foot"><div class="sum">90 分钟 · 精油 · 独立房间<br><b>${P(1150)}</b></div><span class="cta">选时间</span></div>`)
+  const time = phone(`${sb()}${bar('选时间', '2 / 3')}
+  <div class="pb">
+    <div class="days">${[['今天', 2], ['周三', 3, 'on'], ['周四', 4], ['周五', 5], ['周六', 6, 'full'], ['周日', 7]].map(([w, d, c]) => `<div class="d ${c || ''}">${w}<b>${d}</b>12月</div>`).join('')}</div>
+    <div class="cc"><div class="sub" style="margin-bottom:8px">90 分钟 · 女技师和<b style="color:var(--ink)">独立房间</b>都有空的时间</div>
+      <div class="slots">${[['14:00', 'x'], ['14:30', 'on'], ['15:00'], ['15:30', 'part'], ['16:00', 'part'], ['16:30'], ['17:00'], ['17:30', 'x'], ['18:00'], ['18:30', 'part'], ['19:00'], ['19:30']].map(([t, c]) => `<span class="${c || ''}">${t}${c === 'part' ? '<small>只剩大厅</small>' : ''}</span>`).join('')}</div>
+      <div class="sub" style="margin-top:8px">虚线的时间独立房间满了、大厅还有：点了会问你“换大厅按摩床（省 ₱100）”还是换个时间。</div></div>
+    <div class="cc"><div class="row"><b style="font-size:15px">12 月 3 日 周三 14:30–16:00</b></div>
+      <div class="row" style="gap:5px;margin-top:6px;flex-wrap:wrap"><span class="chip gd">${I.bed(12)} 独立房间</span><span class="chip">精油</span><span class="chip">女技师 · 店里安排</span></div>
+      <div class="sub" style="margin-top:6px">加了热石或头部按摩，结束时间会往后推 15 分钟，能约的时间也跟着变。</div></div>
+  </div>
+  <div class="foot"><div class="sum">12 月 3 日 14:30 · 90 分钟<br><b>${P(1150)}</b></div><span class="cta">下一步</span></div>`)
+  const ln = (n, d, p) => `<div class="ln2"><div><div class="nm">${n}</div><div class="ds">${d}</div></div><span class="pr">${p}</span></div>`
+  const confirm = phone(`${sb()}${bar('确认预约', '3 / 3')}
+  <div class="pb">
+    <div class="cc"><div class="row"><b style="font-size:15px">Siam 泰式按摩</b><span class="sp"></span><span class="chip ok">${I.cal(12)} 到店付款</span></div>
+      <div class="sub" style="margin-top:3px">12 月 3 日 周三 14:30–16:00 · 90 分钟</div>
+      <div style="margin-top:6px">
+      ${ln('全身按摩 90 分钟', '基础 ₱600 + 90 分钟 ₱300 · 女技师（店里安排）', '₱900.00')}
+      ${ln('加项：精油', '不加时间', '+₱150.00')}
+      ${ln('房费：独立房间', '一间一位，到店分房号', '₱100.00')}</div>
+      <div class="kv"><span>小计</span><b>₱1,150.00</b></div>
+      <div class="kv"><span>到店活动 满 1,000 减 100</span><b style="color:var(--red)">−₱100.00</b></div>
+      <div class="kv tot"><span>预计</span><b>₱1,050.00</b></div>
+      <div class="sub" style="margin-top:2px">含税 12%，到店结账。到店时价钱只会比这里低，不会高。</div></div>
+    <div class="note">${I.info}<span>如果到店时因为店里的原因用不了独立房间，房费不收。约好以后可以在预约详情里改加项和房间（看当时有没有空）。</span></div>
+  </div>
+  <div class="foot"><div class="sum">12 月 3 日 14:30 · 1 位<br><b>${P(1050)}</b></div><span class="cta">确认预约</span></div>`)
+  return board('11 · 顾客选“全身按摩 + 精油 + 独立房间”',
+    '三样各是一种东西：时长是必选规格（加钱也加时间）；精油是“加项”，可以多选，每项写加价和加几分钟；独立房间是选房间类型，房费跟着房间走。底部随时显示一共多久、多少钱；能约的时间只列技师和所选房间都有空的。价格就是第 10 节样例 G-S5。',
+    col(pick, '<span class="tagn">选项</span>时长、加项、房间、技师一页选完，底部实时算') +
+    col(time, '<span class="tagn">选时间</span>按“女技师 + 独立房间”找空；只剩大厅的时间标出来') +
+    col(confirm, '<span class="tagn">确认</span>每样分开列；满减到店结账时按整单算'))
+}
+
+// ===================== 12 商家怎么配 =====================
+S[12] = () => {
+  const SIAM = ['Siam 泰式按摩', '按摩足疗 · BGC · 店主', SPA[2]]
+  const nh = (n, t, path) => `<div class="nh"><span class="no">${n}</span><h3>${t}</h3><span class="path">${path}</span></div>`
+  const c1 = `<div class="ocard ncard" style="padding:12px 14px">${nh(1, '房间和床位', '设置 → 房间和床位')}
+    <div class="row" style="gap:8px;padding:4px 0 6px"><span class="sw on"></span><b style="font-size:13.5px">顾客约的时候可以选房间类型</b><span class="omuted">关掉就由系统自动分</span></div>
+    <table class="ot"><tr><th>类型</th><th>房间 / 床位</th><th>放几位</th><th>房费</th></tr>
+      <tr><td><b>大厅按摩床</b><div class="omuted" style="font-size:12px">帘子隔开</div></td><td><span class="pill">床 1–8</span></td><td>1 位</td><td class="omuted">不加钱</td></tr>
+      <tr class="sel"><td><b>独立房间</b><div class="omuted" style="font-size:12px">关门、安静</div></td><td><div class="row" style="gap:4px;flex-wrap:wrap"><span class="pill">101</span><span class="pill">102</span><span class="pill">103</span><span class="pill">104 <span class="omuted" style="font-weight:400">+₱200</span></span></div></td><td>1 位</td><td><b>+₱100</b> / 次</td></tr>
+      <tr><td><b>双人房</b></td><td><div class="row" style="gap:4px"><span class="pill">201</span><span class="pill">202</span></div></td><td>2 位</td><td>+₱150 / 次<div class="omuted" style="font-size:12px">一间收一次</div></td></tr></table>
+    <div class="omuted" style="margin-top:7px">房费写在类型上，某一间可以另写（104 有浴缸 +₱200，顾客选“独立房间”时不会分到它，除非店里免费升级）。没开“顾客可选”时，系统只分不加钱的房间，不会替顾客升级收钱。</div></div>`
+  const c2 = `<div class="ocard ncard" style="padding:12px 14px">${nh(2, '加项模板', '服务项目 → 加项模板')}
+    <div class="row" style="gap:14px;padding:2px 0 6px"><span><span class="omuted">名称</span> <b>按摩加项</b></span><span><span class="omuted">顾客看到</span> <b>加项</b></span><span><span class="omuted">最多选</span> <b>不限</b></span></div>
+    <table class="ot"><tr><th>编号</th><th>名称</th><th>加价</th><th>加几分钟</th><th></th></tr>
+      <tr class="sel"><td>J1</td><td><b>精油</b></td><td>+₱150</td><td class="omuted">不加</td><td></td></tr>
+      <tr><td>J2</td><td><b>热石</b></td><td>+₱200</td><td>+15 分</td><td></td></tr>
+      <tr><td>J3</td><td><b>头部按摩</b></td><td>+₱100</td><td>+15 分</td><td></td></tr>
+      <tr><td>J4</td><td><b>艾草热敷</b></td><td>+₱80</td><td class="omuted">不加</td><td><span class="otag off">售罄</span></td></tr></table>
+    <div class="omuted" style="margin-top:7px">就是餐饮的“加料模板”，服务行业叫“加项”，多了一列“加几分钟”（只影响排时间，不影响钱）。套用到 3 个服务：全身按摩、背部按摩、肩颈放松，改一次都跟着改。</div></div>`
+  const f = (l, v) => `<div class="ofield" style="grid-template-columns:100px 1fr;padding:5px 0"><label>${l}</label><div>${v}</div></div>`
+  const c3 = `<div class="ocard ncard" style="padding:12px 14px">${nh(3, '编辑服务：全身按摩', '服务项目 → 全身按摩')}
+    ${f('基础价', '<div class="row"><div class="oin" style="width:110px">₱ 600.00</div><span class="omuted">60 分钟</span></div>')}
+    ${f('时长档', '<div class="row" style="gap:5px;flex-wrap:wrap"><span class="pill">60 分钟 +₱0</span><span class="pill">90 分钟 +₱300 · +30 分</span><span class="pill">120 分钟 +₱550 · +60 分</span></div>')}
+    ${f('加项', `<div class="row" style="gap:6px"><span class="pill on">${I.check(11)} 按摩加项</span><span class="ob sm">${I.plus(12)}套用模板</span><span class="omuted">最多 3 个模板</span></div>`)}
+    ${f('需要什么房间', `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill on">${I.check(11)} 大厅按摩床</span><span class="pill on">${I.check(11)} 独立房间</span><span class="pill on">${I.check(11)} 双人房</span><span class="omuted">占 1 张床</span></div>`)}
+    ${f('默认房间', '<div class="row"><span class="oin" style="width:150px">大厅按摩床</span><span class="omuted">顾客不选时用；一般选不加钱的</span></div>')}
+    ${f('级别价 / 点钟费', '<span class="omuted">同效果图 05：高级技师 +₱100，点钟费 ₱50</span>')}
+    <div class="oinfo" style="margin-top:6px">${I.info}<span>顾客选 90 分钟 + 精油 + 独立房间：<b>90 分钟 · ₱1,150</b>（₱900 + 精油 ₱150 + 房费 ₱100）。勾了哪些房间，顾客就只能在这几种里选。</span></div></div>`
+  const c4 = `<div class="ocard ncard" style="padding:12px 14px">${nh(4, '到店服务单里这样记', '订单 → Visit-12 · 样例 G-S5')}
+    <table class="ot"><tr><th>行</th><th>规格 / 说明</th><th class="r">金额</th></tr>
+      <tr><td><b>全身按摩</b><div class="omuted" style="font-size:12px">Nok · 店里安排 · 103 房</div></td><td><span class="otag off">90 分钟 +₱300</span> <span class="otag off">精油 +₱150</span></td><td class="r">1,050.00</td></tr>
+      <tr><td><b>房费：独立房间</b><div class="omuted" style="font-size:12px">系统商品，名称和价钱存快照</div></td><td class="omuted">一间一次（G5）</td><td class="r">100.00</td></tr>
+      <tr class="sub"><td>到店活动 满 1,000 减 100</td><td>按 1,050 : 100 分 91.30 / 8.70</td><td class="r">−100.00</td></tr>
+      <tr class="tot"><td>应付</td><td></td><td class="r">₱1,050.00</td></tr>
+      <tr class="sub"><td>其中含税 12%</td><td>102.72 / 9.78</td><td class="r">112.50</td></tr></table>
+    <div class="omuted" style="margin-top:7px">店里原因换到大厅：不加房费行，应付 ₱950.00（含税 ₱101.79）。店里免费升级到 104：房费按预约时的 ₱100（预约报价和现价取低）。</div></div>`
+  const inner = `<div class="ohd"><div><h1>服务项目</h1><p>“全身按摩 + 精油 + 独立房间”要设三处：① 房间和房费 ② 加项模板 ③ 服务套用；④ 是到店后单子里怎么记</p></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;align-items:start"><div style="display:grid;gap:12px">${c1}${c2}</div><div style="display:grid;gap:12px">${c3}${c4}</div></div>`
+  return board('12 · 商家怎么配：房间房费、加项模板、服务套用',
+    '房间类型上写房费，打开“顾客可以选房间类型”；精油这类在“加项模板”里写一次（加价、加几分钟），套用到几个服务；服务里勾能用哪些房间。到店开单时，时长和加项是服务行的规格，房费是一行系统商品，活动和税照现有规则算。如果“精油推”是另一种手法、时间和价钱都不一样，就建成单独的服务“精油 SPA”。',
+    col(pcx(SIAM, '服务项目', inner), '<span class="tagn">商家后台</span>三处设置放在一张图里看；④ 的数字是样例 G-S5'))
 }
 
 const s = Number(new URLSearchParams(location.search).get('s') || 1)

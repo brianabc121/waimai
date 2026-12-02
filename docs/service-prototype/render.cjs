@@ -8,8 +8,9 @@ const { chromium } = require('playwright')
 const names = [
   'industry-template', 'massage-book', 'massage-board', 'massage-visit', 'service-setup',
   'intake-cards', 'class-booking', 'home-service', 'timed-venue', 'model-map',
+  'massage-options', 'options-setup',
 ]
-const widths = { 1: 1340, 2: 1340, 3: 1420, 4: 1180, 5: 1420, 6: 1340, 7: 1840, 8: 1340, 9: 1420, 10: 1620 }
+const widths = { 1: 1340, 2: 1340, 3: 1420, 4: 1180, 5: 1420, 6: 1340, 7: 1840, 8: 1340, 9: 1420, 10: 1620, 11: 1340, 12: 1420 }
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../service-screens')
 mkdirSync(out, { recursive: true })
