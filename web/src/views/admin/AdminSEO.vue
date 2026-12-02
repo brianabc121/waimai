@@ -18,7 +18,7 @@ watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'ai'
 
 interface Rules { city_stores: number; jobs_city: number; market_city: number; ai_search: boolean; ai_training: boolean; noindex: boolean
   google_verify: string; bing_verify: string; indexnow_on: boolean; indexnow_key: string; google_jobs_on: boolean
-  index_market: boolean; index_plaza: boolean; index_people: boolean }
+  index_market: boolean; index_plaza: boolean; index_people: boolean; same_as: string[] }
 interface Notify { kind: string; last_at: string | null; last_count: number; last_error: string }
 interface Log { kind: string; url: string; action: string; status: number; error: string; at: string }
 interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; market: number; listed: boolean; jobs_listed: boolean; market_listed: boolean
@@ -30,7 +30,12 @@ interface Inspect { url: string; public: boolean; private: boolean; status?: num
 
 const view = ref<Status | null>(null)
 const form = reactive<Rules>({ city_stores: 3, jobs_city: 3, market_city: 5, ai_search: true, ai_training: true, noindex: false, google_verify: '', bing_verify: '',
-  indexnow_on: true, indexnow_key: '', google_jobs_on: true, index_market: true, index_plaza: true, index_people: true })
+  indexnow_on: true, indexnow_key: '', google_jobs_on: true, index_market: true, index_plaza: true, index_people: true, same_as: [] })
+// the platform's other pages, one a line (docs/GEO_DESIGN.md §11.2)
+const sameAs = computed({
+  get: () => (form.same_as ?? []).join('\n'),
+  set: (v: string) => { form.same_as = v.split('\n').map(s => s.trim()).filter(Boolean) },
+})
 const error = ref(''), saved = ref(false), busy = ref(false)
 const address = ref(''), seen = ref<Inspect | null>(null), looking = ref(false), lookErr = ref('')
 
@@ -107,6 +112,11 @@ const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] 
             <label class="check"><input v-model="form.google_jobs_on" type="checkbox" />{{ t('ad.seo.jobs_on') }}</label>
             <small>{{ view.indexing_key ? t('ad.seo.indexing_set') : t('ad.seo.indexing_none') }}
               <router-link to="/admin/settings">{{ t('ad.settings') }} ›</router-link></small></div>
+        </div>
+        <div class="card">
+          <div class="head"><h2>{{ t('ad.seo.same_as') }}</h2></div>
+          <label class="f"><textarea v-model.lazy="sameAs" rows="4" data-testid="seo-same-as" placeholder="https://www.youtube.com/@…"></textarea>
+            <small>{{ t('ad.seo.same_as_hint') }}</small></label>
         </div>
         <div class="card">
           <div class="head"><h2>{{ t('ad.seo.rules') }}</h2></div>

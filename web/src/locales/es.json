@@ -8116,5 +8116,8 @@
  "sfc.langs": "Idiomas que habla el personal",
  "sfc.more": "Más idiomas",
  "sfc.feats": "Lo que ofrece tu tienda",
- "sfc.none": "Ninguno de estos"
+ "sfc.none": "Ninguno de estos",
+ "crk.label": "Listas",
+ "crk.more": "Ver los {n} primeros",
+ "crk.less": "Ver menos"
 }

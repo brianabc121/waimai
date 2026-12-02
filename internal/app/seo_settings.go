@@ -10,7 +10,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +51,10 @@ type SEORules struct {
 	IndexNowOn   bool   `json:"indexnow_on"`
 	IndexNowKey  string `json:"indexnow_key"`
 	GoogleJobsOn bool   `json:"google_jobs_on"`
+	// SameAs are the platform's own pages elsewhere (YouTube, Facebook,
+	// LinkedIn...): the platform's Organization says it is them, so AI
+	// search knows them as one (docs/GEO_DESIGN.md §10, §11.2).
+	SameAs []string `json:"same_as"`
 }
 
 func defaultSEORules() SEORules {
@@ -134,6 +140,23 @@ func (a *App) SaveSEORules(ctx context.Context, actor AdminActor, in SEORules) (
 	case !verifyCode.MatchString(in.GoogleVerify) || !verifyCode.MatchString(in.BingVerify):
 		return in, ErrValidation("a verification code is letters, digits, - and _")
 	}
+	same := []string{}
+	for _, u := range in.SameAs {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
+		if pu, err := url.Parse(u); err != nil || pu.Scheme != "https" || pu.Host == "" || len(u) > 300 {
+			return in, ErrValidation("each of the platform's other pages is an https address")
+		}
+		if !slices.Contains(same, u) {
+			same = append(same, u)
+		}
+	}
+	if len(same) > 20 {
+		return in, ErrValidation("at most 20 other pages")
+	}
+	in.SameAs = same
 	cur, err := a.seoRules(ctx)
 	if err != nil {
 		return in, err

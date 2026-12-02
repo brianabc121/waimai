@@ -24,6 +24,18 @@ func (a *App) NewsPushAt(ctx context.Context, now time.Time) (int, error) {
 	return a.newsPushAt(ctx, now)
 }
 
+// MakeCityListsAt works out every city's lists as if it were then; due:
+// only those whose day has come, as the worker does (docs/GEO_DESIGN.md §6.7).
+func (a *App) MakeCityListsAt(ctx context.Context, now time.Time, due bool) (int, error) {
+	return a.makeCityLists(ctx, now, !due)
+}
+
+// MakeCityReportsAt is the worker's monthly data as if it were then, with a
+// city needing only so many orders and stores (§7).
+func (a *App) MakeCityReportsAt(ctx context.Context, now time.Time, orders, stores int) (int, error) {
+	return a.makeCityReports(ctx, now, cityDataNeed{orders, stores})
+}
+
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 

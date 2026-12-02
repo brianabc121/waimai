@@ -428,6 +428,9 @@ func (a *App) newsView(ctx context.Context, v NewsViewer, n *newsRow) (*NewsView
 	}
 	out.Author = by[n.AuthorID]
 	out.Author.Bio = ""
+	if n.Byline != "" {
+		out.Author = NewsByline{Name: n.Byline}
+	}
 	if out.Corrections, err = newsCorrections(ctx, a.DB, n.ID); err != nil {
 		return nil, err
 	}

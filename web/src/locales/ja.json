@@ -8116,5 +8116,8 @@
  "sfc.langs": "スタッフが話せる言語",
  "sfc.more": "ほかの言語",
  "sfc.feats": "お店の特徴",
- "sfc.none": "どれも当てはまらない"
+ "sfc.none": "どれも当てはまらない",
+ "crk.label": "ランキング",
+ "crk.more": "上位 {n} 件を見る",
+ "crk.less": "閉じる"
 }

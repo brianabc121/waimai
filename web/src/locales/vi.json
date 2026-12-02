@@ -8116,5 +8116,8 @@
  "sfc.langs": "Ngôn ngữ nhân viên nói được",
  "sfc.more": "Thêm ngôn ngữ",
  "sfc.feats": "Tiện ích của quán",
- "sfc.none": "Không có mục nào"
+ "sfc.none": "Không có mục nào",
+ "crk.label": "Bảng xếp hạng",
+ "crk.more": "Xem top {n}",
+ "crk.less": "Thu gọn"
 }

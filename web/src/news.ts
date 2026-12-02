@@ -27,7 +27,8 @@ export interface NewsList {
   plaza_id?: number; topic?: NewsTopicRef; items: NewsCard[]; more: boolean; total: number
 }
 export interface NewsTranslation { lang: string; title: string; dek: string; body: NewsBlock[]; impact: string[] }
-export interface NewsBlock { t: 'p' | 'h' | 'ul' | 'quote' | 'img' | 'store'; x?: string; by?: string; items?: string[]; url?: string; w?: number; h?: number; credit?: string; id?: number; store?: CardView }
+// table: head and rows (x its caption); bars: rows of a name and a share in per cent (the monthly data, docs/GEO_DESIGN.md §7)
+export interface NewsBlock { t: 'p' | 'h' | 'ul' | 'quote' | 'img' | 'store' | 'table' | 'bars'; x?: string; by?: string; items?: string[]; url?: string; w?: number; h?: number; credit?: string; id?: number; store?: CardView; head?: string[]; rows?: string[][] }
 export interface NewsCover { url: string; w: number; h: number; small?: string; credit_kind: string; credit?: string }
 export interface NewsSource { source_id?: number; name: string; url: string; title?: string; lang?: string; use: 'ref' | 'quote' | 'image' }
 export interface NewsByline { name: string; slug?: string; avatar?: string; bio?: string }

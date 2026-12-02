@@ -8116,5 +8116,8 @@
 "sfc.langs":"店員會說的語言",
 "sfc.more":"更多語言",
 "sfc.feats":"本店特色",
-"sfc.none":"以上都沒有"
+"sfc.none":"以上都沒有",
+"crk.label":"榜單",
+"crk.more":"查看前 {n} 名",
+"crk.less":"收起"
 }
