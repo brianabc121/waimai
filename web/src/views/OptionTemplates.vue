@@ -5,38 +5,48 @@
 // its name, the title customers see, its rules and its choices; and a live
 // picture of what customers see, above the items that use it. A priced
 // template is an option group of every item using it, kept in step; a free
-// one is tags. The platform back office uses it too, with its own `base`.
+// one is tags; a note for the whole order (整单备注) is tags offered at
+// checkout, in the ways of ordering ticked. The platform back office uses it
+// too, with its own `base`.
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, del, get, post, put } from '../api'
 import { currencySymbol, money, t, toMajor, toMinor } from '../i18n'
 import LangsButton from './LangsButton.vue'
 import '../optionTemplates'
-import { lineOf, PURPOSES, startRules } from '../optionTemplates'
+import { lineOf, minsText, modesOf, NOTE_MODES, PURPOSES, startRules } from '../optionTemplates'
 import { rule } from '../notes'
 import '../menuPage'
 import MxIcon from './MxIcon.vue'
-import type { Category, OptionTemplate, StarterTemplate, TemplatePurpose } from '../types'
+import type { Category, OptionTemplate, OrderNoteMode, StarterSet, StarterTemplate, TemplatePurpose } from '../types'
 
 const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const ICONS = ['🧋', '☕', '🍟', '🍜', '🍚', '🥩', '🥬', '🌶️', '🧊', '🧂', '🥢', '🍰', '🥤', '💆', '⏱️', '➕', '📝', '⭐']
 
-interface Row { id: number; code: string; name: string; name_en: string; price: number | string | null; sold_out: boolean; off: boolean }
+interface Row { id: number; code: string; name: string; name_en: string; price: number | string | null; sold_out: boolean; off: boolean
+  mins: number | string | null; preset: boolean }
 interface Form { id: number; purpose: TemplatePurpose; name: string; title: string; title_en: string; icon: string; min_select: number; max_select: number
-  allow_qty: boolean; priced: boolean; max_chars: number; placeholder: string; rows: Row[] }
+  allow_qty: boolean; priced: boolean; max_chars: number; placeholder: string; timed: boolean; modes: OrderNoteMode[]; rows: Row[] }
 
 const list = ref<OptionTemplate[]>([])
 const loaded = ref(false)
 const error = ref('')
 const notice = ref('')
 const sel = ref(0)
-const blankForm = (p: TemplatePurpose = 'flavor'): Form => ({ id: 0, purpose: p, name: '', title: '', title_en: '', icon: '', ...startRules(p), max_chars: 50, placeholder: '', rows: [] })
+const startModes = (p: TemplatePurpose): OrderNoteMode[] => p === 'order_note' ? ['delivery', 'pickup', 'dine_in', 'manual'] : []
+const blankForm = (p: TemplatePurpose = 'flavor'): Form => ({ id: 0, purpose: p, name: '', title: '', title_en: '', icon: '', ...startRules(p), max_chars: 50,
+  placeholder: '', timed: false, modes: startModes(p), rows: [] })
 const form = reactive<Form>(blankForm())
 const dirty = ref(false)
 const busy = ref(false)
-const blankRow = (): Row => ({ id: 0, code: '', name: '', name_en: '', price: null, sold_out: false, off: false })
+const blankRow = (): Row => ({ id: 0, code: '', name: '', name_en: '', price: null, sold_out: false, off: false, mins: null, preset: false })
 const isNote = computed(() => form.purpose === 'item_note')
+// a note for the whole order: free tags, never required, offered by way of ordering
+const isOrder = computed(() => form.purpose === 'order_note')
+// choices may cost, add minutes, be picked to start with
+const priced = computed(() => form.priced && !isNote.value && !isOrder.value)
+const canTime = computed(() => form.purpose === 'spec' || form.purpose === 'addon')
 
 async function load(keep = sel.value) {
   try {
@@ -53,9 +63,11 @@ function pick(id: number) {
   if (!x) Object.assign(form, blankForm())
   else Object.assign(form, { id: x.id, purpose: x.purpose, name: x.name, title: x.title, title_en: x.title_en, icon: x.icon, min_select: x.min_select,
     max_select: x.max_select, allow_qty: x.allow_qty, priced: x.priced, max_chars: x.max_chars, placeholder: x.placeholder,
-    rows: x.items.map(i => ({ id: i.id, code: i.code, name: i.name, name_en: i.name_en, price: x.priced ? toMajor(i.price).toFixed(2) : null, sold_out: i.sold_out, off: !i.active })) })
+    timed: !!x.timed, modes: [...(x.modes ?? [])],
+    rows: x.items.map(i => ({ id: i.id, code: i.code, name: i.name, name_en: i.name_en, price: x.priced ? toMajor(i.price).toFixed(2) : null, sold_out: i.sold_out, off: !i.active,
+      mins: i.extra_min || null, preset: !!i.preset })) })
   error.value = ''
-  pv.value = []
+  pv.value = presetPicks()
   void nextTick(() => { dirty.value = false })
 }
 watch(form, () => { dirty.value = true }, { deep: true })
@@ -72,7 +84,10 @@ function newTemplate(p: TemplatePurpose = 'flavor') {
   void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="ot-name"]')?.focus())
 }
 // a new template's starting point sets its rules; they can be changed after
-function startFrom(p: TemplatePurpose) { Object.assign(form, { purpose: p, ...startRules(p) }) }
+function startFrom(p: TemplatePurpose) { Object.assign(form, { purpose: p, ...startRules(p), modes: startModes(p), timed: form.timed && (p === 'spec' || p === 'addon') }) }
+function toggleMode(m: OrderNoteMode) { form.modes = form.modes.includes(m) ? form.modes.filter(x => x !== m) : NOTE_MODES.filter(x => x === m || form.modes.includes(x)) }
+// one choice picked to start with when customers pick one
+function setPreset(i: number) { if (form.max_select === 1 && form.rows[i].preset) form.rows.forEach((r, j) => { if (j !== i) r.preset = false }) }
 function addRow() {
   form.rows.push(blankRow())
   void nextTick(() => { const all = document.querySelectorAll<HTMLInputElement>('[data-testid="ot-row-name"]'); all[all.length - 1]?.focus() })
@@ -101,6 +116,7 @@ function errText(e: unknown) {
     if (e.code === 'TEMPLATE_NAME_TAKEN') return t('nt.taken')
     if (e.code === 'TEMPLATE_FREE') return t('ot.free_price')
     if (e.code === 'ITEM_TEMPLATES_FULL') return t('ot.full', { names: (e.details?.names ?? []).join('、') })
+    if (e.code === 'TEMPLATE_PRESETS') return t('ot.presets_over')
   }
   return (e as Error).message
 }
@@ -110,12 +126,14 @@ async function save() {
   if (!isNote.value && (!filled.value.length || filled.value.some(r => !r.name.trim()))) { error.value = t('ot.need_rows'); return }
   busy.value = true
   const n = live.value.length
+  const timed = canTime.value && form.timed
   const body = { purpose: form.purpose, name: form.name, title: form.title, title_en: form.title_en, icon: form.icon,
-    min_select: isNote.value ? 0 : Math.min(form.min_select, n), max_select: isNote.value ? 0 : Math.min(form.max_select, n),
-    allow_qty: form.priced && form.max_select !== 1 && form.allow_qty, priced: !isNote.value && form.priced,
-    max_chars: form.max_chars, placeholder: form.placeholder,
-    items: filled.value.map(r => ({ id: r.id, code: r.code, name: r.name, name_en: r.name_en, price: form.priced && !isNote.value ? toMinor(r.price ?? 0) : 0,
-      sold_out: r.sold_out, active: !r.off })) }
+    min_select: isNote.value || isOrder.value ? 0 : Math.min(form.min_select, n), max_select: isNote.value ? 0 : Math.min(form.max_select, n),
+    allow_qty: priced.value && form.max_select !== 1 && form.allow_qty, priced: priced.value,
+    max_chars: form.max_chars, placeholder: form.placeholder, timed, modes: isOrder.value ? form.modes : [],
+    items: filled.value.map(r => ({ id: r.id, code: r.code, name: r.name, name_en: r.name_en, price: priced.value ? toMinor(r.price ?? 0) : 0,
+      sold_out: r.sold_out, active: !r.off, extra_min: timed ? Math.max(0, Math.min(600, Math.round(Number(r.mins) || 0))) : 0,
+      preset: priced.value && r.preset && !r.off && !r.sold_out })) }
   if (body.max_select && body.max_select < Math.max(body.min_select, 1)) body.max_select = Math.max(body.min_select, 1)
   try {
     const r = form.id ? await put<{ id: number }>(`${props.base}/option-templates/${form.id}`, body)
@@ -144,23 +162,38 @@ function togglePv(i: number) {
   pv.value = pvOn.value
   if (!form.max_select || isNote.value || pv.value.length < form.max_select) pv.value = [...pv.value, i]
 }
+// the choices picked to start with, as customers first see them
+function presetPicks() { return live.value.flatMap((r, i) => priced.value && r.preset && !r.sold_out ? [i] : []) }
 // a choice marked sold out after it was picked drops out of the picture
 const pvOn = computed(() => pv.value.filter(i => live.value[i] && !live.value[i].sold_out))
-const pvSum = computed(() => form.priced ? pvOn.value.reduce((s, i) => s + toMinor(live.value[i].price ?? 0), 0) : 0)
+const pvSum = computed(() => priced.value ? pvOn.value.reduce((s, i) => s + toMinor(live.value[i].price ?? 0), 0) : 0)
+const pvMins = computed(() => canTime.value && form.timed ? pvOn.value.reduce((s, i) => s + (Number(live.value[i].mins) || 0), 0) : 0)
 
-// ---- ready-made templates ----
-const starters = reactive<{ open: boolean; list: StarterTemplate[]; chosen: string[]; busy: boolean }>({ open: false, list: [], chosen: [], busy: false })
+// ---- ready-made templates, by industry ----
+const starters = reactive<{ open: boolean; list: StarterTemplate[]; sets: StarterSet[]; set: string; chosen: string[]; busy: boolean }>(
+  { open: false, list: [], sets: [], set: '', chosen: [], busy: false })
 async function openStarters() {
   try {
-    starters.list = (await get<{ starters: StarterTemplate[] }>(`${props.base}/option-templates/starters`)).starters
-    starters.chosen = []
-    starters.open = true
+    const r = await get<{ starters: StarterTemplate[]; sets: StarterSet[]; set: string }>(`${props.base}/option-templates/starters`)
+    Object.assign(starters, { list: r.starters, sets: r.sets, chosen: [], open: true })
+    pickSet(r.set)
   } catch (e) { error.value = (e as Error).message }
 }
+// an industry ticks its templates the store does not have yet and shows them first
+function pickSet(key: string) {
+  starters.set = key
+  const set = starters.sets.find(x => x.key === key)
+  starters.chosen = set ? set.templates.filter(k => !starters.list.find(s => s.key === k)?.added) : []
+}
+const curSet = computed(() => starters.sets.find(x => x.key === starters.set) ?? null)
+const shownStarters = computed(() => {
+  const set = curSet.value
+  return set ? set.templates.map(k => starters.list.find(s => s.key === k)).filter(s => !!s) : starters.list
+})
 async function addStarters() {
   starters.busy = true
   try {
-    const r = await post<{ ids: number[] }>(`${props.base}/option-templates/starters`, { keys: starters.chosen })
+    const r = await post<{ ids: number[] }>(`${props.base}/option-templates/starters`, { keys: starters.chosen, set: starters.set })
     starters.open = false
     await load(r.ids[0] ?? sel.value)
     emit('changed')
@@ -188,6 +221,7 @@ async function saveApply() {
 }
 const allItems = computed(() => props.cats.flatMap(c => c.items))
 const linked = computed(() => isNote.value ? allItems.value : (current.value?.item_ids ?? []).map(id => allItems.value.find(i => i.id === id)).filter(i => !!i))
+const starterLine = (s: StarterTemplate) => s.items.map(x => x.name + (x.price ? ' +' + m(x.price) : '') + (x.extra_min ? ' ' + minsText(x.extra_min) : '')).join('、')
 const m = (minor: number) => money(minor, props.cur)
 const sym = computed(() => currencySymbol(props.cur))
 const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinned') : t('ot.p.' + p)
@@ -211,7 +245,8 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             <button v-for="x in s.list" :key="x.id" class="tp-li" :class="{ on: sel === x.id }" :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
               <span class="tp-ico">{{ x.icon || '➕' }}</span>
               <span class="grow"><b>{{ x.name }}</b><small>{{ lineOf(x) }}</small>
-                <small class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
+                <small v-if="x.purpose === 'order_note'" class="tp-useline">{{ modesOf(x) }}</small>
+                <small v-else class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
             </button>
           </template>
           <button v-if="sel === -1" class="tp-li on"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></button>
@@ -251,6 +286,17 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               <label class="field"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!canEdit" data-testid="ot-max-chars" /></label>
               <label class="field wide"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!canEdit" data-testid="ot-placeholder" /></label>
             </template>
+            <template v-else-if="isOrder">
+              <label class="field"><span>{{ t('ot.max') }}</span>
+                <select v-model.number="form.max_select" :disabled="!canEdit" data-testid="ot-max">
+                  <option :value="0">{{ t('tp.max_any') }}</option>
+                  <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
+                </select></label>
+              <div class="wide ot-modes" data-testid="ot-modes"><span class="ot-ml">{{ t('ot.modes') }}</span>
+                <label v-for="md in NOTE_MODES" :key="md" class="ot-mode" :class="{ on: form.modes.includes(md) }" :data-testid="`ot-mode-${md}`">
+                  <input type="checkbox" :checked="form.modes.includes(md)" :disabled="!canEdit" @change="toggleMode(md)" />{{ t('ot.m.' + md) }}</label>
+                <small class="muted">{{ t('ot.modes_hint') }}</small></div>
+            </template>
             <template v-else>
               <label class="field"><span>{{ t('ot.min') }}</span>
                 <select v-model.number="form.min_select" :disabled="!canEdit" data-testid="ot-min">
@@ -265,21 +311,29 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
               <label class="check wide"><input v-model="form.priced" type="checkbox" :disabled="!canEdit" data-testid="ot-priced" />{{ t('ot.priced') }}
                 <small class="muted">{{ t('ot.priced_hint') }}</small></label>
               <label v-if="form.priced && form.max_select !== 1" class="check wide"><input v-model="form.allow_qty" type="checkbox" :disabled="!canEdit" data-testid="ot-qty" />{{ t('ot.allow_qty') }}</label>
+              <label v-if="canTime" class="check wide"><input v-model="form.timed" type="checkbox" :disabled="!canEdit" data-testid="ot-timed" />{{ t('ot.timed') }}
+                <small class="muted">{{ t('ot.timed_hint') }}</small></label>
             </template>
           </div>
 
           <div class="tp-sec"><h3>{{ isNote ? t('ot.tags') : t('ot.rows') }}</h3><span class="muted small">{{ isNote ? t('ot.tags_hint') : '' }}</span></div>
           <div v-if="form.rows.length" class="tp-tablewrap">
             <table class="tp-rows">
-              <thead><tr><th v-if="form.priced && !isNote" class="cd">{{ t('tp.col_code') }}</th><th>{{ t('tp.col_name') }}</th>
-                <th v-if="form.priced && !isNote" class="pr">{{ t('tp.col_price') }} ({{ cur }})</th>
+              <thead><tr><th v-if="priced" class="cd">{{ t('tp.col_code') }}</th><th>{{ t('tp.col_name') }}</th>
+                <th v-if="priced" class="pr">{{ t('tp.col_price') }} ({{ cur }})</th>
+                <th v-if="canTime && form.timed" class="mn">{{ t('ot.col_min') }}</th>
+                <th v-if="priced" class="so">{{ t('ot.col_preset') }}</th>
                 <th v-if="!isNote" class="so">{{ t('tp.col_sold') }}</th><th class="so">{{ t('ot.col_off') }}</th><th class="x"></th></tr></thead>
               <tbody>
                 <tr v-for="(r, i) in form.rows" :key="i" :class="{ sold: r.sold_out || r.off }" data-testid="ot-row">
-                  <td v-if="form.priced && !isNote" class="cd"><input v-model="r.code" maxlength="12" placeholder="T01" :disabled="!canEdit" data-testid="ot-code" @input="r.code = r.code.toUpperCase().replace(/\s/g, '')" /></td>
-                  <td><input v-model="r.name" maxlength="30" :disabled="!canEdit" data-testid="ot-row-name" @keydown.enter.prevent="!(form.priced && !isNote) && enterRow(i)" /></td>
-                  <td v-if="form.priced && !isNote" class="pr"><span class="tp-money"><em>{{ sym }}</em><input v-model.number="r.price" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!canEdit"
+                  <td v-if="priced" class="cd"><input v-model="r.code" maxlength="12" placeholder="T01" :disabled="!canEdit" data-testid="ot-code" @input="r.code = r.code.toUpperCase().replace(/\s/g, '')" /></td>
+                  <td><input v-model="r.name" maxlength="30" :disabled="!canEdit" data-testid="ot-row-name" @keydown.enter.prevent="!priced && enterRow(i)" /></td>
+                  <td v-if="priced" class="pr"><span class="tp-money"><em>{{ sym }}</em><input v-model.number="r.price" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!canEdit"
                     data-testid="ot-price" @keydown.enter.prevent="enterRow(i)" /></span></td>
+                  <td v-if="canTime && form.timed" class="mn"><input v-model.number="r.mins" type="number" min="0" max="600" step="5" placeholder="0" :disabled="!canEdit"
+                    data-testid="ot-mins" /></td>
+                  <td v-if="priced" class="so"><input v-model="r.preset" type="checkbox" :disabled="!canEdit || !r.name.trim() || r.off || r.sold_out" :aria-label="t('ot.col_preset')"
+                    data-testid="ot-preset" @change="setPreset(i)" /></td>
                   <td v-if="!isNote" class="so"><input v-model="r.sold_out" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('tp.col_sold')" data-testid="ot-sold" /></td>
                   <td class="so"><input v-model="r.off" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('ot.col_off')" data-testid="ot-off" /></td>
                   <td class="x"><button v-if="canEdit" class="tp-rm" :title="t('delete')" :aria-label="t('delete')" @click="removeRow(i)">✕</button></td>
@@ -289,7 +343,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
           </div>
           <button v-if="canEdit && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
 
-          <div v-if="current && !isNote" class="tp-use">
+          <div v-if="current && !isNote && !isOrder" class="tp-use">
             <div class="tp-sec"><h3>{{ t('mx.linked') }}</h3><span class="tp-count">{{ t('mx.linked_n', { n: current.item_ids.length }) }}</span><span class="grow"></span>
               <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
             <div class="tp-chiprow" data-testid="ot-use">
@@ -305,7 +359,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
             <button v-if="form.id && !isNote" class="tp-del" data-testid="ot-delete" @click="remove">{{ t('tp.delete') }}</button>
             <div class="muted small">{{ t('mx.sync_hint') }}</div>
           </div>
-          <button v-if="form.id && !isNote" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
+          <button v-if="form.id && !isNote && !isOrder" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
           <button class="btn primary" :disabled="busy || !form.name.trim() || !form.title.trim()" data-testid="ot-save" @click="save">{{ t('mx.save_changes') }}</button>
         </div>
       </section>
@@ -317,23 +371,26 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
           <div class="tp-pvbox warm">
             <div class="tp-pvt"><b>{{ form.title.trim() || '—' }}</b>
               <span class="muted small">{{ isNote ? t('nt.chars', { n: [...pvText].length, max: form.max_chars || 50 }) : ruleOf(form) }}</span></div>
-            <div class="tp-chips" :class="{ tags: !form.priced || isNote }">
+            <div class="tp-chips" :class="{ tags: !priced }">
               <button v-for="(r, i) in live" :key="i" type="button" class="tp-chip" :class="{ on: pvOn.includes(i), off: r.sold_out }" :disabled="r.sold_out"
                 :aria-pressed="pvOn.includes(i)" data-testid="ot-pv-opt" @click="togglePv(i)">
-                <span v-if="form.priced && !isNote" class="ck" aria-hidden="true">{{ pvOn.includes(i) ? '✓' : '' }}</span>
+                <span v-if="priced" class="ck" aria-hidden="true">{{ pvOn.includes(i) ? '✓' : '' }}</span>
                 <span class="nm">{{ r.name || '—' }}</span>
-                <small v-if="form.priced && !isNote && toMinor(r.price ?? 0)">+{{ m(toMinor(r.price ?? 0)) }}</small>
+                <small v-if="canTime && form.timed && Number(r.mins)" class="mn">{{ minsText(Number(r.mins)) }}</small>
+                <small v-if="priced && toMinor(r.price ?? 0)">+{{ m(toMinor(r.price ?? 0)) }}</small>
                 <span v-if="r.sold_out" class="so">{{ t('mx.sold_out') }}</span>
               </button>
             </div>
             <textarea v-if="isNote" v-model="pvText" class="ot-pvnote" rows="2" :maxlength="form.max_chars || 50" :placeholder="form.placeholder" data-testid="ot-pv-note"></textarea>
-            <div v-if="form.priced && !isNote" class="tp-pvsum">
+            <div v-if="isOrder" class="muted small" style="margin-top:8px">{{ t('ot.order_hint') }}</div>
+            <div v-if="priced" class="tp-pvsum">
               <span>{{ t('mx.tp_pv_picked', { n: pvOn.length }) }}</span><span class="grow"></span>
+              <span v-if="pvMins" class="mn" data-testid="ot-pv-mins">{{ minsText(pvMins) }}</span>
               <b data-testid="ot-pv-sum">+{{ m(pvSum) }}</b>
             </div>
           </div>
         </div>
-        <div v-if="current && !isNote" class="tp-card tp-linked">
+        <div v-if="current && !isNote && !isOrder" class="tp-card tp-linked">
           <div class="tp-pvh"><b>{{ t('mx.linked') }} <span class="muted" style="font-weight:500">{{ t('mx.linked_n', { n: linked.length }) }}</span></b>
             <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.manage') }}</button></div>
           <div v-for="it in linked.slice(0, 6)" :key="it.id" class="tp-lk">
@@ -350,16 +407,28 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
       <div class="sheet center tp-apply" data-testid="ot-starter-sheet">
         <div class="sheet-head"><h2>{{ t('nt.starters') }}</h2><div class="muted small">{{ t('nt.starters_hint') }}</div></div>
         <div class="sheet-body">
-          <label v-for="s in starters.list" :key="s.key" class="ot-st" :class="{ on: starters.chosen.includes(s.key), off: s.added }" :data-testid="`ot-starter-${s.key}`">
+          <div class="ot-sets" data-testid="ot-sets"><span class="muted small">{{ t('ot.industry') }}</span>
+            <button v-for="x in starters.sets" :key="x.key" type="button" class="ot-set" :class="{ on: starters.set === x.key }" :data-testid="`ot-set-${x.key}`"
+              @click="pickSet(x.key)">{{ x.icon }} {{ x.name }}</button>
+            <button type="button" class="ot-set" :class="{ on: !starters.set }" data-testid="ot-set-all" @click="pickSet('')">{{ t('ot.industry_all') }}</button>
+          </div>
+          <p v-if="curSet" class="muted small ot-sethint">{{ t('ot.industry_hint') }}</p>
+          <label v-for="s in shownStarters" :key="s.key" class="ot-st" :class="{ on: starters.chosen.includes(s.key), off: s.added }" :data-testid="`ot-starter-${s.key}`">
             <input v-model="starters.chosen" type="checkbox" :value="s.key" :disabled="s.added" />
             <div><b>{{ s.icon }} {{ s.name }}</b> <span class="muted small">{{ t('ot.p.' + s.purpose) }}</span>
               <span v-if="s.added" class="tag" style="margin-inline-start:6px">{{ t('nt.added') }}</span>
-              <small>{{ s.items.map(x => x.name + (x.price ? ' +' + m(x.price) : '')).join('、') }}</small></div>
+              <small>{{ starterLine(s) }}</small>
+              <small v-if="s.modes?.length">{{ modesOf(s) }}</small></div>
           </label>
+          <div v-if="curSet && (curSet.note_title || curSet.note_tags.length)" class="ot-st note" data-testid="ot-set-note">
+            <span aria-hidden="true">📝</span>
+            <div><b>{{ t('ot.industry_note', { title: curSet.note_title || note?.title || '' }) }}</b>
+              <small v-if="curSet.note_tags.length">{{ curSet.note_tags.join(' · ') }}</small></div>
+          </div>
         </div>
         <div class="sheet-foot row">
           <button class="btn grow" @click="starters.open = false">{{ t('cancel') }}</button>
-          <button class="btn primary grow" :disabled="!starters.chosen.length || starters.busy" data-testid="ot-starters-add" @click="addStarters">{{ t('nt.add_n', { n: starters.chosen.length }) }}</button>
+          <button class="btn primary grow" :disabled="(!starters.chosen.length && !curSet?.note_tags.length) || starters.busy" data-testid="ot-starters-add" @click="addStarters">{{ t('nt.add_n', { n: starters.chosen.length }) }}</button>
         </div>
       </div>
     </div>
@@ -415,7 +484,19 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 .tp-saved { background: #e6f2e2; color: #2f7a2a; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; }
 .tp-dirty { background: #fdf0d8; color: #9a5b06; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; }
 .tp-eb { padding: 6px 20px 16px; display: grid; gap: 10px; }
-.ot-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ot-starts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ot-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 10px; }
+.ot-modes .ot-ml { color: #3b2418; font-weight: 600; font-size: 14px; margin-inline-end: 4px; }
+.ot-modes small { flex-basis: 100%; }
+.ot-mode { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 14px; }
+.ot-mode.on { border-color: var(--brand); background: var(--pink); color: var(--brand); font-weight: 600; }
+.ot-sets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.ot-sets > .small { flex-basis: 100%; }
+.ot-set { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
+.ot-set.on { border-color: var(--brand); background: var(--pink); color: var(--brand); font-weight: 700; }
+.ot-sethint { margin: 0 0 8px; }
+.ot-st.note { background: #fdf3e2; border-style: dashed; cursor: default; }
+.tp-chip .mn, .tp-pvsum .mn { color: #6f5a4b; font-weight: 600; white-space: nowrap; }
 .ot-starts > .small { grid-column: 1 / -1; }
 .ot-start { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; text-align: start; font: inherit; cursor: pointer; color: var(--ink); }
 .ot-start small { display: block; color: #6f5a4b; font-size: 12.5px; margin-top: 2px; }
@@ -437,13 +518,13 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
 .tp-sec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tp-sec h3 { font-size: 17px; color: #2f1810; }
 .tp-count { background: var(--pink); color: var(--brand); border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 700; }
-.tp-tablewrap { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tp-tablewrap { border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
 .tp-rows { width: 100%; border-collapse: collapse; }
 .tp-rows th { background: #f4ebde; font-size: 13.5px; font-weight: 600; color: #3b2418; text-align: start; padding: 8px 6px; }
 .tp-rows td { padding: 6px; border-top: 1px solid #f0e6d8; }
 .tp-rows input:not([type=checkbox]) { width: 100%; min-width: 0; background: #fff; padding: 6px 9px; }
 .tp-rows .cd { width: 92px; } .tp-rows .pr { width: 140px; }
-.tp-rows .so { width: 56px; text-align: center; } .tp-rows .x { width: 40px; text-align: center; }
+.tp-rows .so { width: 56px; text-align: center; } .tp-rows .x { width: 40px; text-align: center; } .tp-rows .mn { width: 86px; }
 .tp-rows tr.sold td { background: #f7f2ea; }
 .tp-rows tr.sold input:not([type=checkbox]), .tp-rows tr.sold .tp-money { color: #a8927f; background: #f7f2ea; }
 .tp-money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding-inline-start: 8px; }
@@ -498,6 +579,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   .tp-wrap { grid-template-columns: 250px minmax(0, 1fr); }
   .tp-right { grid-column: 2; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
   .grid3 { grid-template-columns: 1fr 1fr; }
+  .ot-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 760px) {
   .tp-wrap { grid-template-columns: 1fr; }
@@ -512,7 +594,7 @@ const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinne
   .tp-ef { padding: 12px; } .tp-ef .btn { flex: 1 1 auto; } .tp-ef > .grow { flex-basis: 100%; }
   .grid3 { grid-template-columns: 1fr; }
   .ot-starts { grid-template-columns: 1fr; }
-  .tp-rows .cd { width: 70px; } .tp-rows .pr { width: 96px; } .tp-rows .so { width: 44px; } .tp-rows .x { width: 30px; }
+  .tp-rows .cd { width: 70px; } .tp-rows .pr { width: 96px; } .tp-rows .so { width: 44px; } .tp-rows .x { width: 30px; } .tp-rows .mn { width: 60px; }
   .tp-rows th, .tp-rows td { padding: 5px 3px; }
   .tp-rows input:not([type=checkbox]) { padding: 6px 5px; }
 }

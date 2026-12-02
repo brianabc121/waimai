@@ -16,9 +16,11 @@ interface CartState { slug: string; service: 'delivery' | 'pickup'; zoneId: numb
   lat: number | null; lng: number | null; placeLabel: string
   // The saved address this order goes to (logged-in customers).
   addressId: number | null
-  name: string; addressLine: string; addressUnit: string; addressNote: string; note: string }
+  name: string; addressLine: string; addressUnit: string; addressNote: string; note: string
+  // tags picked from the store's notes for the whole order (整单备注)
+  noteTags: number[] }
 
-const empty = (slug: string): CartState => ({ slug, service: 'delivery', zoneId: null, lines: [], basket: 1, lat: null, lng: null, placeLabel: '', addressId: null, name: '', addressLine: '', addressUnit: '', addressNote: '', note: '' })
+const empty = (slug: string): CartState => ({ slug, service: 'delivery', zoneId: null, lines: [], basket: 1, lat: null, lng: null, placeLabel: '', addressId: null, name: '', addressLine: '', addressUnit: '', addressNote: '', note: '', noteTags: [] })
 
 export const cart = reactive<CartState>(empty(''))
 
@@ -30,6 +32,7 @@ export function useCart(slug: string) {
     Object.assign(cart, empty(slug), saved, { slug })
     // Carts saved before baskets existed have none.
     if (!(cart.basket >= 1 && cart.basket <= MAX_BASKETS)) cart.basket = 1
+    if (!Array.isArray(cart.noteTags)) cart.noteTags = []
     for (const l of cart.lines) {
       if (!(l.basket >= 1 && l.basket <= MAX_BASKETS)) l.basket = 1
       if (!Array.isArray(l.note_tags)) l.note_tags = []

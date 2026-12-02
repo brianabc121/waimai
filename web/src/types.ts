@@ -29,7 +29,10 @@ export type LatLngPair = [number, number]
 export interface Zone { id: number; name: string; name_en: string; fee: number; min_order: number; active: boolean; sort: number
   polygon: LatLngPair[]; color: string; eta_minutes: number | null }
 // name_tr and the like: the text in the customer's language, when it differs (customer pages only)
-export interface Option { id: number; name: string; name_en: string; price_delta: number; sold_out: boolean; name_tr?: string; code?: string }
+export interface Option { id: number; name: string; name_en: string; price_delta: number; sold_out: boolean; name_tr?: string; code?: string
+  // from an option template: minutes it adds (services), picked to start
+  // with, the item set its own price (T3), the template's choice
+  extra_min?: number; preset?: boolean; price_custom?: boolean; template_item_id?: number }
 export interface OptionGroup { id: number; name: string; name_en: string; min_select: number; max_select: number; options: Option[]; name_tr?: string
   // set when the group comes from a priced option template (选项模板); qty:
   // one choice may be taken more than once (珍珠 ×2); pos orders it among the
@@ -38,11 +41,23 @@ export interface OptionGroup { id: number; name: string; name_en: string; min_se
 // Option templates (docs/OPTION_TEMPLATE_DESIGN.md): a set of choices a store
 // names itself; purpose is where it started, item_note the note every item has.
 export type TemplatePurpose = 'spec' | 'addon' | 'flavor' | 'order_note' | 'item_note'
-export interface OptionTemplateItem { id: number; code: string; name: string; name_en: string; price: number; sold_out: boolean; active: boolean }
+export interface OptionTemplateItem { id: number; code: string; name: string; name_en: string; price: number; sold_out: boolean; active: boolean
+  extra_min?: number; preset?: boolean }
+// Where a note for the whole order is offered.
+export type OrderNoteMode = 'delivery' | 'pickup' | 'dine_in' | 'manual' | 'booking'
 export interface OptionTemplate { id: number; purpose: TemplatePurpose; name: string; title: string; title_en: string; icon: string
   min_select: number; max_select: number; allow_qty: boolean; priced: boolean; free_text: boolean; max_chars: number; placeholder: string
+  // timed: the choices may add minutes (services); modes: where a note for
+  // the whole order is offered
+  timed?: boolean; modes?: OrderNoteMode[]
   sort: number; items: OptionTemplateItem[]; item_ids: number[]; updated_at: string }
-export interface StarterTemplate { key: string; icon: string; purpose: TemplatePurpose; name: string; items: OptionTemplateItem[]; added: boolean }
+export interface StarterTemplate { key: string; icon: string; purpose: TemplatePurpose; name: string; title: string; timed?: boolean
+  items: OptionTemplateItem[]; modes?: OrderNoteMode[]; added: boolean }
+// An industry's examples: its templates and the item note's title and tags.
+export interface StarterSet { key: string; icon: string; name: string; templates: string[]; note_title?: string; note_tags: string[] }
+// What one item changes of a priced template's choice (T3): its own price
+// (null follows the template), or left off this item.
+export interface OptionOverride { template_item_id: number; price: number | null; hidden: boolean }
 export interface Item {
   id: number; category_id: number; name: string; name_en: string; description: string; image_url: string
   price: number; published: boolean; sold_out: boolean; stock_qty: number | null; needs_prep: boolean
@@ -58,6 +73,8 @@ export interface Item {
   // them: every item has it). Priced ones are in groups; free ones and the
   // item note (last, free set) are in notes.
   template_ids?: number[]; notes?: NoteGroup[]
+  // what the item changes of its templates' choices (back office only)
+  template_overrides?: OptionOverride[]
   // delivery platform prices by platform id (minor units): set by hand, and
   // what the store's markup gives (back office only)
   platform_prices?: Record<number, number>; platform_auto?: Record<number, number>
@@ -70,6 +87,9 @@ export interface NoteGroup { id: number; name: string; name_en: string; multi: b
 // A chosen tag as the order line keeps it, under the template's title then;
 // note marks the item note's tags.
 export interface LineNoteTag { id: number; group: string; name: string; group_tr?: string; name_tr?: string; note?: boolean }
+// A note for the whole order as a store offers it: tags only, the words go
+// into the order's note.
+export interface OrderNote extends NoteGroup { modes: OrderNoteMode[] }
 export interface Category { id: number; name: string; name_en: string; sort: number; required?: boolean; items: Item[]; name_tr?: string }
 // How many of an item may be bought: on one order, by one customer in a day.
 export interface ItemLimit { item_id: number; per_order?: number; per_day?: number }
@@ -95,6 +115,8 @@ export interface Storefront { branch: Branch; brand?: BrandRef | null; zones: Zo
   sales: number; rating: ReviewSummary; media?: PromoMedia[]
   // some of the menu is shown machine translated
   machine_translated?: boolean
+  // the store's notes for the whole order (整单备注) and where each is offered
+  order_notes?: OrderNote[]
   // opened with the owner's link to try ordering while the store gets ready
   try_mode?: boolean
   // the address search engines should know the page by (docs/SEO_DESIGN.md §5.2)
@@ -177,6 +199,8 @@ export interface Order {
   // from the saved address: who to call (may differ from the account that ordered), other ways to reach them, a photo of the door
   contact_phone: string; contact_title: '' | 'mr' | 'ms'; contact_wechat: string; contact_telegram: string; contact_line: string; contact_whatsapp: string; address_photo: boolean
   address_note: string; note: string; currency: string; totals: Totals; payment_method: string
+  // tags of the store's notes for the whole order picked (整单备注), never money
+  note_tags?: LineNoteTag[]
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null

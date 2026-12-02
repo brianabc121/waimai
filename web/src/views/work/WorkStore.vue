@@ -12,6 +12,7 @@ import { currentRole, reloadUser, session } from '../../session'
 import type { Order, OrderItem } from '../../types'
 import { duty, loadDuty, setDuty } from './duty'
 import '../staff/strings'
+import { orderNoteText } from '../../notes'
 
 const props = defineProps<{ tab: 'tasks' | 'done'; riderTasks: number }>()
 const emit = defineEmits<{ count: [n: number]; switch: [] }>()
@@ -153,7 +154,7 @@ const handoff = (o: Order) => run(() => post(`/merchant/orders/${o.id}/handoff`)
         <div class="sheet-head row between"><h2>{{ packOrder.public_no }} <span class="tag brand">{{ t(packOrder.service_type) }}</span></h2>
           <button class="btn link" @click="packId = 0">✕</button></div>
         <div class="sheet-body stack">
-          <div v-if="packOrder.note" class="banner warn small">{{ t('order_note') }}: {{ packOrder.note }}</div>
+          <div v-if="orderNoteText(packOrder)" class="banner warn small">{{ t('order_note') }}: {{ orderNoteText(packOrder) }}</div>
           <label v-for="it in live(packOrder)" :key="it.id" class="check" style="align-items:flex-start">
             <input type="checkbox" :checked="pk.ticked.has(it.id)" @change="tick(it)" />
             <span><span v-if="packOrder.items.some(x => x.basket > 1)" class="tag info" style="margin-inline-end:4px">{{ t('basket_short', { n: it.basket }) }}</span><b>{{ it.qty }} × {{ both(it.name, it.name_en) }}</b>

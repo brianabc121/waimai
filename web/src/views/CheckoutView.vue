@@ -6,6 +6,7 @@ import { storeStored, type StoredOffers } from '../stored'
 import { cartTagRows, lineTagRows, type TagRow } from '../notes'
 import { fromCart, fromLineOptions, type Extras } from '../extras'
 import LineExtras from './LineExtras.vue'
+import NotePicker from './NotePicker.vue'
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { endRelay, relayOf } from '../relay'
@@ -101,7 +102,7 @@ function bookChanged(list: Address[]) {
 // finds the first try instead of making a second order.
 const keys = stableKey(sessionStorage, 'order-key:' + props.slug)
 const orderPrint = () => ({ service: cart.service, zone: cart.zoneId, address: delivery.value ? cart.addressId : null, items: quoteItems(),
-  when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, credit: useCredit.value, relay: relay.value?.id ?? 0 })
+  when: scheduled.value || null, coupons: couponIds.value, name: delivery.value ? '' : cart.name, note: cart.note, tags: orderTagIds.value, credit: useCredit.value, relay: relay.value?.id ?? 0 })
 // An order request that was never answered may have gone through. Its key
 // is kept until that is known.
 const pendingName = 'order-pending:' + props.slug
@@ -213,6 +214,13 @@ const loaded = ref(false)
 
 // ---- what is shown ----
 const cur = computed(() => quote.value?.currency ?? store.value?.branch.currency)
+// the store's notes for the whole order offered for this way of ordering
+// (整单备注); picks no longer offered drop out
+const orderNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes(cart.service)))
+const orderTagIds = computed(() => {
+  const live = new Set(orderNotes.value.flatMap(n => n.tags.map(x => x.id)))
+  return cart.noteTags.filter(id => live.has(id))
+})
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
 interface Shown extends Extras { item_id: number; name: string; rows: TagRow[]; qty: number; total: number | null; basket: number; gift?: boolean }
 // The dishes as priced by the server; before there is a price (no address
@@ -279,7 +287,7 @@ async function submit() {
     if (await confirmPending(idemKey)) return
     const r = await post(`/stores/${props.slug}/orders`, {
       // a delivery takes the name and the address from the saved address
-      quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note,
+      quote_id: quote.value.id, customer_name: delivery.value ? '' : cart.name, note: cart.note, note_tag_ids: orderTagIds.value,
       use_credit: credit.value > 0, credit_expected: credit.value > 0 ? credit.value : undefined,
       came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': idemKey })
@@ -374,6 +382,8 @@ async function submit() {
 
       <div class="card co-card co-note">
         <label class="field" style="margin:0"><span>{{ t('order_note') }}</span><input v-model="cart.note" maxlength="300" :placeholder="t('co.note_ph')" /></label>
+        <NotePicker v-if="orderNotes.length" class="co-ntags" :groups="orderNotes" :model-value="orderTagIds" data-testid="co-order-notes"
+          @update:model-value="cart.noteTags = $event" />
       </div>
 
       <div class="card co-card co-pay">
@@ -555,6 +565,7 @@ async function submit() {
 
 .co-note .field > span { font-size: 15px; font-weight: 600; color: var(--ink); }
 .co-note input { background: #fff; }
+.co-ntags { margin-top: 10px; }
 .co-paywith { display: flex; align-items: center; gap: 12px; }
 .co-upsell { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #fff1d6; border: 1px dashed #e3b766;
   color: #7a3e00; font-size: 13px; text-decoration: none; }

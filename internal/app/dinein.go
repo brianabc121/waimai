@@ -473,6 +473,10 @@ type BatchInput struct {
 	Lang string `json:"lang"`
 	// RoundTags are notes for the whole round (drinks first); staff only.
 	RoundTags []string `json:"round_tags"`
+	// NoteTagIDs are the tags a guest picked from the store's notes for the
+	// whole order offered at the table (整单备注, mode dine_in); they join
+	// the table's order.
+	NoteTagIDs []int64 `json:"note_tag_ids"`
 }
 
 // AddBatch sends one round of dishes to the kitchen and appends it to the
@@ -484,6 +488,8 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 	}
 	if source != "staff" {
 		in.RoundTags = nil
+	} else {
+		in.NoteTagIDs = nil
 	}
 	roundTags, err := cleanTags(in.RoundTags)
 	if err != nil {
@@ -555,6 +561,13 @@ func (a *App) AddBatch(ctx context.Context, sessionID int64, source, idemKey str
 		if in.ExpectedTotal != nil && *in.ExpectedTotal != subtotal {
 			return ErrD(http.StatusConflict, "QUOTE_CHANGED", "prices changed, please check the amount again",
 				map[string]any{"total": subtotal})
+		}
+		orderTags, err := pickOrderNotes(ctx, tx, b, "dine_in", in.Lang, in.NoteTagIDs)
+		if err != nil {
+			return err
+		}
+		if err := addOrderNoteTags(ctx, tx, s.OrderID, orderTags); err != nil {
+			return err
 		}
 		if err := reserveStock(ctx, tx, lines); err != nil {
 			return err

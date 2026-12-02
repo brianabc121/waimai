@@ -52,6 +52,7 @@ e2e:
 	$(E2E_NODE) e2e/lostorder.cjs
 	$(E2E_NODE) e2e/dinein.cjs
 	$(E2E_NODE) e2e/optiontemplates.cjs
+	$(E2E_NODE) e2e/optiontemplates2.cjs
 	$(E2E_NODE) e2e/templates.cjs
 	$(E2E_NODE) e2e/admin.cjs
 	$(E2E_NODE) e2e/dinedesk.cjs

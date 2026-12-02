@@ -355,6 +355,13 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		out.Slug = slug
+		// the industry's example option templates and item note tags
+		// (docs/OPTION_TEMPLATE_DESIGN.md §4.6), to change or delete
+		if set := starterSetOf(in.BusinessType); set != nil {
+			if _, err := addStarters(ctx, tx, out.BranchID, set.Templates, set.Key); err != nil {
+				return err
+			}
+		}
 		if cats := businessTypes[in.BusinessType]; len(cats) > 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO branch_categories (branch_id, category_id)
 				SELECT $1, id FROM store_categories WHERE code = ANY($2) AND active ON CONFLICT DO NOTHING`, out.BranchID, cats); err != nil {

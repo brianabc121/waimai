@@ -256,8 +256,14 @@ type Option struct {
 	NameTr string `json:"name_tr,omitempty"`
 	// Code is the choice's code (AC02), for options from an option template.
 	Code string `json:"code,omitempty"`
-	// templateItemID is the template's choice the option was copied from.
-	templateItemID *int64
+	// ExtraMin is how many minutes the choice adds (services); Preset: picked
+	// to start with; PriceCustom: the item set its own price of a template's
+	// choice (T3).
+	ExtraMin    int  `json:"extra_min,omitempty"`
+	Preset      bool `json:"preset,omitempty"`
+	PriceCustom bool `json:"price_custom,omitempty"`
+	// TemplateItemID is the template's choice the option was copied from.
+	TemplateItemID *int64 `json:"template_item_id,omitempty"`
 }
 
 type OptionGroup struct {
@@ -308,6 +314,9 @@ type Item struct {
 	// in Notes with their tags on offer, and the store's item note last.
 	TemplateIDs []int64     `json:"template_ids"`
 	Notes       []NoteGroup `json:"notes"`
+	// TemplateOverrides are what the item changes of its templates' choices
+	// (T3); only the back office's menu fills them in.
+	TemplateOverrides []OptionOverride `json:"template_overrides,omitempty"`
 	// PlatformPrices are the prices set by hand on delivery platforms, by
 	// platform id; only the back office's menu fills them in.
 	PlatformPrices map[int64]int64 `json:"platform_prices,omitempty"`
@@ -438,7 +447,8 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 		return nil, err
 	}
 
-	rows, err = q.Query(ctx, `SELECT o.id, o.group_id, o.name, o.name_en, o.price_delta, o.sold_out, o.code, o.template_item_id
+	rows, err = q.Query(ctx, `SELECT o.id, o.group_id, o.name, o.name_en, o.price_delta, o.sold_out, o.code, o.template_item_id,
+		o.extra_min, o.preset, o.price_custom
 		FROM options o JOIN option_groups g ON g.id = o.group_id JOIN menu_items i ON i.id = g.item_id
 		WHERE i.branch_id=$1 AND NOT i.archived ORDER BY o.sort, o.id`, branchID)
 	if err != nil {
@@ -448,7 +458,8 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	for rows.Next() {
 		var o Option
 		var groupID int64
-		if err := rows.Scan(&o.ID, &groupID, &o.Name, &o.NameEn, &o.PriceDelta, &o.SoldOut, &o.Code, &o.templateItemID); err != nil {
+		if err := rows.Scan(&o.ID, &groupID, &o.Name, &o.NameEn, &o.PriceDelta, &o.SoldOut, &o.Code, &o.TemplateItemID,
+			&o.ExtraMin, &o.Preset, &o.PriceCustom); err != nil {
 			return nil, err
 		}
 		if ref, ok := groups[groupID]; ok {
@@ -461,6 +472,11 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	rows.Close()
 	if err := attachNotes(ctx, q, branchID, items); err != nil {
 		return nil, err
+	}
+	if !publishedOnly {
+		if err := attachOverrides(ctx, q, branchID, byID); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }
@@ -528,6 +544,9 @@ type Storefront struct {
 	Media []Media `json:"media"`
 	// Feed says whether the brand has posts, for the "动态" tab (docs/FEED_PLAZA_DESIGN.md §6.1).
 	Feed StoreFeedInfo `json:"feed"`
+	// OrderNotes are the store's notes for the whole order (整单备注) and
+	// where each is offered: delivery, pickup, dine_in (ordering at a table).
+	OrderNotes []OrderNote `json:"order_notes"`
 	// MachineTranslated: some of the menu is shown machine translated.
 	MachineTranslated bool `json:"machine_translated"`
 	// TryMode: the page was opened with the store's link to try ordering
@@ -651,7 +670,11 @@ func (a *App) StorefrontOf(ctx context.Context, slug string, brandID int64) (*St
 	if err != nil {
 		return nil, err
 	}
+	notes, err := orderNotes(ctx, a.DB, b.ID, "")
+	if err != nil {
+		return nil, err
+	}
 	ref := brand.Ref()
 	return &Storefront{Brand: &ref, Branch: b, Zones: zones, Categories: cats, Promotions: promos, DinePromotions: dinePromos, ItemLimits: limits, DineItemLimits: dineLimits, ItemGifts: gifts, DineItemGifts: dineGifts, Slots: b.Slots(time.Now()), Templates: tpl,
-		Sales: sales, Rating: *rating, Media: media, Feed: feed}, nil
+		Sales: sales, Rating: *rating, Media: media, Feed: feed, OrderNotes: notes}, nil
 }

@@ -14,6 +14,7 @@ import type { Order, OrderItem, Station } from '../types'
 import { timerClass } from '../progress'
 import { addonNo, addons } from '../addon'
 import '../voids'
+import { orderNoteText } from '../notes'
 
 // Voids (docs/VOID_ITEM_DESIGN.md §8.3): a dish already started stays on top
 // in red until a cook taps "got it"; one not started shows struck for a minute.
@@ -197,7 +198,7 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
             <span v-if="!dine(o)" class="tag" :class="timerClass(waited(o), target)">{{ waited(o) }} {{ t('min') }}</span>
             <span v-else class="small muted">{{ o.public_no }}</span>
           </div>
-          <div v-if="o.note" class="banner warn small">{{ t('order_note') }}: {{ o.note }}</div>
+          <div v-if="orderNoteText(o)" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) }}</div>
           <div v-for="it in lines(o)" :key="it.id" class="kline" :class="it.prep_status">
             <div class="grow">
               <div class="kname"><span v-if="baskets(o)" class="tag info" style="margin-inline-end:4px;vertical-align:middle">{{ t('basket_short', { n: it.basket }) }}</span><span v-if="it.rush_at && it.prep_status !== 'ready'" class="tag bad krush" data-testid="k-rush">{{ t('dd.k.rush') }}</span>{{ it.qty }} × {{ both(it.name, it.name_en) }}<span v-if="it.base_name" class="small muted" style="font-weight:400" data-testid="k-base-name">（{{ it.base_name }}）</span><span v-if="dine(o)" class="small muted" style="font-weight:400"> · {{ t('batch_n', { n: it.batch_seq }) }}</span><span v-else-if="it.batch_seq > 1" class="small kadd" data-testid="k-addon-line"> · {{ t('ao.k', { n: addonNo(it.batch_seq) }) }}</span></div>
@@ -253,7 +254,7 @@ const allTicked = (o: Order) => live(o).every(i => check(o).ticked.has(i.id))
               <span class="tag info" v-if="o.scheduled_for" style="margin-inline-start:4px">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span></h2>
             <span class="tag" :class="{ ok: o.packing_status === 'packed', warn: o.packing_status === 'ready_to_pack' }">{{ t('p.' + o.packing_status) }}</span>
           </div>
-          <div v-if="o.note" class="banner warn small">{{ t('order_note') }}: {{ o.note }}</div>
+          <div v-if="orderNoteText(o)" class="banner warn small" data-testid="kds-order-note">{{ t('order_note') }}: {{ orderNoteText(o) }}</div>
 
           <div v-if="addedTo(o) && o.bags && o.packing_status !== 'packed'" class="banner warn small" data-testid="k-repack">{{ t('ao.p.repack') }} · {{ t('bags') }} {{ o.bags }}</div>
           <template v-if="o.packing_status === 'waiting_items'">

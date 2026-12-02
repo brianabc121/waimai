@@ -157,24 +157,27 @@ type Order struct {
 	AddressLine  string `json:"address_line"`
 	// PlaceName is the leading part of AddressLine that names the place (a
 	// tower, a mall); PlaceID is Google's id of it. Both '' for a plain address.
-	PlaceName         string    `json:"place_name"`
-	PlaceID           string    `json:"place_id"`
-	AddressUnit       string    `json:"address_unit"`
-	AddressNote       string    `json:"address_note"`
-	Note              string    `json:"note"`
-	Currency          string    `json:"currency"`
-	Totals            Totals    `json:"totals"`
-	PaymentMethod     string    `json:"payment_method"`
-	AcceptanceStatus  string    `json:"acceptance_status"`
-	PackingStatus     string    `json:"packing_status"`
-	FulfillmentStatus string    `json:"fulfillment_status"`
-	PaymentStatus     string    `json:"payment_status"`
-	DisplayStatus     string    `json:"display_status"`
-	CloseReason       string    `json:"close_reason"`
-	Bags              *int      `json:"bags"`
-	Version           int       `json:"version"`
-	ManifestVersion   int       `json:"manifest_version"`
-	AcceptDeadline    time.Time `json:"accept_deadline"`
+	PlaceName   string `json:"place_name"`
+	PlaceID     string `json:"place_id"`
+	AddressUnit string `json:"address_unit"`
+	AddressNote string `json:"address_note"`
+	Note        string `json:"note"`
+	// NoteTags are the tags of the store's notes for the whole order
+	// (整单备注) picked, under the titles they had then; never money (T2).
+	NoteTags          []LineNoteTag `json:"note_tags"`
+	Currency          string        `json:"currency"`
+	Totals            Totals        `json:"totals"`
+	PaymentMethod     string        `json:"payment_method"`
+	AcceptanceStatus  string        `json:"acceptance_status"`
+	PackingStatus     string        `json:"packing_status"`
+	FulfillmentStatus string        `json:"fulfillment_status"`
+	PaymentStatus     string        `json:"payment_status"`
+	DisplayStatus     string        `json:"display_status"`
+	CloseReason       string        `json:"close_reason"`
+	Bags              *int          `json:"bags"`
+	Version           int           `json:"version"`
+	ManifestVersion   int           `json:"manifest_version"`
+	AcceptDeadline    time.Time     `json:"accept_deadline"`
 	// ScheduledFor is the time the customer asked for (nil = as soon as
 	// possible); ReleaseAt is when the kitchen should start on it.
 	ScheduledFor *time.Time `json:"scheduled_for"`
@@ -323,11 +326,12 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE(to_char(o.shift_day, 'YYYY-MM-DD'), ''), COALESCE(o.shift_def_id, 0),
 	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
-	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind`
+	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
 	t := &o.Totals
+	var noteTags []byte
 	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.PickupCode, &o.Channel, &o.ServiceType,
 		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
@@ -343,10 +347,12 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
-		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind)
+		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags)
 	if err != nil {
 		return nil, err
 	}
+	o.NoteTags = []LineNoteTag{}
+	_ = json.Unmarshal(noteTags, &o.NoteTags)
 	o.Due = max(0, t.Total-o.CreditPaid)
 	// paid in advance, then dishes were added: only the difference is owed
 	if o.PaymentStatus == "unpaid" && o.AmountReceived != nil {
@@ -548,6 +554,9 @@ type PlaceOrderInput struct {
 	AddressUnit  string `json:"address_unit"`
 	AddressNote  string `json:"address_note"`
 	Note         string `json:"note"`
+	// NoteTagIDs are the tags picked from the store's notes for the whole
+	// order offered at checkout for this way of ordering (整单备注).
+	NoteTagIDs []int64 `json:"note_tag_ids"`
 	// UseCredit pays what it can from the customer's balance at the store
 	// (docs/REFUND_BALANCE_DESIGN.md §5.2); CreditExpected is the amount the
 	// checkout page showed: another amount means the balance changed.
@@ -699,6 +708,10 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 		if err := reserveStock(ctx, tx, cur.Lines); err != nil {
 			return err
 		}
+		orderTags, err := pickOrderNotes(ctx, tx, b, cur.ServiceType, cur.Input.Lang, in.NoteTagIDs)
+		if err != nil {
+			return err
+		}
 
 		typ := TypeMall
 		if in.OwnSite {
@@ -759,6 +772,9 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return wrap("insert order", err)
 		}
 		if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
+			return err
+		}
+		if err := addOrderNoteTags(ctx, tx, orderID, orderTags); err != nil {
 			return err
 		}
 		if from := cameFrom(in.CameFrom); from != "" {

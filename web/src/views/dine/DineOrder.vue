@@ -14,7 +14,7 @@ import { useNow } from '../../now'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, newKey, post } from '../../api'
 import { mn, money, t } from '../../i18n'
-import { blocks, cartTags, itemNote, tagsMissing, type Block } from '../../notes'
+import { blocks, cartTags, itemNote, minsOf, presets, tagsMissing, type Block } from '../../notes'
 import type { Bill, DinePresets, Item, OptionGroup, Storefront } from '../../types'
 import NotePicker from '../NotePicker.vue'
 import { presetList, sinceText } from './strings'
@@ -113,7 +113,8 @@ function tapDish(it: Item) {
 const sheet = reactive<{ item: Item | null; chosen: number[]; tags: number[]; note: string; qty: number; editing: string; writing: boolean; text: string }>(
   { item: null, chosen: [], tags: [], note: '', qty: 1, editing: '', writing: false, text: '' })
 function openSheet(it: Item, l?: Line) {
-  Object.assign(sheet, { item: it, chosen: l ? [...l.option_ids] : [], tags: l ? [...l.note_tags] : [], note: l?.note ?? '', qty: l?.qty ?? 1,
+  // a new line starts with the choices the store picked to start with (中杯)
+  Object.assign(sheet, { item: it, chosen: l ? [...l.option_ids] : Object.keys(presets(it)).map(Number), tags: l ? [...l.note_tags] : [], note: l?.note ?? '', qty: l?.qty ?? 1,
     editing: l?.key ?? '', writing: false, text: '' })
 }
 // every dish has its item note, so every line opens again
@@ -313,7 +314,7 @@ const cartOpen = ref(false)
               <div class="dd-chs">
                 <template v-for="o in b.group.options" :key="o.id">
                   <button class="dd-ch" :class="{ on: sheet.chosen.includes(o.id) }" :disabled="o.sold_out" data-testid="dd-opt" @click="toggleOpt(b.group, o.id)">
-                    <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ t('sold_out') }}</small></button>
+                    <i v-if="o.code" class="dd-ocode">{{ o.code }}</i>{{ mn(o) }}<b v-if="portions(o.id) > 1"> ×{{ portions(o.id) }}</b><small v-if="o.extra_min">{{ minsOf(o.extra_min) }}</small><small v-if="o.price_delta">+{{ m(o.price_delta) }}</small><small v-if="o.sold_out">{{ t('sold_out') }}</small></button>
                   <button v-if="b.group.qty && portions(o.id)" class="dd-ch sm" :aria-label="t('ax.less', { name: mn(o) })" data-testid="dd-opt-less" @click="lessOpt(o.id)">−</button>
                 </template>
               </div>

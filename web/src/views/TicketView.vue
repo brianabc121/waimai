@@ -14,7 +14,7 @@ import '../voids'
 import '../orders'
 import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
-import { lineTagRows } from '../notes'
+import { lineTagRows, orderNoteText } from '../notes'
 import { extend } from '../i18n'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
@@ -80,7 +80,7 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <template v-for="c in contactApps(o)" :key="c.field"><br />{{ c.label }} {{ c.value }}</template></p>
     <p v-if="o.service_type === 'delivery'"><AddrText :o="o" :lead="o.zone_name ? o.zone_name + ' · ' : ''" /><br v-if="o.address_note" />{{ o.address_note }}</p>
     <p v-else-if="o.service_type === 'pickup'">{{ t('pickup_code') }}: <b>{{ o.pickup_code }}</b></p>
-    <p v-if="o.note"><b>{{ t('order_note') }}: {{ o.note }}</b></p>
+    <p v-if="orderNoteText(o)"><b>{{ t('order_note') }}: {{ orderNoteText(o) }}</b></p>
     <hr />
     <div v-for="(it, i) in sorted" :key="it.id" class="line">
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>

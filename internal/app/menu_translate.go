@@ -476,21 +476,25 @@ func (m *menuLocale) item(it *Item) {
 		for j := range g.Options {
 			o := &g.Options[j]
 			o.NameTr = m.text("option", o.ID, "name", o.Name, o.NameEn)
-			if o.templateItemID != nil {
-				o.NameTr = m.text("option_item", *o.templateItemID, "name", o.Name, o.NameEn)
+			if o.TemplateItemID != nil {
+				o.NameTr = m.text("option_item", *o.TemplateItemID, "name", o.Name, o.NameEn)
 			}
 		}
 	}
 	for i := range it.Notes {
-		g := &it.Notes[i]
-		g.NameTr = m.text("option_template", g.ID, "title", g.Name, g.NameEn)
-		if g.Placeholder != "" {
-			g.PlaceholderTr = m.text("option_template", g.ID, "placeholder", g.Placeholder, "")
-		}
-		for j := range g.Tags {
-			x := &g.Tags[j]
-			x.NameTr = m.text("option_item", x.ID, "name", x.Name, x.NameEn)
-		}
+		m.noteGroup(&it.Notes[i])
+	}
+}
+
+// noteGroup names a free template and its tags in the customer's language.
+func (m *menuLocale) noteGroup(g *NoteGroup) {
+	g.NameTr = m.text("option_template", g.ID, "title", g.Name, g.NameEn)
+	if g.Placeholder != "" {
+		g.PlaceholderTr = m.text("option_template", g.ID, "placeholder", g.Placeholder, "")
+	}
+	for j := range g.Tags {
+		x := &g.Tags[j]
+		x.NameTr = m.text("option_item", x.ID, "name", x.Name, x.NameEn)
 	}
 }
 
@@ -521,6 +525,9 @@ func (a *App) LocalizeStorefront(ctx context.Context, sf *Storefront, lang strin
 	for i := range sf.Promotions {
 		p := &sf.Promotions[i]
 		p.NameTr = m.text("promotion", p.ID, "name", p.Name, p.NameEn)
+	}
+	for i := range sf.OrderNotes {
+		m.noteGroup(&sf.OrderNotes[i].NoteGroup)
 	}
 	sf.MachineTranslated = m.Machine
 	return nil

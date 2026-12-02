@@ -1,8 +1,8 @@
 // Option templates in the back office (docs/OPTION_TEMPLATE_DESIGN.md §4.5):
 // the texts of the "选项模板" page and of the item form's template block.
 // Texts are [zh, en]; the other languages are in locales/*.json.
-import { extend } from './i18n'
-import type { OptionTemplate, TemplatePurpose } from './types'
+import { extend, t } from './i18n'
+import type { OptionTemplate, OrderNoteMode, TemplatePurpose } from './types'
 
 extend({
   'ot.tab': ['选项模板', 'Option templates'],
@@ -13,6 +13,28 @@ extend({
   'ot.p.spec_hint': ['杯型、份量、时长：一般必选一个，可以加价', 'Cup size, portion, length: usually pick one, may cost extra'],
   'ot.p.addon_hint': ['加料、加项：可以不选，每样加价，可以选几份', 'Toppings, add-ons: optional, each may cost extra, more than one portion'],
   'ot.p.flavor_hint': ['甜度、辣度、冰量：不加钱，点一下就选上', 'Sweetness, spice, ice: free, one tap to pick'],
+  'ot.p.order_note': ['整单备注', 'Order notes'],
+  'ot.p.order_note_hint': ['不要吸管、餐具、到店备注：整张单一次，不加钱', 'No straw, cutlery, visit notes: once per order, free'],
+  'ot.modes': ['用在哪里', 'Offered in'],
+  'ot.modes_hint': ['顾客在这些地方下单时能点选；没勾的地方不出现。顾客自己打的字写在订单备注里。', 'Customers can pick them when ordering in these places. What they type goes into the order note.'],
+  'ot.m.delivery': ['外卖结算', 'Delivery checkout'], 'ot.m.pickup': ['自取结算', 'Pickup checkout'], 'ot.m.dine_in': ['堂食扫码', 'Ordering at the table'],
+  'ot.m.manual': ['代客下单', 'Orders staff take'], 'ot.m.booking': ['预约确认', 'Booking'],
+  'ot.no_modes': ['没勾用在哪里，顾客看不到', 'Not offered anywhere yet'],
+  'ot.timed': ['选项会加时间（服务）', 'Choices add time (services)'],
+  'ot.timed_hint': ['如 90 分钟比 60 分钟多 30 分钟、加项多 15 分钟；只排时间，不加钱。', 'E.g. 90 minutes is 30 more than 60, an add-on 15 more; for the schedule only, never money.'],
+  'ot.col_min': ['加几分钟', 'Extra min'], 'ot.col_preset': ['默认选中', 'Picked'],
+  'ot.mins': ['+{n} 分钟', '+{n} min'],
+  'ot.presets_over': ['默认选中的比最多能选的还多', 'More choices are picked to start with than customers may pick'],
+  'ot.too_few': ['“{title}”要选的比这件商品留下的还多', 'Customers must pick more of "{title}" than this item keeps'],
+  'ot.order_hint': ['顾客在结算页“订单备注”下面点选，不加钱。', 'Customers pick them under the order note at checkout. They never cost anything.'],
+  'ot.industry': ['行业示例', 'By industry'],
+  'ot.industry_hint': ['选你的行业，常用的模板一键勾上；商品备注的常用标签也一起加。', 'Pick your industry to tick its usual templates; the item note\'s common tags come too.'],
+  'ot.industry_note': ['商品备注：{title}', 'Item note: {title}'],
+  'ot.industry_all': ['全部模板', 'All templates'],
+  'ot.ov': ['只改这件商品', 'Only for this item'],
+  'ot.ov_hint': ['某个选项在这件商品上单独改价钱或不卖；改过的以后不跟模板变。', 'Change a choice\'s price on this item or leave it off; a changed one no longer follows the template.'],
+  'ot.ov_custom': ['已单独改价', 'Own price'], 'ot.ov_reset': ['恢复跟模板', 'Follow the template'],
+  'ot.ov_hidden': ['这件不卖', 'Not on this item'], 'ot.ov_tpl': ['模板 {p}', 'Template {p}'],
   'ot.new': ['＋ 新建模板', '+ New template'],
   'ot.start': ['从哪种开始', 'Start from'],
   'ot.edit': ['编辑模板', 'Edit template'], 'ot.new_title': ['新建模板', 'New template'],
@@ -52,14 +74,24 @@ extend({
   'tp.code_twice': ['编号 {code} 重复了', 'Code {code} is used twice'],
 })
 
-export const PURPOSES: TemplatePurpose[] = ['spec', 'addon', 'flavor']
+export const PURPOSES: TemplatePurpose[] = ['spec', 'addon', 'flavor', 'order_note']
+
+// Where a note for the whole order may be offered, in order.
+export const NOTE_MODES: OrderNoteMode[] = ['delivery', 'pickup', 'dine_in', 'manual', 'booking']
 
 // The rules a new template starts with, by where it starts (§4.2).
 export function startRules(p: TemplatePurpose) {
   if (p === 'spec') return { min_select: 1, max_select: 1, priced: true, allow_qty: false }
   if (p === 'addon') return { min_select: 0, max_select: 0, priced: true, allow_qty: true }
+  if (p === 'order_note') return { min_select: 0, max_select: 0, priced: false, allow_qty: false }
   return { min_select: 0, max_select: 1, priced: false, allow_qty: false }
 }
 
+// minsText is what a choice adds to the time, "+15 min", or ''.
+export const minsText = (n?: number) => n ? t('ot.mins', { n }) : ''
+
 // lineOf is a template's one-line summary in lists: its choices.
 export const lineOf = (x: OptionTemplate) => x.items.filter(i => i.active).map(i => i.name).join('、')
+
+// modesOf says where a note for the whole order is offered.
+export const modesOf = (x: { modes?: OrderNoteMode[] }) => x.modes?.length ? x.modes.map(m => t('ot.m.' + m)).join('、') : t('ot.no_modes')

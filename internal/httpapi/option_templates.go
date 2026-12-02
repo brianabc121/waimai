@@ -74,7 +74,7 @@ func (h tplHandlers) starters(c *gin.Context) {
 		return
 	}
 	l, err := h.s.App.StarterOptionTemplates(c, bid)
-	reply(c, gin.H{"starters": l}, err)
+	reply(c, l, err)
 }
 
 func (h tplHandlers) addStarters(c *gin.Context) {
@@ -84,11 +84,13 @@ func (h tplHandlers) addStarters(c *gin.Context) {
 	}
 	var in struct {
 		Keys []string `json:"keys"`
+		// Set is an industry whose item note title and tags come too.
+		Set string `json:"set"`
 	}
 	if !bind(c, &in) {
 		return
 	}
-	ids, err := h.s.App.AddStarterTemplates(c, bid, in.Keys)
+	ids, err := h.s.App.AddStarterTemplates(c, bid, in.Keys, in.Set)
 	reply(c, gin.H{"ids": ids}, err)
 }
 

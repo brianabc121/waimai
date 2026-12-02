@@ -4,30 +4,38 @@
 import { cartTags, hasChoices } from '../notes'
 import { fromCart } from '../extras'
 import ChoiceSheet from './ChoiceSheet.vue'
+import NotePicker from './NotePicker.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { newKey } from '../api'
 import { linePrice, type CartLine } from '../cart'
 import { money, pick, t, mn } from '../i18n'
-import type { BatchLine, Category, Item } from '../types'
+import type { BatchLine, Category, Item, NoteGroup } from '../types'
 import MenuList from './MenuList.vue'
 
 const props = defineProps<{ categories: Category[]; currency: string; busy: boolean; storageKey: string; layout: string
   // what an item comes with (买赠), as a short label
-  dealOf?: (it: Item) => string }>()
-const emit = defineEmits<{ submit: [lines: BatchLine[], expectedTotal: number, key: string] }>()
+  dealOf?: (it: Item) => string
+  // the store's notes for the whole order offered at the table (整单备注)
+  orderNotes?: NoteGroup[] }>()
+const emit = defineEmits<{ submit: [lines: BatchLine[], expectedTotal: number, key: string, noteTagIds: number[]] }>()
 
 // The cart and its idempotency key survive a reload, so a batch whose answer
 // was lost can be sent again under the same key. Any edit makes a new key.
-interface Saved { lines: CartLine[]; key: string }
+interface Saved { lines: CartLine[]; key: string; tags: number[] }
 function restore(): Saved {
   try {
     const v = JSON.parse(sessionStorage.getItem(props.storageKey) || 'null')
-    if (v && Array.isArray(v.lines) && typeof v.key === 'string') return v
+    if (v && Array.isArray(v.lines) && typeof v.key === 'string') return { ...v, tags: Array.isArray(v.tags) ? v.tags : [] }
   } catch { /* ignore */ }
-  return { lines: [], key: newKey() }
+  return { lines: [], key: newKey(), tags: [] }
 }
 const state = reactive<Saved>(restore())
-watch(() => state.lines, () => { state.key = newKey() }, { deep: true })
+watch(() => [state.lines, state.tags], () => { state.key = newKey() }, { deep: true })
+// picks of notes for the whole order still offered
+const tagIds = computed(() => {
+  const live = new Set((props.orderNotes ?? []).flatMap(n => n.tags.map(x => x.id)))
+  return state.tags.filter(id => live.has(id))
+})
 watch(state, s => sessionStorage.setItem(props.storageKey, JSON.stringify(s)), { deep: true })
 
 // Dishes the store does not offer at the table are left out.
@@ -71,10 +79,11 @@ const qtyOf = (it: Item) => state.lines.filter(l => l.item_id === it.id).reduce(
 
 function send() {
   if (props.busy || hasBad.value || count.value === 0) return
-  emit('submit', state.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })), total.value, state.key)
+  emit('submit', state.lines.map(l => ({ item_id: l.item_id, qty: l.qty, option_ids: l.option_ids, note: l.note, note_tag_ids: l.note_tags ?? [] })), total.value, state.key,
+    tagIds.value)
 }
 // Called by the parent once the server has confirmed the batch.
-function clear() { state.lines = []; review.value = false }
+function clear() { state.lines = []; state.tags = []; review.value = false }
 defineExpose({ clear, count })
 </script>
 
@@ -105,6 +114,9 @@ defineExpose({ clear, count })
             </div>
             <span class="stepper"><button @click="changeQty(i, -1)">−</button><span>{{ l.qty }}</span><button class="fill" @click="changeQty(i, 1)">+</button></span>
           </div>
+          <div v-if="orderNotes?.length" class="dm-notes" data-testid="dine-order-notes">
+            <NotePicker :groups="orderNotes" :model-value="tagIds" @update:model-value="state.tags = $event" />
+          </div>
           <slot name="notice" />
         </div>
         <div class="sheet-foot row between">
@@ -117,6 +129,7 @@ defineExpose({ clear, count })
 </template>
 
 <style scoped>
+.dm-notes { border-top: 1px solid var(--line); padding-top: 10px; }
 .dbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid var(--line); z-index: 20; }
 </style>
