@@ -8075,5 +8075,18 @@
  "ch.err_CHAT_BRANDS_OPENIM": "Solo trabajas con algunas marcas y el canal de mensajes actual no las separa. Pide a la plataforma que cambie el canal de mensajes a «este sistema» en la configuración de claves",
  "wk.channels_failed": "No se pudieron cargar los métodos de pago",
  "jb.qs.had": "Ya tienes una ficha (quizá recién hecha en otra página). Esta es esa ficha: lo que acabas de rellenar no la ha reemplazado",
- "rc.cash_earlier": "De ello, cobrado antes de este periodo"
+ "rc.cash_earlier": "De ello, cobrado antes de este periodo",
+ "ai.n.doubao": "Doubao",
+ "ai.n.yuanbao": "Yuanbao",
+ "ai.n.other_ai": "Otra IA",
+ "sx.f.ai": "Asistentes de IA",
+ "sx.ai": "Visitas de asistentes de IA",
+ "sx.ai_sub": "Últimos 30 días",
+ "sx.ai_reads": "veces que una IA abrió tu página para un cliente",
+ "sx.ai_visits": "visitas desde una IA",
+ "sx.ai_orders": "pedidos desde una IA",
+ "sx.ai_by": "Abierta para clientes por: {list}",
+ "sx.ai_n": "{v} visitas · {o} pedidos",
+ "sx.ai_hint": "Cuando los clientes preguntan a ChatGPT, Perplexity, Gemini u otra IA «qué hay bueno para comer cerca», la IA abre y cita tu página, y los clientes pasan directamente de su respuesta a hacer el pedido. Cuanto más completos estén los puntos de «Qué tan completa está tu tienda», más fácil es que la IA te recomiende.",
+ "sx.ai_none": "Ninguna IA ha pasado en los últimos 30 días. Completa los puntos de «Qué tan completa está tu tienda»: así la IA entiende y recomienda tu tienda con más facilidad."
 }

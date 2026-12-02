@@ -8075,5 +8075,18 @@
  "ch.err_CHAT_BRANDS_OPENIM": "Bạn chỉ phụ trách một số thương hiệu, kênh tin nhắn hiện tại không tách được thương hiệu. Hãy nhờ nền tảng chuyển kênh tin nhắn sang \"hệ thống này\" trong \"Cài đặt khóa\"",
  "wk.channels_failed": "Không tải được phương thức thanh toán",
  "jb.qs.had": "Bạn đã có một danh thiếp (có thể vừa tạo ở trang khác). Đây là danh thiếp đó, những gì bạn vừa điền không ghi đè lên nó",
- "rc.cash_earlier": "Trong đó thu từ trước kỳ này"
+ "rc.cash_earlier": "Trong đó thu từ trước kỳ này",
+ "ai.n.doubao": "Doubao",
+ "ai.n.yuanbao": "Yuanbao",
+ "ai.n.other_ai": "AI khác",
+ "sx.f.ai": "Trợ lý AI",
+ "sx.ai": "Trợ lý AI đã ghé",
+ "sx.ai_sub": "30 ngày qua",
+ "sx.ai_reads": "lần AI mở trang của bạn cho khách",
+ "sx.ai_visits": "lượt vào từ AI",
+ "sx.ai_orders": "đơn đến từ AI",
+ "sx.ai_by": "Mở cho khách bởi: {list}",
+ "sx.ai_n": "{v} lượt · {o} đơn",
+ "sx.ai_hint": "Khi khách hỏi ChatGPT, Perplexity, Gemini hay AI khác \"gần đây có gì ngon\", AI sẽ mở và trích dẫn trang của bạn, khách cũng bấm thẳng từ câu trả lời của AI vào để đặt hàng. Các mục trong \"Mức độ đầy đủ của cửa hàng\" càng đầy đủ, AI càng dễ giới thiệu cửa hàng của bạn.",
+ "sx.ai_none": "30 ngày qua chưa có AI nào ghé. Hãy điền đủ các mục trong \"Mức độ đầy đủ của cửa hàng\" để AI dễ hiểu và giới thiệu cửa hàng của bạn hơn."
 }

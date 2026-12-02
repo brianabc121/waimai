@@ -56,6 +56,19 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 	admin.PUT("/seo", s.adminSaveSEO)
 	admin.GET("/seo/inspect", s.adminInspectPage)
 	admin.PUT("/seo/cities/:id", s.adminSEOCity)
+	// the "AI 搜索" tab (docs/GEO_DESIGN.md §10)
+	admin.GET("/seo/ai", func(c *gin.Context) {
+		s.flushGeo(c)
+		st, err := s.App.GeoStatus(c)
+		reply(c, st, err)
+	})
+}
+
+// flushGeo writes this process's latest counts before they are shown.
+func (s *Server) flushGeo(c *gin.Context) {
+	if err := s.Geo.Flush(c); err != nil {
+		log.Printf("geo: flush: %v", err)
+	}
 }
 
 // the store's "搜索引擎" tab (§13.1)
@@ -70,6 +83,7 @@ func (s *Server) merchantSEO(c *gin.Context) {
 		return
 	}
 	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+	s.flushGeo(c)
 	v, err := s.App.MerchantSEOOf(c, bid, brand, pageOrigin(c))
 	reply(c, v, err)
 }
@@ -250,6 +264,7 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		s.pages.put(key, h)
 	}
 	if h != nil && h.Status == http.StatusMovedPermanently {
+		s.notePage(c, h, uri, http.StatusMovedPermanently)
 		c.Header("Cache-Control", "public, max-age=3600")
 		c.Redirect(http.StatusMovedPermanently, h.Location)
 		return true
@@ -281,8 +296,22 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		// without a language in the address, the page is in the visitor's
 		c.Header("Vary", "Accept-Language, Cookie")
 	}
+	s.notePage(c, h, uri, status)
 	c.Data(status, "text/html; charset=utf-8", []byte(page))
 	return true
+}
+
+// notePage counts a page answered: a crawler's read, or a visit an AI
+// assistant sent (docs/GEO_DESIGN.md §5.1, §5.2).
+func (s *Server) notePage(c *gin.Context, h *app.PageHead, uri string, status int) {
+	if s.Geo == nil {
+		return
+	}
+	kind, brand := "other", int64(0)
+	if h != nil {
+		kind, brand = h.Kind, h.BrandID
+	}
+	s.Geo.NotePage(c.Request.Method, kind, brand, status, c.GetHeader("User-Agent"), c.GetHeader("Referer"), uri)
 }
 
 // withBoot puts what the app asks for before its first page into the page
@@ -330,9 +359,11 @@ func pageHeaders(c *gin.Context) {
 func (s *Server) robots(c *gin.Context) {
 	txt, err := s.App.Robots(c, c.Request.Host, pageOrigin(c))
 	if err != nil {
+		s.Geo.NoteCrawl("robots", http.StatusInternalServerError, c.GetHeader("User-Agent"))
 		fail(c, err)
 		return
 	}
+	s.Geo.NoteCrawl("robots", http.StatusOK, c.GetHeader("User-Agent"))
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(txt))
 }
@@ -343,14 +374,18 @@ func (s *Server) sitemap(c *gin.Context) {
 		path += "?" + c.Request.URL.RawQuery
 	}
 	doc, ok, err := s.App.Sitemap(c, c.Request.Host, pageOrigin(c), path)
+	ua := c.GetHeader("User-Agent")
 	if err != nil {
+		s.Geo.NoteCrawl("sitemap", http.StatusInternalServerError, ua)
 		fail(c, err)
 		return
 	}
 	if !ok {
+		s.Geo.NoteCrawl("sitemap", http.StatusNotFound, ua)
 		c.Status(http.StatusNotFound)
 		return
 	}
+	s.Geo.NoteCrawl("sitemap", http.StatusOK, ua)
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(doc))
 }

@@ -60,6 +60,11 @@ type PageHead struct {
 	OGType      string
 	Article     *OGArticle
 	LargeImages bool
+	// Kind is what sort of page it is (store, mall, city, jobs, job,
+	// market, plaza, post, news) and BrandID the store's brand on a store's
+	// page: what AI visits and crawler reads are counted by (GEO_DESIGN §5).
+	Kind    string
+	BrandID int64
 	// person is the handle of a person's page, and privacy what their
 	// settings were when it was made: a page kept for a while is made again
 	// once they change (review 2e50bcc M06; PageCurrent).
@@ -174,37 +179,53 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 		p.lang = "en"
 	}
 	var h *PageHead
+	kind := ""
 	switch {
 	case m != nil:
+		kind = "store"
 		h, err = p.store(m[1])
 	case jobs:
+		kind = "jobs"
 		h, err = p.jobs()
 	case jm != nil:
+		kind = "job"
 		id, _ := strconv.ParseInt(jm[1], 10, 64)
 		h, err = p.job(id)
 	case mp != nil:
+		kind = "city"
 		h, err = p.placePage("mall", mp)
 	case jp != nil:
+		kind = "jobs"
 		h, err = p.placePage("jobs", jp)
 	case market:
+		kind = "market"
 		h, err = p.marketHome()
 	case kp != nil:
+		kind = "market"
 		h, err = p.placePage("market", kp)
 	case lm != nil:
+		kind = "market"
 		id, _ := strconv.ParseInt(lm[1], 10, 64)
 		h, err = p.listing(id)
 	case zp != nil:
+		kind = "plaza"
 		h, err = p.plaza(zp[1], zp[2])
 	case up != nil:
+		kind = "plaza"
 		h, err = p.person(up[1])
 	case nw != nil:
+		kind = "news"
 		h, err = p.news(nw)
 	default:
+		kind = "post"
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
 	}
 	if err != nil || h == nil {
 		return h, err
+	}
+	if h.Kind == "" {
+		h.Kind = kind
 	}
 	if a.SiteNoIndex() {
 		h.Robots = robotsNoIndex
@@ -336,7 +357,7 @@ func (p *page) store(slug string) (*PageHead, error) {
 func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	home := a.home(b, p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang, Kind: "store", BrandID: b.ID}
 	sf, err := a.StorefrontOf(ctx, b.Slug, b.ID)
 	if err != nil {
 		return nil, err
@@ -638,7 +659,7 @@ func (a *App) pagePosts(ctx context.Context, brandID int64) ([]pagePost, error) 
 func (p *page) mallHome() (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	mall := a.mallOrigin(p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang, Kind: "mall"}
 	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
