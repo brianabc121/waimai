@@ -8282,5 +8282,14 @@
  "sfc.none": "Ninguno de estos",
  "crk.label": "Listas",
  "crk.more": "Ver los {n} primeros",
- "crk.less": "Ver menos"
+ "crk.less": "Ver menos",
+ "sx.m": "Mencionado en respuestas de IA",
+ "sx.m_sub": "La plataforma revisa cada semana, últimas {n} semanas",
+ "sx.m_q": "Pregunta",
+ "sx.m_named": "Te menciona",
+ "sx.m_weeks": "{a} de {b} semanas",
+ "sx.m_never": "Aún no",
+ "sx.m_said": "Lo que dijo la IA:",
+ "sx.m_none": "En las últimas semanas la plataforma aún no ha preguntado por tu ciudad.",
+ "sx.m_hint": "Cada domingo la plataforma hace estas preguntas a una IA que busca en la web; toca una fila para ver qué dijo de tu tienda. Las respuestas cambian cada vez, así que mira la tendencia de varias semanas. Completar «Qué tan completa está tu tienda» y pedir reseñas a tus clientes aumenta las posibilidades de que te mencionen."
 }

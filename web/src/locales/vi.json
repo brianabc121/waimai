@@ -8282,5 +8282,14 @@
  "sfc.none": "Không có mục nào",
  "crk.label": "Bảng xếp hạng",
  "crk.more": "Xem top {n}",
- "crk.less": "Thu gọn"
+ "crk.less": "Thu gọn",
+ "sx.m": "Được nhắc trong câu trả lời của AI",
+ "sx.m_sub": "Nền tảng kiểm tra hằng tuần, {n} tuần gần nhất",
+ "sx.m_q": "Câu hỏi",
+ "sx.m_named": "Nhắc đến quán",
+ "sx.m_weeks": "{a} / {b} tuần",
+ "sx.m_never": "Chưa có",
+ "sx.m_said": "AI đã nói:",
+ "sx.m_none": "Mấy tuần gần đây nền tảng chưa hỏi về thành phố của quán.",
+ "sx.m_hint": "Mỗi Chủ nhật, nền tảng hỏi các câu này với một AI có tìm kiếm web; chạm vào một dòng để xem AI nói gì về quán. Câu trả lời mỗi lần mỗi khác, hãy xem xu hướng qua nhiều tuần. Điền đủ mục “Mức độ đầy đủ của cửa hàng” và nhờ khách viết đánh giá sẽ dễ được nhắc đến hơn."
 }

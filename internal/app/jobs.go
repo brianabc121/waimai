@@ -135,7 +135,7 @@ type claimedJob struct {
 // lane of their own, so that texts, pushes, chat alerts and the assistant's
 // replies to customers never wait behind them (codex review 979ad91, M12).
 var longJobs = []string{"menu_import", "menu_image_read", "translate_menu", "translate_platform",
-	"assist_learn", "assist_kb_compress", "assist_weekly", "assist_debug_batch"}
+	"assist_learn", "assist_kb_compress", "assist_weekly", "assist_debug_batch", "geo_check"}
 
 // claimJob leases one due job of its lane (long or not) in a short
 // transaction. SKIP LOCKED lets several workers pull different jobs; the lease
@@ -293,6 +293,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runKBCompress(ctx, p)
+	case "geo_check":
+		var p geoCheckJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runGeoCheck(ctx, p)
 	case "assist_weekly":
 		var p weeklyJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

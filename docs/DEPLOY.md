@@ -892,7 +892,16 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - 按 User-Agent 统计 AI 爬虫（OAI-SearchBot、ChatGPT-User、PerplexityBot、Claude-SearchBot 等）读了哪些页面。只存每天的次数，不存 IP 和网址。
 - `robots.txt` 的 `User-agent: *` 一组多一行 `Content-Signal: search=yes, ai-input=yes, ai-train=yes`，`ai-input` 跟“允许 AI 搜索引用”、`ai-train` 跟“允许 AI 训练抓取”两个开关走。
 
-看数据：平台后台“系统 → 搜索引擎 → AI 搜索”；商家在“店铺链接 → 搜索引擎”的“AI 助手来过”。
+看数据：平台后台“系统 → 搜索引擎 → AI 搜索”；商家在“店铺链接 → 搜索和 AI”的“AI 助手来过”。
+
+**AI 抽查（默认关，要用时再开）**：每周日 03:00（马尼拉时间）用能联网的大模型问一组问题，看回答有没有引用我们的网页、提到我们的店。
+
+1. 平台后台“系统 → 模型接入”：给一条线路填“联网模型”。Anthropic 格式填支持网页搜索的模型（如 `claude-sonnet-5-5`，账号要开网页搜索）；OpenAI 格式填 OpenAI 的搜索模型（如 `gpt-4o-search-preview`）或 Perplexity 的 `sonar`/`sonar-pro`（地址填 `https://api.perplexity.ai`）。只打算给抽查用的密钥（比如 Perplexity）勾“只用于 AI 抽查”，别的功能就不会走它。点“测试”，结果里“联网：能联网，回答里引用了网页”才行。
+2. 平台后台“系统 → 搜索引擎 → AI 抽查”：设每月上限（默认 20 美元），看一眼问题集，打开开关，点“现在跑一次”看看结果。
+3. 跑完看“这一轮”：品牌问题（问河马点餐的）点开核对，说错了点“说错了”写原因，再去官网一页说明里写清楚。
+4. 商家在“店铺链接 → 搜索和 AI”会看到“在 AI 回答里被提到”（平台开了才显示）。
+
+花费按模型价格估算，Token 用量页的“AI 抽查”可以逐条看。接口里的回答和顾客在 ChatGPT、Gemini App 里看到的不完全一样，只看几周的趋势。
 
 **上线时检查 CDN 和防火墙**（域名开了 Cloudflare 代理、橙色云朵时一定要看）：
 

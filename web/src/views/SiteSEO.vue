@@ -97,6 +97,15 @@ extend({
   'sx.ai_by': ['替顾客打开的：{list}', 'Opened for customers by: {list}'],
   'sx.ai_n': ['{v} 次 · {o} 单', '{v} visits · {o} orders'],
   'sx.ai_hint': ['顾客问 ChatGPT、Perplexity、Gemini 等 AI“附近有什么好吃的”时，AI 会打开和引用本店页面，顾客也会从 AI 的回答直接点进来下单。“资料完整度”里的各项越完整，越容易被 AI 推荐。', 'When customers ask ChatGPT, Perplexity, Gemini or another AI “what is good to eat near me”, the AI opens and quotes your page, and customers come straight from its answer to order. The more complete the items under “How complete your store is”, the more often AI recommends you.'],
+  'sx.m': ['在 AI 回答里被提到', 'Named in AI answers'],
+  'sx.m_sub': ['平台每周抽查，近 {n} 周', 'Checked weekly by the platform, last {n} weeks'],
+  'sx.m_q': ['问题', 'Question'],
+  'sx.m_named': ['提到本店', 'Named you'],
+  'sx.m_weeks': ['{a} / {b} 周', '{a} of {b} weeks'],
+  'sx.m_never': ['没有', 'Not yet'],
+  'sx.m_said': ['AI 是这样说的：', 'What the AI said:'],
+  'sx.m_none': ['最近几周平台还没问到本店所在城市的问题。', 'The platform has not asked about your city in the last few weeks.'],
+  'sx.m_hint': ['平台每周日用能联网的 AI 问一遍这些问题，点一行看 AI 怎么说本店。AI 每次回答都会变，看几周的趋势就好；把“资料完整度”补完整、请顾客写评价，被提到的机会更大。', 'Every Sunday the platform asks these questions of an AI that searches the web; tap a row to see what it said about you. Answers change each time, so look at the trend over weeks. Completing “How complete your store is” and getting reviews make you more likely to be named.'],
   'sx.ai_none': ['近 30 天还没有 AI 来过。把“资料完整度”里的各项补完整，AI 更容易读懂和推荐本店。', 'No AI came by in the last 30 days. Complete the items under “How complete your store is”: AI then understands and recommends your store more easily.'],
 })
 
@@ -106,6 +115,8 @@ interface SEOTab {
   brands: { id: number; name: string; main: boolean }[]; brand_id: number; home: string; listed: boolean
   checks: Check[]; previews: Preview[]; gbp: string; nap: string; same_as: Record<string, string>; from: Record<string, number>
   ai: { reads: number; reads_by: Record<string, number>; visits: number; orders: number; sources: { ai: string; visits: number; orders: number }[] }
+  // "在 AI 回答里被提到" (docs/GEO_DESIGN.md §8.5), null while the platform's check is off
+  mentions: { weeks: number; rows: { question: string; lang: string; asked: number; named: number; quote?: string }[] } | null
 }
 
 const KEYS = ['facebook', 'instagram', 'tiktok', 'google_maps'] as const
@@ -168,6 +179,8 @@ const checkName = (c: Check) => t('sx.c.' + c.key, { n: c.n ?? 0 })
 const review = ref('')
 const reviewQR = ref('')
 watch(review, async u => { reviewQR.value = /^https?:\/\/\S+$/.test(u) ? await QRCode.toDataURL(u, { width: 480, margin: 1 }).catch(() => '') : '' })
+// the mention whose sentence is open
+const said = ref(-1)
 const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '').replace(/\//g, ' › ')
 </script>
 
@@ -268,6 +281,22 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
             <b>{{ t('sx.ai_n', { v: s.visits, o: s.orders }) }}</b></div>
           <p class="small muted" style="margin:8px 0 0">{{ tab.ai.reads || tab.ai.visits || tab.ai.orders ? t('sx.ai_hint') : t('sx.ai_none') }}</p>
         </section>
+        <section v-if="tab.mentions" class="ox-panel" data-testid="sx-mentions">
+          <div class="ox-panel-h"><h2>{{ t('sx.m') }}</h2><span class="muted small">{{ t('sx.m_sub', { n: tab.mentions.weeks }) }}</span></div>
+          <p v-if="!tab.mentions.rows.length" class="small muted" style="margin:0" data-testid="sx-m-none">{{ t('sx.m_none') }}</p>
+          <template v-else>
+            <div class="sx-m sx-m-h small muted"><span>{{ t('sx.m_q') }}</span><span>{{ t('sx.m_named') }}</span></div>
+            <template v-for="(m, i) in tab.mentions.rows" :key="m.question">
+              <button type="button" class="sx-m" :class="{ open: said === i }" :disabled="!m.quote" :aria-expanded="said === i" data-testid="sx-m-row"
+                @click="said = said === i ? -1 : i">
+                <span :lang="m.lang">{{ m.question }}</span>
+                <span class="sx-pill" :class="{ no: !m.named }" data-testid="sx-m-weeks">{{ m.named ? t('sx.m_weeks', { a: m.named, b: m.asked }) : t('sx.m_never') }}</span>
+              </button>
+              <div v-if="said === i && m.quote" class="sx-said small" data-testid="sx-m-quote"><b>{{ t('sx.m_said') }}</b><span>{{ m.quote }}</span></div>
+            </template>
+          </template>
+          <p class="small muted" style="margin:8px 0 0">{{ t('sx.m_hint') }}</p>
+        </section>
         <section class="ox-panel" data-testid="sx-from">
           <div class="ox-panel-h"><h2>{{ t('sx.from') }}</h2></div>
           <div v-for="k in ['search', 'gbp', 'social', 'ai', 'direct']" :key="k" class="sx-from" :data-from="k">
@@ -314,6 +343,14 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
 .sx-facts b { font-weight: 600; margin-inline-end: 4px; }
 .sx-warn { color: #b7791f; font-weight: 600; }
 .sx-qr { width: 120px; height: 120px; border: 1px solid var(--line); border-radius: 8px; }
+.sx-m { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 8px 0;
+  border: 0; border-top: 1px solid var(--line); background: none; text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.sx-m:disabled { cursor: default; opacity: 1; }
+.sx-m-h { border-top: 0; padding-top: 0; cursor: default; }
+.sx-m > span:first-child { overflow-wrap: anywhere; }
+.sx-pill { white-space: nowrap; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #e3f3ea; color: #1f7a4d; }
+.sx-pill.no { background: #f1ece4; color: var(--muted); font-weight: 500; }
+.sx-said { display: grid; gap: 2px; background: #faf6ef; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; line-height: 1.6; }
 .sx-ai-src b { font-weight: 500; font-size: 13px; white-space: nowrap; }
 @media (max-width: 900px) {
   .sx-cols { grid-template-columns: minmax(0, 1fr); }

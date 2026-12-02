@@ -96,3 +96,24 @@ func TestGeoCounting(t *testing.T) {
 	}
 	login(t, f.owner).want(401, "UNAUTHENTICATED", "GET", "/admin/seo/ai", nil)
 }
+
+// The "AI 抽查" routes (docs/GEO_DESIGN.md §8): the platform's alone; what
+// a question may hold and the cap are checked here too.
+func TestGeoCheckRoutes(t *testing.T) {
+	f := newFixture(t)
+	admin := adminClient(t)
+	out := admin.want(200, "", "GET", "/admin/seo/check", nil)
+	set, _ := out["settings"].(map[string]any)
+	if set == nil || set["cap_usd"] == nil {
+		t.Fatalf("AI check: %v", out)
+	}
+	if qs, _ := out["questions"].([]any); len(qs) == 0 {
+		t.Fatalf("no questions: %v", out)
+	}
+	login(t, f.owner).want(401, "UNAUTHENTICATED", "GET", "/admin/seo/check", nil)
+	login(t, f.owner).want(401, "UNAUTHENTICATED", "POST", "/admin/seo/check/run", map[string]any{})
+	admin.want(422, "VALIDATION", "PUT", "/admin/seo/check", map[string]any{"enabled": false, "cap_usd": 0, "local_langs": true})
+	admin.want(422, "GEO_PLACEHOLDER", "POST", "/admin/seo/check/questions", map[string]any{"kind": "store", "lang": "zh", "text": "{城市}有什么好吃的？", "enabled": true})
+	admin.want(422, "GEO_PLACEHOLDER", "POST", "/admin/seo/check/questions", map[string]any{"kind": "store", "lang": "en", "text": "{category} delivery near me", "enabled": true})
+	admin.want(404, "NOT_FOUND", "GET", "/admin/seo/check/answers/999999999", nil)
+}

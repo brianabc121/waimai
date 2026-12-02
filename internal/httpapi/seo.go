@@ -64,6 +64,64 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 		st, err := s.App.GeoStatus(c)
 		reply(c, st, err)
 	})
+	// the "AI 抽查" tab (docs/GEO_DESIGN.md §8, §10)
+	admin.GET("/seo/check", func(c *gin.Context) {
+		v, err := s.App.GeoCheckStatus(c)
+		reply(c, v, err)
+	})
+	admin.PUT("/seo/check", func(c *gin.Context) {
+		var in app.GeoCheckSettings
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SaveGeoCheckSettings(c, adminActor(c), in)
+		reply(c, v, err)
+	})
+	admin.POST("/seo/check/run", func(c *gin.Context) {
+		v, err := s.App.StartGeoCheck(c, adminActor(c))
+		reply(c, v, err)
+	})
+	saveQuestion := func(c *gin.Context, id int64) {
+		var in app.GeoQuestion
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SaveGeoQuestion(c, adminActor(c), id, in)
+		reply(c, v, err)
+	}
+	admin.POST("/seo/check/questions", func(c *gin.Context) { saveQuestion(c, 0) })
+	admin.PUT("/seo/check/questions/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			saveQuestion(c, id)
+		}
+	})
+	admin.DELETE("/seo/check/questions/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			v, err := s.App.DeleteGeoQuestion(c, adminActor(c), id)
+			reply(c, v, err)
+		}
+	})
+	admin.GET("/seo/check/answers/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			v, err := s.App.GeoCheckAnswerOf(c, id)
+			reply(c, v, err)
+		}
+	})
+	admin.PUT("/seo/check/answers/:id/verdict", func(c *gin.Context) {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		var in struct {
+			Verdict string `json:"verdict"`
+			Note    string `json:"note"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SetGeoVerdict(c, adminActor(c), id, in.Verdict, in.Note)
+		reply(c, v, err)
+	})
 }
 
 // flushGeo writes this process's latest counts before they are shown.

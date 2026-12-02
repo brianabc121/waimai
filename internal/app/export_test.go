@@ -242,3 +242,15 @@ func PlazaGrid(at LatLng) LatLng { return plazaGrid(at) }
 
 // SetNow sets the clock a GeoTally counts the day by.
 func (g *GeoTally) SetNow(now func() time.Time) { g.now = now }
+
+// GeoCheckDueAt is the worker's turn of the AI check at a time.
+func (a *App) GeoCheckDueAt(ctx context.Context, now time.Time) (int, error) {
+	return a.geoCheckDue(ctx, now)
+}
+
+// GeoCitiesOnly keeps the AI check to these cities (the test database has
+// many from other tests).
+func (a *App) GeoCitiesOnly(ids ...int64) { a.geoCitiesOnly = ids }
+
+// GeoNextAt is when the AI check's next scheduled run starts.
+func GeoNextAt(now time.Time) time.Time { return geoNextAt(now) }

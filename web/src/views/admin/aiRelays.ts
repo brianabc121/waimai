@@ -40,6 +40,16 @@ extend({
   'rpl.models_all': ['模型 全部', 'any model'], 'rpl.models_all_n': ['模型 {n} 个 · 跟着列表', '{n} models · as the relay lists'],
   'rpl.models_list': ['模型 {n} 个 · 只用这些', '{n} models · only these'],
   'rpl.cap.pdf': ['PDF', 'PDF'], 'rpl.cap.batch': ['批量', 'Batches'],
+  // a relay that searches the web (docs/GEO_DESIGN.md §8.3)
+  'rpl.web.tag': ['能联网 · {m}', 'Searches · {m}'], 'rpl.web.only': ['只用于 AI 抽查', 'AI check only'],
+  'rpl.web.bad': ['联网测试没有引用网页', 'The web test cited no page'],
+  'rpl.e.web': ['联网搜索（AI 抽查用）', 'Web search (for the AI check)'],
+  'rpl.e.web_model': ['联网模型', 'Web search model'],
+  'rpl.e.web_ph': ['如 claude-sonnet-5-5、gpt-4o-search-preview、sonar-pro；不填就是不联网', 'e.g. claude-sonnet-5-5, gpt-4o-search-preview, sonar-pro; empty: no web search'],
+  'rpl.e.web_hint': ['填了的线路会出现在“搜索引擎 → AI 抽查”里。Anthropic 格式用网页搜索工具，OpenAI 格式发 web_search_options（OpenAI 的搜索模型、Perplexity Sonar）。“测试”会问一个要联网才答得上的问题，看有没有引用网页。', 'A relay with one shows in Search engines → AI check. The Anthropic format uses the web search tool; the OpenAI format sends web_search_options (OpenAI\'s search models, Perplexity Sonar). The test asks a question only a search answers and looks for cited pages.'],
+  'rpl.e.web_only': ['只用于 AI 抽查（别的功能不走这条线路，比如 Perplexity 的密钥）', 'For the AI check only (no other work goes through it, such as a Perplexity key)'],
+  'rpl.t.web': ['联网', 'Web search'], 'rpl.t.web_ok': ['能联网，回答里引用了网页', 'Searches: the answer cited pages'],
+  'rpl.t.web_none': ['回答了，但没有引用网页：这个中转站或模型可能不支持联网', 'It answered without citing a page: the relay or model may not search'],
   'rpl.tested_ok': ['测试 {at} 通过', 'tested {at}: ok'], 'rpl.tested_bad': ['测试 {at} 没通过', 'tested {at}: failed'], 'rpl.untested': ['还没测试', 'not tested'],
   'rpl.mismatch': ['模型对不上 {p}%', 'Other model {p}%'], 'rpl.off_tag': ['已关掉', 'Off'],
   'rpl.test': ['测试', 'Test'], 'rpl.testing': ['测试中…', 'Testing…'], 'rpl.edit': ['编辑', 'Edit'], 'rpl.turn_off': ['关掉', 'Turn off'], 'rpl.turn_on': ['打开', 'Turn on'],
@@ -165,6 +175,7 @@ export interface Relay {
   id: number; name: string; kind: 'relay' | 'anthropic'; protocol: 'anthropic' | 'openai'; base_url: string; url: string; plain: boolean
   tier: number; weight: number; models_mode: 'all' | 'list'; models: string[]; model_map: Record<string, string>
   fetched_models: string[]; fetched_at: string | null; price_ratio: number; can_pdf: boolean | null; can_batch: boolean | null
+  web_model: string; web_only: boolean; web_ok: boolean | null
   tested_at: string | null; test_ok: boolean | null; enabled: boolean; note: string; updated_at: string; updated_by: string
   mismatch: number | null; keys: RelayKey[]
 }
@@ -186,7 +197,7 @@ export interface TestResult {
   served_model: string; reply: string; response_id: string; request_id: string; millis: number; input_tokens: number; output_tokens: number
   cost_usd: number | null; key_id?: number; relay_name?: string; key_hint?: string
 }
-export interface RelayTest { keys: TestResult[]; models: string[]; models_error?: string; can_pdf: boolean | null; can_batch: boolean | null; pool: Pool; tested_with: string }
+export interface RelayTest { keys: TestResult[]; models: string[]; models_error?: string; can_pdf: boolean | null; can_batch: boolean | null; pool: Pool; tested_with: string; web?: string }
 export interface RelayEvent { id: number; at: string; relay_id: number | null; relay_name: string; key_id: number | null; key_hint: string; kind: string; detail: string; model: string; call_id: number | null; actor_name: string }
 export interface KeyDetail { key: RelayKey; relay: string; relay_id: number; minutes: { at: string; requests: number; tokens: number; failed: number }[]; events: RelayEvent[] }
 export interface RelayBrief { id: number; name: string; tier: number; models_mode: string; lines: number }

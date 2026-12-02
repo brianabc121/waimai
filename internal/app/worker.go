@@ -64,6 +64,8 @@ var workerTasks = []struct {
 	{"news_push", newsPushInterval},
 	// the city pages' lists each night, a city's monthly data each month (docs/GEO_DESIGN.md §6.7, §7)
 	{"geo_city", cleanupInterval},
+	// the AI check on Sundays (§8)
+	{"geo_check", cleanupInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -280,6 +282,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 			m, err := a.MakeCityReports(ctx)
 			return n + m, err
 		})
+		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.lastCleanup = time.Now()
 	}
 }
