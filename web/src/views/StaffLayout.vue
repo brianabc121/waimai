@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '../riderChatDesk'
+import '../orderKind'
 import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
