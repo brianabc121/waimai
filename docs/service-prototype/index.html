@@ -532,19 +532,19 @@ S[12] = () => {
       <tr class="sel"><td><b>独立房间</b><div class="omuted" style="font-size:12px">关门、安静</div></td><td><div class="row" style="gap:4px;flex-wrap:wrap"><span class="pill">101</span><span class="pill">102</span><span class="pill">103</span><span class="pill">104 <span class="omuted" style="font-weight:400">+₱200</span></span></div></td><td>1 位</td><td><b>+₱100</b> / 次</td></tr>
       <tr><td><b>双人房</b></td><td><div class="row" style="gap:4px"><span class="pill">201</span><span class="pill">202</span></div></td><td>2 位</td><td>+₱150 / 次<div class="omuted" style="font-size:12px">一间收一次</div></td></tr></table>
     <div class="omuted" style="margin-top:7px">房费写在类型上，某一间可以另写（104 有浴缸 +₱200，顾客选“独立房间”时不会分到它，除非店里免费升级）。没开“顾客可选”时，系统只分不加钱的房间，不会替顾客升级收钱。</div></div>`
-  const c2 = `<div class="ocard ncard" style="padding:12px 14px">${nh(2, '加项模板', '服务项目 → 加项模板')}
+  const c2 = `<div class="ocard ncard" style="padding:12px 14px">${nh(2, '选项模板：按摩加项', '服务项目 → 选项模板 · 起点“加东西”')}
     <div class="row" style="gap:14px;padding:2px 0 6px"><span><span class="omuted">名称</span> <b>按摩加项</b></span><span><span class="omuted">顾客看到</span> <b>加项</b></span><span><span class="omuted">最多选</span> <b>不限</b></span></div>
     <table class="ot"><tr><th>编号</th><th>名称</th><th>加价</th><th>加几分钟</th><th></th></tr>
       <tr class="sel"><td>J1</td><td><b>精油</b></td><td>+₱150</td><td class="omuted">不加</td><td></td></tr>
       <tr><td>J2</td><td><b>热石</b></td><td>+₱200</td><td>+15 分</td><td></td></tr>
       <tr><td>J3</td><td><b>头部按摩</b></td><td>+₱100</td><td>+15 分</td><td></td></tr>
       <tr><td>J4</td><td><b>艾草热敷</b></td><td>+₱80</td><td class="omuted">不加</td><td><span class="otag off">售罄</span></td></tr></table>
-    <div class="omuted" style="margin-top:7px">就是餐饮的“加料模板”，服务行业叫“加项”，多了一列“加几分钟”（只影响排时间，不影响钱）。套用到 3 个服务：全身按摩、背部按摩、肩颈放松，改一次都跟着改。</div></div>`
+    <div class="omuted" style="margin-top:7px">“加项”是这家店自己起的标题（别的店可以叫“附加项目”），见 OPTION_TEMPLATE_DESIGN.md。“加几分钟”只影响排时间，不影响钱。套用到 3 个服务：全身按摩、背部按摩、肩颈放松，改一次都跟着改。</div></div>`
   const f = (l, v) => `<div class="ofield" style="grid-template-columns:100px 1fr;padding:5px 0"><label>${l}</label><div>${v}</div></div>`
   const c3 = `<div class="ocard ncard" style="padding:12px 14px">${nh(3, '编辑服务：全身按摩', '服务项目 → 全身按摩')}
     ${f('基础价', '<div class="row"><div class="oin" style="width:110px">₱ 600.00</div><span class="omuted">60 分钟</span></div>')}
     ${f('时长档', '<div class="row" style="gap:5px;flex-wrap:wrap"><span class="pill">60 分钟 +₱0</span><span class="pill">90 分钟 +₱300 · +30 分</span><span class="pill">120 分钟 +₱550 · +60 分</span></div>')}
-    ${f('加项', `<div class="row" style="gap:6px"><span class="pill on">${I.check(11)} 按摩加项</span><span class="ob sm">${I.plus(12)}套用模板</span><span class="omuted">最多 3 个模板</span></div>`)}
+    ${f('选项模板', `<div class="row" style="gap:6px"><span class="pill on">${I.check(11)} 时长</span><span class="pill on">${I.check(11)} 按摩加项</span><span class="pill on">${I.check(11)} 力度</span><span class="ob sm">${I.plus(12)}套用模板</span></div>`)}
     ${f('需要什么房间', `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill on">${I.check(11)} 大厅按摩床</span><span class="pill on">${I.check(11)} 独立房间</span><span class="pill on">${I.check(11)} 双人房</span><span class="omuted">占 1 张床</span></div>`)}
     ${f('默认房间', '<div class="row"><span class="oin" style="width:150px">大厅按摩床</span><span class="omuted">顾客不选时用；一般选不加钱的</span></div>')}
     ${f('级别价 / 点钟费', '<span class="omuted">同效果图 05：高级技师 +₱100，点钟费 ₱50</span>')}
@@ -557,10 +557,10 @@ S[12] = () => {
       <tr class="tot"><td>应付</td><td></td><td class="r">₱1,050.00</td></tr>
       <tr class="sub"><td>其中含税 12%</td><td>102.72 / 9.78</td><td class="r">112.50</td></tr></table>
     <div class="omuted" style="margin-top:7px">店里原因换到大厅：不加房费行，应付 ₱950.00（含税 ₱101.79）。店里免费升级到 104：房费按预约时的 ₱100（预约报价和现价取低）。</div></div>`
-  const inner = `<div class="ohd"><div><h1>服务项目</h1><p>“全身按摩 + 精油 + 独立房间”要设三处：① 房间和房费 ② 加项模板 ③ 服务套用；④ 是到店后单子里怎么记</p></div></div>
+  const inner = `<div class="ohd"><div><h1>服务项目</h1><p>“全身按摩 + 精油 + 独立房间”要设三处：① 房间和房费 ② 选项模板 ③ 服务套用；④ 是到店后单子里怎么记</p></div></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;align-items:start"><div style="display:grid;gap:12px">${c1}${c2}</div><div style="display:grid;gap:12px">${c3}${c4}</div></div>`
-  return board('12 · 商家怎么配：房间房费、加项模板、服务套用',
-    '房间类型上写房费，打开“顾客可以选房间类型”；精油这类在“加项模板”里写一次（加价、加几分钟），套用到几个服务；服务里勾能用哪些房间。到店开单时，时长和加项是服务行的规格，房费是一行系统商品，活动和税照现有规则算。如果“精油推”是另一种手法、时间和价钱都不一样，就建成单独的服务“精油 SPA”。',
+  return board('12 · 商家怎么配：房间房费、选项模板、服务套用',
+    '房间类型上写房费，打开“顾客可以选房间类型”；精油这类在“选项模板”里建一个“加东西”模板写一次（标题店里自己起，加价、加几分钟），套用到几个服务；服务里勾能用哪些房间。到店开单时，时长和加项是服务行的规格，房费是一行系统商品，活动和税照现有规则算。如果“精油推”是另一种手法、时间和价钱都不一样，就建成单独的服务“精油 SPA”。',
     col(pcx(SIAM, '服务项目', inner), '<span class="tagn">商家后台</span>三处设置放在一张图里看；④ 的数字是样例 G-S5'))
 }
 
