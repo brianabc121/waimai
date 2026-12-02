@@ -24,6 +24,10 @@ func (a *App) NewsPushAt(ctx context.Context, now time.Time) (int, error) {
 	return a.newsPushAt(ctx, now)
 }
 
+// NewsDailyHours: the morning news goes out from the first hour until before
+// the second, the country's time.
+const NewsDailyHour, NewsDailyLate = newsDailyHour, newsDailyLate
+
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 

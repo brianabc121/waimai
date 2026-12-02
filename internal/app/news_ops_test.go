@@ -84,15 +84,23 @@ func TestNewsPush(t *testing.T) {
 		t.Fatalf("a new reader's pushes: %+v %v", p, err)
 	}
 
+	// the alerts at a time that is not the country's morning: then the
+	// morning news would go out in the same turn, with an alert in it
+	loc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
+	noErr(t, err)
+	now := time.Now()
+	if h := now.In(loc).Hour(); h >= app.NewsDailyHour && h < app.NewsDailyLate {
+		now = now.Add(time.Duration(app.NewsDailyLate-h) * time.Hour)
+	}
 	first := pushedNews(t, lead, other, cc, "台风停课通知 一")
-	_, err = testApp.NewsPushAt(ctx, time.Now())
+	_, err = testApp.NewsPushAt(ctx, now)
 	noErr(t, err)
 	if got := pushedTo(t, first); !slices.Contains(got, on) || slices.Contains(got, off) || slices.Contains(got, morning) || slices.Contains(got, elsewhere) {
 		t.Fatalf("the alert went to %v (on %d, off %d, morning %d, elsewhere %d)", got, on, off, morning, elsewhere)
 	}
 	// once: another turn sends it to nobody more
 	before := pushedTo(t, first)
-	_, err = testApp.NewsPushAt(ctx, time.Now())
+	_, err = testApp.NewsPushAt(ctx, now)
 	noErr(t, err)
 	if got := pushedTo(t, first); !slices.Equal(got, before) {
 		t.Fatalf("pushed again: %v, before %v", got, before)
@@ -100,7 +108,7 @@ func TestNewsPush(t *testing.T) {
 	// two a day at most
 	second := pushedNews(t, lead, other, cc, "台风停课通知 二")
 	third := pushedNews(t, lead, other, cc, "台风停课通知 三")
-	_, err = testApp.NewsPushAt(ctx, time.Now())
+	_, err = testApp.NewsPushAt(ctx, now)
 	noErr(t, err)
 	if !slices.Contains(pushedTo(t, second), on) || slices.Contains(pushedTo(t, third), on) {
 		t.Fatalf("the third alert of the day: second %v, third %v", pushedTo(t, second), pushedTo(t, third))
@@ -119,8 +127,6 @@ func TestNewsPush(t *testing.T) {
 	_, err = testApp.PublishNews(ctx, lead, id)
 	noErr(t, err)
 	_, err = testApp.DB.Exec(ctx, `UPDATE news_articles SET views = 100000000 WHERE id=$1`, id)
-	noErr(t, err)
-	loc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
 	noErr(t, err)
 	// a day of its own, so that no earlier run's morning is in the way
 	day := time.Date(2031, 1, 1, 0, 0, 0, 0, loc).AddDate(0, 0, int(time.Now().UnixNano()/1e3%20000))
