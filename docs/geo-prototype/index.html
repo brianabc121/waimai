@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GEO 方案示意图</title>
+<!-- 平台 GEO 方案（docs/GEO_DESIGN.md）的效果图原型。店名、数字、问题和回答都是示意；AI 回答的界面不是任何一家产品的真实样子。
+     导出 PNG：node render.cjs [编号…]，输出到 ../geo-screens/ -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #e9e6e0; font: 14px/1.5 "WenQuanYi Zen Hei", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2328; }
+  .shot { background: #fff; margin: 0 0 32px; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .cap { background: #2b2b2b; color: #fff; padding: 10px 18px; font-size: 15px; }
+  .cap small { color: #bbb; margin-left: 8px; }
+  .note { font-size: 12px; color: #6b7280; padding: 8px 18px 14px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; }
+  .col + .col { border-left: 1px solid #eee; }
+  .colh { padding: 12px 22px 0; font-weight: bold; }
+  .colh.now { color: #b42318; } .colh.after { color: #18794e; }
+  .why { margin: 0 22px 16px; padding: 10px 12px 10px 28px; border-radius: 8px; font-size: 12.5px; }
+  .why.now { background: #fdecea; color: #7a1d14; } .why.after { background: #e6f6ed; color: #0f5132; }
+  .why li { margin: 2px 0; }
+
+  /* a generic AI assistant (not any real product's look) */
+  .ai { padding: 16px 22px 10px; }
+  .ai .bar { display: flex; align-items: center; gap: 8px; color: #6b7280; font-size: 12px; margin-bottom: 12px; }
+  .ai .bar i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #9aa5b1, #5b6672); display: inline-block; }
+  .ask { margin-left: auto; width: fit-content; max-width: 80%; background: #eef1f5; border-radius: 16px 16px 4px 16px; padding: 8px 14px; margin-bottom: 12px; }
+  .ans { font-size: 13.5px; line-height: 1.65; }
+  .ans p { margin: 0 0 8px; }
+  .ans ol { margin: 0 0 8px; padding-left: 20px; }
+  .ans li { margin: 4px 0; }
+  .ans sup { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 8px; background: #e5e7eb; color: #374151; font-size: 10px; margin-left: 2px; vertical-align: 2px; }
+  .ans sup.us { background: #a02c20; color: #fff; }
+  .srcs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .src { border: 1px solid #e5e7eb; border-radius: 8px; padding: 5px 8px; font-size: 11.5px; max-width: 250px; background: #fafafa; }
+  .src b { display: block; font-size: 12px; color: #111827; font-weight: normal; }
+  .src span { color: #6b7280; }
+  .src.us { border-color: #a02c20; background: #fff6f4; }
+  .src .n { display: inline-block; min-width: 15px; height: 15px; line-height: 15px; text-align: center; border-radius: 8px; background: #e5e7eb; font-size: 10px; margin-right: 4px; }
+  .src.us .n { background: #a02c20; color: #fff; }
+
+  /* code view */
+  pre { margin: 0; padding: 14px 18px; background: #1e1e1e; color: #d4d4d4; font: 12px/1.55 "DejaVu Sans Mono", monospace; white-space: pre-wrap; word-break: break-all; }
+  pre .c { color: #6a9955; } pre .k { color: #569cd6; } pre .s { color: #ce9178; } pre .h { background: #3a4a2a; display: inline; } pre .a { color: #9cdcfe; }
+
+  /* warm customer theme */
+  .phone { width: 390px; margin: 18px auto; border: 1px solid #ddd; border-radius: 26px; overflow: hidden; background: #f8efe1; color: #3b1f14; flex: none; }
+  .wtop { background: #a02c20 repeating-radial-gradient(circle at 0 0, rgba(244,207,115,.16) 0 2px, transparent 2px 18px); color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  .wtop .back { font-size: 18px; }
+  .wtop .ttl { font-size: 17px; font-weight: bold; flex: 1; }
+  .wbody { padding: 12px; }
+  .card { background: #fffaf2; border: 1px solid #e6d8c4; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .card h4 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .card h4 small { font-weight: normal; color: #7b6657; font-size: 12px; margin-left: auto; }
+  .muted { color: #7b6657; font-size: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 2px; }
+  .chip { border: 1px solid #a02c20; color: #a02c20; background: #fff; border-radius: 14px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+  .chip.on { background: #a02c20; color: #fff; }
+  .chip.g { border-color: #e6d8c4; color: #5c4033; background: #fff; }
+  .gold { color: #8f251b; background: #fbe7b3; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .shophead { background: #fffaf2; padding: 12px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #e6d8c4; }
+  .logo { width: 52px; height: 52px; border-radius: 10px; flex: none; background: linear-gradient(135deg, #f4cf73, #a02c20); }
+  .stabs { display: flex; background: #fffaf2; border-bottom: 1px solid #e6d8c4; }
+  .stabs span { flex: 1; text-align: center; padding: 9px 0; font-size: 14px; color: #7b6657; }
+  .stabs span.on { color: #a02c20; font-weight: bold; box-shadow: inset 0 -3px 0 #a02c20; }
+  .glance { font-size: 13.5px; line-height: 1.7; margin: 0; }
+  .facts { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .facts li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #efe3d1; }
+  .facts li:first-child { border-top: 0; }
+  .facts li b { width: 78px; flex: none; color: #7b6657; font-weight: normal; }
+  .rv { padding: 8px 0; border-top: 1px solid #efe3d1; font-size: 13px; }
+  .rv:first-of-type { border-top: 0; }
+  .rv .who { color: #7b6657; font-size: 12px; display: flex; justify-content: space-between; }
+  .stars { color: #d4a017; letter-spacing: 1px; }
+  .new { font-size: 10px; background: #a02c20; color: #fff; border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; font-weight: normal; }
+  .rank { display: flex; gap: 10px; padding: 9px 0; border-top: 1px dashed #e6d8c4; align-items: center; }
+  .rank:first-of-type { border-top: 0; }
+  .rank .no { width: 24px; height: 24px; border-radius: 6px; background: #f4e3c3; color: #8f251b; font-weight: bold; display: grid; place-items: center; flex: none; font-size: 13px; }
+  .rank .no.t { background: #a02c20; color: #fff; }
+  .rank .lg { width: 42px; height: 42px; border-radius: 8px; flex: none; background: linear-gradient(135deg, #f4cf73, #a02c20); }
+  .rank b { font-size: 14px; }
+  .rank .r { margin-left: auto; text-align: right; font-size: 12px; color: #7b6657; white-space: nowrap; }
+  .basis { font-size: 11.5px; color: #7b6657; background: #f6ead6; border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+
+  /* back office */
+  .office { display: grid; grid-template-columns: 190px 1fr; min-height: 600px; background: #f6f6f4; }
+  .side { background: #fff; border-right: 1px solid #e5e7eb; padding: 14px 0; font-size: 13px; }
+  .side div { padding: 7px 18px; color: #374151; }
+  .side .grp { color: #9ca3af; font-size: 12px; padding-top: 12px; }
+  .side .on { background: #fff1e8; color: #d9480f; border-right: 3px solid #d9480f; font-weight: bold; }
+  .main { padding: 18px 22px; }
+  .main h2 { margin: 0 0 4px; font-size: 18px; }
+  .tabs { display: flex; gap: 18px; border-bottom: 1px solid #e5e7eb; margin: 10px 0 14px; font-size: 13px; }
+  .tabs span { padding: 8px 0; color: #6b7280; }
+  .tabs span.on { color: #d9480f; border-bottom: 2px solid #d9480f; font-weight: bold; }
+  .ox { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .ox h3 { margin: 0 0 10px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .ox h3 small { font-weight: normal; color: #6b7280; font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; }
+  .chk { display: flex; gap: 8px; padding: 6px 0; font-size: 13px; border-top: 1px solid #f1f1f1; align-items: flex-start; }
+  .chk:first-of-type { border-top: 0; }
+  .chk i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; flex: none; margin-top: 1px; }
+  .chk i.y { background: #e6f6ed; color: #18794e; } .chk i.n { background: #fff4d6; color: #b45309; } .chk i.o { background: #f1f1f1; color: #9ca3af; }
+  .chk .go { margin-left: auto; color: #d9480f; font-size: 12px; white-space: nowrap; }
+  .chk .why2 { display: block; color: #6b7280; font-size: 12px; }
+  .chk .tagn { font-size: 10px; background: #d9480f; color: #fff; border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+  .pbar { height: 8px; background: #f1f1f1; border-radius: 4px; overflow: hidden; margin: 2px 0 10px; }
+  .pbar b { display: block; height: 100%; background: #18794e; }
+  .btn { display: inline-block; border: 1px solid #d9480f; color: #d9480f; border-radius: 6px; padding: 3px 10px; font-size: 12px; background: #fff; white-space: nowrap; }
+  .btn.p { background: #d9480f; color: #fff; }
+  .btn.g { border-color: #d1d5db; color: #374151; }
+  .stat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat div { background: #f9fafb; border-radius: 8px; padding: 10px; }
+  .stat b { font-size: 20px; display: block; }
+  .stat span { font-size: 12px; color: #6b7280; }
+  .stat em { font-style: normal; font-size: 11px; color: #18794e; margin-left: 4px; }
+  table.t2 { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.t2 td, table.t2 th { padding: 6px 8px; border-top: 1px solid #f1f1f1; text-align: left; vertical-align: top; }
+  table.t2 th { color: #6b7280; font-weight: normal; border-top: 0; }
+  table.t2 td.n, table.t2 th.n { text-align: right; }
+  table.t2.nw td, table.t2.nw th { white-space: nowrap; }
+  .ok { color: #18794e; } .warn { color: #b45309; } .bad { color: #b42318; }
+  .pill { font-size: 11px; border-radius: 10px; padding: 1px 8px; background: #e6f6ed; color: #18794e; white-space: nowrap; }
+  .pill.w { background: #fff4d6; color: #b45309; } .pill.g { background: #f1f5f9; color: #475569; } .pill.r { background: #fdecea; color: #b42318; }
+  .alert { background: #fff8e6; border: 1px solid #f4cf73; color: #7a4b00; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
+  .alert b { color: #7a4b00; }
+  .alert ol { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
+  .langs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .langs span { font-size: 12px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 0 8px; }
+  .langs span.on { border-color: #d9480f; color: #d9480f; }
+  .quote { background: #fafaf9; border: 1px solid #ececec; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+  .hbars { display: flex; align-items: flex-end; gap: 5px; height: 90px; padding: 6px 0 0; border-bottom: 1px solid #e5e7eb; }
+  .hbars i { flex: 1; background: #fbd3bd; border-radius: 3px 3px 0 0; }
+  .hbars i.s { background: #d9480f; }
+  .hlab { display: flex; justify-content: space-between; font-size: 11px; color: #9ca3af; margin-top: 3px; }
+  .legend { font-size: 11.5px; color: #6b7280; display: flex; gap: 12px; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .rowbar { display: grid; grid-template-columns: 90px 1fr 60px; gap: 8px; align-items: center; font-size: 12.5px; padding: 3px 0; }
+  .rowbar .b { height: 10px; background: #f1f1f1; border-radius: 5px; overflow: hidden; }
+  .rowbar .b i { display: block; height: 100%; background: #d9480f; border-radius: 5px; }
+  .rowbar .v { text-align: right; color: #374151; }
+  .tagsel { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tagsel span { border: 1px solid #d1d5db; border-radius: 16px; padding: 3px 12px; font-size: 13px; background: #fff; }
+  .tagsel span.on { border-color: #d9480f; background: #fff1e8; color: #d9480f; }
+  .tagsel span.on::before { content: "✓ "; }
+  .fld { margin-bottom: 18px; }
+  .fld > label { display: block; font-weight: bold; font-size: 14px; margin-bottom: 4px; }
+  .fld .hint { font-size: 12px; color: #6b7280; margin-bottom: 8px; }
+  .toggle { display: inline-block; width: 38px; height: 22px; border-radius: 11px; background: #d9480f; position: relative; vertical-align: middle; }
+  .toggle::after { content: ""; position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .mark { background: #fff1b8; padding: 0 2px; border-radius: 2px; }
+
+  /* news */
+  .ntop { background: #fffaf2; padding: 10px 14px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #e6d8c4; font-size: 13px; color: #7b6657; }
+  .art { padding: 14px 16px; background: #fffdf8; }
+  .art h1 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; color: #2b160d; }
+  .art .by { font-size: 12px; color: #7b6657; margin-bottom: 12px; }
+  .art p { font-size: 14px; line-height: 1.75; margin: 0 0 10px; }
+  .art h3 { font-size: 15px; margin: 14px 0 8px; }
+  .art table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .art table td, .art table th { padding: 6px 6px; border-bottom: 1px solid #efe3d1; text-align: left; }
+  .art table th { color: #7b6657; font-weight: normal; }
+  .share { display: grid; grid-template-columns: 56px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+  .share .b { height: 12px; background: #f1e4cc; border-radius: 6px; overflow: hidden; }
+  .share .b i { display: block; height: 100%; background: #a02c20; }
+
+  /* website */
+  .site { background: #fffdf8; color: #2b160d; }
+  .snav { display: flex; align-items: center; gap: 22px; padding: 14px 40px; border-bottom: 1px solid #eadfcd; font-size: 14px; }
+  .snav .lg { display: flex; align-items: center; gap: 8px; font-weight: bold; font-size: 17px; }
+  .snav .lg i { font-style: normal; width: 30px; height: 30px; border-radius: 8px; background: #a02c20; color: #f4cf73; display: grid; place-items: center; }
+  .snav .sp { flex: 1; }
+  .snav .cta { background: #a02c20; color: #fff; border-radius: 8px; padding: 6px 14px; }
+  .shero { padding: 30px 40px 10px; }
+  .shero .crumb { font-size: 12px; color: #8a7565; }
+  .shero h1 { font-size: 30px; margin: 6px 0 10px; }
+  .def { font-size: 17px; line-height: 1.75; max-width: 880px; background: #fbf3e4; border-left: 4px solid #a02c20; padding: 12px 16px; border-radius: 0 8px 8px 0; }
+  .sgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; padding: 18px 40px; }
+  .sgrid div { background: #fff; border: 1px solid #eadfcd; border-radius: 10px; padding: 12px 14px; font-size: 13.5px; }
+  .sgrid b { display: block; color: #8f251b; font-size: 13px; margin-bottom: 4px; }
+  .scols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; padding: 4px 40px 24px; }
+  .scols h2 { font-size: 18px; margin: 10px 0 8px; }
+  .scols ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; }
+  .scols .no { background: #fff; border: 1px dashed #d9b9a0; border-radius: 10px; padding: 10px 14px; }
+  .sfoot { padding: 10px 40px 22px; font-size: 12.5px; color: #8a7565; border-top: 1px solid #eadfcd; }
+</style>
+</head>
+<body>
+
+<!-- 01 顾客问 AI 助手 -->
+<section class="shot" id="s1" style="width:1240px">
+  <div class="cap">01 顾客问 AI 助手“马卡蒂有什么中餐外卖可以在线点”：现在和改后<small>示意图，不是任何一家 AI 产品的真实界面；店名和网站都是示意</small></div>
+  <div class="cols">
+    <div class="col">
+      <div class="colh now">现在</div>
+      <div class="ai">
+        <div class="bar"><i></i>AI 助手 · 已搜索网页</div>
+        <div class="ask">马卡蒂有什么中餐外卖可以在线点？最好店员会说中文，能用 GCash 付</div>
+        <div class="ans">
+          <p>马卡蒂有不少中餐馆可以叫外卖，常见的有：</p>
+          <ol>
+            <li><b>某某饭店</b>：粤菜，在外卖平台 A 上可以点<sup>1</sup></li>
+            <li><b>某某面馆</b>：兰州拉面，评价不错<sup>2</sup></li>
+            <li><b>好吃党</b>：便当和面食<sup>3</sup>（没找到营业时间和付款方式）</li>
+          </ol>
+          <p>店员是否会说中文、能否用 GCash，建议直接打电话问店家。</p>
+        </div>
+        <div class="srcs">
+          <div class="src"><span class="n">1</span><b>外卖平台 A · Makati</b><span>food-a.example</span></div>
+          <div class="src"><span class="n">2</span><b>某点评网站</b><span>reviews.example</span></div>
+          <div class="src"><span class="n">3</span><b>某美食博客 2024</b><span>blog.example</span></div>
+        </div>
+      </div>
+      <ul class="why now">
+        <li>AI 读得到我们的页面，但页面上没有“付款方式、店员语言”这些事实，只能让顾客自己去问</li>
+        <li>好吃党被提到了，引用的却是两年前的博客，顾客点进去下不了单</li>
+        <li>就算有顾客从 AI 点进来下单，后台也只算“直接访问”，看不出 GEO 有没有用</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="colh after">改后</div>
+      <div class="ai">
+        <div class="bar"><i></i>AI 助手 · 已搜索网页</div>
+        <div class="ask">马卡蒂有什么中餐外卖可以在线点？最好店员会说中文，能用 GCash 付</div>
+        <div class="ans">
+          <p>符合“会说中文、能用 GCash”的有这几家，都能在网上直接点：</p>
+          <ol>
+            <li><b>好吃党</b>（Legaspi Village）：便当、面食，外卖和自取，每天 10:00–21:00；店员会说普通话、英语，可付现金、GCash、Maya；评分 4.7（132 条）<sup class="us">1</sup></li>
+            <li><b>老成都</b>（Poblacion）：川菜，营业到凌晨 1 点，店员会说普通话<sup class="us">2</sup></li>
+            <li>按河马点餐的统计，马卡蒂近 30 天订单最多的中餐馆依次是好吃党、老成都、粥面小馆<sup class="us">3</sup></li>
+          </ol>
+          <p>点进去选收货地址，就能看到能不能送到你那里。</p>
+        </div>
+        <div class="srcs">
+          <div class="src us"><span class="n">1</span><b>好吃党（马卡蒂）- 外卖、自取，在线点餐</b><span>10002.example.com</span></div>
+          <div class="src us"><span class="n">2</span><b>老成都 Poblacion - 在线点餐</b><span>10018.example.com</span></div>
+          <div class="src us"><span class="n">3</span><b>马卡蒂中餐外卖 - 12 家餐厅 · 河马点餐</b><span>order.example.com › mall › ph</span></div>
+        </div>
+      </div>
+      <ul class="why after">
+        <li>店铺页的“速览”把在哪、几点、付款方式、店员语言、评分写成一段话，AI 能直接引用</li>
+        <li>城市页的榜单写了统计口径和日期（“近 30 天订单数”），AI 可以当作有出处的数据</li>
+        <li>引用链接直接到点餐页；顾客点进来下单，订单记成“AI 助手 · 某某 AI”，商家和平台都看得到</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 02 店铺页速览 -->
+<section class="shot" id="s2" style="width:1240px">
+  <div class="cap">02 店铺页“商家”标签：速览、本店资料、评价摘录<small>左：顾客看到的（手机）；右：AI 爬虫读到的首屏 HTML，内容是同一份</small></div>
+  <div style="display:flex;gap:24px;padding:0 24px 20px;align-items:flex-start">
+    <div class="phone">
+      <div class="wtop"><span class="back">‹</span><span class="ttl">好吃党</span><span>⌕</span></div>
+      <div class="shophead"><div class="logo"></div><div><div style="font-weight:bold;font-size:16px">好吃党</div><div class="muted">中餐 · 便当 · 面食　★4.7　月售 860</div></div></div>
+      <div class="stabs"><span>点单</span><span>评价 132</span><span>动态</span><span class="on">商家</span></div>
+      <div class="wbody">
+        <div class="card">
+          <h4>速览<span class="new">新</span><small>菜单更新于 11 月 28 日</small></h4>
+          <p class="glance">好吃党是马卡蒂 Legaspi Village 的一家中餐馆，主要做便当和面食，可以外卖和到店自取，每天 10:00–21:00 营业。菜单有 86 个商品，价格 ₱120–₱480，最多人点的是红烧牛肉面、卤肉饭和珍珠奶茶。可以付现金、GCash、Maya；店员会说普通话、英语。顾客评分 4.7（132 条评价）。</p>
+        </div>
+        <div class="card">
+          <h4>本店资料</h4>
+          <ul class="facts">
+            <li><b>营业时间</b>每天 10:00–21:00，可以预约</li>
+            <li><b>服务</b>外卖 · 到店自取 · 堂食排队取号</li>
+            <li><b>付款方式</b><span>现金、GCash、Maya<span class="new">新</span></span></li>
+            <li><b>店员语言</b><span>普通话、英语<span class="new">新</span></span></li>
+            <li><b>特色</b><span><span class="chips" style="margin:0"><span class="chip g">有包厢</span><span class="chip g">可停车</span><span class="chip g">适合聚餐</span></span></span></li>
+            <li><b>起送价</b>₱300</li>
+            <li><b>地址</b>123 Legaspi St, Legaspi Village, Makati</li>
+            <li><b>电话</b><span style="color:#a02c20">+63 917 000 0000</span></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>顾客怎么说<small>最近 5 条有文字的评价 ›</small></h4>
+          <div class="rv"><div class="who"><span>阿**　<span class="stars">★★★★★</span></span><span>11-29</span></div>牛肉面汤头很浓，面是手工的，二十分钟就送到了。</div>
+          <div class="rv"><div class="who"><span>J***　<span class="stars">★★★★☆</span></span><span>11-27</span></div>卤肉饭分量足，就是有点咸，下次备注少盐。</div>
+          <div class="rv"><div class="who"><span>小*　<span class="stars">★★★☆☆</span></span><span>11-25</span></div>晚饭高峰等了 50 分钟，味道还可以。</div>
+        </div>
+      </div>
+    </div>
+    <div style="flex:1;min-width:0;padding-top:18px">
+      <div style="font-weight:bold;margin:0 0 8px">AI 爬虫（ChatGPT、Claude、Perplexity……）读到的首屏 HTML（节选）</div>
+<pre><span class="c">&lt;!-- 首屏：脚本加载前人看到的，也是不跑脚本的 AI 爬虫读到的 --&gt;</span>
+<span class="k">&lt;h1&gt;</span>好吃党<span class="k">&lt;/h1&gt;</span>
+<span class="h"><span class="k">&lt;p class="fs-glance"&gt;</span>好吃党是马卡蒂 Legaspi Village 的一家中餐馆，主要做便当和面食，可以外卖和到店自取，每天 10:00–21:00 营业。菜单有 86 个商品，价格 ₱120–₱480，最多人点的是红烧牛肉面、卤肉饭和珍珠奶茶。可以付现金、GCash、Maya；店员会说普通话、英语。顾客评分 4.7（132 条评价）。菜单更新于 2026 年 11 月 28 日。<span class="k">&lt;/p&gt;</span></span>
+<span class="k">&lt;ul class="fs-facts"&gt;</span> 营业时间 … 付款方式 … 店员语言 … 特色 … 起送价 … 地址 … 电话 <span class="k">&lt;/ul&gt;</span>
+<span class="k">&lt;h2&gt;</span>招牌面<span class="k">&lt;/h2&gt;</span> 红烧牛肉面 ₱280 · 慢炖 4 小时牛腱 …
+<span class="h"><span class="k">&lt;h2&gt;</span>顾客怎么说<span class="k">&lt;/h2&gt;</span> ★5 阿** 11-29：牛肉面汤头很浓… ★4 J*** 11-27：… ★3 小* 11-25：…</span>
+
+<span class="k">&lt;script type="application/ld+json"&gt;</span>
+{ <span class="a">"@type"</span>: <span class="s">"Restaurant"</span>, <span class="a">"name"</span>: <span class="s">"好吃党"</span>, …,
+  <span class="h"><span class="a">"paymentAccepted"</span>: <span class="s">"Cash, GCash, Maya"</span>,</span>
+  <span class="h"><span class="a">"priceRange"</span>: <span class="s">"₱120–₱480"</span>,</span>
+  <span class="h"><span class="a">"knowsLanguage"</span>: [<span class="s">"zh-Hans"</span>, <span class="s">"en"</span>],</span>
+  <span class="h"><span class="a">"amenityFeature"</span>: [{ <span class="a">"@type"</span>: <span class="s">"LocationFeatureSpecification"</span>,</span>
+  <span class="h">    <span class="a">"name"</span>: <span class="s">"Private dining room"</span>, <span class="a">"value"</span>: <span class="k">true</span> }, …],</span>
+  <span class="a">"aggregateRating"</span>: { <span class="a">"ratingValue"</span>: <span class="s">"4.7"</span>, <span class="a">"reviewCount"</span>: <span class="s">"132"</span> }, <span class="a">"hasMenu"</span>: … }
+{ <span class="a">"@type"</span>: <span class="s">"WebPage"</span>, <span class="a">"mainEntity"</span>: { <span class="a">"@id"</span>: <span class="s">"…/#store"</span> },
+  <span class="h"><span class="a">"dateModified"</span>: <span class="s">"2026-11-28"</span></span> }
+<span class="k">&lt;/script&gt;</span></pre>
+      <ul class="why after" style="margin:12px 0 0">
+        <li>高亮的是新加的：速览、评价摘录、四个结构化数据字段和页面修改日期</li>
+        <li>速览由程序按店铺资料和模板拼出来，12 种语言各一份；价格区间和首屏菜单里的价格是同一份数据（只读，不算活动价）</li>
+        <li>评价摘录不挑星级，取最近 5 条有文字的；店铺页“评价”标签里本来就公开</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 03 城市页榜单 -->
+<section class="shot" id="s3" style="width:460px">
+  <div class="cap">03 城市页的榜单（手机）<small>加在现有页面里，不开新网址</small></div>
+  <div class="phone" style="margin:18px auto">
+    <div class="wtop"><span class="back">‹</span><span class="ttl">马卡蒂 · 中餐</span><span>⌕</span></div>
+    <div class="wbody">
+      <div class="muted" style="margin:0 0 8px">商城 › 菲律宾 › 马卡蒂 › 中餐</div>
+      <div class="card" style="padding-bottom:8px">
+        <div class="chips" style="margin:0 0 8px"><span class="chip on">本月最多人点</span><span class="chip">口碑最好</span><span class="chip">新开的店</span><span class="chip">营业到很晚</span><span class="chip">可自取</span></div>
+        <div class="rank"><span class="no t">1</span><span class="lg"></span><div><b>好吃党</b><div class="muted">Legaspi Village · 便当、面食</div></div><div class="r">月售 860<br>★4.7</div></div>
+        <div class="rank"><span class="no t">2</span><span class="lg" style="background:linear-gradient(135deg,#f7b267,#c0392b)"></span><div><b>老成都</b><div class="muted">Poblacion · 川菜 · 营业到 01:00</div></div><div class="r">月售 640<br>★4.6</div></div>
+        <div class="rank"><span class="no t">3</span><span class="lg" style="background:linear-gradient(135deg,#f9e0a8,#b87333)"></span><div><b>粥面小馆</b><div class="muted">Salcedo · 粥、粉面</div></div><div class="r">月售 515<br>★4.8</div></div>
+        <div class="rank"><span class="no">4</span><span class="lg" style="background:linear-gradient(135deg,#e8d5b5,#8d6e63)"></span><div><b>东北饺子王</b><div class="muted">San Antonio · 饺子</div></div><div class="r">月售 402<br>★4.5</div></div>
+        <div class="rank"><span class="no">5</span><span class="lg" style="background:linear-gradient(135deg,#fde2b8,#d35400)"></span><div><b>阿婆煲仔饭</b><div class="muted">Bel-Air · 粤菜</div></div><div class="r">月售 377<br>★4.4</div></div>
+        <div class="muted" style="text-align:center;padding:6px 0 2px">查看前 10 名 ›</div>
+        <div class="basis">按近 30 天在河马点餐上的订单数排序（和店铺卡片上的“月售”是同一个数）。2026 年 12 月 1 日更新。</div>
+      </div>
+      <div class="card" style="display:flex;align-items:center;gap:10px">
+        <span style="font-size:22px">📊</span><div style="flex:1"><b>11 月马卡蒂外卖数据</b><div class="muted">最多人点的 10 个商品、各分类占比、下单高峰</div></div><span class="muted">›</span>
+      </div>
+      <div style="font-weight:bold;margin:12px 2px 6px">全部 12 家 <span class="muted" style="font-weight:normal">开着的在前</span></div>
+      <div class="muted" style="margin:0 2px">能不能送到你家，要选了收货地址才知道。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 商家后台 搜索和 AI -->
+<section class="shot" id="s4" style="width:1240px">
+  <div class="cap">04 商家后台：店铺装修 → 店铺链接，“搜索引擎”标签改成“搜索和 AI”<small>数字是示意</small></div>
+  <div class="office">
+    <div class="side">
+      <div>订单</div><div>点单</div><div class="grp">店铺装修</div><div>宣传物料</div><div>模板</div><div class="on">店铺链接</div><div class="grp">市场营销</div><div>活动和券</div><div>商品营销</div><div class="grp">设置</div><div>门店设置</div>
+    </div>
+    <div class="main">
+      <h2>店铺链接</h2>
+      <div class="tabs"><span>网址和域名</span><span class="on">搜索和 AI</span></div>
+      <div class="grid2">
+        <div>
+          <div class="ox">
+            <h3>资料完整度 <small>11 / 13 项</small></h3>
+            <div class="pbar"><b style="width:85%"></b></div>
+            <div class="chk"><i class="y">✓</i>封面图和店铺头像 · 店铺位置 · 营业时间和电话 · 英文店名 · 至少 10 个商品 · 店铺简介 · 商品图片 ≥ 60% · 其他主页 · 开始营业<span class="go" style="color:#6b7280">原来的 9 项</span></div>
+            <div class="chk"><i class="y">✓</i><span>付款方式<span class="tagn">新</span><span class="why2">现金、GCash、Maya</span></span></div>
+            <div class="chk"><i class="y">✓</i><span>特色<span class="tagn">新</span><span class="why2">有包厢、可停车、适合聚餐</span></span></div>
+            <div class="chk"><i class="n">!</i><span>店员会说的语言<span class="tagn">新</span><span class="why2">顾客常问 AI“哪家店员会说中文”，填了才答得上</span></span><span class="go">去填写 ›</span></div>
+            <div class="chk"><i class="n">!</i><span>商品描述比例 ≥ 50%（现在 32%）<span class="tagn">新</span><span class="why2">顾客问“有没有不辣的、有没有素的”，AI 要看描述才知道</span></span><span class="go">去补描述 ›</span></div>
+          </div>
+          <div class="ox">
+            <h3>AI 读到的本店资料 <small>按你的资料自动生成</small></h3>
+            <div class="langs"><span class="on">简体中文</span><span>English</span><span>繁體中文</span><span>Filipino</span></div>
+            <div class="quote">好吃党是马卡蒂 Legaspi Village 的一家中餐馆，主要做便当和面食，可以外卖和到店自取，每天 10:00–21:00 营业。菜单有 86 个商品，价格 ₱120–₱480，最多人点的是红烧牛肉面、卤肉饭和珍珠奶茶。可以付现金、GCash、Maya。顾客评分 4.7（132 条评价）。菜单更新于 2026 年 11 月 28 日。</div>
+            <div style="font-size:12px;color:#6b7280;margin-top:6px">搜索引擎和 AI 助手读到的就是这段话和下面的本店资料、菜单。改了资料，几分钟后它们就会收到通知。填了“店员会说的语言”，这里会多一句。</div>
+          </div>
+        </div>
+        <div>
+          <div class="ox">
+            <h3>AI 助手来过 <small>近 30 天</small></h3>
+            <div class="stat" style="grid-template-columns:repeat(3,1fr)">
+              <div><b>46</b><span>次 AI 替顾客打开了本店页面</span></div>
+              <div><b>128</b><span>次从 AI 点进来</span></div>
+              <div><b>9</b><span>单从 AI 来的订单</span></div>
+            </div>
+            <div style="margin-top:10px">
+              <div class="rowbar"><span>ChatGPT</span><span class="b"><i style="width:72%"></i></span><span class="v">92 · 6 单</span></div>
+              <div class="rowbar"><span>Perplexity</span><span class="b"><i style="width:16%"></i></span><span class="v">20 · 2 单</span></div>
+              <div class="rowbar"><span>Gemini</span><span class="b"><i style="width:9%"></i></span><span class="v">11 · 1 单</span></div>
+              <div class="rowbar"><span>Claude</span><span class="b"><i style="width:4%"></i></span><span class="v">5 · 0 单</span></div>
+            </div>
+            <div style="font-size:12px;color:#6b7280;margin-top:6px">顾客从哪里来（订单）：搜索 31 · Google 商家资料 24 · 社交 58 · <b style="color:#d9480f">AI 助手 9</b> · 直接 140</div>
+          </div>
+          <div class="ox">
+            <h3>在 AI 回答里被提到 <small>平台每周抽查，近 4 周</small></h3>
+            <table class="t2">
+              <tr><th>问题</th><th>提到本店</th></tr>
+              <tr><td>马卡蒂有什么好吃的中餐外卖可以在线点？</td><td><span class="pill">3 / 4 周</span></td></tr>
+              <tr><td>Chinese food delivery in Makati</td><td><span class="pill">2 / 4 周</span></td></tr>
+              <tr><td>马卡蒂哪里营业到很晚的外卖？</td><td><span class="pill g">没有</span></td></tr>
+            </table>
+          </div>
+          <div class="ox">
+            <h3>让更多地方提到你</h3>
+            <div class="chk"><i class="o">1</i><span>Google 商家资料：点餐按钮指到你的点餐页 <span class="why2">已有的引导 ›</span></span></div>
+            <div class="chk"><i class="o">2</i><span>请顾客在 Google 地图写评价 <span class="why2">贴上你的评价链接，生成桌贴和外卖袋二维码。不能用优惠、赠品换评价（Google 禁止）</span></span><span class="btn">生成二维码</span></div>
+            <div class="chk"><i class="o">3</i><span>在 Facebook、Instagram、小红书、抖音发帖时带上店名和点餐链接</span></div>
+            <div class="chk"><i class="o">4</i><span>各处的店名、地址、电话、营业时间保持一致</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 门店设置新字段 -->
+<section class="shot" id="s5" style="width:1100px">
+  <div class="cap">05 门店设置：新加“店员会说的语言”和“特色”<small>选填，固定清单，12 种语言由平台翻译</small></div>
+  <div class="office" style="min-height:520px">
+    <div class="side">
+      <div>订单</div><div>点单</div><div class="grp">店铺装修</div><div>宣传物料</div><div>店铺链接</div><div class="grp">设置</div><div class="on">门店设置</div><div>付款方式</div><div>员工</div>
+    </div>
+    <div class="main">
+      <h2>门店设置</h2>
+      <div class="tabs"><span>基本资料</span><span>营业时间</span><span class="on">店铺特色</span><span>配送</span></div>
+      <div class="ox">
+        <div class="fld">
+          <label>店员会说的语言 <span class="tagn" style="font-size:10px;background:#d9480f;color:#fff;border-radius:4px;padding:0 4px;font-weight:normal">新</span></label>
+          <div class="hint">会出现在店铺页和搜索结果里。海外华人顾客常问“店员会不会说中文”，选了 AI 也能回答。</div>
+          <div class="tagsel"><span class="on">普通话</span><span>粤语</span><span>闽南语</span><span>潮州话</span><span>客家话</span><span class="on">英语</span><span>他加禄语</span><span>其他语言 ▾</span></div>
+        </div>
+        <div class="fld">
+          <label>特色 <span class="tagn" style="font-size:10px;background:#d9480f;color:#fff;border-radius:4px;padding:0 4px;font-weight:normal">新</span></label>
+          <div class="hint">只选真的有的。顾客会按这些问 AI（“马卡蒂有包厢的中餐馆”），选了不符合实际的，被举报后平台会清掉。</div>
+          <div class="tagsel"><span>清真</span><span>素食友好</span><span class="on">有包厢</span><span class="on">可停车</span><span>有儿童座椅</span><span>可带宠物</span><span class="on">适合聚餐</span><span>有 Wi-Fi</span><span>无障碍通道</span><span>可开发票</span><span>可以包场</span><span>都没有</span></div>
+        </div>
+        <div style="font-size:12.5px;color:#6b7280;background:#f9fafb;border-radius:8px;padding:10px 12px">“营业到很晚”“可以自取”“新店”由系统按营业时间、服务方式、开店日期自动判断，不用勾。一店多品牌时这两项属于门店，各品牌共用。</div>
+        <div style="margin-top:14px"><span class="btn p">保存</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 平台后台 AI 搜索 -->
+<section class="shot" id="s6" style="width:1440px">
+  <div class="cap">06 平台后台：系统 → 搜索引擎 → “AI 搜索”标签<small>AI 爬虫、AI 来源、告警；数字是示意</small></div>
+  <div class="office">
+    <div class="side">
+      <div>总览</div><div>商户</div><div>订单</div><div class="grp">内容</div><div>社区管理</div><div>新闻</div><div class="grp">系统</div><div>密钥设置</div><div>模型接入</div><div class="on">搜索引擎</div><div>对象存储</div>
+    </div>
+    <div class="main">
+      <h2>搜索引擎</h2>
+      <div class="tabs"><span>设置</span><span>站点地图和通知</span><span>城市</span><span class="on">AI 搜索</span><span>AI 抽查</span><span>看首屏</span></div>
+      <div class="alert"><b>⚠ Claude-SearchBot 最近 7 天一次都没来过</b>，可能被 CDN 或防火墙拦了。其他 AI 爬虫都正常。
+        <ol><li>Cloudflare → 安全 → 机器人：AI 爬虫的“搜索”“代理”两类设为允许</li><li>不要开“托管 robots.txt”</li><li>安全事件里按 User-Agent 搜 Claude-SearchBot，看有没有被拦</li></ol></div>
+      <div class="grid2" style="grid-template-columns:1.55fr 1fr">
+        <div>
+          <div class="ox">
+            <h3>AI 爬虫 <small>按 User-Agent 认，可能有冒充 · 只存次数</small></h3>
+            <table class="t2 nw">
+              <tr><th>机器人</th><th>类别</th><th class="n">7 天</th><th class="n">30 天</th><th>最后一次</th><th>主要看</th><th class="n">非 200</th></tr>
+              <tr><td>Googlebot</td><td><span class="pill g">搜索索引</span></td><td class="n">18,402</td><td class="n">71,330</td><td>2 分钟前</td><td>店铺、二手</td><td class="n">3%</td></tr>
+              <tr><td>Bingbot</td><td><span class="pill g">搜索索引</span></td><td class="n">6,210</td><td class="n">25,804</td><td>5 分钟前</td><td>店铺、城市</td><td class="n">2%</td></tr>
+              <tr><td>OAI-SearchBot</td><td><span class="pill g">搜索索引</span></td><td class="n">2,987</td><td class="n">10,115</td><td>12 分钟前</td><td>店铺、新闻</td><td class="n">1%</td></tr>
+              <tr><td>PerplexityBot</td><td><span class="pill g">搜索索引</span></td><td class="n">804</td><td class="n">3,320</td><td>1 小时前</td><td>城市、店铺</td><td class="n">1%</td></tr>
+              <tr><td>Claude-SearchBot</td><td><span class="pill g">搜索索引</span></td><td class="n warn">0</td><td class="n">412</td><td class="warn">9 天前</td><td>—</td><td class="n">—</td></tr>
+              <tr><td>ChatGPT-User</td><td><span class="pill">替人读</span></td><td class="n">1,126</td><td class="n">3,980</td><td>刚刚</td><td>店铺、职位</td><td class="n">0%</td></tr>
+              <tr><td>Perplexity-User</td><td><span class="pill">替人读</span></td><td class="n">233</td><td class="n">871</td><td>20 分钟前</td><td>店铺</td><td class="n">0%</td></tr>
+              <tr><td>Claude-User</td><td><span class="pill">替人读</span></td><td class="n">96</td><td class="n">402</td><td>1 小时前</td><td>店铺、新闻</td><td class="n">0%</td></tr>
+              <tr><td>GPTBot · ClaudeBot · CCBot …</td><td><span class="pill w">训练</span></td><td class="n">9,870</td><td class="n">40,112</td><td>1 分钟前</td><td>全站</td><td class="n">1%</td></tr>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="ox">
+            <h3>“替人读”每天的次数 <small>有人在问 AI，AI 当场打开了我们的页面</small></h3>
+            <div class="hbars"><i style="height:22%"></i><i style="height:28%"></i><i style="height:25%"></i><i style="height:34%"></i><i style="height:31%"></i><i style="height:40%"></i><i style="height:38%"></i><i style="height:45%"></i><i style="height:52%"></i><i style="height:48%"></i><i style="height:58%"></i><i style="height:61%"></i><i style="height:57%"></i><i class="s" style="height:70%"></i></div>
+            <div class="hlab"><span>11-18</span><span>今天</span></div>
+          </div>
+          <div class="ox">
+            <h3>AI 来源 <small>近 30 天，全平台</small></h3>
+            <table class="t2">
+              <tr><th>AI</th><th class="n">访问</th><th class="n">订单</th><th>主要落在</th></tr>
+              <tr><td>ChatGPT</td><td class="n">3,412</td><td class="n">188</td><td>店铺页</td></tr>
+              <tr><td>Perplexity</td><td class="n">604</td><td class="n">31</td><td>城市页</td></tr>
+              <tr><td>Gemini</td><td class="n">377</td><td class="n">22</td><td>店铺页</td></tr>
+              <tr><td>Copilot</td><td class="n">210</td><td class="n">9</td><td>职位</td></tr>
+              <tr><td>Claude</td><td class="n">96</td><td class="n">4</td><td>新闻</td></tr>
+              <tr><td>豆包 · DeepSeek · 其他</td><td class="n">41</td><td class="n">2</td><td>店铺页</td></tr>
+            </table>
+            <div style="font-size:12px;color:#6b7280;margin-top:6px">Google AI 概览和 AI 模式里的点击来自 google.com，和普通搜索分不开，看下面的 Search Console 报告。</div>
+          </div>
+          <div class="ox">
+            <h3>外部报告</h3>
+            <div class="chk"><i class="o">G</i><span>Google Search Console → 生成式 AI 效果 <span class="why2">AI 概览、AI 模式里的展示和点击；设置里的“Search generative AI”保持“包含”</span></span><span class="go">打开 ›</span></div>
+            <div class="chk"><i class="o">B</i><span>Bing Webmaster Tools → AI Performance <span class="why2">Copilot 和 Bing AI 引用了我们多少次、哪些问题、哪些页面</span></span><span class="go">打开 ›</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 07 AI 抽查 -->
+<section class="shot" id="s7" style="width:1300px">
+  <div class="cap">07 平台后台：“AI 抽查”标签<small>每周用联网的大模型问一组问题，看有没有引用我们；默认关</small></div>
+  <div class="office">
+    <div class="side">
+      <div>总览</div><div>商户</div><div>订单</div><div class="grp">内容</div><div>社区管理</div><div>新闻</div><div class="grp">系统</div><div>密钥设置</div><div>模型接入</div><div class="on">搜索引擎</div><div>对象存储</div>
+    </div>
+    <div class="main">
+      <h2>搜索引擎</h2>
+      <div class="tabs"><span>设置</span><span>站点地图和通知</span><span>城市</span><span>AI 搜索</span><span class="on">AI 抽查</span><span>看首屏</span></div>
+      <div class="ox" style="display:flex;gap:22px;align-items:center;font-size:13px;flex-wrap:wrap">
+        <span><span class="toggle"></span> 每周日 03:00 抽查</span>
+        <span>线路：<b>Perplexity Sonar</b>、<b>OpenAI 联网搜索</b> <span class="btn g">改</span></span>
+        <span>每月上限 <b>$20</b> · 本月已用 <b>$6.40</b></span>
+        <span>问题 <b>48</b> 个（中文 20 · 英文 20 · 他加禄语 8）<span class="btn">编辑问题集</span></span>
+        <span style="margin-left:auto"><span class="btn p">现在跑一次</span></span>
+      </div>
+      <div class="grid2" style="grid-template-columns:1fr 1.5fr">
+        <div>
+          <div class="ox">
+            <h3>趋势 <small>近 8 周</small></h3>
+            <div class="stat" style="grid-template-columns:repeat(3,1fr)">
+              <div><b>34%<em>↑ 9%</em></b><span>问题里引用了我们</span></div>
+              <div><b>17</b><span>家店被提到</span></div>
+              <div><b>2</b><span>个品牌问题待核对</span></div>
+            </div>
+            <div class="hbars" style="margin-top:10px"><i style="height:12%"></i><i style="height:15%"></i><i style="height:14%"></i><i style="height:20%"></i><i style="height:22%"></i><i style="height:25%"></i><i style="height:29%"></i><i class="s" style="height:34%"></i></div>
+            <div class="hlab"><span>10-12</span><span>11-30</span></div>
+            <div style="font-size:12px;color:#6b7280;margin-top:8px">接口里的回答和顾客在 App 里看到的不完全一样（位置、个性化、模型版本），每次也会变。看趋势，不看单次。</div>
+          </div>
+          <div class="ox">
+            <h3>被引用最多的其他网站 <small>同一批问题</small></h3>
+            <div class="rowbar"><span>外卖平台 A</span><span class="b"><i style="width:80%"></i></span><span class="v">31 次</span></div>
+            <div class="rowbar"><span>点评网站 B</span><span class="b"><i style="width:55%"></i></span><span class="v">21 次</span></div>
+            <div class="rowbar"><span>Facebook</span><span class="b"><i style="width:30%"></i></span><span class="v">12 次</span></div>
+            <div class="rowbar"><span>本地博客</span><span class="b"><i style="width:18%"></i></span><span class="v">7 次</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="ox">
+            <h3>11 月 30 日这一轮 <small>48 个问题 × 2 条线路</small></h3>
+            <table class="t2">
+              <tr><th>问题</th><th>线路</th><th>引用我们</th><th>提到的店</th></tr>
+              <tr><td>马卡蒂有什么好吃的中餐外卖可以在线点？</td><td>Sonar</td><td><span class="pill">城市页、2 个店铺页</span></td><td>好吃党、老成都</td></tr>
+              <tr><td>Chinese food delivery in Makati I can order online</td><td>OpenAI</td><td><span class="pill">1 个店铺页</span></td><td>好吃党</td></tr>
+              <tr><td>BGC 营业到很晚的奶茶店</td><td>Sonar</td><td><span class="pill g">没有</span></td><td>—</td></tr>
+              <tr><td>马尼拉中餐厅招厨师吗？工资多少？</td><td>OpenAI</td><td><span class="pill">招聘城市页</span></td><td>—</td></tr>
+              <tr><td>海外中餐馆用什么点餐系统好？</td><td>OpenAI</td><td><span class="pill w">提到名字，没链接</span></td><td>—</td></tr>
+              <tr style="background:#fffbeb"><td>河马点餐是什么？收费吗？ <span class="pill r">品牌</span></td><td>Sonar</td><td><span class="pill">官网</span></td><td>—</td></tr>
+            </table>
+            <div class="quote" style="margin-top:10px">
+              <div style="font-size:12px;color:#6b7280;margin-bottom:4px">答案（节选）· 河马点餐是什么？收费吗？</div>
+              河马点餐系统是给海外华人餐厅用的外卖和堂食点餐系统……<span class="mark">按月收取订阅费</span>，支持菲律宾、泰国等地……
+              <div style="margin-top:8px;display:flex;gap:8px;align-items:center"><span class="btn">说得对</span><span class="btn p">说错了</span><input style="flex:1;border:1px solid #d1d5db;border-radius:6px;padding:4px 8px;font:inherit;font-size:12px" value="基础功能免费，不是按月收费；官网一页说明里写清楚"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 数据稿 -->
+<section class="shot" id="s8" style="width:460px">
+  <div class="cap">08 每月城市外卖数据（新闻频道，手机）<small>系统出草稿，编辑核对后发布</small></div>
+  <div class="phone">
+    <div class="wtop"><span class="back">‹</span><span class="ttl">新闻</span><span>⤴</span></div>
+    <div class="art">
+      <h1>11 月大马尼拉外卖数据：牛肉面第一，奶茶订单占两成</h1>
+      <div class="by">河马数据 · 2026 年 12 月 1 日 · 编辑 林晓 核对</div>
+      <p>11 月，大马尼拉在河马点餐上完成的订单里，中餐占 38%，奶茶饮品占 21%。晚上 6 点到 8 点是下单最多的时段，占全天的 41%。</p>
+      <h3>卖得最多的 10 个商品</h3>
+      <table>
+        <tr><th>#</th><th>商品</th><th>店铺</th></tr>
+        <tr><td>1</td><td>红烧牛肉面</td><td>好吃党</td></tr>
+        <tr><td>2</td><td>珍珠奶茶</td><td>茶小满</td></tr>
+        <tr><td>3</td><td>卤肉饭</td><td>好吃党</td></tr>
+        <tr><td>4</td><td>水煮鱼</td><td>老成都</td></tr>
+        <tr><td>5</td><td>猪肉白菜水饺</td><td>东北饺子王</td></tr>
+        <tr><td colspan="3" class="muted" style="text-align:center">…… 共 10 个</td></tr>
+      </table>
+      <h3>各分类订单占比</h3>
+      <div class="share"><span>中餐</span><span class="b"><i style="width:38%"></i></span><span>38%</span></div>
+      <div class="share"><span>奶茶饮品</span><span class="b"><i style="width:21%"></i></span><span>21%</span></div>
+      <div class="share"><span>便当简餐</span><span class="b"><i style="width:17%"></i></span><span>17%</span></div>
+      <div class="share"><span>小吃</span><span class="b"><i style="width:12%"></i></span><span>12%</span></div>
+      <div class="share"><span>其他</span><span class="b"><i style="width:12%"></i></span><span>12%</span></div>
+      <p style="margin-top:10px">外卖占 72%，到店自取占 28%。这个月新开了 9 家店。</p>
+      <div class="basis">数据来自河马点餐平台 2026 年 11 月 1–30 日在大马尼拉完成的订单，不含取消和退单；只列排名和比例，不公布单店订单数和金额。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 09 官网一页说明 -->
+<section class="shot" id="s9" style="width:1240px">
+  <div class="cap">09 官网“一页说明”（电脑）<small>英文名、价格、国家都按 brian 定的写；这里是示意</small></div>
+  <div class="site">
+    <div class="snav"><span class="lg"><i>河</i>河马点餐系统</span><span>功能</span><span>价格</span><span>指南</span><span>更新日志</span><span>关于</span><span class="sp"></span><span>简体中文 ▾</span><span class="cta">免费开店</span></div>
+    <div class="shero">
+      <div class="crumb">首页 › 关于 › 一页说明</div>
+      <h1>河马点餐系统一页说明</h1>
+      <div class="def">河马点餐系统（英文名 Hippo Order）是给海外华人餐厅用的点餐系统：顾客在店铺自己的网页上点外卖、自取，店里用它接单、做堂食点单和结账，基础功能免费。目前在菲律宾、泰国、越南等国家使用，界面支持 12 种语言。</div>
+    </div>
+    <div class="sgrid">
+      <div><b>给谁用</b>海外华人开的中餐馆、奶茶店、便当店、超市；一家店或一店多品牌</div>
+      <div><b>多少钱</b>基础功能免费；聊天动图等部分功能要开通商家会员，价格请联系</div>
+      <div><b>在哪些国家</b>菲律宾、泰国、越南、柬埔寨、缅甸……（按实际写）</div>
+      <div><b>语言</b>简中、繁中、英文和泰、越、日、缅等共 12 种；菜单自动翻译</div>
+    </div>
+    <div class="scols">
+      <div>
+        <h2>能做什么</h2>
+        <ul>
+          <li>每家店一个自己的点餐网页（可以用自己的域名），顾客在上面点外卖和自取</li>
+          <li>代客下单：顾客在微信、WhatsApp 发来的订单，店员在后台几秒钟建单</li>
+          <li>堂食：桌台、扫码点单、加单、退货、打折抹零、多种付款方式结账</li>
+          <li>会员、充值送、优惠券、商品营销；排队叫号屏；后厨和出餐进度</li>
+          <li>顾客和店铺聊天、AI 消息助手；店铺动态、附近广场、招聘</li>
+        </ul>
+      </div>
+      <div>
+        <h2>现在还做不到的</h2>
+        <div class="no">
+          <ul>
+            <li>线上支付（顾客在网页上直接付款）还没开通，现在是货到付款、到店付或转账</li>
+            <li>和 GrabFood、foodpanda 的订单对接要等商户授权</li>
+          </ul>
+        </div>
+        <h2>怎么开始</h2>
+        <ul><li>手机号注册，三步建店，自己点“开始营业”</li><li>有问题加微信 abcfood123</li></ul>
+      </div>
+    </div>
+    <div class="sfoot">更新于 2026 年 12 月 1 日 · 这一页每月和更新日志一起核对 · 结构化数据：AboutPage + Organization（和商城同一个 @id）</div>
+  </div>
+</section>
+
+<script>
+// ?s=N 只显示第 N 张（导出 PNG 用）
+const s = new URLSearchParams(location.search).get('s')
+if (s) document.querySelectorAll('section.shot').forEach(el => { if (el.id !== 's' + s) el.remove() })
+</script>
+</body>
+</html>
