@@ -6,6 +6,7 @@
 // an order and opening the store happen here. Once open, the page wishes the
 // store well and helps share its link.
 import './startStrings'
+import '../../hiring'
 import { newDay } from './newStoreStrings'
 import '../signup/signupStrings'
 import '../../officeStrings'
@@ -30,15 +31,19 @@ onMounted(async () => {
 const isDone = (k: string) => k === 'account' || !!info.value?.steps.find(s => s.key === k)?.done
 watch(() => info.value?.next, n => { if (n !== undefined && (!openKey.value || isDone(openKey.value))) openKey.value = n || '' }, { immediate: true })
 
-const name = (s: GuideStep) => s.key === 'place' && !info.value?.modes.delivery ? t('og.s.place_only') : t('og.s.' + s.key)
-const why = (s: GuideStep) => s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key)
+// a merchant who only hires has the hiring guide (docs/OPEN_HIRING_DESIGN.md §4.3)
+const ho = computed(() => !!info.value?.hire_only)
+const hoText = (kind: string, key: string) => { const k = `ho.${kind}.${key}`, x = t(k); return x === k ? '' : x }
+const name = (s: GuideStep) => (ho.value && hoText('s', s.key)) || (s.key === 'place' && !info.value?.modes.delivery ? t('og.s.place_only') : t('og.s.' + s.key))
+const why = (s: GuideStep) => (ho.value && hoText('w', s.key)) || (s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key))
 const todo = (s: GuideStep) => {
   if (s.key === 'place' && !info.value?.modes.delivery) return []
-  const d = t('og.d.' + s.key)
+  const d = (ho.value && hoText('d', s.key)) || t('og.d.' + s.key)
   return d === 'og.d.' + s.key ? [] : d.split('|')
 }
+const go = (key: string, again = false) => stepLink(key, again, ho.value)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
-const left = computed(() => info.value ? info.value.steps.filter(s => s.required && !s.done).length : 0)
+const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
 const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
 const nameOf = (key: string) => { const s = info.value?.steps.find(x => x.key === key); return s ? name(s) : key }
 
@@ -123,8 +128,8 @@ async function poster() {
   <div class="ox warm">
   <div class="page ox-page st-page" data-testid="start">
     <div class="ox-head">
-      <div><h1>{{ t('og.title') }}</h1>
-        <p v-if="info?.preparing" class="ox-sub">{{ t('og.sub') }}</p></div>
+      <div><h1>{{ t(ho ? 'ho.title' : 'og.title') }}</h1>
+        <p v-if="info?.preparing" class="ox-sub">{{ t(ho ? 'ho.sub' : 'og.sub') }}</p></div>
       <div class="ox-acts">
         <router-link class="btn" to="/merchant/support">{{ t('og.support') }}</router-link>
         <button v-if="info?.listed" class="btn" :title="info.dismissed ? '' : t('og.fold_hint')" :disabled="busy" data-testid="start-fold" @click="fold">
@@ -133,7 +138,7 @@ async function poster() {
     </div>
     <div v-if="error" class="banner bad" data-testid="start-error">{{ error }}</div>
     <div v-if="info?.prep.archived" class="banner bad row wrap" style="gap:8px" data-testid="start-archived">
-      <span class="grow">{{ t('ns.archived') }}</span>
+      <span class="grow">{{ t(ho ? 'ho.archived' : 'ns.archived') }}</span>
       <button class="btn small primary" :disabled="busy" data-testid="start-restore" @click="restore">{{ t('ns.restore') }}</button></div>
 
     <template v-if="info">
@@ -141,11 +146,13 @@ async function poster() {
       <section class="ox-panel st-top">
         <div class="st-prog">
           <div class="row between"><b data-testid="start-progress">{{ info.done }}/{{ info.total }}</b>
-            <span class="muted small">{{ info.preparing ? (left ? t('og.left', { n: left }) : t('og.ready')) : t('op.opened') }}</span></div>
+            <span v-if="ho" class="muted small">{{ left ? t('ho.left', { n: left }) : t('ho.ready') }}</span>
+            <span v-else class="muted small">{{ info.preparing ? (left ? t('og.left', { n: left }) : t('og.ready')) : t('op.opened') }}</span></div>
           <div class="st-bar"><i :style="{ width: pct + '%' }"></i></div>
         </div>
         <div class="st-link">
-          <span class="muted small">{{ t('og.link') }}<template v-if="info.preparing"> · {{ t('og.link_hint') }}</template></span>
+          <span v-if="ho" class="muted small">{{ t('ho.link') }} · {{ t('ho.link_hint') }}</span>
+          <span v-else class="muted small">{{ t('og.link') }}<template v-if="info.preparing"> · {{ t('og.link_hint') }}</template></span>
           <div class="row" style="gap:8px;min-width:0"><a :href="link" target="_blank" rel="noopener" data-testid="start-link">{{ link }}</a>
             <button class="btn small" @click="copy(link, 'link')">{{ copied === 'link' ? t('og.copied') : t('og.copy') }}</button></div>
         </div>
@@ -218,17 +225,17 @@ async function poster() {
             </template>
 
             <div v-if="s.key !== 'open'" class="row wrap st-acts">
-              <router-link v-if="stepLink(s.key)" class="btn primary" :to="stepLink(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t('og.go_orders') : t('og.go') }}</router-link>
+              <router-link v-if="go(s.key)" class="btn primary" :to="go(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t('og.go_orders') : s.key === 'job' ? t('hr.new') : t('og.go') }}</router-link>
               <button v-if="s.confirm && !s.done" class="btn" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
               <button v-if="!s.done" class="btn" :disabled="busy" :data-testid="'start-later-' + s.key" @click="later(s)">{{ s.skipped ? t('og.now') : t('og.later') }}</button>
-              <router-link v-if="hasTips(s.key) && info.seen.length" class="btn link small" :to="stepLink(s.key, true)!">{{ t('og.again') }}</router-link>
+              <router-link v-if="hasTips(s.key, ho) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
             </div>
           </div>
         </li>
       </ol>
 
       <!-- a new store's limits -->
-      <section v-if="limits.length" class="ox-panel" data-testid="start-new-store">
+      <section v-if="limits.length && !ho" class="ox-panel" data-testid="start-new-store">
         <div class="ox-panel-h"><h2>{{ t('ns.title', { day: newDay(info.prep.new_store!.until) }) }}</h2></div>
         <p class="muted small" style="margin:0 0 6px">{{ t('ns.hint') }}</p>
         <ul class="small st-limits"><li v-for="l in limits" :key="l">{{ l }}</li></ul>
@@ -242,7 +249,7 @@ async function poster() {
       </section>
 
       <!-- the next things worth doing -->
-      <section class="ox-panel" data-testid="start-more">
+      <section v-if="info.more.length" class="ox-panel" data-testid="start-more">
         <div class="ox-panel-h"><h2>{{ t('og.more') }}</h2><span class="muted small">{{ t('og.more_hint') }}</span></div>
         <div v-for="s in info.more" :key="s.key" class="st-more" :class="{ done: s.done }" :data-step="s.key">
           <span class="st-dot small">{{ s.done ? '✓' : '·' }}</span>

@@ -123,20 +123,28 @@ type pageBrand struct {
 	Preparing bool // the store has not opened yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)
 	Suspended bool // the platform stopped the merchant
 	Domain    string
+	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §10):
+	// it never opens, and its small page is listed all the same
+	HireOnly bool
 }
 
 const (
 	pageBrandSel = `br.id, br.slug, br.store_no, br.is_main, br.status = 'active', b.opened_at IS NULL, m.status = 'suspended',
 	COALESCE((SELECT d.domain FROM branch_domains d WHERE d.branch_id = b.id AND d.status = 'active' AND d.domain <> ''
-		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), '')`
+		ORDER BY d.verified_at NULLS LAST, d.id LIMIT 1), ''), 'hire' = ANY (b.service_modes)`
 	pageBrandFrom = `FROM brands br JOIN branches b ON b.id = br.branch_id AND b.deleted_at IS NULL
 	JOIN merchants m ON m.id = b.merchant_id AND m.deleted_at IS NULL`
 	pageBrandCols = pageBrandSel + "\n\t" + pageBrandFrom
 )
 
+// dest is where pageBrandSel's columns are read into, then the more.
+func (p *pageBrand) dest(more ...any) []any {
+	return append([]any{&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain, &p.HireOnly}, more...)
+}
+
 func scanPageBrand(r interface{ Scan(...any) error }) (*pageBrand, error) {
 	var p pageBrand
-	if err := r.Scan(&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain); err != nil {
+	if err := r.Scan(p.dest()...); err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
 		}
@@ -150,8 +158,9 @@ func scanPageBrand(r interface{ Scan(...any) error }) (*pageBrand, error) {
 
 // indexable says search engines may list the page: not a store getting
 // ready, not a merchant the platform stopped (§5.4). A paused store is
-// listed: it is found again when it opens.
-func (p *pageBrand) indexable() bool { return p.Active && !p.Preparing && !p.Suspended }
+// listed: it is found again when it opens. A merchant who only hires is
+// listed (docs/OPEN_HIRING_DESIGN.md §10).
+func (p *pageBrand) indexable() bool { return p.Active && (!p.Preparing || p.HireOnly) && !p.Suspended }
 
 // home is the address search engines should know the brand's page by
 // (§5.2): its own domain, else its number page, else its page in the mall.
@@ -311,8 +320,7 @@ func (a *App) storeHomes(ctx context.Context, reqOrigin string, brandID int64) (
 		var country string
 		var off []string
 		var changed *time.Time
-		if err := rows.Scan(&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain,
-			&country, &off, &changed); err != nil {
+		if err := rows.Scan(p.dest(&country, &off, &changed)...); err != nil {
 			return nil, err
 		}
 		if !p.Main {

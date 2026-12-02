@@ -212,6 +212,10 @@ type SignupConfig struct {
 	Approval bool `json:"approval"`
 	// CaptchaKey is the human check's site key, when the platform set one up.
 	CaptchaKey string `json:"captcha_key,omitempty"`
+	// HireOnlyOff are the countries where a merchant may not sign up only to
+	// hire (docs/OPEN_HIRING_DESIGN.md §4.3): the platform turned it or the
+	// jobs off there.
+	HireOnlyOff []string `json:"hire_only_off"`
 }
 
 func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
@@ -227,6 +231,18 @@ func (a *App) SignupConfig(ctx context.Context) (*SignupConfig, error) {
 	if site != "" && secret != "" {
 		out.CaptchaKey = site
 	}
+	if err := a.loadChannels(ctx); err != nil {
+		return nil, err
+	}
+	out.HireOnlyOff = []string{}
+	chanCache.mu.Lock()
+	for code, c := range chanCache.countries {
+		if !c.HireOnlySignup || !c.JobsOn {
+			out.HireOnlyOff = append(out.HireOnlyOff, code)
+		}
+	}
+	chanCache.mu.Unlock()
+	slices.Sort(out.HireOnlyOff)
 	return out, nil
 }
 
@@ -532,8 +548,10 @@ type NewStoreRow struct {
 	// pictures customers see
 	BusinessType string `json:"business_type"`
 	SignupFrom   string `json:"signup_from"`
-	LogoURL      string `json:"logo_url"`
-	CoverURL     string `json:"cover_url"`
+	// HireOnly: it signed up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3)
+	HireOnly bool   `json:"hire_only"`
+	LogoURL  string `json:"logo_url"`
+	CoverURL string `json:"cover_url"`
 	// Done of Total steps of the opening guide; Next is where the store is stuck.
 	Done    int            `json:"done"`
 	Total   int            `json:"total"`
@@ -640,7 +658,7 @@ func (a *App) newStoreRow(ctx context.Context, merchantID, branchID int64) (*New
 	var phone string
 	err := a.DB.QueryRow(ctx, `SELECT m.id, m.name, `+merchantStatus+`, m.archived_at IS NOT NULL, b.id, b.name, b.slug, b.currency,
 			b.country, b.country_code, m.contact_phone, m.created_at, m.new_until, m.reviewed_at, b.opened_at, b.open_requested_at,
-			b.mall_listed, b.mall_hidden, b.business_type, m.signup_from,
+			b.mall_listed, b.mall_hidden, b.business_type, m.signup_from, 'hire' = ANY (b.service_modes),
 			coalesce((SELECT t.published->>'logo_url' FROM channel_templates t WHERE t.branch_id = b.id AND t.channel = 'delivery'), ''),
 			coalesce((SELECT t.published->>'cover_url' FROM channel_templates t WHERE t.branch_id = b.id AND t.channel = 'delivery'), ''),
 			(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND NOT i.archived),
@@ -649,7 +667,7 @@ func (a *App) newStoreRow(ctx context.Context, merchantID, branchID int64) (*New
 		FROM merchants m JOIN branches b ON b.merchant_id = m.id WHERE m.id=$1 AND b.id=$2`, merchantID, branchID).
 		Scan(&r.MerchantID, &r.Name, &r.Status, &r.Archived, &r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Country,
 			&r.CountryCode, &phone, &r.CreatedAt, &r.NewUntil, &r.ReviewedAt, &r.OpenedAt, &r.OpenRequestedAt, &r.MallListed,
-			&r.MallHidden, &r.BusinessType, &r.SignupFrom, &r.LogoURL, &r.CoverURL, &r.Items, &r.Orders, &r.Reports)
+			&r.MallHidden, &r.BusinessType, &r.SignupFrom, &r.HireOnly, &r.LogoURL, &r.CoverURL, &r.Items, &r.Orders, &r.Reports)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -1001,6 +1019,10 @@ func openingCounts(ctx context.Context, q Querier) (OpeningCounts, error) {
 // ArchiveReason is the suspension reason of a store the system archived.
 const ArchiveReason = "长期未开业自动归档 / Archived: never opened"
 
+// HireOnlyArchiveDays: a merchant who only hires is archived after this many
+// days with no job posted and nobody signing in (docs/OPEN_HIRING_DESIGN.md §4.3).
+const HireOnlyArchiveDays = 180
+
 // SweepNewStores raises the warning signs that need time to show (a store
 // not open after 14 days, many cancelled orders) and archives the stores
 // still getting ready, with no order, after the platform's number of days.
@@ -1014,7 +1036,8 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 	if _, err := a.DB.Exec(ctx, `INSERT INTO merchant_flags (merchant_id, kind, detail)
 		SELECT m.id, 'idle', '' FROM merchants m
 		WHERE m.source = 'self' AND m.deleted_at IS NULL AND m.archived_at IS NULL AND m.created_at < now() - interval '14 days'
-			AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL)
+			AND EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NULL
+				AND NOT 'hire' = ANY (b.service_modes))
 			AND NOT EXISTS (SELECT 1 FROM merchant_flags f WHERE f.merchant_id = m.id AND f.kind = 'idle')
 		ON CONFLICT (merchant_id, kind) WHERE cleared_at IS NULL DO NOTHING`); err != nil {
 		return 0, err
@@ -1032,12 +1055,20 @@ func (a *App) SweepNewStores(ctx context.Context) (int, error) {
 		ON CONFLICT (merchant_id, kind) WHERE cleared_at IS NULL DO NOTHING`); err != nil {
 		return 0, err
 	}
+	// one that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) is archived once
+	// it posted no job and nobody of it signed in for HireOnlyArchiveDays
 	rows, err := a.DB.Query(ctx, `SELECT m.id FROM merchants m
 		WHERE m.source = 'self' AND m.deleted_at IS NULL AND m.status = 'active' AND m.archived_at IS NULL
-			AND coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $1)
 			AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND b.opened_at IS NOT NULL)
 			AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.merchant_id = m.id)
-		ORDER BY m.id LIMIT 200`, set.ArchiveDays)
+			AND CASE WHEN EXISTS (SELECT 1 FROM branches b WHERE b.merchant_id = m.id AND b.deleted_at IS NULL AND 'hire' = ANY (b.service_modes))
+				THEN coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $2)
+					AND NOT EXISTS (SELECT 1 FROM hire_posts p JOIN branches b ON b.id = p.branch_id
+						WHERE b.merchant_id = m.id AND p.created_at > now() - make_interval(days => $2))
+					AND NOT EXISTS (SELECT 1 FROM user_branch_roles r JOIN branches b ON b.id = r.branch_id JOIN users u ON u.id = r.user_id
+						WHERE b.merchant_id = m.id AND u.last_login_at > now() - make_interval(days => $2))
+				ELSE coalesce(m.restored_at, m.created_at) < now() - make_interval(days => $1) END
+		ORDER BY m.id LIMIT 200`, set.ArchiveDays, HireOnlyArchiveDays)
 	if err != nil {
 		return 0, err
 	}

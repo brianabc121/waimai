@@ -122,4 +122,14 @@ extend({
   'sf.soon_hint': ['本店正在筹备，开业后就能下单。', 'This store is getting ready. You can order once it opens.'],
   'sf.try_mode': ['试单模式：这是你的店，只有你能看到，可以正常下单。', 'Trial mode: this is your store and only you can order now.'],
   'tb.soon': ['本店即将开业，开业后才能扫码使用。', 'This store opens soon. Scanning works once it opens.'],
+  // every industry, and a business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
+  'su.industry': ['行业', 'Industry'], 'su.ind_more': ['更多 {n} 个', '{n} more'],
+  'su.no_licence': ['不用上传营业执照。名称、行业、地址都能以后改。', 'No business licence needed. You can change the name, industry and address later.'],
+  'su.m.hire': ['只招人', 'Hiring only'],
+  'su.m.hire_sub': ['暂时不在平台卖东西：不进商城、不用上架商品，后台只留招聘、员工、消息和店铺资料，以后随时能开通点单', 'Not selling here for now: not in the marketplace, no products; the back office keeps hiring, staff, messages and your profile. Start selling any time'],
+  'su.m.hire_hint': ['职位会出现在“求职招聘”频道里。', 'Your jobs show in the Jobs channel.'],
+  'su.ho_public': ['这个地址会公开显示在你的职位上，面试也在这里。', 'This address shows on your jobs, and interviews are held here.'],
+  'su.s3_hint_ho': ['把图钉放在工作的地方', 'Put the pin where the work is'],
+  'su.e.food_type': ['请选择是哪种餐饮业态', 'Choose the kind of food business'],
+  'su.e.hire_only': ['这个国家暂时不能只为招人注册，可以选一种经营方式，或者联系我们', 'Signing up only to hire is not open in this country yet: choose a way of selling, or contact us'],
 })

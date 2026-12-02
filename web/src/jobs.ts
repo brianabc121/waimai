@@ -3,7 +3,7 @@
 // customer's pages. The store's side is in hiring.ts.
 import { ref } from 'vue'
 import { ApiError, get, newKey, post, put } from './api'
-import { extend, intlTag, money, pick, t } from './i18n'
+import { extend, has, intlTag, isZh, money, pick, shown, t } from './i18n'
 import type { PostFace, PostMedia } from './posts'
 import { dayRuns, presetOf, startsNow } from './seekerCard'
 
@@ -12,19 +12,36 @@ export interface JobShift { name: string; start: string; end: string }
 export interface JobStore {
   brand: PostFace; name: string; rating?: number; reviews: number; days: number; orders: number; new: boolean
   address?: string; district?: string; city?: string; lat?: number; lng?: number
+  // a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §5.3): "商家", the
+  // people it hired here, its industry, its page
+  hire_only?: boolean; hires?: number; industry?: string; slug?: string
 }
+// a one-off job's day (§6.2)
+export interface GigDate { date: string; start: string; end: string }
 export interface JobCard {
   id: number; category: string; title: string; kind: string; headcount: number
   pay_min: number; pay_max: number; pay_unit: string; currency: string; pay_note?: string
   perks: string[]; langs: JobLang[]; experience: string; permit: string; at: string; phase: string
   store: JobStore; distance_m?: number; status?: string
+  gig_dates?: GigDate[]; gig_hours?: number
 }
 export interface JobDetail extends JobCard {
   shifts: JobShift[]; hours_note?: string; days_week?: number; hours_week?: number; body: string; lang: string
   photos: PostMedia[]; expires_at: string; applied?: { id: number; status: string; thread_id: number }
   has_card: boolean; apply_age: number
 }
-export interface JobPage { jobs: JobCard[]; more: boolean; on: boolean; cats: string[] }
+export interface JobPage { jobs: JobCard[]; more: boolean; on: boolean; cats: string[]
+  // the industries with jobs where the page looks, the most first (§5.2)
+  inds?: { code: string; n: number }[] }
+// the industries and their kinds of job (docs/OPEN_HIRING_DESIGN.md §5.1):
+// who may post each (a merchant, a person), whether each job of it waits for
+// the platform; names: what the platform calls it ({zh, en})
+export interface HireIndustry { code: string; sort: number; active: boolean; icon: string; names: Record<string, string> }
+export interface HireCategory {
+  code: string; sort: number; active: boolean; role: string; post_kind: string; industry: string; who: string[]; prereview: boolean
+  names: Record<string, string>
+}
+export interface HireTree { industries: HireIndustry[]; cats: HireCategory[] }
 export interface JobsHome { on: boolean; stores: number; jobs: number; cats: string[]; top?: JobCard }
 export interface SeekerExp { cat: string; span: string; note?: string }
 export interface SeekerCard {
@@ -54,8 +71,11 @@ export interface ApplyIn { card: SeekerCard; age_ok: boolean; permit_ok: boolean
 
 // the kinds of job the platform seeds (hire_categories); the platform can turn some off
 export const HIRE_CATS = ['waiter', 'cashier', 'cook', 'kitchen_help', 'dishwasher', 'packer', 'rider', 'drinks', 'manager', 'other'] as const
-export const JOB_KINDS = ['full', 'part', 'hourly'] as const
-export const PAY_UNITS = ['hour', 'day', 'month'] as const
+export const JOB_KINDS = ['full', 'part', 'hourly', 'gig'] as const
+// by the job: a one-off job's only (§6.2)
+export const PAY_UNITS = ['hour', 'day', 'month', 'job'] as const
+// the industries the platform seeds, in its order (hire_industries)
+export const HIRE_INDS = ['food', 'retail', 'domestic', 'care', 'education', 'beauty', 'repair', 'transport', 'factory', 'office', 'sales', 'hotel', 'tech', 'gig'] as const
 export const EXPERIENCE = ['any', '1y', '3y'] as const
 export const SEEKER_PARTS = ['morning', 'noon', 'evening'] as const
 export const SEEKER_SPANS = ['m3', 'm6', 'y1', 'y2', 'y3', 'y5'] as const
@@ -66,7 +86,7 @@ export const JOB_REPORT_REASONS = ['fee', 'place', 'pay', 'discrim', 'harass', '
 export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'other'] as const
 
 // ---- anyone ----
-export interface JobAsk { lat?: number; lng?: number; cat?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
+export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
   // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
   plaza?: number; far?: 1 }
 function query(a: Record<string, unknown>): string {
@@ -81,7 +101,20 @@ function query(a: Record<string, unknown>): string {
 export const jobsHome = (lat?: number, lng?: number, country?: string) => get<JobsHome>('/jobs/home' + query({ lat, lng, country }))
 export const jobs = (a: JobAsk) => get<JobPage>('/jobs' + query({ ...a }))
 export const jobDetail = (id: number, lat?: number, lng?: number) => get<JobDetail>(`/jobs/${id}` + query({ lat, lng }))
-export const storeJobs = (slug: string) => get<{ jobs: JobCard[] }>(`/stores/${encodeURIComponent(slug)}/jobs`)
+// merchant: what the page of a merchant who only hires says of it (§4.3); null for a store that sells
+export interface HireMerchant { days: number; hires: number; industry: string; jobs: number }
+export const storeJobs = (slug: string) => get<{ jobs: JobCard[]; merchant: HireMerchant | null }>(`/stores/${encodeURIComponent(slug)}/jobs`)
+
+// the industries and kinds of job on offer, read once a page needs them
+export const hireTree = ref<HireTree | null>(null)
+let treeAsked: Promise<HireTree> | null = null
+export function loadHireTree(fresh = false): Promise<HireTree> {
+  if (!treeAsked || fresh) {
+    treeAsked = get<HireTree>('/jobs/industries').then(tr => { hireTree.value = tr; return tr })
+    treeAsked.catch(() => { treeAsked = null })
+  }
+  return treeAsked
+}
 export const reportJob = (id: number, reason: string, note: string) => post(`/jobs/${id}/report`, { reason, note })
 
 // ---- the applicant ----
@@ -89,9 +122,10 @@ export const reportJob = (id: number, reason: string, note: string) => post(`/jo
 // read them (the tiles of "想做的岗位"); the seeded ones until then
 export const jobCats = ref<string[]>([...HIRE_CATS])
 export async function mySeekerCard() {
-  const r = await get<{ card: SeekerCard | null; cats?: string[] }>('/customer/seeker-card')
+  const r = await get<{ card: SeekerCard | null; cats?: string[]; tree?: HireTree }>('/customer/seeker-card')
   // an empty list too: no kind of job is on offer now (review 2e50bcc L03)
   if (r.cats) jobCats.value = r.cats
+  if (r.tree) hireTree.value = r.tree
   return r
 }
 // create: the first card, from the three quick steps; it never writes over
@@ -128,7 +162,18 @@ export const emptyCard = (): SeekerCard => ({
 })
 
 // ---- words ----
-export const catName = (c: string) => t('jb.cat.' + c)
+// treeName: what the platform calls an industry or a kind of job in Chinese
+// or English, else the pages' text, else its other name, else the code
+function treeName(key: string, names: Record<string, string> | undefined, code: string): string {
+  const own = isZh() ? names?.zh : shown.value === 'en' ? names?.en : ''
+  if (own) return own
+  if (has(key)) return t(key)
+  return names?.en || names?.zh || code
+}
+export const catName = (c: string) => treeName('jb.cat.' + c, hireTree.value?.cats.find(x => x.code === c)?.names, c)
+export const indName = (i: string) => treeName('jb.ind.' + i, hireTree.value?.industries.find(x => x.code === i)?.names, i)
+// the industry of a kind of job ('' while the tree is not read)
+export const catIndustry = (c: string) => hireTree.value?.cats.find(x => x.code === c)?.industry ?? (HIRE_CATS.includes(c as any) ? 'food' : '')
 export const perkName = (p: string) => t('jb.perk.' + p)
 export const langName = (l: string) => t('jb.lang.' + l)
 export const kindName = (k: string) => t('jb.kind.' + k)
@@ -156,6 +201,40 @@ export const whenText = (c: SeekerCard) => [weekText(c.days), partsText(c.parts)
 export const expText = (e: SeekerExp) => `${catName(e.cat)} ${t('jb.span.' + e.span)}` + (e.note ? `（${e.note}）` : '')
 export const langText = (l: JobLang) => langName(l.code) + (l.level === 'fluent' ? `（${t('jb.level.fluent')}）` : '')
 
+// ---- pictures ----
+// the industries' and the kinds of job's pictures (24×24 strokes); a kind
+// without its own takes its industry's, else a briefcase
+export const PLAIN_ICON = 'M4 8h16v11H4zM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 13h16'
+export const IND_ICONS: Record<string, string> = {
+  food: 'M7 3v8a2 2 0 0 0 2 2v8M5 3v5M9 3v5M16 3c-1.7 1.5-2.5 3.5-2.5 6s1 3 2.5 3v9', retail: 'M3 4h2l2.4 11h10.2L20 7H6.2M9 20a1 1 0 1 0 0-.01M17 20a1 1 0 1 0 0-.01',
+  domestic: 'M4 11l8-7 8 7v9H4zM10 20v-5h4v5', care: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+  education: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5', beauty: 'M6 4l12 12M18 4L6 16M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  repair: 'M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5a4 4 0 0 0-2-2zM5 5l3 3', transport: 'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  factory: 'M3 21V10l6 3V10l6 3V6h6v15zM7 17h2M13 17h2', office: 'M4 5h16v11H4zM9 20h6M12 16v4',
+  sales: 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6', hotel: 'M3 18V7M3 14h18v4M21 14v-3a3 3 0 0 0-3-3h-7v6M7 11a1.5 1.5 0 1 0 0-.01',
+  tech: 'M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12', gig: 'M13 3L5 14h6l-1 7 8-11h-6z',
+}
+export const CAT_ICONS: Record<string, string> = {
+  waiter: 'M4 17h16M6 17a6 6 0 0 1 12 0M12 9V7M10 7h4M3 20h18', cashier: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  cook: 'M7 14a4 4 0 1 1 1.5-7.7 4 4 0 0 1 7 0A4 4 0 1 1 17 14v6H7zM7 17h10', kitchen_help: 'M3 21l9-9M12 12l7.5-7.5a1.5 1.5 0 0 1 2 2C19 10 16 13 13 13z',
+  dishwasher: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9.5 14.5a2.5 2.5 0 0 0 2.5 2.5', packer: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2',
+  rider: 'M5.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 19a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 16.5h7l2.5-7H14M12 9.5l-1-3H8.5M17.5 9.5H20',
+  drinks: 'M7 8h10l-1.5 12h-7zM6 8h12M12 8l2.5-5H17', manager: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0M12 13.5l-1.2 3 1.2 2 1.2-2z',
+  other: 'M6 12h.01M12 12h.01M18 12h.01', gig_other: 'M6 12h.01M12 12h.01M18 12h.01',
+  checkout: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3', store_manager: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0M12 13.5l-1.2 3 1.2 2 1.2-2z',
+  childcare: 'M12 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7 22v-6l-2-4 7-2 7 2-2 4v6', elder_care: 'M11 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 22l1.5-7L7 12l4-2 3 3h3M17 13v9',
+  tutor: 'M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM8 7h6', private_driver: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM3.5 10h6.5M14 10h6.5M12 14v7',
+  photographer: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', pet_care: 'M8 9a2 2 0 1 0 0-.01M16 9a2 2 0 1 0 0-.01M5 14a2 2 0 1 0 0-.01M19 14a2 2 0 1 0 0-.01M12 20c-3 0-4.5-1.5-4.5-3S10 12 12 12s4.5 3.5 4.5 5-1.5 3-4.5 3z',
+}
+export function catIcon(c: string): string {
+  if (CAT_ICONS[c]) return CAT_ICONS[c]
+  const ind = catIndustry(c)
+  return (ind && IND_ICONS[indIconOf(ind)]) || PLAIN_ICON
+}
+// an industry's picture: the one the platform named, else its own
+export const indIconOf = (i: string) => hireTree.value?.industries.find(x => x.code === i)?.icon || i
+export const indIcon = (i: string) => IND_ICONS[indIconOf(i)] ?? PLAIN_ICON
+
 // payText: "₱700–850/天"
 export function payText(j: { pay_min: number; pay_max: number; pay_unit: string; currency: string }): string {
   const lo = money(j.pay_min, j.currency)
@@ -164,21 +243,40 @@ export function payText(j: { pay_min: number; pay_max: number; pay_unit: string;
   return `${lo}–${hi}${t('jb.per.' + j.pay_unit)}`
 }
 
+// gigText: a one-off job's days, "12月6日 9:00–13:00" or "12月10日–14日 · 5 天"
+export function gigText(dates: GigDate[] | undefined): string {
+  if (!dates?.length) return ''
+  if (dates.length === 1) return `${dayShort(dates[0].date)} ${dates[0].start}–${dates[0].end}`
+  return t('jb.gig_days', { from: dayShort(dates[0].date), to: dayShort(dates[dates.length - 1].date), n: dates.length })
+}
+
 // tagsOf: the line of tags of a job card; meals and housing stand out
-export function tagsOf(j: JobCard): { text: string; hot?: boolean }[] {
-  const out: { text: string; hot?: boolean }[] = [{ text: kindName(j.kind) }]
+export function tagsOf(j: JobCard): { text: string; hot?: boolean; gig?: boolean }[] {
+  if (j.kind === 'gig') {
+    const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: kindName(j.kind), gig: true }]
+    const days = gigText(j.gig_dates)
+    if (days) out.push({ text: days, gig: true })
+    if (j.gig_hours) out.push({ text: t('jb.gig_hours', { n: j.gig_hours }) })
+    for (const p of j.perks) if (p === 'meals' || p === 'housing') out.push({ text: perkName(p), hot: true })
+    return out
+  }
+  const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: kindName(j.kind) }]
   for (const p of j.perks) if (p === 'meals' || p === 'housing') out.push({ text: perkName(p), hot: true })
   if (j.langs.length) out.push({ text: j.langs.slice(0, 2).map(l => langName(l.code)).join(' / ') })
   out.push({ text: t('jb.exp.' + j.experience) })
   return out
 }
 
-// storeTrust: "认证门店：在平台真实营业 2 年，完成 1.2 万单" or "新店 · 开业 12 天"
+// storeTrust: "认证门店：在平台真实营业 2 年，完成 1.2 万单", "新店 · 开业 12 天",
+// or of a merchant who only hires "只招人 · 开店 2 个月 · 招过 4 次人" (§8)
 export function storeTrust(s: JobStore): string {
+  if (s.hire_only) return hireOnlyLine(s.days, s.hires ?? 0)
   if (s.new) return t('jb.new_store', { n: s.days })
-  const time = s.days >= 365 ? t('jb.years', { n: Math.floor(s.days / 365) }) : s.days >= 30 ? t('jb.months', { n: Math.floor(s.days / 30) }) : t('jb.days', { n: s.days })
-  return t('jb.cert_long', { time, orders: countText(s.orders) })
+  return t('jb.cert_long', { time: spanText(s.days), orders: countText(s.orders) })
 }
+export const spanText = (days: number) => days >= 365 ? t('jb.years', { n: Math.floor(days / 365) }) : days >= 30 ? t('jb.months', { n: Math.floor(days / 30) }) : t('jb.days', { n: days })
+export const hireOnlyLine = (days: number, hires: number) =>
+  [t('jb.ho.only'), days < 1 ? t('jb.ho.today') : t('jb.ho.since', { time: spanText(days) }), hires ? t('jb.ho.hires', { n: hires }) : t('jb.ho.no_hires')].join(' · ')
 export const countText = (n: number) => new Intl.NumberFormat(intlTag(), { notation: n >= 10000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(n)
 export const distText = (m?: number) => m === undefined ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
 
@@ -220,6 +318,8 @@ export function jobError(e: unknown): string {
     case 'NO_INTERVIEW': return t('jb.e.no_interview')
     case 'PHONE_GIVEN': return t('jb.e.phone_given')
     case 'PHONE_NOT_VERIFIED': return t('fd.e_login')
+    case 'GIG_DATES': return t('jb.e.gig_dates')
+    case 'CATEGORY_NOT_MERCHANT': return t('jb.e.cat_person')
   }
   return e.message
 }
@@ -439,4 +539,59 @@ extend({
   'jb.e.no_interview': ['还没有面试邀请', 'There is no interview yet'], 'jb.e.phone_given': ['已经给过手机号了', 'You gave your phone already'],
   // "my messages" and "me"
   'mm.kind_jobs': ['求职', 'Jobs'], 'dl.apps': ['应聘', 'Applications'],
+
+  // open to every industry (docs/OPEN_HIRING_DESIGN.md §5)
+  'jb.ind.food': ['餐饮', 'Food & drink'], 'jb.ind.retail': ['零售超市', 'Retail'], 'jb.ind.domestic': ['家政保洁', 'Home help'],
+  'jb.ind.care': ['育儿照护', 'Child & elder care'], 'jb.ind.education': ['教育培训', 'Education'], 'jb.ind.beauty': ['美容美发', 'Beauty & hair'],
+  'jb.ind.repair': ['装修维修', 'Repairs & building'], 'jb.ind.transport': ['司机物流', 'Driving & delivery'], 'jb.ind.factory': ['仓储工厂', 'Warehouse & factory'],
+  'jb.ind.office': ['办公室', 'Office'], 'jb.ind.sales': ['销售客服', 'Sales & service'], 'jb.ind.hotel': ['酒店旅游', 'Hotels & travel'],
+  'jb.ind.tech': ['技术设计', 'Tech & design'], 'jb.ind.gig': ['临时帮工', 'Odd jobs'],
+  'jb.cat.shop_assistant': ['店员 / 导购', 'Shop assistant'], 'jb.cat.checkout': ['收银员', 'Checkout'], 'jb.cat.shelf': ['理货 / 补货', 'Shelf stacker'],
+  'jb.cat.stock_keeper': ['仓管', 'Stock keeper'], 'jb.cat.store_manager': ['店长', 'Store manager'],
+  'jb.cat.housekeeper': ['钟点工 / 保洁', 'Cleaner'], 'jb.cat.live_in': ['住家保姆', 'Live-in helper'], 'jb.cat.home_cook': ['做饭阿姨', 'Home cook'],
+  'jb.cat.pet_care': ['宠物照顾', 'Pet care'],
+  'jb.cat.childcare': ['育儿嫂', 'Nanny'], 'jb.cat.confinement': ['月嫂', 'Confinement nanny'], 'jb.cat.elder_care': ['照顾老人', 'Elder care'],
+  'jb.cat.caregiver': ['护工 / 陪护', 'Caregiver'],
+  'jb.cat.tutor': ['家教', 'Tutor'], 'jb.cat.chinese_teacher': ['中文老师', 'Chinese teacher'], 'jb.cat.preschool': ['幼教 / 托管', 'Preschool teacher'],
+  'jb.cat.class_teacher': ['兴趣班老师', 'Class teacher'], 'jb.cat.teaching_aide': ['助教', 'Teaching aide'],
+  'jb.cat.hairdresser': ['美发师', 'Hairdresser'], 'jb.cat.nail_tech': ['美甲师', 'Nail technician'], 'jb.cat.beautician': ['美容师', 'Beautician'],
+  'jb.cat.massage': ['按摩推拿（正规门店）', 'Massage (licensed shop)'], 'jb.cat.apprentice': ['学徒', 'Apprentice'],
+  'jb.cat.renovator': ['装修工', 'Renovator'], 'jb.cat.electrician': ['水电工', 'Electrician & plumber'], 'jb.cat.carpenter': ['木工', 'Carpenter'],
+  'jb.cat.painter': ['油漆工', 'Painter'], 'jb.cat.appliance_fix': ['空调 / 电器维修', 'Aircon & appliance repair'], 'jb.cat.handyman': ['杂工', 'Handyman'],
+  'jb.cat.private_driver': ['私人司机', 'Private driver'], 'jb.cat.truck_driver': ['货车司机', 'Truck driver'], 'jb.cat.courier': ['快递 / 配送员', 'Courier'],
+  'jb.cat.mover': ['搬运工', 'Mover'],
+  'jb.cat.warehouse': ['仓库 / 分拣', 'Warehouse & sorting'], 'jb.cat.general_worker': ['普工', 'General worker'], 'jb.cat.packaging': ['包装', 'Packaging'],
+  'jb.cat.qc': ['质检', 'Quality check'],
+  'jb.cat.clerk': ['文员 / 行政', 'Clerk'], 'jb.cat.accountant': ['会计 / 出纳', 'Accountant'], 'jb.cat.receptionist': ['前台', 'Receptionist'],
+  'jb.cat.translator': ['翻译', 'Translator'], 'jb.cat.hr': ['人事', 'HR'],
+  'jb.cat.salesperson': ['销售 / 业务', 'Salesperson'], 'jb.cat.service_rep': ['门店客服', 'Customer service'], 'jb.cat.promoter': ['地推', 'Promoter'],
+  'jb.cat.front_desk': ['酒店前台', 'Hotel front desk'], 'jb.cat.room_attendant': ['客房服务', 'Room attendant'], 'jb.cat.tour_guide': ['导游', 'Tour guide'],
+  'jb.cat.it_support': ['电脑 / 网络', 'IT support'], 'jb.cat.designer': ['设计', 'Designer'], 'jb.cat.photographer': ['摄影摄像', 'Photographer'],
+  'jb.cat.ecommerce': ['网店运营', 'Online shop'],
+  'jb.cat.moving_help': ['搬家帮手', 'Moving help'], 'jb.cat.event_help': ['活动帮工', 'Event help'], 'jb.cat.loading_help': ['临时搬货', 'Loading help'],
+  'jb.cat.gig_other': ['其他临时', 'Other odd job'],
+  'jb.all_inds': ['全部行业', 'All industries'], 'jb.all_inds_sub': ['数字是这里在招的职位', 'The numbers are jobs open here'], 'jb.ind_n': ['{n} 个', '{n}'],
+  'jb.kind.gig': ['临时（一次性）', 'One-off'], 'jb.per.job': ['/次', '/job'], 'jb.unit.job': ['每次', 'Per job'],
+  'jb.gig_days': ['{from}–{to} · {n} 天', '{from}–{to} · {n} days'], 'jb.gig_hours': ['约 {n} 小时', 'About {n} h'],
+  'jb.gig_when': ['哪天', 'When'], 'jb.sc.common': ['常用', 'Common'],
+  // a merchant who only hires (§4.3, §5.3, §8)
+  'jb.ho.badge': ['商家', 'Business'], 'jb.ho.only': ['只招人', 'Hiring only'], 'jb.ho.since': ['加入 {time}', 'Joined {time} ago'], 'jb.ho.today': ['今天加入', 'Joined today'],
+  'jb.ho.hires': ['招过 {n} 次人', 'Hired {n} times'], 'jb.ho.no_hires': ['还没招过人', 'No hires yet'],
+  'jb.ho.promise': ['工作地点就是这家商家标的地址，面试也在这里 · 商家不能向你收任何费用 · 不要交出护照和证件原件',
+    'You work at the address this business marked, and the interview is there too · A business may not ask you for any money · Never hand over your passport or original papers'],
+  'jb.ho.note': ['商家是自己免费注册的，平台没看营业执照；看的是手机号、地图上的地址和它在平台上的记录',
+    'Businesses sign up themselves for free and we do not check a licence: we go by the phone, the address on the map and what they did here'],
+  'jb.ho.page': ['看看这家商家', 'See this business'], 'jb.ho.hiring_n': ['在招 {n} 个', '{n} open jobs'], 'jb.ho.none': ['现在没有在招的职位', 'No open jobs right now'],
+  'jb.ho.phone_ok': ['手机号已验证', 'Phone verified'], 'jb.ho.on_map': ['地址在地图上', 'Address on the map'], 'jb.ho.interview_here': ['面试就在这里', 'Interviews are here'],
+  'jb.ho.record': ['没有被处理过的职位', 'No job taken down'],
+  'jb.ho.report_note': ['商家是自己免费注册的，平台没看营业执照。遇到收费、借卡、地址对不上，点右上角举报。',
+    'Businesses sign up themselves for free and we do not check a licence. If anyone asks for money or your bank card, or the address is wrong, report it (top right).'],
+  // posting a job (§6.1)
+  'jb.post': ['发招聘', 'Post a job'], 'jb.post_title': ['你要怎么招人？', 'Who is hiring?'],
+  'jb.post.store': ['我已经在平台开店', 'I have a store here'], 'jb.post.store_sub': ['去商家后台发，职位上显示你的店名', 'Post it in your back office, under your store name'],
+  'jb.post.company': ['公司或店铺招人', 'A company or shop is hiring'],
+  'jb.post.company_sub': ['店不在平台上也行：免费注册成商家，选“只招人”，不要营业执照', 'Not on the platform yet? Sign up free as a business, pick "Hiring only"; no licence needed'],
+  'jb.post.no_agent': ['替别人招人（中介、代招）不能在这里发', 'Agencies and hiring for others may not post here'],
+  'jb.e.gig_dates': ['临时工要写哪几天（最多 14 天）、几点到几点，还有大约几个小时', 'A one-off job needs its days (up to 14), the times and about how many hours'],
+  'jb.e.cat_person': ['这个岗位商家不能发，换一个岗位', 'Businesses cannot post this kind of job; choose another'],
 })
