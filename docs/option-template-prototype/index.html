@@ -10,7 +10,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 商品选项模板通用化 · 效果图原型。?s=1..5 每一张图（docs/OPTION_TEMPLATE_DESIGN.md）。店名、价格都是示意数据。
+// 商品选项模板通用化 · 效果图原型。?s=1..6 每一张图（docs/OPTION_TEMPLATE_DESIGN.md）。店名、价格都是示意数据。
 const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
   back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
@@ -36,6 +36,7 @@ const I = {
   edit: sv('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14, 2),
   bed: (s = 16) => sv('<path d="M3 18V7M3 13h18v5M21 18v-3a3 3 0 0 0-3-3h-7v1"/><circle cx="7" cy="10.5" r="1.8"/>', s, 1.9),
   qr: (s = 18) => sv('<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>', s, 1.8),
+  lock: (s = 12) => sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', s, 2.2),
   sos: (s = 16) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 16h.01"/>', s, 2.2),
 }
 const tabIcons = {
@@ -78,12 +79,13 @@ const SPA = ['静心 Spa 足道', '按摩足疗 · Makati · 店主', [['首页'
 const pcx = (nav, on, inner, cls = '') => `<div class="pc ${cls}">${side(on, ...nav)}<div class="main">${inner}</div></div>`
 
 const NAV = ['茶语 Tea House', '奶茶咖啡 · BGC · 店主', [['首页'], ['点单', ['堂食下单', '外卖下单']], ['订单'], ['商品管理'], ['客户管理', ['会员列表', '送餐地址']], ['消息'], ['店铺装修'], ['市场营销'], ['财务', ['核款', '账单', '对账']], ['员工'], ['设置']]]
-const PU = { spec: '选规格', addon: '加东西', flavor: '选口味', order: '整单备注' }
+const PU = { spec: '选规格', addon: '加东西', flavor: '选口味', order: '整单备注', note: '商品备注' }
+const lk = (t) => `<span class="lk">${I.lock()}${t}</span>`
 const pu = k => `<span class="pu ${k}">${PU[k]}</span>`
 const S = {}
 
 // ===================== 01 选项模板页 =====================
-function pageInner(sel) {
+function pageInner(sel, ed, rt) {
   const L = [
     ['spec', [['🥤', '杯型', '杯型 · 必选 · 12 个商品']]],
     ['addon', [['🧋', '奶茶加料', '加料 · 18 个商品', 'on'], ['🧀', '奶盖', '奶盖 · 6 个商品']]],
@@ -91,8 +93,10 @@ function pageInner(sel) {
     ['order', [['📝', '自取备注', '备注 · 外卖、自取'], ['🛍️', '袋子', '袋子 · 自取']]],
   ]
   const list = `<div class="tl"><div class="row" style="gap:6px"><div class="oin ph" style="flex:1">搜索模板</div><span class="ob pri sm" style="padding:6px 10px">${I.plus(12)}新建模板</span></div>
-    ${L.map(([k, ts]) => `<div class="gh">${pu(k)}<span>${ts.length} 个</span></div>` + ts.map(([ic, n, d, on]) => `<div class="t ${sel && on ? on : ''}"><span class="ic ${k}">${ic}</span><div><b>${n}</b><small>${d}</small></div></div>`).join('')).join('')}
-    <div class="omuted" style="font-size:12px;padding:6px 4px">四组只是按用途放，名字全由你定</div></div>`
+    <div class="gh">${pu('note')}<span>每家店一个</span></div>
+    <div class="t pin ${sel === 'note' ? 'on' : ''}"><span class="ic note">✏️</span><div style="flex:1"><b>商品备注</b><small>备注 · 所有商品自带</small></div>${lk('不能删')}</div>
+    ${L.map(([k, ts]) => `<div class="gh">${pu(k)}<span>${ts.length} 个</span></div>` + ts.map(([ic, n, d, on]) => `<div class="t ${sel === 'addon' && on ? on : ''}"><span class="ic ${k}">${ic}</span><div><b>${n}</b><small>${d}</small></div></div>`).join('')).join('')}
+    <div class="omuted" style="font-size:12px;padding:6px 4px">商品备注每个商品都有；下面四组只是按用途放，名字全由你定</div></div>`
   const opts = [['AC01', '珍珠', 15], ['AC02', '椰果', 15], ['AC03', '布丁', 20], ['AC04', '红豆', 15], ['AC05', '芋圆', 20, 1]]
   const editor = `<div class="ocard" style="flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:9px;min-width:0">
     <div class="row"><h3>编辑模板</h3>${pu('addon')}<span class="sp"></span><span class="ob sm">多语言</span><span class="ob sm">复制</span><span class="ob sm">删除</span></div>
@@ -104,7 +108,6 @@ function pageInner(sel) {
       <label>同一样能多份</label><div class="row"><span class="sw on"></span><span class="omuted">每样最多</span><div class="oin" style="width:48px">3</div><span class="omuted">份</span></div>
       <label>会不会加钱</label><div class="row"><span class="sw on"></span><span class="omuted">关掉就是不加钱的标签，永远 0 元</span></div>
       <label>加几分钟</label><div class="row"><span class="sw"></span><span class="omuted">服务行业用（按摩加项、美甲卸甲）</span></div>
-      <label>顾客能自己写</label><div class="row"><span class="sw"></span><span class="omuted">选不到的可以打字</span></div>
     </div>
     <table class="ot"><tr><th>编号</th><th>名称</th><th>加价</th><th>默认选中</th><th>售罄</th><th></th></tr>
       ${opts.map(o => `<tr><td><span class="drag">⋮⋮</span> ${o[0]}</td><td><b>${o[1]}</b></td><td>+₱${o[2]}</td><td><span class="box"></span></td><td><span class="sw ${o[3] ? 'on' : ''}" style="transform:scale(.8)"></span></td><td class="omuted">${I.x}</td></tr>`).join('')}
@@ -120,12 +123,12 @@ function pageInner(sel) {
   </div>`
   return `<div class="ohd"><div><h1>商品管理</h1><p>选项模板：顾客点单时要选的东西，名字和规则都由你定</p></div></div>
     <div class="tabsline"><span>商品</span><span class="on">选项模板</span><span>批量导入</span></div>
-    <div class="oinfo">${I.info}<span>顾客点单时要选的东西都在这里建：名字、标题、规则全由你定，比如把“加料”叫成“小料”；顾客端、购物车、小票都按你写的标题显示。</span></div>
-    <div style="display:flex;gap:12px;align-items:flex-start;min-height:0">${list}${editor}${right}</div>`
+    <div class="oinfo">${I.info}<span>顾客点单时要选的东西都在这里建：名字、标题、规则全由你定，比如把“加料”叫成“小料”；顾客端、购物车、小票都按你写的标题显示。每个商品都自带“备注”，顾客能自己打字。</span></div>
+    <div style="display:flex;gap:12px;align-items:flex-start;min-height:0">${list}${ed || editor}${rt || right}</div>`
 }
 S[1] = () => board('01 · 商家后台：一个“选项模板”页面',
-  '“口味模板”“加料模板”两个标签合成一个“选项模板”。每个模板就是顾客看到的一组选择：店里叫什么、顾客看到的标题、要不要选、选几样、能不能多份、会不会加钱、要不要加几分钟，全由商家定。左边按用途分四组只是方便找，名字不受限制。',
-  col(pcx(NAV, '商品管理', pageInner(true), 'h900'), '<span class="tagn">选项模板</span>左边列表、中间编辑、右边顾客预览和用在哪些商品'))
+  '“口味模板”“加料模板”两个标签合成一个“选项模板”。每个模板就是顾客看到的一组选择：店里叫什么、顾客看到的标题、要不要选、选几样、能不能多份、会不会加钱、要不要加几分钟，全由商家定。左边最上面固定一条“商品备注”（所有商品自带，见第 6 张），下面按用途分四组只是方便找，名字不受限制。',
+  col(pcx(NAV, '商品管理', pageInner('addon'), 'h1000'), '<span class="tagn">选项模板</span>左边列表、中间编辑、右边顾客预览和用在哪些商品'))
 
 // ===================== 02 新建模板 =====================
 S[2] = () => {
@@ -139,12 +142,13 @@ S[2] = () => {
         <div class="starts">
           ${st('spec', '🥤', '选规格', '必选一样 · 会加钱', '杯型、份量、时长、体型、车型')}
           ${st('addon', '🧋', '加东西', '可以不选 · 多选 · 能多份 · 会加钱', '加料、加项、配菜、附加项目', 1)}
-          ${st('flavor', '🍬', '选口味', '可以不选 · 单选 · 不加钱 · 能自己写', '甜度、冰量、辣度、做法、力度')}
+          ${st('flavor', '🍬', '选口味', '可以不选 · 单选 · 不加钱', '甜度、冰量、辣度、做法、力度')}
           ${st('order', '📝', '整单备注', '整张单一次 · 多选 · 不加钱 · 能自己写', '不要吸管、放门口、餐具、到店备注')}
         </div>
         <div class="ocard" style="padding:9px 11px;display:grid;gap:6px"><b style="font-size:13.5px">下一步：起名字</b>
           <div class="row"><span class="omuted" style="width:96px">店里叫什么</span><div class="oin ph" style="flex:1">如：奶茶加料、按摩加项</div></div>
           <div class="row"><span class="omuted" style="width:96px">顾客看到的标题</span><div class="oin ph" style="flex:1">如：加料、小料、加项、附加项目</div></div></div>
+        <div class="omuted" style="font-size:12px">每个商品的“备注”（顾客自己打字）是系统自带的，不用在这里建。</div>
       </div>
       <div style="display:grid;gap:9px;align-content:start"><b>或者从行业示例一键加</b>
         <div class="chips">${['奶茶咖啡', '面馆快餐', '按摩足疗', '美发', '美甲', '宠物美容', '洗车'].map((n, i) => `<span class="${i === 0 ? 'on' : ''}">${n}</span>`).join('')}</div>
@@ -156,13 +160,13 @@ S[2] = () => {
           ${ex(1, 0, '🍃', 'flavor', '茶底', '绿茶 · 红茶 · 乌龙')}
           ${ex(1, 0, '🛵', 'order', '给骑手的话', '放门口 · 到了打电话 · 不要按门铃')}
         </div></div>
-        <div class="omuted" style="font-size:12px">开店时选的行业会自动带上这些示例；加完都能改名字、改价钱。按摩足疗带：时长、力度、加项、重点部位、到店备注。</div>
+        <div class="omuted" style="font-size:12px">开店时选的行业会自动带上这些示例；加完都能改名字、改价钱。按摩足疗带：时长、力度、加项、重点部位、到店备注，商品备注改叫“给技师的话”。</div>
       </div>
     </div>
     <div class="row"><span class="sp"></span><span class="ob">取消</span><span class="ob line">加上选中的 3 个示例</span><span class="ob pri">下一步：起名字</span></div>
   </div></div>`
   return board('02 · 新建模板：四个起点，或者从行业示例一键加',
-    '起点只决定默认规则（选规格 = 必选一样会加钱；加东西 = 多选能多份会加钱；选口味 = 单选不加钱能自己写；整单备注 = 整张单一次不加钱），名字都由商家起。不同行业的示例一键加，已经有的灰掉不重复加。',
+    '起点只决定默认规则（选规格 = 必选一样会加钱；加东西 = 多选能多份会加钱；选口味 = 单选不加钱；整单备注 = 整张单一次不加钱能自己写），名字都由商家起。每个商品的“备注”不用建，系统自带。不同行业的示例一键加，已经有的灰掉不重复加。',
     col(pcx(NAV, '商品管理', pageInner(false) + dlg, 'h900'), '<span class="tagn">新建模板</span>左边从空白开始，右边从行业示例加'))
 }
 
@@ -172,6 +176,8 @@ S[3] = () => {
   const gh = (t, rule, req) => `<div class="gh"><b>${t}</b>${req ? '<span class="req">必选</span>' : ''}<small>${rule}</small></div>`
   const opt = (on, n, d, pr, q) => `<div class="opt ${on ? 'on' : ''}"><span class="box ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span><div class="t">${n}${d ? `<div>${d}</div>` : ''}</div><span class="pr">${pr}</span>${q !== undefined ? `<span class="stepper" style="transform:scale(.82);transform-origin:right;margin-left:-16px"><span>−</span><b>${q}</b><span>+</span></span>` : ''}</div>`
   const chips = (arr, on) => `<div class="chips">${arr.map(n => `<span class="${on.includes(n) ? 'on' : ''}">${n}</span>`).join('')}</div>`
+  const nt = (t, tags, on, txt, ph) => `<div class="cc" style="padding:9px 12px"><div class="optg">${gh(t, '选填 · 店里都能看到')}${tags.length ? chips(tags, on) : ''}
+      <div class="ntin" ${tags.length ? '' : 'style="margin-top:2px"'}>${txt ? `<span>${txt}</span>` : `<span class="ph">${ph}</span>`}<span class="cnt">${txt ? txt.length : 0}/50</span></div></div></div>`
   const tea = phone(`${sb()}${bar('珍珠奶茶')}
   <div class="pb">
     <div class="cc" style="padding:9px 12px"><div class="row"><span style="font-size:26px">🧋</span><div class="grow"><b style="font-size:16px">珍珠奶茶</b><div class="sub">茶语 Tea House · ₱120 起</div></div></div>
@@ -179,6 +185,7 @@ S[3] = () => {
     <div class="cc" style="padding:9px 12px;display:grid;gap:8px"><div class="optg">${gh('甜度', '单选')}${chips(['正常', '七分', '少糖', '无糖'], ['少糖'])}</div><div class="optg">${gh('冰量', '单选')}${chips(['正常', '少冰', '去冰', '热'], ['去冰'])}</div></div>
     <div class="cc" style="padding:7px 12px"><div class="optg">${gh('加料', '可多选 · 最多 3 样')}
       ${opt(1, '珍珠', '', '+₱15', 2)}${opt(1, '椰果', '', '+₱15', 1)}${opt(0, '布丁', '', '+₱20', 0)}</div></div>
+    ${nt('备注', ['杯子写名字', '奶盖分开装', '不要封口'], [], '珍珠分开装')}
   </div>
   <div class="foot"><div class="sum">大杯 · 少糖 · 去冰 · 加料 3 份<br><b>${P(185)}</b></div><span class="cta">加入购物车</span></div>`)
   const spa = phone(`${sb()}${bar('全身按摩')}
@@ -188,7 +195,8 @@ S[3] = () => {
     <div class="cc" style="padding:9px 12px"><div class="optg">${gh('力度', '单选')}${chips(['轻', '中', '重'], ['中'])}</div></div>
     <div class="cc" style="padding:7px 12px"><div class="optg">${gh('加项', '可多选')}
       ${opt(1, '精油', '不加时间', '+₱150')}${opt(0, '热石', '多 15 分钟', '+₱200')}${opt(0, '头部按摩', '多 15 分钟', '+₱100')}</div></div>
-    <div class="cc" style="padding:9px 12px"><div class="optg">${gh('重点部位', '可多选 · 也可以自己写')}${chips(['肩颈', '腰背', '腿', '脚'], ['肩颈', '腰背'])}</div></div>
+    <div class="cc" style="padding:9px 12px"><div class="optg">${gh('重点部位', '可多选')}${chips(['肩颈', '腰背', '腿', '脚'], ['肩颈', '腰背'])}</div></div>
+    ${nt('给技师的话', ['不想聊天', '怕痒', '轻一点'], ['不想聊天'], '', '其他要求，如：左肩旧伤')}
   </div>
   <div class="foot"><div class="sum">90 分钟 · 精油 · 力度中<br><b>${P(1050)}</b></div><span class="cta">选时间</span></div>`)
   const car = phone(`${sb()}${bar('标准洗车')}
@@ -197,15 +205,15 @@ S[3] = () => {
       <div class="optg" style="margin-top:8px">${gh('车型', '', 1)}${tiles([['轿车', '₱300'], ['SUV', '+₱100', 'on'], ['MPV', '+₱150']])}</div></div>
     <div class="cc" style="padding:7px 12px"><div class="optg">${gh('加购服务', '可多选')}
       ${opt(1, '打蜡', '多 30 分钟', '+₱400')}${opt(0, '内饰清洁', '多 40 分钟', '+₱350')}${opt(0, '轮胎上光', '多 10 分钟', '+₱100')}</div></div>
-    <div class="cc" style="padding:9px 12px"><div class="optg">${gh('车况', '可多选 · 也可以自己写')}${chips(['有宠物毛', '有儿童座椅', '车内有贵重物品'], ['有儿童座椅'])}
-      <div class="oin ph" style="margin-top:7px;border-radius:9px">其他（自己写）</div></div></div>
+    <div class="cc" style="padding:9px 12px"><div class="optg">${gh('车况', '可多选')}${chips(['有宠物毛', '有儿童座椅', '车内有贵重物品'], ['有儿童座椅'])}</div></div>
+    ${nt('备注', [], [], '后备箱不用洗')}
   </div>
   <div class="foot"><div class="sum">SUV · 打蜡 · 约 70 分钟<br><b>${P(800)}</b></div><span class="cta">选时间</span></div>`)
   return board('03 · 顾客端：三个行业，同一套模板，名字各不一样',
-    '顾客看到的就是一块一块的选择，标题是商家起的名字。会加钱的写“+₱20”，带时间的写“多 15 分钟”，不加钱的不写价钱；底部实时算钱（服务还算总时长）。奶茶的数字是样例 T-S1 的一杯。',
-    col(tea, '<span class="tagn">奶茶店</span>杯型（选规格）· 甜度、冰量（选口味）· 加料（加东西）') +
-    col(spa, '<span class="tagn">按摩店</span>时长 · 力度 · 加项 · 重点部位') +
-    col(car, '<span class="tagn">洗车店</span>车型 · 加购服务（带加时）· 车况（能自己写）'))
+    '顾客看到的就是一块一块的选择，标题是商家起的名字。会加钱的写“+₱20”，带时间的写“多 15 分钟”，不加钱的不写价钱；底部实时算钱（服务还算总时长）。最后一块永远是商品备注：常用标签点选 + 自己打字，标题店里能改（按摩店叫“给技师的话”），没设标签就只有输入框。奶茶的数字是样例 T-S1 写了备注的那一杯。',
+    col(tea, '<span class="tagn">奶茶店</span>杯型 · 甜度、冰量 · 加料 · 备注（自己写了“珍珠分开装”）') +
+    col(spa, '<span class="tagn">按摩店</span>时长 · 力度 · 加项 · 重点部位 · 给技师的话') +
+    col(car, '<span class="tagn">洗车店</span>车型 · 加购服务（带加时）· 车况 · 备注（没设标签，只有输入框）'))
 }
 
 // ===================== 04 购物车、结算整单备注、小票 =====================
@@ -214,40 +222,46 @@ S[4] = () => {
   const cart = phone(`${sb()}${bar('购物车')}
   <div class="pb">
     <div class="cc"><div class="row"><b style="font-size:15px">茶语 Tea House</b><span class="sp"></span><span class="chip">到店自取</span></div>
-      <div style="margin-top:8px;padding-top:8px;border-top:1px solid #f1e6d6"><div class="row"><span style="font-size:24px">🧋</span><b class="grow" style="font-size:15px">珍珠奶茶</b><b style="color:var(--red)">${P(370, 2)}</b></div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid #f1e6d6"><div class="row"><span style="font-size:24px">🧋</span><b class="grow" style="font-size:15px">珍珠奶茶</b><b style="color:var(--red)">${P(185, 2)}</b></div>
         <div class="lx"><div class="spec">大杯 · 单价 ₱140</div></div>
-        ${lx([['加料', 'add', [['珍珠 ×2', '+₱30'], ['椰果', '+₱15']]], ['甜度', 'fl', ['少糖']], ['冰量', 'fl', ['去冰']]])}
-        <div class="row" style="margin-top:6px"><span class="sp"></span><span class="stepper"><span>−</span><b>2</b><span>+</span></span></div></div></div>
+        ${lx([['加料', 'add', [['珍珠 ×2', '+₱30'], ['椰果', '+₱15']]], ['甜度', 'fl', ['少糖']], ['冰量', 'fl', ['去冰']], ['备注', 'nt', ['珍珠分开装']]])}
+        <div class="row" style="margin-top:4px"><span class="sp"></span><span class="stepper"><span>−</span><b>1</b><span>+</span></span></div></div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid #f1e6d6"><div class="row"><span style="font-size:24px">🧋</span><b class="grow" style="font-size:15px">珍珠奶茶</b><b style="color:var(--red)">${P(185, 2)}</b></div>
+        <div class="lx"><div class="spec">大杯 · 加料 珍珠 ×2、椰果 · 少糖 · 去冰</div></div>
+        <div class="row" style="margin-top:4px"><span style="font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:3px;border:1px dashed #e3d3bb;border-radius:12px;padding:2px 9px">${I.edit}写备注</span><span class="sp"></span><span class="stepper"><span>−</span><b>1</b><span>+</span></span></div></div></div>
     <div class="cc"><div class="sub" style="margin-bottom:6px">同一个显示方法，在按摩店是这样：</div>
       <div class="row"><span style="font-size:24px">💆</span><b class="grow" style="font-size:15px">全身按摩</b><b style="color:var(--red)">${P(1050, 2)}</b></div>
       <div class="lx"><div class="spec">90 分钟 · 单价 ₱900</div></div>
-      ${lx([['加项', 'add', [['精油', '+₱150']]], ['力度', 'fl', ['中']], ['重点部位', 'fl', ['肩颈、腰背']]])}</div>
-    <div class="note">${I.info}<span>标签就是商家起的模板标题：会加钱的红色、每样价钱靠右；不加钱的金色。不再写死“加料”“口味”。</span></div>
+      ${lx([['加项', 'add', [['精油', '+₱150']]], ['力度', 'fl', ['中']], ['重点部位', 'fl', ['肩颈、腰背']], ['给技师的话', 'nt', ['不想聊天']]])}</div>
+    <div class="note">${I.info}<span>标签就是模板标题，最后一行是商品备注。</span></div>
   </div>
   <div class="foot"><div class="sum">2 杯<br><b>${P(370)}</b></div><span class="cta">去结算</span></div>`)
   const co = phone(`${sb()}${bar('确认订单')}
   <div class="pb">
     <div class="cc"><div class="row"><b style="font-size:15px">到店自取 · 茶语 Tea House</b></div><div class="sub" style="margin-top:3px">今天 14:20 前做好 · 取餐人 陈小姐</div></div>
-    <div class="cc"><div class="row"><span>珍珠奶茶 ×2</span><span class="sp"></span><b>${P(370, 2)}</b></div><div class="sub">大杯 · 加料 珍珠 ×2、椰果 · 少糖 · 去冰</div></div>
+    <div class="cc" style="display:grid;gap:7px"><div><div class="row"><span>珍珠奶茶 ×1</span><span class="sp"></span><b>${P(185, 2)}</b></div><div class="sub">大杯 · 加料 珍珠 ×2、椰果 · 少糖 · 去冰</div><div class="sub" style="color:#6f5a4b">备注：珍珠分开装</div></div>
+      <div><div class="row"><span>珍珠奶茶 ×1</span><span class="sp"></span><b>${P(185, 2)}</b></div><div class="sub">大杯 · 加料 珍珠 ×2、椰果 · 少糖 · 去冰</div></div></div>
     <div class="cc" style="display:grid;gap:9px"><h4 style="margin:0">订单备注</h4>
-      <div class="optg"><div class="gh"><b>备注</b><small>可多选</small></div>${`<div class="chips">${[['不要吸管', 1], ['分开装', 1], ['帮忙贴名字', 0]].map(([n, on]) => `<span class="${on ? 'on' : ''}">${n}</span>`).join('')}</div>`}</div>
+      <div class="optg"><div class="gh"><b>备注</b><small>可多选</small></div>${`<div class="chips">${[['不要吸管', 1], ['多给纸巾', 1], ['分袋装', 0]].map(([n, on]) => `<span class="${on ? 'on' : ''}">${n}</span>`).join('')}</div>`}</div>
       <div class="optg"><div class="gh"><b>袋子</b><small>单选</small></div><div class="chips"><span class="on">不要袋子</span><span>要袋子</span></div></div>
       <div class="oin ph" style="border-radius:9px">其他要求（选填）</div>
-      <div class="sub">“备注”“袋子”是店里建的整单备注模板，按经营方式套用：外卖可以换成“餐具”“给骑手的话”，预约是“到店备注”。</div></div>
+      <div class="sub">这里是整张单的备注（“备注”“袋子”是店里建的整单备注模板，按经营方式套用）；每杯自己的备注在商品下面。</div></div>
     <div class="cc"><div class="kv"><span>商品</span><b>${P(370, 2)}</b></div><div class="kv tot"><span>应付</span><b>${P(370, 2)}</b></div><div class="sub">含税 12% ₱39.64（样例 T-S1）</div></div>
   </div>
   <div class="foot"><div class="sum">到店自取<br><b>${P(370)}</b></div><span class="cta">提交订单</span></div>`)
   const ticket = `<div class="ticket"><h5>茶语 Tea House</h5><div style="text-align:center">顾客联 · 到店自取</div><hr>
     <div class="lr"><span>单号 Hippo-128</span><span>12/03 14:05</span></div><hr>
-    <div class="lr"><b>珍珠奶茶 ×2</b><b>370.00</b></div>
+    <div class="lr"><b>珍珠奶茶 ×1</b><b>185.00</b></div>
+    <div class="in">大杯</div><div class="in">加料：珍珠×2、椰果</div><div class="in">甜度：少糖</div><div class="in">冰量：去冰</div><div class="nb">备注：珍珠分开装</div>
+    <div class="lr" style="margin-top:4px"><b>珍珠奶茶 ×1</b><b>185.00</b></div>
     <div class="in">大杯</div><div class="in">加料：珍珠×2、椰果</div><div class="in">甜度：少糖</div><div class="in">冰量：去冰</div><hr>
-    <div>备注：不要吸管、分开装</div><div>袋子：不要袋子</div><hr>
+    <div>备注：不要吸管、多给纸巾</div><div>袋子：不要袋子</div><hr>
     <div class="lr"><b>合计</b><b>370.00</b></div><div class="lr"><span>其中含税 12%</span><span>39.64</span></div></div>
-    <div class="omuted" style="margin-top:22px;width:300px;text-align:center;font-size:12.5px">后厨屏、后厨小票、代客下单、员工工作台都一样按模板标题显示：“甜度：少糖”“加料：珍珠×2”。</div>`
+    <div class="omuted" style="margin-top:22px;width:300px;text-align:center;font-size:12.5px">后厨屏、后厨小票、代客下单、员工工作台都一样按模板标题显示：“甜度：少糖”“加料：珍珠×2”；商品备注单独一行加粗。</div>`
   return board('04 · 购物车、结算页整单备注、小票：都按模板标题显示',
-    '每个模板一行，标签就是模板标题。结算页“订单备注”下面是整单备注模板的点选标签，再加一个输入框；整单备注不加钱、不进金额。小票和后厨也按“标题：选项”打印。数字是样例 T-S1：两杯 ₱370.00，含税 ₱39.64。',
-    col(cart, '<span class="tagn">购物车</span>奶茶店写“加料 / 甜度 / 冰量”，按摩店写“加项 / 力度 / 重点部位”') +
-    col(co, '<span class="tagn">结算</span>整单备注模板：点选 + 自己写') +
+    '每个模板一行，标签就是模板标题，最后一行是商品备注；一杯写了“珍珠分开装”、一杯没写，就是两行（没写的那行可以点“写备注”补上）。结算页“订单备注”是整张单的备注。备注都不加钱、不进金额。小票和后厨也按“标题：选项”打印，商品备注加粗。数字是样例 T-S1：两杯各 ₱185.00，合计 ₱370.00，含税 ₱39.64（每杯 ₱19.82）。',
+    col(cart, '<span class="tagn">购物车</span>奶茶店写“加料 / 甜度 / 冰量 / 备注”，按摩店写“加项 / 力度 / 重点部位 / 给技师的话”') +
+    col(co, '<span class="tagn">结算</span>每杯的备注在商品下面，整单备注在“订单备注”') +
     col(`<div style="padding-top:30px">${ticket}</div>`, '<span class="tagn">小票</span>按“标题：选项”打印'))
 }
 
@@ -266,23 +280,62 @@ S[5] = () => {
     ${ap(2, '🍬', 'flavor', '甜度', '单选 · 不加钱', '')}
     ${ap(3, '🧊', 'flavor', '冰量', '单选 · 不加钱', '')}
     ${ap(4, '🧋', 'addon', '奶茶加料', '标题“加料” · 多选最多 3 样', o('珍珠', '+₱15', '<span class="omuted">跟模板</span>') + o('椰果', '+₱15', '<span class="omuted">跟模板</span>') + o('芋圆', '<span class="omuted">+₱20</span>', '<span class="sw" style="transform:scale(.8)"></span><span class="omuted">这件商品不卖</span>'))}
+    <div class="ap lockd"><div class="h"><span class="drag" style="opacity:.25">⋮⋮</span><b style="width:18px;color:var(--o-muted)">5</b><span class="ic note" style="width:24px;height:24px;font-size:13px">✏️</span><b>备注</b>${pu('note')}<span class="omuted" style="font-size:12px">常用标签 + 顾客自己写 · 永远排最后</span><span class="sp"></span>${lk('所有商品自带，拿不掉')}</div></div>
     <div class="ocard" style="padding:8px 11px"><div class="row"><b style="font-size:13.5px">商品自己的规格（不用模板）</b><span class="sp"></span><span class="ob sm">${I.plus(12)}加一组</span></div><div class="omuted" style="margin-top:3px">只有这件商品有的，照现在一样写，例如“奶盖厚度：正常 / 加厚 +₱10”。</div></div>
     <div class="oinfo">${I.info}<span>顾客点芝士奶盖大杯：₱150 + ₱30 = <b>₱180</b>；珍珠奶茶大杯还是 +₱20（样例 T-S2）。以后模板把大杯改成 +₱25，这里不变，因为单独改过。</span></div>
-    <div class="row" style="margin-top:auto"><span class="omuted">已套 4 个模板，最多 10 个</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存</span></div>
-    <div class="pop" style="left:18px;width:604px;top:604px"><b>点“套用模板”弹出：勾上就套用，取消勾就拿掉</b>
+    <div class="row" style="margin-top:auto"><span class="omuted">已套 4 个模板，最多 10 个（备注不算）</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存</span></div>
+    <div class="pop" style="left:18px;width:604px;top:666px"><b>点“套用模板”弹出：勾上就套用，取消勾就拿掉</b>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px 14px">
       <div><div class="gh">${pu('spec')}</div><div class="o"><span class="box on">${I.check(11)}</span>杯型</div></div>
       <div><div class="gh">${pu('addon')}</div><div class="o"><span class="box on">${I.check(11)}</span>奶茶加料（加料）</div><div class="o"><span class="box"></span>奶盖</div></div>
       <div><div class="gh">${pu('flavor')}</div><div class="o"><span class="box on">${I.check(11)}</span>甜度</div><div class="o"><span class="box on">${I.check(11)}</span>冰量</div><div class="o"><span class="box"></span>温度</div></div></div>
-      <div class="omuted" style="font-size:11.5px">整单备注不套到商品，在“设置 → 经营方式”里勾用在哪些地方</div></div>
+      <div class="omuted" style="font-size:11.5px">商品备注每个商品都有，不在这里勾；整单备注不套到商品，在“设置 → 经营方式”里勾用在哪些地方</div></div>
   </div>`
   const inner = `<div class="ohd"><div><h1>商品管理</h1><p>商品列表里能看到每个商品套了哪些模板</p></div></div>
     <div class="tabsline"><span class="on">商品</span><span>选项模板</span><span>批量导入</span></div>${table}
     <div class="ocard" style="padding:9px 12px;width:646px"><b style="font-size:13.5px">Excel 导入导出</b><div class="omuted" style="margin-top:3px">一列“选项模板”填模板名，逗号隔开：<code>杯型，甜度，冰量，奶茶加料</code>。模板要先在这页建好，填了不存在的名字会提示。</div></div>
     ${drawer}`
   return board('05 · 商品套用模板：排序、单个商品改价、隐藏某一项',
-    '一个商品最多套 10 个模板，拖动决定顾客选的顺序，可以批量套用。某个选项在这个商品上可以单独改价钱或不卖（芝士奶盖大杯 +₱30，其他奶茶 +₱20）；改过的这一项以后不跟模板变，点“恢复跟模板”就回去。只有这件商品有的规格照现在一样自己写。',
+    '一个商品最多套 10 个模板，拖动决定顾客选的顺序，可以批量套用；最后一行固定是“备注”，所有商品自带、拿不掉、不占名额。某个选项在这个商品上可以单独改价钱或不卖（芝士奶盖大杯 +₱30，其他奶茶 +₱20）；改过的这一项以后不跟模板变，点“恢复跟模板”就回去。只有这件商品有的规格照现在一样自己写。',
     col(pcx(NAV, '商品管理', inner, 'h900'), '<span class="tagn">编辑商品</span>套用、排序、单品改价；数字是样例 T-S2'))
+}
+
+// ===================== 06 商品备注：每个商品都有 =====================
+S[6] = () => {
+  const tags = [['N01', '杯子写名字'], ['N02', '奶盖分开装'], ['N03', '不要封口']]
+  const ed = `<div class="ocard" style="flex:1;padding:12px 14px;display:flex;flex-direction:column;gap:9px;min-width:0">
+    <div class="row"><h3>编辑模板</h3>${pu('note')}<span class="otag off">系统自带</span><span class="sp"></span><span class="ob sm">多语言</span></div>
+    <div class="rules2">
+      <label>店里叫什么</label><div class="row"><div class="oin" style="width:190px;background:#f6f1ea;color:#8a7a6a">商品备注</div>${lk('固定')}</div>
+      <label>顾客看到的标题</label><div class="row"><div class="oin" style="width:190px">备注</div><span class="omuted">按摩店可以写“给技师的话”</span></div>
+      <label>用在哪些商品</label><div class="row">${lk('全部商品和服务')}<span class="omuted">以后新建的也有，排在最后，拿不掉</span></div>
+      <label>要不要填</label><div class="row"><span class="oseg"><span class="on">可以不填</span></span>${lk('固定')}</div>
+      <label>会不会加钱</label><div class="row"><span class="omuted">不加钱，永远 0 元</span>${lk('固定')}</div>
+      <label>顾客自己打字</label><div class="row"><span class="sw on" style="opacity:.6"></span>${lk('一定有')}<span class="omuted">最多</span><div class="oin" style="width:52px">50</div><span class="omuted">个字</span></div>
+      <label>输入框提示语</label><div class="row"><div class="oin" style="width:300px">其他要求，如：珍珠分开装</div></div>
+    </div>
+    <div class="row" style="margin-top:2px"><b style="font-size:13.5px">常用标签</b><span class="omuted">顾客点一下就填好，可以多选；可以一个都不设，只留输入框</span></div>
+    <table class="ot"><tr><th>编号</th><th>名称</th><th>停用</th><th></th></tr>
+      ${tags.map(t => `<tr><td><span class="drag">⋮⋮</span> ${t[0]}</td><td><b>${t[1]}</b></td><td><span class="sw" style="transform:scale(.8)"></span></td><td class="omuted">${I.x}</td></tr>`).join('')}
+    </table>
+    <div class="row"><span class="ob sm">${I.plus(12)}添加标签</span><span class="omuted">最多 20 个；编号给代客下单搜</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存</span></div>
+    <div class="oinfo" style="margin-top:2px">${I.info}<span>一件商品只有这一个地方能打字：选口味、加东西这些模板都只点选，不再各带输入框。</span></div>
+  </div>`
+  const rt = `<div style="width:290px;flex:none;display:flex;flex-direction:column;gap:10px">
+    <div class="ocard" style="padding:10px 12px"><div class="row"><h3>顾客看到</h3><span class="sp"></span><span class="omuted">每个商品最后一块</span></div>
+      <div style="background:var(--bg);border-radius:12px;padding:9px 10px;margin-top:6px"><div class="optg"><div class="gh"><b>备注</b><small>选填 · 店里都能看到</small></div>
+        <div class="chips">${tags.map(t => `<span>${t[1]}</span>`).join('')}</div>
+        <div class="ntin"><span>珍珠分开装</span><span class="cnt">5/50</span></div></div></div>
+      <div class="omuted" style="font-size:12px;margin-top:6px">没套别的模板的商品（如矿泉水）点“+”直接进购物车，在购物车里点“写备注”补写。</div></div>
+    <div class="ocard" style="padding:10px 12px;display:grid;gap:7px"><h3>店员看到</h3>
+      <div style="border:1px solid var(--o-line);border-radius:8px;padding:7px 9px;font-size:13px"><div class="row"><b>A12 珍珠奶茶</b><span class="sp"></span><span>×1</span></div>
+        <div class="omuted" style="font-size:12px">大杯 · 加料 珍珠×2、椰果 · 少糖 · 去冰</div>
+        <div class="row" style="margin-top:5px;gap:5px"><span class="pu note">备注</span><div class="oin" style="flex:1;min-height:26px;padding:2px 8px;font-size:12.5px">珍珠分开装</div></div></div>
+      <div class="omuted" style="font-size:12px">代客下单、堂食点单每个商品行都有备注格；后厨屏和小票单独一行加粗“备注：珍珠分开装”。</div></div>
+  </div>`
+  return board('06 · 商品备注：每个商品都有，顾客能自己写',
+    'brian 定：所有商品都要能输入自定义备注。每家店系统自带一个“商品备注”，自动套到所有商品和服务（以后新建的也有），排在最后，拿不掉、删不了。店里只改标题、提示语、常用标签和字数（按摩店可以叫“给技师的话”）。不加钱、不进金额；同一件商品备注不一样就分两行（T6）。',
+    col(pcx(NAV, '商品管理', pageInner('note', ed, rt), 'h1000'), '<span class="tagn">商品备注</span>左边固定在最上面，中间改标题、提示语、常用标签，右边顾客和店员看到的样子'))
 }
 
 const s = Number(new URLSearchParams(location.search).get('s') || 1)

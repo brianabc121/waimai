@@ -54,3 +54,13 @@
 .pop { position:absolute; background:#fff; border:1px solid #e1d6c6; border-radius:12px; box-shadow:0 12px 30px rgba(0,0,0,.18); padding:10px 12px; z-index:9; display:grid; gap:4px; font-size:13px; }
 .pop .gh { font-size:11.5px; color:var(--o-muted); font-weight:700; margin-top:4px; display:flex; gap:6px; align-items:center; }
 .pop .o { display:flex; gap:8px; align-items:center; padding:3px 0; }
+/* 商品备注：每个商品都自带（brian 2026-12-02 定） */
+.ic.note { background:#efe6d8; }
+.pu.note { background:#efe6d8; color:#6f5a4b; }
+.tl .t.pin { background:#fbf6ee; border-style:dashed; }
+.tl .t.pin.on { border-style:solid; background:#fff7f2; }
+.lk { display:inline-flex; align-items:center; gap:3px; font-size:11.5px; color:#8a7a6a; font-weight:600; white-space:nowrap; }
+.ntin { border:1px solid #e3d3bb; border-radius:9px; background:#fff; padding:7px 10px; font-size:13px; display:flex; align-items:center; gap:6px; margin-top:7px; }
+.ntin .ph { color:#b3a595; } .ntin .cnt { margin-left:auto; font-size:11px; color:#b3a595; }
+.ap.lockd { background:#fbf6ee; border-style:dashed; }
+.ticket .nb { font-weight:800; padding-left:16px; }
