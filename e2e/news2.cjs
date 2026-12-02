@@ -152,6 +152,8 @@ await lead('visa').waitFor()
 await lead('visa').locator(tid('lead-write')).click()
 await admin.waitForURL(/\/admin\/news\/\d+$/)
 await admin.waitForSelector(tid('news-edit'))
+// the page is there before the story is read into it
+await admin.waitForSelector(tid('news-edit-status'))
 const reportId = Number(new URL(admin.url()).pathname.split('/').pop())
 expect((await admin.inputValue(tid('nf-refs'))).includes('60 days'), 'the writing page has the reference text')
 expect(await admin.inputValue(tid('nf-src-name')) === srcName, 'and the source')

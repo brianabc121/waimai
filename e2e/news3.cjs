@@ -101,6 +101,8 @@ await api(admin, 'PUT', `/admin/news/articles/${alertId}`, { ...copy, title: ale
   checks: { facts: true, sources: true, no_names: true } })
 await admin.goto(`${BASE}/admin/news/${alertId}`)
 await admin.waitForSelector(tid('news-edit'))
+// the page is there before the story is read into it
+await admin.waitForSelector(tid('news-edit-status'))
 expect(await admin.locator(tid('nf-push')).isChecked(), '"推送" is ticked on the alert')
 await shot(admin, 'nw3-01-push')
 await api(admin, 'POST', `/admin/news/articles/${alertId}/submit`, {})
