@@ -238,6 +238,9 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 	origin, lang := pageOrigin(c), visitorLang(c, uri)
 	key := origin + "\x00" + c.Request.Host + "\x00" + uri + "\x00" + lang
 	h, ok := s.pages.get(key)
+	if ok && !s.App.PageCurrent(c, h) {
+		ok = false // a person changed who may see their page (review 2e50bcc M06)
+	}
 	if !ok {
 		var err error
 		if h, err = s.App.PageHead(c, origin, c.Request.Host, uri, lang); err != nil {

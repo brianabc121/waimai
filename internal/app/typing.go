@@ -107,7 +107,8 @@ func (a *App) CustomerTyping(ctx context.Context, customerID int64, kind string,
 			return err
 		}
 		// the store's desk knows the conversation by the customer
-		return a.tellTyping(ctx, key, Event{BranchID: bid, Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
+		return a.tellTyping(ctx, key, Event{BranchID: bid, Brand: chatBrandOf(ctx, a.DB, bid, customerID),
+			Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
 	case InboxSupport:
 		return a.tellTyping(ctx, key, Event{Platform: true, Typing: &Typing{Kind: InboxSupport, Party: CustomerParty(customerID), Who: "customer"}})
 	case InboxRider:
@@ -137,7 +138,8 @@ func (a *App) CustomerChatTyping(ctx context.Context, customerID int64, slug str
 	if err != nil {
 		return err
 	}
-	return notify(ctx, a.DB, Event{BranchID: b.ID, Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
+	return notify(ctx, a.DB, Event{BranchID: b.ID, Brand: chatBrandOf(ctx, a.DB, b.ID, customerID),
+		Typing: &Typing{Kind: InboxStore, ID: customerID, Who: "customer"}})
 }
 
 // StoreTyping: someone at the store's desk writes to a customer.

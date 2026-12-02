@@ -163,7 +163,8 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 	c.Path = cityPath("market", country, city.Slug, cat)
 	// the listings search engines are given: what the page shows them is what it shows people
 	// those in the city's circle (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
-	where, args := ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND `+writerOKSQL("l.customer_id"), []any{}
+	// the same test as the counts and the sitemap: not of a city kept out (review 2e50bcc M08)
+	where, args := ` AND `+listingSEOSQL, []any{}
 	circle, err := circleOf(ctx, a.DB, city.ID)
 	if err != nil {
 		return nil, err
@@ -178,7 +179,7 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 		args = append(args, cat)
 		where += fmt.Sprintf(` AND l.category = $%d`, len(args)+2)
 	}
-	list, err := a.candidateListings(ctx, 0, nil, 0, where, args...)
+	list, err := a.candidateListings(ctx, 0, nil, where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +276,7 @@ func (p *page) marketHome() (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/market", p.urlLang), Lang: p.lang}
-	list, err := a.candidateListings(ctx, 0, nil, 0, ` AND `+listingSEOSQL)
+	list, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +443,7 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		h.OGImage = v.Pics[0]
 	}
 	if plazaID != 0 {
-		similar, err := a.candidateListings(ctx, 0, nil, 0, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
+		similar, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
 		if err != nil {
 			return nil, err
 		}
@@ -760,16 +761,23 @@ func (p *page) person(handle string) (*PageHead, error) {
 	if p.site.OwnSite() {
 		return p.toMall(), nil
 	}
+	// read first: a change made while the page is made shows on the next visit
+	privacy, err := a.personPrivacy(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
 	pp, err := a.PersonPageOf(ctx, PostViewer{Lang: p.lang}, handle, 0)
 	if err == errPersonNotFound {
-		return gonePage(http.StatusNotFound), nil
+		g := gonePage(http.StatusNotFound)
+		g.person, g.privacy = handle, privacy
+		return g, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	// a person writes in any language: one address
-	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang, person: handle, privacy: privacy}
 	listed, err := a.personListed(ctx, handle)
 	if err != nil {
 		return nil, err

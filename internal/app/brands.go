@@ -439,6 +439,9 @@ func (a *App) SuggestBrandCode(ctx context.Context, nameEn string) (string, erro
 	return "", fmt.Errorf("no free brand code for %q", nameEn)
 }
 
+// errNotYourBrand: the record is of a brand the person does not work on.
+var errNotYourBrand = Err(http.StatusForbidden, "BRAND_FORBIDDEN", "you do not work on this brand")
+
 // MayUseBrand says whether the person works on this brand of the store.
 func (u *User) MayUseBrand(branchID, brandID int64) bool {
 	for _, r := range u.Roles {
@@ -471,7 +474,18 @@ func (u *User) AllBrands(branchID int64) bool {
 }
 
 // SetStaffBrands limits which brands a member of staff works on; nil = all.
+// A narrower set ends the store's chat tokens handed out with OpenIM: the
+// person's open pages sign in again and are judged by the new set (review
+// 2e50bcc N1, H02).
 func (a *App) SetStaffBrands(ctx context.Context, branchID, userID int64, actor *User, brandIDs []int64) error {
+	err := a.setStaffBrands(ctx, branchID, userID, actor, brandIDs)
+	if err == nil && brandIDs != nil {
+		a.chatAccessChanged(ctx, branchID)
+	}
+	return err
+}
+
+func (a *App) setStaffBrands(ctx context.Context, branchID, userID int64, actor *User, brandIDs []int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var role string
 		if err := tx.QueryRow(ctx, `SELECT role FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2 FOR UPDATE`,

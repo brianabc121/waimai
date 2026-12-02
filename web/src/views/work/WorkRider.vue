@@ -117,15 +117,20 @@ const diff = computed(() => cur.value ? got.value - collect(cur.value) : 0)
 // The ways are the order's store's: a rider carrying orders of two stores
 // gets each store's own (review 58fcf7d J25), and a late answer for the
 // order before is dropped.
-const door = reactive<{ online: boolean; channel: number; list: PayChannel[] | null; branch: number }>({ online: false, channel: 0, list: null, branch: 0 })
+// failed: the ways could not be read, which is not "none": said so with
+// "重试", and nothing kept, so a retry asks again (review 2e50bcc L01)
+const door = reactive<{ online: boolean; channel: number; list: PayChannel[] | null; branch: number; failed: boolean }>({ online: false, channel: 0, list: null, branch: 0, failed: false })
 watch(() => cur.value?.id, () => { door.online = false; door.channel = 0 })
 async function payOnline() {
   door.online = true
   const o = cur.value
   if (!o || (door.list && door.branch === o.branch_id)) return
-  door.list = null; door.channel = 0; door.branch = o.branch_id
+  door.list = null; door.channel = 0; door.branch = o.branch_id; door.failed = false
   let list: PayChannel[]
-  try { list = (await get<PayOptions>(`/merchant/branches/${o.branch_id}/pay-options`)).channels } catch { list = [] }
+  try { list = (await get<PayOptions>(`/merchant/branches/${o.branch_id}/pay-options`)).channels } catch {
+    if (cur.value?.id === o.id) door.failed = true
+    return
+  }
   if (cur.value?.id !== o.id) return
   door.list = list
   if (list.length === 1) door.channel = list[0].id
@@ -256,6 +261,8 @@ const geoText = computed(() => !duty.on ? t('wk.duty.off_hint') : !props.active 
               <div v-if="door.online" class="quick">
                 <button v-for="c in door.list ?? []" :key="c.id" :class="{ on: door.channel === c.id }" data-testid="door-channel" @click="door.channel = c.id">{{ channelName(c) }}</button>
                 <span v-if="door.list && !door.list.length" class="small muted">{{ t('ck.no_channels') }}</span>
+                <span v-if="door.failed" class="small" style="color: var(--bad)" data-testid="door-channels-failed">{{ t('wk.channels_failed') }}
+                  <button type="button" class="btn link small" data-testid="door-channels-retry" @click="payOnline">{{ t('retry') }}</button></span>
               </div>
               <template v-else>
               <label class="field" style="margin:0"><span>{{ t('wk.received') }}</span>

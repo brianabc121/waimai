@@ -711,6 +711,18 @@ func (a *App) CleanUploads(ctx context.Context) error {
 	if store == nil {
 		return nil
 	}
+	// One worker at a time: two at once would each move the same file to the
+	// trash, and the one that lost would empty the other's (review 2e50bcc M04).
+	conn, err := a.DB.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var mine bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext('upload_clean'))`).Scan(&mine); err != nil || !mine {
+		return err
+	}
+	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('upload_clean'))`) }()
 	// 1. Tickets nobody used, and files nobody reported.
 	rows, err := a.uploadsWhere(ctx, `state='pending' AND created_at < now() - make_interval(secs => $1)`, uploadPendingKeep.Seconds())
 	if err != nil {
@@ -816,6 +828,15 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 		return false, err
 	}
 	if tag.RowsAffected() == 0 {
+		// Put to use since (still ready): the copy goes. Already in the trash
+		// (someone else got there first): that copy is the one to keep.
+		var state string
+		if err := a.DB.QueryRow(ctx, `SELECT state FROM uploads WHERE id=$1`, u.id).Scan(&state); err != nil {
+			return false, err
+		}
+		if state != "ready" {
+			return false, nil
+		}
 		return false, store.Delete(ctx, storage.Private, trashKey(u))
 	}
 	if err := store.Delete(ctx, u.bucket, u.key); err != nil {

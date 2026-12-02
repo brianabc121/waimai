@@ -658,7 +658,9 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 
 // SetPaymentChecks marks online payments as arrived ("ok"), wrong
 // ("problem", with a note) or not checked yet ("").
-func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []int64, status, note string, actor Actor) error {
+// brands are those the person works on (nil: all): a batch with another
+// brand's order in it is refused whole (review 2e50bcc M01).
+func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []int64, status, note string, actor Actor, brands []int64) error {
 	note = strings.TrimSpace(note)
 	switch {
 	case len(orderIDs) == 0 || len(orderIDs) > 2000:
@@ -678,13 +680,18 @@ func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []i
 		by = &actor.ID
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE o.id = ANY($1) AND o.branch_id = $2
-			AND o.payment_status = 'paid' AND `+payTypeSQL+` = 'online'`, orderIDs, branchID).Scan(&n); err != nil {
+		orderIDs = slices.Compact(slices.Sorted(slices.Values(orderIDs)))
+		var n, theirs int
+		if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE $3::bigint[] IS NULL OR o.brand_id = ANY($3))
+			FROM orders o WHERE o.id = ANY($1) AND o.branch_id = $2
+			AND o.payment_status = 'paid' AND `+payTypeSQL+` = 'online'`, orderIDs, branchID, brands).Scan(&n, &theirs); err != nil {
 			return err
 		}
 		if n != len(orderIDs) {
 			return ErrValidation("only this store's paid online payments can be checked")
+		}
+		if theirs != n {
+			return errNotYourBrand
 		}
 		if status == "" {
 			if _, err := tx.Exec(ctx, `DELETE FROM payment_checks WHERE order_id = ANY($1)`, orderIDs); err != nil {

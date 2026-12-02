@@ -162,7 +162,8 @@ func (p *platformLocale) text(entity string, id int64, field, orig, origEn strin
 		return ""
 	}
 	f := transField{Entity: entity, ID: id, Field: field}
-	if t, ok := p.tr[f.key(p.lang)]; ok {
+	// a machine translation of an earlier wording is not shown (review 2e50bcc M13)
+	if t, ok := p.tr[f.key(p.lang)]; ok && t.shown(platformLang, orig) {
 		return t.Text
 	}
 	if p.lang == "zh-Hant" {
@@ -171,7 +172,7 @@ func (p *platformLocale) text(entity string, id int64, field, orig, origEn strin
 	if origEn != "" {
 		return origEn
 	}
-	if t, ok := p.tr[f.key("en")]; ok {
+	if t, ok := p.tr[f.key("en")]; ok && t.shown(platformLang, orig) {
 		return t.Text
 	}
 	return ""

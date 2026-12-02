@@ -33,6 +33,7 @@ onMounted(load)
 // the city's address taken, or written wrong
 function plazaError(e: unknown): string {
   if (e instanceof ApiError && e.code === 'PLAZA_SLUG_TAKEN') return t('cy.pz.slug_taken')
+  if (e instanceof ApiError && e.code === 'PLAZA_MERGE_RESTRICTED') return t('cy.pz.merge_restricted')
   if (e instanceof ApiError && e.code === 'VALIDATION' && /address/.test(e.message)) return t('cy.pz.slug_bad')
   return communityError(e)
 }
@@ -164,7 +165,8 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
         <h3>{{ t('cy.pz.hints') }}</h3>
         <p class="small muted">{{ t('cy.pz.hints_hint') }}</p>
         <div v-for="h in data.hints" :key="h.into + '-' + h.from" class="hint" data-testid="cyp-hint" :data-into="h.into" :data-from="h.from">
-          <span>{{ t('cy.pz.hint_line', { from: h.from_name, into: h.into_name, km: h.km }) }}</span>
+          <span>{{ t('cy.pz.hint_line', { from: h.from_name, into: h.into_name, km: h.km }) }}
+            <span v-if="h.restricted" class="tag" :title="t('cy.pz.hint_restricted_hint')" data-testid="cyp-hint-restricted">{{ t('cy.pz.hint_restricted') }}</span></span>
           <button type="button" class="btn small" :disabled="busy" data-testid="cyp-hint-go" @click="mergeHint(h)">{{ t('cy.pz.hint_go', { into: h.into_name }) }}</button>
         </div>
       </div>

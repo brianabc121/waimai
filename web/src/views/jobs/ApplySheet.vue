@@ -4,11 +4,11 @@
 // "修改" to the card page and back; no card yet, the three quick steps first.
 // Then the age and the rules, the right to work when the job asks for it
 // (this application only), and the phone, off by default.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { newKey } from '../../api'
 import { t } from '../../i18n'
-import { applyJob, jobError, mySeekerCard, type JobDetail, type SeekerCard } from '../../jobs'
+import { applyDrafts, applyJob, jobError, mySeekerCard, type JobDetail, type SeekerCard } from '../../jobs'
 import { mall } from '../../mall'
 import { me } from '../me/me'
 import SeekerCardFace from './SeekerCardFace.vue'
@@ -21,21 +21,34 @@ const router = useRouter()
 // undefined while loading; null: no card, the quick steps are showing
 const card = ref<SeekerCard | null | undefined>(undefined)
 const quick = ref(false)
-const f = reactive({ age: false, permit: false, phone: false, note: '', busy: false, error: '' })
-const key = newKey()
-onMounted(async () => {
-  const c = (await mySeekerCard().catch(() => null))?.card ?? null
-  card.value = c
-  quick.value = !c
-  f.age = !!c?.age_ok
+// the card could not be read: said so, with "重试"; never taken for no card,
+// whose quick steps would make a new one (review 2e50bcc M11)
+const loadError = ref('')
+// what was put in before going to the card page comes back (review 2e50bcc L02)
+const draft = applyDrafts.get(props.job.id)
+const f = reactive({ age: draft?.age ?? false, permit: draft?.permit ?? false, phone: draft?.phone ?? false, note: draft?.note ?? '', busy: false, error: '' })
+const key = draft?.key ?? newKey()
+watch(() => [f.age, f.permit, f.phone, f.note], () => {
+  applyDrafts.set(props.job.id, { age: f.age, permit: f.permit, phone: f.phone, note: f.note, key })
 })
+async function load() {
+  loadError.value = ''
+  try {
+    const c = (await mySeekerCard()).card ?? null
+    card.value = c
+    quick.value = !c
+    if (!draft) f.age = !!c?.age_ok
+  } catch (e) { loadError.value = jobError(e) }
+}
+onMounted(load)
+function close() { applyDrafts.delete(props.job.id); emit('close') }
 const noWants = computed(() => !!card.value && !card.value.wants.length)
 const ready = computed(() => !!card.value?.name.trim() && !noWants.value && f.age && (props.job.permit !== 'have' || f.permit))
 // the card page, and back here with the sheet open again
 const cardPage = () => `/me/jobs/card?back=${encodeURIComponent(`/jobs/${props.job.id}?apply=1`)}`
 function editCard() { void router.push(cardPage()) }
 function made(c: SeekerCard) { card.value = c; f.age = !!c.age_ok }
-function quickClosed() { quick.value = false; if (!card.value) emit('close') }
+function quickClosed() { quick.value = false; if (!card.value) close() }
 function quickMore() { void router.push(cardPage()) }
 
 async function send() {
@@ -43,6 +56,7 @@ async function send() {
   f.busy = true; f.error = ''
   try {
     const r = await applyJob(props.job.id, { card: card.value, age_ok: f.age, permit_ok: f.permit, share_phone: f.phone, note: f.note.trim() }, key)
+    applyDrafts.delete(props.job.id)
     emit('done', r.id)
   } catch (e) { f.error = jobError(e) }
   f.busy = false
@@ -52,7 +66,14 @@ async function send() {
 <template>
   <SeekerQuickStart v-if="quick" :apply-title="job.title" :country="mall.loc?.region?.country_code" :nick="me.profile?.nickname"
     @made="made" @apply="quick = false" @more="quickMore" @close="quickClosed" />
-  <div v-else-if="card" class="sheet-mask japply" @click.self="emit('close')">
+  <div v-else-if="loadError" class="sheet-mask japply" @click.self="close">
+    <div class="sheet" data-testid="apply-load-error">
+      <div class="sheet-head"><b>{{ t('jb.apply_title', { title: job.title }) }}</b></div>
+      <div class="sheet-body"><div class="banner bad small">{{ loadError }}</div></div>
+      <div class="sheet-foot"><button type="button" class="btn primary block" data-testid="apply-load-retry" @click="load">{{ t('retry') }}</button></div>
+    </div>
+  </div>
+  <div v-else-if="card" class="sheet-mask japply" @click.self="close">
     <form class="sheet" data-testid="apply-sheet" @submit.prevent="send">
       <div class="sheet-head"><b>{{ t('jb.apply_title', { title: job.title }) }}</b></div>
       <div class="sheet-body">

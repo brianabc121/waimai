@@ -91,6 +91,15 @@ func (s *Server) brandView(c *gin.Context, bid int64) ([]int64, bool) {
 	return []int64{}, true
 }
 
+// myBrands are the brands of the store the person works on; nil is all of
+// them (the platform looks at every one).
+func myBrands(c *gin.Context, bid int64) []int64 {
+	if u := currentUser(c); !u.AllBrands(bid) {
+		return append([]int64{}, u.BrandsOf(bid)...)
+	}
+	return nil
+}
+
 // mayUseBrand answers 403 when the person does not work on the brand.
 func (s *Server) mayUseBrand(c *gin.Context, bid, brand int64) bool {
 	u := currentUser(c)

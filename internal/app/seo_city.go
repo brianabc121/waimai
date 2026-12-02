@@ -516,7 +516,7 @@ func (a *App) JobsCityPage(ctx context.Context, country, slug, cat string, page 
 		args = append(args, cat)
 		where += fmt.Sprintf(` AND j.category = $%d`, len(args)+1)
 	}
-	list, err := a.candidateJobs(ctx, nil, nil, 0, where, args...)
+	list, err := a.candidateJobs(ctx, nil, where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -888,7 +888,7 @@ func (p *page) jobPlace(d *JobDetail, br *Branch) (crumbs, more []fsLink, err er
 			crumbs = append(crumbs, fsLink{Text: catName, Href: p.local(cityPath("jobs", city.Country, city.Slug, d.Category))})
 		}
 	}
-	list, err := a.candidateJobs(ctx, nil, nil, 0, ` AND j.category = $2 AND j.id <> $3
+	list, err := a.candidateJobs(ctx, nil, ` AND j.category = $2 AND j.id <> $3
 		AND EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+` AND pc.plaza_id = $4)`, d.Category, d.ID, city.ID)
 	if err != nil || len(list) == 0 {
 		return crumbs, nil, err

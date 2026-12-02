@@ -1036,42 +1036,34 @@ func (a *App) marketOffCountries(ctx context.Context) ([]string, error) {
 const blockedSQL = ` AND NOT EXISTS (SELECT 1 FROM customer_blocks k WHERE (k.customer_id = $2 AND k.blocked_id = l.customer_id)
 	OR (k.customer_id = l.customer_id AND k.blocked_id = $2))`
 
-// candidateListings loads the live listings a place can see, with their
-// distance when the place is known.
-func (a *App) candidateListings(ctx context.Context, viewer int64, at *LatLng, km int, where string, args ...any) ([]*ListingCard, error) {
+// candidateCap is how many things a list of the channels reads at most.
+var candidateCap = 2000
+
+// candidateListings loads the live listings a place can see (near: where,
+// by circleKm's rule; nil anywhere), with their distance from near's point
+// when it looks within a circle.
+func (a *App) candidateListings(ctx context.Context, viewer int64, near *nearRule, where string, args ...any) ([]*ListingCard, error) {
 	off, err := a.marketOffCountries(ctx)
 	if err != nil {
 		return nil, err
 	}
 	all := append([]any{off, viewer}, args...)
-	box := ""
-	if at != nil {
-		d := float64(km)/111.0 + 0.01
-		dl := d / math.Max(math.Cos(at[0]*math.Pi/180), 0.1)
-		box = fmt.Sprintf(` AND l.shown_lat BETWEEN %f AND %f AND l.shown_lng BETWEEN %f AND %f`, at[0]-d, at[0]+d, at[1]-dl, at[1]+dl)
-	}
+	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
+	box, order := near.sql("l.shown_lat", "l.shown_lng", arg)
 	rows, err := a.DB.Query(ctx, `SELECT `+listingCardCols+` FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
-		WHERE `+listingLiveSQL+` AND l.country_code <> ALL($1)`+blockedSQL+box+where+` ORDER BY l.id DESC LIMIT 2000`, all...)
+		WHERE `+listingLiveSQL+` AND l.country_code <> ALL($1)`+blockedSQL+box+where+` ORDER BY `+order+`l.id DESC LIMIT `+arg(candidateCap), all...)
 	if err != nil {
 		return nil, err
 	}
 	list, err := pgx.CollectRows(rows, scanListingCard)
-	if err != nil {
-		return nil, err
+	if err != nil || near == nil || near.far {
+		return list, err
 	}
-	if at == nil {
-		return list, nil
-	}
-	out := list[:0]
 	for _, c := range list {
-		if metresBetween(*at, c.shown) > float64(km)*1000 {
-			continue
-		}
-		d := shownKm(*at, c.shown[0], c.shown[1])
+		d := shownKm(near.at, c.shown[0], c.shown[1])
 		c.DistanceKm = &d
-		out = append(out, c)
 	}
-	return out, nil
+	return list, nil
 }
 
 // ListingQuery is what the channel asks for (§6.1).
@@ -1161,20 +1153,19 @@ func (a *App) Listings(ctx context.Context, q ListingQuery) (*ListingPage, error
 	case city == nil && q.Far:
 		list = []*ListingCard{}
 	case city == nil:
-		list, err = a.candidateListings(ctx, q.Viewer, q.At, km, where, args...)
+		list, err = a.candidateListings(ctx, q.Viewer, nearOf(q.At, km), where, args...)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
 		where += ` AND l.country_code = ` + arg(city.Country)
 		from := city.origin(q.At)
 		switch {
 		case q.Far:
-			if list, err = a.candidateListings(ctx, q.Viewer, nil, 0, where, args...); err == nil {
-				list = slices.DeleteFunc(list, func(c *ListingCard) bool { return city.holds(c.shown) })
-			}
+			// past the circle, the nearest first: what is in it does not crowd it out (review 2e50bcc M09)
+			list, err = a.candidateListings(ctx, q.Viewer, &nearRule{at: *city.Center, km: city.RadiusKm, far: true, from: *from}, where, args...)
 		case q.DistKm > 0:
-			list, err = a.candidateListings(ctx, q.Viewer, from, km, where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(from, km), where, args...)
 		default:
-			list, err = a.candidateListings(ctx, q.Viewer, city.Center, city.RadiusKm, where, args...)
+			list, err = a.candidateListings(ctx, q.Viewer, nearOf(city.Center, city.RadiusKm), where, args...)
 		}
 		for _, c := range list {
 			d := shownKm(*from, c.shown[0], c.shown[1])
@@ -1259,7 +1250,7 @@ func (a *App) MarketHomeOf(ctx context.Context, at *LatLng, country string) (*Ma
 	if ok && time.Since(cell.at) < jobsHomeFor {
 		return cell.out, nil
 	}
-	list, err := a.candidateListings(ctx, 0, at, marketNearKm, "")
+	list, err := a.candidateListings(ctx, 0, nearOf(at, marketNearKm), "")
 	if err != nil {
 		return nil, err
 	}

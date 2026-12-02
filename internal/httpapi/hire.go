@@ -194,7 +194,8 @@ func (s *Server) saveSeekerCard(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	card, err := s.App.SaveSeekerCard(c, cu.ID, in)
+	// ?create=1: the three quick steps, which make a first card and never write over one
+	card, err := s.App.SaveSeekerCard(c, cu.ID, in, c.Query("create") == "1")
 	reply(c, gin.H{"card": card}, err)
 }
 

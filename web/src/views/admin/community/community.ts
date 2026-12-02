@@ -59,7 +59,7 @@ export interface AdminPlaza {
 }
 export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; radius_km: number; merge_km: number; updated_at?: string }
 // two cities close enough to merge that are not (docs/PLAZA_RADIUS_DESIGN.md §11)
-export interface PlazaMergeHint { into: number; into_name: string; from: number; from_name: string; km: number }
+export interface PlazaMergeHint { into: number; into_name: string; from: number; from_name: string; km: number; restricted?: boolean }
 export interface AdminPlazaPause { id: number; branch_id: number; store: string; rule: number; until: string; note: string }
 export interface AdminPlazaList { plazas: AdminPlaza[]; countries: AdminPlazaCountry[]; pauses: AdminPlazaPause[]; paused: boolean; paused_at?: string; open_stores: number; hints: PlazaMergeHint[] }
 
@@ -331,6 +331,9 @@ extend({
   'cy.pz.hints_hint': ['中心相距很近、还没合并的城市（平台拆出或手工合并过的、或国家关了自动合并）。合并后旧网址自动跳到合并后的城市。', 'Cities whose middles are close and that are not merged (split out or merged by hand, or the country merges none by itself). The merged one\'s address leads to the other.'],
   'cy.pz.hint_line': ['“{from}” 和 “{into}” 相距 {km} 公里', '"{from}" and "{into}" are {km} km apart'],
   'cy.pz.hint_go': ['并到“{into}”', 'Merge into "{into}"'],
+  'cy.pz.hint_restricted': ['有限制', 'Held back'],
+  'cy.pz.hint_restricted_hint': ['其中有城市被平台设了状态（慢速/严格/只读）、关闭或不收录，所以没有自动合并。手工合并要先在目标城市设上同样的限制，或先在原城市解除。', 'One of them is held back by the platform (slow, strict or read-only, closed, or kept out of search engines), so they were not merged by themselves. To merge by hand, set the same on the city it goes into first, or lift it.'],
+  'cy.pz.merge_restricted': ['要并进去的城市有目标城市没有的限制（状态、关闭或不收录）。先在目标城市设上同样的限制，或先在原城市解除，再合并。', 'A city to merge is held back in a way the city it goes into is not (state, closed or kept out of search engines). Set the same there first, or lift it, then merge.'],
   'cy.pz.saved': ['已保存', 'Saved'], 'cy.pz.none': ['还没有城市：门店保存位置后会自动出现', 'No city yet: they appear once stores save their place'],
 })
 

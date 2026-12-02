@@ -329,6 +329,9 @@ func (a *App) SetPlazaState(ctx context.Context, actor AdminActor, id int64, in 
 	})
 }
 
+var errPlazaMergeLooser = Err(http.StatusConflict, "PLAZA_MERGE_RESTRICTED",
+	"a city to merge is held back (state, closed or kept out of search engines) in a way the city it goes into is not: set the same there first, or lift it")
+
 // MergePlazas puts the cities of others into one (§10.2: "大马尼拉" of
 // Manila, Makati, Pasay …); their posts go with them, the emptied ones go.
 // The city stays as the platform made it: it is never merged into another
@@ -350,6 +353,18 @@ func (a *App) MergePlazas(ctx context.Context, actor AdminActor, into int64, fro
 		}
 		if n != len(from) {
 			return ErrValidation("cities of one country are merged")
+		}
+		// what the platform holds a merged city to, the city it goes into
+		// holds to as well, or the merge would lift it (review 2e50bcc M07)
+		var looser bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM plazas f, plazas t WHERE t.id = $1 AND f.id = ANY($2) AND (
+				(`+plazaStateSQL("f")+` <> 'normal' AND `+plazaStateSQL("f")+` <> `+plazaStateSQL("t")+`)
+				OR (f.open = 'off' AND t.open <> 'off') OR (f.seo_market_off AND NOT t.seo_market_off) OR (f.seo_plaza_off AND NOT t.seo_plaza_off)))`,
+			into, from).Scan(&looser); err != nil {
+			return err
+		}
+		if looser {
+			return errPlazaMergeLooser
 		}
 		if err := mergePlazasTx(ctx, tx, into, from, false); err != nil {
 			return err

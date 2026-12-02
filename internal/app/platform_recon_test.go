@@ -123,8 +123,8 @@ func TestPlatformReconciliation(t *testing.T) {
 	if *p.Actual != 23340 || *p.Diff != 0 || len(p.Payouts) != 1 {
 		t.Fatalf("statement typed again: %+v", p)
 	}
-	noErr(t, a.DeletePlatformPayout(ctx, s.branchID, p.Payouts[0].ID, s.staff))
-	wantCode(t, a.DeletePlatformPayout(ctx, s.branchID, p.Payouts[0].ID, s.staff), "NOT_FOUND")
+	noErr(t, a.DeletePlatformPayout(ctx, s.branchID, p.Payouts[0].ID, s.staff, nil))
+	wantCode(t, a.DeletePlatformPayout(ctx, s.branchID, p.Payouts[0].ID, s.staff, nil), "NOT_FOUND")
 	r, err = a.Reconciliation(ctx, s.branchID, nil, today, today)
 	noErr(t, err)
 	if r.Platforms[0].Actual != nil {

@@ -253,6 +253,38 @@ type Event struct {
 	// Chat: a conversation has new messages or was read, with this system
 	// as the chat engine (chat_engine.go); the pages fetch what is new.
 	Chat *ChatHint `json:"m,omitempty"`
+	// Brand is the brand of the store's conversation a Typing or Chat hint
+	// is about (0: not known, or not a customer's chat): the store's staff
+	// who work on some brands only hear those of theirs (review 2e50bcc M05).
+	Brand int64 `json:"bd,omitempty"`
+}
+
+// HintArea says what part of a store's work a Typing or Chat hint for the
+// store is about, so that only those allowed to see it hear it (review
+// 2e50bcc M05): "chat" a customer's conversation with the store, "support"
+// the store's with the platform, "job" an application to one of its jobs;
+// "" anything else.
+func (ev Event) HintArea() string {
+	if ev.Typing != nil {
+		switch ev.Typing.Kind {
+		case InboxStore:
+			return "chat"
+		case InboxSupport:
+			return "support"
+		case InboxJob:
+			return "job"
+		}
+		return ""
+	}
+	if ev.Chat != nil {
+		switch kind, _ := imParty(ev.Chat.To); kind {
+		case "store":
+			return "chat"
+		case "desk":
+			return "support"
+		}
+	}
+	return ""
 }
 
 func notify(ctx context.Context, q Querier, ev Event) error {

@@ -8070,5 +8070,9 @@
  "msg.nw.picked": "編集部があなたのコメントを選びました",
  "msg.nw.picked.body": "「{excerpt}」",
  "msg.community.removed.news_comment": "ニュースへのあなたのコメントが削除されました",
- "msg.community.removed.news_comment.body": "「{excerpt}」はコミュニティルール第 {rule} 条に違反しています。{appeal_days} 日以内に異議を申し立てられます。"
+ "msg.community.removed.news_comment.body": "「{excerpt}」はコミュニティルール第 {rule} 条に違反しています。{appeal_days} 日以内に異議を申し立てられます。",
+ "st.e.ELSEWHERE": "この人はあなたが管理していない店舗でも働いています。アカウント（パスワード・ログイン名・電話番号・停止）はその店舗の店主か本人が変更してください",
+ "ch.err_CHAT_BRANDS_OPENIM": "一部のブランドだけを担当しているため、今のメッセージ経路ではブランドを分けられません。プラットフォームに「キー設定」でメッセージ経路を「本システム」に切り替えてもらってください",
+ "wk.channels_failed": "支払い方法を読み込めませんでした",
+ "jb.qs.had": "名刺はすでにあります（別のページで作ったばかりかもしれません）。ここに表示しているのは元の名刺で、今入力した内容で上書きはしていません"
 }

@@ -132,7 +132,12 @@ func (a *App) tellChatHint(ctx context.Context, to string, h ChatHint) {
 	switch kind, id := imParty(to); kind {
 	case "customer":
 		ev.CustomerID = id
-	case "store", "desk":
+	case "store":
+		ev.BranchID = id
+		if _, cid := imParty(h.Peer); cid != 0 {
+			ev.Brand = chatBrandOf(ctx, a.DB, id, cid)
+		}
+	case "desk":
 		ev.BranchID = id
 	case "platform":
 		ev.Platform = true

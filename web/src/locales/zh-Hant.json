@@ -8070,5 +8070,9 @@
 "msg.nw.picked":"你的新聞評論被編輯精選了",
 "msg.nw.picked.body":"“{excerpt}”",
 "msg.community.removed.news_comment":"你的新聞評論已被刪除",
-"msg.community.removed.news_comment.body":"“{excerpt}” 違反社羣規範第 {rule} 條。可以在 {appeal_days} 天內申訴。"
+"msg.community.removed.news_comment.body":"“{excerpt}” 違反社羣規範第 {rule} 條。可以在 {appeal_days} 天內申訴。",
+"st.e.ELSEWHERE":"他也在你管不到的門店上班：帳號（密碼、登入名、手機號、停用）要請那家店的店主或他本人改",
+"ch.err_CHAT_BRANDS_OPENIM":"你只管部分品牌，現在的訊息通道分不開品牌。請平台在後台「金鑰設定」把訊息通道切到「本系統」後再用",
+"wk.channels_failed":"收款方式沒有載入出來",
+"jb.qs.had":"你已經有一張名片了（可能剛在別的頁面做好），這裡顯示的是原來那張，剛才填的沒有覆蓋它"
 }

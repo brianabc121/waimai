@@ -125,8 +125,12 @@ func strsOrEmpty(s []string) []string {
 	return s
 }
 
-func (a *App) hireCategoryCodes(ctx context.Context) ([]string, error) {
-	cats, err := a.HireCategories(ctx, true)
+// cardCategories are the kinds of job a customer's card may name: those on
+// offer, and those already on their card that the platform stopped
+// offering since, so that the rest of the card can still be saved (review
+// 2e50bcc L03).
+func (a *App) cardCategories(ctx context.Context, customerID int64) ([]string, error) {
+	cats, err := a.HireCategories(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +138,26 @@ func (a *App) hireCategoryCodes(ctx context.Context) ([]string, error) {
 	for i, c := range cats {
 		out[i] = c.Code
 	}
+	rows, err := a.DB.Query(ctx, `SELECT w FROM seeker_cards c, unnest(c.wants) w WHERE c.customer_id=$1
+		UNION SELECT e->>'cat' FROM seeker_cards c, jsonb_array_elements(c.experience) e WHERE c.customer_id=$1`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	had, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range had {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
 	return out, nil
 }
+
+// errCardExists: the first card was saved from another page meanwhile;
+// the three quick steps do not write over it (review 2e50bcc M11).
+var errCardExists = Err(http.StatusConflict, "CARD_EXISTS", "you have a card already")
 
 // SeekerCardOf is the customer's card; nil when they have none. The place
 // is the customer's own: they see it, nobody else does.
@@ -178,9 +200,10 @@ func (c *SeekerCard) empties() {
 	}
 }
 
-// SaveSeekerCard writes the customer's card.
-func (a *App) SaveSeekerCard(ctx context.Context, customerID int64, in SeekerCard) (*SeekerCard, error) {
-	cats, err := a.hireCategoryCodes(ctx)
+// SaveSeekerCard writes the customer's card. create: it is their first,
+// from the three quick steps, and is not written over one they have.
+func (a *App) SaveSeekerCard(ctx context.Context, customerID int64, in SeekerCard, create bool) (*SeekerCard, error) {
+	cats, err := a.cardCategories(ctx, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -194,24 +217,31 @@ func (a *App) SaveSeekerCard(ctx context.Context, customerID int64, in SeekerCar
 	if tc.Block {
 		return nil, errBlocked(tc.BlockRule)
 	}
-	if err := saveSeekerCard(ctx, a.DB, customerID, &in); err != nil {
+	if err := saveSeekerCard(ctx, a.DB, customerID, &in, create); err != nil {
 		return nil, err
 	}
 	return a.SeekerCardOf(ctx, customerID)
 }
 
-func saveSeekerCard(ctx context.Context, q Querier, customerID int64, in *SeekerCard) error {
+func saveSeekerCard(ctx context.Context, q Querier, customerID int64, in *SeekerCard, create bool) error {
 	langs, _ := json.Marshal(in.Langs)
 	exp, _ := json.Marshal(in.Experience)
 	var start *string
 	if in.StartOn != "" {
 		start = &in.StartOn
 	}
-	_, err := q.Exec(ctx, `INSERT INTO seeker_cards (customer_id, name, wants, kinds, days, parts, start_on, area, lat, lng, langs, experience, intro, age_ok_at)
+	conflict := `DO UPDATE SET name=$2, wants=$3, kinds=$4, days=$5, parts=$6, start_on=$7, area=$8, lat=$9, lng=$10, langs=$11,
+			experience=$12, intro=$13, age_ok_at = coalesce(seeker_cards.age_ok_at, EXCLUDED.age_ok_at), updated_at=now()`
+	if create {
+		conflict = `DO NOTHING`
+	}
+	tag, err := q.Exec(ctx, `INSERT INTO seeker_cards (customer_id, name, wants, kinds, days, parts, start_on, area, lat, lng, langs, experience, intro, age_ok_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $14 THEN now() END)
-		ON CONFLICT (customer_id) DO UPDATE SET name=$2, wants=$3, kinds=$4, days=$5, parts=$6, start_on=$7, area=$8, lat=$9, lng=$10, langs=$11,
-			experience=$12, intro=$13, age_ok_at = coalesce(seeker_cards.age_ok_at, EXCLUDED.age_ok_at), updated_at=now()`,
+		ON CONFLICT (customer_id) `+conflict,
 		customerID, in.Name, in.Wants, in.Kinds, in.Days, in.Parts, start, in.Area, in.Lat, in.Lng, langs, exp, in.Intro, in.AgeOK)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errCardExists
+	}
 	return err
 }
 
@@ -266,7 +296,7 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 			return nil, errBlocked(tc.BlockRule)
 		}
 	}
-	cats, err := a.hireCategoryCodes(ctx)
+	cats, err := a.cardCategories(ctx, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +350,7 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		}
 		if in.Card != nil {
 			in.Card.AgeOK = in.AgeOK
-			if err := saveSeekerCard(ctx, tx, customerID, in.Card); err != nil {
+			if err := saveSeekerCard(ctx, tx, customerID, in.Card, false); err != nil {
 				return err
 			}
 		} else if in.AgeOK {

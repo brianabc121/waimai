@@ -8070,5 +8070,9 @@
  "msg.nw.picked": "La rédaction a choisi votre commentaire",
  "msg.nw.picked.body": "« {excerpt} »",
  "msg.community.removed.news_comment": "Votre commentaire sur une actualité a été retiré",
- "msg.community.removed.news_comment.body": "« {excerpt} » enfreint la règle {rule} de la communauté. Vous pouvez contester sous {appeal_days} jours."
+ "msg.community.removed.news_comment.body": "« {excerpt} » enfreint la règle {rule} de la communauté. Vous pouvez contester sous {appeal_days} jours.",
+ "st.e.ELSEWHERE": "Cette personne travaille aussi dans un établissement que vous ne gérez pas : son compte (mot de passe, identifiant, téléphone, désactivation) doit être modifié par le propriétaire de cet établissement ou par elle-même",
+ "ch.err_CHAT_BRANDS_OPENIM": "Vous ne travaillez que sur certaines marques et la messagerie actuelle ne sait pas les séparer. Demandez à la plateforme de passer la messagerie sur « ce système » dans les réglages des clés",
+ "wk.channels_failed": "Impossible de charger les moyens de paiement",
+ "jb.qs.had": "Vous avez déjà une fiche (peut-être créée à l'instant sur une autre page). Voici cette fiche : ce que vous venez de remplir ne l'a pas remplacée"
 }

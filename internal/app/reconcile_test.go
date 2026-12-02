@@ -61,9 +61,9 @@ func TestReconciliation(t *testing.T) {
 	if len(l) != 1 || l[0].OrderID != online.ID || l[0].Method != "GCash" || l[0].Amount != online.Totals.Total {
 		t.Fatalf("online: %+v", l)
 	}
-	wantCode(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "problem", "", s.staff), "VALIDATION")
-	wantCode(t, a.SetPaymentChecks(ctx, s.branchID, []int64{cash.ID}, "ok", "", s.staff), "VALIDATION")
-	noErr(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "problem", "没收到", s.staff))
+	wantCode(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "problem", "", s.staff, nil), "VALIDATION")
+	wantCode(t, a.SetPaymentChecks(ctx, s.branchID, []int64{cash.ID}, "ok", "", s.staff, nil), "VALIDATION")
+	noErr(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "problem", "没收到", s.staff, nil))
 	o, err := a.GetOrder(ctx, online.ID)
 	noErr(t, err)
 	if o.PayCheck != "problem" || o.PayCheckNote != "没收到" {
@@ -74,7 +74,7 @@ func TestReconciliation(t *testing.T) {
 	if r.Problems != 1 || r.Rows[2].Problem != 1 {
 		t.Fatalf("problem: %+v", r)
 	}
-	noErr(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "ok", "ignored", s.staff))
+	noErr(t, a.SetPaymentChecks(ctx, s.branchID, []int64{online.ID}, "ok", "ignored", s.staff, nil))
 	l, err = a.OnlinePayments(ctx, s.branchID, nil, today, today, gcash, "ok")
 	noErr(t, err)
 	if len(l) != 1 || l[0].Note != "" || l[0].CheckedBy == "" {

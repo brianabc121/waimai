@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,15 +106,20 @@ func (a *App) ChatImage(ctx context.Context, token string) (File, error) {
 
 // ChatCustomerOfOrder says which customer an order of the store belongs to,
 // for "message the customer" on the order desk. An order placed without an
-// account has nobody to write to.
-func (a *App) ChatCustomerOfOrder(ctx context.Context, branchID, orderID int64) (int64, error) {
+// account has nobody to write to. brands are those the person works on (nil:
+// all): another brand's order is not theirs to look up (review 2e50bcc N2).
+func (a *App) ChatCustomerOfOrder(ctx context.Context, branchID, orderID int64, brands []int64) (int64, error) {
 	var id *int64
-	err := a.DB.QueryRow(ctx, `SELECT customer_id FROM orders WHERE id=$1 AND branch_id=$2`, orderID, branchID).Scan(&id)
+	var brand int64
+	err := a.DB.QueryRow(ctx, `SELECT customer_id, brand_id FROM orders WHERE id=$1 AND branch_id=$2`, orderID, branchID).Scan(&id, &brand)
 	if isNoRows(err) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, err
+	}
+	if brands != nil && !slices.Contains(brands, brand) {
+		return 0, errNotYourBrand
 	}
 	if id == nil {
 		return 0, Err(409, "CHAT_NO_ACCOUNT", "this order was placed without an account; call the customer instead")

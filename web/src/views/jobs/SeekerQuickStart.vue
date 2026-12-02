@@ -7,7 +7,8 @@
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
-import { HIRE_LANGS, emptyCard, jobError, langName, saveSeekerCard, type SeekerCard } from '../../jobs'
+import { ApiError } from '../../api'
+import { HIRE_LANGS, emptyCard, jobError, langName, mySeekerCard, saveSeekerCard, type SeekerCard } from '../../jobs'
 import { LANGS_SHOWN, langOrder } from '../../seekerCard'
 import SeekerCardFace from './SeekerCardFace.vue'
 import SeekerTime from './SeekerTime.vue'
@@ -20,6 +21,8 @@ const router = useRouter()
 const card = reactive<SeekerCard>({ ...emptyCard(), name: props.nick ? [...props.nick].slice(0, 20).join('') : '' })
 const step = ref(1)
 const busy = ref(false), error = ref('')
+// a card was made on another page meanwhile: that one is kept and shown
+const had = ref(false)
 const moreLangs = ref(false)
 const order = computed(() => langOrder(HIRE_LANGS, props.country))
 const shown = computed(() => moreLangs.value ? order.value : order.value.slice(0, LANGS_SHOWN))
@@ -35,11 +38,20 @@ async function next() {
   if (step.value < 3) { step.value++; return }
   busy.value = true; error.value = ''
   try {
-    const saved = (await saveSeekerCard(card)).card
+    const saved = (await saveSeekerCard(card, true)).card
     Object.assign(card, saved)
     emit('made', saved)
     step.value = 4
-  } catch (e) { error.value = jobError(e) }
+  } catch (e) {
+    error.value = jobError(e)
+    if (e instanceof ApiError && e.code === 'CARD_EXISTS') {
+      // never written over (review 2e50bcc M11): the card they have is read instead
+      try {
+        const old = (await mySeekerCard()).card
+        if (old) { Object.assign(card, old); had.value = true; error.value = ''; emit('made', old); step.value = 4 }
+      } catch (e2) { error.value = jobError(e2) }
+    }
+  }
   busy.value = false
 }
 </script>
@@ -83,6 +95,7 @@ async function next() {
         <div class="ok">
           <span class="ring"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>
           <h3>{{ t('jb.qs.done') }}</h3><p>{{ t('jb.qs.done_sub') }}</p>
+          <p v-if="had" class="had" data-testid="seeker-qs-had">{{ t('jb.qs.had') }}</p>
         </div>
         <SeekerCardFace :card="card" short />
         <p class="tip">{{ t('jb.qs.more_tip') }}</p>
@@ -129,6 +142,7 @@ input:focus { outline: none; border-color: var(--red, #a02c20); box-shadow: 0 0 
 .ring { width: 58px; height: 58px; border-radius: 50%; background: #e3f1ea; color: #2f7d4f; display: grid; place-items: center; }
 .ok h3 { margin: 6px 0 0; font-size: 21px; }
 .ok p { margin: 0; color: var(--muted, #7b6657); font-size: 13px; }
+.ok p.had { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #fff6e0; color: #8a5a00; line-height: 1.5; }
 .tip { margin: 0; font-size: 12.5px; color: #8a6d4f; background: rgba(251, 231, 179, .5); border-radius: 10px; padding: 8px 10px; line-height: 1.5; }
 .acts { margin-top: auto; display: grid; gap: 10px; padding-top: 12px; }
 .acts .btn:not(.primary):not(.link) { background: #fff; color: var(--red, #a02c20); border: 1px solid #e2b8ac; }
