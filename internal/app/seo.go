@@ -90,7 +90,8 @@ func (a *App) Robots(ctx context.Context, host, reqOrigin string) (string, error
 		}
 		b.WriteString("Disallow: /\n\n")
 	}
-	b.WriteString("User-agent: *\nDisallow: /api/\nDisallow: /internal/\n")
+	// what the pages may be used for (docs/GEO_DESIGN.md §5.5)
+	b.WriteString("User-agent: *\n" + contentSignal(rules) + "\nDisallow: /api/\nDisallow: /internal/\n")
 	// the private pages, also under a language (/th/checkout): a page opened
 	// in a language keeps it as the visitor goes on
 	for _, l := range append([]string{""}, pageLangs...) {

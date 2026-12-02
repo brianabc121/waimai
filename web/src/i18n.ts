@@ -179,6 +179,8 @@ const dict: Record<string, [string, string]> = {
   confirm_pickup: ['确认取餐', 'Confirm pickup'], arrived: ['已到达', 'Arrived'], navigate: ['导航', 'Navigate'], call: ['拨打', 'Call'],
   collect: ['应收现金', 'Cash to collect'], collected: ['实收', 'Collected'], confirm_delivered: ['确认送达', 'Confirm delivered'],
   report_problem: ['配送异常', 'Report a problem'], finished: ['已完成', 'Finished'],
+  // what screen readers and AI browser agents call the order page's buttons (docs/GEO_DESIGN.md §6.6)
+  'ax.add': ['加一份 {name}', 'Add one {name}'], 'ax.less': ['减一份 {name}', 'One less {name}'],
   save: ['保存', 'Save'], saved: ['已保存', 'Saved'], edit: ['编辑', 'Edit'], new_item: ['新增商品', 'New item'], new_category: ['新增分类', 'New category'],
   name_zh: ['中文名', 'Name (Chinese)'], name_en: ['英文名', 'Name (English)'], price: ['价格', 'Price'], category: ['分类', 'Category'],
   description: ['描述', 'Description'], image_url: ['图片链接', 'Image URL'], published: ['已发布', 'Published'], draft: ['草稿', 'Draft'],

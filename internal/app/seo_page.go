@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,14 @@ type PageHead struct {
 	OGType      string
 	Article     *OGArticle
 	LargeImages bool
+	// Kind is what sort of page it is (store, mall, city, jobs, job,
+	// market, plaza, post, news) and BrandID the store's brand on a store's
+	// page: what AI visits and crawler reads are counted by (GEO_DESIGN §5).
+	Kind    string
+	BrandID int64
+	// Facts are what a store's page says about it (docs/GEO_DESIGN.md §6):
+	// the merchant's "AI 读到的本店资料" shows them.
+	Facts *StoreFacts
 	// person is the handle of a person's page, and privacy what their
 	// settings were when it was made: a page kept for a while is made again
 	// once they change (review 2e50bcc M06; PageCurrent).
@@ -174,37 +183,53 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 		p.lang = "en"
 	}
 	var h *PageHead
+	kind := ""
 	switch {
 	case m != nil:
+		kind = "store"
 		h, err = p.store(m[1])
 	case jobs:
+		kind = "jobs"
 		h, err = p.jobs()
 	case jm != nil:
+		kind = "job"
 		id, _ := strconv.ParseInt(jm[1], 10, 64)
 		h, err = p.job(id)
 	case mp != nil:
+		kind = "city"
 		h, err = p.placePage("mall", mp)
 	case jp != nil:
+		kind = "jobs"
 		h, err = p.placePage("jobs", jp)
 	case market:
+		kind = "market"
 		h, err = p.marketHome()
 	case kp != nil:
+		kind = "market"
 		h, err = p.placePage("market", kp)
 	case lm != nil:
+		kind = "market"
 		id, _ := strconv.ParseInt(lm[1], 10, 64)
 		h, err = p.listing(id)
 	case zp != nil:
+		kind = "plaza"
 		h, err = p.plaza(zp[1], zp[2])
 	case up != nil:
+		kind = "plaza"
 		h, err = p.person(up[1])
 	case nw != nil:
+		kind = "news"
 		h, err = p.news(nw)
 	default:
+		kind = "post"
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
 	}
 	if err != nil || h == nil {
 		return h, err
+	}
+	if h.Kind == "" {
+		h.Kind = kind
 	}
 	if a.SiteNoIndex() {
 		h.Robots = robotsNoIndex
@@ -336,7 +361,7 @@ func (p *page) store(slug string) (*PageHead, error) {
 func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	home := a.home(b, p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang, Kind: "store", BrandID: b.ID}
 	sf, err := a.StorefrontOf(ctx, b.Slug, b.ID)
 	if err != nil {
 		return nil, err
@@ -448,6 +473,12 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	if sf.Rating.Count >= 5 {
 		v.Rating = fmt.Sprintf("★%.1f (%d)", sf.Rating.Average, sf.Rating.Count)
 	}
+	// the glance, the facts and what customers wrote (GEO_DESIGN §6.2, §6.3)
+	facts, err := p.storeFacts(sf, true)
+	if err != nil {
+		return nil, err
+	}
+	h.Facts, v.Glance = facts, facts.Glance
 	v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.hours"), Text: hours})
 	if services != "" {
 		v.Facts = append(v.Facts, fsFact{Text: services})
@@ -457,6 +488,17 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	}
 	if br.Phone != "" {
 		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.phone"), Text: br.Phone, Href: telHref(br.Phone)})
+	}
+	for _, f := range facts.Facts {
+		v.Facts = append(v.Facts, fsFact{Label: f.Label, Text: f.Text})
+	}
+	if len(facts.reviews) > 0 {
+		v.ReviewsLabel = p.t("sys.geo.reviews")
+		for _, r := range facts.reviews {
+			stars := max(1, min(5, r.Rating))
+			v.Reviews = append(v.Reviews, fsReview{Stars: strings.Repeat("★", stars) + strings.Repeat("☆", 5-stars),
+				Name: r.Name, Date: r.Date, Text: r.Text})
+		}
 	}
 	from := p.t("sys.seo.cm.from")
 	pics := 0
@@ -498,7 +540,7 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	switch {
 	case offers:
 	case here:
-		h.JSONLD = p.storeLD(h, b, sf, items, cuisine, logo, cover)
+		h.JSONLD = p.storeLD(h, b, sf, facts, cuisine, logo, cover)
 	case !p.site.OwnSite():
 		var ld []fsLink
 		for _, c := range crumbs {
@@ -727,7 +769,7 @@ func (a *App) pagePosts(ctx context.Context, brandID int64) ([]pagePost, error) 
 func (p *page) mallHome() (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	mall := a.mallOrigin(p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang, Kind: "mall"}
 	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1136,7 +1178,7 @@ func (p *page) post(id int64) (*PageHead, error) {
 var ldStoreTypes = map[string]string{"quick": "FastFoodRestaurant", "full": "Restaurant", "tea": "CafeOrCoffeeShop",
 	"bakery": "Bakery", "mart": "GroceryStore", "other": "FoodEstablishment"}
 
-func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item, cuisine []string, logo, cover string) any {
+func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFacts, cuisine []string, logo, cover string) any {
 	br := sf.Branch
 	url := h.Canonical
 	name := firstOf(br.NameTr, br.Name)
@@ -1180,6 +1222,31 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item,
 		"dayOfWeek": []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}, "opens": opens, "closes": closes}}
 	if len(cuisine) > 0 {
 		st["servesCuisine"] = cuisine
+	}
+	// what the glance and the facts say (docs/GEO_DESIGN.md §6.5): the same lists, the same price range
+	if len(facts.payEn) > 0 {
+		st["paymentAccepted"] = strings.Join(facts.payEn, ", ")
+	}
+	if facts.PriceRange != "" {
+		st["priceRange"] = facts.PriceRange
+	}
+	var tags []string
+	for _, c := range StaffLangs {
+		if t := staffLangTags[c]; slices.Contains(facts.StaffLangs, c) && !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	if len(tags) > 0 {
+		st["knowsLanguage"] = tags
+	}
+	var amenities []any
+	for _, c := range StoreFeatures {
+		if slices.Contains(facts.Features, c) {
+			amenities = append(amenities, map[string]any{"@type": "LocationFeatureSpecification", "name": featureNamesEn[c], "value": true})
+		}
+	}
+	if len(amenities) > 0 {
+		st["amenityFeature"] = amenities
 	}
 	if sf.Rating.Count >= 5 {
 		st["aggregateRating"] = map[string]any{"@type": "AggregateRating", "ratingValue": math.Round(sf.Rating.Average*10) / 10,
@@ -1236,7 +1303,13 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item,
 	if br.NameEn != "" && br.NameEn != name {
 		site["alternateName"] = br.NameEn
 	}
-	return map[string]any{"@context": "https://schema.org", "@graph": []any{site, st}}
+	// the page itself: about the store, and when it last changed (§6.5)
+	wp := map[string]any{"@type": "WebPage", "@id": url, "url": url, "name": h.Title, "inLanguage": hreflang(p.lang),
+		"isPartOf": map[string]any{"@id": url + "#website"}, "mainEntity": map[string]any{"@id": url + "#store"}}
+	if facts.updatedAt != nil {
+		wp["dateModified"] = facts.updatedAt.UTC().Format(time.RFC3339)
+	}
+	return map[string]any{"@context": "https://schema.org", "@graph": []any{site, st, wp}}
 }
 
 // ldPrice is a price as structured data writes it: 280.00, or 3000 in a

@@ -84,14 +84,13 @@ func TestNewsPush(t *testing.T) {
 		t.Fatalf("a new reader's pushes: %+v %v", p, err)
 	}
 
-	// the alerts at an hour that is never the morning news' there (eight to
-	// eleven), whenever the tests run: the morning would send the alert's
-	// news to the reader who only asked for the morning
-	aloc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
+	// the alerts out of the country's morning (08:00–11:00 there), when the
+	// morning news would go out in the same turn, to the morning reader too
+	loc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
 	noErr(t, err)
 	alertAt := time.Now()
-	if h := alertAt.In(aloc).Hour(); h >= 7 && h < 12 {
-		alertAt = alertAt.Add(-6 * time.Hour)
+	if h := alertAt.In(loc).Hour(); h >= 8 && h < 11 {
+		alertAt = alertAt.Add(time.Duration(11-h) * time.Hour)
 	}
 	first := pushedNews(t, lead, other, cc, "台风停课通知 一")
 	_, err = testApp.NewsPushAt(ctx, alertAt)
@@ -128,8 +127,6 @@ func TestNewsPush(t *testing.T) {
 	_, err = testApp.PublishNews(ctx, lead, id)
 	noErr(t, err)
 	_, err = testApp.DB.Exec(ctx, `UPDATE news_articles SET views = 100000000 WHERE id=$1`, id)
-	noErr(t, err)
-	loc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
 	noErr(t, err)
 	// a day of its own, so that no earlier run's morning is in the way
 	day := time.Date(2031, 1, 1, 0, 0, 0, 0, loc).AddDate(0, 0, int(time.Now().UnixNano()/1e3%20000))

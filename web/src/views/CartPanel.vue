@@ -78,7 +78,7 @@ function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
           <div v-if="moving === l.key" class="targets">
             <button v-for="b in baskets.filter(x => x !== l.basket)" :key="b" class="plain" @click="moveTo(l, b)">{{ t('sf.basket_n', { n: b }) }}</button>
           </div>
-          <span class="stepper"><button @click="change(l, -1)" aria-label="-">−</button><span>{{ l.qty }}</span><button class="fill" @click="change(l, 1)" aria-label="+">+</button></span>
+          <span class="stepper"><button @click="change(l, -1)" :aria-label="t('ax.less', { name: name(l) })">−</button><span>{{ l.qty }}</span><button class="fill" @click="change(l, 1)" :aria-label="t('ax.add', { name: name(l) })">+</button></span>
         </div>
       </div>
     </div>

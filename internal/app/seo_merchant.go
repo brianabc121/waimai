@@ -31,8 +31,9 @@ var sameAsHosts = map[string]*regexp.Regexp{
 	"google_maps": regexp.MustCompile(`^(www\.|maps\.)?google\.[a-z.]{2,6}$|^(maps\.app\.)?goo\.gl$|^g\.page$`),
 }
 
-// CameFrom are where an order's customer came from (§14).
-var CameFrom = []string{"search", "gbp", "social", "direct"}
+// CameFrom are where an order's customer came from (§14); ai is an AI
+// assistant, the order's came_ai saying which (docs/GEO_DESIGN.md §5.1).
+var CameFrom = []string{"search", "gbp", "social", "direct", "ai"}
 
 // cameFrom is what the page said, or "" when it is not one of them.
 func cameFrom(s string) string {
@@ -57,6 +58,10 @@ type SEOPreview struct {
 	URL         string `json:"url"`
 	Description string `json:"description"`
 	Listed      bool   `json:"listed"`
+	// Glance and Facts are what AI reads about the store in this language
+	// (docs/GEO_DESIGN.md §9.2): the page's first paragraph and "本店资料".
+	Glance string     `json:"glance"`
+	Facts  []FactLine `json:"facts"`
 }
 
 // MerchantSEOBrand is a brand of the store with a page of its own.
@@ -82,6 +87,8 @@ type MerchantSEO struct {
 	SameAs map[string]string `json:"same_as"`
 	// From counts the last 30 days' orders by where the customer came from
 	From map[string]int `json:"from"`
+	// AI is "AI 助手来过" (docs/GEO_DESIGN.md §9.3)
+	AI *MerchantGeo `json:"ai"`
 }
 
 // MerchantSEOOf is the tab for one brand of the store (0: its main brand).
@@ -148,6 +155,16 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 	if items > 0 {
 		share = pics * 100 / items
 	}
+	// what AI is asked about (docs/GEO_DESIGN.md §9.1)
+	var staff, feats []string
+	if err := a.DB.QueryRow(ctx, `SELECT staff_langs, features FROM branches WHERE id=$1`, br.ID).Scan(&staff, &feats); err != nil {
+		return nil, err
+	}
+	pay, err := a.PayOptions(ctx, br.ID)
+	if err != nil {
+		return nil, err
+	}
+	descs := descShare(storeItems(sf))
 	out.Checks = []SEOCheck{
 		{Key: "pictures", OK: tpl.CoverURL != "" && tpl.LogoURL != ""},
 		{Key: "place", OK: br.Lat != nil && br.Lng != nil},
@@ -158,6 +175,10 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		{Key: "item_pics", OK: items > 0 && share >= 60, N: share},
 		{Key: "same_as", OK: len(out.SameAs) > 0},
 		{Key: "open", OK: !br.Preparing},
+		{Key: "staff_langs", OK: len(staff) > 0},
+		{Key: "features", OK: len(feats) > 0},
+		{Key: "payment", OK: pay.Cash || pay.Card || len(pay.Channels) > 0},
+		{Key: "item_desc", OK: items > 0 && descs >= 50, N: descs},
 	}
 	if pb.HireOnly {
 		// a merchant who only hires sells nothing and never opens (docs/OPEN_HIRING_DESIGN.md §10)
@@ -183,8 +204,12 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		if h == nil || h.Status != 200 {
 			continue
 		}
-		out.Previews = append(out.Previews, SEOPreview{Lang: l, Title: h.Title, URL: firstOf(h.Canonical, langURL(out.Home, l)),
-			Description: h.Description, Listed: h.Robots == ""})
+		pv := SEOPreview{Lang: l, Title: h.Title, URL: firstOf(h.Canonical, langURL(out.Home, l)),
+			Description: h.Description, Listed: h.Robots == "", Facts: []FactLine{}}
+		if h.Facts != nil {
+			pv.Glance, pv.Facts = h.Facts.Glance, h.Facts.Facts
+		}
+		out.Previews = append(out.Previews, pv)
 	}
 
 	// the link the Google Business Profile points at, marked so its orders are known (§10)
@@ -202,16 +227,23 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var k string
 		var n int
 		if err := rows.Scan(&k, &n); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out.From[k] = n
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.AI, err = a.merchantGeo(ctx, branchID, out.BrandID); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SaveSameAs keeps a brand's pages elsewhere; an empty one is taken off.

@@ -227,3 +227,6 @@ func SetCandidateCap(n int) func() {
 
 // PlazaGrid is where the plaza measures a reader from.
 func PlazaGrid(at LatLng) LatLng { return plazaGrid(at) }
+
+// SetNow sets the clock a GeoTally counts the day by.
+func (g *GeoTally) SetNow(now func() time.Time) { g.now = now }

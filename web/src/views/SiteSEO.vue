@@ -4,9 +4,14 @@
 // it; what a search result looks like in each language search engines are
 // given; the link and the details for the store's Google Business Profile;
 // its pages elsewhere (written into its structured data); where its
-// customers came from in the last 30 days.
+// customers came from in the last 30 days; "AI 助手来过" (docs/GEO_DESIGN.md
+// §9.3): the AIs that opened the page for a customer, the visits and orders
+// AI assistants sent; "AI 读到的本店资料" (§9.2): the glance and the facts
+// the page says, in each language; "让更多地方提到你" (§9.5).
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import QRCode from 'qrcode'
 import { get, put } from '../api'
+import { aiName, readerName } from '../aiNames'
 import { extend, t } from '../i18n'
 import { LANGS } from '../langs'
 import { session } from '../session'
@@ -32,7 +37,27 @@ extend({
   'sx.c.same_as_w': ['帮搜索引擎认出这是同一家店', 'Helps search engines tell it is the same store'],
   'sx.c.open': ['开始营业', 'Open for business'],
   'sx.c.open_w': ['筹备中的店不会被搜索引擎收录', 'Search engines do not list a store that has not opened'],
+  'sx.c.staff_langs': ['店员会说的语言', 'Languages your staff speak'],
+  'sx.c.staff_langs_w': ['顾客常问 AI“哪家店员会说中文”，填了才答得上', 'Customers ask AI “where do staff speak Chinese”: it can answer once you say'],
+  'sx.c.features': ['本店特色（至少选 1 个，或勾“以上都没有”）', 'What your store has (at least one, or “None of these”)'],
+  'sx.c.features_w': ['清真、素食、包厢、停车这些，AI 会拿来回答“哪里有……”', 'Halal, vegetarian, private rooms, parking: AI uses them to answer “where is there …”'],
+  'sx.c.payment': ['付款方式（至少开一种）', 'Payment methods (at least one)'],
+  'sx.c.payment_w': ['AI 会被问“能不能用 GCash 付”', 'AI is asked “can I pay with GCash”'],
+  'sx.c.item_desc': ['商品描述比例 ≥ 50%（现在 {n}%）', 'Descriptions on 50% of products or more (now {n}%)'],
+  'sx.c.item_desc_w': ['顾客问“有没有不辣的”“有没有素的”，AI 要看描述才知道', 'For “anything not spicy” or “anything vegetarian”, AI reads the descriptions'],
   'sx.fix': ['去填写', 'Fix it'],
+  'sx.read': ['AI 读到的本店资料', 'What AI reads about your store'],
+  'sx.read_hint': ['这段话按你的资料自动生成，店铺页面上也有，搜索引擎和 AI 读的就是它；改了资料，几分钟后它们就会收到通知。', 'Made from your details and shown on your page: this is what search engines and AI read. When you change your details, they are told within minutes.'],
+  'sx.more': ['让更多地方提到你', 'Get mentioned in more places'],
+  'sx.more_sub': ['AI 推荐店铺时，也看别的网站怎么说你', 'AI also looks at what other sites say about you'],
+  'sx.more_1': ['Google 商家资料：按上面的步骤把点餐链接放进去', 'Google Business Profile: put your order link in, as above'],
+  'sx.more_2': ['请顾客在 Google 地图上写评价：把评价链接贴在下面，打印二维码放在桌上或贴在外卖袋上', 'Ask customers for a Google Maps review: paste your review link below and print the QR code for tables or bags'],
+  'sx.more_2_warn': ['不能用优惠、赠品换评价，Google 不允许。', 'Never give discounts or gifts for reviews: Google does not allow it.'],
+  'sx.more_3': ['在 Facebook、Instagram、小红书、抖音发帖时带上店名和点餐链接', 'Name your store and add your order link when you post on Facebook, Instagram, Xiaohongshu or Douyin'],
+  'sx.more_4': ['本地华人社群（Facebook 群、微信群）的介绍里放上点餐链接', 'Put your order link in the about text of local community groups (Facebook, WeChat)'],
+  'sx.more_5': ['店名、地址、电话、营业时间在各处保持一致', 'Keep your name, address, phone and hours the same everywhere'],
+  'sx.review_link': ['Google 评价链接', 'Google review link'],
+  'sx.review_qr': ['下载二维码', 'Download QR code'],
   'sx.preview': ['在搜索结果里大概的样子', 'How a search result looks'],
   'sx.preview_hint': ['标题和描述按你的资料自动生成；改了店名、简介、营业时间，几分钟后搜索引擎就会收到通知。实际显示由搜索引擎决定。', 'The title and description come from your details; when you change them, search engines are told within minutes. What they show is up to them.'],
   'sx.not_listed': ['这家店现在不会被收录（筹备中或已停用）', 'This store is not listed now (not open yet, or stopped)'],
@@ -63,13 +88,24 @@ extend({
   'sx.f.gbp': ['Google 商家资料', 'Google Business Profile'],
   'sx.f.social': ['社交和聊天软件', 'Social and chat apps'],
   'sx.f.direct': ['直接打开', 'Direct'],
+  'sx.f.ai': ['AI 助手', 'AI assistants'],
+  'sx.ai': ['AI 助手来过', 'AI assistants came by'],
+  'sx.ai_sub': ['近 30 天', 'Last 30 days'],
+  'sx.ai_reads': ['次 AI 替顾客打开了本店页面', 'times an AI opened your page for a customer'],
+  'sx.ai_visits': ['次从 AI 点进来', 'visits from an AI'],
+  'sx.ai_orders': ['单从 AI 来的订单', 'orders from an AI'],
+  'sx.ai_by': ['替顾客打开的：{list}', 'Opened for customers by: {list}'],
+  'sx.ai_n': ['{v} 次 · {o} 单', '{v} visits · {o} orders'],
+  'sx.ai_hint': ['顾客问 ChatGPT、Perplexity、Gemini 等 AI“附近有什么好吃的”时，AI 会打开和引用本店页面，顾客也会从 AI 的回答直接点进来下单。“资料完整度”里的各项越完整，越容易被 AI 推荐。', 'When customers ask ChatGPT, Perplexity, Gemini or another AI “what is good to eat near me”, the AI opens and quotes your page, and customers come straight from its answer to order. The more complete the items under “How complete your store is”, the more often AI recommends you.'],
+  'sx.ai_none': ['近 30 天还没有 AI 来过。把“资料完整度”里的各项补完整，AI 更容易读懂和推荐本店。', 'No AI came by in the last 30 days. Complete the items under “How complete your store is”: AI then understands and recommends your store more easily.'],
 })
 
 interface Check { key: string; ok: boolean; n?: number }
-interface Preview { lang: string; title: string; url: string; description: string; listed: boolean }
+interface Preview { lang: string; title: string; url: string; description: string; listed: boolean; glance: string; facts: { label?: string; text: string }[] }
 interface SEOTab {
   brands: { id: number; name: string; main: boolean }[]; brand_id: number; home: string; listed: boolean
   checks: Check[]; previews: Preview[]; gbp: string; nap: string; same_as: Record<string, string>; from: Record<string, number>
+  ai: { reads: number; reads_by: Record<string, number>; visits: number; orders: number; sources: { ai: string; visits: number; orders: number }[] }
 }
 
 const KEYS = ['facebook', 'instagram', 'tiktok', 'google_maps'] as const
@@ -77,7 +113,8 @@ const PH: Record<string, string> = { facebook: 'https://www.facebook.com/…', i
   tiktok: 'https://www.tiktok.com/@…', google_maps: 'https://maps.app.goo.gl/…' }
 // where each line is fixed (docs/SEO_DESIGN.md §13.1)
 const FIX: Record<string, string> = { pictures: '/merchant/templates', place: '/merchant/settings', hours_phone: '/merchant/settings',
-  name_en: '/merchant/settings', items: '/merchant/menu', intro: '/merchant/settings', item_pics: '/merchant/menu', open: '/merchant/start' }
+  name_en: '/merchant/settings', items: '/merchant/menu', intro: '/merchant/settings', item_pics: '/merchant/menu', open: '/merchant/start',
+  staff_langs: '/merchant/settings', features: '/merchant/settings', payment: '/merchant/settings', item_desc: '/merchant/menu' }
 
 const base = `/merchant/branches/${session.branchId}`
 const tab = ref<SEOTab | null>(null)
@@ -90,6 +127,9 @@ const done = computed(() => tab.value?.checks.filter(c => c.ok).length ?? 0)
 const shown = computed(() => tab.value?.previews.find(p => p.lang === lang.value) ?? tab.value?.previews[0])
 const fromTotal = computed(() => Object.values(tab.value?.from ?? {}).reduce((a, b) => a + b, 0))
 const langName = (l: string) => LANGS.find(x => x.code === l)?.name ?? l
+const aiTop = computed(() => Math.max(1, ...(tab.value?.ai.sources.map(s => s.visits) ?? [])))
+const readers = computed(() => Object.entries(tab.value?.ai.reads_by ?? {}).sort((a, b) => b[1] - a[1])
+  .map(([bot, n]) => readerName(bot) + ' ' + n).join(' · '))
 
 async function load() {
   error.value = ''
@@ -123,6 +163,11 @@ async function copy(s: string, k: string) {
   try { await navigator.clipboard.writeText(s); copied.value = k; setTimeout(() => { copied.value = '' }, 2000) } catch { /* shown anyway */ }
 }
 const checkName = (c: Check) => t('sx.c.' + c.key, { n: c.n ?? 0 })
+
+// the review link's QR code: made here, kept nowhere
+const review = ref('')
+const reviewQR = ref('')
+watch(review, async u => { reviewQR.value = /^https?:\/\/\S+$/.test(u) ? await QRCode.toDataURL(u, { width: 480, margin: 1 }).catch(() => '') : '' })
 const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '').replace(/\//g, ' › ')
 </script>
 
@@ -160,6 +205,30 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
           </div>
           <p class="small muted" style="margin:8px 0 0">{{ t('sx.preview_hint') }}</p>
         </section>
+        <section v-if="shown" class="ox-panel" data-testid="sx-read">
+          <div class="ox-panel-h"><h2>{{ t('sx.read') }}</h2><span class="muted small">{{ langName(shown.lang) }}</span></div>
+          <p class="sx-glance" :lang="shown.lang" data-testid="sx-glance">{{ shown.glance }}</p>
+          <ul v-if="shown.facts.length" class="sx-facts" :lang="shown.lang">
+            <li v-for="(x, i) in shown.facts" :key="i"><b v-if="x.label">{{ x.label }}</b> {{ x.text }}</li>
+          </ul>
+          <p class="small muted" style="margin:8px 0 0">{{ t('sx.read_hint') }}</p>
+        </section>
+        <section class="ox-panel stack" data-testid="sx-more">
+          <div class="ox-panel-h" style="margin:0"><h2>{{ t('sx.more') }}</h2><span class="muted small">{{ t('sx.more_sub') }}</span></div>
+          <ol class="sx-steps">
+            <li>{{ t('sx.more_1') }}</li>
+            <li>{{ t('sx.more_2') }} <b class="sx-warn">{{ t('sx.more_2_warn') }}</b></li>
+            <li>{{ t('sx.more_3') }}</li>
+            <li>{{ t('sx.more_4') }}</li>
+            <li>{{ t('sx.more_5') }}</li>
+          </ol>
+          <label class="sx-field"><span class="muted">{{ t('sx.review_link') }}</span>
+            <input v-model.trim="review" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://g.page/r/…" maxlength="300" data-testid="sx-review" /></label>
+          <div v-if="reviewQR" class="row" style="gap:12px;align-items:center">
+            <img :src="reviewQR" alt="" class="sx-qr" data-testid="sx-review-qr" />
+            <a class="btn" :href="reviewQR" download="google-review.png">{{ t('sx.review_qr') }}</a>
+          </div>
+        </section>
       </div>
       <div class="stack">
         <section class="ox-panel stack" data-testid="sx-gbp">
@@ -186,9 +255,22 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
             <span v-if="saved" class="small ok" data-testid="sx-saved">{{ t('sx.saved') }}</span>
             <button class="btn primary" :disabled="busy" data-testid="sx-save">{{ t('sx.save') }}</button></div>
         </form>
+        <section class="ox-panel" data-testid="sx-ai">
+          <div class="ox-panel-h"><h2>{{ t('sx.ai') }}</h2><span class="muted small">{{ t('sx.ai_sub') }}</span></div>
+          <div class="sx-ai">
+            <div><b data-testid="sx-ai-reads">{{ tab.ai.reads }}</b><span>{{ t('sx.ai_reads') }}</span></div>
+            <div><b data-testid="sx-ai-visits">{{ tab.ai.visits }}</b><span>{{ t('sx.ai_visits') }}</span></div>
+            <div><b data-testid="sx-ai-orders">{{ tab.ai.orders }}</b><span>{{ t('sx.ai_orders') }}</span></div>
+          </div>
+          <p v-if="readers" class="small muted" style="margin:8px 0 0">{{ t('sx.ai_by', { list: readers }) }}</p>
+          <div v-for="s in tab.ai.sources" :key="s.ai" class="sx-from sx-ai-src" :data-ai="s.ai">
+            <span>{{ aiName(s.ai) }}</span><span class="sx-meter"><i :style="{ width: (s.visits * 100 / aiTop) + '%' }"></i></span>
+            <b>{{ t('sx.ai_n', { v: s.visits, o: s.orders }) }}</b></div>
+          <p class="small muted" style="margin:8px 0 0">{{ tab.ai.reads || tab.ai.visits || tab.ai.orders ? t('sx.ai_hint') : t('sx.ai_none') }}</p>
+        </section>
         <section class="ox-panel" data-testid="sx-from">
           <div class="ox-panel-h"><h2>{{ t('sx.from') }}</h2></div>
-          <div v-for="k in ['search', 'gbp', 'social', 'direct']" :key="k" class="sx-from" :data-from="k">
+          <div v-for="k in ['search', 'gbp', 'social', 'ai', 'direct']" :key="k" class="sx-from" :data-from="k">
             <span>{{ t('sx.f.' + k) }}</span><span class="sx-meter"><i :style="{ width: fromTotal ? ((tab.from[k] ?? 0) * 100 / fromTotal) + '%' : '0' }"></i></span>
             <b>{{ tab.from[k] ?? 0 }}</b></div>
           <p class="small muted" style="margin:8px 0 0">{{ t('sx.from_hint') }}</p>
@@ -222,6 +304,17 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
 .sx-from b { text-align: end; font-variant-numeric: tabular-nums; }
 .sx-meter { height: 8px; background: #efe6da; border-radius: 99px; overflow: hidden; }
 .sx-meter i { display: block; height: 100%; background: var(--brand); }
+.sx-ai { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sx-ai > div { background: #faf6ef; border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; }
+.sx-ai b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.sx-ai span { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.sx-ai-src { grid-template-columns: 110px minmax(0, 1fr) auto; }
+.sx-glance { margin: 0; line-height: 1.7; background: #faf6ef; border-radius: 10px; padding: 12px 14px; }
+.sx-facts { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
+.sx-facts b { font-weight: 600; margin-inline-end: 4px; }
+.sx-warn { color: #b7791f; font-weight: 600; }
+.sx-qr { width: 120px; height: 120px; border: 1px solid var(--line); border-radius: 8px; }
+.sx-ai-src b { font-weight: 500; font-size: 13px; white-space: nowrap; }
 @media (max-width: 900px) {
   .sx-cols { grid-template-columns: minmax(0, 1fr); }
   .sx-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
