@@ -66,6 +66,7 @@ const tab = ref<'menu' | 'reviews' | 'feed' | 'info'>(useRoute().query.tab === '
 const StoreFeed = defineAsyncComponent(() => import('./feed/StoreFeed.vue'))
 // "本店在招" (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
 const StoreJobsBlock = defineAsyncComponent(() => import('./jobs/StoreJobsBlock.vue'))
+const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
 const feedDot = ref(false)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })
 function openFeedItem(id: number) {
@@ -169,6 +170,8 @@ const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c =
 // A closed store can still take orders for later when it offers time slots.
 // A store getting ready takes orders only through its owner's link to try (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
 const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
+// a merchant who only hires sells nothing: its page is its card and jobs
+const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
 
@@ -372,6 +375,9 @@ async function sendReport() {
     </div>
     <div v-else-if="!store" class="section muted">{{ t('loading') }}</div>
     <template v-else>
+      <!-- a merchant who only hires: its card and jobs, no goods (docs/OPEN_HIRING_DESIGN.md §4.3) -->
+      <HireOnlyStore v-if="hireOnly" :store="store" :slug="slug" @report="openReport" />
+      <template v-else>
       <div v-if="appendTok" class="addbanner" data-testid="addon-banner">
         <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
         <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
@@ -641,6 +647,7 @@ async function sendReport() {
         </div>
       </div>
 
+      </template>
       <!-- report the store -->
       <div class="sheet-mask" v-if="report.open" @click.self="report.open = false">
         <form class="sheet" data-testid="report-sheet" @submit.prevent="sendReport">

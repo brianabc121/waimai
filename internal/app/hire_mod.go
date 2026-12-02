@@ -348,9 +348,16 @@ type HireStore struct {
 	OffUntil *time.Time `json:"off_until,omitempty"`
 	Forever  bool       `json:"off_forever,omitempty"`
 	Last     *time.Time `json:"last_post_at,omitempty"`
+	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §9),
+	// of Industry
+	HireOnly bool   `json:"hire_only"`
+	Industry string `json:"industry"`
+	// Flags: the merchant's warning signs not cleared yet (the new stores'
+	// patrol: same network, a brand's name, ...), shown as risk tags
+	Flags []string `json:"flags"`
 }
 
-// HireStores lists the stores that posted jobs, those hiring first.
+// HireStores lists the merchants that posted jobs, those hiring first.
 func (a *App) HireStores(ctx context.Context, q, filter string) ([]HireStore, error) {
 	where := ""
 	switch filter {
@@ -361,6 +368,8 @@ func (a *App) HireStores(ctx context.Context, q, filter string) ([]HireStore, er
 		where = ` AND s.reports > 0`
 	case "off":
 		where = ` AND b.hire_off_until > now()`
+	case "hire_only":
+		where = ` AND 'hire' = ANY (b.service_modes)`
 	default:
 		return nil, ErrValidation("unknown filter")
 	}
@@ -374,7 +383,8 @@ func (a *App) HireStores(ctx context.Context, q, filter string) ([]HireStore, er
 					WHERE r.target_kind='job' AND p.branch_id = j.branch_id AND r.created_at > now() - interval '30 days') AS reports
 			FROM hire_posts j WHERE j.status <> 'deleted' GROUP BY j.branch_id)
 		SELECT b.id, b.name, m.name, coalesce(b.country_code, ''), b.city, s.open, s.total, coalesce(s.applies, 0), s.hired, s.reports, s.removed,
-			b.hire_off_until, s.last
+			b.hire_off_until, s.last, 'hire' = ANY (b.service_modes), b.business_type,
+			ARRAY(SELECT DISTINCT f.kind FROM merchant_flags f WHERE f.merchant_id = m.id AND f.cleared_at IS NULL ORDER BY f.kind)
 		FROM s JOIN branches b ON b.id = s.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE ($1 = '' OR b.name ILIKE '%' || $1 || '%' OR m.name ILIKE '%' || $1 || '%')`+where+`
 		ORDER BY (b.hire_off_until > now()) DESC NULLS LAST, s.reports DESC, s.open DESC, s.last DESC LIMIT 300`, strings.TrimSpace(q))
@@ -383,7 +393,10 @@ func (a *App) HireStores(ctx context.Context, q, filter string) ([]HireStore, er
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (HireStore, error) {
 		var s HireStore
-		err := r.Scan(&s.BranchID, &s.Name, &s.Merchant, &s.Country, &s.City, &s.Open, &s.Total, &s.Applies, &s.Hired, &s.Reports, &s.Removed, &s.OffUntil, &s.Last)
+		var bt string
+		err := r.Scan(&s.BranchID, &s.Name, &s.Merchant, &s.Country, &s.City, &s.Open, &s.Total, &s.Applies, &s.Hired, &s.Reports, &s.Removed, &s.OffUntil, &s.Last,
+			&s.HireOnly, &bt, &s.Flags)
+		s.Industry = IndustryOf(bt)
 		if s.OffUntil != nil {
 			if !s.OffUntil.After(time.Now()) {
 				s.OffUntil = nil

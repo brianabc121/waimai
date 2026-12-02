@@ -7,6 +7,8 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hireError } from '../../../hiring'
+import { indName, loadHireTree } from '../../../jobs'
+import '../newStoreStrings'
 import { RULES } from '../community/community'
 import { fmtDate } from '../util'
 import { hireStores, resumeHiring, stopHiring, type HireStore } from './channels'
@@ -17,7 +19,7 @@ async function load() {
   error.value = ''
   try { list.value = (await hireStores(q.value.trim(), filter.value)).stores } catch (e) { error.value = hireError(e) } finally { loaded.value = true }
 }
-onMounted(load)
+onMounted(() => { void loadHireTree().catch(() => {}); void load() })
 watch(filter, load)
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
 
@@ -33,7 +35,7 @@ async function doOn(s: HireStore) {
   busy.value = true; error.value = ''
   try { await resumeHiring(s.branch_id); await load() } catch (e) { error.value = hireError(e) } finally { busy.value = false }
 }
-const FILTERS = ['all', 'open', 'reported', 'off'] as const
+const FILTERS = ['all', 'open', 'reported', 'off', 'hire_only'] as const
 </script>
 
 <template>
@@ -54,6 +56,8 @@ const FILTERS = ['all', 'open', 'reported', 'off'] as const
         <tbody>
           <tr v-for="s in list" :key="s.branch_id" :data-testid="'hs-row-' + s.branch_id">
             <td><b>{{ s.name }}</b><div class="muted small">{{ s.merchant }}</div>
+              <span v-for="f in (s.flags ?? []).filter(x => x !== 'reported')" :key="f" class="tag warn" data-testid="hs-flag" :data-flag="f">{{ t('nsa.f.' + f, { d: '' }) }}</span>
+              <span v-if="s.hire_only" class="tag" data-testid="hs-hire-only">{{ t('ad.hs.hire_only') }}<template v-if="s.industry"> · {{ indName(s.industry) }}</template></span>
               <span v-if="s.off_forever" class="tag bad">{{ t('ad.hs.off_forever') }}</span>
               <span v-else-if="s.off_until" class="tag bad">{{ t('ad.hs.off_until', { day: fmtDate(s.off_until) }) }}</span></td>
             <td>{{ countryName(s.country || 'PH') }}<div v-if="s.city" class="muted small">{{ s.city }}</div></td>

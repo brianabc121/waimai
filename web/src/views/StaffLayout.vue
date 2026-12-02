@@ -43,7 +43,31 @@ const shell = useShell('store')
 const role = computed(() => currentRole()?.role ?? '')
 // a page the person's role may not open (docs/STAFF_ACCESS_DESIGN.md §6.4)
 const blocked = computed(() => { const p = pagePerms(route.path); return !!p && !can(...p) })
-const show = (path: string) => { const p = pagePerms(path); return !p || can(...p) }
+// A business that only hires (docs/OPEN_HIRING_DESIGN.md §4.3) has a slim
+// back office: its guide, hiring, staff, messages, its profile and settings.
+const hireOnly = computed(() => !!currentRole()?.hire_only)
+const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support', '/merchant/templates',
+  '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
+const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || path.startsWith(x + '/'))
+const show = (path: string) => { if (hireOnly.value && !hireOnlyPage(path)) return false; const p = pagePerms(path); return !p || can(...p) }
+// any other page of the back office takes it to its guide
+watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
+  if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
+}, { immediate: true })
+// "开通点单": it starts selling, and the opening guide takes it from there
+const opening = ref(false), openModes = ref<string[]>(['delivery', 'pickup']), openBusy = ref(false), openErr = ref('')
+async function openOrdering() {
+  if (!session.branchId || !openModes.value.length) return
+  openBusy.value = true; openErr.value = ''
+  try {
+    await post(`/merchant/branches/${session.branchId}/open-ordering`, { modes: openModes.value })
+    await reloadUser()
+    opening.value = false
+    void loadGuide(session.branchId)
+    void router.push('/merchant/start')
+  } catch (e) { openErr.value = (e as Error).message }
+  openBusy.value = false
+}
 // 平台下单 only once the store is on a delivery platform (docs/ORDER_TYPES_DESIGN.md §7.1)
 // the running shift in the side bar opens the count of the drawer for who may count (docs/SHIFT_DESIGN.md §5.5)
 const counting = ref(false)
@@ -224,8 +248,17 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <span class="who">{{ workShifts.now.shift ? `${workShifts.now.shift.name} ${workShifts.now.shift.start}–${workShifts.now.shift.end}` : t('ws.outside') }}</span>
       </component>
       <div class="shell-links">
-        <router-link v-if="guidePinned" to="/merchant/start" class="navstart" data-testid="nav-start"><span class="grow">{{ t('og.nav') }}</span>
+        <router-link v-if="guidePinned" to="/merchant/start" class="navstart" data-testid="nav-start"><span class="grow">{{ t(hireOnly ? 'ho.guide' : 'og.nav') }}</span>
           <span class="navprog">{{ myGuide!.done }}/{{ myGuide!.total }}</span></router-link>
+        <router-link v-else-if="hireOnly" to="/merchant/start" data-testid="nav-home">{{ t('ho.home') }}</router-link>
+        <template v-if="hireOnly">
+          <router-link v-if="show('/merchant/hiring')" to="/merchant/hiring" data-testid="nav-hiring">{{ t('hr.nav') }}<span v-if="hireNew" class="navnum" data-testid="nav-hiring-new">{{ hireNew > 99 ? '99+' : hireNew }}</span></router-link>
+          <router-link v-if="show('/merchant/staff')" to="/merchant/staff" data-testid="nav-staff">{{ t('staff') }}</router-link>
+          <router-link v-if="show('/merchant/messages')" to="/merchant/messages" data-testid="nav-messages" @click="countChats">{{ t('msg.nav') }}<span v-if="chatUnread + supportUnread" class="navnum">{{ chatUnread + supportUnread > 99 ? '99+' : chatUnread + supportUnread }}</span></router-link>
+          <router-link v-if="show('/merchant/templates')" to="/merchant/templates" data-testid="nav-profile">{{ t('ho.profile') }}</router-link>
+          <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
+        </template>
+        <template v-else>
         <template v-if="show('/merchant/order/dine') || show('/merchant/order/delivery') || showPlatform || show('/merchant/queue') || show('/merchant/order/topup')">
           <button class="navgrp" :class="{ open: isOpen('pos') }" :aria-expanded="isOpen('pos')" data-testid="nav-pos" @click="toggleGrp('pos')"><span class="grow">{{ t('pos.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('pos')">
@@ -306,6 +339,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <router-link v-if="show('/merchant/settings')" to="/merchant/settings">{{ t('settings') }}</router-link>
         <router-link v-if="show('/merchant/membership')" to="/merchant/membership" class="navsub" data-testid="nav-membership">{{ t('mbr.nav') }}</router-link>
         <router-link v-if="myGuide?.listed && !guidePinned" to="/merchant/start" class="navsub" data-testid="nav-start-under">{{ t('og.nav') }}</router-link>
+        </template>
         <router-link v-if="posts.length" to="/work">{{ t('my_workbench') }}</router-link>
       </div>
       <div class="shell-foot">
@@ -335,11 +369,29 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <span>{{ t('mbr.banner', { day: memberDay(memberSoon.ends_at), n: memberSoon.days_left ?? 0 }) }}</span>
         <router-link v-if="role === 'owner'" to="/merchant/membership">{{ t('mbr.banner_go') }}</router-link>
         <button type="button" class="btn link small" @click="hideMemberBanner">{{ t('mbr.banner_x') }}</button></div>
-      <PrepBanner v-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
+      <div v-if="hireOnly" class="banner info no-print mb-banner" data-testid="hire-only-bar">
+        <span class="grow">{{ t('ho.bar') }}</span>
+        <button v-if="owner" type="button" class="btn small" data-testid="open-ordering" @click="opening = true">{{ t('ho.open') }} ›</button></div>
+      <PrepBanner v-else-if="session.branchId && officePage && route.path !== '/merchant/start'" :branch="session.branchId" :owner="owner" />
       <div v-if="!session.branchId" class="page"><div class="banner warn">{{ t('not_found') }}</div></div>
       <div v-else-if="blocked" class="page"><div class="banner warn" data-testid="no-perm">{{ t('rp.no_page') }}</div></div>
       <router-view v-else :key="session.branchId" />
     </main>
+    <div v-if="opening" class="sheet-mask" @click.self="opening = false">
+      <form class="sheet" data-testid="open-ordering-sheet" @submit.prevent="openOrdering">
+        <div class="sheet-head"><h2>{{ t('ho.open_title') }}</h2></div>
+        <div class="sheet-body stack">
+          <p class="muted small">{{ t('ho.open_sub') }}</p>
+          <label v-for="m in ['delivery', 'pickup', 'dine_in']" :key="m" class="opt"><input v-model="openModes" type="checkbox" :value="m" :data-mode="m" />
+            <span class="grow"><b>{{ t('su.m.' + m) }}</b><br /><small class="muted">{{ t('su.m.' + m + '_sub') }}</small></span></label>
+          <div v-if="openErr" class="banner bad">{{ openErr }}</div>
+        </div>
+        <div class="sheet-foot row">
+          <button type="button" class="btn grow" @click="opening = false">{{ t('cancel') }}</button>
+          <button class="btn primary grow" :disabled="openBusy || !openModes.length" data-testid="open-ordering-go">{{ t('ho.open_go') }}</button>
+        </div>
+      </form>
+    </div>
     <ApprovePinDialog v-if="pinOpen" @close="pinOpen = false" />
     <PhoneBindDialog v-if="phoneOpen" @close="phoneOpen = false" />
     <ShiftCountSheet v-if="counting" @close="counting = false" />

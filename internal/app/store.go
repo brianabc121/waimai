@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -102,6 +103,10 @@ type Branch struct {
 	// tryNonce makes the link to try ordering while the store gets ready.
 	tryNonce []byte
 }
+
+// HireOnly says the merchant signed up only to hire (docs/OPEN_HIRING_DESIGN.md
+// §4.3): it sells nothing, is in no mall and never opens.
+func (b *Branch) HireOnly() bool { return slices.Contains(b.ServiceModes, "hire") }
 
 var errOpeningSoon = Err(http.StatusConflict, "STORE_OPENING_SOON", "this store is opening soon and does not take orders yet")
 

@@ -77,6 +77,8 @@ export interface NewStoreRow {
   branch_id: number; branch_name: string; slug: string; currency: string; country: string; country_code: string; phone: string
   created_at: string; new_until: string | null; reviewed_at?: string | null; opened_at: string | null; open_requested_at: string | null
   mall_listed: boolean; mall_hidden: boolean; business_type: string; signup_from: string; logo_url: string; cover_url: string
+  // a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
+  hire_only?: boolean
   done: number; total: number; next: string; items: number; orders: number; reports: number; flags: MerchantFlag[]
 }
 export interface NewStoreList { items: NewStoreRow[]; total: number; counts: Record<string, number>; today: OpeningCounts }

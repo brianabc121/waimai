@@ -51,6 +51,8 @@ extend({
   'nsa.from.site': ['官网', 'website'], 'nsa.from.login': ['登录页', 'sign-in page'], 'nsa.from.me': ['顾客“我的”', 'customer app'], 'nsa.from.other': ['其他地方', 'elsewhere'],
   'nsa.t.quick': ['快餐小吃', 'Fast food'], 'nsa.t.full': ['正餐', 'Restaurant'], 'nsa.t.tea': ['奶茶咖啡', 'Tea & coffee'],
   'nsa.t.bakery': ['烘焙甜品', 'Bakery'], 'nsa.t.mart': ['超市便利', 'Grocery'], 'nsa.t.other': ['其他', 'Other'],
+  // a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
+  'nsa.hire_only': ['只招人', 'Hiring only'], 'nsa.from.jobs': ['求职招聘', 'Jobs channel'], 'nsa.step.job': ['没发职位', 'No job yet'],
   'nsa.d.limits': ['新店期到 {day} · 店铺短信今天 {sms}/{cap} · 员工 {staff}/{max} · 充值送{stored}', 'New until {day} · texts today {sms}/{cap} · staff {staff}/{max} · top-up offers {stored}'],
   'nsa.d.stored_on': ['能开', 'allowed'], 'nsa.d.stored_off': ['未开', 'not allowed'],
   'nsa.d.not_new': ['新店期已结束', 'No longer a new store'],

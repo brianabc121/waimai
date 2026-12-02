@@ -13,6 +13,8 @@ export interface GuideStep {
 export interface Onboarding {
   steps: GuideStep[]; more: GuideStep[]; done: number; total: number; next: string; missing: string[]
   preparing: boolean; opened_at: string | null; pinned: boolean; listed: boolean; dismissed: boolean
+  // the hiring guide of a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
+  hire_only?: boolean
   modes: { delivery: boolean; pickup: boolean; dine_in: boolean }
   prep: StorePrep; seen: string[]
 }
@@ -52,16 +54,19 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   group: { path: '/merchant/groups' },
   translate: { path: '/merchant/settings' },
   kitchen: { path: '/merchant/settings' },
+  job: { path: '/merchant/hiring' },
 }
 // steps whose page has tips of its own
 const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']
 
-export function stepLink(key: string, again = false) {
+export function stepLink(key: string, again = false, hireOnly = false) {
   const p = PLACES[key]
   if (!p) return null
   const query: Record<string, string> = { ...p.query }
+  // a merchant who only hires has no delivery area: the map's tips are about one
+  if (hireOnly && key === 'place') return { path: p.path, query }
   if (TIPPED.includes(key)) { query.guide = key; if (again) query.again = '1' }
   else if (p.path === '/merchant/settings') query.at = { platforms: 'set-platforms', translate: 'set-texts', kitchen: 'set-stations' }[key] ?? ''
   return { path: p.path, query }
 }
-export const hasTips = (key: string) => TIPPED.includes(key)
+export const hasTips = (key: string, hireOnly = false) => TIPPED.includes(key) && !(hireOnly && key === 'place')

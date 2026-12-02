@@ -366,6 +366,9 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	if place := firstOf(br.District, br.City); place != "" {
 		in = p.t("sys.seo.store_in", "place", place)
 	}
+	if b.HireOnly {
+		return p.hireOnlyPage(h, b, sf, name, in, here)
+	}
 	services := p.services(br.DeliveryEnabled, br.PickupEnabled)
 	hours := p.hours(br.OpenTime, br.CloseTime)
 	if services != "" {
@@ -496,6 +499,92 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	case offers:
 	case here:
 		h.JSONLD = p.storeLD(h, b, sf, items, cuisine, logo, cover)
+	case !p.site.OwnSite():
+		var ld []fsLink
+		for _, c := range crumbs {
+			ld = append(ld, fsLink{Text: c.Text, Href: a.mallOrigin(p.reqOrigin) + c.Href})
+		}
+		h.JSONLD = breadcrumbs(append(ld, fsLink{Text: name, Href: p.self()}))
+	}
+	return h, nil
+}
+
+// hireOnlyPage is the small page of a merchant who only hires
+// (docs/OPEN_HIRING_DESIGN.md §5.3, §10): its name, industry and district,
+// what it says of itself and the jobs it has out; no hours, no goods. Its
+// structured data is the organization; the jobs carry JobPosting.
+func (p *page) hireOnlyPage(h *PageHead, b *pageBrand, sf *Storefront, name, in string, here bool) (*PageHead, error) {
+	a, ctx := p.a, p.ctx
+	br := sf.Branch
+	jobs, err := a.StoreJobs(ctx, b.Slug)
+	if err != nil {
+		return nil, err
+	}
+	industry := p.t("sys.seo.ind." + IndustryOf(br.BusinessType))
+	h.Title = name + in + " · " + p.t("sys.seo.ho.hiring")
+	titles := make([]string, 0, 3)
+	for _, j := range jobs {
+		if len(titles) < 3 {
+			titles = append(titles, j.Title)
+		}
+	}
+	h.Description = p.t("sys.seo.ho.desc", "store", name, "in", in, "industry", industry)
+	if len(titles) > 0 {
+		h.Description += " " + p.t("sys.seo.ho.jobs", "jobs", strings.Join(titles, p.t("sys.seo.sep")))
+	}
+	if intro := oneLine(firstOf(br.IntroTr, br.Intro)); intro != "" {
+		h.Description += " " + intro
+	}
+	h.Description = seoClip(h.Description, p.lang)
+	h.SiteName = name
+	if !p.site.OwnSite() {
+		h.SiteName = p.t("sys.seo.brand")
+	}
+	tpl := sf.Templates["delivery"]
+	logo, cover := p.abs(tpl.LogoURL), p.abs(tpl.CoverURL)
+	h.OGTitle, h.OGDescription, h.OGURL, h.OGImage = name, h.Description, firstOf(h.Canonical, p.self()), firstOf(cover, logo)
+	h.Preload = cover
+
+	v := fsStore{Name: name, Place: strings.Join(nonEmpty(br.District, br.City), " · "), Kinds: industry,
+		Hero: cover, Logo: logo, Intro: firstOf(br.IntroTr, br.Intro)}
+	var crumbs []fsLink // in the mall: 招聘 › the merchant
+	if !p.site.OwnSite() {
+		crumbs = []fsLink{{Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")}}
+		v.Crumbs = crumbs
+	}
+	v.Facts = append(v.Facts, fsFact{Text: p.t("sys.seo.ho.merchant")})
+	if br.Address != "" {
+		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.address"), Text: br.Address})
+	}
+	v.JobsLabel = p.t("sys.seo.jb.store_jobs")
+	for _, j := range jobs {
+		v.Jobs = append(v.Jobs, fsLink{Text: j.Title + " · " + p.pay(j.PayMin, j.PayMax, j.PayUnit, j.Currency), Href: p.local(fmt.Sprintf("/jobs/%d", j.ID))})
+	}
+	h.Body = render(fsStoreTpl, v)
+
+	switch {
+	case here:
+		org := map[string]any{"@type": "Organization", "@id": h.Canonical + "#org", "name": name, "url": h.Canonical}
+		if br.NameEn != "" && br.NameEn != name {
+			org["alternateName"] = br.NameEn
+		}
+		if logo != "" {
+			org["logo"] = logo
+		}
+		if same, err := a.brandSameAs(ctx, b.ID); err == nil && len(same) > 0 {
+			org["sameAs"] = same
+		}
+		addr := map[string]any{"@type": "PostalAddress"}
+		for k, v := range map[string]string{"streetAddress": br.Address, "addressLocality": br.City, "addressRegion": br.Province,
+			"postalCode": br.PostalCode, "addressCountry": br.CountryCode} {
+			if v != "" {
+				addr[k] = v
+			}
+		}
+		if len(addr) > 1 {
+			org["address"] = addr
+		}
+		h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{org}}
 	case !p.site.OwnSite():
 		var ld []fsLink
 		for _, c := range crumbs {
@@ -659,16 +748,15 @@ func (p *page) mallHome() (*PageHead, error) {
 		var s store
 		var plaza int64
 		var nameEn string
-		if err := rows.Scan(&b.ID, &b.Slug, &b.StoreNo, &b.Main, &b.Active, &b.Preparing, &b.Suspended, &b.Domain,
-			&plaza, &s.name, &nameEn); err != nil {
+		if err := rows.Scan(b.dest(&plaza, &s.name, &nameEn)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if !b.Main {
 			b.Domain = ""
 		}
-		if !b.indexable() || plaza == 0 {
-			continue
+		if !b.indexable() || plaza == 0 || b.HireOnly {
+			continue // the mall's stores sell (a merchant who only hires is in the jobs)
 		}
 		if p.lang != "zh" && p.lang != "zh-Hant" && nameEn != "" {
 			s.name = nameEn
@@ -874,6 +962,10 @@ func (p *page) job(id int64) (*PageHead, error) {
 	}
 	for _, s := range d.Shifts {
 		hours = append(hours, s.Name+" "+s.Start+"–"+s.End)
+	}
+	// a one-off job: its days (docs/OPEN_HIRING_DESIGN.md §6.2)
+	for _, g := range d.GigDates {
+		hours = append(hours, g.Date+" "+g.Start+"–"+g.End)
 	}
 	if d.HoursNote != "" {
 		hours = append(hours, d.HoursNote)
@@ -1158,7 +1250,10 @@ func ldPrice(minor int64, currency string) string {
 	return fmt.Sprintf("%d.%02d", minor/100, minor%100)
 }
 
-var jobKinds = map[string]string{"full": "FULL_TIME", "part": "PART_TIME", "hourly": "PART_TIME"}
+var jobKinds = map[string]string{"full": "FULL_TIME", "part": "PART_TIME", "hourly": "PART_TIME", "gig": "TEMPORARY"}
+
+// payUnits are schema.org's units of pay; pay by the job has none, and the
+// job's page then says it in words only.
 var payUnits = map[string]string{"hour": "HOUR", "day": "DAY", "month": "MONTH"}
 
 func (p *page) jobLD(d *JobDetail, br *Branch, store, storeHref string, perks, langs, hours []string) any {
@@ -1188,19 +1283,20 @@ func (p *page) jobLD(d *JobDetail, br *Branch, store, storeHref string, perks, l
 			addr[k] = v
 		}
 	}
-	unit := payUnits[d.PayUnit]
-	value := map[string]any{"@type": "QuantitativeValue", "minValue": float64(d.PayMin) / 100, "unitText": unit}
-	if d.PayMax > d.PayMin {
-		value["maxValue"] = float64(d.PayMax) / 100
-	}
 	jp := map[string]any{"@context": "https://schema.org", "@type": "JobPosting", "title": d.Title, "description": desc.String(),
 		"datePosted": d.At.In(br.location()).Format("2006-01-02"), "validThrough": d.Expires.In(br.location()).Format(time.RFC3339),
 		"employmentType": jobKinds[d.Kind], "hiringOrganization": org,
 		"jobLocation":      map[string]any{"@type": "Place", "address": addr},
-		"baseSalary":       map[string]any{"@type": "MonetaryAmount", "currency": d.Currency, "value": value},
 		"directApply":      true,
 		"identifier":       map[string]any{"@type": "PropertyValue", "name": store, "value": strconv.FormatInt(d.ID, 10)},
 		"totalJobOpenings": d.Headcount}
+	if unit := payUnits[d.PayUnit]; unit != "" {
+		value := map[string]any{"@type": "QuantitativeValue", "minValue": float64(d.PayMin) / 100, "unitText": unit}
+		if d.PayMax > d.PayMin {
+			value["maxValue"] = float64(d.PayMax) / 100
+		}
+		jp["baseSalary"] = map[string]any{"@type": "MonetaryAmount", "currency": d.Currency, "value": value}
+	}
 	if len(hours) > 0 {
 		jp["workHours"] = strings.Join(hours, ", ")
 	}

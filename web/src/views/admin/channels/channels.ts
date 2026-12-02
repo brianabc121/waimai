@@ -3,11 +3,12 @@
 import { del, get, post, put } from '../../../api'
 import { extend } from '../../../i18n'
 import type { HireCategory, MinWage } from '../../../hiring'
+import type { HireIndustry, HireTree } from '../../../jobs'
 
 export interface ChannelLevel { new: number; normal: number; limited: number }
 export interface ChannelRules {
   jobs_live: number; jobs_day: number; job_days: number; job_fold_score: number; job_high_pay_x: number; job_new_days: number
-  job_new_orders: number; job_sample_pct: number; applies_new: number; applies_normal: number; applies_limited: number
+  job_new_orders: number; job_new_posts: number; job_sample_pct: number; applies_new: number; applies_normal: number; applies_limited: number
   msgs_minute: number; msgs_minute_limited: number; deal_close_days: number; deal_keep_days: number
   listings_live: ChannelLevel; listings_day: ChannelLevel; deals_day: ChannelLevel; deals_day_no_order: number
   market_fold_score: number; market_high_usd: number; market_low_pct: number; listing_days: number; market_new_held: number
@@ -15,13 +16,17 @@ export interface ChannelRules {
 }
 export interface ChannelCountry {
   code: string; jobs_on: boolean; news_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
+  // a job under the minimum wage cannot go out; merchants may sign up only to hire (docs/OPEN_HIRING_DESIGN.md §6.3, §4.3)
+  min_wage_block: boolean; hire_only_signup: boolean
 }
 export interface ChannelSettings {
-  rules: ChannelRules; countries: ChannelCountry[]; min_wages: MinWage[]; hire_categories: HireCategory[]; perks: string[]; country_perks: string[]
+  rules: ChannelRules; countries: ChannelCountry[]; min_wages: MinWage[]; hire_categories: HireCategory[]; industries: HireIndustry[]; perks: string[]; country_perks: string[]
 }
 export interface HireStore {
   branch_id: number; name: string; merchant: string; country: string; city: string; open: number; total: number; applies: number
   hired: number; reports: number; removed: number; off_until?: string; off_forever?: boolean; last_post_at?: string
+  // a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3) and its industry
+  hire_only?: boolean; industry?: string; flags?: string[]
 }
 
 const A = '/admin/channels'
@@ -30,14 +35,24 @@ export const saveChannelRules = (r: ChannelRules) => put<{ rules: ChannelRules }
 export const saveChannelCountry = (c: ChannelCountry) => put<{ country: ChannelCountry }>(`${A}/countries/${c.code}`, c)
 export const saveMinWage = (w: MinWage) => w.id ? put<{ id: number }>(`${A}/min-wages/${w.id}`, w) : post<{ id: number }>(A + '/min-wages', w)
 export const deleteMinWage = (id: number) => del(`${A}/min-wages/${id}`)
-export const saveHireCategories = (cats: HireCategory[]) => put(A + '/hire-categories', { categories: cats })
+export const saveHireTree = (tree: HireTree) => put(A + '/hire-tree', tree)
 export const hireStores = (q: string, filter: string) => get<{ stores: HireStore[] }>(`/admin/hire/stores?q=${encodeURIComponent(q)}&filter=${filter}`)
 export const stopHiring = (id: number, days: number, rule: number, note: string) => post(`/admin/hire/stores/${id}/off`, { days, rule, note })
 export const resumeHiring = (id: number) => post(`/admin/hire/stores/${id}/on`)
 
 extend({
-  'ad.ch.nav': ['二手和招聘设置', 'Market & jobs settings'], 'ad.hs.nav': ['招聘门店', 'Hiring stores'],
-  'ad.ch.intro': ['按国家开关求职招聘、调年龄和福利；平台填的当地最低工资只做参考提示，不拦职位。', 'Turn jobs on by country, set ages and perks. The minimum wages here are hints on the form, never a block.'],
+  'ad.ch.nav': ['二手和招聘设置', 'Market & jobs settings'], 'ad.hs.nav': ['招聘发布者', 'Who posts jobs'],
+  'ad.ch.intro': ['按国家开关求职招聘、调年龄和福利；平台填的当地最低工资是发职位时的提示，勾了“低于最低工资不让发”的国家（如澳洲）低于的发不出去。', 'Turn jobs on by country, set ages and perks. The minimum wages here are hints on the form; where "Block under minimum wage" is ticked (Australia), a job paying less cannot go out.'],
+  'ad.ch.wage_block': ['低于最低工资不让发', 'Block under minimum wage'], 'ad.ch.hire_only': ['可注册“只招人”', 'Hiring-only sign-up'],
+  'ad.ch.r.job_new_posts': ['只招人的商家前几个职位先审', 'A hiring-only merchant\'s first jobs checked first'],
+  'ad.ch.w.cat': ['岗位（空 = 所有岗位）', 'Job (empty = every job)'], 'ad.ch.w.all_cats': ['所有岗位', 'Every job'],
+  'ad.ch.tree': ['行业和岗位', 'Industries and jobs'],
+  'ad.ch.tree_hint': ['调顺序、开关、改叫法（不填用默认名）；岗位勾谁能发（个人发布第二批才开）、要不要每条先审。不能删，不要的关掉。', 'Order, switch, rename (empty keeps the usual name); for each job, who may post it (people come in the second part) and whether every one is checked first. Nothing is deleted: switch off what you no longer want.'],
+  'ad.ch.t.ind': ['行业', 'Industry'], 'ad.ch.t.name_zh': ['中文叫法', 'Chinese name'], 'ad.ch.t.name_en': ['英文叫法', 'English name'],
+  'ad.ch.t.cats_of': ['{ind} 的岗位', 'Jobs in {ind}'], 'ad.ch.t.who_m': ['商家', 'Business'], 'ad.ch.t.who_p': ['个人', 'Person'],
+  'ad.ch.t.prereview': ['每条先审', 'Check each'], 'ad.ch.t.code': ['代码（小写英文）', 'Code (small letters)'],
+  'ad.ch.t.add_ind': ['加一个行业', 'Add an industry'], 'ad.ch.t.add_cat': ['加一个岗位', 'Add a job'], 'ad.ch.t.n': ['{n} 个岗位', '{n} jobs'],
+  'ad.hs.hire_only': ['只招人', 'Hiring only'], 'ad.hs.f.hire_only': ['只招人', 'Hiring only'],
   'ad.ch.countries': ['国家', 'Countries'], 'ad.ch.code': ['国家', 'Country'], 'ad.ch.stores': ['门店', 'Stores'],
   'ad.ch.jobs_on': ['求职招聘', 'Jobs'], 'ad.ch.apply_age': ['投递年龄', 'Age to apply'], 'ad.ch.perks': ['本国福利', 'Local perks'],
   'ad.ch.news_on': ['新闻', 'News'], 'ad.ch.market': ['二手闲置', 'Market'], 'ad.ch.m.open': ['开放', 'Open'], 'ad.ch.m.view': ['只看', 'View only'], 'ad.ch.m.off': ['关闭', 'Off'],
@@ -72,10 +87,10 @@ extend({
   'ad.ch.cats': ['岗位类别', 'Kinds of job'], 'ad.ch.c.active': ['启用', 'On'], 'ad.ch.c.role': ['录用时建议身份', 'Suggested role'],
   'ad.ch.c.post': ['录用时建议岗位', 'Suggested post'], 'ad.ch.c.none': ['无', 'None'], 'ad.ch.c.station': ['工位', 'Station'],
   'ad.ch.c.packing': ['打包', 'Packing'], 'ad.ch.c.rider': ['骑手', 'Rider'], 'ad.ch.up': ['上移', 'Up'], 'ad.ch.down': ['下移', 'Down'],
-  'ad.hs.intro': ['发过职位的门店，在招的排前面。停用招聘只影响职位，接单照常。', 'Stores that posted jobs, those hiring first. Stopping only takes their jobs down; ordering goes on.'],
+  'ad.hs.intro': ['发过职位的门店和只招人的商家，在招的排前面，带风险标签。停用招聘只影响职位，接单照常。', 'Stores and hiring-only merchants that posted jobs, those hiring first, with their risk tags. Stopping only takes their jobs down; ordering goes on.'],
   'ad.hs.search': ['搜门店或商户', 'Search stores or merchants'], 'ad.hs.f.all': ['全部', 'All'], 'ad.hs.f.open': ['在招', 'Hiring'],
   'ad.hs.f.reported': ['被举报', 'Reported'], 'ad.hs.f.off': ['已停用', 'Stopped'],
-  'ad.hs.store': ['门店', 'Store'], 'ad.hs.place': ['地区', 'Place'], 'ad.hs.jobs': ['在招 / 全部', 'Open / all'], 'ad.hs.applies': ['投递', 'Applied'],
+  'ad.hs.store': ['发布者', 'Who'], 'ad.hs.place': ['地区', 'Place'], 'ad.hs.jobs': ['在招 / 全部', 'Open / all'], 'ad.hs.applies': ['投递', 'Applied'],
   'ad.hs.hired': ['录用', 'Hired'], 'ad.hs.reports': ['举报', 'Reports'], 'ad.hs.removed': ['被删', 'Removed'], 'ad.hs.last': ['最近发布', 'Last post'],
   'ad.hs.off': ['停用招聘', 'Stop hiring'], 'ad.hs.on': ['恢复招聘', 'Resume'], 'ad.hs.off_until': ['停用到 {day}', 'Stopped until {day}'],
   'ad.hs.off_forever': ['永久停用', 'Stopped for good'], 'ad.hs.days': ['停用多久', 'For how long'], 'ad.hs.d7': ['7 天', '7 days'], 'ad.hs.d30': ['30 天', '30 days'],

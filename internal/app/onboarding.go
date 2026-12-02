@@ -80,6 +80,9 @@ type Onboarding struct {
 	Prep      *StorePrep `json:"prep"`
 	// Seen are the pages whose tips this account has seen.
 	Seen []string `json:"seen"`
+	// HireOnly: the hiring guide of a merchant who only hires
+	// (docs/OPEN_HIRING_DESIGN.md §4.3): where it is, a first job, its pictures
+	HireOnly bool `json:"hire_only"`
 }
 
 type onboardingRow struct {
@@ -107,6 +110,7 @@ type guideData struct {
 	accepted, waiting                     bool
 	staff, rider, app, platforms, promoOn bool
 	posted, grouped                       bool
+	jobs                                  bool
 }
 
 func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
@@ -128,11 +132,12 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM promotions p WHERE p.branch_id = b.id AND p.status = 'active'
 			AND (p.ends_at IS NULL OR p.ends_at > now())),
 		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded')),
-		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active')
+		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active'),
+		EXISTS (SELECT 1 FROM hire_posts p WHERE p.branch_id = b.id AND p.status <> 'deleted')
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
-			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped)
+			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -144,8 +149,18 @@ func guideModes(b *Branch, d guideData) GuideModes {
 		DineIn: slices.Contains(b.ServiceModes, "dine_in") || d.tables > 0}
 }
 
-// guideSteps works out the steps of one store (§7.2, §7.3).
+// guideSteps works out the steps of one store (§7.2, §7.3). A merchant who
+// only hires has the hiring guide (docs/OPEN_HIRING_DESIGN.md §4.3): where
+// it is (asked when signing up), a first job, a logo and a picture of its
+// door (when it likes); nothing more.
 func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideStep, modes GuideModes) {
+	if b.HireOnly() {
+		step := func(key string, done bool) GuideStep {
+			return GuideStep{Key: key, Done: done, Skipped: !done && slices.Contains(r.skipped, key)}
+		}
+		steps = []GuideStep{step("account", true), step("place", b.Lat != nil), step("job", d.jobs), step("images", d.hasLogo && d.hasCover)}
+		return steps, []GuideStep{}, GuideModes{}
+	}
 	modes = guideModes(b, d)
 	dineInOnly := !modes.Delivery && !modes.Pickup
 	acked := func(k string) bool { return slices.Contains(r.acks, k) }
@@ -219,7 +234,7 @@ func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboardi
 	if err != nil {
 		return nil, err
 	}
-	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}}
+	out := &Onboarding{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Prep: prep, Dismissed: r.dismissed != nil, Seen: []string{}, HireOnly: b.HireOnly()}
 	out.Steps, out.More, out.Modes = guideSteps(b, d, r)
 	out.Missing = missingSteps(out.Steps)
 	out.Total = len(out.Steps)
@@ -241,6 +256,16 @@ func (a *App) Onboarding(ctx context.Context, branchID, userID int64) (*Onboardi
 	guided := r.exists || b.Preparing
 	recent := b.OpenedAt != nil && time.Since(*b.OpenedAt) < GuidePinnedDays*24*time.Hour
 	out.Pinned = guided && !out.Dismissed && (b.Preparing || recent)
+	if out.HireOnly {
+		// a merchant who only hires never opens: its guide is first until done
+		out.Pinned = !out.Dismissed && out.Done < out.Total
+		out.Next = ""
+		for _, s := range out.Steps {
+			if out.Next == "" && !s.Done && !s.Skipped {
+				out.Next = s.Key
+			}
+		}
+	}
 	out.Listed = guided
 	if guided && (!r.exists || len(out.Missing) == 0 && r.finishedAt == nil) {
 		// finished_at: the first time every step needed to open was done (the platform's funnel)
@@ -392,7 +417,7 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 		coalesce(o.reminded, '{}')
 		FROM branches b LEFT JOIN branch_onboarding o ON o.branch_id = b.id
 		WHERE b.opened_at IS NULL AND b.deleted_at IS NULL AND b.created_at < now() - interval '1 day'
-			AND b.created_at > now() - interval '30 days'`)
+			AND b.created_at > now() - interval '30 days' AND NOT 'hire' = ANY (b.service_modes)`)
 	if err != nil {
 		return 0, err
 	}

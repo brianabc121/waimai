@@ -21,6 +21,7 @@ var pHire = need(app.PermHireManage)
 func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	api.GET("/jobs/home", s.jobsHome)
+	api.GET("/jobs/industries", s.jobIndustries)
 	api.GET("/jobs", s.jobs)
 	api.GET("/jobs/:id", s.jobDetail)
 	api.GET("/stores/:slug/jobs", s.storeJobs)
@@ -76,7 +77,7 @@ func (s *Server) hireRoutes(api, auth, admin *gin.RouterGroup) {
 	admin.POST("/channels/min-wages", s.saveMinWage)
 	admin.PUT("/channels/min-wages/:id", s.saveMinWage)
 	admin.DELETE("/channels/min-wages/:id", s.deleteMinWage)
-	admin.PUT("/channels/hire-categories", s.saveHireCategories)
+	admin.PUT("/channels/hire-tree", s.saveHireTree)
 	admin.GET("/hire/stores", s.hireStores)
 	admin.POST("/hire/stores/:id/off", s.stopHiring)
 	admin.POST("/hire/stores/:id/on", s.resumeHiring)
@@ -119,7 +120,7 @@ func (s *Server) jobs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	q := app.JobQuery{Lat: lat, Lng: lng, Cat: c.Query("cat"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
+	q := app.JobQuery{Lat: lat, Lng: lng, Cat: c.Query("cat"), Ind: c.Query("ind"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
 		Lang: c.Query("lang"), MinUnit: c.Query("min_unit"), Offset: offsetOf(c)}
 	q.Q = app.SearchText(q.Q, 60)
 	if p := c.Query("perks"); p != "" {
@@ -148,9 +149,17 @@ func (s *Server) jobDetail(c *gin.Context) {
 	reply(c, out, err)
 }
 
+// jobIndustries is the industries and their kinds of job on offer, in the
+// platform's order (docs/OPEN_HIRING_DESIGN.md §5.1): the channel's row of
+// industries, the forms' two-level picker, the seeker card's tabs.
+func (s *Server) jobIndustries(c *gin.Context) {
+	tree, err := s.App.HireTreeOf(c, false)
+	reply(c, tree, err)
+}
+
 func (s *Server) storeJobs(c *gin.Context) {
-	list, err := s.App.StoreJobs(c, c.Param("slug"))
-	reply(c, gin.H{"jobs": list}, err)
+	list, m, err := s.App.StoreHiring(c, c.Param("slug"))
+	reply(c, gin.H{"jobs": list, "merchant": m}, err)
 }
 
 func (s *Server) reportJob(c *gin.Context) {
@@ -179,13 +188,18 @@ func (s *Server) mySeekerCard(c *gin.Context) {
 		reply(c, nil, err)
 		return
 	}
-	// the kinds of job on offer, in the platform's order: the card page's tiles
-	cats, err := s.App.HireCategories(c, false)
-	codes := make([]string, len(cats))
-	for i, k := range cats {
+	// the kinds of job on offer, in the platform's order: the card page's
+	// tiles, under their industries' tabs
+	tree, err := s.App.HireTreeOf(c, false)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	codes := make([]string, len(tree.Cats))
+	for i, k := range tree.Cats {
 		codes[i] = k.Code
 	}
-	reply(c, gin.H{"card": card, "cats": codes}, err)
+	reply(c, gin.H{"card": card, "cats": codes, "tree": tree}, nil)
 }
 
 func (s *Server) saveSeekerCard(c *gin.Context) {
@@ -655,14 +669,12 @@ func (s *Server) deleteMinWage(c *gin.Context) {
 	reply(c, gin.H{"ok": true}, s.App.DeleteMinWage(c, adminActor(c), id))
 }
 
-func (s *Server) saveHireCategories(c *gin.Context) {
-	var in struct {
-		Categories []app.HireCategory `json:"categories"`
-	}
+func (s *Server) saveHireTree(c *gin.Context) {
+	var in app.HireTree
 	if !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SaveHireCategories(c, adminActor(c), in.Categories))
+	reply(c, gin.H{"ok": true}, s.App.SaveHireTree(c, adminActor(c), in))
 }
 
 func (s *Server) hireStores(c *gin.Context) {

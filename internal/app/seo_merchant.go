@@ -159,6 +159,12 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		{Key: "same_as", OK: len(out.SameAs) > 0},
 		{Key: "open", OK: !br.Preparing},
 	}
+	if pb.HireOnly {
+		// a merchant who only hires sells nothing and never opens (docs/OPEN_HIRING_DESIGN.md §10)
+		out.Checks = slices.DeleteFunc(out.Checks, func(c SEOCheck) bool {
+			return slices.Contains([]string{"hours_phone", "items", "item_pics", "open"}, c.Key)
+		})
+	}
 
 	// what a search shows, in the languages it is given (§5.3), the store's own first
 	u, err := url.Parse(out.Home)

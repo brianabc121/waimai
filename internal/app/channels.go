@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +34,9 @@ type ChannelRules struct {
 	// a store younger than this, or with fewer finished orders, has its jobs looked at first (§7.1)
 	JobNewDays   int `json:"job_new_days"`
 	JobNewOrders int `json:"job_new_orders"`
+	// a merchant who only hires has no orders: its jobs are looked at
+	// first until this many went out (docs/OPEN_HIRING_DESIGN.md §7.2)
+	JobNewPosts int `json:"job_new_posts"`
 	// what is looked at afterwards of what went out straight away
 	JobSamplePct int `json:"job_sample_pct"`
 	// applications a day (§9): a customer new to the channel, the rest, one
@@ -90,7 +94,7 @@ var MarketCategoryCodes = []string{"furniture", "appliances", "phones", "compute
 
 func defaultChannelRules() ChannelRules {
 	return ChannelRules{
-		JobsLive: 10, JobsDay: 5, JobDays: 30, JobFoldScore: 2, JobHighPayX: 2.5, JobNewDays: 30, JobNewOrders: 30, JobSamplePct: 10,
+		JobsLive: 10, JobsDay: 5, JobDays: 30, JobFoldScore: 2, JobHighPayX: 2.5, JobNewDays: 30, JobNewOrders: 30, JobNewPosts: 3, JobSamplePct: 10,
 		AppliesNew: 10, AppliesNormal: 20, AppliesLimited: 5, MsgsMinute: 20, MsgsMinuteLimited: 5,
 		DealCloseDays: 30, DealKeepDays: 180,
 		ListingsLive: ChannelLevel{5, 50, 3}, ListingsDay: ChannelLevel{3, 10, 1}, DealsDay: ChannelLevel{30, 30, 5}, DealsDayNoOrder: 5,
@@ -106,7 +110,7 @@ func (r ChannelRules) check() error {
 	}
 	switch {
 	case !in(r.JobsLive, 1, 100), !in(r.JobsDay, 1, 100), !in(r.JobDays, 1, 90), r.JobFoldScore < 0.5 || r.JobFoldScore > 100,
-		r.JobHighPayX < 1.1 || r.JobHighPayX > 20, !in(r.JobNewDays, 0, 365), !in(r.JobNewOrders, 0, 10000), !in(r.JobSamplePct, 0, 100),
+		r.JobHighPayX < 1.1 || r.JobHighPayX > 20, !in(r.JobNewDays, 0, 365), !in(r.JobNewOrders, 0, 10000), !in(r.JobNewPosts, 0, 50), !in(r.JobSamplePct, 0, 100),
 		!in(r.AppliesNew, 0, 500), !in(r.AppliesNormal, 0, 500), !in(r.AppliesLimited, 0, 500),
 		!in(r.MsgsMinute, 1, 200), !in(r.MsgsMinuteLimited, 1, 200), !in(r.DealCloseDays, 1, 365), !in(r.DealKeepDays, 30, 3650),
 		!lvl(r.ListingsLive, 1000), !lvl(r.ListingsDay, 500), !lvl(r.DealsDay, 1000), !in(r.DealsDayNoOrder, 0, 1000),
@@ -134,6 +138,11 @@ type ChannelCountry struct {
 	MarketAge  int      `json:"market_age"`
 	ApplyAge   int      `json:"apply_age"`
 	Perks      []string `json:"perks"`
+	// MinWageBlock: a job paying under the minimum wage cannot go out (Q8:
+	// Australia), not only a hint; HireOnlySignup: merchants may sign up
+	// only to hire (docs/OPEN_HIRING_DESIGN.md §4.3, Q15)
+	MinWageBlock   bool `json:"min_wage_block"`
+	HireOnlySignup bool `json:"hire_only_signup"`
 	// Saved: the platform set it; otherwise these are the defaults
 	Saved bool `json:"saved"`
 	// Stores: stores standing there (for the settings page)
@@ -147,6 +156,10 @@ var localPhoneCountries = []string{"SG", "VN"}
 // countryPerks are the perks a job of the country can tick besides the common ones.
 var countryPerks = map[string][]string{"PH": {"sss", "philhealth", "pagibig"}}
 
+// minWageBlockCountries block a job paying under the minimum wage unless
+// the platform says otherwise (docs/OPEN_HIRING_DESIGN.md §6.3, Q8).
+var minWageBlockCountries = []string{"AU"}
+
 // HirePerks are the perks every job can tick (§7.2).
 var HirePerks = []string{"meals", "housing", "transport", "tips", "commission", "paid_leave", "insurance"}
 
@@ -158,7 +171,8 @@ var HireLangs = []string{"zh", "yue", "nan", "hak", "en", "tl", "th", "vi", "ms"
 
 func defaultCountry(code string) ChannelCountry {
 	return ChannelCountry{Code: code, JobsOn: true, NewsOn: true, Market: "view", LocalPhone: slices.Contains(localPhoneCountries, code),
-		MarketAge: 16, ApplyAge: 18, Perks: slices.Clone(countryPerks[code])}
+		MarketAge: 16, ApplyAge: 18, Perks: slices.Clone(countryPerks[code]), MinWageBlock: slices.Contains(minWageBlockCountries, code),
+		HireOnlySignup: true}
 }
 
 // channelCache keeps the rules and the countries for half a minute: every
@@ -194,13 +208,15 @@ func (a *App) loadChannels(ctx context.Context) error {
 	if raw != nil {
 		_ = json.Unmarshal(raw, &r)
 	}
-	rows, err := a.DB.Query(ctx, `SELECT country_code, jobs_on, news_on, market, local_phone, market_age, apply_age, perks FROM channel_countries`)
+	rows, err := a.DB.Query(ctx, `SELECT country_code, jobs_on, news_on, market, local_phone, market_age, apply_age, perks, min_wage_block,
+		hire_only_signup FROM channel_countries`)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ChannelCountry, error) {
 		c := ChannelCountry{Saved: true}
-		return c, row.Scan(&c.Code, &c.JobsOn, &c.NewsOn, &c.Market, &c.LocalPhone, &c.MarketAge, &c.ApplyAge, &c.Perks)
+		return c, row.Scan(&c.Code, &c.JobsOn, &c.NewsOn, &c.Market, &c.LocalPhone, &c.MarketAge, &c.ApplyAge, &c.Perks, &c.MinWageBlock,
+			&c.HireOnlySignup)
 	})
 	if err != nil {
 		return err
@@ -273,7 +289,9 @@ type ChannelSettings struct {
 	Countries []ChannelCountry `json:"countries"`
 	MinWages  []MinWage        `json:"min_wages"`
 	Hire      []HireCategory   `json:"hire_categories"`
-	Perks     []string         `json:"perks"`
+	// Industries: the industries the kinds of job are of (docs/OPEN_HIRING_DESIGN.md §5.1)
+	Industries []HireIndustry `json:"industries"`
+	Perks      []string       `json:"perks"`
 	// every perk a country may add
 	CountryPerks []string `json:"country_perks"`
 }
@@ -319,6 +337,9 @@ func (a *App) ChannelSettingsOf(ctx context.Context) (*ChannelSettings, error) {
 	if out.Hire, err = a.HireCategories(ctx, true); err != nil {
 		return nil, err
 	}
+	if out.Industries, err = a.HireIndustries(ctx, true); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -362,11 +383,13 @@ func (a *App) SaveChannelCountry(ctx context.Context, actor AdminActor, in Chann
 	}
 	in.Perks, in.Saved = perks, true
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO channel_countries (country_code, jobs_on, market, local_phone, market_age, apply_age, perks, updated_at, updated_by, news_on)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9)
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_countries (country_code, jobs_on, market, local_phone, market_age, apply_age, perks, updated_at, updated_by, news_on,
+				min_wage_block, hire_only_signup)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11)
 			ON CONFLICT (country_code) DO UPDATE SET jobs_on=EXCLUDED.jobs_on, news_on=EXCLUDED.news_on, market=EXCLUDED.market, local_phone=EXCLUDED.local_phone,
-				market_age=EXCLUDED.market_age, apply_age=EXCLUDED.apply_age, perks=EXCLUDED.perks, updated_at=now(), updated_by=EXCLUDED.updated_by`,
-			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID, in.NewsOn); err != nil {
+				market_age=EXCLUDED.market_age, apply_age=EXCLUDED.apply_age, perks=EXCLUDED.perks, updated_at=now(), updated_by=EXCLUDED.updated_by,
+				min_wage_block=EXCLUDED.min_wage_block, hire_only_signup=EXCLUDED.hire_only_signup`,
+			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID, in.NewsOn, in.MinWageBlock, in.HireOnlySignup); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "channels.country", "channel_country", 0, in)
@@ -377,11 +400,15 @@ func (a *App) SaveChannelCountry(ctx context.Context, actor AdminActor, in Chann
 
 // ---- minimum wages ----
 
-// MinWage is the platform's note of a local minimum wage: a hint, never a block (§11).
+// MinWage is the platform's note of a local minimum wage (§11): a hint, or
+// a block where the country says so (ChannelCountry.MinWageBlock).
 type MinWage struct {
-	ID       int64  `json:"id"`
-	Country  string `json:"country"`
-	Region   string `json:"region"`
+	ID      int64  `json:"id"`
+	Country string `json:"country"`
+	Region  string `json:"region"`
+	// Category: the kind of job it is for ('' every kind; a household worker
+	// has a minimum of their own in the Philippines, docs/OPEN_HIRING_DESIGN.md §6.3)
+	Category string `json:"category"`
 	Amount   int64  `json:"amount"`
 	Unit     string `json:"unit"`
 	Currency string `json:"currency"`
@@ -391,21 +418,21 @@ type MinWage struct {
 }
 
 func (a *App) MinWages(ctx context.Context) ([]MinWage, error) {
-	rows, err := a.DB.Query(ctx, `SELECT id, country_code, region, amount, unit, currency, coalesce(to_char(since, 'YYYY-MM-DD'), ''), source, note
-		FROM hire_min_wages ORDER BY country_code, region`)
+	rows, err := a.DB.Query(ctx, `SELECT id, country_code, region, category, amount, unit, currency, coalesce(to_char(since, 'YYYY-MM-DD'), ''), source, note
+		FROM hire_min_wages ORDER BY country_code, region, category`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MinWage, error) {
 		var m MinWage
-		return m, r.Scan(&m.ID, &m.Country, &m.Region, &m.Amount, &m.Unit, &m.Currency, &m.Since, &m.Source, &m.Note)
+		return m, r.Scan(&m.ID, &m.Country, &m.Region, &m.Category, &m.Amount, &m.Unit, &m.Currency, &m.Since, &m.Source, &m.Note)
 	})
 }
 
 // SaveMinWage adds or changes one (id 0 adds).
 func (a *App) SaveMinWage(ctx context.Context, actor AdminActor, id int64, in MinWage) (int64, error) {
 	in.Country = strings.ToUpper(strings.TrimSpace(in.Country))
-	in.Region = strings.TrimSpace(in.Region)
+	in.Region, in.Category = strings.TrimSpace(in.Region), strings.TrimSpace(in.Category)
 	in.Source, in.Note = strings.TrimSpace(in.Source), strings.TrimSpace(in.Note)
 	if len(in.Country) != 2 {
 		return 0, ErrValidation("not a country code")
@@ -427,19 +454,29 @@ func (a *App) SaveMinWage(ctx context.Context, actor AdminActor, id int64, in Mi
 		since = &in.Since
 	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.Category != "" {
+			var known bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hire_categories WHERE code=$1)`, in.Category).Scan(&known); err != nil {
+				return err
+			}
+			if !known {
+				return ErrValidation("unknown kind of job")
+			}
+		}
 		var err error
 		if id == 0 {
-			err = tx.QueryRow(ctx, `INSERT INTO hire_min_wages (country_code, region, amount, unit, currency, since, source, note)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, in.Country, in.Region, in.Amount, in.Unit, in.Currency, since, in.Source, in.Note).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO hire_min_wages (country_code, region, category, amount, unit, currency, since, source, note)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, in.Country, in.Region, in.Category, in.Amount, in.Unit, in.Currency, since, in.Source,
+				in.Note).Scan(&id)
 		} else {
 			var tag pgconn.CommandTag
-			tag, err = tx.Exec(ctx, `UPDATE hire_min_wages SET country_code=$2, region=$3, amount=$4, unit=$5, currency=$6, since=$7, source=$8, note=$9,
-				updated_at=now() WHERE id=$1`, id, in.Country, in.Region, in.Amount, in.Unit, in.Currency, since, in.Source, in.Note)
+			tag, err = tx.Exec(ctx, `UPDATE hire_min_wages SET country_code=$2, region=$3, category=$4, amount=$5, unit=$6, currency=$7, since=$8, source=$9,
+				note=$10, updated_at=now() WHERE id=$1`, id, in.Country, in.Region, in.Category, in.Amount, in.Unit, in.Currency, since, in.Source, in.Note)
 			if err == nil && tag.RowsAffected() == 0 {
 				err = ErrNotFound
 			}
 		}
-		if isUnique(err, "hire_min_wages_country_code_region_key") {
+		if isUnique(err, "hire_min_wages_place_key") {
 			return Err(http.StatusConflict, "DUPLICATE", "this place has a minimum wage already")
 		}
 		if err != nil {
@@ -463,14 +500,15 @@ func (a *App) DeleteMinWage(ctx context.Context, actor AdminActor, id int64) err
 	})
 }
 
-// minWageFor is the minimum wage of the store's place: its province or city
-// first, then its country. nil when the platform has none.
-func minWageFor(ctx context.Context, q Querier, country, province, city string) (*MinWage, error) {
+// minWageFor is the minimum wage of a kind of job at the store's place: of
+// the kind first (a household worker's own), then of every kind; its
+// province or city first, then its country. nil when the platform has none.
+func minWageFor(ctx context.Context, q Querier, country, province, city, category string) (*MinWage, error) {
 	var m MinWage
-	err := q.QueryRow(ctx, `SELECT id, country_code, region, amount, unit, currency, coalesce(to_char(since, 'YYYY-MM-DD'), ''), source, note
-		FROM hire_min_wages WHERE country_code = upper($1) AND region IN ('', $2, $3)
-		ORDER BY region = '' LIMIT 1`, country, province, city).
-		Scan(&m.ID, &m.Country, &m.Region, &m.Amount, &m.Unit, &m.Currency, &m.Since, &m.Source, &m.Note)
+	err := q.QueryRow(ctx, `SELECT id, country_code, region, category, amount, unit, currency, coalesce(to_char(since, 'YYYY-MM-DD'), ''), source, note
+		FROM hire_min_wages WHERE country_code = upper($1) AND region IN ('', $2, $3) AND category IN ('', $4)
+		ORDER BY category = '', region = '' LIMIT 1`, country, province, city, category).
+		Scan(&m.ID, &m.Country, &m.Region, &m.Category, &m.Amount, &m.Unit, &m.Currency, &m.Since, &m.Source, &m.Note)
 	if isNoRows(err) || strings.TrimSpace(country) == "" {
 		return nil, nil
 	}
@@ -480,43 +518,216 @@ func minWageFor(ctx context.Context, q Querier, country, province, city string) 
 	return &m, nil
 }
 
-// ---- kinds of job ----
+// ---- industries and kinds of job ----
 
-// HireCategory is one kind of job: its name is the pages' text "jb.cat.<code>".
-type HireCategory struct {
-	Code     string `json:"code"`
-	Sort     int    `json:"sort"`
-	Active   bool   `json:"active"`
-	Role     string `json:"role"`
-	PostKind string `json:"post_kind"`
+// HireIndustry is one industry (docs/OPEN_HIRING_DESIGN.md §5.1): its name
+// is the pages' text "jb.ind.<code>", or Names, what the platform calls it
+// ({"zh","en"}, over the text; the only name of an industry it added).
+type HireIndustry struct {
+	Code   string            `json:"code"`
+	Sort   int               `json:"sort"`
+	Active bool              `json:"active"`
+	Icon   string            `json:"icon"`
+	Names  map[string]string `json:"names"`
 }
 
+// HireCategory is one kind of job: its name is the pages' text
+// "jb.cat.<code>" (or Names), its industry, who may post it (a merchant, a
+// person), whether every job of it waits for the platform (Prereview), and
+// what a hire of it is offered in the back office (Role, PostKind).
+type HireCategory struct {
+	Code      string            `json:"code"`
+	Sort      int               `json:"sort"`
+	Active    bool              `json:"active"`
+	Role      string            `json:"role"`
+	PostKind  string            `json:"post_kind"`
+	Industry  string            `json:"industry"`
+	Who       []string          `json:"who"`
+	Prereview bool              `json:"prereview"`
+	Names     map[string]string `json:"names"`
+}
+
+// HireTree is the industries and their kinds of job, in the platform's order.
+type HireTree struct {
+	Industries []HireIndustry `json:"industries"`
+	Cats       []HireCategory `json:"cats"`
+}
+
+var hireCodeRe = regexp.MustCompile(`^[a-z][a-z_]{1,19}$`)
+
+// hireWho are who may post a kind of job: merchants (stores and those who
+// only hire), and people for their home (the second part).
+var hireWho = []string{"merchant", "person"}
+
+func scanNames(raw []byte) map[string]string {
+	m := map[string]string{}
+	_ = json.Unmarshal(raw, &m)
+	return m
+}
+
+// HireIndustries are the industries, the ones switched off too when all.
+func (a *App) HireIndustries(ctx context.Context, all bool) ([]HireIndustry, error) {
+	rows, err := a.DB.Query(ctx, `SELECT code, sort, active, icon, names FROM hire_industries WHERE $1 OR active ORDER BY sort, code`, all)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (HireIndustry, error) {
+		var x HireIndustry
+		var names []byte
+		err := r.Scan(&x.Code, &x.Sort, &x.Active, &x.Icon, &names)
+		x.Names = scanNames(names)
+		return x, err
+	})
+}
+
+// HireCategories are the kinds of job; without all, only those offered: on,
+// and of an industry that is on.
 func (a *App) HireCategories(ctx context.Context, all bool) ([]HireCategory, error) {
-	rows, err := a.DB.Query(ctx, `SELECT code, sort, active, role, post_kind FROM hire_categories WHERE $1 OR active ORDER BY sort, code`, all)
+	rows, err := a.DB.Query(ctx, `SELECT c.code, c.sort, c.active, c.role, c.post_kind, c.industry, c.who, c.prereview, c.names
+		FROM hire_categories c JOIN hire_industries i ON i.code = c.industry
+		WHERE $1 OR (c.active AND i.active) ORDER BY i.sort, i.code, c.sort, c.code`, all)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (HireCategory, error) {
 		var c HireCategory
-		return c, r.Scan(&c.Code, &c.Sort, &c.Active, &c.Role, &c.PostKind)
+		var names []byte
+		err := r.Scan(&c.Code, &c.Sort, &c.Active, &c.Role, &c.PostKind, &c.Industry, &c.Who, &c.Prereview, &names)
+		c.Names = scanNames(names)
+		return c, err
 	})
 }
 
-// SaveHireCategories sets the order, which are offered and what a hire of each is offered.
-func (a *App) SaveHireCategories(ctx context.Context, actor AdminActor, in []HireCategory) error {
-	return a.inTx(ctx, func(tx pgx.Tx) error {
-		for i, c := range in {
-			if !slices.Contains([]string{"staff", "cashier", "manager"}, c.Role) || !slices.Contains([]string{"", "station", "packing", "rider"}, c.PostKind) {
-				return ErrValidation("unknown role or post")
+// HireTreeOf is the tree the pages pick from (all: the platform's page).
+func (a *App) HireTreeOf(ctx context.Context, all bool) (*HireTree, error) {
+	inds, err := a.HireIndustries(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	cats, err := a.HireCategories(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	return &HireTree{Industries: inds, Cats: cats}, nil
+}
+
+// hireCategoryOf is one kind of job with whether it is offered now.
+func hireCategoryOf(ctx context.Context, q Querier, code string) (*HireCategory, bool, error) {
+	var c HireCategory
+	var on bool
+	var names []byte
+	err := q.QueryRow(ctx, `SELECT c.code, c.sort, c.active, c.role, c.post_kind, c.industry, c.who, c.prereview, c.names, c.active AND i.active
+		FROM hire_categories c JOIN hire_industries i ON i.code = c.industry WHERE c.code=$1`, code).
+		Scan(&c.Code, &c.Sort, &c.Active, &c.Role, &c.PostKind, &c.Industry, &c.Who, &c.Prereview, &names, &on)
+	if isNoRows(err) {
+		return nil, false, nil
+	}
+	c.Names = scanNames(names)
+	return &c, on, err
+}
+
+func cleanNames(in map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, k := range []string{"zh", "en"} {
+		v := strings.TrimSpace(in[k])
+		if utf8.RuneCountInString(v) > 20 {
+			return nil, ErrValidation("a name is at most 20 characters")
+		}
+		if v != "" {
+			out[k] = v
+		}
+	}
+	return out, nil
+}
+
+// SaveHireTree sets the industries and the kinds of job (§5.1): their order,
+// which are offered, their names, who may post each, which wait for the
+// platform and what a hire is offered. A code not there yet is added (it
+// needs a name); none is ever deleted (jobs and cards point at them): a
+// kind no longer wanted is switched off.
+func (a *App) SaveHireTree(ctx context.Context, actor AdminActor, in HireTree) error {
+	inds := map[string]bool{}
+	for i := range in.Industries {
+		x := &in.Industries[i]
+		if !hireCodeRe.MatchString(x.Code) || inds[x.Code] || x.Icon != "" && !hireCodeRe.MatchString(x.Icon) {
+			return ErrValidation("an industry's code is 2 to 20 small letters")
+		}
+		inds[x.Code] = true
+		names, err := cleanNames(x.Names)
+		if err != nil {
+			return err
+		}
+		x.Names = names
+	}
+	seen := map[string]bool{}
+	for i := range in.Cats {
+		c := &in.Cats[i]
+		if !hireCodeRe.MatchString(c.Code) || seen[c.Code] {
+			return ErrValidation("a kind of job's code is 2 to 20 small letters")
+		}
+		seen[c.Code] = true
+		if !slices.Contains([]string{"staff", "cashier", "manager"}, c.Role) || !slices.Contains([]string{"", "station", "packing", "rider"}, c.PostKind) {
+			return ErrValidation("unknown role or post")
+		}
+		who := []string{}
+		for _, w := range hireWho {
+			if slices.Contains(c.Who, w) {
+				who = append(who, w)
 			}
-			tag, err := tx.Exec(ctx, `UPDATE hire_categories SET sort=$2, active=$3, role=$4, post_kind=$5 WHERE code=$1`, c.Code, i+1, c.Active, c.Role, c.PostKind)
+		}
+		if len(who) == 0 {
+			return ErrValidation("say who may post " + c.Code)
+		}
+		c.Who = who
+		names, err := cleanNames(c.Names)
+		if err != nil {
+			return err
+		}
+		c.Names = names
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		for i, x := range in.Industries {
+			names, _ := json.Marshal(x.Names)
+			tag, err := tx.Exec(ctx, `UPDATE hire_industries SET sort=$2, active=$3, icon=$4, names=$5 WHERE code=$1`, x.Code, i+1, x.Active, x.Icon, names)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() == 0 {
-				return ErrValidation("unknown kind of job " + c.Code)
+				if x.Names["zh"] == "" && x.Names["en"] == "" {
+					return ErrValidation("a new industry needs a name")
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO hire_industries (code, sort, active, icon, names) VALUES ($1,$2,$3,$4,$5)`,
+					x.Code, i+1, x.Active, x.Icon, names); err != nil {
+					return err
+				}
 			}
 		}
-		return adminAudit(ctx, tx, actor, "channels.hire_categories", "hire_category", 0, in)
+		for i, c := range in.Cats {
+			names, _ := json.Marshal(c.Names)
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hire_industries WHERE code=$1)`, c.Industry).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrValidation("unknown industry " + c.Industry)
+			}
+			tag, err := tx.Exec(ctx, `UPDATE hire_categories SET sort=$2, active=$3, role=$4, post_kind=$5, industry=$6, who=$7, prereview=$8, names=$9
+				WHERE code=$1`, c.Code, i+1, c.Active, c.Role, c.PostKind, c.Industry, c.Who, c.Prereview, names)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				if c.Names["zh"] == "" && c.Names["en"] == "" {
+					return ErrValidation("a new kind of job needs a name")
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO hire_categories (code, sort, active, role, post_kind, industry, who, prereview, names)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, c.Code, i+1, c.Active, c.Role, c.PostKind, c.Industry, c.Who, c.Prereview, names); err != nil {
+					return err
+				}
+			}
+		}
+		return adminAudit(ctx, tx, actor, "channels.hire_tree", "hire_category", 0, in)
 	})
+	forgetJobsHome()
+	return err
 }
