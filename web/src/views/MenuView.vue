@@ -2,8 +2,7 @@
 // The merchant's menu page (商品管理), in the customer pages' deep red, paper
 // and gold. Three tabs: the dishes (a category rail with counts, search and
 // filters, the dishes grouped by category as a list or a grid, paging, drag
-// to reorder), the flavour note templates (NoteTemplates.vue) and the topping
-// templates (ToppingTemplates.vue).
+// to reorder) and the option templates (OptionTemplates.vue).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { get, patch, post, put } from '../api'
 import { mn, money, t } from '../i18n'
@@ -17,9 +16,8 @@ import LangsButton from './LangsButton.vue'
 import './langsStrings'
 import './translateStrings'
 import '../notes'
-import NoteTemplates from './NoteTemplates.vue'
-import '../toppings'
-import ToppingTemplates from './ToppingTemplates.vue'
+import OptionTemplates from './OptionTemplates.vue'
+import '../optionTemplates'
 import '../menuPage'
 import MxIcon from './MxIcon.vue'
 import SendTo from './chat/SendTo.vue'
@@ -38,16 +36,13 @@ const sendRefs = ref<CardRef[] | null>(null)
 const cats = ref<Category[]>([])
 const loaded = ref(false)
 const route = useRoute(), router = useRouter()
-type Tab = 'items' | 'notes' | 'toppings' | 'import'
-const tab = computed<Tab>(() => route.query.tab === 'notes' ? 'notes' : route.query.tab === 'toppings' ? 'toppings' : route.query.tab === 'import' ? 'import' : 'items')
+type Tab = 'items' | 'templates' | 'import'
+// the old links to the flavour and topping tabs open the templates tab
+const tab = computed<Tab>(() => ['templates', 'notes', 'toppings'].includes(String(route.query.tab)) ? 'templates' : route.query.tab === 'import' ? 'import' : 'items')
 const setTab = (x: Tab) => router.replace({ query: { ...route.query, tab: x === 'items' ? undefined : x } })
-const toppingName = (id: number) => toppings.value.find(x => x.id === id)?.name ?? ''
-const toppings = ref<{ id: number; name: string }[]>([])
-async function loadToppings() { toppings.value = (await get<{ templates: { id: number; name: string }[] }>(`${base}/topping-templates`).catch(() => ({ templates: [] }))).templates }
-onMounted(loadToppings)
 const tplName = (id: number) => tpls.value.find(x => x.id === id)?.name ?? ''
 const tpls = ref<{ id: number; name: string }[]>([])
-async function loadTpls() { tpls.value = (await get<{ templates: { id: number; name: string }[] }>(`${base}/note-templates`).catch(() => ({ templates: [] }))).templates }
+async function loadTpls() { tpls.value = (await get<{ templates: { id: number; name: string }[] }>(`${base}/option-templates`).catch(() => ({ templates: [] }))).templates }
 onMounted(loadTpls)
 const stations = ref<Station[]>([])
 const platforms = ref<BranchPlatform[]>([])
@@ -244,14 +239,12 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
       </div>
       <div class="mx-tabs" data-testid="menu-tabs">
         <button :class="{ on: tab === 'items' }" data-testid="tab-items" @click="setTab('items')">{{ t('mx.tab_items') }} <span class="n">{{ allItems.length }}</span></button>
-        <button :class="{ on: tab === 'notes' }" data-testid="tab-notes" @click="setTab('notes')">{{ t('nt.tab_templates') }}</button>
-        <button :class="{ on: tab === 'toppings' }" data-testid="tab-toppings" @click="setTab('toppings')">{{ t('tp.tab') }}</button>
+        <button :class="{ on: tab === 'templates' }" data-testid="tab-templates" @click="setTab('templates')">{{ t('ot.tab') }}</button>
         <button v-if="manager" :class="{ on: tab === 'import' }" data-testid="tab-import" @click="setTab('import')">{{ t('bi.tab') }}</button>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
 
-      <NoteTemplates v-if="tab === 'notes'" :base="base" :cats="cats" :can-edit="manager" @changed="load(); loadTpls()" />
-      <ToppingTemplates v-else-if="tab === 'toppings'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadToppings()" />
+      <OptionTemplates v-if="tab === 'templates'" :base="base" :cats="cats" :can-edit="manager" :cur="cur" @changed="load(); loadTpls()" />
       <BulkImport v-else-if="tab === 'import' && manager" :base="base" :cur="cur" :cats="cats.map(c => c.name)" :can-edit="manager" @changed="load" />
 
       <div v-else class="mx-body" data-testid="menu-items">
@@ -342,9 +335,8 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                 <td class="c-info">
                   <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b></div>
                   <div class="mx-en">{{ it.code ? it.code + ' / ' : '' }}{{ it.name_en }}</div>
-                  <div v-if="it.note_template_ids?.length || it.topping_template_ids?.length" class="mx-tpls">
-                    <span v-if="it.note_template_ids?.length" class="tag warn" data-testid="item-notes-tag">{{ t('nt.on', { names: it.note_template_ids.map(tplName).join('、') }) }}</span>
-                    <span v-if="it.topping_template_ids?.length" class="tag info" data-testid="item-toppings-tag">{{ t('tp.on', { names: it.topping_template_ids.map(toppingName).join('、') }) }}</span>
+                  <div v-if="it.template_ids?.length" class="mx-tpls">
+                    <span class="tag warn" data-testid="item-templates-tag">{{ t('ot.on', { names: it.template_ids.map(tplName).join('、') }) }}</span>
                   </div>
                 </td>
                 <td class="c-price price">{{ money(it.price, cur) }}
@@ -437,7 +429,7 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
 
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
-      :platforms="platforms" :base="base" @saved="saved" @close="form.open = false" @manage-notes="form.open = false; setTab('notes')" @manage-toppings="form.open = false; setTab('toppings')" />
+      :platforms="platforms" :base="base" @saved="saved" @close="form.open = false" @manage-templates="form.open = false; setTab('templates')" />
   </div>
 </template>
 

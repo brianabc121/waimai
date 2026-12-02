@@ -53,7 +53,7 @@ const de = await phone('de-DE')
 const p3 = watch(await de.newPage())
 await p3.goto(BASE + '/')
 await p3.waitForSelector(tid('lang-btn'))
-expect((await html(p3)).data === 'en' && await ph(p3) === 'Search stores or dishes', 'a language the site does not speak falls back to English')
+expect((await html(p3)).data === 'en' && await ph(p3) === 'Search stores or items', 'a language the site does not speak falls back to English')
 step('an unsupported browser language falls back to English')
 
 // ---- the button, the cookie ----

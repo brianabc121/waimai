@@ -6,8 +6,8 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, react
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../api'
 import { addLine, linePrice, pruneNoteTags, useCart } from '../cart'
-import { hasNotes } from '../notes'
-import NotePicker from './NotePicker.vue'
+import { hasChoices } from '../notes'
+import ChoiceSheet from './ChoiceSheet.vue'
 import { locale, menuOriginal, money, pick, promoLabel, setLocale, t, mn, mt, sn } from '../i18n'
 import { dishTag, limitTexts, promoHours } from '../offerText'
 import { mallSpot } from '../mall'
@@ -247,46 +247,21 @@ const dish = ref<Item | null>(null)
 // Choosing options goes on in the options sheet, over the dish page's place.
 function addFromDish() {
   const it = dish.value!
-  if (it.groups.length || hasNotes(it)) dish.value = null
+  if (hasChoices(it)) dish.value = null
   open(it)
 }
 
 // ---- item sheet ----
-const sheet = reactive<{ item: Item | null; chosen: Set<number>; qty: number; note: string; tags: number[] }>({ item: null, chosen: new Set(), qty: 1, note: '', tags: [] })
+const sheetItem = ref<Item | null>(null)
 
 function open(it: Item) {
   if (!orderable(it)) return
-  if (it.groups.length === 0 && !hasNotes(it)) { addLine(it, [], 1, ''); return }
-  sheet.item = it; sheet.chosen = new Set(); sheet.qty = 1; sheet.note = ''; sheet.tags = []
+  if (!hasChoices(it)) { addLine(it, [], 1, ''); return }
+  sheetItem.value = it
 }
-
-function toggle(groupIdx: number, optionId: number) {
-  const g = sheet.item!.groups[groupIdx]
-  const inGroup = g.options.filter(o => sheet.chosen.has(o.id)).map(o => o.id)
-  if (sheet.chosen.has(optionId)) { sheet.chosen.delete(optionId); return }
-  if (g.max_select === 1) inGroup.forEach(id => sheet.chosen.delete(id))
-  else if (inGroup.length >= g.max_select) return
-  sheet.chosen.add(optionId)
-}
-
-const sheetMissing = computed(() => sheet.item?.groups.find(g =>
-  g.options.filter(o => sheet.chosen.has(o.id)).length < g.min_select) ?? null)
-const sheetPrice = computed(() => {
-  if (!sheet.item) return 0
-  const extra = sheet.item.groups.flatMap(g => g.options).filter(o => sheet.chosen.has(o.id)).reduce((s, o) => s + o.price_delta, 0)
-  return (sheet.item.price + extra) * sheet.qty
-})
-
-function confirmSheet() {
-  if (!sheet.item || sheetMissing.value) return
-  addLine(sheet.item, [...sheet.chosen], sheet.qty, sheet.note, sheet.tags)
-  sheet.item = null
-}
-
-function groupHint(g: { min_select: number; max_select: number }) {
-  if (g.min_select > 0 && g.min_select === g.max_select) return `${t('required')} · ${t('pick_n', { n: g.min_select })}`
-  if (g.min_select > 0) return `${t('required')} · ${t('up_to_n', { n: g.max_select })}`
-  return `${t('optional')} · ${t('up_to_n', { n: g.max_select })}`
+function addFromSheet(ids: number[], qty: number, note: string, tags: number[]) {
+  addLine(sheetItem.value!, ids, qty, note, tags)
+  sheetItem.value = null
 }
 
 // The − on a dish takes one from the basket that is being filled.
@@ -582,38 +557,7 @@ async function sendReport() {
         @add="addFromDish" @dec="dec(dish!)" @close="dish = null" />
 
       <!-- item options (C04/C05) -->
-      <div class="sheet-mask" v-if="sheet.item" @click.self="sheet.item = null">
-        <div class="sheet">
-          <div class="sheet-head">
-            <h2>{{ mn(sheet.item) }}</h2>
-            <div class="muted small" v-if="sheet.item.description">{{ mt(sheet.item.description, sheet.item.description_tr) }}</div>
-          </div>
-          <div class="sheet-body stack">
-            <div v-for="(g, gi) in sheet.item.groups" :key="g.id">
-              <div class="row between"><h3>{{ mn(g) }}</h3><span class="muted small">{{ groupHint(g) }}</span></div>
-              <label v-for="o in g.options" :key="o.id" class="opt" :class="{ off: o.sold_out }">
-                <input :type="g.max_select === 1 ? 'radio' : 'checkbox'" :checked="sheet.chosen.has(o.id)" :disabled="o.sold_out"
-                  @click.prevent="toggle(gi, o.id)" />
-                <span class="grow">{{ mn(o) }}<span v-if="o.sold_out" class="muted small"> · {{ t('sold_out') }}</span></span>
-                <span class="price muted" v-if="o.price_delta">+{{ money(o.price_delta, cur) }}</span>
-              </label>
-            </div>
-            <section v-if="sheet.item.notes?.length" class="notes-sec" data-testid="sheet-notes">
-              <h3>{{ t('nt.title') }}</h3>
-              <div class="muted small" style="margin:-4px 0 10px">{{ t('nt.free') }}</div>
-              <NotePicker v-model="sheet.tags" :groups="sheet.item.notes" />
-            </section>
-            <label class="field"><span>{{ t('note') }}</span><input v-model="sheet.note" maxlength="200" data-testid="sheet-note"
-              :placeholder="sheet.item.notes?.length ? t('nt.other_ph') : t('note_ph')" /></label>
-          </div>
-          <div class="sheet-foot row between">
-            <span class="stepper"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)" :aria-label="t('ax.less', { name: mn(sheet.item) })">−</button><span>{{ sheet.qty }}</span><button class="fill" @click="sheet.qty = Math.min(99, sheet.qty + 1)" :aria-label="t('ax.add', { name: mn(sheet.item) })">+</button></span>
-            <button class="btn primary grow" :disabled="!!sheetMissing" @click="confirmSheet">
-              {{ sheetMissing ? `${t('required')}: ${mn(sheetMissing)}` : `${t('add_to_cart')} · ${money(sheetPrice, cur)}` }}
-            </button>
-          </div>
-        </div>
-      </div>
+      <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="cur" @add="addFromSheet" @close="sheetItem = null" />
 
       <!-- cart (C06): rises above the cart bar, which stays in reach -->
       <div class="sheet-mask cartmask" v-if="showCart" @click.self="showCart = false">
@@ -799,10 +743,6 @@ async function sendReport() {
 .about .facts b { font-weight: 500; color: var(--ink, inherit); margin-inline-end: 4px; }
 .reportbtn { border: 0; background: none; padding: 0; color: #7a1b2b; font-size: 15px; cursor: pointer; }
 
-.opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.opt.off { opacity: .5; }
-.notes-sec { border-top: 1px solid var(--line); padding-top: 10px; }
-.notes-sec h3 { margin: 0 0 6px; }
 
 /* the cart bar: a white card with the basket, the sums and the checkout button */
 .shop .bottombar.cartbar { background: none; border: 0; pointer-events: none; z-index: 30; }

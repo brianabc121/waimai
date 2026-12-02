@@ -17,7 +17,7 @@ import '../platformOrders'
 import { multiBrand } from '../brands'
 import type { BrandRef } from '../types'
 import NotePicker from './NotePicker.vue'
-import { cartTags, hasNotes } from '../notes'
+import { cartTags, itemNote } from '../notes'
 
 const router = useRouter()
 const bid = session.branchId!
@@ -290,8 +290,8 @@ const publicNo = computed(() => platform.value && f.no.trim() ? `${platform.valu
                 <span class="r b" data-testid="po-sum">{{ priced(i) ? m(priced(i)!.line_total) : '—' }}</span>
                 <span class="notes">
                   <span v-for="(n, ti) in cartTags(l.item, l.tags)" :key="ti" class="nchip">{{ n }}</span>
-                  <button v-if="hasNotes(l.item)" type="button" class="btn small" data-testid="po-flavor" @click.stop="flavorKey = flavorKey === l.key ? 0 : l.key">{{ t('po.flavor') }}</button>
-                  <input v-model="l.note" class="note-in" maxlength="100" :placeholder="t('vo.note_ph')" data-testid="po-note-in" @click.stop />
+                  <button v-if="(l.item.notes ?? []).some(n => n.tags.length)" type="button" class="btn small" data-testid="po-flavor" @click.stop="flavorKey = flavorKey === l.key ? 0 : l.key">{{ t('po.flavor') }}</button>
+                  <input v-model="l.note" class="note-in" :maxlength="itemNote(l.item)?.max_chars ?? 50" :placeholder="t('vo.note_ph')" data-testid="po-note-in" @click.stop />
                 </span>
                 <span class="ops"><button type="button" class="del" :title="t('vo.remove')" data-testid="po-remove" @click.stop="removeLine(l)">✕</button></span>
               </div>

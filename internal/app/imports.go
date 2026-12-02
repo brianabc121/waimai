@@ -49,10 +49,10 @@ type ImportRow struct {
 	DetailsSet  bool               `json:"details_set"`
 	Specs       []OptionGroupInput `json:"specs"`
 	SpecsSet    bool               `json:"specs_set"`
-	// NoteTemplates are the names in the 口味模板 cell; NoteTemplatesSet says
-	// the cell had a value ("无" takes the dish's templates off).
-	NoteTemplates    []string `json:"note_templates"`
-	NoteTemplatesSet bool     `json:"note_templates_set"`
+	// Templates are the names in the 选项模板 cell, in order; TemplatesSet
+	// says the cell had a value ("无" takes the item's templates off).
+	Templates    []string `json:"templates"`
+	TemplatesSet bool     `json:"templates_set"`
 	// PlatformPrices are the 平台价:Grab cells by platform prefix (lower
 	// case): a price, or nil for "无" (back to the price with the markup).
 	PlatformPrices map[string]*int64 `json:"platform_prices,omitempty"`
@@ -97,7 +97,7 @@ var importColumns = map[string][]string{
 	"needs_prep":  {"需要制作", "needsprep"},
 	"station":     {"工作台", "station"},
 	"stock":       {"限量库存", "库存", "stock"},
-	"notes":       {"口味模板", "口味备注", "notetemplates", "flavournotes"},
+	"templates":   {"选项模板", "optiontemplates", "templates"},
 }
 
 // platformHeader reads 平台价:Grab (or "platform price: Grab"): the price of
@@ -361,7 +361,7 @@ func parseMenuSheet(content []byte) ([]ImportRow, error) {
 		}
 		r := ImportRow{Line: line, Category: get("category"), Name: get("name"), NameEn: get("name_en"),
 			Description: get("description"), Station: get("station"), Errors: []string{},
-			Photos: []string{}, Specs: []OptionGroupInput{}, NoteTemplates: []string{}}
+			Photos: []string{}, Specs: []OptionGroupInput{}, Templates: []string{}}
 		bad := func(code string) { r.Errors = append(r.Errors, code) }
 		if r.Category == "" {
 			bad("category_required")
@@ -453,16 +453,16 @@ func parseMenuSheet(content []byte) ([]ImportRow, error) {
 				}
 			}
 		}
-		if s := get("notes"); s != "" {
-			r.NoteTemplatesSet = true
+		if s := get("templates"); s != "" {
+			r.TemplatesSet = true
 			if !isClear(s) {
 				for _, n := range splitAny(s, ",，、;；\n/") {
-					if n = strings.TrimSpace(n); n != "" && !slices.Contains(r.NoteTemplates, n) {
-						r.NoteTemplates = append(r.NoteTemplates, n)
+					if n = strings.TrimSpace(n); n != "" && !slices.Contains(r.Templates, n) {
+						r.Templates = append(r.Templates, n)
 					}
 				}
-				if len(r.NoteTemplates) > maxItemNoteTemplates {
-					bad(fmt.Sprintf("note_templates_too_many:%d", maxItemNoteTemplates))
+				if len(r.Templates) > maxItemOptionTemplates {
+					bad(fmt.Sprintf("templates_too_many:%d", maxItemOptionTemplates))
 				}
 			}
 		}
@@ -510,7 +510,7 @@ type importContext struct {
 	items    map[string]int64  // category id + name -> item id
 	prices   map[int64]int64   // item id -> price
 	stations map[string]*int64 // active station name -> id
-	notes    map[string]int64  // flavour note template name -> id
+	notes    map[string]int64  // option template name -> id
 	// platforms are the delivery platforms by prefix (lower case)
 	platforms map[string]int64
 }
@@ -578,7 +578,7 @@ func loadImportContext(ctx context.Context, q Querier, branchID int64) (*importC
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.Query(ctx, `SELECT id, name FROM note_templates WHERE branch_id=$1`, branchID)
+	rows, err = q.Query(ctx, `SELECT id, name FROM option_templates WHERE branch_id=$1 AND purpose IN ('spec','addon','flavor')`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -603,9 +603,9 @@ func (ic *importContext) resolve(r *ImportRow) int64 {
 			r.Errors = append(r.Errors, "station_unknown")
 		}
 	}
-	for _, n := range r.NoteTemplates {
+	for _, n := range r.Templates {
 		if _, ok := ic.notes[n]; !ok {
-			r.Errors = append(r.Errors, "note_template_unknown:"+n)
+			r.Errors = append(r.Errors, "template_unknown:"+n)
 		}
 	}
 	for _, prefix := range slices.Sorted(maps.Keys(r.PlatformPrices)) {
@@ -650,10 +650,10 @@ func (ic *importContext) writePlatformPrices(ctx context.Context, tx pgx.Tx, ite
 	return nil
 }
 
-// noteIDs are the template ids of a row's 口味模板 cell, in its order.
-func (ic *importContext) noteIDs(r *ImportRow) []int64 {
+// templateIDs are the template ids of a row's 选项模板 cell, in its order.
+func (ic *importContext) templateIDs(r *ImportRow) []int64 {
 	ids := []int64{}
-	for _, n := range r.NoteTemplates {
+	for _, n := range r.Templates {
 		ids = append(ids, ic.notes[n])
 	}
 	return ids
@@ -708,7 +708,7 @@ func writeGroups(ctx context.Context, tx pgx.Tx, itemID int64, groups []OptionGr
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM option_groups WHERE item_id=$1 AND topping_template_id IS NULL`, itemID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM option_groups WHERE item_id=$1 AND template_id IS NULL`, itemID); err != nil {
 		return err
 	}
 	for gi, g := range groups {
@@ -760,7 +760,7 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 			r := &rows[i]
 			kept := r.Errors[:0]
 			for _, e := range r.Errors {
-				if e != "station_unknown" && !strings.HasPrefix(e, "note_template_unknown:") && !strings.HasPrefix(e, "platform_unknown:") {
+				if e != "station_unknown" && !strings.HasPrefix(e, "template_unknown:") && !strings.HasPrefix(e, "platform_unknown:") {
 					kept = append(kept, e)
 				}
 			}
@@ -809,8 +809,11 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 						return err
 					}
 				}
-				if len(r.NoteTemplates) > 0 {
-					if err := setItemNoteTemplates(ctx, tx, branchID, itemID, ic.noteIDs(r)); err != nil {
+				if len(r.Templates) > 0 {
+					if err := setItemTemplates(ctx, tx, branchID, itemID, ic.templateIDs(r)); err != nil {
+						return err
+					}
+					if err := syncItemTemplates(ctx, tx, itemID); err != nil {
 						return err
 					}
 				}
@@ -846,8 +849,11 @@ func (a *App) ApplyMenuImport(ctx context.Context, branchID, id int64, actor Act
 					return err
 				}
 			}
-			if r.NoteTemplatesSet {
-				if err := setItemNoteTemplates(ctx, tx, branchID, itemID, ic.noteIDs(r)); err != nil {
+			if r.TemplatesSet {
+				if err := setItemTemplates(ctx, tx, branchID, itemID, ic.templateIDs(r)); err != nil {
+					return err
+				}
+				if err := syncItemTemplates(ctx, tx, itemID); err != nil {
 					return err
 				}
 			}

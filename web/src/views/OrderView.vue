@@ -4,7 +4,7 @@
 // where it goes. Anyone holding the link sees it; the list needs a login.
 import AddrText from './AddrText.vue'
 import { storePath } from '../site'
-import { tagNames } from '../notes'
+import { lineTagRows } from '../notes'
 import { fromLineOptions } from '../extras'
 import LineExtras from './LineExtras.vue'
 import LangButton from './LangButton.vue'
@@ -352,7 +352,7 @@ async function copyNo() {
                 <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">{{ mn(it).slice(0, 1) }}</span>
                 <div class="grow">
                   <div class="od-nrow"><span class="od-iname"><span v-if="it.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ mn(it) }}</span><span class="price">{{ money(it.line_total, order.currency) }}</span></div>
-                  <LineExtras v-bind="fromLineOptions(it.options, it.unit_price)" :flavors="tagNames(it.note_tags, true)" :note="it.note?.trim() ?? ''" :cur="order.currency" tid="od" />
+                  <LineExtras v-bind="fromLineOptions(it.options, it.unit_price)" :rows="lineTagRows(it, true)" :cur="order.currency" tid="od" />
                   <div v-if="it.prep_status === 'cancelled'" class="voidtag" data-testid="od-voided">{{ t('vd.c.struck') }}<template v-if="it.void_reason"> · {{ it.void_reason }}</template></div>
                   <div class="qty">×{{ it.qty }}</div>
                 </div>

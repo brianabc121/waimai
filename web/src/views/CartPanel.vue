@@ -2,12 +2,13 @@
 // What is in the cart: the baskets, their dishes and the fees. Used in the
 // sheet over the cart bar and beside the menu on a computer.
 import { computed, ref } from 'vue'
-import { cart, linePrice, MAX_BASKETS, moveLine, type CartLine } from '../cart'
+import { cart, linePrice, MAX_BASKETS, moveLine, setLineNote, type CartLine } from '../cart'
 import { money, pick, t, mn } from '../i18n'
 import type { Item, Storefront } from '../types'
-import { cartTags } from '../notes'
+import { cartTagRows, itemNote, notePlaceholder } from '../notes'
 import { fromCart } from '../extras'
 import LineExtras from './LineExtras.vue'
+import NotePicker from './NotePicker.vue'
 import { giftsOf } from '../gifts'
 
 const props = defineProps<{ store: Storefront; items: Map<number, Item>; currency: string; orderable: (it: Item) => boolean }>()
@@ -45,6 +46,22 @@ function move(l: CartLine) {
   else moving.value = moving.value === l.key ? '' : l.key
 }
 function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
+
+// The item note of a line can be written here too (docs/OPTION_TEMPLATE_DESIGN.md
+// §4.4): items with nothing to choose go straight into the cart.
+const noting = ref<{ key: string; note: string; tags: number[] } | null>(null)
+const noteOf = (l: CartLine) => itemNote(props.items.get(l.item_id))
+function startNote(l: CartLine) {
+  noting.value = noting.value?.key === l.key ? null : { key: l.key, note: l.note, tags: [...(l.note_tags ?? [])] }
+}
+function saveNote(l: CartLine) {
+  if (!noting.value) return
+  const n = noteOf(l)
+  // the tags of the line's other templates stay; the item note's are replaced
+  const mine = new Set(n?.tags.map(x => x.id) ?? [])
+  setLineNote(l, noting.value.note.slice(0, n?.max_chars ?? 50), [...(l.note_tags ?? []).filter(x => !mine.has(x)), ...noting.value.tags.filter(x => mine.has(x))])
+  noting.value = null
+}
 </script>
 
 <template>
@@ -65,13 +82,21 @@ function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
         <div v-else class="ph">{{ name(l).slice(0, 1) }}</div>
         <div class="grow">
           <div class="nm">{{ name(l) }}</div>
-          <LineExtras v-bind="extras(l)" :flavors="cartTags(items.get(l.item_id), l.note_tags)" :note="l.note?.trim() ?? ''" :cur="currency" tid="cart" />
+          <LineExtras v-bind="extras(l)" :rows="cartTagRows(items.get(l.item_id), l.note_tags, l.note)" :cur="currency" tid="cart" />
+          <div v-if="noting?.key === l.key" class="cnote" data-testid="cart-note-edit">
+            <NotePicker v-if="noteOf(l)?.tags.length" v-model="noting.tags" :groups="[noteOf(l)!]" />
+            <input v-model="noting.note" :maxlength="noteOf(l)?.max_chars ?? 50" :placeholder="notePlaceholder(noteOf(l))" data-testid="cart-note-in" @keydown.enter.prevent="saveNote(l)" />
+            <button class="btn small primary" data-testid="cart-note-save" @click="saveNote(l)">{{ t('nt.done') }}</button>
+          </div>
           <div v-if="!bad(l)" v-for="g in giftsOf(store.item_gifts, items, l.item_id, orderable)" :key="g.item.id" class="cgift" data-testid="cart-gift">
             <span class="gift-tag">{{ t('gf.tag') }}</span>{{ mn(g.item) }} ×{{ g.qty * l.qty }}</div>
           <div v-if="bad(l)" class="small" style="color:var(--bad)">{{ t('unavailable') }}</div>
           <div v-else class="pr">{{ money(linePrice(l, items)!, currency) }}</div>
         </div>
         <div class="acts">
+          <button v-if="!bad(l)" class="plain mv" data-testid="cart-note" @click="startNote(l)">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
+            {{ noteOf(l)?.name ? mn(noteOf(l)!) : t('note') }}</button>
           <button v-if="baskets.length" class="plain mv" data-testid="move-basket" @click="move(l)">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5" /></svg>
             {{ t('sf.move_basket') }}</button>
@@ -113,6 +138,9 @@ function moveTo(l: CartLine, b: number) { moving.value = ''; moveLine(l, b) }
 .pr { color: var(--price, #e5462b); font-weight: 700; font-size: 16px; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .acts { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 8px; flex: none; }
 .targets { display: flex; gap: 10px; }
+.cnote { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border-radius: 10px; background: #faf7f2; }
+.cnote input { background: #fff; }
+.cnote .btn { justify-self: end; }
 .targets .plain { color: var(--brand); font-weight: 600; }
 /* − n + in one box, the + on a light red */
 .acts .stepper { border: 1px solid #ece4d8; border-radius: 9px; overflow: hidden; background: #fff; }

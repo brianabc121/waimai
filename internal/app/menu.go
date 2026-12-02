@@ -135,12 +135,10 @@ type ItemInput struct {
 	Sort            int                `json:"sort"`
 	StationID       *int64             `json:"station_id"`
 	Groups          []OptionGroupInput `json:"groups"`
-	// NoteTemplateIDs are the flavour note templates to show; nil keeps them.
-	NoteTemplateIDs *[]int64 `json:"note_template_ids"`
-	// ToppingTemplateIDs are the topping templates to use; nil keeps them.
-	// Groups are the dish's own groups only: template groups follow the
-	// templates.
-	ToppingTemplateIDs *[]int64 `json:"topping_template_ids"`
+	// TemplateIDs are the option templates the item uses, in order; nil
+	// keeps them. Groups are the item's own groups only: template groups
+	// follow the templates. The item note is on every item.
+	TemplateIDs *[]int64 `json:"template_ids"`
 	// PlatformPrices are the prices set by hand on delivery platforms, by
 	// platform id; a platform left out takes the store price with its markup.
 	// nil keeps them.
@@ -262,17 +260,12 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 				return err
 			}
 		}
-		if in.ToppingTemplateIDs != nil {
-			if err := setItemToppingTemplates(ctx, tx, branchID, id, *in.ToppingTemplateIDs); err != nil {
+		if in.TemplateIDs != nil {
+			if err := setItemTemplates(ctx, tx, branchID, id, *in.TemplateIDs); err != nil {
 				return err
 			}
 		}
-		if in.NoteTemplateIDs != nil {
-			if err := setItemNoteTemplates(ctx, tx, branchID, id, *in.NoteTemplateIDs); err != nil {
-				return err
-			}
-		}
-		if err := syncItemToppings(ctx, tx, id); err != nil {
+		if err := syncItemTemplates(ctx, tx, id); err != nil {
 			return err
 		}
 		return branchChanged(ctx, tx, branchID)

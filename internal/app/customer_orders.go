@@ -305,6 +305,12 @@ func (a *App) Reorder(ctx context.Context, token string) (*Reorder, error) {
 	if err != nil {
 		return nil, err
 	}
+	// the words go into the item note, as long as it takes
+	noteMax := 200
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(max(max_chars), 200) FROM option_templates
+		WHERE branch_id=$1 AND purpose='item_note'`, o.BranchID).Scan(&noteMax); err != nil {
+		return nil, err
+	}
 lines:
 	for _, it := range o.Items {
 		// a gift is given again by its promotion when the new order earns it;
@@ -319,7 +325,7 @@ lines:
 			continue
 		}
 		l := ReorderLine{ItemID: it.ItemID, Qty: it.Qty, OptionIDs: []int64{}, Note: it.Note, Basket: max(it.Basket, 1)}
-		l.NoteTagIDs, l.Note = carryNotes(it, live[it.ItemID])
+		l.NoteTagIDs, l.Note = carryNotes(it, live[it.ItemID], noteMax)
 		for _, op := range it.Options {
 			id, ok := opts[key{op.Group, op.Name}]
 			if !ok {

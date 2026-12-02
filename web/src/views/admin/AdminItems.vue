@@ -10,7 +10,8 @@ import MenuImportDialog from '../MenuImportDialog.vue'
 import BulkImport from '../BulkImport.vue'
 import '../../bulkImport'
 import AllTranslations from '../AllTranslations.vue'
-import NoteTemplates from '../NoteTemplates.vue'
+import OptionTemplates from '../OptionTemplates.vue'
+import '../../optionTemplates'
 import '../translateStrings'
 import Pager from './Pager.vue'
 import type { AdminBranch, AdminItemRow } from './types'
@@ -145,7 +146,7 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
       <button class="btn" :disabled="!store" data-testid="open-import" :title="store ? '' : t('ad.pick_store')" @click="importing = true">{{ t('import_excel') }}</button>
       <button class="btn" :disabled="!store" data-testid="open-image-bulk" :title="store ? '' : t('ad.pick_store')" @click="openBulk">{{ t('bi.img_title') }}</button>
       <button class="btn" :disabled="!store" data-testid="open-langs" :title="store ? '' : t('ad.pick_store')" @click="openLangs">{{ t('mtr.title') }}</button>
-      <button class="btn" :disabled="!store" data-testid="open-notes" @click="openNotes">{{ t('nt.tab_templates') }}</button>
+      <button class="btn" :disabled="!store" data-testid="open-notes" @click="openNotes">{{ t('ot.tab') }}</button>
       <button class="btn" :disabled="!store" data-testid="manage-cats" @click="openCats">{{ t('ad.manage_cats') }}</button>
       <button class="btn primary" :disabled="!store" data-testid="new-item" @click="edit(null)">＋ {{ t('new_item') }}</button>
     </div>
@@ -208,13 +209,13 @@ function removeCat(c: Category) { if (confirm(t('ad.cat_delete_confirm', { name:
     <template v-if="notes.open && store">
       <div class="adm-mask" @click="notes.open = false"></div>
       <div class="adm-drawer" style="width:min(1100px,100vw);background:var(--bg)" data-testid="notes-drawer">
-        <div class="dh row between"><h2>{{ t('nt.tab_templates') }} · {{ store.name }}</h2><button class="btn small" @click="notes.open = false">✕</button></div>
-        <div class="db"><NoteTemplates :base="base(store.id)" :cats="notes.cats" :can-edit="true" @changed="load" /></div>
+        <div class="dh row between"><h2>{{ t('ot.tab') }} · {{ store.name }}</h2><button class="btn small" @click="notes.open = false">✕</button></div>
+        <div class="db"><OptionTemplates :base="base(store.id)" :cats="notes.cats" :can-edit="true" :cur="store.currency" @changed="load" /></div>
       </div>
     </template>
 
     <ItemForm v-if="form.open" :item="form.item" :cats="form.cats" :stations="form.stations" :platforms="form.platforms" :cur="form.cur" :base="base(form.bid)"
-      @saved="saved" @close="form.open = false" @manage-notes="form.open = false; openNotes()" />
+      @saved="saved" @close="form.open = false" @manage-templates="form.open = false; openNotes()" />
 
     <template v-if="cats.open && store">
       <div class="adm-mask" @click="cats.open = false"></div>

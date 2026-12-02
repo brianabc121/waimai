@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Line icons of the menu page (MenuView, NoteTemplates, ToppingTemplates).
+// Line icons of the menu page (MenuView, OptionTemplates).
 defineProps<{ name: 'folder' | 'search' | 'dots' | 'grip' | 'list' | 'grid' | 'eye' | 'trash' | 'plus' | 'info' | 'sliders'; size?: number }>()
 </script>
 

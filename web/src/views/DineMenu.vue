@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // Menu, cart and "send to kitchen" for one table. Shared by the scanned phone,
 // the table tablet and the staff desk; the parent decides where the batch goes.
-import { cartTags, hasNotes } from '../notes'
-import NotePicker from './NotePicker.vue'
+import { cartTags, hasChoices } from '../notes'
+import { fromCart } from '../extras'
+import ChoiceSheet from './ChoiceSheet.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { newKey } from '../api'
 import { linePrice, type CartLine } from '../cart'
@@ -38,7 +39,7 @@ const bad = (l: CartLine) => { const it = items.value.get(l.item_id); return !it
 const hasBad = computed(() => state.lines.some(bad))
 const review = ref(false)
 
-const sheet = reactive<{ item: Item | null; chosen: Set<number>; qty: number; note: string; tags: number[] }>({ item: null, chosen: new Set(), qty: 1, note: '', tags: [] })
+const sheetItem = ref<Item | null>(null)
 
 function add(it: Item, optionIds: number[], qty: number, note: string, tags: number[] = []) {
   const ids = [...optionIds].sort((a, b) => a - b)
@@ -49,38 +50,16 @@ function add(it: Item, optionIds: number[], qty: number, note: string, tags: num
 }
 function open(it: Item) {
   if (it.sold_out) return
-  if (it.groups.length === 0 && !hasNotes(it)) { add(it, [], 1, ''); return }
-  sheet.item = it; sheet.chosen = new Set(); sheet.qty = 1; sheet.note = ''; sheet.tags = []
+  if (!hasChoices(it)) { add(it, [], 1, ''); return }
+  sheetItem.value = it
 }
-function toggle(gi: number, id: number) {
-  const g = sheet.item!.groups[gi]
-  const inGroup = g.options.filter(o => sheet.chosen.has(o.id)).map(o => o.id)
-  if (sheet.chosen.has(id)) { sheet.chosen.delete(id); return }
-  if (g.max_select === 1) inGroup.forEach(x => sheet.chosen.delete(x))
-  else if (inGroup.length >= g.max_select) return
-  sheet.chosen.add(id)
-}
-const sheetMissing = computed(() => sheet.item?.groups.find(g => g.options.filter(o => sheet.chosen.has(o.id)).length < g.min_select) ?? null)
-const sheetPrice = computed(() => {
-  if (!sheet.item) return 0
-  const extra = sheet.item.groups.flatMap(g => g.options).filter(o => sheet.chosen.has(o.id)).reduce((s, o) => s + o.price_delta, 0)
-  return (sheet.item.price + extra) * sheet.qty
-})
-function confirmSheet() {
-  if (!sheet.item || sheetMissing.value) return
-  add(sheet.item, [...sheet.chosen], sheet.qty, sheet.note, sheet.tags)
-  sheet.item = null
-}
-function groupHint(g: { min_select: number; max_select: number }) {
-  if (g.min_select > 0 && g.min_select === g.max_select) return `${t('required')} · ${t('pick_n', { n: g.min_select })}`
-  if (g.min_select > 0) return `${t('required')} · ${t('up_to_n', { n: g.max_select })}`
-  return `${t('optional')} · ${t('up_to_n', { n: g.max_select })}`
+function addFromSheet(ids: number[], qty: number, note: string, tags: number[]) {
+  add(sheetItem.value!, ids, qty, note, tags)
+  sheetItem.value = null
 }
 function optionNames(l: CartLine) {
-  const it = items.value.get(l.item_id)
-  if (!it) return ''
-  const all = new Map(it.groups.flatMap(g => g.options).map(o => [o.id, o]))
-  return l.option_ids.map(id => all.get(id)).filter(Boolean).map(o => mn(o!)).join(' · ')
+  const ex = fromCart(items.value.get(l.item_id), l.option_ids)
+  return [...ex.specs, ...ex.adds.flatMap(r => r.items.map(x => x.name))].join(' · ')
 }
 function changeQty(i: number, d: number) {
   const l = state.lines[i]
@@ -110,36 +89,7 @@ defineExpose({ clear, count })
       <button class="btn primary" @click="review = true">{{ t('send_to_kitchen') }}</button>
     </div>
 
-    <div class="sheet-mask" v-if="sheet.item" @click.self="sheet.item = null">
-      <div class="sheet">
-        <div class="sheet-head">
-          <h2>{{ mn(sheet.item) }}</h2>
-          <div class="muted small" v-if="sheet.item.description">{{ sheet.item.description }}</div>
-        </div>
-        <div class="sheet-body stack">
-          <div v-for="(g, gi) in sheet.item.groups" :key="g.id">
-            <div class="row between"><h3>{{ mn(g) }}</h3><span class="muted small">{{ groupHint(g) }}</span></div>
-            <label v-for="o in g.options" :key="o.id" class="opt" :class="{ off: o.sold_out }">
-              <input :type="g.max_select === 1 ? 'radio' : 'checkbox'" :checked="sheet.chosen.has(o.id)" :disabled="o.sold_out" @click.prevent="toggle(gi, o.id)" />
-              <span class="grow">{{ mn(o) }}<span v-if="o.sold_out" class="muted small"> · {{ t('sold_out') }}</span></span>
-              <span class="price muted" v-if="o.price_delta">+{{ money(o.price_delta, currency) }}</span>
-            </label>
-          </div>
-          <div v-if="sheet.item.notes?.length">
-            <h3>{{ t('nt.title') }}</h3>
-            <div class="muted small" style="margin:-4px 0 10px">{{ t('nt.free') }}</div>
-            <NotePicker v-model="sheet.tags" :groups="sheet.item.notes" />
-          </div>
-          <label class="field"><span>{{ t('note') }}</span><input v-model="sheet.note" maxlength="200" :placeholder="sheet.item.notes?.length ? t('nt.other_ph') : t('note_ph')" /></label>
-        </div>
-        <div class="sheet-foot row between">
-          <span class="stepper"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)">−</button><span>{{ sheet.qty }}</span><button class="fill" @click="sheet.qty = Math.min(99, sheet.qty + 1)">+</button></span>
-          <button class="btn primary grow" :disabled="!!sheetMissing" @click="confirmSheet">
-            {{ sheetMissing ? `${t('required')}: ${mn(sheetMissing)}` : `${t('add_to_cart')} · ${money(sheetPrice, currency)}` }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ChoiceSheet v-if="sheetItem" :item="sheetItem" :currency="currency" @add="addFromSheet" @close="sheetItem = null" />
 
     <div class="sheet-mask" v-if="review" @click.self="review = false">
       <div class="sheet">
@@ -167,8 +117,6 @@ defineExpose({ clear, count })
 </template>
 
 <style scoped>
-.opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.opt.off { opacity: .5; }
 .dbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
   background: #fff; border-top: 1px solid var(--line); z-index: 20; }
 </style>

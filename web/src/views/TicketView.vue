@@ -14,6 +14,7 @@ import '../voids'
 import '../orders'
 import QRCode from 'qrcode'
 import { couponTitle } from '../coupons'
+import { lineTagRows } from '../notes'
 import { extend } from '../i18n'
 
 // A browser-printable ticket (80mm-friendly). There is no printer integration
@@ -85,8 +86,10 @@ const sorted = computed(() => [...mine.value].sort((a, b) => a.basket - b.basket
       <p v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="bk"><b>—— {{ t('basket_n', { n: it.basket }) }} ——</b></p>
       <div :class="{ strike: it.prep_status === 'cancelled' }"><b>{{ it.qty }} × <template v-if="it.gift">【{{ t('gf.tag') }}】</template>{{ both(it.name, it.name_en) }}</b><span>{{ money(it.line_total, o.currency) }}</span></div>
       <small v-if="it.options.length">{{ it.options.map(x => both(x.name, x.name_en)).join(' · ') }}</small>
-      <small v-if="it.note_tags?.length" class="nt" data-testid="ticket-notes">※ {{ it.note_tags.map(x => x.name).join(' ') }}</small>
-      <small v-if="it.note" class="nt">{{ t('note') }}: {{ it.note }}</small>
+      <template v-for="(r, ri) in lineTagRows(it)" :key="ri">
+        <small v-if="!r.note" class="nt" data-testid="ticket-notes">{{ r.title }}: {{ r.names.join(' ') }}</small>
+        <small v-else class="nt" data-testid="ticket-memo"><b>{{ r.title || t('note') }}: {{ r.names.join(' · ') }}</b></small>
+      </template>
       <small v-if="it.prep_status === 'cancelled'" class="nt">✕ {{ t('dd.voided', { r: it.void_reason || '—' }) }}</small>
     </div>
     <hr />

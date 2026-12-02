@@ -1,5 +1,5 @@
 // The "Languages" button outside the catalog (docs/I18N_SIMPLE_DESIGN.md §4.8):
-// a topping is translated once, on its template, for every item that uses it,
+// a topping is translated once, on its option template, for every item that uses it,
 // and the merchant corrects it there; a brand has no "English name" box any
 // more, its name has the same window as the store's.
 // The test service ("stub") marks the text instead of translating it: "[th] 珍珠".
@@ -51,20 +51,21 @@ const call = async (method, path, data) => {
 }
 const NAME = '多语言测试加料'
 const drop = async () => {
-  for (const x of (await call('GET', '/topping-templates')).templates ?? []) if (x.name === NAME) await call('DELETE', '/topping-templates/' + x.id)
+  for (const x of (await call('GET', '/option-templates')).templates ?? []) if (x.name === NAME) await call('DELETE', '/option-templates/' + x.id)
 }
 try {
 await drop()
-// ---- a topping template on an item ----
-await call('POST', '/topping-templates', { name: NAME, title: '加料', max_select: 0, options: [{ id: 0, code: 'LG1', name: '珍珠', name_en: '', price: 500, sold_out: false }] })
-const tpl = (await call('GET', '/topping-templates')).templates.find(x => x.name === NAME)
-await call('PUT', `/topping-templates/${tpl.id}/items`, { item_ids: [11] })
-const opt = tpl.options[0].id
+// ---- a priced option template on an item ----
+await call('POST', '/option-templates', { purpose: 'addon', name: NAME, title: '加料', min_select: 0, max_select: 0, priced: true,
+  items: [{ id: 0, code: 'LG1', name: '珍珠', name_en: '', price: 500, sold_out: false, active: true }] })
+const tpl = (await call('GET', '/option-templates')).templates.find(x => x.name === NAME)
+await call('PUT', `/option-templates/${tpl.id}/items`, { item_ids: [11] })
+const opt = tpl.items[0].id
 const view = async scope => call('GET', '/translations?scope=' + scope)
 let v
 for (let i = 0; i < 120; i++) {
-  v = await view('topping_template/' + tpl.id)
-  if (v.translations.some(x => x.entity === 'topping_option' && x.lang === 'th')) break
+  v = await view('option_template/' + tpl.id)
+  if (v.translations.some(x => x.entity === 'option_item' && x.lang === 'th')) break
   await own.waitForTimeout(500)
 }
 expect(v.fields.length === 2, 'the template\'s window holds its title and its topping: ' + JSON.stringify(v.fields))
@@ -72,23 +73,23 @@ const item = await view('item/11')
 expect(!item.fields.some(f => f.text === '珍珠'), 'the item\'s copy of the topping is not translated again')
 step('a topping is translated on its template, not on every item')
 
-await own.goto(BASE + '/merchant/menu?tab=toppings')
-await own.click(tid(`tp-item-${NAME}`))
-await own.locator(`[data-testid=langs-btn][data-scope="topping_template/${tpl.id}"]`).click()
+await own.goto(BASE + '/merchant/menu?tab=templates')
+await own.click(tid(`ot-item-${NAME}`))
+await own.locator(`[data-testid=langs-btn][data-scope="option_template/${tpl.id}"]`).click()
 await own.waitForSelector(tid('langs-sheet'))
 await own.click(tid('langs-tab-th'))
-const box = own.locator(`${tid(`langs-row-topping_option-${opt}-name`)} ${tid('langs-text')}`)
+const box = own.locator(`${tid(`langs-row-option_item-${opt}-name`)} ${tid('langs-text')}`)
 expect(await box.inputValue() === '[th] 珍珠', 'the Thai topping: ' + await box.inputValue())
 await box.fill('ไข่มุก')
 await own.click(tid('langs-save'))
-await own.locator(`${tid(`langs-row-topping_option-${opt}-name`)} ${tid('langs-mine')}`).waitFor()
+await own.locator(`${tid(`langs-row-option_item-${opt}-name`)} ${tid('langs-mine')}`).waitFor()
 await own.screenshot({ path: `${SHOTS}/lg-01-topping-window.png` })
 await own.click(tid('langs-close'))
 step('the merchant corrects the topping in the template\'s window')
 
 const sf = await (await own.request.get(BASE + '/api/v1/stores/bgc?lang=th')).json()
 const dish = sf.categories.flatMap(c => c.items).find(i => i.id === 11)
-const group = dish.groups.find(g => g.topping_template_id === tpl.id)
+const group = dish.groups.find(g => g.template_id === tpl.id)
 expect(group && group.name_tr === '[th] 加料' && group.options[0].name_tr === 'ไข่มุก', 'the Thai customer\'s topping: ' + JSON.stringify(group))
 step('a Thai customer reads the corrected topping on the item')
 

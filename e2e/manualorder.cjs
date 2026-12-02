@@ -98,7 +98,7 @@ step(`new member ${no}, phone, source and address filled`)
 await page.click(tid('mo-place'))
 await page.waitForSelector(tid('mo-done'))
 const msg = await page.locator(tid('mo-done-text')).innerText()
-const orderNo = (await text(page, `${tid('mo-done')} h2`)).match(/[A-Z][0-9-]+/)[0]
+const orderNo = (await text(page, `${tid('mo-done')} h2`)).match(/[A-Z][A-Za-z]*-?[0-9]+/)[0]
 for (const want of ['订单确认', 'B1 卤肉饭 ×2', '加九层塔 ×2', '地址：2621 Zamora St, Pasay', '/o/']) {
   if (!msg.includes(want)) throw new Error(`confirmation lacks ${want}:\n${msg}`)
 }

@@ -51,7 +51,7 @@ e2e:
 	$(E2E_NODE) e2e/flow.cjs
 	$(E2E_NODE) e2e/lostorder.cjs
 	$(E2E_NODE) e2e/dinein.cjs
-	$(E2E_NODE) e2e/notetemplates.cjs
+	$(E2E_NODE) e2e/optiontemplates.cjs
 	$(E2E_NODE) e2e/templates.cjs
 	$(E2E_NODE) e2e/admin.cjs
 	$(E2E_NODE) e2e/dinedesk.cjs
@@ -59,7 +59,6 @@ e2e:
 	$(E2E_NODE) e2e/overpaid.cjs
 	$(E2E_NODE) e2e/storecredit.cjs
 	$(E2E_NODE) e2e/stored.cjs
-	$(E2E_NODE) e2e/toppings.cjs
 	$(E2E_NODE) e2e/pospages.cjs
 	$(E2E_NODE) e2e/storage.cjs
 	$(E2E_NODE) e2e/gifts.cjs

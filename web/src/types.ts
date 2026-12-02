@@ -31,10 +31,18 @@ export interface Zone { id: number; name: string; name_en: string; fee: number; 
 // name_tr and the like: the text in the customer's language, when it differs (customer pages only)
 export interface Option { id: number; name: string; name_en: string; price_delta: number; sold_out: boolean; name_tr?: string; code?: string }
 export interface OptionGroup { id: number; name: string; name_en: string; min_select: number; max_select: number; options: Option[]; name_tr?: string
-  // set when the group comes from a topping template (加料模板)
-  topping_template_id?: number }
-export interface ToppingOption { id: number; code: string; name: string; name_en: string; price: number; sold_out: boolean }
-export interface ToppingTemplate { id: number; name: string; icon?: string; title: string; max_select: number; options: ToppingOption[]; item_ids: number[]; updated_at: string }
+  // set when the group comes from a priced option template (选项模板); qty:
+  // one choice may be taken more than once (珍珠 ×2); pos orders it among the
+  // item's groups and note templates (docs/OPTION_TEMPLATE_DESIGN.md)
+  template_id?: number; qty?: boolean; pos?: number }
+// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): a set of choices a store
+// names itself; purpose is where it started, item_note the note every item has.
+export type TemplatePurpose = 'spec' | 'addon' | 'flavor' | 'order_note' | 'item_note'
+export interface OptionTemplateItem { id: number; code: string; name: string; name_en: string; price: number; sold_out: boolean; active: boolean }
+export interface OptionTemplate { id: number; purpose: TemplatePurpose; name: string; title: string; title_en: string; icon: string
+  min_select: number; max_select: number; allow_qty: boolean; priced: boolean; free_text: boolean; max_chars: number; placeholder: string
+  sort: number; items: OptionTemplateItem[]; item_ids: number[]; updated_at: string }
+export interface StarterTemplate { key: string; icon: string; purpose: TemplatePurpose; name: string; items: OptionTemplateItem[]; added: boolean }
 export interface Item {
   id: number; category_id: number; name: string; name_en: string; description: string; image_url: string
   price: number; published: boolean; sold_out: boolean; stock_qty: number | null; needs_prep: boolean
@@ -46,20 +54,22 @@ export interface Item {
   name_tr?: string; description_tr?: string; details_tr?: string
   // a short code staff type to find the dish, such as B1
   code?: string
-  // Flavour note templates (docs/NOTE_TEMPLATE_DESIGN.md): the ones the dish
-  // shows, and their groups with the tags on offer.
-  note_template_ids?: number[]; notes?: NoteGroup[]
-  // topping templates (加料模板) the dish uses; their groups are in groups
-  topping_template_ids?: number[]
+  // Option templates the item uses, in order (the item note is not among
+  // them: every item has it). Priced ones are in groups; free ones and the
+  // item note (last, free set) are in notes.
+  template_ids?: number[]; notes?: NoteGroup[]
   // delivery platform prices by platform id (minor units): set by hand, and
   // what the store's markup gives (back office only)
   platform_prices?: Record<number, number>; platform_auto?: Record<number, number>
 }
 export interface NoteTag { id: number; name: string; name_en: string; active: boolean; name_tr?: string }
-export interface NoteGroup { id: number; name: string; name_en: string; multi: boolean; tags: NoteTag[]; name_tr?: string }
-export interface NoteTemplate { id: number; name: string; icon: string; sort: number; groups: NoteGroup[]; item_ids: number[] }
-// A chosen tag as the order line keeps it.
-export interface LineNoteTag { id: number; group: string; name: string; group_tr?: string; name_tr?: string }
+// A free template as an item offers it (its id is the template's); the item
+// note has free set: customers may also type, up to max_chars.
+export interface NoteGroup { id: number; name: string; name_en: string; multi: boolean; min_select?: number; max_select?: number
+  tags: NoteTag[]; name_tr?: string; free?: boolean; max_chars?: number; placeholder?: string; placeholder_tr?: string; pos: number }
+// A chosen tag as the order line keeps it, under the template's title then;
+// note marks the item note's tags.
+export interface LineNoteTag { id: number; group: string; name: string; group_tr?: string; name_tr?: string; note?: boolean }
 export interface Category { id: number; name: string; name_en: string; sort: number; required?: boolean; items: Item[]; name_tr?: string }
 // How many of an item may be bought: on one order, by one customer in a day.
 export interface ItemLimit { item_id: number; per_order?: number; per_day?: number }
@@ -280,7 +290,7 @@ export interface ImportRow {
   published: boolean | null; dine_in: boolean | null; delivery: boolean | null; pickup: boolean | null
   image_url: string; image_set: boolean; photos: string[]; photos_set: boolean; details: string; details_set: boolean
   specs: ImportSpecGroup[]; specs_set: boolean; new_category?: boolean
-  note_templates?: string[]; note_templates_set?: boolean
+  templates?: string[]; templates_set?: boolean
   action: string; old_price?: number; errors: string[]
 }
 export interface MenuImport {

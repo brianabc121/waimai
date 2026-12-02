@@ -17,11 +17,11 @@ type optionNames struct {
 	options []optionNames
 }
 
-// itemOptionNames lists an item's own option groups (not the ones a topping
+// itemOptionNames lists an item's own option groups (not the ones an option
 // template gives it) with their options, in order.
 func itemOptionNames(ctx context.Context, tx pgx.Tx, itemID int64) ([]optionNames, error) {
 	rows, err := tx.Query(ctx, `SELECT g.id, g.name, o.id, o.name FROM option_groups g LEFT JOIN options o ON o.group_id = g.id
-		WHERE g.item_id=$1 AND g.topping_template_id IS NULL ORDER BY g.sort, g.id, o.sort, o.id`, itemID)
+		WHERE g.item_id=$1 AND g.template_id IS NULL ORDER BY g.sort, g.id, o.sort, o.id`, itemID)
 	if err != nil {
 		return nil, err
 	}

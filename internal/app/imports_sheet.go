@@ -130,8 +130,8 @@ func majorText(minor int64) string {
 func formatSpecs(groups []OptionGroup) string {
 	lines := make([]string, 0, len(groups))
 	for _, g := range groups {
-		if g.ToppingTemplateID != nil {
-			continue // from a topping template: the template keeps it
+		if g.TemplateID != nil {
+			continue // from an option template: the 选项模板 cell names it
 		}
 		tag := ""
 		n := len(g.Options)
@@ -189,7 +189,7 @@ func templateCols(currency string) []templateCol {
 		{"需要制作", 10, false, true, "是 / 否。瓶装饮料这类不用后厨做的填“否”。"},
 		{"工作台", 12, false, false, "选填。填后厨工作台的名称，要和系统里的一致。"},
 		{"限量库存", 10, false, false, "选填。填数字限量；填“不限”取消限量。"},
-		{"口味模板", 16, false, false, "选填。填店里口味模板的名字，多个用逗号隔开，最多 3 个，例如：奶茶类，通用。模板要先在商品页“口味模板”里建好。更新时填“无”去掉。"},
+		{"选项模板", 16, false, false, "选填。填店里选项模板的名字，多个用逗号隔开，按顾客选的顺序，最多 10 个，例如：杯型，甜度，加料。模板要先在商品页“选项模板”里建好。每件商品都自带“商品备注”，不用填。更新时填“无”去掉。"},
 	}
 }
 
@@ -220,13 +220,16 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 			stations = append(stations, s.Name)
 		}
 	}
-	tpls, err := loadNoteTemplates(ctx, a.DB, branchID)
+	tpls, err := loadOptionTemplates(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
 	}
 	tplName := map[int64]string{}
 	notes := []string{}
 	for _, t := range tpls {
+		if t.Purpose == PurposeItemNote {
+			continue // every item has it
+		}
 		tplName[t.ID] = t.Name
 		notes = append(notes, t.Name)
 	}
@@ -261,7 +264,7 @@ func (a *App) MenuTemplate(ctx context.Context, branchID int64, withMenu bool) (
 			}
 			price, _ := strconv.ParseFloat(majorText(it.Price), 64)
 			names := []string{}
-			for _, id := range it.NoteTemplateIDs {
+			for _, id := range it.TemplateIDs {
 				names = append(names, tplName[id])
 			}
 			row := []any{c.Name, it.Name, price, it.NameEn, it.Description, formatSpecs(it.Groups),
@@ -381,9 +384,9 @@ func buildTemplate(currency string, rows [][]any, cats, stations, notes []string
 		lines = append(lines, []any{""}, []any{"店里的工作台"}, []any{strings.Join(stations, "、")})
 	}
 	if len(notes) > 0 {
-		lines = append(lines, []any{""}, []any{"店里现有的口味模板"}, []any{strings.Join(notes, "、")})
+		lines = append(lines, []any{""}, []any{"店里现有的选项模板"}, []any{strings.Join(notes, "、")})
 	}
-	titles := map[string]bool{"怎么用": true, "规格怎么写": true, "图片": true, "各列说明": true, "店里现有的分类": true, "店里的工作台": true, "店里现有的口味模板": true}
+	titles := map[string]bool{"怎么用": true, "规格怎么写": true, "图片": true, "各列说明": true, "店里现有的分类": true, "店里的工作台": true, "店里现有的选项模板": true}
 	for i, l := range lines {
 		cell, _ := excelize.CoordinatesToCellName(1, i+1)
 		l := l

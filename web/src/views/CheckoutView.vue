@@ -3,7 +3,7 @@ import './signup/signupStrings'
 import { tryToken } from '../tryMode'
 import { storePath, checkoutPath, offersPath } from '../site'
 import { storeStored, type StoredOffers } from '../stored'
-import { cartTags, tagNames } from '../notes'
+import { cartTagRows, lineTagRows, type TagRow } from '../notes'
 import { fromCart, fromLineOptions, type Extras } from '../extras'
 import LineExtras from './LineExtras.vue'
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
@@ -214,17 +214,17 @@ const loaded = ref(false)
 // ---- what is shown ----
 const cur = computed(() => quote.value?.currency ?? store.value?.branch.currency)
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).map((i): [number, Item] => [i.id, i])))
-interface Shown extends Extras { item_id: number; name: string; flavors: string[]; note: string; qty: number; total: number | null; basket: number; gift?: boolean }
+interface Shown extends Extras { item_id: number; name: string; rows: TagRow[]; qty: number; total: number | null; basket: number; gift?: boolean }
 // The dishes as priced by the server; before there is a price (no address
 // yet), as the menu has them.
 const lines = computed<Shown[]>(() => {
   if (quote.value) return quote.value.lines.map(l => ({ item_id: l.item_id, name: mn(l), ...fromLineOptions(l.options, l.unit_price),
-    flavors: tagNames(l.note_tags, true), note: l.note?.trim() ?? '', qty: l.qty, total: l.line_total, basket: l.basket || 1, gift: l.gift }))
+    rows: lineTagRows(l, true), qty: l.qty, total: l.line_total, basket: l.basket || 1, gift: l.gift }))
   const sent = quoteItems()
   return cart.lines.map((l, i) => {
     const it = items.value.get(l.item_id), unit = linePrice(l, items.value)
     return { item_id: l.item_id, name: it ? mn(it) : '', ...fromCart(it, l.option_ids),
-      flavors: cartTags(it, l.note_tags), note: l.note?.trim() ?? '', qty: l.qty, total: unit == null ? null : unit * l.qty, basket: sent[i].basket }
+      rows: cartTagRows(it, l.note_tags, l.note), qty: l.qty, total: unit == null ? null : unit * l.qty, basket: sent[i].basket }
   }).filter(l => l.name)
 })
 const baskets = computed(() => {
@@ -408,7 +408,7 @@ async function submit() {
             <span v-else class="co-thumb none">{{ l.name.slice(0, 1) }}</span>
             <div class="grow">
               <div class="co-nrow"><span class="n clamp2"><span v-if="l.gift" class="gift-tag" data-testid="gift-tag">{{ t('gf.tag') }}</span>{{ l.name }}</span><b class="price" v-if="l.total != null">{{ money(l.total, cur) }}</b></div>
-              <LineExtras :specs="l.specs" :toppings="l.toppings" :base="l.base" :flavors="l.flavors" :note="l.note" :cur="cur ?? ''" tid="co" />
+              <LineExtras :specs="l.specs" :adds="l.adds" :base="l.base" :rows="l.rows" :cur="cur ?? ''" tid="co" />
               <div class="qty">×{{ l.qty }}</div>
             </div>
           </div>

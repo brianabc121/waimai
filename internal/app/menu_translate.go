@@ -126,17 +126,14 @@ func menuFields(ctx context.Context, q Querier, branchID int64) ([]transField, e
 		{`SELECT id, name_en, 'item/' || id, name, description, details FROM menu_items WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`,
 			[]string{"item.name", "item.description", "item.details"}},
 		{`SELECT g.id, g.name_en, 'item/' || i.id, g.name FROM option_groups g JOIN menu_items i ON i.id = g.item_id
-			WHERE i.branch_id=$1 AND NOT i.archived AND g.topping_template_id IS NULL ORDER BY g.sort, g.id`, []string{"group.name"}},
+			WHERE i.branch_id=$1 AND NOT i.archived AND g.template_id IS NULL ORDER BY g.sort, g.id`, []string{"group.name"}},
 		{`SELECT o.id, o.name_en, 'item/' || i.id, o.name FROM options o JOIN option_groups g ON g.id = o.group_id JOIN menu_items i ON i.id = g.item_id
-			WHERE i.branch_id=$1 AND NOT i.archived AND o.topping_id IS NULL ORDER BY o.sort, o.id`, []string{"option.name"}},
-		// toppings are translated once, on their template, for every item that uses it
-		{`SELECT id, '', 'topping_template/' || id, title FROM topping_templates WHERE branch_id=$1 ORDER BY sort, id`, []string{"topping_template.title"}},
-		{`SELECT o.id, o.name_en, 'topping_template/' || t.id, o.name FROM topping_options o JOIN topping_templates t ON t.id = o.template_id
-			WHERE t.branch_id=$1 ORDER BY t.sort, t.id, o.sort, o.id`, []string{"topping_option.name"}},
-		{`SELECT g.id, g.name_en, 'note_template/' || t.id, g.name FROM note_groups g JOIN note_templates t ON t.id = g.template_id
-			WHERE t.branch_id=$1 ORDER BY t.sort, t.id, g.sort, g.id`, []string{"note_group.name"}},
-		{`SELECT x.id, x.name_en, 'note_template/' || t.id, x.name FROM note_tags x JOIN note_groups g ON g.id = x.group_id JOIN note_templates t ON t.id = g.template_id
-			WHERE t.branch_id=$1 ORDER BY t.sort, t.id, g.sort, g.id, x.sort, x.id`, []string{"note_tag.name"}},
+			WHERE i.branch_id=$1 AND NOT i.archived AND o.template_item_id IS NULL ORDER BY o.sort, o.id`, []string{"option.name"}},
+		// option templates are translated once, on the template, for every item that uses it
+		{`SELECT id, title_en, 'option_template/' || id, title, placeholder FROM option_templates WHERE branch_id=$1
+			ORDER BY purpose <> 'item_note', sort, id`, []string{"option_template.title", "option_template.placeholder"}},
+		{`SELECT x.id, x.name_en, 'option_template/' || t.id, x.name FROM option_template_items x JOIN option_templates t ON t.id = x.template_id
+			WHERE t.branch_id=$1 ORDER BY t.purpose <> 'item_note', t.sort, t.id, x.sort, x.id`, []string{"option_item.name"}},
 		{`SELECT id, name_en, 'promotion/' || id, name FROM promotions WHERE branch_id=$1 AND status <> 'ended' ORDER BY id`, []string{"promotion.name"}},
 		// the store's own name and texts (docs/I18N_SIMPLE_DESIGN.md §4.5)
 		{`SELECT id, name_en, 'branch/' || id, name, notice, intro FROM branches WHERE id=$1`, []string{"branch.name", "branch.notice", "branch.intro"}},
@@ -473,23 +470,26 @@ func (m *menuLocale) item(it *Item) {
 	for i := range it.Groups {
 		g := &it.Groups[i]
 		g.NameTr = m.text("group", g.ID, "name", g.Name, g.NameEn)
-		if g.ToppingTemplateID != nil { // translated once, on the template
-			g.NameTr = m.text("topping_template", *g.ToppingTemplateID, "title", g.Name, g.NameEn)
+		if g.TemplateID != nil { // translated once, on the template
+			g.NameTr = m.text("option_template", *g.TemplateID, "title", g.Name, g.NameEn)
 		}
 		for j := range g.Options {
 			o := &g.Options[j]
 			o.NameTr = m.text("option", o.ID, "name", o.Name, o.NameEn)
-			if o.toppingID != nil {
-				o.NameTr = m.text("topping_option", *o.toppingID, "name", o.Name, o.NameEn)
+			if o.templateItemID != nil {
+				o.NameTr = m.text("option_item", *o.templateItemID, "name", o.Name, o.NameEn)
 			}
 		}
 	}
 	for i := range it.Notes {
 		g := &it.Notes[i]
-		g.NameTr = m.text("note_group", g.ID, "name", g.Name, g.NameEn)
+		g.NameTr = m.text("option_template", g.ID, "title", g.Name, g.NameEn)
+		if g.Placeholder != "" {
+			g.PlaceholderTr = m.text("option_template", g.ID, "placeholder", g.Placeholder, "")
+		}
 		for j := range g.Tags {
 			x := &g.Tags[j]
-			x.NameTr = m.text("note_tag", x.ID, "name", x.Name, x.NameEn)
+			x.NameTr = m.text("option_item", x.ID, "name", x.Name, x.NameEn)
 		}
 	}
 }
@@ -676,13 +676,13 @@ var nameEnSQL = map[string]string{
 	"category.name": `UPDATE menu_categories SET name_en=$2 WHERE id=$1`, "item.name": `UPDATE menu_items SET name_en=$2 WHERE id=$1`,
 	"group.name": `UPDATE option_groups SET name_en=$2 WHERE id=$1`, "option.name": `UPDATE options SET name_en=$2 WHERE id=$1`,
 	"promotion.name": `UPDATE promotions SET name_en=$2 WHERE id=$1`, "branch.name": `UPDATE branches SET name_en=$2 WHERE id=$1`,
-	"note_group.name": `UPDATE note_groups SET name_en=$2 WHERE id=$1`, "note_tag.name": `UPDATE note_tags SET name_en=$2 WHERE id=$1`,
 	"brand.name": `UPDATE brands SET name_en=$2 WHERE id=$1`, "brand_category.name": `UPDATE brand_categories SET name_en=$2 WHERE id=$1`,
 	"brand_item.name":   `UPDATE brand_items SET name_en=$2 WHERE brand_id = $1::bigint >> 32 AND item_id = $1::bigint & 4294967295`,
 	"coupon_batch.name": `UPDATE coupon_batches SET name_en=$2 WHERE id=$1`,
 	"queue_group.label": `UPDATE queue_groups SET label_en=$2 WHERE id=$1`,
-	// the options copied onto the items follow
-	"topping_option.name": `WITH a AS (UPDATE topping_options SET name_en=$2 WHERE id=$1) UPDATE options SET name_en=$2 WHERE topping_id=$1`,
+	// the groups and options copied onto the items follow
+	"option_template.title": `WITH a AS (UPDATE option_templates SET title_en=$2 WHERE id=$1) UPDATE option_groups SET name_en=$2 WHERE template_id=$1`,
+	"option_item.name":      `WITH a AS (UPDATE option_template_items SET name_en=$2 WHERE id=$1) UPDATE options SET name_en=$2 WHERE template_item_id=$1`,
 	"stored_campaign.name": `UPDATE stored_campaigns SET names = CASE WHEN $2::text = '' THEN names - 'en'
 		ELSE jsonb_set(names, '{en}', to_jsonb($2::text)) END WHERE id=$1`,
 }

@@ -5,10 +5,11 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
-import type { Item, NoteTemplate, Station, ToppingTemplate } from '../types'
+import type { Item, OptionTemplate, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
-import '../notes'
-import '../toppings'
+import '../optionTemplates'
+import { lineOf } from '../optionTemplates'
+import '../menuPage'
 import ImageUpload from './ImageUpload.vue'
 import PhotoList from './PhotoList.vue'
 import './manualStrings'
@@ -16,7 +17,7 @@ import LangsButton from './LangsButton.vue'
 import './langsStrings'
 
 const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[] }>()
-const emit = defineEmits<{ saved: []; close: []; 'manage-notes': []; 'manage-toppings': [] }>()
+const emit = defineEmits<{ saved: []; close: []; 'manage-templates': [] }>()
 
 interface OptForm { name: string; name_en: string; extra: number; sold_out: boolean }
 interface GroupForm { name: string; name_en: string; min_select: number; max_select: number; options: OptForm[] }
@@ -24,12 +25,12 @@ interface Form { id: number; category_id: number; code: string; name: string; na
   photos: string[]; details: string
   price: number; published: boolean; sold_out: boolean; limited: boolean; stock: number; needs_prep: boolean
   delivery_available: boolean; pickup_available: boolean; dine_in_available: boolean; sort: number; station_id: number | null; groups: GroupForm[]
-  note_template_ids: number[]; topping_template_ids: number[] }
+  template_ids: number[] }
 
 function blank(): Form {
   return { id: 0, category_id: 0, code: '', name: '', name_en: '', description: '', image_url: '', photos: [], details: '', price: 0, published: false, sold_out: false,
     limited: false, stock: 0, needs_prep: true, delivery_available: true, pickup_available: true, dine_in_available: true, sort: 0, station_id: null, groups: [],
-    note_template_ids: [], topping_template_ids: [] }
+    template_ids: [] }
 }
 
 const it = props.item
@@ -38,11 +39,10 @@ const f = reactive<Form>(it ? {
   photos: [...(it.photos ?? [])], details: it.details ?? '',
   price: toMajor(it.price), published: it.published, sold_out: it.sold_out, limited: it.stock_qty !== null, stock: it.stock_qty ?? 0,
   needs_prep: it.needs_prep, delivery_available: it.delivery_available, pickup_available: it.pickup_available, dine_in_available: it.dine_in_available ?? true, sort: it.sort, station_id: it.station_id,
-  // groups that come from a topping template are edited on the toppings page, not here
-  groups: it.groups.filter(g => !g.topping_template_id).map(g => ({ name: g.name, name_en: g.name_en, min_select: g.min_select, max_select: g.max_select,
+  // groups that come from an option template are edited on the templates page, not here
+  groups: it.groups.filter(g => !g.template_id).map(g => ({ name: g.name, name_en: g.name_en, min_select: g.min_select, max_select: g.max_select,
     options: g.options.map(o => ({ name: o.name, name_en: o.name_en, extra: toMajor(o.price_delta), sold_out: o.sold_out })) })),
-  note_template_ids: [...(it.note_template_ids ?? [])],
-  topping_template_ids: [...(it.topping_template_ids ?? [])],
+  template_ids: [...(it.template_ids ?? [])],
 } : { ...blank(), category_id: props.categoryId || props.cats[0]?.id || 0 })
 const error = ref('')
 const busy = ref(false)
@@ -67,35 +67,25 @@ function platformPrices(): Record<number, number> {
   return out
 }
 
-// The store's flavour note templates (docs/NOTE_TEMPLATE_DESIGN.md §5.2): up to three per dish.
-const MAX_NOTES = 3
-const templates = ref<NoteTemplate[]>([])
-const showAllNotes = ref(false)
+// The store's option templates (docs/OPTION_TEMPLATE_DESIGN.md §4.5): up to
+// ten per item, in the order customers see them; the item note is on every
+// item, last. null when the list could not be loaded, in which case the item
+// keeps the templates it has.
+const MAX_TEMPLATES = 10
+const templates = ref<OptionTemplate[] | null>(null)
 onMounted(async () => {
-  templates.value = (await get<{ templates: NoteTemplate[] }>(`${props.base}/note-templates`).catch(() => ({ templates: [] }))).templates
+  templates.value = (await get<{ templates: OptionTemplate[] }>(`${props.base}/option-templates`).catch(() => null))?.templates ?? null
 })
-const shownTemplates = computed(() => showAllNotes.value || templates.value.length <= 4 ? templates.value
-  : templates.value.filter((x, i) => i < 3 || f.note_template_ids.includes(x.id)))
-function toggleNote(id: number) {
-  const i = f.note_template_ids.indexOf(id)
-  if (i >= 0) f.note_template_ids.splice(i, 1)
-  else if (f.note_template_ids.length < MAX_NOTES) f.note_template_ids.push(id)
+const tplOf = (id: number) => templates.value?.find(x => x.id === id)
+const itemNoteTpl = computed(() => templates.value?.find(x => x.purpose === 'item_note'))
+const unused = computed(() => (templates.value ?? []).filter(x => x.purpose !== 'item_note' && !f.template_ids.includes(x.id)))
+const adding = ref(false)
+function addTemplate(id: number) { if (f.template_ids.length < MAX_TEMPLATES && !f.template_ids.includes(id)) f.template_ids.push(id); adding.value = false }
+function moveTemplate(i: number, d: number) {
+  const j = i + d
+  if (j < 0 || j >= f.template_ids.length) return
+  const ids = f.template_ids; [ids[i], ids[j]] = [ids[j], ids[i]]
 }
-// The store's topping (加料) templates: up to three per dish. null when the
-// list could not be loaded (the platform back office has no such endpoint), in
-// which case the dish keeps the templates it has.
-const MAX_TOPPINGS = 3
-const toppings = ref<ToppingTemplate[] | null>(null)
-onMounted(async () => {
-  toppings.value = (await get<{ templates: ToppingTemplate[] }>(`${props.base}/topping-templates`).catch(() => null))?.templates ?? null
-})
-function toggleTopping(id: number) {
-  const i = f.topping_template_ids.indexOf(id)
-  if (i >= 0) f.topping_template_ids.splice(i, 1)
-  else if (f.topping_template_ids.length < MAX_TOPPINGS) f.topping_template_ids.push(id)
-}
-const toppingSummary = (x: ToppingTemplate) => x.options.map(o => (o.code ? o.code + ' ' : '') + o.name).join('、')
-const tplSummary = (x: NoteTemplate) => x.groups.map(g => (g.name ? g.name + '：' : '') + g.tags.filter(t => t.active).map(t => t.name).join('、')).join(' · ')
 
 async function save() {
   const body = {
@@ -104,8 +94,7 @@ async function save() {
     needs_prep: f.needs_prep, delivery_available: f.delivery_available, pickup_available: f.pickup_available, dine_in_available: f.dine_in_available, sort: f.sort, station_id: f.needs_prep ? f.station_id : null,
     groups: f.groups.map(g => ({ name: g.name, name_en: g.name_en, min_select: Number(g.min_select), max_select: Number(g.max_select),
       options: g.options.map(o => ({ name: o.name, name_en: o.name_en, price_delta: toMinor(o.extra), sold_out: o.sold_out })) })),
-    note_template_ids: f.note_template_ids,
-    ...(toppings.value ? { topping_template_ids: f.topping_template_ids } : {}),
+    ...(templates.value ? { template_ids: f.template_ids } : {}),
     ...(props.platforms?.length ? { platform_prices: platformPrices() } : {}),
   }
   error.value = ''; busy.value = true
@@ -168,35 +157,28 @@ async function save() {
             <option v-for="x in stations.filter(x => x.active || x.id === f.station_id)" :key="x.id" :value="x.id">{{ both(x.name, x.name_en) }}</option>
           </select></label>
 
-        <section class="notes" data-testid="item-notes">
-          <h3>{{ t('nt.tab_templates') }}</h3>
-          <div class="muted small" style="margin-bottom:8px">{{ t('nt.form_hint') }}</div>
-          <div v-if="!templates.length" class="muted small">{{ t('nt.none_yet') }} <a href="#" @click.prevent="emit('manage-notes')">{{ t('nt.manage') }}</a></div>
+        <section v-if="templates" class="notes" data-testid="item-templates">
+          <h3>{{ t('ot.tab') }}</h3>
+          <div class="muted small" style="margin-bottom:8px">{{ t('ot.form_hint') }}</div>
           <div class="tplpick">
-            <label v-for="x in shownTemplates" :key="x.id" :class="{ on: f.note_template_ids.includes(x.id), off: !f.note_template_ids.includes(x.id) && f.note_template_ids.length >= MAX_NOTES }">
-              <input type="checkbox" :checked="f.note_template_ids.includes(x.id)" :disabled="!f.note_template_ids.includes(x.id) && f.note_template_ids.length >= MAX_NOTES"
-                :data-testid="'item-note-' + x.name" @change="toggleNote(x.id)" />
-              <div><b>{{ x.icon }} {{ x.name }}</b><small>{{ tplSummary(x) }}</small></div>
-            </label>
+            <div v-for="(id, i) in f.template_ids" :key="id" class="tplrow on" :data-testid="'item-tpl-' + (tplOf(id)?.name ?? id)">
+              <div class="grow"><b>{{ tplOf(id)?.icon }} {{ tplOf(id)?.name ?? '—' }}</b><small v-if="tplOf(id)">{{ tplOf(id)!.title }} · {{ lineOf(tplOf(id)!) }}</small></div>
+              <button type="button" class="btn small" :disabled="i === 0" :aria-label="t('mx.move_up')" @click="moveTemplate(i, -1)">↑</button>
+              <button type="button" class="btn small" :disabled="i === f.template_ids.length - 1" :aria-label="t('mx.move_down')" @click="moveTemplate(i, 1)">↓</button>
+              <button type="button" class="btn small danger" :aria-label="t('delete')" @click="f.template_ids.splice(i, 1)">×</button>
+            </div>
+            <div v-if="itemNoteTpl" class="tplrow lock" data-testid="item-tpl-note">
+              <div class="grow"><b>🔒 {{ itemNoteTpl.title }}</b><small>{{ t('ot.note_pinned') }}</small></div>
+            </div>
           </div>
-          <div v-if="templates.length" class="row between small" style="margin-top:6px">
-            <a href="#" @click.prevent="emit('manage-notes')">{{ t('nt.manage') }}</a>
-            <a v-if="shownTemplates.length < templates.length" href="#" @click.prevent="showAllNotes = true">+{{ templates.length - shownTemplates.length }}</a>
+          <div class="row" style="margin-top:6px;gap:12px;flex-wrap:wrap">
+            <select v-if="adding" class="grow" data-testid="item-tpl-pick" @change="addTemplate(Number(($event.target as HTMLSelectElement).value))">
+              <option value="" selected disabled>{{ t('ot.add_tpl') }}</option>
+              <option v-for="x in unused" :key="x.id" :value="x.id">{{ x.icon }} {{ x.name }} · {{ x.title }}</option>
+            </select>
+            <button v-else-if="unused.length && f.template_ids.length < MAX_TEMPLATES" type="button" class="btn small" data-testid="item-tpl-add" @click="adding = true">{{ t('ot.add_tpl') }}</button>
+            <a href="#" class="small" @click.prevent="emit('manage-templates')">{{ t('ot.manage') }}</a>
           </div>
-        </section>
-
-        <section v-if="toppings" class="notes" data-testid="item-toppings">
-          <h3>{{ t('tp.form') }}</h3>
-          <div class="muted small" style="margin-bottom:8px">{{ t('tp.form_hint') }}</div>
-          <div v-if="!toppings.length" class="muted small">{{ t('tp.none') }} <a href="#" @click.prevent="emit('manage-toppings')">{{ t('tp.manage') }}</a></div>
-          <div class="tplpick">
-            <label v-for="x in toppings" :key="x.id" :class="{ on: f.topping_template_ids.includes(x.id), off: !f.topping_template_ids.includes(x.id) && f.topping_template_ids.length >= MAX_TOPPINGS }">
-              <input type="checkbox" :checked="f.topping_template_ids.includes(x.id)" :disabled="!f.topping_template_ids.includes(x.id) && f.topping_template_ids.length >= MAX_TOPPINGS"
-                :data-testid="'item-topping-' + x.name" @change="toggleTopping(x.id)" />
-              <div><b>{{ x.name }}</b><small>{{ toppingSummary(x) }}</small></div>
-            </label>
-          </div>
-          <div v-if="toppings.length" class="small" style="margin-top:6px"><a href="#" @click.prevent="emit('manage-toppings')">{{ t('tp.manage') }}</a></div>
         </section>
 
         <h3 style="margin:14px 0 8px">{{ t('option_groups') }}</h3>
@@ -237,8 +219,9 @@ async function save() {
 .pfp input { flex: 1; min-width: 0; }
 .notes h3 { margin: 0 0 4px; }
 .tplpick { display: grid; gap: 8px; }
-.tplpick label { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; cursor: pointer; }
-.tplpick label.on { border-color: var(--brand); background: var(--brand-soft); }
-.tplpick label.off { opacity: .55; cursor: default; }
+.tplrow { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.tplrow.on { border-color: var(--brand); background: var(--brand-soft); }
+.tplrow.lock { background: #faf6ef; border-style: dashed; }
+.tplrow .grow { min-width: 0; }
 .tplpick small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
 </style>

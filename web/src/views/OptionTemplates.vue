@@ -1,0 +1,519 @@
+<script setup lang="ts">
+// The items page's "选项模板" tab (docs/OPTION_TEMPLATE_DESIGN.md §4.5), in
+// three columns: the store's templates, the item note pinned on top and the
+// rest by where they started (选规格 / 加东西 / 选口味); the chosen one with
+// its name, the title customers see, its rules and its choices; and a live
+// picture of what customers see, above the items that use it. A priced
+// template is an option group of every item using it, kept in step; a free
+// one is tags. The platform back office uses it too, with its own `base`.
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { ApiError, del, get, post, put } from '../api'
+import { currencySymbol, money, t, toMajor, toMinor } from '../i18n'
+import LangsButton from './LangsButton.vue'
+import '../optionTemplates'
+import { lineOf, PURPOSES, startRules } from '../optionTemplates'
+import { rule } from '../notes'
+import '../menuPage'
+import MxIcon from './MxIcon.vue'
+import type { Category, OptionTemplate, StarterTemplate, TemplatePurpose } from '../types'
+
+const props = defineProps<{ base: string; cats: Category[]; canEdit: boolean; cur: string }>()
+const emit = defineEmits<{ changed: [] }>()
+
+const ICONS = ['🧋', '☕', '🍟', '🍜', '🍚', '🥩', '🥬', '🌶️', '🧊', '🧂', '🥢', '🍰', '🥤', '💆', '⏱️', '➕', '📝', '⭐']
+
+interface Row { id: number; code: string; name: string; name_en: string; price: number | string | null; sold_out: boolean; off: boolean }
+interface Form { id: number; purpose: TemplatePurpose; name: string; title: string; title_en: string; icon: string; min_select: number; max_select: number
+  allow_qty: boolean; priced: boolean; max_chars: number; placeholder: string; rows: Row[] }
+
+const list = ref<OptionTemplate[]>([])
+const loaded = ref(false)
+const error = ref('')
+const notice = ref('')
+const sel = ref(0)
+const blankForm = (p: TemplatePurpose = 'flavor'): Form => ({ id: 0, purpose: p, name: '', title: '', title_en: '', icon: '', ...startRules(p), max_chars: 50, placeholder: '', rows: [] })
+const form = reactive<Form>(blankForm())
+const dirty = ref(false)
+const busy = ref(false)
+const blankRow = (): Row => ({ id: 0, code: '', name: '', name_en: '', price: null, sold_out: false, off: false })
+const isNote = computed(() => form.purpose === 'item_note')
+
+async function load(keep = sel.value) {
+  try {
+    list.value = (await get<{ templates: OptionTemplate[] }>(`${props.base}/option-templates`)).templates
+    loaded.value = true
+    pick(list.value.some(x => x.id === keep) ? keep : list.value.find(x => x.purpose !== 'item_note')?.id ?? list.value[0]?.id ?? 0)
+  } catch (e) { error.value = (e as Error).message }
+}
+onMounted(() => load())
+
+function pick(id: number) {
+  sel.value = id
+  const x = list.value.find(x => x.id === id)
+  if (!x) Object.assign(form, blankForm())
+  else Object.assign(form, { id: x.id, purpose: x.purpose, name: x.name, title: x.title, title_en: x.title_en, icon: x.icon, min_select: x.min_select,
+    max_select: x.max_select, allow_qty: x.allow_qty, priced: x.priced, max_chars: x.max_chars, placeholder: x.placeholder,
+    rows: x.items.map(i => ({ id: i.id, code: i.code, name: i.name, name_en: i.name_en, price: x.priced ? toMajor(i.price).toFixed(2) : null, sold_out: i.sold_out, off: !i.active })) })
+  error.value = ''
+  pv.value = []
+  void nextTick(() => { dirty.value = false })
+}
+watch(form, () => { dirty.value = true }, { deep: true })
+
+function choose(id: number) {
+  if (dirty.value && sel.value !== id && !confirm(t('tp.unsaved'))) return
+  pick(id)
+}
+function newTemplate(p: TemplatePurpose = 'flavor') {
+  if (dirty.value && sel.value !== -1 && !confirm(t('tp.unsaved'))) return
+  sel.value = -1
+  Object.assign(form, { ...blankForm(p), rows: [blankRow(), blankRow()] })
+  error.value = ''; notice.value = ''; pv.value = []
+  void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="ot-name"]')?.focus())
+}
+// a new template's starting point sets its rules; they can be changed after
+function startFrom(p: TemplatePurpose) { Object.assign(form, { purpose: p, ...startRules(p) }) }
+function addRow() {
+  form.rows.push(blankRow())
+  void nextTick(() => { const all = document.querySelectorAll<HTMLInputElement>('[data-testid="ot-row-name"]'); all[all.length - 1]?.focus() })
+}
+function enterRow(i: number) { if (i === form.rows.length - 1) addRow() }
+function removeRow(i: number) { form.rows.splice(i, 1); pv.value = [] }
+
+const filled = computed(() => form.rows.filter(r => r.name.trim() || r.code.trim()))
+const live = computed(() => filled.value.filter(r => !r.off))
+const counts = computed(() => Array.from({ length: Math.max(1, live.value.length) }, (_, i) => i + 1))
+// the item note first, then the rest by where they started
+const sections = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  const shown = list.value.filter(x => !q || x.name.toLowerCase().includes(q) || x.title.toLowerCase().includes(q))
+  return PURPOSES.map(p => ({ p, list: shown.filter(x => x.purpose === p) })).filter(s => s.list.length)
+})
+const note = computed(() => list.value.find(x => x.purpose === 'item_note') ?? null)
+const others = computed(() => list.value.filter(x => x.purpose !== 'item_note'))
+const search = ref('')
+const ruleOf = (x: { min_select: number; max_select: number }) => rule(x.min_select, x.max_select)
+
+function errText(e: unknown) {
+  if (e instanceof ApiError) {
+    if (e.code === 'TEMPLATE_CODE_TWICE') return t('tp.code_twice', { code: e.details?.code ?? '' })
+    if (e.code === 'TEMPLATE_CHOICE_TWICE') return t('ot.choice_twice', { name: e.details?.name ?? '' })
+    if (e.code === 'TEMPLATE_NAME_TAKEN') return t('nt.taken')
+    if (e.code === 'TEMPLATE_FREE') return t('ot.free_price')
+    if (e.code === 'ITEM_TEMPLATES_FULL') return t('ot.full', { names: (e.details?.names ?? []).join('、') })
+  }
+  return (e as Error).message
+}
+
+async function save() {
+  error.value = ''; notice.value = ''
+  if (!isNote.value && (!filled.value.length || filled.value.some(r => !r.name.trim()))) { error.value = t('ot.need_rows'); return }
+  busy.value = true
+  const n = live.value.length
+  const body = { purpose: form.purpose, name: form.name, title: form.title, title_en: form.title_en, icon: form.icon,
+    min_select: isNote.value ? 0 : Math.min(form.min_select, n), max_select: isNote.value ? 0 : Math.min(form.max_select, n),
+    allow_qty: form.priced && form.max_select !== 1 && form.allow_qty, priced: !isNote.value && form.priced,
+    max_chars: form.max_chars, placeholder: form.placeholder,
+    items: filled.value.map(r => ({ id: r.id, code: r.code, name: r.name, name_en: r.name_en, price: form.priced && !isNote.value ? toMinor(r.price ?? 0) : 0,
+      sold_out: r.sold_out, active: !r.off })) }
+  if (body.max_select && body.max_select < Math.max(body.min_select, 1)) body.max_select = Math.max(body.min_select, 1)
+  try {
+    const r = form.id ? await put<{ id: number }>(`${props.base}/option-templates/${form.id}`, body)
+      : await post<{ id: number }>(`${props.base}/option-templates`, body)
+    dirty.value = false
+    await load(r.id)
+    notice.value = t('tp.saved')
+    emit('changed')
+  } catch (e) { error.value = errText(e) } finally { busy.value = false }
+}
+
+async function remove() {
+  const x = list.value.find(x => x.id === form.id)
+  if (!x || !confirm(t('ot.delete_confirm', { name: x.name, n: x.item_ids.length }))) return
+  try { await del(`${props.base}/option-templates/${x.id}`); dirty.value = false; await load(0); emit('changed') } catch (e) { error.value = errText(e) }
+}
+
+// ---- what customers see: pick and see the extra money ----
+const pv = ref<number[]>([])
+const pvText = ref('')
+function togglePv(i: number) {
+  const r = live.value[i]
+  if (!r || r.sold_out) return
+  if (pv.value.includes(i)) { pv.value = pv.value.filter(x => x !== i); return }
+  if (form.max_select === 1 && !isNote.value) { pv.value = [i]; return }
+  pv.value = pvOn.value
+  if (!form.max_select || isNote.value || pv.value.length < form.max_select) pv.value = [...pv.value, i]
+}
+// a choice marked sold out after it was picked drops out of the picture
+const pvOn = computed(() => pv.value.filter(i => live.value[i] && !live.value[i].sold_out))
+const pvSum = computed(() => form.priced ? pvOn.value.reduce((s, i) => s + toMinor(live.value[i].price ?? 0), 0) : 0)
+
+// ---- ready-made templates ----
+const starters = reactive<{ open: boolean; list: StarterTemplate[]; chosen: string[]; busy: boolean }>({ open: false, list: [], chosen: [], busy: false })
+async function openStarters() {
+  try {
+    starters.list = (await get<{ starters: StarterTemplate[] }>(`${props.base}/option-templates/starters`)).starters
+    starters.chosen = []
+    starters.open = true
+  } catch (e) { error.value = (e as Error).message }
+}
+async function addStarters() {
+  starters.busy = true
+  try {
+    const r = await post<{ ids: number[] }>(`${props.base}/option-templates/starters`, { keys: starters.chosen })
+    starters.open = false
+    await load(r.ids[0] ?? sel.value)
+    emit('changed')
+  } catch (e) { error.value = errText(e) } finally { starters.busy = false }
+}
+
+// ---- apply to items ----
+const apply = reactive<{ open: boolean; ids: number[]; busy: boolean; error: string }>({ open: false, ids: [], busy: false, error: '' })
+const current = computed(() => list.value.find(x => x.id === form.id) ?? null)
+function startApply() { Object.assign(apply, { open: true, ids: [...(current.value?.item_ids ?? [])], busy: false, error: '' }) }
+function toggleItem(id: number) { const i = apply.ids.indexOf(id); if (i >= 0) apply.ids.splice(i, 1); else apply.ids.push(id) }
+function toggleCat(c: Category) {
+  const ids = c.items.map(i => i.id)
+  const all = ids.every(id => apply.ids.includes(id))
+  apply.ids = all ? apply.ids.filter(id => !ids.includes(id)) : [...new Set([...apply.ids, ...ids])]
+}
+async function saveApply() {
+  apply.busy = true; apply.error = ''
+  try {
+    await put(`${props.base}/option-templates/${form.id}/items`, { item_ids: apply.ids })
+    apply.open = false
+    await load(form.id)
+    emit('changed')
+  } catch (e) { apply.error = errText(e) } finally { apply.busy = false }
+}
+const allItems = computed(() => props.cats.flatMap(c => c.items))
+const linked = computed(() => isNote.value ? allItems.value : (current.value?.item_ids ?? []).map(id => allItems.value.find(i => i.id === id)).filter(i => !!i))
+const m = (minor: number) => money(minor, props.cur)
+const sym = computed(() => currencySymbol(props.cur))
+const purposeName = (p: TemplatePurpose) => p === 'item_note' ? t('ot.note_pinned') : t('ot.p.' + p)
+</script>
+
+<template>
+  <div class="tp-page" data-testid="option-templates">
+    <p class="tp-intro">{{ t('ot.intro') }}</p>
+    <div class="tp-wrap">
+      <!-- the templates -->
+      <div class="tp-side">
+        <aside class="tp-card tp-list">
+          <div class="tp-lh"><h2>{{ t('ot.tab') }}</h2><span class="muted">{{ t('mx.n_tpl', { n: others.length }) }}</span></div>
+          <button v-if="note" class="tp-li pin" :class="{ on: sel === note.id }" data-testid="ot-item-note" @click="choose(note.id)">
+            <span class="tp-ico">{{ note.icon || '📝' }}</span>
+            <span class="grow"><b>{{ note.title }}</b><small>🔒 {{ t('ot.note_pinned') }}</small></span>
+          </button>
+          <label class="tp-search"><MxIcon name="search" class="si" /><input v-model="search" :placeholder="t('mx.search_tpl')" /></label>
+          <template v-for="s in sections" :key="s.p">
+            <div class="tp-sh">{{ t('ot.p.' + s.p) }}</div>
+            <button v-for="x in s.list" :key="x.id" class="tp-li" :class="{ on: sel === x.id }" :data-testid="`ot-item-${x.name}`" @click="choose(x.id)">
+              <span class="tp-ico">{{ x.icon || '➕' }}</span>
+              <span class="grow"><b>{{ x.name }}</b><small>{{ lineOf(x) }}</small>
+                <small class="tp-useline">{{ x.item_ids.length ? t('tp.used_by', { n: x.item_ids.length }) : t('tp.unused') }}</small></span>
+            </button>
+          </template>
+          <button v-if="sel === -1" class="tp-li on"><span class="tp-ico">{{ form.icon || '➕' }}</span><span class="grow"><b>{{ form.name || t('ot.new_title') }}</b></span></button>
+          <div v-if="canEdit" class="tp-foot">
+            <button class="btn tp-newbtn" data-testid="ot-new" @click="newTemplate()">{{ t('ot.new') }}</button>
+            <button class="btn link" data-testid="ot-starters" @click="openStarters">{{ t('nt.starters') }}</button>
+          </div>
+        </aside>
+        <div class="tp-why"><b><MxIcon name="info" /> {{ t('ot.why_title') }}</b><br />{{ t('ot.why') }}</div>
+      </div>
+
+      <!-- the chosen template -->
+      <section v-if="sel !== 0" class="tp-card tp-edit" data-testid="ot-editor">
+        <div class="tp-eh"><h2>{{ form.id ? t('ot.edit') : t('ot.new_title') }}</h2><span class="tp-kind">{{ purposeName(form.purpose) }}</span><span class="grow"></span>
+          <LangsButton :base="base" :scope="form.id ? `option_template/${form.id}` : null" :name="form.name" :readonly="!canEdit" />
+          <span v-if="form.id && !dirty" class="tp-saved">✓ {{ t('mx.saved') }}</span>
+          <span v-else-if="canEdit" class="tp-dirty">{{ t('mx.unsaved') }}</span></div>
+        <div class="tp-eb">
+          <div v-if="!form.id" class="ot-starts" data-testid="ot-start">
+            <span class="muted small">{{ t('ot.start') }}</span>
+            <button v-for="p in PURPOSES" :key="p" type="button" class="ot-start" :class="{ on: form.purpose === p }" :data-testid="`ot-start-${p}`" @click="startFrom(p)">
+              <b>{{ t('ot.p.' + p) }}</b><small>{{ t('ot.p.' + p + '_hint') }}</small></button>
+          </div>
+          <div v-if="isNote" class="banner small" data-testid="ot-note-fixed">🔒 {{ t('ot.note_fixed') }}</div>
+          <div class="grid3">
+            <label class="field"><span>{{ t('ot.name') }}</span>
+              <div class="tp-namebox">
+                <details class="tp-icons">
+                  <summary :title="t('mx.icon')">{{ form.icon || (isNote ? '📝' : '➕') }}</summary>
+                  <div class="tp-iconlist"><button v-for="i in ICONS" :key="i" type="button" :class="{ on: form.icon === i }" :disabled="!canEdit"
+                    @click="form.icon = i; ($event.target as HTMLElement).closest('details')?.removeAttribute('open')">{{ i }}</button></div>
+                </details>
+                <input v-model="form.name" maxlength="30" :disabled="!canEdit" data-testid="ot-name" /></div>
+              <small class="muted">{{ t('mx.only_store') }}</small></label>
+            <label class="field"><span>{{ t('ot.title') }}</span><input v-model="form.title" maxlength="20" :disabled="!canEdit" data-testid="ot-title" /></label>
+            <template v-if="isNote">
+              <label class="field"><span>{{ t('ot.max_chars') }}</span><input v-model.number="form.max_chars" type="number" min="1" max="200" :disabled="!canEdit" data-testid="ot-max-chars" /></label>
+              <label class="field wide"><span>{{ t('ot.placeholder') }}</span><input v-model="form.placeholder" maxlength="40" :disabled="!canEdit" data-testid="ot-placeholder" /></label>
+            </template>
+            <template v-else>
+              <label class="field"><span>{{ t('ot.min') }}</span>
+                <select v-model.number="form.min_select" :disabled="!canEdit" data-testid="ot-min">
+                  <option :value="0">{{ t('ot.min_0') }}</option>
+                  <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
+                </select></label>
+              <label class="field"><span>{{ t('ot.max') }}</span>
+                <select v-model.number="form.max_select" :disabled="!canEdit" data-testid="ot-max">
+                  <option :value="0">{{ t('tp.max_any') }}</option>
+                  <option v-for="n in counts" :key="n" :value="n">{{ t('tp.max_n', { n }) }}</option>
+                </select></label>
+              <label class="check wide"><input v-model="form.priced" type="checkbox" :disabled="!canEdit" data-testid="ot-priced" />{{ t('ot.priced') }}
+                <small class="muted">{{ t('ot.priced_hint') }}</small></label>
+              <label v-if="form.priced && form.max_select !== 1" class="check wide"><input v-model="form.allow_qty" type="checkbox" :disabled="!canEdit" data-testid="ot-qty" />{{ t('ot.allow_qty') }}</label>
+            </template>
+          </div>
+
+          <div class="tp-sec"><h3>{{ isNote ? t('ot.tags') : t('ot.rows') }}</h3><span class="muted small">{{ isNote ? t('ot.tags_hint') : '' }}</span></div>
+          <div v-if="form.rows.length" class="tp-tablewrap">
+            <table class="tp-rows">
+              <thead><tr><th v-if="form.priced && !isNote" class="cd">{{ t('tp.col_code') }}</th><th>{{ t('tp.col_name') }}</th>
+                <th v-if="form.priced && !isNote" class="pr">{{ t('tp.col_price') }} ({{ cur }})</th>
+                <th v-if="!isNote" class="so">{{ t('tp.col_sold') }}</th><th class="so">{{ t('ot.col_off') }}</th><th class="x"></th></tr></thead>
+              <tbody>
+                <tr v-for="(r, i) in form.rows" :key="i" :class="{ sold: r.sold_out || r.off }" data-testid="ot-row">
+                  <td v-if="form.priced && !isNote" class="cd"><input v-model="r.code" maxlength="12" placeholder="T01" :disabled="!canEdit" data-testid="ot-code" @input="r.code = r.code.toUpperCase().replace(/\s/g, '')" /></td>
+                  <td><input v-model="r.name" maxlength="30" :disabled="!canEdit" data-testid="ot-row-name" @keydown.enter.prevent="!(form.priced && !isNote) && enterRow(i)" /></td>
+                  <td v-if="form.priced && !isNote" class="pr"><span class="tp-money"><em>{{ sym }}</em><input v-model.number="r.price" type="number" min="0" step="0.01" placeholder="0.00" :disabled="!canEdit"
+                    data-testid="ot-price" @keydown.enter.prevent="enterRow(i)" /></span></td>
+                  <td v-if="!isNote" class="so"><input v-model="r.sold_out" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('tp.col_sold')" data-testid="ot-sold" /></td>
+                  <td class="so"><input v-model="r.off" type="checkbox" :disabled="!canEdit || !r.name.trim()" :aria-label="t('ot.col_off')" data-testid="ot-off" /></td>
+                  <td class="x"><button v-if="canEdit" class="tp-rm" :title="t('delete')" :aria-label="t('delete')" @click="removeRow(i)">✕</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <button v-if="canEdit && form.rows.length < (isNote ? 20 : 50)" type="button" class="tp-addrow" data-testid="ot-add-row" @click="addRow">＋ {{ t('ot.add_row') }}</button>
+
+          <div v-if="current && !isNote" class="tp-use">
+            <div class="tp-sec"><h3>{{ t('mx.linked') }}</h3><span class="tp-count">{{ t('mx.linked_n', { n: current.item_ids.length }) }}</span><span class="grow"></span>
+              <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button></div>
+            <div class="tp-chiprow" data-testid="ot-use">
+              <span v-for="it in linked" :key="it.id" class="tp-dish">{{ it.name }}</span>
+              <span v-if="!linked.length" class="muted small">{{ t('tp.unused') }}</span>
+            </div>
+          </div>
+          <div v-if="error" class="banner bad small" data-testid="ot-error">{{ error }}</div>
+          <div v-if="notice && !dirty" class="banner ok small" data-testid="ot-notice">{{ notice }}</div>
+        </div>
+        <div v-if="canEdit" class="tp-ef">
+          <div class="grow">
+            <button v-if="form.id && !isNote" class="tp-del" data-testid="ot-delete" @click="remove">{{ t('tp.delete') }}</button>
+            <div class="muted small">{{ t('mx.sync_hint') }}</div>
+          </div>
+          <button v-if="form.id && !isNote" class="btn" :disabled="dirty" data-testid="ot-apply" @click="startApply">{{ t('mx.apply_items') }}</button>
+          <button class="btn primary" :disabled="busy || !form.name.trim() || !form.title.trim()" data-testid="ot-save" @click="save">{{ t('mx.save_changes') }}</button>
+        </div>
+      </section>
+
+      <!-- what customers see, and the items using it -->
+      <div v-if="sel !== 0" class="tp-right">
+        <div class="tp-card tp-pv" data-testid="ot-preview">
+          <div class="tp-pvh"><b class="tp-eye"><MxIcon name="eye" :size="20" /> {{ t('mx.preview') }}</b><span class="muted small">{{ t('mx.live') }}</span></div>
+          <div class="tp-pvbox warm">
+            <div class="tp-pvt"><b>{{ form.title.trim() || '—' }}</b>
+              <span class="muted small">{{ isNote ? t('nt.chars', { n: [...pvText].length, max: form.max_chars || 50 }) : ruleOf(form) }}</span></div>
+            <div class="tp-chips" :class="{ tags: !form.priced || isNote }">
+              <button v-for="(r, i) in live" :key="i" type="button" class="tp-chip" :class="{ on: pvOn.includes(i), off: r.sold_out }" :disabled="r.sold_out"
+                :aria-pressed="pvOn.includes(i)" data-testid="ot-pv-opt" @click="togglePv(i)">
+                <span v-if="form.priced && !isNote" class="ck" aria-hidden="true">{{ pvOn.includes(i) ? '✓' : '' }}</span>
+                <span class="nm">{{ r.name || '—' }}</span>
+                <small v-if="form.priced && !isNote && toMinor(r.price ?? 0)">+{{ m(toMinor(r.price ?? 0)) }}</small>
+                <span v-if="r.sold_out" class="so">{{ t('mx.sold_out') }}</span>
+              </button>
+            </div>
+            <textarea v-if="isNote" v-model="pvText" class="ot-pvnote" rows="2" :maxlength="form.max_chars || 50" :placeholder="form.placeholder" data-testid="ot-pv-note"></textarea>
+            <div v-if="form.priced && !isNote" class="tp-pvsum">
+              <span>{{ t('mx.tp_pv_picked', { n: pvOn.length }) }}</span><span class="grow"></span>
+              <b data-testid="ot-pv-sum">+{{ m(pvSum) }}</b>
+            </div>
+          </div>
+        </div>
+        <div v-if="current && !isNote" class="tp-card tp-linked">
+          <div class="tp-pvh"><b>{{ t('mx.linked') }} <span class="muted" style="font-weight:500">{{ t('mx.linked_n', { n: linked.length }) }}</span></b>
+            <button v-if="canEdit" class="btn link" :disabled="dirty" @click="startApply">{{ t('mx.manage') }}</button></div>
+          <div v-for="it in linked.slice(0, 6)" :key="it.id" class="tp-lk">
+            <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="ph">🍽</span><span>{{ it.name }}</span></div>
+          <div v-if="linked.length > 6" class="muted small" style="padding:6px 0">… +{{ linked.length - 6 }}</div>
+          <div v-if="!linked.length" class="muted small" style="padding:10px 0">{{ t('mx.no_linked') }}</div>
+          <button v-if="canEdit" class="btn block tp-adjust" :disabled="dirty" @click="startApply">{{ t('mx.adjust') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ready-made templates -->
+    <div v-if="starters.open" class="sheet-mask" @click.self="starters.open = false">
+      <div class="sheet center tp-apply" data-testid="ot-starter-sheet">
+        <div class="sheet-head"><h2>{{ t('nt.starters') }}</h2><div class="muted small">{{ t('nt.starters_hint') }}</div></div>
+        <div class="sheet-body">
+          <label v-for="s in starters.list" :key="s.key" class="ot-st" :class="{ on: starters.chosen.includes(s.key), off: s.added }" :data-testid="`ot-starter-${s.key}`">
+            <input v-model="starters.chosen" type="checkbox" :value="s.key" :disabled="s.added" />
+            <div><b>{{ s.icon }} {{ s.name }}</b> <span class="muted small">{{ t('ot.p.' + s.purpose) }}</span>
+              <span v-if="s.added" class="tag" style="margin-inline-start:6px">{{ t('nt.added') }}</span>
+              <small>{{ s.items.map(x => x.name + (x.price ? ' +' + m(x.price) : '')).join('、') }}</small></div>
+          </label>
+        </div>
+        <div class="sheet-foot row">
+          <button class="btn grow" @click="starters.open = false">{{ t('cancel') }}</button>
+          <button class="btn primary grow" :disabled="!starters.chosen.length || starters.busy" data-testid="ot-starters-add" @click="addStarters">{{ t('nt.add_n', { n: starters.chosen.length }) }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="apply.open && current" class="sheet-mask" @click.self="apply.open = false">
+      <div class="sheet center tp-apply" data-testid="ot-apply-sheet">
+        <div class="sheet-head row between"><h2>{{ t('ot.apply_title', { name: current.name }) }}</h2><button class="btn link" @click="apply.open = false">✕</button></div>
+        <div class="sheet-body">
+          <p class="muted small" style="margin-top:0">{{ t('ot.apply_hint') }}</p>
+          <div v-for="c in cats" :key="c.id" class="tp-cat">
+            <label class="tp-ch head"><input type="checkbox" :checked="c.items.length > 0 && c.items.every(i => apply.ids.includes(i.id))" @change="toggleCat(c)" /><b>{{ c.name }}</b></label>
+            <label v-for="it in c.items" :key="it.id" class="tp-ch" :data-testid="`ot-dish-${it.name}`">
+              <input type="checkbox" :checked="apply.ids.includes(it.id)" @change="toggleItem(it.id)" />
+              <span><em v-if="it.code">{{ it.code }}</em>{{ it.name }}</span></label>
+          </div>
+          <div v-if="apply.error" class="banner bad small" data-testid="ot-apply-error">{{ apply.error }}</div>
+        </div>
+        <div class="sheet-foot row"><button class="btn grow" @click="apply.open = false">{{ t('cancel') }}</button>
+          <button class="btn primary grow" :disabled="apply.busy" data-testid="ot-apply-save" @click="saveApply">{{ t('tp.save') }}</button></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tp-page { container-type: inline-size; --pink: #fbeae3; --pink-line: #efb9a8; --card: #fffdf9; --line: #eadfce; }
+.tp-intro { color: #5b4636; margin: 0 0 12px; font-size: 14.5px; }
+.tp-wrap { display: grid; grid-template-columns: 280px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+.tp-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.tp-side, .tp-right { display: grid; gap: 14px; min-width: 0; }
+.tp-list { padding: 14px 0 10px; }
+.tp-lh { display: flex; align-items: baseline; justify-content: space-between; padding: 0 16px 10px; }
+.tp-lh h2, .tp-eh h2 { font-size: 19px; color: #2f1810; }
+.tp-search { position: relative; display: block; margin: 10px 14px; }
+.tp-search .si { position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); color: #8a7464; font-size: 16px; pointer-events: none; }
+.tp-search input { padding-inline-start: 32px; background: #fff; }
+.tp-sh { padding: 8px 16px 4px; font-size: 12.5px; font-weight: 700; color: #8a7464; }
+.tp-li { width: 100%; border: 0; border-bottom: 1px solid #f0e6d8; background: none; padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start;
+  text-align: start; font: inherit; cursor: pointer; color: var(--ink); border-inline-start: 3px solid transparent; }
+.tp-li:hover { background: #fbf4ea; }
+.tp-li.on { background: var(--pink); border-inline-start-color: var(--brand); }
+.tp-li.on b { color: var(--brand); }
+.tp-li.pin { background: #fdf3e2; }
+.tp-li.pin.on { background: var(--pink); }
+.tp-li b { display: block; overflow-wrap: anywhere; font-size: 15.5px; } .tp-li small { display: block; color: #6f5a4b; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.tp-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 20px; flex: none; background: #f6ecdd; }
+.tp-foot { padding: 12px 14px 4px; display: grid; gap: 6px; }
+.tp-newbtn { width: 100%; color: var(--brand); border-color: var(--pink-line); background: #fff; }
+.tp-why { background: #fdf3e2; border: 1px solid #f0dcb8; color: #5b3a12; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.6; }
+.tp-why b { font-size: 15px; color: #3b2418; }
+.tp-eh { padding: 16px 20px 6px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.tp-kind { background: #f6ecdd; color: #6f5a4b; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; }
+.tp-saved { background: #e6f2e2; color: #2f7a2a; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; }
+.tp-dirty { background: #fdf0d8; color: #9a5b06; border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; }
+.tp-eb { padding: 6px 20px 16px; display: grid; gap: 10px; }
+.ot-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ot-starts > .small { grid-column: 1 / -1; }
+.ot-start { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; text-align: start; font: inherit; cursor: pointer; color: var(--ink); }
+.ot-start small { display: block; color: #6f5a4b; font-size: 12.5px; margin-top: 2px; }
+.ot-start.on { border-color: var(--brand); background: var(--pink); }
+.ot-start.on b { color: var(--brand); }
+.grid3 { display: grid; grid-template-columns: 1.3fr 1.2fr 130px 130px; gap: 0 14px; align-items: start; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.grid3 .wide { grid-column: 1 / -1; }
+.grid3 .check { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 8px; }
+.grid3 .field > span:first-child { color: #3b2418; font-weight: 600; font-size: 14px; }
+.grid3 input, .grid3 select { background: #fff; }
+.tp-namebox { display: flex; gap: 8px; align-items: center; }
+.tp-icons { position: relative; flex: none; }
+.tp-icons summary { list-style: none; cursor: pointer; width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center; font-size: 19px; background: #f6ecdd; }
+.tp-icons summary::-webkit-details-marker { display: none; }
+.tp-iconlist { position: absolute; z-index: 5; top: 46px; inset-inline-start: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px;
+  display: grid; grid-template-columns: repeat(6, 32px); gap: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.tp-iconlist button { border: 1px solid transparent; background: none; border-radius: 6px; font-size: 18px; height: 32px; cursor: pointer; }
+.tp-iconlist button.on { border-color: var(--brand); background: var(--pink); }
+.tp-sec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tp-sec h3 { font-size: 17px; color: #2f1810; }
+.tp-count { background: var(--pink); color: var(--brand); border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 700; }
+.tp-tablewrap { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tp-rows { width: 100%; border-collapse: collapse; }
+.tp-rows th { background: #f4ebde; font-size: 13.5px; font-weight: 600; color: #3b2418; text-align: start; padding: 8px 6px; }
+.tp-rows td { padding: 6px; border-top: 1px solid #f0e6d8; }
+.tp-rows input:not([type=checkbox]) { width: 100%; min-width: 0; background: #fff; padding: 6px 9px; }
+.tp-rows .cd { width: 92px; } .tp-rows .pr { width: 140px; }
+.tp-rows .so { width: 56px; text-align: center; } .tp-rows .x { width: 40px; text-align: center; }
+.tp-rows tr.sold td { background: #f7f2ea; }
+.tp-rows tr.sold input:not([type=checkbox]), .tp-rows tr.sold .tp-money { color: #a8927f; background: #f7f2ea; }
+.tp-money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding-inline-start: 8px; }
+.tp-money em { font-style: normal; color: #5b4636; font-weight: 600; }
+.tp-money input { border: 0 !important; text-align: end; outline: 0; }
+.tp-money:focus-within { outline: 2px solid var(--brand); outline-offset: -1px; }
+.tp-eye { display: inline-flex; align-items: center; gap: 8px; }
+.tp-rm { border: 0; background: none; color: #5b4636; font-size: 15px; cursor: pointer; padding: 4px 8px; }
+.tp-addrow { border: 1px dashed #cdb89f; background: #fffaf3; border-radius: 10px; padding: 12px; font: inherit; font-weight: 700; color: var(--brand); cursor: pointer; }
+.tp-addrow:hover { background: var(--pink); }
+.tp-use { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.tp-chiprow { display: flex; flex-wrap: wrap; gap: 8px; }
+.tp-dish { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 14px; font-weight: 600; }
+.tp-ef { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.tp-del { border: 0; background: none; padding: 0; color: var(--brand); font: inherit; font-weight: 700; cursor: pointer; margin-bottom: 4px; }
+.tp-ef .btn { background: #fff; } .tp-ef .btn.primary { background: var(--brand); color: #fff; }
+.tp-pv, .tp-linked { padding: 14px 16px; }
+.tp-pvh { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 12px; font-size: 16px; }
+.tp-pvbox { background: #f8f1e6; border-radius: 10px; padding: 12px 14px; }
+.tp-pvt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; font-size: 16px; }
+.tp-pvt b { overflow-wrap: anywhere; min-width: 0; }
+.tp-pvt .small { flex: none; }
+.tp-chips { display: grid; gap: 8px; }
+.tp-chips.tags { display: flex; flex-wrap: wrap; }
+.tp-chip { display: flex; align-items: center; gap: 10px; border: 1px solid #e3d3bd; border-radius: 8px; background: #fff; padding: 8px 12px; font: inherit; cursor: pointer; text-align: start; color: var(--ink); }
+.tp-chip .ck { width: 18px; height: 18px; border: 1.5px solid #b9a48e; border-radius: 4px; display: grid; place-items: center; font-size: 12px; color: #fff; flex: none; }
+.tp-chip .nm { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.tp-chip small { color: var(--brand); font-weight: 700; white-space: nowrap; }
+.tp-chip.on { background: var(--pink); border-color: var(--brand); }
+.tp-chip.on .ck { background: var(--brand); border-color: var(--brand); }
+.tp-chip.off { border-style: dashed; background: #f7f2ea; cursor: not-allowed; }
+.tp-chip.off .nm, .tp-chip.off small { color: #a8927f; }
+.tp-chip.off .ck { visibility: hidden; }
+.tp-chip .so { background: #e6dccd; color: #6f5a4b; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 700; }
+.tp-ch em { font-style: normal; font-size: 11px; font-weight: 700; background: #3b2418; color: #f4dfa8; border-radius: 4px; padding: 0 4px; margin-inline-end: 6px; }
+.ot-pvnote { width: 100%; margin-top: 10px; background: #fff; resize: vertical; font: inherit; }
+.tp-pvsum { display: flex; align-items: baseline; gap: 6px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; color: #6f5a4b; font-size: 14px; }
+.tp-pvsum b { color: var(--brand); font-size: 19px; margin-inline-start: 6px; }
+.tp-lk { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid #f0e6d8; font-weight: 600; }
+.tp-lk img, .tp-lk .ph { width: 64px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
+.tp-lk .ph { background: #f3e9da; display: grid; place-items: center; font-size: 20px; }
+.tp-adjust { margin-top: 12px; background: #fff; }
+.tp-apply { max-width: 620px; }
+.tp-cat { margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.tp-ch { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.tp-ch.head { flex-basis: 100%; border: 0; padding: 4px 0; }
+.ot-st { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin-bottom: 8px; cursor: pointer; }
+.ot-st.on { border-color: var(--brand); background: var(--pink); }
+.ot-st.off { opacity: .6; cursor: default; }
+.ot-st small { display: block; color: #6f5a4b; font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+@container (max-width: 1150px) {
+  .tp-wrap { grid-template-columns: 250px minmax(0, 1fr); }
+  .tp-right { grid-column: 2; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+  .grid3 { grid-template-columns: 1fr 1fr; }
+}
+@container (max-width: 760px) {
+  .tp-wrap { grid-template-columns: 1fr; }
+  .tp-right { grid-column: auto; grid-template-columns: 1fr; }
+  .tp-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; }
+  .tp-lh, .tp-search, .tp-sh { flex-basis: 100%; margin: 0; padding: 0; }
+  .tp-li { width: auto; flex: 1 1 200px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .tp-li .tp-useline { display: none; }
+  .tp-foot { flex-basis: 100%; padding: 4px 0 0; }
+  .tp-why { display: none; }
+  .tp-eh, .tp-eb { padding-inline: 12px; }
+  .tp-ef { padding: 12px; } .tp-ef .btn { flex: 1 1 auto; } .tp-ef > .grow { flex-basis: 100%; }
+  .grid3 { grid-template-columns: 1fr; }
+  .ot-starts { grid-template-columns: 1fr; }
+  .tp-rows .cd { width: 70px; } .tp-rows .pr { width: 96px; } .tp-rows .so { width: 44px; } .tp-rows .x { width: 30px; }
+  .tp-rows th, .tp-rows td { padding: 5px 3px; }
+  .tp-rows input:not([type=checkbox]) { padding: 6px 5px; }
+}
+</style>
