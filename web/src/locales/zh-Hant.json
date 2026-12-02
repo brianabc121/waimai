@@ -8075,5 +8075,12 @@
 "ch.err_CHAT_BRANDS_OPENIM":"你只管部分品牌，現在的訊息通道分不開品牌。請平台在後台「金鑰設定」把訊息通道切到「本系統」後再用",
 "wk.channels_failed":"收款方式沒有載入出來",
 "jb.qs.had":"你已經有一張名片了（可能剛在別的頁面做好），這裡顯示的是原來那張，剛才填的沒有覆蓋它",
-"rc.cash_earlier":"其中是之前收的"
+"rc.cash_earlier":"其中是之前收的",
+"pz.switch":"切換",
+"pz.open_hint":"點開看詳情",
+"pz.ov_prev":"上一條",
+"pz.ov_next":"下一條",
+"pz.zoom":"看大圖",
+"pz.back_plaza":"返回廣場",
+"pz.fresh":"有 {n} 條新動態，點這裡看"
 }

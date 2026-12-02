@@ -5,7 +5,7 @@
 // and freshness. The city is the plaza's: choosing one here chooses it there
 // too. A title read before turns grey (on this phone only). The topics
 // running slide across under the briefs; a link opens its original.
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, type PlazaCity, type PlazaCityList } from '../../plaza'
@@ -66,6 +66,16 @@ onMounted(() => {
 })
 // the plaza's city chosen on another channel
 watch(() => plaza.city, () => void load(true))
+// kept while a story is read (App.vue, docs/PLAZA_PC_DESIGN.md §13): back
+// here, what was just read turns grey; a link to another section opens it
+let seenAt = ''
+onActivated(() => {
+  document.title = t('nw.title')
+  seen.value = seenNews()
+  const s = String(route.query.s || '')
+  if (seenAt && route.fullPath !== seenAt && s !== ask.section) { ask.section = s; ask.kind = '' }
+  seenAt = route.fullPath
+})
 
 // more as the end comes near
 const end = ref<HTMLElement | null>(null)

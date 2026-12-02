@@ -4,10 +4,16 @@
 // "吃过的店" if they turned it on. A page kept to oneself shows the picture
 // and the name only. "…" reports the page or blocks them; one's own page
 // leads to the profile and the privacy settings.
-import { computed, onMounted, ref, watch } from 'vue'
+// On a computer the picture, name and numbers are a card on the left, and
+// the posts the plaza's cards in four columns on the right, which open over
+// the page (docs/PLAZA_PC_DESIGN.md §11, 效果图 09).
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { blockPerson, coverOf, personPage, plazaError, type PersonPage as Page } from '../../plaza'
+import { over, overList, overTo } from '../../plazaOverlay'
+import { wide } from '../../wide'
+import PlazaCards from './PlazaCards.vue'
 import { avatarOf } from '../../posts'
 import { vPostSeen } from '../../postStats'
 import { storePath } from '../../site'
@@ -44,6 +50,12 @@ async function load(more = false) {
 }
 onMounted(() => load())
 watch(() => props.handle, () => { page.value = null; sells.value = null; void load() })
+onActivated(() => { if (page.value) document.title = page.value.name })
+// the window over the page goes through the posts in this order
+watch(() => [page.value?.grid.length, page.value?.more], () => {
+  const p = page.value
+  if (p) overList('person', p.grid.map(x => x.id), p.more ? () => load(true) : undefined)
+})
 
 const face = computed(() => page.value ? { kind: 'customer' as const, name: page.value.name, handle: page.value.handle, avatar: page.value.avatar } : null)
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
@@ -51,6 +63,7 @@ const initial = computed(() => [...(page.value?.name ?? '')][0] ?? '')
 const fmt = (n: number) => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)
 
 function back() { if (window.history.state?.back) router.back(); else void router.replace('/plaza') }
+const postTo = (id: number) => overTo(route, `/p/${id}`, { from: 'person' })
 function report() { menu.value = false; void reportIt(router, 'person', 0, '', props.handle) }
 async function block(on: boolean) {
   menu.value = false
@@ -69,8 +82,12 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
 <template>
   <div class="person warm" data-testid="person-page" :data-handle="handle">
     <CustomerNav active="plaza" />
+    <div class="ph-wrap">
+    <div class="ph-side">
+    <router-link v-if="wide" to="/plaza" class="ph-back" data-testid="person-back">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg>{{ t('pz.back_plaza') }}</router-link>
     <header class="ph-top">
-      <div class="bar">
+      <div v-if="!wide" class="bar">
         <button type="button" :aria-label="t('back')" data-testid="person-back" @click="back">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7" /></svg></button>
         <span class="grow"></span>
@@ -95,7 +112,12 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
         <router-link to="/me/profile" class="btn small">{{ t('pz.edit_profile') }}</router-link>
         <router-link to="/me/privacy" class="btn small" data-testid="person-privacy">{{ t('pz.privacy') }}</router-link>
       </div>
+      <div v-else-if="page && wide" class="mine acts">
+        <button type="button" class="btn small" data-testid="person-block" @click="block(!page.blocked)">{{ page.blocked ? t('pz.unblock') : t('pz.block') }}</button>
+        <button type="button" class="btn small" data-testid="person-report" @click="report">{{ t('pz.report_page') }}</button>
+      </div>
     </header>
+    </div>
 
     <main class="ph-body">
       <div v-if="error" class="banner bad" data-testid="person-error">{{ error }}</div>
@@ -125,8 +147,9 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
           <p v-if="page.visibility === 'month' && !page.mine" class="muted small month">{{ t('pz.month_only') }}</p>
           <template v-if="tab === 'posts'">
             <p v-if="!page.grid.length" class="muted none">{{ t('pz.no_posts') }}</p>
-            <div class="grid" data-testid="person-grid">
-              <router-link v-for="p in page.grid" :key="p.id" v-post-seen="[p.id, 'person']" :to="`/p/${p.id}?from=person`" class="cell" data-testid="person-post" :data-id="p.id">
+            <PlazaCards v-if="wide" :posts="page.grid" src="person" class="pgrid" data-testid="person-grid" />
+            <div v-else class="grid" data-testid="person-grid">
+              <router-link v-for="p in page.grid" :key="p.id" v-post-seen="[p.id, 'person']" :to="postTo(p.id)" class="cell" data-testid="person-post" :data-id="p.id">
                 <img v-if="coverOf(p)" :src="coverOf(p)!.url" alt="" loading="lazy" />
                 <span v-else class="tx">{{ p.body }}</span>
                 <span class="lk">♡ {{ p.likes }}</span>
@@ -148,8 +171,9 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
       </template>
       <p v-else class="muted none">{{ t('loading') }}</p>
     </main>
+    </div>
     <CustomerTabs active="plaza" />
-    <FeedDialogs />
+    <FeedDialogs v-if="!over.open" />
   </div>
 </template>
 
@@ -206,5 +230,26 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
   .person { padding-bottom: 40px; }
   .ph-top { border-radius: 0 0 16px 16px; }
   .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px 0; }
+}
+/* a computer: the card on the left, the posts beside it, as wide as the red bar */
+@media (min-width: 1024px) {
+  .ph-wrap { max-width: 1240px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .ph-side { position: sticky; top: 16px; display: grid; gap: 10px; }
+  .ph-back { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; text-decoration: none; justify-self: start; }
+  .ph-back:hover { color: var(--red); }
+  .ph-top { background: var(--paper); color: var(--ink); border-radius: 16px; padding: 24px 20px 20px; box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }
+  .who { flex-direction: column; text-align: center; padding: 0; max-width: none; }
+  .av { width: 96px; height: 96px; font-size: 38px; }
+  .nm { justify-items: center; }
+  .nm b { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
+  .nm small, .stats small { color: var(--muted); }
+  .stats { justify-content: center; padding: 18px 0 0; max-width: none; }
+  .stats span { justify-items: center; }
+  .mine { justify-content: center; flex-wrap: wrap; padding: 18px 0 0; max-width: none; }
+  .mine .btn { border-color: #d9c7ae; color: var(--ink); }
+  .mine.acts .btn { color: var(--muted); }
+  .ph-body { max-width: none; margin: 0; min-width: 0; }
+  .tabs { background: none; padding: 0 2px; margin-bottom: 12px; }
+  .pgrid { padding: 0; }
 }
 </style>

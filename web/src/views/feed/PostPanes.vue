@@ -1,0 +1,77 @@
+<script setup lang="ts">
+// One post in two halves on a computer (docs/PLAZA_PC_DESIGN.md §7, 效果图
+// 03): the pictures or the video large on the left, turned one by one; on
+// the right who wrote it, the text, the store and "同款", where, and the
+// comments, which scroll on their own; liking, writing and "进店点单" stay
+// at the bottom right. A post with no picture is one column. Both the window
+// over the plaza and the post's page on a computer show it.
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import type { CardView } from '../../cards'
+import { t } from '../../i18n'
+import type { FeedPost } from '../../posts'
+import { postEvent, type PostSrc } from '../../postStats'
+import { storePath } from '../../site'
+import { fx, toggleLike, writeComment } from './feed'
+import PostItem from './PostItem.vue'
+
+const props = defineProps<{ post: FeedPost; slug: string; src: PostSrc }>()
+const emit = defineEmits<{ card: [v: CardView]; gone: [] }>()
+const router = useRouter()
+const media = computed(() => props.post.media)
+const at = ref(0)
+watch(() => props.post.id, () => { at.value = 0 })
+const shown = computed(() => media.value[Math.min(at.value, media.value.length - 1)])
+const turn = (d: number) => { at.value = (at.value + d + media.value.length) % media.value.length }
+const zoom = () => { postEvent(props.post.id, 'open', props.src); fx.view = { media: media.value, at: at.value } }
+const order = () => { if (props.slug) { postEvent(props.post.id, 'enter', props.src); void router.push(storePath(props.slug)) } }
+</script>
+
+<template>
+  <div class="pp" :class="{ solo: !media.length }" data-testid="post-panes" :data-id="post.id">
+    <div v-if="media.length && shown" class="pp-media" data-testid="post-media">
+      <video v-if="shown.t === 'video'" :key="shown.url" :src="shown.url" :poster="shown.poster" controls playsinline preload="metadata"></video>
+      <button v-else type="button" class="pp-pic" :aria-label="t('pz.zoom')" @click="zoom"><img :src="shown.url" alt="" /></button>
+      <template v-if="media.length > 1">
+        <button type="button" class="pp-turn prev" aria-label="‹" data-testid="post-media-prev" @click="turn(-1)">‹</button>
+        <button type="button" class="pp-turn next" aria-label="›" data-testid="post-media-next" @click="turn(1)">›</button>
+        <span class="pp-dots"><i v-for="(m, i) in media" :key="i" :class="{ on: i === at }"></i></span>
+      </template>
+    </div>
+    <div class="pp-side">
+      <div class="pp-scroll">
+        <PostItem :post="post" :slug="slug" detail split :src="src" @card="v => emit('card', v)" @gone="emit('gone')" />
+      </div>
+      <div class="pp-bar">
+        <button type="button" class="ph" data-testid="detail-write" @click="writeComment(router, post, slug)">{{ post.comments_on ? t('fd.comment_ph') : t('fd.comments_off') }}</button>
+        <button type="button" class="lk" :class="{ on: post.liked }" data-testid="detail-like" @click="toggleLike(router, post, slug)">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="post.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+          {{ post.likes }}</button>
+        <button v-if="post.author.kind === 'brand' && slug" type="button" class="order" data-testid="detail-order" @click="order">{{ t('pz.order_now') }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pp { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); height: 100%; min-height: 0; background: var(--paper); }
+.pp.solo { grid-template-columns: minmax(0, 1fr); }
+.pp-media { position: relative; min-height: 0; background: #2b1d16; display: grid; place-items: center; overflow: hidden; }
+.pp-media video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.pp-pic { border: 0; padding: 0; background: none; width: 100%; height: 100%; cursor: zoom-in; display: grid; place-items: center; }
+.pp-pic img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.pp-turn { position: absolute; top: 50%; width: 38px; height: 38px; margin-top: -19px; border: 0; border-radius: 50%; background: rgba(255, 250, 242, .9); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
+.pp-turn.prev { inset-inline-start: 12px; }
+.pp-turn.next { inset-inline-end: 12px; }
+.pp-dots { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; }
+.pp-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .45); }
+.pp-dots i.on { background: #fff; }
+.pp-side { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+.pp-scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.pp-bar { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-top: 1px solid #efe3d1; background: var(--paper); }
+.ph { flex: 1; min-width: 0; text-align: start; border: 0; background: #f4ede3; color: var(--muted); border-radius: 999px; padding: 10px 16px; font-size: 14px; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; flex: none; }
+.lk.on { color: var(--red); }
+.order { flex: none; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-weight: 700; padding: 10px 18px; cursor: pointer; font-size: 14px; }
+.order:hover { background: var(--red-deep); }
+</style>

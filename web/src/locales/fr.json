@@ -8075,5 +8075,12 @@
  "ch.err_CHAT_BRANDS_OPENIM": "Vous ne travaillez que sur certaines marques et la messagerie actuelle ne sait pas les séparer. Demandez à la plateforme de passer la messagerie sur « ce système » dans les réglages des clés",
  "wk.channels_failed": "Impossible de charger les moyens de paiement",
  "jb.qs.had": "Vous avez déjà une fiche (peut-être créée à l'instant sur une autre page). Voici cette fiche : ce que vous venez de remplir ne l'a pas remplacée",
- "rc.cash_earlier": "Dont encaissé avant cette période"
+ "rc.cash_earlier": "Dont encaissé avant cette période",
+ "pz.switch": "Changer",
+ "pz.open_hint": "Ouvrir",
+ "pz.ov_prev": "Précédent",
+ "pz.ov_next": "Suivant",
+ "pz.zoom": "Agrandir",
+ "pz.back_plaza": "Retour à la place",
+ "pz.fresh": "{n} nouvelles publications · afficher"
 }

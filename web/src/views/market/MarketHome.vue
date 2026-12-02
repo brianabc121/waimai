@@ -123,9 +123,11 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
     </template>
     <CityLinks v-if="market !== 'off'" kind="market" />
 
-    <template #after>
-      <button v-if="market === 'open'" type="button" class="pz-fab" data-testid="market-sell" @click="sell">
+    <template v-if="market === 'open'" #act>
+      <button type="button" class="pz-fab" data-testid="market-sell" @click="sell">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('xz.post') }}</button>
+    </template>
+    <template #after>
 
       <div v-if="showFilter" class="sheet-mask mfilt" @click.self="showFilter = false">
         <form class="sheet" data-testid="market-filter-sheet" @submit.prevent="applyFilter">

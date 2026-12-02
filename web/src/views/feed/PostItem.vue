@@ -18,7 +18,8 @@ import MerchantBadge from '../im/MerchantBadge.vue'
 import { blocked, fresh, fx, note, reportIt, signedIn, toggleLike, writeComment } from './feed'
 
 // src: where the post is shown, for what it brings (§5.3)
-const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; src?: PostSrc }>()
+// split: the pictures are shown beside it, large (PostPanes on a computer)
+const props = defineProps<{ post: FeedPost; slug: string; detail?: boolean; split?: boolean; src?: PostSrc }>()
 const emit = defineEmits<{ card: [v: CardView]; open: []; gone: [] }>()
 const router = useRouter()
 const p = computed(() => props.post)
@@ -170,11 +171,11 @@ async function remove() {
         <button v-if="foreign(p.lang)" type="button" class="link" data-testid="post-translate" @click="translate('post', p.id)">{{ showTr.has('post' + p.id) ? t('fd.original') : t('fd.translate') }}</button>
       </div>
 
-      <div v-if="pics.length" class="pics" :class="grid" data-testid="post-pics">
+      <div v-if="pics.length && !split" class="pics" :class="grid" data-testid="post-pics">
         <button v-for="(m, i) in pics" :key="m.url" type="button" class="pic" :style="grid === 'one' ? { aspectRatio: String(oneRatio) } : {}" @click="view(p.media.indexOf(m))">
           <img :src="m.url" alt="" loading="lazy" /></button>
       </div>
-      <button v-else-if="video" type="button" class="vid" data-testid="post-video" @click="view(p.media.indexOf(video))">
+      <button v-else-if="video && !split" type="button" class="vid" data-testid="post-video" @click="view(p.media.indexOf(video))">
         <img v-if="video.poster" :src="video.poster" alt="" loading="lazy" />
         <i class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
         <span class="vh">{{ t('fd.video') }}</span>

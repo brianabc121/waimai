@@ -8075,5 +8075,12 @@
  "ch.err_CHAT_BRANDS_OPENIM": "Solo trabajas con algunas marcas y el canal de mensajes actual no las separa. Pide a la plataforma que cambie el canal de mensajes a «este sistema» en la configuración de claves",
  "wk.channels_failed": "No se pudieron cargar los métodos de pago",
  "jb.qs.had": "Ya tienes una ficha (quizá recién hecha en otra página). Esta es esa ficha: lo que acabas de rellenar no la ha reemplazado",
- "rc.cash_earlier": "De ello, cobrado antes de este periodo"
+ "rc.cash_earlier": "De ello, cobrado antes de este periodo",
+ "pz.switch": "Cambiar",
+ "pz.open_hint": "Abrir",
+ "pz.ov_prev": "Anterior",
+ "pz.ov_next": "Siguiente",
+ "pz.zoom": "Ver más grande",
+ "pz.back_plaza": "Volver a la plaza",
+ "pz.fresh": "{n} publicaciones nuevas · ver"
 }
