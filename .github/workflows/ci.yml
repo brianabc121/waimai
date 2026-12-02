@@ -182,6 +182,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/seo.cjs
       - name: "AI search: crawlers and AI visits counted, orders from ChatGPT, the AI tabs"
         run: node -r ./e2e/patient-login.cjs e2e/geo.cjs
+      - name: "AI search: the store's facts the same in the first screen, the structured data and the app; the merchant's 搜索和 AI"
+        run: node -r ./e2e/patient-login.cjs e2e/geo2.cjs
       - name: "News: an editor writes and publishes, a customer comments and passes it on, taken down"
         run: node -r ./e2e/patient-login.cjs e2e/news.cjs
       - name: "News, second batch: inbox, links, topics, AI draft, complaints, licences, Traditional Chinese"

@@ -28,18 +28,24 @@ type fsSection struct {
 	Items []fsItem
 }
 
+type fsReview struct{ Stars, Name, Date, Text string }
+
 type fsStore struct {
 	Crumbs                     []fsLink
 	Hero, Logo                 string
 	Name, Place, Kinds, Rating string
-	Facts                      []fsFact
-	Notice, Intro              string
-	Sections                   []fsSection
-	SoldOut                    string
-	PostsLabel                 string
-	Posts                      []fsLink
-	JobsLabel                  string
-	Jobs                       []fsLink
+	// Glance is the paragraph an AI answer can quote (docs/GEO_DESIGN.md §6.2)
+	Glance        string
+	Facts         []fsFact
+	ReviewsLabel  string
+	Reviews       []fsReview
+	Notice, Intro string
+	Sections      []fsSection
+	SoldOut       string
+	PostsLabel    string
+	Posts         []fsLink
+	JobsLabel     string
+	Jobs          []fsLink
 }
 
 type fsCity struct {
@@ -158,6 +164,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 <div><h1>{{.Name}}</h1>
 <p class="fs-sub">{{.Place}}{{if and .Place .Kinds}} · {{end}}{{.Kinds}}{{if .Rating}} · {{.Rating}}{{end}}</p></div>
 </header>
+{{if .Glance}}<p class="fs-text fs-glance">{{.Glance}}</p>{{end}}
 {{template "facts" .Facts}}
 {{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
 {{if .Intro}}<p class="fs-text">{{.Intro}}</p>{{end}}
@@ -166,6 +173,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 <div><h3>{{.Name}}</h3>{{if .Desc}}<p>{{.Desc}}</p>{{end}}</div>
 <span class="fs-price">{{.Price}}{{if .SoldOut}} · {{$.SoldOut}}{{end}}</span></li>{{end}}
 </ul></section>{{end}}
+{{if .Reviews}}<section class="fs-reviews"><h2>{{.ReviewsLabel}}</h2><ul class="fs-links">{{range .Reviews}}<li><p><span aria-hidden="true">{{.Stars}}</span> {{.Name}} · <time datetime="{{.Date}}">{{.Date}}</time></p><p>{{.Text}}</p></li>{{end}}</ul></section>{{end}}
 {{if .Posts}}<section><h2>{{.PostsLabel}}</h2><ul class="fs-links">{{range .Posts}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 {{if .Jobs}}<section><h2>{{.JobsLabel}}</h2><ul class="fs-links">{{range .Jobs}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 </main>`)

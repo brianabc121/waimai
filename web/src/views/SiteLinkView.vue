@@ -16,7 +16,7 @@ const SiteSEO = defineAsyncComponent(() => import('./SiteSEO.vue'))
 
 extend({
   'sl.tab.link': ['网址和域名', 'Link and domain'],
-  'sl.tab.seo': ['搜索引擎', 'Search engines'],
+  'sl.tab.seo': ['搜索和 AI', 'Search and AI'],
   'sl.intro': ['这是本店的专属页面：顾客打开后只看到本店，进不了商城，也看不到别的店。从这里下的单是网店订单（Online- 开头）。', 'Your store\'s own page: customers see this store only, with no way into the mall or to other stores. Orders placed here are online orders (Online-…).'],
   'sl.url': ['专属网址', 'Your page'],
   'sl.copy': ['复制链接', 'Copy link'],
