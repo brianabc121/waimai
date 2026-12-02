@@ -6,13 +6,19 @@
 // the corner. No guessing what someone likes. It is read in the plaza's city
 // (docs/PLAZA_RADIUS_DESIGN.md §6.5): "全城" is the city's 100 km, then
 // what is farther in its country; 1–10 km are from where the customer is.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// On a computer (docs/PLAZA_PC_DESIGN.md §9, 效果图 06) the kinds and the
+// filter sit in the plaza's left column and take effect at once, the switch
+// and what is asked are in the row on top, the listings go four to a row,
+// and one opens in a window over the list (§7).
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { customer, loginRoute } from '../../customer'
 import { currencySymbol, t } from '../../i18n'
 import { LISTING_KMS, LISTING_TABS, catName, condName, listings, marketError, type ListingCard } from '../../market'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
+import { overList } from '../../plazaOverlay'
+import { wide } from '../../wide'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
@@ -76,6 +82,16 @@ async function loadFar() {
   if (n === seq) busy.value = false
 }
 watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.tab, ask.km, city.value?.id].join('|'), () => void load())
+// in the left column a filter takes effect at once (the sheet of a phone waits for "看闲置")
+watch(() => [ask.condition, ask.min, ask.max, ask.deliver, ask.leaving].join('|'), () => { if (wide.value) void load() })
+// the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
+const listed = () => overList('market', [...(list.value ?? []), ...far.value].map(l => l.id), more.value ? () => load(false) : farMore.value ? loadFar : undefined)
+watch(() => [list.value?.length, far.value.length, more.value, farMore.value], listed)
+onActivated(listed)
+// what is asked, in a few words, in the row on top on a computer
+const asking = computed(() => [ranged.value ? rangeName.value : '', ask.condition ? condName(ask.condition) : '',
+  Number(ask.min) > 0 || Number(ask.max) > 0 ? `${cur.value}${ask.min || 0}–${ask.max ? cur.value + ask.max : ''}` : '',
+  ask.deliver ? t('xz.deliver') : '', ask.leaving ? t('xz.leaving') : ''].filter(Boolean).join(' · '))
 function pickCity(c: PlazaCity) { pick(c) }
 
 function search() { ask.q = typed.value.trim() }
@@ -91,7 +107,42 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
   <PlazaFrame channel="market" data-testid="market-home" :where="place" where-id="market-loc" :country="city?.country"
     v-model="typed" :query="ask.q" :placeholder="t('xz.search_ph')" search-id="market-search" @search="search" @clear="typed = ''; ask.q = ''"
     @where="cityList ? choosing = true : showLoc = true">
-    <div class="pz-sub">
+    <template v-if="wide" #tools>
+      <div class="pz-sub">
+        <div class="pz-seg" role="tablist">
+          <button v-for="s in LISTING_TABS" :key="s" type="button" role="tab" :aria-selected="ask.tab === s" :class="{ on: ask.tab === s }" :data-tab="s" @click="ask.tab = s">{{ t('xz.tab.' + s) }}</button>
+        </div>
+        <span class="asked" data-testid="market-range">{{ asking }}</span>
+      </div>
+    </template>
+    <template v-if="wide" #rail>
+      <section class="rl-f" data-testid="market-rail">
+        <h4>{{ t('xz.f_cat') }}</h4>
+        <nav class="rl-list" data-testid="market-cats">
+          <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
+          <button v-for="c in cats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
+        </nav>
+      </section>
+      <section class="rl-f">
+        <h4>{{ t('xz.f.price', { cur: cur || '—' }) }}</h4>
+        <div class="rl-range"><input v-model.lazy="ask.min" type="number" min="0" inputmode="decimal" :placeholder="t('xz.f.min')" :aria-label="t('xz.f.min')" data-testid="market-min" />
+          <span>—</span><input v-model.lazy="ask.max" type="number" min="0" inputmode="decimal" :placeholder="t('xz.f.max')" :aria-label="t('xz.f.max')" data-testid="market-max" /></div>
+      </section>
+      <section class="rl-f">
+        <h4>{{ t('xz.f.cond') }}</h4>
+        <div class="rl-chips"><button v-for="c in CONDS" :key="c" type="button" :class="{ on: ask.condition === c }" :data-cond="c" @click="ask.condition = ask.condition === c ? '' : c">{{ condName(c) }}</button></div>
+      </section>
+      <section v-if="ranged" class="rl-f">
+        <h4>{{ t('xz.f.km') }}</h4>
+        <div class="rl-chips"><button v-for="k in LISTING_KMS" :key="k" type="button" :class="{ on: ask.km === k }" :data-km="k" @click="ask.km = k">{{ kmName(k) }}</button></div>
+      </section>
+      <section class="rl-f">
+        <label class="rl-sw"><span>{{ t('xz.f.deliver') }}</span><input v-model="ask.deliver" type="checkbox" data-testid="market-deliver" /></label>
+        <label class="rl-sw"><span>{{ t('xz.f.leaving') }}</span><input v-model="ask.leaving" type="checkbox" data-testid="market-leaving" /></label>
+        <button v-if="filters" type="button" class="rl-reset" data-testid="market-reset" @click="resetFilter">{{ t('jb.f.reset') }}</button>
+      </section>
+    </template>
+    <div v-if="!wide" class="pz-sub">
       <div class="pz-seg" role="tablist">
         <button v-for="s in LISTING_TABS" :key="s" type="button" role="tab" :aria-selected="ask.tab === s" :class="{ on: ask.tab === s }" :data-tab="s" @click="ask.tab = s">{{ t('xz.tab.' + s) }}</button>
       </div>
@@ -101,7 +152,7 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
       </div>
     </div>
-    <nav class="pz-chips" data-testid="market-cats">
+    <nav v-if="!wide" class="pz-chips" data-testid="market-cats">
       <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
       <button v-for="c in cats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
     </nav>
@@ -111,12 +162,12 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
     <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
     <template v-else>
       <p v-if="market === 'view'" class="pz-note">{{ t('xz.view_only') }}</p>
-      <ListingGrid :items="list" :class="{ dim: busy }" data-testid="market-list" />
+      <ListingGrid :items="list" :class="{ dim: busy }" over data-testid="market-list" />
       <div v-if="!list.length" class="card empty" data-testid="market-none">{{ narrowed ? t('xz.none_filtered') : t('xz.none') }}</div>
       <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="market-more" @click="load(false)">{{ t('jb.more') }}</button>
       <template v-else-if="far.length && city">
         <div class="farline" data-testid="market-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
-        <ListingGrid :items="far" class="farlist" data-testid="market-far-list" />
+        <ListingGrid :items="far" class="farlist" over data-testid="market-far-list" />
         <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="market-far-more" @click="loadFar">{{ t('jb.more') }}</button>
       </template>
       <p v-else-if="ranged && ask.km && list.length" class="end">{{ t('xz.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="market-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
@@ -157,6 +208,7 @@ onMounted(async () => { void start(); if (!(await initCity())) void load() })
 
 <style scoped>
 .dim { opacity: .6; }
+.asked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }

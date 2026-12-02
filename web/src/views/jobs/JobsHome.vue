@@ -8,20 +8,29 @@
 // someone likes. It is read in the plaza's city
 // (docs/PLAZA_RADIUS_DESIGN.md §6.5): "全城" is the city's 100 km, then
 // what is farther in its country; 3–10 km are from where the customer is.
+// On a computer (docs/PLAZA_PC_DESIGN.md §10, 效果图 08) the list is on the
+// left and a job on the right: one picked on the left comes in beside it and
+// the address becomes /jobs/<id>, the list staying as it was (App.vue keeps
+// it under that address, as for a window over a list). "发招聘", the
+// industries, their kinds of job and the filter sit in the plaza's left
+// column and take effect at once.
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { FILTER_PERKS, catName, hireTree, indIcon, indName, jobError, jobs, langName, loadHireTree, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
+import { overFrom, overTo } from '../../plazaOverlay'
+import { wide } from '../../wide'
 import CityLinks from '../mall/CityLinks.vue'
 import MallLocation from '../mall/MallLocation.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
+import JobBody from './JobBody.vue'
 import JobItem from './JobItem.vue'
 
-const router = useRouter()
+const route = useRoute(), router = useRouter()
 const FILTER_LANGS = ['zh', 'yue', 'nan', 'en', 'tl'] as const
 const KMS = [3, 5, 10, 0] as const
 
@@ -95,6 +104,26 @@ async function loadFar() {
 }
 watch(() => [spot.value?.lat, spot.value?.lng, ask.ind, ask.cat, ask.q, ask.sort, ask.km, city.value?.id].join('|'), () => void load())
 function pickCity(c: PlazaCity) { pick(c) }
+// in the left column a filter takes effect at once (the sheet of a phone waits for "看职位")
+watch(() => [ask.kind, ask.poster, ask.perks.join(','), ask.lang, ask.minPay, ask.minUnit].join('|'), () => { if (wide.value) void load() })
+const moreAsk = ref(false)
+// what is asked, in a few words, in the row on top on a computer
+const asking = computed(() => [ranged.value ? rangeName.value : '', ask.ind ? indName(ask.ind) : '', ask.kind ? t('jb.kind.' + ask.kind) : '', ask.poster ? t('jb.f.poster_' + ask.poster) : '', ...ask.perks.map(perkName),
+  ask.lang ? langName(ask.lang) : ''].filter(Boolean).join(' · '))
+
+// the job beside the list on a computer: the one at the address, else the first
+const picked = computed(() => {
+  const m = /^\/jobs\/(\d+)$/.exec(route.path)
+  return wide.value && m ? Number(m[1]) : 0
+})
+const beside = computed(() => picked.value || list.value?.[0]?.id || 0)
+function jobTo(id: number): RouteLocationRaw {
+  if (!wide.value) return `/jobs/${id}`
+  if (!picked.value) return overTo(route, `/jobs/${id}`)
+  // from one job to another the list stays, and back goes to where the list was opened from
+  const from = overFrom()
+  return from ? { path: `/jobs/${id}`, state: { over: from }, replace: true } : { path: `/jobs/${id}`, replace: true }
+}
 
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
@@ -140,55 +169,126 @@ onActivated(() => { if (shown) void mine(); shown = true })
   <PlazaFrame channel="jobs" data-testid="jobs-home" :where="place" where-id="jobs-loc" :country="city?.country"
     v-model="typed" :query="ask.q" :placeholder="t('jb.search_ph')" search-id="jobs-search" @search="search" @clear="typed = ''; ask.q = ''"
     @where="cityList ? choosing = true : showLoc = true">
-    <div v-if="noCard" class="cardtip" data-testid="jobs-card-tip">
-      <span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
-      <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
-      <button type="button" class="btn gold small" data-testid="jobs-card-go" @click="goCard">{{ t('jb.card_go') }}</button>
-    </div>
-    <div class="pz-sub">
-      <div class="pz-seg" role="tablist">
-        <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" role="tab" :aria-selected="ask.sort === s" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
-      </div>
-      <div class="pz-end">
-        <span v-if="ranged" data-testid="jobs-range">{{ rangeName }}</span>
-        <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="jobs-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
-      </div>
-    </div>
-    <nav class="pz-chips" data-testid="jobs-inds">
-      <button type="button" :class="{ on: !ask.ind }" @click="pickInd('')">{{ t('jb.all') }}</button>
-      <button v-for="i in indRow" :key="i" type="button" :class="{ on: ask.ind === i }" :data-ind="i" @click="pickInd(i)">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i)" /></svg>{{ indName(i) }}</button>
-      <button type="button" data-testid="jobs-all-inds" @click="showInds = true">{{ t('jb.all_inds') }} ›</button>
-    </nav>
-    <nav v-if="indCats.length" class="jcats" data-testid="jobs-cats">
-      <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
-      <button v-for="c in indCats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
-    </nav>
-
-    <div v-if="error" class="banner bad">{{ error }}</div>
-    <div v-else-if="!on" class="card empty">{{ t('jb.off') }}</div>
-    <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
-    <template v-else>
-      <div class="jlist" :class="{ dim: busy }" data-testid="jobs-list">
-        <JobItem v-for="j in list" :key="j.id" :job="j" :applied="applied.has(j.id)" />
-      </div>
-      <div v-if="!list.length" class="card empty" data-testid="jobs-none">{{ narrowed ? t('jb.none_filtered') : t('jb.none') }}</div>
-      <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="jobs-more" @click="load(false)">{{ t('jb.more') }}</button>
-      <template v-else-if="far.length && city">
-        <div class="farline" data-testid="jobs-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
-        <div class="jlist" :class="{ dim: busy }" data-testid="jobs-far-list">
-          <JobItem v-for="j in far" :key="j.id" :job="j" :applied="applied.has(j.id)" />
+    <template v-if="wide" #tools>
+      <div class="pz-sub">
+        <div class="pz-seg" role="tablist">
+          <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" role="tab" :aria-selected="ask.sort === s" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
         </div>
-        <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="jobs-far-more" @click="loadFar">{{ t('jb.more') }}</button>
-      </template>
-      <p v-else-if="ranged && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
+        <span class="asked" data-testid="jobs-range">{{ asking }}</span>
+      </div>
     </template>
+    <!-- "发招聘" at the corner of a phone, at the top of the left column on a computer, with the card's hint under it -->
+    <template v-if="on || (wide && noCard)" #act>
+      <div class="jact">
+        <button v-if="on" type="button" class="pz-fab" data-testid="jobs-post" @click="showPost = true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('jb.post') }}</button>
+        <button v-if="wide && noCard" type="button" class="cardtip slim" data-testid="jobs-card-tip" @click="goCard">
+          <span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
+          <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
+        </button>
+      </div>
+    </template>
+    <template v-if="wide" #rail>
+      <section class="rl-f" data-testid="jobs-rail">
+        <h4>{{ t('jb.f.ind') }}</h4>
+        <nav class="rl-list" data-testid="jobs-inds">
+          <button type="button" :class="{ on: !ask.ind }" @click="pickInd('')">{{ t('jb.all') }}</button>
+          <button v-for="i in indRow" :key="i" type="button" :class="{ on: ask.ind === i }" :data-ind="i" @click="pickInd(i)">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i)" /></svg>{{ indName(i) }}</button>
+          <button type="button" class="rl-all" data-testid="jobs-all-inds" @click="showInds = true">{{ t('jb.all_inds') }} ›</button>
+        </nav>
+      </section>
+      <section v-if="indCats.length" class="rl-f">
+        <h4>{{ t('jb.f.cat') }}</h4>
+        <nav class="rl-list" data-testid="jobs-cats">
+          <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
+          <button v-for="c in indCats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
+        </nav>
+      </section>
+      <section class="rl-f">
+        <h4>{{ t('jb.f.kind') }}</h4>
+        <div class="rl-chips"><button v-for="k in ['full', 'part', 'hourly', 'gig']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
+      </section>
+      <section class="rl-f">
+        <h4>{{ t('jb.f.poster') }}</h4>
+        <div class="rl-chips"><button v-for="p in ['merchant', 'person']" :key="p" type="button" :class="{ on: ask.poster === p }" :data-fposter="p" @click="ask.poster = ask.poster === p ? '' : p">{{ t('jb.f.poster_' + p) }}</button></div>
+      </section>
+      <section class="rl-f">
+        <h4>{{ t('jb.f.perks') }}</h4>
+        <div class="rl-chips"><button v-for="p in FILTER_PERKS" :key="p" type="button" :class="{ on: ask.perks.includes(p) }" :data-fperk="p" @click="toggle(ask.perks, p)">{{ perkName(p) }}</button></div>
+      </section>
+      <section v-if="ranged" class="rl-f">
+        <h4>{{ t('jb.f.km') }}</h4>
+        <div class="rl-chips"><button v-for="k in KMS" :key="k" type="button" :class="{ on: ask.km === k }" :data-km="k" @click="ask.km = k">{{ kmText(k) }}</button></div>
+      </section>
+      <section class="rl-f">
+        <button type="button" class="rl-more" :aria-expanded="moreAsk" data-testid="jobs-more-ask" @click="moreAsk = !moreAsk">{{ t('jb.f.more') }}
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: moreAsk ? 'rotate(180deg)' : '' }"><path d="m6 9 6 6 6-6" /></svg></button>
+        <template v-if="moreAsk || ask.lang || Number(ask.minPay) > 0">
+          <h4>{{ t('jb.f.min_pay') }}</h4>
+          <div class="rl-range"><input v-model.lazy="ask.minPay" type="number" min="0" inputmode="decimal" :aria-label="t('jb.f.min_pay')" data-testid="jobs-min-pay" /></div>
+          <div class="rl-chips"><button v-for="u in ['hour', 'day', 'month']" :key="u" type="button" :class="{ on: ask.minUnit === u }" @click="ask.minUnit = u">{{ t('jb.unit.' + u) }}</button></div>
+          <h4>{{ t('jb.f.lang') }}</h4>
+          <div class="rl-chips"><button v-for="l in FILTER_LANGS" :key="l" type="button" :class="{ on: ask.lang === l }" @click="ask.lang = ask.lang === l ? '' : l">{{ langName(l) }}</button></div>
+        </template>
+        <button v-if="filters" type="button" class="rl-reset" data-testid="jobs-reset" @click="resetFilter">{{ t('jb.f.reset') }}</button>
+      </section>
+    </template>
+
+    <template v-if="!wide">
+      <div v-if="noCard" class="cardtip" data-testid="jobs-card-tip">
+        <span class="ic"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2.2" /><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3" /></svg></span>
+        <span class="grow"><b>{{ t('jb.card_prompt') }}</b><small>{{ t('jb.card_prompt_sub') }}</small></span>
+        <button type="button" class="btn gold small" data-testid="jobs-card-go" @click="goCard">{{ t('jb.card_go') }}</button>
+      </div>
+      <div class="pz-sub">
+        <div class="pz-seg" role="tablist">
+          <button v-for="s in ['near', 'new', 'pay']" :key="s" type="button" role="tab" :aria-selected="ask.sort === s" :class="{ on: ask.sort === s }" :data-sort="s" @click="ask.sort = s">{{ t('jb.sort.' + s) }}</button>
+        </div>
+        <div class="pz-end">
+          <span v-if="ranged" data-testid="jobs-range">{{ rangeName }}</span>
+          <button type="button" class="pz-filter" :class="{ on: filters }" data-testid="jobs-filter" @click="showFilter = true">{{ t('jb.filter') }}<template v-if="filters"> {{ filters }}</template>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
+        </div>
+      </div>
+      <nav class="pz-chips" data-testid="jobs-inds">
+        <button type="button" :class="{ on: !ask.ind }" @click="pickInd('')">{{ t('jb.all') }}</button>
+        <button v-for="i in indRow" :key="i" type="button" :class="{ on: ask.ind === i }" :data-ind="i" @click="pickInd(i)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i)" /></svg>{{ indName(i) }}</button>
+        <button type="button" data-testid="jobs-all-inds" @click="showInds = true">{{ t('jb.all_inds') }} ›</button>
+      </nav>
+      <nav v-if="indCats.length" class="jcats" data-testid="jobs-cats">
+        <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
+        <button v-for="c in indCats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
+      </nav>
+    </template>
+
+    <div :class="{ jsplit: wide }">
+      <div class="jleft">
+        <div v-if="error" class="banner bad">{{ error }}</div>
+        <div v-else-if="!on" class="card empty">{{ t('jb.off') }}</div>
+        <div v-else-if="!list" class="muted">{{ t('loading') }}</div>
+        <template v-else>
+          <div class="jlist" :class="{ dim: busy }" data-testid="jobs-list">
+            <JobItem v-for="j in list" :key="j.id" :job="j" :applied="applied.has(j.id)" :to="jobTo(j.id)" :on="wide && beside === j.id" />
+          </div>
+          <div v-if="!list.length" class="card empty" data-testid="jobs-none">{{ narrowed ? t('jb.none_filtered') : t('jb.none') }}</div>
+          <button v-if="more" type="button" class="btn block" :disabled="busy" data-testid="jobs-more" @click="load(false)">{{ t('jb.more') }}</button>
+          <template v-else-if="far.length && city">
+            <div class="farline" data-testid="jobs-far">{{ t('pz.far_line', { km: city.radius_km }) }}</div>
+            <div class="jlist" :class="{ dim: busy }" data-testid="jobs-far-list">
+              <JobItem v-for="j in far" :key="j.id" :job="j" :applied="applied.has(j.id)" :to="jobTo(j.id)" :on="wide && beside === j.id" />
+            </div>
+            <button v-if="farMore" type="button" class="btn block" :disabled="busy" data-testid="jobs-far-more" @click="loadFar">{{ t('jb.more') }}</button>
+          </template>
+          <p v-else-if="ranged && ask.km" class="end">{{ t('jb.end_near', { km: ask.km }) }} · <button type="button" class="linkish" data-testid="jobs-city" @click="ask.km = 0">{{ t('jb.see_city') }} ›</button></p>
+        </template>
+      </div>
+      <JobBody v-if="wide && beside" :id="beside" pane @applied="id => applied.add(id)" />
+    </div>
     <CityLinks kind="jobs" />
 
     <template #after>
-      <button v-if="on" type="button" class="pz-fab" data-testid="jobs-post" @click="showPost = true">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('jb.post') }}</button>
       <div v-if="showPost" class="sheet-mask jfilt" @click.self="showPost = false">
         <div class="sheet" data-testid="jobs-post-sheet">
           <div class="sheet-head"><b>{{ t('jb.post_title') }}</b></div>
@@ -257,6 +357,20 @@ onActivated(() => { if (shown) void mine(); shown = true })
 .cardtip b { display: block; font-size: 14px; }
 .cardtip small { display: block; color: #8a6d4f; font-size: 12px; }
 .grow { flex: 1; min-width: 0; }
+/* the card's hint in the left column on a computer */
+.cardtip.slim { width: 100%; text-align: start; cursor: pointer; font: inherit; color: var(--ink); padding: 9px 10px; gap: 8px; }
+.cardtip.slim .ic { width: 30px; height: 30px; border-radius: 8px; }
+.cardtip.slim b { font-size: 13.5px; }
+.cardtip.slim:hover { border-color: #e2b862; }
+.jact { display: grid; gap: 10px; }
+.rl-list svg { flex: none; margin-inline-end: 6px; vertical-align: -2px; color: #a48a73; }
+.rl-list .on svg { color: inherit; }
+.rl-list .rl-all { color: var(--red); font-size: 13px; }
+.asked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+/* the list on the left, the job beside it (效果图 08) */
+.jsplit { display: grid; grid-template-columns: 384px minmax(0, 1fr); gap: 16px; align-items: start; }
+.jleft { display: grid; gap: 10px; align-content: start; min-width: 0; }
+@media (max-width: 1279px) { .jsplit { grid-template-columns: 320px minmax(0, 1fr); gap: 14px; } }
 .jlist { display: grid; gap: 10px; }
 .farline { display: flex; align-items: center; gap: 10px; color: #6f5a4b; font-size: 12.5px; font-weight: 600; padding: 4px 2px; }
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
