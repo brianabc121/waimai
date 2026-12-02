@@ -8485,5 +8485,12 @@
  "ok.src.mall": "Đặt trên sàn",
  "ok.src.web": "Đặt trên trang của bạn",
  "ok.src.staff": "Nhân viên đặt hộ",
- "ok.src.walk_in": "Khách vãng lai"
+ "ok.src.walk_in": "Khách vãng lai",
+ "pz.switch": "Đổi",
+ "pz.open_hint": "Mở xem",
+ "pz.ov_prev": "Trước",
+ "pz.ov_next": "Tiếp",
+ "pz.zoom": "Xem ảnh lớn",
+ "pz.back_plaza": "Về quảng trường",
+ "pz.fresh": "Có {n} bài mới · bấm để xem"
 }

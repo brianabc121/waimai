@@ -10,6 +10,19 @@ export const router = createRouter({
   // a page opened in a language (/th/…) keeps it as the visitor goes on
   // (docs/SEO_DESIGN.md §5.3): every route also works under it
   history: createWebHistory(urlLang ? `/${urlLang}` : undefined),
+  // back and forward come back where the page was (docs/PLAZA_PC_DESIGN.md
+  // §13): the plaza's lists are kept (App.vue) so they are there at once;
+  // another page may still be reading, so wait a little for it to be tall
+  // enough. Going on to a new page leaves the scrolling as it was before.
+  scrollBehavior(_to, _from, saved) {
+    if (!saved) return false
+    return new Promise(done => {
+      const t0 = Date.now()
+      const tick = () => document.documentElement.scrollHeight >= saved.top + window.innerHeight || Date.now() - t0 > 1500
+        ? done(saved) : requestAnimationFrame(tick)
+      tick()
+    })
+  },
   routes: [
     // the mall, or the store itself on its own page (site.ts)
     { path: '/', component: () => import('./views/HomeView.vue') },

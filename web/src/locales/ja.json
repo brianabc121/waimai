@@ -8485,5 +8485,12 @@
  "ok.src.mall": "モールで予約",
  "ok.src.web": "店舗ページで予約",
  "ok.src.staff": "スタッフが代理予約",
- "ok.src.walk_in": "予約なし来店"
+ "ok.src.walk_in": "予約なし来店",
+ "pz.switch": "切り替え",
+ "pz.open_hint": "開いて見る",
+ "pz.ov_prev": "前へ",
+ "pz.ov_next": "次へ",
+ "pz.zoom": "拡大して見る",
+ "pz.back_plaza": "ひろばに戻る",
+ "pz.fresh": "新しい投稿 {n} 件 · 表示"
 }

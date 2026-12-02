@@ -8485,5 +8485,12 @@
  "ok.src.mall": "កក់តាមផ្សារ",
  "ok.src.web": "កក់តាមទំព័ររបស់អ្នក",
  "ok.src.staff": "បុគ្គលិកកក់ឱ្យ",
- "ok.src.walk_in": "មកដោយមិនកក់"
+ "ok.src.walk_in": "មកដោយមិនកក់",
+"pz.switch":"ប្តូរ",
+"pz.open_hint":"បើកមើល",
+"pz.ov_prev":"មុន",
+"pz.ov_next":"បន្ទាប់",
+"pz.zoom":"មើលរូបធំ",
+"pz.back_plaza":"ត្រឡប់ទៅទីលាន",
+"pz.fresh":"មានប្រកាសថ្មី {n} · មើល"
 }

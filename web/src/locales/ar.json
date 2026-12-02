@@ -8485,5 +8485,12 @@
  "ok.src.mall": "حُجز عبر السوق",
  "ok.src.web": "حُجز عبر صفحتك",
  "ok.src.staff": "حجزه الموظفون",
- "ok.src.walk_in": "حضور مباشر"
+ "ok.src.walk_in": "حضور مباشر",
+ "pz.switch": "تغيير",
+ "pz.open_hint": "فتح",
+ "pz.ov_prev": "السابق",
+ "pz.ov_next": "التالي",
+ "pz.zoom": "عرض أكبر",
+ "pz.back_plaza": "العودة إلى الساحة",
+ "pz.fresh": "{n} منشورات جديدة · اعرضها"
 }

@@ -3,6 +3,9 @@
 // every comment with answers under it, and a box at the bottom to write; a
 // store's post has "进店点单" there too. Notices about comments link here,
 // and so does a shared link, which opens without signing in.
+// On an iPad or a computer it is the plaza's page with the post in two
+// halves, pictures on the left (PostPanes, docs/PLAZA_PC_DESIGN.md §7); a
+// computer opening it from a list sees it in a window over the list instead.
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
@@ -10,10 +13,12 @@ import { t } from '../../i18n'
 import { communityError, postDetail, type FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import { storePath } from '../../site'
-import MePage from '../me/MePage.vue'
+import { tablet } from '../../wide'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from './FeedDialogs.vue'
 import { toggleLike, writeComment } from './feed'
 import PostItem from './PostItem.vue'
+import PostPanes from './PostPanes.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -42,9 +47,10 @@ function card(v: CardView) {
 </script>
 
 <template>
-  <MePage :title="t('fd.detail')" open :back="back">
+  <PlazaPage channel="feed" :title="t('fd.detail')" :back="back">
     <div v-if="error" class="banner bad" data-testid="post-error">{{ error }}</div>
     <div v-else-if="!post" class="muted">{{ t('loading') }}</div>
+    <div v-else-if="tablet" class="pd-two card" :class="{ solo: !post.media.length }"><PostPanes :post="post" :slug="slug" :src="src" @card="card" @gone="gone" /></div>
     <template v-else>
       <div class="pd card"><PostItem :post="post" :slug="slug" detail :src="src" @card="card" @gone="gone" /></div>
       <div class="pd-bar">
@@ -56,7 +62,7 @@ function card(v: CardView) {
       </div>
     </template>
     <FeedDialogs />
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>
@@ -70,4 +76,6 @@ function card(v: CardView) {
   .pd-bar { position: sticky; border-radius: 12px; border: 1px solid #efe3d1; }
   .pd.card { margin-bottom: 0; }
 }
+.pd-two.card { padding: 0; overflow: hidden; height: min(780px, calc(100vh - 120px)); min-height: 520px; display: grid; }
+.pd-two.card.solo { max-width: 680px; }
 </style>

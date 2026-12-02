@@ -8,7 +8,7 @@
 // someone likes. It is read in the plaza's city
 // (docs/PLAZA_RADIUS_DESIGN.md §6.5): "全城" is the city's 100 km, then
 // what is farther in its country; 3–10 km are from where the customer is.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
@@ -118,16 +118,22 @@ async function postAsPerson() {
   void router.push('/me/hiring/new')
 }
 
-onMounted(async () => {
-  void start()
-  void loadHireTree().catch(() => {})
-  if (!(await initCity())) void load()
+async function mine() {
   if (await loadCustomer()) {
     const [apps, card] = await Promise.all([myApplications().catch(() => null), mySeekerCard().catch(() => null)])
     applied.value = new Set((apps?.applications ?? []).filter(a => a.status !== 'withdrawn').map(a => a.job.id))
     noCard.value = !!card && !card.card
   } else noCard.value = true
+}
+onMounted(async () => {
+  void start()
+  void loadHireTree().catch(() => {})
+  if (!(await initCity())) void load()
+  await mine()
 })
+// kept while a job is looked at (App.vue): back here, what was just sent shows as sent
+let shown = false
+onActivated(() => { if (shown) void mine(); shown = true })
 </script>
 
 <template>

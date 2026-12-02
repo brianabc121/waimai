@@ -5,11 +5,55 @@
 // steps to the home screen (docs/IM_UX_DESIGN.md §7.1). They load beside
 // the page rather than in the entry script, so that the first screen comes
 // sooner (docs/SEO_DESIGN.md §12).
-import { defineAsyncComponent } from 'vue'
+//
+// The plaza's lists are kept while one looks at what is in them, so the way
+// back finds them where they were (docs/PLAZA_PC_DESIGN.md §13). On a
+// computer a post opened from a list opens over it (§7): the list under the
+// window is the page the history entry remembers (plazaOverlay.ts).
+import { computed, defineAsyncComponent, h, type Component, type VNode } from 'vue'
+import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
+import { OVER_PATH, overFrom } from './plazaOverlay'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
 const HomeGuide = defineAsyncComponent(() => import('./views/im/HomeGuide.vue'))
+const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverlay.vue'))
+
+// the lists kept: the four channels of the plaza and a person's page
+const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
+const nameOf = (c: unknown) => c && typeof c === 'object' ? String((c as { name?: string; __name?: string }).name || (c as { __name?: string }).__name || '') : ''
+function keyOf(path: string, c: unknown): string | undefined {
+  const n = nameOf(c)
+  if (!KEEP.includes(n)) return undefined
+  // one plaza, whichever city's address it is at; one page per person
+  return n === 'PersonPage' ? path : n
+}
+
+const route = useRoute(), router = useRouter()
+// the list under the window: its page, as it was, if it was opened already
+// (a page loaded afresh at the post's address has no list to show under it)
+const under = computed(() => {
+  if (!OVER_PATH.test(route.path)) return null
+  const from = overFrom()
+  if (!from) return null
+  const r = router.resolve(from)
+  const rec = r.matched[r.matched.length - 1]
+  const c = rec?.components?.default
+  if (!c || typeof c !== 'object') return null
+  const p = rec.props?.default
+  const props = p === true ? r.params : typeof p === 'function' ? p(r as unknown as RouteLocationNormalizedLoaded) : p && typeof p === 'object' ? p : {}
+  return { path: r.path, c: c as Component, props: props as Record<string, unknown> }
+})
+const view = (page: VNode | undefined) => under.value ? h(under.value.c, under.value.props) : page
+const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : keyOf(r.path, page?.type)
 </script>
 
-<template><router-view /><CallLayer /><ClipToast /><HomeGuide /></template>
+<template>
+  <router-view v-slot="{ Component, route: r }">
+    <KeepAlive :include="KEEP" :max="6">
+      <component :is="view(Component)" :key="pageKey(Component, r)" />
+    </KeepAlive>
+  </router-view>
+  <PlazaOverlay v-if="under && /^\/p\//.test(route.path)" :id="String(route.params.id)" />
+  <CallLayer /><ClipToast /><HomeGuide />
+</template>

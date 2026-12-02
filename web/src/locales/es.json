@@ -8485,5 +8485,12 @@
  "ok.src.mall": "Reservado en el marketplace",
  "ok.src.web": "Reservado en tu página",
  "ok.src.staff": "Reservado por el personal",
- "ok.src.walk_in": "Sin cita"
+ "ok.src.walk_in": "Sin cita",
+ "pz.switch": "Cambiar",
+ "pz.open_hint": "Abrir",
+ "pz.ov_prev": "Anterior",
+ "pz.ov_next": "Siguiente",
+ "pz.zoom": "Ver más grande",
+ "pz.back_plaza": "Volver a la plaza",
+ "pz.fresh": "{n} publicaciones nuevas · ver"
 }

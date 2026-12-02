@@ -1,7 +1,7 @@
 # 广场电脑版优化 · 设计方案 v0.1
 
 - 日期：2026-12-02
-- 状态：等 brian 定第 18 节 Q1–Q15（都推荐 A），确认后才写代码
+- 状态：brian 2026-12-02 回“给我按照这个方案 全面落实代码”，第 18 节 Q1–Q15 全按推荐；按第 16 节分三批实现，实现记录见第 20 节
 - 相关：[FEED_PLAZA_DESIGN.md](FEED_PLAZA_DESIGN.md)（广场和动态）、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)（城市 100 公里）、[SECONDHAND_JOBS_DESIGN.md](SECONDHAND_JOBS_DESIGN.md)（二手、招聘）、[NEWS_DESIGN.md](NEWS_DESIGN.md)（新闻）、[SEO_DESIGN.md](SEO_DESIGN.md)（服务器首屏）、[GEO_DESIGN.md](GEO_DESIGN.md)
 - 效果图：[plaza-pc-screens/](plaza-pc-screens/)，原型 [plaza-pc-prototype/index.html](plaza-pc-prototype/index.html)（`?s=1..10`，`node docs/plaza-pc-prototype/render.cjs` 重新导出）
 
@@ -176,7 +176,7 @@
 ## 13. 返回不丢位置（所有宽度）
 
 - 实测现在：动态滚到 700 像素，点开再返回，列表从头加载、回到 0。手机上一样。
-- 改成：动态、新闻、二手、招聘这四个列表页在内存里保留（最多 4 个），返回时直接用原来的内容和位置，不重新请求；离开超过 10 分钟再回来，才在后台刷新第一页，新内容在顶部提示“有 N 条新内容”，不把用户顶走。
+- 改成：动态、新闻、二手、招聘这四个列表页和别人的主页在内存里保留（`KeepAlive`，最多 6 个），返回时直接用原来的内容和位置，不重新请求。回来时只补必要的：动态离开超过 10 分钟，后台读第一页，有新的就在顶部提示“有 N 条新动态，点这里看”，不把用户顶走；招聘重新读“我投过的”，刚投的职位马上标“已投递”；新闻重新读“看过的”，看过的标题变灰。
 - 这一条手机上也受益。
 
 ## 14. Google 收录和 GEO 不受影响
@@ -265,3 +265,18 @@
 - 自动加载：[NN/g：Infinite scrolling tips](https://nngroup.com/articles/infinite-scrolling-tips)、[Baymard：Load more vs pagination vs infinite scrolling](https://baymard.com/blog/external-load-more-vs-pagination-vs-infinite-scrolling)
 - 一行多长：[Baymard：Line length readability](https://baymard.com/blog/line-length-readability)、[W3C《中文排版需求》](https://www.w3.org/TR/clreq/)
 - Google 新闻、Reddit、闲鱼、小红书、Pinterest、LinkedIn 页面：2026-12-02 用 1440 和 1920 宽的浏览器打开看（截图只做参考，不放进仓库；BOSS 直聘没打开成功）
+
+## 20. 实现记录
+
+### 20.1 第一批：框架和动态
+
+- 断点：`web/src/wide.ts` 的 `wide`（≥ 1024）和 `tablet`（≥ 768），都是 `matchMedia`。
+- 左侧栏 `views/plaza/PlazaRail.vue`：城市卡（“切换”、圈里有几个城市和多少公里）、主按钮插槽 `#act`（“发言”、“发闲置”从右下角浮动按钮搬进来）、竖排四个频道、筛选插槽 `#rail`（第二批二手和招聘用）、“我的”（每个频道不同）、页脚规则。侧栏是网格的一项，`position: sticky` 跟着页面停在顶上，太高时自己滚。
+- `PlazaFrame.vue` 电脑上是“左侧栏 216 宽 + 内容区”，最宽 1240；1024–1279 侧栏 196 宽。内容区顶上一行：话题（`#tools`）、搜索、排序（`#sort`）。平板和手机渲染原来的一套（只渲染一份，`data-testid` 不重复）。
+- 卡片列数按内容区宽度：≥ 840 四列、≥ 600 三列、否则两列（方案写的 900 / 640 在别人的主页 1440 宽时只有三列，所以调低）。电脑上鼠标移上去卡片微微抬起，顶上提示“点开看详情”。
+- 弹窗（`plazaOverlay.ts`、`PlazaOverlay.vue`、`App.vue`）：电脑上从列表点卡片，`router.push` 带 `state.over = 列表地址`；`App.vue` 读到 `history.state.over` 且列表页已经加载过，就照旧渲染那份保留的列表，再在上面盖弹窗。网址就是 /p/编号，刷新或直接打开没有 `over`，是独立页面。← → 换上一条、下一条（`router.replace`，快到底时自动读下一页），Esc、✕、点空白、浏览器后退都关掉，关掉后列表位置不变。弹窗打开时列表自己的评论、举报等面板不渲染，交给弹窗。
+- 动态左图右文 `feed/PostPanes.vue`：左边图片或视频（多图左右切、点图放大），右边正文、评论，底部写评论、点赞、“同款”。弹窗和平板以上的独立页面共用；没有图的动态只显示右边一栏，窄一些。
+- 独立页面 `views/plaza/PlazaPage.vue`：≥ 768 代替 `MePage`，顶栏亮“广场”，电脑上左边是广场侧栏，平板上是返回 + 标题；手机仍用 `MePage`。第一批用在动态详情；别人的主页电脑上改成左边资料卡（“返回广场”、屏蔽、举报；自己的主页是隐私设置）、右边 4 列卡片，点卡片同样弹窗。
+- 返回不丢位置：`router.ts` 的 `scrollBehavior` 后退前进时回到原来的位置（等页面高度够了再滚，最多等 1.5 秒），其他跳转照旧不滚。`App.vue` 用 `KeepAlive` 保留动态、新闻、二手、招聘和别人的主页（见第 13 节）。
+- 新文案 7 条（切换、点开看详情、上一条、下一条、看大图、返回广场、有 N 条新动态），12 种语言齐。
+- 测试：`e2e/plazapc.cjs`（1440 × 900 和 390 × 844）放进 CI 和 `make e2e`。
