@@ -32,7 +32,7 @@ function addCountry() {
   const code = newCode.value.trim().toUpperCase()
   if (!s.value || !/^[A-Z]{2}$/.test(code) || s.value.countries.some(c => c.code === code)) return
   s.value.countries.push({ code, jobs_on: true, news_on: true, market: 'view', local_phone: false, market_age: 16, apply_age: 18, perks: [], saved: false, stores: 0,
-    min_wage_block: code === 'AU', hire_only_signup: true })
+    min_wage_block: code === 'AU', hire_only_signup: true, hire_person: true, hire_foreign_phone_hold: true })
   newCode.value = ''
 }
 function togglePerk(c: ChannelCountry, p: string) {
@@ -158,7 +158,7 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
             <thead><tr>
               <th>{{ t('ad.ch.code') }}</th><th>{{ t('ad.ch.stores') }}</th><th>{{ t('ad.ch.jobs_on') }}</th><th>{{ t('ad.ch.apply_age') }}</th>
               <th>{{ t('ad.ch.perks') }}</th><th>{{ t('ad.ch.market') }}</th><th>{{ t('ad.ch.market_age') }}</th><th>{{ t('ad.ch.local_phone') }}</th><th>{{ t('ad.ch.news_on') }}</th>
-              <th>{{ t('ad.ch.wage_block') }}</th><th>{{ t('ad.ch.hire_only') }}</th><th></th>
+              <th>{{ t('ad.ch.wage_block') }}</th><th>{{ t('ad.ch.hire_only') }}</th><th>{{ t('ad.ch.hire_person') }}</th><th>{{ t('ad.ch.foreign_hold') }}</th><th></th>
             </tr></thead>
             <tbody>
               <tr v-for="c in s.countries" :key="c.code" :data-testid="'chs-country-' + c.code">
@@ -176,6 +176,8 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
                 <td><input v-model="c.news_on" type="checkbox" :data-testid="'chs-news-' + c.code" /></td>
                 <td><input v-model="c.min_wage_block" type="checkbox" :data-testid="'chs-wage-block-' + c.code" /></td>
                 <td><input v-model="c.hire_only_signup" type="checkbox" :data-testid="'chs-hire-only-' + c.code" /></td>
+                <td><input v-model="c.hire_person" type="checkbox" :data-testid="'chs-hire-person-' + c.code" /></td>
+                <td><input v-model="c.hire_foreign_phone_hold" type="checkbox" :data-testid="'chs-foreign-hold-' + c.code" /></td>
                 <td><button class="btn sm" :disabled="busy" :data-testid="'chs-save-' + c.code" @click="saveCountry(c)">{{ t('ad.ch.save') }}</button>
                   <span v-if="saved === 'country:' + c.code" class="ok small">✓</span></td>
               </tr>
@@ -198,6 +200,10 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <label class="fld"><span>{{ t('ad.ch.r.job_new_orders') }}</span><input v-model.number="s.rules.job_new_orders" type="number" min="0" max="10000" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.job_new_posts') }}</span><input v-model.number="s.rules.job_new_posts" type="number" min="0" max="50" data-testid="chs-job-new-posts" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.job_sample_pct') }}</span><input v-model.number="s.rules.job_sample_pct" type="number" min="0" max="100" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_live') }}</span><input v-model.number="s.rules.person_jobs_live" type="number" min="1" max="20" data-testid="chs-person-live" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_day') }}</span><input v-model.number="s.rules.person_jobs_day" type="number" min="1" max="20" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_held') }}</span><input v-model.number="s.rules.person_jobs_held" type="number" min="0" max="50" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_sample_pct') }}</span><input v-model.number="s.rules.person_sample_pct" type="number" min="0" max="100" /></label>
         <div class="fld trio"><span>{{ t('ad.ch.r.applies') }}</span>
           <input v-model.number="s.rules.applies_new" type="number" min="0" max="500" /><input v-model.number="s.rules.applies_normal" type="number" min="0" max="500" /><input v-model.number="s.rules.applies_limited" type="number" min="0" max="500" /></div>
         <div class="fld duo"><span>{{ t('ad.ch.r.msgs') }}</span>

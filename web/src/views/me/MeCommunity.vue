@@ -45,7 +45,7 @@ async function send(a: ModAction) {
     <p v-if="!busy && !list.length" class="muted none" data-testid="community-none">{{ t('fd.me_none') }}</p>
     <div v-for="a in list" :key="a.id" class="card act" :class="{ lit: lit === a.id }" data-testid="community-action" :data-action="a.id">
       <div class="row between">
-        <b>{{ t('fd.a.' + a.kind) }}<template v-if="a.kind === 'mute'"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template>
+        <b>{{ t('fd.a.' + a.kind) }}<template v-if="a.kind === 'mute' || a.kind === 'hire_off_customer'"> · {{ a.forever ? t('fd.a_forever') : t('fd.a_until', { day: day(a.until) }) }}</template>
           <template v-if="a.kind === 'cleanup'"> · {{ t('fd.a_removed', { n: a.removed }) }}</template></b>
         <time class="small muted">{{ day(a.at) }}</time>
       </div>

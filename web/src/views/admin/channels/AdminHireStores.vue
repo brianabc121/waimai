@@ -12,6 +12,7 @@ import '../newStoreStrings'
 import { RULES } from '../community/community'
 import { fmtDate } from '../util'
 import { hireStores, resumeHiring, stopHiring, type HireStore } from './channels'
+import AdminHirePersons from './AdminHirePersons.vue'
 
 const q = ref(''), filter = ref('all'), list = ref<HireStore[]>([]), error = ref(''), busy = ref(false), loaded = ref(false)
 let typing = 0
@@ -36,12 +37,18 @@ async function doOn(s: HireStore) {
   try { await resumeHiring(s.branch_id); await load() } catch (e) { error.value = hireError(e) } finally { busy.value = false }
 }
 const FILTERS = ['all', 'open', 'reported', 'off', 'hire_only'] as const
+// stores and merchants, or the people who post for their home (docs/OPEN_HIRING_DESIGN.md §13.3)
+const who = ref<'store' | 'person'>(new URLSearchParams(location.search).get('who') === 'person' ? 'person' : 'store')
 </script>
 
 <template>
   <div class="page hs" data-testid="hire-stores">
     <h2>{{ t('ad.hs.nav') }}</h2>
     <p class="muted small">{{ t('ad.hs.intro') }}</p>
+    <div class="seg who"><button type="button" :class="{ on: who === 'store' }" data-testid="hs-who-store" @click="who = 'store'">{{ t('ad.hs.who_store') }}</button>
+      <button type="button" :class="{ on: who === 'person' }" data-testid="hs-who-person" @click="who = 'person'">{{ t('hp.ad.tab') }}</button></div>
+    <AdminHirePersons v-if="who === 'person'" />
+    <template v-else>
     <div class="row">
       <input v-model="q" class="search" :placeholder="t('ad.hs.search')" data-testid="hs-search" />
       <div class="seg"><button v-for="f in FILTERS" :key="f" type="button" :class="{ on: filter === f }" :data-testid="'hs-f-' + f" @click="filter = f">{{ t('ad.hs.f.' + f) }}</button></div>
@@ -73,6 +80,7 @@ const FILTERS = ['all', 'open', 'reported', 'off', 'hire_only'] as const
         </tbody>
       </table>
     </div>
+    </template>
 
     <div v-if="off.store" class="modal-mask" @click.self="off.store = null">
       <form class="modal" data-testid="hs-off-form" @submit.prevent="doOff">
@@ -94,11 +102,13 @@ const FILTERS = ['all', 'open', 'reported', 'off', 'hire_only'] as const
 <style scoped>
 .hs { display: grid; gap: 12px; max-width: 1100px; }
 .hs h2 { margin: 0; }
+.seg.who { justify-self: start; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
 .search { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 220px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
-.seg button { border: 0; background: none; padding: 5px 12px; cursor: pointer; font: inherit; }
+.seg button { border: 0; border-inline-end: 1px solid var(--line); background: none; color: var(--ink); padding: 5px 12px; cursor: pointer; font: inherit; }
+.seg button:last-child { border-inline-end: 0; }
 .seg button.on { background: var(--brand); color: #fff; }
 .tbl-wrap { overflow-x: auto; }
 .tbl td { vertical-align: top; }

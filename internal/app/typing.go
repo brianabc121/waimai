@@ -124,6 +124,12 @@ func (a *App) CustomerTyping(ctx context.Context, customerID int64, kind string,
 			return err
 		}
 		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, t)
+	case InboxHiring:
+		t, err := a.MyHiringThread(ctx, customerID, id)
+		if err != nil {
+			return err
+		}
+		return a.DealTyping(ctx, DealParty{CustomerID: customerID}, t)
 	}
 	return ErrValidation("this conversation has no typing")
 }
@@ -235,6 +241,9 @@ func (a *App) DealTyping(ctx context.Context, p DealParty, threadID int64) error
 	case t.BranchID != 0:
 		ev = Event{BranchID: t.BranchID, Typing: ty}
 	default:
+		if t.ApplicationID != 0 { // to the person who posted the job: their side of it
+			ty.Kind = InboxHiring
+		}
 		ev = Event{CustomerID: t.SellerID, Typing: ty}
 	}
 	return a.tellTyping(ctx, t.sideOf(p)+"d"+idStr(threadID), ev)

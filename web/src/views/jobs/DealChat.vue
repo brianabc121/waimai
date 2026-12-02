@@ -6,7 +6,7 @@
 // be reported.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { intlTag, locale, t } from '../../i18n'
+import { has, intlTag, locale, t } from '../../i18n'
 import {
   DEAL_REPORT_REASONS, blockDeal, jobError, reactDeal, readDeal, recallDeal, reportDeal, riskText, sendDeal, timeText,
   type DealMessage, type DealQuote, type DealSide, type DealView, type Interview,
@@ -38,8 +38,11 @@ const props = defineProps<{
   draftKey?: string // the customer's: where the words not sent are kept on this device
   unread?: number // the other side's messages not read when it opened: the line over them
   typingKey?: string // where "正在输入…" of the other side is heard: deal:<thread>, job:<application>
+  // a person posted the job (docs/OPEN_HIRING_DESIGN.md §7.4, §8): their words
+  // for the poster, the interview's three places, "想先在见面点见"
+  person?: boolean
 }>()
-const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
+const emit = defineEmits<{ changed: []; interview: [reply: 'ok' | 'change' | 'meet', note: string]; phone: []; meet: [id: number, ok: boolean] }>()
 
 const body = ref(''), busy = ref(false), error = ref(''), note = ref('')
 const reporting = ref<number | null>(null)
@@ -62,6 +65,11 @@ const pics = computed<ViewPic[]>(() => props.deal.messages.filter(m => m.kind ==
 // a listing's conversation says who did what (both sides are people)
 const who = (m: { sender: string; mine: boolean }) => props.deal.kind === 'listing' && m.sender !== 'system'
   ? (m.mine ? t('dl.you') : t('dl.them')) + (/^(zh|ja)/.test(locale.value) ? '' : ' ') : ''
+// a text of a person's job, where it says "the store" otherwise
+const pt = (key: string, args: Record<string, string | number> = {}) => t(props.person && has(key + '_p') ? key + '_p' : key, args)
+const replied = (r: string) => r === 'ok' ? t('dl.iv.replied_ok') : r === 'meet' ? t('dl.iv.replied_meet') : pt('dl.iv.replied_change')
+// the place of an interview: a person's at the place of work, a place to meet or a public place
+const placeLine = (d: Record<string, any>) => d.place && d.place !== 'work' ? [t('dl.iv.place.' + d.place), d.name, d.address].filter(Boolean).join(' · ') : d.address
 const lastMeet = computed(() => [...props.deal.messages].reverse().find(m => m.kind === 'meet')?.id ?? 0)
 
 async function send() {
@@ -177,7 +185,7 @@ function key(e: KeyboardEvent) {
         <div v-if="m.id === newId" class="ix-new" data-new data-testid="deal-new-line">{{ t('ix.new_line_1') }}</div>
         <!-- what happened: centred -->
         <div v-if="m.kind === 'event'" class="ev" data-testid="deal-event" :data-event="m.data.event">
-          {{ who(m) }}{{ t('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
+          {{ who(m) }}{{ pt('dl.ev.' + m.data.event, { title: m.data.title ?? '' }) }}<template v-if="m.body"> · {{ m.body }}</template></div>
         <!-- the platform's warning, to one side -->
         <div v-else-if="m.kind === 'tip'" class="tip" data-testid="deal-tip">
           <b>⚠ {{ t('dl.tip') }}</b><p v-for="tg in m.data.tags ?? []" :key="tg">{{ riskText(tg) }}</p></div>
@@ -186,19 +194,20 @@ function key(e: KeyboardEvent) {
           <div class="ivc" data-testid="deal-interview">
             <b>📅 {{ t('dl.iv.title') }}</b>
             <p><span>{{ t('dl.iv.at') }}</span>{{ timeText(m.data.at) }}</p>
-            <p><span>{{ t('dl.iv.where') }}</span>{{ m.data.address }}
-              <a v-if="m.data.lat != null && m.data.lng != null" :href="googleMapsLink(m.data.lat, m.data.lng)" target="_blank" rel="noopener">{{ t('dl.iv.nav') }}</a></p>
+            <p data-testid="deal-iv-place" :data-place="m.data.place || 'work'"><span>{{ t('dl.iv.where') }}</span><em class="pl">{{ placeLine(m.data) }}
+              <a v-if="m.data.lat != null && m.data.lng != null" :href="googleMapsLink(m.data.lat, m.data.lng)" target="_blank" rel="noopener">{{ t('dl.iv.nav') }}</a></em></p>
             <p v-if="m.data.who"><span>{{ t('dl.iv.who') }}</span>{{ m.data.who }}</p>
             <p v-if="m.data.bring"><span>{{ t('dl.iv.bring') }}</span>{{ m.data.bring }}</p>
-            <small class="muted">{{ t('dl.iv.note') }}</small>
+            <small class="muted">{{ t(person ? 'dl.iv.note_p' : 'dl.iv.note') }}</small>
             <template v-if="side === 'customer' && m.id === lastInterview && status === 'interview'">
-              <div v-if="interview?.reply" class="done small">{{ t(interview.reply === 'ok' ? 'dl.iv.replied_ok' : 'dl.iv.replied_change') }}</div>
+              <div v-if="interview?.reply" class="done small" data-testid="iv-replied" :data-reply="interview.reply">{{ replied(interview.reply) }}</div>
               <div v-else-if="askingChange" class="chg">
                 <input v-model="changeNote" maxlength="100" :placeholder="t('dl.iv.change_ph')" data-testid="iv-change-note" />
                 <button type="button" class="btn small" data-testid="iv-change-send" @click="changeTime">{{ t('dl.send') }}</button>
               </div>
               <div v-else class="acts">
                 <button type="button" class="btn small" data-testid="iv-change" @click="askingChange = true">{{ t('dl.iv.change') }}</button>
+                <button v-if="person && m.data.place !== 'meet'" type="button" class="btn small" data-testid="iv-meet" @click="emit('interview', 'meet', '')">{{ t('dl.iv.meet') }}</button>
                 <button type="button" class="btn primary small" data-testid="iv-ok" @click="emit('interview', 'ok', '')">{{ t('dl.iv.ok') }}</button>
               </div>
             </template>
@@ -226,13 +235,15 @@ function key(e: KeyboardEvent) {
         </div>
         <!-- the store asks for the phone number -->
         <div v-else-if="m.kind === 'phone_ask'" class="ev ask" data-testid="deal-phone-ask">
-          <template v-if="side === 'customer'">{{ t('dl.phone_ask') }}
+          <template v-if="side === 'customer'">{{ pt('dl.phone_ask') }}
             <button v-if="!phoneSent" type="button" class="btn primary small" data-testid="deal-give-phone" @click="emit('phone')">{{ t('dl.phone_give') }}</button>
-            <span v-else class="muted"> · {{ t('dl.phone_given') }}</span></template>
+            <span v-else class="muted"> · {{ pt('dl.phone_given') }}</span></template>
           <template v-else>{{ t('dl.phone_ask_store') }}</template>
         </div>
         <div v-else-if="m.kind === 'hired' || m.kind === 'rejected'" class="ev big" :data-testid="'deal-' + m.kind">
-          {{ t(side === 'customer' ? 'dl.' + m.kind : 'dl.' + m.kind + '_store') }}</div>
+          {{ side !== 'customer' ? t('dl.' + m.kind + '_store') : m.kind === 'hired' && m.data?.person ? t('dl.hired_p') : t('dl.' + m.kind) }}
+          <!-- a person's live-in job: the law of the country (§8) -->
+          <small v-if="m.kind === 'hired' && m.data?.live_in" class="law" data-testid="deal-hired-law">{{ has('dl.hired_live_in_' + m.data.country) ? t('dl.hired_live_in_' + m.data.country) : t('dl.hired_live_in') }}</small></div>
         <!-- a recalled message: a line, with the words back to the box for its sender (§6.9) -->
         <div v-else-if="m.recalled" class="ev ix-recalled" data-testid="deal-recalled" :data-mid="m.id" :data-mine="m.mine">
           {{ t(m.mine ? 'ix.recalled_me' : 'ix.recalled_them') }}
@@ -298,6 +309,7 @@ function key(e: KeyboardEvent) {
 .ev { justify-self: center; max-width: 86%; text-align: center; font-size: 12px; color: #6b5a48; background: #f2ebe0; border-radius: 10px; padding: 4px 10px; }
 .ev.ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .ev.big { font-size: 13px; background: #fff3dc; color: #7a4c00; padding: 8px 12px; }
+.ev.big .law { display: block; margin-top: 4px; font-size: 12px; color: #6b5a48; }
 .tip { border: 1px solid #f0c27a; background: #fff8e8; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #7a4c00; }
 .tip p { margin: 4px 0 0; }
 .row { display: flex; }
@@ -317,6 +329,7 @@ function key(e: KeyboardEvent) {
 .ivc { width: min(320px, 86%); display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #e6c98f; font-size: 14px; }
 .ivc p { margin: 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .ivc p span { color: var(--muted); min-width: 44px; }
+.ivc p .pl { flex: 1; min-width: 0; font-style: normal; overflow-wrap: anywhere; }
 .ivc .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .ivc .chg { display: flex; gap: 6px; margin-top: 6px; }
 .ivc .chg input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }

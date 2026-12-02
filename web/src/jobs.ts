@@ -15,6 +15,9 @@ export interface JobStore {
   // a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §5.3): "商家", the
   // people it hired here, its industry, its page
   hire_only?: boolean; hires?: number; industry?: string; slug?: string
+  // a person posting for their home or a one-off job (docs/OPEN_HIRING_DESIGN.md §8):
+  // "个人发布 · 手机号已验证 · 在平台 1 年 · 招过 1 次人"; district: the area of the place of work
+  person?: boolean
 }
 // a one-off job's day (§6.2)
 export interface GigDate { date: string; start: string; end: string }
@@ -24,6 +27,8 @@ export interface JobCard {
   perks: string[]; langs: JobLang[]; experience: string; permit: string; at: string; phase: string
   store: JobStore; distance_m?: number; status?: string
   gig_dates?: GigDate[]; gig_hours?: number
+  // store or person; live_in: living in the employer's home (§6.2)
+  poster?: string; live_in?: boolean
 }
 export interface JobDetail extends JobCard {
   shifts: JobShift[]; hours_note?: string; days_week?: number; hours_week?: number; body: string; lang: string
@@ -49,7 +54,12 @@ export interface SeekerCard {
   area: string; lat?: number; lng?: number; langs: JobLang[]; experience: SeekerExp[]; intro: string
   age_ok: boolean; updated_at?: string
 }
-export interface Interview { at: string; who: string; bring: string; address: string; lat?: number; lng?: number; reply: '' | 'ok' | 'change' }
+// place: a person's interview is at the place of work, a place to meet or
+// a public place (docs/OPEN_HIRING_DESIGN.md §8); name: the place's name
+export interface Interview {
+  at: string; who: string; bring: string; address: string; lat?: number; lng?: number; reply: '' | 'ok' | 'change' | 'meet'
+  place?: string; name?: string; spot?: number
+}
 export interface DealMessage {
   id: number; sender: 'customer' | 'other' | 'system'; mine: boolean; kind: string; body: string
   data: Record<string, any>; risk?: string[]; lang?: string; at: string; removed?: boolean; by?: string
@@ -82,11 +92,11 @@ export const SEEKER_SPANS = ['m3', 'm6', 'y1', 'y2', 'y3', 'y5'] as const
 export const HIRE_LANGS = ['zh', 'yue', 'nan', 'hak', 'en', 'tl', 'th', 'vi', 'ms', 'id', 'km', 'my', 'ja', 'ko'] as const
 // the perks the channel's filter offers (every country has them)
 export const FILTER_PERKS = ['meals', 'housing', 'transport', 'tips'] as const
-export const JOB_REPORT_REASONS = ['fee', 'place', 'pay', 'discrim', 'harass', 'scam', 'filled', 'other'] as const
+export const JOB_REPORT_REASONS = ['fee', 'place', 'pay', 'discrim', 'harass', 'scam', 'impersonate', 'filled', 'other'] as const
 export const DEAL_REPORT_REASONS = ['scam', 'harass', 'sexual', 'privacy', 'other'] as const
 
 // ---- anyone ----
-export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
+export interface JobAsk { lat?: number; lng?: number; cat?: string; ind?: string; poster?: string; q?: string; sort?: string; kind?: string; perks?: string[]; lang?: string; min_pay?: number; min_unit?: string; km?: number; offset?: number
   // the plaza's city (docs/PLAZA_RADIUS_DESIGN.md §6.5); far: past its circle
   plaza?: number; far?: 1 }
 function query(a: Record<string, unknown>): string {
@@ -140,7 +150,7 @@ export const myApplications = () => get<{ applications: MyApplication[] }>('/cus
 const mine = (id: number) => `/customer/job-applications/${id}`
 export const myApplication = (id: number) => get<MyApplicationView>(mine(id))
 export const withdraw = (id: number) => post(mine(id) + '/withdraw')
-export const replyInterview = (id: number, reply: 'ok' | 'change', note = '') => post(mine(id) + '/interview-reply', { reply, note })
+export const replyInterview = (id: number, reply: 'ok' | 'change' | 'meet', note = '') => post(mine(id) + '/interview-reply', { reply, note })
 export const sharePhone = (id: number) => post(mine(id) + '/share-phone')
 export const dealUnread = () => get<{ unread: number }>('/customer/deals/unread')
 
@@ -261,6 +271,7 @@ export function tagsOf(j: JobCard): { text: string; hot?: boolean; gig?: boolean
     return out
   }
   const out: { text: string; hot?: boolean; gig?: boolean }[] = [{ text: kindName(j.kind) }]
+  if (j.live_in) out.push({ text: t('jb.p.live_in'), hot: true })
   for (const p of j.perks) if (p === 'meals' || p === 'housing') out.push({ text: perkName(p), hot: true })
   if (j.langs.length) out.push({ text: j.langs.slice(0, 2).map(l => langName(l.code)).join(' / ') })
   out.push({ text: t('jb.exp.' + j.experience) })
@@ -270,6 +281,7 @@ export function tagsOf(j: JobCard): { text: string; hot?: boolean; gig?: boolean
 // storeTrust: "认证门店：在平台真实营业 2 年，完成 1.2 万单", "新店 · 开业 12 天",
 // or of a merchant who only hires "只招人 · 开店 2 个月 · 招过 4 次人" (§8)
 export function storeTrust(s: JobStore): string {
+  if (s.person) return personLine(s.days, s.hires ?? 0)
   if (s.hire_only) return hireOnlyLine(s.days, s.hires ?? 0)
   if (s.new) return t('jb.new_store', { n: s.days })
   return t('jb.cert_long', { time: spanText(s.days), orders: countText(s.orders) })
@@ -277,6 +289,17 @@ export function storeTrust(s: JobStore): string {
 export const spanText = (days: number) => days >= 365 ? t('jb.years', { n: Math.floor(days / 365) }) : days >= 30 ? t('jb.months', { n: Math.floor(days / 30) }) : t('jb.days', { n: days })
 export const hireOnlyLine = (days: number, hires: number) =>
   [t('jb.ho.only'), days < 1 ? t('jb.ho.today') : t('jb.ho.since', { time: spanText(days) }), hires ? t('jb.ho.hires', { n: hires }) : t('jb.ho.no_hires')].join(' · ')
+// personLine: "手机号已验证 · 在平台 1 年 · 招过 1 次人" (§8)
+export const personLine = (days: number, hires: number) =>
+  [t('jb.ho.phone_ok'), days < 1 ? t('jb.p.today') : t('jb.p.since', { time: spanText(days) }), hires ? t('jb.ho.hires', { n: hires }) : t('jb.ho.no_hires')].join(' · ')
+// promiseText: the platform's promise, by who posted the job (§8)
+export const promiseText = (s: JobStore) => s.person ? t('jb.p.promise') : s.hire_only ? t('jb.ho.promise') : t('jb.promise_text')
+// the person's place: "San Lorenzo, Makati 一带"
+export const personArea = (s: JobStore) => {
+  // the city only when the area does not already name it ("Makati · San Lorenzo", Makati)
+  const area = s.district && s.city && s.district.toLowerCase().includes(s.city.toLowerCase()) ? s.district : [s.district, s.city].filter(Boolean).join(', ')
+  return t('jb.p.area', { area })
+}
 export const countText = (n: number) => new Intl.NumberFormat(intlTag(), { notation: n >= 10000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(n)
 export const distText = (m?: number) => m === undefined ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`
 
@@ -320,6 +343,7 @@ export function jobError(e: unknown): string {
     case 'PHONE_NOT_VERIFIED': return t('fd.e_login')
     case 'GIG_DATES': return t('jb.e.gig_dates')
     case 'CATEGORY_NOT_MERCHANT': return t('jb.e.cat_person')
+    case 'OWN_JOB': return t('jb.e.own_job')
   }
   return e.message
 }
@@ -487,6 +511,9 @@ extend({
   'jb.steps': ['已投递,已查看,沟通中,约面试,已录用', 'Sent,Read,Talking,Interview,Hired'],
   'jb.withdraw': ['撤回投递', 'Withdraw'], 'jb.withdraw_confirm': ['撤回后店家那边显示“已撤回”，名片副本删除。确定撤回？', 'The store will see it withdrawn and your card copy is deleted. Withdraw?'],
   'jb.share_phone_now': ['把手机号给店家', 'Give the store my phone'], 'jb.phone_shared': ['手机号已给店家', 'The store has your phone'],
+  'jb.share_phone_now_p': ['把手机号给发布人', 'Give the poster my phone'], 'jb.phone_shared_p': ['手机号已给发布人', 'The poster has your phone'],
+  'jb.share_phone_p': ['同时把手机号给发布人', 'Give the poster my phone number too'],
+  'jb.share_phone_hint_p': ['默认不给，发布人只能在应聘会话里找你', 'Off by default: the poster can only write to you here'],
   'jb.view_job': ['看职位', 'See the job'],
   // the conversation (§6.4, §7.5, §8.4)
   'dl.ph': ['写消息…', 'Write a message…'], 'dl.send': ['发送', 'Send'],
@@ -594,4 +621,33 @@ extend({
   'jb.post.no_agent': ['替别人招人（中介、代招）不能在这里发', 'Agencies and hiring for others may not post here'],
   'jb.e.gig_dates': ['临时工要写哪几天（最多 14 天）、几点到几点，还有大约几个小时', 'A one-off job needs its days (up to 14), the times and about how many hours'],
   'jb.e.cat_person': ['这个岗位商家不能发，换一个岗位', 'Businesses cannot post this kind of job; choose another'],
+  // a person posting (docs/OPEN_HIRING_DESIGN.md §6.1, §8)
+  'jb.post.person': ['家里或个人请人', 'For my home or a one-off job'],
+  'jb.post.person_sub': ['请保姆、钟点工、家教、司机、师傅、临时帮手；用你的顾客账号发', 'A helper, cleaner, tutor, driver, handyman or a hand for a day; post from your customer account'],
+  'jb.p.badge': ['个人发布', 'Posted by a person'], 'jb.p.since': ['在平台 {time}', 'Here {time}'], 'jb.p.today': ['今天加入', 'Joined today'],
+  'jb.p.area': ['{area} 一带', 'Around {area}'],
+  'jb.p.area_note': ['这是个人发布的职位：对外只显示大概位置，约面试时才给准确地址', 'Posted by a person: only the area shows; the exact address comes with the interview'],
+  'jb.p.promise': ['发布人不能向你收任何费用 · 准确地址约面试时才给你 · 第一次见面可以选见面点 · 不要交出护照和证件原件 · 遇到收费、刷单、借卡，马上举报',
+    'The poster may not ask you for any money · The exact address comes with the interview · You can meet first at a meeting point · Never hand over your passport or papers · Report anyone asking for money, fake orders or your bank card'],
+  'jb.p.note': ['个人发布：平台验证过对方的手机号，没核对身份', 'Posted by a person: we checked their phone, not who they are'],
+  'jb.p.apply_note': ['这是个人发布的职位。平台验证过对方的手机号，没核对身份。第一次见面可以约在见面点，不要交押金和证件。',
+    'This job was posted by a person. We checked their phone, not who they are. You can meet first at a meeting point; never pay a deposit or hand over papers.'],
+  'jb.p.live_in': ['住家', 'Live-in'],
+  'jb.f.poster': ['发布人', 'Posted by'], 'jb.f.poster_merchant': ['商家', 'Businesses'], 'jb.f.poster_person': ['个人', 'People'],
+  'jb.r.impersonate': ['冒充别的公司或别人', 'Pretends to be another company or person'],
+  'jb.e.own_job': ['这是你自己发的职位', 'This is your own job'],
+  'dl.ev.person_job': ['这是个人发布的职位。平台验证过对方的手机号，没核对身份。第一次见面可以约在见面点，不要交押金和证件。',
+    'This job was posted by a person. We checked their phone, not who they are. You can meet first at a meeting point; never pay a deposit or hand over papers.'],
+  'dl.ev.seen_p': ['发布人已查看你的名片', 'The poster read your card'],
+  'dl.ev.interview_meet': ['想先在见面点见', 'Would like to meet first at a meeting point'],
+  'dl.iv.meet': ['想先在见面点见', 'Meet at a meeting point first'],
+  'dl.iv.replied_meet': ['已请对方改在见面点', 'Asked to meet at a meeting point'],
+  'dl.iv.replied_change_p': ['已请发布人改时间', 'Asked for another time'],
+  'dl.iv.note_p': ['第一次见面可以选见面点。不要交钱，不要交出护照和证件原件。', 'You can meet first at a meeting point. Never pay, never hand over your passport or papers.'],
+  'dl.iv.place.work': ['工作地点', 'Place of work'], 'dl.iv.place.meet': ['见面点', 'Meeting point'], 'dl.iv.place.public': ['公共场所', 'Public place'],
+  'dl.phone_ask_p': ['发布人想要你的手机号', 'The poster asks for your phone number'],
+  'dl.phone_given_p': ['已给发布人手机号', 'You gave your phone number'],
+  'dl.hired_p': ['恭喜，你被录用了！上班的时间和细节请和发布人在这里确认。', 'You are hired! Settle the start and the details with the poster here.'],
+  'dl.hired_live_in': ['住家岗位按当地法律要签书面合同，介绍费不能向你收。', 'A live-in job needs a written contract under local law, and no one may charge you a placement fee.'],
+  'dl.hired_live_in_PH': ['按菲律宾《家政工人法》（Kasambahay Law）要签书面合同，介绍费不能向你收。', 'Under the Philippine Kasambahay Law you get a written contract, and no one may charge you a placement fee.'],
 })

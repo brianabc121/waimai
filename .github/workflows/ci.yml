@@ -170,6 +170,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/jobs.cjs
       - name: "Jobs for every industry: sign up only to hire, a one-off job, the merchant's page, start selling"
         run: node -r ./e2e/patient-login.cjs e2e/openhiring.cjs
+      - name: "Jobs posted by people: post, the door kept, apply, meet, hire, stop"
+        run: node -r ./e2e/patient-login.cjs e2e/personhiring.cjs
       - name: The plaza nearby
         run: node -r ./e2e/patient-login.cjs e2e/plaza.cjs
       - name: "Second-hand: list, find, chat, meet, sold"

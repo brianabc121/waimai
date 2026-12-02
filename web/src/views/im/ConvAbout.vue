@@ -69,6 +69,7 @@ const lines = computed<string[]>(() => {
     case 'group': return r.group ? [t('ix.members', { n: r.group.members })] : []
     case 'deal': return r.deal ? [r.deal.listing.title, t(r.deal.side === 'seller' ? 'ix.ab_you_sell' : 'ix.ab_you_buy')] : []
     case 'job': return r.job ? [r.job.job.title] : []
+    case 'hiring': return r.hiring ? [r.hiring.job_title] : []
     default: return []
   }
 })
@@ -79,6 +80,7 @@ const about = computed(() => {
   if (r.kind === 'store' && r.store?.slug) return { to: storePath(r.store.slug), label: t('ix.ab_order'), icon: 'bag' }
   if (r.kind === 'deal' && r.deal) return { to: `/market/${r.deal.listing.id}`, label: t('ix.ab_listing'), icon: 'bag' }
   if (r.kind === 'job' && r.job) return { to: `/jobs/${r.job.job.id}`, label: t('ix.ab_job'), icon: 'bag' }
+  if (r.kind === 'hiring' && r.hiring) return { to: `/jobs/${r.hiring.job_id}`, label: t('ix.ab_job'), icon: 'bag' }
   if (r.kind === 'group') return { to: `${link.value}?info=1`, label: t('grp.info'), icon: 'info' }
   if (r.kind === 'rider' && r.rider?.token) return { to: `/o/${r.rider.token}`, label: t('ix.ab_the_order'), icon: 'bag' }
   return null
@@ -161,7 +163,7 @@ const go = (to: string) => { void router.push(to) }
         <button v-if="canDelete(row)" type="button" class="ab-row bad" data-testid="about-delete" @click="remove">
           <span>{{ t('ix.ab_delete') }}</span><span class="muted">{{ t('ix.ab_only_me') }}</span></button>
       </section>
-      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
+      <p v-if="row.kind === 'rider' || row.kind === 'deal' || row.kind === 'job' || row.kind === 'hiring'" class="muted small ab-foot">{{ t('ix.ab_block_there') }}</p>
     </template>
     <p v-else-if="!error" class="muted ab-gone">{{ t('loading') }}</p>
     <ChatReport v-if="reporting && row?.store?.slug" :path="`/customer/chats/${row.store.slug}/report`" :title="t('ch.report_store')" optout

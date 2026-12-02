@@ -892,8 +892,9 @@ func (p *page) jobs() (*PageHead, error) {
 		return nil, err
 	}
 	var countries []string
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT b.country_code), '{}') FROM hire_posts j JOIN branches b ON b.id = j.branch_id
-		WHERE j.status = 'published' AND j.phase = 'open' AND coalesce(b.country_code, '') <> ''`).Scan(&countries); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT c), '{}') FROM (SELECT CASE WHEN j.poster = 'person' THEN j.country_code ELSE b.country_code END c
+		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.status = 'published' AND j.phase = 'open') x WHERE coalesce(c, '') <> ''`).
+		Scan(&countries); err != nil {
 		return nil, err
 	}
 	langs := indexLangs(countries, nil)
@@ -964,6 +965,9 @@ func (p *page) job(id int64) (*PageHead, error) {
 	if !open {
 		// filled, closed or out of date: shown, not listed, no JobPosting (§5.4)
 		h.Robots = robotsNoIndex
+	}
+	if d.Store.Person {
+		return p.personJob(h, d)
 	}
 	br, err := a.BranchByID(ctx, d.branchID)
 	if err != nil {
@@ -1052,6 +1056,69 @@ func (p *page) job(id int64) (*PageHead, error) {
 	if open {
 		h.JSONLD = p.jobLD(d, br, store, storeHref, perks, langs, hours)
 	}
+	return h, nil
+}
+
+// personJob is the page of a job a person posted (docs/OPEN_HIRING_DESIGN.md
+// §10): listed like the others, but with the area only, no link to the
+// poster and no JobPosting (there is no company to name).
+func (p *page) personJob(h *PageHead, d *JobDetail) (*PageHead, error) {
+	place := strings.Join(nonEmpty(d.Store.District, d.Store.City), " · ")
+	in := ""
+	if pl := firstOf(d.Store.District, d.Store.City); pl != "" {
+		in = p.t("sys.seo.store_in", "place", pl)
+	}
+	pay := p.pay(d.PayMin, d.PayMax, d.PayUnit, d.Currency)
+	kind := p.t("sys.seo.jb.kind." + d.Kind)
+	h.Title = p.t("sys.seo.job_title", "title", d.Title, "store", d.Store.Name, "in", in)
+	h.Description = seoClip(strings.Join(nonEmpty(kind, pay, place, oneLine(d.Body)), " · "), p.lang)
+	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = p.t("sys.seo.brand"), h.Title, h.Description, h.Canonical
+	if len(d.Photos) > 0 {
+		h.OGImage = p.abs(d.Photos[0].URL)
+	}
+	var perks, langs, hours []string
+	for _, k := range d.Perks {
+		perks = append(perks, p.t("sys.seo.jb.perk."+k))
+	}
+	for _, l := range d.Langs {
+		langs = append(langs, p.t("sys.seo.jb.lang."+l.Code)+" ("+p.t("sys.seo.jb.level."+l.Level)+")")
+	}
+	if d.DaysWeek > 0 {
+		hours = append(hours, p.t("sys.seo.jb.days_week", "n", strconv.Itoa(d.DaysWeek)))
+	}
+	if d.HoursWeek > 0 {
+		hours = append(hours, p.t("sys.seo.jb.hours_week", "n", strconv.Itoa(d.HoursWeek)))
+	}
+	for _, g := range d.GigDates {
+		hours = append(hours, g.Date+" "+g.Start+"–"+g.End)
+	}
+	if d.HoursNote != "" {
+		hours = append(hours, d.HoursNote)
+	}
+	sep := p.t("sys.seo.sep")
+	v := fsJobPage{Title: d.Title, Store: fsLink{Text: d.Store.Name + " · " + p.t("sys.seo.jb.person")},
+		Line:    strings.Join(nonEmpty(kind, p.t("sys.seo.jb.headcount", "n", strconv.Itoa(d.Headcount))), " · "),
+		Pay:     pay + suffix(" · ", d.PayNote),
+		Crumbs:  []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}, {Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")}},
+		BodyTag: p.t("sys.seo.jb.body"), Body: d.Body}
+	add := func(label, text string) {
+		if text != "" {
+			v.Facts = append(v.Facts, fsFact{Label: label, Text: text})
+		}
+	}
+	add(p.t("sys.seo.jb.place"), place)
+	add(p.t("sys.seo.jb.hours"), strings.Join(hours, sep))
+	add(p.t("sys.seo.jb.perks"), strings.Join(perks, sep))
+	add(p.t("sys.seo.jb.langs"), strings.Join(langs, sep))
+	add(p.t("sys.seo.jb.experience"), p.t("sys.seo.jb.exp."+d.Experience))
+	add(p.t("sys.seo.jb.permit"), p.t("sys.seo.jb.permit."+d.Permit))
+	v.Facts = append(v.Facts, fsFact{Text: p.t("sys.seo.jb.expires", "day", d.Expires.UTC().Format("2006-01-02"))})
+	for i, ph := range d.Photos {
+		if i < 3 {
+			v.Photos = append(v.Photos, p.abs(ph.URL))
+		}
+	}
+	h.Body = render(fsJobTpl, v)
 	return h, nil
 }
 

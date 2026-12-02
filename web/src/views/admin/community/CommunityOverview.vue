@@ -83,7 +83,7 @@ const sum = computed(() => cities.value.reduce((s, x) => ({ views: s.views + x.v
           <div class="tile"><span class="l">{{ t('cy.ov.mk_sold') }}</span><b data-testid="cyo-mk-sold">{{ mk.sold }}</b><small>{{ t('cy.ov.mk_rate', { pct: pct(mk.sold, mk.listings) }) }}</small></div>
           <div class="tile"><span class="l">{{ t('cy.ov.mk_deals') }}</span><b>{{ mk.deals }}</b></div>
           <div class="tile"><span class="l">{{ t('cy.ov.mk_tips') }}</span><b>{{ mk.tips }}</b></div>
-          <div class="tile"><span class="l">{{ t('cy.ov.mk_jobs') }}</span><b data-testid="cyo-mk-jobs">{{ mk.jobs }}</b></div>
+          <div class="tile"><span class="l">{{ t('cy.ov.mk_jobs') }}</span><b data-testid="cyo-mk-jobs">{{ mk.jobs }}</b><small class="by" data-testid="cyo-mk-jobs-by">{{ t('cy.ov.mk_jobs_by', { s: mk.jobs_store ?? 0, h: mk.jobs_hire_only ?? 0, p: mk.jobs_person ?? 0 }) }}</small></div>
           <div class="tile"><span class="l">{{ t('cy.ov.mk_applies') }}</span><b data-testid="cyo-mk-applies">{{ mk.applies }}</b></div>
           <div class="tile"><span class="l">{{ t('cy.ov.mk_hired') }}</span><b>{{ mk.hired }}</b><small>{{ t('cy.ov.mk_hire_rate', { pct: pct(mk.hired, mk.applies) }) }}</small></div>
         </div>

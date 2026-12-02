@@ -29,6 +29,7 @@ const (
 	InboxGroup   = "group"   // chat_groups.id
 	InboxDeal    = "deal"    // deal_threads.id (a listing)
 	InboxJob     = "job"     // hire_applications.id
+	InboxHiring  = "hiring"  // hire_applications.id, the person who posted the job's side
 	InboxNotices = "notices" // 0: order updates, answers and wallet changes
 )
 
@@ -68,6 +69,7 @@ type InboxRow struct {
 	Group  *MyGroup       `json:"group,omitempty"`
 	Deal   *DealRow       `json:"deal,omitempty"`
 	Job    *MyApplication `json:"job,omitempty"`
+	Hiring *HiringConv    `json:"hiring,omitempty"`
 	Notice *Message       `json:"notice,omitempty"`
 
 	pinnedAt time.Time
@@ -158,6 +160,7 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 	}
 	var deals []*DealRow
 	var jobs []*MyApplication
+	var hiring []*HiringConv
 	var notice *Message
 	var notices int
 	if scope == nil { // the mall's own: never on a store's page
@@ -165,6 +168,9 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 			return nil, err
 		}
 		if jobs, err = a.MyJobApplications(ctx, customerID); err != nil {
+			return nil, err
+		}
+		if hiring, err = a.MyHiringConvs(ctx, customerID); err != nil {
 			return nil, err
 		}
 		if notice, notices, err = a.latestNotice(ctx, customerID); err != nil {
@@ -250,6 +256,16 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 		}
 		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, false)
 	}
+	for _, h := range hiring {
+		r := &InboxRow{Kind: InboxHiring, ID: h.ID, At: h.LastAt, Unread: h.Unread, red: h.Unread, Hiring: h}
+		var archiveAt *time.Time
+		// hired stays on the list: the start and the details are settled here
+		switch h.Status {
+		case "rejected", "withdrawn", "closed":
+			r.Closed, archiveAt = !h.Open, &h.LastAt
+		}
+		in.add(r, prefs[inboxKey(r.Kind, r.ID)], now, archiveAt, false)
+	}
 	if notice != nil {
 		r := &InboxRow{Kind: InboxNotices, At: notice.CreatedAt, Unread: notices, red: notices, Notice: notice}
 		in.add(r, prefs[inboxKey(r.Kind, 0)], now, nil, false)
@@ -332,7 +348,7 @@ func (a *App) inboxUnread(ctx context.Context, customerID int64) (*Unread, error
 		return nil, err
 	}
 	u := &Unread{Support: in.parts[InboxSupport], Riders: in.parts[InboxRider], Groups: in.parts[InboxGroup],
-		Deals: in.parts[InboxDeal] + in.parts[InboxJob], Notices: in.parts[InboxNotices], Total: in.Unread}
+		Deals: in.parts[InboxDeal] + in.parts[InboxJob] + in.parts[InboxHiring], Notices: in.parts[InboxNotices], Total: in.Unread}
 	u.Chats = u.Total - u.Notices
 	return u, nil
 }
@@ -484,6 +500,8 @@ func (a *App) inboxOwns(ctx context.Context, customerID int64, kind string, conv
 		sql = `SELECT EXISTS (SELECT 1 FROM deal_threads WHERE kind='listing' AND id=$2 AND (customer_id=$1 OR seller_id=$1))`
 	case InboxJob:
 		sql = `SELECT EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND id=$2)`
+	case InboxHiring:
+		sql = `SELECT EXISTS (SELECT 1 FROM hire_applications WHERE poster_id=$1 AND id=$2)`
 	case InboxSupport:
 		sql, args = `SELECT $2::bigint = 0 AND EXISTS (SELECT 1 FROM support_threads WHERE party=$1)`, []any{CustomerParty(customerID), convID}
 	case InboxNotices:

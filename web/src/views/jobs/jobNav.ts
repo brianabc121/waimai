@@ -2,4 +2,4 @@
 // §5.3), apart from jobs.ts so that every page of "me" does not load it.
 import { extend } from '../../i18n'
 
-extend({ 'me.jobs': ['我的求职', 'My jobs'] })
+extend({ 'me.jobs': ['我的求职', 'My jobs'], 'me.hiring': ['我的招聘', 'My hiring'] })
