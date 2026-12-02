@@ -44,14 +44,6 @@
 .ticket hr { border:0; border-top:1px dashed #777; margin:7px 0; }
 .ticket .in { padding-left:16px; }
 .ticket .lr { display:flex; justify-content:space-between; gap:8px; }
-.mig { width:1360px; display:grid; gap:10px; margin:0 auto; }
-.mig .row4, .mig .hd { display:grid; grid-template-columns:1fr 36px 1fr 330px; gap:10px; align-items:stretch; }
-.mig .hd { font-weight:800; color:#6b5a4e; font-size:13.5px; padding:0 4px; }
-.mig .mbox { background:#fff; border:1px solid #e1d6c6; border-radius:12px; padding:10px 13px; display:grid; gap:5px; align-content:start; font-size:13px; }
-.mig .mbox h6 { margin:0; font-size:14.5px; display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
-.mig .arr { display:grid; place-items:center; color:var(--red); font-size:24px; font-weight:800; }
-.mig .mok { background:#f2faf5; border-color:#bfe0cb; color:#1f5a35; }
-.mig .stack { display:grid; gap:8px; }
 .drag { color:#b9a88f; letter-spacing:-2px; }
 .ap { border:1px solid var(--o-line); border-radius:10px; background:#fff; }
 .ap .h { display:flex; gap:8px; align-items:center; padding:7px 10px; font-size:13.5px; }

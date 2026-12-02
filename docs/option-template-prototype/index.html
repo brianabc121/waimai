@@ -10,7 +10,7 @@
 <body>
 <div id="app"></div>
 <script>
-// 商品选项模板通用化 · 效果图原型。?s=1..6 每一张图（docs/OPTION_TEMPLATE_DESIGN.md）。店名、价格都是示意数据。
+// 商品选项模板通用化 · 效果图原型。?s=1..5 每一张图（docs/OPTION_TEMPLATE_DESIGN.md）。店名、价格都是示意数据。
 const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
 const I = {
   back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
@@ -120,7 +120,7 @@ function pageInner(sel) {
   </div>`
   return `<div class="ohd"><div><h1>商品管理</h1><p>选项模板：顾客点单时要选的东西，名字和规则都由你定</p></div></div>
     <div class="tabsline"><span>商品</span><span class="on">选项模板</span><span>批量导入</span></div>
-    <div class="oinfo">${I.info}<span>原来的“加料模板”和“口味模板”都合到这里了，东西一样没少；名字可以自己改，比如把“加料”改成“小料”。</span></div>
+    <div class="oinfo">${I.info}<span>顾客点单时要选的东西都在这里建：名字、标题、规则全由你定，比如把“加料”叫成“小料”；顾客端、购物车、小票都按你写的标题显示。</span></div>
     <div style="display:flex;gap:12px;align-items:flex-start;min-height:0">${list}${editor}${right}</div>`
 }
 S[1] = () => board('01 · 商家后台：一个“选项模板”页面',
@@ -278,33 +278,11 @@ S[5] = () => {
   </div>`
   const inner = `<div class="ohd"><div><h1>商品管理</h1><p>商品列表里能看到每个商品套了哪些模板</p></div></div>
     <div class="tabsline"><span class="on">商品</span><span>选项模板</span><span>批量导入</span></div>${table}
-    <div class="ocard" style="padding:9px 12px;width:646px"><b style="font-size:13.5px">Excel 导入导出</b><div class="omuted" style="margin-top:3px">一列“选项模板”填模板名，逗号隔开：<code>杯型，甜度，冰量，奶茶加料</code>。老的“口味模板”“加料模板”两列继续认。</div></div>
+    <div class="ocard" style="padding:9px 12px;width:646px"><b style="font-size:13.5px">Excel 导入导出</b><div class="omuted" style="margin-top:3px">一列“选项模板”填模板名，逗号隔开：<code>杯型，甜度，冰量，奶茶加料</code>。模板要先在这页建好，填了不存在的名字会提示。</div></div>
     ${drawer}`
   return board('05 · 商品套用模板：排序、单个商品改价、隐藏某一项',
     '一个商品最多套 10 个模板，拖动决定顾客选的顺序，可以批量套用。某个选项在这个商品上可以单独改价钱或不卖（芝士奶盖大杯 +₱30，其他奶茶 +₱20）；改过的这一项以后不跟模板变，点“恢复跟模板”就回去。只有这件商品有的规格照现在一样自己写。',
     col(pcx(NAV, '商品管理', inner, 'h900'), '<span class="tagn">编辑商品</span>套用、排序、单品改价；数字是样例 T-S2'))
-}
-
-// ===================== 06 老数据怎么搬 =====================
-S[6] = () => {
-  const r = (a, b, c) => `<div class="row4"><div class="mbox">${a}</div><div class="arr">→</div>${b.startsWith('<div class="stack">') ? b : `<div class="mbox">${b}</div>`}<div class="mbox mok">${c}</div></div>`
-  const body = `<div class="mig">
-    <div class="hd"><span>现在</span><span></span><span>搬成</span><span>保证</span></div>
-    ${r(`<h6>🧋 奶茶加料 <span class="otag off">加料模板</span></h6><div class="omuted">顾客看到的组名“加料” · 最多 3 样 · 能多份</div><div>AC01 珍珠 +₱15 · AC02 椰果 +₱15 · AC03 布丁 +₱20 …</div>`,
-      `<h6>🧋 奶茶加料 ${pu('addon')}</h6><div class="omuted">标题“加料”（原来空的也写“加料”）· 规则、编号、价钱、图标、售罄全照搬</div>`,
-      `<b>18 个商品上的规格组和选项 id、价钱逐条不变</b><div>只把外键 <code>topping_template_id</code> 换成 <code>template_id</code>；购物车、计价、后厨不受影响（T6，迁移测试逐条比）</div>`)}
-    ${r(`<h6>🍵 奶茶类 <span class="otag off">口味模板</span></h6><div class="omuted">一个模板里两组</div><div>甜度（单选）：正常 · 七分 · 少糖 · 无糖</div><div>冰量（单选）：正常 · 少冰 · 去冰 · 热</div>`,
-      `<div class="stack"><div class="mbox"><h6>🍬 奶茶类 · 甜度 ${pu('flavor')}</h6><div class="omuted">标题“甜度”，单选，标签照搬</div></div><div class="mbox"><h6>🧊 奶茶类 · 冰量 ${pu('flavor')}</h6><div class="omuted">标题“冰量”，单选，标签照搬</div></div></div>`,
-      `<b>每个组拆成一个模板</b><div>原来套了“奶茶类”的 24 个商品，改成套这两个，顺序不变；拆完超过 10 个的商品照留，只是不能再加</div>`)}
-    ${r(`<h6>商品自己写的规格</h6><div class="omuted">如“奶盖厚度：正常 / 加厚 +₱10”</div>`, `<h6>不动</h6><div class="omuted">还是这件商品自己的规格</div>`, `<b>价钱和 id 都不变</b>`)}
-    ${r(`<h6>📝 订单备注</h6><div class="omuted">结算页一个输入框，只能手打</div>`, `<h6>输入框照旧 + 新的“整单备注”模板</h6><div class="omuted">一开始是空的；店主可以从行业示例一键加“备注”“餐具”“给骑手的话”</div>`, `<b>老订单的备注一个字不改</b>`)}
-    ${r(`<h6>🧾 已有订单</h6><div class="omuted"><code>order_items.options</code>、<code>note_tags</code></div>`, `<h6>不改</h6><div class="omuted">新订单的标签多存一个模板标题</div>`, `<b>老订单照旧显示</b><div>没有标题的老口味标签显示“口味”，老加料显示“加料”</div>`)}
-    ${r(`<h6>🌐 翻译</h6><div class="omuted">口味组名、标签、加料名的译文</div>`, `<h6>跟着搬到新模板</h6>`, `<b>不用重新翻译</b>`)}
-    <div class="rules" style="width:1360px"><div class="r"><h6>一次做完、出错整体回滚</h6><p>迁移在一个事务里跑；先在测试库用演示数据和随机生成的门店跑迁移测试，逐条比商品选项和价钱。</p></div><div class="r"><h6>旧表留一个版本</h6><p>加料模板、口味模板的旧表迁移后只读，下一个版本确认没问题再删。</p></div><div class="r"><h6>商家无感</h6><p>第一次进“选项模板”提示：加料模板和口味模板合到这里了，名字可以自己改。Excel 老列继续认。</p></div></div>
-  </div>`
-  return board('06 · 老数据怎么搬：加料模板、口味模板、订单都不丢',
-    '迁移自动做完，商家不用重建。加料模板原样变成“加东西”模板；口味模板的每个组拆成一个“选口味”模板；商品上的选项 id 和价钱逐条不变，老订单照旧显示。',
-    `<div style="padding-top:6px">${body}</div>`)
 }
 
 const s = Number(new URLSearchParams(location.search).get('s') || 1)
