@@ -4,7 +4,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { newsError, newsTextPage } from '../../news'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import NewsGoogle from './NewsGoogle.vue'
 
 const props = defineProps<{ which: 'about' | 'policy' }>()
@@ -20,7 +20,7 @@ watch(() => props.which, load)
 </script>
 
 <template>
-  <MePage :title="t('nw.title')" open back="/news" active="plaza">
+  <PlazaPage channel="news" :title="t('nw.title')" back="/news" narrow>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <article v-else class="card txt" :data-testid="'news-page-' + which">
@@ -31,7 +31,7 @@ watch(() => props.which, load)
         <router-link to="/news">{{ t('nw.title') }}</router-link></p>
     </article>
     <NewsGoogle v-if="page && which === 'about'" />
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

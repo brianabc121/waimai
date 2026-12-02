@@ -4,7 +4,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { newsAgo, newsAuthor, newsError, newsPath, type NewsAuthor } from '../../news'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 
 const props = defineProps<{ slug: string }>()
 const page = ref<NewsAuthor | null>(null)
@@ -25,7 +25,7 @@ watch(() => props.slug, () => void load())
 </script>
 
 <template>
-  <MePage :title="t('nw.title')" open back="/news" active="plaza">
+  <PlazaPage channel="news" :title="t('nw.title')" back="/news">
     <div v-if="error" class="card empty" data-testid="news-author-error">{{ error }}</div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <template v-else>
@@ -44,7 +44,7 @@ watch(() => props.slug, () => void load())
         <button v-if="page.more" type="button" class="btn block" :disabled="busy" @click="load(false)">{{ t('fd.more') }}</button>
       </section>
     </template>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

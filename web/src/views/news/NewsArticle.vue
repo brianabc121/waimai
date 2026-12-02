@@ -12,6 +12,10 @@
 // by and where it came from (a push, a search engine), and once more when
 // the reader gets three quarters down the text; WeChat's browser gets a
 // line on sharing from there; Google's "Add to favorites" at the end.
+// From an iPad up it is the plaza's page, not "个人中心"; on a computer the
+// text is 640 wide with the related news, the day's important ones and
+// Google's button in a column beside it that stays in view
+// (docs/PLAZA_PC_DESIGN.md §8, 效果图 05).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cameFrom } from '../../cameFrom'
@@ -21,9 +25,10 @@ import { ApiError } from '../../api'
 import { communityError, COMMENT_MAX } from '../../posts'
 import {
   addNewsComment, complainNews, COMPLAINT_REASONS, inWeChat, keepNewsCode, likeNews, markSeen, newsAgo, newsDetail, newsError, newsFrom, newsPath,
-  newsSize, newsTime, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsComment, type NewsTranslation, type NewsView,
+  newsSize, newsTime, newsToday, NEWS_SIZES, saveNews, setNewsSize, translateNews, viewedNews, type NewsCard, type NewsComment, type NewsTranslation, type NewsView,
 } from '../../news'
-import MePage from '../me/MePage.vue'
+import { wide } from '../../wide'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note, signedIn } from '../feed/feed'
 import NewsComments from './NewsComments.vue'
@@ -59,6 +64,9 @@ async function load() {
   } catch (e) { error.value = newsError(e); news.value = null }
 }
 onMounted(() => { void load(); window.addEventListener('scroll', onScroll, { passive: true }) })
+// the day's important news, in the column beside the text on a computer
+const today = ref<NewsCard[]>([])
+onMounted(async () => { if (wide.value) { try { today.value = await newsToday() } catch { /* the column goes without */ } } })
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 watch(() => props.id, () => { window.scrollTo({ top: 0 }); void load() })
 
@@ -170,7 +178,7 @@ async function send(anyway = false) {
 </script>
 
 <template>
-  <MePage :title="t('nw.title')" open back="/news" active="plaza">
+  <PlazaPage channel="news" :title="t('nw.title')" back="/news">
     <template #right>
       <button type="button" class="btn link bar-ic" :aria-label="t('nw.size')" data-testid="news-size" @click="sizing = !sizing">Aa</button>
       <button v-if="news" type="button" class="btn link bar-ic" :aria-label="t('nw.share')" data-testid="news-share-top" @click="sharing = true">
@@ -186,7 +194,8 @@ async function send(anyway = false) {
     <div v-if="error" class="card empty" data-testid="news-error">{{ error }}
       <div style="margin-top:12px"><router-link to="/news" class="btn">{{ t('nw.title') }}</router-link></div></div>
     <div v-else-if="!news" class="muted">{{ t('loading') }}</div>
-    <template v-else>
+    <div v-else class="nwa-wrap" :class="{ two: wide }">
+     <div class="nwa-main">
       <article class="card nwa" data-testid="news-article" :data-id="news.id" :data-kind="news.kind" :style="{ '--nw-size': size + 'px' }">
         <p v-if="news.repost" class="repost" data-testid="news-repost">{{ t('nw.repost', { source: news.repost.name }) }}
           <template v-if="news.repost.url"> · <a :href="news.repost.url" target="_blank" rel="noopener">{{ t('nw.open_original') }}</a></template></p>
@@ -259,14 +268,14 @@ async function send(anyway = false) {
         </div>
       </article>
 
-      <section v-if="news.related.length" class="card nwa-rel" data-testid="news-related">
+      <section v-if="news.related.length && !wide" class="card nwa-rel" data-testid="news-related">
         <h2>{{ t('nw.related') }}</h2>
         <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
       </section>
 
       <NewsComments v-if="!isLink" ref="comments" :news="news" @write="write" @count="n => news && (news.comments = n)" />
 
-      <NewsGoogle />
+      <NewsGoogle v-if="!wide" />
 
       <p class="nwa-foot"><button type="button" class="linkish" data-testid="news-complain" @click="complain">{{ t('nw.complain') }}</button> ·
         <router-link to="/news/policy">{{ t('nw.policy') }}</router-link> · <router-link to="/news/about">{{ t('nw.about') }}</router-link></p>
@@ -278,6 +287,19 @@ async function send(anyway = false) {
         <button type="button" class="ic" :aria-label="t('nw.share')" @click="sharing = true">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" /></svg></button>
       </div>
+     </div>
+
+      <aside v-if="wide" class="nwa-side" data-testid="news-side">
+        <section v-if="news.related.length" class="card nwa-rel" data-testid="news-related">
+          <h2>{{ t('nw.related') }}</h2>
+          <router-link v-for="r in news.related" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].join(' · ') }}</small></router-link>
+        </section>
+        <section v-if="today.length" class="card nwa-rel" data-testid="news-side-today">
+          <h2>{{ t('nw.today') }}</h2>
+          <router-link v-for="r in today" :key="r.id" :to="newsPath(r.id)"><b>{{ r.title }}</b><small>{{ [r.section, newsAgo(r.at)].filter(Boolean).join(' · ') }}</small></router-link>
+        </section>
+        <NewsGoogle />
+      </aside>
 
       <NewsShare v-if="sharing" :news="news" @close="sharing = false" />
       <div v-if="complaint" class="sheet-mask" @click.self="complaint = null">
@@ -312,13 +334,23 @@ async function send(anyway = false) {
           </div>
         </form>
       </div>
-    </template>
+    </div>
     <FeedDialogs />
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>
 .bar-ic { color: #fff; font-weight: 700; font-size: 15px; min-width: 32px; }
+@media (min-width: 768px) { .bar-ic { color: var(--ink); } }
+/* a phone, an iPad: one column; a computer: the text 640 wide and a column beside it */
+.nwa-wrap, .nwa-main { display: contents; }
+.nwa-wrap.two { display: grid; grid-template-columns: minmax(0, 640px) minmax(240px, 300px); gap: 24px; align-items: start; justify-content: center; }
+.two .nwa-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0; }
+.two .nwa, .two .nwa-rel, .two .nwc, .two .nwa-foot, .two .nwa-bar { max-width: none; }
+.nwa-side { position: sticky; top: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.nwa-side .nwa-rel b { font-size: 14px; line-height: 1.45; }
+.nwa-side .nwa-rel h2 { font-size: 15px; }
+@media (max-width: 1279px) { .nwa-wrap.two { grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; } }
 .nwa-size { display: flex; align-items: center; gap: 8px; }
 .nwa { display: grid; gap: 12px; padding: 16px; }
 .nwa .sec { margin: 0; font-size: 13px; color: var(--muted); }
@@ -330,7 +362,8 @@ async function send(anyway = false) {
 .nwa .by b { color: var(--ink); }
 .nwa .by a { color: var(--red); }
 .nwa .by .when { flex-basis: 100%; }
-.cover { margin: 0 -16px; }
+/* the shop's cover picture in styles.css is also .cover (132 high) */
+.cover { margin: 0 -16px; width: auto; height: auto; }
 .cover img, .body figure img { display: block; width: 100%; height: auto; background: #efe3d0; }
 figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .body figure figcaption { padding: 4px 0 0; }

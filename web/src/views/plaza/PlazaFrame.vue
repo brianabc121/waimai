@@ -102,8 +102,7 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
       <div class="pz-curve"></div>
     </header>
     <main class="pz-body">
-      <div v-if="$slots.sort" class="pz-sub"><slot name="sort" /></div>
-      <slot name="tools" />
+      <div v-if="$slots.sort || $slots.tools" class="pz-sorts"><div v-if="$slots.sort" class="pz-sub"><slot name="sort" /></div><slot name="tools" /></div>
       <slot />
     </main>
     <slot name="act" />
@@ -188,6 +187,14 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .pz-empty h3 { margin: 0; font-size: 16px; color: var(--ink); }
 .pzf .pz-empty p { margin: 0; }
 .pzf .pz-empty .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+/* the switch and the kinds: one under the other on a phone, one row from an
+   iPad up, the kinds first (docs/PLAZA_PC_DESIGN.md §12) */
+.pzf .pz-sorts { display: grid; gap: 10px; min-width: 0; }
+@media (min-width: 768px) {
+  .pzf .pz-sorts { display: flex; align-items: center; gap: 12px; }
+  .pzf .pz-sorts > .pz-sub { order: 2; flex: none; }
+  .pzf .pz-sorts > :not(.pz-sub) { flex: 1 1 auto; min-width: 0; }
+}
 /* the cards and buttons of the customer's pages (as MePage has them; the
    channels do not load MePage) */
 .pzf .card { border: 0; border-radius: 12px; padding: 12px 14px; background: var(--paper); box-shadow: 0 3px 12px rgba(90, 40, 15, .08); }

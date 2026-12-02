@@ -9,7 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { cityPage, type CityPage } from '../../cities'
 import { locale, t } from '../../i18n'
 import { canonical, pageTitle } from '../../seo'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import ListingGrid from './ListingGrid.vue'
 
 const props = defineProps<{ cc: string; city: string; cat?: string }>()
@@ -40,7 +40,7 @@ watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|')
 </script>
 
 <template>
-  <MePage :title="page?.city?.name || t('xz.title')" open back="/market" active="plaza">
+  <PlazaPage channel="market" :title="page?.city?.name || t('xz.title')" back="/market">
     <div v-if="missing" class="card empty" data-testid="city-missing">{{ t('not_found') }}</div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
     <div v-else class="cityp" :class="{ dim: busy }" data-testid="market-city-page" :data-total="page.total">
@@ -70,7 +70,7 @@ watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|')
         </nav>
       </section>
     </div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

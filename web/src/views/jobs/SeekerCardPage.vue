@@ -11,7 +11,7 @@ import { t } from '../../i18n'
 import { catName, dayDot, jobError, langName, mySeekerCard, saveSeekerCard, startText, weekText, partsText, type SeekerCard } from '../../jobs'
 import { mall, regionName, shortPlace } from '../../mall'
 import { cardDone, startsNow, type SeekerField } from '../../seekerCard'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import { me } from '../me/me'
 import SeekerCardFace from './SeekerCardFace.vue'
 import SeekerEditSheet from './SeekerEditSheet.vue'
@@ -74,7 +74,7 @@ function goBack() { if (back.value) void router.push(back.value) }
 </script>
 
 <template>
-  <MePage :title="t('jb.card')" back="/me/jobs">
+  <PlazaPage channel="jobs" :title="t('jb.card')" back="/me/jobs" :open="false" narrow tab="me">
     <template v-if="card" #right>
       <!-- the eye alone: a word does not fit the bar in every language; "看看店家收到的样子" below says it in words -->
       <button type="button" class="pv" :aria-label="t('jb.sc.pv_title')" :title="t('jb.sc.pv_title')" data-testid="seeker-preview-open" @click="preview = true">
@@ -180,11 +180,12 @@ function goBack() { if (back.value) void router.push(back.value) }
       </div>
     </div>
     <div v-if="toast" class="me-toast sk-toast" data-testid="seeker-saved">{{ toast }}</div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>
 .pv { display: grid; place-items: center; width: 40px; height: 40px; border: 0; background: none; padding: 0; color: #fff6e3; cursor: pointer; }
+@media (min-width: 768px) { .pv { color: var(--red); } }
 .sk-none { text-align: center; display: grid; gap: 12px; justify-items: center; padding: 28px 16px; }
 .sk-none p { margin: 0; color: var(--muted); }
 .sk { display: grid; gap: 10px; align-content: start; }

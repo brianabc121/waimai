@@ -13,7 +13,7 @@ import {
 } from '../../news'
 import { chatPush, enableChatPush, setupChatPush } from '../../webpush'
 import { communityError } from '../../posts'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import MeIntro from '../me/MeIntro.vue'
 
 const route = useRoute(), router = useRouter()
@@ -65,7 +65,7 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
 </script>
 
 <template>
-  <MePage :title="t('nw.mine')" back="/me" data-testid="my-news">
+  <PlazaPage channel="news" :title="t('nw.mine')" back="/me" :open="false" narrow tab="me" data-testid="my-news">
     <MeIntro :title="t('nw.mine')" :sub="t('nw.my_sub')" :icon="ICON" />
     <div class="mtabs" role="tablist">
       <button v-for="x in TABS" :key="x" type="button" role="tab" :class="{ on: tab === x }" :data-tab="x" @click="tab = x">{{ t('nw.my_' + x) }}</button>
@@ -121,7 +121,7 @@ const ICON = 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5'
       </div>
     </template>
     <button v-if="more" type="button" class="btn block" :disabled="busy" @click="load(false)">{{ t('fd.more') }}</button>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

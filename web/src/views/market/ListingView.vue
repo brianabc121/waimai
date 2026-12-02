@@ -17,7 +17,7 @@ const body = ref<InstanceType<typeof ListingBody> | null>(null)
 
 <template>
   <PlazaPage channel="market" :title="t('xz.detail')" back="/market">
-    <template #right><button type="button" class="dots" :aria-label="t('more')" data-testid="listing-menu" @click="body?.toggleMenu()">⋯</button></template>
+    <template v-if="!tablet" #right><button type="button" class="dots" :aria-label="t('more')" data-testid="listing-menu" @click="body?.toggleMenu()">⋯</button></template>
     <div v-if="tablet" class="lv-two card"><ListingBody :id="id" split /></div>
     <ListingBody v-else :id="id" ref="body" />
   </PlazaPage>

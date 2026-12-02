@@ -5,6 +5,10 @@
 // and freshness. The city is the plaza's: choosing one here chooses it there
 // too. A title read before turns grey (on this phone only). The topics
 // running slide across under the briefs; a link opens its original.
+// On a computer (docs/PLAZA_PC_DESIGN.md §8, 效果图 04), as Google News: the
+// sections in the row on top, the top story with its picture on the left
+// and its words on the right, the topics three to a row, the list; the
+// briefs and Google's button in a column on the right that stays in view.
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { intlTag, t } from '../../i18n'
@@ -12,6 +16,8 @@ import { chooseCity, plaza, plazaCities, type PlazaCity, type PlazaCityList } fr
 import { newsAgo, newsError, newsHome, newsPath, newsTime, seenNews, type NewsCard, type NewsHome } from '../../news'
 import PlazaFrame from '../plaza/PlazaFrame.vue'
 import PlazaCities from '../plaza/PlazaCities.vue'
+import { wide } from '../../wide'
+import NewsGoogle from './NewsGoogle.vue'
 import NewsRow from './NewsRow.vue'
 
 const router = useRouter(), route = useRoute()
@@ -99,7 +105,15 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 <template>
   <PlazaFrame channel="news" data-testid="news-home" :where="where" where-id="news-city" :country="home?.country"
     v-model="typed" :query="ask.q" :placeholder="t('nw.search_ph')" search-id="news-search" @search="search" @clear="clearSearch" @where="openCities">
-    <nav class="pz-chips nw-secs" data-testid="news-sections">
+    <template v-if="wide" #tools>
+      <nav class="pz-chips nw-secs" data-testid="news-sections">
+        <button type="button" :class="{ on: !ask.section && !ask.kind }" data-sec="rec" @click="ask.section = ''; ask.kind = ''">{{ t('nw.rec') }}</button>
+        <button v-for="s in home?.sections ?? []" :key="s.code" type="button" :class="{ on: ask.section === s.code, alert: s.alert }" :data-sec="s.code"
+          @click="ask.section = s.code; ask.kind = ''">{{ s.name }}</button>
+        <button v-if="ask.kind === 'brief'" type="button" class="on" data-sec="brief">{{ t('nw.flash') }}</button>
+      </nav>
+    </template>
+    <nav v-if="!wide" class="pz-chips nw-secs" data-testid="news-sections">
       <button type="button" :class="{ on: !ask.section && !ask.kind }" data-sec="rec" @click="ask.section = ''; ask.kind = ''">{{ t('nw.rec') }}</button>
       <button v-for="s in home?.sections ?? []" :key="s.code" type="button" :class="{ on: ask.section === s.code, alert: s.alert }" :data-sec="s.code"
         @click="ask.section = s.code; ask.kind = ''">{{ s.name }}</button>
@@ -110,7 +124,8 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
     <div v-if="home && !home.on" class="pz-empty" data-testid="news-off"><h3>{{ t('nw.off') }}</h3>
       <div class="acts"><button type="button" class="btn" @click="openCities">{{ t('pz.cities') }}</button></div></div>
 
-    <template v-else-if="home">
+    <div v-else-if="home" class="nw-two" :class="{ on: wide }">
+     <div class="nw-main">
       <!-- 头条 -->
       <router-link v-if="rec && home.top" :to="newsPath(home.top.id)" class="card nw-top" data-testid="news-top" :class="{ seen: seen.has(home.top.id) }">
         <img v-if="home.top.cover" :src="home.top.cover" alt="" width="1200" height="675" />
@@ -122,7 +137,7 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
         </span>
       </router-link>
       <!-- 快讯 -->
-      <section v-if="rec && home.flash.length" class="card nw-flash" data-testid="news-flash">
+      <section v-if="rec && home.flash.length && !wide" class="card nw-flash" data-testid="news-flash">
         <header><b>{{ t('nw.flash') }}</b><button type="button" class="link" @click="briefs">{{ t('nw.flash_more') }} ›</button></header>
         <router-link v-for="c in home.flash" :key="c.id" :to="newsPath(c.id)" :class="{ seen: seen.has(c.id) }" data-testid="news-brief">
           <time>{{ newsTime(c.at).split(' ').pop() }}</time><span><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</span></router-link>
@@ -146,7 +161,16 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
       </ul>
       <p v-if="rec && country && state.items.length" class="nw-more-lists">
         <router-link :to="`/news/${country}`" data-testid="news-country-list">{{ t('nw.all_news') }} ›</router-link></p>
-    </template>
+     </div>
+      <aside v-if="wide" class="nw-side">
+        <section v-if="rec && home.flash.length" class="card nw-flash" data-testid="news-flash">
+          <header><b>{{ t('nw.flash') }}</b><button type="button" class="link" @click="briefs">{{ t('nw.flash_more') }} ›</button></header>
+          <router-link v-for="c in home.flash" :key="c.id" :to="newsPath(c.id)" :class="{ seen: seen.has(c.id) }" data-testid="news-brief">
+            <time>{{ newsTime(c.at).split(' ').pop() }}</time><span><i v-if="c.alert" class="al">{{ t('nw.alert') }}</i>{{ title(c) }}</span></router-link>
+        </section>
+        <NewsGoogle class="nw-g" />
+      </aside>
+    </div>
     <div ref="end" class="end">
       <button v-if="state.more" type="button" class="btn" :disabled="state.busy" data-testid="news-more" @click="load(false)">{{ t('fd.more') }}</button>
       <span v-else-if="state.items.length > 8" class="muted small">{{ t('nw.end') }}</span>
@@ -189,4 +213,30 @@ const country = computed(() => (home.value?.country || '').toLowerCase())
 .nw-topics small { font-size: 12px; color: var(--muted); padding: 0 10px; }
 .nw-more-lists { text-align: center; margin: 4px 0 0; font-size: 13px; }
 .nw-more-lists a { color: var(--red); }
+/* a phone, an iPad: one column; a computer: the main column and one of 300 on the right */
+.nw-two, .nw-main { display: contents; }
+.nw-two.on { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.on .nw-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.nw-side { position: sticky; top: 16px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.nw-side .nw-g { justify-self: stretch; width: auto; border-radius: 14px; }
+.on .nw-top { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 18px; padding: 16px; align-items: start; }
+.on .nw-top img { border-radius: 10px; }
+.on .nw-top-in { padding: 0; gap: 8px; }
+.on .nw-top-in b { font-size: 22px; line-height: 1.35; }
+.on .nw-top-in small { font-size: 14px; }
+.on .nw-top-in small.meta { font-size: 12.5px; }
+.on .nw-topics .row-scroll { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+.on .nw-topics a { width: auto; }
+.on .nw-list { padding: 0 18px; }
+@media (max-width: 1279px) {
+  .nw-two.on { grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; }
+  .on .nw-top { grid-template-columns: minmax(0, 1fr); }
+}
+/* an iPad held upright: the top story's picture on the left too, not 780 wide */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .nw-top { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 16px; padding: 14px; align-items: start; }
+  .nw-top img { border-radius: 10px; }
+  .nw-top-in { padding: 0; gap: 6px; }
+  .nw-top-in b { font-size: 20px; line-height: 1.35; }
+}
 </style>

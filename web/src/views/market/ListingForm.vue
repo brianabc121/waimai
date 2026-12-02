@@ -15,7 +15,7 @@ import { newKey } from '../../api'
 import { joinCommunity, myCommunity } from '../../posts'
 import { postPhoto } from '../../plaza'
 import PlacePicker, { type Picked } from '../PlacePicker.vue'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 
 const props = defineProps<{ id?: string }>()
 const router = useRouter()
@@ -129,7 +129,7 @@ async function publish() {
 </script>
 
 <template>
-  <MePage :title="editing ? t('xz.edit_title') : t('xz.new')" back="/market">
+  <PlazaPage channel="market" :title="editing ? t('xz.edit_title') : t('xz.new')" back="/market" :open="false" narrow tab="me">
     <template #right><button v-if="form && !gateNeed.length && !blocker" type="button" class="pub" :disabled="!ready || busy" data-testid="listing-publish-top" @click="publish">{{ editing ? t('xz.save') : t('xz.publish') }}</button></template>
     <div v-if="!form && !error" class="muted">{{ t('loading') }}</div>
     <div v-if="error && !form" class="banner bad">{{ error }}</div>
@@ -210,7 +210,7 @@ async function publish() {
     <div v-if="picking" class="sheet-mask pickm" @click.self="picking = false">
       <div class="sheet tall"><PlacePicker :start="f.lat ? { lat: f.lat, lng: f.lng } : null" keepable @done="picked" @close="picking = false" /></div>
     </div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

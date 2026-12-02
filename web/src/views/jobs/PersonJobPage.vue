@@ -10,7 +10,7 @@ import { catIcon, catName, indIcon, indName, loadHireTree } from '../../jobs'
 import { mall } from '../../mall'
 import { blankPersonJob, myHiringJob, personHireError, personHireForm, takeHireRules, type PersonHireForm, type PersonJobIn } from '../../personHire'
 import { jobInOf } from '../../hiring'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import PersonJobForm from './PersonJobForm.vue'
 
 const props = defineProps<{ id?: string }>()
@@ -90,7 +90,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
 </script>
 
 <template>
-  <MePage :title="editing ? t('hp.edit') : t('hp.new')" back="/me/hiring" layout="narrow">
+  <PlazaPage channel="jobs" :title="editing ? t('hp.edit') : t('hp.new')" back="/me/hiring" :open="false" narrow tab="me">
     <div v-if="error && !form" class="banner bad" data-testid="pj-page-error">{{ error }}</div>
     <div v-else-if="!form || !job" class="muted">{{ t('loading') }}</div>
 
@@ -146,7 +146,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
       <p v-if="form.foreign" class="banner info small" data-testid="pj-foreign">{{ t('hr.flag.foreign_phone') }}</p>
       <PersonJobForm :key="formKey" :form="form" :job="job" :id="id ? Number(id) : undefined" @done="done" @place="placeMoved" @kind="picking = true" />
     </template>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

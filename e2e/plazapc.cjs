@@ -4,8 +4,9 @@
 // to the one before and after, Esc closes it and the list is where it was;
 // the browser's back closes it too; the same address opened afresh is the
 // post's page beside the plaza's column, not "个人中心". A person's page has
-// its card on the left. On a phone a post is still its own page, and the way
-// back finds the list where it was.
+// its card on the left. Writing and the news are in the plaza's frame too
+// (third batch), a story 640 wide with a column beside it. On a phone a post
+// is still its own page, and the way back finds the list where it was.
 // Usage: BASE_URL=http://localhost:8080 node e2e/plazapc.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -141,6 +142,35 @@ await pc.waitForSelector(`${tid('person-grid')} ${tid('plaza-card')}`)
 expect(await pc.locator(tid('person-back')).count() === 1, '"返回广场" over the card')
 await shot(pc, 'pzpc-04-person')
 step('the post\'s own address is a page in the plaza; a person\'s page has its card on the left')
+
+// ---- third batch: writing and the news in the plaza's frame ----
+await pc.goto(BASE + '/plaza/write')
+await pc.waitForSelector(tid('compose-publish'))
+expect(await pc.locator(tid('plaza-rail')).count() === 1, 'writing has the plaza\'s left column')
+expect(await pc.locator(`${tid('nav-plaza')}.on`).count() === 1, 'writing lights "广场", not "个人中心"')
+const form = await pc.locator('.pzp-body.narrow').boundingBox()
+expect(form && form.width <= 641, `the form is 640 wide (${form?.width})`)
+await shot(pc, 'pzpc-05-write')
+await pc.goto(BASE + '/news')
+await pc.waitForSelector(tid('news-home'))
+await pc.waitForSelector('.nw-side')
+expect(await pc.locator(tid('plaza-rail')).count() === 1, 'the news has the left column')
+await shot(pc, 'pzpc-06-news')
+const story = pc.locator(`${tid('news-item')} a`).first()
+if (await story.count()) {
+  await story.click()
+  await pc.waitForSelector(tid('news-article'))
+  await pc.waitForSelector(tid('news-side'))
+  const text = await pc.locator(tid('news-article')).boundingBox()
+  expect(text && text.width <= 641, `the story is 640 wide (${text?.width})`)
+  const cover = pc.locator('.nwa .cover img')
+  if (await cover.count()) {
+    const [fig, img] = [await pc.locator('.nwa .cover').boundingBox(), await cover.boundingBox()]
+    expect(fig.height >= img.height - 1, `the cover is not squeezed under the text (${fig.height} < ${img.height})`)
+  }
+  await shot(pc, 'pzpc-07-article')
+}
+step('writing and the news are in the plaza\'s frame; a story is 640 wide with a column beside it')
 
 // ---- a phone: still a page, and back finds the list where it was ----
 const ph = await open({ width: 390, height: 844 })
