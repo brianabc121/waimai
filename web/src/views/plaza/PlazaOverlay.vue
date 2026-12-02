@@ -1,32 +1,34 @@
 <script setup lang="ts">
-// A post opened from the plaza on a computer (docs/PLAZA_PC_DESIGN.md §7,
-// 效果图 03): a window over the list, which stays where it was under it. The
-// address is the post's own (/p/<id>), so it can be copied and shared; the
-// same address opened afresh is the post's page. ✕, Esc, a click outside or
-// the browser's back close it; ‹ › and the arrow keys go to the post before
-// and after in the list, in the same window.
+// A post or a listing opened from the plaza on a computer (docs/PLAZA_PC_DESIGN.md
+// §7, 效果图 03 and 07): a window over the list, which stays where it was
+// under it. The address is its own (/p/<id>, /market/<id>), so it can be
+// copied and shared; the same address opened afresh is its page. ✕, Esc, a
+// click outside or the browser's back close it; ‹ › and the arrow keys go to
+// the one before and after in the list, in the same window.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cardLink, type CardView } from '../../cards'
 import { t } from '../../i18n'
-import { closeOver, over, stepOver } from '../../plazaOverlay'
+import { closeOver, over, overAt, stepOver, type OverKind } from '../../plazaOverlay'
 import { communityError, postDetail, type FeedPost } from '../../posts'
 import { postEvent, type PostSrc } from '../../postStats'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx } from '../feed/feed'
 import PostPanes from '../feed/PostPanes.vue'
+import ListingBody from '../market/ListingBody.vue'
 
-const props = defineProps<{ id: string }>()
+const props = defineProps<{ kind: OverKind; id: string }>()
 const route = useRoute(), router = useRouter()
 const post = ref<FeedPost | null>(null)
 const error = ref('')
 const from = String(route.query.from ?? '')
 const src: PostSrc = from === 'plaza' || from === 'person' || from === 'store' ? from : 'detail'
 const slug = computed(() => post.value?.author.slug ?? '')
-const solo = computed(() => !!post.value && !post.value.media.length)
+const solo = computed(() => props.kind === 'p' && !!post.value && !post.value.media.length)
 
 let seq = 0
 async function load() {
+  if (props.kind !== 'p') return
   const n = ++seq
   error.value = ''
   try {
@@ -38,15 +40,15 @@ async function load() {
 }
 watch(() => props.id, load)
 
-const at = computed(() => over.ids.indexOf(Number(props.id)))
+const at = computed(() => overAt(props.kind, Number(props.id)))
 const hasPrev = computed(() => at.value > 0)
 const hasNext = computed(() => at.value >= 0 && (at.value < over.ids.length - 1 || !!over.more))
-const step = (by: -1 | 1) => stepOver(router, route, Number(props.id), by, id => `/p/${id}`)
+const step = (by: -1 | 1) => stepOver(router, route, props.kind, Number(props.id), by)
 const close = () => closeOver(router)
 function card(v: CardView) { const to = cardLink(v); if (to) void router.push(to) }
 
 // the keys, unless a sheet is open over the window or a box is being typed in
-const sheet = () => !!(fx.write || fx.report || fx.gate || fx.view)
+const sheet = () => !!(fx.write || fx.report || fx.gate || fx.view || document.querySelector('.ov-win .sheet-mask, .ov-win .menu'))
 function keys(e: KeyboardEvent) {
   if (sheet() || e.altKey || e.ctrlKey || e.metaKey) return
   const el = e.target as HTMLElement | null
@@ -81,16 +83,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ov-mask mepage warm" data-testid="post-overlay" :data-id="id" @click.self="close">
+  <div class="ov-mask mepage warm" :data-testid="kind === 'p' ? 'post-overlay' : 'listing-overlay'" :data-id="id" @click.self="close">
     <button v-if="hasPrev" type="button" class="ov-nav prev" :aria-label="t('pz.ov_prev')" :title="t('pz.ov_prev')" data-testid="overlay-prev" @click="step(-1)">‹</button>
     <div ref="win" class="ov-win" :class="{ solo }" role="dialog" aria-modal="true" tabindex="-1">
-      <PostPanes v-if="post" :post="post" :slug="slug" :src="src" @card="card" @gone="close" />
+      <ListingBody v-if="kind === 'market'" :id="id" split />
+      <PostPanes v-else-if="post" :post="post" :slug="slug" :src="src" @card="card" @gone="close" />
       <div v-else-if="error" class="ov-msg" data-testid="post-error">{{ error }}</div>
       <div v-else class="ov-msg muted">{{ t('loading') }}</div>
     </div>
     <button v-if="hasNext" type="button" class="ov-nav next" :aria-label="t('pz.ov_next')" :title="t('pz.ov_next')" data-testid="overlay-next" @click="step(1)">›</button>
     <button type="button" class="ov-x" :aria-label="t('close')" :title="t('close')" data-testid="overlay-close" @click="close">✕</button>
-    <FeedDialogs />
+    <FeedDialogs v-if="kind === 'p'" />
   </div>
 </template>
 

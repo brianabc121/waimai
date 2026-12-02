@@ -364,6 +364,7 @@ extend({
   'jb.f.pay_hint': ['按每月 26 天、每天 8 小时换算比较', 'Compared at 8 hours a day, 26 days a month'],
   'jb.f.perks': ['福利', 'Perks'], 'jb.f.lang': ['我会的语言', 'A language I speak'], 'jb.f.km': ['距离', 'Distance'],
   'jb.f.reset': ['重置', 'Reset'], 'jb.f.show': ['看职位', 'Show jobs'],
+  'jb.f.ind': ['行业', 'Industry'], 'jb.f.cat': ['岗位', 'Role'], 'jb.f.more': ['更多条件', 'More filters'],
   'jb.card_prompt': ['填好求职名片', 'Fill in your job card'], 'jb.card_prompt_sub': ['投递只要点一下，手机号默认不给店家', 'Apply with one tap; your phone stays private unless you share it'],
   'jb.card_go': ['去填写', 'Fill in'],
   'jb.none': ['附近暂时没有职位', 'No jobs here yet'], 'jb.none_filtered': ['没有符合条件的职位', 'No jobs match'],

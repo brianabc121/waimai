@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A page inside the plaza (a post, a person, later a listing, a job, a news
+// A page inside the plaza (a post, a person, a listing, a job, later a news
 // story): on a phone the customer's page as before (MePage, its red bar and
 // the way back); on an iPad the red top bar with "广场" lit and the page in
 // the middle; on a computer the plaza's left column beside it, as on the
@@ -29,7 +29,10 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
 </script>
 
 <template>
-  <MePage v-if="!tablet" :title="title" :open="open" :back="back" active="plaza"><slot /></MePage>
+  <MePage v-if="!tablet" :title="title" :open="open" :back="back" active="plaza">
+    <template v-if="$slots.right" #right><slot name="right" /></template>
+    <slot />
+  </MePage>
   <div v-else class="pzp pzf mepage warm" :class="{ pzpc: wide }" :data-channel="channel">
     <CustomerNav active="plaza" />
     <div v-if="wide" class="pzp-pc">

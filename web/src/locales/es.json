@@ -8468,5 +8468,8 @@
  "pz.ov_next": "Siguiente",
  "pz.zoom": "Ver más grande",
  "pz.back_plaza": "Volver a la plaza",
- "pz.fresh": "{n} publicaciones nuevas · ver"
+ "pz.fresh": "{n} publicaciones nuevas · ver",
+ "jb.f.cat": "Puesto",
+ "jb.f.more": "Más filtros",
+ "jb.f.ind": "Sector"
 }

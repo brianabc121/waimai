@@ -111,6 +111,33 @@ if (first === 'pending') {
 }
 await shot(owner, 'jb-03-jobs')
 
+// ---- on a computer (docs/PLAZA_PC_DESIGN.md §10): the list on the left, the
+// job on the right; picking one changes the address, not the list; a shared
+// link opens the same two halves ----
+const pc = await open({ width: 1440, height: 900 }, HERE)
+await pc.goto(BASE + '/jobs')
+await pc.waitForSelector(`${tid('plaza-rail')} ${tid('jobs-rail')}`)
+expect(await pc.locator(`${tid('plaza-rail')} ${tid('jobs-inds')}`).count() === 1, 'the industries are in the left column')
+expect(await pc.locator(`${tid('plaza-rail')} ${tid('jobs-post')}`).count() === 1, '"发招聘" is at the top of the left column')
+await pc.fill(tid('jobs-search'), title)
+await pc.press(tid('jobs-search'), 'Enter')
+const pcItem = pc.locator(`${tid('job-item')}[data-id="${jobId}"]`)
+await pcItem.waitFor()
+await pc.waitForSelector(`${tid('job-body')}[data-id="${jobId}"] ${tid('job-detail')}`)
+await pcItem.click()
+await pc.waitForURL(u => u.pathname === `/jobs/${jobId}`)
+expect(await pc.locator(tid('jobs-list')).count() === 1, 'the list stays on the left')
+expect(await pc.locator(`${tid('job-item')}.on`).getAttribute('data-id') === String(jobId), 'the one shown is marked')
+expect(await pc.locator(`${tid('job-body')} ${tid('job-apply')}`).isVisible(), '"投递" in the first screen')
+await shot(pc, 'jb-pc-01-split')
+await pc.goBack()
+await pc.waitForURL(u => u.pathname === '/jobs')
+await pc.goto(BASE + `/jobs/${jobId}`)
+await pc.waitForSelector(`${tid('job-body')}[data-id="${jobId}"] ${tid('job-detail')}`)
+expect(await pc.locator(tid('jobs-list')).count() === 1, 'a shared link: the list beside it too')
+await pc.context().close()
+step('on a computer the job is beside the list at its own address; a shared link opens the same')
+
 // ---- a customer near the store finds it and applies ----
 const cust = await open({ width: 390, height: 844 }, HERE)
 await cust.goto(BASE + '/account/login')

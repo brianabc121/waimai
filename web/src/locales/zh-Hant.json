@@ -8468,5 +8468,8 @@
 "pz.ov_next":"下一條",
 "pz.zoom":"看大圖",
 "pz.back_plaza":"返回廣場",
-"pz.fresh":"有 {n} 條新動態，點這裡看"
+"pz.fresh":"有 {n} 條新動態，點這裡看",
+"jb.f.cat":"崗位",
+"jb.f.more":"更多條件",
+"jb.f.ind":"行業"
 }

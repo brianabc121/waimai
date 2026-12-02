@@ -50,12 +50,13 @@ async function load(more = false) {
 }
 onMounted(() => load())
 watch(() => props.handle, () => { page.value = null; sells.value = null; void load() })
-onActivated(() => { if (page.value) document.title = page.value.name })
 // the window over the page goes through the posts in this order
-watch(() => [page.value?.grid.length, page.value?.more], () => {
+function listed() {
   const p = page.value
-  if (p) overList('person', p.grid.map(x => x.id), p.more ? () => load(true) : undefined)
-})
+  if (p) overList('p', p.grid.map(x => x.id), p.more ? () => load(true) : undefined)
+}
+watch(() => [page.value?.grid.length, page.value?.more], listed)
+onActivated(() => { if (page.value) document.title = page.value.name; listed() })
 
 const face = computed(() => page.value ? { kind: 'customer' as const, name: page.value.name, handle: page.value.handle, avatar: page.value.avatar } : null)
 const pic = computed(() => face.value ? avatarOf(face.value) : '')
@@ -136,7 +137,7 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
         </div>
         <div v-if="page.hidden && page.selling && sells?.length" data-testid="person-selling">
           <h3 class="sellh">{{ t('xz.my.selling') }} {{ page.selling }}</h3>
-          <ListingGrid :items="sells" :seller="false" />
+          <ListingGrid :items="sells" :seller="false" over />
         </div>
         <template v-else>
           <nav class="tabs">
@@ -160,7 +161,7 @@ watch(() => fx.blocked, h => { if (h === props.handle) void load() })
           </template>
           <div v-else-if="tab === 'selling'" data-testid="person-selling">
             <p v-if="!sells" class="muted none">{{ t('loading') }}</p>
-            <ListingGrid v-else :items="sells" :seller="false" />
+            <ListingGrid v-else :items="sells" :seller="false" over />
           </div>
           <div v-else class="stores" data-testid="person-stores">
             <router-link v-for="s in page.stores" :key="s.slug" :to="storePath(s.slug ?? '')" class="st">

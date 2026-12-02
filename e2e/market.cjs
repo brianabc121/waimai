@@ -189,6 +189,39 @@ if (held) {
 }
 await shot(seller, 'xz-06-mine')
 
+// ---- on a computer (docs/PLAZA_PC_DESIGN.md §7, §9): the filter in the left
+// column takes effect at once; the listing opens in a window over the list,
+// with its own address; opened afresh, it is its page in two halves ----
+const pc = await open({ width: 1440, height: 900 }, HERE)
+await pc.goto(BASE + '/market')
+await pc.waitForSelector(`${tid('plaza-rail')} ${tid('market-rail')}`)
+await pc.fill(tid('market-search'), title)
+await pc.press(tid('market-search'), 'Enter')
+const pcItem = pc.locator(`${tid('listing-item')}[data-id="${listingId}"]`)
+await pcItem.waitFor()
+expect(await pc.locator(`${tid('market-list')} > .col`).count() === 4, 'four columns at 1440')
+await pc.fill(tid('market-min'), '2000')
+await pc.press(tid('market-min'), 'Tab')
+await pcItem.waitFor({ state: 'detached' })
+await pc.click(tid('market-reset'))
+await pcItem.waitFor()
+step('on a computer the price in the left column takes effect at once, and "重置" brings it back')
+await pcItem.click()
+await pc.waitForSelector(`${tid('listing-overlay')}[data-id="${listingId}"] ${tid('listing-detail')}`)
+expect(new URL(pc.url()).pathname === `/market/${listingId}`, 'the address is the listing\'s')
+expect(await pc.locator(tid('market-rail')).count() === 1, 'the list is still under it')
+expect(await pc.locator(`${tid('listing-overlay')} ${tid('listing-chat')}`).isVisible(), '"聊一聊" in the first screen')
+await shot(pc, 'xz-pc-01-window')
+await pc.keyboard.press('Escape')
+await pc.waitForSelector(tid('listing-overlay'), { state: 'detached' })
+expect(new URL(pc.url()).pathname === '/market', 'Esc goes back to the list')
+await pc.goto(BASE + `/market/${listingId}`)
+await pc.waitForSelector(`${tid('listing-view')}.split ${tid('listing-detail')}`)
+expect(await pc.locator(tid('listing-overlay')).count() === 0 && await pc.locator(tid('plaza-rail')).count() === 1, 'opened afresh: the page, beside the plaza\'s column')
+await shot(pc, 'xz-pc-02-page')
+await pc.context().close()
+step('on a computer the listing opens over the list at its own address; Esc closes it; afresh it is a page in two halves')
+
 // ---- somebody near finds it, wants it, writes ----
 const buyer = await open({ width: 390, height: 844 }, HERE)
 await buyer.goto(BASE + '/account/login')
