@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,6 +34,32 @@ type subscription struct {
 	groupBranch int64
 	// the administrators' support desk
 	platform bool
+	// scoped: a store's staff, who hear the hints with data (typing, chat)
+	// of what they may see only (review 2e50bcc M05): customers' chats with
+	// "客户消息" and of their brands (nil: all), the platform's messages
+	// with "平台消息", job applications with hiring.
+	scoped              bool
+	chat, support, hire bool
+	brands              []int64
+}
+
+// mayHear says whether a hint with data reaches this connection.
+func (s *subscription) mayHear(ev app.Event) bool {
+	if !s.matches(ev) {
+		return false
+	}
+	if !s.scoped {
+		return true
+	}
+	switch ev.HintArea() {
+	case "chat":
+		return s.chat && (s.brands == nil || slices.Contains(s.brands, ev.Brand))
+	case "support":
+		return s.support
+	case "job":
+		return s.hire
+	}
+	return false
 }
 
 func (s *subscription) matches(ev app.Event) bool {
@@ -112,7 +139,7 @@ func (h *Hub) publish(ev app.Event, all bool) {
 			d.data, _ = json.Marshal(ev.Typing)
 		}
 		for s := range h.subs {
-			if s.typ != nil && s.matches(ev) {
+			if s.typ != nil && s.mayHear(ev) {
 				select {
 				case s.typ <- d:
 				default:

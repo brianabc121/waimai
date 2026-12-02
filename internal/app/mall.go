@@ -641,9 +641,9 @@ func (a *App) mallSearch(ctx context.Context, list []*MallStore, q, lang string)
 			i.name, i.name_en, i.price, i.image_url,
 			CASE WHEN b.menu_lang = $3 THEN '' ELSE COALESCE(
 				(SELECT t.text FROM content_translations t WHERE t.entity='item' AND t.entity_id=i.id AND t.field='name'
-					AND t.lang = CASE WHEN $3 = ANY(b.menu_langs_off) THEN 'en' ELSE $3 END),
+					AND t.lang = CASE WHEN $3 = ANY(b.menu_langs_off) THEN 'en' ELSE $3 END AND `+transShownSQL("t", "i.name", "b.menu_lang")+`),
 				(SELECT t.text FROM content_translations t WHERE t.entity='item' AND t.entity_id=i.id AND t.field='name'
-					AND t.lang = 'en' AND b.menu_lang <> 'en'), '') END
+					AND t.lang = 'en' AND b.menu_lang <> 'en' AND `+transShownSQL("t", "i.name", "b.menu_lang")+`), '') END
 		FROM menu_items i JOIN branches b ON b.id = i.branch_id
 		WHERE i.branch_id = ANY($1) AND i.published AND NOT i.archived AND (i.delivery_available OR i.pickup_available)
 		AND (i.name ILIKE $2 OR i.name_en ILIKE $2 OR EXISTS (SELECT 1 FROM content_translations x

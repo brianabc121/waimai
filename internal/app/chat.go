@@ -175,6 +175,18 @@ func (a *App) chatAccessChanged(ctx context.Context, branchID int64) {
 	}
 }
 
+// chatBrandOf is the brand of the store's conversation with a customer, the
+// store's main brand when it has none of its own; 0 when they have not
+// talked yet (or on an error: a hint then goes to those of every brand only).
+func chatBrandOf(ctx context.Context, q Querier, branchID, customerID int64) int64 {
+	var id *int64
+	if err := q.QueryRow(ctx, `SELECT tb.id FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND t.customer_id=$2`,
+		branchID, customerID).Scan(&id); err != nil || id == nil {
+		return 0
+	}
+	return *id
+}
+
 // ChatInBrands says whether the store's conversation with a customer belongs
 // to one of brands: the conversation's brand when they have talked, otherwise
 // a brand the customer has ordered from.
@@ -187,9 +199,22 @@ func (a *App) ChatInBrands(ctx context.Context, branchID, customerID int64, bran
 	return ok, err
 }
 
-func (a *App) StoreChatLogin(ctx context.Context, branchID int64) (*ChatLogin, error) {
+// errChatBrandsOpenIM: with OpenIM as the engine the store's desk is one
+// account that reads and writes every conversation of the store; one who
+// works on some brands only would get the others' too (review 2e50bcc H02).
+// This system's own engine checks each conversation, so the platform
+// switches to it for brand-limited staff.
+var errChatBrandsOpenIM = Err(http.StatusForbidden, "CHAT_BRANDS_OPENIM",
+	"you work on some brands only: customer messages need this system's own chat engine; ask the platform to switch to it")
+
+// StoreChatLogin signs the store's desk in. allBrands: the person works on
+// every brand of the store.
+func (a *App) StoreChatLogin(ctx context.Context, branchID int64, allBrands bool) (*ChatLogin, error) {
 	if err := a.storeAccount(ctx, branchID); err != nil {
 		return nil, err
+	}
+	if !allBrands && !a.ChatOwn() {
+		return nil, errChatBrandsOpenIM
 	}
 	return a.chatLogin(ctx, branchIM(branchID))
 }

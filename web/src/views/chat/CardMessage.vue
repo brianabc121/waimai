@@ -10,6 +10,7 @@ import { clock } from '../../chat'
 import { locTitle } from '../../locations'
 import LocationCard from './LocationCard.vue'
 import LocationView from './LocationView.vue'
+import OfficialBadge from '../im/OfficialBadge.vue'
 
 const props = defineProps<{
   refs: CardRef[]
@@ -160,6 +161,17 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
             <span v-if="!many && viewer === 'customer'" class="btn small primary go">{{ t('cm.see_listing') }}</span>
           </span>
         </button>
+        <!-- a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5): the official mark, never a store's -->
+        <button v-else-if="v.k === 'news'" type="button" class="cm-card cm-item cm-news" :class="{ off: v.state !== 'ok' }" data-testid="card-news" :data-state="v.state" @click="go(v)">
+          <span class="pic"><img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><i v-else>{{ (v.store ?? '').slice(0, 2) }}</i>
+            <em v-if="stateWord(v)" class="st">{{ stateWord(v) }}</em></span>
+          <span class="body">
+            <i class="kd">{{ v.store }}<OfficialBadge /></i>
+            <b class="nm">{{ v.name || t('cm.state_off') }}</b>
+            <small class="sub">{{ [v.text, v.created_at ? clock(v.created_at) : ''].filter(Boolean).join(' · ') }}</small>
+            <span v-if="!many && viewer === 'customer' && v.state === 'ok'" class="btn small primary go">{{ t('cm.read_news') }}</span>
+          </span>
+        </button>
         <!-- a store's job -->
         <button v-else-if="v.k === 'job'" type="button" class="cm-card cm-promo cm-job" :class="{ off: v.state !== 'ok' }" data-testid="card-job" :data-state="v.state" @click="go(v)">
           <i class="badge">{{ t('cm.kind_job').replace(/[[\]]/g, '') }}</i>
@@ -250,6 +262,8 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
 .small .cm-group { padding-block: 6px; }
 .cm-listing .kd { font-style: normal; font-size: 11px; color: #23784b; background: #e6f3ea; border-radius: 5px; padding: 0 6px; width: fit-content; }
 .cm-job .badge { background: #e7eefb; color: #2f5fa8; }
+.cm-news .kd { font-style: normal; font-size: 11px; color: var(--red, #a02c20); display: inline-flex; align-items: center; gap: 4px; width: fit-content; }
+.cm-news .pic i { font-size: 13px; }
 .cm-order .go-l { color: #a02c20; }
 /* small: the card waiting above the box, or the one just copied — a line, no buttons */
 .small .cm-card { cursor: default; }

@@ -514,7 +514,11 @@ func (s *Server) branchEvents(c *gin.Context) {
 	if !ok {
 		return
 	}
-	s.Hub.serve(c, &subscription{branch: bid, typing: true})
+	// the hints with data are of what the person may see (review 2e50bcc M05)
+	sub := &subscription{branch: bid, typing: true, scoped: true,
+		chat: permError(c, bid, pChat) == nil, support: permError(c, bid, pSupport) == nil, hire: permError(c, bid, pHire) == nil}
+	sub.brands = myBrands(c, bid)
+	s.Hub.serve(c, sub)
 }
 
 func (s *Server) listRiders(c *gin.Context) {

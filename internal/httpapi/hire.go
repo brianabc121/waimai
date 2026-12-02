@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,6 +130,7 @@ func (s *Server) jobs(c *gin.Context) {
 	}
 	q.MinPay = queryInt(c, "min_pay")
 	q.DistKm = int(queryInt(c, "km"))
+	q.PlazaID, q.Far = queryInt(c, "plaza"), c.Query("far") == "1"
 	out, err := s.App.Jobs(c, q)
 	reply(c, out, err)
 }
@@ -173,7 +175,17 @@ func (s *Server) mySeekerCard(c *gin.Context) {
 		return
 	}
 	card, err := s.App.SeekerCardOf(c, cu.ID)
-	reply(c, gin.H{"card": card}, err)
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	// the kinds of job on offer, in the platform's order: the card page's tiles
+	cats, err := s.App.HireCategories(c, false)
+	codes := make([]string, len(cats))
+	for i, k := range cats {
+		codes[i] = k.Code
+	}
+	reply(c, gin.H{"card": card, "cats": codes}, err)
 }
 
 func (s *Server) saveSeekerCard(c *gin.Context) {
@@ -182,7 +194,8 @@ func (s *Server) saveSeekerCard(c *gin.Context) {
 	if !ok || !bind(c, &in) {
 		return
 	}
-	card, err := s.App.SaveSeekerCard(c, cu.ID, in)
+	// ?create=1: the three quick steps, which make a first card and never write over one
+	card, err := s.App.SaveSeekerCard(c, cu.ID, in, c.Query("create") == "1")
 	reply(c, gin.H{"card": card}, err)
 }
 
@@ -600,11 +613,19 @@ func (s *Server) saveChannelRules(c *gin.Context) {
 }
 
 func (s *Server) saveChannelCountry(c *gin.Context) {
-	var in app.ChannelCountry
+	code := strings.ToUpper(c.Param("code"))
+	// what the page leaves out (the news switch, on an older page) stays
+	in, err := s.App.ChannelCountryOf(c, code)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	// a list read into is written over in place: never the cached one's
+	in.Perks = slices.Clone(in.Perks)
 	if !bind(c, &in) {
 		return
 	}
-	in.Code = strings.ToUpper(c.Param("code"))
+	in.Code = code
 	out, err := s.App.SaveChannelCountry(c, adminActor(c), in)
 	reply(c, gin.H{"country": out}, err)
 }

@@ -30,6 +30,7 @@ extend({
   'ai.s.relay': ['中转站', 'Relay'], 'ai.s.anthropic': ['Anthropic 直连', 'Anthropic'], 'ai.s.stub': ['测试替身', 'Test stand-in'], 'ai.s.backfill': ['旧记录补录', 'From earlier records'],
   'ai.r.menu_import': ['图片导入 #{id}', 'Picture import #{id}'], 'ai.r.picture': ['图片 #{id}', 'picture #{id}'],
   'ai.f.community_review': ['社区审核', 'Community review'], 'ai.f.translate_post': ['动态翻译', 'Post translation'], 'ai.f.post_write': ['动态帮写', 'Post writing'],
+  'ai.f.news_tag': ['新闻采集整理', 'News inbox sorting'], 'ai.f.news_draft': ['新闻初稿', 'News first drafts'], 'ai.f.translate_news': ['新闻翻译', 'News translation'],
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
@@ -74,7 +75,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')

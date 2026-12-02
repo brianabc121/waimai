@@ -454,7 +454,8 @@ func (a *App) AddImage(ctx context.Context, actor UploadActor, branchID int64, i
 func (a *App) Image(ctx context.Context, token string) (File, error) {
 	// a store's picture, or a customer's of a post (§8.2)
 	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM store_images WHERE token=$1
-		UNION ALL SELECT image, object FROM post_photos WHERE token=$1 LIMIT 1`, token)
+		UNION ALL SELECT image, object FROM post_photos WHERE token=$1
+		UNION ALL SELECT image, object FROM news_images WHERE token=$1 LIMIT 1`, token)
 }
 
 // purgeUnusedImages is part of the daily clean-up: pictures kept in the

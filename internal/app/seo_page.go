@@ -54,6 +54,52 @@ type PageHead struct {
 	// Verify are the codes Google and Bing check the site by (on the
 	// mall's home only, §9.3): meta name → code.
 	Verify map[string]string
+	// OGType is og:type ("" is "website"); Article its times and section
+	// when the page is a news article; LargeImages asks search engines to
+	// show its pictures large (news pages, NEWS_DESIGN §10).
+	OGType      string
+	Article     *OGArticle
+	LargeImages bool
+	// person is the handle of a person's page, and privacy what their
+	// settings were when it was made: a page kept for a while is made again
+	// once they change (review 2e50bcc M06; PageCurrent).
+	person, privacy string
+}
+
+// OGArticle is what a news page tells chat apps and search engines about
+// when it was written and changed.
+type OGArticle struct {
+	Published time.Time
+	Modified  *time.Time
+	Section   string
+}
+
+// personPrivacySQL is what decides what a person's page shows: who may see
+// it, whether search engines may, what is shown, and whether the person left.
+const personPrivacySQL = `SELECT concat_ws('|', p.visibility, p.search_ok, p.show_city, p.show_stores, p.off_at IS NOT NULL,
+		c.closed_at IS NOT NULL, c.nickname, c.avatar_at)
+	FROM community_profiles p JOIN customers c ON c.id = p.customer_id WHERE p.handle = $1`
+
+// personPrivacy is a person's settings as personPrivacySQL reads them; ""
+// when there is no such person.
+func (a *App) personPrivacy(ctx context.Context, handle string) (string, error) {
+	var out string
+	err := a.DB.QueryRow(ctx, personPrivacySQL, handle).Scan(&out)
+	if isNoRows(err) {
+		return "", nil
+	}
+	return out, err
+}
+
+// PageCurrent says whether a page kept since it was made may still be
+// served: a person's page only while their settings are as they were then.
+// It reads the database, so every server of the site agrees.
+func (a *App) PageCurrent(ctx context.Context, h *PageHead) bool {
+	if h == nil || h.person == "" {
+		return true
+	}
+	now, err := a.personPrivacy(ctx, h.person)
+	return err == nil && now == h.privacy
 }
 
 const (
@@ -66,7 +112,7 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40})?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?)?/?)?$`)
 )
 
 // IsPublicPage says whether the server answers the page at path with its
@@ -111,7 +157,8 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	lm := listingPath.FindStringSubmatch(rest)
 	zp := plazaPath.FindStringSubmatch(rest)
 	up := personPath.FindStringSubmatch(rest)
-	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil {
+	nw := newsPagePath.FindStringSubmatch(rest)
+	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -150,6 +197,8 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 		h, err = p.plaza(zp[1], zp[2])
 	case up != nil:
 		h, err = p.person(up[1])
+	case nw != nil:
+		h, err = p.news(nw)
 	default:
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
@@ -702,7 +751,7 @@ func (p *page) jobs() (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/jobs", p.urlLang), Lang: p.lang}
-	list, err := a.candidateJobs(ctx, nil, nil, 0, "")
+	list, err := a.candidateJobs(ctx, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -1214,7 +1263,11 @@ func (h *PageHead) Tags() string {
 	if h.Canonical != "" {
 		fmt.Fprintf(&b, "<link rel=\"canonical\" href=\"%s\" data-p />\n", e(h.Canonical))
 	}
-	meta("name", "robots", h.Robots)
+	robots := h.Robots
+	if robots == "" && h.LargeImages {
+		robots = "max-image-preview:large"
+	}
+	meta("name", "robots", robots)
 	for _, k := range []string{"google-site-verification", "msvalidate.01"} {
 		meta("name", k, h.Verify[k])
 	}
@@ -1222,7 +1275,7 @@ func (h *PageHead) Tags() string {
 		fmt.Fprintf(&b, "<link rel=\"alternate\" hreflang=\"%s\" href=\"%s\" data-p />\n", e(x.Lang), e(x.URL))
 	}
 	if h.OGTitle != "" {
-		meta("property", "og:type", "website")
+		meta("property", "og:type", firstOf(h.OGType, "website"))
 		meta("property", "og:site_name", h.SiteName)
 		meta("property", "og:title", h.OGTitle)
 		meta("property", "og:description", h.OGDescription)
@@ -1234,6 +1287,13 @@ func (h *PageHead) Tags() string {
 			card = "summary_large_image"
 		}
 		meta("name", "twitter:card", card)
+		if a := h.Article; a != nil {
+			meta("property", "article:published_time", a.Published.UTC().Format(time.RFC3339))
+			if a.Modified != nil {
+				meta("property", "article:modified_time", a.Modified.UTC().Format(time.RFC3339))
+			}
+			meta("property", "article:section", a.Section)
+		}
 	}
 	if h.JSONLD != nil {
 		if j, err := json.Marshal(h.JSONLD); err == nil {

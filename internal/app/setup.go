@@ -20,6 +20,10 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	a.OTPDevEcho = cfg.OTPDevEcho
 	a.PublicBaseURL = cfg.PublicBaseURL
 	a.SEONoIndex = cfg.SEONoIndex
+	a.NewsFetchLocal = cfg.NewsFetchLocal
+	if a.NewsFetchLocal {
+		log.Print("WARNING: NEWS_FETCH_LOCAL is on: the news's sources may be read from this network. For tests only.")
+	}
 	a.base = cfg
 	if cfg.OpenIMAPIURL != "" {
 		// The secret signs every chat sign-in and the key guards the callbacks:

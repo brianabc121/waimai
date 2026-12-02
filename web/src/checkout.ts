@@ -138,6 +138,7 @@ extend({
   'rc.cash_counter': ['店里收的现金（堂食、自取）', 'Cash taken at the store (tables, pickups)'],
   'rc.cash_rider': ['骑手收的现金', 'Cash riders collected'],
   'rc.cash_returned': ['骑手已交回', 'Handed in by riders'],
+  'rc.cash_earlier': ['其中是之前收的', 'Of which collected before this period'],
   'rc.cash_refunded': ['现金退款', 'Cash refunds'],
   'rc.cash_pending': ['骑手还没交回或没核款', 'Not yet handed in or checked'],
   'rc.cash_short': ['骑手少收、还没处理的', 'Collected short, not settled yet'],

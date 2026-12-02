@@ -75,6 +75,10 @@ type Config struct {
 	// public pages start from when it has no STATIC_DIR: the web container
 	// (http://web/index.html) by default (docs/SEO_DESIGN.md §6.2).
 	SEONoIndex, PageTemplateURL string
+	// NewsFetchLocal lets the news's sources be read from this machine or
+	// its network: for the browser tests' own feed only, never on a server
+	// (docs/NEWS_DESIGN.md §6.4).
+	NewsFetchLocal bool
 	// PageCacheSeconds is how long the api keeps what it read for a public
 	// page (its head and first screen) before reading it again: 60 when not
 	// set, 0 reads it every time (docs/SEO_DESIGN.md §6.2).
@@ -249,6 +253,7 @@ func Load() Config {
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		SEONoIndex:         env("SEO_NOINDEX", ""),
+		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),

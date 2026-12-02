@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // One job (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 07): the pay, the
 // certified store, where the work is, the hours and the rest, the platform's
-// promise, and at the bottom report, share and apply.
+// promise, and at the bottom report, share and apply. Coming back from the
+// card page with ?apply=1 opens the apply sheet again.
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
 import { JOB_REPORT_REASONS, brandName, distText, jobDetail, jobError, langName, payText, perkName, reportJob, statusName, storeTrust, tagsOf, type JobDetail } from '../../jobs'
@@ -15,7 +16,7 @@ import ApplySheet from './ApplySheet.vue'
 import JobReport from './JobReport.vue'
 
 const props = defineProps<{ id: string }>()
-const router = useRouter()
+const route = useRoute(), router = useRouter()
 const job = ref<JobDetail | null>(null)
 const error = ref(''), note = ref('')
 const applying = ref(false), reporting = ref(false)
@@ -24,7 +25,14 @@ async function load() {
   const l = mall.loc
   try { job.value = await jobDetail(Number(props.id), l?.lat, l?.lng) } catch (e) { error.value = jobError(e) }
 }
-onMounted(load)
+// back from the card page with "回去投递" (?apply=1): the sheet opens again
+onMounted(async () => {
+  await load()
+  if (route.query.apply !== '1') return
+  void router.replace({ path: route.path })
+  const j = job.value
+  if (j && j.phase === 'open' && !j.applied && await loadCustomer()) applying.value = true
+})
 
 const open = computed(() => job.value?.phase === 'open')
 const hours = computed(() => {

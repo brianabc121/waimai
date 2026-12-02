@@ -222,6 +222,7 @@ table.data th { font-size: 12px; color: var(--muted); font-weight: 600; backgrou
 .adm-side a { display: flex; align-items: center; justify-content: space-between; color: #c9ced6; padding: 8px 10px; border-radius: 8px; font-weight: 600; }
 .adm-side a.router-link-active { background: #2d333b; color: #fff; box-shadow: inset 3px 0 0 var(--brand); }
 .adm-side a .badge { background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; }
+.adm-side a .badge.soft { background: #8c7b6b; }
 .adm-main { min-width: 0; }
 .adm-top { height: 52px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 20px; position: sticky; top: 0; z-index: 20; }
 .adm-paused { display: block; background: #b42318; color: #fff; padding: 8px 20px; font-size: 14px; text-decoration: none; }

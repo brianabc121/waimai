@@ -62,6 +62,12 @@ var uploadKinds = map[string]uploadKind{
 	"avatar": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// a customer's pictures of a post in the plaza: public, as the stores' are
 	"post_photo": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// the pictures of the news: covers, pictures of the text, editors' own
+	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
+	// editors ("editor") put them
+	"news": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin", "editor"}, false},
+	// the picture of a source's signed licence (§6.5): private, read by the desk only
+	"news_doc": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"admin", "editor"}, false},
 	// the files of a sticker the server made, and the file the platform
 	// uploaded for it (stickers_files.go): put by this server only, never
 	// through a ticket
@@ -654,6 +660,8 @@ var objectRefs = [][2]string{
 	{"post_photos", "object"},
 	{"sticker_files", "object"},
 	{"sticker_originals", "object"},
+	{"news_images", "object"},
+	{"news_licenses", "file_object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded
@@ -675,6 +683,10 @@ var imageRefs = [][2]string{
 	{"hire_posts", "photos"},
 	{"market_listings", "photos"},
 	{"deal_messages", "data"},
+	{"news_articles", "cover"},
+	{"news_articles", "body"},
+	{"news_editors", "avatar"},
+	{"news_topics", "cover"},
 }
 
 // usedImageTokens is a query of the token of every picture in use, once per
@@ -699,6 +711,18 @@ func (a *App) CleanUploads(ctx context.Context) error {
 	if store == nil {
 		return nil
 	}
+	// One worker at a time: two at once would each move the same file to the
+	// trash, and the one that lost would empty the other's (review 2e50bcc M04).
+	conn, err := a.DB.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var mine bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext('upload_clean'))`).Scan(&mine); err != nil || !mine {
+		return err
+	}
+	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtext('upload_clean'))`) }()
 	// 1. Tickets nobody used, and files nobody reported.
 	rows, err := a.uploadsWhere(ctx, `state='pending' AND created_at < now() - make_interval(secs => $1)`, uploadPendingKeep.Seconds())
 	if err != nil {
@@ -804,6 +828,15 @@ func (a *App) trashUpload(ctx context.Context, store storage.Store, u *uploadRow
 		return false, err
 	}
 	if tag.RowsAffected() == 0 {
+		// Put to use since (still ready): the copy goes. Already in the trash
+		// (someone else got there first): that copy is the one to keep.
+		var state string
+		if err := a.DB.QueryRow(ctx, `SELECT state FROM uploads WHERE id=$1`, u.id).Scan(&state); err != nil {
+			return false, err
+		}
+		if state != "ready" {
+			return false, nil
+		}
 		return false, store.Delete(ctx, storage.Private, trashKey(u))
 	}
 	if err := store.Delete(ctx, u.bucket, u.key); err != nil {

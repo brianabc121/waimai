@@ -22,7 +22,7 @@ func TestMoneyLedgerOverAllOrders(t *testing.T) {
 			WHERE d.order_id = o.id),
 		(SELECT COALESCE(sum(i.service_share + i.tax_share + i.discount_share), 0) FROM order_items i
 			WHERE i.order_id = o.id AND i.void_id IS NOT NULL)
-		FROM orders o WHERE o.created_at > now() - interval '15 minutes'`)
+		FROM orders o WHERE o.created_at >= $1`, pkgStart)
 	noErr(t, err)
 	defer rows.Close()
 	n := 0
@@ -52,7 +52,7 @@ func TestMoneyLedgerOverAllOrders(t *testing.T) {
 	// every kind of change was recorded under its own name
 	var kinds []string
 	noErr(t, testApp.DB.QueryRow(ctx, `SELECT array_agg(DISTINCT kind ORDER BY kind) FROM order_money_events
-		WHERE created_at > now() - interval '15 minutes'`).Scan(&kinds))
+		WHERE created_at >= $1`, pkgStart).Scan(&kinds))
 	for _, k := range []string{"placed", "addon", "void", "refund", "adjust", "table", "close"} {
 		if !slices.Contains(kinds, k) {
 			t.Errorf("no %q rows in the ledger (have %v)", k, kinds)

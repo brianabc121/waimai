@@ -774,8 +774,18 @@ func (a *App) groupCardsOK(ctx context.Context, q Querier, g *chatGroup, sender 
 		if r.K == "order" || r.K == "mycoupon" || r.K == "loc" || r.K == "pcoupon" {
 			return nil, errCardNotHere
 		}
-		if sender == "customer" && r.K != "item" {
+		if sender == "customer" && r.K != "item" && r.K != "news" {
 			return nil, errCardNotHere
+		}
+		if r.K == "news" {
+			// a member passing the news on (docs/NEWS_DESIGN.md §5.5), where the owner lets them
+			var on bool
+			if err := q.QueryRow(ctx, `SELECT news_on FROM chat_groups WHERE id=$1`, g.ID).Scan(&on); err != nil {
+				return nil, err
+			}
+			if !on || sender != "customer" {
+				return nil, errGroupNoNews
+			}
 		}
 		if r.K == "item" || r.K == "store" {
 			if r.B == 0 && !isMain || r.B != 0 && r.B != g.BrandID {
@@ -1027,6 +1037,12 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 			return err
 		}
 		msgID = id
+		if len(cards) > 0 && cards[0].K == "news" {
+			// the news passed on, counted where it went (docs/NEWS_DESIGN.md §5.5)
+			if _, err := a.newsShared(ctx, tx, cards[0].ID, "group", ""); err != nil {
+				return err
+			}
+		}
 		if in.Kind == "sticker" {
 			if err := noteStickerSent(ctx, tx, StickerSide{Kind: "customer", CustomerID: customerID}, in.Body, time.Now()); err != nil {
 				return err

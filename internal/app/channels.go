@@ -125,8 +125,10 @@ func (r ChannelRules) check() error {
 
 // ChannelCountry is what the platform switched on in one country (§11).
 type ChannelCountry struct {
-	Code       string   `json:"code"`
-	JobsOn     bool     `json:"jobs_on"`
+	Code   string `json:"code"`
+	JobsOn bool   `json:"jobs_on"`
+	// NewsOn: the news channel is shown (docs/NEWS_DESIGN.md §5.1)
+	NewsOn     bool     `json:"news_on"`
 	Market     string   `json:"market"` // open, view, off
 	LocalPhone bool     `json:"local_phone"`
 	MarketAge  int      `json:"market_age"`
@@ -155,7 +157,7 @@ var knownCountryPerks = []string{"sss", "philhealth", "pagibig", "cpf", "epf", "
 var HireLangs = []string{"zh", "yue", "nan", "hak", "en", "tl", "th", "vi", "ms", "id", "km", "my", "ja", "ko"}
 
 func defaultCountry(code string) ChannelCountry {
-	return ChannelCountry{Code: code, JobsOn: true, Market: "view", LocalPhone: slices.Contains(localPhoneCountries, code),
+	return ChannelCountry{Code: code, JobsOn: true, NewsOn: true, Market: "view", LocalPhone: slices.Contains(localPhoneCountries, code),
 		MarketAge: 16, ApplyAge: 18, Perks: slices.Clone(countryPerks[code])}
 }
 
@@ -192,13 +194,13 @@ func (a *App) loadChannels(ctx context.Context) error {
 	if raw != nil {
 		_ = json.Unmarshal(raw, &r)
 	}
-	rows, err := a.DB.Query(ctx, `SELECT country_code, jobs_on, market, local_phone, market_age, apply_age, perks FROM channel_countries`)
+	rows, err := a.DB.Query(ctx, `SELECT country_code, jobs_on, news_on, market, local_phone, market_age, apply_age, perks FROM channel_countries`)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ChannelCountry, error) {
 		c := ChannelCountry{Saved: true}
-		return c, row.Scan(&c.Code, &c.JobsOn, &c.Market, &c.LocalPhone, &c.MarketAge, &c.ApplyAge, &c.Perks)
+		return c, row.Scan(&c.Code, &c.JobsOn, &c.NewsOn, &c.Market, &c.LocalPhone, &c.MarketAge, &c.ApplyAge, &c.Perks)
 	})
 	if err != nil {
 		return err
@@ -221,6 +223,12 @@ func (a *App) channelRules(ctx context.Context) (ChannelRules, error) {
 	chanCache.mu.Lock()
 	defer chanCache.mu.Unlock()
 	return chanCache.rules, nil
+}
+
+// ChannelCountryOf is what is switched on in a country now: a change starts
+// from it, so a switch the page does not send stays as it was.
+func (a *App) ChannelCountryOf(ctx context.Context, code string) (ChannelCountry, error) {
+	return a.channelCountry(ctx, code)
 }
 
 // channelCountry is what is switched on in a country; a store without a
@@ -354,11 +362,11 @@ func (a *App) SaveChannelCountry(ctx context.Context, actor AdminActor, in Chann
 	}
 	in.Perks, in.Saved = perks, true
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO channel_countries (country_code, jobs_on, market, local_phone, market_age, apply_age, perks, updated_at, updated_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)
-			ON CONFLICT (country_code) DO UPDATE SET jobs_on=EXCLUDED.jobs_on, market=EXCLUDED.market, local_phone=EXCLUDED.local_phone,
+		if _, err := tx.Exec(ctx, `INSERT INTO channel_countries (country_code, jobs_on, market, local_phone, market_age, apply_age, perks, updated_at, updated_by, news_on)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9)
+			ON CONFLICT (country_code) DO UPDATE SET jobs_on=EXCLUDED.jobs_on, news_on=EXCLUDED.news_on, market=EXCLUDED.market, local_phone=EXCLUDED.local_phone,
 				market_age=EXCLUDED.market_age, apply_age=EXCLUDED.apply_age, perks=EXCLUDED.perks, updated_at=now(), updated_by=EXCLUDED.updated_by`,
-			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID); err != nil {
+			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID, in.NewsOn); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "channels.country", "channel_country", 0, in)

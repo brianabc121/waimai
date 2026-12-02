@@ -26,6 +26,12 @@ const (
 	plazaFetchMax = 500
 	// plazaNearKm: a position belongs to the city of the nearest store this close
 	plazaNearKm = 50.0
+	// plazaDecayKm: "推荐" favours what is near the reader, by this much less each this many km (§6.2)
+	plazaDecayKm = 20.0
+	// plazaAreaKm: a point is said to be in the city of a store this close (Makati, §6.3)
+	plazaAreaKm = 20.0
+	// plazaFarDays: "更远的动态" are of these last days (§6.4)
+	plazaFarDays = 30
 	// plazaTagDays: a customer tags a store they had an order from within these days (Q13)
 	plazaTagDays = 90
 	// plazaTagItems: the products of the order they may show ("同款")
@@ -54,7 +60,6 @@ var (
 	errPlazaNotFound  = Err(http.StatusNotFound, "PLAZA_NOT_FOUND", "no such city")
 	errPlazaUnknown   = Err(http.StatusUnprocessableEntity, "PLAZA_UNKNOWN", "choose your city first")
 	errPlazaStores    = Err(http.StatusForbidden, "PLAZA_STORES_ONLY", "customers cannot write here yet: only the stores' posts are shown")
-	errPlazaNotHere   = Err(http.StatusForbidden, "PLAZA_NOT_HERE", "you can write in the city you are in, or about a store you ordered from")
 	errPlazaClosedOut = Err(http.StatusNotFound, "PLAZA_CLOSED", "the plaza is not open here")
 )
 
@@ -109,9 +114,19 @@ func syncPlazasTx(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
+	var countries []string
 	for _, p := range list {
 		if _, err := tx.Exec(ctx, `WITH n AS (INSERT INTO plazas (country_code, name) VALUES ($1, left($3, 60)) RETURNING id)
 			INSERT INTO plaza_cities (country_code, province, city, plaza_id) SELECT $1, $2, $3, id FROM n`, p.cc, p.province, p.city); err != nil {
+			return err
+		}
+		if !slices.Contains(countries, p.cc) {
+			countries = append(countries, p.cc)
+		}
+	}
+	// a new city close to one there is goes into it (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+	if len(countries) > 0 {
+		if _, err := autoMergeTx(ctx, tx, countries); err != nil {
 			return err
 		}
 	}
@@ -150,19 +165,34 @@ type plazaInfo struct {
 	PhonePrefix string
 	Stores      int
 	Slug        string // its address, /plaza/<country>/<slug> (SEO_DESIGN §8.7)
+	// Center is its middle: where the platform put it, else the middle of its
+	// stores; nil while none of them is on the map (PLAZA_RADIUS_DESIGN §5.1)
+	Center *LatLng
+	// RadiusKm: what is this far from the middle is read in the city (§5.2)
+	RadiusKm int
 }
 
+// plazaInfoCols are a city (p) with its country (c) and its stores (s), as
+// plazaInfoFrom joins them. A city is read 100 km around its middle unless its
+// country or the city says otherwise (docs/PLAZA_RADIUS_DESIGN.md §5.2).
 const plazaInfoCols = `p.id, p.country_code, p.name, p.names, p.open, p.state, p.state_until,
-	coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
-	(SELECT count(*) FROM branches b JOIN ` + plazaCityOf + ` WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `), coalesce(p.slug, '')`
+	coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), s.n, coalesce(p.slug, ''),
+	coalesce(p.center_lat, s.lat), coalesce(p.center_lng, s.lng), coalesce(p.radius_km, c.radius_km, 100)`
 
-const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code`
+const plazaInfoFrom = ` FROM plazas p LEFT JOIN plaza_countries c ON c.country_code = p.country_code
+	LEFT JOIN LATERAL (SELECT count(*) n, avg(b.lat) lat, avg(b.lng) lng FROM branches b JOIN ` + plazaCityOf + `
+		WHERE pc.plaza_id = p.id AND ` + plazaStoreSQL + `) s ON true`
 
 func scanPlaza(r pgx.CollectableRow) (*plazaInfo, error) {
 	p := &plazaInfo{}
 	var names []byte
-	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug); err != nil {
+	var lat, lng *float64
+	if err := r.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
+		&lat, &lng, &p.RadiusKm); err != nil {
 		return nil, err
+	}
+	if lat != nil && lng != nil {
+		p.Center = &LatLng{*lat, *lng}
 	}
 	_ = json.Unmarshal(names, &p.Names)
 	if p.Names == nil {
@@ -242,11 +272,50 @@ type PlazaCity struct {
 	Phone string `json:"phone,omitempty"`
 	// Slug: the city's address, /plaza/<country>/<slug>
 	Slug string `json:"slug"`
+	// RadiusKm: the city is read with what is this far from its middle (PLAZA_RADIUS_DESIGN §5.2)
+	RadiusKm int `json:"radius_km"`
+	// Places: the cities of the addresses merged into it, when more than one
+	// ("含 Makati、Pasay 等 12 个市", found by any of them; §5.5)
+	Places []string `json:"places,omitempty"`
 }
 
 func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
 	return PlazaCity{ID: p.ID, Name: p.nameIn(lang), Country: p.Country, Stores: p.Stores, Open: p.shown(r), Mode: p.Mode, State: p.State(),
-		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix, Slug: p.Slug}
+		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix, Slug: p.Slug, RadiusKm: p.RadiusKm}
+}
+
+// holds says a point is in the city's circle (§6.2): no further from its middle than its reach.
+func (p *plazaInfo) holds(at LatLng) bool {
+	return p.Center != nil && circleKm(*p.Center, at) <= float64(p.RadiusKm)
+}
+
+// origin is where "附近" is measured from in the city (§6.5): the reader
+// when they are in its circle, else its middle; nil when neither is known.
+func (p *plazaInfo) origin(at *LatLng) *LatLng {
+	if at != nil && (p.Center == nil || p.holds(*at)) {
+		return at
+	}
+	return p.Center
+}
+
+// plazaGrid puts a reader's point on a grid of about a kilometre
+// (docs/PLAZA_RADIUS_DESIGN.md §9, review 2e50bcc M10): the order and the
+// distances of the plaza come from there, so asking from many points close
+// to each other tells no more than asking from one.
+func plazaGrid(at LatLng) LatLng {
+	lat := math.Round(at[0]*100) / 100
+	step := 0.01 / math.Max(math.Cos(lat*math.Pi/180), 0.1)
+	return LatLng{lat, math.Remainder(math.Round(at[1]/step)*step, 360)}
+}
+
+// plazaKm is a distance as the plaza's cards say it (§6.3, §9): whole
+// kilometres, and 0 for "within one".
+func plazaKm(from, to LatLng) int {
+	km := metresBetween(from, to) / 1000
+	if km < 1 {
+		return 0
+	}
+	return int(math.Round(km))
 }
 
 // PlazaCountry is a country's cities.
@@ -284,6 +353,10 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 		return nil, err
 	}
 	out := &PlazaCityList{Countries: []PlazaCountry{}, Paused: rules.Paused}
+	places, err := plazaPlaces(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
 	byID := map[int64]*plazaInfo{}
 	for _, p := range all {
 		byID[p.ID] = p
@@ -294,7 +367,9 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 			out.Countries = append(out.Countries, PlazaCountry{Code: p.Country, Cities: []PlazaCity{}})
 		}
 		c := &out.Countries[len(out.Countries)-1]
-		c.Cities = append(c.Cities, p.city(rules, lang))
+		x := p.city(rules, lang)
+		x.Places = places[p.ID]
+		c.Cities = append(c.Cities, x)
 	}
 	id, by, err := a.customerPlaza(ctx, a.DB, customerID, at)
 	if err != nil {
@@ -305,6 +380,28 @@ func (a *App) PlazaCities(ctx context.Context, customerID int64, at *LatLng, lan
 		out.Current, out.By = &c, by
 	}
 	return out, nil
+}
+
+// plazaPlaces are the cities of the addresses with a store of each city
+// made of more than one, the busiest first (docs/PLAZA_RADIUS_DESIGN.md §5.5).
+func plazaPlaces(ctx context.Context, q Querier) (map[int64][]string, error) {
+	rows, err := q.Query(ctx, `SELECT pc.plaza_id, array_agg(pc.city ORDER BY s.n DESC, pc.city) FROM plaza_cities pc
+		JOIN LATERAL (SELECT count(*) n FROM branches b WHERE `+plazaCityMatch+` AND b.deleted_at IS NULL) s ON s.n > 0
+		GROUP BY pc.plaza_id HAVING count(*) > 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]string{}
+	for rows.Next() {
+		var id int64
+		var list []string
+		if err := rows.Scan(&id, &list); err != nil {
+			return nil, err
+		}
+		out[id] = slices.Compact(list)
+	}
+	return out, rows.Err()
 }
 
 // customerPlaza finds the city a customer is in (§10.3).
@@ -380,6 +477,9 @@ type PlazaQuery struct {
 	Offset int
 	At     *LatLng
 	Lang   string
+	// Far: what is past the city's circle, in its country, of the last 30
+	// days, nearest first ("更远的动态", PLAZA_RADIUS_DESIGN §6.4)
+	Far bool
 }
 
 // PlazaPage is a page of the plaza.
@@ -392,7 +492,10 @@ type PlazaPage struct {
 	Paused    bool `json:"paused,omitempty"`
 }
 
-// PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5).
+// PlazaFeed is a page of a city's plaza (§7.2, §7.5, §18.5): what is in the
+// circle around the city's middle, in its country (PLAZA_RADIUS_DESIGN §6),
+// or with Far what is past it. A city with no middle yet (none of its
+// stores is on the map) has what is its own.
 func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q PlazaQuery) (*PlazaPage, error) {
 	if q.Offset < 0 || q.Offset > plazaFetchMax {
 		return nil, ErrValidation("offset out of range")
@@ -413,6 +516,10 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	if q.At != nil && !validLatLng(*q.At) {
 		q.At = nil
 	}
+	if q.At != nil {
+		at := plazaGrid(*q.At)
+		q.At = &at
+	}
 	rules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -429,24 +536,57 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		out.NeedLogin = true
 		return out, nil
 	}
-	stores, center, err := plazaStores(ctx, a.DB, plazaID)
-	if err != nil {
-		return nil, err
+	// "关注" is the stores the customer keeps, wherever they are; nothing is past it
+	far := q.Far && q.Tab != "follow"
+	circle := p.Center != nil && q.Tab != "follow"
+	if q.Far && !circle {
+		return out, nil
 	}
-	if v.CustomerID != 0 && q.Offset == 0 {
+	if v.CustomerID != 0 && q.Offset == 0 && !far {
 		if _, err := a.DB.Exec(ctx, `UPDATE community_profiles SET plaza_id=$2 WHERE customer_id=$1`, v.CustomerID, plazaID); err != nil {
 			return nil, err
 		}
 	}
-	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q}
+	stores, _, err := plazaStores(ctx, a.DB, plazaID)
+	if err != nil {
+		return nil, err
+	}
+	args := []any{plazaID, stores, p.Mode == "open", v.CustomerID, q.Topic, q.Q, q.Tab == "follow"}
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
-	// what is in the city's plaza; on "关注", the posts of the stores the customer keeps, wherever they are
+	// what is in the city's plaza: by its own stores and its own posts while
+	// it has no middle; on "关注", the posts of the stores the customer keeps
 	in := `((p.author = 'brand' AND p.branch_id = ANY($2)) OR (p.author = 'customer' AND p.plaza_id = $1 AND $3))`
 	if q.Tab == "follow" {
 		in = `(p.author = 'brand' AND EXISTS (SELECT 1 FROM customer_favorites f WHERE f.customer_id = $4 AND f.brand_id = p.brand_id))`
 	}
-	where := `((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)
-			OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND NOT $7))
+	// the distance of a post from the city's middle, in km (flat: fine within some hundred km)
+	dist := ""
+	if circle {
+		// one rule for what is in a circle (circleKm, review 2e50bcc L04)
+		inCircle := circleSQL("p.lat", "p.lng", *p.Center, float64(p.RadiusKm), arg)
+		if far {
+			dist = circleDistSQL("p.lat", "p.lng", *p.Center, arg)
+		}
+		// the same country only (§6.6); a customer's where the country lets
+		// them write, a store's while it is in the mall (the city's own stores are)
+		own := `EXISTS (SELECT 1 FROM plazas z WHERE z.id = p.plaza_id AND z.country_code = (SELECT x.country_code FROM plazas x WHERE x.id = $1))
+			AND ((p.author = 'customer' AND $3) OR (p.author = 'brand' AND (p.branch_id = ANY($2)
+				OR EXISTS (SELECT 1 FROM branches b WHERE b.id = p.branch_id AND ` + plazaStoreSQL + `))))`
+		if far {
+			in = `(p.lat IS NOT NULL AND NOT ` + inCircle + ` AND p.publish_at > now() - make_interval(days => ` + arg(plazaFarDays) + `) AND ` + own + `)`
+		} else {
+			in = `(` + inCircle + ` AND ` + own + `)`
+		}
+	}
+	// the customer's own posts waiting to be checked show to them in their city
+	mine := ` OR ($4::bigint <> 0 AND p.customer_id = $4 AND p.plaza_id = $1 AND p.status IN ('checking', 'pending', 'folded') AND NOT $7)`
+	if far {
+		mine = ""
+	}
+	// num_nulls names each of $1–$7 with its type, whichever of them the tab
+	// uses: a parameter used nowhere has no type and the query is refused
+	where := `num_nulls($1::bigint, $2::bigint[], $3::bool, $4::bigint, $5::text, $6::text, $7::bool) >= 0
+		AND ((p.status = 'published' AND (p.plaza = 'in' OR $7) AND ` + in + `)` + mine + `)
 		AND (p.author = 'customer' OR NOT EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = p.branch_id
 			AND ma.until > now() AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'))
 		AND (p.customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM community_profiles cp WHERE cp.customer_id = p.customer_id AND cp.off_at IS NOT NULL))
@@ -457,9 +597,12 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 		AND ($6 = '' OR strpos(lower(p.body), lower($6)) > 0 OR strpos(lower(p.tag_items::text), lower($6)) > 0
 			OR EXISTS (SELECT 1 FROM brands br JOIN branches b ON b.id = br.branch_id WHERE br.id IN (p.brand_id, p.tag_brand_id)
 				AND strpos(lower(CASE WHEN br.is_main THEN b.name || ' ' || b.name_en ELSE br.name || ' ' || br.name_en END), lower($6)) > 0))`
-	args = append(args, q.Tab == "follow")
 	order := `p.publish_at DESC, p.id DESC`
-	if q.Tab == "rec" {
+	switch {
+	case far:
+		// nearest first, then the newest
+		order = dist + `, p.publish_at DESC, p.id DESC`
+	case q.Tab == "rec":
 		score := plazaFreshSQL + ` + 15 * ln(1 + p.likes + 3 * p.comments)
 			+ CASE WHEN jsonb_array_length(p.media) > 0 THEN 10 ELSE 0 END
 			+ CASE WHEN p.tag_brand_id IS NOT NULL THEN 8 ELSE 0 END
@@ -467,15 +610,13 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 			- CASE WHEN EXISTS (SELECT 1 FROM moderation_cases m WHERE m.target_kind = 'post' AND m.target_id = p.id AND m.status = 'open'
 				AND 'report' = ANY(m.sources)) THEN 30 ELSE 0 END`
 		if q.At != nil {
-			// near the customer: a store's distance, or the middle of the city for a post that names none
+			// near the reader: where the post is, or the middle of the city for one with no point
 			centreKm := plazaNearKm
-			if center != nil {
-				centreKm = metresBetween(*q.At, *center) / 1000
+			if p.Center != nil {
+				centreKm = metresBetween(*q.At, *p.Center) / 1000
 			}
-			lat, lng, cos, ck := arg(q.At[0]), arg(q.At[1]), arg(math.Cos(q.At[0]*math.Pi/180)), arg(centreKm)
-			score += ` + 20 * exp(-coalesce((SELECT 111.32 * sqrt(power(b.lat - ` + lat + `, 2) + power((b.lng - ` + lng + `) * ` + cos + `, 2))
-				FROM branches b WHERE b.lat IS NOT NULL AND b.id = coalesce(p.branch_id, (SELECT br.branch_id FROM brands br WHERE br.id = p.tag_brand_id))),
-				` + ck + `::float8) / 5)`
+			score += ` + 20 * exp(-coalesce(` + circleDistSQL("p.lat", "p.lng", *q.At, arg) + `,
+				` + arg(centreKm) + `::float8) / ` + arg(plazaDecayKm) + `)`
 		}
 		order = `(` + score + `) DESC, p.id DESC`
 	}
@@ -506,6 +647,19 @@ func (a *App) PlazaFeed(ctx context.Context, v PostViewer, plazaID int64, q Plaz
 	}
 	if err := a.dressPosts(ctx, v, ps, false); err != nil {
 		return nil, err
+	}
+	// where each is, and how far: from the reader, or for what is past the
+	// circle from the city's middle when the reader is not known (§6.3, §6.4)
+	from := q.At
+	if from == nil && far {
+		from = p.Center
+	}
+	for _, r := range ps {
+		r.Area = r.area
+		if from != nil && r.lat != nil && r.lng != nil {
+			km := plazaKm(*from, LatLng{*r.lat, *r.lng})
+			r.Km = &km
+		}
 	}
 	out.Posts = postsOf(ps)
 	return out, nil
@@ -762,7 +916,8 @@ func seenBefore(ctx context.Context, q Querier, key string, exceptPost int64) (i
 	}
 	var n int
 	err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM posts WHERE same_key=$1 AND created_at > now() - interval '1 day' AND id <> $2)
-		+ (SELECT count(*) FROM post_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')`, key, exceptPost).Scan(&n)
+		+ (SELECT count(*) FROM post_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')
+		+ (SELECT count(*) FROM news_comments WHERE same_key=$1 AND created_at > now() - interval '1 day')`, key, exceptPost).Scan(&n)
 	return n, err
 }
 
@@ -775,7 +930,8 @@ const plazaDaySQL = `(now() AT TIME ZONE coalesce(nullif(b.timezone, ''), 'UTC')
 // storeToPlaza decides whether a store's post that went out goes to the
 // plaza (§7.5, Q6, Q7): one a store a day, all its brands together; held
 // for the platform first for a new store or one decided against lately;
-// not while the store is kept out.
+// not while the store is kept out, nor while it is not on the map: the
+// post is read where the store is (PLAZA_RADIUS_DESIGN §7, Q7).
 func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules, postID, branchID int64) error {
 	plazaID, err := branchPlaza(ctx, tx, branchID)
 	if err != nil {
@@ -783,19 +939,21 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 	}
 	var day time.Time
 	var taken, paused, decided bool
-	if err := tx.QueryRow(ctx, `SELECT `+plazaDaySQL+`,
+	var lat, lng *float64
+	var city string
+	if err := tx.QueryRow(ctx, `SELECT b.lat, b.lng, b.city, `+plazaDaySQL+`,
 			EXISTS (SELECT 1 FROM posts x WHERE x.branch_id = b.id AND x.id <> $3 AND x.plaza IN ('in', 'held') AND x.status NOT IN ('deleted', 'removed')
 				AND x.plaza_day = `+plazaDaySQL+`),
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.kind = 'plaza_pause' AND ma.branch_id = b.id AND ma.until > now()
 				AND ma.lifted_at IS NULL AND ma.appeal <> 'overturned'),
 			EXISTS (SELECT 1 FROM moderation_actions ma WHERE ma.branch_id = b.id AND ma.kind IN ('remove', 'severe', 'plaza_out', 'plaza_pause')
 				AND ma.appeal <> 'overturned' AND ma.created_at > now() - make_interval(days => $4))
-		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays).Scan(&day, &taken, &paused, &decided); err != nil {
+		FROM branches b WHERE b.id = $1`, branchID, rules.PlazaDayHour, postID, rules.StoreHeldDays).Scan(&lat, &lng, &city, &day, &taken, &paused, &decided); err != nil {
 		return err
 	}
 	state := "in"
 	switch {
-	case plazaID == 0 || taken || paused:
+	case plazaID == 0 || taken || paused || lat == nil || lng == nil:
 		state = "out"
 	default:
 		ns, err := newStoreOf(ctx, tx, branchID)
@@ -806,7 +964,8 @@ func (a *App) storeToPlaza(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 			state = "held"
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2, plaza_day=$3, plaza_id=nullif($4, 0) WHERE id=$1`, postID, state, day, plazaID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE posts SET plaza=$2, plaza_day=$3, plaza_id=nullif($4, 0), lat=$5, lng=$6, area=left($7, 80) WHERE id=$1`,
+		postID, state, day, plazaID, lat, lng, city); err != nil {
 		return err
 	}
 	if state == "held" {

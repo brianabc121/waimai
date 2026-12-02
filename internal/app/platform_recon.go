@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -356,15 +357,23 @@ func (a *App) SavePlatformPayout(ctx context.Context, branchID int64, in Platfor
 	})
 }
 
-// DeletePlatformPayout removes a statement typed in by mistake.
-func (a *App) DeletePlatformPayout(ctx context.Context, branchID, id int64, actor Actor) error {
+// DeletePlatformPayout removes a statement typed in by mistake. brands are
+// those the person works on (nil: all): another brand's stays (review
+// 2e50bcc M01).
+func (a *App) DeletePlatformPayout(ctx context.Context, branchID, id int64, actor Actor, brands []int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM platform_payouts WHERE id = $1 AND branch_id = $2`, id, branchID)
-		if err != nil {
+		var brand int64
+		if err := tx.QueryRow(ctx, `SELECT brand_id FROM platform_payouts WHERE id = $1 AND branch_id = $2 FOR UPDATE`, id, branchID).
+			Scan(&brand); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+		if brands != nil && !slices.Contains(brands, brand) {
+			return errNotYourBrand
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM platform_payouts WHERE id = $1 AND branch_id = $2`, id, branchID); err != nil {
+			return err
 		}
 		return audit(ctx, tx, branchID, 0, actor, "platform.payout_deleted", map[string]any{"id": id})
 	})

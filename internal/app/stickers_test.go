@@ -372,9 +372,11 @@ func TestStickerSearch(t *testing.T) {
 	if !found("🙏") {
 		t.Fatal("not found by its emoji")
 	}
-	// its name in English, once translated (platform_translate.go)
+	// its name in English, once translated (platform_translate.go): of its
+	// name as written in Chinese, as the job writes it (review 2e50bcc M13)
 	_, err = a.DB.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status, source_hash, provider)
-		VALUES ('sticker', $1, 'name', 'en', NULL, $2, 'machine', '', 'test')`, g.ID, "Thanks Boss "+suffix)
+		VALUES ('sticker', $1, 'name', 'en', NULL, $2, 'machine', md5('zh' || chr(31) || (SELECT name FROM stickers WHERE id = $1)), 'test')`,
+		g.ID, "Thanks Boss "+suffix)
 	noErr(t, err)
 	noErr(t, a.SyncStickerTrTermsForTest(ctx))
 	if !found("thanksboss" + suffix) {

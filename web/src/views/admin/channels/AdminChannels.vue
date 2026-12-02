@@ -26,7 +26,7 @@ const newCode = ref('')
 function addCountry() {
   const code = newCode.value.trim().toUpperCase()
   if (!s.value || !/^[A-Z]{2}$/.test(code) || s.value.countries.some(c => c.code === code)) return
-  s.value.countries.push({ code, jobs_on: true, market: 'view', local_phone: false, market_age: 16, apply_age: 18, perks: [], saved: false, stores: 0 })
+  s.value.countries.push({ code, jobs_on: true, news_on: true, market: 'view', local_phone: false, market_age: 16, apply_age: 18, perks: [], saved: false, stores: 0 })
   newCode.value = ''
 }
 function togglePerk(c: ChannelCountry, p: string) {
@@ -110,7 +110,7 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
           <table class="tbl">
             <thead><tr>
               <th>{{ t('ad.ch.code') }}</th><th>{{ t('ad.ch.stores') }}</th><th>{{ t('ad.ch.jobs_on') }}</th><th>{{ t('ad.ch.apply_age') }}</th>
-              <th>{{ t('ad.ch.perks') }}</th><th>{{ t('ad.ch.market') }}</th><th>{{ t('ad.ch.market_age') }}</th><th>{{ t('ad.ch.local_phone') }}</th><th></th>
+              <th>{{ t('ad.ch.perks') }}</th><th>{{ t('ad.ch.market') }}</th><th>{{ t('ad.ch.market_age') }}</th><th>{{ t('ad.ch.local_phone') }}</th><th>{{ t('ad.ch.news_on') }}</th><th></th>
             </tr></thead>
             <tbody>
               <tr v-for="c in s.countries" :key="c.code" :data-testid="'chs-country-' + c.code">
@@ -125,6 +125,7 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
                 </select></td>
                 <td><input v-model.number="c.market_age" class="num" type="number" min="13" max="21" /></td>
                 <td><input v-model="c.local_phone" type="checkbox" /></td>
+                <td><input v-model="c.news_on" type="checkbox" :data-testid="'chs-news-' + c.code" /></td>
                 <td><button class="btn sm" :disabled="busy" :data-testid="'chs-save-' + c.code" @click="saveCountry(c)">{{ t('ad.ch.save') }}</button>
                   <span v-if="saved === 'country:' + c.code" class="ok small">✓</span></td>
               </tr>

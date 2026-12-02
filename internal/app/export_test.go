@@ -18,6 +18,12 @@ func (a *App) ReadImportImage(ctx context.Context, imageID int64) error {
 	return a.readImportImage(ctx, imageID)
 }
 
+// NewsPushAt is the worker's news push as if it were then: the morning news
+// goes out at eight in each country.
+func (a *App) NewsPushAt(ctx context.Context, now time.Time) (int, error) {
+	return a.newsPushAt(ctx, now)
+}
+
 // SetAIRetryWait shortens the wait before the model gateway sends again.
 func SetAIRetryWait(d time.Duration) { aiRetryWait = d }
 
@@ -185,3 +191,39 @@ func SetSEOBatches(jobs, indexNow int) func() {
 	googleJobsPerRun, indexNowMax = jobs, indexNow
 	return func() { googleJobsPerRun, indexNowMax = j, i }
 }
+
+// TrashUploadLate moves a file to the trash as a second worker would that
+// read it before first() (another worker) did the same (review 2e50bcc M04).
+func (a *App) TrashUploadLate(ctx context.Context, token string, first func()) (bool, error) {
+	u, err := scanUpload(a.DB.QueryRow(ctx, `SELECT `+uploadCols+` FROM uploads WHERE token=$1`, token))
+	if err != nil {
+		return false, err
+	}
+	first()
+	return a.trashUpload(ctx, a.objects(), u)
+}
+
+// CircleHasAt runs the two SQL tests of a circle (circleSQL with the middle
+// known, circleHasSQL with a city's row) on one point, and circleKm's in Go,
+// for the tests to compare (review 2e50bcc L04).
+func (a *App) CircleHasAt(ctx context.Context, c LatLng, km float64, at LatLng) (known, row, goes bool, err error) {
+	args := []any{at[0], at[1]}
+	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
+	if err = a.DB.QueryRow(ctx, `SELECT `+circleSQL("$1::float8", "$2::float8", c, km, arg), args...).Scan(&known); err != nil {
+		return
+	}
+	err = a.DB.QueryRow(ctx, `SELECT `+circleHasSQL("$1::float8", "$2::float8")+` FROM (SELECT $3::float8 lat, $4::float8 lng, $5::float8 km,
+		greatest(0.1, cos(radians($3::float8))) cos) z`, at[0], at[1], c[0], c[1], km).Scan(&row)
+	return known, row, circleKm(c, at) <= km, err
+}
+
+// SetCandidateCap makes the lists of the channels read at most n things
+// until the test ends.
+func SetCandidateCap(n int) func() {
+	old := candidateCap
+	candidateCap = n
+	return func() { candidateCap = old }
+}
+
+// PlazaGrid is where the plaza measures a reader from.
+func PlazaGrid(at LatLng) LatLng { return plazaGrid(at) }

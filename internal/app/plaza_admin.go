@@ -28,6 +28,8 @@ type AdminPlazaPlace struct {
 	Province string `json:"province"`
 	City     string `json:"city"`
 	Stores   int    `json:"stores"`
+	// Auto: merged in by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3), to split out again
+	Auto bool `json:"auto"`
 }
 
 // AdminPlaza is a city of the plaza as the platform sees it.
@@ -49,15 +51,29 @@ type AdminPlaza struct {
 	StorePosts  int `json:"store_posts_24h"`
 	OpenCases   int `json:"open_cases"`
 	CreatedDays int `json:"created_days"`
+	// its circle (docs/PLAZA_RADIUS_DESIGN.md §5, §11): the middle (nil while
+	// it has none), whether the platform set it; the reach, and the city's
+	// own (nil: the country's); never merged into another by itself; the
+	// stores in the circle and the posts there in the last 30 days
+	Center       *LatLng `json:"center"`
+	CenterSet    bool    `json:"center_set"`
+	RadiusKm     int     `json:"radius_km"`
+	OwnRadius    *int    `json:"own_radius_km"`
+	NoAuto       bool    `json:"no_auto"`
+	CircleStores int     `json:"circle_stores"`
+	Posts30      int     `json:"posts_30d"`
 }
 
 // AdminPlazaCountry is a country's rules (§13.3).
 type AdminPlazaCountry struct {
-	Code        string     `json:"code"`
-	Mode        string     `json:"mode"`
-	AgeMin      int        `json:"age_min"`
-	PhonePrefix string     `json:"phone_prefix"`
-	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	Code        string `json:"code"`
+	Mode        string `json:"mode"`
+	AgeMin      int    `json:"age_min"`
+	PhonePrefix string `json:"phone_prefix"`
+	// the reach of its cities and how close two are to merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §11)
+	RadiusKm  int        `json:"radius_km"`
+	MergeKm   int        `json:"merge_km"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 // AdminPlazaPause is a store kept out of the plaza for now (§11.4).
@@ -78,6 +94,8 @@ type AdminPlazaList struct {
 	Paused    bool                `json:"paused"`
 	PausedAt  *time.Time          `json:"paused_at,omitempty"`
 	OpenAt    int                 `json:"open_stores"`
+	// Hints: cities close enough to merge that are not (docs/PLAZA_RADIUS_DESIGN.md §11)
+	Hints []PlazaMergeHint `json:"hints"`
 }
 
 // AdminPlazas lists the cities by country.
@@ -95,7 +113,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 				AND x.plaza = 'in' AND x.created_at > now() - interval '1 day'),
 			(SELECT count(*) FROM moderation_cases m JOIN posts x ON m.target_kind = 'post' AND x.id = m.target_id
 				WHERE m.status = 'open' AND x.plaza_id = p.id),
-			extract(day FROM now() - p.created_at)::int`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
+			extract(day FROM now() - p.created_at)::int, p.center_lat IS NOT NULL, p.radius_km, p.no_auto`+plazaInfoFrom+` ORDER BY p.country_code, p.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +124,9 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		p := &plazaInfo{}
 		var names []byte
 		var x AdminPlaza
+		var lat, lng *float64
 		if err := rows.Scan(&p.ID, &p.Country, &p.Name, &names, &p.Open, &p.state, &p.StateUntil, &p.Mode, &p.AgeMin, &p.PhonePrefix, &p.Stores, &p.Slug,
-			&x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays); err != nil {
+			&lat, &lng, &p.RadiusKm, &x.Posts24, &x.StorePosts, &x.OpenCases, &x.CreatedDays, &x.CenterSet, &x.OwnRadius, &x.NoAuto); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -120,6 +139,10 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 		if x.State == "normal" {
 			x.StateUntil = nil
 		}
+		x.RadiusKm = p.RadiusKm
+		if lat != nil && lng != nil {
+			x.Center = &LatLng{*lat, *lng}
+		}
 		byID[x.ID] = len(out.Plazas)
 		out.Plazas = append(out.Plazas, x)
 	}
@@ -127,7 +150,20 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	prows, err := a.DB.Query(ctx, `SELECT pc.plaza_id, pc.province, pc.city,
+	counts, err := circleCounts(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	names := map[int64]string{}
+	for i := range out.Plazas {
+		x := &out.Plazas[i]
+		x.CircleStores, x.Posts30 = counts[x.ID][0], counts[x.ID][1]
+		names[x.ID] = x.Name
+	}
+	if out.Hints, err = mergeHints(ctx, a.DB, names); err != nil {
+		return nil, err
+	}
+	prows, err := a.DB.Query(ctx, `SELECT pc.plaza_id, pc.province, pc.city, pc.auto,
 			(SELECT count(*) FROM branches b WHERE upper(b.country_code) = pc.country_code AND b.province = pc.province AND b.city = pc.city AND `+plazaStoreSQL+`)
 		FROM plaza_cities pc ORDER BY pc.plaza_id, pc.province, pc.city`)
 	if err != nil {
@@ -136,7 +172,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	for prows.Next() {
 		var id int64
 		var pl AdminPlazaPlace
-		if err := prows.Scan(&id, &pl.Province, &pl.City, &pl.Stores); err != nil {
+		if err := prows.Scan(&id, &pl.Province, &pl.City, &pl.Auto, &pl.Stores); err != nil {
 			prows.Close()
 			return nil, err
 		}
@@ -148,7 +184,8 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	if err := prows.Err(); err != nil {
 		return nil, err
 	}
-	crows, err := a.DB.Query(ctx, `SELECT x.code, coalesce(c.mode, 'stores'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''), c.updated_at
+	crows, err := a.DB.Query(ctx, `SELECT x.code, coalesce(c.mode, 'open'), coalesce(c.age_min, 0), coalesce(c.phone_prefix, ''),
+			coalesce(c.radius_km, 100), coalesce(c.merge_km, `+fmt.Sprint(plazaMergeKm)+`), c.updated_at
 		FROM (SELECT DISTINCT country_code AS code FROM plazas UNION SELECT country_code FROM plaza_countries) x
 		LEFT JOIN plaza_countries c ON c.country_code = x.code ORDER BY x.code`)
 	if err != nil {
@@ -156,7 +193,7 @@ func (a *App) AdminPlazas(ctx context.Context) (*AdminPlazaList, error) {
 	}
 	out.Countries, err = pgx.CollectRows(crows, func(r pgx.CollectableRow) (AdminPlazaCountry, error) {
 		var c AdminPlazaCountry
-		return c, r.Scan(&c.Code, &c.Mode, &c.AgeMin, &c.PhonePrefix, &c.UpdatedAt)
+		return c, r.Scan(&c.Code, &c.Mode, &c.AgeMin, &c.PhonePrefix, &c.RadiusKm, &c.MergeKm, &c.UpdatedAt)
 	})
 	if err != nil {
 		return nil, err
@@ -292,8 +329,13 @@ func (a *App) SetPlazaState(ctx context.Context, actor AdminActor, id int64, in 
 	})
 }
 
+var errPlazaMergeLooser = Err(http.StatusConflict, "PLAZA_MERGE_RESTRICTED",
+	"a city to merge is held back (state, closed or kept out of search engines) in a way the city it goes into is not: set the same there first, or lift it")
+
 // MergePlazas puts the cities of others into one (§10.2: "大马尼拉" of
 // Manila, Makati, Pasay …); their posts go with them, the emptied ones go.
+// The city stays as the platform made it: it is never merged into another
+// by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3).
 func (a *App) MergePlazas(ctx context.Context, actor AdminActor, into int64, from []int64) error {
 	if len(from) == 0 || len(from) > 50 || slices.Contains(from, into) {
 		return ErrValidation("choose the cities to merge into this one")
@@ -312,20 +354,23 @@ func (a *App) MergePlazas(ctx context.Context, actor AdminActor, into int64, fro
 		if n != len(from) {
 			return ErrValidation("cities of one country are merged")
 		}
-		for _, q := range []string{
-			// the merged cities' addresses lead to this one (301)
-			`INSERT INTO plaza_slug_history (country_code, slug, plaza_id) SELECT country_code, slug, $1 FROM plazas WHERE id = ANY($2)
-				ON CONFLICT (country_code, slug) DO UPDATE SET plaza_id = EXCLUDED.plaza_id, changed_at = now()`,
-			`UPDATE plaza_slug_history SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
-			`UPDATE plaza_cities SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
-			`UPDATE posts SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
-			`UPDATE community_profiles SET plaza_id=$1 WHERE plaza_id = ANY($2)`,
-		} {
-			if _, err := tx.Exec(ctx, q, into, from); err != nil {
-				return err
-			}
+		// what the platform holds a merged city to, the city it goes into
+		// holds to as well, or the merge would lift it (review 2e50bcc M07)
+		var looser bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM plazas f, plazas t WHERE t.id = $1 AND f.id = ANY($2) AND (
+				(`+plazaStateSQL("f")+` <> 'normal' AND `+plazaStateSQL("f")+` <> `+plazaStateSQL("t")+`)
+				OR (f.open = 'off' AND t.open <> 'off') OR (f.seo_market_off AND NOT t.seo_market_off) OR (f.seo_plaza_off AND NOT t.seo_plaza_off)))`,
+			into, from).Scan(&looser); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM plazas WHERE id = ANY($1)`, from); err != nil {
+		if looser {
+			return errPlazaMergeLooser
+		}
+		if err := mergePlazasTx(ctx, tx, into, from, false); err != nil {
+			return err
+		}
+		// merged by hand: never merged into another by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+		if _, err := tx.Exec(ctx, `UPDATE plazas SET no_auto = true WHERE id=$1`, into); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "plaza.merge", "plaza", into, map[string]any{"from": from})
@@ -360,10 +405,11 @@ func (a *App) SplitPlaza(ctx context.Context, actor AdminActor, id int64, in Pla
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO plazas (country_code, name) VALUES ($1, left($2, 60)) RETURNING id`, cc, in.City).Scan(&newID); err != nil {
+		// split out by the platform: never merged back by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+		if err := tx.QueryRow(ctx, `INSERT INTO plazas (country_code, name, no_auto) VALUES ($1, left($2, 60), true) RETURNING id`, cc, in.City).Scan(&newID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE plaza_cities SET plaza_id=$5 WHERE plaza_id=$1 AND country_code=$2 AND province=$3 AND city=$4`,
+		if _, err := tx.Exec(ctx, `UPDATE plaza_cities SET plaza_id=$5, auto=false WHERE plaza_id=$1 AND country_code=$2 AND province=$3 AND city=$4`,
 			id, cc, in.Province, in.City, newID); err != nil {
 			return err
 		}
@@ -377,6 +423,10 @@ type PlazaCountryIn struct {
 	Mode        string `json:"mode"`
 	AgeMin      int    `json:"age_min"`
 	PhonePrefix string `json:"phone_prefix"`
+	// the reach of its cities (5–500 km) and how close two are to merge by
+	// themselves (0–100 km, 0: never), docs/PLAZA_RADIUS_DESIGN.md §11; nil keeps them
+	RadiusKm *int `json:"radius_km,omitempty"`
+	MergeKm  *int `json:"merge_km,omitempty"`
 }
 
 var phonePrefixRe = regexp.MustCompile(`^(\+[0-9]{1,4})?$`)
@@ -399,12 +449,25 @@ func (a *App) SavePlazaCountry(ctx context.Context, actor AdminActor, code strin
 	if !phonePrefixRe.MatchString(in.PhonePrefix) {
 		return ErrValidation("a country's code, like +84")
 	}
+	if in.RadiusKm != nil && (*in.RadiusKm < 5 || *in.RadiusKm > 500) {
+		return ErrValidation("a reach of 5 to 500 km")
+	}
+	if in.MergeKm != nil && (*in.MergeKm < 0 || *in.MergeKm > 100) {
+		return ErrValidation("cities merge within 0 to 100 km")
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO plaza_countries (country_code, mode, age_min, phone_prefix, updated_at, updated_by)
-			VALUES ($1,$2,nullif($3,0),$4,now(),$5)
+		if _, err := tx.Exec(ctx, `INSERT INTO plaza_countries (country_code, mode, age_min, phone_prefix, radius_km, merge_km, updated_at, updated_by)
+			VALUES ($1,$2,nullif($3,0),$4,coalesce($6::int, 100),coalesce($7::int, `+fmt.Sprint(plazaMergeKm)+`),now(),$5)
 			ON CONFLICT (country_code) DO UPDATE SET mode=EXCLUDED.mode, age_min=EXCLUDED.age_min, phone_prefix=EXCLUDED.phone_prefix,
-				updated_at=now(), updated_by=EXCLUDED.updated_by`, code, in.Mode, in.AgeMin, in.PhonePrefix, actor.ID); err != nil {
+				radius_km=coalesce($6::int, plaza_countries.radius_km), merge_km=coalesce($7::int, plaza_countries.merge_km),
+				updated_at=now(), updated_by=EXCLUDED.updated_by`, code, in.Mode, in.AgeMin, in.PhonePrefix, actor.ID, in.RadiusKm, in.MergeKm); err != nil {
 			return err
+		}
+		// closer cities may merge now
+		if in.MergeKm != nil {
+			if _, err := autoMergeTx(ctx, tx, []string{code}); err != nil {
+				return err
+			}
 		}
 		return adminAudit(ctx, tx, actor, "plaza.country", "plaza_country", 0, map[string]any{"country": code, "in": in})
 	})
@@ -542,6 +605,8 @@ func (a *App) CleanSame(ctx context.Context, actor AdminActor, caseID int64, rul
 			err = tx.QueryRow(ctx, `SELECT same_key FROM posts WHERE id=$1`, target).Scan(&key)
 		case "comment":
 			err = tx.QueryRow(ctx, `SELECT same_key FROM post_comments WHERE id=$1`, target).Scan(&key)
+		case "news_comment":
+			err = tx.QueryRow(ctx, `SELECT same_key FROM news_comments WHERE id=$1`, target).Scan(&key)
 		}
 		if err != nil && !isNoRows(err) {
 			return err
@@ -552,6 +617,8 @@ func (a *App) CleanSame(ctx context.Context, actor AdminActor, caseID int64, rul
 		rows, err := tx.Query(ctx, `SELECT 'post', id FROM posts WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
 				AND status NOT IN ('deleted', 'removed')
 			UNION ALL SELECT 'comment', id FROM post_comments WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
+				AND status NOT IN ('deleted', 'removed')
+			UNION ALL SELECT 'news_comment', id FROM news_comments WHERE same_key=$1 AND author='customer' AND created_at > now() - interval '2 days'
 				AND status NOT IN ('deleted', 'removed')`, key)
 		if err != nil {
 			return err

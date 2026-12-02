@@ -151,7 +151,7 @@ func (s *Server) storeChats(c *gin.Context) {
 
 func (s *Server) storeChatLogin(c *gin.Context) {
 	if bid, ok := branchScope(c, pChat); ok {
-		l, err := s.App.StoreChatLogin(c, bid)
+		l, err := s.App.StoreChatLogin(c, bid, currentUser(c).AllBrands(bid))
 		reply(c, l, err)
 	}
 }
@@ -497,7 +497,7 @@ func (s *Server) chatOrderCustomer(c *gin.Context) {
 		return
 	}
 	if oid, ok := idParam(c, "oid"); ok {
-		id, err := s.App.ChatCustomerOfOrder(c, bid, oid)
+		id, err := s.App.ChatCustomerOfOrder(c, bid, oid, myBrands(c, bid))
 		reply(c, gin.H{"customer_id": id}, err)
 	}
 }

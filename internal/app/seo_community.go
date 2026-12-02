@@ -48,7 +48,7 @@ var listingSEOSQL = listingLiveSQL + ` AND NOT l.held AND jsonb_array_length(l.p
 // postSEOSQL: a post (p) search engines are given (§8.7): out and passed;
 // a store's always, a customer's with something in it, from someone who
 // allows it, in a city whose plaza the platform did not keep out (§13.2).
-var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now()
+var postSEOSQL = `p.status = 'published' AND NOT p.held AND p.publish_at <= now() AND p.news_id IS NULL
 	AND (p.author = 'brand' OR ((char_length(p.body) >= ` + strconv.Itoa(postMinRunes) + ` OR jsonb_array_length(p.media) > 0)
 		AND ` + writerOKSQL("p.customer_id") + `
 		AND NOT EXISTS (SELECT 1 FROM plazas pz WHERE pz.id = p.plaza_id AND pz.seo_plaza_off)))`
@@ -94,10 +94,14 @@ func (a *App) cityMarketKinds(ctx context.Context, plazaID int64) (map[int64]map
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT l.plaza_id, l.category, count(*), max(l.seo_at)
+	// those in the city's circle, in its country (docs/PLAZA_RADIUS_DESIGN.md §10); a city with no middle yet: its own
+	rows, err := a.DB.Query(ctx, `WITH z AS (`+plazaCircleSQL+` WHERE $2::bigint = 0 OR p.id = $2)
+		SELECT z.id, l.category, count(*), max(l.seo_at)
 		FROM market_listings l JOIN customers c ON c.id = l.customer_id AND c.closed_at IS NULL
-		WHERE l.plaza_id IS NOT NULL AND ($2 = 0 OR l.plaza_id = $2) AND `+listingSEOSQL+` AND l.country_code <> ALL($1)
-		GROUP BY l.plaza_id, l.category`, off, plazaID)
+		JOIN z ON CASE WHEN z.lat IS NULL THEN l.plaza_id = z.id
+			ELSE l.country_code = z.country_code AND `+circleHasSQL("l.shown_lat", "l.shown_lng")+` END
+		WHERE `+listingSEOSQL+` AND l.country_code <> ALL($1)
+		GROUP BY z.id, l.category`, off, plazaID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,12 +162,24 @@ func (a *App) MarketCityPage(ctx context.Context, country, slug, cat string, pag
 	}
 	c.Path = cityPath("market", country, city.Slug, cat)
 	// the listings search engines are given: what the page shows them is what it shows people
-	where, args := ` AND NOT l.held AND jsonb_array_length(l.photos) > 0 AND `+writerOKSQL("l.customer_id")+` AND l.plaza_id = $3`, []any{city.ID}
-	if cat != "" {
-		where += ` AND l.category = $4`
-		args = append(args, cat)
+	// those in the city's circle (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
+	// the same test as the counts and the sitemap: not of a city kept out (review 2e50bcc M08)
+	where, args := ` AND `+listingSEOSQL, []any{}
+	circle, err := circleOf(ctx, a.DB, city.ID)
+	if err != nil {
+		return nil, err
 	}
-	list, err := a.candidateListings(ctx, 0, nil, 0, where, args...)
+	if circle != nil {
+		w, x := circle.circleWhere("l.shown_lat", "l.shown_lng", 4)
+		where, args = where+` AND l.country_code = $3`+w, append([]any{circle.Country}, x...)
+	} else {
+		where, args = where+` AND l.plaza_id = $3`, []any{city.ID}
+	}
+	if cat != "" {
+		args = append(args, cat)
+		where += fmt.Sprintf(` AND l.category = $%d`, len(args)+2)
+	}
+	list, err := a.candidateListings(ctx, 0, nil, where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +276,7 @@ func (p *page) marketHome() (*PageHead, error) {
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/market", p.urlLang), Lang: p.lang}
-	list, err := a.candidateListings(ctx, 0, nil, 0, ` AND `+listingSEOSQL)
+	list, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +443,7 @@ func (p *page) listing(id int64) (*PageHead, error) {
 		h.OGImage = v.Pics[0]
 	}
 	if plazaID != 0 {
-		similar, err := a.candidateListings(ctx, 0, nil, 0, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
+		similar, err := a.candidateListings(ctx, 0, nil, ` AND `+listingSEOSQL+` AND l.plaza_id = $3 AND l.category = $4 AND l.id <> $5`, plazaID, d.Category, id)
 		if err != nil {
 			return nil, err
 		}
@@ -503,8 +519,19 @@ func (a *App) listedPosts(ctx context.Context, plazaID, customerID int64, n int)
 		where = ` AND p.customer_id = $2`
 		args = append(args, customerID)
 	case plazaID != 0:
-		where += ` AND p.plaza_id = $2`
-		args = append(args, plazaID)
+		// the posts in the city's circle, of its country (docs/PLAZA_RADIUS_DESIGN.md §10); with no middle yet, its own
+		circle, err := circleOf(ctx, a.DB, plazaID)
+		if err != nil {
+			return nil, err
+		}
+		if circle == nil {
+			where += ` AND p.plaza_id = $2`
+			args = append(args, plazaID)
+			break
+		}
+		w, x := circle.circleWhere("p.lat", "p.lng", 3)
+		where += ` AND EXISTS (SELECT 1 FROM plazas x WHERE x.id = p.plaza_id AND x.country_code = $2)` + w
+		args = append(append(args, circle.Country), x...)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT p.id, coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.media, p.publish_at, p.likes, p.comments
 		FROM posts p WHERE `+postSEOSQL+where+` ORDER BY p.publish_at DESC, p.id DESC LIMIT $1`, args...)
@@ -734,16 +761,23 @@ func (p *page) person(handle string) (*PageHead, error) {
 	if p.site.OwnSite() {
 		return p.toMall(), nil
 	}
+	// read first: a change made while the page is made shows on the next visit
+	privacy, err := a.personPrivacy(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
 	pp, err := a.PersonPageOf(ctx, PostViewer{Lang: p.lang}, handle, 0)
 	if err == errPersonNotFound {
-		return gonePage(http.StatusNotFound), nil
+		g := gonePage(http.StatusNotFound)
+		g.person, g.privacy = handle, privacy
+		return g, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	mall := a.mallOrigin(p.reqOrigin)
 	// a person writes in any language: one address
-	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: mall + "/u/" + handle, Lang: p.lang, person: handle, privacy: privacy}
 	listed, err := a.personListed(ctx, handle)
 	if err != nil {
 		return nil, err

@@ -20,6 +20,9 @@ import (
 var (
 	testApp *app.App
 	seq     atomic.Int64
+	// when this run of the package began: the checks that run last
+	// (zz_*_test.go) look at everything made since, however long the run took
+	pkgStart = time.Now()
 )
 
 func TestMain(m *testing.M) {

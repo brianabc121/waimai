@@ -100,10 +100,16 @@ type ReconRow struct {
 
 // ReconCash is where the cash of the period is.
 type ReconCash struct {
-	Counter        int64 `json:"counter"`         // paid in cash at the store: tables and pickups
-	RiderCollected int64 `json:"rider_collected"` // riders took in cash at the door
-	RiderReturned  int64 `json:"rider_returned"`  // of which already handed in and checked
-	RiderPending   int64 `json:"rider_pending"`   // still with the riders or not checked
+	Counter int64 `json:"counter"` // paid in cash at the store: tables and pickups
+	// RiderCollected is what riders took in at the door in the period;
+	// RiderPending of it what was not handed in and checked by the end of
+	// the period. RiderReturned is what riders handed in in the period, on
+	// the day the store checked it, whenever they took it in; RiderEarlier of
+	// it what they took in before the period (rule P3, review 2e50bcc M02).
+	RiderCollected int64 `json:"rider_collected"`
+	RiderReturned  int64 `json:"rider_returned"`
+	RiderEarlier   int64 `json:"rider_earlier"`
+	RiderPending   int64 `json:"rider_pending"`
 	// Refunded is cash given back for dishes in the period: on the day the
 	// cash left the drawer, which for a refund first put into a balance and
 	// then paid in cash after all is the day it was changed.
@@ -387,15 +393,23 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	}
 	// What riders took in counts on the day they took it, whether or not it
 	// was all that was due: the cash of an order collected short is in the
-	// rider's hands, then in the drawer, like any other (P3).
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cc.amount_collected), 0),
-			COALESCE(sum(COALESCE(cc.amount_returned, cc.amount_collected)) FILTER (WHERE cc.reconcile_status <> 'pending'), 0),
-			COALESCE(sum(cc.amount_collected) FILTER (WHERE cc.reconcile_status = 'pending'), 0),
-			COALESCE(sum(GREATEST(0, cc.amount_due - cc.amount_collected)) FILTER (WHERE o.payment_status = 'unpaid'), 0)
+	// rider's hands, then in the drawer, like any other (P3). It comes into
+	// the drawer on the day the store checks what they handed in
+	// (reconciled_at), which may be a later day: a day looked at again after
+	// that stays as it was (review 2e50bcc M02, sample S36). A shift's
+	// figures are worked out the same way, so the shifts of a day still add
+	// up to the day.
+	took, handed := w.in("cc.created_at"), w.in("COALESCE(cc.reconciled_at, cc.created_at)")
+	const back = `COALESCE(cc.amount_returned, cc.amount_collected)`
+	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(cc.amount_collected) FILTER (WHERE `+took+`), 0),
+			COALESCE(sum(`+back+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+`), 0),
+			COALESCE(sum(`+back+`) FILTER (WHERE cc.reconcile_status <> 'pending' AND `+handed+` AND (`+took+`) IS NOT TRUE), 0),
+			COALESCE(sum(cc.amount_collected) FILTER (WHERE `+took+` AND (cc.reconcile_status = 'pending' OR (`+handed+`) IS NOT TRUE)), 0),
+			COALESCE(sum(GREATEST(0, cc.amount_due - cc.amount_collected)) FILTER (WHERE o.payment_status = 'unpaid' AND `+took+`), 0)
 		FROM cash_collections cc JOIN orders o ON o.id = cc.order_id JOIN branches b ON b.id = cc.branch_id
-		WHERE cc.branch_id = $1 AND `+w.in("cc.created_at")+`
+		WHERE cc.branch_id = $1 AND (`+took+` OR (cc.reconcile_status <> 'pending' AND `+handed+`))
 			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, from, to, brands).Scan(&out.Cash.RiderCollected,
-		&out.Cash.RiderReturned, &out.Cash.RiderPending, &out.Cash.RiderShort); err != nil {
+		&out.Cash.RiderReturned, &out.Cash.RiderEarlier, &out.Cash.RiderPending, &out.Cash.RiderShort); err != nil {
 		return nil, err
 	}
 	// The cash of a refund left the drawer on the day of the refund; of one
@@ -658,7 +672,9 @@ func (a *App) OnlinePayments(ctx context.Context, branchID int64, brands []int64
 
 // SetPaymentChecks marks online payments as arrived ("ok"), wrong
 // ("problem", with a note) or not checked yet ("").
-func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []int64, status, note string, actor Actor) error {
+// brands are those the person works on (nil: all): a batch with another
+// brand's order in it is refused whole (review 2e50bcc M01).
+func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []int64, status, note string, actor Actor, brands []int64) error {
 	note = strings.TrimSpace(note)
 	switch {
 	case len(orderIDs) == 0 || len(orderIDs) > 2000:
@@ -678,13 +694,18 @@ func (a *App) SetPaymentChecks(ctx context.Context, branchID int64, orderIDs []i
 		by = &actor.ID
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM orders o WHERE o.id = ANY($1) AND o.branch_id = $2
-			AND o.payment_status = 'paid' AND `+payTypeSQL+` = 'online'`, orderIDs, branchID).Scan(&n); err != nil {
+		orderIDs = slices.Compact(slices.Sorted(slices.Values(orderIDs)))
+		var n, theirs int
+		if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE $3::bigint[] IS NULL OR o.brand_id = ANY($3))
+			FROM orders o WHERE o.id = ANY($1) AND o.branch_id = $2
+			AND o.payment_status = 'paid' AND `+payTypeSQL+` = 'online'`, orderIDs, branchID, brands).Scan(&n, &theirs); err != nil {
 			return err
 		}
 		if n != len(orderIDs) {
 			return ErrValidation("only this store's paid online payments can be checked")
+		}
+		if theirs != n {
+			return errNotYourBrand
 		}
 		if status == "" {
 			if _, err := tx.Exec(ctx, `DELETE FROM payment_checks WHERE order_id = ANY($1)`, orderIDs); err != nil {

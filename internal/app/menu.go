@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -775,8 +776,10 @@ func (a *App) ExpirePendingOrders(ctx context.Context) (int, error) {
 }
 
 // Cleanup removes expired sessions, verification codes, quotes and old
-// idempotency records.
+// idempotency records. A step that fails does not keep the others from
+// running: the errors are reported together at the end (review 2e50bcc M03).
 func (a *App) Cleanup(ctx context.Context) error {
+	var errs []error
 	for _, q := range append([]string{
 		`DELETE FROM sessions WHERE expires_at < now()`,
 		`DELETE FROM customer_sessions WHERE expires_at < now()`,
@@ -795,30 +798,20 @@ func (a *App) Cleanup(ctx context.Context) error {
 			WHERE ad.id = p.address_id AND ad.deleted_at < now() - interval '30 days'`,
 		purgeUnusedImages,
 	}, append(append(append(append(append(chatCleanup, supportCleanup...), imageImportCleanup...), riderChatCleanup...), append(assistCleanup, communityCleanup...)...),
-		append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...)...)...) {
+		append(append(append(append(stickerCleanup, groupCleanup...), chatMediaCleanup...), newsCleanup...), append(newsLeadCleanup, newsStatsCleanup...)...)...)...) {
 		if _, err := a.DB.Exec(ctx, q); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	if err := a.forgetOldTripPaths(ctx); err != nil {
-		return err
+	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.CleanUploads,
+		func(ctx context.Context) error { return recycleMembers(ctx, a.DB, 0) },
+		func(ctx context.Context) error { _, err := a.RemindExpiringCoupons(ctx); return err },
+		a.endLongShifts} {
+		if err := step(ctx); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	if err := a.clearOldLocations(ctx); err != nil {
-		return err
-	}
-	if err := a.CleanUploads(ctx); err != nil {
-		return err
-	}
-	if err := recycleMembers(ctx, a.DB, 0); err != nil {
-		return err
-	}
-	if _, err := a.RemindExpiringCoupons(ctx); err != nil {
-		return err
-	}
-	if _, err := a.MakeSettlements(ctx); err != nil {
-		return err
-	}
-	return a.endLongShifts(ctx)
+	return errors.Join(errs...)
 }
 
 // MenuOrderCategory is one category of the menu as the menu page arranged it:

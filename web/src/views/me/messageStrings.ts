@@ -93,6 +93,12 @@ extend({
   'msg.market.on': ['你可以重新使用二手闲置了', 'You can use second-hand again'],
   'msg.community.removed.gmsg': ['你的群消息已被删除', 'Your group message was taken down'],
   'msg.community.removed.gmsg.body': ['“{excerpt}” 违反社区规范第 {rule} 条。可以在 {appeal_days} 天内申诉。', '“{excerpt}” breaks rule {rule} of the community. You can appeal within {appeal_days} days.'],
+  // the news (docs/NEWS_DESIGN.md §5.4, §5.7)
+  'msg.nw.reply': ['{name} 回复了你的新闻评论', '{name} answered your comment on a news'],
+  'msg.nw.picked': ['你的新闻评论被编辑精选了', 'The editors picked your comment'],
+  'msg.nw.picked.body': ['“{excerpt}”', '“{excerpt}”'],
+  'msg.community.removed.news_comment': ['你的新闻评论已被删除', 'Your comment on a news was taken down'],
+  'msg.community.removed.news_comment.body': ['“{excerpt}” 违反社区规范第 {rule} 条。可以在 {appeal_days} 天内申诉。', '“{excerpt}” breaks rule {rule} of the community. You can appeal within {appeal_days} days.'],
   // customer groups (docs/CUSTOMER_GROUP_DESIGN.md §9.4)
   'msg.grp.muted': ['你在粉丝群被禁言到 {until}', 'You are muted in a group until {until}'],
   'msg.grp.muted.body': ['{group}。到时间后就能说话，可以照常看消息、领券。', '{group}. You can speak again then, and read and claim coupons meanwhile.'],

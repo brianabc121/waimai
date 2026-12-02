@@ -36,8 +36,16 @@ const opts = { locale: 'zh-CN', ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS 
 const tid = id => `[data-testid=${id}]`
 const step = s => console.log('✓ ' + s)
 const expect = (ok, what) => { if (!ok) throw new Error(what) }
-// a Philippine mobile number is 9 and nine digits; each customer of the test has their own
-const phoneLocal = () => '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+// a Philippine mobile number is 9 and nine digits; each customer of the test has their own,
+// and their own last four digits too: the desk shows a customer as "尾号 1234" and the
+// test finds their row by them (two alike once made the row ambiguous)
+const tails = new Set()
+const phoneLocal = () => {
+  for (;;) {
+    const p = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0')
+    if (!tails.has(p.slice(-4))) { tails.add(p.slice(-4)); return p }
+  }
+}
 const local = phoneLocal()
 const staffLogin = async (p, user) => {
   await p.goto(BASE + (/^admin/.test(user) ? '/admin/login' : '/login'))
@@ -126,7 +134,10 @@ try {
   await staffLogin(desk, 'owner1')
   await desk.goto(BASE + '/merchant/messages')
   await desk.click(tid('chat-f-need'))
-  const row = desk.locator(tid('chat-row'), { hasText: local.slice(-4) })
+  // the row is the customer's by their account: the last four digits a row shows are not one customer's
+  // (another test's customer drew the same four once, PR #254)
+  const me = await page.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
+  const row = desk.locator(`${tid('chat-row')}[data-customer="${me}"]`)
   await row.waitFor(WAIT)
   expect(await row.locator(tid('chat-row-assist')).getAttribute('data-status') === 'pending', 'the list says a request is waiting')
   await row.click()
@@ -236,7 +247,8 @@ try {
   await bp.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
   await desk.click(tid('chat-f-need'))
-  const brow = desk.locator(tid('chat-row'), { hasText: back.slice(-4) })
+  const backMe = await bp.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
+  const brow = desk.locator(`${tid('chat-row')}[data-customer="${backMe}"]`)
   await brow.waitFor(WAIT)
   await brow.click()
   await desk.waitForSelector(`${tid('assist-card')}[data-status=pending]`, WAIT)
@@ -330,7 +342,8 @@ try {
     await p.click(tid('login-send'))
     await p.waitForURL(u => u.pathname === '/chat/makati')
     await p.waitForSelector(tid('chat-pane') + '[data-state=on]')
-    return { c, p }
+    const id = await p.evaluate(() => fetch('/api/v1/customer/me').then(r => r.json()).then(m => m.id))
+    return { c, p, id }
   }
   const learner = phoneLocal()
   const first = await customer(learner)
@@ -339,7 +352,7 @@ try {
   await first.p.waitForSelector(`${tid('assist-bar')}[data-state=handed]`, WAIT)
   await desk.goto(BASE + '/merchant/messages')
   await desk.click(tid('chat-f-need'))
-  const lrow = desk.locator(tid('chat-row'), { hasText: learner.slice(-4) })
+  const lrow = desk.locator(`${tid('chat-row')}[data-customer="${first.id}"]`)
   await lrow.waitFor(WAIT)
   await lrow.click()
   await desk.click(tid('assist-take'))
@@ -370,7 +383,7 @@ try {
   await second.p.screenshot({ path: `${SHOTS}/assistant-customer-learnt.png` })
   await second.c.close()
   await desk.goto(BASE + '/merchant/messages')
-  const arow = desk.locator(tid('chat-row'), { hasText: asker.slice(-4) })
+  const arow = desk.locator(`${tid('chat-row')}[data-customer="${second.id}"]`)
   await arow.waitFor(WAIT)
   await arow.click()
   const line = desk.locator(tid('chat-bot-learnt')).last()

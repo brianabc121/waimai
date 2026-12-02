@@ -42,6 +42,33 @@ func sourceHash(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// transHash is the version of what the translation service or the Chinese
+// conversion made: of the text and of the language it was made from (review
+// 2e50bcc M13). A person's own translation is of the text alone (sourceHash).
+func transHash(from, s string) string { return sourceHash(from + "\x1f" + s) }
+
+// current says a translation is of the text as it is now, written in from:
+// a person's own by the text alone, the service's and conversions by both.
+// Rows made before the language counted (the text alone) still are, until
+// the store changes the language its menu is written in (SaveMenuLangs).
+func (t Translation) current(from, text string) bool {
+	return t.hash == sourceHash(text) || t.hash == transHash(from, text)
+}
+
+// shown says customers read it in place of text: a person's own always
+// (they keep it up in the language window), the service's and conversions
+// only while they are of the text as it is now (review 2e50bcc M13).
+func (t Translation) shown(from, text string) bool {
+	return t.Status == "human" || t.Status == "stale" || t.current(from, strings.TrimSpace(text))
+}
+
+// transShownSQL is shown in SQL: the translation t of the text (an SQL
+// expression) written in from (another).
+func transShownSQL(t, text, from string) string {
+	return `(` + t + `.status IN ('human', 'stale') OR ` + t + `.source_hash = md5(btrim(` + text + `))
+		OR ` + t + `.source_hash = md5(` + from + ` || chr(31) || btrim(` + text + `)))`
+}
+
 // storeInfoLang: a store's or brand's name goes into Simplified Chinese,
 // English and Traditional Chinese on its own; a name is a sign, and a machine
 // making up eleven of them does harm. The merchant may write any other
@@ -173,7 +200,7 @@ func loadTranslations(ctx context.Context, q Querier, branchID int64, langs []st
 // translation it replaces, "" for none.
 func upsertTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
 	by *int64) error {
-	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, by, true, nil)
+	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, by, true, nil, sourceHash(f.Text))
 }
 
 // autoTranslation stores what the job made (a conversion or the service's
@@ -181,20 +208,22 @@ func upsertTranslation(ctx context.Context, q Querier, branchID any, f transFiel
 // asked the service: seen is that row's updated_at, nil when there was none.
 // A translation the merchant saved in the meantime is theirs and stays, and
 // so does the English name it put on the record (codex review 979ad91, M11).
-func autoTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
+// from is the language f.Text is written in: what is made is of both
+// (transHash), so a text or a language changed since is never taken for it.
+func autoTranslation(ctx context.Context, q Querier, branchID any, f transField, from, lang, text, status, provider, prev string,
 	seen *time.Time) error {
-	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, nil, false, seen)
+	return writeTranslation(ctx, q, branchID, f, lang, text, status, provider, prev, nil, false, seen, transHash(from, f.Text))
 }
 
 func writeTranslation(ctx context.Context, q Querier, branchID any, f transField, lang, text, status, provider, prev string,
-	by *int64, always bool, seen *time.Time) error {
+	by *int64, always bool, seen *time.Time, hash string) error {
 	tag, err := q.Exec(ctx, `INSERT INTO content_translations (entity, entity_id, field, lang, branch_id, text, status,
 			source_hash, provider, updated_by, updated_at, prev_text)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),$11)
 		ON CONFLICT (entity, entity_id, field, lang) DO UPDATE SET text=$6, status=$7, source_hash=$8, provider=$9,
 			updated_by=$10, updated_at=now(), prev_text=$11
 		WHERE $12::boolean OR content_translations.updated_at = $13::timestamptz`,
-		f.Entity, f.ID, f.Field, lang, branchID, text, status, sourceHash(f.Text), provider, by, prev, always, seen)
+		f.Entity, f.ID, f.Field, lang, branchID, text, status, hash, provider, by, prev, always, seen)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -283,7 +312,6 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 		return nil
 	}
 	for _, f := range fields {
-		h := sourceHash(f.Text)
 		for _, l := range Langs {
 			if skip(f, l) {
 				continue
@@ -293,7 +321,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			// import, the platform's forms) is the writer's own.
 			// The platform's own texts always take the English typed on its forms.
 			if l == "en" && f.En != "" && (owner == nil || !ok || t.Text != f.En) {
-				if !ok || t.Text != f.En || t.hash != h || t.Status != "human" {
+				if !ok || t.Text != f.En || !t.current(from, f.Text) || t.Status != "human" {
 					if err := upsertTranslation(ctx, a.DB, owner, f, "en", f.En, "human", "", "", nil); err != nil {
 						return err
 					}
@@ -302,7 +330,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			}
 			hint := ""
 			if ok {
-				if t.hash == h && !(force && t.Status == "machine") {
+				if t.current(from, f.Text) && !(force && t.Status == "machine") {
 					if err := syncNameEn(ctx, a.DB, f, l, t.Text, t.Status); err != nil {
 						return err
 					}
@@ -317,7 +345,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 			}
 			if (l == "zh-Hant" && from == "zh") || (l == "zh" && from == "zh-Hant") {
 				if s := convertChinese(f.Text, l); s != "" {
-					if err := autoTranslation(ctx, a.DB, owner, f, l, s, "converted", "opencc", hint, seen(f.key(l))); err != nil {
+					if err := autoTranslation(ctx, a.DB, owner, f, from, l, s, "converted", "opencc", hint, seen(f.key(l))); err != nil {
 						return err
 					}
 				}
@@ -357,7 +385,7 @@ func (a *App) syncTranslations(ctx context.Context, owner any, from string, fiel
 				return err
 			}
 			for i, f := range part {
-				if err := autoTranslation(ctx, a.DB, owner, f, l, out[i], "machine", tr.Name(), earlier[i], seen(f.key(l))); err != nil {
+				if err := autoTranslation(ctx, a.DB, owner, f, from, l, out[i], "machine", tr.Name(), earlier[i], seen(f.key(l))); err != nil {
 					return err
 				}
 			}
@@ -416,7 +444,8 @@ func (m *menuLocale) text(entity string, id int64, field, orig, origEn string) s
 		return ""
 	}
 	f := transField{Entity: entity, ID: id, Field: field}
-	if t, ok := m.tr[f.key(m.lang)]; ok {
+	// a machine translation of an earlier wording, or from another language, is not shown (review 2e50bcc M13)
+	if t, ok := m.tr[f.key(m.lang)]; ok && t.shown(m.menuLang, orig) {
 		m.Machine = m.Machine || t.Status == "machine"
 		return t.Text
 	}
@@ -426,7 +455,7 @@ func (m *menuLocale) text(entity string, id int64, field, orig, origEn string) s
 	if m.lang == "en" || m.menuLang == "en" {
 		return origEn
 	}
-	if t, ok := m.tr[f.key("en")]; ok {
+	if t, ok := m.tr[f.key("en")]; ok && t.shown(m.menuLang, orig) {
 		m.Machine = m.Machine || t.Status == "machine"
 		return t.Text
 	}
@@ -737,13 +766,26 @@ func (a *App) SaveMenuLangs(ctx context.Context, branchID int64, menuLang string
 			clean = append(clean, l)
 		}
 	}
-	tag, err := a.DB.Exec(ctx, `UPDATE branches SET menu_lang=$2, menu_langs_off=$3 WHERE id=$1 AND deleted_at IS NULL`,
-		branchID, menuLang, clean)
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var was string
+		if err := tx.QueryRow(ctx, `SELECT menu_lang FROM branches WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, branchID).Scan(&was); isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE branches SET menu_lang=$2, menu_langs_off=$3 WHERE id=$1`, branchID, menuLang, clean); err != nil {
+			return err
+		}
+		if was == menuLang {
+			return nil
+		}
+		// what the service and the conversion made from the language before
+		// is out of date: no longer shown, and made again (review 2e50bcc M13)
+		_, err := tx.Exec(ctx, `UPDATE content_translations SET source_hash = '' WHERE branch_id=$1 AND status IN ('machine', 'converted')`, branchID)
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
 	}
 	return a.QueueTranslate(ctx, branchID, false)
 }
@@ -796,21 +838,22 @@ func storeTexts(ctx context.Context, q Querier, lang string, stores []*Branch) (
 			brands = append(brands, b.brandID)
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT entity, entity_id, field, lang, text FROM content_translations
+	rows, err := q.Query(ctx, `SELECT entity, entity_id, field, lang, text, status, source_hash FROM content_translations
 		WHERE ((entity='branch' AND entity_id = ANY($1)) OR (entity='brand' AND entity_id = ANY($3))) AND lang IN ($2, 'en')`,
 		ids, lang, brands)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	tr := map[string]string{}
+	tr := map[string]Translation{}
 	for rows.Next() {
 		var id int64
-		var entity, field, l, text string
-		if err := rows.Scan(&entity, &id, &field, &l, &text); err != nil {
+		var entity, field, l string
+		var t Translation
+		if err := rows.Scan(&entity, &id, &field, &l, &t.Text, &t.Status, &t.hash); err != nil {
 			return nil, err
 		}
-		tr[entity+"/"+strconv.FormatInt(id, 10)+"/"+field+"/"+l] = text
+		tr[entity+"/"+strconv.FormatInt(id, 10)+"/"+field+"/"+l] = t
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -831,8 +874,8 @@ func storeTexts(ctx context.Context, q Querier, lang string, stores []*Branch) (
 				return ""
 			}
 			key := entity + "/" + strconv.FormatInt(id, 10) + "/" + field + "/"
-			if s, ok := tr[key+want]; ok {
-				return s
+			if t, ok := tr[key+want]; ok && t.shown(b.MenuLang, orig) {
+				return t.Text
 			}
 			if want == "zh-Hant" && b.MenuLang == "zh" {
 				return convertChinese(orig, "zh-Hant")
@@ -840,8 +883,8 @@ func storeTexts(ctx context.Context, q Querier, lang string, stores []*Branch) (
 			if want == "en" || b.MenuLang == "en" {
 				return origEn
 			}
-			if s, ok := tr[key+"en"]; ok {
-				return s
+			if t, ok := tr[key+"en"]; ok && t.shown(b.MenuLang, orig) {
+				return t.Text
 			}
 			return origEn
 		}

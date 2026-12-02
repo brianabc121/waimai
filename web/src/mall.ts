@@ -46,7 +46,13 @@ function read(): MallLoc | null {
 }
 
 // locating: asking the device; denied: it would not say, and nothing else was known.
-export const mall = reactive<{ loc: MallLoc | null; locating: boolean; denied: boolean }>({ loc: read(), locating: false, denied: false })
+// country: the country of where the customer is, as the server found it for
+// the store list (a place found by the phone has no region of its own); kept
+// on this phone, for the pages that show a country's things (the news)
+const CC = 'mall_cc'
+const readCC = () => { try { return localStorage.getItem(CC) || '' } catch { return '' } }
+export const mall = reactive<{ loc: MallLoc | null; locating: boolean; denied: boolean; country: string }>({ loc: read(), locating: false, denied: false, country: readCC() })
+export const mallCountry = () => mall.loc?.region?.country_code || mall.country
 
 export function setLoc(l: MallLoc | null) {
   mall.loc = l
@@ -133,7 +139,11 @@ export function mallStores(loc: MallLoc, ask: MallAsk = {}): Promise<MallList> {
   if (ask.q) p.set('q', ask.q)
   if (ask.sort) p.set('sort', ask.sort)
   if (ask.filters?.length) p.set('filter', ask.filters.join(','))
-  return get<MallList>('/mall/stores?' + p.toString())
+  return get<MallList>('/mall/stores?' + p.toString()).then(r => {
+    const cc = r.region?.country_code
+    if (cc && cc !== mall.country) { mall.country = cc; try { localStorage.setItem(CC, cc) } catch { /* a private window */ } }
+    return r
+  })
 }
 
 // How many dishes wait in this device's cart for a store.

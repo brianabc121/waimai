@@ -3,16 +3,23 @@
 // 11、12): the emergency switch; each country's rules; the cities made from
 // the stores' addresses, to merge, split, name in every language, open or
 // close, and put in a state (slow, strict, read-only) for some hours; the
-// stores kept out of the plaza for now.
-import { computed, onMounted, reactive, ref } from 'vue'
+// stores kept out of the plaza for now. Each city reads what is within its
+// reach of its middle (docs/PLAZA_RADIUS_DESIGN.md §11): the platform sets
+// the middle and reach, a country's reach and how close two cities are to
+// merge by themselves, and merges the cities it is told are close.
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { LANGS } from '../../../langs'
 import { ApiError } from '../../../api'
 import { t } from '../../../i18n'
 import { communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
 import { monitor } from '../monitor'
-import { adminPlazas, communityPause, liftPlazaPause, mergePlazas, PLAZA_STATES, savePlaza, savePlazaCountry, setPlazaState, splitPlaza, translatePlazaName,
-  type AdminPlaza, type AdminPlazaCountry, type AdminPlazaList } from './community'
+import { parseLatLng } from '../../../maps'
+import type { Picked } from '../../PlacePicker.vue'
+import { adminPlazas, communityPause, liftPlazaPause, mergePlazas, PLAZA_STATES, savePlaza, savePlazaCircle, savePlazaCountry, setPlazaState, splitPlaza, translatePlazaName,
+  type AdminPlaza, type AdminPlazaCountry, type AdminPlazaList, type PlazaMergeHint } from './community'
+
+const PlacePicker = defineAsyncComponent(() => import('../../PlacePicker.vue'))
 
 const data = ref<AdminPlazaList | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
@@ -26,6 +33,7 @@ onMounted(load)
 // the city's address taken, or written wrong
 function plazaError(e: unknown): string {
   if (e instanceof ApiError && e.code === 'PLAZA_SLUG_TAKEN') return t('cy.pz.slug_taken')
+  if (e instanceof ApiError && e.code === 'PLAZA_MERGE_RESTRICTED') return t('cy.pz.merge_restricted')
   if (e instanceof ApiError && e.code === 'VALIDATION' && /address/.test(e.message)) return t('cy.pz.slug_bad')
   return communityError(e)
 }
@@ -41,7 +49,39 @@ function pause(on: boolean) {
 }
 
 // ---- countries ----
-const saveCountry = (c: AdminPlazaCountry) => run(() => savePlazaCountry(c.code, { mode: c.mode, age_min: c.age_min, phone_prefix: c.phone_prefix.trim() }))
+const saveCountry = (c: AdminPlazaCountry) => run(() => savePlazaCountry(c.code, { mode: c.mode, age_min: c.age_min, phone_prefix: c.phone_prefix.trim(),
+  radius_km: c.radius_km, merge_km: c.merge_km }))
+const countryOf = (cc: string) => data.value?.countries.find(c => c.code === cc)
+
+// ---- the circle: middle and reach (docs/PLAZA_RADIUS_DESIGN.md §11) ----
+const circling = ref<{ p: AdminPlaza; at: string; radius: number | '' } | null>(null), picking = ref(false), circleBad = ref('')
+const fmtAt = (c: [number, number] | null) => c ? `${c[0].toFixed(5)}, ${c[1].toFixed(5)}` : ''
+const openCircle = (p: AdminPlaza) => {
+  circleBad.value = ''
+  circling.value = { p, at: p.center_set ? fmtAt(p.center) : '', radius: p.own_radius_km ?? '' }
+}
+// the map opens on the middle written, else the city's
+const pickFrom = computed(() => {
+  const c = circling.value && (parseLatLng(circling.value.at) ?? circling.value.p.center)
+  return c ? { lat: c[0], lng: c[1] } : null
+})
+function picked(x: Picked) {
+  if (circling.value) circling.value.at = fmtAt([x.lat, x.lng])
+  picking.value = false
+}
+function saveCircle() {
+  const c = circling.value
+  if (!c) return
+  const at = c.at.trim() ? parseLatLng(c.at) : null
+  if (c.at.trim() && !at) { circleBad.value = t('cy.pz.center_bad'); return }
+  void run(async () => { await savePlazaCircle(c.p.id, { center: at, radius_km: c.radius === '' ? 0 : Number(c.radius) }); circling.value = null })
+}
+
+// ---- merge hints ----
+function mergeHint(h: PlazaMergeHint) {
+  if (!confirm(t('cy.pz.merge_confirm', { n: 1, name: h.into_name }))) return
+  void run(() => mergePlazas(h.into, [h.from]))
+}
 
 // ---- cities ----
 const byCountry = computed(() => {
@@ -105,17 +145,30 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
       <div class="card">
         <h3>{{ t('cy.pz.countries') }}</h3>
         <table class="tbl">
-          <thead><tr><th>{{ t('cy.pz.c_code') }}</th><th>{{ t('cy.pz.c_mode') }}</th><th>{{ t('cy.pz.c_age') }}</th><th>{{ t('cy.pz.c_prefix') }}</th><th></th></tr></thead>
+          <thead><tr><th>{{ t('cy.pz.c_code') }}</th><th>{{ t('cy.pz.c_mode') }}</th><th>{{ t('cy.pz.c_age') }}</th><th>{{ t('cy.pz.c_prefix') }}</th>
+            <th>{{ t('cy.pz.c_radius') }}</th><th>{{ t('cy.pz.c_merge') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="c in data.countries" :key="c.code" data-testid="cyp-country" :data-cc="c.code">
               <td>{{ countryName(c.code) }} <small class="muted">{{ c.code }}</small></td>
               <td><select v-model="c.mode"><option v-for="m in ['open', 'stores', 'closed']" :key="m" :value="m">{{ t('cy.pz.mode.' + m) }}</option></select></td>
               <td><input v-model.number="c.age_min" type="number" min="0" max="21" class="num" /></td>
               <td><input v-model="c.phone_prefix" maxlength="6" placeholder="+84" class="num" /></td>
+              <td><input v-model.number="c.radius_km" type="number" min="5" max="500" class="num" data-testid="cyp-country-radius" /></td>
+              <td><input v-model.number="c.merge_km" type="number" min="0" max="100" class="num" data-testid="cyp-country-merge" /></td>
               <td><button type="button" class="btn small" :disabled="busy" data-testid="cyp-country-save" @click="saveCountry(c)">{{ t('cy.s.save') }}</button></td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="data.hints.length" class="card" data-testid="cyp-hints">
+        <h3>{{ t('cy.pz.hints') }}</h3>
+        <p class="small muted">{{ t('cy.pz.hints_hint') }}</p>
+        <div v-for="h in data.hints" :key="h.into + '-' + h.from" class="hint" data-testid="cyp-hint" :data-into="h.into" :data-from="h.from">
+          <span>{{ t('cy.pz.hint_line', { from: h.from_name, into: h.into_name, km: h.km }) }}
+            <span v-if="h.restricted" class="tag" :title="t('cy.pz.hint_restricted_hint')" data-testid="cyp-hint-restricted">{{ t('cy.pz.hint_restricted') }}</span></span>
+          <button type="button" class="btn small" :disabled="busy" data-testid="cyp-hint-go" @click="mergeHint(h)">{{ t('cy.pz.hint_go', { into: h.into_name }) }}</button>
+        </div>
       </div>
 
       <div class="card">
@@ -130,14 +183,22 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
               <div class="row1"><b>{{ p.name }}</b><small class="muted mono" data-testid="cyp-slug-text">/{{ p.slug }}</small>
                 <span class="tag" :class="p.shown ? 'ok' : ''">{{ p.shown ? t('cy.pz.shown') : t('cy.pz.hidden') }}</span>
                 <span v-if="p.state !== 'normal'" class="tag warn">{{ t('cy.pz.st.' + p.state) }}<template v-if="p.state_until"> · {{ t('cy.pz.until', { at: fmtDateTime(p.state_until) }) }}</template></span>
-                <small class="muted">{{ t('cy.pz.stores') }} {{ p.stores }}</small></div>
+                <small class="muted">{{ t('cy.pz.stores') }} {{ p.stores }}</small>
+                <span v-if="p.no_auto" class="tag" :title="t('cy.pz.no_auto_hint')">{{ t('cy.pz.no_auto') }}</span></div>
+              <div class="small reach" data-testid="cyp-reach">
+                <template v-if="p.center">{{ t('cy.pz.reach', { km: p.radius_km, s: p.circle_stores, p: p.posts_30d }) }}<template v-if="p.own_radius_km === null"> （{{ t('cy.pz.radius_country') }}）</template>
+                  · <span class="muted">{{ p.center_set ? t('cy.pz.center_by_platform') : t('cy.pz.center_by_stores') }} {{ fmtAt(p.center) }}</span></template>
+                <span v-else class="muted">{{ t('cy.pz.no_center') }}</span>
+              </div>
               <div class="places small">
-                <span v-for="pl in p.places" :key="pl.province + pl.city" class="pl">{{ pl.city }}<small class="muted">{{ pl.province ? ' · ' + pl.province : '' }} ({{ pl.stores }})</small>
+                <span v-for="pl in p.places" :key="pl.province + pl.city" class="pl" data-testid="cyp-place" :data-auto="pl.auto ? 1 : undefined">{{ pl.city }}<small class="muted">{{ pl.province ? ' · ' + pl.province : '' }} ({{ pl.stores }})</small>
+                  <span v-if="pl.auto" class="tag auto">{{ t('cy.pz.auto') }}</span>
                   <button v-if="p.places.length > 1" type="button" class="btn link small" @click="split(p, pl.province, pl.city)">{{ t('cy.pz.split') }}</button></span>
               </div>
               <div class="small muted">{{ t('cy.pz.day', { c: p.posts_24h, s: p.store_posts_24h, o: p.open_cases }) }}</div>
               <div class="ctl">
                 <button type="button" class="btn small" data-testid="cyp-names" @click="openNames(p)">{{ t('cy.pz.rename') }}</button>
+                <button type="button" class="btn small" data-testid="cyp-circle" @click="openCircle(p)">{{ t('cy.pz.circle') }}</button>
                 <select :value="p.open" data-testid="cyp-open" @change="setOpen(p, ($event.target as HTMLSelectElement).value)">
                   <option v-for="o in ['auto', 'on', 'off']" :key="o" :value="o">{{ t('cy.pz.open.' + o, { n: data.open_stores }) }}</option></select>
                 <select v-model="stateOf(p).state" data-testid="cyp-state"><option v-for="s in PLAZA_STATES" :key="s" :value="s">{{ t('cy.pz.st.' + s) }}</option></select>
@@ -159,6 +220,29 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
         </div>
       </div>
     </template>
+
+    <div v-if="circling" class="sheet-mask" @click.self="circling = null">
+      <form class="sheet" data-testid="cyp-circle-sheet" @submit.prevent="saveCircle">
+        <div class="sheet-head"><b>{{ circling.p.name }} · {{ t('cy.pz.circle') }}</b></div>
+        <div class="sheet-body circle">
+          <p class="small muted">{{ t('cy.pz.circle_hint') }}</p>
+          <label><span>{{ t('cy.pz.center') }}</span>
+            <input v-model="circling.at" :placeholder="circling.p.center ? fmtAt(circling.p.center) : t('cy.pz.center_ph')" data-testid="cyp-center" /></label>
+          <div class="row gap">
+            <button type="button" class="btn small" data-testid="cyp-center-pick" @click="picking = true">{{ t('cy.pz.center_pick') }}</button>
+            <button type="button" class="btn small" data-testid="cyp-center-stores" @click="circling.at = ''">{{ t('cy.pz.center_stores') }}</button>
+          </div>
+          <label><span>{{ t('cy.pz.radius_in', { km: countryOf(circling.p.country)?.radius_km ?? 100 }) }}</span>
+            <input v-model="circling.radius" type="number" min="5" max="500" class="num" data-testid="cyp-radius" /></label>
+          <p v-if="circleBad" class="bad-text small">{{ circleBad }}</p>
+        </div>
+        <div class="sheet-foot row between"><button type="button" class="btn" @click="circling = null">{{ t('cancel') }}</button>
+          <button class="btn primary" :disabled="busy" data-testid="cyp-circle-save">{{ t('cy.s.save') }}</button></div>
+      </form>
+    </div>
+    <div v-if="picking && circling" class="sheet-mask" @click.self="picking = false">
+      <div class="sheet tall"><PlacePicker :start="pickFrom" keepable @done="picked" @close="picking = false" /></div>
+    </div>
 
     <div v-if="naming" class="sheet-mask" @click.self="naming = null">
       <form class="sheet" data-testid="cyp-names-sheet" @submit.prevent="saveNames">
@@ -198,6 +282,13 @@ select { width: auto; font: inherit; padding: 4px 6px; }
 .places { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .pl { display: inline-flex; align-items: center; gap: 4px; }
 .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.reach { color: var(--text); }
+.tag.auto { font-size: 11px; padding: 0 5px; }
+.hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.circle { display: grid; gap: 10px; }
+.circle label { display: grid; gap: 4px; }
+.circle .num { width: 120px; }
+.gap { gap: 8px; }
 .hours { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .pause { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .pause .small { flex: 1; }

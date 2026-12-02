@@ -6,6 +6,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { t } from '../../i18n'
 import { myBlocks, myPrivacy, plazaError, savePrivacy, type Privacy } from '../../plaza'
+import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 
 const p = reactive<Privacy>({ visibility: 'all', show_city: true, show_stores: false, search: true })
@@ -33,6 +34,7 @@ const tiers = ['all', 'month', 'self'] as const
 
 <template>
   <MePage :title="t('me.privacy')" layout="narrow">
+    <MeIntro :title="t('mi.privacy')" :sub="t('mi.privacy_sub')" icon="M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2.5" />
     <div v-if="error" class="banner bad" data-testid="privacy-error">{{ error }}</div>
     <template v-if="ready">
       <div class="card">

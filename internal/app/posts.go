@@ -113,6 +113,11 @@ type FeedPost struct {
 	Coupon  bool     `json:"coupon,omitempty"`
 	// EditUntil: a customer may change their post until then (Q31)
 	EditUntil *time.Time `json:"edit_until,omitempty"`
+	// in the plaza's list: the city of the address where it is (Makati) and
+	// how far from the reader, in whole km, 0 within one
+	// (docs/PLAZA_RADIUS_DESIGN.md §6.3)
+	Area string `json:"area,omitempty"`
+	Km   *int   `json:"km,omitempty"`
 }
 
 // PostTag is the store a customer's post is about: one they ordered from
@@ -551,6 +556,9 @@ type postRow struct {
 	tagBrandID                    int64
 	tagItems                      []tagItem
 	createdAt                     time.Time
+	// where it is (PLAZA_RADIUS_DESIGN §7): a customer's some hundred metres off
+	lat, lng *float64
+	area     string
 }
 
 // tagItem is a product of a customer's post ("同款"): its name as it was, to search by.
@@ -561,14 +569,14 @@ type tagItem struct {
 
 const postCols = `p.id, p.author, coalesce(p.branch_id, 0), coalesce(p.brand_id, 0), coalesce(p.customer_id, 0), p.body, p.lang, p.media, p.cards,
 	p.status, p.pinned_at IS NOT NULL, p.comments_on, p.publish_at, p.edited_at IS NOT NULL, p.likes, p.comments, p.template, p.held,
-	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at`
+	coalesce(p.plaza_id, 0), p.plaza, p.topic, coalesce(p.tag_brand_id, 0), p.tag_items, p.created_at, p.lat, p.lng, p.area`
 
 func scanPost(row pgx.CollectableRow) (*postRow, error) {
 	var p postRow
 	var media, cards, items []byte
 	if err := row.Scan(&p.ID, &p.Author.Kind, &p.branchID, &p.brandID, &p.customerID, &p.Body, &p.Lang, &media, &cards,
 		&p.Status, &p.Pinned, &p.CommentsOn, &p.At, &p.Edited, &p.Likes, &p.Comments, &p.Template, &p.held,
-		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt); err != nil {
+		&p.PlazaID, &p.Plaza, &p.Topic, &p.tagBrandID, &items, &p.createdAt, &p.lat, &p.lng, &p.area); err != nil {
 		return nil, err
 	}
 	p.Media = []PostMedia{}
@@ -996,6 +1004,8 @@ type StorePostList struct {
 	LastWeek StorePostWeek `json:"last_week"`
 	// AIWrite: "帮我写" is there (Q20)
 	AIWrite bool `json:"ai_write"`
+	// Reach: where its posts show in the plaza (PLAZA_RADIUS_DESIGN §12)
+	Reach *PlazaReach `json:"reach"`
 }
 
 // StorePostWeek is a week of a store's posts: written, liked, commented on;
@@ -1076,6 +1086,9 @@ func (a *App) StorePosts(ctx context.Context, branchID, brandID int64, status st
 		return nil, err
 	}
 	out.AIWrite = a.postWriteModel(rules) != ""
+	if out.Reach, err = a.plazaReach(ctx, branchID); err != nil {
+		return nil, err
+	}
 	if err := a.storePostWeek(ctx, branchID, brandID, 7, 0, &out.Week); err != nil {
 		return nil, err
 	}
@@ -1331,7 +1344,7 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 			return err
 		}
 		dupe := key != "" && seen >= rules.SameCount-1
-		held := chk.Held || chk.Rude || w.level(rules) == "limited" || pc.held || dupe
+		held := chk.Held || chk.Rude || w.level(rules) == "limited" || pc.held || dupe || w.heldNoOrder(rules)
 		status = "published"
 		switch {
 		case held:

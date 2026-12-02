@@ -69,7 +69,7 @@ const rulesBefore = await api(admin, 'GET', '/admin/community/settings')
 // "帮我写" with the stand-in model, which writes the owner's words back
 await api(admin, 'PUT', '/admin/community/settings', { ...rulesBefore, ai_on: false, brand_posts_day: 100, ai_write_model: 'stub', ai_write_day: 30 })
 const listBefore = await api(admin, 'GET', '/admin/community/plazas')
-const phBefore = listBefore.countries.find(c => c.code === 'PH') ?? { mode: 'stores', age_min: 0, phone_prefix: '' }
+const phBefore = listBefore.countries.find(c => c.code === 'PH') ?? { mode: 'open', age_min: 0, phone_prefix: '' }
 const makati = listBefore.plazas.find(p => p.country === 'PH' && p.name === 'Makati')
 expect(makati, 'Makati is a city of the plaza, made from the stores\' addresses')
 
@@ -84,6 +84,23 @@ await city.locator(tid('cyp-open')).selectOption('on')
 await city.locator('.tag.ok').waitFor()
 await shot(admin, 'pz-01-admin-cities')
 step(`the platform opens the Philippines to customers and turns Makati (#${makati.id}) on`)
+
+// ---- the city's circle (docs/PLAZA_RADIUS_DESIGN.md §5, §11) ----
+// Pasay, 3 km off, went into Makati by itself
+expect(await city.locator(`${tid('cyp-place')}[data-auto]`, { hasText: 'Pasay' }).count() === 1, 'Pasay merged into Makati by itself')
+expect((await city.locator(tid('cyp-reach')).innerText()).includes('100'), 'Makati reads 100 km around it')
+async function reach(km) {
+  await city.locator(tid('cyp-circle')).click()
+  await admin.waitForSelector(tid('cyp-circle-sheet'))
+  await admin.fill(tid('cyp-radius'), km)
+  await admin.click(tid('cyp-circle-save'))
+  await admin.waitForSelector(tid('cyp-circle-sheet'), { state: 'detached' })
+  await city.locator(tid('cyp-reach'), { hasText: `${km || 100} ` }).waitFor()
+}
+await reach('80')
+await shot(admin, 'pz-01b-admin-circle')
+await reach('')
+step('Pasay went into Makati by itself; the platform sets its reach and gives it back to the country\'s 100 km')
 
 // ---- the owner's post goes to the plaza as well ----
 const owner = await open({ width: 1440, height: 900 })
@@ -179,7 +196,8 @@ await cust.fill(tid('compose-body'), `卤肉饭真的香，肉很入味 e2e${sta
 await cust.setInputFiles(tid('compose-file'), await picture(cust))
 await cust.waitForSelector(`${tid('compose-photo')}:not([data-busy])`)
 await cust.click('[data-topic=show]')
-expect((await cust.locator(tid('compose-to')).innerText()).includes('Makati'), 'it goes to the store\'s city')
+const to = await cust.locator(tid('compose-to')).innerText()
+expect(to.includes('Makati') && to.includes('100'), `it shows in the store's city and 100 km around it: ${to}`)
 await shot(cust, 'pz-03-compose')
 await cust.click(tid('compose-publish'))
 await cust.waitForSelector(tid('community-gate'))
@@ -226,6 +244,9 @@ await other.check(tid('login-agree'))
 await other.click(tid('login-send'))
 await other.waitForURL('**/plaza')
 await other.waitForSelector(tid('plaza'))
+// the page either opens the city list itself or settles on a city once the
+// list has loaded; decide only after one of the two
+await other.waitForFunction(() => document.querySelector('[data-testid=plaza-cities]') || document.querySelector('[data-testid=plaza][data-city]'))
 if (!(await other.locator(tid('plaza-cities')).count())) await other.click(tid('plaza-city'))
 await other.click(`${tid('city')}[data-id="${makati.id}"]`)
 await other.waitForSelector(`${tid('plaza')}[data-city="${makati.id}"]`)
@@ -233,11 +254,12 @@ await other.click('[data-tab=new]')
 const card = other.locator(`${tid('plaza-card')}[data-id="${postId}"]`)
 await card.waitFor()
 expect(await card.locator(tid('card-ordered')).count() === 1, '"已下单 · 店名" on the card')
+expect((await card.locator(tid('card-where')).innerText()).includes('Makati'), 'the card says where it is (docs/PLAZA_RADIUS_DESIGN.md §6.3)')
 await card.locator('.cv img').evaluate(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r }))
 expect(await card.locator('.cv img').evaluate(img => img.naturalWidth) > 0, 'the picture shows')
 if (inPlaza === 'in') expect(await other.locator(`${tid('plaza-card')}[data-id="${storePost}"][data-kind=brand]`).count() === 1, 'the store\'s post among them')
 await shot(other, 'pz-06-plaza')
-step('somebody else chooses Makati and finds the card with "已下单"' + (inPlaza === 'in' ? ', the store\'s post among them' : ''))
+step('somebody else chooses Makati and finds the card with "已下单" and where it is' + (inPlaza === 'in' ? ', the store\'s post among them' : ''))
 
 await card.click()
 await other.waitForURL(`**/p/${postId}?from=plaza`)

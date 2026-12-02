@@ -46,7 +46,7 @@ func (s *Server) savePlatformPayout(c *gin.Context, bid int64) {
 
 func (s *Server) deletePlatformPayout(c *gin.Context, bid int64) {
 	if id, ok := idParam(c, "pid"); ok {
-		reply(c, gin.H{"ok": true}, s.App.DeletePlatformPayout(c, bid, id, staffActor(c)))
+		reply(c, gin.H{"ok": true}, s.App.DeletePlatformPayout(c, bid, id, staffActor(c), myBrands(c, bid)))
 	}
 }
 
@@ -95,8 +95,9 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		[]any{w("期间", "Period"), r.From + " ~ " + r.To}, []any{w("货币", "Currency"), r.Currency},
 		[]any{w("店里收的现金", "Cash taken at the store"), m(r.Cash.Counter)},
 		[]any{w("骑手收的现金", "Cash riders collected"), m(r.Cash.RiderCollected)},
-		[]any{w("骑手已交回", "Handed in by riders"), m(r.Cash.RiderReturned)},
 		[]any{w("骑手未交回", "Not yet handed in"), m(r.Cash.RiderPending)},
+		[]any{w("骑手已交回（按交回那天）", "Handed in by riders (on the day handed in)"), m(r.Cash.RiderReturned)},
+		[]any{w("其中是之前收的", "Of which collected before this period"), m(r.Cash.RiderEarlier)},
 		[]any{w("钱箱应有现金", "Cash the drawer should hold"), m(r.Cash.Expected)},
 		[]any{w("活动让利", "Promotions"), m(r.Discounts.Promotion)}, []any{w("商家券", "Store coupons"), m(r.Discounts.Coupon)},
 		[]any{w("结账打折", "Percentage off at checkout"), m(r.Discounts.Staff)},
@@ -225,7 +226,7 @@ func (s *Server) reconcileChecks(c *gin.Context, bid int64) {
 	if !bind(c, &in) {
 		return
 	}
-	reply(c, gin.H{"ok": true}, s.App.SetPaymentChecks(c, bid, in.OrderIDs, in.Status, in.Note, staffActor(c)))
+	reply(c, gin.H{"ok": true}, s.App.SetPaymentChecks(c, bid, in.OrderIDs, in.Status, in.Note, staffActor(c), myBrands(c, bid)))
 }
 
 func (s *Server) cashCount(c *gin.Context, bid int64) {

@@ -41,6 +41,7 @@ var workerTasks = []struct {
 	{"move_files", workerTick}, // only while files are being moved
 	{"check_domains", tripInterval},
 	{"cleanup", cleanupInterval},
+	{"settlements", cleanupInterval},
 	{"wallet_check", walletCheckInterval},
 	{"opening_reminders", cleanupInterval},
 	{"new_stores", cleanupInterval},
@@ -52,9 +53,15 @@ var workerTasks = []struct {
 	{"post_orders", attributionInterval},
 	{"hire_sweep", cleanupInterval},
 	{"market_sweep", cleanupInterval},
+	{"plaza_merge", cleanupInterval},
 	{"group_clock", workerTick},
 	{"group_brake", cleanupInterval},
 	{"seo_notify", seoNotifyInterval},
+	// the news's sources read, the licences looked at (docs/NEWS_DESIGN.md §6.4, §4.2)
+	{"news_fetch", newsFetchInterval},
+	{"news_sweep", newsSweepInterval},
+	// the safety alerts and the morning news pushed (§5.7)
+	{"news_push", newsPushInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -76,6 +83,9 @@ type Worker struct {
 	lastBatches     time.Time
 	lastRelays      time.Time
 	lastSEO         time.Time
+	lastNewsFetch   time.Time
+	lastNewsSweep   time.Time
+	lastNewsPush    time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -192,7 +202,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	a := w.app
 	w.runTask(ctx, "jobs", a.runJobs)
 	w.runTask(ctx, "assist_sweep", a.AssistSweep)
-	w.runTask(ctx, "publish_posts", a.PublishDuePosts)
+	// the stores' posts and the news, each at its time (docs/NEWS_DESIGN.md §6.3)
+	w.runTask(ctx, "publish_posts", func(ctx context.Context) (int, error) {
+		n, err := a.PublishDuePosts(ctx)
+		if err != nil {
+			return n, err
+		}
+		m, err := a.PublishDueNews(ctx)
+		return n + m, err
+	})
 	if time.Since(w.lastAttribution) > attributionInterval {
 		w.runTask(ctx, "post_orders", a.AttributePostOrders)
 		w.lastAttribution = time.Now()
@@ -225,8 +243,23 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "seo_notify", a.SEONotify)
 		w.lastSEO = time.Now()
 	}
+	if time.Since(w.lastNewsFetch) > newsFetchInterval {
+		w.runTask(ctx, "news_fetch", a.NewsFetch)
+		w.lastNewsFetch = time.Now()
+	}
+	if time.Since(w.lastNewsSweep) > newsSweepInterval {
+		w.runTask(ctx, "news_sweep", a.NewsSweep)
+		w.lastNewsSweep = time.Now()
+	}
+	if time.Since(w.lastNewsPush) > newsPushInterval {
+		w.runTask(ctx, "news_push", a.NewsPush)
+		w.lastNewsPush = time.Now()
+	}
 	if time.Since(w.lastCleanup) > cleanupInterval {
 		w.runTask(ctx, "cleanup", func(ctx context.Context) (int, error) { return 0, a.Cleanup(ctx) })
+		// the platform's monthly statements, apart from the cleanup so that
+		// nothing there keeps them from being written (review 2e50bcc M03)
+		w.runTask(ctx, "settlements", a.MakeSettlements)
 		w.runTask(ctx, "wallet_check", a.WalletCheckDue)
 		w.runTask(ctx, "opening_reminders", a.RemindPreparing)
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
@@ -234,6 +267,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
+		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		w.runTask(ctx, "group_brake", a.GroupBrake)
 		w.lastCleanup = time.Now()
 	}

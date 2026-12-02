@@ -125,6 +125,8 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		err = loadListingTarget(ctx, q, t, forUpdate)
 	case "review": // market_more.go
 		err = loadReviewTarget(ctx, q, t, forUpdate)
+	case "news_comment": // news_comments.go
+		err = loadNewsCommentTarget(ctx, q, t, forUpdate)
 	default:
 		return nil, ErrValidation("unknown kind")
 	}
@@ -155,6 +157,9 @@ func setTargetStatus(ctx context.Context, q Querier, t *modTarget, status string
 	}
 	if t.Kind == "review" {
 		return setReviewStatus(ctx, q, t, status)
+	}
+	if t.Kind == "news_comment" {
+		return setNewsCommentStatus(ctx, q, t, status)
 	}
 	table := map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]
 	if table == "" {
@@ -265,8 +270,11 @@ func (a *App) postImageBytes(ctx context.Context, url string) []byte {
 func (a *App) aiReview(ctx context.Context, r CommunityRules, t *modTarget) aiVerdict {
 	u := AIUse{Feature: "community_review", BranchID: t.BranchID, BrandID: t.BrandID, ActorKind: "system",
 		RefKind: t.Kind, RefID: t.ID, Detail: fmt.Sprintf("%s %d", t.Kind, t.ID)}
-	if t.Kind == "comment" {
+	switch t.Kind {
+	case "comment":
 		u.RefKind, u.RefID, u.RefItemID = "post", t.PostID, t.ID
+	case "news_comment":
+		u.RefKind, u.RefID, u.RefItemID = "news", t.PostID, t.ID
 	}
 	system := reviewPrompt
 	switch t.Kind {
@@ -398,7 +406,7 @@ func (a *App) applyVerdict(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 			}
 			return a.contentOut(ctx, tx, t)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE `+map[string]string{"post": "posts", "comment": "post_comments"}[t.Kind]+` SET status='pending', held=true WHERE id=$1`, t.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE `+modTable(t.Kind)+` SET status='pending', held=true WHERE id=$1`, t.ID); err != nil {
 			return err
 		}
 		return note()
@@ -439,8 +447,11 @@ func (a *App) contentOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	if err := setTargetStatus(ctx, tx, t, "published"); err != nil {
 		return err
 	}
-	if t.Kind == "comment" {
+	switch t.Kind {
+	case "comment":
 		return a.commentNotices(ctx, tx, t.ID)
+	case "news_comment":
+		return a.newsCommentNotices(ctx, tx, t.ID)
 	}
 	return nil
 }
@@ -486,6 +497,11 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 	}
 	switch in.Kind {
 	case "post", "comment", "gmsg", "group":
+	case "news_comment":
+		// a customer reports a comment of a news; a store has none to report
+		if who.CustomerID == 0 {
+			return ErrValidation("unknown kind")
+		}
 	case "person":
 		if who.CustomerID == 0 {
 			return ErrValidation("unknown kind")
@@ -806,6 +822,11 @@ func (a *App) modContent(ctx context.Context, kind string, id int64) (*ModConten
 	case "review": // market_more.go
 		var err error
 		if customerID, err = a.reviewModContent(ctx, id, out); err != nil || out.Gone {
+			return out, err
+		}
+	case "news_comment": // news_comments.go
+		var err error
+		if customerID, err = a.newsModContent(ctx, id, out); err != nil || out.Gone {
 			return out, err
 		}
 	case "person":
@@ -1314,8 +1335,8 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 			return err
 		}
 		var targets []map[string]any
-		for _, k := range []string{"post", "comment"} {
-			table := map[string]string{"post": "posts", "comment": "post_comments"}[k]
+		for _, k := range []string{"post", "comment", "news_comment"} {
+			table := modTable(k)
 			rows, err := tx.Query(ctx, `SELECT id FROM `+table+` WHERE customer_id=$1 AND created_at > now() - make_interval(days => $2)
 				AND status IN ('checking', 'pending', 'published', 'folded') FOR UPDATE`, customerID, in.Days)
 			if err != nil {
@@ -1469,6 +1490,9 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 func restoredLink(t *modTarget) string {
 	if t.Kind == "gmsg" {
 		return fmt.Sprintf("/groups/%d", t.PostID)
+	}
+	if t.Kind == "news_comment" {
+		return fmt.Sprintf("/news/%d", t.PostID)
 	}
 	return fmt.Sprintf("/p/%d", t.PostID)
 }
@@ -2092,8 +2116,8 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 		return 0, nil
 	}
 	found := 0
-	for _, k := range []string{"post", "comment"} {
-		table := map[string]string{"post": "posts", "comment": "post_comments"}[k]
+	for _, k := range []string{"post", "comment", "news_comment"} {
+		table := modTable(k)
 		rows, err := a.DB.Query(ctx, `SELECT id, body FROM `+table+` WHERE status IN ('published', 'folded', 'pending')
 			AND created_at > now() - interval '90 days' ORDER BY id DESC LIMIT 20000`)
 		if err != nil {

@@ -214,6 +214,14 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 			return nil, err
 		}
 	}
+	// the news that went out, changed or came down (NEWS_DESIGN §10)
+	news, err := a.newsChangedURLs(ctx, mall, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range news {
+		add(u)
+	}
 	rows, err = a.DB.Query(ctx, `SELECT handle FROM community_profiles WHERE seo_at > $1 AND seo_at <= $2 AND handle <> '' ORDER BY customer_id`, from, to)
 	if err != nil {
 		return nil, err

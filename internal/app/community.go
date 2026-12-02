@@ -357,7 +357,7 @@ type CommunityMe struct {
 	Avatar   bool   `json:"avatar"`
 	AgeOK    bool   `json:"age_ok"`
 	RulesOK  bool   `json:"rules_ok"`
-	// HasOrder: a finished order, needed to write (Q2)
+	// HasOrder: a finished order; without one the first posts and comments wait for the platform (§8.1)
 	HasOrder bool       `json:"has_order"`
 	Muted    *time.Time `json:"muted_until,omitempty"`
 	Off      bool       `json:"off"`
@@ -422,7 +422,8 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 	err = q.QueryRow(ctx, `SELECT c.nickname, c.created_at, p.age_ok_at IS NOT NULL, p.rules_ok_at IS NOT NULL, p.muted_until, p.off_at IS NOT NULL, p.struck_at,
 			EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.fulfillment_status IN ('delivered', 'picked_up')),
 			(SELECT count(*) FROM posts WHERE customer_id = c.id AND status IN ('published', 'folded')),
-			(SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded')),
+			(SELECT count(*) FROM post_comments WHERE customer_id = c.id AND status IN ('published', 'folded'))
+			+ (SELECT count(*) FROM news_comments WHERE customer_id = c.id AND status IN ('published', 'folded')),
 			p.age_ok_min, c.phone
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
 		Scan(&w.nickname, &w.joined, &w.ageOK, &w.rulesOK, &w.muted, &w.off, &w.struckAt, &w.hasOrder, &w.posts, &w.writes,
@@ -432,6 +433,12 @@ func (a *App) writer(ctx context.Context, q Querier, customerID int64) (*writerS
 		w.muted = nil
 	}
 	return w, err
+}
+
+// heldNoOrder: a customer who has had no order here waits for the platform
+// with their first posts and comments (rules.NewHeld of them, §8.1).
+func (w *writerState) heldNoOrder(r CommunityRules) bool {
+	return !w.hasOrder && w.writes < r.NewHeld
 }
 
 // level is the customer's level (§12.1).
@@ -491,6 +498,9 @@ func (a *App) JoinCommunity(ctx context.Context, customerID int64, in CommunityJ
 	name := strings.Join(strings.Fields(in.Nickname), " ")
 	if utf8.RuneCountInString(name) > 20 {
 		return nil, ErrValidation("the nickname is at most 20 characters")
+	}
+	if err := checkReservedName(name); err != nil {
+		return nil, err
 	}
 	if name != "" {
 		chk, err := a.checkText(ctx, name, false)
@@ -590,6 +600,8 @@ func errTooSoon(wait time.Duration) *Error {
 
 // mayWrite checks the customer can write now: the gate (§8.1), mutes, and
 // how much they wrote today. What is "a comment" or "a post" is the caller's.
+// No order is needed (brian, 2026-12-01): a customer who has had none has
+// their first few held for the platform instead (heldNoOrder).
 func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind string, postID int64) (*writerState, CommunityRules, error) {
 	rules, err := a.communityRules(ctx)
 	if err != nil {
@@ -618,8 +630,6 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		return nil, rules, errCommunityOff
 	case len(need) > 0:
 		return nil, rules, errGate(need...)
-	case !w.hasOrder:
-		return nil, rules, errNeedOrder
 	case w.muted != nil:
 		return nil, rules, errMuted(*w.muted)
 	}
@@ -635,6 +645,26 @@ func (a *App) mayWrite(ctx context.Context, tx pgx.Tx, customerID int64, kind st
 		}
 		if today >= lvl.Comments {
 			return nil, rules, errDailyLimit("comments", lvl.Comments)
+		}
+		if perPost >= rules.CommentsPerPost {
+			return nil, rules, errDailyLimit("comments_here", rules.CommentsPerPost)
+		}
+		if gap := time.Duration(rules.CommentGapSecs) * time.Second; last != nil && time.Since(*last) < gap {
+			return nil, rules, errTooSoon(gap - time.Since(*last))
+		}
+	case "news_comment":
+		// a news's comments: 50 a day (§5.4), fewer for one decided against lately
+		limit := newsCommentsPerDay
+		if w.level(rules) == "limited" {
+			limit = min(limit, lvl.Comments)
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 day'),
+				count(*) FILTER (WHERE created_at > now() - interval '1 day' AND article_id = $2), max(created_at)
+			FROM news_comments WHERE customer_id=$1 AND created_at > now() - interval '1 day'`, customerID, postID).Scan(&today, &perPost, &last); err != nil {
+			return nil, rules, err
+		}
+		if today >= limit {
+			return nil, rules, errDailyLimit("comments", limit)
 		}
 		if perPost >= rules.CommentsPerPost {
 			return nil, rules, errDailyLimit("comments_here", rules.CommentsPerPost)

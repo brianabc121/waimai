@@ -16,7 +16,7 @@ export interface ModContent {
   link?: string; flags?: string[]; thread?: DealMessage[]
 }
 export interface ModCase {
-  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing'; target_id: number; priority: number; sources: string[]; status: string
+  id: number; kind: 'post' | 'comment' | 'person' | 'gmsg' | 'group' | 'job' | 'deal' | 'listing' | 'news_comment'; target_id: number; priority: number; sources: string[]; status: string
   ai_verdict: string; ai_rule: number; ai_reason: string; hit_words: string[]; report_score: number; reports: number
   opened_at: string; closed_at?: string; decision: string; rule: number; note: string; closed_by?: string
   content: ModContent | null; customer_id?: number; branch_id?: number
@@ -45,16 +45,23 @@ export interface CommunityRules {
   // "帮我写" for stores (Q20): the model, and how many times a store a day (0 is off)
   ai_write_model: string; ai_write_day: number
 }
-export interface AdminPlazaPlace { province: string; city: string; stores: number }
+// auto: merged in by itself (docs/PLAZA_RADIUS_DESIGN.md §5.3)
+export interface AdminPlazaPlace { province: string; city: string; stores: number; auto: boolean }
 export interface AdminPlaza {
   id: number; country: string; name: string; names: Record<string, string>; open: 'auto' | 'on' | 'off'; shown: boolean
   slug: string // the city's address: /mall/<country>/<slug> (docs/SEO_DESIGN.md §8.1)
   state: 'normal' | 'slow' | 'strict' | 'readonly'; state_until?: string; stores: number; places: AdminPlazaPlace[]
   posts_24h: number; store_posts_24h: number; open_cases: number; created_days: number
+  // its circle (docs/PLAZA_RADIUS_DESIGN.md §5, §11): the middle (null while it has none) and whether the platform set it,
+  // the reach and the city's own (null: the country's), never merged by itself, the stores and the posts of 30 days in it
+  center: [number, number] | null; center_set: boolean; radius_km: number; own_radius_km: number | null; no_auto: boolean
+  circle_stores: number; posts_30d: number
 }
-export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; updated_at?: string }
+export interface AdminPlazaCountry { code: string; mode: 'open' | 'stores' | 'closed'; age_min: number; phone_prefix: string; radius_km: number; merge_km: number; updated_at?: string }
+// two cities close enough to merge that are not (docs/PLAZA_RADIUS_DESIGN.md §11)
+export interface PlazaMergeHint { into: number; into_name: string; from: number; from_name: string; km: number; restricted?: boolean }
 export interface AdminPlazaPause { id: number; branch_id: number; store: string; rule: number; until: string; note: string }
-export interface AdminPlazaList { plazas: AdminPlaza[]; countries: AdminPlazaCountry[]; pauses: AdminPlazaPause[]; paused: boolean; paused_at?: string; open_stores: number }
+export interface AdminPlazaList { plazas: AdminPlaza[]; countries: AdminPlazaCountry[]; pauses: AdminPlazaPause[]; paused: boolean; paused_at?: string; open_stores: number; hints: PlazaMergeHint[] }
 
 // "社区总览" (§11.8, §15)
 export interface OverviewCounts {
@@ -92,7 +99,9 @@ export const setPlazaState = (id: number, state: string, hours: number) => post(
 export const mergePlazas = (into: number, from: number[]) => post(`${A}/plazas/${into}/merge`, { from })
 export const splitPlaza = (id: number, place: { country: string; province: string; city: string }) => post<{ id: number }>(`${A}/plazas/${id}/split`, place)
 export const translatePlazaName = (name: string) => post<{ names: Record<string, string> }>(`${A}/plazas/translate`, { name })
-export const savePlazaCountry = (cc: string, c: { mode: string; age_min: number; phone_prefix: string }) => put(`${A}/countries/${cc}`, c)
+export const savePlazaCountry = (cc: string, c: { mode: string; age_min: number; phone_prefix: string; radius_km?: number; merge_km?: number }) => put(`${A}/countries/${cc}`, c)
+// a city's middle (null: the middle of its stores) and reach (0: the country's), docs/PLAZA_RADIUS_DESIGN.md §11
+export const savePlazaCircle = (id: number, c: { center: [number, number] | null; radius_km: number }) => put(`${A}/plazas/${id}/circle`, c)
 export const communityPause = (on: boolean) => post<{ paused: boolean }>(`${A}/pause`, { on })
 export const pausePlazaStore = (bid: number, days: number, rule: number, note: string) => post(`${A}/stores/${bid}/plaza-pause`, { days, rule, note })
 export const liftPlazaPause = (id: number) => post(`${A}/plaza-pauses/${id}/lift`)
@@ -277,8 +286,8 @@ extend({
   'cy.ov.c_views': ['看过', 'Seen'], 'cy.ov.c_opens': ['点开', 'Opened'], 'cy.ov.c_enters': ['进店', 'To the store'],
   'cy.ov.c_orders': ['广场带来的订单', 'Orders from the plaza'], 'cy.ov.c_all': ['全部完成订单', 'All finished orders'], 'cy.ov.c_share': ['占比', 'Share'],
   'cy.ov.total': ['合计', 'Total'], 'cy.ov.none': ['这个月还没有数据', 'Nothing this month yet'],
-  'cy.pz.intro': ['城市由门店地址自动生成（名字先用英文）。可以把几个市合并成顾客理解的城市、起中文和其他语言的名字；店铺数够了自动开放，也可以手工开关。',
-    'Cities come from the stores\' addresses (in English at first). Merge several into the city customers know, name it in each language; it opens with enough stores, or by hand.'],
+  'cy.pz.intro': ['城市由门店地址自动生成（名字先用英文）。顾客选一个城市，看的是它中心点附近（默认 100 公里）同一个国家的所有内容；中心相距 30 公里内的市会自动合并到店多的那个，也可以手工合并、拆开、起中文和其他语言的名字；店铺数够了自动开放，也可以手工开关。',
+    'Cities come from the stores\' addresses (in English at first). A customer who picks a city reads everything of its country within its reach (100 km by default) of its middle; cities whose middles are within 30 km merge by themselves into the one with more stores. Merge, split and name them in each language by hand too; a city opens with enough stores, or by hand.'],
   'cy.pz.pause': ['全平台紧急开关', 'Emergency switch'],
   'cy.pz.pause_hint': ['打开后所有顾客只能看、不能发言和评论；商家动态照常。出现大规模刷屏或突发事件时用。', 'While on, customers everywhere can read but not post or comment; stores post as usual. For a flood of spam or an emergency.'],
   'cy.pz.pause_on': ['打开紧急开关', 'Switch on'], 'cy.pz.pause_off': ['关闭紧急开关', 'Switch off'],
@@ -306,13 +315,35 @@ extend({
   'cy.pz.merge_here': ['合并到这里', 'Merge here'], 'cy.pz.merge_confirm': ['把勾选的 {n} 个城市合并到“{name}”？它们的发言也一起搬过来。', 'Merge the {n} ticked cities into "{name}"? Their posts move too.'],
   'cy.pz.split': ['拆出', 'Split out'], 'cy.pz.split_confirm': ['把 {city} 拆成单独的城市？', 'Make {city} a city of its own?'],
   'cy.pz.pauses': ['暂停进广场的门店', 'Stores kept out of the plaza'], 'cy.pz.lift': ['提前恢复', 'Lift now'], 'cy.pz.no_pauses': ['没有', 'None'],
+  'cy.pz.c_radius': ['城市半径（公里）', 'Reach of a city (km)'], 'cy.pz.c_merge': ['自动合并距离（公里，0 = 不合并）', 'Merge within (km, 0 = never)'],
+  'cy.pz.reach': ['附近 {km} 公里 · 圈里 {s} 家店 · 30 天 {p} 条动态', 'Within {km} km · {s} stores · {p} posts in 30 days'],
+  'cy.pz.no_center': ['还没有中心点（没有在地图上的店）', 'No middle yet (no store on the map)'],
+  'cy.pz.center_by_stores': ['中心：店铺的中间点', 'Middle: of its stores'], 'cy.pz.center_by_platform': ['中心：平台设的', 'Middle: set by the platform'],
+  'cy.pz.radius_country': ['国家默认', 'the country\'s'], 'cy.pz.auto': ['自动', 'Auto'],
+  'cy.pz.no_auto': ['不自动合并', 'Never merged by itself'], 'cy.pz.no_auto_hint': ['平台拆出或手工合并过的城市，不会再被自动并到别的城市', 'Split out or merged by hand: never merged into another by itself'],
+  'cy.pz.circle': ['中心和半径', 'Middle and reach'],
+  'cy.pz.center': ['中心点', 'Middle'], 'cy.pz.center_ph': ['纬度, 经度（例如 14.5995, 120.9842）', 'Latitude, longitude (like 14.5995, 120.9842)'],
+  'cy.pz.center_pick': ['在地图上选', 'Pick on the map'], 'cy.pz.center_stores': ['用店铺的中间点', 'Use the middle of its stores'],
+  'cy.pz.center_bad': ['中心点格式不对：填“纬度, 经度”', 'Write the middle as "latitude, longitude"'],
+  'cy.pz.radius_in': ['半径（公里，5–500，空着用国家默认 {km}）', 'Reach (km, 5–500; empty for the country\'s {km})'],
+  'cy.pz.circle_hint': ['顾客选这个城市时，看的是中心点这个半径内、同一个国家的动态、二手闲置和职位；城市页（Google 收录）也一样。', 'Customers who pick this city read the posts, listings and jobs of its country within this reach of the middle; so do the city pages search engines read.'],
+  'cy.pz.hints': ['合并建议', 'Cities to merge'],
+  'cy.pz.hints_hint': ['中心相距很近、还没合并的城市（平台拆出或手工合并过的、或国家关了自动合并）。合并后旧网址自动跳到合并后的城市。', 'Cities whose middles are close and that are not merged (split out or merged by hand, or the country merges none by itself). The merged one\'s address leads to the other.'],
+  'cy.pz.hint_line': ['“{from}” 和 “{into}” 相距 {km} 公里', '"{from}" and "{into}" are {km} km apart'],
+  'cy.pz.hint_go': ['并到“{into}”', 'Merge into "{into}"'],
+  'cy.pz.hint_restricted': ['有限制', 'Held back'],
+  'cy.pz.hint_restricted_hint': ['其中有城市被平台设了状态（慢速/严格/只读）、关闭或不收录，所以没有自动合并。手工合并要先在目标城市设上同样的限制，或先在原城市解除。', 'One of them is held back by the platform (slow, strict or read-only, closed, or kept out of search engines), so they were not merged by themselves. To merge by hand, set the same on the city it goes into first, or lift it.'],
+  'cy.pz.merge_restricted': ['要并进去的城市有目标城市没有的限制（状态、关闭或不收录）。先在目标城市设上同样的限制，或先在原城市解除，再合并。', 'A city to merge is held back in a way the city it goes into is not (state, closed or kept out of search engines). Set the same there first, or lift it, then merge.'],
   'cy.pz.saved': ['已保存', 'Saved'], 'cy.pz.none': ['还没有城市：门店保存位置后会自动出现', 'No city yet: they appear once stores save their place'],
 })
 
 // the second-hand channel in the queue and on a person (docs/SECONDHAND_JOBS_DESIGN.md §8, §12)
 extend({
   'cy.k_review': ['交易评价', 'Sale reviews'], 'cy.kind_review': ['交易评价', 'Sale review'],
-  'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'], 'cy.src.risk': ['会话风险', 'Chat risk'],
+  'cy.k_listing': ['闲置', 'Listings'], 'cy.kind_listing': ['闲置', 'Listing'],
+  // the comments under the news (docs/NEWS_DESIGN.md §6.7)
+  'cy.k_news_comment': ['新闻评论', 'News comments'], 'cy.kind_news_comment': ['新闻评论', 'News comment'],
+  'cy.under_news': ['新闻：', 'On the news: '], 'cy.open_news': ['打开新闻', 'Open the news'], 'cy.src.risk': ['会话风险', 'Chat risk'],
   'cy.rr.banned': ['禁售品', 'Not allowed'], 'cy.rr.fake': ['假货', 'Fake'], 'cy.rr.untrue': ['价格或描述不实', 'Untrue'], 'cy.rr.sold': ['已卖了还挂着', 'Already sold'],
   'cy.a.market_off': ['停用二手', 'Market stopped'], 'cy.open_listing': ['打开闲置页', 'Open the listing'],
   'cy.side_m.customer': ['买家', 'Buyer'], 'cy.side_m.other': ['卖家', 'Seller'], 'cy.side_m.system': ['系统', 'System'],
