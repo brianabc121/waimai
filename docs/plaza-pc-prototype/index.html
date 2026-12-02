@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>广场电脑版 · 效果图</title>
+<link rel="stylesheet" href="pc.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 广场电脑版优化 · 效果图原型（docs/PLAZA_PC_DESIGN.md）。?s=1..10 每一张图。
+// 图片用 web/public/demo 里的演示菜品图；二手物品没有实拍图，用占位插画。
+const P = '../../web/public/demo/'
+const img = (n) => `<img src="${P}${n}.jpg" alt="">`
+const I = {
+  pin: (s = 16) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/></svg>`,
+  search: (s = 16) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>`,
+  pen: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  heart: (on, s = 13) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  star: (s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>`,
+  cmt: (s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5H4.5z"/></svg>`,
+  share: (s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>`,
+  x: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  l: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>`,
+  r: (s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`,
+  chev: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  feed: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="9" rx="1.5"/><rect x="13" y="4" width="7" height="5" rx="1.5"/><rect x="4" y="15" width="7" height="5" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/></svg>',
+  news: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 5h11v14H6.5A1.5 1.5 0 0 1 5 17.5z"/><path d="M16 9h3v8.5a1.5 1.5 0 0 1-3 0M8 9h5M8 12.5h5M8 16h3"/></svg>',
+  market: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8"/></svg>',
+  jobs: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17"/></svg>',
+  user: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  book: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6.5 4.5h11v16l-5.5-3.6-5.5 3.6z"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8"/></svg>',
+  card: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16.2c.7-1.6 1.8-2.4 3.2-2.4s2.5.8 3.2 2.4M14.5 10h4M14.5 13.5h3"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M4 9.5 5.5 4h13L20 9.5M5 10v10h14V10"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
+  g: '<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#4285F4" d="M22 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.6a4.8 4.8 0 0 1-2.1 3.1v2.6h3.4c2-1.8 3.1-4.5 3.1-7.6z"/><path fill="#34A853" d="M12 22c2.8 0 5.2-.9 6.9-2.5l-3.4-2.6c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.7v2.7A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.2 13.6a6 6 0 0 1 0-3.8V7.1H2.7a10 10 0 0 0 0 9.2z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.9.5 4 1.5l3-3A10 10 0 0 0 2.7 7.1l3.5 2.7C7 7.6 9.3 5.9 12 5.9z"/></svg>',
+}
+
+// 物品的占位插画
+const IL = {
+  desk: '<path d="M8 22h32M12 22v16M36 22v16M26 22v10h10" stroke-width="2.4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 22v-8h10v8" fill="none" stroke="currentColor" stroke-width="2.2"/>',
+  cooker: '<rect x="10" y="16" width="28" height="22" rx="8" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M14 16c2-6 18-6 20 0M24 10v-2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="28" r="3" fill="currentColor"/>',
+  stroller: '<path d="M10 14h14v12H8zM24 14c8 0 12 5 12 12H24M36 12l4-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="12" cy="34" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="32" cy="34" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+  books: '<path d="M10 10h7v28h-7zM19 12h7v26h-7zM28 13l6-2 7 25-6 2z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
+  pan: '<ellipse cx="20" cy="26" rx="13" ry="8" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M33 24h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+  phone: '<rect x="15" y="7" width="18" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M21 36h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  sofa: '<path d="M8 22v12h32V22M12 22v-6h24v6M8 22h6v6h20v-6h6M12 34v4M36 34v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>',
+  bike: '<circle cx="13" cy="31" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="35" cy="31" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M13 31l7-12h10l5 12M20 19l4 12h-11M28 14h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>',
+  fan: '<circle cx="24" cy="20" r="11" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 20c-4-6 4-8 0 0 6-2 6 6 0 0-2 6-8 0 0 0M24 31v7M17 38h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  lamp: '<path d="M16 10h16l4 12H12zM24 22v14M16 38h16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>',
+  guitar: '<circle cx="18" cy="30" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M23 25 38 10M35 8l5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="18" cy="30" r="2" fill="currentColor"/>',
+  shirt: '<path d="M16 9l-8 5 4 6 3-2v20h18V18l3 2 4-6-8-5c-1 3-3 5-8 5s-7-2-8-5z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
+}
+const BG = ['#f3dfc4', '#e9e3d4', '#f6d9cc', '#dfe7dc', '#efe0c8', '#e4e0ea', '#f4e7c6', '#e6ddd2']
+const ill = (k, i = 0, ratio = '1') => `<div class="ph" style="background:${BG[i % BG.length]};aspect-ratio:${ratio}"><svg class="il" viewBox="0 0 48 48">${IL[k]}</svg></div>`
+
+const AVC = ['#c98b4a', '#b5543c', '#6f8f5a', '#5f7fa8', '#9a6bb0', '#c4703a', '#4f8f8a']
+const av = (name, i, cls = 'avs') => `<span class="${cls}" style="background:${AVC[i % AVC.length]}">${[...name][0]}</span>`
+const avImg = (n, cls = 'avs') => `<span class="${cls}">${img(n)}</span>`
+
+const win = (url, inner, opt = {}) => `<div class="win" style="${opt.w ? `width:${opt.w}px` : ''}"><div class="chrome"><i></i><i></i><i></i><div class="url">${url}</div></div><div class="vp${opt.tall ? ' tall' : ''}" style="${opt.h ? `height:${opt.h}px` : ''}">${inner}</div></div>`
+const screen = (title, sub, body, notes) => `<section class="screen"><h2>${title}</h2><p class="sub">${sub}</p>${body}${notes ? `<div class="notes">${notes.map((t, i) => `<p><b class="n">${i + 1}</b><span>${t}</span></p>`).join('')}</div>` : ''}</section>`
+const co = (n, x, y) => `<span class="co" style="left:${x}px;top:${y}px">${n}</span>`
+const box = (x, y, w, h) => `<span class="box" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"></span>`
+
+const cnav = (unread = 2) => `<header class="cnav"><div class="cnav-in"><span class="brand">外卖商城</span><nav class="links"><a>首页</a><a class="on">广场</a><a>我的订单</a><a>个人中心</a></nav><span class="grow"></span><span class="lang">${I.globe} 中文</span><span class="msg">${I.chat}${unread ? `<em>${unread}</em>` : ''}</span><span class="av">${I.user}</span></div></header>`
+
+// 左侧栏：城市、发布、四个频道、各频道自己的一段、我的
+function rail(ch, extra = '') {
+  const btn = { feed: [I.pen, '发言'], news: null, market: [I.plus, '发闲置'], jobs: null }[ch]
+  const chans = [['feed', '动态', I.feed, ''], ['news', '新闻', I.news, '<span class="ct">3 条新</span>'], ['market', '二手闲置', I.market, ''], ['jobs', '求职招聘', I.jobs, '']]
+  return `<aside class="rail">
+    <div class="city"><div class="nm">${I.pin(17)}Makati<span class="chg">切换</span></div><small>含 Makati、Pasay 等 2 个市<br>中心 100 公里内 · 9 家店</small></div>
+    ${btn ? `<a class="write">${btn[0]}${btn[1]}</a>` : ''}
+    <nav class="chans">${chans.map(([k, n, ic, ct]) => `<a class="${k === ch ? 'on' : ''}">${ic}${n}${k === ch ? '' : ct}</a>`).join('')}</nav>
+    ${extra}
+  </aside>`
+}
+const mineFeed = `<div class="rsec"><h5>我的</h5><a>${I.user}社区记录</a><a>${I.shield}屏蔽的人</a><a>${I.lock}隐私设置</a></div><div class="rlinks"><span>社区规则</span><span>关于广场</span><span>举报</span></div>`
+
+// ---------- 动态的卡片 ----------
+const FEED = [
+  { im: 'beef-noodle-soup', r: '3/4', t: '马卡蒂这家牛肉面汤头真的浓，面是手拉的，30 分钟送到还是热的。推荐加一份卤蛋！', a: '阿May在马尼拉', area: 'Makati · 1.2 公里', lk: 212, ord: '已下单 · BGC 面馆' },
+  { im: 'chicken-cutlet', r: '1/1', t: '今天新到一批鸡腿，黄金鸡排第二份半价，只到晚上 8 点！', a: '炸鸡研究所', brand: 1, area: 'Makati · 0.7 公里', lk: 128, coupon: 1 },
+  { txt: '提醒大家：这两天台风天，外卖配送会慢一点，下单记得多留时间，也给骑手小哥一点耐心。', a: '菲律宾生活志', area: 'Makati · 0.4 公里', lk: 301 },
+  { im: 'bubble-milk-tea', r: '4/5', t: '周末探店：珍珠奶茶甜度可以选三分，珍珠是现煮的，口感Q弹。', a: 'Kevin 周末探店', area: 'Makati · 0.3 公里', lk: 156, video: 1 },
+  { im: 'iced-lemon-tea', r: '3/4', t: '夏日限定：冰柠檬茶买一送一，周末两天有效。', a: '茶屿奶茶', brand: 2, area: 'Makati · 0.3 公里', lk: 86 },
+  { news: 1, t: '菲律宾移民局：外国人年报 3 月 1 日前完成', a: '芒果妈妈', area: 'Makati · 2 公里', lk: 45 },
+  { im: 'bento', r: '4/3', t: '今日限量便当 40 份，卖完即止。', a: '台北便当', brand: 3, area: 'Makati · 1.5 公里', lk: 64 },
+  { txt: '有没有人知道 BGC 附近哪里能买到正宗的老干妈和郫县豆瓣？超市找了一圈没有。', a: '吃货小林', area: 'Taguig · 4 公里', lk: 18 },
+  { im: 'braised-pork-rice', r: '3/4', t: '卤肉饭 yyds，肥瘦刚好，配一碗汤就是完美午饭。', a: 'BGC打工人', area: 'Taguig · 4 公里', lk: 98, ord: '已下单 · 马卡蒂小馆' },
+  { im: 'popcorn-chicken', r: '1/1', t: '给孩子点的盐酥鸡，没放辣，小朋友吃得很开心。', a: '芒果妈妈', area: 'Makati · 2 公里', lk: 77 },
+  { im: 'fried-combo', r: '4/5', t: '卤味拼盘新口味上线：藤椒味，微辣不上火。', a: '卤味一家', brand: 4, area: 'Makati · 0.9 公里', lk: 55 },
+  { txt: '签证续签攻略：移民局现在可以网上预约了，记得带护照复印件和 2x2 照片。', a: '菲律宾生活志', area: 'Makati · 0.4 公里', lk: 188 },
+  { im: 'sweet-potato-fries', r: '4/3', t: '地瓜条无盐版本适合减脂期，配冰柠檬茶刚好。', a: 'Kevin 周末探店', area: 'Makati · 0.3 公里', lk: 44 },
+  { im: 'bottled-water', r: '3/4', t: '帕赛烧腊开张一周年，全场 9 折，欢迎老朋友回来坐坐。', a: '帕赛烧腊', brand: 5, area: 'Pasay · 6 公里', lk: 41 },
+  { txt: 'Makati 的 Salcedo 周六市集有卖新鲜荔枝，比超市便宜一半。', a: '芒果妈妈', area: 'Makati · 2 公里', lk: 67 },
+  { im: 'chicken-cutlet', r: '3/4', t: '加班到十点，鸡排配冰柠檬茶，今天也辛苦了。', a: '吃货小林', area: 'Taguig · 4 公里', lk: 33 },
+]
+const BRAND_IM = { 1: 'chicken-cutlet', 2: 'bubble-milk-tea', 3: 'bento', 4: 'fried-combo', 5: 'braised-pork-rice' }
+function card(p, i, hover) {
+  const who = p.brand ? `${avImg(BRAND_IM[p.brand])}<span>${p.a}</span><span class="mb">${I.shop}商家</span>` : `${av(p.a, i)}<span>${p.a}</span>`
+  let top
+  if (p.im) top = `<div class="cv" style="aspect-ratio:${p.r}">${img(p.im)}${p.video ? `<i class="play">${I.play}</i>` : ''}${p.ord ? `<span class="ordered">${p.ord}</span>` : ''}${hover ? '<span class="hovtip">点开看详情</span>' : ''}</div>`
+  else if (p.news) top = `<div class="newsc"><div style="aspect-ratio:16/9;overflow:hidden">${img('bento')}</div><span><i>新闻</i>${p.t}</span></div>`
+  else top = `<div class="txt">${p.txt}</div>`
+  return `<a class="pc${hover ? ' hover' : ''}">${top}${p.coupon ? '<i class="coupon">券</i>' : ''}${(p.im || p.news) && p.t && !p.news ? `<p class="title">${p.t}</p>` : p.news ? '<p class="title">转发：这个大家都要注意，别错过时间</p>' : ''}<div class="loc">${I.pin(11)}<span>${p.area}</span></div><div class="by">${who}<span class="grow"></span><span style="display:inline-flex;gap:2px;align-items:center">${I.heart(false, 12)}${p.lk}</span></div></a>`
+}
+// 卡片放进最矮的一列（和 PlazaCards.vue 一样）
+function cols(list, n, hoverAt = -1) {
+  const tall = (p) => p.im ? (() => { const [a, b] = p.r.split('/').map(Number); return b / a + .42 })() : p.news ? .9 : .62 + Math.min(1, (p.txt || '').length / 60) * .3
+  const out = Array.from({ length: n }, () => []), h = Array(n).fill(0)
+  list.forEach((p, i) => { const k = h.indexOf(Math.min(...h)); out[k].push(card(p, i, i === hoverAt)); h[k] += tall(p) + .06 })
+  return `<div class="cols" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${out.map(c => `<div class="col">${c.join('')}</div>`).join('')}</div>`
+}
+const feedBar = (wide) => `<div class="bar"><div class="chips"><span class="on">全部</span><span>晒单</span><span>求推荐</span><span>新店</span><span>优惠</span><span>商家动态</span></div><span class="grow"></span><span class="srch${wide ? ' wide' : ''}">${I.search(15)}搜店名、商品、话题</span><div class="seg"><span class="on">推荐</span><span>最新</span><span>关注</span></div></div>`
+
+// ---------- 01 现状 ----------
+function s1() {
+  const f = (src, cap, marks) => `<figure><figcaption>${cap}</figcaption><div class="im"><img src="../plaza-pc-screens/${src}.png" alt="">${marks}</div></figure>`
+  // 截图是 1440×900，这里缩成 684 宽，比例 0.475
+  const k = 684 / 1440, m = (n, x, y) => co(n, Math.round(x * k) - 14, Math.round(y * k) - 14), b = (x, y, w, h) => box(Math.round(x * k), Math.round(y * k), Math.round(w * k), Math.round(h * k))
+  const body = `<div class="win" style="border-radius:12px"><div class="nowgrid">
+    ${f('now-feed-1440', '动态（1440 宽）', b(112, 76, 1216, 196) + m(1, 1340, 170) + m(2, 560, 520) + b(1228, 820, 96, 56) + m(3, 1210, 846))}
+    ${f('now-news-1440', '新闻（1440 宽）', b(116, 222, 1208, 676) + m(4, 720, 560))}
+    ${f('now-jobs-1440', '求职招聘（1440 宽）', b(116, 342, 1208, 124) + m(5, 720, 402) + m(6, 1300, 274))}
+    ${f('now-post-1440', '点开一条动态（1440 宽）', b(120, 76, 230, 824) + b(434, 12, 90, 36) + m(7, 360, 300) + m(8, 1000, 600))}
+    ${f('now-listing-1440', '点开一件闲置（1440 宽）', b(364, 124, 958, 640) + m(9, 840, 440) + b(474, 840, 830, 56) + m(10, 900, 846))}
+    ${f('now-person-1440', '别人的主页（1440 宽）', b(0, 60, 1440, 200) + m(11, 700, 150) + b(240, 300, 960, 330) + m(12, 1000, 460))}
+  </div></div>`
+  return screen('01 · 现状：广场在电脑上的问题', '2026-12-02 在本地演示数据上截的图（1440 × 900，第一屏）。手机版没问题，这次只改电脑和 iPad 横屏。', body, [
+    '顶部四行（城市和搜索、频道、推荐/最新/关注、话题）加红色顶栏一共约 270 像素，内容从第 272 像素才开始',
+    '每张卡 290 宽、图最高 420，第一屏只看得到 4 张完整的，1920 宽的大屏也是这 4 张',
+    '“发言”是手机的浮动按钮，搬到电脑上压住了右下角的卡片',
+    '新闻头条图 1200 × 675，占满整个第一屏，标题要往下翻才看得到；下面的列表标题在最左、缩略图在最右，隔着 1000 像素',
+    '职位一条拉满 1200 宽：职位名在最左、工资在最右，眼睛要横跨整屏',
+    '筛选是手机的底部弹出面板；电脑上点一次“筛选”才能看到有哪些条件',
+    '点开动态、闲置、职位、新闻，都跳进“个人中心”的样子：左边是订单、优惠菜单，顶栏亮的是“个人中心”而不是“广场”',
+    '看完点返回，列表从头重新加载，原来看到哪里丢了（实测：滚到 700 像素，返回后回到 0）',
+    '闲置的大图 630 高，价格和“聊一聊”被挤到第一屏外；按钮拉满 820 宽',
+    '“聊一聊”“投递”这些按钮在电脑上拉成一整条，像手机底栏',
+    '别人的主页：红色头部铺满整屏，内容却只有 960 宽，还留着手机的返回箭头',
+    '主页四格只用了左边，右边一大片空着；卡片和广场的卡片样子也不一样',
+  ])
+}
+
+// ---------- 02 动态 ----------
+function s2() {
+  const inner = cnav() + `<div class="pz">${rail('feed', mineFeed)}<main>${feedBar()}${cols(FEED, 4, 1)}</main></div>`
+    + co(1, 86, 112) + co(2, 86, 208) + co(3, 86, 300) + co(4, 872, 86) + co(5, 86, 476) + co(6, 470, 160) + co(7, 760, 175)
+  return screen('02 · 动态（电脑 1440 宽）', '左侧栏放城市、发言和频道；内容上面只留一行；卡片 4 列每张约 226 宽，第一屏看到 8–10 张。', win('order.hippo.ph/plaza/ph/makati', inner), [
+    '城市卡：城市名、“切换”、圈里有哪些市和多少家店（城市弹窗改成在这里弹出的小窗）',
+    '“发言”固定在左侧栏，不再浮在卡片上面；二手频道这里是“发闲置”',
+    '四个频道竖着排，网址不变（/plaza、/news、/market、/jobs）；新闻有新稿时显示“3 条新”',
+    '话题、搜索、推荐/最新/关注合成一行，原来四行变一行，内容从第 140 像素开始',
+    '左侧栏下面是“我的”：社区记录、屏蔽的人、隐私设置，和社区规则',
+    '卡片 4 列、每张约 226 宽，图最高 3:4（约 300 高）；1024 宽的小笔记本自动变 3 列（第 10 张图）',
+    '鼠标移上去卡片浮起、出现“点开看详情”；点开在当前页弹出大窗口（下一张图）',
+    '左侧栏跟着页面固定（sticky），往下翻时城市、发言、频道一直看得到；手机版完全不变',
+  ])
+}
+
+// ---------- 03 动态弹窗 ----------
+function s3() {
+  const bg = cnav() + `<div class="pz">${rail('feed', mineFeed)}<main>${feedBar()}${cols(FEED, 4)}</main></div>`
+  const cms = [
+    ['吃货小林', '看起来好香！请问是哪一家？想去试试', '2 小时前', 12],
+    ['阿May在马尼拉', '@吃货小林 BGC 面馆，图上点“进店点单”就能找到', '1 小时前', 3, 1],
+    ['BGC打工人', '牛肉给得好多，比国内还实在', '50 分钟前', 5],
+    ['芒果妈妈', '汤是清汤还是红烧的？小孩能吃吗', '20 分钟前', 1],
+  ]
+  const modal = `<div class="mask"></div>
+  <div class="modal">
+    <div class="media">${img('beef-noodle-soup')}<span class="idx">1 / 3</span><span class="arr" style="left:14px">${I.l(20)}</span><span class="arr" style="right:14px">${I.r(20)}</span><div class="dots"><i class="on"></i><i></i><i></i></div></div>
+    <div class="side">
+      <div class="head">${av('阿May在马尼拉', 0, 'avl')}<div><b>阿May在马尼拉</b><small>Makati · 35 分钟前</small></div><span class="fol">关注</span></div>
+      <div class="scroll">
+        <p class="body">马卡蒂这家牛肉面汤头真的浓，面是手拉的，30 分钟送到还是热的。推荐加一份卤蛋！<br><span style="color:#2f5fa8">#晒单</span></p>
+        <div class="tagcard"><span class="lg">${img('beef-noodle-soup')}</span><div><b>BGC 面馆</b><small>已下单 · 同款：台式牛肉面、卤蛋</small></div><span class="go">进店点单</span></div>
+        <div class="meta">${I.pin(13)}Makati · 1.2 公里 · 编辑于 35 分钟前</div>
+        <div class="cmts"><h4>评论 23</h4>${cms.map((c, i) => `<div class="cm${c[4] ? ' sub' : ''}">${av(c[0], i + 1)}<div class="tx"><b>${c[0]}</b>${c[1]}<br><small>${c[2]} · 回复</small></div><span class="lk">${I.heart(false, 12)}${c[3]}</span></div>`).join('')}<div style="font-size:13px;color:#a02c20;padding:4px 0 0 40px">展开 19 条评论</div></div>
+      </div>
+      <div class="foot"><span class="inp">说点什么…（最多 300 字）</span><span class="ic on">${I.heart(true, 19)}212</span><span class="ic">${I.star(19)}</span><span class="ic">${I.share(19)}</span></div>
+    </div>
+  </div>
+  <span class="xbtn">${I.x}</span><span class="navbtn" style="left:76px">${I.l()}</span><span class="navbtn" style="right:76px">${I.r()}</span>
+  <div class="keyhint"><span><kbd>Esc</kbd>关闭</span><span><kbd>←</kbd><kbd>→</kbd>上一条 / 下一条</span></div>`
+  const inner = bg + modal + co(1, 210, 80) + co(2, 668, 380) + co(3, 1046, 320) + co(4, 1130, 64) + co(5, 1172, 820) + co(6, 1338, 40) + co(7, 50, 430)
+  return screen('03 · 点开动态（电脑）：在当前页弹出大窗口', '像小红书网页版：左边图片和视频，右边正文、店铺和评论；网址变成 /p/编号，关掉回到原来的位置。', win('order.hippo.ph/p/6', inner), [
+    '浏览器网址照样变成 /p/6，可以复制分享；别人打开或刷新时，看到的是同样左图右文的独立页面（服务器首屏和 Google 收录不变）',
+    '左边：多张图左右翻、视频在这里播放；纯文字的动态没有左边，窗口变成 640 宽一栏',
+    '右边：正文、话题、晒单的店铺卡（“同款”+“进店点单”）、位置，评论和回复在右边滚动',
+    '作者和“关注”在最上面；商家的动态这里是店铺名和“进店”',
+    '点赞、收藏、转发和写评论固定在右下，评论多了也不用翻到底',
+    '关闭：右上角 ✕、按 Esc、点外面暗的地方、浏览器“返回”都能关；关掉回到列表原来的位置，不重新加载',
+    '两边的箭头和 ← → 键：不关窗口直接看上一条、下一条（顺序跟列表一样）',
+  ])
+}
+
+// ---------- 04 新闻 ----------
+function s4() {
+  const rows = [
+    ['BGC 新开三家中餐馆，这家牛肉面排队一小时', '编辑实地试吃，价格和口味一次讲清楚', '生活 · Makati · 5 小时前 · 12 评论', 'braised-pork-rice'],
+    ['马尼拉华社中秋晚会报名开始，名额 300 人', '活动在王彬街举办，有舞狮和灯谜，报名截止 9 月 10 日', '华社活动 · 菲律宾 · 3 小时前 · 9 评论', 'bento'],
+    ['比索兑人民币汇率本周走弱，换汇前先比较三家', '银行、换汇店和线上渠道的差价，附手续费对照', '生活 · 菲律宾 · 7 小时前 · 6 评论', 'iced-lemon-tea'],
+    ['Makati 周六市集延长营业到晚上 10 点', '新增夜市摊位 40 个，停车场免费到 11 点', '本地 · Makati · 9 小时前 · 2 评论', 'sweet-potato-fries'],
+  ]
+  const side = `<div class="side">
+    <section class="card flash"><header><b>快讯</b><a>更多快讯 ›</a></header>
+      <div class="fl"><time>06:47</time><span><i class="al">提醒</i>台风“海燕”明晚靠近吕宋岛，马尼拉停课一天</span></div>
+      <div class="fl"><time>05:17</time><span>Makati 周六市集延长营业到晚上 10 点</span></div>
+      <div class="fl"><time>昨天</time><span>移民局网上预约系统周末维护 6 小时</span></div>
+      <div class="fl"><time>昨天</time><span>NAIA 三号航站楼新开中文服务台</span></div>
+    </section>
+    <section class="card hot"><header><b>这周大家在看</b><a>本周</a></header>
+      ${['外国人年报 3 月 1 日前完成，逾期罚款', '台风停课：哪些区明天不上课', 'BGC 新开三家中餐馆', '换汇前先比较三家', '中秋晚会报名'].map((t, i) => `<a><em>${i + 1}</em><span>${t}</span></a>`).join('')}
+    </section>
+    <section class="card gfav">${I.g}<div><b>在 Google 上收藏河马新闻</b>Google 搜索“头条新闻”里会多显示河马新闻</div></section>
+  </div>`
+  const main = `<div>
+    <div class="card top"><span class="im">${img('beef-noodle-soup')}</span><span class="tx"><i class="tag">头条</i><b>菲律宾移民局：外国人年报 3 月 1 日前完成</b><p>今年起可网上预约，逾期每人罚款 1000 比索。持 ACR I-Card 的外国人都要做，带护照和 I-Card 原件。</p><small>签证移民 · 菲律宾 · 1 小时前 · 18 评论</small>
+      <span class="more"><span>年报网上预约一步步怎么约</span><span>哪些人可以免做年报</span></span></span></div>
+    <div class="secth"><b>专题</b><a>全部专题 ›</a></div>
+    <div class="topics">${[['台风季出行和外卖', '12 篇', 'iced-lemon-tea'], ['签证和移民局新规', '8 篇', 'bento'], ['华人在菲律宾开店', '6 篇', 'fried-combo']].map(([n, c, m]) => `<a class="card"><span class="im">${img(m)}</span><b>${n}</b><small>${c}</small></a>`).join('')}</div>
+    <div class="secth"><b>最新</b><a>全部新闻 ›</a></div>
+    <ul class="card nlist" style="margin:0;list-style:none">${rows.map(([t, d, m, im]) => `<li class="nrow"><div><b>${t}</b><p>${d}</p><small>${m}</small></div><span class="im">${img(im)}</span></li>`).join('')}</ul>
+  </div>`
+  const bar = `<div class="bar"><div class="chips"><span class="on">推荐</span><span>本地</span><span>签证移民</span><span class="alert">安全提醒</span><span>华社活动</span><span>生活</span><span>中国</span><span>国际</span></div><span class="grow"></span><span class="srch">${I.search(15)}搜新闻</span></div>`
+  const inner = cnav() + `<div class="pz">${rail('news', `<div class="rsec"><h5>我的</h5><a>${I.book}我的新闻<span class="ct">收藏 3</span></a><a>${I.cmt(16)}我的评论</a></div><div class="rlinks"><span>关于河马新闻</span><span>编辑方针</span><span>投诉</span></div>`)}<main>${bar}<div class="nwgrid">${main}${side}</div></main></div>`
+    + co(1, 86, 112) + co(2, 560, 100) + co(3, 1324, 110) + co(4, 1324, 420) + co(5, 640, 482) + co(6, 812, 700)
+  return screen('04 · 新闻（电脑 1440 宽）', '主栏 + 右边快讯栏，像 Google 新闻：头条图在左、字在右，第一屏就能看到头条、快讯、专题和最新几条。', win('order.hippo.ph/news', inner), [
+    '左侧栏同一套：城市、四个频道，下面是“我的新闻”“我的评论”和编辑方针',
+    '头条：图 340 宽在左，标题、导语、栏目在右，下面跟两条相关新闻；不再是 1200 × 675 的大图',
+    '快讯移到右边一栏，一直在第一屏；“提醒”还是黄色',
+    '右边“这周大家在看”前 5 条，下面是“在 Google 上收藏河马新闻”',
+    '专题三张一排',
+    '列表：标题和导语在左，16:9 缩略图紧挨着在右（148 宽），一行读完不用横跨整屏',
+  ])
+}
+
+// ---------- 05 新闻文章页 ----------
+function s5() {
+  const art = `<article class="card art">
+    <div class="crumb">广场 › 新闻 › <b>签证移民</b></div>
+    <h1>菲律宾移民局：外国人年报 3 月 1 日前完成</h1>
+    <p class="dek">今年起可网上预约，逾期每人罚款 1000 比索</p>
+    <div class="by"><b>河马新闻编辑部</b><span>· 今天 06:17</span><span>· 来源：菲律宾移民局公告</span></div>
+    <div class="cover">${img('beef-noodle-soup')}</div>
+    <div class="impact"><b>对你有什么影响</b><ul><li>持 ACR I-Card 的外国人都要在 3 月 1 日前做年报</li><li>可以在移民局网站预约，到场带护照和 I-Card 原件</li></ul></div>
+    <p class="t">移民局宣布，持有 ACR I-Card 的外国人须在 3 月 1 日前完成年度报告。今年起可以先在网上预约时段，再到指定办公室办理，现场排队时间会比往年短。</p>
+  </article>`
+  const side = `<div class="side">
+    <section class="card hot"><header><b>相关新闻</b></header>${['年报网上预约一步步怎么约', '哪些人可以免做年报', '移民局网上预约系统周末维护'].map((t, i) => `<a><em>${i + 1}</em><span>${t}</span></a>`).join('')}</section>
+    <section class="card flash"><header><b>快讯</b><a>更多 ›</a></header><div class="fl"><time>06:47</time><span><i class="al">提醒</i>台风“海燕”明晚靠近吕宋岛</span></div><div class="fl"><time>05:17</time><span>Makati 周六市集延长营业</span></div></section>
+  </div>`
+  const bar = `<div style="position:absolute;left:${24 + 216 + 24}px;bottom:16px;width:640px;display:flex;gap:14px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px;box-shadow:0 6px 18px rgba(90,40,15,.12)"><span style="flex:1;height:38px;border-radius:19px;background:#f3ecdf;color:#a3907f;display:flex;align-items:center;padding:0 16px;font-size:13.5px">写评论…</span><span class="ic" style="display:flex;gap:4px;align-items:center;color:#6f5a4b">👍 120</span><span style="color:#6f5a4b">${I.star(19)}</span><span style="color:#6f5a4b">${I.share(19)}</span></div>`
+  const inner = cnav() + `<div class="pz">${rail('news', `<div class="rsec"><h5>我的</h5><a>${I.book}我的新闻</a></div>`)}<main><div style="display:grid;grid-template-columns:640px minmax(0,1fr);gap:24px;align-items:start">${art}${side}</div></main></div>`
+  return screen('05 · 新闻文章页（电脑）', '不再套“个人中心”；正文一栏 640 宽（一行约 35 个汉字），右边相关新闻和快讯。', win('order.hippo.ph/news/1', inner + `<div style="position:absolute;left:${(1440 - 1240) / 2}px;top:0;width:1240px;height:100%">${bar}</div>` + co(1, 86, 112) + co(2, 1010, 620) + co(3, 1324, 110) + co(4, 340, 836)), [
+    '左侧栏和其他频道一样，顶栏亮的是“广场”；“个人中心”的菜单不再出现',
+    '正文 640 宽、17 号字：一行大约 35 个汉字，比现在 720 宽更好读；封面图在正文宽度里，不再撑到整屏',
+    '右边：相关新闻和快讯，跟着页面固定',
+    '写评论、有用、收藏、转发固定在正文下方，和正文一样宽',
+  ])
+}
+
+// ---------- 06 二手 ----------
+const ITEMS = [
+  ['desk', '宜家书桌 九成新', '₱1,500', '轻微使用痕迹 · 0.5 km', '阿May在马尼拉', 5],
+  ['cooker', '小米电饭煲 3L', '₱1,200', '几乎全新 · 1.1 km', '吃货小林', 3],
+  ['stroller', '婴儿推车 可折叠', '₱2,800', '轻微使用痕迹 · 0.8 km', 'Kevin 周末探店', 8, 'leaving'],
+  ['books', '中文小说 20 本打包', '₱500', '明显使用痕迹 · 0.5 km', '菲律宾生活志', 2],
+  ['pan', '不粘锅套装', '₱900', '全新未拆封 · 2.3 km', '芒果妈妈', 1],
+  ['phone', 'iPhone 13 128G', '₱18,000', '轻微使用痕迹 · 3.4 km', 'BGC打工人', 12],
+  ['sofa', '双人布艺沙发', '免费送', '明显使用痕迹 · 1.6 km', '阿May在马尼拉', 21, 'free'],
+  ['bike', '折叠自行车 20 寸', '₱3,500', '轻微使用痕迹 · 2.0 km', '吃货小林', 6],
+  ['fan', '落地扇 美的', '₱650', '轻微使用痕迹 · 0.9 km', '芒果妈妈', 4],
+  ['lamp', '护眼台灯', '₱400', '几乎全新 · 1.3 km', 'Kevin 周末探店', 2],
+  ['guitar', '雅马哈民谣吉他', '₱4,200', '轻微使用痕迹 · 4.1 km', 'BGC打工人', 9],
+  ['shirt', '童装 3–4 岁 一袋', '₱300', '轻微使用痕迹 · 0.7 km', '芒果妈妈', 3],
+]
+const li = (x, i, hover) => `<a class="li${hover ? ' hover' : ''}"><div style="position:relative">${ill(x[0], i)}${x[6] === 'free' ? '<span class="free">免费送</span>' : x[6] === 'leaving' ? '<span class="leaving">搬家急出</span>' : ''}</div><div class="in"><span>${x[1]}</span><b>${x[2]}</b><small>${x[3]}</small><span class="who">${av(x[4], i)}${x[4]}<span style="margin-inline-start:auto">${x[5]} 人想要</span></span></div></a>`
+const marketRail = `<div class="rsec"><h5>分类</h5><a class="on">全部<span class="ct">126</span></a><a>家具<span class="ct">31</span></a><a>家电<span class="ct">22</span></a><a>手机数码<span class="ct">18</span></a><a>母婴童装<span class="ct">15</span></a><a>图书教材<span class="ct">11</span></a><a style="color:var(--muted)">更多分类 ${I.chev}</a></div>
+  <div class="rsec"><h5>价格（₱）</h5><div class="range"><span class="in">最低</span>—<span class="in">最高</span></div></div>
+  <div class="rsec"><h5>成色</h5><div class="row"><span class="rchip">全新</span><span class="rchip on">几乎全新</span><span class="rchip">轻微使用</span><span class="rchip">明显使用</span></div></div>
+  <div class="rsec"><h5>距离</h5><div class="row"><span class="rchip">1 km</span><span class="rchip">3 km</span><span class="rchip on">5 km</span><span class="rchip">10 km</span><span class="rchip">全城</span></div></div>
+  <div class="rsec" style="gap:2px"><label class="sw">可送货<i></i></label><label class="sw">搬家急出<i></i></label></div>`
+function s6() {
+  const bar = `<div class="bar"><div class="seg"><span class="on">附近</span><span>最新</span><span>免费送</span></div><span class="count">Makati 附近 5 公里 · 几乎全新 · 126 件</span><span class="grow"></span><span class="srch wide">${I.search(15)}搜闲置，例如 沙发、婴儿车</span><a style="display:flex;align-items:center;gap:5px;font-size:13.5px;color:var(--red);border:1px solid #e3cfb3;border-radius:999px;padding:6px 14px">${I.bag}我的闲置</a></div>`
+  const inner = cnav() + `<div class="pz">${rail('market', marketRail)}<main>${bar}<div class="lgrid">${ITEMS.map((x, i) => li(x, i, i === 2)).join('')}</div></main></div>`
+    + co(1, 86, 208) + co(2, 86, 500) + co(3, 86, 800) + co(4, 336, 84) + co(5, 1326, 84) + co(6, 940, 160)
+  return screen('06 · 二手闲置（电脑 1440 宽）', '像 Facebook Marketplace：筛选条件直接摆在左侧栏，改了马上生效；物品四列，价格一眼看到。', win('order.hippo.ph/market', inner), [
+    '“发闲置”在左侧栏（国家只开放浏览时这个按钮不出现，换成一行灰字说明）',
+    '分类竖着排、带数量，不用再横着滑',
+    '价格、成色、距离、可送货、搬家急出直接展开，点了马上刷新右边，不用点“筛选”再点“显示结果”',
+    '上面一行：附近/最新/免费送、当前条件的一句话（“Makati 附近 5 公里 · 几乎全新 · 126 件”）、搜索',
+    '“我的闲置”在右上角',
+    '物品 4 列，图 1:1，标题、价格、成色和距离、谁在卖和几人想要；鼠标移上去浮起，点开弹出大窗口（下一张图）',
+  ])
+}
+
+// ---------- 07 闲置弹窗 ----------
+function s7() {
+  const bar = `<div class="bar"><div class="seg"><span class="on">附近</span><span>最新</span><span>免费送</span></div><span class="count">Makati 附近 5 公里 · 126 件</span><span class="grow"></span><span class="srch wide">${I.search(15)}搜闲置</span></div>`
+  const bg = cnav() + `<div class="pz">${rail('market', marketRail)}<main>${bar}<div class="lgrid">${ITEMS.map((x, i) => li(x, i)).join('')}</div></main></div>`
+  const modal = `<div class="mask"></div>
+  <div class="modal">
+    <div class="media" style="background:#2a2018">${ill('stroller', 2).replace('class="ph"', 'class="ph" style="width:100%;height:100%;background:#f6d9cc"')}<span class="idx">1 / 4</span>
+      <div class="thumbs"><span class="on">${ill('stroller', 2)}</span><span>${ill('stroller', 5)}</span><span>${ill('stroller', 1)}</span><span>${ill('stroller', 6)}</span></div></div>
+    <div class="side">
+      <div class="head">${av('Kevin 周末探店', 2, 'avl')}<div><b>Kevin 周末探店</b><small>卖出过 6 件 · 好评 100% · 回复很快</small></div><span class="fol">看主页</span></div>
+      <div class="scroll">
+        <div class="price">₱2,800<small>原价 ₱7,500 · 可小刀</small></div>
+        <p class="ltitle">婴儿推车 可折叠</p>
+        <div class="ltags"><span class="hot">搬家急出 · 12 月 10 日前</span><span>轻微使用痕迹</span><span>可送货（Makati 内）</span></div>
+        <dl class="kv"><dt>位置</dt><dd>Makati · 0.8 公里</dd><dt>见面点</dt><dd>Greenbelt 3 正门（平台推荐的安全见面点）</dd><dt>发布</dt><dd>3 小时前 · 56 人看过 · 8 人想要</dd></dl>
+        <p class="body" style="font-size:14px;line-height:1.8">孩子大了用不上，一只手就能折叠，能放进轿车后备箱。遮阳篷和雨罩都在，轮子没有松动。</p>
+        <div class="seller">${av('Kevin 周末探店', 2, 'avl')}<div><b>他还在卖 3 件</b><small>护眼台灯 · 童装一袋 · 婴儿床</small></div><span class="go">全部 ›</span></div>
+        <div class="safe">见面交易、当面验货再付钱；不要提前转账，不要点陌生链接。遇到问题点右上角“…”举报。</div>
+      </div>
+      <div class="btns"><span class="b o">${I.heart(false, 17)}想要</span><span class="b o">${I.share(17)}</span><span class="b p">${I.chat}聊一聊</span></div>
+    </div>
+  </div>
+  <span class="xbtn">${I.x}</span><span class="navbtn" style="left:76px">${I.l()}</span><span class="navbtn" style="right:76px">${I.r()}</span>`
+  return screen('07 · 点开闲置（电脑）：同样在当前页弹出', '左边大图和缩略图，右边价格、成色、见面点、卖家和“聊一聊”，第一屏全部看得到。', win('order.hippo.ph/market/3', bg + modal + co(1, 400, 750) + co(2, 1250, 150) + co(3, 1250, 330) + co(4, 1250, 790)), [
+    '左边大图，下面缩略图点着换；网址变成 /market/编号，刷新或分享打开的是同样左右两栏的独立页面',
+    '价格、标题、搬家急出、成色、可送货一眼看到，不用往下翻',
+    '位置、平台推荐的见面点、看过和想要的人数，卖家的信用和他还在卖的东西',
+    '“想要”“分享”“聊一聊”固定在右下；“聊一聊”不再拉满 820 宽',
+  ])
+}
+
+// ---------- 08 招聘 ----------
+function s8() {
+  const jobs = [
+    ['炸物厨师', '₱25,000–32,000/月', ['全职', '包吃', '包住', '普通话'], '炸鸡研究所', 'chicken-cutlet', '0.7 km', '今天'],
+    ['奶茶师', '₱100–120/时', ['兼职', '包吃', '普通话 / 英语'], '茶屿奶茶', 'bubble-milk-tea', '190 m', '今天'],
+    ['收银员', '₱20,000–24,000/月', ['全职', '包吃', '包住', '普通话'], '马卡蒂小馆', 'braised-pork-rice', '310 m', '已投递'],
+    ['前台服务员', '₱18,000–22,000/月', ['全职', '包吃', '普通话 / 英语'], '台北便当', 'bento', '1.5 km', '今天'],
+    ['送餐骑手（自带摩托）', '₱600–800/天', ['兼职', '英语'], '帕赛烧腊', 'fried-combo', '6 km', '昨天'],
+    ['帮厨', '₱16,000–19,000/月', ['全职', '包吃'], 'BGC 面馆', 'beef-noodle-soup', '4 km', '2 天前'],
+  ]
+  const list = `<div class="jl">${jobs.map((j, i) => `<a class="ji${i === 0 ? ' on' : ''}"><div class="t"><b>${j[0]}</b><em>${j[1]}</em></div><div class="jtags">${j[2].map((x, k) => `<span class="${/包/.test(x) ? 'hot' : ''}">${x}</span>`).join('')}</div><div class="s"><span class="lg">${img(j[4])}</span><span class="nm">${j[3]}</span>★4.6 · ${j[5]}<span class="when${j[6] === '已投递' ? ' ok' : ''}">${j[6]}</span></div></a>`).join('')}</div>`
+  const map = `<div class="mapbox"><svg viewBox="0 0 548 108" preserveAspectRatio="none"><path d="M0 70 C120 60 200 90 548 40" stroke="#fff" stroke-width="10" fill="none"/><path d="M180 0 L240 108" stroke="#fff" stroke-width="8"/><path d="M0 20 L548 30" stroke="#f7efe2" stroke-width="6"/><circle cx="300" cy="52" r="9" fill="#a02c20"/><circle cx="300" cy="52" r="3.5" fill="#fff"/></svg></div>`
+  const detail = `<div class="jd"><div class="in">
+    <h3>炸物厨师<em>₱25,000–32,000/月</em></h3>
+    <div class="jtags"><span>全职</span><span class="hot">包吃</span><span class="hot">包住</span><span>普通话</span><span>不限经验</span><span>招 2 人</span></div>
+    <div class="store"><span class="lg">${img('chicken-cutlet')}</span><div><b>炸鸡研究所</b><small>★4.6 · 已认证门店 · 在招 3 个职位</small></div><span class="go">进店看看 ›</span></div>
+    <div><h4>工作地点</h4><div style="font-size:14px;margin-bottom:8px">Bel-Air, Makati · 离你 0.7 公里</div>${map}</div>
+    <dl class="kv"><dt>班次</dt><dd>早班 10:00–19:00，每周休 1 天</dd><dt>工作身份</dt><dd>可以协助办理工作许可，费用店家承担</dd><dt>福利</dt><dd>包吃 · 包住 · SSS · PhilHealth</dd></dl>
+    <div><h4>职位描述</h4><p class="desc">负责炸鸡、鸡排和小食的出餐，按标准控制油温和时间；会简单备料。没做过可以带，做事细心就行。</p></div>
+    <div class="promise"><b>平台承诺</b><br>工作地点就是这家店 · 店家不能向你收任何费用 · 面试在店里 · 不要交出护照和证件原件</div>
+  </div><div class="bar2"><span class="l">举报</span><span class="l">分享</span><span class="l">有效期到 1 月 1 日</span><span class="apply">投递</span></div></div>`
+  const bar = `<div class="bar"><div class="seg"><span class="on">附近</span><span>最新</span><span>工资高</span></div><span class="count">Makati 附近 10 公里 · 23 个职位</span><span class="grow"></span><span class="srch wide">${I.search(15)}搜职位、店名</span><a style="display:flex;align-items:center;gap:5px;font-size:13.5px;color:var(--red);border:1px solid #e3cfb3;border-radius:999px;padding:6px 14px">${I.jobs}我的求职</a></div>`
+  const jobsRail = `<div class="cardtip"><span class="ic">${I.card}</span><span><b>填好求职名片</b><small>投递只要点一下</small></span></div>
+    <div class="rsec"><h5>岗位</h5><a class="on">全部<span class="ct">23</span></a><a>服务员<span class="ct">6</span></a><a>厨师<span class="ct">5</span></a><a>收银<span class="ct">3</span></a><a>骑手<span class="ct">4</span></a><a style="color:var(--muted)">更多 ${I.chev}</a></div>
+    <div class="rsec"><h5>工作方式</h5><div class="row"><span class="rchip on">全职</span><span class="rchip">兼职</span><span class="rchip">小时工</span></div></div>
+    <div class="rsec"><h5>福利</h5><div class="row"><span class="rchip">包吃</span><span class="rchip">包住</span><span class="rchip">交通补贴</span></div></div>
+    <div class="rsec"><h5>距离</h5><div class="row"><span class="rchip">3 km</span><span class="rchip on">10 km</span><span class="rchip">全城</span></div></div>`
+  const inner = cnav() + `<div class="pz">${rail('jobs', jobsRail)}<main>${bar}<div class="split">${list}${detail}</div></main></div>`
+    + co(1, 86, 380) + co(2, 86, 560) + co(3, 336, 140) + co(4, 1326, 150) + co(5, 1326, 800)
+  return screen('08 · 求职招聘（电脑 1440 宽）：左边列表、右边详情', '像 LinkedIn 和 BOSS 直聘网页版：点左边一条，右边直接显示，不跳页、不丢列表位置。', win('order.hippo.ph/jobs/1', inner), [
+    '求职名片的提示缩小放进左侧栏',
+    '岗位、工作方式、福利、距离直接展开在左侧栏；“最低工资”“语言”在“更多条件”里',
+    '左边职位列表 384 宽：职位名和工资挨在一起；已投递的标绿色',
+    '右边是职位详情：店铺、地图、班次、工作身份、福利、描述和平台承诺；网址跟着变成 /jobs/编号，可以分享',
+    '“投递”在详情右下角，220 宽；别人打开分享的链接时，看到的是左边列表、右边这个职位',
+  ])
+}
+
+// ---------- 09 个人主页 ----------
+function s9() {
+  const posts = FEED.filter(p => !p.brand).slice(0, 8)
+  const grid = cols(posts.map(p => ({ ...p, a: '阿May在马尼拉' })), 4)
+  const inner = cnav() + `<div class="prof"><aside><a class="back">${I.l(16)}返回广场</a><section class="card pcard"><div class="hd"></div><div class="who"><span class="bigav">阿</span><b>阿May在马尼拉</b><small>Makati · 2026 年 10 月加入</small><div class="st"><span><b>12</b><small>发言</small></span><span><b>1,286</b><small>获赞</small></span><span><b>3</b><small>在卖</small></span></div></div>
+    <div class="acts"><span>屏蔽</span><span>举报</span></div>
+    <div class="stores"><h5>常去的店</h5><a><span class="lg">${img('beef-noodle-soup')}</span>BGC 面馆</a><a><span class="lg">${img('bubble-milk-tea')}</span>茶屿奶茶</a></div></section></aside>
+    <main><div class="ptabs"><span class="on">发言 12</span><span>在卖 3</span></div>${grid}</main></div>`
+  return screen('09 · 别人的主页（电脑 1440 宽）', '左边资料卡，右边发言和在卖，卡片和广场一样；内容和顶栏一样宽。', win('order.hippo.ph/u/u1001', inner + co(1, 116, 82) + co(2, 300, 300) + co(3, 760, 120)), [
+    '“返回广场”在资料卡上面；不再有手机的返回箭头',
+    '资料卡：头像、名字、城市、发言/获赞/在卖、屏蔽和举报、常去的店（顾客自己设了不公开就不显示）',
+    '右边发言用广场一样的卡片 4 列，点开也是弹出大窗口；“在卖”用二手的卡片',
+  ])
+}
+
+// ---------- 10 小笔记本 1024 和 iPad 竖屏 820 ----------
+function s10() {
+  const w1024 = `<div style="width:1024px">${win('order.hippo.ph/plaza', cnav().replace('class="cnav-in"', 'class="cnav-in" style="gap:16px;padding:0 20px"') + `<div class="pz slim">${rail('feed', mineFeed)}<main>${feedBar().replace('class="srch"', 'class="srch" style="width:150px"')}${cols(FEED, 3)}</main></div>`, { w: 1024, h: 760 })}</div>`
+  const top820 = `<div class="mtop"><div class="r1"><span class="wh">${I.pin(17)}Makati ${I.chev}</span><span class="srch">${I.search(15)}搜店名、商品、话题</span><span class="mine">${I.user}社区记录</span></div><div class="r2"><span class="on">动态</span><span>新闻</span><span>二手闲置</span><span>求职招聘</span></div><div class="r3"><div class="chips"><span class="on">全部</span><span>晒单</span><span>求推荐</span><span>新店</span><span>优惠</span></div><span style="flex:1"></span><div class="seg"><span class="on">推荐</span><span>最新</span><span>关注</span></div></div></div>`
+  const w820 = `<div style="width:820px">${win('order.hippo.ph/plaza', cnav(0).replace('class="cnav-in"', 'class="cnav-in" style="gap:16px;padding:0 20px"') + top820 + `<div style="padding:0 20px">${cols(FEED, 3)}</div><span class="fabnew">${I.pen}发言</span>`, { w: 820, h: 760 })}</div>`
+  return `<section class="screen" style="width:1980px"><h2>10 · 小笔记本（1024 宽）和 iPad 竖屏（820 宽）</h2><p class="sub">1024 以上用左侧栏、卡片自动变 3 列；iPad 竖屏保持现在的顶部频道，只把“推荐/最新/关注”和话题合成一行，详情照样改成广场的样子。</p>
+    <div class="pair"><div><p class="minicap">1024 宽：左侧栏收窄到 196，卡片 3 列</p>${w1024}</div><div><p class="minicap">820 宽（iPad 竖屏）：顶部频道不变，话题和排序合成一行</p>${w820}</div></div>
+    <div class="notes" style="max-width:1860px"><p><b class="n">1</b><span>断点照全站：手机 &lt;768、平板 768–1023、电脑 ≥1024。左侧栏只在 ≥1024 出现；iPad 横屏（1024 以上）也是电脑版</span></p><p><b class="n">2</b><span>iPad 竖屏：城市和搜索一行、频道一行、话题和排序一行（原来是两行），“发言”还是右下角浮动按钮（手指够得着）</span></p><p><b class="n">3</b><span>iPad 竖屏点开动态、闲置：不弹窗，跳到同样左图右文的页面（820 宽放两栏太挤）；招聘不分栏，点开是单独的职位页</span></p><p><b class="n">4</b><span>所有宽度：点开再返回，列表停在原来的位置，不重新加载</span></p></div></section>`
+}
+
+const S = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10]
+const n = Number(new URLSearchParams(location.search).get('s') || 0)
+document.getElementById('app').innerHTML = n ? S[n - 1]() : S.map(f => f()).join('')
+</script>
+</body>
+</html>
