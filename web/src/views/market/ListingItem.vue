@@ -4,18 +4,23 @@
 // title, the price, how worn and how far, the seller. A reserved one is
 // faded and says so.
 import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { t } from '../../i18n'
 import { condName, coverRatio, kmText, priceText, type ListingCard } from '../../market'
+import { overTo } from '../../plazaOverlay'
 import { avatarOf } from '../../posts'
 
-const props = defineProps<{ item: ListingCard; seller?: boolean }>()
+const props = defineProps<{ item: ListingCard; seller?: boolean; over?: boolean }>()
+const route = useRoute()
+// over the list on a computer (docs/PLAZA_PC_DESIGN.md §7), else the page
+const to = computed(() => props.over ? overTo(route, `/market/${props.item.id}`) : `/market/${props.item.id}`)
 const ratio = computed(() => coverRatio(props.item.cover))
 const pic = computed(() => avatarOf(props.item.seller))
 const line = computed(() => [condName(props.item.condition), kmText(props.item.distance_km)].filter(Boolean).join(' · '))
 </script>
 
 <template>
-  <router-link :to="`/market/${item.id}`" class="li" :class="{ dim: item.phase === 'reserved' }" data-testid="listing-item" :data-id="item.id" :data-phase="item.phase">
+  <router-link :to="to" class="li" :class="{ dim: item.phase === 'reserved' }" data-testid="listing-item" :data-id="item.id" :data-phase="item.phase">
     <span class="cover" :style="{ aspectRatio: String(ratio) }">
       <img v-if="item.cover" :src="item.cover.url" :alt="item.title" loading="lazy" decoding="async" />
       <span v-if="item.leaving_on" class="badge left">{{ t('xz.leaving') }}</span>
@@ -51,6 +56,13 @@ const line = computed(() => [condName(props.item.condition), kmText(props.item.d
 .price.free b { color: #b07a12; }
 .hg { font-size: 11px; color: var(--red, #9b1c1c); border: 1px solid #e9b8a8; border-radius: 5px; padding: 0 4px; }
 small.muted { font-size: 12px; }
+/* a computer: the card lifts under the mouse (docs/PLAZA_PC_DESIGN.md §9) */
+@media (hover: hover) and (min-width: 1024px) {
+  .li { transition: transform .15s ease, box-shadow .15s ease; }
+  .li:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(90, 40, 15, .14); }
+  .li:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .li { margin-bottom: 14px; }
+}
 .who { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
 .ava { flex: none; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
 .ava.ph { display: grid; place-items: center; background: #d9774b; color: #fff; font-size: 11px; }

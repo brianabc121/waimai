@@ -198,6 +198,25 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 .pzf .btn.gold { background: var(--gold); border-color: var(--gold); color: var(--red-deep); font-weight: 700; }
 .pzf .btn.link { border: 0; min-height: 0; padding: 4px; }
 .pzf .banner { font-size: 13px; }
+/* a channel's filter in the left column on a computer (docs/PLAZA_PC_DESIGN.md
+   §5 item 4): the kinds one under another, then chips, ranges and switches,
+   each taking effect at once */
+.pzf .rl-f { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 12px; }
+.pzf .rl-f h4 { margin: 0 0 2px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.pzf .rl-list { display: grid; gap: 1px; }
+.pzf .rl-list button { text-align: start; border: 0; background: none; min-height: 0; padding: 7px 12px; border-radius: 8px; color: #5d4637; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; }
+.pzf .rl-list button:hover { background: rgba(251, 231, 179, .45); }
+.pzf .rl-list button.on { background: var(--gold-soft); color: var(--red-deep); font-weight: 700; }
+.pzf .rl-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
+.pzf .rl-chips button { border: 1px solid #e3d5c0; background: var(--paper); color: #5b4636; border-radius: 999px; min-height: 0; padding: 3px 11px; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.pzf .rl-chips button:hover { border-color: #d2b893; }
+.pzf .rl-chips button.on { border-color: var(--red); color: var(--red); background: #fff3ee; font-weight: 600; }
+.pzf .rl-range { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--muted); }
+.pzf .rl-range input { flex: 1; min-width: 0; width: 0; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--paper); color: var(--ink); }
+.pzf .rl-sw { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; font-size: 14px; color: #5d4637; cursor: pointer; line-height: 1.35; }
+.pzf .rl-sw input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
+.pzf .rl-more { justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 0 12px; border: 0; background: none; min-height: 0; padding: 2px 0; color: var(--muted); font-size: 13px; cursor: pointer; }
+.pzf .rl-reset { justify-self: start; margin: 2px 12px 0; border: 0; background: none; min-height: 0; padding: 2px 0; color: var(--red); font-size: 13px; cursor: pointer; }
 @media (min-width: 768px) {
   .pzf .pz-fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
 }

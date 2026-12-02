@@ -9,7 +9,8 @@
 // The plaza's lists are kept while one looks at what is in them, so the way
 // back finds them where they were (docs/PLAZA_PC_DESIGN.md §13). On a
 // computer a post opened from a list opens over it (§7): the list under the
-// window is the page the history entry remembers (plazaOverlay.ts).
+// window is the page the history entry remembers (plazaOverlay.ts). A job
+// opened from the jobs' list is shown beside it the same way (§10).
 import { computed, defineAsyncComponent, h, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
@@ -44,6 +45,8 @@ const under = computed(() => {
   const props = p === true ? r.params : typeof p === 'function' ? p(r as unknown as RouteLocationNormalizedLoaded) : p && typeof p === 'object' ? p : {}
   return { path: r.path, c: c as Component, props: props as Record<string, unknown> }
 })
+// a post or a listing opens in a window; a job is shown beside its list by the list itself
+const overKind = computed(() => /^\/(p|market)\//.exec(route.path)?.[1] as 'p' | 'market' | undefined)
 const view = (page: VNode | undefined) => under.value ? h(under.value.c, under.value.props) : page
 const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => under.value ? keyOf(under.value.path, under.value.c) : keyOf(r.path, page?.type)
 </script>
@@ -54,6 +57,6 @@ const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => u
       <component :is="view(Component)" :key="pageKey(Component, r)" />
     </KeepAlive>
   </router-view>
-  <PlazaOverlay v-if="under && /^\/p\//.test(route.path)" :id="String(route.params.id)" />
+  <PlazaOverlay v-if="under && overKind" :kind="overKind" :id="String(route.params.id)" />
   <CallLayer /><ClipToast /><HomeGuide />
 </template>

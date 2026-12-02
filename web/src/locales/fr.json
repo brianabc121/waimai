@@ -8492,5 +8492,8 @@
  "pz.ov_next": "Suivant",
  "pz.zoom": "Agrandir",
  "pz.back_plaza": "Retour à la place",
- "pz.fresh": "{n} nouvelles publications · afficher"
+ "pz.fresh": "{n} nouvelles publications · afficher",
+ "jb.f.cat": "Poste",
+ "jb.f.more": "Plus de filtres",
+ "jb.f.ind": "Secteur"
 }

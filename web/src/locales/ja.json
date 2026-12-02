@@ -8492,5 +8492,8 @@
  "pz.ov_next": "次へ",
  "pz.zoom": "拡大して見る",
  "pz.back_plaza": "ひろばに戻る",
- "pz.fresh": "新しい投稿 {n} 件 · 表示"
+ "pz.fresh": "新しい投稿 {n} 件 · 表示",
+ "jb.f.cat": "職種",
+ "jb.f.more": "その他の条件",
+ "jb.f.ind": "業種"
 }

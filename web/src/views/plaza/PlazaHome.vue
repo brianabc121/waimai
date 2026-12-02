@@ -77,9 +77,8 @@ async function loadFar() {
 }
 const next = () => state.more ? load(false) : far.more ? loadFar() : undefined
 // the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
-watch(() => [state.posts.length, far.posts.length, state.more, far.more], () => {
-  overList('plaza', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
-})
+const listed = () => overList('p', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
+watch(() => [state.posts.length, far.posts.length, state.more, far.more], listed)
 // under the city's name on a computer: what the city takes in
 const cityNote = computed(() => {
   const c = city.value
@@ -143,6 +142,7 @@ const fresh = ref(0)
 onDeactivated(() => { left = Date.now() })
 onActivated(async () => {
   document.title = t('pz.title')
+  listed()
   // come back by a link that asks for a topic or a tab: that one
   const q = route.query
   if (seenAt && route.fullPath !== seenAt) {

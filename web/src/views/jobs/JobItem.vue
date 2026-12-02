@@ -1,17 +1,20 @@
 <script setup lang="ts">
 // A job in a list (docs/SECONDHAND_JOBS_DESIGN.md §7.3): the title and the
 // pay first, the tags, then the store with its trust, distance and when.
+// to: where it goes (on a computer, beside the list: JobsHome); on: it is
+// the one shown beside the list.
+import type { RouteLocationRaw } from 'vue-router'
 import { t } from '../../i18n'
 import { brandName, catIcon, dayAgo, distText, payText, tagsOf, type JobCard } from '../../jobs'
 
 // the title has its kind of job's picture; the poster's line says what it
 // is: a verified store, a new store, or a business that only hires
 // (docs/OPEN_HIRING_DESIGN.md §5.3)
-defineProps<{ job: JobCard; applied?: boolean }>()
+defineProps<{ job: JobCard; applied?: boolean; to?: RouteLocationRaw; on?: boolean }>()
 </script>
 
 <template>
-  <router-link :to="`/jobs/${job.id}`" class="jitem" :class="{ dim: job.phase !== 'open' }" data-testid="job-item" :data-id="job.id">
+  <router-link :to="to ?? `/jobs/${job.id}`" class="jitem" :class="{ dim: job.phase !== 'open', on }" :aria-current="on ? 'true' : undefined" data-testid="job-item" :data-id="job.id">
     <div class="jt"><b class="ttl"><svg class="ci" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="catIcon(job.category)" /></svg>{{ job.title }}</b><b class="pay">{{ payText(job) }}</b></div>
     <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot, gig: x.gig }">{{ x.text }}</span></div>
     <div class="js">
@@ -34,6 +37,13 @@ defineProps<{ job: JobCard; applied?: boolean }>()
 <style scoped>
 .jitem { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--paper); box-shadow: 0 3px 12px rgba(90, 40, 15, .08); color: var(--ink); text-decoration: none; }
 .jitem.dim { opacity: .62; }
+/* the one shown beside the list on a computer (docs/PLAZA_PC_DESIGN.md §10) */
+.jitem.on { box-shadow: inset 0 0 0 1.5px var(--red), 0 3px 12px rgba(90, 40, 15, .1); }
+@media (hover: hover) and (min-width: 1024px) {
+  .jitem { transition: box-shadow .15s ease; }
+  .jitem:not(.on):hover { box-shadow: inset 0 0 0 1px #e3cfb3, 0 6px 16px rgba(90, 40, 15, .12); }
+  .jitem:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+}
 .jt { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .ttl { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pay { color: var(--red, #9b1c1c); font-size: 16px; font-weight: 800; white-space: nowrap; }
