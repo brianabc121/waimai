@@ -21,23 +21,27 @@ import (
 // morning round-up, interviews soon, and what is kept no longer.
 
 var (
-	jobReasons  = []string{"fee", "place", "pay", "discrim", "harass", "scam", "filled", "other"}
+	jobReasons  = []string{"fee", "place", "pay", "discrim", "harass", "scam", "impersonate", "filled", "other"}
 	dealReasons = []string{"scam", "harass", "sexual", "privacy", "other"}
 	// the rule of the community a reason of a job or a message is about
 	hireReasonRule = map[string]int{"fee": 3, "place": 3, "scam": 3, "pay": 3, "discrim": 1, "harass": 2, "sexual": 1, "privacy": 2, "filled": 5,
-		"banned": 1, "fake": 3, "untrue": 3, "sold": 5}
+		"banned": 1, "fake": 3, "untrue": 3, "sold": 5, "impersonate": 3}
 )
 
 // loadJobTarget reads a job as the queue handles it.
 func loadJobTarget(ctx context.Context, q Querier, t *modTarget, forUpdate string) error {
 	var title, body, payNote string
 	var photos []byte
-	err := q.QueryRow(ctx, `SELECT status, held, branch_id, coalesce(brand_id, 0), title, pay_note, body, photos, created_at FROM hire_posts WHERE id=$1`+forUpdate, t.ID).
-		Scan(&t.Status, &t.Held, &t.BranchID, &t.BrandID, &title, &payNote, &body, &photos, &t.At)
+	err := q.QueryRow(ctx, `SELECT status, held, coalesce(branch_id, 0), coalesce(brand_id, 0), coalesce(customer_id, 0), title, pay_note, body, photos, created_at
+		FROM hire_posts WHERE id=$1`+forUpdate, t.ID).
+		Scan(&t.Status, &t.Held, &t.BranchID, &t.BrandID, &t.CustomerID, &title, &payNote, &body, &photos, &t.At)
 	if err != nil {
 		return err
 	}
 	t.Author = "brand"
+	if t.CustomerID != 0 { // a person's job (OPEN_HIRING_DESIGN §4.2)
+		t.Author = "customer"
+	}
 	t.Body = strings.TrimSpace(title + "\n" + payNote + "\n" + body)
 	_ = json.Unmarshal(photos, &t.Media)
 	return nil
@@ -115,6 +119,11 @@ func (a *App) jobOut(ctx context.Context, tx pgx.Tx, t *modTarget) error {
 	if published != nil {
 		return nil
 	}
+	if t.CustomerID != 0 {
+		forgetJobsHome()
+		return tell(ctx, tx, t.CustomerID, Message{Kind: "jobs", Title: "你的职位已通过审核", TitleEn: "Your job is up", Body: title, BodyEn: title,
+			Link: "/me/hiring", Key: "jobs.passed", Args: map[string]string{"title": title}})
+	}
 	return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: t.BranchID,
 		Text: fmt.Sprintf("你的职位“%s”已通过平台审核，顾客现在能看到了。", title)})
 }
@@ -139,8 +148,8 @@ func (a *App) hireModContent(ctx context.Context, kind string, id int64, out *Mo
 		var photos []byte
 		var flags []string
 		err = a.DB.QueryRow(ctx, `SELECT status, title, category, pay_min, pay_max, pay_unit, currency, pay_note, body, lang, photos, coalesce(published_at, created_at),
-				branch_id, coalesce(brand_id, 0), flags FROM hire_posts WHERE id=$1`, id).
-			Scan(&out.Status, &title, &cat, &lo, &hi, &unit, &cur, &payNote, &body, &out.Lang, &photos, &out.At, &branchID, &brandID, &flags)
+				coalesce(branch_id, 0), coalesce(brand_id, 0), coalesce(customer_id, 0), flags FROM hire_posts WHERE id=$1`, id).
+			Scan(&out.Status, &title, &cat, &lo, &hi, &unit, &cur, &payNote, &body, &out.Lang, &photos, &out.At, &branchID, &brandID, &customerID, &flags)
 		if isNoRows(err) {
 			out.Gone = true
 			return 0, 0, 0, nil
@@ -241,7 +250,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 		}
 		weight := 1.0
 		if in.Kind == "job" || in.Kind == "listing" {
-			if t.Status != "published" && t.Status != "folded" || in.Kind == "listing" && t.CustomerID == who.CustomerID {
+			if t.Status != "published" && t.Status != "folded" || t.CustomerID != 0 && t.CustomerID == who.CustomerID {
 				return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 			}
 			knows := `EXISTS (SELECT 1 FROM hire_applications WHERE customer_id=$1 AND post_id=$2)`
@@ -296,7 +305,7 @@ func (a *App) ReportHire(ctx context.Context, who Reporter, in ReportIn) error {
 			return err
 		}
 		priority := 2
-		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam") ||
+		if in.Kind == "deal" && (in.Reason == "scam" || in.Reason == "privacy") || in.Kind == "job" && (in.Reason == "fee" || in.Reason == "scam" || in.Reason == "impersonate") ||
 			in.Kind == "listing" && (in.Reason == "banned" || in.Reason == "scam") {
 			priority = 1
 		}
@@ -535,22 +544,29 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 	var told int
 	if err := a.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE hire_posts SET reminded_at=now() WHERE phase='open' AND status='published' AND reminded_at IS NULL
-			AND expires_at < now() + interval '3 days' AND expires_at > now() RETURNING branch_id, title`)
+			AND expires_at < now() + interval '3 days' AND expires_at > now() RETURNING coalesce(branch_id, 0), coalesce(customer_id, 0), title`)
 		if err != nil {
 			return err
 		}
 		type due struct {
-			branch int64
-			title  string
+			branch, person int64
+			title          string
 		}
 		soon, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
 			var d due
-			return d, r.Scan(&d.branch, &d.title)
+			return d, r.Scan(&d.branch, &d.person, &d.title)
 		})
 		if err != nil {
 			return err
 		}
 		for _, d := range soon {
+			if d.person != 0 { // a person's job: their messages (§9)
+				if err := tell(ctx, tx, d.person, Message{Kind: "jobs", Title: "你的职位 3 天后到期", TitleEn: "Your job ends in 3 days", Body: d.title, BodyEn: d.title,
+					Link: "/me/hiring", Key: "jobs.ending", Args: map[string]string{"title": d.title}}); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: d.branch,
 				Text: fmt.Sprintf("你的职位“%s”3 天后到期。还要招人的话，到“员工 → 招聘”点“续期”。", d.title)}); err != nil {
 				return err
@@ -615,6 +631,35 @@ func (a *App) HireSweep(ctx context.Context) (int, error) {
 			}
 			return enqueue(ctx, tx, "community_store_note", storeNoteJob{BranchID: x.branch,
 				Text: fmt.Sprintf("有 %d 份投递超过 24 小时还没看。求职者在等回复，到“员工 → 招聘 → 应聘”看看吧。", x.n)})
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	// a person's applications waiting more than a day: once a day in their messages
+	rows, err = a.DB.Query(ctx, `SELECT x.poster_id, count(*) FROM hire_applications x
+		WHERE x.poster_id IS NOT NULL AND x.status='new' AND x.created_at < now() - interval '1 day'
+			AND NOT EXISTS (SELECT 1 FROM hire_applications y WHERE y.poster_id = x.poster_id AND y.nagged_at > now() - interval '20 hours')
+		GROUP BY x.poster_id`)
+	if err != nil {
+		return n, err
+	}
+	pnags, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (nag, error) {
+		var x nag
+		return x, r.Scan(&x.branch, &x.n)
+	})
+	if err != nil {
+		return n, err
+	}
+	for _, x := range pnags {
+		if err := a.inTx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE hire_applications SET nagged_at=now() WHERE poster_id=$1 AND status='new' AND created_at < now() - interval '1 day'`,
+				x.branch); err != nil {
+				return err
+			}
+			return tell(ctx, tx, x.branch, Message{Kind: "jobs", Title: fmt.Sprintf("有 %d 份投递超过 24 小时还没看", x.n),
+				TitleEn: fmt.Sprintf("%d applications have waited more than a day", x.n), Link: "/me/hiring?tab=apps", Key: "jobs.waiting",
+				Args: map[string]string{"n": fmt.Sprint(x.n)}})
 		}); err != nil {
 			return n, err
 		}

@@ -120,7 +120,7 @@ func (s *Server) jobs(c *gin.Context) {
 	if !ok {
 		return
 	}
-	q := app.JobQuery{Lat: lat, Lng: lng, Cat: c.Query("cat"), Ind: c.Query("ind"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
+	q := app.JobQuery{Lat: lat, Lng: lng, Cat: c.Query("cat"), Ind: c.Query("ind"), Poster: c.Query("poster"), Q: c.Query("q"), Sort: c.Query("sort"), Kind: c.Query("kind"),
 		Lang: c.Query("lang"), MinUnit: c.Query("min_unit"), Offset: offsetOf(c)}
 	q.Q = app.SearchText(q.Q, 60)
 	if p := c.Query("perks"); p != "" {

@@ -25,7 +25,7 @@ const router = useRouter()
 const FILTER_LANGS = ['zh', 'yue', 'nan', 'en', 'tl'] as const
 const KMS = [3, 5, 10, 0] as const
 
-const ask = reactive({ ind: '', cat: '', q: '', sort: 'near', kind: '', perks: [] as string[], lang: '', minPay: '', minUnit: 'day', km: 10 as number })
+const ask = reactive({ ind: '', cat: '', q: '', sort: 'near', kind: '', poster: '', perks: [] as string[], lang: '', minPay: '', minUnit: 'day', km: 10 as number })
 const typed = ref('')
 const list = ref<JobCard[] | null>(null)
 const cats = ref<string[]>([])
@@ -47,7 +47,7 @@ const spot = computed(() => {
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
 const ranged = computed(() => !!(spot.value || city.value))
 const rangeName = computed(() => ask.km ? t('jb.range', { km: ask.km }) : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city'))
-const filters = computed(() => (ask.kind ? 1 : 0) + ask.perks.length + (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
+const filters = computed(() => (ask.kind ? 1 : 0) + (ask.poster ? 1 : 0) + ask.perks.length + (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
 const narrowed = computed(() => !!(ask.ind || ask.cat || ask.q || filters.value))
 // the row: the industries with jobs here (§5.2), the chosen one kept in it
 const indRow = computed(() => {
@@ -63,7 +63,7 @@ function pickInd(i: string) { ask.ind = i; ask.cat = ''; showInds.value = false 
 
 let seq = 0
 const asked = (offset: number, isFar = false) => ({
-  lat: spot.value?.lat, lng: spot.value?.lng, ind: ask.ind, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, perks: ask.perks, lang: ask.lang,
+  lat: spot.value?.lat, lng: spot.value?.lng, ind: ask.ind, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, poster: ask.poster, perks: ask.perks, lang: ask.lang,
   min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
   km: ranged.value ? ask.km : undefined, plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
 })
@@ -98,7 +98,7 @@ function pickCity(c: PlazaCity) { pick(c) }
 
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
-function resetFilter() { ask.kind = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
+function resetFilter() { ask.kind = ''; ask.poster = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
 function applyFilter() { showFilter.value = false; void load() }
 const kmText = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
 
@@ -111,6 +111,12 @@ async function goCard() {
 // on the platform signs up free as a business that only hires
 function postAsStore() { showPost.value = false; void router.push('/merchant/hiring') }
 function postAsCompany() { showPost.value = false; void router.push('/signup?from=jobs') }
+// a person, for their home or a one-off job (docs/OPEN_HIRING_DESIGN.md §6.1): signed in first
+async function postAsPerson() {
+  showPost.value = false
+  if (!(await loadCustomer())) { void router.push(loginRoute('/me/hiring/new')); return }
+  void router.push('/me/hiring/new')
+}
 
 onMounted(async () => {
   void start()
@@ -187,6 +193,9 @@ onMounted(async () => {
             <button type="button" class="pick" data-testid="jobs-post-company" @click="postAsCompany">
               <span class="pi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon('office')" /></svg></span>
               <span class="grow"><b>{{ t('jb.post.company') }}</b><small>{{ t('jb.post.company_sub') }}</small></span><span class="go">›</span></button>
+            <button type="button" class="pick" data-testid="jobs-post-person" @click="postAsPerson">
+              <span class="pi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon('domestic')" /></svg></span>
+              <span class="grow"><b>{{ t('jb.post.person') }}</b><small>{{ t('jb.post.person_sub') }}</small></span><span class="go">›</span></button>
             <p class="noagent">{{ t('jb.post.no_agent') }}</p>
           </div>
         </div>
@@ -210,6 +219,8 @@ onMounted(async () => {
           <div class="sheet-body">
             <h4>{{ t('jb.f.kind') }}</h4>
             <div class="chips"><button v-for="k in ['full', 'part', 'hourly', 'gig']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
+            <h4>{{ t('jb.f.poster') }}</h4>
+            <div class="chips"><button v-for="p in ['merchant', 'person']" :key="p" type="button" :class="{ on: ask.poster === p }" :data-fposter="p" @click="ask.poster = ask.poster === p ? '' : p">{{ t('jb.f.poster_' + p) }}</button></div>
             <h4>{{ t('jb.f.min_pay') }}</h4>
             <div class="pay"><input v-model="ask.minPay" type="number" min="0" inputmode="decimal" data-testid="jobs-min-pay" />
               <div class="seg"><button v-for="u in ['hour', 'day', 'month']" :key="u" type="button" :class="{ on: ask.minUnit === u }" @click="ask.minUnit = u">{{ t('jb.unit.' + u) }}</button></div></div>

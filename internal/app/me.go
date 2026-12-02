@@ -39,6 +39,10 @@ type Profile struct {
 	// same with the notices: the number on the "消息" tab (inbox.go).
 	ChatUnread  int `json:"chat_unread"`
 	InboxUnread int `json:"inbox_unread"`
+	// Hiring: they posted a job ("我的招聘" shows), HiringNew the
+	// applications not seen since (docs/OPEN_HIRING_DESIGN.md §6.1, §9)
+	Hiring    bool `json:"hiring"`
+	HiringNew int  `json:"hiring_new"`
 }
 
 // wallets is what the customer holds on the platform's own balance and
@@ -63,8 +67,10 @@ func (a *App) CustomerProfile(ctx context.Context, customerID int64) (*Profile, 
 		(SELECT count(*) FROM customer_messages m WHERE m.customer_id = c.id AND m.read_at IS NULL),
 		(SELECT count(*) FROM customer_favorites f JOIN branches b ON b.id = f.branch_id
 			JOIN brands br ON br.id = f.brand_id AND br.status = 'active'
-			WHERE f.customer_id = c.id AND b.deleted_at IS NULL)
-		FROM customers c WHERE id=$1`, customerID).Scan(&p.Phone, &p.Nickname, &p.AvatarAt, &p.Unread, &p.Favorites)
+			WHERE f.customer_id = c.id AND b.deleted_at IS NULL),
+		EXISTS (SELECT 1 FROM hire_posts j WHERE j.customer_id = c.id AND j.status <> 'deleted'),
+		(SELECT count(*) FROM hire_applications x WHERE x.poster_id = c.id AND x.status = 'new' AND x.created_at > coalesce(c.hire_seen_at, '-infinity'))
+		FROM customers c WHERE id=$1`, customerID).Scan(&p.Phone, &p.Nickname, &p.AvatarAt, &p.Unread, &p.Favorites, &p.Hiring, &p.HiringNew)
 	if err != nil {
 		return nil, err
 	}

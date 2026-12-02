@@ -82,7 +82,8 @@ var convSources = []convSource{
 	// a deal or an application: the customer is the buyer or the applicant
 	// (side customer), or the seller (side other)
 	{kind: InboxDeal,
-		sel: `CASE WHEN t.application_id IS NULL THEN 'deal' ELSE 'job' END, coalesce(t.application_id, t.id), m.id::text, m.kind, m.body,
+		sel: `CASE WHEN t.application_id IS NULL THEN 'deal' WHEN t.customer_id = $1 THEN 'job' ELSE 'hiring' END, coalesce(t.application_id, t.id),
+			m.id::text, m.kind, m.body,
 			CASE WHEN m.kind = 'photo' THEN coalesce(m.data->>'url', '') ELSE '' END,
 			m.sender = CASE WHEN t.customer_id = $1 THEN 'customer' ELSE 'other' END, m.sent_at`,
 		from: `deal_messages m JOIN deal_threads t ON t.id = m.thread_id
@@ -124,7 +125,7 @@ func (a *App) FindInConvs(ctx context.Context, customerID int64, f ConvFind) ([]
 	args := []any{customerID, f.Q, f.ID, before, f.Limit}
 	var parts []string
 	for _, s := range convSources {
-		if f.Kind != "" && f.Kind != s.kind && !(s.kind == InboxDeal && f.Kind == InboxJob) {
+		if f.Kind != "" && f.Kind != s.kind && !(s.kind == InboxDeal && (f.Kind == InboxJob || f.Kind == InboxHiring)) {
 			continue
 		}
 		cond := []string{s.at + " < $4"}
@@ -146,7 +147,9 @@ func (a *App) FindInConvs(ctx context.Context, customerID int64, f ConvFind) ([]
 			case f.Kind == InboxDeal:
 				cond = append(cond, "t.id = $3 AND t.application_id IS NULL")
 			case f.Kind == InboxJob:
-				cond = append(cond, "t.application_id = $3")
+				cond = append(cond, "t.application_id = $3 AND t.customer_id = $1")
+			case f.Kind == InboxHiring:
+				cond = append(cond, "t.application_id = $3 AND t.seller_id = $1")
 			default:
 				cond = append(cond, s.one)
 			}

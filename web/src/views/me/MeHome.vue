@@ -78,6 +78,7 @@ const allMore = computed<Entry[]>(() => [
   { key: 'reviews', to: '/me/reviews', icon: 'M19 12v5.500a2 2 0 0 1-2 2H6.500a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2H14M8 10h4M8 14h3M14.5 13.500l6-6-2-2-6 6-.5 2.500z' },
   { key: 'listings', to: '/me/listings', icon: 'M5 8h14l-1.2 11.5H6.2zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { key: 'jobs', to: '/me/jobs', icon: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16' },
+  ...(profile.value?.hiring ? [{ key: 'hiring', to: '/me/hiring', dot: (profile.value.hiring_new ?? 0) > 0, icon: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 8v6M14 11h6' }] : []),
   { key: 'news', to: '/me/news', icon: 'M5 4h11l3 3v13H5zM8 9h8M8 13h8M8 17h5' },
   { key: 'community', to: '/me/community', icon: 'M12 3.5 5 6.5v5c0 4.2 2.9 7.9 7 9 4.1-1.1 7-4.8 7-9v-5zM9 12l2 2 4-4' },
   { key: 'privacy', to: '/me/privacy', icon: 'M7 10.5V8a5 5 0 0 1 10 0v2.5M5.5 10.5h13v10h-13zM12 14.5v2.5' },

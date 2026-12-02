@@ -8,7 +8,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { newKey } from '../../api'
 import { t } from '../../i18n'
-import { applyDrafts, applyJob, jobError, mySeekerCard, type JobDetail, type SeekerCard } from '../../jobs'
+import { applyDrafts, applyJob, jobError, mySeekerCard, promiseText, type JobDetail, type SeekerCard } from '../../jobs'
 import { mall } from '../../mall'
 import { me } from '../me/me'
 import SeekerCardFace from './SeekerCardFace.vue'
@@ -77,6 +77,8 @@ async function send() {
     <form class="sheet" data-testid="apply-sheet" @submit.prevent="send">
       <div class="sheet-head"><b>{{ t('jb.apply_title', { title: job.title }) }}</b></div>
       <div class="sheet-body">
+        <!-- a person's job: who they are to us (docs/OPEN_HIRING_DESIGN.md §8) -->
+        <p v-if="job.store.person" class="pnote small" data-testid="apply-person-note">{{ t('jb.p.apply_note') }}</p>
         <div class="cap"><span>{{ t('jb.your_card') }}<small>{{ t('jb.sc.apply_sub') }}</small></span></div>
         <SeekerCardFace :card="card" short edit data-testid="apply-card" @edit="editCard" />
         <div v-if="noWants" class="banner warn small" data-testid="apply-need-wants">{{ t('jb.sc.need_wants') }}
@@ -85,14 +87,14 @@ async function send() {
         <label class="chk"><input v-model="f.age" type="checkbox" data-testid="apply-age" /> {{ t('jb.age_ok', { n: job.apply_age || 18 }) }}</label>
         <label v-if="job.permit === 'have'" class="chk"><input v-model="f.permit" type="checkbox" data-testid="apply-permit" /> {{ t('jb.permit_ok') }}</label>
         <label class="sw">
-          <span><b>{{ t('jb.share_phone') }}</b><small>{{ t('jb.share_phone_hint') }}</small></span>
+          <span><b>{{ t(job.store.person ? 'jb.share_phone_p' : 'jb.share_phone') }}</b><small>{{ t(job.store.person ? 'jb.share_phone_hint_p' : 'jb.share_phone_hint') }}</small></span>
           <input v-model="f.phone" type="checkbox" role="switch" data-testid="apply-phone" /><i aria-hidden="true"></i>
         </label>
         <label class="note"><span class="small">{{ t('jb.note') }}</span>
           <textarea v-model="f.note" rows="2" maxlength="200" :placeholder="t('jb.note_ph')" data-testid="apply-note"></textarea></label>
         <p class="promise small">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM9 12l2 2 4-4" /></svg>
-          <span>{{ t('jb.promise_text') }}</span></p>
+          <span>{{ promiseText(job.store) }}</span></p>
         <div v-if="f.error" class="banner bad small" data-testid="apply-error">{{ f.error }}</div>
       </div>
       <div class="sheet-foot"><button class="btn primary block" :disabled="!ready || f.busy" data-testid="apply-send">{{ t('jb.apply_go') }}</button></div>
@@ -105,6 +107,7 @@ async function send() {
 .japply .sheet { max-height: 92vh; display: flex; flex-direction: column; }
 .japply .sheet-body { overflow-y: auto; display: grid; gap: 10px; }
 .cap { font-size: 14px; font-weight: 700; }
+.pnote { margin: 0; padding: 8px 10px; border-radius: 10px; background: #e8eefb; color: #2f4a80; line-height: 1.55; }
 .cap small { display: inline; margin-inline-start: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .chk { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
 .chk input { margin-top: 3px; }

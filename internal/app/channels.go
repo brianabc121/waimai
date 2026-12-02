@@ -39,6 +39,13 @@ type ChannelRules struct {
 	JobNewPosts int `json:"job_new_posts"`
 	// what is looked at afterwards of what went out straight away
 	JobSamplePct int `json:"job_sample_pct"`
+	// a person's jobs (docs/OPEN_HIRING_DESIGN.md §4.1, §7.2): hiring at
+	// once, new a day, the first this many looked at first, and the share of
+	// the rest looked at after they went out
+	PersonJobsLive  int `json:"person_jobs_live"`
+	PersonJobsDay   int `json:"person_jobs_day"`
+	PersonJobsHeld  int `json:"person_jobs_held"`
+	PersonSamplePct int `json:"person_sample_pct"`
 	// applications a day (§9): a customer new to the channel, the rest, one
 	// with a decision against them in the last 30 days
 	AppliesNew     int `json:"applies_new"`
@@ -95,6 +102,7 @@ var MarketCategoryCodes = []string{"furniture", "appliances", "phones", "compute
 func defaultChannelRules() ChannelRules {
 	return ChannelRules{
 		JobsLive: 10, JobsDay: 5, JobDays: 30, JobFoldScore: 2, JobHighPayX: 2.5, JobNewDays: 30, JobNewOrders: 30, JobNewPosts: 3, JobSamplePct: 10,
+		PersonJobsLive: 2, PersonJobsDay: 1, PersonJobsHeld: 3, PersonSamplePct: 30,
 		AppliesNew: 10, AppliesNormal: 20, AppliesLimited: 5, MsgsMinute: 20, MsgsMinuteLimited: 5,
 		DealCloseDays: 30, DealKeepDays: 180,
 		ListingsLive: ChannelLevel{5, 50, 3}, ListingsDay: ChannelLevel{3, 10, 1}, DealsDay: ChannelLevel{30, 30, 5}, DealsDayNoOrder: 5,
@@ -111,6 +119,7 @@ func (r ChannelRules) check() error {
 	switch {
 	case !in(r.JobsLive, 1, 100), !in(r.JobsDay, 1, 100), !in(r.JobDays, 1, 90), r.JobFoldScore < 0.5 || r.JobFoldScore > 100,
 		r.JobHighPayX < 1.1 || r.JobHighPayX > 20, !in(r.JobNewDays, 0, 365), !in(r.JobNewOrders, 0, 10000), !in(r.JobNewPosts, 0, 50), !in(r.JobSamplePct, 0, 100),
+		!in(r.PersonJobsLive, 1, 20), !in(r.PersonJobsDay, 1, 20), !in(r.PersonJobsHeld, 0, 50), !in(r.PersonSamplePct, 0, 100),
 		!in(r.AppliesNew, 0, 500), !in(r.AppliesNormal, 0, 500), !in(r.AppliesLimited, 0, 500),
 		!in(r.MsgsMinute, 1, 200), !in(r.MsgsMinuteLimited, 1, 200), !in(r.DealCloseDays, 1, 365), !in(r.DealKeepDays, 30, 3650),
 		!lvl(r.ListingsLive, 1000), !lvl(r.ListingsDay, 500), !lvl(r.DealsDay, 1000), !in(r.DealsDayNoOrder, 0, 1000),
@@ -143,6 +152,11 @@ type ChannelCountry struct {
 	// only to hire (docs/OPEN_HIRING_DESIGN.md §4.3, Q15)
 	MinWageBlock   bool `json:"min_wage_block"`
 	HireOnlySignup bool `json:"hire_only_signup"`
+	// HirePerson: people post jobs for their home and one-off jobs here
+	// (docs/OPEN_HIRING_DESIGN.md §4.2, Q15); HireForeignPhoneHold: a person
+	// whose number is not of the country has every job looked at first (Q3)
+	HirePerson           bool `json:"hire_person"`
+	HireForeignPhoneHold bool `json:"hire_foreign_phone_hold"`
 	// Saved: the platform set it; otherwise these are the defaults
 	Saved bool `json:"saved"`
 	// Stores: stores standing there (for the settings page)
@@ -172,7 +186,7 @@ var HireLangs = []string{"zh", "yue", "nan", "hak", "en", "tl", "th", "vi", "ms"
 func defaultCountry(code string) ChannelCountry {
 	return ChannelCountry{Code: code, JobsOn: true, NewsOn: true, Market: "view", LocalPhone: slices.Contains(localPhoneCountries, code),
 		MarketAge: 16, ApplyAge: 18, Perks: slices.Clone(countryPerks[code]), MinWageBlock: slices.Contains(minWageBlockCountries, code),
-		HireOnlySignup: true}
+		HireOnlySignup: true, HirePerson: true, HireForeignPhoneHold: true}
 }
 
 // channelCache keeps the rules and the countries for half a minute: every
@@ -209,14 +223,14 @@ func (a *App) loadChannels(ctx context.Context) error {
 		_ = json.Unmarshal(raw, &r)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT country_code, jobs_on, news_on, market, local_phone, market_age, apply_age, perks, min_wage_block,
-		hire_only_signup FROM channel_countries`)
+		hire_only_signup, hire_person, hire_foreign_phone_hold FROM channel_countries`)
 	if err != nil {
 		return err
 	}
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ChannelCountry, error) {
 		c := ChannelCountry{Saved: true}
 		return c, row.Scan(&c.Code, &c.JobsOn, &c.NewsOn, &c.Market, &c.LocalPhone, &c.MarketAge, &c.ApplyAge, &c.Perks, &c.MinWageBlock,
-			&c.HireOnlySignup)
+			&c.HireOnlySignup, &c.HirePerson, &c.HireForeignPhoneHold)
 	})
 	if err != nil {
 		return err
@@ -384,12 +398,14 @@ func (a *App) SaveChannelCountry(ctx context.Context, actor AdminActor, in Chann
 	in.Perks, in.Saved = perks, true
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO channel_countries (country_code, jobs_on, market, local_phone, market_age, apply_age, perks, updated_at, updated_by, news_on,
-				min_wage_block, hire_only_signup)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11)
+				min_wage_block, hire_only_signup, hire_person, hire_foreign_phone_hold)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11,$12,$13)
 			ON CONFLICT (country_code) DO UPDATE SET jobs_on=EXCLUDED.jobs_on, news_on=EXCLUDED.news_on, market=EXCLUDED.market, local_phone=EXCLUDED.local_phone,
 				market_age=EXCLUDED.market_age, apply_age=EXCLUDED.apply_age, perks=EXCLUDED.perks, updated_at=now(), updated_by=EXCLUDED.updated_by,
-				min_wage_block=EXCLUDED.min_wage_block, hire_only_signup=EXCLUDED.hire_only_signup`,
-			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID, in.NewsOn, in.MinWageBlock, in.HireOnlySignup); err != nil {
+				min_wage_block=EXCLUDED.min_wage_block, hire_only_signup=EXCLUDED.hire_only_signup, hire_person=EXCLUDED.hire_person,
+				hire_foreign_phone_hold=EXCLUDED.hire_foreign_phone_hold`,
+			in.Code, in.JobsOn, in.Market, in.LocalPhone, in.MarketAge, in.ApplyAge, in.Perks, actor.ID, in.NewsOn, in.MinWageBlock, in.HireOnlySignup,
+			in.HirePerson, in.HireForeignPhoneHold); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "channels.country", "channel_country", 0, in)

@@ -77,7 +77,11 @@ export interface CommunityOverview {
   // the second-hand market and the jobs (docs/SECONDHAND_JOBS_DESIGN.md §16)
   market?: OverviewMarket
 }
-export interface OverviewMarket { listings: number; sold: number; deals: number; tips: number; jobs: number; applies: number; hired: number }
+export interface OverviewMarket {
+  listings: number; sold: number; deals: number; tips: number; jobs: number; applies: number; hired: number
+  // the new jobs by who posted them (docs/OPEN_HIRING_DESIGN.md §14): stores, businesses that only hire, people
+  jobs_store?: number; jobs_hire_only?: number; jobs_person?: number
+}
 export interface OverviewDay extends Partial<OverviewMarket> { day: string; opened: number; closed: number }
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
@@ -277,7 +281,8 @@ extend({
   'cy.ov.mk': ['二手闲置和求职招聘', 'Second-hand and jobs'],
   'cy.ov.mk_hint': ['本月新发布、成交和会话；风险提醒是买卖会话里自动弹出的防骗提示', 'This month: new, sold and chats; tips are the scam warnings shown in sale chats'],
   'cy.ov.mk_listings': ['新闲置', 'New listings'], 'cy.ov.mk_sold': ['已成交', 'Sold'], 'cy.ov.mk_deals': ['买卖会话', 'Sale chats'],
-  'cy.ov.mk_tips': ['风险提醒', 'Scam tips shown'], 'cy.ov.mk_jobs': ['新职位', 'New jobs'], 'cy.ov.mk_applies': ['投递', 'Applications'],
+  'cy.ov.mk_tips': ['风险提醒', 'Scam tips shown'], 'cy.ov.mk_jobs': ['新职位', 'New jobs'],
+  'cy.ov.mk_jobs_by': ['门店 {s} · 只招人 {h} · 个人 {p}', 'Stores {s} · hiring only {h} · people {p}'], 'cy.ov.mk_applies': ['投递', 'Applications'],
   'cy.ov.mk_hired': ['已录用', 'Hired'], 'cy.ov.mk_rate': ['成交率 {pct}', '{pct} sold'], 'cy.ov.mk_hire_rate': ['录用率 {pct}', '{pct} hired'],
   'cy.ov.mk_day_tip': ['{day}：新闲置 {l}，成交 {s}，投递 {a}，录用 {h}', '{day}: {l} new, {s} sold, {a} applied, {h} hired'],
   'cy.ov.cities': ['广场带来的进店和订单（按城市）', 'What the plaza brought, by city'],

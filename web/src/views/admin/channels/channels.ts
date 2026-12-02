@@ -8,7 +8,9 @@ import type { HireIndustry, HireTree } from '../../../jobs'
 export interface ChannelLevel { new: number; normal: number; limited: number }
 export interface ChannelRules {
   jobs_live: number; jobs_day: number; job_days: number; job_fold_score: number; job_high_pay_x: number; job_new_days: number
-  job_new_orders: number; job_new_posts: number; job_sample_pct: number; applies_new: number; applies_normal: number; applies_limited: number
+  job_new_orders: number; job_new_posts: number; job_sample_pct: number
+  // a person's jobs (docs/OPEN_HIRING_DESIGN.md §4.1, §7.2)
+  person_jobs_live: number; person_jobs_day: number; person_jobs_held: number; person_sample_pct: number; applies_new: number; applies_normal: number; applies_limited: number
   msgs_minute: number; msgs_minute_limited: number; deal_close_days: number; deal_keep_days: number
   listings_live: ChannelLevel; listings_day: ChannelLevel; deals_day: ChannelLevel; deals_day_no_order: number
   market_fold_score: number; market_high_usd: number; market_low_pct: number; listing_days: number; market_new_held: number
@@ -18,6 +20,8 @@ export interface ChannelCountry {
   code: string; jobs_on: boolean; news_on: boolean; market: string; local_phone: boolean; market_age: number; apply_age: number; perks: string[]; saved: boolean; stores?: number
   // a job under the minimum wage cannot go out; merchants may sign up only to hire (docs/OPEN_HIRING_DESIGN.md §6.3, §4.3)
   min_wage_block: boolean; hire_only_signup: boolean
+  // people may post jobs; a person whose phone is of another country has each job looked at first (§4.2)
+  hire_person: boolean; hire_foreign_phone_hold: boolean
 }
 export interface ChannelSettings {
   rules: ChannelRules; countries: ChannelCountry[]; min_wages: MinWage[]; hire_categories: HireCategory[]; industries: HireIndustry[]; perks: string[]; country_perks: string[]
@@ -44,6 +48,9 @@ extend({
   'ad.ch.nav': ['二手和招聘设置', 'Market & jobs settings'], 'ad.hs.nav': ['招聘发布者', 'Who posts jobs'],
   'ad.ch.intro': ['按国家开关求职招聘、调年龄和福利；平台填的当地最低工资是发职位时的提示，勾了“低于最低工资不让发”的国家（如澳洲）低于的发不出去。', 'Turn jobs on by country, set ages and perks. The minimum wages here are hints on the form; where "Block under minimum wage" is ticked (Australia), a job paying less cannot go out.'],
   'ad.ch.wage_block': ['低于最低工资不让发', 'Block under minimum wage'], 'ad.ch.hire_only': ['可注册“只招人”', 'Hiring-only sign-up'],
+  'ad.ch.hire_person': ['个人可发职位', 'People may post jobs'], 'ad.ch.foreign_hold': ['个人号码不是本国先审', 'Foreign phone: check first'],
+  'ad.ch.r.person_jobs_live': ['个人同时在招最多', 'A person\'s open jobs at most'], 'ad.ch.r.person_jobs_day': ['个人每天新发最多', 'A person\'s new jobs a day at most'],
+  'ad.ch.r.person_jobs_held': ['个人前几个职位先审', 'A person\'s first jobs checked first'], 'ad.ch.r.person_sample_pct': ['个人先发后审抽检 %', 'A person\'s jobs sampled after (%)'],
   'ad.ch.r.job_new_posts': ['只招人的商家前几个职位先审', 'A hiring-only merchant\'s first jobs checked first'],
   'ad.ch.w.cat': ['岗位（空 = 所有岗位）', 'Job (empty = every job)'], 'ad.ch.w.all_cats': ['所有岗位', 'Every job'],
   'ad.ch.tree': ['行业和岗位', 'Industries and jobs'],
@@ -52,7 +59,7 @@ extend({
   'ad.ch.t.cats_of': ['{ind} 的岗位', 'Jobs in {ind}'], 'ad.ch.t.who_m': ['商家', 'Business'], 'ad.ch.t.who_p': ['个人', 'Person'],
   'ad.ch.t.prereview': ['每条先审', 'Check each'], 'ad.ch.t.code': ['代码（小写英文）', 'Code (small letters)'],
   'ad.ch.t.add_ind': ['加一个行业', 'Add an industry'], 'ad.ch.t.add_cat': ['加一个岗位', 'Add a job'], 'ad.ch.t.n': ['{n} 个岗位', '{n} jobs'],
-  'ad.hs.hire_only': ['只招人', 'Hiring only'], 'ad.hs.f.hire_only': ['只招人', 'Hiring only'],
+  'ad.hs.hire_only': ['只招人', 'Hiring only'], 'ad.hs.who_store': ['门店和商家', 'Stores and businesses'], 'ad.hs.f.hire_only': ['只招人', 'Hiring only'],
   'ad.ch.countries': ['国家', 'Countries'], 'ad.ch.code': ['国家', 'Country'], 'ad.ch.stores': ['门店', 'Stores'],
   'ad.ch.jobs_on': ['求职招聘', 'Jobs'], 'ad.ch.apply_age': ['投递年龄', 'Age to apply'], 'ad.ch.perks': ['本国福利', 'Local perks'],
   'ad.ch.news_on': ['新闻', 'News'], 'ad.ch.market': ['二手闲置', 'Market'], 'ad.ch.m.open': ['开放', 'Open'], 'ad.ch.m.view': ['只看', 'View only'], 'ad.ch.m.off': ['关闭', 'Off'],

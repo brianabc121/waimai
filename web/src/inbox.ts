@@ -9,18 +9,20 @@ import { riderLastLine, type RiderChatCard } from './riderChat'
 import { groupLastLine, type MyGroup } from './groups'
 import { dealLast, phaseName, type DealRow } from './market'
 import { brandName, statusName, type MyApplication } from './jobs'
+import type { HiringConv } from './personHire'
 import { messageText, type Message } from './views/me/me'
 import { ownSite, ownSlug } from './site'
 import './cardSends' // the store's offer line
 
-export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'notices'
+// hiring: an application to the customer's own job (docs/OPEN_HIRING_DESIGN.md §9)
+export type InboxKind = 'store' | 'support' | 'rider' | 'group' | 'deal' | 'job' | 'hiring' | 'notices'
 export interface InboxFace { slug?: string; name: string; name_en?: string; logo?: string; color?: string }
 export interface InboxRow {
   kind: InboxKind; id: number; at: string
   unread: number; red: boolean; official?: boolean
   pinned: boolean; muted: boolean; muted_until?: string; archived: boolean; marked: boolean
   active: boolean; closed: boolean
-  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; notice?: Message
+  store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; notice?: Message
 }
 export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number; enabled: boolean }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
@@ -41,7 +43,7 @@ export function inFilter(r: InboxRow, f: InboxFilter): boolean {
     case 'unread': return r.unread > 0 || r.marked
     case 'order': return r.active
     case 'group': return r.kind === 'group'
-    case 'deal': return r.kind === 'deal' || r.kind === 'job'
+    case 'deal': return r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring'
     default: return true
   }
 }
@@ -60,6 +62,7 @@ export function rowName(r: InboxRow): string {
     case 'group': return r.group?.name ?? ''
     case 'deal': return r.deal?.other.name ?? ''
     case 'job': return r.job ? brandName(r.job.job.store.brand) : ''
+    case 'hiring': return r.hiring?.name || t('ix.them')
     case 'notices': return t('ix.notices')
   }
 }
@@ -73,6 +76,8 @@ export function rowLast(r: InboxRow): string {
     case 'deal': return !r.deal ? '' : r.deal.last_text === '[recalled]' ? t(r.deal.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
       : (r.deal.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.deal.last_text)
     case 'job': return dealLast(r.job?.last_text ?? '')
+    case 'hiring': return !r.hiring ? '' : r.hiring.last_text === '[recalled]' ? t(r.hiring.last_sender === 'me' ? 'ix.recalled_me' : 'ix.recalled_them')
+      : (r.hiring.last_sender === 'me' ? t('ch.you') : '') + dealLast(r.hiring.last_text)
     case 'notices': return r.notice ? messageText(r.notice).title : ''
   }
 }
@@ -106,12 +111,13 @@ export function rowTag(r: InboxRow): RowTag | null {
       return { text: `${d.listing.title} · ${d.side === 'seller' ? t('xz.you_seller') : phaseName(d.listing.phase)}`, tone: 'info' }
     }
     case 'job': return r.job ? { text: `${r.job.job.title} · ${statusName(r.job.status)}`, tone: 'info' } : null
+    case 'hiring': return r.hiring ? { text: `${r.hiring.job_title} · ${statusName(r.hiring.status)}`, tone: 'info' } : null
     default: return null
   }
 }
 // the word before the tag
 export function tagLabel(r: InboxRow): string {
-  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t('grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : ''
+  return r.kind === 'rider' ? t('rc.rider') : r.kind === 'group' ? t('grp.tag') : r.kind === 'deal' ? t('ix.deal') : r.kind === 'job' ? t('dl.apps') : r.kind === 'hiring' ? t('ix.hiring') : ''
 }
 
 // rowLink opens the conversation. Chat pages keep their addresses for now.
@@ -123,6 +129,7 @@ export function rowLink(r: InboxRow): string {
     case 'group': return `/groups/${r.id}`
     case 'deal': return `/me/deals/${r.id}`
     case 'job': return `/me/jobs/${r.id}`
+    case 'hiring': return `/me/hiring/a/${r.id}`
     case 'notices': return '/messages/notices'
   }
 }
@@ -153,6 +160,7 @@ export async function markRead(r: InboxRow) {
       case 'group': reads.push(post(`/customer/groups/${r.id}/read`, { seq: Number.MAX_SAFE_INTEGER })); break
       case 'deal': reads.push(post(`/customer/deals/${r.id}/read`)); break
       case 'job': reads.push(post(`/customer/job-applications/${r.id}/read`)); break
+      case 'hiring': reads.push(post(`/customer/hire/applications/${r.id}/read`)); break
       case 'notices': reads.push(post('/customer/messages/read', { id: 0 })); break
     }
   }
@@ -161,13 +169,14 @@ export async function markRead(r: InboxRow) {
 }
 
 // what the long press and the swipe offer
-export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job'
+export const canDelete = (r: InboxRow) => r.kind === 'store' || r.kind === 'rider' || r.kind === 'deal' || r.kind === 'job' || r.kind === 'hiring'
 export const canArchive = (r: InboxRow) => r.kind !== 'notices'
 
 extend({
   'ix.search': ['搜索聊天', 'Search chats'],
   'ix.f_all': ['全部', 'All'], 'ix.f_unread': ['未读', 'Unread'], 'ix.f_order': ['订单', 'Orders'],
   'ix.f_group': ['粉丝群', 'Groups'], 'ix.f_deal': ['闲置和招聘', 'Second-hand & jobs'],
+  'ix.hiring': ['我的招聘', 'My hiring'],
   'ix.archived': ['已归档', 'Archived'],
   'ix.archived_note': ['归档的聊天来了新消息也留在这里；和进行中订单有关的消息会让它回到列表。骑手会话结束 24 小时、闲置和应聘结束后会自动归档。',
     'Archived chats stay here when new messages come, except messages about an order under way. Rider chats are archived a day after they end, listings and applications when they end.'],

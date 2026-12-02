@@ -206,7 +206,7 @@ func (a *App) cityJobKinds(ctx context.Context, plazaID int64) (map[int64]map[st
 	rows, err := a.DB.Query(ctx, `WITH z AS (`+plazaCircleSQL+` WHERE $2::bigint = 0 OR p.id = $2)
 		SELECT z.id, j.category, count(*), max(j.seo_at)`+jobFromSQL+`JOIN z ON CASE WHEN z.lat IS NULL
 			THEN EXISTS (SELECT 1 FROM plaza_cities pc WHERE `+plazaCityMatch+` AND pc.plaza_id = z.id)
-			ELSE upper(coalesce(nullif(b.country_code, ''), 'PH')) = z.country_code AND `+circleHasSQL("b.lat", "b.lng")+` END
+			ELSE `+jobCountrySQL+` = z.country_code AND `+circleHasSQL(jobLatSQL, jobLngSQL)+` END
 		WHERE `+jobLiveSQL+` GROUP BY z.id, j.category`, off, plazaID)
 	if err != nil {
 		return nil, err
@@ -527,8 +527,8 @@ func (a *App) JobsCityPage(ctx context.Context, country, slug, cat string, page 
 		return nil, err
 	}
 	if circle != nil {
-		w, x := circle.circleWhere("b.lat", "b.lng", 3)
-		where, args = ` AND upper(coalesce(nullif(b.country_code, ''), 'PH')) = $2`+w, append([]any{circle.Country}, x...)
+		w, x := circle.circleWhere(jobLatSQL, jobLngSQL, 3)
+		where, args = ` AND `+jobCountrySQL+` = $2`+w, append([]any{circle.Country}, x...)
 	}
 	if cat != "" {
 		args = append(args, cat)

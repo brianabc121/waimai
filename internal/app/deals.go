@@ -86,12 +86,13 @@ var (
 	errDealLink     = Err(http.StatusUnprocessableEntity, "LINK_BLOCKED", "links are not sent here: talk here, meet at the store")
 )
 
-// openDealThread starts the conversation of an application.
-func openDealThread(ctx context.Context, tx pgx.Tx, applicationID, customerID, branchID int64, keepDays int) (int64, error) {
+// openDealThread starts the conversation of an application: with the store,
+// or with the person who posted the job (seller_id).
+func openDealThread(ctx context.Context, tx pgx.Tx, applicationID, customerID int64, p Poster, keepDays int) (int64, error) {
 	var id int64
-	err := tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, application_id, customer_id, branch_id, delete_at)
-		VALUES ('application', $1, $2, $3, now() + make_interval(days => $4))
-		ON CONFLICT (application_id) DO UPDATE SET closes_at = NULL RETURNING id`, applicationID, customerID, branchID, keepDays).Scan(&id)
+	err := tx.QueryRow(ctx, `INSERT INTO deal_threads (kind, application_id, customer_id, branch_id, seller_id, delete_at)
+		VALUES ('application', $1, $2, nullif($3, 0), nullif($4, 0), now() + make_interval(days => $5))
+		ON CONFLICT (application_id) DO UPDATE SET closes_at = NULL RETURNING id`, applicationID, customerID, p.BranchID, p.CustomerID, keepDays).Scan(&id)
 	return id, err
 }
 
@@ -455,8 +456,10 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 	}
 	var custUnread, otherUnread int
 	var store string
-	if err := a.DB.QueryRow(ctx, `SELECT t.customer_unread, t.other_unread, coalesce(b.name, '') FROM deal_threads t
-		LEFT JOIN branches b ON b.id = t.branch_id WHERE t.id=$1`, t.ID).Scan(&custUnread, &otherUnread, &store); err != nil {
+	// the store's name, or the name a person posted the job under
+	if err := a.DB.QueryRow(ctx, `SELECT t.customer_unread, t.other_unread, coalesce(b.name, p.poster_name, '') FROM deal_threads t
+		LEFT JOIN branches b ON b.id = t.branch_id LEFT JOIN hire_applications x ON x.id = t.application_id LEFT JOIN hire_posts p ON p.id = x.post_id
+		WHERE t.id=$1`, t.ID).Scan(&custUnread, &otherUnread, &store); err != nil {
 		return err
 	}
 	tag := fmt.Sprintf("deal-%d", t.ID)
@@ -469,10 +472,22 @@ func (a *App) runDealAlert(ctx context.Context, j dealAlertJob) error {
 		if custUnread == 0 || t.CustBlocked {
 			return nil
 		}
-		return a.pushConv(ctx, t.CustomerID, InboxJob, t.ApplicationID, PushMessage{TitleKey: "sys.push.jobs.store_wrote", Body: store, Tag: tag,
+		wrote := "sys.push.jobs.store_wrote"
+		if t.SellerID != 0 {
+			wrote = "sys.push.jobs.poster_wrote"
+		}
+		return a.pushConv(ctx, t.CustomerID, InboxJob, t.ApplicationID, PushMessage{TitleKey: wrote, Body: store, Tag: tag,
 			URL: fmt.Sprintf("/me/jobs/%d", t.ApplicationID)})
 	case "other":
-		if otherUnread == 0 || t.OtherBlocked || t.BranchID == 0 {
+		if otherUnread == 0 || t.OtherBlocked {
+			return nil
+		}
+		if t.SellerID != 0 {
+			// a person's job: the poster's own devices (§9)
+			return a.pushConv(ctx, t.SellerID, InboxHiring, t.ApplicationID, PushMessage{TitleKey: "sys.push.jobs.applicant_wrote", Body: store, Tag: tag,
+				URL: fmt.Sprintf("/me/hiring/a/%d", t.ApplicationID)})
+		}
+		if t.BranchID == 0 {
 			return nil
 		}
 		users, err := hireUsers(ctx, a.DB, t.BranchID)
@@ -553,9 +568,30 @@ func (a *App) BlockDeal(ctx context.Context, p DealParty, threadID int64, on boo
 		if on {
 			val = "coalesce(" + col + ", now())"
 		}
-		_, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+` = `+val+` WHERE id=$1`, threadID)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE deal_threads SET `+col+` = `+val+` WHERE id=$1`, threadID); err != nil {
+			return err
+		}
+		if on && t.Kind == "application" && t.SellerID != 0 && col == "customer_blocked_at" {
+			return blockedPoster(ctx, tx, t)
+		}
+		return nil
 	})
+}
+
+// blockedPoster: an applicant blocked the person who posted a job. Two
+// applicants or more in 30 days (blocking or reporting) and the platform
+// looks at the job, and the person posts no new one until it has (§7.4).
+func blockedPoster(ctx context.Context, tx pgx.Tx, t *dealThread) error {
+	paused, err := personPaused(ctx, tx, t.SellerID)
+	if err != nil || !paused {
+		return err
+	}
+	var jobID int64
+	if err := tx.QueryRow(ctx, `SELECT post_id FROM hire_applications WHERE id=$1`, t.ApplicationID).Scan(&jobID); err != nil {
+		return err
+	}
+	_, err = openCase(ctx, tx, caseIn{Kind: "job", ID: jobID, CustomerID: t.SellerID, Source: "blocks", Priority: 1})
+	return err
 }
 
 // DealView is a conversation with its messages, for one side.
