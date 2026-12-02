@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,7 +27,9 @@ import (
 // platform's settings (signup_settings, newstore.go). The address's cap, like
 // the cap on codes, is not enforced when OTPDevEcho is on.
 
-// Business types (§5.3) and the mall categories each one starts in.
+// Business types (§5.3) and the mall categories each one starts in. Any
+// other industry the platform has on (docs/OPEN_HIRING_DESIGN.md §4.3) is a
+// business type too, by its code, in no category of the mall.
 var businessTypes = map[string][]string{
 	"quick":  {"fastfood", "snacks"},
 	"full":   {"chinese"},
@@ -35,6 +38,23 @@ var businessTypes = map[string][]string{
 	"mart":   {},
 	"other":  {},
 }
+
+// businessTypeOK says whether the owner may say the store is this: a kind
+// of food place, a grocery, or an industry the platform has on.
+func businessTypeOK(ctx context.Context, q Querier, bt string) (bool, error) {
+	if _, ok := businessTypes[bt]; ok {
+		return true, nil
+	}
+	if bt == "food" || bt == "retail" || !hireCodeRe.MatchString(bt) {
+		return false, nil
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hire_industries WHERE code=$1 AND active)`, bt).Scan(&ok)
+	return ok, err
+}
+
+// errHireOnlyClosed: merchants cannot sign up only to hire in the country.
+var errHireOnlyClosed = Err(http.StatusForbidden, "HIRE_ONLY_CLOSED", "merchants cannot sign up only to hire in this country yet")
 
 type SignupPlace struct {
 	CountryCode string   `json:"country_code"`
@@ -59,7 +79,7 @@ type SignupInput struct {
 	Modes        []string    `json:"modes"`
 	Place        SignupPlace `json:"place"`
 	Agree        bool        `json:"agree"`
-	// From is the page the sign-up started on (site, login, me); Device a
+	// From is the page the sign-up started on (site, login, me, jobs); Device a
 	// random id the browser keeps; Lang the language of the sign-up page,
 	// which becomes the language the store writes its items in.
 	From   string `json:"from"`
@@ -142,19 +162,23 @@ func (in *SignupInput) clean() error {
 	modes := map[string]bool{}
 	for _, m := range in.Modes {
 		switch m {
-		case "delivery", "pickup", "dine_in":
+		case "delivery", "pickup", "dine_in", "hire":
 			modes[m] = true
 		default:
-			return ErrValidation("modes are delivery, pickup and dine_in")
+			return ErrValidation("modes are delivery, pickup, dine_in or hire")
 		}
 	}
+	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3) goes with no way of selling
+	if modes["hire"] && len(modes) > 1 {
+		return ErrValidation("a merchant who only hires sells nothing")
+	}
 	in.Modes = in.Modes[:0]
-	for _, m := range []string{"delivery", "pickup", "dine_in"} {
+	for _, m := range []string{"delivery", "pickup", "dine_in", "hire"} {
 		if modes[m] {
 			in.Modes = append(in.Modes, m)
 		}
 	}
-	_, typeOK := businessTypes[in.BusinessType]
+	typeOK := in.BusinessType != "" && len(in.BusinessType) <= 20
 	switch {
 	case !in.Agree:
 		return ErrValidation("please agree to the merchant terms and the privacy policy")
@@ -177,7 +201,7 @@ func (in *SignupInput) clean() error {
 		return ErrValidation("one of the fields is too long")
 	}
 	switch in.From {
-	case "site", "login", "me":
+	case "site", "login", "me", "jobs":
 	default:
 		in.From = "other"
 	}
@@ -233,6 +257,22 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		if !set.phoneAllowed(phone) || !set.countryAllowed(in.Place.CountryCode) {
 			refused = errSignupCountry
 			return attempt("country", nil)
+		}
+		if ok, err := businessTypeOK(ctx, tx, in.BusinessType); err != nil {
+			return err
+		} else if !ok {
+			return ErrValidation("choose what kind of store it is")
+		}
+		hireOnly := slices.Contains(in.Modes, "hire")
+		if hireOnly {
+			c, err := a.channelCountry(ctx, in.Place.CountryCode)
+			if err != nil {
+				return err
+			}
+			if !c.HireOnlySignup || !c.JobsOn {
+				refused = errHireOnlyClosed
+				return attempt("country", nil)
+			}
 		}
 		if !a.OTPDevEcho && ip != "" {
 			var n int
@@ -353,7 +393,7 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		if err := adminAudit(ctx, tx, AdminActor{ID: userID, IP: ip}, "merchant.self_signup", "merchant", merchantID, map[string]any{
-			"name": in.StoreName, "slug": slug, "phone": phone, "from": in.From, "country": p.CountryCode}); err != nil {
+			"name": in.StoreName, "slug": slug, "phone": phone, "from": in.From, "country": p.CountryCode, "hire_only": hireOnly}); err != nil {
 			return err
 		}
 		token, th := newToken()
@@ -690,6 +730,9 @@ type StorePrep struct {
 	Archived bool `json:"archived"`
 	// NewStore is the store's limits while it is new (§8.2), nil after.
 	NewStore *NewStoreLimits `json:"new_store"`
+	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3):
+	// it never opens; "开通点单" makes it a store that sells
+	HireOnly bool `json:"hire_only"`
 }
 
 // needsApproval says whether a store of the merchant waits for the
@@ -713,7 +756,7 @@ func (a *App) storePrep(ctx context.Context, q Querier, branchID int64) (*StoreP
 	var day *time.Time
 	var count int
 	out := &StorePrep{Preparing: b.Preparing, OpenedAt: b.OpenedAt, Slug: b.Slug, StoreNo: b.StoreNo, Sells: b.DeliveryEnabled || b.PickupEnabled,
-		TryLeft: TryDailyLimit}
+		TryLeft: TryDailyLimit, HireOnly: b.HireOnly()}
 	if err := q.QueryRow(ctx, `SELECT b.try_day, b.try_count, b.open_requested_at, m.archived_at IS NOT NULL AND m.status = 'suspended'
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`, branchID).
 		Scan(&day, &count, &out.OpenRequestedAt, &out.Archived); err != nil {
@@ -809,6 +852,13 @@ func (a *App) OpenStore(ctx context.Context, branchID int64, mall bool, actor Ac
 		if suspended {
 			return Err(http.StatusConflict, "MERCHANT_SUSPENDED", "the store is suspended or archived and cannot open")
 		}
+		var hireOnly bool
+		if err := tx.QueryRow(ctx, `SELECT 'hire' = ANY (service_modes) FROM branches WHERE id=$1`, branchID).Scan(&hireOnly); err != nil {
+			return err
+		}
+		if hireOnly {
+			return errHireOnlyStore
+		}
 		// the steps of the opening guide it cannot open without (§6.2)
 		if err := checkReadyToOpen(ctx, tx, branchID); err != nil {
 			return err
@@ -875,4 +925,45 @@ func SignupCountries() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// errHireOnlyStore: a merchant who only hires has nothing to open; it opens
+// ordering first (OpenOrdering).
+var errHireOnlyStore = Err(http.StatusConflict, "HIRE_ONLY", "this merchant only hires: open ordering first")
+
+// OpenOrdering makes a merchant who only hires a store that sells
+// (docs/OPEN_HIRING_DESIGN.md §4.3, "开通点单"): the ways it will sell take
+// the place of "hire", and the opening guide takes it from there, as for any
+// store getting ready.
+func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, actor Actor) error {
+	want := map[string]bool{}
+	for _, m := range modes {
+		if !slices.Contains([]string{"delivery", "pickup", "dine_in"}, m) {
+			return ErrValidation("modes are delivery, pickup and dine_in")
+		}
+		want[m] = true
+	}
+	if len(want) == 0 {
+		return ErrValidation("choose at least one way of selling")
+	}
+	clean := []string{}
+	for _, m := range []string{"delivery", "pickup", "dine_in"} {
+		if want[m] {
+			clean = append(clean, m)
+		}
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2, delivery_enabled=$3, pickup_enabled=$4
+			WHERE id=$1 AND 'hire' = ANY (service_modes) AND deleted_at IS NULL`, branchID, clean, want["delivery"], want["pickup"])
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return Err(http.StatusConflict, "NOT_HIRE_ONLY", "the store sells already")
+		}
+		if err := branchChanged(ctx, tx, branchID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, branchID, 0, actor, "store.open_ordering", map[string]any{"modes": clean})
+	})
 }

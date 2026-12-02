@@ -84,23 +84,23 @@ func TestNewsPush(t *testing.T) {
 		t.Fatalf("a new reader's pushes: %+v %v", p, err)
 	}
 
-	// the alerts at a time that is not the country's morning: then the
-	// morning news would go out in the same turn, with an alert in it
+	// the alerts out of the country's morning (08:00–11:00 there), when the
+	// morning news would go out in the same turn, to the morning reader too
 	loc, err := time.LoadLocation(app.TimezoneOf(cc, 0, 0))
 	noErr(t, err)
-	now := time.Now()
-	if h := now.In(loc).Hour(); h >= app.NewsDailyHour && h < app.NewsDailyLate {
-		now = now.Add(time.Duration(app.NewsDailyLate-h) * time.Hour)
+	alertAt := time.Now()
+	if h := alertAt.In(loc).Hour(); h >= 8 && h < 11 {
+		alertAt = alertAt.Add(time.Duration(11-h) * time.Hour)
 	}
 	first := pushedNews(t, lead, other, cc, "台风停课通知 一")
-	_, err = testApp.NewsPushAt(ctx, now)
+	_, err = testApp.NewsPushAt(ctx, alertAt)
 	noErr(t, err)
 	if got := pushedTo(t, first); !slices.Contains(got, on) || slices.Contains(got, off) || slices.Contains(got, morning) || slices.Contains(got, elsewhere) {
 		t.Fatalf("the alert went to %v (on %d, off %d, morning %d, elsewhere %d)", got, on, off, morning, elsewhere)
 	}
 	// once: another turn sends it to nobody more
 	before := pushedTo(t, first)
-	_, err = testApp.NewsPushAt(ctx, now)
+	_, err = testApp.NewsPushAt(ctx, alertAt)
 	noErr(t, err)
 	if got := pushedTo(t, first); !slices.Equal(got, before) {
 		t.Fatalf("pushed again: %v, before %v", got, before)
@@ -108,7 +108,7 @@ func TestNewsPush(t *testing.T) {
 	// two a day at most
 	second := pushedNews(t, lead, other, cc, "台风停课通知 二")
 	third := pushedNews(t, lead, other, cc, "台风停课通知 三")
-	_, err = testApp.NewsPushAt(ctx, now)
+	_, err = testApp.NewsPushAt(ctx, alertAt)
 	noErr(t, err)
 	if !slices.Contains(pushedTo(t, second), on) || slices.Contains(pushedTo(t, third), on) {
 		t.Fatalf("the third alert of the day: second %v, third %v", pushedTo(t, second), pushedTo(t, third))

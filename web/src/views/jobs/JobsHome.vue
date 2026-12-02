@@ -2,15 +2,17 @@
 // The jobs channel (docs/SECONDHAND_JOBS_DESIGN.md §7.3, screen 06), one of
 // the plaza's three channels since 2026-12-01 (PlazaFrame: the mall's place
 // and the search are in the plaza's bar): nearest / newest / best paid, a
-// filter, the kinds of job in a row, and the jobs of stores near the mall's
-// place. No guessing what someone likes. It is read in the plaza's city
+// filter, the industries in a row and the kinds of job of the one chosen
+// (docs/OPEN_HIRING_DESIGN.md §5.2), and the jobs of stores and businesses
+// near the mall's place, "发招聘" at the corner (§6.1). No guessing what
+// someone likes. It is read in the plaza's city
 // (docs/PLAZA_RADIUS_DESIGN.md §6.5): "全城" is the city's 100 km, then
 // what is farther in its country; 3–10 km are from where the customer is.
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
-import { FILTER_PERKS, catName, jobError, jobs, langName, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
+import { FILTER_PERKS, catName, hireTree, indIcon, indName, jobError, jobs, langName, loadHireTree, myApplications, mySeekerCard, perkName, type JobCard } from '../../jobs'
 import { mall, regionName, shortPlace, start } from '../../mall'
 import { channelCity, type PlazaCity } from '../../plaza'
 import CityLinks from '../mall/CityLinks.vue'
@@ -23,10 +25,13 @@ const router = useRouter()
 const FILTER_LANGS = ['zh', 'yue', 'nan', 'en', 'tl'] as const
 const KMS = [3, 5, 10, 0] as const
 
-const ask = reactive({ cat: '', q: '', sort: 'near', kind: '', perks: [] as string[], lang: '', minPay: '', minUnit: 'day', km: 10 as number })
+const ask = reactive({ ind: '', cat: '', q: '', sort: 'near', kind: '', poster: '', perks: [] as string[], lang: '', minPay: '', minUnit: 'day', km: 10 as number })
 const typed = ref('')
 const list = ref<JobCard[] | null>(null)
 const cats = ref<string[]>([])
+// the industries with jobs here, the most first, and how many
+const inds = ref<{ code: string; n: number }[]>([])
+const showInds = ref(false), showPost = ref(false)
 const more = ref(false), busy = ref(false), error = ref(''), on = ref(true)
 const showLoc = ref(false), showFilter = ref(false)
 const { list: cityList, city, choosing, init: initCity, pick } = channelCity()
@@ -42,12 +47,23 @@ const spot = computed(() => {
 const place = computed(() => city.value?.name ?? (mall.loc ? shortPlace(mall.loc.name || regionName(mall.loc.region)) : t('jb.choose_loc')))
 const ranged = computed(() => !!(spot.value || city.value))
 const rangeName = computed(() => ask.km ? t('jb.range', { km: ask.km }) : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city'))
-const filters = computed(() => (ask.kind ? 1 : 0) + ask.perks.length + (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
-const narrowed = computed(() => !!(ask.cat || ask.q || filters.value))
+const filters = computed(() => (ask.kind ? 1 : 0) + (ask.poster ? 1 : 0) + ask.perks.length + (ask.lang ? 1 : 0) + (Number(ask.minPay) > 0 ? 1 : 0))
+const narrowed = computed(() => !!(ask.ind || ask.cat || ask.q || filters.value))
+// the row: the industries with jobs here (§5.2), the chosen one kept in it
+const indRow = computed(() => {
+  const row = inds.value.map(i => i.code)
+  if (ask.ind && !row.includes(ask.ind)) row.unshift(ask.ind)
+  return row
+})
+// every industry on offer for "全部行业", with its count here
+const allInds = computed(() => (hireTree.value?.industries ?? []).filter(i => i.active).map(i => ({ code: i.code, n: inds.value.find(x => x.code === i.code)?.n ?? 0 })))
+// the kinds of job of the industry chosen, on offer
+const indCats = computed(() => !ask.ind ? [] : (hireTree.value?.cats ?? []).filter(c => c.industry === ask.ind && c.active && cats.value.includes(c.code)).map(c => c.code))
+function pickInd(i: string) { ask.ind = i; ask.cat = ''; showInds.value = false }
 
 let seq = 0
 const asked = (offset: number, isFar = false) => ({
-  lat: spot.value?.lat, lng: spot.value?.lng, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, perks: ask.perks, lang: ask.lang,
+  lat: spot.value?.lat, lng: spot.value?.lng, ind: ask.ind, cat: ask.cat, q: ask.q, sort: ask.sort, kind: ask.kind, poster: ask.poster, perks: ask.perks, lang: ask.lang,
   min_pay: Number(ask.minPay) > 0 ? Math.round(Number(ask.minPay) * 100) : undefined, min_unit: Number(ask.minPay) > 0 ? ask.minUnit : undefined,
   km: ranged.value ? ask.km : undefined, plaza: city.value?.id, far: isFar ? 1 as const : undefined, offset,
 })
@@ -59,7 +75,7 @@ async function load(reset = true) {
     const p = await jobs(asked(reset ? 0 : list.value?.length ?? 0))
     if (n !== seq) return
     list.value = reset ? p.jobs : [...(list.value ?? []), ...p.jobs]
-    more.value = p.more; on.value = p.on; cats.value = p.cats
+    more.value = p.more; on.value = p.on; cats.value = p.cats; inds.value = p.inds ?? []
     if (!p.more && !ask.km && city.value) {
       const f = await jobs(asked(0, true))
       if (n !== seq) return
@@ -77,18 +93,29 @@ async function loadFar() {
   } catch (e) { if (n === seq) error.value = jobError(e) }
   if (n === seq) busy.value = false
 }
-watch(() => [spot.value?.lat, spot.value?.lng, ask.cat, ask.q, ask.sort, ask.km, city.value?.id].join('|'), () => void load())
+watch(() => [spot.value?.lat, spot.value?.lng, ask.ind, ask.cat, ask.q, ask.sort, ask.km, city.value?.id].join('|'), () => void load())
 function pickCity(c: PlazaCity) { pick(c) }
 
 function search() { ask.q = typed.value.trim() }
 function toggle(list: string[], v: string) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v) }
-function resetFilter() { ask.kind = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
+function resetFilter() { ask.kind = ''; ask.poster = ''; ask.perks = []; ask.lang = ''; ask.minPay = '' }
 function applyFilter() { showFilter.value = false; void load() }
 const kmText = (k: number) => k ? `${k} km` : city.value ? t('jb.city_km', { km: city.value.radius_km }) : t('jb.city')
 
 async function goCard() {
   if (!(await loadCustomer())) { void router.push(loginRoute('/me/jobs/card')); return }
   void router.push('/me/jobs/card')
+}
+
+// "发招聘" (§6.1): a store posts in its back office; a company or shop not
+// on the platform signs up free as a business that only hires
+function postAsStore() { showPost.value = false; void router.push('/merchant/hiring') }
+function postAsCompany() { showPost.value = false; void router.push('/signup?from=jobs') }
+// a person, for their home or a one-off job (docs/OPEN_HIRING_DESIGN.md §6.1): signed in first
+async function postAsPerson() {
+  showPost.value = false
+  if (!(await loadCustomer())) { void router.push(loginRoute('/me/hiring/new')); return }
+  void router.push('/me/hiring/new')
 }
 
 async function mine() {
@@ -100,6 +127,7 @@ async function mine() {
 }
 onMounted(async () => {
   void start()
+  void loadHireTree().catch(() => {})
   if (!(await initCity())) void load()
   await mine()
 })
@@ -127,9 +155,15 @@ onActivated(() => { if (shown) void mine(); shown = true })
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9" /><circle cx="16" cy="8" r="2.4" /><circle cx="8" cy="16" r="2.4" /></svg></button>
       </div>
     </div>
-    <nav class="pz-chips" data-testid="jobs-cats">
+    <nav class="pz-chips" data-testid="jobs-inds">
+      <button type="button" :class="{ on: !ask.ind }" @click="pickInd('')">{{ t('jb.all') }}</button>
+      <button v-for="i in indRow" :key="i" type="button" :class="{ on: ask.ind === i }" :data-ind="i" @click="pickInd(i)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i)" /></svg>{{ indName(i) }}</button>
+      <button type="button" data-testid="jobs-all-inds" @click="showInds = true">{{ t('jb.all_inds') }} ›</button>
+    </nav>
+    <nav v-if="indCats.length" class="jcats" data-testid="jobs-cats">
       <button type="button" :class="{ on: !ask.cat }" @click="ask.cat = ''">{{ t('jb.all') }}</button>
-      <button v-for="c in cats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
+      <button v-for="c in indCats" :key="c" type="button" :class="{ on: ask.cat === c }" :data-cat="c" @click="ask.cat = c">{{ catName(c) }}</button>
     </nav>
 
     <div v-if="error" class="banner bad">{{ error }}</div>
@@ -153,12 +187,46 @@ onActivated(() => { if (shown) void mine(); shown = true })
     <CityLinks kind="jobs" />
 
     <template #after>
+      <button v-if="on" type="button" class="pz-fab" data-testid="jobs-post" @click="showPost = true">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>{{ t('jb.post') }}</button>
+      <div v-if="showPost" class="sheet-mask jfilt" @click.self="showPost = false">
+        <div class="sheet" data-testid="jobs-post-sheet">
+          <div class="sheet-head"><b>{{ t('jb.post_title') }}</b></div>
+          <div class="sheet-body posts">
+            <button type="button" class="pick" data-testid="jobs-post-store" @click="postAsStore">
+              <span class="pi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16l-1.5-5h-13zM5 10v10h14V10M10 20v-5h4v5" /></svg></span>
+              <span class="grow"><b>{{ t('jb.post.store') }}</b><small>{{ t('jb.post.store_sub') }}</small></span><span class="go">›</span></button>
+            <button type="button" class="pick" data-testid="jobs-post-company" @click="postAsCompany">
+              <span class="pi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon('office')" /></svg></span>
+              <span class="grow"><b>{{ t('jb.post.company') }}</b><small>{{ t('jb.post.company_sub') }}</small></span><span class="go">›</span></button>
+            <button type="button" class="pick" data-testid="jobs-post-person" @click="postAsPerson">
+              <span class="pi"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon('domestic')" /></svg></span>
+              <span class="grow"><b>{{ t('jb.post.person') }}</b><small>{{ t('jb.post.person_sub') }}</small></span><span class="go">›</span></button>
+            <p class="noagent">{{ t('jb.post.no_agent') }}</p>
+          </div>
+        </div>
+      </div>
+      <div v-if="showInds" class="sheet-mask jfilt" @click.self="showInds = false">
+        <div class="sheet" data-testid="jobs-inds-sheet">
+          <div class="sheet-head"><b>{{ t('jb.all_inds') }}</b><button type="button" class="linkish" @click="showInds = false">{{ t('jb.sc.done') }}</button></div>
+          <div class="sheet-body">
+            <small class="muted">{{ t('jb.all_inds_sub') }}</small>
+            <div class="igrid">
+              <button v-for="i in allInds" :key="i.code" type="button" class="itile" :class="{ on: ask.ind === i.code }" :data-ind="i.code" @click="pickInd(i.code)">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i.code)" /></svg>
+                <span class="tn">{{ indName(i.code) }}</span><small>{{ t('jb.ind_n', { n: i.n }) }}</small></button>
+            </div>
+          </div>
+        </div>
+      </div>
       <div v-if="showFilter" class="sheet-mask jfilt" @click.self="showFilter = false">
         <form class="sheet" data-testid="jobs-filter-sheet" @submit.prevent="applyFilter">
           <div class="sheet-head"><b>{{ t('jb.filter') }}</b></div>
           <div class="sheet-body">
             <h4>{{ t('jb.f.kind') }}</h4>
-            <div class="chips"><button v-for="k in ['full', 'part']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
+            <div class="chips"><button v-for="k in ['full', 'part', 'hourly', 'gig']" :key="k" type="button" :class="{ on: ask.kind === k }" :data-fkind="k" @click="ask.kind = ask.kind === k ? '' : k">{{ t('jb.kind.' + k) }}</button></div>
+            <h4>{{ t('jb.f.poster') }}</h4>
+            <div class="chips"><button v-for="p in ['merchant', 'person']" :key="p" type="button" :class="{ on: ask.poster === p }" :data-fposter="p" @click="ask.poster = ask.poster === p ? '' : p">{{ t('jb.f.poster_' + p) }}</button></div>
             <h4>{{ t('jb.f.min_pay') }}</h4>
             <div class="pay"><input v-model="ask.minPay" type="number" min="0" inputmode="decimal" data-testid="jobs-min-pay" />
               <div class="seg"><button v-for="u in ['hour', 'day', 'month']" :key="u" type="button" :class="{ on: ask.minUnit === u }" @click="ask.minUnit = u">{{ t('jb.unit.' + u) }}</button></div></div>
@@ -208,4 +276,24 @@ onActivated(() => { if (shown) void mine(); shown = true })
 .seg button { border: 0; background: none; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 13px; color: #6b5a48; }
 .seg button.on { background: #fff; color: var(--red, #9b1c1c); }
 .sheet-foot.two { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.pz-chips svg { flex: none; margin-inline-end: 3px; vertical-align: -2px; }
+.jcats { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-top: -4px; }
+.jcats::-webkit-scrollbar { display: none; }
+.jcats button { flex: none; border: 0; background: none; color: #6b5a48; font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.jcats button.on { background: #fff; color: var(--red, #9b1c1c); font-weight: 600; box-shadow: 0 1px 4px rgba(90, 40, 15, .08); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.igrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.itile { display: grid; justify-items: center; gap: 3px; padding: 10px 4px; border: 1px solid #eadbc6; border-radius: 12px; background: #fff; color: #5b4636; font: inherit; font-size: 13.5px; cursor: pointer; }
+.itile svg { color: #b07d2a; }
+.itile .tn { text-align: center; line-height: 1.25; overflow-wrap: anywhere; }
+.itile small { color: var(--muted); font-size: 12px; }
+.itile.on { border: 1.5px solid var(--red, #9b1c1c); background: #fff3ee; color: var(--red, #9b1c1c); }
+.itile.on svg { color: var(--red, #9b1c1c); }
+.posts { display: grid; gap: 10px; }
+.pick { display: flex; align-items: center; gap: 12px; text-align: start; padding: 12px; border: 1px solid #eadbc6; border-radius: 12px; background: #fff; font: inherit; color: var(--ink); cursor: pointer; }
+.pick .pi { flex: none; width: 38px; height: 38px; border-radius: 10px; background: #fbf1df; color: #b07d2a; display: grid; place-items: center; }
+.pick b { display: block; font-size: 15px; }
+.pick small { display: block; color: #8a6d4f; font-size: 12.5px; line-height: 1.4; }
+.pick .go { flex: none; color: var(--muted); font-size: 20px; }
+.noagent { margin: 2px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
 </style>

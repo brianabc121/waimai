@@ -47,16 +47,59 @@ var hireAbroadWords = []string{
 	"abroad", "overseasjob", "workoverseas", "airticket", "flightticket", "freeflight",
 }
 
+// hireBannedWords are the work the channel does not take
+// (docs/OPEN_HIRING_DESIGN.md §7.1), by the number of its rule: a job
+// saying one is sent back. 9, work abroad, is hireAbroadWords.
+var hireBannedWords = map[int][]string{
+	// orders faked, likes, "tasks" paid back
+	1: {"刷单", "刷好评", "刷信誉", "点赞返现", "点赞赚钱", "做任务返利", "做任务赚钱", "充值解锁", "垫付任务", "垫付返款",
+		"clickfarm", "likeandearn", "taskcommission", "brushingorders"},
+	// work from home, online, a phone is all it takes
+	2: {"在家兼职", "居家兼职", "居家办公", "线上兼职", "网上兼职", "网络兼职", "打字员", "手机就能做", "手机兼职", "足不出户",
+		"workfromhome", "workathome", "homebasedjob", "onlinejob", "typingjob"},
+	// money or parcels passed on, a bank card lent
+	3: {"代收款", "代收货款转", "代转账", "借银行卡", "出借银行卡", "租银行卡", "出租账户", "出租银行卡", "收包裹转寄", "代收包裹",
+		"moneymule", "rentyouraccount", "lendyourcard", "reshipping"},
+	// gambling, online scams
+	4: {"博彩", "网赌", "菠菜", "pogo", "线上赌场", "网上赌场", "赌场客服", "海外客服", "onlinecasino", "onlinegambling"},
+	// hostesses, escorts, "massage" of another kind
+	5: {"陪酒", "陪聊", "伴游", "夜场公主", "私密按摩", "特殊服务", "包夜", "escortservice", "escortgirl", "hostessbar", "sugardaddy", "happyending"},
+	// pyramid schemes, paying to join
+	6: {"招商加盟", "发展下线", "团队计酬", "交钱入会", "入会费", "买产品上岗", "拉人头", "mlm", "pyramidscheme", "recruitdownline", "joiningfee"},
+	// lending, trading calls
+	7: {"放贷", "炒币带单", "外汇喊单", "带单老师", "资金盘", "cryptosignals", "forexsignals", "loanshark"},
+	// the body, cheating, false papers
+	8: {"代孕", "卖卵", "捐卵", "有偿捐精", "卖肾", "代考", "办假证", "假证件", "surrogacy", "surrogatemother", "eggdonor", "spermdonor", "fakeid"},
+	// hiring for others
+	10: {"代招", "帮别的公司招", "劳务派遣", "人力外包", "代理招聘", "manpoweragency", "outsourcedlabor", "recruitmentagency"},
+}
+
+// hireBannedOrder is the order the rules are read in.
+var hireBannedOrder = []int{1, 2, 3, 4, 5, 6, 7, 8, 10}
+
+// hireHoldWords are what is often fine and often a scam (§7.1): the job
+// waits for the platform's look.
+var hireHoldWords = []string{
+	"日结", "网店运营", "远程办公", "远程工作", "游戏公司", "娱乐公司", "游戏客服", "模特", "按摩", "推拿", "销售代理", "业务代理", "代理商",
+	"催收", "贷款顾问", "试药", "临床试验", "药物试验", "办证", "中介",
+	"dailypay", "remotework", "remotejob", "gamingcompany", "model", "massage", "salesagent", "debtcollect", "loanofficer", "clinicaltrial",
+}
+
 // hireCheck is what the checks of a job found (§7.2: the list beside the form).
 type hireCheck struct {
 	Fee     []string
 	Discrim []string
 	Abroad  []string
 	Contact string
+	// Banned: work the channel does not take, Rule the first rule it breaks;
+	// Hold: what makes the platform look first
+	Banned []string
+	Rule   int
+	Hold   []string
 }
 
 func (c *hireCheck) blocked() bool {
-	return len(c.Fee) > 0 || len(c.Discrim) > 0 || len(c.Abroad) > 0 || c.Contact != ""
+	return len(c.Fee) > 0 || len(c.Discrim) > 0 || len(c.Abroad) > 0 || c.Contact != "" || len(c.Banned) > 0
 }
 
 func wordsIn(n string, words []string) []string {
@@ -85,6 +128,15 @@ func checkJobText(text string) *hireCheck {
 	if m := hireAgeRe.FindString(s); m != "" {
 		out.Discrim = append(out.Discrim, strings.TrimSpace(m))
 	}
+	for _, rule := range hireBannedOrder {
+		if found := wordsIn(n, hireBannedWords[rule]); len(found) > 0 {
+			if out.Rule == 0 {
+				out.Rule = rule
+			}
+			out.Banned = append(out.Banned, found...)
+		}
+	}
+	out.Hold = wordsIn(n, hireHoldWords)
 	return out
 }
 

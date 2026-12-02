@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,6 +61,14 @@ type PageHead struct {
 	OGType      string
 	Article     *OGArticle
 	LargeImages bool
+	// Kind is what sort of page it is (store, mall, city, jobs, job,
+	// market, plaza, post, news) and BrandID the store's brand on a store's
+	// page: what AI visits and crawler reads are counted by (GEO_DESIGN §5).
+	Kind    string
+	BrandID int64
+	// Facts are what a store's page says about it (docs/GEO_DESIGN.md §6):
+	// the merchant's "AI 读到的本店资料" shows them.
+	Facts *StoreFacts
 	// person is the handle of a person's page, and privacy what their
 	// settings were when it was made: a page kept for a while is made again
 	// once they change (review 2e50bcc M06; PageCurrent).
@@ -174,37 +183,53 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 		p.lang = "en"
 	}
 	var h *PageHead
+	kind := ""
 	switch {
 	case m != nil:
+		kind = "store"
 		h, err = p.store(m[1])
 	case jobs:
+		kind = "jobs"
 		h, err = p.jobs()
 	case jm != nil:
+		kind = "job"
 		id, _ := strconv.ParseInt(jm[1], 10, 64)
 		h, err = p.job(id)
 	case mp != nil:
+		kind = "city"
 		h, err = p.placePage("mall", mp)
 	case jp != nil:
+		kind = "jobs"
 		h, err = p.placePage("jobs", jp)
 	case market:
+		kind = "market"
 		h, err = p.marketHome()
 	case kp != nil:
+		kind = "market"
 		h, err = p.placePage("market", kp)
 	case lm != nil:
+		kind = "market"
 		id, _ := strconv.ParseInt(lm[1], 10, 64)
 		h, err = p.listing(id)
 	case zp != nil:
+		kind = "plaza"
 		h, err = p.plaza(zp[1], zp[2])
 	case up != nil:
+		kind = "plaza"
 		h, err = p.person(up[1])
 	case nw != nil:
+		kind = "news"
 		h, err = p.news(nw)
 	default:
+		kind = "post"
 		id, _ := strconv.ParseInt(pm[1], 10, 64)
 		h, err = p.post(id)
 	}
 	if err != nil || h == nil {
 		return h, err
+	}
+	if h.Kind == "" {
+		h.Kind = kind
 	}
 	if a.SiteNoIndex() {
 		h.Robots = robotsNoIndex
@@ -336,7 +361,7 @@ func (p *page) store(slug string) (*PageHead, error) {
 func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	home := a.home(b, p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(home, p.urlLang), Lang: p.lang, Kind: "store", BrandID: b.ID}
 	sf, err := a.StorefrontOf(ctx, b.Slug, b.ID)
 	if err != nil {
 		return nil, err
@@ -365,6 +390,9 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	in := ""
 	if place := firstOf(br.District, br.City); place != "" {
 		in = p.t("sys.seo.store_in", "place", place)
+	}
+	if b.HireOnly {
+		return p.hireOnlyPage(h, b, sf, name, in, here)
 	}
 	services := p.services(br.DeliveryEnabled, br.PickupEnabled)
 	hours := p.hours(br.OpenTime, br.CloseTime)
@@ -445,6 +473,12 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	if sf.Rating.Count >= 5 {
 		v.Rating = fmt.Sprintf("★%.1f (%d)", sf.Rating.Average, sf.Rating.Count)
 	}
+	// the glance, the facts and what customers wrote (GEO_DESIGN §6.2, §6.3)
+	facts, err := p.storeFacts(sf, true)
+	if err != nil {
+		return nil, err
+	}
+	h.Facts, v.Glance = facts, facts.Glance
 	v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.hours"), Text: hours})
 	if services != "" {
 		v.Facts = append(v.Facts, fsFact{Text: services})
@@ -454,6 +488,17 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	}
 	if br.Phone != "" {
 		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.phone"), Text: br.Phone, Href: telHref(br.Phone)})
+	}
+	for _, f := range facts.Facts {
+		v.Facts = append(v.Facts, fsFact{Label: f.Label, Text: f.Text})
+	}
+	if len(facts.reviews) > 0 {
+		v.ReviewsLabel = p.t("sys.geo.reviews")
+		for _, r := range facts.reviews {
+			stars := max(1, min(5, r.Rating))
+			v.Reviews = append(v.Reviews, fsReview{Stars: strings.Repeat("★", stars) + strings.Repeat("☆", 5-stars),
+				Name: r.Name, Date: r.Date, Text: r.Text})
+		}
 	}
 	from := p.t("sys.seo.cm.from")
 	pics := 0
@@ -495,7 +540,93 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	switch {
 	case offers:
 	case here:
-		h.JSONLD = p.storeLD(h, b, sf, items, cuisine, logo, cover)
+		h.JSONLD = p.storeLD(h, b, sf, facts, cuisine, logo, cover)
+	case !p.site.OwnSite():
+		var ld []fsLink
+		for _, c := range crumbs {
+			ld = append(ld, fsLink{Text: c.Text, Href: a.mallOrigin(p.reqOrigin) + c.Href})
+		}
+		h.JSONLD = breadcrumbs(append(ld, fsLink{Text: name, Href: p.self()}))
+	}
+	return h, nil
+}
+
+// hireOnlyPage is the small page of a merchant who only hires
+// (docs/OPEN_HIRING_DESIGN.md §5.3, §10): its name, industry and district,
+// what it says of itself and the jobs it has out; no hours, no goods. Its
+// structured data is the organization; the jobs carry JobPosting.
+func (p *page) hireOnlyPage(h *PageHead, b *pageBrand, sf *Storefront, name, in string, here bool) (*PageHead, error) {
+	a, ctx := p.a, p.ctx
+	br := sf.Branch
+	jobs, err := a.StoreJobs(ctx, b.Slug)
+	if err != nil {
+		return nil, err
+	}
+	industry := p.t("sys.seo.ind." + IndustryOf(br.BusinessType))
+	h.Title = name + in + " · " + p.t("sys.seo.ho.hiring")
+	titles := make([]string, 0, 3)
+	for _, j := range jobs {
+		if len(titles) < 3 {
+			titles = append(titles, j.Title)
+		}
+	}
+	h.Description = p.t("sys.seo.ho.desc", "store", name, "in", in, "industry", industry)
+	if len(titles) > 0 {
+		h.Description += " " + p.t("sys.seo.ho.jobs", "jobs", strings.Join(titles, p.t("sys.seo.sep")))
+	}
+	if intro := oneLine(firstOf(br.IntroTr, br.Intro)); intro != "" {
+		h.Description += " " + intro
+	}
+	h.Description = seoClip(h.Description, p.lang)
+	h.SiteName = name
+	if !p.site.OwnSite() {
+		h.SiteName = p.t("sys.seo.brand")
+	}
+	tpl := sf.Templates["delivery"]
+	logo, cover := p.abs(tpl.LogoURL), p.abs(tpl.CoverURL)
+	h.OGTitle, h.OGDescription, h.OGURL, h.OGImage = name, h.Description, firstOf(h.Canonical, p.self()), firstOf(cover, logo)
+	h.Preload = cover
+
+	v := fsStore{Name: name, Place: strings.Join(nonEmpty(br.District, br.City), " · "), Kinds: industry,
+		Hero: cover, Logo: logo, Intro: firstOf(br.IntroTr, br.Intro)}
+	var crumbs []fsLink // in the mall: 招聘 › the merchant
+	if !p.site.OwnSite() {
+		crumbs = []fsLink{{Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")}}
+		v.Crumbs = crumbs
+	}
+	v.Facts = append(v.Facts, fsFact{Text: p.t("sys.seo.ho.merchant")})
+	if br.Address != "" {
+		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.address"), Text: br.Address})
+	}
+	v.JobsLabel = p.t("sys.seo.jb.store_jobs")
+	for _, j := range jobs {
+		v.Jobs = append(v.Jobs, fsLink{Text: j.Title + " · " + p.pay(j.PayMin, j.PayMax, j.PayUnit, j.Currency), Href: p.local(fmt.Sprintf("/jobs/%d", j.ID))})
+	}
+	h.Body = render(fsStoreTpl, v)
+
+	switch {
+	case here:
+		org := map[string]any{"@type": "Organization", "@id": h.Canonical + "#org", "name": name, "url": h.Canonical}
+		if br.NameEn != "" && br.NameEn != name {
+			org["alternateName"] = br.NameEn
+		}
+		if logo != "" {
+			org["logo"] = logo
+		}
+		if same, err := a.brandSameAs(ctx, b.ID); err == nil && len(same) > 0 {
+			org["sameAs"] = same
+		}
+		addr := map[string]any{"@type": "PostalAddress"}
+		for k, v := range map[string]string{"streetAddress": br.Address, "addressLocality": br.City, "addressRegion": br.Province,
+			"postalCode": br.PostalCode, "addressCountry": br.CountryCode} {
+			if v != "" {
+				addr[k] = v
+			}
+		}
+		if len(addr) > 1 {
+			org["address"] = addr
+		}
+		h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{org}}
 	case !p.site.OwnSite():
 		var ld []fsLink
 		for _, c := range crumbs {
@@ -638,7 +769,7 @@ func (a *App) pagePosts(ctx context.Context, brandID int64) ([]pagePost, error) 
 func (p *page) mallHome() (*PageHead, error) {
 	a, ctx := p.a, p.ctx
 	mall := a.mallOrigin(p.reqOrigin)
-	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang}
+	h := &PageHead{Status: http.StatusOK, Canonical: langURL(mall+"/", p.urlLang), Lang: p.lang, Kind: "mall"}
 	rules, err := a.seoRules(ctx)
 	if err != nil {
 		return nil, err
@@ -659,16 +790,15 @@ func (p *page) mallHome() (*PageHead, error) {
 		var s store
 		var plaza int64
 		var nameEn string
-		if err := rows.Scan(&b.ID, &b.Slug, &b.StoreNo, &b.Main, &b.Active, &b.Preparing, &b.Suspended, &b.Domain,
-			&plaza, &s.name, &nameEn); err != nil {
+		if err := rows.Scan(b.dest(&plaza, &s.name, &nameEn)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if !b.Main {
 			b.Domain = ""
 		}
-		if !b.indexable() || plaza == 0 {
-			continue
+		if !b.indexable() || plaza == 0 || b.HireOnly {
+			continue // the mall's stores sell (a merchant who only hires is in the jobs)
 		}
 		if p.lang != "zh" && p.lang != "zh-Hant" && nameEn != "" {
 			s.name = nameEn
@@ -733,10 +863,59 @@ func (p *page) mallHome() (*PageHead, error) {
 	}
 	h.Body = render(fsMallTpl, v)
 	h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{
-		map[string]any{"@type": "WebSite", "@id": mall + "/#website", "url": mall + "/", "name": brand, "inLanguage": hreflang(p.lang)},
-		map[string]any{"@type": "Organization", "@id": mall + "/#org", "name": brand, "url": mall + "/"},
+		map[string]any{"@type": "WebSite", "@id": mall + "/#website", "url": mall + "/", "name": brand, "inLanguage": hreflang(p.lang),
+			"publisher": map[string]any{"@id": p.platformOrgID()}},
+		p.platformOrg(),
 	}}
 	return h, nil
+}
+
+// The platform's names (docs/GEO_DESIGN.md §11.1, Q2): the same everywhere,
+// on the company website too (site/src/brand.ts).
+const platformNameEn = "Hippo Order"
+
+var platformNames = map[string]string{"zh": "河马点餐系统", "zh-Hant": "河馬點餐系統"}
+
+// platformOrgID is the platform as one organisation (§11.2): the company
+// website's #org when there is one (SITE_URL), so the website, the mall
+// and the news are one thing to search engines and AI; the mall's otherwise.
+func (p *page) platformOrgID() string {
+	if p.a.SiteURL != "" {
+		return p.a.SiteURL + "/#org"
+	}
+	return p.a.mallOrigin(p.reqOrigin) + "/#org"
+}
+
+// platformOrg is the platform's Organization: its names, its logo, and the
+// pages that are also it — the mall, when the website is its home, and the
+// platform's other pages the platform lists (SEORules.SameAs).
+func (p *page) platformOrg() map[string]any {
+	a := p.a
+	mall := a.mallOrigin(p.reqOrigin)
+	name := firstOf(platformNames[p.lang], platformNameEn)
+	alt := []string{}
+	for _, n := range []string{"河马点餐", "河马点餐系统", platformNameEn} {
+		if n != name {
+			alt = append(alt, n)
+		}
+	}
+	home := mall + "/"
+	if a.SiteURL != "" {
+		home = a.SiteURL + "/"
+	}
+	org := map[string]any{"@type": "Organization", "@id": p.platformOrgID(), "name": name, "alternateName": alt, "url": home,
+		"logo": map[string]any{"@type": "ImageObject", "url": mall + "/icons/hippo-512.png", "width": 512, "height": 512}}
+	same := []string{}
+	if a.SiteURL != "" {
+		same = append(same, mall+"/")
+	}
+	if rules, err := a.seoRules(p.ctx); err == nil {
+		same = append(same, rules.SameAs...)
+	}
+	if len(same) > 0 {
+		org["sameAs"] = same
+	}
+	return org
 }
 
 // ---- jobs ----
@@ -762,8 +941,9 @@ func (p *page) jobs() (*PageHead, error) {
 		return nil, err
 	}
 	var countries []string
-	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT b.country_code), '{}') FROM hire_posts j JOIN branches b ON b.id = j.branch_id
-		WHERE j.status = 'published' AND j.phase = 'open' AND coalesce(b.country_code, '') <> ''`).Scan(&countries); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT c), '{}') FROM (SELECT CASE WHEN j.poster = 'person' THEN j.country_code ELSE b.country_code END c
+		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.status = 'published' AND j.phase = 'open') x WHERE coalesce(c, '') <> ''`).
+		Scan(&countries); err != nil {
 		return nil, err
 	}
 	langs := indexLangs(countries, nil)
@@ -835,6 +1015,9 @@ func (p *page) job(id int64) (*PageHead, error) {
 		// filled, closed or out of date: shown, not listed, no JobPosting (§5.4)
 		h.Robots = robotsNoIndex
 	}
+	if d.Store.Person {
+		return p.personJob(h, d)
+	}
 	br, err := a.BranchByID(ctx, d.branchID)
 	if err != nil {
 		return nil, err
@@ -874,6 +1057,10 @@ func (p *page) job(id int64) (*PageHead, error) {
 	}
 	for _, s := range d.Shifts {
 		hours = append(hours, s.Name+" "+s.Start+"–"+s.End)
+	}
+	// a one-off job: its days (docs/OPEN_HIRING_DESIGN.md §6.2)
+	for _, g := range d.GigDates {
+		hours = append(hours, g.Date+" "+g.Start+"–"+g.End)
 	}
 	if d.HoursNote != "" {
 		hours = append(hours, d.HoursNote)
@@ -918,6 +1105,69 @@ func (p *page) job(id int64) (*PageHead, error) {
 	if open {
 		h.JSONLD = p.jobLD(d, br, store, storeHref, perks, langs, hours)
 	}
+	return h, nil
+}
+
+// personJob is the page of a job a person posted (docs/OPEN_HIRING_DESIGN.md
+// §10): listed like the others, but with the area only, no link to the
+// poster and no JobPosting (there is no company to name).
+func (p *page) personJob(h *PageHead, d *JobDetail) (*PageHead, error) {
+	place := strings.Join(nonEmpty(d.Store.District, d.Store.City), " · ")
+	in := ""
+	if pl := firstOf(d.Store.District, d.Store.City); pl != "" {
+		in = p.t("sys.seo.store_in", "place", pl)
+	}
+	pay := p.pay(d.PayMin, d.PayMax, d.PayUnit, d.Currency)
+	kind := p.t("sys.seo.jb.kind." + d.Kind)
+	h.Title = p.t("sys.seo.job_title", "title", d.Title, "store", d.Store.Name, "in", in)
+	h.Description = seoClip(strings.Join(nonEmpty(kind, pay, place, oneLine(d.Body)), " · "), p.lang)
+	h.SiteName, h.OGTitle, h.OGDescription, h.OGURL = p.t("sys.seo.brand"), h.Title, h.Description, h.Canonical
+	if len(d.Photos) > 0 {
+		h.OGImage = p.abs(d.Photos[0].URL)
+	}
+	var perks, langs, hours []string
+	for _, k := range d.Perks {
+		perks = append(perks, p.t("sys.seo.jb.perk."+k))
+	}
+	for _, l := range d.Langs {
+		langs = append(langs, p.t("sys.seo.jb.lang."+l.Code)+" ("+p.t("sys.seo.jb.level."+l.Level)+")")
+	}
+	if d.DaysWeek > 0 {
+		hours = append(hours, p.t("sys.seo.jb.days_week", "n", strconv.Itoa(d.DaysWeek)))
+	}
+	if d.HoursWeek > 0 {
+		hours = append(hours, p.t("sys.seo.jb.hours_week", "n", strconv.Itoa(d.HoursWeek)))
+	}
+	for _, g := range d.GigDates {
+		hours = append(hours, g.Date+" "+g.Start+"–"+g.End)
+	}
+	if d.HoursNote != "" {
+		hours = append(hours, d.HoursNote)
+	}
+	sep := p.t("sys.seo.sep")
+	v := fsJobPage{Title: d.Title, Store: fsLink{Text: d.Store.Name + " · " + p.t("sys.seo.jb.person")},
+		Line:    strings.Join(nonEmpty(kind, p.t("sys.seo.jb.headcount", "n", strconv.Itoa(d.Headcount))), " · "),
+		Pay:     pay + suffix(" · ", d.PayNote),
+		Crumbs:  []fsLink{{Text: p.t("sys.seo.ot.t.mall"), Href: p.local("/")}, {Text: p.t("sys.seo.jb.title"), Href: p.local("/jobs")}},
+		BodyTag: p.t("sys.seo.jb.body"), Body: d.Body}
+	add := func(label, text string) {
+		if text != "" {
+			v.Facts = append(v.Facts, fsFact{Label: label, Text: text})
+		}
+	}
+	add(p.t("sys.seo.jb.place"), place)
+	add(p.t("sys.seo.jb.hours"), strings.Join(hours, sep))
+	add(p.t("sys.seo.jb.perks"), strings.Join(perks, sep))
+	add(p.t("sys.seo.jb.langs"), strings.Join(langs, sep))
+	add(p.t("sys.seo.jb.experience"), p.t("sys.seo.jb.exp."+d.Experience))
+	add(p.t("sys.seo.jb.permit"), p.t("sys.seo.jb.permit."+d.Permit))
+	v.Facts = append(v.Facts, fsFact{Text: p.t("sys.seo.jb.expires", "day", d.Expires.UTC().Format("2006-01-02"))})
+	for i, ph := range d.Photos {
+		if i < 3 {
+			v.Photos = append(v.Photos, p.abs(ph.URL))
+		}
+	}
+	h.Body = render(fsJobTpl, v)
 	return h, nil
 }
 
@@ -1044,7 +1294,7 @@ func (p *page) post(id int64) (*PageHead, error) {
 var ldStoreTypes = map[string]string{"quick": "FastFoodRestaurant", "full": "Restaurant", "tea": "CafeOrCoffeeShop",
 	"bakery": "Bakery", "mart": "GroceryStore", "other": "FoodEstablishment"}
 
-func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item, cuisine []string, logo, cover string) any {
+func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFacts, cuisine []string, logo, cover string) any {
 	br := sf.Branch
 	url := h.Canonical
 	name := firstOf(br.NameTr, br.Name)
@@ -1088,6 +1338,31 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item,
 		"dayOfWeek": []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}, "opens": opens, "closes": closes}}
 	if len(cuisine) > 0 {
 		st["servesCuisine"] = cuisine
+	}
+	// what the glance and the facts say (docs/GEO_DESIGN.md §6.5): the same lists, the same price range
+	if len(facts.payEn) > 0 {
+		st["paymentAccepted"] = strings.Join(facts.payEn, ", ")
+	}
+	if facts.PriceRange != "" {
+		st["priceRange"] = facts.PriceRange
+	}
+	var tags []string
+	for _, c := range StaffLangs {
+		if t := staffLangTags[c]; slices.Contains(facts.StaffLangs, c) && !slices.Contains(tags, t) {
+			tags = append(tags, t)
+		}
+	}
+	if len(tags) > 0 {
+		st["knowsLanguage"] = tags
+	}
+	var amenities []any
+	for _, c := range StoreFeatures {
+		if slices.Contains(facts.Features, c) {
+			amenities = append(amenities, map[string]any{"@type": "LocationFeatureSpecification", "name": featureNamesEn[c], "value": true})
+		}
+	}
+	if len(amenities) > 0 {
+		st["amenityFeature"] = amenities
 	}
 	if sf.Rating.Count >= 5 {
 		st["aggregateRating"] = map[string]any{"@type": "AggregateRating", "ratingValue": math.Round(sf.Rating.Average*10) / 10,
@@ -1144,7 +1419,13 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, items []*Item,
 	if br.NameEn != "" && br.NameEn != name {
 		site["alternateName"] = br.NameEn
 	}
-	return map[string]any{"@context": "https://schema.org", "@graph": []any{site, st}}
+	// the page itself: about the store, and when it last changed (§6.5)
+	wp := map[string]any{"@type": "WebPage", "@id": url, "url": url, "name": h.Title, "inLanguage": hreflang(p.lang),
+		"isPartOf": map[string]any{"@id": url + "#website"}, "mainEntity": map[string]any{"@id": url + "#store"}}
+	if facts.updatedAt != nil {
+		wp["dateModified"] = facts.updatedAt.UTC().Format(time.RFC3339)
+	}
+	return map[string]any{"@context": "https://schema.org", "@graph": []any{site, st, wp}}
 }
 
 // ldPrice is a price as structured data writes it: 280.00, or 3000 in a
@@ -1158,7 +1439,10 @@ func ldPrice(minor int64, currency string) string {
 	return fmt.Sprintf("%d.%02d", minor/100, minor%100)
 }
 
-var jobKinds = map[string]string{"full": "FULL_TIME", "part": "PART_TIME", "hourly": "PART_TIME"}
+var jobKinds = map[string]string{"full": "FULL_TIME", "part": "PART_TIME", "hourly": "PART_TIME", "gig": "TEMPORARY"}
+
+// payUnits are schema.org's units of pay; pay by the job has none, and the
+// job's page then says it in words only.
 var payUnits = map[string]string{"hour": "HOUR", "day": "DAY", "month": "MONTH"}
 
 func (p *page) jobLD(d *JobDetail, br *Branch, store, storeHref string, perks, langs, hours []string) any {
@@ -1188,19 +1472,20 @@ func (p *page) jobLD(d *JobDetail, br *Branch, store, storeHref string, perks, l
 			addr[k] = v
 		}
 	}
-	unit := payUnits[d.PayUnit]
-	value := map[string]any{"@type": "QuantitativeValue", "minValue": float64(d.PayMin) / 100, "unitText": unit}
-	if d.PayMax > d.PayMin {
-		value["maxValue"] = float64(d.PayMax) / 100
-	}
 	jp := map[string]any{"@context": "https://schema.org", "@type": "JobPosting", "title": d.Title, "description": desc.String(),
 		"datePosted": d.At.In(br.location()).Format("2006-01-02"), "validThrough": d.Expires.In(br.location()).Format(time.RFC3339),
 		"employmentType": jobKinds[d.Kind], "hiringOrganization": org,
 		"jobLocation":      map[string]any{"@type": "Place", "address": addr},
-		"baseSalary":       map[string]any{"@type": "MonetaryAmount", "currency": d.Currency, "value": value},
 		"directApply":      true,
 		"identifier":       map[string]any{"@type": "PropertyValue", "name": store, "value": strconv.FormatInt(d.ID, 10)},
 		"totalJobOpenings": d.Headcount}
+	if unit := payUnits[d.PayUnit]; unit != "" {
+		value := map[string]any{"@type": "QuantitativeValue", "minValue": float64(d.PayMin) / 100, "unitText": unit}
+		if d.PayMax > d.PayMin {
+			value["maxValue"] = float64(d.PayMax) / 100
+		}
+		jp["baseSalary"] = map[string]any{"@type": "MonetaryAmount", "currency": d.Currency, "value": value}
+	}
 	if len(hours) > 0 {
 		jp["workHours"] = strings.Join(hours, ", ")
 	}

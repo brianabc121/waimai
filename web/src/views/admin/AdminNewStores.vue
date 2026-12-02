@@ -4,7 +4,8 @@
 // those with warning signs first, and a drawer to act on one.
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
-import { money, t } from '../../i18n'
+import { has, money, t } from '../../i18n'
+import { indName, loadHireTree } from '../../jobs'
 import { setAdminView } from '../../session'
 import Pager from './Pager.vue'
 import { resumeMerchant, suspendMerchant } from './merchantActions'
@@ -27,7 +28,7 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
 }
-onMounted(load)
+onMounted(() => { void loadHireTree().catch(() => {}); void load() })
 let timer = 0
 watch(q, () => { clearTimeout(timer); timer = window.setTimeout(() => { page.value = 1; void load() }, 250) })
 function pick(s: string) { show.value = s; page.value = 1; void load() }
@@ -112,6 +113,8 @@ const limits = computed(() => {
     stored: t(l.stored_value ? 'nsa.d.stored_on' : 'nsa.d.stored_off') })
 })
 const fromText = (f: string) => (f ? t('nsa.d.from', { from: t('nsa.from.' + f) }) : '')
+// what it picked when signing up: a kind of food store, or an industry (docs/OPEN_HIRING_DESIGN.md §4.2)
+const typeName = (bt: string) => (bt ? has('nsa.t.' + bt) ? t('nsa.t.' + bt) : indName(bt) : '—')
 const intro = computed(() => t('nsa.intro.new', { n: props.newDays }))
 defineExpose({ load })
 const today = computed(() => list.value?.today)
@@ -148,7 +151,8 @@ const today = computed(() => list.value?.today)
         <tbody>
           <tr v-for="r in list?.items ?? []" :key="r.merchant_id" class="click" :class="{ hot: r.flags.length }" data-testid="ns-row" :data-store="r.name"
             @click="view(r)">
-            <td><b><span :title="r.country_code">{{ flagOf(r.country_code) }}</span> {{ r.name }}</b><div class="small muted mono">/s/{{ r.slug }}</div></td>
+            <td><b><span :title="r.country_code">{{ flagOf(r.country_code) }}</span> {{ r.name }}</b>
+              <span v-if="r.hire_only" class="tag" data-testid="ns-hire-only">{{ t('nsa.hire_only') }}</span><div class="small muted mono">/s/{{ r.slug }}</div></td>
             <td class="num">{{ when(r.created_at) }}</td>
             <td><div class="nsa-prog"><i><b :style="{ width: pct(r) + '%' }"></b></i><span class="num">{{ r.done }}/{{ r.total }}</span></div>
               <div v-if="!r.opened_at && r.next" class="small muted">{{ t('nsa.stuck', { step: t('nsa.step.' + r.next) }) }}</div></td>
@@ -177,7 +181,7 @@ const today = computed(() => list.value?.today)
           <div class="nsa-preview">
             <div class="cover" :style="d.cover_url ? { backgroundImage: `url(${d.cover_url})` } : {}"></div>
             <div class="body">
-              <b>{{ d.branch_name }}</b><span class="muted"> · {{ d.business_type ? t('nsa.t.' + d.business_type) : '—' }} · {{ t('nsa.d.n_goods', { n: d.items }) }}</span>
+              <b>{{ d.branch_name }}</b><span class="muted"> · {{ typeName(d.business_type) }}<template v-if="d.hire_only"> · {{ t('nsa.hire_only') }}</template> · {{ t('nsa.d.n_goods', { n: d.items }) }}</span>
               <div class="small muted nsa-goods">{{ goods || t('nsa.d.no_goods') }}</div>
             </div>
           </div>

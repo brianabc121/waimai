@@ -38,8 +38,10 @@ const (
 )
 
 var (
-	hireKinds      = []string{"full", "part", "hourly"}
-	hireUnits      = []string{"hour", "day", "month"}
+	// gig: one-off work on given days (docs/OPEN_HIRING_DESIGN.md §6.2),
+	// the only kind paid by the job
+	hireKinds      = []string{"full", "part", "hourly", "gig"}
+	hireUnits      = []string{"hour", "day", "month", "job"}
 	hireExperience = []string{"any", "1y", "3y"}
 	hirePermits    = []string{"have", "help"}
 	hireLangLevels = []string{"speak", "fluent"}
@@ -51,6 +53,20 @@ type JobShift struct {
 	Start string `json:"start"`
 	End   string `json:"end"`
 }
+
+// GigDate is a day of a one-off job, from when to when.
+type GigDate struct {
+	Date  string `json:"date"` // YYYY-MM-DD
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// gigDatesMax days of a one-off job; gigHoursGuess the hours a job paid by
+// the job is taken to last when it does not say (§6.3)
+const (
+	gigDatesMax   = 14
+	gigHoursGuess = 4
+)
 
 // JobLang is a language a job asks for, and how well.
 type JobLang struct {
@@ -80,16 +96,24 @@ type JobIn struct {
 	Body       string      `json:"body"`
 	Lang       string      `json:"lang"`
 	Photos     []PostMedia `json:"photos"`
+	// a one-off job's days and about how many hours it takes (§6.2)
+	GigDates []GigDate `json:"gig_dates"`
+	GigHours int       `json:"gig_hours"`
 }
 
 // perHour puts pay on one scale to compare it: a day of 8 hours, a month
-// of 26 days.
-func perHour(amount int64, unit string) float64 {
+// of 26 days, a job of the hours it says (or four, §6.3).
+func perHour(amount int64, unit string, gigHours int) float64 {
 	switch unit {
 	case "day":
 		return float64(amount) / 8
 	case "month":
 		return float64(amount) / 208
+	case "job":
+		if gigHours <= 0 {
+			gigHours = gigHoursGuess
+		}
+		return float64(amount) / float64(gigHours)
 	}
 	return float64(amount)
 }
@@ -111,9 +135,11 @@ func (in *JobIn) clean(perks []string) error {
 		return ErrValidation("full time, part time or by the hour")
 	case in.Headcount < 1 || in.Headcount > 20:
 		return ErrValidation("hire 1 to 20 people")
-	case in.PayMin <= 0 || in.PayMax < in.PayMin || !slices.Contains(hireUnits, in.PayUnit):
-		// Q17: the pay is a range, never "to be agreed"
+	case in.PayMin <= 0 || in.PayMax < in.PayMin || !slices.Contains(hireUnits, in.PayUnit) || in.PayUnit == "job" && in.Kind != "gig":
+		// Q17: the pay is a range, never "to be agreed"; by the job only a one-off job
 		return Err(http.StatusUnprocessableEntity, "PAY_RANGE", "give the pay from and to, by the hour, the day or the month")
+	case in.Kind == "gig" && in.PayUnit == "month":
+		return Err(http.StatusUnprocessableEntity, "PAY_RANGE", "a one-off job is paid by the hour, the day or the job")
 	case in.PayMax > in.PayMin*5:
 		return Err(http.StatusUnprocessableEntity, "PAY_RANGE", "the top of the pay is at most five times its bottom")
 	case utf8.RuneCountInString(in.PayNote) > 40, utf8.RuneCountInString(in.HoursNote) > 60:
@@ -179,7 +205,54 @@ func (in *JobIn) clean(perks []string) error {
 	if !IsLang(in.Lang) {
 		in.Lang = ""
 	}
+	return in.cleanGig()
+}
+
+// cleanGig checks a one-off job's days (§6.2): one to fourteen, from
+// yesterday (a store a time zone behind) to half a year away, in order;
+// every other kind has none.
+func (in *JobIn) cleanGig() error {
+	if in.Kind != "gig" {
+		in.GigDates, in.GigHours = []GigDate{}, 0
+		return nil
+	}
+	if len(in.GigDates) == 0 || len(in.GigDates) > gigDatesMax {
+		return Err(http.StatusUnprocessableEntity, "GIG_DATES", fmt.Sprintf("a one-off job says its days: 1 to %d", gigDatesMax))
+	}
+	if in.GigHours < 1 || in.GigHours > 24 {
+		return Err(http.StatusUnprocessableEntity, "GIG_DATES", "say about how many hours the job takes")
+	}
+	from := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	to := time.Now().UTC().AddDate(0, 0, 183).Format("2006-01-02")
+	seen := map[string]bool{}
+	for _, d := range in.GigDates {
+		if _, err := time.Parse("2006-01-02", d.Date); err != nil || d.Date < from || d.Date > to || seen[d.Date] {
+			return Err(http.StatusUnprocessableEntity, "GIG_DATES", "the days are from today to half a year away, each once")
+		}
+		if !hhmmRe.MatchString(d.Start) || !hhmmRe.MatchString(d.End) {
+			return Err(http.StatusUnprocessableEntity, "GIG_DATES", "a day has its times HH:MM")
+		}
+		seen[d.Date] = true
+	}
+	sort.Slice(in.GigDates, func(i, j int) bool { return in.GigDates[i].Date < in.GigDates[j].Date })
 	return nil
+}
+
+// gigEnds is when a one-off job has no more days: the day after its last,
+// where the store is. Zero for any other job.
+func (in *JobIn) gigEnds(tz string) time.Time {
+	if in.Kind != "gig" || len(in.GigDates) == 0 {
+		return time.Time{}
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	d, err := time.ParseInLocation("2006-01-02", in.GigDates[len(in.GigDates)-1].Date, loc)
+	if err != nil {
+		return time.Time{}
+	}
+	return d.AddDate(0, 0, 1)
 }
 
 // ---- the store ----
@@ -194,6 +267,16 @@ type hireStore struct {
 	CreatedAt                                   time.Time
 	OffUntil                                    *time.Time
 	Standing                                    bool
+	// HireOnly: a merchant who signed up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3);
+	// BusinessType what the owner said the store is (its industry)
+	HireOnly     bool
+	BusinessType string
+	// CustomerID: not a store but a person posting for their home or a
+	// one-off job (§4.2), the place being where the work is; ForeignPhone:
+	// their number is not of its country (Q3)
+	CustomerID   int64
+	ForeignPhone bool
+	LiveIn       bool
 }
 
 func loadHireStore(ctx context.Context, q Querier, branchID int64, lock bool) (*hireStore, error) {
@@ -203,10 +286,11 @@ func loadHireStore(ctx context.Context, q Querier, branchID int64, lock bool) (*
 		forUpdate = " FOR UPDATE OF b"
 	}
 	err := q.QueryRow(ctx, `SELECT b.name, coalesce(b.country_code, ''), b.province, b.city, b.district, b.timezone, b.address, b.currency, b.slug,
-			b.lat, b.lng, b.opened_at, b.created_at, b.hire_off_until, (b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active')
+			b.lat, b.lng, b.opened_at, b.created_at, b.hire_off_until, (b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'),
+			'hire' = ANY (b.service_modes), b.business_type
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id WHERE b.id=$1`+forUpdate, branchID).
 		Scan(&s.Name, &s.Country, &s.Province, &s.City, &s.District, &s.TZ, &s.Address, &s.Currency, &s.Slug,
-			&s.Lat, &s.Lng, &s.OpenedAt, &s.CreatedAt, &s.OffUntil, &s.Standing)
+			&s.Lat, &s.Lng, &s.OpenedAt, &s.CreatedAt, &s.OffUntil, &s.Standing, &s.HireOnly, &s.BusinessType)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -249,12 +333,19 @@ type JobCheck struct {
 	// the words to take out, by check
 	Found map[string][]string `json:"found"`
 	// low_pay: under the platform's note of the local minimum wage (a hint);
-	// high_pay, new_store, struck, words: the platform looks first
+	// high_pay, new_store, struck, words, and (docs/OPEN_HIRING_DESIGN.md
+	// §7.2) role (a kind of job the platform looks at each of), risky (a
+	// word of work often a scam), brand and same_ip (the store's warning
+	// signs), mixed (jobs of three industries in a week): the platform looks first
 	Flags   []string `json:"flags"`
 	Held    bool     `json:"held"`
 	MinWage *MinWage `json:"min_wage,omitempty"`
 	// Median: what jobs of the kind in the city pay an hour, when there are enough
 	Median float64 `json:"median_hour,omitempty"`
+	// Rule: the rule of 不收的工作 the job breaks (§7.1), 0 when none
+	Rule int `json:"rule,omitempty"`
+	// MinWageBlock: the country blocks a pay under its minimum wage (Q8)
+	MinWageBlock bool `json:"min_wage_block,omitempty"`
 }
 
 func (c *JobCheck) ok() bool {
@@ -272,7 +363,11 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 	if err != nil {
 		return nil, nil, err
 	}
-	out := &JobCheck{Checks: map[string]bool{}, Found: map[string][]string{}, Flags: []string{}}
+	country, err := a.channelCountry(ctx, st.Country)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := &JobCheck{Checks: map[string]bool{}, Found: map[string][]string{}, Flags: []string{}, MinWageBlock: country.MinWageBlock}
 	out.Checks["pay"] = in.PayMin > 0 && in.PayMax >= in.PayMin && slices.Contains(hireUnits, in.PayUnit)
 	out.Checks["place"] = st.Lat != nil && strings.TrimSpace(st.Address) != ""
 	hc := checkJobText(in.text())
@@ -292,6 +387,23 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 	if hc.Contact != "" {
 		out.Found["contact"] = []string{hc.Contact}
 	}
+	// work the channel does not take, and what is often a scam (§7.1)
+	out.Checks["banned"] = len(hc.Banned) == 0
+	if len(hc.Banned) > 0 {
+		out.Found["banned"], out.Rule = hc.Banned, hc.Rule
+	}
+	if len(hc.Hold) > 0 {
+		out.Flags = append(out.Flags, "risky")
+		out.Held = true
+	}
+	cat, _, err := hireCategoryOf(ctx, q, in.Category)
+	if err != nil {
+		return nil, nil, err
+	}
+	if cat != nil && cat.Prereview {
+		out.Flags = append(out.Flags, "role")
+		out.Held = true
+	}
 	tc, err := a.checkText(ctx, in.text(), false)
 	if err != nil {
 		return nil, nil, err
@@ -304,36 +416,109 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 		out.Flags = append(out.Flags, "words")
 		out.Held = true
 	}
-	// the store: new, or dealt with in the last 30 days (§7.1)
-	var orders int
+	// the store: new, or dealt with in the last 30 days (§7.1); one that
+	// only hires has no orders, its jobs that went out count instead; its
+	// warning signs, and the industries of its jobs of the week
+	// (docs/OPEN_HIRING_DESIGN.md §7.2). A person: their first jobs, a job
+	// living in, a number not of the country, dealt with lately (§7.2)
+	var orders, posted int
 	var struck bool
-	if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders WHERE branch_id=$1 AND fulfillment_status IN ('delivered', 'picked_up', 'dined')),
-			EXISTS (SELECT 1 FROM moderation_actions WHERE branch_id=$1 AND target_kind='job' AND kind IN ('remove', 'severe', 'hire_off')
-				AND created_at > now() - interval '30 days' AND appeal <> 'overturned')`, st.ID).Scan(&orders, &struck); err != nil {
-		return nil, nil, err
+	var signs, inds []string
+	if st.CustomerID != 0 {
+		out.Checks["person_cat"] = cat != nil && slices.Contains(cat.Who, "person")
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM moderation_actions WHERE customer_id=$1
+					AND (target_kind='job' AND kind IN ('remove', 'severe') OR kind = 'hire_off_customer')
+					AND created_at > now() - interval '30 days' AND appeal <> 'overturned'),
+				(SELECT count(*) FROM hire_posts WHERE customer_id=$1 AND published_at IS NOT NULL AND status <> 'removed' AND id <> $2),
+				coalesce((SELECT array_agg(DISTINCT c.industry) FROM hire_posts p JOIN hire_categories c ON c.code = p.category
+					WHERE p.customer_id=$1 AND p.id <> $2 AND p.created_at > now() - interval '7 days' AND p.status <> 'deleted'), '{}')`,
+			st.CustomerID, selfID).Scan(&struck, &posted, &inds); err != nil {
+			return nil, nil, err
+		}
+		if posted < rules.PersonJobsHeld {
+			out.Flags = append(out.Flags, "person_new")
+			out.Held = true
+		}
+		if st.LiveIn {
+			out.Flags = append(out.Flags, "live_in")
+			out.Held = true
+		}
+		if st.ForeignPhone && country.HireForeignPhoneHold {
+			out.Flags = append(out.Flags, "foreign_phone")
+			out.Held = true
+		}
+	} else {
+		if err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders WHERE branch_id=$1 AND fulfillment_status IN ('delivered', 'picked_up', 'dined')),
+				EXISTS (SELECT 1 FROM moderation_actions WHERE branch_id=$1 AND target_kind='job' AND kind IN ('remove', 'severe', 'hire_off')
+					AND created_at > now() - interval '30 days' AND appeal <> 'overturned'),
+				(SELECT count(*) FROM hire_posts WHERE branch_id=$1 AND published_at IS NOT NULL AND status <> 'removed' AND id <> $2),
+				coalesce((SELECT array_agg(DISTINCT f.kind ORDER BY f.kind) FROM merchant_flags f JOIN branches b ON b.merchant_id = f.merchant_id
+					WHERE b.id=$1 AND f.cleared_at IS NULL AND f.kind IN ('brand', 'same_ip')), '{}'),
+				coalesce((SELECT array_agg(DISTINCT c.industry) FROM hire_posts p JOIN hire_categories c ON c.code = p.category
+					WHERE p.branch_id=$1 AND p.id <> $2 AND p.created_at > now() - interval '7 days' AND p.status <> 'deleted'), '{}')`,
+			st.ID, selfID).Scan(&orders, &struck, &posted, &signs, &inds); err != nil {
+			return nil, nil, err
+		}
+		newDays := time.Duration(rules.JobNewDays) * 24 * time.Hour
+		if st.HireOnly && (time.Since(st.CreatedAt) < newDays || posted < rules.JobNewPosts) ||
+			!st.HireOnly && (st.OpenedAt == nil || time.Since(*st.OpenedAt) < newDays || orders < rules.JobNewOrders) {
+			out.Flags = append(out.Flags, "new_store")
+			out.Held = true
+		}
 	}
-	if st.OpenedAt == nil || time.Since(*st.OpenedAt) < time.Duration(rules.JobNewDays)*24*time.Hour || orders < rules.JobNewOrders {
-		out.Flags = append(out.Flags, "new_store")
-		out.Held = true
+	// the same description by another poster this week (同文多号, §7.2)
+	if body := strings.TrimSpace(in.Body); utf8.RuneCountInString(body) >= 20 {
+		var others int
+		// a poster is a person, or a merchant (its stores post the same text rightly)
+		if err := q.QueryRow(ctx, `SELECT count(DISTINCT CASE WHEN j.poster = 'person' THEN -j.customer_id ELSE b.merchant_id END)
+			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id
+			WHERE md5(j.body) = md5($1) AND char_length(j.body) >= 20 AND j.created_at > now() - interval '7 days' AND j.status <> 'deleted'
+				AND NOT (j.poster = 'person' AND j.customer_id = $3)
+				AND NOT (j.poster = 'store' AND b.merchant_id IS NOT DISTINCT FROM (SELECT merchant_id FROM branches WHERE id = $2))`,
+			body, st.ID, st.CustomerID).Scan(&others); err != nil {
+			return nil, nil, err
+		}
+		if others > 0 {
+			out.Flags = append(out.Flags, "same_text")
+			out.Held = true
+		}
 	}
 	if struck {
 		out.Flags = append(out.Flags, "struck")
 		out.Held = true
 	}
-	// the pay: under the local minimum (a hint), far over what the city pays (held)
-	mw, err := minWageFor(ctx, q, st.Country, st.Province, st.City)
+	for _, f := range signs {
+		out.Flags = append(out.Flags, f)
+		out.Held = true
+	}
+	if cat != nil && !slices.Contains(inds, cat.Industry) {
+		inds = append(inds, cat.Industry)
+	}
+	if len(inds) >= 3 {
+		out.Flags = append(out.Flags, "mixed")
+		out.Held = true
+	}
+	// the pay: under the local minimum (a hint, or a block where the law
+	// says so), far over what the city pays (held)
+	mw, err := minWageFor(ctx, q, st.Country, st.Province, st.City, in.Category)
 	if err != nil {
 		return nil, nil, err
 	}
 	if mw != nil && mw.Currency == st.Currency {
 		out.MinWage = mw
-		if perHour(in.PayMin, in.PayUnit) < perHour(mw.Amount, mw.Unit) {
-			out.Flags = append(out.Flags, "low_pay")
+		if in.PayMin > 0 && perHour(in.PayMin, in.PayUnit, in.GigHours) < perHour(mw.Amount, mw.Unit, 0) {
+			if country.MinWageBlock {
+				out.Checks["min_wage"] = false
+			} else {
+				out.Flags = append(out.Flags, "low_pay")
+			}
+		} else if country.MinWageBlock {
+			out.Checks["min_wage"] = true
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT j.pay_min, j.pay_max, j.pay_unit FROM hire_posts j JOIN branches b ON b.id = j.branch_id
-		WHERE j.category=$1 AND j.status='published' AND j.currency=$2 AND j.id <> $3 AND coalesce(b.country_code, '')=$4 AND b.city=$5
-			AND j.created_at > now() - interval '180 days'`, in.Category, st.Currency, selfID, st.Country, st.City)
+	rows, err := q.Query(ctx, `SELECT j.pay_min, j.pay_max, j.pay_unit, j.gig_hours`+jobFromSQL+`
+		WHERE j.category=$1 AND j.status='published' AND j.currency=$2 AND j.id <> $3 AND `+jobCountrySQL+` = upper(coalesce(nullif($4, ''), 'PH'))
+			AND `+jobCitySQL+` = $5 AND j.created_at > now() - interval '180 days'`, in.Category, st.Currency, selfID, st.Country, st.City)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -341,11 +526,12 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 	for rows.Next() {
 		var lo, hi int64
 		var unit string
-		if err := rows.Scan(&lo, &hi, &unit); err != nil {
+		var gh int
+		if err := rows.Scan(&lo, &hi, &unit, &gh); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
-		hours = append(hours, (perHour(lo, unit)+perHour(hi, unit))/2)
+		hours = append(hours, (perHour(lo, unit, gh)+perHour(hi, unit, gh))/2)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -358,7 +544,7 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 			m = (hours[len(hours)/2-1] + hours[len(hours)/2]) / 2
 		}
 		out.Median = math.Round(m)
-		if perHour(in.PayMax, in.PayUnit) > m*rules.JobHighPayX {
+		if perHour(in.PayMax, in.PayUnit, in.GigHours) > m*rules.JobHighPayX {
 			out.Flags = append(out.Flags, "high_pay")
 			out.Held = true
 		}
@@ -370,12 +556,16 @@ func (a *App) checkJob(ctx context.Context, q Querier, st *hireStore, in *JobIn,
 func errJobCheck(c *JobCheck) *Error {
 	e := Err(http.StatusUnprocessableEntity, "JOB_CHECK", "the job cannot go out as it is: change what is marked")
 	failed := []string{}
-	for _, k := range []string{"pay", "place", "fee", "discrim", "abroad", "contact", "words"} {
+	for _, k := range []string{"pay", "place", "fee", "discrim", "abroad", "contact", "banned", "person_cat", "min_wage", "words"} {
 		if v, ok := c.Checks[k]; ok && !v {
 			failed = append(failed, k)
 		}
 	}
-	e.Details = map[string]any{"failed": failed, "found": c.Found}
+	d := map[string]any{"failed": failed, "found": c.Found}
+	if c.Rule > 0 {
+		d["rule"] = c.Rule
+	}
+	e.Details = d
 	return e
 }
 
@@ -400,18 +590,27 @@ func (a *App) PreviewJob(ctx context.Context, branchID, jobID int64, in JobIn) (
 
 // JobForm is what the form offers the store.
 type JobForm struct {
+	// Categories: the kinds of job a merchant may post, of Industries
+	// (docs/OPEN_HIRING_DESIGN.md §5.4); Industry the one the form opens
+	// on: the last job's, else the store's own
 	Categories []HireCategory `json:"categories"`
-	Perks      []string       `json:"perks"`
-	Langs      []string       `json:"langs"`
-	Shifts     []JobShift     `json:"shifts"`
-	Currency   string         `json:"currency"`
-	Address    string         `json:"address"`
-	Located    bool           `json:"located"`
-	MinWage    *MinWage       `json:"min_wage,omitempty"`
-	Brands     []PostFace     `json:"brands"`
-	BrandIDs   []int64        `json:"brand_ids"`
-	JobDays    int            `json:"job_days"`
-	JobsOn     bool           `json:"jobs_on"`
+	Industries []HireIndustry `json:"industries"`
+	Industry   string         `json:"industry"`
+	// HireOnly: a merchant who only hires; MinWageBlock: the country
+	// blocks a pay under the minimum wage
+	HireOnly     bool       `json:"hire_only"`
+	MinWageBlock bool       `json:"min_wage_block"`
+	Perks        []string   `json:"perks"`
+	Langs        []string   `json:"langs"`
+	Shifts       []JobShift `json:"shifts"`
+	Currency     string     `json:"currency"`
+	Address      string     `json:"address"`
+	Located      bool       `json:"located"`
+	MinWage      *MinWage   `json:"min_wage,omitempty"`
+	Brands       []PostFace `json:"brands"`
+	BrandIDs     []int64    `json:"brand_ids"`
+	JobDays      int        `json:"job_days"`
+	JobsOn       bool       `json:"jobs_on"`
 	// Write: "帮我写描述" can be offered (§7.2)
 	Write bool `json:"write"`
 	// Off: the platform stopped the store posting jobs until then
@@ -432,7 +631,7 @@ func (a *App) JobFormOf(ctx context.Context, branchID int64) (*JobForm, error) {
 	if err != nil {
 		return nil, err
 	}
-	cats, err := a.HireCategories(ctx, false)
+	tree, err := a.HireTreeOf(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -440,9 +639,36 @@ func (a *App) JobFormOf(ctx context.Context, branchID int64) (*JobForm, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &JobForm{Write: a.postWriteModel(cr) != "", Categories: cats, Perks: append(slices.Clone(HirePerks), country.Perks...), Langs: HireLangs, Shifts: []JobShift{},
+	out := &JobForm{Write: a.postWriteModel(cr) != "", Categories: []HireCategory{}, Industries: []HireIndustry{},
+		Perks: append(slices.Clone(HirePerks), country.Perks...), Langs: HireLangs, Shifts: []JobShift{},
 		Currency: st.Currency, Address: st.Address, Located: st.Lat != nil && st.Address != "", JobDays: rules.JobDays, JobsOn: country.JobsOn,
-		Brands: []PostFace{}, BrandIDs: []int64{}}
+		Brands: []PostFace{}, BrandIDs: []int64{}, HireOnly: st.HireOnly, MinWageBlock: country.MinWageBlock}
+	has := map[string]bool{}
+	for _, c := range tree.Cats {
+		if slices.Contains(c.Who, "merchant") {
+			out.Categories = append(out.Categories, c)
+			has[c.Industry] = true
+		}
+	}
+	for _, x := range tree.Industries {
+		if has[x.Code] {
+			out.Industries = append(out.Industries, x)
+		}
+	}
+	// the industry of the last job, else the store's own (§5.4)
+	var last string
+	if err := a.DB.QueryRow(ctx, `SELECT c.industry FROM hire_posts p JOIN hire_categories c ON c.code = p.category
+		WHERE p.branch_id=$1 AND p.status <> 'deleted' ORDER BY p.id DESC LIMIT 1`, branchID).Scan(&last); err != nil && !isNoRows(err) {
+		return nil, err
+	}
+	for _, ind := range []string{last, IndustryOf(st.BusinessType)} {
+		if out.Industry == "" && has[ind] {
+			out.Industry = ind
+		}
+	}
+	if out.Industry == "" && len(out.Industries) > 0 {
+		out.Industry = out.Industries[0].Code
+	}
 	if st.off() {
 		if st.OffUntil.Year() >= 9000 {
 			out.Forever = true
@@ -450,7 +676,7 @@ func (a *App) JobFormOf(ctx context.Context, branchID int64) (*JobForm, error) {
 			out.Off = st.OffUntil
 		}
 	}
-	if out.MinWage, err = minWageFor(ctx, a.DB, st.Country, st.Province, st.City); err != nil {
+	if out.MinWage, err = minWageFor(ctx, a.DB, st.Country, st.Province, st.City, ""); err != nil {
 		return nil, err
 	}
 	ws, err := a.WorkShifts(ctx, branchID)
@@ -550,11 +776,15 @@ func (a *App) writeJob(ctx context.Context, branchID, userID, jobID int64, in Jo
 		if err := in.clean(perks); err != nil {
 			return err
 		}
-		var cat HireCategory
-		if err := tx.QueryRow(ctx, `SELECT code, active FROM hire_categories WHERE code=$1`, in.Category).Scan(&cat.Code, &cat.Active); isNoRows(err) || err == nil && !cat.Active {
-			return ErrValidation("pick the kind of job")
-		} else if err != nil {
+		cat, on, err := hireCategoryOf(ctx, tx, in.Category)
+		if err != nil {
 			return err
+		}
+		if cat == nil || !on {
+			return ErrValidation("pick the kind of job")
+		}
+		if !slices.Contains(cat.Who, "merchant") {
+			return Err(http.StatusUnprocessableEntity, "CATEGORY_NOT_MERCHANT", "this kind of job is posted by people for their home, not by a merchant")
 		}
 		br, err := loadBrand(ctx, tx, branchID, in.BrandID)
 		if err == ErrNotFound || err == nil && br.Status != "active" {
@@ -612,6 +842,12 @@ func (a *App) writeJob(ctx context.Context, branchID, userID, jobID int64, in Jo
 		photosJSON, _ := json.Marshal(photos)
 		shiftsJSON, _ := json.Marshal(in.Shifts)
 		langsJSON, _ := json.Marshal(in.Langs)
+		gigJSON, _ := json.Marshal(in.GigDates)
+		// a one-off job ends after its last day, a run of days at most (§6.2)
+		expires := time.Now().Add(time.Duration(rules.JobDays) * 24 * time.Hour)
+		if end := in.gigEnds(st.TZ); !end.IsZero() && end.Before(expires) {
+			expires = end
+		}
 		status := "published"
 		if chk.Held {
 			status = "pending"
@@ -623,26 +859,28 @@ func (a *App) writeJob(ctx context.Context, branchID, userID, jobID int64, in Jo
 		if jobID == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO hire_posts (branch_id, brand_id, by_user_id, category, title, kind, headcount, pay_min, pay_max, pay_unit,
 					currency, pay_note, shifts, hours_note, days_week, hours_week, perks, langs, experience, permit, body, lang, photos, status, held, flags,
-					expires_at, published_at)
+					expires_at, published_at, gig_dates, gig_hours)
 				VALUES ($1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
-					now() + make_interval(days => $27), CASE WHEN $24 = 'published' THEN now() END) RETURNING id`,
+					$27, CASE WHEN $24 = 'published' THEN now() END, $28, $29) RETURNING id`,
 				branchID, br.ID, userID, in.Category, in.Title, in.Kind, in.Headcount, in.PayMin, in.PayMax, in.PayUnit, st.Currency, in.PayNote,
 				shiftsJSON, in.HoursNote, in.DaysWeek, in.HoursWeek, in.Perks, langsJSON, in.Experience, in.Permit, in.Body, in.Lang, photosJSON,
-				status, status == "pending", chk.Flags, rules.JobDays).Scan(&jobID)
+				status, status == "pending", chk.Flags, expires, gigJSON, in.GigHours).Scan(&jobID)
 		} else {
+			// a one-off job's days decide when it ends (within a run of days from now)
 			_, err = tx.Exec(ctx, `UPDATE hire_posts SET brand_id=$3, category=$4, title=$5, kind=$6, headcount=$7, pay_min=$8, pay_max=$9, pay_unit=$10,
 					pay_note=$11, shifts=$12, hours_note=$13, days_week=$14, hours_week=$15, perks=$16, langs=$17, experience=$18, permit=$19, body=$20,
-					lang=$21, photos=$22, status=$23, held=$24, flags=$25, tr='{}', updated_at=now(),
+					lang=$21, photos=$22, status=$23, held=$24, flags=$25, tr='{}', updated_at=now(), gig_dates=$26, gig_hours=$27,
+					expires_at = CASE WHEN $6 = 'gig' THEN $28 ELSE expires_at END,
 					published_at = CASE WHEN $23 = 'published' THEN coalesce(published_at, now()) ELSE published_at END
 				WHERE id=$1 AND branch_id=$2`, jobID, branchID, br.ID, in.Category, in.Title, in.Kind, in.Headcount, in.PayMin, in.PayMax, in.PayUnit,
 				in.PayNote, shiftsJSON, in.HoursNote, in.DaysWeek, in.HoursWeek, in.Perks, langsJSON, in.Experience, in.Permit, in.Body, in.Lang,
-				photosJSON, status, status == "pending", chk.Flags)
+				photosJSON, status, status == "pending", chk.Flags, gigJSON, in.GigHours, expires)
 		}
 		if err != nil {
 			return err
 		}
 		out.ID, out.Status, out.Flags = jobID, status, chk.Flags
-		if err := a.afterJobWrite(ctx, tx, rules, crules, jobID, branchID, status, chk, tc); err != nil {
+		if err := a.afterJobWrite(ctx, tx, rules, crules, jobID, Poster{BranchID: branchID}, status, chk, tc); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, map[bool]string{true: "hire.create", false: "hire.edit"}[old.status == ""],
@@ -676,21 +914,30 @@ func flagWords(flags []string, tc *TextCheck) []string {
 
 // afterJobWrite opens the job's case: held, it waits for the platform; out,
 // a low pay or a watched word puts it in the queue, the model reads it, and
-// one in ten is looked at (§8.1, §8.3).
-func (a *App) afterJobWrite(ctx context.Context, tx pgx.Tx, rules ChannelRules, crules CommunityRules, jobID, branchID int64, status string,
+// one in ten is looked at (§8.1, §8.3); of a person's, three in ten
+// (docs/OPEN_HIRING_DESIGN.md §7.2).
+func (a *App) afterJobWrite(ctx context.Context, tx pgx.Tx, rules ChannelRules, crules CommunityRules, jobID int64, p Poster, status string,
 	chk *JobCheck, tc *TextCheck) error {
 	words := flagWords(chk.Flags, tc)
+	sample := rules.JobSamplePct
+	if p.person() {
+		sample = rules.PersonSamplePct
+	}
+	open := func(source string, priority int, words []string) error {
+		_, err := openCase(ctx, tx, caseIn{Kind: "job", ID: jobID, BranchID: p.BranchID, CustomerID: p.CustomerID, Source: source, Priority: priority, Words: words})
+		return err
+	}
 	if status == "pending" {
-		if _, err := openCase(ctx, tx, caseIn{Kind: "job", ID: jobID, BranchID: branchID, Source: "prereview", Priority: 2, Words: words}); err != nil {
+		if err := open("prereview", 2, words); err != nil {
 			return err
 		}
 	} else {
 		if slices.Contains(chk.Flags, "low_pay") || (tc != nil && (tc.Held || tc.Rude)) {
-			if _, err := openCase(ctx, tx, caseIn{Kind: "job", ID: jobID, BranchID: branchID, Source: "words", Priority: 3, Words: words}); err != nil {
+			if err := open("words", 3, words); err != nil {
 				return err
 			}
-		} else if rules.JobSamplePct > 0 && rand.IntN(100) < rules.JobSamplePct {
-			if _, err := openCase(ctx, tx, caseIn{Kind: "job", ID: jobID, BranchID: branchID, Source: "sample", Priority: 3}); err != nil {
+		} else if sample > 0 && rand.IntN(100) < sample {
+			if err := open("sample", 3, nil); err != nil {
 				return err
 			}
 		}
@@ -705,6 +952,10 @@ func (a *App) afterJobWrite(ctx context.Context, tx pgx.Tx, rules ChannelRules, 
 // Full or closed, the applications still going are closed, and their
 // conversations close some days later; open again, they come back.
 func (a *App) SetJobPhase(ctx context.Context, branchID, userID, jobID int64, phase string) error {
+	return a.setJobPhase(ctx, Poster{BranchID: branchID, UserID: userID}, jobID, phase)
+}
+
+func (a *App) setJobPhase(ctx context.Context, p Poster, jobID int64, phase string) error {
 	if !slices.Contains([]string{"open", "full", "closed"}, phase) {
 		return ErrValidation("open, full or closed")
 	}
@@ -715,7 +966,7 @@ func (a *App) SetJobPhase(ctx context.Context, branchID, userID, jobID int64, ph
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status, was string
 		var expires time.Time
-		err := tx.QueryRow(ctx, `SELECT status, phase, expires_at FROM hire_posts WHERE id=$1 AND branch_id=$2 FOR UPDATE`, jobID, branchID).
+		err := tx.QueryRow(ctx, `SELECT status, phase, expires_at FROM hire_posts WHERE id=$1 AND `+p.jobCol()+`=$2 FOR UPDATE`, jobID, p.id()).
 			Scan(&status, &was, &expires)
 		if isNoRows(err) || err == nil && (status == "removed" || status == "deleted") {
 			return errJobNotFound
@@ -730,13 +981,8 @@ func (a *App) SetJobPhase(ctx context.Context, branchID, userID, jobID int64, ph
 			if expires.Before(time.Now()) || was == "expired" {
 				return Err(http.StatusConflict, "JOB_EXPIRED", "the job ended: renew it")
 			}
-			var live int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM hire_posts WHERE branch_id=$1 AND status IN ('pending', 'published') AND phase='open'`, branchID).
-				Scan(&live); err != nil {
+			if err := p.checkLive(ctx, tx, rules); err != nil {
 				return err
-			}
-			if live >= rules.JobsLive {
-				return errDailyLimit("jobs_live", rules.JobsLive)
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE hire_posts SET phase=$2, closed_at = CASE WHEN $2 = 'open' THEN NULL ELSE now() END, updated_at=now()
@@ -750,26 +996,26 @@ func (a *App) SetJobPhase(ctx context.Context, branchID, userID, jobID int64, ph
 		} else if err := a.closeApplications(ctx, tx, rules, jobID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "hire.phase", map[string]any{"job_id": jobID, "phase": phase})
+		return p.audit(ctx, tx, "hire.phase", map[string]any{"job_id": jobID, "phase": phase})
 	})
 }
 
 // RenewJob gives a job another run of days (§7.2), from an ended one too.
 func (a *App) RenewJob(ctx context.Context, branchID, userID, jobID int64) error {
+	return a.renewJob(ctx, Poster{BranchID: branchID, UserID: userID}, jobID)
+}
+
+func (a *App) renewJob(ctx context.Context, p Poster, jobID int64) error {
 	rules, err := a.channelRules(ctx)
 	if err != nil {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		st, err := loadHireStore(ctx, tx, branchID, true)
-		if err != nil {
+		if err := p.mayPost(ctx, tx); err != nil {
 			return err
 		}
-		if st.off() {
-			return errHireOff(*st.OffUntil)
-		}
 		var status, phase string
-		err = tx.QueryRow(ctx, `SELECT status, phase FROM hire_posts WHERE id=$1 AND branch_id=$2 FOR UPDATE`, jobID, branchID).Scan(&status, &phase)
+		err = tx.QueryRow(ctx, `SELECT status, phase FROM hire_posts WHERE id=$1 AND `+p.jobCol()+`=$2 FOR UPDATE`, jobID, p.id()).Scan(&status, &phase)
 		if isNoRows(err) || err == nil && (status == "removed" || status == "deleted") {
 			return errJobNotFound
 		}
@@ -777,13 +1023,8 @@ func (a *App) RenewJob(ctx context.Context, branchID, userID, jobID int64) error
 			return err
 		}
 		if phase != "open" {
-			var live int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM hire_posts WHERE branch_id=$1 AND status IN ('pending', 'published') AND phase='open'`, branchID).
-				Scan(&live); err != nil {
+			if err := p.checkLive(ctx, tx, rules); err != nil {
 				return err
-			}
-			if live >= rules.JobsLive {
-				return errDailyLimit("jobs_live", rules.JobsLive)
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE hire_posts SET expires_at = now() + make_interval(days => $2), reminded_at=NULL, phase='open',
@@ -795,33 +1036,38 @@ func (a *App) RenewJob(ctx context.Context, branchID, userID, jobID int64) error
 				return err
 			}
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "hire.renew", map[string]any{"job_id": jobID})
+		return p.audit(ctx, tx, "hire.renew", map[string]any{"job_id": jobID})
 	})
 }
 
 // DeleteJob takes a job down for good; its conversations stay readable until they close.
 func (a *App) DeleteJob(ctx context.Context, branchID, userID, jobID int64) error {
+	return a.deleteJob(ctx, Poster{BranchID: branchID, UserID: userID}, jobID)
+}
+
+func (a *App) deleteJob(ctx context.Context, p Poster, jobID int64) error {
 	rules, err := a.channelRules(ctx)
 	if err != nil {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE hire_posts SET status='deleted', gone_at=now(), phase = CASE WHEN phase='open' THEN 'closed' ELSE phase END,
-			closed_at=coalesce(closed_at, now()) WHERE id=$1 AND branch_id=$2 AND status NOT IN ('removed', 'deleted')`, jobID, branchID)
+			closed_at=coalesce(closed_at, now()) WHERE id=$1 AND `+p.jobCol()+`=$2 AND status NOT IN ('removed', 'deleted')`, jobID, p.id())
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return errJobNotFound
 		}
-		if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), decision='keep', note='职位已被门店删除'
-			WHERE target_kind='job' AND target_id=$1 AND status='open' AND NOT ('report' = ANY(sources))`, jobID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE moderation_cases SET status='closed', closed_at=now(), decision='keep', note=$2
+			WHERE target_kind='job' AND target_id=$1 AND status='open' AND NOT ('report' = ANY(sources))`, jobID,
+			map[bool]string{true: "职位已被发布人删除", false: "职位已被门店删除"}[p.person()]); err != nil {
 			return err
 		}
 		if err := a.closeApplications(ctx, tx, rules, jobID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "hire.delete", map[string]any{"job_id": jobID})
+		return p.audit(ctx, tx, "hire.delete", map[string]any{"job_id": jobID})
 	})
 }
 
@@ -830,19 +1076,32 @@ func (a *App) DeleteJob(ctx context.Context, branchID, userID, jobID int64) erro
 // JobStore is the store of a job as an applicant sees it (§7.3): the
 // certified store card.
 type JobStore struct {
-	Brand    PostFace `json:"brand"`
-	Name     string   `json:"name"`
-	Rating   float64  `json:"rating,omitempty"`
-	Reviews  int      `json:"reviews"`
-	Days     int      `json:"days"`   // on the platform
-	Orders   int      `json:"orders"` // finished
-	New      bool     `json:"new"`
-	Address  string   `json:"address,omitempty"`
-	District string   `json:"district,omitempty"`
-	City     string   `json:"city,omitempty"`
-	// the store's place is public: the map of the job shows it (§7.3)
+	Brand   PostFace `json:"brand"`
+	Name    string   `json:"name"`
+	Rating  float64  `json:"rating,omitempty"`
+	Reviews int      `json:"reviews"`
+	Days    int      `json:"days"`   // on the platform
+	Orders  int      `json:"orders"` // finished
+	New     bool     `json:"new"`
+	// HireOnly: a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §5.3):
+	// "商家 · 只招人 · 开店 2 个月 · 招过 4 次人", never "认证门店"; Days
+	// are since it signed up, Hires the people it hired here, Industry its own
+	HireOnly bool   `json:"hire_only,omitempty"`
+	Hires    int    `json:"hires"`
+	Industry string `json:"industry,omitempty"`
+	Slug     string `json:"slug,omitempty"`
+	Address  string `json:"address,omitempty"`
+	District string `json:"district,omitempty"`
+	City     string `json:"city,omitempty"`
+	// the store's place is public: the map of the job shows it (§7.3); a
+	// person's is the point shown, some hundred metres off (docs/OPEN_HIRING_DESIGN.md §10)
 	Lat *float64 `json:"lat,omitempty"`
 	Lng *float64 `json:"lng,omitempty"`
+	// Person: a person posted it for their home or a one-off job
+	// (docs/OPEN_HIRING_DESIGN.md §8): "个人发布 · 手机号已验证 · 在平台 1 年 ·
+	// 招过 1 次人"; Name is what they go by, Days since they joined, Hires
+	// the people they hired here, District the area of the place of work
+	Person bool `json:"person,omitempty"`
 }
 
 // JobCard is a job in a list.
@@ -865,31 +1124,77 @@ type JobCard struct {
 	Phase      string    `json:"phase"`
 	Store      JobStore  `json:"store"`
 	DistanceM  *int      `json:"distance_m,omitempty"`
+	// a one-off job's days and hours (docs/OPEN_HIRING_DESIGN.md §6.2)
+	GigDates []GigDate `json:"gig_dates,omitempty"`
+	GigHours int       `json:"gig_hours,omitempty"`
 	// for the store's own list and the applicant's
 	Status string `json:"status,omitempty"`
+	// Poster: store or person (docs/OPEN_HIRING_DESIGN.md §4); LiveIn: living
+	// in the employer's home
+	Poster string `json:"poster"`
+	LiveIn bool   `json:"live_in,omitempty"`
 
-	branchID, brandID int64
-	lat, lng          *float64
-	hour              float64
+	branchID, brandID, customerID int64
+	lat, lng                      *float64
+	hour                          float64
 }
 
-const jobCardCols = `j.id, j.branch_id, coalesce(j.brand_id, (SELECT id FROM brands WHERE branch_id = j.branch_id AND is_main)), j.category, j.title,
+// A job's poster is a store or a person (docs/OPEN_HIRING_DESIGN.md §4):
+// these say a job's place, name and country whichever it is. A person's
+// place is the point shown, its area and city: the real point and the door
+// are never read here (§10).
+const (
+	jobLatSQL     = `(CASE WHEN j.poster = 'person' THEN j.pub_lat ELSE b.lat END)`
+	jobLngSQL     = `(CASE WHEN j.poster = 'person' THEN j.pub_lng ELSE b.lng END)`
+	jobCountrySQL = `upper(coalesce(nullif(CASE WHEN j.poster = 'person' THEN j.country_code ELSE b.country_code END, ''), 'PH'))`
+	jobCitySQL    = `(CASE WHEN j.poster = 'person' THEN j.city ELSE b.city END)`
+)
+
+const jobCardCols = `j.id, coalesce(j.branch_id, 0), coalesce(j.brand_id, (SELECT id FROM brands WHERE branch_id = j.branch_id AND is_main), 0), j.category, j.title,
 	j.kind, j.headcount, j.pay_min, j.pay_max, j.pay_unit, j.currency, j.pay_note, j.perks, j.langs, j.experience, j.permit,
-	coalesce(j.published_at, j.created_at), j.phase, j.status, b.lat, b.lng, b.name, b.address, b.district, b.city`
+	coalesce(j.published_at, j.created_at), j.phase, j.status, ` + jobLatSQL + `, ` + jobLngSQL + `,
+	CASE WHEN j.poster = 'person' THEN j.poster_name ELSE b.name END, CASE WHEN j.poster = 'person' THEN '' ELSE b.address END,
+	CASE WHEN j.poster = 'person' THEN j.place_area ELSE b.district END, ` + jobCitySQL + `, j.gig_dates, j.gig_hours,
+	j.poster, coalesce(j.customer_id, 0), j.live_in`
 
 func scanJobCard(r pgx.CollectableRow) (*JobCard, error) {
 	c := &JobCard{}
-	var langs []byte
+	var langs, gig []byte
 	err := r.Scan(&c.ID, &c.branchID, &c.brandID, &c.Category, &c.Title, &c.Kind, &c.Headcount, &c.PayMin, &c.PayMax, &c.PayUnit, &c.Currency,
 		&c.PayNote, &c.Perks, &langs, &c.Experience, &c.Permit, &c.At, &c.Phase, &c.Status, &c.lat, &c.lng, &c.Store.Name, &c.Store.Address,
-		&c.Store.District, &c.Store.City)
+		&c.Store.District, &c.Store.City, &gig, &c.GigHours, &c.Poster, &c.customerID, &c.LiveIn)
+	c.Store.Person = c.Poster == "person"
 	_ = json.Unmarshal(langs, &c.Langs)
 	if c.Langs == nil {
 		c.Langs = []JobLang{}
 	}
+	c.setGig(gig)
 	c.Store.Lat, c.Store.Lng = c.lat, c.lng
-	c.hour = perHour(c.PayMax, c.PayUnit)
+	c.hour = perHour(c.PayMax, c.PayUnit, c.GigHours)
 	return c, err
+}
+
+// setDistance says how far the job is from a point: to the metre for a
+// store, from the point shown and to half a kilometre (never under one) for
+// a person's job, so no number of readers finds the real place from it
+// (docs/OPEN_HIRING_DESIGN.md §10).
+func (c *JobCard) setDistance(from LatLng) {
+	if c.lat == nil || c.lng == nil {
+		return
+	}
+	m := int(math.Round(metresBetween(from, LatLng{*c.lat, *c.lng})))
+	if c.Poster == "person" {
+		m = max(500, int(math.Round(float64(m)/500))*500)
+	}
+	c.DistanceM = &m
+}
+
+// setGig reads a one-off job's days; any other job has none.
+func (c *JobCard) setGig(raw []byte) {
+	c.GigDates = nil
+	if c.Kind == "gig" {
+		_ = json.Unmarshal(raw, &c.GigDates)
+	}
 }
 
 // dressJobs fills in the store cards: the brand, its rating, the store's days and orders.
@@ -897,14 +1202,24 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 	if len(list) == 0 {
 		return nil
 	}
-	var brandIDs, branchIDs []int64
+	var brandIDs, branchIDs, people []int64
 	for _, c := range list {
+		if c.Poster == "person" {
+			if !slices.Contains(people, c.customerID) {
+				people = append(people, c.customerID)
+			}
+			continue
+		}
 		if !slices.Contains(brandIDs, c.brandID) {
 			brandIDs = append(brandIDs, c.brandID)
 		}
 		if !slices.Contains(branchIDs, c.branchID) {
 			branchIDs = append(branchIDs, c.branchID)
 		}
+	}
+	persons, err := hirePersonFaces(ctx, a.DB, people)
+	if err != nil {
+		return err
 	}
 	faces, err := brandFaces(ctx, a.DB, brandIDs)
 	if err != nil {
@@ -930,14 +1245,19 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 	}
 	rows.Close()
 	type store struct {
-		since      time.Time
-		preparing  bool
-		orders     int
-		newUntilOK bool
+		since     time.Time
+		preparing bool
+		orders    int
+		hireOnly  bool
+		hires     int
+		industry  string
+		slug      string
 	}
 	stores := map[int64]store{}
 	rows, err = a.DB.Query(ctx, `SELECT b.id, coalesce(b.opened_at, b.created_at), b.opened_at IS NULL,
-			(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined'))
+			(SELECT count(*) FROM orders o WHERE o.branch_id = b.id AND o.fulfillment_status IN ('delivered', 'picked_up', 'dined')),
+			'hire' = ANY (b.service_modes), (SELECT count(*) FROM hire_applications x WHERE x.branch_id = b.id AND x.status = 'hired'),
+			b.business_type, b.slug
 		FROM branches b WHERE b.id = ANY($1)`, branchIDs)
 	if err != nil {
 		return err
@@ -945,10 +1265,12 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 	for rows.Next() {
 		var id int64
 		var s store
-		if err := rows.Scan(&id, &s.since, &s.preparing, &s.orders); err != nil {
+		var bt string
+		if err := rows.Scan(&id, &s.since, &s.preparing, &s.orders, &s.hireOnly, &s.hires, &bt, &s.slug); err != nil {
 			rows.Close()
 			return err
 		}
+		s.industry = IndustryOf(bt)
 		stores[id] = s
 	}
 	rows.Close()
@@ -956,6 +1278,12 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 		return err
 	}
 	for _, c := range list {
+		if c.Poster == "person" {
+			p := persons[c.customerID]
+			c.Store.Days, c.Store.Hires = p.days, p.hires
+			c.Store.Brand = PostFace{Kind: "person", Name: c.Store.Name}
+			continue
+		}
 		c.Store.Brand = faces[c.brandID]
 		if r := ratings[c.brandID]; r.n >= mallMinReviews {
 			c.Store.Rating, c.Store.Reviews = r.r, r.n
@@ -963,29 +1291,43 @@ func (a *App) dressJobs(ctx context.Context, list []*JobCard) error {
 		s := stores[c.branchID]
 		c.Store.Days = int(time.Since(s.since).Hours() / 24)
 		c.Store.Orders = s.orders
-		c.Store.New = s.preparing || c.Store.Days < 30
+		c.Store.Hires, c.Store.Slug = s.hires, s.slug
+		// one that only hires is a merchant, never new nor certified (§5.3)
+		c.Store.HireOnly = s.hireOnly
+		c.Store.New = !s.hireOnly && (s.preparing || c.Store.Days < 30)
+		if s.hireOnly {
+			c.Store.Industry = s.industry
+		}
 	}
 	return nil
 }
 
 // jobLiveSQL is a job the channel shows: out, hiring, not ended, of a store
 // standing and not stopped, in a country where jobs are on ($1: those off).
+// A person's job shows while their account is open and the platform has
+// not stopped them posting (docs/OPEN_HIRING_DESIGN.md §7.3).
 const jobLiveSQL = `j.status = 'published' AND j.phase = 'open' AND j.expires_at > now()
-	AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
-	AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
-	AND NOT (coalesce(nullif(b.country_code, ''), 'PH') = ANY($1::text[]))`
+	AND (j.poster = 'store' AND b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
+			AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
+		OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now()))
+	AND NOT (` + jobCountrySQL + ` = ANY($1::text[]))`
 
-const jobFromSQL = ` FROM hire_posts j JOIN branches b ON b.id = j.branch_id JOIN merchants m ON m.id = b.merchant_id `
+const jobFromSQL = ` FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN merchants m ON m.id = b.merchant_id
+	LEFT JOIN customers pc ON pc.id = j.customer_id `
 
 // JobQuery is what the channel's page asks for (§7.3).
 type JobQuery struct {
 	Lat, Lng *float64
 	Cat      string
-	Q        string
-	Sort     string // near (the default), new, pay
-	Kind     string // full, part (part and by the hour)
-	Perks    []string
-	Lang     string
+	// Ind: the jobs of one industry (docs/OPEN_HIRING_DESIGN.md §5.2);
+	// Poster: merchant (stores and merchants who only hire) or person (§13.3)
+	Ind    string
+	Poster string
+	Q      string
+	Sort   string // near (the default), new, pay
+	Kind   string // full, part (part and by the hour), gig
+	Perks  []string
+	Lang   string
 	// MinPay: at least this much in MinUnit
 	MinPay  int64
 	MinUnit string
@@ -1005,6 +1347,16 @@ type JobPage struct {
 	On   bool       `json:"on"`
 	// Cats: the kinds of job the platform has on, for the row of kinds
 	Cats []string `json:"cats"`
+	// Inds: the industries with jobs where the page looks, the most first
+	// (the row of industries, §5.2), counted before the industry and the
+	// kind of job are chosen
+	Inds []IndustryCount `json:"inds"`
+}
+
+// IndustryCount is an industry and how many jobs it has.
+type IndustryCount struct {
+	Code string `json:"code"`
+	N    int    `json:"n"`
 }
 
 // candidateJobs loads the live jobs a place can see (near: where the store
@@ -1020,7 +1372,7 @@ func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, a
 	}
 	all := append([]any{off}, args...)
 	arg := func(x any) string { all = append(all, x); return fmt.Sprintf("$%d", len(all)) }
-	box, order := near.sql("b.lat", "b.lng", arg)
+	box, order := near.sql(jobLatSQL, jobLngSQL, arg)
 	rows, err := a.DB.Query(ctx, `SELECT `+jobCardCols+jobFromSQL+`WHERE `+jobLiveSQL+box+where+` ORDER BY `+order+`j.id DESC LIMIT `+arg(candidateCap/2), all...)
 	if err != nil {
 		return nil, err
@@ -1030,8 +1382,7 @@ func (a *App) candidateJobs(ctx context.Context, near *nearRule, where string, a
 		return list, err
 	}
 	for _, c := range list {
-		m := int(math.Round(metresBetween(near.at, LatLng{*c.lat, *c.lng})))
-		c.DistanceM = &m
+		c.setDistance(near.at)
 	}
 	return list, nil
 }
@@ -1060,14 +1411,19 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args)+1)
 	}
-	if q.Cat != "" {
-		where += ` AND j.category = ` + arg(q.Cat)
+	switch q.Poster {
+	case "merchant":
+		where += ` AND j.poster = 'store'`
+	case "person":
+		where += ` AND j.poster = 'person'`
 	}
 	switch q.Kind {
 	case "full":
 		where += ` AND j.kind = 'full'`
 	case "part":
 		where += ` AND j.kind IN ('part', 'hourly')`
+	case "gig":
+		where += ` AND j.kind = 'gig'`
 	}
 	for _, p := range q.Perks {
 		where += ` AND ` + arg(p) + ` = ANY(j.perks)`
@@ -1084,7 +1440,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 	}
 	if s := strings.TrimSpace(q.Q); s != "" {
 		like := "%" + strings.ReplaceAll(strings.ReplaceAll(s, "%", ""), "_", "") + "%"
-		where += ` AND (j.title ILIKE ` + arg(like) + ` OR b.name ILIKE $` + fmt.Sprint(len(args)+1) +
+		where += ` AND (j.title ILIKE ` + arg(like) + ` OR coalesce(b.name, j.poster_name) ILIKE $` + fmt.Sprint(len(args)+1) +
 			` OR EXISTS (SELECT 1 FROM brands x WHERE x.id = j.brand_id AND (x.name ILIKE $` + fmt.Sprint(len(args)+1) + ` OR x.name_en ILIKE $` + fmt.Sprint(len(args)+1) + `)))`
 	}
 	city, err := circleOf(ctx, a.DB, q.PlazaID)
@@ -1099,7 +1455,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		list, err = a.candidateJobs(ctx, nearOf(latLngOf(q.Lat, q.Lng), km), where, args...)
 	default:
 		// in the city's country (§6.6); "附近" from the reader in its circle, else from its middle
-		where += ` AND upper(coalesce(nullif(b.country_code, ''), 'PH')) = ` + arg(city.Country)
+		where += ` AND ` + jobCountrySQL + ` = ` + arg(city.Country)
 		var at *LatLng
 		if q.Lat != nil && q.Lng != nil {
 			at = &LatLng{*q.Lat, *q.Lng}
@@ -1115,8 +1471,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 			list, err = a.candidateJobs(ctx, nearOf(city.Center, city.RadiusKm), where, args...)
 		}
 		for _, c := range list {
-			m := int(math.Round(metresBetween(*from, LatLng{*c.lat, *c.lng})))
-			c.DistanceM = &m
+			c.setDistance(*from)
 		}
 	}
 	if err != nil {
@@ -1126,7 +1481,7 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		q.Sort = "near"
 	}
 	if q.MinPay > 0 && slices.Contains(hireUnits, q.MinUnit) {
-		want := perHour(q.MinPay, q.MinUnit)
+		want := perHour(q.MinPay, q.MinUnit, 0)
 		keep := list[:0]
 		for _, c := range list {
 			if c.hour >= want {
@@ -1151,14 +1506,39 @@ func (a *App) Jobs(ctx context.Context, q JobQuery) (*JobPage, error) {
 		}
 		return x.At.After(y.At)
 	})
-	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}}
+	out := &JobPage{Jobs: []*JobCard{}, On: true, Cats: []string{}, Inds: []IndustryCount{}}
 	cats, err := a.HireCategories(ctx, false)
 	if err != nil {
 		return nil, err
 	}
+	industry := map[string]string{}
 	for _, c := range cats {
 		out.Cats = append(out.Cats, c.Code)
+		industry[c.Code] = c.Industry
 	}
+	// the industries counted on what the place has, then the one chosen and
+	// the kind of job (§5.2)
+	counts := map[string]int{}
+	keep := list[:0]
+	for _, c := range list {
+		ind := industry[c.Category]
+		counts[ind]++
+		if (q.Ind == "" || ind == q.Ind) && (q.Cat == "" || c.Category == q.Cat) {
+			keep = append(keep, c)
+		}
+	}
+	list = keep
+	for code, n := range counts {
+		if code != "" {
+			out.Inds = append(out.Inds, IndustryCount{code, n})
+		}
+	}
+	sort.Slice(out.Inds, func(i, j int) bool {
+		if out.Inds[i].N != out.Inds[j].N {
+			return out.Inds[i].N > out.Inds[j].N
+		}
+		return out.Inds[i].Code < out.Inds[j].Code
+	})
 	if q.Offset < len(list) {
 		end := min(q.Offset+hirePageSize, len(list))
 		out.Jobs = list[q.Offset:end]
@@ -1217,7 +1597,8 @@ func (a *App) JobsHome(ctx context.Context, lat, lng *float64, country string) (
 	stores := map[int64]bool{}
 	cats := map[string]int{}
 	for _, j := range list {
-		stores[j.branchID] = true
+		// a person counts as one who is hiring, as a store does
+		stores[j.branchID-j.customerID] = true
 		cats[j.Category]++
 		if out.Top == nil || j.hour > out.Top.hour {
 			out.Top = j
@@ -1283,7 +1664,7 @@ type MyApplicationRef struct {
 	Thread int64  `json:"thread_id"`
 }
 
-const jobDetailCols = `, j.shifts, j.hours_note, j.days_week, j.hours_week, j.body, j.lang, j.photos, j.expires_at`
+const jobDetailCols = `, j.shifts, j.hours_note, j.days_week, j.hours_week, j.body, j.lang, j.photos, j.expires_at, j.gig_dates, j.gig_hours`
 
 // JobOf is a job for anyone. One that is not out is not found, except by
 // whoever applied to it (they keep seeing what they applied to).
@@ -1295,28 +1676,25 @@ func (a *App) JobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 // search engines does not count, docs/SEO_DESIGN.md §7.6).
 func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64, count bool) (*JobDetail, error) {
 	var d JobDetail
-	var shifts, photos []byte
+	var shifts, photos, gig []byte
 	var langs []byte
-	var branchID, brandID int64
-	var blat, blng *float64
 	var country string
-	err := a.DB.QueryRow(ctx, `SELECT j.id, j.branch_id, coalesce(j.brand_id, (SELECT id FROM brands WHERE branch_id = j.branch_id AND is_main)), j.category,
-			j.title, j.kind, j.headcount, j.pay_min, j.pay_max, j.pay_unit, j.currency, j.pay_note, j.perks, j.langs, j.experience, j.permit,
-			coalesce(j.published_at, j.created_at), j.phase, j.status, b.lat, b.lng, b.name, b.address, b.district, b.city`+jobDetailCols+`,
-			coalesce(b.country_code, '')
+	err := a.DB.QueryRow(ctx, `SELECT `+jobCardCols+jobDetailCols+`, `+jobCountrySQL+`
 		`+jobFromSQL+`WHERE j.id=$1 AND (j.status = 'published' OR EXISTS (SELECT 1 FROM hire_applications x WHERE x.post_id = j.id AND x.customer_id = $2))
-			AND j.status <> 'deleted' AND b.deleted_at IS NULL`, id, customerID).
-		Scan(&d.ID, &branchID, &brandID, &d.Category, &d.Title, &d.Kind, &d.Headcount, &d.PayMin, &d.PayMax, &d.PayUnit, &d.Currency, &d.PayNote,
-			&d.Perks, &langs, &d.Experience, &d.Permit, &d.At, &d.Phase, &d.Status, &blat, &blng, &d.Store.Name, &d.Store.Address, &d.Store.District,
-			&d.Store.City, &shifts, &d.HoursNote, &d.DaysWeek, &d.HoursWeek, &d.Body, &d.Lang, &photos, &d.Expires, &country)
+			AND j.status <> 'deleted' AND (j.poster = 'person' OR b.deleted_at IS NULL)`, id, customerID).
+		Scan(&d.ID, &d.branchID, &d.brandID, &d.Category, &d.Title, &d.Kind, &d.Headcount, &d.PayMin, &d.PayMax, &d.PayUnit, &d.Currency, &d.PayNote,
+			&d.Perks, &langs, &d.Experience, &d.Permit, &d.At, &d.Phase, &d.Status, &d.lat, &d.lng, &d.Store.Name, &d.Store.Address, &d.Store.District,
+			&d.Store.City, &gig, &d.GigHours, &d.Poster, &d.customerID, &d.LiveIn,
+			&shifts, &d.HoursNote, &d.DaysWeek, &d.HoursWeek, &d.Body, &d.Lang, &photos, &d.Expires, &gig, &d.GigHours, &country)
 	if isNoRows(err) {
 		return nil, errJobNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	d.branchID, d.brandID, d.lat, d.lng = branchID, brandID, blat, blng
-	d.Store.Lat, d.Store.Lng = blat, blng
+	d.Store.Person = d.Poster == "person"
+	d.Store.Lat, d.Store.Lng = d.lat, d.lng
+	d.setGig(gig)
 	_ = json.Unmarshal(langs, &d.Langs)
 	_ = json.Unmarshal(shifts, &d.Shifts)
 	_ = json.Unmarshal(photos, &d.Photos)
@@ -1335,9 +1713,8 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 	if d.Status != "published" {
 		d.Phase = "closed"
 	}
-	if lat != nil && lng != nil && blat != nil {
-		m := int(math.Round(metresBetween(LatLng{*lat, *lng}, LatLng{*blat, *blng})))
-		d.DistanceM = &m
+	if lat != nil && lng != nil {
+		d.setDistance(LatLng{*lat, *lng})
 	}
 	if err := a.dressJobs(ctx, []*JobCard{&d.JobCard}); err != nil {
 		return nil, err
@@ -1369,15 +1746,46 @@ func (a *App) jobOf(ctx context.Context, id, customerID int64, lat, lng *float64
 
 // StoreJobs are the jobs a store is hiring for, on its page and its own site (§5.4).
 func (a *App) StoreJobs(ctx context.Context, slug string) ([]*JobCard, error) {
+	list, _, err := a.StoreHiring(ctx, slug)
+	return list, err
+}
+
+// HireMerchant is what the page of a merchant who only hires says of it
+// (docs/OPEN_HIRING_DESIGN.md §5.3): "商家 · 只招人 · 开店 2 个月 · 招过 4
+// 次人", its industry; nil for a store that sells.
+type HireMerchant struct {
+	Days     int    `json:"days"`
+	Hires    int    `json:"hires"`
+	Industry string `json:"industry"`
+	Jobs     int    `json:"jobs"` // hiring now
+}
+
+// StoreHiring is the store's jobs that are out and, for a merchant who only
+// hires, what its page says of it.
+func (a *App) StoreHiring(ctx context.Context, slug string) ([]*JobCard, *HireMerchant, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list, err := a.candidateJobs(ctx, nil, ` AND j.branch_id = $2`, b.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return list, a.dressJobs(ctx, list)
+	if err := a.dressJobs(ctx, list); err != nil {
+		return nil, nil, err
+	}
+	if !b.HireOnly() {
+		return list, nil, nil
+	}
+	m := &HireMerchant{Industry: IndustryOf(b.BusinessType), Jobs: len(list)}
+	var since time.Time
+	if err := a.DB.QueryRow(ctx, `SELECT created_at,
+			(SELECT count(*) FROM hire_applications x WHERE x.branch_id = b.id AND x.status = 'hired')
+		FROM branches b WHERE b.id = $1`, b.ID).Scan(&since, &m.Hires); err != nil {
+		return nil, nil, err
+	}
+	m.Days = int(time.Since(since).Hours() / 24)
+	return list, m, nil
 }
 
 // ---- the store's own list ----
@@ -1425,18 +1833,23 @@ func (a *App) StoreJobOf(ctx context.Context, branchID, id int64) (*StoreJob, er
 }
 
 func (a *App) storeJob(ctx context.Context, branchID, id int64) (*StoreJob, error) {
+	return a.postedJob(ctx, Poster{BranchID: branchID}, id)
+}
+
+// postedJob is one of a poster's jobs, whatever its state: a store's, or a
+// person's (docs/OPEN_HIRING_DESIGN.md §9), with the place as the public sees it.
+func (a *App) postedJob(ctx context.Context, p Poster, id int64) (*StoreJob, error) {
 	var j StoreJob
-	var shifts, photos, langs []byte
+	var shifts, photos, langs, gig []byte
 	var reminded *time.Time
-	err := a.DB.QueryRow(ctx, `SELECT j.id, j.branch_id, coalesce(j.brand_id, 0), j.category, j.title, j.kind, j.headcount, j.pay_min, j.pay_max,
-			j.pay_unit, j.currency, j.pay_note, j.perks, j.langs, j.experience, j.permit, coalesce(j.published_at, j.created_at), j.phase, j.status,
-			b.lat, b.lng, b.name, b.address, b.district, b.city`+jobDetailCols+`,
+	err := a.DB.QueryRow(ctx, `SELECT `+jobCardCols+jobDetailCols+`,
 			j.held, j.flags, j.views, j.applies, (SELECT count(*) FROM hire_applications x WHERE x.post_id = j.id AND x.status = 'new'),
 			j.created_at, j.reminded_at
-		`+jobFromSQL+`WHERE j.id=$1 AND j.branch_id=$2 AND j.status <> 'deleted'`, id, branchID).
-		Scan(&j.ID, &j.branchID, &j.BrandID, &j.Category, &j.Title, &j.Kind, &j.Headcount, &j.PayMin, &j.PayMax, &j.PayUnit, &j.Currency, &j.PayNote,
+		`+jobFromSQL+`WHERE j.id=$1 AND j.`+p.jobCol()+`=$2 AND j.status <> 'deleted'`, id, p.id()).
+		Scan(&j.ID, &j.branchID, &j.brandID, &j.Category, &j.Title, &j.Kind, &j.Headcount, &j.PayMin, &j.PayMax, &j.PayUnit, &j.Currency, &j.PayNote,
 			&j.Perks, &langs, &j.Experience, &j.Permit, &j.At, &j.Phase, &j.Status, &j.lat, &j.lng, &j.Store.Name, &j.Store.Address, &j.Store.District,
-			&j.Store.City, &shifts, &j.HoursNote, &j.DaysWeek, &j.HoursWeek, &j.Body, &j.Lang, &photos, &j.Expires,
+			&j.Store.City, &gig, &j.GigHours, &j.Poster, &j.customerID, &j.LiveIn,
+			&shifts, &j.HoursNote, &j.DaysWeek, &j.HoursWeek, &j.Body, &j.Lang, &photos, &j.Expires, &gig, &j.GigHours,
 			&j.Held, &j.Flags, &j.Views, &j.Applies, &j.Waiting, &j.Created, &reminded)
 	if isNoRows(err) {
 		return nil, errJobNotFound
@@ -1444,8 +1857,13 @@ func (a *App) storeJob(ctx context.Context, branchID, id int64) (*StoreJob, erro
 	if err != nil {
 		return nil, err
 	}
-	j.brandID = j.BrandID
+	j.BrandID = j.brandID
+	if p.CustomerID != 0 {
+		j.BrandID = 0
+	}
+	j.Store.Person = j.Poster == "person"
 	j.Store.Lat, j.Store.Lng = j.lat, j.lng
+	j.setGig(gig)
 	j.Reminded = reminded != nil
 	_ = json.Unmarshal(langs, &j.Langs)
 	_ = json.Unmarshal(shifts, &j.Shifts)
@@ -1469,7 +1887,7 @@ func (a *App) storeJob(ctx context.Context, branchID, id int64) (*StoreJob, erro
 		var act PostAction
 		var until *time.Time
 		err := a.DB.QueryRow(ctx, `SELECT id, kind, rule, created_at, appeal, created_at + make_interval(days => $3)
-			FROM moderation_actions WHERE target_kind='job' AND target_id=$1 AND branch_id=$2 ORDER BY id DESC LIMIT 1`, id, branchID, a.appealDays(ctx)).
+			FROM moderation_actions WHERE target_kind='job' AND target_id=$1 AND `+p.actionCol()+`=$2 ORDER BY id DESC LIMIT 1`, id, p.id(), a.appealDays(ctx)).
 			Scan(&act.ID, &act.Kind, &act.Rule, &act.At, &act.Appeal, &until)
 		if err == nil {
 			if act.Appeal == "" && until != nil && until.After(time.Now()) {
@@ -1504,4 +1922,17 @@ func (a *App) HireBadge(ctx context.Context, branchID int64) (int, error) {
 func (a *App) SeenHire(ctx context.Context, branchID int64) error {
 	_, err := a.DB.Exec(ctx, `UPDATE branches SET hire_seen_at=now() WHERE id=$1`, branchID)
 	return err
+}
+
+// IndustryOf is the industry of what an owner said the store is when
+// signing up (docs/OPEN_HIRING_DESIGN.md §4.3): the kinds of food place are
+// food, a grocery is retail, the other industries are their own code.
+func IndustryOf(businessType string) string {
+	switch businessType {
+	case "", "quick", "full", "tea", "bakery", "other":
+		return "food"
+	case "mart":
+		return "retail"
+	}
+	return businessType
 }

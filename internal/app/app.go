@@ -58,9 +58,14 @@ type App struct {
 	Push map[string]PushSender
 	// PublicBaseURL is the customer-facing origin, used for order links in SMS.
 	PublicBaseURL string
+	// SiteURL is the company website's address: the platform's Organization
+	// has its @id there (docs/GEO_DESIGN.md §11.2); "" while there is none.
+	SiteURL string
 	// SiteDomain is the domain of the stores' own pages when the App is not
 	// built from a configuration (tests); see siteDomain().
 	SiteDomain string
+	// geoCitiesOnly, in a test, are the only cities the AI check asks about.
+	geoCitiesOnly []int64
 	// SEONoIndex keeps the whole site out of search engines: true, false, or
 	// "" for "when there is no PublicBaseURL" (SiteNoIndex, docs/SEO_DESIGN.md).
 	SEONoIndex string

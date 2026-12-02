@@ -27,7 +27,7 @@ func channelRules(t *testing.T, mod func(*app.ChannelRules)) {
 	r, err := testApp.ChannelSettingsOf(ctx)
 	noErr(t, err)
 	rules := r.Rules
-	rules.JobSamplePct, rules.JobNewOrders = 0, 0
+	rules.JobSamplePct, rules.JobNewOrders, rules.PersonSamplePct = 0, 0, 0
 	if mod != nil {
 		mod(&rules)
 	}
@@ -37,6 +37,7 @@ func channelRules(t *testing.T, mod func(*app.ChannelRules)) {
 		r := rules
 		r.JobSamplePct, r.JobNewOrders, r.JobNewDays, r.JobFoldScore, r.JobHighPayX = 10, 30, 30, 2, 2.5
 		r.MarketFillDay = 10
+		r.PersonJobsLive, r.PersonJobsDay, r.PersonJobsHeld, r.PersonSamplePct = 2, 1, 3, 30
 		r.AppliesNew, r.AppliesNormal, r.AppliesLimited, r.MsgsMinute, r.MsgsMinuteLimited = 10, 20, 5, 20, 5
 		_, err := testApp.SaveChannelRules(context.Background(), admin, r)
 		noErr(t, err)
@@ -141,6 +142,9 @@ func TestJobRules(t *testing.T) {
 	// a language may be asked for, and "any age" is not a condition
 	in = waiterJob()
 	in.Body = "会说普通话和粤语，年龄不限，男女不限，年满18岁"
+	// the same words posted by another merchant this week would be held (同文多号): earlier runs' are put away
+	_, err = testApp.DB.Exec(ctx, `UPDATE hire_posts SET status='deleted' WHERE body=$1`, in.Body)
+	noErr(t, err)
 	chk, err := testApp.PreviewJob(ctx, s.branchID, 0, in)
 	noErr(t, err)
 	for k, v := range chk.Checks {

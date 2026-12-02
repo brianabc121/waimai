@@ -131,7 +131,7 @@ func (g *modelGateway) on() bool {
 		return false
 	}
 	for _, l := range g.lines {
-		if l.on() {
+		if l.on() && !l.webOnly {
 			return true
 		}
 	}
@@ -144,7 +144,7 @@ func (g *modelGateway) readsPDF() bool {
 		return false
 	}
 	for _, l := range g.lines {
-		if l.on() && l.readsPDF() {
+		if l.on() && !l.webOnly && l.readsPDF() {
 			return true
 		}
 	}
@@ -173,7 +173,7 @@ func (g *modelGateway) BatchLine(model string) *relayLine {
 	}
 	var best *relayLine
 	for _, l := range g.lines {
-		if !l.on() || !l.serves(model) || l.canBatch == nil || !*l.canBatch || !g.rt.usable(l.keyID) {
+		if !l.on() || l.webOnly || !l.serves(model) || l.canBatch == nil || !*l.canBatch || !g.rt.usable(l.keyID) {
 			continue
 		}
 		if best == nil || l.tier < best.tier || (l.tier == best.tier && l.weight > best.weight) {
@@ -423,7 +423,7 @@ func aiPriority(u AIUse) string {
 	case "relay_test":
 		return "realtime"
 	case "translate_menu", "translate_platform", "translate_ui", "relay_check", "assistant_debug",
-		"assistant_learn", "assistant_compress", "assistant_batch":
+		"assistant_learn", "assistant_compress", "assistant_batch", "geo_check":
 		return "background"
 	}
 	return "normal"
@@ -473,7 +473,9 @@ func needsPDF(req aiRequest) bool {
 func (g *modelGateway) candidates(model string, pdf bool, tried map[int]bool, skipRelay map[int64]bool, now time.Time) []*relayLine {
 	var out []*relayLine
 	for _, l := range g.lines {
-		if tried[l.idx] || skipRelay[l.relayID] || !l.on() || !l.serves(model) || (pdf && !l.readsPDF()) {
+		// a relay kept to web search questions takes no other call: those
+		// are sent to its line by name (docs/GEO_DESIGN.md §8.3)
+		if tried[l.idx] || skipRelay[l.relayID] || !l.on() || l.webOnly || !l.serves(model) || (pdf && !l.readsPDF()) {
 			continue
 		}
 		if k := g.rt.key(l.keyID); k.state != "ok" {
@@ -724,7 +726,7 @@ func (g *modelGateway) load(merchant int64) (pool, mine float64) {
 	now := g.rt.now()
 	var req, tok, rpm, tpm int64
 	for _, l := range g.lines {
-		if !l.on() {
+		if !l.on() || l.webOnly {
 			continue
 		}
 		k := g.rt.key(l.keyID)

@@ -161,7 +161,7 @@ func (a *App) changedURLs(ctx context.Context, from, to time.Time) ([]string, er
 		var p pageBrand
 		var country string
 		var off []string
-		if err := rows.Scan(&p.ID, &p.Slug, &p.StoreNo, &p.Main, &p.Active, &p.Preparing, &p.Suspended, &p.Domain, &country, &off); err != nil {
+		if err := rows.Scan(p.dest(&country, &off)...); err != nil {
 			rows.Close()
 			return nil, err
 		}

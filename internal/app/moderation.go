@@ -1478,6 +1478,21 @@ func (a *App) noticeAction(ctx context.Context, tx pgx.Tx, rules CommunityRules,
 		}
 		m.Body = fmt.Sprintf("违反社区规范第 %d 条。期间不能发闲置、不能发起买卖会话，在卖的已下架；可以正常点单。可以在 %d 天内申诉。", rule, rules.AppealDays)
 		m.BodyEn = fmt.Sprintf("Rule %d of the community. What you had up was taken off; you can still order. You can appeal within %d days.", rule, rules.AppealDays)
+	case kind == "hire_off_customer":
+		// 停用招聘 of a person (OPEN_HIRING_DESIGN §7.3)
+		m.Kind, m.Link = "jobs", fmt.Sprintf("/me/hiring?action=%d", actionID)
+		if until != nil && until.Year() >= 9000 {
+			m.Key = "community.hire_off_forever"
+			m.Title, m.TitleEn = "你已被永久停用招聘", "You can no longer post jobs"
+		} else {
+			m.Key = "community.hire_off"
+			if until != nil {
+				args["until"] = until.UTC().Format(time.RFC3339)
+			}
+			m.Title, m.TitleEn = fmt.Sprintf("你被停用招聘 %d 天", days), fmt.Sprintf("You cannot post jobs for %d days", days)
+		}
+		m.Body = fmt.Sprintf("违反社区规范第 %d 条。期间不能发职位，在招的职位暂时不显示；可以正常点单和求职。可以在 %d 天内申诉。", rule, rules.AppealDays)
+		m.BodyEn = fmt.Sprintf("Rule %d of the community. Your jobs are not shown meanwhile; you can still order and apply to jobs. You can appeal within %d days.", rule, rules.AppealDays)
 	case kind == "cleanup":
 		m.Key = "community.cleanup"
 		m.Title, m.TitleEn = fmt.Sprintf("你最近 %d 天的 %d 条发言已被清理", days, removed), fmt.Sprintf("%d of your posts and comments of the last %d days were taken down", removed, days)
@@ -1761,6 +1776,15 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 					return err
 				}
 			}
+			if kind == "hire_off_customer" && customerID != nil {
+				if _, err := tx.Exec(ctx, `UPDATE customers SET hire_off_until=NULL WHERE id=$1`, *customerID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE moderation_actions SET lifted_at=now() WHERE id=$1`, actionID); err != nil {
+					return err
+				}
+				forgetJobsHome()
+			}
 			if kind == "market_off" {
 				if _, err := tx.Exec(ctx, `UPDATE community_profiles SET market_off_until=NULL WHERE customer_id=$1`, customerID); err != nil {
 					return err
@@ -1835,26 +1859,30 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 
 // CommunityPerson is a customer as the platform sees them in the community.
 type CommunityPerson struct {
-	CustomerID int64       `json:"customer_id"`
-	Handle     string      `json:"handle"`
-	Nickname   string      `json:"nickname"`
-	Phone      string      `json:"phone"`
-	Avatar     bool        `json:"avatar"`
-	Joined     time.Time   `json:"joined"`
-	Level      string      `json:"level"`
-	Strikes    int         `json:"strikes"`
-	Muted      *time.Time  `json:"muted_until,omitempty"`
-	Forever    bool        `json:"muted_forever,omitempty"`
-	MarketOff  *time.Time  `json:"market_off_until,omitempty"`
-	MarketNo   bool        `json:"market_off_forever,omitempty"`
-	Listings   int         `json:"listings"`
-	Off        bool        `json:"off"`
-	Posts      int         `json:"posts"`
-	Comments   int         `json:"comments"`
-	Reported   int         `json:"reported"`
-	Reports    int         `json:"reports"`
-	Actions    []ModAction `json:"actions"`
-	Recent     []ModRecent `json:"recent"`
+	CustomerID int64      `json:"customer_id"`
+	Handle     string     `json:"handle"`
+	Nickname   string     `json:"nickname"`
+	Phone      string     `json:"phone"`
+	Avatar     bool       `json:"avatar"`
+	Joined     time.Time  `json:"joined"`
+	Level      string     `json:"level"`
+	Strikes    int        `json:"strikes"`
+	Muted      *time.Time `json:"muted_until,omitempty"`
+	Forever    bool       `json:"muted_forever,omitempty"`
+	MarketOff  *time.Time `json:"market_off_until,omitempty"`
+	MarketNo   bool       `json:"market_off_forever,omitempty"`
+	Listings   int        `json:"listings"`
+	// HireOff: stopped posting jobs (OPEN_HIRING_DESIGN §7.3); Jobs: the jobs they posted
+	HireOff  *time.Time  `json:"hire_off_until,omitempty"`
+	HireNo   bool        `json:"hire_off_forever,omitempty"`
+	Jobs     int         `json:"jobs"`
+	Off      bool        `json:"off"`
+	Posts    int         `json:"posts"`
+	Comments int         `json:"comments"`
+	Reported int         `json:"reported"`
+	Reports  int         `json:"reports"`
+	Actions  []ModAction `json:"actions"`
+	Recent   []ModRecent `json:"recent"`
 }
 
 // ModRecent is something a person wrote lately.
@@ -1881,14 +1909,22 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 		return nil, err
 	}
 	p := &CommunityPerson{CustomerID: customerID, Handle: w.handle, Nickname: w.nickname, Joined: w.joined, Level: w.level(rules), Off: w.off}
-	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until, p.market_off_until,
+	if err := a.DB.QueryRow(ctx, `SELECT c.phone, c.avatar_at IS NOT NULL, p.strikes, p.muted_until, p.market_off_until, c.hire_off_until,
 			(SELECT count(*) FROM posts WHERE customer_id=c.id), (SELECT count(*) FROM post_comments WHERE customer_id=c.id),
-			(SELECT count(*) FROM market_listings WHERE customer_id=c.id),
+			(SELECT count(*) FROM market_listings WHERE customer_id=c.id), (SELECT count(*) FROM hire_posts WHERE customer_id=c.id AND status <> 'deleted'),
 			(SELECT count(*) FROM moderation_cases WHERE customer_id=c.id AND 'report' = ANY(sources)),
 			(SELECT count(*) FROM content_reports WHERE customer_id=c.id)
 		FROM customers c JOIN community_profiles p ON p.customer_id = c.id WHERE c.id=$1`, customerID).
-		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.Posts, &p.Comments, &p.Listings, &p.Reported, &p.Reports); err != nil {
+		Scan(&p.Phone, &p.Avatar, &p.Strikes, &p.Muted, &p.MarketOff, &p.HireOff, &p.Posts, &p.Comments, &p.Listings, &p.Jobs, &p.Reported, &p.Reports); err != nil {
 		return nil, err
+	}
+	if p.HireOff != nil {
+		switch {
+		case p.HireOff.Year() >= 9000:
+			p.HireOff, p.HireNo = nil, true
+		case !p.HireOff.After(time.Now()):
+			p.HireOff = nil
+		}
 	}
 	if p.MarketOff != nil {
 		switch {
@@ -1912,6 +1948,7 @@ func (a *App) CommunityPersonOf(ctx context.Context, customerID int64) (*Communi
 	rows, err := a.DB.Query(ctx, `(SELECT 'post', id, id, left(body, 200), status, created_at FROM posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		UNION ALL (SELECT 'comment', id, post_id, left(body, 200), status, created_at FROM post_comments WHERE customer_id=$1 ORDER BY id DESC LIMIT 30)
 		UNION ALL (SELECT 'listing', id, id, left(title || ' ' || body, 200), status, created_at FROM market_listings WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
+		UNION ALL (SELECT 'job', id, id, left(title || ' ' || body, 200), status, created_at FROM hire_posts WHERE customer_id=$1 ORDER BY id DESC LIMIT 20)
 		ORDER BY 6 DESC LIMIT 30`, customerID)
 	if err != nil {
 		return nil, err

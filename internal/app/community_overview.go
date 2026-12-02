@@ -71,6 +71,11 @@ type OverviewMarket struct {
 	Jobs     int `json:"jobs"`
 	Applies  int `json:"applies"`
 	Hired    int `json:"hired"`
+	// the jobs by who posted them: stores, merchants who only hire, people
+	// (docs/OPEN_HIRING_DESIGN.md §12)
+	JobsStore    int `json:"jobs_store"`
+	JobsHireOnly int `json:"jobs_hire_only"`
+	JobsPerson   int `json:"jobs_person"`
 }
 
 // OverviewCity is what the plaza brought a city in the month.
@@ -161,6 +166,12 @@ func (a *App) CommunityOverview(ctx context.Context, month string) (*CommunityOv
 	mk := &out.Market
 	if err := a.DB.QueryRow(ctx, `SELECT `+marketDaySQL, start, end).
 		Scan(&mk.Listings, &mk.Sold, &mk.Deals, &mk.Tips, &mk.Jobs, &mk.Applies, &mk.Hired); err != nil {
+		return nil, err
+	}
+	if err := a.DB.QueryRow(ctx, `SELECT count(*) FILTER (WHERE j.poster = 'store' AND NOT ('hire' = ANY (b.service_modes))),
+			count(*) FILTER (WHERE j.poster = 'store' AND 'hire' = ANY (b.service_modes)), count(*) FILTER (WHERE j.poster = 'person')
+		FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id WHERE j.created_at >= $1 AND j.created_at < $2`, start, end).
+		Scan(&mk.JobsStore, &mk.JobsHireOnly, &mk.JobsPerson); err != nil {
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT to_char(d, 'YYYY-MM-DD'),

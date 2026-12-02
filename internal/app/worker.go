@@ -62,6 +62,10 @@ var workerTasks = []struct {
 	{"news_sweep", newsSweepInterval},
 	// the safety alerts and the morning news pushed (§5.7)
 	{"news_push", newsPushInterval},
+	// the city pages' lists each night, a city's monthly data each month (docs/GEO_DESIGN.md §6.7, §7)
+	{"geo_city", cleanupInterval},
+	// the AI check on Sundays (§8)
+	{"geo_check", cleanupInterval},
 }
 
 // relayCheckInterval is how often the worker looks for keys out of quota
@@ -270,6 +274,15 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)
 		w.runTask(ctx, "plaza_merge", a.AutoMergePlazas)
 		w.runTask(ctx, "group_brake", a.GroupBrake)
+		w.runTask(ctx, "geo_city", func(ctx context.Context) (int, error) {
+			n, err := a.MakeCityLists(ctx)
+			if err != nil {
+				return n, err
+			}
+			m, err := a.MakeCityReports(ctx)
+			return n + m, err
+		})
+		w.runTask(ctx, "geo_check", a.GeoCheckDue)
 		w.lastCleanup = time.Now()
 	}
 }

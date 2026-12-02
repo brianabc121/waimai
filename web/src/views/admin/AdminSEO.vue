@@ -4,14 +4,24 @@
 // needs before its pages are listed, the AI crawlers, the switch that keeps
 // the whole site out; what the sitemaps hold, what was told to IndexNow and
 // to Google, the cities; and "看首屏": what the server gives for an address.
-import { computed, onMounted, reactive, ref } from 'vue'
+// The "AI 搜索" tab (docs/GEO_DESIGN.md §10) is AdminSEOAI.vue, the "AI 抽查"
+// tab (§8) AdminSEOCheck.vue.
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, put } from '../../api'
 import { t } from '../../i18n'
 import { fmtDateTime } from './util'
+import AdminSEOAI from './AdminSEOAI.vue'
+import AdminSEOCheck from './AdminSEOCheck.vue'
+
+const route = useRoute(), router = useRouter()
+type Tab = 'engines' | 'ai' | 'check'
+const tab = ref<Tab>(route.query.tab === 'ai' || route.query.tab === 'check' ? route.query.tab : 'engines')
+watch(tab, v => { void router.replace({ query: { ...route.query, tab: v === 'engines' ? undefined : v } }) })
 
 interface Rules { city_stores: number; jobs_city: number; market_city: number; ai_search: boolean; ai_training: boolean; noindex: boolean
   google_verify: string; bing_verify: string; indexnow_on: boolean; indexnow_key: string; google_jobs_on: boolean
-  index_market: boolean; index_plaza: boolean; index_people: boolean }
+  index_market: boolean; index_plaza: boolean; index_people: boolean; same_as: string[] }
 interface Notify { kind: string; last_at: string | null; last_count: number; last_error: string }
 interface Log { kind: string; url: string; action: string; status: number; error: string; at: string }
 interface City { id: number; country: string; slug: string; name: string; open: string; stores: number; jobs: number; market: number; listed: boolean; jobs_listed: boolean; market_listed: boolean
@@ -23,7 +33,12 @@ interface Inspect { url: string; public: boolean; private: boolean; status?: num
 
 const view = ref<Status | null>(null)
 const form = reactive<Rules>({ city_stores: 3, jobs_city: 3, market_city: 5, ai_search: true, ai_training: true, noindex: false, google_verify: '', bing_verify: '',
-  indexnow_on: true, indexnow_key: '', google_jobs_on: true, index_market: true, index_plaza: true, index_people: true })
+  indexnow_on: true, indexnow_key: '', google_jobs_on: true, index_market: true, index_plaza: true, index_people: true, same_as: [] })
+// the platform's other pages, one a line (docs/GEO_DESIGN.md §11.2)
+const sameAs = computed({
+  get: () => (form.same_as ?? []).join('\n'),
+  set: (v: string) => { form.same_as = v.split('\n').map(s => s.trim()).filter(Boolean) },
+})
 const error = ref(''), saved = ref(false), busy = ref(false)
 const address = ref(''), seen = ref<Inspect | null>(null), looking = ref(false), lookErr = ref('')
 
@@ -67,12 +82,20 @@ async function cityOff(c: City, what: 'market' | 'plaza', off: boolean) {
   } catch (e) { error.value = (e as ApiError).message }
   cityBusy.value = 0
 }
-const FROM = ['search', 'gbp', 'social', 'direct'] as const
+const FROM = ['search', 'gbp', 'social', 'ai', 'direct'] as const
 const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] ?? 0), 0))
 </script>
 
 <template>
   <div class="adm-page adm-seo">
+    <div class="tabs seo-tabs" role="tablist">
+      <button :class="{ on: tab === 'engines' }" role="tab" data-testid="seo-tab-engines" @click="tab = 'engines'">{{ t('ad.seo.tab_engines') }}</button>
+      <button :class="{ on: tab === 'ai' }" role="tab" data-testid="seo-tab-ai" @click="tab = 'ai'">{{ t('ad.seo.tab_ai') }}</button>
+      <button :class="{ on: tab === 'check' }" role="tab" data-testid="seo-tab-check" @click="tab = 'check'">{{ t('ad.seo.tab_check') }}</button>
+    </div>
+    <AdminSEOAI v-if="tab === 'ai'" />
+    <AdminSEOCheck v-else-if="tab === 'check'" />
+    <template v-else>
     <div class="banner info">{{ t('ad.seo.intro') }}</div>
     <div v-if="view?.noindex" class="banner warn" data-testid="seo-noindex">{{ view.noindex_env ? t('ad.seo.noindex_env') : t('ad.seo.noindex_on') }}</div>
     <div v-if="error" class="banner bad" data-testid="seo-error">{{ error }}</div>
@@ -94,6 +117,11 @@ const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] 
             <label class="check"><input v-model="form.google_jobs_on" type="checkbox" />{{ t('ad.seo.jobs_on') }}</label>
             <small>{{ view.indexing_key ? t('ad.seo.indexing_set') : t('ad.seo.indexing_none') }}
               <router-link to="/admin/settings">{{ t('ad.settings') }} ›</router-link></small></div>
+        </div>
+        <div class="card">
+          <div class="head"><h2>{{ t('ad.seo.same_as') }}</h2></div>
+          <label class="f"><textarea v-model.lazy="sameAs" rows="4" data-testid="seo-same-as" placeholder="https://www.youtube.com/@…"></textarea>
+            <small>{{ t('ad.seo.same_as_hint') }}</small></label>
         </div>
         <div class="card">
           <div class="head"><h2>{{ t('ad.seo.rules') }}</h2></div>
@@ -177,10 +205,12 @@ const fromTotal = computed(() => FROM.reduce((a, k) => a + (view.value?.from[k] 
         </template>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.seo-tabs { justify-self: start; }
 .seo-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .seo-cols .card { margin-bottom: 16px; }
 @media (max-width: 900px) { .seo-cols { grid-template-columns: 1fr; } }

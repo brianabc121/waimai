@@ -306,11 +306,44 @@ form.form button[disabled] { opacity: .7; cursor: wait; }
 .done h2 { margin-top: 6px; }
 
 /* text pages */
-.prose { max-width: 780px; margin: 0 auto; padding: 56px 0 88px; }
+.prose { max-width: 780px; margin: 0 auto; padding-block: 56px 88px; }
 .prose h1 { font-size: 40px; }
 .prose h2 { font-size: 22px; margin: 34px 0 8px; }
 .prose p { margin: 8px 0; }
 .prose .updated { color: var(--muted); font-size: 14.5px; }
 @media (max-width: 1100px) { .plans.two, .plans.three { grid-template-columns: 1fr; max-width: 520px; margin-left: auto; margin-right: auto; } .cta .actions { justify-content: flex-start; } }
-@media (max-width: 720px) { .prose h1 { font-size: 30px; } .prose { padding: 32px 0 100px; } .mnav { inset: 60px 0 0; } }
+@media (max-width: 720px) { .prose h1 { font-size: 30px; } .prose { padding-block: 32px 100px; } .mnav { inset: 60px 0 0; } }
 [dir=rtl] .row li { padding-left: 0; padding-right: 30px; } [dir=rtl] .row li::before { left: auto; right: 0; }
+
+/* 一页说明、指南、更新日志 (docs/GEO_DESIGN.md §11.3, 效果图 09) */
+.trail { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+.trail a { color: var(--muted); }
+.facts-page { padding-block: 48px 88px; }
+.facts-page h1 { font-size: 40px; margin: 0 0 18px; }
+.facts-page .def { margin: 0; max-width: 980px; padding: 20px 26px; border-left: 5px solid var(--red); border-radius: 0 14px 14px 0; background: var(--paper); font-size: 19px; line-height: 1.75; }
+.fcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 26px; }
+.facts-page section, .guide section, .month { padding: 0; }
+.facts-page .fcard { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; }
+.fcard h2 { margin: 0 0 6px; font-size: 16px; color: var(--red); }
+.fcard ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15.5px; }
+.fcols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 44px; margin-top: 34px; }
+.fcols h2 { font-size: 22px; margin: 0 0 10px; }
+.fcols > div > section + section { margin-top: 26px; }
+.dots { margin: 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+.facts-page .notyet { border: 1.5px dashed #d7a99c; border-radius: 14px; padding: 16px 20px; background: #fffdf9; }
+.facts-page .updated { margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14.5px; }
+.glist { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.glist .card { display: grid; gap: 8px; align-content: start; }
+.glist h2 { font-size: 20px; margin: 0; }
+.guide .gshot { margin: 22px 0; }
+.gtable { overflow-x: auto; margin: 22px 0; }
+.gtable table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: 14px; font-size: 15.5px; }
+.gtable th[scope="row"] { text-align: left; background: var(--paper); white-space: nowrap; }
+.gtable td { text-align: left; }
+.gsteps { margin: 0; padding: 0; list-style: none; counter-reset: g; display: grid; gap: 14px; }
+.gsteps li { position: relative; padding-inline-start: 48px; }
+.gsteps li::before { counter-increment: g; content: counter(g); position: absolute; inset-inline-start: 0; top: 2px; width: 32px; height: 32px; border-radius: 50%; background: var(--red); color: var(--gold); font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.gsteps p { margin: 2px 0 0; color: var(--muted); }
+.month + .month { margin-top: 18px; }
+@media (max-width: 900px) { .fcards { grid-template-columns: 1fr; } .fcols { grid-template-columns: 1fr; gap: 26px; } }
+@media (max-width: 720px) { .facts-page { padding-block: 28px 100px; } .facts-page h1 { font-size: 30px; } .facts-page .def { font-size: 17px; padding: 16px 18px; } }

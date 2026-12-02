@@ -66,8 +66,17 @@ const tab = ref<'menu' | 'reviews' | 'feed' | 'info'>(useRoute().query.tab === '
 const StoreFeed = defineAsyncComponent(() => import('./feed/StoreFeed.vue'))
 // "本店在招" (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
 const StoreJobsBlock = defineAsyncComponent(() => import('./jobs/StoreJobsBlock.vue'))
+const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
 const feedDot = ref(false)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })
+// what the page says about the store first, the same words search engines
+// and AI read (docs/GEO_DESIGN.md §6.2, §6.3): read when the tab opens
+interface StoreFacts { lang: string; glance: string; facts: { label?: string; text: string }[] }
+const facts = ref<StoreFacts | null>(null)
+watch([tab, locale], async ([v]) => {
+  if (v !== 'info' || facts.value?.lang === locale.value) return
+  facts.value = await get<StoreFacts>(`/stores/${props.slug}/facts?lang=${locale.value}`).catch(() => null)
+})
 function openFeedItem(id: number) {
   const it = items.value.get(id)
   if (it) dish.value = it
@@ -169,6 +178,8 @@ const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c =
 // A closed store can still take orders for later when it offers time slots.
 // A store getting ready takes orders only through its owner's link to try (docs/MERCHANT_SIGNUP_DESIGN.md §6.1).
 const soon = computed(() => !!store.value?.branch.preparing && !store.value.try_mode)
+// a merchant who only hires sells nothing: its page is its card and jobs
+const hireOnly = computed(() => !!store.value?.branch.service_modes?.includes('hire'))
 const canOrder = computed(() => !!store.value && !soon.value && !store.value.branch.paused && (!!appendTok || store.value.branch.open_now || store.value.slots.length > 0))
 const ahead = computed(() => canOrder.value && !store.value!.branch.open_now)
 
@@ -372,6 +383,9 @@ async function sendReport() {
     </div>
     <div v-else-if="!store" class="section muted">{{ t('loading') }}</div>
     <template v-else>
+      <!-- a merchant who only hires: its card and jobs, no goods (docs/OPEN_HIRING_DESIGN.md §4.3) -->
+      <HireOnlyStore v-if="hireOnly" :store="store" :slug="slug" @report="openReport" />
+      <template v-else>
       <div v-if="appendTok" class="addbanner" data-testid="addon-banner">
         <span class="grow">{{ t(appendOrder?.service_type === 'pickup' ? 'ao.c.banner_p' : 'ao.c.banner', { no: appendOrder?.public_no ?? '' }) }}</span>
         <button class="btn small" data-testid="addon-exit" @click="exitAppend">{{ t('ao.c.exit') }}</button>
@@ -459,6 +473,12 @@ async function sendReport() {
 
       <!-- the store (C02) -->
       <div v-else-if="tab === 'info'" class="about">
+        <section v-if="facts" data-testid="store-glance">
+          <p class="glance">{{ facts.glance }}</p>
+          <ul v-if="facts.facts.length" class="facts" data-testid="store-facts">
+            <li v-for="(x, i) in facts.facts" :key="i"><b v-if="x.label">{{ x.label }}</b> {{ x.text }}</li>
+          </ul>
+        </section>
         <section>
           <h3>{{ t('sf.hours') }}</h3><p>{{ hoursText }}</p>
           <template v-if="store.branch.delivery_enabled">
@@ -587,7 +607,7 @@ async function sendReport() {
               :placeholder="sheet.item.notes?.length ? t('nt.other_ph') : t('note_ph')" /></label>
           </div>
           <div class="sheet-foot row between">
-            <span class="stepper"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)">−</button><span>{{ sheet.qty }}</span><button class="fill" @click="sheet.qty = Math.min(99, sheet.qty + 1)">+</button></span>
+            <span class="stepper"><button @click="sheet.qty = Math.max(1, sheet.qty - 1)" :aria-label="t('ax.less', { name: mn(sheet.item) })">−</button><span>{{ sheet.qty }}</span><button class="fill" @click="sheet.qty = Math.min(99, sheet.qty + 1)" :aria-label="t('ax.add', { name: mn(sheet.item) })">+</button></span>
             <button class="btn primary grow" :disabled="!!sheetMissing" @click="confirmSheet">
               {{ sheetMissing ? `${t('required')}: ${mn(sheetMissing)}` : `${t('add_to_cart')} · ${money(sheetPrice, cur)}` }}
             </button>
@@ -641,6 +661,7 @@ async function sendReport() {
         </div>
       </div>
 
+      </template>
       <!-- report the store -->
       <div class="sheet-mask" v-if="report.open" @click.self="report.open = false">
         <form class="sheet" data-testid="report-sheet" @submit.prevent="sendReport">
@@ -773,6 +794,9 @@ async function sendReport() {
 .about p { margin: 6px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .about .zone { padding: 6px 0 0; color: var(--muted); }
 .about .meetspot { margin: 0; color: #2f6a47; }
+.about .glance { margin: 0; color: var(--ink, inherit); line-height: 1.7; }
+.about .facts { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--muted); font-size: 14px; }
+.about .facts b { font-weight: 500; color: var(--ink, inherit); margin-inline-end: 4px; }
 .reportbtn { border: 0; background: none; padding: 0; color: #7a1b2b; font-size: 15px; cursor: pointer; }
 
 .opt { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }

@@ -54,10 +54,17 @@ func main() {
 
 	server := httpapi.NewServer(a, cfg, hub)
 	server.Metrics = a.NewMetrics(log.Printf)
+	server.Geo = a.NewGeoTally(log.Printf)
 	metricsDone := make(chan struct{})
 	go func() {
 		defer close(metricsDone)
+		geoDone := make(chan struct{})
+		go func() {
+			defer close(geoDone)
+			server.Geo.Run(ctx)
+		}()
 		server.Metrics.Run(ctx)
+		<-geoDone
 	}()
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: server.Router(), ReadHeaderTimeout: 10 * time.Second}

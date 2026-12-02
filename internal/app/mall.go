@@ -126,6 +126,8 @@ type MallStore struct {
 	branch   *Branch
 	brand    *Brand
 	lastUsed *time.Time
+	// reviews is how many the card's rating is of (the city lists, citylists.go)
+	reviews int
 }
 
 // MallRegionRef says where a point or a store is, in words.
@@ -290,7 +292,7 @@ func (a *App) mallCandidates(ctx context.Context, where, order string, args ...a
 			s := &MallStore{id: b.ID, branch: b, brand: c.brand, Slug: b.Slug, Name: b.Name, NameEn: b.NameEn, LogoURL: logo, CoverURL: cover,
 				Tagline: tagline, Categories: e.cats, Currency: b.Currency, City: b.City, District: b.District,
 				MonthlySales: c.sales, Scheduling: b.SchedulingEnabled, Pickup: b.PickupEnabled, New: e.isNew,
-				Promos: []MallPromo{}, Dishes: []MallDish{}, MinOrderFrom: b.MinOrderAmount}
+				Promos: []MallPromo{}, Dishes: []MallDish{}, MinOrderFrom: b.MinOrderAmount, reviews: c.reviews}
 			if s.Categories == nil {
 				s.Categories = []string{}
 			}

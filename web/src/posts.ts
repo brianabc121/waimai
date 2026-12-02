@@ -220,6 +220,8 @@ extend({
   'fd.me_none': ['没有处理记录', 'Nothing here'],
   'fd.a.remove': ['删除内容', 'Taken down'], 'fd.a.severe': ['删除并永久禁言', 'Taken down and muted for good'],
   'fd.a.mute': ['禁言', 'Muted'], 'fd.a.cleanup': ['清理发言', 'Cleaned up'],
+  // a person stopped from posting jobs (docs/OPEN_HIRING_DESIGN.md §7.3); ordering goes on
+  'fd.a.hire_off_customer': ['停用招聘', 'Stopped from posting jobs'],
   'fd.a_rule': ['违反社区规范第 {rule} 条', 'Rule {rule} of the community'],
   'fd.a_auto': ['系统发现', 'Found by the system'],
   'fd.a_until': ['到 {day}', 'Until {day}'], 'fd.a_forever': ['永久', 'For good'],

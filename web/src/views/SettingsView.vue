@@ -18,6 +18,7 @@ import MeetSpotCard from './MeetSpotCard.vue'
 import WorkShiftsCard from './WorkShiftsCard.vue'
 import '../workShifts'
 import PlatformsCard from './PlatformsCard.vue'
+import StoreFactsCard from './StoreFactsCard.vue'
 
 const bid = session.branchId!
 const branch = ref<Branch | null>(null)
@@ -117,6 +118,7 @@ const sections = computed(() => [
   { id: 'set-link', label: t('share_link'), on: true },
   { id: 'set-store', label: t('store_settings'), on: can('settings') },
   { id: 'set-pay', label: t('ox.set.pay'), on: can('settings') },
+  { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
   { id: 'set-numbers', label: t('ot.set.title'), on: can('settings') },
   { id: 'set-shifts', label: t('ws.title'), on: can('settings') },
   { id: 'set-platforms', label: t('pf.set.title'), on: can('settings') },
@@ -204,6 +206,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
     </form>
 
     <div v-if="can('settings')" id="set-pay"><PaySettingsCard :branch-id="bid" /></div>
+    <div v-if="can('settings')" id="set-facts"><StoreFactsCard :branch-id="bid" /></div>
 
     <div v-if="can('settings')" id="set-numbers"><OrderNumberingCard :branch="branch" @saved="b => branch = b" /></div>
     <div v-if="can('settings')" id="set-shifts"><WorkShiftsCard :branch-id="bid" /></div>

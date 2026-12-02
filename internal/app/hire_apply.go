@@ -322,21 +322,28 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		if replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(map[string]any{"job": jobID, "in": in}), out); err != nil || replayed {
 			return err
 		}
-		var branchID int64
+		var branchID, posterID int64
 		var status, phase, permit, title, country string
 		var expires time.Time
 		var off *time.Time
-		err := tx.QueryRow(ctx, `SELECT j.branch_id, j.status, j.phase, j.permit, j.title, j.expires_at, coalesce(b.country_code, ''), b.hire_off_until
-			FROM hire_posts j JOIN branches b ON b.id = j.branch_id WHERE j.id=$1 FOR UPDATE OF j`, jobID).
-			Scan(&branchID, &status, &phase, &permit, &title, &expires, &country, &off)
+		var gone bool
+		err := tx.QueryRow(ctx, `SELECT coalesce(j.branch_id, 0), coalesce(j.customer_id, 0), j.status, j.phase, j.permit, j.title, j.expires_at,
+				CASE WHEN j.poster = 'person' THEN j.country_code ELSE coalesce(b.country_code, '') END,
+				CASE WHEN j.poster = 'person' THEN pc.hire_off_until ELSE b.hire_off_until END, coalesce(pc.closed_at IS NOT NULL, false)
+			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN customers pc ON pc.id = j.customer_id
+			WHERE j.id=$1 FOR UPDATE OF j`, jobID).
+			Scan(&branchID, &posterID, &status, &phase, &permit, &title, &expires, &country, &off, &gone)
 		if isNoRows(err) {
 			return errJobNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if status != "published" || phase != "open" || expires.Before(time.Now()) || off != nil && off.After(time.Now()) {
+		if status != "published" || phase != "open" || expires.Before(time.Now()) || off != nil && off.After(time.Now()) || gone {
 			return Err(http.StatusConflict, "JOB_CLOSED", "the job is not hiring any more")
+		}
+		if posterID == customerID {
+			return Err(http.StatusConflict, "OWN_JOB", "this is your own job")
 		}
 		c, err := a.channelCountry(ctx, country)
 		if err != nil {
@@ -400,8 +407,9 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		err = tx.QueryRow(ctx, `SELECT status FROM hire_applications WHERE post_id=$1 AND customer_id=$2 FOR UPDATE`, jobID, customerID).Scan(&was)
 		switch {
 		case isNoRows(err):
-			err = tx.QueryRow(ctx, `INSERT INTO hire_applications (post_id, branch_id, customer_id, card, phone, permit_ok, note)
-				VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, jobID, branchID, customerID, cardCopy(card), phone, in.PermitOK && permit == "have", in.Note).Scan(&out.ID)
+			err = tx.QueryRow(ctx, `INSERT INTO hire_applications (post_id, branch_id, poster_id, customer_id, card, phone, permit_ok, note)
+				VALUES ($1,nullif($2, 0),nullif($3, 0),$4,$5,$6,$7,$8) RETURNING id`, jobID, branchID, posterID, customerID, cardCopy(card), phone,
+				in.PermitOK && permit == "have", in.Note).Scan(&out.ID)
 			if err != nil {
 				return err
 			}
@@ -420,7 +428,7 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 				return err
 			}
 		}
-		threadID, err := openDealThread(ctx, tx, out.ID, customerID, branchID, rules.DealKeepDays)
+		threadID, err := openDealThread(ctx, tx, out.ID, customerID, Poster{BranchID: branchID, CustomerID: posterID}, rules.DealKeepDays)
 		if err != nil {
 			return err
 		}
@@ -431,6 +439,13 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		}
 		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "applied", "title": title}}); err != nil {
 			return err
+		}
+		if posterID != 0 {
+			// a person's job: the line on top of the conversation (§7.4)
+			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer",
+				Data: map[string]any{"event": "person_job"}}); err != nil {
+				return err
+			}
 		}
 		if in.Note != "" {
 			tags, _ := dealRisk(in.Note)
@@ -477,19 +492,29 @@ type hireNewJob struct {
 }
 
 func (a *App) runHireNew(ctx context.Context, j hireNewJob) error {
-	var branchID int64
+	var branchID, posterID int64
 	var title string
-	if err := a.DB.QueryRow(ctx, `SELECT x.branch_id, p.title FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id WHERE x.id=$1 AND x.status='new'`,
-		j.ApplicationID).Scan(&branchID, &title); isNoRows(err) {
+	if err := a.DB.QueryRow(ctx, `SELECT coalesce(x.branch_id, 0), coalesce(x.poster_id, 0), p.title FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
+		WHERE x.id=$1 AND x.status='new'`, j.ApplicationID).Scan(&branchID, &posterID, &title); isNoRows(err) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	tag := fmt.Sprintf("hire-%d", j.ApplicationID)
+	if posterID != 0 {
+		// a person's job: their messages and their devices (§9)
+		if err := tell(ctx, a.DB, posterID, Message{Kind: "jobs", Title: "有人投递了你的职位", TitleEn: "Someone applied to your job", Body: title, BodyEn: title,
+			Link: fmt.Sprintf("/me/hiring/a/%d", j.ApplicationID), Key: "jobs.new_application", Args: map[string]string{"title": title}}); err != nil {
+			return err
+		}
+		return a.pushConv(ctx, posterID, InboxHiring, j.ApplicationID, PushMessage{TitleKey: "sys.push.jobs.new_application", Body: title, Tag: tag,
+			URL: fmt.Sprintf("/me/hiring/a/%d", j.ApplicationID)})
 	}
 	users, err := hireUsers(ctx, a.DB, branchID)
 	if err != nil {
 		return err
 	}
-	m := PushMessage{TitleKey: "sys.push.jobs.new_application", Body: title, Tag: fmt.Sprintf("hire-%d", j.ApplicationID),
+	m := PushMessage{TitleKey: "sys.push.jobs.new_application", Body: title, Tag: tag,
 		URL: fmt.Sprintf("/merchant/hiring?a=%d", j.ApplicationID)}
 	for _, u := range users {
 		_ = a.sendPush(ctx, pushJob{UserID: u, Message: m})
@@ -502,10 +527,18 @@ func (a *App) runHireNew(ctx context.Context, j hireNewJob) error {
 func tellApplicant(ctx context.Context, tx pgx.Tx, applicationID int64, key, zh, en string) error {
 	var customerID, threadID int64
 	var store, title string
-	if err := tx.QueryRow(ctx, `SELECT x.customer_id, coalesce(t.id, 0), b.name, p.title FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
-		JOIN branches b ON b.id = x.branch_id LEFT JOIN deal_threads t ON t.application_id = x.id WHERE x.id=$1`, applicationID).
-		Scan(&customerID, &threadID, &store, &title); err != nil {
+	var person bool
+	if err := tx.QueryRow(ctx, `SELECT x.customer_id, coalesce(t.id, 0), coalesce(b.name, p.poster_name), p.title, x.poster_id IS NOT NULL
+		FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
+		LEFT JOIN branches b ON b.id = x.branch_id LEFT JOIN deal_threads t ON t.application_id = x.id WHERE x.id=$1`, applicationID).
+		Scan(&customerID, &threadID, &store, &title, &person); err != nil {
 		return err
+	}
+	if person && strings.Contains(zh, "店家") {
+		// a person, not a store: "the poster" in the words (§8)
+		key += "_p"
+		zh = strings.Replace(zh, "店家", "发布人", 1)
+		en = strings.Replace(en, "The store", "The poster", 1)
 	}
 	body := store + " · " + title
 	if err := tell(ctx, tx, customerID, Message{Kind: "jobs", Title: zh, TitleEn: en, Body: body, BodyEn: body,
@@ -691,14 +724,15 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 
 // InterviewReply is the applicant's answer to an interview card.
 type InterviewReply struct {
-	Reply string `json:"reply"` // ok, change
+	// Reply: ok, change, or meet (a person's job: "想先在见面点见", §8)
+	Reply string `json:"reply"`
 	Note  string `json:"note"`
 }
 
 func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in InterviewReply) error {
 	in.Note = strings.TrimSpace(in.Note)
-	if in.Reply != "ok" && in.Reply != "change" {
-		return ErrValidation("ok or change")
+	if in.Reply != "ok" && in.Reply != "change" && in.Reply != "meet" {
+		return ErrValidation("ok, change or meet")
 	}
 	if utf8.RuneCountInString(in.Note) > 200 {
 		return ErrValidation("the note is at most 200 characters")
@@ -713,6 +747,15 @@ func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in Inter
 		}
 		if status != "interview" {
 			return Err(http.StatusConflict, "NO_INTERVIEW", "there is no interview to answer")
+		}
+		if in.Reply == "meet" {
+			var person bool
+			if err := tx.QueryRow(ctx, `SELECT poster_id IS NOT NULL FROM hire_applications WHERE id=$1`, id).Scan(&person); err != nil {
+				return err
+			}
+			if !person {
+				return ErrValidation("a store's interview is at the store")
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET interview = interview || jsonb_build_object('reply', $2::text, 'reply_note', $3::text),
 			updated_at=now() WHERE id=$1`, id, in.Reply, in.Note); err != nil {
@@ -810,6 +853,12 @@ type StoreApplicationList struct {
 
 // StoreApplications lists the store's applications of a status (or all), of one job or all.
 func (a *App) StoreApplications(ctx context.Context, branchID int64, status string, jobID int64) (*StoreApplicationList, error) {
+	return a.posterApplications(ctx, Poster{BranchID: branchID}, status, jobID)
+}
+
+// posterApplications lists a poster's applications (a store's, or a person's
+// in "我的招聘").
+func (a *App) posterApplications(ctx context.Context, p Poster, status string, jobID int64) (*StoreApplicationList, error) {
 	statuses := map[string][]string{
 		"": nil, "new": {"new"}, "talking": {"seen", "talking"}, "interview": {"interview"}, "hired": {"hired"},
 		"rejected": {"rejected"}, "ended": {"withdrawn", "closed"},
@@ -820,8 +869,8 @@ func (a *App) StoreApplications(ctx context.Context, branchID int64, status stri
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+storeApplicationCols+` FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
 			LEFT JOIN deal_threads t ON t.application_id = x.id
-		WHERE x.branch_id=$1 AND ($2::text[] IS NULL OR x.status = ANY($2)) AND ($3 = 0 OR x.post_id = $3)
-		ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 300`, branchID, want, jobID)
+		WHERE x.`+p.appCol()+`=$1 AND ($2::text[] IS NULL OR x.status = ANY($2)) AND ($3 = 0 OR x.post_id = $3)
+		ORDER BY coalesce(t.last_at, x.created_at) DESC LIMIT 300`, p.id(), want, jobID)
 	if err != nil {
 		return nil, err
 	}
@@ -830,7 +879,8 @@ func (a *App) StoreApplications(ctx context.Context, branchID int64, status stri
 		return nil, err
 	}
 	out := &StoreApplicationList{Applications: list, Counts: map[string]int{}}
-	crows, err := a.DB.Query(ctx, `SELECT status, count(*) FROM hire_applications WHERE branch_id=$1 AND ($2 = 0 OR post_id = $2) GROUP BY status`, branchID, jobID)
+	crows, err := a.DB.Query(ctx, `SELECT status, count(*) FROM hire_applications WHERE `+p.appCol()+`=$1 AND ($2 = 0 OR post_id = $2) GROUP BY status`,
+		p.id(), jobID)
 	if err != nil {
 		return nil, err
 	}
@@ -854,8 +904,12 @@ func (a *App) StoreApplications(ctx context.Context, branchID int64, status stri
 // StoreApplicationOf opens one application; a new one is "seen" from now,
 // and its applicant is told (§7.4).
 func (a *App) StoreApplicationOf(ctx context.Context, branchID, userID, id int64) (*StoreApplication, error) {
+	return a.posterApplicationOf(ctx, Poster{BranchID: branchID, UserID: userID}, id)
+}
+
+func (a *App) posterApplicationOf(ctx context.Context, p Poster, id int64) (*StoreApplication, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		status, threadID, err := lockApplication(ctx, tx, id, "branch_id", branchID)
+		status, threadID, err := lockApplication(ctx, tx, id, p.appCol(), p.id())
 		if err != nil {
 			return err
 		}
@@ -880,7 +934,7 @@ func (a *App) StoreApplicationOf(ctx context.Context, branchID, userID, id int64
 		return nil, err
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+storeApplicationCols+` FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
-		LEFT JOIN deal_threads t ON t.application_id = x.id WHERE x.id=$1 AND x.branch_id=$2`, id, branchID)
+		LEFT JOIN deal_threads t ON t.application_id = x.id WHERE x.id=$1 AND x.`+p.appCol()+`=$2`, id, p.id())
 	if err != nil {
 		return nil, err
 	}
@@ -893,7 +947,7 @@ func (a *App) StoreApplicationOf(ctx context.Context, branchID, userID, id int64
 	}
 	s := list[0]
 	if s.ThreadID != 0 {
-		d, err := a.DealOf(ctx, DealParty{BranchID: branchID, UserID: userID}, s.ThreadID, 0)
+		d, err := a.DealOf(ctx, p.party(), s.ThreadID, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -902,9 +956,9 @@ func (a *App) StoreApplicationOf(ctx context.Context, branchID, userID, id int64
 	return s, nil
 }
 
-// storeApplicationTx locks an application of the store that is still going.
-func storeApplicationTx(ctx context.Context, tx pgx.Tx, branchID, id int64) (string, *dealThread, error) {
-	status, threadID, err := lockApplication(ctx, tx, id, "branch_id", branchID)
+// posterApplicationTx locks an application of the poster that is still going.
+func posterApplicationTx(ctx context.Context, tx pgx.Tx, p Poster, id int64) (string, *dealThread, error) {
+	status, threadID, err := lockApplication(ctx, tx, id, p.appCol(), p.id())
 	if err != nil {
 		return "", nil, err
 	}
@@ -918,48 +972,99 @@ func storeApplicationTx(ctx context.Context, tx pgx.Tx, branchID, id int64) (str
 	return status, t, nil
 }
 
-// InterviewIn is an interview the store sets (§7.4): at the store, always.
+// InterviewIn is an interview the poster sets (§7.4, §8): a store's is at
+// the store, always; a person picks the place of work (its door goes to this
+// applicant only), a place to meet near it, or another public place.
 type InterviewIn struct {
 	At    time.Time `json:"at"`
 	Who   string    `json:"who"`
 	Bring string    `json:"bring"`
+	// Place: work, meet, public (a person's; a store's is its own address)
+	Place string `json:"place"`
+	// Spot: the place to meet (a store's id), for "meet"
+	Spot int64 `json:"spot"`
+	// PlaceName: the public place, for "public"
+	PlaceName string `json:"place_name"`
 }
 
 func (a *App) SetInterview(ctx context.Context, branchID, userID, id int64, in InterviewIn) error {
-	in.Who, in.Bring = strings.TrimSpace(in.Who), strings.TrimSpace(in.Bring)
+	return a.setInterview(ctx, Poster{BranchID: branchID, UserID: userID}, id, in)
+}
+
+func (a *App) setInterview(ctx context.Context, p Poster, id int64, in InterviewIn) error {
+	in.Who, in.Bring, in.PlaceName = strings.TrimSpace(in.Who), strings.TrimSpace(in.Bring), strings.TrimSpace(in.PlaceName)
 	if in.At.Before(time.Now().Add(10*time.Minute)) || in.At.After(time.Now().Add(60*24*time.Hour)) {
 		return ErrValidation("the interview is within the next 60 days")
 	}
-	if utf8.RuneCountInString(in.Who) > 30 || utf8.RuneCountInString(in.Bring) > 100 {
+	if utf8.RuneCountInString(in.Who) > 30 || utf8.RuneCountInString(in.Bring) > 100 || utf8.RuneCountInString(in.PlaceName) > 60 {
 		return ErrValidation("too long")
 	}
-	chk := checkJobText(in.Who + "\n" + in.Bring)
+	if !p.person() || in.Place == "" {
+		in.Place = "work"
+	}
+	switch in.Place {
+	case "work", "meet":
+	case "public":
+		if in.PlaceName == "" {
+			return Err(http.StatusUnprocessableEntity, "NEED_PLACE_NAME", "say which public place")
+		}
+	default:
+		return ErrValidation("work, meet or public")
+	}
+	chk := checkJobText(in.Who + "\n" + in.Bring + "\n" + in.PlaceName)
 	if chk.blocked() {
 		return errJobCheck(&JobCheck{Checks: map[string]bool{"fee": len(chk.Fee) == 0, "abroad": len(chk.Abroad) == 0, "contact": chk.Contact == "",
 			"discrim": len(chk.Discrim) == 0}, Found: map[string][]string{"fee": chk.Fee, "abroad": chk.Abroad, "discrim": chk.Discrim}})
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		status, t, err := storeApplicationTx(ctx, tx, branchID, id)
+		status, t, err := posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
 		if status == "hired" {
 			return Err(http.StatusConflict, "HIRED", "hired already")
 		}
-		var address string
+		iv := map[string]any{"at": in.At.UTC().Format(time.RFC3339), "who": in.Who, "bring": in.Bring, "reply": "", "place": in.Place}
+		var address, name string
 		var lat, lng *float64
-		if err := tx.QueryRow(ctx, `SELECT address, lat, lng FROM branches WHERE id=$1`, branchID).Scan(&address, &lat, &lng); err != nil {
-			return err
+		switch {
+		case !p.person():
+			if err := tx.QueryRow(ctx, `SELECT address, lat, lng FROM branches WHERE id=$1`, p.BranchID).Scan(&address, &lat, &lng); err != nil {
+				return err
+			}
+		case in.Place == "work":
+			// the door of the place of work, to this applicant only (§10)
+			var area, door string
+			if err := tx.QueryRow(ctx, `SELECT p.place_area, p.place_addr, p.place_lat, p.place_lng FROM hire_applications x JOIN hire_posts p ON p.id = x.post_id
+				WHERE x.id=$1`, id).Scan(&area, &door, &lat, &lng); err != nil {
+				return err
+			}
+			address = strings.TrimSpace(strings.Trim(area+" · "+door, " ·"))
+		case in.Place == "meet":
+			spots, err := a.personMeetSpots(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			i := slices.IndexFunc(spots, func(m MeetSpot) bool { return m.ID == in.Spot })
+			if i < 0 {
+				return Err(http.StatusUnprocessableEntity, "NO_SPOT", "pick one of the places to meet near the job")
+			}
+			m := spots[i]
+			name, address = m.Name, m.Address
+			lat, lng = &m.Lat, &m.Lng
+			iv["spot"] = m.ID
+		default:
+			name = in.PlaceName
 		}
-		iv := map[string]any{"at": in.At.UTC().Format(time.RFC3339), "who": in.Who, "bring": in.Bring, "address": address, "lat": lat, "lng": lng, "reply": ""}
+		iv["address"], iv["name"], iv["lat"], iv["lng"] = address, name, lat, lng
 		ivJSON, _ := json.Marshal(iv)
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='interview', interview=$2, updated_at=now() WHERE id=$1`, id, ivJSON); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: userID, Kind: "interview", Data: iv}); err != nil {
+		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "interview", Data: iv}); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "hire.interview", map[string]any{"application_id": id, "at": in.At}); err != nil {
+		if err := p.audit(ctx, tx, "hire.interview", map[string]any{"application_id": id, "at": in.At}); err != nil {
 			return err
 		}
 		return tellApplicant(ctx, tx, id, "interview", "店家约你面试", "The store asks you to an interview")
@@ -968,6 +1073,10 @@ func (a *App) SetInterview(ctx context.Context, branchID, userID, id int64, in I
 
 // RejectApplication says no in the platform's polite words; the reason is the store's own (§7.5).
 func (a *App) RejectApplication(ctx context.Context, branchID, userID, id int64, reason string) error {
+	return a.rejectApplication(ctx, Poster{BranchID: branchID, UserID: userID}, id, reason)
+}
+
+func (a *App) rejectApplication(ctx context.Context, p Poster, id int64, reason string) error {
 	if reason == "" {
 		reason = "other"
 	}
@@ -979,7 +1088,7 @@ func (a *App) RejectApplication(ctx context.Context, branchID, userID, id int64,
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		status, t, err := storeApplicationTx(ctx, tx, branchID, id)
+		status, t, err := posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
@@ -989,13 +1098,13 @@ func (a *App) RejectApplication(ctx context.Context, branchID, userID, id int64,
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`, id, reason); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: userID, Kind: "rejected"}); err != nil {
+		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "rejected"}); err != nil {
 			return err
 		}
 		if err := closeDeal(ctx, tx, id, rules.DealCloseDays); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, branchID, 0, Actor{Type: "staff", ID: userID}, "hire.reject", map[string]any{"application_id": id, "reason": reason}); err != nil {
+		if err := p.audit(ctx, tx, "hire.reject", map[string]any{"application_id": id, "reason": reason}); err != nil {
 			return err
 		}
 		return tellApplicant(ctx, tx, id, "rejected", "店家回复了你的投递", "The store answered your application")
@@ -1005,8 +1114,12 @@ func (a *App) RejectApplication(ctx context.Context, branchID, userID, id int64,
 // AskPhone asks the applicant for their phone number, with a card they
 // answer with one press (§7.5).
 func (a *App) AskPhone(ctx context.Context, branchID, userID, id int64) error {
+	return a.askPhone(ctx, Poster{BranchID: branchID, UserID: userID}, id)
+}
+
+func (a *App) askPhone(ctx context.Context, p Poster, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		_, t, err := storeApplicationTx(ctx, tx, branchID, id)
+		_, t, err := posterApplicationTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
@@ -1025,7 +1138,7 @@ func (a *App) AskPhone(ctx context.Context, branchID, userID, id int64) error {
 		if asked > 0 {
 			return Err(http.StatusConflict, "PHONE_ASKED", "asked today already")
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: userID, Kind: "phone_ask"}); err != nil {
+		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "phone_ask"}); err != nil {
 			return err
 		}
 		return a.dealAlert(ctx, tx, t, "other")
@@ -1098,7 +1211,7 @@ func (a *App) Hire(ctx context.Context, branchID int64, by *User, id int64, in H
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM branches WHERE id=$1 FOR UPDATE`, branchID); err != nil {
 			return err
 		}
-		status, t, err := storeApplicationTx(ctx, tx, branchID, id)
+		status, t, err := posterApplicationTx(ctx, tx, Poster{BranchID: branchID}, id)
 		if err != nil {
 			return err
 		}

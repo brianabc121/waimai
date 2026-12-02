@@ -3,13 +3,17 @@
 import { ref } from 'vue'
 import { ApiError, del, get, newKey, post, put } from './api'
 import { extend, money, t } from './i18n'
-import { jobError, type DealSide, type DealView, type JobDetail, type JobLang, type JobShift, type SeekerCard } from './jobs'
+import { jobError, type DealSide, type DealView, type GigDate, type HireCategory, type HireIndustry, type JobDetail, type JobLang, type JobShift, type SeekerCard } from './jobs'
 import type { ModAction, PostAction, PostFace, PostMedia } from './posts'
 
-export interface HireCategory { code: string; sort: number; active: boolean; role: string; post_kind: string }
-export interface MinWage { id: number; country: string; region: string; amount: number; unit: string; currency: string; since: string; source: string; note: string }
+export type { HireCategory } from './jobs'
+// category: '' every kind of job, else the minimum of that kind (docs/OPEN_HIRING_DESIGN.md §6.3)
+export interface MinWage { id: number; country: string; region: string; category?: string; amount: number; unit: string; currency: string; since: string; source: string; note: string }
 export interface JobForm {
-  categories: HireCategory[]; perks: string[]; langs: string[]; shifts: JobShift[]; currency: string; address: string; located: boolean
+  // the kinds of job a merchant may post, of the industries; industry: the
+  // one the form opens on (the last job's, else the store's own, §5.4)
+  categories: HireCategory[]; industries: HireIndustry[]; industry: string; hire_only?: boolean; min_wage_block?: boolean
+  perks: string[]; langs: string[]; shifts: JobShift[]; currency: string; address: string; located: boolean
   min_wage?: MinWage; brands: PostFace[]; brand_ids: number[]; job_days: number; jobs_on: boolean; off_until?: string; off_forever?: boolean
   write?: boolean // "帮我写描述" is on
 }
@@ -17,9 +21,13 @@ export interface JobIn {
   brand_id: number; category: string; title: string; kind: string; headcount: number; pay_min: number; pay_max: number; pay_unit: string
   pay_note: string; shifts: JobShift[]; hours_note: string; days_week: number; hours_week: number; perks: string[]; langs: JobLang[]
   experience: string; permit: string; body: string; lang: string; photos: PostMedia[]
+  // a one-off job (§6.2): its days and about how many hours
+  gig_dates: GigDate[]; gig_hours: number
 }
 export interface JobCheck {
   checks: Record<string, boolean>; found: Record<string, string[]>; flags: string[]; held: boolean; min_wage?: MinWage; median_hour?: number
+  // rule: the rule of the channel the job breaks; min_wage_block: the country blocks a pay under the minimum
+  rule?: number; min_wage_block?: boolean
 }
 export interface StoreJob extends JobDetail {
   held: boolean; flags: string[]; views: number; applies: number; waiting: number; created_at: string; action?: PostAction; brand_id: number; reminded?: boolean
@@ -33,7 +41,7 @@ export interface StaffPost { kind: 'station' | 'packing' | 'rider'; station_id?:
 export interface HireDraft { display_name: string; phone: string; role: string; post_kind: string; posts: StaffPost[]; category: string }
 export interface NewStaff { username: string; password: string; display_name: string; phone: string; role: string; posts: StaffPost[] }
 
-export const CHECKS = ['pay', 'place', 'fee', 'discrim', 'contact', 'abroad'] as const
+export const CHECKS = ['pay', 'place', 'fee', 'discrim', 'contact', 'abroad', 'banned'] as const
 export const APP_TABS = ['new', 'talking', 'interview', 'hired', 'rejected', 'ended'] as const
 export const REJECT_REASONS = ['experience', 'hours', 'language', 'distance', 'filled', 'other'] as const
 
@@ -68,15 +76,15 @@ export const hireAppeal = (bid: number, id: number, text: string) => post(hb(bid
 export const hireNew = ref(0)
 
 export const blankJob = (f: JobForm): JobIn => ({
-  brand_id: f.brand_ids[0] ?? 0, category: f.categories[0]?.code ?? 'waiter', title: '', kind: 'full', headcount: 1, pay_min: 0, pay_max: 0,
+  brand_id: f.brand_ids[0] ?? 0, category: (f.categories.find(c => c.industry === f.industry) ?? f.categories[0])?.code ?? 'waiter', title: '', kind: 'full', headcount: 1, pay_min: 0, pay_max: 0,
   pay_unit: 'day', pay_note: '', shifts: [], hours_note: '', days_week: 0, hours_week: 0, perks: [], langs: [], experience: 'any', permit: '',
-  body: '', lang: '', photos: [],
+  body: '', lang: '', photos: [], gig_dates: [], gig_hours: 0,
 })
 export const jobInOf = (j: StoreJob): JobIn => ({
   brand_id: j.brand_id, category: j.category, title: j.title, kind: j.kind, headcount: j.headcount, pay_min: j.pay_min, pay_max: j.pay_max,
   pay_unit: j.pay_unit, pay_note: j.pay_note ?? '', shifts: j.shifts.map(s => ({ ...s })), hours_note: j.hours_note ?? '', days_week: j.days_week ?? 0,
   hours_week: j.hours_week ?? 0, perks: [...j.perks], langs: j.langs.map(l => ({ ...l })), experience: j.experience, permit: j.permit,
-  body: j.body, lang: j.lang, photos: [...j.photos],
+  body: j.body, lang: j.lang, photos: [...j.photos], gig_dates: (j.gig_dates ?? []).map(d => ({ ...d })), gig_hours: j.gig_hours ?? 0,
 })
 export const minWageText = (w: MinWage) => money(w.amount, w.currency) + t('jb.per.' + w.unit)
 
@@ -85,7 +93,12 @@ export function hireError(e: unknown): string {
   if (!(e instanceof ApiError)) return jobError(e)
   const d = (e.details ?? {}) as Record<string, any>
   switch (e.code) {
-    case 'JOB_CHECK': return t('hr.e.check', { items: ((d.failed ?? []) as string[]).map(c => t('hr.ck.' + c)).join('、') })
+    case 'JOB_CHECK':
+      // work the channel does not take: which rule (docs/OPEN_HIRING_DESIGN.md §7.1)
+      if (((d.failed ?? []) as string[]).includes('banned') && d.rule) return t('hr.e.banned', { rule: t('hr.rule.' + d.rule) })
+      return t('hr.e.check', { items: ((d.failed ?? []) as string[]).map(c => t('hr.ck.' + c)).join('、') })
+    case 'CATEGORY_NOT_MERCHANT': return t('jb.e.cat_person')
+    case 'GIG_DATES': return t('jb.e.gig_dates')
     case 'PAY_RANGE': return t('hr.e.pay')
     case 'PERMIT_NEEDED': return t('hr.e.permit')
     case 'NEED_ADDRESS': return t('hr.need_addr')
@@ -131,6 +144,24 @@ extend({
   'hr.flag.new_store': ['新店期，平台先审', 'New store: the platform looks first'],
   'hr.flag.struck': ['30 天内被处理过，平台先审', 'Dealt with in the last 30 days: the platform looks first'],
   'hr.flag.words': ['有需要平台看一眼的词', 'Some words need a look from the platform'],
+  // open to every industry (docs/OPEN_HIRING_DESIGN.md §7)
+  'hr.flag.risky': ['有常被骗子用的词（如日结、中介），平台先审', 'Words scams often use (daily pay, agency): the platform looks first'],
+  'hr.flag.role': ['这个岗位每条都由平台先审', 'The platform looks at every job of this kind first'],
+  'hr.flag.brand': ['店名疑似冒用品牌，平台先审', 'The name may borrow a brand: the platform looks first'],
+  'hr.flag.same_ip': ['和别的商家在同一个网络注册，平台先审', 'Signed up from the same network as another business: the platform looks first'],
+  'hr.flag.mixed': ['一周内发了 3 个以上行业的职位，平台先审', 'Jobs in 3 or more industries this week: the platform looks first'],
+  'hr.ck.banned': ['不是平台不收的工作', 'Work the channel takes'], 'hr.ck.min_wage_ok': ['不低于当地最低工资', 'At least the local minimum wage'],
+  'hr.ck.words': ['没有不允许的词', 'No words that are not allowed'],
+  'hr.ck.min_wage_block': ['这里法律规定招聘不能低于最低工资，低于的发不出去', 'The law here does not allow a job paying under the minimum wage'],
+  'hr.e.banned': ['这类工作平台不收（招聘规范：{rule}），请改一下', 'The channel does not take this work ({rule}); please change it'],
+  'hr.rule.1': ['刷单、点赞、做任务', 'fake orders, likes or tasks'], 'hr.rule.2': ['远程、在家兼职', 'work from home or online'],
+  'hr.rule.3': ['代收代付、借卡、转寄', 'passing on money or parcels, lending a bank card'], 'hr.rule.4': ['博彩、电诈', 'gambling or online scams'],
+  'hr.rule.5': ['陪酒、色情、擦边', 'hostess or sexual work'], 'hr.rule.6': ['传销、加盟', 'pyramid schemes or paying to join'],
+  'hr.rule.7': ['放贷、带单', 'lending or trading calls'], 'hr.rule.8': ['违法和身体', 'illegal work or selling the body'],
+  'hr.rule.10': ['中介、代招', 'agencies or hiring for others'],
+  'hr.f.industry': ['行业', 'Industry'], 'hr.f.gig': ['哪几天（最多 14 天）', 'Which days (up to 14)'], 'hr.f.gig_add': ['加一天', 'Add a day'],
+  'hr.f.gig_hours': ['大约几个小时', 'About how many hours'], 'hr.f.gig_hint': ['临时工到最后一天就自动结束', 'A one-off job ends by itself after its last day'],
+  'hr.f.prereview': ['这个岗位发了以后平台先看一眼再上线', 'The platform looks at a job of this kind before it goes out'],
   // the form (§7.2)
   'hr.f.new': ['发职位', 'Post a job'], 'hr.f.edit': ['编辑职位', 'Edit the job'],
   'hr.f.brand': ['用哪个品牌发', 'Post as'], 'hr.f.category': ['岗位类别', 'Kind of job'],

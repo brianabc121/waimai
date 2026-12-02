@@ -1,19 +1,24 @@
 <script setup lang="ts">
 // "二手和招聘设置" (docs/SECONDHAND_JOBS_DESIGN.md §11, §12, mockup 13): the
 // switches by country, the job numbers, the local minimum wages (a hint on
-// the form, never a block) and the kinds of job with what a hire of each is
-// offered on the staff page, and the second-hand market's numbers and kinds.
+// the form, a block where the country says so) and the industries and kinds
+// of job (docs/OPEN_HIRING_DESIGN.md §5.1) with who may post each and what a
+// hire of each is offered on the staff page, and the second-hand market's
+// numbers and kinds.
 import { computed, onMounted, reactive, ref } from 'vue'
-import { money, t } from '../../../i18n'
+import { has, money, t } from '../../../i18n'
 import { countryName } from '../../../coupons'
 import { hireError, type HireCategory, type MinWage } from '../../../hiring'
-import { catName, perkName, PAY_UNITS } from '../../../jobs'
+import { perkName, PAY_UNITS, type HireIndustry } from '../../../jobs'
 import { catName as listingCat } from '../../../market'
-import { deleteMinWage, channelSettings, saveChannelCountry, saveChannelRules, saveHireCategories, saveMinWage, type ChannelCountry, type ChannelSettings } from './channels'
+import { deleteMinWage, channelSettings, saveChannelCountry, saveChannelRules, saveHireTree, saveMinWage, type ChannelCountry, type ChannelSettings } from './channels'
 
 const s = ref<ChannelSettings | null>(null), error = ref(''), busy = ref(false), saved = ref('')
 async function load() {
-  try { s.value = await channelSettings() } catch (e) { error.value = hireError(e) }
+  try {
+    s.value = await channelSettings()
+    if (!s.value.industries.some(i => i.code === ind.value)) ind.value = s.value.industries[0]?.code ?? ''
+  } catch (e) { error.value = hireError(e) }
 }
 onMounted(load)
 async function run(what: string, f: () => Promise<unknown>) {
@@ -26,7 +31,8 @@ const newCode = ref('')
 function addCountry() {
   const code = newCode.value.trim().toUpperCase()
   if (!s.value || !/^[A-Z]{2}$/.test(code) || s.value.countries.some(c => c.code === code)) return
-  s.value.countries.push({ code, jobs_on: true, news_on: true, market: 'view', local_phone: false, market_age: 16, apply_age: 18, perks: [], saved: false, stores: 0 })
+  s.value.countries.push({ code, jobs_on: true, news_on: true, market: 'view', local_phone: false, market_age: 16, apply_age: 18, perks: [], saved: false, stores: 0,
+    min_wage_block: code === 'AU', hire_only_signup: true, hire_person: true, hire_foreign_phone_hold: true })
   newCode.value = ''
 }
 function togglePerk(c: ChannelCountry, p: string) {
@@ -61,17 +67,17 @@ function moveMarketCat(c: string, by: number) {
 }
 
 // minimum wages: the amount is typed in the money's whole units
-const w = reactive({ id: 0, country: 'PH', region: '', amount: '', unit: 'day', currency: '', since: '', source: '', note: '', open: false })
+const w = reactive({ id: 0, country: 'PH', region: '', category: '', amount: '', unit: 'day', currency: '', since: '', source: '', note: '', open: false })
 function editWage(m?: MinWage) {
   Object.assign(w, m
-    ? { id: m.id, country: m.country, region: m.region, amount: String(m.amount / 100), unit: m.unit, currency: m.currency, since: m.since, source: m.source, note: m.note }
-    : { id: 0, country: s.value?.countries[0]?.code ?? 'PH', region: '', amount: '', unit: 'day', currency: '', since: '', source: '', note: '' })
+    ? { id: m.id, country: m.country, region: m.region, category: m.category ?? '', amount: String(m.amount / 100), unit: m.unit, currency: m.currency, since: m.since, source: m.source, note: m.note }
+    : { id: 0, country: s.value?.countries[0]?.code ?? 'PH', region: '', category: '', amount: '', unit: 'day', currency: '', since: '', source: '', note: '' })
   w.open = true
 }
 const wageOk = computed(() => /^[A-Za-z]{2}$/.test(w.country.trim()) && Number(w.amount) > 0)
 const saveWage = () => run('wage', async () => {
   await saveMinWage({
-    id: w.id, country: w.country.trim().toUpperCase(), region: w.region.trim(), amount: Math.round(Number(w.amount) * 100), unit: w.unit,
+    id: w.id, country: w.country.trim().toUpperCase(), region: w.region.trim(), category: w.category, amount: Math.round(Number(w.amount) * 100), unit: w.unit,
     currency: w.currency.trim().toUpperCase(), since: w.since, source: w.source.trim(), note: w.note.trim(),
   })
   w.open = false
@@ -82,18 +88,59 @@ const dropWage = (m: MinWage) => {
   void run('wage', async () => { await deleteMinWage(m.id); await load() })
 }
 
-// kinds of job
-function move(i: number, by: number) {
-  const list = s.value?.hire_categories
-  if (!list || i + by < 0 || i + by >= list.length) return
-  const [c] = list.splice(i, 1)
-  list.splice(i + by, 0, c)
+// industries and kinds of job (docs/OPEN_HIRING_DESIGN.md §5.1): the
+// usual name is the pages' text; the platform may call one otherwise
+const usual = (key: string) => has(key) ? t(key) : ''
+const nameOf = (kind: 'ind' | 'cat', code: string, names: Record<string, string>) => usual(`jb.${kind}.${code}`) || names.zh || names.en || code
+const ind = ref('food')
+const indCats = computed(() => s.value?.hire_categories.filter(c => c.industry === ind.value) ?? [])
+const indCount = (code: string) => s.value?.hire_categories.filter(c => c.industry === code).length ?? 0
+function moveIn<T>(list: T[], x: T, by: number) {
+  const i = list.indexOf(x)
+  if (i < 0 || i + by < 0 || i + by >= list.length) return
+  list.splice(i, 1)
+  list.splice(i + by, 0, x)
 }
-const saveCats = () => run('cats', async () => {
+const moveInd = (x: HireIndustry, by: number) => { if (s.value) moveIn(s.value.industries, x, by) }
+// a kind of job moves among those of its industry
+function moveCat(c: HireCategory, by: number) {
+  const all = s.value?.hire_categories
+  if (!all) return
+  const mine = all.filter(x => x.industry === c.industry), i = mine.indexOf(c), other = mine[i + by]
+  if (!other) return
+  const a = all.indexOf(c), b = all.indexOf(other)
+  all[a] = other; all[b] = c
+}
+function toggleWho(c: HireCategory, who: string) {
+  const next = c.who.includes(who) ? c.who.filter(x => x !== who) : [...c.who, who]
+  if (next.length) c.who = next
+}
+const CODE = /^[a-z_]{2,20}$/
+const addInd = reactive({ code: '', zh: '', en: '' }), addCat = reactive({ code: '', zh: '', en: '' })
+const indOk = computed(() => CODE.test(addInd.code) && !s.value?.industries.some(i => i.code === addInd.code) && !!(addInd.zh.trim() || addInd.en.trim()))
+const catOk = computed(() => CODE.test(addCat.code) && !s.value?.hire_categories.some(c => c.code === addCat.code) && !!(addCat.zh.trim() || addCat.en.trim()))
+const named = (x: { zh: string; en: string }) => Object.fromEntries(Object.entries({ zh: x.zh.trim(), en: x.en.trim() }).filter(([, v]) => v))
+function newInd() {
+  if (!s.value || !indOk.value) return
+  s.value.industries.push({ code: addInd.code, sort: 0, active: true, icon: '', names: named(addInd) })
+  ind.value = addInd.code
+  Object.assign(addInd, { code: '', zh: '', en: '' })
+}
+function newCat() {
+  if (!s.value || !catOk.value) return
+  // after the last of its industry, so that the order by industry holds
+  const all = s.value.hire_categories, last = all.map(c => c.industry).lastIndexOf(ind.value)
+  all.splice(last + 1, 0, { code: addCat.code, sort: 0, active: true, role: 'staff', post_kind: '', industry: ind.value, who: ['merchant'], prereview: false, names: named(addCat) })
+  Object.assign(addCat, { code: '', zh: '', en: '' })
+}
+const saveTree = () => run('tree', async () => {
   if (!s.value) return
-  const cats: HireCategory[] = s.value.hire_categories.map((c, i) => ({ ...c, sort: i + 1 }))
-  await saveHireCategories(cats)
+  // the kinds of job in the industries' order, each industry's in its own
+  const cats = s.value.industries.flatMap(i => s.value!.hire_categories.filter(c => c.industry === i.code))
+  await saveHireTree({ industries: s.value.industries, cats })
+  await load()
 })
+const wageCat = (code: string) => { const c = s.value?.hire_categories.find(x => x.code === code); return c ? nameOf('cat', c.code, c.names) : code }
 const ROLES = ['staff', 'cashier', 'manager'] as const
 const POSTS = ['', 'station', 'packing', 'rider'] as const
 </script>
@@ -110,7 +157,8 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
           <table class="tbl">
             <thead><tr>
               <th>{{ t('ad.ch.code') }}</th><th>{{ t('ad.ch.stores') }}</th><th>{{ t('ad.ch.jobs_on') }}</th><th>{{ t('ad.ch.apply_age') }}</th>
-              <th>{{ t('ad.ch.perks') }}</th><th>{{ t('ad.ch.market') }}</th><th>{{ t('ad.ch.market_age') }}</th><th>{{ t('ad.ch.local_phone') }}</th><th>{{ t('ad.ch.news_on') }}</th><th></th>
+              <th>{{ t('ad.ch.perks') }}</th><th>{{ t('ad.ch.market') }}</th><th>{{ t('ad.ch.market_age') }}</th><th>{{ t('ad.ch.local_phone') }}</th><th>{{ t('ad.ch.news_on') }}</th>
+              <th>{{ t('ad.ch.wage_block') }}</th><th>{{ t('ad.ch.hire_only') }}</th><th>{{ t('ad.ch.hire_person') }}</th><th>{{ t('ad.ch.foreign_hold') }}</th><th></th>
             </tr></thead>
             <tbody>
               <tr v-for="c in s.countries" :key="c.code" :data-testid="'chs-country-' + c.code">
@@ -126,6 +174,10 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
                 <td><input v-model.number="c.market_age" class="num" type="number" min="13" max="21" /></td>
                 <td><input v-model="c.local_phone" type="checkbox" /></td>
                 <td><input v-model="c.news_on" type="checkbox" :data-testid="'chs-news-' + c.code" /></td>
+                <td><input v-model="c.min_wage_block" type="checkbox" :data-testid="'chs-wage-block-' + c.code" /></td>
+                <td><input v-model="c.hire_only_signup" type="checkbox" :data-testid="'chs-hire-only-' + c.code" /></td>
+                <td><input v-model="c.hire_person" type="checkbox" :data-testid="'chs-hire-person-' + c.code" /></td>
+                <td><input v-model="c.hire_foreign_phone_hold" type="checkbox" :data-testid="'chs-foreign-hold-' + c.code" /></td>
                 <td><button class="btn sm" :disabled="busy" :data-testid="'chs-save-' + c.code" @click="saveCountry(c)">{{ t('ad.ch.save') }}</button>
                   <span v-if="saved === 'country:' + c.code" class="ok small">✓</span></td>
               </tr>
@@ -146,7 +198,12 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <label class="fld"><span>{{ t('ad.ch.r.job_high_pay_x') }}</span><input v-model.number="s.rules.job_high_pay_x" type="number" min="1.1" max="20" step="0.1" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.job_new_days') }}</span><input v-model.number="s.rules.job_new_days" type="number" min="0" max="365" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.job_new_orders') }}</span><input v-model.number="s.rules.job_new_orders" type="number" min="0" max="10000" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.job_new_posts') }}</span><input v-model.number="s.rules.job_new_posts" type="number" min="0" max="50" data-testid="chs-job-new-posts" /></label>
         <label class="fld"><span>{{ t('ad.ch.r.job_sample_pct') }}</span><input v-model.number="s.rules.job_sample_pct" type="number" min="0" max="100" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_live') }}</span><input v-model.number="s.rules.person_jobs_live" type="number" min="1" max="20" data-testid="chs-person-live" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_day') }}</span><input v-model.number="s.rules.person_jobs_day" type="number" min="1" max="20" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_jobs_held') }}</span><input v-model.number="s.rules.person_jobs_held" type="number" min="0" max="50" /></label>
+        <label class="fld"><span>{{ t('ad.ch.r.person_sample_pct') }}</span><input v-model.number="s.rules.person_sample_pct" type="number" min="0" max="100" /></label>
         <div class="fld trio"><span>{{ t('ad.ch.r.applies') }}</span>
           <input v-model.number="s.rules.applies_new" type="number" min="0" max="500" /><input v-model.number="s.rules.applies_normal" type="number" min="0" max="500" /><input v-model.number="s.rules.applies_limited" type="number" min="0" max="500" /></div>
         <div class="fld duo"><span>{{ t('ad.ch.r.msgs') }}</span>
@@ -186,22 +243,25 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <h3>{{ t('ad.ch.wages') }}</h3>
         <div class="tbl-wrap">
           <table class="tbl">
-            <thead><tr><th>{{ t('ad.ch.code') }}</th><th>{{ t('ad.ch.w.region') }}</th><th>{{ t('ad.ch.w.amount') }}</th><th>{{ t('ad.ch.w.since') }}</th><th>{{ t('ad.ch.w.source') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('ad.ch.code') }}</th><th>{{ t('ad.ch.w.region') }}</th><th>{{ t('ad.ch.w.cat') }}</th><th>{{ t('ad.ch.w.amount') }}</th><th>{{ t('ad.ch.w.since') }}</th><th>{{ t('ad.ch.w.source') }}</th><th></th></tr></thead>
             <tbody>
               <tr v-for="m in s.min_wages" :key="m.id">
-                <td>{{ countryName(m.country) }}</td><td>{{ m.region || '—' }}</td>
+                <td>{{ countryName(m.country) }}</td><td>{{ m.region || '—' }}</td><td>{{ m.category ? wageCat(m.category) : t('ad.ch.w.all_cats') }}</td>
                 <td>{{ money(m.amount, m.currency) }}{{ t('jb.per.' + m.unit) }}</td><td>{{ m.since || '—' }}</td>
                 <td class="src"><a v-if="/^https?:\/\//.test(m.source)" :href="m.source" target="_blank" rel="noopener noreferrer">{{ m.source }}</a><template v-else>{{ m.source }}</template>
                   <div v-if="m.note" class="muted small">{{ m.note }}</div></td>
                 <td class="ops"><button class="btn sm" @click="editWage(m)">{{ t('ad.ch.w.edit') }}</button><button class="btn sm" @click="dropWage(m)">{{ t('ad.ch.w.delete') }}</button></td>
               </tr>
-              <tr v-if="!s.min_wages.length"><td colspan="6" class="muted">{{ t('ad.ch.w.none') }}</td></tr>
+              <tr v-if="!s.min_wages.length"><td colspan="7" class="muted">{{ t('ad.ch.w.none') }}</td></tr>
             </tbody>
           </table>
         </div>
         <form v-if="w.open" class="wage" data-testid="chs-wage-form" @submit.prevent="saveWage">
           <label><span>{{ t('ad.ch.code') }}</span><input v-model="w.country" maxlength="2" class="code" data-testid="chs-wage-country" /></label>
           <label><span>{{ t('ad.ch.w.region') }}</span><input v-model="w.region" maxlength="60" /></label>
+          <label><span>{{ t('ad.ch.w.cat') }}</span><select v-model="w.category" data-testid="chs-wage-cat"><option value="">{{ t('ad.ch.w.all_cats') }}</option>
+            <optgroup v-for="i in s.industries" :key="i.code" :label="nameOf('ind', i.code, i.names)">
+              <option v-for="c in s.hire_categories.filter(x => x.industry === i.code)" :key="c.code" :value="c.code">{{ nameOf('cat', c.code, c.names) }}</option></optgroup></select></label>
           <label><span>{{ t('ad.ch.w.amount') }}</span><input v-model="w.amount" inputmode="decimal" data-testid="chs-wage-amount" /></label>
           <label><span>{{ t('ad.ch.w.unit') }}</span><select v-model="w.unit"><option v-for="u in PAY_UNITS" :key="u" :value="u">{{ t('jb.unit.' + u) }}</option></select></label>
           <label><span>{{ t('ad.ch.w.currency') }}</span><input v-model="w.currency" maxlength="3" class="code" placeholder="PHP" /></label>
@@ -214,25 +274,61 @@ const POSTS = ['', 'station', 'packing', 'rider'] as const
         <button v-else class="btn sm" data-testid="chs-wage-add" @click="editWage()">＋ {{ t('ad.ch.w.add') }}</button>
       </section>
 
-      <section class="card">
-        <h3>{{ t('ad.ch.cats') }}</h3>
+      <section class="card" data-testid="chs-tree">
+        <h3>{{ t('ad.ch.tree') }}</h3>
+        <p class="muted small">{{ t('ad.ch.tree_hint') }}</p>
         <div class="tbl-wrap">
           <table class="tbl">
-            <thead><tr><th></th><th>{{ t('ad.ch.c.active') }}</th><th>{{ t('ad.ch.c.role') }}</th><th>{{ t('ad.ch.c.post') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ t('ad.ch.t.ind') }}</th><th>{{ t('ad.ch.c.active') }}</th><th>{{ t('ad.ch.t.name_zh') }}</th><th>{{ t('ad.ch.t.name_en') }}</th><th></th></tr></thead>
             <tbody>
-              <tr v-for="(c, i) in s.hire_categories" :key="c.code" :data-testid="'chs-cat-' + c.code">
-                <td><b>{{ catName(c.code) }}</b></td>
-                <td><input v-model="c.active" type="checkbox" /></td>
-                <td><select v-model="c.role"><option v-for="r in ROLES" :key="r" :value="r">{{ t('role.' + r) }}</option></select></td>
-                <td><select v-model="c.post_kind"><option v-for="p in POSTS" :key="p" :value="p">{{ t('ad.ch.c.' + (p || 'none')) }}</option></select></td>
-                <td class="ops"><button class="btn sm" :disabled="i === 0" :title="t('ad.ch.up')" @click="move(i, -1)">↑</button>
-                  <button class="btn sm" :disabled="i === s.hire_categories.length - 1" :title="t('ad.ch.down')" @click="move(i, 1)">↓</button></td>
+              <tr v-for="(i, n) in s.industries" :key="i.code" :class="{ picked: ind === i.code }" :data-testid="'chs-ind-' + i.code">
+                <td><button type="button" class="btn link" :data-testid="'chs-ind-pick-' + i.code" @click="ind = i.code">{{ nameOf('ind', i.code, i.names) }}</button>
+                  <span class="muted small">{{ t('ad.ch.t.n', { n: indCount(i.code) }) }}</span></td>
+                <td><input v-model="i.active" type="checkbox" :data-testid="'chs-ind-on-' + i.code" /></td>
+                <td><input v-model="i.names.zh" maxlength="20" class="nm" :placeholder="usual('jb.ind.' + i.code)" /></td>
+                <td><input v-model="i.names.en" maxlength="20" class="nm" /></td>
+                <td class="ops"><button class="btn sm" :disabled="n === 0" :title="t('ad.ch.up')" @click="moveInd(i, -1)">↑</button>
+                  <button class="btn sm" :disabled="n === s.industries.length - 1" :title="t('ad.ch.down')" @click="moveInd(i, 1)">↓</button></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div class="row"><button class="btn primary" :disabled="busy" data-testid="chs-cats-save" @click="saveCats">{{ t('ad.ch.save') }}</button>
-          <span v-if="saved === 'cats'" class="ok small">✓ {{ t('ad.ch.saved') }}</span></div>
+        <div class="row add wrap"><input v-model.trim="addInd.code" maxlength="20" class="code2" :placeholder="t('ad.ch.t.code')" data-testid="chs-ind-code" />
+          <input v-model="addInd.zh" maxlength="20" :placeholder="t('ad.ch.t.name_zh')" data-testid="chs-ind-zh" />
+          <input v-model="addInd.en" maxlength="20" :placeholder="t('ad.ch.t.name_en')" />
+          <button type="button" class="btn sm" :disabled="!indOk" data-testid="chs-ind-add" @click="newInd">＋ {{ t('ad.ch.t.add_ind') }}</button></div>
+
+        <template v-if="ind">
+          <h4>{{ t('ad.ch.t.cats_of', { ind: nameOf('ind', ind, s.industries.find(i => i.code === ind)?.names ?? {}) }) }}</h4>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead><tr><th></th><th>{{ t('ad.ch.c.active') }}</th><th>{{ t('ad.ch.t.name_zh') }}</th><th>{{ t('ad.ch.t.name_en') }}</th>
+                <th>{{ t('ad.ch.t.who_m') }}</th><th>{{ t('ad.ch.t.who_p') }}</th><th>{{ t('ad.ch.t.prereview') }}</th>
+                <th>{{ t('ad.ch.c.role') }}</th><th>{{ t('ad.ch.c.post') }}</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="(c, n) in indCats" :key="c.code" :data-testid="'chs-cat-' + c.code">
+                  <td><b>{{ nameOf('cat', c.code, c.names) }}</b><div class="muted small">{{ c.code }}</div></td>
+                  <td><input v-model="c.active" type="checkbox" :data-testid="'chs-cat-on-' + c.code" /></td>
+                  <td><input v-model="c.names.zh" maxlength="20" class="nm" :placeholder="usual('jb.cat.' + c.code)" /></td>
+                  <td><input v-model="c.names.en" maxlength="20" class="nm" /></td>
+                  <td><input type="checkbox" :checked="c.who.includes('merchant')" @change="toggleWho(c, 'merchant')" /></td>
+                  <td><input type="checkbox" :checked="c.who.includes('person')" :data-testid="'chs-cat-person-' + c.code" @change="toggleWho(c, 'person')" /></td>
+                  <td><input v-model="c.prereview" type="checkbox" :data-testid="'chs-cat-pre-' + c.code" /></td>
+                  <td><select v-model="c.role"><option v-for="r in ROLES" :key="r" :value="r">{{ t('role.' + r) }}</option></select></td>
+                  <td><select v-model="c.post_kind"><option v-for="p in POSTS" :key="p" :value="p">{{ t('ad.ch.c.' + (p || 'none')) }}</option></select></td>
+                  <td class="ops"><button class="btn sm" :disabled="n === 0" :title="t('ad.ch.up')" @click="moveCat(c, -1)">↑</button>
+                    <button class="btn sm" :disabled="n === indCats.length - 1" :title="t('ad.ch.down')" @click="moveCat(c, 1)">↓</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="row add wrap"><input v-model.trim="addCat.code" maxlength="20" class="code2" :placeholder="t('ad.ch.t.code')" data-testid="chs-cat-code" />
+            <input v-model="addCat.zh" maxlength="20" :placeholder="t('ad.ch.t.name_zh')" data-testid="chs-cat-zh" />
+            <input v-model="addCat.en" maxlength="20" :placeholder="t('ad.ch.t.name_en')" />
+            <button type="button" class="btn sm" :disabled="!catOk" data-testid="chs-cat-add" @click="newCat">＋ {{ t('ad.ch.t.add_cat') }}</button></div>
+        </template>
+        <div class="row"><button class="btn primary" :disabled="busy" data-testid="chs-tree-save" @click="saveTree">{{ t('ad.ch.save') }}</button>
+          <span v-if="saved === 'tree'" class="ok small" data-testid="chs-tree-saved">✓ {{ t('ad.ch.saved') }}</span></div>
       </section>
     </template>
   </div>
@@ -267,5 +363,9 @@ input[type=checkbox] { padding: 0; }
 .wage label { display: grid; gap: 4px; }
 .wage label input, .wage label select { width: 100%; }
 .wage .wide { grid-column: 1 / -1; }
+.nm { width: 9em; }
+.code2 { width: 11em; }
+tr.picked td { background: var(--soft, #f6f1e7); }
+h4 { margin: 6px 0 0; }
 @media (max-width: 600px) { .fld, .fld.trio, .fld.duo, .wage { grid-template-columns: 1fr; } }
 </style>

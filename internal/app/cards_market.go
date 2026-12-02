@@ -23,9 +23,12 @@ const listingSendableSQL = `SELECT EXISTS (SELECT 1 FROM market_listings l JOIN 
 	WHERE l.id=$1 AND ` + listingLiveSQL + `)`
 
 // jobSendableSQL: an open job of the store ($2; 0 any store's, for the platform).
-var jobSendableSQL = `SELECT EXISTS (SELECT 1 FROM hire_posts j JOIN branches b ON b.id = j.branch_id
+// A person's job (docs/OPEN_HIRING_DESIGN.md §4.2) is no store's: only the
+// platform's scope names it.
+var jobSendableSQL = `SELECT EXISTS (SELECT 1 FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id LEFT JOIN customers pc ON pc.id = j.customer_id
 	WHERE j.id=$1 AND ` + branchMatch("j.branch_id", 2) + ` AND j.status='published' AND j.phase='open' AND j.expires_at > now()
-	  AND b.deleted_at IS NULL AND (b.hire_off_until IS NULL OR b.hire_off_until <= now()))`
+	  AND (b.deleted_at IS NULL AND (b.hire_off_until IS NULL OR b.hire_off_until <= now())
+	    OR j.poster = 'person' AND pc.closed_at IS NULL AND (pc.hire_off_until IS NULL OR pc.hire_off_until <= now())))`
 
 func (a *App) viewListings(ctx context.Context, v CardViewer, cs []*CardView, lang string) error {
 	for _, c := range cs {
@@ -79,10 +82,11 @@ func (a *App) viewJobs(ctx context.Context, _ CardViewer, cs []*CardView, lang s
 		var status, phase, district, city string
 		var live bool
 		err := a.DB.QueryRow(ctx, `SELECT j.title, j.kind, j.pay_min, j.pay_max, j.pay_unit, j.currency, j.status, j.phase, j.expires_at > now(),
-				coalesce(br.name, b.name), coalesce(br.slug, b.slug), coalesce(br.color, ''), b.district, b.city
-			FROM hire_posts j JOIN branches b ON b.id = j.branch_id AND b.deleted_at IS NULL
+				coalesce(br.name, b.name, j.poster_name), coalesce(br.slug, b.slug, ''), coalesce(br.color, ''),
+				CASE WHEN j.poster = 'person' THEN j.place_area ELSE b.district END, CASE WHEN j.poster = 'person' THEN j.city ELSE b.city END
+			FROM hire_posts j LEFT JOIN branches b ON b.id = j.branch_id
 			LEFT JOIN brands br ON br.id = coalesce(j.brand_id, (SELECT id FROM brands WHERE branch_id = j.branch_id AND is_main))
-			WHERE j.id=$1`, c.ID).
+			WHERE j.id=$1 AND (j.poster = 'person' OR b.deleted_at IS NULL)`, c.ID).
 			Scan(&c.Name, &c.JobKind, &c.Price, &c.Value, &c.Unit, &c.Currency, &status, &phase, &live, &c.Store, &c.Slug, &c.BrandColor, &district, &city)
 		if isNoRows(err) {
 			continue

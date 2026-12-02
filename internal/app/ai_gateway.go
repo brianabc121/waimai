@@ -130,6 +130,20 @@ type aiRequest struct {
 	// Line, when set, is the key (ai_relay_keys.id) the request must go
 	// through: a relay's test, the debug page's comparisons, a batch.
 	Line int64
+	// WebSearch lets the model search the web and say which pages it read
+	// (docs/GEO_DESIGN.md §8.3): Anthropic's web search tool, or
+	// web_search_options in the OpenAI format (OpenAI's search models,
+	// Perplexity's Sonar). It is never left out to get an answer: a service
+	// that turns it down fails the call. Place is where the asker is.
+	WebSearch bool
+	Place     aiPlace
+}
+
+// aiPlace is where the one asking is, for answers about a place.
+type aiPlace struct {
+	City     string
+	Country  string // two letters
+	Timezone string
 }
 
 // cached reports whether the request asks for a cache point anywhere.
@@ -166,6 +180,38 @@ type aiResult struct {
 	KeyID     int64
 	RelayName string
 	KeyHint   string
+	// Citations are the pages a web search answer says it read, in the
+	// order first cited, each once; Searches the searches the service says
+	// it made (0 when it does not say).
+	Citations []aiCitation
+	Searches  int
+}
+
+// aiCitation is a page an answer cites.
+type aiCitation struct {
+	URL   string `json:"url"`
+	Title string `json:"title,omitempty"`
+}
+
+// maxCitations is the most citations kept of one answer.
+const maxCitations = 40
+
+// cite adds a page to the answer's citations, once, if it is a web address.
+func (r *aiResult) cite(raw, title string) {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(raw) > 2000 || len(r.Citations) >= maxCitations {
+		return
+	}
+	for i, c := range r.Citations {
+		if c.URL == raw {
+			if c.Title == "" && title != "" {
+				r.Citations[i].Title = firstRunes(strings.TrimSpace(title), 200)
+			}
+			return
+		}
+	}
+	r.Citations = append(r.Citations, aiCitation{URL: raw, Title: firstRunes(strings.TrimSpace(title), 200)})
 }
 
 // promptTokens is everything the model read.
@@ -279,6 +325,11 @@ type relayLine struct {
 	dailyUSD              float64
 	// relayOn and keyOn are the administrator's switches.
 	relayOn, keyOn bool
+	// webModel is the model the relay answers web search questions with
+	// (docs/GEO_DESIGN.md §8.3), "" for none; webOnly keeps the relay to
+	// those: no other call is sent to it.
+	webModel string
+	webOnly  bool
 	// what the service turned down, shared by every line the App builds
 	// for the same service (see shareLearned)
 	*aiLearned
@@ -394,6 +445,9 @@ type lineSpec struct {
 	CoolUntil              *time.Time
 	CoolReason             string
 	LearnedRPM, LearnedTPM int
+	// the relay's web search model (docs/GEO_DESIGN.md §8.3)
+	WebModel string
+	WebOnly  bool
 }
 
 func newRelayLine(s lineSpec) (*relayLine, error) {
@@ -401,7 +455,7 @@ func newRelayLine(s lineSpec) (*relayLine, error) {
 		protocol: s.Protocol, key: strings.TrimSpace(s.Key), http: &http.Client{}, tier: s.Tier, weight: s.Weight, ratio: s.Ratio,
 		modelsAll: s.ModelsAll, models: map[string]bool{}, modelMap: map[string]string{}, canPDF: s.CanPDF, canBatch: s.CanBatch,
 		rpm: s.RPM, tpm: s.TPM, maxInflight: s.MaxInflight, dailyUSD: s.DailyUSD, relayOn: s.RelayOn, keyOn: s.KeyOn,
-		aiLearned: newAILearned()}
+		webModel: s.WebModel, webOnly: s.WebOnly && s.WebModel != "", aiLearned: newAILearned()}
 	if l.source == "" {
 		l.source = "relay"
 	}
@@ -528,6 +582,7 @@ type reqOpts struct {
 	streamUsage bool   // OpenAI: ask for the usage at the end of the stream
 	maxTokens   int
 	cache       bool // Anthropic: the cache points the request asks for
+	web         bool // the web search the request asks for (never left out)
 }
 
 func (o reqOpts) dropped(first reqOpts) string {
@@ -557,7 +612,7 @@ func (o reqOpts) dropped(first reqOpts) string {
 func (l *relayLine) first(req aiRequest) reqOpts {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	o := reqOpts{maxTokens: req.MaxTokens}
+	o := reqOpts{maxTokens: req.MaxTokens, web: req.WebSearch}
 	if o.maxTokens <= 0 {
 		o.maxTokens = 4096
 	}

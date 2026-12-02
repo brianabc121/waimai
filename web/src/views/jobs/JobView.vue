@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { loadCustomer, loginRoute } from '../../customer'
 import { intlTag, t } from '../../i18n'
-import { JOB_REPORT_REASONS, brandName, distText, jobDetail, jobError, langName, payText, perkName, reportJob, statusName, storeTrust, tagsOf, type JobDetail } from '../../jobs'
+import { JOB_REPORT_REASONS, brandName, distText, gigText, indName, jobDetail, jobError, langName, payText, perkName, personArea, promiseText, reportJob, statusName, storeTrust, tagsOf, type JobDetail } from '../../jobs'
 import { mall } from '../../mall'
 import { googleMapsLink } from '../../maps'
 import { storePath } from '../../site'
@@ -38,7 +38,10 @@ const open = computed(() => job.value?.phase === 'open')
 const hours = computed(() => {
   const j = job.value
   if (!j) return []
-  const out = j.shifts.map(s => `${s.name} ${s.start}–${s.end}`)
+  // a one-off job: each of its days (docs/OPEN_HIRING_DESIGN.md §6.2)
+  const out = (j.gig_dates ?? []).map(d => gigText([d]))
+  if (j.gig_hours) out.push(t('jb.gig_hours', { n: j.gig_hours }))
+  out.push(...j.shifts.map(s => `${s.name} ${s.start}–${s.end}`))
   if (j.hours_note) out.push(j.hours_note)
   if (j.days_week) out.push(t('jb.days_week', { n: j.days_week }))
   if (j.hours_week) out.push(t('jb.hours_week', { n: j.hours_week }))
@@ -76,24 +79,39 @@ function applied(id: number) { applying.value = false; say(t('jb.apply_done')); 
     <template v-else>
       <div class="card top" data-testid="job-detail">
         <div class="jt"><h1>{{ job.title }}</h1><b class="pay" data-testid="job-pay">{{ payText(job) }}</b></div>
-        <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot }">{{ x.text }}</span><span>{{ t('jb.headcount', { n: job.headcount }) }}</span></div>
+        <div class="jtags"><span v-for="(x, i) in tagsOf(job)" :key="i" :class="{ hot: x.hot, gig: x.gig }">{{ x.text }}</span><span>{{ t('jb.headcount', { n: job.headcount }) }}</span></div>
         <p v-if="job.pay_note" class="small muted">{{ job.pay_note }}</p>
         <p v-if="!open" class="banner warn small">{{ job.phase === 'full' ? t('jb.full') : t('jb.closed') }}</p>
       </div>
 
-      <router-link v-if="job.store.brand.slug" :to="storePath(job.store.brand.slug)" class="card store" data-testid="job-store">
+      <!-- a person: what they go by, "个人发布", their phone checked, how long here, their hires; no link (§10) -->
+      <div v-if="job.store.person" class="card store" data-testid="job-person-card">
+        <span class="logo person" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>
+        <span class="grow"><b>{{ brandName(job.store.brand) }}<em class="pbg">{{ t('jb.p.badge') }}</em></b>
+          <small class="pc">{{ storeTrust(job.store) }}</small><small class="muted">{{ t('jb.p.note') }}</small></span>
+      </div>
+      <router-link v-else-if="job.store.brand.slug" :to="storePath(job.store.brand.slug)" class="card store" data-testid="job-store">
         <img v-if="job.store.brand.logo" class="logo" :src="job.store.brand.logo" alt="" />
+        <span v-else-if="job.store.hire_only" class="logo gold">{{ brandName(job.store.brand).slice(0, 1) }}</span>
         <span v-else class="logo" :style="{ background: job.store.brand.color || '#9b1c1c' }">{{ brandName(job.store.brand).slice(0, 1) }}</span>
-        <span class="grow"><b>{{ brandName(job.store.brand) }}<small v-if="job.store.rating"> ★{{ job.store.rating.toFixed(1) }}</small></b>
-          <small :class="job.store.new ? 'warnc' : 'okc'">{{ storeTrust(job.store) }}</small></span>
-        <span class="go">{{ t('jb.store_page') }} ›</span>
+        <span class="grow"><b>{{ brandName(job.store.brand) }}<small v-if="job.store.rating"> ★{{ job.store.rating.toFixed(1) }}</small>
+          <em v-if="job.store.hire_only" class="biz" data-testid="job-biz">{{ t('jb.ho.badge') }}</em></b>
+          <small v-if="job.store.hire_only" class="bizc">{{ job.store.industry ? indName(job.store.industry) + ' · ' : '' }}{{ storeTrust(job.store) }}</small>
+          <small v-else :class="job.store.new ? 'warnc' : 'okc'">{{ storeTrust(job.store) }}</small></span>
+        <span class="go">{{ job.store.hire_only ? t('jb.ho.page') : t('jb.store_page') }} ›</span>
       </router-link>
 
       <div class="card">
         <h2>{{ t('jb.place') }}</h2>
+        <template v-if="job.store.person">
+          <p class="addr" data-testid="job-area">{{ personArea(job.store) }}</p>
+          <p class="small muted"><template v-if="job.distance_m !== undefined">{{ t('jb.away', { d: distText(job.distance_m) }) }} · </template>{{ t('jb.p.area_note') }}</p>
+        </template>
+        <template v-else>
         <p class="addr">{{ job.store.address || [job.store.district, job.store.city].filter(Boolean).join(', ') }}</p>
         <p class="small muted"><template v-if="job.distance_m !== undefined">{{ t('jb.away', { d: distText(job.distance_m) }) }} · </template>
           <a v-if="job.store.lat != null && job.store.lng != null" :href="googleMapsLink(job.store.lat, job.store.lng)" target="_blank" rel="noopener" data-testid="job-map">{{ t('jb.map') }}</a></p>
+        </template>
       </div>
 
       <div class="card rows">
@@ -108,7 +126,9 @@ function applied(id: number) { applying.value = false; say(t('jb.apply_done')); 
       <div v-if="job.photos.length" class="card"><h2>{{ t('jb.photos') }}</h2>
         <div class="photos"><a v-for="(p, i) in job.photos" :key="i" :href="p.url" target="_blank" rel="noopener"><img :src="p.url" alt="" /></a></div></div>
 
-      <div class="card promise" data-testid="job-promise"><b>🛡 {{ t('jb.promise') }}</b><p>{{ t('jb.promise_text') }}</p></div>
+      <div class="card promise" data-testid="job-promise"><b>🛡 {{ t('jb.promise') }}</b>
+        <p>{{ promiseText(job.store) }}</p>
+        <p v-if="job.store.hire_only" class="hon" data-testid="job-ho-note">{{ t('jb.ho.note') }}</p></div>
       <p class="small muted exp">{{ t('jb.expires', { day: expires }) }}</p>
 
       <div class="jbar">
@@ -132,6 +152,14 @@ h1 { margin: 0; font-size: 19px; }
 .jtags { display: flex; flex-wrap: wrap; gap: 6px; }
 .jtags span { font-size: 12px; padding: 1px 8px; border-radius: 6px; background: #f2ebe0; color: #6b5a48; }
 .jtags span.hot { background: #fbe9c8; color: #9a5b00; }
+.jtags span.gig { background: #e8eefb; color: #3a5a9b; }
+.logo.gold { background: linear-gradient(135deg, #f8d98a, #e9b44c); color: #8a3b12; }
+.biz { font-style: normal; font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: #dff3f0; color: #17766b; margin-inline-start: 6px; vertical-align: 1px; }
+.bizc { color: #17766b; }
+.logo.person { background: #e8eefb; color: #3a5a9b; }
+.pbg { font-style: normal; font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: #e8eefb; color: #3a5a9b; margin-inline-start: 6px; vertical-align: 1px; }
+.pc { color: #2f6a47; }
+.hon { color: #5f6f64; font-size: 12px !important; }
 .store { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
 .logo { flex: none; width: 42px; height: 42px; border-radius: 10px; object-fit: cover; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; }
 .grow { flex: 1; min-width: 0; }

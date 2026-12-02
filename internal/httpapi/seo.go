@@ -43,6 +43,8 @@ func (s *Server) seoRoutes(r *gin.Engine) {
 func (s *Server) cityRoutes(api *gin.RouterGroup) {
 	api.GET("/mall/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("mall"))
 	api.GET("/jobs/city", s.limit(s.mallLimit), s.cityPage("jobs"))
+	// what the store's "商家" tab says first (docs/GEO_DESIGN.md §6.2, §6.3)
+	api.GET("/stores/:slug/facts", s.storeFacts)
 	api.GET("/market/city", s.limit(s.mallLimit), s.cdnImages, s.cityPage("market"))
 	api.GET("/mall/cities", func(c *gin.Context) {
 		l, err := s.App.CitiesList(c, c.Query("kind"), reqLang(c))
@@ -56,12 +58,117 @@ func (s *Server) seoAdminRoutes(admin *gin.RouterGroup) {
 	admin.PUT("/seo", s.adminSaveSEO)
 	admin.GET("/seo/inspect", s.adminInspectPage)
 	admin.PUT("/seo/cities/:id", s.adminSEOCity)
+	// the "AI 搜索" tab (docs/GEO_DESIGN.md §10)
+	admin.GET("/seo/ai", func(c *gin.Context) {
+		s.flushGeo(c)
+		st, err := s.App.GeoStatus(c)
+		reply(c, st, err)
+	})
+	// the "AI 抽查" tab (docs/GEO_DESIGN.md §8, §10)
+	admin.GET("/seo/check", func(c *gin.Context) {
+		v, err := s.App.GeoCheckStatus(c)
+		reply(c, v, err)
+	})
+	admin.PUT("/seo/check", func(c *gin.Context) {
+		var in app.GeoCheckSettings
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SaveGeoCheckSettings(c, adminActor(c), in)
+		reply(c, v, err)
+	})
+	admin.POST("/seo/check/run", func(c *gin.Context) {
+		v, err := s.App.StartGeoCheck(c, adminActor(c))
+		reply(c, v, err)
+	})
+	saveQuestion := func(c *gin.Context, id int64) {
+		var in app.GeoQuestion
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SaveGeoQuestion(c, adminActor(c), id, in)
+		reply(c, v, err)
+	}
+	admin.POST("/seo/check/questions", func(c *gin.Context) { saveQuestion(c, 0) })
+	admin.PUT("/seo/check/questions/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			saveQuestion(c, id)
+		}
+	})
+	admin.DELETE("/seo/check/questions/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			v, err := s.App.DeleteGeoQuestion(c, adminActor(c), id)
+			reply(c, v, err)
+		}
+	})
+	admin.GET("/seo/check/answers/:id", func(c *gin.Context) {
+		if id, ok := idParam(c, "id"); ok {
+			v, err := s.App.GeoCheckAnswerOf(c, id)
+			reply(c, v, err)
+		}
+	})
+	admin.PUT("/seo/check/answers/:id/verdict", func(c *gin.Context) {
+		id, ok := idParam(c, "id")
+		if !ok {
+			return
+		}
+		var in struct {
+			Verdict string `json:"verdict"`
+			Note    string `json:"note"`
+		}
+		if !bind(c, &in) {
+			return
+		}
+		v, err := s.App.SetGeoVerdict(c, adminActor(c), id, in.Verdict, in.Note)
+		reply(c, v, err)
+	})
+}
+
+// flushGeo writes this process's latest counts before they are shown.
+func (s *Server) flushGeo(c *gin.Context) {
+	if err := s.Geo.Flush(c); err != nil {
+		log.Printf("geo: flush: %v", err)
+	}
 }
 
 // the store's "搜索引擎" tab (§13.1)
 func (s *Server) merchantSEORoutes(auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/seo", s.merchantSEO)
 	auth.PUT("/merchant/branches/:bid/seo/same-as", s.saveSameAs)
+	// the staff's languages and the store's features (docs/GEO_DESIGN.md §6.4)
+	auth.GET("/merchant/branches/:bid/facts", s.branchFacts)
+	auth.PUT("/merchant/branches/:bid/facts", s.saveBranchFacts)
+}
+
+func (s *Server) storeFacts(c *gin.Context) {
+	v, err := s.App.StoreFactsOf(c, c.Param("slug"), reqLang(c))
+	reply(c, v, err)
+}
+
+func (s *Server) branchFacts(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	v, err := s.App.BranchFactsOf(c, bid, reqLang(c))
+	reply(c, v, err)
+}
+
+func (s *Server) saveBranchFacts(c *gin.Context) {
+	bid, ok := branchScope(c, pSettings)
+	if !ok {
+		return
+	}
+	var in app.BranchFactsInput
+	if !bind(c, &in) {
+		return
+	}
+	if err := s.App.SaveBranchFacts(c, bid, in, staffActor(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	v, err := s.App.BranchFactsOf(c, bid, reqLang(c))
+	reply(c, v, err)
 }
 
 func (s *Server) merchantSEO(c *gin.Context) {
@@ -70,6 +177,7 @@ func (s *Server) merchantSEO(c *gin.Context) {
 		return
 	}
 	brand, _ := strconv.ParseInt(c.Query("brand"), 10, 64)
+	s.flushGeo(c)
 	v, err := s.App.MerchantSEOOf(c, bid, brand, pageOrigin(c))
 	reply(c, v, err)
 }
@@ -250,6 +358,7 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		s.pages.put(key, h)
 	}
 	if h != nil && h.Status == http.StatusMovedPermanently {
+		s.notePage(c, h, uri, http.StatusMovedPermanently)
 		c.Header("Cache-Control", "public, max-age=3600")
 		c.Redirect(http.StatusMovedPermanently, h.Location)
 		return true
@@ -281,8 +390,22 @@ func (s *Server) servePage(c *gin.Context, uri string) bool {
 		// without a language in the address, the page is in the visitor's
 		c.Header("Vary", "Accept-Language, Cookie")
 	}
+	s.notePage(c, h, uri, status)
 	c.Data(status, "text/html; charset=utf-8", []byte(page))
 	return true
+}
+
+// notePage counts a page answered: a crawler's read, or a visit an AI
+// assistant sent (docs/GEO_DESIGN.md §5.1, §5.2).
+func (s *Server) notePage(c *gin.Context, h *app.PageHead, uri string, status int) {
+	if s.Geo == nil {
+		return
+	}
+	kind, brand := "other", int64(0)
+	if h != nil {
+		kind, brand = h.Kind, h.BrandID
+	}
+	s.Geo.NotePage(c.Request.Method, kind, brand, status, c.GetHeader("User-Agent"), c.GetHeader("Referer"), uri)
 }
 
 // withBoot puts what the app asks for before its first page into the page
@@ -330,9 +453,11 @@ func pageHeaders(c *gin.Context) {
 func (s *Server) robots(c *gin.Context) {
 	txt, err := s.App.Robots(c, c.Request.Host, pageOrigin(c))
 	if err != nil {
+		s.Geo.NoteCrawl("robots", http.StatusInternalServerError, c.GetHeader("User-Agent"))
 		fail(c, err)
 		return
 	}
+	s.Geo.NoteCrawl("robots", http.StatusOK, c.GetHeader("User-Agent"))
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(txt))
 }
@@ -343,14 +468,18 @@ func (s *Server) sitemap(c *gin.Context) {
 		path += "?" + c.Request.URL.RawQuery
 	}
 	doc, ok, err := s.App.Sitemap(c, c.Request.Host, pageOrigin(c), path)
+	ua := c.GetHeader("User-Agent")
 	if err != nil {
+		s.Geo.NoteCrawl("sitemap", http.StatusInternalServerError, ua)
 		fail(c, err)
 		return
 	}
 	if !ok {
+		s.Geo.NoteCrawl("sitemap", http.StatusNotFound, ua)
 		c.Status(http.StatusNotFound)
 		return
 	}
+	s.Geo.NoteCrawl("sitemap", http.StatusOK, ua)
 	c.Header("Cache-Control", "public, max-age=3600")
 	c.Data(http.StatusOK, "application/xml; charset=utf-8", []byte(doc))
 }

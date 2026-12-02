@@ -97,6 +97,8 @@ export const router = createRouter({
         { path: '/groups/:id', component: () => import('./views/groups/GroupChat.vue'), props: true },
         { path: '/me/deals/:id(\\d+)', component: () => import('./views/market/ListingDealPage.vue'), props: true },
         { path: '/me/jobs/:id(\\d+)', component: () => import('./views/jobs/MyApplicationPage.vue'), props: true },
+        // one applicant to a person's job (docs/OPEN_HIRING_DESIGN.md §9)
+        { path: '/me/hiring/a/:id(\\d+)', component: () => import('./views/jobs/HiringApplicant.vue'), props: true },
       ],
     },
     { path: '/me/messages', redirect: to => to.query.tab === 'notices' ? '/messages/notices' : '/messages' },
@@ -108,6 +110,10 @@ export const router = createRouter({
     { path: '/jobs/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/jobs/JobsCity.vue'), props: true },
     { path: '/me/jobs', component: () => import('./views/jobs/MyJobs.vue') },
     { path: '/me/jobs/card', component: () => import('./views/jobs/SeekerCardPage.vue') },
+    // a person posting jobs (docs/OPEN_HIRING_DESIGN.md §6, §9)
+    { path: '/me/hiring', component: () => import('./views/jobs/MyHiring.vue') },
+    { path: '/me/hiring/new', component: () => import('./views/jobs/PersonJobPage.vue') },
+    { path: '/me/hiring/:id(\\d+)/edit', component: () => import('./views/jobs/PersonJobPage.vue'), props: true },
     // 二手闲置 (docs/SECONDHAND_JOBS_DESIGN.md §6)
     { path: '/market', component: () => import('./views/market/MarketHome.vue') },
     { path: '/market/:cc([a-z]{2})/:city/:cat?', component: () => import('./views/market/MarketCity.vue'), props: true },

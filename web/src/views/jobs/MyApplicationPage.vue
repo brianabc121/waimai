@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { useLive } from '../../live'
 import MerchantBadge from '../im/MerchantBadge.vue'
-import { brandName, customerDeal, jobError, myApplication, payText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
+import { brandName, customerDeal, jobError, myApplication, payText, promiseText, replyInterview, sharePhone, statusName, withdraw, type MyApplicationView } from '../../jobs'
 import MePage from '../me/MePage.vue'
 import DealChat from './DealChat.vue'
 import { aboutPath, showAbout } from '../../im/pane'
@@ -46,7 +46,7 @@ async function pullBack() {
   await act(() => withdraw(id))
 }
 const givePhone = () => act(() => sharePhone(id))
-const answer = (reply: 'ok' | 'change', note: string) => act(() => replyInterview(id, reply, note))
+const answer = (reply: 'ok' | 'change' | 'meet', note: string) => act(() => replyInterview(id, reply, note))
 </script>
 
 <template>
@@ -58,23 +58,23 @@ const answer = (reply: 'ok' | 'change', note: string) => act(() => replyIntervie
     <template v-else>
       <div class="card head" data-testid="my-application" :data-status="app.status">
         <div class="row between"><b class="ttl">{{ app.job.title }}</b><b class="pay">{{ payText(app.job) }}</b></div>
-        <div class="row between small"><span class="muted">{{ brandName(app.job.store.brand) }} <MerchantBadge /></span>
+        <div class="row between small"><span class="muted">{{ brandName(app.job.store.brand) }} <em v-if="app.job.store.person" class="pb" data-testid="app-person">{{ t('jb.p.badge') }}</em><MerchantBadge v-else /></span>
           <router-link :to="`/jobs/${app.job.id}`" class="small">{{ t('jb.view_job') }} ›</router-link></div>
         <ol v-if="step >= 0" class="steps" data-testid="app-steps">
           <li v-for="(s, i) in STEPS" :key="s" :class="{ done: i <= step }">{{ statusName(s) }}</li>
         </ol>
         <p v-else class="st" data-testid="app-status">{{ statusName(app.status) }}</p>
         <div class="acts">
-          <button v-if="!app.phone_sent && !ended" type="button" class="btn small" :disabled="busy" data-testid="app-share-phone" @click="givePhone">{{ t('jb.share_phone_now') }}</button>
-          <span v-else-if="app.phone_sent" class="small muted">{{ t('jb.phone_shared') }}</span>
+          <button v-if="!app.phone_sent && !ended" type="button" class="btn small" :disabled="busy" data-testid="app-share-phone" @click="givePhone">{{ t(app.job.store.person ? 'jb.share_phone_now_p' : 'jb.share_phone_now') }}</button>
+          <span v-else-if="app.phone_sent" class="small muted">{{ t(app.job.store.person ? 'jb.phone_shared_p' : 'jb.phone_shared') }}</span>
           <button v-if="!ended" type="button" class="btn link small" :disabled="busy" data-testid="app-withdraw" @click="pullBack">{{ t('jb.withdraw') }}</button>
         </div>
       </div>
       <div v-if="app.deal" class="card">
         <DealChat :deal="app.deal" side="customer" :at="at" :draft-key="`job:${app.id}`" :typing-key="`job:${app.id}`" :unread="app.unread" :interview="app.interview" :status="app.status" :phone-sent="app.phone_sent"
-          @changed="load" @interview="answer" @phone="givePhone" />
+          :person="!!app.job.store.person" @changed="load" @interview="answer" @phone="givePhone" />
       </div>
-      <p class="small muted pr">{{ t('jb.promise_text') }}</p>
+      <p class="small muted pr">{{ promiseText(app.job.store) }}</p>
     </template>
   </MePage>
 </template>
@@ -91,4 +91,5 @@ const answer = (reply: 'ok' | 'change', note: string) => act(() => replyIntervie
 .st { margin: 0; font-weight: 600; color: #6b5a48; }
 .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pr { text-align: center; line-height: 1.6; }
+.pb { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 4px; background: #e8eefb; color: #3a5a9b; }
 </style>

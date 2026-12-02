@@ -119,8 +119,8 @@ onBeforeUnmount(() => {
           <button v-else-if="item.groups.length || item.notes?.length" class="btn primary" data-testid="dish-choose" @click="emit('add')">
             {{ item.groups.length ? t('choose') : t('nt.choose') }}<span v-if="qty"> · {{ qty }}</span></button>
           <span v-else-if="qty" class="stepper">
-            <button @click="emit('dec')" aria-label="-">−</button><span>{{ qty }}</span>
-            <button class="fill" data-testid="dish-add" @click="emit('add')" aria-label="+">+</button></span>
+            <button @click="emit('dec')" :aria-label="t('ax.less', { name })">−</button><span>{{ qty }}</span>
+            <button class="fill" data-testid="dish-add" @click="emit('add')" :aria-label="t('ax.add', { name })">+</button></span>
           <button v-else class="btn primary" data-testid="dish-add" @click="emit('add')">{{ t('add_to_cart') }}</button>
         </div>
       </div>

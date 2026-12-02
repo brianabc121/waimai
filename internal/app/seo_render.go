@@ -28,18 +28,24 @@ type fsSection struct {
 	Items []fsItem
 }
 
+type fsReview struct{ Stars, Name, Date, Text string }
+
 type fsStore struct {
 	Crumbs                     []fsLink
 	Hero, Logo                 string
 	Name, Place, Kinds, Rating string
-	Facts                      []fsFact
-	Notice, Intro              string
-	Sections                   []fsSection
-	SoldOut                    string
-	PostsLabel                 string
-	Posts                      []fsLink
-	JobsLabel                  string
-	Jobs                       []fsLink
+	// Glance is the paragraph an AI answer can quote (docs/GEO_DESIGN.md §6.2)
+	Glance        string
+	Facts         []fsFact
+	ReviewsLabel  string
+	Reviews       []fsReview
+	Notice, Intro string
+	Sections      []fsSection
+	SoldOut       string
+	PostsLabel    string
+	Posts         []fsLink
+	JobsLabel     string
+	Jobs          []fsLink
 }
 
 type fsCity struct {
@@ -87,6 +93,9 @@ type fsPlace struct {
 	H1, Intro   string
 	Note        string
 	Cats        []fsLink
+	Lists       []fsRank
+	ReportLabel string
+	Report      *fsLink
 	Items       []fsPlaceItem
 	None        string
 	Prev, Next  *fsLink
@@ -95,6 +104,12 @@ type fsPlace struct {
 }
 
 type fsPlaceItem struct{ Name, Href, Img, Line, Price string }
+
+// fsRank is a city page's list of stores (docs/GEO_DESIGN.md §6.7).
+type fsRank struct {
+	Title, Note string
+	Items       []fsPlaceItem
+}
 
 type fsPost struct {
 	Author          fsLink
@@ -158,6 +173,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 <div><h1>{{.Name}}</h1>
 <p class="fs-sub">{{.Place}}{{if and .Place .Kinds}} · {{end}}{{.Kinds}}{{if .Rating}} · {{.Rating}}{{end}}</p></div>
 </header>
+{{if .Glance}}<p class="fs-text fs-glance">{{.Glance}}</p>{{end}}
 {{template "facts" .Facts}}
 {{if .Notice}}<p class="fs-notice">{{.Notice}}</p>{{end}}
 {{if .Intro}}<p class="fs-text">{{.Intro}}</p>{{end}}
@@ -166,6 +182,7 @@ var fsStoreTpl = fsTemplate("store", fsCrumbs+fsFacts+`
 <div><h3>{{.Name}}</h3>{{if .Desc}}<p>{{.Desc}}</p>{{end}}</div>
 <span class="fs-price">{{.Price}}{{if .SoldOut}} · {{$.SoldOut}}{{end}}</span></li>{{end}}
 </ul></section>{{end}}
+{{if .Reviews}}<section class="fs-reviews"><h2>{{.ReviewsLabel}}</h2><ul class="fs-links">{{range .Reviews}}<li><p><span aria-hidden="true">{{.Stars}}</span> {{.Name}} · <time datetime="{{.Date}}">{{.Date}}</time></p><p>{{.Text}}</p></li>{{end}}</ul></section>{{end}}
 {{if .Posts}}<section><h2>{{.PostsLabel}}</h2><ul class="fs-links">{{range .Posts}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 {{if .Jobs}}<section><h2>{{.JobsLabel}}</h2><ul class="fs-links">{{range .Jobs}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul></section>{{end}}
 </main>`)
@@ -187,7 +204,9 @@ var fsPlaceTpl = fsTemplate("place", fsCrumbs+`
 <p class="fs-text">{{.Intro}}</p>
 {{if .Note}}<p class="fs-notice">{{.Note}}</p>{{end}}
 {{if .Cats}}<ul class="fs-chips">{{range .Cats}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>{{end}}
-{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
+{{range .Lists}}<section class="fs-rank"><h2>{{.Title}}</h2><ol class="fs-links">{{range .Items}}<li><a href="{{.Href}}">{{.Name}}</a>{{if .Line}} · {{.Line}}{{end}}</li>{{end}}</ol><p class="fs-sub">{{.Note}}</p></section>
+{{end}}{{with .Report}}<p class="fs-text">{{$.ReportLabel}} · <a href="{{.Href}}">{{.Text}}</a></p>
+{{end}}{{if .Items}}<ul class="fs-cards">{{range .Items}}<li>{{if .Img}}<img src="{{.Img}}" alt="" width="56" height="56" loading="lazy">{{end}}
 <a href="{{.Href}}"><h2>{{.Name}}</h2></a>{{if .Line}}<p>{{.Line}}</p>{{end}}{{if .Price}}<p class="fs-price">{{.Price}}</p>{{end}}</li>{{end}}</ul>{{end}}
 {{if .None}}<p class="fs-text">{{.None}}</p>{{end}}
 {{if or .Prev .Next}}<nav class="fs-pager">{{with .Prev}}<a href="{{.Href}}" rel="prev">{{.Text}}</a>{{end}}{{with .Next}}<a href="{{.Href}}" rel="next">{{.Text}}</a>{{end}}</nav>{{end}}
@@ -258,5 +277,7 @@ const fsStyle = `<style data-p>
 .fs-pic{display:block;max-width:100%;height:auto;border-radius:8px;margin:8px 0}
 .fs-cards li:has(img){display:grid;grid-template-columns:56px 1fr;column-gap:10px}.fs-cards li img{grid-row:span 3;border-radius:8px;object-fit:cover}
 .fs-cards h2{border:0;margin:0;padding:0;font-size:15px}.fs-pager{display:flex;gap:16px;margin:12px 0}
+.fs-rank ol{margin:0;padding-inline-start:22px}.fs-table{width:100%;border-collapse:collapse;margin:8px 0}
+.fs-table th,.fs-table td{text-align:start;padding:4px 6px;border-bottom:1px solid #efe5d3}.fs-table caption{text-align:start;color:#8a7a66}
 </style>
 `

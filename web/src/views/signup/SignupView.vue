@@ -16,6 +16,7 @@ import DialPicker from '../DialPicker.vue'
 import LangButton from '../LangButton.vue'
 import PlacePicker, { type Picked } from '../PlacePicker.vue'
 import { guessCountry } from './guess'
+import { HIRE_INDS, hireTree, indIcon, indName, loadHireTree } from '../../jobs'
 
 const route = useRoute(), router = useRouter()
 const from = typeof route.query.from === 'string' ? route.query.from : ''
@@ -26,7 +27,8 @@ const error = ref(''), busy = ref(false)
 // The platform's settings (docs/MERCHANT_SIGNUP_DESIGN.md §8.5, §8.6): the
 // sign-up may be closed, open in some countries only, or need the
 // platform's agreement before opening; captcha_key is the human check's.
-const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string } | null>(null)
+// hire_only_off: where a business may not sign up only to hire (docs/OPEN_HIRING_DESIGN.md §4.3)
+const cfg = ref<{ open: boolean; contact?: string; countries: string[]; approval: boolean; captcha_key?: string; hire_only_off?: string[] } | null>(null)
 const allowed = (cc: string) => !cfg.value?.countries.length || cfg.value.countries.includes(cc.toUpperCase())
 const dialAllowed = computed(() => !cfg.value?.countries.length || cfg.value.countries.some(cc => dialOf(cc) === dial.value))
 // From "My": the customer's number is already verified and is used as it is.
@@ -70,6 +72,7 @@ function describe(e: unknown): string {
     case 'SIGNUP_LIMIT': return t('su.e.limit')
     case 'SIGNUP_CLOSED': if (cfg.value) cfg.value.open = false; return t('su.e.closed')
     case 'SIGNUP_COUNTRY': return t('su.e.not_here')
+    case 'HIRE_ONLY_CLOSED': return t('su.e.hire_only')
     case 'CAPTCHA_REQUIRED': void showCaptcha(); return t('su.e.captcha')
     case 'CAPTCHA_INVALID': void showCaptcha(); return t('su.e.captcha_bad')
     case 'RATE_LIMITED': case 'VALIDATION': return t('su.e.try_again')
@@ -143,17 +146,37 @@ function check1(): string {
 }
 
 // ---- the second screen ----
-const TYPES = ['quick', 'full', 'tea', 'bakery', 'mart', 'other'] as const
+// The industry (docs/OPEN_HIRING_DESIGN.md §4.3): food has its kinds (the
+// mall's defaults by them), retail is "mart", any other is its own code.
+const FOOD_TYPES = ['quick', 'full', 'tea', 'bakery', 'other'] as const
 const MODES = [
   { key: 'delivery', icon: 'M5.5 17.5a2.5 2.5 0 1 0 0-.01M18.5 17.5a2.5 2.5 0 1 0 0-.01M8 17.5h7l2.5-6H13l-2-4H8M15.5 6.5h2l1 5' },
   { key: 'pickup', icon: 'M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { key: 'dine_in', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
+  // only to hire, nothing sold here (yet): the others go
+  { key: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
 ] as const
-const store = ref(''), type = ref(''), modes = ref<string[]>(['delivery', 'pickup'])
-function toggle(m: string) { modes.value = modes.value.includes(m) ? modes.value.filter(x => x !== m) : [...modes.value, m] }
+// from the jobs channel: a business that only hires, to start with
+const forJobs = from === 'jobs'
+const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
+const ind = ref(forJobs ? '' : 'food')
+const industries = computed(() => hireTree.value ? hireTree.value.industries.filter(i => i.active).map(i => i.code) : [...HIRE_INDS])
+// the first eight, then "更多"
+const allInds = ref(false)
+const indsShown = computed(() => allInds.value || industries.value.indexOf(ind.value) >= 7 ? industries.value : industries.value.slice(0, 7))
+function pickInd(i: string) {
+  ind.value = i
+  type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'retail' ? 'mart' : i
+}
+const hireOnly = computed(() => modes.value.includes('hire'))
+function toggle(m: string) {
+  if (m === 'hire') { modes.value = hireOnly.value ? ['delivery', 'pickup'] : ['hire']; return }
+  const rest = modes.value.filter(x => x !== 'hire')
+  modes.value = rest.includes(m) ? rest.filter(x => x !== m) : [...rest, m]
+}
 function check2(): string {
   if (!store.value.trim()) return t('su.e.store')
-  if (!type.value) return t('su.e.type')
+  if (!type.value) return t(ind.value === 'food' ? 'su.e.food_type' : 'su.e.type')
   if (!modes.value.length) return t('su.e.modes')
   return ''
 }
@@ -203,6 +226,7 @@ function check3(): string {
   } else if (!manual.country || !manual.city.trim() || !manual.address.trim()) return t('su.e.manual')
   if (!where.currency) return t('su.e.country')
   if (!allowed(countryCode.value)) return t('su.e.not_here')
+  if (hireOnly.value && cfg.value?.hire_only_off?.includes(countryCode.value.toUpperCase())) return t('su.e.hire_only')
   return ''
 }
 
@@ -258,7 +282,9 @@ async function create() {
 }
 
 onMounted(async () => {
-  if (from === 'me') {
+  void loadHireTree().catch(() => {})
+  // from "My" and from the jobs channel the signed-in customer's number is used
+  if (from === 'me' || forJobs) {
     const r = await get<{ verified: boolean; phone?: string; has_account?: boolean }>('/signup/me').catch(() => null)
     if (r?.verified && r.phone) { mine.phone = r.phone; mine.hasAccount = !!r.has_account }
   }
@@ -275,7 +301,7 @@ onMounted(async () => {
 })
 
 const titles = ['su.s1', 'su.s2', 'su.s3']
-const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value === 2 ? t('su.s2_hint') : t('su.s3_hint'))
+const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value === 2 ? t('su.s2_hint') : t(hireOnly.value ? 'su.s3_hint_ho' : 'su.s3_hint'))
 </script>
 
 <template>
@@ -340,11 +366,19 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
         </template>
 
         <template v-else-if="step === 2">
+          <div class="su-note lic" data-testid="su-no-licence">{{ t('su.no_licence') }}</div>
           <label class="su-field"><span>{{ t('su.store') }}</span>
             <input v-model="store" maxlength="40" :placeholder="t('su.store_ph')" data-testid="su-store" /></label>
-          <div class="su-field"><span>{{ t('su.type') }}</span>
-            <div class="su-chips" role="radiogroup">
-              <button v-for="k in TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
+          <div class="su-field"><span>{{ t('su.industry') }}</span>
+            <div class="su-inds" role="radiogroup">
+              <button v-for="i in indsShown" :key="i" type="button" role="radio" :aria-checked="ind === i" class="su-ind" :class="{ on: ind === i }"
+                :data-testid="'su-ind-' + i" @click="pickInd(i)">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="indIcon(i)" /></svg>
+                <span>{{ indName(i) }}</span></button>
+              <button v-if="indsShown.length < industries.length" type="button" class="su-ind more" data-testid="su-ind-more" @click="allInds = true">{{ t('su.ind_more', { n: industries.length - indsShown.length }) }}</button>
+            </div>
+            <div v-if="ind === 'food'" class="su-chips" role="radiogroup">
+              <button v-for="k in FOOD_TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
                 :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
             </div>
           </div>
@@ -355,7 +389,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
               <span class="tx"><b>{{ t('su.m.' + m.key) }}</b><small>{{ t('su.m.' + m.key + '_sub') }}</small></span>
               <span class="box" aria-hidden="true">{{ modes.includes(m.key) ? '✓' : '' }}</span>
             </button>
-            <div class="su-note">{{ t('su.modes_hint') }}</div>
+            <div class="su-note">{{ t(hireOnly ? 'su.m.hire_hint' : 'su.modes_hint') }}</div>
           </div>
         </template>
 
@@ -391,6 +425,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             <span data-testid="su-currency">{{ t('su.currency', { c: where.currency }) }}</span>
             <span>{{ t('su.tz', { tz: where.timezone }) }}</span>
           </div>
+          <div v-if="hireOnly" class="su-note" data-testid="su-ho-public">{{ t('su.ho_public') }}</div>
           <div class="su-note">{{ t('su.where_hint') }}</div>
           <div v-if="cfg?.approval" class="su-note" data-testid="su-approval">{{ t('su.approval_note') }}</div>
         </template>
@@ -437,6 +472,15 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
 .su-agree input { margin-top: 2px; accent-color: var(--brand); }
 .su-agree a { color: var(--brand); }
 .su-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.su-inds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.su-ind { display: grid; justify-items: center; gap: 4px; border: 1px solid #d5d9de; background: #fff; border-radius: 12px; padding: 9px 4px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; text-align: center; }
+.su-ind span { line-height: 1.25; overflow-wrap: anywhere; }
+.su-ind svg { color: var(--muted); }
+.su-ind.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.su-ind.on svg { color: var(--brand); }
+.su-ind.more { align-content: center; color: var(--muted); }
+.su-note.lic { background: #fff7ed; border-radius: 10px; padding: 8px 10px; color: #8a4b12; }
+@media (max-width: 380px) { .su-inds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .su-chip { border: 1px solid #d5d9de; background: #fff; border-radius: 20px; padding: 7px 14px; font-size: 14px; cursor: pointer; color: var(--ink); }
 .su-chip.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
 .su-mode { display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid #d5d9de; background: #fff; border-radius: 12px; padding: 12px 14px; cursor: pointer; text-align: start; font: inherit; color: inherit; }

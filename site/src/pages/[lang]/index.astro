@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro'
 import Rows from '../../components/Rows.astro'
 import Faq from '../../components/Faq.astro'
 import Cta from '../../components/Cta.astro'
-import { copy, fill, href, langPaths, signupHref, brandName, type Lang } from '../../i18n'
+import { copy, fill, href, langPaths, signupHref, brandName, orgId, type Lang } from '../../i18n'
 export const getStaticPaths = langPaths
 const lang = Astro.params.lang as Lang
 const c = copy(lang), h = c.home
@@ -11,7 +11,7 @@ const more: Record<string, string> = { kitchen: 'features', 'phone-order': 'feat
 const jsonld = [
   { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: brandName(lang), applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web, Android, iOS', description: fill(lang, h.description),
-    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': orgId(Astro.site!) } },
   { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: h.faq.map(([q, a]) => ({ '@type': 'Question', name: q,
     acceptedAnswer: { '@type': 'Answer', text: a } })) },
 ]

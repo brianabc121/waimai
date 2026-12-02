@@ -172,6 +172,8 @@ const onSaved = (p: Pool) => { take(p) }
                 <span class="tag">{{ r.kind === 'anthropic' ? t('rpl.kind.anthropic') : t('ad.set.p_' + r.protocol) }}</span>
                 <span v-if="!r.enabled" class="tag" data-testid="rp-relay-off">{{ t('rpl.off_tag') }}</span>
                 <span v-if="r.mismatch != null && r.mismatch > pool.rules.mismatch" class="tag warn">{{ t('rpl.mismatch', { p: r.mismatch }) }}</span>
+                <span v-if="r.web_model" class="tag" :class="r.web_ok === false ? 'warn' : 'info'" :title="r.web_ok === false ? t('rpl.web.bad') : ''" data-testid="rp-web-tag">{{ t('rpl.web.tag', { m: r.web_model }) }}</span>
+                <span v-if="r.web_only" class="tag">{{ t('rpl.web.only') }}</span>
               </div>
               <div class="rmeta small muted">
                 <span class="mono">{{ hostPath(r.base_url) }}</span><span>{{ t('rpl.weight', { n: r.weight }) }}</span><span>{{ t('rpl.ratio', { n: r.price_ratio }) }}</span>
@@ -247,6 +249,7 @@ const onSaved = (p: Pool) => { take(p) }
               </div>
               <div class="small"><b>{{ t('rpl.t.caps') }}</b>：{{ t('rpl.cap.pdf') }} {{ x.res.can_pdf == null ? t('rpl.t.unknown') : t(x.res.can_pdf ? 'rpl.t.yes' : 'rpl.t.no') }}
                 · {{ t('rpl.cap.batch') }} {{ x.res.can_batch == null ? t('rpl.t.unknown') : t(x.res.can_batch ? 'rpl.t.yes' : 'rpl.t.no') }}</div>
+              <div v-if="x.res.web" class="small" :class="x.res.web === 'ok' ? '' : 'warn-text'" data-testid="rp-test-web"><b>{{ t('rpl.t.web') }}</b>：{{ x.res.web === 'ok' ? t('rpl.t.web_ok') : x.res.web === 'none' ? t('rpl.t.web_none') : x.res.web }}</div>
               <div v-if="x.res.models_error" class="small muted">{{ t('rpl.t.models_err', { e: x.res.models_error }) }}</div>
               <details v-else-if="x.res.models.length" class="small"><summary>{{ t('rpl.t.models', { n: x.res.models.length }) }}</summary>
                 <div class="chips"><span v-for="m in x.res.models" :key="m" class="chip mono">{{ m }}</span></div></details>

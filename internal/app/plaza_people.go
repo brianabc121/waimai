@@ -416,8 +416,10 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM market_views WHERE customer_id=$1`,
 			`DELETE FROM deal_threads WHERE customer_id=$1 OR seller_id=$1`,
 			`DELETE FROM market_listings WHERE customer_id=$1`,
-			`DELETE FROM hire_applications WHERE customer_id=$1`,
+			`DELETE FROM hire_applications WHERE customer_id=$1 OR poster_id=$1`,
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
+			// the jobs they posted for their home (docs/OPEN_HIRING_DESIGN.md §10)
+			`DELETE FROM hire_posts WHERE customer_id=$1`,
 		} {
 			if _, err := tx.Exec(ctx, q, customerID); err != nil {
 				return err

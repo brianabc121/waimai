@@ -40,14 +40,17 @@ func TestSEOMerchantTab(t *testing.T) {
 		checks[c.Key] = c
 	}
 	// four products, none with a picture; no point on the map, no English name,
-	// no introduction, no pictures, no other pages; hours and phone, open
+	// no introduction, no pictures, no other pages; hours and phone, open; and
+	// for AI (docs/GEO_DESIGN.md §9.1): no staff languages, no features, cash
+	// and card taken, no product says anything about itself
 	for k, want := range map[string]bool{"pictures": false, "place": false, "hours_phone": true, "name_en": false, "items": false,
-		"intro": false, "item_pics": false, "same_as": false, "open": true} {
+		"intro": false, "item_pics": false, "same_as": false, "open": true,
+		"staff_langs": false, "features": false, "payment": true, "item_desc": false} {
 		if c, ok := checks[k]; !ok || c.OK != want {
 			t.Fatalf("check %s: %+v, want %v", k, c, want)
 		}
 	}
-	if len(checks) != 9 || checks["items"].N != 4 || checks["item_pics"].N != 0 {
+	if len(checks) != 13 || checks["items"].N != 4 || checks["item_pics"].N != 0 || checks["item_desc"].N != 0 {
 		t.Fatalf("checks: %+v", tab.Checks)
 	}
 	// what a search shows, in the languages a Thai store is given

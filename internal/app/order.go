@@ -556,6 +556,8 @@ type PlaceOrderInput struct {
 	// CameFrom is where the customer came from this visit (search, gbp,
 	// social, direct), as the page saw it (docs/SEO_DESIGN.md §14); not money.
 	CameFrom string `json:"came_from"`
+	// CameAI is the AI assistant when CameFrom is ai (docs/GEO_DESIGN.md §5.1)
+	CameAI string `json:"came_ai"`
 }
 
 type PlacedOrder struct {
@@ -758,7 +760,11 @@ func (a *App) PlaceOrder(ctx context.Context, slug, phone, idemKey string, in Pl
 			return err
 		}
 		if from := cameFrom(in.CameFrom); from != "" {
-			if _, err := tx.Exec(ctx, `UPDATE orders SET came_from=$2 WHERE id=$1`, orderID, from); err != nil {
+			ai := ""
+			if from == "ai" {
+				ai = cameAI(in.CameAI)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE orders SET came_from=$2, came_ai=$3 WHERE id=$1`, orderID, from, ai); err != nil {
 				return wrap("came from", err)
 			}
 		}

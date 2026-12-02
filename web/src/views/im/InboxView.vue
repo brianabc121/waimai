@@ -166,8 +166,8 @@ const snip = (h: ConvHit) => snippet(h.text ?? '', needle.value)
 const keyOf = (r: InboxRow) => `${r.kind}-${r.id}`
 const num = (n: number) => n > 99 ? '99+' : String(n)
 // the test ids the list had before, kept for each kind
-const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', notices: 'notices-row' }
-const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', notices: 'notices-unread' }
+const TID: Record<InboxRow['kind'], string> = { store: 'chat-row', support: 'chat-row-support', rider: 'rider-chat-row', group: 'group-row', deal: 'listing-chat-row', job: 'job-chat-row', hiring: 'hiring-chat-row', notices: 'notices-row' }
+const UNREAD_TID: Record<InboxRow['kind'], string> = { store: 'chat-row-unread', support: 'chat-row-unread', rider: 'rider-chat-row-unread', group: 'group-row-unread', deal: 'listing-chat-unread', job: 'job-chat-unread', hiring: 'hiring-chat-unread', notices: 'notices-unread' }
 function initial(s: string) { return [...(s || '·')][0] }
 
 // ---- opening, the swipe, the long press ----
@@ -505,7 +505,7 @@ function back() { void router.replace('/messages') }
 .ava.a-rider { background: #2f7d4f; color: #fff; }
 .ava.a-notices { background: var(--gold-soft); color: var(--red); }
 .ava.a-deal { background: linear-gradient(135deg, #d7c6b0, #9f8a72); }
-.ava.a-job { background: #5b6b8a; }
+.ava.a-job, .ava.a-hiring { background: #5b6b8a; }
 .ava .q { position: absolute; inset-inline-end: -4px; bottom: -3px; background: var(--gold); color: var(--red); font-size: 9px; line-height: 14px; padding: 0 3px; border-radius: 4px; border: 1.5px solid var(--paper); font-style: normal; }
 .mid { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .nm { display: flex; gap: 6px; align-items: center; min-width: 0; font-size: 15.5px; }
@@ -518,7 +518,7 @@ function back() { void router.replace('/messages') }
 .tg em { font-style: normal; background: #f6e6c8; color: #8a5a00; border-radius: 4px; padding: 0 5px; margin-inline-end: 4px; }
 .tg em.t-rider { background: #e3f1ea; color: #0f5132; }
 .tg em.t-promo { background: #fdecea; color: #b42318; }
-.tg em.t-deal, .tg em.t-job { background: #eceef1; color: #6b7280; }
+.tg em.t-deal, .tg em.t-job, .tg em.t-hiring { background: #eceef1; color: #6b7280; }
 .side { display: grid; justify-items: end; gap: 4px; flex: none; align-self: stretch; align-content: center; }
 .tm { font-size: 12px; color: #a8968a; white-space: nowrap; }
 .tm.hot { color: var(--red); font-weight: 700; }

@@ -706,8 +706,9 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 1. 两个域名的 A 记录都指向这台服务器，例如 `example.com`、`www.example.com` 和 `order.example.com`。
 2. `.env` 里填好：
    - `PUBLIC_BASE_URL=https://order.example.com`（点餐系统，官网的“登录”和“我是顾客，去点餐”链接到这里）
-   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图）
+   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
    - `SITE_PORT=127.0.0.1:8001`
+   - 可选 `SAME_AS=https://www.youtube.com/@...,https://www.facebook.com/...`：平台自己在其他网站的主页，逗号隔开，只收 https。官网构建时写进结构化数据；平台后台“搜索引擎 → 平台的其他主页”填一样的（商城首页用后台的）。
 3. `/etc/caddy/Caddyfile` 再加两段，然后 `sudo systemctl reload caddy`：
 
    ```
@@ -727,6 +728,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 - 官网上的“预约演示”表单提交到官网自己的 `/api/v1/public/leads`，由 `site` 容器转给 `api`，不需要跨域设置。提交的申请出现在平台后台“顾客服务 → 入驻申请”，来源标为“官网”，侧栏“顾客服务”上的数字是还没联系的申请数。同一个手机号一天内重复提交只更新原来那条；每个 IP 连续提交 5 次后每分钟只能再提交 1 次；全站每小时最多收 60 条新申请。
 - 访问统计可选：自建 Umami 后在 `.env` 填 `UMAMI_SRC`、`UMAMI_ID` 再重新构建 `site`。不填就不加载任何统计脚本。
 - 上线后到 Google Search Console 添加主域名，提交 `https://example.com/sitemap.xml`。
+- 官网有“一页说明”（`/zh/facts/`）、“开店指南”（`/zh/guides/`）、“更新日志”（`/zh/changelog/`）和 `/llms.txt`（docs/GEO_DESIGN.md §11.3）。文案都在 `site/src/copy/zh.ts`、`en.ts`，改完 `cd site && npm run hant` 生成繁体，再重新构建 `site`。每月整理一次更新日志，一页说明里的价格、国家、“现在还做不到的”变了要同步改。
 - 本地预览：`cd site && npm ci && npm run dev`（表单需要本机 `make run` 起着接口，或设 `API_URL`）。
 
 ## 21. 对象存储和 CDN（图片直传）
@@ -881,3 +883,39 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 - `curl -s https://order.example.com/sitemap-mall.xml | grep /mall/` 能看到城市页；“系统 → 搜索引擎”里 IndexNow 一行有最近通知的时间、没有报错。
 - `curl -s https://10001.example.com/th/ | grep hreflang` 能看到各语言的网址；把店铺网址贴进 [富媒体搜索结果测试](https://search.google.com/test/rich-results) 能看到“餐馆”和“菜单”（职位页能看到“职位发布”）。
 
+
+## 25. AI 搜索（让 ChatGPT、Perplexity、Google AI 模式等引用和推荐店铺）
+
+方案见 [GEO_DESIGN.md](GEO_DESIGN.md)。AI 搜索读的就是第 24 节的页面，不用另外配置；更新后会自动：
+
+- 认出从 ChatGPT、Perplexity、Gemini、Copilot、Claude、DeepSeek、豆包、元宝、Kimi 点进来的顾客：订单“顾客从哪里来”多一类“AI 助手”，并记下是哪个 AI。
+- 按 User-Agent 统计 AI 爬虫（OAI-SearchBot、ChatGPT-User、PerplexityBot、Claude-SearchBot 等）读了哪些页面。只存每天的次数，不存 IP 和网址。
+- `robots.txt` 的 `User-agent: *` 一组多一行 `Content-Signal: search=yes, ai-input=yes, ai-train=yes`，`ai-input` 跟“允许 AI 搜索引用”、`ai-train` 跟“允许 AI 训练抓取”两个开关走。
+
+看数据：平台后台“系统 → 搜索引擎 → AI 搜索”；商家在“店铺链接 → 搜索和 AI”的“AI 助手来过”。
+
+**AI 抽查（默认关，要用时再开）**：每周日 03:00（马尼拉时间）用能联网的大模型问一组问题，看回答有没有引用我们的网页、提到我们的店。
+
+1. 平台后台“系统 → 模型接入”：给一条线路填“联网模型”。Anthropic 格式填支持网页搜索的模型（如 `claude-sonnet-5-5`，账号要开网页搜索）；OpenAI 格式填 OpenAI 的搜索模型（如 `gpt-4o-search-preview`）或 Perplexity 的 `sonar`/`sonar-pro`（地址填 `https://api.perplexity.ai`）。只打算给抽查用的密钥（比如 Perplexity）勾“只用于 AI 抽查”，别的功能就不会走它。点“测试”，结果里“联网：能联网，回答里引用了网页”才行。
+2. 平台后台“系统 → 搜索引擎 → AI 抽查”：设每月上限（默认 20 美元），看一眼问题集，打开开关，点“现在跑一次”看看结果。
+3. 跑完看“这一轮”：品牌问题（问河马点餐的）点开核对，说错了点“说错了”写原因，再去官网一页说明里写清楚。
+4. 商家在“店铺链接 → 搜索和 AI”会看到“在 AI 回答里被提到”（平台开了才显示）。
+
+花费按模型价格估算，Token 用量页的“AI 抽查”可以逐条看。接口里的回答和顾客在 ChatGPT、Gemini App 里看到的不完全一样，只看几周的趋势。
+
+**上线时检查 CDN 和防火墙**（域名开了 Cloudflare 代理、橙色云朵时一定要看）：
+
+1. Cloudflare → 安全 → 机器人（Security → Bots）：AI 爬虫分“搜索”“代理（替人读）”“训练”几类。**搜索和代理两类设为允许**；训练类和平台后台“允许 AI 训练抓取”保持一致。2025 年 7 月以后加入 Cloudflare 的域名，默认可能是全部拦截，要特别看一下。
+2. **不要开“托管 robots.txt”（Managed robots.txt）**：它会把 Cloudflare 的规则加在我们的 `robots.txt` 前面。
+3. Bot Fight Mode、自定义防火墙规则可能误拦 AI 爬虫：在“安全事件”里按 User-Agent 搜 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`ChatGPT-User`，看有没有被拦。
+4. 上线一周后看平台后台“AI 搜索”页：`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Bingbot` 都来过就对了。哪个 7 天没来、或者被拒绝（403、429、5xx）超过 10%，页面顶上会标黄并列出检查步骤。
+
+**上线后看外部报告（不用写代码，手动看）**：
+
+- Google Search Console → 设置 → “Search generative AI”：保持默认的“包含”。“生成式 AI 效果”报告里看 AI 概览、AI 模式里的展示和点击。Google AI 概览和 AI 模式的点击来自 `google.com`，和普通搜索分不开，所以在我们后台算“搜索引擎”。
+- Bing Webmaster Tools → “AI Performance”：看 Copilot 和 Bing AI 引用了我们多少次、哪些问题、哪些页面。
+
+检查：
+
+- `curl -s https://order.example.com/robots.txt | grep Content-Signal` 有一行。
+- `curl -s -A 'ChatGPT-User/1.0' https://order.example.com/mall/s/店铺 | grep canonical` 和不带 `-A` 的结果一样（给 AI 的页面和给人的一样）。过一分钟，平台后台“AI 搜索”页 `ChatGPT-User` 一行 7 天的次数加一。

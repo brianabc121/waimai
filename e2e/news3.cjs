@@ -100,8 +100,7 @@ const alertTitle = `台风停课通知 ${stamp}`
 await api(admin, 'PUT', `/admin/news/articles/${alertId}`, { ...copy, title: alertTitle, section_id: safety.id, weight: 'normal', push: true,
   checks: { facts: true, sources: true, no_names: true } })
 await admin.goto(`${BASE}/admin/news/${alertId}`)
-await admin.waitForSelector(tid('news-edit'))
-// the page is there before the story is read into it
+// the page is there before the story is: its status shows once it is read
 await admin.waitForSelector(tid('news-edit-status'))
 expect(await admin.locator(tid('nf-push')).isChecked(), '"推送" is ticked on the alert')
 await shot(admin, 'nw3-01-push')
