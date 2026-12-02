@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,6 +72,9 @@ type CustomerCoupon struct {
 	Country     string `json:"country"`
 	CountryCode string `json:"country_code"`
 	Province    string `json:"province"`
+	// OrderKinds are the orders it is for: goods, service or both
+	// (docs/ORDER_KIND_DESIGN.md K3), as its batch said when it was given.
+	OrderKinds []string `json:"order_kinds"`
 
 	scope          string
 	scopeBranchIDs []int64
@@ -120,7 +124,7 @@ const couponCols = `c.id, c.kind, c.issuer, c.branch_id, c.brand_id, COALESCE(br
 	COALESCE(br.name_en, b.name_en, ''),
 	c.currency, c.name, c.name_en, c.value, c.threshold, c.source, c.issued_at, c.expires_at,
 	CASE WHEN c.status = 'used' THEN 'used' WHEN c.status = 'void' OR c.expires_at <= now() THEN 'expired' ELSE 'available' END,
-	c.order_id, c.used_at, c.country, c.country_code, c.province, c.scope, c.scope_branch_ids`
+	c.order_id, c.used_at, c.country, c.country_code, c.province, c.scope, c.scope_branch_ids, c.order_kinds`
 
 func queryCoupons(ctx context.Context, q Querier, where string, args ...any) ([]CustomerCoupon, error) {
 	rows, err := q.Query(ctx, `SELECT `+couponCols+` FROM customer_coupons c LEFT JOIN branches b ON b.id = c.branch_id
@@ -135,7 +139,7 @@ func queryCoupons(ctx context.Context, q Querier, where string, args ...any) ([]
 		var c CustomerCoupon
 		if err := rows.Scan(&c.ID, &c.Kind, &c.Issuer, &c.BranchID, &c.BrandID, &c.StoreSlug, &c.StoreName, &c.StoreNameEn,
 			&c.Currency, &c.Name, &c.NameEn, &c.Value, &c.Threshold, &c.Source, &c.IssuedAt, &c.ExpiresAt, &c.Status,
-			&c.OrderID, &c.UsedAt, &c.Country, &c.CountryCode, &c.Province, &c.scope, &c.scopeBranchIDs); err != nil {
+			&c.OrderID, &c.UsedAt, &c.Country, &c.CountryCode, &c.Province, &c.scope, &c.scopeBranchIDs, &c.OrderKinds); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -226,10 +230,12 @@ func pickCoupons(wallet []CustomerCoupon, want []int64, auto bool, service strin
 	}
 	goods, ship := subtotal-promo.Goods, fee-promo.Delivery
 	res := &couponPick{choices: []CouponChoice{}, applied: []AppliedCoupon{}}
+	// only the coupons for this kind of order are offered at all (K3)
+	orderKind := orderKindOf(service)
 	for _, kind := range couponOrder {
 		var group []CouponChoice
 		for _, c := range wallet {
-			if c.Kind != kind {
+			if c.Kind != kind || !slices.Contains(c.OrderKinds, orderKind) {
 				continue
 			}
 			ch := CouponChoice{CustomerCoupon: c}

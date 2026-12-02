@@ -28,6 +28,8 @@ func (s *Server) signupRoutes(api, auth *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/open", s.openStore)
 	// a merchant who only hires starts selling (docs/OPEN_HIRING_DESIGN.md §4.4)
 	auth.POST("/merchant/branches/:bid/open-ordering", s.openOrdering)
+	// how a store sells, goods and services (docs/ORDER_KIND_DESIGN.md §9)
+	auth.PUT("/merchant/branches/:bid/modes", s.saveModes)
 	// the opening guide (§7): the owner's checklist
 	auth.GET("/merchant/branches/:bid/onboarding", s.onboarding)
 	auth.POST("/merchant/branches/:bid/onboarding/ack", s.guideAck)
@@ -249,6 +251,21 @@ func (s *Server) openOrdering(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.OpenOrdering(c, bid, in.Modes, staffActor(c)))
+}
+
+func (s *Server) saveModes(c *gin.Context) {
+	bid, ok := branchScope(c, []string{"owner"})
+	if !ok {
+		return
+	}
+	var in struct {
+		Modes []string `json:"modes"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	modes, err := s.App.SaveModes(c, bid, in.Modes, staffActor(c))
+	reply(c, gin.H{"modes": modes}, err)
 }
 
 // ---- the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7) ----

@@ -12,6 +12,7 @@ import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
 import { session } from '../session'
 import type { PayChannel } from '../types'
+import '../orderKind'
 import { addDays, addMonths, clock, dayOf, monthEnd, monthStart } from './staff/time'
 import ReconPlatforms, { type ReconPlatform, type ReconType } from './ReconPlatforms.vue'
 import { platformName } from '../platforms'
@@ -352,7 +353,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           </div>
           <div class="ox-panel stack" data-testid="rc-by-promo">
             <h2>{{ t('rc.by_promo') }}</h2>
-            <div v-for="p in disc.by_promo" :key="p.id" class="kv"><span><span class="tag">{{ t(p.scope === 'dine_in' ? 'ck.tab_dine' : 'ck.tab_delivery') }}</span> {{ pick(p.name, p.name_en) }}</span>
+            <div v-for="p in disc.by_promo" :key="p.id" class="kv"><span><span class="tag">{{ t(p.scope === 'dine_in' ? 'ck.tab_dine' : p.scope === 'service' ? 'ok.tab_service' : 'ck.tab_delivery') }}</span> {{ pick(p.name, p.name_en) }}</span>
               <b>{{ t('rc.staff_line', { n: p.count, amt: m(p.amount) }) }}</b></div>
             <div v-if="!disc.by_promo.length" class="muted small">—</div>
           </div>

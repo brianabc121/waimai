@@ -115,13 +115,13 @@ for (const size of Object.keys(SIZES)) {
     await p.reload(); await p.waitForSelector('.shell-top')
     if (await visible(p, '.staffbar')) throw new Error('office pc: the folded navigation should stay folded')
     await p.click('[data-testid=nav-open]')
-    await p.locator('.staffbar a:has-text("订单")').waitFor()
+    await p.locator('.staffbar a:has-text("商品订单")').waitFor()
   } else {
     if (await visible(p, '.staffbar')) throw new Error(`office ${size}: the navigation should be closed`)
     await p.click('[data-testid=nav-open]')
-    await p.locator('.staffbar a:has-text("商品")').waitFor()
+    await p.locator('.staffbar a[href="/merchant/menu"]').waitFor()
     await shot(p, `v03-office-nav-${size}`)
-    await p.click('.staffbar a:has-text("商品")')
+    await p.click('.staffbar a[href="/merchant/menu"]')
     await p.waitForURL('**/merchant/menu')
     await p.locator('.staffbar').waitFor({ state: 'hidden' })   // choosing a page closes the drawer
     await p.goto(BASE + '/merchant/staff'); await p.waitForSelector('tr[data-staff=owner1]')

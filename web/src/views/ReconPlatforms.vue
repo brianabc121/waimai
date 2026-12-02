@@ -9,6 +9,8 @@ import { extend, money, t, toMinor } from '../i18n'
 import { platformName } from '../platforms'
 import '../platformOrders'
 import { typeColor } from '../orderTypes'
+import '../orderKind'
+import { sellsServices } from '../session'
 import { clock, dayOf } from './staff/time'
 
 extend({
@@ -35,7 +37,7 @@ export interface ReconPlatform {
   subtotal: number; merchant: number; subsidy: number; paid: number; receivable: number; commission: number; other_fees: number
   deducted: number; payout: number; actual: number | null; diff: number | null; payouts: Payout[]
 }
-export interface ReconType { type: string; source: string; platform_id: number; name: string; names: Record<string, string>; color: string; count: number; amount: number }
+export interface ReconType { kind?: string; type: string; source: string; platform_id: number; name: string; names: Record<string, string>; color: string; count: number; amount: number }
 interface POrder { order_id: number; public_no: string; paid_at: string; status: string; subtotal: number; merchant: number; subsidy: number
   paid: number; receivable: number; commission: number; other_fees: number; deducted: number; payout: number }
 
@@ -49,7 +51,17 @@ const m = (v: number) => money(v, props.currency)
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + m(Math.abs(v))
 
 const typeName = (x: ReconType) => x.platform_id ? platformName(x)
+  : x.kind === 'service' ? t('ok.src.' + x.type)
   : t('ot.t.' + x.type) + (x.source ? ' · ' + t('ot.ds.' + x.source) : '')
+// Goods orders and service orders in two blocks (docs/ORDER_KIND_DESIGN.md
+// §8.4), when the store sells services or has service takings.
+const blocks = computed(() => {
+  const svc = props.types.filter(x => x.kind === 'service')
+  if (!svc.length && !sellsServices()) return []
+  const goods = props.types.filter(x => x.kind !== 'service')
+  const sum = (l: ReconType[]) => ({ count: l.reduce((s, x) => s + x.count, 0), amount: l.reduce((s, x) => s + x.amount, 0) })
+  return [{ kind: 'goods', rows: goods, ...sum(goods) }, { kind: 'service', rows: svc, ...sum(svc) }]
+})
 const share = (v: number) => props.total ? `${Math.round(v * 1000 / props.total) / 10}%` : '—'
 const typeTotal = computed(() => props.types.reduce((s, x) => s + x.count, 0))
 
@@ -93,7 +105,18 @@ async function drop(x: Payout) {
     <table class="data">
       <thead><tr><th>{{ t('rc.col.kind') }}</th><th class="r">{{ t('rc.col.count') }}</th><th class="r">{{ t('rc.col.amount') }}</th><th class="r">{{ t('rc.ty.share') }}</th></tr></thead>
       <tbody>
-        <tr v-for="x in types" :key="x.type + x.source + x.platform_id" :data-type="x.type + (x.source ? '-' + x.source : '') + (x.platform_id ? '-' + x.platform_id : '')">
+        <template v-if="blocks.length">
+          <template v-for="g in blocks" :key="g.kind">
+            <tr class="kind" :data-testid="'rc-kind-' + g.kind"><td>{{ t('ok.recon_' + g.kind) }}</td><td class="r">{{ g.count }}</td>
+              <td class="r"><b>{{ m(g.amount) }}</b></td><td class="r muted">{{ share(g.amount) }}</td></tr>
+            <tr v-for="x in g.rows" :key="x.type + x.source + x.platform_id" :data-type="(x.kind === 'service' ? 'svc-' : '') + x.type + (x.source ? '-' + x.source : '') + (x.platform_id ? '-' + x.platform_id : '')">
+              <td class="sub"><i class="dot" :style="{ background: x.color || typeColor[x.type] }"></i>{{ typeName(x) }}</td>
+              <td class="r">{{ x.count }}</td><td class="r">{{ m(x.amount) }}</td><td class="r muted">{{ share(x.amount) }}</td>
+            </tr>
+            <tr v-if="g.kind === 'service'"><td colspan="4" class="muted small">{{ t('ok.recon_service_hint') }}</td></tr>
+          </template>
+        </template>
+        <tr v-for="x in blocks.length ? [] : types" :key="x.type + x.source + x.platform_id" :data-type="x.type + (x.source ? '-' + x.source : '') + (x.platform_id ? '-' + x.platform_id : '')">
           <td><i class="dot" :style="{ background: x.color || typeColor[x.type] }"></i>{{ typeName(x) }}</td>
           <td class="r">{{ x.count }}</td><td class="r"><b>{{ m(x.amount) }}</b></td><td class="r muted">{{ share(x.amount) }}</td>
         </tr>
@@ -167,6 +190,8 @@ async function drop(x: Payout) {
 .prow { cursor: pointer; }
 .caret { display: inline-block; color: var(--muted); transition: transform .15s; } .caret.on { transform: rotate(90deg); }
 tr.sum td { font-weight: 700; border-top: 2px solid var(--line); }
+tr.kind td { font-weight: 700; background: #fbf6ee; }
+td.sub { padding-inline-start: 22px; }
 tr.sub td { padding-top: 0; }
 .detail { background: #fbf6ee; }
 .inner { margin-top: 6px; font-size: 13px; }

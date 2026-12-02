@@ -69,6 +69,9 @@ type PlatformPayout struct {
 // ReconType is the takings of one order type (dine-in by staff or scanned,
 // staff, each platform, mall, own link).
 type ReconType struct {
+	// Kind is goods or service (docs/ORDER_KIND_DESIGN.md §8.4): the takings
+	// in two blocks; a service order's type is where it was booked.
+	Kind       string            `json:"kind"`
 	Type       string            `json:"type"`
 	Source     string            `json:"source"` // dine-in: staff or self
 	PlatformID int64             `json:"platform_id"`
@@ -227,14 +230,15 @@ func brandRecon(ctx context.Context, q Querier, branchID int64, brands []int64, 
 
 // typeRecon splits the period's takings by order type.
 func typeRecon(ctx context.Context, q Querier, branchID int64, brands []int64, from, to string) ([]ReconType, error) {
-	rows, err := q.Query(ctx, `SELECT COALESCE(NULLIF(o.order_type, ''), 'web'),
+	rows, err := q.Query(ctx, `SELECT o.kind, COALESCE(NULLIF(o.order_type, ''), 'web'),
 			CASE WHEN o.order_type = 'dine_in' THEN COALESCE(o.dine_source, '') ELSE '' END,
 			COALESCE(o.platform_id, 0), COALESCE(max(p.name), ''), COALESCE(max(p.names::text), '{}'), COALESCE(max(p.color), ''),
 			count(*), COALESCE(sum(`+receivableSQL+`), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id LEFT JOIN delivery_platforms p ON p.id = o.platform_id
 		WHERE `+paidInPeriod+`
-		GROUP BY 1, 2, 3
-		ORDER BY array_position(ARRAY['dine_in','staff','platform','mall','web'], COALESCE(NULLIF(o.order_type, ''), 'web')), 2 DESC, 3`,
+		GROUP BY 1, 2, 3, 4
+		ORDER BY o.kind = 'service',
+			array_position(ARRAY['dine_in','staff','platform','mall','web','walk_in'], COALESCE(NULLIF(o.order_type, ''), 'web')), 3 DESC, 4`,
 		branchID, from, to, brands)
 	if err != nil {
 		return nil, err
@@ -244,7 +248,7 @@ func typeRecon(ctx context.Context, q Querier, branchID int64, brands []int64, f
 	for rows.Next() {
 		var r ReconType
 		var names string
-		if err := rows.Scan(&r.Type, &r.Source, &r.PlatformID, &r.Name, &names, &r.Color, &r.Count, &r.Amount); err != nil {
+		if err := rows.Scan(&r.Kind, &r.Type, &r.Source, &r.PlatformID, &r.Name, &names, &r.Color, &r.Count, &r.Amount); err != nil {
 			return nil, err
 		}
 		r.Names = jsonNames(names)

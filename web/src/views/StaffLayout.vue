@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '../riderChatDesk'
+import '../orderKind'
 import '../checkout'
 import LangButton from './LangButton.vue'
 import '../bills'
@@ -10,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { locale, setLocale, t } from '../i18n'
-import { can, currentRole, logout, reloadUser, session, setAdminView } from '../session'
+import { can, currentRole, logout, reloadUser, sellsGoods, session, setAdminView } from '../session'
 import './loginStrings'
 import '../progress'
 import '../queue'
@@ -49,7 +50,17 @@ const hireOnly = computed(() => !!currentRole()?.hire_only)
 const HIRE_ONLY_PAGES = ['/merchant/start', '/merchant/hiring', '/merchant/staff', '/merchant/messages', '/merchant/support', '/merchant/templates',
   '/merchant/media', '/merchant/settings', '/merchant/delivery-map', '/merchant/membership']
 const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || path.startsWith(x + '/'))
-const show = (path: string) => { if (hireOnly.value && !hireOnlyPage(path)) return false; const p = pagePerms(path); return !p || can(...p) }
+// The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
+// goods orders, the kitchen, tables, delivery. A store that only sells
+// services has none of them; stored value is sold at the desk either way.
+const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/queue', '/merchant/orders', '/merchant/progress',
+  '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
+const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
+const show = (path: string) => {
+  if (hireOnly.value && !hireOnlyPage(path)) return false
+  if (!sellsGoods() && goodsPage(path)) return false
+  const p = pagePerms(path); return !p || can(...p)
+}
 // any other page of the back office takes it to its guide
 watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
   if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
@@ -270,7 +281,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           </template>
         </template>
         <div v-if="show('/merchant/orders')" class="navrow">
-          <router-link to="/merchant/orders" data-testid="nav-orders">{{ t('orders') }}</router-link>
+          <router-link to="/merchant/orders" data-testid="nav-orders">{{ t('ok.goods_orders') }}</router-link>
           <button v-if="show('/merchant/progress') || show('/merchant/voids')" class="navfold" :class="{ open: isOpen('orders') }" :aria-expanded="isOpen('orders')"
             :aria-label="t(isOpen('orders') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-orders-fold" @click="toggleGrp('orders')"><i class="caret"></i></button>
         </div>

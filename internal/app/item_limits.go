@@ -53,10 +53,7 @@ type ItemLimit struct {
 // liveLimits are the limits of b's brand that hold at at for an order of
 // service, by item; where several are on one item, the strictest of each kind.
 func liveLimits(ctx context.Context, q Querier, b *Branch, brandID int64, service string, at time.Time) (map[int64]*ItemLimit, error) {
-	scope := "delivery"
-	if service == "dine_in" {
-		scope = "dine_in"
-	}
+	scope := promoScope(service)
 	ps, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND p.kind IN "+limitKindsSQL+" AND p.scope="+
 		scopeSQL(scope)+" AND "+brandPromoSQL(brandID), "")
 	if err != nil {

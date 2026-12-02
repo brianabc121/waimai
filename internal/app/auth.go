@@ -55,6 +55,11 @@ type BranchRole struct {
 	// HireOnly: the merchant only hires (docs/OPEN_HIRING_DESIGN.md §4.3):
 	// the back office shows its few pages
 	HireOnly bool `json:"hire_only"`
+	// Goods and Services: the store sells goods, services or both
+	// (docs/ORDER_KIND_DESIGN.md §8.1): the back office shows the pages of
+	// what it sells.
+	Goods    bool `json:"goods"`
+	Services bool `json:"services"`
 }
 
 type User struct {
@@ -142,7 +147,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
-			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes) FROM user_branch_roles r
+			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
 	if err != nil {
@@ -151,9 +156,13 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	defer rows.Close()
 	for rows.Next() {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
-		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly); err != nil {
+		var modes []string
+		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
+			&modes); err != nil {
 			return nil, err
 		}
+		mb := Branch{ServiceModes: modes}
+		r.Goods, r.Services = mb.SellsGoods() && !r.HireOnly, mb.SellsServices()
 		u.Roles = append(u.Roles, r)
 	}
 	if err := rows.Err(); err != nil {

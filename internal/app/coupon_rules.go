@@ -38,15 +38,19 @@ type CouponBatch struct {
 	Province    string `json:"province"`
 	IssuedCount int    `json:"issued_count"`
 	Status      string `json:"status"`
+	// OrderKinds are the orders its coupons are for: goods, service or both
+	// (docs/ORDER_KIND_DESIGN.md K3).
+	OrderKinds []string `json:"order_kinds"`
 }
 
 const batchCols = `id, issuer, branch_id, kind, source, name, name_en, currency, value, threshold, valid_days, min_order,
-	monthly_cap, total_quota, per_customer, budget, scope, scope_branch_ids, country_code, country, province, issued_count, status, brand_id`
+	monthly_cap, total_quota, per_customer, budget, scope, scope_branch_ids, country_code, country, province, issued_count, status, brand_id,
+	order_kinds`
 
 func (b *CouponBatch) scan() []any {
 	return []any{&b.ID, &b.Issuer, &b.BranchID, &b.Kind, &b.Source, &b.Name, &b.NameEn, &b.Currency, &b.Value,
 		&b.Threshold, &b.ValidDays, &b.MinOrder, &b.MonthlyCap, &b.TotalQuota, &b.PerCustomer, &b.Budget, &b.Scope,
-		&b.ScopeIDs, &b.CountryCode, &b.Country, &b.Province, &b.IssuedCount, &b.Status, &b.BrandID}
+		&b.ScopeIDs, &b.CountryCode, &b.Country, &b.Province, &b.IssuedCount, &b.Status, &b.BrandID, &b.OrderKinds}
 }
 
 func pickName(en, zh string) string {

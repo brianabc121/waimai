@@ -6,7 +6,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import '../officeStrings'
 import { get, patch, post, put } from '../api'
 import { both, extend, money, pick, t, toMajor, toMinor } from '../i18n'
-import { can, session } from '../session'
+import { can, currentRole, isOwner, reloadUser, session } from '../session'
+import { GOODS_MODES, SERVICE_MODES } from '../orderKind'
 import { CONTACT_FIELDS } from '../addresses'
 import type { Branch, Station, Zone } from '../types'
 import LangsButton from './LangsButton.vue'
@@ -73,6 +74,7 @@ async function load() {
   const m = await get(`/merchant/branches/${bid}/menu`)
   const b: Branch = m.branch
   branch.value = b; zones.value = m.zones; stations.value = m.stations
+  modes.value = b.service_modes?.length ? [...b.service_modes] : ['delivery', 'pickup']
   Object.assign(s, { name: b.name, name_en: b.name_en, address: b.address, phone: b.phone, tax: b.tax_rate_bp / 100,
     tax_inclusive: b.tax_inclusive, service: b.service_charge_bp / 100, packaging: toMajor(b.packaging_fee), min_order: toMajor(b.min_order_amount),
     accept_timeout_minutes: b.accept_timeout_minutes, addon_confirm_minutes: b.addon_confirm_minutes ?? 5, cook_target_minutes: b.cook_target_minutes ?? 15, delivery_enabled: b.delivery_enabled, pickup_enabled: b.pickup_enabled,
@@ -114,8 +116,23 @@ const link = () => branch.value ? storeURL(branch.value) : ''
 const copied = ref(false)
 async function copyLink() { try { await navigator.clipboard.writeText(link()); copied.value = true } catch { /* the link is shown anyway */ } }
 // the sections in the rail; a click scrolls to one
+// How the store sells, goods and services (docs/ORDER_KIND_DESIGN.md §9): the
+// owner ticks them; the side menu follows. A merchant that only hires opens
+// ordering from its own bar instead.
+const modes = ref<string[]>([]), modesBusy = ref(false), modesSaved = ref(false)
+const showModes = computed(() => isOwner() && !currentRole()?.hire_only)
+function toggleMode(m: string) { modesSaved.value = false; modes.value = modes.value.includes(m) ? modes.value.filter(x => x !== m) : [...modes.value, m] }
+async function saveModes() {
+  modesBusy.value = true; error.value = ''
+  try {
+    modes.value = (await put<{ modes: string[] }>(`/merchant/branches/${bid}/modes`, { modes: modes.value })).modes
+    await reloadUser(); modesSaved.value = true
+  } catch (e) { error.value = (e as Error).message }
+  modesBusy.value = false
+}
 const sections = computed(() => [
   { id: 'set-link', label: t('share_link'), on: true },
+  { id: 'set-modes', label: t('ok.modes'), on: showModes.value },
   { id: 'set-store', label: t('store_settings'), on: can('settings') },
   { id: 'set-pay', label: t('ox.set.pay'), on: can('settings') },
   { id: 'set-facts', label: t('sfc.title'), on: can('settings') },
@@ -154,6 +171,18 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
       <div class="ox-panel-h" style="margin:0"><h2>{{ t('share_link') }}</h2></div>
       <div class="linkrow"><a :href="link()" target="_blank">{{ link() }}</a><button type="button" class="btn small" @click="copyLink">{{ copied ? t('copied') : t('copy_link') }}</button></div>
     </section>
+
+    <form v-if="showModes" id="set-modes" class="ox-panel stack" data-testid="set-modes" @submit.prevent="saveModes">
+      <div class="ox-panel-h" style="margin:0"><h2>{{ t('ok.modes') }}</h2><span class="grow"></span>
+        <span v-if="modesSaved" class="muted small" data-testid="modes-saved">{{ t('ok.modes_saved') }}</span>
+        <button class="btn primary" :disabled="modesBusy || !modes.length" data-testid="modes-save">{{ t('save') }}</button></div>
+      <p class="muted small" style="margin:0">{{ t('ok.modes_hint') }}</p>
+      <div v-for="[g, list] in ([['goods', GOODS_MODES], ['service', SERVICE_MODES]] as const)" :key="g" class="modes-g">
+        <b class="small">{{ t('su.g.' + g) }}</b>
+        <div class="row wrap"><label v-for="m in list" :key="m" class="check"><input type="checkbox" :checked="modes.includes(m)" :data-testid="'mode-' + m"
+          @change="toggleMode(m)" />{{ t('su.m.' + m) }}</label></div>
+      </div>
+    </form>
 
     <form v-if="can('settings')" id="set-store" class="ox-panel" @submit.prevent="saveSettings">
       <div class="ox-panel-h"><h2>{{ t('store_settings') }}</h2><span class="grow"></span>
@@ -284,6 +313,7 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
 .setpage h3 { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; color: #2f1810; }
 .setpage .ox-panel-h + h3 { border-top: 0; padding-top: 0; margin-top: 0; }
 .setpage .ox-panel h2 { font-size: 18px; color: #2f1810; }
+.modes-g { display: grid; gap: 4px; }
 .setmain > [id] { scroll-margin-top: 16px; }
 .setmain :deep(.card) { background: var(--card); border-color: var(--line); }
 .setfoot { display: flex; justify-content: flex-end; }

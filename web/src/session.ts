@@ -104,6 +104,12 @@ export function can(...perms: string[]): boolean {
 }
 export const isOwner = () => currentRole()?.role === 'owner' || (!!session.user?.is_platform_admin && !!adminView())
 
+// What the store sells (docs/ORDER_KIND_DESIGN.md §8.1): goods, services or
+// both; the back office shows the pages of what it sells. The platform's view
+// of a store, which does not know, shows both.
+export const sellsGoods = () => currentRole()?.goods ?? true
+export const sellsServices = () => { const r = currentRole(); return r?.services ?? r?.goods === undefined }
+
 // The tab last used on the sign-in page of this device.
 export const ENTRY_KEY = 'login_entry'
 

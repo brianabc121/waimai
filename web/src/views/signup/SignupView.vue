@@ -149,13 +149,19 @@ function check1(): string {
 // The industry (docs/OPEN_HIRING_DESIGN.md §4.3): food has its kinds (the
 // mall's defaults by them), retail is "mart", any other is its own code.
 const FOOD_TYPES = ['quick', 'full', 'tea', 'bakery', 'other'] as const
+// The ways of selling, in two groups (docs/ORDER_KIND_DESIGN.md §9): goods,
+// and services; both can be ticked. Only hiring stands alone.
 const MODES = [
-  { key: 'delivery', icon: 'M5.5 17.5a2.5 2.5 0 1 0 0-.01M18.5 17.5a2.5 2.5 0 1 0 0-.01M8 17.5h7l2.5-6H13l-2-4H8M15.5 6.5h2l1 5' },
-  { key: 'pickup', icon: 'M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8' },
-  { key: 'dine_in', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
+  { key: 'delivery', g: 'goods', icon: 'M5.5 17.5a2.5 2.5 0 1 0 0-.01M18.5 17.5a2.5 2.5 0 1 0 0-.01M8 17.5h7l2.5-6H13l-2-4H8M15.5 6.5h2l1 5' },
+  { key: 'pickup', g: 'goods', icon: 'M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8' },
+  { key: 'dine_in', g: 'goods', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
+  { key: 'visit', g: 'service', icon: 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M16.5 3.5l1 2' },
   // only to hire, nothing sold here (yet): the others go
-  { key: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
+  { key: 'hire', g: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
 ] as const
+const MODE_GROUPS = ['goods', 'service', 'hire'] as const
+// industries that sell services by default (§9): a hair or beauty place takes bookings
+const SERVICE_INDS = ['beauty']
 // from the jobs channel: a business that only hires, to start with
 const forJobs = from === 'jobs'
 const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
@@ -165,11 +171,15 @@ const industries = computed(() => hireTree.value ? hireTree.value.industries.fil
 const allInds = ref(false)
 const indsShown = computed(() => allInds.value || industries.value.indexOf(ind.value) >= 7 ? industries.value : industries.value.slice(0, 7))
 function pickInd(i: string) {
+  // the default ways of selling follow the industry, until the owner picks them
+  if (!modesTouched.value && !hireOnly.value) modes.value = SERVICE_INDS.includes(i) ? ['visit'] : ['delivery', 'pickup']
   ind.value = i
   type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'retail' ? 'mart' : i
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
+const modesTouched = ref(false)
 function toggle(m: string) {
+  modesTouched.value = true
   if (m === 'hire') { modes.value = hireOnly.value ? ['delivery', 'pickup'] : ['hire']; return }
   const rest = modes.value.filter(x => x !== 'hire')
   modes.value = rest.includes(m) ? rest.filter(x => x !== m) : [...rest, m]
@@ -383,12 +393,15 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             </div>
           </div>
           <div class="su-field"><span>{{ t('su.modes') }}</span>
-            <button v-for="m in MODES" :key="m.key" type="button" role="checkbox" :aria-checked="modes.includes(m.key)" class="su-mode"
-              :class="{ on: modes.includes(m.key) }" :data-testid="'su-mode-' + m.key" @click="toggle(m.key)">
-              <span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path :d="m.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
-              <span class="tx"><b>{{ t('su.m.' + m.key) }}</b><small>{{ t('su.m.' + m.key + '_sub') }}</small></span>
-              <span class="box" aria-hidden="true">{{ modes.includes(m.key) ? '✓' : '' }}</span>
-            </button>
+            <template v-for="g in MODE_GROUPS" :key="g">
+              <div v-if="g !== 'hire'" class="su-mgrp" :data-testid="'su-mgrp-' + g">{{ t('su.g.' + g) }}</div>
+              <button v-for="m in MODES.filter(x => x.g === g)" :key="m.key" type="button" role="checkbox" :aria-checked="modes.includes(m.key)" class="su-mode"
+                :class="{ on: modes.includes(m.key) }" :data-testid="'su-mode-' + m.key" @click="toggle(m.key)">
+                <span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path :d="m.icon" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+                <span class="tx"><b>{{ t('su.m.' + m.key) }}</b><small>{{ t('su.m.' + m.key + '_sub') }}</small></span>
+                <span class="box" aria-hidden="true">{{ modes.includes(m.key) ? '✓' : '' }}</span>
+              </button>
+            </template>
             <div class="su-note">{{ t(hireOnly ? 'su.m.hire_hint' : 'su.modes_hint') }}</div>
           </div>
         </template>
@@ -483,6 +496,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
 @media (max-width: 380px) { .su-inds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .su-chip { border: 1px solid #d5d9de; background: #fff; border-radius: 20px; padding: 7px 14px; font-size: 14px; cursor: pointer; color: var(--ink); }
 .su-chip.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.su-mgrp { font-size: 12.5px; font-weight: 700; color: var(--muted); margin: 4px 2px 0; }
 .su-mode { display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid #d5d9de; background: #fff; border-radius: 12px; padding: 12px 14px; cursor: pointer; text-align: start; font: inherit; color: inherit; }
 .su-mode.on { border-color: var(--brand); background: #fffaf6; }
 .su-mode .ic { width: 38px; height: 38px; border-radius: 10px; background: #f3f4f6; display: grid; place-items: center; flex: none; color: var(--muted); }

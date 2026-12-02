@@ -32,8 +32,9 @@ type Promotion struct {
 	PerPhoneLimit   *int       `json:"per_phone_limit"`
 	UsedCount       int        `json:"used_count"`
 	Status          string     `json:"status"`
-	// Scope is delivery (delivery and pickup orders) or dine_in (table
-	// bills). The two sets never mix.
+	// Scope is delivery (delivery and pickup orders), dine_in (table
+	// bills) or service (service orders, docs/ORDER_KIND_DESIGN.md K2).
+	// The sets never mix.
 	Scope string `json:"scope"`
 	// LiveNow says whether the promotion would apply to an order placed now
 	// (active, inside its dates and daily window, quota left).
@@ -83,7 +84,7 @@ func (p *Promotion) why(now time.Time, loc *time.Location, service string, subto
 		return "not_active"
 	case !p.inWindow(now, loc):
 		return "outside_time"
-	case (service == "dine_in") != (p.Scope == "dine_in"):
+	case promoScope(service) != p.Scope:
 		return "service_type"
 	case service == "delivery" && !p.AppliesDelivery, service == "pickup" && !p.AppliesPickup:
 		return "service_type"
@@ -202,8 +203,11 @@ func livePromotions(ctx context.Context, q Querier, b *Branch, brandID int64, sc
 
 // scopeSQL is a promotion scope as an SQL literal; anything unknown is delivery.
 func scopeSQL(scope string) string {
-	if scope == "dine_in" {
+	switch scope {
+	case "dine_in":
 		return "'dine_in'"
+	case "service":
+		return "'service'"
 	}
 	return "'delivery'"
 }
@@ -257,8 +261,15 @@ func (in *PromotionInput) validate() error {
 			return ErrValidation("dine-in promotions cannot be free delivery")
 		}
 		in.AppliesDelivery, in.AppliesPickup, in.PerPhoneLimit = false, false, nil
+	case "service":
+		// Service orders (docs/ORDER_KIND_DESIGN.md K2) have no delivery fee
+		// to take off; they know the customer, so a limit per customer holds.
+		if in.Kind == "free_delivery" {
+			return ErrValidation("service promotions cannot be free delivery")
+		}
+		in.AppliesDelivery, in.AppliesPickup = false, false
 	default:
-		return ErrValidation("scope must be delivery or dine_in")
+		return ErrValidation("scope must be delivery, dine_in or service")
 	}
 	switch {
 	case in.Name == "" || len(in.Name) > 80 || len(in.NameEn) > 80:
@@ -463,8 +474,8 @@ type TrialResult struct {
 // Drafts and paused promotions are evaluated as if they were active, so an
 // offer can be checked before it is published; ended ones are left out.
 func (a *App) TrialPromotions(ctx context.Context, branchID int64, in TrialInput) (*TrialResult, error) {
-	if in.ServiceType != "delivery" && in.ServiceType != "pickup" && in.ServiceType != "dine_in" {
-		return nil, ErrValidation("service_type must be delivery, pickup or dine_in")
+	if in.ServiceType != "delivery" && in.ServiceType != "pickup" && in.ServiceType != "dine_in" && in.ServiceType != "visit" {
+		return nil, ErrValidation("service_type must be delivery, pickup, dine_in or visit")
 	}
 	if in.Subtotal < 0 || in.DeliveryFee < 0 {
 		return nil, ErrValidation("amounts cannot be negative")
@@ -472,10 +483,7 @@ func (a *App) TrialPromotions(ctx context.Context, branchID int64, in TrialInput
 	if in.ServiceType != "delivery" {
 		in.DeliveryFee = 0
 	}
-	scope := "delivery"
-	if in.ServiceType == "dine_in" {
-		scope = "dine_in"
-	}
+	scope := promoScope(in.ServiceType)
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -509,8 +517,13 @@ func (a *App) TrialPromotions(ctx context.Context, branchID int64, in TrialInput
 		res.Rows = append(res.Rows, row)
 	}
 	cfg := b.taxConfig()
-	if scope == "dine_in" {
+	switch scope {
+	case "dine_in":
 		cfg = b.dineInTax()
+	case "service":
+		// K4: a service order takes no packaging fee, and no service
+		// charge until the store turns it on for service orders
+		cfg.PackagingFee, cfg.ServiceChargeBP = 0, 0
 	}
 	res.Totals = ComputeTotals(in.Subtotal, in.DeliveryFee, cfg, d)
 	return res, nil
