@@ -247,21 +247,45 @@ func TestGEOCityReport(t *testing.T) {
 		return o
 	}
 	// 甲 three delivered (12:10, 12:40, 13:20), 乙 two picked up (19:00,
-	// 19:30), 丙 one delivered (12:50): six. 甲's first tea taken back.
-	first := done(s1, "delivery", at(5, 12, 10))
+	// 19:30), 丙 one delivered (12:50): six. 甲's first tea taken back, the
+	// way a store takes one back (the order's money follows).
+	first := s1.place(t, "delivery", s1.cart())
+	var tea int64
+	for _, it := range first.Items {
+		if it.ItemID == s1.tea {
+			tea = it.ID
+		}
+	}
+	_, err := a.VoidLine(ctx, tea, app.VoidInput{ReasonKind: "customer", Reason: "不要了", ExpectedVersion: first.Version}, s1.staff, true)
+	noErr(t, err)
+	checked(t, "甲's tea taken back", first.ID)
+	exec(`UPDATE orders SET acceptance_status='accepted', fulfillment_status='delivered', created_at=$2 WHERE id=$1`, first.ID, at(5, 12, 10))
 	done(s1, "delivery", at(5, 12, 40))
 	done(s1, "delivery", at(5, 13, 20))
 	done(s2, "pickup", at(6, 19, 0))
 	done(s2, "pickup", at(6, 19, 30))
 	done(s3, "delivery", at(7, 12, 50))
-	exec(`UPDATE order_items SET prep_status='cancelled' WHERE order_id=$1 AND item_id=$2`, first.ID, s1.tea)
 	// not counted: refused, not handed over yet, another month, a platform's
 	o := s3.place(t, "delivery", s3.cart())
 	exec(`UPDATE orders SET acceptance_status='rejected', created_at=$2 WHERE id=$1`, o.ID, at(8, 12, 0))
 	o = s1.place(t, "delivery", s1.cart())
 	exec(`UPDATE orders SET acceptance_status='accepted', fulfillment_status='out_for_delivery', created_at=$2 WHERE id=$1`, o.ID, at(8, 12, 0))
 	done(s2, "pickup", time.Date(year, 4, 1, 0, 30, 0, 0, manila))
-	exec(`UPDATE orders SET order_type='platform' WHERE id=$1`, done(s3, "delivery", at(9, 12, 0)).ID)
+	// 丙 on a delivery platform of the test's country, an order it sent:
+	// placed the way staff put one in
+	grab, err := a.SavePlatform(ctx, adminActor(t), 0, app.PlatformInput{Name: "CityEats", Prefix: fmt.Sprintf("C%d", time.Now().UnixNano()%1e8),
+		Countries: []string{p.cc}, Color: "#123456", Active: true})
+	noErr(t, err)
+	commission, markup := 2500, 0
+	_, err = a.SaveBranchPlatforms(ctx, s3.branchID, 0, []app.BranchPlatformInput{{PlatformID: grab, Enabled: true,
+		ShopRef: uniq("shop-"), OwnCommission: &commission, OwnMarkup: &markup, RoundStep: 100}})
+	noErr(t, err)
+	g, err := a.PlacePlatformOrder(ctx, s3.branchID, s3.staff, uniq("k"), app.PlatformOrderInput{PlatformID: grab, PlatformNo: uniq("GF-"),
+		CustomerName: "Ann", Items: []app.StaffLine{{ItemID: s3.chicken, Qty: 2, OptionIDs: []int64{s3.spiceMild}}, {ItemID: s3.tea, Qty: 1}}})
+	noErr(t, err)
+	checked(t, "丙's Grab order", g.ID)
+	exec(`UPDATE orders SET acceptance_status='accepted', fulfillment_status=CASE WHEN service_type='pickup' THEN 'picked_up' ELSE 'delivered' END,
+		created_at=$2 WHERE id=$1`, g.ID, at(9, 12, 0))
 	nameCity(t, cityShop{s1, "甲店", "00:00", "00:00"}, cityShop{s2, "乙店", "00:00", "00:00"}, cityShop{s3, "丙店", "00:00", "00:00"})
 	// 丙 opened that month
 	exec(`UPDATE branches SET opened_at=$2 WHERE id=$1`, s3.branchID, at(3, 9, 0))
@@ -282,7 +306,7 @@ func TestGEOCityReport(t *testing.T) {
 		return data, article
 	}
 	// the 1st before 03:00: not yet
-	_, err := a.MakeCityReportsAt(ctx, time.Date(year, 4, 1, 2, 0, 0, 0, manila), 5, 3)
+	_, err = a.MakeCityReportsAt(ctx, time.Date(year, 4, 1, 2, 0, 0, 0, manila), 5, 3)
 	noErr(t, err)
 	if d, _ := report(); d != nil {
 		t.Fatalf("before 03:00: %v", d)
