@@ -8449,5 +8449,8 @@
  "jb.share_phone_now_p": "Donner mon numéro à l'auteur",
  "jb.phone_shared_p": "L'auteur a votre numéro",
  "jb.share_phone_p": "Donner aussi mon numéro à l'auteur",
- "jb.share_phone_hint_p": "Non par défaut : l'auteur ne peut vous écrire qu'ici"
+ "jb.share_phone_hint_p": "Non par défaut : l'auteur ne peut vous écrire qu'ici",
+ "crk.label": "Classements",
+ "crk.more": "Voir le top {n}",
+ "crk.less": "Afficher moins"
 }

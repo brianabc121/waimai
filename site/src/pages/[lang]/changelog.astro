@@ -1,0 +1,25 @@
+---
+// 更新日志 (docs/GEO_DESIGN.md §11.3): what went live each month, gathered
+// from the merged work, newest first, each month with its date.
+import Base from '../../layouts/Base.astro'
+import Cta from '../../components/Cta.astro'
+import { copy, fill, href, langPaths, orgId, type Lang } from '../../i18n'
+export const getStaticPaths = langPaths
+const lang = Astro.params.lang as Lang
+const c = copy(lang), p = c.changelog
+const f = (s: string) => fill(lang, s)
+const site = Astro.site!
+const jsonld = [{ '@context': 'https://schema.org', '@type': 'WebPage', name: p.h1, description: f(p.description),
+  url: new URL(href(lang, 'changelog'), site).href, dateModified: p.months[0].date, publisher: { '@id': orgId(site) } }]
+---
+<Base lang={lang} title={p.title} description={p.description} path="changelog" page="changelog" jsonld={jsonld}>
+  <article class="wrap prose">
+    <h1>{p.h1}</h1>
+    <p class="lead" style="max-width:none">{f(p.lead)}</p>
+    {p.months.map(m => <section class="month" data-month={m.date}>
+      <h2>{m.month}</h2>
+      <ul class="dots">{m.items.map(x => <li>{f(x)}</li>)}</ul>
+    </section>)}
+  </article>
+  <Cta lang={lang} />
+</Base>

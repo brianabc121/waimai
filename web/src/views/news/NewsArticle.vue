@@ -218,6 +218,12 @@ async function send(anyway = false) {
             <blockquote v-else-if="b.t === 'quote'">“{{ b.x }}”<cite v-if="b.by"> — {{ b.by }}</cite></blockquote>
             <figure v-else-if="b.t === 'img'"><img :src="b.url" :alt="b.x || ''" :width="b.w || undefined" :height="b.h || undefined" loading="lazy" />
               <figcaption v-if="b.x || b.credit">{{ [b.x, b.credit ? t('nw.photo', { credit: b.credit }) : ''].filter(Boolean).join(' · ') }}</figcaption></figure>
+            <div v-else-if="b.t === 'table'" class="tblw"><table class="tbl" data-testid="news-table"><caption v-if="b.x">{{ b.x }}</caption>
+              <thead><tr><th v-for="(h, j) in b.head" :key="j" scope="col">{{ h }}</th></tr></thead>
+              <tbody><tr v-for="(r, j) in b.rows" :key="j"><td v-for="(c, k) in r" :key="k">{{ c }}</td></tr></tbody></table></div>
+            <figure v-else-if="b.t === 'bars'" class="bars" data-testid="news-bars"><figcaption v-if="b.x">{{ b.x }}</figcaption>
+              <div v-for="(r, j) in b.rows" :key="j" class="bar"><span>{{ r[0] }}</span>
+                <i role="presentation"><s :style="{ width: Math.min(100, Number(r[1]) || 0) + '%' }"></s></i><span class="pc">{{ r[1] }}%</span></div></figure>
             <router-link v-else-if="b.t === 'store' && b.store && b.store.state === 'ok'" :to="cardLink(b.store)" class="store" data-testid="news-store">
               <img v-if="b.store.logo" :src="b.store.logo" alt="" /><span v-else class="lg">{{ (b.store.name ?? '').slice(0, 1) }}</span>
               <span class="grow"><b>{{ b.store.name }}</b><small v-if="b.store.text">{{ b.store.text }}</small></span>
@@ -334,6 +340,17 @@ figcaption { font-size: 12px; color: var(--muted); padding: 4px 16px 0; }
 .body ul { padding-inline-start: 1.3em; }
 .body blockquote { border-inline-start: 3px solid var(--gold, #e9b949); padding: 2px 12px; color: #5a4636; }
 .body blockquote cite { font-style: normal; font-size: 13px; color: var(--muted); }
+.body .tblw { overflow-x: auto; }
+.body .tbl { width: 100%; border-collapse: collapse; font-size: calc(var(--nw-size, 17px) - 2px); line-height: 1.5; }
+.body .tbl caption { text-align: start; color: var(--muted); font-size: 13px; padding-bottom: 4px; }
+.body .tbl th { text-align: start; font-weight: 500; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid #e3d5c0; }
+.body .tbl td { padding: 8px; border-bottom: 1px solid #efe5d3; }
+.body .bars { display: grid; gap: 8px; font-size: calc(var(--nw-size, 17px) - 2px); line-height: 1.4; }
+.body .bars figcaption { color: var(--muted); font-size: 13px; }
+.body .bar { display: grid; grid-template-columns: minmax(4em, 7em) 1fr 3em; gap: 10px; align-items: center; }
+.body .bar i { height: 12px; border-radius: 6px; background: #efe3d0; overflow: hidden; }
+.body .bar s { display: block; height: 100%; border-radius: 6px; background: var(--red, #9b1c1c); }
+.body .bar .pc { text-align: end; }
 .store { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: #fbf5ec; border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 14px; }
 .store img, .store .lg { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--red); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
 .store .grow { display: grid; min-width: 0; }

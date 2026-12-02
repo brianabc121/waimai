@@ -66,6 +66,9 @@ type Config struct {
 	EmbedWorker          bool
 	StaticDir            string
 	PublicBaseURL        string // customer-facing origin, for order links in SMS
+	// SiteURL is the company website's address (site/, SITE_URL): the
+	// platform is one organisation there and here (docs/GEO_DESIGN.md §11.2).
+	SiteURL string
 	// StoreSiteDomain is the domain under which each store has its own page,
 	// <store_no>.<StoreSiteDomain> (docs/ORDER_TYPES_DESIGN.md §5).
 	StoreSiteDomain string
@@ -251,6 +254,7 @@ func Load() Config {
 		AIModelPrices:           env("AI_MODEL_PRICES", ""),
 
 		PublicBaseURL:      env("PUBLIC_BASE_URL", ""),
+		SiteURL:            env("SITE_URL", ""),
 		StoreSiteDomain:    env("STORE_SITE_DOMAIN", ""),
 		SEONoIndex:         env("SEO_NOINDEX", ""),
 		NewsFetchLocal:     envBool("NEWS_FETCH_LOCAL", false),

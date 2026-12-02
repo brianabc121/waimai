@@ -303,9 +303,13 @@ type CityPage struct {
 	Jobs   []*JobCard  `json:"jobs"`
 	// Listings are a city's things for sale (§8.6)
 	Listings []*ListingCard `json:"listings"`
-	Total    int            `json:"total"`
-	Page     int            `json:"page"`
-	Pages    int            `json:"pages"`
+	// Lists are a city's lists of stores, on the first page (docs/GEO_DESIGN.md §6.7)
+	Lists []CityRank `json:"lists"`
+	// Report is the city's latest monthly data the news published (§7)
+	Report *CityReport `json:"report"`
+	Total  int         `json:"total"`
+	Page   int         `json:"page"`
+	Pages  int         `json:"pages"`
 	// Texts are the page's other words, in its language.
 	Texts map[string]string `json:"texts"`
 
@@ -323,13 +327,14 @@ func (a *App) newCityPage(ctx context.Context, kind, country, lang string) *City
 	}
 	t := func(k string, args ...string) string { return a.sysText(ctx, lang, k, args...) }
 	return &CityPage{Kind: kind, Country: strings.ToLower(country), CountryName: countryName(country, lang), lang: lang,
-		Cities: []CityLink{}, Cats: []CityCat{}, Stores: []MallStore{}, Jobs: []*JobCard{}, Listings: []*ListingCard{}, Page: 1, Pages: 1,
+		Cities: []CityLink{}, Cats: []CityCat{}, Stores: []MallStore{}, Jobs: []*JobCard{}, Listings: []*ListingCard{}, Lists: []CityRank{}, Page: 1, Pages: 1,
 		Texts: map[string]string{
 			"mall": t("sys.seo.ot.t.mall"), "jobs": t("sys.seo.jb.title"), "all": t("sys.seo.all"),
 			"region_note": t("sys.seo.ml.region_note"), "near_me": t("sys.seo.near_me"), "prev": t("sys.seo.prev"),
 			"next": t("sys.seo.next"), "cities": t("sys.seo.cities_in", "country", countryName(country, lang)),
 			"none": t("sys.seo.city_none"), "jobs_none": t("sys.seo.jobs_none"),
 			"market": t("sys.seo.xz.title"), "market_none": t("sys.seo.market_none"),
+			"data": t("sys.geo.rk.data"),
 		}}
 }
 
@@ -431,6 +436,19 @@ func (a *App) MallCityPage(ctx context.Context, country, slug, cat string, page 
 		return nil, errCityPage
 	}
 	c.Stores = list.Stores[from:to]
+	if c.Page == 1 {
+		// the lists and the monthly data, above the stores (docs/GEO_DESIGN.md §6.7, §7)
+		kinds := map[string]string{}
+		for _, k := range c.Cats {
+			kinds[k.Code] = k.Name
+		}
+		if c.Lists, err = a.cityLists(ctx, city.ID, cat, list.Stores, kinds, lang); err != nil {
+			return nil, err
+		}
+		if c.Report, err = a.cityReport(ctx, city.ID); err != nil {
+			return nil, err
+		}
+	}
 	byPlace := map[string]int{}
 	for _, s := range list.Stores {
 		if s.District != "" {
@@ -708,6 +726,38 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 		}
 		v.Cities = append(v.Cities, fsLink{Text: x.Name + " " + strconv.Itoa(n), Href: p.local(x.Path)})
 	}
+	// the lists (docs/GEO_DESIGN.md §6.7): each a heading, the stores in
+	// order and how they are ranked; the first is also an ordered ItemList
+	var ranked map[string]any
+	for _, l := range c.Lists {
+		cards := make([]MallStore, len(l.Items))
+		for i, it := range l.Items {
+			cards[i] = it.card
+		}
+		homes, err := a.cardHomes(ctx, cards, p.reqOrigin)
+		if err != nil {
+			return nil, err
+		}
+		fl := fsRank{Title: l.Title, Note: l.Note}
+		var els []any
+		for i, it := range l.Items {
+			line := nonEmpty(it.Place, it.Metric)
+			if it.Rating != nil {
+				line = append(line, fmt.Sprintf("★%.1f", *it.Rating))
+			}
+			fl.Items = append(fl.Items, fsPlaceItem{Name: it.Name, Href: langURL(homes[i], p.urlLang), Line: strings.Join(line, " · ")})
+			els = append(els, map[string]any{"@type": "ListItem", "position": i + 1, "url": homes[i], "name": it.Name})
+		}
+		v.Lists = append(v.Lists, fl)
+		if l.Key == "top" {
+			ranked = map[string]any{"@type": "ItemList", "name": c.H1 + " · " + l.Title, "description": l.Note,
+				"itemListOrder": "https://schema.org/ItemListOrderDescending", "numberOfItems": len(els), "itemListElement": els}
+		}
+	}
+	if c.Report != nil {
+		v.ReportLabel = c.Texts["data"]
+		v.Report = &fsLink{Text: c.Report.Title, Href: p.local(c.Report.Path)}
+	}
 	var items []any
 	add := func(name, href string) {
 		items = append(items, map[string]any{"@type": "ListItem", "position": len(items) + 1 + (c.Page-1)*cityPageSize, "url": href, "name": name})
@@ -789,11 +839,15 @@ func (p *page) placePage(kind string, m []string) (*PageHead, error) {
 	}
 	bc := breadcrumbs(ld).(map[string]any)
 	delete(bc, "@context")
-	h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{
+	graph := []any{
 		map[string]any{"@type": "CollectionPage", "@id": h.Canonical + "#page", "url": h.Canonical, "name": c.H1,
 			"description": h.Description, "inLanguage": hreflang(p.lang), "mainEntity": list},
 		bc,
-	}}
+	}
+	if ranked != nil {
+		graph = append(graph, ranked)
+	}
+	h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": graph}
 	return h, nil
 }
 

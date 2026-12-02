@@ -8449,5 +8449,8 @@
 "jb.share_phone_now_p":"把手機號給釋出人",
 "jb.phone_shared_p":"手機號已給釋出人",
 "jb.share_phone_p":"同時把手機號給釋出人",
-"jb.share_phone_hint_p":"預設不給，釋出人只能在應聘會話裡找你"
+"jb.share_phone_hint_p":"預設不給，釋出人只能在應聘會話裡找你",
+"crk.label":"榜單",
+"crk.more":"查看前 {n} 名",
+"crk.less":"收起"
 }

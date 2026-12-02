@@ -12,6 +12,7 @@ import { locale, t } from '../../i18n'
 import { mall, type MallCategory } from '../../mall'
 import { canonical, pageTitle } from '../../seo'
 import MePage from '../me/MePage.vue'
+import CityRanks from './CityRanks.vue'
 import StoreCard from './StoreCard.vue'
 
 const props = defineProps<{ cc: string; city?: string; cat?: string }>()
@@ -66,6 +67,12 @@ watch(() => [props.cc, props.city, props.cat, num.value, locale.value].join('|')
           <router-link v-for="k in page.cats" :key="k.code" :to="k.path" :class="{ on: page.cat?.code === k.code }" :data-code="k.code">
             <span v-if="k.icon">{{ k.icon }}</span>{{ k.name }} <i>{{ k.n }}</i></router-link>
         </nav>
+        <CityRanks v-if="page.lists?.length" :lists="page.lists" />
+        <router-link v-if="page.report" :to="page.report.path" class="card report" data-testid="city-report">
+          <span class="ico" aria-hidden="true">📊</span>
+          <span class="txt"><small>{{ words('data') }}</small><b>{{ page.report.title }}</b><span v-if="page.report.dek">{{ page.report.dek }}</span></span>
+          <span aria-hidden="true">›</span>
+        </router-link>
         <div v-if="page.stores.length" class="grid" data-testid="city-stores">
           <StoreCard v-for="s in page.stores" :key="s.slug" :store="s" :categories="kinds" />
         </div>
@@ -108,5 +115,12 @@ h1 small { font-size: 14px; color: var(--muted); font-weight: 500; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 18px; font-size: 14px; color: var(--muted); }
 .pager a { color: var(--red, #9b1c1c); font-weight: 600; }
 .others h2 { font-size: 15px; margin: 8px 0; color: #3b2416; }
+.report { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px;
+  background: #fffaf2; border: 1px solid #eadcc6; border-radius: 14px; color: #3b2416; text-decoration: none; }
+.report .ico { font-size: 26px; }
+.report .txt { display: grid; gap: 2px; min-width: 0; }
+.report small { color: var(--muted); font-size: 12px; }
+.report b { font-size: 15px; font-weight: 600; }
+.report .txt span { font-size: 13px; color: #6b5442; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
 </style>

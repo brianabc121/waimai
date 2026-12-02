@@ -8449,5 +8449,8 @@
  "jb.share_phone_now_p": "Gửi số điện thoại cho người đăng",
  "jb.phone_shared_p": "Người đăng đã có số điện thoại của bạn",
  "jb.share_phone_p": "Gửi luôn số điện thoại cho người đăng",
- "jb.share_phone_hint_p": "Mặc định không gửi: người đăng chỉ có thể nhắn cho bạn tại đây"
+ "jb.share_phone_hint_p": "Mặc định không gửi: người đăng chỉ có thể nhắn cho bạn tại đây",
+ "crk.label": "Bảng xếp hạng",
+ "crk.more": "Xem top {n}",
+ "crk.less": "Thu gọn"
 }

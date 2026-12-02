@@ -8449,5 +8449,8 @@
  "jb.share_phone_now_p": "掲載者に電話番号を伝える",
  "jb.phone_shared_p": "掲載者に電話番号を伝えました",
  "jb.share_phone_p": "掲載者に電話番号も伝える",
- "jb.share_phone_hint_p": "初期設定では伝えません。掲載者は応募の会話でのみ連絡できます"
+ "jb.share_phone_hint_p": "初期設定では伝えません。掲載者は応募の会話でのみ連絡できます",
+ "crk.label": "ランキング",
+ "crk.more": "上位 {n} 件を見る",
+ "crk.less": "閉じる"
 }

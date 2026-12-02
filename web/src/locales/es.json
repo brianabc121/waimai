@@ -8449,5 +8449,8 @@
  "jb.share_phone_now_p": "Dar mi teléfono a quien publica",
  "jb.phone_shared_p": "Quien publica tiene tu teléfono",
  "jb.share_phone_p": "Dar también mi teléfono a quien publica",
- "jb.share_phone_hint_p": "Desactivado por defecto: quien publica solo puede escribirte aquí"
+ "jb.share_phone_hint_p": "Desactivado por defecto: quien publica solo puede escribirte aquí",
+ "crk.label": "Listas",
+ "crk.more": "Ver los {n} primeros",
+ "crk.less": "Ver menos"
 }

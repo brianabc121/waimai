@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/url"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -19,6 +20,7 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 	a := New(pool, cfg.AppSecret)
 	a.OTPDevEcho = cfg.OTPDevEcho
 	a.PublicBaseURL = cfg.PublicBaseURL
+	a.SiteURL = strings.TrimRight(cfg.SiteURL, "/")
 	a.SEONoIndex = cfg.SEONoIndex
 	a.NewsFetchLocal = cfg.NewsFetchLocal
 	if a.NewsFetchLocal {
