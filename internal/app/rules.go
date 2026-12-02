@@ -233,10 +233,7 @@ func dishOff(adj []pricing.Adjustment) int64 {
 // liveDishPromos are the dish promotions of b that apply at at to an order
 // of service, with its dishes costing sub.
 func liveDishPromos(ctx context.Context, q Querier, b *Branch, brandID int64, service string, at time.Time, sub int64) ([]*Promotion, error) {
-	scope := "delivery"
-	if service == "dine_in" {
-		scope = "dine_in"
-	}
+	scope := promoScope(service)
 	ps, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND p.kind IN ('dish_percent','dish_second') AND p.scope="+
 		scopeSQL(scope)+" AND "+brandPromoSQL(brandID), "")
 	if err != nil {

@@ -18,8 +18,9 @@ func (a *App) ListOrders(ctx context.Context, branchID int64, scope string) ([]*
 	active := `o.acceptance_status = 'pending' OR (o.acceptance_status = 'accepted'
 		AND o.fulfillment_status NOT IN ('delivered','picked_up'))
 		OR EXISTS (SELECT 1 FROM order_aftersales s WHERE s.order_id = o.id AND s.status = 'open')`
-	// Dine-in bills live on the tables screen, not in the delivery/pickup desk.
-	const notDineIn = ` AND o.service_type <> 'dine_in'`
+	// Dine-in bills live on the tables screen, not in the delivery/pickup
+	// desk; service orders on their own page (docs/ORDER_KIND_DESIGN.md §8).
+	const notDineIn = ` AND o.kind = 'goods' AND o.service_type <> 'dine_in'`
 	if scope == "history" {
 		return queryOrders(ctx, a.DB, `o.branch_id=$1`+notDineIn+` AND NOT (`+active+`) ORDER BY o.created_at DESC LIMIT 100`, branchID)
 	}
@@ -319,7 +320,9 @@ func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Or
 // orders cancelled in the last 10 minutes after acceptance so that the kitchen
 // sees a "cancelled" notice instead of a ticket silently disappearing.
 func (a *App) KitchenBoard(ctx context.Context, branchID int64) ([]*Order, error) {
-	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND (
+	// only goods orders are made in the kitchen: goods sold on a service
+	// order are handed over there and then (docs/ORDER_KIND_DESIGN.md K1)
+	return queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
 		(o.acceptance_status='accepted' AND o.fulfillment_status IN ('none','awaiting_handoff','awaiting_pickup')
 			AND (o.release_at IS NULL OR o.release_at <= now()))
 		OR (o.acceptance_status='cancelled' AND o.accepted_at IS NOT NULL AND o.closed_at > now() - interval '10 minutes'

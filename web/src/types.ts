@@ -295,7 +295,9 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // preparing: the store is getting ready, not open yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)
   preparing?: boolean
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
-  hire_only?: boolean }
+  hire_only?: boolean
+  // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
+  goods?: boolean; services?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number } }
@@ -335,6 +337,8 @@ export interface CouponBatch {
   total_quota: number | null; per_customer: number | null; budget: number | null
   country_code: string; country: string; province: string; issued_count: number; status: 'active' | 'paused' | 'ended'
   brand_id?: number | null
+  // which orders its coupons are for (docs/ORDER_KIND_DESIGN.md K3)
+  order_kinds?: ('goods' | 'service')[]
   stats: { issued: number; used: number; open: number; spent: number }
 }
 export interface ClaimableCoupon { id: number; kind: CouponKind; name: string; name_en: string; name_tr?: string; value: number; threshold: number; valid_days: number; claimed: boolean; gone: boolean }

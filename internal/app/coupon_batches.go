@@ -50,12 +50,51 @@ type CouponBatchInput struct {
 	// BrandID is the brand a store batch gives coupons of (0 = the main
 	// brand); set when it is created.
 	BrandID int64 `json:"brand_id"`
+	// OrderKinds are the orders the coupons are for (goods, service; none =
+	// goods orders), docs/ORDER_KIND_DESIGN.md K3.
+	OrderKinds []string `json:"order_kinds"`
 
 	country string // filled from the stores in that country
 }
 
+// cleanKinds checks the orders a batch's coupons are for: goods orders when
+// none is said; a coupon off the delivery fee is for goods orders only.
+func (in *CouponBatchInput) cleanKinds() error {
+	goods, service := false, false
+	for _, k := range in.OrderKinds {
+		switch k {
+		case KindGoods:
+			goods = true
+		case KindService:
+			service = true
+		default:
+			return ErrValidation("order kinds are goods and service")
+		}
+	}
+	if !goods && !service {
+		goods = true
+	}
+	if in.Kind == CouponStoreDelivery && service {
+		return ErrValidation("a coupon off the delivery fee is for goods orders only")
+	}
+	in.OrderKinds = []string{}
+	if goods {
+		in.OrderKinds = append(in.OrderKinds, KindGoods)
+	}
+	if service {
+		in.OrderKinds = append(in.OrderKinds, KindService)
+	}
+	return nil
+}
+
 func (in *CouponBatchInput) validate(platform bool) error {
 	in.Name, in.NameEn = strings.TrimSpace(in.Name), strings.TrimSpace(in.NameEn)
+	if platform {
+		in.Kind = CouponPlatformFree
+	}
+	if err := in.cleanKinds(); err != nil {
+		return err
+	}
 	if len(in.Name) > 60 || len(in.NameEn) > 60 {
 		return ErrValidation("the name is too long")
 	}
@@ -318,9 +357,10 @@ func (a *App) SaveStoreBatch(ctx context.Context, branchID, id int64, in CouponB
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if id == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, branch_id, kind, source, name, name_en, currency,
-				value, threshold, valid_days, total_quota, per_customer, brand_id) VALUES ('store',$1,$2,'claim',$3,$4,$5,$6,$7,$8,$9,$10,$11)
+				value, threshold, valid_days, total_quota, per_customer, brand_id, order_kinds)
+				VALUES ('store',$1,$2,'claim',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 				RETURNING id`, branchID, in.Kind, in.Name, in.NameEn, b.Currency, in.Value, in.Threshold, in.ValidDays,
-				in.TotalQuota, in.PerCustomer, brand.ID).Scan(&id); err != nil {
+				in.TotalQuota, in.PerCustomer, brand.ID, in.OrderKinds).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -340,8 +380,8 @@ func (a *App) SaveStoreBatch(ctx context.Context, branchID, id int64, in CouponB
 				return ErrValidation("the number cannot be lower than what was already given out")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE coupon_batches SET kind=$2, name=$3, name_en=$4, value=$5, threshold=$6,
-				valid_days=$7, total_quota=$8, per_customer=$9, updated_at=now() WHERE id=$1`, id, in.Kind, in.Name,
-				in.NameEn, in.Value, in.Threshold, in.ValidDays, in.TotalQuota, in.PerCustomer); err != nil {
+				valid_days=$7, total_quota=$8, per_customer=$9, order_kinds=$10, updated_at=now() WHERE id=$1`, id, in.Kind, in.Name,
+				in.NameEn, in.Value, in.Threshold, in.ValidDays, in.TotalQuota, in.PerCustomer, in.OrderKinds); err != nil {
 				return err
 			}
 		}
@@ -518,10 +558,10 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if id == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO coupon_batches (issuer, kind, source, name, name_en, currency, value,
-				valid_days, budget, scope, scope_branch_ids, country_code, country, province)
-				VALUES ('platform','platform_free',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+				valid_days, budget, scope, scope_branch_ids, country_code, country, province, order_kinds)
+				VALUES ('platform','platform_free',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 				RETURNING id`, in.Source, in.Name, in.NameEn, in.Currency, in.Value, in.ValidDays, in.Budget, in.Scope,
-				in.ScopeIDs, in.CountryCode, in.country, in.Province).Scan(&id); err != nil {
+				in.ScopeIDs, in.CountryCode, in.country, in.Province, in.OrderKinds).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -546,8 +586,8 @@ func (a *App) SavePlatformBatch(ctx context.Context, actor AdminActor, id int64,
 			}
 			if _, err := tx.Exec(ctx, `UPDATE coupon_batches SET source=$2, name=$3, name_en=$4, currency=$5, value=$6,
 				valid_days=$7, budget=$8, scope=$9, scope_branch_ids=$10, country_code=$11, country=$12, province=$13,
-				updated_at=now() WHERE id=$1`, id, in.Source, in.Name, in.NameEn, in.Currency, in.Value, in.ValidDays,
-				in.Budget, in.Scope, in.ScopeIDs, in.CountryCode, in.country, in.Province); err != nil {
+				order_kinds=$14, updated_at=now() WHERE id=$1`, id, in.Source, in.Name, in.NameEn, in.Currency, in.Value, in.ValidDays,
+				in.Budget, in.Scope, in.ScopeIDs, in.CountryCode, in.country, in.Province, in.OrderKinds); err != nil {
 				return err
 			}
 		}

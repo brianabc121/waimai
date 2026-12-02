@@ -281,10 +281,7 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	if !pol.pick {
 		return cur, off, false, nil
 	}
-	scope := "delivery"
-	if m.ServiceType == "dine_in" {
-		scope = "dine_in"
-	}
+	scope := promoScope(m.ServiceType)
 	phone := m.Phone
 	if scope == "dine_in" {
 		phone = ""

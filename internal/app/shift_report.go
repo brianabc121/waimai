@@ -176,7 +176,9 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 	outside := ShiftColumn{ID: shiftOutside, From: out.Total.From, To: out.Total.To, Sales: ShiftSales{Types: []ShiftSalesType{}}}
 
 	// sales: the orders that carry this shift day
-	rows, err := a.DB.Query(ctx, `SELECT COALESCE(o.shift_def_id, -1), COALESCE(NULLIF(o.order_type, ''), 'web'),
+	// a service order's type is svc_ and where it was booked (docs/ORDER_KIND_DESIGN.md §8.4)
+	rows, err := a.DB.Query(ctx, `SELECT COALESCE(o.shift_def_id, -1),
+			CASE WHEN o.kind = 'service' THEN 'svc_' ELSE '' END || COALESCE(NULLIF(o.order_type, ''), 'web'),
 			count(*) FILTER (WHERE `+shiftSold+`), count(*) FILTER (WHERE NOT `+shiftSold+`),
 			COALESCE(sum(o.subtotal) FILTER (WHERE `+shiftSold+`), 0),
 			COALESCE(sum(o.discount + o.staff_discount + o.round_off) FILTER (WHERE `+shiftSold+`), 0),
@@ -184,7 +186,7 @@ func (a *App) ShiftDay(ctx context.Context, branchID int64, brands []int64, day 
 		FROM orders o
 		WHERE o.branch_id = $1 AND o.shift_day = $2::date AND ($3::bigint[] IS NULL OR o.brand_id = ANY($3))
 		GROUP BY 1, 2
-		ORDER BY array_position(ARRAY['dine_in','staff','platform','mall','web'], COALESCE(NULLIF(o.order_type, ''), 'web'))`,
+		ORDER BY min(o.kind) = 'service', array_position(ARRAY['dine_in','staff','platform','mall','web','walk_in'], min(COALESCE(NULLIF(o.order_type, ''), 'web')))`,
 		branchID, day, brands)
 	if err != nil {
 		return nil, err

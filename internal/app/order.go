@@ -114,6 +114,8 @@ type Order struct {
 	PublicNo   string `json:"public_no"`
 	PickupCode string `json:"pickup_code"`
 	Channel    string `json:"channel"`
+	// Kind is goods or service (docs/ORDER_KIND_DESIGN.md): fixed when the order is made.
+	Kind string `json:"kind"`
 	// OrderType is dine_in, staff, platform, mall or web (docs/ORDER_TYPES_DESIGN.md);
 	// DineSource says who opened a table: staff or self.
 	OrderType  string `json:"order_type"`
@@ -321,7 +323,7 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE(to_char(o.shift_day, 'YYYY-MM-DD'), ''), COALESCE(o.shift_def_id, 0),
 	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
-	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), '')`
+	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -341,7 +343,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
-		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle)
+		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind)
 	if err != nil {
 		return nil, err
 	}

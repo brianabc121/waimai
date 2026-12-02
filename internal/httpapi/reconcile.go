@@ -148,15 +148,18 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 	for _, x := range disc.ByStaff {
 		dl = append(dl, []any{x.Name, x.Count, m(x.Amount)})
 	}
-	dl = append(dl, []any{}, []any{w("活动", "Promotion"), w("堂食/外卖", "Dine-in / delivery"), w("笔数", "Orders"), w("让利", "Amount")})
+	dl = append(dl, []any{}, []any{w("活动", "Promotion"), w("范围", "For"), w("笔数", "Orders"), w("让利", "Amount")})
 	for _, x := range disc.ByPromo {
 		name := w(x.Name, x.NameEn)
 		if name == "" {
 			name = x.Name
 		}
 		sc := w("外卖", "Delivery")
-		if x.Scope == "dine_in" {
+		switch x.Scope {
+		case "dine_in":
 			sc = w("堂食", "Dine-in")
+		case "service":
+			sc = w("服务", "Service")
 		}
 		dl = append(dl, []any{name, sc, x.Count, m(x.Amount)})
 	}

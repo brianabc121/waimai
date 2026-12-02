@@ -60,10 +60,7 @@ type ItemGift struct {
 // liveGifts are the gift promotions of b's brand that run at at for an
 // order of service, oldest first.
 func liveGifts(ctx context.Context, q Querier, b *Branch, brandID int64, service string, at time.Time) ([]Promotion, error) {
-	scope := "delivery"
-	if service == "dine_in" {
-		scope = "dine_in"
-	}
+	scope := promoScope(service)
 	ps, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND p.kind='dish_gift' AND p.scope="+
 		scopeSQL(scope)+" AND "+brandPromoSQL(brandID), "")
 	if err != nil {

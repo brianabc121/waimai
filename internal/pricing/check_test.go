@@ -296,6 +296,32 @@ func TestPricingCheckSamples(t *testing.T) {
 			Adjustments: []Adjustment{{Kind: "dish_second", Stage: StageItem, Amount: 3450, Lines: []string{"tea"}},
 				{Kind: "store_threshold", Stage: StageOrder, Amount: 2000}}},
 			want{goods: 5450, svc: 763, tax: 2042, total: 19055, disc: []int64{5450}, svcs: []int64{763}, taxs: []int64{1922}}},
+		// S37 (docs/ORDER_KIND_DESIGN.md K-S1): a store that sells goods and services, tax 12% included,
+		// no service charge or packaging. The delivery promotion "500 off 50" and the service
+		// promotion "1,500 off 150" never mix (rules K2, K3).
+		// (a) A goods order delivered: 380.00 + 260.00 = 640.00 ≥ 500 → − 50.00 split 380 : 260:
+		// 29.6875 / 20.3125 → 29.68 + 20.31 = 49.99, the shampoo's larger fraction takes the cent:
+		// 29.69 / 20.31; nets 350.31 / 239.69 = 590.00. Tax 590.00 × 12/112 = 63.214 → 63.21 (the
+		// delivery fee is not taxed), split 37.5307 / 25.6793 → 37.53 + 25.67 = 63.20, the oil's larger
+		// fraction takes the cent: 37.53 / 25.68. Payable 590.00 + 49.00 = 639.00.
+		{"S37 K-S1(a) 商品订单外卖满500减50，服务活动不看", Input{Lines: []Line{{Key: "shampoo", Amount: 38000}, {Key: "oil", Amount: 26000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 4900},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 5000}}},
+			want{goods: 5000, tax: 6321, total: 63900, disc: []int64{2969, 2031}, svcs: []int64{0, 0}, taxs: []int64{3753, 2568}}},
+		// (b) A service order: colour 1,200.00 + scalp care 280.00 + a shampoo sold at the till 380.00 =
+		// 1,860.00 ≥ 1,500 → the service promotion − 150.00 split 1,200 : 280 : 380: 96.7741 / 22.5806 /
+		// 30.6451 → 149.99, the shampoo takes the cent: 96.77 / 22.58 / 30.65; nets 1,103.23 / 257.42 /
+		// 349.35 = 1,710.00. Tax 1,710.00 × 12/112 = 183.214 → 183.21, split 118.2004 / 27.5801 / 37.4295
+		// → 183.20, the shampoo takes the cent: 118.20 / 27.58 / 37.43. Payable 1,710.00.
+		{"S37 K-S1(b) 服务订单满1500减150，店里卖的洗发水也算门槛", Input{Lines: []Line{{Key: "colour", Amount: 120000}, {Key: "scalp", Amount: 28000},
+			{Key: "shampoo", Amount: 38000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 15000}}},
+			want{goods: 15000, tax: 18321, total: 171000, disc: []int64{9677, 2258, 3065}, svcs: []int64{0, 0, 0}, taxs: []int64{11820, 2758, 3743}}},
+		// (c) Without the shampoo: 1,480.00 < 1,500, no promotion. Tax 1,480.00 × 12/112 = 158.571 →
+		// 158.57, split 128.5703 / 29.9997 → 158.56, the scalp care takes the cent: 128.57 / 30.00.
+		{"S37 K-S1(c) 服务订单不买洗发水，不够满1500", Input{Lines: []Line{{Key: "colour", Amount: 120000}, {Key: "scalp", Amount: 28000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 15857, total: 148000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{12857, 3000}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

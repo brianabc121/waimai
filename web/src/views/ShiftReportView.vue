@@ -16,6 +16,7 @@ import { locale, money, t } from '../i18n'
 import { platformName } from '../platforms'
 import { session } from '../session'
 import type { PayChannel } from '../types'
+import '../orderKind'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts, type ShiftColumn, type ShiftDayReport, type ShiftRangeReport, type ShiftRangeShift, type ShiftTakingsRow } from '../workShifts'
 import './staff/strings'
 import { addDays, addMonths, clock, dayOf, hm, monthEnd, monthStart, weekday } from './staff/time'
@@ -99,6 +100,8 @@ const rowName = (r: ShiftTakingsRow) => r.pay_type === 'online' ? `${t('ck.pt.on
   : r.pay_type === 'platform' ? `${t('ck.pt.platform')} · ${platformName(r)}` : t('ck.pt.' + r.pay_type)
 const rowOf = (c: ShiftColumn, r: ShiftTakingsRow) => c.takings.rows.find(x => rowKey(x) === rowKey(r))
 const typeOf = (c: ShiftColumn, k: string) => c.sales.types.find(x => x.type === k)
+// a service order's type is svc_ and where it was booked (docs/ORDER_KIND_DESIGN.md §8.4)
+const typeLabel = (k: string) => k.startsWith('svc_') ? t('ok.service_orders') + ' · ' + t('ok.src.' + k.slice(4)) : t('ot.t.' + k)
 const picked = computed(() => cols.value.find(c => c.id === sel.value) ?? null)
 const counting = ref(false)
 const countDiff = (c: { counted: number; expected: number }) => c.counted === c.expected ? t('wc.even')
@@ -214,7 +217,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
             <div>
               <h3>{{ t('wr.by_type') }}</h3>
               <table class="data"><tbody>
-                <tr v-for="x in rep.total.sales.types" :key="x.type"><td>{{ t('ot.t.' + x.type) }}</td><td class="r">{{ t('wr.orders_n', { n: typeOf(picked, x.type)?.orders ?? 0 }) }}</td><td class="r">{{ m(typeOf(picked, x.type)?.total ?? 0) }}</td></tr>
+                <tr v-for="x in rep.total.sales.types" :key="x.type"><td>{{ typeLabel(x.type) }}</td><td class="r">{{ t('wr.orders_n', { n: typeOf(picked, x.type)?.orders ?? 0 }) }}</td><td class="r">{{ m(typeOf(picked, x.type)?.total ?? 0) }}</td></tr>
                 <tr v-if="!rep.total.sales.types.length"><td class="ox-empty">—</td></tr>
                 <tr v-if="picked.sales.cancelled"><td>{{ t('wr.cancelled') }}</td><td class="r">{{ t('wr.orders_n', { n: picked.sales.cancelled }) }}</td><td></td></tr>
               </tbody></table>

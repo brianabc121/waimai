@@ -162,10 +162,10 @@ func (in *SignupInput) clean() error {
 	modes := map[string]bool{}
 	for _, m := range in.Modes {
 		switch m {
-		case "delivery", "pickup", "dine_in", "hire":
+		case "delivery", "pickup", "dine_in", "visit", "hire":
 			modes[m] = true
 		default:
-			return ErrValidation("modes are delivery, pickup, dine_in or hire")
+			return ErrValidation("modes are delivery, pickup, dine_in, visit or hire")
 		}
 	}
 	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3) goes with no way of selling
@@ -173,7 +173,7 @@ func (in *SignupInput) clean() error {
 		return ErrValidation("a merchant who only hires sells nothing")
 	}
 	in.Modes = in.Modes[:0]
-	for _, m := range []string{"delivery", "pickup", "dine_in", "hire"} {
+	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "hire"} {
 		if modes[m] {
 			in.Modes = append(in.Modes, m)
 		}
@@ -927,6 +927,32 @@ func SignupCountries() []string {
 	return out
 }
 
+// SaveModes sets how a store sells (docs/ORDER_KIND_DESIGN.md §9): goods
+// (delivery, pickup, dine-in), services at the store, or both. The back
+// office shows the pages of what it sells. A merchant that only hires opens
+// ordering instead (OpenOrdering).
+func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, actor Actor) ([]string, error) {
+	clean, err := cleanModes(modes)
+	if err != nil {
+		return nil, err
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2 WHERE id=$1 AND NOT 'hire' = ANY (service_modes)
+			AND deleted_at IS NULL`, branchID, clean)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errHireOnlyStore
+		}
+		if err := branchChanged(ctx, tx, branchID); err != nil {
+			return err
+		}
+		return audit(ctx, tx, branchID, 0, actor, "store.modes", map[string]any{"modes": clean})
+	})
+	return clean, err
+}
+
 // errHireOnlyStore: a merchant who only hires has nothing to open; it opens
 // ordering first (OpenOrdering).
 var errHireOnlyStore = Err(http.StatusConflict, "HIRE_ONLY", "this merchant only hires: open ordering first")
@@ -936,21 +962,13 @@ var errHireOnlyStore = Err(http.StatusConflict, "HIRE_ONLY", "this merchant only
 // the place of "hire", and the opening guide takes it from there, as for any
 // store getting ready.
 func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, actor Actor) error {
+	clean, err := cleanModes(modes)
+	if err != nil {
+		return err
+	}
 	want := map[string]bool{}
-	for _, m := range modes {
-		if !slices.Contains([]string{"delivery", "pickup", "dine_in"}, m) {
-			return ErrValidation("modes are delivery, pickup and dine_in")
-		}
+	for _, m := range clean {
 		want[m] = true
-	}
-	if len(want) == 0 {
-		return ErrValidation("choose at least one way of selling")
-	}
-	clean := []string{}
-	for _, m := range []string{"delivery", "pickup", "dine_in"} {
-		if want[m] {
-			clean = append(clean, m)
-		}
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE branches SET service_modes=$2, delivery_enabled=$3, pickup_enabled=$4

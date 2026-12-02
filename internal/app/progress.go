@@ -74,7 +74,7 @@ func (a *App) Progress(ctx context.Context, branchID int64) (*Progress, error) {
 	if err != nil {
 		return nil, err
 	}
-	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND (
+	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind = 'goods' AND (
 		(o.acceptance_status='accepted' AND o.fulfillment_status IN ('none','awaiting_handoff','awaiting_pickup'))
 		OR (o.acceptance_status='cancelled' AND o.accepted_at IS NOT NULL AND o.closed_at > now() - interval '10 minutes'
 			AND (o.release_at IS NULL OR o.release_at <= o.closed_at)))
