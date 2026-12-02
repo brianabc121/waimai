@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -50,17 +51,22 @@ var (
 )
 
 // NewsBlock is a piece of the text: a paragraph (p), a heading (h), a list
-// (ul), a quote (quote), a picture (img) or a store (store, a brand's card).
+// (ul), a quote (quote), a picture (img), a store (store, a brand's card), a
+// table (table: Head and Rows, X its caption) or bars (bars: Rows of a name
+// and a share in per cent, X their caption). The platform's monthly data
+// writes tables and bars (docs/GEO_DESIGN.md §7).
 type NewsBlock struct {
-	T      string   `json:"t"`
-	X      string   `json:"x,omitempty"`
-	By     string   `json:"by,omitempty"`
-	Items  []string `json:"items,omitempty"`
-	URL    string   `json:"url,omitempty"`
-	W      int      `json:"w,omitempty"`
-	H      int      `json:"h,omitempty"`
-	Credit string   `json:"credit,omitempty"`
-	ID     int64    `json:"id,omitempty"`
+	T      string     `json:"t"`
+	X      string     `json:"x,omitempty"`
+	By     string     `json:"by,omitempty"`
+	Items  []string   `json:"items,omitempty"`
+	Head   []string   `json:"head,omitempty"`
+	Rows   [][]string `json:"rows,omitempty"`
+	URL    string     `json:"url,omitempty"`
+	W      int        `json:"w,omitempty"`
+	H      int        `json:"h,omitempty"`
+	Credit string     `json:"credit,omitempty"`
+	ID     int64      `json:"id,omitempty"`
 	// Store is the store's card, filled in when the news is read
 	Store *CardView `json:"store,omitempty"`
 }
@@ -140,6 +146,14 @@ func newsTextRunes(blocks []NewsBlock) int {
 		for _, it := range b.Items {
 			n += runes(it)
 		}
+		for _, it := range b.Head {
+			n += runes(it)
+		}
+		for _, r := range b.Rows {
+			for _, it := range r {
+				n += runes(it)
+			}
+		}
 	}
 	return n
 }
@@ -158,6 +172,10 @@ func newsPlain(blocks []NewsBlock, own bool) string {
 		}
 		for _, it := range x.Items {
 			b.WriteString(it)
+			b.WriteString("\n")
+		}
+		for _, r := range x.Rows {
+			b.WriteString(strings.Join(r, " "))
 			b.WriteString("\n")
 		}
 	}
@@ -290,6 +308,15 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 				return ErrValidation("a picture's source is at most 60 characters, its caption at most 120")
 			}
 			b = NewsBlock{T: "img", URL: b.URL, W: max(b.W, 0), H: max(b.H, 0), Credit: b.Credit, X: oneLine(b.X)}
+		case "table", "bars":
+			nb, keep, err := cleanNewsTable(b)
+			if err != nil {
+				return err
+			}
+			if !keep {
+				continue
+			}
+			b = nb
 		case "store":
 			ok, err := a.cardSendable(ctx, q, cardScope{Sender: "platform", AnyStore: true}, CardRef{K: "store", ID: b.ID})
 			if err != nil {
@@ -411,6 +438,67 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 		in.PinnedUntil = nil
 	}
 	return nil
+}
+
+// cleanNewsTable checks a table or bars: a table has 1 to 6 columns and at
+// most 30 rows, its rows as wide as its head; bars are at most 12 names,
+// each with a whole share from 0 to 100. keep is false when nothing is in it.
+func cleanNewsTable(b NewsBlock) (out NewsBlock, keep bool, err error) {
+	out = NewsBlock{T: b.T, X: oneLine(b.X)}
+	if runes(out.X) > 120 {
+		return out, false, ErrValidation("a table's caption is at most 120 characters")
+	}
+	if b.T == "bars" {
+		for _, r := range b.Rows {
+			if len(r) != 2 {
+				return out, false, ErrValidation("a bar is a name and a share")
+			}
+			name := oneLine(r[0])
+			v, err := strconv.Atoi(strings.TrimSpace(r[1]))
+			switch {
+			case name == "":
+				continue
+			case runes(name) > 40:
+				return out, false, ErrValidation("a bar's name is at most 40 characters")
+			case err != nil || v < 0 || v > 100:
+				return out, false, ErrValidation("a bar's share is a whole number from 0 to 100")
+			}
+			out.Rows = append(out.Rows, []string{name, strconv.Itoa(v)})
+		}
+		if len(out.Rows) > 12 {
+			return out, false, ErrValidation("at most 12 bars")
+		}
+		return out, len(out.Rows) > 0, nil
+	}
+	for _, h := range b.Head {
+		out.Head = append(out.Head, oneLine(h))
+	}
+	if len(out.Head) == 0 && len(b.Rows) == 0 {
+		return out, false, nil // a table added and left empty
+	}
+	if len(out.Head) == 0 || len(out.Head) > 6 {
+		return out, false, ErrValidation("a table has 1 to 6 columns")
+	}
+	for _, r := range b.Rows {
+		row := make([]string, len(out.Head))
+		empty := true
+		for i := range row {
+			if i < len(r) {
+				row[i] = oneLine(r[i])
+			}
+			if runes(row[i]) > 100 {
+				return out, false, ErrValidation("a table's cell is at most 100 characters")
+			}
+			empty = empty && row[i] == ""
+		}
+		if !empty {
+			out.Rows = append(out.Rows, row)
+		}
+	}
+	if len(out.Rows) > 30 {
+		return out, false, ErrValidation("a table has at most 30 rows")
+	}
+	return out, len(out.Rows) > 0, nil
 }
 
 // NewsNotReady says what keeps a news from going out, as keys the page
@@ -552,21 +640,22 @@ func needsReview(in *NewsIn, sec *NewsSection) bool {
 
 // NewsDeskRow is a news in the desk's list (§6.2).
 type NewsDeskRow struct {
-	ID          int64      `json:"id"`
-	Kind        string     `json:"kind"`
-	Status      string     `json:"status"`
-	Title       string     `json:"title"`
-	SectionID   int64      `json:"section_id"`
-	Section     string     `json:"section"`
-	Alert       bool       `json:"alert"`
-	Scope       string     `json:"scope"`
-	Country     string     `json:"country"`
-	Plaza       string     `json:"plaza,omitempty"`
-	Weight      string     `json:"weight"`
-	Pinned      bool       `json:"pinned"`
-	AuthorID    int64      `json:"author_id"`
-	Author      string     `json:"author"`
-	Mine        bool       `json:"mine"`
+	ID          int64  `json:"id"`
+	Kind        string `json:"kind"`
+	Status      string `json:"status"`
+	Title       string `json:"title"`
+	SectionID   int64  `json:"section_id"`
+	Section     string `json:"section"`
+	Alert       bool   `json:"alert"`
+	Scope       string `json:"scope"`
+	Country     string `json:"country"`
+	Plaza       string `json:"plaza,omitempty"`
+	Weight      string `json:"weight"`
+	Pinned      bool   `json:"pinned"`
+	AuthorID    int64  `json:"author_id"`
+	Author      string `json:"author"`
+	Mine        bool   `json:"mine"`
+	byline      string
 	PublishAt   *time.Time `json:"publish_at,omitempty"`
 	PublishedAt *time.Time `json:"published_at,omitempty"`
 	RemovedAt   *time.Time `json:"removed_at,omitempty"`
@@ -613,7 +702,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 	rows, err := a.DB.Query(ctx, `SELECT n.id, n.kind, n.status, n.title, n.section_id, s.name, s.alert, n.scope, n.country, coalesce(p.name, ''),
 			n.weight, coalesce(n.pinned_until > now(), false), coalesce(n.author_id, 0), n.publish_at, n.published_at, n.removed_at, n.updated_at,
 			n.views, n.likes, n.comments, n.shares,
-			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'pending')
+			(SELECT count(*) FROM news_comments c WHERE c.article_id = n.id AND c.status = 'pending'), n.byline
 		FROM news_articles n JOIN news_sections s ON s.id = n.section_id LEFT JOIN plazas p ON p.id = n.plaza_id
 		WHERE `+where+` ORDER BY n.updated_at DESC, n.id DESC LIMIT $8 OFFSET $9`, append(args, limit, offset)...)
 	if err != nil {
@@ -623,7 +712,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		var x NewsDeskRow
 		return x, r.Scan(&x.ID, &x.Kind, &x.Status, &x.Title, &x.SectionID, &x.Section, &x.Alert, &x.Scope, &x.Country, &x.Plaza,
 			&x.Weight, &x.Pinned, &x.AuthorID, &x.PublishAt, &x.PublishedAt, &x.RemovedAt, &x.UpdatedAt,
-			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting)
+			&x.Views, &x.Likes, &x.Comments, &x.Shares, &x.Waiting, &x.byline)
 	})
 	if err != nil {
 		return nil, err
@@ -637,7 +726,7 @@ func (a *App) NewsDeskList(ctx context.Context, d NewsDesk, f NewsDeskFilter) (*
 		return nil, err
 	}
 	for i := range list {
-		list[i].Author = by[list[i].AuthorID].Name
+		list[i].Author = firstOf(list[i].byline, by[list[i].AuthorID].Name)
 		list[i].Mine = list[i].AuthorID == d.UserID
 	}
 	out.Items = list
@@ -742,13 +831,15 @@ type newsRow struct {
 	LeadID        int64           `json:"lead_id"`
 	LinkURL       string          `json:"link_url"`
 	Facts         []NewsFact      `json:"facts"`
+	// Byline signs it instead of its author: 河马数据 (docs/GEO_DESIGN.md §7)
+	Byline string `json:"byline,omitempty"`
 }
 
 const newsCols = `n.id, n.kind, n.status, n.lang, n.title, n.dek, n.body, n.impact, n.cover, n.section_id, n.scope, n.country, coalesce(n.plaza_id, 0),
 	n.weight, n.pinned_until, n.sensitive, n.unconfirmed, n.comment_mode, n.comment_days, n.comments_until, n.push, n.used_ai, n.sources, n.checks,
 	coalesce(n.author_id, 0), coalesce(n.reviewer_id, 0), n.submitted_at, n.publish_at, n.published_at, n.modified_at, n.removed_at, n.removed_reason,
 	n.review_note, n.likes, n.comments, n.saves, n.shares, n.views, n.created_at, n.updated_at,
-	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts`
+	coalesce(n.topic_id, 0), coalesce(n.license_id, 0), coalesce(n.lead_id, 0), n.link_url, n.facts, n.byline`
 
 func scanNews(r pgx.Row) (*newsRow, error) {
 	n := &newsRow{}
@@ -757,7 +848,7 @@ func scanNews(r pgx.Row) (*newsRow, error) {
 		&n.Weight, &n.PinnedUntil, &n.Sensitive, &n.Unconfirmed, &n.CommentMode, &n.CommentDays, &n.CommentsUntil, &n.Push, &n.UsedAI, &sources, &checks,
 		&n.AuthorID, &n.ReviewerID, &n.SubmittedAt, &n.PublishAt, &n.PublishedAt, &n.ModifiedAt, &n.RemovedAt, &n.RemovedReason,
 		&n.ReviewNote, &n.Likes, &n.Comments, &n.Saves, &n.Shares, &n.Views, &n.CreatedAt, &n.UpdatedAt,
-		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts)
+		&n.TopicID, &n.LicenseID, &n.LeadID, &n.LinkURL, &facts, &n.Byline)
 	if err != nil {
 		return nil, err
 	}
@@ -853,7 +944,11 @@ type NewsDeskArticle struct {
 }
 
 // mayEdit: an editor changes their own news; one who may review, anyone's (§6.10).
-func (d NewsDesk) mayEdit(n *newsRow) bool { return d.lead() || n.AuthorID == d.UserID }
+// A draft the platform's numbers wrote (Byline, no author) is any editor's
+// to check and publish (docs/GEO_DESIGN.md §7).
+func (d NewsDesk) mayEdit(n *newsRow) bool {
+	return d.lead() || n.AuthorID == d.UserID || (n.AuthorID == 0 && n.Byline != "")
+}
 
 // NewsDeskArticleOf answers a news for the editor's page.
 func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*NewsDeskArticle, error) {
@@ -870,6 +965,9 @@ func (a *App) NewsDeskArticleOf(ctx context.Context, d NewsDesk, id int64) (*New
 		return nil, err
 	}
 	out.Author = by[n.AuthorID]
+	if n.Byline != "" {
+		out.Author = NewsByline{Name: n.Byline}
+	}
 	if n.ReviewerID != 0 {
 		out.Reviewer = by[n.ReviewerID].Name
 		var name string

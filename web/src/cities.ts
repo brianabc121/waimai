@@ -11,6 +11,11 @@ import type { ListingCard } from './market'
 
 export interface CityLink { slug: string; name: string; stores: number; jobs: number; market: number; path: string; listed: boolean }
 export interface CityCat { code: string; name: string; icon?: string; n: number; listed: boolean; path: string }
+// A city page's lists (docs/GEO_DESIGN.md §6.7): worked out each night, in the page's language.
+export interface CityRankItem { slug: string; name: string; logo?: string; place: string; metric: string; rating: number | null }
+export interface CityRank { key: 'top' | 'rated' | 'new' | 'late' | 'pickup'; title: string; note: string; items: CityRankItem[] }
+// The city's monthly data the news published (§7).
+export interface CityReport { id: number; title: string; dek: string; path: string }
 export interface CityPage {
   kind: 'mall' | 'jobs' | 'market'
   country: string
@@ -27,6 +32,8 @@ export interface CityPage {
   stores: MallStore[]
   jobs: JobCard[]
   listings: ListingCard[]
+  lists?: CityRank[]
+  report?: CityReport | null
   total: number
   page: number
   pages: number

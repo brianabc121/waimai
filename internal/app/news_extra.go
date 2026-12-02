@@ -300,6 +300,14 @@ func (a *App) TranslateNews(ctx context.Context, id int64, lang string) (*NewsTr
 			texts = append(texts, b.Items...)
 		case "img":
 			texts = append(texts, b.X)
+		case "table":
+			// the caption and the head; the cells are names of stores and products
+			texts = append(append(texts, b.X), b.Head...)
+		case "bars":
+			texts = append(texts, b.X)
+			for _, r := range b.Rows {
+				texts = append(texts, r[0])
+			}
 		}
 	}
 	texts = append(texts, n.Impact...)
@@ -340,6 +348,24 @@ func (a *App) TranslateNews(ctx context.Context, id int64, lang string) (*NewsTr
 		case "img":
 			b.X = out[k]
 			k++
+		case "table":
+			b.X = out[k]
+			k++
+			head := make([]string, len(b.Head))
+			for i := range b.Head {
+				head[i] = out[k]
+				k++
+			}
+			b.Head = head
+		case "bars":
+			b.X = out[k]
+			k++
+			rows := make([][]string, len(b.Rows))
+			for i, r := range b.Rows {
+				rows[i] = []string{out[k], r[1]}
+				k++
+			}
+			b.Rows = rows
 		}
 		t.Body = append(t.Body, b)
 	}

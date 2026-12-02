@@ -706,8 +706,9 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 1. 两个域名的 A 记录都指向这台服务器，例如 `example.com`、`www.example.com` 和 `order.example.com`。
 2. `.env` 里填好：
    - `PUBLIC_BASE_URL=https://order.example.com`（点餐系统，官网的“登录”和“我是顾客，去点餐”链接到这里）
-   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图）
+   - `SITE_URL=https://example.com`（官网自己的地址，用于规范链接、多语言链接和站点地图；`api` 也读它：商城首页和新闻的结构化数据把平台写成官网上的同一个机构 `https://example.com/#org`，见 docs/GEO_DESIGN.md §11.2）
    - `SITE_PORT=127.0.0.1:8001`
+   - 可选 `SAME_AS=https://www.youtube.com/@...,https://www.facebook.com/...`：平台自己在其他网站的主页，逗号隔开，只收 https。官网构建时写进结构化数据；平台后台“搜索引擎 → 平台的其他主页”填一样的（商城首页用后台的）。
 3. `/etc/caddy/Caddyfile` 再加两段，然后 `sudo systemctl reload caddy`：
 
    ```
@@ -727,6 +728,7 @@ BASE_URL=http://localhost:8000 node e2e/chat.cjs
 - 官网上的“预约演示”表单提交到官网自己的 `/api/v1/public/leads`，由 `site` 容器转给 `api`，不需要跨域设置。提交的申请出现在平台后台“顾客服务 → 入驻申请”，来源标为“官网”，侧栏“顾客服务”上的数字是还没联系的申请数。同一个手机号一天内重复提交只更新原来那条；每个 IP 连续提交 5 次后每分钟只能再提交 1 次；全站每小时最多收 60 条新申请。
 - 访问统计可选：自建 Umami 后在 `.env` 填 `UMAMI_SRC`、`UMAMI_ID` 再重新构建 `site`。不填就不加载任何统计脚本。
 - 上线后到 Google Search Console 添加主域名，提交 `https://example.com/sitemap.xml`。
+- 官网有“一页说明”（`/zh/facts/`）、“开店指南”（`/zh/guides/`）、“更新日志”（`/zh/changelog/`）和 `/llms.txt`（docs/GEO_DESIGN.md §11.3）。文案都在 `site/src/copy/zh.ts`、`en.ts`，改完 `cd site && npm run hant` 生成繁体，再重新构建 `site`。每月整理一次更新日志，一页说明里的价格、国家、“现在还做不到的”变了要同步改。
 - 本地预览：`cd site && npm ci && npm run dev`（表单需要本机 `make run` 起着接口，或设 `API_URL`）。
 
 ## 21. 对象存储和 CDN（图片直传）

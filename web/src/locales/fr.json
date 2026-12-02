@@ -8279,5 +8279,8 @@
  "sfc.langs": "Langues parlées par l’équipe",
  "sfc.more": "Plus de langues",
  "sfc.feats": "Ce que propose votre commerce",
- "sfc.none": "Aucun de ces éléments"
+ "sfc.none": "Aucun de ces éléments",
+ "crk.label": "Classements",
+ "crk.more": "Voir le top {n}",
+ "crk.less": "Afficher moins"
 }

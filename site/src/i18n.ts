@@ -41,3 +41,18 @@ export const signupHref = (l: Lang) => new URL(`/signup?from=site&lang=${encodeU
 // another host, which does not see this site's language cookie (codex review
 // 979ad91 L2).
 export const orderHref = (l: Lang, path = '/') => new URL(`${path}?lang=${encodeURIComponent(l)}`, BRAND.orderUrl).href
+
+// The platform as one organisation (docs/GEO_DESIGN.md §11.2): the same @id
+// here and on the marketplace's home page (internal/app/seo_page.go
+// platformOrg), with the same names, logo and other pages.
+export const orgId = (site: URL) => new URL('/#org', site).href
+export function orgLd(l: Lang, site: URL) {
+  const names = [BRAND.zh, BRAND.zhShort, BRAND.en]
+  return {
+    '@type': 'Organization', '@id': orgId(site), name: brandName(l),
+    alternateName: names.filter(n => n !== brandName(l)),
+    url: new URL('/', site).href,
+    logo: { '@type': 'ImageObject', url: new URL('/icons/hippo-512.png', BRAND.orderUrl).href, width: 512, height: 512 },
+    sameAs: [new URL('/', BRAND.orderUrl).href, ...BRAND.sameAs],
+  }
+}

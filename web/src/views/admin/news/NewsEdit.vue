@@ -100,10 +100,13 @@ const toggle = (list: string[], v: string) => { const i = list.indexOf(v); if (i
 const len = (s: string) => [...s].length
 
 // ---- the text ----
-const bodyRunes = computed(() => f.body.reduce((n, b) => n + len(b.x ?? '') + (b.items ?? []).reduce((m, it) => m + len(it), 0), 0))
+// counted as the server counts (newsTextRunes): a table's cells too
+const cells = (l?: string[]) => (l ?? []).reduce((m, it) => m + len(it), 0)
+const bodyRunes = computed(() => f.body.reduce((n, b) => n + len(b.x ?? '') + cells(b.items) + cells(b.head) + (b.rows ?? []).reduce((m, r) => m + cells(r), 0), 0))
 const lim = computed(() => BODY_RUNES[f.kind] ?? [0, 0])
 function addBlock(t: NewsBlock['t']) {
-  f.body.push(t === 'ul' ? { t, items: [] } : t === 'quote' ? { t, x: '', by: '' } : t === 'img' ? { t, url: '', x: '', credit: '' } : t === 'store' ? { t, id: 0 } : { t, x: '' })
+  f.body.push(t === 'ul' ? { t, items: [] } : t === 'quote' ? { t, x: '', by: '' } : t === 'img' ? { t, url: '', x: '', credit: '' } : t === 'store' ? { t, id: 0 }
+    : t === 'table' ? { t, x: '', head: [], rows: [] } : t === 'bars' ? { t, x: '', rows: [] } : { t, x: '' })
 }
 function move(i: number, by: number) {
   const j = i + by
@@ -113,6 +116,12 @@ function move(i: number, by: number) {
 }
 const itemsText = (b: NewsBlock) => (b.items ?? []).join('\n')
 const setItems = (b: NewsBlock, v: string) => { b.items = v.split('\n').map(s => s.trim()).filter(Boolean) }
+// a table or bars as lines of cells split by | (the monthly data's drafts have them, docs/GEO_DESIGN.md §7)
+const tableText = (b: NewsBlock) => (b.t === 'table' ? [b.head ?? [], ...(b.rows ?? [])] : b.rows ?? []).map(r => r.join(' | ')).join('\n')
+function setTable(b: NewsBlock, v: string) {
+  const lines = v.split('\n').map(s => s.trim()).filter(Boolean).map(s => s.split('|').map(c => c.trim()))
+  if (b.t === 'table') { b.head = lines[0] ?? []; b.rows = lines.slice(1) } else b.rows = lines.map(r => [r[0] ?? '', r[1] ?? '0'])
+}
 async function pickBodyPicture(b: NewsBlock, e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   ;(e.target as HTMLInputElement).value = ''
@@ -185,7 +194,8 @@ function clean(): NewsIn {
   return {
     ...f,
     title: f.title.trim(), dek: f.dek.trim(),
-    body: link ? [] : f.body.filter(b => b.t === 'img' ? !!b.url : b.t === 'store' ? !!b.id : b.t === 'ul' ? !!b.items?.length : !!b.x?.trim())
+    body: link ? [] : f.body.filter(b => b.t === 'img' ? !!b.url : b.t === 'store' ? !!b.id : b.t === 'ul' ? !!b.items?.length
+      : b.t === 'table' || b.t === 'bars' ? !!b.rows?.length : !!b.x?.trim())
       .map(b => b.t === 'store' ? { t: 'store', id: Number(b.id) } : b),
     impact: link ? [] : f.impact.map(x => x.trim()).filter(Boolean),
     cover: link ? null : f.cover,
@@ -361,12 +371,17 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
               <input v-model="b.x" :placeholder="t('ad.nw.b.caption')" /><input v-model="b.credit" :placeholder="t('ad.nw.f.credit')" />
             </template>
             <input v-else-if="b.t === 'store'" v-model.number="b.id" type="number" min="1" :placeholder="t('ad.nw.b.store_id')" />
+            <template v-else-if="b.t === 'table' || b.t === 'bars'">
+              <input v-model="b.x" :placeholder="t('ad.nw.b.table_cap')" />
+              <textarea :value="tableText(b)" rows="6" :placeholder="t(b.t === 'table' ? 'ad.nw.b.table_ph' : 'ad.nw.b.bars_ph')" data-testid="nf-table"
+                @change="setTable(b, ($event.target as HTMLTextAreaElement).value)"></textarea>
+            </template>
             <span class="bops"><button type="button" class="btn link sm" :title="t('ad.nw.b.up')" @click="move(i, -1)">↑</button>
               <button type="button" class="btn link sm" :title="t('ad.nw.b.down')" @click="move(i, 1)">↓</button>
               <button type="button" class="btn link sm" :title="t('ad.nw.b.del')" @click="f.body.splice(i, 1)">✕</button></span>
           </div>
           <div class="row adds"><span class="muted small">{{ t('ad.nw.add') }}</span>
-            <button v-for="k in (['p', 'h', 'ul', 'quote', 'img', 'store'] as const)" :key="k" type="button" class="btn sm" :data-add="k" @click="addBlock(k)">{{ t('ad.nw.b.' + k) }}</button></div>
+            <button v-for="k in (['p', 'h', 'ul', 'quote', 'img', 'store', 'table', 'bars'] as const)" :key="k" type="button" class="btn sm" :data-add="k" @click="addBlock(k)">{{ t('ad.nw.b.' + k) }}</button></div>
         </section>
 
         <section v-if="!isLink" class="card">
@@ -503,6 +518,11 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
             <ul v-else-if="b.t === 'ul'"><li v-for="(it, j) in b.items" :key="j">{{ it }}</li></ul>
             <blockquote v-else-if="b.t === 'quote'">“{{ b.x }}” <cite>{{ b.by }}</cite></blockquote>
             <img v-else-if="b.t === 'img' && b.url" :src="b.url" alt="" />
+            <table v-else-if="b.t === 'table'" class="tbl"><caption v-if="b.x">{{ b.x }}</caption>
+              <thead><tr><th v-for="(h, j) in b.head" :key="j">{{ h }}</th></tr></thead>
+              <tbody><tr v-for="(r, j) in b.rows" :key="j"><td v-for="(c, k) in r" :key="k">{{ c }}</td></tr></tbody></table>
+            <div v-else-if="b.t === 'bars'" class="bars"><div v-for="(r, j) in b.rows" :key="j" class="bar">
+              <span>{{ r[0] }}</span><i><s :style="{ width: Math.min(100, Number(r[1]) || 0) + '%' }"></s></i><span>{{ r[1] }}%</span></div></div>
           </template>
           <div v-if="f.impact.some(x => x.trim())" class="impact"><b>{{ t('ad.nw.f.impact') }}</b><ul><li v-for="(x, i) in f.impact.filter(x => x.trim())" :key="i">{{ x }}</li></ul></div>
         </article>
@@ -617,6 +637,12 @@ input.big { font-size: 17px; font-weight: 600; }
 .phone img { width: 100%; border-radius: 6px; }
 .phone p, .phone ul, .phone blockquote { margin: 0; }
 .phone .impact { background: #fbf1df; border-radius: 10px; padding: 10px; font-size: 14px; }
+.phone .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.phone .tbl th, .phone .tbl td { text-align: start; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.phone .bars { display: grid; gap: 6px; font-size: 14px; }
+.phone .bar { display: grid; grid-template-columns: 6em 1fr 3em; gap: 8px; align-items: center; }
+.phone .bar i { height: 10px; border-radius: 6px; background: #efe3d0; overflow: hidden; }
+.phone .bar s { display: block; height: 100%; background: var(--red, #9b1c1c); }
 .cmt { display: grid; gap: 10px; }
 .mbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .mbar label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }

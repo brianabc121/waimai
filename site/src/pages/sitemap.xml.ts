@@ -1,8 +1,9 @@
 // Every page in every language, each listing its other languages (hreflang).
 import type { APIRoute } from 'astro'
-import { LANGS, TAG, DEFAULT_LANG, href } from '../i18n'
+import { LANGS, TAG, DEFAULT_LANG, copy, href } from '../i18n'
 
-export const PAGES = ['', 'features', 'features/online-ordering', 'features/dine-in', 'pricing', 'demo', 'about', 'privacy', 'terms']
+export const PAGES = ['', 'features', 'features/online-ordering', 'features/dine-in', 'pricing', 'demo', 'about', 'facts',
+  'guides', ...copy('zh').guides.items.map(x => `guides/${x.slug}`), 'changelog', 'privacy', 'terms']
 
 export const GET: APIRoute = ({ site }) => {
   const u = (l: string, p: string) => new URL(href(l as never, p), site).href

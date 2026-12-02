@@ -1,0 +1,29 @@
+---
+// 开店指南 (docs/GEO_DESIGN.md §11.3): the questions restaurant owners really
+// ask, one page each with steps; drafted by us, checked by brian (Q14).
+import Base from '../../../layouts/Base.astro'
+import Cta from '../../../components/Cta.astro'
+import { copy, fill, href, langPaths, orgId, type Lang } from '../../../i18n'
+export const getStaticPaths = langPaths
+const lang = Astro.params.lang as Lang
+const c = copy(lang), g = c.guides
+const f = (s: string) => fill(lang, s)
+const site = Astro.site!
+const jsonld = [{ '@context': 'https://schema.org', '@type': 'CollectionPage', name: g.h1, description: f(g.description),
+  url: new URL(href(lang, 'guides'), site).href, publisher: { '@id': orgId(site) },
+  mainEntity: { '@type': 'ItemList', itemListElement: g.items.map((x, i) => ({ '@type': 'ListItem', position: i + 1,
+    url: new URL(href(lang, `guides/${x.slug}`), site).href, name: f(x.title) })) } }]
+---
+<Base lang={lang} title={g.title} description={g.description} path="guides" page="guides" jsonld={jsonld}>
+  <div class="phead"><div class="wrap">
+    <h1>{g.h1}</h1>
+    <p class="lead">{f(g.lead)}</p>
+  </div></div>
+  <section><div class="wrap">
+    <div class="glist">
+      {g.items.map(x => <a class="card" href={href(lang, `guides/${x.slug}`)} data-guide={x.slug}>
+        <h2>{f(x.title)}</h2><p>{f(x.description)}</p><span class="more">{c.common.more} ›</span></a>)}
+    </div>
+  </div></section>
+  <Cta lang={lang} />
+</Base>

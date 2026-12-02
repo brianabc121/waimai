@@ -3,7 +3,7 @@
 // structured data), the top bar, the footer and the phone's bottom buttons.
 import '../styles/site.css'
 import { BRAND } from '../brand'
-import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, orderHref, brandName, brandShort, type Lang } from '../i18n'
+import { LANGS, TAG, DEFAULT_LANG, copy, fill, href, signupHref, orderHref, brandName, brandShort, orgLd, type Lang } from '../i18n'
 import Wechat from '../components/Wechat.astro'
 
 interface Props { lang: Lang; title: string; description: string; path?: string; page?: string; jsonld?: object[]; noindex?: boolean }
@@ -14,8 +14,9 @@ const site = Astro.site!
 const url = (l: Lang) => new URL(href(l, path), site).href
 const umami = import.meta.env.PUBLIC_UMAMI_SRC as string | undefined
 const umamiId = import.meta.env.PUBLIC_UMAMI_ID as string | undefined
-const ld = [{ '@context': 'https://schema.org', '@type': 'Organization', name: brandName(lang), url: new URL(href(lang), site).href,
-  logo: new URL('/favicon.svg', site).href }, ...jsonld]
+// the platform, the same organisation on every page and on the marketplace
+// (docs/GEO_DESIGN.md §11.2); a page's own data points at it by its @id
+const ld = [{ '@context': 'https://schema.org', ...orgLd(lang, site) }, ...jsonld]
 const on = (p: string) => (p === page ? 'on' : undefined)
 ---
 <!doctype html>
@@ -52,6 +53,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
           <a href={href(lang, 'features/dine-in')}>{c.nav.dineIn}</a>
         </div></div>
       <a href={href(lang, 'pricing')} class={on('pricing')}>{c.nav.pricing}</a>
+      <a href={href(lang, 'guides')} class={on('guides')}>{c.nav.guides}</a>
       <a href={href(lang, 'about')} class={on('about')}>{c.nav.about}</a>
     </nav>
     <div class="right">
@@ -70,6 +72,7 @@ const on = (p: string) => (p === page ? 'on' : undefined)
     <a class="sub" href={href(lang, 'features/online-ordering')}>{c.nav.onlineOrdering}</a>
     <a class="sub" href={href(lang, 'features/dine-in')}>{c.nav.dineIn}</a>
     <a href={href(lang, 'pricing')}>{c.nav.pricing}</a>
+    <a href={href(lang, 'guides')}>{c.nav.guides}</a>
     <a href={href(lang, 'about')}>{c.nav.about}</a>
     <a href={orderHref(lang, '/login')}>{c.nav.login}</a>
     <label class="lang"><select data-langs={JSON.stringify(Object.fromEntries(LANGS.map(l => [l, href(l, path)])))} aria-label={c.nav.language}>
@@ -91,9 +94,12 @@ const on = (p: string) => (p === page ? 'on' : undefined)
         <a href={href(lang, 'features/online-ordering')}>{c.nav.onlineOrdering}</a>
         <a href={href(lang, 'features/dine-in')}>{c.nav.dineIn}</a>
         <a href={href(lang, 'pricing')}>{c.nav.pricing}</a>
+        <a href={href(lang, 'guides')}>{c.nav.guides}</a>
+        <a href={href(lang, 'changelog')}>{c.nav.changelog}</a>
         <a href={signupHref(lang)}>{c.nav.signup}</a></div>
       <div><h4>{c.footer.company}</h4>
         <a href={href(lang, 'about')}>{c.nav.about}</a>
+        <a href={href(lang, 'facts')}>{c.nav.facts}</a>
         <a href={href(lang, 'demo')}>{c.nav.demo}</a>
         <a href={href(lang, 'privacy')}>{c.footer.privacy}</a>
         <a href={href(lang, 'terms')}>{c.footer.terms}</a></div>

@@ -863,10 +863,59 @@ func (p *page) mallHome() (*PageHead, error) {
 	}
 	h.Body = render(fsMallTpl, v)
 	h.JSONLD = map[string]any{"@context": "https://schema.org", "@graph": []any{
-		map[string]any{"@type": "WebSite", "@id": mall + "/#website", "url": mall + "/", "name": brand, "inLanguage": hreflang(p.lang)},
-		map[string]any{"@type": "Organization", "@id": mall + "/#org", "name": brand, "url": mall + "/"},
+		map[string]any{"@type": "WebSite", "@id": mall + "/#website", "url": mall + "/", "name": brand, "inLanguage": hreflang(p.lang),
+			"publisher": map[string]any{"@id": p.platformOrgID()}},
+		p.platformOrg(),
 	}}
 	return h, nil
+}
+
+// The platform's names (docs/GEO_DESIGN.md §11.1, Q2): the same everywhere,
+// on the company website too (site/src/brand.ts).
+const platformNameEn = "Hippo Order"
+
+var platformNames = map[string]string{"zh": "河马点餐系统", "zh-Hant": "河馬點餐系統"}
+
+// platformOrgID is the platform as one organisation (§11.2): the company
+// website's #org when there is one (SITE_URL), so the website, the mall
+// and the news are one thing to search engines and AI; the mall's otherwise.
+func (p *page) platformOrgID() string {
+	if p.a.SiteURL != "" {
+		return p.a.SiteURL + "/#org"
+	}
+	return p.a.mallOrigin(p.reqOrigin) + "/#org"
+}
+
+// platformOrg is the platform's Organization: its names, its logo, and the
+// pages that are also it — the mall, when the website is its home, and the
+// platform's other pages the platform lists (SEORules.SameAs).
+func (p *page) platformOrg() map[string]any {
+	a := p.a
+	mall := a.mallOrigin(p.reqOrigin)
+	name := firstOf(platformNames[p.lang], platformNameEn)
+	alt := []string{}
+	for _, n := range []string{"河马点餐", "河马点餐系统", platformNameEn} {
+		if n != name {
+			alt = append(alt, n)
+		}
+	}
+	home := mall + "/"
+	if a.SiteURL != "" {
+		home = a.SiteURL + "/"
+	}
+	org := map[string]any{"@type": "Organization", "@id": p.platformOrgID(), "name": name, "alternateName": alt, "url": home,
+		"logo": map[string]any{"@type": "ImageObject", "url": mall + "/icons/hippo-512.png", "width": 512, "height": 512}}
+	same := []string{}
+	if a.SiteURL != "" {
+		same = append(same, mall+"/")
+	}
+	if rules, err := a.seoRules(p.ctx); err == nil {
+		same = append(same, rules.SameAs...)
+	}
+	if len(same) > 0 {
+		org["sameAs"] = same
+	}
+	return org
 }
 
 // ---- jobs ----

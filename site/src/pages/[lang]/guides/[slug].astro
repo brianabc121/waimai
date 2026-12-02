@@ -1,0 +1,44 @@
+---
+// One guide (docs/GEO_DESIGN.md §11.3): what it is about in a paragraph, the
+// steps, a table where there is one, what to look out for, the guides next
+// to it. Article with the platform as author and publisher and its dates.
+import Base from '../../../layouts/Base.astro'
+import Cta from '../../../components/Cta.astro'
+import Shot from '../../../components/Shot.astro'
+import { LANGS, copy, fill, href, orgId, type Lang } from '../../../i18n'
+export const getStaticPaths = () => LANGS.flatMap(lang => copy(lang).guides.items.map(x => ({ params: { lang, slug: x.slug } })))
+const lang = Astro.params.lang as Lang
+const c = copy(lang), g = c.guides
+const x = g.items.find(i => i.slug === Astro.params.slug)!
+const f = (s: string) => fill(lang, s)
+const site = Astro.site!
+const path = `guides/${x.slug}`
+const url = new URL(href(lang, path), site).href
+const jsonld = [{ '@context': 'https://schema.org', '@type': 'Article', headline: f(x.title), description: f(x.description),
+  url, mainEntityOfPage: url, inLanguage: lang === 'zh' ? 'zh-Hans' : lang, datePublished: x.date, dateModified: x.date,
+  author: { '@id': orgId(site) }, publisher: { '@id': orgId(site) },
+  ...(x.img ? { image: new URL(`/shots/${x.img}.jpg`, site).href } : {}) },
+  { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: g.h1, item: new URL(href(lang, 'guides'), site).href },
+    { '@type': 'ListItem', position: 2, name: f(x.title), item: url }] }]
+const related = x.related.map(s => g.items.find(i => i.slug === s)!).filter(Boolean)
+---
+<Base lang={lang} title={`${x.title}${lang === 'en' ? ' | ' : '｜'}{brand}`} description={x.description} path={path} page="guides" jsonld={jsonld}>
+  <article class="wrap prose guide" data-guide={x.slug}>
+    <p class="trail"><a href={href(lang, 'guides')}>{g.h1}</a></p>
+    <h1>{f(x.title)}</h1>
+    <p class="updated">{f(g.by)} · {g.updated} <time datetime={x.date}>{x.date}</time></p>
+    {x.intro.map(t => <p class="lead" style="max-width:none">{f(t)}</p>)}
+    {x.img && <div class="gshot"><Shot img={x.img} alt={x.alt ?? ''} phone={x.phone} /></div>}
+    {x.table && <div class="gtable"><table class="cmp" data-table>
+      <thead><tr>{x.table.head.map(h => <th scope="col">{h}</th>)}</tr></thead>
+      <tbody>{x.table.rows.map(r => <tr>{r.map((v, i) => i === 0 ? <th scope="row">{v}</th> : <td>{f(v)}</td>)}</tr>)}</tbody>
+    </table></div>}
+    <h2>{g.stepsTitle}</h2>
+    <ol class="gsteps">{x.steps.map(([t, d]) => <li><b>{t}</b><p>{f(d)}</p></li>)}</ol>
+    {x.tips.length > 0 && <><h2>{g.tipsTitle}</h2><ul class="dots">{x.tips.map(t => <li>{f(t)}</li>)}</ul></>}
+    {related.length > 0 && <><h2>{g.relatedTitle}</h2><ul class="dots">{related.map(r => <li><a href={href(lang, `guides/${r.slug}`)}>{f(r.title)}</a></li>)}</ul></>}
+    <p><a class="more" href={href(lang, 'guides')}>{g.all} ›</a></p>
+  </article>
+  <Cta lang={lang} />
+</Base>

@@ -78,6 +78,8 @@ type fsNewsBlock struct {
 	T, X, By, URL, Credit string
 	W, H                  int
 	Items                 []string
+	Head                  []string
+	Rows                  [][]string
 	Store                 *fsLink
 }
 
@@ -148,7 +150,7 @@ var fsNewsTpl = fsTemplate("news", fsCrumbs+`
 <p class="fs-sub">{{.Desk}}{{if .Author.Text}} · {{if .Author.Href}}<a href="{{.Author.Href}}" rel="author">{{.Author.Text}}</a>{{else}}{{.Author.Text}}{{end}}{{end}}
  · <time datetime="{{.AtISO}}">{{.At}}</time>{{if .Updated}} · <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>{{end}}</p>
 {{if .Cover}}<figure><img class="fs-hero" src="{{.Cover}}" alt="" width="{{.CoverW}}" height="{{.CoverH}}" fetchpriority="high">{{if .Credit}}<figcaption class="fs-sub">{{.Credit}}</figcaption>{{end}}</figure>{{end}}
-<article>{{range .Blocks}}{{if eq .T "p"}}<p class="fs-text">{{.X}}</p>{{else if eq .T "h"}}<h2>{{.X}}</h2>{{else if eq .T "ul"}}<ul class="fs-facts">{{range .Items}}<li>{{.}}</li>{{end}}</ul>{{else if eq .T "quote"}}<blockquote class="fs-text">“{{.X}}”{{if .By}}<cite> — {{.By}}</cite>{{end}}</blockquote>{{else if eq .T "img"}}<figure><img class="fs-pic" src="{{.URL}}" alt="{{.X}}"{{if .W}} width="{{.W}}" height="{{.H}}"{{end}} loading="lazy">{{if or .X .Credit}}<figcaption class="fs-sub">{{.X}}{{if and .X .Credit}} · {{end}}{{.Credit}}</figcaption>{{end}}</figure>{{else if .Store}}<p class="fs-sub"><a href="{{.Store.Href}}">{{.Store.Text}}</a></p>{{end}}{{end}}</article>
+<article>{{range .Blocks}}{{if eq .T "p"}}<p class="fs-text">{{.X}}</p>{{else if eq .T "h"}}<h2>{{.X}}</h2>{{else if eq .T "ul"}}<ul class="fs-facts">{{range .Items}}<li>{{.}}</li>{{end}}</ul>{{else if eq .T "quote"}}<blockquote class="fs-text">“{{.X}}”{{if .By}}<cite> — {{.By}}</cite>{{end}}</blockquote>{{else if eq .T "img"}}<figure><img class="fs-pic" src="{{.URL}}" alt="{{.X}}"{{if .W}} width="{{.W}}" height="{{.H}}"{{end}} loading="lazy">{{if or .X .Credit}}<figcaption class="fs-sub">{{.X}}{{if and .X .Credit}} · {{end}}{{.Credit}}</figcaption>{{end}}</figure>{{else if eq .T "table"}}<table class="fs-table">{{if .X}}<caption>{{.X}}</caption>{{end}}<thead><tr>{{range .Head}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{else if eq .T "bars"}}<table class="fs-table">{{if .X}}<caption>{{.X}}</caption>{{end}}<tbody>{{range .Rows}}<tr><td>{{index . 0}}</td><td>{{index . 1}}%</td></tr>{{end}}</tbody></table>{{else if .Store}}<p class="fs-sub"><a href="{{.Store.Href}}">{{.Store.Text}}</a></p>{{end}}{{end}}</article>
 {{if .Impact}}<section><h2>{{.ImpactLabel}}</h2><ul class="fs-facts">{{range .Impact}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
 {{if .Sources}}<section><h2>{{.SourceLabel}}</h2><ul class="fs-links">{{range .Sources}}<li>{{.Name}}{{if .Title}}：{{end}}{{if .Href}}<a href="{{.Href}}" target="_blank" rel="noopener">{{if .Title}}{{.Title}}{{else}}{{.Href}}{{end}}</a>{{else}}{{.Title}}{{end}}{{if .Lang}} ({{.Lang}}){{end}}</li>{{end}}</ul></section>{{end}}
 {{if .Fixes}}<section id="corrections"><h2>{{.FixLabel}}</h2><ul class="fs-facts">{{range .Fixes}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
@@ -328,7 +330,9 @@ func (p *page) newsPublisherLD() map[string]any {
 	mall := p.a.mallOrigin(p.reqOrigin)
 	return map[string]any{"@type": "NewsMediaOrganization", "name": newsPublisher, "alternateName": newsPublisherEn,
 		"url": mall + "/zh/news", "logo": map[string]any{"@type": "ImageObject", "url": mall + "/icons/hippo-512.png", "width": 512, "height": 512},
-		"publishingPrinciples": mall + "/zh/news/policy", "correctionsPolicy": mall + "/zh/news/policy#corrections"}
+		"publishingPrinciples": mall + "/zh/news/policy", "correctionsPolicy": mall + "/zh/news/policy#corrections",
+		// the news is the platform's (docs/GEO_DESIGN.md §11.2)
+		"parentOrganization": map[string]any{"@id": p.platformOrgID()}}
 }
 
 // newsArticle is a news's page (§7.2, §7.3): its whole text, its sources,
@@ -440,7 +444,7 @@ func (p *page) newsArticle(id int64) (*PageHead, error) {
 		images = append(images, fs.Cover)
 	}
 	for _, b := range v.Body {
-		x := fsNewsBlock{T: b.T, X: b.X, By: b.By, Items: b.Items, W: b.W, H: b.H}
+		x := fsNewsBlock{T: b.T, X: b.X, By: b.By, Items: b.Items, W: b.W, H: b.H, Head: b.Head, Rows: b.Rows}
 		switch b.T {
 		case "img":
 			x.URL = p.abs(b.URL)
@@ -484,7 +488,7 @@ func (p *page) newsArticle(id int64) (*PageHead, error) {
 		if len(images) > 0 {
 			ld["image"] = images
 		}
-		author := map[string]any{"@type": "Organization", "name": newsDeskName, "url": mall + "/zh/news/about"}
+		author := map[string]any{"@type": "Organization", "name": firstOf(v.Author.Name, newsDeskName), "url": mall + "/zh/news/about"}
 		if v.Author.Slug != "" && v.Author.Name != newsDeskName {
 			author = map[string]any{"@type": "Person", "name": v.Author.Name, "url": mall + "/zh/news/author/" + v.Author.Slug}
 		}

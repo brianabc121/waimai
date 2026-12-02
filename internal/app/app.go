@@ -58,6 +58,9 @@ type App struct {
 	Push map[string]PushSender
 	// PublicBaseURL is the customer-facing origin, used for order links in SMS.
 	PublicBaseURL string
+	// SiteURL is the company website's address: the platform's Organization
+	// has its @id there (docs/GEO_DESIGN.md §11.2); "" while there is none.
+	SiteURL string
 	// SiteDomain is the domain of the stores' own pages when the App is not
 	// built from a configuration (tests); see siteDomain().
 	SiteDomain string

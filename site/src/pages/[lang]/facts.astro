@@ -1,0 +1,38 @@
+---
+// 一页说明 (docs/GEO_DESIGN.md §11.3, 效果图 09): what the platform is, for
+// whom, what it does and does not do yet (Q15), the price, the countries and
+// languages, how to start — in one page that people and AI can quote, with
+// the day it was last checked. AboutPage + the same Organization (§11.2).
+import Base from '../../layouts/Base.astro'
+import Wechat from '../../components/Wechat.astro'
+import { copy, fill, href, langPaths, brandShort, orgId, type Lang } from '../../i18n'
+export const getStaticPaths = langPaths
+const lang = Astro.params.lang as Lang
+const c = copy(lang), p = c.facts
+const f = (s: string) => fill(lang, s)
+// the sections in the copy's order: who, what, not yet, price, where, start
+const [who, can, cannot, price, where, start] = p.sections
+const site = Astro.site!
+const jsonld = [{ '@context': 'https://schema.org', '@type': 'AboutPage', name: f(p.h1), description: f(p.definition),
+  url: new URL(href(lang, 'facts'), site).href, inLanguage: lang === 'zh' ? 'zh-Hans' : lang, dateModified: p.date,
+  about: { '@id': orgId(site) }, publisher: { '@id': orgId(site) } }]
+---
+<Base lang={lang} title={p.title} description={p.description} path="facts" page="facts" jsonld={jsonld}>
+  <article class="wrap facts-page">
+    <p class="trail"><a href={href(lang)}>{brandShort(lang)}</a> › <a href={href(lang, 'about')}>{c.nav.about}</a> › <span>{c.nav.facts}</span></p>
+    <h1>{f(p.h1)}</h1>
+    <p class="def" data-def>{f(p.definition)}</p>
+    <div class="fcards">
+      {[who, price, where].map(s => <section class="fcard"><h2>{s.h}</h2><ul>{s.list.map(x => <li>{f(x)}</li>)}</ul></section>)}
+    </div>
+    <div class="fcols">
+      <section><h2>{can.h}</h2><ul class="dots">{can.list.map(x => <li>{f(x)}</li>)}</ul></section>
+      <div>
+        <section class="notyet" data-notyet><h2>{cannot.h}</h2><ul class="dots">{cannot.list.map(x => <li>{f(x)}</li>)}</ul></section>
+        <section><h2>{start.h}</h2><ul class="dots">{start.list.map(x => <li>{f(x)}</li>)}</ul></section>
+        <section><h2>{p.contactTitle}</h2><p>{p.contactText}</p><Wechat lang={lang} /></section>
+      </div>
+    </div>
+    <p class="updated"><time datetime={p.date}>{p.updated}</time></p>
+  </article>
+</Base>
