@@ -8,20 +8,29 @@
 // is a link and Google still finds each page. On an iPad or a computer the
 // red top bar is CustomerNav's, and this bar turns light under it.
 // 新闻 is the fourth channel (docs/NEWS_DESIGN.md §5.1), after 动态.
+// On a computer (from 1024) the place, the channels and "mine" go into a
+// column on the left (PlazaRail, docs/PLAZA_PC_DESIGN.md §5) and the content
+// gets one row on top: the channel's kinds (#tools), the search and its
+// switch (#sort). The page's button to write (#act) is a floating button on
+// a phone and the first button of that column on a computer.
 import { computed, onMounted, watch } from 'vue'
 import { customer, loginRoute } from '../../customer'
 import { t } from '../../i18n'
 import { mall } from '../../mall'
 import { channels, checkChannels } from '../../plazaChannels'
 import '../../news'
+import { wide } from '../../wide'
 import CustomerNav from '../me/CustomerNav.vue'
 import CustomerTabs from '../me/CustomerTabs.vue'
+import PlazaRail from './PlazaRail.vue'
 
 const props = defineProps<{
   channel: 'feed' | 'news' | 'market' | 'jobs'
   where: string; whereId: string
   modelValue: string; query: string; placeholder: string; searchId: string
   country?: string
+  // under the place in the left column: what the city takes in
+  whereNote?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string]; search: []; clear: []; where: [] }>()
 
@@ -36,7 +45,30 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 </script>
 
 <template>
-  <div class="pzf mepage warm" :data-channel="channel">
+  <div v-if="wide" class="pzf pzpc mepage warm" :data-channel="channel">
+    <CustomerNav active="plaza" />
+    <div class="pz-pc">
+      <PlazaRail :channel="channel" :where="where" :where-id="whereId" :where-note="whereNote" @where="emit('where')">
+        <template v-if="$slots.act" #act><slot name="act" /></template>
+        <template v-if="$slots.rail" #rail><slot name="rail" /></template>
+      </PlazaRail>
+      <main class="pz-body">
+        <div class="pz-bar">
+          <div class="pz-tools"><slot name="tools" /></div>
+          <form class="pz-search" role="search" @submit.prevent="emit('search')">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+            <input :value="modelValue" type="search" enterkeyhint="search" maxlength="60" :placeholder="placeholder" :aria-label="placeholder" :data-testid="searchId"
+              @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" />
+            <button v-if="query" type="button" class="pz-x" :aria-label="t('close')" @click="emit('clear')">✕</button>
+          </form>
+          <slot name="sort" />
+        </div>
+        <slot />
+      </main>
+    </div>
+    <slot name="after" />
+  </div>
+  <div v-else class="pzf mepage warm" :data-channel="channel">
     <CustomerNav active="plaza" />
     <header class="pz-top">
       <div class="pz-in">
@@ -69,7 +101,12 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
       </div>
       <div class="pz-curve"></div>
     </header>
-    <main class="pz-body"><slot /></main>
+    <main class="pz-body">
+      <div v-if="$slots.sort" class="pz-sub"><slot name="sort" /></div>
+      <slot name="tools" />
+      <slot />
+    </main>
+    <slot name="act" />
     <slot name="after" />
     <CustomerTabs active="plaza" />
   </div>
@@ -115,6 +152,18 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
   .pz-curve { display: none; }
   .pz-body { padding: 14px 20px 0; gap: 14px; }
 }
+/* a computer: the column on the left, the content beside it, both as wide
+   as the red bar above (docs/PLAZA_PC_DESIGN.md §4) */
+.pz-pc { max-width: 1240px; margin: 0 auto; padding: 20px 24px 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 24px; align-items: start; }
+.pzpc .pz-body { padding: 0; gap: 14px; max-width: none; margin: 0; }
+.pz-bar { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 40px; }
+.pz-tools { flex: 1 1 auto; min-width: 0; }
+.pzpc .pz-search { flex: 0 1 240px; min-width: 150px; height: 36px; background: var(--paper); border: 1px solid var(--line); }
+.pzpc .pz-search input { font-size: 14px; }
+@media (max-width: 1279px) {
+  .pz-pc { grid-template-columns: 196px minmax(0, 1fr); gap: 20px; padding: 16px 20px 0; }
+  .pzpc .pz-search { flex-basis: 170px; min-width: 130px; }
+}
 </style>
 
 <style>
@@ -152,4 +201,10 @@ watch(() => [props.country, mall.loc?.lat, mall.loc?.lng, mall.loc?.region?.coun
 @media (min-width: 768px) {
   .pzf .pz-fab { bottom: 32px; inset-inline-end: max(24px, calc((100vw - 1240px) / 2 + 24px)); }
 }
+/* a computer: the button to write is the first of the left column */
+.pzf .rl-act .pz-fab { position: static; justify-content: center; width: 100%; min-height: 44px; padding: 10px 14px; font-size: 15px; box-shadow: 0 4px 12px rgba(143, 37, 27, .22), inset 0 0 0 1.5px rgba(244, 207, 115, .55); }
+.pzf .rl-act .pz-fab:hover { background: var(--red-deep); }
+/* the row on top: the kinds and the switch keep to one line */
+.pzf.pzpc .pz-bar .pz-chips { flex-wrap: nowrap; margin: 0; }
+.pzf.pzpc .pz-bar .pz-seg { flex: none; }
 </style>

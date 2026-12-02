@@ -22,7 +22,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
-const n = computed(() => width.value >= 960 ? 4 : width.value >= 700 ? 3 : 2)
+// by the room the list has, not the window: 4 beside the plaza's column on a computer (docs/PLAZA_PC_DESIGN.md §6)
+const n = computed(() => width.value >= 840 ? 4 : width.value >= 600 ? 3 : 2)
 // a card's height, in widths of a column: the picture, or the cream of text, and the lines under it
 const tall = (p: FeedPost) => {
   const c = coverOf(p)

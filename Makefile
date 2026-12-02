@@ -104,6 +104,7 @@ e2e:
 	$(E2E_NODE) e2e/posts.cjs
 	$(E2E_NODE) e2e/jobs.cjs
 	$(E2E_NODE) e2e/plaza.cjs
+	$(E2E_NODE) e2e/plazapc.cjs
 	$(E2E_NODE) e2e/market.cjs
 	$(E2E_NODE) e2e/seo.cjs
 	$(E2E_NODE) e2e/news.cjs

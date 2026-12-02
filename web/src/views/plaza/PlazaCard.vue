@@ -6,8 +6,10 @@
 // "已下单 · 店名". In the plaza a line says where it is and how far: "Makati ·
 // 3 公里" (docs/PLAZA_RADIUS_DESIGN.md §6.3), grey past the city's circle.
 import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { pick, t } from '../../i18n'
 import { coverOf, kmName } from '../../plaza'
+import { overTo } from '../../plazaOverlay'
 import { avatarOf, type FeedPost } from '../../posts'
 import { vPostSeen } from '../../postStats'
 import MerchantBadge from '../im/MerchantBadge.vue'
@@ -23,10 +25,13 @@ const initial = computed(() => [...name.value][0] ?? '')
 // and title stand for the post
 const news = computed(() => p.value.cards.find(c => c.k === 'news'))
 const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.km) : ''].filter(Boolean).join(' · '))
+// on a computer it opens over the list (docs/PLAZA_PC_DESIGN.md §7)
+const route = useRoute()
+const to = computed(() => overTo(route, `/p/${p.value.id}`, { from: props.src ?? 'plaza' }))
 </script>
 
 <template>
-  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="`/p/${p.id}?from=${src ?? 'plaza'}`" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
+  <router-link v-post-seen="[p.id, src ?? 'plaza']" :to="to" class="pc" data-testid="plaza-card" :data-id="p.id" :data-kind="p.author.kind">
     <div v-if="cover" class="cv" :style="{ aspectRatio: String(cover.ratio) }">
       <img :src="cover.url" alt="" loading="lazy" decoding="async" />
       <i v-if="p.media[0]?.t === 'video'" class="play" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></i>
@@ -51,6 +56,7 @@ const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.
       <span class="lk" :class="{ on: p.liked }"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" :fill="p.liked ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /></svg>{{ p.likes }}</span>
     </div>
     <span v-if="p.status !== 'published' && p.mine" class="wait" data-testid="card-checking">{{ t('ps.st.checking') }}</span>
+    <span class="hint" aria-hidden="true">{{ t('pz.open_hint') }}</span>
   </router-link>
 </template>
 
@@ -84,4 +90,13 @@ const where = computed(() => [p.value.area, p.value.km != null ? kmName(p.value.
 .lk { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .lk.on { color: var(--red); }
 .wait { position: absolute; top: 8px; inset-inline-start: 8px; background: rgba(183, 121, 31, .92); color: #fff; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; }
+/* a mouse: the card lifts and says it opens (docs/PLAZA_PC_DESIGN.md §6) */
+.hint { display: none; }
+@media (hover: hover) and (min-width: 1024px) {
+  .pc { transition: transform .15s ease, box-shadow .15s ease; }
+  .pc:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(90, 40, 15, .16); }
+  .pc:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+  .hint { display: block; position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(36, 20, 12, .72); color: #fff; font-size: 12px; line-height: 22px; padding: 0 10px; border-radius: 999px; white-space: nowrap; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
+  .pc:hover .hint { opacity: 1; }
+}
 </style>

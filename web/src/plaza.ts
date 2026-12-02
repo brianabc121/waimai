@@ -63,6 +63,15 @@ export function chooseCity(id: number) {
 export const plazaPath = (c: PlazaCity) => c.slug ? `/plaza/${c.country.toLowerCase()}/${c.slug}` : '/plaza'
 
 export const plazaCities = () => get<PlazaCityList>(`/plaza/cities?${at()}&${lang()}`)
+// the city chosen here, for the left column of a page in the plaza on a
+// computer (docs/PLAZA_PC_DESIGN.md §5); the list is read once a visit
+let citiesOnce: Promise<PlazaCityList> | null = null
+export async function chosenCity(): Promise<PlazaCity | null> {
+  citiesOnce ??= plazaCities().catch(e => { citiesOnce = null; throw e })
+  const l = await citiesOnce
+  const all = l.countries.flatMap(c => c.cities).filter(c => c.open)
+  return all.find(x => x.id === plaza.city) ?? (l.current?.open ? l.current : null)
+}
 // far: what is past the city's circle, in its country (PLAZA_RADIUS_DESIGN §6.4)
 export function plazaFeed(id: number, q: { tab: string; topic: string; q: string; offset: number; far?: boolean }) {
   const p = new URLSearchParams({ tab: q.tab, topic: q.topic, q: q.q, offset: String(q.offset), lang: locale.value })
@@ -354,4 +363,11 @@ extend({
   // "晒一晒" on a finished order (§15)
   'pz.share_order': ['晒到附近广场，别人看了可以点“同款”', 'Show this order in the plaza nearby, where others can order the same'],
   'pz.share_go': ['晒一晒', 'Show it'],
+  // on a computer (docs/PLAZA_PC_DESIGN.md)
+  'pz.switch': ['切换', 'Change'],
+  'pz.open_hint': ['点开看详情', 'Open'],
+  'pz.ov_prev': ['上一条', 'Previous'], 'pz.ov_next': ['下一条', 'Next'],
+  'pz.zoom': ['看大图', 'View larger'],
+  'pz.back_plaza': ['返回广场', 'Back to the plaza'],
+  'pz.fresh': ['有 {n} 条新动态，点这里看', '{n} new posts · show them'],
 })

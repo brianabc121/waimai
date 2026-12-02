@@ -8461,5 +8461,12 @@
  "sx.m_never": "Aún no",
  "sx.m_said": "Lo que dijo la IA:",
  "sx.m_none": "En las últimas semanas la plataforma aún no ha preguntado por tu ciudad.",
- "sx.m_hint": "Cada domingo la plataforma hace estas preguntas a una IA que busca en la web; toca una fila para ver qué dijo de tu tienda. Las respuestas cambian cada vez, así que mira la tendencia de varias semanas. Completar «Qué tan completa está tu tienda» y pedir reseñas a tus clientes aumenta las posibilidades de que te mencionen."
+ "sx.m_hint": "Cada domingo la plataforma hace estas preguntas a una IA que busca en la web; toca una fila para ver qué dijo de tu tienda. Las respuestas cambian cada vez, así que mira la tendencia de varias semanas. Completar «Qué tan completa está tu tienda» y pedir reseñas a tus clientes aumenta las posibilidades de que te mencionen.",
+ "pz.switch": "Cambiar",
+ "pz.open_hint": "Abrir",
+ "pz.ov_prev": "Anterior",
+ "pz.ov_next": "Siguiente",
+ "pz.zoom": "Ver más grande",
+ "pz.back_plaza": "Volver a la plaza",
+ "pz.fresh": "{n} publicaciones nuevas · ver"
 }

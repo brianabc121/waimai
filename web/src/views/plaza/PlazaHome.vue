@@ -9,10 +9,11 @@
 // this is 动态; 二手闲置 and 求职招聘 are /market and /jobs. A city is read
 // 100 km around its middle; once that is all, what is farther in its country
 // follows under a line (docs/PLAZA_RADIUS_DESIGN.md §6.2, §6.4).
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { chooseCity, plaza, plazaCities, plazaError, plazaFeed, plazaPath, PLAZA_TOPICS, topicName, type PlazaCity, type PlazaCityList } from '../../plaza'
+import { over, overList } from '../../plazaOverlay'
 import type { FeedPost } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { fx, note, signedIn } from '../feed/feed'
@@ -75,6 +76,18 @@ async function loadFar() {
   if (n === seq) far.busy = false
 }
 const next = () => state.more ? load(false) : far.more ? loadFar() : undefined
+// the window over the list goes through it in this order (docs/PLAZA_PC_DESIGN.md §7)
+watch(() => [state.posts.length, far.posts.length, state.more, far.more], () => {
+  overList('plaza', [...state.posts, ...far.posts].map(p => p.id), state.more || far.more ? next : undefined)
+})
+// under the city's name on a computer: what the city takes in
+const cityNote = computed(() => {
+  const c = city.value
+  if (!c) return ''
+  const parts = [t('pz.radius', { km: c.radius_km }), t('pz.stores_n', { n: c.stores })]
+  if (c.places && c.places.length > 1) parts.unshift(t('pz.places', { list: c.places.slice(0, 3).join(t('pz.sep')), n: c.places.length }))
+  return parts.join(' · ')
+})
 watch(() => [ask.tab, ask.topic, ask.q].join('|'), () => { window.scrollTo({ top: 0 }); void load(true) })
 
 function pickCity(c: PlazaCity) {
@@ -122,6 +135,31 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => watcher?.disconnect())
 
+// kept while one looks at a post (App.vue): back here it is as it was. After
+// ten minutes away the first page is read again; what is new is offered on
+// top rather than pushing the list down (docs/PLAZA_PC_DESIGN.md §13)
+let left = 0, seenAt = ''
+const fresh = ref(0)
+onDeactivated(() => { left = Date.now() })
+onActivated(async () => {
+  document.title = t('pz.title')
+  // come back by a link that asks for a topic or a tab: that one
+  const q = route.query
+  if (seenAt && route.fullPath !== seenAt) {
+    if (typeof q.topic === 'string' && q.topic !== ask.topic) ask.topic = q.topic
+    if (typeof q.tab === 'string' && q.tab !== ask.tab) ask.tab = q.tab
+  }
+  seenAt = route.fullPath
+  const c = city.value
+  if (!left || Date.now() - left < 10 * 60e3 || !c || state.busy) return
+  left = 0
+  try {
+    const p = await plazaFeed(c.id, { ...ask, offset: 0 })
+    fresh.value = p.posts.filter(x => !state.posts.some(y => y.id === x.id)).length
+  } catch { /* the list stands */ }
+})
+function showFresh() { fresh.value = 0; window.scrollTo({ top: 0 }); void load(true) }
+
 // someone blocked from a post's sheet goes from the list too
 watch(() => fx.blocked, h => { if (h) state.posts = state.posts.filter(p => p.author.handle !== h) })
 
@@ -139,16 +177,19 @@ const login = () => signedIn(router)
 </script>
 
 <template>
-  <PlazaFrame channel="feed" data-testid="plaza" :data-city="city?.id" :where="city?.name ?? t('pz.choose_city')" where-id="plaza-city" :country="city?.country"
+  <PlazaFrame channel="feed" data-testid="plaza" :data-city="city?.id" :where="city?.name ?? t('pz.choose_city')" where-id="plaza-city" :where-note="cityNote" :country="city?.country"
     v-model="typed" :query="ask.q" :placeholder="t('pz.search_ph')" search-id="plaza-search" @search="search" @clear="clearSearch" @where="choosing = true">
-    <div class="pz-sub">
+    <template #sort>
       <div class="pz-seg" role="tablist">
         <button v-for="k in tabs" :key="k" type="button" role="tab" :aria-selected="ask.tab === k" :class="{ on: ask.tab === k }" :data-tab="k" @click="ask.tab = k">{{ t('pz.t.' + k) }}</button>
       </div>
-    </div>
-    <nav class="pz-chips">
-      <button v-for="k in PLAZA_TOPICS" :key="k" type="button" :class="{ on: ask.topic === k }" :data-topic="k || 'all'" @click="ask.topic = k">{{ topicName(k) }}</button>
-    </nav>
+    </template>
+    <template #tools>
+      <nav class="pz-chips">
+        <button v-for="k in PLAZA_TOPICS" :key="k" type="button" :class="{ on: ask.topic === k }" :data-topic="k || 'all'" @click="ask.topic = k">{{ topicName(k) }}</button>
+      </nav>
+    </template>
+    <button v-if="fresh" type="button" class="fresh" data-testid="plaza-fresh" @click="showFresh">{{ t('pz.fresh', { n: fresh }) }}</button>
 
     <div v-if="banner" class="pz-note" data-testid="plaza-banner">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>{{ banner }}</div>
@@ -176,11 +217,13 @@ const login = () => signedIn(router)
       <span v-else-if="state.posts.length + far.posts.length > 6" class="muted small">{{ t('pz.end') }}</span>
     </div>
 
-    <template #after>
+    <template #act>
       <button type="button" class="pz-fab" data-testid="plaza-write" @click="write">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></svg>{{ t('pz.write') }}</button>
+    </template>
+    <template #after>
       <PlazaCities v-if="choosing && cities" :list="cities" :chosen="city?.id ?? 0" @pick="pickCity" @close="choosing = false" />
-      <FeedDialogs />
+      <FeedDialogs v-if="!over.open" />
     </template>
   </PlazaFrame>
 </template>
@@ -190,5 +233,6 @@ const login = () => signedIn(router)
 .farline::before, .farline::after { content: ""; flex: 1; height: 1px; background: #dccbb4; }
 .end { display: grid; place-items: center; padding: 18px 0 8px; min-height: 20px; }
 .quiet { padding: 34px 0; }
+.fresh { justify-self: center; border: 0; border-radius: 999px; background: var(--red); color: #fff; font-size: 13px; font-weight: 600; padding: 6px 16px; cursor: pointer; box-shadow: 0 3px 10px rgba(143, 37, 27, .25); }
 .ill { margin-bottom: 2px; }
 </style>
