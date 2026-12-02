@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>服务行业通用方法效果图</title>
+<link rel="stylesheet" href="../booking-prototype/proto.css" />
+<link rel="stylesheet" href="service.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 服务行业通用方法 · 效果图原型。?s=1..12 每一张图（docs/SERVICE_DESIGN.md）。店名、人名、价格都是示意数据。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.8),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  x: sv('<path d="M6 6l12 12M18 6 6 18"/>', 12, 3),
+  pin: (s = 15) => sv('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  cal: (s = 16) => sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', s, 2),
+  chat: (s = 18) => sv('<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>', s, 1.9),
+  phone: (s = 16) => sv('<path d="M6 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6.5 6.5l1.5-2 4 1.5v3a2 2 0 0 1-2 2C10.5 20 4 13.5 4 5.5a2 2 0 0 1 2-2z"/>', s, 1.9),
+  nav: (s = 18) => sv('<path d="M4 11 20 4l-7 16-2-7z"/>', s, 2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>', s, 2),
+  user: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  users: (s = 16) => sv('<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.9-3.1 3.2-4.7 6-4.7s5.1 1.6 6 4.7"/><circle cx="16.5" cy="9" r="2.6"/><path d="M16 14.6c2.4.1 4.2 1.6 5 4.4"/>', s, 1.9),
+  warn: sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', 14, 2),
+  shield: (s = 16) => sv('<path d="M12 3.5 19 6v5.5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="m9 12 2 2 4-4"/>', s, 1.9),
+  play: sv('<path d="M7 5v14l12-7z"/>', 13, 2.2),
+  stop: sv('<rect x="6" y="6" width="12" height="12" rx="1.5"/>', 13, 2.2),
+  edit: sv('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14, 2),
+  bed: (s = 16) => sv('<path d="M3 18V7M3 13h18v5M21 18v-3a3 3 0 0 0-3-3h-7v1"/><circle cx="7" cy="10.5" r="1.8"/>', s, 1.9),
+  qr: (s = 18) => sv('<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>', s, 1.8),
+  sos: (s = 16) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 16h.01"/>', s, 2.2),
+}
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+const tabs = (on) => `<nav class="tabs5">${[['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']].map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${sv(tabIcons[k], 22, 1.7)}${n}</a>`).join('')}</nav>`
+const sb = (light, t = '15:10') => `<div class="sb${light ? ' light' : ''}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner) => `<div class="phone">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const bar = (t, r = '', light) => `<div class="bar${light ? ' light' : ''}"><span>${I.back}</span><b>${t}</b><span class="r">${r}</span></div>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames">${inner}</div></div>`
+const P = (n, d = 0) => '₱' + Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+
+// 技师（按摩店“静心 Spa 足道”）
+const ST = {
+  lily: { n: 'Lily', lv: '高级技师', l: 3, c: '#8f251b', g: 'f', r: '4.9', d: '9 年 · 擅长肩颈、运动按摩' },
+  anna: { n: 'Anna', lv: '技师', l: 1, c: '#c9862b', g: 'f', r: '4.8', d: '5 年 · 足底、泰式' },
+  ben: { n: 'Ben', lv: '高级技师', l: 3, c: '#2f7d4f', g: 'm', r: '4.8', d: '10 年 · 深层组织、推拿' },
+  mei: { n: 'Mei', lv: '技师', l: 1, c: '#5b4b8a', g: 'f', r: '4.7', d: '4 年 · 足底、精油' },
+  rio: { n: 'Rio', lv: '技师', l: 1, c: '#2b6c8f', g: 'm', r: '4.6', d: '3 年 · 足底、肩颈' },
+  joy: { n: 'Joy', lv: '实习技师', l: 1, c: '#9a6b3f', g: 'f', r: '—', d: '实习 · 足底' },
+}
+const av = (k, s) => `<span class="av" style="background:${ST[k].c}${s ? `;width:${s}px;height:${s}px;font-size:${Math.round(s * .4)}px` : ''}">${ST[k].n[0]}</span>`
+const lv = (k) => `<span class="lv l${ST[k].l}">${ST[k].lv}</span>`
+const gd = (k) => ST[k].g === 'f' ? '<span class="gender f">女</span>' : '<span class="gender m">男</span>'
+
+// 商家后台左侧导航（按行业模板换）
+function side(on, shop, sub, groups) {
+  let h = `<aside class="side"><div class="shop">${shop}<small>${sub}</small></div>`
+  for (const [g, subs, nw] of groups) {
+    if (!subs) { h += `<div class="it ${g === on ? 'on' : ''}">${g}${nw ? `<span class="nw">${nw}</span>` : ''}</div>`; continue }
+    h += `<div class="gp">${g}${nw ? `<span class="nw" style="margin-left:auto;font-size:10px;background:#a02c20;border-radius:7px;padding:0 5px">${nw}</span>` : ''}</div>`
+    h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const SPA = ['静心 Spa 足道', '按摩足疗 · Makati · 店主', [['首页'], ['预约', ['房态和排钟', '预约日历', '到店排队', '排班'], '新'], ['订单'], ['服务项目'], ['客户管理'], ['消息'], ['店铺装修'], ['市场营销'], ['财务', ['核款', '账单', '对账', '业绩提成']], ['员工'], ['设置', ['经营', '房间和床位', '预约规则']]]]
+const pcx = (nav, on, inner, cls = '') => `<div class="pc ${cls}">${side(on, ...nav)}<div class="main">${inner}</div></div>`
+
+const S = {}
+
+// ===================== 01 开店选行业和模板 =====================
+S[1] = () => {
+  const pickInd = phone(`${sb()}${bar('免费开店', '2 / 3')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><h4>行业</h4><div class="ind sm">
+      ${[['🍜', '餐饮'], ['🛒', '零售超市'], ['💇', '美容美发', 'on'], ['🧹', '家政保洁', 'later'], ['🧘', '健身瑜伽', 'later'], ['📚', '教育培训', 'later'], ['🚗', '洗车汽修', 'later'], ['🎱', '台球 KTV', 'later'], ['📷', '摄影写真', 'later']].map(([i, n, c]) => `<span class="${c || ''}"><i>${i}</i>${n}${c === 'later' ? '<small>第四批</small>' : ''}</span>`).join('')}</div></div>
+    <div class="cc" style="padding:10px 12px"><h4>美容美发里是哪种</h4><div class="ind sm">
+      ${[['💈', '理发美发'], ['💅', '美甲美睫'], ['🧖', '美容护肤'], ['💆', '按摩足疗 SPA', 'on'], ['🐶', '宠物美容'], ['✨', '其他服务']].map(([i, n, c]) => `<span class="${c || ''}"><i>${i}</i>${n}</span>`).join('')}</div>
+      <div class="sub" style="margin-top:6px">按这一行的习惯准备好叫法、功能、后台首页、示例服务，以后都能改。</div></div>
+    <div class="cc" style="padding:10px 12px"><h4>经营方式</h4>
+      <div class="row" style="font-size:14px;padding:4px 0"><span class="radio on">${I.check(11)}</span>预约到店<span class="chip gd">默认</span></div>
+      <div class="row" style="font-size:14px;padding:4px 0"><span class="radio"></span>外卖配送（卖精油、护理品）</div>
+      <div class="row" style="font-size:14px;padding:4px 0;color:#b3a595"><span class="radio"></span>上门服务<span class="chip">第四批 · 按摩要平台审核</span></div></div>
+    <div style="margin-top:auto"><span class="cta full" style="display:flex">下一步：在地图上标地址</span></div>
+  </div>`)
+  const t = (ok, a, b = '') => `<div class="t"><span class="ck ${ok ? '' : 'no'}">${ok ? I.check(12) : '–'}</span><div class="grow"><b>${a}</b>${b ? `<div class="sub" style="font-size:12px;color:var(--muted)">${b}</div>` : ''}</div></div>`
+  const preview = phone(`${sb()}${bar('按摩足疗 SPA 模板')}
+  <div class="pb">
+    <div class="cc" style="background:linear-gradient(135deg,#fff7e6,#fde8c2);border:1px solid #efd29a"><div class="row"><span style="font-size:30px">💆</span><div><b style="font-size:16px">按摩足疗 SPA</b><div class="sub" style="font-size:12px;color:var(--muted)">服务人员叫“技师” · 后台首页“房态和排钟”</div></div></div></div>
+    <div class="cc"><h4>会帮你打开</h4><div class="tmpl">
+      ${t(1, '服务按时长卖', '足底 60 / 90 分钟，全身推拿 60 / 90 / 120 分钟')}
+      ${t(1, '房间和床位', '一次服务占一位技师 + 一张床，两样都不会约重')}
+      ${t(1, '两位一起约', '情侣、朋友同时开始，优先排双人房')}
+      ${t(1, '顾客可选男 / 女技师')}
+      ${t(1, '点钟、轮钟、加钟', '轮钟默认“先下钟先上钟”，点钟费默认 ₱0')}
+      ${t(1, '首次来填健康问卷', '怀孕、高血压、近期手术……技师上钟前看到')}
+      ${t(0, '外卖、上门', '需要时在“设置 → 经营”打开')}</div></div>
+    <div class="note">${I.info}<span>在新加坡、菲律宾开按摩店，开店引导多一步“填执照号”，平台核对后店铺才在商城出现。</span></div>
+  </div>`)
+  const guide = phone(`${sb(true)}<div class="bar light"><span>${I.back}</span><b>开店引导 · 第 4 步</b><span class="r">4 / 9</span></div>
+  <div class="pb">
+    <div class="cc"><h4>加房间和床位</h4><div class="sub" style="margin-bottom:8px">顾客约的时候系统自动分房间。先按常见的建，以后在“设置 → 房间和床位”改。</div>
+      ${[['单人房', '1 张按摩床', 3], ['双人房', '2 张床，两位一起约优先排这里', 1], ['足疗位', '大厅沙发，足底按摩用', 6], ['VIP 房', '房费 +₱200（选填）', 0]].map(([n, d, v]) => `<div class="row" style="padding:9px 0;border-bottom:1px solid #f1e6d6">${I.bed(20)}<div class="grow"><b style="font-size:14.5px">${n}</b><div class="sub" style="font-size:12px;color:var(--muted)">${d}</div></div><span class="stepper"><span>−</span><b>${v}</b><span>+</span></span></div>`).join('')}</div>
+    <div class="cc"><h4>示例服务（点一下就加上）</h4>
+      ${[['足底按摩', '60 分 ₱400 · 90 分 ₱550'], ['全身推拿', '60 分 ₱600 · 90 分 ₱900 · 120 分 ₱1,150'], ['肩颈放松', '30 分 ₱300'], ['加钟', '30 分 ₱250 · 只能服务中加']].map(([n, d]) => `<div class="row" style="padding:7px 0;border-bottom:1px solid #f1e6d6"><div class="grow"><b style="font-size:14px">${n}</b><div class="sub" style="font-size:12px;color:var(--muted)">${d}</div></div><span class="btnw">${I.plus(12)}加上</span></div>`).join('')}</div>
+    <div style="margin-top:auto"><span class="cta full" style="display:flex">建好了，下一步：加技师和排班</span></div>
+  </div>`)
+  return board('01 · 开店选行业，模板帮你准备好',
+    '服务行业的差别只在“卖什么、占用谁和什么、几位顾客、在哪做、怎么算钱、顾客怎么来”这几个答案上。开店选到细类，系统按这一行的习惯打开对应的功能、换叫法和后台首页，示例服务一键加上。第一批先开美业五类（美发、美甲、美容、按摩足疗、宠物美容），其他行业第四批。',
+    col(pickInd, '<span class="tagn">选行业</span>美容美发再分细类；其他行业第四批随对应功能一起开') +
+    col(preview, '<span class="tagn">模板预览</span>告诉店主这一行会打开什么；店主不用懂“积木”') +
+    col(guide, '<span class="tagn">开店引导</span>按摩模板多一步“加房间和床位”，示例服务一键加'))
+}
+
+// ===================== 02 顾客约按摩 =====================
+S[2] = () => {
+  const store = phone(`${sb()}<div class="shead"><div class="top">${I.back}<b></b></div></div>
+  <div class="scard"><div class="hd"><span class="logo">静</span><div class="grow"><h3>静心 Spa 足道</h3><div class="meta">按摩足疗 · Legazpi Village, Makati · 0.6km</div></div></div>
+    <div class="row" style="gap:6px;margin-top:6px"><span class="chip ok">${I.cal(12)}可在线预约</span><span class="chip gd">双人房</span><span class="chip">${I.shield(12)}已登记执照</span></div></div>
+  <div class="stabs"><b>服务</b><span>技师</span><span>评价</span><span>动态</span><span>商家</span></div>
+  <div class="pb" style="padding-top:8px">
+    <div class="cc" style="padding:4px 12px">
+      <div class="svc"><span class="ic" style="background:#f6e6cc">🦶</span><div class="grow"><div class="nm">足底按摩</div><div class="durs"><span>60 分 <b>${P(400)}</b></span><span>90 分 <b>${P(550)}</b></span></div></div><span class="add off">${I.plus(13)}</span></div>
+      <div class="svc"><span class="ic" style="background:#fbe0d8">💆</span><div class="grow"><div class="nm">全身推拿</div><div class="durs"><span>60 分 <b>${P(600)}</b></span><span class="on">90 分 ${P(900)}</span><span>120 分 <b>${P(1150)}</b></span></div></div><span class="add on">${I.check(13)}</span></div>
+      <div class="svc"><span class="ic" style="background:#dcefe4">🌿</span><div class="grow"><div class="nm">精油 SPA</div><div class="durs"><span>90 分 <b>${P(1300)}</b></span></div><div class="dt" style="margin-top:3px">只能约单人房或双人房</div></div><span class="add off">${I.plus(13)}</span></div>
+      <div class="svc"><span class="ic" style="background:#e8dcef">🙆</span><div class="grow"><div class="nm">肩颈放松</div><div class="durs"><span>30 分 <b>${P(300)}</b></span></div></div><span class="add off">${I.plus(13)}</span></div>
+    </div>
+    <div class="note">${I.info}<span>加钟在服务中跟技师说就行，不用提前约。</span></div>
+  </div>
+  <div class="foot"><div class="grow"><div class="sub" style="font-size:12px;color:var(--muted)">全身推拿 90 分</div><b style="color:var(--red);font-size:18px">${P(900)} 起</b></div><span class="cta">选技师</span></div>`)
+  const pk = (k, price, extra = '') => `<div class="pick ${k === 'lily' ? 'on' : ''}">${av(k)}<div class="grow"><div class="nm">${ST[k].n} ${gd(k)} ${lv(k)} <span style="color:#d4a64a;font-size:12px">★${ST[k].r}</span></div><div class="ds">${ST[k].d}${extra}</div></div><span class="pr">${P(price)}</span><span class="radio ${k === 'lily' ? 'on' : ''}">${k === 'lily' ? I.check(11) : ''}</span></div>`
+  const who = phone(`${sb()}${bar('选技师', '2 / 3')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><div class="row"><b style="font-size:14px">约几位</b><span class="sp"></span><div class="seg" style="width:150px"><span>1 位</span><span class="on">2 位</span></div></div>
+      <div class="gtabs" style="margin-top:9px"><span class="on">第 1 位 · 张女士<br><small>全身推拿 90 分</small></span><span>第 2 位 · 朋友<br><small>足底按摩 60 分</small></span></div></div>
+    <div class="cc" style="padding:8px 12px"><div class="row" style="margin-bottom:4px"><b style="font-size:14px">技师</b><span class="sp"></span><div class="seg" style="width:190px"><span>不限</span><span class="on">女技师</span><span>男技师</span></div></div>
+      <div class="pick any"><span class="av">不指定</span><div class="grow"><div class="nm">店里安排（轮钟）</div><div class="ds">按基础价，谁先空谁做</div></div><span class="pr">${P(900)}</span><span class="radio"></span></div>
+      ${pk('lily', 1050, ' · 点钟 +₱150')}
+      ${pk('anna', 950, ' · 点钟 +₱50')}
+      ${pk('mei', 950, ' · 点钟 +₱50')}
+      <div class="sub" style="font-size:12px;color:var(--muted);padding-top:6px">只列女技师。指定某位叫“点钟”：高级技师 +₱100，店里点钟费 +₱50。</div></div>
+    <div class="note">${I.info}<span>第 2 位朋友选了“不指定”，店里会安排一位空着的技师，按基础价。</span></div>
+  </div>
+  <div class="foot"><div class="grow"><div class="sub" style="font-size:12px;color:var(--muted)">2 位 · 预计</div><b style="color:var(--red);font-size:18px">${P(1450)}</b></div><span class="cta">选时间</span></div>`)
+  const time = phone(`${sb()}${bar('选时间', '3 / 3')}
+  <div class="pb">
+    <div class="days">${[['今天', 2], ['周三', 3, 'on'], ['周四', 4], ['周五', 5], ['周六', 6, 'full'], ['周日', 7]].map(([w, d, c]) => `<div class="d ${c || ''}">${w}<b>${d}</b>12月</div>`).join('')}</div>
+    <div class="cc"><div class="sub" style="margin-bottom:8px">两位同时开始 · Lily 有空、双人房有空的时间</div>
+      <div class="slots">${['14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30'].map((s, i) => `<span class="${[0, 1, 4, 9].includes(i) ? 'x' : s === '15:30' ? 'on' : ''}">${s}</span>`).join('')}</div></div>
+    <div class="cc"><div class="row"><b style="font-size:15px">12 月 3 日 周三 15:30</b><span class="sp"></span><span class="chip gd">${I.bed(12)} 双人房</span></div>
+      <div class="ln2"><span class="av" style="background:#8f251b;width:30px;height:30px;font-size:12px">L</span><div><div class="nm">第 1 位 · 全身推拿 90 分</div><div class="ds">Lily · 点钟 · 15:30–17:00</div></div><span class="pr">${P(1050)}</span></div>
+      <div class="ln2"><span class="av" style="background:#fbe7b3;color:var(--red);width:30px;height:30px;font-size:12px">店</span><div><div class="nm">第 2 位 · 足底按摩 60 分</div><div class="ds">店里安排 · 15:30–16:30</div></div><span class="pr">${P(400)}</span></div>
+      <div class="kv tot"><span>预计</span><b>${P(1450)}</b></div>
+      <div class="sub" style="font-size:12px;color:var(--muted)">到店结账，以实际为准；有到店活动结账时自动减。</div></div>
+    <div class="warnbox"><b>${I.warn} 第一次来，请花 1 分钟填健康问卷</b><span>约好以后在预约详情里填，技师上钟前会看到。</span></div>
+  </div>
+  <div class="foot"><div class="grow"><div class="sub" style="font-size:12px;color:var(--muted)">12 月 3 日 15:30 · 2 位</div><b style="color:var(--red);font-size:18px">${P(1450)}</b></div><span class="cta">确认预约</span></div>`)
+  return board('02 · 顾客约按摩：时长档、男 / 女技师、点钟、两位一起',
+    '服务写清每个时长的价钱（时长档就是一个必选规格）。约几位选 2，每位各选服务和技师；可以只看女技师或男技师。指定某位叫“点钟”，按他的级别价，店里设了点钟费再加；不指定按基础价，店里轮钟安排。时间只列技师和房间都有空的；两位同时开始优先排双人房。',
+    col(store, '<span class="tagn">店铺页</span>每个服务列出时长档和价钱；店铺显示“已登记执照”') +
+    col(who, '<span class="tagn">选技师</span>第 1 位点钟 Lily（₱900 + 高级 ₱100 + 点钟费 ₱50）；第 2 位不指定') +
+    col(time, '<span class="tagn">选时间</span>两位同时开始，系统留好双人房；首次来提示填健康问卷'))
+}
+
+// ===================== 03 房态和排钟 =====================
+S[3] = () => {
+  const room = (cls, nm, kind, st, body = '', pct) => `<div class="room ${cls}"><div class="nm">${nm}<small>${kind}</small></div><div class="st">${st}</div>${body}${pct != null ? `<div class="bar2"><i style="width:${pct}%"></i></div>` : ''}</div>`
+  const rooms = `<div class="rooms">
+    ${room('busy', '1 号', '单人房', '上钟 · 15:50 下钟', '<div>Ben · 黄先生<br>全身推拿 90 分 · 点钟</div>', 67)}
+    ${room('busy', '2 号', '单人房', '上钟 · 15:25 下钟', '<div>Lily · 陈太太<br>精油 SPA 90 分 · 点钟</div>', 94)}
+    ${room('clean', '3 号', '单人房', '待清洁 · 还要 4 分钟', '<div>Mei 15:12 下钟</div>')}
+    <div class="room bk two"><div class="nm">双人房 A<small>2 张床</small></div><div class="st">15:30 已预约 · 张女士 2 位（已到店）</div><div class="beds"><div>床 1：Lily 点钟<br>全身推拿 90 分</div><div>床 2：Mei（店里安排）<br>足底按摩 60 分</div></div><div class="omuted" style="margin-top:2px">Lily 15:25 下钟后接</div></div>
+    ${room('busy', '足疗 1', '足疗位', '上钟 · 15:40 下钟', '<div>Rio · 刘先生<br>足底 60 分 · 轮钟</div>', 50)}
+    ${room('busy', '足疗 2', '足疗位', '上钟 · 16:05 下钟', '<div>Joy · 吴小姐<br>足底 90 分 · 轮钟</div>', 39)}
+    ${room('free', '足疗 3', '足疗位', '空闲')}
+    ${room('free', '足疗 4', '足疗位', '空闲 · 推荐给 A015')}
+    ${room('free', '足疗 5', '足疗位', '空闲')}
+    ${room('off', 'VIP 房', '单人房', '停用 · 空调维修到 12/5')}
+  </div>`
+  const tq = (n, k, st, cls = '', tag = '') => `<div class="t ${cls}">${n ? `<span class="no">${n}</span>` : '<span style="width:20px"></span>'}${av(k, 28)}<div class="grow"><div class="row" style="gap:5px"><b>${ST[k].n}</b>${gd(k)}${lv(k)}</div><div class="omuted">${st}</div></div>${tag}</div>`
+  const queue = `<div class="ocard" style="padding:10px 12px"><div class="row"><h3>技师排钟</h3><span class="omuted">轮钟：先下钟先上钟 · 点钟不占轮</span></div>
+    <div class="tq" style="margin-top:8px">
+      ${tq(1, 'anna', '空闲 25 分钟（14:55 下钟）· 今天轮钟 3 点钟 1', 'next', '<span class="otag ok">下一个轮钟</span>')}
+      ${tq(2, 'mei', '空闲 8 分钟（15:12 下钟）· 15:30 有预约（双人房 A）', '', '<span class="otag warn">有约</span>')}
+      ${tq(3, 'rio', '足疗 1 上钟到 15:40', 'busy', '<span class="otag bad">上钟</span>')}
+      ${tq(4, 'joy', '足疗 2 上钟到 16:05', 'busy', '<span class="otag bad">上钟</span>')}
+      ${tq('', 'ben', '1 号房 · 点钟 · 15:50 下钟', 'busy', '<span class="otag bad">点钟</span>')}
+      ${tq('', 'lily', '2 号房 · 点钟 · 15:25 下钟 → 15:30 双人房 A', 'busy', '<span class="otag bad">点钟</span>')}
+    </div>
+    <div class="omuted" style="margin-top:6px">点钟的人不排进轮钟队；下钟以后按下钟时间排到队尾。加钟不算新的一轮。</div></div>`
+  const wait = `<div class="ocard" style="padding:10px 12px"><div class="row"><h3>等候</h3><span class="omuted">3 组 · 5 位</span><span class="sp"></span><span class="ob sm">${I.plus(12)}新客人</span></div>
+    <div class="wq" style="margin-top:4px">
+      <div class="w" style="background:#f2faf5;border-radius:8px;padding:7px 8px"><span class="n">A015</span><div class="grow"><b>直接来 · 1 位</b> · 足底 60 分 · 不限男女<div class="omuted">等了 6 分钟</div></div></div>
+      <div class="ocard" style="padding:8px 10px;margin:6px 0;background:#f2faf5;border-color:#bfe0cb"><b style="color:#1f6a3a">推荐：Anna · 足疗 4</b><div class="omuted" style="margin:2px 0 6px">轮钟第一位、会足底、17:00 前没预约</div><div class="row" style="gap:6px"><span class="ob pri sm">${I.play} 上钟</span><span class="ob sm">换人</span><span class="ob sm">换位</span><span class="ob sm">跳过 Anna（写原因）</span></div></div>
+      <div class="w"><span class="n">15:30</span><div class="grow"><b>张女士 · 2 位</b> · 预约 · 已到店<div class="omuted">双人房 A · Lily 点钟 + Mei · 健康问卷：已填（有提醒）</div></div><span class="otag warn">等 Lily</span></div>
+      <div class="w"><span class="n">A016</span><div class="grow"><b>直接来 · 1 位</b> · 全身推拿 90 分 · <span class="gender f">要女技师</span><div class="omuted">预计 16:20（会推拿的女技师：Anna 做完 A015 16:20、Mei 16:30、Lily 17:00；Joy 实习不做推拿）</div></div></div>
+    </div></div>`
+  return board('03 · 按摩足疗的后台首页：房态和排钟（第二批，第一批先用预约日历）',
+    '一个屏三块：房间和床位现在什么状态（上钟中写技师、顾客、几点下钟；下钟后自动“待清洁”）、技师轮钟队（先下钟先上钟，点钟的不排队）、等候的人（预约已到店的和直接来的）。选一组等候的人，系统按轮钟、技能、性别、后面有没有约，推荐“技师 + 房间”，前台点“上钟”就开单。和预约日历是同一份数据。',
+    col(pcx(SPA, '房态和排钟', `<div class="ohd"><div><h1>房态和排钟</h1><p>12 月 3 日 周三 15:20 · 在店 8 位 · 空闲技师 2 · 空房 3</p></div><span class="sp"></span><span class="oseg"><span class="on">房态</span><span>预约日历</span></span><span class="ob">${I.qr(14)}门口取号码</span></div>
+      <div style="display:flex;gap:12px;min-height:0;flex:1"><div style="flex:1;display:flex;flex-direction:column;gap:10px;min-width:0">${rooms}<div class="legend"><span><i style="--c:#1f7a35;--bgc:#effaf2"></i>空闲</span><span><i style="--c:#8f251b;--bgc:#a02c20"></i>上钟中（金条是进度）</span><span><i style="--c:#d99a1e;--bgc:#fff6df"></i>已预约</span><span><i style="--c:#b5ab9e;--bgc:#eeeae4"></i>待清洁</span><span><i style="--c:#ddd;--bgc:repeating-linear-gradient(135deg,#efe9df,#efe9df 3px,#f6f2ea 3px,#f6f2ea 6px)"></i>停用</span></div>${wait}</div>
+      <div style="width:380px;flex:none;display:flex;flex-direction:column;gap:10px">${queue}</div></div>`, 'h900'),
+      '<span class="tagn">房态和排钟</span>直接来的客人一键派；有预约的人到店了显示在等候里；VIP 房停用的时间段顾客约不到'))
+}
+
+// ===================== 04 到店服务单：上钟、加钟、两位、小费 =====================
+S[4] = () => {
+  const ln = (k, name, who, tags, price, st) => `<div class="ln3"><div class="nm">${k ? av(k, 26) : '<span class="av" style="background:#fbe7b3;color:var(--red);width:26px;height:26px;font-size:11px">店</span>'}${name}</div><div class="pr">${price}</div><div class="ds">${who}${tags}<span class="sp"></span>${st}</div></div>`
+  const pad = `<div class="pad"><div class="padbar"><span>${I.back}</span><b>Visit-8</b><span class="otag warn">上钟中</span><span class="omuted">到店服务 · 双人房 A · 15:32 上钟 · 预约 12 月 3 日 15:30</span><span class="sp"></span><span class="ob sm">${I.chat(13)}消息</span><span class="ob sm">资料卡</span></div>
+  <div style="display:flex;flex:1;min-height:0">
+    <div style="flex:1;padding:12px 16px;display:flex;flex-direction:column;gap:9px;min-width:0">
+      <div class="ocard" style="padding:9px 12px;display:flex;gap:10px;align-items:center"><b style="font-size:16px">张女士 + 朋友</b><span class="omuted">会员 000412 · 来过 3 次</span><span class="sp"></span><span class="otag warn">问卷提醒：孕期 18 周，不按腰腹</span></div>
+      <div class="ocard" style="padding:4px 14px">
+        <div class="omuted" style="padding-top:8px"><b style="color:#2b211c">第 1 位 · 张女士</b> · 床 1</div>
+        ${ln('lily', '全身推拿', 'Lily 高级技师 · ', '<span class="otag new">点钟</span><span class="otag off">90 分钟 +₱300</span><span class="otag off">高级技师 +₱100</span><span class="otag off">点钟费 +₱50</span>', '₱1,050.00', '<span class="otag bad">15:32–17:02</span>')}
+        ${ln('lily', '加钟 30 分钟', 'Lily · ', '<span class="otag new">算点钟</span><span class="omuted">不收点钟费</span>', '₱250.00', '<span class="otag warn">17:02–17:32</span>')}
+        <div class="omuted" style="padding-top:8px;border-top:1px dashed #e3d3bb"><b style="color:#2b211c">第 2 位 · 朋友</b> · 床 2</div>
+        ${ln('mei', '足底按摩 60 分钟', 'Mei 技师 · ', '<span class="otag off">店里安排 · 轮钟</span>', '₱400.00', '<span class="otag bad">15:32–16:32</span>')}
+        <div class="row" style="gap:6px;padding:9px 0"><span class="ob sm">${I.plus(12)}加钟</span><span class="ob sm">${I.plus(12)}加服务 / 商品</span><span class="ob sm">换技师</span><span class="ob sm">换房间</span><span class="ob sm">${I.stop} 下钟</span></div>
+      </div>
+      <div class="ocard" style="padding:10px 12px;background:#f2faf5;border-color:#bfe0cb"><b class="row" style="color:#1f6a3a;gap:5px">${I.check(13)} 加钟 30 分钟：Lily 17:32 前没有预约，双人房 A 18:00 前空着</b><div class="omuted" style="margin-top:3px">有冲突时会提示换房间或改后面的预约；加钟进同一张单，按现价，活动在结账时按整单算。</div></div>
+      <div class="onote">${I.info}<span>两位一张单，一起结账；每行记第几位、哪位技师、哪张床。技师手机 16:52 提醒“还剩 10 分钟，问问要不要加钟”。</span></div>
+    </div>
+    <div style="width:400px;flex:none;border-left:1px solid var(--o-line);background:#fffdf9;padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+      <h3 style="font-size:17px">结账</h3>
+      <div class="kv"><span>小计（3 行）</span><b>₱1,700.00</b></div>
+      <div class="kv"><span>到店活动 满 1,000 减 100</span><b style="color:var(--red)">−₱100.00</b></div>
+      <div class="kv tot"><span>应付</span><b>₱1,600.00</b></div>
+      <div class="omuted" style="text-align:right">其中含税 12%：₱171.43</div>
+      <div class="row" style="gap:6px"><span class="ob sm">打折</span><span class="ob sm">抹零</span><span class="ob sm">改实收</span><span class="ob sm">用券</span></div>
+      <div class="omuted" style="margin-top:4px">付款方式</div>
+      <div class="paym"><span>现金</span><span>GCash</span><span class="on">刷卡</span><span>储值</span><span>店铺余额</span><span class="dis">次卡（第三批）</span></div>
+      <div class="ocard" style="padding:9px 11px;margin-top:4px"><div class="row"><b>小费</b><span class="otag ok">第三批</span><span class="sp"></span><span class="pill ron">给 Lily ₱100</span></div><div class="omuted" style="margin-top:3px">不进订单金额、不计税、不算提成；对账里单列“代收小费”</div></div>
+      <div class="kv"><span>刷卡合计</span><b>₱1,700.00</b></div>
+      <div class="omuted">= 应付 ₱1,600.00 + 小费 ₱100.00</div>
+      <span class="ob pri" style="margin-top:auto;justify-content:center;padding:11px;font-size:16px">结账 ₱1,700.00</span>
+    </div>
+  </div></div>`
+  return board('04 · 到店服务单：上钟、加钟、两位一起结账、小费',
+    '两位一起来开一张单，每行记第几位、哪位技师。点钟的行带“高级技师”“点钟费”两个规格（和级别差价一样存快照）；加钟是同一单里加一行，记在同一位技师、算点钟、不收点钟费。结账复用堂食结账。小费第三批做，不进订单金额。数字就是第 10 节的样例 G-S1、G-S4。',
+    col(pad, '<span class="tagn">到店服务单（iPad）</span>满减按 1,050 : 250 : 400 分；应付 ₱1,600.00，含税 ₱171.43'))
+}
+
+// ===================== 05 服务需要什么 + 房间和床位 =====================
+S[5] = () => {
+  const kinds = [['单人房', 1, '按摩床 1 张', '10 分钟', '全身推拿、精油 SPA、肩颈', [['1 号', ''], ['2 号', ''], ['3 号', ''], ['VIP 房', '房费 +₱200 · 停用到 12/5']]], ['双人房', 2, '按摩床 2 张', '15 分钟', '全身推拿、精油 SPA、足底', [['双人房 A', '']]], ['足疗位', 1, '沙发', '5 分钟', '足底、肩颈', [['足疗 1–6', '6 个']]]]
+  const list = `<div class="ocard" style="padding:10px 12px;flex:1"><div class="row"><h3>房间和床位</h3><span class="omuted">顾客约的时候系统自动分；坏了可以停用一段时间</span><span class="sp"></span><span class="ob sm">${I.plus(12)}新类型</span></div>
+    <table class="ot" style="margin-top:6px;width:560px"><tr><th>类型和房间 / 床位</th><th>放几位</th><th>收尾</th><th>能做</th></tr>
+    ${kinds.map(k => `<tr><td><b>${k[0]}</b> <span class="omuted">${k[2]}</span><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">${k[5].map(r => `<span class="pill">${r[0]}${r[1] ? ` <span class="omuted" style="font-weight:400">${r[1]}</span>` : ''}</span>`).join('')}</div></td><td>${k[1]} 位</td><td style="white-space:nowrap">${k[3]}</td><td class="omuted" style="font-size:12.5px">${k[4]}</td></tr>`).join('')}</table>
+    <div class="omuted" style="margin-top:8px;width:560px">收尾 = 下钟以后换床单、打扫的时间，这段房间不接客（技师可以接别的客人）。理发店这类不用房间的店不用填。</div></div>`
+  const f = (l, v) => `<div class="ofield"><label>${l}</label><div>${v}</div></div>`
+  const drawer = `<div style="position:absolute;right:0;top:0;bottom:0;width:560px;background:#fffdf9;box-shadow:-10px 0 30px rgba(0,0,0,.15);padding:14px 18px;display:flex;flex-direction:column;gap:2px;z-index:5;overflow:hidden">
+    <div class="row"><h2 style="font-size:19px">编辑服务：全身推拿</h2><span class="sp"></span><span class="ob sm">多语言</span><span class="ob sm">${I.x}</span></div>
+    ${f('基础价', `<div class="row"><div class="oin" style="width:120px">₱ 600.00</div><span class="omuted">对应最短的一档（60 分钟）</span></div>`)}
+    ${f('时长档', `<table class="ot" style="width:390px"><tr><th>时长（必选规格）</th><th>加价</th><th>加时</th><th>顾客看到</th></tr><tr><td>60 分钟</td><td>+₱0</td><td>+0</td><td>${P(600)}</td></tr><tr><td>90 分钟</td><td>+₱300</td><td>+30 分</td><td>${P(900)}</td></tr><tr><td>120 分钟</td><td>+₱550</td><td>+60 分</td><td>${P(1150)}</td></tr></table>`)}
+    ${f('需要几位服务人员', `<span class="oseg"><span>0（只占房间）</span><span class="on">1 位</span><span>2 位（四手）</span></span>`)}
+    ${f('需要什么房间', `<div class="row" style="gap:6px"><span class="pill on">${I.check(11)} 单人房</span><span class="pill on">${I.check(11)} 双人房</span><span class="pill">足疗位</span><span class="omuted">占 1 张床</span></div>`)}
+    ${f('级别价', `<div class="row" style="gap:6px"><span class="pill">技师 = 基础价</span><span class="pill">高级技师 +₱100</span><span class="omuted">每一档都加这个差价</span></div>`)}
+    ${f('点钟费', `<div class="row"><div class="oin" style="width:100px">₱ 50.00</div><span class="omuted">用店铺默认（设置 → 预约规则）；顾客指定技师时加，加钟不加</span></div>`)}
+    ${f('谁能做', `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill on">${I.check(11)} Lily</span><span class="pill on">${I.check(11)} Ben</span><span class="pill on">${I.check(11)} Anna</span><span class="pill on">${I.check(11)} Mei</span><span class="pill">Rio</span><span class="pill">Joy（实习）</span></div>`)}
+    ${f('收尾时间', `<div class="row"><span class="omuted">技师</span><div class="oin" style="width:70px">0 分</div><span class="omuted">房间按类型（单人房 10 分）</span></div>`)}
+    ${f('在线可约', `<div class="row"><span class="sw on"></span><span class="omuted">关掉以后只能店员代约</span></div>`)}
+    <div class="oinfo" style="margin-top:6px">${I.info}<span>同一套字段，换个行业就是：宠物“按体型”、洗车“按车型”、保洁“2 / 3 / 4 小时”（时长档）；台球桌“0 位服务人员 + 占一张台、按块计时”；四手按摩“2 位”。</span></div>
+    <div class="row" style="margin-top:auto"><span class="omuted">改了只影响以后的预约，已约的按原来的报价和时长</span><span class="sp"></span><span class="ob">取消</span><span class="ob pri">保存</span></div>
+  </div>`
+  return board('05 · 服务“需要什么”和房间床位',
+    '服务比理发方案多三样：需要几位服务人员（0 / 1 / 2）、需要什么房间或床位、点钟费；时长档就是必选规格“时长”，每档写加价和加几分钟。房间和床位在“设置 → 房间和床位”建，每个类型写能放几位顾客、收尾多久、能做哪些服务。顾客约的时候人和房间要同时有空，两样都在数据库里挡住，不会约重。',
+    col(pcx(SPA, '房间和床位', `<div class="ohd"><div><h1>房间和床位</h1><p>设置 → 房间和床位</p></div></div>${list}${drawer}`, 'h900'),
+      '<span class="tagn">房间床位 + 编辑服务</span>左边建房间，右边告诉系统这个服务要什么'))
+}
+
+// ===================== 06 资料卡和问卷 =====================
+S[6] = () => {
+  const q = (t, opts, on = []) => `<div><div class="q">${t}</div><div class="opts">${opts.map((o, i) => `<span class="${on.includes(i) ? 'on' : ''}">${o}</span>`).join('')}</div></div>`
+  const form = phone(`${sb()}${bar('健康问卷')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><b>静心 Spa 足道</b><div class="sub" style="font-size:12px;color:var(--muted)">只给本店和你的技师看，你随时能改能删。约 1 分钟。</div></div>
+    <div class="cc qa">
+      ${q('现在有没有怀孕？', ['没有', '有'], [1])}
+      <div class="oin" style="border-radius:9px">孕期 18 周</div>
+      ${q('有没有这些情况？（可多选）', ['高血压', '心脏病', '皮肤病或伤口', '近 3 个月做过手术', '都没有'], [4])}
+      ${q('对什么过敏？', ['精油', '乳液', '没有'], [2])}
+      ${q('力度', ['轻', '适中', '重'], [1])}
+      ${q('重点按哪里', ['肩颈', '背', '腿', '脚'], [0, 3])}
+      ${q('不想被按的地方', ['腰腹', '头', '没有'], [0])}
+      ${q('技师性别', ['女', '男', '都行'], [0])}
+    </div>
+    <div class="row" style="font-size:13px;gap:8px"><span class="radio on">${I.check(11)}</span><span>我已如实填写，知道孕期有些手法不能做</span></div>
+    <div style="margin-top:auto"><span class="cta full" style="display:flex">提交</span></div>
+  </div>`)
+  const tech = phone(`${sb(0, '15:28')}<div class="bar"><span></span><b>我的今天</b><span class="r">${I.bell(18)}</span></div>
+  <div class="pb">
+    <div class="row" style="gap:8px">${av('lily', 40)}<div class="grow"><b style="font-size:16px">Lily</b> ${lv('lily')}<div class="sub" style="font-size:12px;color:var(--muted)">今天点钟 4 · 轮钟 1 · 加钟 2</div></div><span class="btng">吃饭 30 分</span></div>
+    <div class="bk next"><div class="row"><span class="when">15:30 张女士</span><span class="st" style="color:var(--green)">已到店</span></div>
+      <div style="font-size:14px">全身推拿 90 分 · <b style="color:var(--red)">点钟</b> · 双人房 A 床 1</div>
+      <div class="warnbox"><b>${I.warn} 问卷提醒</b><span>孕期 18 周，<b>不按腰腹</b>，避免俯卧太久</span><span>力度适中 · 重点肩颈、脚 · 无过敏</span></div>
+      <div style="background:#fff;border-radius:10px;padding:8px 10px;font-size:12.5px"><b>上次 11 月 20 日 · 你做的</b><br>肩颈紧，左肩胛下有结节，用了热石。</div>
+      <div class="acts"><span class="btng">资料卡</span><span class="cta" style="padding:8px 22px;font-size:14px">${I.play} 上钟</span></div></div>
+    <div class="cc" style="padding:6px 12px">${[['17:30', '黄先生 · 全身推拿 60（点钟）', '已预约'], ['18:30', '店里安排 · 等轮钟', '']].map(x => `<div class="row" style="padding:8px 0;border-bottom:1px solid #f1e6d6;font-size:13.5px"><b style="width:46px">${x[0]}</b><span class="grow">${x[1]}</span><span class="sub" style="font-size:12px;color:var(--muted)">${x[2]}</span></div>`).join('')}</div>
+  </div>`)
+  const cards = phone(`${sb()}${bar('我的资料卡')}
+  <div class="pb">
+    <div class="sub" style="font-size:12.5px;color:var(--muted)">在不同店留的资料卡。每家店只看到你在它那里填的。</div>
+    <div class="cc"><div class="row"><b>汪汪宠物美容</b><span class="sp"></span><span class="chip">宠物</span></div>
+      <div class="petcard" style="margin-top:8px"><span class="ph" style="background:#fbe7b3">🐶</span><div class="grow"><b style="font-size:15px">豆豆</b> · 柯基 · 12 kg · 中型<div class="sub" style="font-size:12px;color:var(--muted)">怕吹风机 · 不咬人</div></div></div>
+      <div class="warnbox" style="margin-top:8px"><b>${I.warn} 狂犬疫苗 2026-12-20 到期</b><span>约 12 月 20 日以后的洗澡，要带新的疫苗证明</span></div>
+      <div class="row" style="gap:6px;margin-top:8px"><span class="btng">改</span><span class="btnw">${I.plus(12)}再加一只</span></div></div>
+    <div class="cc"><div class="row"><b>亮车坊洗车</b><span class="sp"></span><span class="chip">车</span></div>
+      <div class="petcard" style="margin-top:8px"><span class="ph" style="background:#e0ecfb">🚗</span><div class="grow"><b style="font-size:15px">NAB 1234</b> · 丰田 Vios · 轿车<div class="sub" style="font-size:12px;color:var(--muted)">按车型自动选“轿车”价</div></div></div></div>
+    <div class="cc"><div class="row"><b>静心 Spa 足道</b><span class="sp"></span><span class="chip">健康问卷</span></div>
+      <div class="sub" style="font-size:12.5px;color:var(--muted);margin-top:4px">12 月 2 日填 · 孕期 18 周 · 力度适中</div>
+      <div class="row" style="gap:6px;margin-top:8px"><span class="btng">改</span><span class="btng">删除</span></div></div>
+  </div>`)
+  return board('06 · 资料卡和问卷：人、宠物、车（第二批）',
+    '“顾客档案”通用化成资料卡，主体可以是人、宠物或车，字段由行业模板给默认、店里可加减。按摩首次来填健康问卷，技师上钟前看到黄色提醒；宠物疫苗快到期，约的时候提醒；洗车按车型自动选价。只给本店看，顾客能改能删，不进 AI。',
+    col(form, '<span class="tagn">顾客填问卷</span>预约成功页和提醒消息里有链接；也能店员在 iPad 上替他填') +
+    col(tech, '<span class="tagn">技师的我的今天</span>上钟前看到问卷提醒和上次的记录') +
+    col(cards, '<span class="tagn">顾客：我的资料卡</span>宠物、车、问卷，一个顾客可以有几张'))
+}
+
+// ===================== 07 课程 =====================
+S[7] = () => {
+  const days = ['周一 1', '周二 2', '周三 3', '周四 4', '周五 5', '周六 6', '周日 7']
+  const C = {
+    '07:00': [['流瑜伽', 'Kai', 12, 15, 'ok'], null, ['流瑜伽', 'Kai', 15, 15, 'full', 2], null, ['流瑜伽', 'Kai', 9, 15, 'ok'], ['晨间普拉提', 'Nina', 13, 15, 'few'], null],
+    '12:15': [null, ['午间拉伸', 'Nina', 6, 12, 'ok'], null, ['午间拉伸', 'Nina', 11, 12, 'few'], null, null, null],
+    '18:30': [['普拉提', 'Nina', 15, 15, 'full', 3], ['阴瑜伽', 'Kai', 10, 15, 'ok'], ['普拉提', 'Nina', 14, 15, 'few', 0, 'sel'], ['阴瑜伽', 'Kai', 8, 15, 'ok'], ['燃脂团课', 'Leo', 18, 20, 'few'], ['亲子瑜伽', 'Kai', 6, 10, 'ok'], ['流瑜伽', 'Kai', 4, 15, 'ok']],
+    '20:00': [['燃脂团课', 'Leo', 20, 20, 'full', 5], null, ['燃脂团课', 'Leo', 16, 20, 'ok'], null, null, null, null],
+  }
+  let tt = `<div class="tt"><div></div>${days.map((d, i) => `<div class="h ${i === 2 ? 'today' : ''}">${d}${i === 2 ? ' · 今天' : ''}</div>`).join('')}`
+  for (const [t, row] of Object.entries(C)) {
+    tt += `<div class="tm">${t}</div>` + row.map(c => c ? `<div class="c ${c[4]} ${c[6] || ''}"><b>${c[0]}</b><span class="omuted">${c[1]} · ${c[2]}/${c[3]}</span>${c[5] ? `<span style="color:#b3261e;font-weight:700">候补 ${c[5]}</span>` : ''}<div class="cap"><i style="width:${Math.round(c[2] / c[3] * 100)}%"></i></div></div>` : '<div class="e"></div>').join('')
+  }
+  tt += '</div>'
+  const right = `<div class="ocard" style="width:330px;flex:none;padding:12px"><div class="row"><h3>周三 18:30 普拉提</h3><span class="sp"></span><span class="otag warn">还剩 1 位</span></div>
+    <div class="omuted" style="margin:4px 0 8px">Nina · 2 号教室（资源）· 60 分钟 · 总名额 15，网上 13（留 2 个给现场）</div>
+    <table class="ot"><tr><th>名额</th><th>来源</th><th>付款</th></tr>
+    ${[['陈小姐', '网上', '课包 6/10'], ['Grace', '网上', '课包 2/10'], ['李太太', '店员代约', '单次 ₱450'], ['…另外 11 位', '', '']].map(r => `<tr><td>${r[0]}</td><td class="omuted">${r[1]}</td><td class="omuted">${r[2]}</td></tr>`).join('')}</table>
+    <div class="row" style="gap:6px;margin-top:8px"><span class="ob sm">点名签到</span><span class="ob sm">${I.qr(13)}教室签到码</span><span class="ob sm">发消息给全班</span></div>
+    <div class="omuted" style="margin-top:8px">迟取消（开课前 4 小时内）和缺课：可以设“扣一次课包”，默认关。满了自动排候补，有人取消第一位候补自动补上并通知。</div></div>`
+  const pcv = `<div class="pc"><aside class="side"><div class="shop">Flow 瑜伽馆<small>健身瑜伽 · BGC · 店主</small></div><div class="it">首页</div><div class="gp">课程<span class="nw" style="margin-left:auto;font-size:10px;background:#a02c20;border-radius:7px;padding:0 5px">新</span></div><div class="sub on">课表</div><div class="sub">私教预约</div><div class="sub">排班</div><div class="it">订单</div><div class="it">课程和课包</div><div class="it">会员</div><div class="it">消息</div><div class="it">市场营销</div><div class="it">财务</div><div class="it">员工</div><div class="it">设置</div></aside>
+    <div class="main"><div class="ohd"><div><h1>课表</h1><p>12 月 1 日 – 7 日 · 按周重复排，单节可以改老师、取消</p></div><span class="sp"></span><span class="ob">‹ 本周 ›</span><span class="ob pri">${I.plus(14)}排课</span></div>
+    <div style="display:flex;gap:12px;align-items:flex-start"><div class="ocard" style="flex:1;padding:10px">${tt}<div class="legend" style="margin-top:8px"><span><i style="--c:#1f7a35;--bgc:#effaf2"></i>有位</span><span><i style="--c:#d99a1e;--bgc:#fff6df"></i>快满</span><span><i style="--c:#b3261e;--bgc:#fbe9e6"></i>满了（有候补）</span></div></div>${right}</div></div></div>`
+  const cust = phone(`${sb()}${bar('Flow 瑜伽馆 · 课表')}
+  <div class="pb">
+    <div class="days">${[['周一', 1], ['周二', 2], ['周三', 3, 'on'], ['周四', 4], ['周五', 5], ['周六', 6], ['周日', 7]].map(([w, d, c]) => `<div class="d ${c || ''}">${w}<b>${d}</b>12月</div>`).join('')}</div>
+    ${[['07:00', '流瑜伽', 'Kai · 60 分', '满了 · 候补 2', 'full'], ['18:30', '普拉提', 'Nina · 60 分', '还剩 1 位', 'few'], ['20:00', '燃脂团课', 'Leo · 45 分', '还剩 4 位', 'ok']].map(([t, n, d, s, c]) => `<div class="cc" style="padding:10px 12px"><div class="row"><b style="font-size:16px;width:52px">${t}</b><div class="grow"><b style="font-size:15px">${n}</b><div class="sub" style="font-size:12px;color:var(--muted)">${d} · ₱450 / 课包抵 1 次</div></div>${c === 'full' ? '<span class="btng">排候补</span>' : `<span class="${c === 'few' ? 'cta' : 'btnw'}" style="${c === 'few' ? 'padding:7px 16px;font-size:14px' : ''}">约</span>`}</div><div class="sub" style="font-size:12px;margin-top:4px;color:${c === 'full' ? 'var(--red)' : c === 'few' ? '#a35c00' : 'var(--green)'}">${s}</div></div>`).join('')}
+    <div class="cc" style="padding:10px 12px"><div class="row"><b>我的课包</b><span class="sp"></span><span class="chip gd">10 次卡 · 剩 6 次</span></div><div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">约课时自动用课包；开课前 4 小时以前取消不扣次。</div></div>
+    <div class="note">${I.info}<span>候补：有人取消时第一位自动补上，会发消息给你；开课前 2 小时还没补上就自动取消候补。</span></div>
+  </div>${tabs('home')}`)
+  return board('07 · 课程：课表、约名额、候补（第四批）',
+    '团课是一种服务，约的是“一个名额”。店里按周排场次（老师、教室、总名额、网上名额），满了自动排候补，有人取消第一位候补自动补上。签到点名或扫教室码。课包就是次卡；迟取消和缺课可以设扣一次，默认关。每个名额到课时是订单里一行。',
+    col(pcv, '<span class="tagn">店里：课表</span>颜色看满没满；右边是这一节的名单和签到') +
+    col(cust, '<span class="tagn">顾客：约课</span>满了排候补，课包自动抵'))
+}
+
+// ===================== 08 上门 =====================
+S[8] = () => {
+  const book = phone(`${sb()}${bar('约上门保洁')}
+  <div class="pb">
+    <div class="cc"><b style="font-size:15px">日常保洁</b><div class="sub" style="font-size:12px;color:var(--muted)">洁家家政 · 服务范围 8 公里内</div>
+      <div class="durs" style="margin-top:8px"><span>2 小时 <b>${P(800)}</b></span><span class="on">3 小时 ${P(1150)}</span><span>4 小时 <b>${P(1480)}</b></span></div>
+      <div class="row" style="margin-top:8px"><span class="sub" style="font-size:13px">几位阿姨</span><span class="sp"></span><div class="seg" style="width:120px"><span class="on">1 位</span><span>2 位</span></div></div></div>
+    <div class="cc"><div class="row">${I.pin(16)}<div class="grow"><b>家 · 张女士 0917 ••• 2231</b><div class="sub" style="font-size:12px;color:var(--muted)">Unit 12B, The Grove, Pasig · 4.6km</div></div>${I.right}</div>
+      <div class="sub" style="font-size:12px;color:var(--muted);margin-top:6px">给阿姨的话：有一只猫，钥匙在保安处</div></div>
+    <div class="cc"><div class="row"><b>12 月 5 日 周五</b><span class="sp"></span><span class="sub" style="font-size:12px;color:var(--muted)">按开始时间</span></div>
+      <div class="slots" style="margin-top:8px">${['08:00', '09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'].map((s, i) => `<span class="${[0, 5].includes(i) ? 'x' : s === '10:00' ? 'on' : ''}">${s}</span>`).join('')}</div>
+      <div class="sub" style="font-size:12px;color:var(--muted);margin-top:6px">已算上阿姨前后各 30 分钟路程</div></div>
+    <div class="cc"><div class="kv"><span>日常保洁 3 小时</span><span>₱1,150.00</span></div><div class="kv"><span>上门费</span><span>₱100.00</span></div><div class="kv"><span>满 900 减 80（按服务金额）</span><span style="color:var(--red)">−₱80.00</span></div><div class="kv tot"><span>预计</span><b>₱1,170.00</b></div></div>
+  </div>
+  <div class="foot"><div class="grow"><div class="sub" style="font-size:12px;color:var(--muted)">12 月 5 日 10:00–13:00</div><b style="color:var(--red);font-size:18px">₱1,170.00</b></div><span class="cta">确认预约</span></div>`)
+  const track = phone(`${sb(0, '09:40')}${bar('预约详情')}
+  <div class="pb">
+    <div class="map2"><div class="rd" style="left:0;right:0;top:70px;height:12px"></div><div class="rd" style="left:150px;width:12px;top:0;bottom:0"></div><div class="rd" style="left:40px;width:220px;top:30px;height:8px;transform:rotate(18deg)"></div><span class="pt" style="left:60px;top:58px;background:#a02c20">阿</span><span class="pt" style="left:290px;top:96px;background:#2f7d4f">家</span><div style="position:absolute;left:10px;bottom:8px;background:#fff;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700">预计 09:55 到 · 3.1km</div></div>
+    <div class="cc"><div class="row">${I.user(18)}<div class="grow"><b>阿姨 Rosa</b> <span class="chip ok">${I.shield(11)}已实名</span><div class="sub" style="font-size:12px;color:var(--muted)">★4.9 · 做过 312 单</div></div><span class="btnw">${I.chat(13)}消息</span><span class="btnw">${I.phone(13)}通话</span></div>
+      <div class="sub" style="font-size:11.5px;color:var(--muted);margin-top:6px">通话走 App 网络通话，双方都看不到对方号码</div></div>
+    <div class="cc"><div class="steps">
+      <div class="s done"><i></i>已约好<span class="tm">12/2 21:40</span></div>
+      <div class="s done"><i></i>阿姨出发<span class="tm">09:28</span></div>
+      <div class="s now"><i></i><b>在路上</b><span class="tm">预计 09:55</span></div>
+      <div class="s"><i></i>到达（带位置打卡）<span class="tm"></span></div>
+      <div class="s"><i></i>开始服务<span class="tm"></span></div>
+      <div class="s"><i></i>完成，结账<span class="tm"></span></div></div></div>
+    <div class="row" style="gap:8px"><span class="btng" style="flex:1">改约</span><span class="btng" style="flex:1">取消</span><span class="btnw" style="flex:1;border-color:#b3261e;color:#b3261e">${I.sos(13)}求助</span></div>
+    <div class="note">${I.info}<span>“求助”马上发给店主和平台客服，带上订单和阿姨的位置。</span></div>
+  </div>`)
+  const trip = (cls, t, n, a, act) => `<div class="trip ${cls}"><div class="row"><b style="font-size:15px">${t}</b><span class="sp"></span>${act}</div><div style="font-size:13.5px">${n}</div><div class="sub" style="font-size:12px;color:var(--muted)">${a}</div></div>`
+  const staff = phone(`${sb(0, '09:40')}<div class="bar"><span></span><b>今天的行程</b><span class="r">${I.bell(18)}</span></div>
+  <div class="pb">
+    <div class="row" style="gap:8px"><span class="av" style="background:#2f7d4f">R</span><div class="grow"><b style="font-size:16px">Rosa</b><div class="sub" style="font-size:12px;color:var(--muted)">3 单 · 东区（周五固定跑东区）</div></div></div>
+    <div class="buf">出发前 · 路程 30 分钟</div>
+    ${trip('now', '10:00–13:00 张女士', '日常保洁 3 小时 · 有一只猫 · 钥匙在保安处', 'The Grove, Pasig · 3.1km', `<span class="cta" style="padding:6px 14px;font-size:13px">${I.pin(13)} 我到了</span>`)}
+    <div class="buf">路程 30 分钟</div>
+    ${trip('', '13:30–15:30 Mr. Lee', '日常保洁 2 小时', 'Kapitolyo, Pasig · 2.4km', '<span class="otag off">未开始</span>')}
+    <div class="buf">路程 30 分钟 · 午饭</div>
+    ${trip('', '16:30–18:30 Ana', '深度清洁冰箱和厨房（附加 +1 小时）', 'Ortigas Center · 1.8km', '<span class="otag off">未开始</span>')}
+    <div class="note">${I.info}<span>出发、到达、开始、结束四次打卡；到达要在地址 200 米内。打卡时间顾客能看到。</span></div>
+  </div>`)
+  return board('08 · 上门服务：约上门、在路上、服务人员行程（第四批）',
+    '上门是一种经营方式：约的时候选地址（复用地址簿），超出服务范围不让约；时间已算上前后的路程。上门费走订单现有的配送费（不计税、不进满减门槛，样例 G-S2）。服务人员实名，出发、到达、开始、结束四次打卡；联系走站内消息和网络通话，不给私人电话；有一键求助。按摩上门默认关，要平台审核才开。',
+    col(book, '<span class="tagn">顾客约上门</span>满 900 减 80 只看服务金额 ₱1,150，上门费不算进门槛') +
+    col(track, '<span class="tagn">顾客看进度</span>像外卖看骑手；不显示号码，有求助') +
+    col(staff, '<span class="tagn">服务人员行程</span>按区域按天排，两单之间留路程'))
+}
+
+// ===================== 09 计时场地 =====================
+S[9] = () => {
+  const vt = (cls, nm, clock, a, b = '') => `<div class="vt ${cls}"><div class="nm">${nm}</div>${clock ? `<div class="clock">${clock}</div>` : ''}<div>${a}</div>${b ? `<div class="omuted">${b}</div>` : ''}</div>`
+  const grid = `<div class="venue">
+    ${vt('run peak sel', '台球 3 号', '1:44', '17:20 开台 · 平时 → 18:00 起高峰', '饮料 2 · 会员 Mark')}
+    ${vt('run', '台球 1 号', '0:38', '18:26 开台 · 高峰', '')}
+    ${vt('free', '台球 2 号', '', '空闲', '')}
+    ${vt('bk', '台球 4 号', '', '19:30 已预约 · Ken 4 位', '迟到照算从 19:30 起（店里设）')}
+    ${vt('run', '台球 5 号', '2:15', '16:49 开台', '')}
+    ${vt('clean', '台球 6 号', '', '待清洁', '')}
+    ${vt('run', '小包厢 V1', '1:04', '18:00 开台 · 按小时', '点了 4 样')}
+    ${vt('free', '大包厢 V2', '', '空闲 · 最少 2 小时', '')}
+  </div>`
+  const ck = `<div class="ocard" style="width:420px;flex:none;padding:12px 14px;display:flex;flex-direction:column;gap:7px"><div class="row"><h3>台球 3 号 · 结账</h3><span class="sp"></span><span class="otag bad">计时中</span></div>
+    <div class="omuted">17:20 开台 → 19:04 结账，用时 104 分钟 · 每块 30 分钟 · 宽限 5 分钟</div>
+    <div class="blocks"><i class="n">17:20</i><i class="n">17:50</i><i class="p">18:20</i><i class="p">18:50</i></div>
+    <div class="omuted">第 4 块 18:50 开始只用了 14 分钟，超过宽限 5 分钟 → 算一整块。每块按开始时刻取价：18:00 前平时 ₱90 / 块，18:00 起高峰 ₱120 / 块。</div>
+    <table class="ot"><tr><th>行</th><th class="r">数量</th><th class="r">单价</th><th class="r">金额</th></tr>
+      <tr><td>台费（平时 30 分钟）</td><td class="r">2</td><td class="r">90.00</td><td class="r">180.00</td></tr>
+      <tr><td>台费（高峰 30 分钟）</td><td class="r">2</td><td class="r">120.00</td><td class="r">240.00</td></tr>
+      <tr><td>饮料</td><td class="r">2</td><td class="r">60.00</td><td class="r">120.00</td></tr>
+      <tr class="tot"><td>应付</td><td></td><td></td><td class="r">₱540.00</td></tr></table>
+    <div class="omuted" style="text-align:right">其中含税 12%：₱57.86（19.29 / 25.71 / 12.86）</div>
+    <div class="onote">${I.info}<span>如果 18:54 结账：第 4 块只用了 4 分钟 ≤ 宽限，不收；台费 ₱300.00，加饮料应付 ₱420.00。</span></div>
+    <div class="row" style="gap:6px"><span class="ob sm">换台</span><span class="ob sm">${I.plus(12)}点单</span><span class="ob sm">暂停计时</span><span class="sp"></span><span class="ob pri">结账 ₱540.00</span></div></div>`
+  const pcv = `<div class="pc h760"><aside class="side"><div class="shop">8 Ball 台球 KTV<small>台球 KTV · Makati · 店主</small></div><div class="it">首页</div><div class="gp">场地</div><div class="sub on">场地状态</div><div class="sub">预约日历</div><div class="it">点单</div><div class="it">订单</div><div class="it">商品管理</div><div class="it">会员</div><div class="it">市场营销</div><div class="gp">设置</div><div class="sub">场地和计时价</div><div class="sub">营业</div></aside>
+    <div class="main"><div class="ohd"><div><h1>场地状态</h1><p>12 月 3 日 周三 19:04 · 18:00 起高峰价</p></div><span class="sp"></span><span class="ob pri">${I.play} 开台</span></div>
+    <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">${grid}
+      <div class="ocard" style="padding:10px 12px"><h3>计时价（设置 → 场地和计时价）</h3><table class="ot" style="margin-top:4px"><tr><th>场地</th><th>每块</th><th>平时</th><th>高峰（工作日 18:00–02:00，周末全天）</th><th>宽限</th><th>最少</th></tr><tr><td>台球桌 1–6</td><td>30 分钟</td><td>₱90</td><td>₱120</td><td>5 分钟</td><td>1 块</td></tr><tr><td>小包厢 V1</td><td>60 分钟</td><td>₱400</td><td>₱550</td><td>10 分钟</td><td>1 块</td></tr><tr><td>大包厢 V2</td><td>60 分钟</td><td>₱700</td><td>₱900</td><td>10 分钟</td><td>2 块</td></tr></table></div>
+    </div>${ck}</div></div></div>`
+  return board('09 · 计时场地：开台计时、按块和高峰价（第四批）',
+    '台球、KTV、球场这类只占场地、按实际用时收钱。场地状态像现在的桌台图，点“开台”开始计时；结账时按 G6 切块：每块 30 分钟，最后不满一块超过宽限才收，每块按开始时刻取平时或高峰价，生成普通的台费行，饮料零食用现有点单加进同一单。数字就是样例 G-S3。',
+    col(pcv, '<span class="tagn">场地状态 + 结账</span>台费行就是普通行，活动和税照现有规则'))
+}
+
+// ===================== 10 通用模型 =====================
+S[10] = () => {
+  const qs = [['卖什么、多长', '固定时长 · 三段（做→等→做）· 时长档 60/90/120 · 按实际用时 · 一节课'], ['占用谁', '不占人 · 一位 · 两位（四手、两位阿姨）· 几种角色先后'], ['占用什么', '不占 · 房间 · 床位 · 足疗位 · 工位 · 台球桌 · 包厢 · 教室'], ['几位顾客', '一位 · 两位一起 · 很多位（名额）· 宠物、车'], ['在哪做', '到店 · 上门（地址、路程、上门费）'], ['怎么算钱', '固定 · 起价 · 级别价 · 点钟费 · 时长档 · 按块计时 · 资源费'], ['顾客怎么来', '预约 · 直接来排队 · 约名额']]
+  const B = [['服务项目', 'b1'], ['人员排班', 'b1'], ['房间床位', 'b1'], ['预约引擎', 'b1'], ['几位一起', 'b1'], ['到店服务单', 'b1'], ['排队轮钟', 'b2'], ['资料卡问卷', 'b2'], ['次卡提成小费', 'b3'], ['课程名额', 'b4'], ['上门', 'b4'], ['计时', 'b4']]
+  const bn = { b1: '第一批', b2: '第二批', b3: '第三批', b4: '第四批' }
+  // ● 默认开  ○ 可选
+  const R = [
+    ['理发美发', '●●○●○●●●●   ', '预约日历', 'b1'], ['美甲美睫', '●●○●●●○●● ○ ', '预约日历', 'b1'], ['美容护肤', '●●●●○●○●●   ', '预约日历', 'b1'],
+    ['按摩足疗 SPA', '●●●●●●●●● ○ ', '房态和排钟', 'b1'], ['宠物美容', '●●●●●●○●● ○ ', '预约日历', 'b1'],
+    ['健身瑜伽', '●●●●○●○●●●  ', '课表', 'b4'], ['教育培训', '●●○●○●○●●●● ', '课表', 'b4'], ['家政保洁', '●●○●○●○●● ● ', '行程', 'b4'],
+    ['维修安装', '●●○●○●○●○ ● ', '行程', 'b4'], ['洗车汽修', '●●●●○●●●○   ', '排队 / 工位', 'b4'], ['台球 KTV 场地', '●○●●○●○○○  ●', '场地状态', 'b4'], ['摄影写真', '●●●●○●○●○   ', '预约日历', 'b4'],
+  ]
+  const mx = `<table class="mx"><tr><th>行业模板</th>${B.map(b => `<th>${b[0]}<br><span class="k ${b[1]}">${bn[b[1]]}</span></th>`).join('')}<th style="text-align:left">后台首页</th><th>模板批次</th></tr>
+    ${R.map(r => `<tr><td>${r[0]}</td>${[...r[1]].map(c => `<td>${c === '●' ? '<span class="on">●</span>' : c === '○' ? '<span class="opt">○</span>' : ''}</td>`).join('')}<td class="scr">${r[2]}</td><td><span class="k ${r[3]}">${bn[r[3]]}</span></td></tr>`).join('')}</table>`
+  return `<div class="board"><h2>10 · 通用模型：七个问题 → 十二块积木 → 行业模板</h2><p class="lead">每个服务行业回答同样七个问题；答案对应到积木；行业模板就是“默认开哪些积木、叫什么、后台首页是什么”。● 模板默认打开，○ 店里可以打开。积木下面是哪一批做；第五批（AI 和搜索）所有行业都用，不单列。</p>
+    <div style="display:grid;justify-items:center;padding-top:16px"><div class="qs">${qs.map((q, i) => `<div class="q"><h6><span>${i + 1}</span>${q[0]}</h6><p>${q[1]}</p></div>`).join('')}</div>${mx}
+    <div class="rules" style="width:1560px"><div class="r"><h6>同一份数据，不同的主屏</h6><p>预约、预约行、“谁什么时候被占”（人和房间场地都在里面）、到店服务单。预约日历、房态和排钟、课表、行程、场地状态只是不同的看法，店里可以换。</p></div><div class="r"><h6>钱只在到店以后算，引擎不加阶段</h6><p>时长档是规格；点钟费和级别差价是系统规格；加钟是加单；台费是按块的普通行；上门费走配送费；小费不进订单金额。规则 G1–G9，样例 G-S1 到 G-S4。</p></div><div class="r"><h6>合规按国家</h6><p>新加坡 2026-12-01 起所有按摩店要警方执照，菲律宾要卫生许可和持证技师：填执照号、平台核对前不进商城；上门按摩要平台审核；实名、打卡、站内联系。</p></div></div></div></div>`
+}
+
+// ===================== 11 顾客选：全身按摩 + 精油 + 独立房间 =====================
+S[11] = () => {
+  const opt = (on, name, d, pr, kind = 'box', cls = '') => `<div class="opt ${on ? 'on' : ''} ${cls}"><span class="${kind} ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span><div class="t">${name}${d ? `<div>${d}</div>` : ''}</div><span class="pr ${pr.startsWith('不') ? 'z' : ''}">${pr}</span></div>`
+  const pick = phone(`${sb()}${bar('全身按摩', '1 / 3')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><div class="row"><span style="font-size:26px">💆</span><div class="grow"><b style="font-size:16px">全身按摩</b> <span class="chip">泰式手法</span><div class="sub">Siam 泰式按摩 · BGC · 可加精油、热石</div></div></div>
+      <div class="optg" style="margin-top:9px"><div class="gh"><b>时长</b><span class="req">必选</span></div>
+      <div class="gtabs">${[['60 分钟', 600], ['90 分钟', 900, 'on'], ['120 分钟', 1150]].map(([t, v, c]) => `<span class="${c || ''}"><b>${t}</b><br><small>${P(v)}</small></span>`).join('')}</div></div></div>
+    <div class="cc" style="padding:8px 12px"><div class="optg"><div class="gh"><b>加项</b><small>可多选</small></div>
+      ${opt(1, '精油', '换成精油推，不加时间', '+₱150')}
+      ${opt(0, '热石', '多 15 分钟', '+₱200')}
+      ${opt(0, '头部按摩', '多 15 分钟', '+₱100')}</div></div>
+    <div class="cc" style="padding:8px 12px"><div class="optg"><div class="gh"><b>房间</b><span class="req">必选</span><small>到店分房号</small></div>
+      ${opt(0, '大厅按摩床', '帘子隔开', '不加钱', 'radio')}
+      ${opt(1, '独立房间', '关门、安静，一间一位', '+₱100', 'radio')}
+      ${opt(0, '双人房', '约 2 位时可选', '+₱150', 'radio', 'dis')}</div></div>
+    <div class="cc" style="padding:9px 12px"><div class="row"><b style="font-size:14.5px">技师</b><span class="sp"></span><div class="seg" style="width:180px"><span>不限</span><span class="on">女技师</span><span>男技师</span></div></div>
+      <div class="sub" style="margin-top:5px">下一步可以指定某位（点钟），不指定按基础价</div></div>
+  </div>
+  <div class="foot"><div class="sum">90 分钟 · 精油 · 独立房间<br><b>${P(1150)}</b></div><span class="cta">选时间</span></div>`)
+  const time = phone(`${sb()}${bar('选时间', '2 / 3')}
+  <div class="pb">
+    <div class="days">${[['今天', 2], ['周三', 3, 'on'], ['周四', 4], ['周五', 5], ['周六', 6, 'full'], ['周日', 7]].map(([w, d, c]) => `<div class="d ${c || ''}">${w}<b>${d}</b>12月</div>`).join('')}</div>
+    <div class="cc"><div class="sub" style="margin-bottom:8px">90 分钟 · 女技师和<b style="color:var(--ink)">独立房间</b>都有空的时间</div>
+      <div class="slots">${[['14:00', 'x'], ['14:30', 'on'], ['15:00'], ['15:30', 'part'], ['16:00', 'part'], ['16:30'], ['17:00'], ['17:30', 'x'], ['18:00'], ['18:30', 'part'], ['19:00'], ['19:30']].map(([t, c]) => `<span class="${c || ''}">${t}${c === 'part' ? '<small>只剩大厅</small>' : ''}</span>`).join('')}</div>
+      <div class="sub" style="margin-top:8px">虚线的时间独立房间满了、大厅还有：点了会问你“换大厅按摩床（省 ₱100）”还是换个时间。</div></div>
+    <div class="cc"><div class="row"><b style="font-size:15px">12 月 3 日 周三 14:30–16:00</b></div>
+      <div class="row" style="gap:5px;margin-top:6px;flex-wrap:wrap"><span class="chip gd">${I.bed(12)} 独立房间</span><span class="chip">精油</span><span class="chip">女技师 · 店里安排</span></div>
+      <div class="sub" style="margin-top:6px">加了热石或头部按摩，结束时间会往后推 15 分钟，能约的时间也跟着变。</div></div>
+  </div>
+  <div class="foot"><div class="sum">12 月 3 日 14:30 · 90 分钟<br><b>${P(1150)}</b></div><span class="cta">下一步</span></div>`)
+  const ln = (n, d, p) => `<div class="ln2"><div><div class="nm">${n}</div><div class="ds">${d}</div></div><span class="pr">${p}</span></div>`
+  const confirm = phone(`${sb()}${bar('确认预约', '3 / 3')}
+  <div class="pb">
+    <div class="cc"><div class="row"><b style="font-size:15px">Siam 泰式按摩</b><span class="sp"></span><span class="chip ok">${I.cal(12)} 到店付款</span></div>
+      <div class="sub" style="margin-top:3px">12 月 3 日 周三 14:30–16:00 · 90 分钟</div>
+      <div style="margin-top:6px">
+      ${ln('全身按摩 90 分钟', '基础 ₱600 + 90 分钟 ₱300 · 女技师（店里安排）', '₱900.00')}
+      ${ln('加项：精油', '不加时间', '+₱150.00')}
+      ${ln('房费：独立房间', '一间一位，到店分房号', '₱100.00')}</div>
+      <div class="kv"><span>小计</span><b>₱1,150.00</b></div>
+      <div class="kv"><span>到店活动 满 1,000 减 100</span><b style="color:var(--red)">−₱100.00</b></div>
+      <div class="kv tot"><span>预计</span><b>₱1,050.00</b></div>
+      <div class="sub" style="margin-top:2px">含税 12%，到店结账。到店时价钱只会比这里低，不会高。</div></div>
+    <div class="note">${I.info}<span>如果到店时因为店里的原因用不了独立房间，房费不收。约好以后可以在预约详情里改加项和房间（看当时有没有空）。</span></div>
+  </div>
+  <div class="foot"><div class="sum">12 月 3 日 14:30 · 1 位<br><b>${P(1050)}</b></div><span class="cta">确认预约</span></div>`)
+  return board('11 · 顾客选“全身按摩 + 精油 + 独立房间”',
+    '三样各是一种东西：时长是必选规格（加钱也加时间）；精油是“加项”，可以多选，每项写加价和加几分钟；独立房间是选房间类型，房费跟着房间走。底部随时显示一共多久、多少钱；能约的时间只列技师和所选房间都有空的。价格就是第 10 节样例 G-S5。',
+    col(pick, '<span class="tagn">选项</span>时长、加项、房间、技师一页选完，底部实时算') +
+    col(time, '<span class="tagn">选时间</span>按“女技师 + 独立房间”找空；只剩大厅的时间标出来') +
+    col(confirm, '<span class="tagn">确认</span>每样分开列；满减到店结账时按整单算'))
+}
+
+// ===================== 12 商家怎么配 =====================
+S[12] = () => {
+  const SIAM = ['Siam 泰式按摩', '按摩足疗 · BGC · 店主', SPA[2]]
+  const nh = (n, t, path) => `<div class="nh"><span class="no">${n}</span><h3>${t}</h3><span class="path">${path}</span></div>`
+  const c1 = `<div class="ocard ncard" style="padding:12px 14px">${nh(1, '房间和床位', '设置 → 房间和床位')}
+    <div class="row" style="gap:8px;padding:4px 0 6px"><span class="sw on"></span><b style="font-size:13.5px">顾客约的时候可以选房间类型</b><span class="omuted">关掉就由系统自动分</span></div>
+    <table class="ot"><tr><th>类型</th><th>房间 / 床位</th><th>放几位</th><th>房费</th></tr>
+      <tr><td><b>大厅按摩床</b><div class="omuted" style="font-size:12px">帘子隔开</div></td><td><span class="pill">床 1–8</span></td><td>1 位</td><td class="omuted">不加钱</td></tr>
+      <tr class="sel"><td><b>独立房间</b><div class="omuted" style="font-size:12px">关门、安静</div></td><td><div class="row" style="gap:4px;flex-wrap:wrap"><span class="pill">101</span><span class="pill">102</span><span class="pill">103</span><span class="pill">104 <span class="omuted" style="font-weight:400">+₱200</span></span></div></td><td>1 位</td><td><b>+₱100</b> / 次</td></tr>
+      <tr><td><b>双人房</b></td><td><div class="row" style="gap:4px"><span class="pill">201</span><span class="pill">202</span></div></td><td>2 位</td><td>+₱150 / 次<div class="omuted" style="font-size:12px">一间收一次</div></td></tr></table>
+    <div class="omuted" style="margin-top:7px">房费写在类型上，某一间可以另写（104 有浴缸 +₱200，顾客选“独立房间”时不会分到它，除非店里免费升级）。没开“顾客可选”时，系统只分不加钱的房间，不会替顾客升级收钱。</div></div>`
+  const c2 = `<div class="ocard ncard" style="padding:12px 14px">${nh(2, '选项模板：按摩加项', '服务项目 → 选项模板 · 起点“加东西”')}
+    <div class="row" style="gap:14px;padding:2px 0 6px"><span><span class="omuted">名称</span> <b>按摩加项</b></span><span><span class="omuted">顾客看到</span> <b>加项</b></span><span><span class="omuted">最多选</span> <b>不限</b></span></div>
+    <table class="ot"><tr><th>编号</th><th>名称</th><th>加价</th><th>加几分钟</th><th></th></tr>
+      <tr class="sel"><td>J1</td><td><b>精油</b></td><td>+₱150</td><td class="omuted">不加</td><td></td></tr>
+      <tr><td>J2</td><td><b>热石</b></td><td>+₱200</td><td>+15 分</td><td></td></tr>
+      <tr><td>J3</td><td><b>头部按摩</b></td><td>+₱100</td><td>+15 分</td><td></td></tr>
+      <tr><td>J4</td><td><b>艾草热敷</b></td><td>+₱80</td><td class="omuted">不加</td><td><span class="otag off">售罄</span></td></tr></table>
+    <div class="omuted" style="margin-top:7px">“加项”是这家店自己起的标题（别的店可以叫“附加项目”），见 OPTION_TEMPLATE_DESIGN.md。“加几分钟”只影响排时间，不影响钱。套用到 3 个服务：全身按摩、背部按摩、肩颈放松，改一次都跟着改。</div></div>`
+  const f = (l, v) => `<div class="ofield" style="grid-template-columns:100px 1fr;padding:5px 0"><label>${l}</label><div>${v}</div></div>`
+  const c3 = `<div class="ocard ncard" style="padding:12px 14px">${nh(3, '编辑服务：全身按摩', '服务项目 → 全身按摩')}
+    ${f('基础价', '<div class="row"><div class="oin" style="width:110px">₱ 600.00</div><span class="omuted">60 分钟</span></div>')}
+    ${f('时长档', '<div class="row" style="gap:5px;flex-wrap:wrap"><span class="pill">60 分钟 +₱0</span><span class="pill">90 分钟 +₱300 · +30 分</span><span class="pill">120 分钟 +₱550 · +60 分</span></div>')}
+    ${f('选项模板', `<div class="row" style="gap:6px"><span class="pill on">${I.check(11)} 时长</span><span class="pill on">${I.check(11)} 按摩加项</span><span class="pill on">${I.check(11)} 力度</span><span class="ob sm">${I.plus(12)}套用模板</span></div>`)}
+    ${f('需要什么房间', `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="pill on">${I.check(11)} 大厅按摩床</span><span class="pill on">${I.check(11)} 独立房间</span><span class="pill on">${I.check(11)} 双人房</span><span class="omuted">占 1 张床</span></div>`)}
+    ${f('默认房间', '<div class="row"><span class="oin" style="width:150px">大厅按摩床</span><span class="omuted">顾客不选时用；一般选不加钱的</span></div>')}
+    ${f('级别价 / 点钟费', '<span class="omuted">同效果图 05：高级技师 +₱100，点钟费 ₱50</span>')}
+    <div class="oinfo" style="margin-top:6px">${I.info}<span>顾客选 90 分钟 + 精油 + 独立房间：<b>90 分钟 · ₱1,150</b>（₱900 + 精油 ₱150 + 房费 ₱100）。勾了哪些房间，顾客就只能在这几种里选。</span></div></div>`
+  const c4 = `<div class="ocard ncard" style="padding:12px 14px">${nh(4, '到店服务单里这样记', '订单 → Visit-12 · 样例 G-S5')}
+    <table class="ot"><tr><th>行</th><th>规格 / 说明</th><th class="r">金额</th></tr>
+      <tr><td><b>全身按摩</b><div class="omuted" style="font-size:12px">Nok · 店里安排 · 103 房</div></td><td><span class="otag off">90 分钟 +₱300</span> <span class="otag off">精油 +₱150</span></td><td class="r">1,050.00</td></tr>
+      <tr><td><b>房费：独立房间</b><div class="omuted" style="font-size:12px">系统商品，名称和价钱存快照</div></td><td class="omuted">一间一次（G5）</td><td class="r">100.00</td></tr>
+      <tr class="sub"><td>到店活动 满 1,000 减 100</td><td>按 1,050 : 100 分 91.30 / 8.70</td><td class="r">−100.00</td></tr>
+      <tr class="tot"><td>应付</td><td></td><td class="r">₱1,050.00</td></tr>
+      <tr class="sub"><td>其中含税 12%</td><td>102.72 / 9.78</td><td class="r">112.50</td></tr></table>
+    <div class="omuted" style="margin-top:7px">店里原因换到大厅：不加房费行，应付 ₱950.00（含税 ₱101.79）。店里免费升级到 104：房费按预约时的 ₱100（预约报价和现价取低）。</div></div>`
+  const inner = `<div class="ohd"><div><h1>服务项目</h1><p>“全身按摩 + 精油 + 独立房间”要设三处：① 房间和房费 ② 选项模板 ③ 服务套用；④ 是到店后单子里怎么记</p></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;align-items:start"><div style="display:grid;gap:12px">${c1}${c2}</div><div style="display:grid;gap:12px">${c3}${c4}</div></div>`
+  return board('12 · 商家怎么配：房间房费、选项模板、服务套用',
+    '房间类型上写房费，打开“顾客可以选房间类型”；精油这类在“选项模板”里建一个“加东西”模板写一次（标题店里自己起，加价、加几分钟），套用到几个服务；服务里勾能用哪些房间。到店开单时，时长和加项是服务行的规格，房费是一行系统商品，活动和税照现有规则算。如果“精油推”是另一种手法、时间和价钱都不一样，就建成单独的服务“精油 SPA”。',
+    col(pcx(SIAM, '服务项目', inner), '<span class="tagn">商家后台</span>三处设置放在一张图里看；④ 的数字是样例 G-S5'))
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = S[s] ? S[s]() : ''
+</script>
+</body>
+</html>

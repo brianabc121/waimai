@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>商品订单和服务订单效果图</title>
+<link rel="stylesheet" href="../booking-prototype/proto.css" />
+<link rel="stylesheet" href="../service-prototype/service.css" />
+<link rel="stylesheet" href="ok.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 订单分成商品订单和服务订单 · 效果图原型。?s=1..5 每一张图（docs/ORDER_KIND_DESIGN.md）。店名、人名、价格都是示意数据。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.8),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  x: sv('<path d="M6 6l12 12M18 6 6 18"/>', 12, 3),
+  share: sv('<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6"/>', 19, 2),
+  heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 19, 2),
+  pin: (s = 15) => sv('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  cal: (s = 16) => sv('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', s, 2),
+  chat: (s = 18) => sv('<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>', s, 1.9),
+  nav: (s = 18) => sv('<path d="M4 11 20 4l-7 16-2-7z"/>', s, 2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  bell: (s = 16) => sv('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>', s, 2),
+  user: (s = 18) => sv('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>', s, 1.9),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  cam: sv('<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>', 16, 1.9),
+  scis: (s = 22) => sv('<circle cx="6.5" cy="17" r="2.6"/><circle cx="17.5" cy="17" r="2.6"/><path d="M8.5 15.3 18 4M15.5 15.3 6 4"/>', s, 1.9),
+  warn: sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', 14, 2),
+  card: (s = 18) => sv('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18M7 15h4"/>', s, 1.9),
+  coin: (s = 16) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.5-.8-1.4-1.2-2.5-1.2-1.6 0-2.6.8-2.6 2s1 1.6 2.6 2c1.6.4 2.8.9 2.8 2.2s-1.2 2-2.8 2c-1.2 0-2.2-.5-2.7-1.4M12 6.5v1.5M12 16v1.5"/>', s, 1.8),
+  qr: (s = 18) => sv('<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>', s, 1.8),
+  play: sv('<path d="M7 5v14l12-7z"/>', 14, 2.2),
+  pause: sv('<path d="M8 5v14M16 5v14"/>', 14, 2.4),
+  edit: sv('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14, 2),
+}
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+const tabs = (on) => `<nav class="tabs5">${[['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']].map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${sv(tabIcons[k], 22, 1.7)}${n}</a>`).join('')}</nav>`
+const sb = (light, t = '15:10') => `<div class="sb${light ? ' light' : ''}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner) => `<div class="phone">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const bar = (t, r = '', light) => `<div class="bar${light ? ' light' : ''}"><span>${I.back}</span><b>${t}</b><span class="r">${r}</span></div>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames">${inner}</div></div>`
+const P = (n, d = 0) => '₱' + Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+
+// 服务人员（剪艺 Hair Studio）
+const ST = {
+  ken: { n: 'Ken', lv: '总监', l: 3, c: '#8f251b' },
+  mia: { n: 'Mia', lv: '首席', l: 2, c: '#c9862b' },
+  jo: { n: 'Jo', lv: '设计师', l: 1, c: '#2f7d4f' },
+}
+const av = (k, s) => `<span class="av" style="background:${ST[k].c}${s ? `;width:${s}px;height:${s}px;font-size:${Math.round(s * .4)}px` : ''}">${ST[k].n[0]}</span>`
+const lv = (k) => `<span class="lv l${ST[k].l}">${ST[k].lv}</span>`
+const shopAv = (s = 34) => `<span class="av" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .36)}px;background:#fbe7b3;color:#a02c20">店</span>`
+
+// 商家后台左侧导航
+function side(on, shop, sub, groups) {
+  let h = `<aside class="side"><div class="shop">${shop}<small>${sub}</small></div>`
+  for (const [g, subs, nw] of groups) {
+    if (!subs) { h += `<div class="it ${g === on ? 'on' : ''}">${g}${nw ? `<span class="nw">${nw}</span>` : ''}</div>`; continue }
+    h += `<div class="gp">${g}${nw ? `<span class="nw" style="margin-left:auto;font-size:10px;background:#a02c20;border-radius:7px;padding:0 5px">${nw}</span>` : ''}</div>`
+    h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const HAIR = ['剪艺 Hair Studio', '理发美发 · Makati · 店主', [['首页'], ['订单', ['商品订单', '服务订单'], '分两种'], ['预约', ['预约日历', '排班']], ['点单', ['外卖下单']], ['商品和服务'], ['客户管理'], ['消息'], ['配送管理'], ['市场营销'], ['财务', ['核款', '账单', '对账', '班次报表']], ['员工'], ['设置']]]
+const pcx = (nav, on, inner, style = '') => `<div class="pc" style="${style}">${side(on, ...nav)}<div class="main">${inner}</div></div>`
+const S = {}
+
+// ===================== 01 两种订单 =====================
+S[1] = () => {
+  const step = (n, h, b, key) => `<div class="st ${key ? 'key' : ''}"><div class="h"><span class="n">${n}</span>${h}</div><div class="b">${b}</div></div>`
+  const goods = `<div class="lane"><div class="lh"><span class="kind g">🛍 商品订单</span><small>卖做好、拿得走的东西：奶茶、盒饭、超市商品、堂食一桌</small></div>
+    <div class="stepsx g" style="grid-template-columns:repeat(6,1fr)">
+      ${step(1, '加购物车', '选规格、加料、口味（选项模板）<br>只能放<b>商品</b>')}
+      ${step(2, '结算下单', '<b>配送 / 自取 / 堂食</b>，地址、时间（可以预约送达）、付款方式<br>用外卖活动或堂食活动')}
+      ${step(3, '店里接单', '待接单 → 已接单<br>平台单自动接')}
+      ${step(4, '后厨做、打包', '<b>后厨屏、小票</b>、烹饪进度、催单')}
+      ${step(5, '送、取、上桌', '<b>骑手配送</b>、顾客自取、堂食上桌')}
+      ${step(6, '完成', '已送达 / 已取 / 已结账<br>评价、再来一单')}
+    </div></div>`
+  const svc = `<div class="lane" style="margin-top:22px"><div class="lh"><span class="kind s">✂ 服务订单</span><small>卖服务人员的时间：剪发、按摩、美甲、宠物洗澡、上门保洁、上课、台球计时</small></div>
+    <div class="stepsx s" style="grid-template-columns:repeat(7,1fr)">
+      ${step(1, '选服务', '时长档、加项（选项模板）<br>几位顾客一起')}
+      ${step(2, '选服务人员', '<b>指定</b>：按他的级别价<br><b>不指定</b>：店里安排，按基础价')}
+      ${step(3, '选时间', '只列<b>人和房间都有空</b>的时间<br>两个人抢同一格只成功一个')}
+      ${step(4, '约好 = 服务订单', '<b>S-1532 · 已预约</b><br>算预计金额，<b>不收钱</b><br>提醒、改约、取消都在这张单上', true)}
+      ${step(5, '到店', '店员点“到店”<br><b>到店核价</b>：价钱取低、活动取省')}
+      ${step(6, '服务中', '<b>上钟 / 下钟</b><br>加项目、加钟、卖商品（当场拿）<br><b>不进后厨、不派骑手</b>')}
+      ${step(7, '结账 → 已完成', '用堂食那套结账，完成后锁住<br>评价服务人员、再约一次')}
+    </div></div>`
+  const R = [
+    ['什么时候有这张单', '下单那一刻', '<b>约好那一刻</b>；直接来的，开单那一刻'],
+    ['时间', '立即，或预约送达 / 预约自取', '必须有开始时间和时长；改约还是同一张单、同一个号'],
+    ['谁来做', '后厨、打包、骑手', '<b>服务人员</b>（指定 / 不指定）+ 房间床位，数据库保证不约重'],
+    ['状态', '待接单 → 制作中 → 配送中 / 待取 / 用餐中 → 已完成', '等确认 → 已预约 → 已到店 → 服务中 → 待结账 → 已完成；已取消、爽约（不算钱）'],
+    ['单里能放什么', '商品', '服务、房费，也能卖商品（洗发水、宠物粮，当场拿）'],
+    ['编号', 'DineIn-1 · YPX000123 · GF-123 · Hippo-1 · Online-1（不变）', '<b>S-1532</b>：门店流水，不按天重置（约的时候就给号）'],
+    ['活动', '外卖活动（配送、自取）、堂食活动', '<b>服务活动</b>（新），外卖、堂食活动不用'],
+    ['商家后台', '商品订单、后厨、烹饪进度、配送管理', '服务订单、预约日历 / 房态排钟、排班'],
+    ['顾客“订单”页', '“商品”栏', '“服务”栏，即将到来的排最上'],
+  ]
+  const table = `<table class="cmp" style="margin-top:22px"><tr><th></th><th><span class="kindt g">商品订单</span></th><th><span class="kindt s">服务订单</span></th></tr>
+    ${R.map(r => `<tr><td>${r[0]}</td><td class="g">${r[1]}</td><td class="s">${r[2]}</td></tr>`).join('')}</table>
+    <div class="shared" style="margin-top:12px"><b>两种订单共用：</b>${['结账（打折、抹零、改实收）', '付款方式', '储值', '店铺余额', '券', '对账', '账单', '班次报表', '会员', '评价', '消息'].map(x => `<span>${x}</span>`).join('')}</div>`
+  return board('01 · 订单分两种：商品订单和服务订单',
+    '下单时就定好是哪种，以后不变。商品订单照现在的走：购物车 → 结算 → 后厨 → 配送。服务订单从“约”开始：选服务、选人、选时间，约好就是一张服务订单，到店、服务、结账都在这一张单上，不进后厨、不派骑手。',
+    `<div style="display:grid;justify-items:center">${goods}${svc}${table}</div>`)
+}
+
+// ===================== 02 顾客端 =====================
+S[2] = () => {
+  const head = (on) => `${sb()}<div class="shead"><div class="top">${I.back}<b></b>${I.share}${I.heart}</div></div>
+  <div class="scard"><div class="hd"><span class="logo">剪</span><div class="grow"><h3>剪艺 Hair Studio</h3><div class="meta">理发美发 · Legazpi Village, Makati · 0.8km</div></div></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip ok">${I.cal(12)}可在线预约</span><span class="chip">外卖配送 · 自取</span><span class="stars">★ 4.8</span></div></div>
+  <div class="ksw" style="margin-top:10px"><span class="${on === 's' ? 'on' : ''}">✂ 预约服务</span><span class="${on === 'g' ? 'on' : ''}">🛍 买商品</span></div>`
+  const svcPage = phone(`${head('s')}
+  <div class="pb" style="padding-top:8px">
+    <div class="row" style="gap:6px;padding:0 2px"><span class="chip rd">服务活动 满 ₱1,500 减 ₱150</span><span class="chip gd">今天 15:00 有空</span></div>
+    <div class="cc" style="padding:4px 12px">
+      <div class="svcsec" style="padding-top:8px">剪发</div>
+      <div class="svc"><span class="ic" style="background:#f6e6cc">💈</span><div class="grow"><div class="nm">男士剪发</div><div class="dt">${I.clock(12)}45 分钟</div></div><span class="pr">${P(300)}<small> 起</small></span><span class="add off">${I.plus(13)}</span></div>
+      <div class="svc"><span class="ic" style="background:#fbe0d8">💇</span><div class="grow"><div class="nm">女士洗剪吹</div><div class="dt">${I.clock(12)}60–90 分钟</div></div><span class="pr">${P(500)}<small> 起</small></span><span class="add off">${I.plus(13)}</span></div>
+      <div class="svcsec">染烫护理</div>
+      <div class="svc"><span class="ic" style="background:#e8dcef">🎨</span><div class="grow"><div class="nm">染发</div><div class="dt">${I.clock(12)}1 小时 40 分<span class="chip gd">已选</span></div></div><span class="pr">${P(1200)}<small> 起</small></span><span class="add on">${I.check(13)}</span></div>
+      <div class="svc"><span class="ic" style="background:#dcefe4">🌿</span><div class="grow"><div class="nm">头皮护理</div><div class="dt">${I.clock(12)}30 分钟<span class="chip gd">已选</span></div></div><span class="pr">${P(280)}</span><span class="add on">${I.check(13)}</span></div>
+    </div>
+    <div class="note">${I.info}<span>服务要约时间，<b>不进购物车</b>。到店结账时还能买店里的洗护用品，也算进服务活动的门槛。</span></div>
+  </div>
+  <div class="foot"><div class="sum">已选 2 项 · 约 2 小时 10 分<br>预计 <b>${P(1480)}</b></div><span class="cta">选发型师</span></div>`)
+
+  const gi = (ic, bg, n, d, p, q) => `<div class="gi"><span class="ph" style="background:${bg}">${ic}</span><div class="grow"><div class="nm">${n}</div><div class="ds">${d}</div><div class="pr">${P(p)}</div></div>${q ? `<div class="qty"><i class="m">−</i><b>${q}</b><i class="p">+</i></div>` : '<div class="qty"><i class="p">+</i></div>'}</div>`
+  const goodsPage = phone(`${head('g')}
+  <div class="pb" style="padding-top:8px">
+    <div class="row" style="gap:6px;padding:0 2px"><span class="chip rd">外卖活动 满 ₱500 减 ₱50</span><span class="chip">配送费 ${P(49)} · 约 35 分钟</span></div>
+    <div class="cc" style="padding:4px 12px">
+      <div class="svcsec" style="padding-top:8px">洗护用品</div>
+      ${gi('🧴', '#e6effa', '控油洗发水 500ml', '店里同款', 380, 1)}
+      ${gi('💧', '#fdf0d8', '护发精油 100ml', '染后护色', 260, 1)}
+      ${gi('🫙', '#efe6d8', '哑光发蜡', '男士造型', 220, 0)}
+      ${gi('🧴', '#e3f1ea', '修护护发素 500ml', '', 320, 0)}
+    </div>
+    <div class="note">${I.info}<span>这里是<b>商品订单</b>：配送、自取，用外卖活动。想剪发、染发点上面“预约服务”。</span></div>
+  </div>
+  <div class="cartbar"><span class="bag">🛍<em>2</em></span><div class="t"><b>${P(590)}</b> <span style="text-decoration:line-through;color:#b8a796;font-size:12.5px">${P(640)}</span><small>已减 ${P(50)} · 另需配送费 ${P(49)}</small></div><span class="go">去结算</span></div>`)
+
+  const orders = phone(`${sb(true, '20:05')}<div class="bar light"><b style="text-align:left;font-size:20px">订单</b></div>
+  <div class="ktabs"><span>商品</span><span class="on">服务 <em>1</em></span></div>
+  <div class="pb">
+    <div class="tlh">即将到来</div>
+    <div class="bk next"><div class="row"><span class="when">明天 周五 15:00</span><span class="st"><span class="sst bk">已预约</span></span></div>
+      <div class="row" style="gap:8px">${av('mia', 30)}<div class="grow"><b>剪艺 Hair Studio</b><div class="sub" style="font-size:12px;color:var(--muted)">染发（Mia）+ 头皮护理（Jo）· 店里安排</div></div></div>
+      <div class="row"><span class="sono">S-1532</span><span class="sp"></span><span style="font-size:13px">预计 <b style="color:var(--red)">${P(1480)}</b></span></div>
+      <div class="acts"><span class="btng">改约</span><span class="btng">导航</span><span class="btnw">联系店铺</span></div></div>
+    <div class="tlh">以前的</div>
+    <div class="bk"><div class="row"><b>11 月 5 日 · 剪艺 Hair Studio</b><span class="st"><span class="sst done">已完成</span></span></div>
+      <div class="sub" style="font-size:12.5px;color:var(--muted)">男士剪发 · Ken · 实付 ${P(450)}</div>
+      <div class="acts"><span class="btng">评价 Ken</span><span class="btnw">再约一次</span></div></div>
+    <div class="bk"><div class="row"><b>10 月 22 日 · 静心 Spa 足道</b><span class="st"><span class="sst done">已完成</span></span></div>
+      <div class="sub" style="font-size:12.5px;color:var(--muted)">全身按摩 90 分钟 · 精油 · 实付 ${P(950)}</div>
+      <div class="acts"><span class="btnw">再约一次</span></div></div>
+    <div class="bk"><div class="row"><b>10 月 8 日 · 剪艺 Hair Studio</b><span class="st"><span class="sst cx">已取消</span></span></div>
+      <div class="sub" style="font-size:12.5px;color:var(--muted)">染发 · 你在前一天取消了</div></div>
+  </div>${tabs('orders')}`)
+
+  const detail = phone(`${sb()}${bar('服务订单', '<span style="font-size:13px;opacity:.9">S-1532</span>')}
+  <div class="pb">
+    <div class="cc"><div class="stp4"><div class="s now"><i></i>已预约</div><div class="s"><i></i>已到店</div><div class="s"><i></i>服务中</div><div class="s"><i></i>已完成</div></div>
+      <div class="row" style="gap:8px;margin-top:10px">${I.cal(18)}<b style="font-size:18px;color:var(--red-deep)">12 月 4 日 周五 15:00</b></div>
+      <div class="sub" style="margin-top:2px">约 2 小时 10 分 · 1 位 · 到店服务</div></div>
+    <div class="cc" style="display:flex;gap:10px;align-items:center"><div class="grow"><b>剪艺 Hair Studio</b><div class="sub">118 Rada St, Legazpi Village, Makati</div></div><span class="btnw">${I.nav(14)}</span><span class="btnw">${I.cal(14)}</span></div>
+    <div class="cc">
+      <div class="ln2">${av('mia', 34)}<div><div class="nm">染发</div><div class="ds">Mia · 店里安排 · 15:00–16:40（中间等上色）</div></div><span class="pr">${P(1200)}</span></div>
+      <div class="ln2">${av('jo', 34)}<div><div class="nm">头皮护理</div><div class="ds">Jo · 店里安排 · 16:40–17:10</div></div><span class="pr">${P(280)}</span></div>
+      <div class="kv tot"><span>预计</span><b>${P(1480)}</b></div>
+      <div class="sub">到店结账，价钱只会比这里低。服务活动满 ${P(1500)} 减 ${P(150)}，到店买洗护用品也算。</div></div>
+    <div class="note">${I.info}<span>12 月 4 日 13:00 前可以自己改约、取消，之后请联系店里。</span></div>
+  </div>
+  <div class="foot" style="gap:8px"><span class="btng" style="flex:1;padding:10px 0">取消</span><span class="btng" style="flex:1;padding:10px 0">联系店铺</span><span class="cta" style="flex:1.3">改约</span></div>`)
+
+  return board('02 · 顾客端：店铺页分“预约服务 / 买商品”，订单分“商品 / 服务”',
+    '两样都卖的店（这家理发店也卖洗护用品外卖），店铺页顶上切换，两边的底部条不一样：约服务是“已选服务 → 选时间”，买商品是购物车。“订单”页分两栏，服务栏即将到来的排最上；服务订单详情写时间、谁做、地址、预计金额、改约取消。',
+    col(svcPage, '<span class="tagn">预约服务</span>默认按行业（美业先显示预约）；服务不进购物车') +
+    col(goodsPage, '<span class="tagn">买商品</span>就是现在的点单页，购物车、外卖活动、配送费') +
+    col(orders, '<span class="tagn">订单 → 服务</span>一个号从约用到结账；做完评价服务人员、再约一次') +
+    col(detail, '<span class="tagn">服务订单详情</span>四步状态、时间、谁做、预计金额、改约取消'))
+}
+
+// ===================== 03 商家后台：服务订单页 =====================
+S[3] = () => {
+  const sc = (n, t, c, on) => `<div class="stc ${on ? 'on' : ''}"><b>${n}</b><span><i style="background:${c}"></i>${t}</span></div>`
+  const st = { pend: '等确认', bk: '已预约', arr: '已到店', in: '服务中', pay: '待结账', done: '已完成', ns: '爽约', cx: '已取消' }
+  const who = (k, chosen) => `<span class="row" style="gap:4px;display:inline-flex">${av(k, 22)}${ST[k].n}${chosen ? '<span class="pt">点</span>' : ''}</span>`
+  const rows = [
+    ['S-1528', '10:00–10:45', '王先生 · 000318', '男士剪发', who('ken', 1), 'done', '实收 ' + P(450, 2), ''],
+    ['S-1529', '11:00–12:40', 'Grace · 000512', '染发', who('mia'), 'done', '实收 ' + P(1200, 2), ''],
+    ['S-1530', '13:30–14:15', 'Leo · 000377', '男士剪发', who('jo'), 'ns', '<span class="omuted">不算钱</span>', '<span class="ob sm">撤回</span>'],
+    ['S-1531', '14:10–14:55', '林先生 · 直接来', '男士剪发', who('jo'), 'in', '预计 ' + P(300, 2), '<span class="ob sm">下钟</span>'],
+    ['S-1532', '15:00–17:10', '张小姐 · 000452', '染发 + 头皮护理', who('mia') + ' ' + who('jo'), 'in', '预计 ' + P(1710, 2), '<span class="ob sm">下钟</span>', 1],
+    ['S-1533', '15:30–16:15', 'Mark · 000601', '男士剪发', who('ken', 1), 'arr', '预计 ' + P(450, 2), '<span class="ob sm pri">上钟</span>'],
+    ['S-1534', '16:30–17:30', 'Anna · 000233', '女士洗剪吹', who('ken'), 'bk', '预计 ' + P(500, 2), '<span class="ob sm">到店</span>'],
+    ['S-1535', '18:00–18:45', 'Chen · 新顾客', '男士剪发', who('ken', 1), 'pend', '预计 ' + P(450, 2), '<span class="ob sm pri">确认</span>'],
+  ]
+  const table = `<div class="ocard" style="flex:1;padding:0;min-width:0;overflow:hidden"><table class="ot" style="width:100%">
+    <tr><th>编号</th><th>时间</th><th>顾客</th><th>服务 · 服务人员</th><th>状态</th><th class="r">金额</th><th></th></tr>
+    ${rows.map(r => `<tr class="${r[8] ? 'sel' : ''}"><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td><div>${r[3]}</div><div style="margin-top:3px">${r[4]}</div></td><td><span class="sst ${r[5]}">${st[r[5]]}</span></td><td class="r">${r[6]}</td><td>${r[7]}</td></tr>`).join('')}
+  </table><div class="omuted" style="padding:8px 12px;font-size:12px">已取消 1 张收在“取消 / 爽约”里 · 取消、爽约的单不进营业额、对账、班次报表</div></div>`
+  const detail = `<div class="detail">
+    <h3>S-1532 <span class="sst in">服务中</span><span class="sp"></span><span class="ob sm">改约</span><span class="ob sm">换人</span></h3>
+    <div class="row" style="gap:8px;font-size:13px">${I.user(16)}<b>张小姐</b><span class="omuted">会员 000452 · +63 917 ••• 2231 · 商城约的</span></div>
+    <div class="row" style="gap:8px;font-size:13px">${I.cal(16)}<b>12 月 4 日 15:00–17:10</b><span class="omuted">到店 14:56</span></div>
+    <div class="sline">${av('mia')}<div class="nm">染发 <span class="sst in">服务中</span></div><span class="pr">${P(1200, 2)}</span><div class="ds">Mia · 店里安排 · 15:02 上钟 · 15:40–16:20 等上色</div><span class="ac"><span class="ob sm">下钟</span></span></div>
+    <div class="sline">${av('jo')}<div class="nm">头皮护理 <span class="sst bk" style="background:#f3efe8;color:#6b5a4e">未开始</span></div><span class="pr">${P(280, 2)}</span><div class="ds">Jo · 店里安排 · 16:40–17:10</div><span class="ac"><span class="ob sm pri">上钟</span></span></div>
+    <div class="batch" style="padding-top:2px">加单 · 15:20</div>
+    <div class="sline goods"><span class="av" style="background:#e6effa;color:#2f5f8a;width:32px;height:32px;font-size:15px">🧴</span><div class="nm">控油洗发水 × 1 <span class="kindt g">商品 · 当场拿</span></div><span class="pr">${P(380, 2)}</span><div class="ds">卖的人 Mia · 不进后厨、不配送</div></div>
+    <div style="border-top:1px solid var(--o-line);padding-top:6px">
+      <div class="mrow"><span>小计</span><span>${P(1860, 2)}</span></div>
+      <div class="mrow"><span>服务活动 满 ₱1,500 减 ₱150</span><span class="off">−${P(150, 2)}</span></div>
+      <div class="mrow tot"><span>应付</span><b>${P(1710, 2)}</b></div>
+      <div class="omuted" style="font-size:12px">其中含税 ${P(183.21, 2)} · 没有包装费、配送费 · 样例 K-S1 (b)</div></div>
+    <div class="hint">14:56 到店核价：约的时候的报价和现价取低，约时的活动和现在的服务活动取更省的（K5、K6）。</div>
+    <div class="row" style="gap:6px;margin-top:auto"><span class="ob">加项目</span><span class="ob">卖商品</span><span class="ob">操作记录</span><span class="sp"></span><span class="ob pri" style="padding:8px 22px">结账</span></div>
+  </div>`
+  const inner = `<div class="ohd"><div><h1>服务订单</h1><p>约好就是一张服务订单；预约日历、房态排钟看的是同一批单，点色块打开的也是右边这个详情</p></div><span class="sp"></span>
+      <span class="ob">${I.cal(14)} 12 月 4 日 周五 · 今天 ${I.chev}</span><span class="ob">直接来开单</span><span class="ob pri">${I.plus(13)} 新预约</span></div>
+    <div class="stcards">${sc(1, '等确认', '#d99a1e')}${sc(1, '已预约', '#f4cf73')}${sc(1, '已到店', '#2f7d4f')}${sc(2, '服务中', '#a02c20', 1)}${sc(0, '待结账', '#2b211c')}${sc(2, '已完成', '#9aa0a8')}${sc(2, '取消 / 爽约', '#b3261e')}</div>
+    <div class="row" style="gap:8px"><span class="oseg"><span class="on">全部人</span><span>Ken</span><span>Mia</span><span>Jo</span></span><span class="oseg"><span class="on">全部来源</span><span>网上约</span><span>代约</span><span>直接来</span></span><div class="oin ph" style="width:220px">${I.search(14)} 搜顾客、手机号、编号</div><span class="sp"></span><span class="omuted">列表 · <a style="color:var(--red)">日历</a></span></div>
+    <div style="display:flex;gap:12px;align-items:stretch;flex:1;min-height:0">${table}${detail}</div>`
+  return board('03 · 商家后台“服务订单”页：今天的单、谁在做、到店核价、卖商品、结账',
+    '左侧“订单”分成“商品订单”“服务订单”两页。服务订单按时间排，写服务人员（“点”是顾客指定）、状态和按状态变的按钮；右边是详情：每个服务行自己上钟下钟，到店时卖的洗发水是同一张单里的商品行，结账用堂食那套。',
+    col(pcx(HAIR, '服务订单', inner, 'width:1560px;height:860px'), '<span class="tagn">服务订单</span>两样都卖的店：商品订单、服务订单、预约、外卖下单、配送管理都在'))
+}
+
+// ===================== 04 经营方式、后台导航、员工手机 =====================
+S[4] = () => {
+  const ck = (on, t, d, dis) => `<div class="opt2" ${dis ? 'style="opacity:.55"' : ''}><span class="box ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span><b>${t}</b><small>${d}</small></div>`
+  const modes = `<div class="modes">
+    <div class="ohd" style="margin:0"><div><h1 style="font-size:19px">设置 → 经营方式</h1><p>开店第二屏也是这一页；按行业先勾好，可以改</p></div></div>
+    <div class="grp"><h4><span class="kind g" style="font-size:13px;padding:2px 8px">🛍 卖商品</span><small class="omuted" style="font-weight:500">出商品订单</small></h4>
+      ${ck(1, '外卖配送', '骑手送')}${ck(1, '到店自取', '顾客来拿')}${ck(0, '堂食', '桌台、扫码点单')}</div>
+    <div class="grp"><h4><span class="kind s" style="font-size:13px;padding:2px 8px">✂ 卖服务</span><small class="omuted" style="font-weight:500">出服务订单</small></h4>
+      ${ck(1, '到店服务', '顾客约时间来店里做')}${ck(0, '上门服务', '第四批', 1)}</div>
+    <div class="grp" style="opacity:.7"><div class="opt2"><span class="radio"></span><b>只招人</b><small>不卖东西，只发招聘（不变）</small></div></div>
+    <div class="hint">剪艺 Hair Studio 两组都勾了：后台两套页面都有。商品管理里分“商品 / 服务”两类，<b>服务只能约</b>，商品两种订单都能卖（服务订单里是当场拿）。</div>
+  </div>`
+  const nav = (hd, sub, items, off) => `<div class="mininav"><div class="hd">${hd}<small>${sub}</small></div>${items}<div class="off">${off}</div></div>`
+  const g = (t, tag) => `<div class="g">${t}${tag || ''}</div>`
+  const s = (t, tag) => `<div class="s">${t}${tag || ''}</div>`
+  const GK = '<span class="gk">商品</span>', SV = '<span class="new">服务</span>'
+  const navs = `<div class="navs">
+    ${nav('茶语 Tea House', '只卖商品 · 奶茶', g('首页') + g('订单') + s('商品订单', GK) + g('点单') + s('堂食下单') + s('外卖下单') + g('后厨') + g('烹饪进度') + g('桌台') + g('配送管理') + g('商品管理') + g('市场营销') + g('财务') + g('员工') + g('设置'), '没有：服务订单、预约日历、排班')}
+    ${nav('静心 Spa 足道', '只卖服务 · 按摩足疗', g('首页') + g('订单') + s('服务订单', SV) + g('预约') + s('房态和排钟') + s('预约日历') + s('排班') + g('服务项目') + g('客户管理') + g('市场营销') + g('财务') + s('业绩提成') + g('员工') + g('设置'), '没有：后厨、烹饪进度、桌台、配送管理、点单')}
+    ${nav('剪艺 Hair Studio', '两样都卖 · 理发 + 洗护外卖', g('首页') + g('订单') + s('商品订单', GK) + s('服务订单', SV) + g('预约') + s('预约日历') + s('排班') + g('点单') + s('外卖下单') + g('后厨') + g('配送管理') + g('商品和服务') + g('市场营销') + g('财务') + g('员工') + g('设置'), '没有：堂食下单、桌台（没勾堂食）；后厨、配送只管商品订单')}
+  </div>`
+  const phoneS = (inner) => `<div class="phone" style="height:560px">${inner}</div>`
+  const rider = phoneS(`${sb()}${bar('员工工作台 · 骑手', '')}
+  <div class="pb">
+    <div class="seg"><span class="on">配送 2</span><span>已完成</span></div>
+    <div class="tk"><div class="hd2"><span class="kindt g">商品订单</span>Online-58<span class="sp"></span><span class="sst bk">待取货</span></div>
+      <div style="font-size:13.5px">控油洗发水 × 1 · 护发精油 × 1</div>
+      <div class="sub" style="font-size:12px;color:var(--muted)">送到 2F Rada Tower, Legazpi · 0.9km · 到付 ${P(639)}</div>
+      <div class="row" style="gap:6px;justify-content:flex-end"><span class="btng">导航</span><span class="btnw">已取货</span></div></div>
+    <div class="tk"><div class="hd2"><span class="kindt g">商品订单</span>Online-59<span class="sp"></span><span class="sst arr">配送中</span></div>
+      <div style="font-size:13.5px">修护护发素 × 2</div>
+      <div class="sub" style="font-size:12px;color:var(--muted)">送到 Salcedo Village · 1.6km · 已在线付</div></div>
+    <div class="note">${I.info}<span>骑手、后厨只看<b>商品订单</b>；服务订单不会派到这里。</span></div>
+  </div>`)
+  const tline = (t, body, st, act) => `<div class="cc" style="padding:10px 12px;display:grid;gap:5px"><div class="row"><b style="font-size:16px;color:var(--red-deep)">${t}</b><span class="sp"></span>${st}</div>${body}${act ? `<div class="row" style="gap:6px;justify-content:flex-end">${act}</div>` : ''}</div>`
+  const staff = phoneS(`${sb()}${bar('员工工作台 · 我的今天', '')}
+  <div class="pb">
+    <div class="row" style="gap:10px">${av('mia', 40)}<div class="grow"><b>Mia</b> ${lv('mia')}<div class="sub" style="font-size:12px;color:var(--muted)">今天 2 个服务 · 已完成 1 · 卖了 1 瓶洗发水</div></div></div>
+    ${tline('11:00', '<div style="font-size:13.5px">Grace · 染发</div>', '<span class="sst done">已完成</span>')}
+    ${tline('15:00', '<div style="font-size:13.5px"><span class="kindt s">S-1532</span> 张小姐 · 染发（店里安排）</div><div class="sub" style="font-size:12px;color:var(--muted)">15:40–16:20 等上色，这段可以接别人 · 档案：上次 6 号深棕</div>', '<span class="sst in">服务中</span>', '<span class="btng">卖商品</span><span class="btnw">下钟</span>')}
+    <div class="cc" style="padding:10px 12px;background:#f2faf5;border:1px dashed #9fd0b0"><b style="color:#1f6a3a">16:40 以后空闲</b><div class="sub" style="font-size:12px;color:var(--muted);margin-top:3px">直接来的客人，前台按轮牌会先推荐你</div></div>
+  </div>`)
+  return board('04 · 经营方式分“卖商品 / 卖服务”，后台和员工手机跟着变',
+    '开店和设置里的经营方式分两组。勾了什么，后台就显示什么：只卖服务的店看不到后厨、配送、点单，只卖商品的店看不到预约；两样都卖的两套都有。员工工作台也分开：骑手、后厨只看商品订单，服务人员看自己今天的服务行。',
+    `<div style="display:grid;gap:26px;justify-items:center"><div style="display:flex;gap:28px;align-items:flex-start">${modes}${navs}</div>
+     <div style="display:flex;gap:32px;align-items:flex-start">${col(rider, '<span class="tagn">骑手</span>配送的都是商品订单（这家店的洗护外卖）')}${col(staff, '<span class="tagn">服务人员</span>我的今天：上钟、下钟、卖商品，都记在服务订单上')}</div></div>`)
+}
+
+// ===================== 05 钱 =====================
+S[5] = () => {
+  const L = (a, b, cls = '') => `<div class="l ${cls}"><span>${a}</span><span>${b}</span></div>`
+  const F = (n) => P(n, 2)
+  const a = `<div class="rc"><h4><span class="kindt g">商品订单</span>外卖 Online-58</h4>
+    ${L('控油洗发水 × 1', F(380))}${L('护发精油 × 1', F(260))}<div class="sep"></div>
+    ${L('小计', F(640))}${L('<span style="color:var(--red)">外卖活动 满 ₱500 减 ₱50</span>', '<span style="color:var(--red)">−' + F(50) + '</span>')}
+    ${L('<span class="x">服务活动 满 ₱1,500 减 ₱150</span>', '<span class="x">只给服务订单</span>')}
+    ${L('配送费（不计税、不进门槛）', '+' + F(49))}<div class="sep"></div>
+    <div class="l tot"><span>应付</span><b>${F(639)}</b></div>${L('<span class="omuted">其中含税</span>', '<span class="omuted">' + F(63.21) + '</span>')}
+    <div class="why">满减按 380 : 260 分：<b>29.69 / 20.31</b>；税按净额分：<b>37.53 / 25.68</b></div></div>`
+  const b = `<div class="rc" style="border:2px solid var(--red)"><h4><span class="kindt s">服务订单</span>S-1532</h4>
+    ${L('染发 · Mia（不指定）', F(1200))}${L('头皮护理 · Jo', F(280))}${L('控油洗发水 × 1 <span class="kindt g">商品 · 当场拿</span>', F(380))}<div class="sep"></div>
+    ${L('小计', F(1860))}${L('<span style="color:var(--red)">服务活动 满 ₱1,500 减 ₱150</span>', '<span style="color:var(--red)">−' + F(150) + '</span>')}
+    ${L('<span class="x">外卖活动 满 ₱500 减 ₱50</span>', '<span class="x">只给商品订单</span>')}
+    ${L('<span class="omuted">包装费、配送费</span>', '<span class="omuted">不收</span>')}<div class="sep"></div>
+    <div class="l tot"><span>应付</span><b>${F(1710)}</b></div>${L('<span class="omuted">其中含税</span>', '<span class="omuted">' + F(183.21) + '</span>')}
+    <div class="why">满减按 1,200 : 280 : 380 分：<b>96.77 / 22.58 / 30.65</b>；税：<b>118.20 / 27.58 / 37.43</b>。洗发水跟着服务订单，<b>进服务活动的门槛</b></div></div>`
+  const c = `<div class="rc"><h4><span class="kindt s">服务订单</span>对照：不买洗发水</h4>
+    ${L('染发 · Mia（不指定）', F(1200))}${L('头皮护理 · Jo', F(280))}<div class="sep"></div>
+    ${L('小计', F(1480))}${L('<span class="x">服务活动 满 ₱1,500 减 ₱150</span>', '<span class="x">差 ₱20 不够</span>')}<div class="sep"></div>
+    <div class="l tot"><span>应付</span><b>${F(1480)}</b></div>${L('<span class="omuted">其中含税</span>', '<span class="omuted">' + F(158.57) + '</span>')}
+    <div class="why">税按 1,200 : 280 分：<b>128.57 / 30.00</b>。顾客端约的时候看到的“预计 ₱1,480”就是这个数</div></div>`
+  const d = (dt, body, key) => `<div class="d ${key ? 'key' : ''}"><div class="dt">${dt}</div>${body}</div>`
+  const tl = `<div class="tl3">
+    ${d('12 月 2 日 周三 · 顾客约', '<div>约 <b>12 月 4 日 周五 15:00</b> 全身按摩 90 分钟 + 精油，不指定（静心 Spa 足道）</div><div>订单行快照：600.00 + 300.00 + 150.00 = <b>1,050.00</b></div><div>预计金额按<b>服务那天</b>选活动：A 满 1,000 减 100、B 周五满 1,000 减 150 → B</div><div>预计 <b style="color:var(--red)">900.00</b>（含税 96.43）</div>')}
+    ${d('12 月 3 日 周四 · 店里改了', '<div>全身按摩 600.00 → <b>650.00</b>，精油 150.00 → <b>180.00</b></div><div>停了活动 B</div><div class="omuted">已经约好的单不跟着变贵</div>')}
+    ${d('12 月 4 日 周五 · 到店核价', '<div>价钱取低：min(快照 1,050.00，现价 1,130.00) = <b>1,050.00</b></div><div>活动取省：约时的 B（按存下的条款）减 150，现在的 A 减 100 → <b>B</b></div><div>应付 <b style="color:var(--red)">900.00</b>（含税 96.43）</div>', 1)}
+  </div>`
+  const alt = `<div class="alt2"><div class="a"><b>对照：顾客 12 月 3 日自己改约到 12 月 5 日（周六）</b><div>价钱仍按快照 1,050.00；活动按新时间重新选、不留 B → A 减 100 → 应付 <b>950.00</b>（含税 101.79）</div></div>
+    <div class="a"><b>对照：店里原因挪到 12 月 5 日</b><div>留着 B → 应付 <b>900.00</b>（含税 96.43）。店里的原因，顾客不吃亏</div></div></div>`
+  const K = [
+    ['K1 种类定死', '商品订单只放商品；服务订单放服务、房费，也能卖商品'],
+    ['K2 活动按种类', '服务订单只用服务活动；外卖、堂食活动只给商品订单'],
+    ['K3 券按种类', '店铺券写“适用订单”，默认商品订单'],
+    ['K4 费用按种类', '服务订单不收包装费；服务费单独开关，默认关'],
+    ['K5 约时的价钱', '订单行快照就是报价，到店核价取低'],
+    ['K6 活动按服务那天', '预计按开始时间选；到店取更省的；顾客自己改约重选'],
+    ['K7 取消爽约不算钱', '不进营业额、对账、报表；活动次数结账时才记'],
+    ['引擎不加阶段', '都走 loadMoney → choosePromo → priceMoney → saveMoney'],
+  ]
+  return board('05 · 钱：两种订单的活动不串，约时的预计和到店核价',
+    '同一家店：卖洗护外卖是商品订单，只用外卖活动；约染发是服务订单，只用服务活动，到店买的洗发水跟着服务订单进门槛（样例 K-S1）。约的时候按服务那天算预计金额；到店核价时价钱取低、活动取省，店里后来涨价、停活动都不坑已经约好的顾客（样例 K-S2）。',
+    `<div style="display:grid;gap:14px;justify-items:center">
+      <div class="sec">样例 K-S1 <small>剪艺 Hair Studio：外卖活动满 500 减 50，服务活动满 1,500 减 150；税 12% 含税价</small></div>
+      <div style="display:flex;gap:30px;align-items:flex-start">${a}${b}${c}</div>
+      <div class="sec" style="margin-top:10px">样例 K-S2 <small>静心 Spa 足道：全身按摩 600 + 90 分钟 300 + 精油 150；活动 A 满 1,000 减 100，B 周五满 1,000 减 150</small></div>
+      ${tl}${alt}
+      <div class="krules" style="margin-top:6px">${K.map(([h, t]) => `<div class="r"><b>${h}</b>${t}</div>`).join('')}</div>
+    </div>`)
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = S[s] ? S[s]() : ''
+</script>
+</body>
+</html>
