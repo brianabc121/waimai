@@ -330,6 +330,7 @@ extend({
   'ad.task.news_fetch': ['拉取新闻来源', 'Read the news sources'], 'ad.count.news_fetch': ['新到 {n} 条', '{n} new items'],
   'ad.task.news_push': ['新闻推送', 'Send the news pushes'], 'ad.count.news_push': ['推送 {n} 人', 'Sent to {n}'],
   'ad.task.geo_city': ['城市榜单和每月数据', 'City lists and monthly data'], 'ad.count.geo_city': ['算了 {n} 个城市', '{n} cities worked out'],
+  'ad.task.geo_check': ['AI 抽查（每周日）', 'AI check (Sundays)'], 'ad.count.geo_check': ['开始了 {n} 轮', '{n} runs started'],
   'ad.task.news_sweep': ['新闻授权到期', 'News licences ending'], 'ad.count.news_sweep': ['处理 {n} 项', '{n} handled'],
   'ad.task.rider_calls': ['结束没人接或太长的骑手通话', 'End rider calls nobody answered or that ran too long'], 'ad.count.rider_calls': ['结束 {n} 通', '{n} ended'],
   'ad.task.assist_sweep': ['消息助手到时转交和结束', 'Assistant hand-overs and closing by time'], 'ad.count.assist_sweep': ['处理 {n} 条', '{n} moved'],
