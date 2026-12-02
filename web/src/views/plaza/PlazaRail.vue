@@ -20,7 +20,7 @@ const MINE: Record<string, [string, string, string][]> = {
   feed: [['/me/community', 'fd.me_title', 'plaza-mine'], ['/me/blocks', 'pz.blocklist', 'rail-blocks'], ['/me/privacy', 'pz.privacy', 'rail-privacy']],
   news: [['/me/news', 'nw.mine', 'news-mine']],
   market: [['/me/listings', 'xz.mine', 'market-mine']],
-  jobs: [['/me/jobs', 'jb.mine', 'jobs-mine'], ['/me/jobs/card', 'jb.card', 'rail-seeker-card']],
+  jobs: [['/me/jobs', 'jb.mine', 'jobs-mine'], ['/me/jobs/card', 'jb.card', 'rail-seeker-card'], ['/me/hiring', 'hp.nav', 'rail-my-hiring']],
 }
 const mine = computed(() => MINE[props.channel].map(([to, label, id]) => ({ to: customer.verified ? to : loginRoute(to), label: t(label), id })))
 const shown = computed(() => [

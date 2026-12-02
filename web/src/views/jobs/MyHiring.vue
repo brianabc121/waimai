@@ -16,7 +16,7 @@ import {
   type MyHiringJob, type PersonHireForm,
 } from '../../personHire'
 import MeIntro from '../me/MeIntro.vue'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import HiringDesk from './HiringDesk.vue'
 
 const route = useRoute(), router = useRouter()
@@ -96,7 +96,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
 </script>
 
 <template>
-  <MePage :title="t('hp.nav')" back="/me">
+  <PlazaPage channel="jobs" :title="t('hp.nav')" back="/me" :open="false" narrow tab="me">
     <MeIntro :title="t('hp.nav')" :sub="t('hp.intro')" icon="M4 8h16v11H4zM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 13h16" />
     <div v-if="error" class="banner bad" data-testid="my-hiring-error">{{ error }}</div>
     <div v-if="form" class="card me" data-testid="my-hiring-me">
@@ -184,7 +184,7 @@ const offDay = computed(() => form.value?.off_until ? new Date(form.value.off_un
       </div>
     </div>
     <div v-if="note" class="hnote" role="status">{{ note }}</div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

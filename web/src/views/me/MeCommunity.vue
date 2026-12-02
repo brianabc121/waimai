@@ -6,7 +6,7 @@ import { useRoute } from 'vue-router'
 import { intlTag, t } from '../../i18n'
 import { appealMine, communityError, myActions, type ModAction } from '../../posts'
 import MeIntro from './MeIntro.vue'
-import MePage from './MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 
 const route = useRoute()
 const lit = Number(route.query.action) || 0
@@ -39,7 +39,7 @@ async function send(a: ModAction) {
 </script>
 
 <template>
-  <MePage :title="t('fd.me_title')">
+  <PlazaPage channel="feed" :title="t('fd.me_title')" back="/me" :open="false" narrow tab="me">
     <MeIntro :title="t('mi.community')" :sub="t('mi.community_sub')" icon="M8.5 4h7v3h-7zM8.5 5.5H5.5v15h13v-15h-3M8.5 11.5h7M8.5 15h4.5" />
     <div v-if="error" class="banner bad" data-testid="community-error">{{ error }}</div>
     <p v-if="!busy && !list.length" class="muted none" data-testid="community-none">{{ t('fd.me_none') }}</p>
@@ -66,7 +66,7 @@ async function send(a: ModAction) {
         </div>
       </template>
     </div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

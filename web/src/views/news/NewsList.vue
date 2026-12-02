@@ -6,7 +6,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { intlTag, t } from '../../i18n'
 import { newsError, newsList, seenNews, type NewsList } from '../../news'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import NewsRow from './NewsRow.vue'
 
 const props = defineProps<{ place?: string; sub?: string; topic?: string }>()
@@ -52,7 +52,7 @@ watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scro
 </script>
 
 <template>
-  <MePage :title="t('nw.title')" open back="/news" active="plaza">
+  <PlazaPage channel="news" :title="t('nw.title')" back="/news">
     <div v-if="error" class="card empty" data-testid="news-list-error">{{ error }}
       <div style="margin-top:12px"><router-link to="/news" class="btn">{{ t('nw.title') }}</router-link></div></div>
     <div v-else-if="!page" class="muted">{{ t('loading') }}</div>
@@ -74,7 +74,7 @@ watch(() => [props.place, props.sub, props.topic].join('|'), () => { window.scro
       </ul>
       <button v-if="page.more" type="button" class="btn block" :disabled="busy" data-testid="news-more" @click="load(false)">{{ t('fd.more') }}</button>
     </template>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

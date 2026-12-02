@@ -20,7 +20,7 @@ import { mall } from '../../mall'
 import { POST_TEXT_MAX, postDetail } from '../../posts'
 import FeedDialogs from '../feed/FeedDialogs.vue'
 import { gateOr, note } from '../feed/feed'
-import MePage from '../me/MePage.vue'
+import PlazaPage from './PlazaPage.vue'
 import { newsDetail, type NewsView } from '../../news'
 
 const props = defineProps<{ id?: string }>()
@@ -154,7 +154,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
 </script>
 
 <template>
-  <MePage :title="editing ? t('pz.edit_title') : t('pz.write_title')" back="/plaza" layout="narrow">
+  <PlazaPage channel="feed" :title="editing ? t('pz.edit_title') : t('pz.write_title')" back="/plaza" :open="false" narrow tab="me">
     <template #right><button type="button" class="pub" :disabled="!canSend" data-testid="compose-publish" @click="publish()">{{ editing ? t('pz.save') : t('pz.publish') }}</button></template>
     <div v-if="state.error" class="banner bad" data-testid="compose-error">{{ state.error }}</div>
     <template v-if="state.ready">
@@ -255,7 +255,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(intlTag(), { month
       </div>
     </div>
     <FeedDialogs />
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

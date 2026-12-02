@@ -9,7 +9,7 @@ import { t } from '../../i18n'
 import { MY_TABS, deleteListing, marketError, myListings, myWants, phaseName, priceText, renewListing, setPhase, takeAllOff, type ListingCard, type MyListing } from '../../market'
 import { mall } from '../../mall'
 import MeIntro from '../me/MeIntro.vue'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import ListingGrid from './ListingGrid.vue'
 import SoldSheet from './SoldSheet.vue'
 
@@ -55,7 +55,7 @@ async function allOff() {
 </script>
 
 <template>
-  <MePage :title="t('xz.mine')" back="/me">
+  <PlazaPage channel="market" :title="t('xz.mine')" back="/me" :open="false" narrow tab="me">
     <template #right><router-link to="/market/new" class="sell" data-testid="my-listings-new">＋</router-link></template>
     <MeIntro :title="t('mi.listings')" :sub="t('mi.listings_sub')" icon="M4 12.5V5a1 1 0 0 1 1-1h7.5l8 8-8.5 8.5zM8.5 8.5h.01" />
     <div class="mtabs" data-testid="my-listings-tabs">
@@ -111,7 +111,7 @@ async function allOff() {
     </template>
     <SoldSheet v-if="selling" :id="selling.id" :title="selling.title" @close="selling = null" @done="selling = null; load()" />
     <div v-if="note" class="lnote" role="status">{{ note }}</div>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>

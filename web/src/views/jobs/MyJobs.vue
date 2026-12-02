@@ -8,7 +8,7 @@ import { useRouter } from 'vue-router'
 import { t } from '../../i18n'
 import { brandName, dayAgo, jobError, myApplications, mySeekerCard, payText, statusName, type MyApplication, type SeekerCard } from '../../jobs'
 import { cardDone } from '../../seekerCard'
-import MePage from '../me/MePage.vue'
+import PlazaPage from '../plaza/PlazaPage.vue'
 import { dealLast } from '../../market'
 import SeekerCardFace from './SeekerCardFace.vue'
 
@@ -27,7 +27,7 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
 </script>
 
 <template>
-  <MePage :title="t('jb.mine')" back="/me">
+  <PlazaPage channel="jobs" :title="t('jb.mine')" back="/me" :open="false" narrow tab="me">
     <div class="mj-head">
       <div v-if="card" class="mj-card" data-testid="my-card">
         <SeekerCardFace :card="card" short edit @edit="router.push('/me/jobs/card')" />
@@ -54,7 +54,7 @@ const tone = (s: string) => s === 'hired' ? 'ok' : s === 'interview' ? 'warn' : 
       <div class="row between small"><span class="last">{{ dealLast(a.last_text || '') }}</span>
         <span class="muted">{{ dayAgo(a.last_at) }}<i v-if="a.unread" class="num" data-testid="my-app-unread">{{ a.unread }}</i></span></div>
     </router-link>
-  </MePage>
+  </PlazaPage>
 </template>
 
 <style scoped>
