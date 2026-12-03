@@ -82,6 +82,10 @@ const (
 	// customer's store balance, and see the balances.
 	PermWalletRefund = "wallet.refund"
 	PermWalletView   = "wallet.view"
+	// Service orders (docs/ORDER_KIND_DESIGN.md §8.5): see, book for guests,
+	// check in and take payment; the timetable of the people who serve.
+	PermServiceOrders = "service.orders"
+	PermSchedule      = "service.schedule"
 )
 
 // PermDef is one line of the role permissions table.
@@ -111,6 +115,8 @@ var PermCatalog = []PermDef{
 	{Code: PermCheckoutDiscount, Group: "order", Cashier: false, Manager: true},
 	{Code: PermTableUse, Group: "table", Cashier: true, Manager: true},
 	{Code: PermTableManage, Group: "table", Cashier: false, Manager: true, Requires: []string{PermTableUse}},
+	{Code: PermServiceOrders, Group: "service", Cashier: true, Manager: true},
+	{Code: PermSchedule, Group: "service", Cashier: false, Manager: true, Requires: []string{PermServiceOrders}},
 	{Code: PermQueueUse, Group: "queue", Cashier: true, Manager: true},
 	{Code: PermQueueJump, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},
 	{Code: PermQueueManage, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},

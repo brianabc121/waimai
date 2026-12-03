@@ -5,7 +5,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
-import type { Item, OptionOverride, OptionTemplate, Station } from '../types'
+import type { Item, OptionOverride, OptionTemplate, ServiceSpec, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
 import '../optionTemplates'
 import { lineOf } from '../optionTemplates'
@@ -15,8 +15,11 @@ import PhotoList from './PhotoList.vue'
 import './manualStrings'
 import LangsButton from './LangsButton.vue'
 import './langsStrings'
+import ItemServiceFields from './service/ItemServiceFields.vue'
 
-const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[] }>()
+// services: the store sells services, so a new item may be one; kind: what a new item is.
+const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[]
+  services?: boolean; kind?: 'goods' | 'service' }>()
 const emit = defineEmits<{ saved: []; close: []; 'manage-templates': [] }>()
 
 interface OptForm { name: string; name_en: string; extra: number; sold_out: boolean }
@@ -46,6 +49,16 @@ const f = reactive<Form>(it ? {
 } : { ...blank(), category_id: props.categoryId || props.cats[0]?.id || 0 })
 const error = ref('')
 const busy = ref(false)
+
+// A service (docs/BOOKING_DESIGN.md §5.1): stock, sold out, the kitchen and
+// delivery mean nothing to it, so the form leaves them out; it is sold only in
+// service orders. An item turned back into goods drops its service parts.
+const blankService = (): ServiceSpec => ({ dur_do: 30, dur_wait: 0, dur_do2: 0, buffer_min: 0, online_bookable: true, price_from: false, staff_need: 1,
+  chosen_fee: null, level_prices: [], staff_ids: [], room_kinds: [] })
+const isService = ref(it ? it.kind === 'service' : props.kind === 'service')
+const svc = ref<ServiceSpec>(it?.service ? { ...it.service, level_prices: [...(it.service.level_prices ?? [])], staff_ids: [...(it.service.staff_ids ?? [])],
+  room_kinds: [...(it.service.room_kinds ?? [])] } : blankService())
+const canBeService = computed(() => isService.value || !!props.services)
 
 // Platform prices (docs/ORDER_TYPES_DESIGN.md §6.2), in major units; empty
 // means the server works it out from the store's markup. Prices kept for a
@@ -110,11 +123,13 @@ async function save() {
   const body = {
     category_id: f.category_id, code: f.code.trim().toUpperCase(), name: f.name, name_en: f.name_en, description: f.description, image_url: f.image_url, photos: f.photos, details: f.details,
     price: toMinor(f.price), published: f.published, sold_out: f.sold_out, stock_qty: f.limited ? Math.max(0, Math.floor(f.stock)) : null,
-    needs_prep: f.needs_prep, delivery_available: f.delivery_available, pickup_available: f.pickup_available, dine_in_available: f.dine_in_available, sort: f.sort, station_id: f.needs_prep ? f.station_id : null,
+    needs_prep: !isService.value && f.needs_prep, delivery_available: f.delivery_available, pickup_available: f.pickup_available, dine_in_available: f.dine_in_available, sort: f.sort,
+    station_id: !isService.value && f.needs_prep ? f.station_id : null,
     groups: f.groups.map(g => ({ name: g.name, name_en: g.name_en, min_select: Number(g.min_select), max_select: Number(g.max_select),
       options: g.options.map(o => ({ name: o.name, name_en: o.name_en, price_delta: toMinor(o.extra), sold_out: o.sold_out })) })),
     ...(templates.value ? { template_ids: f.template_ids, template_overrides: overrides() } : {}),
     ...(props.platforms?.length ? { platform_prices: platformPrices() } : {}),
+    service: isService.value ? { ...svc.value, dur_wait: svc.value.dur_do2 ? svc.value.dur_wait : 0 } : null,
   }
   error.value = ''; busy.value = true
   try {
@@ -134,6 +149,10 @@ async function save() {
         <LangsButton :base="base" :scope="f.id ? `item/${f.id}` : null" :name="f.name" /></div>
       <div class="sheet-body">
         <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
+        <div v-if="canBeService" class="kinds" role="radiogroup" data-testid="item-kind">
+          <button type="button" role="radio" :aria-checked="!isService" :class="{ on: !isService }" data-testid="item-kind-goods" @click="isService = false">{{ t('bk.it.goods') }}</button>
+          <button type="button" role="radio" :aria-checked="isService" :class="{ on: isService }" data-testid="item-kind-service" @click="isService = true">{{ t('bk.it.service') }}</button>
+        </div>
         <div class="grid2">
           <label class="field" data-guide="item-name"><span>{{ t('lg.item_name') }}</span><input v-model="f.name" name="item_name" required /></label>
           <label class="field" data-guide="item-cat"><span>{{ t('category') }}</span><select v-model="f.category_id">
@@ -156,7 +175,8 @@ async function save() {
         <PhotoList v-model="f.photos" :base="base" :ratio="1" :width="800" :max="8" :label="t('im.more')" :hint="t('im.more_hint')" testid="item-photos" />
         <label class="field"><span>{{ t('im.details') }}</span>
           <textarea v-model="f.details" rows="4" maxlength="2000" :placeholder="t('im.details_ph')" data-testid="item-details"></textarea></label>
-        <div class="field" data-testid="item-channels"><span>{{ t('it.channels') }}</span>
+        <ItemServiceFields v-if="isService" v-model="svc" :base="base" :cur="cur" :price="f.price" />
+        <div v-if="!isService" class="field" data-testid="item-channels"><span>{{ t('it.channels') }}</span>
           <div class="chans">
             <label class="check"><input type="checkbox" v-model="f.dine_in_available" data-testid="item-dine-in" />{{ t('dine_in') }}</label>
             <label class="check"><input type="checkbox" v-model="f.delivery_available" data-testid="item-delivery" />{{ t('it.delivery') }}</label>
@@ -166,12 +186,14 @@ async function save() {
         </div>
         <div class="grid2">
           <label class="check" data-guide="item-pub"><input type="checkbox" v-model="f.published" data-testid="item-published" />{{ t('published') }}</label>
+          <template v-if="!isService">
           <label class="check"><input type="checkbox" v-model="f.needs_prep" />{{ t('needs_prep') }}</label>
           <label class="check"><input type="checkbox" v-model="f.limited" />{{ t('stock') }}</label>
           <input v-if="f.limited" type="number" min="0" step="1" v-model.number="f.stock" />
+          </template>
         </div>
 
-        <label class="field" v-if="f.needs_prep && stations.length" style="margin-top:10px"><span>{{ t('station') }}</span>
+        <label class="field" v-if="!isService && f.needs_prep && stations.length" style="margin-top:10px"><span>{{ t('station') }}</span>
           <select v-model="f.station_id">
             <option :value="null">{{ t('unassigned') }}</option>
             <option v-for="x in stations.filter(x => x.active || x.id === f.station_id)" :key="x.id" :value="x.id">{{ both(x.name, x.name_en) }}</option>
@@ -246,6 +268,9 @@ async function save() {
 
 <style scoped>
 .chans { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.kinds { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; margin-bottom: 12px; gap: 2px; }
+.kinds button { border: 0; background: none; padding: 6px 16px; border-radius: 999px; font: inherit; cursor: pointer; color: var(--muted); }
+.kinds button.on { background: var(--brand); color: #fff; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: center; }
 .notes { margin-top: 14px; }
 .pfp { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 12px; }

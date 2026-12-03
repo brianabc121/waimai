@@ -89,6 +89,23 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 		Scan(&branchID, &enabled, &store, &phone, &publicNo, &pickupCode, &nonce, &customerID, &lang); err != nil {
 		return err
 	}
+	// a booking's news says when it is (docs/ORDER_KIND_DESIGN.md §5.2)
+	when := ""
+	if strings.HasPrefix(event, "svc_") {
+		var at *time.Time
+		var tz string
+		if err := tx.QueryRow(ctx, `SELECT o.starts_at, b.timezone FROM orders o JOIN branches b ON b.id = o.branch_id
+			WHERE o.id=$1`, orderID).Scan(&at, &tz); err != nil {
+			return err
+		}
+		if at != nil {
+			loc, err := time.LoadLocation(tz)
+			if err != nil {
+				loc = time.UTC
+			}
+			when = at.In(loc).Format("2006-01-02 15:04")
+		}
+	}
 	// The customer's message box gets every update, whether or not the store texts.
 	if customerID != nil {
 		m := Message{Kind: "order", Title: sysTexts[key]["zh"], TitleEn: sysTexts[key]["en"], Body: store + " · " + publicNo,
@@ -97,6 +114,10 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 		if event == "ready_for_pickup" {
 			m.Body, m.BodyEn = m.Body+" · 取餐号 "+pickupCode, m.BodyEn+" · pickup code "+pickupCode
 			m.Args["code"] = pickupCode
+		}
+		if when != "" {
+			m.Body, m.BodyEn = m.Body+" · "+when, m.BodyEn+" · "+when
+			m.Args["time"] = when
 		}
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
@@ -115,6 +136,9 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 	msg := a.sysTextIn(ctx, tx, lang, "sys.sms.order", "store", store, "no", publicNo, "status", a.sysTextIn(ctx, tx, lang, key))
 	if event == "ready_for_pickup" {
 		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.pickup", "code", pickupCode)
+	}
+	if when != "" {
+		msg += " " + when
 	}
 	if a.PublicBaseURL != "" {
 		msg += " " + strings.TrimRight(a.PublicBaseURL, "/") + "/o/" + a.orderToken(nonce)
@@ -293,6 +317,8 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runKBCompress(ctx, p)
+	case "svc_remind":
+		return a.runRemind(ctx, j.Payload)
 	case "geo_check":
 		var p geoCheckJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

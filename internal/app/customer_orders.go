@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +45,21 @@ type OrderCard struct {
 	Reviewed  bool       `json:"reviewed"`
 	// Aftersale is the state of the after-sales request: "", open, resolved or declined.
 	Aftersale string `json:"aftersale"`
-	id        int64
+	// Kind is goods or service; Service is a service order's booking.
+	Kind    string       `json:"kind"`
+	Service *ServiceCard `json:"service,omitempty"`
+	id      int64
+}
+
+// ServiceCard is a service order as the customer's list shows it
+// (docs/ORDER_KIND_DESIGN.md §7.2): when, who and its state.
+type ServiceCard struct {
+	Status   string    `json:"status"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+	Guests   int       `json:"guests"`
+	// Staff are the people serving, in order, each once.
+	Staff []string `json:"staff"`
 }
 
 type CardItem struct {
@@ -59,6 +74,10 @@ type OrderCardPage struct {
 	Orders []OrderCard `json:"orders"`
 	// Next is the cursor of the following page, 0 when this is the last.
 	Next int64 `json:"next"`
+	// Goods and Services say the customer has orders of each kind (the
+	// "商品 | 服务" switch shows only when both are there).
+	Goods    bool `json:"goods"`
+	Services bool `json:"services"`
 }
 
 const orderPageSize = 20
@@ -78,18 +97,21 @@ func (a *App) CustomerOrders(ctx context.Context, customerID int64, tab, search 
 // own page the customer sees only the orders of that store.
 // With a brand (brandID > 0, a brand's own page), its orders only.
 func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandID int64, tab, search string, before int64) (*OrderCardPage, error) {
-	cond := "true"
+	cond := "o.kind = 'goods'"
 	switch tab {
 	case "", "all":
 	case "active":
-		cond = inProgress
+		cond += " AND " + inProgress
 	case "review":
-		cond = `o.acceptance_status = 'accepted' AND o.fulfillment_status IN ('delivered','picked_up')
+		cond += ` AND o.acceptance_status = 'accepted' AND o.fulfillment_status IN ('delivered','picked_up')
 			AND o.completed_at > now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id)`
 	case "aftersale":
-		cond = `s.id IS NOT NULL`
+		cond += ` AND s.id IS NOT NULL`
+	case "service":
+		// the service orders (docs/ORDER_KIND_DESIGN.md §7.2)
+		cond = "o.kind = 'service'"
 	default:
-		return nil, ErrValidation("tab must be all, active, review or aftersale")
+		return nil, ErrValidation("tab must be all, active, review, aftersale or service")
 	}
 	search = strings.TrimSpace(search)
 	if len([]rune(search)) > 50 {
@@ -99,7 +121,8 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	rows, err := a.DB.Query(ctx, `SELECT o.id, o.token_nonce, o.public_no, o.service_type, o.acceptance_status,
 		o.fulfillment_status, o.release_at, o.completed_at, o.created_at, o.total, o.currency,
 		br.slug, br.name, br.name_en, b.phone, b.address, b.timezone, COALESCE(NULLIF(br.logo_url, ''), ct.published->>'logo_url', ''),
-		EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END
+		EXISTS (SELECT 1 FROM reviews r WHERE r.order_id = o.id), COALESCE(s.status, ''), CASE WHEN br.is_main THEN b.id ELSE 0 END,
+		o.kind, o.service_status, o.starts_at, o.ends_at, o.guests
 		FROM orders o JOIN branches b ON b.id = o.branch_id JOIN brands br ON br.id = o.brand_id
 		LEFT JOIN channel_templates ct ON ct.branch_id = b.id AND ct.channel = 'delivery'
 		LEFT JOIN order_aftersales s ON s.order_id = o.id
@@ -119,9 +142,13 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		var nonce []byte
 		var acceptance, fulfillment string
 		var releaseAt, completedAt *time.Time
+		var svcStatus *string
+		var svcFrom, svcTo *time.Time
+		var guests int
 		if err := rows.Scan(&c.id, &nonce, &c.PublicNo, &c.ServiceType, &acceptance, &fulfillment, &releaseAt,
 			&completedAt, &c.CreatedAt, &c.Total, &c.Currency, &c.Store.Slug, &c.Store.Name, &c.Store.NameEn,
-			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.Reviewed, &c.Aftersale, &c.branchID); err != nil {
+			&c.Store.Phone, &c.Store.Address, &c.Timezone, &c.Store.LogoURL, &c.Reviewed, &c.Aftersale, &c.branchID,
+			&c.Kind, &svcStatus, &svcFrom, &svcTo, &guests); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -136,6 +163,11 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		}
 		c.CanReview = !c.Reviewed && (c.DisplayStatus == "delivered" || c.DisplayStatus == "picked_up") &&
 			completedAt != nil && time.Since(*completedAt) < reviewWindow
+		if svcStatus != nil && svcFrom != nil && svcTo != nil {
+			c.Service = &ServiceCard{Status: *svcStatus, StartsAt: *svcFrom, EndsAt: *svcTo, Guests: guests, Staff: []string{}}
+			c.DisplayStatus = "svc_" + *svcStatus
+			c.CanReview = false
+		}
 		idx[c.id] = len(out.Orders)
 		ids = append(ids, c.id)
 		out.Orders = append(out.Orders, c)
@@ -144,12 +176,21 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// which kinds the customer has, for the switch (on this store's or brand's page, there)
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='goods'
+			AND o.service_type <> 'dine_in' AND ($2 = 0 OR o.branch_id = $2) AND ($3 = 0 OR o.brand_id = $3)),
+		EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='service' AND ($2 = 0 OR o.branch_id = $2)
+			AND ($3 = 0 OR o.brand_id = $3))`, customerID, branchID, brandID).Scan(&out.Goods, &out.Services); err != nil {
+		return nil, err
+	}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err = a.DB.Query(ctx, `SELECT i.order_id, i.name, i.name_en, i.qty, COALESCE(m.image_url, ''), i.name_customer
+	rows, err = a.DB.Query(ctx, `SELECT i.order_id, i.name, i.name_en, i.qty, COALESCE(m.image_url, ''), i.name_customer,
+		i.line_kind, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff_id), '')
 		FROM order_items i LEFT JOIN menu_items m ON m.id = i.item_id
-		WHERE i.order_id = ANY($1) AND i.void_reason = '' ORDER BY i.id`, ids)
+		WHERE i.order_id = ANY($1) AND i.void_reason = '' AND i.prep_status <> 'cancelled' AND i.line_kind <> 'fee'
+		ORDER BY i.guest_no, i.starts_at NULLS LAST, i.id`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -157,10 +198,14 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	for rows.Next() {
 		var orderID int64
 		var it CardItem
-		if err := rows.Scan(&orderID, &it.Name, &it.NameEn, &it.Qty, &it.ImageURL, &it.NameTr); err != nil {
+		var kind, staff string
+		if err := rows.Scan(&orderID, &it.Name, &it.NameEn, &it.Qty, &it.ImageURL, &it.NameTr, &kind, &staff); err != nil {
 			return nil, err
 		}
 		c := &out.Orders[idx[orderID]]
+		if c.Service != nil && staff != "" && !slices.Contains(c.Service.Staff, staff) {
+			c.Service.Staff = append(c.Service.Staff, staff)
+		}
 		c.ItemCount += it.Qty
 		c.Items = append(c.Items, it)
 	}
@@ -230,7 +275,18 @@ func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 	for i := range o.Items {
 		o.Items[i].ImageURL = img[o.Items[i].ItemID]
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if o.Service != nil {
+		// the guest may still move or cancel it here (§5.2)
+		b, err := readBranch(ctx, a.DB, o.BranchID)
+		if err != nil {
+			return err
+		}
+		o.Service.ChangeOpen = changeOpen(b, &lockedService{Status: o.Service.Status, StartsAt: o.Service.StartsAt})
+	}
+	return nil
 }
 
 // ---- order the same again ----

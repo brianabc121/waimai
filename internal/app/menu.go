@@ -146,6 +146,9 @@ type ItemInput struct {
 	// platform id; a platform left out takes the store price with its markup.
 	// nil keeps them.
 	PlatformPrices *map[int64]int64 `json:"platform_prices"`
+	// Service makes the item a service (docs/BOOKING_DESIGN.md §5.1): its
+	// length, levels' prices, who does it and the rooms it takes; nil is goods.
+	Service *ServiceSpec `json:"service"`
 }
 
 // The dish page holds the main picture and up to this many more.
@@ -189,6 +192,11 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 	}
 	if len([]rune(in.Details)) > maxItemDetails {
 		return 0, ErrValidation(fmt.Sprintf("the details must be at most %d characters", maxItemDetails))
+	}
+	if in.Service != nil {
+		if err := cleanServiceSpec(in.Service); err != nil {
+			return 0, err
+		}
 	}
 	for _, g := range in.Groups {
 		if strings.TrimSpace(g.Name) == "" || len(g.Options) == 0 {
@@ -244,7 +252,7 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 				image_url=$7, price=$8, published=$9, sold_out=$10, stock_qty=$11, needs_prep=$12,
 				delivery_available=$13, pickup_available=$14, sort=$15, station_id=$16, photos=$17, details=$18,
 				dine_in_available=COALESCE($19, dine_in_available), code=$20, updated_at=now()
-				WHERE id=$1 AND branch_id=$2 AND NOT archived RETURNING id`,
+				WHERE id=$1 AND branch_id=$2 AND NOT archived AND kind <> 'fee' RETURNING id`,
 				id, branchID, in.CategoryID, in.Name, in.NameEn, in.Description, in.ImageURL, in.Price, in.Published,
 				in.SoldOut, in.StockQty, in.NeedsPrep, in.DeliveryAvailable, in.PickupAvailable, in.Sort, in.StationID, photos, in.Details,
 				in.DineInAvailable, in.Code).Scan(&id)
@@ -256,6 +264,13 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		}
 		// the same writing as the Excel and picture imports (codex review 979ad91 L1)
 		if err := writeGroups(ctx, tx, id, in.Groups); err != nil {
+			return err
+		}
+		if in.Service != nil {
+			if err := saveServiceSpec(ctx, tx, branchID, id, in.Service); err != nil {
+				return err
+			}
+		} else if err := clearServiceSpec(ctx, tx, id); err != nil {
 			return err
 		}
 		if in.PlatformPrices != nil {

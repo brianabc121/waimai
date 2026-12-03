@@ -27,12 +27,13 @@ const GuidePinnedDays = 30
 
 // guideAckSteps are done by the owner saying so: saving the store's details
 // or its payment methods confirms them; the other two have a button.
-var guideAckSteps = []string{"profile", "payments", "translate", "kitchen"}
+var guideAckSteps = []string{"profile", "payments", "translate", "kitchen", "rules"}
 
 // guideSkippable are the steps that may be put off. Every step but the first
 // and the last may: a required one is still asked for before opening.
 var guideSkippable = []string{"profile", "place", "goods", "tables", "images", "payments", "try",
-	"staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen"}
+	"staff", "rider", "app", "platforms", "promo", "post", "group", "translate", "kitchen",
+	"rooms", "services", "people", "rules"}
 
 // GuideStep is one line of the guide.
 type GuideStep struct {
@@ -56,6 +57,10 @@ type GuideModes struct {
 	Delivery bool `json:"delivery"`
 	Pickup   bool `json:"pickup"`
 	DineIn   bool `json:"dine_in"`
+	// Visit: guests book services (docs/BOOKING_DESIGN.md §4.1); Goods: it
+	// sells goods too.
+	Visit bool `json:"visit"`
+	Goods bool `json:"goods"`
 }
 
 // Onboarding is everything the guide page shows.
@@ -111,6 +116,10 @@ type guideData struct {
 	staff, rider, app, platforms, promoOn bool
 	posted, grouped                       bool
 	jobs                                  bool
+	// a store that sells services: services on sale, people with hours,
+	// rooms, a service order (the try) and one waiting to be confirmed
+	services                             int
+	people, rooms, booked, bookedWaiting bool
 }
 
 func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
@@ -133,11 +142,18 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 			AND (p.ends_at IS NULL OR p.ends_at > now())),
 		EXISTS (SELECT 1 FROM posts p WHERE p.branch_id = b.id AND p.author = 'brand' AND p.status IN ('published', 'pending', 'folded')),
 		EXISTS (SELECT 1 FROM chat_groups g WHERE g.branch_id = b.id AND g.status = 'active'),
-		EXISTS (SELECT 1 FROM hire_posts p WHERE p.branch_id = b.id AND p.status <> 'deleted')
+		EXISTS (SELECT 1 FROM hire_posts p WHERE p.branch_id = b.id AND p.status <> 'deleted'),
+		(SELECT count(*) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND NOT i.archived AND i.published),
+		EXISTS (SELECT 1 FROM service_staff s JOIN staff_hours h ON h.staff_id = s.id
+			WHERE s.branch_id = b.id AND s.active AND jsonb_array_length(h.hours) > 0),
+		EXISTS (SELECT 1 FROM resources r JOIN resource_kinds k ON k.id = r.kind_id WHERE r.branch_id = b.id AND r.active AND NOT k.archived),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service'),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service' AND o.service_status = 'pending')
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
-			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs)
+			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
+			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -146,7 +162,8 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 
 func guideModes(b *Branch, d guideData) GuideModes {
 	return GuideModes{Delivery: b.DeliveryEnabled, Pickup: b.PickupEnabled,
-		DineIn: slices.Contains(b.ServiceModes, "dine_in") || d.tables > 0}
+		DineIn: slices.Contains(b.ServiceModes, "dine_in") || d.tables > 0,
+		Visit:  b.SellsServices(), Goods: b.SellsGoods()}
 }
 
 // guideSteps works out the steps of one store (§7.2, §7.3). A merchant who
@@ -167,6 +184,9 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	step := func(key string, done, required bool) GuideStep {
 		return GuideStep{Key: key, Done: done, Required: required, Confirm: slices.Contains(guideAckSteps, key),
 			Skipped: !done && slices.Contains(r.skipped, key)}
+	}
+	if modes.Visit && !modes.Goods {
+		return serviceGuide(b, d, step, acked), serviceGuideMore(d, step, acked), modes
 	}
 	steps = append(steps, step("account", true, false))
 	steps = append(steps, step("profile", strings.TrimSpace(b.Phone) != "" && acked("profile"), true))
@@ -202,7 +222,35 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	more = append(more, step("group", d.grouped, false))
 	more = append(more, step("translate", acked("translate"), false))
 	more = append(more, step("kitchen", acked("kitchen"), false))
+	if modes.Visit {
+		// a store that sells goods and services: the booking steps come after
+		more = append(more, step("services", d.services > 0, false), step("people", d.people, false),
+			step("rules", acked("rules"), false))
+	}
 	return steps, more, modes
+}
+
+// serviceGuide is the guide of a store that only sells services
+// (docs/BOOKING_DESIGN.md §4.1, docs/SERVICE_DESIGN.md §6): where it is, its
+// pictures, the services, the people and their hours, the booking rules, a
+// first post (when it likes), trying a booking and opening. A store whose
+// services take rooms or beds adds them before the services (nine steps).
+func serviceGuide(b *Branch, d guideData, step func(string, bool, bool) GuideStep, acked func(string) bool) []GuideStep {
+	steps := []GuideStep{step("place", b.Lat != nil, true), step("images", d.hasLogo && d.hasCover, true)}
+	if ind := industryByKey(b.BusinessType); ind != nil && ind.Rooms {
+		steps = append(steps, step("rooms", d.rooms, true))
+	}
+	steps = append(steps, step("services", d.services > 0, true), step("people", d.people, true),
+		step("rules", acked("rules"), true), step("post", d.posted, false))
+	try := step("try", d.booked, false)
+	try.Waiting = d.bookedWaiting
+	return append(steps, try, step("open", b.OpenedAt != nil, false))
+}
+
+func serviceGuideMore(d guideData, step func(string, bool, bool) GuideStep, acked func(string) bool) []GuideStep {
+	return []GuideStep{step("profile", acked("profile"), false), step("payments", acked("payments"), false),
+		step("staff", d.staff, false), step("promo", d.promoOn, false), step("group", d.grouped, false),
+		step("translate", acked("translate"), false)}
 }
 
 // missingSteps are the required steps not done.
@@ -293,10 +341,16 @@ var errGuideStep = ErrValidation("no such step")
 // details confirms "profile", saving the payment methods "payments". A store
 // that opened before the guide existed keeps no guide.
 func (a *App) GuideAck(ctx context.Context, branchID int64, step string) error {
+	return ackGuide(ctx, a.DB, branchID, step)
+}
+
+// ackGuide is GuideAck inside a transaction: saving the booking rules
+// confirms "rules" (docs/BOOKING_DESIGN.md §4.1).
+func ackGuide(ctx context.Context, q Querier, branchID int64, step string) error {
 	if !slices.Contains(guideAckSteps, step) {
 		return errGuideStep
 	}
-	_, err := a.DB.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, acks)
+	_, err := q.Exec(ctx, `INSERT INTO branch_onboarding (branch_id, acks)
 		SELECT $1, ARRAY[$2] FROM branches b WHERE b.id=$1
 			AND (b.opened_at IS NULL OR EXISTS (SELECT 1 FROM branch_onboarding o WHERE o.branch_id = b.id))
 		ON CONFLICT (branch_id) DO UPDATE SET acks = CASE WHEN $2 = ANY (branch_onboarding.acks) THEN branch_onboarding.acks
@@ -390,6 +444,9 @@ var guideStepNames = map[string][2]string{
 	"profile": {"店铺资料", "store details"}, "place": {"位置和配送范围", "location and delivery area"},
 	"goods": {"添加商品", "items"}, "tables": {"堂食桌台", "tables"}, "images": {"头像和封面", "logo and cover"},
 	"payments": {"收款方式", "payment methods"},
+	// a store that sells services (docs/BOOKING_DESIGN.md §4.1)
+	"rooms": {"房间和床位", "rooms and beds"}, "services": {"服务项目", "services"},
+	"people": {"服务人员和排班", "staff and their hours"}, "rules": {"预约规则", "booking rules"},
 }
 
 // guideReminderText is the message: what is left, in Chinese and English.

@@ -253,6 +253,8 @@ DIRECT_DATABASE_URL=postgres://用户:密码@直连地址:5432/waimai?sslmode=re
 
 `sslmode=require` 会加密连接但不校验证书。云厂商使用公共 CA 签发证书时可以改成 `verify-full`，这一点没有实测。
 
+迁移会装两个 PostgreSQL 自带的扩展：`pg_trgm`（地址库的模糊搜索）和 `btree_gist`（预约到店：同一位服务人员、同一个房间的时间不能重叠，由数据库挡住）。自己的 postgres 容器不用管；托管数据库要用有建扩展权限的账号跑迁移（`MIGRATE_DATABASE_URL` 或 `DIRECT_DATABASE_URL` 里的账号），主流云厂商的 PostgreSQL 16 都支持这两个扩展。迁移报 `permission denied to create extension` 时，先用管理员账号在库里执行一次 `CREATE EXTENSION IF NOT EXISTS btree_gist;`，再重新跑迁移。
+
 ### 10.2 停用本地数据库容器
 
 新建 `docker-compose.override.yml`，内容如下，然后 `docker compose up -d`：

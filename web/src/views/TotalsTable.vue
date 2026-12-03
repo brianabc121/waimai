@@ -7,13 +7,14 @@ import type { OrderDiscount, Totals } from '../types'
 // discounts, when given, are shown one per line: the promotion and each coupon.
 // creditPaid is what the order paid from the customer's store balance: the
 // rest is what is still collected (docs/REFUND_BALANCE_DESIGN.md §5).
-defineProps<{ totals: Totals; currency: string; delivery: boolean; discounts?: OrderDiscount[]; creditPaid?: number }>()
+// service: a service order, whose lines are services (docs/ORDER_KIND_DESIGN.md)
+defineProps<{ totals: Totals; currency: string; delivery: boolean; discounts?: OrderDiscount[]; creditPaid?: number; service?: boolean }>()
 </script>
 
 <template>
   <table class="totals">
     <tbody>
-      <tr><td>{{ t('subtotal') }}</td><td>{{ money(totals.subtotal, currency) }}</td></tr>
+      <tr><td>{{ t(service ? 'bk.subtotal' : 'subtotal') }}</td><td>{{ money(totals.subtotal, currency) }}</td></tr>
       <tr v-if="totals.packaging_fee"><td>{{ t('packaging_fee') }}</td><td>{{ money(totals.packaging_fee, currency) }}</td></tr>
       <tr v-if="delivery"><td>{{ t('delivery_fee') }}</td><td>{{ money(totals.delivery_fee, currency) }}</td></tr>
       <tr v-if="totals.service_charge"><td>{{ t('service_charge') }}</td><td>{{ money(totals.service_charge, currency) }}</td></tr>

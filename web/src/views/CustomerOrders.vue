@@ -3,7 +3,7 @@
 // box, one card per order with what can be done about it.
 import { storePath } from '../site'
 import LangButton from './LangButton.vue'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../api'
 import { loadCustomer, loginRoute } from '../customer'
@@ -12,6 +12,8 @@ import { cardStatus, closedStatus, finished, orderAgain, shortStamp } from '../o
 import type { OrderCard } from '../types'
 import CustomerFrame from './me/CustomerFrame.vue'
 import CustomerTabs from './me/CustomerTabs.vue'
+import { closedSvc, dayLabel, dayOf, hm } from '../service'
+import { bookPath } from '../site'
 
 const router = useRouter(), route = useRoute()
 // ?no=<order number>: an order card's link (docs/CARD_MESSAGE_DESIGN.md §6.6.2),
@@ -21,6 +23,9 @@ type Tab = 'all' | 'active' | 'review' | 'aftersale'
 const tabs: Tab[] = ['all', 'active', 'review', 'aftersale']
 const saved = sessionStorage.getItem('orders-tab') as Tab | null
 const tab = ref<Tab>(linkedNo ? 'all' : saved && tabs.includes(saved) ? saved : 'all')
+// 商品 | 服务 (docs/ORDER_KIND_DESIGN.md §7.2): shown only when the customer has both
+const kind = ref<'goods' | 'service'>(sessionStorage.getItem('orders-kind') === 'service' ? 'service' : 'goods')
+const has = ref({ goods: true, services: false })
 const q = ref(linkedNo)
 const orders = ref<OrderCard[]>([])
 const next = ref(0)
@@ -36,10 +41,13 @@ async function load(append = false) {
   if (append) more.value = true
   else state.value = 'loading'
   try {
-    const p = new URLSearchParams({ tab: tab.value, q: q.value.trim() })
+    const p = new URLSearchParams({ tab: kind.value === 'service' ? 'service' : tab.value, q: q.value.trim() })
     if (append && next.value) p.set('before', String(next.value))
-    const r = await get<{ orders: OrderCard[]; next: number }>(`/customer/orders?${p}`)
+    const r = await get<{ orders: OrderCard[]; next: number; goods: boolean; services: boolean }>(`/customer/orders?${p}`)
     if (mine !== seq) return
+    has.value = { goods: r.goods, services: r.services }
+    // someone with service orders only sees those
+    if (!append && kind.value === 'goods' && !r.goods && r.services) { kind.value = 'service'; return }
     orders.value = append ? [...orders.value, ...r.orders] : r.orders
     next.value = r.next
     state.value = 'ready'
@@ -54,6 +62,12 @@ onMounted(async () => {
   void load()
 })
 watch(tab, v => { sessionStorage.setItem('orders-tab', v); menu.value = ''; void load() })
+watch(kind, v => { sessionStorage.setItem('orders-kind', v); menu.value = ''; void load() })
+// the service orders still ahead come first, soonest first (§7.2)
+const ahead = (o: OrderCard) => !!o.service && !closedSvc(o.service.status) && o.service.status !== 'done'
+const shown = computed(() => kind.value !== 'service' ? orders.value
+  : [...orders.value.filter(ahead).sort((a, b) => a.service!.starts_at.localeCompare(b.service!.starts_at)), ...orders.value.filter(o => !ahead(o))])
+const svcWhen = (o: OrderCard) => `${dayLabel(dayOf(o.service!.starts_at, o.timezone))} ${hm(o.service!.starts_at, o.timezone)}`
 let timer = 0
 watch(q, () => { window.clearTimeout(timer); timer = window.setTimeout(() => void load(), 300) })
 
@@ -88,7 +102,11 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
         </label>
       </div>
     </header>
-    <nav class="ol-tabs" role="tablist">
+    <nav v-if="has.goods && has.services" class="ol-kinds" role="tablist" data-testid="orders-kinds">
+      <button role="tab" :aria-selected="kind === 'goods'" :class="{ on: kind === 'goods' }" data-kind="goods" @click="kind = 'goods'">{{ t('bk.c.k_goods') }}</button>
+      <button role="tab" :aria-selected="kind === 'service'" :class="{ on: kind === 'service' }" data-kind="service" @click="kind = 'service'">{{ t('bk.c.k_service') }}</button>
+    </nav>
+    <nav v-if="kind === 'goods'" class="ol-tabs" role="tablist">
       <button v-for="k in tabs" :key="k" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" @click="tab = k">{{ t('ol.t_' + k) }}</button>
     </nav>
 
@@ -97,7 +115,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
       <div v-else-if="state === 'error'" class="ol-note"><p>{{ t('offline') }}</p><button class="btn small" style="margin-top:10px" @click="load()">{{ t('retry') }}</button></div>
       <div v-else-if="!orders.length" class="ol-note" data-testid="orders-empty">{{ t(linkedNo && q.trim() === linkedNo ? 'cc.no_order' : q.trim() ? 'ol.empty_search' : tab === 'all' ? 'ol.empty' : 'ol.empty_tab') }}</div>
 
-      <article v-for="o in orders" :key="o.token" class="ol-card" :data-order="o.public_no" @click="open(o)">
+      <article v-for="o in shown" :key="o.token" class="ol-card" :class="{ ahead: ahead(o) }" :data-order="o.public_no" @click="open(o)">
         <div class="ol-store">
           <a class="ol-name" :href="storePath(o.store.slug)" @click.prevent.stop="router.push(storePath(o.store.slug))">
             <img v-if="o.store.logo_url" :src="o.store.logo_url" alt="" />
@@ -105,8 +123,11 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
             <b>{{ sn(o.store) }}</b>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
           </a>
-          <span class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}</span>
+          <span v-if="o.service" class="ol-status" :class="ahead(o) ? 'live' : closedSvc(o.service.status) ? 'bad' : ''" data-testid="card-status">{{ t('bk.st.' + o.service.status) }}</span>
+          <span v-else class="ol-status" :class="tone(o)" data-testid="card-status" :title="cardStatus(o)">{{ cardStatus(o) }}</span>
         </div>
+        <div v-if="o.service" class="ol-when" data-testid="card-when"><b>{{ svcWhen(o) }}</b><template v-if="o.service.staff.length"> · {{ o.service.staff.join(' / ') }}</template>
+          <template v-if="o.service.guests > 1"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</template></div>
         <div class="ol-body">
           <ul class="ol-items">
             <li v-for="(it, i) in o.items.slice(0, 3)" :key="i">
@@ -129,13 +150,15 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
             <div v-if="menu === o.token" class="ol-menu">
               <button @click="open(o)">{{ t('ol.detail') }}</button>
               <a v-if="o.store.phone" :href="'tel:' + o.store.phone">{{ t('od.call_store') }}</a>
-              <button v-if="!o.aftersale && !closedStatus(o.display_status) && o.display_status !== 'pending_acceptance'" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
+              <button v-if="!o.service && !o.aftersale && !closedStatus(o.display_status) && o.display_status !== 'pending_acceptance'" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
             </div>
           </div>
           <span class="grow"></span>
           <button v-if="o.aftersale" class="pill" @click="open(o)">{{ t('as.' + o.aftersale) }}</button>
           <button v-if="o.can_review" class="pill" data-testid="card-review" @click="open(o, { review: '1' })">{{ t('ol.review') }}</button>
-          <button class="pill brand" data-testid="card-again" :disabled="busy === o.token" @click="again(o)">{{ t('ol.again') }}</button>
+          <button v-if="o.service && ahead(o)" class="pill" data-testid="card-change" @click="open(o)">{{ t('bk.c.change') }}</button>
+          <button v-else-if="o.service" class="pill brand" data-testid="card-book-again" @click="router.push(bookPath(o.store.slug))">{{ t('bk.c.again') }}</button>
+          <button v-else class="pill brand" data-testid="card-again" :disabled="busy === o.token" @click="again(o)">{{ t('ol.again') }}</button>
         </div>
       </article>
 
@@ -177,6 +200,12 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
 .ol-status { flex: 0 1 auto; max-width: 55%; word-break: keep-all; text-align: center; line-height: 1.35; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #e7e2d9; color: #6d6259; }
 .ol-status.live { background: var(--gold-soft); color: var(--red); font-weight: 600; }
 .ol-body { display: flex; align-items: stretch; gap: 10px; }
+.ol-kinds { max-width: 760px; margin: 8px auto 0; display: flex; gap: 6px; padding: 0 12px; }
+.ol-kinds button { flex: 1; border: 1px solid #e3d3bb; background: #fff; border-radius: 999px; padding: 7px 0; font: inherit; cursor: pointer; color: var(--muted); }
+.ol-kinds button.on { background: var(--red, #8f251b); border-color: var(--red, #8f251b); color: #fff; font-weight: 600; }
+.ol-when { font-size: 14px; margin: 2px 0 6px; }
+.ol-when b { font-size: 16px; }
+.ol-card.ahead { border-inline-start: 3px solid var(--gold, #c9a24a); }
 .ol-items { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: grid; gap: 6px; align-content: center; }
 .ol-items li { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ol-items img, .ol-items .ph { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; }

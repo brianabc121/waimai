@@ -34,8 +34,10 @@ func main() {
 	seedMall(ctx, a)
 	seedFailedJobs(ctx, a)
 	seedStickers(ctx, a)
+	seedServiceStores(ctx, a)
 	log.Printf("seed done. Demo password for every account: %s", demoPassword)
-	log.Print("accounts: admin · owner1 cashier1 kitchen1 rider1 rider2 (store makati) · owner2 (store bgc)")
+	log.Print("accounts: admin · owner1 cashier1 kitchen1 rider1 rider2 (store makati) · owner2 (store bgc)" +
+		" · owner10 stylist1 (hair salon) · owner11 therapist1 (foot spa)")
 }
 
 // seedFailedJobs leaves two text messages that ran out of attempts, so that

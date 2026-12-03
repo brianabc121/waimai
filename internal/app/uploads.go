@@ -687,6 +687,7 @@ var imageRefs = [][2]string{
 	{"news_articles", "body"},
 	{"news_editors", "avatar"},
 	{"news_topics", "cover"},
+	{"service_staff", "photo"},
 }
 
 // usedImageTokens is a query of the token of every picture in use, once per

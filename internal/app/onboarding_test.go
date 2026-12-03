@@ -291,3 +291,62 @@ func TestOpeningReminders(t *testing.T) {
 		t.Fatalf("reminded again %v", days)
 	}
 }
+
+// A store that only sells services has the booking guide
+// (docs/BOOKING_DESIGN.md §4.1): a massage shop adds its rooms and beds
+// before its services; saving the booking rules confirms them.
+func TestOpeningGuideServiceStore(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	in := signupInput(signupPhone())
+	in.Modes, in.BusinessType = []string{"visit"}, "massage"
+	out := signup(t, in)
+	o := guideOf(t, out)
+	if want := []string{"place", "images", "rooms", "services", "people", "rules", "post", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+		t.Fatalf("steps %v", keysOf(o.Steps))
+	}
+	if !o.Modes.Visit || o.Modes.Goods || !stepOf(o, "place").Done || o.Done != 1 || o.Total != 9 {
+		t.Fatalf("service guide %+v", o)
+	}
+	if want := []string{"images", "rooms", "services", "people", "rules"}; !slices.Equal(o.Missing, want) {
+		t.Fatalf("missing %v", o.Missing)
+	}
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") {
+		t.Fatalf("more %v", keysOf(o.More))
+	}
+	actor := app.Actor{Type: "staff", ID: out.User.ID}
+	for _, what := range []string{"rooms", "services"} {
+		n, err := a.AddServiceExamples(ctx, out.BranchID, what, actor)
+		noErr(t, err)
+		if n == 0 {
+			t.Fatalf("no %s added", what)
+		}
+	}
+	_, err := a.SaveServiceStaff(ctx, out.BranchID, 0, app.ServiceStaffInput{Name: "Mali", Online: true}, actor)
+	noErr(t, err)
+	setup, err := a.BookingSetupOf(ctx, out.BranchID)
+	noErr(t, err)
+	noErr(t, a.SaveBookingSetup(ctx, out.BranchID, *setup, actor))
+	o = guideOf(t, out)
+	for _, k := range []string{"rooms", "services", "people", "rules"} {
+		if !stepOf(o, k).Done {
+			t.Fatalf("%s not done: %+v", k, o.Steps)
+		}
+	}
+	if want := []string{"images"}; !slices.Equal(o.Missing, want) {
+		t.Fatalf("missing %v", o.Missing)
+	}
+
+	// a hair salon has no rooms; a store that sells goods too keeps the goods guide
+	in = signupInput(signupPhone())
+	in.Modes, in.BusinessType = []string{"visit"}, "hair"
+	if keys := keysOf(guideOf(t, signup(t, in)).Steps); slices.Contains(keys, "rooms") || !slices.Contains(keys, "services") {
+		t.Fatalf("hair steps %v", keys)
+	}
+	in = signupInput(signupPhone())
+	in.Modes = []string{"pickup", "visit"}
+	o = guideOf(t, signup(t, in))
+	if !slices.Contains(keysOf(o.Steps), "goods") || !slices.Contains(keysOf(o.More), "services") || !slices.Contains(keysOf(o.More), "rules") {
+		t.Fatalf("goods and services %v / %v", keysOf(o.Steps), keysOf(o.More))
+	}
+}

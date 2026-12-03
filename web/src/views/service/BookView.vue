@@ -1,0 +1,297 @@
+<script setup lang="ts">
+// Booking a service (docs/BOOKING_DESIGN.md §7.1, effect pictures 01, 02):
+// the services picked on the store page, with their sizes and add-ons, who
+// does them ("不指定" first: the store assigns, at the base price), the day
+// and time among the free ones, then what it will cost about, the store's
+// notes and its rule for changing. Booking makes the service order at once
+// (docs/ORDER_KIND_DESIGN.md §5.6), and the page goes on to it.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, get, newKey, post } from '../../api'
+import { cameAI, cameFrom } from '../../cameFrom'
+import { customer, loadCustomer, loginRoute } from '../../customer'
+import { locale, mn, money, pick, t } from '../../i18n'
+import { storePath } from '../../site'
+import { tryToken } from '../../tryMode'
+import type { Item, Storefront } from '../../types'
+import {
+  atZone, canServe, dayLabel, hm, lineName, listPrice, optText, presetOptions, serviceMinutes, toggleOption, todayIn,
+  type BookedOrder, type BookingEstimate, type PublicStaff, type ServiceLineInput, type SlotDay, type StoreBooking,
+} from '../../service'
+import MePage from '../me/MePage.vue'
+import NotePicker from '../NotePicker.vue'
+import './svcStrings'
+
+const props = defineProps<{ slug: string }>()
+const route = useRoute(), router = useRouter()
+const store = ref<Storefront | null>(null), book = ref<StoreBooking | null>(null), error = ref('')
+const tz = computed(() => book.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
+const cur = computed(() => store.value?.branch.currency ?? 'PHP')
+const m = (v: number) => money(v, cur.value)
+const word = computed(() => book.value?.staff_word || t('bk.staff_word'))
+
+interface Line extends ServiceLineInput { key: number }
+let seq = 0
+const lines = ref<Line[]>([])
+const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).filter(i => i.kind === 'service').map(i => [i.id, i])))
+const bookable = computed(() => [...items.value.values()].filter(i => i.service?.online_bookable && !i.sold_out))
+const itemOf = (l: Line) => items.value.get(l.item_id) as Item
+const guests = computed(() => Math.max(1, ...lines.value.map(l => l.guest)))
+const linesOf = (g: number) => lines.value.filter(l => l.guest === g)
+function addLine(id: number, guest = 1) {
+  const it = items.value.get(id)
+  if (!it || lines.value.length >= 8) return
+  const same = linesOf(guest)[0]
+  lines.value.push({ key: ++seq, guest, item_id: id, option_ids: presetOptions(it), staff_id: same?.staff_id ?? 0, gender: same?.gender ?? '', room_kind_id: same?.room_kind_id })
+}
+function dropLine(l: Line) {
+  lines.value = lines.value.filter(x => x !== l)
+  // guests stay numbered from 1
+  const left = [...new Set(lines.value.map(x => x.guest))].sort((a, b) => a - b)
+  for (const x of lines.value) x.guest = left.indexOf(x.guest) + 1
+}
+
+onMounted(async () => {
+  try {
+    const [s, b] = await Promise.all([
+      get<Storefront>(`/stores/${props.slug}?lang=${locale.value}`),
+      get<StoreBooking>(`/stores/${props.slug}/booking`),
+    ])
+    store.value = s; book.value = b
+    for (const id of String(route.query.s || '').split(',').map(Number).filter(Boolean)) addLine(id)
+    const staff = Number(route.query.staff) || 0
+    if (staff) {
+      if (!lines.value.length) { const first = bookable.value.find(i => canServe(i, staff)); if (first) addLine(first.id) }
+      for (const l of lines.value) if (canServe(itemOf(l), staff)) l.staff_id = staff
+    }
+  } catch (e) { error.value = (e as Error).message }
+})
+
+// ---- who ----
+// the people who do every service of a guest, as the store lists them
+const peopleFor = (g: number) => (book.value?.staff ?? []).filter(p => linesOf(g).every(l => (itemOf(l)?.service?.staff_need ?? 1) > 0 && canServe(itemOf(l), p.id)))
+const extras = (l: Line) => itemOf(l).groups.flatMap(g => g.options).filter(o => l.option_ids.includes(o.id)).reduce((n, o) => n + o.price_delta, 0)
+// what a guest's services list at with this person (the level's price) or anyone (the base price)
+const priceWith = (g: number, p: PublicStaff | null) => linesOf(g).reduce((n, l) => n + listPrice(itemOf(l), p?.level_id ?? -1) + extras(l), 0)
+const pickedOf = (g: number) => linesOf(g)[0]?.staff_id ?? 0
+function setPerson(g: number, id: number) { for (const l of linesOf(g)) l.staff_id = id }
+function setGender(g: number, v: '' | 'f' | 'm') { for (const l of linesOf(g)) l.gender = v }
+function setRoom(g: number, v: number) { for (const l of linesOf(g)) l.room_kind_id = v || undefined }
+const chosenFee = computed(() => book.value?.settings.chosen_fee ?? 0)
+// kinds of room a guest's services may take, when the guest may choose
+const roomsFor = (g: number) => {
+  if (!book.value?.settings.room_pick) return []
+  const ids = new Set(linesOf(g).flatMap(l => itemOf(l)?.service?.room_kinds ?? []))
+  return book.value.room_kinds.filter(k => ids.has(k.id))
+}
+const genderOn = computed(() => !!book.value?.settings.gender_pick)
+const ready = computed(() => lines.value.length > 0 && lines.value.every(l => items.value.has(l.item_id)))
+
+// ---- when ----
+// day and t come back with the guest from signing in (go)
+const slots = ref<SlotDay[]>([]), day = ref(String(route.query.day || '')), time = ref(String(route.query.t || '')), loadingSlots = ref(false)
+const shownDays = computed(() => slots.value.filter(d => d.times.length || d.full))
+const times = computed(() => slots.value.find(d => d.day === day.value)?.times ?? [])
+const body = () => lines.value.map(({ key: _k, ...l }) => l)
+let timer = 0
+async function loadSlots() {
+  if (!ready.value || !book.value) { slots.value = []; return }
+  loadingSlots.value = true
+  try {
+    const days = Math.min(14, (book.value.settings.ahead_days || 30) + 1)
+    slots.value = (await post<{ days: SlotDay[] }>(`/stores/${props.slug}/booking/slots`, { from: todayIn(tz.value), days, lines: body() })).days
+    if (!slots.value.some(d => d.day === day.value && d.times.length)) day.value = slots.value.find(d => d.times.length)?.day ?? ''
+    if (!times.value.includes(time.value)) time.value = ''
+    error.value = ''
+  } catch (e) { error.value = (e as Error).message }
+  loadingSlots.value = false
+}
+watch(() => JSON.stringify(body()), () => { clearTimeout(timer); timer = window.setTimeout(loadSlots, 250) })
+watch(book, () => void loadSlots())
+
+// ---- what it will cost, once a time is chosen ----
+const estimate = ref<BookingEstimate | null>(null)
+const start = computed(() => day.value && time.value ? atZone(day.value, time.value, tz.value) : '')
+async function price() {
+  estimate.value = null
+  if (!start.value || !ready.value) return
+  try { estimate.value = await post<BookingEstimate>(`/stores/${props.slug}/booking/estimate`, { start: start.value, lines: body(), try: tryToken(props.slug) || undefined }) }
+  catch (e) { error.value = (e as Error).message }
+}
+watch(start, () => void price())
+watch(() => JSON.stringify(body()), () => { estimate.value = null })
+
+// ---- book ----
+const note = ref(''), busy = ref(false)
+// what the store calls the guest, kept on this device for the next booking
+const NAME_KEY = 'book-name'
+// the store's notes for the whole booking (整单备注 offered on 预约确认, docs/OPTION_TEMPLATE_DESIGN.md §8)
+const orderNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes('booking')))
+const noteTags = ref<number[]>([])
+const guestName = ref((() => { try { return localStorage.getItem(NAME_KEY) ?? '' } catch { return '' } })())
+const key = newKey()
+const notice = computed(() => estimate.value?.notice || book.value?.settings.notice || '')
+const changeHours = computed(() => Math.round((estimate.value?.change.minutes ?? book.value?.settings.change_min ?? 120) / 60 * 10) / 10)
+async function go() {
+  if (!estimate.value || busy.value || !guestName.value.trim()) return
+  if (!(await loadCustomer(true)) || !customer.verified) {
+    // back from signing in with the same services, person, day and time
+    const staff = new Set(lines.value.map(l => l.staff_id))
+    const back = router.resolve({ path: route.path, query: { ...route.query, s: lines.value.map(l => l.item_id).join(','),
+      staff: staff.size === 1 && lines.value[0]?.staff_id ? String(lines.value[0].staff_id) : undefined, day: day.value, t: time.value } }).fullPath
+    void router.push(loginRoute(back, props.slug)); return
+  }
+  busy.value = true; error.value = ''
+  try {
+    const r = await post<BookedOrder>(`/stores/${props.slug}/service-orders`, {
+      start: start.value, lines: body(), note: note.value.trim(), note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
+      try: tryToken(props.slug) || undefined, came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
+    }, { 'Idempotency-Key': key })
+    try { localStorage.setItem(NAME_KEY, guestName.value.trim()) } catch { /* private window */ }
+    void router.replace(`/o/${r.access_token}`)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'SLOT_TAKEN') { error.value = t('bk.taken'); time.value = ''; void loadSlots() }
+    else if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('bk.c.price_changed'); void price() }
+    else if (e instanceof ApiError && e.code === 'TOO_MANY_BOOKINGS') error.value = t('bk.c.too_many')
+    else error.value = (e as Error).message
+  }
+  busy.value = false
+}
+const lengthOf = (l: Line) => serviceMinutes(itemOf(l), l.option_ids)
+const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold_out))
+</script>
+
+<template>
+  <MePage :title="t('bk.c.title')" :back="storePath(slug)" open active="home" layout="narrow">
+    <div class="bv" data-testid="book-page">
+      <div v-if="store" class="shop"><b>{{ mn(store.brand ?? store.branch) }}</b>
+        <router-link :to="storePath(slug)" class="small">{{ t('bk.c.back') }} ›</router-link></div>
+      <div v-if="error" class="banner bad" data-testid="book-error">{{ error }}</div>
+
+      <!-- the services, guest by guest -->
+      <section class="card">
+        <h3>{{ t('bk.c.services') }}</h3>
+        <template v-for="g in guests" :key="g">
+          <div v-if="guests > 1" class="guest">{{ t('bk.guest_n', { n: g }) }}</div>
+          <div v-for="l in linesOf(g)" :key="l.key" class="line" data-testid="book-line">
+            <div class="row"><b class="grow">{{ lineName(itemOf(l)) }}</b><span class="muted small">{{ t('bk.minutes', { n: lengthOf(l) }) }}</span>
+              <button class="x" :aria-label="t('bk.remove')" @click="dropLine(l)">✕</button></div>
+            <div v-for="gr in groupsOf(itemOf(l))" :key="gr.id" class="opts">
+              <span class="muted small">{{ gr.name_tr || pick(gr.name, gr.name_en) }}</span>
+              <button v-for="o in gr.options.filter(x => !x.sold_out)" :key="o.id" class="chip" :class="{ on: l.option_ids.includes(o.id) }"
+                @click="l.option_ids = toggleOption(itemOf(l), l.option_ids, gr.id, o.id)">{{ o.name_tr || pick(o.name, o.name_en) }}<template v-if="o.price_delta"> +{{ m(o.price_delta) }}</template><template v-if="o.extra_min"> · +{{ o.extra_min }}′</template></button>
+            </div>
+          </div>
+        </template>
+        <div class="row adds">
+          <select class="grow" :value="0" data-testid="book-add" @change="addLine(Number(($event.target as HTMLSelectElement).value), guests); ($event.target as HTMLSelectElement).value = '0'">
+            <option :value="0">{{ t('bk.add_service') }}</option>
+            <option v-for="it in bookable" :key="it.id" :value="it.id">{{ lineName(it) }} · {{ m(it.price) }}</option></select>
+          <button v-if="lines.length && guests < 4" class="btn small" data-testid="book-add-guest" @click="addLine(linesOf(guests)[0]?.item_id ?? bookable[0]?.id, guests + 1)">{{ t('bk.add_guest') }}</button>
+        </div>
+        <p v-if="!lines.length" class="muted small">{{ t('bk.c.none_picked') }}</p>
+      </section>
+
+      <!-- who -->
+      <section v-if="lines.length" class="card">
+        <h3>{{ t('bk.c.who', { word }) }}</h3>
+        <template v-for="g in guests" :key="g">
+          <div v-if="guests > 1" class="guest">{{ t('bk.guest_n', { n: g }) }}</div>
+          <div class="people">
+            <button class="person" :class="{ on: !pickedOf(g) }" data-testid="book-anyone" @click="setPerson(g, 0)">
+              <span class="ph">?</span><span class="grow"><b>{{ t('bk.anyone') }}</b><small>{{ t('bk.c.anyone_hint') }}</small></span><span class="pr">{{ m(priceWith(g, null)) }}</span></button>
+            <button v-for="p in peopleFor(g)" :key="p.id" class="person" :class="{ on: pickedOf(g) === p.id }" :data-testid="'book-person-' + p.name" @click="setPerson(g, p.id)">
+              <img v-if="p.photo" :src="p.photo" alt="" class="ph" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
+              <span class="grow"><b>{{ p.name }}</b><small><template v-if="p.level_name">{{ p.level_name }}</template><template v-if="p.tags.length"> · {{ p.tags.join(' / ') }}</template></small></span>
+              <span class="pr">{{ m(priceWith(g, p)) }}</span></button>
+          </div>
+          <div v-if="genderOn && !pickedOf(g)" class="row opts"><span class="muted small">{{ t('bk.c.gender') }}</span>
+            <button v-for="x in ['', 'f', 'm'] as const" :key="x" class="chip" :class="{ on: (linesOf(g)[0]?.gender ?? '') === x }" @click="setGender(g, x)">{{ t('bk.gender.' + (x || 'any')) }}</button></div>
+          <div v-if="roomsFor(g).length > 1" class="row opts"><span class="muted small">{{ t('bk.c.room') }}</span>
+            <button class="chip" :class="{ on: !linesOf(g)[0]?.room_kind_id }" @click="setRoom(g, 0)">{{ t('bk.gender.any') }}</button>
+            <button v-for="k in roomsFor(g)" :key="k.id" class="chip" :class="{ on: linesOf(g)[0]?.room_kind_id === k.id }" @click="setRoom(g, k.id)">{{ pick(k.name, k.name_en) }}<template v-if="k.fee"> +{{ m(k.fee) }}</template></button></div>
+        </template>
+        <p v-if="chosenFee" class="muted small">{{ t('bk.c.chosen_fee', { fee: m(chosenFee) }) }}</p>
+      </section>
+
+      <!-- when -->
+      <section v-if="lines.length" class="card">
+        <h3>{{ t('bk.when') }}</h3>
+        <div class="days">
+          <button v-for="d in shownDays" :key="d.day" class="day" :class="{ on: day === d.day, off: !d.times.length }" :disabled="!d.times.length" data-testid="book-day" :data-day="d.day" @click="day = d.day">
+            {{ dayLabel(d.day) }}<small v-if="!d.times.length">{{ t('bk.c.full') }}</small></button>
+        </div>
+        <div v-if="loadingSlots && !slots.length" class="muted small">{{ t('loading') }}</div>
+        <div v-else-if="!times.length" class="muted small" data-testid="book-no-times">{{ t('bk.c.no_times') }}</div>
+        <div v-else class="times">
+          <button v-for="x in times" :key="x" class="chip" :class="{ on: time === x }" data-testid="book-time" @click="time = x">{{ x }}</button>
+        </div>
+      </section>
+
+      <!-- what it comes to -->
+      <section v-if="estimate" class="card" data-testid="book-estimate">
+        <h3>{{ t('bk.c.confirm') }}</h3>
+        <div class="when">{{ dayLabel(day) }} {{ hm(estimate.start, tz) }}–{{ hm(estimate.end, tz) }}</div>
+        <div v-for="(x, i) in estimate.lines" :key="i" class="eline">
+          <span class="grow">{{ lineName(x) }}<small v-if="optText(x)"> · {{ optText(x) }}</small>
+            <small v-if="x.kind === 'service'"> · {{ x.staff_name || t('bk.store_pick') }}<template v-if="x.chosen"> ({{ t('bk.chosen') }})</template> · {{ hm(x.starts_at, tz) }}<template v-if="x.room"> · {{ x.room }}</template></small></span>
+          <span>{{ m(x.line_total) }}</span></div>
+        <div v-for="d in estimate.dish_discounts" :key="d.promotion_id" class="eline gold"><span class="grow">{{ pick(d.name, d.name_en) }}</span><span>−{{ m(d.amount) }}</span></div>
+        <div v-if="estimate.totals.discount" class="eline gold"><span class="grow">{{ estimate.totals.promotion_name ? pick(estimate.totals.promotion_name, estimate.totals.promotion_name_en) : t('bk.c.offer') }}</span><span>−{{ m(estimate.totals.discount) }}</span></div>
+        <div class="eline tot"><span class="grow">{{ t('bk.estimate') }}</span><b data-testid="book-total">{{ m(estimate.totals.total) }}</b></div>
+        <p class="muted small">{{ t('bk.c.pay_there') }}</p>
+        <p v-if="estimate.status === 'pending'" class="ox-tip small" data-testid="book-pending">{{ t('bk.c.pending') }}</p>
+        <label class="field"><span>{{ t('bk.c.name') }}</span><input v-model="guestName" maxlength="80" autocomplete="name" :placeholder="t('bk.c.name_ph')" data-testid="book-name" /></label>
+        <label class="field"><span>{{ t('bk.c.note') }}</span><textarea v-model="note" rows="2" maxlength="200" :placeholder="t('bk.c.note_ph')"></textarea></label>
+        <NotePicker v-if="orderNotes.length" :groups="orderNotes" :model-value="noteTags" data-testid="book-order-notes" @update:model-value="noteTags = $event" />
+        <div v-if="notice" class="notice"><b>{{ t('bk.r.notice') }}</b><p>{{ notice }}</p></div>
+        <p class="muted small">{{ t('bk.c.change_rule', { h: changeHours }) }}</p>
+        <p class="muted small">{{ t('bk.c.goods_there') }}</p>
+      </section>
+
+      <div class="foot">
+        <button class="btn primary block big" :disabled="!estimate || busy || !guestName.trim()" data-testid="book-confirm" @click="go">
+          {{ !time ? t('bk.c.pick_time') : customer.verified ? t('bk.c.book') : t('bk.c.login_book') }}<template v-if="estimate"> · {{ m(estimate.totals.total) }}</template></button>
+      </div>
+    </div>
+  </MePage>
+</template>
+
+<style scoped>
+.bv { display: grid; gap: 12px; padding-bottom: 90px; }
+.shop { display: flex; justify-content: space-between; align-items: center; }
+.card { background: var(--paper, #fff); border: 1px solid #efe3d1; border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; }
+.card h3 { margin: 0; font-size: 15px; }
+.guest { font-size: 13px; font-weight: 700; color: var(--brand); margin-top: 4px; }
+.line { border-bottom: 1px dashed #efe3d1; padding-bottom: 8px; display: grid; gap: 6px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; }
+.opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { border: 1px solid #e3d3bb; background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
+.chip.on { border-color: var(--brand); color: var(--brand); background: #fff4f2; font-weight: 600; }
+.adds select { min-width: 0; }
+.people { display: grid; gap: 6px; }
+.person { display: flex; align-items: center; gap: 10px; border: 1px solid #efe3d1; background: #fff; border-radius: 12px; padding: 8px 10px; font: inherit; text-align: start; cursor: pointer; color: var(--ink); }
+.person.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.person .ph { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #f4e7d3; display: grid; place-items: center; font-weight: 700; color: var(--brand); flex: none; }
+.person .grow { display: grid; }
+.person small { font-size: 12px; color: var(--muted); }
+.person .pr { font-weight: 700; color: var(--brand); white-space: nowrap; }
+.days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.day { flex: none; border: 1px solid #e3d3bb; background: #fff; border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; display: grid; justify-items: center; color: var(--ink); }
+.day.on { border-color: var(--brand); color: #fff; background: var(--brand); }
+.day.off { opacity: .45; cursor: default; }
+.day small { font-size: 11px; }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.times .chip { border-radius: 8px; text-align: center; }
+.when { font-size: 18px; font-weight: 700; }
+.eline { display: flex; gap: 8px; font-size: 14px; }
+.eline small { color: var(--muted); }
+.eline.gold { color: #b8862b; }
+.eline.tot { border-top: 1px solid #efe3d1; padding-top: 6px; font-size: 16px; }
+.notice { background: #fbf5ea; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.notice p { margin: 4px 0 0; white-space: pre-wrap; }
+.foot { position: fixed; inset-inline: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--paper, #fff); border-top: 1px solid var(--line); z-index: 20; }
+@media (min-width: 1024px) { .foot { position: sticky; border: 0; background: none; padding: 0; } .bv { padding-bottom: 16px; } }
+</style>

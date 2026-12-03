@@ -35,6 +35,10 @@ export const router = createRouter({
     { path: '/mall/s/:slug/offers', component: () => import('./views/StoreOffers.vue'), props: true },
     { path: '/offers', component: () => import('./views/StoreOffers.vue'), props: () => ({ slug: ownSlug() }),
       beforeEnter: () => ownSite() || '/' },
+    // booking a service: services, who, when, then the service order (docs/BOOKING_DESIGN.md §7.1)
+    { path: '/mall/s/:slug/book', component: () => import('./views/service/BookView.vue'), props: true },
+    { path: '/book', component: () => import('./views/service/BookView.vue'), props: () => ({ slug: ownSlug() }),
+      beforeEnter: () => ownSite() || '/' },
     // The link merchants used to share: now their own page, or the store in
     // the mall while the platform has no domain for those pages.
     { path: '/s/:slug', component: () => import('./views/NotFound.vue'), beforeEnter: to => oldStoreLink(to.params.slug as string, to.query, false) },
@@ -148,6 +152,10 @@ export const router = createRouter({
         { path: 'queue', component: () => import('./views/queue/QueueView.vue') },
         { path: 'orders/new', component: () => import('./views/NotFound.vue') },
         { path: 'progress', component: () => import('./views/ProgressView.vue') },
+        // service orders (docs/ORDER_KIND_DESIGN.md §8.2), the booking calendar and the schedule
+        { path: 'service-orders', component: () => import('./views/service/ServiceOrdersView.vue') },
+        { path: 'booking', component: () => import('./views/service/ServiceCalendar.vue') },
+        { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },
         { path: 'addresses', component: () => import('./views/CustomerAddressesView.vue') },

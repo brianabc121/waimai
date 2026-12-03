@@ -67,7 +67,13 @@ func TestRolePermissions(t *testing.T) {
 	if !slices.Contains(permsOf(t, mgr), "group.manage") || slices.Contains(permsOf(t, desk), "group.manage") {
 		t.Fatalf("managing customer groups: managers by default, order takers not")
 	}
-	if p := permsOf(t, owner); len(p) != 48 {
+	// service orders add service.orders and service.schedule (docs/ORDER_KIND_DESIGN.md §8.5):
+	// both for managers, service orders only for order takers
+	if !slices.Contains(permsOf(t, desk), "service.orders") || slices.Contains(permsOf(t, desk), "service.schedule") ||
+		!slices.Contains(permsOf(t, mgr), "service.schedule") {
+		t.Fatalf("service orders: order takers see them, the timetable is the managers'")
+	}
+	if p := permsOf(t, owner); len(p) != 50 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

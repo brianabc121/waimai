@@ -134,6 +134,8 @@ await pc.goBack()
 await pc.waitForURL(u => u.pathname === '/jobs')
 await pc.goto(BASE + `/jobs/${jobId}`)
 await pc.waitForSelector(`${tid('job-body')}[data-id="${jobId}"] ${tid('job-detail')}`)
+// the list loads on its own, beside the job: wait for it rather than count at once
+await pc.waitForSelector(tid('jobs-list'), { timeout: 10000 }).catch(() => {})
 expect(await pc.locator(tid('jobs-list')).count() === 1, 'a shared link: the list beside it too')
 await pc.context().close()
 step('on a computer the job is beside the list at its own address; a shared link opens the same')

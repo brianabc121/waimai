@@ -11,7 +11,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { locale, setLocale, t } from '../i18n'
-import { can, currentRole, logout, reloadUser, sellsGoods, session, setAdminView } from '../session'
+import { can, currentRole, logout, reloadUser, sellsGoods, sellsServices, session, setAdminView } from '../session'
 import './loginStrings'
 import '../progress'
 import '../queue'
@@ -28,6 +28,7 @@ import '../cardSends'
 import { postBadge, postsNew } from '../posts'
 import { deskBadge } from '../groups'
 import './groups/deskStrings'
+import './service/svcStrings'
 import { hireBadge, hireNew } from '../hiring'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
@@ -56,14 +57,20 @@ const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || p
 const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/queue', '/merchant/orders', '/merchant/progress',
   '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
 const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
+// and the pages of service orders (§8.2), for a store that sells services
+const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/booking', '/merchant/schedule']
+const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path.startsWith(x + '/'))
 const show = (path: string) => {
   if (hireOnly.value && !hireOnlyPage(path)) return false
   if (!sellsGoods() && goodsPage(path)) return false
+  if (!sellsServices() && servicePage(path)) return false
   const p = pagePerms(path); return !p || can(...p)
 }
 // any other page of the back office takes it to its guide
 watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
   if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
+  // a store that only sells services opens on its service orders
+  else if (p === '/merchant/orders' && !sellsGoods() && sellsServices()) void router.replace('/merchant/service-orders')
 }, { immediate: true })
 // "开通点单": it starts selling, and the opening guide takes it from there
 const opening = ref(false), openModes = ref<string[]>(['delivery', 'pickup']), openBusy = ref(false), openErr = ref('')
@@ -87,7 +94,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // Menu groups with pages under them fold; all start folded except the one the
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
-  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'],
+  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
@@ -288,6 +295,17 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
         <template v-if="isOpen('orders') || !show('/merchant/orders')">
           <router-link v-if="show('/merchant/progress')" to="/merchant/progress" class="navsub" data-testid="nav-progress">{{ t('kp.nav') }}</router-link>
           <router-link v-if="show('/merchant/voids')" to="/merchant/voids" class="navsub" data-testid="nav-voids">{{ t('vd.log.title') }}</router-link>
+        </template>
+        <template v-if="show('/merchant/service-orders')">
+          <div class="navrow">
+            <router-link to="/merchant/service-orders" data-testid="nav-service-orders">{{ t('ok.service_orders') }}</router-link>
+            <button class="navfold" :class="{ open: isOpen('svc') }" :aria-expanded="isOpen('svc')"
+              :aria-label="t(isOpen('svc') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-svc-fold" @click="toggleGrp('svc')"><i class="caret"></i></button>
+          </div>
+          <template v-if="isOpen('svc')">
+            <router-link to="/merchant/booking" class="navsub" data-testid="nav-booking">{{ t('bk.cal.nav') }}</router-link>
+            <router-link to="/merchant/schedule" class="navsub" data-testid="nav-schedule">{{ t('bk.sch.nav') }}</router-link>
+          </template>
         </template>
         <template v-if="show('/merchant/members') || show('/merchant/addresses')">
           <button class="navgrp" :class="{ open: isOpen('cm') }" :aria-expanded="isOpen('cm')" data-testid="nav-cm" @click="toggleGrp('cm')"><span class="grow">{{ t('cm.nav') }}</span><i class="caret"></i></button>

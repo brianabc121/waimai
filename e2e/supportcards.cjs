@@ -76,7 +76,8 @@ await adm.waitForFunction(() => {
   const rows = [...document.querySelectorAll('[data-testid=card-pick][data-kind=store]')]
   return rows.length > 0 && rows.every(r => r.textContent.includes('马卡蒂'))
 })
-await adm.locator(`.cp-pickline:has(${tid('card-pick')}:has-text("马卡蒂")) ${tid('card-pick-items')}`).first().click()
+// 马卡蒂小馆, not the foot spa of the same street: it sells products
+await adm.locator(`.cp-pickline:has(${tid('card-pick')}:has-text("马卡蒂小馆")) ${tid('card-pick-items')}`).first().click()
 await adm.waitForSelector(tid('card-store-on'))
 await adm.waitForSelector(`${tid('card-pick')}[data-kind=item]`)
 await adm.screenshot({ path: `${SHOTS}/supportcards-drawer.png` })

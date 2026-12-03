@@ -1,0 +1,875 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// What a store that sells services sets up (docs/BOOKING_DESIGN.md §6, §7.3,
+// docs/SERVICE_DESIGN.md §5.2, §5.3): its booking rules, the levels and the
+// people who serve, their hours, and the rooms and beds a service takes.
+
+// BookingSettings are a store's rules for bookings (§7.3). Zero values are
+// the defaults (filled by normalized).
+type BookingSettings struct {
+	// Confirm: a booking waits for the store to confirm it (Q5: off).
+	Confirm bool `json:"confirm"`
+	// SlotMin is the step of the start times offered (10, 15, 20, 30, 60).
+	SlotMin int `json:"slot_min"`
+	// LeadMin is how soon a customer can book; AheadDays how far ahead.
+	LeadMin   int `json:"lead_min"`
+	AheadDays int `json:"ahead_days"`
+	// ChangeMin: a customer changes or cancels up to this many minutes
+	// before the start (Q9: 120).
+	ChangeMin int `json:"change_min"`
+	// MaxFuture is how many bookings ahead one phone may hold (3).
+	MaxFuture int `json:"max_future"`
+	// NoShows in 90 days after which a customer's bookings wait for the
+	// store (Q7: 2).
+	NoShows int `json:"no_shows"`
+	// StaffWord is what the store calls its people ("发型师"); "" is the
+	// industry's word.
+	StaffWord   string `json:"staff_word"`
+	StaffWordEn string `json:"staff_word_en"`
+	// ChosenFee is the store's fee for asking for someone (点钟费, G2); a
+	// service may have its own.
+	ChosenFee int64 `json:"chosen_fee"`
+	// GenderPick lets customers ask for a woman or a man (§5.2).
+	GenderPick bool `json:"gender_pick"`
+	// RoomPick lets customers pick the kind of room (§5.3).
+	RoomPick bool `json:"room_pick"`
+	// Notice is what the store tells everyone who books (where to park,
+	// how to cancel), shown on the confirmation.
+	Notice string `json:"notice"`
+	// RemindOff stops the reminders a day and two hours before.
+	RemindOff bool `json:"remind_off"`
+}
+
+var slotSteps = []int{10, 15, 20, 30, 60}
+
+// normalized fills in the defaults.
+func (s BookingSettings) normalized() BookingSettings {
+	if !slices.Contains(slotSteps, s.SlotMin) {
+		s.SlotMin = 15
+	}
+	if s.LeadMin <= 0 {
+		s.LeadMin = 30
+	}
+	if s.AheadDays <= 0 {
+		s.AheadDays = 30
+	}
+	if s.ChangeMin <= 0 {
+		s.ChangeMin = 120
+	}
+	if s.MaxFuture <= 0 {
+		s.MaxFuture = 3
+	}
+	if s.NoShows <= 0 {
+		s.NoShows = 2
+	}
+	return s
+}
+
+func (s BookingSettings) validate() error {
+	switch {
+	case !slices.Contains(slotSteps, s.SlotMin):
+		return ErrValidation("the step is 10, 15, 20, 30 or 60 minutes")
+	case s.LeadMin > 7*24*60:
+		return ErrValidation("the earliest booking is at most a week away")
+	case s.AheadDays > 180:
+		return ErrValidation("bookings are at most 180 days ahead")
+	case s.ChangeMin > 7*24*60:
+		return ErrValidation("changes close at most a week before")
+	case s.MaxFuture > 20:
+		return ErrValidation("at most 20 bookings ahead per customer")
+	case s.NoShows > 10:
+		return ErrValidation("at most 10 missed bookings")
+	case len([]rune(s.StaffWord)) > 10 || len(s.StaffWordEn) > 30:
+		return ErrValidation("the word for the staff is too long")
+	case s.ChosenFee < 0 || s.ChosenFee > 100000000:
+		return ErrValidation("the fee for asking for someone is out of range")
+	case len([]rune(s.Notice)) > 500:
+		return ErrValidation("the notice is at most 500 characters")
+	}
+	return nil
+}
+
+func (b *Branch) booking() BookingSettings {
+	return b.BookingSettings.normalized()
+}
+
+// BookingSetup is the store's booking rules as the settings page edits them.
+type BookingSetup struct {
+	Settings BookingSettings `json:"settings"`
+	// ServiceFee: service orders take the service charge (K4, off by default).
+	ServiceFee bool `json:"service_fee"`
+	// Industry is the store's kind of business and what it suggests.
+	Industry *ServiceIndustry `json:"industry"`
+}
+
+// BookingSetupOf reads a store's booking rules.
+func (a *App) BookingSetupOf(ctx context.Context, branchID int64) (*BookingSetup, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return &BookingSetup{Settings: b.booking(), ServiceFee: b.ServiceFeeOnService, Industry: industryOf(b.BusinessType)}, nil
+}
+
+// SaveBookingSetup saves a store's booking rules.
+func (a *App) SaveBookingSetup(ctx context.Context, branchID int64, in BookingSetup, actor Actor) error {
+	in.Settings.StaffWord = strings.TrimSpace(in.Settings.StaffWord)
+	in.Settings.StaffWordEn = strings.TrimSpace(in.Settings.StaffWordEn)
+	in.Settings.Notice = strings.TrimSpace(in.Settings.Notice)
+	if err := in.Settings.validate(); err != nil {
+		return err
+	}
+	raw, _ := json.Marshal(in.Settings)
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE branches SET booking_settings=$2, service_fee_on_service=$3 WHERE id=$1`,
+			branchID, raw, in.ServiceFee)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.settings", map[string]any{"settings": in.Settings,
+			"service_fee": in.ServiceFee}); err != nil {
+			return err
+		}
+		if err := ackGuide(ctx, tx, branchID, "rules"); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+}
+
+// ---- levels (§6.2) ----
+
+type StaffLevel struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	NameEn string `json:"name_en"`
+	Sort   int    `json:"sort"`
+}
+
+func loadLevels(ctx context.Context, q Querier, branchID int64) ([]StaffLevel, error) {
+	rows, err := q.Query(ctx, `SELECT id, name, name_en, sort FROM staff_levels WHERE branch_id=$1 ORDER BY sort, id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StaffLevel{}
+	for rows.Next() {
+		var l StaffLevel
+		if err := rows.Scan(&l.ID, &l.Name, &l.NameEn, &l.Sort); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// StaffLevels lists a store's levels in their order.
+func (a *App) StaffLevels(ctx context.Context, branchID int64) ([]StaffLevel, error) {
+	return loadLevels(ctx, a.DB, branchID)
+}
+
+// SaveStaffLevels replaces a store's levels with in, in its order: kept ones
+// by id, new ones without. A level dropped leaves its people without one and
+// its prices go (the services fall back to their base price).
+func (a *App) SaveStaffLevels(ctx context.Context, branchID int64, in []StaffLevel, actor Actor) ([]StaffLevel, error) {
+	if len(in) > 10 {
+		return nil, ErrValidation("at most 10 levels")
+	}
+	seen := map[string]bool{}
+	for i := range in {
+		in[i].Name, in[i].NameEn = strings.TrimSpace(in[i].Name), strings.TrimSpace(in[i].NameEn)
+		if in[i].Name == "" || len([]rune(in[i].Name)) > 30 || len(in[i].NameEn) > 60 {
+			return nil, ErrValidation("every level needs a name of at most 30 characters")
+		}
+		if seen[in[i].Name] {
+			return nil, ErrValidation("two levels have the same name")
+		}
+		seen[in[i].Name] = true
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		keep := []int64{}
+		for i, l := range in {
+			if l.ID != 0 {
+				tag, err := tx.Exec(ctx, `UPDATE staff_levels SET name=$3, name_en=$4, sort=$5 WHERE id=$1 AND branch_id=$2`,
+					l.ID, branchID, l.Name, l.NameEn, i)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 {
+					return ErrNotFound
+				}
+			} else if err := tx.QueryRow(ctx, `INSERT INTO staff_levels (branch_id, name, name_en, sort) VALUES ($1,$2,$3,$4)
+				RETURNING id`, branchID, l.Name, l.NameEn, i).Scan(&in[i].ID); err != nil {
+				return err
+			}
+			keep = append(keep, in[i].ID)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE service_staff SET level_id = NULL WHERE branch_id=$1 AND level_id IS NOT NULL
+			AND NOT level_id = ANY($2)`, branchID, keep); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM staff_levels WHERE branch_id=$1 AND NOT id = ANY($2)`, branchID, keep); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.levels", map[string]any{"levels": in}); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return loadLevels(ctx, a.DB, branchID)
+}
+
+// ---- the people who serve (§6.1, docs/SERVICE_DESIGN.md §5.2) ----
+
+// Span is a stretch of a day in minutes from midnight, [from, to).
+type Span [2]int
+
+// ServiceStaff is one person who serves.
+type ServiceStaff struct {
+	ID int64 `json:"id"`
+	// UserID is the staff account the person signs in with, if any.
+	UserID    *int64   `json:"user_id"`
+	UserName  string   `json:"user_name,omitempty"`
+	Name      string   `json:"name"`
+	Photo     string   `json:"photo"`
+	LevelID   *int64   `json:"level_id"`
+	LevelName string   `json:"level_name"`
+	Bio       string   `json:"bio"`
+	Tags      []string `json:"tags"`
+	Gender    string   `json:"gender"`
+	Online    bool     `json:"online"`
+	Color     string   `json:"color"`
+	Sort      int      `json:"sort"`
+	Active    bool     `json:"active"`
+	// Week is the hours of each day of the week, Sunday first.
+	Week [7][]Span `json:"week"`
+}
+
+const staffCols = `s.id, s.user_id, COALESCE(u.display_name, ''), s.name, s.photo, s.level_id, COALESCE(l.name, ''), s.bio, s.tags,
+	s.gender, s.online, s.color, s.sort, s.active`
+
+const staffFrom = `service_staff s LEFT JOIN staff_levels l ON l.id = s.level_id LEFT JOIN users u ON u.id = s.user_id`
+
+func scanStaff(row interface{ Scan(...any) error }) (*ServiceStaff, error) {
+	var s ServiceStaff
+	err := row.Scan(&s.ID, &s.UserID, &s.UserName, &s.Name, &s.Photo, &s.LevelID, &s.LevelName, &s.Bio, &s.Tags,
+		&s.Gender, &s.Online, &s.Color, &s.Sort, &s.Active)
+	if s.Tags == nil {
+		s.Tags = []string{}
+	}
+	for i := range s.Week {
+		s.Week[i] = []Span{}
+	}
+	return &s, err
+}
+
+// loadStaff lists a store's people, active ones only unless all, with their week.
+func loadStaff(ctx context.Context, q Querier, branchID int64, all bool) ([]*ServiceStaff, error) {
+	rows, err := q.Query(ctx, `SELECT `+staffCols+` FROM `+staffFrom+`
+		WHERE s.branch_id=$1 AND (s.active OR $2) ORDER BY NOT s.active, s.sort, s.id`, branchID, all)
+	if err != nil {
+		return nil, err
+	}
+	out := []*ServiceStaff{}
+	byID := map[int64]*ServiceStaff{}
+	for rows.Next() {
+		s, err := scanStaff(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, s)
+		byID[s.ID] = s
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(ctx, `SELECT h.staff_id, h.weekday, h.hours FROM staff_hours h JOIN service_staff s ON s.id = h.staff_id
+		WHERE s.branch_id=$1`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var wd int
+		var spans []Span
+		if err := rows.Scan(&id, &wd, &spans); err != nil {
+			return nil, err
+		}
+		if s := byID[id]; s != nil && wd >= 0 && wd < 7 && spans != nil {
+			s.Week[wd] = spans
+		}
+	}
+	return out, rows.Err()
+}
+
+// ServiceStaffOf lists a store's people (all = also those who left).
+func (a *App) ServiceStaffOf(ctx context.Context, branchID int64, all bool) ([]*ServiceStaff, error) {
+	return loadStaff(ctx, a.DB, branchID, all)
+}
+
+// StaffBranch resolves a person to their store for permission checks.
+func (a *App) StaffBranch(ctx context.Context, staffID int64) (int64, error) {
+	var b int64
+	err := a.DB.QueryRow(ctx, `SELECT branch_id FROM service_staff WHERE id=$1`, staffID).Scan(&b)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return b, err
+}
+
+// ServiceStaffInput is a person as the form saves them.
+type ServiceStaffInput struct {
+	UserID  *int64   `json:"user_id"`
+	Name    string   `json:"name"`
+	Photo   string   `json:"photo"`
+	LevelID *int64   `json:"level_id"`
+	Bio     string   `json:"bio"`
+	Tags    []string `json:"tags"`
+	Gender  string   `json:"gender"`
+	Online  bool     `json:"online"`
+	Color   string   `json:"color"`
+	Active  *bool    `json:"active"`
+	// Week replaces the weekly hours when set; a new person without one
+	// works the store's hours.
+	Week *[7][]Span `json:"week"`
+}
+
+// cleanSpans checks a day's hours: inside the day, each from before to,
+// in order and not overlapping.
+func cleanSpans(in []Span) ([]Span, error) {
+	out := append([]Span{}, in...)
+	slices.SortFunc(out, func(a, b Span) int { return a[0] - b[0] })
+	if len(out) > 4 {
+		return nil, ErrValidation("at most 4 stretches a day")
+	}
+	for i, s := range out {
+		if s[0] < 0 || s[1] > 1440 || s[0] >= s[1] {
+			return nil, ErrValidation("hours are within the day, from before to")
+		}
+		if i > 0 && s[0] < out[i-1][1] {
+			return nil, ErrValidation("the hours of a day overlap")
+		}
+	}
+	return out, nil
+}
+
+// storeSpans is the store's opening hours as stretches of one day.
+func (b *Branch) storeSpans() []Span {
+	o, c := clockMin(b.OpenTime), clockMin(b.CloseTime)
+	switch {
+	case o < 0 || c < 0 || o == c:
+		return []Span{{0, 1440}}
+	case o < c:
+		return []Span{{o, c}}
+	}
+	return []Span{{0, c}, {o, 1440}}
+}
+
+// clockMin is "09:30" in minutes, -1 when it is not a time.
+func clockMin(s string) int {
+	var h, m int
+	if _, err := fmt.Sscanf(s, "%d:%d", &h, &m); err != nil || h < 0 || h > 24 || m < 0 || m > 59 || (h == 24 && m > 0) {
+		return -1
+	}
+	return h*60 + m
+}
+
+// SaveServiceStaff creates (id 0) or updates a person.
+func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in ServiceStaffInput, actor Actor) (int64, error) {
+	in.Name, in.Bio, in.Photo = strings.TrimSpace(in.Name), strings.TrimSpace(in.Bio), strings.TrimSpace(in.Photo)
+	switch {
+	case in.Name == "" || len([]rune(in.Name)) > 30:
+		return 0, ErrValidation("the name is 1 to 30 characters")
+	case len([]rune(in.Bio)) > 300:
+		return 0, ErrValidation("the introduction is at most 300 characters")
+	case !slices.Contains([]string{"", "f", "m"}, in.Gender):
+		return 0, ErrValidation("gender is f, m or empty")
+	case in.Color != "" && !colorRe.MatchString(in.Color):
+		return 0, ErrValidation("the colour is #rrggbb")
+	case len(in.Photo) > 500 || strings.HasPrefix(strings.ToLower(in.Photo), "javascript:"):
+		return 0, ErrValidation("invalid photo")
+	}
+	tags := []string{}
+	for _, t := range in.Tags {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(tags, t) {
+			if len([]rune(t)) > 12 {
+				return 0, ErrValidation("a tag is at most 12 characters")
+			}
+			tags = append(tags, t)
+		}
+	}
+	if len(tags) > 8 {
+		return 0, ErrValidation("at most 8 tags")
+	}
+	var week [7][]Span
+	if in.Week != nil {
+		for i, d := range in.Week {
+			s, err := cleanSpans(d)
+			if err != nil {
+				return 0, err
+			}
+			week[i] = s
+		}
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		if in.LevelID != nil {
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_levels WHERE id=$1 AND branch_id=$2)`,
+				*in.LevelID, branchID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrValidation("level not found")
+			}
+		}
+		if in.UserID != nil {
+			// a staff account of this store
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1 AND branch_id=$2)`,
+				*in.UserID, branchID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrValidation("this account is not on the store's staff")
+			}
+		}
+		var err error
+		if id == 0 {
+			err = tx.QueryRow(ctx, `INSERT INTO service_staff (branch_id, user_id, name, photo, level_id, bio, tags, gender, online,
+				color, sort, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+				(SELECT COALESCE(max(sort), 0) + 1 FROM service_staff WHERE branch_id=$1), COALESCE($11, true)) RETURNING id`,
+				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active).Scan(&id)
+			if err == nil && in.Week == nil {
+				// a new person works the store's hours to start with
+				b, err := readBranch(ctx, tx, branchID)
+				if err != nil {
+					return err
+				}
+				for i := range week {
+					week[i] = b.storeSpans()
+				}
+				in.Week = &week
+			}
+		} else {
+			err = tx.QueryRow(ctx, `UPDATE service_staff SET user_id=$3, name=$4, photo=$5, level_id=$6, bio=$7, tags=$8,
+				gender=$9, online=$10, color=$11, active=COALESCE($12, active) WHERE id=$1 AND branch_id=$2 RETURNING id`,
+				id, branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active).Scan(&id)
+		}
+		if isUnique(err, "service_staff_user") {
+			return ErrD(http.StatusConflict, "ACCOUNT_TAKEN", "this account is someone else's already", nil)
+		} else if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if in.Week != nil {
+			for wd, spans := range week {
+				raw, _ := json.Marshal(spans)
+				if _, err := tx.Exec(ctx, `INSERT INTO staff_hours (staff_id, weekday, hours) VALUES ($1,$2,$3)
+					ON CONFLICT (staff_id, weekday) DO UPDATE SET hours = EXCLUDED.hours`, id, wd, raw); err != nil {
+					return err
+				}
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.staff_saved", map[string]any{"staff_id": id, "name": in.Name,
+			"level_id": in.LevelID, "active": in.Active}); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx, Event{BranchID: branchID}); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+	return id, err
+}
+
+// SortServiceStaff puts a store's people in the order of ids.
+func (a *App) SortServiceStaff(ctx context.Context, branchID int64, ids []int64) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		for i, id := range ids {
+			if _, err := tx.Exec(ctx, `UPDATE service_staff SET sort=$3 WHERE id=$1 AND branch_id=$2`, id, branchID, i+1); err != nil {
+				return err
+			}
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+}
+
+// ---- a day's hours and time off (§6.3) ----
+
+// StaffDay is one person's own hours on one day ([] = a day off).
+type StaffDay struct {
+	StaffID int64  `json:"staff_id"`
+	Day     string `json:"day"`
+	Hours   []Span `json:"hours"`
+	Note    string `json:"note"`
+}
+
+// SetStaffDay gives a person their own hours on a day (nil hours = back to
+// the week's).
+func (a *App) SetStaffDay(ctx context.Context, branchID, staffID int64, day string, hours *[]Span, note string, actor Actor) error {
+	if _, err := time.Parse("2006-01-02", day); err != nil {
+		return ErrValidation("day is YYYY-MM-DD")
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > 60 {
+		return ErrValidation("the note is at most 60 characters")
+	}
+	var spans []Span
+	if hours != nil {
+		var err error
+		if spans, err = cleanSpans(*hours); err != nil {
+			return err
+		}
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM service_staff WHERE id=$1 AND branch_id=$2)`, staffID, branchID).
+			Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotFound
+		}
+		if hours == nil {
+			if _, err := tx.Exec(ctx, `DELETE FROM staff_days WHERE staff_id=$1 AND day=$2::date`, staffID, day); err != nil {
+				return err
+			}
+		} else {
+			raw, _ := json.Marshal(spans)
+			if _, err := tx.Exec(ctx, `INSERT INTO staff_days (staff_id, day, hours, note) VALUES ($1,$2::date,$3,$4)
+				ON CONFLICT (staff_id, day) DO UPDATE SET hours = EXCLUDED.hours, note = EXCLUDED.note`, staffID, day, raw, note); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.staff_day", map[string]any{"staff_id": staffID, "day": day,
+			"hours": spans, "back_to_week": hours == nil, "note": note}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+}
+
+// loadStaffDays is the days with their own hours in [from, to].
+func loadStaffDays(ctx context.Context, q Querier, branchID int64, from, to string) (map[int64]map[string]StaffDay, error) {
+	rows, err := q.Query(ctx, `SELECT d.staff_id, to_char(d.day, 'YYYY-MM-DD'), d.hours, d.note FROM staff_days d
+		JOIN service_staff s ON s.id = d.staff_id WHERE s.branch_id=$1 AND d.day BETWEEN $2::date AND $3::date`, branchID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]map[string]StaffDay{}
+	for rows.Next() {
+		var d StaffDay
+		if err := rows.Scan(&d.StaffID, &d.Day, &d.Hours, &d.Note); err != nil {
+			return nil, err
+		}
+		if d.Hours == nil {
+			d.Hours = []Span{}
+		}
+		if out[d.StaffID] == nil {
+			out[d.StaffID] = map[string]StaffDay{}
+		}
+		out[d.StaffID][d.Day] = d
+	}
+	return out, rows.Err()
+}
+
+// ---- rooms and beds (docs/SERVICE_DESIGN.md §5.3) ----
+
+type ResourceKind struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	NameEn   string `json:"name_en"`
+	Capacity int    `json:"capacity"`
+	TidyMin  int    `json:"tidy_min"`
+	Fee      int64  `json:"fee"`
+	Sort     int    `json:"sort"`
+	// Resources are the rooms of this kind, in order.
+	Resources []Resource `json:"resources"`
+}
+
+type Resource struct {
+	ID     int64  `json:"id"`
+	KindID int64  `json:"kind_id"`
+	Name   string `json:"name"`
+	Fee    *int64 `json:"fee"`
+	Online bool   `json:"online"`
+	Active bool   `json:"active"`
+	Color  string `json:"color"`
+	Sort   int    `json:"sort"`
+}
+
+// fee is what the room costs a guest (G5): its own, or its kind's.
+func (r *Resource) fee(k *ResourceKind) int64 {
+	if r.Fee != nil {
+		return *r.Fee
+	}
+	return k.Fee
+}
+
+func loadResourceKinds(ctx context.Context, q Querier, branchID int64) ([]*ResourceKind, error) {
+	rows, err := q.Query(ctx, `SELECT id, name, name_en, capacity, tidy_min, fee, sort FROM resource_kinds
+		WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := []*ResourceKind{}
+	byID := map[int64]*ResourceKind{}
+	for rows.Next() {
+		k := &ResourceKind{Resources: []Resource{}}
+		if err := rows.Scan(&k.ID, &k.Name, &k.NameEn, &k.Capacity, &k.TidyMin, &k.Fee, &k.Sort); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, k)
+		byID[k.ID] = k
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = q.Query(ctx, `SELECT id, kind_id, name, fee, online, active, color, sort FROM resources
+		WHERE branch_id=$1 ORDER BY sort, id`, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r Resource
+		if err := rows.Scan(&r.ID, &r.KindID, &r.Name, &r.Fee, &r.Online, &r.Active, &r.Color, &r.Sort); err != nil {
+			return nil, err
+		}
+		if k := byID[r.KindID]; k != nil {
+			k.Resources = append(k.Resources, r)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ResourceKinds lists a store's kinds of room with their rooms.
+func (a *App) ResourceKinds(ctx context.Context, branchID int64) ([]*ResourceKind, error) {
+	return loadResourceKinds(ctx, a.DB, branchID)
+}
+
+// SaveResourceKind creates (id 0) or updates a kind of room and its rooms
+// (kept by id, new without; a room left out is switched off, not deleted:
+// past orders name it).
+func (a *App) SaveResourceKind(ctx context.Context, branchID, id int64, in ResourceKind, actor Actor) (int64, error) {
+	in.Name, in.NameEn = strings.TrimSpace(in.Name), strings.TrimSpace(in.NameEn)
+	switch {
+	case in.Name == "" || len([]rune(in.Name)) > 30 || len(in.NameEn) > 60:
+		return 0, ErrValidation("the kind needs a name of at most 30 characters")
+	case in.Capacity < 1 || in.Capacity > 10:
+		return 0, ErrValidation("a room takes 1 to 10 guests")
+	case in.TidyMin < 0 || in.TidyMin > 240:
+		return 0, ErrValidation("tidying takes 0 to 240 minutes")
+	case in.Fee < 0 || in.Fee > 100000000:
+		return 0, ErrValidation("the fee is out of range")
+	case len(in.Resources) > 100:
+		return 0, ErrValidation("at most 100 rooms of a kind")
+	}
+	names := map[string]bool{}
+	for i := range in.Resources {
+		r := &in.Resources[i]
+		r.Name = strings.TrimSpace(r.Name)
+		if r.Name == "" || len([]rune(r.Name)) > 30 {
+			return 0, ErrValidation("every room needs a name of at most 30 characters")
+		}
+		if names[r.Name] {
+			return 0, ErrValidation("two rooms have the same name")
+		}
+		names[r.Name] = true
+		if r.Fee != nil && (*r.Fee < 0 || *r.Fee > 100000000) {
+			return 0, ErrValidation("a room's fee is out of range")
+		}
+		if r.Color != "" && !colorRe.MatchString(r.Color) {
+			return 0, ErrValidation("the colour is #rrggbb")
+		}
+	}
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		if id == 0 {
+			err = tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, tidy_min, fee, sort)
+				VALUES ($1,$2,$3,$4,$5,$6,(SELECT COALESCE(max(sort), 0) + 1 FROM resource_kinds WHERE branch_id=$1)) RETURNING id`,
+				branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee).Scan(&id)
+		} else {
+			err = tx.QueryRow(ctx, `UPDATE resource_kinds SET name=$3, name_en=$4, capacity=$5, tidy_min=$6, fee=$7
+				WHERE id=$1 AND branch_id=$2 AND NOT archived RETURNING id`,
+				id, branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee).Scan(&id)
+		}
+		if isNoRows(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		keep := []int64{}
+		for i, r := range in.Resources {
+			active := r.Active || r.ID == 0
+			if r.ID != 0 {
+				tag, err := tx.Exec(ctx, `UPDATE resources SET name=$4, fee=$5, online=$6, active=$7, color=$8, sort=$9
+					WHERE id=$1 AND branch_id=$2 AND kind_id=$3`, r.ID, branchID, id, r.Name, r.Fee, r.Online, active, r.Color, i+1)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 {
+					return ErrNotFound
+				}
+				keep = append(keep, r.ID)
+				continue
+			}
+			var rid int64
+			if err := tx.QueryRow(ctx, `INSERT INTO resources (branch_id, kind_id, name, fee, online, active, color, sort)
+				VALUES ($1,$2,$3,$4,$5,true,$6,$7) RETURNING id`, branchID, id, r.Name, r.Fee, r.Online, r.Color, i+1).Scan(&rid); err != nil {
+				return err
+			}
+			keep = append(keep, rid)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE resources SET active=false WHERE branch_id=$1 AND kind_id=$2 AND NOT id = ANY($3)`,
+			branchID, id, keep); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.rooms_saved", map[string]any{"kind_id": id, "name": in.Name,
+			"fee": in.Fee, "rooms": len(in.Resources)}); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx, Event{BranchID: branchID}); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+	return id, err
+}
+
+// ArchiveResourceKind takes a kind of room out of use: its rooms are
+// switched off and services stop using it.
+func (a *App) ArchiveResourceKind(ctx context.Context, branchID, id int64, actor Actor) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE resource_kinds SET archived=true WHERE id=$1 AND branch_id=$2`, id, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `UPDATE resources SET active=false WHERE kind_id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM menu_item_resource_kinds WHERE kind_id=$1`, id); err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.rooms_archived", map[string]any{"kind_id": id}); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+}
+
+// ---- time off the books (锁定时间, §6.3) ----
+
+// Lock is a stretch a person or a room takes no bookings.
+type Lock struct {
+	ID         int64     `json:"id"`
+	StaffID    *int64    `json:"staff_id"`
+	ResourceID *int64    `json:"resource_id"`
+	From       time.Time `json:"from"`
+	To         time.Time `json:"to"`
+	Note       string    `json:"note"`
+}
+
+// AddLock takes a person or a room off the books for a while. It may not
+// cover a booking: that is moved first (or forced, which a lock never is).
+func (a *App) AddLock(ctx context.Context, branchID int64, in Lock, actor Actor) (int64, error) {
+	in.Note = strings.TrimSpace(in.Note)
+	switch {
+	case (in.StaffID == nil) == (in.ResourceID == nil):
+		return 0, ErrValidation("a lock is for one person or one room")
+	case !in.To.After(in.From) || in.To.Sub(in.From) > 31*24*time.Hour:
+		return 0, ErrValidation("a lock lasts up to 31 days, from before to")
+	case len([]rune(in.Note)) > 60:
+		return 0, ErrValidation("the note is at most 60 characters")
+	}
+	var id int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var ok bool
+		if in.StaffID != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM service_staff WHERE id=$1 AND branch_id=$2)`, *in.StaffID, branchID).Scan(&ok); err != nil {
+				return err
+			}
+		} else if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM resources WHERE id=$1 AND branch_id=$2)`, *in.ResourceID, branchID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrNotFound
+		}
+		var by *int64
+		if actor.ID != 0 {
+			by = &actor.ID
+		}
+		err := tx.QueryRow(ctx, `INSERT INTO service_busy (branch_id, staff_id, resource_id, during, kind, note, created_by)
+			VALUES ($1,$2,$3,tstzrange($4,$5),'lock',$6,$7) RETURNING id`,
+			branchID, in.StaffID, in.ResourceID, in.From, in.To, in.Note, by).Scan(&id)
+		if isBusyClash(err) {
+			return errSlotTaken
+		} else if err != nil {
+			return err
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.locked", map[string]any{"lock_id": id, "staff_id": in.StaffID,
+			"resource_id": in.ResourceID, "from": in.From, "to": in.To, "note": in.Note}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+	return id, err
+}
+
+// DeleteLock puts the time back on the books.
+func (a *App) DeleteLock(ctx context.Context, branchID, id int64, actor Actor) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM service_busy WHERE id=$1 AND branch_id=$2 AND kind='lock'`, id, branchID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.unlocked", map[string]any{"lock_id": id}); err != nil {
+			return err
+		}
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+}
+
+// errSlotTaken: someone else took the time meanwhile (§7.2).
+var errSlotTaken = Err(http.StatusConflict, "SLOT_TAKEN", "this time was just taken, please pick another")
+
+// isBusyClash says err is one of service_busy's no-overlap constraints
+// (an exclusion violation).
+func isBusyClash(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23P01" &&
+		(pg.ConstraintName == "service_busy_staff" || pg.ConstraintName == "service_busy_resource")
+}

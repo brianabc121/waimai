@@ -1,0 +1,182 @@
+// 预约到店，服务第一批 (docs/BOOKING_DESIGN.md, docs/ORDER_KIND_DESIGN.md).
+// The seed's hair salon (salon) sells only services: Amy (总监) cuts for
+// ₱500 instead of ₱300, and asking for her by name adds ₱50 (点钟费).
+// A customer signs in, picks 男士剪发 on the store's page, asks for Amy, takes
+// the first free time and books (₱550); the service order shows on their
+// order page, they move it to another time, and it is in their orders.
+// The owner finds it on the service orders, checks the guest in, starts and
+// finishes the cut and takes ₱550; the calendar and the schedule open. Amy
+// sees her bookings in the work app ("my day"). The foot spa's calendar shows
+// its rooms and beds.
+// Usage: BASE_URL=http://localhost:8080 node e2e/booking.cjs   (needs seed data)
+const { chromium } = require('playwright')
+const { mkdirSync } = require('node:fs')
+
+;(async () => {
+
+const BASE = process.env.BASE_URL || 'http://localhost:8080'
+const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
+mkdirSync(SHOTS, { recursive: true })
+const browser = await chromium.launch()
+const errors = []
+const step = (s) => console.log('✓ ' + s)
+const tid = (id) => `[data-testid="${id}"]`
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
+const flat = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ')
+const expectText = async (loc, re, what) => { const s = await flat(loc); if (!re.test(s)) throw new Error(`${what}: "${s}" does not match ${re}`) }
+const expect = (ok, what) => { if (!ok) throw new Error(what) }
+
+async function open(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'zh-CN', deviceScaleFactor: Number(process.env.DPR || 1), ignoreHTTPSErrors: process.env.E2E_INSECURE_TLS === '1' })
+  const page = await ctx.newPage()
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`) })
+  page.on('dialog', d => d.accept())
+  return page
+}
+async function login(page, user, next = '') {
+  await page.goto(BASE + '/login' + (next ? '?next=' + next : ''))
+  await page.fill('input[autocomplete=username]', user)
+  await page.fill('input[type=password]', 'demo1234')
+  await page.click('button.primary')
+  await page.waitForURL(u => !/\/login$/.test(u.pathname))
+}
+
+try {
+  // ---- the customer books ----
+  const cust = await open({ width: 390, height: 844 })
+  await cust.goto(BASE + '/account/login?store=salon&next=' + encodeURIComponent('/mall/s/salon'))
+  await cust.fill(tid('login-phone'), '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'))
+  await cust.check(tid('login-agree'))
+  await cust.click(tid('login-send'))
+  await cust.waitForURL(u => u.pathname === '/mall/s/salon')
+  await cust.waitForSelector(tid('store-services'))
+  // a store that only sells services shows its services and people, no cart
+  expect(!(await cust.locator(tid('store-sides')).count()), 'a store that only sells services has no goods side')
+  expect(await cust.locator(tid('svc-person-Amy')).count() === 1, 'Amy is on the store page')
+  await cust.click(tid('svc-item-男士剪发'))
+  await cust.click(tid('book-go'))
+  await cust.waitForURL(u => /\/mall\/s\/salon\/book$/.test(u.pathname))
+  await cust.waitForSelector(tid('book-line'))
+  await cust.click(tid('book-person-Amy'))
+  await cust.waitForSelector(`${tid('book-day')}.on`)
+  // a day after today: a time today may be too near to move (the store's
+  // "change up to … before"), whenever the test runs
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+  await cust.locator(`${tid('book-day')}:not([disabled]):not([data-day="${today}"])`).first().click()
+  await cust.waitForSelector(`${tid('book-day')}.on:not([data-day="${today}"])`)
+  const day = await cust.locator(`${tid('book-day')}.on`).getAttribute('data-day')
+  const times = cust.locator(tid('book-time'))
+  await times.first().waitFor()
+  expect(await times.count() >= 2, 'at least two free times on ' + day)
+  const first = (await times.first().innerText()).trim()
+  await times.first().click()
+  await cust.waitForSelector(tid('book-total'))
+  await expectText(cust.locator(tid('book-total')), /550/, 'Amy (总监 ₱500) and asking for her (₱50)')
+  // the store needs a name to call the guest by: it stays on the device for the next time
+  expect(await cust.locator(tid('book-confirm')).isDisabled(), 'no booking without a name')
+  await cust.fill(tid('book-name'), 'E2E 王先生')
+  await shot(cust, 'booking-1-book')
+  await cust.click(tid('book-confirm'))
+  await Promise.race([cust.waitForURL(u => u.pathname.startsWith('/o/')),
+    cust.waitForSelector(tid('book-error')).then(async e => { throw new Error('booking: ' + await e.innerText() + ' at ' + cust.url()) })])
+  await cust.waitForSelector(`${tid('svc-status')}[data-status=booked]`)
+  await expectText(cust.locator(tid('svc-when')), new RegExp(first), 'the time booked')
+  // more is added at the store, not from the order page
+  expect(!(await cust.locator(tid('act-addon')).count()), 'no add-on for a service order')
+  step(`the customer booked 男士剪发 with Amy on ${day} at ${first}: ₱550`)
+
+  // moving it to another free time of the day
+  await cust.click(tid('svc-c-move'))
+  await cust.waitForSelector(tid('svc-c-picker'))
+  const other = cust.locator(tid('svc-c-time')).filter({ hasNotText: first }).first()
+  await other.waitFor()
+  const moved = (await other.innerText()).trim()
+  await other.click()
+  await cust.click(tid('svc-c-move-go'))
+  await cust.waitForFunction(([sel, t]) => document.querySelector(sel)?.textContent?.includes(t), [tid('svc-when'), moved])
+  await shot(cust, 'booking-2-order')
+  const orderUrl = cust.url()
+  step(`moved to ${moved}`)
+
+  await cust.goto(BASE + '/orders')
+  await cust.waitForSelector(tid('card-when'))
+  await expectText(cust.locator(tid('card-when')).first(), new RegExp(moved), 'the booking in the orders')
+  expect(await cust.locator(tid('card-change')).count() >= 1, 'a booking ahead can be changed from the list')
+  step('the booking is in the customer\'s orders')
+
+  // ---- the store: check in, start, finish, take the money ----
+  const desk = await open({ width: 1280, height: 860 })
+  await login(desk, 'owner10')
+  await desk.goto(BASE + '/merchant/service-orders')
+  await desk.waitForSelector(tid('svc-orders'))
+  await desk.fill(tid('svc-day'), day)
+  const row = desk.locator(`${tid('svc-row')}[data-time="${moved}"]`)
+  await row.waitFor()
+  await row.click()
+  await desk.waitForSelector(`${tid('svc-panel')} ${tid('svc-status')}[data-status=booked]`)
+  await desk.click(tid('svc-arrive'))
+  await desk.waitForSelector(`${tid('svc-status')}[data-status=arrived]`)
+  await desk.click(tid('svc-start'))
+  await desk.waitForSelector(`${tid('svc-line')}[data-status=in_service]`)
+  await desk.click(tid('svc-finish'))
+  await desk.waitForSelector(`${tid('svc-status')}[data-status=to_pay]`)
+  await desk.click(tid('svc-pay-open'))
+  await desk.waitForSelector(tid('svc-pay'))
+  await expectText(desk.locator(tid('svc-due')), /550/, 'what the guest pays')
+  await shot(desk, 'booking-3-pay')
+  await desk.click(tid('svc-pay-go'))
+  await desk.waitForSelector(`${tid('svc-panel')} ${tid('svc-status')}[data-status=done]`)
+  await expectText(desk.locator(tid('svc-total')), /550/, 'paid')
+  step('the store checked the guest in, did the cut and took ₱550')
+
+  await cust.goto(orderUrl)
+  await cust.waitForSelector(`${tid('svc-status')}[data-status=done]`)
+  step('the customer sees it done')
+
+  await desk.goto(BASE + '/merchant/booking')
+  await desk.waitForSelector(tid('cal-grid'))
+  // a column for each of the three stylists
+  await desk.waitForFunction(sel => document.querySelectorAll(sel).length === 3, tid('cal-col'))
+  await shot(desk, 'booking-4-calendar')
+  await desk.goto(BASE + '/merchant/schedule')
+  await desk.waitForSelector(tid('svc-setup'))
+  // the weekly hours of the three stylists
+  await desk.waitForFunction(sel => document.querySelectorAll(sel).length >= 3, tid('sch-row'))
+  step('the booking calendar and the schedule open')
+
+  // ---- the foot spa: its rooms and beds on the calendar ----
+  const spa = await open({ width: 1280, height: 860 })
+  await login(spa, 'owner11')
+  await spa.goto(BASE + '/merchant/booking?view=rooms')
+  await spa.waitForSelector(`${tid('cal-view-rooms')}.on`)
+  // three single rooms, a double room and six foot spa chairs, from the industry's examples
+  await spa.waitForFunction(sel => document.querySelectorAll(sel).length === 10, `${tid('cal-col')}[data-room]`)
+  // the seed's booking tomorrow takes a single room
+  await spa.click(tid('cal-next'))
+  await spa.waitForSelector(`${tid('cal-col')}[data-room] ${tid('cal-block')}[data-kind=stay]`)
+  await shot(spa, 'booking-6-rooms')
+  await spa.click(tid('cal-view-staff'))
+  await spa.waitForSelector(`${tid('cal-col')}[data-staff]`)
+  step('the foot spa sees its rooms and beds on the calendar')
+
+  // ---- Amy's day in the work app ----
+  const amy = await open({ width: 390, height: 844 })
+  // staff without back-office pages land on the workbench
+  await login(amy, 'stylist1', '/work')
+  await amy.waitForURL('**/work')
+  await amy.waitForSelector(tid('my-service-day'))
+  // the seed's booking with Amy is tomorrow at 11:00
+  await amy.click(tid('msd-next'))
+  await amy.waitForSelector(tid('msd-line'))
+  await shot(amy, 'booking-5-myday')
+  step('Amy sees her bookings in the work app')
+} catch (e) {
+  console.error(e)
+  errors.push(String(e && e.message || e))
+} finally {
+  await browser.close()
+}
+if (errors.length) { console.error('FAIL\n' + errors.join('\n')); process.exit(1) }
+console.log('PASS')
+})()
