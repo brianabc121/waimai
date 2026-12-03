@@ -350,3 +350,79 @@ func TestOpeningGuideServiceStore(t *testing.T) {
 		t.Fatalf("goods and services %v / %v", keysOf(o.Steps), keysOf(o.More))
 	}
 }
+
+// The fourth batch's industries (docs/SERVICE_DESIGN.md §4): a billiard hall
+// books tables, nobody, so its guide asks for no people; its example tables
+// come with their time price and the service that books them, named in the
+// store's language. A car wash starts with its questions about the car and
+// its option templates.
+func TestOpeningGuideVenueAndCar(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	in := signupInput(signupPhone())
+	in.Modes, in.BusinessType = []string{"visit"}, "venue"
+	out := signup(t, in)
+	o := guideOf(t, out)
+	if want := []string{"place", "images", "rooms", "services", "rules", "post", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+		t.Fatalf("venue steps %v", keysOf(o.Steps))
+	}
+	actor := app.Actor{Type: "staff", ID: out.User.ID}
+	n, err := a.AddServiceExamples(ctx, out.BranchID, "rooms", actor)
+	noErr(t, err)
+	board, err := a.VenueBoardOf(ctx, out.BranchID)
+	noErr(t, err)
+	if n != 2 || len(board.Kinds) != 2 {
+		t.Fatalf("added %d, board %+v", n, board)
+	}
+	pool, karaoke := board.Kinds[0], board.Kinds[1]
+	if pool.Name != "Billiard table" || len(pool.Tables) != 6 || pool.Plan.BlockMin != 30 || pool.Plan.Price != 9000 ||
+		pool.Plan.PeakPrice != 12000 || pool.Plan.GraceMin != 5 || len(pool.Plan.Peaks) != 1 ||
+		karaoke.Name != "Small karaoke room" || len(karaoke.Tables) != 3 || karaoke.Tables[0].Name != "K1" ||
+		karaoke.Plan.BlockMin != 60 || karaoke.Plan.MinBlocks != 2 || karaoke.Plan.Label != "Room fee" || karaoke.Plan.LabelEn != "" {
+		t.Fatalf("example tables %+v / %+v", pool, karaoke)
+	}
+	var cats []string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT array_agg(DISTINCT c.name) FROM menu_items i JOIN menu_categories c ON c.id = i.category_id
+		WHERE i.branch_id=$1 AND i.book_shape='timed'`, out.BranchID).Scan(&cats))
+	if !slices.Equal(cats, []string{"Tables"}) {
+		t.Fatalf("categories %v", cats)
+	}
+	if o := guideOf(t, out); !stepOf(o, "rooms").Done || !stepOf(o, "services").Done {
+		t.Fatalf("venue guide %+v", o.Steps)
+	}
+	// again: nothing more
+	n, err = a.AddServiceExamples(ctx, out.BranchID, "rooms", actor)
+	noErr(t, err)
+	var services int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_items WHERE branch_id=$1 AND book_shape='timed'`, out.BranchID).Scan(&services))
+	if n != 0 || services != 2 {
+		t.Fatalf("again %d, %d services", n, services)
+	}
+
+	in = signupInput(signupPhone())
+	in.Modes, in.BusinessType, in.Lang = []string{"visit"}, "car", "zh"
+	out = signup(t, in)
+	forms, err := a.ProfileForms(ctx, out.BranchID)
+	noErr(t, err)
+	i := slices.IndexFunc(forms, func(f app.ProfileForm) bool { return f.Subject == "car" })
+	if i < 0 || !forms[i].On || forms[i].Questions[0].Text != "车牌" {
+		t.Fatalf("car forms %+v", forms)
+	}
+	actor = app.Actor{Type: "staff", ID: out.User.ID}
+	for what, want := range map[string]int{"rooms": 1, "services": 2} {
+		n, err := a.AddServiceExamples(ctx, out.BranchID, what, actor)
+		noErr(t, err)
+		if n != want {
+			t.Fatalf("car %s: %d", what, n)
+		}
+	}
+	var tpl int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM menu_item_option_templates x JOIN menu_items i ON i.id = x.item_id
+		WHERE i.branch_id=$1 AND i.name='普洗'`, out.BranchID).Scan(&tpl))
+	if tpl < 2 {
+		t.Fatalf("basic wash templates %d", tpl)
+	}
+	if keys := keysOf(guideOf(t, out).Steps); !slices.Contains(keys, "people") || !slices.Contains(keys, "rooms") {
+		t.Fatalf("car steps %v", keys)
+	}
+}

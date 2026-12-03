@@ -67,12 +67,14 @@ type liveLine struct {
 	Status                *string
 	BookedUnit, ExtendsID *int64
 	StartedAt, FinishedAt *time.Time
+	// TimedID: a table's line of blocks (G6)
+	TimedID *int64
 }
 
 func loadLiveLines(ctx context.Context, q Querier, orderID int64) ([]*liveLine, error) {
 	rows, err := q.Query(ctx, `SELECT id, item_id, batch_id, line_kind, options, note, unit_price, line_total, qty, staff_id,
 		level_id, staff_chosen, guest_no, guest_name, resource_id, resource_kind_id, starts_at, ends_at, tidy_to, wait_from,
-		wait_to, svc_status, booked_unit, extends_id, started_at, finished_at
+		wait_to, svc_status, booked_unit, extends_id, started_at, finished_at, timed_id
 		FROM order_items WHERE order_id=$1 AND prep_status <> 'cancelled' ORDER BY guest_no, starts_at NULLS LAST, id`, orderID)
 	if err != nil {
 		return nil, err
@@ -84,7 +86,7 @@ func loadLiveLines(ctx context.Context, q Querier, orderID int64) ([]*liveLine, 
 		var opts []byte
 		if err := rows.Scan(&l.ID, &l.ItemID, &l.BatchID, &l.Kind, &opts, &l.Note, &l.Unit, &l.Total, &l.Qty, &l.StaffID,
 			&l.LevelID, &l.Chosen, &l.Guest, &l.GuestName, &l.ResID, &l.ResKindID, &l.Starts, &l.Ends, &l.Tidy, &l.WaitFrom,
-			&l.WaitTo, &l.Status, &l.BookedUnit, &l.ExtendsID, &l.StartedAt, &l.FinishedAt); err != nil {
+			&l.WaitTo, &l.Status, &l.BookedUnit, &l.ExtendsID, &l.StartedAt, &l.FinishedAt, &l.TimedID); err != nil {
 			return nil, err
 		}
 		l.Options = []LineOption{}
@@ -399,6 +401,10 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 	if err := a.followRoomFees(ctx, tx, b, s.ID, moves, actor); err != nil {
 		return err
 	}
+	// a booked table's estimate follows its new time and table (G6, K5)
+	if err := replanTimed(ctx, tx, b, s.ID); err != nil {
+		return err
+	}
 	if err := spanTimes(ctx, tx, b, s.ID); err != nil {
 		return err
 	}
@@ -460,7 +466,7 @@ func (a *App) followRoomFees(ctx context.Context, tx pgx.Tx, b *Branch, orderID 
 		repriced = repriced || (m.Reprice && m.ResourceID != 0)
 	}
 	for _, l := range lines {
-		if l.Kind != ItemFee {
+		if l.Kind != ItemFee || l.TimedID != nil {
 			continue
 		}
 		h := holds[l.Guest]
@@ -500,7 +506,7 @@ func (a *App) followRoomFees(ctx context.Context, tx pgx.Tx, b *Branch, orderID 
 	// a guest who asked for a room that costs, and has none on the bill yet
 	if repriced {
 		for g, h := range holds {
-			has := slices.ContainsFunc(lines, func(l *liveLine) bool { return l.Kind == ItemFee && l.Guest == g })
+			has := slices.ContainsFunc(lines, func(l *liveLine) bool { return l.Kind == ItemFee && l.TimedID == nil && l.Guest == g })
 			if has || fees[*h.ResID] == 0 {
 				continue
 			}
@@ -651,6 +657,9 @@ func (a *App) cancelService(ctx context.Context, tx pgx.Tx, s *lockedService, st
 	if err := releasePromotion(ctx, tx, s.ID); err != nil {
 		return err
 	}
+	if err := cancelSegs(ctx, tx, s.ID); err != nil {
+		return err
+	}
 	noShow := "NULL"
 	if status == SvcNoShow {
 		noShow = "now()"
@@ -772,6 +781,10 @@ func (a *App) UndoNoShow(ctx context.Context, orderID int64, actor Actor) error 
 			return err
 		}
 		if err := a.retake(ctx, tx, b, s.ID); err != nil {
+			return err
+		}
+		// a booked table is booked again (it never started)
+		if _, err := tx.Exec(ctx, `UPDATE timed_sessions SET state='planned' WHERE order_id=$1 AND state='cancelled'`, s.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET service_status='booked', acceptance_status='accepted', no_show_at=NULL, closed_at=NULL,
@@ -967,7 +980,7 @@ func (a *App) checkIn(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServic
 			}
 			now, opts = q.UnitPrice, q.Options
 		case ItemFee:
-			if l.ResID == nil {
+			if l.ResID == nil || l.TimedID != nil {
 				continue
 			}
 			now, opts = fees[*l.ResID], l.Options
@@ -988,6 +1001,10 @@ func (a *App) checkIn(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServic
 		return err
 	}
 	if err := moneyEvent(ctx, tx, "service_arrived", 0, actor); err != nil {
+		return err
+	}
+	// a booked table's time starts (G6)
+	if err := startTimed(ctx, tx, b, s.ID, actor); err != nil {
 		return err
 	}
 	if _, err := repriceService(ctx, tx, b, s.ID, svcPolicy, false); err != nil {
@@ -1316,6 +1333,10 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 		if err != nil {
 			return err
 		}
+		// a table added to the order starts its time now
+		if err := startTimed(ctx, tx, b, s.ID, actor); err != nil {
+			return err
+		}
 		for i, l := range add {
 			if l.extends != nil {
 				if _, err := tx.Exec(ctx, `UPDATE order_items SET extends_id=$2, staff_chosen=true WHERE id=$1`, ids[i], *l.extends); err != nil {
@@ -1431,6 +1452,9 @@ func (a *App) PreviewServiceCheckout(ctx context.Context, orderID int64, ids []i
 	if err != nil {
 		return nil, err
 	}
+	if err := noTimerRunning(ctx, a.DB, orderID); err != nil {
+		return nil, err
+	}
 	m, p, pick, err := withCoupons(ctx, a.DB, b, orderID, ids)
 	if err != nil {
 		return nil, err
@@ -1483,6 +1507,9 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 		case SvcArrived, SvcInService, SvcToPay:
 		default:
 			return errServiceState("check the guest in first")
+		}
+		if err := noTimerRunning(ctx, tx, s.ID); err != nil {
+			return err
 		}
 		if in.ExpectedManifest == 0 || in.ExpectedManifest != s.ManifestVersion {
 			return ErrVersion

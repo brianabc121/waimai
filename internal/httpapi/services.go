@@ -55,6 +55,19 @@ func (s *Server) serviceRoutes(api, auth *gin.RouterGroup) {
 	auth.POST(b+"/service-slots", s.withBranch(pSvc, s.staffSlots))
 	auth.POST(b+"/service-estimate", s.withBranch(pSvc, s.staffEstimate))
 	auth.POST(b+"/service-orders", s.withBranch(pSvc, s.staffBook))
+	// the tables page (场地状态, G6): what each table is doing, opening one
+	auth.GET(b+"/venues", s.withBranch(pSvc, func(c *gin.Context, bid int64) {
+		out, err := s.App.VenueBoardOf(c, bid)
+		reply(c, out, err)
+	}))
+	auth.POST(b+"/venues/open", s.withBranch(pSvc, func(c *gin.Context, bid int64) {
+		var in app.OpenVenueInput
+		if !bind(c, &in) {
+			return
+		}
+		out, err := s.App.OpenVenueTable(c, bid, c.GetHeader("Idempotency-Key"), in, staffActor(c))
+		reply(c, out, err)
+	}))
 
 	// one service order
 	o := "/merchant/service-orders/:id"
@@ -108,6 +121,14 @@ func (s *Server) serviceRoutes(api, auth *gin.RouterGroup) {
 	}))
 	auth.POST(o+"/to-pay", s.svcOrder(func(c *gin.Context, id int64) error {
 		return s.App.ToPayService(c, id, staffActor(c))
+	}))
+	// a table charged by the time (G6): start, pause, resume, switch, stop, undo
+	auth.POST(o+"/timed", s.svcOrder(func(c *gin.Context, id int64) error {
+		var in app.TimedInput
+		if !bind(c, &in) {
+			return errBound
+		}
+		return s.App.TimedAction(c, id, in, staffActor(c))
 	}))
 	auth.POST(o+"/add", s.svcOrder(func(c *gin.Context, id int64) error {
 		var in app.ServiceAddInput

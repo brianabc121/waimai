@@ -16,6 +16,7 @@ import ServiceNotesBox from './ServiceNotesBox.vue'
 import RefundSheet from '../RefundSheet.vue'
 import { packErr, refundTip, type OrderTip } from '../../packs'
 import '../../voids'
+import './venue'
 
 const props = defineProps<{ id: number; desk: Desk; tz: string }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -77,6 +78,16 @@ async function extend(itemId: number) {
 const sheet = ref<'' | 'move' | 'add'>(''), paying = ref(false)
 function sheetDone() { sheet.value = ''; void load().then(() => o.value && emit('changed', o.value)) }
 function paid() { paying.value = false; void load().then(() => o.value && emit('changed', o.value)) }
+// a table still timed is stopped first (G6): its time is cut into blocks and written, then the bill
+async function checkout() {
+  const tb = o.value?.service?.table
+  if (tb === 'running' || tb === 'paused') {
+    if (!confirm(t('vn.stop_ask'))) return
+    await act('timed', { action: 'stop', expected_version: o.value?.version })
+    if (error.value) return
+  }
+  paying.value = true
+}
 // money given back once paid (BK7: a line a card paid for gives the use back)
 const refunding = ref(false), refundDone = ref('')
 function refunded(x: Order, amount: number) {
@@ -121,13 +132,14 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
           <span class="grow"></span><span class="ox-money">{{ m(it.line_total) }}</span></div>
         <div class="muted small">
           <template v-if="o.service.guests > 1">{{ t('bk.guest_n', { n: it.svc?.guest ?? 1 }) }}<template v-if="it.svc?.guest_name"> {{ it.svc.guest_name }}</template> · </template>
-          {{ it.svc?.staff_name || t('bk.nobody') }} · {{ chosenText(!!it.svc?.staff_chosen) }} · {{ hm(it.svc?.starts_at, tz) }}–{{ hm(it.svc?.ends_at, tz) }}
+          <template v-if="it.svc?.shape !== 'timed'">{{ it.svc?.staff_name || t('bk.nobody') }} · {{ chosenText(!!it.svc?.staff_chosen) }} · </template>{{ hm(it.svc?.starts_at, tz) }}–{{ hm(it.svc?.ends_at, tz) }}
           <template v-if="it.svc?.wait_from"> · {{ t('bk.wait', { from: hm(it.svc.wait_from, tz), to: hm(it.svc.wait_to, tz) }) }}</template>
           <template v-if="it.svc?.resource_name"> · {{ it.svc.resource_name }}</template>
           <template v-if="optText(it)"> · {{ optText(it) }}</template>
           <template v-if="it.svc?.extends_id"> · {{ t('bk.extension') }}</template></div>
         <div v-if="it.svc?.pack_name" class="small pk" data-testid="svc-line-pack">{{ t('pk.k.paid_by', { name: it.svc.pack_name, value: m(it.svc.pack_value ?? 0) }) }}</div>
-        <div v-if="!closedSvc(st) && st !== 'done'" class="la">
+        <!-- a table charged by the time is opened, moved and stopped on the tables page -->
+        <div v-if="!closedSvc(st) && st !== 'done' && it.svc?.shape !== 'timed'" class="la">
           <button v-if="it.svc?.status === 'waiting' && ['booked', 'pending', 'arrived', 'in_service'].includes(st)" class="btn small" data-testid="svc-swap" @click="swapping = it; swapTo = 0">{{ t('bk.swap') }}</button>
           <button v-if="here && it.svc?.status !== 'waiting'" class="btn small" data-testid="svc-extend" @click="extending = it">{{ t('bk.extend') }}</button>
           <button v-if="here && it.svc?.status === 'waiting'" class="btn small primary" :disabled="busy" data-testid="svc-start" @click="lineAct(it, 'start')">{{ t('bk.start') }}</button>
@@ -149,7 +161,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       <div v-for="it in goods" :key="it.id" class="ln goods" data-testid="svc-goods"><div class="lt"><span>{{ pick(it.name, it.name_en) }} × {{ it.qty }}</span>
         <span class="ox-tag">{{ t('bk.goods_tag') }}</span><span class="grow"></span><span class="ox-money">{{ m(it.line_total) }}</span></div></div>
 
-      <ServiceNotesBox v-if="!closedSvc(st)" :key="o.id" :order-id="o.id" :branch-base="desk.base.value" :open="here || st === 'done'" />
+      <ServiceNotesBox v-if="!closedSvc(st) && svc.some(x => x.svc?.shape !== 'timed')" :key="o.id" :order-id="o.id" :branch-base="desk.base.value" :open="here || st === 'done'" />
 
       <div class="tot">
         <div class="kv"><span>{{ t('bk.subtotal') }}</span><span>{{ m(o.totals.subtotal) }}</span></div>
@@ -190,7 +202,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
         </template>
         <template v-if="here">
           <button class="btn" data-testid="svc-add" @click="sheet = 'add'">{{ t('bk.add_more') }}</button>
-          <button class="btn primary" data-testid="svc-pay-open" @click="paying = true">{{ t('bk.checkout') }}</button>
+          <button class="btn primary" :disabled="busy" data-testid="svc-pay-open" @click="checkout">{{ t('bk.checkout') }}</button>
         </template>
       </div>
       <div v-if="st === 'no_show'" class="acts"><button class="btn" :disabled="busy" data-testid="svc-undo-no-show" @click="act('undo-no-show')">{{ t('bk.undo_no_show') }}</button></div>

@@ -27,6 +27,8 @@ extend({
   'su.t.bakery': ['烘焙甜品', 'Bakery & desserts'], 'su.t.mart': ['超市便利', 'Grocery & convenience'], 'su.t.other': ['其他', 'Other'],
   'su.t.hair': ['美发', 'Hair salon'], 'su.t.nails': ['美甲美睫', 'Nails & lashes'], 'su.t.skin': ['美容护肤', 'Beauty & skin care'],
   'su.t.massage': ['按摩足疗', 'Massage & foot spa'], 'su.t.pet': ['宠物美容', 'Pet grooming'],
+  'su.t.photo': ['摄影写真', 'Photo studio'], 'su.t.car': ['洗车汽车美容', 'Car wash & detailing'],
+  'su.t.venue': ['台球 KTV 场地', 'Billiards, karaoke & courts'], 'su.t.repair': ['维修安装', 'Repairs & installation'],
   'su.modes': ['经营方式（可多选）', 'How you sell (choose any)'],
   'su.m.delivery': ['外卖配送', 'Delivery'], 'su.m.delivery_sub': ['自己的骑手送，按配送范围收配送费', 'Your own riders, with a fee by delivery area'],
   'su.m.pickup': ['到店自取', 'Pickup'], 'su.m.pickup_sub': ['顾客线上点单，到店拿', 'Customers order online and collect'],

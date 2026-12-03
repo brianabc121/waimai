@@ -123,6 +123,12 @@ var industryForms = map[string][]sampleForm{
 			{Text: starterText{"脾气", "Temper"}, Type: "single", Options: []starterText{{"温顺", "Calm"}, {"怕生", "Shy"}, {"会咬人", "May bite"}}, AlertOpt: []int{2}},
 			yes(starterText{"有皮肤病或过敏", "A skin condition or allergies?"}),
 		}}},
+	"photo": {{Subject: "person", Ask: false,
+		Questions: []sampleQuestion{
+			{Text: starterText{"喜欢的风格", "Style you like"}, Type: "single", Options: []starterText{{"自然", "Natural"}, {"复古", "Vintage"}, {"时尚", "Fashion"}, {"正式", "Formal"}}},
+			{Text: starterText{"对化妆品过敏", "Allergic to make-up"}, Type: "text", Alert: true},
+		}}},
+	"car": {carForm},
 }
 
 // carForm is the questions a store starts with when it turns cards for cars on.

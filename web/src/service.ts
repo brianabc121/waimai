@@ -17,7 +17,13 @@ export interface ServiceStaff {
   week: Span[][]
 }
 export interface Resource { id: number; kind_id: number; name: string; fee: number | null; online: boolean; active: boolean; color: string; sort: number }
-export interface ResourceKind { id: number; name: string; name_en: string; capacity: number; tidy_min: number; fee: number; sort: number; resources: Resource[] }
+export interface ResourceKind { id: number; name: string; name_en: string; capacity: number; tidy_min: number; fee: number; sort: number; resources: Resource[]
+  // tables charged by the time used (G6); null for rooms booked with a service
+  timed: TimedPlan | null }
+// how a kind of table is charged (G6): blocks of block_min minutes at price, peak_price when a
+// block starts in peak hours; a last short block of at most grace_min is free; at least min_blocks
+export interface PeakSpan { days: number[]; from: string; to: string }
+export interface TimedPlan { block_min: number; price: number; peak_price: number; peaks: PeakSpan[]; grace_min: number; min_blocks: number; label: string; label_en: string }
 export interface BookingSettings {
   confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; max_future: number; no_shows: number
   staff_word: string; staff_word_en: string; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; remind_off: boolean
@@ -25,6 +31,8 @@ export interface BookingSettings {
   rotation: string; chosen_counts: boolean; minors_parent: boolean; expired_card: '' | 'block'
   // "time for your next visit" (docs/BOOKING_DESIGN.md §13): weeks after a visit, 0 never
   comeback_weeks: number
+  // a late guest's table time starts at the booking ('') or on arrival
+  timed_late: '' | 'arrival'
 }
 export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[] }
 export interface BookingSetup { settings: BookingSettings; service_fee: boolean; industry: ServiceIndustry | null }
@@ -268,3 +276,17 @@ export function answerText(q: FormQuestion, a: Answer | undefined): string {
   const opt = (v: string) => { const o = q.options.find(x => x.text === v); return o ? pick(o.text, o.text_en) : v }
   return Array.isArray(a) ? a.map(opt).join('、') : typeof a === 'string' ? opt(a) : ''
 }
+
+// the tables page (场地状态, docs/SERVICE_DESIGN.md §5.10): each table free, running (timed now)
+// or paused (kept for its guests), the order on it billed as if it stopped now, the next booking
+export interface VenueBlock { start: string; peak: boolean; price: number }
+export interface VenueSegment { table: string; start: string; end: string | null; minutes: number; reason: '' | 'pause' | 'switch' | 'end'; state: string }
+export interface VenueQuoteLine { name: string; name_en: string; unit_price: number; qty: number; line_total: number }
+export interface VenueOrder {
+  id: number; public_no: string; customer: string; guests: number; status: string; version: number; since: string
+  minutes: number; blocks: VenueBlock[]; live: VenueQuoteLine[]; goods: number; totals: Totals; segments: VenueSegment[]
+}
+export interface VenueNext { order_id: number; public_no: string; customer: string; guests: number; start: string; status: string }
+export interface VenueTable { id: number; name: string; color: string; active: boolean; state: 'free' | 'running' | 'paused'; order?: VenueOrder; next?: VenueNext }
+export interface VenueKind { id: number; name: string; name_en: string; plan: TimedPlan; tables: VenueTable[] }
+export interface VenueBoard { now: string; timezone: string; kinds: VenueKind[] }

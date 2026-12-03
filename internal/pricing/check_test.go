@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The hand-worked samples of docs/PRICING_CHECK.md §4. Every number here was
@@ -411,6 +412,22 @@ func TestPricingCheckSamples(t *testing.T) {
 			{Key: "tom", Amount: 60000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
 			want{goods: 10000, tax: 12321, total: 115000, disc: []int64{5200, 4800}, svcs: []int64{0, 0}, taxs: []int64{6407, 5914}}},
+		// S51 G-S3 (服务第四批): a billiard table 17:20 to 19:04 is 2 standard blocks 2 × 90.00 = 180.00
+		// and 2 peak blocks 2 × 120.00 = 240.00 (the blocks are TestPricingCheckSamplesTimed's), drinks
+		// 2 × 60.00 = 120.00: 540.00. Tax 540.00 × 12/112 = 57.857 → 57.86, split 180 : 240 : 120, in
+		// cents 5786 × 180/540 = 1928.67, × 240/540 = 2571.56, × 120/540 = 1285.78 → 1928 + 2571 + 1285 =
+		// 5784, the two cents go to the larger fractions .78 (drinks) and .67 (standard): 19.29 / 25.71 /
+		// 12.86. Payable 540.00.
+		{"S51 G-S3 台球17:20开台19:04结账：平时2块+高峰2块+饮料", Input{Lines: []Line{{Key: "plain", Amount: 18000},
+			{Key: "peak", Amount: 24000}, {Key: "drinks", Amount: 12000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 5786, total: 54000, disc: []int64{0, 0, 0}, svcs: []int64{0, 0, 0}, taxs: []int64{1929, 2571, 1286}}},
+		// The same table closed at 18:54: the last block's 4 minutes are within the grace, 2 standard
+		// blocks 180.00 and 1 peak 120.00, drinks 120.00: 420.00. Tax 420.00 × 12/112 = 45.00 exactly,
+		// in cents 4500 × 180/420 = 1928.57, × 120/420 = 1285.71 twice → 1928 + 1285 + 1285 = 4498, the
+		// two .71 take a cent each: 19.28 / 12.86 / 12.86.
+		{"S51 G-S3 同一张台18:54结账，最后4分钟在宽限内不收", Input{Lines: []Line{{Key: "plain", Amount: 18000},
+			{Key: "peak", Amount: 12000}, {Key: "drinks", Amount: 12000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 4500, total: 42000, disc: []int64{0, 0, 0}, svcs: []int64{0, 0, 0}, taxs: []int64{1928, 1286, 1286}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -717,4 +734,71 @@ func TestMulDivFloorSamples(t *testing.T) {
 			t.Errorf("MulDivFloor(%d, %d, %d) = %d, want %d", c.a, c.b, c.d, got, c.want)
 		}
 	}
+}
+
+// TestPricingCheckSamplesTimed is G-S3's blocks (rule G6, PRICING_CHECK.md
+// §4 S51) and the rule's edges, worked out by hand. Peak hours are the
+// sample hall's: weekdays 18:00 to 02:00 the next morning, weekends all day.
+func TestPricingCheckSamplesTimed(t *testing.T) {
+	manila := time.FixedZone("PHT", 8*3600)
+	at := func(day, hour, min, sec int) time.Time { return time.Date(2026, 12, day, hour, min, sec, 0, manila) }
+	peak := func(t time.Time) bool {
+		m := t.Hour()*60 + t.Minute()
+		day, prev := t.Weekday(), (t.Weekday()+6)%7
+		weekday := func(d time.Weekday) bool { return d >= time.Monday && d <= time.Friday }
+		return day == time.Saturday || day == time.Sunday || (weekday(day) && m >= 18*60) || (weekday(prev) && m < 2*60)
+	}
+	table := BlockPlan{BlockMin: 30, Price: 9000, PeakPrice: 12000, GraceMin: 5, MinBlocks: 1, Peak: peak}
+	type blk struct {
+		hh, mm int
+		peak   bool
+		price  int64
+	}
+	check := func(name string, from, to time.Time, p BlockPlan, wantMin int, want []blk, groups []BlockGroup) {
+		t.Helper()
+		min, got := SplitBlocks(from, to, p)
+		ok := min == wantMin && len(got) == len(want)
+		for i := 0; ok && i < len(got); i++ {
+			w := want[i]
+			ok = got[i].Start.Hour() == w.hh && got[i].Start.Minute() == w.mm && got[i].Peak == w.peak && got[i].Price == w.price
+		}
+		if g := GroupBlocks(got); !ok || !slices.Equal(g, groups) {
+			t.Fatalf("%s: %d minutes, blocks %+v, groups %+v", name, min, got, g)
+		}
+	}
+	// 2026-12-03 is a Thursday. 17:20 to 19:04:59 is 104 minutes (seconds dropped): blocks start
+	// 17:20, 17:50 (standard), 18:20 (peak), 18:50 (peak, 14 minutes used > 5 of grace).
+	check("S51 G-S3 17:20–19:04", at(3, 17, 20, 0), at(3, 19, 4, 59), table, 104,
+		[]blk{{17, 20, false, 9000}, {17, 50, false, 9000}, {18, 20, true, 12000}, {18, 50, true, 12000}},
+		[]BlockGroup{{Peak: false, Price: 9000, Count: 2}, {Peak: true, Price: 12000, Count: 2}})
+	// 18:54: 94 minutes, the fourth block's 4 minutes are within the grace.
+	check("S51 G-S3 17:20–18:54", at(3, 17, 20, 0), at(3, 18, 54, 0), table, 94,
+		[]blk{{17, 20, false, 9000}, {17, 50, false, 9000}, {18, 20, true, 12000}},
+		[]BlockGroup{{Peak: false, Price: 9000, Count: 2}, {Peak: true, Price: 12000, Count: 1}})
+	// A block costs what it costs when it starts: 17:59 to 18:30 is 31 minutes, the block from
+	// 17:59 is standard though most of it is peak, and the 1 minute after it is within the grace.
+	check("starts before peak", at(3, 17, 59, 0), at(3, 18, 30, 0), table, 31,
+		[]blk{{17, 59, false, 9000}}, []BlockGroup{{Peak: false, Price: 9000, Count: 1}})
+	// Opened by mistake: 4 minutes, within the grace, nothing; 0 minutes, nothing.
+	check("within the grace", at(3, 15, 0, 0), at(3, 15, 4, 59), table, 4, nil, []BlockGroup{})
+	check("no time", at(3, 15, 0, 0), at(3, 15, 0, 0), table, 0, nil, []BlockGroup{})
+	// The small karaoke room: hour blocks, 400.00 / peak 550.00, 10 minutes of grace. Thursday 01:00
+	// to 03:30 is 150 minutes: 01:00 is still Wednesday's peak (to 02:00), 02:00 and 03:00 are not;
+	// the last block's 30 minutes are more than the grace.
+	room := BlockPlan{BlockMin: 60, Price: 40000, PeakPrice: 55000, GraceMin: 10, MinBlocks: 1, Peak: peak}
+	check("past midnight", at(3, 1, 0, 0), at(3, 3, 30, 0), room, 150,
+		[]blk{{1, 0, true, 55000}, {2, 0, false, 40000}, {3, 0, false, 40000}},
+		[]BlockGroup{{Peak: true, Price: 55000, Count: 1}, {Peak: false, Price: 40000, Count: 2}})
+	// Saturday is peak all day: 10:00 to 11:15 is 75 minutes, 15 > 10 → two peak blocks.
+	check("weekend", at(5, 10, 0, 0), at(5, 11, 15, 0), room, 75,
+		[]blk{{10, 0, true, 55000}, {11, 0, true, 55000}}, []BlockGroup{{Peak: true, Price: 55000, Count: 2}})
+	// The big room charges at least 2 blocks: 15:00 to 15:40 is 40 minutes, one block used, the
+	// second goes on after it, at 16:00, standard: 2 × 700.00.
+	big := BlockPlan{BlockMin: 60, Price: 70000, PeakPrice: 90000, GraceMin: 10, MinBlocks: 2, Peak: peak}
+	check("at least 2 blocks", at(3, 15, 0, 0), at(3, 15, 40, 0), big, 40,
+		[]blk{{15, 0, false, 70000}, {16, 0, false, 70000}}, []BlockGroup{{Peak: false, Price: 70000, Count: 2}})
+	// … and the extra block takes its own moment's price: 17:30 to 17:50 → 17:30 standard, 18:30 peak.
+	check("extra block at peak", at(3, 17, 30, 0), at(3, 17, 50, 0), big, 20,
+		[]blk{{17, 30, false, 70000}, {18, 30, true, 90000}},
+		[]BlockGroup{{Peak: false, Price: 70000, Count: 1}, {Peak: true, Price: 90000, Count: 1}})
 }

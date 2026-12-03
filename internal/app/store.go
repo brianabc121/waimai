@@ -409,7 +409,7 @@ func loadZones(ctx context.Context, q Querier, branchID int64, activeOnly bool) 
 func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly bool) ([]*Item, error) {
 	rows, err := q.Query(ctx, `SELECT id, category_id, name, name_en, description, image_url, price, published,
 		sold_out, stock_qty, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code,
-		kind, dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, chosen_fee
+		kind, dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, chosen_fee, book_shape
 		FROM menu_items WHERE branch_id=$1 AND NOT archived AND (published OR NOT $2) ORDER BY sort, id`,
 		branchID, publishedOnly)
 	if err != nil {
@@ -424,7 +424,7 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 			&it.Price, &it.Published, &it.SoldOut, &it.StockQty, &it.NeedsPrep, &it.DeliveryAvailable,
 			&it.PickupAvailable, &it.Sort, &it.StationID, &it.Photos, &it.Details, &it.DineInAvailable, &it.Code,
 			&it.Kind, &sp.DurDo, &sp.DurWait, &sp.DurDo2, &sp.Buffer, &sp.OnlineBookable, &sp.PriceFrom, &sp.StaffNeed,
-			&sp.ChosenFee); err != nil {
+			&sp.ChosenFee, &sp.BookShape); err != nil {
 			rows.Close()
 			return nil, err
 		}

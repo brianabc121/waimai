@@ -60,6 +60,9 @@ type BranchRole struct {
 	// what it sells.
 	Goods    bool `json:"goods"`
 	Services bool `json:"services"`
+	// Tables: the store has tables charged by the time (G6): the tables
+	// page (场地状态) shows.
+	Tables bool `json:"tables"`
 }
 
 type User struct {
@@ -147,7 +150,9 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	}
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
-			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes FROM user_branch_roles r
+			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
+		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived)
+		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
 	if err != nil {
@@ -158,11 +163,12 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&modes); err != nil {
+			&modes, &r.Tables); err != nil {
 			return nil, err
 		}
 		mb := Branch{ServiceModes: modes}
 		r.Goods, r.Services = mb.SellsGoods() && !r.HireOnly, mb.SellsServices()
+		r.Tables = r.Tables && r.Services
 		u.Roles = append(u.Roles, r)
 	}
 	if err := rows.Err(); err != nil {

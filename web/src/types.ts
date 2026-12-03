@@ -178,12 +178,16 @@ export interface ServiceLine {
   booked_unit: number | null; extends_id: number | null; sold_by?: string
   // a session card paid this much of the line (BK6)
   pack_name?: string; pack_value?: number
+  // a table's line of blocks (G6): the stretch it was cut from; a service line's shape (timed: a table)
+  timed_id?: number; shape?: '' | 'slot' | 'timed' | 'class'
 }
 // A service order's booking (docs/ORDER_KIND_DESIGN.md §6).
 export interface ServiceInfo {
   status: 'pending' | 'booked' | 'arrived' | 'in_service' | 'to_pay' | 'done' | 'cancelled' | 'no_show'
   starts_at: string; ends_at: string; guests: number; checked_in_at: string | null; no_show_at: string | null
   cancel_by: '' | 'customer' | 'store'; cancel_reason: string; change_open: boolean
+  // a table charged by the time (G6): booked, timed now, paused (kept), stopped
+  table?: '' | 'planned' | 'running' | 'paused' | 'stopped'
 }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
@@ -379,7 +383,7 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
   // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
-  goods?: boolean; services?: boolean }
+  goods?: boolean; services?: boolean; tables?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number } }

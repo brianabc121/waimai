@@ -102,6 +102,10 @@ type ServiceLine struct {
 	// (BK6), not given back.
 	PackName  string `json:"pack_name,omitempty"`
 	PackValue int64  `json:"pack_value,omitempty"`
+	// TimedID: a table's line of blocks (G6), the stretch it was cut from;
+	// Shape is a service line's book shape (timed: a table).
+	TimedID *int64 `json:"timed_id,omitempty"`
+	Shape   string `json:"shape,omitempty"`
 }
 
 // ServiceInfo is what a service order has more than a goods order.
@@ -117,6 +121,9 @@ type ServiceInfo struct {
 	CancelReason string     `json:"cancel_reason"`
 	// ChangeOpen says the customer can still move or cancel it online.
 	ChangeOpen bool `json:"change_open"`
+	// Table is where a table charged by the time stands (G6): "" none,
+	// planned (booked), running (timed now), paused (kept), stopped.
+	Table string `json:"table,omitempty"`
 }
 
 type DeliveryTask struct {
@@ -390,7 +397,9 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags,
 	o.service_status, o.starts_at, o.ends_at, o.guests, o.checked_in_at, o.no_show_at, o.cancel_by, o.cancel_reason,
-	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid`
+	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid,
+	COALESCE((SELECT CASE WHEN t.state = 'ended' AND t.end_reason = 'pause' THEN 'paused' WHEN t.state = 'ended' THEN 'stopped'
+		ELSE t.state END FROM timed_sessions t WHERE t.order_id = o.id AND t.state <> 'cancelled' ORDER BY t.id DESC LIMIT 1), '')`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -416,7 +425,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
 		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
-		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid)
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid, &svc.Table)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +496,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		i.level_id, i.tidy_to, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.sold_by), ''),
 		COALESCE((SELECT c.name FROM pack_uses pu JOIN customer_packs c ON c.id = pu.pack_id
 			WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), ''),
-		COALESCE((SELECT pu.value FROM pack_uses pu WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), 0)
+		COALESCE((SELECT pu.value FROM pack_uses pu WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), 0),
+		i.timed_id, CASE WHEN i.line_kind = 'service' THEN COALESCE((SELECT m.book_shape FROM menu_items m WHERE m.id = i.item_id), '')
+			ELSE '' END
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -507,7 +518,7 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
 			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
 			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy,
-			&sv.PackName, &sv.PackValue); err != nil {
+			&sv.PackName, &sv.PackValue, &sv.TimedID, &sv.Shape); err != nil {
 			rows.Close()
 			return nil, err
 		}

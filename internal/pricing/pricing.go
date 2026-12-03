@@ -26,7 +26,9 @@ package pricing
 import (
 	"errors"
 	"math/bits"
+	"slices"
 	"sort"
+	"time"
 )
 
 // Stage is where in the order of work an adjustment is taken off.
@@ -419,4 +421,82 @@ func CardShare(principal int64, usesLeft int) int64 {
 		return principal
 	}
 	return (principal + int64(usesLeft) - 1) / int64(usesLeft)
+}
+
+// BlockPlan is how a place charged by the time it is used (rule G6:
+// billiard tables, karaoke rooms, courts) is charged: blocks of BlockMin
+// minutes, at Price, or PeakPrice when a block starts in peak hours (Peak
+// says which); a last, short block of at most GraceMin minutes is not
+// charged; once used for more than GraceMin minutes, at least MinBlocks
+// blocks are.
+type BlockPlan struct {
+	BlockMin  int
+	Price     int64
+	PeakPrice int64
+	GraceMin  int
+	MinBlocks int
+	Peak      func(time.Time) bool
+}
+
+// Block is one block of a timed stretch: when it starts, and its price.
+type Block struct {
+	Start time.Time
+	Peak  bool
+	Price int64
+}
+
+// BlockGroup is blocks of the same price, one line of the bill.
+type BlockGroup struct {
+	Peak  bool
+	Price int64
+	Count int
+}
+
+// SplitBlocks cuts a stretch from start to end into the blocks it is
+// charged (rule G6). The time used is whole minutes, seconds dropped. Blocks
+// run from start, BlockMin minutes each; the last one, when short, is
+// charged only if longer than GraceMin minutes. A stretch of at most
+// GraceMin minutes is not charged at all (a table opened by mistake); a
+// longer one is charged at least MinBlocks blocks, the extra ones going on
+// after the time used. Each block costs what it costs at the moment it
+// starts. It returns the minutes used and the blocks.
+func SplitBlocks(start, end time.Time, p BlockPlan) (int, []Block) {
+	minutes := 0
+	if end.After(start) {
+		minutes = int(end.Sub(start) / time.Minute)
+	}
+	if p.BlockMin <= 0 || minutes <= p.GraceMin {
+		return minutes, nil
+	}
+	n := minutes / p.BlockMin
+	if rest := minutes % p.BlockMin; rest > p.GraceMin {
+		n++
+	}
+	n = max(n, p.MinBlocks)
+	blocks := make([]Block, n)
+	for i := range blocks {
+		at := start.Add(time.Duration(i*p.BlockMin) * time.Minute)
+		peak := p.Peak != nil && p.Peak(at)
+		price := p.Price
+		if peak {
+			price = p.PeakPrice
+		}
+		blocks[i] = Block{Start: at, Peak: peak, Price: price}
+	}
+	return minutes, blocks
+}
+
+// GroupBlocks puts blocks of the same price together, in the order they
+// first come: "台费（平时 30 分钟）× 2".
+func GroupBlocks(blocks []Block) []BlockGroup {
+	out := []BlockGroup{}
+	for _, b := range blocks {
+		i := slices.IndexFunc(out, func(g BlockGroup) bool { return g.Peak == b.Peak && g.Price == b.Price })
+		if i < 0 {
+			out = append(out, BlockGroup{Peak: b.Peak, Price: b.Price})
+			i = len(out) - 1
+		}
+		out[i].Count++
+	}
+	return out
 }
