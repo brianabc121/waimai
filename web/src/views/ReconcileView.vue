@@ -19,6 +19,7 @@ import { platformName } from '../platforms'
 import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import '../stored'
+import '../packs'
 import '../workShifts'
 import '../overpaid'
 
@@ -27,12 +28,17 @@ interface Row { pay_type: string; channel_id: number; platform_id: number; name:
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number; overpaid?: number }
+    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number }
   // paid in advance beyond what the orders came to, and what of it went back (docs/PRICING_CHECK.md P6): no takings
   overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
   stored?: { count: number; paid: number; bonus: number; cash: number; card: number; online: number; revoked: number; revoked_cash: number; revoked_bonus: number
     spent_principal: number; spent_bonus: number; cashouts: number; paid_out: number; cash_out?: number; cashout_cash: number; clawback: number }
+  // session cards (BK6) and tips (G8) of service orders, apart from the takings
+  packs?: { sold: number; sold_paid: number; cash: number; card: number; online: number; orders: number; paid: number; principal: number; discount: number
+    refunds: number; paid_out: number; paid_cash: number; kept: number; returned: number }
+  tips?: { count: number; total: number; cash: number; card: number; online: number; refunded: number; refunded_cash: number
+    by_staff: { staff_id: number | null; name: string; count: number; amount: number }[] }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number }
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
@@ -197,6 +203,19 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <small class="s">{{ t('sv.rc.given') }} {{ m(sum.stored.bonus - sum.stored.revoked_bonus) }} · {{ t('sv.rc.spent') }} {{ t('sv.rc.spent_s', { p: m(sum.stored.spent_principal), b: m(sum.stored.spent_bonus) }) }}</small>
           <small v-if="sum.stored.cashouts" class="s">{{ t('sv.rc.cashouts', { n: sum.stored.cashouts }) }} -{{ m(sum.stored.paid_out) }}<template v-if="sum.stored.clawback"> · {{ t('sv.rc.clawback', { v: m(sum.stored.clawback) }) }}</template></small>
           <small class="s muted">{{ t('sv.rc.hint') }}</small></div>
+        <div v-if="sum.packs && (sum.packs.sold || sum.packs.orders || sum.packs.refunds)" class="ox-stat" data-testid="rc-packs">
+          <span class="l">{{ t('pk.title') }} · {{ t('pk.rc.sold', { n: sum.packs.sold }) }}</span><b class="v">{{ m(sum.packs.sold_paid - sum.packs.paid_out) }}</b>
+          <small class="s">{{ t('ck.pt.cash') }} {{ m(sum.packs.cash) }} · {{ t('ck.pt.card') }} {{ m(sum.packs.card) }} · {{ t('ck.pt.online') }} {{ m(sum.packs.online) }}</small>
+          <small class="s" data-testid="rc-packs-used">{{ t('pk.rc.used', { n: sum.packs.orders, v: m(sum.packs.paid), p: m(sum.packs.principal), d: m(sum.packs.discount) }) }}</small>
+          <small v-if="sum.packs.refunds" class="s">{{ t('pk.rc.back', { n: sum.packs.refunds, v: m(sum.packs.paid_out), k: m(sum.packs.kept) }) }}</small>
+          <small v-if="sum.packs.returned" class="s">{{ t('pk.rc.returned', { v: m(sum.packs.returned) }) }}</small>
+          <small class="s muted">{{ t('pk.rc.hint') }}</small></div>
+        <div v-if="sum.tips && (sum.tips.count || sum.tips.refunded)" class="ox-stat" data-testid="rc-tips">
+          <span class="l">{{ t('pk.rc.tips', { n: sum.tips.count }) }}</span><b class="v">{{ m(sum.tips.total - sum.tips.refunded) }}</b>
+          <small class="s">{{ t('ck.pt.cash') }} {{ m(sum.tips.cash) }} · {{ t('ck.pt.card') }} {{ m(sum.tips.card) }} · {{ t('ck.pt.online') }} {{ m(sum.tips.online) }}<template v-if="sum.tips.refunded">
+            · {{ t('tip.refunded') }} -{{ m(sum.tips.refunded) }}</template></small>
+          <small class="s">{{ sum.tips.by_staff.map(x => `${x.name} ${m(x.amount)}`).join(' · ') }}</small>
+          <small class="s muted">{{ t('pk.rc.tips_hint') }}</small></div>
         <div v-if="sum.overpaid && (sum.overpaid.in || sum.overpaid.out || sum.overpaid.owed)" class="ox-stat" data-testid="rc-overpaid">
           <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
           <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
@@ -238,6 +257,8 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.cash.refunded" class="kv"><span>{{ t('rc.cash_refunded') }}</span><b class="neg" data-testid="rc-cash-refunded">-{{ m(sum.cash.refunded) }}</b></div>
           <div v-if="sum.cash.stored_in" class="kv"><span>{{ t('sv.rc.cash_in') }}</span><b data-testid="rc-stored-in">{{ m(sum.cash.stored_in) }}</b></div>
           <div v-if="sum.cash.stored_out" class="kv"><span>{{ t('sv.rc.cash_out') }}</span><b class="neg" data-testid="rc-stored-out">-{{ m(sum.cash.stored_out) }}</b></div>
+          <div v-if="sum.cash.packs_in || sum.cash.packs_out" class="kv"><span>{{ t('pk.rc.cash') }}</span><b :class="{ neg: (sum.cash.packs_in ?? 0) < (sum.cash.packs_out ?? 0) }" data-testid="rc-cash-packs">{{ m((sum.cash.packs_in ?? 0) - (sum.cash.packs_out ?? 0)) }}</b></div>
+          <div v-if="sum.cash.tips" class="kv"><span>{{ t('pk.rc.cash_tips') }}</span><b data-testid="rc-cash-tips">{{ m(sum.cash.tips) }}</b></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>

@@ -208,6 +208,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/booking.cjs
       - name: "Service board and walk-ins: a number for a service, the rotation suggests, skip, call, start; the record; the health card; 到店服务 in the marketplace; a licence checked"
         run: node -r ./e2e/patient-login.cjs e2e/servicedesk.cjs
+      - name: "Session cards, tips and commission: a card sold at the counter, a walk-in paid by card plus a tip, refunded back to the card, the card given back; reconciliation, the guest's cards, my commission"
+        run: node -r ./e2e/patient-login.cjs e2e/servicepacks.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

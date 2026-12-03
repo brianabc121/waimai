@@ -45,7 +45,9 @@ export interface BranchStored {
   currency: string; principal: number; bonus: number; month_cashouts: number; month_paid_out: number; month_void: number
   holders: StoredHolder[]; entries: StoredEntry[]
 }
-export interface StoredCountry { country_code: string; enabled: boolean; cap: number; note: string; currency: string; stores: number; principal: number; bonus: number }
+export interface StoredCountry { country_code: string; enabled: boolean; cap: number; note: string; currency: string; stores: number; principal: number; bonus: number
+  // session cards in the country (docs/BOOKING_DESIGN.md §11): on or off, the cooling-off days, and what customers hold on cards
+  packs_enabled: boolean; cooling_days: number; packs: number }
 export interface AdminStoredBranch {
   branch_id: number; name: string; country_code: string; currency: string; principal: number; bonus: number
   month_topup: number; month_paid_out: number; frozen: boolean; closed: boolean; watch: boolean

@@ -48,6 +48,7 @@ var workerTasks = []struct {
 	{"ai_relay_check", relayCheckInterval},
 	{"assist_nightly", cleanupInterval},
 	{"membership_reminders", cleanupInterval},
+	{"comeback_reminders", cleanupInterval},
 	{"jobs_long", workerTick},
 	{"publish_posts", workerTick},
 	{"post_orders", attributionInterval},
@@ -269,6 +270,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "new_stores", a.SweepNewStores)
 		w.runTask(ctx, "assist_nightly", a.AssistNightly)
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
+		// "time for your next visit" (docs/BOOKING_DESIGN.md §11)
+		w.runTask(ctx, "comeback_reminders", a.RemindComebacks)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)

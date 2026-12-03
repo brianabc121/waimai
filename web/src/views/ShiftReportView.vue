@@ -3,6 +3,7 @@
 // shifts side by side, and a period's sales by shift. Sales go by when the
 // order was placed, takings by when the money came in; the shifts (and the
 // time outside them) add up to the day.
+import '../packs'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import '../officeStrings'
@@ -108,6 +109,7 @@ const countDiff = (c: { counted: number; expected: number }) => c.counted === c.
   : c.counted < c.expected ? t('wc.short', { v: m(c.expected - c.counted) }) : t('wc.over', { v: m(c.counted - c.expected) })
 const staffTime = (p: { from: string | null; to: string | null }) => p.from ? `${clock(p.from, tz.value)} – ${p.to ? clock(p.to, tz.value) : t('wr.st.at_work')}` : t('wr.st.no_clock')
 const drawerExtra = (c: ShiftColumn) => (c.takings.cash.stored_in ?? 0) - (c.takings.cash.stored_out ?? 0)
+const packCash = (c: ShiftColumn) => (c.takings.cash.packs_in ?? 0) - (c.takings.cash.packs_out ?? 0)
 
 // ---- a period ----
 const shiftKey = (s: ShiftRangeShift) => s.outside ? '\u0000' : s.name
@@ -228,6 +230,8 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr v-for="r in picked.takings.rows" :key="rowKey(r)"><td>{{ rowName(r) }}</td><td class="r">{{ t('wr.paid_n', { n: r.count }) }}</td><td class="r">{{ m(r.amount) }}</td></tr>
                 <tr v-if="!picked.takings.rows.length"><td class="ox-empty">—</td></tr>
                 <tr v-if="picked.takings.stored?.paid"><td>{{ t('wr.stored') }}</td><td></td><td class="r">{{ m(picked.takings.stored.paid) }}</td></tr>
+                <tr v-if="picked.takings.packs?.sold_paid" data-testid="wr-packs"><td>{{ t('pk.wr.sold') }}</td><td></td><td class="r">{{ m(picked.takings.packs.sold_paid) }}</td></tr>
+                <tr v-if="picked.takings.tips?.total" data-testid="wr-tips"><td>{{ t('pk.wr.tips') }}</td><td></td><td class="r">{{ m(picked.takings.tips.total) }}</td></tr>
               </tbody></table>
             </div>
             <div v-if="rep.whole">
@@ -237,6 +241,8 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr><td>{{ t('wr.rider') }}</td><td class="r">{{ m(picked.takings.cash.rider_returned) }}</td></tr>
                 <tr><td>{{ t('wr.cash_refund') }}</td><td class="r neg">{{ neg(picked.takings.cash.refunded) }}</td></tr>
                 <tr v-if="drawerExtra(picked)"><td>{{ t('wr.stored_cash') }}</td><td class="r">{{ m(drawerExtra(picked)) }}</td></tr>
+                <tr v-if="packCash(picked)"><td>{{ t('pk.rc.cash') }}</td><td class="r">{{ m(packCash(picked)) }}</td></tr>
+                <tr v-if="picked.takings.cash.tips"><td>{{ t('pk.rc.cash_tips') }}</td><td class="r">{{ m(picked.takings.cash.tips) }}</td></tr>
                 <tr class="net"><td>{{ t('wr.expected') }}</td><td class="r"><b>{{ m(picked.takings.cash.expected) }}</b></td></tr>
               </tbody></table>
             </div>

@@ -24,6 +24,7 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
 	var total, paid, spent, refunded, cashPart, cashOut, toCredit, posted, branch, acctBranch int64
 	var sp, sb, spentP, spentB, partP, partB, postedP, postedB int64
+	var packPaid int64
 	var status, currency, acctCurrency string
 	var others int
 	err := q.QueryRow(ctx, `SELECT o.total, o.credit_paid, o.stored_principal_paid, o.stored_bonus_paid,
@@ -58,10 +59,10 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 			JOIN wallet_accounts w ON w.id = p.account_id WHERE j.order_id = o.id AND w.kind = 'store_credit'), o.currency),
 		(SELECT count(*) FROM wallet_journals j JOIN wallet_postings p ON p.journal_id = j.id
 			JOIN wallet_accounts w ON w.id = p.account_id
-			WHERE j.order_id = o.id AND (w.branch_id <> o.branch_id OR w.currency <> o.currency))
+			WHERE j.order_id = o.id AND (w.branch_id <> o.branch_id OR w.currency <> o.currency)), o.pack_paid
 		FROM orders o WHERE o.id = $1`, orderID).Scan(&total, &paid, &sp, &sb, &spentP, &spentB, &partP, &partB, &postedP, &postedB,
 		&status, &branch, &currency, &spent, &refunded,
-		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others)
+		&cashPart, &cashOut, &toCredit, &posted, &acctBranch, &acctCurrency, &others, &packPaid)
 	if err != nil {
 		return []string{"W read: " + err.Error()}
 	}
@@ -69,9 +70,10 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	if others > 0 {
 		fail("W3 %d postings on a balance of another store or currency", others)
 	}
-	// W4 the balance never pays more than the order; a closed order paid nothing from it
-	if paid < 0 || paid > total {
-		fail("W4 paid %d from the balance, total %d", paid, total)
+	// W4 the balance never pays more than the order (with what session cards
+	// paid, BK6); a closed order paid nothing from it
+	if paid < 0 || paid+packPaid > total {
+		fail("W4 paid %d from the balance and %d with cards, total %d", paid, packPaid, total)
 	}
 	if (status == "rejected" || status == "cancelled") && paid != 0 {
 		fail("W4 closed order still paid %d from the balance", paid)
@@ -90,22 +92,23 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	if partP > sp || partB > sb {
 		fail("W12 refunds gave back %d + %d of stored value, it paid %d + %d", partP, partB, sp, sb)
 	}
-	if refunded == total && total > 0 && (partP != sp || partB != sb) {
+	if refunded == total-packPaid && total-packPaid > 0 && (partP != sp || partB != sb) {
 		fail("W12 refunded in full but stored value got back %d + %d of %d + %d", partP, partB, sp, sb)
 	}
 	if postedP != partP || postedB != partB {
 		fail("W13 refunds say %d + %d went back to stored value, the books %d + %d", partP, partB, postedP, postedB)
 	}
-	// W5 refunds of every kind never exceed what was paid (D7 counts them too)
-	if refunded > total {
-		fail("W5 refunded %d, total %d", refunded, total)
+	// W5 refunds of every kind never exceed what was paid in money (D7
+	// counts them too); what cards paid goes back as uses (W22)
+	if refunded > total-packPaid {
+		fail("W5 refunded %d, total %d of which cards paid %d", refunded, total, packPaid)
 	}
 	// W6 the cash part follows the cash paid, and no more cash goes back than came in
-	if cashPart > total-paid {
-		fail("W6 cash part of refunds %d, cash paid %d", cashPart, total-paid)
+	if cashPart > total-paid-packPaid {
+		fail("W6 cash part of refunds %d, cash paid %d", cashPart, total-paid-packPaid)
 	}
-	if cashOut > total-paid {
-		fail("W6 %d given back in cash, %d paid in cash", cashOut, total-paid)
+	if cashOut > total-paid-packPaid {
+		fail("W6 %d given back in cash, %d paid in cash", cashOut, total-paid-packPaid)
 	}
 	if refunded-cashPart > toCredit {
 		fail("W6 %d of refunds came from the balance but only %d went back to it", refunded-cashPart, toCredit)
@@ -114,7 +117,7 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 	if posted+postedP+postedB != toCredit {
 		fail("W7 refunds say %d went into balances, the books %d", toCredit, posted+postedP+postedB)
 	}
-	return bad
+	return append(bad, checkOrderPacks(ctx, q, orderID)...)
 }
 
 // CheckWallet checks the whole books (docs/BALANCE_CHECK.md §3): every
@@ -260,6 +263,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	}
 	more, err := checkStored(ctx, a.DB)
 	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// the session cards (W21, W23, W24)
+	if more, err = checkPacks(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)

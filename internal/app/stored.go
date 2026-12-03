@@ -45,6 +45,12 @@ type StoredCountry struct {
 	Stores    int    `json:"stores"`
 	Principal int64  `json:"principal"`
 	Bonus     int64  `json:"bonus"`
+	// Session cards (docs/BOOKING_DESIGN.md §11): on or off in the country,
+	// and the days a card nobody used is given back in full. The cap holds
+	// stored value and cards together. Packs is what customers hold on cards.
+	PacksEnabled bool  `json:"packs_enabled"`
+	CoolingDays  int   `json:"cooling_days"`
+	Packs        int64 `json:"packs"`
 }
 
 // storedRules is whether stored value is on for a store's country and the
@@ -71,26 +77,31 @@ func (a *App) StoredCountries(ctx context.Context) ([]StoredCountry, error) {
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
 				WHERE upper(b.country_code) = c.country_code AND w.kind = 'stored_principal'), 0),
 			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
-				WHERE upper(b.country_code) = c.country_code AND w.kind = 'stored_bonus'), 0)
+				WHERE upper(b.country_code) = c.country_code AND w.kind = 'stored_bonus'), 0),
+			c.packs_enabled, c.cooling_days,
+			COALESCE((SELECT sum(w.balance) FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
+				WHERE upper(b.country_code) = c.country_code AND w.kind = 'pack_principal'), 0)
 		FROM stored_countries c ORDER BY c.enabled DESC, c.country_code`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoredCountry, error) {
 		var c StoredCountry
-		return c, r.Scan(&c.CountryCode, &c.Enabled, &c.Cap, &c.Note, &c.Currency, &c.Stores, &c.Principal, &c.Bonus)
+		return c, r.Scan(&c.CountryCode, &c.Enabled, &c.Cap, &c.Note, &c.Currency, &c.Stores, &c.Principal, &c.Bonus,
+			&c.PacksEnabled, &c.CoolingDays, &c.Packs)
 	})
 }
 
 func (a *App) SaveStoredCountry(ctx context.Context, actor AdminActor, in StoredCountry) error {
 	in.CountryCode = strings.ToUpper(strings.TrimSpace(in.CountryCode))
-	if len(in.CountryCode) != 2 || in.Cap < 0 || len(in.Note) > 200 {
-		return ErrValidation("a two-letter country, a cap of 0 or more and a short note")
+	if len(in.CountryCode) != 2 || in.Cap < 0 || len(in.Note) > 200 || in.CoolingDays < 0 || in.CoolingDays > 30 {
+		return ErrValidation("a two-letter country, a cap of 0 or more, a short note and 0 to 30 cooling-off days")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO stored_countries (country_code, enabled, cap, note) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (country_code) DO UPDATE SET enabled=$2, cap=$3, note=$4, updated_at=now()`,
-			in.CountryCode, in.Enabled, in.Cap, in.Note); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO stored_countries (country_code, enabled, cap, note, packs_enabled, cooling_days)
+			VALUES ($1,$2,$3,$4,$5,$6)
+			ON CONFLICT (country_code) DO UPDATE SET enabled=$2, cap=$3, note=$4, packs_enabled=$5, cooling_days=$6, updated_at=now()`,
+			in.CountryCode, in.Enabled, in.Cap, in.Note, in.PacksEnabled, in.CoolingDays); err != nil {
 			return err
 		}
 		return adminAudit(ctx, tx, actor, "stored.country", "country", 0, in)
@@ -752,9 +763,14 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 		if err != nil {
 			return nil, err
 		}
-		if bal.Principal+bal.Bonus+pay+bonus > cap {
+		// session cards count towards the cap too (docs/BOOKING_DESIGN.md §11)
+		packs, err := packHeld(ctx, tx, b.ID, customerID, b.Currency)
+		if err != nil {
+			return nil, err
+		}
+		if bal.Principal+bal.Bonus+packs+pay+bonus > cap {
 			return nil, ErrD(http.StatusConflict, "STORED_CAP", "this would hold more than the most one customer may hold at a store",
-				map[string]any{"cap": cap, "holds": bal.Principal + bal.Bonus, "currency": b.Currency})
+				map[string]any{"cap": cap, "holds": bal.Principal + bal.Bonus + packs, "currency": b.Currency})
 		}
 	}
 	// one waiting top-up per customer at a store: a new one replaces it
@@ -1113,9 +1129,13 @@ func (a *App) ConfirmTopup(ctx context.Context, branchID, id int64, in TopupConf
 		if prin.Frozen || bon.Frozen {
 			return Err(http.StatusConflict, "CREDIT_FROZEN", "this store balance is frozen")
 		}
-		if cap > 0 && prin.Balance+bon.Balance+pay+bonus > cap {
+		packs, err := packHeld(ctx, tx, branchID, custID, currency)
+		if err != nil {
+			return err
+		}
+		if cap > 0 && prin.Balance+bon.Balance+packs+pay+bonus > cap {
 			return ErrD(http.StatusConflict, "STORED_CAP", "this would hold more than the most one customer may hold at a store",
-				map[string]any{"cap": cap, "holds": prin.Balance + bon.Balance, "currency": currency})
+				map[string]any{"cap": cap, "holds": prin.Balance + bon.Balance + packs, "currency": currency})
 		}
 		topAcct, err := walletAccount(ctx, tx, acctTopup, branchID, 0, currency)
 		if err != nil {

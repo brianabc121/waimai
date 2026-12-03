@@ -68,6 +68,8 @@ type OrderRefund struct {
 	// was given back as Method says (docs/REFUND_BALANCE_DESIGN.md §6).
 	ToCredit int64  `json:"to_credit"`
 	PayType  string `json:"pay_type"`
+	// PackPart is what went back to session cards as uses (BK6).
+	PackPart int64 `json:"pack_part,omitempty"`
 }
 
 // VoidInput is what the void sheet sends.
@@ -490,9 +492,12 @@ func voidPolicy(m *orderMoney, kind string, pick bool) promoPolicy {
 // another one. A promotion made or changed after the order must not move
 // what an old order gives back (docs/PRICING_CHECK.md D7c). A table bill
 // checks its promotion's hours at when the table was opened, and keeps its
-// share of it when the store is at fault, as when a dish is voided.
+// share of it when the store is at fault, as when a dish is voided; so does
+// a service order (rule BK7).
 func refundPolicy(m *orderMoney, service, kind string) promoPolicy {
-	if service == "dine_in" {
+	// a service order is a bill paid at the store, as a table's: its
+	// promotion's hours are those of when it was booked for (K6)
+	if service == "dine_in" || service == "visit" {
 		store := kind == "store"
 		return promoPolicy{at: m.Opened, current: true, floor: store, prorate: store}
 	}
@@ -602,7 +607,7 @@ func loadVoids(ctx context.Context, q Querier, byID map[int64]*Order, ids []int6
 	}
 	rows, err = q.Query(ctx, `SELECT r.id, r.order_id, r.lines, r.amount, r.method, r.reason, r.reason_kind,
 		COALESCE((SELECT u.display_name FROM users u WHERE u.id = r.refunded_by), ''),
-		COALESCE((SELECT u.display_name FROM users u WHERE u.id = r.approved_by), ''), r.created_at, r.to_credit, r.pay_type
+		COALESCE((SELECT u.display_name FROM users u WHERE u.id = r.approved_by), ''), r.created_at, r.to_credit, r.pay_type, r.pack_part
 		FROM order_refunds r WHERE r.order_id = ANY($1) ORDER BY r.id`, ids)
 	if err != nil {
 		return err
@@ -613,7 +618,7 @@ func loadVoids(ctx context.Context, q Querier, byID map[int64]*Order, ids []int6
 		var orderID int64
 		var lines []byte
 		if err := rows.Scan(&r.ID, &orderID, &lines, &r.Amount, &r.Method, &r.Reason, &r.ReasonKind, &r.By,
-			&r.ApprovedBy, &r.At, &r.ToCredit, &r.PayType); err != nil {
+			&r.ApprovedBy, &r.At, &r.ToCredit, &r.PayType, &r.PackPart); err != nil {
 			return err
 		}
 		r.Lines = []RefundLine{}
@@ -634,6 +639,22 @@ func (o *Order) voidState() {
 	o.Refunded = refunded
 	o.RefundOpen = o.AcceptanceStatus == "accepted" && refunded < o.Totals.Total &&
 		(o.FulfillmentStatus == "delivered" || o.FulfillmentStatus == "picked_up" || o.FulfillmentStatus == "dined")
+	if o.Kind == KindService {
+		// a service order paid at the store (BK7): while a line is left, as a
+		// line a session card paid for gives back a use, not money
+		back := map[int64]int{}
+		for _, r := range o.Refunds {
+			for _, l := range r.Lines {
+				back[l.ItemID] += l.Qty
+			}
+		}
+		o.RefundOpen = false
+		for _, it := range o.Items {
+			if it.PrepStatus != "cancelled" && !it.Gift && it.Qty > back[it.ID] {
+				o.RefundOpen = o.Service != nil && o.Service.Status == SvcDone
+			}
+		}
+	}
 }
 
 // ---- refunds by dish ----
@@ -688,6 +709,9 @@ type RefundQuote struct {
 	// StoredPart is the part of CreditPart that goes back to stored value
 	// (docs/STORED_VALUE_DESIGN.md §8.2).
 	StoredPart int64 `json:"stored_part"`
+	// PackPart is what session cards paid for the lines: it goes back to
+	// the cards as uses, besides the money (BK6).
+	PackPart int64 `json:"pack_part"`
 	// Refund is the refund recorded (not on a dry run).
 	RefundID int64 `json:"refund_id,omitempty"`
 }
@@ -753,13 +777,15 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 				return nil
 			}
 		}
-		if o.Acceptance != "accepted" ||
-			(o.Fulfillment != "delivered" && o.Fulfillment != "picked_up" && o.Fulfillment != "dined") {
-			return Err(http.StatusConflict, "REFUND_NOT_YET", "refunds by dish are for orders the customer has received; void dishes before that")
-		}
-		var isPlatform bool
-		if err := tx.QueryRow(ctx, `SELECT order_type = 'platform' FROM orders WHERE id=$1`, o.ID).Scan(&isPlatform); err != nil {
+		var isPlatform, serviceDone bool
+		if err := tx.QueryRow(ctx, `SELECT order_type = 'platform', kind = 'service' AND service_status = 'done'
+			FROM orders WHERE id=$1`, o.ID).Scan(&isPlatform, &serviceDone); err != nil {
 			return err
+		}
+		// a service order is refunded once it was paid (done)
+		if o.Acceptance != "accepted" || (!serviceDone &&
+			o.Fulfillment != "delivered" && o.Fulfillment != "picked_up" && o.Fulfillment != "dined") {
+			return Err(http.StatusConflict, "REFUND_NOT_YET", "refunds by dish are for orders the customer has received; void dishes before that")
 		}
 		if isPlatform {
 			return ErrInvalidState("the platform refunds its customers; record what it took back instead")
@@ -872,7 +898,17 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 			return err
 		}
 		q.Left = max(0, q.Received-paidBack)
-		q.Suggested = max(0, min(before-after.Total, q.Left))
+		// What a session card paid for these lines goes back to the card as
+		// whole uses (BK6), apart from the money: the money suggested is the
+		// rest of what the lines come to (docs/BOOKING_DESIGN.md §11).
+		lineIDs := make([]int64, 0, len(q.Lines))
+		for _, l := range q.Lines {
+			lineIDs = append(lineIDs, l.ItemID)
+		}
+		if q.PackPart, err = packValueOf(ctx, tx, o.ID, lineIDs); err != nil {
+			return err
+		}
+		q.Suggested = max(0, min(before-after.Total-q.PackPart, q.Left))
 		// The last dish refunded gives back everything left of what was paid:
 		// the packaging fee, its tax, the delivery fee and any cent the
 		// dishes' shares left over (brian, 2026-11-27; sample S11). A dish's
@@ -912,10 +948,10 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		if in.Amount != nil {
 			amount = *in.Amount
 		}
-		if q.Left <= 0 {
+		if q.Left <= 0 && q.PackPart == 0 {
 			return Err(http.StatusConflict, "REFUND_NOT_PAID", "nothing was received for this order that is not refunded yet")
 		}
-		if amount <= 0 || amount > q.Suggested {
+		if amount < 0 || (amount == 0 && q.PackPart == 0) || amount > q.Suggested {
 			return ErrValidation("the amount must be more than 0 and at most the suggested amount")
 		}
 		cashPart := refundSplit(q.Received, oc.CreditPaid, paidBack, cashBack, amount)
@@ -960,14 +996,25 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 		lines, _ := json.Marshal(q.Lines)
 		var refundID int64
 		if err := tx.QueryRow(ctx, `INSERT INTO order_refunds (order_id, branch_id, lines, amount, method, reason, reason_kind,
-			refunded_by, approved_by, aftersale_id, pay_type, cash_part, to_credit, consent, principal_part, bonus_part)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`, o.ID, o.BranchID, lines,
+			refunded_by, approved_by, aftersale_id, pay_type, cash_part, to_credit, consent, principal_part, bonus_part, pack_part)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, o.ID, o.BranchID, lines,
 			amount, in.Method, in.Reason, in.ReasonKind, by, approvedBy, asID, in.PayType, cashPart, toCredit, in.Consent,
-			parts.Principal, parts.Bonus).
+			parts.Principal, parts.Bonus, q.PackPart).
 			Scan(&refundID); err != nil {
 			return err
 		}
 		q.RefundID, q.CashPart, q.CreditPart, q.StoredPart = refundID, cashPart, creditPart, parts.Principal+parts.Bonus
+		// the cards' uses go back first: their accounts are locked before
+		// the store's balance accounts (service_packs.go)
+		if q.PackPart > 0 {
+			back, err := returnPackUses(ctx, tx, o.ID, refundID, lineIDs, actor)
+			if err != nil {
+				return err
+			}
+			if back != q.PackPart {
+				return fmt.Errorf("refund %d: cards took back %d of %d", refundID, back, q.PackPart)
+			}
+		}
 		// what came from stored value goes back to it, principal and bonus
 		// apart; the rest of what goes to a balance, to the refund balance.
 		// The refund balance first: the store's accounts are locked in the
@@ -1233,9 +1280,10 @@ func refundPayType(method string) string {
 // receivedSQL is the money order o actually took in: all of it once it is
 // paid, less what the store decided not to collect; before that what a
 // store balance paid, what was paid in advance and what the rider collected
-// at the door, never more than the order's amount.
-const receivedSQL = `(CASE WHEN o.payment_status = 'paid' THEN o.total - o.short_waived
-	ELSE LEAST(o.total, o.credit_paid + COALESCE(o.amount_received, 0) + COALESCE((SELECT c.amount_collected
+// at the door, never more than the order's amount. What session cards paid
+// is not money and is left out (it goes back to the cards as uses, BK6).
+const receivedSQL = `(CASE WHEN o.payment_status = 'paid' THEN o.total - o.short_waived - o.pack_paid
+	ELSE LEAST(o.total - o.pack_paid, o.credit_paid + COALESCE(o.amount_received, 0) + COALESCE((SELECT c.amount_collected
 		FROM cash_collections c WHERE c.order_id = o.id), 0)) END)`
 
 // orderReceived is the money an order actually took in: all of it once it

@@ -142,8 +142,11 @@ export interface ShiftTakingsRow { pay_type: string; channel_id: number; platfor
 export interface ShiftTakings {
   count: number; total: number; net: number; rows: ShiftTakingsRow[]
   refunds: { count: number; total: number; cash: number }
-  cash: { counter: number; rider_returned: number; refunded: number; expected: number; stored_in?: number; stored_out?: number }
+  cash: { counter: number; rider_returned: number; refunded: number; expected: number; stored_in?: number; stored_out?: number
+    packs_in?: number; packs_out?: number; tips?: number }
   stored?: { count: number; paid: number }
+  // session cards sold and tips held for the staff (service orders): not takings
+  packs?: { sold: number; sold_paid: number }; tips?: { count: number; total: number }
 }
 export interface ShiftSales { orders: number; cancelled: number; subtotal: number; discount: number; total: number; types: { type: string; orders: number; total: number }[] }
 // id: a shift's own, -1 the time outside the shifts, 0 the whole day

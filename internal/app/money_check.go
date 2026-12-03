@@ -148,25 +148,34 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	// way, the cash taken later and what was let go are parts of what was
 	// due in money; only a paid order has them; what was let go was never
 	// received, so it is never given back.
-	var topUp, late, waived, credit int64
+	var topUp, late, waived, credit, packPaid int64
 	var pay, payType string
 	var received *int64
 	var dineIn bool
 	if err := a.DB.QueryRow(ctx, `SELECT topup_cash, late_cash, short_waived, credit_paid, payment_status, pay_type,
-		amount_received, service_type = 'dine_in' FROM orders WHERE id=$1`,
-		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn); err != nil {
+		amount_received, service_type IN ('dine_in', 'visit'), pack_paid FROM orders WHERE id=$1`,
+		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn, &packPaid); err != nil {
 		return nil, err
 	}
 	// P4 a store balance pays only what was not taken in another way: what
 	// it paid and what came in otherwise (paid in advance, at the door or
-	// at the counter) never add up to more than the order. A dine-in bill
-	// records the cash handed over, change included, so it is left out.
+	// at the counter) never add up to more than the order. A bill paid at
+	// the store (a table, a service order) records the cash handed over,
+	// change included, so it is left out.
 	if credit > 0 && received != nil && !dineIn && credit+*received > o.total {
 		fail("P4 balance paid %d and %d came in otherwise, total %d", credit, *received, o.total)
 	}
-	// P5 an order shown as paid from a balance was paid by it in full
-	if payType == "credit" && credit != o.total {
-		fail("P5 paid from a balance, which paid %d of %d", credit, o.total)
+	// P5 an order shown as paid from a balance was paid in full by it and
+	// session cards (BK6)
+	if payType == "credit" && credit+packPaid != o.total {
+		fail("P5 paid from a balance, which paid %d and cards %d of %d", credit, packPaid, o.total)
+	}
+	// BK6 session cards pay within the order and are not money given back
+	if packPaid < 0 || credit+packPaid > o.total {
+		fail("BK6 cards paid %d and a balance %d of %d", packPaid, credit, o.total)
+	}
+	if o.refunded > o.total-packPaid {
+		fail("BK6 refunded %d in money, %d of %d was paid with cards", o.refunded, packPaid, o.total)
 	}
 	// P6 what an order paid in advance took in beyond what it came to
 	// (dishes taken off, or cancelled) goes back, never more; no other order

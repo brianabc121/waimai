@@ -55,19 +55,25 @@ type StoreCredit struct {
 	Credit    int64  `json:"credit"`
 	Principal int64  `json:"principal"`
 	Bonus     int64  `json:"bonus"`
-	Frozen    bool   `json:"frozen"`
+	// Packs is what is left of the prices of the customer's session cards
+	// there (docs/BOOKING_DESIGN.md §11): not money to spend, uses of the
+	// cards, so not in Balance.
+	Packs  int64 `json:"packs"`
+	Frozen bool  `json:"frozen"`
 	// Closed: the store no longer takes orders (§7.3).
 	Closed bool `json:"closed"`
 }
 
 func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([]StoreCredit, error) {
-	rows, err := q.Query(ctx, `SELECT min(w.id), w.branch_id, b.name, b.slug, w.currency, sum(w.balance),
+	rows, err := q.Query(ctx, `SELECT min(w.id), w.branch_id, b.name, b.slug, w.currency,
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind <> 'pack_principal'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'store_credit'), 0),
 			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_principal'), 0),
-			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0), bool_or(w.frozen),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'stored_bonus'), 0),
+			COALESCE(sum(w.balance) FILTER (WHERE w.kind = 'pack_principal'), 0), bool_or(w.frozen),
 			b.deleted_at IS NOT NULL OR EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND (m.deleted_at IS NOT NULL OR m.status = 'suspended'))
 		FROM wallet_accounts w JOIN branches b ON b.id = w.branch_id
-		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND w.customer_id=$1
+		WHERE w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') AND w.customer_id=$1
 		GROUP BY w.branch_id, b.id, w.currency HAVING $2 OR sum(w.balance) <> 0
 		ORDER BY sum(w.balance) DESC, min(w.id)`, customerID, all)
 	if err != nil {
@@ -76,7 +82,7 @@ func storeCredits(ctx context.Context, q Querier, customerID int64, all bool) ([
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoreCredit, error) {
 		var s StoreCredit
 		return s, r.Scan(&s.AccountID, &s.BranchID, &s.StoreName, &s.Slug, &s.Currency, &s.Balance, &s.Credit, &s.Principal,
-			&s.Bonus, &s.Frozen, &s.Closed)
+			&s.Bonus, &s.Packs, &s.Frozen, &s.Closed)
 	})
 	if out == nil {
 		out = []StoreCredit{}
@@ -465,11 +471,11 @@ func (a *App) AdminFreezeCredit(ctx context.Context, actor AdminActor, accountID
 		return ErrValidation("note too long")
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		// the refund balance and stored value of the customer at the store go together
+		// the refund balance, stored value and cards of the customer at the store go together
 		tag, err := tx.Exec(ctx, `UPDATE wallet_accounts w SET frozen=$2, frozen_note=$3, updated_at=now()
-			FROM wallet_accounts a WHERE a.id=$1 AND a.kind IN ('store_credit', 'stored_principal', 'stored_bonus')
+			FROM wallet_accounts a WHERE a.id=$1 AND a.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')
 			AND w.customer_id = a.customer_id AND w.branch_id = a.branch_id
-			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus')`, accountID, frozen, note)
+			AND w.kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal')`, accountID, frozen, note)
 		if err != nil {
 			return err
 		}
@@ -500,7 +506,7 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 			return ErrNotFound
 		}
 		if err := tx.QueryRow(ctx, `WITH u AS (UPDATE wallet_accounts SET frozen=$2, frozen_note=$3, updated_at=now()
-			WHERE branch_id=$1 AND kind IN ('store_credit', 'stored_principal', 'stored_bonus') RETURNING balance)
+			WHERE branch_id=$1 AND kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') RETURNING balance)
 			SELECT count(*) FILTER (WHERE balance > 0) FROM u`, branchID, frozen, note).Scan(&n); err != nil {
 			return err
 		}
@@ -514,7 +520,7 @@ func (a *App) AdminFreezeBranchCredits(ctx context.Context, actor AdminActor, br
 func branchCreditOwed(ctx context.Context, q Querier, branchID int64) (int64, error) {
 	var owed int64
 	err := q.QueryRow(ctx, `SELECT COALESCE(sum(balance), 0) FROM wallet_accounts
-		WHERE kind IN ('store_credit', 'stored_principal', 'stored_bonus') AND branch_id=$1`,
+		WHERE kind IN ('store_credit', 'stored_principal', 'stored_bonus', 'pack_principal') AND branch_id=$1`,
 		branchID).Scan(&owed)
 	return owed, err
 }

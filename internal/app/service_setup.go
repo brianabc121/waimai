@@ -65,6 +65,10 @@ type BookingSettings struct {
 	// ExpiredCard is what a booking for a card with an answer that ran out
 	// (a pet's vaccine) does: "" tells the guest, "block" refuses it (§5.8).
 	ExpiredCard string `json:"expired_card"`
+	// ComebackWeeks: a guest whose last visit was this many weeks ago and
+	// who booked nothing since gets one "time for your next visit" message
+	// (该来了, docs/BOOKING_DESIGN.md §11; 0: off, the default).
+	ComebackWeeks int `json:"comeback_weeks"`
 }
 
 // Rotation rules (§5.7).
@@ -132,6 +136,8 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("the rotation is free_longest, fewest_any, fixed or off")
 	case s.ExpiredCard != "" && s.ExpiredCard != "block":
 		return ErrValidation("an expired card is told or blocked")
+	case s.ComebackWeeks < 0 || s.ComebackWeeks > 52:
+		return ErrValidation("the reminder is 1 to 52 weeks after a visit, or off")
 	}
 	return nil
 }

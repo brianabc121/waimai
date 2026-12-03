@@ -6,12 +6,15 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, get, newKey } from '../../api'
 import { money, t, toMinor, whenText } from '../../i18n'
-import { session } from '../../session'
+import { useRoute, useRouter } from 'vue-router'
+import { sellsServices, session } from '../../session'
 import type { PayChoice, PayOptions } from '../../types'
 import '../../officeStrings'
 import '../../checkout'
 import PayPicker from '../checkout/PayPicker.vue'
 import ApproveDialog from '../ApproveDialog.vue'
+import PackDesk from './PackDesk.vue'
+import '../../packs'
 import { dayOf } from '../staff/time'
 import {
   branchTopups, confirmTopup, startStaffTopup, storedErr, storedOverview, tierCoupon,
@@ -19,6 +22,10 @@ import {
 } from '../../stored'
 
 const bid = session.branchId!
+// a store that sells services sells session cards at the same counter
+const route = useRoute(), router = useRouter()
+const tab = computed(() => sellsServices() && route.query.tab === 'pack' ? 'pack' : 'topup')
+const setTab = (x: string) => router.replace({ query: { ...route.query, tab: x === 'pack' ? 'pack' : undefined } })
 const ov = ref<StoredOverview | null>(null)
 const payOpts = ref<PayOptions | null>(null)
 const today = ref<Topup[]>([])
@@ -84,7 +91,13 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
 <template>
   <div class="ox warm">
   <div class="page ox-page" data-testid="topup-desk">
-    <div class="ox-head"><div><h1>{{ t('sv.desk') }}</h1><p class="ox-sub">{{ t('sv.d.hint') }}</p></div></div>
+    <div class="ox-head"><div><h1>{{ t('sv.desk') }}</h1><p class="ox-sub">{{ t(tab === 'pack' ? 'pk.d.hint' : 'sv.d.hint') }}</p></div></div>
+    <div v-if="sellsServices()" class="ox-tabs" role="tablist">
+      <button role="tab" class="ox-tab" :class="{ on: tab === 'topup' }" :aria-selected="tab === 'topup'" data-testid="td-tab-topup" @click="setTab('topup')">{{ t('pk.d.tab_topup') }}</button>
+      <button role="tab" class="ox-tab" :class="{ on: tab === 'pack' }" :aria-selected="tab === 'pack'" data-testid="td-tab-pack" @click="setTab('pack')">{{ t('pk.d.tab_pack') }}</button>
+    </div>
+    <PackDesk v-if="tab === 'pack'" />
+    <template v-else>
     <div v-if="error" class="banner bad" data-testid="td-error">{{ error }}</div>
     <div v-if="done" class="banner ok" data-testid="td-done" @click="done = ''">{{ done }}</div>
     <div v-if="ov && !running" class="banner warn" data-testid="td-off">{{ t('sv.d.off') }}</div>
@@ -141,6 +154,7 @@ const ready = computed(() => !!sel.value && (sel.value.source !== 'staff' || ph.
         </tbody>
       </table>
     </section>
+    </template>
   </div>
   <ApproveDialog v-if="approving" :branch-id="bid" perm="stored.cashout" :what="t('sv.d.approve')"
     @approved="tok => { approving = false; confirm({ 'X-Approval': tok }) }" @close="approving = false" />

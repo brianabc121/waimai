@@ -6,20 +6,24 @@
 // can be paid back, docs/STORED_VALUE_DESIGN.md §8.3); this page only adds
 // the first two up. Refunds go back in the shares the order paid (W12).
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
 import { offersPath, storePath } from '../../site'
 import { myStoredEntries } from '../../stored'
+import { myPacks, usesText, type CustomerPack } from '../../packs'
+import { dayOf } from '../staff/time'
 import MeIntro from './MeIntro.vue'
 import MePage from './MePage.vue'
 import { dateTime, describe, me, myStoreCreditEntries, myStoreCredits, type StoreCredit } from './me'
 
 const props = defineProps<{ bid?: string }>()
-const router = useRouter()
+const router = useRouter(), route = useRoute()
 const items = ref<StoreCredit[] | null>(null)
 const rows = ref<Row[] | null>(null)
 const error = ref('')
-const show = ref<'all' | 'cash' | 'bonus'>('all')
+// the session cards bought at the store have a tab of their own (?tab=packs)
+const show = ref<'all' | 'cash' | 'bonus' | 'packs'>(route.query.tab === 'packs' ? 'packs' : 'all')
+const packs = ref<CustomerPack[]>([])
 const branchID = computed(() => Number(props.bid) || 0)
 const current = computed(() => items.value?.find(c => c.branch_id === branchID.value) ?? null)
 const cur = computed(() => current.value?.currency)
@@ -55,14 +59,19 @@ watch(() => [branchID.value, me.profile?.id], async ([bid, id]) => {
   try {
     items.value ??= await myStoreCredits()
     if (!bid) { rows.value = null; return }
-    const [credit, stored] = await Promise.all([myStoreCreditEntries(bid as number), myStoredEntries(bid as number).catch(() => [])])
+    const [credit, stored, cards] = await Promise.all([myStoreCreditEntries(bid as number), myStoredEntries(bid as number).catch(() => []),
+      myPacks(bid as number).catch(() => [])])
+    packs.value = cards.filter(c => c.status !== 'pending' && c.status !== 'cancelled')
     const list: Row[] = credit.map(e => ({ key: 'c' + e.id, at: e.at, kind: kindOf[e.kind] ?? e.kind, label: '', no: e.public_no, cash: e.amount, bonus: 0 }))
     for (const e of stored) list.push({ key: 's' + e.id, at: e.at, kind: kindOf[e.kind] ?? e.kind, label: '', no: e.public_no, cash: e.principal, bonus: e.bonus })
     rows.value = merge(list).map(r => ({ ...r, label: t(labelOf[r.kind] ?? 'sv.k.' + r.kind) }))
   } catch (e) { error.value = describe(e) }
 }, { immediate: true })
 
-const shown = computed(() => (rows.value ?? []).filter(r => show.value === 'all' || (show.value === 'cash' ? r.cash : r.bonus) !== 0))
+const shown = computed(() => show.value === 'packs' ? [] : (rows.value ?? []).filter(r => show.value === 'all' || (show.value === 'cash' ? r.cash : r.bonus) !== 0))
+const tabs = computed(() => packs.value.length ? (['all', 'cash', 'bonus', 'packs'] as const) : (['all', 'cash', 'bonus'] as const))
+const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone
+const packState = (c: CustomerPack) => c.status === 'active' && c.expired ? 'expired' : c.status
 // a word joiner keeps the sign on the amount's line
 const signed = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + '⁠' + money(Math.abs(v), cur.value)
 const open = (c: StoreCredit) => router.push(`/me/store-credit/${c.branch_id}`)
@@ -89,6 +98,7 @@ function pick(k: 'cash' | 'bonus') {
           <span><small>{{ t('sb.cash') }}</small><b>{{ money(cashOf(c), c.currency) }}</b></span>
           <span><small>{{ t('sb.bonus') }}</small><b class="gold">{{ money(bonusOf(c), c.currency) }}</b></span>
         </div>
+        <div v-if="c.packs" class="small muted" data-testid="credit-store-packs">{{ t('pk.me.tab') }} · {{ money(c.packs, c.currency) }}</div>
       </button>
     </template>
 
@@ -122,10 +132,22 @@ function pick(k: 'cash' | 'bonus') {
       </div>
       <div class="card main" data-testid="credit-entries">
         <div class="tabs">
-          <button v-for="k in (['all', 'cash', 'bonus'] as const)" :key="k" :class="{ on: show === k }" :data-testid="'credit-tab-' + k" @click="show = k">
-            {{ t(k === 'all' ? 'sb.all' : 'sb.' + k) }}</button>
+          <button v-for="k in tabs" :key="k" :class="{ on: show === k }" :data-testid="'credit-tab-' + k" @click="show = k">
+            {{ t(k === 'all' ? 'sb.all' : k === 'packs' ? 'pk.me.tab' : 'sb.' + k) }}</button>
         </div>
-        <div v-if="rows && !shown.length" class="empty">{{ t('mw.none') }}</div>
+        <template v-if="show === 'packs'">
+          <div v-if="!packs.length" class="empty">{{ t('pk.me.none') }}</div>
+          <div v-for="c in packs" :key="c.id" class="pack" :class="{ off: packState(c) !== 'active' }" data-testid="my-pack">
+            <div class="ph"><b>{{ c.name }}</b><span class="left" data-testid="my-pack-left">{{ usesText(c) }}</span></div>
+            <div class="small muted">{{ c.item_names.join(' / ') }}</div>
+            <div class="small muted">{{ t('pk.me.paid', { amt: money(c.price, c.currency) }) }}
+              <template v-if="c.expires_at"> · {{ t('pk.expires', { day: dayOf(c.expires_at, localTz) }) }}</template>
+              <template v-if="packState(c) !== 'active'"> · {{ t('pk.cs.' + packState(c)) }}</template></div>
+            <div v-for="u in c.use_log" :key="u.id" class="small use" :class="{ gone: u.returned_at }">
+              {{ dateTime(u.at) }} · {{ u.service }}<template v-if="u.staff"> · {{ u.staff }}</template> · {{ money(u.value, c.currency) }}</div>
+          </div>
+        </template>
+        <div v-else-if="rows && !shown.length" class="empty">{{ t('mw.none') }}</div>
         <div v-for="r in shown" :key="r.key" class="entry" data-testid="credit-entry">
           <div class="grow"><div>{{ r.label }}<span v-if="r.no" class="muted"> · {{ t('sc.order', { no: r.no }) }}</span></div>
             <div class="small muted">{{ dateTime(r.at) }}<template v-if="show === 'all' && r.cash && r.bonus"> · {{ t('sb.split', { c: signed(r.cash), b: signed(r.bonus) }) }}</template></div></div>
@@ -174,5 +196,12 @@ function pick(k: 'cash' | 'bonus') {
 .entry { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f0f1f3; }
 .entry:last-child { border-bottom: 0; }
 .entry b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; } .entry .in { color: var(--brand-dark); } .entry .out { color: var(--ink); }
+.pack { display: grid; gap: 3px; padding: 12px 0; border-bottom: 1px solid #f0f1f3; }
+.pack:last-child { border-bottom: 0; }
+.pack.off { opacity: .6; }
+.pack .ph { display: flex; justify-content: space-between; gap: 8px; }
+.pack .left { color: var(--red-deep); font-weight: 600; white-space: nowrap; }
+.pack .use { padding-inline-start: 10px; border-inline-start: 2px solid #f0e6d6; }
+.pack .gone { text-decoration: line-through; opacity: .6; }
 .empty { padding: 18px 0; text-align: center; color: var(--muted); }
 </style>

@@ -5,13 +5,17 @@
 // state. The services page, the calendar and the workbench open the same.
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
-import { money, pick, t } from '../../i18n'
+import { money, pick, t, whenText } from '../../i18n'
+import { can } from '../../session'
 import type { Order, OrderItem } from '../../types'
 import { canServe, chosenText, closedSvc, feeLines, goodsLines, hm, optText, serviceLines, svcStatusText, svcTone } from '../../service'
 import type { Desk } from './desk'
 import StaffBookSheet from './StaffBookSheet.vue'
 import ServicePaySheet from './ServicePaySheet.vue'
 import ServiceNotesBox from './ServiceNotesBox.vue'
+import RefundSheet from '../RefundSheet.vue'
+import { packErr, refundTip, type OrderTip } from '../../packs'
+import '../../voids'
 
 const props = defineProps<{ id: number; desk: Desk; tz: string }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -73,6 +77,22 @@ async function extend(itemId: number) {
 const sheet = ref<'' | 'move' | 'add'>(''), paying = ref(false)
 function sheetDone() { sheet.value = ''; void load().then(() => o.value && emit('changed', o.value)) }
 function paid() { paying.value = false; void load().then(() => o.value && emit('changed', o.value)) }
+// money given back once paid (BK7: a line a card paid for gives the use back)
+const refunding = ref(false), refundDone = ref('')
+function refunded(x: Order, amount: number) {
+  refunding.value = false; o.value = x; emit('changed', x)
+  refundDone.value = amount ? t('vd.r.done', { s: m(amount) }) : t('pk.r.done_pack')
+}
+// a tip given back (G8): a step of its own, with why
+async function backTip(x: OrderTip) {
+  if (!o.value) return
+  const note = prompt(t('tip.refund_ask'))
+  if (!note?.trim()) return
+  busy.value = true; error.value = ''
+  try { await refundTip(o.value.branch_id, x.id, note.trim()); await load(); if (o.value) emit('changed', o.value) } catch (e) { error.value = packErr(e) }
+  busy.value = false
+}
+const tipPay = (x: OrderTip) => x.pay_type === 'online' ? x.pay_method : t('ck.pt.' + x.pay_type)
 const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 'staff')) : '')
 </script>
 
@@ -106,6 +126,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
           <template v-if="it.svc?.resource_name"> · {{ it.svc.resource_name }}</template>
           <template v-if="optText(it)"> · {{ optText(it) }}</template>
           <template v-if="it.svc?.extends_id"> · {{ t('bk.extension') }}</template></div>
+        <div v-if="it.svc?.pack_name" class="small pk" data-testid="svc-line-pack">{{ t('pk.k.paid_by', { name: it.svc.pack_name, value: m(it.svc.pack_value ?? 0) }) }}</div>
         <div v-if="!closedSvc(st) && st !== 'done'" class="la">
           <button v-if="it.svc?.status === 'waiting' && ['booked', 'pending', 'arrived', 'in_service'].includes(st)" class="btn small" data-testid="svc-swap" @click="swapping = it; swapTo = 0">{{ t('bk.swap') }}</button>
           <button v-if="here && it.svc?.status !== 'waiting'" class="btn small" data-testid="svc-extend" @click="extending = it">{{ t('bk.extend') }}</button>
@@ -135,7 +156,26 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
         <div v-if="o.totals.discount" class="kv promo"><span>{{ t('ok.tab_service') }} · {{ pick(o.totals.promotion_name, o.totals.promotion_name_en) }}</span><span>−{{ m(o.totals.discount) }}</span></div>
         <div class="kv big"><span>{{ st === 'done' ? t('bk.paid') : t('bk.estimate') }}</span><b data-testid="svc-total">{{ m(o.totals.total) }}</b></div>
         <div v-if="o.totals.tax_amount" class="muted small">{{ t('bk.tax_in', { amount: m(o.totals.tax_amount) }) }}</div>
+        <div v-if="o.pack_paid" class="kv promo" data-testid="svc-pack-paid"><span>{{ t('pk.k.line') }}</span><span>{{ m(o.pack_paid) }}</span></div>
+        <div v-if="o.credit_paid" class="kv promo"><span>{{ t('co.credit_line') }}</span><span>{{ m(o.credit_paid) }}</span></div>
         <div v-if="st === 'booked' || st === 'pending'" class="ox-tip small">{{ t('bk.k5_hint') }}</div>
+      </div>
+
+      <div v-if="o.tips?.length" class="tips" data-testid="svc-tip-list">
+        <div class="muted small">{{ t('tip.title') }} · {{ t('tip.hint') }}</div>
+        <div v-for="x in o.tips" :key="x.id" class="kv tip" :class="{ off: x.refunded_at }" data-testid="svc-tip">
+          <span>{{ t('tip.line', { name: x.staff_name }) }} · {{ tipPay(x) }}<template v-if="x.refunded_at"> · {{ t('tip.refunded') }}（{{ x.refund_note }}）</template></span>
+          <span class="row"><span class="ox-money">{{ m(x.amount) }}</span>
+            <button v-if="!x.refunded_at && can('order.aftersale')" class="btn small link" :disabled="busy" data-testid="svc-tip-refund" @click="backTip(x)">{{ t('tip.refund') }}</button></span>
+        </div>
+      </div>
+
+      <div v-if="o.refunds?.length || o.refund_open" class="refunds" data-testid="refunds">
+        <div v-for="r in o.refunds" :key="r.id" class="small">{{ t('vd.r.row', { s: m(r.amount), m: r.method, r: r.reason, at: whenText(r.at, tz) }) }}
+          <span class="muted"> · {{ r.lines.map(l => `${l.name} ×${l.qty}`).join('、') }}</span>
+          <span v-if="r.pack_part" class="ox-tag" data-testid="refund-pack-tag">{{ t('pk.r.back', { s: m(r.pack_part) }) }}</span></div>
+        <div v-if="refundDone" class="banner ok small" @click="refundDone = ''">{{ refundDone }}</div>
+        <button v-if="o.refund_open" class="btn small" style="justify-self:start" data-testid="refund-btn" @click="refundDone = ''; refunding = true">{{ t('vd.r.btn') }}</button>
       </div>
 
       <div v-if="!closedSvc(st) && st !== 'done'" class="acts">
@@ -158,6 +198,7 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
     <div v-else-if="!error" class="muted">{{ t('loading') }}</div>
     <StaffBookSheet v-if="sheet && o" :desk="desk" :mode="sheet" :order="o" :tz="tz" :currency="o.currency" @close="sheet = ''" @done="sheetDone" />
     <ServicePaySheet v-if="paying && o" :order="o" @close="paying = false" @paid="paid" />
+    <RefundSheet v-if="refunding && o" :order="o" :branch-id="o.branch_id" @done="refunded" @close="refunding = false" />
   </aside>
 </template>
 
@@ -178,5 +219,9 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
 .kv { display: flex; justify-content: space-between; gap: 8px; }
 .kv.promo { color: var(--brand); }
 .kv.big { font-size: 17px; } .kv.big b { color: var(--brand); }
+.pk { color: var(--brand); }
+.tips, .refunds { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.kv.tip.off { opacity: .55; text-decoration: line-through; }
+.kv .row { display: inline-flex; gap: 6px; align-items: center; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 </style>

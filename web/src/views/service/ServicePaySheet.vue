@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Payment of a service order at the desk, like a table's bill: the guest's
-// coupons for service orders, the discount at checkout, cash, card or online
+// coupons for service orders, the discount at checkout, the guest's session
+// cards a line at a time (BK6), cash, card or online, and tips on top (G8)
 // (docs/ORDER_KIND_DESIGN.md §6.4, K3, K7). The server prices every choice.
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
@@ -8,7 +9,8 @@ import { money, pick, t, toMinor } from '../../i18n'
 import { can } from '../../session'
 import { pctText } from '../../checkout'
 import type { Adjust, Order, PayChoice, PayOptions, Totals } from '../../types'
-import type { ServiceCheckout } from '../../service'
+import { lineName, serviceLines, type ServiceCheckout } from '../../service'
+import { packErr, type PackChoice } from '../../packs'
 import AdjustSheet from '../checkout/AdjustSheet.vue'
 import PayPicker from '../checkout/PayPicker.vue'
 import ApproveDialog from '../ApproveDialog.vue'
@@ -56,11 +58,47 @@ const adjLabel = computed(() => {
   return parts.join(' · ') + (a.reason ? ` · ${a.reason}` : '')
 })
 
-const due = computed(() => Math.max(0, tot.value.total - (props.order.credit_paid ?? 0)))
+// The guest's cards (BK6): one card pays for one service line; a card with
+// uses left may pay for several lines. What it pays leaves the bill as it is.
+const packSel = ref<Record<number, number>>({})
+const packLines = computed(() => {
+  const by = new Map<number, PackChoice[]>()
+  for (const c of bill.value?.packs ?? []) by.set(c.line_id, [...(by.get(c.line_id) ?? []), c])
+  return serviceLines(props.order).filter(i => by.has(i.id)).map(i => ({ line: i, choices: by.get(i.id)! }))
+})
+const chosenPacks = computed(() => packLines.value.flatMap(l => {
+  const c = l.choices.find(x => x.pack_id === packSel.value[l.line.id]); return c ? [c] : []
+}))
+const packSum = computed(() => chosenPacks.value.reduce((s, c) => s + c.value, 0))
+// a card has as many uses as it has left, over all the lines
+const packFull = (c: PackChoice, line: number) => packSel.value[line] !== c.pack_id
+  && chosenPacks.value.filter(x => x.pack_id === c.pack_id).length >= c.uses_left
+function setPack(line: number, v: string) { const n = Number(v); const x = { ...packSel.value }; if (n) x[line] = n; else delete x[line]; packSel.value = x }
+
+// tips on top of the bill (G8): to the order's people, paid like the bill or another way
+const people = computed(() => {
+  const m = new Map<number, string>()
+  for (const i of serviceLines(props.order)) if (i.svc?.staff_id) m.set(i.svc.staff_id, i.svc.staff_name)
+  return [...m].map(([id, name]) => ({ id, name }))
+})
+const tips = ref<{ staff_id: number; amount: string }[]>([])
+const tipSame = ref(true)
+const tipChoice = ref<PayChoice>({ type: 'cash', channel_id: 0 })
+const tipList = computed(() => tips.value.filter(x => x.staff_id && toMinor(x.amount) > 0).map(x => ({ staff_id: x.staff_id, amount: toMinor(x.amount) })))
+const tipSum = computed(() => tipList.value.reduce((s, x) => s + x.amount, 0))
+const tipWay = computed<PayChoice>(() => tipSame.value ? choice.value : tipChoice.value)
+function addTip() { tips.value = [...tips.value, { staff_id: people.value[0]?.id ?? 0, amount: '' }] }
+
+// the store balance used before pays what the cards leave (never more than the bill)
+const fromCredit = computed(() => Math.min(props.order.credit_paid ?? 0, Math.max(0, tot.value.total - packSum.value)))
+const due = computed(() => Math.max(0, tot.value.total - fromCredit.value - packSum.value))
+// cash tips paid with a cash bill come in the same hand
+const cashTips = computed(() => choice.value.type === 'cash' && tipWay.value.type === 'cash' ? tipSum.value : 0)
 const recv = ref('')
-const received = computed(() => recv.value ? toMinor(recv.value) : due.value)
-const change = computed(() => received.value - due.value)
-const ready = computed(() => !!bill.value && !busy.value && change.value >= 0 && (choice.value.type !== 'online' || !!choice.value.channel_id))
+const received = computed(() => recv.value ? toMinor(recv.value) : due.value + cashTips.value)
+const change = computed(() => received.value - due.value - cashTips.value)
+const ready = computed(() => !!bill.value && !busy.value && change.value >= 0 && (choice.value.type !== 'online' || !!choice.value.channel_id)
+  && (!tipSum.value || tipWay.value.type !== 'online' || !!tipWay.value.channel_id) && tipList.value.length === tips.value.length)
 async function pay() {
   if (!ready.value) return
   busy.value = true; error.value = ''
@@ -68,11 +106,13 @@ async function pay() {
     await post(`/merchant/service-orders/${props.order.id}/pay`, {
       coupon_ids: coupons.value, adjust: adjust.value, expected_total: tot.value.total, expected_manifest_version: props.order.manifest_version,
       amount_received: choice.value.type === 'cash' ? received.value : due.value, pay_type: choice.value.type, pay_channel_id: choice.value.channel_id, note: '',
+      packs: chosenPacks.value.map(c => ({ pack_id: c.pack_id, line_id: c.line_id })),
+      tips: tipList.value, tip_pay_type: tipList.value.length ? tipWay.value.type : '', tip_pay_channel_id: tipList.value.length ? tipWay.value.channel_id : 0,
     }, adjust.value && approval.value ? { 'X-Approval': approval.value } : undefined)
     emit('paid')
   } catch (e) {
     if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') { error.value = t('bk.changed'); void price() }
-    else error.value = (e as Error).message
+    else error.value = packErr(e)
   }
   busy.value = false
 }
@@ -97,15 +137,45 @@ async function pay() {
       <button class="kv adj" data-testid="svc-adj" @click="openAdjust"><span>{{ t('ck.adj') }}</span><span>{{ adjLabel }} ›</span></button>
       <div v-if="tot.service_charge" class="kv"><span>{{ t('dd.service') }}</span><span>{{ m(tot.service_charge) }}</span></div>
       <div v-if="tot.tax_amount" class="kv muted"><span>{{ tot.tax_inclusive ? t('dd.tax_incl') : t('dd.tax') }} {{ tot.tax_rate_bp / 100 }}%</span><span>{{ m(tot.tax_amount) }}</span></div>
-      <div v-if="order.credit_paid" class="kv promo"><span>{{ t('co.credit_line') }}</span><span>−{{ m(order.credit_paid) }}</span></div>
+      <template v-if="packLines.length">
+        <div class="muted small">{{ t('pk.k.title') }}</div>
+        <label v-for="l in packLines" :key="l.line.id" class="pk">
+          <span class="grow">{{ lineName(l.line) }}</span>
+          <select :value="packSel[l.line.id] ?? 0" data-testid="svc-pack" @change="setPack(l.line.id, ($event.target as HTMLSelectElement).value)">
+            <option :value="0">—</option>
+            <option v-for="c in l.choices" :key="c.pack_id" :value="c.pack_id" :disabled="packFull(c, l.line.id)">
+              {{ t('pk.k.use', { name: c.name, value: m(c.value) }) }} · {{ t('pk.k.left', { n: c.uses_left }) }}</option>
+          </select>
+        </label>
+      </template>
+      <div v-if="packSum" class="kv promo" data-testid="svc-pack-sum"><span>{{ t('pk.k.line') }}</span><span>−{{ m(packSum) }}</span></div>
+      <div v-if="fromCredit" class="kv promo"><span>{{ t('co.credit_line') }}</span><span>−{{ m(fromCredit) }}</span></div>
       <div class="due"><span>{{ t('dd.due') }}</span><b data-testid="svc-due">{{ m(due) }}</b></div>
-      <PayPicker v-model="choice" :options="payOpts" />
-      <template v-if="choice.type === 'cash'">
-        <label class="recv"><span class="muted">{{ t('dd.received') }}</span><input v-model="recv" inputmode="decimal" :placeholder="(due / 100).toFixed(2)" data-testid="svc-received" /></label>
+      <PayPicker v-if="due > 0 || tipSum" v-model="choice" :options="payOpts" />
+
+      <div v-if="people.length" class="tips" data-testid="svc-tips">
+        <div class="row between"><span class="muted small">{{ t('tip.title') }}</span>
+          <button v-if="tips.length < 5" type="button" class="btn small" data-testid="svc-tip-add" @click="addTip">＋ {{ t('tip.add') }}</button></div>
+        <div v-for="(x, i) in tips" :key="i" class="tip-row">
+          <select v-model.number="x.staff_id" :aria-label="t('tip.to')" data-testid="svc-tip-to"><option v-for="p in people" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+          <input v-model="x.amount" inputmode="decimal" :placeholder="t('tip.amount')" data-testid="svc-tip-amount" />
+          <button type="button" class="btn link small" @click="tips = tips.filter((_, j) => j !== i)">{{ t('tip.remove') }}</button>
+        </div>
+        <template v-if="tipSum">
+          <label class="row small"><input v-model="tipSame" type="checkbox" data-testid="svc-tip-same" /> {{ t('tip.way') }}：{{ t('tip.same') }}</label>
+          <PayPicker v-if="!tipSame" v-model="tipChoice" :options="payOpts" />
+          <div class="small muted">{{ t('tip.hint') }}</div>
+        </template>
+      </div>
+
+      <template v-if="choice.type === 'cash' && (due > 0 || cashTips)">
+        <label class="recv"><span class="muted">{{ t('dd.received') }}</span><input v-model="recv" inputmode="decimal" :placeholder="((due + cashTips) / 100).toFixed(2)" data-testid="svc-received" /></label>
         <div class="kv"><span>{{ t('dd.change') }}</span><b :class="{ bad: change < 0 }">{{ change < 0 ? t('dd.short') : m(change) }}</b></div>
       </template>
       </div>
-      <div class="sheet-foot"><button class="btn primary block" :disabled="!ready" data-testid="svc-pay-go" @click="pay">{{ t('bk.pay_go', { amount: m(due) }) }}</button></div>
+      <div class="sheet-foot">
+        <div v-if="tipSum" class="small muted with" data-testid="svc-with-tips">{{ t('tip.with', { due: m(due), tips: m(tipSum), all: m(due + tipSum) }) }}</div>
+        <button class="btn primary block" :disabled="!ready" data-testid="svc-pay-go" @click="pay">{{ t('bk.pay_go', { amount: m(due + tipSum) }) }}</button></div>
     </div>
     <AdjustSheet v-if="adjOpen" :currency="order.currency" :initial="adjust" :preview="previewAdj" @close="adjOpen = false" @apply="setAdjust" />
     <ApproveDialog v-if="approving" :branch-id="order.branch_id" perm="checkout.discount" :what="t('ck.adj')" @approved="approved" @close="approving = false" />
@@ -125,4 +195,10 @@ async function pay() {
 .due b { color: var(--brand); }
 .recv { display: grid; gap: 4px; }
 .bad { color: var(--bad); }
+.pk { display: flex; gap: 8px; align-items: center; }
+.pk .grow { flex: 1; min-width: 0; }
+.pk select { max-width: 60%; }
+.tips { display: grid; gap: 6px; border-top: 1px dashed var(--line, #eadfce); padding-top: 8px; }
+.tip-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 6px; align-items: center; }
+.with { text-align: center; margin-bottom: 6px; }
 </style>

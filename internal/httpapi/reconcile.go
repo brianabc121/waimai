@@ -75,7 +75,8 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 	loc := zone(r.Timezone)
 	m := func(v int64) float64 { return float64(v) / 100 }
 	typ := map[string]string{"cash": w("现金", "Cash"), "card": w("刷卡", "Card"), "online": w("在线支付", "Online"),
-		"platform": w("外卖平台", "Delivery platform")}
+		"platform": w("外卖平台", "Delivery platform"), "store_credit": w("店铺余额", "Store balance"), "stored_value": w("储值", "Stored value"),
+		"pack": w("次卡", "Session cards")}
 	svc := map[string]string{"dine_in": w("堂食", "Dine-in"), "delivery": w("外卖", "Delivery"), "pickup": w("自取", "Pickup")}
 	check := map[string]string{"": w("未核对", "Not checked"), "ok": w("已到账", "Arrived"), "problem": w("有问题", "Problem")}
 	sum := [][]any{{w("付款方式", "Method"), w("笔数", "Orders"), w("金额", "Amount"), w("堂食", "Dine-in"), w("外卖和自取", "Delivery and pickup"),
@@ -98,6 +99,8 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		[]any{w("骑手未交回", "Not yet handed in"), m(r.Cash.RiderPending)},
 		[]any{w("骑手已交回（按交回那天）", "Handed in by riders (on the day handed in)"), m(r.Cash.RiderReturned)},
 		[]any{w("其中是之前收的", "Of which collected before this period"), m(r.Cash.RiderEarlier)},
+		[]any{w("次卡收的现金（减退卡付的现金）", "Cash for session cards (less cards given back in cash)"), m(r.Cash.PacksIn - r.Cash.PacksOut)},
+		[]any{w("代收小费（现金）", "Cash tips held for staff"), m(r.Cash.Tips)},
 		[]any{w("钱箱应有现金", "Cash the drawer should hold"), m(r.Cash.Expected)},
 		[]any{w("活动让利", "Promotions"), m(r.Discounts.Promotion)}, []any{w("商家券", "Store coupons"), m(r.Discounts.Coupon)},
 		[]any{w("结账打折", "Percentage off at checkout"), m(r.Discounts.Staff)},
@@ -105,6 +108,21 @@ func (s *Server) reconcileSummary(c *gin.Context, bid int64) {
 		[]any{w("平台活动（商家出资）", "Platform offers (store-funded)"), m(r.Discounts.PlatformMerchant)},
 		[]any{w("让利合计", "Discounts in all"), m(r.Discounts.Total)},
 		[]any{w("平台补贴（平台出资，不算让利）", "Platform-funded discounts (not the store's)"), m(r.Discounts.PlatformSubsidy)})
+	if p := r.Packs; p.Sold > 0 || p.Orders > 0 || p.Refunds > 0 {
+		sum = append(sum, []any{}, []any{w("次卡（预收，不算收款）", "Session cards (paid in advance, not takings)")},
+			[]any{w("卖出", "Sold"), p.Sold, m(p.SoldPaid)},
+			[]any{w("结账用卡抵扣", "Used at checkout"), p.Orders, m(p.Paid)},
+			[]any{w("其中本金", "Of which principal"), m(p.Principal)}, []any{w("其中次卡优惠", "Of which card discount"), m(p.Discount)},
+			[]any{w("退卡", "Given back"), p.Refunds, m(p.PaidOut)}, []any{w("退卡扣回的优惠", "Discount kept back"), m(p.Kept)})
+	}
+	if t := r.Tips; t.Count > 0 || t.Refunded > 0 {
+		sum = append(sum, []any{}, []any{w("代收小费（不算营业额，店里转给服务人员）", "Tips held for staff (not takings)"), t.Count, m(t.Total)},
+			[]any{w("现金", "Cash"), m(t.Cash)}, []any{w("刷卡", "Card"), m(t.Card)}, []any{w("在线支付", "Online"), m(t.Online)},
+			[]any{w("退回的小费", "Tips given back"), m(t.Refunded)})
+		for _, x := range t.ByStaff {
+			sum = append(sum, []any{"  " + x.Name, x.Count, m(x.Amount)})
+		}
+	}
 	otype := map[string]string{"dine_in": w("堂食", "Dine-in"), "staff": w("代客", "By staff"), "platform": w("平台", "Platform"),
 		"mall": w("商城", "Mall"), "web": w("网店", "Own link")}
 	dsrc := map[string]string{"staff": w("店员", "staff"), "self": w("扫码", "scan")}
