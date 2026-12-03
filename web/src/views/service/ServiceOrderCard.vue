@@ -58,7 +58,9 @@ async function openMove() {
     option_ids: l.options.filter(x => !x.system && x.option_id).map(x => x.option_id!) }))
   try {
     slots.value = (await post<{ days: SlotDay[] }>(`/stores/${o.value.store!.slug}/booking/slots`, { from: todayIn(tz.value), days: 14, lines: body, skip: o.value.id })).days
-    day.value = slots.value.find(d => d.times.length)?.day ?? ''
+    // the booking's own day first, when it has other times
+    const own = dayOf(svc.value.starts_at, tz.value)
+    day.value = slots.value.find(d => d.day === own && d.times.length)?.day ?? slots.value.find(d => d.times.length)?.day ?? ''
   } catch (e) { error.value = (e as Error).message }
 }
 async function move() {

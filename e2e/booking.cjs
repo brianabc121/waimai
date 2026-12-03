@@ -60,6 +60,11 @@ try {
   await cust.waitForSelector(tid('book-line'))
   await cust.click(tid('book-person-Amy'))
   await cust.waitForSelector(`${tid('book-day')}.on`)
+  // a day after today: a time today may be too near to move (the store's
+  // "change up to … before"), whenever the test runs
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+  await cust.locator(`${tid('book-day')}:not([disabled]):not([data-day="${today}"])`).first().click()
+  await cust.waitForSelector(`${tid('book-day')}.on:not([data-day="${today}"])`)
   const day = await cust.locator(`${tid('book-day')}.on`).getAttribute('data-day')
   const times = cust.locator(tid('book-time'))
   await times.first().waitFor()
