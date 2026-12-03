@@ -211,6 +211,11 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 			}
 		}
 	}
+	if in.Service != nil {
+		if err := a.checkServiceWords(ctx, branchID, in.Name, in.NameEn, in.Description, in.Details); err != nil {
+			return 0, err
+		}
+	}
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM menu_categories WHERE id=$1 AND branch_id=$2 AND NOT archived)`,
@@ -646,6 +651,10 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	}
 	if !hhmmRe.MatchString(in.OpenTime) || !hhmmRe.MatchString(in.CloseTime) {
 		return nil, ErrValidation("opening hours must be HH:MM")
+	}
+	// a licence may limit the hours (docs/SERVICE_DESIGN.md §9)
+	if err := checkLicenceHours(ctx, a.DB, branchID, in.OpenTime, in.CloseTime); err != nil {
+		return nil, err
 	}
 	if in.PrepMinutes == 0 {
 		in.PrepMinutes = 30

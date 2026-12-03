@@ -11,6 +11,7 @@ export interface StaffLevel { id: number; name: string; name_en: string; sort: n
 export interface ServiceStaff {
   id: number; user_id: number | null; user_name?: string; name: string; photo: string; level_id: number | null; level_name: string
   bio: string; tags: string[]; gender: '' | 'f' | 'm'; online: boolean; color: string; sort: number; active: boolean
+  certs: string[]
   // the hours of each day of the week, Sunday first
   week: Span[][]
 }
@@ -19,22 +20,30 @@ export interface ResourceKind { id: number; name: string; name_en: string; capac
 export interface BookingSettings {
   confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; max_future: number; no_shows: number
   staff_word: string; staff_word_en: string; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; remind_off: boolean
+  // who gets a guest nobody asked for (轮钟): free_longest, fewest_any, fixed, off; '' the industry's
+  rotation: string; chosen_counts: boolean; minors_parent: boolean; expired_card: '' | 'block'
 }
 export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[] }
 export interface BookingSetup { settings: BookingSettings; service_fee: boolean; industry: ServiceIndustry | null }
 
 // what a store's booking pages read
-export interface PublicStaff { id: number; name: string; photo: string; level_id: number | null; level_name: string; bio: string; tags: string[]; gender?: '' | 'f' | 'm' }
+export interface PublicStaff { id: number; name: string; photo: string; level_id: number | null; level_name: string; bio: string; tags: string[]; gender?: '' | 'f' | 'm'
+  // 持证; stars once they have five reviews (0 before)
+  certified: boolean; stars: number; reviews: number }
 export interface PublicRoom { id: number; name: string; name_en: string; capacity: number; fee: number }
 export interface StoreBooking {
   staff_word: string; timezone: string; staff: PublicStaff[]; levels: StaffLevel[]; room_kinds: PublicRoom[]
-  settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string }
+  settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; minors_parent: boolean }
+  // the licences the platform checked; what each service is for when the store keeps cards about pets or cars
+  licensed: string[]; card_for: '' | 'pet' | 'car'
 }
 export interface SlotDay { day: string; times: string[]; full: boolean }
 export interface ServiceLineInput {
   guest: number; guest_name?: string; item_id: number; option_ids: number[]; note_tag_ids?: number[]; note?: string
   // 0 = anyone; gender narrows anyone (f, m); a kind of room, or a room (staff only)
   staff_id: number; staff2_id?: number; gender?: '' | 'f' | 'm'; room_kind_id?: number; resource_id?: number
+  // the pet or car it is for: a card of the guest's, or a new one by its name
+  card_id?: number; card_name?: string
 }
 export interface EstimateLine {
   kind: 'service' | 'fee' | 'goods'; item_id: number; name: string; name_en: string; name_tr?: string; options: LineOption[]
@@ -44,7 +53,10 @@ export interface EstimateLine {
 export interface BookingEstimate {
   start: string; end: string; lines: EstimateLine[]; totals: Totals; status: 'booked' | 'pending'; notice: string
   dish_discounts: { promotion_id: number; name: string; name_en: string; amount: number }[]; change: { minutes: number }
+  warnings: BookingWarning[]
 }
+// expired_card: a card's date ran out (a vaccine); block: the store refuses the booking
+export interface BookingWarning { code: string; names?: string[]; block?: boolean }
 export interface BookedOrder { order_id: number; public_no: string; access_token: string; status: string }
 
 // the back office
@@ -52,7 +64,7 @@ export interface ServiceDay { day: string; timezone: string; orders: Order[]; co
 export interface BoardStaff { id: number; name: string; photo: string; level_name: string; color: string; gender: string; online: boolean; hours: Span[]; note: string; own: boolean }
 export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock'; order_id: number | null; line_id: number | null; forced: boolean; note: string }
 export interface ServiceBoard { day: string; timezone: string; open: Span[]; staff: BoardStaff[]; rooms: ResourceKind[]; busy: BoardBusy[]; orders: Order[]; staff_word: string }
-export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[] }
+export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[]; guests: Record<string, GuestNotes> }
 export interface ServiceCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[] }
 
 export const SVC_STATUSES = ['pending', 'booked', 'arrived', 'in_service', 'to_pay', 'done', 'cancelled', 'no_show'] as const
@@ -169,4 +181,87 @@ export const canServe = (it: Item, staffId: number) => !it.service?.staff_ids.le
 // lists it (the bill comes from the server).
 export function listPrice(it: Item, levelId: number | null | undefined) {
   return it.service?.level_prices.find(l => l.level_id === levelId)?.price ?? it.price
+}
+
+// ---- the desk (排钟板, docs/SERVICE_DESIGN.md §5.7) ----
+export interface DeskNext { at: string; guest: string; service: string; order_id: number }
+export type DeskStaffState = 'free' | 'serving' | 'held' | 'break' | 'later' | 'off'
+export interface DeskStaff {
+  id: number; name: string; photo: string; level_name: string; color: string; gender: string; state: DeskStaffState
+  since?: string; until?: string; guest?: string; room?: string; order_id?: number; line_id?: number; note?: string; next?: DeskNext
+  // today's guests nobody asked for, guests who asked for them, more time; skips this month; place in the rotation
+  any: number; chosen: number; ext: number; skips: number; turn: number; user_id?: number
+}
+export interface DeskRoom {
+  id: number; name: string; kind_id: number; kind_name: string; color: string; state: 'free' | 'serving' | 'held' | 'tidy' | 'soon' | 'off'
+  until?: string; staff?: string; guest?: string; order_id?: number; note?: string; next?: DeskNext
+}
+export interface DeskSuggest { staff_id: number; staff_name: string; resource_id: number; room_name: string; rotation: boolean; free_at?: string }
+export interface DeskWait {
+  kind: 'order' | 'ticket'; order_id?: number; line_id?: number; ticket_id?: number; number: string; guest: string; phone4?: string
+  item_id: number; service: string; minutes: number; staff_id?: number; staff_name?: string; chosen: boolean; gender?: string; people: number
+  status: 'arrived' | 'due' | 'waiting' | 'called'; since: string; due?: string; called_to?: string; est_minutes: number
+  suggest?: DeskSuggest; alerts?: string[]
+}
+export interface DeskItem { id: number; name: string; minutes: number; price: number; from: boolean; staff_ids: number[]; rooms: boolean }
+export interface ServiceDesk {
+  now: string; timezone: string; rotation: string; staff_word: string; staff: DeskStaff[]; rooms: DeskRoom[]; waiting: DeskWait[]
+  queue: boolean; items: DeskItem[]
+}
+export interface SkipCount { staff_id: number; name: string; count: number; reasons: Record<string, number> }
+
+// ---- cards and questionnaires (资料卡, §5.8) ----
+export interface FormOption { text: string; text_en: string; alert: boolean }
+export type FormType = 'text' | 'single' | 'multi' | 'date' | 'bool'
+export interface FormQuestion { id: string; text: string; text_en: string; type: FormType; options: FormOption[]; alert: boolean; expiry: boolean; required: boolean }
+export type CardSubject = 'person' | 'pet' | 'car'
+export interface ProfileForm { subject: CardSubject; version: number; questions: FormQuestion[]; consent: string; ask: boolean; on: boolean }
+export type Answer = string | string[] | boolean
+export interface ProfileCard {
+  id: number; subject: CardSubject; name: string; answers: Record<string, Answer>; alerts: string[]
+  expires_on: string | null; expired: boolean; consent_at: string | null; filled_by: string; updated_at: string
+  form?: ProfileForm; store_name?: string; store_slug?: string
+}
+export interface CardInput { subject: CardSubject; name: string; answers: Record<string, Answer>; consent: boolean }
+export interface StoreCards { forms: ProfileForm[]; cards: ProfileCard[] }
+export interface OrderCardLine { line_id: number; name: string; guest: number; card_id: number | null; subject: CardSubject }
+export interface OrderCards { forms: ProfileForm[]; lines: OrderCardLine[]; cards: ProfileCard[]; slug: string }
+
+// ---- records of services (服务档案) ----
+export interface RecordPhoto { id: number; stage: 'before' | 'after' }
+export interface ServiceRecord {
+  id: number; line_id: number; order_id: number; public_no: string; service: string; staff_id: number | null; staff: string
+  note: string; photo_consent: boolean; photos: RecordPhoto[]; at: string; updated_at: string
+}
+export interface OrderRecords { lines: ServiceRecord[]; last: ServiceRecord | null }
+export interface GuestNotes { alerts: string[]; cards: string[]; last: ServiceRecord | null; records: ServiceRecord[] }
+export interface MemberBooking { order_id: number; public_no: string; status: string; starts_at: string; services: string[]; staff: string[]; total: number }
+export interface MemberService { bookings: MemberBooking[]; records: ServiceRecord[]; cards: StoreCards }
+
+// ---- licences (§9) ----
+export interface LicenceField { key: string; label: string; label_en: string }
+export interface LicenceRule {
+  id: number; country_code: string; industry: string; name: string; name_en: string; fields: LicenceField[]; photo: boolean
+  open_from: number | null; open_to: number | null; active: boolean
+}
+export interface BranchLicence {
+  id: number; rule_id: number; answers: Record<string, string>; has_photo: boolean; status: 'pending' | 'verified' | 'rejected'
+  note: string; submitted_at: string; reviewed_at: string | null
+  branch_id?: number; store_name?: string; store_slug?: string; merchant?: string; rule?: LicenceRule; industry?: string; store_city?: string; reviewed_by?: string
+}
+export interface LicenceNeed { rule: LicenceRule; licence: BranchLicence | null }
+
+// ---- the marketplace's 到店服务 ----
+export interface MallService {
+  slug: string; name: string; name_en: string; name_tr?: string; logo_url: string; cover_url: string; tagline: string; industry: string
+  city: string; district: string; currency: string; distance_m: number | null; rating: number | null; reviews: number
+  from_price: number; staff: number; next_free: string; next_day: string; today: boolean; licensed: string[]
+}
+
+// the answer a card question has, as text
+export function answerText(q: FormQuestion, a: Answer | undefined): string {
+  if (a === undefined || a === '' || (Array.isArray(a) && !a.length)) return ''
+  if (q.type === 'bool') return t(a === true ? 'bk.yes' : 'bk.no')
+  const opt = (v: string) => { const o = q.options.find(x => x.text === v); return o ? pick(o.text, o.text_en) : v }
+  return Array.isArray(a) ? a.map(opt).join('、') : typeof a === 'string' ? opt(a) : ''
 }

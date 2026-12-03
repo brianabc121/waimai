@@ -48,7 +48,8 @@ var plazaTopics = []string{"", "show", "ask", "new", "deal", "store"}
 
 // plazaStoreSQL is a store (b) shown in a city of the plaza and counted in it.
 const plazaStoreSQL = `b.deleted_at IS NULL AND b.opened_at IS NOT NULL AND b.mall_listed AND NOT b.mall_hidden
-	AND EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND m.deleted_at IS NULL AND m.status = 'active')`
+	AND EXISTS (SELECT 1 FROM merchants m WHERE m.id = b.merchant_id AND m.deleted_at IS NULL AND m.status = 'active')
+	AND ` + licensedSQL
 
 // plazaCityMatch says a city of the plaza (pc) is a store's (b).
 const plazaCityMatch = `pc.country_code = upper(b.country_code) AND pc.province = b.province AND pc.city = b.city`

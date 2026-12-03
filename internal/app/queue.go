@@ -76,8 +76,19 @@ type QueueTicket struct {
 	EstMinutes int `json:"est_minutes"`
 	// Token opens the guest's page; staff need it to print the paper slip.
 	Token string `json:"token,omitempty"`
-	nonce []byte
-	rank  float64
+	// A number for a service (到店服务, docs/BOOKING_DESIGN.md §9.1): the
+	// service, who the guest waits for (nil = anyone), a woman or a man,
+	// who it was called to, and the service order opened for it.
+	ItemID        *int64 `json:"item_id,omitempty"`
+	Service       string `json:"service,omitempty"`
+	WantStaffID   *int64 `json:"want_staff_id,omitempty"`
+	WantStaff     string `json:"want_staff,omitempty"`
+	Gender        string `json:"gender,omitempty"`
+	CalledStaffID *int64 `json:"called_staff_id,omitempty"`
+	CalledStaff   string `json:"called_staff,omitempty"`
+	OrderID       *int64 `json:"order_id,omitempty"`
+	nonce         []byte
+	rank          float64
 }
 
 func ticketNumber(letter string, seq int) string { return fmt.Sprintf("%s%03d", letter, seq) }
@@ -409,19 +420,22 @@ func voidOldTickets(ctx context.Context, q Querier, branchID int64, today string
 	return err
 }
 
-const ticketCols = `t.id, t.letter, t.seq, t.group_id, t.people, t.source, t.phone, t.tags, t.status, t.calls, t.called_at,
+const ticketCols = `t.id, t.letter, t.seq, COALESCE(t.group_id, 0), t.people, t.source, t.phone, t.tags, t.status, t.calls, t.called_at,
 	t.called_table_id, COALESCE(ct.name, ''), t.seated_table_id, COALESCE(st.name, ''), t.seated_at, t.session_id,
-	t.jump_reason, t.created_at, t.closed_at, t.token_nonce, t.rank`
+	t.jump_reason, t.created_at, t.closed_at, t.token_nonce, t.rank, t.item_id, COALESCE(qmi.name, ''), t.want_staff_id,
+	COALESCE(qws.name, ''), t.gender, t.called_staff_id, COALESCE(qcs.name, ''), t.order_id`
 
 const ticketFrom = ` FROM queue_tickets t LEFT JOIN dining_tables ct ON ct.id = t.called_table_id
-	LEFT JOIN dining_tables st ON st.id = t.seated_table_id `
+	LEFT JOIN dining_tables st ON st.id = t.seated_table_id LEFT JOIN menu_items qmi ON qmi.id = t.item_id
+	LEFT JOIN service_staff qws ON qws.id = t.want_staff_id LEFT JOIN service_staff qcs ON qcs.id = t.called_staff_id `
 
 func scanTicket(r pgx.Row) (QueueTicket, error) {
 	var t QueueTicket
 	var seq int
 	err := r.Scan(&t.ID, &t.Letter, &seq, &t.GroupID, &t.People, &t.Source, &t.Phone, &t.Tags, &t.Status, &t.Calls, &t.CalledAt,
 		&t.CalledTableID, &t.CalledTable, &t.SeatedTableID, &t.SeatedTable, &t.SeatedAt, &t.SessionID,
-		&t.JumpReason, &t.CreatedAt, &t.ClosedAt, &t.nonce, &t.rank)
+		&t.JumpReason, &t.CreatedAt, &t.ClosedAt, &t.nonce, &t.rank, &t.ItemID, &t.Service, &t.WantStaffID, &t.WantStaff,
+		&t.Gender, &t.CalledStaffID, &t.CalledStaff, &t.OrderID)
 	t.Number = ticketNumber(t.Letter, seq)
 	if t.Tags == nil {
 		t.Tags = []string{}
@@ -584,6 +598,22 @@ func (st *queueState) positions() {
 		}
 		st.estimate[g.ID] = next()
 	}
+	// numbers for services: one line; the board works out the waits
+	pos := 0
+	for i := range st.tickets {
+		if t := &st.tickets[i]; t.ItemID != nil && t.Status == "waiting" {
+			pos++
+			t.Position = pos
+		}
+	}
+}
+
+// place is where a called number goes: its table, or for a service the person.
+func (t *QueueTicket) place() string {
+	if t.ItemID != nil {
+		return t.CalledStaff
+	}
+	return t.CalledTable
 }
 
 // suggestions finds, for each free table, the number that should get it
@@ -697,6 +727,11 @@ type TakeTicketInput struct {
 	Lang     string `json:"lang"`
 	// Client is the guest's browser id (one number at a time per browser).
 	Client string `json:"client"`
+	// ItemID makes it a number for a service (到店服务); StaffID is who the
+	// guest waits for (0 = anyone), Gender a woman or a man for anyone.
+	ItemID  int64  `json:"item_id"`
+	StaffID int64  `json:"staff_id"`
+	Gender  string `json:"gender"`
 }
 
 var queuePhoneRe = regexp.MustCompile(`^\+?[0-9]{6,16}$`)
@@ -733,6 +768,9 @@ func (a *App) TakeTicket(ctx context.Context, branchID int64, in TakeTicketInput
 	set, err := queueSettings(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
+	}
+	if in.ItemID != 0 {
+		return a.takeServiceTicket(ctx, b, set, in, tags, actor)
 	}
 	if !set.Restaurant {
 		return nil, errQueueClosed
@@ -873,6 +911,8 @@ type QueueAction struct {
 	TableID int64 `json:"table_id"`
 	// Force seats at a table held for another number.
 	Force bool `json:"force"`
+	// StaffID: call a number for a service to this person (请 A012 到 Ken).
+	StaffID int64 `json:"staff_id"`
 	// Position (1 = first) and Reason, for moving a number up the line.
 	Position int    `json:"position"`
 	Reason   string `json:"reason"`
@@ -896,7 +936,8 @@ func lockTicket(ctx context.Context, tx pgx.Tx, branchID, id int64) (*lockedTick
 	var seq int
 	err := row.Scan(&lt.ID, &lt.Letter, &seq, &lt.GroupID, &lt.People, &lt.Source, &lt.Phone, &lt.Tags, &lt.Status, &lt.Calls, &lt.CalledAt,
 		&lt.CalledTableID, &lt.CalledTable, &lt.SeatedTableID, &lt.SeatedTable, &lt.SeatedAt, &lt.SessionID,
-		&lt.JumpReason, &lt.CreatedAt, &lt.ClosedAt, &lt.nonce, &lt.rank, &lt.branchID, &d, &lt.lang)
+		&lt.JumpReason, &lt.CreatedAt, &lt.ClosedAt, &lt.nonce, &lt.rank, &lt.ItemID, &lt.Service, &lt.WantStaffID, &lt.WantStaff,
+		&lt.Gender, &lt.CalledStaffID, &lt.CalledStaff, &lt.OrderID, &lt.branchID, &d, &lt.lang)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -940,6 +981,9 @@ func (a *App) CallTicket(ctx context.Context, branchID, id int64, in QueueAction
 	return a.ticketStep(ctx, branchID, id, func(tx pgx.Tx, t *lockedTicket) error {
 		if t.Status != "waiting" && t.Status != "called" && t.Status != "skipped" {
 			return ErrInvalidState("this number is no longer in line")
+		}
+		if t.ItemID != nil {
+			return a.callServiceTicket(ctx, tx, t, in, actor)
 		}
 		var table *int64
 		place := ""
@@ -1015,6 +1059,9 @@ func (a *App) SeatTicket(ctx context.Context, branchID, id int64, in QueueAction
 		if t.Status != "waiting" && t.Status != "called" && t.Status != "skipped" {
 			return ErrInvalidState("this number is no longer in line")
 		}
+		if t.ItemID != nil {
+			return ErrInvalidState("a number for a service starts on the board")
+		}
 		table, err := tableOf(ctx, tx, branchID, in.TableID)
 		if err != nil {
 			return err
@@ -1076,8 +1123,8 @@ func (a *App) SkipTicket(ctx context.Context, branchID, id int64, actor Actor) (
 // placeAt gives a number the rank that puts it at pos (1 = first) in its
 // group's line, not counting itself.
 func placeAt(ctx context.Context, tx pgx.Tx, t *lockedTicket, pos int) (int, error) {
-	rows, err := tx.Query(ctx, `SELECT rank FROM queue_tickets WHERE group_id=$1 AND biz_date=$2::date AND status='waiting' AND id <> $3
-		ORDER BY rank, id`, t.GroupID, t.bizDate, t.ID)
+	rows, err := tx.Query(ctx, `SELECT rank FROM queue_tickets WHERE COALESCE(group_id, 0)=$1 AND branch_id=$4 AND biz_date=$2::date
+		AND status='waiting' AND id <> $3 ORDER BY rank, id`, t.GroupID, t.bizDate, t.ID, t.branchID)
 	if err != nil {
 		return 0, err
 	}
@@ -1147,8 +1194,9 @@ func (a *App) JumpTicket(ctx context.Context, branchID, id int64, in QueueAction
 			return ErrInvalidState("only a waiting number can be moved")
 		}
 		var from int
-		if err := tx.QueryRow(ctx, `SELECT count(*) + 1 FROM queue_tickets WHERE group_id=$1 AND biz_date=$2::date AND status='waiting'
-			AND (rank < $3 OR (rank = $3 AND id < $4))`, t.GroupID, t.bizDate, t.rank, t.ID).Scan(&from); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) + 1 FROM queue_tickets WHERE COALESCE(group_id, 0)=$1 AND branch_id=$5
+			AND biz_date=$2::date AND status='waiting' AND (rank < $3 OR (rank = $3 AND id < $4))`,
+			t.GroupID, t.bizDate, t.rank, t.ID, t.branchID).Scan(&from); err != nil {
 			return err
 		}
 		pos, err := placeAt(ctx, tx, t, in.Position)
@@ -1175,6 +1223,12 @@ func (a *App) ChangePeople(ctx context.Context, branchID, id int64, in QueueActi
 	return a.ticketStep(ctx, branchID, id, func(tx pgx.Tx, t *lockedTicket) error {
 		if t.Status != "waiting" && t.Status != "called" && t.Status != "skipped" {
 			return ErrInvalidState("this number is no longer in line")
+		}
+		if t.ItemID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE queue_tickets SET people=$2 WHERE id=$1`, t.ID, min(in.People, 9)); err != nil {
+				return err
+			}
+			return queueEvent(ctx, tx, branchID, t.ID, actor, "people", map[string]any{"from": t.People, "to": min(in.People, 9)})
 		}
 		tables, err := loadTables(ctx, tx, branchID)
 		if err != nil {
@@ -1279,11 +1333,13 @@ type QueuePublicGroup struct {
 
 // QueueCall is a number being called.
 type QueueCall struct {
-	Number string    `json:"number"`
-	People int       `json:"people"`
-	Table  string    `json:"table"`
-	Calls  int       `json:"calls"`
-	At     time.Time `json:"at"`
+	Number string `json:"number"`
+	People int    `json:"people"`
+	// Table is where the number is called to: a table, or for a service the person (Staff).
+	Table string    `json:"table"`
+	Staff bool      `json:"staff,omitempty"`
+	Calls int       `json:"calls"`
+	At    time.Time `json:"at"`
 }
 
 // QueuePublic is the line without anyone's details.
@@ -1297,9 +1353,11 @@ type QueuePublic struct {
 	// Preparing: the store is getting ready and guests cannot take a number yet.
 	Preparing bool               `json:"preparing"`
 	Groups    []QueuePublicGroup `json:"groups"`
-	Calling   []QueueCall        `json:"calling"`
-	Skipped   []string           `json:"skipped"`
-	Settings  struct {
+	// Service is the line for services (到店服务), when the store takes numbers for them.
+	Service  *QueueServicePublic `json:"service,omitempty"`
+	Calling  []QueueCall         `json:"calling"`
+	Skipped  []string            `json:"skipped"`
+	Settings struct {
 		CallAlertMinutes int `json:"call_alert_minutes"`
 		RequeueAfter     int `json:"requeue_after"`
 	} `json:"settings"`
@@ -1311,13 +1369,22 @@ func (a *App) publicQueue(ctx context.Context, branchID int64, screen bool) (*Qu
 	if err != nil {
 		return nil, err
 	}
-	return st.public(screen), nil
+	out := st.public(screen)
+	if st.set.Service {
+		if out.Service, err = a.servicePublic(ctx, st.branch, st.tickets); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func (st *queueState) public(screen bool) *QueuePublic {
-	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Open: st.set.Restaurant,
+	out := &QueuePublic{Slug: st.branch.Slug, Store: st.branch.Name, StoreEn: st.branch.NameEn, Open: st.set.Restaurant || st.set.Service,
 		Paused: st.set.Paused || st.branch.Suspended, Preparing: st.branch.Preparing, Groups: []QueuePublicGroup{}, Calling: []QueueCall{}, Skipped: []string{}, Now: st.now}
 	out.Settings.CallAlertMinutes, out.Settings.RequeueAfter = st.set.CallAlertMinutes, st.set.RequeueAfter
+	// Table groups only while the restaurant queue is on (or a table number
+	// of today is still out): a spa that queues for services alone shows no
+	// table choice.
 	for _, g := range st.groups {
 		pg := QueuePublicGroup{ID: g.ID, Letter: g.Letter, Preset: g.Preset, Label: g.Label, LabelEn: g.LabelEn,
 			MinPeople: g.MinPeople, MaxPeople: g.MaxPeople, EstMin: st.estimate[g.ID], Next: []string{}}
@@ -1339,12 +1406,15 @@ func (st *queueState) public(screen bool) *QueuePublic {
 		if pg.Waiting == 0 {
 			pg.EstMin = 0
 		}
+		if !st.set.Restaurant && pg.Waiting == 0 && pg.Current == "" {
+			continue
+		}
 		out.Groups = append(out.Groups, pg)
 	}
 	calls := []QueueCall{}
 	for _, t := range st.tickets {
 		if t.Status == "called" && t.CalledAt != nil {
-			calls = append(calls, QueueCall{Number: t.Number, People: t.People, Table: t.CalledTable, Calls: t.Calls, At: *t.CalledAt})
+			calls = append(calls, QueueCall{Number: t.Number, People: t.People, Table: t.place(), Staff: t.ItemID != nil, Calls: t.Calls, At: *t.CalledAt})
 		}
 		if t.Status == "skipped" && t.ClosedAt != nil && st.now.Sub(*t.ClosedAt) < 30*time.Minute {
 			out.Skipped = append(out.Skipped, t.Number)
@@ -1353,7 +1423,11 @@ func (st *queueState) public(screen bool) *QueuePublic {
 	// Recently seated numbers stay in "just called" for a while on the screen.
 	for _, t := range st.tickets {
 		if screen && t.Status == "seated" && t.CalledAt != nil && st.now.Sub(*t.CalledAt) < 10*time.Minute {
-			calls = append(calls, QueueCall{Number: t.Number, People: t.People, Table: t.SeatedTable, Calls: t.Calls, At: *t.CalledAt})
+			place := t.SeatedTable
+			if t.ItemID != nil {
+				place = t.CalledStaff
+			}
+			calls = append(calls, QueueCall{Number: t.Number, People: t.People, Table: place, Staff: t.ItemID != nil, Calls: t.Calls, At: *t.CalledAt})
 		}
 	}
 	sort.Slice(calls, func(i, j int) bool { return calls[i].At.After(calls[j].At) })
@@ -1411,6 +1485,10 @@ type GuestTicket struct {
 	CreatedAt  time.Time        `json:"created_at"`
 	Group      QueuePublicGroup `json:"group"`
 	Queue      *QueuePublic     `json:"queue"`
+	// A number for a service: the service and who the guest waits for (""
+	// = anyone); Table is then the person it was called to.
+	Service   string `json:"service,omitempty"`
+	WantStaff string `json:"want_staff,omitempty"`
 	// BranchID is for the event stream.
 	BranchID int64 `json:"-"`
 }
@@ -1459,6 +1537,17 @@ func (a *App) TicketByToken(ctx context.Context, token string) (*GuestTicket, er
 	for _, g := range pub.Groups {
 		if g.ID == t.GroupID {
 			out.Group = g
+		}
+	}
+	if t.ItemID != nil {
+		out.Service, out.WantStaff, out.Table = t.Service, t.WantStaff, t.CalledStaff
+		if st.set.Service {
+			if pub.Service, err = a.servicePublic(ctx, st.branch, st.tickets); err != nil {
+				return nil, err
+			}
+			if pub.Service != nil && t.Status == "waiting" {
+				out.EstMinutes = pub.Service.est[t.ID]
+			}
 		}
 	}
 	return out, nil

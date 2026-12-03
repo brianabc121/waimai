@@ -12,8 +12,9 @@ import (
 
 // Two stores that sell services (docs/BOOKING_DESIGN.md, docs/SERVICE_DESIGN.md):
 // a hair salon whose stylists are priced by level and asked for by name, and
-// a foot spa with rooms and beds, made from the industry's examples. Each has
-// a person who signs in to the work app ("my day") and a booking tomorrow.
+// a foot spa with rooms and beds, made from the industry's examples, that
+// takes walk-ins in the queue and asks its guests the health questions. Each
+// has a person who signs in to the work app ("my day") and a booking tomorrow.
 func seedServiceStores(ctx context.Context, a *app.App) {
 	seedSalon(ctx, a)
 	seedSpa(ctx, a)
@@ -137,6 +138,21 @@ func seedSpa(ctx context.Context, a *app.App) {
 	} {
 		_, err := a.SaveServiceStaff(ctx, bid, 0, p, sys)
 		must(err)
+	}
+	// walk-ins take a number for a service (到店服务排队), called on the service board
+	qs, err := a.QueueSettings(ctx, bid)
+	must(err)
+	qs.Service = true
+	_, err = a.SaveQueueSettings(ctx, bid, qs, sys)
+	must(err)
+	// the industry's health questions, filled in by guests after booking
+	forms, err := a.ProfileForms(ctx, bid)
+	must(err)
+	for _, f := range forms {
+		if f.Subject == "person" && len(f.Questions) > 0 {
+			_, err := a.SaveProfileForm(ctx, bid, "person", app.ProfileFormInput{Questions: f.Questions, Consent: f.Consent, Ask: true, On: true}, sys)
+			must(err)
+		}
 	}
 	var first int64
 	must(a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND kind='service' AND NOT archived ORDER BY sort, id LIMIT 1`,

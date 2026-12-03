@@ -369,6 +369,10 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 				bookingDefaultsJSON(in.BusinessType)); err != nil {
 				return err
 			}
+			// and its questions about the guest, the pet or the car (§5.8)
+			if err := seedForms(ctx, tx, out.BranchID, in.BusinessType); err != nil {
+				return err
+			}
 		}
 		// the industry's example option templates and item note tags
 		// (docs/OPTION_TEMPLATE_DESIGN.md §4.6), to change or delete

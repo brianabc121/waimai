@@ -86,7 +86,7 @@ export interface OverviewDay extends Partial<OverviewMarket> { day: string; open
 
 export const RULES = [1, 2, 3, 4, 5, 6] as const
 export const MUTE_DAYS = [0, 1, 7, 30, -1] as const
-export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'risk', 'dupe', 'strict', 'plaza', 'sample', 'rescan'] as const
+export const SOURCES = ['', 'report', 'words', 'ai', 'prereview', 'risk', 'dupe', 'strict', 'plaza', 'industry', 'sample', 'rescan'] as const
 export const PAUSE_DAYS = [0, 7, 30] as const
 export const PLAZA_STATES = ['normal', 'slow', 'strict', 'readonly'] as const
 
@@ -147,7 +147,7 @@ extend({
   'cy.k_all': ['全部', 'All'], 'cy.k_post': ['动态', 'Posts'], 'cy.k_comment': ['评论', 'Comments'],
   'cy.src.report': ['举报', 'Reports'], 'cy.src.words': ['词库', 'Words'], 'cy.src.ai': ['AI', 'AI'], 'cy.src.prereview': ['新用户先审', 'New writer'],
   'cy.src.sample': ['抽检', 'Sample'], 'cy.src.rescan': ['词库回查', 'Word check'], 'cy.src.': ['全部来源', 'Any source'],
-  'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'],
+  'cy.src.dupe': ['疑似刷屏', 'Same again'], 'cy.src.strict': ['城市严格模式', 'Strict city'], 'cy.src.plaza': ['进广场前审核', 'Before the plaza'], 'cy.src.industry': ['按摩类店铺', 'Massage store'],
   'cy.waited': ['等了 {t}', 'Waiting {t}'],
   'cy.none': ['没有要处理的内容', 'Nothing to review'],
   'cy.pick': ['从左边选一条', 'Pick one on the left'], 'cy.pic': ['[图片]', '[picture]'],

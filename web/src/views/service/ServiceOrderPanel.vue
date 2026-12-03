@@ -11,6 +11,7 @@ import { canServe, chosenText, closedSvc, feeLines, goodsLines, hm, optText, ser
 import type { Desk } from './desk'
 import StaffBookSheet from './StaffBookSheet.vue'
 import ServicePaySheet from './ServicePaySheet.vue'
+import ServiceNotesBox from './ServiceNotesBox.vue'
 
 const props = defineProps<{ id: number; desk: Desk; tz: string }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -126,6 +127,8 @@ const fromWhere = computed(() => o.value ? t('ok.src.' + (o.value.order_type ?? 
       <div v-for="it in fees" :key="it.id" class="ln fee" data-testid="svc-fee"><div class="lt"><span>{{ pick(it.name, it.name_en) }}</span><span class="grow"></span><span class="ox-money">{{ m(it.line_total) }}</span></div></div>
       <div v-for="it in goods" :key="it.id" class="ln goods" data-testid="svc-goods"><div class="lt"><span>{{ pick(it.name, it.name_en) }} × {{ it.qty }}</span>
         <span class="ox-tag">{{ t('bk.goods_tag') }}</span><span class="grow"></span><span class="ox-money">{{ m(it.line_total) }}</span></div></div>
+
+      <ServiceNotesBox v-if="!closedSvc(st)" :key="o.id" :order-id="o.id" :branch-base="desk.base.value" :open="here || st === 'done'" />
 
       <div class="tot">
         <div class="kv"><span>{{ t('bk.subtotal') }}</span><span>{{ m(o.totals.subtotal) }}</span></div>

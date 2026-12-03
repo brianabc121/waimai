@@ -50,7 +50,7 @@ docker compose run --rm seed    # 可选：载入演示数据
 | 店铺专属页面 | `https://店铺号.主域名/`（主域名在平台后台“密钥设置 → 店铺专属页面”填），或商家绑定的域名；本地开发 `http://10001.localhost:8080`（10001 是马卡蒂小馆的店铺号）。商家在后台“店铺装修 → 店铺链接”看自己的网址 | 顾客 | 同上。只看得到这家店，进不了商城；下的单是网店订单 `Online-1`。和商城是不同网址，登录要各登一次 | 同上 |
 | 顾客“我的”、订单 | `/me`、`/orders`，订单详情 `/o/订单令牌` | 顾客 | 同上，`/account/login` 短信验证码，登录 30 天有效。订单详情链接自带令牌，不登录也能看 | 同上 |
 | 堂食扫码点单 | `/t/桌码`（桌台页每张桌的“桌码”里有链接和二维码） | 堂食顾客 | 不用登录，桌子要先开台 | 无 |
-| 排队扫码取号 | `/q/门店标识`，例如 `/q/makati`（门口贴的二维码，后台“排队叫号 > 设置”里有）；取号后到 `/q/t/排队令牌` 看进度 | 排队的顾客 | 不用登录，同一个浏览器在一家店同时只能有一个号。店家要先在设置里打开“饭店排队叫号” | 无 |
+| 排队扫码取号 | `/q/门店标识`，例如 `/q/makati`（门口贴的二维码，后台“排队叫号 > 设置”里有）；取号后到 `/q/t/排队令牌` 看进度。卖服务的店（如 `/q/spa`）取号时选服务和等谁，约好的顾客在这里点“我到了” | 排队的顾客 | 不用登录，同一个浏览器在一家店同时只能有一个号。店家要先在设置里打开“饭店排队叫号” | 无 |
 | 叫号屏 | `/screen` | 门口电视、取餐台的屏 | 不用账号：后台“点单 > 排队叫号 > 设置 > 叫号屏”添加屏幕得到 6 位配对码，屏上输入，之后长期有效 | 用 `owner1` 添加屏幕 |
 | 堂食平板点单 | `/ipad` | 桌上的平板 | 不用账号：店员在桌台页 `/merchant/tables` 生成配对码，平板上输入 | 用 `owner1` 或 `cashier1` 生成配对码 |
 | 商家注册开店 | `/signup`（官网“免费开店”、登录页“商家后台”标签下的“免费开店”、顾客“我的 → 免费开店”都到这里） | 新的餐厅老板 | 手机号加短信验证码，设密码，填店名、位置和经营类型，三屏建好店直接进后台的开店引导 `/merchant/start`，不用平台审批（见 `docs/MERCHANT_SIGNUP_DESIGN.md`）。新店是“筹备中”：顾客看得到但不能下单。开店引导列出开业前要做的几步（店铺资料、位置和配送范围、5 件上架商品、头像和封面、收款方式、试一单、开始营业），做完自动打勾，“去设置”打开对应页面并一处处高亮提示；“试一单”有试单链接和二维码：店主用自己的手机像顾客一样下一单，再到订单台接单、取消（试单是正常订单，没收款的取消单不进对账；开始营业后试单链接作废）。必做的都做完，店主在引导里点“开始营业”才接单。筹备中的店主登录也先到开店引导。从“我的”进来时号码已经验证过，不用再收验证码。一个手机号只能开一个商家账号，同一个网络一天最多开 3 家（`OTP_DEV_ECHO=true` 时不限）。新开的店有 30 天新店期：店铺短信每天 50 条、图片识别每天 20 张、员工 10 个、上传 500 MB、不能开充值送，商城卡片带“新店”；平台在后台“商户 → 新店巡检”点“看过没问题”就提前结束。平台还可以在“商户 → 自助开店设置”暂停自助开店、改成“开始营业要平台同意”、限定能注册的国家；90 天没开业也没订单的店自动归档，店主登录后一键恢复 | 任意手机号，见下方“短信验证码” |
@@ -60,7 +60,7 @@ docker compose run --rm seed    # 可选：载入演示数据
 | 员工工作台 App（安卓） | App 打开的是这套部署的 `/work` | 员工，主要是骑手（锁屏推送、后台定位） | App 里的登录页只有“员工工作台”，用户名加密码。打包见 `mobile/README.md` 和 `docs/DEPLOY.md` 第 15 节 | 同员工工作台 |
 | 平台管理后台 | `/admin/login`，进入 `/admin/dashboard` | 平台管理员 | 单独的登录页和单独的 Cookie，`/login` 登不进平台后台，平台账号也登不进商家后台 | `admin`。生产环境不要跑 seed，用 `cmd/admin` 创建：`docker compose run --rm -e ADMIN_PASSWORD='强密码' admin`（见 `docs/DEPLOY.md` 第 4 节） |
 
-商家后台常用页面（都用 `/login` 的商家后台身份）：订单台 `/merchant/orders`、代客下单 `/merchant/order/dine` 和 `/merchant/order/delivery`、排队叫号 `/merchant/queue`、桌台 `/merchant/tables`、商品目录 `/merchant/menu`、员工 `/merchant/staff`、角色权限 `/merchant/staff/roles`（只有店主能打开）、骑手状态 `/merchant/riders`、模板 `/merchant/templates`、客户消息 `/merchant/messages`、消息助手设置 `/merchant/assistant`（AI 先接待顾客，见 `docs/MESSAGE_ASSISTANT_DESIGN.md`）。接单员能看到哪些页面由店主在“角色权限”里配置，见 `docs/STAFF_ACCESS_DESIGN.md`。
+商家后台常用页面（都用 `/login` 的商家后台身份）：订单台 `/merchant/orders`、代客下单 `/merchant/order/dine` 和 `/merchant/order/delivery`、排队叫号 `/merchant/queue`、桌台 `/merchant/tables`、商品目录 `/merchant/menu`、员工 `/merchant/staff`、角色权限 `/merchant/staff/roles`（只有店主能打开）、骑手状态 `/merchant/riders`、模板 `/merchant/templates`、客户消息 `/merchant/messages`、消息助手设置 `/merchant/assistant`（AI 先接待顾客，见 `docs/MESSAGE_ASSISTANT_DESIGN.md`）；卖服务的店还有服务订单 `/merchant/service-orders`、排钟板 `/merchant/service-desk`（在等的客人、轮钟推荐、房间床位，`owner11` 足疗店）、预约日历 `/merchant/booking`、排班 `/merchant/schedule`（含资料卡问卷、执照登记）。平台后台“执照审核” `/admin/licences` 按国家设哪类服务店要登记执照、核对店铺交的执照；顾客的资料卡在“我的 → 个人资料和设置 → 我的资料卡” `/me/cards`。接单员能看到哪些页面由店主在“角色权限”里配置，见 `docs/STAFF_ACCESS_DESIGN.md`。
 
 ### 短信验证码
 

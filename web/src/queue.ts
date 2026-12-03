@@ -5,7 +5,8 @@ import { extend, has, isZh, t, tIn, type Locale } from './i18n'
 import { langInfo } from './langs'
 
 export interface QueueSettings {
-  tea: boolean; restaurant: boolean; paused: boolean
+  // service: numbers for a service, waiting for someone or anyone (到店服务, docs/BOOKING_DESIGN.md §9.1)
+  tea: boolean; restaurant: boolean; service: boolean; paused: boolean
   upgrade_minutes: number; call_alert_minutes: number; requeue_after: number; dine_minutes: number
   ready_stay_minutes: number; show_delivery: boolean; show_dine_in: boolean; sms: boolean; media: boolean
 }
@@ -20,6 +21,8 @@ export interface QueueTicket {
   called_table_id: number | null; called_table: string; seated_table_id: number | null; seated_table: string
   seated_at: string | null; session_id: number | null; jump_reason: string; created_at: string; closed_at: string | null
   position: number; est_minutes: number; token?: string
+  // a number for a service: the service, who the guest waits for, who it was called to
+  item_id?: number; service?: string; want_staff?: string; gender?: string; called_staff?: string; order_id?: number
 }
 export interface QueueTable { id: number; name: string; area: string; seats: number; group_id: number
   state: 'free' | 'busy' | 'held'; held_by?: string; opened_at?: string; guests?: number; soon?: boolean }
@@ -39,15 +42,24 @@ export interface QueuePublic {
   preparing?: boolean
   groups: PublicGroup[]; calling: QueueCall[]; skipped: string[]
   settings: { call_alert_minutes: number; requeue_after: number }; now: string
+  // the line for services, when the store takes numbers for them
+  service?: QueueService
+}
+export interface QueueServiceStaff { id: number; name: string; photo: string; gender: string; level_name: string; state: 'free' | 'busy' | 'later'; waiting: number; minutes: number }
+export interface QueueService {
+  staff_word: string; staff_word_en: string; gender_pick: boolean; items: { id: number; name: string; name_en: string; minutes: number; price: number; from: boolean; staff_ids: number[] }[]
+  staff: QueueServiceStaff[]; anyone: number; any_minutes: number
 }
 export interface GuestTicket {
   number: string; letter: string; people: number; source: string; status: string; ahead: number; est_minutes: number
   calls: number; called_at: string | null; table: string; created_at: string; group: PublicGroup; queue: QueuePublic
+  // a number for a service: the service and who the guest waits for ('' anyone); table is then the person it was called to
+  service?: string; want_staff?: string
 }
 export interface PickupNumber { order_id: number; code: string; service_type: string; stage: 'wait' | 'cook' | 'ready'
   since: string; stamp?: string; calls: number; items?: string; leaves_at?: string; can_hand_over: boolean }
 export interface TeaBoard { wait: PickupNumber[]; cook: PickupNumber[]; ready: PickupNumber[]; now: string }
-export interface QueueScreen { id: number; name: string; mode: 'tea' | 'restaurant'; orientation: 'landscape' | 'portrait'
+export interface QueueScreen { id: number; name: string; mode: 'tea' | 'restaurant' | 'service'; orientation: 'landscape' | 'portrait'
   lang: string; lang2: string; paired: boolean; paired_at: string | null; last_seen_at: string | null
   pair_expires_at: string | null; created_at: string }
 

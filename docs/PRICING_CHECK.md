@@ -192,7 +192,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 编号 | 规则 |
 |---|---|
 | BK1 | **预约报价**：服务行的单价 = 约时存下的报价和到店时的现价取低（就是 K5）；报价包括级别差价、规格和加项 |
-| BK2 | **级别价**：指定某人 → 那个人的级别价（这一级没填按基础价），差价作为系统规格（名称是级别名，`sys: level`）进 `options`；不指定 → 基础价，没有级别规格。店里原因换掉顾客指定的人：级别差价按两个人里低的算、去掉点钟费（G2）；顾客要求换成别人，店员点“按新的人算价”才按新的人重算这一行（级别差价 + 点钟费，约时单价跟着改） |
+| BK2 | **级别价**：指定某人 → 那个人的级别价（这一级没填按基础价），差价作为系统规格（名称是级别名，`sys: level`）进 `options`；不指定 → 基础价，没有级别规格。**店里按轮钟派的人（排钟板、取号上钟，`by_store`）和不指定一样**：基础价、没有级别规格、没有点钟费，不算点钟（样例 S45）。店里原因换掉顾客指定的人：级别差价按两个人里低的算、去掉点钟费（G2）；顾客要求换成别人，店员点“按新的人算价”才按新的人重算这一行（级别差价 + 点钟费，约时单价跟着改） |
 | BK4 | **快照**：级别差价、点钟费都在 `options` 里，退货、按商品退款按快照，不读服务和级别现在的价格 |
 | G1 | **时长档和加项**：时长档、加项（来自选项模板）是普通规格，按现有规格加价；它们带的“加几分钟”（`extra_min`）只排时间，不进金额 |
 | G2 | **点钟费**：指定服务人员的服务行加点钟费（门店设置，服务上可以另设），作为系统规格（“点钟”，`sys: chosen`）进快照；加钟行不收；店里原因换掉了顾客指定的人，这一行去掉点钟费 |
@@ -236,7 +236,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 26 | 客户群（docs/CUSTOMER_GROUP_DESIGN.md 第 13 节）：群券（进群礼、群专享、限时抢券）和店铺券同一套，是 `coupon_batches` 里 `source='group'` 的一批，只经 `issueCoupon` 发、走同一个结算和计价引擎，叠加顺序、门槛算法（减完商品活动后的商品金额，D2）都不变；群里领的和店铺页领的同样的券，同一购物车下单金额逐项一样；退群后已经领的券照样能用；限时抢券 100 人同时抢 30 张正好发出 30 张；接龙单就是普通预约单：接龙只拦（不在群里、截止、时间或外卖自取不符、满了），不改金额，同一购物车接龙和不接龙金额逐项一样，加单、退货、取消照常算，接龙结束后订单金额不变 | 样例 S29、S30；`TestPricingSampleS29_GroupJoinGift`、`TestPricingSampleS30_GroupRushAndGift`、`TestGroupRushAtOnce`、`TestGroupRelayMoney` |
 | 27 | 订单种类（docs/ORDER_KIND_DESIGN.md，规则 K）：同一家店商品订单和服务订单的活动互不串，服务活动再划算也不上商品订单（配送、自取）；服务活动只在服务订单（试算选“服务订单”）出现，不收包装费和服务费；只给服务订单的券在商品订单上不列、不用，“都可以”的券照常用，顾客的券留着领到时批次写的种类；免配送费券不能给服务订单；订单种类改不了；经营方式（卖商品 / 卖服务 / 都卖）保存和校验 | 样例 S37；`TestPricingSampleS37_KindsNeverMix`、`TestServiceOffersStayOffGoodsOrders`、`TestCouponsByOrderKind`、`TestOrderKindNeverChanges`、`TestStoreModes` |
 | 28 | 选项模板（docs/OPTION_TEMPLATE_DESIGN.md，规则 T）：会加钱的模板套到商品上变成规格组、改模板商品跟着变（id 不变）、一样选几份按加价 × 份数、不允许多份时同一选项选两次被拒；不加钱的模板只有标签、价钱改不成非 0；商品备注每家店都有、拿不掉、在最后、字数超了被拒、备注不同分两行钱一样；改模板后已下的单不变；Excel“选项模板”列；翻译一次、商品上的拷贝不另翻。第二批：单个商品改价不被模板覆盖、恢复跟模板、隐藏选项不能少于必选数、只能改自己会加钱的模板；整单备注按经营方式给（结算、代客下单、堂食扫码），不在这个方式的、单选选两个被拒，选不选金额一样，堂食每轮加的只记一次；默认选中、加几分钟不改钱；行业示例和开店自动带 | 样例 S38、S39；`TestPricingSampleS38_OptionTemplates`、`TestFreeTemplatesOnOrders`、`TestPricedTemplates`、`TestItemNote`、`TestStarterTemplatesAndTranslation`、`TestTemplatesInMenuImport`、`TestPricingSampleS39_ItemPrice`、`TestOrderNotesForTheWholeOrder`、`TestTimedChoicesAndPresets`、`TestIndustryExamples` |
-| 29 | 服务订单（规则 K5–K7、BK、G）：指定 / 不指定（级别差价是系统规格）、约时预计金额按服务那天挑活动、到店取低（报价和现价）、当场加项目按现价、两位一张单、时长档和加项、点钟费、加钟、房费行（约好就有，店里免费升级按约时房费，换到大厅去掉）、顾客自己改约重选活动、店里改约留旧活动、店里停了的活动结账仍按条款给、服务订单里卖商品进服务活动门槛；取消和爽约不算销售、不占活动名额，撤销爽约再结账才算；同一时间同一个人只能约给一位（并发）；结账前看到的金额（券 + 结账打折）就是结账收的 | 样例 S37 (b)(c)、S40–S44；`TestPricingSampleS40_DirectorAndAnyone`、`TestPricingSampleS41_QuoteOrToday`、`TestPricingSampleS42_TwoGuestsAndMoreTime`、`TestPricingSampleS43_PrivateRoom`、`TestPricingSampleS44_EstimateAndCheckIn`、`TestPricingSampleS37_ServiceOrders`、`TestCancelledBookingIsNoSale`、`TestBookingRace`、`TestServiceCheckoutPreviewIsWhatIsPaid` |
+| 29 | 服务订单（规则 K5–K7、BK、G）：指定 / 不指定（级别差价是系统规格）、到店取号上钟（按现价，轮钟派的人按不指定、点名的按指定）、约时预计金额按服务那天挑活动、到店取低（报价和现价）、当场加项目按现价、两位一张单、时长档和加项、点钟费、加钟、房费行（约好就有，店里免费升级按约时房费，换到大厅去掉）、顾客自己改约重选活动、店里改约留旧活动、店里停了的活动结账仍按条款给、服务订单里卖商品进服务活动门槛；取消和爽约不算销售、不占活动名额，撤销爽约再结账才算；同一时间同一个人只能约给一位（并发）；结账前看到的金额（券 + 结账打折）就是结账收的 | 样例 S37 (b)(c)、S40–S45；`TestPricingSampleS45_RotationAndNumbers`、`TestPricingSampleS40_DirectorAndAnyone`、`TestPricingSampleS41_QuoteOrToday`、`TestPricingSampleS42_TwoGuestsAndMoreTime`、`TestPricingSampleS43_PrivateRoom`、`TestPricingSampleS44_EstimateAndCheckIn`、`TestPricingSampleS37_ServiceOrders`、`TestCancelledBookingIsNoSale`、`TestBookingRace`、`TestServiceCheckoutPreviewIsWhatIsPaid` |
 
 ---
 
@@ -768,7 +768,19 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 - 对照：顾客自己改约到别的日子：价钱仍是快照 **1,050.00**；活动清掉重选 → A → 应付 **950.00**，税 **101.79**
 - 对照：店里改约：留 B → 应付 **900.00**
 
-S40–S44 的引擎部分都写进了 `TestPricingCheckSamples`（S43、S44 各两组）；每个数都另用独立的 Python 分数脚本复核过（先向下取整，差的几分按小数从大到小补，一样大先补前面的行；逢 5 进），一分不差。
+### S45 到店取号：轮钟派的人按不指定算，点名的按指定算（真库测试 `TestPricingSampleS45_RotationAndNumbers`，规则 BK2、G2、G4，服务第二批 R-S1）
+
+样例按摩店**含税 12%**，全身推拿 600.00（必选规格“60 分钟”+0），高级技师级别价 700.00，点钟费 50.00。服务活动“满 1,000 减 100”。客人在门口扫码取号（到店服务），前台在排钟板上点“上钟”，系统按号开一张到店服务订单，价钱按**现价**（不是预约，没有报价）。
+
+- (a) A001，全身推拿，**谁都行**。轮钟推荐 Lily（高级技师），前台确认上钟。人是**店里派的**，不是客人点的 → 按不指定：基础价 **600.00**，没有级别规格、没有点钟费；小计 600.00 < 1,000 没有满减；税 = 600.00 × 12/112 = 64.285… → **64.29**；应付 **600.00**
+- (b) A002，两位：第 1 位**点名 Mei**（技师，没有级别价），第 2 位谁都行（店里派 Tom）
+  - 第 1 位 = 600.00 + 点钟 50.00 = **650.00**；第 2 位 **600.00**；小计 1,250.00
+  - 满减 100.00 按 650 : 600 分：52.00 / 48.00 正好；净额 **598.00 / 552.00**，合计 1,150.00
+  - 税 = 1,150.00 × 12/112 = 123.214… → **123.21**；按净额分 64.0692…、59.1408… → 123.20 差 1 分，第 1 位小数大 → **64.07 / 59.14**
+  - 应付 **1,150.00**
+- 上钟、第 2 位上钟、结账每步 `checked`；排钟板上 Lily、Tom 各记一位“轮钟客”，Mei 记一位“点钟客”（点钟不占轮）
+
+S40–S45 的引擎部分都写进了 `TestPricingCheckSamples`（S43、S44、S45 各两组）；每个数都另用独立的 Python 分数脚本复核过（先向下取整，差的几分按小数从大到小补，一样大先补前面的行；逢 5 进），一分不差。
 
 S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也写进了 `TestPricingCheckSamples`；S31–S34 的每个数都另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差。
 

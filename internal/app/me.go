@@ -321,7 +321,7 @@ type MyReview struct {
 }
 
 func (a *App) MyReviews(ctx context.Context, customerID int64) ([]MyReview, error) {
-	rows, err := a.DB.Query(ctx, `SELECT r.id, r.order_id, r.display_name, r.rating, r.taste, r.packaging, r.delivery,
+	rows, err := a.DB.Query(ctx, `SELECT r.id, r.order_id, r.display_name, r.rating, COALESCE(r.taste, 0), COALESCE(r.packaging, 0), r.delivery,
 		r.comment, r.created_at, o.token_nonce, `+brandRefCols+`
 		FROM reviews r JOIN orders o ON o.id = r.order_id JOIN branches b ON b.id = r.branch_id JOIN brands br ON br.id = r.brand_id
 		WHERE o.customer_id=$1 ORDER BY r.id DESC LIMIT 100`, customerID)

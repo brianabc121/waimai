@@ -16,6 +16,7 @@ import './manualStrings'
 import LangsButton from './LangsButton.vue'
 import './langsStrings'
 import ItemServiceFields from './service/ItemServiceFields.vue'
+import './service/svcStrings2'
 
 // services: the store sells services, so a new item may be one; kind: what a new item is.
 const props = defineProps<{ item: Item | null; categoryId?: number; cats: { id: number; name: string }[]; stations: Station[]; cur: string; base: string; platforms?: BranchPlatform[]
@@ -137,7 +138,8 @@ async function save() {
     emit('saved')
   } catch (e) {
     error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' })
-      : e instanceof ApiError && e.code === 'TEMPLATE_TOO_FEW' ? t('ot.too_few', { title: e.details?.title ?? '' }) : (e as Error).message
+      : e instanceof ApiError && e.code === 'TEMPLATE_TOO_FEW' ? t('ot.too_few', { title: e.details?.title ?? '' })
+      : e instanceof ApiError && e.code === 'SERVICE_WORDS' ? t('bk.svc_words', { words: ((e.details?.words ?? []) as string[]).join('、') }) : (e as Error).message
   } finally { busy.value = false }
 }
 </script>

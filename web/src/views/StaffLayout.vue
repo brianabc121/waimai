@@ -29,6 +29,7 @@ import { postBadge, postsNew } from '../posts'
 import { deskBadge } from '../groups'
 import './groups/deskStrings'
 import './service/svcStrings'
+import './service/svcStrings2'
 import { hireBadge, hireNew } from '../hiring'
 import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
@@ -54,11 +55,11 @@ const hireOnlyPage = (path: string) => HIRE_ONLY_PAGES.some(x => path === x || p
 // The pages of goods orders (docs/ORDER_KIND_DESIGN.md §8.1): ordering, the
 // goods orders, the kitchen, tables, delivery. A store that only sells
 // services has none of them; stored value is sold at the desk either way.
-const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/queue', '/merchant/orders', '/merchant/progress',
+const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merchant/order/platform', '/merchant/orders', '/merchant/progress',
   '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
 const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
 // and the pages of service orders (§8.2), for a store that sells services
-const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/booking', '/merchant/schedule']
+const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/merchant/booking', '/merchant/schedule']
 const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path.startsWith(x + '/'))
 const show = (path: string) => {
   if (hireOnly.value && !hireOnlyPage(path)) return false
@@ -94,7 +95,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // Menu groups with pages under them fold; all start folded except the one the
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
-  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/booking', '/merchant/schedule'],
+  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
@@ -303,6 +304,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
               :aria-label="t(isOpen('svc') ? 'nav.collapse' : 'nav.expand')" data-testid="nav-svc-fold" @click="toggleGrp('svc')"><i class="caret"></i></button>
           </div>
           <template v-if="isOpen('svc')">
+            <router-link to="/merchant/service-desk" class="navsub" data-testid="nav-service-desk">{{ t('bk.dk.title') }}</router-link>
             <router-link to="/merchant/booking" class="navsub" data-testid="nav-booking">{{ t('bk.cal.nav') }}</router-link>
             <router-link to="/merchant/schedule" class="navsub" data-testid="nav-schedule">{{ t('bk.sch.nav') }}</router-link>
           </template>

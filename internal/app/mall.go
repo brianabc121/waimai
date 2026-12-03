@@ -188,7 +188,7 @@ const mallStoreSQL = `SELECT b.id,
 // mallListedSQL is a store (b, of the merchant m) the mall lists.
 const mallListedSQL = `b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active'
 		AND b.mall_listed AND NOT b.mall_hidden AND b.opened_at IS NOT NULL AND (b.delivery_enabled OR b.pickup_enabled)
-		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `)`
+		AND (m.source <> 'self' OR ` + selfStoreReadySQL + `) AND ` + licensedSQL
 
 // mallCandidateCap is how many stores one listing looks at.
 var mallCandidateCap = 1000

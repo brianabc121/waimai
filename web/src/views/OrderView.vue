@@ -26,6 +26,8 @@ import { couponTitle, lastDay } from '../coupons'
 import '../voids'
 import { chatEnabled } from '../chat'
 import ServiceOrderCard from './service/ServiceOrderCard.vue'
+import OrderCardsBox from './service/OrderCardsBox.vue'
+import './service/svcStrings2'
 import '../orderKind'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
@@ -68,7 +70,8 @@ const stepIndex = computed(() => {
   return steps.value.indexOf(s === 'rider_arrived' ? 'out_for_delivery' : s === 'scheduled' ? 'preparing' : s)
 })
 const closed = computed(() => closedStatus(status.value))
-const finished = computed(() => isFinished(status.value))
+// a service order is finished when it is paid (svc_done)
+const finished = computed(() => isFinished(status.value) || status.value === 'svc_done')
 const onTheWay = computed(() => !!order.value?.delivery && ['out_for_delivery', 'rider_arrived'].includes(status.value))
 const hint = computed(() => closed.value ? (order.value?.close_reason ? `${t('reason')}: ${reasonText(order.value.close_reason)}` : t('od.h.closed'))
   : finished.value ? t('od.thanks') : t('od.h.' + status.value))
@@ -95,6 +98,8 @@ async function back() {
 // ---- the review of a finished order ----
 const review = ref<OrderReview | null>(null)
 const rv = reactive({ open: false, rating: 0, taste: 0, packaging: 0, delivery: 0, comment: '', busy: false, error: '' })
+// a service order: stars for the store and, if they like, for each person who served (§10.3 of BOOKING_DESIGN)
+const staffStars = reactive<Record<number, number>>({})
 const reviewCard = ref<HTMLElement>()
 watch(finished, async on => {
   if (!on) return
@@ -111,7 +116,7 @@ watch(finished, async on => {
   share.value = (await tagOrders().catch(() => [])).find(o => o.order_id === id && o.open) ?? null
 }, { immediate: true })
 const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: String(share.value.order_id), city: String(share.value.plaza_id) } }) }
-const scores = computed(() => ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery'] : [])] as ('rating' | 'taste' | 'packaging' | 'delivery')[])
+const scores = computed(() => (review.value?.service ? ['rating'] : ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery'] : [])]) as ('rating' | 'taste' | 'packaging' | 'delivery')[])
 const scoreLabel = { rating: 'rv.overall', taste: 'sf.taste', packaging: 'sf.packaging', delivery: 'sf.delivery_score' }
 function quickRate(n: number) { rv.rating = n; rv.open = true }
 async function submitReview() {
@@ -119,7 +124,8 @@ async function submitReview() {
   rv.busy = true; rv.error = ''
   try {
     review.value = await post<OrderReview>(`/customer/orders/${props.token}/review`,
-      { rating: rv.rating, taste: rv.taste, packaging: rv.packaging, delivery: rv.delivery, comment: rv.comment })
+      { rating: rv.rating, taste: rv.taste, packaging: rv.packaging, delivery: rv.delivery, comment: rv.comment,
+        staff: Object.entries(staffStars).filter(([, n]) => n > 0).map(([id, n]) => ({ staff_id: Number(id), stars: n })) })
   } catch (e) { rv.error = (e as Error).message }
   rv.busy = false
 }
@@ -234,6 +240,7 @@ async function copyNo() {
         <div class="od-col">
           <!-- where it is, and what can be done about it -->
           <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
+          <OrderCardsBox v-if="isSvc && ['pending', 'booked', 'arrived', 'in_service'].includes(order.service!.status)" :token="token" :name="order.customer_name" />
           <section v-else class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
             <div class="od-state">
               <span class="od-stateic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="stateIcon" /></svg></span>
@@ -325,12 +332,17 @@ async function copyNo() {
                 <span>{{ t(scoreLabel[k]) }}</span>
                 <span class="starpick"><button v-for="n in 5" :key="n" type="button" :class="{ on: n <= rv[k] }" :aria-label="`${n}`" @click="rv[k] = n">★</button></span>
               </div>
+              <div v-for="p in review?.staff ?? []" :key="p.id" class="od-line" data-testid="review-staff" :data-name="p.name">
+                <span>{{ p.name }} <small class="muted">{{ t('bk.rv.optional') }}</small></span>
+                <span class="starpick"><button v-for="n in 5" :key="n" type="button" :class="{ on: n <= (staffStars[p.id] ?? 0) }" :aria-label="`${n}`" @click="staffStars[p.id] = n">★</button></span>
+              </div>
               <textarea v-model="rv.comment" rows="3" maxlength="500" :placeholder="t('rv.comment_ph')"></textarea>
               <button class="btn primary block" :disabled="rv.busy">{{ t('rv.submit') }}</button>
             </form>
           </section>
           <section v-else-if="review?.review" class="od-card od-rate" data-testid="review-done">
             <div class="od-line"><h2>{{ t('rv.done') }}</h2><span class="starpick static"><i v-for="n in 5" :key="n" :class="{ on: n <= review.review.rating }">★</i></span></div>
+            <div v-for="p in (review.review.staff ?? []).filter(x => x.stars)" :key="p.id" class="od-line small"><span>{{ p.name }}</span><span class="starpick static"><i v-for="n in 5" :key="n" :class="{ on: n <= p.stars }">★</i></span></div>
             <p v-if="review.review.comment" style="white-space:pre-wrap">{{ review.review.comment }}</p>
             <p class="muted small">{{ t('rv.shown_as', { name: review.review.display_name }) }}</p>
           </section>

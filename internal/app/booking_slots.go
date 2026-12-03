@@ -41,6 +41,14 @@ type ServiceLineInput struct {
 	// service's own; ResourceID, staff only, a room itself.
 	RoomKindID int64 `json:"room_kind_id"`
 	ResourceID int64 `json:"resource_id"`
+	// ByStore, staff only: StaffID is who the store gave the guest (the
+	// rotation, 轮钟), not someone the guest asked for: no level price and no
+	// fee for asking (BK2, G2), as for "anyone".
+	ByStore bool `json:"by_store"`
+	// CardID is the profile card the service is for (the pet, the car);
+	// CardName makes a new card with only a name, filled in later.
+	CardID   int64  `json:"card_id"`
+	CardName string `json:"card_name"`
 	// keepRoom: a line moved on its own to someone else keeps its room.
 	keepRoom bool
 }
@@ -254,7 +262,14 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 			if l.RoomKindID != 0 && !set.RoomPick {
 				l.RoomKindID = 0
 			}
-			l.ResourceID = 0
+			l.ResourceID, l.ByStore = 0, false
+		}
+		l.CardName = strings.TrimSpace(l.CardName)
+		if len([]rune(l.CardName)) > 30 {
+			return ErrValidation("text too long")
+		}
+		if l.ByStore && l.StaffID == 0 {
+			l.ByStore = false
 		}
 		for _, id := range []int64{l.StaffID, l.Staff2ID} {
 			if id == 0 {
@@ -399,7 +414,7 @@ func (bk *bookBook) placeStaff(p *planLine, day time.Time, taken *[]busySpan) bo
 			}
 		}
 		p.staff = append(p.staff, pick.ID)
-		p.chosen = append(p.chosen, asked[k] != 0)
+		p.chosen = append(p.chosen, asked[k] != 0 && !(k == 0 && p.in.ByStore))
 		for _, seg := range p.segments() {
 			*taken = append(*taken, busySpan{staff: pick.ID, from: seg[0], to: seg[1], kind: "do"})
 		}

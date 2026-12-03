@@ -82,6 +82,8 @@ export const router = createRouter({
     { path: '/me/addresses', component: () => import('./views/me/MeAddresses.vue') },
     { path: '/me/favorites', component: () => import('./views/me/MeFavorites.vue') },
     { path: '/me/memories', component: () => import('./views/me/MeMemories.vue') },
+    // the cards stores keep about the customer, their pets and cars (资料卡, docs/SERVICE_DESIGN.md §5.8)
+    { path: '/me/cards', component: () => import('./views/me/MeCards.vue') },
     { path: '/me/support', component: () => import('./views/me/MeSupport.vue') },
     { path: '/me/reviews', component: () => import('./views/me/MeReviews.vue') },
     // the messages (docs/IM_UX_DESIGN.md §5): every conversation in one list,
@@ -155,6 +157,8 @@ export const router = createRouter({
         // service orders (docs/ORDER_KIND_DESIGN.md §8.2), the booking calendar and the schedule
         { path: 'service-orders', component: () => import('./views/service/ServiceOrdersView.vue') },
         { path: 'booking', component: () => import('./views/service/ServiceCalendar.vue') },
+        // the desk: who is next, the rooms, the guests waiting (排钟板, docs/SERVICE_DESIGN.md §5.7)
+        { path: 'service-desk', component: () => import('./views/service/ServiceDeskView.vue') },
         { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },
@@ -225,6 +229,7 @@ export const router = createRouter({
         { path: 'domains', component: () => import('./views/admin/AdminDomains.vue'), meta: { title: 'ad.dom.nav' } },
         { path: 'platforms', component: () => import('./views/admin/AdminPlatforms.vue'), meta: { title: 'ad.pf.nav' } },
         { path: 'pay-methods', component: () => import('./views/admin/AdminPayMethods.vue'), meta: { title: 'ad.pay' } },
+        { path: 'licences', component: () => import('./views/admin/AdminLicences.vue'), meta: { title: 'ad.lc.nav' } },
         { path: 'stored', component: () => import('./views/admin/AdminStored.vue'), meta: { title: 'ad.sv.nav' } },
         { path: 'ledger', component: () => import('./views/admin/AdminLedger.vue'), meta: { title: 'wl.title' } },
         { path: 'support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'ad.support' } },

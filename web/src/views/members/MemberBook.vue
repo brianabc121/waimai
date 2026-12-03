@@ -7,7 +7,8 @@ import AddrText from '../AddrText.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, put } from '../../api'
 import { has, money, t } from '../../i18n'
-import { session } from '../../session'
+import { session, sellsServices } from '../../session'
+import MemberServiceBox from './MemberServiceBox.vue'
 import OxPager from '../OxPager.vue'
 import '../../officeStrings'
 import '../manualStrings'
@@ -297,6 +298,8 @@ async function save() {
             </div>
             <p v-if="open.m.stats.favorites.length" class="small">{{ t('vo.fav', { s: open.m.stats.favorites.join('、') }) }}</p>
           </template>
+
+          <MemberServiceBox v-if="!admin && sellsServices()" :key="open.m.id" :no="open.m.no" :brand="open.m.brand_id || brandPick" :currency="open.m.currency" />
 
           <h3>{{ t('sm.d.orders') }}</h3>
           <div v-if="!open.orders.length" class="muted small">{{ t('sm.d.no_orders') }}</div>

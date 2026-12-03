@@ -43,6 +43,9 @@ const (
 var cardKinds = map[string]bool{
 	"item": true, "promo": true, "coupon": true, "tier": true, "store": true, "order": true, "mycoupon": true,
 	"pcoupon": true, "loc": true, "group": true, "listing": true, "job": true, "news": true,
+	// a booking card (docs/BOOKING_DESIGN.md §13): a service, with the
+	// person (B) when the store means them, and its next free times
+	"svc": true,
 }
 
 // cardsFor says which cards each side may send (§5.1): a customer their
@@ -51,8 +54,8 @@ var cardKinds = map[string]bool{
 // given the customer (§7.4).
 var cardsFor = map[string][]string{
 	"customer": {"item", "coupon", "mycoupon", "order", "loc", "listing", "news"},
-	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job"},
-	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news"},
+	"store":    {"item", "promo", "coupon", "tier", "store", "order", "group", "job", "svc"},
+	"platform": {"item", "promo", "coupon", "tier", "store", "order", "pcoupon", "listing", "job", "news", "svc"},
 }
 
 // readCards checks a message's cards have the shape this system knows: 1 to
@@ -72,7 +75,7 @@ func readCards(in []CardRef) ([]CardRef, error) {
 		if c.K != in[0].K {
 			return nil, ErrValidation("a message holds cards of one kind")
 		}
-		if c.K != "item" && c.K != "store" {
+		if c.K != "item" && c.K != "store" && c.K != "svc" {
 			c.B = 0
 		}
 		c.P = 0
@@ -211,6 +214,8 @@ func (a *App) cardSendable(ctx context.Context, q Querier, s cardScope, r CardRe
 		err = q.QueryRow(ctx, jobSendableSQL, r.ID, scope).Scan(&ok)
 	case "news": // news_read.go
 		err = q.QueryRow(ctx, newsSendableSQL, r.ID).Scan(&ok)
+	case "svc": // a service on sale, and the person when named (cards_service.go)
+		err = q.QueryRow(ctx, svcSendableSQL, r.ID, scope, r.B).Scan(&ok)
 	case "pcoupon":
 		// the platform tells a customer about a coupon of a manual batch it
 		// gave them (GivePlatformCoupon): the card never gives one itself
@@ -313,6 +318,13 @@ type CardView struct {
 	// a customer group: how many are in it and the code that joins it
 	Members int    `json:"members,omitempty"`
 	Code    string `json:"code,omitempty"`
+	// a service order (OrderKind service, StartsAt its time, Name its
+	// services) and a booking card (Staff the person, Minutes how long,
+	// Slots the next free times to tap)
+	OrderKind string    `json:"order_kind,omitempty"`
+	Staff     string    `json:"staff,omitempty"`
+	Minutes   int       `json:"minutes,omitempty"`
+	Slots     []SlotDay `json:"slots,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -336,7 +348,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		if !cardKinds[r.K] || r.ID <= 0 {
 			continue
 		}
-		if r.K != "item" && r.K != "store" {
+		if r.K != "item" && r.K != "store" && r.K != "svc" {
 			r.B = 0
 		}
 		r.P = 0
@@ -357,6 +369,7 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 		{"item", a.viewItems}, {"promo", a.viewPromos}, {"coupon", a.viewClaims}, {"tier", a.viewTiers},
 		{"store", a.viewStores}, {"order", a.viewOrders}, {"mycoupon", a.viewMyCoupons}, {"pcoupon", a.viewPlatformCoupons}, {"loc", a.viewLocations},
 		{"group", a.viewGroupCards}, {"listing", a.viewListings}, {"job", a.viewJobs}, {"news", a.viewNews},
+		{"svc", a.viewServiceCards},
 	}
 	for _, s := range steps {
 		if cs := byKind[s.k]; len(cs) > 0 {
@@ -764,10 +777,17 @@ func (a *App) viewOrders(ctx context.Context, v CardViewer, cs []*CardView, lang
 		var acc, ful, store string
 		var nonce []byte
 		var at time.Time
+		var svcStatus *string
+		var starts *time.Time
+		var services []string
 		err := a.DB.QueryRow(ctx, `SELECT o.branch_id, o.brand_id, o.customer_id, o.public_no, o.acceptance_status, o.fulfillment_status, o.created_at,
-				o.total, o.currency, o.token_nonce, COALESCE(br.name, b.name), COALESCE(br.slug, b.slug), COALESCE(br.color, '')
+				o.total, o.currency, o.token_nonce, COALESCE(br.name, b.name), COALESCE(br.slug, b.slug), COALESCE(br.color, ''),
+				o.kind, o.service_status, o.starts_at,
+				COALESCE((SELECT array_agg(i.name ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id AND o.kind = 'service'
+					AND i.line_kind = 'service' AND i.prep_status <> 'cancelled'), '{}')
 			FROM orders o JOIN branches b ON b.id=o.branch_id LEFT JOIN brands br ON br.id=o.brand_id WHERE o.id=$1`, c.ID).
-			Scan(&bid, &brand, &customer, &c.PublicNo, &acc, &ful, &at, &c.Total, &c.Currency, &nonce, &store, &c.Slug, &c.BrandColor)
+			Scan(&bid, &brand, &customer, &c.PublicNo, &acc, &ful, &at, &c.Total, &c.Currency, &nonce, &store, &c.Slug, &c.BrandColor,
+				&c.OrderKind, &svcStatus, &starts, &services)
 		if isNoRows(err) {
 			continue
 		}
@@ -789,6 +809,9 @@ func (a *App) viewOrders(ctx context.Context, v CardViewer, cs []*CardView, lang
 			}
 		}
 		c.Store, c.Status, c.CreatedAt, c.State = store, DisplayStatus(acc, ful), &at, "ok"
+		if c.OrderKind == KindService && svcStatus != nil {
+			c.Status, c.StartsAt, c.Name = "svc_"+*svcStatus, starts, strings.Join(services, " + ")
+		}
 	}
 	return nil
 }

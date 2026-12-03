@@ -25,6 +25,9 @@ type QueueSettings struct {
 	// Which modes the store uses.
 	Tea        bool `json:"tea"`
 	Restaurant bool `json:"restaurant"`
+	// Service: guests take a number for a service and someone or anyone
+	// (到店服务, docs/BOOKING_DESIGN.md §9.1).
+	Service bool `json:"service"`
 	// Paused stops new tickets; numbers already taken are still called.
 	Paused bool `json:"paused"`
 	// UpgradeMinutes: how long the head of a smaller group must have waited
@@ -181,8 +184,8 @@ func (in *QueueScreenInput) clean() error {
 	if len([]rune(in.Name)) > 40 {
 		return ErrValidation("name too long")
 	}
-	if in.Mode != "tea" && in.Mode != "restaurant" {
-		return ErrValidation("mode must be tea or restaurant")
+	if in.Mode != "tea" && in.Mode != "restaurant" && in.Mode != "service" {
+		return ErrValidation("mode must be tea, restaurant or service")
 	}
 	if in.Orientation == "" {
 		in.Orientation = "landscape"

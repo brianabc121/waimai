@@ -135,11 +135,16 @@ export interface Crop { x: number; y: number; w: number; h: number }
 // A promotional picture, GIF or video at the top of the store page.
 export interface PromoMedia { id: number; kind: 'image' | 'gif' | 'video'; url: string; poster_url: string; title: string; title_tr?: string
   crop: Crop; trim_start: number; trim_end: number; active: boolean; size: number; created_at: string }
-export interface ReviewSummary { count: number; average: number; taste: number; packaging: number; delivery: number }
+export interface ReviewSummary { count: number; average: number; taste: number; packaging: number; delivery: number
+  // reviews of goods orders: a store that only serves has none, and taste and packaging are hidden
+  goods?: number }
 export interface Review { id: number; display_name: string; rating: number; taste: number; packaging: number; delivery: number | null
-  comment: string; created_at: string; items: { name: string; name_en: string }[] }
+  comment: string; created_at: string; items: { name: string; name_en: string }[]
+  // a service order's people and their stars (0 = none given)
+  staff?: ReviewStaff[] }
+export interface ReviewStaff { id: number; name: string; photo: string; stars: number }
 export interface ReviewPage { summary: ReviewSummary; reviews: Review[]; more: boolean }
-export interface OrderReview { can_review: boolean; review: Review | null }
+export interface OrderReview { can_review: boolean; review: Review | null; service?: boolean; staff?: ReviewStaff[] }
 export interface StoreReport { id: number; branch_id: number; branch_name: string; reason: string; detail: string; contact: string; created_at: string }
 export interface Totals {
   subtotal: number; packaging_fee: number; delivery_fee: number; service_charge: number

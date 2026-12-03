@@ -1,0 +1,247 @@
+package app
+
+import (
+	"context"
+	"math"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// "到店服务" in the marketplace (docs/BOOKING_DESIGN.md §13): stores that
+// take bookings (hair, nails, skin, massage, pets…), nearest first, each
+// card saying when it has a free time ("今天 15:30 有空") and what its
+// services start from ("₱300 起"). They are not in the delivery list unless
+// they deliver too; the licence rules of their country apply (§9 of
+// SERVICE_DESIGN).
+
+// MallServiceQuery is what the customer asks for.
+type MallServiceQuery struct {
+	At *LatLng
+	// Listing by city instead of around a point.
+	CountryCode, City string
+	// Industry narrows to a kind (hair, nails, skin, massage, pet).
+	Industry string
+	Lang     string
+}
+
+// MallService is one store card of the list.
+type MallService struct {
+	Slug      string   `json:"slug"`
+	Name      string   `json:"name"`
+	NameEn    string   `json:"name_en"`
+	NameTr    string   `json:"name_tr,omitempty"`
+	LogoURL   string   `json:"logo_url"`
+	CoverURL  string   `json:"cover_url"`
+	Tagline   string   `json:"tagline"`
+	Industry  string   `json:"industry"`
+	City      string   `json:"city"`
+	District  string   `json:"district"`
+	Currency  string   `json:"currency"`
+	DistanceM *int     `json:"distance_m"`
+	Rating    *float64 `json:"rating"`
+	Reviews   int      `json:"reviews"`
+	// FromPrice is the lowest price of the services guests book themselves ("₱300 起").
+	FromPrice int64 `json:"from_price"`
+	Staff     int   `json:"staff"`
+	// NextFree is the first time a guest can book its first service, today
+	// or tomorrow ("15:30"), on NextDay; "" when neither has one.
+	NextFree string `json:"next_free"`
+	NextDay  string `json:"next_day"`
+	Today    bool   `json:"today"`
+	// Licensed names the store's checked licences.
+	Licensed []string `json:"licensed"`
+
+	branch *Branch
+	item   int64
+}
+
+// mallServiceMax is how many cards one list has; the first few say when
+// they are free (it takes a look at each one's diary).
+const (
+	mallServiceMax  = 60
+	mallServiceFree = 20
+	freeCacheTTL    = time.Minute
+)
+
+// freeCache keeps a store's first free time for a minute: the list is read
+// often and a diary does not change that fast.
+var freeCache sync.Map // "branch:item" → freeAt
+
+type freeAt struct {
+	day, at string
+	until   time.Time
+}
+
+// MallServices lists the stores that take bookings around a spot or in a city.
+func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallService, error) {
+	if q.Industry != "" && industryByKey(q.Industry) == nil {
+		return nil, ErrValidation("not a kind of service store")
+	}
+	where := ""
+	args := []any{q.Industry}
+	order := "b.id"
+	if q.At != nil {
+		at := *q.At
+		if !validLatLng(at) {
+			return nil, ErrValidation("invalid coordinates")
+		}
+		lngReach := mallReachDeg / math.Max(0.2, math.Cos(at[0]*math.Pi/180))
+		where = `b.lat BETWEEN $2 AND $3 AND b.lng BETWEEN $4 AND $5`
+		order = `power(b.lat - $6, 2) + power((b.lng - $7) * $8, 2), b.id`
+		args = append(args, at[0]-mallReachDeg, at[0]+mallReachDeg, at[1]-lngReach, at[1]+lngReach, at[0], at[1], math.Cos(at[0]*math.Pi/180))
+	} else {
+		if q.CountryCode == "" && q.City == "" {
+			return nil, ErrValidation("a position or a city is required")
+		}
+		where = `upper(b.country_code) = upper($2) AND ($3 = '' OR b.city = $3)`
+		args = append(args, q.CountryCode, q.City)
+	}
+	rows, err := a.DB.Query(ctx, `SELECT b.id, coalesce(t.published->>'logo_url', ''), coalesce(t.published->>'cover_url', ''), b.tagline,
+		(SELECT min(i.price) FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
+			AND i.online_bookable),
+		(SELECT i.id FROM menu_items i WHERE i.branch_id = b.id AND i.kind = 'service' AND i.published AND NOT i.archived
+			AND i.online_bookable ORDER BY i.price, i.id LIMIT 1),
+		(SELECT count(*) FROM service_staff s WHERE s.branch_id = b.id AND s.active AND s.online),
+		(SELECT count(*) FROM reviews r WHERE r.branch_id = b.id),
+		coalesce((SELECT round(avg(r.rating), 1) FROM reviews r WHERE r.branch_id = b.id), 0)::float8
+		FROM branches b JOIN merchants m ON m.id = b.merchant_id
+		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
+		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
+			AND b.opened_at IS NOT NULL AND 'visit' = ANY (b.service_modes) AND `+licensedSQL+`
+			AND ($1 = '' OR b.business_type = $1) AND `+where+`
+		ORDER BY `+order+` LIMIT 200`, args...)
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		logo, cover, tag string
+		from, item       *int64
+		staff, reviews   int
+		rating           float64
+	}
+	byID := map[int64]found{}
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		var f found
+		if err := rows.Scan(&id, &f.logo, &f.cover, &f.tag, &f.from, &f.item, &f.staff, &f.reviews, &f.rating); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if f.item == nil || f.staff == 0 {
+			continue // nothing to book yet
+		}
+		byID[id] = f
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	list := []*MallService{}
+	if len(ids) == 0 {
+		return []MallService{}, nil
+	}
+	brows, err := a.DB.Query(ctx, `SELECT `+branchCols+` FROM branches WHERE id = ANY($1) ORDER BY id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	for brows.Next() {
+		b, err := scanBranch(brows)
+		if err != nil {
+			brows.Close()
+			return nil, err
+		}
+		f := byID[b.ID]
+		s := &MallService{Slug: b.Slug, Name: b.Name, NameEn: b.NameEn, LogoURL: f.logo, CoverURL: f.cover, Tagline: f.tag,
+			Industry: b.BusinessType, City: b.City, District: b.District, Currency: b.Currency, Reviews: f.reviews, Staff: f.staff,
+			Licensed: []string{}, branch: b, item: *f.item}
+		if f.from != nil {
+			s.FromPrice = *f.from
+		}
+		if f.reviews >= mallMinReviews {
+			r := f.rating
+			s.Rating = &r
+		}
+		if q.At != nil && b.latLng() != nil {
+			d := int(math.Round(metresBetween(*q.At, *b.latLng())))
+			if d > mallNearM {
+				continue
+			}
+			s.DistanceM = &d
+		}
+		list = append(list, s)
+	}
+	brows.Close()
+	if err := brows.Err(); err != nil {
+		return nil, err
+	}
+	if q.At != nil {
+		sort.SliceStable(list, func(i, j int) bool { return *list[i].DistanceM < *list[j].DistanceM })
+	} else {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].Reviews > list[j].Reviews })
+	}
+	if len(list) > mallServiceMax {
+		list = list[:mallServiceMax]
+	}
+	bs := make([]*Branch, len(list))
+	for i, s := range list {
+		bs[i] = s.branch
+	}
+	texts, err := storeTexts(ctx, a.DB, q.Lang, bs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MallService, 0, len(list))
+	for i, s := range list {
+		x := texts[s.branch.textsKey()]
+		s.NameTr = x.Name
+		if x.Tagline != "" {
+			s.Tagline = x.Tagline
+		}
+		if s.Licensed, err = verifiedLicences(ctx, a.DB, s.branch.ID, q.Lang); err != nil {
+			return nil, err
+		}
+		if i < mallServiceFree {
+			f, err := a.firstFree(ctx, s.branch, s.item)
+			if err != nil {
+				return nil, err
+			}
+			s.NextFree, s.NextDay = f.at, f.day
+			s.Today = f.day != "" && f.day == time.Now().In(s.branch.location()).Format("2006-01-02")
+		}
+		out = append(out, *s)
+	}
+	return out, nil
+}
+
+// firstFree is a store's first free time for a service, today or tomorrow.
+func (a *App) firstFree(ctx context.Context, b *Branch, item int64) (freeAt, error) {
+	key := strconv.FormatInt(b.ID, 10) + ":" + strconv.FormatInt(item, 10)
+	if v, ok := freeCache.Load(key); ok {
+		if f := v.(freeAt); time.Now().Before(f.until) {
+			return f, nil
+		}
+	}
+	today := time.Now().In(b.location()).Format("2006-01-02")
+	days, err := a.slots(ctx, a.DB, b, SlotsInput{From: today, Days: 2, Lines: []ServiceLineInput{{Guest: 1, ItemID: item}}}, true)
+	f := freeAt{until: time.Now().Add(freeCacheTTL)}
+	if err != nil {
+		// a service the guest cannot book alone (it needs a choice): no time to say
+		if _, ok := err.(*Error); ok {
+			freeCache.Store(key, f)
+			return f, nil
+		}
+		return f, err
+	}
+	for _, d := range days {
+		if len(d.Times) > 0 {
+			f.day, f.at = d.Day, d.Times[0]
+			break
+		}
+	}
+	freeCache.Store(key, f)
+	return f, nil
+}
