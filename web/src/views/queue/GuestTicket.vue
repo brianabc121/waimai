@@ -10,6 +10,7 @@ import { useLive } from '../../live'
 import LangButton from '../LangButton.vue'
 import { groupName, minsSince, placeText, qErr, type GuestTicket } from '../../queue'
 import { saveToken } from './guest'
+import '../service/svcStrings2'
 
 const props = defineProps<{ token: string }>()
 const g = ref<GuestTicket | null>(null)
@@ -25,6 +26,8 @@ async function load() {
 useLive(() => missing.value ? null : `/queue/tickets/${encodeURIComponent(props.token)}/events`, load)
 
 const store = computed(() => g.value ? pick(g.value.queue.store, g.value.queue.store_en) : '')
+// a number for a service says the service and who the guest waits for instead of a table size
+const lineName = computed(() => !g.value ? '' : g.value.service ? `${g.value.service} · ${g.value.want_staff || t('bk.dk.anyone')}` : groupName(g.value.group))
 const open = computed(() => g.value && ['waiting', 'called', 'skipped'].includes(g.value.status))
 
 // the bar fills as the line moves: the most seen ahead is the empty bar
@@ -74,7 +77,7 @@ async function cancel() {
       <div class="row">
         <img v-if="g?.queue.logo" class="av" :src="g.queue.logo" alt="" />
         <div v-else class="av">{{ store.slice(0, 1) || '·' }}</div>
-        <div class="grow"><h1>{{ store || t('qu.g.title') }}</h1><small v-if="g">{{ groupName(g.group) }} · {{ t('qu.people', { n: g.people }) }}</small></div>
+        <div class="grow"><h1>{{ store || t('qu.g.title') }}</h1><small v-if="g">{{ lineName }} · {{ t('qu.people', { n: g.people }) }}</small></div>
         <LangButton class="qt-lang" />
       </div>
     </header>
@@ -95,7 +98,7 @@ async function cancel() {
       <div v-if="g.status === 'waiting'" class="bigt" data-testid="qt-waiting">
         <small>{{ t('qu.g.title') }}</small>
         <b data-testid="qt-number">{{ g.number }}</b>
-        <div class="meta">{{ groupName(g.group) }} · {{ t('qu.people', { n: g.people }) }}</div>
+        <div class="meta" data-testid="qt-line">{{ lineName }} · {{ t('qu.people', { n: g.people }) }}</div>
         <div class="ahead">
           <div><b data-testid="qt-ahead">{{ g.ahead }}</b><small>{{ t('qu.g.ahead') }} · {{ t('qu.g.unit_tables') }}</small></div>
           <div><b>{{ g.est_minutes }}</b><small>{{ t('qu.g.est') }} · {{ t('qu.g.unit_min') }}</small></div>
@@ -108,7 +111,7 @@ async function cancel() {
       </div>
       <div v-else class="pcard center" data-testid="qt-closed">
         <b class="dim">{{ g.number }}</b>
-        <p>{{ t(g.status === 'seated' ? 'qu.g.seated' : g.status === 'cancelled' ? 'qu.g.cancelled' : 'qu.g.void') }}</p>
+        <p>{{ t(g.status === 'seated' ? (g.service ? 'bk.tk.started' : 'qu.g.seated') : g.status === 'cancelled' ? 'qu.g.cancelled' : 'qu.g.void') }}</p>
         <router-link class="pbtn" :to="`/q/${g.queue.slug}`">{{ t('qu.g.again') }}</router-link>
       </div>
 

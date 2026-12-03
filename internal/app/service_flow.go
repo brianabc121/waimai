@@ -317,7 +317,11 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		// the money (BK2, G2): the store's change never costs the guest more
 		opts := l.Options
 		unit := l.Unit
-		m := moves[l.ID]
+		m, named := moves[l.ID]
+		if named && m.StaffID != 0 && !l.Chosen && !m.Reprice {
+			// the store gave a guest who asked for nobody someone else: still nobody asked
+			chosen = false
+		}
 		changed := staffID != nil && l.StaffID != nil && *staffID != *l.StaffID
 		if !customer && changed && (l.Chosen || m.Reprice) {
 			it := bk.items[l.ItemID]
@@ -402,6 +406,9 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		if err := a.remindLater(ctx, tx, b, s.ID, *in.Start); err != nil {
 			return err
 		}
+	}
+	if err := a.pushLineStaff(ctx, tx, s.ID, "moved", ids); err != nil {
+		return err
 	}
 	if err := moneyEvent(ctx, tx, "service_moved", 0, actor); err != nil {
 		return err
@@ -1007,6 +1014,9 @@ func (a *App) ArriveService(ctx context.Context, orderID int64, actor Actor) err
 		if err := a.checkIn(ctx, tx, b, s, actor); err != nil {
 			return err
 		}
+		if err := a.pushLineStaff(ctx, tx, s.ID, "arrived", nil); err != nil {
+			return err
+		}
 		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: s.ID})
 	})
 }
@@ -1040,73 +1050,78 @@ func (a *App) LineAction(ctx context.Context, orderID, lineID int64, action stri
 		if err != nil {
 			return err
 		}
-		var status *string
-		var staffID *int64
-		if err := tx.QueryRow(ctx, `SELECT svc_status, staff_id FROM order_items WHERE id=$1 AND order_id=$2
-			AND line_kind='service' AND prep_status <> 'cancelled'`, lineID, s.ID).Scan(&status, &staffID); isNoRows(err) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if staffUser != 0 {
-			var mine bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM service_staff WHERE id=$1 AND user_id=$2)`,
-				staffID, staffUser).Scan(&mine); err != nil {
-				return err
-			}
-			if !mine {
-				return Err(http.StatusForbidden, "NOT_YOUR_LINE", "this is someone else's service")
-			}
-		}
-		b, err := readBranch(ctx, tx, s.BranchID)
-		if err != nil {
-			return err
-		}
-		switch s.Status {
-		case SvcPending, SvcBooked:
-			if action == "finish" {
-				return errServiceState("the guest is not here yet")
-			}
-			if err := a.checkIn(ctx, tx, b, s, actor); err != nil {
-				return err
-			}
-		case SvcArrived, SvcInService, SvcToPay:
-		default:
-			return errServiceState("this order is closed")
-		}
-		if action == "start" {
-			if *status != LineWaiting {
-				return errServiceState("this service has started")
-			}
-			if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='in_service', started_at=now() WHERE id=$1`, lineID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE orders SET service_status='in_service', version=version+1, updated_at=now() WHERE id=$1`, s.ID); err != nil {
-				return err
-			}
-		} else {
-			if *status == LineDone {
-				return errServiceState("this service is done")
-			}
-			if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='done', started_at=COALESCE(started_at, LEAST(starts_at, now())),
-				finished_at=now() WHERE id=$1`, lineID); err != nil {
-				return err
-			}
-			if err := shrinkBusy(ctx, tx, []int64{lineID}, []string{"do"}); err != nil {
-				return err
-			}
-			// all done: the bill is next
-			if _, err := tx.Exec(ctx, `UPDATE orders SET service_status = CASE WHEN NOT EXISTS (SELECT 1 FROM order_items
-				WHERE order_id=$1 AND line_kind='service' AND prep_status <> 'cancelled' AND svc_status <> 'done') THEN 'to_pay'
-				ELSE 'in_service' END, version=version+1, updated_at=now() WHERE id=$1`, s.ID); err != nil {
-				return err
-			}
-		}
-		if err := audit(ctx, tx, b.ID, s.ID, actor, "service.line_"+action, map[string]any{"line": lineID}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, Event{BranchID: b.ID, OrderID: s.ID})
+		return a.lineAction(ctx, tx, s, lineID, action, staffUser, actor)
 	})
+}
+
+// lineAction is LineAction on an order already locked.
+func (a *App) lineAction(ctx context.Context, tx pgx.Tx, s *lockedService, lineID int64, action string, staffUser int64, actor Actor) error {
+	var status *string
+	var staffID *int64
+	if err := tx.QueryRow(ctx, `SELECT svc_status, staff_id FROM order_items WHERE id=$1 AND order_id=$2
+		AND line_kind='service' AND prep_status <> 'cancelled'`, lineID, s.ID).Scan(&status, &staffID); isNoRows(err) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if staffUser != 0 {
+		var mine bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM service_staff WHERE id=$1 AND user_id=$2)`,
+			staffID, staffUser).Scan(&mine); err != nil {
+			return err
+		}
+		if !mine {
+			return Err(http.StatusForbidden, "NOT_YOUR_LINE", "this is someone else's service")
+		}
+	}
+	b, err := readBranch(ctx, tx, s.BranchID)
+	if err != nil {
+		return err
+	}
+	switch s.Status {
+	case SvcPending, SvcBooked:
+		if action == "finish" {
+			return errServiceState("the guest is not here yet")
+		}
+		if err := a.checkIn(ctx, tx, b, s, actor); err != nil {
+			return err
+		}
+	case SvcArrived, SvcInService, SvcToPay:
+	default:
+		return errServiceState("this order is closed")
+	}
+	if action == "start" {
+		if *status != LineWaiting {
+			return errServiceState("this service has started")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='in_service', started_at=now() WHERE id=$1`, lineID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET service_status='in_service', version=version+1, updated_at=now() WHERE id=$1`, s.ID); err != nil {
+			return err
+		}
+	} else {
+		if *status == LineDone {
+			return errServiceState("this service is done")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE order_items SET svc_status='done', started_at=COALESCE(started_at, LEAST(starts_at, now())),
+			finished_at=now() WHERE id=$1`, lineID); err != nil {
+			return err
+		}
+		if err := shrinkBusy(ctx, tx, []int64{lineID}, []string{"do"}); err != nil {
+			return err
+		}
+		// all done: the bill is next
+		if _, err := tx.Exec(ctx, `UPDATE orders SET service_status = CASE WHEN NOT EXISTS (SELECT 1 FROM order_items
+			WHERE order_id=$1 AND line_kind='service' AND prep_status <> 'cancelled' AND svc_status <> 'done') THEN 'to_pay'
+			ELSE 'in_service' END, version=version+1, updated_at=now() WHERE id=$1`, s.ID); err != nil {
+			return err
+		}
+	}
+	if err := audit(ctx, tx, b.ID, s.ID, actor, "service.line_"+action, map[string]any{"line": lineID}); err != nil {
+		return err
+	}
+	return notify(ctx, tx, Event{BranchID: b.ID, OrderID: s.ID})
 }
 
 // ToPayService marks an order ready for the bill (去结账) without every

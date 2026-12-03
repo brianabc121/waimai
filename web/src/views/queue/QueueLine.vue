@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { post } from '../../api'
 import { t } from '../../i18n'
 import { can, currentRole } from '../../session'
+import '../service/svcStrings2'
 import {
   estText, groupName, groupRange, minsSince, qErr, REASONS, TAGS, tagText,
   type QueueDesk, type QueueTable, type QueueTicket,
@@ -28,8 +29,8 @@ function done(msg: string) { flash.value = msg; window.clearTimeout(flashTimer);
 // ---- the list ----
 const filter = ref<number | 'all' | 'skipped'>('all')
 const groupOf = (id: number) => props.desk.groups.find(g => g.id === id)
-const inLine = computed(() => props.desk.tickets.filter(x => x.status === 'waiting' || x.status === 'called'))
-const skipped = computed(() => props.desk.tickets.filter(x => x.status === 'skipped'))
+const inLine = computed(() => props.desk.tickets.filter(x => !x.item_id && (x.status === 'waiting' || x.status === 'called')))
+const skipped = computed(() => props.desk.tickets.filter(x => !x.item_id && x.status === 'skipped'))
 const countIn = (gid: number) => inLine.value.filter(x => x.group_id === gid).length
 const sections = computed(() => {
   if (filter.value === 'skipped') return [{ g: null, rows: skipped.value }]
@@ -164,6 +165,8 @@ async function savePeople() {
   <div class="ql">
     <div v-if="error" class="banner bad" data-testid="ql-error">{{ error }}</div>
     <div v-else-if="flash" class="banner ok" data-testid="ql-flash">{{ flash }}</div>
+    <div v-if="desk.settings.service" class="ox-tip" data-testid="ql-service">{{ t('bk.qs.on_desk', { n: desk.tickets.filter(x => x.item_id && (x.status === 'waiting' || x.status === 'called')).length }) }}
+      <router-link to="/merchant/service-desk">{{ t('bk.dk.title') }} ›</router-link></div>
     <div class="ox-stats">
       <div class="ox-stat"><span class="l">{{ t('qu.s.waiting') }}</span><span class="v red" data-testid="ql-waiting">{{ t('qu.n_tables', { n: desk.stats.waiting }) }}</span></div>
       <div class="ox-stat"><span class="l">{{ t('qu.s.called') }}</span><span class="v">{{ desk.stats.called }}</span></div>

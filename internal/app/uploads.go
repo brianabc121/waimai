@@ -62,6 +62,10 @@ var uploadKinds = map[string]uploadKind{
 	"avatar": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// a customer's pictures of a post in the plaza: public, as the stores' are
 	"post_photo": {storage.Public, ImageMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
+	// a service's photos before and after (docs/BOOKING_DESIGN.md §10.1) and
+	// the photo of a store's licence (SERVICE_DESIGN §9): the store's alone
+	"svc_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	"licence":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -662,6 +666,8 @@ var objectRefs = [][2]string{
 	{"sticker_originals", "object"},
 	{"news_images", "object"},
 	{"news_licenses", "file_object"},
+	{"service_record_photos", "object"},
+	{"branch_licences", "photo_object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

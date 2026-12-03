@@ -205,6 +205,9 @@ type BookingInput struct {
 	StaffNote string      `json:"staff_note"`
 	Force     bool        `json:"force"`
 	WalkIn    bool        `json:"walk_in"`
+	// Minors: the guest says a parent or guardian comes with anyone under
+	// age (stores that ask, §11 of SERVICE_DESIGN).
+	Minors bool `json:"minors"`
 }
 
 // BookingEstimate is what a booking will cost, as the confirmation shows it.
@@ -217,6 +220,16 @@ type BookingEstimate struct {
 	Notice string           `json:"notice"`
 	Dish   []DishDiscount   `json:"dish_discounts"`
 	Change BookingChangeWay `json:"change"`
+	// Warnings are things the guest should know before booking: a card
+	// whose answer ran out (expired_card), and whether the store refuses it.
+	Warnings []BookingWarning `json:"warnings"`
+}
+
+// BookingWarning is one thing to know before booking.
+type BookingWarning struct {
+	Code  string   `json:"code"`
+	Names []string `json:"names,omitempty"`
+	Block bool     `json:"block,omitempty"`
 }
 
 // BookingChangeWay is how long the guest can change or cancel it themselves.
@@ -245,7 +258,7 @@ type EstimateLine struct {
 
 func estimateOut(bk *bookBook, lines []svcLine, p *priced, start time.Time) *BookingEstimate {
 	e := &BookingEstimate{Start: start, End: start, Lines: []EstimateLine{}, Totals: p.Totals, Dish: p.dishDiscounts(),
-		Notice: bk.b.booking().Notice, Change: BookingChangeWay{Minutes: bk.b.booking().ChangeMin}}
+		Notice: bk.b.booking().Notice, Change: BookingChangeWay{Minutes: bk.b.booking().ChangeMin}, Warnings: []BookingWarning{}}
 	for _, l := range lines {
 		el := EstimateLine{Kind: l.kind, ItemID: l.ItemID, Name: l.Name, NameEn: l.NameEn, NameTr: l.NameTr, Options: l.Options,
 			UnitPrice: l.UnitPrice, LineTotal: l.LineTotal, Guest: l.plan.in.Guest}
@@ -328,6 +341,11 @@ func (a *App) EstimateBooking(ctx context.Context, slug, phone string, in Bookin
 	}
 	e := estimateOut(bk, lines, p, in.Start)
 	e.Status = SvcBooked
+	if names, err := expiredCards(ctx, a.DB, b, phone, in.Start, in.Lines); err != nil {
+		return nil, err
+	} else if len(names) > 0 {
+		e.Warnings = append(e.Warnings, BookingWarning{Code: "expired_card", Names: names, Block: b.booking().ExpiredCard == "block"})
+	}
 	if phone != "" {
 		if pending, err := mustConfirm(ctx, a.DB, b, phone); err != nil {
 			return nil, err
@@ -688,57 +706,64 @@ func (a *App) StaffBook(ctx context.Context, branchID int64, idemKey string, in 
 	}
 	var out BookedOrder
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
-		if err != nil {
-			return err
-		}
-		if b.Suspended {
-			return errStoreClosed
-		}
-		scope := fmt.Sprintf("staff-book:%d", b.ID)
-		var rec bookedRecord
-		replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &rec)
-		if err != nil {
-			return err
-		}
-		if replayed {
-			return a.bookedOut(ctx, tx, rec.OrderID, &out)
-		}
-		brand, err := orderBrand(ctx, tx, b.ID, in.BrandID)
-		if err != nil {
-			return err
-		}
-		if in.WalkIn {
-			in.Start = time.Now().Truncate(time.Minute)
-		}
-		var member *Member
-		phone := ""
-		if !anon {
-			if member, err = upsertMember(ctx, tx, b.ID, brand.ID, actor.ID, in.Member); err != nil {
-				return err
-			}
-			phone = member.Phone
-			if in.CustomerName == "" {
-				in.CustomerName = member.Name
-			}
-		}
-		typ, status := TypeStaff, SvcBooked
-		if in.WalkIn {
-			typ, status = TypeWalkIn, SvcArrived
-		}
-		id, err := a.book(ctx, tx, b, brand, &in, phone, typ, status, member, actor)
-		if err != nil {
-			return err
-		}
-		if err := idemSave(ctx, tx, scope, idemKey, bookedRecord{OrderID: id}); err != nil {
-			return err
-		}
-		return a.bookedOut(ctx, tx, id, &out)
+		return a.staffBookTx(ctx, tx, branchID, idemKey, &in, anon, actor, &out)
 	})
 	if err != nil {
 		return nil, wrap("staff book", err)
 	}
 	return &out, nil
+}
+
+// staffBookTx is StaffBook inside a transaction.
+func (a *App) staffBookTx(ctx context.Context, tx pgx.Tx, branchID int64, idemKey string, inp *BookingInput, anon bool,
+	actor Actor, out *BookedOrder) error {
+	in := *inp
+	b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
+	if err != nil {
+		return err
+	}
+	if b.Suspended {
+		return errStoreClosed
+	}
+	scope := fmt.Sprintf("staff-book:%d", b.ID)
+	var rec bookedRecord
+	replayed, err := idemBegin(ctx, tx, scope, idemKey, hashJSON(in), &rec)
+	if err != nil {
+		return err
+	}
+	if replayed {
+		return a.bookedOut(ctx, tx, rec.OrderID, out)
+	}
+	brand, err := orderBrand(ctx, tx, b.ID, in.BrandID)
+	if err != nil {
+		return err
+	}
+	if in.WalkIn {
+		in.Start = time.Now().Truncate(time.Minute)
+	}
+	var member *Member
+	phone := ""
+	if !anon {
+		if member, err = upsertMember(ctx, tx, b.ID, brand.ID, actor.ID, in.Member); err != nil {
+			return err
+		}
+		phone = member.Phone
+		if in.CustomerName == "" {
+			in.CustomerName = member.Name
+		}
+	}
+	typ, status := TypeStaff, SvcBooked
+	if in.WalkIn {
+		typ, status = TypeWalkIn, SvcArrived
+	}
+	id, err := a.book(ctx, tx, b, brand, &in, phone, typ, status, member, actor)
+	if err != nil {
+		return err
+	}
+	if err := idemSave(ctx, tx, scope, idemKey, bookedRecord{OrderID: id}); err != nil {
+		return err
+	}
+	return a.bookedOut(ctx, tx, id, out)
 }
 
 // book writes a service order: the order, its lines (the quote), what they
@@ -848,8 +873,20 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 		return 0, err
 	}
 	// the lines booked ahead keep their quote (K5); a guest here now pays today's price
-	if _, err := insertSvcLines(ctx, tx, b, orderID, batchID, lines, bk.force, !in.WalkIn, actor); err != nil {
+	ids, err := insertSvcLines(ctx, tx, b, orderID, batchID, lines, bk.force, !in.WalkIn, actor)
+	if err != nil {
 		return 0, err
+	}
+	if err := linkBookingCards(ctx, tx, b, orderID, phone, in.Start, lines, ids); err != nil {
+		return 0, err
+	}
+	if in.Minors && !b.booking().MinorsParent {
+		in.Minors = false
+	}
+	if in.Minors {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET svc_minors=true WHERE id=$1`, orderID); err != nil {
+			return 0, err
+		}
 	}
 	if err := moneyEvent(ctx, tx, "booked", 0, actor); err != nil {
 		return 0, err
@@ -867,6 +904,9 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 	}
 	if !in.WalkIn {
 		if err := a.notifyCustomer(ctx, tx, orderID, "svc_"+status); err != nil {
+			return 0, err
+		}
+		if err := a.pushLineStaff(ctx, tx, orderID, "booked", nil); err != nil {
 			return 0, err
 		}
 	}

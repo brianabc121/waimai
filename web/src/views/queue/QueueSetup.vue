@@ -6,7 +6,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { get, post, put } from '../../api'
 import { t, tIn, loadLocale } from '../../i18n'
 import { LANGS, isLocale } from '../../langs'
-import { currentRole, session } from '../../session'
+import { currentRole, sellsServices, session } from '../../session'
+import '../service/svcStrings2'
 import LangsButton from '../LangsButton.vue'
 import { announce, groupName, qErr, sayCall, unlockSound, type QueueDesk, type QueueGroup, type QueueScreen, type QueueSettings } from '../../queue'
 
@@ -119,6 +120,9 @@ const screenUrl = computed(() => `${location.host}/screen`)
             <input v-model="set.restaurant" type="checkbox" class="sw" :disabled="!manage" data-testid="qx-rest" /></label>
           <label class="srow"><span class="tx"><b>{{ t('qu.set.tea') }}</b><small>{{ t('qu.set.tea_d') }}</small></span>
             <input v-model="set.tea" type="checkbox" class="sw" :disabled="!manage" data-testid="qx-tea" /></label>
+          <label v-if="sellsServices() || set.service" class="srow"><span class="tx"><b>{{ t('bk.qs.service') }}</b><small>{{ t('bk.qs.service_d') }}</small></span>
+            <input v-model="set.service" type="checkbox" class="sw" :disabled="!manage" data-testid="qx-service" /></label>
+          <div v-if="set.service" class="muted small">{{ t('bk.qs.service_note') }} <router-link to="/merchant/service-desk">{{ t('bk.dk.title') }} ›</router-link></div>
         </section>
 
         <!-- table sizes -->
@@ -183,7 +187,7 @@ const screenUrl = computed(() => `${location.host}/screen`)
           <p class="muted small">{{ t('qu.set.screens_d', { url: screenUrl }) }}</p>
           <div v-if="adding" class="addf">
             <input v-model="form.name" :placeholder="t('qu.set.screen_name')" maxlength="40" data-testid="qx-sname" />
-            <select v-model="form.mode"><option value="restaurant">{{ t('qu.set.mode.restaurant') }}</option><option value="tea">{{ t('qu.set.mode.tea') }}</option></select>
+            <select v-model="form.mode"><option value="restaurant">{{ t('qu.set.mode.restaurant') }}</option><option value="tea">{{ t('qu.set.mode.tea') }}</option><option v-if="set.service" value="service">{{ t('bk.qs.mode') }}</option></select>
             <select v-model="form.orientation"><option value="landscape">{{ t('qu.set.landscape') }}</option><option value="portrait">{{ t('qu.set.portrait') }}</option></select>
             <select v-model="form.lang" :aria-label="t('qu.set.lang')"><option v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.name }}</option></select>
             <select v-model="form.lang2" :aria-label="t('qu.set.lang2')"><option value="">{{ t('qu.set.lang2') }}: {{ t('qu.set.lang2_none') }}</option><option v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.name }}</option></select>
@@ -194,7 +198,7 @@ const screenUrl = computed(() => `${location.host}/screen`)
             <div class="tx">
               <input v-model="s.name" class="sn" maxlength="40" @change="updateScreen(s)" />
               <div class="sel">
-                <select v-model="s.mode" @change="updateScreen(s)"><option value="restaurant">{{ t('qu.set.mode.restaurant') }}</option><option value="tea">{{ t('qu.set.mode.tea') }}</option></select>
+                <select v-model="s.mode" @change="updateScreen(s)"><option value="restaurant">{{ t('qu.set.mode.restaurant') }}</option><option value="tea">{{ t('qu.set.mode.tea') }}</option><option v-if="set.service || s.mode === 'service'" value="service">{{ t('bk.qs.mode') }}</option></select>
                 <select v-model="s.orientation" @change="updateScreen(s)"><option value="landscape">{{ t('qu.set.landscape') }}</option><option value="portrait">{{ t('qu.set.portrait') }}</option></select>
                 <select v-model="s.lang" @change="updateScreen(s)"><option v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.name }}</option></select>
                 <select v-model="s.lang2" @change="updateScreen(s)"><option value="">{{ t('qu.set.lang2') }}: {{ t('qu.set.lang2_none') }}</option><option v-for="l in LANGS" :key="l.code" :value="l.code">{{ l.name }}</option></select>

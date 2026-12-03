@@ -460,6 +460,8 @@ type CardPick struct {
 	Code     string `json:"code,omitempty"`
 	// Why it cannot be sent: dine_in (dine-in only), early, gone, off, sold_out
 	Why string `json:"why,omitempty"`
+	// Staff: who does a service (the booking tab), to name one on the card
+	Staff []CardPickStaff `json:"staff,omitempty"`
 }
 
 // cardPickMentioned is how many of the customer's latest messages the
@@ -611,6 +613,8 @@ func (a *App) StoreCardPicks(ctx context.Context, branchID, brandID, customerID 
 		}
 	case "job": // cards_market.go
 		return a.storeJobPicks(ctx, branchID, lang)
+	case "svc": // cards_service.go
+		return a.storeServicePicks(ctx, branchID, lang)
 	case "store":
 		rows, err := a.DB.Query(ctx, `SELECT id FROM brands WHERE branch_id=$1 AND status='active' ORDER BY is_main DESC, sort, id`, branchID)
 		if err != nil {

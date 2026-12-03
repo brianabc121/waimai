@@ -11,6 +11,7 @@ import { bookPath } from '../../site'
 import type { Item, Storefront } from '../../types'
 import { lineName, presetOptions, serviceMinutes, type StoreBooking } from '../../service'
 import './svcStrings'
+import './svcStrings2'
 
 const props = defineProps<{ store: Storefront; slug: string; canBook: boolean }>()
 const router = useRouter()
@@ -39,12 +40,14 @@ function go(staff = 0) {
 
 <template>
   <div class="ss" data-testid="store-services">
+    <div v-if="book?.licensed.length" class="lic" data-testid="store-licensed">✓ {{ t('bk.lc.registered') }} · {{ book.licensed.join('、') }}</div>
     <section v-if="book?.staff.length" class="people">
       <h3>{{ book.staff_word || t('bk.staff_word') }}</h3>
       <div class="strip">
         <button v-for="p in book.staff" :key="p.id" class="person" :data-testid="'svc-person-' + p.name" @click="go(p.id)">
           <img v-if="p.photo" :src="p.photo" alt="" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
-          <b>{{ p.name }}</b><small v-if="p.level_name">{{ p.level_name }}</small></button>
+          <b>{{ p.name }}</b><small v-if="p.level_name">{{ p.level_name }}</small>
+          <small v-if="p.stars" class="stars" data-testid="svc-person-stars">★ {{ p.stars.toFixed(1) }}</small><small v-if="p.certified" class="cert">{{ t('bk.lc.certified') }}</small></button>
       </div>
     </section>
     <section v-for="c in cats" :key="c.id" class="cat">
@@ -67,6 +70,9 @@ function go(staff = 0) {
 </template>
 
 <style scoped>
+.lic { font-size: 12.5px; color: #1f7a3f; background: #eef8f1; border-radius: 10px; padding: 6px 10px; margin-bottom: 8px; }
+.stars { color: #b8862b !important; font-weight: 600; }
+.cert { color: #1f7a3f !important; }
 .ss { padding: 4px 14px calc(90px + var(--tabs, 0px)); }
 .ss h3 { font-size: 15px; margin: 16px 0 8px; }
 .strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }

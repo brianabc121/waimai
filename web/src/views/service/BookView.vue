@@ -16,11 +16,12 @@ import { tryToken } from '../../tryMode'
 import type { Item, Storefront } from '../../types'
 import {
   atZone, canServe, dayLabel, hm, lineName, listPrice, optText, presetOptions, serviceMinutes, toggleOption, todayIn,
-  type BookedOrder, type BookingEstimate, type PublicStaff, type ServiceLineInput, type SlotDay, type StoreBooking,
+  type BookedOrder, type BookingEstimate, type ProfileCard, type PublicStaff, type ServiceLineInput, type SlotDay, type StoreBooking, type StoreCards,
 } from '../../service'
 import MePage from '../me/MePage.vue'
 import NotePicker from '../NotePicker.vue'
 import './svcStrings'
+import './svcStrings2'
 
 const props = defineProps<{ slug: string }>()
 const route = useRoute(), router = useRouter()
@@ -87,6 +88,20 @@ const roomsFor = (g: number) => {
 const genderOn = computed(() => !!book.value?.settings.gender_pick)
 const ready = computed(() => lines.value.length > 0 && lines.value.every(l => items.value.has(l.item_id)))
 
+// ---- what each guest's services are for, when the store keeps cards about pets or cars (§5.8) ----
+const cardFor = computed(() => book.value?.card_for ?? '')
+const myCards = ref<ProfileCard[]>([])
+async function loadCards() {
+  if (!cardFor.value || !(await loadCustomer()) || !customer.verified) return
+  try { myCards.value = (await get<StoreCards>(`/stores/${props.slug}/my-cards`)).cards.filter(c => c.subject === cardFor.value) } catch { myCards.value = [] }
+}
+watch(cardFor, () => void loadCards())
+const cardOf = (g: number) => linesOf(g)[0]
+function setCard(g: number, id: number, name = '') {
+  for (const l of linesOf(g)) { l.card_id = id || undefined; l.card_name = id ? undefined : (name.trim() || undefined) }
+}
+const stars = (p: PublicStaff) => p.stars ? `★ ${p.stars.toFixed(1)}` : ''
+
 // ---- when ----
 // day and t come back with the guest from signing in (go)
 const slots = ref<SlotDay[]>([]), day = ref(String(route.query.day || '')), time = ref(String(route.query.t || '')), loadingSlots = ref(false)
@@ -123,6 +138,12 @@ watch(() => JSON.stringify(body()), () => { estimate.value = null })
 
 // ---- book ----
 const note = ref(''), busy = ref(false)
+// a parent comes with anyone under 18 (§9 of SERVICE_DESIGN), when the store asks
+const minors = ref(false)
+const minorsOn = computed(() => !!book.value?.settings.minors_parent)
+// an answer that ran out on a card (a vaccine): told, or refused when the store says so
+const warnings = computed(() => estimate.value?.warnings ?? [])
+const blocked = computed(() => warnings.value.some(w => w.block))
 // what the store calls the guest, kept on this device for the next booking
 const NAME_KEY = 'book-name'
 // the store's notes for the whole booking (整单备注 offered on 预约确认, docs/OPTION_TEMPLATE_DESIGN.md §8)
@@ -133,7 +154,7 @@ const key = newKey()
 const notice = computed(() => estimate.value?.notice || book.value?.settings.notice || '')
 const changeHours = computed(() => Math.round((estimate.value?.change.minutes ?? book.value?.settings.change_min ?? 120) / 60 * 10) / 10)
 async function go() {
-  if (!estimate.value || busy.value || !guestName.value.trim()) return
+  if (!estimate.value || busy.value || !guestName.value.trim() || blocked.value) return
   if (!(await loadCustomer(true)) || !customer.verified) {
     // back from signing in with the same services, person, day and time
     const staff = new Set(lines.value.map(l => l.staff_id))
@@ -144,7 +165,7 @@ async function go() {
   busy.value = true; error.value = ''
   try {
     const r = await post<BookedOrder>(`/stores/${props.slug}/service-orders`, {
-      start: start.value, lines: body(), note: note.value.trim(), note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
+      start: start.value, lines: body(), note: note.value.trim(), minors: minorsOn.value && minors.value, note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
       try: tryToken(props.slug) || undefined, came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': key })
     try { localStorage.setItem(NAME_KEY, guestName.value.trim()) } catch { /* private window */ }
@@ -153,6 +174,7 @@ async function go() {
     if (e instanceof ApiError && e.code === 'SLOT_TAKEN') { error.value = t('bk.taken'); time.value = ''; void loadSlots() }
     else if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('bk.c.price_changed'); void price() }
     else if (e instanceof ApiError && e.code === 'TOO_MANY_BOOKINGS') error.value = t('bk.c.too_many')
+    else if (e instanceof ApiError && e.code === 'CARD_EXPIRED') error.value = t('bk.pf.expired_block')
     else error.value = (e as Error).message
   }
   busy.value = false
@@ -182,6 +204,10 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
                 @click="l.option_ids = toggleOption(itemOf(l), l.option_ids, gr.id, o.id)">{{ o.name_tr || pick(o.name, o.name_en) }}<template v-if="o.price_delta"> +{{ m(o.price_delta) }}</template><template v-if="o.extra_min"> · +{{ o.extra_min }}′</template></button>
             </div>
           </div>
+          <div v-if="cardFor && linesOf(g).length" class="row opts" data-testid="book-card-for"><span class="muted small">{{ t('bk.pf.for_' + cardFor) }}</span>
+            <button v-for="c in myCards" :key="c.id" class="chip" :class="{ on: cardOf(g)?.card_id === c.id }" data-testid="book-card" @click="setCard(g, c.id)">{{ c.name }}<template v-if="c.expired"> ⚠</template></button>
+            <input class="cn" :value="cardOf(g)?.card_id ? '' : cardOf(g)?.card_name ?? ''" :placeholder="t('bk.pf.new_' + cardFor)" maxlength="30" data-testid="book-card-name"
+              @input="setCard(g, 0, ($event.target as HTMLInputElement).value)" /></div>
         </template>
         <div class="row adds">
           <select class="grow" :value="0" data-testid="book-add" @change="addLine(Number(($event.target as HTMLSelectElement).value), guests); ($event.target as HTMLSelectElement).value = '0'">
@@ -202,7 +228,7 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
               <span class="ph">?</span><span class="grow"><b>{{ t('bk.anyone') }}</b><small>{{ t('bk.c.anyone_hint') }}</small></span><span class="pr">{{ m(priceWith(g, null)) }}</span></button>
             <button v-for="p in peopleFor(g)" :key="p.id" class="person" :class="{ on: pickedOf(g) === p.id }" :data-testid="'book-person-' + p.name" @click="setPerson(g, p.id)">
               <img v-if="p.photo" :src="p.photo" alt="" class="ph" /><span v-else class="ph">{{ p.name.slice(0, 1) }}</span>
-              <span class="grow"><b>{{ p.name }}</b><small><template v-if="p.level_name">{{ p.level_name }}</template><template v-if="p.tags.length"> · {{ p.tags.join(' / ') }}</template></small></span>
+              <span class="grow"><b>{{ p.name }}<span v-if="p.certified" class="cert">{{ t('bk.lc.certified') }}</span></b><small><template v-if="stars(p)"><span class="stars">{{ stars(p) }}</span> · </template><template v-if="p.level_name">{{ p.level_name }}</template><template v-if="p.tags.length"> · {{ p.tags.join(' / ') }}</template></small></span>
               <span class="pr">{{ m(priceWith(g, p)) }}</span></button>
           </div>
           <div v-if="genderOn && !pickedOf(g)" class="row opts"><span class="muted small">{{ t('bk.c.gender') }}</span>
@@ -244,13 +270,15 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
         <label class="field"><span>{{ t('bk.c.name') }}</span><input v-model="guestName" maxlength="80" autocomplete="name" :placeholder="t('bk.c.name_ph')" data-testid="book-name" /></label>
         <label class="field"><span>{{ t('bk.c.note') }}</span><textarea v-model="note" rows="2" maxlength="200" :placeholder="t('bk.c.note_ph')"></textarea></label>
         <NotePicker v-if="orderNotes.length" :groups="orderNotes" :model-value="noteTags" data-testid="book-order-notes" @update:model-value="noteTags = $event" />
+        <div v-for="w in warnings" :key="w.code" class="warnb" :class="{ bad: w.block }" data-testid="book-warning">{{ t(w.block ? 'bk.pf.expired_block' : 'bk.pf.expired_tell', { names: (w.names ?? []).join('、') }) }}</div>
+        <label v-if="minorsOn" class="chk" data-testid="book-minors"><input v-model="minors" type="checkbox" /> {{ t('bk.c.minors') }}</label>
         <div v-if="notice" class="notice"><b>{{ t('bk.r.notice') }}</b><p>{{ notice }}</p></div>
         <p class="muted small">{{ t('bk.c.change_rule', { h: changeHours }) }}</p>
         <p class="muted small">{{ t('bk.c.goods_there') }}</p>
       </section>
 
       <div class="foot">
-        <button class="btn primary block big" :disabled="!estimate || busy || !guestName.trim()" data-testid="book-confirm" @click="go">
+        <button class="btn primary block big" :disabled="!estimate || busy || !guestName.trim() || blocked" data-testid="book-confirm" @click="go">
           {{ !time ? t('bk.c.pick_time') : customer.verified ? t('bk.c.book') : t('bk.c.login_book') }}<template v-if="estimate"> · {{ m(estimate.totals.total) }}</template></button>
       </div>
     </div>
@@ -290,6 +318,13 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
 .eline small { color: var(--muted); }
 .eline.gold { color: #b8862b; }
 .eline.tot { border-top: 1px solid #efe3d1; padding-top: 6px; font-size: 16px; }
+.cn { width: 140px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+.cert { margin-inline-start: 6px; font-size: 11px; font-weight: 600; color: #1f7a3f; border: 1px solid #a8d5b5; border-radius: 6px; padding: 0 5px; }
+.stars { color: #b8862b; font-weight: 600; }
+.warnb { background: #fff4cc; color: #7a5a00; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.warnb.bad { background: #fde8e6; color: #b42318; }
+.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.chk input { width: auto; margin-top: 3px; }
 .notice { background: #fbf5ea; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 .notice p { margin: 4px 0 0; white-space: pre-wrap; }
 .foot { position: fixed; inset-inline: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--paper, #fff); border-top: 1px solid var(--line); z-index: 20; }

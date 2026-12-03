@@ -14,6 +14,7 @@ const pages: [string, string[]][] = [
   ['/merchant/voids', ['order.void']],
   ['/merchant/orders', ['order.view']],
   ['/merchant/service-orders', ['service.orders']],
+  ['/merchant/service-desk', ['service.orders']],
   ['/merchant/booking', ['service.orders']],
   ['/merchant/schedule', ['service.orders']],
   ['/merchant/members', ['member.view']],

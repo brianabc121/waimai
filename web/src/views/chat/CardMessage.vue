@@ -11,6 +11,10 @@ import { locTitle } from '../../locations'
 import LocationCard from './LocationCard.vue'
 import LocationView from './LocationView.vue'
 import OfficialBadge from '../im/OfficialBadge.vue'
+import { useRouter } from 'vue-router'
+import { bookLink } from '../../cards'
+import { dayLabel } from '../../service'
+import '../service/svcStrings'
 
 const props = defineProps<{
   refs: CardRef[]
@@ -50,6 +54,13 @@ const day = (s?: string) => s ? s.slice(5, 10) : ''
 // a customer's location (§9.1): everyone who sees it opens the map
 const opened = ref<CardView | null>(null)
 const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.customer_at'))
+// a booking card (docs/BOOKING_DESIGN.md §13): a time tapped opens the booking page with it chosen
+const router = useRouter()
+function bookAt(v: CardView, d: string, time: string) {
+  if (props.viewer !== 'customer' || v.state !== 'ok' || !v.slug) return
+  void router.push(bookLink(v.slug, v, d, time))
+}
+const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v.status.slice(4)) : t('s.' + (v.status ?? ''))
 </script>
 
 <template>
@@ -180,11 +191,24 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
             <small class="sub">{{ [v.store, v.where].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small></span>
           <span v-if="viewer === 'customer' && v.state === 'ok'" class="btn small go">{{ t('cm.apply') }}</span>
         </button>
+        <!-- a booking card: a service, the person, the next free times -->
+        <div v-else-if="v.k === 'svc'" class="cm-card cm-svc" :class="{ off: v.state === 'off' }" data-testid="card-svc" :data-state="v.state">
+          <button type="button" class="cm-svc-h" @click="go(v)">
+            <img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><span class="body"><b>{{ v.name }}</b>
+              <small>{{ [v.price ? money(v.price, v.currency) + (v.from ? ' ' + t('bk.c.from') : '') : '', v.minutes ? t('bk.minutes', { n: v.minutes }) : '', v.staff ? t('cm.svc_staff', { name: v.staff }) : ''].filter(Boolean).join(' · ') }}</small>
+              <small class="sub">{{ v.store }}<template v-if="stateWord(v) && v.state !== 'full'"> · <em>{{ stateWord(v) }}</em></template></small></span></button>
+          <div v-if="v.state === 'ok' && v.slots?.length" class="cm-slots"><small>{{ t('cm.svc_free') }}</small>
+            <div v-for="d in v.slots" :key="d.day" class="cm-sday"><span>{{ dayLabel(d.day) }}</span>
+              <button v-for="x in d.times" :key="x" type="button" class="cm-slot" :disabled="viewer !== 'customer'" data-testid="card-svc-time" @click="bookAt(v, d.day, x)">{{ x }}</button></div></div>
+          <small v-else-if="v.state === 'full'" class="cm-full">{{ t('cm.svc_full') }}</small>
+          <button v-if="viewer === 'customer' && v.state !== 'off'" type="button" class="btn small go" @click="go(v)">{{ t('cm.svc_book') }}</button>
+        </div>
         <!-- an order -->
         <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">
-          <span class="body"><b>{{ t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
-            <small>{{ v.store }} · <i class="tag warn">{{ t('s.' + (v.status ?? '')) }}</i></small>
-            <small>{{ v.created_at ? clock(v.created_at) : '' }} · {{ money(v.total ?? 0, v.currency) }}</small>
+          <span class="body"><b>{{ v.order_kind === 'service' ? t('cm.svc_order', { no: v.public_no ?? '' }) : t('ch.order_card', { no: v.public_no ?? '' }) }}</b>
+            <small>{{ v.store }} · <i class="tag warn">{{ svcStatus(v) }}</i></small>
+            <small v-if="v.order_kind === 'service'">{{ v.starts_at ? clock(v.starts_at) : '' }} · {{ v.name }}</small>
+            <small v-else>{{ v.created_at ? clock(v.created_at) : '' }} · {{ money(v.total ?? 0, v.currency) }}</small>
             <small v-if="viewer === 'customer' && v.token" class="go-l">{{ t('ch.view_order') }}</small></span>
         </button>
       </template>
@@ -284,4 +308,13 @@ const locWho = computed(() => t(props.viewer === 'customer' ? 'lc.me' : 'lc.cust
 .cmsg.me .cm-promo-l { text-align: end; }
 .cm-nomore { background: none; border: 0; padding: 0; color: #8a6f5c; font: inherit; text-decoration: underline; cursor: pointer; }
 .cmsg:not(.me) .cm-did { text-align: start; }
+.cm-svc { display: grid; gap: 6px; padding: 10px; text-align: start; }
+.cm-svc-h { display: flex; gap: 10px; align-items: center; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.cm-svc-h img { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; flex: none; }
+.cm-slots { display: grid; gap: 4px; }
+.cm-slots small, .cm-full { color: var(--muted); font-size: 12px; }
+.cm-sday { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.cm-sday span { min-width: 44px; color: var(--muted); }
+.cm-slot { border: 1px solid var(--brand, #a1281f); color: var(--brand, #a1281f); background: #fff; border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.cm-slot:disabled { cursor: default; opacity: .8; }
 </style>

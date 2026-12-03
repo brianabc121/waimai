@@ -22,6 +22,12 @@ type StoreBooking struct {
 	Levels    []StaffLevel  `json:"levels"`
 	RoomKinds []PublicRoom  `json:"room_kinds"`
 	Settings  PublicRules   `json:"settings"`
+	// Licensed names the store's licences the platform checked ("已登记执照").
+	Licensed []string `json:"licensed"`
+	// CardFor is what each service is for when the store keeps cards about
+	// pets or cars ("pet", "car"; "" for the guest themselves): the booking
+	// page asks which pet (§5.8).
+	CardFor string `json:"card_for"`
 }
 
 // PublicStaff is a person as guests see them.
@@ -34,6 +40,12 @@ type PublicStaff struct {
 	Bio       string   `json:"bio"`
 	Tags      []string `json:"tags"`
 	Gender    string   `json:"gender,omitempty"`
+	// Certified: the person has a certificate ("持证").
+	Certified bool `json:"certified"`
+	// Stars and Reviews: their stars from guests; Stars is 0 until there are
+	// five (docs/BOOKING_DESIGN.md §10.3), so one or two do not tip it.
+	Stars   float64 `json:"stars"`
+	Reviews int     `json:"reviews"`
 }
 
 // PublicRoom is a kind of room as guests see it (G5: its fee).
@@ -56,6 +68,9 @@ type PublicRules struct {
 	GenderPick bool   `json:"gender_pick"`
 	RoomPick   bool   `json:"room_pick"`
 	Notice     string `json:"notice"`
+	// MinorsParent: the booking page asks to tick that anyone under 18
+	// comes with a parent (§9 of SERVICE_DESIGN).
+	MinorsParent bool `json:"minors_parent"`
 }
 
 // staffWord is the store's word for its people in a language.
@@ -80,8 +95,13 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 	set := b.booking()
 	out := &StoreBooking{StaffWord: staffWord(b, lang), Timezone: b.Timezone, Staff: []PublicStaff{}, RoomKinds: []PublicRoom{},
 		Settings: PublicRules{Confirm: set.Confirm, SlotMin: set.SlotMin, LeadMin: set.LeadMin, AheadDays: set.AheadDays,
-			ChangeMin: set.ChangeMin, ChosenFee: set.ChosenFee, GenderPick: set.GenderPick, RoomPick: set.RoomPick, Notice: set.Notice}}
+			ChangeMin: set.ChangeMin, ChosenFee: set.ChosenFee, GenderPick: set.GenderPick, RoomPick: set.RoomPick, Notice: set.Notice,
+			MinorsParent: set.MinorsParent}}
 	staff, err := loadStaff(ctx, a.DB, b.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	stars, err := staffStars(ctx, a.DB, b.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +109,14 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 		if !s.Online {
 			continue
 		}
-		p := PublicStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelID: s.LevelID, LevelName: s.LevelName, Bio: s.Bio, Tags: s.Tags}
+		p := PublicStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelID: s.LevelID, LevelName: s.LevelName, Bio: s.Bio, Tags: s.Tags,
+			Certified: len(s.Certs) > 0}
+		if st, ok := stars[s.ID]; ok {
+			p.Reviews = st.Count
+			if st.Count >= staffStarsMin {
+				p.Stars = st.Avg
+			}
+		}
 		if set.GenderPick {
 			p.Gender = s.Gender
 		}
@@ -97,6 +124,18 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 	}
 	if out.Levels, err = loadLevels(ctx, a.DB, b.ID); err != nil {
 		return nil, err
+	}
+	if out.Licensed, err = verifiedLicences(ctx, a.DB, b.ID, lang); err != nil {
+		return nil, err
+	}
+	forms, err := loadForms(ctx, a.DB, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range []string{"pet", "car"} {
+		if f := forms[s]; f != nil && f.On && out.CardFor == "" {
+			out.CardFor = s
+		}
 	}
 	kinds, err := loadResourceKinds(ctx, a.DB, b.ID)
 	if err != nil {
@@ -295,6 +334,9 @@ type MyServiceDay struct {
 	Day      string   `json:"day"`
 	StaffIDs []int64  `json:"staff_ids"`
 	Orders   []*Order `json:"orders"`
+	// Guests are, by order, the alerts on the guest's cards and their last
+	// record here (docs/BOOKING_DESIGN.md §10.1, SERVICE_DESIGN §5.8).
+	Guests map[int64]*GuestNotes `json:"guests"`
 }
 
 // MyServiceDayOf reads the day of the person signed in as user.
@@ -340,5 +382,7 @@ func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*My
 		}
 		out.Orders = append(out.Orders, orders...)
 	}
-	return out, nil
+	var err2 error
+	out.Guests, err2 = guestNotes(ctx, a.DB, out.Orders)
+	return out, err2
 }

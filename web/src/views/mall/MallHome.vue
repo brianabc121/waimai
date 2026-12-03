@@ -17,6 +17,8 @@ import { displayName, loadProfile, me } from '../me/me'
 import MallLocation from './MallLocation.vue'
 import StoreCard from './StoreCard.vue'
 import CityLinks from './CityLinks.vue'
+import MallServices from './MallServices.vue'
+import '../service/svcStrings2'
 // 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
 const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
 
@@ -26,6 +28,9 @@ const list = ref<MallList | null>(null)
 const loading = ref(false), failed = ref(false)
 const ask = reactive({ category: '', q: '', sort: '', filters: [] as string[] })
 const typed = ref('')
+// "到店服务": stores that take bookings, listed on their own (docs/BOOKING_DESIGN.md §13)
+const svcMode = ref(false)
+watch(() => [ask.category, ask.q], () => { if (ask.category || ask.q) svcMode.value = false })
 const showLoc = ref<false | 'list' | 'cities'>(false)
 const showFilter = ref(false)
 
@@ -188,8 +193,9 @@ onBeforeUnmount(() => clearInterval(timer))
 
     <div class="mbody">
       <aside class="mside">
-        <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span>{{ t('ml.all') }}</button>
+        <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
         <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
+        <button :class="{ on: svcMode }" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
         <hr />
         <label v-for="f in filters" :key="f" class="check"><input type="checkbox" :checked="ask.filters.includes(f)" @change="toggle(f)" />{{ t('ml.f_' + f) }}</label>
       </aside>
@@ -214,8 +220,9 @@ onBeforeUnmount(() => clearInterval(timer))
           <NewsToday v-if="!narrowed" />
 
           <div v-if="categories.length" class="cats" data-testid="mall-categories">
-            <button :class="{ on: !ask.category }" @click="ask.category = ''"><span>🍽️</span>{{ t('ml.all') }}</button>
+            <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
             <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
+            <button :class="{ on: svcMode }" data-code="_services" data-testid="mall-cat-services" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
           </div>
 
           <section v-if="frequent.length && !narrowed" class="freq" data-testid="mall-frequent">
@@ -243,6 +250,10 @@ onBeforeUnmount(() => clearInterval(timer))
           </template>
         </div>
 
+        <template v-else-if="svcMode">
+          <div class="listhead"><h2 class="near">{{ t('bk.ms.title') }} <small>{{ t('bk.ms.sub') }}</small></h2></div>
+          <MallServices :loc="loc" />
+        </template>
         <template v-else>
           <p v-if="byRegion" class="regnote" data-testid="mall-region-note">{{ t('ml.region_note') }}</p>
           <div class="listhead">

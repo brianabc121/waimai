@@ -5,10 +5,12 @@
 // group: an invitation to one of the store's customer groups (docs/CUSTOMER_GROUP_DESIGN.md §7.1)
 // listing, job: a second-hand listing and a store's job (docs/SECONDHAND_JOBS_DESIGN.md §13)
 // news: a news of 河马新闻 (docs/NEWS_DESIGN.md §5.5)
-export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news'
-export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news']
+// svc: a booking card, a service with its next free times (docs/BOOKING_DESIGN.md §13)
+export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' | 'mycoupon' | 'pcoupon' | 'loc' | 'group' | 'listing' | 'job' | 'news' | 'svc'
+export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc']
 // One card of a message. b is the brand a product or a store is shown as
-// (0: the store's main one); p, kept by the server, the price it was sent with.
+// (0: the store's main one), or for a booking card the person (0: anyone);
+// p, kept by the server, the price it was sent with.
 export interface CardRef { k: CardKind; id: number; b?: number; p?: number }
 export const CARD_MAX = 6
 
@@ -22,7 +24,7 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
   for (const c of raw) {
     if (!c || !cardKinds.includes(c.k) || !(Number(c.id) > 0) || !Number.isSafeInteger(Number(c.id))) continue
     const r: CardRef = { k: c.k, id: Number(c.id) }
-    if ((c.k === 'item' || c.k === 'store') && Number(c.b) > 0) r.b = Number(c.b)
+    if ((c.k === 'item' || c.k === 'store' || c.k === 'svc') && Number(c.b) > 0) r.b = Number(c.b)
     if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
   }
   return out.slice(0, max)
@@ -41,6 +43,7 @@ export function clipLinkFor(origin: string, card: CardRef, at: { store: string; 
     case 'listing': return `${origin}/market/${card.id}`
     case 'job': return `${origin}/jobs/${card.id}`
     case 'news': return `${origin}/news/${card.id}`
+    case 'svc': return `${origin}${at.store}?book=${card.id}${card.b ? '&staff=' + card.b : ''}`
     default: return `${origin}${at.store}`
   }
 }

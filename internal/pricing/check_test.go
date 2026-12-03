@@ -398,6 +398,19 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S44 K-S2 顾客自己改约到周六，活动重选A", Input{Lines: []Line{{Key: "body", Amount: 105000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
 			want{goods: 10000, tax: 10179, total: 95000, disc: []int64{10000}, svcs: []int64{0}, taxs: []int64{10179}}},
+		// Service orders (服务第二批): numbers taken at the door of the sample spa, tax 12% included.
+		// S45 R-S1 (a): the rotation gives Lily (senior therapist) to a guest who asked for anyone: the
+		// base price 600.00, no level, no fee for asking (BK2, G2). Tax 600.00 × 12/112 = 64.285 → 64.29.
+		{"S45 R-S1(a) 轮钟派的人按不指定算", Input{Lines: []Line{{Key: "body", Amount: 60000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 6429, total: 60000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{6429}}},
+		// (b) two people: the first asks for Mei (no level price) by name 600.00 + 50.00 = 650.00, the
+		// second anyone 600.00 = 1,250.00 ≥ 1,000 → − 100.00 split 650 : 600 = 52.00 / 48.00 exactly;
+		// nets 598.00 / 552.00 = 1,150.00. Tax 1,150.00 × 12/112 = 123.214 → 123.21, split 64.0692 /
+		// 59.1408 → 123.20, the first's fraction is larger: 64.07 / 59.14. Payable 1,150.00.
+		{"S45 R-S1(b) 两位一个号：一位点名Mei+点钟，一位谁都行，满1000减100", Input{Lines: []Line{{Key: "mei", Amount: 65000},
+			{Key: "tom", Amount: 60000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
+			want{goods: 10000, tax: 12321, total: 115000, disc: []int64{5200, 4800}, svcs: []int64{0, 0}, taxs: []int64{6407, 5914}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

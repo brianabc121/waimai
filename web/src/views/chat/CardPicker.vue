@@ -6,6 +6,8 @@
 // the store itself and its customer groups; what cannot be sent is grey and says why. The
 // platform's support first finds a store, then that store's products and
 // offers, and gives a customer a platform coupon (§7.4).
+// A store taking bookings also sends services (预约卡, docs/BOOKING_DESIGN.md
+// §13), naming the person when it means them.
 import { computed, onMounted, ref, watch } from 'vue'
 import { get } from '../../api'
 import { locale, mn, money, t } from '../../i18n'
@@ -13,8 +15,10 @@ import { CARD_MAX, NOTE_MAX, adminCardPicks, cardKey, cardPicks, couponWords, gi
 import { recentItems } from '../../cardRecent'
 import { latest } from '../../retry'
 import type { Storefront } from '../../types'
+import { sellsServices } from '../../session'
+import '../service/svcStrings'
 
-type Tab = 'item' | 'offer' | 'store' | 'pcoupon' | 'group' | 'job'
+type Tab = 'item' | 'offer' | 'store' | 'pcoupon' | 'group' | 'job' | 'svc'
 const props = defineProps<{
   mode: 'customer' | 'desk' | 'platform'
   slug?: string // the customer's store
@@ -30,12 +34,14 @@ const emit = defineEmits<{ send: [refs: CardRef[], note: string, views: CardView
 
 // the platform chooses a store before its products and offers
 const tab = ref<Tab>(props.mode === 'platform' && props.tab !== 'pcoupon' ? 'store' : props.tab ?? 'item')
-const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', 'offer', 'store', 'group', 'job'])
+const tabs = computed<Tab[]>(() => props.mode === 'desk' ? (props.post ? ['item', 'offer'] : ['item', ...(sellsServices() ? ['svc' as const] : []), 'offer', 'store', 'group', 'job'])
   : props.mode === 'platform' ? ['store', 'item', 'offer', ...(props.party?.startsWith('c_') ? ['pcoupon' as const] : [])] : [])
 // the platform's chosen store (brand), whose products and offers it sends
 const store = ref<{ brand: number; name: string } | null>(null)
 const rows = ref<CardPick[] | null>(null), error = ref(''), q = ref('')
 const chosen = ref<CardRef[]>([]), note = ref('')
+// a booking card's person, by service (0: anyone)
+const svcStaff = ref<Record<number, number>>({})
 const cats = ref<string[]>([]), cat = ref('')
 
 type Loaded = { rows: CardPick[]; cats: string[] }
@@ -61,7 +67,7 @@ async function loadCustomer(): Promise<Loaded> {
   return { rows: out, cats: names }
 }
 async function loadDesk(): Promise<Loaded> {
-  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store' | 'group' | 'job', props.customer ?? 0, props.brand)
+  const r = await cardPicks(props.bid!, tab.value as 'item' | 'offer' | 'store' | 'group' | 'job' | 'svc', props.customer ?? 0, props.brand)
   return { rows: r.picks, cats: catsOf(r.picks) }
 }
 async function loadPlatform(): Promise<Loaded> {
@@ -81,7 +87,7 @@ async function load() {
 }
 onMounted(load)
 let typing = 0
-watch(tab, () => { chosen.value = []; clearTimeout(typing); if (props.mode === 'platform') q.value = ''; void load() })
+watch(tab, () => { chosen.value = []; svcStaff.value = {}; clearTimeout(typing); if (props.mode === 'platform') q.value = ''; void load() })
 // the platform searches stores on the server
 watch(q, () => { if (props.mode === 'platform' && tab.value === 'store') { clearTimeout(typing); typing = window.setTimeout(() => void load(), 300) } })
 function seeItems(p: CardPick) { store.value = { brand: p.card.id, name: p.view.name ?? '' }; tab.value = 'item' }
@@ -120,6 +126,7 @@ const whyWord = (p: CardPick) => p.why ? t('cm.why_' + p.why) : ''
 function line(v: CardView): string {
   switch (v.k) {
     case 'item': return money(v.price ?? 0, v.currency)
+    case 'svc': return [money(v.price ?? 0, v.currency) + (v.from ? ' ' + t('bk.c.from') : ''), v.minutes ? t('bk.minutes', { n: v.minutes }) : ''].filter(Boolean).join(' · ')
     case 'coupon': return couponWords(v) + (v.left != null ? ' · ' + t('cm.left', { n: v.left }) : '')
     case 'tier': return t('cm.tier', { pay: money(v.pay ?? 0, v.currency), bonus: money(v.bonus ?? 0, v.currency) })
     case 'store': return v.open ? t('cm.open') : t('cm.closed')
@@ -130,11 +137,21 @@ function line(v: CardView): string {
   }
 }
 const kindWord = (v: CardView) => v.k === 'item' || v.k === 'store' ? '' : t('cm.kind_' + v.k)
+// the cards as sent: a booking card names its person
+function withStaff(c: CardRef): CardRef {
+  const b = c.k === 'svc' ? svcStaff.value[c.id] ?? 0 : 0
+  return b ? { ...c, b } : c
+}
 const giving = ref(false)
 const giveWhy: Record<string, string> = { COUPON_HAD: 'cm.pc_had', COUPON_BUDGET: 'cm.why_budget' }
 async function send() {
   if (!chosen.value.length || giving.value) return
-  const vs = chosen.value.map(c => (rows.value ?? []).find(p => cardKey(p.card) === cardKey(c))?.view).filter((v): v is CardView => !!v)
+  const vs = chosen.value.map(c => {
+    const p = (rows.value ?? []).find(x => cardKey(x.card) === cardKey(c))
+    if (!p) return undefined
+    const b = withStaff(c).b
+    return b ? { ...p.view, b, staff: p.staff?.find(s => s.id === b)?.name } : p.view
+  }).filter((v): v is CardView => !!v)
   // a platform coupon goes into the customer's account first, as "手工发" does; then the card says so
   if (chosen.value[0].k === 'pcoupon') {
     giving.value = true; error.value = ''
@@ -146,7 +163,7 @@ async function send() {
     }
     giving.value = false
   }
-  emit('send', chosen.value, note.value.trim().slice(0, NOTE_MAX), vs)
+  emit('send', chosen.value.map(withStaff), note.value.trim().slice(0, NOTE_MAX), vs)
 }
 </script>
 
@@ -179,7 +196,7 @@ async function send() {
           <div v-if="g.key && g.rows.length" class="cp-group">{{ t(g.key) }}</div>
           <div v-for="p in g.rows" :key="g.key + cardKey(p.card)" class="cp-pickline">
           <button type="button" class="cp-row" :class="{ on: on(p), dis: !!p.why }" data-testid="card-pick" :data-kind="p.card.k" :data-id="p.card.id" @click="toggle(p)">
-            <span v-if="p.card.k === 'item' || p.card.k === 'store' || p.card.k === 'group'" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
+            <span v-if="p.card.k === 'item' || p.card.k === 'store' || p.card.k === 'group' || (p.card.k === 'svc' && p.view.pic)" class="pic"><img v-if="p.view.pic || p.view.logo" :src="p.view.pic || p.view.logo" alt="" loading="lazy" /><i v-else>{{ (p.view.name ?? '').slice(0, 1) }}</i></span>
             <span v-else class="pic kind">{{ kindWord(p.view).replace(/[[\]]/g, '') }}</span>
             <span class="txt">
               <b>{{ p.code ? p.code + ' · ' : '' }}{{ p.view.k === 'promo' ? p.view.text : p.view.name }}</b>
@@ -189,6 +206,10 @@ async function send() {
             <span class="tick" :aria-checked="on(p)" role="checkbox"></span>
           </button>
           <button v-if="mode === 'platform' && p.card.k === 'store'" type="button" class="btn small cp-see" data-testid="card-pick-items" @click="seeItems(p)">{{ t('cm.see_items') }} ›</button>
+          <select v-if="p.card.k === 'svc' && on(p) && p.staff?.length" v-model.number="svcStaff[p.card.id]" class="cp-staff" :aria-label="t('cm.svc_who')" data-testid="card-svc-staff">
+            <option :value="0">{{ t('cm.svc_anyone') }}</option>
+            <option v-for="x in p.staff" :key="x.id" :value="x.id">{{ x.name }}</option>
+          </select>
           </div>
         </template>
       </div>
@@ -220,6 +241,7 @@ async function send() {
 .cp-pickline { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #f1e6d6; }
 .cp-pickline .cp-row { border-bottom: 0; }
 .cp-see { flex: none; }
+.cp-staff { flex: none; max-width: 130px; padding: 4px 6px; border: 1px solid #ecdcc3; border-radius: 8px; background: #fff; font-size: 13px; }
 .cp-store { display: flex; align-items: center; gap: 8px; padding: 0 16px 6px; font-size: 14px; }
 .cp-pc-note { margin: 0 16px 6px; }
 .cp-row { flex: 1; min-width: 0; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 0; border: 0; border-bottom: 1px solid #f1e6d6; background: none; text-align: start; font: inherit; color: inherit; cursor: pointer; }

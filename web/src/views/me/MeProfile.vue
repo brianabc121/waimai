@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../service/svcStrings2'
 import LangButton from '../LangButton.vue'
 // Profile and settings: the picture, the nickname, the language, logging out.
 import { ref, watch } from 'vue'
@@ -69,6 +70,7 @@ async function logout() {
         <a href="/privacy.html" target="_blank"><span>{{ t('mp.privacy') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></a>
         <router-link to="/me/message-settings" data-testid="profile-msg-settings"><span>{{ t('mst.title') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></router-link>
         <router-link to="/me/memories" data-testid="profile-memories"><span>{{ t('memo.title') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></router-link>
+        <router-link to="/me/cards" data-testid="profile-cards"><span>{{ t('bk.pf.mine') }}</span><span class="v chev"><span class="rtl-flip">›</span></span></router-link>
       </div>
       <button class="btn block big" style="color:var(--bad)" data-testid="profile-logout" @click="logout">{{ t('mp.logout') }}</button>
     </template>

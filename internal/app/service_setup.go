@@ -52,7 +52,30 @@ type BookingSettings struct {
 	Notice string `json:"notice"`
 	// RemindOff stops the reminders a day and two hours before.
 	RemindOff bool `json:"remind_off"`
+	// Rotation is who gets a guest nobody asked for (轮钟, docs/SERVICE_DESIGN.md
+	// §5.7): free_longest (先下先上), fewest_any (今天接不指定最少), fixed (固定顺序)
+	// or off (staff pick); "" is the industry's.
+	Rotation string `json:"rotation"`
+	// ChosenCounts: a guest who asked for someone counts as their turn too
+	// (点钟也算一轮; off: 点钟不占轮).
+	ChosenCounts bool `json:"chosen_counts"`
+	// MinorsParent: a guest under 18 comes with a parent, ticked when booking
+	// (§9; massage and beauty start with it on).
+	MinorsParent bool `json:"minors_parent"`
+	// ExpiredCard is what a booking for a card with an answer that ran out
+	// (a pet's vaccine) does: "" tells the guest, "block" refuses it (§5.8).
+	ExpiredCard string `json:"expired_card"`
 }
+
+// Rotation rules (§5.7).
+const (
+	RotFreeLongest = "free_longest"
+	RotFewestAny   = "fewest_any"
+	RotFixed       = "fixed"
+	RotOff         = "off"
+)
+
+var rotationRules = []string{RotFreeLongest, RotFewestAny, RotFixed, RotOff}
 
 var slotSteps = []int{10, 15, 20, 30, 60}
 
@@ -75,6 +98,12 @@ func (s BookingSettings) normalized() BookingSettings {
 	}
 	if s.NoShows <= 0 {
 		s.NoShows = 2
+	}
+	if !slices.Contains(rotationRules, s.Rotation) {
+		s.Rotation = RotFewestAny
+	}
+	if s.ExpiredCard != "block" {
+		s.ExpiredCard = ""
 	}
 	return s
 }
@@ -99,6 +128,10 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("the fee for asking for someone is out of range")
 	case len([]rune(s.Notice)) > 500:
 		return ErrValidation("the notice is at most 500 characters")
+	case s.Rotation != "" && !slices.Contains(rotationRules, s.Rotation):
+		return ErrValidation("the rotation is free_longest, fewest_any, fixed or off")
+	case s.ExpiredCard != "" && s.ExpiredCard != "block":
+		return ErrValidation("an expired card is told or blocked")
 	}
 	return nil
 }
@@ -261,21 +294,26 @@ type ServiceStaff struct {
 	Color     string   `json:"color"`
 	Sort      int      `json:"sort"`
 	Active    bool     `json:"active"`
+	// Certs are the person's certificates (TESDA NC II): "持证" on the page.
+	Certs []string `json:"certs"`
 	// Week is the hours of each day of the week, Sunday first.
 	Week [7][]Span `json:"week"`
 }
 
 const staffCols = `s.id, s.user_id, COALESCE(u.display_name, ''), s.name, s.photo, s.level_id, COALESCE(l.name, ''), s.bio, s.tags,
-	s.gender, s.online, s.color, s.sort, s.active`
+	s.gender, s.online, s.color, s.sort, s.active, s.certs`
 
 const staffFrom = `service_staff s LEFT JOIN staff_levels l ON l.id = s.level_id LEFT JOIN users u ON u.id = s.user_id`
 
 func scanStaff(row interface{ Scan(...any) error }) (*ServiceStaff, error) {
 	var s ServiceStaff
 	err := row.Scan(&s.ID, &s.UserID, &s.UserName, &s.Name, &s.Photo, &s.LevelID, &s.LevelName, &s.Bio, &s.Tags,
-		&s.Gender, &s.Online, &s.Color, &s.Sort, &s.Active)
+		&s.Gender, &s.Online, &s.Color, &s.Sort, &s.Active, &s.Certs)
 	if s.Tags == nil {
 		s.Tags = []string{}
+	}
+	if s.Certs == nil {
+		s.Certs = []string{}
 	}
 	for i := range s.Week {
 		s.Week[i] = []Span{}
@@ -352,6 +390,7 @@ type ServiceStaffInput struct {
 	Online  bool     `json:"online"`
 	Color   string   `json:"color"`
 	Active  *bool    `json:"active"`
+	Certs   []string `json:"certs"`
 	// Week replaces the weekly hours when set; a new person without one
 	// works the store's hours.
 	Week *[7][]Span `json:"week"`
@@ -424,6 +463,18 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 	if len(tags) > 8 {
 		return 0, ErrValidation("at most 8 tags")
 	}
+	certs := []string{}
+	for _, c := range in.Certs {
+		if c = strings.TrimSpace(c); c != "" && !slices.Contains(certs, c) {
+			if len([]rune(c)) > 40 {
+				return 0, ErrValidation("a certificate is at most 40 characters")
+			}
+			certs = append(certs, c)
+		}
+	}
+	if len(certs) > 5 {
+		return 0, ErrValidation("at most 5 certificates")
+	}
 	var week [7][]Span
 	if in.Week != nil {
 		for i, d := range in.Week {
@@ -459,9 +510,9 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO service_staff (branch_id, user_id, name, photo, level_id, bio, tags, gender, online,
-				color, sort, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-				(SELECT COALESCE(max(sort), 0) + 1 FROM service_staff WHERE branch_id=$1), COALESCE($11, true)) RETURNING id`,
-				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active).Scan(&id)
+				color, sort, active, certs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+				(SELECT COALESCE(max(sort), 0) + 1 FROM service_staff WHERE branch_id=$1), COALESCE($11, true), $12) RETURNING id`,
+				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs).Scan(&id)
 			if err == nil && in.Week == nil {
 				// a new person works the store's hours to start with
 				b, err := readBranch(ctx, tx, branchID)
@@ -475,8 +526,8 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 			}
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE service_staff SET user_id=$3, name=$4, photo=$5, level_id=$6, bio=$7, tags=$8,
-				gender=$9, online=$10, color=$11, active=COALESCE($12, active) WHERE id=$1 AND branch_id=$2 RETURNING id`,
-				id, branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active).Scan(&id)
+				gender=$9, online=$10, color=$11, active=COALESCE($12, active), certs=$13 WHERE id=$1 AND branch_id=$2 RETURNING id`,
+				id, branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs).Scan(&id)
 		}
 		if isUnique(err, "service_staff_user") {
 			return ErrD(http.StatusConflict, "ACCOUNT_TAKEN", "this account is someone else's already", nil)

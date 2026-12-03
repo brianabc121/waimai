@@ -412,6 +412,14 @@ func (a *App) afterStorePost(ctx context.Context, tx pgx.Tx, rules CommunityRule
 			return err
 		}
 	}
+	// a massage store's every post is looked at by a person (SERVICE_DESIGN §9)
+	if ind, err := branchIndustry(ctx, tx, branchID); err != nil {
+		return err
+	} else if watchedIndustry(ind) {
+		if _, err := openCase(ctx, tx, caseIn{Kind: "post", ID: postID, BranchID: branchID, Source: "industry", Priority: 3}); err != nil {
+			return err
+		}
+	}
 	if a.aiReviewOn(rules) {
 		return enqueue(ctx, tx, "community_review", communityReviewJob{Kind: "post", ID: postID})
 	}

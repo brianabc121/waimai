@@ -4,7 +4,8 @@
 // server what they are now, in their own language.
 import { get, post } from './api'
 import { extend, money, t } from './i18n'
-import { offersPath, ownSite, ownSlug, storePath } from './site'
+import { bookPath, offersPath, ownSite, ownSlug, storePath } from './site'
+import type { SlotDay } from './service'
 
 import { CARD_MAX, cardKey, cardKinds, readRefs, type CardKind, type CardRef } from './cardRefs'
 import './locations' // [位置] in the lists
@@ -15,7 +16,7 @@ export const NOTE_MAX = 200
 // One card as the person looking at it sees it now (internal/app/cards.go).
 export interface CardView {
   k: CardKind; id: number; b?: number
-  state: 'ok' | 'off' | 'sold_out' | 'paused' | 'early' | 'ended' | 'gone' | 'used' | 'expired' | 'invalid'
+  state: 'ok' | 'off' | 'sold_out' | 'paused' | 'early' | 'ended' | 'gone' | 'used' | 'expired' | 'invalid' | 'full'
   name?: string; pic?: string; price?: number; from?: boolean; currency?: string; tag?: string; text?: string
   for?: 'both' | 'delivery' | 'pickup'; hours?: string; starts_at?: string; expires_at?: string
   coupon_kind?: string; value?: number; threshold?: number; valid_days?: number; left?: number; claimed?: boolean; mine_id?: number; issuer?: string
@@ -28,12 +29,15 @@ export interface CardView {
   loc?: ChatLoc // a customer's location; gone once cleared
   // a listing (status: its phase) and a job (price to value a unit)
   free?: boolean; unit?: string; job_kind?: string
+  // a service order (order_kind service, starts_at, name its services); a booking card (staff, minutes, its next free times)
+  order_kind?: string; staff?: string; minutes?: number; slots?: SlotDay[]
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
 // promo: one of the store's offers, with "no more" under it for the customer (cardSends.ts)
 export interface CardMsg { promo?: boolean; sent?: CardRef[]; opened?: CardRef[]; claimed?: CardRef[] }
-export interface CardPick { card: CardRef; view: CardView; group?: 'mentioned' | 'recent' | 'all'; category?: string; code?: string; why?: string }
+export interface CardPick { card: CardRef; view: CardView; group?: 'mentioned' | 'recent' | 'all'; category?: string; code?: string; why?: string
+  staff?: { id: number; name: string }[] } // a service's people (the booking tab)
 export interface PasteTarget { kind: 'store' | 'support'; slug?: string; new?: boolean; name?: string }
 export interface Unfurled { card: CardRef; view: CardView }
 
@@ -51,7 +55,7 @@ export const unfurl = (s: CardSide, url: string) => get<Unfurled>(`${unfurlPath(
 export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, c: CardRef) =>
   post('/customer/chat-cards/open', { chat, slug, msg, k: c.k, id: c.id })
 export const pasteTargets = (c: CardRef) => post<{ targets: PasteTarget[] }>('/customer/chat-paste-targets', { k: c.k, id: c.id, b: c.b })
-export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store' | 'group' | 'job', customer: number, brand?: number) =>
+export const cardPicks = (bid: number, tab: 'item' | 'offer' | 'store' | 'group' | 'job' | 'svc', customer: number, brand?: number) =>
   get<{ picks: CardPick[] }>(`/merchant/branches/${bid}/card-picks?tab=${tab}&customer=${customer || ''}${brand ? '&brand=' + brand : ''}`)
 // the platform's drawer (§7.4): any store, a store's products and offers, the manual platform batches
 export const adminCardPicks = (tab: 'store' | 'item' | 'offer' | 'pcoupon' | 'job', brand = 0, q = '') =>
@@ -80,8 +84,17 @@ export function cardLink(v: CardView): string {
     case 'listing': return `/market/${v.id}`
     case 'job': return `/jobs/${v.id}`
     case 'news': return `/news/${v.id}`
+    case 'svc': return slug ? bookLink(slug, v) : ''
   }
   return ''
+}
+// a booking card opens the booking page with its service and person, and the time tapped
+const bookAt = (slug: string) => ownSite() && slug !== ownSlug() ? `/mall/s/${slug}/book` : bookPath(slug)
+export function bookLink(slug: string, v: CardView, day = '', time = ''): string {
+  const q = new URLSearchParams({ s: String(v.id) })
+  if (v.b) q.set('staff', String(v.b))
+  if (day && time) { q.set('day', day); q.set('t', time) }
+  return `${bookAt(slug)}?${q}`
 }
 
 // keepChatLocation keeps "my location" for a store's chat (§9.1); the card that follows names it.
@@ -118,7 +131,9 @@ extend({
   'cm.group_invite': ['邀请你加入粉丝群', 'Join our customer group'], 'cm.group_mark': ['群', 'G'],
   'cm.group_members': ['{n} 人在群里', '{n} members'], 'cm.group_join': ['加入', 'Join'], 'cm.group_open': ['进群聊聊', 'Open'],
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
-  'cm.kind_news': ['[新闻]', '[News]'], 'cm.read_news': ['看全文', 'Read'],
+  'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'],
+  'cm.svc_staff': ['找 {name}', 'With {name}'], 'cm.svc_free': ['最近有空', 'Next free times'], 'cm.svc_full': ['这几天约满了，点开看更多时间', 'Fully booked for now; open it for more times'],
+  'cm.svc_book': ['去预约', 'Book'], 'cm.tab_svc': ['预约', 'Booking'], 'cm.svc_who': ['找谁', 'Who'], 'cm.svc_anyone': ['不指定人', 'Anyone'], 'cm.svc_order': ['预约 #{no}', 'Booking #{no}'], 'cm.read_news': ['看全文', 'Read'],
   'cm.tab_job': ['招聘', 'Jobs'], 'cm.per_hour': ['小时', 'hour'], 'cm.per_day': ['天', 'day'], 'cm.per_month': ['月', 'month'],
   'cm.job_part': ['兼职', 'Part-time'], 'cm.job_full': ['全职', 'Full-time'], 'cm.job_hourly': ['小时工', 'Hourly'],
   'cm.free': ['免费送', 'Free'], 'cm.see_listing': ['看看', 'View'], 'cm.apply': ['看职位', 'View job'],

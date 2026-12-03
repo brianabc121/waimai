@@ -9,9 +9,12 @@ import { money, pick, t, toMinor } from '../../i18n'
 import { can, currentRole, session } from '../../session'
 import { addDays, parseSpans, spanText, todayIn, type BookingSetup, type ResourceKind, type ServiceStaff, type Span, type StaffLevel } from '../../service'
 import type { StaffMember } from '../../types'
+import FormsEditor from './FormsEditor.vue'
+import LicenceForm from './LicenceForm.vue'
+import './svcStrings2'
 
 const route = useRoute(), router = useRouter()
-const TABS = ['week', 'people', 'levels', 'rooms', 'rules'] as const
+const TABS = ['week', 'people', 'levels', 'rooms', 'rules', 'forms', 'licences'] as const
 type Tab = typeof TABS[number]
 const tab = ref<Tab>((TABS as readonly string[]).includes(String(route.query.tab)) ? route.query.tab as Tab : 'week')
 watch(tab, v => { void router.replace({ query: { tab: v } }) })
@@ -67,16 +70,18 @@ async function saveOwn(clear = false) {
 
 // ---- people ----
 const blank = () => ({ id: 0, user_id: null as number | null, name: '', photo: '', level_id: null as number | null, bio: '', tags: [] as string[], gender: '' as '' | 'f' | 'm',
-  online: true, color: '#9a3b2e', active: true, tagText: '' })
+  online: true, color: '#9a3b2e', active: true, tagText: '', certs: [] as string[], certText: '' })
 const person = ref<ReturnType<typeof blank> | null>(null)
 function personInput(s: ServiceStaff | ReturnType<typeof blank>) {
-  return { user_id: s.user_id, name: s.name, photo: s.photo, level_id: s.level_id, bio: s.bio, tags: s.tags, gender: s.gender, online: s.online, color: s.color, active: s.active }
+  return { user_id: s.user_id, name: s.name, photo: s.photo, level_id: s.level_id, bio: s.bio, tags: s.tags, gender: s.gender, online: s.online, color: s.color, active: s.active,
+    certs: s.certs ?? [] }
 }
-function editPerson(s?: ServiceStaff) { person.value = s ? { ...blank(), ...s, tagText: s.tags.join(', ') } : blank() }
+function editPerson(s?: ServiceStaff) { person.value = s ? { ...blank(), ...s, tagText: s.tags.join(', '), certText: (s.certs ?? []).join('\n') } : blank() }
 async function savePerson() {
   const p = person.value
   if (!p || !p.name.trim()) return
   p.tags = p.tagText.split(/[,，]/).map(x => x.trim()).filter(Boolean)
+  p.certs = p.certText.split('\n').map(x => x.trim()).filter(Boolean)
   try {
     if (p.id) await put(`${base.value}/service-staff/${p.id}`, personInput(p))
     else await post(`${base.value}/service-staff`, personInput(p))
@@ -131,6 +136,8 @@ async function saveRules() {
   try { await put(`${base.value}/booking-setup`, { settings: rules.value, service_fee: serviceFee.value }); done() } catch (x) { fail(x) }
 }
 const STEPS = [10, 15, 20, 30, 60]
+// who gets a guest nobody asked for (轮钟, docs/SERVICE_DESIGN.md §5.7)
+const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
 </script>
 
 <template>
@@ -186,7 +193,8 @@ const STEPS = [10, 15, 20, 30, 60]
         <div class="ox-grid">
           <div v-for="s in staff" :key="s.id" class="ox-card" :class="{ gone: !s.active }" data-testid="sch-person">
             <div class="pr"><i class="av" :style="{ background: s.color || '#9a3b2e' }">{{ s.name.slice(0, 1) }}</i><b>{{ s.name }}</b>
-              <span v-if="s.level_name" class="ox-tag gold">{{ s.level_name }}</span><span v-if="s.gender" class="ox-tag">{{ t('bk.gender.' + s.gender) }}</span></div>
+              <span v-if="s.level_name" class="ox-tag gold">{{ s.level_name }}</span><span v-if="s.gender" class="ox-tag">{{ t('bk.gender.' + s.gender) }}</span>
+              <span v-if="s.certs?.length" class="ox-tag" :title="s.certs.join('\n')">{{ t('bk.lc.certified') }}</span></div>
             <div class="muted small">{{ s.online ? t('bk.sch.online') : t('bk.sch.desk_only') }}<template v-if="s.user_name"> · {{ t('bk.sch.account', { name: s.user_name }) }}</template><template v-if="!s.active"> · {{ t('bk.sch.left') }}</template></div>
             <div v-if="s.tags.length" class="small">{{ s.tags.join(' · ') }}</div>
             <div class="ox-ops"><button class="op" @click="move(s, -1)">↑</button><button class="op" @click="move(s, 1)">↓</button>
@@ -222,6 +230,11 @@ const STEPS = [10, 15, 20, 30, 60]
         </div>
       </template>
 
+      <!-- the questions about guests, pets and cars -->
+      <FormsEditor v-if="tab === 'forms'" :base="base" :may="mayRules" @saved="done()" />
+      <!-- licences -->
+      <LicenceForm v-if="tab === 'licences'" :base="base" :may="mayRules" />
+
       <!-- rules -->
       <template v-if="tab === 'rules' && rules">
         <div class="ox-panel rules" data-testid="sch-rules">
@@ -238,6 +251,11 @@ const STEPS = [10, 15, 20, 30, 60]
           <label class="chk"><input v-model="rules.room_pick" type="checkbox" /> {{ t('bk.r.room') }}</label>
           <label class="chk"><input v-model="rules.remind_off" type="checkbox" /> {{ t('bk.r.remind_off') }}</label>
           <label class="chk"><input v-model="serviceFee" type="checkbox" /> {{ t('bk.r.service_fee') }}</label>
+          <label>{{ t('bk.dk.rule') }}<select v-model="rules.rotation" data-testid="sch-rotation">
+            <option v-for="x in ROTATIONS" :key="x" :value="x">{{ x ? t('bk.dk.rot.' + x) : t('bk.dk.rot_default') }}</option></select></label>
+          <label class="chk"><input v-model="rules.chosen_counts" type="checkbox" /> {{ t('bk.dk.chosen_counts') }}</label>
+          <label class="chk"><input v-model="rules.minors_parent" type="checkbox" data-testid="sch-minors" /> {{ t('bk.r.minors') }}</label>
+          <label>{{ t('bk.r.expired_card') }}<select v-model="rules.expired_card"><option value="">{{ t('bk.r.expired_tell') }}</option><option value="block">{{ t('bk.r.expired_block') }}</option></select></label>
           <label class="wide">{{ t('bk.r.notice') }}<textarea v-model="rules.notice" rows="3" maxlength="500" :placeholder="t('bk.r.notice_ph')"></textarea></label>
           <div class="wide ox-acts"><span class="grow"></span><button class="btn primary" :disabled="!mayRules" data-testid="sch-rules-save" @click="saveRules">{{ t('bk.save') }}</button></div>
         </div>
@@ -255,6 +273,7 @@ const STEPS = [10, 15, 20, 30, 60]
             <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.display_name }} ({{ a.username }})</option></select></label>
           <label>{{ t('bk.sch.tags') }}<input v-model="person.tagText" :placeholder="t('bk.sch.tags_ph')" /></label>
           <label>{{ t('bk.sch.bio') }}<textarea v-model="person.bio" rows="2" maxlength="300"></textarea></label>
+          <label>{{ t('bk.lc.certs') }}<textarea v-model="person.certText" rows="2" maxlength="300" :placeholder="t('bk.lc.certs_ph')" data-testid="sch-person-certs"></textarea></label>
           <label>{{ t('bk.sch.color') }}<input v-model="person.color" type="color" /></label>
           <label class="chk"><input v-model="person.online" type="checkbox" /> {{ t('bk.sch.online_hint') }}</label>
           <label v-if="person.id" class="chk"><input v-model="person.active" type="checkbox" /> {{ t('bk.sch.active') }}</label>

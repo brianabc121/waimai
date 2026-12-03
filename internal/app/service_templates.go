@@ -42,33 +42,38 @@ type serviceIndustry struct {
 	GenderPick bool
 	RoomPick   bool
 	// Rooms: the getting started list asks for rooms and beds first.
-	Rooms     bool
+	Rooms bool
+	// Rotation is the industry's rule for guests nobody asked for (§5.7);
+	// Minors: a guest under 18 comes with a parent (§9).
+	Rotation  string
+	Minors    bool
 	Levels    []starterText
 	RoomKinds []sampleRoomKind
 	Services  []sampleService
 }
 
 var serviceIndustries = []serviceIndustry{
-	{Key: "hair", Word: starterText{"发型师", "Stylist"},
+	{Key: "hair", Word: starterText{"发型师", "Stylist"}, Rotation: RotFewestAny,
 		Levels: []starterText{{"设计师", "Stylist"}, {"首席", "Senior stylist"}, {"总监", "Director"}},
 		Services: []sampleService{
 			{Name: starterText{"男士剪发", "Men's haircut"}, Price: 30000, Do: 45, Online: true, Template: []string{"shampoo", "hair_extras"}},
 			{Name: starterText{"女士洗剪吹", "Women's cut and blow-dry"}, Price: 45000, Do: 60, Online: true, Template: []string{"shampoo", "hair_extras"}},
 			{Name: starterText{"染发", "Colour"}, Price: 120000, Do: 40, Wait: 35, Do2: 25, Online: true, From: true},
 		}},
-	{Key: "nails", Word: starterText{"美甲师", "Nail technician"},
+	{Key: "nails", Word: starterText{"美甲师", "Nail technician"}, Rotation: RotFewestAny,
 		Levels: []starterText{{"美甲师", "Nail technician"}, {"高级美甲师", "Senior technician"}},
 		Services: []sampleService{
 			{Name: starterText{"凝胶美甲", "Gel manicure"}, Price: 80000, Do: 75, Buffer: 10, Online: true, Template: []string{"nail_length", "nail_extras"}},
 			{Name: starterText{"手部护理", "Hand care"}, Price: 35000, Do: 30, Online: true},
 		}},
-	{Key: "skin", Word: starterText{"美容师", "Beautician"}, Rooms: true,
+	{Key: "skin", Word: starterText{"美容师", "Beautician"}, Rooms: true, Rotation: RotFewestAny, Minors: true,
 		RoomKinds: []sampleRoomKind{{Name: starterText{"美容床", "Treatment bed"}, Capacity: 1, Count: 3, Prefix: ""}},
 		Services: []sampleService{
 			{Name: starterText{"深层清洁", "Deep cleansing facial"}, Price: 90000, Do: 60, Buffer: 10, Online: true, Room: true},
 			{Name: starterText{"补水护理", "Hydrating facial"}, Price: 120000, Do: 75, Buffer: 10, Online: true, Room: true},
 		}},
 	{Key: "massage", Word: starterText{"技师", "Therapist"}, GenderPick: true, RoomPick: true, Rooms: true,
+		Rotation: RotFreeLongest, Minors: true,
 		Levels: []starterText{{"技师", "Therapist"}, {"高级技师", "Senior therapist"}},
 		RoomKinds: []sampleRoomKind{
 			{Name: starterText{"单人房", "Single room"}, Capacity: 1, Count: 3, Prefix: "10"},
@@ -81,13 +86,13 @@ var serviceIndustries = []serviceIndustry{
 			{Name: starterText{"肩颈放松", "Neck and shoulders"}, Price: 30000, Do: 30, Online: true, Room: true},
 			{Name: starterText{"加钟 30 分钟", "30 more minutes"}, Price: 25000, Do: 30, Online: false, Room: true},
 		}},
-	{Key: "pet", Word: starterText{"美容师", "Groomer"}, Rooms: true,
+	{Key: "pet", Word: starterText{"美容师", "Groomer"}, Rooms: true, Rotation: RotFewestAny,
 		RoomKinds: []sampleRoomKind{{Name: starterText{"美容台", "Grooming table"}, Capacity: 1, Count: 2, Prefix: ""}},
 		Services: []sampleService{
 			{Name: starterText{"洗澡", "Bath"}, Price: 50000, Do: 60, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
 			{Name: starterText{"美容造型", "Full groom"}, Price: 90000, Do: 90, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
 		}},
-	{Key: "service", Word: starterText{"服务人员", "Staff"}},
+	{Key: "service", Word: starterText{"服务人员", "Staff"}, Rotation: RotFewestAny},
 }
 
 // ServiceTypes are the business types that sell services in the first batch,
@@ -151,7 +156,7 @@ func industryIn(businessType, lang string) *ServiceIndustry {
 func industryDefaults(businessType string) BookingSettings {
 	s := BookingSettings{}
 	if ind := industryByKey(businessType); ind != nil {
-		s.GenderPick, s.RoomPick = ind.GenderPick, ind.RoomPick
+		s.GenderPick, s.RoomPick, s.Rotation, s.MinorsParent = ind.GenderPick, ind.RoomPick, ind.Rotation, ind.Minors
 	}
 	return s
 }
@@ -312,6 +317,9 @@ func (a *App) SetServiceIndustry(ctx context.Context, branchID int64, businessTy
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE branches SET business_type=$2, booking_settings=$3 WHERE id=$1`,
 			branchID, businessType, bookingDefaultsJSON(businessType)); err != nil {
+			return err
+		}
+		if err := seedForms(ctx, tx, branchID, businessType); err != nil {
 			return err
 		}
 		return branchChanged(ctx, tx, branchID)

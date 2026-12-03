@@ -206,6 +206,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/optiontemplates2.cjs
       - name: "Booking a service: the customer books, moves it; the store checks the guest in, serves, takes the money; rooms on the calendar; my day"
         run: node -r ./e2e/patient-login.cjs e2e/booking.cjs
+      - name: "Service board and walk-ins: a number for a service, the rotation suggests, skip, call, start; the record; the health card; 到店服务 in the marketplace; a licence checked"
+        run: node -r ./e2e/patient-login.cjs e2e/servicedesk.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

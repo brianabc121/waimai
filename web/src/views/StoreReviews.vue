@@ -39,8 +39,10 @@ function when(iso: string) {
         <div class="muted">{{ t('sf.rating_title') }}</div>
         <div class="stars big"><i v-for="n in 5" :key="n" :class="{ on: summary.count > 0 && n <= Math.round(summary.average) }">★</i></div>
       </div>
-      <div class="part"><span>{{ t('sf.taste') }}</span><b>{{ summary.count ? one(summary.taste) : '–' }}</b></div>
-      <div class="part"><span>{{ t('sf.packaging') }}</span><b>{{ summary.count ? one(summary.packaging) : '–' }}</b></div>
+      <template v-if="summary.goods !== 0">
+        <div class="part"><span>{{ t('sf.taste') }}</span><b>{{ summary.count ? one(summary.taste) : '–' }}</b></div>
+        <div class="part"><span>{{ t('sf.packaging') }}</span><b>{{ summary.count ? one(summary.packaging) : '–' }}</b></div>
+      </template>
       <div class="part" v-if="delivery"><span>{{ t('sf.delivery_score') }}</span><b>{{ summary.delivery ? one(summary.delivery) : '–' }}</b></div>
     </div>
     <div class="filters">

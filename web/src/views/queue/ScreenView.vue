@@ -14,6 +14,7 @@ import {
   announce, estText, groupName, groupRange, placeText, qErr, sayCall, soundReady, unlockSound,
   type QueuePublic, type QueueScreen, type TeaBoard,
 } from '../../queue'
+import '../service/svcStrings2'
 
 interface View {
   access: { screen: QueueScreen; slug: string; store: string; store_en: string; logo: string; timezone: string }
@@ -142,7 +143,9 @@ const caps = computed(() => portrait.value ? { wait: 12, cook: 12, ready: 9 } : 
 const readyRest = computed(() => (tea.value?.ready ?? []).slice(1, 1 + caps.value.ready))
 const readyMore = computed(() => Math.max(0, (tea.value?.ready.length ?? 0) - 1 - caps.value.ready))
 
-// ---- restaurant ----
+// ---- restaurant, or the line for services (the person a number is called to) ----
+const subKey = computed(() => ({ tea: 'qu.sc.tea_sub', service: 'bk.sc.sub' } as Record<string, string>)[screen.value?.mode ?? ''] ?? 'qu.sc.rest_sub')
+const svcLine = computed(() => screen.value?.mode === 'service' ? view.value?.queue?.service ?? null : null)
 const q = computed(() => view.value?.queue)
 const calling = computed(() => q.value?.calling[0])
 const recent = computed(() => (q.value?.calling ?? []).slice(1, 4))
@@ -192,7 +195,7 @@ function videoTime(e: Event) {
       <div class="tvtop">
         <img v-if="view.access.logo" class="logo" :src="view.access.logo" alt="" />
         <div v-else class="logo">{{ store.slice(0, 1) }}</div>
-        <div class="ttl"><h1>{{ store }}</h1><div class="sub">{{ T(screen!.mode === 'tea' ? 'qu.sc.tea_sub' : 'qu.sc.rest_sub') }}<template v-if="lang2"> · {{ T2(screen!.mode === 'tea' ? 'qu.sc.tea_sub' : 'qu.sc.rest_sub') }}</template></div></div>
+        <div class="ttl"><h1>{{ store }}</h1><div class="sub">{{ T(subKey) }}<template v-if="lang2"> · {{ T2(subKey) }}</template></div></div>
         <span v-if="!live.online.value" class="snd bad" data-testid="qs-offline">{{ T('qu.sc.offline') }}</span>
         <span class="snd" :class="{ off: !sound }" data-testid="qs-sound">{{ sound ? '🔊 ' + T('qu.sc.sound_on') : '🔇 ' + T('qu.sc.sound_off') }}</span>
         <div class="clock num">{{ clock }}</div>
@@ -274,7 +277,19 @@ function videoTime(e: Event) {
               </div>
             </div>
             <div class="rright">
-              <div class="gtable">
+              <div v-if="svcLine" class="gtable" data-testid="qs-service">
+                <table>
+                  <tr><th>{{ (lang === 'zh' || lang === 'zh-Hant' ? svcLine.staff_word : svcLine.staff_word_en || svcLine.staff_word) || T('bk.staff_word') }}</th><th>{{ T('bk.sc.state') }}</th><th>{{ T('qu.sc.waiting') }}</th><th>{{ T('qu.sc.est') }}</th></tr>
+                  <tr data-testid="qs-svc-any"><td class="g"><b>★</b>{{ T('bk.dk.anyone') }}</td><td class="c">—</td>
+                    <td class="w"><b class="num">{{ svcLine.anyone }}</b></td><td class="t">{{ svcLine.any_minutes ? estText(svcLine.any_minutes, T) : T('bk.sc.now') }}</td></tr>
+                  <tr v-for="p in svcLine.staff.slice(0, 8)" :key="p.id" data-testid="qs-svc-staff">
+                    <td class="g">{{ p.name }}<small v-if="p.level_name">{{ p.level_name }}</small></td>
+                    <td class="c">{{ T('bk.sc.st.' + p.state) }}</td>
+                    <td class="w"><b class="num">{{ p.waiting }}</b></td>
+                    <td class="t">{{ p.minutes ? estText(p.minutes, T) : T('bk.sc.now') }}</td></tr>
+                </table>
+              </div>
+              <div v-else class="gtable">
                 <table>
                   <tr><th>{{ T('qu.sc.group') }}</th><th>{{ T('qu.sc.current') }}</th><th>{{ T('qu.sc.waiting') }}</th><th>{{ T('qu.sc.est') }}</th></tr>
                   <tr v-for="g in q.groups" :key="g.id" :data-testid="'qs-group-' + g.letter">
@@ -286,7 +301,7 @@ function videoTime(e: Event) {
                 </table>
               </div>
               <div class="waitgrid">
-                <div class="wlist">
+                <div v-if="!svcLine" class="wlist">
                   <h3>{{ T('qu.sc.waitlist') }}<small v-if="lang2"> {{ T2('qu.sc.waitlist') }}</small></h3>
                   <div v-for="g in q.groups" :key="g.id" class="wrow"><div class="l">{{ g.letter }}</div>
                     <span v-for="n in g.next.slice(0, 5)" :key="n" class="num">{{ n }}</span><em v-if="!g.next.length">{{ T('qu.sc.none') }}</em></div>
