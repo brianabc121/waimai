@@ -12,6 +12,7 @@ import WorkRider from './work/WorkRider.vue'
 import WorkStore from './work/WorkStore.vue'
 import MyShifts from './work/MyShifts.vue'
 import MyServiceDay from './work/MyServiceDay.vue'
+import MyCommission from './work/MyCommission.vue'
 import { get } from '../api'
 import { disablePush, enablePush, forgetPush, push, setupWorkbench } from './work/push'
 import { native, platform } from './work/native'
@@ -95,6 +96,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
             <span style="text-align: end" data-testid="my-posts"><span v-for="p in posts" :key="p.kind + (p.station_id ?? '')" class="tag" style="margin:0 0 4px 4px">{{ postName(p) }}</span></span></div>
         </div>
         <MyShifts />
+        <MyCommission v-if="serves" />
         <div class="card stack">
           <div class="row between"><span>{{ t('wk.language') }}</span>
             <LangButton class="btn small" /></div>

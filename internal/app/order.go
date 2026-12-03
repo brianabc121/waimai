@@ -98,6 +98,10 @@ type ServiceLine struct {
 	BookedUnit *int64 `json:"booked_unit"`
 	ExtendsID  *int64 `json:"extends_id"`
 	SoldBy     string `json:"sold_by,omitempty"`
+	// PackName and PackValue: a session card paid this much of the line
+	// (BK6), not given back.
+	PackName  string `json:"pack_name,omitempty"`
+	PackValue int64  `json:"pack_value,omitempty"`
 }
 
 // ServiceInfo is what a service order has more than a goods order.
@@ -251,7 +255,14 @@ type Order struct {
 	// that came from stored value (docs/STORED_VALUE_DESIGN.md §5).
 	StoredPrincipalPaid int64 `json:"stored_principal_paid"`
 	StoredBonusPaid     int64 `json:"stored_bonus_paid"`
-	Due                 int64 `json:"due"`
+	// PackPaid is what session cards paid (BK6), apart from CreditPaid: of
+	// it PackPrincipalPaid the cards' principal, PackDiscountPaid their
+	// discount (次卡优惠). Tips are given on top of the bill (G8).
+	PackPaid          int64      `json:"pack_paid"`
+	PackPrincipalPaid int64      `json:"pack_principal_paid"`
+	PackDiscountPaid  int64      `json:"pack_discount_paid"`
+	Tips              []OrderTip `json:"tips,omitempty"`
+	Due               int64      `json:"due"`
 	// PayCheck is the owner's check of an online payment on the
 	// reconciliation page: "", ok or problem (with PayCheckNote).
 	PayCheck     string `json:"pay_check"`
@@ -378,7 +389,8 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags,
-	o.service_status, o.starts_at, o.ends_at, o.guests, o.checked_in_at, o.no_show_at, o.cancel_by, o.cancel_reason`
+	o.service_status, o.starts_at, o.ends_at, o.guests, o.checked_in_at, o.no_show_at, o.cancel_by, o.cancel_reason,
+	o.pack_paid, o.pack_principal_paid, o.pack_discount_paid`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
@@ -403,7 +415,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
 		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
-		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason)
+		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason,
+		&o.PackPaid, &o.PackPrincipalPaid, &o.PackDiscountPaid)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +426,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	}
 	o.NoteTags = []LineNoteTag{}
 	_ = json.Unmarshal(noteTags, &o.NoteTags)
-	o.Due = max(0, t.Total-o.CreditPaid)
+	o.Due = max(0, t.Total-o.CreditPaid-o.PackPaid)
 	// paid in advance, then dishes were added: only the difference is owed
 	if o.PaymentStatus == "unpaid" && o.AmountReceived != nil {
 		o.Due = max(0, o.Due-*o.AmountReceived)
@@ -471,7 +484,10 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		i.staff_chosen, i.guest_no, i.guest_name, i.resource_id,
 		COALESCE((SELECT r.name FROM resources r WHERE r.id = i.resource_id), ''), i.resource_kind_id, i.starts_at,
 		i.wait_from, i.wait_to, i.ends_at, COALESCE(i.svc_status, ''), i.started_at, i.finished_at, i.booked_unit, i.extends_id,
-		i.level_id, i.tidy_to, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.sold_by), '')
+		i.level_id, i.tidy_to, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.sold_by), ''),
+		COALESCE((SELECT c.name FROM pack_uses pu JOIN customer_packs c ON c.id = pu.pack_id
+			WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), ''),
+		COALESCE((SELECT pu.value FROM pack_uses pu WHERE pu.order_item_id = i.id AND pu.returned_at IS NULL), 0)
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -490,7 +506,8 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			&it.DiscountShare, &it.ServiceShare, &it.TaxShare, &it.BaseName, &it.Gift, &it.GiftFor, &it.GiftValue,
 			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
 			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
-			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy); err != nil {
+			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy,
+			&sv.PackName, &sv.PackValue); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -542,6 +559,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		o.voidState()
 	}
 	if err := loadOverpaid(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
+	if err := loadTips(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
 	var platformIDs []int64

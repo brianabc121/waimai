@@ -437,6 +437,41 @@ func TestPricingCheckSamples(t *testing.T) {
 	}
 }
 
+// The samples of the third batch of services (PRICING_CHECK.md §4, BK5, BK6,
+// G8) that are not the engine's: the commission bases of a paid order and
+// what each use of a session card takes. Every number is worked out by hand.
+func TestPricingCheckSamplesStaffAndCards(t *testing.T) {
+	// S49 BK-S4: BK-S1's lines (nets 409.09 / 1,090.91, taxes 43.83 / 116.88, tax included)
+	// set to 1,400.00 at checkout: 100.00 shared 27.2726 / 72.7273 → 27.27 + 72.72 = 99.99, the
+	// colour's fraction is larger: 27.27 / 72.73. Bases 337.99 / 901.30 (= 1,400.00 − 160.71);
+	// cut asked 30% → 101.397 → 101.40, colour by anyone 15% → 135.195 → 135.20 (half up).
+	bases, shares := StaffBases([]int64{40909, 109091}, []int64{4383, 11688}, 10000, true)
+	if !slices.Equal(shares, []int64{2727, 7273}) || !slices.Equal(bases, []int64{33799, 90130}) ||
+		Commission(33799, 3000) != 10140 || Commission(90130, 1500) != 13520 {
+		t.Fatalf("S49 BK-S4: bases %v shares %v, commission %d / %d", bases, shares, Commission(33799, 3000), Commission(90130, 1500))
+	}
+	// S50 G-S4: G-S1's lines (nets 988.24 / 235.29 / 376.47, taxes 105.88 / 25.21 / 40.34), no
+	// round-off; the tip is not a line. Bases 882.36 / 210.08 / 336.13 (= 1,600.00 − 171.43);
+	// Lily asked 30%: 264.708 → 264.71 and 63.024 → 63.02; Mei anyone 20%: 67.226 → 67.23.
+	bases, shares = StaffBases([]int64{98824, 23529, 37647}, []int64{10588, 2521, 4034}, 0, true)
+	if !slices.Equal(shares, []int64{0, 0, 0}) || !slices.Equal(bases, []int64{88236, 21008, 33613}) ||
+		Commission(88236, 3000) != 26471 || Commission(21008, 3000) != 6302 || Commission(33613, 2000) != 6723 {
+		t.Fatalf("S50 G-S4: bases %v", bases)
+	}
+	// prices before tax: the tax is on top, the base is the net less its round-off share
+	bases, _ = StaffBases([]int64{10000, 5000}, []int64{1200, 600}, 300, false)
+	if !slices.Equal(bases, []int64{9800, 4900}) {
+		t.Fatalf("tax on top: bases %v", bases)
+	}
+	// S46 BK-S3: 2,500.00 for 10 uses: 250.00 a use. S47: 1,000.00 for 3 uses: 333.333… up →
+	// 333.34, then 666.66 ÷ 2 = 333.33, then the rest 333.33.
+	if CardShare(250000, 10) != 25000 || CardShare(225000, 9) != 25000 || CardShare(100000, 3) != 33334 ||
+		CardShare(66666, 2) != 33333 || CardShare(33333, 1) != 33333 {
+		t.Fatalf("card shares %d %d %d %d %d", CardShare(250000, 10), CardShare(225000, 9), CardShare(100000, 3),
+			CardShare(66666, 2), CardShare(33333, 1))
+	}
+}
+
 // randomInput is an order with every kind of adjustment the engine knows, in
 // a random order, with odd amounts (0, more than there is, below 0).
 func randomInput(rng *rand.Rand) Input {

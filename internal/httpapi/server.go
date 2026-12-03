@@ -671,6 +671,7 @@ func (s *Server) Router() *gin.Engine {
 	s.deliveryStatsRoutes(auth)
 	s.walletRoutes(api, auth, admin)
 	s.storedRoutes(api, auth, admin)
+	s.servicePackRoutes(api, auth)
 	s.newStoreRoutes(auth, admin)
 	s.seoRoutes(r)
 

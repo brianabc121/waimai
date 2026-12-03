@@ -11,6 +11,7 @@ import type { Order, RefundQuote } from '../types'
 import { customerReasons, kindOf, splitList, voidErr } from '../voids'
 import ApproveDialog from './ApproveDialog.vue'
 import { storedErr } from '../stored'
+import { packErr } from '../packs'
 
 const props = defineProps<{ order: Order; branchId: number }>()
 const emit = defineEmits<{ (e: 'done', o: Order, amount: number): void; (e: 'close'): void }>()
@@ -67,7 +68,9 @@ const tooMuch = computed(() => !!quote.value && amount.value > quote.value.sugge
 function tap(r: string) { s.reason = r; s.writing = false; s.kind = kindOf(r) }
 
 const perm = computed(() => s.toCredit ? 'wallet.refund' : 'order.aftersale')
-const ready = computed(() => !!quote.value && !!reason.value && !tooMuch.value && amount.value > 0 &&
+// a line a session card paid for gives the use back, with no money (BK6)
+const packPart = computed(() => quote.value?.pack_part ?? 0)
+const ready = computed(() => !!quote.value && !!reason.value && !tooMuch.value && (amount.value > 0 || (amount.value === 0 && packPart.value > 0)) &&
   (!s.toCredit || (needCode.value ? s.codeID > 0 && /^\d{6}$/.test(s.code) : !!s.consent)))
 
 async function sendCode() {
@@ -86,6 +89,7 @@ async function sendCode() {
 function refundErr(e: unknown): string {
   if (e instanceof ApiError && has(`vd.err.${e.code}`)) return voidErr(e)
   if (e instanceof ApiError && has(`sv.err.${e.code}`)) return storedErr(e)
+  if (e instanceof ApiError && has(`pk.err.${e.code}`)) return packErr(e)
   return creditErr(e)
 }
 
@@ -168,13 +172,14 @@ async function go(headers?: Record<string, string>) {
           <div v-else-if="quote.credit_paid && quote.credit_part" class="banner info small" data-testid="refund-split">
             {{ t('sc.r.split', { cash: m(quote.cash_part ?? 0), credit: m(quote.credit_part) }) }}</div>
           <div v-if="quote.stored_part" class="banner info small" data-testid="refund-stored">{{ t('sv.r.split', { s: m(quote.stored_part) }) }}</div>
+          <div v-if="packPart" class="banner info small" data-testid="refund-pack">{{ t('pk.r.back', { s: m(packPart) }) }}</div>
         </template>
         <div v-if="error" class="banner bad small">{{ error }}</div>
       </div>
       <div class="vf">
         <button class="btn" @click="emit('close')">{{ t('vd.cancel') }}</button>
         <button class="btn primary grow" :disabled="s.busy || !ready" data-testid="refund-ok" @click="go()">
-          {{ !can(perm) ? '🔒 ' : '' }}{{ t(s.toCredit ? 'sc.r.ok' : 'vd.r.ok', { s: m(amount) }) }}</button>
+          {{ !can(perm) ? '🔒 ' : '' }}{{ amount === 0 && packPart ? t('pk.r.ok_pack') : t(s.toCredit ? 'sc.r.ok' : 'vd.r.ok', { s: m(amount) }) }}</button>
       </div>
     </div>
     <ApproveDialog v-if="approving" :branch-id="branchId" :perm="approving" :what="t(approving === 'wallet.refund' ? 'sc.r.approve' : 'vd.r.btn')"

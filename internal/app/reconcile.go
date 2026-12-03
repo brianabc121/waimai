@@ -131,10 +131,16 @@ type ReconCash struct {
 	// Overpaid is cash taken in advance beyond what the orders came to, less
 	// what of it went back from the drawer (ReconOverpaid).
 	Overpaid int64 `json:"overpaid"`
+	// PacksIn is cash taken for session cards, PacksOut cards given back in
+	// cash (BK6); Tips is cash tips less those given back in cash (G8).
+	PacksIn  int64 `json:"packs_in"`
+	PacksOut int64 `json:"packs_out"`
+	Tips     int64 `json:"tips"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
-	// the orders came to and not given back.
+	// the orders came to and not given back, plus cards sold in cash less
+	// cards given back in cash, plus cash tips.
 	Expected int64 `json:"expected"`
 }
 
@@ -230,7 +236,11 @@ type Reconcile struct {
 	Discounts ReconDiscounts `json:"discounts"`
 	Refunds   ReconRefunds   `json:"refunds"`
 	Stored    ReconStored    `json:"stored"`
-	Overpaid  ReconOverpaid  `json:"overpaid"`
+	// Packs is the period's session cards and Tips its tips (service
+	// orders; docs/SERVICE_DESIGN.md §5.12).
+	Packs    ReconPacks    `json:"packs"`
+	Tips     ReconTips     `json:"tips"`
+	Overpaid ReconOverpaid `json:"overpaid"`
 	// Net is Total less the refunds.
 	Net int64 `json:"net"`
 	// Problems counts online payments marked wrong, in any period.
@@ -288,9 +298,9 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	rows, err := a.DB.Query(ctx, `SELECT `+payTypeSQL+` AS pt, COALESCE(o.pay_channel_id, 0),
 			CASE WHEN `+payTypeSQL+` = 'platform' THEN COALESCE(o.platform_id, 0) ELSE 0 END,
 			COALESCE(max(c.name), max(dp.name), max(o.pay_method), ''), COALESCE(max(c.names::text), max(dp.names::text), '{}'),
-			count(*), COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash), 0),
-			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash) FILTER (WHERE o.service_type = 'dine_in'), 0),
-			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash) FILTER (WHERE o.service_type <> 'dine_in'), 0),
+			count(*), COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid), 0),
+			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE o.service_type = 'dine_in'), 0),
+			COALESCE(sum(`+receivableSQL+` - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE o.service_type <> 'dine_in'), 0),
 			count(*) FILTER (WHERE pc.status = 'ok'), count(*) FILTER (WHERE pc.status = 'problem'),
 			count(*) FILTER (WHERE pc.status IS NULL), COALESCE(sum(o.topup_cash), 0)
 		FROM orders o JOIN branches b ON b.id = o.branch_id
@@ -364,7 +374,13 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		&stored.Count, &stored.Amount, &stored.Dine, &stored.Takeaway, &stored.Principal, &stored.Bonus); err != nil {
 		return nil, err
 	}
-	for _, r := range []ReconRow{credit, stored} {
+	// what session cards paid (BK6): a row of its own, like stored value
+	if err := packRecon(ctx, a.DB, branchID, brands, w, &out.Packs); err != nil {
+		return nil, err
+	}
+	pack := ReconRow{PayType: "pack", Names: map[string]string{}, Count: out.Packs.Orders, Amount: out.Packs.Paid,
+		Takeaway: out.Packs.Paid, Principal: out.Packs.Principal, Bonus: out.Packs.Discount}
+	for _, r := range []ReconRow{credit, stored, pack} {
 		if r.Count > 0 {
 			out.Total += r.Amount
 			out.Rows = append(out.Rows, r)
@@ -374,12 +390,16 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	if err := storedRecon(ctx, a.DB, branchID, brands, w, &out.Stored); err != nil {
 		return nil, err
 	}
+	// tips (G8): apart from the takings
+	if err := tipRecon(ctx, a.DB, branchID, brands, w, &out.Tips); err != nil {
+		return nil, err
+	}
 	// cash at the counter: orders paid in cash at the store, the difference
 	// of prepaid pickups (P1), and what came in afterwards for orders a
 	// rider collected too little for (P2). The difference is counted once:
 	// an order corrected to cash afterwards has it in its own amount too.
 	if err := a.DB.QueryRow(ctx, `SELECT
-			COALESCE(sum(o.total - o.credit_paid - o.topup_cash) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
+			COALESCE(sum(o.total - o.credit_paid - o.topup_cash - o.pack_paid) FILTER (WHERE `+payTypeSQL+` = 'cash' AND cc.id IS NULL), 0)
 				+ COALESCE(sum(o.topup_cash) FILTER (WHERE cc.id IS NULL), 0) + COALESCE(sum(o.late_cash), 0),
 			COALESCE(sum(o.late_cash), 0), COALESCE(sum(o.short_waived), 0),
 			COALESCE(sum(GREATEST(0, o.discount - o.platform_subsidy - COALESCE((SELECT sum(d.amount) FROM order_discounts d
@@ -446,8 +466,10 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
 	out.Cash.StoredOut = out.Stored.CashoutCash
 	out.Cash.Overpaid = out.Overpaid.CashIn - out.Overpaid.CashOut
+	out.Cash.PacksIn, out.Cash.PacksOut = out.Packs.Cash, out.Packs.PaidCash
+	out.Cash.Tips = out.Tips.Cash - out.Tips.RefundedCash
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid
+		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips
 	// coupons the store paid for
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
 		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id

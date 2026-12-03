@@ -121,7 +121,8 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 	}
 	rows = append(rows, []any{}, []any{w("收款（按收到钱的时间）", "Takings (by when the money came in)")})
 	typ := map[string]string{"cash": w("现金", "Cash"), "card": w("刷卡", "Card"), "online": w("在线支付", "Online"),
-		"platform": w("外卖平台", "Delivery platform"), "store_credit": w("店铺余额", "Store balance"), "stored_value": w("储值", "Stored value")}
+		"platform": w("外卖平台", "Delivery platform"), "store_credit": w("店铺余额", "Store balance"), "stored_value": w("储值", "Stored value"),
+		"pack": w("次卡", "Session cards")}
 	for _, t := range r.Total.Takings.Rows {
 		label := typ[t.PayType]
 		if t.Name != "" {
@@ -141,13 +142,17 @@ func (s *Server) shiftReportDay(c *gin.Context, bid int64) {
 		line(w("收款合计", "Takings in all"), func(x app.ShiftColumn) any { return m(x.Takings.Total) }),
 		line(w("退款", "Refunds"), func(x app.ShiftColumn) any { return m(x.Takings.Refunds.Total) }),
 		line(w("净收款", "Net takings"), func(x app.ShiftColumn) any { return m(x.Takings.Net) }),
-		line(w("储值充值（不算收款）", "Stored value sold (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Stored.Paid) }))
+		line(w("储值充值（不算收款）", "Stored value sold (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Stored.Paid) }),
+		line(w("卖次卡（不算收款）", "Session cards sold (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Packs.SoldPaid) }),
+		line(w("代收小费（不算收款）", "Tips held for staff (not takings)"), func(x app.ShiftColumn) any { return m(x.Takings.Tips.Total) }))
 	if r.Whole {
 		rows = append(rows, []any{}, []any{w("钱箱", "Cash drawer")},
 			line(w("店里收的现金", "Cash taken at the store"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Counter) }),
 			line(w("骑手已交回", "Handed in by riders"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.RiderReturned) }),
 			line(w("现金退款", "Cash refunds"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Refunded) }),
 			line(w("储值收的现金", "Cash for stored value"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.StoredIn - x.Takings.Cash.StoredOut) }),
+			line(w("次卡收的现金", "Cash for session cards"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.PacksIn - x.Takings.Cash.PacksOut) }),
+			line(w("代收小费（现金）", "Cash tips held for staff"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Tips) }),
 			line(w("钱箱应有现金", "Cash the drawer should hold"), func(x app.ShiftColumn) any { return m(x.Takings.Cash.Expected) }))
 	}
 	rows = append(rows, []any{}, []any{w("货币", "Currency"), r.Currency}, []any{w("时区", "Time zone"), r.Timezone})

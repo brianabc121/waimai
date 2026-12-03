@@ -3,6 +3,7 @@
 // the back office, the customer's booking pages and the workbench share.
 // Every amount comes from the server; nothing here works out money.
 import type { AppliedCoupon, CouponChoice, Item, LineOption, Order, OrderItem, Totals } from './types'
+import type { PackChoice } from './packs'
 import { pick, t } from './i18n'
 import './views/service/svcStrings'
 
@@ -22,6 +23,8 @@ export interface BookingSettings {
   staff_word: string; staff_word_en: string; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; remind_off: boolean
   // who gets a guest nobody asked for (轮钟): free_longest, fewest_any, fixed, off; '' the industry's
   rotation: string; chosen_counts: boolean; minors_parent: boolean; expired_card: '' | 'block'
+  // "time for your next visit" (docs/BOOKING_DESIGN.md §13): weeks after a visit, 0 never
+  comeback_weeks: number
 }
 export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[] }
 export interface BookingSetup { settings: BookingSettings; service_fee: boolean; industry: ServiceIndustry | null }
@@ -65,7 +68,7 @@ export interface BoardStaff { id: number; name: string; photo: string; level_nam
 export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock'; order_id: number | null; line_id: number | null; forced: boolean; note: string }
 export interface ServiceBoard { day: string; timezone: string; open: Span[]; staff: BoardStaff[]; rooms: ResourceKind[]; busy: BoardBusy[]; orders: Order[]; staff_word: string }
 export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[]; guests: Record<string, GuestNotes> }
-export interface ServiceCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[] }
+export interface ServiceCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[]; packs: PackChoice[] }
 
 export const SVC_STATUSES = ['pending', 'booked', 'arrived', 'in_service', 'to_pay', 'done', 'cancelled', 'no_show'] as const
 export type SvcStatus = typeof SVC_STATUSES[number]

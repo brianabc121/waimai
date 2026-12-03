@@ -6,6 +6,7 @@
 - 2026-12-02 确认：brian 回“可以了 给我按照这个方案。全面落实代码”，Q1–Q22 全按推荐（和 SERVICE_DESIGN.md、OPTION_TEMPLATE_DESIGN.md、ORDER_KIND_DESIGN.md 一起），按 ORDER_KIND_DESIGN.md 第 14 节的顺序分批写代码。
 - 2026-12-03 服务第一批（这份的第一批全部，加 SERVICE_DESIGN.md 第一批）已实现，实现时定的细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。和这份不一样的一处：服务人员单独一张表、可以挂员工账号，没有给员工加“服务”岗位（6.1 节）。
 - 2026-12-03 服务第二批（这份的第二批：到店排队、叫号屏、扫码“我到了”、评价服务人员、服务档案、商城“到店服务”、聊天预约卡，加 SERVICE_DESIGN.md 第二批：轮钟、排钟板、资料卡问卷、执照和合规）已实现，细节同样写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。取号上钟里店里按轮钟派的人按不指定算钱（规则 BK2，样例 S45）。
+- 2026-12-03 服务第三批（这份的第三批：次卡、业绩提成、“该来了”提醒，加 SERVICE_DESIGN.md 第三批：课包、点钟 / 轮钟 / 加钟提成、小费）已实现，细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。金额规则 BK5、BK6 加了 BK7（次卡付的行退款退回次数），样例 BK-S3、BK-S4 是 PRICING_CHECK.md 的 S46–S49，余额样例 B-S16–B-S19。和这份不一样的一处：服务订单以前没有按行退款，这批补上了（第 11 节退卡、第 14 节场景都要用到）。
 
 brian 的要求（2026-12-02）：
 

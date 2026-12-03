@@ -378,10 +378,45 @@ func PlatformPrice(price int64, markupBP int, step int64) int64 {
 
 // Commission is what a delivery platform charges on base at rateBP (3000 is
 // 30%), rounded half up to the cent (docs/ORDER_TYPES_DESIGN.md §9.1). It is
-// a cost of the store, not part of what the customer pays.
+// a cost of the store, not part of what the customer pays. A person's
+// commission on a line's base (BK5) is worked out the same way.
 func Commission(base int64, rateBP int) int64 {
 	if base <= 0 || rateBP <= 0 {
 		return 0
 	}
 	return MulDivRound(base, int64(rateBP), 10000)
+}
+
+// StaffBases is what each line of a paid order really brought in, the base
+// of its person's commission (rule BK5, docs/BOOKING_DESIGN.md §12): its net
+// (after promotions, coupons and the percentage off at checkout), less its
+// tax when prices include tax, less its share of the round-off or typed
+// amount at checkout, shared over the nets like any order discount. It
+// returns the bases and those shares.
+func StaffBases(nets, taxes []int64, roundOff int64, taxInclusive bool) (bases, shares []int64) {
+	weights := make([]int64, len(nets))
+	all := make([]bool, len(nets))
+	for i, n := range nets {
+		weights[i], all[i] = max(0, n), true
+	}
+	shares = Share(roundOff, weights, all)
+	bases = make([]int64, len(nets))
+	for i, n := range nets {
+		tax := taxes[i]
+		if !taxInclusive {
+			tax = 0
+		}
+		bases[i] = n - tax - shares[i]
+	}
+	return bases, shares
+}
+
+// CardShare is the principal one use of a session card takes (rule BK6):
+// what is left of its price over the uses left, rounded up to the cent; the
+// last use takes the rest, so the uses add up to the price exactly.
+func CardShare(principal int64, usesLeft int) int64 {
+	if usesLeft <= 1 {
+		return principal
+	}
+	return (principal + int64(usesLeft) - 1) / int64(usesLeft)
 }

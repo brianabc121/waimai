@@ -12,6 +12,7 @@ import type { StaffMember } from '../../types'
 import FormsEditor from './FormsEditor.vue'
 import LicenceForm from './LicenceForm.vue'
 import './svcStrings2'
+import '../../packs'
 
 const route = useRoute(), router = useRouter()
 const TABS = ['week', 'people', 'levels', 'rooms', 'rules', 'forms', 'licences'] as const
@@ -250,6 +251,7 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <label class="chk"><input v-model="rules.gender_pick" type="checkbox" /> {{ t('bk.r.gender') }}</label>
           <label class="chk"><input v-model="rules.room_pick" type="checkbox" /> {{ t('bk.r.room') }}</label>
           <label class="chk"><input v-model="rules.remind_off" type="checkbox" /> {{ t('bk.r.remind_off') }}</label>
+          <label :title="t('bk.cb.hint')">{{ t('bk.cb.title') }} · {{ t('bk.cb.weeks') }}<input v-model.number="rules.comeback_weeks" type="number" min="0" max="52" data-testid="sch-comeback" /></label>
           <label class="chk"><input v-model="serviceFee" type="checkbox" /> {{ t('bk.r.service_fee') }}</label>
           <label>{{ t('bk.dk.rule') }}<select v-model="rules.rotation" data-testid="sch-rotation">
             <option v-for="x in ROTATIONS" :key="x" :value="x">{{ x ? t('bk.dk.rot.' + x) : t('bk.dk.rot_default') }}</option></select></label>

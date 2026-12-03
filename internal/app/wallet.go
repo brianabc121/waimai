@@ -53,7 +53,7 @@ const (
 // customerAcct says whether an account kind belongs to a customer.
 func customerAcct(kind string) bool {
 	return kind == acctCredit || kind == acctPrincipal || kind == acctBonus ||
-		kind == acctPlatformBalance || kind == acctPlatformBonus
+		kind == acctPlatformBalance || kind == acctPlatformBonus || kind == acctPack
 }
 
 type walletAcct struct {

@@ -165,12 +165,19 @@ export interface LineOption { option_id?: number; group: string; group_en: strin
   // what the store adds to a service line itself: the level asked for, the fee for asking for someone
   system?: '' | 'level' | 'chosen' }
 // A service line of a service order: who does it, for which guest, in which room, when.
+// A tip given on a service order (G8): on top of the bill, apart from the takings.
+export interface OrderTip {
+  id: number; staff_id: number | null; staff_name: string; amount: number; pay_type: string; pay_method: string; created_at: string
+  refunded_at: string | null; refund_note: string
+}
 export interface ServiceLine {
   staff_id: number | null; staff_name: string; staff_chosen: boolean; level_id: number | null; guest: number; guest_name: string
   resource_id: number | null; resource_name: string; room_kind_id: number | null
   starts_at: string | null; wait_from: string | null; wait_to: string | null; ends_at: string | null; tidy_to?: string | null
   status: '' | 'waiting' | 'in_service' | 'done'; started_at: string | null; finished_at: string | null
   booked_unit: number | null; extends_id: number | null; sold_by?: string
+  // a session card paid this much of the line (BK6)
+  pack_name?: string; pack_value?: number
 }
 // A service order's booking (docs/ORDER_KIND_DESIGN.md §6).
 export interface ServiceInfo {
@@ -260,6 +267,8 @@ export interface Order {
   voids?: OrderVoid[]; refunds?: OrderRefund[]; void_open?: boolean; refund_open?: boolean; refunded?: number
   // paid from the customer's store balance, and what is left to collect (docs/REFUND_BALANCE_DESIGN.md §5)
   credit_paid?: number; due?: number
+  // what session cards paid, of it their principal and their discount (BK6), and the tips on top (G8)
+  pack_paid?: number; pack_principal_paid?: number; pack_discount_paid?: number; tips?: OrderTip[]
   // paid in advance beyond what it came to, what of it went back and what is still owed (docs/PRICING_CHECK.md P6);
   // open: the order cannot change any more, so the staff can say it went back
   overpaid?: number; overpaid_back?: number; overpaid_owed?: number; overpaid_open?: boolean; overpaid_refunds?: OverpaidRefund[]
@@ -296,7 +305,9 @@ export interface OverpaidOrder {
 export interface RefundLine { item_id: number; name: string; qty: number; amount: number }
 export interface OrderRefund { id: number; lines: RefundLine[]; amount: number; method: string; reason: string; reason_kind: string; by?: string; approved_by?: string; at: string
   // how much went into the customer's store balance
-  to_credit?: number; pay_type?: string }
+  to_credit?: number; pay_type?: string
+  // what went back to session cards as uses (BK6)
+  pack_part?: number }
 export interface VoidQuote {
   name: string; qty: number; max_qty: number; amount: number; was_status: string; started_at: string | null; wasted: boolean
   needs_approval: boolean; before: Totals; after: Totals; less: number; promo_before: string; promo_after: string; promo_down: boolean
@@ -305,7 +316,9 @@ export interface VoidQuote {
 export interface RefundQuote { lines: RefundLine[]; dishes: number; suggested: number; left: number; received?: number
   // the order's split (docs/REFUND_BALANCE_DESIGN.md §6): paid from the store balance, whether the customer is known,
   // and how the suggested (or given) amount splits between the money paid and the balance
-  credit_paid?: number; can_credit?: boolean; cash_part?: number; credit_part?: number; stored_part?: number; refund_id?: number }
+  credit_paid?: number; can_credit?: boolean; cash_part?: number; credit_part?: number; stored_part?: number; refund_id?: number
+  // what session cards paid for the lines: it goes back to the cards as uses (BK6)
+  pack_part?: number }
 export interface QuoteLine { item_id: number; name: string; name_en: string; name_tr?: string; unit_price: number; qty: number; line_total: number
   options: LineOption[]; note: string; note_tags?: LineNoteTag[]; needs_prep?: boolean; basket?: number
   // a line given free with another (买赠); gift_value is what one of it sells for

@@ -324,6 +324,7 @@ extend({
   'ad.task.ai_relay_check': ['中转站线路检查', 'Relay line check'], 'ad.count.ai_relay_check': ['试了 {n} 把密钥', '{n} keys tried'],
   'ad.task.assist_nightly': ['消息助手夜间整理', 'Assistant night tidy-up'], 'ad.count.assist_nightly': ['整理了 {n} 家店', '{n} stores tidied up'],
   'ad.task.membership_reminders': ['商家会员到期提醒', 'Store membership reminders'], 'ad.count.membership_reminders': ['发了 {n} 条', '{n} sent'],
+  'ad.task.comeback_reminders': ['“该来了”回访提醒', '"Time for your next visit" reminders'], 'ad.count.comeback_reminders': ['发了 {n} 条', '{n} sent'],
   'ad.task.publish_posts': ['发出定时动态', 'Publish scheduled posts'], 'ad.count.publish_posts': ['发出 {n} 条', '{n} published'],
   'ad.task.post_orders': ['动态带来的订单', 'Orders brought by posts'], 'ad.count.post_orders': ['记下 {n} 单', '{n} orders matched'],
   'ad.task.seo_notify': ['通知搜索引擎', 'Tell search engines'], 'ad.count.seo_notify': ['通知 {n} 个网址', '{n} addresses told'],

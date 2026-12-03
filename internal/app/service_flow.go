@@ -1355,6 +1355,9 @@ type ServiceCheckout struct {
 	Totals  Totals          `json:"totals"`
 	Coupons []CouponChoice  `json:"coupons"`
 	Applied []AppliedCoupon `json:"applied"`
+	// Packs are the guest's cards that can pay for the order's service lines
+	// (BK6), a line at a time.
+	Packs []PackChoice `json:"packs"`
 }
 
 // ServicePayInput is the payment of a service order: CloseInput as a
@@ -1362,6 +1365,14 @@ type ServiceCheckout struct {
 type ServicePayInput struct {
 	CloseInput
 	CouponIDs []int64 `json:"coupon_ids"`
+	// Packs are the guest's cards paying for service lines (BK6): a card pays
+	// the base part of its line, and the rest is paid as usual.
+	Packs []PackUseInput `json:"packs"`
+	// Tips are given on top of the bill (G8), paid like the bill unless
+	// TipPayType says how.
+	Tips         []TipInput `json:"tips"`
+	TipPayType   string     `json:"tip_pay_type"`
+	TipChannelID int64      `json:"tip_pay_channel_id"`
 }
 
 // withCoupons prices the order with the guest's coupons ids: those of them
@@ -1425,6 +1436,9 @@ func (a *App) PreviewServiceCheckout(ctx context.Context, orderID int64, ids []i
 		return nil, err
 	}
 	out := &ServiceCheckout{Totals: p.Totals, Coupons: pick.choices, Applied: []AppliedCoupon{}}
+	if out.Packs, err = packChoices(ctx, a.DB, orderID); err != nil {
+		return nil, err
+	}
 	if !adj.empty() {
 		if err := adj.validate(); err != nil {
 			return nil, err
@@ -1525,14 +1539,28 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 		if in.ExpectedTotal != nil && *in.ExpectedTotal != total {
 			return ErrVersion
 		}
+		// the guest's cards pay first (BK6); a store balance used before
+		// gives back what they now pay
+		packPaid, err := usePacks(ctx, tx, s.ID, total, in.Packs, actor)
+		if err != nil {
+			return err
+		}
 		var fromCredit int64
 		if err := tx.QueryRow(ctx, `SELECT credit_paid FROM orders WHERE id=$1`, s.ID).Scan(&fromCredit); err != nil {
 			return err
 		}
-		fromCredit = min(fromCredit, total)
-		due := total - fromCredit
+		if packPaid > 0 && fromCredit+packPaid > total {
+			if err := giveCreditBack(ctx, tx, s.ID, fromCredit+packPaid-total, actor, "a card paid part of the bill"); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT credit_paid FROM orders WHERE id=$1`, s.ID).Scan(&fromCredit); err != nil {
+				return err
+			}
+		}
+		fromCredit = min(fromCredit, total-packPaid)
+		due := total - fromCredit - packPaid
 		var channel *int64
-		if due == 0 && fromCredit > 0 {
+		if due == 0 && fromCredit+packPaid > 0 {
 			in.PayType, in.PayMethod, in.AmountReceived = "credit", "", 0
 		} else if in.PayType != "" {
 			ch, name, err := resolvePay(ctx, tx, s.BranchID, PayInput{Type: in.PayType, ChannelID: in.PayChannelID})
@@ -1544,9 +1572,35 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 				in.AmountReceived = due
 			}
 		}
-		if in.AmountReceived < due {
+		// tips on top of the bill (G8), paid like the bill unless said otherwise
+		var tipNames map[int64]string
+		var tipSum, cashTips int64
+		var tipChannel *int64
+		var tipType, tipMethod string
+		if len(in.Tips) > 0 {
+			if tipNames, tipSum, err = checkTips(ctx, tx, s.BranchID, in.Tips, total); err != nil {
+				return err
+			}
+			tipCh := in.TipChannelID
+			tipType = in.TipPayType
+			if tipType == "" {
+				tipType, tipCh = in.PayType, in.PayChannelID
+			}
+			if tipType != "cash" && tipType != "card" && tipType != "online" {
+				return ErrValidation("say how the tip was paid: cash, card or online")
+			}
+			if tipChannel, tipMethod, err = resolvePay(ctx, tx, s.BranchID, PayInput{Type: tipType, ChannelID: tipCh}); err != nil {
+				return err
+			}
+			if tipType == "cash" && in.PayType == "cash" {
+				cashTips = tipSum
+			}
+		}
+		if in.AmountReceived < due+cashTips {
 			return ErrValidation("the amount received is less than the bill")
 		}
+		// what was handed over for the bill: the change is worked out from it
+		in.AmountReceived -= cashTips
 		var promoID, discount int64
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(promotion_id, 0),
 			COALESCE((SELECT sum(d.amount) FROM order_discounts d WHERE d.order_id = o.id AND d.kind = 'promotion'), o.discount)
@@ -1602,8 +1656,12 @@ func (a *App) PayService(ctx context.Context, orderID int64, in ServicePayInput,
 			version=version+1, updated_at=now() WHERE id=$1`, s.ID, in.AmountReceived, in.Note, in.PayMethod, in.PayType, channel); err != nil {
 			return err
 		}
+		if err := saveTips(ctx, tx, s.ID, s.BranchID, b.Currency, in.Tips, tipNames, tipType, tipMethod, tipChannel, actor); err != nil {
+			return err
+		}
 		if err := audit(ctx, tx, s.BranchID, s.ID, actor, "service.paid", map[string]any{"total": total, "received": in.AmountReceived,
-			"pay_type": in.PayType, "pay_method": in.PayMethod, "coupons": in.CouponIDs}); err != nil {
+			"pay_type": in.PayType, "pay_method": in.PayMethod, "coupons": in.CouponIDs, "packs": in.Packs, "pack_paid": packPaid,
+			"tips": tipSum, "tip_pay_type": tipType}); err != nil {
 			return err
 		}
 		if err := a.notifyCustomer(ctx, tx, s.ID, "svc_done"); err != nil {
