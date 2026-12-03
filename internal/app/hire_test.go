@@ -561,3 +561,13 @@ func TestJobReportsAndStops(t *testing.T) {
 		t.Fatalf("renewed: %s %s", ph, mustApplication(t, a3.ID))
 	}
 }
+
+// The industry a store's jobs open on, from what it said it is.
+func TestIndustryOf(t *testing.T) {
+	for bt, want := range map[string]string{"": "food", "tea": "food", "mart": "retail", "hair": "beauty", "massage": "beauty",
+		"pet": "beauty", "repair": "repair"} {
+		if got := app.IndustryOf(bt); got != want {
+			t.Errorf("%q: %q, want %q", bt, got, want)
+		}
+	}
+}

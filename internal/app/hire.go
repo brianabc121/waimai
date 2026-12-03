@@ -1926,13 +1926,17 @@ func (a *App) SeenHire(ctx context.Context, branchID int64) error {
 
 // IndustryOf is the industry of what an owner said the store is when
 // signing up (docs/OPEN_HIRING_DESIGN.md §4.3): the kinds of food place are
-// food, a grocery is retail, the other industries are their own code.
+// food, a grocery is retail, the kinds of beauty place (hair, nails, skin,
+// massage, pets: docs/SERVICE_DESIGN.md §4) are beauty, the other
+// industries are their own code.
 func IndustryOf(businessType string) string {
 	switch businessType {
 	case "", "quick", "full", "tea", "bakery", "other":
 		return "food"
 	case "mart":
 		return "retail"
+	case "hair", "nails", "skin", "massage", "pet":
+		return "beauty"
 	}
 	return businessType
 }
