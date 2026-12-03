@@ -2,10 +2,10 @@
 // The item editor, shared by the merchant's menu page and the platform back
 // office. `base` is the API prefix of the branch, for example
 // /merchant/branches/3 or /admin/branches/3.
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
-import type { Item, OptionTemplate, Station } from '../types'
+import type { Item, OptionOverride, OptionTemplate, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
 import '../optionTemplates'
 import { lineOf } from '../optionTemplates'
@@ -78,7 +78,26 @@ onMounted(async () => {
 })
 const tplOf = (id: number) => templates.value?.find(x => x.id === id)
 const itemNoteTpl = computed(() => templates.value?.find(x => x.purpose === 'item_note'))
-const unused = computed(() => (templates.value ?? []).filter(x => x.purpose !== 'item_note' && !f.template_ids.includes(x.id)))
+// notes for the whole order go with ways of ordering, not items
+const unused = computed(() => (templates.value ?? []).filter(x => x.purpose !== 'item_note' && x.purpose !== 'order_note' && !f.template_ids.includes(x.id)))
+
+// What this item changes of its priced templates' choices (T3): its own
+// price (in major units; '' follows the template) or left off.
+interface OvForm { price: number | ''; hidden: boolean }
+const ov = reactive<Record<number, OvForm>>({})
+for (const v of it?.template_overrides ?? []) ov[v.template_item_id] = { price: v.price == null ? '' : toMajor(v.price), hidden: v.hidden }
+const ovOpen = reactive<Record<number, boolean>>({})
+const pricedOn = computed(() => f.template_ids.map(tplOf).filter((x): x is OptionTemplate => !!x && x.priced))
+// every choice shown has its row, so the inputs bind to something
+watch(pricedOn, l => { for (const x of l) for (const i of x.items) ov[i.id] ??= { price: '', hidden: false } }, { immediate: true })
+const ovOf = (id: number): OvForm => ov[id] ?? { price: '', hidden: false }
+const changedIn = (x: OptionTemplate) => x.items.filter(i => { const v = ov[i.id]; return v && (v.price !== '' || v.hidden) }).length
+function resetOv(x: OptionTemplate) { for (const i of x.items) ov[i.id] = { price: '', hidden: false } }
+function overrides(): OptionOverride[] {
+  const on = new Set(pricedOn.value.flatMap(x => x.items.map(i => i.id)))
+  return Object.entries(ov).filter(([id, v]) => on.has(Number(id)) && (v.price !== '' || v.hidden))
+    .map(([id, v]) => ({ template_item_id: Number(id), price: v.price === '' ? null : toMinor(Number(v.price)), hidden: v.hidden }))
+}
 const adding = ref(false)
 function addTemplate(id: number) { if (f.template_ids.length < MAX_TEMPLATES && !f.template_ids.includes(id)) f.template_ids.push(id); adding.value = false }
 function moveTemplate(i: number, d: number) {
@@ -94,7 +113,7 @@ async function save() {
     needs_prep: f.needs_prep, delivery_available: f.delivery_available, pickup_available: f.pickup_available, dine_in_available: f.dine_in_available, sort: f.sort, station_id: f.needs_prep ? f.station_id : null,
     groups: f.groups.map(g => ({ name: g.name, name_en: g.name_en, min_select: Number(g.min_select), max_select: Number(g.max_select),
       options: g.options.map(o => ({ name: o.name, name_en: o.name_en, price_delta: toMinor(o.extra), sold_out: o.sold_out })) })),
-    ...(templates.value ? { template_ids: f.template_ids } : {}),
+    ...(templates.value ? { template_ids: f.template_ids, template_overrides: overrides() } : {}),
     ...(props.platforms?.length ? { platform_prices: platformPrices() } : {}),
   }
   error.value = ''; busy.value = true
@@ -102,7 +121,8 @@ async function save() {
     await (f.id ? put(`${props.base}/items/${f.id}`, body) : post(`${props.base}/items`, body))
     emit('saved')
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' }) : (e as Error).message
+    error.value = e instanceof ApiError && e.code === 'CODE_TAKEN' ? t('vo.code_taken', { name: e.details?.name ?? '' })
+      : e instanceof ApiError && e.code === 'TEMPLATE_TOO_FEW' ? t('ot.too_few', { title: e.details?.title ?? '' }) : (e as Error).message
   } finally { busy.value = false }
 }
 </script>
@@ -179,6 +199,22 @@ async function save() {
             <button v-else-if="unused.length && f.template_ids.length < MAX_TEMPLATES" type="button" class="btn small" data-testid="item-tpl-add" @click="adding = true">{{ t('ot.add_tpl') }}</button>
             <a href="#" class="small" @click.prevent="emit('manage-templates')">{{ t('ot.manage') }}</a>
           </div>
+          <!-- only for this item: a choice's own price, or left off (T3) -->
+          <div v-for="x in pricedOn" :key="x.id" class="ovbox" :data-testid="'item-ov-' + x.name">
+            <button type="button" class="ovhead" :aria-expanded="!!ovOpen[x.id]" @click="ovOpen[x.id] = !ovOpen[x.id]">
+              <span class="grow">{{ t('ot.ov') }} · {{ x.name }}</span>
+              <span v-if="changedIn(x)" class="tag">{{ t('ot.ov_custom') }} {{ changedIn(x) }}</span><span aria-hidden="true">{{ ovOpen[x.id] ? '▴' : '▾' }}</span></button>
+            <div v-if="ovOpen[x.id]" class="ovbody">
+              <div class="muted small">{{ t('ot.ov_hint') }}</div>
+              <div v-for="o in x.items.filter(i => i.active)" :key="o.id" class="ovrow" :class="{ off: ovOf(o.id).hidden }" :data-testid="'item-ov-row-' + o.name">
+                <span class="grow">{{ o.name }} <small class="muted">{{ t('ot.ov_tpl', { p: '+' + money(o.price, cur) }) }}</small></span>
+                <input v-model="ovOf(o.id).price" type="number" min="0" step="0.01" class="ovp" :placeholder="toMajor(o.price).toFixed(2)" :disabled="ovOf(o.id).hidden"
+                  :aria-label="t('tp.col_price')" data-testid="item-ov-price" />
+                <label class="ovh"><input v-model="ovOf(o.id).hidden" type="checkbox" data-testid="item-ov-hide" />{{ t('ot.ov_hidden') }}</label>
+              </div>
+              <button v-if="changedIn(x)" type="button" class="btn link small" data-testid="item-ov-reset" @click="resetOv(x)">{{ t('ot.ov_reset') }}</button>
+            </div>
+          </div>
         </section>
 
         <h3 style="margin:14px 0 8px">{{ t('option_groups') }}</h3>
@@ -219,6 +255,14 @@ async function save() {
 .pfp input { flex: 1; min-width: 0; }
 .notes h3 { margin: 0 0 4px; }
 .tplpick { display: grid; gap: 8px; }
+.ovbox { border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
+.ovhead { width: 100%; display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 8px 12px; font: inherit; cursor: pointer; text-align: start; color: var(--ink); }
+.ovbody { padding: 0 12px 10px; display: grid; gap: 6px; }
+.ovrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ovrow .grow { min-width: 0; overflow-wrap: anywhere; }
+.ovrow.off .grow { color: var(--muted); text-decoration: line-through; }
+.ovp { width: 110px; }
+.ovh { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
 .tplrow { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .tplrow.on { border-color: var(--brand); background: var(--brand-soft); }
 .tplrow.lock { background: #faf6ef; border-style: dashed; }

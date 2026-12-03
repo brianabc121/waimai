@@ -332,6 +332,16 @@ func TestPricingCheckSamples(t *testing.T) {
 			want{tax: 3964, total: 37000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{1982, 1982}}},
 		{"S38 T-S1 同样两杯一行×2", Input{Lines: []Line{{Key: "tea", Amount: 37000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 3964, total: 37000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{3964}}},
+		// S39 (docs/OPTION_TEMPLATE_DESIGN.md T-S2): the cup size template has large +20.00; cheese foam
+		// tea 150.00 set its own large at +30.00 (T3), milk tea 120.00 follows the template (medium +0).
+		// Lines 150.00 + 30.00 = 180.00 (not 170.00) and 120.00; 300.00 ≥ 300 → − 30.00 split 180 : 120 =
+		// 18.00 / 12.00 exactly; nets 162.00 / 108.00 = 270.00. Tax 12% included: 270.00 × 12/112 =
+		// 28.928 → 28.93, split 162 : 108 → 17.358 / 11.572 → 28.92, the cheese foam's larger fraction
+		// takes the cent: 17.36 / 11.57. Payable 270.00.
+		{"S39 T-S2 单品改价大杯+30不跟模板，再满300减30", Input{Lines: []Line{{Key: "cheese", Amount: 18000}, {Key: "milk", Amount: 12000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
+			want{goods: 3000, tax: 2893, total: 27000, disc: []int64{1800, 1200}, svcs: []int64{0, 0}, taxs: []int64{1736, 1157}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

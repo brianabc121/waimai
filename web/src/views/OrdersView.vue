@@ -43,6 +43,7 @@ import type { OrderItem, OrderVoid } from '../types'
 import { guide } from '../onboarding'
 import './start/startStrings'
 import PostNudge from './feed/PostNudge.vue'
+import { orderNoteText } from '../notes'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
 
@@ -442,7 +443,7 @@ const guideCard = computed(() => {
             <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
             <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
             <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>
-            <div v-if="selected.note" class="banner warn small" style="margin-top:6px">{{ t('order_note') }}: {{ selected.note }}</div>
+            <div v-if="orderNoteText(selected)" class="banner warn small" style="margin-top:6px" data-testid="ord-order-note">{{ t('order_note') }}: {{ orderNoteText(selected) }}</div>
             <div v-if="selected.order_source" class="small" style="margin-top:6px" data-testid="by-staff">
               <span class="tag info">{{ t('vo.tag', { s: srcText(selected.order_source) }) }}</span>
               <template v-if="selected.member_no"> · {{ t('vo.member_no') }} <b>{{ String(selected.member_no).padStart(6, '0') }}</b></template>

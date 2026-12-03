@@ -3,7 +3,7 @@
 // templates, in the item's order, then the item note every item has. Helpers
 // to order them, to check a choice, and to name the chosen tags of a line.
 // Texts are [zh, en]; the other languages are in locales/*.json.
-import { extend, mn, t } from './i18n'
+import { extend, isZh, mn, t } from './i18n'
 import type { Item, LineNoteTag, NoteGroup, OptionGroup } from './types'
 
 extend({
@@ -14,7 +14,21 @@ extend({
   'nt.chars': ['{n}/{max}', '{n}/{max}'],
   'nt.portions': ['可选多份', 'More than one allowed'],
   'nt.edit_note': ['写备注', 'Add a note'],
+  'nt.mins': ['+{n} 分钟', '+{n} min'],
 })
+
+// minsOf says what a choice adds to the time (services), "+15 min", or ''.
+export const minsOf = (n?: number) => n ? t('nt.mins', { n }) : ''
+
+// presets are the choices an item has picked to start with (中杯), one each.
+export function presets(it: Item): Record<number, number> {
+  const out: Record<number, number> = {}
+  for (const g of it.groups) {
+    const on = g.options.filter(o => o.preset && !o.sold_out)
+    for (const o of on.slice(0, g.max_select || on.length)) out[o.id] = 1
+  }
+  return out
+}
 
 // A block of the choice sheet: an option group, a free template, or the
 // item note (always last).
@@ -64,6 +78,21 @@ export function tagNames(tags: LineNoteTag[] | undefined, customer = false): str
 // noteLine is "少糖 · 去冰 · 珍珠多一点": the tags first, the customer's own words after.
 export function noteLine(it: { note?: string; note_tags?: LineNoteTag[] }, customer = false): string {
   return [...tagNames(it.note_tags, customer), it.note?.trim() ?? ''].filter(Boolean).join(' · ')
+}
+
+// orderNoteText is an order's note for the store or the customer: the tags
+// of the store's notes for the whole order under their titles ("餐具：2 份"),
+// then the words typed.
+export function orderNoteText(o: { note?: string; note_tags?: LineNoteTag[] }, customer = false): string {
+  const rows: { title: string; names: string[] }[] = []
+  for (const x of o.note_tags ?? []) {
+    const title = customer ? (x.group_tr || x.group) : x.group
+    const name = customer ? (x.name_tr || x.name) : x.name
+    const r = rows.find(r => r.title === title)
+    if (r) r.names.push(name); else rows.push({ title, names: [name] })
+  }
+  const [colon, comma] = isZh() ? ['：', '、'] : [': ', ', ']
+  return [...rows.map(r => (r.title ? r.title + colon : '') + r.names.join(comma)), o.note?.trim() ?? ''].filter(Boolean).join(' · ')
 }
 
 // A row of a line's extras: a template's title and what was chosen under it;

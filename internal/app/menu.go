@@ -139,6 +139,9 @@ type ItemInput struct {
 	// keeps them. Groups are the item's own groups only: template groups
 	// follow the templates. The item note is on every item.
 	TemplateIDs *[]int64 `json:"template_ids"`
+	// TemplateOverrides are what this item changes of its priced templates'
+	// choices (T3): its own price, or a choice left off; nil keeps them.
+	TemplateOverrides *[]OptionOverride `json:"template_overrides"`
 	// PlatformPrices are the prices set by hand on delivery platforms, by
 	// platform id; a platform left out takes the store price with its markup.
 	// nil keeps them.
@@ -262,6 +265,11 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		}
 		if in.TemplateIDs != nil {
 			if err := setItemTemplates(ctx, tx, branchID, id, *in.TemplateIDs); err != nil {
+				return err
+			}
+		}
+		if in.TemplateOverrides != nil {
+			if err := setItemOverrides(ctx, tx, id, *in.TemplateOverrides); err != nil {
 				return err
 			}
 		}

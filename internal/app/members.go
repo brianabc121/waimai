@@ -353,7 +353,10 @@ type StaffOrderInput struct {
 	// DeliveryFee replaces the area's fee when set ("adjust delivery fee").
 	DeliveryFee *int64 `json:"delivery_fee"`
 	Note        string `json:"note"`
-	StaffNote   string `json:"staff_note"`
+	// NoteTagIDs are the tags picked from the store's notes for the whole
+	// order offered to orders staff take (整单备注, mode manual).
+	NoteTagIDs []int64 `json:"note_tag_ids"`
+	StaffNote  string  `json:"staff_note"`
 	// Accept accepts the order at once, as it was taken by the store itself.
 	Accept bool `json:"accept"`
 	// Adjust is the discount at checkout (docs/CHECKOUT_DISCOUNT_DESIGN.md §5);
@@ -526,6 +529,10 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		if err := reserveStock(ctx, tx, cur.Lines); err != nil {
 			return err
 		}
+		orderTags, err := pickOrderNotes(ctx, tx, b, "manual", "", in.NoteTagIDs)
+		if err != nil {
+			return err
+		}
 		m, err := upsertMember(ctx, tx, b.ID, brand.ID, actor.ID, in.Member)
 		if err != nil {
 			return err
@@ -589,6 +596,9 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			return wrap("insert order", err)
 		}
 		if err := stampOrder(ctx, tx, orderID, no, ""); err != nil {
+			return err
+		}
+		if err := addOrderNoteTags(ctx, tx, orderID, orderTags); err != nil {
 			return err
 		}
 		// A customer with an account at the platform sees the order in "My orders".

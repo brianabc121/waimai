@@ -25,7 +25,7 @@ import AddrText from './AddrText.vue'
 import './manualStrings'
 import './dine/strings'
 import NotePicker from './NotePicker.vue'
-import { cartTags, itemNote, toggleTag } from '../notes'
+import { cartTags, itemNote, presets, toggleTag } from '../notes'
 import { deliveryBrands, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 
@@ -230,8 +230,9 @@ function choose(it: Item) {
 // The spec sheet: shown for a dish with a size or a choice it must have.
 const spec = ref<{ item: Item; picks: Record<number, number> } | null>(null)
 function openSpec(it: Item) {
-  const picks: Record<number, number> = {}
-  for (const g of it.groups) if (isSpec(g) && g.min_select > 0) {
+  // the choices the store picked to start with (中杯), else the first of a size the dish must have
+  const picks: Record<number, number> = presets(it)
+  for (const g of it.groups) if (isSpec(g) && g.min_select > 0 && !g.options.some(o => picks[o.id])) {
     const o = g.options.find(o => !o.sold_out)
     if (o) picks[o.id] = 1
   }
@@ -474,6 +475,9 @@ function adjustFee() {
 // ---------- when, notes ----------
 const when = ref('')
 const orderNote = ref(''), staffNote = ref('')
+// the store's notes for the whole order offered to orders staff take (整单备注)
+const orderTags = ref<number[]>([])
+const manualNotes = computed(() => (store.value?.order_notes ?? []).filter(n => n.modes.includes('manual')))
 const accept = ref(localStorage.getItem('mo-accept') !== 'off')
 watch(accept, v => localStorage.setItem('mo-accept', v ? 'on' : 'off'))
 
@@ -486,7 +490,7 @@ const orderBody = () => ({
   items: lines.value.map(l => ({ item_id: l.item.id, qty: l.qty, note: l.note, note_tag_ids: l.tags,
     option_ids: Object.entries(l.picks).flatMap(([id, n]) => Array(n).fill(Number(id))) })),
   scheduled_for: when.value || null, delivery_fee: service.value === 'delivery' ? feeOverride.value : null,
-  note: orderNote.value, staff_note: staffNote.value, accept: accept.value,
+  note: orderNote.value, note_tag_ids: orderTags.value, staff_note: staffNote.value, accept: accept.value,
   adjust: adjust.value, pay: payChannel.value ? { type: 'online', channel_id: payChannel.value } : null,
 })
 
@@ -709,7 +713,7 @@ function addonMessage(o: Order, seq: number, token: string): string {
 function next() {
   done.value = null
   lines.value = []; clearMember()
-  feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; staffNote.value = ''
+  feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; approvedNote.value = ''
   quote.value = null; quoteError.value = ''; error.value = ''
   void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="mo-member"]')?.focus())
@@ -997,6 +1001,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
           </div>
           <div v-if="approvedNote && adjust" class="sec"><span class="k"></span><span class="muted small">{{ approvedNote }}</span></div>
           <div class="sec"><span class="k">{{ t('vo.order_note') }}</span><input v-model="orderNote" class="inp" maxlength="300" :placeholder="t('vo.order_note_ph')" /></div>
+          <div v-if="manualNotes.length" class="sec top"><span class="k"></span>
+            <NotePicker v-model="orderTags" class="grow" :groups="manualNotes" data-testid="mo-order-notes" /></div>
           <div class="sec"><span class="k">{{ t('vo.staff_note') }}</span><input v-model="staffNote" class="inp" maxlength="300" data-testid="mo-staff-note" :placeholder="t('vo.staff_note_ph')" /></div>
           </template>
           <div class="sec pick rel"><span class="k brandc">{{ t('vo.pick') }}</span>

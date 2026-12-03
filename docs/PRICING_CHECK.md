@@ -177,11 +177,11 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 编号 | 规则 |
 |---|---|
 | T1 | **会加钱的模板选项就是商品规格**：模板“会加钱”（`priced`）时，套用到的每个商品上都有一个跟着它的规格组（`option_groups.template_id`、`options.template_item_id`，`syncItemTemplates` 原地同步，id 不变），订单进 `order_items.options`，按现有规格规则加价。模板允许“一样选几份”（`allow_qty`）时同一选项可以选多次，按“加价 × 份数”（现有） |
-| T2 | **不加钱的就是 0 元**：不加钱的模板，选项价钱由数据库触发器 `option_template_items_free` 约束为 0；选中的进 `order_items.note_tags`（带模板标题快照），不进金额、不进活动门槛 |
+| T2 | **不加钱的就是 0 元**：不加钱的模板，选项价钱由数据库触发器 `option_template_items_free` 约束为 0；选中的进 `order_items.note_tags`（带模板标题快照），不进金额、不进活动门槛。整单备注（`purpose = 'order_note'`，按经营方式开：外卖、自取、堂食扫码、代客下单、预约）不能设必选、不能加钱，选中的进 `orders.note_tags`，同样不进金额（同一单选不选备注，金额逐项一样） |
+| T3 | **单个商品改价**：商品上某个会加钱的模板选项可以单独改价钱或不卖（`menu_item_option_overrides`，价钱写在这个商品自己的规格项 `options.price_delta`，标 `price_custom`）；模板以后再改价不覆盖它，“恢复跟模板”才跟回；隐藏后剩下的选项不能少于必选数（`TEMPLATE_TOO_FEW`）。默认选中（`preset`）只是页面先勾上，不改价钱；“加几分钟”（`extra_min`）只排时间，不进金额（样例 S39） |
 | T4 | **改模板只影响以后**：改价、删选项、停用、改标题只影响以后的购物车；已下的单按自己的快照（`options`、`note_tags`）不变 |
 | T5 | **价钱写明**：会加钱的选项每一页都显示加价；包装费按商品设，不随选项变 |
 | T6 | **商品备注不碰钱**：每家店有一个拿不掉的“商品备注”模板（`purpose = 'item_note'`，开店时自动建），每个商品最后都有它；常用标签进 `order_items.note_tags`（`note: true`），自己打的字进 `order_items.note`（不超过模板设的字数）。永远 0 元；同一件商品备注不同就是两行，各自按规格算钱，合起来和不分行一样（样例 S38） |
-| T3 | 单个商品改价：选项模板第二批加 |
 
 ## 3. 必测场景清单
 
@@ -216,7 +216,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 25 | 卡片消息（docs/CARD_MESSAGE_DESIGN.md 第 10 节）：卡片只展示不计价。聊天里领券卡领到的券和店铺页领的是同一张券（`ClaimCoupon`），同一购物车下单金额逐项一样；平台客服发平台券卡就是“手工发”（`IssuePlatform`）换了入口，先放进顾客账户再发卡片，预算、每人一张不变，和按手机号手工发的券同一单金额逐项一样，平台出资一样 | 样例 S3（平台券在税后）；`TestCardCouponSameMoney`、`TestPlatformCouponCard` |
 | 26 | 客户群（docs/CUSTOMER_GROUP_DESIGN.md 第 13 节）：群券（进群礼、群专享、限时抢券）和店铺券同一套，是 `coupon_batches` 里 `source='group'` 的一批，只经 `issueCoupon` 发、走同一个结算和计价引擎，叠加顺序、门槛算法（减完商品活动后的商品金额，D2）都不变；群里领的和店铺页领的同样的券，同一购物车下单金额逐项一样；退群后已经领的券照样能用；限时抢券 100 人同时抢 30 张正好发出 30 张；接龙单就是普通预约单：接龙只拦（不在群里、截止、时间或外卖自取不符、满了），不改金额，同一购物车接龙和不接龙金额逐项一样，加单、退货、取消照常算，接龙结束后订单金额不变 | 样例 S29、S30；`TestPricingSampleS29_GroupJoinGift`、`TestPricingSampleS30_GroupRushAndGift`、`TestGroupRushAtOnce`、`TestGroupRelayMoney` |
 | 27 | 订单种类（docs/ORDER_KIND_DESIGN.md，规则 K）：同一家店商品订单和服务订单的活动互不串，服务活动再划算也不上商品订单（配送、自取）；服务活动只在服务订单（试算选“服务订单”）出现，不收包装费和服务费；只给服务订单的券在商品订单上不列、不用，“都可以”的券照常用，顾客的券留着领到时批次写的种类；免配送费券不能给服务订单；订单种类改不了；经营方式（卖商品 / 卖服务 / 都卖）保存和校验 | 样例 S37；`TestPricingSampleS37_KindsNeverMix`、`TestServiceOffersStayOffGoodsOrders`、`TestCouponsByOrderKind`、`TestOrderKindNeverChanges`、`TestStoreModes` |
-| 28 | 选项模板（docs/OPTION_TEMPLATE_DESIGN.md，规则 T）：会加钱的模板套到商品上变成规格组、改模板商品跟着变（id 不变）、一样选几份按加价 × 份数、不允许多份时同一选项选两次被拒；不加钱的模板只有标签、价钱改不成非 0；商品备注每家店都有、拿不掉、在最后、字数超了被拒、备注不同分两行钱一样；改模板后已下的单不变；Excel“选项模板”列；翻译一次、商品上的拷贝不另翻 | 样例 S38；`TestPricingSampleS38_OptionTemplates`、`TestFreeTemplatesOnOrders`、`TestPricedTemplates`、`TestItemNote`、`TestStarterTemplatesAndTranslation`、`TestTemplatesInMenuImport` |
+| 28 | 选项模板（docs/OPTION_TEMPLATE_DESIGN.md，规则 T）：会加钱的模板套到商品上变成规格组、改模板商品跟着变（id 不变）、一样选几份按加价 × 份数、不允许多份时同一选项选两次被拒；不加钱的模板只有标签、价钱改不成非 0；商品备注每家店都有、拿不掉、在最后、字数超了被拒、备注不同分两行钱一样；改模板后已下的单不变；Excel“选项模板”列；翻译一次、商品上的拷贝不另翻。第二批：单个商品改价不被模板覆盖、恢复跟模板、隐藏选项不能少于必选数、只能改自己会加钱的模板；整单备注按经营方式给（结算、代客下单、堂食扫码），不在这个方式的、单选选两个被拒，选不选金额一样，堂食每轮加的只记一次；默认选中、加几分钟不改钱；行业示例和开店自动带 | 样例 S38、S39；`TestPricingSampleS38_OptionTemplates`、`TestFreeTemplatesOnOrders`、`TestPricedTemplates`、`TestItemNote`、`TestStarterTemplatesAndTranslation`、`TestTemplatesInMenuImport`、`TestPricingSampleS39_ItemPrice`、`TestOrderNotesForTheWholeOrder`、`TestTimedChoicesAndPresets`、`TestIndustryExamples` |
 
 ---
 
@@ -682,7 +682,21 @@ PRICING_REVIEW.md 问题 1 的门店：含税 12%、服务费 5%。鸡 169.00 ×
 - 税 = 370.00 × 12/112 = 39.642… → **39.64**；两行一样大，按 1 : 1 分 → **19.82 / 19.82**
 - 应付 **370.00**
 - 下单以后把珍珠改成 +20.00：这张单还是 185.00 × 2、应付 370.00（T4）
-- 引擎部分（两行、一行 × 2）写进了 `TestPricingCheckSamples`；数字另用独立的 Python 分数脚本复核过，一分不差。设计文档里的整单备注“不要吸管”在选项模板第二批加，也是 0 元
+- 引擎部分（两行、一行 × 2）写进了 `TestPricingCheckSamples`；数字另用独立的 Python 分数脚本复核过，一分不差。设计文档里的整单备注“不要吸管”在选项模板第二批加，也是 0 元（`TestOrderNotesForTheWholeOrder`：同一单选不选整单备注，金额逐项一样）
+
+### S39 单个商品改价 + 满减（真库测试 `TestPricingSampleS39_ItemPrice`，规则 T3、T4，docs/OPTION_TEMPLATE_DESIGN.md 第 6.2 节的 T-S2）
+
+样例门店**含税 12%**，没有服务费、包装费。“杯型”模板（选规格，会加钱，必选一样）中杯 +0（默认选中）、大杯 +20.00；芝士奶盖 150.00 把大杯单独改成 +30.00；珍珠奶茶 120.00 跟模板。自取活动“满 300 减 30”。
+
+顾客点：芝士奶盖 大杯 ×1，珍珠奶茶 中杯 ×1。
+
+- 芝士奶盖 = 150.00 + 30.00 = **180.00**（不是 170.00）；珍珠奶茶 **120.00**；小计 **300.00**
+- 300.00 ≥ 300 → 减 30.00，按 180 : 120 分：**18.00 / 12.00**（整除）
+- 净额 **162.00 / 108.00**，合计 270.00
+- 税 = 270.00 × 12/112 = 28.928… → **28.93**；按净额 162 : 108 分：17.358 / 11.572 → 17.35 + 11.57 = 28.92 差 1 分，小数大的芝士奶盖补 → **17.36 / 11.57**
+- 应付 **270.00**
+- 下单以后模板的大杯改成 +25.00：珍珠奶茶的大杯跟着变 +25.00，芝士奶盖还是 +30.00（T3）；这张单还是 270.00（T4）。芝士奶盖“恢复跟模板”后大杯变 +25.00
+- 引擎部分写进了 `TestPricingCheckSamples`；数字另用独立的 Python 分数脚本复核过，一分不差
 
 S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也写进了 `TestPricingCheckSamples`；S31–S34 的每个数都另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差。
 

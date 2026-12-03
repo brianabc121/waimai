@@ -55,27 +55,36 @@ type OptionItem struct {
 	Price   int64  `json:"price"`
 	SoldOut bool   `json:"sold_out"`
 	Active  bool   `json:"active"`
+	// ExtraMin is how many minutes the choice adds (a timed template, for
+	// services); Preset: picked to start with (中杯).
+	ExtraMin int  `json:"extra_min"`
+	Preset   bool `json:"preset"`
 }
 
 type OptionTemplate struct {
-	ID          int64        `json:"id"`
-	Purpose     string       `json:"purpose"`
-	Name        string       `json:"name"`
-	Title       string       `json:"title"`
-	TitleEn     string       `json:"title_en"`
-	Icon        string       `json:"icon"`
-	MinSelect   int          `json:"min_select"`
-	MaxSelect   int          `json:"max_select"`
-	AllowQty    bool         `json:"allow_qty"`
-	Priced      bool         `json:"priced"`
-	FreeText    bool         `json:"free_text"`
-	MaxChars    int          `json:"max_chars"`
-	Placeholder string       `json:"placeholder"`
-	Sort        int          `json:"sort"`
-	Items       []OptionItem `json:"items"`
+	ID          int64  `json:"id"`
+	Purpose     string `json:"purpose"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	TitleEn     string `json:"title_en"`
+	Icon        string `json:"icon"`
+	MinSelect   int    `json:"min_select"`
+	MaxSelect   int    `json:"max_select"`
+	AllowQty    bool   `json:"allow_qty"`
+	Priced      bool   `json:"priced"`
+	FreeText    bool   `json:"free_text"`
+	MaxChars    int    `json:"max_chars"`
+	Placeholder string `json:"placeholder"`
+	Sort        int    `json:"sort"`
+	// Timed: the choices may add minutes (服务行业).
+	Timed bool         `json:"timed"`
+	Items []OptionItem `json:"items"`
 	// ItemIDs are the items using it; the item note is on every item.
-	ItemIDs   []int64 `json:"item_ids"`
-	UpdatedAt string  `json:"updated_at"`
+	ItemIDs []int64 `json:"item_ids"`
+	// Modes are where a note for the whole order is offered (delivery,
+	// pickup, dine_in, manual, booking).
+	Modes     []string `json:"modes"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 // NoteTag is a choice of a free template as an item offers it.
@@ -132,8 +141,10 @@ func noteTagsJSON(t []LineNoteTag) []byte {
 // in the store's order, every choice included.
 func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]OptionTemplate, error) {
 	rows, err := q.Query(ctx, `SELECT id, purpose, name, title, title_en, icon, min_select, max_select, allow_qty, priced, free_text,
-		max_chars, placeholder, sort, to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SSOF')
-		FROM option_templates WHERE branch_id=$1 ORDER BY purpose <> 'item_note', sort, id`, branchID)
+		max_chars, placeholder, sort, to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SSOF'), timed,
+		COALESCE((SELECT array_agg(m.mode ORDER BY array_position(ARRAY['delivery','pickup','dine_in','manual','booking'], m.mode))
+			FROM option_template_modes m WHERE m.template_id = t.id), '{}')
+		FROM option_templates t WHERE branch_id=$1 ORDER BY purpose <> 'item_note', sort, id`, branchID)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +153,7 @@ func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]Opti
 	for rows.Next() {
 		t := OptionTemplate{Items: []OptionItem{}, ItemIDs: []int64{}}
 		if err := rows.Scan(&t.ID, &t.Purpose, &t.Name, &t.Title, &t.TitleEn, &t.Icon, &t.MinSelect, &t.MaxSelect, &t.AllowQty, &t.Priced,
-			&t.FreeText, &t.MaxChars, &t.Placeholder, &t.Sort, &t.UpdatedAt); err != nil {
+			&t.FreeText, &t.MaxChars, &t.Placeholder, &t.Sort, &t.UpdatedAt, &t.Timed, &t.Modes); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -156,7 +167,7 @@ func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]Opti
 	if len(out) == 0 {
 		return out, nil
 	}
-	rows, err = q.Query(ctx, `SELECT x.template_id, x.id, x.code, x.name, x.name_en, x.price, x.sold_out, x.active
+	rows, err = q.Query(ctx, `SELECT x.template_id, x.id, x.code, x.name, x.name_en, x.price, x.sold_out, x.active, x.extra_min, x.preset
 		FROM option_template_items x JOIN option_templates t ON t.id = x.template_id WHERE t.branch_id=$1 ORDER BY x.sort, x.id`, branchID)
 	if err != nil {
 		return nil, err
@@ -164,7 +175,7 @@ func loadOptionTemplates(ctx context.Context, q Querier, branchID int64) ([]Opti
 	for rows.Next() {
 		var tid int64
 		var x OptionItem
-		if err := rows.Scan(&tid, &x.ID, &x.Code, &x.Name, &x.NameEn, &x.Price, &x.SoldOut, &x.Active); err != nil {
+		if err := rows.Scan(&tid, &x.ID, &x.Code, &x.Name, &x.NameEn, &x.Price, &x.SoldOut, &x.Active, &x.ExtraMin, &x.Preset); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -258,6 +269,28 @@ func attachNotes(ctx context.Context, q Querier, branchID int64, items []*Item) 
 	return nil
 }
 
+// attachOverrides fills in what each item changes of its templates' choices
+// (the back office's menu: the item form shows them).
+func attachOverrides(ctx context.Context, q Querier, branchID int64, byID map[int64]*Item) error {
+	rows, err := q.Query(ctx, `SELECT v.item_id, v.template_item_id, v.price, v.hidden FROM menu_item_option_overrides v
+		JOIN menu_items i ON i.id = v.item_id WHERE i.branch_id=$1 AND NOT i.archived ORDER BY v.item_id, v.template_item_id`, branchID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var iid int64
+		var v OptionOverride
+		if err := rows.Scan(&iid, &v.TemplateItemID, &v.Price, &v.Hidden); err != nil {
+			return err
+		}
+		if it := byID[iid]; it != nil {
+			it.TemplateOverrides = append(it.TemplateOverrides, v)
+		}
+	}
+	return rows.Err()
+}
+
 // templatePos is where the i-th template of an item goes among its choices:
 // after the item's own option groups.
 func templatePos(i int) int { return 1000 + i }
@@ -295,9 +328,14 @@ func pickNotes(it *Item, ids []int64, note string) ([]LineNoteTag, error) {
 		return nil, ErrD(http.StatusUnprocessableEntity, "NOTE_TOO_LONG", "the note is too long",
 			map[string]any{"item_id": it.ID, "max": n.MaxChars})
 	}
+	return pickTags(it.Notes, ids, map[string]any{"item_id": it.ID})
+}
+
+// pickTags checks tags chosen from these free templates and returns them in
+// the templates' order, under their titles.
+func pickTags(groups []NoteGroup, ids []int64, where map[string]any) ([]LineNoteTag, error) {
 	out := []LineNoteTag{}
-	bad := ErrD(http.StatusUnprocessableEntity, "NOTE_TAGS_INVALID", "a note tag does not belong to this item or is no longer offered",
-		map[string]any{"item_id": it.ID})
+	bad := ErrD(http.StatusUnprocessableEntity, "NOTE_TAGS_INVALID", "a note tag does not belong here or is no longer offered", where)
 	if len(ids) > maxLineNoteTags {
 		return nil, bad
 	}
@@ -309,24 +347,103 @@ func pickNotes(it *Item, ids []int64, note string) ([]LineNoteTag, error) {
 		want[id] = true
 	}
 	found := 0
-	for _, g := range it.Notes {
+	for _, g := range groups {
 		n := 0
 		for _, x := range g.Tags {
 			if want[x.ID] {
 				n++
 				found++
-				out = append(out, LineNoteTag{ID: x.ID, Group: g.Name, Name: x.Name, Note: g.Free})
+				out = append(out, LineNoteTag{ID: x.ID, Group: g.Name, Name: x.Name, Note: g.Free, GroupTr: g.NameTr, NameTr: x.NameTr})
 			}
 		}
 		if (n > 1 && !g.Multi) || (g.MaxSelect > 0 && n > g.MaxSelect) || n < g.MinSelect {
-			return nil, ErrD(http.StatusUnprocessableEntity, "NOTE_TAGS_INVALID", "choose as many as the template asks",
-				map[string]any{"item_id": it.ID, "group_id": g.ID})
+			d := map[string]any{"group_id": g.ID}
+			for k, v := range where {
+				d[k] = v
+			}
+			return nil, ErrD(http.StatusUnprocessableEntity, "NOTE_TAGS_INVALID", "choose as many as the template asks", d)
 		}
 	}
 	if found != len(want) {
 		return nil, bad
 	}
 	return out, nil
+}
+
+// OrderNote is a note for the whole order (整单备注) as a store offers it:
+// its tags, and where it is offered.
+type OrderNote struct {
+	NoteGroup
+	Modes []string `json:"modes"`
+}
+
+// orderNotes are a store's notes for the whole order, in its order; mode
+// "" gives all of them, else those offered there.
+func orderNotes(ctx context.Context, q Querier, branchID int64, mode string) ([]OrderNote, error) {
+	tpls, err := loadOptionTemplates(ctx, q, branchID)
+	if err != nil {
+		return nil, err
+	}
+	out := []OrderNote{}
+	for i := range tpls {
+		t := &tpls[i]
+		if t.Purpose != PurposeOrderNote || (mode != "" && !slices.Contains(t.Modes, mode)) || len(t.Modes) == 0 {
+			continue
+		}
+		g := t.offer(0)
+		// tags only: the words go into the order's own note
+		g.Free = false
+		if len(g.Tags) > 0 {
+			out = append(out, OrderNote{NoteGroup: g, Modes: t.Modes})
+		}
+	}
+	return out, nil
+}
+
+// pickOrderNotes checks the tags chosen from the store's notes for the
+// whole order offered in this mode, named in the customer's language too
+// (lang "" for staff).
+func pickOrderNotes(ctx context.Context, q Querier, b *Branch, mode, lang string, ids []int64) ([]LineNoteTag, error) {
+	if len(ids) == 0 {
+		return []LineNoteTag{}, nil
+	}
+	notes, err := orderNotes(ctx, q, b.ID, mode)
+	if err != nil {
+		return nil, err
+	}
+	m, err := localeFor(ctx, q, b, lang)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]NoteGroup, len(notes))
+	for i := range notes {
+		groups[i] = notes[i].NoteGroup
+		if m != nil {
+			m.noteGroup(&groups[i])
+		}
+	}
+	return pickTags(groups, ids, map[string]any{"order": true})
+}
+
+// addOrderNoteTags adds picked tags of notes for the whole order to an
+// order; a tag already there stays once (a table orders round after round).
+func addOrderNoteTags(ctx context.Context, tx pgx.Tx, orderID int64, tags []LineNoteTag) error {
+	if len(tags) == 0 {
+		return nil
+	}
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT note_tags FROM orders WHERE id=$1`, orderID).Scan(&raw); err != nil {
+		return err
+	}
+	have := []LineNoteTag{}
+	_ = json.Unmarshal(raw, &have)
+	for _, x := range tags {
+		if !slices.ContainsFunc(have, func(h LineNoteTag) bool { return h.ID == x.ID }) {
+			have = append(have, x)
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE orders SET note_tags=$2 WHERE id=$1`, orderID, noteTagsJSON(have))
+	return err
 }
 
 // ---- the store's template page ----
@@ -339,7 +456,9 @@ type OptionItemInput struct {
 	Price   int64  `json:"price"`
 	SoldOut bool   `json:"sold_out"`
 	// Active left out keeps a choice offered.
-	Active *bool `json:"active"`
+	Active   *bool `json:"active"`
+	ExtraMin int   `json:"extra_min"`
+	Preset   bool  `json:"preset"`
 }
 
 type OptionTemplateInput struct {
@@ -355,9 +474,19 @@ type OptionTemplateInput struct {
 	Priced      bool              `json:"priced"`
 	MaxChars    int               `json:"max_chars"`
 	Placeholder string            `json:"placeholder"`
+	Timed       bool              `json:"timed"`
 	Items       []OptionItemInput `json:"items"`
 	Sort        *int              `json:"sort"`
+	// Modes: where a note for the whole order is offered (order_note only).
+	Modes []string `json:"modes"`
 }
+
+// OrderNoteModes are the ways of selling a note for the whole order can be
+// offered in: the customer's checkout for delivery and pickup, ordering at a
+// table by its code, orders staff take, and booking a service.
+var OrderNoteModes = []string{"delivery", "pickup", "dine_in", "manual", "booking"}
+
+const maxExtraMin = 600
 
 func (in *OptionTemplateInput) clean(purpose string) error {
 	in.Purpose = purpose
@@ -376,6 +505,29 @@ func (in *OptionTemplateInput) clean(purpose string) error {
 		return ErrValidation("the icon is at most 8 characters")
 	}
 	note := purpose == PurposeItemNote
+	orderNote := purpose == PurposeOrderNote
+	if orderNote {
+		// T2: a note for the whole order is free tags, never required
+		if in.Priced || in.MinSelect != 0 {
+			return ErrValidation("a note for the whole order is never required and its tags are free")
+		}
+		modes := []string{}
+		for _, m := range in.Modes {
+			if !slices.Contains(OrderNoteModes, m) {
+				return ErrValidation("unknown way of selling: " + m)
+			}
+			if !slices.Contains(modes, m) {
+				modes = append(modes, m)
+			}
+		}
+		in.Modes = modes
+	} else {
+		in.Modes = nil
+	}
+	// minutes are for choices of a size or of extras (services)
+	if in.Timed && purpose != PurposeSpec && purpose != PurposeAddon {
+		in.Timed = false
+	}
 	if note {
 		// the item note is never required and never costs (T6)
 		if in.MinSelect != 0 || in.Priced {
@@ -396,7 +548,7 @@ func (in *OptionTemplateInput) clean(purpose string) error {
 	}
 	items := in.Items[:0]
 	codes, names := map[string]bool{}, map[string]bool{}
-	active := 0
+	active, presets := 0, 0
 	for _, x := range in.Items {
 		x.Code = strings.ToUpper(strings.TrimSpace(x.Code))
 		x.Name, x.NameEn = strings.TrimSpace(x.Name), strings.TrimSpace(x.NameEn)
@@ -421,9 +573,24 @@ func (in *OptionTemplateInput) clean(purpose string) error {
 		if names[x.Name] {
 			return ErrD(http.StatusUnprocessableEntity, "TEMPLATE_CHOICE_TWICE", "two choices have the same name", map[string]any{"name": x.Name})
 		}
+		if x.ExtraMin < 0 || x.ExtraMin > maxExtraMin {
+			return ErrValidation(fmt.Sprintf("a choice adds 0 to %d minutes", maxExtraMin))
+		}
+		if !in.Timed {
+			x.ExtraMin = 0
+		}
 		codes[x.Code], names[x.Name] = x.Code != "", true
-		if x.Active == nil || *x.Active {
+		on := x.Active == nil || *x.Active
+		if on {
 			active++
+		}
+		// only a choice of a priced template (an option group of the item)
+		// can be picked to start with, and only an offered one
+		if !in.Priced || !on || x.SoldOut {
+			x.Preset = false
+		}
+		if x.Preset {
+			presets++
 		}
 		items = append(items, x)
 	}
@@ -439,32 +606,45 @@ func (in *OptionTemplateInput) clean(purpose string) error {
 		in.MaxSelect > len(in.Items) {
 		return ErrValidation("choose how many customers pick: at least, at most")
 	}
+	if in.MaxSelect > 0 && presets > in.MaxSelect {
+		return ErrD(http.StatusUnprocessableEntity, "TEMPLATE_PRESETS", "more choices are picked to start with than customers may pick",
+			map[string]any{"max": in.MaxSelect})
+	}
 	return nil
 }
 
 // newPurposes are the starting points a store makes templates from; the item
-// note comes with the store, notes for the whole order come later (第二批).
-var newPurposes = []string{PurposeSpec, PurposeAddon, PurposeFlavor}
+// note comes with the store.
+var newPurposes = []string{PurposeSpec, PurposeAddon, PurposeFlavor, PurposeOrderNote}
 
 // SaveOptionTemplate creates (id 0) or updates a template. Choices keep their
 // ids when the input names them, so carts and translations stay good; those
 // left out are deleted. Every item using it follows at once; orders keep
 // what they were placed with (T4).
 func (a *App) SaveOptionTemplate(ctx context.Context, branchID, id int64, in OptionTemplateInput) (int64, error) {
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		id, err = saveOptionTemplate(ctx, tx, branchID, id, in)
+		return err
+	})
+	return id, err
+}
+
+func saveOptionTemplate(ctx context.Context, tx pgx.Tx, branchID, id int64, in OptionTemplateInput) (int64, error) {
 	purpose := in.Purpose
 	if id != 0 {
-		if err := a.DB.QueryRow(ctx, `SELECT purpose FROM option_templates WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&purpose); isNoRows(err) {
+		if err := tx.QueryRow(ctx, `SELECT purpose FROM option_templates WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&purpose); isNoRows(err) {
 			return 0, ErrNotFound
 		} else if err != nil {
 			return 0, err
 		}
 	} else if !slices.Contains(newPurposes, purpose) {
-		return 0, ErrValidation("a template is to choose a spec, add something or choose a flavour")
+		return 0, ErrValidation("a template is to choose a spec, add something, choose a flavour or note the whole order")
 	}
 	if err := in.clean(purpose); err != nil {
 		return 0, err
 	}
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	err := func() error {
 		var taken bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM option_templates WHERE branch_id=$1 AND name=$2 AND id<>$3)`,
 			branchID, in.Name, id).Scan(&taken); err != nil {
@@ -487,9 +667,9 @@ func (a *App) SaveOptionTemplate(ctx context.Context, branchID, id int64, in Opt
 				sort = *in.Sort
 			}
 			if err := tx.QueryRow(ctx, `INSERT INTO option_templates (branch_id, purpose, name, title, icon, min_select, max_select,
-				allow_qty, priced, free_text, max_chars, placeholder, sort, title_en)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11,$12,$13) RETURNING id`, branchID, purpose, in.Name, in.Title, in.Icon,
-				in.MinSelect, in.MaxSelect, in.AllowQty, in.Priced, in.MaxChars, in.Placeholder, sort, in.TitleEn).Scan(&id); err != nil {
+				allow_qty, priced, free_text, max_chars, placeholder, sort, title_en, timed)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$2 = 'order_note',$10,$11,$12,$13,$14) RETURNING id`, branchID, purpose, in.Name, in.Title, in.Icon,
+				in.MinSelect, in.MaxSelect, in.AllowQty, in.Priced, in.MaxChars, in.Placeholder, sort, in.TitleEn, in.Timed).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -500,9 +680,18 @@ func (a *App) SaveOptionTemplate(ctx context.Context, branchID, id int64, in Opt
 				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE option_templates SET name=$3, title=$4, icon=$5, min_select=$6, max_select=$7,
-				allow_qty=$8, priced=$9, max_chars=$10, placeholder=$11, sort=coalesce($12, sort), title_en=$13, updated_at=now()
+				allow_qty=$8, priced=$9, max_chars=$10, placeholder=$11, sort=coalesce($12, sort), title_en=$13, timed=$14, updated_at=now()
 				WHERE id=$1 AND branch_id=$2`, id, branchID, in.Name, in.Title, in.Icon, in.MinSelect, in.MaxSelect, in.AllowQty,
-				in.Priced, in.MaxChars, in.Placeholder, in.Sort, in.TitleEn); err != nil {
+				in.Priced, in.MaxChars, in.Placeholder, in.Sort, in.TitleEn, in.Timed); err != nil {
+				return err
+			}
+		}
+		if purpose == PurposeOrderNote {
+			if _, err := tx.Exec(ctx, `DELETE FROM option_template_modes WHERE template_id=$1`, id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO option_template_modes (template_id, mode) SELECT $1, unnest($2::text[])`,
+				id, in.Modes); err != nil {
 				return err
 			}
 		}
@@ -513,7 +702,7 @@ func (a *App) SaveOptionTemplate(ctx context.Context, branchID, id int64, in Opt
 			return err
 		}
 		return branchChanged(ctx, tx, branchID)
-	})
+	}()
 	return id, err
 }
 
@@ -528,11 +717,13 @@ func saveTemplateItems(ctx context.Context, tx pgx.Tx, tplID int64, items []Opti
 		xid := x.ID
 		if own[xid] && !slices.Contains(keep, xid) {
 			if _, err := tx.Exec(ctx, `UPDATE option_template_items SET code=$2, name=$3, name_en=$4, price=$5, sold_out=$6,
-				active=$7, sort=$8 WHERE id=$1`, xid, x.Code, x.Name, x.NameEn, x.Price, x.SoldOut, active, i); err != nil {
+				active=$7, sort=$8, extra_min=$9, preset=$10 WHERE id=$1`, xid, x.Code, x.Name, x.NameEn, x.Price, x.SoldOut, active, i,
+				x.ExtraMin, x.Preset); err != nil {
 				return err
 			}
-		} else if err := tx.QueryRow(ctx, `INSERT INTO option_template_items (template_id, code, name, name_en, price, sold_out, active, sort)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, tplID, x.Code, x.Name, x.NameEn, x.Price, x.SoldOut, active, i).Scan(&xid); err != nil {
+		} else if err := tx.QueryRow(ctx, `INSERT INTO option_template_items (template_id, code, name, name_en, price, sold_out, active, sort,
+			extra_min, preset) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, tplID, x.Code, x.Name, x.NameEn, x.Price, x.SoldOut,
+			active, i, x.ExtraMin, x.Preset).Scan(&xid); err != nil {
 			return err
 		}
 		keep = append(keep, xid)
@@ -605,6 +796,10 @@ func (a *App) SetOptionTemplateItems(ctx context.Context, branchID, tplID int64,
 		}
 		if purpose == PurposeItemNote {
 			return errItemNoteStays
+		}
+		// a note for the whole order goes with ways of ordering, not items
+		if purpose == PurposeOrderNote {
+			return ErrValidation("a note for the whole order is offered by way of ordering, not on items")
 		}
 		if itemIDs == nil {
 			itemIDs = []int64{}
@@ -702,6 +897,63 @@ func setItemTemplates(ctx context.Context, tx pgx.Tx, branchID, itemID int64, id
 	return nil
 }
 
+// OptionOverride is what one item changes of a choice of a priced template
+// it uses (T3): Price set is its own price, kept when the template's price
+// changes; Hidden leaves the choice off this item.
+type OptionOverride struct {
+	TemplateItemID int64  `json:"template_item_id"`
+	Price          *int64 `json:"price"`
+	Hidden         bool   `json:"hidden"`
+}
+
+// setItemOverrides replaces what an item changes of its templates' choices.
+// Only choices of priced templates the item uses count; a template must keep
+// as many choices on the item as customers have to pick.
+func setItemOverrides(ctx context.Context, tx pgx.Tx, itemID int64, list []OptionOverride) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM menu_item_option_overrides WHERE item_id=$1`, itemID); err != nil {
+		return err
+	}
+	seen := map[int64]bool{}
+	for _, v := range list {
+		if v.Price == nil && !v.Hidden {
+			continue
+		}
+		if seen[v.TemplateItemID] {
+			return ErrValidation("a choice is changed twice")
+		}
+		seen[v.TemplateItemID] = true
+		if v.Price != nil && (*v.Price < 0 || *v.Price > 100000000) {
+			return ErrValidation("a price must not be negative")
+		}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM option_template_items x JOIN option_templates t ON t.id = x.template_id
+			JOIN menu_item_option_templates l ON l.template_id = t.id AND l.item_id=$1 WHERE x.id=$2 AND t.priced)`,
+			itemID, v.TemplateItemID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrValidation("the choice is not one of this item's priced templates")
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO menu_item_option_overrides (item_id, template_item_id, price, hidden) VALUES ($1,$2,$3,$4)`,
+			itemID, v.TemplateItemID, v.Price, v.Hidden); err != nil {
+			return err
+		}
+	}
+	var short string
+	err := tx.QueryRow(ctx, `SELECT t.title FROM menu_item_option_templates l JOIN option_templates t ON t.id = l.template_id
+		WHERE l.item_id=$1 AND t.priced AND t.min_select > (SELECT count(*) FROM option_template_items x WHERE x.template_id=t.id AND x.active
+			AND NOT EXISTS (SELECT 1 FROM menu_item_option_overrides v WHERE v.item_id=$1 AND v.template_item_id=x.id AND v.hidden))
+		LIMIT 1`, itemID).Scan(&short)
+	if err == nil {
+		return ErrD(http.StatusUnprocessableEntity, "TEMPLATE_TOO_FEW", "customers must pick more choices than this item keeps",
+			map[string]any{"title": short})
+	}
+	if !isNoRows(err) {
+		return err
+	}
+	return nil
+}
+
 // syncTemplateUsers brings every item using a template in step with it.
 func syncTemplateUsers(ctx context.Context, tx pgx.Tx, tplID int64) error {
 	rows, err := tx.Query(ctx, `SELECT item_id FROM menu_item_option_templates WHERE template_id=$1`, tplID)
@@ -732,7 +984,9 @@ func syncTemplateUsers(ctx context.Context, tx pgx.Tx, tplID int64) error {
 // syncItemTemplates makes an item's template groups match its priced
 // templates: one group per template, after the item's own groups, with an
 // option per offered choice. Existing groups and options are updated in place
-// so their ids stay (carts, translations).
+// so their ids stay (carts, translations). What the item changes of a choice
+// (menu_item_option_overrides, T3) wins: its own price, or the choice left
+// off this item.
 func syncItemTemplates(ctx context.Context, tx pgx.Tx, itemID int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM option_groups g WHERE g.item_id=$1 AND g.template_id IS NOT NULL
 		AND NOT EXISTS (SELECT 1 FROM menu_item_option_templates l JOIN option_templates t ON t.id = l.template_id
@@ -746,7 +1000,8 @@ func syncItemTemplates(ctx context.Context, tx pgx.Tx, itemID int64) error {
 		n, sort   int
 	}
 	rows, err := tx.Query(ctx, `SELECT t.id, t.title, t.title_en, t.min_select, t.max_select, l.sort,
-		(SELECT count(*) FROM option_template_items x WHERE x.template_id=t.id AND x.active),
+		(SELECT count(*) FROM option_template_items x WHERE x.template_id=t.id AND x.active AND NOT EXISTS
+			(SELECT 1 FROM menu_item_option_overrides v WHERE v.item_id=$1 AND v.template_item_id=x.id AND v.hidden)),
 		COALESCE((SELECT g.id FROM option_groups g WHERE g.item_id=$1 AND g.template_id=t.id), 0)
 		FROM menu_item_option_templates l JOIN option_templates t ON t.id = l.template_id
 		WHERE l.item_id=$1 AND t.priced ORDER BY l.sort, t.id`, itemID)
@@ -767,6 +1022,13 @@ func syncItemTemplates(ctx context.Context, tx pgx.Tx, itemID int64) error {
 		return err
 	}
 	for _, t := range list {
+		// nothing left to offer on this item: no group
+		if t.n == 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM option_groups WHERE item_id=$1 AND template_id=$2`, itemID, t.id); err != nil {
+				return err
+			}
+			continue
+		}
 		hi := t.max
 		if hi == 0 || hi > t.n {
 			hi = t.n
@@ -782,19 +1044,27 @@ func syncItemTemplates(ctx context.Context, tx pgx.Tx, itemID int64) error {
 			t.gid, t.title, lo, hi, templatePos(t.sort), t.en); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE options o SET name=x.name, name_en=x.name_en, code=x.code, price_delta=x.price,
-			sold_out=x.sold_out, sort=x.sort
-			FROM option_template_items x WHERE o.group_id=$1 AND o.template_item_id=x.id`, t.gid); err != nil {
+		// the item's own price of a choice, when it has one (T3)
+		if _, err := tx.Exec(ctx, `UPDATE options o SET name=x.name, name_en=x.name_en, code=x.code,
+			price_delta=COALESCE(v.price, x.price), price_custom=(v.price IS NOT NULL),
+			sold_out=x.sold_out, sort=x.sort, extra_min=x.extra_min, preset=x.preset
+			FROM option_template_items x LEFT JOIN menu_item_option_overrides v ON v.item_id=$2 AND v.template_item_id=x.id
+			WHERE o.group_id=$1 AND o.template_item_id=x.id`, t.gid, itemID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO options (group_id, name, name_en, price_delta, sold_out, sort, code, template_item_id)
-			SELECT $1, x.name, x.name_en, x.price, x.sold_out, x.sort, x.code, x.id FROM option_template_items x
-			WHERE x.template_id=$2 AND x.active AND NOT EXISTS (SELECT 1 FROM options o WHERE o.group_id=$1 AND o.template_item_id=x.id)`,
-			t.gid, t.id); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO options (group_id, name, name_en, price_delta, sold_out, sort, code, template_item_id,
+			extra_min, preset, price_custom)
+			SELECT $1, x.name, x.name_en, COALESCE(v.price, x.price), x.sold_out, x.sort, x.code, x.id, x.extra_min, x.preset, v.price IS NOT NULL
+			FROM option_template_items x LEFT JOIN menu_item_option_overrides v ON v.item_id=$3 AND v.template_item_id=x.id
+			WHERE x.template_id=$2 AND x.active AND NOT COALESCE(v.hidden, false)
+				AND NOT EXISTS (SELECT 1 FROM options o WHERE o.group_id=$1 AND o.template_item_id=x.id)`,
+			t.gid, t.id, itemID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM options WHERE group_id=$1 AND (template_item_id IS NULL
-			OR template_item_id NOT IN (SELECT id FROM option_template_items WHERE template_id=$2 AND active))`, t.gid, t.id); err != nil {
+			OR template_item_id NOT IN (SELECT x.id FROM option_template_items x WHERE x.template_id=$2 AND x.active AND NOT EXISTS
+				(SELECT 1 FROM menu_item_option_overrides v WHERE v.item_id=$3 AND v.template_item_id=x.id AND v.hidden)))`,
+			t.gid, t.id, itemID); err != nil {
 			return err
 		}
 	}
@@ -810,21 +1080,49 @@ type starterTemplate struct {
 	Icon    string
 	Purpose string
 	Title   starterText
-	Multi   bool
-	Priced  bool
-	Items   []starterText
-	Prices  []int64 // in minor units, with Priced
+	// Name is the store's own name when it is not the title (two "加料").
+	Name   starterText
+	Multi  bool
+	Priced bool
+	// Timed: the choices add minutes (Mins), for services.
+	Timed  bool
+	Items  []starterText
+	Prices []int64 // in minor units, with Priced
+	Mins   []int
+	// Preset is the choice picked to start with, counted from 1; 0 none.
+	Preset int
+	// Modes: where a note for the whole order is offered.
+	Modes []string
 }
 
 // StarterTemplates are offered to a store with an "add common templates"
-// button; they are added in the menu's language and can be changed after.
+// button and by industry (docs/OPTION_TEMPLATE_DESIGN.md §4.6); they are
+// added in the menu's language and can be changed after.
 var StarterTemplates = []starterTemplate{
+	// 奶茶咖啡
+	{Key: "cup_size", Icon: "🥤", Purpose: PurposeSpec, Title: starterText{"杯型", "Cup size"}, Priced: true,
+		Items: []starterText{{"中杯", "Medium"}, {"大杯", "Large"}}, Prices: []int64{0, 2000}, Preset: 1},
 	{Key: "sweetness", Icon: "🧋", Purpose: PurposeFlavor, Title: starterText{"甜度", "Sweetness"}, Items: []starterText{
 		{"正常糖", "Normal sugar"}, {"少糖", "Less sugar"}, {"半糖", "Half sugar"}, {"微糖", "Light sugar"}, {"无糖", "No sugar"}}},
 	{Key: "ice", Icon: "🧊", Purpose: PurposeFlavor, Title: starterText{"冰量", "Ice"}, Items: []starterText{
 		{"正常冰", "Normal ice"}, {"少冰", "Less ice"}, {"去冰", "No ice"}, {"常温", "Room temperature"}, {"热", "Hot"}}},
+	{Key: "toppings", Icon: "🧋", Purpose: PurposeAddon, Title: starterText{"加料", "Toppings"}, Multi: true, Priced: true,
+		Items: []starterText{{"珍珠", "Pearls"}, {"椰果", "Coconut jelly"}, {"布丁", "Pudding"}}, Prices: []int64{1500, 1500, 2000}},
+	{Key: "no_straw", Icon: "📝", Purpose: PurposeOrderNote, Title: starterText{"备注", "Notes"}, Name: starterText{"整单备注", "Order notes"},
+		Multi: true, Items: []starterText{{"不要吸管", "No straw"}, {"不要袋子", "No bag"}}, Modes: []string{"delivery", "pickup", "dine_in", "manual"}},
+	// 面馆、快餐
+	{Key: "portion", Icon: "🍜", Purpose: PurposeSpec, Title: starterText{"份量", "Portion"}, Priced: true,
+		Items: []starterText{{"标准", "Regular"}, {"大份", "Large"}}, Prices: []int64{0, 1000}, Preset: 1},
 	{Key: "spice", Icon: "🌶️", Purpose: PurposeFlavor, Title: starterText{"辣度", "Spiciness"}, Items: []starterText{
 		{"不辣", "Not spicy"}, {"微辣", "Mild"}, {"中辣", "Medium spicy"}, {"特辣", "Extra spicy"}}},
+	{Key: "method", Icon: "🍳", Purpose: PurposeFlavor, Title: starterText{"做法", "How it is made"}, Items: []starterText{
+		{"汤面", "In soup"}, {"干拌", "Dry tossed"}, {"炒", "Stir-fried"}}},
+	{Key: "noodle_extras", Icon: "🥚", Purpose: PurposeAddon, Title: starterText{"加料", "Extras"}, Name: starterText{"面加料", "Noodle extras"},
+		Multi: true, Priced: true, Items: []starterText{{"加蛋", "Egg"}, {"加肉", "More meat"}, {"加面", "More noodles"}},
+		Prices: []int64{1000, 2500, 1000}},
+	{Key: "cutlery", Icon: "🥢", Purpose: PurposeOrderNote, Title: starterText{"餐具", "Cutlery"},
+		Items: []starterText{{"不要餐具", "No cutlery"}, {"1 份", "1 set"}, {"2 份", "2 sets"}, {"3 份以上", "3 sets or more"}},
+		Modes: []string{"delivery", "pickup", "manual"}},
 	{Key: "leave_out", Icon: "🥢", Purpose: PurposeFlavor, Title: starterText{"忌口", "Leave out"}, Multi: true, Items: []starterText{
 		{"少油", "Less oil"}, {"少盐", "Less salt"}, {"不要葱", "No scallion"}, {"不要姜", "No ginger"}, {"不要蒜", "No garlic"},
 		{"不要香菜", "No coriander"}}},
@@ -832,8 +1130,92 @@ var StarterTemplates = []starterTemplate{
 		{"正常", "Regular"}, {"软一点", "Softer"}, {"硬一点", "Firmer"}}},
 	{Key: "strength", Icon: "☕", Purpose: PurposeFlavor, Title: starterText{"浓度", "Strength"}, Items: []starterText{
 		{"正常", "Regular"}, {"浓一点", "Stronger"}, {"淡一点", "Lighter"}}},
-	{Key: "toppings", Icon: "🧋", Purpose: PurposeAddon, Title: starterText{"加料", "Toppings"}, Multi: true, Priced: true,
-		Items: []starterText{{"珍珠", "Pearls"}, {"椰果", "Coconut jelly"}, {"布丁", "Pudding"}}, Prices: []int64{1500, 1500, 2000}},
+	// 按摩足疗
+	{Key: "duration", Icon: "⏱️", Purpose: PurposeSpec, Title: starterText{"时长", "Duration"}, Priced: true, Timed: true,
+		Items:  []starterText{{"60 分钟", "60 min"}, {"90 分钟", "90 min"}, {"120 分钟", "120 min"}},
+		Prices: []int64{0, 30000, 60000}, Mins: []int{0, 30, 60}, Preset: 1},
+	{Key: "pressure", Icon: "💪", Purpose: PurposeFlavor, Title: starterText{"力度", "Pressure"}, Items: []starterText{
+		{"轻", "Light"}, {"适中", "Medium"}, {"重", "Firm"}}},
+	{Key: "focus", Icon: "🎯", Purpose: PurposeFlavor, Title: starterText{"重点部位", "Focus areas"}, Multi: true, Items: []starterText{
+		{"肩颈", "Neck and shoulders"}, {"腰背", "Back"}, {"腿脚", "Legs and feet"}, {"头部", "Head"}}},
+	{Key: "massage_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"加项", "Add-ons"}, Name: starterText{"按摩加项", "Massage add-ons"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"热石", "Hot stones"}, {"刮痧", "Gua sha"}, {"拔罐", "Cupping"}},
+		Prices: []int64{20000, 15000, 15000}, Mins: []int{15, 15, 15}},
+	{Key: "visit_note", Icon: "📝", Purpose: PurposeOrderNote, Title: starterText{"到店备注", "Visit notes"}, Multi: true,
+		Items: []starterText{{"第一次来", "First visit"}, {"不想聊天", "Quiet, please"}, {"需要停车位", "Need parking"}},
+		Modes: []string{"booking", "manual"}},
+	// 美发
+	{Key: "shampoo", Icon: "🧴", Purpose: PurposeFlavor, Title: starterText{"洗发水", "Shampoo"}, Items: []starterText{
+		{"店里推荐", "House choice"}, {"去屑", "Anti-dandruff"}, {"滋润", "Moisturising"}, {"控油", "Oil control"}}},
+	{Key: "hair_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"加项", "Add-ons"}, Name: starterText{"美发加项", "Hair add-ons"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"护理", "Treatment"}, {"造型", "Styling"}},
+		Prices: []int64{20000, 15000}, Mins: []int{30, 20}},
+	// 美甲
+	{Key: "nail_length", Icon: "💅", Purpose: PurposeSpec, Title: starterText{"款式长度", "Length"}, Priced: true,
+		Items: []starterText{{"短", "Short"}, {"中", "Medium"}, {"长", "Long"}}, Prices: []int64{0, 10000, 20000}, Preset: 1},
+	{Key: "nail_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"附加项目", "Extras"}, Name: starterText{"美甲附加项目", "Nail extras"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"卸甲", "Removal"}, {"延长", "Extensions"}},
+		Prices: []int64{10000, 30000}, Mins: []int{15, 30}},
+	// 宠物美容
+	{Key: "pet_size", Icon: "🐕", Purpose: PurposeSpec, Title: starterText{"体型", "Pet size"}, Priced: true, Timed: true,
+		Items: []starterText{{"小型", "Small"}, {"中型", "Medium"}, {"大型", "Large"}}, Prices: []int64{0, 20000, 40000},
+		Mins: []int{0, 30, 60}, Preset: 1},
+	{Key: "pet_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"加项", "Add-ons"}, Name: starterText{"宠物加项", "Pet add-ons"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"剪指甲", "Nail trim"}, {"驱虫", "Deworming"}},
+		Prices: []int64{5000, 10000}, Mins: []int{10, 10}},
+	// 洗车
+	{Key: "car_type", Icon: "🚗", Purpose: PurposeSpec, Title: starterText{"车型", "Vehicle"}, Priced: true,
+		Items: []starterText{{"轿车", "Sedan"}, {"SUV", "SUV"}, {"MPV", "MPV"}}, Prices: []int64{0, 5000, 8000}, Preset: 1},
+	{Key: "car_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"加购服务", "Extras"}, Name: starterText{"洗车加购", "Car wash extras"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"打蜡", "Waxing"}, {"内饰清洁", "Interior cleaning"}},
+		Prices: []int64{20000, 30000}, Mins: []int{30, 45}},
+}
+
+// starterSet is an industry's examples (§4.6): its templates, and the title
+// and common tags of the item note.
+type starterSet struct {
+	Key  string
+	Icon string
+	Name starterText
+	// Types are the store types (branches.business_type) it is for.
+	Types     []string
+	Templates []string
+	// NoteTitle is the item note's title, when the industry calls it
+	// something else (给技师的话).
+	NoteTitle starterText
+	NoteTags  []starterText
+}
+
+var StarterSets = []starterSet{
+	{Key: "tea", Icon: "🧋", Name: starterText{"奶茶咖啡", "Tea and coffee"}, Types: []string{"tea"},
+		Templates: []string{"cup_size", "sweetness", "ice", "toppings", "no_straw"},
+		NoteTags:  []starterText{{"杯子写名字", "Name on the cup"}, {"奶盖分开装", "Cream on the side"}, {"不要封口", "No seal"}}},
+	{Key: "noodles", Icon: "🍜", Name: starterText{"面馆、快餐", "Noodles and fast food"}, Types: []string{"quick", "full"},
+		Templates: []string{"portion", "spice", "method", "noodle_extras", "cutlery"},
+		NoteTags:  []starterText{{"少辣", "Less spicy"}, {"不要葱", "No scallion"}, {"不要香菜", "No coriander"}, {"汤分开", "Soup on the side"}}},
+	{Key: "mart", Icon: "🛒", Name: starterText{"超市", "Grocery"}, Types: []string{"mart"}},
+	{Key: "massage", Icon: "💆", Name: starterText{"按摩足疗", "Massage"}, Types: []string{"massage"},
+		Templates: []string{"duration", "pressure", "focus", "massage_extras", "visit_note"},
+		NoteTitle: starterText{"给技师的话", "For your therapist"},
+		NoteTags:  []starterText{{"不想聊天", "Quiet, please"}, {"怕痒", "Ticklish"}, {"轻一点", "Gentler"}}},
+	{Key: "hair", Icon: "💇", Name: starterText{"美发", "Hair salon"}, Types: []string{"hair"},
+		Templates: []string{"shampoo", "hair_extras", "visit_note"}},
+	{Key: "nails", Icon: "💅", Name: starterText{"美甲", "Nails"}, Types: []string{"nails"},
+		Templates: []string{"nail_length", "nail_extras"}},
+	{Key: "pet", Icon: "🐕", Name: starterText{"宠物美容", "Pet grooming"}, Types: []string{"pet"},
+		Templates: []string{"pet_size", "pet_extras"}},
+	{Key: "carwash", Icon: "🚗", Name: starterText{"洗车", "Car wash"}, Types: []string{"carwash"},
+		Templates: []string{"car_type", "car_extras"}},
+}
+
+// starterSetOf is the industry examples for a store type, if any.
+func starterSetOf(businessType string) *starterSet {
+	for i := range StarterSets {
+		if slices.Contains(StarterSets[i].Types, businessType) {
+			return &StarterSets[i]
+		}
+	}
+	return nil
 }
 
 // StarterTemplate is a ready-made template as the dialog lists it, in the
@@ -843,9 +1225,30 @@ type StarterTemplate struct {
 	Icon    string       `json:"icon"`
 	Purpose string       `json:"purpose"`
 	Name    string       `json:"name"`
+	Title   string       `json:"title"`
+	Timed   bool         `json:"timed,omitempty"`
 	Items   []OptionItem `json:"items"`
+	Modes   []string     `json:"modes,omitempty"`
 	// Added: the store has a template of this name already.
 	Added bool `json:"added"`
+}
+
+// StarterSet is an industry's examples as the dialog lists them.
+type StarterSet struct {
+	Key       string   `json:"key"`
+	Icon      string   `json:"icon"`
+	Name      string   `json:"name"`
+	Templates []string `json:"templates"`
+	NoteTitle string   `json:"note_title,omitempty"`
+	NoteTags  []string `json:"note_tags"`
+}
+
+// Starters is what the dialog shows: every ready-made template, the
+// industries, and the store's own industry.
+type Starters struct {
+	Starters []StarterTemplate `json:"starters"`
+	Sets     []StarterSet      `json:"sets"`
+	Set      string            `json:"set"`
 }
 
 func (s starterText) in(lang string) (text, en string) {
@@ -863,25 +1266,55 @@ func (s starterText) in(lang string) (text, en string) {
 }
 
 func (s starterTemplate) in(lang string) (OptionTemplateInput, StarterTemplate) {
-	name, en := s.Title.in(lang)
-	in := OptionTemplateInput{Purpose: s.Purpose, Name: name, Title: name, TitleEn: en, Icon: s.Icon, Priced: s.Priced}
+	title, en := s.Title.in(lang)
+	name := title
+	if s.Name.Zh != "" {
+		name, _ = s.Name.in(lang)
+	}
+	in := OptionTemplateInput{Purpose: s.Purpose, Name: name, Title: title, TitleEn: en, Icon: s.Icon, Priced: s.Priced,
+		Timed: s.Timed, Modes: s.Modes}
 	if !s.Multi {
 		in.MaxSelect = 1
+	}
+	if s.Purpose == PurposeSpec {
+		in.MinSelect = 1
 	}
 	if s.Priced && s.Multi {
 		in.AllowQty = true
 	}
-	view := StarterTemplate{Key: s.Key, Icon: s.Icon, Purpose: s.Purpose, Name: name, Items: []OptionItem{}}
+	view := StarterTemplate{Key: s.Key, Icon: s.Icon, Purpose: s.Purpose, Name: name, Title: title, Timed: s.Timed,
+		Items: []OptionItem{}, Modes: s.Modes}
 	for i, x := range s.Items {
 		xn, xen := x.in(lang)
 		var price int64
 		if i < len(s.Prices) {
 			price = s.Prices[i]
 		}
-		in.Items = append(in.Items, OptionItemInput{Name: xn, NameEn: xen, Price: price})
-		view.Items = append(view.Items, OptionItem{Name: xn, NameEn: xen, Price: price, Active: true})
+		var mins int
+		if i < len(s.Mins) {
+			mins = s.Mins[i]
+		}
+		preset := s.Preset == i+1
+		in.Items = append(in.Items, OptionItemInput{Name: xn, NameEn: xen, Price: price, ExtraMin: mins, Preset: preset})
+		view.Items = append(view.Items, OptionItem{Name: xn, NameEn: xen, Price: price, Active: true, ExtraMin: mins, Preset: preset})
 	}
 	return in, view
+}
+
+func (s starterSet) in(lang string) StarterSet {
+	name, _ := s.Name.in(lang)
+	v := StarterSet{Key: s.Key, Icon: s.Icon, Name: name, Templates: s.Templates, NoteTags: []string{}}
+	if v.Templates == nil {
+		v.Templates = []string{}
+	}
+	if s.NoteTitle.Zh != "" {
+		v.NoteTitle, _ = s.NoteTitle.in(lang)
+	}
+	for _, x := range s.NoteTags {
+		n, _ := x.in(lang)
+		v.NoteTags = append(v.NoteTags, n)
+	}
+	return v
 }
 
 func (a *App) menuLangOf(ctx context.Context, branchID int64) (string, error) {
@@ -893,50 +1326,108 @@ func (a *App) menuLangOf(ctx context.Context, branchID int64) (string, error) {
 	return lang, err
 }
 
-// StarterOptionTemplates lists the ready-made templates for a store.
-func (a *App) StarterOptionTemplates(ctx context.Context, branchID int64) ([]StarterTemplate, error) {
-	lang, err := a.menuLangOf(ctx, branchID)
-	if err != nil {
+// StarterOptionTemplates lists the ready-made templates and the industries
+// for a store, its own industry first picked.
+func (a *App) StarterOptionTemplates(ctx context.Context, branchID int64) (*Starters, error) {
+	var lang, bt string
+	err := a.DB.QueryRow(ctx, `SELECT menu_lang, business_type FROM branches WHERE id=$1`, branchID).Scan(&lang, &bt)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
 		return nil, err
 	}
 	have, err := loadOptionTemplates(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
 	}
-	out := []StarterTemplate{}
+	out := &Starters{Starters: []StarterTemplate{}, Sets: []StarterSet{}}
 	for _, s := range StarterTemplates {
 		_, v := s.in(lang)
 		v.Added = slices.ContainsFunc(have, func(t OptionTemplate) bool { return t.Name == v.Name })
-		out = append(out, v)
+		out.Starters = append(out.Starters, v)
+	}
+	for _, s := range StarterSets {
+		out.Sets = append(out.Sets, s.in(lang))
+	}
+	if set := starterSetOf(bt); set != nil {
+		out.Set = set.Key
 	}
 	return out, nil
 }
 
-// AddStarterTemplates adds the chosen ready-made templates; ones the store
-// already has (by name) are skipped.
-func (a *App) AddStarterTemplates(ctx context.Context, branchID int64, keys []string) ([]int64, error) {
-	lang, err := a.menuLangOf(ctx, branchID)
+// AddStarterTemplates adds the chosen ready-made templates, returning the new
+// ids in that order; ones the store already has (by name) are skipped. With
+// an industry, its item note's title
+// and common tags come too.
+func (a *App) AddStarterTemplates(ctx context.Context, branchID int64, keys []string, set string) ([]int64, error) {
+	var ids []int64
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		ids, err = addStarters(ctx, tx, branchID, keys, set)
+		return err
+	})
+	return ids, err
+}
+
+func addStarters(ctx context.Context, tx pgx.Tx, branchID int64, keys []string, set string) ([]int64, error) {
+	var lang string
+	if err := tx.QueryRow(ctx, `SELECT menu_lang FROM branches WHERE id=$1`, branchID).Scan(&lang); isNoRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	have, err := loadOptionTemplates(ctx, tx, branchID)
 	if err != nil {
 		return nil, err
 	}
-	have, err := loadOptionTemplates(ctx, a.DB, branchID)
-	if err != nil {
-		return nil, err
-	}
+	// in the order asked for, so the ids line up with the keys
 	ids := []int64{}
-	for _, s := range StarterTemplates {
-		if !slices.Contains(keys, s.Key) {
-			continue
+	for _, key := range keys {
+		j := slices.IndexFunc(StarterTemplates, func(s starterTemplate) bool { return s.Key == key })
+		if j < 0 {
+			return nil, ErrValidation("unknown ready-made template: " + key)
 		}
-		in, v := s.in(lang)
+		in, v := StarterTemplates[j].in(lang)
 		if slices.ContainsFunc(have, func(t OptionTemplate) bool { return t.Name == v.Name }) {
 			continue
 		}
-		id, err := a.SaveOptionTemplate(ctx, branchID, 0, in)
+		id, err := saveOptionTemplate(ctx, tx, branchID, 0, in)
 		if err != nil {
 			return nil, err
 		}
 		ids = append(ids, id)
+	}
+	if set == "" {
+		return ids, nil
+	}
+	i := slices.IndexFunc(StarterSets, func(s starterSet) bool { return s.Key == set })
+	if i < 0 {
+		return nil, ErrValidation("unknown industry: " + set)
+	}
+	s := StarterSets[i]
+	k := slices.IndexFunc(have, func(t OptionTemplate) bool { return t.Purpose == PurposeItemNote })
+	if k < 0 || (s.NoteTitle.Zh == "" && len(s.NoteTags) == 0) {
+		return ids, nil
+	}
+	note := have[k]
+	in := OptionTemplateInput{Name: note.Name, Title: note.Title, TitleEn: note.TitleEn, Icon: note.Icon,
+		MaxSelect: note.MaxSelect, MaxChars: note.MaxChars, Placeholder: note.Placeholder}
+	// the industry's title replaces the one the store came with only
+	if s.NoteTitle.Zh != "" && slices.Contains([]string{"备注", "備註", "Note"}, note.Title) {
+		in.Title, in.TitleEn = s.NoteTitle.in(lang)
+	}
+	for _, x := range note.Items {
+		on := x.Active
+		in.Items = append(in.Items, OptionItemInput{ID: x.ID, Code: x.Code, Name: x.Name, NameEn: x.NameEn, SoldOut: x.SoldOut, Active: &on})
+	}
+	for _, x := range s.NoteTags {
+		n, en := x.in(lang)
+		if !slices.ContainsFunc(note.Items, func(o OptionItem) bool { return o.Name == n }) {
+			in.Items = append(in.Items, OptionItemInput{Name: n, NameEn: en})
+		}
+	}
+	if _, err := saveOptionTemplate(ctx, tx, branchID, note.ID, in); err != nil {
+		return nil, err
 	}
 	return ids, nil
 }

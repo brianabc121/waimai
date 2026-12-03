@@ -228,15 +228,22 @@ func seedStore(ctx context.Context, a *app.App, slug, name, nameEn, owner string
 	milkTea := item(app.ItemInput{CategoryID: drinks, Code: "D2", Name: "珍珠奶茶", NameEn: "Bubble Milk Tea", Price: 11900, NeedsPrep: true, StationID: bar})
 	item(app.ItemInput{CategoryID: drinks, Code: "D3", Name: "瓶装水", NameEn: "Bottled Water", Price: 3000, NeedsPrep: false})
 
-	// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): sweetness, ice and
-	// toppings on the milk tea, leave-outs on the noodles (their spiciness is
-	// their own group); the item note every item has, with its common tags.
-	tpls, err := a.AddStarterTemplates(ctx, bid, []string{"sweetness", "ice", "leave_out", "toppings"})
+	// Option templates (docs/OPTION_TEMPLATE_DESIGN.md): cup size (medium
+	// to start with), sweetness, ice and toppings on the milk tea,
+	// leave-outs on the noodles (their spiciness is their own group), notes
+	// for the whole order (no straw, no bag) and cutlery; the item note
+	// every item has, with its common tags.
+	keys := []string{"cup_size", "sweetness", "ice", "toppings", "no_straw", "cutlery", "leave_out"}
+	tplIDs, err := a.AddStarterTemplates(ctx, bid, keys, "")
 	must(err)
-	must(a.SetOptionTemplateItems(ctx, bid, tpls[0], []int64{milkTea}))
-	must(a.SetOptionTemplateItems(ctx, bid, tpls[1], []int64{milkTea}))
-	must(a.SetOptionTemplateItems(ctx, bid, tpls[2], []int64{beefNoodle}))
-	must(a.SetOptionTemplateItems(ctx, bid, tpls[3], []int64{milkTea}))
+	tpls := map[string]int64{}
+	for i, k := range keys {
+		tpls[k] = tplIDs[i]
+	}
+	for _, k := range []string{"cup_size", "sweetness", "ice", "toppings"} {
+		must(a.SetOptionTemplateItems(ctx, bid, tpls[k], []int64{milkTea}))
+	}
+	must(a.SetOptionTemplateItems(ctx, bid, tpls["leave_out"], []int64{beefNoodle}))
 	all, err := a.OptionTemplates(ctx, bid)
 	must(err)
 	if all[0].Purpose != app.PurposeItemNote {

@@ -4,7 +4,7 @@
 // where it goes. Anyone holding the link sees it; the list needs a login.
 import AddrText from './AddrText.vue'
 import { storePath } from '../site'
-import { lineTagRows } from '../notes'
+import { lineTagRows, orderNoteText } from '../notes'
 import { fromLineOptions } from '../extras'
 import LineExtras from './LineExtras.vue'
 import LangButton from './LangButton.vue'
@@ -384,7 +384,7 @@ async function copyNo() {
               <dd>{{ order.scheduled_for ? whenText(order.scheduled_for, order.timezone) : t(order.service_type === 'delivery' ? 'od.asap' : 'od.asap_pickup') }}</dd></div>
             <div><dt>{{ t('pay_method') }}</dt>
               <dd>{{ t(order.payment_method) }}<span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(order.payment_status) }}</span></dd></div>
-            <div v-if="order.note"><dt>{{ t('order_note') }}</dt><dd>{{ order.note }}</dd></div>
+            <div v-if="orderNoteText(order, true)"><dt>{{ t('order_note') }}</dt><dd data-testid="od-order-note">{{ orderNoteText(order, true) }}</dd></div>
           </dl>
         </section>
       </div>

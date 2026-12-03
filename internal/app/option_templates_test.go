@@ -395,12 +395,13 @@ func TestStarterTemplatesAndTranslation(t *testing.T) {
 	a.Translator = &markTranslator{}
 	st, err := a.StarterOptionTemplates(ctx, s.branchID)
 	noErr(t, err)
-	if len(st) != len(app.StarterTemplates) || st[0].Name != "甜度" || st[0].Added {
-		t.Fatalf("starters: %+v", st[0])
+	if len(st.Starters) != len(app.StarterTemplates) || st.Starters[1].Name != "甜度" || st.Starters[1].Added ||
+		len(st.Sets) != len(app.StarterSets) {
+		t.Fatalf("starters: %+v", st.Starters[1])
 	}
-	ids, err := a.AddStarterTemplates(ctx, s.branchID, []string{"sweetness", "ice", "toppings"})
+	ids, err := a.AddStarterTemplates(ctx, s.branchID, []string{"sweetness", "ice", "toppings"}, "")
 	noErr(t, err)
-	again, err := a.AddStarterTemplates(ctx, s.branchID, []string{"sweetness"})
+	again, err := a.AddStarterTemplates(ctx, s.branchID, []string{"sweetness"}, "")
 	noErr(t, err)
 	if len(ids) != 3 || len(again) != 0 {
 		t.Fatalf("added %v, again %v", ids, again)
