@@ -22,6 +22,8 @@ import CartPanel from './CartPanel.vue'
 import DishDetail from './DishDetail.vue'
 import MediaCarousel from './MediaCarousel.vue'
 import MenuList from './MenuList.vue'
+import StoreServices from './service/StoreServices.vue'
+import './service/svcStrings'
 import StoreReviews from './StoreReviews.vue'
 import { feedIsNew } from '../posts'
 import StoreCoupons from './StoreCoupons.vue'
@@ -55,7 +57,7 @@ const cart = useCart(appendTok ? `${props.slug}#add:${appendTok.slice(0, 10)}` :
 const appendOrder = ref<Order | null>(null)
 if (appendTok) void get<Order>(`/customer/orders/${appendTok}`).then(o => {
   appendOrder.value = o
-  if (o.service_type !== 'dine_in') cart.service = o.service_type
+  if (o.service_type === 'delivery' || o.service_type === 'pickup') cart.service = o.service_type
 }).catch(() => null)
 function exitAppend() { router.replace(`/o/${appendTok}`) }
 
@@ -67,6 +69,16 @@ const StoreFeed = defineAsyncComponent(() => import('./feed/StoreFeed.vue'))
 // "本店在招" (docs/SECONDHAND_JOBS_DESIGN.md §5.4)
 const StoreJobsBlock = defineAsyncComponent(() => import('./jobs/StoreJobsBlock.vue'))
 const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vue'))
+// A store that sells services (docs/ORDER_KIND_DESIGN.md §7.1): "预约服务" lists
+// them and leads to booking; one that sells goods too switches between the
+// two, starting on services for a beauty place. The two never mix: services
+// are not in the cart.
+const modes = computed(() => store.value?.branch.service_modes ?? [])
+const svcOn = computed(() => modes.value.includes('visit'))
+const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
+const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'service']
+const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' ? 'svc' : '')
+const onSvc = computed(() => svcOn.value && (!goodsOn.value || (side.value || (SERVICE_TYPES.includes(store.value?.branch.business_type ?? '') ? 'svc' : 'goods')) === 'svc'))
 const feedDot = ref(false)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })
 // what the page says about the store first, the same words search engines
@@ -310,7 +322,7 @@ async function toggleSearch() {
   if (searching.value) { tab.value = 'menu'; await nextTick(); searchBox.value?.focus() }
 }
 // Dishes offered only at the table are not on the delivery menu.
-const onlineCats = computed(() => (store.value?.categories ?? []).map(c => ({ ...c, items: c.items.filter(i => i.delivery_available || i.pickup_available) })))
+const onlineCats = computed(() => (store.value?.categories ?? []).map(c => ({ ...c, items: c.items.filter(i => i.kind !== 'service' && (i.delivery_available || i.pickup_available)) })))
 const shownCats = computed(() => {
   const all = onlineCats.value
   const q = query.value.trim().toLowerCase()
@@ -351,7 +363,7 @@ async function sendReport() {
 </script>
 
 <template>
-  <div class="phone wide shop warm" :class="{ solo: tab !== 'menu' }">
+  <div class="phone wide shop warm" :class="{ solo: tab !== 'menu' || onSvc }">
     <div v-if="error" class="section stack">
       <div class="banner bad">{{ error }}</div>
       <button class="btn" @click="load">{{ t('retry') }}</button>
@@ -436,7 +448,7 @@ async function sendReport() {
       </div>
 
       <nav class="shoptabs">
-        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ t('sf.tab_menu') }}</button>
+        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ svcOn && !goodsOn ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
         <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating.count">{{ store.rating.count }}</small></button>
         <button v-if="store.feed?.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
         <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
@@ -496,14 +508,21 @@ async function sendReport() {
           <span>{{ t(menuOriginal ? 'sf.mt_original' : 'sf.mt_note') }}</span>
           <button type="button" class="linkish" data-testid="mt-toggle" @click="menuOriginal = !menuOriginal">{{ t(menuOriginal ? 'sf.mt_show_tr' : 'sf.mt_show_orig') }}</button>
         </div>
+        <div v-if="svcOn && goodsOn" class="pre"><div class="sides" role="tablist" data-testid="store-sides">
+          <button role="tab" :aria-selected="onSvc" :class="{ on: onSvc }" data-testid="side-svc" @click="side = 'svc'">{{ t('bk.c.side_svc') }}</button>
+          <button role="tab" :aria-selected="!onSvc" :class="{ on: !onSvc }" data-testid="side-goods" @click="side = 'goods'">{{ t('bk.c.side_goods') }}</button>
+        </div></div>
+        <StoreServices v-if="onSvc" :store="store" :slug="slug" :can-book="!soon && !store.branch.paused" />
+        <template v-else>
         <p v-if="query.trim() && !shownCats.length" class="muted" style="text-align:center;padding:36px 0;margin:0">{{ t('sf.search_none') }}</p>
         <MenuList ref="menu" :categories="shownCats" :currency="cur" :layout="tpl.layout" :can-order="orderable" :qty-of="qtyOf" :deal-of="dealOf" stats
           @add="open" @dec="dec" @show="dish = $event" />
+        </template>
       </div>
       </div>
 
       <!-- the cart beside the menu on a computer; smaller screens use the bar below -->
-      <aside class="sidecart" v-if="tab === 'menu'" data-testid="side-cart">
+      <aside class="sidecart" v-if="tab === 'menu' && !onSvc" data-testid="side-cart">
         <div class="card">
           <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
           <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" />
@@ -523,7 +542,7 @@ async function sendReport() {
       </div>
 
       <!-- cart bar: what the cart costs now, what it would have cost, the offer it earns and the next one -->
-      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="tab === 'menu' || count > 0 || showCart">
+      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="!(tab === 'menu' && onSvc) && (tab === 'menu' || count > 0 || showCart)">
         <div>
           <button class="bag" :class="{ empty: !count }" :aria-label="t('cart')" data-testid="open-cart" @click="showCart = !showCart && count > 0">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5h17l-1.7 9.3a1.6 1.6 0 0 1-1.6 1.3H6.8a1.6 1.6 0 0 1-1.6-1.3z" /><path d="m8.5 9.5 3-5.5M15.5 9.5l-3-5.5M9.5 13.5v3M14.5 13.5v3" /></svg>
@@ -709,6 +728,10 @@ async function sendReport() {
   .hero.media .acct-menu { color: var(--ink); }
 }
 
+/* 预约服务 | 买商品 */
+.sides { display: inline-flex; border: 1px solid #e3d3bb; border-radius: 999px; padding: 3px; margin: 10px 0 2px; background: #fff; }
+.sides button { border: 0; background: none; padding: 6px 18px; border-radius: 999px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.sides button.on { background: var(--brand); color: #fff; font-weight: 600; }
 /* the three tabs */
 .shoptabs { position: sticky; top: 0; z-index: 15; display: flex; gap: 30px; height: 50px; margin-top: 10px; padding: 0 22px; background: var(--paper); border-radius: 18px 18px 0 0; border-bottom: 1px solid var(--line); }
 .shoptabs button { position: relative; border: 0; background: none; padding: 0 2px; font-size: 16px; color: var(--muted); cursor: pointer; }

@@ -162,6 +162,8 @@ const MODES = [
 const MODE_GROUPS = ['goods', 'service', 'hire'] as const
 // industries that sell services by default (§9): a hair or beauty place takes bookings
 const SERVICE_INDS = ['beauty']
+// a beauty place says which (docs/SERVICE_DESIGN.md §4): its staff's word, examples and rules follow
+const BEAUTY_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet'] as const
 // from the jobs channel: a business that only hires, to start with
 const forJobs = from === 'jobs'
 const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
@@ -174,7 +176,8 @@ function pickInd(i: string) {
   // the default ways of selling follow the industry, until the owner picks them
   if (!modesTouched.value && !hireOnly.value) modes.value = SERVICE_INDS.includes(i) ? ['visit'] : ['delivery', 'pickup']
   ind.value = i
-  type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'retail' ? 'mart' : i
+  type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'beauty' ? (BEAUTY_TYPES.includes(type.value as any) ? type.value : 'hair')
+    : i === 'retail' ? 'mart' : i
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
 const modesTouched = ref(false)
@@ -389,6 +392,10 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
             </div>
             <div v-if="ind === 'food'" class="su-chips" role="radiogroup">
               <button v-for="k in FOOD_TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
+                :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
+            </div>
+            <div v-if="ind === 'beauty'" class="su-chips" role="radiogroup">
+              <button v-for="k in BEAUTY_TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
                 :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
             </div>
           </div>

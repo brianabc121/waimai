@@ -4,6 +4,7 @@
 - 2026-12-02 补充：brian 又问按摩这类其他服务行业怎么办，要一套通用方法。通用方法写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md)：这份理发方案是用那套方法做出来的第一个行业样板；资源（房间床位）提前到第一批，**分批以 SERVICE_DESIGN.md 第 12 节为准**，问题接着编号 Q23–Q41。
 - 2026-12-02 再改：brian 要求订单分“商品订单”和“服务订单”，下单方式不一样，不需要兼容老数据。订单结构以 [ORDER_KIND_DESIGN.md](ORDER_KIND_DESIGN.md) 为准：**约好就是一张服务订单**（编号 `S-1532`，状态已预约 → 已到店 → 服务中 → 待结账 → 已完成），不再有单独的 `bookings` 表和到店才开的 `Visit-1` 单。下文说的“预约”和“到店服务单”是同一张服务订单；第 1、3、7.6、8.3、8.4、14、15 节和 Q10 已经改过，效果图里的 `Visit-` 编号按 `S-` 理解，顾客“订单”页以 [order-kind-screens/02-customer.png](order-kind-screens/02-customer.png) 为准（分“商品 / 服务”两栏）。
 - 2026-12-02 确认：brian 回“可以了 给我按照这个方案。全面落实代码”，Q1–Q22 全按推荐（和 SERVICE_DESIGN.md、OPTION_TEMPLATE_DESIGN.md、ORDER_KIND_DESIGN.md 一起），按 ORDER_KIND_DESIGN.md 第 14 节的顺序分批写代码。
+- 2026-12-03 服务第一批（这份的第一批全部，加 SERVICE_DESIGN.md 第一批）已实现，实现时定的细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。和这份不一样的一处：服务人员单独一张表、可以挂员工账号，没有给员工加“服务”岗位（6.1 节）。
 
 brian 的要求（2026-12-02）：
 

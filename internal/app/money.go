@@ -59,7 +59,8 @@ type orderMoney struct {
 	// order came with.
 	Platform bool
 	Created  time.Time
-	// Opened is when the table was opened (dine-in), else Created.
+	// Opened is when the table was opened (dine-in), when the service is
+	// booked for (a service order, K6), else Created.
 	Opened time.Time
 	Fees   TaxConfig
 	// Subtotal and Total are as stored now.
@@ -87,7 +88,7 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 	var promoKind string
 	var discount, platform int64
 	if err := q.QueryRow(ctx, `SELECT o.branch_id, o.service_type, o.customer_phone, o.created_at,
-		COALESCE((SELECT s.opened_at FROM dining_sessions s WHERE s.id = o.session_id), o.created_at),
+		COALESCE((SELECT s.opened_at FROM dining_sessions s WHERE s.id = o.session_id), o.starts_at, o.created_at),
 		o.tax_rate_bp, o.tax_inclusive, o.service_charge_bp, o.packaging_fee, o.subtotal, o.delivery_fee, o.total,
 		o.promotion_id, o.promotion_kind, o.discount, o.platform_subsidy, o.adj_percent_bp, o.adj_mode, o.round_off,
 		o.order_type = 'platform', o.brand_id

@@ -1,0 +1,344 @@
+package app
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// What the pages read of a store's services (docs/ORDER_KIND_DESIGN.md §7,
+// §8.2, docs/BOOKING_DESIGN.md §7, §8): what a guest needs to book, the day's
+// service orders, the calendar of people and rooms, and a person's own day.
+
+// StoreBooking is what a guest needs to book at a store besides its
+// services (which the storefront lists): who serves, their levels, the kinds
+// of room and the rules.
+type StoreBooking struct {
+	// StaffWord is what the store calls its people ("发型师", "技师").
+	StaffWord string `json:"staff_word"`
+	// Timezone is the store's: the times offered are its clock.
+	Timezone  string        `json:"timezone"`
+	Staff     []PublicStaff `json:"staff"`
+	Levels    []StaffLevel  `json:"levels"`
+	RoomKinds []PublicRoom  `json:"room_kinds"`
+	Settings  PublicRules   `json:"settings"`
+}
+
+// PublicStaff is a person as guests see them.
+type PublicStaff struct {
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Photo     string   `json:"photo"`
+	LevelID   *int64   `json:"level_id"`
+	LevelName string   `json:"level_name"`
+	Bio       string   `json:"bio"`
+	Tags      []string `json:"tags"`
+	Gender    string   `json:"gender,omitempty"`
+}
+
+// PublicRoom is a kind of room as guests see it (G5: its fee).
+type PublicRoom struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	NameEn   string `json:"name_en"`
+	Capacity int    `json:"capacity"`
+	Fee      int64  `json:"fee"`
+}
+
+// PublicRules are the booking rules a guest is told.
+type PublicRules struct {
+	Confirm    bool   `json:"confirm"`
+	SlotMin    int    `json:"slot_min"`
+	LeadMin    int    `json:"lead_min"`
+	AheadDays  int    `json:"ahead_days"`
+	ChangeMin  int    `json:"change_min"`
+	ChosenFee  int64  `json:"chosen_fee"`
+	GenderPick bool   `json:"gender_pick"`
+	RoomPick   bool   `json:"room_pick"`
+	Notice     string `json:"notice"`
+}
+
+// staffWord is the store's word for its people in a language.
+func staffWord(b *Branch, lang string) string {
+	set := b.booking()
+	if lang != "zh" && lang != "zh-Hant" && set.StaffWordEn != "" {
+		return set.StaffWordEn
+	}
+	if set.StaffWord != "" && (lang == "zh" || lang == "zh-Hant" || set.StaffWordEn == "") {
+		return set.StaffWord
+	}
+	return industryIn(b.BusinessType, lang).StaffWord
+}
+
+// StoreBookingInfo is what the booking pages of a store read (its people
+// online, the kinds of room with rooms online, the rules).
+func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBooking, error) {
+	b, err := branchBySlug(ctx, a.DB, slug)
+	if err != nil {
+		return nil, err
+	}
+	set := b.booking()
+	out := &StoreBooking{StaffWord: staffWord(b, lang), Timezone: b.Timezone, Staff: []PublicStaff{}, RoomKinds: []PublicRoom{},
+		Settings: PublicRules{Confirm: set.Confirm, SlotMin: set.SlotMin, LeadMin: set.LeadMin, AheadDays: set.AheadDays,
+			ChangeMin: set.ChangeMin, ChosenFee: set.ChosenFee, GenderPick: set.GenderPick, RoomPick: set.RoomPick, Notice: set.Notice}}
+	staff, err := loadStaff(ctx, a.DB, b.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range staff {
+		if !s.Online {
+			continue
+		}
+		p := PublicStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelID: s.LevelID, LevelName: s.LevelName, Bio: s.Bio, Tags: s.Tags}
+		if set.GenderPick {
+			p.Gender = s.Gender
+		}
+		out.Staff = append(out.Staff, p)
+	}
+	if out.Levels, err = loadLevels(ctx, a.DB, b.ID); err != nil {
+		return nil, err
+	}
+	kinds, err := loadResourceKinds(ctx, a.DB, b.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range kinds {
+		online := false
+		for _, r := range k.Resources {
+			online = online || (r.Online && r.Active)
+		}
+		if online {
+			out.RoomKinds = append(out.RoomKinds, PublicRoom{ID: k.ID, Name: k.Name, NameEn: k.NameEn, Capacity: k.Capacity, Fee: k.Fee})
+		}
+	}
+	return out, nil
+}
+
+// dayIn is the local midnight of day ("" = today) in the store's time zone.
+func dayIn(b *Branch, day string) (time.Time, error) {
+	loc := b.location()
+	if day == "" {
+		y, m, d := time.Now().In(loc).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, loc), nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", day, loc)
+	if err != nil {
+		return time.Time{}, ErrValidation("the day is YYYY-MM-DD")
+	}
+	return t, nil
+}
+
+// ServiceDay is a day's service orders (the service orders page §8.2).
+type ServiceDay struct {
+	Day      string   `json:"day"`
+	Timezone string   `json:"timezone"`
+	Orders   []*Order `json:"orders"`
+	// Counts are the day's orders by state, before the filters.
+	Counts map[string]int `json:"counts"`
+	// Waiting is how many bookings, any day from now on, wait for the store to confirm.
+	Waiting int `json:"waiting"`
+}
+
+// ServiceDayFilter narrows the list: a state (or "closed" for cancelled and
+// missed), a person, and words matching the guest, the phone or the number.
+type ServiceDayFilter struct {
+	Status  string
+	StaffID int64
+	Search  string
+}
+
+// ServiceDayOf lists a store's service orders starting on a day, by time.
+func (a *App) ServiceDayOf(ctx context.Context, branchID int64, day string, f ServiceDayFilter) (*ServiceDay, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	from, err := dayIn(b, day)
+	if err != nil {
+		return nil, err
+	}
+	to := from.AddDate(0, 0, 1)
+	orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.starts_at >= $2 AND o.starts_at < $3
+		ORDER BY o.starts_at, o.id`, branchID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := &ServiceDay{Day: from.Format("2006-01-02"), Timezone: b.Timezone, Orders: []*Order{}, Counts: map[string]int{}}
+	search := strings.ToLower(strings.TrimSpace(f.Search))
+	for _, o := range orders {
+		st := o.Service.Status
+		out.Counts[st]++
+		switch {
+		case f.Status == "closed" && st != SvcCancelled && st != SvcNoShow:
+			continue
+		case f.Status != "" && f.Status != "closed" && st != f.Status:
+			continue
+		}
+		if f.StaffID != 0 {
+			mine := false
+			for _, it := range o.Items {
+				mine = mine || (it.Svc != nil && it.Svc.StaffID != nil && *it.Svc.StaffID == f.StaffID)
+			}
+			if !mine {
+				continue
+			}
+		}
+		if search != "" && !strings.Contains(strings.ToLower(o.CustomerName), search) &&
+			!strings.Contains(o.CustomerPhone, search) && !strings.Contains(strings.ToLower(o.PublicNo), search) {
+			continue
+		}
+		out.Orders = append(out.Orders, o)
+	}
+	err = a.DB.QueryRow(ctx, `SELECT count(*) FROM orders WHERE branch_id=$1 AND kind='service' AND service_status='pending'
+		AND starts_at > now()`, branchID).Scan(&out.Waiting)
+	return out, err
+}
+
+// ServiceBoard is a day of the calendar (docs/BOOKING_DESIGN.md §8.1,
+// docs/SERVICE_DESIGN.md §6.1): each person's hours and each room, what
+// takes them, and the orders the blocks belong to.
+type ServiceBoard struct {
+	Day      string `json:"day"`
+	Timezone string `json:"timezone"`
+	// Open are the store's hours that day, in minutes of the day.
+	Open  []Span          `json:"open"`
+	Staff []BoardStaff    `json:"staff"`
+	Rooms []*ResourceKind `json:"rooms"`
+	Busy  []BoardBusy     `json:"busy"`
+	// Orders are the day's live service orders (not cancelled or missed).
+	Orders []*Order `json:"orders"`
+	// StaffWord is what the store calls its people.
+	StaffWord string `json:"staff_word"`
+}
+
+// BoardStaff is a person on the calendar: their hours that day (none = off).
+type BoardStaff struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Photo     string `json:"photo"`
+	LevelName string `json:"level_name"`
+	Color     string `json:"color"`
+	Gender    string `json:"gender"`
+	Online    bool   `json:"online"`
+	Hours     []Span `json:"hours"`
+	// Note is the day's own note ("请假"); Own: the day differs from the week.
+	Note string `json:"note"`
+	Own  bool   `json:"own"`
+}
+
+// BoardBusy is a block on the calendar: a service line's doing, tidying or
+// stay, or a lock.
+type BoardBusy struct {
+	ID         int64     `json:"id"`
+	StaffID    *int64    `json:"staff_id"`
+	ResourceID *int64    `json:"resource_id"`
+	From       time.Time `json:"from"`
+	To         time.Time `json:"to"`
+	Kind       string    `json:"kind"`
+	OrderID    *int64    `json:"order_id"`
+	LineID     *int64    `json:"line_id"`
+	Forced     bool      `json:"forced"`
+	Note       string    `json:"note"`
+}
+
+// ServiceBoardOf reads one day of a store's calendar.
+func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang string) (*ServiceBoard, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	from, err := dayIn(b, day)
+	if err != nil {
+		return nil, err
+	}
+	to := from.AddDate(0, 0, 1)
+	bk, err := loadBook(ctx, a.DB, b, from, to, 0)
+	if err != nil {
+		return nil, err
+	}
+	key := from.Format("2006-01-02")
+	out := &ServiceBoard{Day: key, Timezone: b.Timezone, Open: b.storeSpans(), Staff: []BoardStaff{}, Rooms: bk.kinds, Busy: []BoardBusy{},
+		StaffWord: staffWord(b, lang)}
+	for _, s := range bk.staff {
+		d, own := bk.days[s.ID][key]
+		out.Staff = append(out.Staff, BoardStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelName: s.LevelName, Color: s.Color,
+			Gender: s.Gender, Online: s.Online, Hours: bk.hoursOf(s, from), Note: d.Note, Own: own})
+	}
+	rows, err := a.DB.Query(ctx, `SELECT sb.id, sb.staff_id, sb.resource_id, lower(sb.during), upper(sb.during), sb.kind,
+		oi.order_id, sb.order_item_id, sb.forced, sb.note
+		FROM service_busy sb LEFT JOIN order_items oi ON oi.id = sb.order_item_id
+		WHERE sb.branch_id=$1 AND sb.during && tstzrange($2, $3) ORDER BY lower(sb.during), sb.id`, branchID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var x BoardBusy
+		if err := rows.Scan(&x.ID, &x.StaffID, &x.ResourceID, &x.From, &x.To, &x.Kind, &x.OrderID, &x.LineID, &x.Forced, &x.Note); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.Busy = append(out.Busy, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out.Orders, err = queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.starts_at < $3 AND o.ends_at > $2
+		AND o.service_status NOT IN ('cancelled', 'no_show') ORDER BY o.starts_at, o.id`, branchID, from, to)
+	return out, err
+}
+
+// MyServiceDay is a person's own day on the staff workbench ("我的今天",
+// docs/ORDER_KIND_DESIGN.md §8.5): the orders with their lines, in every
+// store they serve in. StaffIDs are the person's own, to tell their lines.
+type MyServiceDay struct {
+	Day      string   `json:"day"`
+	StaffIDs []int64  `json:"staff_ids"`
+	Orders   []*Order `json:"orders"`
+}
+
+// MyServiceDayOf reads the day of the person signed in as user.
+func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*MyServiceDay, error) {
+	out := &MyServiceDay{StaffIDs: []int64{}, Orders: []*Order{}}
+	rows, err := a.DB.Query(ctx, `SELECT id, branch_id FROM service_staff WHERE user_id=$1 AND active ORDER BY id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	byBranch := map[int64][]int64{}
+	branches := []int64{}
+	for rows.Next() {
+		var id, bid int64
+		if err := rows.Scan(&id, &bid); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if byBranch[bid] == nil {
+			branches = append(branches, bid)
+		}
+		byBranch[bid] = append(byBranch[bid], id)
+		out.StaffIDs = append(out.StaffIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, bid := range branches {
+		b, err := a.BranchByID(ctx, bid)
+		if err != nil {
+			return nil, err
+		}
+		from, err := dayIn(b, day)
+		if err != nil {
+			return nil, err
+		}
+		out.Day = from.Format("2006-01-02")
+		orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.service_status NOT IN ('cancelled', 'no_show', 'pending')
+			AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.staff_id = ANY($2) AND i.prep_status <> 'cancelled'
+				AND i.starts_at >= $3 AND i.starts_at < $4) ORDER BY o.starts_at, o.id`, bid, byBranch[bid], from, from.AddDate(0, 0, 1))
+		if err != nil {
+			return nil, err
+		}
+		out.Orders = append(out.Orders, orders...)
+	}
+	return out, nil
+}

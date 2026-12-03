@@ -25,6 +25,8 @@ import CustomerFrame from './me/CustomerFrame.vue'
 import { couponTitle, lastDay } from '../coupons'
 import '../voids'
 import { chatEnabled } from '../chat'
+import ServiceOrderCard from './service/ServiceOrderCard.vue'
+import '../orderKind'
 import '../riderChat'
 import { addonErr, batchTitle, pendingAddon } from '../addon'
 import { copyCard as copyOrderCard } from '../cardClip'
@@ -56,6 +58,8 @@ const { online } = useLive(() => `/customer/orders/${props.token}/events`, async
 })
 
 const status = computed(() => order.value?.display_status ?? '')
+// a service order has its own top (docs/ORDER_KIND_DESIGN.md §7.3)
+const isSvc = computed(() => order.value?.kind === 'service' && !!order.value.service)
 const steps = computed(() => order.value?.service_type === 'pickup'
   ? ['pending_acceptance', 'preparing', 'ready_for_pickup', 'picked_up']
   : ['pending_acceptance', 'preparing', 'awaiting_rider', 'out_for_delivery', 'delivered'])
@@ -229,7 +233,8 @@ async function copyNo() {
       <div class="od-cols">
         <div class="od-col">
           <!-- where it is, and what can be done about it -->
-          <section class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
+          <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
+          <section v-else class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
             <div class="od-state">
               <span class="od-stateic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path :d="stateIcon" /></svg></span>
               <div class="od-title">
@@ -340,10 +345,10 @@ async function copyNo() {
           <a v-if="store" class="od-store" :href="storePath(store.slug)" data-testid="order-store" @click.prevent="router.push(storePath(store.slug))">
             <img v-if="store.logo_url" :src="store.logo_url" alt="" />
             <span v-else class="ph"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.bowl" /></svg></span>
-            <span class="grow"><b>{{ storeName }}</b><small>{{ t('od.fees') }} · {{ t('ol.n_items', { n: itemCount }) }}</small></span>
+            <span class="grow"><b>{{ storeName }}</b><small>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }} · {{ t('ol.n_items', { n: itemCount }) }}</small></span>
             <svg class="rtl-flip chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
           </a>
-          <h2 v-else>{{ t('od.fees') }}</h2>
+          <h2 v-else>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }}</h2>
           <div class="od-items">
             <template v-for="(it, i) in sorted" :key="it.id">
               <div v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="od-basket" data-testid="basket-head">{{ t('basket_n', { n: it.basket }) }}</div>
@@ -359,7 +364,7 @@ async function copyNo() {
               </div>
             </template>
           </div>
-          <div class="od-sums"><TotalsTable :totals="order.totals" :currency="order.currency" :delivery="order.service_type === 'delivery'" :discounts="order.discounts" :credit-paid="order.credit_paid" />
+          <div class="od-sums"><TotalsTable :totals="order.totals" :currency="order.currency" :delivery="order.service_type === 'delivery'" :discounts="order.discounts" :credit-paid="order.credit_paid" :service="isSvc" />
             <div v-if="firstTotal != null && firstTotal !== order.totals.total" class="od-was" data-testid="od-was">{{ t('vd.c.was', { s: money(firstTotal, order.currency) }) }}</div></div>
         </section>
 
@@ -371,7 +376,7 @@ async function copyNo() {
               <span>{{ contactName(order) }}<i v-if="contactName(order)" class="gap"></i>{{ prettyPhone(contactPhone(order)) }}</span>
               <span v-if="order.address_note" class="note">{{ order.address_note }}</span></div>
           </div>
-          <div v-else-if="store" class="od-where">
+          <div v-else-if="store && !isSvc" class="od-where">
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.bag" /></svg>{{ t('od.pickup_at_store') }}</small><b>{{ storeName }}</b><span>{{ store.address }}</span></div>
           </div>
           <dl class="od-info">
@@ -379,11 +384,12 @@ async function copyNo() {
               <dd><span data-testid="order-no">{{ order.public_no }}</span><button class="od-copy" @click="copyNo">{{ t(copied ? 'od.copied' : 'od.copy') }}</button><button class="od-copy" data-testid="order-copy-card" @click="copyCard">{{ t('cc.copy') }}</button></dd></div>
             <div><dt>{{ t('ol.ordered_at') }}</dt><dd>{{ stamp(order.created_at, order.timezone) }}</dd></div>
             <div v-if="order.completed_at && finished"><dt>{{ t('od.done_at') }}</dt><dd>{{ stamp(order.completed_at, order.timezone) }}</dd></div>
-            <div><dt>{{ t('od.service') }}</dt><dd>{{ t(order.service_type === 'delivery' ? 'od.store_delivery' : 'od.self_pickup') }}</dd></div>
-            <div><dt>{{ t('od.wanted') }}</dt>
+            <div v-if="isSvc"><dt>{{ t('bk.c.kind') }}</dt><dd>{{ t('ok.service_orders') }}</dd></div>
+            <div v-else><dt>{{ t('od.service') }}</dt><dd>{{ t(order.service_type === 'delivery' ? 'od.store_delivery' : 'od.self_pickup') }}</dd></div>
+            <div v-if="!isSvc"><dt>{{ t('od.wanted') }}</dt>
               <dd>{{ order.scheduled_for ? whenText(order.scheduled_for, order.timezone) : t(order.service_type === 'delivery' ? 'od.asap' : 'od.asap_pickup') }}</dd></div>
             <div><dt>{{ t('pay_method') }}</dt>
-              <dd>{{ t(order.payment_method) }}<span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(order.payment_status) }}</span></dd></div>
+              <dd>{{ isSvc && order.payment_status !== 'paid' ? t('bk.c.pay_at_store') : t(order.payment_method) }}<span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(order.payment_status) }}</span></dd></div>
             <div v-if="orderNoteText(order, true)"><dt>{{ t('order_note') }}</dt><dd data-testid="od-order-note">{{ orderNoteText(order, true) }}</dd></div>
           </dl>
         </section>

@@ -85,6 +85,11 @@ type LineOption struct {
 	// an optional group. Receipts and the customer's pages list them apart
 	// from the specs, under their group's title.
 	Topping bool `json:"topping,omitempty"`
+	// System marks what the store adds to a service line itself
+	// (docs/BOOKING_DESIGN.md BK2, docs/SERVICE_DESIGN.md G2): "level" is
+	// the price of the level of the person asked for, "chosen" the fee for
+	// asking for someone. They are kept with the line like any option.
+	System string `json:"system,omitempty"`
 }
 
 // maxOptionPortions is how many of one option a staff line may hold.

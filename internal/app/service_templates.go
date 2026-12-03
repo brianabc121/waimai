@@ -1,0 +1,319 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The industries that sell services (docs/SERVICE_DESIGN.md §4): what each
+// calls its people, which rules it starts with and the examples the getting
+// started list adds with one tap. They are only defaults: the owner changes
+// everything in the settings. The first batch opens the five beauty kinds and
+// "other services" (Q24); the rest come with their own building blocks.
+
+type sampleService struct {
+	Name     starterText
+	Price    int64
+	Do       int
+	Wait     int
+	Do2      int
+	Buffer   int
+	From     bool
+	Online   bool
+	Room     bool // takes the industry's first kind of room
+	Template []string
+}
+
+type sampleRoomKind struct {
+	Name     starterText
+	Capacity int
+	Fee      int64
+	Count    int
+	Prefix   string
+}
+
+type serviceIndustry struct {
+	Key        string
+	Word       starterText
+	GenderPick bool
+	RoomPick   bool
+	// Rooms: the getting started list asks for rooms and beds first.
+	Rooms     bool
+	Levels    []starterText
+	RoomKinds []sampleRoomKind
+	Services  []sampleService
+}
+
+var serviceIndustries = []serviceIndustry{
+	{Key: "hair", Word: starterText{"发型师", "Stylist"},
+		Levels: []starterText{{"设计师", "Stylist"}, {"首席", "Senior stylist"}, {"总监", "Director"}},
+		Services: []sampleService{
+			{Name: starterText{"男士剪发", "Men's haircut"}, Price: 30000, Do: 45, Online: true, Template: []string{"shampoo", "hair_extras"}},
+			{Name: starterText{"女士洗剪吹", "Women's cut and blow-dry"}, Price: 45000, Do: 60, Online: true, Template: []string{"shampoo", "hair_extras"}},
+			{Name: starterText{"染发", "Colour"}, Price: 120000, Do: 40, Wait: 35, Do2: 25, Online: true, From: true},
+		}},
+	{Key: "nails", Word: starterText{"美甲师", "Nail technician"},
+		Levels: []starterText{{"美甲师", "Nail technician"}, {"高级美甲师", "Senior technician"}},
+		Services: []sampleService{
+			{Name: starterText{"凝胶美甲", "Gel manicure"}, Price: 80000, Do: 75, Buffer: 10, Online: true, Template: []string{"nail_length", "nail_extras"}},
+			{Name: starterText{"手部护理", "Hand care"}, Price: 35000, Do: 30, Online: true},
+		}},
+	{Key: "skin", Word: starterText{"美容师", "Beautician"}, Rooms: true,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"美容床", "Treatment bed"}, Capacity: 1, Count: 3, Prefix: ""}},
+		Services: []sampleService{
+			{Name: starterText{"深层清洁", "Deep cleansing facial"}, Price: 90000, Do: 60, Buffer: 10, Online: true, Room: true},
+			{Name: starterText{"补水护理", "Hydrating facial"}, Price: 120000, Do: 75, Buffer: 10, Online: true, Room: true},
+		}},
+	{Key: "massage", Word: starterText{"技师", "Therapist"}, GenderPick: true, RoomPick: true, Rooms: true,
+		Levels: []starterText{{"技师", "Therapist"}, {"高级技师", "Senior therapist"}},
+		RoomKinds: []sampleRoomKind{
+			{Name: starterText{"单人房", "Single room"}, Capacity: 1, Count: 3, Prefix: "10"},
+			{Name: starterText{"双人房", "Double room"}, Capacity: 2, Count: 1, Prefix: "20"},
+			{Name: starterText{"足疗位", "Foot spa chair"}, Capacity: 1, Count: 6, Prefix: "F"},
+		},
+		Services: []sampleService{
+			{Name: starterText{"全身推拿", "Full body massage"}, Price: 60000, Do: 60, Online: true, Room: true, Template: []string{"duration", "massage_extras"}},
+			{Name: starterText{"足底按摩", "Foot massage"}, Price: 40000, Do: 60, Online: true, Room: true, Template: []string{"duration"}},
+			{Name: starterText{"肩颈放松", "Neck and shoulders"}, Price: 30000, Do: 30, Online: true, Room: true},
+			{Name: starterText{"加钟 30 分钟", "30 more minutes"}, Price: 25000, Do: 30, Online: false, Room: true},
+		}},
+	{Key: "pet", Word: starterText{"美容师", "Groomer"}, Rooms: true,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"美容台", "Grooming table"}, Capacity: 1, Count: 2, Prefix: ""}},
+		Services: []sampleService{
+			{Name: starterText{"洗澡", "Bath"}, Price: 50000, Do: 60, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
+			{Name: starterText{"美容造型", "Full groom"}, Price: 90000, Do: 90, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
+		}},
+	{Key: "service", Word: starterText{"服务人员", "Staff"}},
+}
+
+// ServiceTypes are the business types that sell services in the first batch,
+// in the order the sign-up page lists them.
+var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "service"}
+
+func industryByKey(key string) *serviceIndustry {
+	for i := range serviceIndustries {
+		if serviceIndustries[i].Key == key {
+			return &serviceIndustries[i]
+		}
+	}
+	return nil
+}
+
+// ServiceIndustry is an industry's suggestions as the settings and the
+// getting started list show them, in the store's language.
+type ServiceIndustry struct {
+	Key        string   `json:"key"`
+	StaffWord  string   `json:"staff_word"`
+	GenderPick bool     `json:"gender_pick"`
+	RoomPick   bool     `json:"room_pick"`
+	Rooms      bool     `json:"rooms"`
+	Levels     []string `json:"levels"`
+	RoomKinds  []string `json:"room_kinds"`
+	Services   []string `json:"services"`
+}
+
+// industryOf is a store type's industry ("other services" for any type that
+// is not one), shown in Chinese and English as the store's menu language says.
+func industryOf(businessType string) *ServiceIndustry {
+	return industryIn(businessType, "zh")
+}
+
+func industryIn(businessType, lang string) *ServiceIndustry {
+	ind := industryByKey(businessType)
+	if ind == nil {
+		ind = industryByKey("service")
+	}
+	pick := func(t starterText) string {
+		if lang == "zh" || lang == "zh-Hant" || t.En == "" {
+			return t.Zh
+		}
+		return t.En
+	}
+	out := &ServiceIndustry{Key: ind.Key, StaffWord: pick(ind.Word), GenderPick: ind.GenderPick, RoomPick: ind.RoomPick,
+		Rooms: ind.Rooms, Levels: []string{}, RoomKinds: []string{}, Services: []string{}}
+	for _, l := range ind.Levels {
+		out.Levels = append(out.Levels, pick(l))
+	}
+	for _, k := range ind.RoomKinds {
+		out.RoomKinds = append(out.RoomKinds, pick(k.Name))
+	}
+	for _, s := range ind.Services {
+		out.Services = append(out.Services, pick(s.Name))
+	}
+	return out
+}
+
+// industryDefaults are the booking rules a new store of the type starts with.
+func industryDefaults(businessType string) BookingSettings {
+	s := BookingSettings{}
+	if ind := industryByKey(businessType); ind != nil {
+		s.GenderPick, s.RoomPick = ind.GenderPick, ind.RoomPick
+	}
+	return s
+}
+
+// AddServiceExamples adds the industry's examples (what), skipping what the
+// store has by name already: "levels", "rooms" (kinds and their rooms) or
+// "services" (in a category of their own, with the industry's option
+// templates when the store has them). It says how many it added.
+func (a *App) AddServiceExamples(ctx context.Context, branchID int64, what string, actor Actor) (int, error) {
+	if !slices.Contains([]string{"levels", "rooms", "services"}, what) {
+		return 0, ErrValidation("add levels, rooms or services")
+	}
+	n := 0
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1 FOR UPDATE`, branchID))
+		if err != nil {
+			return err
+		}
+		ind := industryByKey(b.BusinessType)
+		if ind == nil {
+			ind = industryByKey("service")
+		}
+		zh := b.MenuLang == "zh" || b.MenuLang == "zh-Hant"
+		name := func(t starterText) (string, string) {
+			if zh {
+				return t.Zh, t.En
+			}
+			return t.En, ""
+		}
+		switch what {
+		case "levels":
+			for i, l := range ind.Levels {
+				nm, en := name(l)
+				tag, err := tx.Exec(ctx, `INSERT INTO staff_levels (branch_id, name, name_en, sort)
+					SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM staff_levels WHERE branch_id=$1 AND name=$2)`,
+					branchID, nm, en, i)
+				if err != nil {
+					return err
+				}
+				n += int(tag.RowsAffected())
+			}
+		case "rooms":
+			for i, k := range ind.RoomKinds {
+				nm, en := name(k.Name)
+				var kindID int64
+				err := tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, fee, sort)
+					SELECT $1, $2, $3, $4, $5, $6 WHERE NOT EXISTS (SELECT 1 FROM resource_kinds WHERE branch_id=$1 AND name=$2 AND NOT archived)
+					RETURNING id`, branchID, nm, en, k.Capacity, k.Fee, i).Scan(&kindID)
+				if isNoRows(err) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				n++
+				for j := 1; j <= k.Count; j++ {
+					label := k.Prefix + strconv.Itoa(j)
+					if k.Prefix == "" {
+						label = nm + " " + strconv.Itoa(j)
+					}
+					if _, err := tx.Exec(ctx, `INSERT INTO resources (branch_id, kind_id, name, sort) VALUES ($1,$2,$3,$4)`,
+						branchID, kindID, label, j); err != nil {
+						return err
+					}
+				}
+			}
+		case "services":
+			added, err := addSampleServices(ctx, tx, b, ind, name)
+			if err != nil {
+				return err
+			}
+			n = added
+		}
+		if n == 0 {
+			return nil
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "booking.examples", map[string]any{"what": what, "added": n}); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+	return n, err
+}
+
+// addSampleServices puts the examples on sale: the owner changes the prices
+// and lengths, and the opening guide's "services" step is done.
+func addSampleServices(ctx context.Context, tx pgx.Tx, b *Branch, ind *serviceIndustry, name func(starterText) (string, string)) (int, error) {
+	catName, catEn := name(starterText{"服务项目", "Services"})
+	var catID int64
+	err := tx.QueryRow(ctx, `SELECT id FROM menu_categories WHERE branch_id=$1 AND name=$2 AND NOT archived`, b.ID, catName).Scan(&catID)
+	if isNoRows(err) {
+		err = tx.QueryRow(ctx, `INSERT INTO menu_categories (branch_id, name, name_en, sort)
+			VALUES ($1,$2,$3, COALESCE((SELECT max(sort)+1 FROM menu_categories WHERE branch_id=$1), 0)) RETURNING id`,
+			b.ID, catName, catEn).Scan(&catID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	var firstKind *int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM resource_kinds WHERE branch_id=$1 AND NOT archived ORDER BY sort, id LIMIT 1`,
+		b.ID).Scan(&firstKind); err != nil && !isNoRows(err) {
+		return 0, err
+	}
+	n := 0
+	for i, s := range ind.Services {
+		nm, en := name(s.Name)
+		var itemID int64
+		err := tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, price, sort, kind,
+			dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, needs_prep,
+			delivery_available, pickup_available, dine_in_available, published)
+			SELECT $1, $2, $3, $4, $5, $6, 'service', $7, $8, $9, $10, $11, $12, 1, false, false, false, false, true
+			WHERE NOT EXISTS (SELECT 1 FROM menu_items WHERE branch_id=$1 AND name=$3 AND NOT archived)
+			RETURNING id`, b.ID, catID, nm, en, s.Price, i, s.Do, s.Wait, s.Do2, s.Buffer, s.Online, s.From).Scan(&itemID)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		n++
+		if s.Room && firstKind != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO menu_item_resource_kinds (item_id, kind_id, sort) VALUES ($1,$2,0)`,
+				itemID, *firstKind); err != nil {
+				return 0, err
+			}
+		}
+		for k, key := range s.Template {
+			j := slices.IndexFunc(StarterTemplates, func(t starterTemplate) bool { return t.Key == key })
+			if j < 0 {
+				continue
+			}
+			_, v := StarterTemplates[j].in(b.MenuLang)
+			if _, err := tx.Exec(ctx, `INSERT INTO menu_item_option_templates (item_id, template_id, sort)
+				SELECT $1, t.id, $4 FROM option_templates t WHERE t.branch_id=$2 AND t.name=$3
+				ON CONFLICT DO NOTHING`, itemID, b.ID, v.Name, k); err != nil {
+				return 0, err
+			}
+		}
+		if err := syncItemTemplates(ctx, tx, itemID); err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}
+
+// bookingDefaultsJSON is the booking_settings a new store of the type starts with.
+func bookingDefaultsJSON(businessType string) []byte {
+	raw, _ := json.Marshal(industryDefaults(businessType))
+	return raw
+}
+
+// SetServiceIndustry makes a store one of a service industry, with the
+// industry's booking rules, the way signing up does (the demo data).
+func (a *App) SetServiceIndustry(ctx context.Context, branchID int64, businessType string) error {
+	if industryByKey(businessType) == nil {
+		return ErrValidation("not a service industry")
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE branches SET business_type=$2, booking_settings=$3 WHERE id=$1`,
+			branchID, businessType, bookingDefaultsJSON(businessType)); err != nil {
+			return err
+		}
+		return branchChanged(ctx, tx, branchID)
+	})
+}

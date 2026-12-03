@@ -39,6 +39,8 @@ export const ownSlug = () => site.store?.slug ?? ''
 export const storePath = (slug: string) => ownSite() ? '/' : `/mall/s/${slug}`
 export const checkoutPath = (slug: string) => ownSite() ? '/checkout' : `/mall/s/${slug}/checkout`
 export const offersPath = (slug: string) => ownSite() ? '/offers' : `/mall/s/${slug}/offers`
+// booking a service at the store (docs/BOOKING_DESIGN.md §7.1)
+export const bookPath = (slug: string) => ownSite() ? '/book' : `/mall/s/${slug}/book`
 
 // storeURL is the address a merchant shares: the store's own page. On a
 // development machine without the platform's domain, <no>.localhost works in

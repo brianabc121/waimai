@@ -37,6 +37,13 @@ var businessTypes = map[string][]string{
 	"bakery": {"dessert"},
 	"mart":   {},
 	"other":  {},
+	// the services of the first batch (docs/SERVICE_DESIGN.md §4, Q24)
+	"hair":    {},
+	"nails":   {},
+	"skin":    {},
+	"massage": {},
+	"pet":     {},
+	"service": {},
 }
 
 // businessTypeOK says whether the owner may say the store is this: a kind
@@ -355,6 +362,14 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 			return err
 		}
 		out.Slug = slug
+		// a store that takes bookings starts with its industry's rules
+		// (docs/SERVICE_DESIGN.md §4): who guests may ask for, rooms to pick
+		if has("visit") {
+			if _, err := tx.Exec(ctx, `UPDATE branches SET booking_settings=$2 WHERE id=$1`, out.BranchID,
+				bookingDefaultsJSON(in.BusinessType)); err != nil {
+				return err
+			}
+		}
 		// the industry's example option templates and item note tags
 		// (docs/OPTION_TEMPLATE_DESIGN.md §4.6), to change or delete
 		if set := starterSetOf(in.BusinessType); set != nil {

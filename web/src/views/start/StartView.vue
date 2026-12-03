@@ -15,6 +15,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import { ackStep, dismissGuide, guide, hasTips, loadGuide, skipStep, stepLink, type GuideStep } from '../../onboarding'
 import { newTryLink, openStore, prep, restoreStore } from '../../prep'
+import { post } from '../../api'
 import { can, session } from '../../session'
 import { storeURL } from '../../site'
 import { tryLink } from '../../tryMode'
@@ -35,13 +36,16 @@ watch(() => info.value?.next, n => { if (n !== undefined && (!openKey.value || i
 const ho = computed(() => !!info.value?.hire_only)
 const hoText = (kind: string, key: string) => { const k = `ho.${kind}.${key}`, x = t(k); return x === k ? '' : x }
 const name = (s: GuideStep) => (ho.value && hoText('s', s.key)) || (s.key === 'place' && !info.value?.modes.delivery ? t('og.s.place_only') : t('og.s.' + s.key))
-const why = (s: GuideStep) => (ho.value && hoText('w', s.key)) || (s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key))
+// a store that only sells services has the booking guide (docs/BOOKING_DESIGN.md §4.1)
+const svc = computed(() => !!info.value?.modes.visit && !info.value?.modes.goods)
+const why = (s: GuideStep) => (ho.value && hoText('w', s.key)) || (svc.value && s.key === 'try' ? t('og.w.try_svc') : '') ||
+  (s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key))
 const todo = (s: GuideStep) => {
   if (s.key === 'place' && !info.value?.modes.delivery) return []
   const d = (ho.value && hoText('d', s.key)) || t('og.d.' + s.key)
   return d === 'og.d.' + s.key ? [] : d.split('|')
 }
-const go = (key: string, again = false) => stepLink(key, again, ho.value)
+const go = (key: string, again = false) => stepLink(key, again, ho.value, svc.value)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
 const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
 const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
@@ -54,6 +58,8 @@ async function run(fn: () => Promise<unknown>) {
 const later = (s: GuideStep) => run(() => skipStep(bid, s.key, !s.skipped))
 const confirm = (s: GuideStep) => run(() => ackStep(bid, s.key))
 const fold = () => run(() => dismissGuide(bid, !info.value?.dismissed))
+// the trade's usual rooms or services in one tap (docs/SERVICE_DESIGN.md §4)
+const examples = (what: string) => run(async () => { await post(`/merchant/branches/${bid}/service-examples`, { what }); await loadGuide(bid) })
 
 // ---- the store's link ----
 const link = computed(() => info.value ? storeURL(info.value.prep) : '')
@@ -194,7 +200,7 @@ async function poster() {
             <!-- trying an order -->
             <template v-if="s.key === 'try'">
               <template v-if="info.preparing && info.prep.try_token">
-                <p class="small" style="margin:0">{{ t('og.try_hint') }}</p>
+                <p class="small" style="margin:0">{{ t(svc ? 'og.try_hint_svc' : 'og.try_hint') }}</p>
                 <div class="st-try">
                   <img v-if="tryQR" :src="tryQR" alt="" class="st-qr" data-testid="start-try-qr" />
                   <div class="stack" style="gap:8px;min-width:0">
@@ -207,8 +213,8 @@ async function poster() {
                   </div>
                 </div>
               </template>
-              <div v-if="s.waiting" class="banner warn small" data-testid="start-try-wait">{{ t('og.try_wait') }}</div>
-              <div v-else-if="s.done" class="banner ok small">{{ t('og.try_done') }}</div>
+              <div v-if="s.waiting" class="banner warn small" data-testid="start-try-wait">{{ t(svc ? 'og.try_wait_svc' : 'og.try_wait') }}</div>
+              <div v-else-if="s.done" class="banner ok small">{{ t(svc ? 'og.try_done_svc' : 'og.try_done') }}</div>
             </template>
 
             <!-- opening -->
@@ -225,10 +231,12 @@ async function poster() {
             </template>
 
             <div v-if="s.key !== 'open'" class="row wrap st-acts">
-              <router-link v-if="go(s.key)" class="btn primary" :to="go(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t('og.go_orders') : s.key === 'job' ? t('hr.new') : t('og.go') }}</router-link>
+              <router-link v-if="go(s.key)" class="btn primary" :to="go(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t(svc ? 'og.go_service_orders' : 'og.go_orders') : s.key === 'job' ? t('hr.new') : t('og.go') }}</router-link>
+              <button v-if="svc && (s.key === 'rooms' || s.key === 'services') && !s.done" class="btn" :disabled="busy" :data-testid="'start-examples-' + s.key"
+                @click="examples(s.key)">{{ t('og.examples') }}</button>
               <button v-if="s.confirm && !s.done" class="btn" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
               <button v-if="!s.done" class="btn" :disabled="busy" :data-testid="'start-later-' + s.key" @click="later(s)">{{ s.skipped ? t('og.now') : t('og.later') }}</button>
-              <router-link v-if="hasTips(s.key, ho) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
+              <router-link v-if="hasTips(s.key, ho, svc) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
             </div>
           </div>
         </li>

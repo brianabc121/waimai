@@ -533,11 +533,19 @@ func (a *App) TrialPromotions(ctx context.Context, branchID int64, in TrialInput
 // locks the promotion row, so concurrent orders are counted one at a time and
 // the quota and the per-customer limit cannot be exceeded.
 func claimPromotion(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID int64, phone string, amount int64) error {
+	return claimPromotionAs(ctx, tx, branchID, promoID, orderID, phone, amount, false)
+}
+
+// claimPromotionAs is claimPromotion; held: the order took the promotion
+// earlier and keeps it on its own terms though the store has stopped it
+// since (a service order booked under it, K6), so only its quota and the
+// limit per guest still count.
+func claimPromotionAs(ctx context.Context, tx pgx.Tx, branchID, promoID, orderID int64, phone string, amount int64, held bool) error {
 	changed := Err(http.StatusConflict, "QUOTE_CHANGED", "the promotion is no longer available, please confirm the new amount")
 	var limit *int
 	err := tx.QueryRow(ctx, `UPDATE promotions SET used_count = used_count + 1
-		WHERE id=$1 AND branch_id=$2 AND status='active' AND (total_quota IS NULL OR used_count < total_quota)
-		RETURNING per_phone_limit`, promoID, branchID).Scan(&limit)
+		WHERE id=$1 AND branch_id=$2 AND (status='active' OR $3) AND (total_quota IS NULL OR used_count < total_quota)
+		RETURNING per_phone_limit`, promoID, branchID, held).Scan(&limit)
 	if isNoRows(err) {
 		return changed
 	} else if err != nil {

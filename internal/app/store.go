@@ -100,6 +100,11 @@ type Branch struct {
 	// (quick, full, tea, bakery, mart, other; delivery, pickup, dine_in).
 	BusinessType string   `json:"business_type"`
 	ServiceModes []string `json:"service_modes"`
+	// BookingSettings are the rules for bookings (docs/BOOKING_DESIGN.md §7.3),
+	// read through booking(); ServiceFeeOnService: service orders take the
+	// service charge too (K4).
+	BookingSettings     BookingSettings `json:"booking_settings"`
+	ServiceFeeOnService bool            `json:"service_fee_on_service"`
 	// tryNonce makes the link to try ordering while the store gets ready.
 	tryNonce []byte
 }
@@ -191,7 +196,8 @@ const branchCols = `id, merchant_id, slug, name, name_en, address, phone, timezo
 	lat, lng, zone_mode, zone_tolerance_m, kitchen_slow_minutes, detour_percent, detour_meters,
 	notice, intro, baskets_enabled, country_code, country, province, city, district, postal_code, contact_fields,
 	menu_lang, menu_langs_off, addon_confirm_minutes, cook_target_minutes, (SELECT m.status = 'suspended' FROM merchants m WHERE m.id = branches.merchant_id),
-	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot`
+	store_code, day_reset_time, store_no, opened_at, business_type, service_modes, try_nonce, meet_spot,
+	booking_settings, service_fee_on_service`
 
 func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 	var b Branch
@@ -201,7 +207,7 @@ func scanBranch(row interface{ Scan(...any) error }) (*Branch, error) {
 		&b.SchedulingEnabled, &b.PrepMinutes, &b.Lat, &b.Lng, &b.ZoneMode, &b.ZoneToleranceM,
 		&b.KitchenSlowMinutes, &b.DetourPercent, &b.DetourMeters, &b.Notice, &b.Intro, &b.BasketsEnabled,
 		&b.CountryCode, &b.Country, &b.Province, &b.City, &b.District, &b.PostalCode, &b.ContactFields, &b.MenuLang, &b.MenuLangsOff, &b.AddonConfirmMinutes, &b.CookTargetMinutes, &b.Suspended, &b.StoreCode, &b.DayResetTime, &b.StoreNo,
-		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot)
+		&b.OpenedAt, &b.BusinessType, &b.ServiceModes, &b.tryNonce, &b.MeetSpot, &b.BookingSettings, &b.ServiceFeeOnService)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -330,15 +336,24 @@ type Item struct {
 	NameTr        string `json:"name_tr,omitempty"`
 	DescriptionTr string `json:"description_tr,omitempty"`
 	DetailsTr     string `json:"details_tr,omitempty"`
+	// Kind is goods or service (docs/BOOKING_DESIGN.md §5.1); Service is
+	// what a service has more (service_items.go).
+	Kind    string       `json:"kind"`
+	Service *ServiceSpec `json:"service,omitempty"`
 }
 
-// available reports whether the item can be ordered right now for a service type.
+// available reports whether the item can be ordered right now for a service
+// type. A service is only ever booked (a service order, "visit"); goods are
+// sold in a service order too, on the spot.
 func (it *Item) available(serviceType string) bool {
-	if !it.Published || it.SoldOut {
+	if !it.Published || it.SoldOut || it.Kind == ItemFee {
 		return false
 	}
 	if it.StockQty != nil && *it.StockQty <= 0 {
 		return false
+	}
+	if it.Kind == ItemService || serviceType == "visit" {
+		return serviceType == "visit"
 	}
 	switch serviceType {
 	case "delivery":
@@ -393,7 +408,8 @@ func loadZones(ctx context.Context, q Querier, branchID int64, activeOnly bool) 
 // groups. publishedOnly hides drafts (customer view).
 func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly bool) ([]*Item, error) {
 	rows, err := q.Query(ctx, `SELECT id, category_id, name, name_en, description, image_url, price, published,
-		sold_out, stock_qty, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code
+		sold_out, stock_qty, needs_prep, delivery_available, pickup_available, sort, station_id, photos, details, dine_in_available, code,
+		kind, dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, chosen_fee
 		FROM menu_items WHERE branch_id=$1 AND NOT archived AND (published OR NOT $2) ORDER BY sort, id`,
 		branchID, publishedOnly)
 	if err != nil {
@@ -403,11 +419,18 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	byID := map[int64]*Item{}
 	for rows.Next() {
 		it := &Item{Groups: []OptionGroup{}, TemplateIDs: []int64{}, Notes: []NoteGroup{}}
+		var sp ServiceSpec
 		if err := rows.Scan(&it.ID, &it.CategoryID, &it.Name, &it.NameEn, &it.Description, &it.ImageURL,
 			&it.Price, &it.Published, &it.SoldOut, &it.StockQty, &it.NeedsPrep, &it.DeliveryAvailable,
-			&it.PickupAvailable, &it.Sort, &it.StationID, &it.Photos, &it.Details, &it.DineInAvailable, &it.Code); err != nil {
+			&it.PickupAvailable, &it.Sort, &it.StationID, &it.Photos, &it.Details, &it.DineInAvailable, &it.Code,
+			&it.Kind, &sp.DurDo, &sp.DurWait, &sp.DurDo2, &sp.Buffer, &sp.OnlineBookable, &sp.PriceFrom, &sp.StaffNeed,
+			&sp.ChosenFee); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if it.Kind == ItemService {
+			sp.LevelPrices, sp.StaffIDs, sp.RoomKinds = []LevelPrice{}, []int64{}, []int64{}
+			it.Service = &sp
 		}
 		items = append(items, it)
 		byID[it.ID] = it
@@ -471,6 +494,9 @@ func loadItems(ctx context.Context, q Querier, branchID int64, publishedOnly boo
 	}
 	rows.Close()
 	if err := attachNotes(ctx, q, branchID, items); err != nil {
+		return nil, err
+	}
+	if err := attachServiceSpecs(ctx, q, branchID, byID); err != nil {
 		return nil, err
 	}
 	if !publishedOnly {

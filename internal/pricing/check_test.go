@@ -342,6 +342,62 @@ func TestPricingCheckSamples(t *testing.T) {
 			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 3000}}},
 			want{goods: 3000, tax: 2893, total: 27000, disc: []int64{1800, 1200}, svcs: []int64{0, 0}, taxs: []int64{1736, 1157}}},
+		// Service orders (服务第一批), the sample stores of docs/BOOKING_DESIGN.md §14.3 and
+		// docs/SERVICE_DESIGN.md §10.3: tax 12% included, no service charge or packaging.
+		// S40 BK-S1: a cut asked of the director 300.00 + 150.00 (his level, a system spec) = 450.00 and a
+		// colour by anyone at the base price 1,200.00 = 1,650.00 ≥ 1,000 → − 150.00 split 450 : 1,200:
+		// 40.909 / 109.0909 → 149.99, the cut's larger fraction takes the cent: 40.91 / 109.09; nets
+		// 409.09 / 1,090.91 = 1,500.00. Tax 1,500.00 × 12/112 = 160.714 → 160.71, split 43.829 / 116.880
+		// → 160.70, the cut takes the cent: 43.83 / 116.88. Payable 1,500.00.
+		{"S40 BK-S1 指定总监剪发 + 不指定染发，服务活动满1000减150", Input{Lines: []Line{{Key: "cut", Amount: 45000}, {Key: "colour", Amount: 120000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 15000}}},
+			want{goods: 15000, tax: 16071, total: 150000, disc: []int64{4091, 10909}, svcs: []int64{0, 0}, taxs: []int64{4383, 11688}}},
+		// S41 BK-S2 (a): the cut quoted 300.00 and now 350.00 → 300.00 (the lower); scalp care added at
+		// the store at today's 280.00 = 580.00. Tax 580.00 × 12/112 = 62.142 → 62.14, split 32.1413 /
+		// 29.9986 → 62.13, the scalp care takes the cent: 32.14 / 30.00. Payable 580.00.
+		{"S41 BK-S2(a) 报价300现价350取低，当场加头皮护理", Input{Lines: []Line{{Key: "cut", Amount: 30000}, {Key: "scalp", Amount: 28000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 6214, total: 58000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{3214, 3000}}},
+		// (b) now 260.00 → 260.00; + 280.00 = 540.00. Tax 540.00 × 12/112 = 57.857 → 57.86, split
+		// 27.8607 / 29.9993 → 57.85, the scalp care takes the cent: 27.86 / 30.00. Payable 540.00.
+		{"S41 BK-S2(b) 报价300现价260取低", Input{Lines: []Line{{Key: "cut", Amount: 26000}, {Key: "scalp", Amount: 28000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 5786, total: 54000, disc: []int64{0, 0}, svcs: []int64{0, 0}, taxs: []int64{2786, 3000}}},
+		// S42 G-S1: two guests in one order. Full body 600.00 + 90 minutes 300.00 + senior therapist
+		// 100.00 + the fee for asking 50.00 = 1,050.00; 30 more minutes 250.00 (no fee for asking);
+		// the friend's foot massage by anyone 400.00 = 1,700.00 ≥ 1,000 → − 100.00 split 1,050 : 250 :
+		// 400: 61.764 / 14.705 / 23.529 → 99.98, two cents by the larger fractions (foot .94, more .58):
+		// 61.76 / 14.71 / 23.53; nets 988.24 / 235.29 / 376.47 = 1,600.00. Tax 1,600.00 × 12/112 =
+		// 171.428 → 171.43, split 105.8837 / 25.2099 / 40.3364 → 171.41, two cents (more .99, foot
+		// .64): 105.88 / 25.21 / 40.34. Payable 1,600.00.
+		{"S42 G-S1 两位一张单：指定高级技师推拿90分钟+点钟、加钟、朋友足底，满1000减100", Input{Lines: []Line{{Key: "body", Amount: 105000},
+			{Key: "more", Amount: 25000}, {Key: "foot", Amount: 40000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
+			want{goods: 10000, tax: 17143, total: 160000, disc: []int64{6176, 1471, 2353}, svcs: []int64{0, 0, 0},
+				taxs: []int64{10588, 2521, 4034}}},
+		// S43 G-S5: full body 600.00 + 90 minutes 300.00 + oil 150.00 = 1,050.00 and a private room's
+		// fee 100.00 (a line of its own) = 1,150.00 ≥ 1,000 → − 100.00 split 1,050 : 100: 91.304 / 8.695
+		// → 99.99, the room takes the cent: 91.30 / 8.70; nets 958.70 / 91.30 = 1,050.00. Tax 1,050.00 ×
+		// 12/112 = 112.50, split 102.7178 / 9.7821 → 112.49, the massage takes the cent: 102.72 / 9.78.
+		{"S43 G-S5 全身按摩90分钟+精油+独立房间房费，满1000减100", Input{Lines: []Line{{Key: "body", Amount: 105000}, {Key: "room", Amount: 10000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
+			want{goods: 10000, tax: 11250, total: 105000, disc: []int64{9130, 870}, svcs: []int64{0, 0}, taxs: []int64{10272, 978}}},
+		// The store moved the guest to the hall (no room fee): 1,050.00 − 100.00 = 950.00, tax 950.00 ×
+		// 12/112 = 101.785 → 101.79.
+		{"S43 G-S5 店里原因换到大厅，没有房费", Input{Lines: []Line{{Key: "body", Amount: 105000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
+			want{goods: 10000, tax: 10179, total: 95000, disc: []int64{10000}, svcs: []int64{0}, taxs: []int64{10179}}},
+		// S44 K-S2: the quote 1,050.00 with promotion B "Friday 1,000 off 150" (the service's day) →
+		// 900.00, tax 900.00 × 12/112 = 96.428 → 96.43; at the store the same (the quote is lower than
+		// today's 1,130.00, B on its terms beats A's 100.00). Moved by the guest: A → 950.00, tax 101.79.
+		{"S44 K-S2 约时按服务那天选活动B，到店仍按报价和B", Input{Lines: []Line{{Key: "body", Amount: 105000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 15000}}},
+			want{goods: 15000, tax: 9643, total: 90000, disc: []int64{15000}, svcs: []int64{0}, taxs: []int64{9643}}},
+		{"S44 K-S2 顾客自己改约到周六，活动重选A", Input{Lines: []Line{{Key: "body", Amount: 105000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 10000}}},
+			want{goods: 10000, tax: 10179, total: 95000, disc: []int64{10000}, svcs: []int64{0}, taxs: []int64{10179}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

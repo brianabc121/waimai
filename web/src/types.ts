@@ -78,6 +78,14 @@ export interface Item {
   // delivery platform prices by platform id (minor units): set by hand, and
   // what the store's markup gives (back office only)
   platform_prices?: Record<number, number>; platform_auto?: Record<number, number>
+  // goods or a service (docs/BOOKING_DESIGN.md §5.1); a service's length, levels' prices, people and rooms
+  kind?: 'goods' | 'service'; service?: ServiceSpec
+}
+// What a service has more than goods (internal/app/service_items.go).
+export interface ServiceSpec {
+  dur_do: number; dur_wait: number; dur_do2: number; buffer_min: number
+  online_bookable: boolean; price_from: boolean; staff_need: number; chosen_fee: number | null
+  level_prices: { level_id: number; price: number }[]; staff_ids: number[]; room_kinds: number[]
 }
 export interface NoteTag { id: number; name: string; name_en: string; active: boolean; name_tr?: string }
 // A free template as an item offers it (its id is the template's); the item
@@ -148,7 +156,23 @@ export interface PayChannel { id: number; country: string; name: string; names: 
 export interface PayOptions { cash: boolean; card: boolean; channels: PayChannel[]; all: PayChannel[]; off: number[]; reasons: string[] | null; country: string }
 export interface Adjust { percent_bp: number; mode: '' | 'round' | 'set_total'; amount: number; reason: string }
 export interface PayChoice { type: 'cash' | 'card' | 'online'; channel_id: number }
-export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean }
+export interface LineOption { option_id?: number; group: string; group_en: string; name: string; name_en: string; price_delta: number; group_tr?: string; name_tr?: string; qty?: number; topping?: boolean
+  // what the store adds to a service line itself: the level asked for, the fee for asking for someone
+  system?: '' | 'level' | 'chosen' }
+// A service line of a service order: who does it, for which guest, in which room, when.
+export interface ServiceLine {
+  staff_id: number | null; staff_name: string; staff_chosen: boolean; level_id: number | null; guest: number; guest_name: string
+  resource_id: number | null; resource_name: string; room_kind_id: number | null
+  starts_at: string | null; wait_from: string | null; wait_to: string | null; ends_at: string | null; tidy_to?: string | null
+  status: '' | 'waiting' | 'in_service' | 'done'; started_at: string | null; finished_at: string | null
+  booked_unit: number | null; extends_id: number | null; sold_by?: string
+}
+// A service order's booking (docs/ORDER_KIND_DESIGN.md §6).
+export interface ServiceInfo {
+  status: 'pending' | 'booked' | 'arrived' | 'in_service' | 'to_pay' | 'done' | 'cancelled' | 'no_show'
+  starts_at: string; ends_at: string; guests: number; checked_in_at: string | null; no_show_at: string | null
+  cancel_by: '' | 'customer' | 'store'; cancel_reason: string; change_open: boolean
+}
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
   // a line given free with another (买赠): the line that earned it, and what one of it sells for
@@ -164,6 +188,8 @@ export interface OrderItem {
   basket: number
   // the dish's picture; only on the customer's order page
   image_url?: string
+  // goods, a service or a room's fee (service orders)
+  line_kind?: 'goods' | 'service' | 'fee'; svc?: ServiceLine
 }
 export interface Aftersale { id: number; reason: string; detail: string; status: 'open' | 'resolved' | 'declined'; reply: string; created_at: string; handled_at: string | null }
 export interface OrderStore { slug: string; name: string; name_en: string; name_tr?: string; phone: string; address: string; logo_url: string }
@@ -172,6 +198,8 @@ export interface OrderCard {
   created_at: string; timezone: string; total: number; currency: string; item_count: number
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
+  // a service order's booking: when, who serves
+  kind?: 'goods' | 'service'; service?: { status: string; starts_at: string; ends_at: string; guests: number; staff: string[] }
 }
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
@@ -186,7 +214,9 @@ export interface Cash {
   short?: number; late_cash?: number; waived?: number
 }
 export interface Order {
-  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in'
+  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit'
+  // goods or a service order, and the booking of a service order
+  kind?: 'goods' | 'service'; service?: ServiceInfo
   // dine_in, staff, platform, mall or web; who opened a table: staff or self
   order_type?: string; dine_source?: string
   // the work shift it was placed in (docs/SHIFT_DESIGN.md §5); a day without a name is outside the shifts

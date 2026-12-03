@@ -230,6 +230,10 @@ func customerView(o *app.Order) *app.Order {
 	for i := range o.Items {
 		o.Items[i].BatchBy, o.Items[i].RoundTags = "", []string{}
 		o.Items[i].StartedBy, o.Items[i].ReadyBy = "", ""
+		// a service's tidying after and who sold what stay in the store
+		if sv := o.Items[i].Svc; sv != nil {
+			sv.TidyTo, sv.SoldBy, sv.BookedUnit = nil, "", nil
+		}
 	}
 	// who voided or refunded, and the kitchen's side of it, too
 	for i := range o.Voids {

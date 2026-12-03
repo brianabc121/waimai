@@ -204,6 +204,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/optiontemplates.cjs
       - name: "Option templates, second batch: notes for the whole order, an item's own price, picked to start with, minutes, industries"
         run: node -r ./e2e/patient-login.cjs e2e/optiontemplates2.cjs
+      - name: "Booking a service: the customer books, moves it; the store checks the guest in, serves, takes the money; rooms on the calendar; my day"
+        run: node -r ./e2e/patient-login.cjs e2e/booking.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

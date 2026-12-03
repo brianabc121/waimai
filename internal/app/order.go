@@ -64,6 +64,55 @@ type OrderItem struct {
 	DiscountShare int64 `json:"discount_share"`
 	ServiceShare  int64 `json:"service_share"`
 	TaxShare      int64 `json:"tax_share"`
+	// LineKind is goods, service or fee (a room's fee, G5); Svc is a service
+	// line's who, where and when (docs/ORDER_KIND_DESIGN.md §12.1).
+	LineKind string       `json:"line_kind"`
+	Svc      *ServiceLine `json:"svc,omitempty"`
+}
+
+// ServiceLine is what a line of a service order has more: who does it, for
+// which guest, in which room and when.
+type ServiceLine struct {
+	StaffID   *int64 `json:"staff_id"`
+	StaffName string `json:"staff_name"`
+	// StaffChosen: the guest asked for this person (点钟 / 指定).
+	StaffChosen  bool       `json:"staff_chosen"`
+	LevelID      *int64     `json:"level_id"`
+	Guest        int        `json:"guest"`
+	GuestName    string     `json:"guest_name"`
+	ResourceID   *int64     `json:"resource_id"`
+	ResourceName string     `json:"resource_name"`
+	RoomKindID   *int64     `json:"room_kind_id"`
+	StartsAt     *time.Time `json:"starts_at"`
+	WaitFrom     *time.Time `json:"wait_from"`
+	WaitTo       *time.Time `json:"wait_to"`
+	EndsAt       *time.Time `json:"ends_at"`
+	// TidyTo is when the person and room are free again (staff only).
+	TidyTo *time.Time `json:"tidy_to,omitempty"`
+	// Status is waiting, in_service or done (fee lines have none).
+	Status     string     `json:"status"`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	// BookedUnit is what one cost when booked (K5); ExtendsID the line an
+	// extension (加钟) makes longer; SoldBy who sold a goods line (staff only).
+	BookedUnit *int64 `json:"booked_unit"`
+	ExtendsID  *int64 `json:"extends_id"`
+	SoldBy     string `json:"sold_by,omitempty"`
+}
+
+// ServiceInfo is what a service order has more than a goods order.
+type ServiceInfo struct {
+	// Status is pending, booked, arrived, in_service, to_pay, done, cancelled or no_show.
+	Status       string     `json:"status"`
+	StartsAt     time.Time  `json:"starts_at"`
+	EndsAt       time.Time  `json:"ends_at"`
+	Guests       int        `json:"guests"`
+	CheckedInAt  *time.Time `json:"checked_in_at"`
+	NoShowAt     *time.Time `json:"no_show_at"`
+	CancelBy     string     `json:"cancel_by"`
+	CancelReason string     `json:"cancel_reason"`
+	// ChangeOpen says the customer can still move or cancel it online.
+	ChangeOpen bool `json:"change_open"`
 }
 
 type DeliveryTask struct {
@@ -267,7 +316,9 @@ type Order struct {
 	OverpaidRefunds []OverpaidRefund `json:"overpaid_refunds"`
 	// Platform is a platform order's platform, its number there and what the
 	// store pays the platform for it (docs/ORDER_TYPES_DESIGN.md §7, §9).
-	Platform   *PlatformInfo `json:"platform,omitempty"`
+	Platform *PlatformInfo `json:"platform,omitempty"`
+	// Service is a service order's booking (docs/ORDER_KIND_DESIGN.md §5).
+	Service    *ServiceInfo `json:"service,omitempty"`
 	tokenNonce []byte
 }
 
@@ -326,12 +377,16 @@ const orderCols = `o.id, o.merchant_id, o.branch_id, o.public_no, o.pickup_code,
 	COALESCE(to_char(o.shift_day, 'YYYY-MM-DD'), ''), COALESCE(o.shift_def_id, 0),
 	COALESCE((SELECT d.name FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
 	COALESCE((SELECT d.color FROM work_shift_defs d WHERE d.id = o.shift_def_id), ''),
-	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags`
+	COALESCE(o.relay_id, 0), COALESCE((SELECT p.question FROM group_perks p WHERE p.id = o.relay_id), ''), o.kind, o.note_tags,
+	o.service_status, o.starts_at, o.ends_at, o.guests, o.checked_in_at, o.no_show_at, o.cancel_by, o.cancel_reason`
 
 func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	o := &Order{Items: []OrderItem{}, Discounts: []OrderDiscount{}, Voids: []OrderVoid{}, Refunds: []OrderRefund{}}
 	t := &o.Totals
 	var noteTags []byte
+	var svcStatus *string
+	var svcFrom, svcTo *time.Time
+	svc := ServiceInfo{}
 	err := row.Scan(&o.ID, &o.MerchantID, &o.BranchID, &o.PublicNo, &o.PickupCode, &o.Channel, &o.ServiceType,
 		&o.CustomerName, &o.CustomerPhone, &o.ZoneName, &o.AddressLine, &o.AddressUnit, &o.AddressNote, &o.Note,
 		&o.Currency, &t.Subtotal, &t.PackagingFee, &t.DeliveryFee, &t.ServiceCharge, &t.TaxAmount, &t.TaxInclusive,
@@ -347,9 +402,14 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.PayType, &o.PayChannelID, &o.PayCheck, &o.PayCheckNote, &o.OrderType, &o.DineSource,
 		&o.BrandID, &o.BrandName, &o.BrandColor, &o.CreditPaid,
 		&o.StoredPrincipalPaid, &o.StoredBonusPaid, &o.PlaceName, &o.PlaceID,
-		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags)
+		&o.ShiftDay, &o.ShiftID, &o.ShiftName, &o.ShiftColor, &o.RelayID, &o.RelayTitle, &o.Kind, &noteTags,
+		&svcStatus, &svcFrom, &svcTo, &svc.Guests, &svc.CheckedInAt, &svc.NoShowAt, &svc.CancelBy, &svc.CancelReason)
 	if err != nil {
 		return nil, err
+	}
+	if svcStatus != nil && svcFrom != nil && svcTo != nil {
+		svc.Status, svc.StartsAt, svc.EndsAt = *svcStatus, *svcFrom, *svcTo
+		o.Service = &svc
 	}
 	o.NoteTags = []LineNoteTag{}
 	_ = json.Unmarshal(noteTags, &o.NoteTags)
@@ -362,6 +422,10 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	// An accepted scheduled order that the kitchen has not started on yet.
 	if o.DisplayStatus == "preparing" && o.ReleaseAt != nil && o.ReleaseAt.After(time.Now()) {
 		o.DisplayStatus = "scheduled"
+	}
+	if o.Service != nil {
+		// a service order's own status (docs/ORDER_KIND_DESIGN.md §5.1)
+		o.DisplayStatus = "svc_" + o.Service.Status
 	}
 	return o, nil
 }
@@ -402,7 +466,12 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 			ELSE GREATEST(o.accepted_at, o.release_at) END,
 		i.prep_started_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.prep_started_by), ''),
 		i.ready_at, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.ready_by), ''),
-		i.discount_share, i.service_share, i.tax_share, i.base_name, i.is_gift, i.gift_for, i.gift_value
+		i.discount_share, i.service_share, i.tax_share, i.base_name, i.is_gift, i.gift_for, i.gift_value,
+		i.line_kind, i.staff_id, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff_id), ''),
+		i.staff_chosen, i.guest_no, i.guest_name, i.resource_id,
+		COALESCE((SELECT r.name FROM resources r WHERE r.id = i.resource_id), ''), i.resource_kind_id, i.starts_at,
+		i.wait_from, i.wait_to, i.ends_at, COALESCE(i.svc_status, ''), i.started_at, i.finished_at, i.booked_unit, i.extends_id,
+		i.level_id, i.tidy_to, COALESCE((SELECT u.display_name FROM users u WHERE u.id = i.sold_by), '')
 		FROM order_items i JOIN order_batches b ON b.id = i.batch_id JOIN orders o ON o.id = i.order_id
 		WHERE i.order_id = ANY($1) ORDER BY i.id`, ids)
 	if err != nil {
@@ -412,14 +481,21 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		var it OrderItem
 		var orderID int64
 		var opts, tags []byte
+		var sv ServiceLine
 		if err := rows.Scan(&it.ID, &orderID, &it.ItemID, &it.Name, &it.NameEn, &it.UnitPrice, &it.Qty,
 			&it.LineTotal, &opts, &it.Note, &it.NeedsPrep, &it.PrepStatus, &it.StationID, &it.StationName,
 			&it.BatchSeq, &it.BatchSource, &it.ServedAt, &it.VoidReason, &it.Basket, &it.NameTr, &tags,
 			&it.BatchAt, &it.RoundTags, &it.BatchBy, &it.RushAt,
 			&it.KitchenAt, &it.PrepStartedAt, &it.StartedBy, &it.ReadyAt, &it.ReadyBy,
-			&it.DiscountShare, &it.ServiceShare, &it.TaxShare, &it.BaseName, &it.Gift, &it.GiftFor, &it.GiftValue); err != nil {
+			&it.DiscountShare, &it.ServiceShare, &it.TaxShare, &it.BaseName, &it.Gift, &it.GiftFor, &it.GiftValue,
+			&it.LineKind, &sv.StaffID, &sv.StaffName, &sv.StaffChosen, &sv.Guest, &sv.GuestName, &sv.ResourceID,
+			&sv.ResourceName, &sv.RoomKindID, &sv.StartsAt, &sv.WaitFrom, &sv.WaitTo, &sv.EndsAt, &sv.Status,
+			&sv.StartedAt, &sv.FinishedAt, &sv.BookedUnit, &sv.ExtendsID, &sv.LevelID, &sv.TidyTo, &sv.SoldBy); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if it.LineKind != ItemGoods || sv.SoldBy != "" {
+			it.Svc = &sv
 		}
 		it.Options, it.NoteTags = []LineOption{}, []LineNoteTag{}
 		_ = json.Unmarshal(opts, &it.Options)

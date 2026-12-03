@@ -6,7 +6,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { get, patch, post, put } from '../api'
 import { mn, money, t } from '../i18n'
-import { can, currentRole, session } from '../session'
+import { can, currentRole, sellsGoods, sellsServices, session } from '../session'
+import './service/svcStrings'
 import type { Category, Item, Station } from '../types'
 import type { BranchPlatform } from '../platforms'
 import ItemForm from './ItemForm.vue'
@@ -97,17 +98,23 @@ const catSel = ref(0)
 const q = ref('')
 const status = ref<'' | 'on' | 'draft' | 'sold' | 'limited'>('')
 const station = ref<string>('')
+// goods or services (docs/ORDER_KIND_DESIGN.md §8.1), for a store that sells services
+// ?kind=service from the opening guide's "services" step
+const kindSel = ref<'' | 'goods' | 'service'>(route.query.kind === 'service' || route.query.kind === 'goods' ? route.query.kind : '')
+const kindOf = (it: Item) => it.kind ?? 'goods'
+const svcMin = (it: Item) => it.service ? it.service.dur_do + it.service.dur_wait + it.service.dur_do2 : 0
 const VIEW_KEY = 'menu-view'
 const view = ref<'list' | 'grid'>((() => { try { return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list' } catch { return 'list' } })())
 watch(view, v => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } })
 const PAGE = 20
 const pageNo = ref(1)
-const filtering = computed(() => !!(q.value.trim() || status.value || station.value))
-watch([catSel, q, status, station, view], () => { pageNo.value = 1; picked.value = new Set() })
+const filtering = computed(() => !!(q.value.trim() || status.value || station.value || kindSel.value))
+watch([catSel, q, status, station, view, kindSel], () => { pageNo.value = 1; picked.value = new Set() })
 
 function matches(it: Item) {
   const s = q.value.trim().toLowerCase()
   if (s && ![it.name, it.name_en, it.code ?? ''].some(x => x.toLowerCase().includes(s))) return false
+  if (kindSel.value && kindOf(it) !== kindSel.value) return false
   if (status.value === 'on' && !it.published) return false
   if (status.value === 'draft' && it.published) return false
   if (status.value === 'sold' && !it.sold_out) return false
@@ -141,7 +148,7 @@ const pageList = computed(() => {
   for (const x of [...set].sort((a, b) => a - b)) { if (x - last > 1) out.push(0); out.push(x); last = x }
   return out
 })
-function clearFilters() { q.value = ''; status.value = ''; station.value = '' }
+function clearFilters() { q.value = ''; status.value = ''; station.value = ''; kindSel.value = '' }
 
 // ---- picking several dishes ----
 const picked = ref<Set<number>>(new Set())
@@ -274,6 +281,9 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
         <section class="mx-main">
           <div class="mx-tools">
             <label class="mx-search"><MxIcon name="search" class="si" /><input v-model="q" :placeholder="t('mx.search')" data-testid="menu-search" /></label>
+            <select v-if="sellsServices()" v-model="kindSel" data-testid="menu-kind">
+              <option value="">{{ t('bk.it.all_kinds') }}</option><option value="goods">{{ t('bk.it.goods') }}</option><option value="service">{{ t('bk.it.service') }}</option>
+            </select>
             <select v-model="status" data-testid="menu-status">
               <option value="">{{ t('mx.st_all') }}</option><option value="on">{{ t('mx.st_on') }}</option><option value="draft">{{ t('mx.st_draft') }}</option>
               <option value="sold">{{ t('mx.st_sold') }}</option><option value="limited">{{ t('mx.st_limited') }}</option>
@@ -333,7 +343,8 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                 <td class="c-ck"><input type="checkbox" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" /></td>
                 <td class="c-img"><img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" /><span v-else class="mx-noimg">{{ t('mx.no_pic') }}</span></td>
                 <td class="c-info">
-                  <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b></div>
+                  <div class="mx-nm"><span v-if="it.code" class="code" data-testid="item-code-tag">{{ it.code }}</span><b>{{ it.name }}</b>
+                    <span v-if="it.kind === 'service'" class="svc" data-testid="item-svc-tag">{{ t('bk.it.service') }} · {{ t('bk.minutes', { n: svcMin(it) }) }}</span></div>
                   <div class="mx-en">{{ it.code ? it.code + ' / ' : '' }}{{ it.name_en }}</div>
                   <div v-if="it.template_ids?.length" class="mx-tpls">
                     <span class="tag warn" data-testid="item-templates-tag">{{ t('ot.on', { names: it.template_ids.map(tplName).join('、') }) }}</span>
@@ -372,7 +383,8 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
                     <input type="checkbox" class="ck" :checked="picked.has(it.id)" :aria-label="it.name" @change="togglePick(it.id)" />
                     <span class="pill" :class="it.sold_out ? 'sold' : it.published ? 'on' : 'draft'">{{ it.sold_out ? t('sold_out') : it.published ? t('published') : t('draft') }}</span></div>
                   <div class="bd">
-                    <div class="mx-nm"><span v-if="it.code" class="code">{{ it.code }}</span><b>{{ it.name }}</b></div>
+                    <div class="mx-nm"><span v-if="it.code" class="code">{{ it.code }}</span><b>{{ it.name }}</b>
+                      <span v-if="it.kind === 'service'" class="svc">{{ t('bk.it.service') }}</span></div>
                     <div class="mx-en">{{ it.name_en }}</div>
                     <div class="row between"><span class="price">{{ money(it.price, cur) }}</span>
                       <small :class="{ lim: it.stock_qty !== null && it.stock_qty > 0, none: it.stock_qty === 0 }">{{ stockText(it) }}</small></div>
@@ -429,11 +441,12 @@ const stockText = (it: Item) => it.stock_qty === null ? t('mx.unlimited') : it.s
 
     <SendTo v-if="sendRefs" :bid="bid" :refs="sendRefs" @close="sendRefs = null" />
     <ItemForm v-if="form.open" :item="form.item" :category-id="form.categoryId" :cats="cats" :stations="stations" :cur="cur"
-      :platforms="platforms" :base="base" @saved="saved" @close="form.open = false" @manage-templates="form.open = false; setTab('templates')" />
+      :platforms="platforms" :base="base" :services="sellsServices()" :kind="kindSel === 'service' || !sellsGoods() ? 'service' : 'goods'" @saved="saved" @close="form.open = false" @manage-templates="form.open = false; setTab('templates')" />
   </div>
 </template>
 
 <style scoped>
+.mx-nm .svc { font-size: 12px; color: var(--brand); border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; margin-inline-start: 6px; white-space: nowrap; font-weight: 500; }
 .mx { --pink: #fbeae3; --pink-line: #efb9a8; --card: #fffdf9; --line: #eadfce; --bg: #f7f1e7;
   min-height: 100%; background: var(--bg); }
 .mx-page { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
