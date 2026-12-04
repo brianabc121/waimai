@@ -672,6 +672,7 @@ var objectRefs = [][2]string{
 	{"news_licenses", "file_object"},
 	{"service_record_photos", "object"},
 	{"branch_licences", "photo_object"},
+	{"parcel_photos", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded
