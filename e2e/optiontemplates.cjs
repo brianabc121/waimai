@@ -116,6 +116,8 @@ await owner.locator(`${tid('ot-dish-卤肉饭')} input`).check()
 await shot(owner, 'ot-03-apply')
 await owner.click(tid('ot-apply-save'))
 await owner.waitForSelector(tid('ot-apply-sheet'), { state: 'detached' })
+// the list of what uses it is read again after the sheet closes
+await owner.waitForSelector(`${tid('ot-use')}:has-text("卤肉饭")`).catch(() => {})
 await expectText(owner.locator(tid('ot-use')), /卤肉饭/, 'used by')
 step('applied 加小料 to 卤肉饭')
 

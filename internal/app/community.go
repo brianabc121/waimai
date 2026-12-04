@@ -127,8 +127,12 @@ func (r CommunityRules) check() error {
 // communityCache keeps the rules and the word list for half a minute: every
 // post and comment reads them (§18.4).
 type communityCache struct {
-	mu    sync.Mutex
-	at    time.Time
+	mu sync.Mutex
+	at time.Time
+	// gen counts the times the cache was forgotten: a reading begun before
+	// a save is not kept after it (it would hold the old rules for half a
+	// minute)
+	gen   uint64
 	rules CommunityRules
 	words []communityWord
 }
@@ -168,37 +172,49 @@ func (a *App) communityWords(ctx context.Context) ([]communityWord, error) {
 func forgetCommunity() {
 	commCache.mu.Lock()
 	commCache.at = time.Time{}
+	commCache.gen++
 	commCache.mu.Unlock()
 }
 
 func (a *App) loadCommunity(ctx context.Context, force bool) error {
-	commCache.mu.Lock()
-	fresh := !force && !commCache.at.IsZero() && time.Since(commCache.at) < communityCacheFor
-	commCache.mu.Unlock()
-	if fresh {
+	for try := 0; ; try++ {
+		commCache.mu.Lock()
+		fresh := !force && !commCache.at.IsZero() && time.Since(commCache.at) < communityCacheFor
+		gen := commCache.gen
+		commCache.mu.Unlock()
+		if fresh {
+			return nil
+		}
+		rules, err := readCommunityRules(ctx, a.DB)
+		if err != nil {
+			return err
+		}
+		rows, err := a.DB.Query(ctx, `SELECT id, word, kind, rule FROM community_words ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		words, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (communityWord, error) {
+			var w communityWord
+			err := r.Scan(&w.ID, &w.Word, &w.Kind, &w.Rule)
+			w.norm = normText(w.Word)
+			return w, err
+		})
+		if err != nil {
+			return err
+		}
+		commCache.mu.Lock()
+		// saved while this was read: read again, what was read may be the old
+		if commCache.gen != gen && try < 3 {
+			commCache.mu.Unlock()
+			continue
+		}
+		commCache.rules, commCache.words = rules, words
+		if commCache.gen == gen {
+			commCache.at = time.Now()
+		}
+		commCache.mu.Unlock()
 		return nil
 	}
-	rules, err := readCommunityRules(ctx, a.DB)
-	if err != nil {
-		return err
-	}
-	rows, err := a.DB.Query(ctx, `SELECT id, word, kind, rule FROM community_words ORDER BY id`)
-	if err != nil {
-		return err
-	}
-	words, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (communityWord, error) {
-		var w communityWord
-		err := r.Scan(&w.ID, &w.Word, &w.Kind, &w.Rule)
-		w.norm = normText(w.Word)
-		return w, err
-	})
-	if err != nil {
-		return err
-	}
-	commCache.mu.Lock()
-	commCache.rules, commCache.words, commCache.at = rules, words, time.Now()
-	commCache.mu.Unlock()
-	return nil
 }
 
 func readCommunityRules(ctx context.Context, q Querier) (CommunityRules, error) {
