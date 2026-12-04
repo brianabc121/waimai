@@ -35,17 +35,24 @@ watch(() => info.value?.next, n => { if (n !== undefined && (!openKey.value || i
 // a merchant who only hires has the hiring guide (docs/OPEN_HIRING_DESIGN.md §4.3)
 const ho = computed(() => !!info.value?.hire_only)
 const hoText = (kind: string, key: string) => { const k = `ho.${kind}.${key}`, x = t(k); return x === k ? '' : x }
-const name = (s: GuideStep) => (ho.value && hoText('s', s.key)) || (s.key === 'place' && !info.value?.modes.delivery ? t('og.s.place_only') : t('og.s.' + s.key))
 // a store that only sells services has the booking guide (docs/BOOKING_DESIGN.md §4.1)
 const svc = computed(() => !!info.value?.modes.visit && !info.value?.modes.goods)
-const why = (s: GuideStep) => (ho.value && hoText('w', s.key)) || (svc.value && s.key === 'try' ? t('og.w.try_svc') : '') ||
-  (s.key === 'place' && !info.value?.modes.delivery ? t('og.w.place_only') : t('og.w.' + s.key))
+// one that only forwards parcels has the parcel guide (docs/PARCEL_DESIGN.md §5.1):
+// its location is only a pin, the delivery area is one way to hand over
+const pcl = computed(() => !!info.value?.modes.parcel && !info.value?.modes.goods && !info.value?.modes.visit)
+const pinOnly = computed(() => pcl.value || !info.value?.modes.delivery)
+const name = (s: GuideStep) => (ho.value && hoText('s', s.key)) || (s.key === 'place' && pinOnly.value ? t('og.s.place_only') : t('og.s.' + s.key))
+const why = (s: GuideStep) => (ho.value && hoText('w', s.key)) ||
+  (s.key === 'try' && (svc.value || pcl.value) ? t(svc.value ? 'og.w.try_svc' : 'og.w.try_parcel') : '') ||
+  (s.key === 'place' && pinOnly.value ? t('og.w.place_only') : t('og.w.' + s.key))
+// the try step's words: a booking, a shipment or an order
+const tryText = (k: string) => { const x = svc.value ? k + '_svc' : pcl.value ? k + '_parcel' : k, y = t(x); return y === x ? t(k) : y }
 const todo = (s: GuideStep) => {
-  if (s.key === 'place' && !info.value?.modes.delivery) return []
+  if (s.key === 'place' && pinOnly.value) return []
   const d = (ho.value && hoText('d', s.key)) || t('og.d.' + s.key)
   return d === 'og.d.' + s.key ? [] : d.split('|')
 }
-const go = (key: string, again = false) => stepLink(key, again, ho.value, svc.value)
+const go = (key: string, again = false) => stepLink(key, again, ho.value, svc.value, pcl.value)
 const moreName = (s: GuideStep) => s.key === 'tables' ? t('og.s.tables_more') : t('og.s.' + s.key)
 const left = computed(() => info.value ? info.value.steps.filter(s => (s.required || ho.value) && !s.done).length : 0)
 const pct = computed(() => info.value ? Math.round(info.value.done / info.value.total * 100) : 0)
@@ -200,7 +207,7 @@ async function poster() {
             <!-- trying an order -->
             <template v-if="s.key === 'try'">
               <template v-if="info.preparing && info.prep.try_token">
-                <p class="small" style="margin:0">{{ t(svc ? 'og.try_hint_svc' : 'og.try_hint') }}</p>
+                <p class="small" style="margin:0">{{ tryText('og.try_hint') }}</p>
                 <div class="st-try">
                   <img v-if="tryQR" :src="tryQR" alt="" class="st-qr" data-testid="start-try-qr" />
                   <div class="stack" style="gap:8px;min-width:0">
@@ -213,8 +220,8 @@ async function poster() {
                   </div>
                 </div>
               </template>
-              <div v-if="s.waiting" class="banner warn small" data-testid="start-try-wait">{{ t(svc ? 'og.try_wait_svc' : 'og.try_wait') }}</div>
-              <div v-else-if="s.done" class="banner ok small">{{ t(svc ? 'og.try_done_svc' : 'og.try_done') }}</div>
+              <div v-if="s.waiting" class="banner warn small" data-testid="start-try-wait">{{ tryText('og.try_wait') }}</div>
+              <div v-else-if="s.done" class="banner ok small">{{ tryText('og.try_done') }}</div>
             </template>
 
             <!-- opening -->
@@ -231,12 +238,12 @@ async function poster() {
             </template>
 
             <div v-if="s.key !== 'open'" class="row wrap st-acts">
-              <router-link v-if="go(s.key)" class="btn primary" :to="go(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t(svc ? 'og.go_service_orders' : 'og.go_orders') : s.key === 'job' ? t('hr.new') : t('og.go') }}</router-link>
+              <router-link v-if="go(s.key)" class="btn primary" :to="go(s.key)!" :data-testid="'start-go-' + s.key">{{ s.key === 'try' ? t(svc ? 'og.go_service_orders' : pcl ? 'og.go_parcel_orders' : 'og.go_orders') : s.key === 'job' ? t('hr.new') : t('og.go') }}</router-link>
               <button v-if="svc && (s.key === 'rooms' || s.key === 'services') && !s.done" class="btn" :disabled="busy" :data-testid="'start-examples-' + s.key"
                 @click="examples(s.key)">{{ t('og.examples') }}</button>
               <button v-if="s.confirm && !s.done" class="btn" :disabled="busy" :data-testid="'start-confirm-' + s.key" @click="confirm(s)">{{ t('og.confirm') }}</button>
               <button v-if="!s.done" class="btn" :disabled="busy" :data-testid="'start-later-' + s.key" @click="later(s)">{{ s.skipped ? t('og.now') : t('og.later') }}</button>
-              <router-link v-if="hasTips(s.key, ho, svc) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
+              <router-link v-if="hasTips(s.key, ho, svc, pcl) && info.seen.length" class="btn link small" :to="go(s.key, true)!">{{ t('og.again') }}</router-link>
             </div>
           </div>
         </li>

@@ -9856,5 +9856,18 @@
  "jy.c.o.follow": "Suivre",
  "jy.c.o.boxes_title": "{n} cartons",
  "jy.c.no_lines": "Aucune autre ligne possible",
- "jy.subtotal": "Frais"
+ "jy.subtotal": "Frais",
+ "og.s.warehouse": "Entrepôt en Chine",
+ "og.w.warehouse": "Vos clients se font livrer leurs achats en ligne à votre entrepôt en Chine. Saisissez son adresse et son téléphone : chaque membre reçoit l'adresse avec sa propre marque.",
+ "og.d.warehouse": "Ajoutez un entrepôt dans Réglages colis → Entrepôts et points de retrait|Indiquez la province, l'adresse, le code postal et le téléphone|Gardez la marque dans le format du destinataire, pour que l'entrepôt sache à qui est le colis",
+ "og.s.lines": "Lignes et tarifs",
+ "og.w.lines": "Les clients choisissent une ligne pour voir comment part un colis et ce qu'il coûte ; une fois le carton emballé, sa ligne en fixe le prix.",
+ "og.d.lines": "Ajoutez une ligne dans Réglages colis → Lignes et tarifs|Choisissez avion ou bateau, le délai et les marchandises acceptées|Saisissez les tarifs : premier poids et poids supplémentaire, paliers au kilo ou au volume ; « Essayer » montre le prix d'un carton",
+ "og.s.handover": "Point de retrait ou zone de livraison",
+ "og.w.handover": "Comment les clients récupèrent leurs cartons : à votre point de retrait, ou vous les livrez. Il en faut au moins un.",
+ "og.d.handover": "Ajoutez un point de retrait dans Réglages colis → Entrepôts et points de retrait, avec ses horaires et combien de jours il garde un carton|Pour livrer, dessinez la zone desservie sur la Carte de livraison",
+ "og.w.try_parcel": "Soyez membre une fois : rejoignez, annoncez un colis, réceptionnez-le à la Réception et demandez l'emballage : le jour de l'ouverture, pas de surprise.",
+ "og.try_hint_parcel": "Scannez ceci avec votre téléphone, puis rejoignez et annoncez un colis comme un client. Les clients ne voient pas encore votre boutique.",
+ "og.try_done_parcel": "Essayé. L'envoi d'essai n'est pas payé : annulez-le, il n'est pas facturé et reste hors des comptes.",
+ "og.go_parcel_orders": "Envois"
 }

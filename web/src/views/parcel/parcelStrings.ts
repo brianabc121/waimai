@@ -5,7 +5,6 @@ import './parcelBrief'
 
 extend({
   // 后台左侧和岗位
-  'jy.nav': ['集运', 'Parcels'],
   'jy.n.desk': ['入库台', 'Intake desk'],
   'jy.n.pack': ['打包台', 'Packing'],
   'jy.n.orders': ['集运单', 'Shipments'],

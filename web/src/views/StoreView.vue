@@ -79,6 +79,8 @@ const svcOn = computed(() => modes.value.includes('visit') || modes.value.includ
 // a parcel forwarder: its page for the warehouse address, forecasts and packing (docs/PARCEL_DESIGN.md §4.2)
 const parcelOn = computed(() => modes.value.includes('parcel'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
+// one that only forwards parcels has no goods to list and no cart: its page leads to the parcels
+const parcelOnly = computed(() => parcelOn.value && !goodsOn.value && !svcOn.value)
 const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'service']
 const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' ? 'svc' : '')
 const onSvc = computed(() => svcOn.value && (!goodsOn.value || (side.value || (SERVICE_TYPES.includes(store.value?.branch.business_type ?? '') ? 'svc' : 'goods')) === 'svc'))
@@ -451,7 +453,7 @@ async function sendReport() {
       </div>
 
       <nav class="shoptabs">
-        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ svcOn && !goodsOn ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
+        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ parcelOnly ? t('jy.nav') : svcOn && !goodsOn ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
         <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating.count">{{ store.rating.count }}</small></button>
         <button v-if="store.feed?.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
         <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
@@ -519,7 +521,7 @@ async function sendReport() {
           <button role="tab" :aria-selected="!onSvc" :class="{ on: !onSvc }" data-testid="side-goods" @click="side = 'goods'">{{ t('bk.c.side_goods') }}</button>
         </div></div>
         <StoreServices v-if="onSvc" :store="store" :slug="slug" :can-book="!soon && !store.branch.paused" />
-        <template v-else>
+        <template v-else-if="!parcelOnly">
         <p v-if="query.trim() && !shownCats.length" class="muted" style="text-align:center;padding:36px 0;margin:0">{{ t('sf.search_none') }}</p>
         <MenuList ref="menu" :categories="shownCats" :currency="cur" :layout="tpl.layout" :can-order="orderable" :qty-of="qtyOf" :deal-of="dealOf" stats
           @add="open" @dec="dec" @show="dish = $event" />
@@ -528,7 +530,7 @@ async function sendReport() {
       </div>
 
       <!-- the cart beside the menu on a computer; smaller screens use the bar below -->
-      <aside class="sidecart" v-if="tab === 'menu' && !onSvc" data-testid="side-cart">
+      <aside class="sidecart" v-if="tab === 'menu' && !onSvc && !parcelOnly" data-testid="side-cart">
         <div class="card">
           <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
           <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" />
@@ -548,7 +550,7 @@ async function sendReport() {
       </div>
 
       <!-- cart bar: what the cart costs now, what it would have cost, the offer it earns and the next one -->
-      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="!(tab === 'menu' && onSvc) && (tab === 'menu' || count > 0 || showCart)">
+      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="!(tab === 'menu' && (onSvc || parcelOnly)) && (tab === 'menu' || count > 0 || showCart)">
         <div>
           <button class="bag" :class="{ empty: !count }" :aria-label="t('cart')" data-testid="open-cart" @click="showCart = !showCart && count > 0">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5h17l-1.7 9.3a1.6 1.6 0 0 1-1.6 1.3H6.8a1.6 1.6 0 0 1-1.6-1.3z" /><path d="m8.5 9.5 3-5.5M15.5 9.5l-3-5.5M9.5 13.5v3M14.5 13.5v3" /></svg>

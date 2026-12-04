@@ -16,12 +16,15 @@ import type { Address } from '../../addresses'
 import AddressSheet from '../AddressSheet.vue'
 import MePage from '../me/MePage.vue'
 import { describe, me } from '../me/me'
+import { withTry } from '../../tryMode'
 import { GOODS, days, departText, extraName, goodsText, kg, lineName, myPhoto, parcelStateText, perText, sides,
   type ParcelEstimate, type ParcelMine, type ParcelStoreInfo, type ParcelView, type UnknownParcel } from '../../parcel'
 
 const props = defineProps<{ slug: string }>()
 const route = useRoute(), router = useRouter()
 const base = computed(() => `/stores/${props.slug}/parcel`)
+// a store getting ready answers only its owner's link to try it (tryMode.ts)
+const at = (path = '') => withTry(props.slug, base.value + path)
 const store = ref<ParcelStoreInfo | null>(null), parcels = ref<ParcelView[]>([]), error = ref(''), notice = ref(''), busy = ref(false)
 const TABS = ['address', 'parcels', 'claim', 'lines'] as const
 const tab = ref<string>(TABS.includes(route.query.tab as never) ? String(route.query.tab) : 'parcels')
@@ -33,10 +36,10 @@ const joined = computed(() => !!store.value?.me)
 async function load() {
   try {
     if (me.profile) {
-      const r = await get<ParcelMine>(`${base.value}/mine`).catch(() => null)
+      const r = await get<ParcelMine>(at(`/mine`)).catch(() => null)
       if (r) { store.value = r.store; parcels.value = r.parcels; return }
     }
-    store.value = await get<ParcelStoreInfo>(base.value)
+    store.value = await get<ParcelStoreInfo>(at())
     if (!store.value.me && tab.value === 'parcels') tab.value = 'lines'
   } catch (e) { error.value = describe(e) }
 }
@@ -51,7 +54,7 @@ const joinName = ref('')
 watch(() => me.profile, p => { if (p && !joinName.value) joinName.value = (p as { nickname?: string }).nickname ?? '' }, { immediate: true })
 async function join() {
   if (!me.profile) { void router.push(loginRoute(route.fullPath)); return }
-  if (await run(() => post(`${base.value}/join`, { name: joinName.value.trim() }))) { await load(); tab.value = 'address' }
+  if (await run(() => post(at(`/join`), { name: joinName.value.trim() }))) { await load(); tab.value = 'address' }
 }
 
 // ---- the address, copied ----
@@ -65,7 +68,7 @@ const trackList = computed(() => fc.value.trackings.split(/[\s,，]+/).map(s => 
 async function forecast() {
   const list = trackList.value.map(tracking => ({ tracking, courier: '', goods: fc.value.goods.trim(), qty: Number(fc.value.qty) || 1, goods_type: fc.value.goods_type,
     value_cny: Math.round(Number(fc.value.value || 0) * 100), note: fc.value.note.trim(), want_photo: fc.value.want_photo }))
-  if (await run(() => post(`${base.value}/forecast`, { parcels: list }), t('jy.c.forecast_done', { n: list.length }))) {
+  if (await run(() => post(at(`/forecast`), { parcels: list }), t('jy.c.forecast_done', { n: list.length }))) {
     fc.value = { ...fc.value, trackings: '', goods: '', value: '', note: '', ok: false }
     await load(); tab.value = 'parcels'; ptab.value = 'forecast'
   }
@@ -74,10 +77,10 @@ const editing = ref<ParcelView | null>(null), ef = ref({ goods: '', qty: 1, good
 function edit(p: ParcelView) { editing.value = p; ef.value = { goods: p.goods, qty: p.qty || 1, goods_type: p.goods_type || 'general', value: p.value_cny ? String(p.value_cny / 100) : '', note: p.note, want_photo: p.want_photo } }
 async function saveEdit() {
   const p = editing.value!
-  if (await run(() => put(`${base.value}/parcels/${p.id}`, { tracking: p.tracking, courier: p.courier, goods: ef.value.goods.trim(), qty: Number(ef.value.qty) || 1,
+  if (await run(() => put(at(`/parcels/${p.id}`), { tracking: p.tracking, courier: p.courier, goods: ef.value.goods.trim(), qty: Number(ef.value.qty) || 1,
     goods_type: ef.value.goods_type, value_cny: Math.round(Number(ef.value.value || 0) * 100), note: ef.value.note.trim(), want_photo: ef.value.want_photo }))) { editing.value = null; await load() }
 }
-async function remove(p: ParcelView) { if (confirm(t('jy.c.delete_ask')) && await run(() => del(`${base.value}/parcels/${p.id}`))) await load() }
+async function remove(p: ParcelView) { if (confirm(t('jy.c.delete_ask')) && await run(() => del(at(`/parcels/${p.id}`)))) await load() }
 
 // ---- my parcels ----
 const PTABS = ['forecast', 'stored', 'packing', 'shipped', 'problem'] as const
@@ -97,7 +100,7 @@ const pk = ref({ line_id: 0, how: 'pickup', point_id: 0, address: null as Addres
 const picking = ref(false)
 async function startPack() {
   if (!chosen.value.length) return
-  const ok = await run(async () => { estimates.value = (await post<{ lines: ParcelEstimate[] }>(`${base.value}/estimate`, { parcel_ids: chosen.value })).lines })
+  const ok = await run(async () => { estimates.value = (await post<{ lines: ParcelEstimate[] }>(at(`/estimate`), { parcel_ids: chosen.value })).lines })
   if (!ok) return
   const firstOk = estimates.value.find(e => e.takes && !e.problem)
   pk.value.line_id = firstOk?.line_id ?? 0
@@ -120,7 +123,7 @@ async function submitPack() {
   const x = pk.value
   busy.value = true; error.value = ''
   try {
-    const r = await post<{ access_token: string }>(`${base.value}/request`, {
+    const r = await post<{ access_token: string }>(at(`/request`), {
       parcel_ids: chosen.value, line_id: x.line_id, how: x.how, point_id: x.how === 'pickup' ? x.point_id : 0, address_id: x.how === 'delivery' ? x.address?.id ?? 0 : 0,
       extra_ids: x.extra_ids.filter(id => lineExtras.value.some(e => e.id === id)), insure: x.insure && !!pline.value?.insure_bp && !!store.value?.insurable,
       declared: chosen.value.map(id => ({ parcel_id: id, goods: x.declared[id]?.goods.trim() ?? '', value_cny: Math.round(Number(x.declared[id]?.value || 0) * 100) })),
@@ -134,11 +137,11 @@ async function submitPack() {
 
 // ---- claiming ----
 const unknown = ref<UnknownParcel[]>([]), claiming = ref<UnknownParcel | null>(null), claimNo = ref(''), claimShot = ref<File | null>(null)
-async function loadUnknown() { unknown.value = (await get<{ parcels: UnknownParcel[] }>(`${base.value}/unknown`).catch(() => ({ parcels: [] }))).parcels }
+async function loadUnknown() { unknown.value = (await get<{ parcels: UnknownParcel[] }>(at(`/unknown`)).catch(() => ({ parcels: [] }))).parcels }
 async function claim() {
   const u = claiming.value
   if (!u || claimNo.value.trim().length < 6) return
-  const q = `${base.value}/unknown/${u.id}/claim?tracking=${encodeURIComponent(claimNo.value.trim())}`
+  const q = at(`/unknown/${u.id}/claim?tracking=${encodeURIComponent(claimNo.value.trim())}`)
   if (await run(async () => { if (claimShot.value) await upload(q, await shrink(claimShot.value)); else await post(q) }, t('jy.c.claim_sent'))) {
     claiming.value = null; claimNo.value = ''; claimShot.value = null; void loadUnknown()
   }

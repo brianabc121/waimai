@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/pricing"
 )
 
 // The opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7).
@@ -425,4 +426,56 @@ func TestOpeningGuideVenueAndCar(t *testing.T) {
 	if keys := keysOf(guideOf(t, out).Steps); !slices.Contains(keys, "people") || !slices.Contains(keys, "rooms") {
 		t.Fatalf("car steps %v", keys)
 	}
+}
+
+// A parcel forwarder that signed up (docs/PARCEL_DESIGN.md §5.1) has its own
+// guide: where it is, its pictures, a warehouse in China, a line, a pickup
+// point or a delivery area; a shipment asked for is the try. It starts with
+// the trade's extras switched off, and opens once the five are done.
+func TestOpeningGuideParcelStore(t *testing.T) {
+	a := need(t)
+	ctx := context.Background()
+	in := signupInput(signupPhone())
+	in.Modes, in.BusinessType = []string{"parcel"}, "parcel"
+	out := signup(t, in)
+	o := guideOf(t, out)
+	if want := []string{"place", "images", "warehouse", "lines", "handover", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+		t.Fatalf("steps %v", keysOf(o.Steps))
+	}
+	if !o.Modes.Parcel || o.Modes.Goods || o.Modes.Visit || !stepOf(o, "place").Done {
+		t.Fatalf("parcel guide %+v", o)
+	}
+	if want := []string{"images", "warehouse", "lines", "handover"}; !slices.Equal(o.Missing, want) {
+		t.Fatalf("missing %v", o.Missing)
+	}
+	if slices.Contains(keysOf(o.More), "rider") || slices.Contains(keysOf(o.More), "kitchen") {
+		t.Fatalf("more %v", keysOf(o.More))
+	}
+	owner := app.Actor{Type: "staff", ID: out.User.ID}
+	_, err := a.OpenStore(ctx, out.BranchID, true, owner)
+	wantCode(t, err, "STEPS_LEFT")
+	extras, err := a.ParcelExtras(ctx, out.BranchID)
+	noErr(t, err)
+	if len(extras) != 5 || extras[0].Active || extras[0].Price != 0 {
+		t.Fatalf("starter extras %+v", extras)
+	}
+
+	w, err := a.SaveParcelWarehouse(ctx, out.BranchID, 0, app.ParcelWarehouse{Name: "义乌仓", Phone: "13800000000",
+		Region: "浙江省金华市义乌市", Address: "国际商贸城 1 号", Active: true}, owner)
+	noErr(t, err)
+	_, err = a.SaveParcelLine(ctx, out.BranchID, 0, app.ParcelLine{WarehouseID: w.ID, Name: "空运普货", Mode: "air", DaysMin: 5, DaysMax: 8,
+		Customs: "包税清关", Goods: []string{"general"}, Plan: pricing.LinePlan{Calc: pricing.CalcFirstExtra, Divisor: 6000, StepG: 500, MinG: 1000,
+			FirstG: 1000, FirstPrice: 30000, ExtraG: 500, ExtraPrice: 12000}, Active: true}, owner)
+	noErr(t, err)
+	_, err = a.SaveParcelPoint(ctx, out.BranchID, 0, app.ParcelPoint{Name: "店里自提", Address: "1 Sukhumvit", KeepDays: 7, Active: true}, owner)
+	noErr(t, err)
+	noErr(t, a.SaveTemplateDraft(ctx, out.BranchID, "delivery", app.Template{Layout: "list", ThemeColor: "#d9480f",
+		LogoURL: "/demo/logo.jpg", CoverURL: "/demo/cover.jpg"}))
+	noErr(t, a.PublishTemplate(ctx, out.BranchID, "delivery", app.Actor{Type: "staff"}))
+	o = guideOf(t, out)
+	if len(o.Missing) != 0 || stepOf(o, "try").Done {
+		t.Fatalf("all done but the try: missing %v %+v", o.Missing, o.Steps)
+	}
+	_, err = a.OpenStore(ctx, out.BranchID, true, owner)
+	noErr(t, err)
 }

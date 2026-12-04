@@ -61,6 +61,8 @@ type GuideModes struct {
 	// sells goods too.
 	Visit bool `json:"visit"`
 	Goods bool `json:"goods"`
+	// Parcel: it forwards parcels (集运, docs/PARCEL_DESIGN.md).
+	Parcel bool `json:"parcel"`
 }
 
 // Onboarding is everything the guide page shows.
@@ -120,6 +122,9 @@ type guideData struct {
 	// rooms, a service order (the try) and one waiting to be confirmed
 	services                             int
 	people, rooms, booked, bookedWaiting bool
+	// a parcel forwarder: a warehouse, a line, a way to hand over (a
+	// pickup point or a delivery area), a shipment asked for (the try)
+	warehouse, lines, handover, shipped bool
 }
 
 func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
@@ -148,12 +153,18 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 			WHERE s.branch_id = b.id AND s.active AND jsonb_array_length(h.hours) > 0),
 		EXISTS (SELECT 1 FROM resources r JOIN resource_kinds k ON k.id = r.kind_id WHERE r.branch_id = b.id AND r.active AND NOT k.archived),
 		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service'),
-		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service' AND o.service_status = 'pending')
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'service' AND o.service_status = 'pending'),
+		EXISTS (SELECT 1 FROM parcel_warehouses w WHERE w.merchant_id = b.merchant_id AND w.active),
+		EXISTS (SELECT 1 FROM parcel_lines l WHERE l.branch_id = b.id AND l.active),
+		EXISTS (SELECT 1 FROM parcel_points p WHERE p.branch_id = b.id AND p.active)
+			OR EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'parcel')
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
-			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting)
+			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting,
+			&d.warehouse, &d.lines, &d.handover, &d.shipped)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -163,7 +174,7 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 func guideModes(b *Branch, d guideData) GuideModes {
 	return GuideModes{Delivery: b.DeliveryEnabled, Pickup: b.PickupEnabled,
 		DineIn: slices.Contains(b.ServiceModes, "dine_in") || d.tables > 0,
-		Visit:  b.SellsServices(), Goods: b.SellsGoods()}
+		Visit:  b.SellsServices(), Goods: b.SellsGoods(), Parcel: b.SellsParcel()}
 }
 
 // guideSteps works out the steps of one store (§7.2, §7.3). A merchant who
@@ -187,6 +198,9 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 	}
 	if modes.Visit && !modes.Goods {
 		return serviceGuide(b, d, step, acked), serviceGuideMore(d, step, acked), modes
+	}
+	if modes.Parcel && !modes.Goods {
+		return parcelGuide(b, d, step), serviceGuideMore(d, step, acked), modes
 	}
 	steps = append(steps, step("account", true, false))
 	steps = append(steps, step("profile", strings.TrimSpace(b.Phone) != "" && acked("profile"), true))
@@ -227,7 +241,22 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 		more = append(more, step("services", d.services > 0, false), step("people", d.people, false),
 			step("rules", acked("rules"), false))
 	}
+	if modes.Parcel {
+		// a store that sells goods and forwards parcels (a supermarket that is a pickup point too)
+		more = append(more, step("warehouse", d.warehouse, false), step("lines", d.lines, false),
+			step("handover", d.handover, false))
+	}
 	return steps, more, modes
+}
+
+// parcelGuide is the guide of a store that only forwards parcels
+// (docs/PARCEL_DESIGN.md §5.1): where it is, its pictures, the warehouse in
+// China, a line with its prices, how the boxes are handed over (a pickup
+// point or a delivery area), trying a shipment and opening.
+func parcelGuide(b *Branch, d guideData, step func(string, bool, bool) GuideStep) []GuideStep {
+	return []GuideStep{step("place", b.Lat != nil, true), step("images", d.hasLogo && d.hasCover, true),
+		step("warehouse", d.warehouse, true), step("lines", d.lines, true), step("handover", d.handover, true),
+		step("try", d.shipped, false), step("open", b.OpenedAt != nil, false)}
 }
 
 // serviceGuide is the guide of a store that only sells services
@@ -452,6 +481,9 @@ var guideStepNames = map[string][2]string{
 	// a store that sells services (docs/BOOKING_DESIGN.md §4.1)
 	"rooms": {"房间和床位", "rooms and beds"}, "services": {"服务项目", "services"},
 	"people": {"服务人员和排班", "staff and their hours"}, "rules": {"预约规则", "booking rules"},
+	// a parcel forwarder (docs/PARCEL_DESIGN.md §5.1)
+	"warehouse": {"国内仓", "warehouse in China"}, "lines": {"线路和价格", "lines and prices"},
+	"handover": {"自提点或配送范围", "pickup point or delivery area"},
 }
 
 // guideReminderText is the message: what is left, in Chinese and English.

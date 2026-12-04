@@ -44,6 +44,9 @@ func seedParcelStore(ctx context.Context, a *app.App) {
 	must(err)
 	_, err = a.SaveModes(ctx, bid, []string{"parcel"}, sys)
 	must(err)
+	// what a self-signed-up forwarder is (signup's business type), for its licences
+	_, err = a.DB.Exec(ctx, `UPDATE branches SET business_type = 'parcel' WHERE id = $1`, bid)
+	must(err)
 	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "大马尼拉", NameEn: "Metro Manila", Fee: 15000, Active: true, Color: "#2563eb",
 		Polygon: app.Polygon{{14.7600, 120.9300}, {14.7600, 121.1300}, {14.4000, 121.1300}, {14.4000, 120.9300}}})
 	must(err)

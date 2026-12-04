@@ -9856,5 +9856,18 @@
  "jy.c.o.follow": "Seguimiento",
  "jy.c.o.boxes_title": "{n} cajas",
  "jy.c.no_lines": "No hay otra ruta a la que cambiar",
- "jy.subtotal": "Cargos"
+ "jy.subtotal": "Cargos",
+ "og.s.warehouse": "Almacén en China",
+ "og.w.warehouse": "Tus clientes envían sus compras en línea a tu almacén en China. Escribe su dirección y teléfono, y cada miembro recibe la dirección con su propia marca.",
+ "og.d.warehouse": "Añade un almacén en Ajustes de paquetería → Almacenes y puntos de recogida|Rellena la provincia, la dirección, el código postal y el teléfono|Deja la marca en el formato del destinatario, para que el almacén sepa de quién es el paquete",
+ "og.s.lines": "Rutas y precios",
+ "og.w.lines": "Los clientes eligen una ruta para ver cómo va un paquete y cuánto cuesta; una vez embalada la caja, su ruta le pone precio.",
+ "og.d.lines": "Añade una ruta en Ajustes de paquetería → Rutas y precios|Elige aéreo o marítimo, los días que tarda y las mercancías que lleva|Rellena los precios: primer peso y peso adicional, tramos por kilo o por volumen; con «Probar» ves cuánto cuesta una caja",
+ "og.s.handover": "Punto de recogida o zona de entrega",
+ "og.w.handover": "Cómo reciben los clientes sus cajas: las recogen en tu punto de recogida o tú se las entregas. Necesitas al menos una forma.",
+ "og.d.handover": "Añade un punto de recogida en Ajustes de paquetería → Almacenes y puntos de recogida, con su horario y cuántos días guarda una caja|Para entregar, dibuja la zona a la que llegas en el Mapa de entrega",
+ "og.w.try_parcel": "Sé miembro una vez: únete, avisa un paquete, recíbelo en Recepción y pide que lo embalen: el día de la apertura no habrá sorpresas.",
+ "og.try_hint_parcel": "Escanea esto con tu teléfono y únete y avisa un paquete como lo haría un cliente. Los clientes aún no ven tu tienda.",
+ "og.try_done_parcel": "Probado. El envío de prueba no está pagado: cancélalo, no se cobra y queda fuera de las cuentas.",
+ "og.go_parcel_orders": "Envíos"
 }

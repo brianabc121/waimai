@@ -9856,5 +9856,18 @@
  "jy.c.o.follow": "Tra cứu",
  "jy.c.o.boxes_title": "{n} thùng",
  "jy.c.no_lines": "Không có tuyến khác để đổi",
- "jy.subtotal": "Tạm tính chi phí"
+ "jy.subtotal": "Tạm tính chi phí",
+ "og.s.warehouse": "Kho ở Trung Quốc",
+ "og.w.warehouse": "Khách mua hàng online sẽ gửi về kho của bạn ở Trung Quốc. Điền địa chỉ và số điện thoại kho, mỗi thành viên sẽ có địa chỉ kèm mã khách của mình.",
+ "og.d.warehouse": "Thêm kho ở “Cài đặt ký gửi → Kho và điểm nhận hàng”|Điền tỉnh/thành, địa chỉ, mã bưu chính và số điện thoại kho|Giữ mã khách trong mẫu người nhận để kho biết kiện hàng của ai",
+ "og.s.lines": "Tuyến và giá",
+ "og.w.lines": "Khách chọn tuyến để xem hàng đi thế nào và tốn bao nhiêu; khi đóng thùng xong, giá của tuyến sẽ tính cước.",
+ "og.d.lines": "Thêm tuyến ở “Cài đặt ký gửi → Tuyến và giá”|Chọn đường hàng không hoặc đường biển, số ngày và loại hàng nhận gửi|Điền giá: cân đầu và cân tiếp theo, bậc theo kg hoặc theo thể tích; bấm “Tính thử” để xem một thùng bao nhiêu",
+ "og.s.handover": "Điểm nhận hàng hoặc vùng giao",
+ "og.w.handover": "Hàng về rồi khách nhận thế nào: đến điểm nhận hàng của bạn lấy, hoặc bạn giao tận nơi. Cần có ít nhất một cách.",
+ "og.d.handover": "Thêm điểm nhận hàng ở “Cài đặt ký gửi → Kho và điểm nhận hàng”, ghi giờ mở cửa và giữ thùng mấy ngày|Muốn giao tận nơi, vẽ vùng giao trên “Bản đồ giao hàng”",
+ "og.w.try_parcel": "Tự làm thành viên một lần: đăng ký, báo trước một kiện hàng, nhập kho ở bàn nhập kho rồi yêu cầu đóng thùng, để ngày khai trương không bị bất ngờ.",
+ "og.try_hint_parcel": "Quét mã bằng điện thoại, rồi đăng ký và báo trước kiện hàng như khách. Khách hàng chưa thấy cửa hàng của bạn.",
+ "og.try_done_parcel": "Đã thử. Đơn ký gửi thử chưa thanh toán: hủy là được, không tính tiền và không vào sổ sách.",
+ "og.go_parcel_orders": "Đơn ký gửi"
 }

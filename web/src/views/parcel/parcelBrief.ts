@@ -3,6 +3,7 @@
 import { extend } from '../../i18n'
 
 extend({
+  'jy.nav': ['集运', 'Parcels'],
   'jy.boxes_n': ['{n} 箱', '{n} boxes'],
   'jy.parcels_n': ['{n} 个包裹', '{n} parcels'],
   'jy.pickup_code': ['取件码', 'Pickup code'],
