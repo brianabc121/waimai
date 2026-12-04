@@ -9511,5 +9511,11 @@
  "wl.a.store_pack_discount": "Local · descuento de bonos",
  "wl.a.store_pack_cashout": "Local · bonos devueltos",
  "wl.a.store_pack_clawback": "Local · retenido de bonos",
- "wl.a.store_pack_forfeit": "Local · usos descontados por tardanzas y ausencias"
+ "wl.a.store_pack_forfeit": "Local · usos descontados por tardanzas y ausencias",
+ "cm.svc_class_free": "Clases con plazas",
+ "cm.svc_class_full": "Clases llenas por ahora; abre el horario",
+ "cm.svc_class_book": "Ver el horario",
+ "sx.gbp_book_intro": "Tu tienda acepta reservas en línea: haz que el enlace \"Reservas\" de tu Perfil de Empresa en Google apunte a tu página de reservas, y los clientes reservarán directamente desde el mapa:",
+ "sx.gbp_book_step": "En \"Editar perfil\", busca \"Reservas\" (enlaces de citas), añade un enlace, pega la dirección de reservas de arriba y márcala como preferida",
+ "cm.book": "Reservas"
 }

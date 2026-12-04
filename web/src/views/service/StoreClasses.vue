@@ -19,7 +19,8 @@ import { byDay, classErr, hours, seatText, timeText, type ClassSession, type Sea
 const props = defineProps<{ slug: string; currency: string; canBook: boolean }>()
 const route = useRoute(), router = useRouter()
 const data = ref<StoreClasses | null>(null), error = ref(''), note = ref(''), busy = ref(0)
-const from = ref('')
+// a booking card of a class opens the timetable on its day (?day=)
+const from = ref(typeof route.query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.day) ? route.query.day : '')
 const tz = computed(() => data.value?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
 const m = (v: number) => money(v, props.currency)
 async function load() {

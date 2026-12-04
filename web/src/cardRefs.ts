@@ -10,11 +10,13 @@ export type CardKind = 'item' | 'promo' | 'coupon' | 'tier' | 'store' | 'order' 
 export const cardKinds: CardKind[] = ['item', 'promo', 'coupon', 'tier', 'store', 'order', 'mycoupon', 'pcoupon', 'loc', 'group', 'listing', 'job', 'news', 'svc']
 // One card of a message. b is the brand a product or a store is shown as
 // (0: the store's main one), or for a booking card the person (0: anyone);
-// p, kept by the server, the price it was sent with.
-export interface CardRef { k: CardKind; id: number; b?: number; p?: number }
+// p, kept by the server, the price it was sent with; d the day a booking
+// card's free times start from, with a time or not (the assistant's free times).
+export interface CardRef { k: CardKind; id: number; b?: number; p?: number; d?: string }
 export const CARD_MAX = 6
 
-export const cardKey = (r: { k: string; id: number; b?: number }) => `${r.k}:${r.id}:${r.b || 0}`
+export const cardKey = (r: { k: string; id: number; b?: number; d?: string }) => `${r.k}:${r.id}:${r.b || 0}${r.d ? ':' + r.d : ''}`
+const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(s)
 
 // readRefs keeps what has the shape of a card: known kinds, numbers, six at
 // most, each once. A price that came with it is dropped: only the server's counts.
@@ -25,6 +27,7 @@ export function readRefs(raw: unknown, max = CARD_MAX): CardRef[] {
     if (!c || !cardKinds.includes(c.k) || !(Number(c.id) > 0) || !Number.isSafeInteger(Number(c.id))) continue
     const r: CardRef = { k: c.k, id: Number(c.id) }
     if ((c.k === 'item' || c.k === 'store' || c.k === 'svc') && Number(c.b) > 0) r.b = Number(c.b)
+    if (c.k === 'svc' && isDay(c.d)) r.d = c.d
     if (!out.some(x => cardKey(x) === cardKey(r))) out.push(r)
   }
   return out.slice(0, max)

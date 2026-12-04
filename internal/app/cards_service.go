@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -65,7 +66,8 @@ func (a *App) viewServiceCards(ctx context.Context, _ CardViewer, cs []*CardView
 		} else if loc != nil {
 			loc.item(it)
 		}
-		c.Name, c.Pic, c.Price, c.From = it.Name, it.ImageURL, it.Price, it.Service.PriceFrom
+		// "from" as the store's page says it (a senior person's price is higher)
+		c.Name, c.Pic, c.Price, c.From = it.Name, it.ImageURL, it.Price, svcFrom(it)
 		if it.NameTr != "" {
 			c.Name = it.NameTr
 		}
@@ -84,15 +86,31 @@ func (a *App) viewServiceCards(ctx context.Context, _ CardViewer, cs []*CardView
 			c.State = "off"
 			continue
 		}
-		today := time.Now().In(cb.b.location()).Format("2006-01-02")
-		days, err := a.slots(ctx, a.DB, cb.b, SlotsInput{From: today, Days: 3,
-			Lines: []ServiceLineInput{{Guest: 1, ItemID: it.ID, StaffID: c.B}}}, true)
+		// sent for a day, from a time (the assistant's free times)
+		from, at := time.Now().In(cb.b.location()).Format("2006-01-02"), ""
+		if len(c.D) >= 10 && c.D[:10] >= from {
+			from = c.D[:10]
+			if len(c.D) == 16 {
+				at = c.D[11:]
+			}
+		}
+		var days []SlotDay
+		if it.Service.BookShape == ShapeClass {
+			c.Class = true
+			days, err = a.classDays(ctx, cb.b, it.ID, c.B, from, 7)
+		} else {
+			days, err = a.slots(ctx, a.DB, cb.b, SlotsInput{From: from, Days: 3,
+				Lines: []ServiceLineInput{{Guest: 1, ItemID: it.ID, StaffID: c.B}}}, true)
+		}
 		if err != nil {
 			if _, ok := err.(*Error); ok {
 				c.State = "off"
 				continue
 			}
 			return err
+		}
+		if at != "" && len(days) > 0 && days[0].Day == from {
+			days[0].Times = slices.DeleteFunc(slices.Clone(days[0].Times), func(hm string) bool { return hm < at })
 		}
 		n := 0
 		c.Slots = []SlotDay{}
@@ -212,6 +230,30 @@ func (a *App) storeServicePicks(ctx context.Context, branchID int64, lang string
 			}
 			out = append(out, p)
 		}
+	}
+	return out, nil
+}
+
+// classDays are a class's sessions guests can still book a place in (with
+// the teacher, 0 any) from the day for so many days, as the store's
+// timetable lists them.
+func (a *App) classDays(ctx context.Context, b *Branch, itemID, staffID int64, from string, days int) ([]SlotDay, error) {
+	cl, err := a.StoreClassesOf(ctx, b.Slug, "", from, days)
+	if err != nil {
+		return nil, err
+	}
+	loc := b.location()
+	out := []SlotDay{}
+	for _, s := range cl.Sessions {
+		if s.ItemID != itemID || s.Cancelled || s.Left <= 0 || (staffID != 0 && (s.StaffID == nil || *s.StaffID != staffID)) {
+			continue
+		}
+		at := s.StartsAt.In(loc)
+		d := at.Format("2006-01-02")
+		if len(out) == 0 || out[len(out)-1].Day != d {
+			out = append(out, SlotDay{Day: d, Times: []string{}})
+		}
+		out[len(out)-1].Times = append(out[len(out)-1].Times, at.Format("15:04"))
 	}
 	return out, nil
 }

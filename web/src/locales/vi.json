@@ -9511,5 +9511,11 @@
  "wl.a.store_pack_discount": "Cửa hàng · giảm giá thẻ",
  "wl.a.store_pack_cashout": "Cửa hàng · hoàn tiền thẻ",
  "wl.a.store_pack_clawback": "Cửa hàng · giữ lại khi hoàn thẻ",
- "wl.a.store_pack_forfeit": "Cửa hàng · thu do hủy muộn và vắng mặt"
+ "wl.a.store_pack_forfeit": "Cửa hàng · thu do hủy muộn và vắng mặt",
+ "cm.svc_class_free": "Lớp còn chỗ",
+ "cm.svc_class_full": "Các lớp gần đây đã kín, mở thời khóa biểu để xem",
+ "cm.svc_class_book": "Xem thời khóa biểu",
+ "sx.gbp_book_intro": "Cửa hàng của bạn nhận đặt lịch trực tuyến: trỏ liên kết \"Đặt lịch\" trong Hồ sơ doanh nghiệp trên Google tới trang đặt lịch, khách sẽ đặt giờ ngay trên bản đồ:",
+ "sx.gbp_book_step": "Trong \"Chỉnh sửa hồ sơ\", tìm \"Đặt lịch\" (liên kết hẹn), chọn \"Thêm liên kết\", dán địa chỉ trang đặt lịch ở trên và đặt làm liên kết ưu tiên",
+ "cm.book": "Đặt lịch"
 }

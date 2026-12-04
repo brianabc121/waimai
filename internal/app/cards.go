@@ -30,6 +30,25 @@ type CardRef struct {
 	// P is a product's price when the message was sent: kept with the
 	// stored message (cardsStored), never taken from the browser.
 	P int64 `json:"p,omitempty"`
+	// D is when a booking card's free times start from ("2006-01-02" or
+	// "2006-01-02 15:04" in the store's time), when it was sent for a day
+	// (the assistant's free times, assist_times.go); "" from now.
+	D string `json:"d,omitempty"`
+}
+
+// cardDay keeps a booking card's day (and time) when it is one; other
+// cards have none.
+func cardDay(r *CardRef) {
+	if r.K != "svc" {
+		r.D = ""
+		return
+	}
+	if _, err := time.Parse("2006-01-02", r.D); err == nil {
+		return
+	}
+	if _, err := time.Parse("2006-01-02 15:04", r.D); err != nil {
+		r.D = ""
+	}
 }
 
 const (
@@ -79,7 +98,8 @@ func readCards(in []CardRef) ([]CardRef, error) {
 			c.B = 0
 		}
 		c.P = 0
-		if slices.ContainsFunc(out, func(x CardRef) bool { return x.K == c.K && x.ID == c.ID && x.B == c.B }) {
+		cardDay(&c)
+		if slices.ContainsFunc(out, func(x CardRef) bool { return x.K == c.K && x.ID == c.ID && x.B == c.B && x.D == c.D }) {
 			continue
 		}
 		out = append(out, c)
@@ -259,6 +279,7 @@ type CardView struct {
 	K     string `json:"k"`
 	ID    int64  `json:"id"`
 	B     int64  `json:"b,omitempty"`
+	D     string `json:"d,omitempty"` // a booking card's first day (CardRef.D)
 	State string `json:"state"`
 
 	Name     string `json:"name,omitempty"`
@@ -296,6 +317,7 @@ type CardView struct {
 	Hours2  string  `json:"open_time,omitempty"`
 	Pickup  bool    `json:"pickup,omitempty"`
 	Deliver bool    `json:"delivery,omitempty"`
+	Book    bool    `json:"book,omitempty"` // the store takes bookings
 	// Where a platform coupon works: its country and province, or the stores it names
 	Where string `json:"where,omitempty"`
 	// a customer's location (§9): gone once cleared, CreatedAt says when it was sent
@@ -325,6 +347,9 @@ type CardView struct {
 	Staff     string    `json:"staff,omitempty"`
 	Minutes   int       `json:"minutes,omitempty"`
 	Slots     []SlotDay `json:"slots,omitempty"`
+	// Class: the service is a class; Slots are its sessions with places,
+	// and a tap opens the store's timetable on the day
+	Class bool `json:"class,omitempty"`
 }
 
 // cardViewMax is how many cards one look-up reads (a page of messages).
@@ -352,11 +377,12 @@ func (a *App) cardViewsAll(ctx context.Context, v CardViewer, refs []CardRef, la
 			r.B = 0
 		}
 		r.P = 0
+		cardDay(&r)
 		if _, ok := idx[r]; ok {
 			continue
 		}
 		idx[r] = len(out)
-		out = append(out, CardView{K: r.K, ID: r.ID, B: r.B, State: "invalid"})
+		out = append(out, CardView{K: r.K, ID: r.ID, B: r.B, D: r.D, State: "invalid"})
 	}
 	byKind := map[string][]*CardView{}
 	for i := range out {
@@ -761,7 +787,9 @@ func (a *App) viewStores(ctx context.Context, _ CardViewer, cs []*CardView, lang
 		}
 		c.Rating, c.Reviews = rs.Average, rs.Count
 		c.Open, c.Hours2 = cb.b.takesOrders() && cb.b.isOpen(time.Now()), cb.b.OpenTime+"–"+cb.b.CloseTime
-		c.Deliver, c.Pickup = cb.brand.Delivery, cb.b.PickupEnabled
+		// a store that only takes bookings delivers nothing (docs/ORDER_KIND_DESIGN.md §9)
+		c.Deliver, c.Pickup = cb.brand.Delivery && cb.b.SellsGoods(), cb.b.PickupEnabled && cb.b.SellsGoods()
+		c.Book = cb.b.SellsServices()
 		c.State = "ok"
 		if !cb.b.takesOrders() {
 			c.State = "paused"

@@ -133,6 +133,9 @@ type fsListing struct {
 	Similar      []fsPlaceItem
 }
 
+// bookHref is the store's booking page beside its page (an address of our own).
+func bookHref(storeURL string) template.URL { return template.URL(bookURLOf(storeURL)) }
+
 // telHref is a tel: link to a phone number: its digits and a leading +.
 func telHref(phone string) template.URL {
 	var b strings.Builder

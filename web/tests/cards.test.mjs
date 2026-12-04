@@ -43,3 +43,20 @@ test('a listing and a job are their pages, with no brand', () => {
   assert.equal(clipLinkFor(o, { k: 'job', id: 7 }, at), 'https://order.example.com/jobs/7')
   assert.deepEqual(readRefs([{ k: 'listing', id: 44, b: 3 }, { k: 'job', id: 7 }]), [{ k: 'listing', id: 44 }, { k: 'job', id: 7 }])
 })
+
+test('a booking card keeps its day, or its day and time, and nothing else does', () => {
+  const got = readRefs([
+    { k: 'svc', id: 3, b: 2, d: '2026-12-05 14:00' },
+    { k: 'svc', id: 3, b: 2, d: '2026-12-06' },
+    { k: 'svc', id: 4, d: 'tomorrow' },
+    { k: 'item', id: 1, d: '2026-12-05' },
+  ])
+  assert.deepEqual(got, [
+    { k: 'svc', id: 3, b: 2, d: '2026-12-05 14:00' },
+    { k: 'svc', id: 3, b: 2, d: '2026-12-06' },
+    { k: 'svc', id: 4 },
+    { k: 'item', id: 1 },
+  ])
+  assert.notEqual(cardKey(got[0]), cardKey(got[1]))
+  assert.equal(cardKey({ k: 'svc', id: 3, b: 2 }), 'svc:3:2')
+})

@@ -69,6 +69,8 @@ extend({
   'sx.gbp_3': ['“菜单”链接也填同一个网址', 'Use the same address for the "Menu" link'],
   'sx.gbp_4': ['核对店名、地址、电话、营业时间和下面一致', 'Check the name, address, phone and hours match the line below'],
   'sx.gbp_open': ['打开 Google 商家资料', 'Open Google Business Profile'],
+  'sx.gbp_book_intro': ['你的店接受在线预约：把 Google 商家资料里的“预约”链接指向预约页，顾客在地图上就能直接约时间：', 'Your store takes bookings online: point the profile\'s "Bookings" link at your booking page, and customers book straight from the map:'],
+  'sx.gbp_book_step': ['在“编辑资料”里找到“预约”（预约链接），点“添加链接”，粘贴上面的预约网址，设为首选', 'In "Edit profile", find "Bookings" (appointment links), add a link, paste the booking address above and make it preferred'],
   'sx.others': ['苹果地图（Apple Business Connect）、Bing 地点、Facebook 主页', 'Apple Maps (Apple Business Connect), Bing Places, Facebook Page'],
   'sx.others_hint': ['在这些平台上也填同一个网址：', 'Use the same address on these too:'],
   'sx.copy': ['复制', 'Copy'],
@@ -113,7 +115,7 @@ interface Check { key: string; ok: boolean; n?: number }
 interface Preview { lang: string; title: string; url: string; description: string; listed: boolean; glance: string; facts: { label?: string; text: string }[] }
 interface SEOTab {
   brands: { id: number; name: string; main: boolean }[]; brand_id: number; home: string; listed: boolean
-  checks: Check[]; previews: Preview[]; gbp: string; nap: string; same_as: Record<string, string>; from: Record<string, number>
+  checks: Check[]; previews: Preview[]; gbp: string; book?: string; nap: string; same_as: Record<string, string>; from: Record<string, number>
   ai: { reads: number; reads_by: Record<string, number>; visits: number; orders: number; sources: { ai: string; visits: number; orders: number }[] }
   // "在 AI 回答里被提到" (docs/GEO_DESIGN.md §8.5), null while the platform's check is off
   mentions: { weeks: number; rows: { question: string; lang: string; asked: number; named: number; quote?: string }[] } | null
@@ -250,6 +252,13 @@ const shortURL = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '')
           <div class="sx-box"><span class="mono" data-testid="sx-gbp-url">{{ tab.gbp }}</span>
             <button class="btn small" @click="copy(tab.gbp, 'gbp')">{{ copied === 'gbp' ? t('sx.copied') : t('sx.copy') }}</button></div>
           <ol class="sx-steps"><li v-for="i in 4" :key="i">{{ t('sx.gbp_' + i) }}</li></ol>
+          <template v-if="tab.book">
+            <!-- a store that takes bookings: the profile's booking link (docs/BOOKING_DESIGN.md §13) -->
+            <p style="margin:0">{{ t('sx.gbp_book_intro') }}</p>
+            <div class="sx-box"><span class="mono" data-testid="sx-book-url">{{ tab.book }}</span>
+              <button class="btn small" @click="copy(tab.book, 'book')">{{ copied === 'book' ? t('sx.copied') : t('sx.copy') }}</button></div>
+            <p class="small muted" style="margin:0">{{ t('sx.gbp_book_step') }}</p>
+          </template>
           <div class="sx-box"><span class="mono">{{ tab.nap }}</span>
             <button class="btn small" @click="copy(tab.nap, 'nap')">{{ copied === 'nap' ? t('sx.copied') : t('sx.copy') }}</button></div>
           <div><a class="btn primary" href="https://business.google.com/" target="_blank" rel="noopener">{{ t('sx.gbp_open') }}</a></div>

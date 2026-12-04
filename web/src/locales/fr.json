@@ -9511,5 +9511,11 @@
  "wl.a.store_pack_discount": "Magasin · remise des cartes",
  "wl.a.store_pack_cashout": "Magasin · cartes remboursées",
  "wl.a.store_pack_clawback": "Magasin · retenu sur les cartes",
- "wl.a.store_pack_forfeit": "Magasin · séances décomptées (retards et absences)"
+ "wl.a.store_pack_forfeit": "Magasin · séances décomptées (retards et absences)",
+ "cm.svc_class_free": "Cours avec places",
+ "cm.svc_class_full": "Cours complets pour l'instant ; ouvrez le planning",
+ "cm.svc_class_book": "Voir le planning",
+ "sx.gbp_book_intro": "Votre boutique prend des réservations en ligne : faites pointer le lien « Réservations » de votre fiche d'établissement Google vers votre page de réservation, et vos clients réservent directement depuis la carte :",
+ "sx.gbp_book_step": "Dans « Modifier le profil », trouvez « Réservations » (liens de rendez-vous), ajoutez un lien, collez l'adresse de réservation ci-dessus et définissez-le comme lien préféré",
+ "cm.book": "Réservations"
 }
