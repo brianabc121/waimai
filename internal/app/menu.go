@@ -660,6 +660,18 @@ func (a *App) SaveSettings(ctx context.Context, branchID int64, in SettingsInput
 	if err := checkLicenceHours(ctx, a.DB, branchID, in.OpenTime, in.CloseTime); err != nil {
 		return nil, err
 	}
+	// a parcel forwarder's introduction sells no grey clearance (docs/PARCEL_DESIGN.md §6.3)
+	if in.Intro != nil {
+		var parcel bool
+		if err := a.DB.QueryRow(ctx, `SELECT 'parcel' = ANY (service_modes) FROM branches WHERE id=$1`, branchID).Scan(&parcel); err != nil {
+			return nil, wrap("read modes", err)
+		}
+		if parcel {
+			if err := a.checkParcelWords(ctx, *in.Intro, in.Name); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if in.PrepMinutes == 0 {
 		in.PrepMinutes = 30
 	}

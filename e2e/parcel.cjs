@@ -10,7 +10,8 @@
 // 4,000 g, 300.00 + 6 × 120.00 = 1,020.00. The customer pays by transfer, the
 // owner sees the money, loads the box into a batch and ships it; the pickup
 // point scans the box in and the customer gets a pickup code, which the point
-// takes when they come. The order is under 订单 → 集运.
+// takes when they come. The order is under 订单 → 集运, and the customer
+// reviews it (overall, speed, packing, service).
 // Usage: BASE_URL=http://localhost:8080 node e2e/parcel.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
@@ -197,6 +198,19 @@ try {
   await cust.waitForSelector('text=鹏程集运')
   await shot(cust, 'parcel-08-orders')
   step('the shipment is under 订单 → 集运')
+
+  // ---- the customer reviews it: overall, speed, packing, service (第二批) ----
+  await cust.goto(orderURL)
+  await cust.click(`${tid('rate-quick')} .starpick button:nth-child(5)`)
+  await cust.waitForSelector(tid('review-form'))
+  expect(await cust.locator(`${tid('review-form')} [data-score]`).count() === 4, 'a parcel review asks for overall, speed, packing and service')
+  for (const k of ['speed', 'packaging', 'service']) await cust.click(`${tid('review-form')} [data-score=${k}] .starpick button:nth-child(4)`)
+  await cust.locator(`${tid('review-form')} button.primary`).click()
+  await cust.waitForSelector(tid('review-done'))
+  await cust.goto(BASE + '/mall/s/parcel')
+  await cust.waitForSelector(tid('ph-reviews'))
+  await shot(cust, 'parcel-09-reviewed')
+  step('the customer reviewed the shipment; the store\'s parcel page shows the parcel reviews')
 
   if (errors.length) throw new Error('page errors:\n' + errors.join('\n'))
   console.log('parcel e2e passed')

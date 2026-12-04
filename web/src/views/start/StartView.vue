@@ -224,6 +224,9 @@ async function poster() {
               <div v-else-if="s.done" class="banner ok small">{{ tryText('og.try_done') }}</div>
             </template>
 
+            <!-- the platform's check of a forwarder: sent, waiting -->
+            <div v-if="s.key === 'check' && s.waiting && !s.done" class="banner warn small" data-testid="start-check-wait">{{ t('og.check_wait') }}</div>
+
             <!-- opening -->
             <template v-if="s.key === 'open' && info.preparing">
               <template v-if="info.missing.length">

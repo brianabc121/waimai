@@ -29,6 +29,11 @@ type ReviewSummary struct {
 	// Goods counts the reviews of goods orders (with taste and packaging):
 	// a store that only serves has none, and the page hides those two.
 	Goods int `json:"goods"`
+	// A parcel forwarder's (docs/PARCEL_DESIGN.md §4.8): how fast, how well
+	// packed (Packaging), how it served; Parcel counts those reviews.
+	Speed   float64 `json:"speed"`
+	Service float64 `json:"service"`
+	Parcel  int     `json:"parcel"`
 }
 
 type Review struct {
@@ -38,6 +43,8 @@ type Review struct {
 	Taste       int       `json:"taste"`
 	Packaging   int       `json:"packaging"`
 	Delivery    *int      `json:"delivery"`
+	Speed       *int      `json:"speed,omitempty"`
+	Service     *int      `json:"service,omitempty"`
 	Comment     string    `json:"comment"`
 	CreatedAt   time.Time `json:"created_at"`
 	// Items are the dishes of the reviewed order.
@@ -60,11 +67,14 @@ type ReviewItem struct {
 }
 
 type ReviewInput struct {
-	Rating    int    `json:"rating"`
-	Taste     int    `json:"taste"`
-	Packaging int    `json:"packaging"`
-	Delivery  int    `json:"delivery"`
-	Comment   string `json:"comment"`
+	Rating    int `json:"rating"`
+	Taste     int `json:"taste"`
+	Packaging int `json:"packaging"`
+	Delivery  int `json:"delivery"`
+	// a shipment's: how fast, how it served (packing is Packaging)
+	Speed   int    `json:"speed"`
+	Service int    `json:"service"`
+	Comment string `json:"comment"`
 	// Staff are stars for the people of a service order (optional).
 	Staff []StaffStars `json:"staff"`
 }
@@ -137,8 +147,10 @@ func reviewSummary(ctx context.Context, q Querier, branchID, brandID int64) (*Re
 	var s ReviewSummary
 	err := q.QueryRow(ctx, `SELECT count(*), coalesce(round(avg(rating), 1), 0)::float8,
 		coalesce(round(avg(taste), 1), 0)::float8, coalesce(round(avg(packaging), 1), 0)::float8,
-		coalesce(round(avg(delivery), 1), 0)::float8, count(taste) FROM reviews WHERE branch_id=$1 AND ($2 = 0 OR brand_id = $2)`, branchID, brandID).
-		Scan(&s.Count, &s.Average, &s.Taste, &s.Packaging, &s.Delivery, &s.Goods)
+		coalesce(round(avg(delivery), 1), 0)::float8, count(taste),
+		coalesce(round(avg(speed), 1), 0)::float8, coalesce(round(avg(service), 1), 0)::float8, count(speed)
+		FROM reviews WHERE branch_id=$1 AND ($2 = 0 OR brand_id = $2)`, branchID, brandID).
+		Scan(&s.Count, &s.Average, &s.Taste, &s.Packaging, &s.Delivery, &s.Goods, &s.Speed, &s.Service, &s.Parcel)
 	return &s, err
 }
 
@@ -183,7 +195,7 @@ func (a *App) StoreReviews(ctx context.Context, slug, filter string, offset int)
 	}
 	out := &ReviewPage{Summary: *sum, Reviews: []Review{}}
 	rows, err := a.DB.Query(ctx, `SELECT r.id, r.order_id, r.display_name, r.rating, COALESCE(r.taste, 0), COALESCE(r.packaging, 0), r.delivery,
-		r.comment, r.created_at FROM reviews r WHERE r.branch_id=$1 AND r.brand_id=$4 AND `+cond+`
+		r.speed, r.service, r.comment, r.created_at FROM reviews r WHERE r.branch_id=$1 AND r.brand_id=$4 AND `+cond+`
 		ORDER BY r.created_at DESC, r.id DESC LIMIT $2 OFFSET $3`, b.ID, reviewPageSize+1, offset, br.ID)
 	if err != nil {
 		return nil, err
@@ -194,7 +206,7 @@ func (a *App) StoreReviews(ctx context.Context, slug, filter string, offset int)
 		r := Review{Items: []ReviewItem{}}
 		var orderID int64
 		if err := rows.Scan(&r.ID, &orderID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging, &r.Delivery,
-			&r.Comment, &r.CreatedAt); err != nil {
+			&r.Speed, &r.Service, &r.Comment, &r.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -245,9 +257,14 @@ type OrderReview struct {
 	// each of Staff, not for taste and packaging.
 	Service bool          `json:"service"`
 	Staff   []ReviewStaff `json:"staff"`
+	// Parcel: a shipment, reviewed for speed, packing and service.
+	Parcel bool `json:"parcel"`
 }
 
 func reviewable(o *Order) bool {
+	if o.Kind == KindParcel {
+		return o.DisplayStatus == "parcel_done" && o.CompletedAt != nil && time.Since(*o.CompletedAt) < reviewWindow
+	}
 	if o.Kind == KindService {
 		return o.Service != nil && o.Service.Status == SvcDone && o.CompletedAt != nil && time.Since(*o.CompletedAt) < reviewWindow
 	}
@@ -277,11 +294,11 @@ func (a *App) OrderReview(ctx context.Context, token string) (*OrderReview, erro
 	if err != nil {
 		return nil, err
 	}
-	out := &OrderReview{Service: o.Kind == KindService, Staff: []ReviewStaff{}}
+	out := &OrderReview{Service: o.Kind == KindService, Staff: []ReviewStaff{}, Parcel: o.Kind == KindParcel}
 	r := Review{Items: []ReviewItem{}}
-	err = a.DB.QueryRow(ctx, `SELECT id, display_name, rating, COALESCE(taste, 0), COALESCE(packaging, 0), delivery, comment, created_at
-		FROM reviews WHERE order_id=$1`, o.ID).Scan(&r.ID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging,
-		&r.Delivery, &r.Comment, &r.CreatedAt)
+	err = a.DB.QueryRow(ctx, `SELECT id, display_name, rating, COALESCE(taste, 0), COALESCE(packaging, 0), delivery, speed, service,
+		comment, created_at FROM reviews WHERE order_id=$1`, o.ID).Scan(&r.ID, &r.DisplayName, &r.Rating, &r.Taste, &r.Packaging,
+		&r.Delivery, &r.Speed, &r.Service, &r.Comment, &r.CreatedAt)
 	switch {
 	case isNoRows(err):
 		out.CanReview = reviewable(o)
@@ -321,14 +338,19 @@ func (a *App) SubmitReview(ctx context.Context, token string, in ReviewInput) (*
 	if len([]rune(in.Comment)) > 500 {
 		return nil, ErrValidation("the comment must be at most 500 characters")
 	}
-	var delivery, taste, packaging *int
+	var delivery, taste, packaging, speed, served *int
 	scores := []int{in.Rating}
 	service := o.Kind == KindService
-	if !service {
+	switch {
+	case o.Kind == KindParcel:
+		// a shipment: how fast, how well packed, how it was served (§4.8)
+		packaging, speed, served = &in.Packaging, &in.Speed, &in.Service
+		scores = append(scores, in.Packaging, in.Speed, in.Service)
+	case !service:
 		taste, packaging = &in.Taste, &in.Packaging
 		scores = append(scores, in.Taste, in.Packaging)
 	}
-	if o.ServiceType == "delivery" {
+	if o.ServiceType == "delivery" && o.Kind != KindParcel {
 		delivery = &in.Delivery
 		scores = append(scores, in.Delivery)
 	}
@@ -361,9 +383,9 @@ func (a *App) SubmitReview(ctx context.Context, token string, in ReviewInput) (*
 	}
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `INSERT INTO reviews (branch_id, order_id, rating, taste, packaging, delivery, comment, display_name)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (order_id) DO NOTHING RETURNING id`,
-			o.BranchID, o.ID, in.Rating, taste, packaging, delivery, in.Comment, a.reviewerName(o.CustomerPhone)).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO reviews (branch_id, order_id, rating, taste, packaging, delivery, speed, service, comment,
+			display_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (order_id) DO NOTHING RETURNING id`,
+			o.BranchID, o.ID, in.Rating, taste, packaging, delivery, speed, served, in.Comment, a.reviewerName(o.CustomerPhone)).Scan(&id)
 		if isNoRows(err) {
 			return Err(http.StatusConflict, "ALREADY_REVIEWED", "this order was already reviewed")
 		}

@@ -90,11 +90,26 @@ func scanLicenceRule(r pgx.Row) (*LicenceRule, error) {
 	return &x, nil
 }
 
+// ruleForSQL is a rule (lr) a store (b) must meet: one for its kind of
+// store, or the parcel forwarders' when it sends parcels (docs/PARCEL_DESIGN.md
+// §6.1); its country's, or the one for every country (*) when its country
+// has none of that kind. A country's rule, on or off, stands in for the one
+// for every country: turned off, the country asks nothing.
+const ruleForSQL = `lr.active AND (lr.industry = b.business_type OR (lr.industry = 'parcel' AND 'parcel' = ANY (b.service_modes)))
+	AND (lr.country_code = upper(b.country_code) OR (lr.country_code = '*' AND NOT EXISTS (SELECT 1 FROM licence_rules lc
+		WHERE lc.industry = lr.industry AND lc.country_code = upper(b.country_code))))`
+
+// unverifiedSQL: the store (b) has not got the rule (lr) checked.
+const unverifiedSQL = `NOT EXISTS (SELECT 1 FROM branch_licences bl WHERE bl.branch_id = b.id AND bl.rule_id = lr.id AND bl.status = 'verified')`
+
 // licensedSQL is a store (b) that needs no licence, or has its licences
 // checked: the marketplace and the plaza list only these.
-const licensedSQL = `NOT EXISTS (SELECT 1 FROM licence_rules lr WHERE lr.active AND lr.country_code = upper(b.country_code)
-	AND lr.industry = b.business_type AND NOT EXISTS (SELECT 1 FROM branch_licences bl
-		WHERE bl.branch_id = b.id AND bl.rule_id = lr.id AND bl.status = 'verified'))`
+const licensedSQL = `NOT EXISTS (SELECT 1 FROM licence_rules lr WHERE ` + ruleForSQL + ` AND ` + unverifiedSQL + `)`
+
+// parcelCheckedSQL is a store (b) whose parcel side needs no check or was
+// checked: the parcel comparison lists only these, and only these sell
+// stored value (§6.1, Q15).
+const parcelCheckedSQL = `NOT EXISTS (SELECT 1 FROM licence_rules lr WHERE lr.industry = 'parcel' AND ` + ruleForSQL + ` AND ` + unverifiedSQL + `)`
 
 // LicenceRules lists the platform's rules.
 func (a *App) LicenceRules(ctx context.Context) ([]*LicenceRule, error) {
@@ -121,9 +136,9 @@ func (a *App) SaveLicenceRule(ctx context.Context, id int64, in LicenceRule, act
 	in.CountryCode = strings.ToUpper(strings.TrimSpace(in.CountryCode))
 	in.Name, in.NameEn = strings.TrimSpace(in.Name), strings.TrimSpace(in.NameEn)
 	switch {
-	case !countryRe.MatchString(in.CountryCode):
-		return nil, ErrValidation("the country is two letters")
-	case industryByKey(in.Industry) == nil:
+	case !countryRe.MatchString(in.CountryCode) && in.CountryCode != "*":
+		return nil, ErrValidation("the country is two letters, or * for every country")
+	case industryByKey(in.Industry) == nil && in.Industry != "parcel":
 		return nil, ErrValidation("not a service industry")
 	case in.Name == "" || len([]rune(in.Name)) > 60 || len([]rune(in.NameEn)) > 100:
 		return nil, ErrValidation("the name is 1 to 60 characters")
@@ -254,10 +269,10 @@ func (a *App) StoreLicences(ctx context.Context, branchID int64) ([]LicenceNeed,
 	return out, nil
 }
 
-// storeRules are the active rules for a store's country and kind.
+// storeRules are the active rules for a store's country and kind (ruleForSQL).
 func storeRules(ctx context.Context, q Querier, branchID int64) ([]*LicenceRule, error) {
-	rows, err := q.Query(ctx, `SELECT `+licenceRuleCols+` FROM licence_rules lr WHERE lr.active AND EXISTS (SELECT 1 FROM branches b
-		WHERE b.id=$1 AND lr.country_code = upper(b.country_code) AND lr.industry = b.business_type) ORDER BY lr.id`, branchID)
+	rows, err := q.Query(ctx, `SELECT `+licenceRuleCols+` FROM licence_rules lr WHERE EXISTS (SELECT 1 FROM branches b
+		WHERE b.id=$1 AND `+ruleForSQL+`) ORDER BY lr.id`, branchID)
 	if err != nil {
 		return nil, err
 	}

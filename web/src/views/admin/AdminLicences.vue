@@ -10,7 +10,7 @@ import { clockOf, type BranchLicence, type LicenceRule } from '../../service'
 import '../signup/signupStrings'
 
 extend({
-  'ad.lc.hint': ['按国家给服务类店铺设执照要求。要求了的，店铺提交后要平台核对，核对前不出现在商城和广场（店铺自己的页面照常接受预约）。', 'Set what each country asks of service stores. Where a licence is asked for, the platform checks what the store sends; until then the store is not in the marketplace or the plaza (its own page still takes bookings).'],
+  'ad.lc.hint': ['按国家给服务类店铺和快递集运商家设执照要求。要求了的，店铺提交后要平台核对，核对前不出现在商城和广场（店铺自己的页面照常接受预约）；集运商家核对前也不进“寄快递”比价页、不能卖储值。', 'Set what each country asks of service stores and parcel forwarders. Where a licence is asked for, the platform checks what the store sends; until then the store is not in the marketplace or the plaza (its own page still takes bookings); a forwarder is not in the parcel comparison and sells no stored value either.'],
   'ad.lc.tab_todo': ['待核对', 'To check'], 'ad.lc.tab_done': ['已处理', 'Done'], 'ad.lc.tab_rules': ['要求', 'Rules'],
   'ad.lc.none': ['没有要核对的执照', 'No licences to check'],
   'ad.lc.store': ['店铺', 'Store'], 'ad.lc.rule': ['要求', 'Rule'], 'ad.lc.answers': ['填写', 'Filled in'], 'ad.lc.when': ['提交时间', 'Sent'],
@@ -24,10 +24,12 @@ extend({
   'ad.lc.hours': ['营业时间限制（选填）', 'Opening hours allowed (optional)'], 'ad.lc.from': ['最早开门', 'Earliest opening'], 'ad.lc.to': ['最晚关门', 'Latest closing'],
   'ad.lc.active': ['生效', 'In force'], 'ad.lc.new': ['新增要求', 'Add a rule'], 'ad.lc.save': ['保存', 'Save'], 'ad.lc.cancel': ['取消', 'Cancel'],
   'ad.lc.edit': ['编辑', 'Edit'], 'ad.lc.delete': ['删除', 'Delete'], 'ad.lc.delete_q': ['删除这条要求？店铺已提交的执照一起删除。', 'Delete this rule? What stores sent for it goes too.'],
-  'ad.lc.no_rules': ['还没有要求', 'No rules yet'], 'ad.lc.off': ['未生效', 'Not in force'],
+  'ad.lc.no_rules': ['还没有要求', 'No rules yet'],
+  'ad.lc.any': ['全部国家', 'Every country'], 'ad.lc.any_hint': ['填 * 表示全部国家；某国自己有这个行业的要求时，用该国的', '* means every country; a country\'s own rule for the industry takes its place'], 'ad.lc.off': ['未生效', 'Not in force'],
 })
 
-const INDUSTRIES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'fitness', 'tutor', 'service']
+// parcel: a forwarder (快递集运, docs/PARCEL_DESIGN.md §6.1), checked before the mall and stored value
+const INDUSTRIES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'fitness', 'tutor', 'service', 'parcel']
 const indName = (k: string) => has('su.t.' + k) ? t('su.t.' + k) : k
 const tab = ref<'todo' | 'done' | 'rules'>('todo')
 const list = ref<BranchLicence[]>([]), rules = ref<LicenceRule[]>([]), error = ref(''), busy = ref(false)
@@ -116,7 +118,7 @@ const dropRule = (r: LicenceRule) => { if (confirm(t('ad.lc.delete_q'))) void ru
           <thead><tr><th>{{ t('ad.lc.country') }}</th><th>{{ t('ad.lc.industry') }}</th><th>{{ t('ad.lc.name') }}</th><th>{{ t('ad.lc.fields') }}</th><th>{{ t('ad.lc.hours') }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in rules" :key="r.id" data-testid="lc-rule" :class="{ off: !r.active }">
-              <td><b>{{ r.country_code }}</b></td><td>{{ indName(r.industry) }}</td>
+              <td><b>{{ r.country_code === '*' ? t('ad.lc.any') : r.country_code }}</b></td><td>{{ indName(r.industry) }}</td>
               <td>{{ pick(r.name, r.name_en) }}<span v-if="!r.active" class="muted small"> · {{ t('ad.lc.off') }}</span></td>
               <td class="small">{{ r.fields.map(f => pick(f.label, f.label_en)).join('、') }}<template v-if="r.photo"> · {{ t('ad.lc.photo') }}</template></td>
               <td class="small">{{ r.open_from !== null ? clockOf(r.open_from) + '–' + clockOf(r.open_to ?? 1440) : '—' }}</td>
@@ -129,7 +131,8 @@ const dropRule = (r: LicenceRule) => { if (confirm(t('ad.lc.delete_q'))) void ru
       </div>
       <form v-if="editing" class="card stack" data-testid="lc-rule-form" @submit.prevent="saveRule">
         <div class="lc-grid">
-          <label class="field"><span>{{ t('ad.lc.country') }}</span><input v-model="editing.country_code" maxlength="2" placeholder="SG" required style="text-transform:uppercase" data-testid="lc-rule-cc" /></label>
+          <label class="field"><span>{{ t('ad.lc.country') }}</span><input v-model="editing.country_code" maxlength="2" placeholder="SG" required style="text-transform:uppercase" data-testid="lc-rule-cc" />
+            <small class="muted">{{ t('ad.lc.any_hint') }}</small></label>
           <label class="field"><span>{{ t('ad.lc.industry') }}</span><select v-model="editing.industry" data-testid="lc-rule-industry"><option v-for="k in INDUSTRIES" :key="k" :value="k">{{ indName(k) }}</option></select></label>
           <label class="field"><span>{{ t('ad.lc.name') }}</span><input v-model="editing.name" maxlength="60" required data-testid="lc-rule-name" /></label>
           <label class="field"><span>{{ t('ad.lc.name_en') }}</span><input v-model="editing.name_en" maxlength="100" /></label>

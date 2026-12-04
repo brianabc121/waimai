@@ -18,5 +18,11 @@ extend({
   'jy.promo.lines': ['适用线路（不勾就是全部线路）', 'Lines (none ticked: every line)'],
   'jy.promo.all_lines': ['全部线路', 'Every line'],
   'jy.promo.free_fee': ['免上门费', 'Free delivery to the door'],
+  // reviews of a shipment (§4.8)
+  'jy.rv.title': ['评价', 'Reviews'],
+  'jy.rv.speed': ['时效', 'Speed'],
+  'jy.rv.packing': ['包装', 'Packing'],
+  'jy.rv.service': ['服务', 'Service'],
+  'jy.sh.entry': ['寄快递', 'Send parcels'],
   'jy.c.store_entry': ['集运：拿仓库地址、预报、申请打包', 'Parcels: warehouse address, forecasts, packing'],
 })

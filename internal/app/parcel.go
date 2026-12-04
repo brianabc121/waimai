@@ -264,6 +264,13 @@ type ParcelLine struct {
 	// Dips are the tier ends past which a little more weight costs less
 	// (JY4): the store is warned, nothing is refused.
 	Dips []int64 `json:"dips"`
+	// For customers (docs/PARCEL_DESIGN.md §4.1, §4.2): how it really went
+	// the last 90 days, and the next time it leaves.
+	Stats *ParcelLineStats `json:"stats,omitempty"`
+	Next  *Departure       `json:"next,omitempty"`
+	// Refs are what a few weights (or sizes, by volume) come to on the line,
+	// priced as the packing desk does (the store's page, §4.2).
+	Refs []LineRef `json:"refs,omitempty"`
 }
 
 const lineCols = `l.id, l.warehouse_id, w.name, l.name, l.name_en, l.mode, l.days_min, l.days_max, l.depart_days,
@@ -297,9 +304,6 @@ func scanLine(row interface{ Scan(...any) error }) (*ParcelLine, error) {
 	l.Dips = l.Plan.TierDips()
 	return l, nil
 }
-
-// Words a line may not say about clearing customs (§6.3).
-var customsBanned = []string{"灰清", "包过", "免查验", "免检", "走私", "不用报关", "不报关", "双清包过"}
 
 func (l *ParcelLine) clean() error {
 	l.Name, l.NameEn, l.Customs = strings.TrimSpace(l.Name), strings.TrimSpace(l.NameEn), strings.TrimSpace(l.Customs)
@@ -342,10 +346,9 @@ func (l *ParcelLine) clean() error {
 			return ErrValidation("invalid day of the week")
 		}
 	}
-	for _, w := range customsBanned {
-		if strings.Contains(l.Name+l.NameEn+l.Customs+l.FixedName, w) {
-			return Err(http.StatusUnprocessableEntity, "WORDING_BANNED", "a line may not promise to get around customs: "+w)
-		}
+	// an example line comes without prices: it is turned on once priced
+	if l.Active && !planPriced(l.Plan) {
+		return Err(http.StatusUnprocessableEntity, "LINE_UNPRICED", "fill in the prices before turning the line on")
 	}
 	if l.FixedFee > 0 && l.FixedName == "" {
 		l.FixedName = "清关操作费"
@@ -415,6 +418,10 @@ func lineOf(ctx context.Context, q Querier, branchID, id int64) (*ParcelLine, er
 // from now on: a shipment already quoted keeps its own (JY9).
 func (a *App) SaveParcelLine(ctx context.Context, branchID, id int64, in ParcelLine, actor Actor) (*ParcelLine, error) {
 	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	// no grey clearance on the platform (§6.3, Q17)
+	if err := a.checkParcelWords(ctx, in.Name, in.NameEn, in.Customs, in.FixedName); err != nil {
 		return nil, err
 	}
 	var out *ParcelLine

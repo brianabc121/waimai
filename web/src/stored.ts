@@ -244,6 +244,7 @@ extend({
   // the customer's balance page
   'sv.me.entries': ['储值明细', 'Stored value history'],
   // errors
+  'sv.err.PARCEL_UNCHECKED': ['平台核对过资料以后才能卖储值：在“集运设置 → 平台核对”交资料', 'Stored value is sold once the platform has checked the store: send the details under Parcel settings → Platform check'],
   'sv.err.STORED_OFF': ['平台还没有在这个国家或地区开通储值', 'Stored value is not available in this country'],
   'sv.err.STORED_TERMS': ['请店主先在“营销活动”页开通充值送', 'The owner has to turn on top-ups on the Marketing page first'],
   'sv.err.STORED_CAMPAIGN_OVERLAP': ['同一时间只能有一个进行中的充值送活动', 'Only one top-up offer can run at a time'],

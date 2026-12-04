@@ -51,6 +51,8 @@ type OrderCard struct {
 	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.9).
 	Parcel *ParcelCard `json:"parcel,omitempty"`
 	id     int64
+	// done: when the order was completed, for a shipment's review window
+	done *time.Time
 }
 
 // ParcelCard is a parcel order as the customer's list shows it: the line,
@@ -179,6 +181,7 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 		}
 		c.CanReview = !c.Reviewed && (c.DisplayStatus == "delivered" || c.DisplayStatus == "picked_up") &&
 			completedAt != nil && time.Since(*completedAt) < reviewWindow
+		c.done = completedAt
 		if svcStatus != nil && svcFrom != nil && svcTo != nil {
 			c.Service = &ServiceCard{Status: *svcStatus, StartsAt: *svcFrom, EndsAt: *svcTo, Guests: guests, Staff: []string{}}
 			c.DisplayStatus = "svc_" + *svcStatus
@@ -561,7 +564,8 @@ func (a *App) parcelCards(ctx context.Context, out *OrderCardPage, idx map[int64
 		c := &out.Orders[idx[id]]
 		c.Parcel = &pc
 		c.DisplayStatus = parcelStatus(acceptance, fulfillment, status, claimed, expired)
-		c.CanReview = false
+		// a shipment taken is reviewed for speed, packing and service (§4.8)
+		c.CanReview = !c.Reviewed && c.DisplayStatus == "parcel_done" && c.done != nil && time.Since(*c.done) < reviewWindow
 		if c.DisplayStatus != "parcel_at_point" {
 			pc.PickupCode = ""
 		}

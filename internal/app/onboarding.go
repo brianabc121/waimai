@@ -125,6 +125,9 @@ type guideData struct {
 	// a parcel forwarder: a warehouse, a line, a way to hand over (a
 	// pickup point or a delivery area), a shipment asked for (the try)
 	warehouse, lines, handover, shipped bool
+	// the platform's check of a forwarder (docs/PARCEL_DESIGN.md §6.1):
+	// one is asked of it, it was checked, it is waiting to be
+	checkAsked, checked, checkWaiting bool
 }
 
 func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, error) {
@@ -158,13 +161,17 @@ func readGuideData(ctx context.Context, q Querier, branchID int64) (guideData, e
 		EXISTS (SELECT 1 FROM parcel_lines l WHERE l.branch_id = b.id AND l.active),
 		EXISTS (SELECT 1 FROM parcel_points p WHERE p.branch_id = b.id AND p.active)
 			OR EXISTS (SELECT 1 FROM delivery_zones z WHERE z.branch_id = b.id AND z.active AND z.polygon IS NOT NULL),
-		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'parcel')
+		EXISTS (SELECT 1 FROM orders o WHERE o.branch_id = b.id AND o.kind = 'parcel'),
+		EXISTS (SELECT 1 FROM licence_rules lr WHERE lr.industry = 'parcel' AND `+ruleForSQL+`),
+		`+parcelCheckedSQL+`,
+		EXISTS (SELECT 1 FROM licence_rules lr JOIN branch_licences bl ON bl.rule_id = lr.id AND bl.branch_id = b.id
+			WHERE lr.industry = 'parcel' AND bl.status = 'pending' AND `+ruleForSQL+`)
 		FROM branches b LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.id = $1`, branchID).
 		Scan(&d.hasZone, &d.hasLogo, &d.hasCover, &d.goods, &d.tables, &d.accepted, &d.waiting,
 			&d.staff, &d.rider, &d.app, &d.platforms, &d.promoOn, &d.posted, &d.grouped, &d.jobs,
 			&d.services, &d.people, &d.rooms, &d.booked, &d.bookedWaiting,
-			&d.warehouse, &d.lines, &d.handover, &d.shipped)
+			&d.warehouse, &d.lines, &d.handover, &d.shipped, &d.checkAsked, &d.checked, &d.checkWaiting)
 	if isNoRows(err) {
 		return d, ErrNotFound
 	}
@@ -245,18 +252,33 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 		// a store that sells goods and forwards parcels (a supermarket that is a pickup point too)
 		more = append(more, step("warehouse", d.warehouse, false), step("lines", d.lines, false),
 			step("handover", d.handover, false))
+		if d.checkAsked {
+			more = append(more, parcelCheckStep(d, step))
+		}
 	}
 	return steps, more, modes
+}
+
+// parcelCheckStep is the platform's check of a forwarder: not needed to
+// open, needed to be in the mall and the comparison (docs/PARCEL_DESIGN.md §6.1).
+func parcelCheckStep(d guideData, step func(string, bool, bool) GuideStep) GuideStep {
+	s := step("check", d.checked, false)
+	s.Waiting = !d.checked && d.checkWaiting
+	return s
 }
 
 // parcelGuide is the guide of a store that only forwards parcels
 // (docs/PARCEL_DESIGN.md §5.1): where it is, its pictures, the warehouse in
 // China, a line with its prices, how the boxes are handed over (a pickup
-// point or a delivery area), trying a shipment and opening.
+// point or a delivery area), the platform's check (where its country asks
+// for one), trying a shipment and opening.
 func parcelGuide(b *Branch, d guideData, step func(string, bool, bool) GuideStep) []GuideStep {
-	return []GuideStep{step("place", b.Lat != nil, true), step("images", d.hasLogo && d.hasCover, true),
-		step("warehouse", d.warehouse, true), step("lines", d.lines, true), step("handover", d.handover, true),
-		step("try", d.shipped, false), step("open", b.OpenedAt != nil, false)}
+	out := []GuideStep{step("place", b.Lat != nil, true), step("images", d.hasLogo && d.hasCover, true),
+		step("warehouse", d.warehouse, true), step("lines", d.lines, true), step("handover", d.handover, true)}
+	if d.checkAsked {
+		out = append(out, parcelCheckStep(d, step))
+	}
+	return append(out, step("try", d.shipped, false), step("open", b.OpenedAt != nil, false))
 }
 
 // serviceGuide is the guide of a store that only sells services
@@ -483,7 +505,7 @@ var guideStepNames = map[string][2]string{
 	"people": {"服务人员和排班", "staff and their hours"}, "rules": {"预约规则", "booking rules"},
 	// a parcel forwarder (docs/PARCEL_DESIGN.md §5.1)
 	"warehouse": {"国内仓", "warehouse in China"}, "lines": {"线路和价格", "lines and prices"},
-	"handover": {"自提点或配送范围", "pickup point or delivery area"},
+	"handover": {"自提点或配送范围", "pickup point or delivery area"}, "check": {"平台核对", "the platform's check"},
 }
 
 // guideReminderText is the message: what is left, in Chinese and English.

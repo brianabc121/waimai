@@ -387,6 +387,20 @@ func (a *App) mallURLs(ctx context.Context, origin string) ([]smURL, error) {
 		}
 	}
 	home.Alts = alternates(home.Loc, indexLangs(countries, nil))
+	// 寄快递 (docs/PARCEL_DESIGN.md §4.1): the comparison and each country with forwarders
+	ship, err := shipCountries(ctx, a.DB)
+	if err != nil {
+		return nil, err
+	}
+	if len(ship) > 0 {
+		codes := []string{}
+		for _, c := range ship {
+			codes = append(codes, c.Code)
+			u := origin + "/ship/" + strings.ToLower(c.Code)
+			places = append(places, smURL{Loc: u, Alts: alternates(u, indexLangs([]string{c.Code}, nil))})
+		}
+		places = append(places, smURL{Loc: origin + "/ship", Alts: alternates(origin+"/ship", indexLangs(codes, nil))})
+	}
 	return append([]smURL{home}, places...), nil
 }
 
