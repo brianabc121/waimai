@@ -237,6 +237,9 @@ type BookingInput struct {
 	AddressNote string   `json:"address_note"`
 	Lat         *float64 `json:"lat"`
 	Lng         *float64 `json:"lng"`
+	// class: a seat of a class session (§5.11), set by the server; the
+	// seat's line is the session's, and takes no time of its own
+	class *classPlan
 }
 
 // BookingEstimate is what a booking will cost, as the confirmation shows it.
@@ -848,7 +851,13 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 	if err != nil {
 		return 0, err
 	}
-	bk, lines, _, err := prepareBooking(ctx, tx, b, in, customer, 0)
+	var bk *bookBook
+	var lines []svcLine
+	if in.class != nil {
+		bk, lines, err = classLines(ctx, tx, b, in, customer)
+	} else {
+		bk, lines, _, err = prepareBooking(ctx, tx, b, in, customer, 0)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -883,7 +892,9 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 			plan = append(plan, l.plan)
 		}
 	}
-	keepBusy(plan)
+	if in.class == nil {
+		keepBusy(plan)
+	}
 	channel := "web"
 	var placedBy, memberID *int64
 	source := ""
@@ -920,6 +931,11 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 	}
 	if err := saveHome(ctx, tx, orderID, home); err != nil {
 		return 0, err
+	}
+	if in.class != nil {
+		if _, err := tx.Exec(ctx, `UPDATE orders SET class_session_id=$2 WHERE id=$1`, orderID, in.class.ID); err != nil {
+			return 0, err
+		}
 	}
 	day := in.Start.In(b.location()).Format("2006-01-02")
 	if err := stampOrder(ctx, tx, orderID, orderNo{Type: typ, BizDate: day}, ""); err != nil {
@@ -989,7 +1005,11 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 		return 0, err
 	}
 	if !in.WalkIn {
-		if err := a.notifyCustomer(ctx, tx, orderID, "svc_"+status); err != nil {
+		event := "svc_" + status
+		if in.class != nil && in.class.promoted {
+			event = "svc_class_in" // off the waitlist (§5.11)
+		}
+		if err := a.notifyCustomer(ctx, tx, orderID, event); err != nil {
 			return 0, err
 		}
 		if err := a.pushLineStaff(ctx, tx, orderID, "booked", nil); err != nil {

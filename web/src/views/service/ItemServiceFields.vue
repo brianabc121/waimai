@@ -2,7 +2,9 @@
 // A service's own parts in the item editor (docs/BOOKING_DESIGN.md §5.1): its
 // length in three parts, the tidying after, online or desk only, a fixed or
 // "from" price, how many people it takes, the fee for asking for someone,
-// the price of each level, who does it and the kinds of room it takes.
+// the price of each level, who does it and the kinds of room it takes. A
+// class (§5.11) is booked as a seat of a session on the timetable: one
+// length, one price, the teacher and the room picked when it is put on.
 // The levels, people and rooms come from the schedule; when they cannot be
 // read (the platform back office) what the item has is kept as it is.
 import { computed, onMounted, ref } from 'vue'
@@ -13,6 +15,7 @@ import type { ResourceKind, ServiceStaff, StaffLevel } from '../../service'
 import { sellsHome } from '../../session'
 import './svcStrings'
 import './homeStrings'
+import './classStrings'
 
 const props = defineProps<{ base: string; cur: string; price: number }>()
 const s = defineModel<ServiceSpec>({ required: true })
@@ -40,6 +43,15 @@ function toggle(list: 'staff_ids' | 'room_kinds', id: number) {
 // where it is done (§5.9), asked only of a store that comes to homes
 const whereOn = computed(() => sellsHome() || (!!s.value.where && s.value.where !== 'visit'))
 const where = computed({ get: () => s.value.where || 'visit', set: (v: 'visit' | 'home' | 'both') => { s.value.where = v } })
+// how it is booked: by time, or as a seat of a class's session; a table by the time keeps its own
+const shape = computed({ get: () => s.value.book_shape || 'slot', set: (v: 'slot' | 'timed' | 'class') => {
+  s.value.book_shape = v
+  if (v === 'class') {
+    s.value.dur_wait = 0; s.value.dur_do2 = 0; s.value.price_from = false; s.value.level_prices = []
+    if (s.value.staff_need > 1) s.value.staff_need = 1
+  }
+} })
+const isClass = computed(() => shape.value === 'class')
 const chosenFee = computed({
   get: () => s.value.chosen_fee == null ? '' : String(toMajor(s.value.chosen_fee)),
   set: (v: string) => { s.value.chosen_fee = v === '' || !Number.isFinite(Number(v)) ? null : toMinor(Number(v)) },
@@ -49,26 +61,29 @@ const chosenFee = computed({
 <template>
   <section class="svc" data-testid="item-service">
     <h3>{{ t('bk.it.title') }}</h3>
+    <label v-if="shape !== 'timed'" class="field"><span>{{ t('cl.it.shape') }}</span><select v-model="shape" data-testid="item-shape">
+      <option value="slot">{{ t('cl.it.slot') }}</option><option value="class">{{ t('cl.it.class') }}</option></select></label>
+    <div v-if="isClass" class="muted small">{{ t('cl.it.class_hint') }}</div>
     <div class="durs">
       <label class="field"><span>{{ t('bk.it.do') }}</span><input v-model.number="s.dur_do" type="number" min="1" max="720" required data-testid="item-dur-do" /></label>
-      <label class="field"><span>{{ t('bk.it.wait') }}</span><input v-model.number="s.dur_wait" type="number" min="0" max="720" data-testid="item-dur-wait" /></label>
-      <label class="field"><span>{{ t('bk.it.do2') }}</span><input v-model.number="s.dur_do2" type="number" min="0" max="720" data-testid="item-dur-do2" /></label>
+      <label v-if="!isClass" class="field"><span>{{ t('bk.it.wait') }}</span><input v-model.number="s.dur_wait" type="number" min="0" max="720" data-testid="item-dur-wait" /></label>
+      <label v-if="!isClass" class="field"><span>{{ t('bk.it.do2') }}</span><input v-model.number="s.dur_do2" type="number" min="0" max="720" data-testid="item-dur-do2" /></label>
       <label class="field"><span>{{ t('bk.it.buffer') }}</span><input v-model.number="s.buffer_min" type="number" min="0" max="120" /></label>
     </div>
     <div class="muted small">{{ t('bk.it.length', { n: total }) }} {{ t('bk.it.wait_hint') }}</div>
     <div class="row wrap">
       <label class="check"><input v-model="s.online_bookable" type="checkbox" data-testid="item-online" />{{ t('bk.it.online') }}</label>
-      <label class="check"><input v-model="s.price_from" type="checkbox" data-testid="item-price-from" />{{ t('bk.it.price_from', { p: money(toMinor(price || 0), cur) }) }}</label>
+      <label v-if="!isClass" class="check"><input v-model="s.price_from" type="checkbox" data-testid="item-price-from" />{{ t('bk.it.price_from', { p: money(toMinor(price || 0), cur) }) }}</label>
     </div>
     <div class="grid2">
       <label class="field"><span>{{ t('bk.it.need') }}</span><select v-model.number="s.staff_need">
-        <option :value="1">{{ t('bk.it.need1') }}</option><option :value="2">{{ t('bk.it.need2') }}</option><option :value="0">{{ t('bk.it.need0') }}</option></select></label>
-      <label class="field"><span>{{ t('bk.it.chosen_fee') }} ({{ cur }})</span><input v-model="chosenFee" inputmode="decimal" :placeholder="t('bk.it.chosen_fee_ph')" data-testid="item-chosen-fee" /></label>
+        <option :value="1">{{ t('bk.it.need1') }}</option><option v-if="!isClass" :value="2">{{ t('bk.it.need2') }}</option><option :value="0">{{ t('bk.it.need0') }}</option></select></label>
+      <label v-if="!isClass" class="field"><span>{{ t('bk.it.chosen_fee') }} ({{ cur }})</span><input v-model="chosenFee" inputmode="decimal" :placeholder="t('bk.it.chosen_fee_ph')" data-testid="item-chosen-fee" /></label>
       <label v-if="whereOn" class="field"><span>{{ t('hv.it.where') }}</span><select v-model="where" data-testid="item-where">
         <option value="visit">{{ t('hv.it.visit') }}</option><option value="home">{{ t('hv.it.home') }}</option><option value="both">{{ t('hv.it.both') }}</option></select></label>
     </div>
     <div v-if="whereOn && where !== 'visit'" class="muted small">{{ t('hv.it.hint') }}</div>
-    <div v-if="levels?.length" class="field" data-testid="item-level-prices"><span>{{ t('bk.it.levels') }} ({{ cur }})</span>
+    <div v-if="levels?.length && !isClass" class="field" data-testid="item-level-prices"><span>{{ t('bk.it.levels') }} ({{ cur }})</span>
       <div class="lvp">
         <label v-for="l in levels" :key="l.id"><b>{{ pick(l.name, l.name_en) }}</b>
           <input :value="levelPrice(l.id)" type="number" min="0" step="0.01" :placeholder="String(price || 0)" @input="setLevelPrice(l.id, ($event.target as HTMLInputElement).value)" /></label>

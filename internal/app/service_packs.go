@@ -1007,8 +1007,10 @@ func packRefundQuote(ctx context.Context, q Querier, b *Branch, packID int64, re
 	var uses, left int
 	var status, currency string
 	var paidAt *time.Time
+	// a use a late cancel or a missed class took counts as used (W24)
 	if err := q.QueryRow(ctx, `SELECT c.price, c.principal_left, c.uses, c.uses_left, c.status, c.currency, c.paid_at,
 			COALESCE((SELECT sum(u.value) FROM pack_uses u WHERE u.pack_id = c.id AND u.returned_at IS NULL), 0)
+			+ COALESCE((SELECT sum(f.principal) FROM pack_forfeits f WHERE f.pack_id = c.id AND f.returned_at IS NULL), 0)
 		FROM customer_packs c WHERE c.id=$1 AND c.branch_id=$2`, packID, b.ID).Scan(&price, &principal, &uses, &left, &status,
 		&currency, &paidAt, &used); isNoRows(err) {
 		return nil, ErrNotFound
@@ -1187,6 +1189,12 @@ type ReconPacks struct {
 	Kept      int64 `json:"kept"`
 	// Returned is the value of uses given back to cards by refunds.
 	Returned int64 `json:"returned"`
+	// Forfeits are the uses late cancels and missed classes took (课包违约,
+	// not takings), Unforfeits those given back; by the day they happened.
+	Forfeits      int   `json:"forfeits"`
+	ForfeitAmount int64 `json:"forfeit_amount"`
+	Unforfeits    int   `json:"unforfeits"`
+	UnforfeitAmt  int64 `json:"unforfeit_amount"`
 }
 
 func packRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconPacks) error {
@@ -1214,9 +1222,20 @@ func packRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w
 		Scan(&out.Sold, &out.SoldPaid, &out.Cash, &out.Card, &out.Online); err != nil {
 		return err
 	}
-	return q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(c.refund_paid), 0),
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(c.refund_paid), 0),
 			COALESCE(sum(c.refund_paid) FILTER (WHERE c.refund_pay_type = 'cash'), 0), COALESCE(sum(c.refund_kept), 0)
 		FROM customer_packs c JOIN branches b ON b.id = c.branch_id
 		WHERE c.branch_id = $1 AND c.refunded_at IS NOT NULL AND `+w.in("c.refunded_at"), branchID, w.from, w.to).
-		Scan(&out.Refunds, &out.PaidOut, &out.PaidCash, &out.Kept)
+		Scan(&out.Refunds, &out.PaidOut, &out.PaidCash, &out.Kept); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(f.principal), 0)
+		FROM pack_forfeits f JOIN branches b ON b.id = f.branch_id
+		WHERE f.branch_id = $1 AND `+w.in("f.created_at"), branchID, w.from, w.to).Scan(&out.Forfeits, &out.ForfeitAmount); err != nil {
+		return err
+	}
+	return q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(f.principal), 0)
+		FROM pack_forfeits f JOIN branches b ON b.id = f.branch_id
+		WHERE f.branch_id = $1 AND f.returned_at IS NOT NULL AND `+w.in("f.returned_at"), branchID, w.from, w.to).
+		Scan(&out.Unforfeits, &out.UnforfeitAmt)
 }

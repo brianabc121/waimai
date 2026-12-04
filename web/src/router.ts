@@ -161,6 +161,8 @@ export const router = createRouter({
         { path: 'service-desk', component: () => import('./views/service/ServiceDeskView.vue') },
         { path: 'venues', component: () => import('./views/service/VenueView.vue') },
         { path: 'home-visits', component: () => import('./views/service/HomeVisitsView.vue') },
+        // the timetable of classes (课表, docs/SERVICE_DESIGN.md §5.11)
+        { path: 'classes', component: () => import('./views/service/ClassesView.vue') },
         { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },

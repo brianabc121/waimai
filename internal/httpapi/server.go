@@ -648,6 +648,7 @@ func (s *Server) Router() *gin.Engine {
 	s.translationRoutes(auth, admin)
 	s.optionTemplateRoutes(auth, admin)
 	s.serviceRoutes(api, auth)
+	s.classRoutes(api, auth)
 	s.serviceDeskRoutes(api, auth)
 	s.permRoutes(auth)
 	s.queueRoutes(api, auth)

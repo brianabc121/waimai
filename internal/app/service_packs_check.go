@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The session cards' rules (docs/BALANCE_CHECK.md W21–W24), checked with the
+// The session cards' rules (docs/BALANCE_CHECK.md W21–W25), checked with the
 // rest of the books by make balance-check, cmd/pricecheck and every night.
 
 // checkOrderPacks checks W22 on one order: what cards paid adds up from the
@@ -66,9 +66,11 @@ func checkOrderPacks(ctx context.Context, q Querier, orderID int64) []string {
 
 // checkPacks checks the cards against the books: every customer's card
 // principal at a store is what is left of their cards there (W21); every
-// card adds up: its price is what is left, what its uses took and what
-// giving it back took, and its uses likewise; it was booked when sold
-// (W23); a card given back paid by its reason (W24).
+// card adds up: its price is what is left, what its uses and the uses late
+// cancels and missed classes took, and what giving it back took, and its
+// uses likewise; it was booked when sold (W23); a card given back paid by
+// its reason (W24); every use a late cancel or a miss took was booked, and
+// the store's forfeits are what those uses took (W25).
 func checkPacks(ctx context.Context, q Querier) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
@@ -92,26 +94,28 @@ func checkPacks(ctx context.Context, q Querier) ([]string, error) {
 	// W23
 	if err := rowsEach(ctx, q, `SELECT c.id, c.status, c.price, c.principal_left, c.uses, c.uses_left,
 			c.refund_paid + c.refund_kept,
-			COALESCE(u.p, 0), COALESCE(u.n, 0),
+			COALESCE(u.p, 0), COALESCE(u.n, 0), COALESCE(f.p, 0), COALESCE(f.n, 0),
 			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
 				WHERE p.journal_id = c.buy_journal_id AND w.kind = 'pack_principal'), 0),
 			c.buy_journal_id IS NOT NULL
 		FROM customer_packs c
 		LEFT JOIN (SELECT pack_id, sum(principal) AS p, count(*)::int AS n FROM pack_uses WHERE returned_at IS NULL
 			GROUP BY pack_id) u ON u.pack_id = c.id
+		LEFT JOIN (SELECT pack_id, sum(principal) AS p, count(*)::int AS n FROM pack_forfeits WHERE returned_at IS NULL
+			GROUP BY pack_id) f ON f.pack_id = c.id
 		WHERE c.paid_at IS NOT NULL`, nil, func(r pgx.Rows) error {
-		var id, price, left, out, used, booked int64
-		var uses, usesLeft, n int
+		var id, price, left, out, used, lost, booked int64
+		var uses, usesLeft, n, nLost int
 		var status string
 		var hasBuy bool
-		if err := r.Scan(&id, &status, &price, &left, &uses, &usesLeft, &out, &used, &n, &booked, &hasBuy); err != nil {
+		if err := r.Scan(&id, &status, &price, &left, &uses, &usesLeft, &out, &used, &n, &lost, &nLost, &booked, &hasBuy); err != nil {
 			return err
 		}
-		if left+used+out != price {
-			fail("W23 card %d: price %d, left %d, uses took %d, given back %d", id, price, left, used, out)
+		if left+used+lost+out != price {
+			fail("W23 card %d: price %d, left %d, uses took %d, late cancels and misses %d, given back %d", id, price, left, used, lost, out)
 		}
-		if status != "refunded" && usesLeft+n != uses {
-			fail("W23 card %d: %d uses, %d left and %d used", id, uses, usesLeft, n)
+		if status != "refunded" && usesLeft+n+nLost != uses {
+			fail("W23 card %d: %d uses, %d left, %d used and %d lost", id, uses, usesLeft, n, nLost)
 		}
 		if (status == "used_up") != (usesLeft == 0 && status != "refunded") || (status == "used_up" && left != 0) {
 			fail("W23 card %d is %s with %d uses and %d left", id, status, usesLeft, left)
@@ -125,7 +129,8 @@ func checkPacks(ctx context.Context, q Querier) ([]string, error) {
 	}
 	// W24
 	if err := rowsEach(ctx, q, `SELECT c.id, c.refund_reason, c.price, c.refund_paid, c.refund_kept,
-			COALESCE((SELECT sum(u.value) FROM pack_uses u WHERE u.pack_id = c.id AND u.returned_at IS NULL), 0),
+			COALESCE((SELECT sum(u.value) FROM pack_uses u WHERE u.pack_id = c.id AND u.returned_at IS NULL), 0)
+			+ COALESCE((SELECT sum(f.principal) FROM pack_forfeits f WHERE f.pack_id = c.id AND f.returned_at IS NULL), 0),
 			-COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
 				WHERE p.journal_id = c.refund_journal_id AND w.kind = 'pack_principal'), 0),
 			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
@@ -142,7 +147,7 @@ func checkPacks(ctx context.Context, q Querier) ([]string, error) {
 		if reason == "customer" {
 			want = min(want, max(0, price-used))
 			if paid != want {
-				fail("W24 card %d given back for the customer's reasons paid %d, the price less what was used is %d", id, paid, want)
+				fail("W24 card %d given back for the customer's reasons paid %d, the price less what was used and lost is %d", id, paid, want)
 			}
 		} else if kept != 0 {
 			fail("W24 card %d given back (%s) kept %d", id, reason, kept)
@@ -150,6 +155,57 @@ func checkPacks(ctx context.Context, q Querier) ([]string, error) {
 		if out != paid+kept || cash != paid || claw != kept {
 			fail("W24 card %d: gave back %d (%d paid, %d kept), the books %d (%d, %d)", id, paid+kept, paid, kept, out, cash, claw)
 		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	// W25: each use a late cancel or a miss took has its journal, and the
+	// one giving it back its own; the seat was given up late or missed; the
+	// store's forfeits are what the uses still taken took
+	if err := rowsEach(ctx, q, `SELECT f.id, f.principal, f.returned_at IS NOT NULL, COALESCE(x.status, ''), f.reason,
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				JOIN wallet_journals j ON j.id = p.journal_id
+				WHERE p.journal_id = f.journal_id AND j.kind = 'pack_forfeit' AND w.kind = 'pack_principal'
+					AND w.branch_id = c.branch_id AND w.customer_id = c.customer_id), 0),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = f.journal_id AND w.kind = 'store_pack_forfeit'), 0),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				JOIN wallet_journals j ON j.id = p.journal_id
+				WHERE p.journal_id = f.return_journal_id AND j.kind = 'pack_unforfeit' AND w.kind = 'pack_principal'
+					AND w.branch_id = c.branch_id AND w.customer_id = c.customer_id), 0),
+			COALESCE((SELECT sum(p.amount) FROM wallet_postings p JOIN wallet_accounts w ON w.id = p.account_id
+				WHERE p.journal_id = f.return_journal_id AND w.kind = 'store_pack_forfeit'), 0)
+		FROM pack_forfeits f JOIN customer_packs c ON c.id = f.pack_id LEFT JOIN class_seats x ON x.id = f.seat_id`, nil,
+		func(r pgx.Rows) error {
+			var id, p, took, fund, back, unfund int64
+			var returned bool
+			var seat, reason string
+			if err := r.Scan(&id, &p, &returned, &seat, &reason, &took, &fund, &back, &unfund); err != nil {
+				return err
+			}
+			if took != -p || fund != p {
+				fail("W25 forfeit %d of %d: the books took %d from the card for %d", id, p, -took, fund)
+			}
+			if returned && (back != p || unfund != -p) {
+				fail("W25 forfeit %d of %d given back: the books gave %d back for %d", id, p, back, -unfund)
+			}
+			if !returned && seat != reason {
+				fail("W25 forfeit %d (%s) on a seat that is %q", id, reason, seat)
+			}
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+	if err := rowsEach(ctx, q, `SELECT COALESCE(w.branch_id, f.branch_id), COALESCE(w.balance, 0), COALESCE(f.p, 0)
+		FROM (SELECT branch_id, currency, balance FROM wallet_accounts WHERE kind = 'store_pack_forfeit') w
+		FULL JOIN (SELECT f.branch_id, c.currency, sum(f.principal) AS p FROM pack_forfeits f JOIN customer_packs c ON c.id = f.pack_id
+			WHERE f.returned_at IS NULL GROUP BY 1, 2) f ON f.branch_id = w.branch_id AND f.currency = w.currency
+		WHERE COALESCE(w.balance, 0) <> COALESCE(f.p, 0)`, nil, func(r pgx.Rows) error {
+		var branch, bal, p int64
+		if err := r.Scan(&branch, &bal, &p); err != nil {
+			return err
+		}
+		fail("W25 store %d: card forfeits %d, the uses taken %d", branch, bal, p)
 		return nil
 	}); err != nil {
 		return nil, err

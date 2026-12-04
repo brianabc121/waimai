@@ -214,6 +214,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/venues.cjs
       - name: "Home visits: booked at the customer's address with the fee for coming; the person sets off, arrives near the address, both call for help; the store's home visits page, the platform deals with a call"
         run: node -r ./e2e/patient-login.cjs e2e/home.cjs
+      - name: "Classes: a seat booked on the store's timetable; the owner's roster, a member added at the desk, a class of one seat; full, the waitlist, a seat given up goes to the first waiting; the teacher checks in on the work app; the class on the calendar"
+        run: node -r ./e2e/patient-login.cjs e2e/classes.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

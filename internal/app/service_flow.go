@@ -25,6 +25,8 @@ type lockedService struct {
 	BrandID   int64
 	Type      string
 	CheckedIn *time.Time
+	// ClassID: the order is a seat of a class session (§5.11)
+	ClassID *int64
 }
 
 func lockService(ctx context.Context, tx pgx.Tx, id int64) (*lockedService, error) {
@@ -35,8 +37,8 @@ func lockService(ctx context.Context, tx pgx.Tx, id int64) (*lockedService, erro
 	s := &lockedService{lockedOrder: o}
 	var kind string
 	if err := tx.QueryRow(ctx, `SELECT kind, COALESCE(service_status, ''), COALESCE(starts_at, created_at), customer_phone,
-		brand_id, order_type, checked_in_at FROM orders WHERE id=$1`, id).
-		Scan(&kind, &s.Status, &s.StartsAt, &s.Phone, &s.BrandID, &s.Type, &s.CheckedIn); err != nil {
+		brand_id, order_type, checked_in_at, class_session_id FROM orders WHERE id=$1`, id).
+		Scan(&kind, &s.Status, &s.StartsAt, &s.Phone, &s.BrandID, &s.Type, &s.CheckedIn, &s.ClassID); err != nil {
 		return nil, err
 	}
 	if kind != KindService {
@@ -574,6 +576,9 @@ func (a *App) MoveService(ctx context.Context, orderID int64, in MoveInput, acto
 		if in.ExpectedVersion != 0 && in.ExpectedVersion != s.Version {
 			return ErrVersion
 		}
+		if s.ClassID != nil {
+			return errClassNoMove
+		}
 		switch s.Status {
 		case SvcPending, SvcBooked:
 		case SvcArrived, SvcInService, SvcToPay:
@@ -605,6 +610,9 @@ func (a *App) MoveService(ctx context.Context, orderID int64, in MoveInput, acto
 
 // changeOpen says the guest may still change or cancel the booking themselves.
 func changeOpen(b *Branch, s *lockedService) bool {
+	if s.ClassID != nil {
+		return (s.Status == SvcPending || s.Status == SvcBooked) && time.Now().Before(s.StartsAt)
+	}
 	return (s.Status == SvcPending || s.Status == SvcBooked) &&
 		time.Now().Add(time.Duration(b.booking().ChangeMin)*time.Minute).Before(s.StartsAt)
 }
@@ -627,6 +635,9 @@ func (a *App) CustomerMoveService(ctx context.Context, token string, start time.
 		b, err := readBranch(ctx, tx, s.BranchID)
 		if err != nil {
 			return err
+		}
+		if s.ClassID != nil {
+			return errClassNoMove
 		}
 		if !changeOpen(b, s) {
 			return errChangeClosed
@@ -670,7 +681,14 @@ func (a *App) cancelService(ctx context.Context, tx pgx.Tx, s *lockedService, st
 		no_show_at=`+noShow+`, closed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, s.ID, status, by, reason); err != nil {
 		return err
 	}
-	return audit(ctx, tx, s.BranchID, s.ID, actor, "service."+status, map[string]any{"by": by, "reason": reason})
+	if err := audit(ctx, tx, s.BranchID, s.ID, actor, "service."+status, map[string]any{"by": by, "reason": reason}); err != nil {
+		return err
+	}
+	// a class seat given up or missed: late, a use of the card, the waitlist (§5.11)
+	if s.ClassID != nil {
+		return a.seatClosed(ctx, tx, s, status, by, actor)
+	}
+	return nil
 }
 
 // CancelService cancels a booking for the store: by is "customer" when the
@@ -781,7 +799,11 @@ func (a *App) UndoNoShow(ctx context.Context, orderID int64, actor Actor) error 
 		if err != nil {
 			return err
 		}
-		if err := a.retake(ctx, tx, b, s.ID); err != nil {
+		if s.ClassID != nil {
+			if err := a.seatBack(ctx, tx, s, actor); err != nil {
+				return err
+			}
+		} else if err := a.retake(ctx, tx, b, s.ID); err != nil {
 			return err
 		}
 		// a booked table is booked again (it never started)
@@ -1011,6 +1033,10 @@ func (a *App) checkIn(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServic
 	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET service_status='arrived', checked_in_at=now(), version=version+1,
 		updated_at=now() WHERE id=$1`, s.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE class_seats SET status='attended', changed_at=now() WHERE order_id=$1 AND status='booked'`,
+		s.ID); err != nil {
 		return err
 	}
 	if err := moneyEvent(ctx, tx, "service_arrived", 0, actor); err != nil {

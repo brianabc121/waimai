@@ -15,6 +15,7 @@ import TimedPlanForm from './TimedPlanForm.vue'
 import { planLine } from './venue'
 import './svcStrings2'
 import './homeStrings'
+import './classStrings'
 import '../../packs'
 
 const route = useRoute(), router = useRouter()
@@ -275,6 +276,11 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <template v-if="sellsHome()">
             <label>{{ t('hv.s.trip') }}<input v-model.number="rules.home_trip" type="number" min="0" max="240" data-testid="sch-home-trip" /></label>
             <label>{{ t('hv.s.lead') }}<input v-model.number="rules.home_lead_min" type="number" min="0" data-testid="sch-home-lead" /></label>
+          </template>
+          <template v-if="currentRole()?.classes">
+            <label :title="t('cl.s.wait_hint')">{{ t('cl.s.wait') }}<input v-model.number="rules.class_wait_min" type="number" min="0" max="10080" data-testid="sch-class-wait" /></label>
+            <label :title="t('cl.s.late_hint')">{{ t('cl.s.late') }}<input v-model.number="rules.class_late_min" type="number" min="0" max="10080" data-testid="sch-class-late" /></label>
+            <label class="chk wide" :title="t('cl.s.deduct_hint')"><input v-model="rules.class_deduct" type="checkbox" data-testid="sch-class-deduct" /> {{ t('cl.s.deduct') }}</label>
           </template>
           <label v-if="kinds.some(k => k.timed)">{{ t('vn.late') }}<select v-model="rules.timed_late" data-testid="sch-timed-late"><option value="">{{ t('vn.late_booked') }}</option><option value="arrival">{{ t('vn.late_arrival') }}</option></select></label>
           <label class="wide">{{ t('bk.r.notice') }}<textarea v-model="rules.notice" rows="3" maxlength="500" :placeholder="t('bk.r.notice_ph')"></textarea></label>

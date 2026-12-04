@@ -1,0 +1,117 @@
+// Texts of classes (课程名额, docs/SERVICE_DESIGN.md §5.11): the store's
+// timetable, the seats and the waitlist, a late cancel or a miss taking a use
+// of the guest's card, and the teacher's check-in on the workbench.
+import { extend } from '../../i18n'
+
+extend({
+  // a seat's state
+  'cl.st.booked': ['已约', 'Booked'], 'cl.st.waitlist': ['候补中', 'On the waitlist'], 'cl.st.attended': ['已签到', 'Checked in'],
+  'cl.st.cancelled': ['已取消', 'Cancelled'], 'cl.st.late_cancel': ['迟取消', 'Late cancel'], 'cl.st.no_show': ['缺席', 'Missed'],
+  'cl.st.wait_expired': ['候补没排上', 'Waitlist closed without a seat'],
+
+  // errors in the page's words
+  'cl.err.CLASS_NO_MOVE': ['课程名额不能改时间，请取消后改约别的场次', 'A class seat cannot move. Give it up and book another session'],
+  'cl.err.CLASS_CANCELLED': ['这节课已取消', 'This class was cancelled'],
+  'cl.err.CLASS_STARTED': ['这节课已经开始了', 'This class has started'],
+  'cl.err.CLASS_ALREADY': ['已经约过这节课了（或在候补里）', 'You have a seat or a waitlist place in this class already'],
+  'cl.err.CLASS_WAIT_CLOSED': ['候补已截止', 'The waitlist is closed'],
+  'cl.err.CLASS_FULL': ['这节课满了', 'This class is full'],
+  'cl.err.CLASS_SEATS': ['已约的人比这个名额多，不能改小', 'More seats are taken than that'],
+  'cl.err.CLASS_BY_SESSION': ['课程请在课表里选场次约', 'Book a class from its timetable'],
+  'cl.err.SLOT_TAKEN': ['老师或教室那时已有安排', 'The teacher or the room is taken then'],
+  'cl.err.TOO_EARLY': ['开课 15 分钟后才能记缺席', 'A guest can be marked missed 15 minutes after the start'],
+  'cl.err.TOO_FAR': ['这节课太远了，暂时不能约', 'This class is too far ahead to book'],
+  'cl.err.ITEM_UNAVAILABLE': ['这门课不能在网上约', 'This class cannot be booked online'],
+  'cl.err.PACK_REFUNDED': ['扣次用的卡已经退了，不能撤销', 'The card this use came from was given back already'],
+
+  // the store's timetable (商家“课表”)
+  'cl.d.nav': ['课表', 'Timetable'], 'cl.d.title': ['课表', 'Timetable'],
+  'cl.d.sub': ['开课前 {wait} 小时候补截止，开课前 {late} 小时内取消算迟取消。', 'The waitlist closes {wait} h before a class. Cancelling within {late} h counts as late.'],
+  'cl.d.deduct_on': ['迟取消和缺席扣一次卡。', 'A late cancel or a miss takes a use of the card.'],
+  'cl.d.deduct_off': ['迟取消和缺席不扣卡。', 'A late cancel or a miss takes nothing.'],
+  'cl.d.prev': ['上一周', 'Previous week'], 'cl.d.next': ['下一周', 'Next week'],
+  'cl.d.plan': ['排课', 'Add a class'], 'cl.d.edit': ['改这节课', 'Change this class'],
+  'cl.d.no_items': ['还没有课程。先在商品里加一个服务，预约方式选“按场次约（课程）”。', 'No classes yet. Add a service and set it to be booked by session (class).'],
+  'cl.d.add_item': ['去加课程', 'Add a class service'],
+  'cl.d.cancelled': ['已取消', 'Cancelled'], 'cl.d.none': ['没排课', 'No classes'],
+  'cl.d.fill': ['已约 {n}/{of}', '{n}/{of} booked'], 'cl.d.fill_online': ['网上 {n}/{of}', 'online {n}/{of}'],
+  'cl.d.waiting_n': ['候补 {n}', '{n} waiting'],
+  'cl.d.class': ['课程', 'Class'], 'cl.d.day': ['日期', 'Date'], 'cl.d.time': ['开始时间', 'Starts at'],
+  'cl.d.teacher': ['老师', 'Teacher'], 'cl.d.no_teacher': ['不定', 'Not set'],
+  'cl.d.room': ['教室', 'Room'], 'cl.d.no_room': ['不定', 'Not set'],
+  'cl.d.seats': ['名额', 'Seats'], 'cl.d.online_seats': ['其中网上可约', 'Bookable online'],
+  'cl.d.online_hint': ['留几个名额给到店和电话约的会员；候补排上时也只补网上名额。', 'Keep some seats for the desk and phone bookings. The waitlist only fills online seats.'],
+  'cl.d.weeks': ['重复', 'Repeat'], 'cl.d.once': ['只这一次', 'Just once'], 'cl.d.weeks_n': ['每周同一时间，共 {n} 周', 'Same time weekly, {n} weeks'],
+  'cl.d.note': ['备注', 'Note'],
+  'cl.d.clash': ['这些日子老师或教室已有安排：{dates}', 'The teacher or the room is taken on: {dates}'],
+  'cl.d.force': ['照样排', 'Add anyway'],
+  'cl.d.attended_n': ['已签到 {n}', '{n} checked in'],
+  'cl.d.online': ['网上约', 'Online'],
+  'cl.d.card': ['{card} · 剩 {n} 次', '{card} · {n} left'],
+  'cl.d.paid_card': ['已扣卡', 'Paid by card'], 'cl.d.paid': ['已付', 'Paid'],
+  'cl.d.arrive': ['签到', 'Check in'], 'cl.d.miss': ['缺席', 'Missed'], 'cl.d.give_up': ['取消', 'Give up'],
+  'cl.d.pay': ['收款', 'Take payment'], 'cl.d.empty': ['还没人约。', 'No one has booked yet.'],
+  'cl.d.waitlist': ['候补 {n} 人', '{n} on the waitlist'], 'cl.d.unwait': ['移出候补', 'Remove'],
+  'cl.d.gone': ['取消和缺席（{n}）', 'Cancelled and missed ({n})'],
+  'cl.d.forfeited': ['扣了 {amount}', '{amount} taken'],
+  'cl.d.undo_miss': ['撤销缺席', 'Undo missed'],
+  'cl.d.phone': ['手机号', 'Phone'], 'cl.d.name': ['称呼', 'Name'],
+  'cl.d.add': ['加人', 'Add a guest'], 'cl.d.add_go': ['约上', 'Book'],
+  'cl.d.add_wait': ['加到候补', 'Add to the waitlist'], 'cl.d.add_force': ['超额加上', 'Add over the limit'],
+  'cl.d.no_shows': ['没来的都记缺席', 'Mark the rest missed'],
+  'cl.d.card_pay': ['签到的人一起扣卡', 'Pay checked-in guests by card'],
+  'cl.d.cancel': ['取消这节课', 'Cancel this class'],
+  'cl.d.pick': ['点一节课，看谁约了、签到和收款。', 'Pick a class to see who booked, check them in and take payment.'],
+  'cl.d.by_guest': ['是顾客自己要取消吗？（点“取消”表示是店里取消）', 'Did the guest ask to give it up? (Cancel means the store did)'],
+  'cl.d.by_guest_late': ['是顾客自己要取消吗？现在算迟取消，会扣一次卡。（点“取消”表示是店里取消，不扣）', 'Did the guest ask? It is late now and takes a use of the card. (Cancel means the store did, and takes nothing)'],
+  'cl.d.reason': ['原因（选填）', 'Why (optional)'],
+  'cl.d.marked': ['记了 {n} 人缺席', '{n} marked missed'],
+  'cl.d.card_paid': ['{n} 人已扣卡', '{n} paid by card'],
+  'cl.d.card_left': ['这些人没有能用的卡，请收款：{names}', 'No card to use, take payment from: {names}'],
+  'cl.d.cancel_ask': ['取消这节课？已约和候补的 {n} 人都会收到通知，不扣卡。原因：', 'Cancel this class? The {n} booked and waiting guests are told, and no card use is taken. Why:'],
+
+  // the guests' timetable (顾客“课表”)
+  'cl.c.title': ['课表', 'Timetable'], 'cl.c.this_week': ['本周', 'This week'], 'cl.c.next_week': ['下一周', 'Next week'],
+  'cl.c.rule': ['开课前 {late} 小时内取消算迟取消。', 'Giving up within {late} h of a class counts as late.'],
+  'cl.c.rule_deduct': ['迟取消和缺席会扣一次卡。', 'A late cancel or a miss takes a use of your card.'],
+  'cl.c.cancelled': ['已取消', 'Cancelled'],
+  'cl.c.wait_pos': ['候补第 {n} 位', 'Number {n} on the waitlist'],
+  'cl.c.left': ['剩 {n} 个名额', '{n} seats left'],
+  'cl.c.full_wait': ['已满 · {n} 人候补', 'Full · {n} waiting'], 'cl.c.full': ['已满', 'Full'],
+  'cl.c.book': ['约课', 'Book'], 'cl.c.wait': ['候补', 'Join waitlist'],
+  'cl.c.unwait': ['不候补了', 'Leave waitlist'], 'cl.c.give_up': ['取消', 'Give up'],
+  'cl.c.none': ['这周没有课。', 'No classes this week.'],
+  'cl.c.name_ask': ['店里怎么称呼您？', 'What name should the store use?'],
+  'cl.c.waiting_now': ['已加入候补，第 {n} 位。有人取消会自动给您补上，并通知您。', 'You are number {n} on the waitlist. If a seat frees up you get it and we tell you.'],
+  'cl.c.booked_now': ['约好了，订单 {no}。', 'Booked, order {no}.'],
+  'cl.c.just_full': ['刚刚被约满了，可以候补。', 'It just filled up. You can join the waitlist.'],
+  'cl.c.unwait_ask': ['不候补这节课了？', 'Leave the waitlist of this class?'],
+  'cl.c.late_ask': ['现在取消算迟取消，确定取消？', 'Giving up now counts as late. Give it up?'],
+  'cl.c.late_ask_deduct': ['现在取消算迟取消，会扣一次卡。确定取消？', 'Giving up now is late and takes a use of your card. Give it up?'],
+  'cl.c.give_up_ask': ['确定取消这节课？', 'Give up this class?'],
+  'cl.c.unwaited': ['已移出候补。', 'You left the waitlist.'], 'cl.c.given_up': ['已取消。', 'Given up.'],
+  'cl.c.late_note': ['{time} 以后取消算迟取消。', 'Giving up after {time} counts as late.'],
+  'cl.c.late_note_deduct': ['{time} 以后取消或没来，会扣一次卡。', 'Giving up after {time}, or missing it, takes a use of your card.'],
+
+  // the teacher's workbench
+  'cl.w.too_early': ['开课 15 分钟后才能记缺席', 'Mark a guest missed 15 minutes after the start'],
+  'cl.w.count': ['签到 {n}/{of}', '{n}/{of} checked in'],
+
+  // booking settings
+  'cl.s.wait': ['候补截止（开课前几分钟）', 'Waitlist closes (minutes before)'],
+  'cl.s.wait_hint': ['截止后候补的人收到“没排上”的通知。', 'After that, those still waiting are told there was no seat.'],
+  'cl.s.late': ['迟取消（开课前几分钟内）', 'Late cancel (within minutes before)'],
+  'cl.s.late_hint': ['这之后顾客自己取消算迟取消。', 'Giving up after this counts as a late cancel.'],
+  'cl.s.deduct': ['迟取消和缺席扣一次卡', 'A late cancel or a miss takes a use of the card'],
+  'cl.s.deduct_hint': ['只扣卡，不另收钱；店里点“撤销缺席”会退回。', 'Only a card use is taken, never cash. Undo missed gives it back.'],
+
+  // a service's booking shape
+  'cl.it.shape': ['预约方式', 'How it is booked'],
+  'cl.it.slot': ['按时间约（一对一）', 'By time (one to one)'],
+  'cl.it.class': ['按场次约（课程，多人一起）', 'By session (a class, many together)'],
+  'cl.it.class_hint': ['在“课表”里排课，顾客按场次约名额。', 'Add sessions on the timetable. Guests book a seat in a session.'],
+
+  // reconciliation
+  'cl.rc.forfeits': ['迟取消和缺席扣卡 {n} 次 · {v}', 'Late cancels and misses: {n} · {v}'],
+  'cl.rc.unforfeits': ['撤销 {n} 次 · {v}', 'Undone: {n} · {v}'],
+})

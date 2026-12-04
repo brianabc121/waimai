@@ -272,6 +272,8 @@ func (w *Worker) tickSlow(ctx context.Context) {
 		w.runTask(ctx, "membership_reminders", a.RemindMemberships)
 		// "time for your next visit" (docs/BOOKING_DESIGN.md §11)
 		w.runTask(ctx, "comeback_reminders", a.RemindComebacks)
+		// class waitlists past the store's cut (docs/SERVICE_DESIGN.md §5.11)
+		w.runTask(ctx, "class_waits", a.ExpireClassWaits)
 		w.runTask(ctx, "hire_sweep", a.HireSweep)
 		w.runTask(ctx, "market_sweep", a.MarketSweep)
 		// cities whose middles are close merge by themselves (docs/PLAZA_RADIUS_DESIGN.md §5.3)

@@ -246,6 +246,8 @@ var (
 	errNoSuchService = Err(http.StatusConflict, "ITEM_UNAVAILABLE", "this service cannot be booked")
 	errNoTime        = Err(http.StatusConflict, "SLOT_TAKEN", "this time is not free, please pick another")
 	errNotDoneThere  = Err(http.StatusConflict, "NOT_DONE_THERE", "this service is not done there (at the store or at home)")
+	// a class is booked as a seat of one of its sessions (§5.11)
+	errClassBySession = Err(http.StatusConflict, "CLASS_BY_SESSION", "a class is booked as a seat of a session on the timetable")
 )
 
 // checkLines checks what a booking asks for against the store's books.
@@ -273,6 +275,9 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 		it := bk.items[l.ItemID]
 		if it == nil || it.Kind != ItemService || !it.Published || it.SoldOut {
 			return errNoSuchService
+		}
+		if it.Service.BookShape == ShapeClass {
+			return errClassBySession
 		}
 		where := WhereVisit
 		if bk.home {
