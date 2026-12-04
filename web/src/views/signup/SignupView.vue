@@ -157,6 +157,7 @@ const MODES = [
   { key: 'pickup', g: 'goods', icon: 'M6 8h12l-1 12H7zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { key: 'dine_in', g: 'goods', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
   { key: 'visit', g: 'service', icon: 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M16.5 3.5l1 2' },
+  { key: 'home', g: 'service', icon: 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M14.5 14.5a2.5 2.5 0 1 1-5 0c0-1.8 2.5-4 2.5-4s2.5 2.2 2.5 4z' },
   // only to hire, nothing sold here (yet): the others go
   { key: 'hire', g: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
 ] as const
@@ -169,6 +170,9 @@ const BEAUTY_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo'] as con
 const REPAIR_TYPES = ['repair', 'car'] as const
 // kinds of store that take bookings, whatever their industry
 const SERVICE_TYPES: readonly string[] = [...BEAUTY_TYPES, 'car', 'venue']
+// industries and kinds that come to homes (家政, 维修上门, §5.9 of SERVICE_DESIGN)
+const HOME_INDS = ['domestic']
+const HOME_TYPES: readonly string[] = ['repair']
 // from the jobs channel: a business that only hires, to start with
 const forJobs = from === 'jobs'
 const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
@@ -189,7 +193,8 @@ function pickType(k: string) {
 }
 // the default ways of selling follow the industry and the kind, until the owner picks them
 function followModes() {
-  if (!modesTouched.value && !hireOnly.value) modes.value = SERVICE_INDS.includes(ind.value) || SERVICE_TYPES.includes(type.value) ? ['visit'] : ['delivery', 'pickup']
+  if (!modesTouched.value && !hireOnly.value) modes.value = HOME_INDS.includes(ind.value) || HOME_TYPES.includes(type.value) ? ['home']
+    : SERVICE_INDS.includes(ind.value) || SERVICE_TYPES.includes(type.value) ? ['visit'] : ['delivery', 'pickup']
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
 const modesTouched = ref(false)

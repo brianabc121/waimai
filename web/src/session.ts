@@ -109,6 +109,8 @@ export const isOwner = () => currentRole()?.role === 'owner' || (!!session.user?
 // of a store, which does not know, shows both.
 export const sellsGoods = () => currentRole()?.goods ?? true
 export const sellsServices = () => { const r = currentRole(); return r?.services ?? r?.goods === undefined }
+// the store comes to homes (§5.9 of SERVICE_DESIGN)
+export const sellsHome = () => !!currentRole()?.home
 
 // The tab last used on the sign-in page of this device.
 export const ENTRY_KEY = 'login_entry'

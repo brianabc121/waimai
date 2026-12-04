@@ -88,7 +88,9 @@ func (p *Promotion) why(now time.Time, loc *time.Location, service string, subto
 		return "service_type"
 	case service == "delivery" && !p.AppliesDelivery, service == "pickup" && !p.AppliesPickup:
 		return "service_type"
-	case p.Kind == "free_delivery" && service != "delivery":
+	case p.Kind == "free_delivery" && service != "delivery" && service != "home":
+		// free delivery is the delivery's; on a service order, the fee for
+		// coming to a home (G7)
 		return "service_type"
 	case subtotal < p.Threshold:
 		return "below_threshold"
@@ -262,11 +264,9 @@ func (in *PromotionInput) validate() error {
 		}
 		in.AppliesDelivery, in.AppliesPickup, in.PerPhoneLimit = false, false, nil
 	case "service":
-		// Service orders (docs/ORDER_KIND_DESIGN.md K2) have no delivery fee
-		// to take off; they know the customer, so a limit per customer holds.
-		if in.Kind == "free_delivery" {
-			return ErrValidation("service promotions cannot be free delivery")
-		}
+		// Service orders (docs/ORDER_KIND_DESIGN.md K2) know the customer, so
+		// a limit per customer holds; free delivery takes off the fee for
+		// coming to a home (免上门费, G7) and does nothing at the store.
 		in.AppliesDelivery, in.AppliesPickup = false, false
 	default:
 		return ErrValidation("scope must be delivery, dine_in or service")
@@ -474,13 +474,13 @@ type TrialResult struct {
 // Drafts and paused promotions are evaluated as if they were active, so an
 // offer can be checked before it is published; ended ones are left out.
 func (a *App) TrialPromotions(ctx context.Context, branchID int64, in TrialInput) (*TrialResult, error) {
-	if in.ServiceType != "delivery" && in.ServiceType != "pickup" && in.ServiceType != "dine_in" && in.ServiceType != "visit" {
-		return nil, ErrValidation("service_type must be delivery, pickup, dine_in or visit")
+	if in.ServiceType != "delivery" && in.ServiceType != "pickup" && in.ServiceType != "dine_in" && !isService(in.ServiceType) {
+		return nil, ErrValidation("service_type must be delivery, pickup, dine_in, visit or home")
 	}
 	if in.Subtotal < 0 || in.DeliveryFee < 0 {
 		return nil, ErrValidation("amounts cannot be negative")
 	}
-	if in.ServiceType != "delivery" {
+	if in.ServiceType != "delivery" && in.ServiceType != "home" {
 		in.DeliveryFee = 0
 	}
 	scope := promoScope(in.ServiceType)

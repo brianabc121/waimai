@@ -2,7 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../api'
 import { money, promoLabel, t, toMajor, toMinor } from '../i18n'
-import { can, currentRole, sellsServices, session } from '../session'
+import { can, currentRole, sellsHome, sellsServices, session } from '../session'
+import './service/homeStrings'
 import '../orderKind'
 import type { Category, Promotion, Totals } from '../types'
 import { useRoute, useRouter } from 'vue-router'
@@ -287,6 +288,7 @@ async function runTrial() {
                 <option value="amount_off">{{ t('kind.amount_off') }}</option>
                 <option value="percent_off">{{ t('kind.percent_off') }}</option>
                 <option v-if="form.f.scope === 'delivery'" value="free_delivery">{{ t('kind.free_delivery') }}</option>
+                <option v-else-if="form.f.scope === 'service' && sellsHome()" value="free_delivery">{{ t('hv.free_fee') }}</option>
               </template></select></label>
             <label class="field" v-if="isLimit(form.f.kind)"><span>{{ t('promo.limit_n') }}</span><input type="number" min="1" max="99" step="1" v-model.number="form.f.value" required data-testid="limit-n" /></label>
             <template v-else-if="isGift(form.f.kind)">

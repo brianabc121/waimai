@@ -52,6 +52,9 @@ type MallService struct {
 	Today    bool   `json:"today"`
 	// Licensed names the store's checked licences.
 	Licensed []string `json:"licensed"`
+	// Home: the store comes to homes (上门, §5.9); Visit: it serves at the store.
+	Home  bool `json:"home"`
+	Visit bool `json:"visit"`
 
 	branch *Branch
 	item   int64
@@ -109,7 +112,7 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		FROM branches b JOIN merchants m ON m.id = b.merchant_id
 		LEFT JOIN channel_templates t ON t.branch_id = b.id AND t.channel = 'delivery'
 		WHERE b.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status = 'active' AND b.mall_listed AND NOT b.mall_hidden
-			AND b.opened_at IS NOT NULL AND 'visit' = ANY (b.service_modes) AND `+licensedSQL+`
+			AND b.opened_at IS NOT NULL AND b.service_modes && ARRAY['visit', 'home'] AND `+licensedSQL+`
 			AND ($1 = '' OR b.business_type = $1) AND `+where+`
 		ORDER BY `+order+` LIMIT 200`, args...)
 	if err != nil {
@@ -195,7 +198,19 @@ func (a *App) MallServices(ctx context.Context, q MallServiceQuery) ([]MallServi
 		return nil, err
 	}
 	out := make([]MallService, 0, len(list))
-	for i, s := range list {
+	for _, s := range list {
+		s.Visit = s.branch.SellsVisit()
+		if s.branch.SellsHome() {
+			if err := whereOpen(ctx, a.DB, s.branch, true); err == nil {
+				s.Home = true
+			} else if _, ok := err.(*Error); !ok {
+				return nil, err
+			}
+		}
+		if !s.Visit && !s.Home {
+			continue // comes only to homes, and may not now
+		}
+		i := len(out)
 		x := texts[s.branch.textsKey()]
 		s.NameTr = x.Name
 		if x.Tagline != "" {
@@ -226,7 +241,11 @@ func (a *App) firstFree(ctx context.Context, b *Branch, item int64) (freeAt, err
 		}
 	}
 	today := time.Now().In(b.location()).Format("2006-01-02")
-	days, err := a.slots(ctx, a.DB, b, SlotsInput{From: today, Days: 2, Lines: []ServiceLineInput{{Guest: 1, ItemID: item}}}, true)
+	in := SlotsInput{From: today, Days: 2, Lines: []ServiceLineInput{{Guest: 1, ItemID: item}}}
+	if !b.SellsVisit() {
+		in.Where = "home" // a store that only comes to homes
+	}
+	days, err := a.slots(ctx, a.DB, b, in, true)
 	f := freeAt{until: time.Now().Add(freeCacheTTL)}
 	if err != nil {
 		// a service the guest cannot book alone (it needs a choice): no time to say

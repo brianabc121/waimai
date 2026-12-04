@@ -246,6 +246,7 @@ func (a *App) moveOrder(ctx context.Context, tx pgx.Tx, b *Branch, s *lockedServ
 		return err
 	}
 	bk.customer, bk.force = customer, !customer && in.Force
+	bk.atHome(s.ServiceType == "home")
 	inputs := []ServiceLineInput{}
 	for _, l := range waiting {
 		si := ServiceLineInput{Guest: l.Guest, GuestName: l.GuestName, ItemID: l.ItemID, OptionIDs: l.optionIDs()}
@@ -630,7 +631,7 @@ func (a *App) CustomerMoveService(ctx context.Context, token string, start time.
 		if !changeOpen(b, s) {
 			return errChangeClosed
 		}
-		if err := checkCustomerTime(b, start); err != nil {
+		if err := checkCustomerTime(b, start, s.ServiceType == "home"); err != nil {
 			return err
 		}
 		if err := a.moveOrder(ctx, tx, b, s, MoveInput{Start: &start}, true, Actor{Type: "customer"}); err != nil {
@@ -815,12 +816,24 @@ func (a *App) retake(ctx context.Context, tx pgx.Tx, b *Branch, orderID int64) e
 			tidy[r.ID] = k.TidyMin
 		}
 	}
+	way, err := orderWay(ctx, tx, b, orderID)
+	if err != nil {
+		return err
+	}
 	seenRoom := map[int64]bool{}
 	for _, l := range lines {
 		if l.Kind != ItemService || l.Starts == nil {
 			continue
 		}
 		var spans []busySpan
+		if l.StaffID != nil && way > 0 {
+			back := *l.Ends
+			if l.Tidy != nil {
+				back = laterOf(back, *l.Tidy)
+			}
+			spans = append(spans, busySpan{staff: *l.StaffID, from: l.Starts.Add(-way), to: *l.Starts, kind: "trip"},
+				busySpan{staff: *l.StaffID, from: back, to: back.Add(way), kind: "trip"})
+		}
 		if l.StaffID != nil {
 			if l.WaitFrom != nil {
 				spans = append(spans, busySpan{staff: *l.StaffID, from: *l.Starts, to: *l.WaitFrom, kind: "do"},
@@ -1212,6 +1225,14 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 				return err
 			}
 			bk.force = in.Force
+			// at a home: whoever is added is someone who goes to homes, already
+			// there; the way back moves after what is added
+			if s.ServiceType == "home" {
+				bk.home = true
+				if err := dropWayBack(ctx, tx, s.ID, bk); err != nil {
+					return err
+				}
+			}
 		}
 		if in.ExtendItem != 0 {
 			var x *liveLine
@@ -1333,6 +1354,11 @@ func (a *App) AddToService(ctx context.Context, orderID int64, in ServiceAddInpu
 		if err != nil {
 			return err
 		}
+		if bk != nil && bk.home {
+			if err := wayBack(ctx, tx, b, s.ID, forced); err != nil {
+				return err
+			}
+		}
 		// a table added to the order starts its time now
 		if err := startTimed(ctx, tx, b, s.ID, actor); err != nil {
 			return err
@@ -1416,7 +1442,7 @@ func withCoupons(ctx context.Context, q Querier, b *Branch, orderID int64, ids [
 	for _, d := range p.dishDiscounts() {
 		dish += d.Amount
 	}
-	pick, err := pickCoupons(wallet, ids, false, "visit", m.sum()-dish, 0, Discount{Goods: p.Totals.PromotionDiscount})
+	pick, err := pickCoupons(wallet, ids, false, m.ServiceType, m.sum()-dish, m.DeliveryFee, Discount{Goods: p.Totals.PromotionDiscount})
 	if err != nil {
 		return nil, nil, nil, err
 	}

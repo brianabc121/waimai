@@ -153,7 +153,7 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	var received *int64
 	var dineIn bool
 	if err := a.DB.QueryRow(ctx, `SELECT topup_cash, late_cash, short_waived, credit_paid, payment_status, pay_type,
-		amount_received, service_type IN ('dine_in', 'visit'), pack_paid FROM orders WHERE id=$1`,
+		amount_received, service_type IN ('dine_in', 'visit', 'home'), pack_paid FROM orders WHERE id=$1`,
 		orderID).Scan(&topUp, &late, &waived, &credit, &pay, &payType, &received, &dineIn, &packPaid); err != nil {
 		return nil, err
 	}

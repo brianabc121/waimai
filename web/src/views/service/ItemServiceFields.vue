@@ -10,7 +10,9 @@ import { get } from '../../api'
 import { money, pick, t, toMajor, toMinor } from '../../i18n'
 import type { ServiceSpec } from '../../types'
 import type { ResourceKind, ServiceStaff, StaffLevel } from '../../service'
+import { sellsHome } from '../../session'
 import './svcStrings'
+import './homeStrings'
 
 const props = defineProps<{ base: string; cur: string; price: number }>()
 const s = defineModel<ServiceSpec>({ required: true })
@@ -35,6 +37,9 @@ function toggle(list: 'staff_ids' | 'room_kinds', id: number) {
   const l = s.value[list]
   s.value[list] = l.includes(id) ? l.filter(x => x !== id) : [...l, id]
 }
+// where it is done (§5.9), asked only of a store that comes to homes
+const whereOn = computed(() => sellsHome() || (!!s.value.where && s.value.where !== 'visit'))
+const where = computed({ get: () => s.value.where || 'visit', set: (v: 'visit' | 'home' | 'both') => { s.value.where = v } })
 const chosenFee = computed({
   get: () => s.value.chosen_fee == null ? '' : String(toMajor(s.value.chosen_fee)),
   set: (v: string) => { s.value.chosen_fee = v === '' || !Number.isFinite(Number(v)) ? null : toMinor(Number(v)) },
@@ -59,7 +64,10 @@ const chosenFee = computed({
       <label class="field"><span>{{ t('bk.it.need') }}</span><select v-model.number="s.staff_need">
         <option :value="1">{{ t('bk.it.need1') }}</option><option :value="2">{{ t('bk.it.need2') }}</option><option :value="0">{{ t('bk.it.need0') }}</option></select></label>
       <label class="field"><span>{{ t('bk.it.chosen_fee') }} ({{ cur }})</span><input v-model="chosenFee" inputmode="decimal" :placeholder="t('bk.it.chosen_fee_ph')" data-testid="item-chosen-fee" /></label>
+      <label v-if="whereOn" class="field"><span>{{ t('hv.it.where') }}</span><select v-model="where" data-testid="item-where">
+        <option value="visit">{{ t('hv.it.visit') }}</option><option value="home">{{ t('hv.it.home') }}</option><option value="both">{{ t('hv.it.both') }}</option></select></label>
     </div>
+    <div v-if="whereOn && where !== 'visit'" class="muted small">{{ t('hv.it.hint') }}</div>
     <div v-if="levels?.length" class="field" data-testid="item-level-prices"><span>{{ t('bk.it.levels') }} ({{ cur }})</span>
       <div class="lvp">
         <label v-for="l in levels" :key="l.id"><b>{{ pick(l.name, l.name_en) }}</b>

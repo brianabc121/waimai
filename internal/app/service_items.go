@@ -42,6 +42,21 @@ type ServiceSpec struct {
 	// BookShape is how it is booked: slot (a time with people), timed (a
 	// stretch of a table charged by the time used, G6), class (a seat).
 	BookShape string `json:"book_shape"`
+	// Where it is done (docs/SERVICE_DESIGN.md §5.9): visit at the store,
+	// home at the customer's, both.
+	Where string `json:"where"`
+}
+
+// Where a service is done.
+const (
+	WhereVisit = "visit"
+	WhereHome  = "home"
+	WhereBoth  = "both"
+)
+
+// at says the service is done where (visit or home).
+func (s *ServiceSpec) at(where string) bool {
+	return s.Where == WhereBoth || s.Where == where || (s.Where == "" && where == WhereVisit)
 }
 
 type LevelPrice struct {
@@ -158,6 +173,19 @@ func cleanServiceSpec(s *ServiceSpec) error {
 	if s.BookShape == "" {
 		s.BookShape = ShapeSlot
 	}
+	if s.Where == "" {
+		s.Where = WhereVisit
+	}
+	switch s.Where {
+	case WhereVisit:
+	case WhereHome, WhereBoth:
+		// someone goes to the home; a table or a room stays at the store
+		if s.StaffNeed == 0 || s.BookShape != ShapeSlot {
+			return ErrValidation("a service at the customer's home takes someone and a time")
+		}
+	default:
+		return ErrValidation("a service is done at the store, at the customer's home or both")
+	}
 	switch s.BookShape {
 	case ShapeSlot:
 	case ShapeTimed:
@@ -180,8 +208,9 @@ func cleanServiceSpec(s *ServiceSpec) error {
 func saveServiceSpec(ctx context.Context, tx pgx.Tx, branchID, itemID int64, s *ServiceSpec) error {
 	if _, err := tx.Exec(ctx, `UPDATE menu_items SET kind='service', dur_do=$2, dur_wait=$3, dur_do2=$4, buffer_min=$5,
 		online_bookable=$6, price_from=$7, staff_need=$8, chosen_fee=$9, needs_prep=false, stock_qty=NULL,
-		delivery_available=false, pickup_available=false, dine_in_available=false, book_shape=$10 WHERE id=$1`,
-		itemID, s.DurDo, s.DurWait, s.DurDo2, s.Buffer, s.OnlineBookable, s.PriceFrom, s.StaffNeed, s.ChosenFee, s.BookShape); err != nil {
+		delivery_available=false, pickup_available=false, dine_in_available=false, book_shape=$10, svc_where=$11 WHERE id=$1`,
+		itemID, s.DurDo, s.DurWait, s.DurDo2, s.Buffer, s.OnlineBookable, s.PriceFrom, s.StaffNeed, s.ChosenFee, s.BookShape,
+		s.Where); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM item_level_prices WHERE item_id=$1`, itemID); err != nil {

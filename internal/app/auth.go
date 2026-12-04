@@ -63,6 +63,11 @@ type BranchRole struct {
 	// Tables: the store has tables charged by the time (G6): the tables
 	// page (场地状态) shows.
 	Tables bool `json:"tables"`
+	// Home: the store comes to homes (§5.9 of SERVICE_DESIGN): the page of
+	// the day's home visits and the delivery map (its area) show.
+	Home bool `json:"home"`
+	// Visit: it takes bookings at the store.
+	Visit bool `json:"visit"`
 }
 
 type User struct {
@@ -167,7 +172,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 			return nil, err
 		}
 		mb := Branch{ServiceModes: modes}
-		r.Goods, r.Services = mb.SellsGoods() && !r.HireOnly, mb.SellsServices()
+		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
 		r.Tables = r.Tables && r.Services
 		u.Roles = append(u.Roles, r)
 	}

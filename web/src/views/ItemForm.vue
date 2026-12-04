@@ -5,6 +5,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, get, post, put } from '../api'
 import { both, money, t, toMajor, toMinor } from '../i18n'
+import { currentRole } from '../session'
 import type { Item, OptionOverride, OptionTemplate, ServiceSpec, Station } from '../types'
 import { type BranchPlatform, platformName } from '../platforms'
 import '../optionTemplates'
@@ -55,7 +56,9 @@ const busy = ref(false)
 // delivery mean nothing to it, so the form leaves them out; it is sold only in
 // service orders. An item turned back into goods drops its service parts.
 const blankService = (): ServiceSpec => ({ dur_do: 30, dur_wait: 0, dur_do2: 0, buffer_min: 0, online_bookable: true, price_from: false, staff_need: 1,
-  chosen_fee: null, level_prices: [], staff_ids: [], room_kinds: [] })
+  chosen_fee: null, level_prices: [], staff_ids: [], room_kinds: [],
+  // a store that only comes to homes does its services there (§5.9)
+  where: currentRole()?.home && !currentRole()?.visit ? 'home' : 'visit' })
 const isService = ref(it ? it.kind === 'service' : props.kind === 'service')
 const svc = ref<ServiceSpec>(it?.service ? { ...it.service, level_prices: [...(it.service.level_prices ?? [])], staff_ids: [...(it.service.staff_ids ?? [])],
   room_kinds: [...(it.service.room_kinds ?? [])] } : blankService())

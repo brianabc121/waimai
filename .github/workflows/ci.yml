@@ -212,6 +212,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/servicepacks.cjs
       - name: "Tables charged by the time: a walk-in opened and undone, paused, moved to another table, the bill as the card said; the time price on the kinds"
         run: node -r ./e2e/patient-login.cjs e2e/venues.cjs
+      - name: "Home visits: booked at the customer's address with the fee for coming; the person sets off, arrives near the address, both call for help; the store's home visits page, the platform deals with a call"
+        run: node -r ./e2e/patient-login.cjs e2e/home.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

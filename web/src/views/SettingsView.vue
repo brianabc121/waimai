@@ -182,6 +182,10 @@ function jump(id: string) { at.value = id; document.getElementById(id)?.scrollIn
         <div class="row wrap"><label v-for="m in list" :key="m" class="check"><input type="checkbox" :checked="modes.includes(m)" :data-testid="'mode-' + m"
           @change="toggleMode(m)" />{{ t('su.m.' + m) }}</label></div>
       </div>
+      <template v-if="modes.includes('home')">
+        <p class="muted small" style="margin:0">{{ t('ok.home_zones') }} <router-link to="/merchant/delivery-map">{{ t('mls.fix_map') }} ›</router-link></p>
+        <p v-if="branch?.home_review" class="small" :class="branch.home_review === 'approved' ? 'muted' : 'ox-tip'" style="margin:0" data-testid="home-review">{{ t('ok.home_review.' + branch.home_review) }}</p>
+      </template>
     </form>
 
     <form v-if="can('settings')" id="set-store" class="ox-panel" @submit.prevent="saveSettings">

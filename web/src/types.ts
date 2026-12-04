@@ -5,6 +5,8 @@ export interface Branch {
   delivery_enabled: boolean; pickup_enabled: boolean; paused: boolean
   // getting ready: customers see "opening soon" until the owner opens the store (docs/MERCHANT_SIGNUP_DESIGN.md §6)
   preparing?: boolean; opened_at?: string | null; business_type?: string; service_modes?: string[]
+  // the platform's check of massage at home (Q34)
+  home_review?: '' | 'pending' | 'approved' | 'rejected'
   open_time: string; close_time: string; open_now: boolean; notify_sms: boolean
   scheduling_enabled: boolean; prep_minutes: number
   // the language the menu is written in; languages whose customers get the English menu
@@ -86,6 +88,8 @@ export interface ServiceSpec {
   dur_do: number; dur_wait: number; dur_do2: number; buffer_min: number
   online_bookable: boolean; price_from: boolean; staff_need: number; chosen_fee: number | null
   level_prices: { level_id: number; price: number }[]; staff_ids: number[]; room_kinds: number[]
+  // where it is done (§5.9): at the store, at the customer's home, either
+  where?: 'visit' | 'home' | 'both'
 }
 export interface NoteTag { id: number; name: string; name_en: string; active: boolean; name_tr?: string }
 // A free template as an item offers it (its id is the template's); the item
@@ -188,6 +192,9 @@ export interface ServiceInfo {
   cancel_by: '' | 'customer' | 'store'; cancel_reason: string; change_open: boolean
   // a table charged by the time (G6): booked, timed now, paused (kept), stopped
   table?: '' | 'planned' | 'running' | 'paused' | 'stopped'
+  // a home visit: each person's way there, and calls for help not dealt with yet
+  trips?: { staff_id: number; staff_name: string; departed_at: string | null; arrived_at: string | null; arrived_m?: number }[]
+  help_open?: number
 }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
@@ -230,7 +237,7 @@ export interface Cash {
   short?: number; late_cash?: number; waived?: number
 }
 export interface Order {
-  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit'
+  id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
   // goods or a service order, and the booking of a service order
   kind?: 'goods' | 'service'; service?: ServiceInfo
   // dine_in, staff, platform, mall or web; who opened a table: staff or self
@@ -383,7 +390,7 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
   // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
-  goods?: boolean; services?: boolean; tables?: boolean }
+  goods?: boolean; services?: boolean; tables?: boolean; home?: boolean; visit?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number } }
