@@ -31,11 +31,11 @@ var linkPagePath = regexp.MustCompile(`^/(?:(?:mall/)?s/([^/]+)(?:/offers)?|offe
 func IsLinkPage(path string) bool { return linkPagePath.MatchString(path) }
 
 // linkWords are the few words of a store's preview, in the visitor's language.
-var linkWords = map[string][2]string{
-	"zh": {"外卖", "自取"}, "zh-Hant": {"外賣", "自取"}, "en": {"Delivery", "Pickup"},
-	"th": {"จัดส่ง", "รับเอง"}, "vi": {"Giao hàng", "Tự đến lấy"}, "fr": {"Livraison", "À emporter"},
-	"ar": {"توصيل", "استلام"}, "es": {"Entrega a domicilio", "Recoger en tienda"}, "ru": {"Доставка", "Самовывоз"},
-	"ja": {"デリバリー", "テイクアウト"}, "my": {"ပို့ဆောင်ခြင်း", "ဆိုင်တွင် လာယူ"}, "km": {"ដឹកជញ្ជូន", "មកយកផ្ទាល់"},
+var linkWords = map[string][3]string{
+	"zh": {"外卖", "自取", "可在线预约"}, "zh-Hant": {"外賣", "自取", "可線上預約"}, "en": {"Delivery", "Pickup", "Book online"},
+	"th": {"จัดส่ง", "รับเอง", "จองออนไลน์"}, "vi": {"Giao hàng", "Tự đến lấy", "Đặt lịch trực tuyến"}, "fr": {"Livraison", "À emporter", "Réservation en ligne"},
+	"ar": {"توصيل", "استلام", "حجز عبر الإنترنت"}, "es": {"Entrega a domicilio", "Recoger en tienda", "Reserva en línea"}, "ru": {"Доставка", "Самовывоз", "Онлайн-запись"},
+	"ja": {"デリバリー", "テイクアウト", "オンライン予約"}, "my": {"ပို့ဆောင်ခြင်း", "ဆိုင်တွင် လာယူ", "အွန်လိုင်းမှ ချိန်းဆိုနိုင်"}, "km": {"ដឹកជញ្ជូន", "មកយកផ្ទាល់", "កក់តាមអនឡាញ"},
 }
 
 // LinkPreview describes the page at uri (a path with its query) on host, as
@@ -127,6 +127,9 @@ func (a *App) LinkPreview(ctx context.Context, origin, host, uri, lang string) (
 	}
 	if store.Pickup {
 		d = append(d, words[1])
+	}
+	if store.Book {
+		d = append(d, words[2])
 	}
 	if store.Reviews > 0 {
 		d = append(d, fmt.Sprintf("★%.1f", store.Rating))

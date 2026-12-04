@@ -54,6 +54,9 @@ type assistCard struct {
 	// Go is where the card leads: the store's page (with the product open) or its offers page.
 	Go   string `json:"go"`
 	Slug string `json:"slug"`
+	// B and D: a booking card's person (0 anyone) and the day its times start from
+	B int64  `json:"b,omitempty"`
+	D string `json:"d,omitempty"`
 	// ref is the card as a message carries it (docs/CARD_MESSAGE_DESIGN.md §6.5).
 	ref CardRef
 }
@@ -429,6 +432,10 @@ func (w *assistWorld) cardsOf(ids []string) []assistCard {
 				Off: !p.Available, Go: "item", Slug: slug, ref: CardRef{K: "item", ID: p.id, B: w.c.BrandID}})
 			continue
 		}
+		if t := w.times; t != nil && t.ID == id {
+			out = append(out, t.card(slug))
+			continue
+		}
 		if i := slices.IndexFunc(w.jobs, func(j assistHireJob) bool { return j.ID == id }); i >= 0 {
 			j := w.jobs[i]
 			out = append(out, assistCard{K: "job", ID: j.id, Name: j.Title, Price: j.Pay, Go: "job", Slug: slug, ref: CardRef{K: "job", ID: j.id}})
@@ -443,6 +450,10 @@ func (w *assistWorld) cardsOf(ids []string) []assistCard {
 			out = append(out, assistCard{K: "offer", ID: o.ref, Name: o.Name, Text: o.Text, For: o.forCode, Hours: o.Hours, Go: g, Slug: slug,
 				ref: CardRef{K: assistOfferCard[o.Kind], ID: o.ref}})
 		}
+	}
+	// free times always come with their booking card: the customer books there
+	if t := w.times; t != nil && len(t.Times) > 0 && !seen[t.ID] && len(out) < assistMaxCards {
+		out = append(out, t.card(slug))
 	}
 	return out
 }

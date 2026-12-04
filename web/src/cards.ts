@@ -15,13 +15,13 @@ export const NOTE_MAX = 200
 
 // One card as the person looking at it sees it now (internal/app/cards.go).
 export interface CardView {
-  k: CardKind; id: number; b?: number
+  k: CardKind; id: number; b?: number; d?: string
   state: 'ok' | 'off' | 'sold_out' | 'paused' | 'early' | 'ended' | 'gone' | 'used' | 'expired' | 'invalid' | 'full'
   name?: string; pic?: string; price?: number; from?: boolean; currency?: string; tag?: string; text?: string
   for?: 'both' | 'delivery' | 'pickup'; hours?: string; starts_at?: string; expires_at?: string
   coupon_kind?: string; value?: number; threshold?: number; valid_days?: number; left?: number; claimed?: boolean; mine_id?: number; issuer?: string
   pay?: number; bonus?: number
-  logo?: string; cover?: string; rating?: number; reviews?: number; open?: boolean; open_time?: string; pickup?: boolean; delivery?: boolean
+  logo?: string; cover?: string; rating?: number; reviews?: number; open?: boolean; open_time?: string; pickup?: boolean; delivery?: boolean; book?: boolean
   public_no?: string; status?: string; created_at?: string; total?: number; token?: string
   slug?: string; store?: string; brand_color?: string
   where?: string // where a platform coupon works; a listing's area, a job's district
@@ -31,6 +31,7 @@ export interface CardView {
   free?: boolean; unit?: string; job_kind?: string
   // a service order (order_kind service, starts_at, name its services); a booking card (staff, minutes, its next free times)
   order_kind?: string; staff?: string; minutes?: number; slots?: SlotDay[]
+  class?: boolean // a booking card of a class: its slots are sessions with places
 }
 // What a card message has beside its cards: the prices it was sent with, and
 // for the store that sent it, what the customer did (Q15).
@@ -50,7 +51,7 @@ const lookPath = (s: CardSide) => s.kind === 'customer' ? '/customer/chat-cards'
 const unfurlPath = (s: CardSide) => s.kind === 'customer' ? '/customer/chat-unfurl' : s.kind === 'platform' ? '/admin/chat-unfurl'
   : `/merchant/branches/${s.bid}/chat-unfurl`
 export const lookCards = (s: CardSide, cards: CardRef[], msgs: string[]) =>
-  post<{ cards: CardView[]; msgs: Record<string, CardMsg> }>(lookPath(s), { cards: cards.map(({ k, id, b }) => ({ k, id, b })), msgs })
+  post<{ cards: CardView[]; msgs: Record<string, CardMsg> }>(lookPath(s), { cards: cards.map(({ k, id, b, d }) => (d ? { k, id, b, d } : { k, id, b })), msgs })
 export const unfurl = (s: CardSide, url: string) => get<Unfurled>(`${unfurlPath(s)}?url=${encodeURIComponent(url)}`)
 export const cardOpened = (chat: 'chat' | 'support', slug: string, msg: string, c: CardRef) =>
   post('/customer/chat-cards/open', { chat, slug, msg, k: c.k, id: c.id })
@@ -91,6 +92,8 @@ export function cardLink(v: CardView): string {
 // a booking card opens the booking page with its service and person, and the time tapped
 const bookAt = (slug: string) => ownSite() && slug !== ownSlug() ? `/mall/s/${slug}/book` : bookPath(slug)
 export function bookLink(slug: string, v: CardView, day = '', time = ''): string {
+  // a class is booked on the store's timetable, on the day tapped
+  if (v.class) return `${storeAt(slug)}?tab=classes${day || v.d ? '&day=' + (day || v.d || '').slice(0, 10) : ''}`
   const q = new URLSearchParams({ s: String(v.id) })
   if (v.b) q.set('staff', String(v.b))
   if (day && time) { q.set('day', day); q.set('t', time) }
@@ -133,6 +136,9 @@ extend({
   'cm.kind_listing': ['[闲置]', '[Second-hand]'], 'cm.kind_job': ['[职位]', '[Job]'],
   'cm.kind_news': ['[新闻]', '[News]'], 'cm.kind_svc': ['[预约]', '[Booking]'],
   'cm.svc_staff': ['找 {name}', 'With {name}'], 'cm.svc_free': ['最近有空', 'Next free times'], 'cm.svc_full': ['这几天约满了，点开看更多时间', 'Fully booked for now; open it for more times'],
+  'cm.book': ['可预约', 'Bookings'],
+  'cm.svc_class_free': ['有名额的课', 'Classes with places'], 'cm.svc_class_full': ['这几天的课满了，点开看课程表', 'Classes full for now; open the timetable'],
+  'cm.svc_class_book': ['看课程表', 'See the timetable'],
   'cm.svc_book': ['去预约', 'Book'], 'cm.tab_svc': ['预约', 'Booking'], 'cm.svc_who': ['找谁', 'Who'], 'cm.svc_anyone': ['不指定人', 'Anyone'], 'cm.svc_order': ['预约 #{no}', 'Booking #{no}'], 'cm.read_news': ['看全文', 'Read'],
   'cm.tab_job': ['招聘', 'Jobs'], 'cm.per_hour': ['小时', 'hour'], 'cm.per_day': ['天', 'day'], 'cm.per_month': ['月', 'month'],
   'cm.job_part': ['兼职', 'Part-time'], 'cm.job_full': ['全职', 'Full-time'], 'cm.job_hourly': ['小时工', 'Hourly'],

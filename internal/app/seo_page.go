@@ -396,14 +396,20 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 	}
 	services := p.services(br.DeliveryEnabled, br.PickupEnabled)
 	hours := p.hours(br.OpenTime, br.CloseTime)
-	if services != "" {
+	items := storeItems(sf)
+	switch {
+	case services != "":
 		h.Title = p.t("sys.seo.store_title", "store", name, "in", in, "services", services)
 		h.Description = p.t("sys.seo.store_desc", "store", name, "in", in, "services", services, "hours", hours)
-	} else {
+	case br.SellsServices():
+		// a store that only takes bookings (docs/BOOKING_DESIGN.md §13)
+		h.Title = p.t("sys.seo.svc_title", "store", name, "in", in)
+		h.Description = p.t("sys.seo.svc_desc", "store", name, "in", in, "hours", hours)
+		items = svcItems(sf)
+	default:
 		h.Title = name + in
 		h.Description = p.t("sys.seo.store_desc_plain", "store", name, "in", in, "hours", hours)
 	}
-	items := storeItems(sf)
 	if top := topItems(items, 3); len(top) > 0 {
 		h.Description += " " + p.t("sys.seo.top", "items", strings.Join(top, p.t("sys.seo.sep")))
 	}
@@ -490,7 +496,12 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 		v.Facts = append(v.Facts, fsFact{Label: p.t("sys.seo.phone"), Text: br.Phone, Href: telHref(br.Phone)})
 	}
 	for _, f := range facts.Facts {
-		v.Facts = append(v.Facts, fsFact{Label: f.Label, Text: f.Text})
+		x := fsFact{Label: f.Label, Text: f.Text}
+		if f.book {
+			// the booking page, beside the store's page
+			x.Href = bookHref(firstOf(h.Canonical, p.self()))
+		}
+		v.Facts = append(v.Facts, x)
 	}
 	if len(facts.reviews) > 0 {
 		v.ReviewsLabel = p.t("sys.geo.reviews")
@@ -506,11 +517,15 @@ func (p *page) storePage(b *pageBrand, offers bool) (*PageHead, error) {
 		sec := fsSection{Name: firstOf(c.NameTr, c.Name)}
 		for i := range c.Items {
 			it := &c.Items[i]
-			if !it.DeliveryAvailable && !it.PickupAvailable {
+			svc := facts.svc != nil && bookable(it)
+			if !it.DeliveryAvailable && !it.PickupAvailable && !svc {
 				continue
 			}
 			x := fsItem{Name: firstOf(it.NameTr, it.Name), Price: offerMoney(it.Price, br.Currency), Desc: oneLine(firstOf(it.DescriptionTr, it.Description)), SoldOut: it.SoldOut}
-			if priceFrom(it) {
+			if m := svcMinutes(it); svc && m > 0 {
+				x.Desc = strings.Join(nonEmpty(p.t("sys.seo.minutes", "n", fmt.Sprint(m)), x.Desc), " · ")
+			}
+			if priceFrom(it) || svc && svcFrom(it) {
 				x.Price += " " + from
 			}
 			if it.ImageURL != "" && pics < 6 {
@@ -684,6 +699,19 @@ func priceFrom(it *Item) bool {
 		}
 	}
 	return false
+}
+
+// svcItems are the services a store's page lists for booking.
+func svcItems(sf *Storefront) []*Item {
+	var out []*Item
+	for i := range sf.Categories {
+		for j := range sf.Categories[i].Items {
+			if it := &sf.Categories[i].Items[j]; bookable(it) {
+				out = append(out, it)
+			}
+		}
+	}
+	return out
 }
 
 // storeItems are the products the page lists: those for delivery or pickup.
@@ -1300,6 +1328,13 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 	name := firstOf(br.NameTr, br.Name)
 	kind := ldStoreTypes[br.BusinessType]
 	if kind == "" {
+		kind = ldServiceTypes[br.BusinessType]
+	}
+	switch {
+	case kind != "":
+	case facts.svc != nil && !br.DeliveryEnabled && !br.PickupEnabled:
+		kind = "LocalBusiness"
+	default:
 		kind = "Restaurant"
 	}
 	st := map[string]any{"@type": kind, "@id": url + "#store", "name": name, "url": url,
@@ -1415,6 +1450,8 @@ func (p *page) storeLD(h *PageHead, b *pageBrand, sf *Storefront, facts *StoreFa
 			"target": map[string]any{"@type": "EntryPoint", "urlTemplate": url,
 				"actionPlatform": []string{"https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"}}}
 	}
+	// what a store that takes bookings offers, and where to book (service_search.go)
+	facts.svc.serviceLD(p, st, bookURLOf(url), br.Currency, br.City, b.indexable())
 	site := map[string]any{"@type": "WebSite", "@id": url + "#website", "url": url, "name": name, "inLanguage": hreflang(p.lang)}
 	if br.NameEn != "" && br.NameEn != name {
 		site["alternateName"] = br.NameEn

@@ -63,6 +63,9 @@ const (
 type FactLine struct {
 	Label string `json:"label,omitempty"`
 	Text  string `json:"text"`
+	// book: the line says the store takes bookings; the first screen links
+	// it to the booking page
+	book bool
 }
 
 // FactReview is a review on the page's first screen.
@@ -91,9 +94,11 @@ type StoreFacts struct {
 
 	// for the structured data
 	priceLo, priceHi int64
-	updatedAt        *time.Time
-	payEn            []string
-	reviews          []FactReview
+	// svc: what a store that takes bookings says about them (service_search.go)
+	svc       *svcFacts
+	updatedAt *time.Time
+	payEn     []string
+	reviews   []FactReview
 }
 
 // factsRow is what the facts read from the store's row besides the storefront.
@@ -101,6 +106,8 @@ type factsRow struct {
 	staffLangs, features []string
 	chat, queue          bool
 	changed, opened      *time.Time
+	// svc: the store takes bookings (service_search.go)
+	svc *svcFacts
 }
 
 // storeFacts are the facts of the storefront sf (already in the page's
@@ -129,6 +136,9 @@ func (p *page) storeFacts(sf *Storefront, reviews bool) (*StoreFacts, error) {
 	if err != nil {
 		return nil, err
 	}
+	if row.svc, err = a.serviceFacts(ctx, sf, p.lang); err != nil {
+		return nil, err
+	}
 	f := p.factsOf(sf, row, pay, kinds)
 	if reviews {
 		if f.reviews, err = a.factReviews(ctx, br.ID, sf.Brand.ID, br.location()); err != nil {
@@ -143,7 +153,7 @@ func (p *page) storeFacts(sf *Storefront, reviews bool) (*StoreFacts, error) {
 func (p *page) factsOf(sf *Storefront, row factsRow, pay *PayOptions, kinds []string) *StoreFacts {
 	br := sf.Branch
 	sep := p.t("sys.seo.sep")
-	f := &StoreFacts{Lang: p.lang, Facts: []FactLine{}, StaffLangs: noNil(row.staffLangs), Features: noNil(row.features)}
+	f := &StoreFacts{Lang: p.lang, Facts: []FactLine{}, StaffLangs: noNil(row.staffLangs), Features: noNil(row.features), svc: row.svc}
 	name := firstOf(br.NameTr, br.Name)
 	var parts []string
 
@@ -174,6 +184,8 @@ func (p *page) factsOf(sf *Storefront, row factsRow, pay *PayOptions, kinds []st
 	} else {
 		parts = append(parts, p.t("sys.geo.gl.hours", "hours", hours))
 	}
+	// what can be booked, by whom, where, and the next free time
+	parts = append(parts, row.svc.glance(p, br.Currency)...)
 
 	// the products: how many, their prices as the page lists them, the most ordered
 	items := storeItems(sf)
@@ -207,6 +219,25 @@ func (p *page) factsOf(sf *Storefront, row factsRow, pay *PayOptions, kinds []st
 				key = "sys.geo.gl.top_sold"
 			}
 			parts = append(parts, p.t(key, "items", strings.Join(top, sep)))
+		}
+	}
+
+	// a store that only takes bookings: its services' prices as the page lists them
+	if len(items) == 0 && row.svc != nil {
+		lo, hi := int64(0), int64(0)
+		for i, it := range row.svc.services {
+			if i == 0 || it.Price < lo {
+				lo = it.Price
+			}
+			hi = max(hi, it.Price)
+		}
+		// two are enough for a range of services: a salon lists a few
+		if len(row.svc.services) >= 2 && lo > 0 {
+			f.priceLo, f.priceHi = lo, hi
+			f.PriceRange = offerMoney(lo, br.Currency)
+			if hi > lo {
+				f.PriceRange += "–" + offerMoney(hi, br.Currency)
+			}
 		}
 	}
 
@@ -267,6 +298,12 @@ func (p *page) factsOf(sf *Storefront, row factsRow, pay *PayOptions, kinds []st
 				text = p.t("sys.geo.f.min_from", "amount", text)
 			}
 			f.Facts = append(f.Facts, FactLine{Label: p.t("sys.geo.f.min_order"), Text: text})
+		}
+	}
+	if row.svc != nil {
+		f.Facts = append(f.Facts, FactLine{Text: p.t("sys.geo.f.book"), book: true})
+		if row.svc.home {
+			f.Facts = append(f.Facts, FactLine{Text: p.t("sys.geo.f.home")})
 		}
 	}
 	if br.SchedulingEnabled {
