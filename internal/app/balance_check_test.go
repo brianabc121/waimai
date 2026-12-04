@@ -743,3 +743,119 @@ func TestBalanceSampleParcelStored(t *testing.T) {
 		"store_stored_sales": 30500})
 	walletClean(t)
 }
+
+// B-S22: a parcel claim paid into the customer's balance at the store (理赔,
+// docs/PARCEL_DESIGN.md §5.7, JY12), the shipment's own money refunded into
+// it too, part of the balance spent, part of the claim given in cash after
+// all. New entries: claim_credit (the balance +x, the store's claims −x) and
+// claim_revoke (the balance −y, the store's claims +y).
+//
+//	air general, one parcel 1,500 g declared ¥200.00, not insured:
+//	  freight 300.00 + 120.00 = 420.00, paid in cash at the store
+//	lost on the way: suggested 420.00 × 3 = 1,260.00 (not over ¥200.00 × 7.5 = 1,500.00)
+//	paid into the balance: balance 1,260.00, the store's claims −1,260.00
+//	the shipment's 420.00 refunded into the balance: balance 1,680.00, store_refund −420.00
+//	sea general, one parcel 2,000 g: the least 3,000 g × 95.00 = 285.00 from the balance:
+//	  balance 1,395.00, store_sales 285.00
+//	500.00 of the claim given in cash: balance 895.00, the store's claims −760.00
+//	800.00 more asked: only 1,260.00 − 500.00 = 760.00 is left → refused
+//	books: 895.00 − 760.00 − 420.00 + 285.00 = 0
+//	the day: one claim, 1,260.00 into balances; 500.00 of it left the drawer
+func TestBalanceSampleParcelClaim(t *testing.T) {
+	s := newParcelShop(t)
+	ctx, a := context.Background(), testApp
+	c := s.join(t, "Cy")
+	owner := ownerOf(t, s.branchID)
+	p := s.stored(t, c, 1500, 20000, 0)
+	placed, err := a.RequestPacking(ctx, s.slug, "", c.phone, uniq("k"), app.PackRequest{ParcelIDs: []int64{p}, LineID: s.air,
+		How: "pickup", PointID: s.point})
+	noErr(t, err)
+	o, err := a.PackShipment(ctx, s.branchID, placed.OrderID, app.PackInput{Boxes: []pricing.Box{{WeightG: 1500, L: 20, W: 20, H: 20}}},
+		s.staff)
+	noErr(t, err)
+	wantTotal(t, "B-S22 air quoted", o, 42000)
+	o, err = a.RecordParcelPay(ctx, s.branchID, o.ID, app.ParcelStaffPay{Type: "cash"}, s.staff)
+	noErr(t, err)
+	checked(t, "B-S22 paid in cash", o.ID)
+	// out of the warehouse, never arrived
+	bt, err := a.CreateBatch(ctx, s.branchID, app.ShipBatchInput{LineID: s.air, DepartOn: time.Now().Format("2006-01-02"),
+		Carrier: "CX 912"}, s.staff)
+	noErr(t, err)
+	_, err = a.LoadBox(ctx, s.branchID, bt.ID, o.Parcel.Boxes[0].Code, s.staff)
+	noErr(t, err)
+	_, err = a.DepartBatch(ctx, s.branchID, bt.ID, s.staff)
+	noErr(t, err)
+	checked(t, "B-S22 departed", o.ID)
+
+	cl, err := a.FileClaim(ctx, placed.AccessToken, c.phone, app.ClaimInput{Kind: "lost", Note: "两周没有动静"})
+	noErr(t, err)
+	if cl.Suggested != 126000 || cl.Status != "open" || len(cl.ParcelIDs) != 1 {
+		t.Fatalf("claim %+v; hand-worked 420.00 × 3 = 1,260.00 for the one parcel", cl)
+	}
+	checked(t, "B-S22 claimed", o.ID)
+	cl, err = a.DecideClaim(ctx, s.branchID, cl.ID, app.ClaimDecision{Pay: true, Amount: 126000, Method: "balance", IdemKey: uniq("d")}, owner)
+	noErr(t, err)
+	if cl.Status != "paid" || cl.Amount != 126000 {
+		t.Fatalf("paid %+v", cl)
+	}
+	checked(t, "B-S22 claim paid", o.ID)
+	if b := creditAt(t, c.id, s.branchID); b != 126000 {
+		t.Fatalf("balance %d, hand-worked 1,260.00", b)
+	}
+	wantBooks(t, "B-S22 claim paid", storeBooks(t, s.branchID), map[string]int64{"store_topup": 0, "store_claim": -126000})
+
+	o, err = a.ParcelOrderOf(ctx, s.branchID, o.ID)
+	noErr(t, err)
+	if len(o.Items) != 1 {
+		t.Fatalf("lines %v", feeLines(o))
+	}
+	rq, _, err := a.Refund(ctx, o.ID, app.RefundInput{Lines: refundLines(o.Items[0].ID, 1), Reason: "丢件", Method: "现金",
+		ToCredit: true, Consent: "chat"}, owner)
+	noErr(t, err)
+	// paid in cash, going into the balance as she agreed (ToCredit)
+	if rq.Received != 42000 || rq.CashPart != 42000 || rq.CreditPart != 0 {
+		t.Fatalf("refund %+v, hand-worked 420.00 paid in cash", rq)
+	}
+	checked(t, "B-S22 refunded into the balance", o.ID)
+	if b := creditAt(t, c.id, s.branchID); b != 168000 {
+		t.Fatalf("balance %d, hand-worked 1,680.00", b)
+	}
+
+	q := s.stored(t, c, 2000, 0, 0)
+	placed, err = a.RequestPacking(ctx, s.slug, "", c.phone, uniq("k"), app.PackRequest{ParcelIDs: []int64{q}, LineID: s.sea,
+		How: "pickup", PointID: s.point})
+	noErr(t, err)
+	o2, err := a.PackShipment(ctx, s.branchID, placed.OrderID, app.PackInput{Boxes: []pricing.Box{{WeightG: 2000, L: 20, W: 20, H: 20}}},
+		s.staff)
+	noErr(t, err)
+	wantTotal(t, "B-S22 sea quoted", o2, 28500)
+	o2, err = a.PayParcel(ctx, placed.AccessToken, c.phone, app.ParcelPayInput{UseBalance: true})
+	noErr(t, err)
+	if o2.CreditPaid != 28500 || o2.PaymentStatus != "paid" {
+		t.Fatalf("from the balance: %d %s; hand-worked 285.00", o2.CreditPaid, o2.PaymentStatus)
+	}
+	checked(t, "B-S22 spent", o2.ID)
+	if b := creditAt(t, c.id, s.branchID); b != 139500 {
+		t.Fatalf("balance %d, hand-worked 1,395.00", b)
+	}
+
+	cl, err = a.RevokeClaim(ctx, s.branchID, cl.ID, app.ClaimRevoke{Amount: 50000, Way: "cash", IdemKey: uniq("r")}, owner)
+	noErr(t, err)
+	if cl.Revoked != 50000 {
+		t.Fatalf("revoked %d, want 500.00", cl.Revoked)
+	}
+	checked(t, "B-S22 given in cash", o.ID)
+	if b := creditAt(t, c.id, s.branchID); b != 89500 {
+		t.Fatalf("balance %d, hand-worked 895.00", b)
+	}
+	_, err = a.RevokeClaim(ctx, s.branchID, cl.ID, app.ClaimRevoke{Amount: 80000, Way: "cash", IdemKey: uniq("r")}, owner)
+	wantCode(t, err, "REVOKE_TOO_MUCH")
+	wantBooks(t, "B-S22", storeBooks(t, s.branchID), map[string]int64{"store_topup": 0, "store_claim": -76000, "store_refund": -42000,
+		"store_sales": 28500})
+	rc := reconToday(t, s.store)
+	if rc.Claims.Count != 1 || rc.Claims.ToBalance != 126000 || rc.Claims.Total != 126000 || rc.Claims.Revoked != 50000 ||
+		rc.Claims.RevokedCash != 50000 || rc.Cash.ClaimsOut != 50000 {
+		t.Fatalf("the day's claims %+v, drawer out %d; hand-worked one, 1,260.00, 500.00 in cash", rc.Claims, rc.Cash.ClaimsOut)
+	}
+	walletClean(t)
+}

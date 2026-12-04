@@ -14,7 +14,8 @@ import (
 // seedParcelStore is a parcel forwarder (快递集运, docs/PARCEL_DESIGN.md):
 // 鹏程集运 in Manila with a warehouse in Guangzhou, the sample lines of §10.3
 // (air general, sea general, sea bulky), the extras, a pickup point in
-// Binondo and a door delivery area. A warehouse hand (warehouse1) and the
+// Binondo and a door delivery area; sending a parcel back to its seller
+// costs 150.00 (第三批). A warehouse hand (warehouse1) and the
 // pickup point's clerk (point1) sign in to the work app. Lin, a member,
 // has a parcel on the way, two in the warehouse and a shipment packed and
 // waiting to be paid.
@@ -54,7 +55,8 @@ func seedParcelStore(ctx context.Context, a *app.App) {
 	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "大马尼拉", NameEn: "Metro Manila", Fee: 15000, Active: true, Color: "#2563eb",
 		Polygon: app.Polygon{{14.7600, 120.9300}, {14.7600, 121.1300}, {14.4000, 121.1300}, {14.4000, 120.9300}}})
 	must(err)
-	_, err = a.SaveParcelSettings(ctx, bid, app.ParcelSettings{FreeDays: 30, PerDay: 500, MaxDays: 90, QuoteDays: 7, CnyRate: 7500}, sys)
+	_, err = a.SaveParcelSettings(ctx, bid, app.ParcelSettings{FreeDays: 30, PerDay: 500, MaxDays: 90, QuoteDays: 7, CnyRate: 7500,
+		ReturnFee: 15000}, sys)
 	must(err)
 	wh, err := a.SaveParcelWarehouse(ctx, bid, 0, app.ParcelWarehouse{Name: "广州白云仓", Phone: "13800000000",
 		Region: "广东省广州市白云区", Address: "白云大道北 1688 号鹏程仓 3 号库", Postcode: "510000", Active: true}, sys)

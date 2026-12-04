@@ -667,6 +667,7 @@ func (s *Server) Router() *gin.Engine {
 	s.parcelRoutes(api, auth)
 	s.parcelMarketRoutes(api, auth)
 	s.parcelAdminRoutes(admin)
+	s.parcelAftersaleRoutes(api, auth, admin)
 	s.permRoutes(auth)
 	s.queueRoutes(api, auth)
 	s.uiTextRoutes(api, admin)

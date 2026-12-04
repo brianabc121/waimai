@@ -173,7 +173,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
               <div class="lwh"><input v-model="f.l" type="number" min="1" max="1000" inputmode="numeric" /><i>×</i><input v-model="f.w" type="number" min="1" max="1000" inputmode="numeric" /><i>×</i><input v-model="f.h" type="number" min="1" max="1000" inputmode="numeric" /></div></div>
             <label class="field"><span>{{ t('jy.d.problem') }}</span>
               <select v-model="f.problem" data-testid="desk-problem"><option value="">{{ t('jy.d.no_problem') }}</option><option v-for="x in PROBLEMS" :key="x" :value="x">{{ t('jy.pb.' + x) }}</option></select></label>
-            <label v-if="f.problem" class="field"><span>{{ t('jy.d.problem_note') }}</span><input v-model="f.problem_note" maxlength="200" /></label>
+            <label v-if="f.problem" class="field"><span>{{ t('jy.d.problem_note') }}</span><input v-model="f.problem_note" maxlength="200" data-testid="desk-problem-note" /></label>
           </div>
           <button v-if="!already" class="btn primary block" :disabled="!canSave" data-testid="desk-save" @click="save">{{ t('jy.d.save') }}</button>
         </template>

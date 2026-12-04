@@ -58,10 +58,11 @@ type pickedExtra struct {
 	Done   bool   `json:"done"`
 }
 
-// shipRow is a shipment as read under its order's lock.
+// shipRow is a shipment as read under its order's lock. Kind is ship, or
+// return: a parcel sent back to its seller (退回卖家, no line, LineID 0).
 type shipRow struct {
 	OrderID, BranchID, MemberID, LineID int64
-	Status                              string
+	Kind, Status                        string
 	PointID                             *int64
 	Extras                              []pickedExtra
 	Insure                              bool
@@ -84,10 +85,11 @@ func lockShipment(ctx context.Context, tx pgx.Tx, orderID int64) (*lockedOrder, 
 	}
 	s := &shipRow{}
 	var extras, snap []byte
-	if err := tx.QueryRow(ctx, `SELECT s.order_id, s.branch_id, s.member_id, s.line_id, s.status, s.point_id, s.extras, s.insure,
-		s.declared_cny, s.storage_to, s.quoted_at, s.quote_until, s.committed_at, s.pay_claim, s.batch_id, s.line_snap, o.customer_phone
+	if err := tx.QueryRow(ctx, `SELECT s.order_id, s.branch_id, s.member_id, COALESCE(s.line_id, 0), s.kind, s.status, s.point_id,
+		s.extras, s.insure, s.declared_cny, s.storage_to, s.quoted_at, s.quote_until, s.committed_at, s.pay_claim, s.batch_id, s.line_snap,
+		o.customer_phone
 		FROM parcel_shipments s JOIN orders o ON o.id = s.order_id WHERE s.order_id=$1 FOR UPDATE OF s`, orderID).Scan(
-		&s.OrderID, &s.BranchID, &s.MemberID, &s.LineID, &s.Status, &s.PointID, &extras, &s.Insure, &s.DeclaredCny, &s.StorageTo,
+		&s.OrderID, &s.BranchID, &s.MemberID, &s.LineID, &s.Kind, &s.Status, &s.PointID, &extras, &s.Insure, &s.DeclaredCny, &s.StorageTo,
 		&s.QuotedAt, &s.QuoteUntil, &s.CommittedAt, &s.PayClaim, &s.BatchID, &snap, &s.Phone); err != nil {
 		if isNoRows(err) {
 			return nil, nil, ErrNotFound
@@ -135,6 +137,9 @@ type PackRequest struct {
 	// StaffNote and Source: the store asking for the customer (代客).
 	StaffNote string `json:"staff_note"`
 	Source    string `json:"source"`
+	// Receiver is the receiver's name and ID number, for a line that needs
+	// them (Q18): kept sealed.
+	Receiver *ReceiverID `json:"receiver"`
 }
 
 // DeclaredInput is what one parcel is declared as.
@@ -256,6 +261,14 @@ func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Bran
 	}
 	if err != nil {
 		return 0, err
+	}
+	if line.NeedsID {
+		if in.Receiver == nil {
+			return 0, Err(http.StatusUnprocessableEntity, "ID_NEEDED", "this line needs the receiver's name and ID number")
+		}
+		if err := in.Receiver.clean(); err != nil {
+			return 0, err
+		}
 	}
 	w, err := warehouseOf(ctx, tx, b.ID, line.WarehouseID)
 	if err != nil {
@@ -431,6 +444,11 @@ func (a *App) requestPacking(ctx context.Context, tx pgx.Tx, b *Branch, br *Bran
 	}
 	if _, err := tx.Exec(ctx, `UPDATE parcels SET status='packing', shipment_id=$2, updated_at=now() WHERE id = ANY($1)`, ids, orderID); err != nil {
 		return 0, err
+	}
+	if line.NeedsID {
+		if err := a.sealReceiver(ctx, tx, orderID, *in.Receiver); err != nil {
+			return 0, err
+		}
 	}
 	// the home fee alone until the boxes are packed
 	if err := moneyEvent(ctx, tx, "parcel_requested", 0, actor); err != nil {
@@ -712,6 +730,9 @@ func (a *App) PackShipment(ctx context.Context, branchID, orderID int64, in Pack
 		if s.BranchID != branchID {
 			return ErrNotFound
 		}
+		if s.Kind == shipReturn {
+			return errReturnOnly
+		}
 		if o.Acceptance != "accepted" || !(s.Status == "requested" || (s.Status == "quoted" && s.CommittedAt == nil)) {
 			return ErrInvalidState("the shipment is paid or gone already")
 		}
@@ -804,6 +825,9 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 		if err != nil {
 			return err
 		}
+		if s.Kind == shipReturn {
+			return errReturnOnly
+		}
 		if o.Acceptance != "accepted" || s.Status != "quoted" || s.CommittedAt != nil {
 			return ErrInvalidState("only a quote not yet paid can move to another line")
 		}
@@ -840,6 +864,15 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 		}
 		if s.Insure && line.InsureBP == 0 {
 			return Err(http.StatusUnprocessableEntity, "NO_INSURANCE", "this line does not insure")
+		}
+		if line.NeedsID {
+			var has bool
+			if err := tx.QueryRow(ctx, `SELECT id_sealed IS NOT NULL FROM parcel_shipments WHERE order_id=$1`, orderID).Scan(&has); err != nil {
+				return err
+			}
+			if !has {
+				return Err(http.StatusUnprocessableEntity, "ID_NEEDED", "this line needs the receiver's ID: cancel and ask again on it")
+			}
 		}
 		boxes, err := shipmentBoxes(ctx, tx, orderID)
 		if err != nil {
@@ -893,6 +926,9 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 		o, s, err := lockShipment(ctx, tx, orderID)
 		if err != nil {
 			return err
+		}
+		if s.Kind == shipReturn {
+			return errReturnOnly
 		}
 		if o.Acceptance != "accepted" || !s.expired(time.Now()) {
 			return ErrInvalidState("only an expired quote is quoted again")
@@ -1008,10 +1044,16 @@ func (a *App) CancelShipment(ctx context.Context, orderID int64, reason string, 
 				reason = "customer_cancelled"
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE parcels SET status='stored', shipment_id=NULL, updated_at=now() WHERE shipment_id=$1`, orderID); err != nil {
+		// the parcels go back to the warehouse; one that was to go back to
+		// its seller is again what it was, a problem waiting for the
+		// customer (the days to decide start again) or a parcel stored
+		if _, err := tx.Exec(ctx, `UPDATE parcels SET status = CASE WHEN problem <> '' AND $2 THEN 'problem' ELSE 'stored' END,
+			problem_at = CASE WHEN problem <> '' AND $2 THEN now() END, problem_reminded = false, shipment_id=NULL, updated_at=now()
+			WHERE shipment_id=$1`, orderID, s.Kind == shipReturn); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET status='cancelled' WHERE order_id=$1`, orderID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET status='cancelled',
+			id_sealed=NULL, id_deleted_at = CASE WHEN id_sealed IS NOT NULL THEN now() END WHERE order_id=$1`, orderID); err != nil {
 			return err
 		}
 		if err := parcelEvent(ctx, tx, s.BranchID, "order", orderID, "cancelled", reason, actor); err != nil {
@@ -1025,8 +1067,15 @@ func (a *App) CancelShipment(ctx context.Context, orderID int64, reason string, 
 
 // ParcelInfo is what a parcel order has more than a goods order.
 type ParcelInfo struct {
-	// Status is requested, quoted, ready, departed, arrived or cancelled;
-	// Expired says a quote no longer holds.
+	// Kind is ship, or return: a parcel going back to its seller (no line,
+	// no boxes; ReturnTo is where, ReturnCourier and ReturnTracking how it
+	// went).
+	Kind           string    `json:"kind"`
+	ReturnTo       *ReturnTo `json:"return_to"`
+	ReturnCourier  string    `json:"return_courier"`
+	ReturnTracking string    `json:"return_tracking"`
+	// Status is requested, quoted, ready, departed, arrived, returned or
+	// cancelled; Expired says a quote no longer holds.
 	Status  string `json:"status"`
 	Expired bool   `json:"expired"`
 	Mark    string `json:"mark"`
@@ -1056,6 +1105,15 @@ type ParcelInfo struct {
 	Parcels     []*ParcelView     `json:"parcels"`
 	Events      []ParcelEventView `json:"events"`
 	COD         bool              `json:"cod"`
+	// Claim is the shipment's claim (理赔) being handled or paid, or the
+	// last one decided; ClaimOpen says one may be asked for now (the
+	// customer's view).
+	Claim     *ParcelClaim `json:"claim"`
+	ClaimOpen bool         `json:"claim_open"`
+	// HasID says the receiver's ID was given for the line (Q18): the
+	// store reads it apart (ReceiverIDOf); IDDeleted that it was deleted.
+	HasID     bool `json:"has_id"`
+	IDDeleted bool `json:"id_deleted"`
 	// MemberID is the store's member (for the store only: letting them pay
 	// on delivery).
 	MemberID     int64 `json:"member_id,omitempty"`
@@ -1124,12 +1182,15 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 	if len(pids) == 0 {
 		return nil
 	}
-	rows, err := q.Query(ctx, `SELECT s.order_id, s.status, s.member_id, s.line_id, s.line_snap, s.point_id, s.extras, s.insure,
-			s.declared_cny, s.note, s.requested_at, s.storage_to, s.quoted_at, s.quote_until, s.committed_at, s.pay_claim,
+	rows, err := q.Query(ctx, `SELECT s.order_id, s.kind, s.status, s.member_id, COALESCE(s.line_id, 0), s.line_snap, s.point_id,
+			s.extras, s.insure, s.declared_cny, s.note, s.requested_at, s.storage_to, s.quoted_at, s.quote_until, s.committed_at, s.pay_claim,
 			s.packed_at, s.departed_at, s.arrived_at, COALESCE(s.batch_id, 0), COALESCE(bt.no, ''), s.pickup_code, s.last_mile,
-			s.last_mile_url, m.parcel_cod AND COALESCE((b.parcel_settings->>'cod')::boolean, false), w.timezone, l.warehouse_id
+			s.last_mile_url, m.parcel_cod AND COALESCE((b.parcel_settings->>'cod')::boolean, false), COALESCE(w.timezone, 'Asia/Shanghai'),
+			COALESCE(w.id, 0), s.return_to, s.return_courier, s.return_tracking, s.id_sealed IS NOT NULL, s.id_deleted_at IS NOT NULL
 		FROM parcel_shipments s JOIN store_members m ON m.id = s.member_id JOIN branches b ON b.id = s.branch_id
-		JOIN parcel_lines l ON l.id = s.line_id JOIN parcel_warehouses w ON w.id = l.warehouse_id
+		LEFT JOIN parcel_lines l ON l.id = s.line_id
+		LEFT JOIN parcel_warehouses w ON w.id = COALESCE(l.warehouse_id,
+			(SELECT p.warehouse_id FROM parcels p WHERE p.shipment_id = s.order_id ORDER BY p.id LIMIT 1))
 		LEFT JOIN parcel_batches bt ON bt.id = s.batch_id WHERE s.order_id = ANY($1)`, pids)
 	if err != nil {
 		return err
@@ -1141,14 +1202,20 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 	for rows.Next() {
 		var id int64
 		p := &ParcelInfo{Boxes: []ParcelBox{}, Parcels: []*ParcelView{}, Events: []ParcelEventView{}, Extras: []pickedExtra{}}
-		var snap, extras, claim []byte
+		var snap, extras, claim, back []byte
 		var point *int64
 		var to time.Time
-		if err := rows.Scan(&id, &p.Status, &p.memberID, &p.LineID, &snap, &point, &extras, &p.Insure, &p.DeclaredCny, &p.Note,
+		if err := rows.Scan(&id, &p.Kind, &p.Status, &p.memberID, &p.LineID, &snap, &point, &extras, &p.Insure, &p.DeclaredCny, &p.Note,
 			&p.RequestedAt, &to, &p.QuotedAt, &p.QuoteUntil, &p.CommittedAt, &claim, &p.PackedAt, &p.DepartedAt, &p.ArrivedAt,
-			&p.BatchID, &p.BatchNo, &p.PickupCode, &p.LastMile, &p.LastMileURL, &p.COD, &p.warehouseTZ, &p.lineWarehose); err != nil {
+			&p.BatchID, &p.BatchNo, &p.PickupCode, &p.LastMile, &p.LastMileURL, &p.COD, &p.warehouseTZ, &p.lineWarehose,
+			&back, &p.ReturnCourier, &p.ReturnTracking, &p.HasID, &p.IDDeleted); err != nil {
 			rows.Close()
 			return err
+		}
+		if len(back) > 0 {
+			p.ReturnTo = &ReturnTo{}
+			_ = json.Unmarshal(back, p.ReturnTo)
+			p.COD = false
 		}
 		p.StorageTo = to.Format("2006-01-02")
 		if len(snap) > 0 {
@@ -1180,7 +1247,7 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 	}
 	for id, p := range byShip {
 		p.Mark = marks[p.memberID]
-		if p.Line == nil {
+		if p.Line == nil && p.LineID != 0 {
 			// not quoted yet: the line as it is now
 			var plan []byte
 			l := &lineSnap{LineID: p.LineID}
@@ -1260,12 +1327,19 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 		}
 		byShip[id].Events = append(byShip[id].Events, e)
 	}
-	return erow.Err()
+	if err := erow.Err(); err != nil {
+		return err
+	}
+	erow.Close()
+	return loadClaims(ctx, q, byID, byShip)
 }
 
 // parcelDisplay is a parcel order's single status for the pages.
 func parcelDisplay(o *Order) string {
 	p := o.Parcel
+	if c := p.Claim; c != nil && c.Kind == "lost" && c.Status == "paid" {
+		return "parcel_lost"
+	}
 	return parcelStatus(o.AcceptanceStatus, o.FulfillmentStatus, p.Status, p.PayClaim != nil, p.Expired)
 }
 
@@ -1275,6 +1349,8 @@ func parcelStatus(acceptance, fulfillment, ship string, claimed, expired bool) s
 	switch {
 	case acceptance == "cancelled" || ship == "cancelled":
 		return "cancelled"
+	case ship == "returned":
+		return "parcel_returned"
 	case fulfillment == "picked_up" || fulfillment == "delivered":
 		return "parcel_done"
 	case fulfillment == "out_for_delivery" || fulfillment == "arrived":

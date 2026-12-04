@@ -16,12 +16,14 @@ import (
 func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, error) {
 	var bad []string
 	fail := func(f string, v ...any) { bad = append(bad, fmt.Sprintf(f, v...)) }
-	var kind, typ, status string
+	var kind, typ, status, shipKind string
 	var pack, svc, ship int64
 	var svcBP int
 	if err := q.QueryRow(ctx, `SELECT o.kind, o.service_type, o.packaging_fee, o.service_charge, o.service_charge_bp, o.delivery_fee,
-		COALESCE((SELECT s.status FROM parcel_shipments s WHERE s.order_id = o.id), '')
-		FROM orders o WHERE o.id=$1`, orderID).Scan(&kind, &typ, &pack, &svc, &svcBP, &ship, &status); err != nil {
+		CASE WHEN o.acceptance_status IN ('cancelled', 'rejected') THEN 'cancelled'
+			ELSE COALESCE((SELECT s.status FROM parcel_shipments s WHERE s.order_id = o.id), '') END,
+		COALESCE((SELECT s.kind FROM parcel_shipments s WHERE s.order_id = o.id), '')
+		FROM orders o WHERE o.id=$1`, orderID).Scan(&kind, &typ, &pack, &svc, &svcBP, &ship, &status, &shipKind); err != nil {
 		return nil, err
 	}
 	if kind != KindParcel {
@@ -169,6 +171,16 @@ func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, 
 			if n := pricing.StorageDays(days, c.Free); n != l.qty || c.PerDay != l.unit {
 				fail("JY7 storage line %d: %d days × %d, worked out %d days × %d", l.id, l.qty, l.unit, n, c.PerDay)
 			}
+		case "return":
+			// JY6 sending parcels back: the store's fee for each parcel
+			var c struct {
+				Fee     int64 `json:"fee"`
+				Parcels int   `json:"parcels"`
+			}
+			_ = json.Unmarshal(l.calc, &c)
+			if shipKind != shipReturn || c.Fee != l.unit || c.Parcels != l.qty || l.qty != nParcels {
+				fail("JY6 return line %d: %d × %d on a %s shipment of %d parcels", l.id, l.unit, l.qty, shipKind, nParcels)
+			}
 		case "insurance":
 			var c struct {
 				DeclaredCny int64 `json:"declared_cny"`
@@ -209,6 +221,24 @@ func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, 
 			fail("JY6 %d boxes over the line's limits pay no surcharge", freight.OverBoxes)
 		}
 	}
+	// a parcel sent back has no line, no boxes and no promotion: its fee
+	// and its storage only (JY6, JY7)
+	if shipKind == shipReturn {
+		var promo, coupons int64
+		if err := q.QueryRow(ctx, `SELECT COALESCE(promotion_id, 0), (SELECT count(*) FROM order_discounts d WHERE d.order_id = o.id)
+			FROM orders o WHERE o.id=$1`, orderID).Scan(&promo, &coupons); err != nil {
+			return nil, err
+		}
+		for k := range seen {
+			if k != "return" && k != "storage" {
+				fail("JY6 a parcel sent back has a %s line", k)
+			}
+		}
+		if len(boxes) > 0 || promo != 0 || coupons > 0 || ship != 0 {
+			fail("JY6 a parcel sent back has %d boxes, promotion %d, %d discounts, home fee %d", len(boxes), promo, coupons, ship)
+		}
+		return append(bad, checkClaimSuggestions(ctx, q, orderID)...), nil
+	}
 	// a quote has its freight; before packing there are no lines
 	switch status {
 	case "requested":
@@ -221,5 +251,5 @@ func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, 
 			fail("JY9 a quoted shipment without its freight line")
 		}
 	}
-	return bad, nil
+	return append(bad, checkClaimSuggestions(ctx, q, orderID)...), nil
 }

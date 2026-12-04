@@ -15,7 +15,7 @@ import ParcelRequestSheet from './ParcelRequestSheet.vue'
 
 const props = defineProps<{ pack?: boolean }>()
 const route = useRoute(), router = useRouter()
-const VIEWS = ['requested', 'quoted', 'ready', 'transit', 'arrived', 'done', 'cancelled', 'all'] as const
+const VIEWS = ['requested', 'quoted', 'ready', 'returns', 'transit', 'arrived', 'done', 'cancelled', 'all'] as const
 const view = ref<string>(VIEWS.includes(route.query.view as never) ? String(route.query.view) : props.pack ? 'requested' : 'all')
 const q = ref(''), list = ref<Order[]>([]), lines = ref<ParcelLine[]>([]), error = ref('')
 const picked = ref<number>(Number(route.query.o) || 0)
@@ -37,7 +37,8 @@ let typing = 0
 watch(q, () => { clearTimeout(typing); typing = window.setTimeout(load, 300) })
 watch(picked, id => { void router.replace({ query: { ...route.query, o: id || undefined } }) })
 function changed(o: Order) { const i = list.value.findIndex(x => x.id === o.id); if (i >= 0) list.value[i] = o }
-const state = (o: Order) => o.parcel?.expired ? t('jy.ss.expired') : ['picked_up', 'delivered'].includes(o.fulfillment_status) ? t('jy.ss.done') : t('jy.ss.' + (o.parcel?.status ?? ''))
+const state = (o: Order) => o.parcel?.expired ? t('jy.ss.expired') : o.parcel?.status === 'returned' ? t('jy.ps.returned')
+  : ['picked_up', 'delivered'].includes(o.fulfillment_status) ? t('jy.ss.done') : t('jy.ss.' + (o.parcel?.status ?? ''))
 const asking = ref(false)
 const mayAsk = computed(() => can('parcel.pack', 'warehouse'))
 function asked(id: number) { asking.value = false; view.value = 'requested'; picked.value = id; void load() }
@@ -63,7 +64,8 @@ function asked(id: number) { asking.value = false; view.value = 'requested'; pic
               <td><b>{{ o.public_no }}</b><div class="muted small">{{ whenText(o.created_at, o.timezone) }}</div></td>
               <td>{{ o.parcel?.mark }}<div class="muted small">{{ o.customer_name }}</div></td>
               <td>{{ t('jy.parcels_n', { n: o.parcel?.parcels.length ?? 0 }) }}<template v-if="o.parcel?.boxes.length"> · {{ t('jy.boxes_n', { n: o.parcel.boxes.length }) }}</template>
-                <div class="muted small">{{ lineName(o.parcel?.line) }} · {{ t(o.service_type === 'pickup' ? 'jy.how.pickup' : 'jy.how.delivery') }}</div></td>
+                <div v-if="o.parcel?.kind === 'return'" class="muted small">{{ t('jy.as.o.title') }}</div>
+                <div v-else class="muted small">{{ lineName(o.parcel?.line) }} · {{ t(o.service_type === 'pickup' ? 'jy.how.pickup' : 'jy.how.delivery') }}</div></td>
               <td><span class="ox-pill" :class="o.parcel?.expired || o.acceptance_status === 'cancelled' ? 'bad' : o.parcel?.status === 'requested' ? 'warn' : 'info'">{{ state(o) }}</span>
                 <div v-if="o.parcel?.pay_claim" class="small warn-t">{{ t('s.parcel_checking') }}</div></td>
               <td class="right">{{ o.parcel?.status === 'requested' ? '—' : money(o.totals.total, o.currency) }}</td>

@@ -4,6 +4,7 @@
 // order was placed, takings by when the money came in; the shifts (and the
 // time outside them) add up to the day.
 import '../packs'
+import './parcel/parcelAftersale'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import '../officeStrings'
@@ -243,6 +244,7 @@ const tableDays = computed(() => (range.value?.days ?? []).filter(d => d.enabled
                 <tr v-if="drawerExtra(picked)"><td>{{ t('wr.stored_cash') }}</td><td class="r">{{ m(drawerExtra(picked)) }}</td></tr>
                 <tr v-if="packCash(picked)"><td>{{ t('pk.rc.cash') }}</td><td class="r">{{ m(packCash(picked)) }}</td></tr>
                 <tr v-if="picked.takings.cash.tips"><td>{{ t('pk.rc.cash_tips') }}</td><td class="r">{{ m(picked.takings.cash.tips) }}</td></tr>
+                <tr v-if="picked.takings.cash.claims_out"><td>{{ t('jy.r.claims_cash') }}</td><td class="r neg">{{ neg(picked.takings.cash.claims_out) }}</td></tr>
                 <tr class="net"><td>{{ t('wr.expected') }}</td><td class="r"><b>{{ m(picked.takings.cash.expected) }}</b></td></tr>
               </tbody></table>
             </div>

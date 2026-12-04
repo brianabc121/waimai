@@ -33,7 +33,8 @@ async function load() {
     lines.value = l.lines; warehouses.value = w.warehouses; points.value = p.points; extras.value = x.extras
     settings.value = s
     sf.value = { free_days: s.free_days, per_day: String(s.per_day / 100), max_days: s.max_days, quote_days: s.quote_days, cny_rate: s.cny_rate ? String(s.cny_rate / 1000) : '',
-      cod: s.cod, min_parcels: s.min_parcels, min_kg: s.min_weight_g ? String(s.min_weight_g / 1000) : '' }
+      cod: s.cod, min_parcels: s.min_parcels, min_kg: s.min_weight_g ? String(s.min_weight_g / 1000) : '',
+      problem_default: s.problem_default || 'dispose', return_fee: s.return_fee ? String(s.return_fee / 100) : '', claim_days: s.claim_days || 7 }
   } catch (e) { error.value = parcelErr(e) }
 }
 onMounted(load)
@@ -102,10 +103,12 @@ async function saveExtra() {
 }
 const toggleLine = (ids: number[], id: number) => { const i = ids.indexOf(id); i < 0 ? ids.push(id) : ids.splice(i, 1) }
 // ---- settings ----
-const sf = ref({ free_days: 30, per_day: '', max_days: 90, quote_days: 7, cny_rate: '', cod: false, min_parcels: 0, min_kg: '' })
+const sf = ref({ free_days: 30, per_day: '', max_days: 90, quote_days: 7, cny_rate: '', cod: false, min_parcels: 0, min_kg: '',
+  problem_default: 'dispose' as 'dispose' | 'ship', return_fee: '', claim_days: 7 })
 const saveSettings = () => run(() => put(`${parcelBase()}/settings`, {
   free_days: Number(sf.value.free_days), per_day: Math.round(Number(sf.value.per_day || 0) * 100), max_days: Number(sf.value.max_days), quote_days: Number(sf.value.quote_days),
   cny_rate: Math.round(Number(sf.value.cny_rate || 0) * 1000), cod: sf.value.cod, min_parcels: Number(sf.value.min_parcels) || 0, min_weight_g: Math.round(Number(sf.value.min_kg || 0) * 1000),
+  problem_default: sf.value.problem_default, return_fee: Math.round(Number(sf.value.return_fee || 0) * 100), claim_days: Number(sf.value.claim_days) || 7,
 }))
 const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan.first_g)} ${m(l.plan.first_price)} + ${kg(l.plan.extra_g)} ${m(l.plan.extra_price)}`
   : l.plan.calc === 'tiers' ? tierText(l.plan.tiers, m)
@@ -218,6 +221,13 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
       </div>
       <label class="field"><span>{{ t('jy.s.cny_rate') }}</span><input v-model="sf.cny_rate" type="number" min="0" step="0.001" data-testid="st-rate" /></label>
       <label class="check"><input v-model="sf.cod" type="checkbox" data-testid="st-cod" />{{ t('jy.s.cod') }}</label>
+      <h3>{{ t('jy.s.after') }}</h3>
+      <div class="g2">
+        <label class="field"><span>{{ t('jy.s.problem_default') }}</span><select v-model="sf.problem_default" data-testid="st-problem-default">
+          <option value="dispose">{{ t('jy.s.pd.dispose') }}</option><option value="ship">{{ t('jy.s.pd.ship') }}</option></select></label>
+        <label class="field"><span>{{ t('jy.s.return_fee') }}</span><input v-model="sf.return_fee" type="number" min="0" step="0.01" data-testid="st-return-fee" /></label>
+        <label class="field"><span>{{ t('jy.s.claim_days') }}</span><input v-model.number="sf.claim_days" type="number" min="1" max="90" data-testid="st-claim-days" /></label>
+      </div>
       <button v-if="mayEdit" class="btn primary" :disabled="busy" data-testid="st-save" @click="saveSettings">{{ t('jy.s.save') }}</button>
     </section>
 

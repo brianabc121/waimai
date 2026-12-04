@@ -94,6 +94,7 @@ const (
 	PermParcelPickup  = "parcel.pickup"
 	PermParcelBatch   = "parcel.batch"
 	PermParcelLines   = "parcel.lines"
+	PermParcelClaims  = "parcel.claims"
 )
 
 // PermDef is one line of the role permissions table.
@@ -130,6 +131,7 @@ var PermCatalog = []PermDef{
 	{Code: PermParcelPickup, Group: "parcel", Cashier: true, Manager: true},
 	{Code: PermParcelBatch, Group: "parcel", Cashier: false, Manager: true},
 	{Code: PermParcelLines, Group: "parcel", Cashier: false, Manager: true},
+	{Code: PermParcelClaims, Group: "parcel", Cashier: false, Manager: true},
 	{Code: PermQueueUse, Group: "queue", Cashier: true, Manager: true},
 	{Code: PermQueueJump, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},
 	{Code: PermQueueManage, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},

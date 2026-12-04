@@ -132,6 +132,12 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 		if err := tell(ctx, tx, *customerID, m); err != nil {
 			return err
 		}
+		// parcel news reaches the phone once for a burst (parcel_push.go)
+		if strings.HasPrefix(event, "parcel_") {
+			if err := parcelPushLater(ctx, tx, *customerID); err != nil {
+				return err
+			}
+		}
 	}
 	if !enabled {
 		return nil
@@ -250,6 +256,12 @@ func (a *App) runJob(ctx context.Context, j *claimedJob) error {
 			return err
 		}
 		return a.runStoreNote(ctx, p)
+	case "parcel_push":
+		var p parcelPushJob
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return err
+		}
+		return a.runParcelPush(ctx, p)
 	case "chat_alert":
 		var p chatAlertJob
 		if err := json.Unmarshal(j.Payload, &p); err != nil {

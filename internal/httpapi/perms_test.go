@@ -74,8 +74,12 @@ func TestRolePermissions(t *testing.T) {
 		t.Fatalf("service orders: order takers see them, the timetable is the managers'")
 	}
 	// parcels add parcel.inbound, parcel.pack, parcel.pickup, parcel.batch and
-	// parcel.lines (docs/PARCEL_DESIGN.md §16)
-	if p := permsOf(t, owner); len(p) != 55 {
+	// parcel.lines (docs/PARCEL_DESIGN.md §16), and parcel.claims (§18):
+	// managers by default, order takers not
+	if !slices.Contains(permsOf(t, mgr), "parcel.claims") || slices.Contains(permsOf(t, desk), "parcel.claims") {
+		t.Fatalf("parcel claims: managers by default, order takers not")
+	}
+	if p := permsOf(t, owner); len(p) != 56 {
 		t.Fatalf("owner: %d perms", len(p))
 	}
 	mgr.want(403, "OWNER_ONLY", "GET", permsURL, nil)

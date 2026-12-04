@@ -183,6 +183,7 @@ extend({
     'A store balance is a refund the store kept for you. It can only be spent on orders at that store, and cannot be cashed out or passed on. Tick "Use store balance" at checkout.'],
   'sc.frozen': ['已冻结', 'Frozen'], 'sc.closed': ['店铺已停业', 'Store closed'], 'sc.use': ['去下单', 'Order'],
   'sc.k_refund': ['退款存入', 'Refund in'], 'sc.k_spend': ['下单使用', 'Spent'], 'sc.k_return': ['订单退回', 'Returned'], 'sc.k_revoke': ['改为现金退款', 'Paid in cash instead'],
+  'sc.k_claim_credit': ['集运理赔', 'Parcel claim'], 'sc.k_claim_revoke': ['理赔改付现金', 'Claim paid in cash instead'],
   'sc.after': ['余额 {amt}', 'Balance {amt}'], 'sc.order': ['订单 {no}', 'Order {no}'],
   // store balances, two kinds (brian 2026-11-27)
   'sb.cash': ['现金余额', 'Cash balance'], 'sb.bonus': ['充值赠送金', 'Top-up bonus'], 'sb.total': ['本店余额合计', 'Total at this store'],

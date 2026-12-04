@@ -63,6 +63,10 @@ type ParcelCard struct {
 	Parcels    int    `json:"parcels"`
 	Boxes      int    `json:"boxes"`
 	PickupCode string `json:"pickup_code,omitempty"`
+	// Kind is ship or return (退回卖家); Claim the state of its latest
+	// claim (open, paid, refused, withdrawn), "" for none.
+	Kind  string `json:"kind"`
+	Claim string `json:"claim,omitempty"`
 }
 
 // ServiceCard is a service order as the customer's list shows it
@@ -542,11 +546,13 @@ func (a *App) HandleAftersale(ctx context.Context, orderID int64, status, reply 
 func (a *App) parcelCards(ctx context.Context, out *OrderCardPage, idx map[int64]int, ids []int64) error {
 	rows, err := a.DB.Query(ctx, `SELECT s.order_id, s.status, s.pay_claim IS NOT NULL,
 			s.status = 'quoted' AND s.committed_at IS NULL AND s.quote_until < now(),
-			COALESCE(s.line_snap->>'name', l.name), COALESCE(s.line_snap->>'name_en', l.name_en), s.pickup_code,
+			COALESCE(s.line_snap->>'name', l.name, ''), COALESCE(s.line_snap->>'name_en', l.name_en, ''), s.pickup_code,
 			(SELECT count(*) FROM parcels p WHERE p.shipment_id = s.order_id),
 			(SELECT count(*) FROM parcel_boxes x WHERE x.order_id = s.order_id),
-			o.acceptance_status, o.fulfillment_status
-		FROM parcel_shipments s JOIN orders o ON o.id = s.order_id JOIN parcel_lines l ON l.id = s.line_id
+			o.acceptance_status, o.fulfillment_status, s.kind,
+			COALESCE((SELECT c.status FROM parcel_claims c WHERE c.order_id = s.order_id ORDER BY c.status IN ('open', 'paid') DESC, c.id DESC LIMIT 1), ''),
+			EXISTS (SELECT 1 FROM parcel_claims c WHERE c.order_id = s.order_id AND c.kind = 'lost' AND c.status = 'paid')
+		FROM parcel_shipments s JOIN orders o ON o.id = s.order_id LEFT JOIN parcel_lines l ON l.id = s.line_id
 		WHERE s.order_id = ANY($1)`, ids)
 	if err != nil {
 		return err
@@ -555,15 +561,18 @@ func (a *App) parcelCards(ctx context.Context, out *OrderCardPage, idx map[int64
 	for rows.Next() {
 		var id int64
 		var status, acceptance, fulfillment string
-		var claimed, expired bool
+		var claimed, expired, lost bool
 		pc := ParcelCard{}
 		if err := rows.Scan(&id, &status, &claimed, &expired, &pc.Line, &pc.LineEn, &pc.PickupCode, &pc.Parcels,
-			&pc.Boxes, &acceptance, &fulfillment); err != nil {
+			&pc.Boxes, &acceptance, &fulfillment, &pc.Kind, &pc.Claim, &lost); err != nil {
 			return err
 		}
 		c := &out.Orders[idx[id]]
 		c.Parcel = &pc
 		c.DisplayStatus = parcelStatus(acceptance, fulfillment, status, claimed, expired)
+		if lost {
+			c.DisplayStatus = "parcel_lost"
+		}
 		// a shipment taken is reviewed for speed, packing and service (§4.8)
 		c.CanReview = !c.Reviewed && c.DisplayStatus == "parcel_done" && c.done != nil && time.Since(*c.done) < reviewWindow
 		if c.DisplayStatus != "parcel_at_point" {

@@ -4,7 +4,8 @@
 // into boxes (weights and sides; the server prices them and quotes), the
 // charges, and the buttons of its state: another line, a new quote, the
 // transfer to check, taking payment here, a step on the way, a courier for
-// the last mile, cancelling.
+// the last mile, cancelling; a parcel going back to its seller (§4.9), the
+// receiver's ID read apart (§8.4), the claim (§5.7).
 import { computed, ref, watch } from 'vue'
 import { get, post, put, upload } from '../../api'
 import { money, pick, t, whenText } from '../../i18n'
@@ -12,7 +13,7 @@ import { shrink } from '../../photo'
 import { can } from '../../session'
 import type { Order, PayOptions } from '../../types'
 import TotalsTable from '../TotalsTable.vue'
-import { NODES, extraName, goodsText, kg, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, type ParcelLine } from '../../parcel'
+import { NODES, extraName, goodsText, kg, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, type ParcelLine, type ReceiverID } from '../../parcel'
 
 const props = defineProps<{ id: number; lines: ParcelLine[] }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -25,7 +26,8 @@ const p = computed(() => o.value?.parcel ?? null)
 const m = (v: number) => money(v, o.value?.currency ?? 'PHP')
 const fees = computed(() => (o.value?.items ?? []).filter(i => i.line_kind === 'fee' && i.prep_status !== 'cancelled'))
 const unpaid = computed(() => !!p.value && p.value.status === 'quoted' && !p.value.committed_at)
-const packable = computed(() => !!p.value && (p.value.status === 'requested' || unpaid.value) && o.value?.acceptance_status === 'accepted')
+const isReturn = computed(() => p.value?.kind === 'return')
+const packable = computed(() => !!p.value && !isReturn.value && (p.value.status === 'requested' || unpaid.value) && o.value?.acceptance_status === 'accepted')
 const cancellable = computed(() => !!p.value && ['requested', 'quoted'].includes(p.value.status) && o.value?.payment_status !== 'paid')
 const atPoint = computed(() => o.value?.service_type === 'pickup')
 
@@ -99,6 +101,32 @@ async function sendPhoto(e: Event) {
   try { await upload(`${parcelBase()}/boxes/${photoBox.value}/photos`, await shrink(file)); await load() } catch (err) { error.value = (err as Error).message }
   busy.value = false
 }
+// ---- sent back to the seller (§4.9) ----
+const rs = ref({ courier: '', tracking: '' })
+const sendBack = () => act('returned', { courier: rs.value.courier.trim(), tracking: rs.value.tracking.trim() }, t('jy.as.m.mark_returned'))
+const mayPack = computed(() => can('parcel.pack', 'warehouse'))
+
+// ---- the receiver's ID, read apart and written down (§8.4) ----
+const rid = ref<ReceiverID | null>(null)
+watch(() => props.id, () => { rid.value = null })
+async function seeID() {
+  if (!o.value) return
+  try { rid.value = await get<ReceiverID>(`${parcelBase()}/shipments/${o.value.id}/receiver-id`) } catch (e) { error.value = (e as Error).message }
+}
+
+// ---- a claim noted for the customer (§5.7) ----
+const mayClaims = computed(() => can('parcel.claims'))
+const filing = ref(false), fc = ref({ kind: '', note: '' })
+const claimKinds = computed(() => ['picked_up', 'delivered'].includes(o.value?.fulfillment_status ?? '') ? ['damaged', 'missing'] : ['lost'])
+function startFile() { filing.value = !filing.value; fc.value = { kind: claimKinds.value[0], note: '' } }
+async function fileClaim() {
+  if (!o.value) return
+  busy.value = true; error.value = ''
+  try { await post(`${parcelBase()}/shipments/${o.value.id}/claims`, { kind: fc.value.kind, parcel_ids: [], note: fc.value.note.trim(), asked: 0 }); filing.value = false; await load() }
+  catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
+
 const how = computed(() => !o.value ? '' : atPoint.value ? (p.value?.point?.name ?? t('jy.how.pickup')) : [o.value.address_line, o.value.address_unit].filter(Boolean).join(' · '))
 const tz = computed(() => o.value?.timezone)
 </script>
@@ -109,12 +137,24 @@ const tz = computed(() => o.value?.timezone)
     <div v-if="!o" class="muted">{{ t('loading') }}</div>
     <template v-else-if="p">
       <div class="row between">
-        <h2 class="no">{{ o.public_no }} <span class="ox-pill" :class="p.expired ? 'bad' : p.status === 'cancelled' ? 'bad' : 'info'" data-testid="panel-state">{{ t(p.expired ? 'jy.ss.expired' : 'jy.ss.' + p.status) }}</span></h2>
+        <h2 class="no">{{ o.public_no }} <span class="ox-pill" :class="p.expired ? 'bad' : p.status === 'cancelled' ? 'bad' : 'info'" data-testid="panel-state">{{ t(p.expired ? 'jy.ss.expired' : p.status === 'returned' ? 'jy.ps.returned' : 'jy.ss.' + p.status) }}</span></h2>
         <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button>
       </div>
       <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ o.contact_phone || o.customer_phone }}</div>
-      <div class="small muted">{{ t(atPoint ? 'jy.how.pickup' : 'jy.how.delivery') }} · {{ how }}</div>
-      <div class="small muted">{{ t('jy.line') }}: {{ lineName(p.line) }}<template v-if="p.batch_no"> · {{ t('jy.o.batch', { no: p.batch_no }) }}</template></div>
+      <template v-if="isReturn">
+        <div class="small"><b>{{ t('jy.as.o.title') }}</b> · {{ t('jy.as.m.return_to') }} {{ p.return_to?.name }} · {{ p.return_to?.phone }}</div>
+        <div class="small muted" data-testid="panel-return-to">{{ p.return_to?.address }}</div>
+        <div v-if="p.return_tracking" class="small">{{ t('jy.as.m.sent', { courier: p.return_courier, tracking: p.return_tracking }) }}</div>
+      </template>
+      <template v-else>
+        <div class="small muted">{{ t(atPoint ? 'jy.how.pickup' : 'jy.how.delivery') }} · {{ how }}</div>
+        <div class="small muted">{{ t('jy.line') }}: {{ lineName(p.line) }}<template v-if="p.batch_no"> · {{ t('jy.o.batch', { no: p.batch_no }) }}</template></div>
+      </template>
+      <div v-if="p.has_id && can('parcel.batch')" class="small" data-testid="panel-id">
+        <template v-if="rid"><b>{{ rid.name }}</b> · <span class="mono">{{ rid.no }}</span></template>
+        <template v-else><button class="btn small" :disabled="busy" data-testid="panel-see-id" @click="seeID">{{ t('jy.as.m.id') }}</button> <span class="muted">{{ t('jy.as.m.id_logged') }}</span></template>
+      </div>
+      <div v-else-if="p.id_deleted" class="small muted">{{ t('jy.as.m.id_deleted') }}</div>
       <div v-if="p.pickup_code" class="small">{{ t('jy.pickup_code') }} <b class="code">{{ p.pickup_code }}</b></div>
       <div v-if="p.last_mile" class="small">{{ t('jy.o.last_mile', { no: p.last_mile }) }}</div>
       <div v-if="p.note" class="small">“{{ p.note }}”</div>
@@ -203,8 +243,30 @@ const tz = computed(() => o.value?.timezone)
           <button class="btn primary" :disabled="busy || (pay.type === 'online' && !pay.channel_id)" data-testid="pay-take" @click="takePay">{{ t('jy.o.take_pay') }} {{ m(o.totals.total - (o.credit_paid ?? 0)) }}</button>
         </div>
       </section>
-      <label v-if="mayLines && p.member_id && p.status !== 'cancelled'" class="check top" :title="t('jy.o.member_cod_hint')">
+      <label v-if="mayLines && p.member_id && p.status !== 'cancelled' && !isReturn" class="check top" :title="t('jy.o.member_cod_hint')">
         <input type="checkbox" :checked="p.cod" :disabled="busy" data-testid="member-cod" @change="setCod(($event.target as HTMLInputElement).checked)" />{{ t('jy.o.member_cod') }}</label>
+
+      <!-- sending it back -->
+      <section v-if="isReturn && p.status === 'ready' && mayPack" class="sub" data-testid="panel-return">
+        <h3>{{ t('jy.as.m.mark_returned') }}</h3>
+        <div class="row wrap"><input v-model="rs.courier" maxlength="40" :placeholder="t('jy.as.m.courier')" data-testid="return-courier" />
+          <input v-model="rs.tracking" maxlength="60" :placeholder="t('jy.as.m.tracking')" class="grow" data-testid="return-tracking" />
+          <button class="btn small primary" :disabled="busy || !rs.courier.trim() || !rs.tracking.trim()" data-testid="return-sent" @click="sendBack">{{ t('jy.as.m.mark_returned') }}</button></div>
+      </section>
+      <div v-else-if="isReturn && unpaid" class="small muted">{{ t('jy.as.m.unpaid') }}</div>
+
+      <!-- the claim -->
+      <section v-if="p.claim || (p.claim_open && mayClaims)" class="sub" data-testid="panel-claim-sec">
+        <h3>{{ t('jy.as.m.claim') }}</h3>
+        <div v-if="p.claim" class="small">{{ t('jy.cl.k.' + p.claim.kind) }} · <b>{{ t('jy.cl.s.' + p.claim.status) }}</b>
+          · {{ p.claim.status === 'paid' ? m(p.claim.amount) : t('jy.cl.suggested', { amount: m(p.claim.suggested) }) }}
+          <router-link v-if="mayClaims" :to="{ path: '/merchant/parcel/claims', query: { c: p.claim.id } }"> ›</router-link></div>
+        <button v-if="p.claim_open && mayClaims" class="btn small" :disabled="busy" data-testid="panel-file-claim" @click="startFile">{{ t('jy.cl.m.file') }}</button>
+        <div v-if="filing" class="row wrap top-s">
+          <select v-model="fc.kind"><option v-for="k in claimKinds" :key="k" :value="k">{{ t('jy.cl.k.' + k) }}</option></select>
+          <input v-model="fc.note" maxlength="500" :placeholder="t('jy.cl.note')" class="grow" />
+          <button class="btn small primary" :disabled="busy" @click="fileClaim">{{ t('jy.cl.submit') }}</button></div>
+      </section>
 
       <!-- another line, a new quote, cancelling -->
       <div v-if="packable || cancellable" class="row wrap top">

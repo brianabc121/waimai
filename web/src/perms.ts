@@ -28,6 +28,7 @@ const pages: [string, string[]][] = [
   ['/merchant/parcel/batches', ['parcel.batch', 'warehouse']],
   ['/merchant/parcel/arrivals', ['parcel.pickup', 'pickup_point']],
   ['/merchant/parcel/setup', ['parcel.lines']],
+  ['/merchant/parcel/claims', ['parcel.claims']],
   ['/merchant/members', ['member.view']],
   ['/merchant/addresses', ['member.view']],
   ['/merchant/tables', ['table.use']],
@@ -220,4 +221,6 @@ extend({
   'rp.d.parcel.batch': ['建批次、扫箱进批次、出库、更新轨迹', 'Create batches, load boxes, ship and post steps'],
   'rp.p.parcel.lines': ['线路价格和集运设置', 'Lines, prices and settings'],
   'rp.d.parcel.lines': ['线路和价格、国内仓、自提点、增值服务、仓储设置、会员到付', 'Lines and prices, warehouses, pickup points, extras, storage settings, paying on delivery'],
+  'rp.p.parcel.claims': ['理赔', 'Claims'],
+  'rp.d.parcel.claims': ['处理丢件、破损、少件理赔：赔到顾客余额或线下赔付、余额改现金', 'Decide claims for lost, broken or short parcels: pay into the balance or outside the app, turn a balance payment into cash'],
 })

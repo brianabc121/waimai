@@ -223,6 +223,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/parcel.cjs
       - name: "Send parcels (寄快递): the platform bans one more thing for a country, a forwarder refuses one more, the customer compares two checked forwarders by price for 5 kg 40 × 30 × 25 by air, reads why and what may not be sent, and opens one's page with its reference prices"
         run: node -r ./e2e/patient-login.cjs e2e/ship.cjs
+      - name: "Parcels after sale (集运售后): two parcels come in as problems; the customer sends one back to its seller (150.00 paid by transfer, the owner sends it with a courier's number) and ships the other; it is lost on the way, the customer asks for a claim, the store pays the suggested 1,980.00 into the balance and 500.00 of it as cash; the platform's parcel watch counts it"
+        run: node -r ./e2e/patient-login.cjs e2e/parcelaftersale.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

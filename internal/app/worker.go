@@ -69,7 +69,16 @@ var workerTasks = []struct {
 	{"geo_city", cleanupInterval},
 	// the AI check on Sundays (§8)
 	{"geo_check", cleanupInterval},
+	// parcels: problems and long kept, receivers' IDs forgotten, the
+	// platform's watch (docs/PARCEL_DESIGN.md §4.9, §8.4, §18)
+	{"parcel_clock", cleanupInterval},
+	{"parcel_receivers", cleanupInterval},
+	{"parcel_watch", parcelWatchInterval},
 }
+
+// parcelWatchInterval is how often the platform's watch of the parcel
+// stores runs; a store is reminded once a day all the same.
+const parcelWatchInterval = time.Hour
 
 // relayCheckInterval is how often the worker looks for keys out of quota
 // whose next try came (docs/AI_RELAY_POOL_DESIGN.md §7.1).
@@ -93,6 +102,7 @@ type Worker struct {
 	lastNewsFetch   time.Time
 	lastNewsSweep   time.Time
 	lastNewsPush    time.Time
+	lastParcelWatch time.Time
 }
 
 // NewWorker prepares a worker loop. embedded says that it runs inside the api process.
@@ -290,7 +300,13 @@ func (w *Worker) tickSlow(ctx context.Context) {
 			return n + m, err
 		})
 		w.runTask(ctx, "geo_check", a.GeoCheckDue)
+		w.runTask(ctx, "parcel_clock", func(ctx context.Context) (int, error) { return 0, a.ParcelClock(ctx) })
+		w.runTask(ctx, "parcel_receivers", func(ctx context.Context) (int, error) { return 0, a.forgetReceivers(ctx) })
 		w.lastCleanup = time.Now()
+	}
+	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
+		w.runTask(ctx, "parcel_watch", a.NoteParcelStores)
+		w.lastParcelWatch = time.Now()
 	}
 }
 

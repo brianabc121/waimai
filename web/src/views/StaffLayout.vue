@@ -333,7 +333,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link to="/merchant/schedule" class="navsub" data-testid="nav-schedule">{{ t('bk.sch.nav') }}</router-link>
           </template>
         </template>
-        <template v-if="sellsParcel() && (show('/merchant/parcel/desk') || show('/merchant/parcel/orders') || show('/merchant/parcel/arrivals') || show('/merchant/parcel/setup'))">
+        <template v-if="sellsParcel() && (show('/merchant/parcel/desk') || show('/merchant/parcel/orders') || show('/merchant/parcel/arrivals') || show('/merchant/parcel/setup') || show('/merchant/parcel/claims'))">
           <button class="navgrp" :class="{ open: isOpen('parcel') }" :aria-expanded="isOpen('parcel')" data-testid="nav-parcel" @click="toggleGrp('parcel')"><span class="grow">{{ t('jy.nav') }}</span><i class="caret"></i></button>
           <template v-if="isOpen('parcel')">
             <router-link v-if="show('/merchant/parcel/desk')" to="/merchant/parcel/desk" class="navsub" data-testid="nav-parcel-desk">{{ t('jy.n.desk') }}</router-link>
@@ -342,6 +342,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/parcel/batches')" to="/merchant/parcel/batches" class="navsub" data-testid="nav-parcel-batches">{{ t('jy.n.batches') }}</router-link>
             <router-link v-if="show('/merchant/parcel/arrivals')" to="/merchant/parcel/arrivals" class="navsub" data-testid="nav-parcel-arrivals">{{ t('jy.n.arrivals') }}</router-link>
             <router-link v-if="show('/merchant/parcel/desk')" :to="{ path: '/merchant/parcel/desk', query: { view: 'unknown' } }" class="navsub" data-testid="nav-parcel-unknown">{{ t('jy.n.unknown') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/claims')" to="/merchant/parcel/claims" class="navsub" data-testid="nav-parcel-claims">{{ t('jy.n.claims') }}</router-link>
             <router-link v-if="show('/merchant/parcel/setup')" to="/merchant/parcel/setup" class="navsub" data-testid="nav-parcel-setup">{{ t('jy.n.settings') }}</router-link>
           </template>
         </template>

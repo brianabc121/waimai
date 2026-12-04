@@ -85,6 +85,7 @@ extend({
   'sc.p.save': ['保存', 'Save'], 'sc.p.saved': ['已保存', 'Saved'],
   'sc.p.staff': ['操作人', 'By'], 'sc.p.customer': ['顾客', 'Customer'], 'sc.p.balance': ['余额', 'Balance'], 'sc.p.frozen': ['已冻结', 'Frozen'],
   'sc.k.refund': ['退款存入', 'Refund in'], 'sc.k.spend': ['下单使用', 'Spent'], 'sc.k.return': ['订单退回', 'Returned'], 'sc.k.revoke': ['改为现金', 'Paid in cash'],
+  'sc.k.claim_credit': ['集运理赔', 'Parcel claim'], 'sc.k.claim_revoke': ['理赔改付现金', 'Claim paid in cash instead'],
   'sc.p.none': ['还没有顾客余额', 'No balances yet'],
   'sc.p.from': ['从', 'From'], 'sc.p.to': ['到', 'To'],
   // errors
