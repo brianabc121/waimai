@@ -47,9 +47,18 @@ type ParcelSettings struct {
 	// packed (0 = no least).
 	MinParcels int   `json:"min_parcels"`
 	MinWeightG int64 `json:"min_weight_g"`
+	// ProblemDefault is what becomes of a problem parcel its customer did
+	// not decide on in problemDays: dispose (the default) or ship; a banned
+	// one is disposed of either way (§4.9).
+	ProblemDefault string `json:"problem_default"`
+	// ReturnFee is what sending a parcel back to its seller costs a parcel
+	// (退回卖家, JY6); 0 = free.
+	ReturnFee int64 `json:"return_fee"`
+	// ClaimDays a customer may ask for a claim after getting the boxes (§5.7).
+	ClaimDays int `json:"claim_days"`
 }
 
-var defaultParcelSettings = ParcelSettings{FreeDays: 30, MaxDays: 90, QuoteDays: 7}
+var defaultParcelSettings = ParcelSettings{FreeDays: 30, MaxDays: 90, QuoteDays: 7, ProblemDefault: "dispose", ClaimDays: 7}
 
 func (s *ParcelSettings) valid() error {
 	switch {
@@ -63,6 +72,19 @@ func (s *ParcelSettings) valid() error {
 		return ErrValidation("invalid exchange rate")
 	case s.MinParcels < 0 || s.MinParcels > 100, s.MinWeightG < 0 || s.MinWeightG > 1_000_000:
 		return ErrValidation("invalid least to pack")
+	case s.ReturnFee < 0 || s.ReturnFee > 100_000_00:
+		return ErrValidation("invalid fee to send a parcel back")
+	case s.ClaimDays < 0 || s.ClaimDays > 90:
+		return ErrValidation("claims may be asked for 1 to 90 days")
+	}
+	if s.ProblemDefault == "" {
+		s.ProblemDefault = defaultParcelSettings.ProblemDefault
+	}
+	if s.ProblemDefault != "dispose" && s.ProblemDefault != "ship" {
+		return ErrValidation("a problem parcel nobody decided on is disposed of or shipped")
+	}
+	if s.ClaimDays == 0 {
+		s.ClaimDays = defaultParcelSettings.ClaimDays
 	}
 	return nil
 }
@@ -814,7 +836,6 @@ var parcelStarterExtras = []struct{ name, nameEn, per string }{
 	{"打木架", "Wooden crate", "box"},
 	{"开箱拍照", "Open and photograph", "parcel"},
 	{"去鞋盒", "Remove shoe boxes", "parcel"},
-	{"退回卖家", "Return to seller", "parcel"},
 }
 
 // seedParcelStore gives a new parcel store its starter extras.

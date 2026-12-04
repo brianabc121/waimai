@@ -233,6 +233,10 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 			}
 		}
 		if status == "problem" && in.Problem != "-" {
+			// the customer's days to decide start now (§4.9)
+			if _, err := tx.Exec(ctx, `UPDATE parcels SET problem_at=now(), problem_reminded=false WHERE id=$1`, id); err != nil {
+				return err
+			}
 			if err := parcelEvent(ctx, tx, branchID, "parcel", id, "problem", in.Problem, actor); err != nil {
 				return err
 			}
@@ -257,8 +261,12 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 }
 
 // tellParcel leaves the member a message about their parcels at the store:
-// event names the text (msg.parcel.<event> on the pages).
-func (a *App) tellParcel(ctx context.Context, tx pgx.Tx, b *Branch, memberID int64, event, what string) error {
+// event names the text (msg.order.<event> on the pages), what the parcel
+// (its tracking number), kv more of the text's {words}. Parcels taken in
+// within the hour while the last such message is unread make one message
+// ("3 parcels are in", §18); the customer's phone is told once for a burst
+// of them (parcelPushLater).
+func (a *App) tellParcel(ctx context.Context, tx pgx.Tx, b *Branch, memberID int64, event, what string, kv ...string) error {
 	var customerID int64
 	var slug string
 	err := tx.QueryRow(ctx, `SELECT c.id, CASE WHEN br.is_main THEN b.slug ELSE br.slug END
@@ -270,10 +278,61 @@ func (a *App) tellParcel(ctx context.Context, tx pgx.Tx, b *Branch, memberID int
 	if err != nil {
 		return err
 	}
+	link := "/me/parcels/" + slug
+	args := map[string]string{"store": b.Name, "no": what}
+	for i := 0; i+1 < len(kv); i += 2 {
+		args[kv[i]] = kv[i+1]
+	}
+	if event == "parcel_stored" {
+		merged, err := mergeParcelNote(ctx, tx, customerID, link, b.Name, what)
+		if err != nil || merged {
+			if err == nil {
+				err = parcelPushLater(ctx, tx, customerID)
+			}
+			return err
+		}
+	}
 	t := sysTexts["sys.order."+event]
-	m := Message{Kind: "order", Title: t["zh"], TitleEn: t["en"], Body: b.Name + " · " + what, BodyEn: b.Name + " · " + what,
-		Link: "/me/parcels/" + slug, Key: "order." + event, Args: map[string]string{"store": b.Name, "no": what}}
-	return tell(ctx, tx, customerID, m)
+	title, titleEn := t["zh"], t["en"]
+	for k, v := range args {
+		title, titleEn = strings.ReplaceAll(title, "{"+k+"}", v), strings.ReplaceAll(titleEn, "{"+k+"}", v)
+	}
+	body := b.Name + " · " + what
+	m := Message{Kind: "order", Title: title, TitleEn: titleEn, Body: body, BodyEn: body, Link: link, Key: "order." + event, Args: args}
+	if err := tell(ctx, tx, customerID, m); err != nil {
+		return err
+	}
+	return parcelPushLater(ctx, tx, customerID)
+}
+
+// mergeParcelNote adds a parcel taken in to the customer's unread message
+// of the last hour about parcels taken in at the same store, if any.
+func mergeParcelNote(ctx context.Context, tx pgx.Tx, customerID int64, link, store, tracking string) (bool, error) {
+	var id int64
+	var args map[string]string
+	err := tx.QueryRow(ctx, `SELECT id, msg_args FROM customer_messages WHERE customer_id=$1 AND link=$2
+		AND msg_key IN ('order.parcel_stored', 'order.parcel_stored_n') AND read_at IS NULL AND created_at > now() - interval '1 hour'
+		ORDER BY id DESC LIMIT 1 FOR UPDATE`, customerID, link).Scan(&id, &args)
+	if isNoRows(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	n, _ := strconv.Atoi(args["n"])
+	n = max(n, 1) + 1
+	nos := args["no"]
+	if len([]rune(nos)) < 120 {
+		nos += "、" + tracking
+	} else if !strings.HasSuffix(nos, "…") {
+		nos += "…"
+	}
+	args["n"], args["no"], args["store"] = strconv.Itoa(n), nos, store
+	t := sysTexts["sys.order.parcel_stored_n"]
+	title := strings.ReplaceAll(t["zh"], "{n}", args["n"])
+	titleEn := strings.ReplaceAll(t["en"], "{n}", args["n"])
+	_, err = tx.Exec(ctx, `UPDATE customer_messages SET msg_key='order.parcel_stored_n', msg_args=$2, title=$3, title_en=$4,
+		body=$5, body_en=$5, created_at=now() WHERE id=$1`, id, args, title, titleEn, store+" · "+nos)
+	return true, err
 }
 
 // DeskFilter picks the parcels the desk lists.
@@ -402,7 +461,8 @@ func (a *App) SetParcelProblem(ctx context.Context, branchID, parcelID int64, pr
 		}
 		var owner *int64
 		var tracking string
-		if err := tx.QueryRow(ctx, `UPDATE parcels SET status=$3, problem=$4, problem_note=$5, updated_at=now()
+		if err := tx.QueryRow(ctx, `UPDATE parcels SET status=$3, problem=$4, problem_note=$5, updated_at=now(),
+			problem_at = CASE WHEN $3 = 'problem' THEN now() END, problem_reminded=false
 			WHERE id=$1 AND branch_id=$2 AND status IN ('stored', 'problem') RETURNING member_id, tracking`,
 			parcelID, branchID, status, problem, note).Scan(&owner, &tracking); err != nil {
 			if isNoRows(err) {
@@ -512,15 +572,18 @@ func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64) (Fi
 	return a.fileBy(ctx, errNoParcelPhoto, `SELECT image, object FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID)
 }
 
-// CustomerParcelPhoto answers a photo to a customer: of their own parcels
-// and boxes, or the outside of a parcel nobody's yet (to claim it).
+// CustomerParcelPhoto answers a photo to a customer: of their own parcels,
+// boxes and claims (理赔), or the outside of a parcel nobody's yet (to
+// claim it).
 func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int64) (File, error) {
 	return a.fileBy(ctx, errNoParcelPhoto, `SELECT f.image, f.object FROM parcel_photos f
 		LEFT JOIN parcels p ON p.id = f.parcel_id
 		LEFT JOIN parcel_boxes x ON x.id = f.box_id LEFT JOIN parcel_shipments s ON s.order_id = x.order_id
+		LEFT JOIN parcel_claims c ON c.id = f.claim_id LEFT JOIN parcel_shipments cs ON cs.order_id = c.order_id
 		WHERE f.id=$1 AND f.kind <> 'claim' AND (
 			(p.member_id IS NULL AND f.kind = 'outside' AND p.status IN ('stored', 'problem'))
-			OR EXISTS (SELECT 1 FROM store_members m WHERE m.id = COALESCE(p.member_id, s.member_id) AND m.phone=$2))`, photoID, phone)
+			OR EXISTS (SELECT 1 FROM store_members m WHERE m.id = COALESCE(p.member_id, s.member_id, cs.member_id) AND m.phone=$2))`,
+		photoID, phone)
 }
 
 // SetParcelCOD lets a member pay when their boxes come, or stops it (Q9).

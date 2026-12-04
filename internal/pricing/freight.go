@@ -283,3 +283,25 @@ func Convert(amount, rateMilli int64) (int64, error) {
 	}
 	return roundHalf(amount, rateMilli, 1000)
 }
+
+// ClaimSuggest is what a store is offered to pay for parcels lost or
+// damaged on the way (JY12): insured, what they were declared at; not
+// insured, the shipment's freight times the line's multiple, never more
+// than what they were declared at. Declared is in the store's currency; 0
+// is nothing declared, and then nothing caps it.
+func ClaimSuggest(insured bool, declared, freight int64, times int) (int64, error) {
+	if declared < 0 || freight < 0 || times < 0 {
+		return 0, ErrBadPlan
+	}
+	if insured {
+		return declared, nil
+	}
+	s, err := roundHalf(freight, int64(times), 1)
+	if err != nil {
+		return 0, err
+	}
+	if declared > 0 && s > declared {
+		return declared, nil
+	}
+	return s, nil
+}

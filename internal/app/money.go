@@ -300,10 +300,11 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	if err != nil {
 		return nil, Discount{}, false, err
 	}
-	// a parcel promotion limited to some lines is for those only (JY10)
+	// a parcel promotion limited to some lines is for those only (JY10);
+	// sending a parcel back to its seller (no line) has none (JY6)
 	if m.Kind == KindParcel {
 		promos = slices.DeleteFunc(promos, func(p Promotion) bool {
-			return len(p.ParcelLines) > 0 && !slices.Contains(p.ParcelLines, m.ParcelLine)
+			return m.ParcelLine == 0 || (len(p.ParcelLines) > 0 && !slices.Contains(p.ParcelLines, m.ParcelLine))
 		})
 	}
 	// The order's own promotion counts only with the terms it was placed

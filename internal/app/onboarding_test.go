@@ -456,7 +456,8 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	wantCode(t, err, "STEPS_LEFT")
 	extras, err := a.ParcelExtras(ctx, out.BranchID)
 	noErr(t, err)
-	if len(extras) != 5 || extras[0].Active || extras[0].Price != 0 {
+	// 退回卖家 is not an extra but a shipment of its own (§4.9)
+	if len(extras) != 4 || extras[0].Active || extras[0].Price != 0 {
 		t.Fatalf("starter extras %+v", extras)
 	}
 

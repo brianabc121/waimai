@@ -117,11 +117,21 @@ func (a *App) PreviewParcelPay(ctx context.Context, token, phone string, ids []i
 	if err != nil {
 		return nil, err
 	}
+	var kind string
+	if err := a.DB.QueryRow(ctx, `SELECT kind FROM parcel_shipments WHERE order_id=$1`, orderID).Scan(&kind); err != nil {
+		return nil, err
+	}
+	if kind == shipReturn {
+		ids = nil // sending a parcel back takes no coupon (JY6)
+	}
 	p, pick, err := parcelCoupons(ctx, a.DB, b, orderID, ids)
 	if err != nil {
 		return nil, err
 	}
 	out := &ParcelCheckout{Totals: p.Totals, Coupons: pick.choices, Applied: []AppliedCoupon{}, Channels: []PayChannel{}}
+	if kind == shipReturn {
+		out.Coupons = []CouponChoice{}
+	}
 	for _, c := range p.Coupons {
 		if c.CouponID != nil && c.Amount > 0 {
 			out.Applied = append(out.Applied, AppliedCoupon{ID: *c.CouponID, Kind: c.Kind, Name: c.Name, NameEn: c.NameEn,
@@ -138,6 +148,7 @@ func (a *App) PreviewParcelPay(ctx context.Context, token, phone string, ids []i
 		WHERE s.order_id=$1`, orderID).Scan(&out.COD); err != nil {
 		return nil, err
 	}
+	out.COD = out.COD && kind != shipReturn
 	opts, err := payOptions(ctx, a.DB, branchID)
 	if err != nil {
 		return nil, err
@@ -188,6 +199,9 @@ func (a *App) PayParcel(ctx context.Context, token, phone string, in ParcelPayIn
 		if s.expired(time.Now()) {
 			return Err(http.StatusConflict, "QUOTE_EXPIRED", "the quote expired: ask for a new one")
 		}
+		if s.Kind == shipReturn && (len(in.CouponIDs) > 0 || in.Way == "cod") {
+			return ErrValidation("sending a parcel back is paid now, without coupons")
+		}
 		b, err := readBranch(ctx, tx, s.BranchID)
 		if err != nil {
 			return err
@@ -209,11 +223,7 @@ func (a *App) PayParcel(ctx context.Context, token, phone string, in ParcelPayIn
 		var event string
 		switch {
 		case due <= 0:
-			if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type='credit', amount_received=0,
-				payment_method='prepaid', version=version+1, updated_at=now() WHERE id=$1`, orderID); err != nil {
-				return err
-			}
-			if err := shipReady(ctx, tx, s, actor, "paid"); err != nil {
+			if err := paidFromBalance(ctx, tx, s, actor); err != nil {
 				return err
 			}
 			event = "paid"
@@ -311,6 +321,16 @@ func commitParcel(ctx context.Context, tx pgx.Tx, b *Branch, s *shipRow, couponI
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// paidFromBalance is a quote the balance paid all of (or that came to
+// nothing): paid in advance, waiting to leave.
+func paidFromBalance(ctx context.Context, tx pgx.Tx, s *shipRow, actor Actor) error {
+	if _, err := tx.Exec(ctx, `UPDATE orders SET payment_status='paid', pay_type='credit', amount_received=0,
+		payment_method='prepaid', version=version+1, updated_at=now() WHERE id=$1`, s.OrderID); err != nil {
+		return err
+	}
+	return shipReady(ctx, tx, s, actor, "paid")
+}
 
 // shipReady makes a paid (or promised) shipment wait to leave, and tells the customer.
 func shipReady(ctx context.Context, tx pgx.Tx, s *shipRow, actor Actor, note string) error {

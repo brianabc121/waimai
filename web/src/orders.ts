@@ -55,6 +55,8 @@ extend({
   's.parcel_at_point': ['待取件', 'Ready for pickup'],
   's.parcel_delivering': ['派送中', 'Out for delivery'],
   's.parcel_done': ['已签收', 'Received'],
+  's.parcel_returned': ['已退回卖家', 'Sent back to the seller'],
+  's.parcel_lost': ['丢件，已赔付', 'Lost, claim paid'],
 })
 
 // "2026-11-18 17:41" on the store's clock.
@@ -76,8 +78,8 @@ export function shortStamp(iso: string, timeZone?: string): string {
   } catch { return stamp(iso, timeZone) }
 }
 
-export const finished = (status: string) => status === 'delivered' || status === 'picked_up' || status === 'completed' || status === 'parcel_done'
-export const closedStatus = (status: string) => ['rejected', 'cancelled', 'delivery_failed'].includes(status)
+export const finished = (status: string) => status === 'delivered' || status === 'picked_up' || status === 'completed' || status === 'parcel_done' || status === 'parcel_returned'
+export const closedStatus = (status: string) => ['rejected', 'cancelled', 'delivery_failed', 'parcel_lost'].includes(status)
 
 // The short status of a card in the list.
 export function cardStatus(c: { display_status: string; can_review: boolean; aftersale: string }): string {

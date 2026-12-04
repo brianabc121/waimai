@@ -226,6 +226,8 @@ type PushMessage struct {
 	// them in its own language, in place of Title and Body.
 	TitleKey string `json:"title_key,omitempty"`
 	BodyKey  string `json:"body_key,omitempty"`
+	// Args fills the keys' {words}: name, value, name, value.
+	Args []string `json:"-"`
 	// Icon is the picture a customer's reminder shows (the hippo, not the
 	// workbench's); Badge, the number on the home screen icon after it
 	// (docs/IM_UX_DESIGN.md §7.2, §7.3). Staff reminders carry neither.
@@ -236,12 +238,12 @@ type PushMessage struct {
 // in fills in the message's texts in one language.
 func (m PushMessage) in(ctx context.Context, a *App, lang string) PushMessage {
 	if m.TitleKey != "" {
-		m.Title = a.sysText(ctx, lang, m.TitleKey)
+		m.Title = a.sysText(ctx, lang, m.TitleKey, m.Args...)
 	}
 	if m.BodyKey != "" {
-		m.Body = a.sysText(ctx, lang, m.BodyKey)
+		m.Body = a.sysText(ctx, lang, m.BodyKey, m.Args...)
 	}
-	m.TitleKey, m.BodyKey = "", ""
+	m.TitleKey, m.BodyKey, m.Args = "", "", nil
 	return m
 }
 

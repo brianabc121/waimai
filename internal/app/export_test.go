@@ -267,3 +267,11 @@ func SetLineStatsMin(n int) func() {
 func NextDeparture(l *ParcelLine, tz *time.Location, now time.Time) *Departure {
 	return nextDeparture(l, tz, now)
 }
+
+// RunParcelPush sends a customer's parcel reminder now, as its job would.
+func (a *App) RunParcelPush(ctx context.Context, customerID int64, since time.Time) error {
+	return a.runParcelPush(ctx, parcelPushJob{CustomerID: customerID, Since: since})
+}
+
+// ForgetReceivers is the worker deleting the receivers' IDs kept long enough.
+func (a *App) ForgetReceivers(ctx context.Context) error { return a.forgetReceivers(ctx) }

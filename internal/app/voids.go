@@ -781,13 +781,16 @@ func (a *App) Refund(ctx context.Context, orderID int64, in RefundInput, actor A
 				return nil
 			}
 		}
-		var isPlatform, serviceDone bool
-		if err := tx.QueryRow(ctx, `SELECT order_type = 'platform', kind = 'service' AND service_status = 'done'
-			FROM orders WHERE id=$1`, o.ID).Scan(&isPlatform, &serviceDone); err != nil {
+		var isPlatform, serviceDone, parcelLost bool
+		if err := tx.QueryRow(ctx, `SELECT order_type = 'platform', kind = 'service' AND service_status = 'done',
+			kind = 'parcel' AND payment_status = 'paid' AND EXISTS (SELECT 1 FROM parcel_claims c WHERE c.order_id = o.id
+				AND c.kind = 'lost' AND c.status IN ('open', 'paid'))
+			FROM orders o WHERE id=$1`, o.ID).Scan(&isPlatform, &serviceDone, &parcelLost); err != nil {
 			return err
 		}
-		// a service order is refunded once it was paid (done)
-		if o.Acceptance != "accepted" || (!serviceDone &&
+		// a service order is refunded once it was paid (done); a paid
+		// shipment lost on the way once it is claimed for (JY12)
+		if o.Acceptance != "accepted" || (!serviceDone && !parcelLost &&
 			o.Fulfillment != "delivered" && o.Fulfillment != "picked_up" && o.Fulfillment != "dined") {
 			return Err(http.StatusConflict, "REFUND_NOT_YET", "refunds by dish are for orders the customer has received; void dishes before that")
 		}

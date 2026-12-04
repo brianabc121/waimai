@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, get } from '../api'
 import { latest } from '../retry'
 import '../bills'
+import './parcel/parcelAftersale'
 import { channelName, pctText } from '../checkout'
 import { locale, money, pick, t, toMinor } from '../i18n'
 import { session } from '../session'
@@ -29,7 +30,7 @@ interface Row { pay_type: string; channel_id: number; platform_id: number; name:
 interface CashCount { day: string; expected: number; counted: number; note: string; counted_by: string; at: string }
 interface Summary { timezone: string; from: string; to: string; currency: string; count: number; total: number; rows: Row[]; problems: number
   cash: { counter: number; rider_collected: number; rider_returned: number; rider_earlier?: number; rider_pending: number; refunded: number; expected: number; top_up?: number; late_cash?: number; waived?: number; rider_short?: number
-    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number }
+    stored_in?: number; stored_out?: number; overpaid?: number; packs_in?: number; packs_out?: number; tips?: number; claims_out?: number }
   // paid in advance beyond what the orders came to, and what of it went back (docs/PRICING_CHECK.md P6): no takings
   overpaid?: { in: number; cash_in: number; out: number; cash_out: number; owed: number; owed_orders: number }
   refunds: { count: number; total: number; cash: number; to_credit?: number; to_stored?: number }; net: number
@@ -42,6 +43,8 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     forfeits?: number; forfeit_amount?: number; unforfeits?: number; unforfeit_amount?: number }
   tips?: { count: number; total: number; cash: number; card: number; online: number; refunded: number; refunded_cash: number
     by_staff: { staff_id: number | null; name: string; count: number; amount: number }[] }
+  // parcel claims paid (JY12): into balances (not cash), outside the app, and balance payments turned into cash
+  claims?: { count: number; to_balance: number; offline: number; offline_cash: number; revoked: number; revoked_cash: number; total: number }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number }
   cash_count: CashCount | null; shift_counts?: { shifts: number; expected: number; counted: number }; platforms: ReconPlatform[]; types: ReconType[]
   whole: boolean; brands: { brand_id: number; name: string; code: string; count: number; amount: number; refunds: number; platform: number; commission: number }[] }
@@ -220,6 +223,10 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
             · {{ t('tip.refunded') }} -{{ m(sum.tips.refunded) }}</template></small>
           <small class="s">{{ sum.tips.by_staff.map(x => `${x.name} ${m(x.amount)}`).join(' · ') }}</small>
           <small class="s muted">{{ t('pk.rc.tips_hint') }}</small></div>
+        <div v-if="sum.claims && (sum.claims.count || sum.claims.revoked)" class="ox-stat" data-testid="rc-claims">
+          <span class="l">{{ t('jy.r.claims') }} · {{ t('jy.r.claims_n', { n: sum.claims.count }) }}</span><b class="v">{{ m(sum.claims.total) }}</b>
+          <small class="s">{{ t('jy.r.claims_balance') }} {{ m(sum.claims.to_balance) }} · {{ t('jy.r.claims_offline') }} {{ m(sum.claims.offline) }}</small>
+          <small v-if="sum.claims.revoked" class="s">{{ t('jy.r.claims_revoked') }} {{ m(sum.claims.revoked) }}</small></div>
         <div v-if="sum.overpaid && (sum.overpaid.in || sum.overpaid.out || sum.overpaid.owed)" class="ox-stat" data-testid="rc-overpaid">
           <span class="l">{{ t('op.rc.title') }}</span><b class="v">{{ m(sum.overpaid.in - sum.overpaid.out) }}</b>
           <small class="s">{{ t('op.rc.in') }} {{ m(sum.overpaid.in) }} · {{ t('op.rc.out') }} -{{ m(sum.overpaid.out) }}</small>
@@ -263,6 +270,7 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <div v-if="sum.cash.stored_out" class="kv"><span>{{ t('sv.rc.cash_out') }}</span><b class="neg" data-testid="rc-stored-out">-{{ m(sum.cash.stored_out) }}</b></div>
           <div v-if="sum.cash.packs_in || sum.cash.packs_out" class="kv"><span>{{ t('pk.rc.cash') }}</span><b :class="{ neg: (sum.cash.packs_in ?? 0) < (sum.cash.packs_out ?? 0) }" data-testid="rc-cash-packs">{{ m((sum.cash.packs_in ?? 0) - (sum.cash.packs_out ?? 0)) }}</b></div>
           <div v-if="sum.cash.tips" class="kv"><span>{{ t('pk.rc.cash_tips') }}</span><b data-testid="rc-cash-tips">{{ m(sum.cash.tips) }}</b></div>
+          <div v-if="sum.cash.claims_out" class="kv"><span>{{ t('jy.r.claims_cash') }}</span><b class="neg" data-testid="rc-cash-claims">-{{ m(sum.cash.claims_out) }}</b></div>
           <div v-if="sum.cash.overpaid" class="kv"><span>{{ t('op.rc.cash') }}</span><b :class="{ neg: sum.cash.overpaid < 0 }" data-testid="rc-cash-overpaid">{{ m(sum.cash.overpaid) }}</b></div>
           <router-link class="small" to="/merchant/cash">{{ t('rc.to_cash') }} ›</router-link>
           <h2 style="margin-top:8px">{{ t('rc.count') }}</h2>

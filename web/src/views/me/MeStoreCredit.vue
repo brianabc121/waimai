@@ -39,6 +39,7 @@ interface Row { key: string; at: string; kind: string; label: string; no: string
 const kindOf: Record<string, string> = { spend: 'spend', stored_spend: 'spend', return: 'return', stored_return: 'return',
   refund: 'refund', stored_refund: 'refund' }
 const labelOf: Record<string, string> = { spend: 'sc.k_spend', return: 'sc.k_return', refund: 'sc.k_refund', revoke: 'sc.k_revoke',
+  claim_credit: 'sc.k_claim_credit', claim_revoke: 'sc.k_claim_revoke',
   topup: 'sv.k.topup', topup_revoke: 'sv.k.topup_revoke', stored_cashout: 'sv.k.stored_cashout' }
 
 function merge(list: Row[]): Row[] {

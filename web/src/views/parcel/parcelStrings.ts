@@ -290,7 +290,7 @@ extend({
   'jy.s.x_price': ['价钱', 'Price'],
   'jy.s.x_per': ['怎么收', 'Charged'],
   'jy.s.x_lines': ['只用在这些线路（不选 = 全部）', 'Only on these lines (none = all)'],
-  'jy.s.x_hint': ['顾客申请打包时勾选，仓库做了才收；退回卖家、开箱拍照也可以在这里设价钱。', 'Customers tick these when they ask to pack; only what the warehouse does is charged.'],
+  'jy.s.x_hint': ['顾客申请打包时勾选，仓库做了才收；开箱拍照也可以在这里设价钱。', 'Customers tick these when they ask to pack; only what the warehouse does is charged.'],
   'jy.s.l_new': ['新建线路', 'New line'],
   'jy.s.l_none': ['还没有线路：先建一条，顾客才能申请打包', 'No lines yet: add one so customers can ask to pack'],
   'jy.s.l_basic': ['基本', 'Basics'],

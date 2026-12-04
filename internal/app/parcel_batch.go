@@ -456,6 +456,9 @@ func (a *App) ShipmentStep(ctx context.Context, branchID, orderID int64, in Step
 		if s.BranchID != branchID {
 			return ErrNotFound
 		}
+		if s.Kind == shipReturn && in.Node != "note" {
+			return errReturnOnly
+		}
 		if err := parcelEvent(ctx, tx, branchID, "order", orderID, in.Node, in.Note, actor); err != nil {
 			return err
 		}
@@ -738,8 +741,9 @@ func (a *App) CourierDelivered(ctx context.Context, branchID, orderID int64, act
 
 // ParcelOrders lists the store's shipments for the back office (§5.5) by
 // view: requested (to pack), quoted (to pay), ready (to leave), transit,
-// arrived (waiting for the customer or a rider), done, cancelled; q
-// searches the number, mark or phone.
+// arrived (waiting for the customer or a rider), returns (parcels going
+// back to their sellers, not sent yet), done, cancelled; q searches the
+// number, mark or phone.
 func (a *App) ParcelOrders(ctx context.Context, branchID int64, view, q string) ([]*Order, error) {
 	where := `o.branch_id=$1 AND o.kind='parcel'`
 	args := []any{branchID}
@@ -747,7 +751,11 @@ func (a *App) ParcelOrders(ctx context.Context, branchID int64, view, q string) 
 	switch view {
 	case "requested", "quoted", "ready":
 		args = append(args, view)
-		where += ` AND o.acceptance_status='accepted' AND o.id IN (SELECT order_id FROM parcel_shipments WHERE status=$2)`
+		where += ` AND o.acceptance_status='accepted' AND o.id IN (SELECT order_id FROM parcel_shipments WHERE status=$2 AND kind='ship')`
+		order = ` ORDER BY o.created_at`
+	case "returns":
+		where += ` AND o.acceptance_status='accepted' AND o.id IN (SELECT order_id FROM parcel_shipments
+			WHERE kind='return' AND status IN ('quoted', 'ready'))`
 		order = ` ORDER BY o.created_at`
 	case "transit":
 		where += ` AND o.acceptance_status='accepted' AND o.id IN (SELECT order_id FROM parcel_shipments WHERE status='departed')`

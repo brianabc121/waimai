@@ -136,11 +136,14 @@ type ReconCash struct {
 	PacksIn  int64 `json:"packs_in"`
 	PacksOut int64 `json:"packs_out"`
 	Tips     int64 `json:"tips"`
+	// ClaimsOut is cash paid for parcel claims from the drawer: claims paid
+	// in cash, and claims paid into a balance turned into cash (JY12).
+	ClaimsOut int64 `json:"claims_out"`
 	// Expected is what the drawer should hold: cash at the store plus what
 	// riders handed in, less cash refunds, plus stored value in cash less
 	// stored value paid back in cash, plus cash taken in advance beyond what
 	// the orders came to and not given back, plus cards sold in cash less
-	// cards given back in cash, plus cash tips.
+	// cards given back in cash, plus cash tips, less cash paid for claims.
 	Expected int64 `json:"expected"`
 }
 
@@ -181,6 +184,22 @@ type ReconRefunds struct {
 	// ToStored went back into stored value (part of to_credit in the
 	// database, apart here).
 	ToStored int64 `json:"to_stored"`
+}
+
+// ReconClaims is what the store paid for parcel claims in the period
+// (赔付支出, docs/PARCEL_DESIGN.md §5.7, JY12): not refunds, nothing of the
+// orders changes. Total is what was paid into balances and outside the
+// system on the days the claims were decided; Revoked is what was paid
+// into balances and turned into cash in the period (its cash leaves the
+// drawer then; it does not add to Total, it was counted when paid).
+type ReconClaims struct {
+	Count       int   `json:"count"`
+	ToBalance   int64 `json:"to_balance"`
+	Offline     int64 `json:"offline"`
+	OfflineCash int64 `json:"offline_cash"`
+	Revoked     int64 `json:"revoked"`
+	RevokedCash int64 `json:"revoked_cash"`
+	Total       int64 `json:"total"`
 }
 
 // ReconOverpaid is what orders paid in advance took in beyond what they came
@@ -241,6 +260,8 @@ type Reconcile struct {
 	Packs    ReconPacks    `json:"packs"`
 	Tips     ReconTips     `json:"tips"`
 	Overpaid ReconOverpaid `json:"overpaid"`
+	// Claims is what parcel claims paid in the period.
+	Claims ReconClaims `json:"claims"`
 	// Net is Total less the refunds.
 	Net int64 `json:"net"`
 	// Problems counts online payments marked wrong, in any period.
@@ -462,14 +483,18 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 	if err := overpaidRecon(ctx, a.DB, branchID, brands, w, &out.Overpaid); err != nil {
 		return nil, err
 	}
+	if err := claimsRecon(ctx, a.DB, branchID, brands, w, &out.Claims); err != nil {
+		return nil, err
+	}
 	out.Net = out.Total - out.Refunds.Total
 	out.Cash.StoredIn = out.Stored.Cash - out.Stored.RevokedCash
 	out.Cash.StoredOut = out.Stored.CashoutCash
 	out.Cash.Overpaid = out.Overpaid.CashIn - out.Overpaid.CashOut
 	out.Cash.PacksIn, out.Cash.PacksOut = out.Packs.Cash, out.Packs.PaidCash
 	out.Cash.Tips = out.Tips.Cash - out.Tips.RefundedCash
+	out.Cash.ClaimsOut = out.Claims.OfflineCash + out.Claims.RevokedCash
 	out.Cash.Expected = out.Cash.Counter + out.Cash.RiderReturned - out.Cash.Refunded + out.Cash.StoredIn - out.Cash.StoredOut +
-		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips
+		out.Cash.Overpaid + out.Cash.PacksIn - out.Cash.PacksOut + out.Cash.Tips - out.Cash.ClaimsOut
 	// coupons the store paid for
 	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(d.amount), 0) FROM order_discounts d
 		JOIN orders o ON o.id = d.order_id JOIN branches b ON b.id = o.branch_id
@@ -521,6 +546,29 @@ func (a *App) reconcile(ctx context.Context, branchID int64, brands []int64, w r
 		}
 	}
 	return out, nil
+}
+
+// claimsRecon is the period's parcel claims: paid on the day they were
+// decided, turned into cash on the day that was done.
+func claimsRecon(ctx context.Context, q Querier, branchID int64, brands []int64, w reconWin, out *ReconClaims) error {
+	if err := q.QueryRow(ctx, `SELECT count(*), COALESCE(sum(c.amount) FILTER (WHERE c.method = 'balance'), 0),
+			COALESCE(sum(c.amount) FILTER (WHERE c.method = 'offline'), 0),
+			COALESCE(sum(c.amount) FILTER (WHERE c.method = 'offline' AND c.offline_way = 'cash'), 0)
+		FROM parcel_claims c JOIN orders o ON o.id = c.order_id JOIN branches b ON b.id = c.branch_id
+		WHERE c.branch_id = $1 AND c.status = 'paid' AND `+w.in("c.decided_at")+`
+			AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`, branchID, w.from, w.to, brands).
+		Scan(&out.Count, &out.ToBalance, &out.Offline, &out.OfflineCash); err != nil {
+		return err
+	}
+	if err := q.QueryRow(ctx, `SELECT COALESCE(sum(r.amount), 0), COALESCE(sum(r.amount) FILTER (WHERE r.way = 'cash'), 0)
+		FROM parcel_claim_revokes r JOIN parcel_claims c ON c.id = r.claim_id JOIN orders o ON o.id = c.order_id
+		JOIN branches b ON b.id = c.branch_id
+		WHERE c.branch_id = $1 AND `+w.in("r.created_at")+` AND ($4::bigint[] IS NULL OR o.brand_id = ANY($4))`,
+		branchID, w.from, w.to, brands).Scan(&out.Revoked, &out.RevokedCash); err != nil {
+		return err
+	}
+	out.Total = out.ToBalance + out.Offline
+	return nil
 }
 
 // overpaidRecon fills what orders paid in advance took in too much in the

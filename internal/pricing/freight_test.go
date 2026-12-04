@@ -192,3 +192,36 @@ func TestPricingCheckSamplesParcel(t *testing.T) {
 		t.Fatalf("S57 again: freight %d storage %d %+v", r.Freight, storage, res.Totals)
 	}
 }
+
+// TestPricingCheckSamplesParcelAftersale is docs/PRICING_CHECK.md §4 S58
+// (docs/PARCEL_DESIGN.md §18, JY12 and the return fee of JY6): every number
+// worked out by hand. The S54 shipment (freight 1,260.00, parcels declared
+// ¥500.00 and ¥300.00, ¥1 = ₱7.5, the line pays 3 times the freight).
+func TestPricingCheckSamplesParcelAftersale(t *testing.T) {
+	both, _ := Convert(50000+30000, 7500) // ¥800.00 → ₱6,000.00
+	one, _ := Convert(30000, 7500)        // ¥300.00 → ₱2,250.00
+	if both != 600000 || one != 225000 {
+		t.Fatalf("S58 declared %d %d", both, one)
+	}
+	for _, c := range []struct {
+		name     string
+		insured  bool
+		declared int64
+		want     int64
+	}{
+		{"(a) insured, both lost: what they were declared at", true, both, 600000},
+		{"(b) not insured, both lost: 1,260.00 × 3 under 6,000.00", false, both, 378000},
+		{"(c) not insured, the ¥300.00 one broken: 3,780.00 capped at 2,250.00", false, one, 225000},
+		{"(d) not insured, nothing declared: 3,780.00, nothing caps it", false, 0, 378000},
+	} {
+		if got, err := ClaimSuggest(c.insured, c.declared, 126000, 3); err != nil || got != c.want {
+			t.Errorf("S58 %s: %d %v, want %d", c.name, got, err, c.want)
+		}
+	}
+	// (e) sending one parcel back: 80.00 a parcel, and it stayed 40 days with 30 free
+	storage := int64(StorageDays([]int{40}, 30)) * 500
+	res, err := Price(Input{Lines: []Line{{Key: "return", Amount: 1 * 8000}, {Key: "storage", Amount: storage}}})
+	if err != nil || storage != 5000 || res.Totals.Total != 13000 {
+		t.Fatalf("S58 (e): storage %d %+v %v", storage, res.Totals, err)
+	}
+}

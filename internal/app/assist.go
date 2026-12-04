@@ -70,10 +70,11 @@ const (
 	// the platform's page shows it, and the evaluation records it. 2: the
 	// sorting step and the code's look-up (docs/MESSAGE_ASSISTANT_COST_DESIGN.md);
 	// 3: the store's offers, bringing one up, cards (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5);
-	// 4: the staff's corrections and style (§7); 5: the customer's memory (§6).
+	// 4: the staff's corrections and style (§7); 5: the customer's memory (§6);
+	// 6: a parcel store's lines and what it will not send (docs/PARCEL_DESIGN.md §18).
 	// Run the evaluation on the platform's learning tab before and after a
 	// change (§7.5): it records the version and marks what got worse.
-	assistPromptVersion = 5
+	assistPromptVersion = 6
 	// assistBriefRules is how many of the staff's corrections the store's
 	// brief carries (the most used).
 	assistBriefRules = 5

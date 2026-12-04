@@ -86,7 +86,8 @@ async function remove(p: ParcelView) { if (confirm(t('jy.c.delete_ask')) && awai
 // ---- my parcels ----
 const PTABS = ['forecast', 'stored', 'packing', 'shipped', 'problem'] as const
 const ptab = ref<string>('stored')
-const inTab = (p: ParcelView, k: string) => k === 'shipped' ? ['shipped', 'returned', 'disposed'].includes(p.status) : p.status === k
+const inTab = (p: ParcelView, k: string) => k === 'shipped' ? ['shipped', 'returned', 'disposed'].includes(p.status)
+  : k === 'packing' ? ['packing', 'returning'].includes(p.status) : p.status === k
 const shown = computed(() => parcels.value.filter(p => inTab(p, ptab.value)))
 const count = (k: string) => parcels.value.filter(p => inTab(p, k)).length
 const chosen = ref<number[]>([])
@@ -97,7 +98,8 @@ function chooseAll() { chosen.value = allChosen.value ? [] : stored.value.map(p 
 
 // ---- asking to pack ----
 const packing = ref(false), estimates = ref<ParcelEstimate[]>([])
-const pk = ref({ line_id: 0, how: 'pickup', point_id: 0, address: null as Address | null, extra_ids: [] as number[], insure: false, note: '', declared: {} as Record<number, { goods: string; value: string }> })
+const pk = ref({ line_id: 0, how: 'pickup', point_id: 0, address: null as Address | null, extra_ids: [] as number[], insure: false, note: '', declared: {} as Record<number, { goods: string; value: string }>,
+  receiver: { name: '', no: '' } })
 const picking = ref(false)
 async function startPack() {
   if (!chosen.value.length) return
@@ -113,7 +115,8 @@ async function startPack() {
 const est = (id: number) => estimates.value.find(e => e.line_id === id)
 const pline = computed(() => store.value?.lines.find(l => l.id === pk.value.line_id))
 const lineExtras = computed(() => (store.value?.extras ?? []).filter(x => !x.line_ids.length || x.line_ids.includes(pk.value.line_id)))
-const packReady = computed(() => !!pk.value.line_id && (pk.value.how === 'pickup' ? !!pk.value.point_id : !!pk.value.address))
+const packReady = computed(() => !!pk.value.line_id && (pk.value.how === 'pickup' ? !!pk.value.point_id : !!pk.value.address)
+  && (!pline.value?.needs_id || (!!pk.value.receiver.name.trim() && !!pk.value.receiver.no.trim())))
 const chosenKg = computed(() => chosen.value.reduce((s, id) => s + (parcels.value.find(p => p.id === id)?.weight_g ?? 0), 0))
 const tooFew = computed(() => !!store.value && (store.value.min_parcels > 0 || store.value.min_weight_g > 0)
   && chosen.value.length < store.value.min_parcels && chosenKg.value < (store.value.min_weight_g || Infinity))
@@ -129,6 +132,7 @@ async function submitPack() {
       extra_ids: x.extra_ids.filter(id => lineExtras.value.some(e => e.id === id)), insure: x.insure && !!pline.value?.insure_bp && !!store.value?.insurable,
       declared: chosen.value.map(id => ({ parcel_id: id, goods: x.declared[id]?.goods.trim() ?? '', value_cny: Math.round(Number(x.declared[id]?.value || 0) * 100) })),
       note: x.note.trim(), name: (me.profile as { nickname?: string } | null)?.nickname ?? '',
+      receiver: pline.value?.needs_id ? { name: x.receiver.name.trim(), no: x.receiver.no.trim() } : null,
     }, { 'Idempotency-Key': packKey })
     packKey = ''
     void router.push(`/o/${r.access_token}`)
@@ -147,6 +151,31 @@ async function claim() {
     claiming.value = null; claimNo.value = ''; claimShot.value = null; void loadUnknown()
   }
 }
+// ---- a problem parcel: ship, send back, let go (§4.9) ----
+async function decide(p: ParcelView, decision: 'ship' | 'dispose') {
+  if (decision === 'dispose' && !confirm(t('jy.as.dispose_ask'))) return
+  if (await run(() => post(at(`/parcels/${p.id}/decide`), { decision }), t(decision === 'ship' ? 'jy.as.ship_done' : 'jy.as.dispose_done'))) await load()
+}
+const returning = ref<ParcelView | null>(null), rt = ref({ name: '', phone: '', address: '', note: '' })
+let returnKey = ''
+function startReturn(p: ParcelView) { returning.value = p; rt.value = { name: '', phone: '', address: '', note: '' }; returnKey = ''; error.value = '' }
+const returnReady = computed(() => !!rt.value.name.trim() && !!rt.value.phone.trim() && !!rt.value.address.trim())
+async function submitReturn() {
+  const p = returning.value
+  if (!p || !returnReady.value) return
+  returnKey ||= newKey()
+  busy.value = true; error.value = ''
+  try {
+    const r = await post<{ access_token: string }>(at(`/return`), {
+      parcel_id: p.id, to: { name: rt.value.name.trim(), phone: rt.value.phone.trim(), address: rt.value.address.trim() }, note: rt.value.note.trim(),
+    }, { 'Idempotency-Key': returnKey })
+    returnKey = ''
+    void router.push(`/o/${r.access_token}`)
+  } catch (e) { error.value = describe(e) }
+  busy.value = false
+}
+const decideBy = (p: ParcelView) => p.decide_by ? t('jy.as.decide_by', { date: day(p.decide_by), what: t('jy.as.def.' + (store.value?.problem_default ?? 'dispose')) }) : ''
+
 const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
 const insurePct = (bp: number) => `${bp / 100}%`
 </script>
@@ -223,6 +252,16 @@ const insurePct = (bp: number) => `${bp / 100}%`
               <template v-if="p.stored_at"> · {{ t('jy.stored_on') }} {{ day(p.stored_at) }}</template>
               <template v-if="p.free_left != null"> · <b :class="{ red: p.free_left < 5 }">{{ p.free_left >= 0 ? t('jy.free_left', { n: p.free_left }) : t('jy.over_days', { n: -p.free_left }) }}</b></template></div>
             <div v-if="p.problem_note" class="small red">{{ p.problem_note }}</div>
+            <template v-if="p.status === 'problem'">
+              <div v-if="p.decide_by" class="small muted" data-testid="ps-decide-by">{{ decideBy(p) }}</div>
+              <div v-if="p.problem === 'banned'" class="small red">{{ t('jy.as.banned_no_ship') }}</div>
+              <div class="row acts">
+                <button v-if="p.problem !== 'banned'" class="btn small" data-testid="ps-ship" @click="decide(p, 'ship')">{{ t('jy.as.ship') }}</button>
+                <button class="btn small" data-testid="ps-return" @click="startReturn(p)">{{ t('jy.as.return') }}</button>
+                <button class="btn small" data-testid="ps-dispose" @click="decide(p, 'dispose')">{{ t('jy.as.dispose') }}</button>
+              </div>
+            </template>
+            <div v-else-if="p.status === 'stored'" class="row acts"><button class="btn small link" data-testid="ps-return" @click="startReturn(p)">{{ t('jy.as.return') }}</button></div>
             <router-link v-if="p.shipment_no" class="small" :to="'/orders?no=' + p.shipment_no">{{ t('jy.c.shipment', { no: p.shipment_no }) }} ›</router-link>
             <div v-if="p.status === 'forecast'" class="row acts"><button class="btn small" @click="edit(p)">{{ t('jy.c.edit') }}</button>
               <button class="btn small" @click="remove(p)">{{ t('jy.c.delete') }}</button></div>
@@ -284,6 +323,14 @@ const insurePct = (bp: number) => `${bp / 100}%`
             <input v-model="pk.declared[id].goods" maxlength="60" :placeholder="t('jy.goods')" />
             <input v-model="pk.declared[id].value" type="number" min="0" step="0.01" :placeholder="t('jy.value')" />
           </div>
+          <template v-if="pline?.needs_id">
+            <b class="sec">{{ t('jy.as.id.title') }}</b>
+            <p class="small muted">{{ t('jy.as.id.sub') }}</p>
+            <div class="g2">
+              <label class="field"><span>{{ t('jy.as.id.name') }}</span><input v-model="pk.receiver.name" maxlength="80" autocomplete="off" data-testid="pk-id-name" /></label>
+              <label class="field"><span>{{ t('jy.as.id.no') }}</span><input v-model="pk.receiver.no" maxlength="40" autocomplete="off" data-testid="pk-id-no" /></label>
+            </div>
+          </template>
           <label v-if="pline?.insure_bp && store.insurable" class="check"><input v-model="pk.insure" type="checkbox" />{{ t('jy.c.p.insure') }} · {{ t('jy.insure_rate', { pct: insurePct(pline.insure_bp), min: m(pline.insure_min) }) }}</label>
           <label class="field"><span>{{ t('jy.c.p.note') }}</span><input v-model="pk.note" maxlength="200" /></label>
           <p class="small muted">{{ t('jy.c.p.storage_note') }}</p>
@@ -311,6 +358,22 @@ const insurePct = (bp: number) => `${bp / 100}%`
           <label class="check"><input v-model="ef.want_photo" type="checkbox" />{{ t('jy.c.want_photo') }}</label>
         </div>
         <div class="sheet-foot"><button class="btn primary block" :disabled="busy" @click="saveEdit">{{ t('jy.s.save') }}</button></div>
+      </div>
+    </div>
+
+    <!-- sending one back to its seller -->
+    <div v-if="returning && store" class="sheet-mask" @click.self="returning = null">
+      <div class="sheet" data-testid="return-sheet">
+        <div class="sheet-head row between"><b>{{ t('jy.as.r.title') }} · <span class="mono">{{ returning.tracking }}</span></b><button class="btn link" :aria-label="t('close')" @click="returning = null">×</button></div>
+        <div class="sheet-body">
+          <p class="small muted">{{ t('jy.as.r.sub', { fee: m(store.return_fee ?? 0) }) }}</p>
+          <label class="field"><span>{{ t('jy.as.r.name') }}</span><input v-model="rt.name" maxlength="80" data-testid="rt-name" /></label>
+          <label class="field"><span>{{ t('jy.as.r.phone') }}</span><input v-model="rt.phone" maxlength="30" inputmode="tel" data-testid="rt-phone" /></label>
+          <label class="field"><span>{{ t('jy.as.r.address') }}</span><textarea v-model="rt.address" maxlength="300" rows="3" data-testid="rt-address"></textarea></label>
+          <label class="field"><span>{{ t('jy.as.r.note') }}</span><input v-model="rt.note" maxlength="200" /></label>
+          <div v-if="error" class="banner bad">{{ error }}</div>
+        </div>
+        <div class="sheet-foot"><button class="btn primary block" :disabled="!returnReady || busy" data-testid="rt-submit" @click="submitReturn">{{ t('jy.as.r.submit') }}</button></div>
       </div>
     </div>
 

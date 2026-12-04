@@ -8,6 +8,7 @@ import type { StoredBalance } from './stored'
 import type { AppliedCoupon, CouponChoice, PayChannel, ReviewSummary, Totals } from './types'
 import './views/parcel/parcelStrings'
 import './views/parcel/parcelMarket'
+import './views/parcel/parcelAftersale'
 
 export interface Tier { upto_g: number; per_kg: number }
 export interface LinePlan {
@@ -20,7 +21,9 @@ export interface BoxCharge { cc: number; volume_g: number; charge_g: number; ove
 export interface FreightResult { boxes: BoxCharge[]; charge_g: number; cc: number; tier?: number; freight: number; over_boxes: number; surcharge: number; too_big: boolean }
 export interface FreightTrial extends FreightResult { dips: number[] }
 
-export interface ParcelSettings { free_days: number; per_day: number; max_days: number; quote_days: number; cny_rate: number; cod: boolean; min_parcels: number; min_weight_g: number }
+export interface ParcelSettings { free_days: number; per_day: number; max_days: number; quote_days: number; cny_rate: number; cod: boolean; min_parcels: number; min_weight_g: number
+  // after sale (§4.9, §5.7): a problem nobody decided on is dispose(d) or ship(ped); sending one back costs return_fee a parcel; claims within claim_days
+  problem_default: 'dispose' | 'ship'; return_fee: number; claim_days: number }
 export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
 export interface ParcelLine {
   id: number; warehouse_id: number; warehouse_name: string; name: string; name_en: string; mode: string
@@ -53,6 +56,7 @@ export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: P
 export interface ParcelStoreInfo {
   slug: string; name: string; currency: string; free_days: number; per_day: number; max_days: number; quote_days: number
   insurable: boolean; min_parcels: number; min_weight_g: number; lines: ParcelLine[]; extras: ParcelExtra[]; points: ParcelPoint[]; me: ParcelMe | null
+  problem_default?: 'dispose' | 'ship'; return_fee?: number; claim_days?: number
   // the store's page (§4.2): checked by the platform, what may not be sent, shipments of 90 days, the door, the reviews
   checked?: boolean; rules?: ParcelRuleSet; shipped_90?: number; door?: { fee_from: number } | null; reviews?: ReviewSummary | null
 }
@@ -63,6 +67,8 @@ export interface ParcelView {
   forecast_at: string | null; stored_at: string | null; weight_g: number | null; l: number | null; w: number | null; h: number | null
   days: number | null; free_left: number | null; shipment_id: number | null; shipment_no: string; photos: ParcelPhotoRef[]
   shelf?: string; member_id?: number; mark?: string; customer_name?: string; customer_phone?: string; claim_mark?: string; claim_at?: string
+  // a problem parcel: when the store's default comes if nobody decides (§4.9)
+  decide_by?: string
 }
 export interface ParcelMine { store: ParcelStoreInfo; parcels: ParcelView[] }
 export interface UnknownParcel { id: number; stored_at: string; courier: string; last4: string; weight_g: number; photos: ParcelPhotoRef[]; claimed: boolean }
@@ -79,14 +85,37 @@ export interface ParcelEvent { node: string; at: string; note: string }
 export interface ParcelPayClaim { channel_id: number; method: string; ref: string; amount: number; at: string }
 // ParcelInfo is a parcel order's shipment (order.parcel).
 export interface ParcelInfo {
-  status: 'requested' | 'quoted' | 'ready' | 'departed' | 'arrived' | 'cancelled'; expired: boolean; mark: string; line_id: number
+  // kind return: a parcel going back to its seller (退回卖家, no line, no boxes)
+  kind: 'ship' | 'return'; return_to: ReturnTo | null; return_courier: string; return_tracking: string
+  status: 'requested' | 'quoted' | 'ready' | 'departed' | 'arrived' | 'returned' | 'cancelled'; expired: boolean; mark: string; line_id: number
   line: LineSnap | null; point: ParcelPoint | null; extras: PickedExtra[]; insure: boolean; declared_cny: number; note: string
   requested_at: string; storage_to: string; quoted_at: string | null; quote_until: string | null; committed_at: string | null
   pay_claim: ParcelPayClaim | null; packed_at: string | null; departed_at: string | null; arrived_at: string | null
   batch_id: number; batch_no: string; pickup_code: string; last_mile: string; last_mile_url: string
   boxes: ParcelBox[]; parcels: ParcelView[]; events: ParcelEvent[]; cod: boolean
+  // the claim being handled or paid, else the last decided; claim_open: one may be asked for now
+  claim: ParcelClaim | null; claim_open: boolean
+  // the receiver's ID was given (read apart by the store), or deleted
+  has_id: boolean; id_deleted: boolean
   // the store's member (the store only)
   member_id?: number
+}
+export interface ReturnTo { name: string; phone: string; address: string }
+export interface ReceiverID { name: string; no: string }
+// ParcelClaim is a claim (理赔, §5.7): suggested by JY12, paid into the balance or outside the system, or refused
+export interface ParcelClaim {
+  id: number; order_id: number; public_no: string; kind: 'lost' | 'damaged' | 'missing'; parcel_ids: number[]; note: string; asked: number
+  suggested: number; suggest_calc: { insured: boolean; declared_cny: number; cny_rate: number; declared: number; freight: number; times: number }
+  currency: string; status: 'open' | 'paid' | 'refused' | 'withdrawn'; amount: number; method: '' | 'balance' | 'offline'; offline_way: string
+  reason: string; revoked: number; created_at: string; decided_at: string | null; photos: ParcelPhotoRef[]
+  customer_name?: string; customer_phone?: string; mark?: string; can_balance: boolean
+}
+// the platform's watch of its parcel stores (§6.3)
+export interface WatchLine { id: number; name: string; days_max: number; count: number; median: number; on_time: number; active: boolean }
+export interface ParcelWatchRow {
+  branch_id: number; name: string; country: string; currency: string; checked: boolean; balances: number; stored: number; long_stored: number
+  problems: number; stale_claims: number; stale_asks: number; stale_returns: number; shipped: number; lost: number
+  slow_lines: WatchLine[]; flags: string[]; noted: string | null
 }
 export interface ParcelCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[]; balance: StoredBalance; cod: boolean; channels: PayChannel[] }
 
@@ -129,11 +158,13 @@ export const pillTone = (s: string) => s === 'problem' || s === 'cancelled' ? 'b
 // the steps a shipment has been through, for its track (§4.8): what the
 // server wrote down, and the times it keeps for a step it did not write
 export function trackOf(p: ParcelInfo): { node: string; at: string; note: string }[] {
-  const out = p.events.map(e => ({ node: e.node, at: e.at, note: trackNote(e.node, e.note) }))
+  // asking to send a parcel back is its own step, not asking to pack
+  const out = p.events.map(e => e.node === 'requested' && e.note === 'return' ? { node: 'return_asked', at: e.at, note: '' }
+    : { node: e.node, at: e.at, note: trackNote(e.node, e.note) })
   const add = (node: string, at: string | null | undefined, note = '', also = '') => {
     if (at && !out.some(e => e.node === node || e.node === also)) out.push({ node, at, note })
   }
-  add('requested', p.requested_at)
+  add('requested', p.requested_at, '', 'return_asked')
   add('packed', p.packed_at)
   add('paid', p.committed_at)
   add('departed', p.departed_at)
@@ -150,6 +181,7 @@ function trackNote(node: string, note: string): string {
   if (note === 'requoted') return t('jy.o.requote')
   if (note === 'transfer_not_seen') return t('jy.o.claim_no')
   if (note.startsWith('line:')) return `${t('jy.o.change_line')} · ${note.slice(5)}`
+  if (node === 'claim') return note.startsWith('asked:') ? `${t('jy.cl.ask')} · ${t('jy.cl.k.' + note.slice(6))}` : has('jy.cl.s.' + note) ? t('jy.cl.s.' + note) : note
   return note
 }
 

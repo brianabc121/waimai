@@ -127,8 +127,9 @@ func checkOrderCredit(ctx context.Context, q Querier, orderID int64) []string {
 // zero (W2); each store's side mirrors its customers' (W15); every
 // account's hash chain is whole (W18); refunds and paybacks are booked to
 // the right store accounts (W16, W14); top-ups and paybacks agree with the
-// books (W8, W14); the closed days add up (W19); and every order that
-// touched a balance keeps W3–W13.
+// books (W8, W14); the closed days add up (W19); parcel claims paid into
+// balances agree with the books (W26, W27); and every order that touched a
+// balance keeps W3–W13.
 func (a *App) CheckWallet(ctx context.Context) ([]string, error) {
 	return a.checkWalletSince(ctx, 0, 0)
 }
@@ -268,6 +269,11 @@ func (a *App) checkWalletSince(ctx context.Context, sinceJ, sinceP int64) ([]str
 	bad = append(bad, more...)
 	// the session cards (W21, W23, W24)
 	if more, err = checkPacks(ctx, a.DB); err != nil {
+		return nil, err
+	}
+	bad = append(bad, more...)
+	// claims paid into balances (W26, W27)
+	if more, err = checkClaims(ctx, a.DB); err != nil {
 		return nil, err
 	}
 	bad = append(bad, more...)

@@ -66,12 +66,18 @@ type ParcelStoreInfo struct {
 	MaxDays   int   `json:"max_days"`
 	QuoteDays int   `json:"quote_days"`
 	// Insurable: the store has a rate for the yuan (JY8).
-	Insurable  bool           `json:"insurable"`
-	MinParcels int            `json:"min_parcels"`
-	MinWeightG int64          `json:"min_weight_g"`
-	Lines      []*ParcelLine  `json:"lines"`
-	Extras     []*ParcelExtra `json:"extras"`
-	Points     []*ParcelPoint `json:"points"`
+	Insurable  bool  `json:"insurable"`
+	MinParcels int   `json:"min_parcels"`
+	MinWeightG int64 `json:"min_weight_g"`
+	// After sale (§4.9, §5.7): what a problem parcel nobody decided on
+	// becomes, sending one back to its seller a parcel, the days to ask for
+	// a claim after getting the boxes.
+	ProblemDefault string         `json:"problem_default"`
+	ReturnFee      int64          `json:"return_fee"`
+	ClaimDays      int            `json:"claim_days"`
+	Lines          []*ParcelLine  `json:"lines"`
+	Extras         []*ParcelExtra `json:"extras"`
+	Points         []*ParcelPoint `json:"points"`
 	// Me is the customer's membership, nil when they have not joined.
 	Me *ParcelMe `json:"me"`
 	// The forwarder's page (§4.2): checked by the platform, what may not be
@@ -161,7 +167,7 @@ func (a *App) ParcelStore(ctx context.Context, slug, try, phone string) (*Parcel
 	}
 	out := &ParcelStoreInfo{Slug: slug, Name: name, Currency: b.Currency, FreeDays: set.FreeDays, PerDay: set.PerDay,
 		MaxDays: set.MaxDays, QuoteDays: set.QuoteDays, Insurable: set.CnyRate > 0, MinParcels: set.MinParcels,
-		MinWeightG: set.MinWeightG}
+		MinWeightG: set.MinWeightG, ProblemDefault: set.ProblemDefault, ReturnFee: set.ReturnFee, ClaimDays: set.ClaimDays}
 	if out.Lines, err = linesOf(ctx, a.DB, b.ID, true); err != nil {
 		return nil, err
 	}
@@ -328,8 +334,11 @@ type ParcelView struct {
 	CustomerPhone string     `json:"customer_phone,omitempty"`
 	ClaimMark     string     `json:"claim_mark,omitempty"`
 	ClaimAt       *time.Time `json:"claim_at,omitempty"`
-	timezone      string
-	claimMember   *int64
+	// DecideBy is when the store's default comes to a problem parcel its
+	// customer did not decide on (§4.9).
+	DecideBy    *time.Time `json:"decide_by,omitempty"`
+	timezone    string
+	claimMember *int64
 }
 
 // ParcelPhotoRef is a photo of a parcel or a box.
@@ -341,7 +350,8 @@ type ParcelPhotoRef struct {
 const parcelCols = `p.id, COALESCE(p.warehouse_id, 0), COALESCE(w.name, ''), p.courier, p.tracking, p.status, p.problem,
 	p.problem_note, p.goods, p.goods_en, p.qty, p.goods_type, p.value_cny, p.note, p.want_photo, p.forecast_at, p.stored_at,
 	p.weight_g, p.l, p.w, p.h, p.shipment_id, COALESCE((SELECT o.public_no FROM orders o WHERE o.id = p.shipment_id), ''),
-	p.shelf, p.member_id, COALESCE(m.name, ''), COALESCE(m.phone, ''), p.claim_member_id, p.claim_at, COALESCE(w.timezone, 'Asia/Shanghai')`
+	p.shelf, p.member_id, COALESCE(m.name, ''), COALESCE(m.phone, ''), p.claim_member_id, p.claim_at, COALESCE(w.timezone, 'Asia/Shanghai'),
+	CASE WHEN p.status = 'problem' THEN p.problem_at + interval '7 days' END` // problemDays
 
 const parcelFrom = ` FROM parcels p LEFT JOIN parcel_warehouses w ON w.id = p.warehouse_id LEFT JOIN store_members m ON m.id = p.member_id`
 
@@ -359,7 +369,7 @@ func queryParcels(ctx context.Context, q Querier, branchID int64, where string, 
 		if err := rows.Scan(&p.ID, &p.WarehouseID, &p.WarehouseName, &p.Courier, &p.Tracking, &p.Status, &p.Problem,
 			&p.ProblemNote, &p.Goods, &p.GoodsEn, &p.Qty, &p.GoodsType, &p.ValueCny, &p.Note, &p.WantPhoto, &p.ForecastAt,
 			&p.StoredAt, &p.WeightG, &p.L, &p.W, &p.H, &p.ShipmentID, &p.ShipmentNo, &p.Shelf, &p.MemberID, &p.CustomerName,
-			&p.CustomerPhone, &p.claimMember, &p.ClaimAt, &p.timezone); err != nil {
+			&p.CustomerPhone, &p.claimMember, &p.ClaimAt, &p.timezone, &p.DecideBy); err != nil {
 			rows.Close()
 			return nil, err
 		}
