@@ -305,7 +305,12 @@ func (a *App) CustomerOrderView(ctx context.Context, o *Order) error {
 		if err != nil {
 			return err
 		}
-		o.Service.ChangeOpen = changeOpen(b, &lockedService{Status: o.Service.Status, StartsAt: o.Service.StartsAt})
+		o.Service.ChangeOpen = changeOpen(b, &lockedService{Status: o.Service.Status, StartsAt: o.Service.StartsAt, ClassID: o.Service.ClassID})
+		if o.Service.ClassID != nil {
+			set := b.booking()
+			late := o.Service.StartsAt.Add(-time.Duration(set.ClassLateMin) * time.Minute)
+			o.Service.LateFrom, o.Service.LateDeduct = &late, set.ClassDeduct
+		}
 	}
 	return nil
 }

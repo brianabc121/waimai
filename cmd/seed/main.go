@@ -38,7 +38,7 @@ func main() {
 	seedParcelStore(ctx, a)
 	log.Printf("seed done. Demo password for every account: %s", demoPassword)
 	log.Print("accounts: admin · owner1 cashier1 kitchen1 rider1 rider2 (store makati) · owner2 (store bgc)" +
-		" · owner10 stylist1 (hair salon) · owner11 therapist1 (foot spa) · owner12 (billiard hall) · owner13 cleaner1 (home cleaning) · owner15 warehouse1 point1 (parcel forwarder)")
+		" · owner10 stylist1 (hair salon) · owner11 therapist1 (foot spa) · owner12 (billiard hall) · owner13 cleaner1 (home cleaning) · owner14 yogi1 (yoga studio) · owner15 warehouse1 point1 (parcel forwarder)")
 }
 
 // seedFailedJobs leaves two text messages that ran out of attempts, so that

@@ -294,6 +294,8 @@ type BoardBusy struct {
 	LineID     *int64    `json:"line_id"`
 	Forced     bool      `json:"forced"`
 	Note       string    `json:"note"`
+	// ClassID: a class session takes its teacher and room (kind class, §5.11)
+	ClassID *int64 `json:"class_id,omitempty"`
 }
 
 // ServiceBoardOf reads one day of a store's calendar.
@@ -320,7 +322,9 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 			Gender: s.Gender, Online: s.Online, Hours: bk.hoursOf(s, from), Note: d.Note, Own: own})
 	}
 	rows, err := a.DB.Query(ctx, `SELECT sb.id, sb.staff_id, sb.resource_id, lower(sb.during), upper(sb.during), sb.kind,
-		oi.order_id, sb.order_item_id, sb.forced, sb.note
+		oi.order_id, sb.order_item_id, sb.forced,
+		CASE WHEN sb.kind = 'class' THEN COALESCE((SELECT m.name FROM class_sessions s JOIN menu_items m ON m.id = s.item_id
+			WHERE s.id = sb.class_id), '') ELSE sb.note END, sb.class_id
 		FROM service_busy sb LEFT JOIN order_items oi ON oi.id = sb.order_item_id
 		WHERE sb.branch_id=$1 AND sb.during && tstzrange($2, $3) ORDER BY lower(sb.during), sb.id`, branchID, from, to)
 	if err != nil {
@@ -328,7 +332,8 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 	}
 	for rows.Next() {
 		var x BoardBusy
-		if err := rows.Scan(&x.ID, &x.StaffID, &x.ResourceID, &x.From, &x.To, &x.Kind, &x.OrderID, &x.LineID, &x.Forced, &x.Note); err != nil {
+		if err := rows.Scan(&x.ID, &x.StaffID, &x.ResourceID, &x.From, &x.To, &x.Kind, &x.OrderID, &x.LineID, &x.Forced, &x.Note,
+			&x.ClassID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -338,8 +343,9 @@ func (a *App) ServiceBoardOf(ctx context.Context, branchID int64, day, lang stri
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// a class's seats are on its block, not each on the calendar
 	out.Orders, err = queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.starts_at < $3 AND o.ends_at > $2
-		AND o.service_status NOT IN ('cancelled', 'no_show') ORDER BY o.starts_at, o.id`, branchID, from, to)
+		AND o.service_status NOT IN ('cancelled', 'no_show') AND o.class_session_id IS NULL ORDER BY o.starts_at, o.id`, branchID, from, to)
 	return out, err
 }
 
@@ -353,11 +359,14 @@ type MyServiceDay struct {
 	// Guests are, by order, the alerts on the guest's cards and their last
 	// record here (docs/BOOKING_DESIGN.md §10.1, SERVICE_DESIGN §5.8).
 	Guests map[int64]*GuestNotes `json:"guests"`
+	// Classes are the sessions the person teaches that day, with their
+	// rosters to check guests in (§5.11); their seats are not in Orders.
+	Classes []ClassSession `json:"classes"`
 }
 
 // MyServiceDayOf reads the day of the person signed in as user.
 func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*MyServiceDay, error) {
-	out := &MyServiceDay{StaffIDs: []int64{}, Orders: []*Order{}}
+	out := &MyServiceDay{StaffIDs: []int64{}, Orders: []*Order{}, Classes: []ClassSession{}}
 	rows, err := a.DB.Query(ctx, `SELECT id, branch_id FROM service_staff WHERE user_id=$1 AND active ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
@@ -391,12 +400,20 @@ func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*My
 		}
 		out.Day = from.Format("2006-01-02")
 		orders, err := queryOrders(ctx, a.DB, `o.branch_id=$1 AND o.kind='service' AND o.service_status NOT IN ('cancelled', 'no_show', 'pending')
-			AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.staff_id = ANY($2) AND i.prep_status <> 'cancelled'
+			AND o.class_session_id IS NULL AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.staff_id = ANY($2) AND i.prep_status <> 'cancelled'
 				AND i.starts_at >= $3 AND i.starts_at < $4) ORDER BY o.starts_at, o.id`, bid, byBranch[bid], from, from.AddDate(0, 0, 1))
 		if err != nil {
 			return nil, err
 		}
 		out.Orders = append(out.Orders, orders...)
+		classes, err := teacherClasses(ctx, a.DB, bid, byBranch[bid], from, from.AddDate(0, 0, 1))
+		if err != nil {
+			return nil, err
+		}
+		for i := range classes {
+			classes[i].Timezone = b.Timezone
+		}
+		out.Classes = append(out.Classes, classes...)
 	}
 	var err2 error
 	out.Guests, err2 = guestNotes(ctx, a.DB, out.Orders)

@@ -37,6 +37,9 @@ export interface BookingSettings {
   timed_late: '' | 'arrival'
   // home visits (§5.9): minutes kept for the way before and after, how soon one can be booked
   home_trip: number; home_lead_min: number
+  // classes (§5.11): the waitlist moves up until wait minutes before; a seat given up from late minutes
+  // before is a late cancel; deduct takes a use of the guest's card for a late cancel or a miss
+  class_wait_min: number; class_late_min: number; class_deduct: boolean
 }
 export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[]
   // the industry comes to homes (家政, 维修): a new store sells that way
@@ -86,9 +89,12 @@ export interface BookedOrder { order_id: number; public_no: string; access_token
 // the back office
 export interface ServiceDay { day: string; timezone: string; orders: Order[]; counts: Record<string, number>; waiting: number }
 export interface BoardStaff { id: number; name: string; photo: string; level_name: string; color: string; gender: string; online: boolean; hours: Span[]; note: string; own: boolean }
-export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock'; order_id: number | null; line_id: number | null; forced: boolean; note: string }
+export interface BoardBusy { id: number; staff_id: number | null; resource_id: number | null; from: string; to: string; kind: 'do' | 'stay' | 'tidy' | 'lock' | 'trip' | 'class'; order_id: number | null; line_id: number | null; forced: boolean; note: string
+  class_id?: number }
 export interface ServiceBoard { day: string; timezone: string; open: Span[]; staff: BoardStaff[]; rooms: ResourceKind[]; busy: BoardBusy[]; orders: Order[]; staff_word: string }
-export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[]; guests: Record<string, GuestNotes> }
+export interface MyServiceDay { day: string; staff_ids: number[]; orders: Order[]; guests: Record<string, GuestNotes>
+  // the classes the person teaches that day, with their rosters (§5.11)
+  classes?: import('./classes').ClassSession[] }
 export interface ServiceCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[]; packs: PackChoice[] }
 
 export const SVC_STATUSES = ['pending', 'booked', 'arrived', 'in_service', 'to_pay', 'done', 'cancelled', 'no_show'] as const

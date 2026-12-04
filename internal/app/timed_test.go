@@ -71,8 +71,17 @@ func newVenueShop(t *testing.T, peakFrom time.Time) *venueShop {
 	return s
 }
 
-// minuteNow is now to the minute.
-func minuteNow() time.Time { return time.Now().Truncate(time.Minute) }
+// minuteNow is now to the minute. In the last 15 seconds of a minute it
+// first waits for the next one: the tests count whole minutes from it, and
+// the clock must not roll over into another minute halfway through a test
+// (a table opened "104 minutes ago" read as 105 on a slow CI run).
+func minuteNow() time.Time {
+	now := time.Now()
+	if in := now.Sub(now.Truncate(time.Minute)); in > 45*time.Second {
+		time.Sleep(time.Minute - in)
+	}
+	return time.Now().Truncate(time.Minute)
+}
 
 // open opens a table for someone who walked in.
 func (s *venueShop) open(t *testing.T, table string) *app.Order {

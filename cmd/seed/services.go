@@ -17,12 +17,14 @@ import (
 // has a person who signs in to the work app ("my day") and a booking tomorrow.
 // And a billiard hall whose tables are charged by the time (§5.10), one of
 // them open now with drinks on it; and a cleaning service that only comes to
-// homes (§5.9), with a visit later today.
+// homes (§5.9), with a visit later today. And a yoga studio with a weekly
+// timetable of classes (§5.11), one of them tomorrow with seats taken.
 func seedServiceStores(ctx context.Context, a *app.App) {
 	seedSalon(ctx, a)
 	seedSpa(ctx, a)
 	seedPool(ctx, a)
 	seedClean(ctx, a)
+	seedYoga(ctx, a)
 }
 
 // serviceStore opens a store that only takes bookings; false when it is there already.
@@ -254,5 +256,65 @@ func seedClean(ctx context.Context, a *app.App) {
 		Lat: &lat, Lng: &lng, Force: true}, sys)
 	if err != nil {
 		log.Printf("clean: no home visit: %v", err)
+	}
+}
+
+// seedYoga is a yoga studio (课程名额, §5.11) made from the industry's
+// examples: two studios, flow yoga and pilates classes by the session, and
+// private lessons by the time. Ana and Ben teach and sign in to the work app
+// (yogi1, yogi2). Flow yoga with Ana is on tomorrow at 10:30 and pilates
+// with Ben tomorrow at 7 pm, each the same time weekly for four weeks; two
+// members have seats in tomorrow's flow yoga.
+func seedYoga(ctx context.Context, a *app.App) {
+	bid, ok := serviceStore(ctx, a, "yoga", "马卡蒂瑜伽馆", "Makati Yoga Studio", "owner14", "fitness",
+		"8 Jupiter St, Makati", 14.5620, 121.0290)
+	if !ok {
+		return
+	}
+	sys := app.Actor{Type: "system"}
+	for _, what := range []string{"rooms", "services"} {
+		_, err := a.AddServiceExamples(ctx, bid, what, sys)
+		must(err)
+	}
+	teachers := map[string]int64{}
+	for _, p := range []struct{ user, name, display, gender string }{{"yogi1", "Ana", "教练 Ana", "f"}, {"yogi2", "Ben", "教练 Ben", "m"}} {
+		u, err := a.CreateStaff(ctx, bid, app.NewUser{Username: p.user, Password: demoPassword, DisplayName: p.display, Role: "staff"})
+		must(err)
+		id, err := a.SaveServiceStaff(ctx, bid, 0, app.ServiceStaffInput{UserID: &u, Name: p.name, Gender: p.gender, Online: true}, sys)
+		must(err)
+		teachers[p.name] = id
+	}
+	var flow, pilates int64
+	must(a.DB.QueryRow(ctx, `SELECT
+		(SELECT id FROM menu_items WHERE branch_id=$1 AND book_shape='class' AND NOT archived ORDER BY sort, id LIMIT 1),
+		(SELECT id FROM menu_items WHERE branch_id=$1 AND book_shape='class' AND NOT archived ORDER BY sort, id OFFSET 1 LIMIT 1)`,
+		bid).Scan(&flow, &pilates))
+	var rooms []int64
+	rows, err := a.DB.Query(ctx, `SELECT r.id FROM resources r JOIN resource_kinds k ON k.id = r.kind_id
+		WHERE r.branch_id=$1 ORDER BY k.sort, r.sort, r.id`, bid)
+	must(err)
+	for rows.Next() {
+		var id int64
+		must(rows.Scan(&id))
+		rooms = append(rooms, id)
+	}
+	rows.Close()
+	must(rows.Err())
+	if len(rooms) < 2 {
+		log.Printf("yoga: no studios")
+		return
+	}
+	ana, ben := teachers["Ana"], teachers["Ben"]
+	tomorrow, err := a.SaveClass(ctx, bid, 0, app.ClassInput{ItemID: flow, StaffID: &ana, ResourceID: &rooms[0], Start: tomorrowAt(10, 30),
+		Seats: 10, OnlineSeats: 8, Weeks: 4, Note: "请自带瑜伽垫"}, sys)
+	must(err)
+	_, err = a.SaveClass(ctx, bid, 0, app.ClassInput{ItemID: pilates, StaffID: &ben, ResourceID: &rooms[1], Start: tomorrowAt(19, 0),
+		Seats: 8, OnlineSeats: 6, Weeks: 4}, sys)
+	must(err)
+	for i, m := range []struct{ phone, name string }{{"+639170000104", "Grace"}, {"+639170000105", "Leo"}} {
+		if _, err := a.StaffAddSeat(ctx, bid, tomorrow, fmt.Sprintf("seed-yoga-%d-%d", i, time.Now().UnixNano()),
+			app.SeatInput{Member: app.MemberInput{Phone: m.phone, Name: m.name, Source: "phone"}}, sys); err != nil {
+			log.Printf("yoga: no seat for %s: %v", m.name, err)
+		}
 	}
 }

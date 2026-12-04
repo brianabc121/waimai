@@ -49,8 +49,9 @@ jobs:
       - run: go vet ./...
       # -p 1: the test packages share one database and one job queue
       # the app package alone takes 21–23 minutes under -race on a shared runner
-      # (2026-11-30), and went past a 25-minute limit on slower runs
-      - run: go test -count=1 -race -p 1 -timeout 45m ./...
+      # (2026-11-30), and went past a 25-minute limit on slower runs; by
+      # 2026-12-04 it took 37–45 minutes (main 92c9996: 44.6) and went past 45
+      - run: go test -count=1 -race -p 1 -timeout 75m ./...
 
   web:
     runs-on: ubuntu-latest
@@ -214,6 +215,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/venues.cjs
       - name: "Home visits: booked at the customer's address with the fee for coming; the person sets off, arrives near the address, both call for help; the store's home visits page, the platform deals with a call"
         run: node -r ./e2e/patient-login.cjs e2e/home.cjs
+      - name: "Classes: a seat booked on the store's timetable; the owner's roster, a member added at the desk, a class of one seat; full, the waitlist, a seat given up goes to the first waiting; the teacher checks in on the work app; the class on the calendar"
+        run: node -r ./e2e/patient-login.cjs e2e/classes.cjs
       - name: "Parcels (集运): the customer joins and forecasts, the warehouse takes parcels in from the work app, the customer asks to pack, the owner packs and quotes, payment by transfer seen, a batch loaded and shipped, the pickup point scans the box in and hands it over by the code"
         run: node -r ./e2e/patient-login.cjs e2e/parcel.cjs
       - if: failure()

@@ -4,7 +4,9 @@
 // each wants, whether they asked for them, the room, and "开始 / 完成" once
 // the guest is in. The phone number stays at the desk. A home visit (§5.9)
 // shows the address and a map, "出发" and "我到了" (where the phone is, near
-// the address), the conversation with the guest, and a call for help.
+// the address), the conversation with the guest, and a call for help. A
+// teacher's classes (§5.11) show their rosters, to check guests in and mark
+// the ones missing.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
@@ -13,6 +15,7 @@ import { addDays, chosenText, dayLabel, hm, lineName, mapLink, optText, serviceL
 import '../service/svcStrings'
 import '../service/svcStrings2'
 import '../service/homeStrings'
+import { seatText, seatTone, type ClassSession, type Seat } from '../../classes'
 import RecordEditor from '../service/RecordEditor.vue'
 
 const emit = defineEmits<{ count: [n: number] }>()
@@ -32,7 +35,9 @@ function go(n: number) { day.value = addDays(day.value, n); void load() }
 const mine = (o: Order) => serviceLines(o).filter(i => i.svc?.staff_id != null && data.value!.staff_ids.includes(i.svc.staff_id))
 const rows = computed(() => (data.value?.orders ?? []).flatMap(o => mine(o).map(it => ({ o, it })))
   .sort((a, b) => (a.it.svc?.starts_at ?? '').localeCompare(b.it.svc?.starts_at ?? '')))
-const left = computed(() => rows.value.filter(r => r.it.svc?.status !== 'done').length)
+const classes = computed(() => data.value?.classes ?? [])
+const left = computed(() => rows.value.filter(r => r.it.svc?.status !== 'done').length
+  + classes.value.filter(c => Date.now() < new Date(c.ends_at).getTime()).length)
 // the count on the tab: what is still to do today
 watch(left, n => emit('count', n), { immediate: true })
 const here = (o: Order) => ['arrived', 'in_service', 'to_pay'].includes(o.service?.status ?? '')
@@ -84,6 +89,15 @@ async function homeAct(o: Order, a: 'depart' | 'arrive' | 'help') {
   }
   busy.value = 0
 }
+// ---- classes ----
+const seats = (c: ClassSession) => (c.roster ?? []).filter(x => ['booked', 'attended', 'no_show'].includes(x.status))
+const missable = (c: ClassSession) => Date.now() >= new Date(c.starts_at).getTime() + 15 * 60000
+async function seatAct(c: ClassSession, x: Seat, a: 'arrive' | 'no_show' | 'undo_no_show') {
+  busy.value = -x.id - 1e9; error.value = ''
+  try { data.value = await post<MyServiceDay>(`/work/classes/${c.id}/seats/${x.id}/${a}?day=${day.value}`) }
+  catch (e) { error.value = e instanceof ApiError && e.code === 'TOO_EARLY' ? t('cl.w.too_early') : (e as Error).message }
+  busy.value = 0
+}
 defineExpose({ load })
 </script>
 
@@ -101,7 +115,26 @@ defineExpose({ load })
       <template v-else><button v-for="n in [15, 30, 60]" :key="n" class="btn small" :data-testid="'msd-break-' + n" @click="takeBreak(n)">{{ t('bk.dk.mins', { n }) }}</button>
         <button class="btn small link" @click="breaking = false">{{ t('bk.cancel') }}</button></template>
     </div>
-    <div v-if="data && !rows.length" class="card muted" data-testid="msd-empty" style="text-align:center">{{ t('bk.w.none') }}</div>
+    <div v-if="data && !rows.length && !classes.length" class="card muted" data-testid="msd-empty" style="text-align:center">{{ t('bk.w.none') }}</div>
+    <div v-for="c in classes" :key="'c' + c.id" class="card stack cls" data-testid="msd-class" :data-name="c.name">
+      <div class="row between">
+        <b class="time">{{ hm(c.starts_at, c.timezone ?? '') }}–{{ hm(c.ends_at, c.timezone ?? '') }}</b>
+        <span class="muted small">{{ t('cl.w.count', { n: c.attended, of: c.booked }) }}</span>
+      </div>
+      <div><b>{{ c.name }}</b><template v-if="c.room_name"> · {{ c.room_name }}</template><span v-if="c.waiting" class="muted small"> · {{ t('cl.d.waiting_n', { n: c.waiting }) }}</span></div>
+      <div v-for="x in seats(c)" :key="x.id" class="row between seat" data-testid="msd-seat" :data-name="x.name" :data-status="x.status">
+        <span>{{ x.name || '—' }} <span class="ox-pill" :class="seatTone(x.status)">{{ seatText(x.status) }}</span>
+          <small v-if="x.card" class="muted"> · {{ t('cl.d.card', { card: x.card, n: x.card_left }) }}</small></span>
+        <span class="row acts">
+          <template v-if="x.status === 'booked'">
+            <button class="btn small primary" :disabled="busy === -x.id - 1e9" data-testid="msd-seat-arrive" @click="seatAct(c, x, 'arrive')">{{ t('cl.d.arrive') }}</button>
+            <button v-if="missable(c)" class="btn small" :disabled="busy === -x.id - 1e9" data-testid="msd-seat-miss" @click="seatAct(c, x, 'no_show')">{{ t('cl.d.miss') }}</button>
+          </template>
+          <button v-else-if="x.status === 'no_show'" class="btn small" :disabled="busy === -x.id - 1e9" data-testid="msd-seat-undo" @click="seatAct(c, x, 'undo_no_show')">{{ t('cl.d.undo_miss') }}</button>
+        </span>
+      </div>
+      <p v-if="!seats(c).length" class="muted small">{{ t('cl.d.empty') }}</p>
+    </div>
     <div v-for="r in rows" :key="r.it.id" class="card stack svc" :class="r.it.svc?.status" data-testid="msd-line" :data-line="r.it.id">
       <div class="row between">
         <b class="time">{{ hm(r.it.svc?.starts_at, r.o.timezone) }}–{{ hm(r.it.svc?.ends_at, r.o.timezone) }}</b>
@@ -156,4 +189,7 @@ defineExpose({ load })
 .home { background: #f3f7ff; border-radius: 8px; padding: 6px 8px; display: grid; gap: 2px; }
 .trip { flex-wrap: wrap; }
 .btn.sos { border-color: #b42318; color: #b42318; flex: none; }
+.cls { border-inline-start: 3px solid #b8862b; }
+.seat { gap: 6px; flex-wrap: wrap; }
+.seat .acts .btn { flex: none; }
 </style>

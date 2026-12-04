@@ -81,8 +81,9 @@ const parcelOn = computed(() => modes.value.includes('parcel'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
 // one that only forwards parcels has no goods to list and no cart: its page leads to the parcels
 const parcelOnly = computed(() => parcelOn.value && !goodsOn.value && !svcOn.value)
-const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'service']
-const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' ? 'svc' : '')
+const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'fitness', 'tutor', 'service']
+// ?tab=classes (a message about a class) opens the services with the timetable
+const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' || useRoute().query.tab === 'classes' ? 'svc' : '')
 const onSvc = computed(() => svcOn.value && (!goodsOn.value || (side.value || (SERVICE_TYPES.includes(store.value?.branch.business_type ?? '') ? 'svc' : 'goods')) === 'svc'))
 const feedDot = ref(false)
 watch(tab, v => { if (v === 'feed') feedDot.value = false })

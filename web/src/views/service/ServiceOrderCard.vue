@@ -15,6 +15,7 @@ import type { Order } from '../../types'
 import { atZone, chosenText, closedSvc, dayLabel, dayOf, hm, lineName, optText, serviceLines, todayIn, type SlotDay } from '../../service'
 import './svcStrings'
 import './homeStrings'
+import './classStrings'
 
 const props = defineProps<{ order: Order; token: string; chat: boolean }>()
 const emit = defineEmits<{ changed: [o: Order] }>()
@@ -76,8 +77,10 @@ async function move() {
   } catch (e) { error.value = errText(e) }
   busy.value = false
 }
+// a class seat given up after the store's cut is late (§5.11)
+const lateNow = computed(() => !!svc.value.late_from && Date.now() >= new Date(svc.value.late_from).getTime())
 async function cancel() {
-  if (!confirm(t('bk.c.cancel_ask'))) return
+  if (!confirm(svc.value.class_id && lateNow.value ? t(svc.value.late_deduct ? 'cl.c.late_ask_deduct' : 'cl.c.late_ask') : t('bk.c.cancel_ask'))) return
   busy.value = true; error.value = ''
   try { emit('changed', await post<Order>(`/customer/orders/${props.token}/booking/cancel`, { reason: '' })) } catch (e) { error.value = errText(e) }
   busy.value = false
@@ -147,7 +150,7 @@ function here(): Promise<[number, number] | null> {
     <p v-if="helped" class="banner ok small" data-testid="svc-help-sent">{{ t('hv.help_sent') }}</p>
     <div v-if="error" class="banner bad">{{ error }}</div>
     <div class="acts" data-testid="svc-actions">
-      <button v-if="canChange" class="btn act" :disabled="busy" data-testid="svc-c-move" @click="openMove">{{ t('bk.move') }}</button>
+      <button v-if="canChange && !svc.class_id" class="btn act" :disabled="busy" data-testid="svc-c-move" @click="openMove">{{ t('bk.move') }}</button>
       <button v-if="canChange" class="btn act" :disabled="busy" data-testid="svc-c-cancel" @click="cancel">{{ t('bk.cancel_booking') }}</button>
       <router-link v-if="home && o.rider_chat" class="btn act" data-testid="svc-c-staff-chat" :to="`/chat/rider/${token}`">{{ t(o.rider_chat.open ? 'hv.contact_staff' : 'rc.history') }}<i v-if="o.rider_chat.unread" class="num">{{ o.rider_chat.unread }}</i></router-link>
       <button v-if="home && live && (onWay || st !== 'booked')" class="btn act sos" :disabled="busy" data-testid="svc-c-help" @click="help">{{ t('hv.help') }}</button>
@@ -157,6 +160,8 @@ function here(): Promise<[number, number] | null> {
       <button v-if="(st === 'done' || closedSvc(st)) && o.store" class="btn act primary" data-testid="svc-c-again" @click="again">{{ t('bk.c.again') }}</button>
     </div>
     <p v-if="!svc.change_open && (st === 'pending' || st === 'booked')" class="muted small" data-testid="svc-c-closed">{{ t('bk.c.change_closed') }}</p>
+    <p v-if="svc.class_id && svc.late_from && (st === 'pending' || st === 'booked')" class="muted small" data-testid="svc-c-late">
+      {{ t(svc.late_deduct ? 'cl.c.late_note_deduct' : 'cl.c.late_note', { time: dayLabel(dayOf(svc.late_from, tz)) + ' ' + hm(svc.late_from, tz) }) }}</p>
     <div v-if="moving" class="move" data-testid="svc-c-picker">
       <div class="days"><button v-for="d in slots" :key="d.day" class="chip" :class="{ on: day === d.day }" :disabled="!d.times.length" @click="day = d.day; time = ''">{{ dayLabel(d.day) }}</button></div>
       <div v-if="!times.length" class="muted small">{{ t('bk.c.no_times') }}</div>

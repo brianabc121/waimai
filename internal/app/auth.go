@@ -71,6 +71,9 @@ type BranchRole struct {
 	// Parcel: it sends parcels (集运, docs/PARCEL_DESIGN.md §5.1): the
 	// parcel pages show.
 	Parcel bool `json:"parcel"`
+	// Classes: the store sells classes (§5.11 of SERVICE_DESIGN): the
+	// timetable (课表) shows.
+	Classes bool `json:"classes"`
 }
 
 type User struct {
@@ -159,7 +162,8 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	rows, err := a.DB.Query(ctx, `SELECT r.branch_id, b.name, b.slug, b.currency, r.role,
 		EXISTS (SELECT 1 FROM branch_platforms bp
 			WHERE bp.branch_id = b.id AND bp.enabled), r.brand_ids, b.opened_at IS NULL, 'hire' = ANY (b.service_modes), b.service_modes,
-		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived)
+		EXISTS (SELECT 1 FROM resource_kinds k WHERE k.branch_id = b.id AND k.timed IS NOT NULL AND NOT k.archived),
+		EXISTS (SELECT 1 FROM menu_items m WHERE m.branch_id = b.id AND m.book_shape = 'class' AND NOT m.archived)
 		FROM user_branch_roles r
 		JOIN branches b ON b.id = r.branch_id JOIN merchants m ON m.id = b.merchant_id
 		WHERE r.user_id=$1 AND b.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY r.branch_id`, id)
@@ -171,13 +175,13 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		r := BranchRole{Posts: []Post{}, Brands: []BrandRef{}}
 		var modes []string
 		if err := rows.Scan(&r.BranchID, &r.BranchName, &r.Slug, &r.Currency, &r.Role, &r.Platforms, &r.BrandIDs, &r.Preparing, &r.HireOnly,
-			&modes, &r.Tables); err != nil {
+			&modes, &r.Tables, &r.Classes); err != nil {
 			return nil, err
 		}
 		mb := Branch{ServiceModes: modes}
 		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
 		r.Parcel = mb.SellsParcel() && !r.HireOnly
-		r.Tables = r.Tables && r.Services
+		r.Tables, r.Classes = r.Tables && r.Services, r.Classes && r.Services
 		u.Roles = append(u.Roles, r)
 	}
 	if err := rows.Err(); err != nil {

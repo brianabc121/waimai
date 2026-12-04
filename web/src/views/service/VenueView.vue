@@ -151,7 +151,7 @@ function changed() { void load() }
         </section>
       </div>
 
-      <div class="right">
+      <div class="side">
         <!-- open a free table -->
         <div v-if="opening" class="ox-panel" data-testid="venue-open">
           <h3>{{ t('vn.open_title', { name: opening.name }) }}</h3>
@@ -219,8 +219,8 @@ function changed() { void load() }
 .tile .nm { font-size: 16px; }
 .tile .tm { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
 .tile .nx { color: #8a5a00; }
-.right { display: grid; gap: 12px; }
-.right label { display: grid; gap: 4px; margin-bottom: 8px; }
+.side { display: grid; gap: 12px; }
+.side label { display: grid; gap: 4px; margin-bottom: 8px; }
 .clockcard { display: grid; gap: 8px; }
 .h { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 17px; }
 .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; }

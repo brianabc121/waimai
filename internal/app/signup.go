@@ -47,6 +47,9 @@ var businessTypes = map[string][]string{
 	"photo":   {},
 	"car":     {},
 	"venue":   {},
+	// classes (§5.11): a gym or yoga studio, a tutoring school
+	"fitness": {},
+	"tutor":   {},
 	"service": {},
 	// a parcel agent (集运, docs/PARCEL_DESIGN.md §5.1)
 	"parcel": {},

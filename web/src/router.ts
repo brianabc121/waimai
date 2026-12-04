@@ -164,6 +164,8 @@ export const router = createRouter({
         { path: 'service-desk', component: () => import('./views/service/ServiceDeskView.vue') },
         { path: 'venues', component: () => import('./views/service/VenueView.vue') },
         { path: 'home-visits', component: () => import('./views/service/HomeVisitsView.vue') },
+        // the timetable of classes (课表, docs/SERVICE_DESIGN.md §5.11)
+        { path: 'classes', component: () => import('./views/service/ClassesView.vue') },
         // 集运 (docs/PARCEL_DESIGN.md §5)
         { path: 'parcel/desk', component: () => import('./views/parcel/ParcelDeskView.vue') },
         { path: 'parcel/pack', component: () => import('./views/parcel/ParcelOrdersView.vue'), props: { pack: true } },

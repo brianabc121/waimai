@@ -15,7 +15,7 @@ import '../service/homeStrings'
 import '../signup/signupStrings'
 
 const props = defineProps<{ loc: MallLoc }>()
-const INDUSTRIES = ['', 'hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue']
+const INDUSTRIES = ['', 'hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'fitness', 'tutor']
 const industry = ref(''), list = ref<MallService[] | null>(null), failed = ref(false)
 let seq = 0
 async function load() {

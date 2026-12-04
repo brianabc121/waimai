@@ -1929,7 +1929,8 @@ func (a *App) SeenHire(ctx context.Context, branchID int64) error {
 // food, and so are billiard halls and karaoke (they sign up there, and hire
 // waiters and cashiers); a grocery is retail; the kinds of beauty place
 // (hair, nails, skin, massage, pets, photo studios: docs/SERVICE_DESIGN.md
-// §4) are beauty; a car wash is repairs; the other industries are their own
+// §4) are beauty; a car wash is repairs; gyms and tutoring schools are
+// education; the other industries are their own
 // code.
 func IndustryOf(businessType string) string {
 	switch businessType {
@@ -1943,6 +1944,8 @@ func IndustryOf(businessType string) string {
 		return "repair"
 	case "parcel":
 		return "transport"
+	case "fitness", "tutor":
+		return "education"
 	}
 	return businessType
 }

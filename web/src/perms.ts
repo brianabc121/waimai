@@ -18,6 +18,7 @@ const pages: [string, string[]][] = [
   ['/merchant/service-desk', ['service.orders']],
   ['/merchant/venues', ['service.orders']],
   ['/merchant/home-visits', ['service.orders']],
+  ['/merchant/classes', ['service.orders']],
   ['/merchant/booking', ['service.orders']],
   ['/merchant/schedule', ['service.orders']],
   // 集运 (docs/PARCEL_DESIGN.md §5.8); "warehouse" and "pickup_point" are whoever holds the post
