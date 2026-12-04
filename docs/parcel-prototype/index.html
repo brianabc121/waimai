@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>快递集运商家效果图</title>
+<link rel="stylesheet" href="proto.css" />
+</head>
+<body>
+<div id="app"></div>
+<script>
+// 快递集运商家 · 效果图原型。?s=1..12 每一张图（docs/PARCEL_DESIGN.md）。商家名、人名、地址、价格、时效都是示意数据，币种用菲律宾比索举例。
+const sv = (d, s = 16, w = 2) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const I = {
+  back: sv('<path d="m15 5-7 7 7 7"/>', 22, 2.4),
+  right: sv('<path d="m9 6 6 6-6 6"/>', 14, 2.4),
+  chev: sv('<path d="m6 9 6 6 6-6"/>', 14, 2.6),
+  check: (s = 14) => sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s, 3),
+  plus: (s = 15) => sv('<path d="M12 5v14M5 12h14"/>', s, 2.8),
+  share: sv('<path d="M12 4v11M7.5 8.5 12 4l4.5 4.5M5 13v6h14v-6"/>', 19, 2),
+  heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 19, 2),
+  pin: (s = 15) => sv('<path d="M12 21.5s7-6.2 7-11.5a7 7 0 1 0-14 0c0 5.3 7 11.5 7 11.5z"/><circle cx="12" cy="10" r="2.6"/>', s, 2),
+  clock: (s = 14) => sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', s, 2),
+  info: sv('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>', 14, 2),
+  warn: sv('<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>', 14, 2),
+  search: (s = 15) => sv('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>', s, 2.1),
+  scan: (s = 18) => sv('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 9v6M10 9v6M13 9v6M16.5 9v6"/>', s, 1.9),
+  copy: (s = 14) => sv('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>', s, 2),
+  box: (s = 18) => sv('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>', s, 1.8),
+  plane: (s = 16) => sv('<path d="M10.5 13.5 3 11l1.5-1.5 7.5 1 4-4.5c.8-.8 2.6-1.3 3.2-.7s.1 2.4-.7 3.2l-4.5 4 1 7.5L13.5 21 11 13.5z"/>', s, 1.8),
+  ship: (s = 16) => sv('<path d="M3 15.5 5 20h14l2-4.5-9-3z"/><path d="M6 14V8h12v6M12 4v4M9 8V5.5h6V8"/>', s, 1.8),
+  truck: (s = 16) => sv('<path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>', s, 1.8),
+  cam: (s = 16) => sv('<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>', s, 1.9),
+  print: (s = 15) => sv('<path d="M7 9V4h10v5M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2M7 14h10v6H7z"/>', s, 1.8),
+  chat: (s = 18) => sv('<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>', s, 1.9),
+  shield: (s = 12) => sv('<path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>', s, 2.2),
+  filter: (s = 14) => sv('<path d="M4 5h16l-6.5 7.5V19l-3-1.5v-5z"/>', s, 2),
+  nav: (s = 16) => sv('<path d="M4 11 20 4l-7 16-2-7z"/>', s, 2),
+}
+const tabIcons = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', plaza: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  msg: '<path d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.3C4.4 15.4 3.5 13.6 3.5 11.5c0-3.9 3.8-7 8.5-7z"/>',
+  orders: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3v3M15 3v3M8.5 11h7M8.5 15h5"/>', me: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+}
+const tabs = (on) => `<nav class="tabs5">${[['home', '首页'], ['plaza', '广场'], ['msg', '消息'], ['orders', '订单'], ['me', '我的']].map(([k, n]) => `<a class="${k === on ? 'on' : ''}">${sv(tabIcons[k], 22, 1.7)}${n}</a>`).join('')}</nav>`
+const sb = (light, t = '15:10') => `<div class="sb${light ? ' light' : ''}"><span>${t}</span><span>5G ▮▮▮</span></div>`
+const phone = (inner) => `<div class="phone">${inner}</div>`
+const col = (fr, cap) => `<div class="col">${fr}<div class="caption">${cap}</div></div>`
+const bar = (t, r = '', light) => `<div class="bar${light ? ' light' : ''}"><span>${I.back}</span><b>${t}</b><span class="r">${r}</span></div>`
+const board = (title, lead, inner) => `<div class="board"><h2>${title}</h2><p class="lead">${lead}</p><div class="frames">${inner}</div></div>`
+const P = (n, d = 0) => '₱' + Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+const P2 = (n) => P(n, 2)
+const MK = '<span class="mk">PCJ000231</span>'
+const ph = (e, c = '') => `<span class="ph ${c}"><span>${e}</span></span>`
+const ck = (on) => `<span class="ck ${on ? 'on' : ''}">${on ? I.check(12) : ''}</span>`
+const gt = (t, c = '') => `<span class="gt ${c}">${t}</span>`
+const qr = () => { const on = '111111101100100110001001101110101011101010111011010111010001010000011111110101011111111111000000000110101011000110110011010110111'; let h = ''; for (let i = 0; i < 81; i++) h += `<i class="${on[i] === '1' ? '' : 'w'}"></i>`; return `<div class="qr">${h}</div>` }
+
+// 商家后台左侧导航
+function side(on, shop = '鹏程集运') {
+  const groups = [
+    ['首页'], ['集运', ['入库台', '打包台', '集运单', '出货批次', '到货和取件', '无主包裹', '理赔']], ['客户管理'], ['消息'], ['店铺装修'], ['市场营销'], ['财务', ['核款', '账单', '对账']], ['员工'], ['设置', ['线路和价格', '仓库和自提点', '增值服务', '集运设置']],
+  ]
+  let h = `<aside class="side"><div class="shop">${shop}<small>快递集运 · Binondo, Manila · 店主</small></div>`
+  for (const [g, subs] of groups) {
+    if (!subs) { h += `<div class="it ${g === on ? 'on' : ''}">${g}</div>`; continue }
+    const open = subs.includes(on) || g === '集运'
+    h += `<div class="gp">${g}${g === '集运' ? '<span class="nw" style="margin-left:auto;font-size:10px;background:#a02c20;border-radius:7px;padding:0 5px">新</span>' : ''}</div>`
+    if (open) h += subs.map(s => `<div class="sub ${s === on ? 'on' : ''}">${s}${['线路和价格', '仓库和自提点', '增值服务', '集运设置'].includes(s) ? '<span class="nw">新</span>' : ''}</div>`).join('')
+  }
+  return h + `</aside>`
+}
+const pc = (on, inner, cls = '') => `<div class="pc ${cls}">${side(on)}<div class="main">${inner}</div></div>`
+
+const S = {}
+
+// ===================== 01 选快递商家 =====================
+S[1] = () => {
+  const entry = phone(`${sb()}<div class="askbar" style="padding-bottom:12px">
+    <div class="row" style="gap:8px"><b style="font-size:18px">河马商城</b><span class="sp"></span>${I.chat(20)}</div>
+    <div class="q">${I.pin(16)}<div class="grow"><small>送到</small><b>Binondo, Manila</b></div>${I.chev}</div>
+    <div class="q" style="background:#fffaf2;color:var(--muted)">${I.search(15)}搜店铺、商品、集运</div></div>
+  <div class="pb">
+    <div class="cc" style="padding:10px 8px"><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;text-align:center;font-size:12px">
+      ${[['🍜', '中餐'], ['🧋', '奶茶'], ['🛒', '超市'], ['💆', '到店服务'], ['📦', '寄快递']].map(([e, n]) => `<div style="display:grid;justify-items:center;gap:3px;padding:4px 0;border-radius:10px;${n === '寄快递' ? 'background:#fff3d6;box-shadow:inset 0 0 0 1.5px var(--red);color:var(--red);font-weight:700' : ''}"><span style="font-size:24px">${e}</span>${n}</div>`).join('')}</div></div>
+    <div class="cc" style="background:linear-gradient(135deg,#fff7e6,#fde8c2);border:1px solid #efd29a">
+      <div class="row"><span style="font-size:30px">📦</span><div class="grow"><h4 style="margin:0">寄快递 · 从中国寄到菲律宾</h4><div class="sub">淘宝、拼多多、1688、抖音买的，家人寄的，都先寄到集运仓，攒一箱再寄过来</div></div></div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><span class="chip gd">12 家集运</span><span class="chip">空运最快 6 天</span><span class="chip">空运 ₱280 / 首公斤起</span><span class="chip">海运大件家具</span></div>
+      <div class="row" style="margin-top:10px"><span class="sub grow">比价格，也比平台统计的真实时效</span><span class="cta" style="padding:7px 16px;font-size:14px">去比一比</span></div></div>
+    <div class="cc" style="padding:10px 12px"><h4>附近常用</h4>
+      <div class="pk"><span class="ph d" style="width:44px;height:44px;font-size:20px"><span>🛒</span></span><div class="grow"><div class="nm">大中华超市</div><div class="ds">超市 · 0.6 km · 也是鹏程集运的自提点</div></div></div>
+      <div class="pk"><span class="ph" style="width:44px;height:44px;font-size:20px;background:linear-gradient(140deg,#c0392b,#8f251b)"><span>🍜</span></span><div class="grow"><div class="nm">老四川面馆</div><div class="ds">中餐 · 0.9 km · 配送 ₱49</div></div></div>
+    </div>
+  </div>${tabs('home')}`)
+
+  const card = (lg, bg, name, rate, meta, line, t, est, real, tags, rank) => `<div class="lc">${rank ? `<span class="rank1">${rank}</span>` : ''}
+    <div class="hd"><span class="lg" style="${bg}">${lg}</span><div class="grow"><div class="nm">${name}${rate}</div><div class="mt">${meta}</div></div></div>
+    <div class="line"><div class="grow"><div class="ln">${line}</div><div class="t">${t}</div></div><div class="est">${est}</div></div>
+    <div class="real">${real}</div>${tags ? `<div class="gtags">${tags}</div>` : ''}</div>`
+  const list = phone(`${sb()}<div class="askbar">
+    <div class="row" style="gap:8px">${I.back}<b style="font-size:17px;flex:1;text-align:center">寄快递 · 选集运商家</b><span style="width:22px"></span></div>
+    <div class="row" style="gap:8px"><div class="q grow">${I.pin(15)}<div><small>寄到</small><b>菲律宾 · 马尼拉</b></div></div><div class="q grow">${I.box(15)}<div><small>大概</small><b>5 kg · 40×30×25</b></div></div></div>
+    <div class="goods"><span class="on">普货</span><span>带电</span><span>化妆品液体</span><span>食品</span><span>大件家具</span></div></div>
+  <div class="pb" style="gap:8px">
+    <div class="seg"><span class="on">✈ 空运</span><span>🚢 海运</span><span>🛋 大件</span></div>
+    <div class="sortbar"><b>综合 ▾</b><span>价格</span><span>时效</span><span>评分</span><span class="sp"></span><span>${I.filter(13)}</span><span>筛选</span></div>
+    ${card('鹏', '', '鹏程集运', ' <span class="stars">★4.8</span> <span class="ver">' + I.shield(10) + '已核对</span>', 'Binondo 自提 1.2 km · 近 90 天 412 票', '空运普货', '承诺 7–10 天 · 周二、五出发', `<b>${P(1260)}</b><small>约，5 kg</small>`, '真实时效 <i>中位 8 天</i> · 准时 <i>92%</i>', gt('包税') + gt('自提') + gt('送货上门'), '综合第 1')}
+    ${card('椰', 'background:linear-gradient(150deg,#1f6a4a,#2f7d4f)', '椰风快递', ' <span class="stars">★4.9</span> <span class="ver">' + I.shield(10) + '已核对</span>', 'Makati 自提 3.4 km · 近 90 天 156 票', '空运普货', '承诺 6–9 天 · 周一、四出发', `<b>${P(1200)}</b><small>约，5 kg</small>`, '真实时效 <i>中位 9 天</i> · 准时 <i>88%</i>', gt('包税') + gt('自提'))}
+    ${card('安', 'background:linear-gradient(150deg,#5b4b8a,#3e3266)', '安达侨运', ' <span class="stars">★4.6</span> <span class="ver">' + I.shield(10) + '已核对</span>', 'Quezon City 自提 6.8 km · 近 90 天 233 票', '空运普货', '承诺 7–10 天 · 每天出发', `<b>${P(1320)}</b><small>约，5 kg</small>`, '真实时效 <span class="bad">中位 11 天 · 准时 78%</span>', gt('不包税', 'ban') + gt('送货上门'))}
+    ${card('华', 'background:linear-gradient(150deg,#2f5f8a,#1f3f5f)', '华星速运', ' <span class="chip">新店</span>', 'Pasay 自提 7.5 km', '空运普货', '承诺 7–12 天 · 周三出发', `<b>${P(1150)}</b><small>约，5 kg</small>`, '新线路：满 20 票后显示真实时效', '')}
+  </div>`)
+
+  const why = phone(`${sb()}<div class="askbar">
+    <div class="row" style="gap:8px">${I.back}<b style="font-size:17px;flex:1;text-align:center">寄快递 · 选集运商家</b><span style="width:22px"></span></div>
+    <div class="row" style="gap:8px"><div class="q grow">${I.pin(15)}<div><small>寄到</small><b>菲律宾 · 马尼拉</b></div></div><div class="q grow">${I.box(15)}<div><small>大概</small><b>沙发 2 箱</b></div></div></div>
+    <div class="goods"><span>普货</span><span>带电</span><span>化妆品液体</span><span>食品</span><span class="on">大件家具</span></div></div>
+  <div class="pb" style="gap:8px">
+    <div class="seg"><span>✈ 空运</span><span>🚢 海运</span><span class="on">🛋 大件</span></div>
+    ${card('鹏', '', '鹏程集运', ' <span class="stars">★4.8</span>', '近 90 天 37 票大件', '海运大件 · 按体积', '承诺 20–30 天 · 每周六开船', `<b>${P(7650)}</b><small>约，0.85 m³</small>`, '真实时效 <i>中位 24 天</i> · 准时 <i>90%</i>', gt('包税') + gt('送货上门'))}
+    ${card('金', 'background:linear-gradient(150deg,#8a6a1f,#6b4f12)', '金桥海运', ' <span class="stars">★4.7</span>', '近 90 天 88 票大件', '海运家具专线', '承诺 18–28 天', `<b>${P(7225)}</b><small>约，0.85 m³</small>`, '真实时效 <i>中位 22 天</i> · 准时 <i>86%</i>', gt('不包税', 'ban') + gt('木架'))}
+    <div class="dim"></div>
+    <div class="sheet"><div class="grab"></div><h4 style="font-size:16px">“综合”是怎么排的</h4>
+      <div class="lrow"><div><b>估价</b><div class="s">按你填的重量尺寸，用每家自己的价目算，越便宜越前</div></div><span class="p">${I.check(14)}</span></div>
+      <div class="lrow"><div><b>真实时效和准时率</b><div class="s">平台统计近 90 天每一票从出库到自提点或签收的天数，取中位数；准时 = 没超过承诺最多天数。不到 20 票不显示</div></div><span class="p">${I.check(14)}</span></div>
+      <div class="lrow"><div><b>评分和票数</b><div class="s">签收后顾客按时效、包装、服务打分</div></div><span class="p">${I.check(14)}</span></div>
+      <div class="note">${I.info}<span><b>不卖排名。</b>以后要是有推广位，一定写“推广”两个字。平台核对过资料的商家才会出现在这里。</span></div>
+      <span class="cta full">知道了</span></div>
+  </div>`)
+  return board('01 · 顾客在平台上挑快递商家：“寄快递”比价页',
+    '商城首页多一个“寄快递”。顾客说清寄到哪、寄什么、大概多重多大，平台把能寄的商家线路列出来：估价（后端按每家的价目算）、承诺时效和平台统计的真实时效、准时率、评分、包不包税、自提点多远。默认综合排序，不卖排名。',
+    col(entry, '<span class="tagn">商城入口</span>分类栏加“寄快递”，和“到店服务”并列；附近的超市也可能是集运的自提点') +
+    col(list, '<span class="tagn">比价</span>每行是一家商家的一条线路；真实时效差的标橙色，新线路满 20 票才显示') +
+    col(why, '<span class="tagn">大件</span>家具按体积估价；“综合”怎么排的写清楚，顾客看得懂'))
+}
+
+// ===================== 02 商家集运主页 =====================
+S[2] = () => {
+  const lineCard = (ic, n, price, t, real, tags) => `<div class="cc" style="padding:10px 12px;display:grid;gap:5px">
+    <div class="row"><span style="color:var(--red)">${ic}</span><b style="font-size:15px">${n}</b><span class="sp"></span><span style="color:var(--red);font-weight:800">${price}</span></div>
+    <div class="sub">${t}</div><div class="real">${real}</div><div class="gtags">${tags}</div></div>`
+  const store = phone(`${sb()}<div class="shead"><div class="top">${I.back}<b></b>${I.share}${I.heart}</div></div>
+  <div class="scard"><div class="hd"><span class="logo">鹏</span><div class="grow"><h3>鹏程集运</h3><div class="meta">快递集运 · Binondo, Manila · 1.2 km</div></div></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><span class="stars">★ 4.8</span><span class="meta">1,206 条评价</span><span class="ver">${I.shield(10)}平台已核对</span><span class="chip">已登记营业执照</span></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip gd">国内仓：广州白云</span><span class="chip">自提点 3 个</span><span class="chip">送货上门</span></div></div>
+  <div class="stabs"><b>线路</b><span>规则</span><span>自提点</span><span>评价</span><span>动态</span></div>
+  <div class="pb" style="padding-top:8px;gap:8px">
+    ${lineCard(I.plane(17), '空运普货', `${P(300)} 首公斤`, '续重每 0.5 kg ₱120 · 体积重 ÷6000 · 周二、五出发', '承诺 7–10 天 · 真实 <i>中位 8 天</i> · 准时 <i>92%</i>', gt('普货') + gt('包税'))}
+    ${lineCard(I.plane(17), '空运敏感', `${P(380)} 首公斤`, '续重每 0.5 kg ₱150 · 收内置电池、化妆品', '承诺 10–14 天 · 真实 <i>中位 11 天</i> · 准时 <i>89%</i>', gt('普货') + gt('带电') + gt('化妆品液体') + gt('包税'))}
+    ${lineCard(I.ship(17), '海运普货', `${P(95)}/kg 起`, '3 kg 起 · 30 kg 以上 ₱75/kg · 每周六开船', '承诺 15–25 天 · 真实 <i>中位 19 天</i> · 准时 <i>94%</i>', gt('普货') + gt('食品') + gt('包税'))}
+    ${lineCard(I.ship(17), '海运大件', `${P(9000)}/m³`, '0.1 m³ 起 · 家具、电器 · 可打木架', '承诺 20–30 天 · 真实 <i>中位 24 天</i>', gt('大件') + gt('包税'))}
+  </div>
+  <div class="foot"><span class="btng">${I.chat(15)} 问商家</span><span class="cta full">开通，拿仓库地址</span></div>`)
+
+  const detail = phone(`${sb()}${bar('空运普货')}
+  <div class="pb">
+    <div class="cc"><div class="row"><span style="color:var(--red)">${I.plane(20)}</span><h4 style="margin:0">空运普货</h4><span class="sp"></span><span class="chip ok">包税</span></div>
+      <div class="sub" style="margin-top:4px">广州白云仓 → 马尼拉 · 承诺 7–10 天</div>
+      <div class="lrow"><div><b>首重 1 kg</b></div><span class="p">${P2(300)}</span></div>
+      <div class="lrow"><div><b>续重每 0.5 kg</b></div><span class="p">${P2(120)}</span></div>
+      <div class="formula" style="margin-top:6px"><span>计费重量 = 实重和体积重<b>取大</b></span><span>体积重 = 长 × 宽 × 高（cm）÷ <b>6000</b></span><span>每箱往上进到 0.5 kg，再相加；1 kg 起</span></div></div>
+    <div class="cc"><h4>参考价</h4>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center">${[['1 kg', 300], ['2 kg', 540], ['5 kg', 1260], ['10 kg', 2460]].map(([w, p]) => `<div style="background:#fbf3e6;border-radius:10px;padding:6px 0"><div class="sub">${w}</div><b>${P(p)}</b></div>`).join('')}</div>
+      <div class="sub" style="margin-top:6px">单箱超过 30 kg 或最长边超过 120 cm，每箱加 ₱500</div></div>
+    <div class="cc"><h4>收什么货</h4><div class="gtags">${gt('普货')}${gt('带电', 'no')}${gt('化妆品液体', 'no')}${gt('食品', 'no')}${gt('大件', 'no')}</div>
+      <div class="sub" style="margin-top:6px">带电、化妆品请选“空运敏感”。禁寄品见“规则”。</div></div>
+    <div class="cc"><div class="kv"><span>清关</span><span>上游空运专线清关，价格含菲律宾税费</span></div>
+      <div class="kv"><span>出发</span><span>每周二、五；前一天 18:00（北京时间）前付款</span></div>
+      <div class="kv"><span>保价</span><span>申报价值 × 2%，最低 ₱20</span></div></div>
+  </div>`)
+
+  const rules = phone(`${sb()}<div class="shead" style="padding-bottom:12px"><div class="top">${I.back}<b style="text-align:center">鹏程集运</b>${I.share}</div></div>
+  <div class="stabs"><span>线路</span><b>规则</b><span>自提点</span><span>评价</span><span>动态</span></div>
+  <div class="pb" style="gap:8px">
+    <div class="cc"><h4>仓储</h4><div class="kv"><span>免费存</span><span>入库后 30 天</span></div><div class="kv"><span>超期</span><span>每件每天 ₱5，算到申请打包那天</span></div><div class="kv"><span>最长存</span><span>90 天，到期前 7 天和 2 天提醒</span></div></div>
+    <div class="cc"><h4>增值服务</h4><div class="gtags" style="gap:6px">${['加固包装 ₱50/箱', '开箱拍照 ₱20/件', '木架 ₱300/箱', '去鞋盒 ₱10/件', '退回卖家 ₱80/件'].map(t => `<span class="chip">${t}</span>`).join('')}</div></div>
+    <div class="cc"><h4>禁寄限寄 <span class="sub">· 寄到菲律宾</span></h4>
+      <div class="gtags">${['毒品和精神药品', '易燃易爆', '现金', '烟草、电子烟', '仿冒品', '活体动物', '处方药'].map(t => gt(t, 'ban')).join('')}</div>
+      <div class="sub" style="margin-top:6px">限寄：带电（100 Wh 以下）、化妆品液体、食品只能走写了“收”的线路。本店另外：液体单瓶超过 500 ml 不收。</div></div>
+    <div class="cc"><h4>真实时效 <span class="sub">· 近 90 天，平台统计</span></h4>
+      ${[['空运普货', 8, 10, 92], ['空运敏感', 11, 14, 89], ['海运普货', 19, 25, 94]].map(([n, m, mx, ok]) => `<div class="row" style="padding:4px 0;font-size:13px"><span style="width:58px;white-space:nowrap;font-size:12.5px">${n}</span><div class="grow" style="height:8px;background:#efe3d0;border-radius:4px;position:relative"><i style="position:absolute;left:0;top:0;bottom:0;width:${m / 30 * 100}%;background:var(--red);border-radius:4px"></i><i style="position:absolute;top:-3px;bottom:-3px;left:${mx / 30 * 100}%;width:2px;background:#2b211c"></i></div><span style="width:104px;text-align:right;white-space:nowrap;font-size:12px">中位 ${m} 天 · <b style="color:var(--green)">${ok}%</b></span></div>`).join('')}
+      <div class="sub">黑线是承诺最多天数</div></div>
+    <div class="cc" style="padding:9px 12px"><div class="row" style="gap:10px;font-size:13px"><b style="font-size:15px">评价</b><span class="stars">★4.8</span><span>时效 4.7</span><span>包装 4.9</span><span>服务 4.8</span></div></div>
+  </div>
+  <div class="foot"><span class="cta full">开通，拿仓库地址</span></div>`)
+  return board('02 · 商家集运主页：线路价目、规则、真实时效、评价',
+    '就是现有店铺页的“集运”样子：顶上是线路（每条写计费方式、时效、收什么货、包不包税），“规则”里是仓储、增值服务、禁寄限寄（平台按目的国的表 + 商家加严的）、平台统计的真实时效、评价。底下固定“开通，拿仓库地址”。',
+    col(store, '<span class="tagn">线路</span>四条示例线路：空运普货、空运敏感、海运普货、海运大件') +
+    col(detail, '<span class="tagn">线路详情</span>计费重量怎么算写在最前面；参考价由后端按价目算') +
+    col(rules, '<span class="tagn">规则</span>免费存几天、超期多少、禁寄限寄、真实时效、三项评价'))
+}
+
+// ===================== 03 仓库地址和预报 =====================
+S[3] = () => {
+  const addr = phone(`${sb()}${bar('开通成功')}
+  <div class="pb">
+    <div class="big-ok" style="padding-top:6px"><span class="ck">${I.check(30)}</span><h3>你的唛头</h3><span class="mkbig">PCJ000231</span><span class="sub">= 品牌代码 PCJ + 你的会员号。以后在这家寄东西都认这个号</span></div>
+    <div class="addr"><div class="row" style="margin-bottom:2px"><b style="font-size:15px">广州白云仓</b><span class="sp"></span><span class="chip">9:00–21:00 收货</span></div>
+      <div class="k"><span>收件人</span><b>鹏程集运 ${MK}</b><span class="cp">复制</span></div>
+      <div class="k"><span>电话</span><b class="mono">138 2600 0000</b><span class="cp">复制</span></div>
+      <div class="k"><span>地区</span><b>广东省 广州市 白云区</b><span class="cp">复制</span></div>
+      <div class="k"><span>地址</span><b>太和镇沙亭路 88 号<br>3 号门 PCJ000231</b><span class="cp">复制</span></div>
+    </div>
+    <span class="cta" style="display:flex;flex:none">${I.copy(16)} 一键复制全部</span>
+    <div class="note">${I.warn}<span>收件人和地址里都要有 <b>PCJ000231</b>，不要写你自己的名字和电话。淘宝、拼多多、1688、抖音、家人寄，都这样填。复制的格式可以直接粘进淘宝的“地址识别”。</span></div>
+  </div>`)
+
+  const forecast = phone(`${sb()}${bar('预报包裹')}
+  <div class="pb">
+    <div class="note">${I.info}<span>寄出来了就把<b>快递单号</b>填进来，仓库一扫就认出是你的。不预报也行，靠唛头认，会慢一点。</span></div>
+    <div class="cc" style="display:grid;gap:10px">
+      <div class="fld"><label>国内快递单号 *</label><div class="input mono"><span class="grow">YT7534 0021 2817</span><span style="color:var(--red)">${I.scan(18)}</span></div><span class="sub">圆通速递（按单号认出来的）· 可以一次贴好几个</span></div>
+      <div class="row" style="gap:8px"><div class="fld grow"><label>品名</label><div class="input">四件套床品</div></div><div class="fld" style="width:70px"><label>数量</label><div class="input">1</div></div></div>
+      <div class="fld"><label>货物类型</label><div class="choose"><span class="on">普货</span><span>带电</span><span>化妆品液体</span><span>食品</span><span>大件</span></div></div>
+      <div class="fld"><label>价值（人民币，申报和保价用）</label><div class="input">¥ 480.00</div></div>
+      <div class="row" style="font-size:13.5px">${ck(true)}<span class="grow">入库时开箱拍照（₱20）</span></div>
+      <div class="row" style="font-size:12.5px;color:var(--muted)">${ck(true)}<span class="grow">我寄的不是禁寄物品（<span style="color:var(--red)">看禁寄表</span>）</span></div>
+    </div>
+    <div class="sub" style="text-align:center">品名、类型、价值可以之后再补</div>
+  </div>
+  <div class="foot"><span class="cta full">提交预报</span></div>`)
+
+  const home = phone(`${sb()}${bar('我的集运', '认领')}
+  <div class="pb">
+    <div class="cc" style="padding:10px 12px"><div class="row"><span class="logo" style="width:40px;height:40px;border-radius:11px;background:linear-gradient(150deg,#2b2f36,#4a3f38);color:var(--gold);display:grid;place-items:center;font-weight:800">鹏</span><div class="grow"><b>鹏程集运</b><div class="sub">唛头 ${MK}</div></div><span class="btng" style="padding:4px 10px">切换 ${I.chev}</span></div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);text-align:center;margin-top:10px">${[['在途', 1], ['在库', 3], ['打包中', 0], ['已发出', 2]].map(([n, c]) => `<div><b style="font-size:20px">${c}</b><div class="sub">${n}</div></div>`).join('')}</div></div>
+    <div class="acts4"><span>${I.pin(20)}仓库地址</span><span>${I.box(20)}预报包裹</span><span>${sv('<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M9 12h6M12 9v6"/>', 20, 1.8)}申请打包</span><span>${I.search(20)}认领包裹</span></div>
+    <div class="sub" style="padding:0 2px">消息</div>
+    <div class="msgcard"><span class="ic">${I.box(18)}</span><div class="grow"><b>四件套床品 已入库</b><div class="sub">圆通 …2817 · 1.86 kg · 12-05 14:20</div><div class="row" style="margin-top:6px;gap:6px">${ph('📦')}${ph('🛏', 'b')}<span class="sub">开箱照 2 张</span></div></div></div>
+    <div class="msgcard"><span class="ic">${I.clock(18)}</span><div class="grow"><b>还有 1 件快到期</b><div class="sub">四件套床品明天起超期，每天 ₱5。攒够了就申请打包吧</div></div></div>
+    <div class="msgcard"><span class="ic" style="background:#fdecea">${I.warn}</span><div class="grow"><b>预报 15 天还没到</b><div class="sub">申通 …6621 茶叶。可能卖家还没发，去问问卖家</div></div></div>
+  </div>${tabs('me')}`)
+  return board('03 · 开通拿唛头、复制仓库地址、预报包裹',
+    '在一家商家点“开通”就是成为会员，唛头 = 品牌代码 + 会员号（和代客单号同一个号）。仓库地址把唛头写进收件人和地址两处，一键复制。预报只要单号必填，其他可以后补。“我的 → 我的集运”是顾客的仓库：几家商家可以切换。',
+    col(addr, '<span class="tagn">仓库地址</span>每个国内仓一张卡，每栏能单独复制') +
+    col(forecast, '<span class="tagn">预报</span>单号可以扫、可以粘；货物类型决定以后能走哪条线路') +
+    col(home, '<span class="tagn">我的集运</span>入库、快到期、迟迟没到，都推送到这里和聊天里'))
+}
+
+// ===================== 04 我的包裹、申请打包 =====================
+S[4] = () => {
+  const row = (on, e, c, n, ds, left, extra = '') => `<div class="pk">${ck(on)}${ph(e, c)}<div class="grow"><div class="nm">${n}</div><div class="ds">${ds}</div>${extra}</div>${left}</div>`
+  const mine = phone(`${sb()}${bar('我的包裹')}
+  <div class="pb" style="gap:8px">
+    <div class="seg"><span>在途 1</span><span class="on">在库 3</span><span>打包中</span><span>已发出</span><span>问题件</span></div>
+    <div class="cc" style="padding:4px 12px">
+      ${row(true, '🛏', '', '四件套床品', '圆通 …2817 · 1.86 kg · 11-01 入库', '<span class="left bad">已超 4 天</span>')}
+      ${row(true, '🥤', 'c', '保温杯 ×2', '中通 …5530 · 1.12 kg · 11-20 入库', '<span class="left ok">还剩 15 天</span>')}
+      ${row(false, '🎧', 'b', '蓝牙耳机', '京东 …0918 · 0.42 kg · 12-02 入库', '<span class="left ok">还剩 27 天</span>', `<div class="gtags" style="margin-top:3px">${gt('带电', 'ban')}<span class="sub">只能走空运敏感</span></div>`)}
+    </div>
+    <div class="sub" style="padding:0 2px">在途</div>
+    <div class="cc" style="padding:4px 12px">${row(false, '🍵', 'd', '茶叶（预报）', '申通 …6621 · 食品 · 11-20 预报', '<span class="left warn">15 天未到</span>')}</div>
+    <div class="note">${I.info}<span>超期每件每天 ₱5，<b>只算到你申请打包那天</b>，之后仓库再慢也不涨。</span></div>
+  </div>
+  <div class="foot"><div class="sum">已选 2 件 · 入库重 2.98 kg<br><span style="font-size:11.5px">四件套已超期 4 天 ₱20</span></div><span class="cta">申请打包</span></div>`)
+
+  const ln = (on, ic, n, t, est, dis) => `<div class="pick ${on ? 'on' : ''}" style="${dis ? 'opacity:.45' : ''}"><span style="color:var(--red)">${ic}</span><div class="grow"><div class="nm">${n}</div><div class="ds">${t}</div></div><span class="pr" style="text-align:right">${est}</span><span class="radio ${on ? 'on' : ''}">${on ? I.check(11) : ''}</span></div>`
+  const pick = phone(`${sb()}${bar('申请打包', '1 / 2')}
+  <div class="pb">
+    <div class="cc" style="padding:9px 12px"><div class="row"><b>2 件</b><span class="sub">四件套床品、保温杯 ×2 · 都是普货</span></div></div>
+    <div class="cc"><h4>选线路</h4>
+      ${ln(true, I.plane(18), '空运普货', '7–10 天 · 周二 12-08 出发（12-07 18:00 前付款）', `约 ${P(780)}<div class="sub" style="font-weight:400">按 3.0 kg</div>`)}
+      ${ln(false, I.plane(18), '空运敏感', '10–14 天 · 周二出发', `约 ${P(980)}`)}
+      ${ln(false, I.ship(18), '海运普货', '15–25 天 · 周六 12-12 开船', `约 ${P(285)}<div class="sub" style="font-weight:400">3 kg 起</div>`)}
+      ${ln(false, I.ship(18), '海运大件', '按体积，适合家具', '打包后报价', true)}
+    </div>
+    <div class="note">${I.info}<span>现在是按入库的<b>实重</b>估的。打包后按每箱的<b>实重和体积重取大</b>报价，体积大的东西会贵一些，报价前会给你看箱子的照片和尺寸。</span></div>
+  </div>
+  <div class="foot"><div class="sum">空运普货 · 约 <b>${P(780)}</b> 起</div><span class="cta">下一步</span></div>`)
+
+  const opt = (on, n, p) => `<div class="row" style="padding:6px 0;font-size:14px">${ck(on)}<span class="grow">${n}</span><span style="font-weight:700">${p}</span></div>`
+  const more = phone(`${sb()}${bar('申请打包', '2 / 2')}
+  <div class="pb" style="gap:8px">
+    <div class="cc"><h4>怎么拿</h4>
+      <div class="pick on" style="margin:0 -6px"><span style="color:var(--red)">${I.pin(18)}</span><div class="grow"><div class="nm">自提 · Binondo 门店</div><div class="ds">Ongpin St · 10:00–20:00 · 免费保管 7 天</div></div><span class="pr">免费</span><span class="radio on">${I.check(11)}</span></div>
+      <div class="pick"><span style="color:var(--red)">${I.truck(18)}</span><div class="grow"><div class="nm">送货上门</div><div class="ds">从地址簿选；上门费按地址，${P(80)} 起</div></div><span class="radio"></span></div></div>
+    <div class="cc" style="padding:8px 12px"><h4>增值服务</h4>${opt(true, '加固包装（每箱）', P(50))}${opt(true, '开箱拍照 ×2 件（入库时已拍）', P(40))}${opt(false, '木架（每箱）', P(300))}${opt(false, '去鞋盒（每件）', P(10))}</div>
+    <div class="cc" style="padding:8px 12px"><h4>申报和保价</h4>
+      <div class="kv"><span>四件套床品 ×1</span><span>¥480</span></div><div class="kv"><span>保温杯 ×2</span><span>¥270</span></div>
+      <div class="kv"><span>合计</span><span>¥750 ≈ ${P(6000)}</span></div>
+      ${opt(true, '保价 2%（最低 ₱20）', P(120))}</div>
+    <div class="cc" style="padding:8px 12px"><div class="kv" style="padding:2px 0"><span>仓储超期费</span><span>${P(20)}（算到今天，之后不涨）</span></div></div>
+  </div>
+  <div class="foot"><div class="sum">预计 <b>${P(1010)}</b> 起<br><span style="font-size:11.5px">打包后按实际计费重量报价</span></div><span class="cta">提交申请</span></div>`)
+  return board('04 · 我的包裹 → 申请打包：选几件、选线路、怎么拿、加服务、保价',
+    '在库的包裹带照片、重量、还剩几天免费；带电的东西只能走写了“收带电”的线路。申请时只列装得下这几类货的线路，按实重先估个价，写清下一班出发和付款截止。提交以后仓储费不再涨（规则 JY7）。',
+    col(mine, '<span class="tagn">在库</span>超期的标红；预报 15 天没到提醒去问卖家') +
+    col(pick, '<span class="tagn">选线路</span>估价由后端按每条线路的价目算，前端不算钱') +
+    col(more, '<span class="tagn">选项</span>自提或送货上门（上门费走现有配送范围），加固、拍照、木架、保价'))
+}
+
+// ===================== 05 报价付款、轨迹、取件 =====================
+S[5] = () => {
+  const L = (n, s, p, neg) => `<div class="lrow"><div><b>${n}</b>${s ? `<div class="s">${s}</div>` : ''}</div><span class="p" style="${neg ? 'color:var(--red)' : ''}">${p}</span></div>`
+  const quote = phone(`${sb()}${bar('集运单 P-1024')}
+  <div class="pb" style="gap:8px">
+    <div class="cc" style="padding:9px 12px"><div class="row"><span class="pstat s1">待付款</span><span class="sub grow">报价 12-13 前有效 · 空运普货</span><span style="color:var(--red);font-size:12.5px">换线路</span></div></div>
+    <div class="cc" style="padding:9px 12px"><div class="row"><b>1 箱</b><span class="sub">40 × 30 × 25 cm · 实重 4.32 kg</span></div>
+      <div class="boxph sm" style="margin:5px 0">${ph('📦')}${ph('🛏', 'b')}${ph('🥤', 'c')}</div>
+      <div class="formula" style="font-size:12.5px"><span>体积重 40×30×25÷6000 = <b>5.00 kg</b> &gt; 实重 4.32 kg</span><span>计费重量 <b>5.0 kg</b></span></div></div>
+    <div class="cc tight" style="padding:4px 12px">
+      ${L('运费', '空运普货 5.0 kg：₱300 + 8 × ₱120', P2(1260))}${L('加固包装 × 1 箱', '', P2(50))}${L('开箱拍照 × 2 件', '', P2(40))}${L('仓储超期费（共 4 天）', '四件套床品 34 天，免费 30 天', P2(20))}${L('保价', '申报 ₱6,000 × 2%', P2(120))}${L('券：集运满 1,000 减 100', '自提，上门费 ₱0', '−' + P2(100), true)}
+      <div class="kv tot"><span>应付</span><b>${P2(1390)}</b></div></div>
+    <div class="cc tight" style="padding:2px 12px">
+      <div class="payrow"><span class="ic">💰</span><span class="grow">店铺余额（储值）<div class="sub">可用 ${P2(860)}</div></span><span>−${P2(860)}</span>${ck(true)}</div>
+      <div class="payrow"><span class="ic">📱</span><span class="grow">GCash</span><span>${P2(530)}</span><span class="radio on">${I.check(11)}</span></div>
+      <div class="payrow" style="color:#b3a595"><span class="ic">🤝</span><span class="grow">到付（商家给熟客开）</span><span class="radio"></span></div></div>
+  </div>
+  <div class="foot"><div class="sum">还要付 <b>${P2(530)}</b></div><span class="cta">付款</span></div>`)
+
+  const ev = (cls, t, d, p) => `<div class="e ${cls}"><i></i><div><b>${t}</b><p>${d}</p>${p ? `<p>${p}</p>` : ''}</div></div>`
+  const track = phone(`${sb()}${bar('轨迹')}
+  <div class="pb" style="gap:8px">
+    <div class="cc" style="background:linear-gradient(135deg,#fff7e6,#fde8c2);border:1px solid #efd29a"><div class="row"><span style="color:var(--red)">${I.plane(22)}</span><div class="grow"><b style="font-size:18px;color:var(--red-deep)">清关中</b><div class="sub">P-1024 · 空运普货 · 1 箱 · 批次 A-1208</div></div></div>
+      <div class="sub" style="margin-top:6px">预计 12-13 到 Binondo 门店。这条线路承诺 7–10 天，近 90 天真实中位 8 天。</div></div>
+    <div class="cc"><div class="tl">
+      ${ev('now', '清关中', '12-10 14:20 · 马尼拉机场', '预计 1–2 天清关')}
+      ${ev('done', '已起飞', '12-09 21:05 · 广州白云 → 马尼拉')}
+      ${ev('done', '已出库', '12-08 18:30 · 广州白云仓 · 批次 A-1208')}
+      ${ev('done', '已付款', '12-06 10:12 · 余额 ₱860 + GCash ₱530')}
+      ${ev('done', '打包完成', '12-06 09:40 · 1 箱 4.32 kg · 报价 ₱1,390')}
+      ${ev('done', '申请打包', '12-05 20:11 · 2 件')}
+      ${ev('done', '入库 2 件', '11-01、11-20 · 广州白云仓')}
+    </div></div>
+  </div>`)
+
+  const pick = phone(`${sb()}${bar('取件')}
+  <div class="pb" style="gap:8px">
+    <div class="codebox"><span style="font-size:13px;color:#fbe7b3">P-1024 已到自提点 · 1 箱</span><span class="code">482 915</span>${qr()}<span style="font-size:12px;color:#fbe7b3">给店员扫码，或者报取件码。可以发给别人代取</span></div>
+    <div class="cc"><div class="row"><span style="color:var(--red)">${I.pin(18)}</span><div class="grow"><b>Binondo 门店</b><div class="sub">Ongpin St, Binondo · 10:00–20:00</div></div><span class="btnw">${I.nav(13)} 导航</span></div>
+      <div class="sub" style="margin-top:6px">免费保管到 12-20</div></div>
+    <div class="cc"><h4>签收了，评价一下</h4>
+      <div class="kv"><span>时效</span><span class="star5">★★★★★</span></div><div class="kv"><span>包装</span><span class="star5">★★★★★</span></div><div class="kv"><span>服务</span><span class="star5">★★★★<span style="color:#e3d3bb">★</span></span></div>
+      <div class="input" style="margin-top:6px">8 天就到了，床品一点没压坏</div></div>
+    <div class="row sub" style="justify-content:center;gap:4px">有丢件、破损？<span style="color:var(--red)">申请理赔</span>（签收 7 天内）</div>
+  </div>`)
+  return board('05 · 打包好了：报价、付款、轨迹、取件码、评价（样例 JY-S1）',
+    '报价卡写清箱子的照片、尺寸、体积重和计费重量，钱一行一行列：运费 1,260.00 + 加固 50.00 + 拍照 40.00 + 仓储 20.00 + 保价 120.00 − 券 100.00 = 1,390.00。可以用店铺余额（储值）、在线付款，熟客可以到付。之后整批更新的轨迹、到自提点的取件码都在这张单里。',
+    col(quote, '<span class="tagn">报价</span>报价 7 天有效，期间商家改价不影响；可以换线路按现价重算（样例 JY-S4）') +
+    col(track, '<span class="tagn">轨迹</span>商家更新整批，每张单都看到；写承诺和真实时效') +
+    col(pick, '<span class="tagn">取件</span>取件码和二维码；签收后按时效、包装、服务三项评价'))
+}
+
+// ===================== 06 入库台 =====================
+S[6] = () => {
+  const today = [['14:20', '2817', 'PCJ000231', '1.86', 'ok', '预报'], ['14:18', '5104', 'PCJ000198', '0.64', 'ok', '预报'], ['14:15', '7720', '—', '0.80', 'bad', '无主'], ['14:11', '0918', 'PCJ000231', '0.42', 'warn', '唛头'], ['14:06', '3381', 'PCJ000377', '3.25', 'ok', '预报'], ['14:02', '6650', 'PCJ000412', '2.10', 'bad', '问题'], ['13:58', '2209', 'PCJ000198', '1.05', 'ok', '预报'], ['13:51', '8873', 'PCJ000233', '0.38', 'warn', '唛头'], ['13:47', '1146', 'PCJ000501', '5.60', 'ok', '预报'], ['13:40', '4471', 'PCJ000231', '0.95', 'ok', '预报'], ['13:36', '3090', 'PCJ000560', '1.70', 'ok', '预报']]
+  const inner = `<div class="ohd"><div><h1>入库台</h1><p>广州白云仓 · 北京时间 12 月 5 日 周六 14:20 · 今天已入库 47 件</p></div><span class="sp"></span><span class="oseg"><span class="on">电脑 + 扫码枪</span><span>手机扫码</span></span><span class="ob">${I.print(14)} 打印机：热敏 100×100</span></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard nowrap" style="width:330px;flex:none;padding:10px 10px;overflow:hidden"><h3 style="font-size:15px;margin-bottom:6px">今天入库</h3>
+      <table class="ot"><tr><th>时间</th><th>单号</th><th>唛头</th><th class="r">kg</th><th>状态</th></tr>
+      ${today.map((r, i) => `<tr class="${i === 0 ? 'sel' : ''}"><td>${r[0]}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td><td class="r">${r[3]}</td><td><span class="otag ${r[4]}">${r[5]}</span></td></tr>`).join('')}</table></div>
+    <div class="ocard" style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
+      <div class="scan">${I.scan(26)}<span class="grow">YT7534 0021 2817</span><small>圆通速递 · 扫码枪</small></div>
+      <div class="match"><div class="who"><span class="av">陈</span><div class="grow"><b style="font-size:16px">陈先生 <span class="mk">PCJ000231</span></b><div class="omuted">已预报 12-01：四件套床品 ×1 · 普货 · ¥480 · <b style="color:#a35c00">要开箱拍照</b></div></div><span class="otag ok">已预报，自动认出</span></div></div>
+      <div class="row" style="gap:14px;align-items:flex-end">
+        <div><div class="omuted">重量</div><div class="oin" style="min-width:150px"><span class="big">1.86</span><span class="unit">kg</span></div></div>
+        <div class="grow"><div class="omuted">尺寸（可选，cm）</div><div class="dims"><span class="oin" style="color:#b3a595">长</span><span class="oin" style="color:#b3a595">宽</span><span class="oin" style="color:#b3a595">高</span><span class="oin" style="color:#8a7b6f;font-size:12px;font-weight:400">打包时再量</span></div></div></div>
+      <div><div class="omuted" style="margin-bottom:4px">照片（外观必拍 1 张；顾客要的开箱照）</div>
+        <div class="slotph"><span class="ph"><span>📦</span></span><span class="ph b"><span>🛏</span></span><span class="ph d"><span>🧾</span></span><div>${I.cam(22)}<br>再拍一张</div></div></div>
+      <div class="row" style="gap:8px"><span class="omuted" style="width:56px">货物类型</span>${['普货', '带电', '化妆品液体', '食品', '大件'].map((t, i) => `<span class="pill ${i === 0 ? 'on' : ''}">${t}</span>`).join('')}</div>
+      <div class="row" style="gap:8px"><span class="omuted" style="width:56px">库位</span><span class="oin" style="min-width:120px;font-weight:800">B-03-2</span><span class="omuted">扫货架码或手输</span></div>
+      <div class="row" style="gap:10px"><span class="ob pri" style="font-size:15px;padding:9px 18px">${I.print(15)} 保存并打印库位标签</span><span class="ob line">${I.warn} 标问题件</span><span class="ob">放进无主</span></div>
+      <div class="omuted">保存后陈先生收到“已入库”卡片和推送（同一个人 10 分钟内入库的合成一条）。</div>
+    </div>
+    <div style="width:290px;flex:none;display:flex;flex-direction:column;gap:12px">
+      <div class="lbl" style="width:100%"><div class="row"><span class="mk2">PCJ000231</span><span class="sp"></span><b>B-03-2</b></div><div>陈 · 入库 12-05 · 1.86 kg · 普货</div><div class="bc"></div><div class="mono">YT7534 0021 2817</div></div>
+      <div class="rp"><h4>无主包裹 <span class="otag bad">3</span></h4>
+        <div class="it"><span class="ph" style="width:34px;height:34px;font-size:16px"><span>📦</span></span><div class="grow">中通 …7720 · 0.80 kg<div class="omuted">今天 · 面单唛头看不清</div></div></div>
+        <div class="it"><span class="ph b" style="width:34px;height:34px;font-size:16px"><span>📦</span></span><div class="grow">韵达 …1185 · 2.40 kg<div class="omuted" style="color:#b3261e">11-28 · 7 天没人认领</div></div></div>
+        <div class="it"><span class="ph c" style="width:34px;height:34px;font-size:16px"><span>📦</span></span><div class="grow">极兔 …0042 · 0.35 kg<div class="omuted">12-04 · 收件人写了 PCJ00023</div></div></div>
+        <div class="omuted" style="padding-top:4px">顾客在“认领包裹”只看到单号后 4 位和外观照；<span class="k b4">第四批</span>AI 读面单自动猜是谁的</div></div>
+      <div class="rp"><h4>预报 15 天还没到 <span class="otag warn">2</span></h4>
+        <div class="it"><div class="grow">申通 …6621 · 陈先生 PCJ000231<div class="omuted">11-20 预报 · 茶叶</div></div></div>
+        <div class="it"><div class="grow">中通 …9012 · 林小姐 PCJ000198<div class="omuted">11-19 预报 · 拖鞋 ×3</div></div></div></div>
+    </div>
+  </div>`
+  return board('06 · 商家后台“入库台”：扫单号 → 自动认人 → 称重拍照 → 库位标签',
+    '扫码枪就是键盘输入，光标一直在单号框里。有预报的自动认出是谁；没预报的看面单上的唛头输进去；都没有的放进“无主”等认领。称重、拍照（外观必拍，顾客要的开箱照）、改货物类型、记库位，打印 100×100 热敏标签。时间按仓库所在的北京时间。',
+    pc('入库台', inner, 'h760'))
+}
+
+// ===================== 07 打包台 =====================
+S[7] = () => {
+  const q = (on, no, who, mk, n, line, dep, svc) => `<div style="padding:9px 10px;border-radius:10px;border:1px solid ${on ? 'var(--red)' : 'var(--o-line)'};background:${on ? '#fff6f1' : '#fff'};display:grid;gap:3px">
+    <div class="row"><b class="mono">${no}</b><span class="grow">${who}</span><span class="mono omuted">${mk}</span></div>
+    <div class="row omuted" style="font-size:12.5px"><span>${n}</span>·<span>${line}</span><span class="sp"></span><span class="otag ${dep.includes('周二') ? 'warn' : 'off'}">${dep}</span></div>
+    ${svc ? `<div class="omuted" style="font-size:12px">${svc}</div>` : ''}</div>`
+  const inner = `<div class="ohd"><div><h1>打包台</h1><p>广州白云仓 · 待打包 12 单（周二空运要出 5 单，先打）</p></div><span class="sp"></span><span class="oseg"><span class="on">待打包 12</span><span>待付款 6</span><span>待出库 9</span></span></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div style="width:280px;flex:none;display:flex;flex-direction:column;gap:8px">
+      ${q(true, 'P-1024', '陈先生', 'PCJ000231', '2 件', '空运普货', '周二 12-08', '加固 · 开箱拍照 · 保价')}
+      ${q(false, 'P-1027', '王小姐', 'PCJ000233', '3 件', '空运普货', '周二 12-08', '去鞋盒 ×2')}
+      ${q(false, 'P-1026', '黄先生', 'PCJ000377', '1 件', '空运敏感', '周二 12-08', '')}
+      ${q(false, 'P-1025', '林小姐', 'PCJ000198', '5 件', '海运普货', '周六 12-12', '送货上门')}
+      ${q(false, 'P-1028', '吴先生', 'PCJ000412', '2 箱沙发', '海运大件', '周六 12-12', '木架 ×2')}
+    </div>
+    <div class="ocard" style="flex:1;display:grid;gap:12px;align-content:start;min-width:0">
+      <div class="row"><h3>P-1024 · 陈先生 <span class="mk">PCJ000231</span></h3><span class="sp"></span><span class="omuted">申请 12-05 20:11 · 自提 Binondo 门店</span></div>
+      <div><div class="omuted" style="margin-bottom:4px">拣货（扫包裹上的库位标签确认）</div>
+        <table class="ot"><tr><th></th><th>包裹</th><th>库位</th><th>单号</th><th class="r">入库重</th><th>入库</th></tr>
+        <tr><td>${ck(true)}</td><td>四件套床品</td><td><b>B-03-2</b></td><td class="mono">…2817</td><td class="r">1.86 kg</td><td>11-01</td></tr>
+        <tr><td>${ck(true)}</td><td>保温杯 ×2</td><td><b>A-11-4</b></td><td class="mono">…5530</td><td class="r">1.12 kg</td><td>11-20</td></tr></table></div>
+      <div style="border:1px solid var(--o-line);border-radius:10px;padding:10px 12px;display:grid;gap:8px;background:#fffdf9">
+        <div class="row"><b>箱 1</b><span class="sp"></span><span class="omuted">去掉了两个外箱，合成一箱</span></div>
+        <div class="dims"><span class="oin">长 <span>40 cm</span></span><span class="oin">宽 <span>30 cm</span></span><span class="oin">高 <span>25 cm</span></span><span class="oin" style="white-space:nowrap">重 <span>4.32 kg</span></span></div>
+        <div class="row" style="gap:16px;font-size:13.5px"><span>体积重 <b>5.00 kg</b></span><span>计费重量 <b style="color:var(--red)">5.0 kg</b></span><span class="otag ok">没超限</span><span class="sp"></span><span class="slotph" style="grid-template-columns:repeat(3,64px);gap:6px"><span class="ph" style="height:48px;font-size:20px"><span>📦</span></span><span class="ph b" style="height:48px;font-size:20px"><span>📦</span></span><span class="ph c" style="height:48px;font-size:20px"><span>⚖️</span></span></span></div></div>
+      <div class="row"><span class="ob">${I.plus(13)} 加一箱</span><span class="sp"></span></div>
+      <div><div class="omuted" style="margin-bottom:4px">增值服务（做了打勾，没做的不收）</div>
+        <div class="row" style="gap:18px">${[[true, '加固包装 × 1 箱'], [true, '开箱拍照 × 2 件（入库时已拍）'], [false, '木架']].map(([o, t]) => `<span class="row" style="gap:6px">${ck(o)}${t}</span>`).join('')}</div></div>
+    </div>
+    <div style="width:330px;flex:none;display:flex;flex-direction:column;gap:12px">
+      <div class="rp"><h4>报价（自动算，样例 JY-S1）</h4>
+        <div class="calc">
+          <div class="r"><span>计费重量</span><span>max(4.32, 5.00) → <b>5.0 kg</b></span></div>
+          <div class="r"><span>运费 <code>300 + 8 × 120</code></span><b>1,260.00</b></div>
+          <div class="r"><span>加固包装 × 1</span><b>50.00</b></div>
+          <div class="r"><span>开箱拍照 × 2</span><b>40.00</b></div>
+          <div class="r"><span>仓储超期 <code>(34 − 30) × 5</code></span><b>20.00</b></div>
+          <div class="r"><span>保价 <code>6,000 × 2%</code></span><b>120.00</b></div>
+          <div class="r tot"><span>合计</span><span>${P2(1490)}</span></div>
+        </div>
+        <div class="onote" style="margin-top:8px">${I.warn}<span>顾客申请时按实重 3.0 kg 估 ₱1,010；体积重更大，多了 ₱480。报价卡会写清尺寸和体积重。</span></div>
+        <div class="omuted" style="margin-top:6px">顾客付款时可以用券（集运满 1,000 减 100），应付 ₱1,390.00</div>
+        <div class="row" style="gap:8px;margin-top:10px"><span class="ob pri" style="flex:1;justify-content:center">完成，发报价</span><span class="ob">${I.print(14)} 箱唛</span></div></div>
+      <div class="lbl" style="width:100%"><div class="row"><span class="mk2">P-1024</span><span class="sp"></span><b style="font-size:16px">1 / 1</b></div><div><b>PCJ000231 陈</b> · 马尼拉 Binondo 门店</div><div>空运普货 · 4.32 kg · 40×30×25</div><div class="bc"></div></div>
+    </div>
+  </div>`
+  return board('07 · 商家后台“打包台”：拣货、合箱、量称拍照、自动报价',
+    '先打明天要出发的。拣货扫库位标签确认；合箱后每箱填长宽高（往上取整到厘米）和实重，系统马上算体积重、计费重量和整票价钱（pricing.Freight），和顾客申请时的估价差得多的提醒。增值服务做了才打勾。“完成，发报价”建好集运单的订单行，给顾客发报价卡，打印箱唛。',
+    pc('打包台', inner, 'h760'))
+}
+
+// ===================== 08 线路和价格 =====================
+S[8] = () => {
+  const fld = (l, v) => `<div class="ofield"><label>${l}</label><div class="row" style="gap:8px;flex-wrap:wrap">${v}</div></div>`
+  const seg = (arr, on) => `<span class="oseg">${arr.map(a => `<span class="${a === on ? 'on' : ''}">${a}</span>`).join('')}</span>`
+  const inner = `<div class="ohd"><div><h1>线路和价格</h1><p>从广州白云仓到马尼拉 · 改价只影响以后的报价，已报价的按自己的快照</p></div><span class="sp"></span><span class="ob pri">${I.plus(13)} 新线路</span></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div style="width:220px;flex:none;display:flex;flex-direction:column;gap:8px">
+      ${[['空运普货', '首重续重 · 7–10 天', true, 'ok', '在用'], ['空运敏感', '首重续重 · 10–14 天', false, 'ok', '在用'], ['海运普货', '阶梯单价 · 15–25 天', false, 'warn', '倒挂提醒'], ['海运大件', '按体积 · 20–30 天', false, 'ok', '在用'], ['空运普货（宿务）', '首重续重 · 草稿', false, 'off', '没开']].map(([n, d, on, c, s]) => `<div style="padding:9px 10px;border-radius:10px;border:1px solid ${on ? 'var(--red)' : 'var(--o-line)'};background:${on ? '#fff6f1' : '#fff'}"><div class="row"><b>${n}</b><span class="sp"></span><span class="otag ${c}">${s}</span></div><div class="omuted">${d}</div></div>`).join('')}
+    </div>
+    <div class="ocard" style="flex:1;min-width:0;padding:10px 16px;display:grid;align-content:start">
+      <h3 style="margin-bottom:2px">空运普货</h3>
+      ${fld('方式', seg(['空运', '海运', '陆运', '快递'], '空运') + '<span class="omuted">承诺</span><span class="oin">7</span>–<span class="oin">10</span> 天')}
+      ${fld('出发和截单', ['一', '二', '三', '四', '五', '六', '日'].map(d => `<span class="pill ${d === '二' || d === '五' ? 'on' : ''}">周${d}</span>`).join('') + '<span class="omuted">前一天</span><span class="oin">18:00</span><span class="omuted">北京时间</span>')}
+      ${fld('税费和清关', seg(['包税', '不包税'], '包税') + '<span class="oin grow">上游空运专线清关，价格含菲律宾税费</span>')}
+      ${fld('收什么货', ['普货', '带电', '化妆品液体', '粉末', '食品', '大件'].map((t, i) => `<span class="pill ${i === 0 ? 'on' : ''}">${t}</span>`).join('') + '<span class="omuted">（只能勾平台限寄表允许的）</span>')}
+      <div style="border-top:1px solid var(--o-line);margin:6px 0"></div>
+      ${fld('计费方式', seg(['首重 + 续重', '阶梯单价', '按体积'], '首重 + 续重'))}
+      ${fld('体积重除数', seg(['5000', '6000', '8000', '免抛'], '6000') + '<span class="omuted">体积重 = 长×宽×高 ÷ 除数</span>')}
+      ${fld('进位 / 最低', seg(['100 g', '500 g', '1 kg'], '500 g') + '<span class="omuted">最低</span><span class="oin">1 kg</span>')}
+      ${fld('首重', '<span class="oin">1 kg</span><span class="oin" style="font-weight:700">₱ 300.00</span><span class="omuted">续重每</span><span class="oin">500 g</span><span class="oin" style="font-weight:700">₱ 120.00</span>')}
+      ${fld('超重 / 超长', '单箱超过<span class="oin">30 kg</span>或最长边超过<span class="oin">120 cm</span>每箱加<span class="oin" style="font-weight:700">₱ 500.00</span>')}
+      ${fld('每票固定费', '<span class="oin">₱ 0.00</span><span class="omuted">比如清关操作费</span>')}
+      ${fld('保价', '费率<span class="oin">2%</span>最低<span class="oin">₱ 20</span>')}
+      ${fld('没保价丢件', '赔运费 ×<span class="oin">3</span><span class="omuted">，不超过申报价值（商家确认时可以改）</span>')}
+    </div>
+    <div style="width:330px;flex:none;display:flex;flex-direction:column;gap:12px">
+      <div class="rp"><h4>试算（样例 JY-S2）</h4>
+        <div class="calc">
+          <div class="r"><span>箱 1 · 50×40×37 cm · 9.80 kg<br><small>体积重 12,334 g，取大后进位</small></span><b>12.5 kg</b></div>
+          <div class="r"><span>箱 2 · 122×20×15 cm · 3.21 kg<br><small>体积重 6,100 g，取大后进位</small></span><b>6.5 kg</b></div>
+          <div class="r"><span>计费重量（每箱进位再加）</span><b>19.0 kg</b></div>
+          <div class="r"><span>运费 <code>300 + 36 × 120</code></span><b>4,620.00</b></div>
+          <div class="r"><span>超长附加费（箱 2 最长 122 cm）</span><b>500.00</b></div>
+          <div class="r tot"><span>合计</span><span>${P2(5120)}</span></div>
+        </div>
+        <div class="omuted" style="margin-top:6px">先加再进位会是 18.5 kg、₱4,500.00；按国际快递的做法每箱各自进位。</div></div>
+      <div class="onote">${I.warn}<span><b>海运普货有倒挂：</b>30.0 kg 落在“到 30 kg”档 = 30 × ₱85 = ₱2,550.00；30.5 kg 落在“30 kg 以上”= 30.5 × ₱75 = ₱2,287.50，重的反而便宜（样例 JY-S3）。不拦，只提醒你看看档位。</span></div>
+      <div class="oinfo">${I.info}<span>线路名和清关方式提交时检查敏感词：“灰清、包过、免查验”这类写不进去。</span></div>
+    </div>
+  </div>`
+  return board('08 · 商家后台“线路和价格”：三种计费方式、体积重、附加费、收什么货、试算',
+    '一条线路 = 从哪个仓、怎么走、收什么货、怎么算钱。计费方式三选一：首重 + 续重、阶梯单价、按体积（海运大件）。右边试算用和报价同一个函数，样例 JY-S2：两箱每箱各自进位再相加，超长的箱子加附加费；阶梯价倒挂只提醒不拦。',
+    pc('线路和价格', inner, 'h900'))
+}
+
+// ===================== 09 出货批次 =====================
+S[9] = () => {
+  const rows = [
+    ['A-1211', '空运普货', '12-11 周五', '9 / 14', 's1', '装箱中', '扫箱进批次 14 / 14'],
+    ['A-1208', '空运普货', '12-08 周二', '21 / 38', 's3', '清关中', '12-10 14:20 马尼拉机场清关中'],
+    ['Z-1208', '空运敏感', '12-08 周二', '7 / 9', 's3', '已起飞', '12-09 21:05 广州 → 马尼拉'],
+    ['A-1205', '空运普货', '12-05 周五', '18 / 29', 's4', '已到达', '12-09 到马尼拉仓 · 分拨中'],
+    ['S-1129', '海运普货', '11-29 周六', '33 / 61', 's3', '到港', '12-08 马尼拉南港 · 等清关'],
+  ]
+  const inner = `<div class="ohd"><div><h1>出货批次</h1><p>一个批次 = 同一线路、同一天一起走的箱子（一个空运主单或一个海运柜）</p></div><span class="sp"></span><span class="ob pri">${I.plus(13)} 新批次</span><span class="ob">导入上游轨迹表</span></div>
+  <div class="kpis"><div class="kpi"><span>待出库</span><b>9 单</b><em>14 箱，都已付款或确认到付</em></div><div class="kpi"><span>运输中</span><b>3 批</b><em>61 单</em></div><div class="kpi"><span>今天到货</span><b>1 批</b><em>A-1205 · 29 箱</em></div><div class="kpi warn"><span>待取件超 5 天</span><b>4 单</b><em>明天自动再提醒</em></div></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard" style="flex:1;min-width:0;padding:10px 12px;display:grid;gap:10px;align-content:start;align-self:flex-start">
+      <table class="ot"><tr><th>批次</th><th>线路</th><th>出发</th><th>单 / 箱</th><th>状态</th><th>最近一条</th><th></th></tr>
+      ${rows.map((r, i) => `<tr class="${i === 1 ? 'sel' : ''}"><td class="mono"><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td><span class="pstat ${r[4]}">${r[5]}</span></td><td class="omuted">${r[6]}</td><td><span class="ob sm">${i === 0 ? '出库' : i === 3 ? '分拨' : '更新轨迹'}</span></td></tr>`).join('')}</table>
+      <div style="border:1px solid var(--o-line);border-radius:10px;padding:10px 12px;background:#fffdf9;display:grid;gap:8px">
+        <div class="row"><b>到货和分拨 · A-1205</b><span class="sp"></span><span class="otag ok">扫箱 29 / 29</span></div>
+        <div class="kpis" style="grid-template-columns:repeat(3,1fr)">
+          <div class="kpi"><span>${I.pin(13)} Binondo 门店</span><b>18 箱</b><em>上架 A 区，打印上架标签</em></div>
+          <div class="kpi"><span>${I.pin(13)} Quezon 自提点</span><b>6 箱</b><em>今天 16:00 送过去</em></div>
+          <div class="kpi"><span>${I.truck(13)} 送货上门</span><b>5 箱</b><em>派给骑手 · 2 单到付 ₱6,250</em></div></div>
+        <div class="omuted">一张单几箱全到齐了才通知顾客取件；到付的单骑手在门口收（现有骑手代收）。</div></div>
+    </div>
+    <div class="ocard" style="width:380px;flex:none;align-self:flex-start;display:grid;gap:10px;align-content:start;border-color:var(--red);box-shadow:0 8px 24px rgba(160,44,32,.12)">
+      <h3>更新整批轨迹 · A-1208</h3>
+      <div class="omuted">空运普货 · 21 单 · 38 箱 · 主单号 784-1234 5675（只给店里看）</div>
+      <div><div class="omuted" style="margin-bottom:4px">节点</div><div class="nodes">${[['已出库', 1], ['已起飞', 1], ['到港', 1], ['清关中', 2], ['已清关', 0], ['到达马尼拉仓', 0]].map(([n, s]) => `<span class="pill ${s === 2 ? 'ron' : s ? 'on' : ''}">${s === 1 ? '✓ ' : ''}${n}</span>`).join('')}</div></div>
+      <div class="row" style="gap:8px"><span class="oin" style="flex:1">12-10 14:20</span><span class="oin" style="flex:1.4">马尼拉机场</span></div>
+      <div class="oin" style="min-height:58px;align-items:flex-start">马尼拉机场清关中，预计 1–2 天</div>
+      <div class="oinfo">${I.info}<span>推给这批 21 张单的 19 位顾客（同一个人几张单只推一条），每张单的轨迹里都多这一条。</span></div>
+      <div class="row" style="gap:8px"><span class="ob pri" style="flex:1;justify-content:center">发布</span><span class="ob">只改一张单</span></div>
+    </div>
+  </div>`
+  return board('09 · 商家后台“出货批次”：扫箱进批次、整批更新轨迹、到货分拨',
+    '扫箱进批次只收已付款或确认到付、线路对得上的箱子，一张单的几箱必须一起走。出库后整批更新节点（已起飞、到港、清关中、已清关、到达马尼拉仓），一次推给整批顾客。用上游专线的小代理可以导入上游给的轨迹表。到货后扫箱分到各自提点或派给骑手。',
+    pc('出货批次', inner, 'h760'))
+}
+
+// ===================== 10 员工工作台 =====================
+S[10] = () => {
+  const wk = (role, where) => `<div class="wk">${I.back}<b>${role}</b><span class="pillw">${where}</span></div>`
+  const inb = phone(`${sb(true, '14:20')}${wk('仓库 · 入库', '广州白云仓')}
+  <div class="pb" style="background:#f7f1e7">
+    <div class="cam"><div class="frm"><div class="lab"><small>圆通速递 YTO</small><div class="bc"></div><small>YT7534 0021 2817</small></div></div><div class="laser"></div><div class="hint">对准面单条码，自动识别</div></div>
+    <div class="match" style="padding:10px"><div class="who"><span class="av" style="width:36px;height:36px">陈</span><div class="grow"><b>陈先生 <span class="mk">PCJ000231</span></b><div class="omuted">已预报 · 四件套床品 · 要开箱拍照</div></div></div></div>
+    <div class="row" style="gap:8px"><div class="cc grow" style="padding:8px 10px"><div class="sub">重量</div><b style="font-size:24px">1.86 <span class="sub">kg</span></b></div><div class="cc grow" style="padding:8px 10px"><div class="sub">库位</div><b style="font-size:24px">B-03-2</b></div></div>
+    <div class="row" style="gap:6px">${ph('📦')}${ph('🛏', 'b')}<span class="ph" style="background:#fff;border:1.5px dashed #d9c7ae;color:var(--muted)">${I.cam(20)}</span></div>
+  </div>
+  <div class="foot"><span class="btng">问题件</span><span class="cta full">保存，打印标签</span></div>`)
+
+  const pack = phone(`${sb(true, '09:40')}${wk('仓库 · 打包', '广州白云仓')}
+  <div class="pb" style="background:#f7f1e7">
+    <div class="cc" style="padding:10px 12px"><div class="row"><b class="mono" style="font-size:16px">P-1024</b><span class="sub grow">陈先生 PCJ000231 · 空运普货</span><span class="chip gd">周二出发</span></div>
+      <div class="pk" style="padding:7px 0">${ck(true)}<span class="grow">四件套床品</span><b>B-03-2</b></div>
+      <div class="pk" style="padding:7px 0">${ck(true)}<span class="grow">保温杯 ×2</span><b>A-11-4</b></div></div>
+    <div class="cc" style="padding:10px 12px;display:grid;gap:8px"><b>箱 1</b>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${[['长', '40'], ['宽', '30'], ['高', '25'], ['kg', '4.32']].map(([k, v]) => `<div class="input" style="text-align:center;color:var(--ink);padding:6px 4px"><div class="sub">${k}</div><b style="font-size:18px">${v}</b></div>`).join('')}</div>
+      <div class="formula" style="font-size:13px"><span>体积重 5.00 kg · 计费重量 <b>5.0 kg</b></span></div>
+      <div class="row" style="gap:6px">${ph('📦')}${ph('⚖️', 'c')}<span class="ph" style="background:#fff;border:1.5px dashed #d9c7ae;color:var(--muted)">${I.cam(20)}</span></div>
+      <div class="row" style="gap:12px;font-size:13.5px">${ck(true)}加固 ${ck(true)}拍照 ×2 ${ck(false)}木架</div></div>
+    <div class="row sub" style="justify-content:center">${I.plus(13)} 加一箱</div>
+  </div>
+  <div class="foot"><div class="sum">合计 <b>${P2(1490)}</b><br><span style="font-size:11.5px">顾客付款时可用券</span></div><span class="cta">完成，发报价</span></div>`)
+
+  const pickup = phone(`${sb(true, '18:05')}${wk('自提点 · 取件', 'Binondo 门店')}
+  <div class="pb" style="background:#f7f1e7">
+    <div class="seg"><span class="on">扫顾客二维码</span><span>输取件码</span><span>到货扫描</span></div>
+    <div class="cc" style="display:grid;gap:6px"><div class="row"><b class="mono" style="font-size:17px">P-1029</b><span class="pstat s1">到付</span><span class="sp"></span><span class="sub">取件码 731 604 ✓</span></div>
+      <div class="sub">林小姐 PCJ000198 · 海运普货 · 2 箱</div>
+      <div class="row" style="gap:8px"><div class="cc grow" style="background:#fbf3e6;box-shadow:none;padding:8px;text-align:center"><div class="sub">箱 1 / 2</div><b style="font-size:20px">A-12</b></div><div class="cc grow" style="background:#fbf3e6;box-shadow:none;padding:8px;text-align:center"><div class="sub">箱 2 / 2</div><b style="font-size:20px">A-13</b></div></div>
+      <div class="row" style="font-size:13px">${ck(true)}箱 1 已扫 ${ck(true)}箱 2 已扫</div></div>
+    <div class="cc" style="display:grid;gap:6px"><div class="kv tot" style="border:0;margin:0;padding:0"><span>到付应收</span><b>${P2(1180)}</b></div>
+      <div class="paym" style="grid-template-columns:repeat(3,1fr);display:grid;gap:6px">${['现金', 'GCash', 'Maya'].map((t, i) => `<span style="border:1.5px solid ${i === 0 ? 'var(--red)' : '#e3d6c3'};border-radius:9px;padding:7px 0;text-align:center;font-weight:600;${i === 0 ? 'color:var(--red);background:#fff6f1' : 'background:#fff'}">${t}</span>`).join('')}</div>
+      <div class="kv"><span>收到</span><span>${P2(1200)} · 找零 ${P2(20)}</span></div></div>
+    <div class="note">${I.info}<span>收钱走现有柜台收款，进今天的钱箱和对账。别人代取：只要取件码对就能拿，记下代取人的名字。</span></div>
+  </div>
+  <div class="foot"><span class="cta full">收款并签收</span></div>`)
+  return board('10 · 员工工作台：仓库员在中国扫码入库和打包，自提点店员在目的国核销取件',
+    '员工工作台多两个岗位：“仓库”和“自提点”，一个人可以几个岗位（现有）。手机摄像头扫条码（安卓 Chrome 用浏览器自带识别，iPhone 用前端条码库），重量手填（电子秤第四批），拍照直传对象存储。仓库员的时间按北京时间。合作仓的人也开这样的账号，只给“仓库”岗位。',
+    col(inb, '<span class="tagn">仓库 · 入库</span>扫面单 → 认人 → 称重拍照 → 库位，和电脑版同一套') +
+    col(pack, '<span class="tagn">仓库 · 打包</span>拣货、量尺寸、拍照，计费重量当场算好') +
+    col(pickup, '<span class="tagn">自提点</span>扫顾客的码，核对几箱都拿到；到付当场收钱'))
+}
+
+// ===================== 11 平台后台 =====================
+S[11] = () => {
+  const aside = `<aside class="side"><div class="shop">河马平台后台<small>平台管理员</small></div>
+    ${['首页', '商家', '顾客服务'].map(g => `<div class="it">${g}</div>`).join('')}
+    <div class="gp">审核</div><div class="sub">执照审核</div><div class="sub on">集运商家核对<span class="nw">新</span></div><div class="sub">社区审核</div>
+    <div class="gp">集运<span class="nw" style="margin-left:auto;font-size:10px;background:#a02c20;border-radius:7px;padding:0 5px">新</span></div><div class="sub">禁寄限寄</div><div class="sub">集运监控</div><div class="sub">比价页设置</div>
+    ${['财务', '余额账本', '密钥设置', '系统'].map(g => `<div class="it">${g}</div>`).join('')}</aside>`
+  const inner = `<div class="ohd"><div><h1>集运商家核对</h1><p>核对前不进商城和比价页、不能卖储值；店铺专属页面照常能开通和收件</p></div><span class="sp"></span><span class="oseg"><span>菲律宾</span><span class="on">全部国家</span></span></div>
+  <div class="kpis"><div class="kpi"><span>待核对</span><b>2</b><em>最早 12-03 提交</em></div><div class="kpi bad"><span>问题件超 7 天没处理</span><b>3</b><em>安达侨运 2、华星 1</em></div><div class="kpi warn"><span>理赔超 5 天没处理</span><b>1</b><em>安达侨运</em></div><div class="kpi"><span>集运商家顾客余额合计</span><b>₱1.24M</b><em>8 家 · 菲律宾</em></div></div>
+  <div class="row" style="gap:12px;align-items:stretch;flex:1;min-height:0">
+    <div class="ocard" style="flex:1.15;min-width:0;padding:10px 12px;display:grid;gap:10px;align-content:start">
+      <table class="ot"><tr><th>商家</th><th>国家</th><th>资料</th><th>状态</th><th></th></tr>
+      <tr class="sel"><td><b>椰风快递</b><div class="omuted">Makati · 12-03 提交</div></td><td>菲律宾</td><td>营业登记 DTI ✓ · 仓库视频 ✓ · 联系人 ✓</td><td><span class="otag warn">待核对</span></td><td><span class="ob sm pri">通过</span> <span class="ob sm">退回</span></td></tr>
+      <tr><td><b>华星速运</b><div class="omuted">Pasay · 12-04 提交</div></td><td>菲律宾</td><td>营业登记 ✓ · <b style="color:#b3261e">仓库视频缺</b></td><td><span class="otag bad">待补资料</span></td><td><span class="ob sm">提醒</span></td></tr>
+      <tr><td><b>鹏程集运</b><div class="omuted">Binondo</div></td><td>菲律宾</td><td>全部 ✓</td><td><span class="otag ok">已核对 12-01</span></td><td></td></tr>
+      <tr><td><b>安达侨运</b><div class="omuted">Quezon City</div></td><td>菲律宾</td><td>全部 ✓</td><td><span class="otag ok">已核对 11-28</span></td><td></td></tr>
+      <tr><td><b>大马快线</b><div class="omuted">Kuala Lumpur</div></td><td>马来西亚</td><td>SSM 登记 ✓ · 仓库照片 ✓</td><td><span class="otag ok">已核对 11-30</span></td><td></td></tr></table>
+      <div style="border:1px solid var(--o-line);border-radius:10px;padding:10px 12px;background:#fffdf9;display:grid;gap:8px">
+        <b>椰风快递 · 资料</b>
+        <div class="row" style="gap:10px"><span class="ph" style="width:120px;height:78px;border-radius:8px;font-size:28px"><span>🏭</span></span><span class="ph c" style="width:120px;height:78px;border-radius:8px;font-size:28px"><span>▶</span></span><span class="ph d" style="width:120px;height:78px;border-radius:8px;font-size:28px"><span>🧾</span></span>
+          <div class="omuted grow">国内仓：广东省东莞市虎门镇 · 合作仓（上游：某空运专线）· 联系人 Ms. Tan<br>线路 3 条：空运普货、空运带电、海运普货</div></div>
+        <div class="oinfo">${I.info}<span>按国家设要交的资料（复用“执照审核”的国家规则）：菲律宾默认 = 营业登记或身份证件 + 国内仓照片或视频 + 联系人。</span></div></div>
+    </div>
+    <div class="ocard" style="flex:1;min-width:0;padding:10px 12px;display:grid;gap:8px;align-content:start">
+      <div class="row"><h3>禁寄限寄 · 菲律宾</h3><span class="sp"></span><span class="ob sm">${I.plus(12)} 加一类</span></div>
+      <table class="ot"><tr><th>类别</th><th>规则</th><th>说明</th></tr>
+      ${[['毒品、精神药品', 'bad', '禁寄', '任何线路都不收'], ['易燃易爆、压缩气体', 'bad', '禁寄', '打火机、喷雾、油漆'], ['现金、仿冒品', 'bad', '禁寄', '品牌仿货一律不收'], ['烟草、电子烟', 'bad', '禁寄', ''], ['处方药', 'bad', '禁寄', '可以改成“限寄”'], ['带电（≤100 Wh）', 'warn', '限寄', '线路勾了“带电”才收'], ['化妆品、液体', 'warn', '限寄', '线路勾了才收'], ['食品', 'warn', '限寄', '密封包装，线路勾了才收'], ['大件家具', 'warn', '限寄', '走按体积的线路']].map(r => `<tr><td>${r[0]}</td><td><span class="otag ${r[1]}">${r[2]}</span></td><td class="omuted">${r[3]}</td></tr>`).join('')}</table>
+      <div class="omuted">商家只能加严（比如“液体单瓶超过 500 ml 不收”），不能放宽。</div>
+      <div class="onote">${I.warn}<span><b>文案拦截：</b>安达侨运 12-04 把线路名改成“空运包清关免查验”，没存进去。线路必须写清关方式和是否含税。</span></div>
+    </div>
+  </div>`
+  return board('11 · 平台后台：集运商家核对、按目的国的禁寄限寄、文案和投诉监控',
+    '集运商家拿着顾客的货和预充值，所以核对过才进商城和比价页（复用“执照审核”的国家规则）。禁寄限寄按目的国维护一张表，商家只能加严。线路文案有敏感词拦截。首页几个数：问题件和理赔超时、集运商家顾客余额合计。',
+    `<div class="pc h760">${aside}<div class="main">${inner}</div></div>`)
+}
+
+// ===================== 12 流程和钱 =====================
+S[12] = () => {
+  const st = (n, t, boxes) => `<div class="fs"><div class="hd"><span class="n">${n}</span>${t}</div>${boxes.map(b => `<div class="bx"><h6>${b[0]}</h6><p>${b[1]}</p><div>${b[2]}</div></div>`).join('')}</div>`
+  const K = { old: '<span class="k old">现有</span>', n: '<span class="k new">第一批</span>', b2: '<span class="k b2">第二批</span>', b3: '<span class="k b3">第三批</span>', b4: '<span class="k b4">第四批</span>' }
+  const flow = `<div class="flow flow6">
+    ${st(1, '挑商家、开通', [['寄快递比价', '寄到哪、寄什么、多重；估价、真实时效、评分', K.b2], ['商家集运主页', '线路价目、规则、自提点、评价', K.b2 + K.old + '店铺页'], ['开通拿唛头', '唛头 = 品牌代码 + 会员号', K.n + K.old + '会员'], ['平台核对', '核对过才进商城和比价页', K.b2 + K.old + '执照审核']])}
+    ${st(2, '寄进仓库', [['复制仓库地址', '收件人和地址都带唛头', K.n], ['预报', '单号必填，其他后补', K.n], ['入库', '扫码认人、称重拍照、库位标签', K.n + K.old + '对象存储'], ['无主认领', '单号后 4 位 + 外观照', K.n + K.b4 + 'AI 读面单']])}
+    ${st(3, '在库', [['我的包裹', '照片、重量、还剩几天免费', K.n], ['入库通知', '聊天卡片 + 推送，合并发', K.n + K.old + '卡片消息'], ['问题件', '退回卖家、弃件、照发', K.b3], ['到期提醒、弃件', '最长保管前 7 天、2 天', K.b3]])}
+    ${st(4, '打包、报价、付款', [['申请打包', '选件、选线路、怎么拿、加服务、保价', K.n], ['打包台', '合箱、量称拍照、自动报价', K.n], ['报价锁 7 天', '换线路重算，过期重新报价', K.n], ['付款', '余额、储值、在线、到付；券和集运活动', K.old + '余额储值券']])}
+    ${st(5, '发出', [['出货批次', '扫箱进批次、出库', K.n], ['整批轨迹', '起飞、到港、清关、到达，一次推整批', K.n], ['导入上游轨迹', '用上游专线的小代理', K.b4], ['第三方轨迹 API', '17TRACK 等，密钥在后台填', K.b4]])}
+    ${st(6, '取件、售后', [['到货分拨', '扫箱分到自提点、派骑手', K.n + K.old + '骑手'], ['取件码核销', '到付当场收', K.n + K.old + '柜台收款'], ['评价', '时效、包装、服务', K.b2 + K.old + '评价'], ['理赔', '赔进余额或线下付，不改订单金额', K.b3]])}
+  </div>`
+  const money = `<div class="money">
+    <div class="r"><h6>计费重量（JY1、JY2）</h6>
+      <div class="formula"><span>体积重 = ⌈长 × 宽 × 高 × 1000 ÷ 除数⌉ 克</span><span>一箱 = max(实重, 体积重)，往上进到 500 g</span><span>一票 = 各箱相加，不到最低按最低</span></div>
+      <p><b>JY-S2</b>：箱 1 50×40×37、9.80 kg → 体积 12,334 g → 12.5 kg；箱 2 122×20×15、3.21 kg → 6,100 g → 6.5 kg（最长边 122 cm 超长）。一票 19.0 kg：运费 300 + 36 × 120 = 4,620.00，超长 500.00，集运满 5,000 减 200，送货上门 150.00（不进门槛、不计税）→ <b>应付 5,070.00</b>。</p></div>
+    <div class="r"><h6>三种计费方式（JY3–JY5）</h6>
+      <p><b>首重 + 续重</b>：5.0 kg = 300 + (5,000 − 1,000) ÷ 500 × 120 = <b>1,260.00</b></p>
+      <p><b>阶梯单价</b>（整票按落在的档）：30.5 kg × 75 = <b>2,287.50</b>；30.0 kg × 85 = 2,550.00，倒挂只提醒（JY-S3）</p>
+      <p><b>按体积</b>：0.846 m³ → 0.85 m³ × 9,000 = <b>7,650.00</b>，木架 2 × 300，合计 8,250.00</p>
+      <p style="color:var(--muted)">都是整数克、整数分，阶梯价只四舍五入一次。</p></div>
+    <div class="r"><h6>一张集运单的钱（JY6–JY12，样例 JY-S1）</h6>
+      <div class="formula"><span>运费 1,260.00 + 加固 50.00 + 拍照 40.00</span><span>+ 仓储超期 (34 − 30) × 5 = 20.00 + 保价 6,000 × 2% = 120.00</span><span>= 1,490.00 − 券 100.00 = <b>应付 1,390.00</b></span></div>
+      <p>这些都是订单里的系统行，走现有计价引擎（不加阶段）；报价锁 7 天，付款后不改价；赔付不改订单金额，赔进余额是新凭证 claim_credit（W26、W27、B-S21）。</p></div>
+  </div>`
+  return board('12 · 一票集运从挑商家到取件：哪些是现有的，哪些是新加的；钱怎么算',
+    '绿色“现有”是直接复用的；红、棕、紫、蓝是第一到第四批新加的。下面三块是计费规则：计费重量、三种计费方式、一张集运单的钱（数字都是第 10 节的手算样例）。',
+    `<div style="display:grid;justify-items:center">${flow}${money}</div>`)
+}
+
+const s = Number(new URLSearchParams(location.search).get('s') || 1)
+document.getElementById('app').innerHTML = (S[s] || S[1])()
+</script>
+</body>
+</html>
