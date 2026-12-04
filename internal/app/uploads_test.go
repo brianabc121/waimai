@@ -329,6 +329,9 @@ func TestImageRefsComplete(t *testing.T) {
 		"hire_posts.poster_name": true, // what a person posting a job goes by
 		// the token of a group's picture, kept in chat_group_images (docs/CUSTOMER_GROUP_DESIGN.md §17.1)
 		"chat_group_messages.image": true,
+		// an http(s) link to a photo a partner warehouse keeps on its own
+		// site, never one of ours (docs/PARCEL_DESIGN.md §19)
+		"parcels.photo_link": true,
 	}
 	rows, err := testApp.DB.Query(ctx, `SELECT table_name || '.' || column_name FROM information_schema.columns
 		WHERE table_schema = 'public' AND data_type IN ('text', 'character varying', 'jsonb', 'json', 'ARRAY')
