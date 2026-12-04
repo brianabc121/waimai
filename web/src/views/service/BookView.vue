@@ -4,10 +4,13 @@
 // does them ("不指定" first: the store assigns, at the base price), the day
 // and time among the free ones, then what it will cost about, the store's
 // notes and its rule for changing. Booking makes the service order at once
-// (docs/ORDER_KIND_DESIGN.md §5.6), and the page goes on to it.
+// (docs/ORDER_KIND_DESIGN.md §5.6), and the page goes on to it. A store
+// that comes to homes (§5.9) asks where: at the store or at one of the
+// guest's addresses, inside the area it comes to, with the fee for coming.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, newKey, post } from '../../api'
+import { listAddresses, usable, type Address } from '../../addresses'
 import { cameAI, cameFrom } from '../../cameFrom'
 import { customer, loadCustomer, loginRoute } from '../../customer'
 import { locale, mn, money, pick, t } from '../../i18n'
@@ -15,13 +18,15 @@ import { storePath } from '../../site'
 import { tryToken } from '../../tryMode'
 import type { Item, Storefront } from '../../types'
 import {
-  atZone, canServe, dayLabel, hm, lineName, listPrice, optText, presetOptions, serviceMinutes, toggleOption, todayIn,
+  atZone, canServe, dayLabel, doneAt, hm, lineName, listPrice, optText, presetOptions, serviceMinutes, toggleOption, todayIn,
   type BookedOrder, type BookingEstimate, type ProfileCard, type PublicStaff, type ServiceLineInput, type SlotDay, type StoreBooking, type StoreCards,
 } from '../../service'
 import MePage from '../me/MePage.vue'
 import NotePicker from '../NotePicker.vue'
+import AddressSheet from '../AddressSheet.vue'
 import './svcStrings'
 import './svcStrings2'
+import './homeStrings'
 
 const props = defineProps<{ slug: string }>()
 const route = useRoute(), router = useRouter()
@@ -35,7 +40,7 @@ interface Line extends ServiceLineInput { key: number }
 let seq = 0
 const lines = ref<Line[]>([])
 const items = computed(() => new Map((store.value?.categories ?? []).flatMap(c => c.items).filter(i => i.kind === 'service').map(i => [i.id, i])))
-const bookable = computed(() => [...items.value.values()].filter(i => i.service?.online_bookable && !i.sold_out))
+const bookable = computed(() => [...items.value.values()].filter(i => i.service?.online_bookable && !i.sold_out && doneAt(i, where.value)))
 const itemOf = (l: Line) => items.value.get(l.item_id) as Item
 const guests = computed(() => Math.max(1, ...lines.value.map(l => l.guest)))
 const linesOf = (g: number) => lines.value.filter(l => l.guest === g)
@@ -68,9 +73,50 @@ onMounted(async () => {
   } catch (e) { error.value = (e as Error).message }
 })
 
+// ---- where (§5.9): at the store, or at one of the guest's addresses ----
+const canVisit = computed(() => book.value?.settings.visit ?? true)
+const canHome = computed(() => !!book.value?.settings.home)
+const where = ref<'visit' | 'home'>(route.query.where === 'home' ? 'home' : 'visit')
+const atHome = computed(() => where.value === 'home')
+watch(book, b => {
+  if (!b) return
+  if (!b.settings.home) where.value = 'visit'
+  else if (!b.settings.visit) where.value = 'home'
+})
+// the services and people of the other place go
+watch(where, w => {
+  lines.value = lines.value.filter(l => !items.value.has(l.item_id) || doneAt(itemOf(l), w))
+  if (w === 'home') for (const l of lines.value) if (l.staff_id && !(book.value?.staff ?? []).some(p => p.id === l.staff_id && p.home_ok)) l.staff_id = 0
+})
+const addresses = ref<Address[]>([]), addressId = ref<number | null>(Number(route.query.addr) || null), showSheet = ref(false), loggedIn = ref(false)
+const address = computed(() => addresses.value.find(a => a.id === addressId.value) ?? null)
+const shopPin = computed(() => { const b = store.value?.branch; return b && b.lat != null && b.lng != null ? { lat: b.lat, lng: b.lng, name: b.name, country: b.country_code } : null })
+async function loadAddresses() {
+  if (!atHome.value) return
+  loggedIn.value = !!(await loadCustomer()) && customer.verified
+  if (!loggedIn.value) return
+  try {
+    addresses.value = (await listAddresses(props.slug)).addresses
+    if (!address.value || !usable(address.value)) addressId.value = addresses.value.find(a => usable(a))?.id ?? null
+  } catch { addresses.value = [] }
+}
+watch(atHome, () => void loadAddresses(), { immediate: true })
+function chooseAddress(a: Address) { addressId.value = a.id; showSheet.value = false }
+function bookChanged(list: Address[]) { addresses.value = list; if (address.value && !usable(address.value)) addressId.value = null }
+// back from signing in, the same page
+function backHere() {
+  const staff = new Set(lines.value.map(l => l.staff_id))
+  return router.resolve({ path: route.path, query: { ...route.query, s: lines.value.map(l => l.item_id).join(','),
+    staff: staff.size === 1 && lines.value[0]?.staff_id ? String(lines.value[0].staff_id) : undefined, day: day.value, t: time.value,
+    where: atHome.value ? 'home' : undefined, addr: atHome.value && addressId.value ? String(addressId.value) : undefined } }).fullPath
+}
+function loginForAddress() { void router.push(loginRoute(backHere(), props.slug)) }
+const placeBody = () => atHome.value ? { where: 'home', address_id: addressId.value ?? undefined } : {}
+
 // ---- who ----
-// the people who do every service of a guest, as the store lists them
-const peopleFor = (g: number) => (book.value?.staff ?? []).filter(p => linesOf(g).every(l => (itemOf(l)?.service?.staff_need ?? 1) > 0 && canServe(itemOf(l), p.id)))
+// the people who do every service of a guest, as the store lists them (at a home, those who go to homes)
+const peopleFor = (g: number) => (book.value?.staff ?? []).filter(p => (!atHome.value || p.home_ok) &&
+  linesOf(g).every(l => (itemOf(l)?.service?.staff_need ?? 1) > 0 && canServe(itemOf(l), p.id)))
 const extras = (l: Line) => itemOf(l).groups.flatMap(g => g.options).filter(o => l.option_ids.includes(o.id)).reduce((n, o) => n + o.price_delta, 0)
 // what a guest's services list at with this person (the level's price) or anyone (the base price)
 const priceWith = (g: number, p: PublicStaff | null) => linesOf(g).reduce((n, l) => n + listPrice(itemOf(l), p?.level_id ?? -1) + extras(l), 0)
@@ -81,7 +127,7 @@ function setRoom(g: number, v: number) { for (const l of linesOf(g)) l.room_kind
 const chosenFee = computed(() => book.value?.settings.chosen_fee ?? 0)
 // kinds of room a guest's services may take, when the guest may choose
 const roomsFor = (g: number) => {
-  if (!book.value?.settings.room_pick) return []
+  if (!book.value?.settings.room_pick || atHome.value) return []
   const ids = new Set(linesOf(g).flatMap(l => itemOf(l)?.service?.room_kinds ?? []))
   return book.value.room_kinds.filter(k => ids.has(k.id))
 }
@@ -114,14 +160,14 @@ async function loadSlots() {
   loadingSlots.value = true
   try {
     const days = Math.min(14, (book.value.settings.ahead_days || 30) + 1)
-    slots.value = (await post<{ days: SlotDay[] }>(`/stores/${props.slug}/booking/slots`, { from: todayIn(tz.value), days, lines: body() })).days
+    slots.value = (await post<{ days: SlotDay[] }>(`/stores/${props.slug}/booking/slots`, { from: todayIn(tz.value), days, lines: body(), where: where.value })).days
     if (!slots.value.some(d => d.day === day.value && d.times.length)) day.value = slots.value.find(d => d.times.length)?.day ?? ''
     if (!times.value.includes(time.value)) time.value = ''
     error.value = ''
   } catch (e) { error.value = (e as Error).message }
   loadingSlots.value = false
 }
-watch(() => JSON.stringify(body()), () => { clearTimeout(timer); timer = window.setTimeout(loadSlots, 250) })
+watch(() => JSON.stringify(body()) + where.value, () => { clearTimeout(timer); timer = window.setTimeout(loadSlots, 250) })
 watch(book, () => void loadSlots())
 
 // ---- what it will cost, once a time is chosen ----
@@ -129,11 +175,22 @@ const estimate = ref<BookingEstimate | null>(null)
 const start = computed(() => day.value && time.value ? atZone(day.value, time.value, tz.value) : '')
 async function price() {
   estimate.value = null
-  if (!start.value || !ready.value) return
-  try { estimate.value = await post<BookingEstimate>(`/stores/${props.slug}/booking/estimate`, { start: start.value, lines: body(), try: tryToken(props.slug) || undefined }) }
-  catch (e) { error.value = (e as Error).message }
+  if (!start.value || !ready.value || (atHome.value && !addressId.value)) return
+  try {
+    estimate.value = await post<BookingEstimate>(`/stores/${props.slug}/booking/estimate`, { start: start.value, lines: body(), ...placeBody(), try: tryToken(props.slug) || undefined })
+    error.value = ''
+  } catch (e) { error.value = errText(e) }
 }
-watch(start, () => void price())
+watch([start, addressId, where], () => void price())
+function errText(e: unknown) {
+  const code = e instanceof ApiError ? e.code : ''
+  if (code === 'OUT_OF_ZONE') return t('hv.out_of_area')
+  if (code === 'HOME_UNAVAILABLE' || code === 'HOME_UNDER_REVIEW') return t('hv.unavailable')
+  if (code === 'VISIT_UNAVAILABLE') return t('hv.home_only')
+  if (code === 'NOT_DONE_THERE') return t('hv.not_there')
+  if (code === 'STAFF_UNAVAILABLE' && atHome.value) return t('hv.staff_not_home')
+  return (e as Error).message
+}
 watch(() => JSON.stringify(body()), () => { estimate.value = null })
 
 // ---- book ----
@@ -157,15 +214,13 @@ async function go() {
   if (!estimate.value || busy.value || !guestName.value.trim() || blocked.value) return
   if (!(await loadCustomer(true)) || !customer.verified) {
     // back from signing in with the same services, person, day and time
-    const staff = new Set(lines.value.map(l => l.staff_id))
-    const back = router.resolve({ path: route.path, query: { ...route.query, s: lines.value.map(l => l.item_id).join(','),
-      staff: staff.size === 1 && lines.value[0]?.staff_id ? String(lines.value[0].staff_id) : undefined, day: day.value, t: time.value } }).fullPath
-    void router.push(loginRoute(back, props.slug)); return
+    void router.push(loginRoute(backHere(), props.slug)); return
   }
+  if (atHome.value && !addressId.value) { error.value = t('hv.pick_address'); return }
   busy.value = true; error.value = ''
   try {
     const r = await post<BookedOrder>(`/stores/${props.slug}/service-orders`, {
-      start: start.value, lines: body(), note: note.value.trim(), minors: minorsOn.value && minors.value, note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
+      start: start.value, lines: body(), ...placeBody(), note: note.value.trim(), minors: minorsOn.value && minors.value, note_tag_ids: noteTags.value, customer_name: guestName.value.trim(), lang: locale.value, expected_total: estimate.value.totals.total,
       try: tryToken(props.slug) || undefined, came_from: cameFrom() || undefined, came_ai: cameAI() || undefined,
     }, { 'Idempotency-Key': key })
     try { localStorage.setItem(NAME_KEY, guestName.value.trim()) } catch { /* private window */ }
@@ -175,7 +230,7 @@ async function go() {
     else if (e instanceof ApiError && e.code === 'QUOTE_CHANGED') { error.value = t('bk.c.price_changed'); void price() }
     else if (e instanceof ApiError && e.code === 'TOO_MANY_BOOKINGS') error.value = t('bk.c.too_many')
     else if (e instanceof ApiError && e.code === 'CARD_EXPIRED') error.value = t('bk.pf.expired_block')
-    else error.value = (e as Error).message
+    else error.value = errText(e)
   }
   busy.value = false
 }
@@ -189,6 +244,23 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
       <div v-if="store" class="shop"><b>{{ mn(store.brand ?? store.branch) }}</b>
         <router-link :to="storePath(slug)" class="small">{{ t('bk.c.back') }} ›</router-link></div>
       <div v-if="error" class="banner bad" data-testid="book-error">{{ error }}</div>
+
+      <!-- where: at the store or at home (§5.9) -->
+      <section v-if="canHome" class="card" data-testid="book-where">
+        <h3>{{ t('hv.where') }}</h3>
+        <div v-if="canVisit" class="row opts">
+          <button class="chip big" :class="{ on: !atHome }" data-testid="book-where-visit" @click="where = 'visit'">{{ t('hv.at_store') }}</button>
+          <button class="chip big" :class="{ on: atHome }" data-testid="book-where-home" @click="where = 'home'">{{ t('hv.at_home') }}</button>
+        </div>
+        <template v-if="atHome">
+          <button v-if="!loggedIn" class="btn block" data-testid="book-address-login" @click="loginForAddress">{{ t('hv.login_address') }}</button>
+          <button v-else-if="address" class="addr" data-testid="book-address" @click="showSheet = true">
+            <span class="grow"><b>{{ address.place_name }}</b><small>{{ address.unit }}<template v-if="address.place_address"> · {{ address.place_address }}</template></small>
+              <small>{{ address.contact_name }} {{ address.phone }}</small></span><span class="muted small">{{ t('hv.change') }} ›</span></button>
+          <button v-else class="btn block" data-testid="book-address-pick" @click="showSheet = true">{{ t('hv.pick_address') }}</button>
+          <p class="muted small">{{ t('hv.trip_note', { n: book?.settings.home_trip ?? 30 }) }}</p>
+        </template>
+      </section>
 
       <!-- the services, guest by guest -->
       <section class="card">
@@ -258,14 +330,17 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
       <section v-if="estimate" class="card" data-testid="book-estimate">
         <h3>{{ t('bk.c.confirm') }}</h3>
         <div class="when">{{ dayLabel(day) }} {{ hm(estimate.start, tz) }}–{{ hm(estimate.end, tz) }}</div>
+        <div v-if="estimate.home" class="homeat" data-testid="book-home-at"><b>{{ t('hv.at_home') }}</b> {{ estimate.home.line }}<template v-if="estimate.home.unit"> · {{ estimate.home.unit }}</template></div>
         <div v-for="(x, i) in estimate.lines" :key="i" class="eline">
           <span class="grow">{{ lineName(x) }}<small v-if="optText(x)"> · {{ optText(x) }}</small>
             <small v-if="x.kind === 'service'"> · {{ x.staff_name || t('bk.store_pick') }}<template v-if="x.chosen"> ({{ t('bk.chosen') }})</template> · {{ hm(x.starts_at, tz) }}<template v-if="x.room"> · {{ x.room }}</template></small></span>
           <span>{{ m(x.line_total) }}</span></div>
+        <div v-if="estimate.home" class="eline" data-testid="book-home-fee"><span class="grow">{{ t('hv.fee') }}</span><span>{{ m(estimate.totals.delivery_fee) }}</span></div>
         <div v-for="d in estimate.dish_discounts" :key="d.promotion_id" class="eline gold"><span class="grow">{{ pick(d.name, d.name_en) }}</span><span>−{{ m(d.amount) }}</span></div>
         <div v-if="estimate.totals.discount" class="eline gold"><span class="grow">{{ estimate.totals.promotion_name ? pick(estimate.totals.promotion_name, estimate.totals.promotion_name_en) : t('bk.c.offer') }}</span><span>−{{ m(estimate.totals.discount) }}</span></div>
         <div class="eline tot"><span class="grow">{{ t('bk.estimate') }}</span><b data-testid="book-total">{{ m(estimate.totals.total) }}</b></div>
-        <p class="muted small">{{ t('bk.c.pay_there') }}</p>
+        <p class="muted small">{{ t(estimate.home ? 'hv.pay_after' : 'bk.c.pay_there') }}</p>
+        <p v-if="estimate.home" class="muted small" data-testid="book-trip">{{ t('hv.trip_note', { n: estimate.trip ?? 30 }) }}</p>
         <p v-if="estimate.status === 'pending'" class="ox-tip small" data-testid="book-pending">{{ t('bk.c.pending') }}</p>
         <label class="field"><span>{{ t('bk.c.name') }}</span><input v-model="guestName" maxlength="80" autocomplete="name" :placeholder="t('bk.c.name_ph')" data-testid="book-name" /></label>
         <label class="field"><span>{{ t('bk.c.note') }}</span><textarea v-model="note" rows="2" maxlength="200" :placeholder="t('bk.c.note_ph')"></textarea></label>
@@ -274,7 +349,7 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
         <label v-if="minorsOn" class="chk" data-testid="book-minors"><input v-model="minors" type="checkbox" /> {{ t('bk.c.minors') }}</label>
         <div v-if="notice" class="notice"><b>{{ t('bk.r.notice') }}</b><p>{{ notice }}</p></div>
         <p class="muted small">{{ t('bk.c.change_rule', { h: changeHours }) }}</p>
-        <p class="muted small">{{ t('bk.c.goods_there') }}</p>
+        <p v-if="!estimate.home" class="muted small">{{ t('bk.c.goods_there') }}</p>
       </section>
 
       <div class="foot">
@@ -282,6 +357,8 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
           {{ !time ? t('bk.c.pick_time') : customer.verified ? t('bk.c.book') : t('bk.c.login_book') }}<template v-if="estimate"> · {{ m(estimate.totals.total) }}</template></button>
       </div>
     </div>
+    <AddressSheet v-if="showSheet" :slug="slug" :currency="cur" :selected="addressId" :shop="shopPin" :country="store?.branch.country_code"
+      :fields="store?.branch.contact_fields" :start-new="!addresses.length" @select="chooseAddress" @changed="bookChanged" @close="showSheet = false" />
   </MePage>
 </template>
 
@@ -318,6 +395,11 @@ const groupsOf = (it: Item) => it.groups.filter(g => g.options.some(o => !o.sold
 .eline small { color: var(--muted); }
 .eline.gold { color: #b8862b; }
 .eline.tot { border-top: 1px solid #efe3d1; padding-top: 6px; font-size: 16px; }
+.chip.big { padding: 8px 18px; font-size: 14px; flex: 1; }
+.addr { display: flex; align-items: center; gap: 8px; border: 1px solid #efe3d1; background: #fbf5ea; border-radius: 12px; padding: 10px 12px; font: inherit; text-align: start; cursor: pointer; color: var(--ink); }
+.addr .grow { display: grid; gap: 2px; }
+.addr small { font-size: 12px; color: var(--muted); }
+.homeat { background: #fbf5ea; border-radius: 10px; padding: 6px 10px; font-size: 13px; }
 .cn { width: 140px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
 .cert { margin-inline-start: 6px; font-size: 11px; font-weight: 600; color: #1f7a3f; border: 1px solid #a8d5b5; border-radius: 6px; padding: 0 5px; }
 .stars { color: #b8862b; font-weight: 600; }

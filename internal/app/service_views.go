@@ -42,6 +42,8 @@ type PublicStaff struct {
 	Gender    string   `json:"gender,omitempty"`
 	// Certified: the person has a certificate ("持证").
 	Certified bool `json:"certified"`
+	// HomeOK: they go to homes (§5.9).
+	HomeOK bool `json:"home_ok,omitempty"`
 	// Stars and Reviews: their stars from guests; Stars is 0 until there are
 	// five (docs/BOOKING_DESIGN.md §10.3), so one or two do not tip it.
 	Stars   float64 `json:"stars"`
@@ -71,6 +73,14 @@ type PublicRules struct {
 	// MinorsParent: the booking page asks to tick that anyone under 18
 	// comes with a parent (§9 of SERVICE_DESIGN).
 	MinorsParent bool `json:"minors_parent"`
+	// Visit and Home: the guest can book at the store, at their home
+	// (§5.9; home also needs the platform's yes where it checks).
+	// HomeTrip is the minutes kept for the way, HomeLeadMin how soon a
+	// home visit can be booked.
+	Visit       bool `json:"visit"`
+	Home        bool `json:"home"`
+	HomeTrip    int  `json:"home_trip"`
+	HomeLeadMin int  `json:"home_lead_min"`
 }
 
 // staffWord is the store's word for its people in a language.
@@ -96,7 +106,13 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 	out := &StoreBooking{StaffWord: staffWord(b, lang), Timezone: b.Timezone, Staff: []PublicStaff{}, RoomKinds: []PublicRoom{},
 		Settings: PublicRules{Confirm: set.Confirm, SlotMin: set.SlotMin, LeadMin: set.LeadMin, AheadDays: set.AheadDays,
 			ChangeMin: set.ChangeMin, ChosenFee: set.ChosenFee, GenderPick: set.GenderPick, RoomPick: set.RoomPick, Notice: set.Notice,
-			MinorsParent: set.MinorsParent}}
+			MinorsParent: set.MinorsParent, HomeTrip: set.HomeTrip, HomeLeadMin: set.HomeLeadMin}}
+	out.Settings.Visit = whereOpen(ctx, a.DB, b, false) == nil
+	if err := whereOpen(ctx, a.DB, b, true); err == nil {
+		out.Settings.Home = true
+	} else if !isCode(err, "HOME_UNAVAILABLE") && !isCode(err, "HOME_UNDER_REVIEW") {
+		return nil, err
+	}
 	staff, err := loadStaff(ctx, a.DB, b.ID, false)
 	if err != nil {
 		return nil, err
@@ -110,7 +126,7 @@ func (a *App) StoreBookingInfo(ctx context.Context, slug, lang string) (*StoreBo
 			continue
 		}
 		p := PublicStaff{ID: s.ID, Name: s.Name, Photo: s.Photo, LevelID: s.LevelID, LevelName: s.LevelName, Bio: s.Bio, Tags: s.Tags,
-			Certified: len(s.Certs) > 0}
+			Certified: len(s.Certs) > 0, HomeOK: s.HomeOK}
 		if st, ok := stars[s.ID]; ok {
 			p.Reviews = st.Count
 			if st.Count >= staffStarsMin {

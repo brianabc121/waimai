@@ -11,6 +11,7 @@ import { distanceText, type MallLoc } from '../../mall'
 import type { MallService } from '../../service'
 import { storePath } from '../../site'
 import '../service/svcStrings2'
+import '../service/homeStrings'
 import '../signup/signupStrings'
 
 const props = defineProps<{ loc: MallLoc }>()
@@ -53,6 +54,7 @@ function free(s: MallService) {
           <b>{{ name(s) }}</b>
           <div class="meta"><span v-if="s.rating != null" class="star">★ {{ s.rating.toFixed(1) }}</span>
             <span>{{ t('su.t.' + s.industry) }}</span>
+            <span v-if="s.home" class="home" data-testid="mall-service-home">{{ t(s.visit ? 'hv.mall_both' : 'hv.at_home') }}</span>
             <span v-if="s.distance_m != null">{{ distanceText(s.distance_m) }}</span>
             <span v-else-if="s.district || s.city">{{ s.district || s.city }}</span></div>
           <div class="meta"><span v-if="s.from_price" class="from">{{ t('bk.ms.from', { price: money(s.from_price, s.currency) }) }}</span>
@@ -78,6 +80,7 @@ function free(s: MallService) {
 .free.today { background: #1f7a3f; color: #fff; }
 .info { padding: 10px 12px; display: grid; gap: 4px; }
 .info b { font-size: 15px; }
+.home { color: #8a5a00; background: #fbf0d9; border-radius: 6px; padding: 0 6px; font-weight: 600; }
 .meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .star { color: #b8862b; font-weight: 700; }
 .from { color: var(--red, #a02c20); font-weight: 700; }

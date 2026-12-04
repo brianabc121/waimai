@@ -497,7 +497,7 @@ func voidPolicy(m *orderMoney, kind string, pick bool) promoPolicy {
 func refundPolicy(m *orderMoney, service, kind string) promoPolicy {
 	// a service order is a bill paid at the store, as a table's: its
 	// promotion's hours are those of when it was booked for (K6)
-	if service == "dine_in" || service == "visit" {
+	if service == "dine_in" || isService(service) {
 		store := kind == "store"
 		return promoPolicy{at: m.Opened, current: true, floor: store, prorate: store}
 	}

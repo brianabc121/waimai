@@ -158,6 +158,82 @@ func (s *Server) serviceRoutes(api, auth *gin.RouterGroup) {
 	// a person's own day on the staff workbench
 	auth.GET("/work/service-day", s.myServiceDay)
 	auth.POST("/work/service-lines/:line/:action", s.myServiceLine)
+
+	// home visits (上门, docs/SERVICE_DESIGN.md §5.9): the way there, arriving
+	// where the phone says, help; the store's day of visits; the customer's help
+	auth.POST("/work/home-orders/:id/:action", s.myHomeAction)
+	auth.GET(b+"/home-day", s.withBranch(pSvc, func(c *gin.Context, bid int64) {
+		out, err := s.App.HomeDayOf(c, bid, c.Query("day"))
+		reply(c, out, err)
+	}))
+	auth.POST(b+"/home-help/:hid/handle", s.withBranch(pSvc, func(c *gin.Context, bid int64) {
+		id, ok := idParam(c, "hid")
+		var in struct {
+			Note string `json:"note"`
+		}
+		if !ok || !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.HandleHelp(c, bid, id, in.Note, staffActor(c)))
+	}))
+	api.POST("/customer/orders/:token/booking/help", s.limit(s.publicWrites), func(c *gin.Context) {
+		var in app.HelpInput
+		if !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.CustomerHelp(c, c.Param("token"), in))
+	})
+}
+
+// myHomeAction is the person on a home visit setting off (depart), arriving
+// (arrive, with where the phone is) or calling for help (help); it answers
+// with their day.
+func (s *Server) myHomeAction(c *gin.Context) {
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in struct {
+		Lat  *float64 `json:"lat"`
+		Lng  *float64 `json:"lng"`
+		Note string   `json:"note"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	a := staffActor(c)
+	a.Via = "work"
+	user := currentUser(c).ID
+	var err error
+	switch c.Param("action") {
+	case "depart":
+		err = s.App.HomeDepart(c, id, user, a)
+	case "arrive":
+		var pos *app.LatLng
+		if in.Lat != nil && in.Lng != nil {
+			pos = &app.LatLng{*in.Lat, *in.Lng}
+		}
+		_, err = s.App.HomeArrive(c, id, user, pos, a)
+	case "help":
+		h := app.HelpInput{Note: in.Note}
+		if in.Lat != nil && in.Lng != nil {
+			h.Lat, h.Lng = *in.Lat, *in.Lng
+		}
+		err = s.App.StaffHelp(c, id, user, h, a)
+	default:
+		err = app.ErrValidation("depart, arrive or help")
+	}
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	out, err := s.App.MyServiceDayOf(c, user, c.Query("day"))
+	if err == nil {
+		for _, o := range out.Orders {
+			o.CustomerPhone, o.ContactPhone = "", ""
+		}
+	}
+	reply(c, out, err)
 }
 
 // errBound says the handler already answered (a bad body, a refusal).

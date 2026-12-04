@@ -16,11 +16,13 @@ import (
 // takes walk-ins in the queue and asks its guests the health questions. Each
 // has a person who signs in to the work app ("my day") and a booking tomorrow.
 // And a billiard hall whose tables are charged by the time (§5.10), one of
-// them open now with drinks on it.
+// them open now with drinks on it; and a cleaning service that only comes to
+// homes (§5.9), with a visit later today.
 func seedServiceStores(ctx context.Context, a *app.App) {
 	seedSalon(ctx, a)
 	seedSpa(ctx, a)
 	seedPool(ctx, a)
+	seedClean(ctx, a)
 }
 
 // serviceStore opens a store that only takes bookings; false when it is there already.
@@ -203,5 +205,54 @@ func seedPool(ctx context.Context, a *app.App) {
 	must(err)
 	if err := a.AddToService(ctx, o.ID, app.ServiceAddInput{Goods: []app.QuoteLineInput{{ItemID: cola, Qty: 2}}, ExpectedVersion: o.Version}, sys); err != nil {
 		log.Printf("pool: no drinks: %v", err)
+	}
+}
+
+// seedClean is a cleaning service that only comes to homes (上门, §5.9): its
+// area is drawn on the map (the fee for coming is the area's), Rosa and Joy
+// go to homes and sign in to the work app (cleaner1, cleaner2), and a guest
+// has a cleaning at home later today.
+func seedClean(ctx context.Context, a *app.App) {
+	bid, ok := serviceStore(ctx, a, "clean", "马卡蒂家政", "Makati Home Cleaning", "owner13", "domestic",
+		"30 Paseo de Roxas, Makati", 14.5560, 121.0230)
+	if !ok {
+		return
+	}
+	sys := app.Actor{Type: "system"}
+	_, err := a.SaveModes(ctx, bid, []string{"home"}, sys)
+	must(err)
+	_, err = a.SaveZone(ctx, bid, 0, app.ZoneInput{Name: "马卡蒂", NameEn: "Makati", Fee: 10000, Active: true, Color: "#2563eb",
+		Polygon: app.Polygon{{14.5800, 121.0000}, {14.5800, 121.0500}, {14.5350, 121.0500}, {14.5350, 121.0000}}})
+	must(err)
+	_, err = a.AddServiceExamples(ctx, bid, "services", sys)
+	must(err)
+	var rosa int64
+	for i, p := range []struct{ user, name, display string }{{"cleaner1", "Rosa", "阿姨 Rosa"}, {"cleaner2", "Joy", "阿姨 Joy"}} {
+		u, err := a.CreateStaff(ctx, bid, app.NewUser{Username: p.user, Password: demoPassword, DisplayName: p.display, Role: "staff"})
+		must(err)
+		id, err := a.SaveServiceStaff(ctx, bid, 0, app.ServiceStaffInput{UserID: &u, Name: p.name, Gender: "f", Online: true, HomeOK: true}, sys)
+		must(err)
+		if i == 0 {
+			rosa = id
+		}
+	}
+	var first int64
+	must(a.DB.QueryRow(ctx, `SELECT id FROM menu_items WHERE branch_id=$1 AND kind='service' AND NOT archived ORDER BY sort, id LIMIT 1`,
+		bid).Scan(&first))
+	// later today if the day has room, else tomorrow morning
+	loc, err := time.LoadLocation("Asia/Manila")
+	must(err)
+	start := time.Now().In(loc).Add(3 * time.Hour).Truncate(30 * time.Minute)
+	if start.Hour() < 10 || start.Hour() >= 18 {
+		start = tomorrowAt(10, 0)
+	}
+	lat, lng := 14.5590, 121.0260
+	_, err = a.StaffBook(ctx, bid, fmt.Sprintf("seed-clean-%d", time.Now().UnixNano()), app.BookingInput{
+		Start: start, CustomerName: "Maria", Lines: []app.ServiceLineInput{{Guest: 1, ItemID: first, StaffID: rosa}},
+		Member: app.MemberInput{Phone: "+639170000103", Name: "Maria", Source: "phone"},
+		Where:  "home", AddressLine: "Salcedo Towers, 140 H.V. Dela Costa St", AddressUnit: "12F-1203", AddressNote: "门卫处登记",
+		Lat: &lat, Lng: &lng, Force: true}, sys)
+	if err != nil {
+		log.Printf("clean: no home visit: %v", err)
 	}
 }

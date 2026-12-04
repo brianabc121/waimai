@@ -16,13 +16,17 @@ const (
 // (§9): goods, and services. "hire" is a merchant that only hires.
 var (
 	goodsModes   = []string{"delivery", "pickup", "dine_in"}
-	serviceModes = []string{"visit"}
+	serviceModes = []string{"visit", "home"}
 )
+
+// isService says an order delivered this way is a service order: served at
+// the store (visit) or at the customer's home (home).
+func isService(serviceType string) bool { return serviceType == "visit" || serviceType == "home" }
 
 // orderKindOf is the kind of an order delivered this way: an order served
 // at the store (visit) or at the customer's home is a service order.
 func orderKindOf(serviceType string) string {
-	if serviceType == "visit" || serviceType == "home" {
+	if isService(serviceType) {
 		return KindService
 	}
 	return KindGoods
@@ -65,13 +69,20 @@ func (b *Branch) SellsServices() bool {
 	return false
 }
 
+// SellsHome says the store serves at customers' homes (上门服务,
+// docs/SERVICE_DESIGN.md §5.9).
+func (b *Branch) SellsHome() bool { return slices.Contains(b.ServiceModes, "home") }
+
+// SellsVisit says the store serves at the store.
+func (b *Branch) SellsVisit() bool { return slices.Contains(b.ServiceModes, "visit") }
+
 // cleanModes checks the ways a store sells and puts them in their order:
 // the goods ones, then the service ones. At least one is needed.
 func cleanModes(modes []string) ([]string, error) {
 	want := map[string]bool{}
 	for _, m := range modes {
 		if !slices.Contains(goodsModes, m) && !slices.Contains(serviceModes, m) {
-			return nil, ErrValidation("modes are delivery, pickup, dine_in and visit")
+			return nil, ErrValidation("modes are delivery, pickup, dine_in, visit and home")
 		}
 		want[m] = true
 	}

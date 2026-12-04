@@ -28,6 +28,8 @@ type sampleService struct {
 	Online   bool
 	Room     bool // takes the industry's first kind of room
 	Template []string
+	// Staff is how many people it takes (0: one).
+	Staff int
 }
 
 type sampleRoomKind struct {
@@ -49,6 +51,9 @@ type serviceIndustry struct {
 	// NoStaff: nobody is booked (a table is), so it asks for no people.
 	Rooms   bool
 	NoStaff bool
+	// Home: its services are done at the customer's home (上门, §5.9), and
+	// a new store sells that way.
+	Home bool
 	// Rotation is the industry's rule for guests nobody asked for (§5.7);
 	// Minors: a guest under 18 comes with a parent (§9).
 	Rotation  string
@@ -125,12 +130,25 @@ var serviceIndustries = []serviceIndustry{
 					Peaks: []PeakSpan{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "19:00", To: "02:00"}},
 					Label: "包厢费", LabelEn: "Room fee"}},
 		}},
+	// at the customer's home (§5.9): the people go, no rooms; the way there
+	// and back is kept in the books, the fee is the delivery fee (G7)
+	{Key: "domestic", Word: starterText{"阿姨", "Cleaner"}, Home: true, Rotation: RotFewestAny,
+		Services: []sampleService{
+			{Name: starterText{"日常保洁", "Standard cleaning"}, Price: 80000, Do: 120, Online: true, Template: []string{"clean_hours", "clean_extras"}},
+			{Name: starterText{"深度保洁（两位一起）", "Deep cleaning (two cleaners)"}, Price: 200000, Do: 240, Online: true, Staff: 2,
+				Template: []string{"clean_extras"}},
+		}},
+	{Key: "repair", Word: starterText{"师傅", "Technician"}, Home: true, Rotation: RotFewestAny,
+		Services: []sampleService{
+			{Name: starterText{"空调清洗", "Air conditioner cleaning"}, Price: 120000, Do: 60, Online: true, From: true, Template: []string{"ac_units"}},
+			{Name: starterText{"水电维修（上门检查）", "Plumbing and electrics (home check)"}, Price: 50000, Do: 60, Online: true, From: true},
+		}},
 	{Key: "service", Word: starterText{"服务人员", "Staff"}, Rotation: RotFewestAny},
 }
 
 // ServiceTypes are the business types that sell services, in the order the
 // sign-up page lists them.
-var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "photo", "car", "venue", "service"}
+var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "photo", "car", "venue", "domestic", "repair", "service"}
 
 func industryByKey(key string) *serviceIndustry {
 	for i := range serviceIndustries {
@@ -150,6 +168,7 @@ type ServiceIndustry struct {
 	RoomPick   bool     `json:"room_pick"`
 	Rooms      bool     `json:"rooms"`
 	NoStaff    bool     `json:"no_staff,omitempty"`
+	Home       bool     `json:"home,omitempty"`
 	Levels     []string `json:"levels"`
 	RoomKinds  []string `json:"room_kinds"`
 	Services   []string `json:"services"`
@@ -173,7 +192,7 @@ func industryIn(businessType, lang string) *ServiceIndustry {
 		return t.En
 	}
 	out := &ServiceIndustry{Key: ind.Key, StaffWord: pick(ind.Word), GenderPick: ind.GenderPick, RoomPick: ind.RoomPick,
-		Rooms: ind.Rooms, NoStaff: ind.NoStaff, Levels: []string{}, RoomKinds: []string{}, Services: []string{}}
+		Rooms: ind.Rooms, NoStaff: ind.NoStaff, Home: ind.Home, Levels: []string{}, RoomKinds: []string{}, Services: []string{}}
 	for _, l := range ind.Levels {
 		out.Levels = append(out.Levels, pick(l))
 	}
@@ -317,12 +336,16 @@ func addSampleServices(ctx context.Context, tx pgx.Tx, b *Branch, ind *serviceIn
 	for i, s := range ind.Services {
 		nm, en := name(s.Name)
 		var itemID int64
+		staff, where := max(s.Staff, 1), WhereVisit
+		if ind.Home {
+			where = WhereHome
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, price, sort, kind,
 			dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, needs_prep,
-			delivery_available, pickup_available, dine_in_available, published)
-			SELECT $1, $2, $3, $4, $5, $6, 'service', $7, $8, $9, $10, $11, $12, 1, false, false, false, false, true
+			delivery_available, pickup_available, dine_in_available, published, svc_where)
+			SELECT $1, $2, $3, $4, $5, $6, 'service', $7, $8, $9, $10, $11, $12, $13, false, false, false, false, true, $14
 			WHERE NOT EXISTS (SELECT 1 FROM menu_items WHERE branch_id=$1 AND name=$3 AND NOT archived)
-			RETURNING id`, b.ID, catID, nm, en, s.Price, i, s.Do, s.Wait, s.Do2, s.Buffer, s.Online, s.From).Scan(&itemID)
+			RETURNING id`, b.ID, catID, nm, en, s.Price, i, s.Do, s.Wait, s.Do2, s.Buffer, s.Online, s.From, staff, where).Scan(&itemID)
 		if isNoRows(err) {
 			continue
 		}

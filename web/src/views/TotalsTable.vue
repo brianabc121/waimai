@@ -3,6 +3,7 @@ import { discountLabel, kindBadge } from '../coupons'
 import { money, pick, t } from '../i18n'
 import '../checkout'
 import '../addresses'
+import './service/homeStrings'
 import type { OrderDiscount, Totals } from '../types'
 // discounts, when given, are shown one per line: the promotion and each coupon.
 // creditPaid is what the order paid from the customer's store balance: the
@@ -16,7 +17,7 @@ defineProps<{ totals: Totals; currency: string; delivery: boolean; discounts?: O
     <tbody>
       <tr><td>{{ t(service ? 'bk.subtotal' : 'subtotal') }}</td><td>{{ money(totals.subtotal, currency) }}</td></tr>
       <tr v-if="totals.packaging_fee"><td>{{ t('packaging_fee') }}</td><td>{{ money(totals.packaging_fee, currency) }}</td></tr>
-      <tr v-if="delivery"><td>{{ t('delivery_fee') }}</td><td>{{ money(totals.delivery_fee, currency) }}</td></tr>
+      <tr v-if="delivery"><td>{{ t(service ? 'hv.fee' : 'delivery_fee') }}</td><td>{{ money(totals.delivery_fee, currency) }}</td></tr>
       <tr v-if="totals.service_charge"><td>{{ t('service_charge') }}</td><td>{{ money(totals.service_charge, currency) }}</td></tr>
       <tr v-if="totals.tax_amount && !totals.tax_inclusive"><td>{{ t('tax') }} {{ totals.tax_rate_bp / 100 }}%</td><td>{{ money(totals.tax_amount, currency) }}</td></tr>
       <template v-if="discounts?.length">

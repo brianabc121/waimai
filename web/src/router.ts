@@ -160,6 +160,7 @@ export const router = createRouter({
         // the desk: who is next, the rooms, the guests waiting (排钟板, docs/SERVICE_DESIGN.md §5.7)
         { path: 'service-desk', component: () => import('./views/service/ServiceDeskView.vue') },
         { path: 'venues', component: () => import('./views/service/VenueView.vue') },
+        { path: 'home-visits', component: () => import('./views/service/HomeVisitsView.vue') },
         { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },
@@ -233,6 +234,7 @@ export const router = createRouter({
         { path: 'platforms', component: () => import('./views/admin/AdminPlatforms.vue'), meta: { title: 'ad.pf.nav' } },
         { path: 'pay-methods', component: () => import('./views/admin/AdminPayMethods.vue'), meta: { title: 'ad.pay' } },
         { path: 'licences', component: () => import('./views/admin/AdminLicences.vue'), meta: { title: 'ad.lc.nav' } },
+        { path: 'home-visits', component: () => import('./views/admin/AdminHomeVisits.vue'), meta: { title: 'ad.hv.nav' } },
         { path: 'stored', component: () => import('./views/admin/AdminStored.vue'), meta: { title: 'ad.sv.nav' } },
         { path: 'ledger', component: () => import('./views/admin/AdminLedger.vue'), meta: { title: 'wl.title' } },
         { path: 'support', component: () => import('./views/admin/AdminSupport.vue'), meta: { title: 'ad.support' } },

@@ -82,7 +82,8 @@ var promoRules = map[string]promoRule{
 	"free_delivery": {
 		order: func(_ *Promotion, _, fee int64) Discount { return Discount{Delivery: fee} },
 		check: func(in *PromotionInput) error {
-			if !in.AppliesDelivery {
+			// a service order's is the fee for coming to a home (免上门费, G7)
+			if !in.AppliesDelivery && in.Scope != "service" {
 				return ErrValidation("free delivery only makes sense for delivery orders")
 			}
 			in.Value, in.MaxDiscount, in.AppliesPickup = 0, nil, false

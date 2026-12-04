@@ -1169,6 +1169,19 @@ var StarterTemplates = []starterTemplate{
 	{Key: "car_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"加购服务", "Extras"}, Name: starterText{"洗车加购", "Car wash extras"},
 		Multi: true, Priced: true, Timed: true, Items: []starterText{{"打蜡", "Waxing"}, {"内饰清洁", "Interior cleaning"}},
 		Prices: []int64{20000, 30000}, Mins: []int{30, 45}},
+	// 家政保洁、维修（上门）
+	{Key: "clean_hours", Icon: "🧹", Purpose: PurposeSpec, Title: starterText{"时长", "Hours"}, Name: starterText{"保洁时长", "Cleaning hours"},
+		Priced: true, Timed: true, Items: []starterText{{"2 小时", "2 hours"}, {"3 小时", "3 hours"}, {"4 小时", "4 hours"}},
+		Prices: []int64{0, 35000, 68000}, Mins: []int{0, 60, 120}, Preset: 1},
+	{Key: "clean_extras", Icon: "✨", Purpose: PurposeAddon, Title: starterText{"附加项目", "Extras"}, Name: starterText{"保洁附加项目", "Cleaning extras"},
+		Multi: true, Priced: true, Timed: true, Items: []starterText{{"冰箱清洁", "Fridge"}, {"擦窗", "Windows"}, {"阳台", "Balcony"}},
+		Prices: []int64{30000, 20000, 15000}, Mins: []int{60, 30, 30}},
+	{Key: "ac_units", Icon: "❄️", Purpose: PurposeSpec, Title: starterText{"台数", "Units"}, Name: starterText{"空调台数", "Air conditioner units"},
+		Priced: true, Timed: true, Items: []starterText{{"1 台", "1 unit"}, {"2 台", "2 units"}, {"3 台", "3 units"}},
+		Prices: []int64{0, 100000, 200000}, Mins: []int{0, 45, 90}, Preset: 1},
+	{Key: "home_note", Icon: "🏠", Purpose: PurposeOrderNote, Title: starterText{"上门备注", "Home visit notes"}, Multi: true,
+		Items: []starterText{{"家里有宠物", "Pets at home"}, {"钥匙在保安处", "Key with the guard"}, {"要在物业登记", "Sign in at the front desk"}},
+		Modes: []string{"booking", "manual"}},
 }
 
 // starterSet is an industry's examples (§4.6): its templates, and the title
@@ -1206,6 +1219,14 @@ var StarterSets = []starterSet{
 		Templates: []string{"pet_size", "pet_extras"}},
 	{Key: "carwash", Icon: "🚗", Name: starterText{"洗车", "Car wash"}, Types: []string{"car"},
 		Templates: []string{"car_type", "car_extras"}},
+	{Key: "cleaning", Icon: "🧹", Name: starterText{"家政保洁", "Home cleaning"}, Types: []string{"domestic"},
+		Templates: []string{"clean_hours", "clean_extras", "home_note"},
+		NoteTitle: starterText{"给阿姨的话", "For your cleaner"},
+		NoteTags:  []starterText{{"重点打扫厨房", "Kitchen first"}, {"木地板请用干拖", "Dry mop on wood floors"}, {"书桌不用动", "Leave the desk as it is"}}},
+	{Key: "repair", Icon: "🔧", Name: starterText{"维修安装", "Repairs"}, Types: []string{"repair"},
+		Templates: []string{"ac_units", "home_note"},
+		NoteTitle: starterText{"给师傅的话", "For your technician"},
+		NoteTags:  []starterText{{"设备型号见照片", "Model in the photo"}, {"需要带梯子", "Bring a ladder"}, {"先发消息再上门", "Message before coming"}}},
 }
 
 // starterSetOf is the industry examples for a store type, if any.

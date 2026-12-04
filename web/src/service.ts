@@ -15,6 +15,8 @@ export interface ServiceStaff {
   certs: string[]
   // the hours of each day of the week, Sunday first
   week: Span[][]
+  // goes to homes (§5.9; needs an account to sign in with on the day)
+  home_ok: boolean
 }
 export interface Resource { id: number; kind_id: number; name: string; fee: number | null; online: boolean; active: boolean; color: string; sort: number }
 export interface ResourceKind { id: number; name: string; name_en: string; capacity: number; tidy_min: number; fee: number; sort: number; resources: Resource[]
@@ -33,18 +35,26 @@ export interface BookingSettings {
   comeback_weeks: number
   // a late guest's table time starts at the booking ('') or on arrival
   timed_late: '' | 'arrival'
+  // home visits (§5.9): minutes kept for the way before and after, how soon one can be booked
+  home_trip: number; home_lead_min: number
 }
-export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[] }
+export interface ServiceIndustry { key: string; staff_word: string; gender_pick: boolean; room_pick: boolean; rooms: boolean; levels: string[]; room_kinds: string[]; services: string[]
+  // the industry comes to homes (家政, 维修): a new store sells that way
+  home?: boolean }
 export interface BookingSetup { settings: BookingSettings; service_fee: boolean; industry: ServiceIndustry | null }
 
 // what a store's booking pages read
 export interface PublicStaff { id: number; name: string; photo: string; level_id: number | null; level_name: string; bio: string; tags: string[]; gender?: '' | 'f' | 'm'
   // 持证; stars once they have five reviews (0 before)
-  certified: boolean; stars: number; reviews: number }
+  certified: boolean; stars: number; reviews: number
+  // goes to homes (§5.9)
+  home_ok?: boolean }
 export interface PublicRoom { id: number; name: string; name_en: string; capacity: number; fee: number }
 export interface StoreBooking {
   staff_word: string; timezone: string; staff: PublicStaff[]; levels: StaffLevel[]; room_kinds: PublicRoom[]
-  settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; minors_parent: boolean }
+  settings: { confirm: boolean; slot_min: number; lead_min: number; ahead_days: number; change_min: number; chosen_fee: number; gender_pick: boolean; room_pick: boolean; notice: string; minors_parent: boolean
+    // where the guest can book (§5.9): at the store, at home; the way kept, how soon a home visit
+    visit: boolean; home: boolean; home_trip: number; home_lead_min: number }
   // the licences the platform checked; what each service is for when the store keeps cards about pets or cars
   licensed: string[]; card_for: '' | 'pet' | 'car'
 }
@@ -65,7 +75,10 @@ export interface BookingEstimate {
   start: string; end: string; lines: EstimateLine[]; totals: Totals; status: 'booked' | 'pending'; notice: string
   dish_discounts: { promotion_id: number; name: string; name_en: string; amount: number }[]; change: { minutes: number }
   warnings: BookingWarning[]
+  // a home visit: the address and the fee for coming (G7); the minutes kept for the way
+  home?: HomeAt; trip?: number
 }
+export interface HomeAt { line: string; unit: string; note: string; fee: number }
 // expired_card: a card's date ran out (a vaccine); block: the store refuses the booking
 export interface BookingWarning { code: string; names?: string[]; block?: boolean }
 export interface BookedOrder { order_id: number; public_no: string; access_token: string; status: string }
@@ -267,6 +280,7 @@ export interface MallService {
   slug: string; name: string; name_en: string; name_tr?: string; logo_url: string; cover_url: string; tagline: string; industry: string
   city: string; district: string; currency: string; distance_m: number | null; rating: number | null; reviews: number
   from_price: number; staff: number; next_free: string; next_day: string; today: boolean; licensed: string[]
+  home: boolean; visit: boolean
 }
 
 // the answer a card question has, as text
@@ -290,3 +304,24 @@ export interface VenueNext { order_id: number; public_no: string; customer: stri
 export interface VenueTable { id: number; name: string; color: string; active: boolean; state: 'free' | 'running' | 'paused'; order?: VenueOrder; next?: VenueNext }
 export interface VenueKind { id: number; name: string; name_en: string; plan: TimedPlan; tables: VenueTable[] }
 export interface VenueBoard { now: string; timezone: string; kinds: VenueKind[] }
+
+// ---- home visits (上门服务, docs/SERVICE_DESIGN.md §5.9) ----
+export interface TripInfo { staff_id: number; staff_name: string; departed_at: string | null; arrived_at: string | null; arrived_m?: number }
+export interface HelpCall {
+  id: number; order_id: number; public_no: string; branch_id: number; store: string; side: 'staff' | 'customer'; staff_name: string
+  customer: string; address: string; lat: number | null; lng: number | null; note: string; created_at: string
+  handled_at: string | null; handled_by: '' | 'store' | 'platform'; handle_note: string; timezone: string
+}
+export interface HomeDay { day: string; trip: number; orders: Order[]; help: HelpCall[] }
+export interface HomeCountry { country_code: string; enabled: boolean; note: string }
+export interface HomeReviewStore { branch_id: number; name: string; country_code: string; city: string; industry: string; review: string; note: string; asked_at: string | null; reviewed_at: string | null; licensed: boolean }
+export interface HomeAdmin { countries: HomeCountry[]; stores: HomeReviewStore[]; help: HelpCall[] }
+// a service is done there: at the store (visit) or at the customer's home
+export const doneAt = (it: { service?: { where?: string } | null }, where: 'visit' | 'home') => {
+  const w = it.service?.where || 'visit'
+  return w === 'both' || w === where
+}
+// a map link to a point, or to words
+export const mapLink = (lat: number | null | undefined, lng: number | null | undefined, words = '') =>
+  lat != null && lng != null ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+    : words ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(words) : ''

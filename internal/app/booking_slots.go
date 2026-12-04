@@ -75,6 +75,8 @@ type planLine struct {
 	fee                                int64
 	start, waitFrom, waitTo, end, tidy time.Time
 	busy                               []busySpan
+	// way is the time kept for the way to a home and back (§5.9), 0 at the store
+	way time.Duration
 }
 
 // bookBook is what a store's books look like around some days: who works
@@ -98,6 +100,10 @@ type bookBook struct {
 	customer bool
 	// force: staff put the booking in even where it clashes
 	force bool
+	// home: the booking is at the customer's home (§5.9): the people who
+	// go there, no rooms, and the way there and back (trip) kept free
+	home bool
+	trip time.Duration
 }
 
 // loadBook reads a store's books for [from, to), leaving out the lines of
@@ -204,10 +210,15 @@ func (bk *bookBook) hoursOf(s *ServiceStaff, day time.Time) []Span {
 }
 
 // free says nothing in busy (nor in more, the plan so far) takes the person
-// or room in [from, to).
-func free(busy, more []busySpan, staff, res int64, from, to time.Time) bool {
+// or room in [from, to). Two stretches on the way (trip) may overlap: the
+// way from one home to the next is one trip.
+func free(busy, more []busySpan, staff, res int64, from, to time.Time, trip ...bool) bool {
+	onWay := len(trip) > 0 && trip[0]
 	for _, list := range [][]busySpan{busy, more} {
 		for _, s := range list {
+			if onWay && s.kind == "trip" {
+				continue
+			}
 			if ((staff != 0 && s.staff == staff) || (res != 0 && s.res == res)) && s.from.Before(to) && from.Before(s.to) {
 				return false
 			}
@@ -234,6 +245,7 @@ func extraMin(it *Item, optionIDs []int64) int {
 var (
 	errNoSuchService = Err(http.StatusConflict, "ITEM_UNAVAILABLE", "this service cannot be booked")
 	errNoTime        = Err(http.StatusConflict, "SLOT_TAKEN", "this time is not free, please pick another")
+	errNotDoneThere  = Err(http.StatusConflict, "NOT_DONE_THERE", "this service is not done there (at the store or at home)")
 )
 
 // checkLines checks what a booking asks for against the store's books.
@@ -262,6 +274,14 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 		if it == nil || it.Kind != ItemService || !it.Published || it.SoldOut {
 			return errNoSuchService
 		}
+		where := WhereVisit
+		if bk.home {
+			where = WhereHome
+			l.RoomKindID, l.ResourceID = 0, 0
+		}
+		if !it.Service.at(where) {
+			return errNotDoneThere
+		}
 		if bk.customer {
 			if !it.Service.OnlineBookable {
 				return errNoSuchService
@@ -286,7 +306,7 @@ func (bk *bookBook) checkLines(lines []ServiceLineInput) error {
 				continue
 			}
 			s := bk.byStaff[id]
-			if s == nil || !it.canDo(id) || (bk.customer && !s.Online) {
+			if s == nil || !it.canDo(id) || (bk.customer && !s.Online) || (bk.home && !s.HomeOK) {
 				return Err(http.StatusConflict, "STAFF_UNAVAILABLE", "this person does not do this service")
 			}
 		}
@@ -345,6 +365,9 @@ func (bk *bookBook) plan(t time.Time, lines []ServiceLineInput) ([]*planLine, bo
 			do += x
 		}
 		p := &planLine{in: l, item: it, start: s, sharedWith: -1}
+		if bk.home {
+			p.way = bk.trip
+		}
 		p.end = s.Add(time.Duration(do+wait+do2) * time.Minute)
 		if wait > 0 {
 			p.waitFrom = s.Add(time.Duration(do) * time.Minute)
@@ -359,8 +382,8 @@ func (bk *bookBook) plan(t time.Time, lines []ServiceLineInput) ([]*planLine, bo
 		out[i] = p
 	}
 	// rooms first for guests who come together (a double room), then each
-	// line's people and room
-	if !bk.shareRooms(out, &taken) {
+	// line's people and room; a home has none
+	if bk.home || !bk.shareRooms(out, &taken) {
 		// no shared room: each finds its own below
 		for _, p := range out {
 			p.sharedWith, p.res, p.kind = -1, nil, nil
@@ -371,7 +394,7 @@ func (bk *bookBook) plan(t time.Time, lines []ServiceLineInput) ([]*planLine, bo
 		if !bk.placeStaff(p, day, &taken) {
 			return nil, false
 		}
-		if p.res == nil && p.sharedWith < 0 && !p.in.keepRoom && len(p.item.Service.RoomKinds) > 0 {
+		if !bk.home && p.res == nil && p.sharedWith < 0 && !p.in.keepRoom && len(p.item.Service.RoomKinds) > 0 {
 			if !bk.placeRoom(p, &taken) {
 				return nil, false
 			}
@@ -392,6 +415,9 @@ func (p *planLine) segments() [][2]time.Time {
 // staffFits says person s can do line p: on duty for every part, free for
 // it and its tidying.
 func (bk *bookBook) staffFits(s *ServiceStaff, p *planLine, day time.Time, taken []busySpan) bool {
+	if bk.home && !s.HomeOK {
+		return false
+	}
 	if bk.force {
 		return true
 	}
@@ -401,7 +427,25 @@ func (bk *bookBook) staffFits(s *ServiceStaff, p *planLine, day time.Time, taken
 			return false
 		}
 	}
-	return p.tidy.Equal(p.end) || free(bk.busy, taken, s.ID, 0, p.end, p.tidy)
+	if !p.tidy.Equal(p.end) && !free(bk.busy, taken, s.ID, 0, p.end, p.tidy) {
+		return false
+	}
+	// the way there before and back after: nothing else then, though it may
+	// be the way from or to another home
+	for _, w := range p.trips() {
+		if !free(bk.busy, taken, s.ID, 0, w[0], w[1], true) {
+			return false
+		}
+	}
+	return true
+}
+
+// trips are the stretches on the way to a home visit and back from it.
+func (p *planLine) trips() [][2]time.Time {
+	if p.way <= 0 {
+		return nil
+	}
+	return [][2]time.Time{{p.start.Add(-p.way), p.start}, {p.tidy, p.tidy.Add(p.way)}}
 }
 
 // placeStaff finds the people a line takes.
@@ -430,6 +474,9 @@ func (bk *bookBook) placeStaff(p *planLine, day time.Time, taken *[]busySpan) bo
 		}
 		if p.tidy.After(p.end) {
 			*taken = append(*taken, busySpan{staff: pick.ID, from: p.end, to: p.tidy, kind: "tidy"})
+		}
+		for _, w := range p.trips() {
+			*taken = append(*taken, busySpan{staff: pick.ID, from: w[0], to: w[1], kind: "trip"})
 		}
 	}
 	return true
@@ -628,6 +675,9 @@ type SlotsInput struct {
 	Lines []ServiceLineInput `json:"lines"`
 	// Skip is an order being moved: its own time is free for it.
 	Skip int64 `json:"skip"`
+	// Where is visit or home (the people who go to homes, and the way there
+	// and back, §5.9).
+	Where string `json:"where"`
 }
 
 // starts lists the start times of a day in the store's steps.
@@ -653,16 +703,21 @@ func (a *App) slots(ctx context.Context, q Querier, b *Branch, in SlotsInput, cu
 		in.Days = 7
 	}
 	set := b.booking()
+	home, err := whereHome(in.Where)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	earliest, latest := now, now.AddDate(0, 0, set.AheadDays+1)
 	if customer {
-		earliest = now.Add(time.Duration(set.LeadMin) * time.Minute)
+		earliest = now.Add(time.Duration(customerLead(set, home)) * time.Minute)
 	}
 	bk, err := loadBook(ctx, q, b, first, first.AddDate(0, 0, in.Days), in.Skip)
 	if err != nil {
 		return nil, err
 	}
 	bk.customer = customer
+	bk.atHome(home)
 	if err := bk.checkLines(in.Lines); err != nil {
 		return nil, err
 	}

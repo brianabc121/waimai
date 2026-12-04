@@ -6,7 +6,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, pick, t, toMinor } from '../../i18n'
-import { can, currentRole, reloadUser, session } from '../../session'
+import { can, currentRole, reloadUser, sellsHome, session } from '../../session'
 import { addDays, parseSpans, spanText, todayIn, type BookingSetup, type ResourceKind, type ServiceStaff, type Span, type StaffLevel, type TimedPlan } from '../../service'
 import type { StaffMember } from '../../types'
 import FormsEditor from './FormsEditor.vue'
@@ -14,6 +14,7 @@ import LicenceForm from './LicenceForm.vue'
 import TimedPlanForm from './TimedPlanForm.vue'
 import { planLine } from './venue'
 import './svcStrings2'
+import './homeStrings'
 import '../../packs'
 
 const route = useRoute(), router = useRouter()
@@ -73,11 +74,11 @@ async function saveOwn(clear = false) {
 
 // ---- people ----
 const blank = () => ({ id: 0, user_id: null as number | null, name: '', photo: '', level_id: null as number | null, bio: '', tags: [] as string[], gender: '' as '' | 'f' | 'm',
-  online: true, color: '#9a3b2e', active: true, tagText: '', certs: [] as string[], certText: '' })
+  online: true, color: '#9a3b2e', active: true, tagText: '', certs: [] as string[], certText: '', home_ok: false })
 const person = ref<ReturnType<typeof blank> | null>(null)
 function personInput(s: ServiceStaff | ReturnType<typeof blank>) {
   return { user_id: s.user_id, name: s.name, photo: s.photo, level_id: s.level_id, bio: s.bio, tags: s.tags, gender: s.gender, online: s.online, color: s.color, active: s.active,
-    certs: s.certs ?? [] }
+    certs: s.certs ?? [], home_ok: !!s.home_ok && s.user_id != null }
 }
 function editPerson(s?: ServiceStaff) { person.value = s ? { ...blank(), ...s, tagText: s.tags.join(', '), certText: (s.certs ?? []).join('\n') } : blank() }
 async function savePerson() {
@@ -206,7 +207,8 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <div v-for="s in staff" :key="s.id" class="ox-card" :class="{ gone: !s.active }" data-testid="sch-person">
             <div class="pr"><i class="av" :style="{ background: s.color || '#9a3b2e' }">{{ s.name.slice(0, 1) }}</i><b>{{ s.name }}</b>
               <span v-if="s.level_name" class="ox-tag gold">{{ s.level_name }}</span><span v-if="s.gender" class="ox-tag">{{ t('bk.gender.' + s.gender) }}</span>
-              <span v-if="s.certs?.length" class="ox-tag" :title="s.certs.join('\n')">{{ t('bk.lc.certified') }}</span></div>
+              <span v-if="s.certs?.length" class="ox-tag" :title="s.certs.join('\n')">{{ t('bk.lc.certified') }}</span>
+              <span v-if="s.home_ok && sellsHome()" class="ox-tag" data-testid="sch-home-ok">{{ t('hv.s.goes_home') }}</span></div>
             <div class="muted small">{{ s.online ? t('bk.sch.online') : t('bk.sch.desk_only') }}<template v-if="s.user_name"> · {{ t('bk.sch.account', { name: s.user_name }) }}</template><template v-if="!s.active"> · {{ t('bk.sch.left') }}</template></div>
             <div v-if="s.tags.length" class="small">{{ s.tags.join(' · ') }}</div>
             <div class="ox-ops"><button class="op" @click="move(s, -1)">↑</button><button class="op" @click="move(s, 1)">↓</button>
@@ -270,6 +272,10 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <label class="chk"><input v-model="rules.chosen_counts" type="checkbox" /> {{ t('bk.dk.chosen_counts') }}</label>
           <label class="chk"><input v-model="rules.minors_parent" type="checkbox" data-testid="sch-minors" /> {{ t('bk.r.minors') }}</label>
           <label>{{ t('bk.r.expired_card') }}<select v-model="rules.expired_card"><option value="">{{ t('bk.r.expired_tell') }}</option><option value="block">{{ t('bk.r.expired_block') }}</option></select></label>
+          <template v-if="sellsHome()">
+            <label>{{ t('hv.s.trip') }}<input v-model.number="rules.home_trip" type="number" min="0" max="240" data-testid="sch-home-trip" /></label>
+            <label>{{ t('hv.s.lead') }}<input v-model.number="rules.home_lead_min" type="number" min="0" data-testid="sch-home-lead" /></label>
+          </template>
           <label v-if="kinds.some(k => k.timed)">{{ t('vn.late') }}<select v-model="rules.timed_late" data-testid="sch-timed-late"><option value="">{{ t('vn.late_booked') }}</option><option value="arrival">{{ t('vn.late_arrival') }}</option></select></label>
           <label class="wide">{{ t('bk.r.notice') }}<textarea v-model="rules.notice" rows="3" maxlength="500" :placeholder="t('bk.r.notice_ph')"></textarea></label>
           <div class="wide ox-acts"><span class="grow"></span><button class="btn primary" :disabled="!mayRules" data-testid="sch-rules-save" @click="saveRules">{{ t('bk.save') }}</button></div>
@@ -291,6 +297,8 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <label>{{ t('bk.lc.certs') }}<textarea v-model="person.certText" rows="2" maxlength="300" :placeholder="t('bk.lc.certs_ph')" data-testid="sch-person-certs"></textarea></label>
           <label>{{ t('bk.sch.color') }}<input v-model="person.color" type="color" /></label>
           <label class="chk"><input v-model="person.online" type="checkbox" /> {{ t('bk.sch.online_hint') }}</label>
+          <label v-if="sellsHome()" class="chk" :title="t('hv.s.home_ok_hint')"><input v-model="person.home_ok" type="checkbox" :disabled="person.user_id == null" data-testid="sch-person-home" />
+            {{ t('hv.s.home_ok') }}<small v-if="person.user_id == null" class="muted"> {{ t('hv.s.needs_account') }}</small></label>
           <label v-if="person.id" class="chk"><input v-model="person.active" type="checkbox" /> {{ t('bk.sch.active') }}</label>
         </div>
         <button class="btn primary block" :disabled="!person.name.trim()" data-testid="sch-person-save" @click="savePerson">{{ t('bk.save') }}</button>

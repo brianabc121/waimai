@@ -72,6 +72,12 @@ type BookingSettings struct {
 	// TimedLate is where a late guest's table time starts (G6): "" the
 	// booked time (迟到照算), "arrival" when the table is opened.
 	TimedLate string `json:"timed_late"`
+	// HomeTrip is the minutes kept for the way before and after each home
+	// visit (路程缓冲, docs/SERVICE_DESIGN.md §5.9; 30); two visits in a row
+	// share the way between them. HomeLeadMin is how soon a customer can
+	// book a home visit (120).
+	HomeTrip    int `json:"home_trip"`
+	HomeLeadMin int `json:"home_lead_min"`
 }
 
 // Rotation rules (§5.7).
@@ -115,6 +121,12 @@ func (s BookingSettings) normalized() BookingSettings {
 	if s.TimedLate != "arrival" {
 		s.TimedLate = ""
 	}
+	if s.HomeTrip <= 0 {
+		s.HomeTrip = 30
+	}
+	if s.HomeLeadMin <= 0 {
+		s.HomeLeadMin = 120
+	}
 	return s
 }
 
@@ -146,6 +158,10 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("the reminder is 1 to 52 weeks after a visit, or off")
 	case s.TimedLate != "" && s.TimedLate != "arrival":
 		return ErrValidation("a late guest's time starts at the booking or on arrival")
+	case s.HomeTrip < 0 || s.HomeTrip > 240:
+		return ErrValidation("the way to a home is at most 240 minutes")
+	case s.HomeLeadMin < 0 || s.HomeLeadMin > 7*24*60:
+		return ErrValidation("the earliest home visit is at most a week away")
 	}
 	return nil
 }
@@ -310,19 +326,21 @@ type ServiceStaff struct {
 	Active    bool     `json:"active"`
 	// Certs are the person's certificates (TESDA NC II): "持证" on the page.
 	Certs []string `json:"certs"`
+	// HomeOK: sent to customers' homes (§5.9).
+	HomeOK bool `json:"home_ok"`
 	// Week is the hours of each day of the week, Sunday first.
 	Week [7][]Span `json:"week"`
 }
 
 const staffCols = `s.id, s.user_id, COALESCE(u.display_name, ''), s.name, s.photo, s.level_id, COALESCE(l.name, ''), s.bio, s.tags,
-	s.gender, s.online, s.color, s.sort, s.active, s.certs`
+	s.gender, s.online, s.color, s.sort, s.active, s.certs, s.home_ok`
 
 const staffFrom = `service_staff s LEFT JOIN staff_levels l ON l.id = s.level_id LEFT JOIN users u ON u.id = s.user_id`
 
 func scanStaff(row interface{ Scan(...any) error }) (*ServiceStaff, error) {
 	var s ServiceStaff
 	err := row.Scan(&s.ID, &s.UserID, &s.UserName, &s.Name, &s.Photo, &s.LevelID, &s.LevelName, &s.Bio, &s.Tags,
-		&s.Gender, &s.Online, &s.Color, &s.Sort, &s.Active, &s.Certs)
+		&s.Gender, &s.Online, &s.Color, &s.Sort, &s.Active, &s.Certs, &s.HomeOK)
 	if s.Tags == nil {
 		s.Tags = []string{}
 	}
@@ -405,6 +423,10 @@ type ServiceStaffInput struct {
 	Color   string   `json:"color"`
 	Active  *bool    `json:"active"`
 	Certs   []string `json:"certs"`
+	// HomeOK: the person is sent to customers' homes (上门, §5.9); only
+	// someone with a staff account (who they are is known, and who clocks
+	// in on the way) can be.
+	HomeOK bool `json:"home_ok"`
 	// Week replaces the weekly hours when set; a new person without one
 	// works the store's hours.
 	Week *[7][]Span `json:"week"`
@@ -464,6 +486,8 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 		return 0, ErrValidation("the colour is #rrggbb")
 	case len(in.Photo) > 500 || strings.HasPrefix(strings.ToLower(in.Photo), "javascript:"):
 		return 0, ErrValidation("invalid photo")
+	case in.HomeOK && in.UserID == nil:
+		return 0, Err(http.StatusUnprocessableEntity, "HOME_NEEDS_ACCOUNT", "someone sent to homes needs a staff account")
 	}
 	tags := []string{}
 	for _, t := range in.Tags {
@@ -524,9 +548,10 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 		var err error
 		if id == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO service_staff (branch_id, user_id, name, photo, level_id, bio, tags, gender, online,
-				color, sort, active, certs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-				(SELECT COALESCE(max(sort), 0) + 1 FROM service_staff WHERE branch_id=$1), COALESCE($11, true), $12) RETURNING id`,
-				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs).Scan(&id)
+				color, sort, active, certs, home_ok) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+				(SELECT COALESCE(max(sort), 0) + 1 FROM service_staff WHERE branch_id=$1), COALESCE($11, true), $12, $13) RETURNING id`,
+				branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs,
+				in.HomeOK).Scan(&id)
 			if err == nil && in.Week == nil {
 				// a new person works the store's hours to start with
 				b, err := readBranch(ctx, tx, branchID)
@@ -540,8 +565,9 @@ func (a *App) SaveServiceStaff(ctx context.Context, branchID, id int64, in Servi
 			}
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE service_staff SET user_id=$3, name=$4, photo=$5, level_id=$6, bio=$7, tags=$8,
-				gender=$9, online=$10, color=$11, active=COALESCE($12, active), certs=$13 WHERE id=$1 AND branch_id=$2 RETURNING id`,
-				id, branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs).Scan(&id)
+				gender=$9, online=$10, color=$11, active=COALESCE($12, active), certs=$13, home_ok=$14 WHERE id=$1 AND branch_id=$2 RETURNING id`,
+				id, branchID, in.UserID, in.Name, in.Photo, in.LevelID, in.Bio, tags, in.Gender, in.Online, in.Color, in.Active, certs,
+				in.HomeOK).Scan(&id)
 		}
 		if isUnique(err, "service_staff_user") {
 			return ErrD(http.StatusConflict, "ACCOUNT_TAKEN", "this account is someone else's already", nil)

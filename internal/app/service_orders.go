@@ -186,10 +186,12 @@ func pricePlan(ctx context.Context, q Querier, b *Branch, bk *bookBook, plan []*
 }
 
 // estimate prices lines as an order would be, without one (K6: the
-// service promotion of the day the service is).
-func estimate(ctx context.Context, q Querier, b *Branch, brandID int64, phone string, start time.Time, lines []svcLine) (*priced, error) {
-	m := &orderMoney{BranchID: b.ID, BrandID: brandID, ServiceType: "visit", Phone: phone, Created: time.Now(), Opened: start,
-		Fees: svcFees(b), Lines: []moneyLine{}}
+// service promotion of the day the service is). At a home, the fee for
+// coming is the delivery fee (G7).
+func estimate(ctx context.Context, q Querier, b *Branch, brandID int64, phone string, start time.Time, lines []svcLine,
+	home *homePlace) (*priced, error) {
+	m := &orderMoney{BranchID: b.ID, BrandID: brandID, ServiceType: home.serviceType(), Phone: phone, Created: time.Now(),
+		Opened: start, Fees: svcFees(b), Lines: []moneyLine{}, DeliveryFee: home.fee()}
 	for i, l := range lines {
 		m.Lines = append(m.Lines, moneyLine{ID: int64(-1 - i), Amount: l.LineTotal, ItemID: l.ItemID, Unit: l.UnitPrice})
 	}
@@ -225,6 +227,16 @@ type BookingInput struct {
 	// Minors: the guest says a parent or guardian comes with anyone under
 	// age (stores that ask, §11 of SERVICE_DESIGN).
 	Minors bool `json:"minors"`
+	// Where is visit (at the store, "") or home (at the customer's, §5.9).
+	// The home is one of the customer's saved addresses (AddressID); staff
+	// type it or pick one of the member's, with its pin.
+	Where       string   `json:"where"`
+	AddressID   *int64   `json:"address_id"`
+	AddressLine string   `json:"address_line"`
+	AddressUnit string   `json:"address_unit"`
+	AddressNote string   `json:"address_note"`
+	Lat         *float64 `json:"lat"`
+	Lng         *float64 `json:"lng"`
 }
 
 // BookingEstimate is what a booking will cost, as the confirmation shows it.
@@ -240,6 +252,10 @@ type BookingEstimate struct {
 	// Warnings are things the guest should know before booking: a card
 	// whose answer ran out (expired_card), and whether the store refuses it.
 	Warnings []BookingWarning `json:"warnings"`
+	// Home is where a home visit goes and its fee; nil at the store.
+	Home *HomeAt `json:"home,omitempty"`
+	// Trip is the minutes kept for the way before and after a home visit.
+	Trip int `json:"trip,omitempty"`
 }
 
 // BookingWarning is one thing to know before booking.
@@ -305,6 +321,11 @@ func prepareBooking(ctx context.Context, q Querier, b *Branch, in *BookingInput,
 		return nil, nil, nil, err
 	}
 	bk.customer, bk.force = customer, !customer && in.Force
+	home, err := whereHome(in.Where)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	bk.atHome(home)
 	if err := bk.checkLines(in.Lines); err != nil {
 		return nil, nil, nil, err
 	}
@@ -320,10 +341,10 @@ func prepareBooking(ctx context.Context, q Querier, b *Branch, in *BookingInput,
 }
 
 // checkCustomerTime checks a guest's own booking against the store's rules.
-func checkCustomerTime(b *Branch, start time.Time) error {
+func checkCustomerTime(b *Branch, start time.Time, home bool) error {
 	set := b.booking()
 	now := time.Now()
-	if start.Before(now.Add(time.Duration(set.LeadMin) * time.Minute)) {
+	if start.Before(now.Add(time.Duration(customerLead(set, home)) * time.Minute)) {
 		return Err(http.StatusConflict, "TOO_SOON", "this time is too soon to book")
 	}
 	if start.After(now.AddDate(0, 0, set.AheadDays+1)) {
@@ -345,18 +366,26 @@ func (a *App) EstimateBooking(ctx context.Context, slug, phone string, in Bookin
 	if !b.SellsServices() {
 		return nil, ErrNotFound
 	}
-	if err := checkCustomerTime(b, in.Start); err != nil {
+	home, err := homeOf(ctx, a.DB, b, phone, &in, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCustomerTime(b, in.Start, home != nil); err != nil {
 		return nil, err
 	}
 	bk, lines, _, err := prepareBooking(ctx, a.DB, b, &in, true, 0)
 	if err != nil {
 		return nil, err
 	}
-	p, err := estimate(ctx, a.DB, b, br.ID, phone, in.Start, lines)
+	p, err := estimate(ctx, a.DB, b, br.ID, phone, in.Start, lines, home)
 	if err != nil {
 		return nil, err
 	}
 	e := estimateOut(bk, lines, p, in.Start)
+	e.Home = home.at()
+	if home != nil {
+		e.Trip = b.booking().HomeTrip
+	}
 	e.Status = SvcBooked
 	if names, err := expiredCards(ctx, a.DB, b, phone, in.Start, in.Lines); err != nil {
 		return nil, err
@@ -382,9 +411,14 @@ func (a *App) StaffEstimate(ctx context.Context, branchID int64, in BookingInput
 		return nil, err
 	}
 	if in.WalkIn {
-		in.Start = time.Now().Truncate(time.Minute)
+		// someone here now is served here
+		in.Start, in.Where = time.Now().Truncate(time.Minute), ""
 	}
 	brand, err := orderBrand(ctx, a.DB, b.ID, in.BrandID)
+	if err != nil {
+		return nil, err
+	}
+	home, err := homeOf(ctx, a.DB, b, in.Member.Phone, &in, false)
 	if err != nil {
 		return nil, err
 	}
@@ -392,11 +426,15 @@ func (a *App) StaffEstimate(ctx context.Context, branchID int64, in BookingInput
 	if err != nil {
 		return nil, err
 	}
-	p, err := estimate(ctx, a.DB, b, brand.ID, in.Member.Phone, in.Start, lines)
+	p, err := estimate(ctx, a.DB, b, brand.ID, in.Member.Phone, in.Start, lines, home)
 	if err != nil {
 		return nil, err
 	}
 	e := estimateOut(bk, lines, p, in.Start)
+	e.Home = home.at()
+	if home != nil {
+		e.Trip = b.booking().HomeTrip
+	}
 	e.Status = SvcBooked
 	if in.WalkIn {
 		e.Status = SvcArrived
@@ -555,6 +593,9 @@ func keepBusy(plan []*planLine) {
 			if p.tidy.After(p.end) {
 				p.busy = append(p.busy, busySpan{staff: id, from: p.end, to: p.tidy, kind: "tidy"})
 			}
+			for _, w := range p.trips() {
+				p.busy = append(p.busy, busySpan{staff: id, from: w[0], to: w[1], kind: "trip"})
+			}
 		}
 	}
 	// rooms: the line holding a room takes it for the stay of every guest in it
@@ -661,7 +702,11 @@ func (a *App) Book(ctx context.Context, slug, phone, idemKey string, in BookingI
 		if err != nil {
 			return err
 		}
-		if err := checkCustomerTime(b, in.Start); err != nil {
+		home, err := whereHome(in.Where)
+		if err != nil {
+			return err
+		}
+		if err := checkCustomerTime(b, in.Start, home); err != nil {
 			return err
 		}
 		// one booking at a time per guest at this store, so the limit holds
@@ -796,11 +841,18 @@ func (a *App) staffBookTx(ctx context.Context, tx pgx.Tx, branchID int64, idemKe
 func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *BookingInput, phone, typ, status string,
 	member *Member, actor Actor) (int64, error) {
 	customer := actor.Type == "customer"
+	if in.WalkIn {
+		in.Where, in.AddressID = "", nil // someone here now is at the store
+	}
+	home, err := homeOf(ctx, tx, b, phone, in, customer)
+	if err != nil {
+		return 0, err
+	}
 	bk, lines, _, err := prepareBooking(ctx, tx, b, in, customer, 0)
 	if err != nil {
 		return 0, err
 	}
-	est, err := estimate(ctx, tx, b, br.ID, phone, in.Start, lines)
+	est, err := estimate(ctx, tx, b, br.ID, phone, in.Start, lines, home)
 	if err != nil {
 		return 0, err
 	}
@@ -857,14 +909,17 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 		channel, service_type, kind, customer_name, customer_phone, note, currency, subtotal, packaging_fee, delivery_fee,
 		service_charge, tax_amount, tax_inclusive, tax_rate_bp, total, payment_method, acceptance_status, accepted_at,
 		accept_deadline, service_charge_bp, brand_id, customer_lang, service_status, starts_at, ends_at, guests,
-		checked_in_at, member_id, order_source, placed_by, staff_note)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,'visit','service',$8,$9,$10,$11,0,0,0,0,0,$12,$13,0,'pay_at_counter','accepted',now(),
-			now(),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING id`,
+		checked_in_at, member_id, order_source, placed_by, staff_note, dest_lat, dest_lng)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$26,'service',$8,$9,$10,$11,0,0,$27,0,0,$12,$13,0,'pay_at_counter','accepted',now(),
+			now(),$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$28,$29) RETURNING id`,
 		b.MerchantID, b.ID, publicNo, fmt.Sprint(seq), hashToken(a.orderToken(nonce)), nonce, channel,
 		in.CustomerName, phone, in.Note, b.Currency, fees.TaxInclusive, fees.TaxRateBP, fees.ServiceChargeBP, br.ID,
 		langOrEmpty(in.Lang), status, in.Start, ends, guestsOf(in.Lines), checkedIn, memberID, source, placedBy,
-		in.StaffNote).Scan(&orderID); err != nil {
+		in.StaffNote, home.serviceType(), home.fee(), home.lat(), home.lng()).Scan(&orderID); err != nil {
 		return 0, wrap("insert service order", err)
+	}
+	if err := saveHome(ctx, tx, orderID, home); err != nil {
+		return 0, err
 	}
 	day := in.Start.In(b.location()).Format("2006-01-02")
 	if err := stampOrder(ctx, tx, orderID, orderNo{Type: typ, BizDate: day}, ""); err != nil {

@@ -2,14 +2,17 @@
 // "我的今天" on the workbench of someone who serves (docs/BOOKING_DESIGN.md
 // §10.2, effect picture 09): the guests booked with them today by time, what
 // each wants, whether they asked for them, the room, and "开始 / 完成" once
-// the guest is in. The phone number stays at the desk.
+// the guest is in. The phone number stays at the desk. A home visit (§5.9)
+// shows the address and a map, "出发" and "我到了" (where the phone is, near
+// the address), the conversation with the guest, and a call for help.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError, get, post } from '../../api'
 import { t } from '../../i18n'
 import type { Order, OrderItem } from '../../types'
-import { addDays, chosenText, dayLabel, hm, lineName, optText, serviceLines, svcStatusText, svcTone, type MyServiceDay } from '../../service'
+import { addDays, chosenText, dayLabel, hm, lineName, mapLink, optText, serviceLines, svcStatusText, svcTone, type MyServiceDay } from '../../service'
 import '../service/svcStrings'
 import '../service/svcStrings2'
+import '../service/homeStrings'
 import RecordEditor from '../service/RecordEditor.vue'
 
 const emit = defineEmits<{ count: [n: number] }>()
@@ -53,6 +56,34 @@ async function takeBreak(minutes: number) {
     breaking.value = false; flash.value = t('bk.w.break_set', { n: minutes })
   } catch (e) { error.value = (e as Error).message }
 }
+
+// ---- home visits ----
+const isHome = (o: Order) => o.service_type === 'home'
+// the trip controls go on the first of my lines of an order
+const firstOf = (o: Order, it: OrderItem) => rows.value.find(r => r.o.id === o.id)?.it.id === it.id
+const myTrip = (o: Order) => (o.service?.trips ?? []).find(x => data.value?.staff_ids.includes(x.staff_id))
+const onVisit = (o: Order) => ['booked', 'arrived', 'in_service'].includes(o.service?.status ?? '')
+function position(): Promise<[number, number] | null> {
+  return new Promise(ok => {
+    if (!navigator.geolocation) { ok(null); return }
+    navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })
+  })
+}
+async function homeAct(o: Order, a: 'depart' | 'arrive' | 'help') {
+  if (a === 'help' && !confirm(t('hv.help_ask'))) return
+  busy.value = -o.id; error.value = ''; flash.value = ''
+  try {
+    const pos = a === 'depart' ? null : await position()
+    if (a === 'arrive' && !pos) { error.value = t('hv.need_location'); busy.value = 0; return }
+    data.value = await post<MyServiceDay>(`/work/home-orders/${o.id}/${a}?day=${day.value}`, pos ? { lat: pos[0], lng: pos[1] } : {})
+    if (a === 'help') flash.value = t('hv.help_sent')
+  } catch (e) {
+    const code = e instanceof ApiError ? e.code : ''
+    error.value = code === 'TOO_FAR' ? t('hv.too_far', { m: (e as ApiError).details?.distance_m ?? '?' })
+      : code === 'NEED_LOCATION' ? t('hv.need_location') : code === 'NOT_YOUR_LINE' ? t('bk.w.not_yours') : (e as Error).message
+  }
+  busy.value = 0
+}
 defineExpose({ load })
 </script>
 
@@ -81,15 +112,27 @@ defineExpose({ load })
       <div>{{ lineName(r.it) }}<span v-if="optText(r.it)" class="muted small"> · {{ optText(r.it) }}</span></div>
       <div class="muted small">{{ chosenText(!!r.it.svc?.staff_chosen) }}<template v-if="r.it.svc?.resource_name"> · {{ r.it.svc.resource_name }}</template>
         <template v-if="r.it.svc?.wait_from"> · {{ t('bk.wait', { from: hm(r.it.svc.wait_from, r.o.timezone), to: hm(r.it.svc.wait_to, r.o.timezone) }) }}</template></div>
+      <div v-if="isHome(r.o)" class="home small" data-testid="msd-home">
+        <b>{{ t('hv.at_home') }}</b> {{ r.o.address_line }}<template v-if="r.o.address_unit"> · {{ r.o.address_unit }}</template>
+        <div v-if="r.o.address_note" class="muted">{{ r.o.address_note }}</div>
+        <a v-if="mapLink(r.o.dest_lat, r.o.dest_lng, r.o.address_line)" :href="mapLink(r.o.dest_lat, r.o.dest_lng, r.o.address_line)" target="_blank" rel="noopener">{{ t('hv.navigate') }} ›</a>
+      </div>
       <div v-if="r.o.note" class="note small">{{ r.o.note }}</div>
       <div v-for="a in notes(r.o)?.alerts ?? []" :key="a" class="alert small" data-testid="msd-alert">⚠ {{ a }}</div>
       <div v-if="notes(r.o)?.last" class="last small" data-testid="msd-last"><b>{{ t('bk.rc.last_short') }}</b> {{ notes(r.o)!.last!.service }}<template v-if="notes(r.o)!.last!.note">：{{ notes(r.o)!.last!.note }}</template></div>
+      <div v-if="isHome(r.o) && firstOf(r.o, r.it) && onVisit(r.o)" class="row acts trip" data-testid="msd-trip">
+        <button v-if="r.o.service?.status === 'booked' && !myTrip(r.o)" class="btn primary" :disabled="busy === -r.o.id" data-testid="msd-depart" @click="homeAct(r.o, 'depart')">{{ t('hv.depart') }}</button>
+        <button v-else-if="!myTrip(r.o)?.arrived_at" class="btn primary" :disabled="busy === -r.o.id" data-testid="msd-arrive" @click="homeAct(r.o, 'arrive')">{{ t('hv.arrive') }}</button>
+        <span v-else class="muted small" data-testid="msd-arrived">{{ t('hv.arrived_at', { time: hm(myTrip(r.o)!.arrived_at, r.o.timezone) }) }}</span>
+        <router-link v-if="myTrip(r.o)" class="btn" data-testid="msd-chat" :to="`/work/chat/${r.o.id}`">{{ t('hv.contact_guest') }}</router-link>
+        <button class="btn sos" :disabled="busy === -r.o.id" data-testid="msd-help" @click="homeAct(r.o, 'help')">{{ t('hv.help') }}</button>
+      </div>
       <div v-if="here(r.o)" class="row acts">
         <button v-if="r.it.svc?.status === 'waiting'" class="btn primary" :disabled="busy === r.it.id" data-testid="msd-start" @click="act(r.it, 'start')">{{ t('bk.w.start') }}</button>
         <button v-else-if="r.it.svc?.status === 'in_service'" class="btn" :disabled="busy === r.it.id" data-testid="msd-finish" @click="act(r.it, 'finish')">{{ t('bk.w.finish') }}</button>
         <span v-else class="muted small">{{ t('bk.line.done') }}</span>
       </div>
-      <div v-else-if="r.o.service?.status === 'booked'" class="muted small">{{ t('bk.w.not_here') }}</div>
+      <div v-else-if="r.o.service?.status === 'booked' && !isHome(r.o)" class="muted small">{{ t('bk.w.not_here') }}</div>
       <details v-if="r.it.svc?.status === 'in_service' || r.it.svc?.status === 'done'" class="rec" :open="r.it.svc?.status === 'in_service'">
         <summary>{{ t('bk.rc.title') }}</summary>
         <RecordEditor :line-id="r.it.id" :record="recordOf(r.o, r.it)" base="" work @saved="load" />
@@ -110,4 +153,7 @@ defineExpose({ load })
 .rec summary { cursor: pointer; font-size: 13px; color: var(--brand); }
 .acts { gap: 8px; }
 .acts .btn { flex: 1; }
+.home { background: #f3f7ff; border-radius: 8px; padding: 6px 8px; display: grid; gap: 2px; }
+.trip { flex-wrap: wrap; }
+.btn.sos { border-color: #b42318; color: #b42318; flex: none; }
 </style>

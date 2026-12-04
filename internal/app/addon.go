@@ -62,7 +62,7 @@ func addonOpen(o *lockedOrder) (bool, string) {
 	switch {
 	case o.ServiceType == "dine_in":
 		return false, "dine_in"
-	case o.ServiceType == "visit":
+	case isService(o.ServiceType):
 		// a service order takes more at the store (docs/ORDER_KIND_DESIGN.md §6)
 		return false, "service"
 	case o.Acceptance != "pending" && o.Acceptance != "accepted":

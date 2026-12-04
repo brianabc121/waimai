@@ -5,7 +5,7 @@ import { extend } from './i18n'
 export type OrderKind = 'goods' | 'service'
 // The ways of selling of each kind (branches.service_modes), §9.
 export const GOODS_MODES = ['delivery', 'pickup', 'dine_in'] as const
-export const SERVICE_MODES = ['visit'] as const
+export const SERVICE_MODES = ['visit', 'home'] as const
 
 // kindsValue is a coupon's order kinds as one choice: goods, service or both.
 export const kindsValue = (k?: string[] | null) => !k?.length || (k.length === 1 && k[0] === 'goods') ? 'goods' : k.length === 1 ? 'service' : 'both'
@@ -23,6 +23,12 @@ extend({
   'su.g.goods': ['卖商品', 'Sell goods'], 'su.g.service': ['卖服务', 'Sell services'],
   'su.m.visit': ['到店服务', 'Services at the store'],
   'su.m.visit_sub': ['顾客约好时间到店，服务人员来做（理发、按摩、美甲……）', 'Customers book a time and come in; your staff serve them (hair, massage, nails…)'],
+  'su.m.home': ['上门服务', 'Home visits'],
+  'su.m.home_sub': ['顾客约好时间和地址，服务人员上门做（保洁、维修、上门美甲……），收上门费', 'Customers book a time and their address; your staff go there (cleaning, repairs, nails at home…), with a fee for coming'],
+  'ok.home_review.pending': ['按摩类的店开上门服务要平台审核，审核通过前顾客约不了上门。', 'Massage at home waits for the platform\'s check; until then customers cannot book it.'],
+  'ok.home_review.rejected': ['平台没有通过上门服务的审核，可以问平台客服原因；改好后重新保存经营方式就会再审。', 'The platform did not approve home visits; ask platform support why. Save the ways of selling again to be checked again.'],
+  'ok.home_review.approved': ['平台已通过上门服务的审核。', 'The platform approved home visits.'],
+  'ok.home_zones': ['上门范围和上门费用“配送地图”里的配送范围和配送费。', 'Where you go and the fee for coming are the delivery areas and fees on the delivery map.'],
   'ok.modes': ['经营方式', 'How you sell'],
   'ok.modes_hint': ['卖商品和卖服务可以都勾。后台左侧按你卖什么显示：只卖服务的店没有后厨、桌台和配送。', 'You can tick both goods and services. The side menu follows what you sell: a store that only sells services has no kitchen, tables or delivery.'],
   'ok.modes_saved': ['经营方式已保存', 'Saved'],

@@ -378,6 +378,39 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 
 // licenceAdminRoutes are the platform's rules and its check of stores' licences.
 func (s *Server) licenceAdminRoutes(admin *gin.RouterGroup) {
+	// home visits (§5.9, Q34): by country, the check of massage at home, help
+	admin.GET("/home-visits", func(c *gin.Context) {
+		out, err := s.App.HomeAdminOf(c)
+		reply(c, out, err)
+	})
+	admin.PUT("/home-visits/countries", func(c *gin.Context) {
+		var in app.HomeCountry
+		if !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.SaveHomeCountry(c, in, adminActor(c)))
+	})
+	admin.POST("/home-visits/stores/:id/review", func(c *gin.Context) {
+		id, ok := idParam(c, "id")
+		var in struct {
+			OK   bool   `json:"ok"`
+			Note string `json:"note"`
+		}
+		if !ok || !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.ReviewHome(c, id, in.OK, in.Note, adminActor(c)))
+	})
+	admin.POST("/home-visits/help/:id/handle", func(c *gin.Context) {
+		id, ok := idParam(c, "id")
+		var in struct {
+			Note string `json:"note"`
+		}
+		if !ok || !bind(c, &in) {
+			return
+		}
+		reply(c, gin.H{"ok": true}, s.App.AdminHandleHelp(c, id, in.Note, adminActor(c)))
+	})
 	admin.GET("/licence-rules", func(c *gin.Context) {
 		out, err := s.App.LicenceRules(c)
 		reply(c, gin.H{"rules": out}, err)

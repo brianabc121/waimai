@@ -8,6 +8,7 @@
 - 2026-12-03 服务第二批（这份的第二批：到店排队、叫号屏、扫码“我到了”、评价服务人员、服务档案、商城“到店服务”、聊天预约卡，加 SERVICE_DESIGN.md 第二批：轮钟、排钟板、资料卡问卷、执照和合规）已实现，细节同样写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。取号上钟里店里按轮钟派的人按不指定算钱（规则 BK2，样例 S45）。
 - 2026-12-03 服务第三批（这份的第三批：次卡、业绩提成、“该来了”提醒，加 SERVICE_DESIGN.md 第三批：课包、点钟 / 轮钟 / 加钟提成、小费）已实现，细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头。金额规则 BK5、BK6 加了 BK7（次卡付的行退款退回次数），样例 BK-S3、BK-S4 是 PRICING_CHECK.md 的 S46–S49，余额样例 B-S16–B-S19。和这份不一样的一处：服务订单以前没有按行退款，这批补上了（第 11 节退卡、第 14 节场景都要用到）。
 - 2026-12-03 服务第四批（一）计时场地（台球、KTV、球场：按块、宽限、高峰价，场地状态页 `/merchant/venues`）和台球 KTV、洗车、摄影三个行业模板已实现，细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头；金额规则 G6，样例 G-S3 是 PRICING_CHECK.md 的 S51。
+- 2026-12-04 服务第四批（二）上门服务（顾客约上门、上门费走配送费、路上时间、服务人员出发 / 到了 / 一键求助、上门行程页 `/merchant/home-visits`、平台后台“上门服务”）已实现，细节写在 [SERVICE_DESIGN.md](SERVICE_DESIGN.md) 开头；金额规则 G7，样例 G-S2 是 PRICING_CHECK.md 的 S52。
 
 brian 的要求（2026-12-02）：
 

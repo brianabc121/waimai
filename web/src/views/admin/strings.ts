@@ -514,6 +514,7 @@ extend({
   'ad.api_foot': ['按路由模板统计，不含订单号和令牌。SSE 长连接只计连接数，不计入请求和耗时；健康检查和静态文件不计。P50、P95 由耗时分桶估算。这里只记 5xx 和 429，数据保留 7 天。', 'Counted by route template, without order numbers or tokens. Event streams count as connections, not as requests; health checks and static files are left out. P50 and P95 are estimated from latency buckets. Only 5xx and 429 responses are listed. Data is kept for 7 days.'],
   'ad.pay': ['支付方式', 'Payment methods'],
   'ad.lc.nav': ['执照审核', 'Licences'],
+  'ad.hv.nav': ['上门服务', 'Home visits'],
   'ad.sv.nav': ['储值', 'Stored value'],
   'ad.pf.nav': ['外卖平台', 'Delivery platforms'],
   'ad.dom.nav': ['域名申请', 'Store domains'],

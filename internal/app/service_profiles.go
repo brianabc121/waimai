@@ -129,6 +129,17 @@ var industryForms = map[string][]sampleForm{
 			{Text: starterText{"对化妆品过敏", "Allergic to make-up"}, Type: "text", Alert: true},
 		}}},
 	"car": {carForm},
+	// at the customer's home (§5.9): about the home, asked once
+	"domestic": {{Subject: "person", Ask: true, Questions: []sampleQuestion{
+		{Text: starterText{"房屋面积", "Size of the home"}, Type: "single", Options: []starterText{{"50 平方米以下", "Under 50 m²"}, {"50–100 平方米", "50–100 m²"}, {"100 平方米以上", "Over 100 m²"}}},
+		yes(starterText{"家里有宠物", "Pets at home?"}),
+		{Text: starterText{"钥匙怎么交", "How to get in (key)"}, Type: "text"},
+		{Text: starterText{"重点打扫的地方", "What to clean first"}, Type: "text"},
+	}}},
+	"repair": {{Subject: "person", Ask: true, Questions: []sampleQuestion{
+		{Text: starterText{"设备品牌和型号", "Make and model"}, Type: "text"},
+		{Text: starterText{"什么问题", "What is wrong"}, Type: "text"},
+	}}},
 }
 
 // carForm is the questions a store starts with when it turns cards for cars on.

@@ -124,6 +124,10 @@ type ServiceInfo struct {
 	// Table is where a table charged by the time stands (G6): "" none,
 	// planned (booked), running (timed now), paused (kept), stopped.
 	Table string `json:"table,omitempty"`
+	// Trips are the people's ways to a home visit (§5.9); HelpOpen the
+	// calls for help on it not yet dealt with.
+	Trips    []TripInfo `json:"trips,omitempty"`
+	HelpOpen int        `json:"help_open,omitempty"`
 }
 
 type DeliveryTask struct {
@@ -557,6 +561,9 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 		return nil, err
 	}
 
+	if err := attachTrips(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
 	if err := loadBatches(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}

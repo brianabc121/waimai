@@ -428,6 +428,34 @@ func TestPricingCheckSamples(t *testing.T) {
 		{"S51 G-S3 同一张台18:54结账，最后4分钟在宽限内不收", Input{Lines: []Line{{Key: "plain", Amount: 18000},
 			{Key: "peak", Amount: 12000}, {Key: "drinks", Amount: 12000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
 			want{tax: 4500, total: 42000, disc: []int64{0, 0, 0}, svcs: []int64{0, 0, 0}, taxs: []int64{1928, 1286, 1286}}},
+		// S52 G-S2 (服务第四批): daily cleaning at home 800.00 for 2 hours, "3 hours" +350.00, coming
+		// costs 100.00 (the order's delivery fee), "900 off 80", tax 12% included. (a) 3 hours: the
+		// service 1,150.00 ≥ 900 → − 80.00, net 1,070.00; tax 1,070.00 × 12/112 = 114.642 → 114.64 (the
+		// fee is not taxed); payable 1,150.00 + 100.00 − 80.00 = 1,170.00.
+		{"S52 G-S2(a) 上门保洁3小时+上门费，满900减80，上门费不计税", Input{Lines: []Line{{Key: "clean", Amount: 115000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 10000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 8000}}},
+			want{goods: 8000, tax: 11464, total: 117000, disc: []int64{8000}, svcs: []int64{0}, taxs: []int64{11464}}},
+		// (b) 2 hours: the service 800.00 < 900 (the threshold does not count the fee, though 800 +
+		// 100 = 900) → nothing off; tax 800.00 × 12/112 = 85.714 → 85.71; payable 800.00 + 100.00 =
+		// 900.00.
+		{"S52 G-S2(b) 上门保洁2小时：800+上门费100也不够满900", Input{Lines: []Line{{Key: "clean", Amount: 80000}},
+			Fees: Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 10000}},
+			want{tax: 8571, total: 90000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{8571}}},
+		// (c) the store also runs "free home visit" (免上门费, a free-delivery promotion of the service
+		// kind). An order takes one promotion, the one taking off more: 100.00 > 80.00, so the fee goes
+		// and the 80.00 does not; the service 1,150.00 has nothing off, tax 1,150.00 × 12/112 =
+		// 123.214 → 123.21; payable 1,150.00 + 100.00 − 100.00 = 1,150.00.
+		{"S52 G-S2(c) 3小时，满900减80和免上门费只取大的：免上门费", Input{Lines: []Line{{Key: "clean", Amount: 115000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 10000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Whole: true}}},
+			want{ship: 10000, tax: 12321, total: 115000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{12321}}},
+		// (d) 2 hours with the free home visit: 800.00, tax 85.71 as (b); payable 800.00 + 100.00 −
+		// 100.00 = 800.00.
+		{"S52 G-S2(d) 2小时+免上门费", Input{Lines: []Line{{Key: "clean", Amount: 80000}},
+			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 10000},
+			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Whole: true}}},
+			want{ship: 10000, tax: 8571, total: 80000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{8571}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

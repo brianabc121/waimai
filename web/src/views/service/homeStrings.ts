@@ -1,0 +1,82 @@
+// 上门服务的界面文字（docs/SERVICE_DESIGN.md §5.9）：顾客约上门、服务人员
+// 出发/到了/求助、商家“上门行程”页和设置。中英两份在这里，其他语言在
+// locales/*.json。
+import { extend } from '../../i18n'
+
+extend({
+  // 顾客约上门
+  'hv.where': ['在哪做', 'Where'],
+  'hv.at_store': ['到店', 'At the store'],
+  'hv.at_home': ['上门', 'At home'],
+  'hv.login_address': ['登录后选上门地址', 'Log in to pick the address'],
+  'hv.change': ['换一个', 'Change'],
+  'hv.pick_address': ['选上门地址', 'Pick the address'],
+  'hv.trip_note': ['服务人员会提前出发，前后各留 {n} 分钟路程', 'The person sets out early: {n} minutes on the way there and back'],
+  'hv.fee': ['上门费', 'Home visit fee'],
+  'hv.pay_after': ['做完再付款', 'Pay once it is done'],
+  'hv.out_of_area': ['这个地址不在店铺上门的范围里', 'This address is outside where the store comes to'],
+  'hv.unavailable': ['这家店现在不能约上门', 'This store takes no home visits now'],
+  'hv.home_only': ['这家店只上门，不在店里做', 'This store only comes to homes'],
+  'hv.not_there': ['有服务不能在这里做，换一下到店或上门', 'Some services are not done there; switch between store and home'],
+  'hv.staff_not_home': ['这位服务人员不上门，换一位', 'This person does not come to homes; pick another'],
+  'hv.mall_both': ['可上门', 'Comes to homes'],
+  // 店员代约上门
+  'hv.b.line': ['上门地址（街道、小区、门牌）', 'Address (street, building, number)'],
+  'hv.b.unit': ['楼层、房号', 'Floor, unit'],
+  'hv.b.note': ['怎么找（备注）', 'How to find it'],
+  'hv.b.pin': ['地图定位', 'Pin on the map'],
+  'hv.b.pinned': ['已定位', 'Pinned'],
+  'hv.b.no_pin': ['还没定位，定位后才知道在不在上门范围、上门费多少', 'Not pinned yet: the pin tells whether the store comes there and the fee'],
+  // 顾客看订单
+  'hv.arrived_at': ['{time} 已到', 'Arrived at {time}'],
+  'hv.departed_at': ['{time} 出发，约 {eta} 到', 'Set out at {time}, there about {eta}'],
+  'hv.wait_depart': ['服务人员还没出发', 'Not on the way yet'],
+  'hv.help_sent': ['已经通知店铺和平台，马上有人联系你', 'The store and the platform are told; someone will contact you'],
+  'hv.contact_staff': ['联系服务人员', 'Contact the person'],
+  'hv.help': ['一键求助', 'Call for help'],
+  'hv.help_ask': ['发出求助？店铺和平台会同时收到，并看到你现在的位置。', 'Call for help? The store and the platform get it at once, with where you are.'],
+  'hv.navigate': ['导航', 'Directions'],
+  // 服务人员
+  'hv.depart': ['出发', 'Set out'],
+  'hv.arrive': ['我到了', 'I am here'],
+  'hv.contact_guest': ['联系顾客', 'Contact the customer'],
+  'hv.need_location': ['要打开定位才能点“我到了”', 'Turn on location to say you are here'],
+  'hv.too_far': ['离地址还有 {m} 米，到了再点', 'Still {m} m from the address; tap again once there'],
+  // 店铺活动
+  'hv.free_fee': ['免上门费', 'Free home visit fee'],
+  // 商家“上门行程”页
+  'hv.d.nav': ['上门行程', 'Home visits'],
+  'hv.d.title': ['上门行程', 'Home visits'],
+  'hv.d.sub': ['每单前后各留 {n} 分钟路程；求助会排在最上面', '{n} minutes on the way before and after each visit; calls for help come first'],
+  'hv.d.not_left': ['还没出发', 'Not left yet'],
+  'hv.d.there': ['{name} {time} 到了（离地址 {m} 米）', '{name} there at {time} ({m} m from the address)'],
+  'hv.d.on_way': ['{name} {time} 出发', '{name} set out at {time}'],
+  'hv.d.late': ['快到时间了还没出发', 'Close to the time and not on the way'],
+  'hv.d.help_n': ['{n} 个求助没处理', '{n} calls for help open'],
+  'hv.d.help_title': ['求助', 'Help'],
+  'hv.d.by_staff': ['服务人员 {name}', 'Staff {name}'],
+  'hv.d.by_customer': ['顾客 {name}', 'Customer {name}'],
+  'hv.d.by_store': ['店铺处理', 'the store dealt with it'],
+  'hv.d.by_platform': ['平台处理', 'the platform dealt with it'],
+  'hv.d.where_now': ['当时位置', 'Where they were'],
+  'hv.d.order': ['订单', 'Order'],
+  'hv.d.handled': ['已处理', 'Dealt with'],
+  'hv.d.handle_ask': ['怎么处理的（平台能看到）', 'What was done (the platform sees it)'],
+  'hv.d.col_where': ['地址', 'Address'],
+  'hv.d.col_way': ['路上', 'On the way'],
+  'hv.d.none': ['{day}没有上门单', 'No home visits on {day}'],
+  'hv.d.handled_list': ['已处理的求助（{n}）', 'Calls for help dealt with ({n})'],
+  // 服务设置
+  'hv.s.goes_home': ['上门', 'Home'],
+  'hv.s.home_ok': ['可以上门', 'Comes to homes'],
+  'hv.s.home_ok_hint': ['上门的人要有员工账号，才能在手机上点出发、到了和求助', 'People who come to homes need a staff account to set out, arrive and call for help from the phone'],
+  'hv.s.needs_account': ['（先开员工账号）', '(needs a staff account)'],
+  'hv.s.trip': ['路上留多久（分钟）', 'Time on the way (minutes)'],
+  'hv.s.lead': ['上门最少提前多久约（分钟）', 'Book home visits at least (minutes ahead)'],
+  // 服务项目
+  'hv.it.where': ['在哪做', 'Where it is done'],
+  'hv.it.visit': ['只在店里', 'At the store only'],
+  'hv.it.home': ['只上门', 'At home only'],
+  'hv.it.both': ['到店和上门都行', 'At the store or at home'],
+  'hv.it.hint': ['上门做的项目，顾客要选地址，地址要在配送范围里，上门费按配送范围收。', 'For home visits the customer picks an address inside your zones; the fee is the zone fee.'],
+})

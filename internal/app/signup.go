@@ -173,10 +173,10 @@ func (in *SignupInput) clean() error {
 	modes := map[string]bool{}
 	for _, m := range in.Modes {
 		switch m {
-		case "delivery", "pickup", "dine_in", "visit", "hire":
+		case "delivery", "pickup", "dine_in", "visit", "home", "hire":
 			modes[m] = true
 		default:
-			return ErrValidation("modes are delivery, pickup, dine_in, visit or hire")
+			return ErrValidation("modes are delivery, pickup, dine_in, visit, home or hire")
 		}
 	}
 	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3) goes with no way of selling
@@ -184,7 +184,7 @@ func (in *SignupInput) clean() error {
 		return ErrValidation("a merchant who only hires sells nothing")
 	}
 	in.Modes = in.Modes[:0]
-	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "hire"} {
+	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "home", "hire"} {
 		if modes[m] {
 			in.Modes = append(in.Modes, m)
 		}
@@ -368,7 +368,10 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		out.Slug = slug
 		// a store that takes bookings starts with its industry's rules
 		// (docs/SERVICE_DESIGN.md §4): who guests may ask for, rooms to pick
-		if has("visit") {
+		if err := askHome(ctx, tx, out.BranchID, in.Modes); err != nil {
+			return err
+		}
+		if has("visit") || has("home") {
 			if _, err := tx.Exec(ctx, `UPDATE branches SET booking_settings=$2 WHERE id=$1`, out.BranchID,
 				bookingDefaultsJSON(in.BusinessType)); err != nil {
 				return err
@@ -975,6 +978,9 @@ func (a *App) SaveModes(ctx context.Context, branchID int64, modes []string, act
 		if tag.RowsAffected() == 0 {
 			return errHireOnlyStore
 		}
+		if err := askHome(ctx, tx, branchID, clean); err != nil {
+			return err
+		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err
 		}
@@ -1008,6 +1014,9 @@ func (a *App) OpenOrdering(ctx context.Context, branchID int64, modes []string, 
 		}
 		if tag.RowsAffected() == 0 {
 			return Err(http.StatusConflict, "NOT_HIRE_ONLY", "the store sells already")
+		}
+		if err := askHome(ctx, tx, branchID, clean); err != nil {
+			return err
 		}
 		if err := branchChanged(ctx, tx, branchID); err != nil {
 			return err

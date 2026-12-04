@@ -87,9 +87,28 @@ func TestServiceOffersStayOffGoodsOrders(t *testing.T) {
 	if len(tr.Rows) != 0 {
 		t.Fatalf("pickup trial shows the service offer: %+v", tr.Rows)
 	}
-	// a service offer takes nothing off a delivery fee
-	_, err = a.SavePromotion(ctx, s.branchID, 0, app.PromotionInput{Scope: "service", Name: "x", Kind: "free_delivery"}, s.staff)
-	wantCode(t, err, "VALIDATION")
+	// a service order's free delivery is the fee for coming to a home (免上门费, G7): nothing at
+	// the store, the whole fee at a home
+	free, err := a.SavePromotion(ctx, s.branchID, 0, app.PromotionInput{Scope: "service", Name: "免上门费", Kind: "free_delivery"}, s.staff)
+	noErr(t, err)
+	noErr(t, a.SetPromotionStatus(ctx, s.branchID, free, "active", s.staff))
+	tr, err = a.TrialPromotions(ctx, s.branchID, app.TrialInput{ServiceType: "visit", Subtotal: 20000, DeliveryFee: 5000})
+	noErr(t, err)
+	for _, r := range tr.Rows {
+		if r.ID == free && (r.Wins || r.Reason != "service_type") {
+			t.Fatalf("free home visit at the store: %+v", r)
+		}
+	}
+	if tr.Totals.DeliveryFee != 0 || tr.Totals.Total != 19040 {
+		t.Fatalf("visit trial with a fee: %+v", tr.Totals)
+	}
+	tr, err = a.TrialPromotions(ctx, s.branchID, app.TrialInput{ServiceType: "home", Subtotal: 20000, DeliveryFee: 5000})
+	noErr(t, err)
+	// one promotion, the one taking off more: the fee 50.00 whole beats 30.00; 200.00, tax 12% on
+	// top 24.00, + 50.00 − 50.00 = 224.00
+	if tr.Totals.DeliveryFee != 5000 || tr.Totals.Discount != 5000 || tr.Totals.TaxAmount != 2400 || tr.Totals.Total != 22400 {
+		t.Fatalf("home trial %+v totals %+v", tr.Rows, tr.Totals)
+	}
 	_, err = a.SavePromotion(ctx, s.branchID, 0, app.PromotionInput{Scope: "visit", Name: "x", Kind: "amount_off", Value: 100}, s.staff)
 	wantCode(t, err, "VALIDATION")
 }
@@ -188,9 +207,17 @@ func TestStoreModes(t *testing.T) {
 	if !b.SellsGoods() || b.SellsServices() {
 		t.Fatalf("a store made before the sign-up asked: %v", b.ServiceModes)
 	}
-	for _, bad := range [][]string{{}, {"hire"}, {"visit", "home"}} {
+	for _, bad := range [][]string{{}, {"hire"}, {"visit", "boat"}, {"home", "hire"}} {
 		_, err = a.SaveModes(ctx, s.branchID, bad, s.staff)
 		wantCode(t, err, "VALIDATION")
+	}
+	// coming to homes only (上门服务, §5.9 of SERVICE_DESIGN) is selling services
+	_, err = a.SaveModes(ctx, s.branchID, []string{"home"}, s.staff)
+	noErr(t, err)
+	b, err = a.BranchByID(ctx, s.branchID)
+	noErr(t, err)
+	if b.SellsGoods() || !b.SellsServices() || !b.SellsHome() || b.SellsVisit() {
+		t.Fatalf("home visits only: %v", b.ServiceModes)
 	}
 	_, err = a.SaveModes(ctx, s.branchID, []string{"visit"}, s.staff)
 	noErr(t, err)
