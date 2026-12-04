@@ -37,12 +37,16 @@ var businessTypes = map[string][]string{
 	"bakery": {"dessert"},
 	"mart":   {},
 	"other":  {},
-	// the services of the first batch (docs/SERVICE_DESIGN.md §4, Q24)
+	// the services (docs/SERVICE_DESIGN.md §4, Q24; the fourth batch's
+	// photo studios, car washes and timed places)
 	"hair":    {},
 	"nails":   {},
 	"skin":    {},
 	"massage": {},
 	"pet":     {},
+	"photo":   {},
+	"car":     {},
+	"venue":   {},
 	"service": {},
 }
 

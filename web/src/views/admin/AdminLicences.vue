@@ -27,7 +27,7 @@ extend({
   'ad.lc.no_rules': ['还没有要求', 'No rules yet'], 'ad.lc.off': ['未生效', 'Not in force'],
 })
 
-const INDUSTRIES = ['hair', 'nails', 'skin', 'massage', 'pet', 'service']
+const INDUSTRIES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'service']
 const indName = (k: string) => has('su.t.' + k) ? t('su.t.' + k) : k
 const tab = ref<'todo' | 'done' | 'rules'>('todo')
 const list = ref<BranchLicence[]>([]), rules = ref<LicenceRule[]>([]), error = ref(''), busy = ref(false)

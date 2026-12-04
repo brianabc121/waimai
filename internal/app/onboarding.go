@@ -234,14 +234,19 @@ func guideSteps(b *Branch, d guideData, r onboardingRow) (steps, more []GuideSte
 // (docs/BOOKING_DESIGN.md §4.1, docs/SERVICE_DESIGN.md §6): where it is, its
 // pictures, the services, the people and their hours, the booking rules, a
 // first post (when it likes), trying a booking and opening. A store whose
-// services take rooms or beds adds them before the services (nine steps).
+// services take rooms or beds adds them before the services (nine steps);
+// a store of tables charged by the time books no people (§5.10).
 func serviceGuide(b *Branch, d guideData, step func(string, bool, bool) GuideStep, acked func(string) bool) []GuideStep {
 	steps := []GuideStep{step("place", b.Lat != nil, true), step("images", d.hasLogo && d.hasCover, true)}
-	if ind := industryByKey(b.BusinessType); ind != nil && ind.Rooms {
+	ind := industryByKey(b.BusinessType)
+	if ind != nil && ind.Rooms {
 		steps = append(steps, step("rooms", d.rooms, true))
 	}
-	steps = append(steps, step("services", d.services > 0, true), step("people", d.people, true),
-		step("rules", acked("rules"), true), step("post", d.posted, false))
+	steps = append(steps, step("services", d.services > 0, true))
+	if ind == nil || !ind.NoStaff {
+		steps = append(steps, step("people", d.people, true))
+	}
+	steps = append(steps, step("rules", acked("rules"), true), step("post", d.posted, false))
 	try := step("try", d.booked, false)
 	try.Waiting = d.bookedWaiting
 	return append(steps, try, step("open", b.OpenedAt != nil, false))

@@ -565,7 +565,7 @@ func TestJobReportsAndStops(t *testing.T) {
 // The industry a store's jobs open on, from what it said it is.
 func TestIndustryOf(t *testing.T) {
 	for bt, want := range map[string]string{"": "food", "tea": "food", "mart": "retail", "hair": "beauty", "massage": "beauty",
-		"pet": "beauty", "repair": "repair"} {
+		"pet": "beauty", "repair": "repair", "photo": "beauty", "car": "repair", "venue": "food"} {
 		if got := app.IndustryOf(bt); got != want {
 			t.Errorf("%q: %q, want %q", bt, got, want)
 		}

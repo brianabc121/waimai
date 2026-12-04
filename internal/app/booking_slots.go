@@ -160,7 +160,17 @@ func loadBook(ctx context.Context, q Querier, b *Branch, from, to time.Time, ski
 			bk.load[s.staff][d]++
 		}
 	}
-	return bk, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// a table in use is taken until a block from now, or the end it was booked to
+	tables, err := tablesInUse(ctx, q, b.ID, skip)
+	if err != nil {
+		return nil, err
+	}
+	bk.busy = append(bk.busy, tables...)
+	return bk, nil
 }
 
 // at is minute m of the day day (local), however long the day is.

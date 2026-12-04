@@ -69,6 +69,9 @@ type BookingSettings struct {
 	// who booked nothing since gets one "time for your next visit" message
 	// (该来了, docs/BOOKING_DESIGN.md §11; 0: off, the default).
 	ComebackWeeks int `json:"comeback_weeks"`
+	// TimedLate is where a late guest's table time starts (G6): "" the
+	// booked time (迟到照算), "arrival" when the table is opened.
+	TimedLate string `json:"timed_late"`
 }
 
 // Rotation rules (§5.7).
@@ -109,6 +112,9 @@ func (s BookingSettings) normalized() BookingSettings {
 	if s.ExpiredCard != "block" {
 		s.ExpiredCard = ""
 	}
+	if s.TimedLate != "arrival" {
+		s.TimedLate = ""
+	}
 	return s
 }
 
@@ -138,6 +144,8 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("an expired card is told or blocked")
 	case s.ComebackWeeks < 0 || s.ComebackWeeks > 52:
 		return ErrValidation("the reminder is 1 to 52 weeks after a visit, or off")
+	case s.TimedLate != "" && s.TimedLate != "arrival":
+		return ErrValidation("a late guest's time starts at the booking or on arrival")
 	}
 	return nil
 }
@@ -665,6 +673,9 @@ type ResourceKind struct {
 	TidyMin  int    `json:"tidy_min"`
 	Fee      int64  `json:"fee"`
 	Sort     int    `json:"sort"`
+	// Timed makes the kind tables charged by the time used (G6); nil for
+	// rooms booked by the service.
+	Timed *TimedPlan `json:"timed"`
 	// Resources are the rooms of this kind, in order.
 	Resources []Resource `json:"resources"`
 }
@@ -689,7 +700,7 @@ func (r *Resource) fee(k *ResourceKind) int64 {
 }
 
 func loadResourceKinds(ctx context.Context, q Querier, branchID int64) ([]*ResourceKind, error) {
-	rows, err := q.Query(ctx, `SELECT id, name, name_en, capacity, tidy_min, fee, sort FROM resource_kinds
+	rows, err := q.Query(ctx, `SELECT id, name, name_en, capacity, tidy_min, fee, sort, timed FROM resource_kinds
 		WHERE branch_id=$1 AND NOT archived ORDER BY sort, id`, branchID)
 	if err != nil {
 		return nil, err
@@ -698,9 +709,17 @@ func loadResourceKinds(ctx context.Context, q Querier, branchID int64) ([]*Resou
 	byID := map[int64]*ResourceKind{}
 	for rows.Next() {
 		k := &ResourceKind{Resources: []Resource{}}
-		if err := rows.Scan(&k.ID, &k.Name, &k.NameEn, &k.Capacity, &k.TidyMin, &k.Fee, &k.Sort); err != nil {
+		var timed []byte
+		if err := rows.Scan(&k.ID, &k.Name, &k.NameEn, &k.Capacity, &k.TidyMin, &k.Fee, &k.Sort, &timed); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if timed != nil {
+			k.Timed = &TimedPlan{}
+			if err := json.Unmarshal(timed, k.Timed); err != nil {
+				rows.Close()
+				return nil, wrap("timed plan", err)
+			}
 		}
 		out = append(out, k)
 		byID[k.ID] = k
@@ -749,6 +768,20 @@ func (a *App) SaveResourceKind(ctx context.Context, branchID, id int64, in Resou
 	case len(in.Resources) > 100:
 		return 0, ErrValidation("at most 100 rooms of a kind")
 	}
+	var timed []byte
+	if in.Timed != nil {
+		// a table is charged by its time, not by a room fee (G6, G5)
+		if err := in.Timed.clean(); err != nil {
+			return 0, err
+		}
+		if in.Fee != 0 || slices.ContainsFunc(in.Resources, func(r Resource) bool { return r.Fee != nil && *r.Fee != 0 }) {
+			return 0, ErrValidation("a table charged by the time has no room fee")
+		}
+		timed, _ = json.Marshal(in.Timed)
+		for i := range in.Resources {
+			in.Resources[i].Fee = nil
+		}
+	}
 	names := map[string]bool{}
 	for i := range in.Resources {
 		r := &in.Resources[i]
@@ -770,13 +803,13 @@ func (a *App) SaveResourceKind(ctx context.Context, branchID, id int64, in Resou
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		if id == 0 {
-			err = tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, tidy_min, fee, sort)
-				VALUES ($1,$2,$3,$4,$5,$6,(SELECT COALESCE(max(sort), 0) + 1 FROM resource_kinds WHERE branch_id=$1)) RETURNING id`,
-				branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee).Scan(&id)
+			err = tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, tidy_min, fee, timed, sort)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(max(sort), 0) + 1 FROM resource_kinds WHERE branch_id=$1)) RETURNING id`,
+				branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee, timed).Scan(&id)
 		} else {
-			err = tx.QueryRow(ctx, `UPDATE resource_kinds SET name=$3, name_en=$4, capacity=$5, tidy_min=$6, fee=$7
+			err = tx.QueryRow(ctx, `UPDATE resource_kinds SET name=$3, name_en=$4, capacity=$5, tidy_min=$6, fee=$7, timed=$8
 				WHERE id=$1 AND branch_id=$2 AND NOT archived RETURNING id`,
-				id, branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee).Scan(&id)
+				id, branchID, in.Name, in.NameEn, in.Capacity, in.TidyMin, in.Fee, timed).Scan(&id)
 		}
 		if isNoRows(err) {
 			return ErrNotFound
@@ -809,8 +842,13 @@ func (a *App) SaveResourceKind(ctx context.Context, branchID, id int64, in Resou
 			branchID, id, keep); err != nil {
 			return err
 		}
+		if in.Timed != nil {
+			if err := ensureTableService(ctx, tx, branchID, id, in.Name, in.NameEn, *in.Timed); err != nil {
+				return err
+			}
+		}
 		if err := audit(ctx, tx, branchID, 0, actor, "booking.rooms_saved", map[string]any{"kind_id": id, "name": in.Name,
-			"fee": in.Fee, "rooms": len(in.Resources)}); err != nil {
+			"fee": in.Fee, "rooms": len(in.Resources), "timed": in.Timed}); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, Event{BranchID: branchID}); err != nil {

@@ -1204,7 +1204,7 @@ var StarterSets = []starterSet{
 		Templates: []string{"nail_length", "nail_extras"}},
 	{Key: "pet", Icon: "🐕", Name: starterText{"宠物美容", "Pet grooming"}, Types: []string{"pet"},
 		Templates: []string{"pet_size", "pet_extras"}},
-	{Key: "carwash", Icon: "🚗", Name: starterText{"洗车", "Car wash"}, Types: []string{"carwash"},
+	{Key: "carwash", Icon: "🚗", Name: starterText{"洗车", "Car wash"}, Types: []string{"car"},
 		Templates: []string{"car_type", "car_extras"}},
 }
 

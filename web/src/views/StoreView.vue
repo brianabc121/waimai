@@ -76,7 +76,7 @@ const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vu
 const modes = computed(() => store.value?.branch.service_modes ?? [])
 const svcOn = computed(() => modes.value.includes('visit'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
-const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'service']
+const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'service']
 const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' ? 'svc' : '')
 const onSvc = computed(() => svcOn.value && (!goodsOn.value || (side.value || (SERVICE_TYPES.includes(store.value?.branch.business_type ?? '') ? 'svc' : 'goods')) === 'svc'))
 const feedDot = ref(false)

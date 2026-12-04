@@ -15,9 +15,12 @@ import (
 // a foot spa with rooms and beds, made from the industry's examples, that
 // takes walk-ins in the queue and asks its guests the health questions. Each
 // has a person who signs in to the work app ("my day") and a booking tomorrow.
+// And a billiard hall whose tables are charged by the time (§5.10), one of
+// them open now with drinks on it.
 func seedServiceStores(ctx context.Context, a *app.App) {
 	seedSalon(ctx, a)
 	seedSpa(ctx, a)
+	seedPool(ctx, a)
 }
 
 // serviceStore opens a store that only takes bookings; false when it is there already.
@@ -161,5 +164,44 @@ func seedSpa(ctx context.Context, a *app.App) {
 		Start: tomorrowAt(15, 0), CustomerName: "Grace", Lines: []app.ServiceLineInput{{Guest: 1, ItemID: first}}})
 	if err != nil {
 		log.Printf("spa: no booking tomorrow: %v", err)
+	}
+}
+
+func seedPool(ctx context.Context, a *app.App) {
+	bid, ok := serviceStore(ctx, a, "pool", "马卡蒂台球俱乐部", "Makati Cue Club", "owner12", "venue",
+		"12 Kalayaan Ave, Makati", 14.5650, 121.0300)
+	if !ok {
+		return
+	}
+	sys := app.Actor{Type: "system"}
+	// the industry's examples: six billiard tables by the half hour, three karaoke rooms by the hour
+	_, err := a.AddServiceExamples(ctx, bid, "rooms", sys)
+	must(err)
+	cat, err := a.SaveCategory(ctx, bid, 0, app.CategoryInput{Name: "饮料零食", NameEn: "Drinks and snacks"})
+	must(err)
+	var cola int64
+	for _, g := range []struct {
+		name, en string
+		price    int64
+	}{{"可乐", "Cola", 6000}, {"啤酒", "Beer", 9000}, {"薯片", "Chips", 5000}} {
+		id, err := a.SaveItem(ctx, bid, 0, app.ItemInput{CategoryID: cat, Name: g.name, NameEn: g.en, Price: g.price, Published: true})
+		must(err)
+		if cola == 0 {
+			cola = id
+		}
+	}
+	// table 1 has been playing since a moment ago, with two colas
+	var table int64
+	must(a.DB.QueryRow(ctx, `SELECT r.id FROM resources r JOIN resource_kinds k ON k.id = r.kind_id
+		WHERE r.branch_id=$1 AND k.timed IS NOT NULL ORDER BY k.sort, r.sort LIMIT 1`, bid).Scan(&table))
+	out, err := a.OpenVenueTable(ctx, bid, fmt.Sprintf("seed-pool-%d", time.Now().UnixNano()), app.OpenVenueInput{ResourceID: table, Guests: 2}, sys)
+	if err != nil {
+		log.Printf("pool: no table open: %v", err)
+		return
+	}
+	o, err := a.GetOrder(ctx, out.OrderID)
+	must(err)
+	if err := a.AddToService(ctx, o.ID, app.ServiceAddInput{Goods: []app.QuoteLineInput{{ItemID: cola, Qty: 2}}, ExpectedVersion: o.Version}, sys); err != nil {
+		log.Printf("pool: no drinks: %v", err)
 	}
 }

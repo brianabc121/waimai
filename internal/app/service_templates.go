@@ -13,7 +13,9 @@ import (
 // calls its people, which rules it starts with and the examples the getting
 // started list adds with one tap. They are only defaults: the owner changes
 // everything in the settings. The first batch opens the five beauty kinds and
-// "other services" (Q24); the rest come with their own building blocks.
+// "other services" (Q24); the rest come with their own building blocks: the
+// fourth brings photo studios, car washes and timed places (billiards,
+// karaoke, courts).
 
 type sampleService struct {
 	Name     starterText
@@ -34,6 +36,8 @@ type sampleRoomKind struct {
 	Fee      int64
 	Count    int
 	Prefix   string
+	// Timed: its tables are charged by the time used (§5.10, G6).
+	Timed *TimedPlan
 }
 
 type serviceIndustry struct {
@@ -41,8 +45,10 @@ type serviceIndustry struct {
 	Word       starterText
 	GenderPick bool
 	RoomPick   bool
-	// Rooms: the getting started list asks for rooms and beds first.
-	Rooms bool
+	// Rooms: the getting started list asks for rooms and beds first;
+	// NoStaff: nobody is booked (a table is), so it asks for no people.
+	Rooms   bool
+	NoStaff bool
 	// Rotation is the industry's rule for guests nobody asked for (§5.7);
 	// Minors: a guest under 18 comes with a parent (§9).
 	Rotation  string
@@ -92,12 +98,39 @@ var serviceIndustries = []serviceIndustry{
 			{Name: starterText{"洗澡", "Bath"}, Price: 50000, Do: 60, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
 			{Name: starterText{"美容造型", "Full groom"}, Price: 90000, Do: 90, Buffer: 10, Online: true, Room: true, Template: []string{"pet_size", "pet_extras"}},
 		}},
+	{Key: "photo", Word: starterText{"摄影师", "Photographer"}, Rooms: true, Rotation: RotFewestAny,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"影棚", "Studio"}, Capacity: 3, Count: 1, Prefix: ""}},
+		// a portrait is make-up then the shoot: two services one after the
+		// other in one booking, each with its own person
+		Services: []sampleService{
+			{Name: starterText{"证件照", "ID photo"}, Price: 15000, Do: 20, Online: true, Room: true},
+			{Name: starterText{"写真化妆", "Make-up for a portrait"}, Price: 50000, Do: 60, Online: true},
+			{Name: starterText{"写真拍摄", "Portrait shoot"}, Price: 150000, Do: 120, Buffer: 10, Online: true, Room: true},
+		}},
+	{Key: "car", Word: starterText{"师傅", "Technician"}, Rooms: true, Rotation: RotFewestAny,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"洗车工位", "Wash bay"}, Capacity: 1, Count: 2, Prefix: ""}},
+		Services: []sampleService{
+			{Name: starterText{"普洗", "Basic wash"}, Price: 25000, Do: 30, Online: true, Room: true, Template: []string{"car_type", "car_extras"}},
+			{Name: starterText{"打蜡", "Wax"}, Price: 80000, Do: 60, Online: true, Room: true, Template: []string{"car_type"}},
+		}},
+	// billiards and karaoke: a table is booked, nobody; the time is charged
+	// in blocks (G6) and drinks are goods on the same order
+	{Key: "venue", Word: starterText{"服务人员", "Staff"}, Rooms: true, NoStaff: true, Rotation: RotFewestAny,
+		RoomKinds: []sampleRoomKind{
+			{Name: starterText{"台球桌", "Billiard table"}, Capacity: 4, Count: 6, Prefix: "",
+				Timed: &TimedPlan{BlockMin: 30, Price: 9000, PeakPrice: 12000, GraceMin: 5, MinBlocks: 1,
+					Peaks: []PeakSpan{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "18:00", To: "02:00"}}}},
+			{Name: starterText{"小包厢", "Small karaoke room"}, Capacity: 6, Count: 3, Prefix: "K",
+				Timed: &TimedPlan{BlockMin: 60, Price: 30000, PeakPrice: 45000, GraceMin: 10, MinBlocks: 2,
+					Peaks: []PeakSpan{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "19:00", To: "02:00"}},
+					Label: "包厢费", LabelEn: "Room fee"}},
+		}},
 	{Key: "service", Word: starterText{"服务人员", "Staff"}, Rotation: RotFewestAny},
 }
 
-// ServiceTypes are the business types that sell services in the first batch,
-// in the order the sign-up page lists them.
-var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "service"}
+// ServiceTypes are the business types that sell services, in the order the
+// sign-up page lists them.
+var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "photo", "car", "venue", "service"}
 
 func industryByKey(key string) *serviceIndustry {
 	for i := range serviceIndustries {
@@ -116,6 +149,7 @@ type ServiceIndustry struct {
 	GenderPick bool     `json:"gender_pick"`
 	RoomPick   bool     `json:"room_pick"`
 	Rooms      bool     `json:"rooms"`
+	NoStaff    bool     `json:"no_staff,omitempty"`
 	Levels     []string `json:"levels"`
 	RoomKinds  []string `json:"room_kinds"`
 	Services   []string `json:"services"`
@@ -139,7 +173,7 @@ func industryIn(businessType, lang string) *ServiceIndustry {
 		return t.En
 	}
 	out := &ServiceIndustry{Key: ind.Key, StaffWord: pick(ind.Word), GenderPick: ind.GenderPick, RoomPick: ind.RoomPick,
-		Rooms: ind.Rooms, Levels: []string{}, RoomKinds: []string{}, Services: []string{}}
+		Rooms: ind.Rooms, NoStaff: ind.NoStaff, Levels: []string{}, RoomKinds: []string{}, Services: []string{}}
 	for _, l := range ind.Levels {
 		out.Levels = append(out.Levels, pick(l))
 	}
@@ -201,10 +235,24 @@ func (a *App) AddServiceExamples(ctx context.Context, branchID int64, what strin
 		case "rooms":
 			for i, k := range ind.RoomKinds {
 				nm, en := name(k.Name)
+				var plan *TimedPlan
+				var timed []byte
+				if k.Timed != nil {
+					p := *k.Timed
+					p.Peaks = slices.Clone(p.Peaks)
+					if !zh {
+						p.Label, p.LabelEn = p.LabelEn, ""
+					}
+					if err := p.clean(); err != nil {
+						return err
+					}
+					plan = &p
+					timed, _ = json.Marshal(plan)
+				}
 				var kindID int64
-				err := tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, fee, sort)
-					SELECT $1, $2, $3, $4, $5, $6 WHERE NOT EXISTS (SELECT 1 FROM resource_kinds WHERE branch_id=$1 AND name=$2 AND NOT archived)
-					RETURNING id`, branchID, nm, en, k.Capacity, k.Fee, i).Scan(&kindID)
+				err := tx.QueryRow(ctx, `INSERT INTO resource_kinds (branch_id, name, name_en, capacity, fee, sort, timed)
+					SELECT $1, $2, $3, $4, $5, $6, $7 WHERE NOT EXISTS (SELECT 1 FROM resource_kinds WHERE branch_id=$1 AND name=$2 AND NOT archived)
+					RETURNING id`, branchID, nm, en, k.Capacity, k.Fee, i, timed).Scan(&kindID)
 				if isNoRows(err) {
 					continue
 				}
@@ -219,6 +267,11 @@ func (a *App) AddServiceExamples(ctx context.Context, branchID int64, what strin
 					}
 					if _, err := tx.Exec(ctx, `INSERT INTO resources (branch_id, kind_id, name, sort) VALUES ($1,$2,$3,$4)`,
 						branchID, kindID, label, j); err != nil {
+						return err
+					}
+				}
+				if plan != nil {
+					if err := ensureTableService(ctx, tx, branchID, kindID, nm, en, *plan); err != nil {
 						return err
 					}
 				}

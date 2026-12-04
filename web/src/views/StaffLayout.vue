@@ -25,6 +25,7 @@ import { intentName } from '../assist'
 import '../brands'
 import '../stored'
 import '../packs'
+import './service/venue'
 import '../cardSends'
 import { postBadge, postsNew } from '../posts'
 import { deskBadge } from '../groups'
@@ -60,7 +61,7 @@ const GOODS_PAGES = ['/merchant/order/dine', '/merchant/order/delivery', '/merch
   '/merchant/voids', '/merchant/tables', '/kitchen', '/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats', '/merchant/addresses', '/merchant/bills']
 const goodsPage = (path: string) => GOODS_PAGES.some(x => path === x || path.startsWith(x + '/'))
 // and the pages of service orders (§8.2), for a store that sells services
-const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/merchant/booking', '/merchant/schedule', '/merchant/packs', '/merchant/commission']
+const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/merchant/venues', '/merchant/booking', '/merchant/schedule', '/merchant/packs', '/merchant/commission']
 const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path.startsWith(x + '/'))
 const show = (path: string) => {
   if (hireOnly.value && !hireOnlyPage(path)) return false
@@ -96,7 +97,7 @@ const showPlatform = computed(() => show('/merchant/order/platform') && !!curren
 // Menu groups with pages under them fold; all start folded except the one the
 // open page is in, which opens by itself.
 const groupPages: Record<string, string[]> = {
-  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/booking', '/merchant/schedule'],
+  pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
   dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
@@ -306,6 +307,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           </div>
           <template v-if="isOpen('svc')">
             <router-link to="/merchant/service-desk" class="navsub" data-testid="nav-service-desk">{{ t('bk.dk.title') }}</router-link>
+            <router-link v-if="currentRole()?.tables" to="/merchant/venues" class="navsub" data-testid="nav-venues">{{ t('vn.nav') }}</router-link>
             <router-link to="/merchant/booking" class="navsub" data-testid="nav-booking">{{ t('bk.cal.nav') }}</router-link>
             <router-link to="/merchant/schedule" class="navsub" data-testid="nav-schedule">{{ t('bk.sch.nav') }}</router-link>
           </template>

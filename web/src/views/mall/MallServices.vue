@@ -14,7 +14,7 @@ import '../service/svcStrings2'
 import '../signup/signupStrings'
 
 const props = defineProps<{ loc: MallLoc }>()
-const INDUSTRIES = ['', 'hair', 'nails', 'skin', 'massage', 'pet']
+const INDUSTRIES = ['', 'hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue']
 const industry = ref(''), list = ref<MallService[] | null>(null), failed = ref(false)
 let seq = 0
 async function load() {

@@ -197,6 +197,10 @@ func (a *App) SaveItem(ctx context.Context, branchID, id int64, in ItemInput) (i
 		if err := cleanServiceSpec(in.Service); err != nil {
 			return 0, err
 		}
+		// a table's time is charged by its kind's plan (G6), the service itself is free
+		if in.Service.BookShape == ShapeTimed && in.Price != 0 {
+			return 0, ErrValidation("a table's price is its kind's time plan: the service is 0")
+		}
 	}
 	for _, g := range in.Groups {
 		if strings.TrimSpace(g.Name) == "" || len(g.Options) == 0 {

@@ -60,6 +60,9 @@ type svcLine struct {
 	resKindID *int64 // the kind of room the guest asked for (fee lines: the room's kind)
 	resID     *int64
 	extends   *int64 // 加钟: the line it makes longer (G3)
+	// timed: a line of a booked table's estimate (G6), written with the
+	// table's planned stretch (planSeg), not as a line of its own
+	timed bool
 }
 
 // System options a service line may carry (BK2, G2), as LineOption.System.
@@ -163,6 +166,20 @@ func pricePlan(ctx context.Context, q Querier, b *Branch, bk *bookBook, plan []*
 		if p.res != nil && p.sharedWith < 0 && p.fee > 0 {
 			rid, kid := p.res.ID, p.kind.ID
 			out = append(out, svcLine{QuoteLine: roomFeeLine(p.kind, p.res, p.fee), kind: ItemFee, plan: p, resID: &rid, resKindID: &kid})
+		}
+	}
+	// a booked table: the estimate of its time (G6), the booked stretch cut into blocks
+	for _, p := range plan {
+		if p.item.Service.BookShape != ShapeTimed {
+			continue
+		}
+		if p.res == nil || p.kind == nil || p.kind.Timed == nil {
+			return nil, errNoSuchService
+		}
+		rid, kid := p.res.ID, p.kind.ID
+		_, _, lines := timedQuote(*p.kind.Timed, p.start, p.end, b.location())
+		for _, ql := range lines {
+			out = append(out, svcLine{QuoteLine: ql, kind: ItemFee, plan: p, resID: &rid, resKindID: &kid, timed: true})
 		}
 	}
 	return out, nil
@@ -427,6 +444,9 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 	byPlan := map[*planLine]int64{}
 	var fee int64
 	for i, l := range lines {
+		if l.timed {
+			continue // planSeg writes it with its stretch
+		}
 		itemID := l.ItemID
 		if l.kind == ItemFee {
 			if fee == 0 {
@@ -483,6 +503,11 @@ func insertSvcLines(ctx context.Context, tx pgx.Tx, b *Branch, orderID, batchID 
 		}
 		if err := insertBusy(ctx, tx, b.ID, byPlan[l.plan], l.plan.busy, forced); err != nil {
 			return nil, err
+		}
+		if p := l.plan; p.item.Service.BookShape == ShapeTimed {
+			if err := planSeg(ctx, tx, b, orderID, byPlan[p], batchID, p.kind, p.res, p.start, p.end); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return ids, nil
@@ -879,6 +904,12 @@ func (a *App) book(ctx context.Context, tx pgx.Tx, b *Branch, br *Brand, in *Boo
 	}
 	if err := linkBookingCards(ctx, tx, b, orderID, phone, in.Start, lines, ids); err != nil {
 		return 0, err
+	}
+	// a walk-in's table starts its time now (开台)
+	if status == SvcArrived {
+		if err := startTimed(ctx, tx, b, orderID, actor); err != nil {
+			return 0, err
+		}
 	}
 	if in.Minors && !b.booking().MinorsParent {
 		in.Minors = false

@@ -147,8 +147,9 @@ function check1(): string {
 
 // ---- the second screen ----
 // The industry (docs/OPEN_HIRING_DESIGN.md §4.3): food has its kinds (the
-// mall's defaults by them), retail is "mart", any other is its own code.
-const FOOD_TYPES = ['quick', 'full', 'tea', 'bakery', 'other'] as const
+// mall's defaults by them; billiards and karaoke sign up here too), retail
+// is "mart", any other is its own code.
+const FOOD_TYPES = ['quick', 'full', 'tea', 'bakery', 'venue', 'other'] as const
 // The ways of selling, in two groups (docs/ORDER_KIND_DESIGN.md §9): goods,
 // and services; both can be ticked. Only hiring stands alone.
 const MODES = [
@@ -163,7 +164,11 @@ const MODE_GROUPS = ['goods', 'service', 'hire'] as const
 // industries that sell services by default (§9): a hair or beauty place takes bookings
 const SERVICE_INDS = ['beauty']
 // a beauty place says which (docs/SERVICE_DESIGN.md §4): its staff's word, examples and rules follow
-const BEAUTY_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet'] as const
+const BEAUTY_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo'] as const
+// a repair business may be a car wash
+const REPAIR_TYPES = ['repair', 'car'] as const
+// kinds of store that take bookings, whatever their industry
+const SERVICE_TYPES: readonly string[] = [...BEAUTY_TYPES, 'car', 'venue']
 // from the jobs channel: a business that only hires, to start with
 const forJobs = from === 'jobs'
 const store = ref(''), type = ref(''), modes = ref<string[]>(forJobs ? ['hire'] : ['delivery', 'pickup'])
@@ -173,11 +178,18 @@ const industries = computed(() => hireTree.value ? hireTree.value.industries.fil
 const allInds = ref(false)
 const indsShown = computed(() => allInds.value || industries.value.indexOf(ind.value) >= 7 ? industries.value : industries.value.slice(0, 7))
 function pickInd(i: string) {
-  // the default ways of selling follow the industry, until the owner picks them
-  if (!modesTouched.value && !hireOnly.value) modes.value = SERVICE_INDS.includes(i) ? ['visit'] : ['delivery', 'pickup']
   ind.value = i
   type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'beauty' ? (BEAUTY_TYPES.includes(type.value as any) ? type.value : 'hair')
-    : i === 'retail' ? 'mart' : i
+    : i === 'repair' ? (REPAIR_TYPES.includes(type.value as any) ? type.value : 'repair') : i === 'retail' ? 'mart' : i
+  followModes()
+}
+function pickType(k: string) {
+  type.value = k
+  followModes()
+}
+// the default ways of selling follow the industry and the kind, until the owner picks them
+function followModes() {
+  if (!modesTouched.value && !hireOnly.value) modes.value = SERVICE_INDS.includes(ind.value) || SERVICE_TYPES.includes(type.value) ? ['visit'] : ['delivery', 'pickup']
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
 const modesTouched = ref(false)
@@ -390,13 +402,10 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
                 <span>{{ indName(i) }}</span></button>
               <button v-if="indsShown.length < industries.length" type="button" class="su-ind more" data-testid="su-ind-more" @click="allInds = true">{{ t('su.ind_more', { n: industries.length - indsShown.length }) }}</button>
             </div>
-            <div v-if="ind === 'food'" class="su-chips" role="radiogroup">
-              <button v-for="k in FOOD_TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
-                :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
-            </div>
-            <div v-if="ind === 'beauty'" class="su-chips" role="radiogroup">
-              <button v-for="k in BEAUTY_TYPES" :key="k" type="button" role="radio" :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
-                :data-testid="'su-type-' + k" @click="type = k">{{ t('su.t.' + k) }}</button>
+            <div v-if="ind === 'food' || ind === 'beauty' || ind === 'repair'" class="su-chips" role="radiogroup">
+              <button v-for="k in (ind === 'food' ? FOOD_TYPES : ind === 'beauty' ? BEAUTY_TYPES : REPAIR_TYPES)" :key="k" type="button" role="radio"
+                :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
+                :data-testid="'su-type-' + k" @click="pickType(k)">{{ t('su.t.' + k) }}</button>
             </div>
           </div>
           <div class="su-field"><span>{{ t('su.modes') }}</span>

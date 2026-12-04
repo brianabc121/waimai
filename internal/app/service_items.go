@@ -39,6 +39,9 @@ type ServiceSpec struct {
 	// RoomKinds are the kinds of room it can use, the first taken unless the
 	// guest picks; none = it takes no room.
 	RoomKinds []int64 `json:"room_kinds"`
+	// BookShape is how it is booked: slot (a time with people), timed (a
+	// stretch of a table charged by the time used, G6), class (a seat).
+	BookShape string `json:"book_shape"`
 }
 
 type LevelPrice struct {
@@ -152,6 +155,19 @@ func cleanServiceSpec(s *ServiceSpec) error {
 	case len(s.LevelPrices) > 10 || len(s.StaffIDs) > 200 || len(s.RoomKinds) > 10:
 		return ErrValidation("too many levels, people or kinds of room")
 	}
+	if s.BookShape == "" {
+		s.BookShape = ShapeSlot
+	}
+	switch s.BookShape {
+	case ShapeSlot:
+	case ShapeTimed:
+		// a table: no one serves, the time is charged by the table's plan
+		if s.StaffNeed != 0 || len(s.RoomKinds) == 0 || len(s.LevelPrices) > 0 || s.PriceFrom {
+			return ErrValidation("a table takes a kind of table and no people")
+		}
+	default:
+		return ErrValidation("a service is booked by time or as a table")
+	}
 	for _, lp := range s.LevelPrices {
 		if lp.Price < 0 || lp.Price > 100000000 {
 			return ErrValidation("a level's price is out of range")
@@ -164,8 +180,8 @@ func cleanServiceSpec(s *ServiceSpec) error {
 func saveServiceSpec(ctx context.Context, tx pgx.Tx, branchID, itemID int64, s *ServiceSpec) error {
 	if _, err := tx.Exec(ctx, `UPDATE menu_items SET kind='service', dur_do=$2, dur_wait=$3, dur_do2=$4, buffer_min=$5,
 		online_bookable=$6, price_from=$7, staff_need=$8, chosen_fee=$9, needs_prep=false, stock_qty=NULL,
-		delivery_available=false, pickup_available=false, dine_in_available=false WHERE id=$1`,
-		itemID, s.DurDo, s.DurWait, s.DurDo2, s.Buffer, s.OnlineBookable, s.PriceFrom, s.StaffNeed, s.ChosenFee); err != nil {
+		delivery_available=false, pickup_available=false, dine_in_available=false, book_shape=$10 WHERE id=$1`,
+		itemID, s.DurDo, s.DurWait, s.DurDo2, s.Buffer, s.OnlineBookable, s.PriceFrom, s.StaffNeed, s.ChosenFee, s.BookShape); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM item_level_prices WHERE item_id=$1`, itemID); err != nil {
@@ -221,7 +237,8 @@ func clearServiceSpec(ctx context.Context, tx pgx.Tx, itemID int64) error {
 		return nil
 	}
 	for _, q := range []string{
-		`UPDATE menu_items SET kind='goods', dur_do=0, dur_wait=0, dur_do2=0, buffer_min=0, price_from=false, chosen_fee=NULL WHERE id=$1`,
+		`UPDATE menu_items SET kind='goods', dur_do=0, dur_wait=0, dur_do2=0, buffer_min=0, price_from=false, chosen_fee=NULL,
+			book_shape='slot' WHERE id=$1`,
 		`DELETE FROM item_level_prices WHERE item_id=$1`,
 		`DELETE FROM item_staff WHERE item_id=$1`,
 		`DELETE FROM menu_item_resource_kinds WHERE item_id=$1`,

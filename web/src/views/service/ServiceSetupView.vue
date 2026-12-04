@@ -6,11 +6,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { del, get, post, put } from '../../api'
 import { money, pick, t, toMinor } from '../../i18n'
-import { can, currentRole, session } from '../../session'
-import { addDays, parseSpans, spanText, todayIn, type BookingSetup, type ResourceKind, type ServiceStaff, type Span, type StaffLevel } from '../../service'
+import { can, currentRole, reloadUser, session } from '../../session'
+import { addDays, parseSpans, spanText, todayIn, type BookingSetup, type ResourceKind, type ServiceStaff, type Span, type StaffLevel, type TimedPlan } from '../../service'
 import type { StaffMember } from '../../types'
 import FormsEditor from './FormsEditor.vue'
 import LicenceForm from './LicenceForm.vue'
+import TimedPlanForm from './TimedPlanForm.vue'
+import { planLine } from './venue'
 import './svcStrings2'
 import '../../packs'
 
@@ -109,8 +111,15 @@ async function examples(what: 'levels' | 'rooms' | 'services') {
 // ---- rooms ----
 const kind = ref<(ResourceKind & { feeText: string }) | null>(null)
 function editKind(k?: ResourceKind) {
-  kind.value = k ? { ...k, resources: k.resources.map(r => ({ ...r })), feeText: String(k.fee / 100) }
-    : { id: 0, name: '', name_en: '', capacity: 1, tidy_min: 10, fee: 0, sort: kinds.value.length, resources: [], feeText: '0' }
+  kind.value = k ? { ...k, resources: k.resources.map(r => ({ ...r })), feeText: String(k.fee / 100), timed: k.timed ? JSON.parse(JSON.stringify(k.timed)) : null }
+    : { id: 0, name: '', name_en: '', capacity: 1, tidy_min: 10, fee: 0, sort: kinds.value.length, resources: [], feeText: '0', timed: null }
+}
+// a kind of table charged by the time used (台球、KTV、球场, G6)
+const NEW_PLAN: TimedPlan = { block_min: 30, price: 0, peak_price: 0, peaks: [], grace_min: 5, min_blocks: 1, label: '', label_en: '' }
+function toggleTimed(on: boolean) {
+  if (!kind.value) return
+  kind.value.timed = on ? JSON.parse(JSON.stringify(NEW_PLAN)) : null
+  if (on) { kind.value.feeText = '0'; kind.value.tidy_min = 0; kind.value.resources.forEach(r => { r.fee = null }) }
 }
 function addRoom() { kind.value?.resources.push({ id: 0, kind_id: kind.value.id, name: '', fee: null, online: true, active: true, color: '', sort: kind.value.resources.length }) }
 async function saveKind() {
@@ -121,6 +130,8 @@ async function saveKind() {
     if (k.id) await put(`${base.value}/rooms/${k.id}`, body)
     else await post(`${base.value}/rooms`, body)
     kind.value = null; done()
+    // the tables page shows once there are tables charged by the time
+    if (body.timed) void reloadUser()
   } catch (x) { fail(x) }
 }
 async function dropKind(k: ResourceKind) {
@@ -224,7 +235,8 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
         <div class="ox-grid">
           <div v-for="k in kinds" :key="k.id" class="ox-card" data-testid="sch-kind">
             <b>{{ pick(k.name, k.name_en) }}</b>
-            <div class="muted small">{{ t('bk.sch.kind_line', { cap: k.capacity, tidy: k.tidy_min, fee: m(k.fee) }) }}</div>
+            <div v-if="k.timed" class="muted small" data-testid="sch-kind-timed">{{ planLine(k.timed, cur) }}</div>
+            <div v-else class="muted small">{{ t('bk.sch.kind_line', { cap: k.capacity, tidy: k.tidy_min, fee: m(k.fee) }) }}</div>
             <div class="small">{{ k.resources.map(r => r.name + (r.fee !== null ? ' ' + roomFee(k, r.fee) : '') + (r.online ? '' : ' (' + t('bk.sch.desk_only') + ')') + (r.active ? '' : ' (' + t('bk.sch.paused') + ')')).join(' · ') }}</div>
             <div v-if="mayRules" class="ox-ops"><button class="op red" @click="editKind(k)">{{ t('bk.edit') }}</button><button class="op bad" @click="dropKind(k)">{{ t('bk.remove') }}</button></div>
           </div>
@@ -258,6 +270,7 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <label class="chk"><input v-model="rules.chosen_counts" type="checkbox" /> {{ t('bk.dk.chosen_counts') }}</label>
           <label class="chk"><input v-model="rules.minors_parent" type="checkbox" data-testid="sch-minors" /> {{ t('bk.r.minors') }}</label>
           <label>{{ t('bk.r.expired_card') }}<select v-model="rules.expired_card"><option value="">{{ t('bk.r.expired_tell') }}</option><option value="block">{{ t('bk.r.expired_block') }}</option></select></label>
+          <label v-if="kinds.some(k => k.timed)">{{ t('vn.late') }}<select v-model="rules.timed_late" data-testid="sch-timed-late"><option value="">{{ t('vn.late_booked') }}</option><option value="arrival">{{ t('vn.late_arrival') }}</option></select></label>
           <label class="wide">{{ t('bk.r.notice') }}<textarea v-model="rules.notice" rows="3" maxlength="500" :placeholder="t('bk.r.notice_ph')"></textarea></label>
           <div class="wide ox-acts"><span class="grow"></span><button class="btn primary" :disabled="!mayRules" data-testid="sch-rules-save" @click="saveRules">{{ t('bk.save') }}</button></div>
         </div>
@@ -292,12 +305,15 @@ const ROTATIONS = ['', 'free_longest', 'fewest_any', 'fixed', 'off']
           <label>English<input v-model="kind.name_en" /></label>
           <label>{{ t('bk.sch.capacity') }}<input v-model.number="kind.capacity" type="number" min="1" max="9" /></label>
           <label>{{ t('bk.sch.tidy') }}<input v-model.number="kind.tidy_min" type="number" min="0" max="120" /></label>
-          <label>{{ t('bk.sch.fee') }}<input v-model="kind.feeText" inputmode="decimal" data-testid="sch-kind-fee" /></label>
+          <label class="chk"><input :checked="!!kind.timed" type="checkbox" data-testid="sch-kind-timed-on" @change="toggleTimed(($event.target as HTMLInputElement).checked)" /> {{ t('vn.timed_on') }}</label>
+          <label v-if="!kind.timed">{{ t('bk.sch.fee') }}<input v-model="kind.feeText" inputmode="decimal" data-testid="sch-kind-fee" /></label>
         </div>
+        <TimedPlanForm v-if="kind.timed" :plan="kind.timed" :currency="cur" />
         <h3>{{ t('bk.sch.rooms') }}</h3>
         <div v-for="(r, i) in kind.resources" :key="i" class="room">
           <input v-model="r.name" :placeholder="t('bk.sch.room_name')" data-testid="sch-room-name" />
-          <input :value="r.fee === null ? '' : r.fee / 100" :placeholder="t('bk.sch.room_fee')" inputmode="decimal" @input="r.fee = ($event.target as HTMLInputElement).value === '' ? null : toMinor(($event.target as HTMLInputElement).value)" />
+          <input v-if="!kind.timed" :value="r.fee === null ? '' : r.fee / 100" :placeholder="t('bk.sch.room_fee')" inputmode="decimal" @input="r.fee = ($event.target as HTMLInputElement).value === '' ? null : toMinor(($event.target as HTMLInputElement).value)" />
+          <span v-else></span>
           <label class="small"><input v-model="r.online" type="checkbox" /> {{ t('bk.sch.online_short') }}</label>
           <label class="small"><input v-model="r.active" type="checkbox" /> {{ t('bk.sch.in_use') }}</label>
         </div>

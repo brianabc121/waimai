@@ -159,6 +159,7 @@ export const router = createRouter({
         { path: 'booking', component: () => import('./views/service/ServiceCalendar.vue') },
         // the desk: who is next, the rooms, the guests waiting (排钟板, docs/SERVICE_DESIGN.md §5.7)
         { path: 'service-desk', component: () => import('./views/service/ServiceDeskView.vue') },
+        { path: 'venues', component: () => import('./views/service/VenueView.vue') },
         { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },
