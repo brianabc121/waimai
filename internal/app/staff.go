@@ -14,6 +14,10 @@ const (
 	PostStation = "station" // one kitchen station
 	PostPacking = "packing" // the packing counter
 	PostRider   = "rider"   // may be assigned deliveries
+	// a parcel store's warehouse (take in, pack, load) and pickup point
+	// (arrivals, shelves, pickup), docs/PARCEL_DESIGN.md §5.6
+	PostWarehouse = "warehouse"
+	PostPickup    = "pickup_point"
 )
 
 // Post is one job a staff member does in a branch.
@@ -69,7 +73,7 @@ func openDeliveries(ctx context.Context, tx pgx.Tx, userID, branchID int64) (int
 // taken away while they still carry deliveries.
 func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []PostInput) error {
 	var stations []int64
-	packing, rider := false, false
+	packing, rider, warehouse, point := false, false, false, false
 	for _, p := range posts {
 		switch p.Kind {
 		case PostStation:
@@ -83,6 +87,10 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 			packing = true
 		case PostRider:
 			rider = true
+		case PostWarehouse:
+			warehouse = true
+		case PostPickup:
+			point = true
 		default:
 			return ErrValidation("unknown post")
 		}
@@ -120,7 +128,7 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 			return err
 		}
 	}
-	for kind, on := range map[string]bool{PostPacking: packing, PostRider: rider} {
+	for kind, on := range map[string]bool{PostPacking: packing, PostRider: rider, PostWarehouse: warehouse, PostPickup: point} {
 		if !on {
 			continue
 		}

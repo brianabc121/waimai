@@ -216,7 +216,8 @@ var (
 	pDesign       = need(app.PermStoreDesign)
 	pImage        = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermPostWrite)
 	// a ticket to upload gives nothing by itself: what is done with the file is checked where it is used
-	pUpload      = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermChatReply, app.PermSupport, app.PermPostWrite)
+	pUpload = need(app.PermMenuEdit, app.PermStoreDesign, app.PermSettings, app.PermMall, app.PermChatReply, app.PermSupport, app.PermPostWrite,
+		app.PermParcelInbound, app.PermParcelPack, needWarehouse)
 	pPromo       = need(app.PermPromo)
 	pMall        = need(app.PermMall)
 	pCash        = need(app.PermCash)
@@ -260,7 +261,7 @@ func permError(c *gin.Context, branchID int64, perms []string) error {
 	// counter does (docs/STAFF_ACCESS_DESIGN.md §5.4).
 	if u.Entry == app.EntryWork {
 		for _, p := range perms {
-			if p == needAny || p == needKitchen && u.InStore(branchID) {
+			if p == needAny || p == needKitchen && u.InStore(branchID) || holdsPost(u, branchID, p) {
 				return nil
 			}
 		}
@@ -274,6 +275,7 @@ func permError(c *gin.Context, branchID int64, perms []string) error {
 		case p == needAny,
 			p == "owner" && role == "owner",
 			p == needKitchen && u.InStore(branchID),
+			holdsPost(u, branchID, p),
 			u.Can(branchID, p):
 			return nil
 		}
@@ -285,6 +287,18 @@ func permError(c *gin.Context, branchID int64, perms []string) error {
 }
 
 var errForbidden = app.Err(http.StatusForbidden, "FORBIDDEN", "your role cannot do this")
+
+// holdsPost says p is a post word (the warehouse or the pickup point of a
+// parcel store) and the user holds that post in the branch.
+func holdsPost(u *app.User, branchID int64, p string) bool {
+	switch p {
+	case needWarehouse:
+		return u.HasPost(branchID, app.PostWarehouse)
+	case needPoint:
+		return u.HasPost(branchID, app.PostPickup)
+	}
+	return false
+}
 
 // branchScope reads :bid and checks the role.
 func branchScope(c *gin.Context, perms []string) (int64, bool) {
@@ -649,6 +663,7 @@ func (s *Server) Router() *gin.Engine {
 	s.optionTemplateRoutes(auth, admin)
 	s.serviceRoutes(api, auth)
 	s.serviceDeskRoutes(api, auth)
+	s.parcelRoutes(api, auth)
 	s.permRoutes(auth)
 	s.queueRoutes(api, auth)
 	s.uiTextRoutes(api, admin)

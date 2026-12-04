@@ -65,6 +65,9 @@ func addonOpen(o *lockedOrder) (bool, string) {
 	case isService(o.ServiceType):
 		// a service order takes more at the store (docs/ORDER_KIND_DESIGN.md §6)
 		return false, "service"
+	case o.Kind == KindParcel:
+		// a parcel order is what was packed (docs/PARCEL_DESIGN.md §4.7)
+		return false, "parcel"
 	case o.Acceptance != "pending" && o.Acceptance != "accepted":
 		return false, "closed"
 	case o.ServiceType == "delivery" && o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff":

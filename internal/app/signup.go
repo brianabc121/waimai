@@ -48,6 +48,8 @@ var businessTypes = map[string][]string{
 	"car":     {},
 	"venue":   {},
 	"service": {},
+	// a parcel agent (集运, docs/PARCEL_DESIGN.md §5.1)
+	"parcel": {},
 }
 
 // businessTypeOK says whether the owner may say the store is this: a kind
@@ -173,10 +175,10 @@ func (in *SignupInput) clean() error {
 	modes := map[string]bool{}
 	for _, m := range in.Modes {
 		switch m {
-		case "delivery", "pickup", "dine_in", "visit", "home", "hire":
+		case "delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire":
 			modes[m] = true
 		default:
-			return ErrValidation("modes are delivery, pickup, dine_in, visit, home or hire")
+			return ErrValidation("modes are delivery, pickup, dine_in, visit, home, parcel or hire")
 		}
 	}
 	// only hiring (docs/OPEN_HIRING_DESIGN.md §4.3) goes with no way of selling
@@ -184,7 +186,7 @@ func (in *SignupInput) clean() error {
 		return ErrValidation("a merchant who only hires sells nothing")
 	}
 	in.Modes = in.Modes[:0]
-	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "home", "hire"} {
+	for _, m := range []string{"delivery", "pickup", "dine_in", "visit", "home", "parcel", "hire"} {
 		if modes[m] {
 			in.Modes = append(in.Modes, m)
 		}
@@ -385,6 +387,13 @@ func (a *App) Signup(ctx context.Context, in SignupInput, verifiedPhone, ip stri
 		// (docs/OPTION_TEMPLATE_DESIGN.md §4.6), to change or delete
 		if set := starterSetOf(in.BusinessType); set != nil {
 			if _, err := addStarters(ctx, tx, out.BranchID, set.Templates, set.Key); err != nil {
+				return err
+			}
+		}
+		// a parcel store starts with the usual extras, priced 0 and off
+		// until the owner prices them (docs/PARCEL_DESIGN.md §5.1)
+		if slices.Contains(in.Modes, "parcel") {
+			if err := seedParcelStore(ctx, tx, out.BranchID); err != nil {
 				return err
 			}
 		}

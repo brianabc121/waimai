@@ -244,6 +244,10 @@ func customerView(o *app.Order) *app.Order {
 		o.Refunds[i].By, o.Refunds[i].ApprovedBy = "", ""
 	}
 	o.VoidOpen, o.RefundOpen = false, false
+	// a parcel's shelf and the store's notes on it stay in the store
+	if o.Parcel != nil {
+		o.Parcel.ForCustomer()
+	}
 	return o
 }
 

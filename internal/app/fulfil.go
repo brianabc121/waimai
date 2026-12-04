@@ -159,6 +159,10 @@ func (a *App) StaffCancel(ctx context.Context, orderID int64, expectedVersion in
 		if o.Acceptance != "accepted" {
 			return ErrInvalidState("only accepted orders can be cancelled; reject pending orders instead")
 		}
+		// a shipment's parcels go back on the shelf (CancelShipment)
+		if o.Kind == KindParcel {
+			return ErrInvalidState("cancel a parcel shipment from the shipments page")
+		}
 		switch o.Fulfillment {
 		case "none", "awaiting_handoff", "awaiting_pickup":
 		default:
@@ -180,6 +184,10 @@ func (a *App) AssignRider(ctx context.Context, orderID, riderID int64, actor Act
 		}
 		if o.ServiceType != "delivery" {
 			return ErrInvalidState("pickup orders have no rider")
+		}
+		// a parcel goes out once its boxes are at the store (docs/PARCEL_DESIGN.md §5.6)
+		if o.Kind == KindParcel && o.Fulfillment != "awaiting_handoff" {
+			return ErrInvalidState("the boxes are not at the store yet")
 		}
 		if o.Acceptance != "accepted" || (o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff") {
 			return ErrInvalidState("a rider can only be assigned before handoff")
@@ -309,6 +317,10 @@ func (a *App) StaffHandoff(ctx context.Context, orderID int64, actor Actor) (*Or
 	return a.command(ctx, orderID, func(tx pgx.Tx, o *lockedOrder) error {
 		if err := notDineIn(o); err != nil {
 			return err
+		}
+		// a parcel at a pickup point goes to whoever shows its code (ParcelHandOver)
+		if o.Kind == KindParcel && o.ServiceType == "pickup" {
+			return ErrInvalidState("hand a parcel over with its pickup code")
 		}
 		return a.handoff(ctx, tx, o, actor)
 	})

@@ -1,0 +1,194 @@
+package pricing
+
+import (
+	"slices"
+	"testing"
+)
+
+// The lines of docs/PARCEL_DESIGN.md §10.3 (PHP, in centavos).
+var (
+	airGeneral = LinePlan{Calc: CalcFirstExtra, Divisor: 6000, StepG: 500, MinG: 1000,
+		FirstG: 1000, FirstPrice: 30000, ExtraG: 500, ExtraPrice: 12000,
+		OverG: 30000, OverCm: 120, OverFee: 50000}
+	seaGeneral = LinePlan{Calc: CalcTiers, Divisor: 6000, StepG: 500, MinG: 3000,
+		Tiers: []Tier{{UpToG: 10000, PerKg: 9500}, {UpToG: 30000, PerKg: 8500}, {PerKg: 7500}}}
+	seaBulky = LinePlan{Calc: CalcVolume, StepG: 500, CbmPrice: 900000, MinCC: 100000}
+)
+
+// TestFreight checks the edges of JY1–JY6 with numbers worked out by hand.
+func TestFreight(t *testing.T) {
+	one := func(p LinePlan, boxes ...Box) FreightResult {
+		t.Helper()
+		r, err := Freight(p, boxes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// JY1: 30 × 20 × 10 = 6,000 cm³ → 1,000 g by volume; actual 800 g → 1,000 g,
+	// exactly the first weight: only the first weight's price
+	if r := one(airGeneral, Box{800, 30, 20, 10}); r.ChargeG != 1000 || r.Freight != 30000 || r.Boxes[0].VolumeG != 1000 {
+		t.Fatalf("exactly the first weight: %+v", r)
+	}
+	// 1,001 g → rounded up to 1,500 g: one extra step
+	if r := one(airGeneral, Box{1001, 10, 10, 10}); r.ChargeG != 1500 || r.Freight != 42000 {
+		t.Fatalf("one gram over the first: %+v", r)
+	}
+	// a light box is charged the minimum (100 g → 500 g, then the line's 1 kg)
+	if r := one(airGeneral, Box{100, 5, 5, 5}); r.ChargeG != 1000 || r.Freight != 30000 {
+		t.Fatalf("below the minimum: %+v", r)
+	}
+	// volume weight rounds up to the gram: 7 × 7 × 7 = 343 cm³ × 1000 ÷ 6000 = 57.17 → 58 g
+	if c, _ := airGeneral.ChargeBox(Box{10, 7, 7, 7}); c.VolumeG != 58 || c.ChargeG != 500 {
+		t.Fatalf("volume weight: %+v", c)
+	}
+	// 免抛: no divisor, only the actual weight
+	free := airGeneral
+	free.Divisor = 0
+	if r := one(free, Box{2000, 100, 100, 100}); r.ChargeG != 2000 || r.Boxes[0].VolumeG != 0 || r.Freight != 54000 {
+		t.Fatalf("actual weight only: %+v", r)
+	}
+	// JY6: over in weight and in length is still one surcharge; exactly at the limit is not over
+	if r := one(airGeneral, Box{30001, 121, 10, 10}, Box{30000, 120, 10, 10}); r.OverBoxes != 1 || r.Surcharge != 50000 {
+		t.Fatalf("surcharge: %+v", r)
+	}
+	// limits: a box over them cannot go
+	lim := airGeneral
+	lim.MaxG, lim.MaxCm = 40000, 150
+	if r := one(lim, Box{1000, 151, 10, 10}); !r.TooBig || !r.Boxes[0].TooBig {
+		t.Fatalf("too big: %+v", r)
+	}
+	// JY4: exactly the end of a tier is in it ("到 10 kg" includes 10 kg)
+	if r := one(seaGeneral, Box{10000, 10, 10, 10}); r.Tier != 1 || r.Freight != 95000 {
+		t.Fatalf("end of a tier: %+v", r)
+	}
+	if r := one(seaGeneral, Box{10001, 10, 10, 10}); r.Tier != 2 || r.ChargeG != 10500 || r.Freight != 89250 {
+		t.Fatalf("past a tier: %+v", r)
+	}
+	// a price per kg that is not whole: 3,500 g × ₱95.55 = 334.425 → 334.43, rounded once
+	odd := seaGeneral
+	odd.Tiers = []Tier{{UpToG: 10000, PerKg: 9555}, {PerKg: 9000}}
+	if r := one(odd, Box{3500, 10, 10, 10}); r.Freight != 33443 {
+		t.Fatalf("rounded once: %+v", r)
+	}
+	// dips: 10 kg at ₱95 = 950.00 but 10.5 kg at ₱85 = 892.50; 30 kg at ₱85 =
+	// 2,550.00 but 30.5 kg at ₱75 = 2,287.50
+	if d := seaGeneral.TierDips(); !slices.Equal(d, []int64{10000, 30000}) {
+		t.Fatalf("dips: %v", d)
+	}
+	if d := airGeneral.TierDips(); len(d) != 0 {
+		t.Fatalf("no tiers, no dips: %v", d)
+	}
+	// JY5: the least volume
+	if r := one(seaBulky, Box{5000, 40, 40, 40}); r.CC != 100000 || r.Freight != 90000 {
+		t.Fatalf("least volume: %+v", r)
+	}
+	// 0.0101 m³ rounds up to 0.02 m³ … still under the least
+	if r := one(seaBulky, Box{5000, 101, 100, 1}); r.CC != 100000 {
+		t.Fatalf("volume rounding: %+v", r)
+	}
+	if r := one(seaBulky, Box{5000, 101, 100, 11}); r.CC != 120000 || r.Freight != 108000 {
+		t.Fatalf("volume rounding up: %+v", r)
+	}
+	// bad input
+	if _, err := Freight(airGeneral, nil); err != ErrNoBoxes {
+		t.Fatalf("no boxes: %v", err)
+	}
+	if _, err := Freight(airGeneral, []Box{{0, 1, 1, 1}}); err != ErrBadBox {
+		t.Fatalf("no weight: %v", err)
+	}
+	bad := seaGeneral
+	bad.Tiers = []Tier{{UpToG: 10000, PerKg: 1}, {UpToG: 5000, PerKg: 1}, {PerKg: 1}}
+	if _, err := Freight(bad, []Box{{1, 1, 1, 1}}); err != ErrBadPlan {
+		t.Fatalf("tiers out of order: %v", err)
+	}
+	// JY7, JY8
+	if StorageDays([]int{34, 15}, 30) != 4 || StorageDays([]int{30, 0}, 30) != 0 {
+		t.Fatal("storage days")
+	}
+	if v, _ := Insurance(50000, 200, 2000); v != 2000 {
+		t.Fatalf("the least insurance: %d", v)
+	}
+	if v, _ := Insurance(123456, 150, 0); v != 1852 { // 1,234.56 × 1.5% = 18.5184 → 18.52
+		t.Fatalf("insurance rounding: %d", v)
+	}
+	if v, _ := Convert(12345, 7543); v != 93118 { // ¥123.45 × 7.543 = 931.17735 → 931.18
+		t.Fatalf("convert: %d", v)
+	}
+}
+
+// TestPricingCheckSamplesParcel is docs/PRICING_CHECK.md §4 S54–S57
+// (docs/PARCEL_DESIGN.md §10.3 JY-S1–JY-S4): every number worked out by hand.
+func TestPricingCheckSamplesParcel(t *testing.T) {
+	// S54 JY-S1: one box 40 × 30 × 25, 4.32 kg on air general
+	r, err := Freight(airGeneral, []Box{{4320, 40, 30, 25}})
+	if err != nil || r.Boxes[0].VolumeG != 5000 || r.ChargeG != 5000 || r.Freight != 126000 || r.Surcharge != 0 {
+		t.Fatalf("S54 freight: %+v %v", r, err)
+	}
+	storage := int64(StorageDays([]int{34, 15}, 30)) * 500
+	declared, _ := Convert(80000, 7500) // ¥800.00 at 7.5
+	ins, _ := Insurance(declared, 200, 2000)
+	if storage != 2000 || declared != 600000 || ins != 12000 {
+		t.Fatalf("S54 storage %d declared %d insurance %d", storage, declared, ins)
+	}
+	lines := []Line{{Key: "freight", Amount: 126000}, {Key: "reinforce", Amount: 5000}, {Key: "photo", Amount: 4000},
+		{Key: "storage", Amount: 2000}, {Key: "insurance", Amount: 12000}}
+	res, err := Price(Input{Lines: lines, Adjustments: []Adjustment{{Kind: "store_threshold", Stage: StageOrder, Amount: 10000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disc := []int64{}
+	for _, l := range res.Lines {
+		disc = append(disc, l.Discount)
+	}
+	if res.Totals.Subtotal != 149000 || res.Totals.GoodsDiscount != 10000 || res.Totals.Total != 139000 ||
+		!slices.Equal(disc, []int64{8456, 336, 269, 134, 805}) {
+		t.Fatalf("S54: %+v %v", res.Totals, disc)
+	}
+
+	// S55 JY-S2: two boxes, each rounded on its own; the second is too long
+	r, err = Freight(airGeneral, []Box{{9800, 50, 37, 40}, {3210, 122, 20, 15}})
+	if err != nil || r.Boxes[0].VolumeG != 12334 || r.Boxes[0].ChargeG != 12500 || r.Boxes[1].ChargeG != 6500 ||
+		!r.Boxes[1].Over || r.ChargeG != 19000 || r.Freight != 462000 || r.Surcharge != 50000 {
+		t.Fatalf("S55 freight: %+v %v", r, err)
+	}
+	res, err = Price(Input{Lines: []Line{{Key: "freight", Amount: 462000}, {Key: "over", Amount: 50000}},
+		Fees:        Fees{Delivery: 15000},
+		Adjustments: []Adjustment{{Kind: "promotion", Stage: StageOrder, Amount: 20000}}})
+	if err != nil || res.Totals.Total != 507000 || res.Lines[0].Discount != 18047 || res.Lines[1].Discount != 1953 ||
+		res.Totals.Delivery != 15000 {
+		t.Fatalf("S55: %+v %+v %v", res.Totals, res.Lines, err)
+	}
+
+	// S56 JY-S3: (a) the least weight, (b) a dip, (c) by volume
+	if r, _ := Freight(seaGeneral, []Box{{2100, 30, 20, 15}}); r.Boxes[0].VolumeG != 1500 || r.ChargeG != 3000 || r.Freight != 28500 {
+		t.Fatalf("S56 (a): %+v", r)
+	}
+	if r, _ := Freight(seaGeneral, []Box{{30400, 60, 50, 45}}); r.Boxes[0].VolumeG != 22500 || r.ChargeG != 30500 || r.Tier != 3 || r.Freight != 228750 {
+		t.Fatalf("S56 (b): %+v", r)
+	}
+	if r, _ := Freight(seaGeneral, []Box{{30000, 60, 50, 45}}); r.Tier != 2 || r.Freight != 255000 {
+		t.Fatalf("S56 (b) 30 kg: %+v", r)
+	}
+	if r, _ := Freight(seaBulky, []Box{{60000, 120, 80, 60}, {40000, 90, 60, 50}}); r.CC != 850000 || r.Freight != 765000 {
+		t.Fatalf("S56 (c): %+v", r)
+	}
+
+	// S57 JY-S4: another line on the same box; quoted again at today's price
+	if r, _ := Freight(seaGeneral, []Box{{4320, 40, 30, 25}}); r.ChargeG != 5000 || r.Freight != 47500 {
+		t.Fatalf("S57 sea: %+v", r)
+	}
+	if 47500+5000+4000+2000+12000 != 70500 {
+		t.Fatal("S57 sea total")
+	}
+	dearer := airGeneral
+	dearer.ExtraPrice = 13000
+	r, _ = Freight(dearer, []Box{{4320, 40, 30, 25}})
+	storage = int64(StorageDays([]int{42, 23}, 30)) * 500
+	res, _ = Price(Input{Lines: []Line{{Key: "freight", Amount: r.Freight}, {Key: "reinforce", Amount: 5000},
+		{Key: "photo", Amount: 4000}, {Key: "storage", Amount: storage}, {Key: "insurance", Amount: 12000}},
+		Adjustments: []Adjustment{{Kind: "store_threshold", Stage: StageOrder, Amount: 10000}}})
+	if r.Freight != 134000 || storage != 6000 || res.Totals.Subtotal != 161000 || res.Totals.Total != 151000 {
+		t.Fatalf("S57 again: freight %d storage %d %+v", r.Freight, storage, res.Totals)
+	}
+}

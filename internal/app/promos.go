@@ -33,9 +33,11 @@ type Promotion struct {
 	UsedCount       int        `json:"used_count"`
 	Status          string     `json:"status"`
 	// Scope is delivery (delivery and pickup orders), dine_in (table
-	// bills) or service (service orders, docs/ORDER_KIND_DESIGN.md K2).
-	// The sets never mix.
+	// bills), service (service orders, docs/ORDER_KIND_DESIGN.md K2) or
+	// parcel (parcel orders, docs/PARCEL_DESIGN.md JY10). The sets never mix.
 	Scope string `json:"scope"`
+	// ParcelLines are the lines a parcel promotion is for; none = every line.
+	ParcelLines []int64 `json:"parcel_lines"`
 	// LiveNow says whether the promotion would apply to an order placed now
 	// (active, inside its dates and daily window, quota left).
 	LiveNow bool `json:"live_now"`
@@ -88,9 +90,9 @@ func (p *Promotion) why(now time.Time, loc *time.Location, service string, subto
 		return "service_type"
 	case service == "delivery" && !p.AppliesDelivery, service == "pickup" && !p.AppliesPickup:
 		return "service_type"
-	case p.Kind == "free_delivery" && service != "delivery" && service != "home":
+	case p.Kind == "free_delivery" && service != "delivery" && service != "home" && service != promoParcelHome:
 		// free delivery is the delivery's; on a service order, the fee for
-		// coming to a home (G7)
+		// coming to a home (G7); on a parcel order, for bringing it (JY10)
 		return "service_type"
 	case subtotal < p.Threshold:
 		return "below_threshold"
@@ -132,7 +134,7 @@ func bestPromotion(ps []Promotion, now time.Time, loc *time.Location, service st
 const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_discount, p.applies_delivery,
 	p.applies_pickup, p.starts_at, p.ends_at, p.daily_start, p.daily_end, p.total_quota, p.per_phone_limit,
 	p.used_count, p.status, p.scope, ARRAY(SELECT pi.item_id FROM promotion_items pi WHERE pi.promotion_id = p.id ORDER BY pi.item_id),
-	p.brand_ids, p.gift_item_id`
+	p.brand_ids, p.gift_item_id, p.parcel_lines`
 
 // scanDest is where a row of promoCols followed by the phone-use count goes.
 // Every query built on promoCols scans through it, so adding a column to
@@ -140,7 +142,7 @@ const promoCols = `p.id, p.name, p.name_en, p.kind, p.threshold, p.value, p.max_
 func (p *Promotion) scanDest(before ...any) []any {
 	return append(before, &p.ID, &p.Name, &p.NameEn, &p.Kind, &p.Threshold, &p.Value, &p.MaxDiscount,
 		&p.AppliesDelivery, &p.AppliesPickup, &p.StartsAt, &p.EndsAt, &p.DailyStart, &p.DailyEnd,
-		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.GiftItemID, &p.phoneUsed)
+		&p.TotalQuota, &p.PerPhoneLimit, &p.UsedCount, &p.Status, &p.Scope, &p.ItemIDs, &p.BrandIDs, &p.GiftItemID, &p.ParcelLines, &p.phoneUsed)
 }
 
 // loadPromotions returns a branch's promotions, oldest first. With a phone,
@@ -210,6 +212,8 @@ func scopeSQL(scope string) string {
 		return "'dine_in'"
 	case "service":
 		return "'service'"
+	case "parcel":
+		return "'parcel'"
 	}
 	return "'delivery'"
 }
@@ -237,6 +241,8 @@ type PromotionInput struct {
 	BrandIDs []int64 `json:"brand_ids"`
 	// GiftItemID is the item a gift promotion gives.
 	GiftItemID *int64 `json:"gift_item_id"`
+	// ParcelLines are the lines a parcel promotion is for; none = every line.
+	ParcelLines []int64 `json:"parcel_lines"`
 }
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -268,8 +274,21 @@ func (in *PromotionInput) validate() error {
 		// a limit per customer holds; free delivery takes off the fee for
 		// coming to a home (免上门费, G7) and does nothing at the store.
 		in.AppliesDelivery, in.AppliesPickup = false, false
+	case "parcel":
+		// Parcel orders (docs/PARCEL_DESIGN.md JY10): off the whole shipment's
+		// fees, or free delivery to the door; never on goods
+		if in.Kind != "amount_off" && in.Kind != "percent_off" && in.Kind != "free_delivery" {
+			return ErrValidation("a parcel promotion takes an amount or a percentage off, or is free delivery")
+		}
+		in.AppliesDelivery, in.AppliesPickup = false, false
 	default:
-		return ErrValidation("scope must be delivery, dine_in or service")
+		return ErrValidation("scope must be delivery, dine_in, service or parcel")
+	}
+	if in.Scope != "parcel" {
+		in.ParcelLines = nil
+	}
+	if in.ParcelLines == nil {
+		in.ParcelLines = []int64{}
 	}
 	switch {
 	case in.Name == "" || len(in.Name) > 80 || len(in.NameEn) > 80:
@@ -337,13 +356,26 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 					"the gift cannot be an item with a required choice (a size, a flavour)")
 			}
 		}
+		// the lines of a parcel promotion: this store's own
+		if len(in.ParcelLines) > 0 {
+			slices.Sort(in.ParcelLines)
+			in.ParcelLines = slices.Compact(in.ParcelLines)
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM parcel_lines WHERE branch_id=$1 AND id = ANY($2)`,
+				branchID, in.ParcelLines).Scan(&n); err != nil {
+				return err
+			}
+			if n != len(in.ParcelLines) {
+				return ErrValidation("a chosen line is not this store's")
+			}
+		}
 		if id == 0 {
 			if err := tx.QueryRow(ctx, `INSERT INTO promotions (branch_id, name, name_en, kind, threshold, value,
 				max_discount, applies_delivery, applies_pickup, starts_at, ends_at, daily_start, daily_end,
-				total_quota, per_phone_limit, scope, brand_ids, gift_item_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+				total_quota, per_phone_limit, scope, brand_ids, gift_item_id, parcel_lines) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
 				branchID, in.Name, in.NameEn, in.Kind, in.Threshold, in.Value, in.MaxDiscount, in.AppliesDelivery,
 				in.AppliesPickup, in.StartsAt, in.EndsAt, in.DailyStart, in.DailyEnd, in.TotalQuota,
-				in.PerPhoneLimit, in.Scope, in.BrandIDs, in.GiftItemID).Scan(&id); err != nil {
+				in.PerPhoneLimit, in.Scope, in.BrandIDs, in.GiftItemID, in.ParcelLines).Scan(&id); err != nil {
 				return err
 			}
 		} else {
@@ -367,10 +399,10 @@ func (a *App) SavePromotion(ctx context.Context, branchID, id int64, in Promotio
 			}
 			if _, err := tx.Exec(ctx, `UPDATE promotions SET name=$3, name_en=$4, kind=$5, threshold=$6, value=$7,
 				max_discount=$8, applies_delivery=$9, applies_pickup=$10, starts_at=$11, ends_at=$12, daily_start=$13,
-				daily_end=$14, total_quota=$15, per_phone_limit=$16, brand_ids=$17, gift_item_id=$18, updated_at=now() WHERE id=$1 AND branch_id=$2`,
+				daily_end=$14, total_quota=$15, per_phone_limit=$16, brand_ids=$17, gift_item_id=$18, parcel_lines=$19, updated_at=now() WHERE id=$1 AND branch_id=$2`,
 				id, branchID, in.Name, in.NameEn, in.Kind, in.Threshold, in.Value, in.MaxDiscount, in.AppliesDelivery,
 				in.AppliesPickup, in.StartsAt, in.EndsAt, in.DailyStart, in.DailyEnd, in.TotalQuota,
-				in.PerPhoneLimit, in.BrandIDs, in.GiftItemID); err != nil {
+				in.PerPhoneLimit, in.BrandIDs, in.GiftItemID, in.ParcelLines); err != nil {
 				return err
 			}
 		}
