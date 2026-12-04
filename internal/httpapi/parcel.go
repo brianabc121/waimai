@@ -157,6 +157,14 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			reply(c, out, err)
 		}
 	}))
+	auth.PUT(b+"/members/:mid/level", s.withBranch(pParcelLines, func(c *gin.Context, bid int64) {
+		var in struct {
+			Level int `json:"level"`
+		}
+		if mid, ok := idParam(c, "mid"); ok && bind(c, &in) {
+			reply(c, gin.H{"ok": true}, s.App.SetParcelLevel(c, bid, mid, in.Level, staffActor(c)))
+		}
+	}))
 	auth.PUT(b+"/members/:mid/cod", s.withBranch(pParcelLines, func(c *gin.Context, bid int64) {
 		var in struct {
 			On bool `json:"on"`
@@ -219,6 +227,24 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		}
 		out, err := s.App.AddParcelPhoto(c, bid, pid, c.Query("kind"), up)
 		replyParcel(c, bid, out, err)
+	}))
+	// reading an unclaimed parcel's label (AI 读面单, §20): a new photo, or
+	// the last one again (?again=1)
+	auth.POST(b+"/parcels/:pid/label", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
+		pid, ok := s.scopedID(c, bid, "pid", "parcel")
+		if !ok {
+			return
+		}
+		var up *app.Upload
+		if c.Query("again") != "1" {
+			u, ok := incoming(c, uploadActor(c, "staff"), app.ProofMaxBytes, "the photo is larger than 600 KB")
+			if !ok {
+				return
+			}
+			up = &u
+		}
+		out, err := s.App.ReadParcelLabel(c, bid, pid, parcelScope(c, bid), up, staffActor(c))
+		reply(c, out, err)
 	}))
 	auth.POST(b+"/boxes/:id/photos", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
 		id, ok := s.scopedID(c, bid, "id", "box")

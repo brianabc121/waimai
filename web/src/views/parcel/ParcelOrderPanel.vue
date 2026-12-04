@@ -15,7 +15,7 @@ import type { Order, PayOptions } from '../../types'
 import TotalsTable from '../TotalsTable.vue'
 import ScaleButton from './ScaleButton.vue'
 import { boxLabel, labelSettings, printLabels } from './labels'
-import { NODES, extraName, goodsText, kg, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, type ParcelLine, type ReceiverID } from '../../parcel'
+import { NODES, extraName, goodsText, kg, levelText, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, trackStatusText, type ParcelLevel, type ParcelLine, type ParcelSettings, type ReceiverID } from '../../parcel'
 
 const props = defineProps<{ id: number; lines: ParcelLine[] }>()
 const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
@@ -91,6 +91,17 @@ watch(unpaid, async on => {
 const takePay = () => act('pay', { type: pay.value.type, channel_id: pay.value.type === 'online' ? pay.value.channel_id : 0, note: pay.value.note.trim(), expected_total: o.value?.totals.total })
 const mayPickup = computed(() => can('parcel.pickup', 'pickup_point'))
 const mayLines = computed(() => can('parcel.lines'))
+// the member's level (JY13): the store's levels read once
+const levels = ref<ParcelLevel[]>([])
+watch(() => mayLines.value && !!p.value?.member_id, async on => {
+  if (on && !levels.value.length) levels.value = (await get<ParcelSettings>(`${parcelBase()}/settings`).catch(() => null))?.levels ?? []
+}, { immediate: true })
+async function setLevel(level: number) {
+  if (!p.value?.member_id) return
+  busy.value = true; error.value = ''
+  try { await put(`${parcelBase()}/members/${p.value.member_id}/level`, { level }); await load() } catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
 async function setCod(on: boolean) {
   if (!p.value?.member_id) return
   busy.value = true; error.value = ''
@@ -171,7 +182,12 @@ const tz = computed(() => o.value?.timezone)
       </div>
       <div v-else-if="p.id_deleted" class="small muted">{{ t('jy.as.m.id_deleted') }}</div>
       <div v-if="p.pickup_code" class="small">{{ t('jy.pickup_code') }} <b class="code">{{ p.pickup_code }}</b></div>
-      <div v-if="p.last_mile" class="small">{{ t('jy.o.last_mile', { no: p.last_mile }) }}</div>
+      <div v-if="p.last_mile" class="small">{{ t('jy.o.last_mile', { no: p.last_mile }) }}<template v-if="p.track_status && p.track_status !== 'rejected'"> · {{ trackStatusText(p.track_status) }}</template></div>
+      <div v-if="p.track_status === 'Delivered' && o.fulfillment_status === 'out_for_delivery'" class="banner ok small" data-testid="panel-track-delivered">{{ t('jy.tr.delivered_hint') }}</div>
+      <div v-else-if="p.track_status === 'rejected'" class="small muted">{{ t('jy.tr.rejected') }}</div>
+      <ul v-if="p.track_events.length" class="csteps" data-testid="panel-courier-steps">
+        <li v-for="(e, i) in p.track_events.slice(0, 6)" :key="i"><span class="muted">{{ whenText(e.at) }}</span> {{ e.text }}<template v-if="e.place"> · {{ e.place }}</template></li>
+      </ul>
       <div v-if="p.note" class="small">“{{ p.note }}”</div>
       <div v-if="o.staff_note" class="small muted">{{ o.staff_note }}</div>
       <div v-if="notice" class="banner ok">{{ notice }}</div>
@@ -262,6 +278,11 @@ const tz = computed(() => o.value?.timezone)
       </section>
       <label v-if="mayLines && p.member_id && p.status !== 'cancelled' && !isReturn" class="check top" :title="t('jy.o.member_cod_hint')">
         <input type="checkbox" :checked="p.cod" :disabled="busy" data-testid="member-cod" @change="setCod(($event.target as HTMLInputElement).checked)" />{{ t('jy.o.member_cod') }}</label>
+      <label v-if="mayLines && p.member_id && levels.length && !isReturn" class="field lvpick" :title="t('jy.lv.member_hint')"><span>{{ t('jy.lv.member') }}</span>
+        <select :value="p.level" :disabled="busy" data-testid="member-level" @change="setLevel(Number(($event.target as HTMLSelectElement).value))">
+          <option :value="0">{{ t('jy.lv.none') }}</option>
+          <option v-for="l in levels" :key="l.no" :value="l.no">{{ levelText(l) }}</option>
+        </select></label>
 
       <!-- sending it back -->
       <section v-if="isReturn && p.status === 'ready' && mayPack" class="sub" data-testid="panel-return">
@@ -324,6 +345,8 @@ const tz = computed(() => o.value?.timezone)
 </template>
 
 <style scoped>
+.lvpick { max-width: 320px; margin-top: 8px; }
+.csteps { margin: 2px 0 4px; padding-inline-start: 16px; display: grid; gap: 2px; font-size: 12px; }
 .panel { display: grid; gap: 6px; align-content: start; }
 .no { margin: 0; font-size: 18px; display: flex; gap: 8px; align-items: center; }
 h3 { font-size: 15px; margin: 12px 0 4px; }

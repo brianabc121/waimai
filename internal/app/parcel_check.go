@@ -86,8 +86,10 @@ func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, 
 		switch l.feeKind {
 		case "freight":
 			var c struct {
-				Plan  pricing.LinePlan `json:"plan"`
-				Boxes []pricing.Box    `json:"boxes"`
+				Plan    pricing.LinePlan `json:"plan"`
+				Boxes   []pricing.Box    `json:"boxes"`
+				LevelBP int              `json:"level_bp"`
+				List    *int64           `json:"list_freight"`
 			}
 			if err := json.Unmarshal(l.calc, &c); err != nil {
 				fail("JY1 line %d keeps no boxes", l.id)
@@ -99,8 +101,21 @@ func checkParcelOrder(ctx context.Context, q Querier, orderID int64) ([]string, 
 				continue
 			}
 			freight, plan = &r, c.Plan
-			if r.Freight != l.total || l.qty != 1 {
-				fail("JY1–JY5 freight line %d holds %d, the boxes come to %d", l.id, l.total, r.Freight)
+			want := r.Freight
+			if c.LevelBP != 0 {
+				// JY13: the member's level's price, of the freight the boxes come to
+				if c.LevelBP < 5000 || c.LevelBP > 9999 {
+					fail("JY13 freight line %d at a level's rate of %d", l.id, c.LevelBP)
+				}
+				if c.List == nil || *c.List != r.Freight {
+					fail("JY13 freight line %d keeps a list freight other than the boxes' %d", l.id, r.Freight)
+				}
+				if want, err = pricing.LevelFreight(r.Freight, c.LevelBP); err != nil {
+					fail("JY13 freight line %d does not price at its level: %v", l.id, err)
+				}
+			}
+			if want != l.total || l.qty != 1 {
+				fail("JY1–JY5, JY13 freight line %d holds %d, the boxes come to %d", l.id, l.total, want)
 			}
 			if len(c.Boxes) != len(boxes) {
 				fail("JY1 freight line %d priced %d boxes, the shipment has %d", l.id, len(c.Boxes), len(boxes))

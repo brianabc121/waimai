@@ -72,6 +72,7 @@ var settingDefs = []settingDef{
 	{"MENU_VISION_MODEL", "vision", false, func(c *config.Config) *string { return &c.MenuVisionModel }},
 	{"MENU_VISION_DAILY_LIMIT", "vision", false, func(c *config.Config) *string { return &c.MenuVisionDailyLimit }},
 	{"GOOGLE_VISION_API_KEY", "vision", true, func(c *config.Config) *string { return &c.GoogleVisionKey }},
+	{"TRACK17_KEY", "parcel_track", true, func(c *config.Config) *string { return &c.Track17Key }},
 	{"STORAGE_DRIVER", "storage", false, func(c *config.Config) *string { return &c.StorageDriver }},
 	{"S3_PROVIDER", "storage", false, func(c *config.Config) *string { return &c.S3Provider }},
 	{"S3_ENDPOINT", "storage", false, func(c *config.Config) *string { return &c.S3Endpoint }},
@@ -174,6 +175,7 @@ type integrations struct {
 	gw      *modelGateway
 	reader  MenuReader
 	ocr     PriceChecker
+	track   trackClient
 	objects storage.Store
 	// objectsOn: new files go to the object store
 	objectsOn bool
@@ -230,6 +232,7 @@ func buildIntegrations(cfg config.Config, pool *poolRows, rt *relayRuntime) (*in
 	in.objectsOn = in.objects != nil && strings.EqualFold(cfg.StorageDriver, "s3")
 	in.reader = newMenuReader(cfg, in.gw)
 	in.ocr = newPriceChecker(cfg)
+	in.track = newTracker(cfg)
 	if cfg.VAPIDPublicKey != "" && cfg.VAPIDPrivateKey != "" {
 		subject := cfg.VAPIDSubject
 		if subject == "" {
@@ -259,6 +262,7 @@ func (a *App) install(in *integrations, signature string) {
 	defer a.mu.Unlock()
 	a.SMS, a.Push, a.Router, a.MapsOff, a.Translator = in.sms, in.push, in.router, in.mapsOff, in.tr
 	a.MenuReader, a.PriceChecker = in.reader, in.ocr
+	a.track = in.track
 	a.indexing = in.indexing
 	in.gw.rec, in.gw.event, in.gw.merchantOf = a.recordAICall, a.lineEvent, a.merchantOfBranch
 	if a.aiLearned == nil {
@@ -548,6 +552,8 @@ type SettingsView struct {
 		RiderCalls bool `json:"rider_calls"`
 		// Indexing: the Google Indexing API service account is set (jobs are told to Google).
 		Indexing bool `json:"indexing"`
+		// Track17: the parcel stores' last mile is tracked (on, stub, off).
+		Track17 string `json:"track17"`
 	} `json:"active"`
 	// WeakSecret: APP_SECRET is the development default, so the encryption
 	// protects nothing.
@@ -619,6 +625,10 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.SMS = cfg.SMSProvider
 	out.Active.Site = strings.ToLower(cfg.StoreSiteDomain)
 	out.Active.RiderChatHours = riderChatHours(&cfg)
+	out.Active.Track17 = keyState(strings.TrimSpace(cfg.Track17Key))
+	if out.Active.Track17 == "on" && strings.TrimSpace(cfg.Track17Key) == "off" {
+		out.Active.Track17 = "off"
+	}
 	out.Active.ChatEngine = chatEngineOf(cfg.ChatEngine)
 	if out.Active.ChatEngine == chatOpenIM && a.IM == nil {
 		out.Active.ChatEngine = "off"
@@ -686,6 +696,10 @@ func checkSetting(key, v string) error {
 	case "TRANSLATE_PROVIDER":
 		if !validTranslateProvider(v) {
 			return ErrValidation("TRANSLATE_PROVIDER must be a model's name (such as claude-haiku-5-5), google or off")
+		}
+	case "TRACK17_KEY":
+		if !validTrack17Key(v) {
+			return ErrValidation("TRACK17_KEY must be the 17TRACK API key (letters and digits)")
 		}
 	case "MENU_VISION_MODEL":
 		if !validVisionModel(v) {

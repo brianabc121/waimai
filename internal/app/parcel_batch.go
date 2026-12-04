@@ -696,7 +696,8 @@ func (a *App) SendByCourier(ctx context.Context, branchID, orderID int64, in Las
 		if o.Payment != "paid" {
 			return Err(http.StatusConflict, "NOT_PAID", "a courier does not collect: have it paid first")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET last_mile=$2, last_mile_url=$3 WHERE order_id=$1`, orderID, in.No, in.URL); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE parcel_shipments SET last_mile=$2, last_mile_url=$3,
+			track_at=NULL, track_checked_at=NULL, track_status='', track_events='[]' WHERE order_id=$1`, orderID, in.No, in.URL); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET fulfillment_status='out_for_delivery', handed_off_at=now(),

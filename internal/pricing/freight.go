@@ -305,3 +305,18 @@ func ClaimSuggest(insured bool, declared, freight int64, times int) (int64, erro
 	}
 	return s, nil
 }
+
+// LevelFreight is a member's freight at their level's price (JY13, 快递集运
+// 第四批): the line's freight times the level's rate (9700 = 97% of it),
+// rounded half up once. A rate of 10000 (or 0: no level) is the freight
+// itself. Only the freight line is priced so: surcharges, fixed fees,
+// extras, storage and insurance are not.
+func LevelFreight(freight int64, rateBP int) (int64, error) {
+	if freight < 0 || rateBP < 0 || rateBP > 10000 {
+		return 0, ErrBadPlan
+	}
+	if rateBP == 0 || rateBP == 10000 {
+		return freight, nil
+	}
+	return roundHalf(freight, int64(rateBP), 10000)
+}

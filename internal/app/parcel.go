@@ -62,6 +62,29 @@ type ParcelSettings struct {
 	// handled by many hands).
 	LabelSize string `json:"label_size"`
 	LabelName bool   `json:"label_name"`
+	// Levels are up to three member levels of the store's own, each with
+	// its price for freight (会员等级价, JY13, 第四批 §20); the store puts a
+	// member on one by its number (store_members.parcel_level; 0 is none).
+	Levels []ParcelLevel `json:"levels"`
+}
+
+// ParcelLevel is a member level and its freight price: RateBP of the line's
+// freight (9500 = 95%, 5000–9999). No is its number (1–3), kept when the
+// store renames it or takes away another; a new one gets a free number.
+type ParcelLevel struct {
+	No     int    `json:"no"`
+	Name   string `json:"name"`
+	RateBP int    `json:"rate_bp"`
+}
+
+// level is the store's level numbered n, nil for none or one taken away.
+func (s ParcelSettings) level(n int) *ParcelLevel {
+	for _, l := range s.Levels {
+		if n != 0 && l.No == n {
+			return &l
+		}
+	}
+	return nil
 }
 
 // LabelSizes are the label papers a store can print on (§19).
@@ -102,6 +125,35 @@ func (s *ParcelSettings) valid() error {
 	if !slices.Contains(LabelSizes, s.LabelSize) {
 		return ErrValidation("labels are 100x100, 100x150, 75x50 or 60x40")
 	}
+	if len(s.Levels) > 3 {
+		return ErrValidation("at most three member levels")
+	}
+	seen, nos := map[string]bool{}, map[int]bool{}
+	for _, l := range s.Levels {
+		if l.No < 0 || l.No > 3 || (l.No != 0 && nos[l.No]) {
+			return ErrValidation("invalid member level")
+		}
+		nos[l.No] = l.No != 0
+	}
+	for i := range s.Levels {
+		l := &s.Levels[i]
+		for n := 1; l.No == 0; n++ {
+			if !nos[n] {
+				l.No, nos[n] = n, true
+			}
+		}
+		l.Name = strings.TrimSpace(l.Name)
+		if n := len([]rune(l.Name)); n < 1 || n > 12 || seen[l.Name] {
+			return ErrValidation("each member level needs its own name of up to 12 characters")
+		}
+		seen[l.Name] = true
+		if l.RateBP < 5000 || l.RateBP > 9999 {
+			return ErrValidation("a member level pays 50% to 99.99% of the freight")
+		}
+	}
+	if s.Levels == nil {
+		s.Levels = []ParcelLevel{}
+	}
 	return nil
 }
 
@@ -116,6 +168,9 @@ func parcelSettings(ctx context.Context, q Querier, branchID int64) (ParcelSetti
 	}
 	s := defaultParcelSettings
 	_ = json.Unmarshal(raw, &s)
+	if s.Levels == nil {
+		s.Levels = []ParcelLevel{}
+	}
 	return s, nil
 }
 
@@ -132,6 +187,16 @@ func (a *App) SaveParcelSettings(ctx context.Context, branchID int64, in ParcelS
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		raw, _ := json.Marshal(in)
 		if _, err := tx.Exec(ctx, `UPDATE branches SET parcel_settings=$2 WHERE id=$1`, branchID, raw); err != nil {
+			return err
+		}
+		// a level taken away is no level for its members (JY13): its number
+		// may be a new level's later
+		nos := []int{}
+		for _, l := range in.Levels {
+			nos = append(nos, l.No)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE store_members SET parcel_level=0, updated_at=now()
+			WHERE branch_id=$1 AND parcel_level <> 0 AND NOT parcel_level = ANY($2)`, branchID, nos); err != nil {
 			return err
 		}
 		return audit(ctx, tx, branchID, 0, actor, "parcel.settings_saved", in)

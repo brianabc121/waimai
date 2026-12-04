@@ -13,7 +13,7 @@ interface Setting {
 }
 interface View {
   items: Setting[]
-  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; chat_engine?: string; rider_calls?: boolean; indexing?: boolean
+  active: { maps: string; routes: string; web_push: boolean; app_push: boolean; sms: string; translate: string; site?: string; vision?: string; vision_pdf?: boolean; rider_chat_hours?: number; chat_engine?: string; rider_calls?: boolean; indexing?: boolean; track17?: string
     ai?: { source: '' | 'pool' | 'relay' | 'anthropic'; protocol: string; url: string; plain: boolean; relays: number; lines: number } }
   otp_sent_today?: number
   weak_secret: boolean
@@ -26,7 +26,7 @@ const error = ref('')
 const failed = ref('') // the group whose save was refused
 const saved = ref('')
 const busy = ref(false)
-const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'site', 'chat', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
+const groups = ['maps', 'web_push', 'app_push', 'sms', 'ai', 'translate', 'vision', 'parcel_track', 'site', 'chat', 'rider_chat', 'rider_call', 'turnstile', 'seo'] as const
 type Group = typeof groups[number]
 
 function take(v: View) {
@@ -102,6 +102,7 @@ function state(g: Group): { on: boolean; text: string } {
     return { on: true, text: t('ad.set.ai_relay', { h: hostOf(ai.url), p: t('ad.set.p_' + ai.protocol) }) }
   }
   if (g === 'translate') return { on: a.translate !== 'off', text: has('ad.set.tr_' + a.translate) ? t('ad.set.tr_' + a.translate) : a.translate }
+  if (g === 'parcel_track') return { on: !!a.track17 && a.track17 !== 'off', text: t(a.track17 === 'stub' ? 'ad.set.track_stub' : a.track17 === 'on' ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'vision') return { on: !!a.vision && a.vision !== 'off', text: a.vision && a.vision !== 'off' ? t('ad.set.vis_on', { m: a.vision }) : t('ad.set.off') }
   if (g === 'rider_call') return { on: !!a.rider_calls, text: t(a.rider_calls ? 'ad.set.on' : 'ad.set.off') }
   if (g === 'chat') return { on: a.chat_engine !== 'off', text: t('ad.set.chat_' + (a.chat_engine || 'off')) }

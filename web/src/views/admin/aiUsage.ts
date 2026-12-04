@@ -32,6 +32,7 @@ extend({
   'ai.f.community_review': ['社区审核', 'Community review'], 'ai.f.translate_post': ['动态翻译', 'Post translation'], 'ai.f.post_write': ['动态帮写', 'Post writing'],
   'ai.f.news_tag': ['新闻采集整理', 'News inbox sorting'], 'ai.f.news_draft': ['新闻初稿', 'News first drafts'], 'ai.f.translate_news': ['新闻翻译', 'News translation'],
   'ai.r.post': ['动态 #{id}', 'Post #{id}'], 'ai.r.comment': ['评论 #{id}', 'Comment #{id}'],
+  'ai.f.parcel_label': ['集运读面单', 'Parcel label reading'], 'ai.r.parcel': ['包裹 #{id}', 'Parcel #{id}'],
   'ai.f.geo_check': ['AI 抽查', 'AI check'], 'ai.r.geo_check': ['AI 抽查第 {id} 轮', 'AI check run #{id}'], 'ai.r.geo_answer': ['回答 #{id}', 'Answer #{id}'],
   'ai.r.chat_thread': ['店铺会话 #{id}', 'Store conversation #{id}'], 'ai.r.support_thread': ['平台客服会话 #{id}', 'Support conversation #{id}'],
   'ai.r.message': ['顾客消息 #{id}', 'message #{id}'],
@@ -76,7 +77,7 @@ extend({
   'ai.st.done': ['已识别', 'Read'], 'ai.st.failed': ['失败', 'Failed'], 'ai.st.queued': ['排队中', 'Queued'],
 })
 
-export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'other']
+export const FEATURES = ['menu_image_read', 'vision_test', 'relay_test', 'relay_check', 'translate_menu', 'translate_platform', 'translate_ui', 'chat_assistant', 'support_assistant', 'assistant_debug', 'community_review', 'translate_post', 'sticker_suggest', 'post_write', 'news_tag', 'news_draft', 'translate_news', 'geo_check', 'parcel_label', 'other']
 
 // a name for a code the page knows, else the code itself
 export const label = (prefix: string, code: string) => (code && has(prefix + code) ? t(prefix + code) : code || '—')
@@ -134,6 +135,10 @@ export function refText(c: AICall): string {
     // a store post, or a comment (the post, then the comment under it)
     out.push(t('ai.r.' + c.ref_kind, { id: c.ref_id }))
     if (c.ref_item_id) out.push(t('ai.r.comment', { id: c.ref_item_id }))
+  } else if (c.ref_kind === 'parcel' && c.ref_id) {
+    // an unclaimed parcel's label (docs/PARCEL_DESIGN.md §20)
+    out.push(t('ai.r.parcel', { id: c.ref_id }))
+    if (c.ref_item_id) out.push(t('ai.r.picture', { id: c.ref_item_id }))
   } else if (c.ref_kind === 'geo_check' && c.ref_id) {
     // the AI check's run, and the answer (docs/GEO_DESIGN.md §8.3)
     out.push(t('ai.r.geo_check', { id: c.ref_id }))

@@ -506,8 +506,9 @@ func (f feeLine) total() int64 { return f.Unit * int64(f.Qty) }
 func kg(g int64) string { return strconv.FormatFloat(float64(g)/1000, 'f', -1, 64) }
 
 // freightLines are the freight, the surcharge and the fixed fee of boxes on
-// a line (JY1–JY6).
-func freightLines(snap lineSnap, boxes []pricing.Box) ([]feeLine, pricing.FreightResult, error) {
+// a line (JY1–JY6); the freight at the member's level's price when they are
+// on one (JY13; lv nil: none).
+func freightLines(snap lineSnap, boxes []pricing.Box, lv *ParcelLevel) ([]feeLine, pricing.FreightResult, error) {
 	r, err := pricing.Freight(snap.Plan, boxes)
 	if err != nil {
 		return nil, r, freightErr(err)
@@ -521,9 +522,19 @@ func freightLines(snap lineSnap, boxes []pricing.Box) ([]feeLine, pricing.Freigh
 		m3 := strconv.FormatFloat(float64(r.CC)/1_000_000, 'f', -1, 64)
 		what, whatEn = m3+" m³", m3+" m³"
 	}
+	calc := map[string]any{"plan": snap.Plan, "boxes": boxes, "charge_g": r.ChargeG, "cc": r.CC,
+		"tier": r.Tier, "line_id": snap.LineID, "line_version": snap.Version}
+	price := r.Freight
+	if lv != nil {
+		if price, err = pricing.LevelFreight(r.Freight, lv.RateBP); err != nil {
+			return nil, r, freightErr(err)
+		}
+		calc["level"], calc["level_bp"], calc["list_freight"] = lv.Name, lv.RateBP, r.Freight
+		what += "，" + lv.Name + " " + rateText(lv.RateBP) + "折"
+		whatEn += fmt.Sprintf(", %s %s%% off", lv.Name, strconv.FormatFloat(float64(10000-lv.RateBP)/100, 'f', -1, 64))
+	}
 	out := []feeLine{{Kind: "freight", Name: "运费（" + snap.Name + "，" + what + "）", NameEn: "Freight (" + en + ", " + whatEn + ")",
-		Unit: r.Freight, Qty: 1, Calc: map[string]any{"plan": snap.Plan, "boxes": boxes, "charge_g": r.ChargeG, "cc": r.CC,
-			"tier": r.Tier, "line_id": snap.LineID, "line_version": snap.Version}}}
+		Unit: price, Qty: 1, Calc: calc}}
 	if r.OverBoxes > 0 && snap.Plan.OverFee > 0 {
 		out = append(out, feeLine{Kind: "over", Name: fmt.Sprintf("超重超长附加费 × %d 箱", r.OverBoxes),
 			NameEn: fmt.Sprintf("Oversize surcharge × %d boxes", r.OverBoxes), Unit: snap.Plan.OverFee, Qty: r.OverBoxes,
@@ -756,7 +767,11 @@ func (a *App) PackShipment(ctx context.Context, branchID, orderID int64, in Pack
 			return err
 		}
 		snap := snapOf(line)
-		fees, r, err := freightLines(snap, in.Boxes)
+		lv, err := memberLevel(ctx, tx, &set, s.MemberID)
+		if err != nil {
+			return err
+		}
+		fees, r, err := freightLines(snap, in.Boxes, lv)
 		if err != nil {
 			return err
 		}
@@ -887,7 +902,11 @@ func (a *App) ChangeLine(ctx context.Context, orderID, lineID int64, actor Actor
 		if s.Snap != nil {
 			snap.InsureBP, snap.InsureMin = s.Snap.InsureBP, s.Snap.InsureMin
 		}
-		fees, r, err := freightLines(snap, boxes)
+		lv, err := memberLevel(ctx, tx, nil, s.MemberID)
+		if err != nil {
+			return err
+		}
+		fees, r, err := freightLines(snap, boxes, lv)
 		if err != nil {
 			return err
 		}
@@ -957,7 +976,11 @@ func (a *App) Requote(ctx context.Context, orderID int64, actor Actor) (*Order, 
 			return err
 		}
 		snap := snapOf(line)
-		fees, _, err := freightLines(snap, boxes)
+		lv, err := memberLevel(ctx, tx, nil, s.MemberID)
+		if err != nil {
+			return err
+		}
+		fees, _, err := freightLines(snap, boxes, lv)
 		if err != nil {
 			return err
 		}
@@ -1081,30 +1104,36 @@ type ParcelInfo struct {
 	Mark    string `json:"mark"`
 	LineID  int64  `json:"line_id"`
 	// Line is the line as quoted (before: as it is now).
-	Line        *lineSnap         `json:"line"`
-	Point       *ParcelPoint      `json:"point"`
-	Extras      []pickedExtra     `json:"extras"`
-	Insure      bool              `json:"insure"`
-	DeclaredCny int64             `json:"declared_cny"`
-	Note        string            `json:"note"`
-	RequestedAt time.Time         `json:"requested_at"`
-	StorageTo   string            `json:"storage_to"`
-	QuotedAt    *time.Time        `json:"quoted_at"`
-	QuoteUntil  *time.Time        `json:"quote_until"`
-	CommittedAt *time.Time        `json:"committed_at"`
-	PayClaim    *ParcelPayClaim   `json:"pay_claim"`
-	PackedAt    *time.Time        `json:"packed_at"`
-	DepartedAt  *time.Time        `json:"departed_at"`
-	ArrivedAt   *time.Time        `json:"arrived_at"`
-	BatchID     int64             `json:"batch_id"`
-	BatchNo     string            `json:"batch_no"`
-	PickupCode  string            `json:"pickup_code"`
-	LastMile    string            `json:"last_mile"`
-	LastMileURL string            `json:"last_mile_url"`
-	Boxes       []ParcelBox       `json:"boxes"`
-	Parcels     []*ParcelView     `json:"parcels"`
-	Events      []ParcelEventView `json:"events"`
-	COD         bool              `json:"cod"`
+	Line        *lineSnap       `json:"line"`
+	Point       *ParcelPoint    `json:"point"`
+	Extras      []pickedExtra   `json:"extras"`
+	Insure      bool            `json:"insure"`
+	DeclaredCny int64           `json:"declared_cny"`
+	Note        string          `json:"note"`
+	RequestedAt time.Time       `json:"requested_at"`
+	StorageTo   string          `json:"storage_to"`
+	QuotedAt    *time.Time      `json:"quoted_at"`
+	QuoteUntil  *time.Time      `json:"quote_until"`
+	CommittedAt *time.Time      `json:"committed_at"`
+	PayClaim    *ParcelPayClaim `json:"pay_claim"`
+	PackedAt    *time.Time      `json:"packed_at"`
+	DepartedAt  *time.Time      `json:"departed_at"`
+	ArrivedAt   *time.Time      `json:"arrived_at"`
+	BatchID     int64           `json:"batch_id"`
+	BatchNo     string          `json:"batch_no"`
+	PickupCode  string          `json:"pickup_code"`
+	LastMile    string          `json:"last_mile"`
+	LastMileURL string          `json:"last_mile_url"`
+	// TrackStatus and TrackEvents are what the last mile's courier says
+	// through 17TRACK (§20; newest first): rejected when the number could
+	// not be followed, "" before it is asked after.
+	TrackStatus    string            `json:"track_status"`
+	TrackEvents    []TrackEvent      `json:"track_events"`
+	TrackCheckedAt *time.Time        `json:"track_checked_at"`
+	Boxes          []ParcelBox       `json:"boxes"`
+	Parcels        []*ParcelView     `json:"parcels"`
+	Events         []ParcelEventView `json:"events"`
+	COD            bool              `json:"cod"`
 	// Claim is the shipment's claim (理赔) being handled or paid, or the
 	// last one decided; ClaimOpen says one may be asked for now (the
 	// customer's view).
@@ -1114,6 +1143,9 @@ type ParcelInfo struct {
 	// store reads it apart (ReceiverIDOf); IDDeleted that it was deleted.
 	HasID     bool `json:"has_id"`
 	IDDeleted bool `json:"id_deleted"`
+	// Level is the number of the member's level in the store now (JY13; 0 none):
+	// the next quote's freight is at its price.
+	Level int `json:"level"`
 	// MemberID is the store's member (for the store only: letting them pay
 	// on delivery).
 	MemberID     int64 `json:"member_id,omitempty"`
@@ -1186,7 +1218,8 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 			s.extras, s.insure, s.declared_cny, s.note, s.requested_at, s.storage_to, s.quoted_at, s.quote_until, s.committed_at, s.pay_claim,
 			s.packed_at, s.departed_at, s.arrived_at, COALESCE(s.batch_id, 0), COALESCE(bt.no, ''), s.pickup_code, s.last_mile,
 			s.last_mile_url, m.parcel_cod AND COALESCE((b.parcel_settings->>'cod')::boolean, false), COALESCE(w.timezone, 'Asia/Shanghai'),
-			COALESCE(w.id, 0), s.return_to, s.return_courier, s.return_tracking, s.id_sealed IS NOT NULL, s.id_deleted_at IS NOT NULL
+			COALESCE(w.id, 0), s.return_to, s.return_courier, s.return_tracking, s.id_sealed IS NOT NULL, s.id_deleted_at IS NOT NULL,
+			m.parcel_level, s.track_status, s.track_events, s.track_checked_at
 		FROM parcel_shipments s JOIN store_members m ON m.id = s.member_id JOIN branches b ON b.id = s.branch_id
 		LEFT JOIN parcel_lines l ON l.id = s.line_id
 		LEFT JOIN parcel_warehouses w ON w.id = COALESCE(l.warehouse_id,
@@ -1202,16 +1235,18 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 	for rows.Next() {
 		var id int64
 		p := &ParcelInfo{Boxes: []ParcelBox{}, Parcels: []*ParcelView{}, Events: []ParcelEventView{}, Extras: []pickedExtra{}}
-		var snap, extras, claim, back []byte
+		var snap, extras, claim, back, track []byte
 		var point *int64
 		var to time.Time
 		if err := rows.Scan(&id, &p.Kind, &p.Status, &p.memberID, &p.LineID, &snap, &point, &extras, &p.Insure, &p.DeclaredCny, &p.Note,
 			&p.RequestedAt, &to, &p.QuotedAt, &p.QuoteUntil, &p.CommittedAt, &claim, &p.PackedAt, &p.DepartedAt, &p.ArrivedAt,
 			&p.BatchID, &p.BatchNo, &p.PickupCode, &p.LastMile, &p.LastMileURL, &p.COD, &p.warehouseTZ, &p.lineWarehose,
-			&back, &p.ReturnCourier, &p.ReturnTracking, &p.HasID, &p.IDDeleted); err != nil {
+			&back, &p.ReturnCourier, &p.ReturnTracking, &p.HasID, &p.IDDeleted, &p.Level, &p.TrackStatus, &track, &p.TrackCheckedAt); err != nil {
 			rows.Close()
 			return err
 		}
+		p.TrackEvents = []TrackEvent{}
+		_ = json.Unmarshal(track, &p.TrackEvents)
 		if len(back) > 0 {
 			p.ReturnTo = &ReturnTo{}
 			_ = json.Unmarshal(back, p.ReturnTo)
@@ -1371,4 +1406,36 @@ func parcelStatus(acceptance, fulfillment, ship string, claimed, expired bool) s
 		return "parcel_quoted"
 	}
 	return "parcel_requested"
+}
+
+// rateText is a level's rate as Chinese 折: 9500 → 95, 9750 → 97.5, 9000 → 9.
+func rateText(bp int) string {
+	if bp%1000 == 0 {
+		return strconv.Itoa(bp / 1000)
+	}
+	return strconv.FormatFloat(float64(bp)/100, 'f', -1, 64)
+}
+
+// memberLevel is the level a member is on in their store now (JY13), nil for
+// none; set is the store's settings when already read.
+func memberLevel(ctx context.Context, q Querier, set *ParcelSettings, memberID int64) (*ParcelLevel, error) {
+	var n int
+	var branchID int64
+	if err := q.QueryRow(ctx, `SELECT parcel_level, branch_id FROM store_members WHERE id=$1`, memberID).Scan(&n, &branchID); err != nil {
+		if isNoRows(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	if set == nil {
+		s, err := parcelSettings(ctx, q, branchID)
+		if err != nil {
+			return nil, err
+		}
+		set = &s
+	}
+	return set.level(n), nil
 }
