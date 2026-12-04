@@ -11,7 +11,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post, upload } from '../../api'
 import { t } from '../../i18n'
 import { shrink } from '../../photo'
-import { GOODS, PROBLEMS, goodsText, kg, parcelBase, parcelStateText, pillTone, sides, staffPhoto,
+import ScaleButton from './ScaleButton.vue'
+import { labelSettings, parcelLabel, printLabels } from './labels'
+import ParcelImportSheet from './ParcelImportSheet.vue'
+import { GOODS, PROBLEMS, goodsText, kg, myWarehouse, parcelBase, parcelStateText, pillTone, sides, staffPhoto,
   type MarkHint, type ParcelView, type ParcelWarehouse } from '../../parcel'
 
 const route = useRoute(), router = useRouter()
@@ -26,7 +29,8 @@ async function load() {
   } catch (e) { error.value = (e as Error).message }
 }
 onMounted(async () => {
-  try { warehouses.value = (await get<{ warehouses: ParcelWarehouse[] }>(`${parcelBase()}/warehouses`)).warehouses.filter(w => w.active) } catch { /* the desk still works */ }
+  try { warehouses.value = (await get<{ warehouses: ParcelWarehouse[] }>(`${parcelBase()}/warehouses`)).warehouses
+    .filter(w => w.active && (!myWarehouse() || w.id === myWarehouse())) } catch { /* the desk still works */ }
   if (warehouses.value.length) f.value.warehouse_id = warehouses.value[0].id
   await load()
   trackIn.value?.focus()
@@ -55,6 +59,8 @@ async function lookUp() {
 }
 watch(() => f.value.tracking, () => { looked.value = false; found.value = null })
 const kgIn = ref<HTMLInputElement>()
+// a steady weight on the scale fills the weight of the parcel being taken in
+function weighed(g: number) { if (looked.value && !already.value) f.value.kg = String(g / 1000) }
 const already = computed(() => !!found.value && found.value.status !== 'forecast')
 // the mark typed from the label: three characters suggest members
 const hints = ref<MarkHint[]>([])
@@ -70,6 +76,13 @@ const grams = (s: string) => Math.round(Number(s) * 1000)
 const cm = (s: string) => Math.ceil(Number(s) || 0)
 const canSave = computed(() => looked.value && !already.value && grams(f.value.kg) > 0 && !busy.value)
 const last = ref<ParcelView | null>(null)
+// a partner warehouse's sheet (第四批)
+const importing = ref(false)
+// 库位标签: the mark big, the shelf, a QR of the tracking number, on the store's paper
+async function printLabel(p: ParcelView) {
+  const paper = await labelSettings()
+  await printLabels([parcelLabel(p, paper.label_name)], paper.label_size)
+}
 async function save() {
   if (!canSave.value) return
   busy.value = true; error.value = ''
@@ -135,7 +148,8 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
 
 <template>
   <div class="page ox-page" data-testid="parcel-desk">
-    <div class="ox-head"><div><h1>{{ t('jy.d.title') }}</h1><p class="ox-sub">{{ t('jy.d.sub') }}</p></div></div>
+    <div class="ox-head"><div><h1>{{ t('jy.d.title') }}</h1><p class="ox-sub">{{ t('jy.d.sub') }}</p></div>
+      <div class="ox-acts"><button class="btn" data-testid="desk-import" @click="importing = true">{{ t('jy.im.button') }}</button></div></div>
     <div v-if="error" class="banner bad" data-testid="desk-error">{{ error }}</div>
     <div v-if="!warehouses.length" class="banner warn">{{ t('jy.d.need_warehouse') }}</div>
 
@@ -164,6 +178,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
           <div v-if="!already" class="grid">
             <label v-if="warehouses.length > 1" class="field"><span>{{ t('jy.d.warehouse') }}</span>
               <select v-model.number="f.warehouse_id"><option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option></select></label>
+            <ScaleButton class="wide" @weight="weighed" />
             <label class="field"><span>{{ t('jy.d.kg') }}</span><input ref="kgIn" v-model="f.kg" type="number" min="0.001" step="0.001" inputmode="decimal" data-testid="desk-kg" @keydown.enter.prevent="save" /></label>
             <label class="field"><span>{{ t('jy.shelf') }}</span><input v-model="f.shelf" maxlength="20" data-testid="desk-shelf" /></label>
             <label class="field"><span>{{ t('jy.courier') }}</span><input v-model="f.courier" maxlength="30" /></label>
@@ -179,6 +194,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
         </template>
         <div v-if="notice" class="banner ok saved" data-testid="desk-notice">{{ notice }}</div>
         <div v-if="last" class="row wrap acts">
+          <button class="btn small primary" data-testid="desk-print" @click="printLabel(last)">{{ t('jy.lb.print') }}</button>
           <button class="btn small" :disabled="busy" data-testid="desk-photo" @click="takePhoto(last, 'outside')">{{ t('jy.d.photo_out') }}</button>
           <button class="btn small" :disabled="busy" @click="takePhoto(last, 'open')">{{ t('jy.d.photo_open') }}</button>
           <span class="muted small">{{ t('jy.photos') }} {{ last.photos.length }}</span>
@@ -208,6 +224,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
                   </div>
                   <div v-if="p.problem_note" class="small bad-t">{{ p.problem_note }}</div>
                   <div v-if="p.claim_mark" class="small warn-t" data-testid="desk-claim">{{ t('jy.d.claim_by', { mark: p.claim_mark }) }}</div>
+                  <a v-if="p.photo_link" class="small" :href="p.photo_link" target="_blank" rel="noopener noreferrer" data-testid="desk-photo-link">{{ t('jy.photo_link') }} ›</a>
                   <div v-if="p.photos.length" class="thumbs"><a v-for="ph in p.photos" :key="ph.id" :href="staffPhoto(ph.id)" target="_blank" rel="noopener"><img :src="staffPhoto(ph.id)" alt="" loading="lazy" /></a></div>
                 </td>
                 <td class="acts-col">
@@ -219,6 +236,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
                     <button v-else class="btn small" :disabled="busy" data-testid="desk-give" @click="give(p)">{{ t('jy.d.give') }}</button>
                   </template>
                   <template v-if="p.status === 'stored' || p.status === 'problem'">
+                    <button class="btn small" data-testid="desk-row-print" @click="printLabel(p)">{{ t('jy.lb.print') }}</button>
                     <button class="btn small" :disabled="busy" @click="takePhoto(p, 'outside')">{{ t('jy.d.photo_out') }}</button>
                     <button v-if="p.status === 'problem'" class="btn small" :disabled="busy" @click="clearProblem(p)">{{ t('jy.d.clear_problem') }}</button>
                     <button v-else class="btn small" :disabled="busy" @click="markProblem(p)">{{ t('jy.d.mark_problem') }}</button>
@@ -243,6 +261,7 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
           <button class="btn primary" :disabled="busy" @click="saveProblem">{{ t('jy.s.save') }}</button></div>
       </div>
     </div>
+    <ParcelImportSheet v-if="importing" kind="inbound" :warehouses="warehouses" @close="importing = false" @done="load()" />
   </div>
 </template>
 

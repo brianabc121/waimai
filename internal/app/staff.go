@@ -27,11 +27,22 @@ type Post struct {
 	StationName   string `json:"station_name,omitempty"`
 	StationNameEn string `json:"station_name_en,omitempty"`
 	StationActive bool   `json:"station_active,omitempty"`
+	// A parcel store's warehouse post can keep the person to one
+	// warehouse, its pickup point post to one point; Partner says they come
+	// from a partner and see marks, not customers (第四批, ParcelScope).
+	WarehouseID   *int64 `json:"warehouse_id,omitempty"`
+	WarehouseName string `json:"warehouse_name,omitempty"`
+	PointID       *int64 `json:"point_id,omitempty"`
+	PointName     string `json:"point_name,omitempty"`
+	Partner       bool   `json:"partner,omitempty"`
 }
 
 type PostInput struct {
-	Kind      string `json:"kind"`
-	StationID *int64 `json:"station_id"`
+	Kind        string `json:"kind"`
+	StationID   *int64 `json:"station_id"`
+	WarehouseID *int64 `json:"warehouse_id"`
+	PointID     *int64 `json:"point_id"`
+	Partner     bool   `json:"partner"`
 }
 
 type postKey struct{ user, branch int64 }
@@ -40,8 +51,11 @@ type postKey struct{ user, branch int64 }
 // user and branch, stations first in the kitchen's own order.
 func loadPosts(ctx context.Context, q Querier, where string, args ...any) (map[postKey][]Post, error) {
 	rows, err := q.Query(ctx, `SELECT p.user_id, p.branch_id, p.kind, p.station_id,
-		coalesce(s.name,''), coalesce(s.name_en,''), coalesce(s.active,false)
-		FROM staff_posts p LEFT JOIN kitchen_stations s ON s.id = p.station_id WHERE `+where+`
+		coalesce(s.name,''), coalesce(s.name_en,''), coalesce(s.active,false),
+		p.parcel_warehouse_id, coalesce(w.name, ''), p.parcel_point_id, coalesce(pt.name, ''), p.partner
+		FROM staff_posts p LEFT JOIN kitchen_stations s ON s.id = p.station_id
+		LEFT JOIN parcel_warehouses w ON w.id = p.parcel_warehouse_id LEFT JOIN parcel_points pt ON pt.id = p.parcel_point_id
+		WHERE `+where+`
 		ORDER BY (p.kind='rider'), (p.kind='packing'), s.sort, s.id`, args...)
 	if err != nil {
 		return nil, err
@@ -51,7 +65,8 @@ func loadPosts(ctx context.Context, q Querier, where string, args ...any) (map[p
 	for rows.Next() {
 		var k postKey
 		var p Post
-		if err := rows.Scan(&k.user, &k.branch, &p.Kind, &p.StationID, &p.StationName, &p.StationNameEn, &p.StationActive); err != nil {
+		if err := rows.Scan(&k.user, &k.branch, &p.Kind, &p.StationID, &p.StationName, &p.StationNameEn, &p.StationActive,
+			&p.WarehouseID, &p.WarehouseName, &p.PointID, &p.PointName, &p.Partner); err != nil {
 			return nil, err
 		}
 		out[k] = append(out[k], p)
@@ -73,7 +88,8 @@ func openDeliveries(ctx context.Context, tx pgx.Tx, userID, branchID int64) (int
 // taken away while they still carry deliveries.
 func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []PostInput) error {
 	var stations []int64
-	packing, rider, warehouse, point := false, false, false, false
+	packing, rider := false, false
+	var warehouse, point *PostInput
 	for _, p := range posts {
 		switch p.Kind {
 		case PostStation:
@@ -88,9 +104,9 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 		case PostRider:
 			rider = true
 		case PostWarehouse:
-			warehouse = true
+			warehouse = &p
 		case PostPickup:
-			point = true
+			point = &p
 		default:
 			return ErrValidation("unknown post")
 		}
@@ -128,11 +144,40 @@ func setPosts(ctx context.Context, tx pgx.Tx, userID, branchID int64, posts []Po
 			return err
 		}
 	}
-	for kind, on := range map[string]bool{PostPacking: packing, PostRider: rider, PostWarehouse: warehouse, PostPickup: point} {
+	for kind, on := range map[string]bool{PostPacking: packing, PostRider: rider} {
 		if !on {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind) VALUES ($1,$2,$3)`, userID, branchID, kind); err != nil {
+			return err
+		}
+	}
+	if warehouse != nil {
+		if warehouse.WarehouseID != nil {
+			if _, err := warehouseOf(ctx, tx, branchID, *warehouse.WarehouseID); err == ErrNotFound {
+				return ErrValidation("choose one of the store's warehouses")
+			} else if err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind, parcel_warehouse_id, partner) VALUES ($1,$2,$3,$4,$5)`,
+			userID, branchID, PostWarehouse, warehouse.WarehouseID, warehouse.Partner); err != nil {
+			return err
+		}
+	}
+	if point != nil {
+		if point.PointID != nil {
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM parcel_points WHERE id=$1 AND branch_id=$2)`,
+				*point.PointID, branchID).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return ErrValidation("choose one of the store's pickup points")
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO staff_posts (user_id, branch_id, kind, parcel_point_id, partner) VALUES ($1,$2,$3,$4,$5)`,
+			userID, branchID, PostPickup, point.PointID, point.Partner); err != nil {
 			return err
 		}
 	}

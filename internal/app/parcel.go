@@ -56,9 +56,19 @@ type ParcelSettings struct {
 	ReturnFee int64 `json:"return_fee"`
 	// ClaimDays a customer may ask for a claim after getting the boxes (§5.7).
 	ClaimDays int `json:"claim_days"`
+	// LabelSize is the thermal paper the store's labels are printed on,
+	// width × height in millimetres (标签模板, 第四批 §19); LabelName prints
+	// the customer's name on them too (off: the mark only, as the parcel is
+	// handled by many hands).
+	LabelSize string `json:"label_size"`
+	LabelName bool   `json:"label_name"`
 }
 
-var defaultParcelSettings = ParcelSettings{FreeDays: 30, MaxDays: 90, QuoteDays: 7, ProblemDefault: "dispose", ClaimDays: 7}
+// LabelSizes are the label papers a store can print on (§19).
+var LabelSizes = []string{"100x100", "100x150", "75x50", "60x40"}
+
+var defaultParcelSettings = ParcelSettings{FreeDays: 30, MaxDays: 90, QuoteDays: 7, ProblemDefault: "dispose", ClaimDays: 7,
+	LabelSize: "100x100"}
 
 func (s *ParcelSettings) valid() error {
 	switch {
@@ -85,6 +95,12 @@ func (s *ParcelSettings) valid() error {
 	}
 	if s.ClaimDays == 0 {
 		s.ClaimDays = defaultParcelSettings.ClaimDays
+	}
+	if s.LabelSize == "" {
+		s.LabelSize = defaultParcelSettings.LabelSize
+	}
+	if !slices.Contains(LabelSizes, s.LabelSize) {
+		return ErrValidation("labels are 100x100, 100x150, 75x50 or 60x40")
 	}
 	return nil
 }

@@ -168,11 +168,12 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 
 	// the inbound desk (§5.3)
 	auth.GET(b+"/inbound", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
-		out, err := s.App.FindInbound(c, bid, c.Query("tracking"))
+		out, err := s.App.FindInboundAs(c, bid, parcelScope(c, bid), c.Query("tracking"))
 		reply(c, out, err)
 	}))
 	auth.GET(b+"/marks", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
 		out, err := s.App.MarkHints(c, bid, c.Query("q"))
+		parcelScope(c, bid).MaskMarks(out)
 		reply(c, gin.H{"marks": out}, err)
 	}))
 	auth.POST(b+"/inbound", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
@@ -180,20 +181,21 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		if !bind(c, &in) {
 			return
 		}
+		in.Keep = parcelScope(c, bid).WarehouseID
 		out, err := s.App.TakeIn(c, bid, in, staffActor(c))
-		reply(c, out, err)
+		replyParcel(c, bid, out, err)
 	}))
 	auth.GET(b+"/parcels", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
-		out, err := s.App.DeskParcels(c, bid, app.DeskFilter{View: c.Query("view"), Q: c.Query("q")})
+		out, err := s.App.DeskParcels(c, bid, app.DeskFilter{View: c.Query("view"), Q: c.Query("q"), Scope: parcelScope(c, bid)})
 		reply(c, gin.H{"parcels": out}, err)
 	}))
 	auth.POST(b+"/parcels/:pid/give", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
 		var in struct {
 			Mark string `json:"mark"`
 		}
-		if pid, ok := idParam(c, "pid"); ok && bind(c, &in) {
+		if pid, ok := s.scopedID(c, bid, "pid", "parcel"); ok && bind(c, &in) {
 			out, err := s.App.GiveParcel(c, bid, pid, in.Mark, staffActor(c))
-			reply(c, out, err)
+			replyParcel(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/parcels/:pid/problem", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
@@ -201,13 +203,13 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			Problem string `json:"problem"`
 			Note    string `json:"note"`
 		}
-		if pid, ok := idParam(c, "pid"); ok && bind(c, &in) {
+		if pid, ok := s.scopedID(c, bid, "pid", "parcel"); ok && bind(c, &in) {
 			out, err := s.App.SetParcelProblem(c, bid, pid, in.Problem, in.Note, staffActor(c))
-			reply(c, out, err)
+			replyParcel(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/parcels/:pid/photos", s.withBranch(pParcelIn, func(c *gin.Context, bid int64) {
-		pid, ok := idParam(c, "pid")
+		pid, ok := s.scopedID(c, bid, "pid", "parcel")
 		if !ok {
 			return
 		}
@@ -216,10 +218,10 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			return
 		}
 		out, err := s.App.AddParcelPhoto(c, bid, pid, c.Query("kind"), up)
-		reply(c, out, err)
+		replyParcel(c, bid, out, err)
 	}))
 	auth.POST(b+"/boxes/:id/photos", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
-		id, ok := idParam(c, "id")
+		id, ok := s.scopedID(c, bid, "id", "box")
 		if !ok {
 			return
 		}
@@ -230,7 +232,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		reply(c, gin.H{"ok": true}, s.App.AddBoxPhoto(c, bid, id, up))
 	}))
 	auth.GET(b+"/photos/:id", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
-		if id, ok := idParam(c, "id"); ok {
+		if id, ok := s.scopedID(c, bid, "id", "photo"); ok {
 			f, err := s.App.StoreParcelPhoto(c, bid, id)
 			sendFile(c, f, err, "private, max-age=300", "private, no-store")
 		}
@@ -238,27 +240,40 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 
 	// shipments (§5.4–§5.5)
 	auth.GET(b+"/shipments", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
-		out, err := s.App.ParcelOrders(c, bid, c.Query("view"), c.Query("q"))
+		out, err := s.App.ParcelOrdersAs(c, bid, parcelScope(c, bid), c.Query("view"), c.Query("q"))
 		reply(c, gin.H{"orders": out}, err)
 	}))
 	auth.GET(b+"/shipments/:id", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
-		if id, ok := idParam(c, "id"); ok {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok {
 			out, err := s.App.ParcelOrderOf(c, bid, id)
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/members/:mid/request", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
 		var in app.PackRequest
 		if mid, ok := idParam(c, "mid"); ok && bind(c, &in) {
+			// a partner does not ask on a customer's behalf (the answer
+			// holds the customer's own link to the shipment)
+			sc := parcelScope(c, bid)
+			if sc.Partner {
+				fail(c, errForbidden)
+				return
+			}
+			for _, pid := range in.ParcelIDs {
+				if err := s.App.ParcelInScope(c, bid, sc, "parcel", pid); err != nil {
+					fail(c, err)
+					return
+				}
+			}
 			out, err := s.App.StaffRequestPacking(c, bid, mid, in, staffActor(c))
 			reply(c, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/pack", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
 		var in app.PackInput
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.PackShipment(c, bid, id, in, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/line", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
@@ -267,13 +282,13 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		}
 		if id, ok := s.parcelOf(c, bid); ok && bind(c, &in) {
 			out, err := s.App.ChangeLine(c, id, in.LineID, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/requote", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
 		if id, ok := s.parcelOf(c, bid); ok {
 			out, err := s.App.Requote(c, id, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/cancel", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
@@ -282,23 +297,23 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		}
 		if id, ok := s.parcelOf(c, bid); ok && bind(c, &in) {
 			out, err := s.App.CancelShipment(c, id, in.Reason, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/confirm-pay", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in struct {
 			OK bool `json:"ok"`
 		}
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.ConfirmParcelPay(c, bid, id, in.OK, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/pay", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in app.ParcelStaffPay
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.RecordParcelPay(c, bid, id, in, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/step", s.withBranch(pParcelBatch, func(c *gin.Context, bid int64) {
@@ -310,15 +325,15 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	}))
 	auth.POST(b+"/shipments/:id/courier", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in app.LastMileInput
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.SendByCourier(c, bid, id, in, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/shipments/:id/delivered", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
-		if id, ok := idParam(c, "id"); ok {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok {
 			out, err := s.App.CourierDelivered(c, bid, id, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 
@@ -330,7 +345,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	auth.GET(b+"/batches/:id", s.withBranch(pParcelRead, func(c *gin.Context, bid int64) {
 		if id, ok := idParam(c, "id"); ok {
 			out, err := s.App.ParcelBatchOf(c, bid, id)
-			reply(c, out, err)
+			replyBatch(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/batches", s.withBranch(pParcelBatch, func(c *gin.Context, bid int64) {
@@ -345,9 +360,9 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 		var in struct {
 			Code string `json:"code"`
 		}
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := idParam(c, "id"); ok && bind(c, &in) && s.boxScoped(c, bid, in.Code) {
 			out, err := s.App.LoadBox(c, bid, id, in.Code, staffActor(c))
-			reply(c, out, err)
+			replyBatch(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/batches/:id/unload", s.withBranch(pParcelLoad, func(c *gin.Context, bid int64) {
@@ -355,8 +370,12 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			OrderID int64 `json:"order_id"`
 		}
 		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+			if err := s.App.ParcelInScope(c, bid, parcelScope(c, bid), "shipment", in.OrderID); err != nil {
+				fail(c, err)
+				return
+			}
 			out, err := s.App.UnloadShipment(c, bid, id, in.OrderID, staffActor(c))
-			reply(c, out, err)
+			replyBatch(c, bid, out, err)
 		}
 	}))
 	auth.POST(b+"/batches/:id/depart", s.withBranch(pParcelBatch, func(c *gin.Context, bid int64) {
@@ -376,21 +395,21 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 	// arrivals and pickup (§5.6, §5.9)
 	auth.POST(b+"/arrive", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in app.ArriveInput
-		if !bind(c, &in) {
+		if !bind(c, &in) || !s.boxScoped(c, bid, in.Code) {
 			return
 		}
 		out, err := s.App.ArriveBox(c, bid, in, staffActor(c))
-		reply(c, out, err)
+		replyShipment(c, bid, out, err)
 	}))
 	auth.GET(b+"/pickup", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
-		out, err := s.App.FindPickup(c, bid, c.Query("code"))
-		reply(c, out, err)
+		out, err := s.App.FindPickupAs(c, bid, parcelScope(c, bid), c.Query("code"))
+		replyShipment(c, bid, out, err)
 	}))
 	auth.POST(b+"/shipments/:id/hand-over", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
 		var in app.HandOverInput
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.HandOver(c, bid, id, in, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 }
@@ -402,6 +421,10 @@ func (s *Server) parcelOf(c *gin.Context, bid int64) (int64, bool) {
 		return 0, false
 	}
 	if _, err := s.App.ParcelOrderOf(c, bid, id); err != nil {
+		fail(c, err)
+		return 0, false
+	}
+	if err := s.App.ParcelInScope(c, bid, parcelScope(c, bid), "shipment", id); err != nil {
 		fail(c, err)
 		return 0, false
 	}

@@ -9,7 +9,8 @@ import { get, post } from '../../api'
 import { money, t } from '../../i18n'
 import type { Order, PayOptions } from '../../types'
 import { session } from '../../session'
-import { kg, parcelBase } from '../../parcel'
+import { kg, parcelBase, type ParcelBox } from '../../parcel'
+import { labelSettings, printLabels, shelfLabel } from './labels'
 
 const error = ref(''), notice = ref(''), busy = ref(false)
 const waiting = ref<Order[]>([])
@@ -23,7 +24,7 @@ onMounted(async () => {
   codeIn.value?.focus()
 })
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
-  busy.value = true; error.value = ''; notice.value = ''
+  busy.value = true; error.value = ''; notice.value = ''; lastIn.value = null
   try { return await fn() } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
 }
 
@@ -35,12 +36,22 @@ async function arrive() {
   const o = await run(() => post<Order>(`${parcelBase()}/arrive`, { code: c, shelf: shelf.value.trim() }))
   if (o?.parcel) {
     const box = o.parcel.boxes.find(b => b.code.toUpperCase() === c.toUpperCase())
+    lastIn.value = box ? { o, box } : null
     const all = o.parcel.boxes.every(b => b.arrived_at)
     notice.value = all ? t('jy.a.all_in', { no: o.public_no }) : t('jy.a.in', { no: o.public_no, n: box?.no ?? '' })
     code.value = ''
     void loadWaiting()
   }
   codeIn.value?.focus()
+}
+
+// 上架标签: the box just scanned in, with its shelf
+const lastIn = ref<{ o: Order; box: ParcelBox } | null>(null)
+async function printShelf() {
+  const x = lastIn.value
+  if (!x?.o.parcel) return
+  const paper = await labelSettings()
+  await printLabels([shelfLabel(x.o, x.o.parcel, x.box, paper.label_name)], paper.label_size)
 }
 
 // ---- pickup ----
@@ -68,7 +79,8 @@ async function hand() {
   <div class="page ox-page" data-testid="parcel-arrivals">
     <div class="ox-head"><div><h1>{{ t('jy.a.title') }}</h1><p class="ox-sub">{{ t('jy.a.sub') }}</p></div></div>
     <div v-if="error" class="banner bad" data-testid="arr-error">{{ error }}</div>
-    <div v-if="notice" class="banner ok" data-testid="arr-notice">{{ notice }}</div>
+    <div v-if="notice" class="banner ok row between" data-testid="arr-notice"><span>{{ notice }}</span>
+      <button v-if="lastIn" class="btn small" data-testid="arr-print" @click="printShelf">{{ t('jy.lb.print_shelf') }}</button></div>
     <div class="ox-split">
       <section class="ox-panel">
         <h2 class="h">{{ t('jy.a.arrive') }}</h2>

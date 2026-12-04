@@ -11,6 +11,7 @@ import { t, whenText } from '../../i18n'
 import { can } from '../../session'
 import type { Order } from '../../types'
 import { NODES, kg, lineName, nodeText, parcelBase, type ParcelBatch, type ParcelLine } from '../../parcel'
+import ParcelImportSheet from './ParcelImportSheet.vue'
 
 const route = useRoute(), router = useRouter()
 const status = ref(''), list = ref<ParcelBatch[]>([]), lines = ref<ParcelLine[]>([]), error = ref(''), notice = ref(''), busy = ref(false)
@@ -57,6 +58,8 @@ async function create() {
 const code = ref(''), codeIn = ref<HTMLInputElement>()
 const mayLoad = computed(() => can('parcel.batch', 'warehouse'))
 const mayRun = computed(() => can('parcel.batch'))
+// an upstream line's track, from its sheet (第四批)
+const importing = ref(false)
 async function loadBox() {
   const c = code.value.trim()
   if (!c || !picked.value) return
@@ -87,7 +90,8 @@ const allIn = computed(() => !!picked.value && picked.value.boxes > 0 && picked.
   <div class="page ox-page" data-testid="parcel-batches">
     <div class="ox-head">
       <div><h1>{{ t('jy.b.title') }}</h1><p class="ox-sub">{{ t('jy.b.sub') }}</p></div>
-      <div class="ox-acts"><button v-if="mayRun" class="btn primary" data-testid="batch-new" @click="making = true">{{ t('jy.b.new') }}</button></div>
+      <div class="ox-acts"><button v-if="mayRun" class="btn" data-testid="batch-import" @click="importing = true">{{ t('jy.im.steps_button') }}</button>
+        <button v-if="mayRun" class="btn primary" data-testid="batch-new" @click="making = true">{{ t('jy.b.new') }}</button></div>
     </div>
     <div v-if="error" class="banner bad" data-testid="batch-error">{{ error }}</div>
     <div v-if="notice" class="banner ok" data-testid="batch-notice">{{ notice }}</div>
@@ -157,6 +161,7 @@ const allIn = computed(() => !!picked.value && picked.value.boxes > 0 && picked.
           <button class="btn primary" :disabled="busy || !nb.line_id" data-testid="nb-create" @click="create">{{ t('jy.b.create') }}</button></div>
       </div>
     </div>
+    <ParcelImportSheet v-if="importing" kind="steps" @close="importing = false" @done="load()" />
   </div>
 </template>
 
