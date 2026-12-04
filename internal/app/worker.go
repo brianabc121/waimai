@@ -49,6 +49,8 @@ var workerTasks = []struct {
 	{"assist_nightly", cleanupInterval},
 	{"membership_reminders", cleanupInterval},
 	{"comeback_reminders", cleanupInterval},
+	// class waitlists past the store's cut (docs/SERVICE_DESIGN.md §5.11)
+	{"class_waits", cleanupInterval},
 	{"jobs_long", workerTick},
 	{"publish_posts", workerTick},
 	{"post_orders", attributionInterval},
