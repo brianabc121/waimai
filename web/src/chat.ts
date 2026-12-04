@@ -60,8 +60,9 @@ export interface AssistChoice { t: string; a?: string }
 // A card under the assistant's message (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §5.4):
 // a product or an offer, written by the server; go is where a tap leads.
 export interface AssistCard {
-  k: 'item' | 'offer'; id: number; name: string; price?: string; pic?: string; tag?: string; off?: boolean
-  text?: string; for?: 'both' | 'delivery' | 'pickup'; hours?: string; go: 'item' | 'store' | 'offers'; slug: string
+  k: 'item' | 'offer' | 'job' | 'svc'; id: number; name: string; price?: string; pic?: string; tag?: string; off?: boolean
+  text?: string; for?: 'both' | 'delivery' | 'pickup'; hours?: string; go: 'item' | 'store' | 'offers' | 'job' | 'book'; slug: string
+  b?: number; d?: string // a booking card's person and first day
 }
 
 // One message as the pages show it.

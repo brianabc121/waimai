@@ -217,6 +217,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/home.cjs
       - name: "Classes: a seat booked on the store's timetable; the owner's roster, a member added at the desk, a class of one seat; full, the waitlist, a seat given up goes to the first waiting; the teacher checks in on the work app; the class on the calendar"
         run: node -r ./e2e/patient-login.cjs e2e/classes.cjs
+      - name: "Search and AI bring guests: the salon's page says it takes bookings; the booking link for the Google profile; the assistant's free times with the booking card; a class's card opens the timetable"
+        run: node -r ./e2e/patient-login.cjs e2e/booksearch.cjs
       - name: "Parcels (集运): the customer joins and forecasts, the warehouse takes parcels in from the work app, the customer asks to pack, the owner packs and quotes, payment by transfer seen, a batch loaded and shipped, the pickup point scans the box in and hands it over by the code"
         run: node -r ./e2e/patient-login.cjs e2e/parcel.cjs
       - if: failure()

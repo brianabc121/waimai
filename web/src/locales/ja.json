@@ -10022,5 +10022,11 @@
  "wl.a.store_pack_discount": "店舗·回数券割引",
  "wl.a.store_pack_cashout": "店舗·回数券払い戻し",
  "wl.a.store_pack_clawback": "店舗·払い戻し差引",
- "wl.a.store_pack_forfeit": "店舗·直前キャンセル・欠席の収入"
+ "wl.a.store_pack_forfeit": "店舗·直前キャンセル・欠席の収入",
+ "cm.svc_class_free": "空きのあるクラス",
+ "cm.svc_class_full": "しばらく満席です。時間割を開いてください",
+ "cm.svc_class_book": "時間割を見る",
+ "sx.gbp_book_intro": "お店はオンライン予約を受け付けています。Google ビジネス プロフィールの「予約」リンクを予約ページに向けると、お客様は地図から直接予約できます：",
+ "sx.gbp_book_step": "「プロフィールを編集」で「予約」（予約リンク）を探し、「リンクを追加」から上の予約ページのアドレスを貼り付けて、優先リンクに設定します",
+ "cm.book": "予約可"
 }

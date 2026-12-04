@@ -26,10 +26,10 @@ const action = (c: AssistCard) => t(c.go === 'item' ? 'ast.card.see' : c.go === 
     <component :is="go ? 'button' : 'div'" v-for="c in cards" :key="c.k + c.id" :type="go ? 'button' : undefined" class="ac-card" :class="[c.k, { off: c.off }]"
       data-testid="chat-card" :data-kind="c.k" :data-id="c.id" @click="open(c)">
       <img v-if="c.k === 'item' && c.pic" :src="c.pic" alt="" class="ac-pic" />
-      <span v-else class="ac-ic" aria-hidden="true">{{ c.k === 'item' ? '🍽' : '%' }}</span>
+      <span v-else class="ac-ic" aria-hidden="true">{{ c.k === 'item' ? '🍽' : c.k === 'svc' ? '📅' : c.k === 'job' ? '💼' : '%' }}</span>
       <span class="ac-body">
-        <b>{{ c.k === 'item' ? c.name : c.text }}</b>
-        <small v-if="c.k === 'item'"><span class="ac-price">{{ c.price }}</span><em v-if="c.tag" class="ac-tag">{{ c.tag }}</em><em v-if="c.off" class="ac-off">{{ t('ast.card.off') }}</em></small>
+        <b>{{ c.k === 'offer' ? c.text : c.name }}</b>
+        <small v-if="c.k !== 'offer'"><span class="ac-price">{{ c.price }}</span><em v-if="c.tag" class="ac-tag">{{ c.tag }}</em><em v-if="c.off" class="ac-off">{{ t('ast.card.off') }}</em></small>
         <small v-else>{{ [c.name, c.for ? t('ast.card.for_' + c.for) : '', c.hours].filter(Boolean).join(' · ') }}</small>
       </span>
       <span v-if="go" class="ac-go">{{ action(c) }} ›</span>

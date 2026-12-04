@@ -434,6 +434,23 @@ brian 的要求（2026-12-02）：
 - **卡片消息**（第二批）：店员在聊天里发“预约卡”（几个能约的时间，顾客点一个就约上），顾客也能把自己的预约卡发给店里。
 - **Google 的“预约”按钮**：要申请成为 Google 的预约合作方（Actions Center），对接约 12–16 周、Google 审批。先把空档接口做成标准的，第四批再调研能不能申请。
 
+### 13.1 落实情况（服务第五批，2026-12-04）
+
+店铺页、结构化数据、GEO 店铺事实、商家“搜索和 AI”页的预约链接、消息助手查空档都已做，细节写在 SERVICE_DESIGN.md 开头“服务第五批”一段。空档只有一套算法（`slots`）：预约页、预约卡、店铺页的“最近空档”、消息助手都用它，不另写。
+
+### 13.2 Google 预约调研（2026-12-04）
+
+Google 上让顾客约时间有两条路：
+
+| 路 | 是什么 | 谁能用 | 要做什么 | 结论 |
+|---|---|---|---|---|
+| **商家资料的“预约链接”** | 商家在 Google 商家资料（地图、搜索）里自己加链接，顾客点“预约”打开我们的预约页 | 所有行业都能加；每类最多 10 个链接，可以设一个首选 | 我们只要给商家一个稳定的预约网址：“搜索和 AI”页已经给了（带 `utm_source=google`，订单来源能算到 Google） | **现在就用**：“搜索和 AI”页 Google 商家资料一块写了怎么填 |
+| **Actions Center（原 Reserve with Google）** | 我们成为 Google 的预约合作方，Google 直接在地图上显示空档、顾客在 Google 里约（端到端），或点了跳到我们页面（跳转） | 要先填合作意向表、Google 审批；有国家和行业限制：跳转方式现在的政策页写只支持医疗；端到端的健身美业不支持上门（移动 spa、上门造型师）和共享工位的店 | 端到端要：每天推送商家、服务、空档三种数据（沙盒先过再上线）、实现预约服务器接口（查空档、建单、改单、取消，预约号我们生成）、订单状态回推、1 个工作日内处理紧急问题；上线一般 12–16 周（有的页写 4–8 周） | **上线后、服务店多了再申请**。我们已经准备好的：空档一套算法、服务有时长和价格、预约页能带服务/人/日期/时间直接打开（`?s=&staff=&day=&t=`）、约单有幂等键。到时要补的：空档数据导出（按店、服务、人，未来 30–90 天）、预约服务器接口对接现有 `Book`、商家和 Google 地点的匹配 |
+
+注意：Google 的规则和名字经常变，申请前再看一次 Actions Center 的合作方文档和政策页。
+
+参考：Google 商家资料帮助“[Manage your local business links](https://support.google.com/business/answer/6218037)”；Actions Center 文档“[Appointments Redirect summary](https://developers.google.com/actions-center/verticals/appointments/redirect/overview)”、“[Appointments Redirect platform policies](https://developers.google.com/actions-center/verticals/appointments/redirect/policies/platform-policies)”、“[Local Services end-to-end integration overview](https://developers.google.com/actions-center/verticals/local-services/e2e/integration-steps/overview)”。
+
 ## 14. 金额验算（PRICING_CHECK.md 铁规则）
 
 ### 14.1 哪些地方碰钱

@@ -139,7 +139,7 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             <span class="logo"><img v-if="v.logo" :src="v.logo" alt="" /><i v-else>{{ (v.name ?? '').slice(0, 1) }}</i></span>
             <b>{{ v.name }}</b>
             <small><template v-if="v.reviews">★ {{ (v.rating ?? 0).toFixed(1) }} · </template>{{ v.open ? t('cm.open') : t('cm.closed') }} · {{ v.open_time }}</small>
-            <small>{{ [v.delivery ? t('cm.delivery') : '', v.pickup ? t('cm.pickup') : ''].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
+            <small>{{ [v.delivery ? t('cm.delivery') : '', v.pickup ? t('cm.pickup') : '', v.book ? t('cm.book') : ''].filter(Boolean).join(' · ') }}<template v-if="stateWord(v)"> · <em>{{ stateWord(v) }}</em></template></small>
             <span v-if="viewer === 'customer'" class="btn small primary go">{{ t('cm.visit') }}</span>
           </span>
         </button>
@@ -197,11 +197,11 @@ const svcStatus = (v: CardView) => v.status?.startsWith('svc_') ? t('bk.st.' + v
             <img v-if="v.pic" :src="v.pic" alt="" loading="lazy" /><span class="body"><b>{{ v.name }}</b>
               <small>{{ [v.price ? money(v.price, v.currency) + (v.from ? ' ' + t('bk.c.from') : '') : '', v.minutes ? t('bk.minutes', { n: v.minutes }) : '', v.staff ? t('cm.svc_staff', { name: v.staff }) : ''].filter(Boolean).join(' · ') }}</small>
               <small class="sub">{{ v.store }}<template v-if="stateWord(v) && v.state !== 'full'"> · <em>{{ stateWord(v) }}</em></template></small></span></button>
-          <div v-if="v.state === 'ok' && v.slots?.length" class="cm-slots"><small>{{ t('cm.svc_free') }}</small>
+          <div v-if="v.state === 'ok' && v.slots?.length" class="cm-slots"><small>{{ t(v.class ? 'cm.svc_class_free' : 'cm.svc_free') }}</small>
             <div v-for="d in v.slots" :key="d.day" class="cm-sday"><span>{{ dayLabel(d.day) }}</span>
               <button v-for="x in d.times" :key="x" type="button" class="cm-slot" :disabled="viewer !== 'customer'" data-testid="card-svc-time" @click="bookAt(v, d.day, x)">{{ x }}</button></div></div>
-          <small v-else-if="v.state === 'full'" class="cm-full">{{ t('cm.svc_full') }}</small>
-          <button v-if="viewer === 'customer' && v.state !== 'off'" type="button" class="btn small go" @click="go(v)">{{ t('cm.svc_book') }}</button>
+          <small v-else-if="v.state === 'full'" class="cm-full">{{ t(v.class ? 'cm.svc_class_full' : 'cm.svc_full') }}</small>
+          <button v-if="viewer === 'customer' && v.state !== 'off'" type="button" class="btn small go" @click="go(v)">{{ t(v.class ? 'cm.svc_class_book' : 'cm.svc_book') }}</button>
         </div>
         <!-- an order -->
         <button v-else-if="v.k === 'order'" type="button" class="cm-card cm-order" data-testid="card-order" @click="go(v)">

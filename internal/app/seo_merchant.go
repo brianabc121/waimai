@@ -82,6 +82,9 @@ type MerchantSEO struct {
 	Previews []SEOPreview `json:"previews"`
 	// GBP is the link for the Google Business Profile's "在线点餐" and "菜单"
 	GBP string `json:"gbp"`
+	// Book is the link for its "预约" (booking) link, when the store takes
+	// bookings online (docs/BOOKING_DESIGN.md §13)
+	Book string `json:"book,omitempty"`
 	// NAP: the name, address, phone and hours, to check the profile against
 	NAP    string            `json:"nap"`
 	SameAs map[string]string `json:"same_as"`
@@ -143,9 +146,11 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 	br := sf.Branch
 	tpl := sf.Templates["delivery"]
 	var items, pics int
+	services := svcItems(sf)
 	for _, c := range sf.Categories {
 		for _, it := range c.Items {
-			if !it.DeliveryAvailable && !it.PickupAvailable {
+			// what the page lists: products for delivery or pickup, services to book
+			if !it.DeliveryAvailable && !it.PickupAvailable && !(br.SellsServices() && bookable(&it)) {
 				continue
 			}
 			items++
@@ -168,6 +173,9 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 		return nil, err
 	}
 	descs := descShare(storeItems(sf))
+	if br.SellsServices() && len(services) > 0 {
+		descs = descShare(append(storeItems(sf), services...))
+	}
 	out.Checks = []SEOCheck{
 		{Key: "pictures", OK: tpl.CoverURL != "" && tpl.LogoURL != ""},
 		{Key: "place", OK: br.Lat != nil && br.Lng != nil},
@@ -217,6 +225,9 @@ func (a *App) MerchantSEOOf(ctx context.Context, branchID, brandID int64, reqOri
 
 	// the link the Google Business Profile points at, marked so its orders are known (§10)
 	out.GBP = out.Home + "?utm_source=google&utm_medium=gbp"
+	if br.SellsServices() && len(services) > 0 {
+		out.Book = bookURLOf(out.Home) + "?utm_source=google&utm_medium=gbp"
+	}
 	hours := br.OpenTime + "–" + br.CloseTime
 	if br.OpenTime == br.CloseTime {
 		hours = "24h"
