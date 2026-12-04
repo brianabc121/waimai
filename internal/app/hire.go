@@ -1942,6 +1942,8 @@ func IndustryOf(businessType string) string {
 		return "beauty"
 	case "car":
 		return "repair"
+	case "parcel":
+		return "transport"
 	case "fitness", "tutor":
 		return "education"
 	}

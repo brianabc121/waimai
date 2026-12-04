@@ -86,6 +86,14 @@ const (
 	// check in and take payment; the timetable of the people who serve.
 	PermServiceOrders = "service.orders"
 	PermSchedule      = "service.schedule"
+	// Parcels (docs/PARCEL_DESIGN.md §5.6): taking parcels in, packing,
+	// the arrivals, pickup and payments, the batches, and the lines, prices,
+	// warehouses and points.
+	PermParcelInbound = "parcel.inbound"
+	PermParcelPack    = "parcel.pack"
+	PermParcelPickup  = "parcel.pickup"
+	PermParcelBatch   = "parcel.batch"
+	PermParcelLines   = "parcel.lines"
 )
 
 // PermDef is one line of the role permissions table.
@@ -117,6 +125,11 @@ var PermCatalog = []PermDef{
 	{Code: PermTableManage, Group: "table", Cashier: false, Manager: true, Requires: []string{PermTableUse}},
 	{Code: PermServiceOrders, Group: "service", Cashier: true, Manager: true},
 	{Code: PermSchedule, Group: "service", Cashier: false, Manager: true, Requires: []string{PermServiceOrders}},
+	{Code: PermParcelInbound, Group: "parcel", Cashier: true, Manager: true},
+	{Code: PermParcelPack, Group: "parcel", Cashier: true, Manager: true},
+	{Code: PermParcelPickup, Group: "parcel", Cashier: true, Manager: true},
+	{Code: PermParcelBatch, Group: "parcel", Cashier: false, Manager: true},
+	{Code: PermParcelLines, Group: "parcel", Cashier: false, Manager: true},
 	{Code: PermQueueUse, Group: "queue", Cashier: true, Manager: true},
 	{Code: PermQueueJump, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},
 	{Code: PermQueueManage, Group: "queue", Cashier: false, Manager: true, Requires: []string{PermQueueUse}},

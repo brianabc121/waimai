@@ -346,7 +346,9 @@ type Order struct {
 	// store pays the platform for it (docs/ORDER_TYPES_DESIGN.md §7, §9).
 	Platform *PlatformInfo `json:"platform,omitempty"`
 	// Service is a service order's booking (docs/ORDER_KIND_DESIGN.md §5).
-	Service    *ServiceInfo `json:"service,omitempty"`
+	Service *ServiceInfo `json:"service,omitempty"`
+	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.7).
+	Parcel     *ParcelInfo `json:"parcel,omitempty"`
 	tokenNonce []byte
 }
 
@@ -589,6 +591,14 @@ func queryOrders(ctx context.Context, q Querier, where string, args ...any) ([]*
 	if err := loadTips(ctx, q, byID, ids); err != nil {
 		return nil, err
 	}
+	if err := loadParcelInfo(ctx, q, byID, ids); err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		if o.Parcel != nil {
+			o.DisplayStatus = parcelDisplay(o)
+		}
+	}
 	var platformIDs []int64
 	for _, o := range orders {
 		if o.OrderType == TypePlatform {
@@ -641,7 +651,7 @@ func loadOrder(ctx context.Context, q Querier, id int64) (*Order, error) {
 // lockedOrder is the minimal row state read under FOR UPDATE by commands.
 type lockedOrder struct {
 	ID, BranchID                              int64
-	ServiceType                               string
+	ServiceType, Kind                         string
 	Acceptance, Packing, Fulfillment, Payment string
 	Version, ManifestVersion                  int
 	Total                                     int64
@@ -652,9 +662,9 @@ type lockedOrder struct {
 func lockOrder(ctx context.Context, tx pgx.Tx, id int64) (*lockedOrder, error) {
 	var o lockedOrder
 	err := tx.QueryRow(ctx, `SELECT id, branch_id, service_type, acceptance_status, packing_status,
-		fulfillment_status, payment_status, version, manifest_version, total FROM orders WHERE id=$1 FOR UPDATE`, id).
+		fulfillment_status, payment_status, version, manifest_version, total, kind FROM orders WHERE id=$1 FOR UPDATE`, id).
 		Scan(&o.ID, &o.BranchID, &o.ServiceType, &o.Acceptance, &o.Packing, &o.Fulfillment, &o.Payment,
-			&o.Version, &o.ManifestVersion, &o.Total)
+			&o.Version, &o.ManifestVersion, &o.Total, &o.Kind)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}

@@ -123,6 +123,12 @@ func (a *App) CheckOrderMoney(ctx context.Context, orderID int64) ([]string, err
 	if badRate > 0 {
 		fail("D14 commission of another platform")
 	}
+	// JY1–JY12 a parcel order's fee lines (docs/PRICING_CHECK.md §2)
+	ps, err := checkParcelOrder(ctx, a.DB, orderID)
+	if err != nil {
+		return nil, err
+	}
+	bad = append(bad, ps...)
 	// D16 a gift is free and follows the line that earned it (gifts.go): its
 	// price, amount and shares are 0, and no more of it is on the order
 	// than the portions left of that line earn.

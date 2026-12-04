@@ -38,6 +38,7 @@ import '../orders'
 import '../media'
 import { chatEnabled } from '../chat'
 import { shareUrl } from '../share'
+import './parcel/parcelBrief'
 
 // The "contact store" entry shows only where chat is set up.
 const chatOn = ref(false)
@@ -75,7 +76,11 @@ const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vu
 // are not in the cart.
 const modes = computed(() => store.value?.branch.service_modes ?? [])
 const svcOn = computed(() => modes.value.includes('visit') || modes.value.includes('home'))
+// a parcel forwarder: its page for the warehouse address, forecasts and packing (docs/PARCEL_DESIGN.md §4.2)
+const parcelOn = computed(() => modes.value.includes('parcel'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
+// one that only forwards parcels has no goods to list and no cart: its page leads to the parcels
+const parcelOnly = computed(() => parcelOn.value && !goodsOn.value && !svcOn.value)
 const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'fitness', 'tutor', 'service']
 // ?tab=classes (a message about a class) opens the services with the timetable
 const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' || useRoute().query.tab === 'classes' ? 'svc' : '')
@@ -449,7 +454,7 @@ async function sendReport() {
       </div>
 
       <nav class="shoptabs">
-        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ svcOn && !goodsOn ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
+        <button :class="{ on: tab === 'menu' }" data-tab="menu" @click="tab = 'menu'">{{ parcelOnly ? t('jy.nav') : svcOn && !goodsOn ? t('bk.c.tab_services') : t('sf.tab_menu') }}</button>
         <button :class="{ on: tab === 'reviews' }" data-tab="reviews" @click="tab = 'reviews'">{{ t('sf.tab_reviews') }}<small v-if="store.rating.count">{{ store.rating.count }}</small></button>
         <button v-if="store.feed?.count" :class="{ on: tab === 'feed' }" data-tab="feed" data-testid="tab-feed" @click="tab = 'feed'">{{ t('fd.tab') }}<i v-if="feedDot" class="dot" data-testid="feed-dot"></i></button>
         <button :class="{ on: tab === 'info' }" data-tab="info" @click="tab = 'info'">{{ t('sf.tab_store') }}</button>
@@ -509,12 +514,15 @@ async function sendReport() {
           <span>{{ t(menuOriginal ? 'sf.mt_original' : 'sf.mt_note') }}</span>
           <button type="button" class="linkish" data-testid="mt-toggle" @click="menuOriginal = !menuOriginal">{{ t(menuOriginal ? 'sf.mt_show_tr' : 'sf.mt_show_orig') }}</button>
         </div>
+        <router-link v-if="parcelOn" :to="`/me/parcels/${slug}`" class="pre parcel-go" data-testid="store-parcel">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9" /></svg>
+          <span class="grow">{{ t('jy.c.store_entry') }}</span><span class="rtl-flip">›</span></router-link>
         <div v-if="svcOn && goodsOn" class="pre"><div class="sides" role="tablist" data-testid="store-sides">
           <button role="tab" :aria-selected="onSvc" :class="{ on: onSvc }" data-testid="side-svc" @click="side = 'svc'">{{ t('bk.c.side_svc') }}</button>
           <button role="tab" :aria-selected="!onSvc" :class="{ on: !onSvc }" data-testid="side-goods" @click="side = 'goods'">{{ t('bk.c.side_goods') }}</button>
         </div></div>
         <StoreServices v-if="onSvc" :store="store" :slug="slug" :can-book="!soon && !store.branch.paused" />
-        <template v-else>
+        <template v-else-if="!parcelOnly">
         <p v-if="query.trim() && !shownCats.length" class="muted" style="text-align:center;padding:36px 0;margin:0">{{ t('sf.search_none') }}</p>
         <MenuList ref="menu" :categories="shownCats" :currency="cur" :layout="tpl.layout" :can-order="orderable" :qty-of="qtyOf" :deal-of="dealOf" stats
           @add="open" @dec="dec" @show="dish = $event" />
@@ -523,7 +531,7 @@ async function sendReport() {
       </div>
 
       <!-- the cart beside the menu on a computer; smaller screens use the bar below -->
-      <aside class="sidecart" v-if="tab === 'menu' && !onSvc" data-testid="side-cart">
+      <aside class="sidecart" v-if="tab === 'menu' && !onSvc && !parcelOnly" data-testid="side-cart">
         <div class="card">
           <h2>{{ t('cart') }}<span v-if="count" class="cnt" data-testid="side-count">{{ count }}</span></h2>
           <CartPanel :store="store" :items="items" :currency="cur" :orderable="orderable" />
@@ -543,7 +551,7 @@ async function sendReport() {
       </div>
 
       <!-- cart bar: what the cart costs now, what it would have cost, the offer it earns and the next one -->
-      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="!(tab === 'menu' && onSvc) && (tab === 'menu' || count > 0 || showCart)">
+      <div class="bottombar cartbar" :class="{ over: showCart }" v-if="!(tab === 'menu' && (onSvc || parcelOnly)) && (tab === 'menu' || count > 0 || showCart)">
         <div>
           <button class="bag" :class="{ empty: !count }" :aria-label="t('cart')" data-testid="open-cart" @click="showCart = !showCart && count > 0">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5h17l-1.7 9.3a1.6 1.6 0 0 1-1.6 1.3H6.8a1.6 1.6 0 0 1-1.6-1.3z" /><path d="m8.5 9.5 3-5.5M15.5 9.5l-3-5.5M9.5 13.5v3M14.5 13.5v3" /></svg>
@@ -902,4 +910,5 @@ async function sendReport() {
   .sidecart .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; opacity: 1; }
   .sidecart .must { background: var(--gold); border-color: var(--gold); color: var(--red-deep); }
 }
+.parcel-go { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper, #fff8ee); border: 1px solid #efe2cf; color: var(--red, var(--brand)); font-weight: 600; text-decoration: none; }
 </style>

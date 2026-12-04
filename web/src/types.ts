@@ -1,3 +1,4 @@
+import type { ParcelInfo } from './parcel'
 export interface Branch {
   id: number; slug: string; name: string; name_en: string; address: string; phone: string
   timezone: string; currency: string; tax_rate_bp: number; tax_inclusive: boolean; service_charge_bp: number
@@ -118,9 +119,11 @@ export interface Promotion {
   starts_at: string | null; ends_at: string | null; daily_start: string; daily_end: string
   total_quota: number | null; per_phone_limit: number | null; used_count: number; status: string; live_now: boolean
   name_tr?: string
-  scope?: 'delivery' | 'dine_in'
+  scope?: 'delivery' | 'dine_in' | 'service' | 'parcel'
   // the store's brands it applies to (docs/MULTI_BRAND_DESIGN.md §10)
   brand_ids?: number[]
+  // a parcel offer's lines; none = every line (docs/PARCEL_DESIGN.md JY10)
+  parcel_lines?: number[]
 }
 export interface Template { layout: 'list' | 'featured' | 'grid'; theme_color: string; logo_url: string; cover_url: string }
 export type Channel = 'delivery' | 'qr' | 'ipad'
@@ -227,7 +230,9 @@ export interface OrderCard {
   items: { name: string; name_en: string; name_tr?: string; qty: number; image_url: string }[]
   can_review: boolean; reviewed: boolean; aftersale: '' | 'open' | 'resolved' | 'declined'
   // a service order's booking: when, who serves
-  kind?: 'goods' | 'service'; service?: { status: string; starts_at: string; ends_at: string; guests: number; staff: string[] }
+  kind?: 'goods' | 'service' | 'parcel'; service?: { status: string; starts_at: string; ends_at: string; guests: number; staff: string[] }
+  // a parcel order's line, parcels and boxes, and its pickup code once at the point
+  parcel?: { line: string; line_en: string; parcels: number; boxes: number; pickup_code?: string }
 }
 export interface Reorder { slug: string; service_type: 'delivery' | 'pickup'
   lines: { item_id: number; qty: number; option_ids: number[]; note: string; note_tag_ids?: number[]; basket: number }[]; missing: { name: string; name_en: string }[] }
@@ -244,7 +249,9 @@ export interface Cash {
 export interface Order {
   id: number; branch_id: number; public_no: string; pickup_code: string; service_type: 'delivery' | 'pickup' | 'dine_in' | 'visit' | 'home'
   // goods or a service order, and the booking of a service order
-  kind?: 'goods' | 'service'; service?: ServiceInfo
+  kind?: 'goods' | 'service' | 'parcel'; service?: ServiceInfo
+  // a parcel order's shipment (docs/PARCEL_DESIGN.md §4.7)
+  parcel?: ParcelInfo
   // dine_in, staff, platform, mall or web; who opened a table: staff or self
   order_type?: string; dine_source?: string
   // the work shift it was placed in (docs/SHIFT_DESIGN.md §5); a day without a name is outside the shifts
@@ -387,7 +394,7 @@ export interface MenuImport {
   created_at: string; rows: ImportRow[]
 }
 // A post is one job in a branch: a kitchen station, the packing counter, or rider.
-export interface Post { kind: 'station' | 'packing' | 'rider'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean }
+export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'pickup_point'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean }
 // role is back-office access (owner, manager, cashier, staff); posts say what the person works on.
 export interface BranchRole { branch_id: number; branch_name: string; slug: string; currency: string; role: string; posts: Post[]; perms?: string[]; platforms?: boolean; brand_ids?: number[] | null; brands?: BrandRef[]
   // preparing: the store is getting ready, not open yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)
@@ -397,7 +404,9 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
   goods?: boolean; services?: boolean; tables?: boolean; home?: boolean; visit?: boolean
   // the store sells classes: the timetable (§5.11)
-  classes?: boolean }
+  classes?: boolean
+  // parcel: the store sends parcels (docs/PARCEL_DESIGN.md §5.8)
+  parcel?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number } }

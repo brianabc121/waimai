@@ -1,0 +1,138 @@
+// Parcels (集运, docs/PARCEL_DESIGN.md): what the pages of the store and of
+// the customer share: the shapes the server answers, the store's path, and
+// the words of statuses, steps, goods and problems. The server works out
+// every price (pricing.Freight); the pages only show it.
+import { pick, t } from './i18n'
+import { session } from './session'
+import type { StoredBalance } from './stored'
+import type { AppliedCoupon, CouponChoice, PayChannel, Totals } from './types'
+import './views/parcel/parcelStrings'
+
+export interface Tier { upto_g: number; per_kg: number }
+export interface LinePlan {
+  calc: 'first_extra' | 'tiers' | 'volume' | ''; divisor: number; step_g: number; min_g: number
+  first_g: number; first_price: number; extra_g: number; extra_price: number; tiers: Tier[]
+  cbm_price: number; min_cc: number; over_g: number; over_cm: number; over_fee: number; max_g: number; max_cm: number
+}
+export interface Box { weight_g: number; l: number; w: number; h: number }
+export interface BoxCharge { cc: number; volume_g: number; charge_g: number; over: boolean; too_big: boolean }
+export interface FreightResult { boxes: BoxCharge[]; charge_g: number; cc: number; tier?: number; freight: number; over_boxes: number; surcharge: number; too_big: boolean }
+export interface FreightTrial extends FreightResult { dips: number[] }
+
+export interface ParcelSettings { free_days: number; per_day: number; max_days: number; quote_days: number; cny_rate: number; cod: boolean; min_parcels: number; min_weight_g: number }
+export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
+export interface ParcelLine {
+  id: number; warehouse_id: number; warehouse_name: string; name: string; name_en: string; mode: string
+  days_min: number; days_max: number; depart_days: number[]; cutoff_days: number; cutoff_time: string; tax_included: boolean
+  customs: string; needs_id: boolean; goods: string[]; plan: LinePlan; fixed_fee: number; fixed_name: string
+  insure_bp: number; insure_min: number; lost_times: number; active: boolean; sort: number; version: number; dips: number[]
+}
+export interface ParcelExtra { id: number; name: string; name_en: string; price: number; per: 'order' | 'box' | 'parcel'; line_ids: number[]; active: boolean; sort: number }
+export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; keep_days: number; active: boolean; sort: number }
+
+export interface ParcelAddress { warehouse_id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; full: string }
+export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: ParcelAddress[] }
+export interface ParcelStoreInfo {
+  slug: string; name: string; currency: string; free_days: number; per_day: number; max_days: number; quote_days: number
+  insurable: boolean; min_parcels: number; min_weight_g: number; lines: ParcelLine[]; extras: ParcelExtra[]; points: ParcelPoint[]; me: ParcelMe | null
+}
+export interface ParcelPhotoRef { id: number; kind: string }
+export interface ParcelView {
+  id: number; warehouse_id: number; warehouse_name: string; courier: string; tracking: string; status: string; problem: string; problem_note: string
+  goods: string; goods_en: string; qty: number; goods_type: string; value_cny: number; note: string; want_photo: boolean
+  forecast_at: string | null; stored_at: string | null; weight_g: number | null; l: number | null; w: number | null; h: number | null
+  days: number | null; free_left: number | null; shipment_id: number | null; shipment_no: string; photos: ParcelPhotoRef[]
+  shelf?: string; member_id?: number; mark?: string; customer_name?: string; customer_phone?: string; claim_mark?: string; claim_at?: string
+}
+export interface ParcelMine { store: ParcelStoreInfo; parcels: ParcelView[] }
+export interface UnknownParcel { id: number; stored_at: string; courier: string; last4: string; weight_g: number; photos: ParcelPhotoRef[]; claimed: boolean }
+export interface ParcelEstimate { line_id: number; charge_g: number; freight: number; fixed: number; storage: number; total: number; takes: boolean; problem?: string }
+export interface ParcelStoreBrief { slug: string; name: string; mark: string; counts: Record<string, number>; shipments: number }
+export interface ForecastInput { tracking: string; courier: string; goods: string; qty: number; goods_type: string; value_cny: number; note: string; want_photo: boolean }
+
+export interface LineSnap { line_id: number; version: number; name: string; name_en: string; mode: string; days_min: number; days_max: number; tax_included: boolean
+  customs: string; plan: LinePlan; fixed_fee: number; fixed_name: string; insure_bp: number; insure_min: number; lost_times: number }
+export interface PickedExtra { id: number; name: string; name_en: string; price: number; per: string; done: boolean }
+export interface ParcelBox { id: number; no: number; code: string; weight_g: number; l: number; w: number; h: number; volume_g: number; charge_g: number; over: boolean
+  loaded_at: string | null; arrived_at: string | null; shelf?: string; photos: number[] }
+export interface ParcelEvent { node: string; at: string; note: string }
+export interface ParcelPayClaim { channel_id: number; method: string; ref: string; amount: number; at: string }
+// ParcelInfo is a parcel order's shipment (order.parcel).
+export interface ParcelInfo {
+  status: 'requested' | 'quoted' | 'ready' | 'departed' | 'arrived' | 'cancelled'; expired: boolean; mark: string; line_id: number
+  line: LineSnap | null; point: ParcelPoint | null; extras: PickedExtra[]; insure: boolean; declared_cny: number; note: string
+  requested_at: string; storage_to: string; quoted_at: string | null; quote_until: string | null; committed_at: string | null
+  pay_claim: ParcelPayClaim | null; packed_at: string | null; departed_at: string | null; arrived_at: string | null
+  batch_id: number; batch_no: string; pickup_code: string; last_mile: string; last_mile_url: string
+  boxes: ParcelBox[]; parcels: ParcelView[]; events: ParcelEvent[]; cod: boolean
+  // the store's member (the store only)
+  member_id?: number
+}
+export interface ParcelCheckout { totals: Totals; coupons: CouponChoice[]; applied: AppliedCoupon[]; balance: StoredBalance; cod: boolean; channels: PayChannel[] }
+
+export interface BatchOrder { order_id: number; public_no: string; mark: string; name: string; how: string; boxes: ParcelBox[] }
+export interface ParcelBatch {
+  id: number; line_id: number; line_name: string; no: string; depart_on: string; carrier: string; status: 'loading' | 'departed' | 'arrived'
+  created_at: string; departed_at: string | null; arrived_at: string | null; shipments: number; boxes: number; loaded: number; arrived: number
+  orders?: BatchOrder[]; events?: ParcelEvent[]
+}
+export interface MarkHint { member_id: number; mark: string; name: string; phone4: string }
+
+// the store's parcel API
+export const parcelBase = () => `/merchant/branches/${session.branchId}/parcel`
+// a photo of a parcel or a box, for the store or for its customer
+export const staffPhoto = (id: number) => `/api/v1${parcelBase()}/photos/${id}`
+export const myPhoto = (id: number) => `/api/v1/me/parcel-photos/${id}`
+
+export const GOODS = ['general', 'battery', 'liquid', 'powder', 'food', 'bulky', 'brand', 'medicine'] as const
+export const PROBLEMS = ['banned', 'damaged', 'missing', 'mismatch', 'confirm'] as const
+export const MODES = ['air', 'sea', 'land', 'express'] as const
+export const NODES = ['flight', 'sailed', 'port', 'customs', 'cleared', 'dest', 'note'] as const
+
+// kg is a weight in grams as kilograms: 1,250 g → "1.25 kg"
+export const kg = (g: number | null | undefined) => g == null ? '—' : `${(g / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} kg`
+export const sides = (x: { l: number | null; w: number | null; h: number | null }) => x.l ? `${x.l}×${x.w}×${x.h} cm` : ''
+export const cbm = (cc: number) => `${(cc / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 3 })} m³`
+export const lineName = (l: { name: string; name_en: string } | null | undefined) => l ? pick(l.name, l.name_en || l.name) : ''
+export const extraName = (x: { name: string; name_en: string }) => pick(x.name, x.name_en || x.name)
+export const goodsText = (g: string) => g ? t('jy.g.' + g) : ''
+export const parcelStateText = (p: ParcelView) => p.status === 'problem' && p.problem ? t('jy.pb.' + p.problem) : t('jy.ps.' + p.status)
+export const shipStateText = (s: string) => t('jy.ss.' + s)
+// a step's name; going out for delivery and cancelling are steps too
+export const nodeText = (n: string) => n === 'delivering' ? t('jy.c.o.h.delivering') : n === 'cancelled' ? t('jy.ss.cancelled') : t('jy.node.' + n)
+export const perText = (per: string) => t('jy.per.' + per)
+export const days = (l: { days_min: number; days_max: number }) => l.days_min === l.days_max ? t('jy.days_n', { n: l.days_min }) : t('jy.days', { a: l.days_min, b: l.days_max })
+// the days of the week a line leaves on
+export const departText = (d: number[]) => d.length ? d.map(x => t('jy.wd.' + x)).join(' ') : t('jy.depart_any')
+export const pillTone = (s: string) => s === 'problem' || s === 'cancelled' ? 'bad' : s === 'stored' || s === 'ready' || s === 'arrived' ? 'ok' : s === 'forecast' || s === 'quoted' || s === 'requested' ? 'warn' : ''
+
+// the steps a shipment has been through, for its track (§4.8): what the
+// server wrote down, and the times it keeps for a step it did not write
+export function trackOf(p: ParcelInfo): { node: string; at: string; note: string }[] {
+  const out = p.events.map(e => ({ node: e.node, at: e.at, note: trackNote(e.node, e.note) }))
+  const add = (node: string, at: string | null | undefined, note = '', also = '') => {
+    if (at && !out.some(e => e.node === node || e.node === also)) out.push({ node, at, note })
+  }
+  add('requested', p.requested_at)
+  add('packed', p.packed_at)
+  add('paid', p.committed_at)
+  add('departed', p.departed_at)
+  add('arrived', p.arrived_at, '', 'at_point')
+  for (const e of out) if (e.node === 'departed' && !e.note && p.batch_no) e.note = t('jy.o.batch', { no: p.batch_no })
+  return out.sort((a, b) => a.at.localeCompare(b.at))
+}
+
+// trackNote is a step's note in words: the server writes a few as codes
+function trackNote(node: string, note: string): string {
+  if (node === 'packed' && /^\d+$/.test(note)) return t('jy.boxes_n', { n: Number(note) })
+  if (node === 'paid') return note === 'cod' ? t('jy.c.o.cod') : ''
+  if (node === 'cancelled' && (note === 'cancelled' || note === 'customer_cancelled')) return ''
+  if (note === 'requoted') return t('jy.o.requote')
+  if (note === 'transfer_not_seen') return t('jy.o.claim_no')
+  if (note.startsWith('line:')) return `${t('jy.o.change_line')} · ${note.slice(5)}`
+  return note
+}
+
+// emptyPlan is a line's prices before anything is filled in
+export const emptyPlan = (): LinePlan => ({ calc: 'first_extra', divisor: 6000, step_g: 500, min_g: 0, first_g: 1000, first_price: 0, extra_g: 500, extra_price: 0,
+  tiers: [], cbm_price: 0, min_cc: 0, over_g: 0, over_cm: 0, over_fee: 0, max_g: 0, max_cm: 0 })

@@ -237,7 +237,7 @@ func typeRecon(ctx context.Context, q Querier, branchID int64, brands []int64, f
 		FROM orders o JOIN branches b ON b.id = o.branch_id LEFT JOIN delivery_platforms p ON p.id = o.platform_id
 		WHERE `+paidInPeriod+`
 		GROUP BY 1, 2, 3, 4
-		ORDER BY o.kind = 'service',
+		ORDER BY array_position(ARRAY['goods','service','parcel'], o.kind),
 			array_position(ARRAY['dine_in','staff','platform','mall','web','walk_in'], COALESCE(NULLIF(o.order_type, ''), 'web')), 3 DESC, 4`,
 		branchID, from, to, brands)
 	if err != nil {

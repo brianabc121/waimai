@@ -66,6 +66,10 @@ var uploadKinds = map[string]uploadKind{
 	// the photo of a store's licence (SERVICE_DESIGN §9): the store's alone
 	"svc_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
 	"licence":   {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	// the photos of parcels and boxes the warehouse takes (docs/PARCEL_DESIGN.md
+	// §5.3), and the photo of an order a customer claims a parcel with (§4.9)
+	"parcel_photo": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"staff"}, true},
+	"parcel_claim": {storage.Private, ProofMaxBytes, []string{jpegOnly}, photoTTL, []string{"customer"}, false},
 	// the pictures of the news: covers, pictures of the text, editors' own
 	// (docs/NEWS_DESIGN.md §4.4); the platform's administrators and the news
 	// editors ("editor") put them
@@ -668,6 +672,7 @@ var objectRefs = [][2]string{
 	{"news_licenses", "file_object"},
 	{"service_record_photos", "object"},
 	{"branch_licences", "photo_object"},
+	{"parcel_photos", "object"},
 }
 
 // imageRefs lists every column that can hold the address of an uploaded

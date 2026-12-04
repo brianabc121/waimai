@@ -100,7 +100,10 @@ export function can(...perms: string[]): boolean {
   if (!r) return false
   if (session.user?.is_platform_admin && adminView()) return true
   if (r.role === 'owner') return true
-  return perms.some(p => p === 'kitchen' ? r.posts.some(x => x.kind !== 'rider') : (r.perms ?? []).includes(p))
+  // "kitchen" is anyone at a station or the packing counter; "warehouse" and
+  // "pickup_point" whoever holds that post (docs/PARCEL_DESIGN.md §5.9)
+  return perms.some(p => p === 'kitchen' ? r.posts.some(x => x.kind === 'station' || x.kind === 'packing')
+    : p === 'warehouse' || p === 'pickup_point' ? r.posts.some(x => x.kind === p) : (r.perms ?? []).includes(p))
 }
 export const isOwner = () => currentRole()?.role === 'owner' || (!!session.user?.is_platform_admin && !!adminView())
 
@@ -111,6 +114,8 @@ export const sellsGoods = () => currentRole()?.goods ?? true
 export const sellsServices = () => { const r = currentRole(); return r?.services ?? r?.goods === undefined }
 // the store comes to homes (§5.9 of SERVICE_DESIGN)
 export const sellsHome = () => !!currentRole()?.home
+// the store sends parcels (docs/PARCEL_DESIGN.md §5.8)
+export const sellsParcel = () => !!currentRole()?.parcel
 
 // The tab last used on the sign-in page of this device.
 export const ENTRY_KEY = 'login_entry'
@@ -188,7 +193,7 @@ export type Identity = 'store' | 'rider'
 export function identities(): Identity[] {
   const posts = currentRole()?.posts ?? []
   const out: Identity[] = []
-  if (posts.some(p => p.kind !== 'rider')) out.push('store')
+  if (posts.some(p => p.kind === 'station' || p.kind === 'packing')) out.push('store')
   if (posts.some(p => p.kind === 'rider')) out.push('rider')
   return out
 }

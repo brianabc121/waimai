@@ -54,6 +54,10 @@ type orderMoney struct {
 	ID, BranchID       int64
 	BrandID            int64
 	ServiceType, Phone string
+	// Kind is the order's (goods, service or parcel); ParcelLine is a parcel
+	// order's line, which its promotions may be limited to (JY10).
+	Kind       string
+	ParcelLine int64
 	// Platform orders (docs/ORDER_TYPES_DESIGN.md §7.3) never take the
 	// store's promotions: their only discounts are the two the platform
 	// order came with.
@@ -91,11 +95,12 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 		COALESCE((SELECT s.opened_at FROM dining_sessions s WHERE s.id = o.session_id), o.starts_at, o.created_at),
 		o.tax_rate_bp, o.tax_inclusive, o.service_charge_bp, o.packaging_fee, o.subtotal, o.delivery_fee, o.total,
 		o.promotion_id, o.promotion_kind, o.discount, o.platform_subsidy, o.adj_percent_bp, o.adj_mode, o.round_off,
-		o.order_type = 'platform', o.brand_id
+		o.order_type = 'platform', o.brand_id, o.kind,
+		COALESCE((SELECT s.line_id FROM parcel_shipments s WHERE s.order_id = o.id), 0)
 		FROM orders o WHERE o.id=$1`, orderID).Scan(&m.BranchID, &m.ServiceType, &m.Phone, &m.Created, &m.Opened,
 		&m.Fees.TaxRateBP, &m.Fees.TaxInclusive, &m.Fees.ServiceChargeBP, &m.Fees.PackagingFee, &m.Subtotal,
 		&m.DeliveryFee, &m.Total, &promoID, &promoKind, &discount, &platform, &m.StaffBP, &m.AdjMode, &m.RoundOff,
-		&m.Platform, &m.BrandID); err != nil {
+		&m.Platform, &m.BrandID, &m.Kind, &m.ParcelLine); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT id, line_total, item_id, CASE WHEN qty > 0 THEN line_total / qty ELSE 0 END
@@ -203,6 +208,9 @@ func loadMoney(ctx context.Context, q Querier, orderID int64) (*orderMoney, erro
 	return m, nil
 }
 
+// promo is how the order is delivered as promotions and coupons see it.
+func (m *orderMoney) promo() string { return promoService(m.Kind, m.ServiceType) }
+
 // sum is the live dishes' total.
 func (m *orderMoney) sum() int64 {
 	var s int64
@@ -282,7 +290,7 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	if !pol.pick {
 		return cur, off, false, nil
 	}
-	scope := promoScope(m.ServiceType)
+	scope := promoScope(m.promo())
 	phone := m.Phone
 	if scope == "dine_in" {
 		phone = ""
@@ -291,6 +299,12 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 	promos, err := loadPromotions(ctx, q, b.ID, "p.status='active' AND "+notLimitSQL+" AND p.scope="+scopeSQL(scope)+" AND "+brandPromoSQL(m.BrandID), phone)
 	if err != nil {
 		return nil, Discount{}, false, err
+	}
+	// a parcel promotion limited to some lines is for those only (JY10)
+	if m.Kind == KindParcel {
+		promos = slices.DeleteFunc(promos, func(p Promotion) bool {
+			return len(p.ParcelLines) > 0 && !slices.Contains(p.ParcelLines, m.ParcelLine)
+		})
 	}
 	// The order's own promotion counts only with the terms it was placed
 	// under (D7c, above); what the store changed in it since does not apply,
@@ -304,7 +318,7 @@ func (m *orderMoney) choosePromo(ctx context.Context, q Querier, b *Branch, sub 
 		}
 		promos = others
 	}
-	best, d := bestPromotion(promos, pol.at, b.location(), m.ServiceType, sub, m.DeliveryFee)
+	best, d := bestPromotion(promos, pol.at, b.location(), m.promo(), sub, m.DeliveryFee)
 	if best != nil && (cur == nil || best.ID != cur.ID) && d.total() > off.total() {
 		return best, d, m.Promo == nil || best.ID != m.Promo.ID, nil
 	}
@@ -518,7 +532,7 @@ func (m *orderMoney) reprice(ctx context.Context, q Querier, b *Branch, lines []
 	// pol may move to a better offer, those running now on other dishes
 	dish := append([]*Promotion{}, m.Dish...)
 	if pol.pick && !m.Platform {
-		live, err := liveDishPromos(ctx, q, b, m.BrandID, m.ServiceType, pol.at, sub)
+		live, err := liveDishPromos(ctx, q, b, m.BrandID, m.promo(), pol.at, sub)
 		if err != nil {
 			return nil, false, err
 		}

@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ApiError, del, get, patch, post, put } from '../api'
 import { brandsHere, multiBrand } from '../brands'
 import { pick, t } from '../i18n'
-import { currentRole, isOwner, session } from '../session'
+import { currentRole, isOwner, sellsParcel, session } from '../session'
 import '../perms'
 import type { Post, StaffMember, Station } from '../types'
 import '../officeStrings'
@@ -50,7 +50,8 @@ const shown = computed(() => {
     return typeof f === 'number' ? has(m, 'station', f) : has(m, f as Post['kind'])
   })
 })
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : t('rider')
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
 const nowText = (m: StaffMember) => {
   if (!m.active) return t('st.disabled')
   const parts = []
@@ -67,11 +68,12 @@ const busy = (m: StaffMember) => m.open_tasks > 0 || m.active_deliveries > 0 || 
 const editable = (m: StaffMember) => !['owner', 'manager'].includes(m.role) || myRole.value === 'owner' || m.id === session.user?.id
 
 // ---- drawer ----
-const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], packing: false, rider: false,
+const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
   active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[] })
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
     role: m?.role ?? 'staff', stations: m ? m.posts.filter(p => p.kind === 'station').map(p => p.station_id!) : [], packing: !!m && has(m, 'packing'), rider: !!m && has(m, 'rider'),
+    warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
     active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [] })
   notice.value = ''
   void loadPerms()
@@ -108,7 +110,8 @@ async function act(fn: () => Promise<unknown>, done = t('st.saved')) {
   f.busy = false
 }
 function save() {
-  const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : [])]
+  const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : []),
+    ...(f.warehouse ? [{ kind: 'warehouse' }] : []), ...(f.pickup_point ? [{ kind: 'pickup_point' }] : [])]
   const body: Record<string, unknown> = { username: f.username, display_name: f.display_name, phone: f.phone, posts }
   if (!self.value) body.role = f.role
   return act(async () => {
@@ -209,6 +212,13 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
           </div>
           <div class="muted small">{{ t('st.other') }}</div>
           <div class="opts"><button type="button" class="opt" :class="{ on: f.packing }" data-post="packing" @click="f.packing = !f.packing"><i></i>{{ t('wk.packing') }}</button></div>
+        </div>
+        <div v-if="sellsParcel() || f.warehouse || f.pickup_point" class="grp" data-testid="parcel-posts">
+          <div class="gh"><b>{{ t('jy.posts') }}</b> <span class="muted small">{{ t('jy.posts_hint') }}</span></div>
+          <div class="opts">
+            <button type="button" class="opt" :class="{ on: f.warehouse }" data-post="warehouse" @click="f.warehouse = !f.warehouse"><i></i>{{ t('jy.post.warehouse') }}</button>
+            <button type="button" class="opt" :class="{ on: f.pickup_point }" data-post="pickup_point" @click="f.pickup_point = !f.pickup_point"><i></i>{{ t('jy.post.pickup_point') }}</button>
+          </div>
         </div>
         <div class="grp">
           <div class="gh"><b>{{ t('rider') }}</b> <span class="muted small">{{ t('st.rider_hint') }}</span></div>

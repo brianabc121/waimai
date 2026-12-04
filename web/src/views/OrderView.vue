@@ -26,6 +26,7 @@ import { couponTitle, lastDay } from '../coupons'
 import '../voids'
 import { chatEnabled } from '../chat'
 import ServiceOrderCard from './service/ServiceOrderCard.vue'
+import ParcelOrderCard from './parcel/ParcelOrderCard.vue'
 import OrderCardsBox from './service/OrderCardsBox.vue'
 import './service/svcStrings2'
 import '../orderKind'
@@ -62,6 +63,8 @@ const { online } = useLive(() => `/customer/orders/${props.token}/events`, async
 const status = computed(() => order.value?.display_status ?? '')
 // a service order has its own top (docs/ORDER_KIND_DESIGN.md §7.3)
 const isSvc = computed(() => order.value?.kind === 'service' && !!order.value.service)
+// a parcel order too (docs/PARCEL_DESIGN.md §4.9): its lines are charges
+const isParcel = computed(() => order.value?.kind === 'parcel' && !!order.value.parcel)
 const steps = computed(() => order.value?.service_type === 'pickup'
   ? ['pending_acceptance', 'preparing', 'ready_for_pickup', 'picked_up']
   : ['pending_acceptance', 'preparing', 'awaiting_rider', 'out_for_delivery', 'delivered'])
@@ -141,7 +144,7 @@ async function cancel() {
 const reasons = ['wrong_item', 'missing_item', 'quality', 'late', 'not_received', 'changed_mind', 'other']
 const as = reactive({ open: false, reason: '', detail: '', busy: false, error: '' })
 // The store takes requests on orders it accepted, for 7 days after ordering.
-const canAftersale = computed(() => !!order.value && order.value.acceptance_status === 'accepted' && !order.value.aftersale &&
+const canAftersale = computed(() => !!order.value && !isParcel.value && order.value.acceptance_status === 'accepted' && !order.value.aftersale &&
   Date.now() - new Date(order.value.created_at).getTime() < 7 * 86400000)
 watch(canAftersale, on => { if (on && route.query.aftersale) as.open = true }, { immediate: true })
 async function sendAftersale() {
@@ -239,6 +242,8 @@ async function copyNo() {
       <div class="od-cols">
         <div class="od-col">
           <!-- where it is, and what can be done about it -->
+          <ParcelOrderCard v-if="isParcel" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
+          <template v-else>
           <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
           <OrderCardsBox v-if="isSvc && ['pending', 'booked', 'arrived', 'in_service'].includes(order.service!.status)" :token="token" :name="order.customer_name" />
           <section v-else class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
@@ -283,6 +288,7 @@ async function copyNo() {
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('ol.again') }}</button>
             </div>
           </section>
+          </template>
 
           <div v-if="!online" class="banner warn">{{ t('offline') }}</div>
           <div v-if="error" class="banner bad">{{ error }}</div>
@@ -357,11 +363,15 @@ async function copyNo() {
           <a v-if="store" class="od-store" :href="storePath(store.slug)" data-testid="order-store" @click.prevent="router.push(storePath(store.slug))">
             <img v-if="store.logo_url" :src="store.logo_url" alt="" />
             <span v-else class="ph"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.bowl" /></svg></span>
-            <span class="grow"><b>{{ storeName }}</b><small>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }} · {{ t('ol.n_items', { n: itemCount }) }}</small></span>
+            <span class="grow"><b>{{ storeName }}</b><small v-if="isParcel">{{ t('jy.c.o.title') }} · {{ order.parcel!.mark }}</small><small v-else>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }} · {{ t('ol.n_items', { n: itemCount }) }}</small></span>
             <svg class="rtl-flip chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7" /></svg>
           </a>
           <h2 v-else>{{ t(isSvc ? 'bk.c.fees' : 'od.fees') }}</h2>
-          <div class="od-items">
+          <div v-if="isParcel" class="od-fees" data-testid="parcel-fees">
+            <div v-for="it in sorted" :key="it.id" class="od-fee"><span>{{ mn(it) }}</span><span>{{ money(it.line_total, order.currency) }}</span></div>
+            <div v-if="!sorted.length" class="muted small">{{ t('jy.c.o.h.requested') }}</div>
+          </div>
+          <div v-else class="od-items">
             <template v-for="(it, i) in sorted" :key="it.id">
               <div v-if="multi && (i === 0 || sorted[i - 1].basket !== it.basket)" class="od-basket" data-testid="basket-head">{{ t('basket_n', { n: it.basket }) }}</div>
               <div v-else-if="!multi && grouped && (i === 0 || sorted[i - 1].batch_seq !== it.batch_seq)" class="od-basket" data-testid="addon-head">{{ batchTitle(it.batch_seq) }}</div>
@@ -376,7 +386,7 @@ async function copyNo() {
               </div>
             </template>
           </div>
-          <div class="od-sums"><TotalsTable :totals="order.totals" :currency="order.currency" :delivery="order.service_type === 'delivery' || order.service_type === 'home'" :discounts="order.discounts" :credit-paid="order.credit_paid" :service="isSvc" />
+          <div class="od-sums"><TotalsTable :totals="order.totals" :currency="order.currency" :delivery="order.service_type === 'delivery' || order.service_type === 'home'" :discounts="order.discounts" :credit-paid="order.credit_paid" :service="isSvc" :sub-label="isParcel ? t('jy.subtotal') : ''" />
             <div v-if="firstTotal != null && firstTotal !== order.totals.total" class="od-was" data-testid="od-was">{{ t('vd.c.was', { s: money(firstTotal, order.currency) }) }}</div></div>
         </section>
 
@@ -388,7 +398,7 @@ async function copyNo() {
               <span>{{ contactName(order) }}<i v-if="contactName(order)" class="gap"></i>{{ prettyPhone(contactPhone(order)) }}</span>
               <span v-if="order.address_note" class="note">{{ order.address_note }}</span></div>
           </div>
-          <div v-else-if="store && !isSvc" class="od-where">
+          <div v-else-if="store && !isSvc && !isParcel" class="od-where">
             <div><small><svg class="pin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.bag" /></svg>{{ t('od.pickup_at_store') }}</small><b>{{ storeName }}</b><span>{{ store.address }}</span></div>
           </div>
           <dl class="od-info">
@@ -397,8 +407,9 @@ async function copyNo() {
             <div><dt>{{ t('ol.ordered_at') }}</dt><dd>{{ stamp(order.created_at, order.timezone) }}</dd></div>
             <div v-if="order.completed_at && finished"><dt>{{ t('od.done_at') }}</dt><dd>{{ stamp(order.completed_at, order.timezone) }}</dd></div>
             <div v-if="isSvc"><dt>{{ t('bk.c.kind') }}</dt><dd>{{ t('ok.service_orders') }}</dd></div>
+            <div v-else-if="isParcel"><dt>{{ t('bk.c.kind') }}</dt><dd>{{ t('jy.c.o.title') }}</dd></div>
             <div v-else><dt>{{ t('od.service') }}</dt><dd>{{ t(order.service_type === 'delivery' ? 'od.store_delivery' : 'od.self_pickup') }}</dd></div>
-            <div v-if="!isSvc"><dt>{{ t('od.wanted') }}</dt>
+            <div v-if="!isSvc && !isParcel"><dt>{{ t('od.wanted') }}</dt>
               <dd>{{ order.scheduled_for ? whenText(order.scheduled_for, order.timezone) : t(order.service_type === 'delivery' ? 'od.asap' : 'od.asap_pickup') }}</dd></div>
             <div><dt>{{ t('pay_method') }}</dt>
               <dd>{{ isSvc && order.payment_status !== 'paid' ? t('bk.c.pay_at_store') : t(order.payment_method) }}<span class="paid" :class="order.payment_status === 'paid' ? 'ok' : 'warn'">{{ t(order.payment_status) }}</span></dd></div>
@@ -445,6 +456,8 @@ async function copyNo() {
 .od-lang :deep(.lang-btn) { border: 0; background: none; color: #fff; height: 32px; padding: 0 4px; font-size: 14px; cursor: pointer; }
 
 .od-wrap { padding: 12px; }
+.od-fees { display: grid; gap: 6px; padding: 10px 0; }
+.od-fee { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .od-cols, .od-col { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .od-col:empty { display: none; }
 .od-card { background: var(--paper); border: 1px solid #efe2cf; border-radius: 14px; padding: 14px; display: grid; gap: 12px; min-width: 0; box-shadow: 0 3px 12px rgba(90, 40, 15, .06); }

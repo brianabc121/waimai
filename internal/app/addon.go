@@ -65,6 +65,9 @@ func addonOpen(o *lockedOrder) (bool, string) {
 	case isService(o.ServiceType):
 		// a service order takes more at the store (docs/ORDER_KIND_DESIGN.md §6)
 		return false, "service"
+	case o.Kind == KindParcel:
+		// a parcel order is what was packed (docs/PARCEL_DESIGN.md §4.7)
+		return false, "parcel"
 	case o.Acceptance != "pending" && o.Acceptance != "accepted":
 		return false, "closed"
 	case o.ServiceType == "delivery" && o.Fulfillment != "none" && o.Fulfillment != "awaiting_handoff":
@@ -811,7 +814,7 @@ func loadBatches(ctx context.Context, q Querier, byID map[int64]*Order, ids []in
 		if o.ServiceType == "dine_in" {
 			continue
 		}
-		lo := &lockedOrder{ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus,
+		lo := &lockedOrder{Kind: o.Kind, ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus,
 			Fulfillment: o.FulfillmentStatus}
 		open, why := addonOpen(lo)
 		st := &AddonState{Open: open, Why: why, Repack: o.PackingStatus == "packed", ConfirmMinutes: minutes[o.ID]}

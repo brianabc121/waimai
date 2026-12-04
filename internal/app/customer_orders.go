@@ -48,7 +48,19 @@ type OrderCard struct {
 	// Kind is goods or service; Service is a service order's booking.
 	Kind    string       `json:"kind"`
 	Service *ServiceCard `json:"service,omitempty"`
-	id      int64
+	// Parcel is a parcel order's shipment (docs/PARCEL_DESIGN.md §4.9).
+	Parcel *ParcelCard `json:"parcel,omitempty"`
+	id     int64
+}
+
+// ParcelCard is a parcel order as the customer's list shows it: the line,
+// how many parcels and boxes, and the pickup code once it is in.
+type ParcelCard struct {
+	Line       string `json:"line"`
+	LineEn     string `json:"line_en"`
+	Parcels    int    `json:"parcels"`
+	Boxes      int    `json:"boxes"`
+	PickupCode string `json:"pickup_code,omitempty"`
 }
 
 // ServiceCard is a service order as the customer's list shows it
@@ -78,6 +90,7 @@ type OrderCardPage struct {
 	// "商品 | 服务" switch shows only when both are there).
 	Goods    bool `json:"goods"`
 	Services bool `json:"services"`
+	Parcels  bool `json:"parcels"`
 }
 
 const orderPageSize = 20
@@ -110,8 +123,11 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	case "service":
 		// the service orders (docs/ORDER_KIND_DESIGN.md §7.2)
 		cond = "o.kind = 'service'"
+	case "parcel":
+		// the parcel orders (docs/PARCEL_DESIGN.md §4.9)
+		cond = "o.kind = 'parcel'"
 	default:
-		return nil, ErrValidation("tab must be all, active, review, aftersale or service")
+		return nil, ErrValidation("tab must be all, active, review, aftersale, service or parcel")
 	}
 	search = strings.TrimSpace(search)
 	if len([]rune(search)) > 50 {
@@ -180,11 +196,16 @@ func (a *App) CustomerOrdersAt(ctx context.Context, customerID, branchID, brandI
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='goods'
 			AND o.service_type <> 'dine_in' AND ($2 = 0 OR o.branch_id = $2) AND ($3 = 0 OR o.brand_id = $3)),
 		EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='service' AND ($2 = 0 OR o.branch_id = $2)
-			AND ($3 = 0 OR o.brand_id = $3))`, customerID, branchID, brandID).Scan(&out.Goods, &out.Services); err != nil {
+			AND ($3 = 0 OR o.brand_id = $3)),
+		EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=$1 AND o.kind='parcel' AND ($2 = 0 OR o.branch_id = $2)
+			AND ($3 = 0 OR o.brand_id = $3))`, customerID, branchID, brandID).Scan(&out.Goods, &out.Services, &out.Parcels); err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {
 		return out, nil
+	}
+	if err := a.parcelCards(ctx, out, idx, ids); err != nil {
+		return nil, err
 	}
 	rows, err = a.DB.Query(ctx, `SELECT i.order_id, i.name, i.name_en, i.qty, COALESCE(m.image_url, ''), i.name_customer,
 		i.line_kind, COALESCE((SELECT st.name FROM service_staff st WHERE st.id = i.staff_id), '')
@@ -512,4 +533,38 @@ func (a *App) HandleAftersale(ctx context.Context, orderID int64, status, reply 
 		}
 		return notify(ctx, tx, Event{BranchID: o.BranchID, OrderID: orderID})
 	})
+}
+
+// parcelCards puts their shipments on the parcel orders of a list.
+func (a *App) parcelCards(ctx context.Context, out *OrderCardPage, idx map[int64]int, ids []int64) error {
+	rows, err := a.DB.Query(ctx, `SELECT s.order_id, s.status, s.pay_claim IS NOT NULL,
+			s.status = 'quoted' AND s.committed_at IS NULL AND s.quote_until < now(),
+			COALESCE(s.line_snap->>'name', l.name), COALESCE(s.line_snap->>'name_en', l.name_en), s.pickup_code,
+			(SELECT count(*) FROM parcels p WHERE p.shipment_id = s.order_id),
+			(SELECT count(*) FROM parcel_boxes x WHERE x.order_id = s.order_id),
+			o.acceptance_status, o.fulfillment_status
+		FROM parcel_shipments s JOIN orders o ON o.id = s.order_id JOIN parcel_lines l ON l.id = s.line_id
+		WHERE s.order_id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var status, acceptance, fulfillment string
+		var claimed, expired bool
+		pc := ParcelCard{}
+		if err := rows.Scan(&id, &status, &claimed, &expired, &pc.Line, &pc.LineEn, &pc.PickupCode, &pc.Parcels,
+			&pc.Boxes, &acceptance, &fulfillment); err != nil {
+			return err
+		}
+		c := &out.Orders[idx[id]]
+		c.Parcel = &pc
+		c.DisplayStatus = parcelStatus(acceptance, fulfillment, status, claimed, expired)
+		c.CanReview = false
+		if c.DisplayStatus != "parcel_at_point" {
+			pc.PickupCode = ""
+		}
+	}
+	return rows.Err()
 }

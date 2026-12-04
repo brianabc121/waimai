@@ -58,31 +58,29 @@ type CouponBatchInput struct {
 }
 
 // cleanKinds checks the orders a batch's coupons are for: goods orders when
-// none is said; a coupon off the delivery fee is for goods orders only.
+// none is said; a coupon off the delivery fee is for goods or parcel orders
+// (on a parcel order it is the fee for bringing the boxes, JY10).
 func (in *CouponBatchInput) cleanKinds() error {
-	goods, service := false, false
+	on := map[string]bool{}
 	for _, k := range in.OrderKinds {
 		switch k {
-		case KindGoods:
-			goods = true
-		case KindService:
-			service = true
+		case KindGoods, KindService, KindParcel:
+			on[k] = true
 		default:
-			return ErrValidation("order kinds are goods and service")
+			return ErrValidation("order kinds are goods, service and parcel")
 		}
 	}
-	if !goods && !service {
-		goods = true
+	if len(on) == 0 {
+		on[KindGoods] = true
 	}
-	if in.Kind == CouponStoreDelivery && service {
-		return ErrValidation("a coupon off the delivery fee is for goods orders only")
+	if in.Kind == CouponStoreDelivery && on[KindService] {
+		return ErrValidation("a coupon off the delivery fee is for goods and parcel orders only")
 	}
 	in.OrderKinds = []string{}
-	if goods {
-		in.OrderKinds = append(in.OrderKinds, KindGoods)
-	}
-	if service {
-		in.OrderKinds = append(in.OrderKinds, KindService)
+	for _, k := range []string{KindGoods, KindService, KindParcel} {
+		if on[k] {
+			in.OrderKinds = append(in.OrderKinds, k)
+		}
 	}
 	return nil
 }

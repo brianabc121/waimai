@@ -9,13 +9,14 @@ import type { OrderDiscount, Totals } from '../types'
 // creditPaid is what the order paid from the customer's store balance: the
 // rest is what is still collected (docs/REFUND_BALANCE_DESIGN.md §5).
 // service: a service order, whose lines are services (docs/ORDER_KIND_DESIGN.md)
-defineProps<{ totals: Totals; currency: string; delivery: boolean; discounts?: OrderDiscount[]; creditPaid?: number; service?: boolean }>()
+// subLabel names the first line where it is not goods (a parcel order's charges)
+defineProps<{ totals: Totals; currency: string; delivery: boolean; discounts?: OrderDiscount[]; creditPaid?: number; service?: boolean; subLabel?: string }>()
 </script>
 
 <template>
   <table class="totals">
     <tbody>
-      <tr><td>{{ t(service ? 'bk.subtotal' : 'subtotal') }}</td><td>{{ money(totals.subtotal, currency) }}</td></tr>
+      <tr><td>{{ subLabel || t(service ? 'bk.subtotal' : 'subtotal') }}</td><td>{{ money(totals.subtotal, currency) }}</td></tr>
       <tr v-if="totals.packaging_fee"><td>{{ t('packaging_fee') }}</td><td>{{ money(totals.packaging_fee, currency) }}</td></tr>
       <tr v-if="delivery"><td>{{ t(service ? 'hv.fee' : 'delivery_fee') }}</td><td>{{ money(totals.delivery_fee, currency) }}</td></tr>
       <tr v-if="totals.service_charge"><td>{{ t('service_charge') }}</td><td>{{ money(totals.service_charge, currency) }}</td></tr>

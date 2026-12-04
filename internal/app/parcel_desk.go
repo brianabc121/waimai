@@ -1,0 +1,538 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The warehouse's side of parcels (docs/PARCEL_DESIGN.md §5.3): taking a
+// parcel in (scan, weigh, photograph, shelve), parcels nobody could tell
+// whose they are, and problems.
+
+// InboundInput is a parcel as the warehouse takes it in.
+type InboundInput struct {
+	Tracking    string `json:"tracking"`
+	Courier     string `json:"courier"`
+	WarehouseID int64  `json:"warehouse_id"`
+	// Mark is the customer's mark read off the label, for a parcel nobody
+	// forecast; "" leaves it without a name (无主).
+	Mark      string `json:"mark"`
+	WeightG   int64  `json:"weight_g"`
+	L         int    `json:"l"`
+	W         int    `json:"w"`
+	H         int    `json:"h"`
+	GoodsType string `json:"goods_type"`
+	Shelf     string `json:"shelf"`
+	// Problem marks it a problem at once (banned, damaged, missing,
+	// mismatch, confirm) with a note.
+	Problem     string `json:"problem"`
+	ProblemNote string `json:"problem_note"`
+}
+
+var parcelProblems = []string{"banned", "damaged", "missing", "mismatch", "confirm"}
+
+func (in *InboundInput) clean() error {
+	in.Tracking, in.Courier, in.Shelf = cleanTracking(in.Tracking), strings.TrimSpace(in.Courier), strings.TrimSpace(in.Shelf)
+	in.ProblemNote = strings.TrimSpace(in.ProblemNote)
+	switch {
+	case !trackingRe.MatchString(in.Tracking):
+		return Err(http.StatusUnprocessableEntity, "BAD_TRACKING", "a tracking number is 6 to 40 letters and digits")
+	case in.WeightG < 1 || in.WeightG > 10_000_000:
+		return ErrValidation("weigh the parcel (grams)")
+	case (in.L == 0) != (in.W == 0) || (in.W == 0) != (in.H == 0):
+		return ErrValidation("measure all three sides or none")
+	case in.L < 0 || in.L > 1000 || in.W < 0 || in.W > 1000 || in.H < 0 || in.H > 1000:
+		return ErrValidation("sides are 1 to 1000 cm")
+	case len([]rune(in.Courier)) > 30 || len([]rune(in.Shelf)) > 20 || len([]rune(in.ProblemNote)) > 200:
+		return ErrValidation("text too long")
+	case in.GoodsType != "" && !slices.Contains(parcelGoods, in.GoodsType):
+		return ErrValidation("invalid kind of goods")
+	case in.Problem != "" && !slices.Contains(parcelProblems, in.Problem):
+		return ErrValidation("invalid problem")
+	}
+	return nil
+}
+
+// InboundFind is what the warehouse learns from a tracking number: the
+// parcel when it was forecast or is in already.
+type InboundFind struct {
+	Parcel *ParcelView `json:"parcel"`
+}
+
+// FindInbound looks a tracking number up at the store.
+func (a *App) FindInbound(ctx context.Context, branchID int64, tracking string) (*InboundFind, error) {
+	tracking = cleanTracking(tracking)
+	ps, err := queryParcels(ctx, a.DB, branchID, `p.branch_id=$1 AND p.tracking=$2`, branchID, tracking)
+	if err != nil {
+		return nil, err
+	}
+	out := &InboundFind{}
+	if len(ps) == 1 {
+		out.Parcel = ps[0]
+	}
+	return out, nil
+}
+
+// MarkHint is a member whose mark matches what was typed so far.
+type MarkHint struct {
+	MemberID int64  `json:"member_id"`
+	Mark     string `json:"mark"`
+	Name     string `json:"name"`
+	// Phone4 is the last four of the phone number.
+	Phone4 string `json:"phone4"`
+}
+
+// MarkHints suggests members from three or more characters of a mark.
+func (a *App) MarkHints(ctx context.Context, branchID int64, q string) ([]MarkHint, error) {
+	q = strings.ToUpper(strings.TrimSpace(q))
+	out := []MarkHint{}
+	if len(q) < 3 || len(q) > 20 {
+		return out, nil
+	}
+	rows, err := a.DB.Query(ctx, `SELECT m.id, CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0') mk,
+			m.name, right(m.phone, 4)
+		FROM store_members m JOIN brands br ON br.id = m.brand_id JOIN branches b ON b.id = m.branch_id
+		WHERE m.branch_id=$1 AND m.status='active'
+			AND (CASE WHEN br.is_main THEN b.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $2 || '%'
+		ORDER BY m.member_no LIMIT 10`, branchID, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h MarkHint
+		if err := rows.Scan(&h.MemberID, &h.Mark, &h.Name, &h.Phone4); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// TakeIn takes a parcel into the warehouse (§5.3): a forecast one becomes
+// stored for its customer; one nobody forecast goes to the mark read off its
+// label, or stays without a name. Taking in a parcel already in corrects
+// its weight, sides and shelf.
+func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor Actor) (*ParcelView, error) {
+	if err := in.clean(); err != nil {
+		return nil, err
+	}
+	var out *ParcelView
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := readBranch(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		if in.WarehouseID == 0 {
+			ws, err := warehousesOf(ctx, tx, branchID, true)
+			if err != nil {
+				return err
+			}
+			if len(ws) == 0 {
+				return Err(http.StatusConflict, "NO_WAREHOUSE", "add the warehouse first")
+			}
+			in.WarehouseID = ws[0].ID
+		} else if _, err := warehouseOf(ctx, tx, branchID, in.WarehouseID); err != nil {
+			if err == ErrNotFound {
+				return ErrValidation("choose one of the warehouses")
+			}
+			return err
+		}
+		var byMark *Member
+		if strings.TrimSpace(in.Mark) != "" {
+			if byMark, err = findMark(ctx, tx, branchID, in.Mark); err == ErrNotFound {
+				return Err(http.StatusUnprocessableEntity, "MARK_UNKNOWN", "no member of the store has this mark")
+			} else if err != nil {
+				return err
+			}
+		}
+		var dims [3]*int
+		if in.L > 0 {
+			dims = [3]*int{&in.L, &in.W, &in.H}
+		}
+		status := "stored"
+		if in.Problem != "" {
+			status = "problem"
+		}
+		var id int64
+		var owner *int64
+		var was string
+		err = tx.QueryRow(ctx, `SELECT id, member_id, status FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
+			branchID, in.Tracking).Scan(&id, &owner, &was)
+		first := false
+		switch {
+		case isNoRows(err):
+			var member *int64
+			if byMark != nil {
+				member = &byMark.ID
+			}
+			if in.GoodsType == "" {
+				in.GoodsType = "general"
+			}
+			if in.Courier == "" {
+				in.Courier = courierOf(in.Tracking)
+			}
+			if err := tx.QueryRow(ctx, `INSERT INTO parcels (branch_id, warehouse_id, member_id, courier, tracking, status, problem,
+				problem_note, goods_type, stored_at, stored_by, weight_g, l, w, h, shelf)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),NULLIF($10, 0),$11,$12,$13,$14,$15) RETURNING id`,
+				branchID, in.WarehouseID, member, in.Courier, in.Tracking, status, in.Problem, in.ProblemNote, in.GoodsType,
+				actor.ID, in.WeightG, dims[0], dims[1], dims[2], in.Shelf).Scan(&id); err != nil {
+				return err
+			}
+			owner, first = member, true
+		case err != nil:
+			return err
+		case was == "forecast":
+			if byMark != nil && owner != nil && *owner != byMark.ID {
+				return Err(http.StatusConflict, "MARK_MISMATCH", "this parcel was forecast by another member: check the label")
+			}
+			if _, err := tx.Exec(ctx, `UPDATE parcels SET warehouse_id=$2, status=$3, problem=$4, problem_note=$5,
+				goods_type=COALESCE(NULLIF($6, ''), goods_type), courier=COALESCE(NULLIF($7, ''), courier), stored_at=now(),
+				stored_by=NULLIF($8, 0), weight_g=$9, l=$10, w=$11, h=$12, shelf=$13, updated_at=now() WHERE id=$1`,
+				id, in.WarehouseID, status, in.Problem, in.ProblemNote, in.GoodsType, in.Courier, actor.ID, in.WeightG,
+				dims[0], dims[1], dims[2], in.Shelf); err != nil {
+				return err
+			}
+			first = true
+		case was == "stored" || was == "problem":
+			if byMark != nil && owner != nil && *owner != byMark.ID {
+				return Err(http.StatusConflict, "MARK_MISMATCH", "this parcel is another member's")
+			}
+			if byMark != nil && owner == nil {
+				owner = &byMark.ID
+			}
+			if in.Problem == "" && was == "problem" {
+				status = "problem" // a problem is cleared on its own (ClearProblem)
+				in.Problem = "-"
+			}
+			if _, err := tx.Exec(ctx, `UPDATE parcels SET warehouse_id=$2, member_id=$3, status=$4,
+				problem = CASE WHEN $5 = '-' THEN problem ELSE $5 END,
+				problem_note = CASE WHEN $5 = '-' THEN problem_note ELSE $6 END,
+				goods_type=COALESCE(NULLIF($7, ''), goods_type), weight_g=$8, l=$9, w=$10, h=$11, shelf=$12,
+				claim_member_id = CASE WHEN $3::bigint IS NULL THEN claim_member_id END, updated_at=now() WHERE id=$1`,
+				id, in.WarehouseID, owner, status, in.Problem, in.ProblemNote, in.GoodsType, in.WeightG, dims[0], dims[1], dims[2],
+				in.Shelf); err != nil {
+				return err
+			}
+		default:
+			return ErrInvalidState("this parcel is packed or gone already")
+		}
+		if first {
+			if err := parcelEvent(ctx, tx, branchID, "parcel", id, "stored", "", actor); err != nil {
+				return err
+			}
+			if owner != nil {
+				if err := a.tellParcel(ctx, tx, b, *owner, "parcel_stored", in.Tracking); err != nil {
+					return err
+				}
+			}
+		}
+		if status == "problem" && in.Problem != "-" {
+			if err := parcelEvent(ctx, tx, branchID, "parcel", id, "problem", in.Problem, actor); err != nil {
+				return err
+			}
+			if owner != nil {
+				if err := a.tellParcel(ctx, tx, b, *owner, "parcel_problem", in.Tracking); err != nil {
+					return err
+				}
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "parcel.taken_in", map[string]any{"parcel": id, "tracking": in.Tracking,
+			"weight_g": in.WeightG, "first": first, "member": owner}); err != nil {
+			return err
+		}
+		list, err := queryParcels(ctx, tx, branchID, `p.id=$1`, id)
+		if err != nil {
+			return err
+		}
+		out = list[0]
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+	return out, err
+}
+
+// tellParcel leaves the member a message about their parcels at the store:
+// event names the text (msg.parcel.<event> on the pages).
+func (a *App) tellParcel(ctx context.Context, tx pgx.Tx, b *Branch, memberID int64, event, what string) error {
+	var customerID int64
+	var slug string
+	err := tx.QueryRow(ctx, `SELECT c.id, CASE WHEN br.is_main THEN b.slug ELSE br.slug END
+		FROM store_members m JOIN customers c ON c.phone = m.phone JOIN brands br ON br.id = m.brand_id
+		JOIN branches b ON b.id = m.branch_id WHERE m.id=$1`, memberID).Scan(&customerID, &slug)
+	if isNoRows(err) {
+		return nil // a member the store keeps for someone not signed up
+	}
+	if err != nil {
+		return err
+	}
+	t := sysTexts["sys.order."+event]
+	m := Message{Kind: "order", Title: t["zh"], TitleEn: t["en"], Body: b.Name + " · " + what, BodyEn: b.Name + " · " + what,
+		Link: "/me/parcels/" + slug, Key: "order." + event, Args: map[string]string{"store": b.Name, "no": what}}
+	return tell(ctx, tx, customerID, m)
+}
+
+// DeskFilter picks the parcels the desk lists.
+type DeskFilter struct {
+	// View is today (taken in today), unknown, claims, forecast (overdue
+	// first), stored, problem or all; Q a tracking number, mark or phone.
+	View string
+	Q    string
+}
+
+// DeskParcels lists the store's parcels for the desk.
+func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]*ParcelView, error) {
+	b, err := a.BranchByID(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	where := `p.branch_id=$1`
+	args := []any{branchID}
+	order := ` ORDER BY COALESCE(p.stored_at, p.forecast_at) DESC, p.id DESC`
+	switch f.View {
+	case "today":
+		args = append(args, b.location().String())
+		where += ` AND p.stored_at >= date_trunc('day', now() AT TIME ZONE $2) AT TIME ZONE $2`
+	case "unknown":
+		where += ` AND p.member_id IS NULL AND p.status IN ('stored', 'problem')`
+		order = ` ORDER BY p.stored_at`
+	case "claims":
+		where += ` AND p.member_id IS NULL AND p.claim_member_id IS NOT NULL`
+		order = ` ORDER BY p.claim_at`
+	case "forecast":
+		where += ` AND p.status='forecast'`
+		order = ` ORDER BY p.forecast_at`
+	case "stored", "problem", "packing", "shipped":
+		args = append(args, f.View)
+		where += ` AND p.status=$2`
+	case "", "all":
+	default:
+		return nil, ErrValidation("invalid view")
+	}
+	if q := strings.TrimSpace(f.Q); q != "" {
+		if len(q) > 40 {
+			return nil, ErrValidation("search too long")
+		}
+		args = append(args, strings.ToUpper(q))
+		n := len(args)
+		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%' OR m.phone LIKE '%' || $` + strconv.Itoa(n) + ` || '%'
+			OR EXISTS (SELECT 1 FROM brands br JOIN branches bb ON bb.id = br.branch_id WHERE br.id = m.brand_id
+				AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'))`
+	}
+	return queryParcels(ctx, a.DB, branchID, where+order+` LIMIT 300`, args...)
+}
+
+// GiveParcel gives a parcel without a name to a member (by mark): a claim
+// the store agrees with, or the store working it out itself (Q22). An empty
+// mark refuses the claim waiting on it.
+func (a *App) GiveParcel(ctx context.Context, branchID, parcelID int64, mark string, actor Actor) (*ParcelView, error) {
+	var out *ParcelView
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := readBranch(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		var tracking string
+		var claim *int64
+		if err := tx.QueryRow(ctx, `SELECT tracking, claim_member_id FROM parcels WHERE id=$1 AND branch_id=$2 AND member_id IS NULL
+			FOR UPDATE`, parcelID, branchID).Scan(&tracking, &claim); err != nil {
+			if isNoRows(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if strings.TrimSpace(mark) == "" {
+			if claim == nil {
+				return ErrInvalidState("nobody asked for this parcel")
+			}
+			if _, err := tx.Exec(ctx, `UPDATE parcels SET claim_member_id=NULL, claim_at=NULL, updated_at=now() WHERE id=$1`, parcelID); err != nil {
+				return err
+			}
+			if err := a.tellParcel(ctx, tx, b, *claim, "parcel_claim_refused", "…"+tracking[max(0, len(tracking)-4):]); err != nil {
+				return err
+			}
+		} else {
+			m, err := findMark(ctx, tx, branchID, mark)
+			if err == ErrNotFound {
+				return Err(http.StatusUnprocessableEntity, "MARK_UNKNOWN", "no member of the store has this mark")
+			} else if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE parcels SET member_id=$2, claim_member_id=NULL, claim_at=NULL, updated_at=now() WHERE id=$1`,
+				parcelID, m.ID); err != nil {
+				return err
+			}
+			if err := a.tellParcel(ctx, tx, b, m.ID, "parcel_stored", tracking); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "parcel.given", map[string]any{"parcel": parcelID, "mark": mark, "claim": claim}); err != nil {
+			return err
+		}
+		list, err := queryParcels(ctx, tx, branchID, `p.id=$1`, parcelID)
+		if err != nil {
+			return err
+		}
+		out = list[0]
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+	return out, err
+}
+
+// SetParcelProblem marks a parcel in the warehouse a problem (problem one of
+// parcelProblems), or clears it ("") so that it can be packed.
+func (a *App) SetParcelProblem(ctx context.Context, branchID, parcelID int64, problem, note string, actor Actor) (*ParcelView, error) {
+	note = strings.TrimSpace(note)
+	if (problem != "" && !slices.Contains(parcelProblems, problem)) || len([]rune(note)) > 200 {
+		return nil, ErrValidation("invalid problem")
+	}
+	var out *ParcelView
+	err := a.inTx(ctx, func(tx pgx.Tx) error {
+		b, err := readBranch(ctx, tx, branchID)
+		if err != nil {
+			return err
+		}
+		status := "stored"
+		if problem != "" {
+			status = "problem"
+		}
+		var owner *int64
+		var tracking string
+		if err := tx.QueryRow(ctx, `UPDATE parcels SET status=$3, problem=$4, problem_note=$5, updated_at=now()
+			WHERE id=$1 AND branch_id=$2 AND status IN ('stored', 'problem') RETURNING member_id, tracking`,
+			parcelID, branchID, status, problem, note).Scan(&owner, &tracking); err != nil {
+			if isNoRows(err) {
+				return ErrInvalidState("only a parcel in the warehouse")
+			}
+			return err
+		}
+		node := "problem"
+		if problem == "" {
+			node, note = "note", "problem_cleared"
+		}
+		if err := parcelEvent(ctx, tx, branchID, "parcel", parcelID, node, firstNonEmpty(problem, note), actor); err != nil {
+			return err
+		}
+		if owner != nil && problem != "" {
+			if err := a.tellParcel(ctx, tx, b, *owner, "parcel_problem", tracking); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, tx, branchID, 0, actor, "parcel.problem", map[string]any{"parcel": parcelID, "problem": problem, "note": note}); err != nil {
+			return err
+		}
+		list, err := queryParcels(ctx, tx, branchID, `p.id=$1`, parcelID)
+		if err != nil {
+			return err
+		}
+		out = list[0]
+		return notify(ctx, tx, Event{BranchID: branchID})
+	})
+	return out, err
+}
+
+// ---- photos ----
+
+const parcelPhotosMax = 8
+
+var errNoParcelPhoto = Err(http.StatusNotFound, "NOT_FOUND", "there is no photo")
+
+// AddParcelPhoto keeps a photo of a parcel: outside (外观) or opened (开箱).
+func (a *App) AddParcelPhoto(ctx context.Context, branchID, parcelID int64, kind string, up Upload) (*ParcelView, error) {
+	if kind != "outside" && kind != "open" {
+		return nil, ErrValidation("outside or open")
+	}
+	if err := a.addParcelPhoto(ctx, branchID, parcelID, kind, up, "parcel_photo"); err != nil {
+		return nil, err
+	}
+	list, err := queryParcels(ctx, a.DB, branchID, `p.id=$1`, parcelID)
+	if err != nil {
+		return nil, err
+	}
+	return list[0], nil
+}
+
+func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind string, up Upload, uploadKind string) error {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+		return ErrValidation("the photo must be a JPEG of at most 600 KB")
+	}
+	var n int
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.parcel_id = p.id) FROM parcels p
+		WHERE p.id=$1 AND p.branch_id=$2`, parcelID, branchID).Scan(&n)
+	if isNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if n >= parcelPhotosMax {
+		return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a parcel keeps at most 8 photos")
+	}
+	f, err := a.place(ctx, uploadKind, branchID, up, jpegOnly)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,$3,$4,$5)`,
+		branchID, parcelID, kind, f.Data, f.Object)
+	return err
+}
+
+// AddBoxPhoto keeps a photo of a packed box.
+func (a *App) AddBoxPhoto(ctx context.Context, branchID, boxID int64, up Upload) error {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+		return ErrValidation("the photo must be a JPEG of at most 600 KB")
+	}
+	var n int
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.box_id = x.id) FROM parcel_boxes x
+		JOIN parcel_shipments s ON s.order_id = x.order_id WHERE x.id=$1 AND s.branch_id=$2`, boxID, branchID).Scan(&n)
+	if isNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if n >= 4 {
+		return Err(http.StatusConflict, "TOO_MANY_PHOTOS", "a box keeps at most 4 photos")
+	}
+	f, err := a.place(ctx, "parcel_photo", branchID, up, jpegOnly)
+	if err != nil {
+		return err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO parcel_photos (branch_id, box_id, kind, image, object) VALUES ($1,$2,'box',$3,$4)`,
+		branchID, boxID, f.Data, f.Object)
+	return err
+}
+
+// StoreParcelPhoto answers a photo to the store it belongs to.
+func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64) (File, error) {
+	return a.fileBy(ctx, errNoParcelPhoto, `SELECT image, object FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID)
+}
+
+// CustomerParcelPhoto answers a photo to a customer: of their own parcels
+// and boxes, or the outside of a parcel nobody's yet (to claim it).
+func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int64) (File, error) {
+	return a.fileBy(ctx, errNoParcelPhoto, `SELECT f.image, f.object FROM parcel_photos f
+		LEFT JOIN parcels p ON p.id = f.parcel_id
+		LEFT JOIN parcel_boxes x ON x.id = f.box_id LEFT JOIN parcel_shipments s ON s.order_id = x.order_id
+		WHERE f.id=$1 AND f.kind <> 'claim' AND (
+			(p.member_id IS NULL AND f.kind = 'outside' AND p.status IN ('stored', 'problem'))
+			OR EXISTS (SELECT 1 FROM store_members m WHERE m.id = COALESCE(p.member_id, s.member_id) AND m.phone=$2))`, photoID, phone)
+}
+
+// SetParcelCOD lets a member pay when their boxes come, or stops it (Q9).
+func (a *App) SetParcelCOD(ctx context.Context, branchID, memberID int64, on bool, actor Actor) error {
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE store_members SET parcel_cod=$3, updated_at=now() WHERE id=$1 AND branch_id=$2`, memberID, branchID, on)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return audit(ctx, tx, branchID, 0, actor, "parcel.cod", map[string]any{"member": memberID, "on": on})
+	})
+}

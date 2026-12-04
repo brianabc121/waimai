@@ -84,7 +84,8 @@ const byUser = computed(() => {
   for (const s of (data.value?.shifts ?? []).filter(inFilter)) (m.get(s.user_id) ?? m.set(s.user_id, []).get(s.user_id)!).push(s)
   return m
 })
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : t('rider')
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
 const postsText = (p: Person) => p.posts.length ? p.posts.map(postName).join(' · ') : p.role !== 'staff' ? t('role.' + p.role) : t('st.no_posts')
 const colors = ['#d9480f', '#1d4ed8', '#18794e', '#7c3aed', '#b45309', '#0e7490', '#be185d']
 

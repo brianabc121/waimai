@@ -89,6 +89,12 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 		Scan(&branchID, &enabled, &store, &phone, &publicNo, &pickupCode, &nonce, &customerID, &lang); err != nil {
 		return err
 	}
+	// a parcel at its pickup point is taken with the shipment's code
+	if event == "parcel_at_point" {
+		if err := tx.QueryRow(ctx, `SELECT pickup_code FROM parcel_shipments WHERE order_id=$1`, orderID).Scan(&pickupCode); err != nil {
+			return err
+		}
+	}
 	// a booking's news says when it is (docs/ORDER_KIND_DESIGN.md §5.2)
 	when := ""
 	if strings.HasPrefix(event, "svc_") {
@@ -115,6 +121,10 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 			m.Body, m.BodyEn = m.Body+" · 取餐号 "+pickupCode, m.BodyEn+" · pickup code "+pickupCode
 			m.Args["code"] = pickupCode
 		}
+		if event == "parcel_at_point" {
+			m.Body, m.BodyEn = m.Body+" · 取件码 "+pickupCode, m.BodyEn+" · pickup code "+pickupCode
+			m.Args["code"] = pickupCode
+		}
 		if when != "" {
 			m.Body, m.BodyEn = m.Body+" · "+when, m.BodyEn+" · "+when
 			m.Args["time"] = when
@@ -136,6 +146,9 @@ func (a *App) notifyCustomer(ctx context.Context, tx pgx.Tx, orderID int64, even
 	msg := a.sysTextIn(ctx, tx, lang, "sys.sms.order", "store", store, "no", publicNo, "status", a.sysTextIn(ctx, tx, lang, key))
 	if event == "ready_for_pickup" {
 		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.pickup", "code", pickupCode)
+	}
+	if event == "parcel_at_point" {
+		msg += " " + a.sysTextIn(ctx, tx, lang, "sys.sms.parcel_code", "code", pickupCode)
 	}
 	if when != "" {
 		msg += " " + when

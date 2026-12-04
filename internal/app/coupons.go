@@ -240,7 +240,7 @@ func pickCoupons(wallet []CustomerCoupon, want []int64, auto bool, service strin
 			}
 			ch := CouponChoice{CustomerCoupon: c}
 			switch {
-			case kind == CouponStoreDelivery && service != "delivery":
+			case kind == CouponStoreDelivery && service != "delivery" && service != promoParcelHome:
 				ch.Reason = "delivery_only"
 			case subtotal < c.Threshold:
 				ch.Reason, ch.Short = "below_threshold", c.Threshold-subtotal
@@ -479,13 +479,13 @@ func expiryFor(now time.Time, loc *time.Location, days int) time.Time {
 func (a *App) giftRepurchase(ctx context.Context, tx pgx.Tx, orderID int64) error {
 	var branchID, brandID, subtotal int64
 	var customerID *int64
-	var service, brandName string
-	if err := tx.QueryRow(ctx, `SELECT o.branch_id, o.brand_id, br.name, o.customer_id, o.subtotal, o.service_type
+	var service, brandName, kind string
+	if err := tx.QueryRow(ctx, `SELECT o.branch_id, o.brand_id, br.name, o.customer_id, o.subtotal, o.service_type, o.kind
 		FROM orders o JOIN brands br ON br.id = o.brand_id WHERE o.id=$1`, orderID).
-		Scan(&branchID, &brandID, &brandName, &customerID, &subtotal, &service); err != nil {
+		Scan(&branchID, &brandID, &brandName, &customerID, &subtotal, &service, &kind); err != nil {
 		return err
 	}
-	if customerID == nil || (service != "delivery" && service != "pickup") {
+	if customerID == nil || (service != "delivery" && service != "pickup") || kind != KindGoods {
 		return nil
 	}
 	var bt CouponBatch

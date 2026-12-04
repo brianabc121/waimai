@@ -19,6 +19,7 @@ import { native, platform } from './work/native'
 import { openAppSettings } from './work/duty'
 import { dropQueue } from './work/offline'
 import './work/strings'
+import '../parcel'
 import { loadWorkShifts, workShifts } from '../workShifts'
 
 const router = useRouter()
@@ -39,8 +40,15 @@ onMounted(async () => { serves.value = !!(await get<{ staff_ids: number[] }>('/w
 const sheet = ref(false)
 const counts = reactive<Record<Identity, number>>({ store: 0, rider: 0 })
 const other = computed<Identity>(() => identity.value === 'store' ? 'rider' : 'store')
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : t('rider')
-const storePosts = computed(() => posts.value.filter(p => p.kind !== 'rider').map(postName).join('、'))
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
+// the parcel posts open their pages (docs/PARCEL_DESIGN.md §5.9)
+const parcelPages = computed(() => [
+  ...(posts.value.some(p => p.kind === 'warehouse') ? ['desk', 'pack', 'batches'] : []),
+  ...(posts.value.some(p => p.kind === 'pickup_point') ? ['arrivals'] : []),
+])
+const parcelName: Record<string, string> = { desk: 'jy.n.desk', pack: 'jy.n.pack', batches: 'jy.n.batches', arrivals: 'jy.n.arrivals' }
+const storePosts = computed(() => posts.value.filter(p => p.kind === 'station' || p.kind === 'packing').map(postName).join('、'))
 const office = computed(() => ['owner', 'manager', 'cashier'].includes(role.value?.role ?? ''))
 async function out() {
   if (!(await logout())) return
@@ -73,7 +81,7 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
       <span v-else-if="ids.length" class="idsw solo" data-testid="identity">{{ t('wk.id.' + identity) }}</span>
     </div>
 
-    <div v-if="!ids.length && !serves" class="section stack" data-testid="no-posts">
+    <div v-if="!ids.length && !serves && !parcelPages.length" class="section stack" data-testid="no-posts">
       <div class="card stack" style="text-align:center;padding:28px 18px">
         <h2>{{ t('wk.no_posts') }}</h2><p class="muted">{{ t('wk.no_posts_hint') }}</p></div>
       <router-link v-if="office" class="btn block" to="/merchant/orders">{{ t('wk.back_office') }}</router-link>
@@ -82,6 +90,12 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 
     <template v-else>
       <MyServiceDay v-if="serves" v-show="tab === 'tasks'" @count="svcLeft = $event" />
+      <div v-if="parcelPages.length" v-show="tab === 'tasks'" class="section" data-testid="work-parcel-links">
+        <div class="card parcel-links">
+          <b>{{ t('jy.nav') }}</b>
+          <router-link v-for="p in parcelPages" :key="p" class="btn block" :to="`/work/parcel/${p}`" :data-page="p">{{ t(parcelName[p]) }}</router-link>
+        </div>
+      </div>
       <!-- Both identities stay mounted so each keeps its live stream and its count. -->
       <WorkStore v-if="ids.includes('store')" v-show="identity === 'store' && tab !== 'me'" :tab="tab === 'done' ? 'done' : 'tasks'"
         :rider-tasks="ids.includes('rider') ? counts.rider : 0" @count="counts.store = $event" @switch="become('rider')" />
@@ -181,4 +195,5 @@ const standalone = native || window.matchMedia('(display-mode: standalone)').mat
 .wk .seg button.on { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
 .wk .duty { display: grid; gap: 6px; border-inline-start: 4px solid var(--line); } .wk .duty.on { border-inline-start-color: var(--ok); }
 .wk .cash input { font-size: 26px; font-weight: 700; border: 2px solid var(--brand); }
+.parcel-links { display: grid; gap: 8px; }
 </style>

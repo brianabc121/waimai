@@ -15,7 +15,7 @@ export interface Onboarding {
   preparing: boolean; opened_at: string | null; pinned: boolean; listed: boolean; dismissed: boolean
   // the hiring guide of a merchant who only hires (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
-  modes: { delivery: boolean; pickup: boolean; dine_in: boolean; visit?: boolean; goods?: boolean }
+  modes: { delivery: boolean; pickup: boolean; dine_in: boolean; visit?: boolean; goods?: boolean; parcel?: boolean }
   prep: StorePrep; seen: string[]
 }
 
@@ -60,13 +60,19 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   services: { path: '/merchant/menu', query: { kind: 'service' } },
   people: { path: '/merchant/schedule', query: { tab: 'people' } },
   rules: { path: '/merchant/schedule', query: { tab: 'rules' } },
+  // a parcel forwarder (docs/PARCEL_DESIGN.md §5.1)
+  warehouse: { path: '/merchant/parcel/setup', query: { tab: 'places' } },
+  lines: { path: '/merchant/parcel/setup', query: { tab: 'lines' } },
+  handover: { path: '/merchant/parcel/setup', query: { tab: 'places' } },
 }
 // steps whose page has tips of its own
 const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']
 
-export function stepLink(key: string, again = false, hireOnly = false, services = false) {
+export function stepLink(key: string, again = false, hireOnly = false, services = false, parcels = false) {
   // a store that only sells services tries a booking: it shows on the service orders
   if (services && key === 'try') return { path: '/merchant/service-orders', query: {} }
+  // a parcel forwarder tries asking to pack: it shows on the shipments
+  if (parcels && key === 'try') return { path: '/merchant/parcel/orders', query: {} }
   const p = PLACES[key]
   if (!p) return null
   const query: Record<string, string> = { ...p.query }
@@ -76,4 +82,4 @@ export function stepLink(key: string, again = false, hireOnly = false, services 
   else if (p.path === '/merchant/settings') query.at = { platforms: 'set-platforms', translate: 'set-texts', kitchen: 'set-stations' }[key] ?? ''
   return { path: p.path, query }
 }
-export const hasTips = (key: string, hireOnly = false, services = false) => TIPPED.includes(key) && !(hireOnly && key === 'place') && !(services && key === 'try')
+export const hasTips = (key: string, hireOnly = false, services = false, parcels = false) => TIPPED.includes(key) && !(hireOnly && key === 'place') && !((services || parcels) && key === 'try')

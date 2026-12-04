@@ -136,6 +136,10 @@ func voidOpen(o *lockedOrder) bool {
 	switch {
 	case o.Acceptance != "pending" && o.Acceptance != "accepted":
 		return false
+	case o.Kind == KindParcel:
+		// a parcel order's fees change only by quoting again before it is
+		// paid (JY9); after that, by a refund
+		return false
 	case o.ServiceType == "dine_in":
 		return o.Fulfillment != "dined"
 	case o.ServiceType == "delivery":
@@ -630,7 +634,7 @@ func loadVoids(ctx context.Context, q Querier, byID map[int64]*Order, ids []int6
 
 // orderVoidState fills in whether dishes can still be voided, or refunded.
 func (o *Order) voidState() {
-	lo := &lockedOrder{ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Fulfillment: o.FulfillmentStatus}
+	lo := &lockedOrder{ServiceType: o.ServiceType, Kind: o.Kind, Acceptance: o.AcceptanceStatus, Fulfillment: o.FulfillmentStatus}
 	o.VoidOpen = voidOpen(lo)
 	var refunded int64
 	for _, r := range o.Refunds {

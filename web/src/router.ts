@@ -79,6 +79,9 @@ export const router = createRouter({
     { path: '/me/wallet/:account(balance|bonus)', component: () => import('./views/me/MeWallet.vue'), props: true },
     { path: '/me/store-credit/:bid?', component: () => import('./views/me/MeStoreCredit.vue'), props: true },
     { path: '/me/coupons', component: () => import('./views/me/MeOffers.vue') },
+    // 我的集运 (docs/PARCEL_DESIGN.md §4.3–§4.6)
+    { path: '/me/parcels', component: () => import('./views/parcel/MyParcelsView.vue') },
+    { path: '/me/parcels/:slug', component: () => import('./views/parcel/ParcelStoreView.vue'), props: true },
     { path: '/me/addresses', component: () => import('./views/me/MeAddresses.vue') },
     { path: '/me/favorites', component: () => import('./views/me/MeFavorites.vue') },
     { path: '/me/memories', component: () => import('./views/me/MeMemories.vue') },
@@ -163,6 +166,13 @@ export const router = createRouter({
         { path: 'home-visits', component: () => import('./views/service/HomeVisitsView.vue') },
         // the timetable of classes (课表, docs/SERVICE_DESIGN.md §5.11)
         { path: 'classes', component: () => import('./views/service/ClassesView.vue') },
+        // 集运 (docs/PARCEL_DESIGN.md §5)
+        { path: 'parcel/desk', component: () => import('./views/parcel/ParcelDeskView.vue') },
+        { path: 'parcel/pack', component: () => import('./views/parcel/ParcelOrdersView.vue'), props: { pack: true } },
+        { path: 'parcel/orders', component: () => import('./views/parcel/ParcelOrdersView.vue') },
+        { path: 'parcel/batches', component: () => import('./views/parcel/ParcelBatchesView.vue') },
+        { path: 'parcel/arrivals', component: () => import('./views/parcel/ParcelArrivalsView.vue') },
+        { path: 'parcel/setup', component: () => import('./views/parcel/ParcelSetupView.vue') },
         { path: 'schedule', component: () => import('./views/service/ServiceSetupView.vue') },
         { path: 'voids', component: () => import('./views/VoidsView.vue') },
         { path: 'members', component: () => import('./views/MembersView.vue') },
@@ -212,6 +222,8 @@ export const router = createRouter({
     { path: '/kitchen', component: () => import('./views/StaffLayout.vue'), meta: { staff: true },
       children: [{ path: '', component: () => import('./views/KitchenView.vue') }] },
     { path: '/work', component: () => import('./views/WorkView.vue'), meta: { staff: true } },
+    // the warehouse's and the pickup point's pages on the workbench (docs/PARCEL_DESIGN.md §5.9)
+    { path: '/work/parcel/:page(desk|pack|batches|arrivals)', component: () => import('./views/parcel/WorkParcel.vue'), meta: { staff: true }, props: true },
     { path: '/work/chat/:order', component: () => import('./views/chat/RiderChat.vue'), meta: { staff: true }, props: r => ({ order: String(r.params.order), side: 'rider' }) },
     { path: '/rider', redirect: '/work' },
     {
