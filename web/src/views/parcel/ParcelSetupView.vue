@@ -1,18 +1,22 @@
 <script setup lang="ts">
-// 集运设置 (docs/PARCEL_DESIGN.md §5.1–§5.2): four tabs: the lines and their
-// prices (each opens its form and trial), the warehouses in China and the
-// pickup points here, the extra services, and storage and payment.
+// 集运设置 (docs/PARCEL_DESIGN.md §5.1–§5.2, §6.1–§6.2): the lines and their
+// prices (each opens its form and trial; the usual lines can be added as
+// examples), the warehouses in China and the pickup points here, the extra
+// services, storage and payment, what may not be sent (the platform's table
+// for the country, read only, and what the store also refuses) and the
+// platform's check (the licence form, the rules for 快递集运).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { get, post, put } from '../../api'
+import { del, get, post, put } from '../../api'
 import { money, t } from '../../i18n'
-import { can, currentRole } from '../../session'
-import { days, departText, extraName, goodsText, kg, lineName, parcelBase, perText,
-  type ParcelExtra, type ParcelLine, type ParcelPoint, type ParcelSettings, type ParcelWarehouse } from '../../parcel'
+import { can, currentRole, session } from '../../session'
+import { days, departText, extraName, goodsText, kg, lineName, parcelBase, parcelErr, perText, ruleName, ruleNote, tierText,
+  type ParcelExtra, type ParcelLine, type ParcelPoint, type ParcelRuleSet, type ParcelSettings, type ParcelWarehouse, type StoreParcelRule } from '../../parcel'
 import ParcelLineForm from './ParcelLineForm.vue'
+import LicenceForm from '../service/LicenceForm.vue'
 
 const route = useRoute(), router = useRouter()
-const TABS = ['lines', 'places', 'extras', 'settings'] as const
+const TABS = ['lines', 'places', 'extras', 'settings', 'rules', 'check'] as const
 const tab = ref<string>(TABS.includes(route.query.tab as never) ? String(route.query.tab) : 'lines')
 watch(tab, v => { void router.replace({ query: { ...route.query, tab: v } }) })
 const cur = computed(() => currentRole()?.currency ?? 'PHP')
@@ -30,13 +34,45 @@ async function load() {
     settings.value = s
     sf.value = { free_days: s.free_days, per_day: String(s.per_day / 100), max_days: s.max_days, quote_days: s.quote_days, cny_rate: s.cny_rate ? String(s.cny_rate / 1000) : '',
       cod: s.cod, min_parcels: s.min_parcels, min_kg: s.min_weight_g ? String(s.min_weight_g / 1000) : '' }
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = parcelErr(e) }
 }
 onMounted(load)
 async function run(fn: () => Promise<unknown>) {
   busy.value = true; error.value = ''; notice.value = ''
-  try { await fn(); notice.value = t('jy.s.saved'); await load(); return true } catch (e) { error.value = (e as Error).message; return false } finally { busy.value = false }
+  try { await fn(); notice.value = t('jy.s.saved'); await load(); return true } catch (e) { error.value = parcelErr(e); return false } finally { busy.value = false }
 }
+
+// ---- the usual lines, off and without prices (§5.1) ----
+async function examples() {
+  busy.value = true; error.value = ''; notice.value = ''
+  try {
+    const r = await post<{ added: number }>(`${parcelBase()}/examples`)
+    notice.value = r.added ? t('jy.s.examples_done', { n: r.added }) : t('jy.s.examples_none')
+    await load()
+  } catch (e) { error.value = parcelErr(e) }
+  busy.value = false
+}
+
+// ---- what may not be sent (§6.2): the platform's, and the store's own ----
+const own = ref<StoreParcelRule[]>([]), platform = ref<ParcelRuleSet | null>(null)
+const rForm = ref<StoreParcelRule | null>(null)
+async function loadRules() {
+  try {
+    const r = await get<{ own: StoreParcelRule[]; platform: ParcelRuleSet }>(`${parcelBase()}/rules`)
+    own.value = r.own; platform.value = r.platform
+  } catch (e) { error.value = parcelErr(e) }
+}
+watch(tab, v => { if (v === 'rules') void loadRules() }, { immediate: true })
+async function saveRule() {
+  const r = rForm.value!
+  const body = { name: r.name.trim(), note: r.note.trim(), sort: r.sort }
+  if (await run(() => r.id ? put(`${parcelBase()}/rules/${r.id}`, body) : post(`${parcelBase()}/rules`, body))) { rForm.value = null; await loadRules() }
+}
+async function dropRule(r: StoreParcelRule) {
+  if (confirm(t('jy.a.del_ask')) && await run(() => del(`${parcelBase()}/rules/${r.id}`))) await loadRules()
+}
+const branchBase = computed(() => `/merchant/branches/${session.branchId}`)
+const mayCheck = computed(() => can('settings'))
 
 // ---- lines ----
 const editing = ref<ParcelLine | null | 'new'>(null)
@@ -72,7 +108,7 @@ const saveSettings = () => run(() => put(`${parcelBase()}/settings`, {
   cny_rate: Math.round(Number(sf.value.cny_rate || 0) * 1000), cod: sf.value.cod, min_parcels: Number(sf.value.min_parcels) || 0, min_weight_g: Math.round(Number(sf.value.min_kg || 0) * 1000),
 }))
 const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan.first_g)} ${m(l.plan.first_price)} + ${kg(l.plan.extra_g)} ${m(l.plan.extra_price)}`
-  : l.plan.calc === 'tiers' ? l.plan.tiers.map(x => `≤${x.upto_g ? kg(x.upto_g) : '∞'} ${m(x.per_kg)}/kg`).join(' · ')
+  : l.plan.calc === 'tiers' ? tierText(l.plan.tiers, m)
   : `${m(l.plan.cbm_price)}/m³`
 </script>
 
@@ -85,7 +121,9 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
 
     <!-- lines -->
     <section v-if="tab === 'lines'" class="ox-stack">
-      <div class="row"><span class="grow"></span><button v-if="mayEdit" class="btn primary" :disabled="!warehouses.length" data-testid="line-new" @click="editing = 'new'">{{ t('jy.s.l_new') }}</button></div>
+      <div class="row"><span class="grow"></span>
+        <button v-if="mayEdit" class="btn" :disabled="!warehouses.length || busy" data-testid="line-examples" @click="examples">{{ t('jy.s.examples') }}</button>
+        <button v-if="mayEdit" class="btn primary" :disabled="!warehouses.length" data-testid="line-new" @click="editing = 'new'">{{ t('jy.s.l_new') }}</button></div>
       <div v-if="!warehouses.length" class="banner warn">{{ t('jy.d.need_warehouse') }}</div>
       <div v-else-if="!lines.length" class="ox-empty">{{ t('jy.s.l_none') }}</div>
       <div class="ox-grid">
@@ -137,6 +175,37 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
       </table>
     </section>
 
+    <!-- what may not be sent -->
+    <section v-else-if="tab === 'rules'" class="ox-split" data-testid="parcel-rules">
+      <div class="ox-panel">
+        <div class="ox-panel-h"><h2>{{ t('jy.s.r_own') }}</h2><span class="grow"></span>
+          <button v-if="mayEdit" class="btn small primary" data-testid="rule-new" @click="rForm = { id: 0, name: '', note: '', sort: own.length }">{{ t('jy.s.add') }}</button></div>
+        <p class="muted small">{{ t('jy.s.r_hint') }}</p>
+        <p v-if="!own.length" class="muted small">{{ t('jy.s.r_none') }}</p>
+        <div v-for="r in own" :key="r.id" class="item" data-testid="rule-row" :data-name="r.name">
+          <div class="row between"><b>{{ r.name }}</b><span>
+            <button v-if="mayEdit" class="btn small" @click="rForm = { ...r }">{{ t('jy.s.edit') }}</button>
+            <button v-if="mayEdit" class="btn small" data-testid="rule-del" @click="dropRule(r)">{{ t('jy.s.delete') }}</button></span></div>
+          <div v-if="r.note" class="small muted">{{ r.note }}</div>
+        </div>
+      </div>
+      <div class="ox-panel">
+        <div class="ox-panel-h"><h2>{{ t('jy.s.r_platform') }}</h2></div>
+        <template v-if="platform">
+          <b class="small">{{ t('jy.r.ban') }}</b>
+          <div v-for="r in platform.ban" :key="'b' + r.name" class="item small"><span class="ox-pill bad">{{ ruleName(r) }}</span> <span class="muted">{{ ruleNote(r) }}</span></div>
+          <b class="small">{{ t('jy.r.limit') }}</b>
+          <div v-for="r in platform.limit" :key="'l' + r.name" class="item small"><span class="ox-pill warn">{{ ruleName(r) }}</span> <span class="muted">{{ ruleNote(r) }}</span></div>
+        </template>
+      </div>
+    </section>
+
+    <!-- the platform's check (§6.1) -->
+    <section v-else-if="tab === 'check'" class="ox-stack" data-testid="parcel-check">
+      <p class="banner info small">{{ t('jy.s.check_hint') }}</p>
+      <LicenceForm :base="branchBase" :may="mayCheck" />
+    </section>
+
     <!-- storage and payment -->
     <section v-else class="ox-panel narrow">
       <div class="g2">
@@ -186,6 +255,19 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
         </div>
         <div class="sheet-foot row"><button class="btn" @click="pForm = null">{{ t('jy.s.cancel') }}</button><span class="grow"></span>
           <button class="btn primary" :disabled="busy" data-testid="pt-save" @click="savePoint">{{ t('jy.s.save') }}</button></div>
+      </div>
+    </div>
+
+    <div v-if="rForm" class="sheet-mask" @click.self="rForm = null">
+      <div class="sheet center" data-testid="rule-form">
+        <div class="sheet-head"><b>{{ t('jy.s.r_own') }}</b></div>
+        <div class="sheet-body">
+          <label class="field"><span>{{ t('jy.s.r_name') }}</span><input v-model="rForm.name" maxlength="40" data-testid="rule-name" /></label>
+          <label class="field"><span>{{ t('jy.s.r_note') }}</span><input v-model="rForm.note" maxlength="200" data-testid="rule-note" /></label>
+          <div v-if="error" class="banner bad">{{ error }}</div>
+        </div>
+        <div class="sheet-foot row"><button class="btn" @click="rForm = null">{{ t('jy.s.cancel') }}</button><span class="grow"></span>
+          <button class="btn primary" :disabled="busy || !rForm.name.trim()" data-testid="rule-save" @click="saveRule">{{ t('jy.s.save') }}</button></div>
       </div>
     </div>
 

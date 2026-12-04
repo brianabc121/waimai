@@ -219,8 +219,10 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/classes.cjs
       - name: "Search and AI bring guests: the salon's page says it takes bookings; the booking link for the Google profile; the assistant's free times with the booking card; a class's card opens the timetable"
         run: node -r ./e2e/patient-login.cjs e2e/booksearch.cjs
-      - name: "Parcels (集运): the customer joins and forecasts, the warehouse takes parcels in from the work app, the customer asks to pack, the owner packs and quotes, payment by transfer seen, a batch loaded and shipped, the pickup point scans the box in and hands it over by the code"
+      - name: "Parcels (集运): the customer joins and forecasts, the warehouse takes parcels in from the work app, the customer asks to pack, the owner packs and quotes, payment by transfer seen, a batch loaded and shipped, the pickup point scans the box in and hands it over by the code, the customer reviews it"
         run: node -r ./e2e/patient-login.cjs e2e/parcel.cjs
+      - name: "Send parcels (寄快递): the platform bans one more thing for a country, a forwarder refuses one more, the customer compares two checked forwarders by price for 5 kg 40 × 30 × 25 by air, reads why and what may not be sent, and opens one's page with its reference prices"
+        run: node -r ./e2e/patient-login.cjs e2e/ship.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

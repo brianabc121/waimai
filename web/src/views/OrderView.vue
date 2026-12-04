@@ -100,7 +100,7 @@ async function back() {
 
 // ---- the review of a finished order ----
 const review = ref<OrderReview | null>(null)
-const rv = reactive({ open: false, rating: 0, taste: 0, packaging: 0, delivery: 0, comment: '', busy: false, error: '' })
+const rv = reactive({ open: false, rating: 0, taste: 0, packaging: 0, delivery: 0, speed: 0, service: 0, comment: '', busy: false, error: '' })
 // a service order: stars for the store and, if they like, for each person who served (§10.3 of BOOKING_DESIGN)
 const staffStars = reactive<Record<number, number>>({})
 const reviewCard = ref<HTMLElement>()
@@ -119,15 +119,19 @@ watch(finished, async on => {
   share.value = (await tagOrders().catch(() => [])).find(o => o.order_id === id && o.open) ?? null
 }, { immediate: true })
 const shareIt = () => { if (share.value) void router.push({ path: '/plaza/write', query: { order: String(share.value.order_id), city: String(share.value.plaza_id) } }) }
-const scores = computed(() => (review.value?.service ? ['rating'] : ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery'] : [])]) as ('rating' | 'taste' | 'packaging' | 'delivery')[])
-const scoreLabel = { rating: 'rv.overall', taste: 'sf.taste', packaging: 'sf.packaging', delivery: 'sf.delivery_score' }
+// a shipment is reviewed for speed, packing and service (docs/PARCEL_DESIGN.md §4.8)
+type Score = 'rating' | 'taste' | 'packaging' | 'delivery' | 'speed' | 'service'
+const scores = computed((): Score[] => review.value?.parcel ? ['rating', 'speed', 'packaging', 'service'] : review.value?.service ? ['rating']
+  : ['rating', 'taste', 'packaging', ...(order.value?.service_type === 'delivery' ? ['delivery' as const] : [])])
+const scoreLabel = computed((): Record<Score, string> => ({ rating: 'rv.overall', taste: 'sf.taste', packaging: review.value?.parcel ? 'jy.rv.packing' : 'sf.packaging',
+  delivery: 'sf.delivery_score', speed: 'jy.rv.speed', service: 'jy.rv.service' }))
 function quickRate(n: number) { rv.rating = n; rv.open = true }
 async function submitReview() {
   if (scores.value.some(k => !rv[k])) { rv.error = t('rv.pick_all'); return }
   rv.busy = true; rv.error = ''
   try {
     review.value = await post<OrderReview>(`/customer/orders/${props.token}/review`,
-      { rating: rv.rating, taste: rv.taste, packaging: rv.packaging, delivery: rv.delivery, comment: rv.comment,
+      { rating: rv.rating, taste: rv.taste, packaging: rv.packaging, delivery: rv.delivery, speed: rv.speed, service: rv.service, comment: rv.comment,
         staff: Object.entries(staffStars).filter(([, n]) => n > 0).map(([id, n]) => ({ staff_id: Number(id), stars: n })) })
   } catch (e) { rv.error = (e as Error).message }
   rv.busy = false

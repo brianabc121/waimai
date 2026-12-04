@@ -121,7 +121,9 @@ var (
 	postPath = regexp.MustCompile(`^/p/([0-9]+)/?$`)
 	// publicPagePath are the pages PageHead answers, with or without a
 	// language; deploy/nginx.conf sends the same ones to /__page.
-	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?)?/?)?$`)
+	publicPagePath = regexp.MustCompile(`^(/(zh-Hant|zh|en|th|vi|fr|ar|es|ru|ja|my|km))?(/((mall/)?s/[^/]+(/offers)?|offers|jobs(/[0-9]+)?|p/[0-9]+|mall/[a-z]{2}(/[a-z0-9-]+(/[a-z0-9_-]+)?)?|jobs/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?|market(/[0-9]+|/[a-z]{2}/[a-z0-9-]+(/[a-z0-9_-]+)?)?|plaza(/[a-z]{2}/[a-z0-9-]+)?|u/[a-z0-9]{3,40}|news(/[0-9]+|/author/[a-z0-9-]+|/about|/policy|/topic/[a-z0-9-]+|/china|/world|/[a-z]{2}(/[a-z0-9-]+)?)?|ship(/[a-z]{2})?)?/?)?$`)
+	// shipPath is 寄快递, the comparison of forwarders (docs/PARCEL_DESIGN.md §4.1), for a country or all
+	shipPath = regexp.MustCompile(`^/ship(/([a-z]{2}))?/?$`)
 )
 
 // IsPublicPage says whether the server answers the page at path with its
@@ -167,7 +169,8 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	zp := plazaPath.FindStringSubmatch(rest)
 	up := personPath.FindStringSubmatch(rest)
 	nw := newsPagePath.FindStringSubmatch(rest)
-	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil {
+	sp := shipPath.FindStringSubmatch(rest)
+	if m == nil && jm == nil && pm == nil && !jobs && mp == nil && jp == nil && !market && kp == nil && lm == nil && zp == nil && up == nil && nw == nil && sp == nil {
 		return nil, nil
 	}
 	site, err := a.SiteFor(ctx, host)
@@ -220,6 +223,9 @@ func (a *App) PageHead(ctx context.Context, reqOrigin, host, uri, visitorLang st
 	case nw != nil:
 		kind = "news"
 		h, err = p.news(nw)
+	case sp != nil:
+		kind = "ship"
+		h, err = p.ship(sp[2])
 	default:
 		kind = "post"
 		id, _ := strconv.ParseInt(pm[1], 10, 64)

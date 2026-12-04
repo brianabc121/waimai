@@ -79,6 +79,8 @@ export const router = createRouter({
     { path: '/me/wallet/:account(balance|bonus)', component: () => import('./views/me/MeWallet.vue'), props: true },
     { path: '/me/store-credit/:bid?', component: () => import('./views/me/MeStoreCredit.vue'), props: true },
     { path: '/me/coupons', component: () => import('./views/me/MeOffers.vue') },
+    // 寄快递: choosing a forwarder for a country (docs/PARCEL_DESIGN.md §4.1)
+    { path: '/ship/:cc([a-z]{2})?', component: () => import('./views/parcel/ShipView.vue'), props: true },
     // 我的集运 (docs/PARCEL_DESIGN.md §4.3–§4.6)
     { path: '/me/parcels', component: () => import('./views/parcel/MyParcelsView.vue') },
     { path: '/me/parcels/:slug', component: () => import('./views/parcel/ParcelStoreView.vue'), props: true },
@@ -248,6 +250,7 @@ export const router = createRouter({
         { path: 'platforms', component: () => import('./views/admin/AdminPlatforms.vue'), meta: { title: 'ad.pf.nav' } },
         { path: 'pay-methods', component: () => import('./views/admin/AdminPayMethods.vue'), meta: { title: 'ad.pay' } },
         { path: 'licences', component: () => import('./views/admin/AdminLicences.vue'), meta: { title: 'ad.lc.nav' } },
+        { path: 'parcel-rules', component: () => import('./views/admin/AdminParcelRules.vue'), meta: { title: 'ad.jy.nav' } },
         { path: 'home-visits', component: () => import('./views/admin/AdminHomeVisits.vue'), meta: { title: 'ad.hv.nav' } },
         { path: 'stored', component: () => import('./views/admin/AdminStored.vue'), meta: { title: 'ad.sv.nav' } },
         { path: 'ledger', component: () => import('./views/admin/AdminLedger.vue'), meta: { title: 'wl.title' } },

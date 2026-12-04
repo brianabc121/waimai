@@ -4,6 +4,7 @@ import { reactive, ref, watch } from 'vue'
 import { get } from '../api'
 import { intlTag, pick, t } from '../i18n'
 import type { Review, ReviewPage, ReviewSummary } from '../types'
+import './parcel/parcelBrief'
 
 const props = defineProps<{ slug: string; summary: ReviewSummary; timezone: string; delivery: boolean }>()
 
@@ -43,7 +44,13 @@ function when(iso: string) {
         <div class="part"><span>{{ t('sf.taste') }}</span><b>{{ summary.count ? one(summary.taste) : '–' }}</b></div>
         <div class="part"><span>{{ t('sf.packaging') }}</span><b>{{ summary.count ? one(summary.packaging) : '–' }}</b></div>
       </template>
-      <div class="part" v-if="delivery"><span>{{ t('sf.delivery_score') }}</span><b>{{ summary.delivery ? one(summary.delivery) : '–' }}</b></div>
+      <div class="part" v-if="delivery && !(summary.parcel && summary.goods === 0)"><span>{{ t('sf.delivery_score') }}</span><b>{{ summary.delivery ? one(summary.delivery) : '–' }}</b></div>
+      <!-- a forwarder's: speed, packing, service (docs/PARCEL_DESIGN.md §4.8) -->
+      <template v-if="summary.parcel">
+        <div class="part" data-testid="review-speed"><span>{{ t('jy.rv.speed') }}</span><b>{{ one(summary.speed ?? 0) }}</b></div>
+        <div v-if="summary.goods === 0" class="part"><span>{{ t('jy.rv.packing') }}</span><b>{{ one(summary.packaging) }}</b></div>
+        <div class="part"><span>{{ t('jy.rv.service') }}</span><b>{{ one(summary.service ?? 0) }}</b></div>
+      </template>
     </div>
     <div class="filters">
       <button v-for="f in filters" :key="f" :class="{ on: filter === f }" :data-filter="f" @click="filter = f">{{ t('sf.f_' + f) }}</button>

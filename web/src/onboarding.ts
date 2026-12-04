@@ -64,6 +64,7 @@ const PLACES: Record<string, { path: string; query?: Record<string, string> }> =
   warehouse: { path: '/merchant/parcel/setup', query: { tab: 'places' } },
   lines: { path: '/merchant/parcel/setup', query: { tab: 'lines' } },
   handover: { path: '/merchant/parcel/setup', query: { tab: 'places' } },
+  check: { path: '/merchant/parcel/setup', query: { tab: 'check' } },
 }
 // steps whose page has tips of its own
 const TIPPED = ['profile', 'place', 'goods', 'tables', 'images', 'payments', 'try']

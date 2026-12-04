@@ -10,7 +10,7 @@ import { computed, ref } from 'vue'
 import { post, put } from '../../api'
 import { money, t } from '../../i18n'
 import { currentRole } from '../../session'
-import { GOODS, MODES, cbm, emptyPlan, goodsText, kg, lineName, parcelBase, type FreightTrial, type ParcelLine, type ParcelWarehouse } from '../../parcel'
+import { GOODS, MODES, cbm, emptyPlan, goodsText, kg, lineName, parcelBase, parcelErr, type FreightTrial, type ParcelLine, type ParcelWarehouse } from '../../parcel'
 
 const props = defineProps<{ line: ParcelLine | null; warehouses: ParcelWarehouse[] }>()
 const emit = defineEmits<{ saved: [l: ParcelLine]; close: [] }>()
@@ -62,7 +62,7 @@ async function save() {
   try {
     const out = l0 ? await put<ParcelLine>(`${parcelBase()}/lines/${l0.id}`, body) : await post<ParcelLine>(`${parcelBase()}/lines`, body)
     emit('saved', out)
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) { error.value = parcelErr(e) }
   busy.value = false
 }
 

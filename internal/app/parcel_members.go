@@ -74,6 +74,14 @@ type ParcelStoreInfo struct {
 	Points     []*ParcelPoint `json:"points"`
 	// Me is the customer's membership, nil when they have not joined.
 	Me *ParcelMe `json:"me"`
+	// The forwarder's page (§4.2): checked by the platform, what may not be
+	// sent, the shipments of the last 90 days, delivery to the door, the
+	// reviews. Each line carries its real times and next departure.
+	Checked   bool           `json:"checked"`
+	Rules     *ParcelRuleSet `json:"rules"`
+	Shipped90 int            `json:"shipped_90"`
+	Door      *ParcelDoor    `json:"door"`
+	Reviews   *ReviewSummary `json:"reviews"`
 }
 
 // parcelStore reads the store a customer's address names, if it sends parcels.
@@ -161,6 +169,9 @@ func (a *App) ParcelStore(ctx context.Context, slug, try, phone string) (*Parcel
 		return nil, err
 	}
 	if out.Points, err = pointsOf(ctx, a.DB, b.ID, true); err != nil {
+		return nil, err
+	}
+	if err := fillParcelHome(ctx, a.DB, b, br.ID, out); err != nil {
 		return nil, err
 	}
 	m, err := parcelMember(ctx, a.DB, b, br, phone)

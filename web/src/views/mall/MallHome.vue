@@ -19,6 +19,7 @@ import StoreCard from './StoreCard.vue'
 import CityLinks from './CityLinks.vue'
 import MallServices from './MallServices.vue'
 import '../service/svcStrings2'
+import '../parcel/parcelBrief'
 // 今日要闻 (docs/NEWS_DESIGN.md §5.1), loaded apart so the news texts stay out of the home's bundle
 const NewsToday = defineAsyncComponent(() => import('../news/NewsToday.vue'))
 
@@ -196,6 +197,7 @@ onBeforeUnmount(() => clearInterval(timer))
         <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
         <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
         <button :class="{ on: svcMode }" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
+        <button data-testid="mall-side-ship" @click="router.push('/ship')"><span>📦</span>{{ t('jy.sh.entry') }}</button>
         <hr />
         <label v-for="f in filters" :key="f" class="check"><input type="checkbox" :checked="ask.filters.includes(f)" @change="toggle(f)" />{{ t('ml.f_' + f) }}</label>
       </aside>
@@ -223,6 +225,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <button :class="{ on: !ask.category && !svcMode }" @click="ask.category = ''; svcMode = false"><span>🍽️</span>{{ t('ml.all') }}</button>
             <button v-for="c in categories" :key="c.id" :class="{ on: ask.category === c.code }" :data-code="c.code" @click="ask.category = c.code"><span>{{ c.icon }}</span>{{ catName(c) }}</button>
             <button :class="{ on: svcMode }" data-code="_services" data-testid="mall-cat-services" @click="ask.category = ''; svcMode = true"><span>💆</span>{{ t('bk.ms.title') }}</button>
+            <button data-code="_ship" data-testid="mall-cat-ship" @click="router.push('/ship')"><span>📦</span>{{ t('jy.sh.entry') }}</button>
           </div>
 
           <section v-if="frequent.length && !narrowed" class="freq" data-testid="mall-frequent">

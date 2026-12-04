@@ -254,3 +254,16 @@ func (a *App) GeoCitiesOnly(ids ...int64) { a.geoCitiesOnly = ids }
 
 // GeoNextAt is when the AI check's next scheduled run starts.
 func GeoNextAt(now time.Time) time.Time { return geoNextAt(now) }
+
+// SetLineStatsMin lets a test show a line's real times with fewer
+// shipments; the returned func puts it back.
+func SetLineStatsMin(n int) func() {
+	was := lineStatsMin
+	lineStatsMin = n
+	return func() { lineStatsMin = was }
+}
+
+// NextDeparture is nextDeparture for the tests.
+func NextDeparture(l *ParcelLine, tz *time.Location, now time.Time) *Departure {
+	return nextDeparture(l, tz, now)
+}

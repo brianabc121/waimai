@@ -439,7 +439,7 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	in.Modes, in.BusinessType = []string{"parcel"}, "parcel"
 	out := signup(t, in)
 	o := guideOf(t, out)
-	if want := []string{"place", "images", "warehouse", "lines", "handover", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
+	if want := []string{"place", "images", "warehouse", "lines", "handover", "check", "try", "open"}; !slices.Equal(keysOf(o.Steps), want) {
 		t.Fatalf("steps %v", keysOf(o.Steps))
 	}
 	if !o.Modes.Parcel || o.Modes.Goods || o.Modes.Visit || !stepOf(o, "place").Done {
@@ -476,6 +476,28 @@ func TestOpeningGuideParcelStore(t *testing.T) {
 	if len(o.Missing) != 0 || stepOf(o, "try").Done {
 		t.Fatalf("all done but the try: missing %v %+v", o.Missing, o.Steps)
 	}
+	// the platform's check: not needed to open, waiting once sent, done once verified
+	if c := stepOf(o, "check"); c.Done || c.Waiting || c.Required {
+		t.Fatalf("check before %+v", c)
+	}
 	_, err = a.OpenStore(ctx, out.BranchID, true, owner)
 	noErr(t, err)
+	needs, err := a.StoreLicences(ctx, out.BranchID)
+	noErr(t, err)
+	var rule int64
+	for _, n := range needs {
+		if n.Rule.Industry == "parcel" {
+			rule = n.Rule.ID
+		}
+	}
+	lic, err := a.SubmitLicence(ctx, out.BranchID, rule, app.LicenceInput{Answers: map[string]string{"reg": "91330782MA2", "warehouse": "义乌国际商贸城 1 号",
+		"contact": "陈先生 13800000000"}}, &app.Upload{Data: smallJPEG(t)}, owner)
+	noErr(t, err)
+	if c := stepOf(guideOf(t, out), "check"); c.Done || !c.Waiting {
+		t.Fatalf("check sent %+v", c)
+	}
+	noErr(t, a.ReviewLicence(ctx, lic.ID, "verified", "", adminActor(t)))
+	if c := stepOf(guideOf(t, out), "check"); !c.Done || c.Waiting {
+		t.Fatalf("check verified %+v", c)
+	}
 }

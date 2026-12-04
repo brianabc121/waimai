@@ -38,6 +38,8 @@ func newParcelShop(t *testing.T) *parcelShop {
 	noErr(t, err)
 	_, err = a.SaveModes(ctx, s.branchID, []string{"delivery", "pickup", "parcel"}, s.owner)
 	noErr(t, err)
+	// a forwarder the platform has checked: in the comparison, may sell stored value (§6.1)
+	parcelVerified(t, s.branchID)
 	_, err = a.SaveParcelSettings(ctx, s.branchID, app.ParcelSettings{FreeDays: 30, PerDay: 500, MaxDays: 90, QuoteDays: 7,
 		CnyRate: 7500}, s.owner)
 	noErr(t, err)
@@ -75,6 +77,15 @@ func newParcelShop(t *testing.T) *parcelShop {
 	noErr(t, err)
 	s.point = p.ID
 	return s
+}
+
+// parcelVerified passes the store's parcel check (the rule for every country).
+func parcelVerified(t *testing.T, branchID int64) {
+	t.Helper()
+	_, err := testApp.DB.Exec(context.Background(), `INSERT INTO branch_licences (branch_id, rule_id, answers, status, reviewed_at)
+		SELECT $1, id, '{"reg": "PH-1"}', 'verified', now() FROM licence_rules WHERE country_code = '*' AND industry = 'parcel'
+		ON CONFLICT (branch_id, rule_id) DO UPDATE SET status = 'verified'`, branchID)
+	noErr(t, err)
 }
 
 // parcelCustomer is a customer who joined the store.
@@ -352,10 +363,38 @@ func TestParcelFlow(t *testing.T) {
 	}
 	checked(t, "picked up", o.ID)
 
+	// reviewed for speed, packing and service (§4.8), not taste nor the rider
+	rv, err := a.OrderReview(ctx, placed.AccessToken)
+	noErr(t, err)
+	if !rv.Parcel || !rv.CanReview || rv.Service {
+		t.Fatalf("reviewable: %+v", rv)
+	}
+	cards, err := a.CustomerOrders(ctx, c.id, "parcel", "", 0)
+	noErr(t, err)
+	if cards.Orders[0].Token != placed.AccessToken || !cards.Orders[0].CanReview {
+		t.Fatalf("the list offers the review: %+v", cards.Orders[0])
+	}
+	_, err = a.SubmitReview(ctx, placed.AccessToken, app.ReviewInput{Rating: 5, Packaging: 4})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.SubmitReview(ctx, placed.AccessToken, app.ReviewInput{Rating: 5, Speed: 4, Packaging: 5, Service: 3, Comment: "到得快"})
+	noErr(t, err)
+	info, err := a.ParcelStore(ctx, s.slug, "", "")
+	noErr(t, err)
+	if r := info.Reviews; r == nil || r.Parcel != 1 || r.Speed != 4 || r.Packaging != 5 || r.Service != 3 || r.Goods != 0 {
+		t.Fatalf("summary %+v", info.Reviews)
+	}
+	reviews, err := a.StoreReviews(ctx, s.slug, "", 0)
+	noErr(t, err)
+	if len(reviews.Reviews) != 1 || reviews.Reviews[0].Speed == nil || *reviews.Reviews[0].Speed != 4 || reviews.Reviews[0].Delivery != nil {
+		t.Fatalf("reviews %+v", reviews.Reviews)
+	}
+	checked(t, "reviewed", o.ID)
+
 	// the customer's list has it under parcels
 	page, err := a.CustomerOrders(ctx, c.id, "parcel", "", 0)
 	noErr(t, err)
-	if !page.Parcels || len(page.Orders) != 2 || page.Orders[0].Parcel == nil || page.Orders[0].Parcel.Boxes != 1 {
+	if !page.Parcels || len(page.Orders) != 2 || page.Orders[0].Parcel == nil || page.Orders[0].Parcel.Boxes != 1 ||
+		!page.Orders[0].Reviewed || page.Orders[0].CanReview {
 		t.Fatalf("parcel orders: %+v", page)
 	}
 	walletClean(t)

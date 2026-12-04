@@ -379,9 +379,13 @@ func (a *App) SaveStoredCampaign(ctx context.Context, branchID, id int64, in Sto
 	if !on {
 		return 0, errStoredOff()
 	}
-	// a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md §8.2, §16 Q6)
+	// a new store does not sell stored value (docs/MERCHANT_SIGNUP_DESIGN.md §8.2, §16 Q6),
+	// nor a parcel forwarder the platform has not checked (docs/PARCEL_DESIGN.md §6.1)
 	if id == 0 {
 		if err := checkNewStoreStored(ctx, a.DB, branchID); err != nil {
+			return 0, err
+		}
+		if err := checkParcelStored(ctx, a.DB, branchID); err != nil {
 			return 0, err
 		}
 	}
@@ -714,6 +718,9 @@ func newTopup(ctx context.Context, tx pgx.Tx, b *Branch, brandID, customerID int
 	}
 	if !on {
 		return nil, errStoredOff()
+	}
+	if err := checkParcelStored(ctx, tx, b.ID); err != nil {
+		return nil, err
 	}
 	// a frozen store value, or a store whose balances are frozen for an
 	// account not opened yet, takes no top-up (J5; ConfirmTopup checks again)

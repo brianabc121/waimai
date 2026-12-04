@@ -46,6 +46,7 @@ void chatEnabled().then(v => { chatOn.value = v })
 
 // The address book is only downloaded when a customer opens it.
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
+const ParcelHome = defineAsyncComponent(() => import('./parcel/ParcelHome.vue'))
 
 const props = defineProps<{ slug: string }>()
 const router = useRouter()
@@ -514,7 +515,9 @@ async function sendReport() {
           <span>{{ t(menuOriginal ? 'sf.mt_original' : 'sf.mt_note') }}</span>
           <button type="button" class="linkish" data-testid="mt-toggle" @click="menuOriginal = !menuOriginal">{{ t(menuOriginal ? 'sf.mt_show_tr' : 'sf.mt_show_orig') }}</button>
         </div>
-        <router-link v-if="parcelOn" :to="`/me/parcels/${slug}`" class="pre parcel-go" data-testid="store-parcel">
+        <!-- a store that only forwards parcels: its lines, rules, real times (docs/PARCEL_DESIGN.md §4.2) -->
+        <div v-if="parcelOnly" class="pre"><ParcelHome :slug="slug" join /></div>
+        <router-link v-else-if="parcelOn" :to="`/me/parcels/${slug}`" class="pre parcel-go" data-testid="store-parcel">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9" /></svg>
           <span class="grow">{{ t('jy.c.store_entry') }}</span><span class="rtl-flip">›</span></router-link>
         <div v-if="svcOn && goodsOn" class="pre"><div class="sides" role="tablist" data-testid="store-sides">

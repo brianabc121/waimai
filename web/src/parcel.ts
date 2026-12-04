@@ -2,11 +2,12 @@
 // the customer share: the shapes the server answers, the store's path, and
 // the words of statuses, steps, goods and problems. The server works out
 // every price (pricing.Freight); the pages only show it.
-import { pick, t } from './i18n'
+import { has, pick, t } from './i18n'
 import { session } from './session'
 import type { StoredBalance } from './stored'
-import type { AppliedCoupon, CouponChoice, PayChannel, Totals } from './types'
+import type { AppliedCoupon, CouponChoice, PayChannel, ReviewSummary, Totals } from './types'
 import './views/parcel/parcelStrings'
+import './views/parcel/parcelMarket'
 
 export interface Tier { upto_g: number; per_kg: number }
 export interface LinePlan {
@@ -26,7 +27,24 @@ export interface ParcelLine {
   days_min: number; days_max: number; depart_days: number[]; cutoff_days: number; cutoff_time: string; tax_included: boolean
   customs: string; needs_id: boolean; goods: string[]; plan: LinePlan; fixed_fee: number; fixed_name: string
   insure_bp: number; insure_min: number; lost_times: number; active: boolean; sort: number; version: number; dips: number[]
+  // what customers see (§4.1, §4.2): the real times, the next departure, a few reference prices
+  stats?: LineStats; next?: Departure; refs?: LineRef[]
 }
+// LineStats: shipments of the last 90 days; median days and on time (%) only from 20 shipments
+export interface LineStats { count: number; median?: number; on_time?: number }
+export interface Departure { on: string; pay_by: string }
+export interface LineRef { g?: number; cc?: number; total: number }
+export interface ParcelRuleItem { name: string; name_en?: string; note: string; note_en?: string; goods?: string }
+export interface ParcelRuleSet { ban: ParcelRuleItem[]; limit: ParcelRuleItem[]; store: ParcelRuleItem[] }
+export interface ParcelRule { id: number; country_code: string; kind: 'ban' | 'limit'; goods: string; name: string; name_en: string; note: string; note_en: string; sort: number; active: boolean }
+export interface StoreParcelRule { id: number; name: string; note: string; sort: number }
+export interface ShipPoint { name: string; address: string; hours: string; distance_m: number | null }
+export interface ShipOffer {
+  slug: string; store: string; logo: string; currency: string; rating: number; reviews: number; checked: boolean; new: boolean; shipped_90: number
+  line: ParcelLine; charge_g: number; cc?: number; freight: number; fixed: number; total: number; too_big?: boolean
+  door: { fee_from: number } | null; covers?: boolean; point: ShipPoint | null
+}
+export interface ShipList { country: string; offers: ShipOffer[]; rules: ParcelRuleSet; assumed: boolean; countries: { code: string; stores: number }[] }
 export interface ParcelExtra { id: number; name: string; name_en: string; price: number; per: 'order' | 'box' | 'parcel'; line_ids: number[]; active: boolean; sort: number }
 export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; keep_days: number; active: boolean; sort: number }
 
@@ -35,6 +53,8 @@ export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: P
 export interface ParcelStoreInfo {
   slug: string; name: string; currency: string; free_days: number; per_day: number; max_days: number; quote_days: number
   insurable: boolean; min_parcels: number; min_weight_g: number; lines: ParcelLine[]; extras: ParcelExtra[]; points: ParcelPoint[]; me: ParcelMe | null
+  // the store's page (§4.2): checked by the platform, what may not be sent, shipments of 90 days, the door, the reviews
+  checked?: boolean; rules?: ParcelRuleSet; shipped_90?: number; door?: { fee_from: number } | null; reviews?: ReviewSummary | null
 }
 export interface ParcelPhotoRef { id: number; kind: string }
 export interface ParcelView {
@@ -131,6 +151,32 @@ function trackNote(node: string, note: string): string {
   if (note === 'transfer_not_seen') return t('jy.o.claim_no')
   if (note.startsWith('line:')) return `${t('jy.o.change_line')} · ${note.slice(5)}`
   return note
+}
+
+// statsText is a line's real times: "中位 8 天 · 准时 92%", or "新线路" under 20 shipments
+export const statsText = (s: LineStats | undefined) => s?.median != null ? t('jy.st.median', { n: Math.round(s.median * 10) / 10, pct: s.on_time ?? 0 }) : t('jy.st.new')
+// nextText: "周二出发，周一 18:00（北京时间）前付款": on the warehouse's clock, as the server wrote it
+export function nextText(d: Departure | undefined): string {
+  if (!d) return ''
+  const wd = (ymd: string) => t('jy.wd.' + new Date(ymd.slice(0, 10) + 'T00:00:00Z').getUTCDay())
+  const clock = d.pay_by.slice(11, 16), beijing = d.pay_by.endsWith('+08:00')
+  return t('jy.st.next', { on: wd(d.on), by: `${wd(d.pay_by)} ${clock}${beijing ? t('jy.st.beijing') : ''}` })
+}
+// tierText: "≤10 kg ₱95/kg · ≤30 kg ₱85/kg · >30 kg ₱75/kg"
+export const tierText = (tiers: Tier[], m: (v: number) => string) =>
+  tiers.map((x, i) => `${x.upto_g ? '≤' + kg(x.upto_g) : '>' + kg(tiers[i - 1]?.upto_g ?? 0)} ${m(x.per_kg)}/kg`).join(' · ')
+// refLabel: a reference price's box, "2 kg" or "0.5 m³"
+export const refLabel = (r: LineRef) => r.cc ? cbm(r.cc) : kg(r.g)
+export const ruleName = (r: ParcelRuleItem) => pick(r.name, r.name_en || r.name)
+export const ruleNote = (r: ParcelRuleItem) => pick(r.note, r.note_en || r.note)
+// distance in metres, as "1.2 km" or "800 m"
+export const distText = (m: number | null | undefined) => m == null ? '' : m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`
+
+// parcelErr is a refusal of the server in the reader's language where we have its words
+export function parcelErr(e: unknown): string {
+  const x = e as { code?: string; message?: string }
+  if (x.code && has('jy.err.' + x.code)) return t('jy.err.' + x.code)
+  return x.message ?? String(e)
 }
 
 // emptyPlan is a line's prices before anything is filled in

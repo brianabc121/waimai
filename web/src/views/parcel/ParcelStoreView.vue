@@ -14,10 +14,11 @@ import { money, t } from '../../i18n'
 import { shrink } from '../../photo'
 import type { Address } from '../../addresses'
 import AddressSheet from '../AddressSheet.vue'
+import ParcelHome from './ParcelHome.vue'
 import MePage from '../me/MePage.vue'
 import { describe, me } from '../me/me'
 import { withTry } from '../../tryMode'
-import { GOODS, days, departText, extraName, goodsText, kg, lineName, myPhoto, parcelStateText, perText, sides,
+import { GOODS, days, departText, extraName, goodsText, kg, lineName, myPhoto, parcelStateText, perText, ruleName, sides,
   type ParcelEstimate, type ParcelMine, type ParcelStoreInfo, type ParcelView, type UnknownParcel } from '../../parcel'
 
 const props = defineProps<{ slug: string }>()
@@ -191,6 +192,11 @@ const insurePct = (bp: number) => `${bp / 100}%`
           </div>
           <label class="field"><span>{{ t('jy.c.p.note') }}</span><input v-model="fc.note" maxlength="200" /></label>
           <label class="check"><input v-model="fc.want_photo" type="checkbox" />{{ t('jy.c.want_photo') }}</label>
+          <details v-if="store.rules" class="rules" data-testid="fc-rules"><summary class="small">{{ t('jy.r.see') }}</summary>
+            <p class="small"><b>{{ t('jy.r.ban') }}</b>：{{ store.rules.ban.map(ruleName).join('、') }}</p>
+            <p v-if="store.rules.limit.length" class="small"><b>{{ t('jy.r.limit') }}</b>：{{ store.rules.limit.map(ruleName).join('、') }}</p>
+            <p v-if="store.rules.store.length" class="small"><b>{{ t('jy.r.store') }}</b>：{{ store.rules.store.map(r => r.name).join('、') }}</p>
+          </details>
           <label class="check"><input v-model="fc.ok" type="checkbox" data-testid="fc-ok" />{{ t('jy.c.not_banned') }}</label>
           <button class="btn primary block" :disabled="busy || !trackList.length || !fc.ok" data-testid="fc-go" @click="forecast">{{ t('jy.c.forecast_go') }}</button>
         </div>
@@ -240,22 +246,9 @@ const insurePct = (bp: number) => `${bp / 100}%`
         </div>
       </template>
 
-      <!-- the lines and prices -->
+      <!-- the lines and prices, the rules, real times (§4.2) -->
       <template v-else>
-        <div v-for="l in store.lines" :key="l.id" class="card stack" data-testid="ps-line">
-          <div class="row between"><b>{{ lineName(l) }}</b><span class="tag">{{ t('jy.m.' + l.mode) }}</span></div>
-          <div class="small muted">{{ t('jy.c.line_from', { wh: l.warehouse_name }) }} · {{ days(l) }} · {{ departText(l.depart_days) }} · {{ t(l.tax_included ? 'jy.tax_in' : 'jy.tax_out') }}</div>
-          <div class="small" v-if="l.plan.calc === 'first_extra'">{{ kg(l.plan.first_g) }} {{ m(l.plan.first_price) }} · +{{ kg(l.plan.extra_g) }} {{ m(l.plan.extra_price) }}</div>
-          <div class="small" v-else-if="l.plan.calc === 'tiers'">{{ l.plan.tiers.map(x => `≤${x.upto_g ? kg(x.upto_g) : '∞'} ${m(x.per_kg)}/kg`).join(' · ') }}</div>
-          <div class="small" v-else>{{ m(l.plan.cbm_price) }}/m³</div>
-          <div class="small muted">{{ l.goods.map(goodsText).join('、') }}<template v-if="l.customs"> · {{ l.customs }}</template></div>
-          <div v-if="l.insure_bp && store.insurable" class="small muted">{{ t('jy.insure') }}: {{ t('jy.insure_rate', { pct: insurePct(l.insure_bp), min: m(l.insure_min) }) }}</div>
-        </div>
-        <div v-if="store.extras.length" class="card stack"><b>{{ t('jy.c.extras_list') }}</b>
-          <div v-for="x in store.extras" :key="x.id" class="row between small"><span>{{ extraName(x) }}</span><span>{{ m(x.price) }} {{ perText(x.per) }}</span></div></div>
-        <div v-if="store.points.length" class="card stack"><b>{{ t('jy.c.points') }}</b>
-          <div v-for="p in store.points" :key="p.id" class="small"><b>{{ p.name }}</b> · {{ p.address }}<div class="muted">{{ p.hours }} · {{ t('jy.c.o.keep', { n: p.keep_days }) }}</div></div></div>
-        <p class="small muted">{{ t('jy.c.storage', { free: store.free_days, fee: m(store.per_day), max: store.max_days }) }}</p>
+        <ParcelHome :slug="slug" :info="store" />
       </template>
     </template>
 
@@ -358,5 +351,7 @@ const insurePct = (bp: number) => `${bp / 100}%`
 .lineopt.off { opacity: .55; }
 .est { white-space: nowrap; color: var(--red); }
 .sec { display: block; margin: 12px 0 6px; }
+.rules summary { cursor: pointer; color: var(--red); }
+.rules p { margin: 4px 0; }
 .decl { display: grid; grid-template-columns: 70px minmax(0, 1fr) 100px; gap: 6px; align-items: center; margin-bottom: 6px; }
 </style>
