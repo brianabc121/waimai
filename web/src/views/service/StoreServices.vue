@@ -2,7 +2,8 @@
 // "预约服务" on a store page (docs/ORDER_KIND_DESIGN.md §7.1, docs/BOOKING_DESIGN.md
 // §7.1): the store's people, its services by category with their length and
 // price, and a bar "已选 2 项 · 约 2 小时 · 预计 ₱1,480 → 选时间" that leads
-// to the booking page. Services never go into the goods cart.
+// to the booking page. Services never go into the goods cart. Classes are
+// booked as a seat of a session (§5.11): their timetable comes first.
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get } from '../../api'
@@ -10,6 +11,7 @@ import { money, t } from '../../i18n'
 import { bookPath } from '../../site'
 import type { Item, Storefront } from '../../types'
 import { lineName, presetOptions, serviceMinutes, type StoreBooking } from '../../service'
+import StoreClasses from './StoreClasses.vue'
 import './svcStrings'
 import './svcStrings2'
 
@@ -19,8 +21,9 @@ const cur = computed(() => props.store.branch.currency)
 const book = ref<StoreBooking | null>(null)
 onMounted(async () => { book.value = await get<StoreBooking>(`/stores/${props.slug}/booking`).catch(() => null) })
 
-const cats = computed(() => props.store.categories.map(c => ({ ...c, items: c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out) }))
-  .filter(c => c.items.length))
+const cats = computed(() => props.store.categories.map(c => ({ ...c, items: c.items.filter(i => i.kind === 'service' && i.service?.online_bookable && !i.sold_out
+  && i.service.book_shape !== 'class') })).filter(c => c.items.length))
+const classes = computed(() => props.store.categories.some(c => c.items.some(i => i.kind === 'service' && i.service?.book_shape === 'class')))
 const picked = ref<number[]>([])
 const byId = computed(() => new Map(cats.value.flatMap(c => c.items).map(i => [i.id, i])))
 function toggle(it: Item) { picked.value = picked.value.includes(it.id) ? picked.value.filter(x => x !== it.id) : [...picked.value, it.id] }
@@ -50,6 +53,7 @@ function go(staff = 0) {
           <small v-if="p.stars" class="stars" data-testid="svc-person-stars">★ {{ p.stars.toFixed(1) }}</small><small v-if="p.certified" class="cert">{{ t('bk.lc.certified') }}</small></button>
       </div>
     </section>
+    <StoreClasses v-if="classes" :slug="slug" :currency="cur" :can-book="canBook" />
     <section v-for="c in cats" :key="c.id" class="cat">
       <h3>{{ c.name_tr || c.name }}</h3>
       <button v-for="it in c.items" :key="it.id" class="svc" :class="{ on: picked.includes(it.id) }" :data-testid="'svc-item-' + it.name" @click="toggle(it)">
@@ -60,8 +64,8 @@ function go(staff = 0) {
         <i class="tick" aria-hidden="true">{{ picked.includes(it.id) ? '✓' : '+' }}</i>
       </button>
     </section>
-    <p v-if="!cats.length" class="muted empty">{{ t('bk.c.no_services') }}</p>
-    <div class="bookbar" data-testid="book-bar">
+    <p v-if="!cats.length && !classes" class="muted empty">{{ t('bk.c.no_services') }}</p>
+    <div v-if="cats.length" class="bookbar" data-testid="book-bar">
       <div class="grow"><b>{{ picked.length ? t('bk.c.picked', { n: picked.length }) : t('bk.c.pick') }}</b>
         <small v-if="picked.length">{{ t('bk.c.about', { len: lengthText(totalMin) }) }} · {{ t('bk.estimate') }} {{ money(totalPrice, cur) }}</small></div>
       <button class="btn primary" :disabled="!picked.length || !canBook" data-testid="book-go" @click="go()">{{ t('bk.c.pick_time') }}</button>

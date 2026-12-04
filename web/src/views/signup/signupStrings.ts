@@ -29,6 +29,7 @@ extend({
   'su.t.massage': ['按摩足疗', 'Massage & foot spa'], 'su.t.pet': ['宠物美容', 'Pet grooming'],
   'su.t.photo': ['摄影写真', 'Photo studio'], 'su.t.car': ['洗车汽车美容', 'Car wash & detailing'],
   'su.t.venue': ['台球 KTV 场地', 'Billiards, karaoke & courts'], 'su.t.repair': ['维修安装', 'Repairs & installation'],
+  'su.t.fitness': ['健身瑜伽舞蹈', 'Gym, yoga & dance'], 'su.t.tutor': ['补习培训', 'Tutoring'], 'su.t.education': ['其他教育', 'Other schools'],
   'su.modes': ['经营方式（可多选）', 'How you sell (choose any)'],
   'su.m.delivery': ['外卖配送', 'Delivery'], 'su.m.delivery_sub': ['自己的骑手送，按配送范围收配送费', 'Your own riders, with a fee by delivery area'],
   'su.m.pickup': ['到店自取', 'Pickup'], 'su.m.pickup_sub': ['顾客线上点单，到店拿', 'Customers order online and collect'],

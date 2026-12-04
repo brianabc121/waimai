@@ -20,6 +20,7 @@ import { brandsHere, multiBrand, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 import '../stored'
 import '../packs'
+import './service/classStrings'
 import '../workShifts'
 import '../overpaid'
 
@@ -36,7 +37,9 @@ interface Summary { timezone: string; from: string; to: string; currency: string
     spent_principal: number; spent_bonus: number; cashouts: number; paid_out: number; cash_out?: number; cashout_cash: number; clawback: number }
   // session cards (BK6) and tips (G8) of service orders, apart from the takings
   packs?: { sold: number; sold_paid: number; cash: number; card: number; online: number; orders: number; paid: number; principal: number; discount: number
-    refunds: number; paid_out: number; paid_cash: number; kept: number; returned: number }
+    refunds: number; paid_out: number; paid_cash: number; kept: number; returned: number
+    // uses late cancels and missed classes took (课包违约, not takings), and those given back
+    forfeits?: number; forfeit_amount?: number; unforfeits?: number; unforfeit_amount?: number }
   tips?: { count: number; total: number; cash: number; card: number; online: number; refunded: number; refunded_cash: number
     by_staff: { staff_id: number | null; name: string; count: number; amount: number }[] }
   discounts: { promotion: number; coupon: number; staff: number; round_off: number; platform_merchant: number; platform_subsidy: number; total: number }
@@ -203,12 +206,13 @@ const kindText = (e: Entry) => [e.percent_bp ? pctText(e.percent_bp) : '', e.mod
           <small class="s">{{ t('sv.rc.given') }} {{ m(sum.stored.bonus - sum.stored.revoked_bonus) }} · {{ t('sv.rc.spent') }} {{ t('sv.rc.spent_s', { p: m(sum.stored.spent_principal), b: m(sum.stored.spent_bonus) }) }}</small>
           <small v-if="sum.stored.cashouts" class="s">{{ t('sv.rc.cashouts', { n: sum.stored.cashouts }) }} -{{ m(sum.stored.paid_out) }}<template v-if="sum.stored.clawback"> · {{ t('sv.rc.clawback', { v: m(sum.stored.clawback) }) }}</template></small>
           <small class="s muted">{{ t('sv.rc.hint') }}</small></div>
-        <div v-if="sum.packs && (sum.packs.sold || sum.packs.orders || sum.packs.refunds)" class="ox-stat" data-testid="rc-packs">
+        <div v-if="sum.packs && (sum.packs.sold || sum.packs.orders || sum.packs.refunds || sum.packs.forfeits || sum.packs.unforfeits)" class="ox-stat" data-testid="rc-packs">
           <span class="l">{{ t('pk.title') }} · {{ t('pk.rc.sold', { n: sum.packs.sold }) }}</span><b class="v">{{ m(sum.packs.sold_paid - sum.packs.paid_out) }}</b>
           <small class="s">{{ t('ck.pt.cash') }} {{ m(sum.packs.cash) }} · {{ t('ck.pt.card') }} {{ m(sum.packs.card) }} · {{ t('ck.pt.online') }} {{ m(sum.packs.online) }}</small>
           <small class="s" data-testid="rc-packs-used">{{ t('pk.rc.used', { n: sum.packs.orders, v: m(sum.packs.paid), p: m(sum.packs.principal), d: m(sum.packs.discount) }) }}</small>
           <small v-if="sum.packs.refunds" class="s">{{ t('pk.rc.back', { n: sum.packs.refunds, v: m(sum.packs.paid_out), k: m(sum.packs.kept) }) }}</small>
           <small v-if="sum.packs.returned" class="s">{{ t('pk.rc.returned', { v: m(sum.packs.returned) }) }}</small>
+          <small v-if="sum.packs.forfeits || sum.packs.unforfeits" class="s" data-testid="rc-packs-forfeits">{{ t('cl.rc.forfeits', { n: sum.packs.forfeits ?? 0, v: m(sum.packs.forfeit_amount ?? 0) }) }}<template v-if="sum.packs.unforfeits"> · {{ t('cl.rc.unforfeits', { n: sum.packs.unforfeits, v: m(sum.packs.unforfeit_amount ?? 0) }) }}</template></small>
           <small class="s muted">{{ t('pk.rc.hint') }}</small></div>
         <div v-if="sum.tips && (sum.tips.count || sum.tips.refunded)" class="ox-stat" data-testid="rc-tips">
           <span class="l">{{ t('pk.rc.tips', { n: sum.tips.count }) }}</span><b class="v">{{ m(sum.tips.total - sum.tips.refunded) }}</b>

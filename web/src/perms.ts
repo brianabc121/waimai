@@ -17,6 +17,7 @@ const pages: [string, string[]][] = [
   ['/merchant/service-desk', ['service.orders']],
   ['/merchant/venues', ['service.orders']],
   ['/merchant/home-visits', ['service.orders']],
+  ['/merchant/classes', ['service.orders']],
   ['/merchant/booking', ['service.orders']],
   ['/merchant/schedule', ['service.orders']],
   ['/merchant/members', ['member.view']],

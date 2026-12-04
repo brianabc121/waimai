@@ -30,6 +30,10 @@ type sampleService struct {
 	Template []string
 	// Staff is how many people it takes (0: one).
 	Staff int
+	// Class: booked as seats of sessions on a timetable (课程, §5.11);
+	// Where: done at the store, at home or both ("" the industry's).
+	Class bool
+	Where string
 }
 
 type sampleRoomKind struct {
@@ -143,12 +147,29 @@ var serviceIndustries = []serviceIndustry{
 			{Name: starterText{"空调清洗", "Air conditioner cleaning"}, Price: 120000, Do: 60, Online: true, From: true, Template: []string{"ac_units"}},
 			{Name: starterText{"水电维修（上门检查）", "Plumbing and electrics (home check)"}, Price: 50000, Do: 60, Online: true, From: true},
 		}},
+	// classes (§5.11): a group class is booked as a seat of a session on the
+	// timetable, paid mostly with a class pack (次卡); one-to-one is booked
+	// as any service
+	{Key: "fitness", Word: starterText{"教练", "Coach"}, Rooms: true, Rotation: RotFewestAny,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"教室", "Studio"}, Capacity: 10, Count: 2, Prefix: ""}},
+		Services: []sampleService{
+			{Name: starterText{"流瑜伽团课", "Flow yoga class"}, Price: 45000, Do: 60, Online: true, Room: true, Class: true},
+			{Name: starterText{"普拉提团课", "Pilates class"}, Price: 45000, Do: 60, Online: true, Room: true, Class: true},
+			{Name: starterText{"私教课", "Personal training"}, Price: 150000, Do: 60, Online: true},
+		}},
+	{Key: "tutor", Word: starterText{"老师", "Teacher"}, Rooms: true, Rotation: RotFewestAny, Minors: true,
+		RoomKinds: []sampleRoomKind{{Name: starterText{"教室", "Classroom"}, Capacity: 8, Count: 2, Prefix: ""}},
+		Services: []sampleService{
+			{Name: starterText{"小班数学", "Small-group maths"}, Price: 60000, Do: 90, Online: true, Room: true, Class: true},
+			{Name: starterText{"一对一辅导", "One-to-one tutoring"}, Price: 120000, Do: 60, Online: true, Where: WhereBoth},
+		}},
 	{Key: "service", Word: starterText{"服务人员", "Staff"}, Rotation: RotFewestAny},
 }
 
 // ServiceTypes are the business types that sell services, in the order the
 // sign-up page lists them.
-var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "photo", "car", "venue", "domestic", "repair", "service"}
+var ServiceTypes = []string{"hair", "nails", "skin", "massage", "pet", "photo", "car", "venue", "fitness", "tutor", "domestic", "repair",
+	"service"}
 
 func industryByKey(key string) *serviceIndustry {
 	for i := range serviceIndustries {
@@ -336,16 +357,22 @@ func addSampleServices(ctx context.Context, tx pgx.Tx, b *Branch, ind *serviceIn
 	for i, s := range ind.Services {
 		nm, en := name(s.Name)
 		var itemID int64
-		staff, where := max(s.Staff, 1), WhereVisit
+		staff, where, shape := max(s.Staff, 1), WhereVisit, ShapeSlot
 		if ind.Home {
 			where = WhereHome
 		}
+		if s.Where != "" {
+			where = s.Where
+		}
+		if s.Class {
+			shape = ShapeClass
+		}
 		err := tx.QueryRow(ctx, `INSERT INTO menu_items (branch_id, category_id, name, name_en, price, sort, kind,
 			dur_do, dur_wait, dur_do2, buffer_min, online_bookable, price_from, staff_need, needs_prep,
-			delivery_available, pickup_available, dine_in_available, published, svc_where)
-			SELECT $1, $2, $3, $4, $5, $6, 'service', $7, $8, $9, $10, $11, $12, $13, false, false, false, false, true, $14
+			delivery_available, pickup_available, dine_in_available, published, svc_where, book_shape)
+			SELECT $1, $2, $3, $4, $5, $6, 'service', $7, $8, $9, $10, $11, $12, $13, false, false, false, false, true, $14, $15
 			WHERE NOT EXISTS (SELECT 1 FROM menu_items WHERE branch_id=$1 AND name=$3 AND NOT archived)
-			RETURNING id`, b.ID, catID, nm, en, s.Price, i, s.Do, s.Wait, s.Do2, s.Buffer, s.Online, s.From, staff, where).Scan(&itemID)
+			RETURNING id`, b.ID, catID, nm, en, s.Price, i, s.Do, s.Wait, s.Do2, s.Buffer, s.Online, s.From, staff, where, shape).Scan(&itemID)
 		if isNoRows(err) {
 			continue
 		}

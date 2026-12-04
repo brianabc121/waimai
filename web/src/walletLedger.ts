@@ -27,9 +27,11 @@ export const loadLedger = (branchID: number | null, q: Record<string, string | n
 export const loadDays = (branchID: number | null, q: Record<string, string | number | boolean>) => get<TrialBalance>(daysURL(branchID) + qs(q))
 
 export const journalKinds = ['refund', 'revoke', 'spend', 'return', 'topup', 'topup_revoke', 'stored_spend', 'stored_return',
-  'stored_refund', 'stored_cashout', 'reclass', 'platform_adjust']
+  'stored_refund', 'stored_cashout', 'pack_buy', 'pack_use', 'pack_return', 'pack_cashout', 'pack_forfeit', 'pack_unforfeit', 'reclass', 'platform_adjust']
 export const accountKinds = ['store_credit', 'stored_principal', 'stored_bonus', 'store_refund', 'store_sales', 'store_topup',
-  'store_bonus', 'store_stored_sales', 'store_cashout', 'store_clawback', 'store_bonus_void', 'platform_balance', 'platform_bonus', 'platform_issued']
+  'store_bonus', 'store_stored_sales', 'store_cashout', 'store_clawback', 'store_bonus_void',
+  'pack_principal', 'store_pack_in', 'store_pack_sales', 'store_pack_discount', 'store_pack_cashout', 'store_pack_clawback', 'store_pack_forfeit',
+  'platform_balance', 'platform_bonus', 'platform_issued']
 
 /** A ledger page as CSV, for a spreadsheet. */
 export function ledgerCSV(rows: LedgerRow[], label: (k: string) => string): string {
@@ -78,6 +80,11 @@ extend({
   'wl.k.topup': ['充值', 'Top-up'], 'wl.k.topup_revoke': ['撤销充值', 'Top-up undone'],
   'wl.k.stored_spend': ['用储值付款', 'Paid from stored value'], 'wl.k.stored_return': ['订单变小或取消，退回储值', 'Order went down: back to stored value'],
   'wl.k.stored_refund': ['按商品退款回储值', 'Refund back to stored value'], 'wl.k.stored_cashout': ['退储值', 'Stored value paid back'],
+  // session cards and class packs (docs/BALANCE_CHECK.md W21–W25)
+  'wl.k.pack_buy': ['卖次卡', 'Card sold'], 'wl.k.pack_use': ['用次卡付款', 'Paid with a card'],
+  'wl.k.pack_return': ['退款退回次卡', 'Refund back to the card'], 'wl.k.pack_cashout': ['退次卡', 'Card given back'],
+  'wl.k.pack_forfeit': ['迟取消或缺课扣一次课包', 'A use taken for a late cancel or a missed class'],
+  'wl.k.pack_unforfeit': ['撤销缺课，退回一次课包', 'Miss taken back: the use returned'],
   'wl.k.reclass': ['科目调整（金额不变）', 'Reclassified (no balance moved)'], 'wl.k.platform_adjust': ['平台调整', 'Platform adjustment'],
   // account kinds
   'wl.a.store_credit': ['顾客·退款余额', 'Customer · refund balance'], 'wl.a.stored_principal': ['顾客·储值本金', 'Customer · stored principal'],
@@ -85,6 +92,10 @@ extend({
   'wl.a.store_sales': ['店铺·退款余额消费', 'Store · paid from refund balances'], 'wl.a.store_topup': ['店铺·充值收款', 'Store · top-ups taken'],
   'wl.a.store_bonus': ['店铺·送出赠送', 'Store · bonus given'], 'wl.a.store_stored_sales': ['店铺·储值消费', 'Store · paid from stored value'],
   'wl.a.store_cashout': ['店铺·退储值付现', 'Store · paid back in money'], 'wl.a.store_clawback': ['店铺·扣回已用赠送', 'Store · used bonus kept back'],
-  'wl.a.store_bonus_void': ['店铺·赠送作废', 'Store · bonus made void'], 'wl.a.platform_balance': ['顾客·平台余额', 'Customer · platform balance'],
+  'wl.a.store_bonus_void': ['店铺·赠送作废', 'Store · bonus made void'],
+  'wl.a.pack_principal': ['顾客·次卡本金', 'Customer · card principal'], 'wl.a.store_pack_in': ['店铺·卖次卡收款', 'Store · cards sold'],
+  'wl.a.store_pack_sales': ['店铺·次卡消费', 'Store · paid with cards'], 'wl.a.store_pack_discount': ['店铺·次卡优惠', 'Store · card discount'],
+  'wl.a.store_pack_cashout': ['店铺·退次卡付现', 'Store · cards paid back'], 'wl.a.store_pack_clawback': ['店铺·退卡扣回', 'Store · kept back from cards'],
+  'wl.a.store_pack_forfeit': ['店铺·课包违约收入', 'Store · uses taken for late cancels and misses'], 'wl.a.platform_balance': ['顾客·平台余额', 'Customer · platform balance'],
   'wl.a.platform_bonus': ['顾客·平台奖励金', 'Customer · platform rewards'], 'wl.a.platform_issued': ['平台·发放', 'Platform · issued'],
 })

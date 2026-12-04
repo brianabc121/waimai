@@ -12,12 +12,12 @@
 
 - 用余额付款、订单变小退回余额、退款退到余额、撤回、冻结、限额
 - 储值：充值、撤销充值、储值付款、退回储值、退储值（提现）、赠送、充值送的券
-- 次卡和课包（服务第三批）：卖卡、结账用卡、退款退回卡上、退卡、冷静期、国家开关和上限
+- 次卡和课包（服务第三批）：卖卡、结账用卡、退款退回卡上、退卡、冷静期、国家开关和上限；课程迟取消和缺课扣课包、撤销缺课退回（服务第四批）
 - 平台余额、平台奖励金、平台后台“调整钱包”
 - 账户种类、凭证种类、记账规则表 `wallet_journal_rules`
 - 对账、账单里和余额、储值有关的数（钱箱里的储值现金、储值卡片）
-- 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
-- 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
+- 文件：`internal/app/wallet*.go`、`stored.go`、`service_packs*.go`（次卡）、`class_forfeits.go` 和 `classes.go`（课程扣课包）、`voids.go`（退款拆分）、`me.go`、`me_admin.go`（平台钱包）、`reconcile.go`、`bills.go` 里的余额部分，`web/src/walletLedger.ts`、`stored.ts`、`credit.ts`
+- 任何碰 `wallet_*` 表、`order_refunds`、`topups`、`stored_cashouts`、`customer_packs`、`pack_uses`、`pack_forfeits`、`orders.credit_paid / stored_*_paid / pack_*_paid` 的迁移或 SQL
 
 拿不准算不算，就当算。余额的改动几乎都同时碰订单金额，所以 **PRICING_CHECK.md 的流程也要一起走**。
 
@@ -85,6 +85,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `store_pack_discount` | 门店 × 币种 | ≤ 0 | 次卡优惠：每次抵扣里本金以外的部分，是门店的营销成本 |
 | `store_pack_cashout` | 门店 × 币种 | ≥ 0 | 退卡时真正退出去的钱 |
 | `store_pack_clawback` | 门店 × 币种 | ≥ 0 | 退卡时扣回的（顾客原因要扣回已享的次卡优惠） |
+| `store_pack_forfeit` | 门店 × 币种 | ≥ 0 | 课包违约收入：课程迟取消、缺课扣掉的那次课的本金（服务第四批，W25）；撤销缺课时退回 |
 | `platform_balance` | 顾客 × 币种（不属于门店） | ≥ 0 | 平台余额（已关闭，只剩老数据） |
 | `platform_bonus` | 顾客 × 币种 | ≥ 0 | 平台奖励金（同上） |
 | `platform_issued` | 平台 × 币种 | ≤ 0 | 平台发出去的余额和奖励金 |
@@ -113,6 +114,8 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 | `pack_use` | 结账时次卡抵一行服务（服务第三批，BK6） | 次卡本金 −p，`store_pack_discount` −d，`store_pack_sales` +(p+d)；p = 剩余本金 ÷ 剩余次数向上取整（最后一次扣完），p+d = 这一行的基础价部分 |
 | `pack_return` | 次卡付的行退款，整次退回卡上（BK7） | 上面反过来：次卡本金 +p，`store_pack_discount` +d，`store_pack_sales` −(p+d) |
 | `pack_cashout` | 退卡（顾客原因、门店原因、冷静期） | 次卡本金 −剩余本金，`store_pack_cashout` +退的钱，`store_pack_clawback` +扣回 |
+| `pack_forfeit` | 课程迟取消、缺课扣一次课包（服务第四批，门店设了“扣课包”才扣，默认关；没有订单） | 次卡本金 −p，`store_pack_forfeit` +p；p 和 `pack_use` 的本金一样取整：剩余本金 ÷ 剩余次数向上取整，最后一次扣完；卡的次数 −1 |
+| `pack_unforfeit` | 店里撤销缺课，扣的那次退回 | 上面反过来：次卡本金 +p，`store_pack_forfeit` −p；卡的次数 +1 |
 | `reclass` | 只在迁移 00085 用过：把老账按新科目重分类 | 只动门店自己的账户，顾客余额不变 |
 | `platform_adjust` | 平台后台调整平台余额/奖励金 | 平台余额或奖励金 ±x，`platform_issued` ∓x |
 
@@ -122,7 +125,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 - 门店收进来多少新钱：`store_refund`（退款转存）+ `store_topup`（充值）；
 - 在店里消费掉多少：`store_sales` + `store_stored_sales`；
 - 退出去多少钱：`store_cashout`；扣回多少：`store_clawback`；作废多少赠送：`store_bonus_void`。
-- 次卡：卖了多少 `store_pack_in`，用掉多少 `store_pack_sales`，其中次卡优惠 `store_pack_discount`，退卡退出去 `store_pack_cashout`、扣回 `store_pack_clawback`。
+- 次卡：卖了多少 `store_pack_in`，用掉多少 `store_pack_sales`，其中次卡优惠 `store_pack_discount`，退卡退出去 `store_pack_cashout`、扣回 `store_pack_clawback`，迟取消和缺课扣掉的 `store_pack_forfeit`。
 
 ### 2.4 唯一入口
 
@@ -138,7 +141,7 @@ DATABASE_URL='postgres://...' make pricing-check-db DAYS=0
 
 ## 3. 规则（编号 W，必须永远成立）
 
-W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批）。
+W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的是 W16–W20，次卡的 W21–W24（服务第三批），课包扣次的 W25（服务第四批）。
 
 | 编号 | 规则 | 谁查 |
 |---|---|---|
@@ -165,12 +168,15 @@ W1–W15 原来写在 PRICING_CHECK.md 第 2.3 节，这里是全量；新增的
 | W20 | 幂等：同一个幂等键只记一次。订单派生的凭证用固定键（`spend:单号:n` 等），重放不重复；充值确认、退储值、平台调整、代客下单凭验证码用余额付（`SpendCreditByCode`）、退进余额改成现金（`RevokeCreditRefund`）、平台单手加其他扣费和记录平台扣款、平台月结标记已付要带请求头 `Idempotency-Key`，同一个键重试返回第一次的结果，换了内容返回 409（后五种是 2026-12-01 审查 J4、J7、J24 加的，`TestBalanceButtonsReplay`、`TestPlatformChargesOncePerKey`） | 数据库唯一键 + 测试 |
 | W21 | 次卡本金：每家店每位顾客的 `pack_principal` 余额 = 他在这家店还能用的和用完的卡（`customer_packs` 状态 active、used_up）剩余本金之和 | 全账本（`checkPacks`） |
 | W22 | 每张单：订单记的次卡付的 `pack_paid`（= 本金 `pack_principal_paid` + 优惠 `pack_discount_paid`）= 这张单的抵扣记录 `pack_uses` 加起来，账本上这张单 `pack_use` 凭证扣的本金、记的优惠、记的销售分别相等；退款记录的 `pack_part` 之和 = 退回卡上的抵扣之和，账本上 `pack_return` 凭证分别相等；抵扣只落在本单数量为 1 的服务行，一行同时只有一次没退回的抵扣（数据库唯一索引也拦） | 逐单（`checkOrderPacks`） |
-| W23 | 每张卖出的卡：售价 = 剩余本金 + 没退回的抵扣本金 + 退卡时退的和扣回的；没退的卡剩余次数 + 没退回的抵扣次数 = 总次数；剩余次数是 0 就是“用完”、用完的剩余本金 = 0；卖卡凭证 `pack_buy` 记进本金的 = 售价 | 全账本 |
-| W24 | 退了的卡：顾客原因退的钱 = max(0, 售价 − 没退回的各次抵扣金额)，门店原因和冷静期（卖出后几天内、一次没用）退剩余本金、扣回 0；退的钱 + 扣回 = 剩余本金 = 账本上 `pack_cashout` 扣的本金，`store_pack_cashout` = 退的钱，`store_pack_clawback` = 扣回 | 全账本 |
+| W23 | 每张卖出的卡：售价 = 剩余本金 + 没退回的抵扣本金 + 没退回的扣次本金（`pack_forfeits`）+ 退卡时退的和扣回的；没退的卡剩余次数 + 没退回的抵扣次数 + 没退回的扣次次数 = 总次数；剩余次数是 0 就是“用完”、用完的剩余本金 = 0；卖卡凭证 `pack_buy` 记进本金的 = 售价 | 全账本 |
+| W24 | 退了的卡：顾客原因退的钱 = max(0, 售价 − 没退回的各次抵扣金额 − 没退回的扣次本金)，门店原因和冷静期（卖出后几天内、一次没用）退剩余本金、扣回 0；退的钱 + 扣回 = 剩余本金 = 账本上 `pack_cashout` 扣的本金，`store_pack_cashout` = 退的钱，`store_pack_clawback` = 扣回 | 全账本 |
+| W25 | 课包扣次：每次扣次的 `pack_forfeit` 凭证从这位顾客这家店的次卡本金扣的 = 记进 `store_pack_forfeit` 的 = 扣次记录的本金；退回的那次 `pack_unforfeit` 凭证反过来相等；没退回的扣次，它的名额现在是“迟取消”（扣次原因 `late_cancel`）或“缺课”（`no_show`）；每家店每个币种的 `store_pack_forfeit` 余额 = 没退回的扣次本金之和（`TestClassForfeitCheckCatchesTampering` 改坏数据能抓到） | 全账本（`checkPacks`） |
 
 逐单的规则每个 `checked` 都验；全账本的由 `CheckWallet` 查（测试最后、`make pricing-check-db`、线上每小时/每天）。
 
 次卡（服务第三批，docs/BOOKING_DESIGN.md 第 11 节、PRICING_CHECK.md BK6、BK7）和储值一样是**付款方式**：订单金额、活动、税不动，`orders.pack_paid` 记次卡付了多少，不算进 `credit_paid`。凭证用固定幂等键（`pack_buy:卡号`、`pack_use:抵扣号`、`pack_return:抵扣号`、`pack_cashout:卡号`）；卖卡确认收款、退卡这两个按钮带 `Idempotency-Key`（W20）。卖卡和储值一样按国家开关，一位顾客在一家店的储值和次卡**合起来**不超过国家上限（充值和卖卡都按合计查，`STORED_CAP`），新店期不能卖，超过门店设的金额（默认 5,000.00）要经理；国家后来关了次卡，已经卖出的卡照样能用。
+
+课包扣次（服务第四批，docs/SERVICE_DESIGN.md 第 5.11 节、PRICING_CHECK.md G9）：门店在“预约设置”里打开“迟取消和缺课扣课包”（默认关）后，顾客在开课前 `class_late_min`（默认 240 分钟）以内自己取消名额（或店员替顾客取消时选“顾客要求”）记“迟取消”，开课 15 分钟后还没签到的记“缺课”，各从这位顾客能付这节课的卡里扣一次：先到期的卡先扣（和结账给的卡一样，`packChoices` 的顺序），卡被冻结、没有卡就不扣。扣次没有订单，是一张 `pack_forfeit` 凭证（固定幂等键 `pack_forfeit:扣次号`），扣次记录 `pack_forfeits` 记卡、名额、本金、原因；一个名额同时只有一次没退回的扣次（数据库唯一索引）。店里撤销缺课时整次退回（`pack_unforfeit:扣次号`）；卡已经退了的不能再撤销这次扣次（`PACK_REFUNDED`，退卡时扣次已经按“用过”算了）。店里取消整节课、顾客按时取消，都不扣。
 
 ---
 
@@ -383,6 +389,18 @@ B-S1 的第 1、2 步发生在同一天，当天关账后：
 - 平台冻结这家店：丙买卡确认时拒（`CREDIT_FROZEN`），乙的卡付不了（`CREDIT_FROZEN`）；解冻后乙的卡付一次剪发
 - 国家关了次卡：甲已经买的卡照样能付一次剪发
 - 账本：卖卡 2,500.00 + 400.00 + 2,500.00 = `store_pack_in` **−5,400.00**；三次抵扣 `store_pack_sales` **+900.00**（本金 750.00 + 优惠 150.00）、`store_pack_discount` **−150.00**；退卡 `store_pack_cashout` **+400.00**。顾客的卡：甲 2,500.00 − 2 × 250.00 = 2,000.00，乙 2,500.00 − 250.00 = 2,250.00，合计 **4,250.00** = 5,400.00 − 750.00 − 400.00，和门店那边相加 0。最后 `walletClean` 全过
+
+### B-S20 课程迟取消、缺课扣课包，撤销缺课退回（`TestBalanceSampleClassForfeit`，规则 W23–W25；PRICING_CHECK.md 规则 G9）
+
+瑜伽馆（含税 12%），流瑜伽团课 450.00，门店打开“扣课包”，迟取消线 4 小时。课包“瑜伽 3 次”售价 **1,000.00**（单次 450.00）。
+
+- 卖卡：`pack_buy`，次卡本金 **+1,000.00**，`store_pack_in` **−1,000.00**
+- 开课前 3 小时顾客自己取消（< 4 小时，迟取消）：`pack_forfeit` 本金 **−333.34**（1,000.00 ÷ 3 = 333.333… 向上），`store_pack_forfeit` **+333.34**；卡剩 666.66、2 次。另约一节、按时取消，再约一节、店里取消整节课：都不扣
+- 开课 30 分钟了没签到，“没来的都记缺课”：`pack_forfeit` 本金 **−333.33**（666.66 ÷ 2），`store_pack_forfeit` 累计 **666.67**；卡剩 333.33、1 次
+- 顾客其实来了，店里撤销缺课：`pack_unforfeit` 本金 **+333.33**，`store_pack_forfeit` 回到 **333.34**；卡回到 666.66、2 次
+- 签到后“课包结账”：`pack_use` 本金 **−333.33**（666.66 ÷ 2）、`store_pack_discount` **−116.67**、`store_pack_sales` **+450.00**；订单应付 450.00 全由课包付，还要收 0；卡剩 333.33、1 次。当天对账：扣次 2 次 666.67、退回 1 次 333.33
+- 顾客原因退卡：已用 = 上过的一节 450.00 + 没退回的扣次本金 333.34 = **783.34**；退 1,000.00 − 783.34 = **216.66**；剩余本金 333.33，扣回 333.33 − 216.66 = **116.67**。`pack_cashout`：本金 −333.33，`store_pack_cashout` **+216.66**，`store_pack_clawback` **+116.67**
+- 门店账本：`store_pack_in` −1,000.00 + `store_pack_forfeit` 333.34 + `store_pack_sales` 450.00 + `store_pack_discount` −116.67 + `store_pack_cashout` 216.66 + `store_pack_clawback` 116.67 = **0**，顾客次卡本金 0。最后 `walletClean` 全过
 
 ## 5. 运行时的保护（不靠测试也成立的）
 

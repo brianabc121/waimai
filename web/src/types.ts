@@ -90,6 +90,8 @@ export interface ServiceSpec {
   level_prices: { level_id: number; price: number }[]; staff_ids: number[]; room_kinds: number[]
   // where it is done (§5.9): at the store, at the customer's home, either
   where?: 'visit' | 'home' | 'both'
+  // how it is booked: a time (slot), a table by the time used (timed, §5.10), a seat of a class's session (class, §5.11)
+  book_shape?: 'slot' | 'timed' | 'class'
 }
 export interface NoteTag { id: number; name: string; name_en: string; active: boolean; name_tr?: string }
 // A free template as an item offers it (its id is the template's); the item
@@ -195,6 +197,9 @@ export interface ServiceInfo {
   // a home visit: each person's way there, and calls for help not dealt with yet
   trips?: { staff_id: number; staff_name: string; departed_at: string | null; arrived_at: string | null; arrived_m?: number }[]
   help_open?: number
+  // a seat of a class (§5.11): it does not move; giving it up from late_from on is a late cancel,
+  // which takes a use of the guest's card when late_deduct
+  class_id?: number | null; late_from?: string; late_deduct?: boolean
 }
 export interface OrderItem {
   id: number; item_id: number; name: string; name_en: string; base_name?: string; name_tr?: string; unit_price: number; qty: number; line_total: number
@@ -390,7 +395,9 @@ export interface BranchRole { branch_id: number; branch_name: string; slug: stri
   // hire_only: a business that only hires, with a slim back office (docs/OPEN_HIRING_DESIGN.md §4.3)
   hire_only?: boolean
   // goods, services: what the store sells (docs/ORDER_KIND_DESIGN.md §8.1); the back office shows those pages
-  goods?: boolean; services?: boolean; tables?: boolean; home?: boolean; visit?: boolean }
+  goods?: boolean; services?: boolean; tables?: boolean; home?: boolean; visit?: boolean
+  // the store sells classes: the timetable (§5.11)
+  classes?: boolean }
 // A brand of a store (docs/MULTI_BRAND_DESIGN.md).
 export interface BrandRef { id: number; name: string; code: string; color: string; is_main: boolean; dine_in: boolean; delivery: boolean; active: boolean }
 export interface Brand { id: number; branch_id: number; name: string; name_en: string; code: string; store_no: number; slug: string; dine_in: boolean; delivery: boolean; is_main: boolean; color: string; open_time: string; close_time: string; paused: boolean; mall_visible: boolean; status: 'active' | 'disabled'; sort: number; own_menu?: boolean; logo_url?: string; cover_url?: string; intro?: string; today?: { orders: number; total: number } }

@@ -11,6 +11,7 @@ import { del, get, post } from '../../api'
 import { t } from '../../i18n'
 import { session } from '../../session'
 import type { Order } from '../../types'
+import './classStrings'
 import { addDays, atZone, clockOf, dayLabel, hm, minOfDay, serviceLines, spanText, svcStatusText, todayIn, type BoardBusy, type ServiceBoard } from '../../service'
 import { useDesk } from './desk'
 import ServiceOrderPanel from './ServiceOrderPanel.vue'
@@ -78,6 +79,7 @@ const lineOf = (b: BoardBusy) => orderOf(b)?.items.find(i => i.id === b.line_id)
 function tone(b: BoardBusy) {
   if (b.kind === 'lock') return 'lock'
   if (b.kind === 'tidy') return 'tidy'
+  if (b.kind === 'class') return 'class'
   const o = orderOf(b), st = o?.service?.status ?? ''
   if (lineOf(b)?.svc?.status === 'in_service') return 'serving'
   if (lineOf(b)?.svc?.status === 'done' || st === 'done') return 'done'
@@ -97,6 +99,8 @@ function clickColumn(e: MouseEvent, staffId: number) {
 }
 function openBlock(b: BoardBusy) {
   if (b.order_id) { picked.value = b.order_id; return }
+  // a class: its roster is on the timetable
+  if (b.kind === 'class' && b.class_id) { void router.push({ path: '/merchant/classes', query: { day: day.value, id: b.class_id } }); return }
   if (b.kind === 'lock' && confirm(t('bk.cal.unlock', { span: hm(b.from, tz.value) + '–' + hm(b.to, tz.value) }))) {
     void del(`${desk.base.value}/service-locks/${b.id}`).then(load).catch(e => { error.value = (e as Error).message })
   }
@@ -160,6 +164,7 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
                   @click.stop="openBlock(b)">
                   <template v-if="b.kind === 'lock'">{{ b.note || t('bk.cal.locked') }}</template>
                   <template v-else-if="b.kind === 'tidy'">{{ t('bk.cal.tidy') }}</template>
+                  <template v-else-if="b.kind === 'class'"><b>{{ b.note }}</b><span>{{ t('cl.d.nav') }}</span></template>
                   <template v-else-if="orderOf(b)"><b>{{ orderOf(b)!.customer_name || t('bk.walkin_guest') }}</b>
                     <span>{{ lineOf(b)?.name }}<template v-if="lineOf(b)?.svc?.staff_name"> · {{ lineOf(b)?.svc?.staff_name }}</template> · {{ svcStatusText(orderOf(b)!.service!.status) }}</span></template>
                 </button>
@@ -180,6 +185,7 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
                   @click.stop="openBlock(b)">
                   <template v-if="b.kind === 'lock'">{{ b.note || t('bk.cal.locked') }}</template>
                   <template v-else-if="b.kind === 'tidy'">{{ t('bk.cal.tidy') }}</template>
+                  <template v-else-if="b.kind === 'class'"><b>{{ b.note }}</b><span>{{ t('cl.d.nav') }}</span></template>
                   <template v-else-if="orderOf(b)"><b>{{ orderOf(b)!.customer_name || t('bk.walkin_guest') }}</b><template v-if="lineOf(b)?.svc?.staff_chosen"> · {{ t('bk.chosen') }}</template>
                     <span>{{ lineOf(b)?.name }}<template v-if="b.kind === 'stay'"> · {{ t('bk.cal.wait') }}</template> · {{ svcStatusText(orderOf(b)!.service!.status) }}</span></template>
                 </button>
@@ -243,6 +249,7 @@ const what = (o: Order) => serviceLines(o).map(i => i.name + (i.svc?.staff_name 
 .blk.late { background: #fdf0d5; border-color: #e09a1b; }
 .blk.stay { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 6px, transparent 6px 12px); }
 .blk.tidy, .blk.lock { background: #e9e3da; border-color: #b9ada0; color: #6f5a4b; }
+.blk.class { background: #e8eef8; border-color: #3d5a8a; }
 .blk.no_show { background: #fbe3df; border-color: #b42318; }
 .now { position: absolute; inset-inline: 0; height: 2px; background: #d93025; pointer-events: none; }
 .empty { grid-column: 2 / -1; }

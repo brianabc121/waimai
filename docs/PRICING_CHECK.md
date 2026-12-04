@@ -206,6 +206,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 | G6 | **计时**（服务第四批，`pricing.SplitBlocks`、`pricing.GroupBlocks`，`timed.go`）：计时价写在房间类型上（块长 L、平时价、高峰价、按星期几的高峰时段、宽限、最少几块），开台时抄进这一段（`timed_sessions.plan`，之后改类型不影响已开的台）。用时 = 结束 − 开始，按分钟、秒舍去；**整段 ≤ 宽限（包括 0 分钟）不收**；否则从开始每 L 分钟切一块，最后一块不满 L 分钟时不满的部分 ≤ 宽限不收、否则算一整块；不够最少块数的，补的块接在用过的时间后面。每块的价钱按**这一块开始的时刻**（门店时区）在不在高峰时段取；高峰时段结束不晚于开始的跨到第二天早上（周四 18:00–02:00 包括周五 01:30）。同一价钱的块合成一行，按第一次出现的顺序：“台费（平时 30 分钟）× 2”“台费（高峰 30 分钟）× 2”，没设高峰的写“台费（30 分钟）”。这些行是系统行（`line_kind = 'fee'`，带 `timed_id`），和普通行一样参加活动、进门槛、计税，按行退款按快照。暂停、换台、结账都结束这一段并马上写行；继续、换到的台是新的一段（换到的台按它自己的价），各段各自切块，**最少块数只在这一单的第一段算**。约好的台：预计金额按约的时段切块（`planned` 段的行），开台时删掉预计行、计价方案按 K5 取低（现在的方案每一项都不更贵才用现在的），迟到从预约时间还是开台时间算由门店设（`timed_late`）。还在计时或暂停的单不能结账（`TIMER_RUNNING`）；场地状态页的“如果现在结账”用同一条 `loadMoney → priceMoney` 现算、不保存（样例 S51） |
 | G7 | **上门费**（服务第四批，`home.go`）：上门单 `service_type = home`，约的地址要落在门店的配送范围里（`locate`，范围外 `OUT_OF_ZONE`），上门费 = 那个配送区的配送费，存进订单的 `delivery_fee`，走引擎现有的配送费阶段：**不计税**（C7）、**不进满减和券的门槛**（D2，门槛按服务金额）、免上门费活动就是服务活动里的免配送费（和满减一样一张单只取省得多的那一个，K6 结账时可以换成更省的）、按商品退款退到最后一行时连上门费一起退（D7）。到店的服务单上门费恒为 0（约束 `orders_service_shape`）。路程缓冲（每单前后各留几分钟，服务人员的 `trip` 忙段）只排时间，不进金额（样例 S52） |
+| G9 | **课程名额**（服务第四批，`classes.go`）：课程是一种服务（`book_shape = class`），店里排场次（老师、教室、总名额、网上名额，可以按周重复）；**约上一个名额就是一张服务订单**（一行，数量 1，单价是那节课的价钱，K5 约时单价取低），和别的服务订单一样到店核价、结账，可以用次卡（课包）按 BK6 抵扣（“课包结账”只给课包正好付清的名额结账，其余的去柜台）。名额不另占时间，老师和教室一节课只占一次（`service_busy` 的 `class` 段，排课时和预约互相挡）。候补没有订单，补上时才建单（按补上那一刻的价钱和活动）；名额的单不能改约（`CLASS_NO_MOVE`），只能取消再约。店里取消整节课，名额的单按门店原因取消、不扣课包。**迟取消和缺课扣次不是订单**：门店打开“扣课包”后，开课前 `class_late_min` 以内顾客自己取消、开课 15 分钟后没签到，扣一次课包，是一张余额凭证（BALANCE_CHECK.md W25），订单金额一分不动（样例 S53，余额样例 B-S20） |
 
 结账走 `PayService`：先按 `svcPolicy` 重算，再按顺序用券、结账打折 / 抹零 / 改实收（和堂食结账一样校验），占活动名额、核销券；然后次卡（BK6）、店铺余额，剩下的收钱，最后记小费（G8），`checked` 全过。次卡、余额的记账见 BALANCE_CHECK.md（W21–W24），改到这里要跑 `make balance-check`。
 
@@ -247,6 +248,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 30 | 次卡、小费、提成（服务第三批，规则 BK5–BK7、G8，BALANCE_CHECK.md W21–W24）：卖卡（验证码、要经理、国家开关、和储值合算上限、新店期、冻结）、结账用卡只抵基础价（指定的差价另付）、除不尽的本金向上取整最后扣完、全部次卡付记 `credit`、次卡付的行退款退回次数、只退现金那份、卡退了的行不能再退、退卡三种原因、冷静期、国家关了旧卡照样用；小费刷卡和现金（不进营业额、现金进钱箱、整单退款不退、单独退一次）；提成改实收后按实收不含税、退款那天扣回、加钟按指定、卖卡按比例（e2e `servicepacks.cjs`） | 样例 S46–S50；`TestPricingSampleS46_SessionCard`、`TestPricingSampleS47_CardShares`、`TestPricingSampleS48_RefundCardLine`、`TestPricingSampleS49_Commission`、`TestPricingSampleS50_Tips`、`TestBalanceSamplePackLimits`、`TestPricingCheckSamplesStaffAndCards` |
 | 31 | 计时场地（服务第四批，规则 G6、K5）：开台计时、点饮料、“如果现在结账”的金额就是停表后的金额、按块切（宽限、跨高峰、块按开始时刻取价、跨午夜、周末、最少几块只算一次）、暂停（台留着、别人开不了）后继续、换台（台被占不能换）、结账先停表、开错台在宽限内撤销、超过宽限不能撤销；约台的预计、到店取低（现在更贵按约时）、迟到从预约时间算并换到空台、按开台算时用新价、取消预约的台不再计时；台在用时网上不给约 | 样例 S51；`TestPricingCheckSamples`（S51 两例）、`TestPricingCheckSamplesTimed`、`TestPricingSampleS51_BilliardTable`、`TestPricingSampleS51_WithinGrace`、`TestTimedPauseAndSwitch`、`TestTimedMinimumOnce`、`TestTimedBooking` |
 | 32 | 上门服务（服务第四批，规则 G7、K2、K6、D7）：约上门（存好的地址、范围外不让约、提前 2 小时）、上门费进配送费不计税不进门槛、满减和免上门费只取省得多的、到店的单没有上门费也不参加免上门费、约好后店里加了免上门费结账时换成更省的（K6）、出发 / 到达（离地址 200 米内）/ 求助不动金额、上门后加项目、改约、最后一行退款连上门费一起退、取消（e2e `home.cjs`） | 样例 S52；`TestPricingCheckSamples`（S52 四例）、`TestPricingSampleS52_HomeCleaning`、`TestHomeVisitRules`、`TestServiceOffersStayOffGoodsOrders` |
+| 33 | 课程名额（服务第四批，规则 G9、BK6，BALANCE_CHECK.md W23–W25）：按周排课、老师和教室和预约互相挡、课程不能按时段约（`CLASS_BY_SESSION`）、网上名额用完排候补、店员加人、同一人不能约两次、按时取消第一位候补自动补上（网上候补要有网上名额）、加名额补候补、换老师、两人抢最后一个名额、店里取消整节课、迟取消、过了候补截止关闭并通知、签到、没来的都记缺课、撤销缺课、课包结账（扣次和撤销按 W25 记账）、退卡把扣次算作已用（e2e `classes.cjs`） | 样例 S53；`TestPricingCheckSamples`（S53）、`TestPricingCheckSamplesStaffAndCards`、`TestPricingSampleS53_ClassPack`、`TestBalanceSampleClassForfeit`、`TestClassSeats`、`TestClassUnderWay`、`TestClassLateAndWaitCut`、`TestClassForfeitCheckCatchesTampering` |
 
 ---
 
@@ -854,6 +856,16 @@ S40–S45 的引擎部分都写进了 `TestPricingCheckSamples`（S43、S44、S4
 - 同一家店到店做 3 小时：没有上门费，免上门费不参加挑选，满 900 减 80 → 应付 **1,070.00**，税 **114.64**
 - (b) 是开免上门费之前约的（900.00），到店结账按 K6 在“已有的活动”和“这一天能用的活动”里取更省的 → 免上门费，结账应付 **800.00**，税 **85.71**
 - (a) 结账 1,170.00 后整行退款：最后一行，连上门费一起退（D7）→ 建议退 **1,170.00**
+
+### S53 瑜伽团课一个名额，课包付清（真库测试 `TestPricingSampleS53_ClassPack`，规则 G9、BK6、P5，docs/SERVICE_DESIGN.md 第 5.11 节；余额部分见 BALANCE_CHECK.md B-S20）
+
+瑜伽馆，含税 12%。流瑜伽团课 **450.00**（60 分钟），课包“瑜伽 10 次”售价 4,000.00（单次 450.00）。
+
+- 约上一个名额：服务订单一行，数量 1，单价 **450.00**；税 450 × 12/112 = 48.214… → **48.21**；应付 **450.00**
+- 签到后“课包结账”：课包抵 450.00 = 本金 4,000.00 ÷ 10 = **400.00** + 课包优惠 **50.00**；还要收 0，付款方式记 `credit`（P5）；订单应付仍 450.00、税仍 48.21；卡剩 3,600.00、9 次
+- 同一节课没有课包的另一位：“课包结账”跳过他，柜台收现金 **450.00**
+- 门店账本：`store_pack_in` −4,000.00，`store_pack_sales` +450.00，`store_pack_discount` −50.00
+- 引擎部分（`TestPricingCheckSamples`）：一行 450.00 含税 12% → 税 48.21；`CardShare(4,000.00, 10)` = 400.00；B-S20 的 `CardShare(1,000.00, 3)` = 333.34、`CardShare(666.66, 2)` = 333.33
 
 S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也写进了 `TestPricingCheckSamples`；S31–S34 的每个数都另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差。
 

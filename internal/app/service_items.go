@@ -193,8 +193,14 @@ func cleanServiceSpec(s *ServiceSpec) error {
 		if s.StaffNeed != 0 || len(s.RoomKinds) == 0 || len(s.LevelPrices) > 0 || s.PriceFrom {
 			return ErrValidation("a table takes a kind of table and no people")
 		}
+	case ShapeClass:
+		// a class (§5.11): one teacher or none, one price, one stretch; the
+		// seats are the session's
+		if s.StaffNeed > 1 || len(s.LevelPrices) > 0 || s.PriceFrom || s.DurWait > 0 || s.DurDo2 > 0 {
+			return ErrValidation("a class takes at most one teacher, one price and one stretch of time")
+		}
 	default:
-		return ErrValidation("a service is booked by time or as a table")
+		return ErrValidation("a service is booked by time, as a table or as a class")
 	}
 	for _, lp := range s.LevelPrices {
 		if lp.Price < 0 || lp.Price > 100000000 {

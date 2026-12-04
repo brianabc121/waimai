@@ -456,6 +456,11 @@ func TestPricingCheckSamples(t *testing.T) {
 			Fees:        Fees{TaxRateBP: 1200, TaxInclusive: true, Delivery: 10000},
 			Adjustments: []Adjustment{{Kind: "promotion", Stage: StageDelivery, Whole: true}}},
 			want{ship: 10000, tax: 8571, total: 80000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{8571}}},
+		// S53 G9 (服务第四批): a seat of flow yoga is one line, quantity 1, at the class's price 450.00;
+		// tax 450.00 × 12/112 = 48.214 → 48.21; payable 450.00 (the card pays it at checkout, BK6: the
+		// order's money stays as it is).
+		{"S53 G9 瑜伽团课一个名额", Input{Lines: []Line{{Key: "yoga", Amount: 45000}}, Fees: Fees{TaxRateBP: 1200, TaxInclusive: true}},
+			want{tax: 4821, total: 45000, disc: []int64{0}, svcs: []int64{0}, taxs: []int64{4821}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -514,6 +519,12 @@ func TestPricingCheckSamplesStaffAndCards(t *testing.T) {
 		CardShare(66666, 2) != 33333 || CardShare(33333, 1) != 33333 {
 		t.Fatalf("card shares %d %d %d %d %d", CardShare(250000, 10), CardShare(225000, 9), CardShare(100000, 3),
 			CardShare(66666, 2), CardShare(33333, 1))
+	}
+	// S53: 4,000.00 for 10 uses: 400.00 a use. B-S20 (BALANCE_CHECK.md): 1,000.00 for 3 uses, a late
+	// cancel takes 333.34 (as S47's first use), a miss 666.66 ÷ 2 = 333.33; the miss given back
+	// leaves 666.66 for 2 uses again, and the class then takes 333.33.
+	if CardShare(400000, 10) != 40000 || CardShare(100000, 3) != 33334 || CardShare(66666, 2) != 33333 {
+		t.Fatalf("S53 / B-S20 card shares %d %d %d", CardShare(400000, 10), CardShare(100000, 3), CardShare(66666, 2))
 	}
 }
 

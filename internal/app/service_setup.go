@@ -78,6 +78,13 @@ type BookingSettings struct {
 	// book a home visit (120).
 	HomeTrip    int `json:"home_trip"`
 	HomeLeadMin int `json:"home_lead_min"`
+	// Classes (课程名额, docs/SERVICE_DESIGN.md §5.11): a waitlist moves up
+	// until ClassWaitMin before the start (120); a seat given up later than
+	// ClassLateMin before it is a late cancel (240); ClassDeduct takes a use
+	// of the guest's card for a late cancel or a missed class (Q36: off).
+	ClassWaitMin int  `json:"class_wait_min"`
+	ClassLateMin int  `json:"class_late_min"`
+	ClassDeduct  bool `json:"class_deduct"`
 }
 
 // Rotation rules (§5.7).
@@ -127,6 +134,12 @@ func (s BookingSettings) normalized() BookingSettings {
 	if s.HomeLeadMin <= 0 {
 		s.HomeLeadMin = 120
 	}
+	if s.ClassWaitMin <= 0 {
+		s.ClassWaitMin = 120
+	}
+	if s.ClassLateMin <= 0 {
+		s.ClassLateMin = 240
+	}
 	return s
 }
 
@@ -162,6 +175,8 @@ func (s BookingSettings) validate() error {
 		return ErrValidation("the way to a home is at most 240 minutes")
 	case s.HomeLeadMin < 0 || s.HomeLeadMin > 7*24*60:
 		return ErrValidation("the earliest home visit is at most a week away")
+	case s.ClassWaitMin < 0 || s.ClassWaitMin > 7*24*60 || s.ClassLateMin < 0 || s.ClassLateMin > 7*24*60:
+		return ErrValidation("a class's waitlist and late cancel close at most a week before it")
 	}
 	return nil
 }

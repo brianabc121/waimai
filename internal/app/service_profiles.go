@@ -140,6 +140,17 @@ var industryForms = map[string][]sampleForm{
 		{Text: starterText{"设备品牌和型号", "Make and model"}, Type: "text"},
 		{Text: starterText{"什么问题", "What is wrong"}, Type: "text"},
 	}}},
+	// classes (§5.11): filled in at the first class, not asked when booking a seat
+	"fitness": {{Subject: "person", Ask: false, Questions: []sampleQuestion{
+		yes(starterText{"有伤病（腰、膝、肩）", "An injury (back, knees, shoulders)?"}),
+		yes(starterText{"是否怀孕", "Are you pregnant?"}),
+		{Text: starterText{"练习目标", "What you train for"}, Type: "single", Options: []starterText{{"放松", "Relax"}, {"减脂", "Lose fat"}, {"力量", "Strength"}, {"柔韧", "Flexibility"}}},
+	}}},
+	"tutor": {{Subject: "person", Ask: false, Questions: []sampleQuestion{
+		{Text: starterText{"年级", "Grade"}, Type: "text"},
+		{Text: starterText{"家长姓名和电话", "Parent's name and phone"}, Type: "text"},
+		{Text: starterText{"要加强的地方", "What to work on"}, Type: "text"},
+	}}},
 }
 
 // carForm is the questions a store starts with when it turns cards for cars on.

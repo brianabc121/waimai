@@ -245,6 +245,7 @@ func (st *deskState) loadLines(ctx context.Context, q Querier) error {
 		FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN order_items p ON p.id = i.extends_id
 		LEFT JOIN profile_cards c ON c.id = i.card_id
 		WHERE o.branch_id=$1 AND o.kind='service' AND i.line_kind='service' AND i.prep_status <> 'cancelled'
+			AND o.class_session_id IS NULL
 			AND o.service_status NOT IN ('cancelled', 'no_show') AND i.starts_at < $3 AND COALESCE(i.finished_at, i.ends_at) > $2
 		ORDER BY i.starts_at, i.id`, st.b.ID, st.day, st.day.AddDate(0, 0, 1))
 	if err != nil {
@@ -932,7 +933,7 @@ func (st *deskState) items() []DeskItem {
 	out := []DeskItem{}
 	ids := []int64{}
 	for id, it := range st.bk.items {
-		if it.Kind == ItemService && it.Published && !it.SoldOut && it.Service != nil {
+		if it.Kind == ItemService && it.Published && !it.SoldOut && it.Service != nil && it.Service.BookShape != ShapeClass {
 			ids = append(ids, id)
 		}
 	}

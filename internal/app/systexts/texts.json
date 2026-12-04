@@ -5305,6 +5305,34 @@
   "my": "ဝန်ဆောင်မှုပေးသူ ထွက်လာပါပြီ",
   "km": "អ្នកផ្តល់សេវាកំពុងធ្វើដំណើរមក"
  },
+ "sys.order.svc_class_in": {
+  "zh": "候补补上了，名额已经约好",
+  "en": "A seat came free: you're booked",
+  "zh-Hant": "候補補上了，名額已經約好",
+  "th": "มีที่ว่างแล้ว คุณได้ที่นั่งในคลาสแล้ว",
+  "vi": "Đã có chỗ trống: bạn đã được xếp chỗ",
+  "fr": "Une place s'est libérée : vous êtes inscrit",
+  "ar": "توفّر مقعد: تم حجزك",
+  "es": "Se liberó una plaza: ya tienes reserva",
+  "ru": "Освободилось место: вы записаны",
+  "ja": "空きが出ました。予約が確定しました",
+  "my": "နေရာလွတ်ရပါပြီ၊ သင့်အတွက် ကြိုတင်ချိန်းဆိုပြီးပါပြီ",
+  "km": "មានកន្លែងទំនេរហើយ អ្នកបានកក់រួចរាល់"
+ },
+ "sys.order.svc_class_cancelled": {
+  "zh": "这节课取消了",
+  "en": "This class was cancelled",
+  "zh-Hant": "這節課取消了",
+  "th": "คลาสนี้ถูกยกเลิกแล้ว",
+  "vi": "Buổi học này đã bị hủy",
+  "fr": "Ce cours a été annulé",
+  "ar": "تم إلغاء هذا الدرس",
+  "es": "Esta clase se canceló",
+  "ru": "Это занятие отменено",
+  "ja": "このクラスは中止になりました",
+  "my": "ဒီအတန်းကို ဖျက်သိမ်းလိုက်ပါပြီ",
+  "km": "ថ្នាក់នេះត្រូវបានលុបចោល"
+ },
  "sys.push.svc.booked": {
   "zh": "新预约",
   "en": "New booking",

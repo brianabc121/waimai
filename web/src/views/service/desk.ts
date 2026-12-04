@@ -23,7 +23,8 @@ export function useDesk() {
     staff.value = s; levels.value = l; rooms.value = r; setup.value = st; store.value = sf
   }
   const items = computed(() => (store.value?.categories ?? []).flatMap(c => c.items))
-  const services = computed(() => items.value.filter(i => i.kind === 'service'))
+  // classes are booked by session on the timetable, not on a time of their own (§5.11)
+  const services = computed(() => items.value.filter(i => i.kind === 'service' && i.service?.book_shape !== 'class'))
   const goods = computed(() => items.value.filter(i => (i.kind ?? 'goods') === 'goods'))
   const itemById = computed(() => new Map<number, Item>(items.value.map(i => [i.id, i])))
   const staffWord = computed(() => setup.value?.settings.staff_word || setup.value?.industry?.staff_word || '')
