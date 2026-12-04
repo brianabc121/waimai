@@ -18,7 +18,7 @@ import ParcelHome from './ParcelHome.vue'
 import MePage from '../me/MePage.vue'
 import { describe, me } from '../me/me'
 import { withTry } from '../../tryMode'
-import { GOODS, days, departText, extraName, goodsText, kg, lineName, myPhoto, parcelStateText, perText, ruleName, sides,
+import { GOODS, days, departText, extraName, goodsText, kg, levelText, lineName, myPhoto, parcelStateText, perText, ruleName, sides,
   type ParcelEstimate, type ParcelMine, type ParcelStoreInfo, type ParcelView, type UnknownParcel } from '../../parcel'
 
 const props = defineProps<{ slug: string }>()
@@ -195,7 +195,8 @@ const insurePct = (bp: number) => `${bp / 100}%`
         </template>
         <button v-else class="btn primary block" @click="join">{{ t('jy.c.login') }}</button>
       </div>
-      <div v-else class="card markcard"><span class="small muted">{{ t('jy.mark') }}</span><b class="mark" data-testid="ps-mark">{{ store.me!.mark }}</b></div>
+      <div v-else class="card markcard"><span class="small muted">{{ t('jy.mark') }}</span><b class="mark" data-testid="ps-mark">{{ store.me!.mark }}</b>
+        <span v-if="store.me!.level" class="lvtag" data-testid="ps-level">{{ levelText(store.me!.level) }}</span></div>
 
       <nav class="ps-tabs" role="tablist">
         <button v-for="k in TABS" v-show="joined || k === 'lines'" :key="k" role="tab" :class="{ on: tab === k }" :data-tab="k" @click="tab = k">{{ t('jy.c.t.' + k) }}</button>
@@ -394,7 +395,8 @@ const insurePct = (bp: number) => `${bp / 100}%`
 </template>
 
 <style scoped>
-.markcard { display: flex; align-items: baseline; gap: 10px; }
+.markcard { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.lvtag { font-size: 12px; color: #8a6a1f; background: #fbf3df; border: 1px solid #ead9ad; border-radius: 999px; padding: 1px 8px; }
 .mark { font-family: ui-monospace, Menlo, monospace; font-size: 22px; color: var(--red); letter-spacing: 1px; }
 .ps-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0; }
 .ps-tabs button, .chips button { flex: none; border: 0; background: none; padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }

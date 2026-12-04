@@ -225,3 +225,41 @@ func TestPricingCheckSamplesParcelAftersale(t *testing.T) {
 		t.Fatalf("S58 (e): storage %d %+v %v", storage, res.Totals, err)
 	}
 }
+
+// S59 会员等级价 (JY13): hand-worked, docs/PRICING_CHECK.md §4.
+func TestPricingCheckSamplesParcelLevel(t *testing.T) {
+	// (a) sea general, one box 10.30 kg 40 × 30 × 30: volume 6,000 g, charged
+	// 10,500 g, tier 2 at 85.00/kg = 892.50; VIP at 97%: 865.725 → 865.73
+	r, err := Freight(seaGeneral, []Box{{10300, 40, 30, 30}})
+	if err != nil || r.Boxes[0].VolumeG != 6000 || r.ChargeG != 10500 || r.Tier != 2 || r.Freight != 89250 {
+		t.Fatalf("S59 (a) freight: %+v %v", r, err)
+	}
+	if f, err := LevelFreight(r.Freight, 9700); err != nil || f != 86573 {
+		t.Fatalf("S59 (a) VIP: %d %v", f, err)
+	}
+	// (b) S54's box on air general (1,260.00) for SVIP at 90%: 1,134.00; the
+	// extras, storage and insurance are not at the level's price, so the
+	// shipment comes to 1,134.00 + 50.00 + 40.00 + 20.00 + 120.00 = 1,364.00
+	r, err = Freight(airGeneral, []Box{{4320, 40, 30, 25}})
+	if err != nil || r.Freight != 126000 {
+		t.Fatalf("S59 (b) freight: %+v %v", r, err)
+	}
+	f, err := LevelFreight(r.Freight, 9000)
+	if err != nil || f != 113400 {
+		t.Fatalf("S59 (b) SVIP: %d %v", f, err)
+	}
+	res, err := Price(Input{Lines: []Line{{Key: "freight", Amount: f}, {Key: "reinforce", Amount: 5000}, {Key: "photo", Amount: 4000},
+		{Key: "storage", Amount: 2000}, {Key: "insurance", Amount: 12000}}})
+	if err != nil || res.Totals.Total != 136400 {
+		t.Fatalf("S59 (b) total: %+v %v", res.Totals, err)
+	}
+	// (c) no level, or 100%, is the freight; a rate over 100% is refused
+	for _, rate := range []int{0, 10000} {
+		if f, _ := LevelFreight(89250, rate); f != 89250 {
+			t.Fatalf("S59 (c) rate %d: %d", rate, f)
+		}
+	}
+	if _, err := LevelFreight(89250, 10001); err == nil {
+		t.Fatal("S59 (c) a rate over 100% was taken")
+	}
+}

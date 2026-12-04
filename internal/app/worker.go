@@ -74,6 +74,8 @@ var workerTasks = []struct {
 	{"parcel_clock", cleanupInterval},
 	{"parcel_receivers", cleanupInterval},
 	{"parcel_watch", parcelWatchInterval},
+	// the last mile's courier asked after (17TRACK, §20)
+	{"parcel_track", parcelWatchInterval},
 }
 
 // parcelWatchInterval is how often the platform's watch of the parcel
@@ -306,6 +308,7 @@ func (w *Worker) tickSlow(ctx context.Context) {
 	}
 	if time.Since(w.lastParcelWatch) > parcelWatchInterval {
 		w.runTask(ctx, "parcel_watch", a.NoteParcelStores)
+		w.runTask(ctx, "parcel_track", a.TrackLastMiles)
 		w.lastParcelWatch = time.Now()
 	}
 }

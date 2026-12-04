@@ -8,12 +8,12 @@
 // decided (§5.7).
 import { computed, ref, watch } from 'vue'
 import { ApiError, get, newKey, post, upload } from '../../api'
-import { money, t } from '../../i18n'
+import { money, t, whenText } from '../../i18n'
 import { stamp } from '../../orders'
 import { couponTitle } from '../../coupons'
 import { shrink } from '../../photo'
 import type { CouponChoice, Order } from '../../types'
-import { days, extraName, kg, lineName, myPhoto, nodeText, perText, sides, trackOf, type ParcelCheckout, type ParcelLine, type ParcelStoreInfo } from '../../parcel'
+import { days, extraName, kg, lineName, myPhoto, nodeText, perText, sides, trackOf, trackStatusText, type ParcelCheckout, type ParcelLine, type ParcelStoreInfo } from '../../parcel'
 
 const props = defineProps<{ order: Order; token: string; chat: boolean }>()
 const emit = defineEmits<{ changed: [o: Order] }>()
@@ -199,7 +199,11 @@ const parcelNo = (id: number) => p.value.parcels.find(x => x.id === id)?.trackin
         <template v-else>
           <span><b>{{ t('jy.c.o.to') }}</b> · {{ o.address_line }}<template v-if="o.address_unit"> · {{ o.address_unit }}</template></span>
         </template>
-        <span v-if="p.last_mile" class="small">{{ p.last_mile }}<a v-if="p.last_mile_url" :href="p.last_mile_url" target="_blank" rel="noopener" data-testid="parcel-follow"> {{ t('jy.c.o.follow') }} ›</a></span>
+        <span v-if="p.last_mile" class="small">{{ p.last_mile }}<a v-if="p.last_mile_url" :href="p.last_mile_url" target="_blank" rel="noopener" data-testid="parcel-follow"> {{ t('jy.c.o.follow') }} ›</a>
+          <template v-if="p.track_status && p.track_status !== 'rejected'"> · <b>{{ trackStatusText(p.track_status) }}</b></template></span>
+        <ul v-if="p.track_events?.length" class="csteps" data-testid="parcel-courier-steps">
+          <li v-for="(e, i) in p.track_events.slice(0, 6)" :key="i"><span class="muted">{{ whenText(e.at) }}</span> {{ e.text }}<template v-if="e.place"> · {{ e.place }}</template></li>
+        </ul>
       </div>
       <div v-if="error" class="banner bad">{{ error }}</div>
       <div class="acts" data-testid="parcel-actions">
@@ -326,6 +330,7 @@ const parcelNo = (id: number) => p.value.parcels.find(x => x.id === id)?.trackin
 .code b { font-size: 30px; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
 .code small, .code span { font-size: 12px; opacity: .9; }
 .where { display: grid; gap: 3px; background: #fbf5ea; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.csteps { margin: 2px 0 0; padding-inline-start: 16px; display: grid; gap: 2px; font-size: 12px; }
 .mark { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: var(--red, var(--brand)); letter-spacing: .5px; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .act { border: 1px solid var(--red, var(--brand)); color: var(--red, var(--brand)); background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 13px; text-decoration: none; }

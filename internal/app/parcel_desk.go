@@ -618,6 +618,33 @@ func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int
 		photoID, phone)
 }
 
+// SetParcelLevel puts a member on one of the store's levels by its number,
+// or on none (0): their next quote's freight is at its price (JY13); a quote
+// given already holds (JY9).
+func (a *App) SetParcelLevel(ctx context.Context, branchID, memberID int64, level int, actor Actor) error {
+	set, err := parcelSettings(ctx, a.DB, branchID)
+	if err != nil {
+		return err
+	}
+	if level != 0 && set.level(level) == nil {
+		return ErrValidation("choose one of the store's member levels")
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE store_members SET parcel_level=$3, updated_at=now() WHERE id=$1 AND branch_id=$2`, memberID, branchID, level)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		name := ""
+		if l := set.level(level); l != nil {
+			name = l.Name
+		}
+		return audit(ctx, tx, branchID, 0, actor, "parcel.level", map[string]any{"member": memberID, "level": level, "name": name})
+	})
+}
+
 // SetParcelCOD lets a member pay when their boxes come, or stops it (Q9).
 func (a *App) SetParcelCOD(ctx context.Context, branchID, memberID int64, on bool, actor Actor) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {

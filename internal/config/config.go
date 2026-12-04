@@ -63,9 +63,12 @@ type Config struct {
 	MenuVisionModel      string
 	MenuVisionDailyLimit string
 	GoogleVisionKey      string
-	EmbedWorker          bool
-	StaticDir            string
-	PublicBaseURL        string // customer-facing origin, for order links in SMS
+	// Track17Key is the platform's 17TRACK key for the parcel stores' last
+	// mile (docs/PARCEL_DESIGN.md §20): off without one, stub in tests.
+	Track17Key    string
+	EmbedWorker   bool
+	StaticDir     string
+	PublicBaseURL string // customer-facing origin, for order links in SMS
 	// SiteURL is the company website's address (site/, SITE_URL): the
 	// platform is one organisation there and here (docs/GEO_DESIGN.md §11.2).
 	SiteURL string
@@ -228,6 +231,7 @@ func Load() Config {
 		MenuVisionModel:      env("MENU_VISION_MODEL", ""),
 		MenuVisionDailyLimit: env("MENU_VISION_DAILY_LIMIT", ""),
 		GoogleVisionKey:      env("GOOGLE_VISION_API_KEY", ""),
+		Track17Key:           env("TRACK17_KEY", ""),
 
 		VAPIDPublicKey:        env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:       env("VAPID_PRIVATE_KEY", ""),

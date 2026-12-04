@@ -36,7 +36,8 @@ async function load() {
     sf.value = { free_days: s.free_days, per_day: String(s.per_day / 100), max_days: s.max_days, quote_days: s.quote_days, cny_rate: s.cny_rate ? String(s.cny_rate / 1000) : '',
       cod: s.cod, min_parcels: s.min_parcels, min_kg: s.min_weight_g ? String(s.min_weight_g / 1000) : '',
       problem_default: s.problem_default || 'dispose', return_fee: s.return_fee ? String(s.return_fee / 100) : '', claim_days: s.claim_days || 7,
-      label_size: s.label_size || '100x100', label_name: !!s.label_name }
+      label_size: s.label_size || '100x100', label_name: !!s.label_name,
+      levels: (s.levels ?? []).map(l => ({ no: l.no, name: l.name, pct: String(l.rate_bp / 100) })) }
   } catch (e) { error.value = parcelErr(e) }
 }
 onMounted(load)
@@ -106,12 +107,14 @@ async function saveExtra() {
 const toggleLine = (ids: number[], id: number) => { const i = ids.indexOf(id); i < 0 ? ids.push(id) : ids.splice(i, 1) }
 // ---- settings ----
 const sf = ref({ free_days: 30, per_day: '', max_days: 90, quote_days: 7, cny_rate: '', cod: false, min_parcels: 0, min_kg: '',
-  problem_default: 'dispose' as 'dispose' | 'ship', return_fee: '', claim_days: 7, label_size: '100x100', label_name: false })
+  problem_default: 'dispose' as 'dispose' | 'ship', return_fee: '', claim_days: 7, label_size: '100x100', label_name: false,
+  levels: [] as { no: number; name: string; pct: string }[] })
 const saveSettings = () => run(() => put(`${parcelBase()}/settings`, {
   free_days: Number(sf.value.free_days), per_day: Math.round(Number(sf.value.per_day || 0) * 100), max_days: Number(sf.value.max_days), quote_days: Number(sf.value.quote_days),
   cny_rate: Math.round(Number(sf.value.cny_rate || 0) * 1000), cod: sf.value.cod, min_parcels: Number(sf.value.min_parcels) || 0, min_weight_g: Math.round(Number(sf.value.min_kg || 0) * 1000),
   problem_default: sf.value.problem_default, return_fee: Math.round(Number(sf.value.return_fee || 0) * 100), claim_days: Number(sf.value.claim_days) || 7,
   label_size: sf.value.label_size, label_name: sf.value.label_name,
+  levels: sf.value.levels.map(l => ({ no: l.no, name: l.name.trim(), rate_bp: Math.round(Number(l.pct || 0) * 100) })),
 }).then(() => forgetLabelSettings()))
 // a test label on the paper chosen (saved or not)
 const tryLabel = () => printLabels([sampleLabel()], sf.value.label_size)
@@ -241,6 +244,14 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
       </div>
       <label class="check"><input v-model="sf.label_name" type="checkbox" data-testid="st-label-name" />{{ t('jy.lb.name') }}</label>
       <p class="muted small">{{ t('jy.lb.name_hint') }}</p>
+      <h3>{{ t('jy.lv.title') }}</h3>
+      <p class="muted small">{{ t('jy.lv.hint') }}</p>
+      <div v-for="(l, i) in sf.levels" :key="i" class="row lvrow" data-testid="st-level">
+        <input v-model="l.name" maxlength="12" :placeholder="t('jy.lv.name')" class="grow" data-testid="st-level-name" />
+        <input v-model="l.pct" type="number" min="50" max="99.99" step="0.01" :placeholder="t('jy.lv.rate')" data-testid="st-level-rate" />
+        <button type="button" class="btn small" @click="sf.levels.splice(i, 1)">{{ t('jy.lv.remove') }}</button>
+      </div>
+      <button v-if="sf.levels.length < 3" type="button" class="btn small" data-testid="st-level-add" @click="sf.levels.push({ no: 0, name: '', pct: '' })">{{ t('jy.lv.add') }}</button>
       <button v-if="mayEdit" class="btn primary" :disabled="busy" data-testid="st-save" @click="saveSettings">{{ t('jy.s.save') }}</button>
     </section>
 
@@ -320,5 +331,7 @@ const planText = (l: ParcelLine) => l.plan.calc === 'first_extra' ? `${kg(l.plan
 .narrow { max-width: 640px; }
 .g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .warn-t { color: #a15c07; }
+.lvrow { gap: 8px; margin-bottom: 8px; align-items: center; }
+.lvrow input[type=number] { width: 120px; }
 @media (max-width: 860px) { .g2 { grid-template-columns: 1fr; } }
 </style>

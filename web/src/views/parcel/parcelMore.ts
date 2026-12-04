@@ -1,0 +1,53 @@
+// 快递集运第四批（下）的文字（docs/PARCEL_DESIGN.md §20）：会员等级价、AI 读面单、
+// 第三方轨迹。
+import { extend } from '../../i18n'
+
+extend({
+  // member levels (JY13)
+  'jy.lv.title': ['会员等级', 'Member levels'],
+  'jy.lv.hint': ['最多 3 个等级，只打运费（附加费、增值服务、仓储、保价不打）。97 就是运费 97 折。改了以后新报价才按新的，已经报过的价不变。', 'Up to three levels, for the freight only (not surcharges, extras, storage or insurance). 97 means paying 97% of the freight. A change is for new quotes; a quote given holds.'],
+  'jy.lv.name': ['等级名称', 'Level name'],
+  'jy.lv.rate': ['运费折扣（如 97）', 'Pays % of freight (such as 97)'],
+  'jy.lv.add': ['加一个等级', 'Add a level'],
+  'jy.lv.remove': ['删除', 'Remove'],
+  'jy.lv.member': ['会员等级', 'Member level'],
+  'jy.lv.none': ['没有等级', 'No level'],
+  'jy.lv.member_hint': ['改了以后这位会员下次报价按新等级，已经报过的价不变', 'Their next quote is at the new level; a quote given holds'],
+  'jy.lv.badge': ['{name} · 运费 {rate} 折', '{name} · {off}% off freight'],
+  // AI reads a label (§20)
+  'jy.lr.button': ['AI 读面单', 'Read the label'],
+  'jy.lr.title': ['AI 读面单', 'Label read by AI'],
+  'jy.lr.check': ['AI 读的可能有错：对照面单，确认是谁的再点“归到这位”。', 'AI may misread: check against the label before giving it to someone.'],
+  'jy.lr.give': ['归到这位', 'Give to them'],
+  'jy.lr.given': ['已归到 {mark}', 'Given to {mark}'],
+  'jy.lr.none': ['面单上的信息对不上本店会员，可以手动输入唛头。', 'Nothing on the label matches a member; enter the mark by hand.'],
+  'jy.lr.again': ['再读一次', 'Read again'],
+  'jy.lr.retake': ['重拍面单', 'Retake the photo'],
+  'jy.lr.other_no': ['面单上的单号是 {no}，和这件不一样，看看是不是拍错了包裹', 'The label says {no}, not this parcel’s number: is it the right parcel?'],
+  'jy.lr.r.name': ['收件人', 'Receiver'],
+  'jy.lr.r.phone': ['电话', 'Phone'],
+  'jy.lr.r.mark': ['唛头', 'Mark'],
+  'jy.lr.r.tracking': ['单号', 'Tracking no.'],
+  'jy.lr.r.courier': ['快递公司', 'Courier'],
+  'jy.lr.w.mark': ['唛头对上', 'mark matches'],
+  'jy.lr.w.phone': ['电话对上', 'phone matches'],
+  'jy.lr.w.name': ['名字对上', 'name matches'],
+  'jy.lr.k.not_label': ['这张照片不像快递面单，重拍一张', 'This does not look like a shipping label: take another photo'],
+  'jy.lr.k.unreadable': ['面单看不清，重拍一张（对准、别反光）', 'The label cannot be read: take another (straight on, no glare)'],
+  'jy.lr.f.off': ['平台还没开通图片识别，先手动输入唛头', 'Picture reading is not set up on the platform: enter the mark by hand'],
+  'jy.lr.f.limit': ['今天读面单的次数用完了，明天再试或手动输入唛头', 'Today’s label readings are used up: try tomorrow or enter the mark'],
+  'jy.lr.f.service': ['识别服务暂时出错，稍后点“再读一次”', 'The reading service failed: try “Read again” later'],
+  'jy.lr.f.refused': ['这张照片没能识别，重拍一张', 'This photo could not be read: take another'],
+  // the last mile through 17TRACK (§20)
+  'jy.tr.delivered_hint': ['快递那边显示已签收：和顾客确认后点“已送达”', 'The courier says delivered: check with the customer, then mark it delivered'],
+  'jy.tr.rejected': ['这个快递单号查不到轨迹，顾客只能点链接自己查', 'This number cannot be followed; the customer uses the link'],
+  'jy.tr.s.NotFound': ['快递还没有信息', 'No news yet'],
+  'jy.tr.s.InfoReceived': ['快递已收到信息', 'Courier has the details'],
+  'jy.tr.s.InTransit': ['派送途中', 'In transit'],
+  'jy.tr.s.Expired': ['很久没有更新', 'No update for long'],
+  'jy.tr.s.AvailableForPickup': ['到了快递网点，等你去取', 'Ready to collect'],
+  'jy.tr.s.OutForDelivery': ['正在派送', 'Out for delivery'],
+  'jy.tr.s.DeliveryFailure': ['派送没成功', 'Delivery failed'],
+  'jy.tr.s.Delivered': ['快递显示已签收', 'Delivered'],
+  'jy.tr.s.Exception': ['快递有异常', 'Problem with the courier'],
+})

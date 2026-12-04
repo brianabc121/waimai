@@ -15,7 +15,7 @@ import ScaleButton from './ScaleButton.vue'
 import { labelSettings, parcelLabel, printLabels } from './labels'
 import ParcelImportSheet from './ParcelImportSheet.vue'
 import { GOODS, PROBLEMS, goodsText, kg, myWarehouse, parcelBase, parcelStateText, pillTone, sides, staffPhoto,
-  type MarkHint, type ParcelView, type ParcelWarehouse } from '../../parcel'
+  type LabelResult, type MarkHint, type ParcelView, type ParcelWarehouse } from '../../parcel'
 
 const route = useRoute(), router = useRouter()
 const VIEWS = ['today', 'unknown', 'claims', 'forecast', 'stored', 'problem', 'all'] as const
@@ -104,14 +104,15 @@ async function save() {
 }
 
 // ---- photos: of the outside, or inside when asked ----
-const photoFor = ref<{ p: ParcelView; kind: 'outside' | 'open' } | null>(null)
+const photoFor = ref<{ p: ParcelView; kind: 'outside' | 'open' | 'label' } | null>(null)
 const photoIn = ref<HTMLInputElement>()
-function takePhoto(p: ParcelView, kind: 'outside' | 'open') { photoFor.value = { p, kind }; photoIn.value?.click() }
+function takePhoto(p: ParcelView, kind: 'outside' | 'open' | 'label') { photoFor.value = { p, kind }; photoIn.value?.click() }
 async function sendPhoto(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   const at = photoFor.value
   ;(e.target as HTMLInputElement).value = ''
   if (!file || !at) return
+  if (at.kind === 'label') return readLabel(at.p, file)
   busy.value = true; error.value = ''
   try {
     const p = await upload<ParcelView>(`${parcelBase()}/parcels/${at.p.id}/photos?kind=${at.kind}`, await shrink(file))
@@ -121,6 +122,27 @@ async function sendPhoto(e: Event) {
   } catch (err) { error.value = (err as Error).message }
   busy.value = false
 }
+
+// ---- AI reads an unclaimed parcel's label (§20): the members it may be; the person chooses ----
+const lr = ref<{ p: ParcelView; r: LabelResult } | null>(null)
+async function readLabel(p: ParcelView, file?: File) {
+  busy.value = true; error.value = ''
+  try {
+    const r = file ? await upload<LabelResult>(`${parcelBase()}/parcels/${p.id}/label`, await shrink(file))
+      : await post<LabelResult>(`${parcelBase()}/parcels/${p.id}/label?again=1`, {})
+    lr.value = { p, r }
+    void load()
+  } catch (err) { error.value = (err as Error).message }
+  busy.value = false
+}
+// the number read off the label is not this parcel's: maybe the wrong label
+const otherNo = computed(() => {
+  const no = lr.value?.r.read?.tracking.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  return no && lr.value && no !== lr.value.p.tracking.toUpperCase() ? no : ''
+})
+const giveTo = (p: ParcelView, mark: string) => act(() => post(`${parcelBase()}/parcels/${p.id}/give`, { mark })).then(() => {
+  if (!error.value) { lr.value = null; notice.value = t('jy.lr.given', { mark }) }
+})
 
 // ---- unclaimed, claims and problems ----
 async function act(fn: () => Promise<unknown>) {
@@ -233,7 +255,10 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
                       <button class="btn small primary" :disabled="busy" data-testid="desk-claim-ok" @click="claimOk(p)">{{ t('jy.d.claim_ok') }}</button>
                       <button class="btn small" :disabled="busy" @click="claimNo(p)">{{ t('jy.d.claim_no') }}</button>
                     </template>
-                    <button v-else class="btn small" :disabled="busy" data-testid="desk-give" @click="give(p)">{{ t('jy.d.give') }}</button>
+                    <template v-else>
+                      <button class="btn small" :disabled="busy" data-testid="desk-give" @click="give(p)">{{ t('jy.d.give') }}</button>
+                      <button class="btn small" :disabled="busy" data-testid="desk-read-label" @click="takePhoto(p, 'label')">{{ t('jy.lr.button') }}</button>
+                    </template>
                   </template>
                   <template v-if="p.status === 'stored' || p.status === 'problem'">
                     <button class="btn small" data-testid="desk-row-print" @click="printLabel(p)">{{ t('jy.lb.print') }}</button>
@@ -261,6 +286,33 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
           <button class="btn primary" :disabled="busy" @click="saveProblem">{{ t('jy.s.save') }}</button></div>
       </div>
     </div>
+    <div v-if="lr" class="sheet-mask" @click.self="lr = null">
+      <div class="sheet center" data-testid="label-sheet">
+        <div class="sheet-head"><b>{{ t('jy.lr.title') }} · {{ lr.p.tracking }}</b></div>
+        <div class="sheet-body">
+          <p v-if="lr.r.failed" class="bad-t" data-testid="label-failed">{{ t('jy.lr.f.' + lr.r.failed) }}</p>
+          <template v-else-if="lr.r.read">
+            <p v-if="lr.r.read.kind !== 'label'" class="warn-t">{{ t('jy.lr.k.' + lr.r.read.kind) }}</p>
+            <dl v-else class="lread" data-testid="label-read">
+              <template v-for="k in (['name', 'phone', 'mark', 'tracking', 'courier'] as const)" :key="k">
+                <template v-if="lr.r.read[k]"><dt>{{ t('jy.lr.r.' + k) }}</dt><dd>{{ lr.r.read[k] }}</dd></template>
+              </template>
+            </dl>
+            <p v-if="otherNo" class="warn-t small">{{ t('jy.lr.other_no', { no: otherNo }) }}</p>
+            <p class="muted small">{{ t('jy.lr.check') }}</p>
+            <div v-for="m in lr.r.matches" :key="m.member_id" class="lmatch" data-testid="label-match">
+              <div class="grow"><b class="mk">{{ m.mark }}</b><template v-if="m.name"> · {{ m.name }}</template><template v-if="m.phone4"> · ****{{ m.phone4 }}</template>
+                <div class="small muted">{{ m.why.map(w => t('jy.lr.w.' + w)).join(' · ') }}</div></div>
+              <button class="btn small primary" :disabled="busy" data-testid="label-give" @click="giveTo(lr.p, m.mark)">{{ t('jy.lr.give') }}</button>
+            </div>
+            <p v-if="lr.r.read.kind === 'label' && !lr.r.matches.length" class="muted">{{ t('jy.lr.none') }}</p>
+          </template>
+        </div>
+        <div class="sheet-foot row"><button class="btn" @click="lr = null">{{ t('jy.s.cancel') }}</button><span class="grow"></span>
+          <button class="btn small" :disabled="busy" @click="readLabel(lr.p)">{{ t('jy.lr.again') }}</button>
+          <button class="btn small" :disabled="busy" @click="takePhoto(lr.p, 'label')">{{ t('jy.lr.retake') }}</button></div>
+      </div>
+    </div>
     <ParcelImportSheet v-if="importing" kind="inbound" :warehouses="warehouses" @close="importing = false" @done="load()" />
   </div>
 </template>
@@ -272,6 +324,10 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
 .field .lbl { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .lwh { display: flex; align-items: center; gap: 6px; } .lwh i { color: var(--muted); font-style: normal; }
 .hints { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 10px; }
+.lread { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; }
+.lread dt { color: var(--muted); } .lread dd { margin: 0; word-break: break-all; }
+.lmatch { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.lmatch .mk { font-family: ui-monospace, Menlo, monospace; color: var(--red); }
 .saved, .acts { margin-top: 10px; }
 .pad { padding: 12px 12px 0; }
 .mono { font-family: ui-monospace, Menlo, monospace; }

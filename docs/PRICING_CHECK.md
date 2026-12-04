@@ -212,7 +212,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 
 ### 2.2f 集运单（编号 JY，“集运”的拼音；docs/PARCEL_DESIGN.md 第 10 节）
 
-快递集运第一批加的规则（JY12 和“退回卖家”是第三批加的）。集运单是订单的第三种 `kind = 'parcel'`（单号 `P-`），**没有商品行，只有系统费用行**（`line_kind = 'fee'`，`fee_kind` 是 freight 运费 / over 超限附加费 / fixed 每票固定费 / extra 增值服务 / storage 仓储超期 / insurance 保价）。**计价引擎不加阶段**：运费由纯函数 `pricing.Freight` 按箱子和线路价目算出来，写成费用行，之后照样走 `loadMoney → choosePromo → priceMoney → saveMoney` 和 `pricing.Price`；`App.CheckOrderMoney` 对集运单另外调 `checkParcelOrder`（`parcel_check.go`），用每行存下的快照（`order_items.fee_calc`：箱子、线路价目、天数、申报价值）重算一遍，必须一分不差。
+快递集运第一批加的规则（JY12 和“退回卖家”是第三批加的，JY13 是第四批加的）。集运单是订单的第三种 `kind = 'parcel'`（单号 `P-`），**没有商品行，只有系统费用行**（`line_kind = 'fee'`，`fee_kind` 是 freight 运费 / over 超限附加费 / fixed 每票固定费 / extra 增值服务 / storage 仓储超期 / insurance 保价）。**计价引擎不加阶段**：运费由纯函数 `pricing.Freight` 按箱子和线路价目算出来，写成费用行，之后照样走 `loadMoney → choosePromo → priceMoney → saveMoney` 和 `pricing.Price`；`App.CheckOrderMoney` 对集运单另外调 `checkParcelOrder`（`parcel_check.go`），用每行存下的快照（`order_items.fee_calc`：箱子、线路价目、天数、申报价值）重算一遍，必须一分不差。
 
 | 编号 | 规则 |
 |---|---|
@@ -228,6 +228,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | JY10 | **活动和券**：活动多一个范围 `parcel`（集运活动：满减、打折、免上门费，可以限线路），只给集运单；券的适用订单加“集运单”（`coupon_batches.order_kinds` 含 `parcel`，K3），商品券、服务券不上集运单，集运券不上别的单。门槛和折扣按全部费用行合计，**不含上门费**；免配送费类的活动、券对集运单就是免上门费。付款时按报价时挑好的活动（`parcelPayPolicy`），券在付款页选 |
 | JY11 | **费用按种类**：集运单不收包装费、不收服务费；送货上门的上门费 = 送货地址所在配送区的配送费（不计税、不进门槛，和上门服务 G7 一样）；自提点上门费为 0。税按门店设置，**目的国关税不进订单** |
 | JY12 | **理赔建议金额**（`pricing.ClaimSuggest`，快递集运第三批）：保价的 = 出问题的包裹申报价值之和（人民币，按报价时保价那行用的汇率换成门店币种，四舍五入到分）；没保价的 = 这票全部运费行之和 × 线路快照的赔付倍数，再不超过申报价值；没填申报价值（0）就不封顶。没指定包裹（整票丢失）算这票全部包裹。商家可以赔别的金额，但要写理由。**赔付不改订单金额**：费用行、应付、退款记录都不动；赔进余额是新凭证 `claim_credit`（BALANCE_CHECK.md W26、W27），线下赔的只记在赔付单上；丢件的单另外可以照常按商品退款；还没付款（到付）的丢件单赔了就取消（不再收钱）。对账“赔付支出”= 当天赔进余额的 + 线下赔的，现金那份和“余额改现金”从钱箱出（`claims_out`）。`checkParcelOrder` 用赔付单存下的计算依据（`suggest_calc`）按 JY12 重算建议金额，必须一分不差 |
+| JY13 | **会员等级价**（`pricing.LevelFreight`，快递集运第四批）：门店最多设 3 个等级（名称 + 比例，比例 50%–99.99%，存成万分比 5000–9999），店员给会员设等级；运费行 = 按线路算出的运费（JY1–JY5）× 等级比例 ÷ 10000，四舍五入到分，只取整一次。**只打运费行**：超限附加费、每票固定费、增值服务、仓储、保价、上门费都不打；打完的运费行就是这票的价，活动和券的门槛按它算（等级价不是活动，可以和集运活动、券一起用）。报价时的等级、比例和原价写进快照（`fee_calc` 的 `level`、`level_bp`、`list_freight`），之后改会员等级、改等级比例都不影响已给的报价（JY9）；换线路、过期重新报价按那时的等级重算；门店删了这个等级就按原价。`checkParcelOrder` 先按箱子重算原价，必须等于 `list_freight`，再按 `level_bp` 重算运费行，必须一分不差；比例不在 5000–9999 也报错 |
 
 付款（`parcel_pay.go`）：先用券、再用店铺余额和储值（只扣应付的，走现有 `stored_spend`），剩下的转账（店员确认收到才算已付）或到付（门店开了、对这位会员开了才行；送货上门骑手代收、自提点取件时收，可以抹零，走现有 P 规则）。发出前付清的记 `payment_method = 'prepaid'`，取消时余额、储值自己退回，现金、转账那份按多收退给顾客（P6）。余额、储值的记账见 BALANCE_CHECK.md 样例 B-S21，没有新凭证种类。
 
@@ -272,6 +273,7 @@ R 这一组是最重要的：任何一条改金额的路径如果绕开了 `load
 | 33 | 课程名额（服务第四批，规则 G9、BK6，BALANCE_CHECK.md W23–W25）：按周排课、老师和教室和预约互相挡、课程不能按时段约（`CLASS_BY_SESSION`）、网上名额用完排候补、店员加人、同一人不能约两次、按时取消第一位候补自动补上（网上候补要有网上名额）、加名额补候补、换老师、两人抢最后一个名额、店里取消整节课、迟取消、过了候补截止关闭并通知、签到、没来的都记缺课、撤销缺课、课包结账（扣次和撤销按 W25 记账）、退卡把扣次算作已用（e2e `classes.cjs`） | 样例 S53；`TestPricingCheckSamples`（S53）、`TestPricingCheckSamplesStaffAndCards`、`TestPricingSampleS53_ClassPack`、`TestBalanceSampleClassForfeit`、`TestClassSeats`、`TestClassUnderWay`、`TestClassLateAndWaitCut`、`TestClassForfeitCheckCatchesTampering` |
 | 34 | 集运单（快递集运第一批，规则 JY1–JY11、K3、P6）：开通和唛头、预报、入库（称重、无主件、认领）、申请打包（增值服务、保价、仓储算到当天）、打包报价（每箱进位、超长附加费、只收做了的增值服务）、集运券和集运活动（限线路，商品券不上集运单、商品活动不串）、余额和储值 + 转账、店员确认转账、换线路、线路改价报价不变、过期重新报价、到付（骑手门口收、自提点取件时收并抹零）、发出前取消退回、出批次、整批轨迹、到货、取件码核销；改坏费用行能被检查抓到（e2e `parcel.cjs`） | 样例 S54–S57；`TestFreight`、`TestPricingCheckSamplesParcel`、`TestParcelFlow`、`TestParcelQuoteHolds`、`TestParcelCashOnDelivery`、`TestParcelCancelAndPayAtPoint`、`TestParcelCheckCatches`、`TestCouponBatchParcelKinds`；余额 B-S21 `TestBalanceSampleParcelStored` |
 | 35 | 集运售后（快递集运第三批，规则 JY6、JY7、JY12，BALANCE_CHECK.md W26、W27）：问题件顾客自己选（照常寄出、弃件，违禁的不能照常寄出）、7 天没选按店铺默认、到期前提醒、放太久提醒后弃件；退回卖家（只有退回费和仓储两行、没有活动券、过期没付自动取消并回到问题件、店员填快递单号寄回）；理赔（整票丢失、破损、少件，建议金额，赔进余额或线下赔，不按建议或不赔要写理由，撤回申请，余额改现金和超额拒绝，到付的丢件单赔了就取消，已付的丢件单照常按商品退款）；收件人证件（加密、查看留痕、90 天后和取消时删除）；入库合并推送；平台巡检和下架线路 | 样例 S58、B-S22；`TestPricingCheckSamplesParcelAftersale`、`TestParcelProblems`、`TestParcelKeptTooLong`、`TestParcelReturn`、`TestParcelClaims`、`TestParcelLostUnpaid`、`TestParcelReceiverID`、`TestParcelMergedNews`、`TestParcelWatch`、`TestBalanceSampleParcelClaim`（e2e `parcelaftersale.cjs`） |
+| 36 | 集运会员等级价（快递集运第四批，规则 JY13、JY9）：门店设等级（名称去空格、最多 3 个、不能重名、比例 50%–99.99%）、店员给会员设等级、顾客看到自己的等级；预估和报价都按等级价、运费行写明“VIP 97折”；报价后改等级报价不变；换线路按新等级；门店删掉等级回到原价；改坏比例或原价能被检查抓到 | 样例 S59；`TestPricingCheckSamplesParcelLevel`、`TestParcelLevelPrice` |
 
 ---
 
@@ -934,6 +936,17 @@ S54 那一票：运费 **1,260.00**，两个包裹申报 ¥500.00、¥300.00，�
 
 S54–S57 的每个数都另用一个独立的小脚本（不调程序）复核过，一分不差。
 S58 的每个数也另用一个独立的小脚本复核过，一分不差。
+
+### S59 会员等级价（`TestPricingCheckSamplesParcelLevel`、真库测试 `TestParcelLevelPrice`，规则 JY1、JY4、JY13，样例集运门店，门店设 VIP 97%、SVIP 90%）
+
+- (a) 海运普货一箱 40 × 30 × 30 cm，实重 10.30 kg：体积重 36,000 × 1000 ÷ 6000 = 6,000 g，取大 10,300 → 进位 **10,500 g**，落在“到 30 kg”：10,500 × 85.00 ÷ 1000 = **892.50**；VIP：892.50 × 9700 ÷ 10000 = 865.725 → 四舍五入 **865.73**（便宜 26.77）；运费行写“VIP 97折”
+- 报价后会员升成 SVIP：报价不变，仍 **865.73**（JY9）
+- 改成空运普货（这时是 SVIP）：同一箱 10,500 g，300.00 + (10,500 − 1,000) ÷ 500 × 120.00 = 300.00 + 19 × 120.00 = 2,580.00；SVIP 2,580.00 × 90% = **2,322.00**
+- 门店删掉 SVIP 再改回海运普货：没有等级，按原价 **892.50**
+- (b) S54 那一箱走空运普货，运费 1,260.00，SVIP：1,260.00 × 90% = **1,134.00**；加固 50.00、拍照 40.00、仓储 20.00、保价 120.00 都不打折；合计 1,134.00 + 50.00 + 40.00 + 20.00 + 120.00 = **1,364.00**
+- (c) 比例 0（没等级）和 10000 就是原价；超过 10000 报错
+
+S59 的每个数也另用一个独立的小脚本复核过，一分不差。
 
 S31、S34 的引擎部分（S31 下单和换活动、S34 两杯和三杯）也写进了 `TestPricingCheckSamples`；S31–S34 的每个数都另用一个独立的小脚本（不调程序，按同样的分摊规矩）复核过，一分不差。
 

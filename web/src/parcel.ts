@@ -10,6 +10,7 @@ import './views/parcel/parcelStrings'
 import './views/parcel/parcelMarket'
 import './views/parcel/parcelAftersale'
 import './views/parcel/parcelTools'
+import './views/parcel/parcelMore'
 
 export interface Tier { upto_g: number; per_kg: number }
 export interface LinePlan {
@@ -26,7 +27,13 @@ export interface ParcelSettings { free_days: number; per_day: number; max_days: 
   // after sale (§4.9, §5.7): a problem nobody decided on is dispose(d) or ship(ped); sending one back costs return_fee a parcel; claims within claim_days
   problem_default: 'dispose' | 'ship'; return_fee: number; claim_days: number
   // labels (§19): the paper (width x height, mm) and whether the customer's name is printed
-  label_size: string; label_name: boolean }
+  label_size: string; label_name: boolean
+  // member levels (会员等级价, JY13): up to three, each with its share of the freight (9700 = 97%)
+  levels: ParcelLevel[] }
+export interface ParcelLevel { no: number; name: string; rate_bp: number }
+// 9700 → "97", 9750 → "97.5", 9000 → "9": the Chinese way of saying a discount (97折)
+export const levelRate = (bp: number) => bp % 1000 === 0 ? String(bp / 1000) : String(bp / 100)
+export const levelText = (l: ParcelLevel) => t('jy.lv.badge', { name: l.name, rate: levelRate(l.rate_bp), off: String((10000 - l.rate_bp) / 100) })
 export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
 export interface ParcelLine {
   id: number; warehouse_id: number; warehouse_name: string; name: string; name_en: string; mode: string
@@ -55,7 +62,7 @@ export interface ParcelExtra { id: number; name: string; name_en: string; price:
 export interface ParcelPoint { id: number; name: string; address: string; lat: number | null; lng: number | null; hours: string; phone: string; keep_days: number; active: boolean; sort: number }
 
 export interface ParcelAddress { warehouse_id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; full: string }
-export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: ParcelAddress[] }
+export interface ParcelMe { mark: string; no: number; cod: boolean; addresses: ParcelAddress[]; level: ParcelLevel | null }
 export interface ParcelStoreInfo {
   slug: string; name: string; currency: string; free_days: number; per_day: number; max_days: number; quote_days: number
   insurable: boolean; min_parcels: number; min_weight_g: number; lines: ParcelLine[]; extras: ParcelExtra[]; points: ParcelPoint[]; me: ParcelMe | null
@@ -97,14 +104,19 @@ export interface ParcelInfo {
   requested_at: string; storage_to: string; quoted_at: string | null; quote_until: string | null; committed_at: string | null
   pay_claim: ParcelPayClaim | null; packed_at: string | null; departed_at: string | null; arrived_at: string | null
   batch_id: number; batch_no: string; pickup_code: string; last_mile: string; last_mile_url: string
+  // the last mile's courier through 17TRACK (§20): its status (rejected: cannot be followed), its steps newest first
+  track_status: string; track_events: TrackEvent[]; track_checked_at: string | null
   boxes: ParcelBox[]; parcels: ParcelView[]; events: ParcelEvent[]; cod: boolean
   // the claim being handled or paid, else the last decided; claim_open: one may be asked for now
   claim: ParcelClaim | null; claim_open: boolean
   // the receiver's ID was given (read apart by the store), or deleted
   has_id: boolean; id_deleted: boolean
-  // the store's member (the store only)
-  member_id?: number
+  // the store's member (the store only); the number of their member level now (0: none)
+  member_id?: number; level: number
 }
+export interface TrackEvent { at: string; text: string; place?: string }
+// a courier's status from 17TRACK in words, or the code itself
+export const trackStatusText = (s: string) => has('jy.tr.s.' + s) ? t('jy.tr.s.' + s) : s
 export interface ReturnTo { name: string; phone: string; address: string }
 export interface ReceiverID { name: string; no: string }
 // ParcelClaim is a claim (理赔, §5.7): suggested by JY12, paid into the balance or outside the system, or refused
@@ -131,6 +143,9 @@ export interface ParcelBatch {
   orders?: BatchOrder[]; events?: ParcelEvent[]
 }
 export interface MarkHint { member_id: number; mark: string; name: string; phone4: string }
+// AI read an unclaimed parcel's label (§20): what it copied, the members it may be (why: mark, phone, name), or why it could not
+export interface LabelRead { kind: 'label' | 'not_label' | 'unreadable'; name: string; phone: string; mark: string; tracking: string; courier: string; model?: string }
+export interface LabelResult { photo_id: number; read: LabelRead | null; matches: (MarkHint & { why: string[] })[]; failed?: 'off' | 'limit' | 'service' | 'refused' }
 
 // the store's parcel API
 export const parcelBase = () => `/merchant/branches/${session.branchId}/parcel`

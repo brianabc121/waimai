@@ -97,6 +97,8 @@ type App struct {
 	// is the optional second reading that prices are compared with.
 	MenuReader   MenuReader
 	PriceChecker PriceChecker
+	// track follows the parcel stores' last mile (17TRACK); nil without a key.
+	track trackClient
 	// gateway is the model service every model call goes through.
 	gateway *modelGateway
 	// indexing tells Google's Indexing API about jobs (seo_notify.go); nil

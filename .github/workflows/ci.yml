@@ -227,6 +227,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/parcelaftersale.cjs
       - name: "Parcel tools (集运提效): the owner picks 100 × 150 label paper and prints a test label, adds someone from a partner warehouse (marks only); they see marks without names on the desk, import the partner's Excel sheet (forecast, by the mark, unclaimed with a photo link, one without a weight left out) and print a label with the mark and no name; the owner imports an upstream line's batch steps"
         run: node -r ./e2e/patient-login.cjs e2e/parceltools.cjs
+      - name: "Parcel levels and labels (会员等级价、AI 读面单): the owner sets VIP at 97% of the freight and puts a new customer on it; the quote's freight is 989.40 (1,020.00 at 97%) and says VIP 97折, the customer sees their level; at the desk an unclaimed parcel's label is read (first too blurry, then the mark) and given to the member found"
+        run: node -r ./e2e/patient-login.cjs e2e/parcelmore.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

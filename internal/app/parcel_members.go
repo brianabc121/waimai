@@ -52,6 +52,9 @@ type ParcelMe struct {
 	// COD: the store lets this member pay when the boxes come (到付).
 	COD       bool            `json:"cod"`
 	Addresses []ParcelAddress `json:"addresses"`
+	// Level is the member level the store put them on (JY13): its freight
+	// price. nil: none.
+	Level *ParcelLevel `json:"level"`
 }
 
 // ParcelStoreInfo is a parcel store as its customers see it (§4.2).
@@ -129,7 +132,8 @@ func meOf(ctx context.Context, q Querier, b *Branch, br *Brand, m *Member) (*Par
 		return nil, err
 	}
 	me := &ParcelMe{memberID: m.ID, Mark: marks[m.ID], No: m.No, Addresses: []ParcelAddress{}}
-	if err := q.QueryRow(ctx, `SELECT parcel_cod FROM store_members WHERE id=$1`, m.ID).Scan(&me.COD); err != nil {
+	var level int
+	if err := q.QueryRow(ctx, `SELECT parcel_cod, parcel_level FROM store_members WHERE id=$1`, m.ID).Scan(&me.COD, &level); err != nil {
 		return nil, err
 	}
 	set, err := parcelSettings(ctx, q, b.ID)
@@ -137,6 +141,7 @@ func meOf(ctx context.Context, q Querier, b *Branch, br *Brand, m *Member) (*Par
 		return nil, err
 	}
 	me.COD = me.COD && set.COD
+	me.Level = set.level(level)
 	ws, err := warehousesOf(ctx, q, b.ID, true)
 	if err != nil {
 		return nil, err
@@ -829,6 +834,10 @@ func (a *App) EstimateParcels(ctx context.Context, slug, try, phone string, parc
 	if err != nil {
 		return nil, err
 	}
+	lv, err := memberLevel(ctx, a.DB, &set, m.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []ParcelEstimate{}
 	for _, l := range lines {
 		e := ParcelEstimate{LineID: l.ID, Takes: true}
@@ -851,6 +860,12 @@ func (a *App) EstimateParcels(ctx context.Context, slug, try, phone string, parc
 			e.Problem = "too_large"
 		} else {
 			e.ChargeG, e.Freight = r.ChargeG, r.Freight
+			if lv != nil {
+				// the member's level's price (JY13)
+				if e.Freight, err = pricing.LevelFreight(r.Freight, lv.RateBP); err != nil {
+					return nil, err
+				}
+			}
 		}
 		e.Fixed = l.FixedFee
 		e.Storage = int64(pricing.StorageDays(days, set.FreeDays)) * set.PerDay
