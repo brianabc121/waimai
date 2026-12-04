@@ -1,0 +1,263 @@
+<script setup lang="ts">
+// One shipment in the back office (docs/PARCEL_DESIGN.md §5.4–§5.5): who and
+// how they get it, the parcels with their shelves (the pick list), packing
+// into boxes (weights and sides; the server prices them and quotes), the
+// charges, and the buttons of its state: another line, a new quote, the
+// transfer to check, taking payment here, a step on the way, a courier for
+// the last mile, cancelling.
+import { computed, ref, watch } from 'vue'
+import { get, post, put, upload } from '../../api'
+import { money, pick, t, whenText } from '../../i18n'
+import { shrink } from '../../photo'
+import { can } from '../../session'
+import type { Order, PayOptions } from '../../types'
+import TotalsTable from '../TotalsTable.vue'
+import { NODES, extraName, goodsText, kg, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, type ParcelLine } from '../../parcel'
+
+const props = defineProps<{ id: number; lines: ParcelLine[] }>()
+const emit = defineEmits<{ changed: [o: Order]; close: [] }>()
+const o = ref<Order | null>(null), error = ref(''), busy = ref(false), notice = ref('')
+async function load() {
+  try { o.value = await get<Order>(`${parcelBase()}/shipments/${props.id}`); error.value = ''; resetPack() } catch (e) { error.value = (e as Error).message }
+}
+watch(() => props.id, () => { o.value = null; void load() }, { immediate: true })
+const p = computed(() => o.value?.parcel ?? null)
+const m = (v: number) => money(v, o.value?.currency ?? 'PHP')
+const fees = computed(() => (o.value?.items ?? []).filter(i => i.line_kind === 'fee' && i.prep_status !== 'cancelled'))
+const unpaid = computed(() => !!p.value && p.value.status === 'quoted' && !p.value.committed_at)
+const packable = computed(() => !!p.value && (p.value.status === 'requested' || unpaid.value) && o.value?.acceptance_status === 'accepted')
+const cancellable = computed(() => !!p.value && ['requested', 'quoted'].includes(p.value.status) && o.value?.payment_status !== 'paid')
+const atPoint = computed(() => o.value?.service_type === 'pickup')
+
+async function act(path: string, body: unknown = {}, done = t('jy.o.saved')) {
+  if (!o.value) return
+  busy.value = true; error.value = ''; notice.value = ''
+  try {
+    o.value = await post<Order>(`${parcelBase()}/shipments/${o.value.id}/${path}`, body)
+    notice.value = done
+    resetPack()
+    emit('changed', o.value)
+  } catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
+
+// ---- packing: the boxes, and the extras done ----
+interface BoxRow { kg: string; l: string; w: string; h: string }
+const boxes = ref<BoxRow[]>([]), done = ref<number[]>([])
+function resetPack() {
+  const b = p.value?.boxes ?? []
+  boxes.value = b.length ? b.map(x => ({ kg: String(x.weight_g / 1000), l: String(x.l), w: String(x.w), h: String(x.h) })) : [{ kg: '', l: '', w: '', h: '' }]
+  done.value = (p.value?.extras ?? []).filter(x => x.done || !p.value?.packed_at).map(x => x.id)
+}
+const boxOK = (b: BoxRow) => Number(b.kg) > 0 && Number(b.l) > 0 && Number(b.w) > 0 && Number(b.h) > 0
+const canPack = computed(() => boxes.value.length > 0 && boxes.value.every(boxOK) && !busy.value)
+const toggleDone = (id: number) => { const i = done.value.indexOf(id); i < 0 ? done.value.push(id) : done.value.splice(i, 1) }
+const pack = () => act('pack', {
+  boxes: boxes.value.map(b => ({ weight_g: Math.round(Number(b.kg) * 1000), l: Math.ceil(Number(b.l)), w: Math.ceil(Number(b.w)), h: Math.ceil(Number(b.h)) })),
+  done: done.value, expected_version: o.value?.version ?? 0,
+})
+
+// ---- another line, a new quote, cancelling ----
+const lineTo = ref(0)
+const otherLines = computed(() => props.lines.filter(l => l.active && l.id !== p.value?.line_id))
+function changeLine() { if (lineTo.value) void act('line', { line_id: lineTo.value }) }
+function cancel() {
+  const reason = prompt(t('jy.o.cancel_reason'), '')
+  if (reason !== null) void act('cancel', { reason })
+}
+
+// ---- money: the transfer the customer says they made, or paid here ----
+const pay = ref({ type: 'cash', channel_id: 0, note: '' }), payOpts = ref<PayOptions | null>(null)
+watch(unpaid, async on => {
+  if (on && !payOpts.value && o.value) payOpts.value = await get<PayOptions>(`/merchant/branches/${o.value.branch_id}/pay-options`).catch(() => null)
+}, { immediate: true })
+const takePay = () => act('pay', { type: pay.value.type, channel_id: pay.value.type === 'online' ? pay.value.channel_id : 0, note: pay.value.note.trim(), expected_total: o.value?.totals.total })
+const mayPickup = computed(() => can('parcel.pickup', 'pickup_point'))
+const mayLines = computed(() => can('parcel.lines'))
+async function setCod(on: boolean) {
+  if (!p.value?.member_id) return
+  busy.value = true; error.value = ''
+  try { await put(`${parcelBase()}/members/${p.value.member_id}/cod`, { on }); await load() } catch (e) { error.value = (e as Error).message }
+  busy.value = false
+}
+
+// ---- a step on the way, a courier at the end ----
+const step = ref({ node: 'note', note: '' })
+const addStep = () => act('step', { node: step.value.node, note: step.value.note.trim() }).then(() => { step.value.note = '' })
+const courier = ref({ no: '', url: '' })
+const sendCourier = () => act('courier', { no: courier.value.no.trim(), url: courier.value.url.trim() })
+const waitingDelivery = computed(() => o.value?.service_type === 'delivery' && ['awaiting_rider', 'awaiting_handoff', 'arrived'].includes(o.value.fulfillment_status ?? '') && p.value?.status === 'arrived')
+
+// ---- a photo of a box ----
+const photoBox = ref(0), photoIn = ref<HTMLInputElement>()
+function boxPhoto(id: number) { photoBox.value = id; photoIn.value?.click() }
+async function sendPhoto(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  ;(e.target as HTMLInputElement).value = ''
+  if (!file || !photoBox.value) return
+  busy.value = true; error.value = ''
+  try { await upload(`${parcelBase()}/boxes/${photoBox.value}/photos`, await shrink(file)); await load() } catch (err) { error.value = (err as Error).message }
+  busy.value = false
+}
+const how = computed(() => !o.value ? '' : atPoint.value ? (p.value?.point?.name ?? t('jy.how.pickup')) : [o.value.address_line, o.value.address_unit].filter(Boolean).join(' · '))
+const tz = computed(() => o.value?.timezone)
+</script>
+
+<template>
+  <aside class="ox-panel panel" data-testid="parcel-panel">
+    <div v-if="error" class="banner bad" data-testid="panel-error">{{ error }}</div>
+    <div v-if="!o" class="muted">{{ t('loading') }}</div>
+    <template v-else-if="p">
+      <div class="row between">
+        <h2 class="no">{{ o.public_no }} <span class="ox-pill" :class="p.expired ? 'bad' : p.status === 'cancelled' ? 'bad' : 'info'" data-testid="panel-state">{{ t(p.expired ? 'jy.ss.expired' : 'jy.ss.' + p.status) }}</span></h2>
+        <button class="btn link" :aria-label="t('close')" @click="emit('close')">×</button>
+      </div>
+      <div class="small"><b>{{ p.mark }}</b> {{ o.customer_name }} · {{ o.contact_phone || o.customer_phone }}</div>
+      <div class="small muted">{{ t(atPoint ? 'jy.how.pickup' : 'jy.how.delivery') }} · {{ how }}</div>
+      <div class="small muted">{{ t('jy.line') }}: {{ lineName(p.line) }}<template v-if="p.batch_no"> · {{ t('jy.o.batch', { no: p.batch_no }) }}</template></div>
+      <div v-if="p.pickup_code" class="small">{{ t('jy.pickup_code') }} <b class="code">{{ p.pickup_code }}</b></div>
+      <div v-if="p.last_mile" class="small">{{ t('jy.o.last_mile', { no: p.last_mile }) }}</div>
+      <div v-if="p.note" class="small">“{{ p.note }}”</div>
+      <div v-if="o.staff_note" class="small muted">{{ o.staff_note }}</div>
+      <div v-if="notice" class="banner ok">{{ notice }}</div>
+
+      <!-- the pick list -->
+      <h3>{{ t('jy.o.pick') }} · {{ t('jy.parcels_n', { n: p.parcels.length }) }}</h3>
+      <table class="data compact">
+        <tbody>
+          <tr v-for="x in p.parcels" :key="x.id">
+            <td><b>{{ x.shelf || '—' }}</b></td>
+            <td class="mono">…{{ x.tracking.slice(-6) }}</td>
+            <td>{{ kg(x.weight_g) }}<div v-if="x.l" class="muted small">{{ sides(x) }}</div></td>
+            <td class="small">{{ x.goods }}<template v-if="x.goods_type"> · {{ goodsText(x.goods_type) }}</template></td>
+            <td><a v-for="ph in x.photos" :key="ph.id" :href="staffPhoto(ph.id)" target="_blank" rel="noopener"><img class="thumb" :src="staffPhoto(ph.id)" alt="" loading="lazy" /></a></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- packing -->
+      <section v-if="packable" class="pack" data-testid="pack-form">
+        <h3>{{ t('jy.o.pack') }}</h3>
+        <div v-for="(b, i) in boxes" :key="i" class="boxrow" data-testid="pack-box">
+          <span class="bn">{{ t('jy.o.box_n', { n: i + 1 }) }}</span>
+          <input v-model="b.kg" type="number" min="0.001" step="0.001" inputmode="decimal" :placeholder="'kg'" :aria-label="t('jy.d.kg')" data-f="kg" />
+          <input v-model="b.l" type="number" min="1" max="1000" inputmode="numeric" placeholder="L" aria-label="L" data-f="l" />
+          <input v-model="b.w" type="number" min="1" max="1000" inputmode="numeric" placeholder="W" aria-label="W" data-f="w" />
+          <input v-model="b.h" type="number" min="1" max="1000" inputmode="numeric" placeholder="H" aria-label="H" data-f="h" />
+          <button v-if="boxes.length > 1" class="btn link" :aria-label="t('delete')" @click="boxes.splice(i, 1)">×</button>
+        </div>
+        <button class="btn small" data-testid="pack-add-box" @click="boxes.push({ kg: '', l: '', w: '', h: '' })">+ {{ t('jy.o.add_box') }}</button>
+        <template v-if="p.extras.length">
+          <div class="muted small top">{{ t('jy.o.extras_done') }}</div>
+          <label v-for="x in p.extras" :key="x.id" class="check"><input type="checkbox" :checked="done.includes(x.id)" @change="toggleDone(x.id)" />
+            {{ extraName(x) }} · {{ m(x.price) }} {{ perText(x.per) }}</label>
+        </template>
+        <button class="btn primary block top" :disabled="!canPack" data-testid="pack-quote" @click="pack">{{ t(p.packed_at ? 'jy.o.requote_pack' : 'jy.o.quote') }}</button>
+      </section>
+
+      <!-- the boxes -->
+      <template v-if="p.boxes.length">
+        <h3>{{ t('jy.o.boxes') }} · {{ t('jy.boxes_n', { n: p.boxes.length }) }}</h3>
+        <table class="data compact">
+          <tbody>
+            <tr v-for="b in p.boxes" :key="b.id" data-testid="panel-box">
+              <td class="mono">{{ b.code }}</td>
+              <td>{{ kg(b.weight_g) }} · {{ sides(b) }}<div class="muted small">{{ t('jy.volume_g') }} {{ kg(b.volume_g) }} · {{ t('jy.charge_g') }} {{ kg(b.charge_g) }}<template v-if="b.over"> · <b>{{ t('jy.over') }}</b></template></div></td>
+              <td class="small">{{ b.shelf }}<template v-if="b.loaded_at"> ✓</template></td>
+              <td class="nowrap"><img v-for="ph in b.photos" :key="ph" class="thumb" :src="staffPhoto(ph)" alt="" loading="lazy" />
+                <button class="btn small" :disabled="busy" @click="boxPhoto(b.id)">{{ t('jy.o.box_photo') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
+      <input ref="photoIn" type="file" accept="image/*" capture="environment" hidden @change="sendPhoto" />
+
+      <!-- the charges -->
+      <template v-if="fees.length">
+        <h3>{{ t('jy.o.money') }}</h3>
+        <div v-for="it in fees" :key="it.id" class="feel" data-testid="panel-fee"><span>{{ pick(it.name, it.name_en) }}<template v-if="it.qty > 1"> · {{ m(it.unit_price) }} × {{ it.qty }}</template></span><b>{{ m(it.line_total) }}</b></div>
+        <TotalsTable :totals="o.totals" :currency="o.currency" :delivery="o.service_type === 'delivery'" :discounts="o.discounts" :credit-paid="o.credit_paid" :sub-label="t('jy.subtotal')" />
+        <div v-if="p.quoted_at" class="muted small">{{ t('jy.o.quoted_at', { time: whenText(p.quoted_at, tz), until: p.quote_until ? whenText(p.quote_until, tz) : '' }) }}</div>
+        <div class="small">{{ t(o.payment_status) }}<template v-if="p.cod && !p.committed_at"> · {{ t('jy.o.pay_cod') }}</template></div>
+      </template>
+
+      <!-- the transfer the customer says they made -->
+      <div v-if="p.pay_claim && mayPickup" class="banner warn" data-testid="panel-claim">
+        {{ t('jy.o.claim', { amount: m(p.pay_claim.amount), method: p.pay_claim.method, ref: p.pay_claim.ref || '—' }) }}
+        <div class="row top-s"><button class="btn small primary" :disabled="busy" data-testid="claim-ok" @click="act('confirm-pay', { ok: true })">{{ t('jy.o.claim_ok') }}</button>
+          <button class="btn small" :disabled="busy" @click="act('confirm-pay', { ok: false })">{{ t('jy.o.claim_no') }}</button></div>
+      </div>
+
+      <!-- paid here -->
+      <section v-if="unpaid && !p.expired && mayPickup && !p.pay_claim" class="sub" data-testid="panel-pay">
+        <h3>{{ t('jy.o.take_pay') }}</h3>
+        <div class="row wrap">
+          <select v-model="pay.type" data-testid="pay-type">
+            <option v-if="payOpts?.cash !== false" value="cash">{{ t('jy.a.cash') }}</option>
+            <option v-if="payOpts?.card" value="card">{{ t('jy.a.card') }}</option>
+            <option v-if="payOpts?.channels.length" value="online">{{ t('jy.a.online') }}</option>
+            <option value="cod">{{ t('jy.o.pay_cod') }}</option>
+          </select>
+          <select v-if="pay.type === 'online'" v-model.number="pay.channel_id"><option v-for="c in payOpts?.channels ?? []" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+          <input v-model="pay.note" maxlength="200" :placeholder="t('jy.o.pay_note')" class="grow" />
+          <button class="btn primary" :disabled="busy || (pay.type === 'online' && !pay.channel_id)" data-testid="pay-take" @click="takePay">{{ t('jy.o.take_pay') }} {{ m(o.totals.total - (o.credit_paid ?? 0)) }}</button>
+        </div>
+      </section>
+      <label v-if="mayLines && p.member_id && p.status !== 'cancelled'" class="check top" :title="t('jy.o.member_cod_hint')">
+        <input type="checkbox" :checked="p.cod" :disabled="busy" data-testid="member-cod" @change="setCod(($event.target as HTMLInputElement).checked)" />{{ t('jy.o.member_cod') }}</label>
+
+      <!-- another line, a new quote, cancelling -->
+      <div v-if="packable || cancellable" class="row wrap top">
+        <template v-if="packable && otherLines.length">
+          <select v-model.number="lineTo" data-testid="line-to"><option :value="0">{{ t('jy.o.change_line') }}…</option>
+            <option v-for="l in otherLines" :key="l.id" :value="l.id">{{ lineName(l) }}</option></select>
+          <button class="btn small" :disabled="!lineTo || busy" data-testid="line-change" @click="changeLine">{{ t('jy.o.change_line') }}</button>
+        </template>
+        <button v-if="p.expired" class="btn small primary" :disabled="busy" data-testid="requote" @click="act('requote')">{{ t('jy.o.requote') }}</button>
+        <span class="grow"></span>
+        <button v-if="cancellable" class="btn small danger" :disabled="busy" data-testid="ship-cancel" @click="cancel">{{ t('jy.o.cancel') }}</button>
+      </div>
+
+      <!-- on the way -->
+      <section v-if="['ready', 'departed'].includes(p.status) && can('parcel.batch')" class="sub">
+        <h3>{{ t('jy.o.step') }}</h3>
+        <div class="row wrap"><select v-model="step.node"><option v-for="n in NODES" :key="n" :value="n">{{ nodeText(n) }}</option></select>
+          <input v-model="step.note" maxlength="200" :placeholder="t('jy.o.step_note')" class="grow" />
+          <button class="btn small" :disabled="busy" @click="addStep">{{ t('jy.b.post') }}</button></div>
+      </section>
+      <section v-if="waitingDelivery && mayPickup" class="sub">
+        <p class="muted small">{{ t('jy.o.rider_hint') }}</p>
+        <template v-if="!p.last_mile">
+          <h3>{{ t('jy.o.courier') }}</h3>
+          <div class="row wrap"><input v-model="courier.no" maxlength="60" :placeholder="t('jy.o.courier_no')" />
+            <input v-model="courier.url" maxlength="300" :placeholder="t('jy.o.courier_url')" class="grow" />
+            <button class="btn small" :disabled="busy || !courier.no.trim()" @click="sendCourier">{{ t('jy.o.courier') }}</button></div>
+        </template>
+        <button v-else class="btn small primary" :disabled="busy" @click="act('delivered')">{{ t('jy.o.delivered') }}</button>
+      </section>
+
+      <h3>{{ t('jy.o.track') }}</h3>
+      <ol class="track">
+        <li v-for="(e, i) in trackOf(p)" :key="i"><b>{{ nodeText(e.node) }}</b> <span class="muted small">{{ whenText(e.at, tz) }}</span><div v-if="e.note" class="small">{{ e.note }}</div></li>
+      </ol>
+    </template>
+  </aside>
+</template>
+
+<style scoped>
+.panel { display: grid; gap: 6px; align-content: start; }
+.no { margin: 0; font-size: 18px; display: flex; gap: 8px; align-items: center; }
+h3 { font-size: 15px; margin: 12px 0 4px; }
+.code { font-size: 18px; letter-spacing: 2px; }
+.compact td { padding: 6px 8px; vertical-align: top; }
+.mono { font-family: ui-monospace, Menlo, monospace; }
+.thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); margin-inline-end: 4px; }
+.pack { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fffaf3; }
+.boxrow { display: grid; grid-template-columns: 64px repeat(4, minmax(0, 1fr)) 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.bn { font-size: 13px; color: var(--muted); }
+.top { margin-top: 10px; } .top-s { margin-top: 6px; }
+.feel { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; padding: 2px 0; }
+.sub { border-top: 1px dashed var(--line); padding-top: 4px; }
+.track { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+.nowrap { white-space: nowrap; }
+</style>

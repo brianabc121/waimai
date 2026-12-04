@@ -814,7 +814,7 @@ func loadBatches(ctx context.Context, q Querier, byID map[int64]*Order, ids []in
 		if o.ServiceType == "dine_in" {
 			continue
 		}
-		lo := &lockedOrder{ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus,
+		lo := &lockedOrder{Kind: o.Kind, ServiceType: o.ServiceType, Acceptance: o.AcceptanceStatus, Packing: o.PackingStatus,
 			Fulfillment: o.FulfillmentStatus}
 		open, why := addonOpen(lo)
 		st := &AddonState{Open: open, Why: why, Repack: o.PackingStatus == "packed", ConfirmMinutes: minutes[o.ID]}

@@ -12,7 +12,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { get, post } from '../api'
 import { locale, setLocale, t } from '../i18n'
 import './service/homeStrings'
-import { can, currentRole, logout, reloadUser, sellsGoods, sellsHome, sellsServices, session, setAdminView } from '../session'
+import '../parcel'
+import { can, currentRole, logout, reloadUser, sellsGoods, sellsHome, sellsParcel, sellsServices, session, setAdminView } from '../session'
 import './loginStrings'
 import '../progress'
 import '../queue'
@@ -69,9 +70,17 @@ const SERVICE_PAGES = ['/merchant/service-orders', '/merchant/service-desk', '/m
 const HOME_PAGES = ['/merchant/delivery-map', '/merchant/rider-chats', '/merchant/home-visits']
 const homePage = (path: string) => HOME_PAGES.some(x => path === x || path.startsWith(x + '/'))
 const servicePage = (path: string) => SERVICE_PAGES.some(x => path === x || path.startsWith(x + '/'))
+// a store that sends parcels (docs/PARCEL_DESIGN.md §5.8) has the parcel pages; one
+// that brings boxes to the door keeps its riders and delivery map, and one that
+// only sends parcels has no goods' pages (the goods, the queue)
+const parcelPage = (path: string) => path.startsWith('/merchant/parcel/')
+const PARCEL_DELIVERY = ['/merchant/riders', '/merchant/delivery-map', '/merchant/rider-chats']
+const parcelOnly = () => sellsParcel() && !sellsGoods() && !sellsServices()
 const show = (path: string) => {
   if (hireOnly.value && !hireOnlyPage(path)) return false
-  if (!sellsGoods() && goodsPage(path) && !(sellsHome() && homePage(path))) return false
+  if (parcelPage(path) && !sellsParcel()) return false
+  if (parcelOnly() && ['/merchant/menu', '/merchant/queue', '/merchant/item-promos'].some(x => path === x || path.startsWith(x + '/'))) return false
+  if (!sellsGoods() && goodsPage(path) && !(sellsHome() && homePage(path)) && !(sellsParcel() && PARCEL_DELIVERY.includes(path))) return false
   if (path.startsWith('/merchant/home-visits') && !sellsHome()) return false
   if (!sellsServices() && servicePage(path)) return false
   const p = pagePerms(path); return !p || can(...p)
@@ -81,6 +90,8 @@ watch(() => [route.path, hireOnly.value] as const, ([p, ho]) => {
   if (ho && p.startsWith('/merchant') && !hireOnlyPage(p)) void router.replace('/merchant/start')
   // a store that only sells services opens on its service orders
   else if (p === '/merchant/orders' && !sellsGoods() && sellsServices()) void router.replace('/merchant/service-orders')
+  // and one that only sends parcels on its shipments
+  else if (p === '/merchant/orders' && parcelOnly()) void router.replace('/merchant/parcel/orders')
 }, { immediate: true })
 // "开通点单": it starts selling, and the opening guide takes it from there
 const opening = ref(false), openModes = ref<string[]>(['delivery', 'pickup']), openBusy = ref(false), openErr = ref('')
@@ -107,7 +118,7 @@ const groupPages: Record<string, string[]> = {
   pos: ['/merchant/order/', '/merchant/queue'], orders: ['/merchant/progress', '/merchant/voids'], svc: ['/merchant/service-desk', '/merchant/venues', '/merchant/home-visits', '/merchant/booking', '/merchant/schedule'],
   cm: ['/merchant/members', '/merchant/addresses'], msg: ['/merchant/messages', '/merchant/groups', '/merchant/rider-chats', '/merchant/support', '/merchant/assistant'],
   deco: ['/merchant/media', '/merchant/templates', '/merchant/site-link'], fin: ['/merchant/cash', '/merchant/bills', '/merchant/reconcile', '/merchant/shifts', '/merchant/commission', '/merchant/credit'],
-  dlv: ['/merchant/riders', '/merchant/delivery-map'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
+  dlv: ['/merchant/riders', '/merchant/delivery-map'], parcel: ['/merchant/parcel/'], mk: ['/merchant/marketing', '/merchant/packs', '/merchant/promos', '/merchant/item-promos', '/merchant/card-sends', '/merchant/posts'],
 }
 const openGrps = ref<Record<string, boolean>>({})
 const isOpen = (g: string) => !!openGrps.value[g]
@@ -318,6 +329,18 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
             <router-link v-if="show('/merchant/home-visits')" to="/merchant/home-visits" class="navsub" data-testid="nav-home-visits">{{ t('hv.d.nav') }}</router-link>
             <router-link to="/merchant/booking" class="navsub" data-testid="nav-booking">{{ t('bk.cal.nav') }}</router-link>
             <router-link to="/merchant/schedule" class="navsub" data-testid="nav-schedule">{{ t('bk.sch.nav') }}</router-link>
+          </template>
+        </template>
+        <template v-if="sellsParcel() && (show('/merchant/parcel/desk') || show('/merchant/parcel/orders') || show('/merchant/parcel/arrivals') || show('/merchant/parcel/setup'))">
+          <button class="navgrp" :class="{ open: isOpen('parcel') }" :aria-expanded="isOpen('parcel')" data-testid="nav-parcel" @click="toggleGrp('parcel')"><span class="grow">{{ t('jy.nav') }}</span><i class="caret"></i></button>
+          <template v-if="isOpen('parcel')">
+            <router-link v-if="show('/merchant/parcel/desk')" to="/merchant/parcel/desk" class="navsub" data-testid="nav-parcel-desk">{{ t('jy.n.desk') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/pack')" to="/merchant/parcel/pack" class="navsub" data-testid="nav-parcel-pack">{{ t('jy.n.pack') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/orders')" to="/merchant/parcel/orders" class="navsub" data-testid="nav-parcel-orders">{{ t('jy.n.orders') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/batches')" to="/merchant/parcel/batches" class="navsub" data-testid="nav-parcel-batches">{{ t('jy.n.batches') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/arrivals')" to="/merchant/parcel/arrivals" class="navsub" data-testid="nav-parcel-arrivals">{{ t('jy.n.arrivals') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/desk')" :to="{ path: '/merchant/parcel/desk', query: { view: 'unknown' } }" class="navsub" data-testid="nav-parcel-unknown">{{ t('jy.n.unknown') }}</router-link>
+            <router-link v-if="show('/merchant/parcel/setup')" to="/merchant/parcel/setup" class="navsub" data-testid="nav-parcel-setup">{{ t('jy.n.settings') }}</router-link>
           </template>
         </template>
         <template v-if="show('/merchant/members') || show('/merchant/addresses')">

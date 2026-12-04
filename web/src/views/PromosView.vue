@@ -2,7 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { get, post, put } from '../api'
 import { money, promoLabel, t, toMajor, toMinor } from '../i18n'
-import { can, currentRole, sellsHome, sellsServices, session } from '../session'
+import { can, currentRole, sellsGoods, sellsHome, sellsParcel, sellsServices, session } from '../session'
+import './parcel/parcelBrief'
 import './service/homeStrings'
 import '../orderKind'
 import type { Category, Promotion, Totals } from '../types'
@@ -28,10 +29,13 @@ const props = defineProps<{ items?: boolean }>()
 const route = useRoute(), router = useRouter()
 // A store that sells services has a fourth set, the service offers, only for
 // service orders (docs/ORDER_KIND_DESIGN.md K2).
-const tab = computed(() => route.query.tab === 'coupons' && !props.items ? 'coupons' : route.query.tab === 'dine' ? 'dine'
-  : route.query.tab === 'svc' && sellsServices() ? 'svc' : 'promos')
+// A parcel store has the parcel offers (docs/PARCEL_DESIGN.md JY10), on its
+// parcel orders only; a store that only ships parcels has no other.
+const parcelOnly = computed(() => sellsParcel() && !sellsGoods() && !sellsServices())
+const tab = computed(() => route.query.tab === 'coupons' && !props.items ? 'coupons' : route.query.tab === 'dine' && !parcelOnly.value ? 'dine'
+  : route.query.tab === 'svc' && sellsServices() ? 'svc' : !props.items && sellsParcel() && (route.query.tab === 'parcel' || parcelOnly.value) ? 'parcel' : 'promos')
 const setTab = (k: string) => { result.value = null; trial.service_type = k === 'dine' ? 'dine_in' : k === 'svc' ? 'visit' : 'delivery'; router.replace({ query: k === 'promos' ? {} : { tab: k } }) }
-const scope = computed(() => tab.value === 'dine' ? 'dine_in' : tab.value === 'svc' ? 'service' : 'delivery')
+const scope = computed(() => tab.value === 'dine' ? 'dine_in' : tab.value === 'svc' ? 'service' : tab.value === 'parcel' ? 'parcel' : 'delivery')
 const dine = computed(() => scope.value === 'dine_in')
 // not delivery: no delivery fee, no delivery or pickup to choose
 const notDelivery = computed(() => scope.value !== 'delivery')
@@ -67,10 +71,10 @@ async function run(fn: () => Promise<unknown>) {
 
 // Amounts are typed in major units and percentages as "10" for 10% off.
 // Dates use the browser's time zone, which is normally the store's.
-interface Form { id: number; scope: 'delivery' | 'dine_in' | 'service'; name: string; name_en: string; kind: Promotion['kind']; threshold: number; value: number
+interface Form { id: number; scope: 'delivery' | 'dine_in' | 'service' | 'parcel'; lines: number[]; name: string; name_en: string; kind: Promotion['kind']; threshold: number; value: number
   cap: number | ''; applies_delivery: boolean; applies_pickup: boolean; starts: string; ends: string
   daily_start: string; daily_end: string; quota: number | ''; per_phone: number | ''; items: number[]; brands: number[]; gift: number | '' }
-const blank = (): Form => ({ id: 0, scope: scope.value, name: '', name_en: '', kind: props.items ? 'dish_second' : 'amount_off', threshold: 0, value: 0, cap: '', applies_delivery: true,
+const blank = (): Form => ({ id: 0, scope: scope.value, lines: [], name: '', name_en: '', kind: props.items ? 'dish_second' : 'amount_off', threshold: 0, value: 0, cap: '', applies_delivery: true,
   applies_pickup: true, starts: '', ends: '', daily_start: '00:00', daily_end: '00:00', quota: '', per_phone: '', items: [], gift: '',
   ...(props.items ? { value: 50 } : {}), brands: [brandPick.value || mainId()].filter(Boolean) })
 const form = reactive<{ open: boolean; f: Form }>({ open: false, f: blank() })
@@ -125,7 +129,7 @@ const toISO = (v: string) => (v ? new Date(v).toISOString() : null)
 const num = (v: number | '') => (v === '' || v === null ? null : Number(v))
 
 function edit(p: Promotion | null) {
-  form.f = p ? { id: p.id, scope: p.scope ?? 'delivery', name: p.name, name_en: p.name_en, kind: p.kind, threshold: toMajor(p.threshold),
+  form.f = p ? { id: p.id, scope: p.scope ?? 'delivery', lines: [...(p.parcel_lines ?? [])], name: p.name, name_en: p.name_en, kind: p.kind, threshold: toMajor(p.threshold),
     value: pctKind(p.kind) ? p.value / 100 : isCount(p.kind) ? p.value : toMajor(p.value), cap: p.max_discount === null ? '' : toMajor(p.max_discount),
     applies_delivery: p.applies_delivery, applies_pickup: p.applies_pickup, starts: toLocal(p.starts_at), ends: toLocal(p.ends_at),
     daily_start: p.daily_start, daily_end: p.daily_end, quota: p.total_quota ?? '', per_phone: p.per_phone_limit ?? '', items: [...(p.item_ids ?? [])],
@@ -133,7 +137,22 @@ function edit(p: Promotion | null) {
   error.value = ''
   form.open = true
   if (isItemKind(form.f.kind)) void loadMenu()
+  if (form.f.scope === 'parcel') void loadLines()
 }
+// the store's parcel lines, for a parcel offer that holds on some of them
+const parcelLines = ref<{ id: number; name: string; name_en: string; active: boolean }[]>([])
+async function loadLines() {
+  if (parcelLines.value.length) return
+  try { parcelLines.value = (await get<{ lines: { id: number; name: string; name_en: string; active: boolean }[] }>(`/merchant/branches/${bid}/parcel/lines`)).lines }
+  catch (e) { error.value = (e as Error).message }
+}
+function toggleLine(id: number) {
+  const i = form.f.lines.indexOf(id)
+  if (i >= 0) form.f.lines.splice(i, 1); else form.f.lines.push(id)
+}
+const linesText = (p: Promotion) => !p.parcel_lines?.length ? t('jy.promo.all_lines')
+  : p.parcel_lines.map(id => parcelLines.value.find(l => l.id === id)?.name ?? '#' + id).join('、')
+watch(scope, s => { if (s === 'parcel') void loadLines() }, { immediate: true })
 
 async function save() {
   const f = form.f
@@ -144,7 +163,8 @@ async function save() {
     applies_delivery: !other && f.applies_delivery, applies_pickup: !other && f.kind !== 'free_delivery' && f.applies_pickup,
     starts_at: toISO(f.starts), ends_at: toISO(f.ends), daily_start: f.daily_start || '00:00', daily_end: f.daily_end || '00:00',
     total_quota: isItemKind(f.kind) ? null : num(f.quota), per_phone_limit: dineIn || isItemKind(f.kind) ? null : num(f.per_phone),
-    item_ids: isItemKind(f.kind) ? f.items : [], brand_ids: f.brands, gift_item_id: isGift(f.kind) && f.gift !== '' ? Number(f.gift) : null }
+    item_ids: isItemKind(f.kind) ? f.items : [], brand_ids: f.brands, gift_item_id: isGift(f.kind) && f.gift !== '' ? Number(f.gift) : null,
+    parcel_lines: f.scope === 'parcel' ? f.lines : [] }
   if (await run(() => f.id ? put(`/merchant/branches/${bid}/promotions/${f.id}`, body) : post(`/merchant/branches/${bid}/promotions`, body))) form.open = false
 }
 
@@ -185,8 +205,9 @@ async function runTrial() {
       <div class="ox-acts"><button v-if="tab !== 'coupons'" class="btn primary" data-testid="promo-new" @click="edit(null)">＋ {{ items ? t('ip.new') : dine ? t('ck.new_dine') : t('new_promo') }}</button></div>
     </div>
     <div class="ox-tabs" role="tablist">
-      <button type="button" role="tab" :class="{ on: tab === 'promos' }" data-testid="promo-tab" @click="setTab('promos')">{{ t('ck.tab_delivery') }}</button>
-      <button type="button" role="tab" :class="{ on: tab === 'dine' }" data-testid="promo-dine-tab" @click="setTab('dine')">{{ t('ck.tab_dine') }}</button>
+      <button v-if="!parcelOnly || items" type="button" role="tab" :class="{ on: tab === 'promos' }" data-testid="promo-tab" @click="setTab('promos')">{{ t('ck.tab_delivery') }}</button>
+      <button v-if="!parcelOnly" type="button" role="tab" :class="{ on: tab === 'dine' }" data-testid="promo-dine-tab" @click="setTab('dine')">{{ t('ck.tab_dine') }}</button>
+      <button v-if="sellsParcel() && !items" type="button" role="tab" :class="{ on: tab === 'parcel' }" data-testid="promo-parcel-tab" @click="setTab('parcel')">{{ t('jy.promo.tab') }}</button>
       <button v-if="sellsServices()" type="button" role="tab" :class="{ on: tab === 'svc' }" data-testid="promo-svc-tab" @click="setTab('svc')">{{ t('ok.tab_service') }}</button>
       <button v-if="!items" type="button" role="tab" :class="{ on: tab === 'coupons' }" data-testid="coupon-tab" @click="setTab('coupons')">{{ t('ck.tab_coupons') }}</button>
     </div>
@@ -210,6 +231,7 @@ async function runTrial() {
         <section class="ox-panel">
           <p v-if="dine" class="ox-tip small" style="margin:0 0 12px" data-testid="promo-dine-hint">{{ t('ck.dine_hint') }}</p>
           <p v-if="scope === 'service'" class="ox-tip small" style="margin:0 0 12px" data-testid="promo-svc-hint">{{ t('ok.svc_hint') }}</p>
+          <p v-if="scope === 'parcel'" class="ox-tip small" style="margin:0 0 12px" data-testid="promo-parcel-hint">{{ t('jy.promo.hint') }}</p>
           <div class="ox-scroll">
             <table class="data">
               <thead><tr><th>{{ t('promo_name') }}</th><th>{{ t('promo_rule') }}</th><th>{{ t('promo_when') }}</th><th class="num">{{ t('promo_usage') }}</th><th>{{ t('ox.pr.state') }}</th><th class="right">{{ t('ox.ops') }}</th></tr></thead>
@@ -219,6 +241,7 @@ async function runTrial() {
                     <div v-if="multiBrand()" class="row wrap" style="gap:4px;margin-top:2px" data-testid="promo-brands"><BrandTag v-for="b in brandsOf(p)" :key="b.id" :name="b.name" :color="b.color" /></div></td>
                   <td><span class="ox-tag brand" data-testid="promo-rule">{{ isGift(p.kind) ? t('gf.rule', { name: itemName(p.gift_item_id), n: p.value }) : promoLabel(p, cur) }}</span>
                     <div class="muted small" v-if="isItemKind(p.kind)" data-testid="promo-dishes">{{ dishNames(p) }}</div>
+                    <div class="muted small" v-if="scope === 'parcel'" data-testid="promo-lines">{{ linesText(p) }}</div>
                     <div class="muted small" v-if="!notDelivery && !isCount(p.kind)">{{ [p.applies_delivery && t('delivery'), p.applies_pickup && t('pickup')].filter(Boolean).join(' · ') }}</div></td>
                   <td class="small">{{ when(p) }}</td>
                   <td class="num"><template v-if="!isCount(p.kind)">{{ p.used_count }}</template><span v-else class="muted">—</span><span v-if="p.total_quota" class="muted"> / {{ p.total_quota }}</span>
@@ -241,7 +264,7 @@ async function runTrial() {
           </div>
         </section>
 
-        <form v-if="!items" class="ox-panel stack" @submit.prevent="runTrial">
+        <form v-if="!items && scope !== 'parcel'" class="ox-panel stack" @submit.prevent="runTrial">
           <div class="ox-panel-h" style="margin:0"><h2>{{ t('trial') }}</h2></div>
           <p class="muted small" style="margin:0">{{ t('trial_hint') }}</p>
           <div class="ox-tools" style="margin:0">
@@ -269,8 +292,9 @@ async function runTrial() {
 
     <div class="sheet-mask" v-if="form.open" @click.self="form.open = false">
       <form class="sheet center" @submit.prevent="save">
-        <div class="sheet-head row between"><h2>{{ form.f.id ? t('edit') : items ? t('ip.new') : form.f.scope === 'dine_in' ? t('ck.new_dine') : form.f.scope === 'service' ? t('ok.new_svc') : t('new_promo') }}
-          <span v-if="form.f.scope === 'dine_in'" class="tag">{{ t('dine_in') }}</span><span v-if="form.f.scope === 'service'" class="tag">{{ t('ok.tab_service') }}</span></h2>
+        <div class="sheet-head row between"><h2>{{ form.f.id ? t('edit') : items ? t('ip.new') : form.f.scope === 'dine_in' ? t('ck.new_dine') : form.f.scope === 'service' ? t('ok.new_svc') : form.f.scope === 'parcel' ? t('jy.promo.new') : t('new_promo') }}
+          <span v-if="form.f.scope === 'dine_in'" class="tag">{{ t('dine_in') }}</span><span v-if="form.f.scope === 'service'" class="tag">{{ t('ok.tab_service') }}</span>
+          <span v-if="form.f.scope === 'parcel'" class="tag">{{ t('jy.promo.tab') }}</span></h2>
           <LangsButton :base="`/merchant/branches/${bid}`" :scope="form.f.id ? `promotion/${form.f.id}` : null" :name="form.f.name" /></div>
         <div class="sheet-body">
           <div v-if="error" class="banner bad" style="margin-bottom:12px">{{ error }}</div>
@@ -289,6 +313,7 @@ async function runTrial() {
                 <option value="percent_off">{{ t('kind.percent_off') }}</option>
                 <option v-if="form.f.scope === 'delivery'" value="free_delivery">{{ t('kind.free_delivery') }}</option>
                 <option v-else-if="form.f.scope === 'service' && sellsHome()" value="free_delivery">{{ t('hv.free_fee') }}</option>
+                <option v-else-if="form.f.scope === 'parcel'" value="free_delivery">{{ t('jy.promo.free_fee') }}</option>
               </template></select></label>
             <label class="field" v-if="isLimit(form.f.kind)"><span>{{ t('promo.limit_n') }}</span><input type="number" min="1" max="99" step="1" v-model.number="form.f.value" required data-testid="limit-n" /></label>
             <template v-else-if="isGift(form.f.kind)">
@@ -318,6 +343,12 @@ async function runTrial() {
               </template>
             </div>
             <p class="muted small" data-testid="item-hint">{{ isGift(form.f.kind) ? t('gf.hint') : isLimit(form.f.kind) ? t('promo.limit_hint') : t('promo.dish_hint') }}</p>
+          </div>
+          <div v-if="form.f.scope === 'parcel'" class="stack" style="gap:4px;margin:6px 0" data-testid="promo-f-lines">
+            <b class="small">{{ t('jy.promo.lines') }}</b>
+            <div class="row wrap" style="gap:10px">
+              <label v-for="l in parcelLines" :key="l.id" class="check"><input type="checkbox" :checked="form.f.lines.includes(l.id)" :data-line="l.id" @change="toggleLine(l.id)" />{{ l.name }}</label>
+            </div>
           </div>
           <div v-if="multiBrand()" class="stack" style="gap:4px;margin:6px 0" data-testid="promo-f-brands">
             <b class="small">{{ t('br.promo_brands') }}</b>

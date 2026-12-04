@@ -38,6 +38,7 @@ import '../orders'
 import '../media'
 import { chatEnabled } from '../chat'
 import { shareUrl } from '../share'
+import './parcel/parcelBrief'
 
 // The "contact store" entry shows only where chat is set up.
 const chatOn = ref(false)
@@ -75,6 +76,8 @@ const HireOnlyStore = defineAsyncComponent(() => import('./jobs/HireOnlyStore.vu
 // are not in the cart.
 const modes = computed(() => store.value?.branch.service_modes ?? [])
 const svcOn = computed(() => modes.value.includes('visit') || modes.value.includes('home'))
+// a parcel forwarder: its page for the warehouse address, forecasts and packing (docs/PARCEL_DESIGN.md §4.2)
+const parcelOn = computed(() => modes.value.includes('parcel'))
 const goodsOn = computed(() => !modes.value.length || modes.value.some(x => x === 'delivery' || x === 'pickup' || x === 'dine_in'))
 const SERVICE_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo', 'car', 'venue', 'domestic', 'repair', 'service']
 const side = ref<'' | 'svc' | 'goods'>(useRoute().query.side === 'goods' ? 'goods' : useRoute().query.side === 'svc' ? 'svc' : '')
@@ -508,6 +511,9 @@ async function sendReport() {
           <span>{{ t(menuOriginal ? 'sf.mt_original' : 'sf.mt_note') }}</span>
           <button type="button" class="linkish" data-testid="mt-toggle" @click="menuOriginal = !menuOriginal">{{ t(menuOriginal ? 'sf.mt_show_tr' : 'sf.mt_show_orig') }}</button>
         </div>
+        <router-link v-if="parcelOn" :to="`/me/parcels/${slug}`" class="pre parcel-go" data-testid="store-parcel">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9" /></svg>
+          <span class="grow">{{ t('jy.c.store_entry') }}</span><span class="rtl-flip">›</span></router-link>
         <div v-if="svcOn && goodsOn" class="pre"><div class="sides" role="tablist" data-testid="store-sides">
           <button role="tab" :aria-selected="onSvc" :class="{ on: onSvc }" data-testid="side-svc" @click="side = 'svc'">{{ t('bk.c.side_svc') }}</button>
           <button role="tab" :aria-selected="!onSvc" :class="{ on: !onSvc }" data-testid="side-goods" @click="side = 'goods'">{{ t('bk.c.side_goods') }}</button>
@@ -901,4 +907,5 @@ async function sendReport() {
   .sidecart .btn.primary:disabled { background: #d9cfc3; border-color: #d9cfc3; opacity: 1; }
   .sidecart .must { background: var(--gold); border-color: var(--gold); color: var(--red-deep); }
 }
+.parcel-go { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--paper, #fff8ee); border: 1px solid #efe2cf; color: var(--red, var(--brand)); font-weight: 600; text-decoration: none; }
 </style>

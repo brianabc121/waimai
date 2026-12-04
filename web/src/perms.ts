@@ -3,7 +3,8 @@
 import { extend } from './i18n'
 
 // Each page of the back office and the permissions that open it (any of them).
-// "kitchen" is anyone who works a station or the packing counter.
+// "kitchen" is anyone who works a station or the packing counter; "warehouse"
+// and "pickup_point" whoever holds that post.
 const pages: [string, string[]][] = [
   ['/merchant/order/dine', ['table.use']],
   ['/merchant/order/delivery', ['order.manual']],
@@ -19,6 +20,13 @@ const pages: [string, string[]][] = [
   ['/merchant/home-visits', ['service.orders']],
   ['/merchant/booking', ['service.orders']],
   ['/merchant/schedule', ['service.orders']],
+  // 集运 (docs/PARCEL_DESIGN.md §5.8); "warehouse" and "pickup_point" are whoever holds the post
+  ['/merchant/parcel/desk', ['parcel.inbound', 'warehouse']],
+  ['/merchant/parcel/pack', ['parcel.pack', 'warehouse']],
+  ['/merchant/parcel/orders', ['parcel.inbound', 'parcel.pack', 'parcel.pickup', 'parcel.batch', 'parcel.lines']],
+  ['/merchant/parcel/batches', ['parcel.batch', 'warehouse']],
+  ['/merchant/parcel/arrivals', ['parcel.pickup', 'pickup_point']],
+  ['/merchant/parcel/setup', ['parcel.lines']],
   ['/merchant/members', ['member.view']],
   ['/merchant/addresses', ['member.view']],
   ['/merchant/tables', ['table.use']],
@@ -199,4 +207,16 @@ extend({
   'rp.p.service.schedule': ['排班', 'Schedule'],
   'rp.d.service.schedule': ['改每周排班、单日排班、人员和级别，锁定时间；房间和预约规则要“门店设置”', 'Weekly and one-day hours, staff and levels, blocking time; rooms and booking rules need Store settings'],
   'rp.d.brand.manage': ['新建品牌、改品牌名和代码、停用品牌', 'Add brands, change their names and codes, switch them off'],
+  // 集运（docs/PARCEL_DESIGN.md §5.8）
+  'rp.g.parcel': ['集运', 'Parcels'],
+  'rp.p.parcel.inbound': ['入库', 'Intake'],
+  'rp.d.parcel.inbound': ['入库台扫码称重拍照上架、无主包裹归户、标问题件', 'Take parcels in, give unclaimed ones to members, mark problems'],
+  'rp.p.parcel.pack': ['打包和报价', 'Packing and quotes'],
+  'rp.d.parcel.pack': ['打包台合箱报价、换线路、重新报价、代客申请打包、取消集运单', 'Pack and quote, change lines, quote again, ask to pack for customers, cancel shipments'],
+  'rp.p.parcel.pickup': ['到货和取件', 'Arrivals and pickup'],
+  'rp.d.parcel.pickup': ['到货扫描、取件核销、收集运单的钱、确认转账、交快递派送', 'Scan arrivals, hand over, take payment, confirm transfers, send by courier'],
+  'rp.p.parcel.batch': ['出货批次', 'Batches'],
+  'rp.d.parcel.batch': ['建批次、扫箱进批次、出库、更新轨迹', 'Create batches, load boxes, ship and post steps'],
+  'rp.p.parcel.lines': ['线路价格和集运设置', 'Lines, prices and settings'],
+  'rp.d.parcel.lines': ['线路和价格、国内仓、自提点、增值服务、仓储设置、会员到付', 'Lines and prices, warehouses, pickup points, extras, storage settings, paying on delivery'],
 })

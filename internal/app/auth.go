@@ -68,6 +68,9 @@ type BranchRole struct {
 	Home bool `json:"home"`
 	// Visit: it takes bookings at the store.
 	Visit bool `json:"visit"`
+	// Parcel: it sends parcels (集运, docs/PARCEL_DESIGN.md §5.1): the
+	// parcel pages show.
+	Parcel bool `json:"parcel"`
 }
 
 type User struct {
@@ -173,6 +176,7 @@ func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 		}
 		mb := Branch{ServiceModes: modes}
 		r.Goods, r.Services, r.Home, r.Visit = mb.SellsGoods() && !r.HireOnly, mb.SellsServices(), mb.SellsHome(), mb.SellsVisit()
+		r.Parcel = mb.SellsParcel() && !r.HireOnly
 		r.Tables = r.Tables && r.Services
 		u.Roles = append(u.Roles, r)
 	}

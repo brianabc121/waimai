@@ -4,6 +4,7 @@
 // store is made at once and its owner goes straight to the back office; the
 // store gets ready there until the owner opens it.
 import './signupStrings'
+import '../../orderKind'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, get, post } from '../../api'
@@ -158,16 +159,20 @@ const MODES = [
   { key: 'dine_in', g: 'goods', icon: 'M4 10h16M6 10v9M18 10v9M8 10V6h8v4M9 14h6' },
   { key: 'visit', g: 'service', icon: 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M16.5 3.5l1 2' },
   { key: 'home', g: 'service', icon: 'M3 11.5 12 4l9 7.5M5.5 10v10h13V10M14.5 14.5a2.5 2.5 0 1 1-5 0c0-1.8 2.5-4 2.5-4s2.5 2.2 2.5 4z' },
+  // a parcel agent (docs/PARCEL_DESIGN.md §5.1): with goods if they like, never only hiring
+  { key: 'parcel', g: 'parcel', icon: 'M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9' },
   // only to hire, nothing sold here (yet): the others go
   { key: 'hire', g: 'hire', icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M19 8v6M16 11h6' },
 ] as const
-const MODE_GROUPS = ['goods', 'service', 'hire'] as const
+const MODE_GROUPS = ['goods', 'service', 'parcel', 'hire'] as const
 // industries that sell services by default (§9): a hair or beauty place takes bookings
 const SERVICE_INDS = ['beauty']
 // a beauty place says which (docs/SERVICE_DESIGN.md §4): its staff's word, examples and rules follow
 const BEAUTY_TYPES = ['hair', 'nails', 'skin', 'massage', 'pet', 'photo'] as const
 // a repair business may be a car wash
 const REPAIR_TYPES = ['repair', 'car'] as const
+// a transport business may be a parcel agent (集运), which ships parcels by default
+const TRANSPORT_TYPES = ['parcel', 'transport'] as const
 // kinds of store that take bookings, whatever their industry
 const SERVICE_TYPES: readonly string[] = [...BEAUTY_TYPES, 'car', 'venue']
 // industries and kinds that come to homes (家政, 维修上门, §5.9 of SERVICE_DESIGN)
@@ -184,7 +189,8 @@ const indsShown = computed(() => allInds.value || industries.value.indexOf(ind.v
 function pickInd(i: string) {
   ind.value = i
   type.value = i === 'food' ? (FOOD_TYPES.includes(type.value as any) ? type.value : '') : i === 'beauty' ? (BEAUTY_TYPES.includes(type.value as any) ? type.value : 'hair')
-    : i === 'repair' ? (REPAIR_TYPES.includes(type.value as any) ? type.value : 'repair') : i === 'retail' ? 'mart' : i
+    : i === 'repair' ? (REPAIR_TYPES.includes(type.value as any) ? type.value : 'repair')
+    : i === 'transport' ? (TRANSPORT_TYPES.includes(type.value as any) ? type.value : 'parcel') : i === 'retail' ? 'mart' : i
   followModes()
 }
 function pickType(k: string) {
@@ -193,7 +199,7 @@ function pickType(k: string) {
 }
 // the default ways of selling follow the industry and the kind, until the owner picks them
 function followModes() {
-  if (!modesTouched.value && !hireOnly.value) modes.value = HOME_INDS.includes(ind.value) || HOME_TYPES.includes(type.value) ? ['home']
+  if (!modesTouched.value && !hireOnly.value) modes.value = type.value === 'parcel' ? ['parcel'] : HOME_INDS.includes(ind.value) || HOME_TYPES.includes(type.value) ? ['home']
     : SERVICE_INDS.includes(ind.value) || SERVICE_TYPES.includes(type.value) ? ['visit'] : ['delivery', 'pickup']
 }
 const hireOnly = computed(() => modes.value.includes('hire'))
@@ -407,8 +413,8 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
                 <span>{{ indName(i) }}</span></button>
               <button v-if="indsShown.length < industries.length" type="button" class="su-ind more" data-testid="su-ind-more" @click="allInds = true">{{ t('su.ind_more', { n: industries.length - indsShown.length }) }}</button>
             </div>
-            <div v-if="ind === 'food' || ind === 'beauty' || ind === 'repair'" class="su-chips" role="radiogroup">
-              <button v-for="k in (ind === 'food' ? FOOD_TYPES : ind === 'beauty' ? BEAUTY_TYPES : REPAIR_TYPES)" :key="k" type="button" role="radio"
+            <div v-if="ind === 'food' || ind === 'beauty' || ind === 'repair' || ind === 'transport'" class="su-chips" role="radiogroup">
+              <button v-for="k in (ind === 'food' ? FOOD_TYPES : ind === 'beauty' ? BEAUTY_TYPES : ind === 'transport' ? TRANSPORT_TYPES : REPAIR_TYPES)" :key="k" type="button" role="radio"
                 :aria-checked="type === k" class="su-chip" :class="{ on: type === k }"
                 :data-testid="'su-type-' + k" @click="pickType(k)">{{ t('su.t.' + k) }}</button>
             </div>

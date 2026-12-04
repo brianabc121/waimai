@@ -14,6 +14,7 @@ import CustomerFrame from './me/CustomerFrame.vue'
 import CustomerTabs from './me/CustomerTabs.vue'
 import { closedSvc, dayLabel, dayOf, hm } from '../service'
 import { bookPath } from '../site'
+import './parcel/parcelBrief'
 
 const router = useRouter(), route = useRoute()
 // ?no=<order number>: an order card's link (docs/CARD_MESSAGE_DESIGN.md §6.6.2),
@@ -23,9 +24,15 @@ type Tab = 'all' | 'active' | 'review' | 'aftersale'
 const tabs: Tab[] = ['all', 'active', 'review', 'aftersale']
 const saved = sessionStorage.getItem('orders-tab') as Tab | null
 const tab = ref<Tab>(linkedNo ? 'all' : saved && tabs.includes(saved) ? saved : 'all')
-// 商品 | 服务 (docs/ORDER_KIND_DESIGN.md §7.2): shown only when the customer has both
-const kind = ref<'goods' | 'service'>(sessionStorage.getItem('orders-kind') === 'service' ? 'service' : 'goods')
-const has = ref({ goods: true, services: false })
+// 商品 | 服务 | 集运 (docs/ORDER_KIND_DESIGN.md §7.2, docs/PARCEL_DESIGN.md §4.9):
+// shown only when the customer has more than one kind
+type Kind = 'goods' | 'service' | 'parcel'
+const savedKind = sessionStorage.getItem('orders-kind') as Kind | null
+const kind = ref<Kind>(savedKind === 'service' || savedKind === 'parcel' ? savedKind : 'goods')
+const has = ref({ goods: true, services: false, parcels: false })
+const kinds = computed(() => ([['goods', has.value.goods], ['service', has.value.services], ['parcel', has.value.parcels]] as [Kind, boolean][])
+  .filter(([, on]) => on).map(([k]) => k))
+const kindName = { goods: 'bk.c.k_goods', service: 'bk.c.k_service', parcel: 'jy.c.tab' }
 const q = ref(linkedNo)
 const orders = ref<OrderCard[]>([])
 const next = ref(0)
@@ -41,13 +48,13 @@ async function load(append = false) {
   if (append) more.value = true
   else state.value = 'loading'
   try {
-    const p = new URLSearchParams({ tab: kind.value === 'service' ? 'service' : tab.value, q: q.value.trim() })
+    const p = new URLSearchParams({ tab: kind.value === 'goods' ? tab.value : kind.value, q: q.value.trim() })
     if (append && next.value) p.set('before', String(next.value))
-    const r = await get<{ orders: OrderCard[]; next: number; goods: boolean; services: boolean }>(`/customer/orders?${p}`)
+    const r = await get<{ orders: OrderCard[]; next: number; goods: boolean; services: boolean; parcels: boolean }>(`/customer/orders?${p}`)
     if (mine !== seq) return
-    has.value = { goods: r.goods, services: r.services }
-    // someone with service orders only sees those
-    if (!append && kind.value === 'goods' && !r.goods && r.services) { kind.value = 'service'; return }
+    has.value = { goods: r.goods, services: r.services, parcels: r.parcels }
+    // someone with service or parcel orders only sees those
+    if (!append && kind.value === 'goods' && !r.goods && (r.services || r.parcels)) { kind.value = r.services ? 'service' : 'parcel'; return }
     orders.value = append ? [...orders.value, ...r.orders] : r.orders
     next.value = r.next
     state.value = 'ready'
@@ -102,9 +109,8 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
         </label>
       </div>
     </header>
-    <nav v-if="has.goods && has.services" class="ol-kinds" role="tablist" data-testid="orders-kinds">
-      <button role="tab" :aria-selected="kind === 'goods'" :class="{ on: kind === 'goods' }" data-kind="goods" @click="kind = 'goods'">{{ t('bk.c.k_goods') }}</button>
-      <button role="tab" :aria-selected="kind === 'service'" :class="{ on: kind === 'service' }" data-kind="service" @click="kind = 'service'">{{ t('bk.c.k_service') }}</button>
+    <nav v-if="kinds.length > 1" class="ol-kinds" role="tablist" data-testid="orders-kinds">
+      <button v-for="k in kinds" :key="k" role="tab" :aria-selected="kind === k" :class="{ on: kind === k }" :data-kind="k" @click="kind = k">{{ t(kindName[k]) }}</button>
     </nav>
     <nav v-if="kind === 'goods'" class="ol-tabs" role="tablist">
       <button v-for="k in tabs" :key="k" role="tab" :aria-selected="tab === k" :class="{ on: tab === k }" :data-tab="k" @click="tab = k">{{ t('ol.t_' + k) }}</button>
@@ -128,8 +134,12 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
         </div>
         <div v-if="o.service" class="ol-when" data-testid="card-when"><b>{{ svcWhen(o) }}</b><template v-if="o.service.staff.length"> · {{ o.service.staff.join(' / ') }}</template>
           <template v-if="o.service.guests > 1"> · {{ t('bk.guests_n', { n: o.service.guests }) }}</template></div>
+        <div v-if="o.parcel" class="ol-when" data-testid="card-parcel">
+          <b>{{ pick(o.parcel.line, o.parcel.line_en || o.parcel.line) }}</b> · {{ t('jy.parcels_n', { n: o.parcel.parcels }) }}<template v-if="o.parcel.boxes"> · {{ t('jy.boxes_n', { n: o.parcel.boxes }) }}</template>
+          <template v-if="o.parcel.pickup_code"> · {{ t('jy.pickup_code') }} <b data-testid="card-pickup-code">{{ o.parcel.pickup_code }}</b></template></div>
         <div class="ol-body">
-          <ul class="ol-items">
+          <ul v-if="o.parcel" class="ol-items"></ul>
+          <ul v-else class="ol-items">
             <li v-for="(it, i) in o.items.slice(0, 3)" :key="i">
               <img v-if="it.image_url" :src="it.image_url" alt="" loading="lazy" />
               <span v-else class="ph"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 11h16a8 8 0 0 1-5 7.400V20H9v-1.600A8 8 0 0 1 4 11z" /><path d="M10 4c-.8.9.8 1.7 0 2.600M14 4c-.8.9.8 1.7 0 2.6" /></svg></span>
@@ -140,7 +150,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
           </ul>
           <div class="ol-sum">
             <div class="ol-total">{{ money(o.total, o.currency) }}</div>
-            <div class="ol-count">{{ t('ol.n_items', { n: o.item_count }) }}</div>
+            <div v-if="!o.parcel" class="ol-count">{{ t('ol.n_items', { n: o.item_count }) }}</div>
           </div>
         </div>
         <div class="ol-meta"><span>{{ shortStamp(o.created_at, o.timezone) }}</span><i>•</i><span>{{ t('od.no') }}: {{ o.public_no }}</span></div>
@@ -150,7 +160,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
             <div v-if="menu === o.token" class="ol-menu">
               <button @click="open(o)">{{ t('ol.detail') }}</button>
               <a v-if="o.store.phone" :href="'tel:' + o.store.phone">{{ t('od.call_store') }}</a>
-              <button v-if="!o.service && !o.aftersale && !closedStatus(o.display_status) && o.display_status !== 'pending_acceptance'" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
+              <button v-if="!o.service && !o.parcel && !o.aftersale && !closedStatus(o.display_status) && o.display_status !== 'pending_acceptance'" @click="open(o, { aftersale: '1' })">{{ t('as.apply') }}</button>
             </div>
           </div>
           <span class="grow"></span>
@@ -158,6 +168,7 @@ const tone = (o: OrderCard) => closedStatus(o.display_status) ? 'bad' : finished
           <button v-if="o.can_review" class="pill" data-testid="card-review" @click="open(o, { review: '1' })">{{ t('ol.review') }}</button>
           <button v-if="o.service && ahead(o)" class="pill" data-testid="card-change" @click="open(o)">{{ t('bk.c.change') }}</button>
           <button v-else-if="o.service" class="pill brand" data-testid="card-book-again" @click="router.push(bookPath(o.store.slug))">{{ t('bk.c.again') }}</button>
+          <button v-else-if="o.parcel" class="pill brand" data-testid="card-parcel-open" @click="open(o)">{{ t('ol.detail') }}</button>
           <button v-else class="pill brand" data-testid="card-again" :disabled="busy === o.token" @click="again(o)">{{ t('ol.again') }}</button>
         </div>
       </article>

@@ -16,6 +16,8 @@ export interface Profile {
   wallets: Wallet[]; unread: number; favorites: number; chat_unread: number
   // they posted a job: "我的招聘", with a dot for applications not seen (docs/OPEN_HIRING_DESIGN.md §9)
   hiring?: boolean; hiring_new?: number
+  // they joined a parcel forwarder (我的集运)
+  parcels?: boolean
   // the red number on "messages": every conversation and the notices (docs/IM_UX_DESIGN.md §5.4)
   inbox_unread: number
 }

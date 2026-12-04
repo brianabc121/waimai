@@ -7,7 +7,7 @@ import { get, post, put } from '../api'
 import { couponTitle } from '../coupons'
 import { money, t, toMajor, toMinor } from '../i18n'
 import LangsButton from './LangsButton.vue'
-import { can, sellsServices, session } from '../session'
+import { can, sellsGoods, sellsParcel, sellsServices, session } from '../session'
 import { kindsOf, kindsValue } from '../orderKind'
 import type { CardRef } from '../cards'
 import SendTo from './chat/SendTo.vue'
@@ -18,7 +18,15 @@ const bid = session.branchId!
 const list = ref<CouponBatch[]>([])
 const error = ref(''), busy = ref(false), editing = ref(false)
 const blank = () => ({ id: 0, name: '', kind: 'store_threshold' as CouponKind, value: 15 as number | string, threshold: 100 as number | string,
-  valid_days: 7 as number | string, total_quota: 100 as number | string, per_customer: 1 as number | string, kinds: 'goods' })
+  valid_days: 7 as number | string, total_quota: 100 as number | string, per_customer: 1 as number | string, kinds: kindChoices.value[0] })
+// the orders a batch can be for, by what the store sells; a parcel store's
+// coupons are for its parcel orders (docs/PARCEL_DESIGN.md JY10)
+const kindChoices = computed(() => {
+  const goods = sellsGoods() || (!sellsServices() && !sellsParcel()), svc = sellsServices()
+  return [...(goods ? ['goods'] : []), ...(svc ? ['service'] : []), ...(goods && svc ? ['both'] : []), ...(sellsParcel() ? ['parcel'] : [])]
+})
+// a coupon off the delivery fee: goods orders, or a parcel order's fee for bringing the boxes
+const kindsShown = computed(() => f.kind === 'store_delivery' ? kindChoices.value.filter(k => k === 'goods' || k === 'parcel') : kindChoices.value)
 const f = reactive(blank())
 // "发给顾客" (docs/CARD_MESSAGE_DESIGN.md §7.1): a coupon still to be claimed goes out as a card.
 const sendRefs = ref<CardRef[] | null>(null)
@@ -44,7 +52,7 @@ async function run(fn: () => Promise<unknown>) {
 async function save() {
   const body = { name: f.name, kind: f.kind, value: toMinor(f.value), threshold: f.kind === 'store_free' ? 0 : toMinor(f.threshold),
     valid_days: Number(f.valid_days), total_quota: f.total_quota === '' ? null : Number(f.total_quota), per_customer: Number(f.per_customer) || 1,
-    brand_id: props.brand ?? 0, order_kinds: kindsOf(f.kind === 'store_delivery' ? 'goods' : f.kinds) }
+    brand_id: props.brand ?? 0, order_kinds: kindsOf(kindsShown.value.includes(f.kinds) ? f.kinds : kindsShown.value[0] ?? 'goods') }
   const url = `/merchant/branches/${bid}/coupons/batches`
   if (await run(() => f.id ? put(`${url}/${f.id}`, body) : post(url, body))) editing.value = false
 }
@@ -72,8 +80,8 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
       <label class="field"><span>{{ t('cb.quota') }}</span><input v-model="f.total_quota" type="number" min="1" placeholder="—" data-testid="claim-quota" /></label>
       <label class="field"><span>{{ t('cb.per') }}</span><input v-model="f.per_customer" type="number" min="1" /></label>
       <!-- which orders it is for (docs/ORDER_KIND_DESIGN.md K3): only a store that sells services asks -->
-      <label v-if="sellsServices() && f.kind !== 'store_delivery'" class="field"><span>{{ t('ok.kinds') }}</span>
-        <select v-model="f.kinds" data-testid="claim-kinds"><option v-for="k in ['goods', 'service', 'both']" :key="k" :value="k">{{ t('ok.k.' + k) }}</option></select></label>
+      <label v-if="kindsShown.length > 1" class="field"><span>{{ t('ok.kinds') }}</span>
+        <select v-model="f.kinds" data-testid="claim-kinds"><option v-for="k in kindsShown" :key="k" :value="k">{{ t('ok.k.' + k) }}</option></select></label>
       <div class="small muted full">{{ t('cr.preview') }}：{{ couponTitle(sample, props.currency) }}</div>
       <div class="row full" style="gap:8px"><button class="btn primary" :disabled="busy" data-testid="claim-save">{{ t('save') }}</button>
         <LangsButton v-if="f.name" :base="`/merchant/branches/${bid}`" :scope="f.id ? `coupon_batch/${f.id}` : null" :name="f.name" />
@@ -83,7 +91,7 @@ const sample = computed(() => ({ kind: f.kind, value: toMinor(f.value), threshol
     <div v-for="b in list" :key="b.id" class="cb-row" :class="b.status" data-testid="claim-row">
       <div class="grow"><b>{{ b.name || couponTitle(b, b.currency) }}</b><span v-if="b.source === 'group'" class="tag cb-group" data-testid="claim-group-tag">{{ t('cb.group') }}</span>
         <div class="small muted">{{ couponTitle(b, b.currency) }} · {{ t('cb.days_n', { n: b.valid_days }) }} ·
-          <template v-if="sellsServices()">{{ t('ok.k.' + kindsValue(b.order_kinds)) }} ·</template>
+          <template v-if="kindChoices.length > 1">{{ t('ok.k.' + kindsValue(b.order_kinds)) }} ·</template>
           {{ b.total_quota ? t('cb.left', { n: b.total_quota - b.issued_count, of: b.total_quota }) : t('cb.no_quota') }}</div>
         <div class="small">{{ t('cb.stats', { issued: b.stats.issued, used: b.stats.used, spent: money(b.stats.spent, b.currency) }) }}</div></div>
       <span class="tag" :class="{ ok: b.status === 'active' }">{{ t('cb.st.' + b.status) }}</span>

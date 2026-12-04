@@ -44,6 +44,17 @@ extend({
   'od.relay_from': ['来自接龙：{title}', 'From the relay: {title}'], 'od.relay_tag': ['接龙', 'Relay'],
   'od.wanted': ['期望时间', 'Wanted for'], 'od.asap': ['尽快送达', 'As soon as possible'], 'od.asap_pickup': ['尽快取餐', 'As soon as possible'],
   'od.done_at': ['完成时间', 'Completed'], 'od.all_orders': ['全部订单', 'All orders'],
+  // 集运单的状态（docs/PARCEL_DESIGN.md §4.8）
+  's.parcel_requested': ['待打包', 'To be packed'],
+  's.parcel_quoted': ['待付款', 'To pay'],
+  's.parcel_expired': ['报价已过期', 'Quote expired'],
+  's.parcel_checking': ['等商家确认收款', 'Payment being checked'],
+  's.parcel_ready': ['待出库', 'Waiting to ship'],
+  's.parcel_transit': ['运输中', 'On the way'],
+  's.parcel_arrived': ['已到达', 'Arrived'],
+  's.parcel_at_point': ['待取件', 'Ready for pickup'],
+  's.parcel_delivering': ['派送中', 'Out for delivery'],
+  's.parcel_done': ['已签收', 'Received'],
 })
 
 // "2026-11-18 17:41" on the store's clock.
@@ -65,7 +76,7 @@ export function shortStamp(iso: string, timeZone?: string): string {
   } catch { return stamp(iso, timeZone) }
 }
 
-export const finished = (status: string) => status === 'delivered' || status === 'picked_up' || status === 'completed'
+export const finished = (status: string) => status === 'delivered' || status === 'picked_up' || status === 'completed' || status === 'parcel_done'
 export const closedStatus = (status: string) => ['rejected', 'cancelled', 'delivery_failed'].includes(status)
 
 // The short status of a card in the list.

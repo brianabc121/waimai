@@ -279,6 +279,10 @@ func TestParcelFlow(t *testing.T) {
 		t.Fatalf("quoted: %v %s %+v", feeLines(o), o.DisplayStatus, o.Parcel.Boxes)
 	}
 	checked(t, "packed and quoted", o.ID)
+	// nothing can be added to a parcel order: the customer's page offers no add-on
+	if v := s.shipment(t, placed.AccessToken); v.Addon != nil && v.Addon.Open {
+		t.Fatalf("a parcel order open to add-ons: %+v", v.Addon)
+	}
 
 	// a goods coupon is no use on a parcel order; the parcel coupon is
 	goods := s.give(t, c.id, app.CouponStoreFree, 5000, 0, 7)

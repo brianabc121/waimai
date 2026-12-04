@@ -100,7 +100,8 @@ watch([station, slowOnly], () => { if (page.value === 1) loadDetail(); else page
 watch(page, loadDetail)
 
 const colors = ['#d9480f', '#1d4ed8', '#18794e', '#7c3aed', '#b45309', '#0e7490', '#be185d']
-const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing') : t('rider')
+const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
+  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
 const name = (p: Person) => p.id === 0 ? t('kr.board') : p.display_name
 const sub = (p: Person) => p.id === 0 ? t('kr.board_sub') : p.gone ? t('kr.gone')
   : p.posts.length ? p.posts.map(postName).join(' · ') : p.role !== 'staff' ? t('role.' + p.role) : t('st.no_posts')

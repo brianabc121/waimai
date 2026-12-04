@@ -1032,30 +1032,33 @@ type ParcelInfo struct {
 	Mark    string `json:"mark"`
 	LineID  int64  `json:"line_id"`
 	// Line is the line as quoted (before: as it is now).
-	Line         *lineSnap         `json:"line"`
-	Point        *ParcelPoint      `json:"point"`
-	Extras       []pickedExtra     `json:"extras"`
-	Insure       bool              `json:"insure"`
-	DeclaredCny  int64             `json:"declared_cny"`
-	Note         string            `json:"note"`
-	RequestedAt  time.Time         `json:"requested_at"`
-	StorageTo    string            `json:"storage_to"`
-	QuotedAt     *time.Time        `json:"quoted_at"`
-	QuoteUntil   *time.Time        `json:"quote_until"`
-	CommittedAt  *time.Time        `json:"committed_at"`
-	PayClaim     *ParcelPayClaim   `json:"pay_claim"`
-	PackedAt     *time.Time        `json:"packed_at"`
-	DepartedAt   *time.Time        `json:"departed_at"`
-	ArrivedAt    *time.Time        `json:"arrived_at"`
-	BatchID      int64             `json:"batch_id"`
-	BatchNo      string            `json:"batch_no"`
-	PickupCode   string            `json:"pickup_code"`
-	LastMile     string            `json:"last_mile"`
-	LastMileURL  string            `json:"last_mile_url"`
-	Boxes        []ParcelBox       `json:"boxes"`
-	Parcels      []*ParcelView     `json:"parcels"`
-	Events       []ParcelEventView `json:"events"`
-	COD          bool              `json:"cod"`
+	Line        *lineSnap         `json:"line"`
+	Point       *ParcelPoint      `json:"point"`
+	Extras      []pickedExtra     `json:"extras"`
+	Insure      bool              `json:"insure"`
+	DeclaredCny int64             `json:"declared_cny"`
+	Note        string            `json:"note"`
+	RequestedAt time.Time         `json:"requested_at"`
+	StorageTo   string            `json:"storage_to"`
+	QuotedAt    *time.Time        `json:"quoted_at"`
+	QuoteUntil  *time.Time        `json:"quote_until"`
+	CommittedAt *time.Time        `json:"committed_at"`
+	PayClaim    *ParcelPayClaim   `json:"pay_claim"`
+	PackedAt    *time.Time        `json:"packed_at"`
+	DepartedAt  *time.Time        `json:"departed_at"`
+	ArrivedAt   *time.Time        `json:"arrived_at"`
+	BatchID     int64             `json:"batch_id"`
+	BatchNo     string            `json:"batch_no"`
+	PickupCode  string            `json:"pickup_code"`
+	LastMile    string            `json:"last_mile"`
+	LastMileURL string            `json:"last_mile_url"`
+	Boxes       []ParcelBox       `json:"boxes"`
+	Parcels     []*ParcelView     `json:"parcels"`
+	Events      []ParcelEventView `json:"events"`
+	COD         bool              `json:"cod"`
+	// MemberID is the store's member (for the store only: letting them pay
+	// on delivery).
+	MemberID     int64 `json:"member_id,omitempty"`
 	memberID     int64
 	warehouseTZ  string
 	lineWarehose int64
@@ -1101,6 +1104,7 @@ func boxCode(publicNo string, no int) string { return fmt.Sprintf("%s-%d", publi
 
 // ForCustomer leaves out what only the store sees.
 func (p *ParcelInfo) ForCustomer() {
+	p.MemberID = 0
 	for i := range p.Boxes {
 		p.Boxes[i].Shelf = ""
 	}
@@ -1161,6 +1165,7 @@ func loadParcelInfo(ctx context.Context, q Querier, byID map[int64]*Order, ids [
 			points = append(points, *point)
 			pointOf[id] = *point
 		}
+		p.MemberID = p.memberID
 		byShip[id] = p
 		members = append(members, p.memberID)
 		byID[id].Parcel = p

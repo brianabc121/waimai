@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brianabc121/waimai/internal/app"
+	"github.com/brianabc121/waimai/internal/pricing"
 )
 
 // The hand-worked samples of docs/BALANCE_CHECK.md §4 (B-S1 to B-S4), run
@@ -662,5 +663,83 @@ func TestBalanceSamplePrepaidCancelledBalanceBack(t *testing.T) {
 		t.Fatalf("the day: total %d rows %+v overpaid %+v; hand-worked no takings, 92.34 in and out by GCash", rc.Total, rc.Rows, rc.Overpaid)
 	}
 	wantBooks(t, "B-S12", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+	walletClean(t)
+}
+
+// B-S21: a parcel order (集运单, docs/PARCEL_DESIGN.md §10.4) paid from
+// stored value, cancelled before it left, asked for again on another line.
+// No new kind of entry: stored_spend and stored_return as for any order.
+//
+//	top-up 1,000.00 + 200.00
+//	air general, one box 1,500 g: 300.00 + 120.00 = 420.00, photos 20.00 → 440.00
+//	paid from the balance: bonus ⌊44000 × 20000 ÷ 120000⌋ = 73.33, principal 366.67
+//	the store cancels: stored_return 440.00 (366.67 + 73.33), nothing else to give back
+//	sea general, the same box: the least 3,000 g × 95.00 = 285.00, photos 20.00 → 305.00
+//	paid from the balance: bonus ⌊30500 × 20000 ÷ 120000⌋ = 50.83, principal 254.17
+//	the customer holds 745.83 + 149.17 = 895.00 = 1,200.00 − 305.00
+func TestBalanceSampleParcelStored(t *testing.T) {
+	s := newParcelShop(t)
+	ctx, a := context.Background(), testApp
+	c := s.join(t, "Bo")
+	s.topupPaid(t, c.id, s.big, "cash")
+	p := s.stored(t, c, 1500, 0, 0)
+	box := []pricing.Box{{WeightG: 1500, L: 20, W: 20, H: 20}}
+
+	placed, err := a.RequestPacking(ctx, s.slug, "", c.phone, uniq("k"), app.PackRequest{ParcelIDs: []int64{p}, LineID: s.air,
+		How: "pickup", PointID: s.point, ExtraIDs: []int64{s.photo}})
+	noErr(t, err)
+	o, err := a.PackShipment(ctx, s.branchID, placed.OrderID, app.PackInput{Boxes: box, Done: []int64{s.photo}}, s.staff)
+	noErr(t, err)
+	wantTotal(t, "B-S21 air quoted", o, 44000)
+	o, err = a.PayParcel(ctx, placed.AccessToken, c.phone, app.ParcelPayInput{UseBalance: true})
+	noErr(t, err)
+	if o.PaymentStatus != "paid" || o.PaymentMethod != "prepaid" || o.CreditPaid != 44000 ||
+		o.StoredPrincipalPaid != 36667 || o.StoredBonusPaid != 7333 || o.Parcel.Status != "ready" {
+		t.Fatalf("from the balance: %s %s %d = %d + %d, %s; hand-worked 440.00 = 366.67 + 73.33",
+			o.PaymentStatus, o.PaymentMethod, o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid, o.Parcel.Status)
+	}
+	checked(t, "B-S21 paid from the balance", o.ID)
+	if b := storedAt(t, c.id, s.branchID); b.Principal != 63333 || b.Bonus != 12667 {
+		t.Fatalf("spent: the customer holds %+v, hand-worked 633.33 + 126.67", b)
+	}
+	wantBooks(t, "B-S21 paid", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 44000})
+
+	o, err = a.CancelShipment(ctx, o.ID, "顾客改走海运", s.staff)
+	noErr(t, err)
+	if o.CreditPaid != 0 || o.Overpaid != 0 || o.OverpaidOpen {
+		t.Fatalf("cancelled: balance %d overpaid %d open %v; hand-worked all back to the balance, nothing to give back",
+			o.CreditPaid, o.Overpaid, o.OverpaidOpen)
+	}
+	checked(t, "B-S21 cancelled", o.ID)
+	if b := storedAt(t, c.id, s.branchID); b.Principal != 100000 || b.Bonus != 20000 {
+		t.Fatalf("cancelled: the customer holds %+v, hand-worked 1,000.00 + 200.00", b)
+	}
+	wantBooks(t, "B-S21 cancelled", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000})
+
+	placed, err = a.RequestPacking(ctx, s.slug, "", c.phone, uniq("k"), app.PackRequest{ParcelIDs: []int64{p}, LineID: s.sea,
+		How: "pickup", PointID: s.point, ExtraIDs: []int64{s.photo}})
+	noErr(t, err)
+	o, err = a.PackShipment(ctx, s.branchID, placed.OrderID, app.PackInput{Boxes: box, Done: []int64{s.photo}}, s.staff)
+	noErr(t, err)
+	wantTotal(t, "B-S21 sea quoted", o, 30500)
+	o, err = a.PayParcel(ctx, placed.AccessToken, c.phone, app.ParcelPayInput{UseBalance: true})
+	noErr(t, err)
+	if o.CreditPaid != 30500 || o.StoredPrincipalPaid != 25417 || o.StoredBonusPaid != 5083 {
+		t.Fatalf("sea from the balance: %d = %d + %d; hand-worked 305.00 = 254.17 + 50.83", o.CreditPaid, o.StoredPrincipalPaid, o.StoredBonusPaid)
+	}
+	checked(t, "B-S21 sea paid", o.ID)
+	o = s.ship(t, o, s.sea)
+	o, err = a.HandOver(ctx, s.branchID, o.ID, app.HandOverInput{Code: o.Parcel.PickupCode}, s.staff)
+	noErr(t, err)
+	if o.FulfillmentStatus != "picked_up" || o.PayType != "credit" {
+		t.Fatalf("picked up: %s, paid by %s; hand-worked all from the balance", o.FulfillmentStatus, o.PayType)
+	}
+	checked(t, "B-S21 picked up", o.ID)
+	if b := storedAt(t, c.id, s.branchID); b.Principal != 74583 || b.Bonus != 14917 {
+		t.Fatalf("at the end: the customer holds %+v, hand-worked 745.83 + 149.17", b)
+	}
+	wantBooks(t, "B-S21", storeBooks(t, s.branchID), map[string]int64{"store_topup": -100000, "store_bonus": -20000,
+		"store_stored_sales": 30500})
 	walletClean(t)
 }
