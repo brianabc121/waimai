@@ -5446,7 +5446,7 @@
   "km": "អាចកក់តាមអនឡាញ៖ {items}។"
  },
  "sys.geo.gl.people": {
-  "zh": "{n} 位{word}可约。",
+  "zh": "{n} 位服务人员可约。",
   "en": "{n} people take bookings online.",
   "zh-Hant": "{n} 位服務人員可約。",
   "th": "มีพนักงาน {n} คนให้จองออนไลน์",
@@ -5458,6 +5458,20 @@
   "ja": "{n}名のスタッフをオンラインで予約できます。",
   "my": "ဝန်ထမ်း {n} ဦးကို အွန်လိုင်းမှ ချိန်းဆိုနိုင်သည်။",
   "km": "បុគ្គលិក {n} នាក់អាចកក់តាមអនឡាញ។"
+ },
+ "sys.geo.gl.people_as": {
+  "zh": "{n} 位{word}可约。",
+  "en": "{n} people ({word}) take bookings online.",
+  "zh-Hant": "{n} 位{word}可約。",
+  "th": "มีพนักงาน ({word}) {n} คนให้จองออนไลน์",
+  "vi": "{n} nhân viên ({word}) nhận đặt lịch trực tuyến.",
+  "fr": "{n} personnes ({word}) réservables en ligne.",
+  "ar": "{n} من الموظفين ({word}) متاحون للحجز عبر الإنترنت.",
+  "es": "{n} personas ({word}) con reserva en línea.",
+  "ru": "Онлайн-запись к {n} специалистам ({word}).",
+  "ja": "{n}名の{word}をオンラインで予約できます。",
+  "my": "{word} {n} ဦးကို အွန်လိုင်းမှ ချိန်းဆိုနိုင်သည်။",
+  "km": "{word} {n} នាក់អាចកក់តាមអនឡាញ។"
  },
  "sys.geo.gl.home": {
   "zh": "可以上门服务。",

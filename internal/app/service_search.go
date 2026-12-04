@@ -68,7 +68,7 @@ func (a *App) serviceFacts(ctx context.Context, sf *Storefront, lang string) (*s
 	}
 	// the store's own word (发型师, 技师) is written in Chinese; other
 	// languages say people
-	if lang == "zh" {
+	if lang == "zh" || lang == "zh-Hant" {
 		f.word = staffWord(br, lang)
 	}
 	for _, it := range f.services {
@@ -138,7 +138,11 @@ func (f *svcFacts) glance(p *page, currency string) []string {
 	}
 	out := []string{p.t("sys.geo.gl.book", "items", strings.Join(names, sep))}
 	if f.people > 0 {
-		out = append(out, p.t("sys.geo.gl.people", "n", fmt.Sprint(f.people), "word", firstOf(f.word, "服务人员")))
+		if f.word != "" {
+			out = append(out, p.t("sys.geo.gl.people_as", "n", fmt.Sprint(f.people), "word", f.word))
+		} else {
+			out = append(out, p.t("sys.geo.gl.people", "n", fmt.Sprint(f.people)))
+		}
 	}
 	if f.home {
 		key := "sys.geo.gl.home"
