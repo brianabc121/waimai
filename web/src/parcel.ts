@@ -3,12 +3,13 @@
 // the words of statuses, steps, goods and problems. The server works out
 // every price (pricing.Freight); the pages only show it.
 import { has, pick, t } from './i18n'
-import { session } from './session'
+import { currentRole, session } from './session'
 import type { StoredBalance } from './stored'
 import type { AppliedCoupon, CouponChoice, PayChannel, ReviewSummary, Totals } from './types'
 import './views/parcel/parcelStrings'
 import './views/parcel/parcelMarket'
 import './views/parcel/parcelAftersale'
+import './views/parcel/parcelTools'
 
 export interface Tier { upto_g: number; per_kg: number }
 export interface LinePlan {
@@ -23,7 +24,9 @@ export interface FreightTrial extends FreightResult { dips: number[] }
 
 export interface ParcelSettings { free_days: number; per_day: number; max_days: number; quote_days: number; cny_rate: number; cod: boolean; min_parcels: number; min_weight_g: number
   // after sale (§4.9, §5.7): a problem nobody decided on is dispose(d) or ship(ped); sending one back costs return_fee a parcel; claims within claim_days
-  problem_default: 'dispose' | 'ship'; return_fee: number; claim_days: number }
+  problem_default: 'dispose' | 'ship'; return_fee: number; claim_days: number
+  // labels (§19): the paper (width x height, mm) and whether the customer's name is printed
+  label_size: string; label_name: boolean }
 export interface ParcelWarehouse { id: number; name: string; contact: string; phone: string; region: string; address: string; postcode: string; timezone: string; active: boolean; sort: number }
 export interface ParcelLine {
   id: number; warehouse_id: number; warehouse_name: string; name: string; name_en: string; mode: string
@@ -67,6 +70,8 @@ export interface ParcelView {
   forecast_at: string | null; stored_at: string | null; weight_g: number | null; l: number | null; w: number | null; h: number | null
   days: number | null; free_left: number | null; shipment_id: number | null; shipment_no: string; photos: ParcelPhotoRef[]
   shelf?: string; member_id?: number; mark?: string; customer_name?: string; customer_phone?: string; claim_mark?: string; claim_at?: string
+  // a photo kept on a partner warehouse's own site (imported, 第四批)
+  photo_link?: string
   // a problem parcel: when the store's default comes if nobody decides (§4.9)
   decide_by?: string
 }
@@ -129,6 +134,11 @@ export interface MarkHint { member_id: number; mark: string; name: string; phone
 
 // the store's parcel API
 export const parcelBase = () => `/merchant/branches/${session.branchId}/parcel`
+// the one warehouse someone from the warehouse post is kept to (合作仓账号, 第四批), 0: any
+export const myWarehouse = () => {
+  const r = currentRole()
+  return r?.role === 'staff' ? r.posts.find(p => p.kind === 'warehouse')?.warehouse_id ?? 0 : 0
+}
 // a photo of a parcel or a box, for the store or for its customer
 export const staffPhoto = (id: number) => `/api/v1${parcelBase()}/photos/${id}`
 export const myPhoto = (id: number) => `/api/v1/me/parcel-photos/${id}`

@@ -251,6 +251,7 @@ const insurePct = (bp: number) => `${bp / 100}%`
             <div class="small muted"><template v-if="p.weight_g">{{ kg(p.weight_g) }}</template><template v-if="p.l"> · {{ sides(p) }}</template>
               <template v-if="p.stored_at"> · {{ t('jy.stored_on') }} {{ day(p.stored_at) }}</template>
               <template v-if="p.free_left != null"> · <b :class="{ red: p.free_left < 5 }">{{ p.free_left >= 0 ? t('jy.free_left', { n: p.free_left }) : t('jy.over_days', { n: -p.free_left }) }}</b></template></div>
+            <a v-if="p.photo_link" class="small" :href="p.photo_link" target="_blank" rel="noopener noreferrer">{{ t('jy.photo_link') }} ›</a>
             <div v-if="p.problem_note" class="small red">{{ p.problem_note }}</div>
             <template v-if="p.status === 'problem'">
               <div v-if="p.decide_by" class="small muted" data-testid="ps-decide-by">{{ decideBy(p) }}</div>

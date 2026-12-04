@@ -13,6 +13,8 @@ import { shrink } from '../../photo'
 import { can } from '../../session'
 import type { Order, PayOptions } from '../../types'
 import TotalsTable from '../TotalsTable.vue'
+import ScaleButton from './ScaleButton.vue'
+import { boxLabel, labelSettings, printLabels } from './labels'
 import { NODES, extraName, goodsText, kg, lineName, nodeText, parcelBase, perText, sides, staffPhoto, trackOf, type ParcelLine, type ReceiverID } from '../../parcel'
 
 const props = defineProps<{ id: number; lines: ParcelLine[] }>()
@@ -46,6 +48,19 @@ async function act(path: string, body: unknown = {}, done = t('jy.o.saved')) {
 // ---- packing: the boxes, and the extras done ----
 interface BoxRow { kg: string; l: string; w: string; h: string }
 const boxes = ref<BoxRow[]>([]), done = ref<number[]>([])
+// 箱唛: every box of the shipment, on the store's paper
+async function printBoxes() {
+  const ord = o.value, s = p.value
+  if (!ord || !s) return
+  const paper = await labelSettings()
+  await printLabels(s.boxes.map(b => boxLabel(ord, s, b, paper.label_name)), paper.label_size)
+}
+// a steady weight on the scale fills the box last touched, else the first without a weight
+const weighing = ref(0)
+function weighed(g: number) {
+  const b = boxes.value[weighing.value] && !boxes.value[weighing.value].kg ? boxes.value[weighing.value] : boxes.value.find(x => !x.kg) ?? boxes.value[weighing.value]
+  if (b) b.kg = String(g / 1000)
+}
 function resetPack() {
   const b = p.value?.boxes ?? []
   boxes.value = b.length ? b.map(x => ({ kg: String(x.weight_g / 1000), l: String(x.l), w: String(x.w), h: String(x.h) })) : [{ kg: '', l: '', w: '', h: '' }]
@@ -178,7 +193,8 @@ const tz = computed(() => o.value?.timezone)
       <!-- packing -->
       <section v-if="packable" class="pack" data-testid="pack-form">
         <h3>{{ t('jy.o.pack') }}</h3>
-        <div v-for="(b, i) in boxes" :key="i" class="boxrow" data-testid="pack-box">
+        <ScaleButton @weight="weighed" />
+        <div v-for="(b, i) in boxes" :key="i" class="boxrow" data-testid="pack-box" @focusin="weighing = i">
           <span class="bn">{{ t('jy.o.box_n', { n: i + 1 }) }}</span>
           <input v-model="b.kg" type="number" min="0.001" step="0.001" inputmode="decimal" :placeholder="'kg'" :aria-label="t('jy.d.kg')" data-f="kg" />
           <input v-model="b.l" type="number" min="1" max="1000" inputmode="numeric" placeholder="L" aria-label="L" data-f="l" />
@@ -197,7 +213,8 @@ const tz = computed(() => o.value?.timezone)
 
       <!-- the boxes -->
       <template v-if="p.boxes.length">
-        <h3>{{ t('jy.o.boxes') }} · {{ t('jy.boxes_n', { n: p.boxes.length }) }}</h3>
+        <div class="row between"><h3>{{ t('jy.o.boxes') }} · {{ t('jy.boxes_n', { n: p.boxes.length }) }}</h3>
+          <button class="btn small" data-testid="panel-print-boxes" @click="printBoxes">{{ t('jy.lb.print_boxes') }}</button></div>
         <table class="data compact">
           <tbody>
             <tr v-for="b in p.boxes" :key="b.id" data-testid="panel-box">

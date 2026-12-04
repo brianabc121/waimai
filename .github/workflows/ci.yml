@@ -225,6 +225,8 @@ jobs:
         run: node -r ./e2e/patient-login.cjs e2e/ship.cjs
       - name: "Parcels after sale (集运售后): two parcels come in as problems; the customer sends one back to its seller (150.00 paid by transfer, the owner sends it with a courier's number) and ships the other; it is lost on the way, the customer asks for a claim, the store pays the suggested 1,980.00 into the balance and 500.00 of it as cash; the platform's parcel watch counts it"
         run: node -r ./e2e/patient-login.cjs e2e/parcelaftersale.cjs
+      - name: "Parcel tools (集运提效): the owner picks 100 × 150 label paper and prints a test label, adds someone from a partner warehouse (marks only); they see marks without names on the desk, import the partner's Excel sheet (forecast, by the mark, unclaimed with a photo link, one without a weight left out) and print a label with the mark and no name; the owner imports an upstream line's batch steps"
+        run: node -r ./e2e/patient-login.cjs e2e/parceltools.cjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

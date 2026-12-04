@@ -397,7 +397,9 @@ export interface MenuImport {
   created_at: string; rows: ImportRow[]
 }
 // A post is one job in a branch: a kitchen station, the packing counter, or rider.
-export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'pickup_point'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean }
+export interface Post { kind: 'station' | 'packing' | 'rider' | 'warehouse' | 'pickup_point'; station_id: number | null; station_name?: string; station_name_en?: string; station_active?: boolean
+  // a parcel store's post kept to one warehouse or pickup point, and someone from a partner (sees marks, not customers)
+  warehouse_id?: number; warehouse_name?: string; point_id?: number; point_name?: string; partner?: boolean }
 // role is back-office access (owner, manager, cashier, staff); posts say what the person works on.
 export interface BranchRole { branch_id: number; branch_name: string; slug: string; currency: string; role: string; posts: Post[]; perms?: string[]; platforms?: boolean; brand_ids?: number[] | null; brands?: BrandRef[]
   // preparing: the store is getting ready, not open yet (docs/MERCHANT_SIGNUP_DESIGN.md §6)

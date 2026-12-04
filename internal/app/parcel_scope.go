@@ -1,0 +1,244 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+// ParcelScope is how much of a parcel store one member of staff works with
+// (合作仓账号, 快递集运第四批, docs/PARCEL_DESIGN.md §5.9, §19). Someone who
+// works the store only through its posts (role staff) can be kept to one
+// warehouse (the warehouse post) or one pickup point (the pickup point
+// post); someone from a partner sees the customers' marks but not their
+// names, phones or addresses. The zero scope is the whole store, as the
+// owner, a manager or a cashier sees it.
+type ParcelScope struct {
+	// Warehouse and Point say the person holds the post; WarehouseID and
+	// PointID the one place it keeps them to (0: every one).
+	Warehouse   bool
+	WarehouseID int64
+	Point       bool
+	PointID     int64
+	Partner     bool
+}
+
+// ParcelScope reads the user's scope in a parcel store from their posts.
+// Only someone whose role there is staff is kept to anything.
+func (u *User) ParcelScope(branchID int64) ParcelScope {
+	var sc ParcelScope
+	for _, r := range u.Roles {
+		if r.BranchID != branchID || r.Role != "staff" {
+			continue
+		}
+		for _, p := range r.Posts {
+			switch p.Kind {
+			case PostWarehouse:
+				sc.Warehouse = true
+				if p.WarehouseID != nil {
+					sc.WarehouseID = *p.WarehouseID
+				}
+				sc.Partner = sc.Partner || p.Partner
+			case PostPickup:
+				sc.Point = true
+				if p.PointID != nil {
+					sc.PointID = *p.PointID
+				}
+				sc.Partner = sc.Partner || p.Partner
+			}
+		}
+	}
+	return sc
+}
+
+// kept says the scope keeps the person to one warehouse or one point.
+func (sc ParcelScope) kept() bool { return sc.WarehouseID != 0 || sc.PointID != 0 }
+
+func (sc ParcelScope) or(parts []string) string {
+	if len(parts) == 0 {
+		return ` AND false`
+	}
+	return ` AND (` + strings.Join(parts, ` OR `) + `)`
+}
+
+// parcelsWhere keeps parcels p to the scope: in the warehouse, or packed in
+// a shipment for the point. "" when every parcel is.
+func (sc ParcelScope) parcelsWhere(args *[]any) string {
+	if !sc.kept() {
+		return ""
+	}
+	var parts []string
+	if sc.Warehouse {
+		if sc.WarehouseID == 0 {
+			return ""
+		}
+		*args = append(*args, sc.WarehouseID)
+		parts = append(parts, `p.warehouse_id=$`+strconv.Itoa(len(*args)))
+	}
+	if sc.Point {
+		if sc.PointID == 0 {
+			return ""
+		}
+		*args = append(*args, sc.PointID)
+		parts = append(parts, `p.shipment_id IN (SELECT order_id FROM parcel_shipments WHERE point_id=$`+strconv.Itoa(len(*args))+`)`)
+	}
+	return sc.or(parts)
+}
+
+// shipmentsWhere keeps shipments (orders o) to the scope: with a parcel in
+// the warehouse, or for the point.
+func (sc ParcelScope) shipmentsWhere(args *[]any) string {
+	if !sc.kept() {
+		return ""
+	}
+	var parts []string
+	if sc.Warehouse {
+		if sc.WarehouseID == 0 {
+			return ""
+		}
+		*args = append(*args, sc.WarehouseID)
+		parts = append(parts, `o.id IN (SELECT shipment_id FROM parcels WHERE warehouse_id=$`+strconv.Itoa(len(*args))+`
+			AND shipment_id IS NOT NULL)`)
+	}
+	if sc.Point {
+		if sc.PointID == 0 {
+			return ""
+		}
+		*args = append(*args, sc.PointID)
+		parts = append(parts, `o.id IN (SELECT order_id FROM parcel_shipments WHERE point_id=$`+strconv.Itoa(len(*args))+`)`)
+	}
+	return sc.or(parts)
+}
+
+var (
+	errOutOfScope     = Err(http.StatusNotFound, "NOT_YOURS", "this is not at your warehouse or pickup point")
+	errOtherWarehouse = Err(http.StatusConflict, "OTHER_WAREHOUSE", "this parcel is in another warehouse of the store")
+)
+
+// ParcelInScope checks that one parcel, shipment, box or photo of the store
+// is the person's to see and work on: what is not answers as not found.
+func (a *App) ParcelInScope(ctx context.Context, branchID int64, sc ParcelScope, kind string, id int64) error {
+	if !sc.kept() {
+		return nil
+	}
+	args := []any{id, branchID}
+	var q string
+	switch kind {
+	case "parcel":
+		q = `SELECT EXISTS (SELECT 1 FROM parcels p WHERE p.id=$1 AND p.branch_id=$2` + sc.parcelsWhere(&args) + `)`
+	case "shipment":
+		q = `SELECT EXISTS (SELECT 1 FROM orders o WHERE o.id=$1 AND o.branch_id=$2` + sc.shipmentsWhere(&args) + `)`
+	case "box":
+		q = `SELECT EXISTS (SELECT 1 FROM parcel_boxes x JOIN orders o ON o.id = x.order_id WHERE x.id=$1 AND o.branch_id=$2` +
+			sc.shipmentsWhere(&args) + `)`
+	case "photo":
+		// a parcel's photo or a box's; a claim's photos are the office's
+		var parcel, box *int64
+		err := a.DB.QueryRow(ctx, `SELECT parcel_id, box_id FROM parcel_photos WHERE id=$1 AND branch_id=$2`, id, branchID).Scan(&parcel, &box)
+		switch {
+		case isNoRows(err):
+			return nil // not found below
+		case err != nil:
+			return err
+		case parcel != nil:
+			return a.ParcelInScope(ctx, branchID, sc, "parcel", *parcel)
+		case box != nil:
+			return a.ParcelInScope(ctx, branchID, sc, "box", *box)
+		}
+		return errOutOfScope
+	default:
+		return ErrValidation("unknown kind")
+	}
+	var ok bool
+	if err := a.DB.QueryRow(ctx, q, args...).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errOutOfScope
+	}
+	return nil
+}
+
+// BoxInScope checks a scanned box label (P-1024-1) the same way; a label
+// that is no box of the store is left to the scan itself to refuse.
+func (a *App) BoxInScope(ctx context.Context, branchID int64, sc ParcelScope, code string) error {
+	if !sc.kept() {
+		return nil
+	}
+	m := boxCodeRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(code)))
+	if m == nil {
+		return nil
+	}
+	no, _ := strconv.Atoi(m[2])
+	var box int64
+	err := a.DB.QueryRow(ctx, `SELECT x.id FROM orders o JOIN parcel_boxes x ON x.order_id = o.id
+		WHERE o.branch_id=$1 AND o.public_no=$2 AND o.kind='parcel' AND x.no=$3`, branchID, m[1], no).Scan(&box)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return a.ParcelInScope(ctx, branchID, sc, "box", box)
+}
+
+// ---- what a partner does not see ----
+
+// MaskParcel takes the customer's name and phone off a parcel for a
+// partner; the mark stays.
+func (sc ParcelScope) MaskParcel(p *ParcelView) {
+	if sc.Partner && p != nil {
+		p.CustomerName, p.CustomerPhone = "", ""
+	}
+}
+
+// MaskParcels does it to a list.
+func (sc ParcelScope) MaskParcels(ps []*ParcelView) {
+	for _, p := range ps {
+		sc.MaskParcel(p)
+	}
+}
+
+// MaskOrder takes the customer off a shipment for a partner: their name,
+// phone, ways to reach them and where they live. The mark, the boxes and
+// the pickup point stay.
+func (sc ParcelScope) MaskOrder(o *Order) {
+	if !sc.Partner || o == nil {
+		return
+	}
+	o.CustomerName, o.CustomerPhone, o.ContactPhone, o.ContactTitle = "", "", "", ""
+	o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", ""
+	o.AddressLine, o.AddressUnit, o.AddressNote, o.PlaceName, o.PlaceID, o.AddressPhoto = "", "", "", "", "", false
+	o.DestLat, o.DestLng = nil, nil
+	if o.Parcel != nil {
+		sc.MaskParcels(o.Parcel.Parcels)
+	}
+}
+
+// MaskOrders does it to a list.
+func (sc ParcelScope) MaskOrders(os []*Order) {
+	for _, o := range os {
+		sc.MaskOrder(o)
+	}
+}
+
+// MaskBatch takes the customers' names off a batch's shipments.
+func (sc ParcelScope) MaskBatch(b *ParcelBatch) {
+	if !sc.Partner || b == nil {
+		return
+	}
+	for i := range b.Orders {
+		b.Orders[i].Name = ""
+	}
+}
+
+// MaskMarks takes the names and phones off mark hints.
+func (sc ParcelScope) MaskMarks(ms []MarkHint) {
+	if !sc.Partner {
+		return
+	}
+	for i := range ms {
+		ms[i].Name, ms[i].Phone4 = "", ""
+	}
+}

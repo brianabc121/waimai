@@ -326,6 +326,9 @@ type ParcelView struct {
 	ShipmentID *int64           `json:"shipment_id"`
 	ShipmentNo string           `json:"shipment_no"`
 	Photos     []ParcelPhotoRef `json:"photos"`
+	// PhotoLink is a photo a partner warehouse keeps on its own site
+	// (imported from its sheet, 第四批 §19).
+	PhotoLink string `json:"photo_link,omitempty"`
 	// For the store only: where it is shelved, whose it is, a claim waiting.
 	Shelf         string     `json:"shelf,omitempty"`
 	MemberID      *int64     `json:"member_id,omitempty"`
@@ -351,7 +354,7 @@ const parcelCols = `p.id, COALESCE(p.warehouse_id, 0), COALESCE(w.name, ''), p.c
 	p.problem_note, p.goods, p.goods_en, p.qty, p.goods_type, p.value_cny, p.note, p.want_photo, p.forecast_at, p.stored_at,
 	p.weight_g, p.l, p.w, p.h, p.shipment_id, COALESCE((SELECT o.public_no FROM orders o WHERE o.id = p.shipment_id), ''),
 	p.shelf, p.member_id, COALESCE(m.name, ''), COALESCE(m.phone, ''), p.claim_member_id, p.claim_at, COALESCE(w.timezone, 'Asia/Shanghai'),
-	CASE WHEN p.status = 'problem' THEN p.problem_at + interval '7 days' END` // problemDays
+	CASE WHEN p.status = 'problem' THEN p.problem_at + interval '7 days' END, p.photo_link` // problemDays
 
 const parcelFrom = ` FROM parcels p LEFT JOIN parcel_warehouses w ON w.id = p.warehouse_id LEFT JOIN store_members m ON m.id = p.member_id`
 
@@ -369,7 +372,7 @@ func queryParcels(ctx context.Context, q Querier, branchID int64, where string, 
 		if err := rows.Scan(&p.ID, &p.WarehouseID, &p.WarehouseName, &p.Courier, &p.Tracking, &p.Status, &p.Problem,
 			&p.ProblemNote, &p.Goods, &p.GoodsEn, &p.Qty, &p.GoodsType, &p.ValueCny, &p.Note, &p.WantPhoto, &p.ForecastAt,
 			&p.StoredAt, &p.WeightG, &p.L, &p.W, &p.H, &p.ShipmentID, &p.ShipmentNo, &p.Shelf, &p.MemberID, &p.CustomerName,
-			&p.CustomerPhone, &p.claimMember, &p.ClaimAt, &p.timezone, &p.DecideBy); err != nil {
+			&p.CustomerPhone, &p.claimMember, &p.ClaimAt, &p.timezone, &p.DecideBy, &p.PhotoLink); err != nil {
 			rows.Close()
 			return nil, err
 		}

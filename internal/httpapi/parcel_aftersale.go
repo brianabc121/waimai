@@ -66,9 +66,9 @@ func (s *Server) parcelAftersaleRoutes(api, auth, admin *gin.RouterGroup) {
 	}))
 	auth.POST(b+"/shipments/:id/returned", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
 		var in app.ReturnSent
-		if id, ok := idParam(c, "id"); ok && bind(c, &in) {
+		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.MarkReturned(c, bid, id, in, staffActor(c))
-			reply(c, out, err)
+			replyShipment(c, bid, out, err)
 		}
 	}))
 	auth.GET(b+"/shipments/:id/receiver-id", s.withBranch(pParcelBatch, func(c *gin.Context, bid int64) {

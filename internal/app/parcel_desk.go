@@ -32,6 +32,10 @@ type InboundInput struct {
 	// mismatch, confirm) with a note.
 	Problem     string `json:"problem"`
 	ProblemNote string `json:"problem_note"`
+	// Keep is the one warehouse of a member of staff kept to it
+	// (ParcelScope): parcels go in there, and another warehouse's are not
+	// theirs to change.
+	Keep int64 `json:"-"`
 }
 
 var parcelProblems = []string{"banned", "damaged", "missing", "mismatch", "confirm"}
@@ -66,14 +70,27 @@ type InboundFind struct {
 
 // FindInbound looks a tracking number up at the store.
 func (a *App) FindInbound(ctx context.Context, branchID int64, tracking string) (*InboundFind, error) {
+	return a.FindInboundAs(ctx, branchID, ParcelScope{}, tracking)
+}
+
+// FindInboundAs looks it up for someone kept to a warehouse: a parcel
+// forecast is theirs to take in wherever it was forecast to, one in
+// another warehouse already is not there for them.
+func (a *App) FindInboundAs(ctx context.Context, branchID int64, sc ParcelScope, tracking string) (*InboundFind, error) {
 	tracking = cleanTracking(tracking)
-	ps, err := queryParcels(ctx, a.DB, branchID, `p.branch_id=$1 AND p.tracking=$2`, branchID, tracking)
+	args := []any{branchID, tracking}
+	where := `p.branch_id=$1 AND p.tracking=$2`
+	if c := sc.parcelsWhere(&args); c != "" {
+		where += ` AND (p.status='forecast'` + strings.Replace(c, ` AND `, ` OR `, 1) + `)`
+	}
+	ps, err := queryParcels(ctx, a.DB, branchID, where, args...)
 	if err != nil {
 		return nil, err
 	}
 	out := &InboundFind{}
 	if len(ps) == 1 {
 		out.Parcel = ps[0]
+		sc.MaskParcel(out.Parcel)
 	}
 	return out, nil
 }
@@ -128,6 +145,9 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		if err != nil {
 			return err
 		}
+		if in.Keep != 0 {
+			in.WarehouseID = in.Keep
+		}
 		if in.WarehouseID == 0 {
 			ws, err := warehousesOf(ctx, tx, branchID, true)
 			if err != nil {
@@ -160,10 +180,13 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 			status = "problem"
 		}
 		var id int64
-		var owner *int64
+		var owner, wasIn *int64
 		var was string
-		err = tx.QueryRow(ctx, `SELECT id, member_id, status FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
-			branchID, in.Tracking).Scan(&id, &owner, &was)
+		err = tx.QueryRow(ctx, `SELECT id, member_id, status, warehouse_id FROM parcels WHERE branch_id=$1 AND tracking=$2 FOR UPDATE`,
+			branchID, in.Tracking).Scan(&id, &owner, &was, &wasIn)
+		if err == nil && in.Keep != 0 && was != "forecast" && (wasIn == nil || *wasIn != in.Keep) {
+			return errOtherWarehouse
+		}
 		first := false
 		switch {
 		case isNoRows(err):
@@ -338,9 +361,11 @@ func mergeParcelNote(ctx context.Context, tx pgx.Tx, customerID int64, link, sto
 // DeskFilter picks the parcels the desk lists.
 type DeskFilter struct {
 	// View is today (taken in today), unknown, claims, forecast (overdue
-	// first), stored, problem or all; Q a tracking number, mark or phone.
-	View string
-	Q    string
+	// first), stored, problem or all; Q a tracking number, mark or phone
+	// (not a phone for a partner).
+	View  string
+	Q     string
+	Scope ParcelScope
 }
 
 // DeskParcels lists the store's parcels for the desk.
@@ -378,11 +403,18 @@ func (a *App) DeskParcels(ctx context.Context, branchID int64, f DeskFilter) ([]
 		}
 		args = append(args, strings.ToUpper(q))
 		n := len(args)
-		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%' OR m.phone LIKE '%' || $` + strconv.Itoa(n) + ` || '%'
+		phone := ` OR m.phone LIKE '%' || $` + strconv.Itoa(n) + ` || '%'`
+		if f.Scope.Partner {
+			phone = ""
+		}
+		where += ` AND (upper(p.tracking) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM brands br JOIN branches bb ON bb.id = br.branch_id WHERE br.id = m.brand_id
 				AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $` + strconv.Itoa(n) + ` || '%'))`
 	}
-	return queryParcels(ctx, a.DB, branchID, where+order+` LIMIT 300`, args...)
+	where += f.Scope.parcelsWhere(&args)
+	out, err := queryParcels(ctx, a.DB, branchID, where+order+` LIMIT 300`, args...)
+	f.Scope.MaskParcels(out)
+	return out, err
 }
 
 // GiveParcel gives a parcel without a name to a member (by mark): a claim

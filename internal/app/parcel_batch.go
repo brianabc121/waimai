@@ -556,14 +556,21 @@ type PickupFind struct {
 
 // FindPickup finds the shipment waiting under a pickup code.
 func (a *App) FindPickup(ctx context.Context, branchID int64, code string) (*Order, error) {
+	return a.FindPickupAs(ctx, branchID, ParcelScope{}, code)
+}
+
+// FindPickupAs finds it at the person's own point only (and without the
+// customer for a partner).
+func (a *App) FindPickupAs(ctx context.Context, branchID int64, sc ParcelScope, code string) (*Order, error) {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 		return nil, Err(http.StatusUnprocessableEntity, "BAD_CODE", "a pickup code is 6 digits")
 	}
 	var id int64
+	args := []any{branchID, code}
 	err := a.DB.QueryRow(ctx, `SELECT o.id FROM parcel_shipments s JOIN orders o ON o.id = s.order_id
-		WHERE s.branch_id=$1 AND s.pickup_code=$2 AND o.fulfillment_status='awaiting_pickup' AND o.acceptance_status='accepted'
-		ORDER BY o.id DESC LIMIT 1`, branchID, code).Scan(&id)
+		WHERE s.branch_id=$1 AND s.pickup_code=$2 AND o.fulfillment_status='awaiting_pickup' AND o.acceptance_status='accepted'`+
+		sc.shipmentsWhere(&args)+` ORDER BY o.id DESC LIMIT 1`, args...).Scan(&id)
 	if isNoRows(err) {
 		return nil, Err(http.StatusNotFound, "CODE_UNKNOWN", "no shipment is waiting under this code")
 	}
@@ -745,6 +752,12 @@ func (a *App) CourierDelivered(ctx context.Context, branchID, orderID int64, act
 // back to their sellers, not sent yet), done, cancelled; q searches the
 // number, mark or phone.
 func (a *App) ParcelOrders(ctx context.Context, branchID int64, view, q string) ([]*Order, error) {
+	return a.ParcelOrdersAs(ctx, branchID, ParcelScope{}, view, q)
+}
+
+// ParcelOrdersAs lists them for someone kept to a warehouse or a point,
+// or from a partner (no customers' names, no search by phone).
+func (a *App) ParcelOrdersAs(ctx context.Context, branchID int64, sc ParcelScope, view, q string) ([]*Order, error) {
 	where := `o.branch_id=$1 AND o.kind='parcel'`
 	args := []any{branchID}
 	order := ` ORDER BY o.created_at DESC`
@@ -775,11 +788,18 @@ func (a *App) ParcelOrders(ctx context.Context, branchID int64, view, q string) 
 		}
 		args = append(args, strings.ToUpper(q))
 		n := strconv.Itoa(len(args))
-		where += ` AND (upper(o.public_no) LIKE '%' || $` + n + ` || '%' OR o.customer_phone LIKE '%' || $` + n + ` || '%'
+		phone := ` OR o.customer_phone LIKE '%' || $` + n + ` || '%'`
+		if sc.Partner {
+			phone = ""
+		}
+		where += ` AND (upper(o.public_no) LIKE '%' || $` + n + ` || '%'` + phone + `
 			OR EXISTS (SELECT 1 FROM store_members m JOIN brands br ON br.id = m.brand_id JOIN branches bb ON bb.id = m.branch_id
 				WHERE m.id = o.member_id AND (CASE WHEN br.is_main THEN bb.store_code ELSE br.code END || lpad(m.member_no::text, 6, '0')) LIKE '%' || $` + n + ` || '%'))`
 	}
-	return queryOrders(ctx, a.DB, where+order+` LIMIT 200`, args...)
+	where += sc.shipmentsWhere(&args)
+	out, err := queryOrders(ctx, a.DB, where+order+` LIMIT 200`, args...)
+	sc.MaskOrders(out)
+	return out, err
 }
 
 // ParcelOrderOf reads one shipment of the store.

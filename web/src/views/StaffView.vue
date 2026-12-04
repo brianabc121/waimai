@@ -9,6 +9,8 @@ import type { Post, StaffMember, Station } from '../types'
 import '../officeStrings'
 import StaffTabs from './staff/StaffTabs.vue'
 import './work/strings'
+import type { ParcelPoint, ParcelWarehouse } from '../parcel'
+import './parcel/parcelTools'
 
 const bid = session.branchId!
 const staff = ref<StaffMember[]>([])
@@ -20,9 +22,16 @@ const q = ref('')
 const filter = ref<string | number>('all')
 const myRole = computed(() => currentRole()?.role ?? '')
 
+// a parcel store's warehouses and pickup points, to keep a post to one (合作仓账号)
+const warehouses = ref<ParcelWarehouse[]>([]), points = ref<ParcelPoint[]>([])
 async function load() {
   const [a, b] = await Promise.all([get<{ staff: StaffMember[] }>(`/merchant/branches/${bid}/staff`), get<{ stations: Station[] }>(`/merchant/branches/${bid}/stations`)])
   staff.value = a.staff; stations.value = b.stations.filter(s => s.active)
+  if (sellsParcel() && !warehouses.value.length) {
+    const [w, p] = await Promise.all([get<{ warehouses: ParcelWarehouse[] }>(`/merchant/branches/${bid}/parcel/warehouses`).catch(() => ({ warehouses: [] })),
+      get<{ points: ParcelPoint[] }>(`/merchant/branches/${bid}/parcel/points`).catch(() => ({ points: [] }))])
+    warehouses.value = w.warehouses; points.value = p.points
+  }
 }
 onMounted(() => load().catch(e => (error.value = (e as Error).message)))
 
@@ -51,7 +60,8 @@ const shown = computed(() => {
   })
 })
 const postName = (p: Post) => p.kind === 'station' ? pick(p.station_name ?? '', p.station_name_en ?? '') : p.kind === 'packing' ? t('wk.packing')
-  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? t('jy.post.' + p.kind) : t('rider')
+  : p.kind === 'warehouse' || p.kind === 'pickup_point' ? [t('jy.post.' + p.kind), p.warehouse_name || p.point_name, p.partner ? t('jy.sp.partner_tag') : '']
+    .filter(Boolean).join(' · ') : t('rider')
 const nowText = (m: StaffMember) => {
   if (!m.active) return t('st.disabled')
   const parts = []
@@ -69,11 +79,14 @@ const editable = (m: StaffMember) => !['owner', 'manager'].includes(m.role) || m
 
 // ---- drawer ----
 const f = reactive({ open: false, id: 0, username: '', display_name: '', phone: '', password: '', role: 'staff', stations: [] as number[], packing: false, rider: false, warehouse: false, pickup_point: false,
-  active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[] })
+  wh: 0, pt: 0, partner: false, active: true, error: '', busy: false, pw: false, newPw: '', brands: [] as number[] })
+const postOf = (m: StaffMember | null, kind: Post['kind']) => m?.posts.find(p => p.kind === kind)
 function edit(m: StaffMember | null) {
   Object.assign(f, { open: true, id: m?.id ?? 0, username: m?.username ?? '', display_name: m?.display_name ?? '', phone: m?.phone ?? '', password: '',
     role: m?.role ?? 'staff', stations: m ? m.posts.filter(p => p.kind === 'station').map(p => p.station_id!) : [], packing: !!m && has(m, 'packing'), rider: !!m && has(m, 'rider'),
     warehouse: !!m && has(m, 'warehouse'), pickup_point: !!m && has(m, 'pickup_point'),
+    wh: postOf(m, 'warehouse')?.warehouse_id ?? 0, pt: postOf(m, 'pickup_point')?.point_id ?? 0,
+    partner: !!(postOf(m, 'warehouse')?.partner || postOf(m, 'pickup_point')?.partner),
     active: m?.active ?? true, error: '', busy: false, pw: false, newPw: '', brands: m?.brand_ids ? [...m.brand_ids] : [] })
   notice.value = ''
   void loadPerms()
@@ -111,7 +124,8 @@ async function act(fn: () => Promise<unknown>, done = t('st.saved')) {
 }
 function save() {
   const posts = [...f.stations.map(id => ({ kind: 'station', station_id: id })), ...(f.packing ? [{ kind: 'packing' }] : []), ...(f.rider ? [{ kind: 'rider' }] : []),
-    ...(f.warehouse ? [{ kind: 'warehouse' }] : []), ...(f.pickup_point ? [{ kind: 'pickup_point' }] : [])]
+    ...(f.warehouse ? [{ kind: 'warehouse', warehouse_id: f.wh || null, partner: f.partner }] : []),
+    ...(f.pickup_point ? [{ kind: 'pickup_point', point_id: f.pt || null, partner: f.partner }] : [])]
   const body: Record<string, unknown> = { username: f.username, display_name: f.display_name, phone: f.phone, posts }
   if (!self.value) body.role = f.role
   return act(async () => {
@@ -219,6 +233,16 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
             <button type="button" class="opt" :class="{ on: f.warehouse }" data-post="warehouse" @click="f.warehouse = !f.warehouse"><i></i>{{ t('jy.post.warehouse') }}</button>
             <button type="button" class="opt" :class="{ on: f.pickup_point }" data-post="pickup_point" @click="f.pickup_point = !f.pickup_point"><i></i>{{ t('jy.post.pickup_point') }}</button>
           </div>
+          <template v-if="f.warehouse || f.pickup_point">
+            <label v-if="f.warehouse && warehouses.length > 1" class="field"><span>{{ t('jy.sp.wh') }}</span>
+              <select v-model.number="f.wh" data-testid="post-warehouse"><option :value="0">{{ t('jy.sp.all_wh') }}</option>
+                <option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }}</option></select></label>
+            <label v-if="f.pickup_point && points.length > 1" class="field"><span>{{ t('jy.sp.pt') }}</span>
+              <select v-model.number="f.pt" data-testid="post-point"><option :value="0">{{ t('jy.sp.all_pt') }}</option>
+                <option v-for="p in points" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+            <label class="pchk"><input v-model="f.partner" type="checkbox" data-testid="post-partner" /> {{ t('jy.sp.partner') }}</label>
+            <div class="muted small">{{ t('jy.sp.hint') }}</div>
+          </template>
         </div>
         <div class="grp">
           <div class="gh"><b>{{ t('rider') }}</b> <span class="muted small">{{ t('st.rider_hint') }}</span></div>
@@ -265,6 +289,7 @@ const resetPw = () => act(() => post(`/merchant/branches/${bid}/staff/${f.id}/pa
 .who { display: inline-flex; align-items: center; gap: 10px; }
 .who > span:last-child { display: grid; }
 .uname { font-weight: 400; }
+.pchk { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 4px; font-size: 13px; } .pchk input { margin-top: 2px; }
 .stafftable td { white-space: nowrap; } .stafftable td[data-col=posts] { white-space: normal; }
 .stafftable tr.off td { color: var(--muted); }
 .av { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; flex: none; }
