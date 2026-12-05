@@ -12,7 +12,8 @@ import { shortPlace } from '../../mall'
 import { money } from '../../moneyFmt'
 import { createPersonJob, editPersonJob, personHireCheck, personHireError, type PersonHireForm, type PersonJobIn } from '../../personHire'
 import { postPhoto } from '../../plaza'
-import PlacePicker, { type Picked } from '../PlacePicker.vue'
+import PlacePicker from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 
 const props = defineProps<{ form: PersonHireForm; job: PersonJobIn; id?: number }>()
 const emit = defineEmits<{ done: [id: number, status: string]; place: [lat: number, lng: number]; kind: [] }>()

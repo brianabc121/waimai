@@ -278,11 +278,14 @@ type PlazaCity struct {
 	// Places: the cities of the addresses merged into it, when more than one
 	// ("含 Makati、Pasay 等 12 个市", found by any of them; §5.5)
 	Places []string `json:"places,omitempty"`
+	// Center: its middle, where the map of a new address goes when the city is
+	// chosen there (docs/ADDRESS_PICK_DESIGN.md 5.5)
+	Center *LatLng `json:"center,omitempty"`
 }
 
 func (p *plazaInfo) city(r CommunityRules, lang string) PlazaCity {
 	return PlazaCity{ID: p.ID, Name: p.nameIn(lang), Country: p.Country, Stores: p.Stores, Open: p.shown(r), Mode: p.Mode, State: p.State(),
-		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix, Slug: p.Slug, RadiusKm: p.RadiusKm}
+		AgeMin: max(r.AgeMin, p.AgeMin), Phone: p.PhonePrefix, Slug: p.Slug, RadiusKm: p.RadiusKm, Center: p.Center}
 }
 
 // holds says a point is in the city's circle (§6.2): no further from its middle than its reach.

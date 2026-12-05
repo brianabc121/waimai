@@ -14,10 +14,14 @@ import { get } from './api'
 //         a street address for typed words, with no place name of its own
 //   open  everything known once chosen: the pin and the full street address
 //   own   it is one of our own addresses (the address book), not Google's
+//   book  the address book's id of it (to report it); popular: people use it often
 export interface Place {
   label: string; detail?: string; at?: LatLng; distance_m?: number; id?: string; weak?: boolean; own?: boolean
+  book?: number; popular?: boolean
   locate?: () => Promise<LatLng | null>; open?: () => Promise<Opened | null>
 }
+// What the geocoder says stands at a point: its street address, and the region.
+export interface Street { line: string; region: Region | null }
 export interface Opened { at: LatLng; address: string; id: string; types: string[] }
 // A place whose position is known (every search result).
 export interface Spot extends Place { at: LatLng }
@@ -110,6 +114,11 @@ export interface MapAdapter {
   // around a point, nearest first.
   suggest(q: string): Promise<Place[]>
   nearby(at: LatLng): Promise<Place[]>
+  // places is Google's half of nearby (the named places, no street; Nearby
+  // Search is the dearest call, so it is asked only where the address book
+  // has too few); street is the other half: the street address at the point.
+  places(at: LatLng): Promise<Place[]>
+  street(at: LatLng): Promise<Street | null>
   // scope keeps search and suggest to one country and puts places near a point
   // first (a customer's address is in the store's country, near the store);
   // null lifts it. resolve says where a point is, in words.
@@ -399,6 +408,11 @@ async function googleMap(key: string, el: HTMLElement, view: View, ev: MapEvents
       } catch { return (this as MapAdapter).search(q) }
     },
     async nearby(at) {
+      const self = this as MapAdapter
+      const [named, street] = await Promise.all([self.places(at), self.street(at)])
+      return street ? [...named, { label: street.line, detail: '', at, distance_m: 0 }] : named
+    },
+    async places(at) {
       const out: Place[] = []
       try {
         const lib = await gm.importLibrary('places')
@@ -410,15 +424,17 @@ async function googleMap(key: string, el: HTMLElement, view: View, ev: MapEvents
         for (const p of places ?? []) {
           if (!p.location || !p.displayName) continue
           const where: LatLng = [p.location.lat(), p.location.lng()]
-          out.push({ label: p.displayName, detail: p.formattedAddress ?? '', at: where, distance_m: Math.round(metresBetween(at, where)) })
+          out.push({ label: p.displayName, detail: p.formattedAddress ?? '', at: where, id: p.id || undefined, distance_m: Math.round(metresBetween(at, where)) })
         }
-      } catch { /* Places is not enabled: the street address below still helps */ }
+      } catch { /* Places is not enabled: the street address still helps */ }
+      return out
+    },
+    async street(at) {
       try {
         const { results } = await new gm.Geocoder().geocode({ location: { lat: at[0], lng: at[1] } })
         const r = (results ?? [])[0]
-        if (r) out.push({ label: r.formatted_address, detail: '', at, distance_m: 0 })
-      } catch { /* nothing known about this spot */ }
-      return out
+        return r ? { line: r.formatted_address, region: regionOf(results) } : null
+      } catch { return null } // nothing known about this spot
     },
     scope(s) { scope = s },
     async resolve(at) {
@@ -503,12 +519,18 @@ function stubMap(el: HTMLElement, initial: View, ev: MapEvents): MapAdapter {
       })
     },
     async nearby(at) {
+      const self = this as MapAdapter, street = await self.street(at)
+      return [...await self.places(at), { label: street!.line, detail: '', at, distance_m: 0 }]
+    },
+    async places(at) {
       const spot = `${at[0].toFixed(4)}, ${at[1].toFixed(4)}`
       return [
         { label: 'Stub Tower', detail: `1 Stub St · ${spot}`, at: [at[0] + 0.0001, at[1]], distance_m: 11 },
         { label: 'Stub Mall', detail: `2 Stub St · ${spot}`, at: [at[0], at[1] + 0.0005], distance_m: 54 },
-        { label: `Stub St ${spot}`, detail: '', at, distance_m: 0 },
       ]
+    },
+    async street(at) {
+      return { line: `Stub St ${at[0].toFixed(4)}, ${at[1].toFixed(4)}`, region: await (this as MapAdapter).resolve(at) }
     },
     scope(s) { scope = s },
     // Two made-up answers: the Philippines, and North America.

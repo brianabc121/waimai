@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -46,54 +48,130 @@ type BookAddress struct {
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	LastUsedAt time.Time `json:"last_used_at"`
-	key        string
+	// Customers: how many different customers had an order delivered here.
+	Customers int `json:"customers"`
+	// GoogleAt: when somebody last chose it; Google's part is offered for 30 days after (Q15).
+	GoogleAt *time.Time `json:"google_at"`
+	// Held: reported by three customers, not offered until the platform checked it.
+	Held bool `json:"held"`
+	// Reports: customers' reports not checked yet.
+	Reports int `json:"reports"`
+	// Public: what customers are offered (see publicBook).
+	Public bool `json:"public"`
+	key    string
 }
 
 const bookCols = `a.id, a.country_code, a.country, a.province, a.city, a.line, a.lat, a.lng, a.source, a.branch_id,
-	COALESCE(b.name, ''), a.uses, a.created_at, a.updated_at, a.last_used_at, a.line_key, a.place_name, a.place_id`
+	COALESCE(b.name, ''), a.uses, a.created_at, a.updated_at, a.last_used_at, a.line_key, a.place_name, a.place_id,
+	a.customers, a.google_at, a.held,
+	(SELECT count(*) FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open')::int, ` + publicBook
 
 func scanBook(row interface{ Scan(...any) error }) (*BookAddress, error) {
 	x := &BookAddress{}
 	err := row.Scan(&x.ID, &x.CountryCode, &x.Country, &x.Province, &x.City, &x.Line, &x.Lat, &x.Lng, &x.Source,
-		&x.BranchID, &x.BranchName, &x.Uses, &x.CreatedAt, &x.UpdatedAt, &x.LastUsedAt, &x.key, &x.PlaceName, &x.PlaceID)
+		&x.BranchID, &x.BranchName, &x.Uses, &x.CreatedAt, &x.UpdatedAt, &x.LastUsedAt, &x.key, &x.PlaceName, &x.PlaceID,
+		&x.Customers, &x.GoogleAt, &x.Held, &x.Reports, &x.Public)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
 	return x, err
 }
 
+// bookUse is one delivery to an address, to be counted in the book.
+type bookUse struct {
+	Line, PlaceName, PlaceID string
+	Lat, Lng                 *float64
+	// Source: "staff" (a staff order, when it is placed) or "customer" (a
+	// customer's own order, once it was delivered).
+	Source string
+	// CustomerID: the customer whose order it was (0 for staff orders).
+	CustomerID int64
+}
+
 // rememberAddress puts an address staff delivered to into the book, or counts
-// one more use of the one already there. Without a pin there is nothing to keep.
+// one more use of the one already there.
+func rememberAddress(ctx context.Context, q Querier, b *Branch, line, placeName, placeID string, lat, lng *float64) error {
+	return remember(ctx, q, b, bookUse{Line: line, PlaceName: placeName, PlaceID: placeID, Lat: lat, Lng: lng, Source: "staff"})
+}
+
+// remember puts an address delivered to into the book, or counts one more
+// use of the one already there. Without a pin there is nothing to keep. Only
+// the place goes in: its name, its street, the pin, Google's id; never the
+// unit, the contact, a note or a photo (docs/ADDRESS_PICK_DESIGN.md 10.2).
 //
 // A place Google knows (placeID) is one entry in its region however its line
 // is written: "Trump Tower, Kalayaan Ave" and "Trump Tower at Century City,
 // Kalayaan Ave cor. Salamanca St" chosen from two suggestions are one place.
-// An entry written before places were kept takes the name and id of the
-// first order that brings them.
-func rememberAddress(ctx context.Context, q Querier, b *Branch, line, placeName, placeID string, lat, lng *float64) error {
-	if lat == nil || lng == nil || strings.TrimSpace(line) == "" {
+// An entry already there keeps its name and its pin; one written before
+// places were kept takes the name and id of the first order that brings them.
+// Every use renews google_at: somebody chose the place again (Q15).
+func remember(ctx context.Context, q Querier, b *Branch, u bookUse) error {
+	if u.Lat == nil || u.Lng == nil || strings.TrimSpace(u.Line) == "" {
 		return nil
 	}
 	r := branchRegion(b)
-	if placeID != "" {
-		tag, err := q.Exec(ctx, `UPDATE address_book SET uses = uses + 1, last_used_at = now()
+	var id int64
+	if u.PlaceID != "" {
+		err := q.QueryRow(ctx, `UPDATE address_book SET uses = uses + 1, last_used_at = now(), google_at = now()
 			WHERE id = (SELECT id FROM address_book WHERE country_code=$1 AND province=$2 AND city=$3 AND place_id=$4
-				ORDER BY id LIMIT 1)`, r.CountryCode, r.Province, r.City, placeID)
-		if err != nil {
+				ORDER BY id LIMIT 1) RETURNING id`, r.CountryCode, r.Province, r.City, u.PlaceID).Scan(&id)
+		if err != nil && !isNoRows(err) {
 			return wrap("remember place", err)
 		}
-		if tag.RowsAffected() > 0 {
-			return nil
+	}
+	if id == 0 {
+		err := q.QueryRow(ctx, `INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, branch_id,
+				place_name, place_id, google_at)
+			SELECT $1, $2, $3, $4, left(addr_line($5), 300), $6, $7, $11, $8, $9, $10, now() WHERE addr_key($5) <> ''
+			ON CONFLICT (country_code, province, city, line_key) DO UPDATE SET uses = address_book.uses + 1, last_used_at = now(),
+				google_at = now(),
+				place_name = CASE WHEN address_book.place_name = '' THEN EXCLUDED.place_name ELSE address_book.place_name END,
+				place_id = CASE WHEN address_book.place_id = '' THEN EXCLUDED.place_id ELSE address_book.place_id END
+			RETURNING id`,
+			r.CountryCode, r.Country, r.Province, r.City, u.Line, *u.Lat, *u.Lng, b.ID, u.PlaceName, u.PlaceID, u.Source).Scan(&id)
+		if isNoRows(err) {
+			return nil // the line says nothing once spaces and punctuation are gone
+		}
+		if err != nil {
+			return wrap("remember address", err)
 		}
 	}
-	_, err := q.Exec(ctx, `INSERT INTO address_book (country_code, country, province, city, line, lat, lng, source, branch_id,
-			place_name, place_id)
-		SELECT $1, $2, $3, $4, left(addr_line($5), 300), $6, $7, 'staff', $8, $9, $10 WHERE addr_key($5) <> ''
-		ON CONFLICT (country_code, province, city, line_key) DO UPDATE SET uses = address_book.uses + 1, last_used_at = now(),
-			place_name = CASE WHEN address_book.place_name = '' THEN EXCLUDED.place_name ELSE address_book.place_name END,
-			place_id = CASE WHEN address_book.place_id = '' THEN EXCLUDED.place_id ELSE address_book.place_id END`,
-		r.CountryCode, r.Country, r.Province, r.City, line, *lat, *lng, b.ID, placeName, placeID)
-	return wrap("remember address", err)
+	if u.CustomerID == 0 {
+		return nil
+	}
+	tag, err := q.Exec(ctx, `INSERT INTO address_book_customers (book_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+		id, u.CustomerID)
+	if err != nil {
+		return wrap("remember customer", err)
+	}
+	if tag.RowsAffected() > 0 {
+		_, err = q.Exec(ctx, `UPDATE address_book SET customers = customers + 1 WHERE id=$1`, id)
+	}
+	return wrap("count customer", err)
+}
+
+// rememberDelivered puts the place of a customer's own delivery order into
+// the book once it was delivered (Q3): an address only saved, or an order
+// cancelled or refused, never goes in, which keeps out places made up. Staff
+// orders went in when they were placed.
+func rememberDelivered(ctx context.Context, tx pgx.Tx, orderID int64) error {
+	var u bookUse
+	var branchID int64
+	err := tx.QueryRow(ctx, `SELECT branch_id, customer_id, address_line, place_name, place_id, dest_lat, dest_lng FROM orders
+		WHERE id=$1 AND channel='web' AND service_type='delivery' AND customer_id IS NOT NULL AND dest_lat IS NOT NULL`,
+		orderID).Scan(&branchID, &u.CustomerID, &u.Line, &u.PlaceName, &u.PlaceID, &u.Lat, &u.Lng)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return wrap("delivered place", err)
+	}
+	b, err := branchByIDTx(ctx, tx, branchID)
+	if err != nil {
+		return err
+	}
+	u.Source = "customer"
+	return remember(ctx, tx, b, u)
 }
 
 // searchTerms splits what was typed into words; each must appear in the address.
@@ -121,11 +199,16 @@ type bookScope struct {
 	Public bool
 }
 
-// publicBook is the part of the book customers are offered: places Google
-// knows by name, and entries the platform wrote or imported itself. A line
-// staff typed by hand for one customer (it may say a house or a unit) stays
-// with staff.
-const publicBook = `(a.place_id <> '' OR a.source IN ('admin', 'import'))`
+// publicBook is the part of the book customers are offered
+// (docs/ADDRESS_PICK_DESIGN.md 10.3): entries the platform wrote or imported
+// itself; places Google knows by name; and a spot with no Google id (most
+// likely one family's house) only once two different customers had orders
+// delivered there. A line staff typed by hand for one customer (it may say a
+// house or a unit) stays with staff. What came from Google is offered for 30
+// days after somebody last chose it, not longer (Q15); and nothing three
+// customers reported until the platform checked it.
+const publicBook = `(NOT a.held AND (a.source IN ('admin', 'import')
+	OR (a.google_at > now() - interval '30 days' AND (a.place_id <> '' OR a.customers >= 2))))`
 
 // nearDeg is how far around a point (in degrees, about 55 km of latitude)
 // the book is read when there is no store to give a region.
@@ -149,6 +232,9 @@ func searchBook(ctx context.Context, q Querier, sc bookScope, text string, limit
 	}
 	if sc.Public {
 		where += " AND " + publicBook
+	} else {
+		// a place customers had delivered to reaches staff only as it reaches other customers
+		where += " AND (a.source <> 'customer' OR " + publicBook + ")"
 	}
 	rows, err := q.Query(ctx, `SELECT `+bookCols+` FROM address_book a LEFT JOIN branches b ON b.id = a.branch_id
 		WHERE `+where+`
@@ -159,6 +245,54 @@ func searchBook(ctx context.Context, q Querier, sc bookScope, text string, limit
 		return nil, err
 	}
 	return collectBook(rows)
+}
+
+// The places around the pin (docs/ADDRESS_PICK_DESIGN.md 5.2): within this
+// many metres, at most this many, nearest first. Fixed here so that nobody
+// can ask for a bigger piece of the book.
+const (
+	nearbyM   = 1000
+	nearbyMax = 12
+	// popularUses: used this often, a place is marked as one people use
+	popularUses = 3
+)
+
+// nearbyBook lists the book's public places within nearbyM of a point,
+// nearest first, with how far each is.
+func nearbyBook(ctx context.Context, q Querier, at LatLng) ([]BookAddress, []int, error) {
+	dLat := float64(nearbyM) / 111320
+	dLng := dLat / math.Max(math.Cos(at[0]*math.Pi/180), 0.01)
+	// <-> is the distance in degrees: good enough to take the nearest few,
+	// which are then measured properly.
+	rows, err := q.Query(ctx, `SELECT `+bookCols+` FROM address_book a LEFT JOIN branches b ON b.id = a.branch_id
+		WHERE a.pt <@ box(point($3::float8, $4::float8), point($5::float8, $6::float8)) AND `+publicBook+`
+		ORDER BY a.pt <-> point($2::float8, $1::float8) LIMIT 40`, at[0], at[1], at[1]-dLng, at[0]-dLat, at[1]+dLng, at[0]+dLat)
+	if err != nil {
+		return nil, nil, err
+	}
+	all, err := collectBook(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	type near struct {
+		x BookAddress
+		m int
+	}
+	var list []near
+	for _, x := range all {
+		if m := int(math.Round(metresBetween(at, LatLng{x.Lat, x.Lng}))); m <= nearbyM {
+			list = append(list, near{x, m})
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].m < list[j].m })
+	if len(list) > nearbyMax {
+		list = list[:nearbyMax]
+	}
+	out, dist := make([]BookAddress, len(list)), make([]int, len(list))
+	for i, n := range list {
+		out[i], dist[i] = n.x, n.m
+	}
+	return out, dist, nil
 }
 
 func collectBook(rows pgx.Rows) ([]BookAddress, error) {
@@ -211,6 +345,8 @@ type BookFilter struct {
 	CountryCode, Province, City *string
 	Q                           string
 	Source                      string
+	// Check: only what customers reported, or what is held for that (section 10.4).
+	Check bool
 	// Sort: "recent" (last used, the default), "uses", "new" or "line".
 	Sort string
 	Page
@@ -238,6 +374,9 @@ func (a *App) ListBook(ctx context.Context, f BookFilter) (*BookList, error) {
 	}
 	if f.Source != "" {
 		where = append(where, "a.source = "+arg(f.Source))
+	}
+	if f.Check {
+		where = append(where, `(a.held OR EXISTS (SELECT 1 FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open'))`)
 	}
 	order := "a.last_used_at DESC, a.id DESC"
 	switch f.Sort {

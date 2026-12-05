@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Adding or changing a delivery address. On a phone the map opens over the
-// form; on a wide screen it stands beside it.
+// form; on a wide screen it stands beside it. A new address starts on the
+// map (docs/ADDRESS_PICK_DESIGN.md section 4, Q1): the place first, then
+// who and which unit; a saved one opens on the form.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import { CONTACT_FIELDS, deleteAddress, deletePhoto, photoUrl, saveAddress, savePhoto, termsText, type Address, type AddressInput, type DeliveryTerms } from '../addresses'
@@ -12,7 +14,8 @@ import { mallSpot } from '../mall'
 import { mapsKey } from '../maps'
 import { shrink } from '../photo'
 import DialPicker from './DialPicker.vue'
-import PlacePicker, { type Picked } from './PlacePicker.vue'
+import PlacePicker from './PlacePicker.vue'
+import type { Picked } from '../picked'
 
 const props = defineProps<{
   address?: Address | null; slug?: string; currency?: string
@@ -34,7 +37,7 @@ const prefilled = !a && had?.dial === storeDial
 const asked = computed(() => CONTACT_FIELDS.filter(x => props.fields?.includes(x)))
 const f = reactive<AddressInput>({
   contact_name: a?.contact_name ?? '', title: a?.title ?? 'mr', phone: had && (a || prefilled) ? had.local : '',
-  place_name: a?.place_name ?? '', place_address: a?.place_address ?? '', lat: a?.lat ?? null, lng: a?.lng ?? null,
+  place_name: a?.place_name ?? '', place_address: a?.place_address ?? '', place_id: a?.place_id ?? '', lat: a?.lat ?? null, lng: a?.lng ?? null,
   unit: a?.unit ?? '', note: a?.note ?? '', wechat: a?.wechat ?? '', telegram: a?.telegram ?? '', line: a?.line ?? '', whatsapp: a?.whatsapp ?? '',
   label: a?.label ?? '', is_default: a?.is_default ?? false,
 })
@@ -51,12 +54,20 @@ const start = computed(() => f.lat != null && f.lng != null ? { lat: f.lat, lng:
 // null until it is known whether there is a map to pick on
 const hasMap = ref<boolean | null>(null)
 const picking = ref(false)
-onMounted(async () => { hasMap.value = !!(await mapsKey()) })
+onMounted(async () => {
+  hasMap.value = !!(await mapsKey())
+  if (hasMap.value && !a) picking.value = true
+})
 
 function picked(p: Picked, d: DeliveryTerms | null) {
-  Object.assign(f, { lat: p.lat, lng: p.lng, place_name: p.name, place_address: p.address })
+  Object.assign(f, { lat: p.lat, lng: p.lng, place_name: p.name, place_address: p.address, place_id: p.place_id ?? '' })
   terms.value = d
   picking.value = false
+}
+// Leaving the map of a new address before any place was chosen leaves the new address.
+function unpick() {
+  if (!a && !f.place_name) emit('close')
+  else picking.value = false
 }
 
 // A photo of the door (optional). It is sent after the address is saved,
@@ -142,7 +153,7 @@ const titles = ['mr', 'ms'] as const
           </button>
           <label class="af-row" v-else-if="hasMap === false">
             <span class="l">{{ t('ad.f.place') }}<i class="req">*</i></span>
-            <span class="v"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" /></span>
+            <span class="v"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" @input="f.place_id = ''" /></span>
           </label>
           <label class="af-row">
             <span class="l">{{ t('ad.f.unit') }}<i class="req">*</i></span>
@@ -217,7 +228,7 @@ const titles = ['mr', 'ms'] as const
       </div>
     </div>
     <div class="af-map" v-if="hasMap">
-      <PlacePicker :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable @done="picked" @close="picking = false" />
+      <PlacePicker :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable kind="address" @done="picked" @close="unpick" />
     </div>
   </div>
 </template>
@@ -301,7 +312,7 @@ const titles = ['mr', 'ms'] as const
 @media (min-width: 900px) {
   .aform.wide .af-main { flex: 0 0 420px; border-inline-end: 1px solid var(--af-line); }
   .aform.wide .af-map { display: block; position: static; flex: 1; min-width: 0; }
-  .aform.wide .af-map :deep(.pp-head) { display: none; }
+  .aform.wide .af-map :deep(.pk-head) { display: none; }
   .aform.wide .chev { display: none; }
 }
 </style>

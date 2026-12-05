@@ -49,9 +49,17 @@ func (a *App) AddressHints(ctx context.Context, branchID, brandID int64, q, phon
 
 // publicAddresses lists the book's public places matching q: in the store's
 // region when a store is named, else around a point. At least two letters,
-// so the book cannot be read out a letter at a time.
+// so the book cannot be read out a letter at a time. With nothing typed and
+// a point, the places around it (the list under the map,
+// docs/ADDRESS_PICK_DESIGN.md 5.2).
 func (a *App) publicAddresses(ctx context.Context, q, slug string, near *LatLng) ([]AddressHint, error) {
 	out := []AddressHint{}
+	if near != nil && !validLatLng(*near) {
+		near = nil
+	}
+	if q == "" && near != nil {
+		return a.nearbyAddresses(ctx, *near)
+	}
 	if len([]rune(q)) < 2 {
 		return out, nil
 	}
@@ -63,7 +71,7 @@ func (a *App) publicAddresses(ctx context.Context, q, slug string, near *LatLng)
 		}
 		r := branchRegion(b)
 		sc.Region = &r
-	} else if near != nil && math.Abs(near[0]) <= 90 && math.Abs(near[1]) <= 180 {
+	} else if near != nil {
 		sc.Near = near
 	} else {
 		return out, nil
@@ -73,10 +81,36 @@ func (a *App) publicAddresses(ctx context.Context, q, slug string, near *LatLng)
 		return nil, err
 	}
 	for _, x := range book {
-		lat, lng := x.Lat, x.Lng
-		out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID})
+		h := publicHint(x)
+		if near != nil {
+			m := int(math.Round(metresBetween(*near, LatLng{x.Lat, x.Lng})))
+			h.DistanceM = &m
+		}
+		out = append(out, h)
 	}
 	return out, nil
+}
+
+// nearbyAddresses: the book's public places within a kilometre of the pin, nearest first.
+func (a *App) nearbyAddresses(ctx context.Context, at LatLng) ([]AddressHint, error) {
+	book, dist, err := nearbyBook(ctx, a.DB, at)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AddressHint, len(book))
+	for i, x := range book {
+		out[i] = publicHint(x)
+		out[i].DistanceM = &dist[i]
+	}
+	return out, nil
+}
+
+// publicHint is what a customer is told about a place of the book: its name,
+// its street, where it is, and whether people use it. Never who went there.
+func publicHint(x BookAddress) AddressHint {
+	lat, lng := x.Lat, x.Lng
+	return AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID,
+		BookID: x.ID, Popular: x.Uses >= popularUses}
 }
 
 type AddressHint struct {
@@ -95,6 +129,11 @@ type AddressHint struct {
 	// The delivery area and fee at the pin, when it has one.
 	ZoneName string `json:"zone_name"`
 	Fee      *int64 `json:"fee"`
+	// For a place of the book: its id (to report it), whether people use it
+	// often, and how far it is from the point asked about.
+	BookID    int64 `json:"book_id,omitempty"`
+	Popular   bool  `json:"popular,omitempty"`
+	DistanceM *int  `json:"distance_m,omitempty"`
 }
 
 // deskAddresses lists, for what staff typed: the phone's own addresses, then

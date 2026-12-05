@@ -10,7 +10,7 @@ export interface DeliveryTerms { deliverable: boolean; fee: number; min_order: n
 
 export interface Address {
   id: number; contact_name: string; title: '' | 'mr' | 'ms'; phone: string
-  place_name: string; place_address: string; lat: number | null; lng: number | null
+  place_name: string; place_address: string; place_id: string; lat: number | null; lng: number | null
   unit: string; note: string; wechat: string; telegram: string; line: string; whatsapp: string
   label: '' | 'home' | 'work' | 'school'; is_default: boolean; last_used_at: string | null; photo_at: string | null
   delivery?: DeliveryTerms | null

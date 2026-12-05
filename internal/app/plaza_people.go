@@ -420,6 +420,11 @@ func (a *App) CloseAccount(ctx context.Context, customerID int64, confirm string
 			`DELETE FROM seeker_cards WHERE customer_id=$1`,
 			// the jobs they posted for their home (docs/OPEN_HIRING_DESIGN.md §10)
 			`DELETE FROM hire_posts WHERE customer_id=$1`,
+			// the places of the address book they were counted at, and their reports (docs/ADDRESS_PICK_DESIGN.md 10.3)
+			`UPDATE address_book a SET customers = greatest(a.customers - 1, 0) FROM address_book_customers c
+				WHERE c.book_id = a.id AND c.customer_id = $1`,
+			`DELETE FROM address_book_customers WHERE customer_id=$1`,
+			`DELETE FROM address_book_reports WHERE customer_id=$1`,
 		} {
 			if _, err := tx.Exec(ctx, q, customerID); err != nil {
 				return err
