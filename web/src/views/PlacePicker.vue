@@ -495,11 +495,13 @@ extend({
 /* the map */
 .pk-map { flex: none; height: 52%; min-height: 150px; position: relative; transition: height .2s; }
 .ppick.tall .pk-map { height: 150px; }
+.ppick.tall .pk-me { display: none; }
 .pk-canvas { position: absolute; inset: 0; }
 .pk-bubble { position: absolute; left: 50%; top: 50%; transform: translate(-50%, calc(-100% - 50px)); z-index: 2; pointer-events: none; background: #fff; border-radius: 10px;
   padding: 6px 12px; box-shadow: 0 4px 14px rgba(60, 30, 10, .2); font-size: 13.5px; font-weight: 600; white-space: nowrap; max-width: 78%; overflow: hidden; text-overflow: ellipsis; }
 .pk-bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #fff; }
-.pk-me { inset-inline-end: 12px; bottom: 28px; width: 42px; height: 42px; border-radius: 12px; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+/* above the map's zoom buttons (Google's and the stand-in's sit at the bottom corner) */
+.pk-me { inset-inline-end: 12px; bottom: 112px; width: 42px; height: 42px; border-radius: 12px; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
 
 /* the drawer under the map */
 .pk-sheet { flex: 1; min-height: 0; margin-top: -16px; position: relative; z-index: 3; background: var(--paper); border-radius: 16px 16px 0 0; display: flex; flex-direction: column;
