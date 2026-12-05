@@ -20,6 +20,8 @@ import PayPicker from './checkout/PayPicker.vue'
 import { payText, pctText } from '../checkout'
 import { contactApps, contactName, contactPhone } from '../addresses'
 import './work/strings'
+import './manual/strings'
+import { pinTag } from '../manualAddress'
 import '../orders'
 import TotalsTable from './TotalsTable.vue'
 import PlatformBlock from './PlatformBlock.vue'
@@ -45,6 +47,12 @@ import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
+// The customer's pin went into another area than the order was placed in: the fee stays, staff decide.
+function movedNote(o: Order): string {
+  if (o.pin_zone == null || !o.pin_moved_at || o.pin_zone === o.zone_name) return ''
+  const fee = money(o.totals.delivery_fee, o.currency)
+  return o.pin_zone ? t('mad.moved_zone', { z: o.pin_zone, f: money(o.pin_zone_fee ?? 0, o.currency), o: fee }) : t('mad.moved_out', { o: fee })
+}
 
 // "message the customer" shows only where chat is set up
 
@@ -372,6 +380,7 @@ const guideCard = computed(() => {
             <span class="tag ottag" :style="{ background: colorOf(o) }" data-testid="ot-tag">{{ typeLabel(o) }}</span>
             <span v-if="o.shift_day" class="tag ottag" :style="{ background: o.shift_color || OUTSIDE_COLOR }" data-testid="ws-tag">{{ o.shift_name || t('ws.outside') }}</span>
             <span v-if="o.order_source" class="tag info" data-testid="by-staff-tag">{{ t('vo.tag', { s: srcText(o.order_source) }) }}</span>
+            <span v-if="o.pin_unsure" class="tag warn" data-testid="unsure-tag">{{ t('mad.unsure') }}</span>
             <span class="tag brand" v-if="o.scheduled_for">{{ t('scheduled') }} {{ whenText(o.scheduled_for, o.timezone) }}</span>
             <span v-if="o.relay_id" class="tag info" data-testid="relay-tag">{{ t('od.relay_tag') }}</span>
             <span class="tag" :class="accTag(o.acceptance_status)">{{ t('a.' + o.acceptance_status) }}</span>
@@ -436,7 +445,11 @@ const guideCard = computed(() => {
               <span v-for="(c, i) in contactApps(selected)" :key="c.field"><template v-if="i"> · </template>{{ c.label }} <b>{{ c.value }}</b></span></div>
             <div v-if="selected.service_type === 'delivery'"><AddrText :o="selected" :lead="selected.zone_name ? selected.zone_name + ' · ' : ''" />
               <span v-if="selected.zone_distance_m" class="tag warn" data-testid="outside-zone">{{ t('outside_zone', { n: selected.zone_distance_m }) }}</span>
-              <a v-if="selected.dest_lat != null" class="small" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }}</a></div>
+              <a v-if="selected.dest_lat != null" class="small" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }}</a>
+              <span v-if="selected.pin_unsure" class="tag warn" data-testid="unsure-detail">{{ t('mad.unsure') }}</span>
+              <span v-else-if="pinTag(selected.pin_source)?.tone === 'ok' && selected.pin_moved_at" class="tag ok" data-testid="pin-confirmed">✓ {{ t(pinTag(selected.pin_source)!.key) }}</span></div>
+            <!-- the customer's pin moved into another area: the order keeps its fee (docs/MANUAL_ADDRESS_DESIGN.md §10) -->
+            <div v-if="movedNote(selected)" class="banner warn small" style="margin-top:6px" data-testid="pin-zone-note">{{ movedNote(selected) }}</div>
             <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
             <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
             <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>

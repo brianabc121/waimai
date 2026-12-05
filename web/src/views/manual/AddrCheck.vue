@@ -17,8 +17,10 @@ const props = defineProps<{
   // out: outside every area (the fee is set by hand); far: probably the wrong town
   out: boolean; far: boolean
   pin: string; view: string
+  // unsure: "位置待确认" ticked or not (§10); null where it is not offered (a confirmed pin)
+  unsure?: boolean | null
 }>()
-const emit = defineEmits<{ move: [] }>()
+const emit = defineEmits<{ move: []; unsure: [v: boolean] }>()
 
 const W = 128, H = 96
 // Google's static map with both on it when there is a key; a sketch otherwise.
@@ -70,6 +72,10 @@ const tag = computed(() => pinTag(props.pin) ?? (['mine', 'book', 'store'].inclu
       <a class="btn small" :href="view" target="_blank" rel="noopener" data-testid="mo-check-view">{{ t('vo.view_short') }}</a>
       <button type="button" class="btn small" data-testid="mo-check-move" @click="emit('move')">{{ t('mad.move') }}</button>
     </div>
+    <label v-if="unsure != null" class="ac-unsure" data-testid="mo-unsure">
+      <input type="checkbox" :checked="unsure" @change="emit('unsure', ($event.target as HTMLInputElement).checked)" />
+      <b>{{ t('mad.unsure') }}</b><span class="muted">{{ t('mad.unsure_hint') }}</span>
+    </label>
   </div>
 </template>
 
@@ -89,4 +95,7 @@ const tag = computed(() => pinTag(props.pin) ?? (['mine', 'book', 'store'].inclu
 .ac-acts .tag.ok { background: #dff3e7; color: #18794e; }
 .ac-acts .tag.warn { background: #fdecc8; color: #8a5a00; }
 .ac-acts .btn { text-decoration: none; }
+.ac-unsure { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.ac-unsure input { accent-color: #b7791f; width: 16px; height: 16px; margin: 0; }
+.ac-unsure b { color: #7a4a00; }
 </style>

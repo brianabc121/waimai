@@ -388,6 +388,13 @@ type StaffOrderInput struct {
 	// ExpectedTotal is the amount the staff member saw; another amount means
 	// prices or the discount changed meanwhile.
 	ExpectedTotal *int64 `json:"expected_total"`
+	// PinUnsure: staff could not ask the customer where; the rider calls
+	// first, and the confirmation carries a link to put the pin right
+	// (docs/MANUAL_ADDRESS_DESIGN.md §10). Deliveries with a pin only.
+	PinUnsure bool `json:"pin_unsure"`
+	// PlaceRequestID is the location link sent to the customer (§7):
+	// placing the order hangs it on the order.
+	PlaceRequestID int64 `json:"place_request_id"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -479,6 +486,9 @@ type StaffOrder struct {
 	Order       *Order  `json:"order"`
 	Member      *Member `json:"member"`
 	AccessToken string  `json:"access_token"`
+	// PlaceToken is the location link made for an order whose place staff
+	// were not sure of (/l/<token>); '' otherwise.
+	PlaceToken string `json:"place_token,omitempty"`
 }
 
 type staffPlaced struct {
@@ -499,7 +509,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		return nil, err
 	}
 	var orderID, memberID int64
-	var token string
+	var token, placeToken string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
 		if err != nil {
@@ -584,11 +594,11 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		addrLine, addrUnit, addrNote := m.AddressLine, m.AddressUnit, m.AddressNote
 		placeName, placeID := m.PlaceName, m.PlaceID
 		var lat, lng *float64
-		pinSource := ""
+		pinSource, pinUnsure := "", false
 		if cur.ServiceType == "delivery" {
 			lat, lng = m.Lat, m.Lng
 			if lat != nil {
-				pinSource = m.PinSource
+				pinSource, pinUnsure = m.PinSource, in.PinUnsure
 			}
 		} else {
 			addrLine, addrUnit, addrNote, placeName, placeID = "", "", "", "", ""
@@ -603,11 +613,11 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			service_charge, tax_amount, tax_inclusive, tax_rate_bp, discount, total, payment_method, accept_deadline,
 			promotion_id, promotion_name, promotion_name_en, scheduled_for, release_at, dest_lat, dest_lng,
 			zone_distance_m, contact_phone, contact_wechat, contact_line, contact_whatsapp,
-			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source)
+			member_id, order_source, placed_by, staff_note, brand_id, brand_name, place_name, place_id, pin_source, pin_unsure)
 			VALUES ($1,$2,$3,$4,$5,$6,'staff',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
 				now() + make_interval(mins => $27), NULLIF($28, 0), $29, $30,
 				$31::timestamptz, $31::timestamptz - make_interval(mins => $32), $33, $34, $35, $36, $37, $38, $39,
-				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48)
+				$40, $41, NULLIF($42, 0), $43, $44, $45, $46, $47, $48, $49)
 			RETURNING id`,
 			b.MerchantID, b.ID, publicNo, pickupCode, hashToken(token), nonce, cur.ServiceType, m.Name, phone,
 			cur.ZoneID, cur.ZoneName, addrLine, addrUnit, addrNote, strings.TrimSpace(in.Note), b.Currency,
@@ -615,7 +625,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			t.Discount, t.Total, payMethod, b.AcceptTimeoutMinutes, t.PromotionID, t.PromotionName,
 			t.PromotionNameEn, cur.ScheduledFor, b.PrepMinutes, lat, lng, cur.ZoneDistanceM,
 			phone, wechat, line, whatsapp, m.ID, m.Source, actor.ID, strings.TrimSpace(in.StaffNote), brand.ID, brand.Name,
-			placeName, placeID, pinSource).Scan(&orderID)
+			placeName, placeID, pinSource, pinUnsure).Scan(&orderID)
 		if err != nil {
 			return wrap("insert order", err)
 		}
@@ -637,6 +647,12 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			// A new address with a pin goes into the platform's address book.
 			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.PlaceName, m.PlaceID, lat, lng); err != nil {
 				return err
+			}
+			// the location link the customer was sent, or one for the confirmation (§7, §10)
+			if lat != nil {
+				if placeToken, err = hangPlaceRequest(ctx, tx, b.ID, brand.ID, actor.ID, orderID, phone, in.PlaceRequestID, pinUnsure); err != nil {
+					return err
+				}
 			}
 		}
 		if t.PromotionID != 0 {
@@ -709,7 +725,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	if err != nil && err != ErrNotFound {
 		return nil, err
 	}
-	return &StaffOrder{Order: o, Member: m, AccessToken: token}, nil
+	return &StaffOrder{Order: o, Member: m, AccessToken: token, PlaceToken: placeToken}, nil
 }
 
 // memberBrand is the brand members are looked up and numbered in: brandID

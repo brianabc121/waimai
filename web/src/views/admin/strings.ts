@@ -14,6 +14,8 @@ extend({
   'ab.col.customers': ['顾客数', 'Customers'], 'ab.held': ['已停推', 'Held'], 'ab.private': ['只给店员', 'Staff only'], 'ab.stale': ['超过 30 天', 'Over 30 days'],
   'ab.reports': ['反馈 {n}', '{n} reports'], 'ab.reports_title': ['顾客反馈', 'Reports'], 'ab.checked': ['核对完了', 'Checked'],
   'ab.r.name': ['名字不对', 'Name wrong'], 'ab.r.place': ['位置不对', 'Somewhere else'], 'ab.r.gone': ['这个地方不存在', 'No such place'], 'ab.r.other': ['其他', 'Other'],
+  // a rider handed an order over far from the pin (docs/MANUAL_ADDRESS_DESIGN.md §11.2)
+  'ab.r.drop': ['骑手送达点离图钉很远', "The rider delivered far from the pin"], 'ab.confirmed.customer': ['顾客确认', 'Customer confirmed'], 'ab.confirmed.rider': ['骑手确认', 'Rider confirmed'],
   'ab.r.open': ['未处理', 'Open'], 'ab.r.done': ['已核对', 'Checked'], 'ab.r.there': ['顾客说在这里', 'Where the customer says it is'], 'ab.r.none': ['没有反馈', 'No reports'],
   'ab.sort.recent': ['最近使用', 'Recently used'], 'ab.sort.uses': ['使用次数', 'Most used'], 'ab.sort.new': ['最新加入', 'Newest'], 'ab.sort.line': ['按地址', 'By address'],
   'ab.search': ['搜索', 'Search'], 'ab.new': ['新增地址', 'New address'], 'ab.edit_title': ['修改地址', 'Edit address'],
