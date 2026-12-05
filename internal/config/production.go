@@ -1,0 +1,117 @@
+package config
+
+import (
+	"net/url"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/brianabc121/waimai/internal/safeurl"
+)
+
+// DevSecret is APP_SECRET when none is set: everybody can read it here.
+const DevSecret = "dev-secret-change-me"
+
+// Production reports whether this is a real site: PUBLIC_BASE_URL is an
+// https address on the internet. Test and demo setups (no address, http,
+// localhost) are not.
+func (c Config) Production() bool {
+	u, err := url.Parse(strings.TrimSpace(c.PublicBaseURL))
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && !safeurl.Local(u.Hostname())
+}
+
+// ProductionProblems lists what a real site must not run with
+// (docs/SECURITY_DESIGN.md Q16, SEC-3, SEC-10, SEC-13, SEC-15, SEC-16): a
+// guessable APP_SECRET, the tests' switches, a database reached over the
+// internet without checking its certificate, plain-text addresses for
+// webhooks, relays, calls and the object store. api and worker refuse to
+// start with any of them. Nil when this is not Production.
+func (c Config) ProductionProblems() []string {
+	if !c.Production() {
+		return nil
+	}
+	var out []string
+	if weakSecret(c.AppSecret) {
+		out = append(out, "APP_SECRET must be at least 32 random characters (openssl rand -hex 32), not the default or the template's placeholder")
+	}
+	if !c.CookieSecure {
+		out = append(out, "COOKIE_SECURE must not be false on an https site")
+	}
+	if c.OTPDevEcho {
+		out = append(out, "OTP_DEV_ECHO=true returns the sign-in codes in the answers: tests only")
+	}
+	if c.NewsFetchLocal {
+		out = append(out, "NEWS_FETCH_LOCAL=true lets the news reader fetch from this server's own network: tests only")
+	}
+	for _, s := range []struct{ key, v string }{
+		{"GOOGLE_MAPS_API_KEY", c.GoogleMapsKey}, {"GOOGLE_ROUTES_API_KEY", c.GoogleRoutesKey},
+		{"MENU_VISION_MODEL", c.MenuVisionModel}, {"TRACK17_KEY", c.Track17Key},
+		{"ASSISTANT_MODEL", c.AssistantModel}, {"TRANSLATE_PROVIDER", c.TranslateProvider},
+	} {
+		if strings.EqualFold(strings.TrimSpace(s.v), "stub") {
+			out = append(out, s.key+"=stub is the tests' fake service")
+		}
+	}
+	for _, d := range []struct{ key, v string }{
+		{"DATABASE_URL", c.DatabaseURL}, {"DIRECT_DATABASE_URL", c.ListenDatabaseURL}, {"MIGRATE_DATABASE_URL", c.MigrateDatabaseURL},
+	} {
+		if p := dbProblem(d.v); p != "" {
+			out = append(out, d.key+" "+p)
+		}
+	}
+	for _, w := range []struct{ key, v, secure, plain string }{
+		{"SMS_WEBHOOK_URL", c.SMSWebhookURL, "https", "http"},
+		{"AI_ALERT_WEBHOOK", c.AIAlertWebhook, "https", "http"},
+		{"WALLET_ALERT_WEBHOOK", c.WalletAlertWebhook, "https", "http"},
+		{"AI_RELAY_BASE_URL", c.AIRelayBaseURL, "https", "http"},
+		{"S3_ENDPOINT", c.S3Endpoint, "https", "http"},
+		{"CDN_BASE_URL", c.CDNBaseURL, "https", "http"},
+		{"LIVEKIT_URL", c.LiveKitURL, "wss", "ws"},
+	} {
+		if strings.TrimSpace(w.v) == "" {
+			continue
+		}
+		if err := safeurl.Check(w.v, w.secure, w.plain); err != nil {
+			out = append(out, w.key+" "+err.Error())
+		}
+	}
+	return out
+}
+
+// weakSecret: shorter than 32 bytes, the default, or a placeholder left in.
+func weakSecret(s string) bool {
+	l := strings.ToLower(strings.TrimSpace(s))
+	if len(l) < 32 || l == DevSecret {
+		return true
+	}
+	for _, p := range []string{"change", "example", "secret-here", "placeholder", "xxxxxxxx"} {
+		if strings.Contains(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// dbProblem: a database on this machine or the Docker network may go
+// without TLS; one elsewhere must check the server's certificate and name
+// (sslmode=verify-full with the provider's CA, docs/DEPLOY.md §10), or a
+// forged server on the way could read everything (SEC-10).
+func dbProblem(dsn string) string {
+	if strings.TrimSpace(dsn) == "" {
+		return ""
+	}
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return "cannot be read: " + err.Error()
+	}
+	all := append([]*pgconn.FallbackConfig{{Host: cfg.Host, Port: cfg.Port, TLSConfig: cfg.TLSConfig}}, cfg.Fallbacks...)
+	for _, f := range all {
+		if strings.HasPrefix(f.Host, "/") || safeurl.Local(f.Host) {
+			continue
+		}
+		if f.TLSConfig == nil || f.TLSConfig.InsecureSkipVerify || f.TLSConfig.ServerName == "" {
+			return "reaches " + f.Host + " without checking its certificate: use sslmode=verify-full and sslrootcert=<the provider's CA>"
+		}
+	}
+	return ""
+}

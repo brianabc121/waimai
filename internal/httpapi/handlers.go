@@ -82,7 +82,7 @@ func (s *Server) otpVerify(c *gin.Context) {
 }
 
 func (s *Server) customerPhone(c *gin.Context) (string, error) {
-	token, err := c.Cookie(customerCookie)
+	token, err := readCookie(c, customerCookie)
 	if err != nil || token == "" {
 		return "", app.Err(http.StatusForbidden, "PHONE_NOT_VERIFIED", "verify your phone number first")
 	}
@@ -91,7 +91,7 @@ func (s *Server) customerPhone(c *gin.Context) (string, error) {
 
 // customer is the logged-in customer of this request.
 func (s *Server) customer(c *gin.Context) (*app.Customer, error) {
-	token, err := c.Cookie(customerCookie)
+	token, err := readCookie(c, customerCookie)
 	if err != nil || token == "" {
 		return nil, app.Err(http.StatusForbidden, "PHONE_NOT_VERIFIED", "verify your phone number first")
 	}
@@ -133,7 +133,7 @@ func (s *Server) customerLogout(c *gin.Context) {
 	// A sign-out that did not reach the database is not a sign-out: the
 	// cookie stays and the page is told, so that nobody walks away from a
 	// shared device believing they are out (CODE_REVIEW_FIX_PLAN M15).
-	if token, err := c.Cookie(customerCookie); err == nil && token != "" {
+	if token, err := readCookie(c, customerCookie); err == nil && token != "" {
 		if err := s.App.CustomerLogout(c, token); err != nil {
 			fail(c, err)
 			return
@@ -445,7 +445,7 @@ func (s *Server) adminLogin(c *gin.Context) {
 }
 
 func (s *Server) adminLogout(c *gin.Context) {
-	if token, _ := c.Cookie(adminCookie); token != "" {
+	if token, _ := readCookie(c, adminCookie); token != "" {
 		if err := s.App.Logout(c, token); err != nil {
 			fail(c, err)
 			return

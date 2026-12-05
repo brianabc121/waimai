@@ -98,6 +98,9 @@ func TestAdminSettings(t *testing.T) {
 	for _, bad := range []map[string]string{
 		{"DATABASE_URL": "postgres://x"}, {"SMS_PROVIDER": "pigeon"}, {"FCM_SERVICE_ACCOUNT": "/etc/passwd"},
 		{"SMS_WEBHOOK_URL": "ftp://x"}, {"TWILIO_AUTH_TOKEN": "a\nb"}, {"FCM_SERVICE_ACCOUNT": `{"project_id":"p"}`},
+		// phone numbers, codes, alerts and calls go over https / wss on the internet (SEC-13)
+		{"SMS_WEBHOOK_URL": "http://sms.example.com/send"}, {"AI_ALERT_WEBHOOK": "http://hooks.example.com/x"},
+		{"LIVEKIT_URL": "ws://call.example.com"},
 	} {
 		if _, err := a.AdminSaveSettings(ctx, actor, bad); err == nil {
 			t.Fatalf("%v was accepted", bad)

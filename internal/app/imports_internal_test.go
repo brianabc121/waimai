@@ -57,12 +57,12 @@ func TestImportHeaders(t *testing.T) {
 			t.Errorf("normHeader(%q) = %q, want %q", in, got, want)
 		}
 	}
-	for _, ok := range []string{"https://a.example/x.jpg", "http://a.example/x.png", "/api/v1/images/abc"} {
+	for _, ok := range []string{"https://a.example/x.jpg", "HTTPS://a.example/x.png", "/api/v1/images/abc", "http://127.0.0.1:9000/pub/x.jpg"} {
 		if !validImageRef(ok) {
 			t.Errorf("%q should be accepted", ok)
 		}
 	}
-	for _, bad := range []string{"javascript:alert(1)", "//evil.example/x", "ftp://x", "https://", "a.jpg", "https://a b"} {
+	for _, bad := range []string{"javascript:alert(1)", "//evil.example/x", "ftp://x", "https://", "a.jpg", "https://a b", "http://a.example/x.png", "/\\evil.example/x"} {
 		if validImageRef(bad) {
 			t.Errorf("%q should be refused", bad)
 		}

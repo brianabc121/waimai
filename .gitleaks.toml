@@ -1,0 +1,14 @@
+# gitleaks (CI "security" job, docs/SECURITY_DESIGN.md SEC-14): the default
+# rules, without the made-up values the code and the tests carry.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "fake keys of the tests, the password alphabet, the startup check's sample secrets"
+regexes = [
+  '''sk-relay-(test|secret)-123456''',
+  '''abcdefgh12345''',
+  '''ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789''',
+  '''9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08''',
+  '''0123456789abcdef''',
+]

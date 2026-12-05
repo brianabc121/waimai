@@ -156,7 +156,7 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.web
     ports:
-      - "${HTTP_PORT:-8000}:80"
+      - "${HTTP_PORT:-127.0.0.1:8000}:80"
     depends_on:
       - api
     restart: unless-stopped
@@ -175,7 +175,7 @@ services:
         PUBLIC_UMAMI_SRC: ${UMAMI_SRC:-}
         PUBLIC_UMAMI_ID: ${UMAMI_ID:-}
     ports:
-      - "${SITE_PORT:-8001}:80"
+      - "${SITE_PORT:-127.0.0.1:8001}:80"
     depends_on:
       - api
     restart: unless-stopped

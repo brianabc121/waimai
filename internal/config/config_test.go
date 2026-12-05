@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -80,5 +81,67 @@ func TestReviewPoolerSafeKeywordForm(t *testing.T) {
 		if cfg.Host != "pool" || cfg.Database != "db" || cfg.DefaultQueryExecMode != pgx.QueryExecModeCacheDescribe {
 			t.Fatalf("%q: %s %s %v", in, cfg.Host, cfg.Database, cfg.DefaultQueryExecMode)
 		}
+	}
+}
+
+// docs/SECURITY_DESIGN.md Q16: a real site refuses to start with a guessable
+// secret, the tests' switches, an unchecked database or plain-text addresses.
+func TestProductionProblems(t *testing.T) {
+	good := Config{
+		PublicBaseURL: "https://order.example.com", AppSecret: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+		CookieSecure: true, DatabaseURL: "postgres://waimai:pw@postgres:5432/waimai?sslmode=disable",
+		ListenDatabaseURL: "postgres://waimai:pw@postgres:5432/waimai", MigrateDatabaseURL: "host=/var/run/postgresql dbname=waimai",
+		SMSWebhookURL: "https://sms.example.com/send", LiveKitURL: "wss://order.example.com", S3Endpoint: "http://minio:9000",
+		GoogleMapsKey: "AIzaSyExample", AIRelayBaseURL: "http://10.0.0.5:3000",
+	}
+	if p := good.ProductionProblems(); len(p) != 0 {
+		t.Fatalf("a sound setup: %v", p)
+	}
+	for name, bad := range map[string]func(c *Config){
+		"default secret":     func(c *Config) { c.AppSecret = DevSecret },
+		"template secret":    func(c *Config) { c.AppSecret = "CHANGE" + strings.Repeat("x", 40) },
+		"short secret":       func(c *Config) { c.AppSecret = "0123456789abcdef" },
+		"cookies":            func(c *Config) { c.CookieSecure = false },
+		"codes echoed":       func(c *Config) { c.OTPDevEcho = true },
+		"news from inside":   func(c *Config) { c.NewsFetchLocal = true },
+		"stub maps":          func(c *Config) { c.GoogleMapsKey = "stub" },
+		"stub 17track":       func(c *Config) { c.Track17Key = "stub" },
+		"stub vision":        func(c *Config) { c.MenuVisionModel = "stub" },
+		"database require":   func(c *Config) { c.DatabaseURL = "postgres://u:p@db.example.com:5432/w?sslmode=require" },
+		"database prefer":    func(c *Config) { c.ListenDatabaseURL = "postgres://u:p@db.example.com:5432/w" },
+		"plain sms webhook":  func(c *Config) { c.SMSWebhookURL = "http://sms.example.com/send" },
+		"plain relay":        func(c *Config) { c.AIRelayBaseURL = "http://relay.example.com" },
+		"plain calls":        func(c *Config) { c.LiveKitURL = "ws://call.example.com" },
+		"plain wallet alert": func(c *Config) { c.WalletAlertWebhook = "http://hooks.example.com/x" },
+	} {
+		c := good
+		bad(&c)
+		if p := c.ProductionProblems(); len(p) != 1 {
+			t.Errorf("%s: %v", name, p)
+		}
+	}
+	// a database elsewhere that checks the certificate is fine
+	c := good
+	c.DatabaseURL = "postgres://u:p@db.example.com:5432/w?sslmode=verify-full"
+	if p := c.ProductionProblems(); len(p) != 0 {
+		t.Fatalf("verify-full: %v", p)
+	}
+	// tests and demos are not checked
+	for _, base := range []string{"", "http://order.example.com", "https://localhost:8443"} {
+		c := good
+		c.PublicBaseURL, c.AppSecret, c.OTPDevEcho = base, DevSecret, true
+		if p := c.ProductionProblems(); p != nil {
+			t.Errorf("%q is not a real site: %v", base, p)
+		}
+	}
+	// an https address turns secure cookies on by itself
+	t.Setenv("PUBLIC_BASE_URL", "https://order.example.com")
+	t.Setenv("COOKIE_SECURE", "")
+	if !Load().CookieSecure {
+		t.Fatal("cookies are secure on an https site")
+	}
+	t.Setenv("PUBLIC_BASE_URL", "http://localhost:8000")
+	if Load().CookieSecure {
+		t.Fatal("not on http")
 	}
 }

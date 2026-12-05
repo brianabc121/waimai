@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/safeurl"
 	"github.com/brianabc121/waimai/internal/sms"
 	"github.com/brianabc121/waimai/internal/storage"
 )
@@ -719,28 +719,22 @@ func checkSetting(key, v string) error {
 		if n, err := strconv.Atoi(v); err != nil || n < lo || n > hi {
 			return ErrValidation(fmt.Sprintf("%s must be a number from %d to %d", key, lo, hi))
 		}
-	case "AI_ALERT_WEBHOOK":
-		u, err := url.Parse(v)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return ErrValidation("AI_ALERT_WEBHOOK must be an http(s) address")
+	case "AI_ALERT_WEBHOOK", "SMS_WEBHOOK_URL":
+		// phone numbers, codes and alerts: https on the internet (SEC-13)
+		if err := safeurl.HTTPS(v); err != nil {
+			return ErrValidation(key + " " + err.Error())
 		}
 	case "MENU_VISION_DAILY_LIMIT":
 		if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 10000 {
 			return ErrValidation("MENU_VISION_DAILY_LIMIT must be a number from 1 to 10000")
-		}
-	case "SMS_WEBHOOK_URL":
-		u, err := url.Parse(v)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return ErrValidation("SMS_WEBHOOK_URL must be an http(s) address")
 		}
 	case "STORE_SITE_DOMAIN":
 		if !validDomain(strings.ToLower(v)) {
 			return ErrValidation("STORE_SITE_DOMAIN must be a domain such as abcfood.com")
 		}
 	case "LIVEKIT_URL":
-		u, err := url.Parse(v)
-		if err != nil || (u.Scheme != "wss" && u.Scheme != "ws") || u.Host == "" {
-			return ErrValidation("LIVEKIT_URL must be a wss:// address")
+		if err := safeurl.Check(v, "wss", "ws"); err != nil {
+			return ErrValidation("LIVEKIT_URL " + err.Error())
 		}
 	case "CHAT_ENGINE":
 		if v != chatOpenIM && v != chatOwn {

@@ -18,6 +18,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	refuseUnsafe(cfg)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -34,7 +35,7 @@ func main() {
 	if cfg.OTPDevEcho {
 		log.Print("WARNING: OTP_DEV_ECHO is on; verification codes are returned in API responses. Never use in production.")
 	}
-	if cfg.AppSecret == "dev-secret-change-me" {
+	if cfg.AppSecret == config.DevSecret {
 		log.Print("WARNING: APP_SECRET is the development default.")
 	}
 
@@ -96,3 +97,17 @@ func main() {
 // shutdownWait is how long the requests at work have to finish: within the
 // grace docker gives (stop_grace_period in docker-compose.yml).
 const shutdownWait = 25 * time.Second
+
+// refuseUnsafe stops a real site (PUBLIC_BASE_URL https) that runs with a
+// guessable secret, the tests' switches, an unchecked database or plain-text
+// addresses, and says which (docs/SECURITY_DESIGN.md Q16).
+func refuseUnsafe(cfg config.Config) {
+	problems := cfg.ProductionProblems()
+	if len(problems) == 0 {
+		return
+	}
+	for _, p := range problems {
+		log.Printf("REFUSED: %s", p)
+	}
+	log.Fatalf("not starting: %d setting(s) above are unsafe for %s (docs/DEPLOY.md §3)", len(problems), cfg.PublicBaseURL)
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
 // Every call to a language model goes through one gateway
@@ -384,6 +385,10 @@ func relayBase(protocol, raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 		return "", errors.New("the relay's address must be an http(s) address such as https://relay.example.com")
+	}
+	// chats and the key go to it: https unless it is on this machine or network (SEC-13)
+	if err := safeurl.HTTPS(u.String()); err != nil {
+		return "", errors.New("the relay's address must be an https:// address: http:// sends the chats and the key in plain text over the internet")
 	}
 	u.RawQuery, u.Fragment = "", ""
 	p := strings.TrimRight(u.Path, "/")
