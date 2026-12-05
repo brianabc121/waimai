@@ -603,6 +603,16 @@ func (a *App) DeleteStaff(ctx context.Context, branchID, userID int64, by *User)
 		if _, err := tx.Exec(ctx, `DELETE FROM user_branch_roles WHERE branch_id=$1 AND user_id=$2`, branchID, userID); err != nil {
 			return err
 		}
+		// The person they were at the desk keeps the bookings (a name the
+		// store hands to someone else) but no longer signs in as them: the
+		// workbench finds a person by account, so someone still working at
+		// another store would otherwise keep reading this store's guests and
+		// starting their services (docs/SECURITY_REVIEW_NEW_MODULES.md R2).
+		// Nobody books them online meanwhile.
+		if _, err := tx.Exec(ctx, `UPDATE service_staff SET user_id=NULL, online=false WHERE branch_id=$1 AND user_id=$2`,
+			branchID, userID); err != nil {
+			return err
+		}
 		var elsewhere bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_branch_roles WHERE user_id=$1)`, userID).Scan(&elsewhere); err != nil {
 			return err

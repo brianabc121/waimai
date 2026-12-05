@@ -102,7 +102,7 @@ func (s *Server) setNewsLead(what string) gin.HandlerFunc {
 }
 
 func (s *Server) newsLicenses(c *gin.Context) {
-	list, err := s.App.NewsLicenses(c, queryInt(c, "source"))
+	list, err := s.App.NewsLicenses(c, newsDesk(c), queryInt(c, "source"))
 	reply(c, gin.H{"items": list}, err)
 }
 
@@ -165,7 +165,7 @@ func (s *Server) saveNewsTopic(c *gin.Context) {
 }
 
 func (s *Server) newsComplaints(c *gin.Context) {
-	list, total, err := s.App.NewsComplaints(c, c.Query("status"), int(queryInt(c, "page")))
+	list, total, err := s.App.NewsComplaints(c, newsDesk(c), c.Query("status"), int(queryInt(c, "page")))
 	reply(c, gin.H{"items": list, "total": total}, err)
 }
 

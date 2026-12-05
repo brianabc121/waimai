@@ -577,6 +577,16 @@ func (a *App) Forecast(ctx context.Context, slug, try, phone string, in []Foreca
 		if m == nil {
 			return Err(http.StatusConflict, "NOT_JOINED", "join the store first")
 		}
+		// a member's parcels forecast and not in yet are a few hundred at
+		// most: forecasting every number one can think of is not a way to
+		// catch other people's parcels (docs/SECURITY_REVIEW_NEW_MODULES.md R14)
+		var waiting int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM parcels WHERE member_id=$1 AND status='forecast'`, m.ID).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting+len(in) > maxForecastWaiting {
+			return Err(http.StatusConflict, "TOO_MANY_FORECASTS", "you have many parcels forecast that are not in yet")
+		}
 		var ids []int64
 		for _, f := range in {
 			var id int64
@@ -598,16 +608,19 @@ func (a *App) Forecast(ctx context.Context, slug, try, phone string, in []Foreca
 				return err
 			case owner != nil && *owner == m.ID:
 				// theirs already: what they say about it now
-				if _, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3, goods_type=$4, value_cny=$5, note=$6,
+				// the kind of goods is the warehouse's once the parcel is in
+				// (R16): lines and packing go by it
+				if _, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3,
+					goods_type = CASE WHEN status = 'forecast' THEN $4 ELSE goods_type END, value_cny=$5, note=$6,
 					want_photo=$7, courier=COALESCE(NULLIF($8, ''), courier), updated_at=now() WHERE id=$1 AND status IN ('forecast', 'stored', 'problem')`,
 					id, f.Goods, f.Qty, f.GoodsType, f.ValueCny, f.Note, f.WantPhoto, f.Courier); err != nil {
 					return err
 				}
-			case owner == nil:
-				return Err(http.StatusConflict, "PARCEL_UNKNOWN_OWNER",
-					"this parcel is already at the warehouse without a name: claim it under \"claim a parcel\"")
 			default:
-				return Err(http.StatusConflict, "PARCEL_TAKEN", "someone else already forecast this tracking number")
+				// one answer whether someone forecast it or it came in without
+				// a name, so trying numbers tells nobody which were forecast
+				// (R14)
+				return errParcelTaken
 			}
 			ids = append(ids, id)
 		}
@@ -621,6 +634,12 @@ func (a *App) Forecast(ctx context.Context, slug, try, phone string, in []Foreca
 	})
 	return out, err
 }
+
+// maxForecastWaiting is the most parcels a member has forecast and not in yet.
+const maxForecastWaiting = 200
+
+var errParcelTaken = Err(http.StatusConflict, "PARCEL_TAKEN",
+	"this tracking number cannot be forecast; if the parcel is yours and at the warehouse already, claim it under \"claim a parcel\"")
 
 // EditMyParcel changes what the customer said about one of their parcels
 // before it is packed: its goods, value and the opened-box photo.
@@ -646,8 +665,12 @@ func (a *App) EditMyParcel(ctx context.Context, slug, try, phone string, parcelI
 		if err := in.clean(); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3, goods_type=$4, value_cny=$5, note=$6, want_photo=$7,
-			updated_at=now() WHERE id=$1 AND status IN ('forecast', 'stored', 'problem')`, parcelID, in.Goods, in.Qty, in.GoodsType,
+		// what kind of goods it is is the warehouse's to say once the parcel
+		// is in: the lines it may go by and the packing follow it, so the
+		// customer cannot turn a battery into general goods
+		// (docs/SECURITY_REVIEW_NEW_MODULES.md R16)
+		tag, err := tx.Exec(ctx, `UPDATE parcels SET goods=$2, qty=$3, goods_type = CASE WHEN status = 'forecast' THEN $4 ELSE goods_type END,
+			value_cny=$5, note=$6, want_photo=$7, updated_at=now() WHERE id=$1 AND status IN ('forecast', 'stored', 'problem')`, parcelID, in.Goods, in.Qty, in.GoodsType,
 			in.ValueCny, in.Note, in.WantPhoto)
 		if err != nil {
 			return err
@@ -691,17 +714,20 @@ func (a *App) DeleteForecast(ctx context.Context, slug, try, phone string, parce
 // customers see it to claim it (§4.9): never the label, which has other
 // people's numbers, only the last four of its tracking number.
 type UnknownParcel struct {
-	ID       int64            `json:"id"`
-	StoredAt time.Time        `json:"stored_at"`
-	Courier  string           `json:"courier"`
-	Last4    string           `json:"last4"`
-	WeightG  int64            `json:"weight_g"`
-	Photos   []ParcelPhotoRef `json:"photos"`
+	ID       int64     `json:"id"`
+	StoredAt time.Time `json:"stored_at"`
+	Courier  string    `json:"courier"`
+	Last4    string    `json:"last4"`
+	WeightG  int64     `json:"weight_g"`
 	// Claimed: someone asked for it already and the store is checking.
 	Claimed bool `json:"claimed"`
 }
 
-// UnknownParcels lists the store's parcels without a name.
+// UnknownParcels lists the store's parcels without a name: when they came,
+// the courier, the last four of the number and the weight. No photos: the
+// outside of a parcel mostly shows its label, with someone's name, phone,
+// address and the whole tracking number a claim is proved by; the photos
+// are the store's (docs/SECURITY_DESIGN.md SEC-4, Q19).
 func (a *App) UnknownParcels(ctx context.Context, slug, try string) ([]*UnknownParcel, error) {
 	b, _, err := a.parcelStore(ctx, a.DB, slug, try)
 	if err != nil {
@@ -713,38 +739,16 @@ func (a *App) UnknownParcels(ctx context.Context, slug, try string) ([]*UnknownP
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := []*UnknownParcel{}
-	byID := map[int64]*UnknownParcel{}
-	var ids []int64
 	for rows.Next() {
-		u := &UnknownParcel{Photos: []ParcelPhotoRef{}}
+		u := &UnknownParcel{}
 		if err := rows.Scan(&u.ID, &u.StoredAt, &u.Courier, &u.Last4, &u.WeightG, &u.Claimed); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		out = append(out, u)
-		byID[u.ID] = u
-		ids = append(ids, u.ID)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	prow, err := a.DB.Query(ctx, `SELECT id, parcel_id FROM parcel_photos WHERE parcel_id = ANY($1) AND kind='outside' ORDER BY id`, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer prow.Close()
-	for prow.Next() {
-		var ph ParcelPhotoRef
-		var pid int64
-		if err := prow.Scan(&ph.ID, &pid); err != nil {
-			return nil, err
-		}
-		ph.Kind = "outside"
-		byID[pid].Photos = append(byID[pid].Photos, ph)
-	}
-	return out, prow.Err()
+	return out, rows.Err()
 }
 
 // ClaimParcel asks the store for a parcel without a name: the customer must
@@ -792,7 +796,28 @@ func (a *App) ClaimParcel(ctx context.Context, slug, try, phone string, parcelID
 	if err != nil || photo == nil {
 		return err
 	}
-	return a.addParcelPhoto(ctx, branchID, parcelID, "claim", *photo, "parcel_claim")
+	return a.claimPhoto(ctx, branchID, parcelID, *photo)
+}
+
+// claimPhoto keeps the screenshot of the claim being checked: one, the
+// latest, apart from the store's 8 photos of the parcel, so asking again
+// and again does not fill them (docs/SECURITY_REVIEW_NEW_MODULES.md R21).
+func (a *App) claimPhoto(ctx context.Context, branchID, parcelID int64, up Upload) error {
+	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+		return ErrValidation("the photo must be a JPEG of at most 600 KB")
+	}
+	f, err := a.place(ctx, "parcel_claim", branchID, up, jpegOnly)
+	if err != nil {
+		return err
+	}
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM parcel_photos WHERE parcel_id=$1 AND branch_id=$2 AND kind='claim'`, parcelID, branchID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO parcel_photos (branch_id, parcel_id, kind, image, object) VALUES ($1,$2,'claim',$3,$4)`,
+			branchID, parcelID, f.Data, f.Object)
+		return err
+	})
 }
 
 // ParcelEstimate is what a line would cost for the chosen parcels, by their

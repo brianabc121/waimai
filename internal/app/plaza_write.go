@@ -436,7 +436,7 @@ func (a *App) CreateCustomerPost(ctx context.Context, customerID int64, in Custo
 			}
 			at := pl.at
 			if pl.by != "city" {
-				at[0], at[1] = blurPoint(at[0], at[1])
+				at[0], at[1] = a.blurPoint(fmt.Sprintf("plaza:%d", customerID), at[0], at[1])
 			}
 			pt, area = &at, pl.area
 		}

@@ -553,7 +553,10 @@ const searchTitle = computed(() => f.title + ' - ' + t('ad.nw.brand'))
           <span v-if="c.reports" class="bad">{{ t('ad.nw.c.reports', { n: c.reports }) }}</span>
           <span class="muted">♥ {{ c.likes }}</span>
           <span class="grow"></span>
-          <button v-if="c.status === 'pending' || c.status === 'checking'" type="button" class="btn sm" data-testid="nc-approve" @click="cAct(() => approveComment(a!.id, c.id))">{{ t('ad.nw.c.approve') }}</button>
+          <!-- an editor lets out what waits for the news's own review; the rest is the platform's (R24) -->
+          <button v-if="info?.admin ? c.status === 'pending' || c.status === 'checking' : c.status === 'pending' && (c.sources ?? []).every(x => x === 'news_review')"
+            type="button" class="btn sm" data-testid="nc-approve" @click="cAct(() => approveComment(a!.id, c.id))">{{ t('ad.nw.c.approve') }}</button>
+          <small v-else-if="c.status === 'pending' || c.status === 'checking'" class="muted" data-testid="nc-platform">{{ t('ad.nw.c.platform') }}</small>
           <button v-if="c.status === 'published' && !c.parent_id" type="button" class="btn sm" data-testid="nc-pick" @click="cAct(() => pickComment(a!.id, c.id, !c.picked))">{{ c.picked ? t('ad.nw.c.unpick') : t('ad.nw.c.pick') }}</button>
           <button v-if="c.status === 'published' && a.status === 'published'" type="button" class="btn sm" @click="answer.to = c.id">{{ t('ad.nw.c.reply') }}</button>
           <button v-if="c.status !== 'removed' && c.author.kind !== 'editor'" type="button" class="btn sm danger" data-testid="nc-hide" @click="cAct(() => hideComment(a!.id, c.id))">{{ t('ad.nw.c.hide') }}</button>

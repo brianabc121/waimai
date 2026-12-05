@@ -505,3 +505,64 @@ func TestPersonHiringStopsAndReports(t *testing.T) {
 		t.Fatalf("resuming twice")
 	}
 }
+
+// A pause holds until the platform looks: taking down a job of one's own
+// that waited does not lift it, and renewing, opening again and changing a
+// job wait too (docs/SECURITY_REVIEW_NEW_MODULES.md R31). The point shown
+// for one person at one place is always the same, so jobs cannot be put
+// together to find the home (R30).
+func TestPersonHiringPauseHolds(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	m := personHiring(t, nil, false)
+	who := poster(t)
+	held := postHome(t, m, who, m.homeJob("钟点工阿姨 一"))
+	job := postHome(t, m, who, m.homeJob("钟点工阿姨 二"))
+	if job.Status != "published" {
+		t.Fatalf("the second is out: %+v", job)
+	}
+	// the first waits for the platform, as a job caught by its words does
+	_, err := testApp.DB.Exec(ctx, `UPDATE hire_posts SET status='pending' WHERE id=$1`, held.ID)
+	noErr(t, err)
+	_, err = testApp.DB.Exec(ctx, `INSERT INTO moderation_cases (target_kind, target_id, customer_id, sources, priority)
+		VALUES ('job', $1, $2, '{words}', 2)`, held.ID, who)
+	noErr(t, err)
+	point := func(id int64) (lat, lng float64) {
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT pub_lat, pub_lng FROM hire_posts WHERE id=$1`, id).Scan(&lat, &lng))
+		return
+	}
+	la, oa := point(held.ID)
+	lb, ob := point(job.ID)
+	in := m.homeJob("")
+	if la != lb || oa != ob {
+		t.Fatalf("one home, two points: %v,%v and %v,%v", la, oa, lb, ob)
+	}
+	if off := metres(la, oa, in.Lat, in.Lng); off < 290 || off > 510 {
+		t.Fatalf("shown %.0f m off", off)
+	}
+	other := poster(t)
+	o := postHome(t, m, other, m.homeJob("做饭阿姨"))
+	if lc, oc := point(o.ID); lc == la && oc == oa {
+		t.Fatal("another person at the same place shows the same point")
+	}
+
+	for range 2 {
+		c := seeker(t)
+		a, err := testApp.Apply(ctx, c, job.ID, app.ApplyIn{PermitOK: true}, uniq("k"))
+		noErr(t, err)
+		noErr(t, testApp.BlockDeal(ctx, app.DealParty{CustomerID: c}, a.ThreadID, true))
+	}
+	noErr(t, testApp.DeleteMyJob(ctx, who, held.ID))
+	form, err := testApp.PersonHireFormOf(ctx, who, nil)
+	noErr(t, err)
+	if !form.Paused {
+		t.Fatal("taking down a job of one's own lifted the pause")
+	}
+	wantCode(t, testApp.RenewMyJob(ctx, who, job.ID), "HIRE_PAUSED")
+	_, err = testApp.EditPersonJob(ctx, who, job.ID, m.homeJob("钟点工阿姨 改"))
+	wantCode(t, err, "HIRE_PAUSED")
+	noErr(t, testApp.SetMyJobPhase(ctx, who, job.ID, "closed"))
+	wantCode(t, testApp.SetMyJobPhase(ctx, who, job.ID, "open"), "HIRE_PAUSED")
+	decideLast(t, "job", job.ID, app.DecideIn{Decision: "keep"})
+	noErr(t, testApp.SetMyJobPhase(ctx, who, job.ID, "open"))
+}

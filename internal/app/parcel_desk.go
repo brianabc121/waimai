@@ -211,14 +211,23 @@ func (a *App) TakeIn(ctx context.Context, branchID int64, in InboundInput, actor
 		case err != nil:
 			return err
 		case was == "forecast":
+			// The label's mark is checked against who forecast it: a member
+			// could forecast someone else's tracking number first. Another
+			// mark holds the parcel as a problem with nobody's name until the
+			// store gives it (docs/SECURITY_REVIEW_NEW_MODULES.md R14).
 			if byMark != nil && owner != nil && *owner != byMark.ID {
-				return Err(http.StatusConflict, "MARK_MISMATCH", "this parcel was forecast by another member: check the label")
+				if err := audit(ctx, tx, branchID, 0, actor, "parcel.forecast_mark_differs", map[string]any{"parcel": id,
+					"forecast_by": *owner, "label": byMark.ID}); err != nil {
+					return err
+				}
+				owner, status, in.Problem = nil, "problem", "mismatch"
+				in.ProblemNote = firstNonEmpty(in.ProblemNote, "forecast by another member than the label's mark")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE parcels SET warehouse_id=$2, status=$3, problem=$4, problem_note=$5,
 				goods_type=COALESCE(NULLIF($6, ''), goods_type), courier=COALESCE(NULLIF($7, ''), courier), stored_at=now(),
-				stored_by=NULLIF($8, 0), weight_g=$9, l=$10, w=$11, h=$12, shelf=$13, updated_at=now() WHERE id=$1`,
+				stored_by=NULLIF($8, 0), weight_g=$9, l=$10, w=$11, h=$12, shelf=$13, member_id=$14, updated_at=now() WHERE id=$1`,
 				id, in.WarehouseID, status, in.Problem, in.ProblemNote, in.GoodsType, in.Courier, actor.ID, in.WeightG,
-				dims[0], dims[1], dims[2], in.Shelf); err != nil {
+				dims[0], dims[1], dims[2], in.Shelf, owner); err != nil {
 				return err
 			}
 			first = true
@@ -553,7 +562,7 @@ func (a *App) addParcelPhoto(ctx context.Context, branchID, parcelID int64, kind
 		return ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
 	var n int
-	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.parcel_id = p.id) FROM parcels p
+	err := a.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM parcel_photos f WHERE f.parcel_id = p.id AND f.kind <> 'claim') FROM parcels p
 		WHERE p.id=$1 AND p.branch_id=$2`, parcelID, branchID).Scan(&n)
 	if isNoRows(err) {
 		return ErrNotFound
@@ -604,17 +613,17 @@ func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64) (Fi
 	return a.fileBy(ctx, errNoParcelPhoto, `SELECT image, object FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID)
 }
 
-// CustomerParcelPhoto answers a photo to a customer: of their own parcels,
-// boxes and claims (理赔), or the outside of a parcel nobody's yet (to
-// claim it).
+// CustomerParcelPhoto answers a photo to a customer: only of their own
+// parcels, boxes and claims (理赔) at the store the photo is of. A parcel
+// nobody's yet shows none: its label has someone else's name, phone and
+// tracking number (docs/SECURITY_DESIGN.md SEC-4).
 func (a *App) CustomerParcelPhoto(ctx context.Context, phone string, photoID int64) (File, error) {
 	return a.fileBy(ctx, errNoParcelPhoto, `SELECT f.image, f.object FROM parcel_photos f
 		LEFT JOIN parcels p ON p.id = f.parcel_id
 		LEFT JOIN parcel_boxes x ON x.id = f.box_id LEFT JOIN parcel_shipments s ON s.order_id = x.order_id
 		LEFT JOIN parcel_claims c ON c.id = f.claim_id LEFT JOIN parcel_shipments cs ON cs.order_id = c.order_id
-		WHERE f.id=$1 AND f.kind <> 'claim' AND (
-			(p.member_id IS NULL AND f.kind = 'outside' AND p.status IN ('stored', 'problem'))
-			OR EXISTS (SELECT 1 FROM store_members m WHERE m.id = COALESCE(p.member_id, s.member_id, cs.member_id) AND m.phone=$2))`,
+		WHERE f.id=$1 AND f.kind <> 'claim' AND EXISTS (SELECT 1 FROM store_members m
+			WHERE m.id = COALESCE(p.member_id, s.member_id, cs.member_id) AND m.branch_id = f.branch_id AND m.phone=$2)`,
 		photoID, phone)
 }
 

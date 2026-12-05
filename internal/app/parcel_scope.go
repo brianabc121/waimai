@@ -213,6 +213,10 @@ func (sc ParcelScope) MaskOrder(o *Order) {
 	o.DestLat, o.DestLng = nil, nil
 	if o.Parcel != nil {
 		sc.MaskParcels(o.Parcel.Parcels)
+		// claims and transfers are the store's dealings with the customer:
+		// their name, phone and payments are not the partner's
+		// (docs/SECURITY_REVIEW_NEW_MODULES.md R15)
+		o.Parcel.Claim, o.Parcel.PayClaim = nil, nil
 	}
 }
 

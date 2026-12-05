@@ -47,7 +47,7 @@ const newsLicenseDays = 14
 var newsDayRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // NewsLicenses lists the licences of a source, or every one in force (source 0).
-func (a *App) NewsLicenses(ctx context.Context, sourceID int64) ([]NewsLicense, error) {
+func (a *App) NewsLicenses(ctx context.Context, d NewsDesk, sourceID int64) ([]NewsLicense, error) {
 	rows, err := a.DB.Query(ctx, `SELECT l.id, l.source_id, s.name, l.scope, l.starts_on, l.ends_on, l.may_retitle, l.may_index, l.contact, l.note,
 			(l.file_data IS NOT NULL OR l.file_object IS NOT NULL), l.ended_at IS NOT NULL,
 			(SELECT count(*) FROM news_articles n WHERE n.license_id = l.id AND n.status IN ('published', 'scheduled')), l.created_at
@@ -68,6 +68,11 @@ func (a *App) NewsLicenses(ctx context.Context, sourceID int64) ([]NewsLicense, 
 		l.StartsOn = starts.Format("2006-01-02")
 		if ends != nil {
 			l.EndsOn = ends.Format("2006-01-02")
+		}
+		if !d.lead() {
+			// who to ask at the source is for the editors who may review;
+			// an editor picks the licence of a repost (R23)
+			l.Contact, l.Note = "", ""
 		}
 		lic := newsLic{Scope: l.Scope, StartsOn: starts, EndsOn: ends}
 		l.Usable = !ended && lic.usable(now)

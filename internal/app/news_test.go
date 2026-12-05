@@ -274,8 +274,10 @@ func TestNewsComments(t *testing.T) {
 	if len(replies) != 1 || replies[0].Author.Kind != "editor" || !strings.Contains(replies[0].Author.Name, "河马新闻") {
 		t.Fatalf("replies %+v", replies)
 	}
-	// the desk lets the held one out and picks the first
-	noErr(t, testApp.ApproveNewsComment(ctx, ed, id, c2.ID))
+	// a new account's first comments are the platform's to let out, not an
+	// editor's (R24); the platform's desk lets it out; the editor picks the first
+	wantCode(t, testApp.ApproveNewsComment(ctx, ed, id, c2.ID), "NEWS_COMMENT_PLATFORM")
+	noErr(t, testApp.ApproveNewsComment(ctx, platformDesk(t), id, c2.ID))
 	noErr(t, testApp.PickNewsComment(ctx, ed, id, c1.ID, true))
 	page, err = testApp.NewsComments(ctx, app.NewsViewer{Lang: "zh"}, id, "", 0)
 	noErr(t, err)
@@ -453,4 +455,116 @@ func TestNewsSEO(t *testing.T) {
 	if doc := sitemapDoc(t, a, "/sitemap-news.xml"); strings.Contains(doc, fmt.Sprintf("/zh/news/%d<", id)) {
 		t.Fatal("taken down, still in the news sitemap")
 	}
+}
+
+// A scheduled news goes out on its own: its writer's change after review,
+// or one that makes it need review, sends it back to a draft
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R22).
+func TestNewsScheduledChangeGoesBack(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	cc := newsCountry()
+	writer, _ := newsEditor(t, false)
+	lead, _ := newsEditor(t, true)
+	status := func(id int64) string {
+		var s string
+		noErr(t, testApp.DB.QueryRow(ctx, `SELECT status FROM news_articles WHERE id=$1`, id).Scan(&s))
+		return s
+	}
+	later := time.Now().Add(3 * time.Hour).Truncate(time.Minute)
+
+	// a safety alert for tomorrow morning, looked at by the lead
+	in := newsReport(t, writer, "safety", cc, "台风预警 定时")
+	in.PublishAt = &later
+	id, err := testApp.SaveNews(ctx, writer, 0, in)
+	noErr(t, err)
+	noErr(t, testApp.SubmitNews(ctx, writer, id))
+	st, err := testApp.ApproveNews(ctx, lead, id)
+	noErr(t, err)
+	if st != "scheduled" || status(id) != "scheduled" {
+		t.Fatalf("approved for later: %s", st)
+	}
+	// its writer changes the title before it goes out: a draft again
+	in.Title = "台风预警 改过的标题"
+	_, err = testApp.SaveNews(ctx, writer, id, in)
+	noErr(t, err)
+	if s := status(id); s != "draft" {
+		t.Fatalf("changed after review: %s", s)
+	}
+	// the lead's own change keeps it
+	noErr(t, testApp.SubmitNews(ctx, writer, id))
+	_, err = testApp.ApproveNews(ctx, lead, id)
+	noErr(t, err)
+	in.Dek = "台风预警，明早停课"
+	_, err = testApp.SaveNews(ctx, lead, id, in)
+	noErr(t, err)
+	if s := status(id); s != "scheduled" {
+		t.Fatalf("the lead's change: %s", s)
+	}
+
+	// a plain news scheduled by its writer, made sensitive: a draft again
+	plain := newsReport(t, writer, "community", cc, "社区活动 定时")
+	plain.PublishAt = &later
+	pid, err := testApp.SaveNews(ctx, writer, 0, plain)
+	noErr(t, err)
+	st, err = testApp.PublishNews(ctx, writer, pid)
+	noErr(t, err)
+	if st != "scheduled" {
+		t.Fatalf("plain news for later: %s", st)
+	}
+	plain.Dek = "社区活动，改了时间"
+	_, err = testApp.SaveNews(ctx, writer, pid, plain)
+	noErr(t, err)
+	if s := status(pid); s != "scheduled" {
+		t.Fatalf("a plain change: %s", s)
+	}
+	plain.Sensitive = []string{"politics"}
+	_, err = testApp.SaveNews(ctx, writer, pid, plain)
+	noErr(t, err)
+	if s := status(pid); s != "draft" {
+		t.Fatalf("made sensitive: %s", s)
+	}
+}
+
+// platformDesk is a platform administrator at the news desk.
+func platformDesk(t *testing.T) app.NewsDesk {
+	t.Helper()
+	ctx := context.Background()
+	noErr(t, testApp.EnsurePlatformAdmin(ctx, "admin-apptest", "password1"))
+	_, u, err := testApp.LoginTo(ctx, "admin-apptest", "password1", app.EntryAdmin)
+	noErr(t, err)
+	d := app.NewsDeskOf(u, "203.0.113.9")
+	if d == nil || !d.Admin {
+		t.Fatalf("platform desk %+v", d)
+	}
+	return *d
+}
+
+// An editor lets out the comments a news reviews first, not what readers
+// reported or the words caught (docs/SECURITY_REVIEW_NEW_MODULES.md R24).
+func TestNewsEditorLetsOutOnlyReviewed(t *testing.T) {
+	need(t)
+	ctx := context.Background()
+	cc := newsCountry()
+	ed, _ := newsEditor(t, false)
+	s := newStore(t, false)
+	writer, reader := eater(t, s), eater(t, s)
+	in := newsReport(t, ed, "local", cc, "先审评论的新闻")
+	in.CommentMode = "review"
+	id, err := testApp.SaveNews(ctx, ed, 0, in)
+	noErr(t, err)
+	_, err = testApp.PublishNews(ctx, ed, id)
+	noErr(t, err)
+	c, err := testApp.AddNewsComment(ctx, writer, id, app.CommentIn{Body: "这个消息很有用 " + word("r"), Lang: "zh"})
+	noErr(t, err)
+	if c.Status != "pending" {
+		t.Fatalf("reviewed first: %+v", c)
+	}
+	noErr(t, testApp.ApproveNewsComment(ctx, ed, id, c.ID))
+	// out, then reported enough to fold: the platform's
+	_, err = testApp.DB.Exec(ctx, `UPDATE news_comments SET status='folded' WHERE id=$1`, c.ID)
+	noErr(t, err)
+	noErr(t, testApp.Report(ctx, app.Reporter{CustomerID: reader}, app.ReportIn{Kind: "news_comment", ID: c.ID, Reason: "spam"}))
+	wantCode(t, testApp.ApproveNewsComment(ctx, ed, id, c.ID), "NEWS_COMMENT_PLATFORM")
+	noErr(t, testApp.ApproveNewsComment(ctx, platformDesk(t), id, c.ID))
 }

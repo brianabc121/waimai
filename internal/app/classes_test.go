@@ -631,3 +631,36 @@ func TestClassForfeitCheckCatchesTampering(t *testing.T) {
 func ptrTime(t time.Time) *time.Time { return &t }
 
 func ptrID(id int64) *int64 { return &id }
+
+// A seat is a booking (docs/SECURITY_REVIEW_NEW_MODULES.md R8): one number
+// holds as many bookings ahead as the store takes (3 by default, a place on
+// a waitlist too), and a guest who often missed asks the store, who books
+// them.
+func TestClassSeatsKeepBookingRules(t *testing.T) {
+	s := newClassShop(t)
+	first := s.schedule(t, "Ana", "A", s.at(2, 10, 0), 5, 5, 4)
+	week, err := testApp.ClassWeekOf(context.Background(), s.branchID, s.day(2).Format("2006-01-02"), 28)
+	noErr(t, err)
+	if len(week.Sessions) != 4 || week.Sessions[0].ID != first {
+		t.Fatalf("timetable %+v", week.Sessions)
+	}
+	phone := onePhone(t)
+	var orders []int64
+	for i, c := range week.Sessions {
+		out, err := s.seat(phone, c.ID, false)
+		if i < 3 {
+			noErr(t, err)
+			orders = append(orders, out.Order.OrderID)
+			continue
+		}
+		wantCode(t, err, "TOO_MANY_BOOKINGS")
+	}
+	// missed twice: no more seats online, the desk books them
+	_, err = testApp.DB.Exec(context.Background(), `UPDATE orders SET service_status='no_show', acceptance_status='cancelled', no_show_at=now() WHERE id = ANY($1)`,
+		orders[:2])
+	noErr(t, err)
+	_, err = s.seat(phone, week.Sessions[3].ID, false)
+	wantCode(t, err, "CLASS_ASK_STORE")
+	_, err = s.member(phone, week.Sessions[3].ID, false, false)
+	noErr(t, err)
+}

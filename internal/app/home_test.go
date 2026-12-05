@@ -413,3 +413,157 @@ func TestHomeVisitRules(t *testing.T) {
 	_, err = a.Book(ctx, s.slug, other, uniq("visit"), s.input(s.at(5, 10, 0), "", 0, s.at2(0)))
 	wantCode(t, err, "VISIT_UNAVAILABLE")
 }
+
+// Staff booking a home visit type the address: a customer's saved address is
+// theirs alone, so a phone number and an address id (ids count up) do not
+// read where someone lives (docs/SECURITY_REVIEW_NEW_MODULES.md R1).
+func TestHomeStaffTypeTheAddress(t *testing.T) {
+	s := newHomeShop(t)
+	ctx, a := context.Background(), testApp
+	in := s.input(s.at(2, 10, 0), "home", s.addr, s.at2(0))
+	in.Member = app.MemberInput{Phone: s.phone, Name: "王女士", Source: "wechat"}
+	_, err := a.StaffEstimate(ctx, s.branchID, in)
+	wantCode(t, err, "VALIDATION")
+	_, err = a.StaffBook(ctx, s.branchID, uniq("r1"), in, s.staff0())
+	wantCode(t, err, "VALIDATION")
+	// typed with its pin, the same place is fine
+	in.AddressID = nil
+	in.AddressLine, in.AddressUnit, in.Lat, in.Lng = "Garden Tower", "8F-2", &s.home[0], &s.home[1]
+	e, err := a.StaffEstimate(ctx, s.branchID, in)
+	noErr(t, err)
+	if e.Home == nil || e.Home.Line != "Garden Tower" {
+		t.Fatalf("typed home %+v", e.Home)
+	}
+	// the customer still books at their own saved address
+	_, err = s.bookAt(t, s.at(2, 14, 0), "home", s.at2(0))
+	noErr(t, err)
+}
+
+// A record's photos go to the person who serves the guest, not to everyone
+// at the store; someone removed from a store no longer works there from the
+// workbench, though they still work at another store
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R2, R7).
+func TestServiceStaffReachOnlyTheirOwn(t *testing.T) {
+	s := newHomeShop(t)
+	ctx, a := context.Background(), testApp
+	ann, bea := s.users["Ann"], s.users["Bea"]
+	o, err := s.bookAt(t, s.at(1, 10, 0), "", s.at2(s.staff["Ann"]))
+	noErr(t, err)
+	line := lineFor(t, o, s.clean, 1)
+	_, err = a.SaveRecord(ctx, s.branchID, line.ID, app.RecordInput{Note: "ok", PhotoConsent: true}, s.staff0())
+	noErr(t, err)
+	rec, err := a.AddRecordPhoto(ctx, s.branchID, line.ID, "before", app.Upload{Data: tinyJPEG})
+	noErr(t, err)
+	photo := rec.Photos[0].ID
+	_, err = a.StaffRecordPhoto(ctx, ann, photo)
+	noErr(t, err)
+	// Bea works here but does not serve this guest
+	_, err = a.StaffRecordPhoto(ctx, bea, photo)
+	wantCode(t, err, "NOT_FOUND")
+	// once the guest is on her days she sees their last time
+	_, err = s.bookAt(t, s.at(2, 14, 0), "", s.at2(s.staff["Bea"]))
+	noErr(t, err)
+	_, err = a.StaffRecordPhoto(ctx, bea, photo)
+	noErr(t, err)
+
+	// Ann also works at another store; removed from this one, she no longer
+	// sees or starts its services
+	other := newStore(t, true)
+	_, err = a.DB.Exec(ctx, `INSERT INTO user_branch_roles (user_id, branch_id, role) VALUES ($1,$2,'staff')`, ann, other.branchID)
+	noErr(t, err)
+	day, err := a.MyServiceDayOf(ctx, ann, s.at(1, 0, 0).Format("2006-01-02"))
+	noErr(t, err)
+	if len(day.Orders) != 1 {
+		t.Fatalf("Ann's day %d orders", len(day.Orders))
+	}
+	noErr(t, a.DeleteStaff(ctx, s.branchID, ann, userByLogin(t, s.ownerName)))
+	day, err = a.MyServiceDayOf(ctx, ann, s.at(1, 0, 0).Format("2006-01-02"))
+	noErr(t, err)
+	if len(day.Orders) != 0 || len(day.StaffIDs) != 0 {
+		t.Fatalf("removed, Ann still has %d orders %v", len(day.Orders), day.StaffIDs)
+	}
+	_, err = a.StaffRecordPhoto(ctx, ann, photo)
+	wantCode(t, err, "NOT_FOUND")
+	wantCode(t, a.LineAction(ctx, o.ID, line.ID, "start", ann, s.staff0()), "NOT_YOUR_LINE")
+	// the booking stays with the person's name for the store to hand on
+	var user *int64
+	var online bool
+	noErr(t, a.DB.QueryRow(ctx, `SELECT user_id, online FROM service_staff WHERE id=$1`, s.staff["Ann"]).Scan(&user, &online))
+	if user != nil || online {
+		t.Fatalf("still signed in as the person: %v %v", user, online)
+	}
+}
+
+// One phone does not fill a small store (R3, R4): a line names a few of the
+// service's own options; a guest books up to four people and eight
+// services at a time, holds up to a day of services ahead at a store, and
+// moves a booking themselves a few times.
+func TestBookingFloodLimits(t *testing.T) {
+	s := newHomeShop(t)
+	ctx, a := context.Background(), testApp
+	day := s.at(1, 0, 0).Format("2006-01-02")
+	many := make([]int64, 41)
+	for i := range many {
+		many[i] = s.h2
+	}
+	_, err := a.BookingSlots(ctx, s.slug, app.SlotsInput{From: day, Days: 1, Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.clean,
+		OptionIDs: many}}})
+	wantCode(t, err, "VALIDATION")
+	_, err = a.BookingSlots(ctx, s.slug, app.SlotsInput{From: day, Days: 1, Lines: []app.ServiceLineInput{{Guest: 1, ItemID: s.clean,
+		OptionIDs: []int64{s.h2 + 1_000_000}}}})
+	wantCode(t, err, "OPTIONS_INVALID")
+	_, err = a.BookingSlots(ctx, s.slug, app.SlotsInput{From: day, Days: 1, Lines: []app.ServiceLineInput{s.at2(0)}})
+	noErr(t, err)
+
+	five := []app.ServiceLineInput{}
+	for g := 1; g <= 5; g++ {
+		l := s.at2(0)
+		l.Guest = g
+		five = append(five, l)
+	}
+	_, err = a.Book(ctx, s.slug, s.phone, uniq("big"), s.input(s.at(1, 10, 0), "", 0, five...))
+	wantCode(t, err, "VALIDATION")
+	nine := []app.ServiceLineInput{}
+	for i := 0; i < 9; i++ {
+		nine = append(nine, s.at2(0))
+	}
+	_, err = a.Book(ctx, s.slug, s.phone, uniq("long"), s.input(s.at(1, 10, 0), "", 0, nine...))
+	wantCode(t, err, "VALIDATION")
+
+	// two people for three hours a day: about a day of services ahead, then
+	// no more
+	pair := func() []app.ServiceLineInput {
+		x, y := s.at3(0), s.at3(0)
+		y.Guest = 2
+		return []app.ServiceLineInput{x, y}
+	}
+	var first *app.Order
+	for i := 1; ; i++ {
+		o, err := s.bookAt(t, s.at(i, 10, 0), "", pair()...)
+		if err != nil {
+			wantCode(t, err, "TOO_MANY_BOOKINGS")
+			if i < 4 {
+				t.Fatalf("refused after %d bookings of 6 hours", i-1)
+			}
+			break
+		}
+		if i > 5 {
+			t.Fatal("a sixth booking of 6 hours went in")
+		}
+		if first == nil {
+			first = o
+		}
+	}
+
+	// moved three times by the guest, then the store moves it
+	for i, h := range []int{11, 12, 13, 14} {
+		err := a.CustomerMoveService(ctx, s.tokens[first.ID], s.at(1, h, 0))
+		if i < 3 {
+			noErr(t, err)
+		} else {
+			wantCode(t, err, "MOVED_ENOUGH")
+		}
+	}
+	later := s.at(1, 14, 0)
+	noErr(t, a.MoveService(ctx, first.ID, app.MoveInput{Start: &later}, s.staff0()))
+}

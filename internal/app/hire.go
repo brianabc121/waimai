@@ -981,6 +981,10 @@ func (a *App) setJobPhase(ctx context.Context, p Poster, jobID int64, phase stri
 			if expires.Before(time.Now()) || was == "expired" {
 				return Err(http.StatusConflict, "JOB_EXPIRED", "the job ended: renew it")
 			}
+			// opening again is posting again: not while stopped or paused (R31)
+			if err := p.mayPost(ctx, tx); err != nil {
+				return err
+			}
 			if err := p.checkLive(ctx, tx, rules); err != nil {
 				return err
 			}

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -123,12 +126,22 @@ func errListingBanned(kind int, words []string) *Error {
 
 // ---- where it is ----
 
-// blurPoint moves a point 300–500 m in a direction drawn at random (§10).
-func blurPoint(lat, lng float64) (float64, float64) {
-	d := marketBlurMin + rand.Float64()*(marketBlurMax-marketBlurMin)
-	a := rand.Float64() * 2 * math.Pi
-	dLat := d * math.Cos(a) / 111320
-	dLng := d * math.Sin(a) / (111320 * math.Max(math.Cos(lat*math.Pi/180), 0.2))
+// blurPoint moves a person's point 300–500 m (§10). How far and which way
+// come from the server's secret, who it is (owner: "hire:12") and where (to
+// about 100 m), never drawn afresh: the same person at the same place shows
+// the same offset in every post, so many posts cannot be put together to
+// find the real place (docs/SECURITY_REVIEW_NEW_MODULES.md R30).
+func (a *App) blurPoint(owner string, lat, lng float64) (float64, float64) {
+	const cell = 0.001
+	m := hmac.New(sha256.New, a.Secret)
+	fmt.Fprintf(m, "blur-point:%s:%d:%d", owner, int64(math.Floor(lat/cell)), int64(math.Floor(lng/cell)))
+	sum := m.Sum(nil)
+	u1 := float64(binary.BigEndian.Uint32(sum[0:4])) / math.MaxUint32
+	u2 := float64(binary.BigEndian.Uint32(sum[4:8])) / math.MaxUint32
+	d := marketBlurMin + u1*(marketBlurMax-marketBlurMin)
+	ang := u2 * 2 * math.Pi
+	dLat := d * math.Cos(ang) / 111320
+	dLng := d * math.Sin(ang) / (111320 * math.Max(math.Cos(lat*math.Pi/180), 0.2))
 	return lat + dLat, lng + dLng
 }
 
@@ -674,7 +687,7 @@ func (a *App) writeListing(ctx context.Context, customerID, id int64, in Listing
 		}
 		slat, slng := old.slat, old.slng
 		if id == 0 || metresBetween(LatLng{old.lat, old.lng}, LatLng{in.Lat, in.Lng}) > 50 {
-			slat, slng = blurPoint(in.Lat, in.Lng)
+			slat, slng = a.blurPoint(fmt.Sprintf("market:%d", customerID), in.Lat, in.Lng)
 		}
 		var leaving *string
 		if in.LeavingOn != "" {

@@ -304,3 +304,20 @@ func TestParcelPartnerScope(t *testing.T) {
 		t.Fatalf("imported into: %+v", got.Parcel)
 	}
 }
+
+// A partner reads a shipment without the customer: claims and transfers too
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R15).
+func TestParcelPartnerNoClaims(t *testing.T) {
+	o := &app.Order{CustomerName: "王", CustomerPhone: "+639170000001", Parcel: &app.ParcelInfo{
+		Claim:    &app.ParcelClaim{CustomerName: "王", CustomerPhone: "+639170000001"},
+		PayClaim: &app.ParcelPayClaim{Ref: "WX123"}}}
+	app.ParcelScope{Warehouse: true, Partner: true}.MaskOrder(o)
+	if o.CustomerName != "" || o.Parcel.Claim != nil || o.Parcel.PayClaim != nil {
+		t.Fatalf("a partner sees %+v %+v", o.Parcel.Claim, o.Parcel.PayClaim)
+	}
+	own := &app.Order{Parcel: &app.ParcelInfo{Claim: &app.ParcelClaim{CustomerName: "王"}}}
+	app.ParcelScope{Warehouse: true}.MaskOrder(own)
+	if own.Parcel.Claim == nil {
+		t.Fatal("the store's own warehouse lost the claim")
+	}
+}

@@ -10392,5 +10392,12 @@
 "wc.sum":"當天各班點鈔合計：{n} 個班，實點 {v}，{d}",
 "wc.filter":"班次",
 "rp.p.cash.count":"交班點鈔",
-"rp.d.cash.count":"班結束時點錢箱、填實點金額。更正已經點過的要有“對賬”許可權"
+"rp.d.cash.count":"班結束時點錢箱、填實點金額。更正已經點過的要有“對賬”許可權",
+"bk.c.moved_enough":"這個預約已經改過好幾次了，再改請聯絡店裡。",
+"cl.err.TOO_MANY_BOOKINGS":"你在這家店已經約了好幾個，先等前面的上完再約吧",
+"cl.err.CLASS_ASK_STORE":"請聯絡店裡幫你約這節課",
+"jy.d.check_mark":"核對面單嘜頭",
+"jy.d.mark_differs":"面單嘜頭和預報的會員不一樣：先放進問題件，核實後再分給會員",
+"jy.err.TOO_MANY_FORECASTS":"預報了還沒到倉的包裹太多了，先等前面的到倉",
+"jy.err.PARCEL_TAKEN":"這個單號不能預報。如果是你的包裹並且已經到倉，請到「認領包裹」認領"
 }

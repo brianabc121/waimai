@@ -149,6 +149,7 @@ extend({
   'bk.c.again': ['再约一次', 'Book again'], 'bk.c.change': ['改约 / 取消', 'Change / cancel'],
   'bk.c.cancel_ask': ['确定取消这个预约吗？', 'Cancel this booking?'],
   'bk.c.change_closed': ['离开始太近了，改约或取消请联系店里。', 'It is too close to the start to change here. Please contact the store.'],
+  'bk.c.moved_enough': ['这个预约已经改过好几次了，再改请联系店里。', 'This booking has been changed several times. Please contact the store to change it again.'],
   'bk.c.k_goods': ['商品', 'Goods'], 'bk.c.k_service': ['服务', 'Services'],
   // the workbench
   'bk.w.title': ['我的今天', 'My day'], 'bk.w.none': ['这天没有约你的客人。', 'No guests booked with you this day.'],

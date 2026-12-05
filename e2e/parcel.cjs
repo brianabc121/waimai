@@ -84,6 +84,8 @@ try {
   await wh.fill(tid('desk-tracking'), T1)
   await wh.press(tid('desk-tracking'), 'Enter')
   await wh.waitForSelector(tid('desk-forecast'))
+  // the mark on the label is checked against who forecast it
+  await wh.fill(tid('desk-check-mark'), mark)
   await wh.fill(tid('desk-kg'), '2.5')
   await wh.fill(tid('desk-shelf'), 'A-09')
   await wh.click(tid('desk-save'))
