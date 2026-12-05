@@ -140,3 +140,31 @@ func TestTranscodeRemote(t *testing.T) {
 		t.Fatalf("a still as a GIF: %v %+v", err, m)
 	}
 }
+
+// MEDIA_URL is an http address of a host and nothing more; anything else is
+// no container at all, and nothing is sent.
+func TestMediaBase(t *testing.T) {
+	for raw, want := range map[string]string{
+		"http://media:8090":          "http://media:8090",
+		" http://media:8090/ ":       "http://media:8090",
+		"https://10.0.0.5:8090":      "https://10.0.0.5:8090",
+		"http://127.0.0.1:8092":      "http://127.0.0.1:8092",
+		"media:8090":                 "",
+		"ftp://media:8090":           "",
+		"http://user:pw@media:8090":  "",
+		"http://media:8090/x":        "",
+		"http://media:8090/?to=evil": "",
+		"http://":                    "",
+	} {
+		if got := mediaBase(raw); got != want {
+			t.Errorf("%q: %q, want %q", raw, got, want)
+		}
+	}
+	r := NewRemote("media:8090")
+	if r.Recordings(context.Background()) {
+		t.Fatal("no container: no recordings")
+	}
+	if _, err := r.Sheet(context.Background(), []byte("x"), false); err == nil || !strings.Contains(err.Error(), "MEDIA_URL") {
+		t.Fatalf("no container: %v", err)
+	}
+}

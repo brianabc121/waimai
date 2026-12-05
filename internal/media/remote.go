@@ -19,7 +19,7 @@ import (
 // answers is checked as anything a stranger sends: a file made to take the
 // container over could have it answer anything.
 type Remote struct {
-	base string
+	base string // scheme://host[:port], checked by NewRemote; "" when MEDIA_URL is not one
 	http *http.Client
 
 	mu      sync.Mutex
@@ -27,23 +27,49 @@ type Remote struct {
 	checked time.Time
 }
 
-// NewRemote is the media container at base (http://media:8090).
+// NewRemote is the media container at base (http://media:8090): an http or
+// https address of a host and nothing else. Anything else is no container,
+// and every call fails.
 func NewRemote(base string) *Remote {
 	// never through a proxy of the environment: the container is on the inside
 	tr := &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 4, ResponseHeaderTimeout: 2 * time.Minute}
-	return &Remote{base: strings.TrimRight(base, "/"), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute}}
+	return &Remote{base: mediaBase(base), http: &http.Client{Transport: tr, Timeout: 3 * time.Minute}}
+}
+
+// mediaBase is MEDIA_URL as scheme://host[:port], or "" when it is not that.
+func mediaBase(raw string) string {
+	u, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+var errNoBase = fmt.Errorf("media: MEDIA_URL is not an http address of the media container")
+
+// call sends a request to the container. The address is the operator's own
+// MEDIA_URL (checked by mediaBase) and a path of this package; nothing a
+// user sends picks where it goes.
+func (r *Remote) call(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
+	if r.base == "" {
+		return nil, errNoBase
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.base+path, body) // #nosec G704 -- MEDIA_URL, see call
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	return r.http.Do(req) // #nosec G704 -- MEDIA_URL, see call
 }
 
 // maxAnswer caps what is read back.
 const maxAnswer = 64 << 20
 
 func (r *Remote) post(ctx context.Context, path string, in []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.base+path, bytes.NewReader(in))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	res, err := r.http.Do(req)
+	res, err := r.call(ctx, http.MethodPost, path, bytes.NewReader(in))
 	if err != nil {
 		return nil, fmt.Errorf("media: %w", err)
 	}
@@ -170,12 +196,7 @@ func (r *Remote) Recordings(ctx context.Context) bool {
 	r.checked = time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.base+"/health", nil)
-	if err != nil {
-		r.ok = false
-		return false
-	}
-	res, err := r.http.Do(req)
+	res, err := r.call(ctx, http.MethodGet, "/health", nil)
 	if err != nil {
 		r.ok = false
 		return false
