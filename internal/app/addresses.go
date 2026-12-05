@@ -24,6 +24,8 @@ type Address struct {
 	// typed by hand where there is no map); PlaceAddress its street address.
 	PlaceName    string `json:"place_name"`
 	PlaceAddress string `json:"place_address"`
+	// PlaceID is Google's id of the place picked ('' for a spot pinned or typed by hand).
+	PlaceID string `json:"place_id"`
 	// Lat/Lng is the pin. The delivery area is decided from it, not from the name.
 	Lat      *float64 `json:"lat"`
 	Lng      *float64 `json:"lng"`
@@ -33,7 +35,7 @@ type Address struct {
 	Telegram string   `json:"telegram"`
 	Line     string   `json:"line"`
 	Whatsapp string   `json:"whatsapp"`
-	// Label is "", "home", "work" or "school".
+	// Label is "", "home", "work", "school" or "parents" (父母家).
 	Label      string     `json:"label"`
 	IsDefault  bool       `json:"is_default"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -76,12 +78,12 @@ func (a *App) DeliveryTermsAt(ctx context.Context, slug string, lat, lng float64
 }
 
 const addressCols = `id, contact_name, title, phone, place_name, place_address, lat, lng, unit, note, wechat, telegram,
-	label, is_default, last_used_at, photo_at, line, whatsapp`
+	label, is_default, last_used_at, photo_at, line, whatsapp, place_id`
 
 func scanAddress(row pgx.Row) (*Address, error) {
 	var a Address
 	err := row.Scan(&a.ID, &a.ContactName, &a.Title, &a.Phone, &a.PlaceName, &a.PlaceAddress, &a.Lat, &a.Lng, &a.Unit,
-		&a.Note, &a.Wechat, &a.Telegram, &a.Label, &a.IsDefault, &a.LastUsedAt, &a.PhotoAt, &a.Line, &a.Whatsapp)
+		&a.Note, &a.Wechat, &a.Telegram, &a.Label, &a.IsDefault, &a.LastUsedAt, &a.PhotoAt, &a.Line, &a.Whatsapp, &a.PlaceID)
 	return &a, err
 }
 
@@ -142,6 +144,7 @@ type AddressInput struct {
 	Phone        string   `json:"phone"`
 	PlaceName    string   `json:"place_name"`
 	PlaceAddress string   `json:"place_address"`
+	PlaceID      string   `json:"place_id"`
 	Lat          *float64 `json:"lat"`
 	Lng          *float64 `json:"lng"`
 	Unit         string   `json:"unit"`
@@ -155,7 +158,7 @@ type AddressInput struct {
 }
 
 func (in *AddressInput) check() error {
-	for _, f := range []*string{&in.ContactName, &in.PlaceName, &in.PlaceAddress, &in.Unit, &in.Note, &in.Wechat, &in.Telegram, &in.Line, &in.Whatsapp} {
+	for _, f := range []*string{&in.ContactName, &in.PlaceName, &in.PlaceAddress, &in.PlaceID, &in.Unit, &in.Note, &in.Wechat, &in.Telegram, &in.Line, &in.Whatsapp} {
 		*f = strings.TrimSpace(*f)
 	}
 	phone, err := normalizeContactPhone(in.Phone)
@@ -171,16 +174,18 @@ func (in *AddressInput) check() error {
 		return ErrValidation("title must be mr or ms")
 	case in.PlaceName == "" || n(in.PlaceName) > 200:
 		return ErrValidation("place_name is required (at most 200 characters)")
-	case n(in.PlaceAddress) > 300:
+	case n(in.PlaceAddress) > 300 || len(in.PlaceID) > 300:
 		return ErrValidation("place_address is too long")
+	case in.PlaceID != "" && in.Lat == nil:
+		return ErrValidation("a place picked on the map has a pin")
 	case in.Unit == "" || n(in.Unit) > 100:
 		return ErrValidation("unit is required (at most 100 characters)")
 	case n(in.Note) > 300:
 		return ErrValidation("note is too long")
 	case n(in.Wechat) > 64 || n(in.Telegram) > 64 || n(in.Line) > 64 || n(in.Whatsapp) > 64:
 		return ErrValidation("wechat, telegram, line and whatsapp are at most 64 characters")
-	case in.Label != "" && in.Label != "home" && in.Label != "work" && in.Label != "school":
-		return ErrValidation("label must be home, work or school")
+	case in.Label != "" && in.Label != "home" && in.Label != "work" && in.Label != "school" && in.Label != "parents":
+		return ErrValidation("label must be home, work, school or parents")
 	case (in.Lat == nil) != (in.Lng == nil):
 		return ErrValidation("lat and lng go together")
 	case in.Lat != nil && !validLatLng(LatLng{*in.Lat, *in.Lng}):
@@ -219,18 +224,18 @@ func (a *App) SaveAddress(ctx context.Context, customerID, id int64, in AddressI
 		var err error
 		if id == 0 {
 			out, err = scanAddress(tx.QueryRow(ctx, `INSERT INTO customer_addresses (customer_id, contact_name, title, phone,
-				place_name, place_address, lat, lng, unit, note, wechat, telegram, label, is_default, line, whatsapp)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING `+addressCols,
+				place_name, place_address, lat, lng, unit, note, wechat, telegram, label, is_default, line, whatsapp, place_id)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING `+addressCols,
 				customerID, in.ContactName, in.Title, in.Phone, in.PlaceName, in.PlaceAddress, in.Lat, in.Lng, in.Unit,
-				in.Note, in.Wechat, in.Telegram, in.Label, def, in.Line, in.Whatsapp))
+				in.Note, in.Wechat, in.Telegram, in.Label, def, in.Line, in.Whatsapp, in.PlaceID))
 			return err
 		}
 		out, err = scanAddress(tx.QueryRow(ctx, `UPDATE customer_addresses SET contact_name=$3, title=$4, phone=$5,
 			place_name=$6, place_address=$7, lat=$8, lng=$9, unit=$10, note=$11, wechat=$12, telegram=$13, label=$14,
-			is_default=$15, line=$16, whatsapp=$17, updated_at=now()
+			is_default=$15, line=$16, whatsapp=$17, place_id=$18, updated_at=now()
 			WHERE id=$2 AND customer_id=$1 AND deleted_at IS NULL RETURNING `+addressCols,
 			customerID, id, in.ContactName, in.Title, in.Phone, in.PlaceName, in.PlaceAddress, in.Lat, in.Lng, in.Unit,
-			in.Note, in.Wechat, in.Telegram, in.Label, def, in.Line, in.Whatsapp))
+			in.Note, in.Wechat, in.Telegram, in.Label, def, in.Line, in.Whatsapp, in.PlaceID))
 		if isNoRows(err) {
 			return errAddressNotFound
 		}

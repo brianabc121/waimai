@@ -165,8 +165,9 @@ async function ask(page, words) {
 }
 
 // 2b. A customer typing in the map is offered the same place from the address
-// book first, with nothing of the order it came from; Google only for "more",
-// or when the book has nothing.
+// book first, with nothing of the order it came from; Google's suggestions
+// follow by themselves (docs/ADDRESS_PICK_DESIGN.md Q5), a place the book
+// already listed not repeated.
 {
   const { ctx, page } = await open({ __fakeGeocodes: true, __fakePlaces: true })
   await page.setViewportSize({ width: 390, height: 844 })
@@ -179,34 +180,35 @@ async function ask(page, words) {
   const googled = () => page.evaluate(() => window.__fakeAsked.suggest.length)
   const before = await googled()
   await page.fill(tid('pin-search'), 'trump tower')
-  const own = page.locator(`${tid('pin-place')}[data-own]`).first()
+  const own = page.locator(`${tid('pin-results')} ${tid('pin-place')}[data-own]`).first()
   await own.waitFor()
-  expect(await own.locator('.n').innerText(), 'trump tower', 'the book\'s place, by name')
-  expect(await own.locator('.d').innerText(), '1 Kalayaan Ave, Poblacion, Makati (en)', 'its street under the name')
-  expect(await googled(), before, 'Google is not asked while the book answers')
-  if (!asked.at(-1).includes('slug=makati')) throw new Error('asked: ' + asked.at(-1))
+  expect(await own.locator('.nm').innerText(), 'trump tower', 'the book\'s place, by name')
+  // its street under the name, and how far it is from the pin
+  const under = await own.locator('.d').innerText()
+  if (!/^1 Kalayaan Ave, Poblacion, Makati \(en\)( · [\d.]+ (米|公里))?$/.test(under)) throw new Error('its street under the name: ' + under)
+  if (!asked.some(u => u.includes('q=trump') && u.includes('slug=makati'))) throw new Error('asked: ' + asked.join(' '))
   const body = seen.join('\n')
   for (const secret of ['3205', '32F', '"unit":"3', 'phone', 'zone_name":"M']) if (body.includes(secret)) throw new Error(`the customer was sent "${secret}": ${body}`)
-  await page.screenshot({ path: `${SHOTS}/pn7-customer-book.png` })
-  step('a customer typing "trump tower" is offered the address book\'s place first, without asking Google, and with no unit or phone')
-
-  await page.click(tid('pin-more'))
   await page.waitForFunction(n => window.__fakeAsked.suggest.length === n, before + 1)
-  expect(await page.locator(tid('pin-more')).count(), 0, '"more" goes once it was used')
+  await page.waitForSelector(tid('pin-results') + ' .pk-empty', { state: 'detached' })
   // the stand-in answers with the very place the book has (same Google id): it is not listed twice
-  expect(await page.locator(tid('pin-place')).count(), await page.locator(`${tid('pin-place')}[data-own]`).count(), 'a place the book already listed is not repeated')
-  step('"more" asks Google once, and a place the book already listed is not repeated')
+  const rows = page.locator(`${tid('pin-results')} ${tid('pin-place')}`)
+  expect(await rows.count(), await page.locator(`${tid('pin-results')} ${tid('pin-place')}[data-own]`).count(), 'a place the book already listed is not repeated')
+  expect(await page.locator(tid('pin-more-head')).count(), 0, 'nothing more of Google\'s to list')
+  await page.screenshot({ path: `${SHOTS}/pn7-customer-book.png` })
+  step('a customer typing "trump tower" is offered the address book\'s place first, with no unit or phone; Google follows by itself and does not repeat it')
 
   await own.click()
-  await page.locator(`${tid('pin-place')}.on:has-text("trump tower")`).waitFor()
+  await page.locator(`${tid('pin-list')} ${tid('pin-place')}.on:has-text("trump tower")`).waitFor()
   await page.waitForSelector(tid('pin-confirm') + ':not([disabled])')
-  step('choosing the book\'s place moves the pin there with the place chosen')
+  step('choosing the book\'s place goes back to the map, the pin there and the place chosen')
 
   await page.fill(tid('pin-search'), 'qqzz nowhere')
-  await page.locator(`${tid('pin-place')}:has-text("qqzz nowhere")`).waitFor()
-  expect(await page.locator(`${tid('pin-place')}[data-own]`).count(), 0, 'nothing of the book')
-  expect(await googled(), before + 2, 'Google is asked by itself when the book has nothing')
-  step('with nothing in the address book, Google is asked straight away')
+  await page.locator(`${tid('pin-results')} ${tid('pin-place')}:has-text("qqzz nowhere")`).waitFor()
+  expect(await page.locator(`${tid('pin-results')} ${tid('pin-place')}[data-own]`).count(), 0, 'nothing of the book')
+  expect(await googled(), before + 2, 'Google is asked once more')
+  await page.waitForSelector(tid('pin-google'))
+  step('with nothing in the address book, Google\'s suggestions are listed, with its name under them')
   await ctx.close()
 }
 

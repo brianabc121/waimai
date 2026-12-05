@@ -11,10 +11,10 @@ import { currentRole, sellsHome } from '../../session'
 import { addDays, atZone, canServe, dayLabel, doneAt, hm, listPrice, presetOptions, serviceLines, serviceMinutes, todayIn, toggleOption,
   type BookedOrder, type BookingEstimate, type ServiceLineInput, type SlotDay } from '../../service'
 import type { Desk } from './desk'
-import type { Picked } from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 import '../manualStrings'
 import './homeStrings'
-const PlacePicker = defineAsyncComponent(() => import('../PlacePicker.vue'))
+const PlaceDesk = defineAsyncComponent(() => import('../PlaceDesk.vue'))
 
 const props = defineProps<{ desk: Desk; mode: 'new' | 'walkin' | 'move' | 'add'; tz: string; currency: string
   order?: Order | null; at?: { day: string; time: string; staffId: number } | null }>()
@@ -256,7 +256,7 @@ function setQty(id: number, d: number) {
 
       <div class="foot"><button class="btn primary block" :disabled="!ready" data-testid="bk-go" @click="go">{{ t(`bk.go.${mode}`) }}</button></div>
     </div>
-    <PlacePicker v-if="picking" class="bk-picker" :slug="desk.store.value?.branch.slug" :currency="currency" :start="addr.lat != null && addr.lng != null ? { lat: addr.lat, lng: addr.lng } : null"
+    <PlaceDesk v-if="picking" class="bk-picker" :slug="desk.store.value?.branch.slug" :currency="currency" :start="addr.lat != null && addr.lng != null ? { lat: addr.lat, lng: addr.lng } : null"
       :name="addr.line" :shop="shop" keepable @done="picked" @close="picking = false" />
   </div>
 </template>

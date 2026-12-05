@@ -12,6 +12,40 @@ func (s *Server) addressBookRoutes(admin *gin.RouterGroup) {
 	admin.POST("/addresses", s.adminSaveAddress)
 	admin.PUT("/addresses/:id", s.adminSaveAddress)
 	admin.DELETE("/addresses/:id", s.adminDeleteAddress)
+	admin.GET("/addresses/:id/reports", s.adminAddressReports)
+	admin.POST("/addresses/:id/checked", s.adminCheckAddress)
+}
+
+// reportBookAddress is a customer's "this place is wrong" (docs/ADDRESS_PICK_DESIGN.md 10.4).
+func (s *Server) reportBookAddress(c *gin.Context) {
+	cu, err := s.customer(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	id, ok := idParam(c, "id")
+	if !ok {
+		return
+	}
+	var in app.BookReportInput
+	if !bind(c, &in) {
+		return
+	}
+	reply(c, gin.H{"ok": true}, s.App.ReportBookAddress(c, cu.ID, id, in))
+}
+
+func (s *Server) adminAddressReports(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		rs, err := s.App.BookReports(c, id)
+		reply(c, gin.H{"reports": rs}, err)
+	}
+}
+
+func (s *Server) adminCheckAddress(c *gin.Context) {
+	if id, ok := idParam(c, "id"); ok {
+		x, err := s.App.CheckBookAddress(c, adminActor(c), id)
+		reply(c, x, err)
+	}
 }
 
 func (s *Server) adminAddressRegions(c *gin.Context) {
@@ -30,7 +64,8 @@ func queryOpt(c *gin.Context, name string) *string {
 
 func (s *Server) adminListAddresses(c *gin.Context) {
 	l, err := s.App.ListBook(c, app.BookFilter{CountryCode: queryOpt(c, "country_code"), Province: queryOpt(c, "province"),
-		City: queryOpt(c, "city"), Q: c.Query("q"), Source: c.Query("source"), Sort: c.Query("sort"), Page: queryPage(c)})
+		City: queryOpt(c, "city"), Q: c.Query("q"), Source: c.Query("source"), Check: c.Query("check") == "1", Sort: c.Query("sort"),
+		Page: queryPage(c)})
 	reply(c, l, err)
 }
 

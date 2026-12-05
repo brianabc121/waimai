@@ -15,11 +15,11 @@ import { communityError } from '../../../posts'
 import { fmtDateTime } from '../util'
 import { monitor } from '../monitor'
 import { parseLatLng } from '../../../maps'
-import type { Picked } from '../../PlacePicker.vue'
+import type { Picked } from '../../../picked'
 import { adminPlazas, communityPause, liftPlazaPause, mergePlazas, PLAZA_STATES, savePlaza, savePlazaCircle, savePlazaCountry, setPlazaState, splitPlaza, translatePlazaName,
   type AdminPlaza, type AdminPlazaCountry, type AdminPlazaList, type PlazaMergeHint } from './community'
 
-const PlacePicker = defineAsyncComponent(() => import('../../PlacePicker.vue'))
+const PlaceDesk = defineAsyncComponent(() => import('../../PlaceDesk.vue'))
 
 const data = ref<AdminPlazaList | null>(null)
 const error = ref(''), note = ref(''), busy = ref(false)
@@ -241,7 +241,7 @@ const countryName = (cc: string) => { try { return new Intl.DisplayNames(['zh'],
       </form>
     </div>
     <div v-if="picking && circling" class="sheet-mask" @click.self="picking = false">
-      <div class="sheet tall"><PlacePicker :start="pickFrom" keepable @done="picked" @close="picking = false" /></div>
+      <div class="sheet tall"><PlaceDesk :start="pickFrom" keepable @done="picked" @close="picking = false" /></div>
     </div>
 
     <div v-if="naming" class="sheet-mask" @click.self="naming = null">

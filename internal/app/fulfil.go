@@ -687,6 +687,10 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 		if err := tripDrop(ctx, tx, o.ID, "delivered"); err != nil {
 			return err
 		}
+		// the place a customer had this delivered to goes into the address book
+		if err := rememberDelivered(ctx, tx, o.ID); err != nil {
+			return err
+		}
 		if err := a.giftRepurchase(ctx, tx, o.ID); err != nil {
 			return err
 		}

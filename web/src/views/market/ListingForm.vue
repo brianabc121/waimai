@@ -14,7 +14,8 @@ import { mall, regionName, shortPlace } from '../../mall'
 import { newKey } from '../../api'
 import { joinCommunity, myCommunity } from '../../posts'
 import { postPhoto } from '../../plaza'
-import PlacePicker, { type Picked } from '../PlacePicker.vue'
+import PlacePicker from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 import PlazaPage from '../plaza/PlazaPage.vue'
 
 const props = defineProps<{ id?: string }>()

@@ -5,7 +5,7 @@
 ;(async () => {
 const { chromium } = require('playwright')
 const fs = require('fs')
-const { addAddress, pickZone } = require('./lib.cjs')
+const { addAddress, pinAddress, openExtra, pickZone } = require('./lib.cjs')
 
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
@@ -65,8 +65,10 @@ await page.waitForURL(u => u.pathname.endsWith('/checkout'))
 await page.waitForSelector('.co[data-ready]')
 await page.click(tid('checkout-address') + '[data-empty]')
 await page.waitForSelector(tid('address-form'))
+// a new address opens on its map: the place first, then the form
+await pinAddress(page)
 const shown = async () => {
-  await page.waitForSelector(tid('af-note'))
+  await openExtra(page)
   const out = []
   for (const f of ['wechat', 'telegram', 'line', 'whatsapp']) if (await page.locator(tid('af-' + f)).count()) out.push(f)
   return out.join(',')
@@ -77,7 +79,7 @@ await page.screenshot({ path: `${SHOTS}/af2-form-empty.png` })
 await page.fill(tid('af-line'), 'wang.line')
 await page.fill(tid('af-whatsapp'), '+63 917 555 0123')
 await page.fill(tid('af-note'), '到了请打电话')
-await page.click('.af-chips button:has-text("家")')
+await page.click(tid('af-label-home'))
 // nothing on the page is wider than the phone
 if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.af-body *')].some(e => e.getBoundingClientRect().right > innerWidth + 1)))
   throw new Error('the form is wider than the screen')
@@ -104,6 +106,7 @@ await page.click(tid('account'))
 await page.click(tid('my-addresses'))
 await page.click(tid('address-new'))
 await page.waitForSelector(tid('address-form'))
+await pinAddress(page)
 if ((await shown()) !== '') throw new Error('a store that asks for none still shows ' + await shown())
 await page.screenshot({ path: `${SHOTS}/af3-form-no-contact-names.png` })
 step('with nothing ticked the form shows none of them')
@@ -122,6 +125,7 @@ await page.click(tid('address-new'))
 await page.waitForSelector(tid('address-form'))
 // the login number is not a number of that country, so it is not filled in
 if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '65' || (await page.inputValue(tid('af-phone'))) !== '') throw new Error('a store in Singapore should start on +65 with no number')
+await pinAddress(page)
 await page.click(tid('af-save'))
 await page.fill(tid('af-phone'), '12')
 await page.fill(tid('af-name'), '陈')

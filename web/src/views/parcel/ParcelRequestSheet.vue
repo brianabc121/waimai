@@ -7,7 +7,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { get, post } from '../../api'
 import { money, t } from '../../i18n'
 import { currentRole } from '../../session'
-import PlacePicker, { type Picked } from '../PlacePicker.vue'
+import PlaceDesk from '../PlaceDesk.vue'
+import type { Picked } from '../../picked'
 import '../service/homeStrings'
 import { extraName, goodsText, kg, lineName, parcelBase, perText, type MarkHint, type ParcelExtra, type ParcelLine, type ParcelPoint, type ParcelView } from '../../parcel'
 
@@ -113,7 +114,7 @@ async function submit() {
         <button class="btn primary" :disabled="!ready || busy" data-testid="ask-submit" @click="submit">{{ t('jy.o.req.submit') }}</button></div>
     </div>
     <div v-if="picking" class="sheet-mask" @click.self="picking = false">
-      <div class="sheet center wide map"><PlacePicker :slug="currentRole()?.slug" :currency="cur" keepable :start="f.lat != null ? { lat: f.lat, lng: f.lng! } : null"
+      <div class="sheet center wide map"><PlaceDesk :slug="currentRole()?.slug" :currency="cur" keepable :start="f.lat != null ? { lat: f.lat, lng: f.lng! } : null"
         @done="pinned" @close="picking = false" /></div>
     </div>
   </div>

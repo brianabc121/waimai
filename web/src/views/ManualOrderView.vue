@@ -17,7 +17,7 @@ import ApproveDialog from './ApproveDialog.vue'
 import { channelName, pctText } from '../checkout'
 import { addonErr, addonNo, batchSource, batchTitle, itemsByBatch } from '../addon'
 import { presetList } from './dine/strings'
-import type { Picked } from './PlacePicker.vue'
+import type { Picked } from '../picked'
 import { googleMapsLink, joined, mapsKey, suggestPlaces, type Place } from '../maps'
 import { addrParts, addrText, keepsName } from '../place'
 import { AUTO_WAIT, googleNext, ownAddresses } from '../addressSuggest'
@@ -29,7 +29,7 @@ import { cartTags, itemNote, presets, toggleTag } from '../notes'
 import { deliveryBrands, useBrandPick } from '../brands'
 import BrandSeg from './brands/BrandSeg.vue'
 
-const PlacePicker = defineAsyncComponent(() => import('./PlacePicker.vue'))
+const PlaceDesk = defineAsyncComponent(() => import('./PlaceDesk.vue'))
 const router = useRouter()
 const route = useRoute()
 
@@ -1059,7 +1059,7 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
       </div>
     </div>
 
-    <PlacePicker v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null"
+    <PlaceDesk v-if="picking && store" class="mo-picker" :slug="store.branch.slug" :currency="cur" :start="f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null"
       :name="f.line" :shop="store.branch.lat != null && store.branch.lng != null ? { lat: store.branch.lat, lng: store.branch.lng, name: store.branch.name, country: store.branch.country_code } : null"
       keepable @done="picked" @close="picking = false" />
 

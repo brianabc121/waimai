@@ -15,7 +15,8 @@ import { mapsKey, type Region } from '../../maps'
 import { signedUp } from '../../session'
 import DialPicker from '../DialPicker.vue'
 import LangButton from '../LangButton.vue'
-import PlacePicker, { type Picked } from '../PlacePicker.vue'
+import PlacePicker from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 import { guessCountry } from './guess'
 import { HIRE_INDS, hireTree, indIcon, indName, loadHireTree } from '../../jobs'
 
@@ -484,7 +485,7 @@ const subs = computed(() => step.value === 1 ? t('su.no_review') : step.value ==
     </div>
     <div v-if="picking" class="sheet-mask" @click.self="picking = false">
       <div class="sheet su-sheet">
-        <PlacePicker :start="start" :name="place.name" region @done="picked" @close="picking = false" />
+        <PlacePicker :start="start" :name="place.name" region kind="shop" @done="picked" @close="picking = false" />
       </div>
     </div>
   </div>
