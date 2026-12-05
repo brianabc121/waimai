@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -96,13 +97,18 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
+	// sealed (file_seal.go): a recording in the database, a video and its
+	// still in the private bucket
+	k, err := a.fileKeyOf(ctx, "chat")
+	if err != nil {
+		return "", err
+	}
 	if kind == "voice" {
-		_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7)`,
-			token, self, peer, mime, len(content), sec, content)
+		_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, sealed_key) VALUES ($1,$2,$3,'voice',$4,$5,$6,$7,$8)`,
+			token, self, peer, mime, len(content), sec, k.seal(fileWhat("chat_media", "file", token), content), k.id)
 		return token, err
 	}
-	store := a.uploadStore()
-	if store == nil {
+	if a.uploadStore() == nil {
 		return "", errChatNoVideo
 	}
 	who := UploadActor{Type: "customer"}
@@ -114,16 +120,16 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	default:
 		who.Type = "staff"
 	}
-	object, err := a.putObject(ctx, store, "chat_video", who, c.branchID, mime, content)
+	file, err := a.keepChatFile(ctx, k, "chat_video", Upload{Data: content, By: who}, c.branchID, fileWhat("chat_media", "file", token))
 	if err != nil {
 		return "", err
 	}
-	still, err := a.putObject(ctx, store, "chat_video", who, c.branchID, jpegOnly, poster)
+	still, err := a.keepChatFile(ctx, k, "chat_video", Upload{Data: poster, By: who}, c.branchID, fileWhat("chat_media", "poster", token))
 	if err != nil {
 		return "", err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, object, poster_object)
-		VALUES ($1,$2,$3,'video',$4,$5,$6,$7,$8)`, token, self, peer, mime, len(content), sec, object, still)
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_media (token, owner, peer, kind, mime, size, sec, content, object, poster, poster_object, sealed_key)
+		VALUES ($1,$2,$3,'video',$4,$5,$6,$7,$8,$9,$10,$11)`, token, self, peer, mime, len(content), sec, file.Data, file.Object, still.Data, still.Object, k.id)
 	return token, err
 }
 
@@ -146,21 +152,33 @@ func (a *App) chatMediaSent(ctx context.Context, h ChatIn, kind, token string) e
 func (a *App) OpenChatMedia(ctx context.Context, token string) (*MediaFile, error) {
 	f := &MediaFile{ctx: ctx, q: a.DB, token: token, table: "chat_media"}
 	var object *string
-	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, object FROM chat_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created, &object)
+	var key *int32
+	var here bool
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, object, sealed_key, content IS NOT NULL FROM chat_media WHERE token=$1`, token).
+		Scan(&f.Mime, &f.Size, &f.Created, &object, &key, &here)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
-	if err != nil || object == nil {
-		return f, err
+	if err != nil {
+		return nil, err
 	}
-	at, err := a.fileOf(ctx, nil, object)
-	f.URL = at.URL
+	if key == nil {
+		return nil, errNotSealed
+	}
+	// read through here, opened a piece at a time
+	if here && (object == nil || a.readMovedFromDB(ctx)) {
+		object = nil
+	}
+	f.sealed, err = a.chatFileReader(ctx, "chat_media", token, object)
+	if errors.Is(err, ErrSealedGone) {
+		return nil, ErrNotFound
+	}
 	return f, err
 }
 
 // ChatMediaPoster is the still picture of a video.
 func (a *App) ChatMediaPoster(ctx context.Context, token string) (File, error) {
-	return a.fileBy(ctx, ErrNotFound, `SELECT poster, poster_object FROM chat_media
+	return a.chatFileBy(ctx, "poster", `SELECT 'chat_media', token, poster, poster_object FROM chat_media
 		WHERE token=$1 AND (poster IS NOT NULL OR poster_object IS NOT NULL)`, token)
 }
 

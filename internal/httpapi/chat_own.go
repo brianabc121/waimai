@@ -76,12 +76,7 @@ func (s *Server) chatMedia(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	if f.URL != "" {
-		// a video, in the object store: an address good for a few minutes
-		c.Header("Cache-Control", chatFileCache)
-		c.Redirect(http.StatusFound, f.URL)
-		return
-	}
+	// sealed where it is kept: opened here, a piece at a time (file_seal.go)
 	h := c.Writer.Header()
 	h.Set("Content-Type", f.Mime)
 	h.Set("Cache-Control", chatFileCache)

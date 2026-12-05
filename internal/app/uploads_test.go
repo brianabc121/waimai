@@ -567,14 +567,24 @@ func TestObjectFilesCleanup(t *testing.T) {
 	if f.URL != "https://cdn.test/p/"+mediaTok+".jpg" || !m.Has(storage.Public, "p/"+mediaTok+".jpg") {
 		t.Fatalf("media is read from %q", f.URL)
 	}
-	// a picture of a conversation with the platform: private
+	// a picture of a conversation with the platform: private, sealed, and
+	// opened by this server (file_seal.go)
 	tok, err := a.AddSupportImage(ctx, app.StoreParty(s.branchID), false, app.Upload{Data: pic})
 	noErr(t, err)
 	chatTok := objectOf(`SELECT object FROM support_images WHERE token=$1`, tok)
 	file, err := a.ChatImage(ctx, tok)
 	noErr(t, err)
-	if file.Data != nil || !m.Has(storage.Private, "f/support/"+chatTok+".jpg") {
-		t.Fatalf("the picture of a conversation: %+v", file)
+	if !bytes.Equal(file.Data, pic) || file.URL != "" || !m.Has(storage.Private, "f/support/"+chatTok+".bin") {
+		t.Fatalf("the picture of a conversation: %d bytes, %q", len(file.Data), file.URL)
+	}
+	// a customer's own picture: private, read through an address good for five minutes
+	cid := eater(t, s)
+	_, err = a.SaveAvatar(ctx, cid, &app.Upload{Data: pic})
+	noErr(t, err)
+	file, err = a.Avatar(ctx, cid)
+	noErr(t, err)
+	if file.Data != nil || file.URL == "" {
+		t.Fatalf("a customer's own picture: %+v", file)
 	}
 	res, err := http.Get(file.URL)
 	noErr(t, err)
@@ -610,7 +620,7 @@ func TestObjectFilesCleanup(t *testing.T) {
 	age(chatTok, "used_at", 2)
 	noErr(t, a.CleanUploads(ctx))
 	if uploadState(t, mediaTok) != "trashed" || uploadState(t, chatTok) != "trashed" ||
-		!m.Has(storage.Private, "trash/private/f/support/"+chatTok+".jpg") || m.Has(storage.Private, "f/support/"+chatTok+".jpg") {
+		!m.Has(storage.Private, "trash/private/f/support/"+chatTok+".bin") || m.Has(storage.Private, "f/support/"+chatTok+".bin") {
 		t.Fatal("files nothing names should be in the trash")
 	}
 	// the trash, as the back office lists it
@@ -781,8 +791,11 @@ func TestMoveFilesToObjectStore(t *testing.T) {
 	if p, err := a.MediaPoster(ctx, mediaTok); err != nil || p.URL == "" {
 		t.Fatalf("the moved still: %+v %v", p, err)
 	}
-	if c, err := a.ChatImage(ctx, chat); err != nil || !strings.Contains(c.URL, "/private/f/support/") {
-		t.Fatalf("the moved picture of a conversation: %+v %v", c, err)
+	// the picture of a conversation was sealed in the database: it moves as it is, and still opens
+	var moved string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT u.key FROM support_images i JOIN uploads u ON u.token = i.object WHERE i.token=$1`, chat).Scan(&moved))
+	if c, err := a.ChatImage(ctx, chat); err != nil || !bytes.Equal(c.Data, pic2) || c.URL != "" || !strings.HasSuffix(moved, ".bin") {
+		t.Fatalf("the moved picture of a conversation: %q %v", moved, err)
 	}
 	// in use: the clean-up leaves the moved files alone
 	_, err = a.DB.Exec(ctx, `UPDATE uploads SET confirmed_at = now() - interval '30 days' WHERE token=$1`, object)

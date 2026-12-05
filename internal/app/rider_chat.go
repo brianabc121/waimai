@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -682,12 +683,22 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	// sealed (file_seal.go)
+	k, err := a.fileKeyOf(ctx, "chat")
+	if err != nil {
+		return "", err
+	}
+	sealed := k.seal(fileWhat("rider_media", "file", token), content)
+	var still []byte
+	if poster != nil {
+		still = k.seal(fileWhat("rider_media", "poster", token), poster)
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, token, orderID, v.side(), kind, mime, len(content), sec, content, poster)
+		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster, sealed_key)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, token, orderID, v.side(), kind, mime, len(content), sec, sealed, still, k.id)
 		return err
 	})
 	return token, err
@@ -716,8 +727,19 @@ func (a *App) riderChatCanAdd(ctx context.Context, v RiderChatViewer, orderID in
 // OpenRiderMedia finds a file of a conversation by the token in its address.
 func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, error) {
 	f := &MediaFile{ctx: ctx, q: a.DB, token: token, table: "rider_media"}
-	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created)
+	var key *int32
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, sealed_key FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created, &key)
 	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if key == nil {
+		return nil, errNotSealed
+	}
+	f.sealed, err = a.chatFileReader(ctx, "rider_media", token, nil)
+	if errors.Is(err, ErrSealedGone) {
 		return nil, ErrNotFound
 	}
 	return f, err
@@ -725,12 +747,8 @@ func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, err
 
 // RiderMediaPoster is the still picture of a video message.
 func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT poster FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+	f, err := a.chatFileBy(ctx, "poster", `SELECT 'rider_media', token, poster, NULL::text FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token)
+	return f.Data, err
 }
 
 // ---- lists ----

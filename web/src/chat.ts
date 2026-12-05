@@ -6,7 +6,6 @@
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
 import { ApiError, del, get, post, put, upload } from './api'
-import { sendFile } from './directUpload'
 import { shrink } from './photo'
 import { extend, locale, t } from './i18n'
 import type { BrandRef } from './types'
@@ -297,10 +296,12 @@ async function sendCard(branchId: Side, peer: string, card: object, extra?: Chat
 }
 
 // sendImage shrinks a picture, uploads it to this system (uploadPath is the
-// conversation's own address for that) and sends its token as a card.
+// conversation's own address for that) and sends its token as a card. It
+// always goes through this server, never straight to the bucket: it is
+// sealed here before it is kept (docs/SECURITY_DESIGN.md §6.2.3).
 export async function sendImage(branchId: Side, peer: string, uploadPath: string, file: File, extra?: ChatEx): Promise<ChatMsg> {
   let token: string
-  try { token = (await sendFile<{ token: string }>(uploadPath, uploadPath.includes('/support/') ? 'support' : 'chat', await shrink(file))).token } catch (e) {
+  try { token = (await upload<{ token: string }>(uploadPath, await shrink(file))).token } catch (e) {
     if (e instanceof ApiError) throw new ApiError(e.status, e.code, describeChat(e.code === 'FILE_TOO_LARGE' || e.code === 'VALIDATION' ? 'BAD_IMAGE' : e.code))
     throw new ApiError(0, 'BAD_IMAGE', describeChat('BAD_IMAGE'))
   }

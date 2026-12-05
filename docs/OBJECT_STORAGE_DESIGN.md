@@ -1,5 +1,7 @@
 # 对象存储（R2 / OSS）直传和 CDN 设置：调研和设计方案
 
+> 2026-12-05 更新（docs/SECURITY_DESIGN.md 第 3 批下（续））：聊天图片、客服图片、聊天语音视频不再直传，由服务器加密后存进私有桶或数据库，读取也经过服务器解开；下面关于聊天文件直传和临时地址的内容已不适用。
+
 版本 v0.1，2026-11-28。只有方案，没有改业务代码。末尾第 14 节有 15 个问题要 brian 定，每个都给了推荐。
 
 效果图在 [object-storage-screens/](object-storage-screens/)，原型在 [object-storage-prototype/](object-storage-prototype/)。

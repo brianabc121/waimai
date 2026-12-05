@@ -423,6 +423,9 @@ func (a *App) destroyDataKeys(ctx context.Context, now time.Time) (int, error) {
 		if err := a.keepSurvivors(ctx, ids); err != nil {
 			return n, err
 		}
+		if err := a.keepFileSurvivors(ctx, ids); err != nil {
+			return n, err
+		}
 		tag, err := a.DB.Exec(ctx, `UPDATE data_keys SET wrapped=NULL, destroyed_at=now() WHERE id = ANY($1) AND wrapped IS NOT NULL`, ids)
 		if err != nil {
 			return n, err

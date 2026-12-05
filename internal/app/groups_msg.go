@@ -14,8 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // Customer groups, second part: the messages (docs/CUSTOMER_GROUP_DESIGN.md
@@ -1399,7 +1397,10 @@ var errImageRefused = Err(http.StatusUnprocessableEntity, "IMAGE_REFUSED", "this
 // (§12.1 step 5): one that breaks the rules is refused, one it is unsure of
 // waits for the platform.
 func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64, up Upload) (*GroupImage, error) {
-	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+	if up.Token != "" {
+		return nil, errChatFileHere
+	}
+	if !isJPEG(up.Data, ImageMaxBytes) {
 		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	rules, err := a.groupRules(ctx)
@@ -1433,14 +1434,6 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	if n >= rules.ImagesHour {
 		return nil, errDailyLimit("group_images", rules.ImagesHour)
 	}
-	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
-	if err != nil {
-		return nil, err
-	}
-	data := f.Data
-	if data == nil && f.Object != nil {
-		data = a.uploadBytes(ctx, *f.Object)
-	}
 	crules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1448,7 +1441,7 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
 	note := ""
 	if a.aiReviewOn(crules) {
-		v := a.reviewGroupImage(ctx, crules, g, customerID, data)
+		v := a.reviewGroupImage(ctx, crules, g, customerID, up.Data)
 		switch v.Verdict {
 		case "violation":
 			e := *errImageRefused
@@ -1458,8 +1451,17 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 			out.Review, note = "suspect", v.Reason
 		}
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note); err != nil {
+	// sealed (file_seal.go), once looked at
+	k, err := a.fileKeyOf(ctx, "chat")
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note, k.id); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1467,7 +1469,10 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 
 // StaffGroupImage keeps a picture the store is about to send.
 func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, groupID int64, up Upload) (*GroupImage, error) {
-	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+	if up.Token != "" {
+		return nil, errChatFileHere
+	}
+	if !isJPEG(up.Data, ImageMaxBytes) {
 		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	g, err := storeGroup(ctx, a.DB, branchID, groupID, false)
@@ -1488,37 +1493,24 @@ func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, grou
 	if n >= chatImagesPerHour*2 {
 		return nil, Err(http.StatusTooManyRequests, "TOO_FAST", "too many pictures, wait a while")
 	}
-	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
+	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
+	k, err := a.fileKeyOf(ctx, "chat")
 	if err != nil {
 		return nil, err
 	}
-	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object) VALUES ($1,$2,$3,$4,$5)`,
-		out.Token, groupID, u.ID, f.Data, f.Object)
+	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	if err != nil {
+		return nil, err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object, sealed_key) VALUES ($1,$2,$3,$4,$5,$6)`,
+		out.Token, groupID, u.ID, f.Data, f.Object, k.id)
 	return out, err
 }
 
 // GroupImageFile reads a group's picture by its token: the token is the
 // permission, given only to those who see the message.
 func (a *App) GroupImageFile(ctx context.Context, token string) (File, error) {
-	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM chat_group_images WHERE token=$1`, token)
-}
-
-// uploadBytes reads an uploaded file back from the object store, for the model.
-func (a *App) uploadBytes(ctx context.Context, token string) []byte {
-	store := a.objects()
-	if store == nil {
-		return nil
-	}
-	var bucket, key string
-	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, token).Scan(&bucket, &key); err != nil {
-		return nil
-	}
-	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes*2, "")
-	if err != nil {
-		return nil
-	}
-	return b
+	return a.chatFileBy(ctx, "file", `SELECT 'chat_group_images', token, content, object FROM chat_group_images WHERE token=$1`, token)
 }
 
 const groupImagePrompt = `You check a picture a customer is about to send in a restaurant's customer group on a food ordering app. Most pictures are fine: food, drinks, the shop, a receipt with nothing private on it, a funny picture.

@@ -68,6 +68,9 @@ type Store interface {
 	// Get reads at most max bytes from the start of the object. With match
 	// (an ETag from Head) it reads that version only, else ErrChanged.
 	Get(ctx context.Context, b Bucket, key string, max int64, match string) ([]byte, error)
+	// GetRange reads n bytes from off (fewer at the end of the object): a
+	// piece of a sealed file of a conversation, read through this server.
+	GetRange(ctx context.Context, b Bucket, key string, off, n int64) ([]byte, error)
 	Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error
 	// Copy copies inside the store, without the bytes passing through here,
 	// and sets the type and the caching of the copy. With match (an ETag

@@ -62,7 +62,7 @@ export function ticketPath(target: string): string {
   return '/' + target.split('/')[1] + '/uploads' // /customer, /rider, /admin
 }
 
-// sendFile sends any other file (a photo, a picture of a conversation, a
+// sendFile sends any other file (a photo, a picture of a post, a
 // promotional video): straight to the object store when the server gives a
 // ticket, and then the ticket's token to target instead of the file; through
 // the server, as before, when it does not, or when the store cannot be

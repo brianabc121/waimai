@@ -351,3 +351,14 @@ func LastWhat(table string, id int64) string { return lastWhat(table, id) }
 func (a *App) Words(ctx context.Context, table string, id int64, body string, sealed []byte) string {
 	return a.words(ctx, table, id, body, sealed)
 }
+
+// The sealed files of conversations (file_seal.go), for their tests.
+func FileWhat(table, col, token string) string { return fileWhat(table, col, token) }
+func IsSealedFile(b []byte) bool               { return isSealedFile(b) }
+func (a *App) SealFileWith(ctx context.Context, keyID int32, what string, plain []byte) ([]byte, error) {
+	aead, err := a.openKey(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	return fileKey{keyID, aead}.seal(what, plain), nil
+}

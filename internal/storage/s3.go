@@ -120,6 +120,23 @@ func (s *S3) Get(ctx context.Context, b Bucket, key string, max int64, match str
 	return body, notFound(err)
 }
 
+func (s *S3) GetRange(ctx context.Context, b Bucket, key string, off, n int64) ([]byte, error) {
+	if n <= 0 {
+		return []byte{}, nil
+	}
+	opts := minio.GetObjectOptions{}
+	if err := opts.SetRange(off, off+n-1); err != nil {
+		return nil, err
+	}
+	o, err := s.c.GetObject(ctx, s.bucket(b), key, opts)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	defer o.Close()
+	body, err := io.ReadAll(io.LimitReader(o, n))
+	return body, notFound(err)
+}
+
 func (s *S3) Put(ctx context.Context, b Bucket, key, mime, cacheControl string, body []byte) error {
 	_, err := s.c.PutObject(ctx, s.bucket(b), key, bytes.NewReader(body), int64(len(body)),
 		minio.PutObjectOptions{ContentType: mime, CacheControl: cacheControl})

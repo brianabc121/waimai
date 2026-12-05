@@ -136,7 +136,7 @@ const (
 )
 
 var mimeExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/apng": ".png", "image/webp": ".webp", "image/gif": ".gif",
-	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", sealedMime: ".bin"}
 
 // UploadActor is who uploads: staff (a merchant's user), admin, customer or rider.
 type UploadActor struct {
@@ -217,7 +217,8 @@ func (a *App) BeginUpload(ctx context.Context, actor UploadActor, branchID int64
 		return nil, ErrValidation("this kind of file is not uploaded here")
 	}
 	store := a.uploadStore()
-	if store == nil || !a.uploadDirect() {
+	// the files of conversations are sealed here before they are kept (file_seal.go)
+	if store == nil || !a.uploadDirect() || sealedUploadKinds[kind] {
 		return &UploadTicket{Mode: "proxy"}, nil
 	}
 	if !k.allows(mime) {
