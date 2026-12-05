@@ -106,7 +106,7 @@ func TestPrivateLines(t *testing.T) {
 		t.Fatal("Anthropic itself takes chats")
 	}
 	for base, want := range map[string]bool{"https://api.openai.com/v1": true, "https://api.anthropic.com": true, "https://relay.example.com": false} {
-		s, ok, err := envLineSpec(config.Config{AIRelayBaseURL: base, AIRelayAPIKey: "sk-test-123456789", AIRelayProtocol: "openai"})
+		s, ok, err := envLineSpec(config.Config{AIRelayBaseURL: base, AIRelayAPIKey: "sk-relay-test-123456", AIRelayProtocol: "openai"})
 		if err != nil || !ok || s.ChatOK != want {
 			t.Errorf("%s: chat %v, want %v (%v)", base, s.ChatOK, want, err)
 		}
