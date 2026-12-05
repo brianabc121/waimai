@@ -171,17 +171,19 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 	switch kind {
 	case "gmsg":
 		var author, image, msgKind string
+		var sealed []byte
 		err := a.DB.QueryRow(ctx, `SELECT m.status, m.body, m.lang, m.image, m.cards, m.created_at, m.author, coalesce(m.customer_id, 0),
-				g.brand_id, g.branch_id, g.id, g.name, m.seq, b.name, m.kind
+				g.brand_id, g.branch_id, g.id, g.name, m.seq, b.name, m.kind, m.sealed
 			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id JOIN branches b ON b.id = g.branch_id WHERE m.id=$1`, id).
 			Scan(&c.Status, &c.Body, &c.Lang, &image, &cards, &c.At, &author, &out.customerID, &out.brandID, &out.branchID,
-				&groupID, &c.GroupName, &seq, &c.Store, &msgKind)
+				&groupID, &c.GroupName, &seq, &c.Store, &msgKind, &sealed)
 		if isNoRows(err) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
 		}
+		c.Body = a.words(ctx, "chat_group_messages", id, c.Body, sealed)
 		if msgKind == "sticker" {
 			_, meaning := a.stickerStored(ctx, c.Body)
 			c.Body = "[表情] " + meaning
@@ -220,7 +222,7 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 	c.GroupID = groupID
 	// five before and five after, or the last ten of a group
 	rows, err := a.DB.Query(ctx, `SELECT m.seq, CASE WHEN m.author = 'staff' THEN m.staff_name ELSE coalesce(nullif(cu.nickname, ''), '食客') END,
-			m.author = 'staff', m.kind, m.body, m.status, m.created_at
+			m.author = 'staff', m.kind, m.body, m.status, m.created_at, m.id, m.sealed
 		FROM chat_group_messages m LEFT JOIN customers cu ON cu.id = m.customer_id
 		WHERE m.group_id=$1 AND m.seq BETWEEN $2 - 10 AND $2 + 5 ORDER BY m.seq`, groupID, seq)
 	if err != nil {
@@ -228,9 +230,11 @@ func (a *App) groupModContent(ctx context.Context, kind string, id int64) (*grou
 	}
 	around, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (GroupAround, error) {
 		var x GroupAround
-		err := r.Scan(&x.Seq, &x.Who, &x.Staff, &x.Kind, &x.Body, &x.Status, &x.At)
+		var msgID int64
+		var sealed []byte
+		err := r.Scan(&x.Seq, &x.Who, &x.Staff, &x.Kind, &x.Body, &x.Status, &x.At, &msgID, &sealed)
 		x.This = x.Seq == seq
-		x.Body = cutText(x.Body, 200)
+		x.Body = cutText(a.words(ctx, "chat_group_messages", msgID, x.Body, sealed), 200)
 		if x.Kind == "sticker" {
 			x.Body = "[表情]"
 		}

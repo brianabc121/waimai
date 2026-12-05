@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -848,7 +849,12 @@ func (a *App) Cleanup(ctx context.Context) error {
 	for _, step := range []func(context.Context) error{a.forgetOldTripPaths, a.clearOldLocations, a.CleanUploads,
 		func(ctx context.Context) error { return recycleMembers(ctx, a.DB, 0) },
 		func(ctx context.Context) error { _, err := a.RemindExpiringCoupons(ctx); return err },
-		a.endLongShifts} {
+		a.endLongShifts,
+		// the words of messages recalled a month ago (chat_seal.go)
+		a.clearRecalled,
+		// the data keys of months past keeping (vault.go), after the
+		// messages past keeping went
+		func(ctx context.Context) error { _, err := a.destroyDataKeys(ctx, time.Now()); return err }} {
 		if err := step(ctx); err != nil {
 			errs = append(errs, err)
 		}

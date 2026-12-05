@@ -743,7 +743,7 @@ func (a *App) SendGroupPerk(ctx context.Context, branchID int64, u *User, in Gro
 func (a *App) putPerkMsg(ctx context.Context, tx pgx.Tx, g *chatGroup, u *User, name string, owner bool, perk int64, note string,
 	offer bool, last, lang string) (int64, error) {
 	in := &GroupSendIn{Kind: "perk", Body: note, Lang: lang}
-	id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: g.ID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
+	id, seq, err := a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: g.ID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
 		In: in, Status: "published", PerkID: perk, Offer: offer, LastKind: "perk", LastText: last})
 	if err != nil {
 		return 0, err

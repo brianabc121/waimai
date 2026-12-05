@@ -21,7 +21,7 @@ import { fmtDate, fmtDateTime } from './util'
 import './adminchats.css'
 
 extend({
-  'axr.search': ['搜索订单号、顾客、骑手、聊天内容', 'Search order no., customer, rider or message text'],
+  'axr.search': ['搜索订单号、顾客、骑手', 'Search order no., customer or rider'],
   'axr.note': ['平台只能查看，不能代替顾客或骑手发消息。每次打开会话都会记进“操作记录”。', 'The platform can only read. Every time a conversation is opened it is written to the audit trail.'],
   'axr.by_customer': ['顾客举报骑手', 'Customer reported the rider'], 'axr.by_rider': ['骑手举报顾客', 'Rider reported the customer'],
   'axr.rider_off': ['禁止这个骑手使用聊天', 'Stop this rider from using the chat'], 'axr.rider_on': ['恢复这个骑手的聊天', 'Let this rider use the chat again'],

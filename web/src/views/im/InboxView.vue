@@ -85,10 +85,10 @@ onMounted(async () => {
   void loadClip()
 })
 // a store's message moves its row to the top while the list is open: from
-// the first list that says chat is on (the live stream's first read can
-// overtake the one above, which then shows nothing)
+// the first list (the live stream's first read can overtake the one above,
+// which then shows nothing)
 let hearing = false
-watch(() => box.value?.enabled, on => {
+watch(() => !!box.value, on => {
   if (!on || hearing) return
   hearing = true
   stop = listen(() => void load())
@@ -136,7 +136,7 @@ watch(archived, () => { filter.value = 'all'; q.value = ''; opened.value = '' })
 // server; a kind (photos, links, cards, voice) lists those of every
 // conversation. A message found opens its conversation there.
 const ftype = ref<FindType>('')
-const hits = ref<ConvHit[] | null>(null), finding = ref(false)
+const hits = ref<ConvHit[] | null>(null), finding = ref(false), partial = ref(false)
 const byKey = computed(() => new Map(all.value.map(r => [convKey(r), r])))
 // only messages of conversations on the list: one deleted or left is not shown
 const hitRows = computed(() => (hits.value ?? []).map(h => ({ h, r: byKey.value.get(convKey(h as unknown as InboxRow)) })).filter((x): x is { h: ConvHit; r: InboxRow } => !!x.r))
@@ -147,8 +147,8 @@ watch([needle, ftype], ([w, ty]) => {
   finding.value = true
   findTimer = window.setTimeout(async () => {
     const mine = ++findSeq
-    try { const r = await searchInbox(w, ty); if (mine === findSeq) hits.value = r.hits }
-    catch { if (mine === findSeq) hits.value = [] }
+    try { const r = await searchInbox(w, ty); if (mine === findSeq) { hits.value = r.hits; partial.value = !!r.partial } }
+    catch { if (mine === findSeq) { hits.value = []; partial.value = false } }
     if (mine === findSeq) finding.value = false
   }, 300)
 })
@@ -260,16 +260,15 @@ async function loadClip() {
     if (l?.cards[0]) clipViews.value = { [cardKey(c.card)]: l.cards[0] }
   } catch { /* the bar shows without buttons */ }
 }
-const chatOn = computed(() => !!box.value?.enabled)
 // a new customer with a few chats at most: the list says how a chat starts (mockup plaza-inbox-redesign/03)
-const fewChats = computed(() => !!box.value && chatOn.value && !ownSite() && !archived.value && !needle.value && !ftype.value && filter.value === 'all' && here.value.length <= 3)
+const fewChats = computed(() => !!box.value && !ownSite() && !archived.value && !needle.value && !ftype.value && filter.value === 'all' && here.value.length <= 3)
 function pasteTo(r: InboxRow): string {
-  if (!clip.now || !chatOn.value) return ''
+  if (!clip.now) return ''
   if (r.kind === 'support') return targets.value.some(x => x.kind === 'support') ? 'support' : ''
   const slug = r.kind === 'store' ? r.store?.slug ?? '' : ''
   return slug && targets.value.some(x => x.kind === 'store' && x.slug === slug) ? slug : ''
 }
-const newStores = () => clip.now && chatOn.value ? targets.value.filter(x => x.kind === 'store' && x.new) : []
+const newStores = () => clip.now ? targets.value.filter(x => x.kind === 'store' && x.new) : []
 function paste(to: string) { void router.push(to === 'support' ? '/me/support/chat?paste=1' : `/chat/${to}?paste=1`) }
 function closeClip() { dropClip(); targets.value = [] }
 
@@ -320,7 +319,7 @@ function back() { void router.replace('/messages') }
       <div v-if="clip.now && !archived && !needle && !ftype" class="ib-clip" data-testid="clip-bar">
         <div class="row between"><b>{{ t('cc.bar') }}</b><button type="button" class="ib-x" :aria-label="t('close')" data-testid="clip-bar-x" @click="closeClip">×</button></div>
         <CardMessage :refs="[clip.now.card]" :views="clipViews" viewer="customer" :mine="false" small />
-        <span class="small muted">{{ t(targets.length && chatOn ? 'cc.pick_chat' : 'cc.no_chat') }}</span>
+        <span class="small muted">{{ t(targets.length ? 'cc.pick_chat' : 'cc.no_chat') }}</span>
         <div v-for="s in newStores()" :key="s.slug" class="row between ib-newrow" data-testid="clip-new-store">
           <span>{{ t('cc.new_store', { store: s.name ?? '' }) }}</span>
           <button type="button" class="ib-paste" data-testid="clip-paste" :data-slug="s.slug" @click="paste(s.slug ?? '')">{{ t('cc.paste') }}</button>
@@ -405,9 +404,10 @@ function back() { void router.replace('/messages') }
           <span class="side"><span class="tm">{{ when(x.h.at) }}</span></span>
         </a>
         <div v-if="!finding && !hitRows.length && (ftype || !shown.length)" class="ib-empty" data-testid="find-none">{{ t('ix.find_none') }}</div>
+        <p v-if="!finding && partial && needle" class="ib-keep" data-testid="find-partial">{{ t('ix.find_partial') }}</p>
       </template>
       <div v-if="box && !shown.length && !fewChats && !(archivedCount && !archived && !needle && filter === 'all') && !(needle || ftype)" class="ib-empty" data-testid="chats-empty">
-        {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : chatOn ? t('ix.none') : t('ch.off') }}</div>
+        {{ needle || filter !== 'all' ? t('ix.none_filter') : archived ? t('ix.none_archived') : t('ix.none') }}</div>
       <p v-if="shown.length && !archived" class="ib-keep">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>{{ t('ch.keep') }}</p>
       <!-- few chats yet (a new customer): how a chat starts, and two ways on -->

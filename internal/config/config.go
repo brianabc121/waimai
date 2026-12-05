@@ -21,8 +21,15 @@ type Config struct {
 	// finds a problem (Slack, Telegram bot, 企业微信 or any webhook).
 	WalletAlertWebhook string
 	AppSecret          string
-	CookieSecure       bool
-	OTPDevEcho         bool
+	// DataKey is the master key of the stored sensitive data (chats,
+	// assistant logs, forms, IDs, the keys saved in the back office;
+	// docs/SECURITY_DESIGN.md §6.2.3): it wraps a data key a purpose and
+	// month. Kept apart from APP_SECRET and from the backups. Empty outside
+	// production: one made from APP_SECRET. DataKeyOld is the one before it
+	// while it is changed: the data keys it wraps are wrapped again at start.
+	DataKey, DataKeyOld string
+	CookieSecure        bool
+	OTPDevEcho          bool
 	// GoogleMapsKey is the browser key for the delivery map. Empty turns the
 	// map features off; "stub" serves a tile-less map for tests and demos.
 	GoogleMapsKey string
@@ -96,10 +103,6 @@ type Config struct {
 	// RiderChatHours is how long after a delivery ended the customer and the
 	// rider still write to each other (docs/RIDER_CHAT_DESIGN.md); "" is 3.
 	RiderChatHours string
-	// ChatEngine carries the store chats and platform support: "openim" (the
-	// OpenIM server below, the default) or "own" (this system's API and its
-	// event stream, no chat server; docs/IM_UX_DESIGN.md §11.4).
-	ChatEngine string
 	// LiveKit carries the voice calls between customers and riders: the
 	// address browsers connect to (wss://…) and the key pair that signs
 	// their passes. Without all three there are no calls.
@@ -173,18 +176,6 @@ type Config struct {
 	// file is cleared when the file is taken away (Cloudflare's purge API).
 	CFZoneID     string
 	CFPurgeToken string
-
-	// Chat goes through an OpenIM server (docs/CHAT_DESIGN.md). An empty
-	// OpenIMAPIURL turns chat off.
-	OpenIMAPIURL  string // reached from this server, e.g. http://openim-server:10002
-	OpenIMSecret  string // OpenIM's share.secret
-	OpenIMAdminID string // OpenIM's administrator account
-	// Where browsers reach OpenIM: a full address or a path on this site.
-	OpenIMPublicWS  string
-	OpenIMPublicAPI string
-	// OpenIMHookKey is part of the address OpenIM calls back, since its
-	// callbacks carry no signature.
-	OpenIMHookKey string
 }
 
 func env(key, def string) string {
@@ -209,6 +200,8 @@ func Load() Config {
 		Addr:        env("ADDR", ":8080"),
 		DatabaseURL: env("DATABASE_URL", "postgres://postgres@localhost:5432/waimai?sslmode=disable"),
 		AppSecret:   env("APP_SECRET", DevSecret),
+		DataKey:     env("DATA_KEY", ""),
+		DataKeyOld:  env("DATA_KEY_OLD", ""),
 		// an https site sends its cookies over https only (SEC-15)
 		CookieSecure:         envBool("COOKIE_SECURE", strings.HasPrefix(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "https://")),
 		OTPDevEcho:           envBool("OTP_DEV_ECHO", false),
@@ -271,7 +264,6 @@ func Load() Config {
 		PageTemplateURL:    env("PAGE_TEMPLATE_URL", ""),
 		PageCacheSeconds:   env("PAGE_CACHE_SECONDS", "60"),
 		RiderChatHours:     env("RIDER_CHAT_HOURS", ""),
-		ChatEngine:         env("CHAT_ENGINE", ""),
 		LiveKitURL:         env("LIVEKIT_URL", ""),
 		LiveKitAPIKey:      env("LIVEKIT_API_KEY", ""),
 		LiveKitAPISecret:   env("LIVEKIT_API_SECRET", ""),
@@ -295,13 +287,6 @@ func Load() Config {
 		UploadDirect:      env("UPLOAD_DIRECT", ""),
 		CFZoneID:          env("CF_ZONE_ID", ""),
 		CFPurgeToken:      env("CF_PURGE_TOKEN", ""),
-
-		OpenIMAPIURL:    strings.TrimRight(env("OPENIM_API_URL", ""), "/"),
-		OpenIMSecret:    env("OPENIM_SECRET", ""),
-		OpenIMAdminID:   env("OPENIM_ADMIN_ID", "imAdmin"),
-		OpenIMPublicWS:  env("OPENIM_PUBLIC_WS", "/im/ws"),
-		OpenIMPublicAPI: strings.TrimRight(env("OPENIM_PUBLIC_API", "/im/api"), "/"),
-		OpenIMHookKey:   env("OPENIM_HOOK_KEY", ""),
 	}
 	// DIRECT_DATABASE_URL (older name: LISTEN_DATABASE_URL) is only needed when
 	// DATABASE_URL goes through a transaction-mode pooler.

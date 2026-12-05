@@ -299,7 +299,7 @@ func (a *App) ReviewDeal(ctx context.Context, customerID, threadID int64, in Rev
 		if err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: side, Kind: "event", ForSide: otherSide(side),
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: side, Kind: "event", ForSide: otherSide(side),
 			Data: map[string]any{"event": "reviewed", "about": id}}); err != nil {
 			return err
 		}

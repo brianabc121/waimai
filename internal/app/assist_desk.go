@@ -37,7 +37,7 @@ func (a *App) threadAssists(ctx context.Context, kind string, ids []int64) (map[
 		return out, nil
 	}
 	rows, err := a.DB.Query(ctx, `SELECT DISTINCT ON (c.thread_id) c.thread_id, c.id, c.status, c.intent, c.urgent,
-			COALESCE(c.summary->>'title', ''), COALESCE(NULLIF(u.display_name,''), u.username, ''), c.started_at
+			c.summary, COALESCE(NULLIF(u.display_name,''), u.username, ''), c.started_at
 		FROM assist_cases c LEFT JOIN users u ON u.id=c.taken_by
 		WHERE c.kind=$1 AND c.thread_id = ANY($2::bigint[]) ORDER BY c.thread_id, c.id DESC`, kind, ids)
 	if err != nil {
@@ -48,8 +48,16 @@ func (a *App) threadAssists(ctx context.Context, kind string, ids []int64) (map[
 		var thread int64
 		var at time.Time
 		t := &ThreadAssist{}
-		if err := rows.Scan(&thread, &t.Case, &t.Status, &t.Intent, &t.Urgent, &t.Title, &t.TakenBy, &at); err != nil {
+		var summary []byte
+		if err := rows.Scan(&thread, &t.Case, &t.Status, &t.Intent, &t.Urgent, &summary, &t.TakenBy, &at); err != nil {
 			return nil, err
+		}
+		if s := a.openCase(ctx, "summary", t.Case, summary); len(s) > 0 {
+			var card struct {
+				Title string `json:"title"`
+			}
+			_ = json.Unmarshal(s, &card)
+			t.Title = card.Title
 		}
 		if t.Status == caseDone || (t.Status == caseAnswered && time.Since(at) > 24*time.Hour) {
 			continue
@@ -136,7 +144,7 @@ const assistViewCols = `c.id, c.kind, c.status, c.intent, c.urgent, c.lang, c.ha
 const assistViewFrom = ` FROM assist_cases c LEFT JOIN users tu ON tu.id=c.taken_by LEFT JOIN users du ON du.id=c.done_by
 	LEFT JOIN branches b ON b.id=c.branch_id`
 
-func scanAssistView(row pgx.Row) (AssistCaseView, error) {
+func (a *App) scanAssistView(ctx context.Context, row pgx.Row) (AssistCaseView, error) {
 	var v AssistCaseView
 	var fields, summary []byte
 	err := row.Scan(&v.ID, &v.Kind, &v.Status, &v.Intent, &v.Urgent, &v.Lang, &v.HandoffReason, &v.Confirmed, &v.Turns, &fields, &summary,
@@ -144,13 +152,14 @@ func scanAssistView(row pgx.Row) (AssistCaseView, error) {
 	if err != nil {
 		return v, err
 	}
-	_ = json.Unmarshal(fields, &v.Fields)
+	// sealed (assist_seal.go)
+	_ = json.Unmarshal(a.openCase(ctx, "fields", v.ID, fields), &v.Fields)
 	if v.Fields == nil {
 		v.Fields = []AssistField{}
 	}
-	if len(summary) > 0 && string(summary) != "null" {
+	if s := a.openCase(ctx, "summary", v.ID, summary); len(s) > 0 && string(s) != "null" {
 		v.Summary = &assistSummary{}
-		_ = json.Unmarshal(summary, v.Summary)
+		_ = json.Unmarshal(s, v.Summary)
 	}
 	v.Msgs = map[string]string{}
 	return v, nil
@@ -161,7 +170,7 @@ func (a *App) assistViews(ctx context.Context, where string, args ...any) ([]Ass
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AssistCaseView, error) { return scanAssistView(r) })
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AssistCaseView, error) { return a.scanAssistView(ctx, r) })
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +248,7 @@ type AssistAction struct {
 // support) chose on an inquiry's card. branchID scopes a store's.
 func (a *App) ActOnAssistCase(ctx context.Context, kind string, branchID, caseID, userID int64, in AssistAction) (*AssistCaseView, error) {
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		c, err := loadAssistCase(ctx, tx, caseID, true)
+		c, err := a.loadAssistCase(ctx, tx, caseID, true)
 		if isNoRows(err) || (err == nil && (c.Kind != kind || (kind == "store" && c.BranchID != branchID))) {
 			return ErrNotFound
 		}
@@ -667,7 +676,7 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 	}
 	out := &AdminAssistCase{AssistCaseView: vs[0], Messages: []ChatLine{}}
 	who := `CASE WHEN m.bot THEN 'assistant' ELSE m.sender END`
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body, COALESCE(o.public_no,''), m.sent_at
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body, COALESCE(o.public_no,''), m.sent_at, m.sealed
 		FROM %s m LEFT JOIN orders o ON o.id=m.order_id WHERE m.assist_case_id=$1 ORDER BY m.id LIMIT 200`, who, msgTable(out.Kind)), id)
 	if err != nil {
 		return nil, err
@@ -675,9 +684,11 @@ func (a *App) AdminAssistCase(ctx context.Context, actor AdminActor, id int64) (
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &sealed); err != nil {
 			return nil, err
 		}
+		l.Body = a.words(ctx, msgTable(out.Kind), l.ID, l.Body, sealed)
 		switch l.Kind {
 		case "image":
 			l.Body = chatImagePath + l.Body
@@ -711,7 +722,6 @@ type AdminAssistant struct {
 	Defaults      map[string]string `json:"defaults"`
 	PromptVersion int               `json:"prompt_version"`
 	ModelService  bool              `json:"model_service"` // the token relay (or Anthropic) is set up
-	Chat          bool              `json:"chat"`          // OpenIM is set up
 }
 
 func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, error) {
@@ -724,7 +734,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 		return nil, err
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
-		Chat: a.im() != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
+		Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true",
 			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500", "ASSISTANT_PROMOTE_DEFAULT": "true", "ASSISTANT_EVAL_WEEKLY": "true"}}
 	for _, k := range assistSettingKeys {
@@ -751,7 +761,6 @@ func (a *App) AdminSaveAssistant(ctx context.Context, actor AdminActor, values m
 // it on.
 type AssistPlatformState struct {
 	On        bool `json:"on"`
-	Chat      bool `json:"chat"`
 	MaxTurns  int  `json:"max_turns"`
 	DailyCase int  `json:"daily_cases"`
 	// Memory: the platform lets the assistant remember customers (§6).
@@ -762,7 +771,7 @@ type AssistPlatformState struct {
 
 func (a *App) AssistPlatform() AssistPlatformState {
 	cfg := a.assistCfg()
-	return AssistPlatformState{On: cfg.On, Chat: a.im() != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn(),
+	return AssistPlatformState{On: cfg.On, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn(),
 		Promote: a.promoteDefault()}
 }
 

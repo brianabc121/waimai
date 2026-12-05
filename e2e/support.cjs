@@ -1,10 +1,8 @@
-// Platform support in a real browser, with either chat engine (OpenIM, or
-// this system's own: CHAT_ENGINE=own): a customer and a store write to the
+// Platform support in a real browser: a customer and a store write to the
 // platform, an administrator answers both from the shared inbox, each side sees the answer and "read", and the administrator
 // marks the question resolved.
 // Usage: BASE_URL=http://localhost:8080 node e2e/support.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL
-// or CHAT_ENGINE=own; without chat set up the test says so and passes)
+// (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -13,8 +11,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []
@@ -122,11 +118,12 @@ await admin.locator(`${tid('as-row')}[data-party="${cparty}"]`, { hasText: answe
 await admin.click(tid('as-resolve'))
 await admin.waitForSelector(`${tid('as-row')}[data-party] .tag.ok`)
 await admin.click(tid('as-open'))
-await admin.fill(tid('as-search'), tail)
-await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, tid('as-row'))   // only the store's is still open
+// the list is searched by people, phones and orders (the words are kept sealed)
+await admin.fill(tid('as-search'), local)
+await admin.waitForSelector(tid('as-empty'))   // the customer's is resolved: not open any more
 await page.fill(tid('chat-input'), '收到了，谢谢！')
 await page.click(tid('chat-send'))
-await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 2, tid('as-row'))
+await admin.waitForFunction(sel => document.querySelectorAll(sel).length === 1, `${tid('as-row')}[data-party="${cparty}"]`)
 step('the platform marks a question resolved; the next message opens it again')
 
 // ---- the customer's message list keeps support on top ----

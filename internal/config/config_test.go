@@ -89,6 +89,7 @@ func TestReviewPoolerSafeKeywordForm(t *testing.T) {
 func TestProductionProblems(t *testing.T) {
 	good := Config{
 		PublicBaseURL: "https://order.example.com", AppSecret: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+		DataKey:      "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
 		CookieSecure: true, DatabaseURL: "postgres://waimai:pw@postgres:5432/waimai?sslmode=disable",
 		ListenDatabaseURL: "postgres://waimai:pw@postgres:5432/waimai", MigrateDatabaseURL: "host=/var/run/postgresql dbname=waimai",
 		SMSWebhookURL: "https://sms.example.com/send", LiveKitURL: "wss://order.example.com", S3Endpoint: "http://minio:9000",
@@ -101,6 +102,10 @@ func TestProductionProblems(t *testing.T) {
 		"default secret":     func(c *Config) { c.AppSecret = DevSecret },
 		"template secret":    func(c *Config) { c.AppSecret = "CHANGE" + strings.Repeat("x", 40) },
 		"short secret":       func(c *Config) { c.AppSecret = "0123456789abcdef" },
+		"no data key":        func(c *Config) { c.DataKey = "" },
+		"template data key":  func(c *Config) { c.DataKey = "CHANGE" },
+		"data key is secret": func(c *Config) { c.DataKey = c.AppSecret },
+		"old data key same":  func(c *Config) { c.DataKeyOld = c.DataKey },
 		"cookies":            func(c *Config) { c.CookieSecure = false },
 		"codes echoed":       func(c *Config) { c.OTPDevEcho = true },
 		"news from inside":   func(c *Config) { c.NewsFetchLocal = true },

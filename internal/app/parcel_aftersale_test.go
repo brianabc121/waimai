@@ -542,18 +542,17 @@ func TestParcelWatch(t *testing.T) {
 	if w.StaleClaims != 1 || !w.Checked || len(w.Flags) != 1 || w.Flags[0] != "claims" {
 		t.Fatalf("watched %+v", w)
 	}
-	// the chat server down: not sent, not marked, tried on the next round
-	old := a.IM
-	a.IM = &downIM{}
+	// not sent: not marked, tried on the next round
+	undo := sendsFail()
 	_, err = a.NoteParcelStores(ctx)
-	a.IM = old
+	undo()
 	noErr(t, err)
 	var notes int
 	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM parcel_watch_notes WHERE branch_id=$1`, s.branchID).Scan(&notes))
 	if notes != 0 {
 		t.Fatalf("a note not sent is marked: %d", notes)
 	}
-	l := withLoopIM(t)
+	l := watchSends(t)
 	sent, err := a.NoteParcelStores(ctx)
 	noErr(t, err)
 	if sent < 1 || !slices.ContainsFunc(l.sent, func(x string) bool { return strings.HasSuffix(x, ":text") }) {

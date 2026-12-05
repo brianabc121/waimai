@@ -526,8 +526,7 @@ func guideReminderText(store string, missing []string) string {
 }
 
 // RemindPreparing sends each store getting ready its reminders that are due
-// and not sent, and says how many went out. Without a chat server nothing
-// can be sent: the days are marked anyway, the guide page says the same.
+// and not sent, and says how many went out.
 func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 	rows, err := a.DB.Query(ctx, `SELECT b.id, b.name, floor(extract(epoch FROM now() - b.created_at) / 86400)::int,
 		coalesce(o.reminded, '{}')
@@ -575,7 +574,7 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if tag.RowsAffected() == 0 || a.im() == nil {
+		if tag.RowsAffected() == 0 {
 			continue
 		}
 		b, err := a.BranchByID(ctx, s.id)
@@ -591,7 +590,7 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		steps, _, _ := guideSteps(b, d, r)
-		if err := a.sendPlatformNote(ctx, s.id, b.Name, guideReminderText(b.Name, missingSteps(steps))); err != nil {
+		if err := a.sendPlatformNote(ctx, s.id, guideReminderText(b.Name, missingSteps(steps))); err != nil {
 			log.Printf("opening guide: reminder to store %d: %v", s.id, err)
 			continue
 		}
@@ -602,12 +601,6 @@ func (a *App) RemindPreparing(ctx context.Context) (int, error) {
 
 // sendPlatformNote writes to a store in its platform messages as the
 // platform itself (no member of staff): a reminder from this system.
-func (a *App) sendPlatformNote(ctx context.Context, branchID int64, name, text string) error {
-	if err := a.platformAccount(ctx); err != nil {
-		return err
-	}
-	if err := a.chatAccount(ctx, deskIM(branchID), name); err != nil {
-		return err
-	}
-	return a.im().SendText(ctx, platformIM, deskIM(branchID), text, `{"auto":true}`)
+func (a *App) sendPlatformNote(ctx context.Context, branchID int64, text string) error {
+	return a.sendText(ctx, platformIM, deskIM(branchID), text, `{"auto":true}`)
 }

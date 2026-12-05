@@ -294,11 +294,11 @@ type GuestNotes struct {
 }
 
 // guestNotes reads the notes for each order of the day.
-func guestNotes(ctx context.Context, q Querier, orders []*Order) (map[int64]*GuestNotes, error) {
+func (a *App) guestNotes(ctx context.Context, q Querier, orders []*Order) (map[int64]*GuestNotes, error) {
 	out := map[int64]*GuestNotes{}
 	for _, o := range orders {
 		n := &GuestNotes{Alerts: []string{}, Cards: []string{}}
-		rows, err := q.Query(ctx, `SELECT DISTINCT c.id, c.name, c.alerts FROM profile_cards c
+		rows, err := q.Query(ctx, `SELECT DISTINCT c.id, c.name, c.sealed FROM profile_cards c
 			WHERE c.branch_id=$2 AND (c.id IN (SELECT card_id FROM order_items WHERE order_id=$1 AND card_id IS NOT NULL)
 				OR (c.subject='person' AND c.phone=$3 AND $3 <> ''))
 			ORDER BY c.id`, o.ID, o.BranchID, o.CustomerPhone)
@@ -308,15 +308,15 @@ func guestNotes(ctx context.Context, q Querier, orders []*Order) (map[int64]*Gue
 		for rows.Next() {
 			var id int64
 			var name string
-			var alerts []string
-			if err := rows.Scan(&id, &name, &alerts); err != nil {
+			var sealed []byte
+			if err := rows.Scan(&id, &name, &sealed); err != nil {
 				rows.Close()
 				return nil, err
 			}
 			if name != "" {
 				n.Cards = append(n.Cards, name)
 			}
-			n.Alerts = append(n.Alerts, alerts...)
+			n.Alerts = append(n.Alerts, a.openCard(ctx, id, sealed).Alerts...)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {

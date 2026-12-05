@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -13,42 +12,27 @@ import (
 
 // Sending cards to customers (docs/CARD_MESSAGE_DESIGN.md §7, §8).
 
-// loopIM is the chat server for these tests: what this system sends goes
-// through OpenIM's two callbacks, as it would for real, and a refusal comes
-// back as the error.
-type loopIM struct {
-	sent []string // from>to:kind
+// sentLog is what this system sent by itself in a test (App.SendTap), as
+// from>to:kind; a refusal of the checks comes back as the error.
+type sentLog struct {
+	sent []string
 }
 
-func (l *loopIM) EnsureUser(context.Context, string, string) error       { return nil }
-func (l *loopIM) UserToken(_ context.Context, id string) (string, error) { return "tok-" + id, nil }
-func (l *loopIM) MarkRead(context.Context, string, string) error         { return nil }
-func (l *loopIM) Check(context.Context) error                            { return nil }
-func (l *loopIM) Logout(context.Context, string) error                   { return nil }
-func (l *loopIM) SendText(ctx context.Context, from, to, text, ex string) error {
-	content, _ := json.Marshal(map[string]string{"content": text})
-	return l.pass(ctx, from, to, 101, string(content), ex, "text")
-}
-func (l *loopIM) SendCustom(ctx context.Context, from, to, data, ex string) error {
-	content, _ := json.Marshal(map[string]string{"data": data})
-	return l.pass(ctx, from, to, 110, string(content), ex, "cards")
-}
-func (l *loopIM) pass(ctx context.Context, from, to string, ct int, content, ex, kind string) error {
-	h := app.ChatHook{SendID: from, RecvID: to, ContentType: ct, SessionType: 1, Content: content, Ex: ex,
-		ServerMsgID: uniq("srv"), ClientMsgID: uniq("cm"), SendTime: time.Now().UnixMilli()}
-	if err := testApp.ChatBeforeSend(ctx, h); err != nil {
-		return err
-	}
-	l.sent = append(l.sent, from+">"+to+":"+kind)
-	return testApp.ChatAfterSend(ctx, h)
-}
-
-func withLoopIM(t *testing.T) *loopIM {
+func watchSends(t *testing.T) *sentLog {
 	t.Helper()
-	l := &loopIM{}
-	old := testApp.IM
-	testApp.IM = l
-	t.Cleanup(func() { testApp.IM = old })
+	l := &sentLog{}
+	old := testApp.SendTap
+	testApp.SendTap = func(from, to, kind, _, _ string, send func() error) error {
+		if err := send(); err != nil {
+			return err
+		}
+		if kind == "custom" {
+			kind = "cards"
+		}
+		l.sent = append(l.sent, from+">"+to+":"+kind)
+		return nil
+	}
+	t.Cleanup(func() { testApp.SendTap = old })
 	return l
 }
 
@@ -209,7 +193,7 @@ func mainBrand(t *testing.T, branchID int64) int64 {
 func TestCardSendPick(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
-	im := withLoopIM(t)
+	im := watchSends(t)
 	owner := ownerID(t, s)
 	bIM := fmt.Sprintf("b_%d", s.branchID)
 	near, far, never, said := newCust(t), newCust(t), newCust(t), newCust(t)
@@ -314,7 +298,7 @@ func newCust(t *testing.T) int64 {
 func TestCardSendTarget(t *testing.T) {
 	s := newStore(t, false)
 	ctx, a := context.Background(), testApp
-	im := withLoopIM(t)
+	im := watchSends(t)
 	owner := ownerID(t, s)
 	bIM := fmt.Sprintf("b_%d", s.branchID)
 	var cs []int64
@@ -485,8 +469,8 @@ func claimBatch(t *testing.T, s *store) int64 {
 	return id
 }
 
-// from is what the chat server sent from an account.
-func (l *loopIM) from(who string) []string {
+// from is what was sent from an account.
+func (l *sentLog) from(who string) []string {
 	out := []string{}
 	for _, s := range l.sent {
 		if strings.HasPrefix(s, who+">") {

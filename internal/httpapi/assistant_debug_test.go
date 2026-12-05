@@ -14,9 +14,6 @@ import (
 func TestAssistantDebugPage(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	clean := func() {

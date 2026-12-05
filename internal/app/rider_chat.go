@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -326,17 +327,18 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 var riderMessageCols = `m.id, m.sender, CASE WHEN m.sender='rider' AND m.rider_id IS DISTINCT FROM $2
 		THEN (SELECT COALESCE(NULLIF(x.display_name, ''), x.username) FROM users x WHERE x.id = m.rider_id) ELSE '' END,
 	m.kind, m.body, m.token, m.sec, m.client_id, m.sent_at, m.lang, m.tr, m.recalled_at IS NOT NULL,
-	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider")
+	` + msgQuoteCol("rider_messages") + `, ` + msgReactsCol("rider") + `, m.sealed`
 
-func scanRiderMessage(row pgx.Row) (RiderMessage, error) {
+func (a *App) scanRiderMessage(ctx context.Context, row pgx.Row) (RiderMessage, error) {
 	var m RiderMessage
 	var token string
-	var quote, reacts []byte
+	var quote, reacts, sealed []byte
 	if err := row.Scan(&m.ID, &m.Sender, &m.RiderName, &m.Kind, &m.Body, &token, &m.Sec, &m.ClientID, &m.SentAt, &m.lang, &m.tr,
-		&m.Recalled, &quote, &reacts); err != nil {
+		&m.Recalled, &quote, &reacts, &sealed); err != nil {
 		return m, err
 	}
-	m.Reply, m.Reacts = readQuote(quote), readReacts(reacts)
+	m.Body = a.words(ctx, "rider_messages", m.ID, m.Body, sealed)
+	m.Reply, m.Reacts = a.readQuote(ctx, "rider_messages", quote), readReacts(reacts)
 	if m.Kind == "location" {
 		m.Loc, m.Body = riderLocation(m.Body), ""
 	}
@@ -386,7 +388,7 @@ func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, af
 	}
 	defer rows.Close()
 	for rows.Next() {
-		m, err := scanRiderMessage(rows)
+		m, err := a.scanRiderMessage(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -404,7 +406,7 @@ func (a *App) RiderChatSince(ctx context.Context, v RiderChatViewer, orderID, af
 		if err != nil {
 			return nil, err
 		}
-		changed, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (RiderMessage, error) { return scanRiderMessage(r) })
+		changed, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (RiderMessage, error) { return a.scanRiderMessage(ctx, r) })
 		if err != nil {
 			return nil, err
 		}
@@ -495,7 +497,7 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 			return err
 		}
 		if in.ClientID != "" {
-			m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
+			m, err := a.scanRiderMessage(ctx, tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m
 				WHERE m.order_id=$1 AND m.sender=$3 AND m.client_id=$4`, orderID, t.RiderID, side, in.ClientID))
 			if err == nil {
 				out = m
@@ -573,11 +575,20 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 				replyTo = &r
 			}
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO rider_messages (order_id, sender, rider_id, kind, body, token, sec, client_id, lang, reply_to)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, orderID, side, riderID, in.Kind, body, token, sec, in.ClientID, lang, replyTo).Scan(&id); err != nil {
+		// a text's words are kept sealed to their row (chat_seal.go)
+		if id, err = nextID(ctx, tx, "rider_messages"); err != nil {
 			return err
 		}
-		m, err := scanRiderMessage(tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m WHERE m.order_id=$1 AND m.id=$3`,
+		kept, sealed, err := a.keptWords(ctx, "rider_messages", id, in.Kind, body)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO rider_messages (id, order_id, sender, rider_id, kind, body, token, sec, client_id, lang, reply_to, sealed, has_link)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, orderID, side, riderID, in.Kind, kept, token, sec, in.ClientID, lang, replyTo,
+			sealed, in.Kind == "text" && hasLink(body)); err != nil {
+			return err
+		}
+		m, err := a.scanRiderMessage(ctx, tx.QueryRow(ctx, `SELECT `+riderMessageCols+` FROM rider_messages m WHERE m.order_id=$1 AND m.id=$3`,
 			orderID, t.RiderID, id))
 		if err != nil {
 			return err
@@ -598,16 +609,20 @@ func (a *App) RiderChatSend(ctx context.Context, v RiderChatViewer, orderID int6
 				return err
 			}
 		}
+		last, lastSealed, err := a.keptLast(ctx, "rider_threads", orderID, lastKind, last)
+		if err != nil {
+			return err
+		}
 		// writing also means having read what came before
 		first := false
 		if side == "customer" {
 			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
-				rider_unread=rider_unread+1, customer_unread=0, customer_read_id=$5 WHERE order_id=$1 RETURNING rider_unread=1`,
-				orderID, lastKind, last, side, id).Scan(&first)
+				rider_unread=rider_unread+1, customer_unread=0, customer_read_id=$5, last_sealed=$6 WHERE order_id=$1 RETURNING rider_unread=1`,
+				orderID, lastKind, last, side, id, lastSealed).Scan(&first)
 		} else {
 			err = tx.QueryRow(ctx, `UPDATE rider_threads SET msg_count=msg_count+1, last_kind=$2, last_text=$3, last_sender=$4, last_at=now(),
-				customer_unread=customer_unread+1, rider_unread=0, rider_read_id=$5 WHERE order_id=$1 RETURNING customer_unread=1`,
-				orderID, lastKind, last, side, id).Scan(&first)
+				customer_unread=customer_unread+1, rider_unread=0, rider_read_id=$5, last_sealed=$6 WHERE order_id=$1 RETURNING customer_unread=1`,
+				orderID, lastKind, last, side, id, lastSealed).Scan(&first)
 		}
 		if err != nil {
 			return err
@@ -668,12 +683,22 @@ func (a *App) addRiderMedia(ctx context.Context, v RiderChatViewer, orderID int6
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	err := a.inTx(ctx, func(tx pgx.Tx) error {
+	// sealed (file_seal.go)
+	k, err := a.fileKeyOf(ctx, "chat")
+	if err != nil {
+		return "", err
+	}
+	sealed := k.seal(fileWhat("rider_media", "file", token), content)
+	var still []byte
+	if poster != nil {
+		still = k.seal(fileWhat("rider_media", "poster", token), poster)
+	}
+	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		if err := a.riderChatMayAdd(ctx, tx, v, orderID, kind, perHour); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, token, orderID, v.side(), kind, mime, len(content), sec, content, poster)
+		_, err := tx.Exec(ctx, `INSERT INTO rider_media (token, order_id, sender, kind, mime, size, sec, content, poster, sealed_key)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, token, orderID, v.side(), kind, mime, len(content), sec, sealed, still, k.id)
 		return err
 	})
 	return token, err
@@ -702,8 +727,19 @@ func (a *App) riderChatCanAdd(ctx context.Context, v RiderChatViewer, orderID in
 // OpenRiderMedia finds a file of a conversation by the token in its address.
 func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, error) {
 	f := &MediaFile{ctx: ctx, q: a.DB, token: token, table: "rider_media"}
-	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created)
+	var key *int32
+	err := a.DB.QueryRow(ctx, `SELECT mime, size, created_at, sealed_key FROM rider_media WHERE token=$1`, token).Scan(&f.Mime, &f.Size, &f.Created, &key)
 	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if key == nil {
+		return nil, errNotSealed
+	}
+	f.sealed, err = a.chatFileReader(ctx, "rider_media", token, nil)
+	if errors.Is(err, ErrSealedGone) {
 		return nil, ErrNotFound
 	}
 	return f, err
@@ -711,12 +747,8 @@ func (a *App) OpenRiderMedia(ctx context.Context, token string) (*MediaFile, err
 
 // RiderMediaPoster is the still picture of a video message.
 func (a *App) RiderMediaPoster(ctx context.Context, token string) ([]byte, error) {
-	var image []byte
-	err := a.DB.QueryRow(ctx, `SELECT poster FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token).Scan(&image)
-	if isNoRows(err) {
-		return nil, ErrNotFound
-	}
-	return image, err
+	f, err := a.chatFileBy(ctx, "poster", `SELECT 'rider_media', token, poster, NULL::text FROM rider_media WHERE token=$1 AND poster IS NOT NULL`, token)
+	return f.Data, err
 }
 
 // ---- lists ----
@@ -747,7 +779,7 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 	if v.side() == "rider" {
 		where, arg = `t.rider_id=$1`, v.RiderID
 	}
-	rows, err := a.DB.Query(ctx, `SELECT `+riderThreadCols+`, t.last_kind, t.last_text, t.last_sender, t.msg_count`+riderThreadFrom+`
+	rows, err := a.DB.Query(ctx, `SELECT `+riderThreadCols+`, t.last_kind, t.last_text, t.last_sender, t.msg_count, t.last_sealed`+riderThreadFrom+`
 		WHERE `+where+` AND (t.msg_count > 0 OR t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $2))
 		ORDER BY t.last_at DESC LIMIT 50`, arg, window.Seconds())
 	if err != nil {
@@ -759,9 +791,11 @@ func (a *App) RiderChats(ctx context.Context, v RiderChatViewer) ([]RiderChatCar
 		t := &riderThread{}
 		c := RiderChatCard{}
 		var n int
-		if err := rows.Scan(append(t.dest(), &c.LastKind, &c.LastText, &c.LastSender, &n)...); err != nil {
+		var sealed []byte
+		if err := rows.Scan(append(t.dest(), &c.LastKind, &c.LastText, &c.LastSender, &n, &sealed)...); err != nil {
 			return nil, err
 		}
+		c.LastText = a.lastWords(ctx, "rider_threads", t.OrderID, c.LastText, sealed)
 		c.OrderID, c.PublicNo, c.Store, c.LastAt, c.Open, c.BranchID = t.OrderID, t.PublicNo, t.Store, t.LastAt, t.open(window), t.BranchID
 		if t.EndedAt != nil {
 			closed := t.EndedAt.Add(window)

@@ -1,6 +1,6 @@
 // The platform's support sends cards, in a real browser
-// (docs/CARD_MESSAGE_DESIGN.md §7.4). Needs chat (OPENIM_API_URL or CHAT_ENGINE=own),
-// seed data and OTP_DEV_ECHO=true.
+// (docs/CARD_MESSAGE_DESIGN.md §7.4). Needs seed data and
+// OTP_DEV_ECHO=true.
 //  - a customer writes to platform support;
 //  - the platform finds a store in its drawer and sends one of its products;
 //  - it gives a platform coupon from a manual batch: the coupon is in the
@@ -16,8 +16,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

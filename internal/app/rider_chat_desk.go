@@ -93,8 +93,8 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	}
 	if q := like(f.Q); q != "" {
 		p := arg(q)
-		where += ` AND (o.public_no ILIKE ` + p + ` OR o.customer_name ILIKE ` + p + ` OR u.display_name ILIKE ` + p + ` OR u.username ILIKE ` + p + `
-			OR EXISTS (SELECT 1 FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='text' AND m.recalled_at IS NULL AND m.body ILIKE ` + p + `))`
+		// people and orders: the words are kept sealed (chat_seal.go)
+		where += ` AND (o.public_no ILIKE ` + p + ` OR o.customer_name ILIKE ` + p + ` OR u.display_name ILIKE ` + p + ` OR u.username ILIKE ` + p + `)`
 	}
 	from := ` FROM rider_threads t JOIN orders o ON o.id=t.order_id JOIN branches b ON b.id=t.branch_id JOIN users u ON u.id=t.rider_id WHERE ` + where
 	out := &RiderChatList{Chats: []RiderChatRow{}}
@@ -104,7 +104,7 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	}
 	limit, offset := f.limitOffset()
 	rows, err := a.DB.Query(ctx, `SELECT t.order_id, o.public_no, t.branch_id, b.name, COALESCE(NULLIF(o.brand_name, ''), b.name), o.customer_name,
-			COALESCE(NULLIF(u.display_name, ''), u.username), t.rider_id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.msg_count, t.ended_at,
+			COALESCE(NULLIF(u.display_name, ''), u.username), t.rider_id, t.last_kind, t.last_text, t.last_sealed, t.last_sender, t.last_at, t.msg_count, t.ended_at,
 			(SELECT count(*) FROM rider_messages m WHERE m.order_id=t.order_id AND m.kind='call' AND m.body IN ('missed','busy','cancelled')),
 			(SELECT count(*) FROM rider_reports r WHERE r.order_id=t.order_id AND r.resolved_at IS NULL)`+from+`
 		ORDER BY (t.ended_at IS NULL OR t.ended_at > now() - make_interval(secs => $1)) DESC, t.last_at DESC
@@ -115,8 +115,10 @@ func (a *App) riderChatList(ctx context.Context, f RiderChatFilter) (*RiderChatL
 	out.Chats, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RiderChatRow, error) {
 		var c RiderChatRow
 		var ended *time.Time
+		var sealed []byte
 		err := r.Scan(&c.OrderID, &c.PublicNo, &c.BranchID, &c.Branch, &c.Store, &c.Customer, &c.Rider, &c.RiderID, &c.LastKind, &c.LastText,
-			&c.LastSender, &c.LastAt, &c.Count, &ended, &c.Missed, &c.Reports)
+			&sealed, &c.LastSender, &c.LastAt, &c.Count, &ended, &c.Missed, &c.Reports)
+		c.LastText = a.lastWords(ctx, "rider_threads", c.OrderID, c.LastText, sealed)
 		switch {
 		case ended == nil:
 			c.State = "delivering"

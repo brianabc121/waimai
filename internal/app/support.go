@@ -16,14 +16,12 @@ import (
 
 // Platform support (docs/CHAT_DESIGN.md section 17): a customer or a store
 // writes to the platform, and the platform's administrators answer from one
-// shared inbox, the OpenIM account p_1. Like a store's inbox, the other side
+// shared inbox, the account p_1. Like a store's inbox, the other side
 // sees only "platform support"; which administrator answered travels in the
 // message's ex and shows on the platform's page alone.
 
-// platformIM is the platform's one OpenIM account.
+// platformIM is the platform's one account.
 const platformIM = "p_1"
-
-const platformNickname = "平台客服 Support"
 
 // supportOrdersShown is how many of the other side's orders a support
 // conversation knows: what an order card shows and what can be sent.
@@ -32,7 +30,7 @@ const supportOrdersShown = 10
 var errSupportParty = Err(http.StatusNotFound, "NOT_FOUND", "no such customer or store")
 
 // support reports whether a callback is about a support conversation.
-func (h *ChatHook) support() bool {
+func (h *ChatIn) support() bool {
 	from, _ := imParty(h.SendID)
 	to, _ := imParty(h.RecvID)
 	return from == "platform" || to == "platform"
@@ -57,7 +55,7 @@ type supportMsg struct {
 	replyTo        string // the message this one quotes, as in chatMsg
 }
 
-func (h *ChatHook) readSupport() (*supportMsg, error) {
+func (h *ChatIn) readSupport() (*supportMsg, error) {
 	if h.SessionType != 1 {
 		return nil, ErrValidation("only one-to-one chat is supported")
 	}
@@ -128,7 +126,7 @@ func (m *supportMsg) stickerSide() StickerSide {
 }
 
 // readSupportChat is readSupport, with the assistant's signature checked.
-func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
+func (a *App) readSupportChat(h *ChatIn) (*supportMsg, error) {
 	m, err := h.readSupport()
 	if err != nil {
 		return nil, err
@@ -172,8 +170,8 @@ func (a *App) supportParty(ctx context.Context, party string) (kind string, id i
 	return kind, id, nil
 }
 
-// supportBeforeSend answers "may this support message go out?".
-func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
+// supportCheck answers "may this support message go out?".
+func (a *App) supportCheck(ctx context.Context, h ChatIn) error {
 	m, err := a.readSupportChat(&h)
 	if err != nil {
 		return err
@@ -263,8 +261,8 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 	return nil
 }
 
-// supportAfterSend keeps this system's copy of a support message.
-func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
+// supportKeep keeps this system's copy of a support message.
+func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 	m, err := a.readSupportChat(&h)
 	if err != nil || m.bot {
 		return nil // nothing this system keeps; the assistant stored its own already
@@ -314,13 +312,21 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 		if m.brandID != 0 {
 			brand = &m.brandID
 		}
-		var msgID int64
-		err = tx.QueryRow(ctx, `INSERT INTO support_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, ex, reply_to)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
-				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1))
+		msgID, err := nextID(ctx, tx, "support_messages")
+		if err != nil {
+			return err
+		}
+		body, sealed, err := a.keptWords(ctx, "support_messages", msgID, m.msgKind, m.body)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO support_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act, ex, reply_to, sealed, has_link)
+			VALUES ($14, $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+				(SELECT x.id FROM support_messages x WHERE x.thread_id=$1 AND $13 <> '' AND (x.client_msg_id=$13 OR x.im_msg_id=$13) LIMIT 1), $15, $16)
 			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`,
-			threadID, m.sender, staff, m.msgKind, m.body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo).Scan(&msgID)
+			threadID, m.sender, staff, m.msgKind, body, order, h.ServerMsgID, at, brand, h.ClientMsgID, m.act, keptEx(h.Ex), m.replyTo,
+			msgID, sealed, sealsWords(m.msgKind) && hasLink(m.body)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -355,9 +361,13 @@ func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
 				platform_unread = 0, platform_read_at = GREATEST(platform_read_at, $5)`
 		}
 		var partyUnread int
-		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5,
+		keptText, lastSealed, err := a.keptLast(ctx, "support_threads", threadID, lastKind, lastText)
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_sealed=$6,
 			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING party_unread`,
-			threadID, lastKind, lastText, m.sender, at).Scan(&partyUnread); err != nil {
+			threadID, lastKind, keptText, m.sender, at, lastSealed).Scan(&partyUnread); err != nil {
 			return err
 		}
 		if m.sender == "platform" && partyUnread == 1 {
@@ -418,36 +428,21 @@ func (a *App) runSupportAlert(ctx context.Context, j supportAlertJob) error {
 
 // ---- signing in ----
 
-func (a *App) platformAccount(ctx context.Context) error {
-	return a.chatAccount(ctx, platformIM, platformNickname)
+// StoreDeskLogin is a store's page for its messages with the platform: only
+// for those with the support permission.
+func (a *App) StoreDeskLogin(branchID int64) *ChatLogin {
+	return a.chatLogin(deskIM(branchID))
 }
 
-// StoreDeskLogin signs a store's browser in to its messages with the
-// platform: only for those with the support permission.
-func (a *App) StoreDeskLogin(ctx context.Context, branchID int64) (*ChatLogin, error) {
-	var name string
-	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
-		return nil, err
-	}
-	if err := a.chatAccount(ctx, deskIM(branchID), name); err != nil {
-		return nil, err
-	}
-	return a.chatLogin(ctx, deskIM(branchID))
-}
-
-// PlatformChatLogin signs an administrator's browser in to the platform's inbox.
-func (a *App) PlatformChatLogin(ctx context.Context) (*ChatLogin, error) {
-	if err := a.platformAccount(ctx); err != nil {
-		return nil, err
-	}
-	return a.chatLogin(ctx, platformIM)
+// PlatformChatLogin is an administrator's page for the platform's inbox.
+func (a *App) PlatformChatLogin() *ChatLogin {
+	return a.chatLogin(platformIM)
 }
 
 // ---- the customer's and the store's side ----
 
 // SupportChat is what the customer's or the store's support page starts from.
 type SupportChat struct {
-	Enabled    bool        `json:"enabled"`
 	Peer       string      `json:"peer"`
 	ThreadID   int64       `json:"thread_id"`
 	Unread     int         `json:"unread"`
@@ -460,7 +455,7 @@ type SupportChat struct {
 // SupportOf opens a customer's (c_<id>) or a store's (b_<id>) conversation
 // with the platform. withTokens gives a customer the links to their orders.
 func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*SupportChat, error) {
-	out := &SupportChat{Enabled: a.im() != nil, Peer: platformIM, Orders: []ChatOrder{}}
+	out := &SupportChat{Peer: platformIM, Orders: []ChatOrder{}}
 	kind, id, err := a.supportParty(ctx, party)
 	if err != nil {
 		return nil, err
@@ -480,12 +475,6 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 	}
 	if out.Assist, err = a.assistStateOf(ctx, "support", out.ThreadID, 0); err != nil {
 		return nil, err
-	}
-	if a.im() != nil {
-		// the platform's account must exist to be written to
-		if err := a.platformAccount(ctx); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }
@@ -538,15 +527,11 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) er
 	if err != nil {
 		return err
 	}
-	if a.im() != nil {
-		me, peer := party, platformIM
-		if byPlatform {
-			me, peer = peer, me
-		}
-		if err := a.im().MarkRead(ctx, me, peer); err != nil {
-			log.Printf("support: mark read %s: %v", me, err)
-		}
+	me, peer := party, platformIM
+	if byPlatform {
+		me, peer = peer, me
 	}
+	a.tellChat(ctx, peer, me, true)
 	if branch != nil {
 		return notify(ctx, a.DB, Event{BranchID: *branch})
 	}
@@ -556,7 +541,10 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) er
 // AddSupportImage keeps a picture about to be sent in a support conversation.
 // byPlatform: the platform is sending it to party.
 func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool, up Upload) (string, error) {
-	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+	if up.Token != "" {
+		return "", errChatFileHere
+	}
+	if !isJPEG(up.Data, ImageMaxBytes) {
 		return "", ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	if _, _, err := a.supportParty(ctx, party); err != nil {
@@ -579,12 +567,16 @@ func (a *App) AddSupportImage(ctx context.Context, party string, byPlatform bool
 		return "", err
 	}
 	token := hex.EncodeToString(tok)
-	f, err := a.place(ctx, "support", 0, up, jpegOnly)
+	k, err := a.fileKeyOf(ctx, "chat")
 	if err != nil {
 		return "", err
 	}
-	_, err = a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content, object) VALUES ($1,$2,$3,$4,$5)`,
-		token, party, side, f.Data, f.Object)
+	f, err := a.keepChatFile(ctx, k, "support", up, 0, fileWhat("support_images", "file", token))
+	if err != nil {
+		return "", err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO support_images (token, party, sender, content, object, sealed_key) VALUES ($1,$2,$3,$4,$5,$6)`,
+		token, party, side, f.Data, f.Object, k.id)
 	return token, err
 }
 
@@ -645,17 +637,19 @@ const supportName = `CASE WHEN t.customer_id IS NOT NULL THEN COALESCE(NULLIF(c.
 const supportCols = `t.id, t.party, COALESCE(t.customer_id,0), COALESCE(t.branch_id,0), ` + supportName + `,
 	COALESCE(c.phone, b.phone, ''), COALESCE(m.name, ''), t.last_kind, t.last_text, t.last_sender, t.last_at,
 	t.platform_unread, t.msg_count, t.party_read_at, t.resolved_at, COALESCE(NULLIF(ru.display_name,''), ru.username, ''),
-	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,'')`
+	COALESCE(tb.id,0), COALESCE(tb.name,''), COALESCE(tb.color,''), COALESCE(tbb.name,''), t.last_sealed`
 
 const supportFrom = ` FROM support_threads t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN branches b ON b.id=t.branch_id
 	LEFT JOIN merchants m ON m.id=b.merchant_id LEFT JOIN users ru ON ru.id=t.resolved_by
 	LEFT JOIN brands tb ON tb.id=t.brand_id LEFT JOIN branches tbb ON tbb.id=tb.branch_id`
 
-func scanSupport(row interface{ Scan(...any) error }) (SupportRow, error) {
+func (a *App) scanSupport(ctx context.Context, row interface{ Scan(...any) error }) (SupportRow, error) {
 	var r SupportRow
+	var sealed []byte
 	err := row.Scan(&r.ID, &r.Party, &r.CustomerID, &r.BranchID, &r.Name, &r.Phone, &r.Merchant, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Unread, &r.Count, &r.PeerReadAt, &r.ResolvedAt, &r.Resolver,
-		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &r.StoreName, &sealed)
+	r.LastText = a.lastWords(ctx, "support_threads", r.ID, r.LastText, sealed)
 	r.Kind = "customer"
 	if r.BranchID != 0 {
 		r.Kind = "store"
@@ -686,9 +680,12 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	if q := strings.TrimSpace(f.Q); q != "" {
 		args = append(args, like(q))
 		n := len(args)
-		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d
+		// people, phones, a store's address, orders: the words are kept
+		// sealed (chat_seal.go)
+		where += fmt.Sprintf(` AND (%s ILIKE $%d OR c.phone ILIKE $%d OR b.phone ILIKE $%d OR m.name ILIKE $%d OR b.slug ILIKE $%d
 			OR tb.name ILIKE $%d OR EXISTS (SELECT 1 FROM brands xb WHERE xb.branch_id=t.branch_id AND xb.name ILIKE $%d)
-			OR EXISTS (SELECT 1 FROM support_messages s WHERE s.thread_id=t.id AND s.body ILIKE $%d))`, supportName, n, n, n, n, n, n, n)
+			OR EXISTS (SELECT 1 FROM orders o WHERE o.public_no ILIKE $%d AND (o.customer_id=t.customer_id OR o.branch_id=t.branch_id)))`,
+			supportName, n, n, n, n, n, n, n, n)
 	}
 	out := &SupportList{Chats: []SupportRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+supportFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
@@ -709,7 +706,7 @@ func (a *App) AdminSupport(ctx context.Context, f SupportFilter) (*SupportList, 
 	}
 	defer rows.Close()
 	for rows.Next() {
-		r, err := scanSupport(rows)
+		r, err := a.scanSupport(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -764,7 +761,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 		return nil, err
 	}
 	out := &SupportDetail{}
-	row, err := scanSupport(a.DB.QueryRow(ctx, `SELECT `+supportCols+supportFrom+` WHERE t.party=$1`, party))
+	row, err := a.scanSupport(ctx, a.DB.QueryRow(ctx, `SELECT `+supportCols+supportFrom+` WHERE t.party=$1`, party))
 	switch {
 	case err == nil:
 		out.SupportRow = row
@@ -803,15 +800,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	if out.Cases, err = a.SupportCases(ctx, party); err != nil {
 		return nil, err
 	}
-	if a.im() != nil {
-		// the other side's account must exist to be written to
-		if kind == "customer" {
-			err = a.customerAccount(ctx, id)
-		} else {
-			err = a.storeAccount(ctx, id)
-		}
-	}
-	return out, err
+	return out, nil
 }
 
 // AdminResolveSupport marks a support conversation dealt with, or open again.
@@ -842,12 +831,14 @@ var supportCleanup = []string{
 // the customer's message list, or nil when there is none yet.
 func (a *App) SupportThreadOf(ctx context.Context, party string) (*ChatThread, error) {
 	t := &ChatThread{Peer: platformIM}
+	var sealed []byte
 	err := a.DB.QueryRow(ctx, `SELECT id, last_kind, last_text, CASE WHEN last_sender='platform' THEN 'store' ELSE 'customer' END,
-			last_at, party_unread, msg_count, platform_read_at FROM support_threads WHERE party=$1`, party).
-		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadAt)
+			last_at, party_unread, msg_count, platform_read_at, last_sealed FROM support_threads WHERE party=$1`, party).
+		Scan(&t.ID, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt, &t.Unread, &t.Count, &t.PeerReadAt, &sealed)
 	if isNoRows(err) {
 		return nil, nil
 	}
+	t.LastText = a.lastWords(ctx, "support_threads", t.ID, t.LastText, sealed)
 	return t, err
 }
 

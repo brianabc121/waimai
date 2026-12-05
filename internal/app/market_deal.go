@@ -445,7 +445,7 @@ func (a *App) ReplyMeet(ctx context.Context, customerID, threadID, msgID int64, 
 		if _, err := tx.Exec(ctx, `UPDATE deal_messages SET data = data || jsonb_build_object('state', $2::text) WHERE id=$1`, msgID, state); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: side, Kind: "event", Data: map[string]any{"event": ev, "about": msgID}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: side, Kind: "event", Data: map[string]any{"event": ev, "about": msgID}}); err != nil {
 			return err
 		}
 		return enqueue(ctx, tx, "deal_alert", dealAlertJob{ThreadID: t.ID, To: otherSide(side), Key: ev})
@@ -569,7 +569,7 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 		where = `t.seller_id=$1 AND t.listing_id=$2`
 	}
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.customer_id, coalesce(t.seller_id, 0), t.last_text, t.last_sender, t.last_at, t.customer_unread, t.other_unread,
-			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+listingPinCols+`
+			t.closes_at IS NULL OR t.closes_at > now(), t.customer_blocked_at IS NOT NULL, t.other_blocked_at IS NOT NULL, `+listingPinCols+`, t.last_sealed
 		FROM deal_threads t JOIN market_listings l ON l.id = t.listing_id
 		WHERE t.kind='listing' AND `+where+` ORDER BY t.last_at DESC LIMIT 200`, customerID, listingID)
 	if err != nil {
@@ -583,12 +583,14 @@ func (a *App) MyDeals(ctx context.Context, customerID, listingID int64) ([]*Deal
 		var photos []byte
 		var status string
 		var soldTo int64
+		var sealed []byte
 		pin := &d.Listing
 		err := r.Scan(&d.ID, &buyer, &seller, &d.LastText, &d.LastSender, &d.LastAt, &cu, &ou, &d.Open, &cb, &ob,
-			&pin.ID, &pin.Title, &pin.Price, &pin.Currency, &pin.Free, &pin.Phase, &photos, &status, &current, &soldTo)
+			&pin.ID, &pin.Title, &pin.Price, &pin.Currency, &pin.Free, &pin.Phase, &photos, &status, &current, &soldTo, &sealed)
 		if err != nil {
 			return nil, err
 		}
+		d.LastText = a.lastWords(ctx, "deal_threads", d.ID, d.LastText, sealed)
 		pin.fill(photos, status, current, soldTo, buyer)
 		if buyer == customerID {
 			d.Side, d.Unread, d.Blocked, d.otherID = "buyer", cu, cb, seller

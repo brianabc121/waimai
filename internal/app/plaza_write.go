@@ -686,7 +686,7 @@ func (a *App) DeleteMyPost(ctx context.Context, customerID, postID int64) error 
 // (§8.4: unlike a store, a customer may, to keep off those who harass them).
 func (a *App) DeleteCommentOnMyPost(ctx context.Context, customerID, commentID int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, "comment", commentID, true)
+		t, err := a.loadTarget(ctx, tx, "comment", commentID, true)
 		if err == ErrNotFound {
 			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
 		}

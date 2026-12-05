@@ -197,9 +197,7 @@ func TestForgotPasswordOverHTTP(t *testing.T) {
 // The opening guide's reminders go to the store's platform messages as the
 // platform itself (§7.7), and the chat server's callbacks let them through.
 func TestOpeningReminderInPlatformMessages(t *testing.T) {
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	ctx := context.Background()
 	c := newClient(t)
 	phone := freshMobile()
@@ -222,11 +220,8 @@ func TestOpeningReminderInPlatformMessages(t *testing.T) {
 	if found != 1 {
 		t.Fatalf("sent %v", im.sent)
 	}
-	if _, ok := im.users[bIM]; !ok {
-		t.Fatal("the store has no chat account")
-	}
-	// the callbacks: the platform's own note goes out and is kept; one
-	// without an administrator that is not automatic does not
+	// the platform's own note goes out and is kept; one without an
+	// administrator that is not automatic does not
 	if why := sayEx(t, "p_1", bIM, "开店引导：还差 3 步", `{"auto":true}`); why != "" {
 		t.Fatalf("refused: %s", why)
 	}
@@ -235,7 +230,7 @@ func TestOpeningReminderInPlatformMessages(t *testing.T) {
 	}
 	var kept int
 	if err := a.DB.QueryRow(ctx, `SELECT count(*) FROM support_messages m JOIN support_threads t ON t.id = m.thread_id
-		WHERE t.party=$1 AND m.sender='platform' AND m.staff_user_id IS NULL`, bIM).Scan(&kept); err != nil || kept != 1 {
+		WHERE t.party=$1 AND m.sender='platform' AND m.staff_user_id IS NULL`, bIM).Scan(&kept); err != nil || kept != 2 {
 		t.Fatalf("kept %d: %v", kept, err)
 	}
 	// the next run sends nothing more

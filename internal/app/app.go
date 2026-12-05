@@ -49,8 +49,10 @@ func last4(s string) string {
 }
 
 type App struct {
-	DB         *pgxpool.Pool
-	Secret     []byte
+	DB     *pgxpool.Pool
+	Secret []byte
+	// vault seals the stored sensitive data with DATA_KEY (vault.go)
+	vault      *vault
 	SMS        SMSSender // read with smsSender()
 	OTPDevEcho bool
 	// Push delivers reminders to riders, by device platform (android, ios,
@@ -112,10 +114,11 @@ type App struct {
 	// ReadBackoff, when set, replaces the wait between two tries at reading
 	// one picture (tests).
 	ReadBackoff time.Duration
-	// IM is the chat server (OpenIM). Nil turns chat off.
-	IM IM
-	// chatKnown holds the chat accounts made since this process started (chat.go).
-	chatKnown *sync.Map
+	// SendTap, when set, stands around each message this system sends by
+	// itself (the assistant's answers, a sending of cards, the notes to a
+	// store): it calls send to let it go, or returns an error instead (tests
+	// watch what went out, or play a failure).
+	SendTap func(from, to, kind, text, ex string, send func() error) error
 
 	// The four fields above are rebuilt when an administrator saves a key
 	// (settings.go); mu guards them. base is the configuration from the
@@ -141,9 +144,13 @@ func (a *App) forCustomer(b *Branch) *Branch {
 	return b
 }
 
+// New makes the App; the stored data is sealed with a master key made from
+// the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
-	return &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{}, chatKnown: &sync.Map{},
+	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{},
 		relayRT: newRelayRuntime()}
+	a.UseDataKey("", "")
+	return a
 }
 
 // Error is a business error with a stable code that the HTTP layer maps 1:1.

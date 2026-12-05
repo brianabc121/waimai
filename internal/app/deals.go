@@ -116,7 +116,7 @@ type dealMsg struct {
 // postDeal writes a message and keeps the conversation's last line and
 // unread counts. It returns the message's id (0 when the client's id was
 // seen before).
-func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, error) {
+func (a *App) postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, error) {
 	data := m.Data
 	if data == nil {
 		data = map[string]any{}
@@ -126,13 +126,27 @@ func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, 
 	if risk == nil {
 		risk = []string{}
 	}
-	var id int64
+	id, err := nextID(ctx, tx, "deal_messages")
+	if err != nil {
+		return 0, err
+	}
+	// what a person wrote (a text, a note, a place to meet) is kept sealed
+	// to its row (chat_seal.go); the system's own words are not theirs
+	body, sealed := m.Body, []byte(nil)
+	if m.Sender != "system" && m.Body != "" {
+		if sealed, err = a.sealString(ctx, "chat", msgWhat("deal_messages", id), m.Body); err != nil {
+			return 0, err
+		}
+		body = ""
+	}
 	// the message it quotes: one of this conversation's that both sides see
-	err := tx.QueryRow(ctx, `INSERT INTO deal_messages (thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id, reply_to)
-		VALUES ($1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,
-			(SELECT r.id FROM deal_messages r WHERE r.id=$11 AND r.thread_id=$1 AND r.for_side='' AND r.sender <> 'system' AND r.status='published'))
+	err = tx.QueryRow(ctx, `INSERT INTO deal_messages (id, thread_id, sender, by_user_id, kind, body, data, risk, for_side, lang, client_id, reply_to,
+			sealed, has_link)
+		VALUES ($12,$1,$2,nullif($3,0),$4,$5,$6,$7,$8,$9,$10,
+			(SELECT r.id FROM deal_messages r WHERE r.id=$11 AND r.thread_id=$1 AND r.for_side='' AND r.sender <> 'system' AND r.status='published'),
+			$13, $14)
 		ON CONFLICT (thread_id, sender, client_id) WHERE client_id <> '' DO NOTHING RETURNING id`,
-		t.ID, m.Sender, m.By, m.Kind, m.Body, dj, risk, m.ForSide, m.Lang, m.Client, m.Reply).Scan(&id)
+		t.ID, m.Sender, m.By, m.Kind, body, dj, risk, m.ForSide, m.Lang, m.Client, m.Reply, id, sealed, m.Kind == "text" && hasLink(m.Body)).Scan(&id)
 	if isNoRows(err) {
 		return 0, nil
 	}
@@ -159,8 +173,16 @@ func postDeal(ctx context.Context, tx pgx.Tx, t *dealThread, m dealMsg) (int64, 
 		last = "[" + m.Kind + "]"
 	}
 	if m.ForSide == "" && m.Kind != "tip" {
+		last, lastSealed, err := a.keptLast(ctx, "deal_threads", t.ID, m.Kind, cutText(last, 80))
+		if err != nil {
+			return 0, err
+		}
 		_, err = tx.Exec(ctx, `UPDATE deal_threads SET last_at=now(), last_text=$2, last_sender=$3,
-			customer_unread = customer_unread + $4, other_unread = other_unread + $5 WHERE id=$1`, t.ID, cutText(last, 80), m.Sender, custUnread, otherUnread)
+			customer_unread = customer_unread + $4, other_unread = other_unread + $5, last_sealed=$6 WHERE id=$1`,
+			t.ID, last, m.Sender, custUnread, otherUnread, lastSealed)
+		if err != nil {
+			return 0, err
+		}
 	} else {
 		_, err = tx.Exec(ctx, `UPDATE deal_threads SET customer_unread = customer_unread + $2, other_unread = other_unread + $3 WHERE id=$1`,
 			t.ID, custUnread, otherUnread)
@@ -211,12 +233,12 @@ type DealMessage struct {
 }
 
 // dealMessages reads a side's messages, oldest first, up to 200 before an id.
-func dealMessages(ctx context.Context, q Querier, threadID int64, side string, before int64) ([]DealMessage, error) {
+func (a *App) dealMessages(ctx context.Context, q Querier, threadID int64, side string, before int64) ([]DealMessage, error) {
 	if before <= 0 {
 		before = 1 << 62
 	}
 	rows, err := q.Query(ctx, `SELECT m.id, m.sender, m.kind, m.body, m.data, m.risk, m.lang, m.sent_at, m.status = 'removed', coalesce(u.display_name, ''),
-			m.recalled_at IS NOT NULL, `+msgQuoteCol("deal_messages")+`, `+msgReactsCol("deal")+`
+			m.recalled_at IS NOT NULL, `+msgQuoteCol("deal_messages")+`, `+msgReactsCol("deal")+`, m.sealed
 		FROM deal_messages m LEFT JOIN users u ON u.id = m.by_user_id
 		WHERE m.thread_id=$1 AND m.id < $2 AND (m.for_side = '' OR m.for_side = $3 OR $3 = 'platform')
 		ORDER BY m.id DESC LIMIT 200`, threadID, before, side)
@@ -225,11 +247,12 @@ func dealMessages(ctx context.Context, q Querier, threadID int64, side string, b
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DealMessage, error) {
 		var m DealMessage
-		var data, quote, reacts []byte
-		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By, &m.Recalled, &quote, &reacts)
+		var data, quote, reacts, sealed []byte
+		err := r.Scan(&m.ID, &m.Sender, &m.Kind, &m.Body, &data, &m.Risk, &m.Lang, &m.At, &m.Removed, &m.By, &m.Recalled, &quote, &reacts, &sealed)
+		m.Body = a.words(ctx, "deal_messages", m.ID, m.Body, sealed)
 		m.Data = data
 		m.Mine = m.Sender == side
-		m.Reply, m.Reacts = readQuote(quote), readReacts(reacts)
+		m.Reply, m.Reacts = a.readQuote(ctx, "deal_messages", quote), readReacts(reacts)
 		if m.Removed && side != "platform" {
 			m.Body, m.Data = "", json.RawMessage(`{}`)
 		}
@@ -384,7 +407,7 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 	side := t.sideOf(p)
 	tags = dealTagsFor(t.Kind, tags)
 	m.Sender, m.By, m.Risk = side, p.UserID, tags
-	id, err := postDeal(ctx, tx, t, m)
+	id, err := a.postDeal(ctx, tx, t, m)
 	if err != nil {
 		return err
 	}
@@ -404,7 +427,7 @@ func (a *App) sendDealIn(ctx context.Context, tx pgx.Tx, rules ChannelRules, p D
 		if side == "other" {
 			other = "customer"
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "tip", ForSide: other,
 			Data: map[string]any{"tags": tags, "about": id}}); err != nil {
 			return err
 		}
@@ -622,7 +645,7 @@ func (a *App) dealView(ctx context.Context, p DealParty, t *dealThread, before i
 	if err := a.DB.QueryRow(ctx, `SELECT `+col+` FROM deal_threads WHERE id=$1`, t.ID).Scan(&v.ReadID); err != nil {
 		return nil, err
 	}
-	msgs, err := dealMessages(ctx, a.DB, t.ID, side, before)
+	msgs, err := a.dealMessages(ctx, a.DB, t.ID, side, before)
 	if err != nil {
 		return nil, err
 	}

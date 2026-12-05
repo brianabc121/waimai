@@ -167,7 +167,7 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.group_id, m.seq, m.kind, CASE WHEN m.kind = 'perk' THEN coalesce(p.kind, '') ELSE '' END,
 			coalesce(nullif(m.body, ''), p.question, ''), m.created_at,
-			(SELECT count(*) FROM chat_group_taps t WHERE t.msg_id = m.id)
+			(SELECT count(*) FROM chat_group_taps t WHERE t.msg_id = m.id), m.id, m.sealed
 		FROM chat_group_messages m LEFT JOIN group_perks p ON p.id = m.perk_id
 		WHERE m.group_id = ANY($1) AND m.offer AND m.created_at >= $2 AND m.created_at < $3 ORDER BY m.created_at DESC LIMIT 50`, groups, from, end)
 	if err != nil {
@@ -176,9 +176,14 @@ func (a *App) GroupStatsOf(ctx context.Context, branchID int64, u *User, in Grou
 	for rows.Next() {
 		var t GroupOfferTap
 		var kind, perk string
-		if err := rows.Scan(&t.GroupID, &t.Seq, &kind, &perk, &t.Text, &t.At, &t.Taps); err != nil {
+		var msgID int64
+		var sealed []byte
+		if err := rows.Scan(&t.GroupID, &t.Seq, &kind, &perk, &t.Text, &t.At, &t.Taps, &msgID, &sealed); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if len(sealed) > 0 {
+			t.Text = a.words(ctx, "chat_group_messages", msgID, "", sealed)
 		}
 		t.Kind = kind
 		if perk != "" {

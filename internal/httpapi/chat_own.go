@@ -10,10 +10,9 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The store chats and platform support with this system as the chat engine
-// (docs/IM_UX_DESIGN.md §11.4): each side reads and sends its messages here.
-// Who is writing comes from the sign-in, the conversation from the address;
-// the rules are the same as with OpenIM (app.ChatBeforeSend).
+// The store chats and platform support (docs/IM_UX_DESIGN.md §11.4): each
+// side reads and sends its messages here. Who is writing comes from the
+// sign-in, the conversation from the address; app.ChatSend checks the rest.
 
 func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.chatLimit)
@@ -77,12 +76,7 @@ func (s *Server) chatMedia(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	if f.URL != "" {
-		// a video, in the object store: an address good for a few minutes
-		c.Header("Cache-Control", chatFileCache)
-		c.Redirect(http.StatusFound, f.URL)
-		return
-	}
+	// sealed where it is kept: opened here, a piece at a time (file_seal.go)
 	h := c.Writer.Header()
 	h.Set("Content-Type", f.Mime)
 	h.Set("Cache-Control", chatFileCache)

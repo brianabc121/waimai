@@ -20,7 +20,7 @@ import (
 // Customers join by themselves; the store's staff talk to them there.
 //
 // The messages are this system's own (tables, a send endpoint and the SSE
-// hints), not OpenIM groups (§17.1): the list of members never leaves the
+// hints) (§17.1): the list of members never leaves the
 // server, and every rule of who may say what is checked here, once.
 //
 // This file: the platform's numbers, groups, their codes, joining and
@@ -203,6 +203,7 @@ type chatGroup struct {
 	LastAt                *time.Time
 	LastKind              string
 	LastText              string
+	lastSealed            []byte // LastText of a text, sealed (chat_seal.go)
 	StoreReadSeq          int64
 	CreatedAt             time.Time
 	// of the store
@@ -212,7 +213,7 @@ type chatGroup struct {
 
 const groupCols = `g.id, g.branch_id, g.brand_id, g.name, g.intro, g.notice, g.notice_cards, g.notice_at, g.welcome, g.welcome_cards,
 	g.speak, g.slow_secs, g.muted_until, g.is_default, g.status, g.dissolved_at, g.dissolved_note, g.platform_staff_only,
-	g.offers_paused_until, g.paused_note, g.staff_only_note, g.members, g.last_seq, g.last_at, g.last_kind, g.last_text, g.store_read_seq, g.created_at,
+	g.offers_paused_until, g.paused_note, g.staff_only_note, g.members, g.last_seq, g.last_at, g.last_kind, g.last_text, g.last_sealed, g.store_read_seq, g.created_at,
 	b.country_code, b.timezone`
 
 const groupFrom = ` FROM chat_groups g JOIN branches b ON b.id = g.branch_id `
@@ -222,7 +223,7 @@ func scanGroup(row pgx.Row) (*chatGroup, error) {
 	var nc, wc []byte
 	err := row.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 		&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
-		&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
+		&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
 		&g.Country, &g.Timezone)
 	if isNoRows(err) {
 		return nil, ErrNotFound
@@ -814,7 +815,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 		var rush bool
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
-			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
+			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
 			&g.Country, &g.Timezone, &readSeq, &alertSeq, &mg.Notify, &mg.NewNotice, &mg.Unread, &alert, &rush); err != nil {
 			rows.Close()
 			return nil, err
@@ -825,7 +826,7 @@ func (a *App) MyGroups(ctx context.Context, customerID int64) ([]MyGroup, error)
 		if rush && mg.Alert == "" {
 			mg.Alert = "rush" // a rush they asked about started (§8.5)
 		}
-		mg.LastKind, mg.LastText, mg.LastAt = g.LastKind, g.LastText, g.LastAt
+		mg.LastKind, mg.LastText, mg.LastAt = g.LastKind, a.lastWords(ctx, "chat_groups", g.ID, g.LastText, g.lastSealed), g.LastAt
 		gs = append(gs, &g)
 		extra = append(extra, mg)
 	}

@@ -756,10 +756,23 @@ func (a *App) kbReplay(ctx context.Context, runID, branchID int64, m AssistModel
 		return out
 	}
 	// the store's most asked questions of the last 30 days that come near a group
-	qrows, err := a.DB.Query(ctx, `SELECT btrim(m.body), count(*) FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+	// (the words are sealed: they are opened and counted here, the latest
+	// 5,000 at most)
+	qrows, err := a.DB.Query(ctx, `SELECT m.id, m.body, m.sealed FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
 		WHERE t.branch_id=$1 AND m.sender='customer' AND m.kind='text' AND m.sent_at > now() - interval '30 days'
-		  AND char_length(btrim(m.body)) BETWEEN 2 AND 200
-		GROUP BY lower(btrim(m.body)), btrim(m.body) ORDER BY count(*) DESC LIMIT 300`, branchID)
+		ORDER BY m.id DESC LIMIT 5000`, branchID)
+	if err != nil {
+		return res, err
+	}
+	type said struct {
+		id     int64
+		body   string
+		sealed []byte
+	}
+	saids, err := pgx.CollectRows(qrows, func(r pgx.CollectableRow) (said, error) {
+		var x said
+		return x, r.Scan(&x.id, &x.body, &x.sealed)
+	})
 	if err != nil {
 		return res, err
 	}
@@ -767,13 +780,24 @@ func (a *App) kbReplay(ctx context.Context, runID, branchID int64, m AssistModel
 		q string
 		n int
 	}
-	list, err := pgx.CollectRows(qrows, func(r pgx.CollectableRow) (asked, error) {
-		var x asked
-		return x, r.Scan(&x.q, &x.n)
-	})
-	if err != nil {
-		return res, err
+	var list []asked
+	at := map[string]int{}
+	for _, x := range saids {
+		q := strings.TrimSpace(a.words(ctx, "chat_messages", x.id, x.body, x.sealed))
+		if n := utf8.RuneCountInString(q); n < 2 || n > 200 {
+			continue
+		}
+		key := strings.ToLower(q)
+		if i, ok := at[key]; ok {
+			list[i].n++
+			continue
+		}
+		at[key] = len(list)
+		list = append(list, asked{q: q, n: 1})
 	}
+	// the most asked first, as before; the same count keeps the latest first
+	slices.SortStableFunc(list, func(x, y asked) int { return y.n - x.n })
+	list = list[:min(len(list), 300)]
 	near := func(q string) bool {
 		text := faqTokens(q)
 		for _, g := range groups {

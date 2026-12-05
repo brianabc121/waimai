@@ -10,9 +10,7 @@ import (
 // message settings and the platform's page.
 func TestCardSendRoutes(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	cust, admin := verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)

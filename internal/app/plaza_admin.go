@@ -635,7 +635,7 @@ func (a *App) CleanSame(ctx context.Context, actor AdminActor, caseID int64, rul
 			return err
 		}
 		for _, o := range list {
-			t, err := loadTarget(ctx, tx, o.k, o.id, true)
+			t, err := a.loadTarget(ctx, tx, o.k, o.id, true)
 			if err == ErrNotFound {
 				continue
 			}

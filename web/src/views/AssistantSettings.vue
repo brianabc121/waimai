@@ -106,7 +106,6 @@ const word = reactive({ value: '' }), q = reactive({ value: '' })
     <div v-if="error" class="banner bad" data-testid="as-error">{{ error }}</div>
     <div v-if="note" class="banner ok" data-testid="as-note">{{ note }}</div>
     <div v-if="off" class="banner warn" data-testid="as-platform-off">{{ t('ast.s.platform_off') }}</div>
-    <div v-else-if="platform && !platform.chat" class="banner warn">{{ t('ch.off') }}</div>
 
     <div v-if="set && tab === 'settings'" class="ox-split wide as-body">
       <div class="ox-stack">

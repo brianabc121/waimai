@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/brianabc121/waimai/internal/app"
@@ -64,10 +65,18 @@ func TestRiderLocation(t *testing.T) {
 			t.Fatalf("%d locations", locs)
 		}
 	}
+	// kept sealed (docs/SECURITY_DESIGN.md §6.2.3): the messages and the list's line
 	var last, lastText string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT last_kind, last_text FROM rider_threads WHERE order_id=$1`, o.ID).Scan(&last, &lastText))
-	if last != "location" || lastText != "Lobby B" {
+	var lastSealed []byte
+	noErr(t, a.DB.QueryRow(ctx, `SELECT last_kind, last_text, last_sealed FROM rider_threads WHERE order_id=$1`, o.ID).Scan(&last, &lastText, &lastSealed))
+	if last != "location" || lastText != "" || a.LastWords(ctx, "rider_threads", o.ID, lastText, lastSealed) != "Lobby B" {
 		t.Fatalf("the list: %s %q", last, lastText)
+	}
+	var plain int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND kind='location' AND (body <> '' OR sealed IS NULL
+		OR position('Gate' in encode(sealed, 'escape')) > 0)`, o.ID).Scan(&plain))
+	if plain != 0 {
+		t.Fatalf("%d locations kept as they were sent", plain)
 	}
 
 	// kept while the conversation can be read, gone 30 days after it ended
@@ -90,9 +99,9 @@ func TestRiderLocation(t *testing.T) {
 			t.Fatalf("a cleared location: %+v", m)
 		}
 	}
-	noErr(t, a.DB.QueryRow(ctx, `SELECT last_text FROM rider_threads WHERE order_id=$1`, o.ID).Scan(&lastText))
-	if lastText != "" {
-		t.Fatalf("the list still names the place: %q", lastText)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT last_text, last_sealed FROM rider_threads WHERE order_id=$1`, o.ID).Scan(&lastText, &lastSealed))
+	if lastText != "" || lastSealed != nil {
+		t.Fatalf("the list still names the place: %q %v", lastText, lastSealed)
 	}
 }
 
@@ -100,7 +109,7 @@ func TestRiderLocation(t *testing.T) {
 func riderLocations(t *testing.T, orderID int64) int {
 	t.Helper()
 	var n int
-	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND kind='location' AND body <> ''`,
+	noErr(t, testApp.DB.QueryRow(context.Background(), `SELECT count(*) FROM rider_messages WHERE order_id=$1 AND kind='location' AND (body <> '' OR sealed IS NOT NULL)`,
 		orderID).Scan(&n))
 	return n
 }
@@ -131,9 +140,18 @@ func TestStoreChatLocation(t *testing.T) {
 	_, err = chatCards(t, cIM, bIM, card, "")
 	noErr(t, err)
 	var last, lastText string
-	noErr(t, a.DB.QueryRow(ctx, `SELECT last_kind, last_text FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, s.branchID, cust).Scan(&last, &lastText))
-	if last != "card:loc" || lastText != "Greenbelt 5" {
+	var lastSealed []byte
+	var thread int64
+	noErr(t, a.DB.QueryRow(ctx, `SELECT id, last_kind, last_text, last_sealed FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, s.branchID, cust).
+		Scan(&thread, &last, &lastText, &lastSealed))
+	if last != "card:loc" || lastText != "" || a.LastWords(ctx, "chat_threads", thread, lastText, lastSealed) != "Greenbelt 5" {
 		t.Fatalf("the store's list: %s %q", last, lastText)
+	}
+	// the location itself is kept sealed
+	var kept []byte
+	noErr(t, a.DB.QueryRow(ctx, `SELECT sealed FROM chat_locations WHERE id=$1`, id).Scan(&kept))
+	if len(kept) == 0 || strings.Contains(string(kept), "Greenbelt") || strings.Contains(string(kept), "14.556") {
+		t.Fatalf("the location is kept as it was sent: %q", kept)
 	}
 	// nobody else sends it: not another customer, not the store, not to the platform
 	_, err = chatCards(t, fmt.Sprintf("c_%d", someone), bIM, card, "")
@@ -170,15 +188,14 @@ func TestStoreChatLocation(t *testing.T) {
 	_, err = a.DB.Exec(ctx, `UPDATE chat_threads SET last_at = now() - interval '31 days' WHERE branch_id=$1 AND customer_id=$2`, s.branchID, cust)
 	noErr(t, err)
 	noErr(t, a.Cleanup(ctx))
-	noErr(t, a.DB.QueryRow(ctx, `SELECT last_text FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, s.branchID, cust).Scan(&lastText))
-	if lastText != "" {
+	noErr(t, a.DB.QueryRow(ctx, `SELECT last_text, last_sealed FROM chat_threads WHERE branch_id=$1 AND customer_id=$2`, s.branchID, cust).
+		Scan(&lastText, &lastSealed))
+	if lastText != "" || lastSealed != nil {
 		t.Fatalf("the store's list still names the place: %q", lastText)
 	}
-	var name string
-	var lat *float64
-	noErr(t, a.DB.QueryRow(ctx, `SELECT lat, name FROM chat_locations WHERE id=$1`, id).Scan(&lat, &name))
-	if lat != nil || name != "" {
-		t.Fatalf("not cleared: %v %q", lat, name)
+	noErr(t, a.DB.QueryRow(ctx, `SELECT sealed FROM chat_locations WHERE id=$1`, id).Scan(&kept))
+	if kept != nil {
+		t.Fatalf("not cleared: %q", kept)
 	}
 	vs, err := a.CardViews(ctx, app.CardViewer{Kind: "store", BranchID: s.branchID}, card, "zh")
 	noErr(t, err)

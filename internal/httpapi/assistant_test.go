@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -53,22 +54,9 @@ func assistDue(t *testing.T) {
 // talk is sayEx with the sender's own message id, as the chat pages send it.
 func talk(t *testing.T, from, to, text, ex, clientID string) string {
 	t.Helper()
-	msgSeq++
 	time.Sleep(3 * time.Millisecond)
 	content, _ := json.Marshal(map[string]string{"content": text})
-	body := map[string]any{"sendID": from, "recvID": to, "contentType": 101, "sessionType": 1, "content": string(content),
-		"serverMsgID": fmt.Sprintf("a-%d-%d", time.Now().UnixNano(), msgSeq), "clientMsgID": clientID, "sendTime": time.Now().UnixMilli()}
-	if ex != "" {
-		body["ex"] = ex
-	}
-	_, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body)
-	if out["nextCode"].(float64) != 0 {
-		return out["errMsg"].(string)
-	}
-	if st, out := hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body); st != 200 {
-		t.Fatalf("after hook: %d %v", st, out)
-	}
-	return ""
+	return deliver(t, from, to, 101, string(content), ex, clientID)
 }
 
 type assistCaseRow struct {
@@ -94,7 +82,11 @@ func caseOf(t *testing.T, kind string, thread int64) *assistCaseRow {
 	if err != nil {
 		return nil
 	}
-	_ = json.Unmarshal(fields, &c.fields)
+	// kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	if bytes.Contains(fields, []byte(`"key"`)) {
+		t.Fatalf("the need of case %d is kept as it is: %s", c.id, fields)
+	}
+	_ = json.Unmarshal(a.OpenAssistCase(context.Background(), "fields", c.id, fields), &c.fields)
 	return c
 }
 
@@ -108,7 +100,7 @@ func threadOf(t *testing.T, branchID, customerID int64) int64 {
 }
 
 // botSays is what the assistant sent last, and its extra.
-func botSays(t *testing.T, im *fakeIM, from, to string) (int, map[string]any) {
+func botSays(t *testing.T, im *sentLog, from, to string) (int, map[string]any) {
 	t.Helper()
 	n := 0
 	var last map[string]any
@@ -133,17 +125,16 @@ func lastBotText(t *testing.T, kind string, thread int64) string {
 	if kind == "support" {
 		table = "support_messages"
 	}
-	var body string
-	_ = a.DB.QueryRow(context.Background(), `SELECT body FROM `+table+` WHERE thread_id=$1 AND bot ORDER BY id DESC LIMIT 1`, thread).Scan(&body)
-	return body
+	var id int64
+	_ = a.DB.QueryRow(context.Background(), `SELECT id FROM `+table+` WHERE thread_id=$1 AND bot ORDER BY id DESC LIMIT 1`, thread).Scan(&id)
+	words, _ := a.MessageWords(context.Background(), table, id)
+	return words
 }
 
 func TestAssistantStore(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner, cashier := login(t, f.owner), login(t, f.cashier)
@@ -220,7 +211,7 @@ func TestAssistantStore(t *testing.T) {
 		t.Fatalf("usage: %s %s %d %d %q %d", feature, refKind, refID, refItem, detail, branch)
 	}
 
-	// the assistant's own message goes through the chat server's callback;
+	// the assistant's own message passes the checks (it went out so);
 	// its ex on another text, to another customer, is refused
 	// (CODEX_REVIEW_979ad91 M10): the store's staff see the ex of every
 	// message the store's account sends
@@ -508,9 +499,7 @@ func TestAssistantStore(t *testing.T) {
 func TestAssistantSweepAndSupport(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	bIM := "b_" + fmt.Sprint(f.branchID)

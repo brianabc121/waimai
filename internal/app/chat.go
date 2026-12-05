@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,14 +13,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Chat between a customer and a store (docs/CHAT_DESIGN.md). The browsers
-// talk to OpenIM directly. This file is everything around that: who may sign
-// in to it as whom, the rules OpenIM asks about before it passes a message
-// on, and the copy of each message that the lists, the unread badges and the
+// Chat between a customer and a store (docs/CHAT_DESIGN.md). The pages send
+// and read through this system's API (chat_engine.go). This file is who may
+// chat as whom, the rules a message is checked against before it goes out,
+// and the copy of each message that the lists, the unread badges and the
 // platform's "all conversations" page read.
 
 var (
-	ErrChatOff     = Err(http.StatusServiceUnavailable, "CHAT_OFF", "chat is not available")
 	errChatClosed  = Err(http.StatusForbidden, "CHAT_CLOSED", "this store's chat is closed")
 	errChatMuted   = Err(http.StatusForbidden, "CHAT_MUTED", "you cannot send messages")
 	errChatNoOrder = Err(http.StatusForbidden, "CHAT_NO_ORDER", "a store can only write to a customer who ordered in the last 7 days")
@@ -38,9 +36,9 @@ const (
 	chatPreview   = 120
 )
 
-// OpenIM's message types that this system lets through.
-// OpenIM's numbers for a text and for a message whose content is this
-// system's own (a picture or an order card, see chatCard).
+// The numbers the pages know a text by and a message whose content is one
+// of this system's cards (a picture, an order, see chatCard): those the
+// OpenIM server used, kept when it went.
 const (
 	imText   = 101
 	imCustom = 110
@@ -77,20 +75,9 @@ func imParty(userID string) (kind string, id int64) {
 	return "", 0
 }
 
-// ChatOn reports whether the store chats work: with this system as the
-// engine (chat_engine.go), or a chat server configured.
-func (a *App) ChatOn() bool { return a.im() != nil }
-
-// ChatLogin is what a browser needs to sign in to the chat server.
+// ChatLogin is what a page needs to chat as an account.
 type ChatLogin struct {
-	UserID     string `json:"user_id"`
-	Token      string `json:"token"`
-	WSURL      string `json:"ws_url"`
-	APIURL     string `json:"api_url"`
-	PlatformID int    `json:"platform_id"`
-	// Engine "own": no chat server to sign in to; the pages read and send
-	// through this system's API (chat_engine.go)
-	Engine string `json:"engine,omitempty"`
+	UserID string `json:"user_id"`
 	// what the pages may record (chat_media.go): voice messages; videos
 	// too where there is an object store
 	Voice bool `json:"voice,omitempty"`
@@ -99,80 +86,14 @@ type ChatLogin struct {
 	Translate bool `json:"translate,omitempty"`
 }
 
-// chatAccount makes sure the account exists in OpenIM. nickname is what
-// OpenIM shows other parties: a store's name, and no more than "customer" for
-// a customer (OpenIM refuses an empty one).
-func (a *App) chatAccount(ctx context.Context, userID, nickname string) error {
-	if a.ChatOwn() {
-		return nil // no accounts; nor is it remembered, for when OpenIM is chosen again
-	}
-	if a.IM == nil {
-		return ErrChatOff
-	}
-	// Remembered by this process only, not in the database: a chat server
-	// that was set up afresh (its data volumes removed) knows nobody, and
-	// the accounts are made again after the api restarts.
-	if _, known := a.chatKnown.Load(userID); known {
-		return nil
-	}
-	if err := a.IM.EnsureUser(ctx, userID, nickname); err != nil {
-		return chatDown(err)
-	}
-	a.chatKnown.Store(userID, true)
-	return nil
+// chatLogin is what a page chatting as userID may do.
+func (a *App) chatLogin(userID string) *ChatLogin {
+	voice, video := a.ChatMediaOn()
+	return &ChatLogin{UserID: userID, Voice: voice, Video: video, Translate: a.translator() != nil}
 }
 
-func (a *App) customerAccount(ctx context.Context, customerID int64) error {
-	return a.chatAccount(ctx, customerIM(customerID), "customer")
-}
-
-func (a *App) storeAccount(ctx context.Context, branchID int64) error {
-	var name string
-	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
-		return err
-	}
-	return a.chatAccount(ctx, branchIM(branchID), name)
-}
-
-// chatLogin returns a token for an account that exists.
-func (a *App) chatLogin(ctx context.Context, userID string) (*ChatLogin, error) {
-	if a.ChatOwn() {
-		voice, video := a.ChatMediaOn()
-		return &ChatLogin{UserID: userID, Engine: chatOwn, Voice: voice, Video: video, Translate: a.translator() != nil}, nil
-	}
-	token, err := a.IM.UserToken(ctx, userID)
-	if err != nil {
-		return nil, chatDown(err)
-	}
-	return &ChatLogin{UserID: userID, Token: token, WSURL: a.base.OpenIMPublicWS, APIURL: a.base.OpenIMPublicAPI, PlatformID: imPlatformWeb}, nil
-}
-
-func chatDown(err error) error {
-	return Err(http.StatusBadGateway, "CHAT_DOWN", "the chat server did not answer: "+err.Error())
-}
-
-func (a *App) CustomerChatLogin(ctx context.Context, customerID int64) (*ChatLogin, error) {
-	if err := a.customerAccount(ctx, customerID); err != nil {
-		return nil, err
-	}
-	return a.chatLogin(ctx, customerIM(customerID))
-}
-
-// chatAccessChanged is called after someone lost access to a store's
-// conversations (disabled, removed, another role, the role's permissions
-// changed). The store's front desk shares one chat account, so the tokens
-// already handed out are ended; pages of people who may still chat sign in
-// again by themselves, the others are refused (CODE_REVIEW_FIX_PLAN H06).
-func (a *App) chatAccessChanged(ctx context.Context, branchID int64) {
-	if a.IM == nil || a.ChatOwn() {
-		return // with this system as the engine, every page's request is checked anyway
-	}
-	if err := a.IM.Logout(ctx, branchIM(branchID)); err != nil {
-		log.Printf("chat: sign out store %d after an access change: %v", branchID, err)
-	}
-	if err := a.IM.Logout(ctx, deskIM(branchID)); err != nil {
-		log.Printf("chat: sign out store %d's platform messages after an access change: %v", branchID, err)
-	}
+func (a *App) CustomerChatLogin(customerID int64) *ChatLogin {
+	return a.chatLogin(customerIM(customerID))
 }
 
 // chatBrandOf is the brand of the store's conversation with a customer, the
@@ -199,24 +120,10 @@ func (a *App) ChatInBrands(ctx context.Context, branchID, customerID int64, bran
 	return ok, err
 }
 
-// errChatBrandsOpenIM: with OpenIM as the engine the store's desk is one
-// account that reads and writes every conversation of the store; one who
-// works on some brands only would get the others' too (review 2e50bcc H02).
-// This system's own engine checks each conversation, so the platform
-// switches to it for brand-limited staff.
-var errChatBrandsOpenIM = Err(http.StatusForbidden, "CHAT_BRANDS_OPENIM",
-	"you work on some brands only: customer messages need this system's own chat engine; ask the platform to switch to it")
-
-// StoreChatLogin signs the store's desk in. allBrands: the person works on
-// every brand of the store.
-func (a *App) StoreChatLogin(ctx context.Context, branchID int64, allBrands bool) (*ChatLogin, error) {
-	if err := a.storeAccount(ctx, branchID); err != nil {
-		return nil, err
-	}
-	if !allBrands && !a.ChatOwn() {
-		return nil, errChatBrandsOpenIM
-	}
-	return a.chatLogin(ctx, branchIM(branchID))
+// StoreChatLogin is the store's desk. Every request of the page is checked
+// against the person's brands (review 2e50bcc H02).
+func (a *App) StoreChatLogin(branchID int64) *ChatLogin {
+	return a.chatLogin(branchIM(branchID))
 }
 
 // ---- lists ----
@@ -239,7 +146,7 @@ type ChatThread struct {
 	CustomerID int64      `json:"customer_id,omitempty"`
 	Customer   string     `json:"customer,omitempty"`
 	PhoneTail  string     `json:"phone_tail,omitempty"`
-	Peer       string     `json:"peer"` // the other side's OpenIM account
+	Peer       string     `json:"peer"` // the other side's account (c_1, b_2)
 	LastKind   string     `json:"last_kind"`
 	LastText   string     `json:"last_text"`
 	LastSender string     `json:"last_sender"`
@@ -285,7 +192,7 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 	rows, err := a.DB.Query(ctx, `SELECT t.id, t.branch_id, CASE WHEN tb.is_main IS NOT FALSE THEN b.slug ELSE tb.slug END,
 			CASE WHEN tb.is_main IS NOT FALSE THEN b.name ELSE tb.name END, t.last_kind, t.last_text, t.last_sender, t.last_at,
 			t.customer_unread, t.msg_count, t.store_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status, COALESCE(tb.id, 0),
-			t.last_promo AND t.last_sender = 'store'
+			t.last_promo AND t.last_sender = 'store', t.last_sealed
 		FROM chat_threads t JOIN branches b ON b.id=t.branch_id `+threadBrand+` `+activeOrder+`
 		WHERE t.customer_id=$1 AND b.deleted_at IS NULL AND (t.customer_hidden_at IS NULL OR t.last_at > t.customer_hidden_at)
 		ORDER BY t.last_at DESC LIMIT 200`, customerID)
@@ -298,10 +205,12 @@ func (a *App) CustomerChats(ctx context.Context, customerID int64) ([]ChatThread
 		var t ChatThread
 		var oid *int64
 		var no, acc, ful *string
+		var sealed []byte
 		if err := rows.Scan(&t.ID, &t.BranchID, &t.Slug, &t.StoreName, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo); err != nil {
+			&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.Promo, &sealed); err != nil {
 			return nil, err
 		}
+		t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 		t.Peer, t.Order = branchIM(t.BranchID), orderTag(oid, no, acc, ful)
 		out = append(out, t)
 	}
@@ -344,19 +253,21 @@ type ChatFilter struct {
 	Page
 }
 
-func scanStoreThread(rows pgx.Rows) (ChatThread, error) {
+func (a *App) scanStoreThread(ctx context.Context, rows pgx.Rows) (ChatThread, error) {
 	var t ChatThread
 	var oid *int64
 	var no, acc, ful *string
+	var sealed []byte
 	err := rows.Scan(&t.ID, &t.BranchID, &t.CustomerID, &t.Customer, &t.PhoneTail, &t.LastKind, &t.LastText, &t.LastSender, &t.LastAt,
-		&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor)
+		&t.Unread, &t.Count, &t.PeerReadAt, &oid, &no, &acc, &ful, &t.BrandID, &t.BrandName, &t.BrandColor, &sealed)
+	t.LastText = a.lastWords(ctx, "chat_threads", t.ID, t.LastText, sealed)
 	t.Peer, t.Order = customerIM(t.CustomerID), orderTag(oid, no, acc, ful)
 	return t, err
 }
 
 const storeThreadCols = `t.id, t.branch_id, t.customer_id, ` + customerName + `, right(c.phone, 4), t.last_kind, t.last_text,
 	t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at, ao.id, ao.public_no, ao.acceptance_status, ao.fulfillment_status,
-	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')`
+	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
 
 // StoreChats lists a store's conversations: the ones with an open order
 // first, then the latest.
@@ -386,7 +297,7 @@ func (a *App) StoreChats(ctx context.Context, branchID int64, f ChatFilter) ([]C
 	defer rows.Close()
 	out := []ChatThread{}
 	for rows.Next() {
-		t, err := scanStoreThread(rows)
+		t, err := a.scanStoreThread(ctx, rows)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -526,10 +437,6 @@ func (a *App) CustomerChat(ctx context.Context, customerID int64, slug string) (
 	for i := range out.Orders {
 		out.Orders[i].Token = a.orderToken(out.Orders[i].nonce)
 	}
-	// the store may never have opened its chat: its account must exist to be written to
-	if err := a.storeAccount(ctx, b.ID); err != nil {
-		return nil, err
-	}
 	err = a.DB.QueryRow(ctx, `SELECT id, store_read_at, customer_quiet OR EXISTS (SELECT 1 FROM inbox_prefs p
 			WHERE p.customer_id=t.customer_id AND p.kind='store' AND p.conv_id=t.id AND p.muted_until > now()), customer_unread
 		FROM chat_threads t WHERE customer_id=$1 AND branch_id=$2`, customerID, b.ID).
@@ -570,19 +477,18 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64) (*S
 	}
 	out.BranchID, out.CustomerID, out.Peer = branchID, customerID, customerIM(customerID)
 	out.Phone, out.PhoneTail = "•••• "+last4(phone), last4(phone)
+	var lastSealed []byte
 	err = a.DB.QueryRow(ctx, `SELECT t.id, t.last_kind, t.last_text, t.last_sender, t.last_at, t.store_unread, t.msg_count, t.customer_read_at,
-			COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')
+			COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed
 		FROM chat_threads t `+threadBrand+` WHERE t.branch_id=$1 AND t.customer_id=$2`, branchID, customerID).
 		Scan(&out.ID, &out.LastKind, &out.LastText, &out.LastSender, &out.LastAt, &out.Unread, &out.Count, &out.PeerReadAt,
-			&out.BrandID, &out.BrandName, &out.BrandColor)
+			&out.BrandID, &out.BrandName, &out.BrandColor, &lastSealed)
 	if err != nil && !isNoRows(err) {
 		return nil, err
 	}
+	out.LastText = a.lastWords(ctx, "chat_threads", out.ID, out.LastText, lastSealed)
 	if out.ID == 0 && out.Total == 0 {
 		return nil, ErrNotFound // neither talked nor ordered here: not this store's customer
-	}
-	if err := a.customerAccount(ctx, customerID); err != nil {
-		return nil, err
 	}
 	if out.Orders, err = chatOrders(ctx, a.DB, branchID, customerID, chatOrdersShown); err != nil {
 		return nil, err
@@ -597,7 +503,7 @@ func (a *App) StoreChatWith(ctx context.Context, branchID, customerID int64) (*S
 }
 
 // ReadChat marks a conversation read by one side ("customer" or "store") and
-// tells the store's screens and the chat server.
+// tells the store's screens and the other side's pages.
 func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID int64) error {
 	col := "customer"
 	if side == "store" {
@@ -608,23 +514,20 @@ func (a *App) ReadChat(ctx context.Context, side string, branchID, customerID in
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	// the engine tells the other side's open pages, which then show "read"
-	if im := a.im(); im != nil {
-		me, peer := customerIM(customerID), branchIM(branchID)
-		if side == "store" {
-			me, peer = peer, me
-		}
-		if err := im.MarkRead(ctx, me, peer); err != nil {
-			log.Printf("chat: mark read %s: %v", me, err)
-		}
+	// the other side's open pages then show "read"
+	me, peer := customerIM(customerID), branchIM(branchID)
+	if side == "store" {
+		me, peer = peer, me
 	}
+	a.tellChat(ctx, peer, me, true)
 	return notify(ctx, a.DB, Event{BranchID: branchID})
 }
 
-// ---- OpenIM's callbacks ----
+// ---- checking and keeping a message ----
 
-// ChatHook is the part of a callback's body this system reads.
-type ChatHook struct {
+// ChatIn is a message on its way: from a page (ChatSend) or from this
+// system itself (sendText).
+type ChatIn struct {
 	SendID      string `json:"sendID"`
 	RecvID      string `json:"recvID"`
 	ContentType int    `json:"contentType"`
@@ -636,7 +539,7 @@ type ChatHook struct {
 	SendTime    int64  `json:"sendTime"`
 }
 
-// chatMsg is a callback's message once it is understood.
+// chatMsg is a message once it is understood.
 type chatMsg struct {
 	sender     string // customer or store
 	customerID int64
@@ -668,7 +571,7 @@ type chatMsg struct {
 
 // read works out who is writing to whom and what. Only a customer and a store
 // can talk, one to one, in the kinds of message this system knows.
-func (h *ChatHook) read() (*chatMsg, error) {
+func (h *ChatIn) read() (*chatMsg, error) {
 	fromKind, fromID := imParty(h.SendID)
 	toKind, toID := imParty(h.RecvID)
 	m := &chatMsg{sender: fromKind}
@@ -711,7 +614,7 @@ func (h *ChatHook) read() (*chatMsg, error) {
 }
 
 // readChat is read, with the assistant's signature checked.
-func (a *App) readChat(h *ChatHook) (*chatMsg, error) {
+func (a *App) readChat(h *ChatIn) (*chatMsg, error) {
 	m, err := h.read()
 	if err != nil {
 		return nil, err
@@ -729,7 +632,7 @@ func (a *App) readChat(h *ChatHook) (*chatMsg, error) {
 }
 
 // content reads what a message carries: a text, a picture's token or an order.
-func (h *ChatHook) content() (kind, body string, orderID int64, err error) {
+func (h *ChatIn) content() (kind, body string, orderID int64, err error) {
 	switch h.ContentType {
 	case imText:
 		var c struct {
@@ -778,11 +681,11 @@ func (h *ChatHook) content() (kind, body string, orderID int64, err error) {
 	return "", "", 0, ErrValidation("this kind of message is not supported")
 }
 
-// ChatBeforeSend answers OpenIM's question "may this message go out?". An
-// error is the reason it may not.
-func (a *App) ChatBeforeSend(ctx context.Context, h ChatHook) error {
+// chatCheck answers "may this message go out?". An error is the reason it
+// may not.
+func (a *App) chatCheck(ctx context.Context, h ChatIn) error {
 	if h.support() {
-		return a.supportBeforeSend(ctx, h)
+		return a.supportCheck(ctx, h)
 	}
 	m, err := a.readChat(&h)
 	if err != nil {
@@ -934,12 +837,12 @@ func preview(kind, body string) string {
 	return body
 }
 
-// ChatAfterSend keeps this system's copy of a message OpenIM has passed on.
-// A callback that comes twice is stored once.
-func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
+// chatKeep keeps a message that passed chatCheck. One that comes twice is
+// stored once.
+func (a *App) chatKeep(ctx context.Context, h ChatIn) error {
 	typingSent(h.SendID, h.RecvID)
 	if h.support() {
-		return a.supportAfterSend(ctx, h)
+		return a.supportKeep(ctx, h)
 	}
 	m, err := a.readChat(&h)
 	if err != nil || m.bot {
@@ -1009,13 +912,20 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 		if m.orderID != 0 {
 			order = &m.orderID
 		}
-		var msgID int64
-		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
-				client_msg_id, assist_act, promo, ex, reply_to)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
-				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1))
-			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, m.body, order, h.ServerMsgID, at, brand,
-			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo).Scan(&msgID)
+		msgID, err := nextID(ctx, tx, "chat_messages")
+		if err != nil {
+			return err
+		}
+		body, sealed, err := a.keptWords(ctx, "chat_messages", msgID, m.kind, m.body)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO chat_messages (id, thread_id, sender, staff_user_id, kind, body, order_id, im_msg_id, sent_at, brand_id,
+				client_msg_id, assist_act, promo, ex, reply_to, sealed, has_link)
+			VALUES ($15, $1,$2,$3,$4,$5,$6,$7,$8, COALESCE(NULLIF($9::bigint, 0), (SELECT brand_id FROM chat_threads WHERE id=$1)), $10, $11, $12, $13,
+				(SELECT x.id FROM chat_messages x WHERE x.thread_id=$1 AND $14 <> '' AND (x.client_msg_id=$14 OR x.im_msg_id=$14) LIMIT 1), $16, $17)
+			ON CONFLICT (im_msg_id) DO NOTHING RETURNING id`, threadID, m.sender, staff, m.kind, body, order, h.ServerMsgID, at, brand,
+			h.ClientMsgID, m.act, m.promo, keptEx(h.Ex), m.replyTo, msgID, sealed, sealsWords(m.kind) && hasLink(m.body)).Scan(&msgID)
 		if isNoRows(err) {
 			return nil
 		}
@@ -1079,9 +989,13 @@ func (a *App) ChatAfterSend(ctx context.Context, h ChatHook) error {
 			unread += `, customer_said_at = GREATEST(COALESCE(customer_said_at, $5), $5)`
 		}
 		var storeUnread, customerUnread int
+		keptText, lastSealed, err := a.keptLast(ctx, "chat_threads", threadID, lastKind, lastText)
+		if err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind=$2, last_text=$3, last_sender=$4, last_at=$5, last_promo=$6,
-			msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
-			threadID, lastKind, lastText, m.sender, at, m.promo).Scan(&storeUnread, &customerUnread); err != nil {
+			last_sealed=$7, msg_count = msg_count + 1, `+unread+` WHERE id=$1 RETURNING store_unread, customer_unread`,
+			threadID, lastKind, keptText, m.sender, at, m.promo, lastSealed).Scan(&storeUnread, &customerUnread); err != nil {
 			return err
 		}
 		// the other side's first unread message: remind them in a while if it
@@ -1133,24 +1047,27 @@ const adminChatCols = `t.id, t.branch_id, b.slug, b.name, m.name, t.customer_id,
 	c.chat_muted_at IS NOT NULL, b.chat_enabled,
 	(SELECT count(*) FROM chat_reports r WHERE r.thread_id=t.id AND r.resolved_at IS NULL),
 	EXISTS (SELECT 1 FROM chat_blocks k WHERE k.branch_id=t.branch_id AND k.customer_id=t.customer_id),
-	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, '')`
+	COALESCE(tb.id, 0), COALESCE(tb.name, ''), COALESCE(tb.color, ''), t.last_sealed`
 
 const adminChatFrom = ` FROM chat_threads t JOIN customers c ON c.id=t.customer_id JOIN branches b ON b.id=t.branch_id
 	JOIN merchants m ON m.id=b.merchant_id ` + threadBrand + ` ` + activeOrder
 
-func scanAdminChat(row interface{ Scan(...any) error }) (AdminChatRow, error) {
+func (a *App) scanAdminChat(ctx context.Context, row interface{ Scan(...any) error }) (AdminChatRow, error) {
 	var r AdminChatRow
 	var oid *int64
 	var no, acc, ful *string
+	var sealed []byte
 	err := row.Scan(&r.ID, &r.BranchID, &r.Slug, &r.StoreName, &r.Merchant, &r.CustomerID, &r.Customer, &r.Phone, &r.LastKind, &r.LastText,
 		&r.LastSender, &r.LastAt, &r.Count, &oid, &no, &acc, &ful, &r.Muted, &r.ChatEnabled, &r.Reports, &r.Blocked,
-		&r.BrandID, &r.BrandName, &r.BrandColor)
+		&r.BrandID, &r.BrandName, &r.BrandColor, &sealed)
+	r.LastText = a.lastWords(ctx, "chat_threads", r.ID, r.LastText, sealed)
 	r.PhoneTail, r.Order = last4(r.Phone), orderTag(oid, no, acc, ful)
 	return r, err
 }
 
 // AdminChats lists every conversation on the platform, latest first. q looks
-// in store names, customer phones, order numbers and the messages themselves.
+// in store and brand names, customers' names and phones, and order numbers:
+// the messages are sealed, so not in them (docs/SECURITY_DESIGN.md Q6).
 func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, error) {
 	where, args := `true`, []any{}
 	if f.BranchID != 0 {
@@ -1167,8 +1084,8 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 		args = append(args, like(q))
 		n := len(args)
 		where += fmt.Sprintf(` AND (b.name ILIKE $%d OR tb.name ILIKE $%d OR c.phone ILIKE $%d OR %s ILIKE $%d
-			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d)
-			OR EXISTS (SELECT 1 FROM chat_messages cm WHERE cm.thread_id=t.id AND cm.body ILIKE $%d))`, n, n, n, customerName, n, n, n)
+			OR EXISTS (SELECT 1 FROM orders o WHERE o.branch_id=t.branch_id AND o.customer_id=t.customer_id AND o.public_no ILIKE $%d))`,
+			n, n, n, customerName, n, n)
 	}
 	out := &AdminChatList{Chats: []AdminChatRow{}}
 	if err := a.DB.QueryRow(ctx, `SELECT count(*)`+adminChatFrom+` WHERE `+where, args...).Scan(&out.Total); err != nil {
@@ -1187,7 +1104,7 @@ func (a *App) AdminChats(ctx context.Context, f ChatFilter) (*AdminChatList, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		r, err := scanAdminChat(rows)
+		r, err := a.scanAdminChat(ctx, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1243,7 +1160,7 @@ const adminChatPage = 200
 // AdminChat opens one conversation for the platform, read-only, and writes
 // down who looked. before pages back through older messages.
 func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64) (*AdminChat, error) {
-	row, err := scanAdminChat(a.DB.QueryRow(ctx, `SELECT `+adminChatCols+adminChatFrom+` WHERE t.id=$1`, id))
+	row, err := a.scanAdminChat(ctx, a.DB.QueryRow(ctx, `SELECT `+adminChatCols+adminChatFrom+` WHERE t.id=$1`, id))
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -1259,7 +1176,7 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	}
 	rows, err := a.DB.Query(ctx, `SELECT m.id, m.sender, COALESCE(NULLIF(u.display_name,''), u.username, ''), m.kind, m.body,
 			COALESCE(o.public_no, ''), m.sent_at, CASE WHEN m.sender = 'customer' THEN COALESCE(mb.name, '') ELSE '' END,
-			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL
+			m.bot, COALESCE(m.assist_case_id, 0), COALESCE(m.client_msg_id, ''), m.recalled_at IS NOT NULL, m.sealed
 		FROM chat_messages m LEFT JOIN users u ON u.id=m.staff_user_id LEFT JOIN orders o ON o.id=m.order_id
 			LEFT JOIN brands mb ON mb.id=m.brand_id
 		WHERE m.thread_id=$1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3`, id, before, adminChatPage)
@@ -1269,9 +1186,11 @@ func (a *App) AdminChat(ctx context.Context, actor AdminActor, id, before int64)
 	defer rows.Close()
 	for rows.Next() {
 		var l ChatLine
-		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&l.ID, &l.Sender, &l.Staff, &l.Kind, &l.Body, &l.OrderNo, &l.SentAt, &l.Brand, &l.Bot, &l.Case, &l.Msg, &l.Recalled, &sealed); err != nil {
 			return nil, err
 		}
+		l.Body = a.words(ctx, "chat_messages", l.ID, l.Body, sealed)
 		switch l.Kind {
 		case "image":
 			l.Body = chatImagePath + l.Body

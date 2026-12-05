@@ -27,17 +27,12 @@ func (t *tagTranslator) Translate(_ context.Context, _, to string, texts []strin
 // a page that asks for none get none.
 func TestChatTranslate(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
 	cust, admin := verifiedCustomer(t), adminClient(t)
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	keepIntegrations(t)
-	set("own")
 	ctx := context.Background()
 	// jobs waiting from before (a new store's catalog translation) go first, so
 	// that what the translator is asked below is this test's alone
@@ -47,7 +42,7 @@ func TestChatTranslate(t *testing.T) {
 	tr := &tagTranslator{}
 	was := a.Translator
 	a.Translator = tr
-	t.Cleanup(func() { a.Translator = was; set("") })
+	t.Cleanup(func() { a.Translator = was })
 	mine := "/customer/im/" + bIM + "/messages"
 	desk := "/merchant/branches/" + bid + "/im/" + cIM + "/messages"
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["translate"] != true {
@@ -149,23 +144,18 @@ func (downTranslator) Translate(context.Context, string, string, []string) ([]st
 // no longer "being translated": tapping "translate" orders it again.
 func TestChatTranslateGivesUp(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
-	cust, admin := verifiedCustomer(t), adminClient(t)
+	cust := verifiedCustomer(t)
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	keepIntegrations(t)
-	set("own")
 	ctx := context.Background()
 	if err := a.RunJobs(ctx); err != nil {
 		t.Fatal(err)
 	}
 	was := a.Translator
 	a.Translator = downTranslator{}
-	t.Cleanup(func() { a.Translator = was; set("") })
+	t.Cleanup(func() { a.Translator = was })
 	desk := "/merchant/branches/" + bid + "/im/" + fmt.Sprintf("c_%d", custID) + "/messages"
 	cust.want(200, "", "POST", "/customer/im/b_"+bid+"/messages?lang=zh", map[string]any{"text": "能开发票吗", "client_id": "g1"})
 	kept := func() string {

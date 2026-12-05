@@ -130,7 +130,7 @@ const (
 	skipDay       = "day"        // they had the day's offers from all stores
 	skipQuota     = "quota"      // the store's number for today is used up
 	skipClosed    = "closed"     // the store's chat was closed meanwhile
-	skipSend      = "send"       // the chat server did not take it
+	skipSend      = "send"       // it did not go out
 	skipCard      = "card"       // the card cannot be sent any more
 )
 
@@ -230,7 +230,7 @@ var (
 )
 
 // promoAllowed is the check of a card message a member of staff sends in a
-// conversation (ChatBeforeSend): outside the window an offer must keep to
+// conversation (chatCheck): outside the window an offer must keep to
 // the limits. It reports whether the message is one of the store's offers.
 func (a *App) promoAllowed(ctx context.Context, branchID, customerID int64, refs []CardRef) (bool, error) {
 	if !promoCards(refs) {
@@ -264,8 +264,7 @@ func (a *App) promoAllowed(ctx context.Context, branchID, customerID int64, refs
 // ---- the server's own messages (§11.3) ----
 
 // cardSendEx travels with a message this system sends for a sending: the
-// chat server's callbacks know it by the signature, which covers what the
-// message says.
+// checks know it by the signature, which covers what the message says.
 type cardSendEx struct {
 	Send  int64  `json:"send"`
 	UID   int64  `json:"uid,omitempty"` // the member of staff who sent it
@@ -583,7 +582,7 @@ func (a *App) SendCards(ctx context.Context, branchID, userID int64, canTarget b
 	if err := a.DB.QueryRow(ctx, `SELECT chat_enabled AND deleted_at IS NULL FROM branches WHERE id=$1`, branchID).Scan(&enabled); err != nil {
 		return nil, err
 	}
-	if !enabled || a.im() == nil {
+	if !enabled {
 		return nil, errChatClosed
 	}
 	set, err := readCardSendSettings(ctx, a.DB)
@@ -922,7 +921,7 @@ func (a *App) cardSendChunk(ctx context.Context, s *cardSend, set *CardSendSetti
 		if err := a.DB.QueryRow(ctx, `SELECT chat_enabled AND deleted_at IS NULL FROM branches WHERE id=$1`, s.BranchID).Scan(&enabled); err != nil {
 			return err
 		}
-		// the cards still sendable, and their names for the chat server's notices
+		// the cards still sendable, and their names (the pages do not show them)
 		cardOK := a.checkCards(ctx, a.DB, cardScope{Sender: "store", BranchID: s.BranchID}, s.Refs) == nil
 		names := []map[string]string{}
 		if vs, err := a.CardViews(ctx, CardViewer{Kind: "store", BranchID: s.BranchID}, s.Refs, ""); err == nil {
@@ -935,17 +934,12 @@ func (a *App) cardSendChunk(ctx context.Context, s *cardSend, set *CardSendSetti
 			}
 		}
 		data := string(jsonOf(map[string]any{"t": "cards", "c": s.Refs, "s": names}))
-		if a.im() != nil && enabled && cardOK {
-			if err := a.storeAccount(ctx, s.BranchID); err != nil {
-				return chatDown(err)
-			}
-		}
 		for _, id := range ids {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			switch {
-			case a.im() == nil || !enabled:
+			case !enabled:
 				err = a.markCardTarget(ctx, s.ID, id, "skipped", skipClosed)
 			case !cardOK:
 				err = a.markCardTarget(ctx, s.ID, id, "skipped", skipCard)
@@ -971,8 +965,8 @@ func (a *App) markCardTarget(ctx context.Context, sendID, customerID int64, stat
 // cardSendTo sends a sending's cards, and its sentence, to one customer.
 // The limits are checked again first, under a lock on the customer, so that
 // nobody gets more than the limits allow while sendings run side by side;
-// the offer is counted before it is sent, and taken back if the chat server
-// does not take it. A customer gets a sending at most once.
+// the offer is counted before it is sent, and taken back if it does not go
+// out. A customer gets a sending at most once.
 func (a *App) cardSendTo(ctx context.Context, s *cardSend, set *CardSendSettings, customerID int64, data string) error {
 	var promo bool
 	var skip string
@@ -1024,11 +1018,7 @@ func (a *App) cardSendTo(ctx context.Context, s *cardSend, set *CardSendSettings
 		return err
 	}
 	from, to := branchIM(s.BranchID), customerIM(customerID)
-	err = a.customerAccount(ctx, customerID)
-	if err == nil {
-		err = a.im().SendCustom(ctx, from, to, data, a.signCardSend(s.ID, s.UserID, promo, from, to, "cards", cardsBody(s.Refs)))
-	}
-	if err != nil {
+	if err := a.sendCustom(ctx, from, to, data, a.signCardSend(s.ID, s.UserID, promo, from, to, "cards", cardsBody(s.Refs))); err != nil {
 		log.Printf("card send %d: customer %d: %v", s.ID, customerID, err)
 		return a.inTx(ctx, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `UPDATE card_send_targets SET status='failed', reason=$3, sent_at=NULL WHERE send_id=$1 AND customer_id=$2`,
@@ -1040,7 +1030,7 @@ func (a *App) cardSendTo(ctx context.Context, s *cardSend, set *CardSendSettings
 		})
 	}
 	if s.Note != "" {
-		if err := a.im().SendText(ctx, from, to, s.Note, a.signCardSend(s.ID, s.UserID, promo, from, to, "text", s.Note)); err != nil {
+		if err := a.sendText(ctx, from, to, s.Note, a.signCardSend(s.ID, s.UserID, promo, from, to, "text", s.Note)); err != nil {
 			log.Printf("card send %d: customer %d: the sentence: %v", s.ID, customerID, err)
 		}
 	}

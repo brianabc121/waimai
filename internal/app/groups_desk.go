@@ -110,7 +110,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		var it GroupDeskItem
 		if err := rows.Scan(&g.ID, &g.BranchID, &g.BrandID, &g.Name, &g.Intro, &g.Notice, &nc, &g.NoticeAt, &g.Welcome, &wc,
 			&g.Speak, &g.SlowSecs, &g.MutedUntil, &g.IsDefault, &g.Status, &g.DissolvedAt, &g.DissolvedNote, &g.PlatformStaffOnly,
-			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.StoreReadSeq, &g.CreatedAt,
+			&g.OffersPausedUntil, &g.PausedNote, &g.StaffOnlyNote, &g.Members, &g.LastSeq, &g.LastAt, &g.LastKind, &g.LastText, &g.lastSealed, &g.StoreReadSeq, &g.CreatedAt,
 			&g.Country, &g.Timezone, &it.Unread, &it.Ats, &it.Reports, &it.Code, &it.NewsOn); err != nil {
 			return nil, err
 		}
@@ -122,7 +122,7 @@ func (a *App) StoreGroups(ctx context.Context, branchID int64, u *User) (*GroupD
 		if g.allMuted() {
 			it.Muted = g.MutedUntil
 		}
-		it.LastKind, it.LastText, it.LastAt = g.LastKind, g.LastText, g.LastAt
+		it.LastKind, it.LastText, it.LastAt = g.LastKind, a.lastWords(ctx, "chat_groups", g.ID, g.LastText, g.lastSealed), g.LastAt
 		it.PlatformStaffOnly, it.PausedNote, it.DissolvedNote, it.CreatedAt = g.PlatformStaffOnly, g.PausedNote, g.DissolvedNote, g.CreatedAt
 		it.StaffOnlyNote = g.StaffOnlyNote
 		if g.offersPaused() {
@@ -555,14 +555,14 @@ func (a *App) StoreGroupMessages(ctx context.Context, branchID int64, u *User, i
 	var ms []*GroupMsg
 	more := false
 	if after > 0 {
-		ms, err = queryGroupMsgs(ctx, a.DB, cond+` AND m.seq > $2 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax), id, after)
+		ms, err = a.queryGroupMsgs(ctx, a.DB, cond+` AND m.seq > $2 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax), id, after)
 	} else {
 		args := []any{id}
 		if before > 0 {
 			cond += ` AND m.seq < $2`
 			args = append(args, before)
 		}
-		ms, err = queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
+		ms, err = a.queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
 		if len(ms) > groupPageSize {
 			more, ms = true, ms[:groupPageSize]
 		}

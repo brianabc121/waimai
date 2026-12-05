@@ -393,24 +393,49 @@ type ProfileCard struct {
 	version   int
 }
 
-const cardCols = `c.id, c.subject, c.name, c.answers, c.alerts, to_char(c.expires_on, 'YYYY-MM-DD'), c.consent_at, c.filled_by,
+const cardCols = `c.id, c.subject, c.name, c.sealed, to_char(c.expires_on, 'YYYY-MM-DD'), c.consent_at, c.filled_by,
 	c.updated_at, c.phone, c.branch_id, c.form_version`
 
-func scanCard(r pgx.Row, extra ...any) (*ProfileCard, error) {
-	c := &ProfileCard{}
-	var raw []byte
-	dest := append([]any{&c.ID, &c.Subject, &c.Name, &raw, &c.Alerts, &c.ExpiresOn, &c.ConsentAt, &c.FilledBy, &c.UpdatedAt,
-		&c.phone, &c.branchID, &c.version}, extra...)
-	if err := r.Scan(dest...); err != nil {
-		return nil, err
+// cardSealed is what a card keeps sealed with the form key: the answers,
+// and what needs care in them ("孕期", an allergy).
+type cardSealed struct {
+	Answers map[string]any `json:"answers"`
+	Alerts  []string       `json:"alerts"`
+}
+
+func cardWhat(id int64) string { return msgWhat("profile_cards", id) }
+
+func (a *App) sealCard(ctx context.Context, id int64, c cardSealed) ([]byte, error) {
+	raw, _ := json.Marshal(c)
+	return a.seal(ctx, "form", cardWhat(id), raw)
+}
+
+// openCard opens what a card keeps sealed: empty when there is nothing, or
+// it does not open.
+func (a *App) openCard(ctx context.Context, id int64, sealed []byte) cardSealed {
+	var c cardSealed
+	if len(sealed) > 0 {
+		_ = json.Unmarshal([]byte(a.openedOr(ctx, cardWhat(id), sealed)), &c)
 	}
-	_ = json.Unmarshal(raw, &c.Answers)
 	if c.Answers == nil {
 		c.Answers = map[string]any{}
 	}
 	if c.Alerts == nil {
 		c.Alerts = []string{}
 	}
+	return c
+}
+
+func (a *App) scanCard(ctx context.Context, r pgx.Row, extra ...any) (*ProfileCard, error) {
+	c := &ProfileCard{}
+	var sealed []byte
+	dest := append([]any{&c.ID, &c.Subject, &c.Name, &sealed, &c.ExpiresOn, &c.ConsentAt, &c.FilledBy, &c.UpdatedAt,
+		&c.phone, &c.branchID, &c.version}, extra...)
+	if err := r.Scan(dest...); err != nil {
+		return nil, err
+	}
+	kept := a.openCard(ctx, c.ID, sealed)
+	c.Answers, c.Alerts = kept.Answers, kept.Alerts
 	return c, nil
 }
 
@@ -550,7 +575,7 @@ func cleanAnswers(f *ProfileForm, in map[string]any, lang string) (map[string]an
 }
 
 // saveCard writes a card for a phone at a store (new when id is 0).
-func saveCard(ctx context.Context, tx pgx.Tx, branchID int64, phone string, id int64, in CardInput, by string) (int64, error) {
+func (a *App) saveCard(ctx context.Context, tx pgx.Tx, branchID int64, phone string, id int64, in CardInput, by string) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || len([]rune(in.Name)) > 30 {
 		return 0, ErrValidation("a card has a name of up to 30 characters")
@@ -573,21 +598,31 @@ func saveCard(ctx context.Context, tx pgx.Tx, branchID int64, phone string, id i
 	if f.Consent != "" && !in.Consent && by == "customer" && len(in.Answers) > 0 {
 		return 0, Err(http.StatusUnprocessableEntity, "CONSENT_NEEDED", "tick that you agree first")
 	}
-	raw, _ := json.Marshal(answers)
 	var consent *time.Time
 	if in.Consent {
 		now := time.Now()
 		consent = &now
 	}
-	if id == 0 {
-		err = tx.QueryRow(ctx, `INSERT INTO profile_cards (branch_id, phone, subject, name, form_version, answers, alerts, expires_on,
-			consent_at, filled_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10) RETURNING id`,
-			branchID, phone, in.Subject, in.Name, f.Version, raw, alerts, expires, consent, by).Scan(&id)
+	isNew := id == 0
+	if isNew {
+		if id, err = nextID(ctx, tx, "profile_cards"); err != nil {
+			return 0, err
+		}
+	}
+	// the answers and what needs care in them, sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	sealed, err := a.sealCard(ctx, id, cardSealed{Answers: answers, Alerts: alerts})
+	if err != nil {
+		return 0, err
+	}
+	if isNew {
+		_, err = tx.Exec(ctx, `INSERT INTO profile_cards (id, branch_id, phone, subject, name, form_version, sealed, expires_on,
+			consent_at, filled_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10)`,
+			id, branchID, phone, in.Subject, in.Name, f.Version, sealed, expires, consent, by)
 		return id, err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE profile_cards SET name=$4, form_version=$5, answers=$6, alerts=$7, expires_on=$8::date,
-		consent_at=COALESCE($9, consent_at), filled_by=$10, updated_at=now() WHERE id=$1 AND branch_id=$2 AND phone=$3 AND subject=$11`,
-		id, branchID, phone, in.Name, f.Version, raw, alerts, expires, consent, by, in.Subject)
+	tag, err := tx.Exec(ctx, `UPDATE profile_cards SET name=$4, form_version=$5, sealed=$6, expires_on=$7::date,
+		consent_at=COALESCE($8, consent_at), filled_by=$9, updated_at=now() WHERE id=$1 AND branch_id=$2 AND phone=$3 AND subject=$10`,
+		id, branchID, phone, in.Name, f.Version, sealed, expires, consent, by, in.Subject)
 	if err != nil {
 		return 0, err
 	}
@@ -733,7 +768,7 @@ func (a *App) storeCards(ctx context.Context, branchID int64, phone string) (*St
 		return nil, err
 	}
 	for rows.Next() {
-		c, err := scanCard(rows)
+		c, err := a.scanCard(ctx, rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -770,7 +805,7 @@ func (a *App) MyCards(ctx context.Context, customerID int64) ([]*ProfileCard, er
 	out := []*ProfileCard{}
 	for rows.Next() {
 		var store, slug string
-		c, err := scanCard(rows, &store, &slug)
+		c, err := a.scanCard(ctx, rows, &store, &slug)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -802,7 +837,7 @@ func (a *App) SaveMyCard(ctx context.Context, slug string, customerID, cardID in
 	var id int64
 	err = a.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		if id, err = saveCard(ctx, tx, b.ID, phone, cardID, in, "customer"); err != nil {
+		if id, err = a.saveCard(ctx, tx, b.ID, phone, cardID, in, "customer"); err != nil {
 			return err
 		}
 		if orderID != 0 {
@@ -951,7 +986,7 @@ func (a *App) SaveOrderCardByToken(ctx context.Context, token string, cardID, li
 			id = cardID
 			return putCardOn(ctx, tx, o.BranchID, o.CustomerPhone, o.ID, lineID, id, subject)
 		}
-		if id, err = saveCard(ctx, tx, o.BranchID, o.CustomerPhone, cardID, in, "customer"); err != nil {
+		if id, err = a.saveCard(ctx, tx, o.BranchID, o.CustomerPhone, cardID, in, "customer"); err != nil {
 			return err
 		}
 		if err := putCardOn(ctx, tx, o.BranchID, o.CustomerPhone, o.ID, lineID, id, in.Subject); err != nil {
@@ -987,7 +1022,7 @@ func (a *App) StaffSaveCard(ctx context.Context, branchID int64, phone string, c
 			return ErrValidation("a card belongs to a guest's phone number")
 		}
 		var err error
-		if id, err = saveCard(ctx, tx, branchID, phone, cardID, in, "staff"); err != nil {
+		if id, err = a.saveCard(ctx, tx, branchID, phone, cardID, in, "staff"); err != nil {
 			return err
 		}
 		if orderID != 0 {

@@ -458,7 +458,7 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 		who = `CASE WHEN m.bot THEN 'assistant' WHEN m.sender='platform' THEN 'staff' ELSE 'customer' END`
 	}
 	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT m.id, %s, m.kind, m.body, COALESCE(o.public_no, ''), m.assist_act, m.sent_at,
-			COALESCE(m.staff_user_id, 0)
+			COALESCE(m.staff_user_id, 0), m.sealed
 		FROM %s m LEFT JOIN orders o ON o.id = m.order_id
 		WHERE m.assist_case_id=$1 ORDER BY m.id DESC LIMIT %d`, who, msgTable(c.Kind), assistMaxMsgs), c.ID)
 	if err != nil {
@@ -472,9 +472,11 @@ func (a *App) assistLines(ctx context.Context, c *assistCase) ([]assistLine, err
 		var l assistLine
 		var kind, body, no string
 		var at time.Time
-		if err := rows.Scan(&l.msgID, &l.From, &kind, &body, &no, &l.act, &at, &l.staffID); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&l.msgID, &l.From, &kind, &body, &no, &l.act, &at, &l.staffID, &sealed); err != nil {
 			return nil, err
 		}
+		body = a.words(ctx, msgTable(c.Kind), l.msgID, body, sealed)
 		l.kind = kind
 		switch kind {
 		case "quick":
@@ -825,10 +827,7 @@ func (a *App) assistCall(ctx context.Context, w *assistWorld, kind string, ms As
 	if w.debug {
 		return err
 	}
-	if _, e := a.DB.Exec(context.WithoutCancel(ctx), `INSERT INTO assist_call_logs (case_id, step, model, input, output, error, tier)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, nullID(w.c.ID), kind, ms.Model, cutText(in, 60000), cutText(text, 20000), cutText(msg, 500), tier); e != nil {
-		_ = e
-	}
+	a.assistCallLog(context.WithoutCancel(ctx), w.c.ID, kind, ms.Model, tier, cutText(in, 60000), cutText(text, 20000), cutText(msg, 500))
 	return err
 }
 

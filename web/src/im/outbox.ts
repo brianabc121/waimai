@@ -10,7 +10,7 @@
 // sending on the web); the next time it opens it goes on.
 import { reactive } from 'vue'
 import { ApiError } from '../api'
-import { canAct, sendText, wasOwn, type ChatEx, type ChatMsg, type MsgQuote, type Side } from '../chat'
+import { sendText, type ChatEx, type ChatMsg, type MsgQuote, type Side } from '../chat'
 import { account } from './local'
 
 export interface Waiting {
@@ -46,8 +46,8 @@ function save() {
 export const newCid = () => 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 
 // keeps says whether this page can keep a customer's messages to send later:
-// the account is known and the chat runs on this system's own engine
-export const keeps = () => !!account() && (canAct() || wasOwn())
+// the account is known
+export const keeps = () => !!account()
 
 // offline is a failure that means "no signal", not "refused"
 export const offline = (e: unknown) => !navigator.onLine || (e instanceof ApiError && (e.status === 0 || e.status >= 500))

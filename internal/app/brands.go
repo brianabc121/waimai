@@ -474,15 +474,9 @@ func (u *User) AllBrands(branchID int64) bool {
 }
 
 // SetStaffBrands limits which brands a member of staff works on; nil = all.
-// A narrower set ends the store's chat tokens handed out with OpenIM: the
-// person's open pages sign in again and are judged by the new set (review
-// 2e50bcc N1, H02).
+// Every chat request is judged by the set as it is then (review 2e50bcc H02).
 func (a *App) SetStaffBrands(ctx context.Context, branchID, userID int64, actor *User, brandIDs []int64) error {
-	err := a.setStaffBrands(ctx, branchID, userID, actor, brandIDs)
-	if err == nil && brandIDs != nil {
-		a.chatAccessChanged(ctx, branchID)
-	}
-	return err
+	return a.setStaffBrands(ctx, branchID, userID, actor, brandIDs)
 }
 
 func (a *App) setStaffBrands(ctx context.Context, branchID, userID int64, actor *User, brandIDs []int64) error {

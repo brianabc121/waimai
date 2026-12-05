@@ -1397,7 +1397,7 @@ func (a *App) AddComment(ctx context.Context, customerID, postID int64, in Comme
 // commentOut is a comment going out straight away: counted, told to whom
 // it answers, and one in ten looked at afterwards (§11.1).
 func (a *App) commentOut(ctx context.Context, tx pgx.Tx, rules CommunityRules, id int64, sample bool) error {
-	t, err := loadTarget(ctx, tx, "comment", id, false)
+	t, err := a.loadTarget(ctx, tx, "comment", id, false)
 	if err != nil {
 		return err
 	}
@@ -1466,7 +1466,7 @@ func (a *App) commentNotices(ctx context.Context, tx pgx.Tx, id int64) error {
 // DeleteMyComment takes down a customer's own comment (§8.4: at any time).
 func (a *App) DeleteMyComment(ctx context.Context, customerID, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, "comment", id, true)
+		t, err := a.loadTarget(ctx, tx, "comment", id, true)
 		if err == ErrNotFound || err == nil && (t.CustomerID != customerID || t.Status == "deleted" || t.Status == "removed") {
 			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
 		}
@@ -1570,7 +1570,7 @@ func (a *App) FoldComment(ctx context.Context, branchID, id int64, on bool) erro
 // DeleteStoreComment takes down one of the store's own answers.
 func (a *App) DeleteStoreComment(ctx context.Context, branchID, id int64) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, "comment", id, true)
+		t, err := a.loadTarget(ctx, tx, "comment", id, true)
 		if err == ErrNotFound || err == nil && (t.Author != "brand" || t.BranchID != branchID || t.Status == "deleted" || t.Status == "removed") {
 			return Err(http.StatusNotFound, "COMMENT_NOT_FOUND", "no such comment")
 		}

@@ -881,11 +881,9 @@ func (a *App) ApproveOpen(ctx context.Context, actor AdminActor, merchantID int6
 	if err != nil {
 		return 0, err
 	}
-	if a.im() != nil {
-		for _, n := range names {
-			if err := a.sendPlatformNote(ctx, n.id, n.name, approvedText(n.name)); err != nil {
-				log.Printf("new stores: approval note to store %d: %v", n.id, err)
-			}
+	for _, n := range names {
+		if err := a.sendPlatformNote(ctx, n.id, approvedText(n.name)); err != nil {
+			log.Printf("new stores: approval note to store %d: %v", n.id, err)
 		}
 	}
 	return opened, nil

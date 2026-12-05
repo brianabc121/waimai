@@ -37,13 +37,12 @@ func (s *Server) customerSupportImage(c *gin.Context) {
 
 // ---- store ----
 
-// storeSupportLogin signs the store's page in to its messages with the
+// storeSupportLogin is the store's page for its messages with the
 // platform, as its own account: the chat account answers customers and is
 // for those who may (CODEX_REVIEW_979ad91 H2).
 func (s *Server) storeSupportLogin(c *gin.Context) {
 	if bid, ok := branchScope(c, pSupport); ok {
-		l, err := s.App.StoreDeskLogin(c, bid)
-		reply(c, l, err)
+		c.JSON(200, s.App.StoreDeskLogin(bid))
 	}
 }
 
@@ -76,7 +75,7 @@ func (s *Server) storeSupportImage(c *gin.Context) {
 func (s *Server) adminSupport(c *gin.Context) {
 	l, err := s.App.AdminSupport(c, app.SupportFilter{Q: c.Query("q"), Who: c.Query("who"), Unread: c.Query("unread") == "1",
 		Open: c.Query("open") == "1", Need: c.Query("need") == "1", Bot: c.Query("bot") == "1", Page: queryPage(c)})
-	reply(c, gin.H{"list": l, "enabled": s.App.ChatOn()}, err)
+	reply(c, gin.H{"list": l}, err)
 }
 
 func (s *Server) adminSupportUnread(c *gin.Context) {
@@ -85,8 +84,7 @@ func (s *Server) adminSupportUnread(c *gin.Context) {
 }
 
 func (s *Server) adminSupportLogin(c *gin.Context) {
-	l, err := s.App.PlatformChatLogin(c)
-	reply(c, l, err)
+	c.JSON(200, s.App.PlatformChatLogin())
 }
 
 func (s *Server) adminSupportChat(c *gin.Context) {

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/brianabc121/waimai/internal/config"
 )
 
 // ReadImportImage lets the tests run the reading of one picture without the
@@ -115,7 +117,7 @@ func AICostOf(model string, in, out int64) (float64, bool) { return aiCost(model
 // SaveRawSetting saves a setting as an older version did, without the
 // checks of the keys page (the relay pool's move of the old settings).
 func (a *App) SaveRawSetting(ctx context.Context, key, value string) error {
-	sealed, err := a.sealSetting(key, value)
+	sealed, err := a.sealSetting(ctx, key, value)
 	if err != nil {
 		return err
 	}
@@ -275,3 +277,93 @@ func (a *App) RunParcelPush(ctx context.Context, customerID int64, since time.Ti
 
 // ForgetReceivers is the worker deleting the receivers' IDs kept long enough.
 func (a *App) ForgetReceivers(ctx context.Context) error { return a.forgetReceivers(ctx) }
+
+// The vault (vault.go), for its tests.
+func (a *App) Seal(ctx context.Context, purpose, what string, plain []byte) ([]byte, error) {
+	return a.seal(ctx, purpose, what, plain)
+}
+func (a *App) Open(ctx context.Context, what string, sealed []byte) ([]byte, error) {
+	return a.open(ctx, what, sealed)
+}
+func (a *App) StartVault(ctx context.Context, cfg config.Config) error { return a.startVault(ctx, cfg) }
+func (a *App) DestroyDataKeys(ctx context.Context, now time.Time) (int, error) {
+	return a.destroyDataKeys(ctx, now)
+}
+func SealedKey(sealed []byte) int32 { return sealedKey(sealed) }
+
+// VaultPurpose adds a purpose for a test; undo takes it away.
+func VaultPurpose(name string, monthly bool, keepDays int) (undo func()) {
+	vaultPurposes[name] = vaultPurpose{monthly: monthly, keepDays: keepDays}
+	return func() { delete(vaultPurposes, name) }
+}
+
+// SaveLegacySetting saves a key as it was sealed before DATA_KEY.
+func (a *App) SaveLegacySetting(ctx context.Context, key, value string) error {
+	gcm, err := a.legacyCipher()
+	if err != nil {
+		return err
+	}
+	nonce := randomBytes(gcm.NonceSize())
+	_, err = a.DB.Exec(ctx, `INSERT INTO platform_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key, gcm.Seal(nonce, nonce, []byte(value), []byte(key)))
+	return err
+}
+
+// StoredWords is a message's words as the database keeps them: body, and
+// sealed opened (chat_seal.go); plain is what body holds as it is.
+func (a *App) StoredWords(ctx context.Context, table string, id int64) (words, plain string, err error) {
+	var sealed []byte
+	if err := a.DB.QueryRow(ctx, `SELECT body, sealed FROM `+table+` WHERE id=$1`, id).Scan(&plain, &sealed); err != nil {
+		return "", "", err
+	}
+	return a.words(ctx, table, id, plain, sealed), plain, nil
+}
+
+func (a *App) ClearRecalled(ctx context.Context) error { return a.clearRecalled(ctx) }
+
+// OldDataKey makes a purpose's data key of a past month (replacing one a run
+// before made), as that month would have; SealWith seals under it.
+func (a *App) OldDataKey(ctx context.Context, purpose string, month time.Time) (int32, error) {
+	if _, err := a.DB.Exec(ctx, `DELETE FROM data_keys WHERE purpose=$1 AND month=$2`, purpose, month); err != nil {
+		return 0, err
+	}
+	v := a.theVault()
+	var id int32
+	err := a.DB.QueryRow(ctx, `INSERT INTO data_keys (purpose, month, wrapped, master_id) VALUES ($1, $2, $3, $4) RETURNING id`,
+		purpose, month, v.wrap(purpose, month, randomBytes(32)), v.masterID).Scan(&id)
+	return id, err
+}
+
+func (a *App) SealWith(ctx context.Context, keyID int32, what string, plain []byte) ([]byte, error) {
+	aead, err := a.openKey(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	out := []byte{vaultV1, byte(keyID >> 24), byte(keyID >> 16), byte(keyID >> 8), byte(keyID)}
+	nonce := randomBytes(aead.NonceSize())
+	out = append(out, nonce...)
+	return aead.Seal(out, nonce, plain, sealAAD(what)), nil
+}
+
+func MsgWhat(table string, id int64) string  { return msgWhat(table, id) }
+func LastWhat(table string, id int64) string { return lastWhat(table, id) }
+
+func (a *App) Words(ctx context.Context, table string, id int64, body string, sealed []byte) string {
+	return a.words(ctx, table, id, body, sealed)
+}
+
+// The sealed files of conversations (file_seal.go), for their tests.
+func FileWhat(table, col, token string) string { return fileWhat(table, col, token) }
+func IsSealedFile(b []byte) bool               { return isSealedFile(b) }
+func (a *App) SealFileWith(ctx context.Context, keyID int32, what string, plain []byte) ([]byte, error) {
+	aead, err := a.openKey(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	return fileKey{keyID, aead}.seal(what, plain), nil
+}
+
+// LastWords is a conversation list's last line as it reads (chat_seal.go).
+func (a *App) LastWords(ctx context.Context, table string, id int64, text string, sealed []byte) string {
+	return a.lastWords(ctx, table, id, text, sealed)
+}

@@ -137,6 +137,20 @@ func (m *Mem) Get(_ context.Context, b Bucket, key string, max int64, match stri
 	return append([]byte(nil), body...), nil
 }
 
+func (m *Mem) GetRange(_ context.Context, b Bucket, key string, off, n int64) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, ok := m.objs[id(b, key)]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if off < 0 || off > int64(len(o.body)) {
+		return []byte{}, nil
+	}
+	end := min(off+max(n, 0), int64(len(o.body)))
+	return append([]byte(nil), o.body[off:end]...), nil
+}
+
 func (m *Mem) Put(_ context.Context, b Bucket, key, mime, cacheControl string, body []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

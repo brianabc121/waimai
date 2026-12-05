@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,57 +14,53 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// fakeIM stands in for the OpenIM server: it remembers the accounts made.
-type fakeIM struct {
-	users map[string]string
-	read  []string
+// sentLog is what this system sent by itself in a test (app.App.SendTap):
+// from>to:ex, and what each said.
+type sentLog struct {
 	sent  []string
-	texts []string // what each of sent said
-	out   []string
+	texts []string
 }
 
-func (f *fakeIM) EnsureUser(_ context.Context, id, nick string) error { f.users[id] = nick; return nil }
-func (f *fakeIM) UserToken(_ context.Context, id string) (string, error) {
-	return "tok-" + id, nil
-}
-func (f *fakeIM) MarkRead(_ context.Context, id, peer string) error {
-	f.read = append(f.read, id+">"+peer)
-	return nil
-}
-func (f *fakeIM) SendText(_ context.Context, from, to, text, ex string) error {
-	f.sent = append(f.sent, from+">"+to+":"+ex)
-	f.texts = append(f.texts, text)
-	return nil
-}
-func (f *fakeIM) SendCustom(_ context.Context, from, to, data, ex string) error {
-	f.sent = append(f.sent, from+">"+to+":"+ex)
-	f.texts = append(f.texts, data)
-	return nil
-}
-func (f *fakeIM) Check(context.Context) error { return nil }
-func (f *fakeIM) Logout(_ context.Context, id string) error {
-	f.out = append(f.out, id)
-	return nil
-}
-
-// hook posts what OpenIM would call back with and returns its answer.
-func hook(t *testing.T, key, command string, body map[string]any) (int, map[string]any) {
+func watchSends(t *testing.T) *sentLog {
 	t.Helper()
-	b, _ := json.Marshal(body)
-	resp, err := http.Post(server.URL+"/im-hooks/"+key+"/"+command, "application/json", bytes.NewReader(b))
-	if err != nil {
-		t.Fatal(err)
+	l := &sentLog{}
+	old := a.SendTap
+	a.SendTap = func(from, to, _, text, ex string, send func() error) error {
+		if err := send(); err != nil {
+			return err
+		}
+		l.sent = append(l.sent, from+">"+to+":"+ex)
+		l.texts = append(l.texts, text)
+		return nil
 	}
-	defer resp.Body.Close()
-	out := map[string]any{}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	return resp.StatusCode, out
+	t.Cleanup(func() { a.SendTap = old })
+	return l
 }
 
 var msgSeq int
 
-// say plays one message through both callbacks, as OpenIM does, and returns
-// the reason it was refused ("" when it went out).
+// deliver sends a message between two accounts as a page would, past the
+// address and the sign-in: content is {"content": text} or {"data": card}.
+// It returns the code it was refused with ("" when it went out).
+func deliver(t *testing.T, from, to string, contentType int, content, ex, clientID string) string {
+	t.Helper()
+	if clientID == "" {
+		msgSeq++
+		clientID = fmt.Sprintf("m-%d-%d", time.Now().UnixNano(), msgSeq)
+	}
+	_, err := a.ChatDeliver(context.Background(), app.ChatIn{SendID: from, RecvID: to, ContentType: contentType, Content: content, Ex: ex, ClientMsgID: clientID})
+	var ae *app.Error
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &ae):
+		return ae.Code
+	}
+	t.Fatalf("deliver %s>%s: %v", from, to, err)
+	return ""
+}
+
+// say sends one text and returns the reason it was refused ("" when it went out).
 func say(t *testing.T, from, to, text string, uid int64) string {
 	t.Helper()
 	ex := ""
@@ -76,34 +73,13 @@ func say(t *testing.T, from, to, text string, uid int64) string {
 // sayEx is say with the message's extra as the browser sends it.
 func sayEx(t *testing.T, from, to, text, ex string) string {
 	t.Helper()
-	msgSeq++
 	time.Sleep(3 * time.Millisecond) // later than a "read" just before it, as real messages are
 	content, _ := json.Marshal(map[string]string{"content": text})
-	body := map[string]any{"sendID": from, "recvID": to, "contentType": 101, "sessionType": 1, "content": string(content),
-		"serverMsgID": fmt.Sprintf("m-%d-%d", time.Now().UnixNano(), msgSeq), "sendTime": time.Now().UnixMilli()}
-	if ex != "" {
-		body["ex"] = ex
-	}
-	st, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body)
-	if st != 200 {
-		t.Fatalf("before hook: %d %v", st, out)
-	}
-	if out["nextCode"].(float64) != 0 {
-		return out["errMsg"].(string)
-	}
-	if st, out := hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body); st != 200 {
-		t.Fatalf("after hook: %d %v", st, out)
-	}
-	// a repeated callback is stored once
-	hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body)
-	return ""
+	return deliver(t, from, to, 101, string(content), ex, "")
 }
 
 func TestChatOverHTTP(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	anon, cust, other, admin := newClient(t), verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
@@ -115,29 +91,15 @@ func TestChatOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// signing in to the chat server
-	if cfg := anon.want(200, "", "GET", "/config", nil); cfg["chat"] != true {
-		t.Fatalf("config: %v", cfg)
-	}
+	// what each page chats as
 	anon.want(403, "PHONE_NOT_VERIFIED", "POST", "/customer/chats/login", nil)
-	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["user_id"] != cIM || l["token"] != "tok-"+cIM {
+	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["user_id"] != cIM || l["token"] != nil {
 		t.Fatalf("customer login: %v", l)
 	}
-	if l := cashier.want(200, "", "POST", "/merchant/branches/"+bid+"/chats/login", nil); l["user_id"] != bIM || im.users[bIM] != "H" {
-		t.Fatalf("store login: %v %v", l, im.users)
+	if l := cashier.want(200, "", "POST", "/merchant/branches/"+bid+"/chats/login", nil); l["user_id"] != bIM {
+		t.Fatalf("store login: %v", l)
 	}
 	kitchen.want(403, "FORBIDDEN", "POST", "/merchant/branches/"+bid+"/chats/login", nil)
-	if im.users[cIM] != "customer" {
-		t.Fatalf("a customer's account carries no name of the customer's: %q", im.users[cIM])
-	}
-
-	// the callbacks only answer to the key
-	if st, _ := hook(t, "wrong", "callbackBeforeSendSingleMsgCommand", map[string]any{}); st != 404 {
-		t.Fatalf("wrong key: %d", st)
-	}
-	if _, out := hook(t, "hook-key", "callbackBeforeCreateGroupCommand", map[string]any{}); out["nextCode"].(float64) != 1 {
-		t.Fatalf("groups are refused: %v", out)
-	}
 
 	// who may write to whom
 	if why := say(t, cIM, oIM, "hi", 0); why != "VALIDATION" {
@@ -197,9 +159,6 @@ func TestChatOverHTTP(t *testing.T) {
 		t.Fatal("search by name with an open order")
 	}
 	owner.want(200, "", "POST", fmt.Sprintf("/merchant/branches/%s/chats/%d/read", bid, custID), nil)
-	if len(im.read) != 1 || im.read[0] != bIM+">"+cIM {
-		t.Fatalf("the chat server was not told the store read the conversation: %v", im.read)
-	}
 	if sl := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats?unread=1", nil); len(list(sl, "chats")) != 0 || sl["unread"].(float64) != 0 {
 		t.Fatalf("read: %v", sl)
 	}
@@ -245,8 +204,17 @@ func TestChatOverHTTP(t *testing.T) {
 	if al["total"].(float64) != 2 || len(list(al, "chats")) != 2 {
 		t.Fatalf("admin chats: %v", al)
 	}
-	if got := list(admin.want(200, "", "GET", "/admin/chats?q=rider+is+late&branch_id="+bid, nil), "chats"); len(got) != 1 {
+	// by people, phones and orders: the words are kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	if got := list(admin.want(200, "", "GET", "/admin/chats?q=rider+is+late&branch_id="+bid, nil), "chats"); len(got) != 0 {
 		t.Fatalf("search in messages: %v", got)
+	}
+	var otherPhone string
+	if err := a.DB.QueryRow(context.Background(), `SELECT right(phone, 8) FROM customers WHERE id=$1`, otherID).Scan(&otherPhone); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(admin.want(200, "", "GET", "/admin/chats?q="+otherPhone+"&branch_id="+bid, nil), "chats"); len(got) != 1 ||
+		int64(got[0].(map[string]any)["customer_id"].(float64)) != otherID {
+		t.Fatalf("search by phone: %v", got)
 	}
 	threadID := int64(chat["thread_id"].(float64))
 	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", threadID), nil)
@@ -291,34 +259,18 @@ func TestChatOverHTTP(t *testing.T) {
 	if why := say(t, oIM, bIM, "one more", 0); why != "CHAT_TOO_FAST" {
 		t.Fatalf("rate: %q", why)
 	}
-
-	// without a chat server nothing can sign in
-	a.IM = nil
-	cust.want(503, "CHAT_OFF", "POST", "/customer/chats/login", nil)
 }
 
-// card plays a picture or an order card through both callbacks, like say.
+// card sends a picture or an order card, like say.
 func card(t *testing.T, from, to string, c map[string]any, uid int64) string {
 	t.Helper()
-	msgSeq++
 	data, _ := json.Marshal(c)
 	content, _ := json.Marshal(map[string]string{"data": string(data)})
-	body := map[string]any{"sendID": from, "recvID": to, "contentType": 110, "sessionType": 1, "content": string(content),
-		"serverMsgID": fmt.Sprintf("c-%d-%d", time.Now().UnixNano(), msgSeq), "sendTime": time.Now().UnixMilli()}
+	ex := ""
 	if uid != 0 {
-		body["ex"] = fmt.Sprintf(`{"uid":%d}`, uid)
+		ex = fmt.Sprintf(`{"uid":%d}`, uid)
 	}
-	st, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body)
-	if st != 200 {
-		t.Fatalf("before hook: %d %v", st, out)
-	}
-	if out["nextCode"].(float64) != 0 {
-		return out["errMsg"].(string)
-	}
-	if st, out := hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body); st != 200 {
-		t.Fatalf("after hook: %d %v", st, out)
-	}
-	return ""
+	return deliver(t, from, to, 110, string(content), ex, "")
 }
 
 // raw posts a body as it is (an uploaded picture) and returns the status and the answer.
@@ -343,9 +295,7 @@ func raw(t *testing.T, c *client, path string, body []byte) (int, map[string]any
 // Pictures, order cards, quick replies and the closed store's own answer.
 func TestChatCards(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
@@ -461,16 +411,9 @@ func TestChatCards(t *testing.T) {
 	}
 	say(t, cIM, bIM, "anyone there?", 0)
 	say(t, cIM, bIM, "hello?", 0)
-	if len(im.sent) != 1 || im.sent[0] != bIM+">"+cIM+`:{"auto":true}` {
+	// it went out without a member of staff, and is kept
+	if len(im.sent) != 1 || im.sent[0] != bIM+">"+cIM+`:{"auto":true}` || im.texts[0] != "back at nine" {
 		t.Fatalf("one automatic answer: %v", im.sent)
-	}
-	// that answer comes back through the callbacks without a member of staff
-	msgSeq++
-	content, _ := json.Marshal(map[string]string{"content": "back at nine"})
-	body := map[string]any{"sendID": bIM, "recvID": cIM, "contentType": 101, "sessionType": 1, "content": string(content),
-		"serverMsgID": fmt.Sprintf("auto-%d", msgSeq), "sendTime": time.Now().UnixMilli(), "ex": `{"auto":true}`}
-	if _, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body); out["nextCode"].(float64) != 0 {
-		t.Fatalf("the automatic answer is let through: %v", out)
 	}
 	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/chat-auto-reply", map[string]any{"on": false, "text": ""})
 	say(t, oIM, bIM, "hi", 0)
@@ -505,8 +448,8 @@ func TestChatAlerts(t *testing.T) {
 	ctx := context.Background()
 	push, sms := &fakePush{}, &fakeSMS{}
 	oldSMS, oldPush := a.SMS, a.Push
-	a.IM, a.SMS, a.Push = &fakeIM{users: map[string]string{}}, sms, map[string]app.PushSender{"web": push}
-	t.Cleanup(func() { a.IM, a.SMS, a.Push = nil, oldSMS, oldPush })
+	a.SMS, a.Push = sms, map[string]app.PushSender{"web": push}
+	t.Cleanup(func() { a.SMS, a.Push = oldSMS, oldPush })
 	cust, admin := verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
@@ -668,11 +611,6 @@ func TestChatAlerts(t *testing.T) {
 	if n := count(); n != 0 {
 		t.Fatalf("old messages are deleted: %d left", n)
 	}
-
-	// the platform's front page says whether the chat server answers
-	if chat := admin.want(200, "", "GET", "/admin/overview", nil)["chat"].(map[string]any); chat["on"] != true || chat["state"] != "ok" {
-		t.Fatalf("health: %v", chat)
-	}
 }
 
 // TestChatBrands: a customer writes to a brand (docs/MULTI_BRAND_DESIGN.md §9).
@@ -680,9 +618,6 @@ func TestChatAlerts(t *testing.T) {
 // customer wrote from, and can list one brand's conversations.
 func TestChatBrands(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, owner := verifiedCustomer(t), login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
@@ -762,13 +697,9 @@ func TestChatBrands(t *testing.T) {
 
 // docs/CODE_REVIEW_FIX_PLAN.md H06 (the small fix): someone who works on some
 // brands cannot open or mark read another brand's conversation by its
-// number; and when a person loses access, the store's shared chat sign-in is
-// ended so that a token they still hold stops working.
-func TestChatBrandScopeAndSignOut(t *testing.T) {
+// number; and what they may see changes with their brands at once.
+func TestChatBrandScope(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, owner := verifiedCustomer(t), login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
@@ -818,19 +749,10 @@ func TestChatBrandScopeAndSignOut(t *testing.T) {
 	desk.want(200, "", "GET", url, nil)
 	desk.want(200, "", "POST", url+"/read", nil)
 
-	// losing access ends the store's shared sign-in
-	im.out = nil
-	owner.want(200, "", "PATCH", "/merchant/branches/"+bid+"/staff/"+sid, map[string]any{"display_name": "LL"})
-	if len(im.out) != 0 {
-		t.Fatalf("a new display name signed the store out: %v", im.out)
-	}
+	// every request is judged by the person's brands as they are then:
+	// limited to another brand, the conversation is no longer theirs
+	owner.want(200, "", "PUT", "/merchant/branches/"+bid+"/staff/"+sid+"/brands", map[string]any{"brand_ids": []any{main}})
+	desk.want(403, "FORBIDDEN", "GET", url, nil)
 	owner.want(200, "", "PATCH", "/merchant/branches/"+bid+"/staff/"+sid, map[string]any{"active": false})
-	// both of the store's accounts: with customers and with the platform
-	if len(im.out) != 2 || im.out[0] != bIM || im.out[1] != "s_"+bid {
-		t.Fatalf("disabling a person: %v", im.out)
-	}
-	owner.want(200, "", "DELETE", "/merchant/branches/"+bid+"/staff/"+sid, nil)
-	if len(im.out) != 4 {
-		t.Fatalf("removing a person: %v", im.out)
-	}
+	desk.want(401, "UNAUTHENTICATED", "GET", "/merchant/branches/"+bid+"/chats", nil)
 }

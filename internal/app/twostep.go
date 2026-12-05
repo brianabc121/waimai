@@ -118,12 +118,12 @@ func (a *App) twoStepSetup(secret []byte, account string) TwoStepSetup {
 
 // The secret is sealed with the account's number bound in, so that it
 // cannot be moved to another account.
-func (a *App) sealTOTP(userID int64, secret []byte) ([]byte, error) {
-	return a.sealSetting(fmt.Sprintf("totp:%d", userID), b32.EncodeToString(secret))
+func (a *App) sealTOTP(ctx context.Context, userID int64, secret []byte) ([]byte, error) {
+	return a.sealSetting(ctx, fmt.Sprintf("totp:%d", userID), b32.EncodeToString(secret))
 }
 
-func (a *App) openTOTP(userID int64, sealed []byte) ([]byte, error) {
-	s, err := a.openSetting(fmt.Sprintf("totp:%d", userID), sealed)
+func (a *App) openTOTP(ctx context.Context, userID int64, sealed []byte) ([]byte, error) {
+	s, err := a.openSetting(ctx, fmt.Sprintf("totp:%d", userID), sealed)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (a *App) checkSecondStep(ctx context.Context, tx pgx.Tx, userID int64, code
 		return false, err
 	}
 	if digits := strings.ReplaceAll(code, " ", ""); len(digits) == 6 && digitsRe.MatchString(digits) {
-		secret, err := a.openTOTP(userID, sealed)
+		secret, err := a.openTOTP(ctx, userID, sealed)
 		if err != nil {
 			return false, err
 		}
@@ -351,7 +351,7 @@ func (a *App) signIn(ctx context.Context, username, password, kind, entry string
 	var devCode *string
 	if !on {
 		secret := randomBytes(20)
-		if setup, err = a.sealTOTP(id, secret); err != nil {
+		if setup, err = a.sealTOTP(ctx, id, secret); err != nil {
 			return nil, err
 		}
 		s := a.twoStepSetup(secret, u.Username)
@@ -414,7 +414,7 @@ func (a *App) SignInCode(ctx context.Context, ticket, code string) (*SignIn, err
 			_, err = tx.Exec(ctx, `DELETE FROM login_tickets WHERE token_hash=$1`, th)
 			return err
 		}
-		secret, err := a.openTOTP(userID, setup)
+		secret, err := a.openTOTP(ctx, userID, setup)
 		if err != nil {
 			return err
 		}
@@ -522,7 +522,7 @@ func (a *App) TwoStepOn(ctx context.Context, u *User, secretText, code, password
 		a.loginFailed(ctx, lockKey(u.ID, ""), u.ID)
 		return nil, errTwoStepCode
 	}
-	sealed, err := a.sealTOTP(u.ID, secret)
+	sealed, err := a.sealTOTP(ctx, u.ID, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -642,7 +642,7 @@ func (a *App) SetTwoStepSecret(ctx context.Context, username, secretText string)
 	if err := a.DB.QueryRow(ctx, `SELECT id FROM users WHERE username=$1`, username).Scan(&id); err != nil {
 		return err
 	}
-	sealed, err := a.sealTOTP(id, secret)
+	sealed, err := a.sealTOTP(ctx, id, secret)
 	if err != nil {
 		return err
 	}

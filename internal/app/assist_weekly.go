@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // The assistant's weekly report (docs/MESSAGE_ASSISTANT_V2_DESIGN.md §7.6),
@@ -182,16 +180,29 @@ func (a *App) weekGaps(ctx context.Context, branchID int64, monday string) ([]As
 	if err != nil {
 		return nil, err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT (SELECT m.body FROM chat_messages m WHERE m.assist_case_id=c.id AND m.sender='customer' AND m.kind='text'
-			ORDER BY m.id DESC LIMIT 1)
-		FROM assist_cases c WHERE c.kind='store' AND c.branch_id=$1 AND c.started_at >= $2 AND c.started_at < $3 AND c.handoff_reason='unsure'
+	rows, err := a.DB.Query(ctx, `SELECT last.id, last.body, last.sealed
+		FROM assist_cases c JOIN LATERAL (SELECT m.id, m.body, m.sealed FROM chat_messages m
+			WHERE m.assist_case_id=c.id AND m.sender='customer' AND m.kind='text' ORDER BY m.id DESC LIMIT 1) last ON true
+		WHERE c.kind='store' AND c.branch_id=$1 AND c.started_at >= $2 AND c.started_at < $3 AND c.handoff_reason='unsure'
 		  AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.assist_case_id=c.id AND m.sender='store' AND NOT m.bot AND m.staff_user_id IS NOT NULL)
 		ORDER BY c.id DESC LIMIT 40`, branchID, from, to)
 	if err != nil {
 		return nil, err
 	}
-	bodies, err := pgx.CollectRows(rows, pgx.RowTo[*string])
-	if err != nil {
+	var bodies []*string
+	for rows.Next() {
+		var id int64
+		var body string
+		var sealed []byte
+		if err := rows.Scan(&id, &body, &sealed); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		words := a.words(ctx, "chat_messages", id, body, sealed)
+		bodies = append(bodies, &words)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	in := assistGapsIn{StoreLang: "zh", Questions: []map[string]string{}}

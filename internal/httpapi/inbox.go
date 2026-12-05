@@ -27,8 +27,8 @@ func (s *Server) inboxSearch(c *gin.Context) {
 	if !ok {
 		return
 	}
-	hits, err := s.App.FindInConvs(c, cu.ID, app.ConvFind{Q: c.Query("q"), Type: c.Query("type"), Limit: 60})
-	reply(c, gin.H{"hits": hits}, err)
+	found, err := s.App.FindInConvs(c, cu.ID, app.ConvFind{Q: c.Query("q"), Type: c.Query("type"), Limit: 60})
+	reply(c, found, err)
 }
 
 // convFind: ?q= in one conversation, or ?type= (photo, link, card) page by
@@ -53,8 +53,8 @@ func (s *Server) convFind(c *gin.Context) {
 			return
 		}
 	}
-	hits, err := s.App.FindInConvs(c, cu.ID, f)
-	reply(c, gin.H{"hits": hits}, err)
+	found, err := s.App.FindInConvs(c, cu.ID, f)
+	reply(c, found, err)
 }
 
 // convMedia: what the conversation's information page counts and shows

@@ -233,7 +233,7 @@ func (a *App) runAssistMemory(ctx context.Context, j assistJob) error {
 	if !a.memoryOn() {
 		return nil
 	}
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -454,7 +454,7 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 	if !a.memoryOn() {
 		return nil
 	}
-	c, err := loadAssistCase(ctx, a.DB, r.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, r.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -547,7 +547,7 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 			// the same words as one kept already: said again
 			if p.same == 0 && p.repl == 0 {
 				_ = tx.QueryRow(ctx, `SELECT id FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND brand_id=$2 AND customer_id=$3
-					AND status='active' AND kind=$4 AND lower(text)=lower($5) LIMIT 1`, scope, brand, c.CustomerID, p.kind, p.text).Scan(&p.same)
+					AND status='active' AND kind=$4 AND fp=$5 LIMIT 1`, scope, brand, c.CustomerID, p.kind, a.memoryFP(p.text)).Scan(&p.same)
 			}
 			if p.same != 0 {
 				tag, err := tx.Exec(ctx, `UPDATE assist_memories SET said_at=now(), updated_at=now(), case_id=$5,
@@ -560,9 +560,12 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 					continue // one the staff or the customer deleted stays deleted
 				}
 			}
-			var id int64
-			if err := tx.QueryRow(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text, src_msg_ids, case_id)
-				VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, branch, brand, c.CustomerID, p.kind, p.text, p.src, c.ID).Scan(&id); err != nil {
+			id, sealed, err := a.newMemory(ctx, tx, p.text)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO assist_memories (id, branch_id, brand_id, customer_id, kind, sealed, fp, src_msg_ids, case_id)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, branch, brand, c.CustomerID, p.kind, sealed, a.memoryFP(p.text), p.src, c.ID); err != nil {
 				return err
 			}
 			if p.repl != 0 {
@@ -574,15 +577,33 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 			}
 		}
 		if ep != "" {
-			if _, err := tx.Exec(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text, src_msg_ids, case_id)
-					VALUES ($1,$2,$3,'episode',$4,$5,$6)
-				ON CONFLICT (case_id) WHERE kind='episode' DO UPDATE SET text=EXCLUDED.text, src_msg_ids=EXCLUDED.src_msg_ids, said_at=now(),
-					updated_at=now()`, branch, brand, c.CustomerID, ep, epSrc, c.ID); err != nil {
+			// the inquiry's one line: written again when the inquiry goes on
+			var had int64
+			if err := tx.QueryRow(ctx, `SELECT id FROM assist_memories WHERE case_id=$1 AND kind='episode'`, c.ID).Scan(&had); err != nil && !isNoRows(err) {
 				return err
+			}
+			if had != 0 {
+				sealed, err := a.sealMemory(ctx, had, ep)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE assist_memories SET sealed=$2, fp=$3, src_msg_ids=$4, said_at=now(), updated_at=now() WHERE id=$1`,
+					had, sealed, a.memoryFP(ep), epSrc); err != nil {
+					return err
+				}
+			} else {
+				id, sealed, err := a.newMemory(ctx, tx, ep)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO assist_memories (id, branch_id, brand_id, customer_id, kind, sealed, fp, src_msg_ids, case_id)
+					VALUES ($1,$2,$3,$4,'episode',$5,$6,$7,$8)`, id, branch, brand, c.CustomerID, sealed, a.memoryFP(ep), epSrc, c.ID); err != nil {
+					return err
+				}
 			}
 		}
 		if len(r.Fold) > 0 {
-			if err := memoryFold(ctx, tx, scope, brand, c.CustomerID, r.Fold, strings.TrimSpace(out.Summary)); err != nil {
+			if err := a.memoryFold(ctx, tx, scope, brand, c.CustomerID, r.Fold, strings.TrimSpace(out.Summary)); err != nil {
 				return err
 			}
 		}
@@ -592,8 +613,8 @@ func (a *App) memoryApply(ctx context.Context, r memoryRef, text string) error {
 
 // memoryFold puts older inquiries into the one summary: the model's words
 // when they pass the checks, else the lines themselves, newest first.
-func memoryFold(ctx context.Context, tx pgx.Tx, scope, brand, customerID int64, fold []int64, said string) error {
-	rows, err := tx.Query(ctx, `SELECT text, said_at FROM assist_memories WHERE id = ANY($1::bigint[]) AND COALESCE(branch_id,0)=$2
+func (a *App) memoryFold(ctx context.Context, tx pgx.Tx, scope, brand, customerID int64, fold []int64, said string) error {
+	rows, err := tx.Query(ctx, `SELECT id, sealed, said_at FROM assist_memories WHERE id = ANY($1::bigint[]) AND COALESCE(branch_id,0)=$2
 		AND customer_id=$3 AND kind='episode' ORDER BY said_at DESC`, fold, scope, customerID)
 	if err != nil {
 		return err
@@ -604,16 +625,24 @@ func memoryFold(ctx context.Context, tx pgx.Tx, scope, brand, customerID int64, 
 	}
 	eps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ep, error) {
 		var e ep
-		return e, r.Scan(&e.text, &e.at)
+		var id int64
+		var sealed []byte
+		err := r.Scan(&id, &sealed, &e.at)
+		e.text = a.memoryText(ctx, id, sealed)
+		return e, err
 	})
 	if err != nil || len(eps) == 0 {
 		return err
 	}
 	var old string
 	var oldID int64
-	if err := tx.QueryRow(ctx, `SELECT id, text FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND brand_id=$2 AND customer_id=$3
-		AND kind='summary' ORDER BY id DESC LIMIT 1`, scope, brand, customerID).Scan(&oldID, &old); err != nil && !isNoRows(err) {
+	var oldSealed []byte
+	if err := tx.QueryRow(ctx, `SELECT id, sealed FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND brand_id=$2 AND customer_id=$3
+		AND kind='summary' ORDER BY id DESC LIMIT 1`, scope, brand, customerID).Scan(&oldID, &oldSealed); err != nil && !isNoRows(err) {
 		return err
+	}
+	if oldID != 0 {
+		old = a.memoryText(ctx, oldID, oldSealed)
 	}
 	sources := []string{old}
 	for _, e := range eps {
@@ -635,12 +664,23 @@ func memoryFold(ctx context.Context, tx pgx.Tx, scope, brand, customerID int64, 
 		}
 	}
 	if oldID != 0 {
-		if _, err := tx.Exec(ctx, `UPDATE assist_memories SET text=$2, said_at=now(), updated_at=now() WHERE id=$1`, oldID, text); err != nil {
+		sealed, err := a.sealMemory(ctx, oldID, text)
+		if err != nil {
 			return err
 		}
-	} else if _, err := tx.Exec(ctx, `INSERT INTO assist_memories (branch_id, brand_id, customer_id, kind, text) VALUES ($1,$2,$3,'summary',$4)`,
-		nullID(scope), brand, customerID, text); err != nil {
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE assist_memories SET sealed=$2, fp=$3, said_at=now(), updated_at=now() WHERE id=$1`,
+			oldID, sealed, a.memoryFP(text)); err != nil {
+			return err
+		}
+	} else {
+		id, sealed, err := a.newMemory(ctx, tx, text)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO assist_memories (id, branch_id, brand_id, customer_id, kind, sealed, fp) VALUES ($1,$2,$3,$4,'summary',$5,$6)`,
+			id, nullID(scope), brand, customerID, sealed, a.memoryFP(text)); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM assist_memories WHERE id = ANY($1::bigint[]) AND kind='episode'`, fold)
 	return err
@@ -749,7 +789,7 @@ func (a *App) memoryFor(ctx context.Context, w *assistWorld) ([]assistMemoryFact
 // memoryFacts reads a customer's memories of a scope and brand (nil: every
 // brand), the newest first, the allergies left out.
 func (a *App) memoryFacts(ctx context.Context, scope int64, brand *int64, customerID int64) ([]assistMemoryFact, error) {
-	rows, err := a.DB.Query(ctx, `SELECT kind, text, said_at FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND ($2::bigint IS NULL OR brand_id=$2)
+	rows, err := a.DB.Query(ctx, `SELECT id, kind, sealed, said_at FROM assist_memories WHERE COALESCE(branch_id,0)=$1 AND ($2::bigint IS NULL OR brand_id=$2)
 		AND customer_id=$3 AND status='active' AND kind <> 'allergy' ORDER BY kind='summary', said_at DESC, id DESC LIMIT $4`,
 		scope, brand, customerID, 2*memoryPromptMax)
 	if err != nil {
@@ -758,8 +798,10 @@ func (a *App) memoryFacts(ctx context.Context, scope int64, brand *int64, custom
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (assistMemoryFact, error) {
 		var f assistMemoryFact
 		var at time.Time
-		err := r.Scan(&f.Kind, &f.Text, &at)
-		f.Said = at.Format("2006-01-02")
+		var id int64
+		var sealed []byte
+		err := r.Scan(&id, &f.Kind, &sealed, &at)
+		f.Text, f.Said = a.memoryText(ctx, id, sealed), at.Format("2006-01-02")
 		return f, err
 	})
 	// an inquiry's line about an allergy or an illness is the staff's alone too
@@ -819,7 +861,7 @@ func (a *App) forgetCase(ctx context.Context, tx pgx.Tx, g *assistGate, kind str
 // talking in: handed on, or opened for it alone (forgetCase).
 func (a *App) runAssistForget(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -867,7 +909,7 @@ func staffSide(kind string) string {
 
 func (a *App) runAssistWaiting(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -930,7 +972,7 @@ type MemorySrc struct {
 	At     time.Time `json:"at"`
 }
 
-const memoryCols = `m.id, m.kind, m.text, m.status, m.brand_id, COALESCE(br.name, ''), COALESCE(m.branch_id, 0), COALESCE(b.name, ''),
+const memoryCols = `m.id, m.kind, m.sealed, m.status, m.brand_id, COALESCE(br.name, ''), COALESCE(m.branch_id, 0), COALESCE(b.name, ''),
 	COALESCE(m.case_id, 0), m.said_at, m.created_at, m.src_msg_ids`
 
 const memoryFrom = ` FROM assist_memories m LEFT JOIN branches b ON b.id = m.branch_id LEFT JOIN brands br ON br.id = m.brand_id AND m.brand_id <> 0`
@@ -942,8 +984,9 @@ func (a *App) memoryRows(ctx context.Context, q Querier, where string, args ...a
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AssistMemory, error) {
 		var m AssistMemory
-		err := r.Scan(&m.ID, &m.Kind, &m.Text, &m.Status, &m.BrandID, &m.Brand, &m.BranchID, &m.Store, &m.CaseID, &m.SaidAt, &m.Created, &m.srcIDs)
-		m.Src = []MemorySrc{}
+		var sealed []byte
+		err := r.Scan(&m.ID, &m.Kind, &sealed, &m.Status, &m.BrandID, &m.Brand, &m.BranchID, &m.Store, &m.CaseID, &m.SaidAt, &m.Created, &m.srcIDs)
+		m.Text, m.Src = a.memoryText(ctx, m.ID, sealed), []MemorySrc{}
 		return m, err
 	})
 }
@@ -957,16 +1000,25 @@ func (a *App) withSources(ctx context.Context, kind string, list []AssistMemory)
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, client_msg_id, body, sent_at FROM %s WHERE id = ANY($1::bigint[])`, msgTable(kind)), ids)
+	rows, err := a.DB.Query(ctx, fmt.Sprintf(`SELECT id, client_msg_id, body, sent_at, sealed FROM %s WHERE id = ANY($1::bigint[])`, msgTable(kind)), ids)
 	if err != nil {
 		return err
 	}
-	src, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (MemorySrc, error) {
-		var s MemorySrc
-		return s, r.Scan(&s.ID, &s.Client, &s.Text, &s.At)
+	type srcRow struct {
+		MemorySrc
+		sealed []byte
+	}
+	rawSrc, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (srcRow, error) {
+		var s srcRow
+		return s, r.Scan(&s.ID, &s.Client, &s.Text, &s.At, &s.sealed)
 	})
 	if err != nil {
 		return err
+	}
+	src := make([]MemorySrc, len(rawSrc))
+	for i, s := range rawSrc {
+		s.Text = a.words(ctx, msgTable(kind), s.ID, s.Text, s.sealed)
+		src[i] = s.MemorySrc
 	}
 	for i := range list {
 		for _, s := range src {
@@ -1123,4 +1175,55 @@ func (a *App) ForgetMyMemory(ctx context.Context, customerID, id, branchID int64
 		}
 		return memoryForget(ctx, tx, branchID, customerID)
 	})
+}
+
+// ---- kept sealed (docs/SECURITY_DESIGN.md §6.2.3) ----
+
+// A memory's words are kept sealed with the assistant's key, bound to the
+// row; fp, a keyed fingerprint of them, finds the same words said again
+// without keeping them plain.
+
+func memoryWhat(id int64) string { return msgWhat("assist_memories", id) }
+
+func (a *App) memoryFP(text string) string {
+	return a.derive("memory-words:", []byte(strings.ToLower(strings.TrimSpace(text))))
+}
+
+func (a *App) sealMemory(ctx context.Context, id int64, text string) ([]byte, error) {
+	return a.sealString(ctx, "assist", memoryWhat(id), text)
+}
+
+// newMemory takes the number of a new memory and seals its words to it.
+func (a *App) newMemory(ctx context.Context, q Querier, text string) (int64, []byte, error) {
+	id, err := nextID(ctx, q, "assist_memories")
+	if err != nil {
+		return 0, nil, err
+	}
+	sealed, err := a.sealMemory(ctx, id, text)
+	return id, sealed, err
+}
+
+// memoryText is a memory's words: empty when they do not open.
+func (a *App) memoryText(ctx context.Context, id int64, sealed []byte) string {
+	if len(sealed) == 0 {
+		return ""
+	}
+	return a.openedOr(ctx, memoryWhat(id), sealed)
+}
+
+// PutMemory writes a memory as the assistant keeps it, straight to the table
+// (tools and tests); branchID 0 is the platform's support.
+func (a *App) PutMemory(ctx context.Context, branchID, brandID, customerID int64, kind, text string, saidAt time.Time) (int64, error) {
+	id, sealed, err := a.newMemory(ctx, a.DB, text)
+	if err != nil {
+		return 0, err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO assist_memories (id, branch_id, brand_id, customer_id, kind, sealed, fp, said_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, nullID(branchID), brandID, customerID, kind, sealed, a.memoryFP(text), saidAt)
+	return id, err
+}
+
+// MemoryWords opens a memory's words as the table keeps them (tools and tests).
+func (a *App) MemoryWords(ctx context.Context, id int64, sealed []byte) string {
+	return a.memoryText(ctx, id, sealed)
 }

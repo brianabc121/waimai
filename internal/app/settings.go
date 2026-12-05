@@ -87,7 +87,6 @@ var settingDefs = []settingDef{
 	{"CF_PURGE_TOKEN", "storage", true, func(c *config.Config) *string { return &c.CFPurgeToken }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 	{"RIDER_CHAT_HOURS", "rider_chat", false, func(c *config.Config) *string { return &c.RiderChatHours }},
-	{"CHAT_ENGINE", "chat", false, func(c *config.Config) *string { return &c.ChatEngine }},
 	{"LIVEKIT_URL", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitURL }},
 	{"LIVEKIT_API_KEY", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitAPIKey }},
 	{"LIVEKIT_API_SECRET", "rider_call", true, func(c *config.Config) *string { return &c.LiveKitAPISecret }},
@@ -126,7 +125,10 @@ const maxSettingLen = 16 << 10
 
 // ---- encryption ----
 
-func (a *App) settingsCipher() (cipher.AEAD, error) {
+// legacyCipher opens what was saved before DATA_KEY (sealed with a key
+// made from APP_SECRET): read once at start and sealed again
+// (resealSettings), so that keys already typed in need not be typed again.
+func (a *App) legacyCipher() (cipher.AEAD, error) {
 	m := hmac.New(sha256.New, a.Secret)
 	m.Write([]byte("platform-settings-v1"))
 	block, err := aes.NewCipher(m.Sum(nil))
@@ -136,19 +138,25 @@ func (a *App) settingsCipher() (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-// sealSetting encrypts a value. The name is bound in, so a stored value
-// cannot be moved under another name.
-func (a *App) sealSetting(key, value string) ([]byte, error) {
-	gcm, err := a.settingsCipher()
-	if err != nil {
-		return nil, err
-	}
-	nonce := randomBytes(gcm.NonceSize())
-	return gcm.Seal(nonce, nonce, []byte(value), []byte(key)), nil
+// sealSetting seals a value with the settings' data key (vault.go). The
+// name is bound in, so a stored value cannot be moved under another name.
+func (a *App) sealSetting(ctx context.Context, key, value string) ([]byte, error) {
+	return a.sealString(ctx, "settings", "setting:"+key, value)
 }
 
-func (a *App) openSetting(key string, sealed []byte) (string, error) {
-	gcm, err := a.settingsCipher()
+func (a *App) openSetting(ctx context.Context, key string, sealed []byte) (string, error) {
+	v, err := a.openString(ctx, "setting:"+key, sealed)
+	if err == nil {
+		return v, nil
+	}
+	if old, lerr := a.openLegacySetting(key, sealed); lerr == nil {
+		return old, nil
+	}
+	return "", err
+}
+
+func (a *App) openLegacySetting(key string, sealed []byte) (string, error) {
+	gcm, err := a.legacyCipher()
 	if err != nil {
 		return "", err
 	}
@@ -160,6 +168,50 @@ func (a *App) openSetting(key string, sealed []byte) (string, error) {
 		return "", err
 	}
 	return string(plain), nil
+}
+
+// resealSettings seals again with DATA_KEY the keys saved in the back office
+// before it (platform settings and the relays' keys), once.
+func (a *App) resealSettings(ctx context.Context) (int, error) {
+	n := 0
+	for _, t := range []struct{ list, name, put string }{
+		{`SELECT key, value FROM platform_settings`, "", `UPDATE platform_settings SET value=$2 WHERE key=$1 AND value=$3`},
+		{`SELECT id::text, secret FROM ai_relay_keys WHERE secret IS NOT NULL`, "ai_relay_key:", `UPDATE ai_relay_keys SET secret=$2 WHERE id=$1::bigint AND secret=$3`},
+	} {
+		rows, err := a.DB.Query(ctx, t.list)
+		if err != nil {
+			return n, err
+		}
+		type row struct {
+			key    string
+			sealed []byte
+		}
+		all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			return x, r.Scan(&x.key, &x.sealed)
+		})
+		if err != nil {
+			return n, err
+		}
+		for _, x := range all {
+			if _, err := a.openString(ctx, "setting:"+t.name+x.key, x.sealed); err == nil {
+				continue
+			}
+			v, err := a.openLegacySetting(t.name+x.key, x.sealed)
+			if err != nil {
+				continue // another APP_SECRET's: the page says it is unreadable
+			}
+			sealed, err := a.sealSetting(ctx, t.name+x.key, v)
+			if err != nil {
+				return n, err
+			}
+			if _, err := a.DB.Exec(ctx, t.put, x.key, sealed, x.sealed); err != nil {
+				return n, err
+			}
+			n++
+		}
+	}
+	return n, nil
 }
 
 // ---- what the keys turn on ----
@@ -380,7 +432,7 @@ func (a *App) readSettings(ctx context.Context, q Querier) (map[string]storedSet
 		if settingDefByKey(key) == nil {
 			continue
 		}
-		if st.value, err = a.openSetting(key, sealed); err != nil {
+		if st.value, err = a.openSetting(ctx, key, sealed); err != nil {
 			st.unreadable = true
 		}
 		out[key] = st
@@ -545,9 +597,6 @@ type SettingsView struct {
 		} `json:"ai"`
 		// RiderChatHours is how long after a delivery customer and rider still write.
 		RiderChatHours int `json:"rider_chat_hours"`
-		// ChatEngine carries the store chats and support: openim, own, or
-		// off (openim without a chat server).
-		ChatEngine string `json:"chat_engine"`
 		// RiderCalls: customers and riders can call each other (LiveKit is set up).
 		RiderCalls bool `json:"rider_calls"`
 		// Indexing: the Google Indexing API service account is set (jobs are told to Google).
@@ -555,8 +604,8 @@ type SettingsView struct {
 		// Track17: the parcel stores' last mile is tracked (on, stub, off).
 		Track17 string `json:"track17"`
 	} `json:"active"`
-	// WeakSecret: APP_SECRET is the development default, so the encryption
-	// protects nothing.
+	// WeakSecret: no DATA_KEY is set, so the keys are sealed with one made
+	// from APP_SECRET (tests and demos; a real site does not start so).
 	WeakSecret bool `json:"weak_secret"`
 	// OTPSentToday counts the verification codes texted in the last 24 hours
 	// (each costs a message). Only on the page load, not after a save.
@@ -596,7 +645,7 @@ func keyState(v string) string {
 func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	cfg := a.merged(saved)
 	env := a.base
-	out := &SettingsView{WeakSecret: string(a.Secret) == "dev-secret-change-me"}
+	out := &SettingsView{WeakSecret: a.theVault().dev}
 	for _, d := range settingDefs {
 		s := Setting{Key: d.Key, Group: d.Group, Secret: d.Secret, Source: "none"}
 		st, isSaved := saved[d.Key]
@@ -628,10 +677,6 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.Track17 = keyState(strings.TrimSpace(cfg.Track17Key))
 	if out.Active.Track17 == "on" && strings.TrimSpace(cfg.Track17Key) == "off" {
 		out.Active.Track17 = "off"
-	}
-	out.Active.ChatEngine = chatEngineOf(cfg.ChatEngine)
-	if out.Active.ChatEngine == chatOpenIM && a.IM == nil {
-		out.Active.ChatEngine = "off"
 	}
 	gw := a.aiGateway()
 	if gw.on() {
@@ -736,10 +781,6 @@ func checkSetting(key, v string) error {
 		if err := safeurl.Check(v, "wss", "ws"); err != nil {
 			return ErrValidation("LIVEKIT_URL " + err.Error())
 		}
-	case "CHAT_ENGINE":
-		if v != chatOpenIM && v != chatOwn {
-			return ErrValidation("CHAT_ENGINE must be openim or own")
-		}
 	case "RIDER_CHAT_HOURS":
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
 			return ErrValidation("RIDER_CHAT_HOURS must be a number of hours from 1 to 72")
@@ -820,7 +861,7 @@ func (a *App) AdminSaveSettings(ctx context.Context, actor AdminActor, values ma
 			}
 		}
 		for _, key := range set {
-			sealed, err := a.sealSetting(key, values[key])
+			sealed, err := a.sealSetting(ctx, key, values[key])
 			if err != nil {
 				return err
 			}

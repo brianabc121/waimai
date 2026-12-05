@@ -72,6 +72,16 @@ func TestS3(t *testing.T) {
 	if _, err := s.Get(ctx, Private, "tmp/none", 5, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("get of nothing: %v", err)
 	}
+	// a piece from the middle, and the end (a sealed file of a conversation, file_seal.go)
+	if got, err := s.GetRange(ctx, Private, "tmp/a", 6, 6); err != nil || string(got) != "object" {
+		t.Fatalf("a range %q %v", got, err)
+	}
+	if got, err := s.GetRange(ctx, Private, "tmp/a", 13, 100); err != nil || string(got) != "store" {
+		t.Fatalf("a range to the end %q %v", got, err)
+	}
+	if _, err := s.GetRange(ctx, Private, "tmp/none", 0, 5); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a range of nothing: %v", err)
+	}
 	// Another version is refused (codex review 979ad91 M9).
 	other := "0123456789abcdef0123456789abcdef"
 	if _, err := s.Get(ctx, Private, "tmp/a", 5, other); !errors.Is(err, ErrChanged) {
@@ -206,6 +216,9 @@ func TestMem(t *testing.T) {
 	}
 	if got, err := m.Get(ctx, Private, "tmp/x", 0, info.ETag); err != nil || string(got) != "abc" {
 		t.Fatalf("get %q %v", got, err)
+	}
+	if got, err := m.GetRange(ctx, Private, "tmp/x", 1, 5); err != nil || string(got) != "bc" {
+		t.Fatalf("a range %q %v", got, err)
 	}
 	if httpPut(t, address, "image/jpeg", []byte("xyz"))/100 != 2 {
 		t.Fatal("putting again was refused")

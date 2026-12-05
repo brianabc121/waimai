@@ -62,9 +62,6 @@ type ChatTrState struct {
 // yet; the pages hear when it is.
 func (a *App) ChatTranslate(ctx context.Context, self, peer, id, lang string) (ChatTrState, error) {
 	var st ChatTrState
-	if !a.ChatOwn() {
-		return st, errChatOpenIM
-	}
 	if !IsLang(lang) {
 		return st, ErrValidation("which language to translate into")
 	}
@@ -81,11 +78,13 @@ func (a *App) ChatTranslate(ctx context.Context, self, peer, id, lang string) (C
 		table = "support_messages"
 	}
 	var kind, from, body, tr string
+	var sealed []byte
 	var asked bool
-	if err := a.DB.QueryRow(ctx, `SELECT kind, COALESCE(ex->>'lang', ''), body, COALESCE(tr->>$2, ''), tr ? $2 FROM `+table+` WHERE id=$1`,
-		m.id, lang).Scan(&kind, &from, &body, &tr, &asked); err != nil {
+	if err := a.DB.QueryRow(ctx, `SELECT kind, COALESCE(ex->>'lang', ''), body, COALESCE(tr->>$2, ''), tr ? $2, sealed FROM `+table+` WHERE id=$1`,
+		m.id, lang).Scan(&kind, &from, &body, &tr, &asked, &sealed); err != nil {
 		return st, err
 	}
+	body, tr = a.words(ctx, table, m.id, body, sealed), a.openTr(ctx, table, m.id, lang, tr)
 	switch {
 	case c.account(m.sender) == self || m.bot || m.recalled || kind != "text":
 		return st, ErrNotFound
@@ -127,9 +126,9 @@ func (a *App) runChatTr(ctx context.Context, j chatTrJob) error {
 		_, err := a.DB.Exec(ctx, `UPDATE `+table+` SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, j.IDs, j.Lang)
 		return err
 	}
-	cols := `m.id, COALESCE(m.ex->>'lang', ''), m.body, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, t.customer_id, t.branch_id, ''`
+	cols := `m.id, COALESCE(m.ex->>'lang', ''), m.body, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, t.customer_id, t.branch_id, '', m.sealed`
 	if j.Support {
-		cols = `m.id, COALESCE(m.ex->>'lang', ''), m.body, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, 0, 0, t.party`
+		cols = `m.id, COALESCE(m.ex->>'lang', ''), m.body, COALESCE(NULLIF(m.client_msg_id, ''), m.im_msg_id), m.sender, 0, 0, t.party, m.sealed`
 	}
 	rows, err := a.DB.Query(ctx, `SELECT `+cols+` FROM `+table+` m JOIN `+threads+` t ON t.id=m.thread_id
 		WHERE m.id = ANY($1) AND m.kind='text' AND m.recalled_at IS NULL AND COALESCE(m.tr->>$2, '') = ''`, j.IDs, j.Lang)
@@ -146,10 +145,12 @@ func (a *App) runChatTr(ctx context.Context, j chatTrJob) error {
 	for rows.Next() {
 		var m msg
 		var lang string
-		if err := rows.Scan(&m.id, &lang, &m.body, &m.key, &m.sender, &m.customerID, &m.branchID, &m.party); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&m.id, &lang, &m.body, &m.key, &m.sender, &m.customerID, &m.branchID, &m.party, &sealed); err != nil {
 			rows.Close()
 			return err
 		}
+		m.body = a.words(ctx, table, m.id, m.body, sealed)
 		byLang[lang] = append(byLang[lang], m)
 	}
 	rows.Close()
@@ -198,7 +199,12 @@ func (a *App) runChatTr(ctx context.Context, j chatTrJob) error {
 			if s == "" {
 				s = m.body // nothing to show: the page shows none when it reads the same
 			}
-			b, _ := json.Marshal(map[string]string{j.Lang: s})
+			// sealed like the words it translates (chat_seal.go)
+			kept, err := a.sealTr(ctx, table, m.id, j.Lang, s)
+			if err != nil {
+				return err
+			}
+			b, _ := json.Marshal(map[string]string{j.Lang: kept})
 			if _, err := a.DB.Exec(ctx, `UPDATE `+table+` SET tr = tr || $2::jsonb WHERE id=$1`, m.id, string(b)); err != nil {
 				return err
 			}

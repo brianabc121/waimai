@@ -671,9 +671,6 @@ func (a *App) RemindMemberships(ctx context.Context) (int, error) {
 		if days == 0 {
 			continue
 		}
-		if a.im() == nil {
-			continue
-		}
 		// mark first: two workers do not both send it
 		tag, err := a.DB.Exec(ctx, `INSERT INTO membership_reminders (branch_id, ends_at, days) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 			d.id, end, days)
@@ -683,7 +680,7 @@ func (a *App) RemindMemberships(ctx context.Context) (int, error) {
 		if tag.RowsAffected() == 0 {
 			continue
 		}
-		if err := a.sendPlatformNote(ctx, d.id, d.name, membershipReminderText(end, d.tz, days)); err != nil {
+		if err := a.sendPlatformNote(ctx, d.id, membershipReminderText(end, d.tz, days)); err != nil {
 			// not sent: the mark goes, so the next round tries again
 			// (review 58fcf7d L45)
 			log.Printf("membership: reminder to store %d: %v", d.id, err)

@@ -229,8 +229,6 @@ extend({
   // support
   'ms.title': ['我的客服', 'Support'], 'ms.platform': ['平台客服', 'Platform support'], 'ms.hours': ['服务时间', 'Hours'], 'ms.call': ['拨打', 'Call'],
   'ms.email': ['邮箱', 'Email'], 'ms.chat': ['在线联系', 'Chat'], 'ms.open': ['打开', 'Open'],
-  'ms.none': ['平台暂未提供客服电话，订单问题请直接联系门店，其他问题可以在“意见反馈”里留言。',
-    'There is no platform hotline yet. For an order, call the store; for anything else leave us a note under Feedback.'],
   'ms.stores': ['订单问题联系门店', 'About an order: call the store'], 'ms.stores_hint': ['餐品、配送、退款都由门店处理', 'Food, delivery and refunds are handled by the store'],
   'ms.to_feedback': ['给平台留言', 'Leave the platform a note'],
   // reviews

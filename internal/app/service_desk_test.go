@@ -317,6 +317,12 @@ func TestProfileCardsAndExpiry(t *testing.T) {
 	if c := mine.Cards[0]; !c.Expired || c.ExpiresOn == nil || *c.ExpiresOn != yesterday || len(c.Alerts) != 1 {
 		t.Fatalf("expired, may bite: %+v", c)
 	}
+	// the answers and what needs care in them are kept sealed (docs/SECURITY_DESIGN.md §6.2.3)
+	var kept []byte
+	noErr(t, testApp.DB.QueryRow(ctx, `SELECT sealed FROM profile_cards WHERE id=$1`, card).Scan(&kept))
+	if len(kept) == 0 || strings.Contains(string(kept), "会咬人") || strings.Contains(string(kept), "狗") {
+		t.Fatalf("the card's answers are kept as they were given: %q", kept)
+	}
 	est, err := testApp.EstimateBooking(ctx, s.slug, phone, app.BookingInput{Start: s.at(2, 10, 0),
 		Lines: []app.ServiceLineInput{{Guest: 1, ItemID: bath, CardID: card}}})
 	noErr(t, err)

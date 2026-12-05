@@ -347,6 +347,8 @@ type MediaFile struct {
 	pos     int64
 	// table holds the file: store_media unless it says otherwise (rider_media, chat_media)
 	table string
+	// sealed: a file of a conversation, opened a piece at a time (file_seal.go)
+	sealed *sealedReader
 }
 
 // OpenMedia finds a file by the token in its address.
@@ -374,6 +376,9 @@ func (a *App) OpenMedia(ctx context.Context, token string) (*MediaFile, error) {
 }
 
 func (f *MediaFile) Read(p []byte) (int, error) {
+	if f.sealed != nil {
+		return f.sealed.Read(p)
+	}
 	if f.pos >= f.Size {
 		return 0, io.EOF
 	}
@@ -396,6 +401,9 @@ func (f *MediaFile) Read(p []byte) (int, error) {
 }
 
 func (f *MediaFile) Seek(offset int64, whence int) (int64, error) {
+	if f.sealed != nil {
+		return f.sealed.Seek(offset, whence)
+	}
 	switch whence {
 	case io.SeekCurrent:
 		offset += f.pos

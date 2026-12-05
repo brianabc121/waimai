@@ -437,19 +437,19 @@ func (a *App) Apply(ctx context.Context, customerID, jobID int64, in ApplyIn, id
 		if err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "applied", "title": title}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "applied", "title": title}}); err != nil {
 			return err
 		}
 		if posterID != 0 {
 			// a person's job: the line on top of the conversation (§7.4)
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer",
+			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer",
 				Data: map[string]any{"event": "person_job"}}); err != nil {
 				return err
 			}
 		}
 		if in.Note != "" {
 			tags, _ := dealRisk(in.Note)
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "text", Body: in.Note, Risk: tags}); err != nil {
+			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "text", Body: in.Note, Risk: tags}); err != nil {
 				return err
 			}
 		}
@@ -569,14 +569,15 @@ type MyApplication struct {
 }
 
 const myApplicationCols = `x.id, x.status, x.post_id, coalesce(t.id, 0), coalesce(t.customer_unread, 0), coalesce(t.last_text, ''),
-	coalesce(t.last_at, x.created_at), x.interview, x.created_at, x.phone <> '', x.note`
+	coalesce(t.last_at, x.created_at), x.interview, x.created_at, x.phone <> '', x.note, t.last_sealed`
 
 func (a *App) scanMyApplications(ctx context.Context, rows pgx.Rows) ([]*MyApplication, error) {
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*MyApplication, error) {
 		m := &MyApplication{}
 		var post int64
-		var iv []byte
-		err := r.Scan(&m.ID, &m.Status, &post, &m.ThreadID, &m.Unread, &m.LastText, &m.LastAt, &iv, &m.At, &m.PhoneSent, &m.Note)
+		var iv, sealed []byte
+		err := r.Scan(&m.ID, &m.Status, &post, &m.ThreadID, &m.Unread, &m.LastText, &m.LastAt, &iv, &m.At, &m.PhoneSent, &m.Note, &sealed)
+		m.LastText = a.lastWords(ctx, "deal_threads", m.ThreadID, m.LastText, sealed)
 		m.Job = &JobCard{ID: post}
 		if iv != nil {
 			m.Interview = iv
@@ -711,7 +712,7 @@ func (a *App) WithdrawApplication(ctx context.Context, customerID, id int64) err
 			if err != nil {
 				return err
 			}
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "withdrawn"}}); err != nil {
+			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "withdrawn"}}); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deal_threads SET closes_at=now() WHERE id=$1`, threadID); err != nil {
@@ -765,7 +766,7 @@ func (a *App) ReplyInterview(ctx context.Context, customerID, id int64, in Inter
 		if err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "event", Body: in.Note,
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "event", Body: in.Note,
 			Data: map[string]any{"event": "interview_" + in.Reply}}); err != nil {
 			return err
 		}
@@ -792,7 +793,7 @@ func (a *App) SharePhone(ctx context.Context, customerID, id int64) error {
 		if err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "phone", Data: map[string]any{"phone": phone}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "customer", Kind: "phone", Data: map[string]any{"phone": phone}}); err != nil {
 			return err
 		}
 		return a.dealAlert(ctx, tx, t, "customer")
@@ -827,13 +828,17 @@ type StoreApplication struct {
 }
 
 const storeApplicationCols = `x.id, x.post_id, p.title, p.category, x.status, x.reject_reason, x.card, x.phone, x.permit_ok, p.permit, x.note, x.interview,
-	x.created_at, x.seen_at, coalesce(t.id, 0), coalesce(t.other_unread, 0), coalesce(t.last_text, ''), t.last_at, coalesce(x.hired_user_id, 0)`
+	x.created_at, x.seen_at, coalesce(t.id, 0), coalesce(t.other_unread, 0), coalesce(t.last_text, ''), t.last_at, coalesce(x.hired_user_id, 0),
+	t.last_sealed`
 
-func scanStoreApplication(r pgx.CollectableRow) (*StoreApplication, error) {
+// scanStoreApplication reads an application, the conversation's last
+// words opened (chat_seal.go).
+func (a *App) scanStoreApplication(r pgx.CollectableRow) (*StoreApplication, error) {
 	s := &StoreApplication{}
-	var card, iv []byte
+	var card, iv, sealed []byte
 	err := r.Scan(&s.ID, &s.JobID, &s.JobTitle, &s.JobCategory, &s.Status, &s.RejectReason, &card, &s.Phone, &s.PermitOK, &s.Permit, &s.Note, &iv,
-		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID)
+		&s.At, &s.SeenAt, &s.ThreadID, &s.Unread, &s.LastText, &s.LastAt, &s.HiredUserID, &sealed)
+	s.LastText = a.lastWords(context.Background(), "deal_threads", s.ThreadID, s.LastText, sealed)
 	if len(card) > 2 {
 		s.Card = &SeekerCard{}
 		_ = json.Unmarshal(card, s.Card)
@@ -874,7 +879,7 @@ func (a *App) posterApplications(ctx context.Context, p Poster, status string, j
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, scanStoreApplication)
+	list, err := pgx.CollectRows(rows, a.scanStoreApplication)
 	if err != nil {
 		return nil, err
 	}
@@ -924,7 +929,7 @@ func (a *App) posterApplicationOf(ctx context.Context, p Poster, id int64) (*Sto
 			if err != nil {
 				return err
 			}
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer", Data: map[string]any{"event": "seen"}}); err != nil {
+			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", ForSide: "customer", Data: map[string]any{"event": "seen"}}); err != nil {
 				return err
 			}
 		}
@@ -938,7 +943,7 @@ func (a *App) posterApplicationOf(ctx context.Context, p Poster, id int64) (*Sto
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, scanStoreApplication)
+	list, err := pgx.CollectRows(rows, a.scanStoreApplication)
 	if err != nil {
 		return nil, err
 	}
@@ -1061,7 +1066,7 @@ func (a *App) setInterview(ctx context.Context, p Poster, id int64, in Interview
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='interview', interview=$2, updated_at=now() WHERE id=$1`, id, ivJSON); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "interview", Data: iv}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "interview", Data: iv}); err != nil {
 			return err
 		}
 		if err := p.audit(ctx, tx, "hire.interview", map[string]any{"application_id": id, "at": in.At}); err != nil {
@@ -1098,7 +1103,7 @@ func (a *App) rejectApplication(ctx context.Context, p Poster, id int64, reason 
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`, id, reason); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "rejected"}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "rejected"}); err != nil {
 			return err
 		}
 		if err := closeDeal(ctx, tx, id, rules.DealCloseDays); err != nil {
@@ -1138,7 +1143,7 @@ func (a *App) askPhone(ctx context.Context, p Poster, id int64) error {
 		if asked > 0 {
 			return Err(http.StatusConflict, "PHONE_ASKED", "asked today already")
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "phone_ask"}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: p.UserID, Kind: "phone_ask"}); err != nil {
 			return err
 		}
 		return a.dealAlert(ctx, tx, t, "other")
@@ -1241,7 +1246,7 @@ func (a *App) Hire(ctx context.Context, branchID int64, by *User, id int64, in H
 		if _, err := tx.Exec(ctx, `UPDATE hire_applications SET status='hired', hired_user_id=nullif($2, 0), updated_at=now() WHERE id=$1`, id, out.UserID); err != nil {
 			return err
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "other", By: by.ID, Kind: "hired"}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "other", By: by.ID, Kind: "hired"}); err != nil {
 			return err
 		}
 		if err := closeDeal(ctx, tx, id, rules.DealCloseDays); err != nil {
@@ -1282,7 +1287,7 @@ func (a *App) closeApplications(ctx context.Context, tx pgx.Tx, rules ChannelRul
 			if err != nil {
 				return err
 			}
-			if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "closed"}}); err != nil {
+			if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": "closed"}}); err != nil {
 				return err
 			}
 		} else if !isNoRows(err) {

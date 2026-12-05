@@ -1,13 +1,18 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // recording makes a voice message as a phone would upload it.
@@ -40,30 +45,18 @@ func cardOf(t *testing.T, m map[string]any) map[string]any {
 	return card
 }
 
-// TestChatVoiceMessages: with this system as the chat engine, a customer and
-// a store, and the platform's support, send voice messages (docs/IM_UX_DESIGN.md
+// TestChatVoiceMessages: a customer and a store, and the platform's support, send voice messages (docs/IM_UX_DESIGN.md
 // §6.11): recorded, turned into what every phone plays, sent with the token;
 // nobody else's recording goes out, and a video needs an object store.
 func TestChatVoiceMessages(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libopus", "voice.webm")
-
-	// with OpenIM, nothing to record into
-	if st, out := raw(t, cust, "/customer/im/"+bIM+"/voice", voice); st == 200 {
-		t.Fatalf("recorded with OpenIM: %v", out)
-	}
 	keepIntegrations(t)
-	set("own")
-	t.Cleanup(func() { set("") })
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["voice"] != true || l["video"] == true {
 		t.Fatalf("the page may record voice, and no video without an object store: %v", l)
 	}
@@ -157,17 +150,12 @@ func TestChatVoiceMessages(t *testing.T) {
 // shows after 10 answers, and the store can turn it off (§6.3, Q17).
 func TestChatQuickAndReplyTime(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
-	cust, admin := verifiedCustomer(t), adminClient(t)
+	cust := verifiedCustomer(t)
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
 	keepIntegrations(t)
-	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
-	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
-	})
 	mine := "/customer/im/" + bIM + "/messages"
 	desk := "/merchant/branches/" + bid + "/im/" + cIM + "/messages"
 
@@ -212,5 +200,86 @@ func TestChatQuickAndReplyTime(t *testing.T) {
 	setup(true)
 	if c := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil); c["reply_in"] != "minutes" {
 		t.Fatalf("ten answered within minutes: %v", c["reply_in"])
+	}
+}
+
+// TestChatVideoSealed: a video of a store's chat and its still are kept
+// sealed in the bucket (docs/SECURITY_DESIGN.md §6.2.3) and played through
+// this server, a range at a time, to the sides of the conversation only.
+func TestChatVideoSealed(t *testing.T) {
+	f := newFixture(t)
+	m := storage.NewMem()
+	a.UseObjects(m)
+	t.Cleanup(func() { a.UseObjects(nil); m.Close() })
+	ctx := context.Background()
+	cust, other, owner := verifiedCustomer(t), verifiedCustomer(t), login(t, f.owner)
+	bIM := "b_" + fmt.Sprint(f.branchID)
+	// noise: what does not shrink, so the file is more than a few pieces
+	video := recording(t, "-f", "lavfi", "-i", "color=c=gray:s=640x480:d=2:r=15,noise=alls=80:allf=t+u", "-c:v", "libx264", "-pix_fmt", "yuv420p", "clip.mp4")
+	keepIntegrations(t)
+	st, up := raw(t, cust, "/customer/im/"+bIM+"/video", video)
+	if st != 200 || up["token"] == "" {
+		t.Fatalf("video: %d %v", st, up)
+	}
+	token := up["token"].(string)
+	cust.want(200, "", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"data": fmt.Sprintf(`{"t":"video","token":%q}`, token), "client_id": "vs1"})
+
+	// in the bucket: the video and its still, sealed
+	rows, err := a.DB.Query(ctx, `SELECT u.bucket, u.key FROM chat_media c JOIN uploads u ON u.token IN (c.object, c.poster_object)
+		WHERE c.token=$1 AND c.content IS NULL AND c.poster IS NULL AND c.sealed_key IS NOT NULL`, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for rows.Next() {
+		var bucket, key string
+		if err := rows.Scan(&bucket, &key); err != nil {
+			t.Fatal(err)
+		}
+		held, err := m.Get(ctx, storage.Bucket(bucket), key, 64<<20, "")
+		if err != nil || bucket != "private" || held[0] != 2 || bytes.Contains(held, []byte("ftyp")) || bytes.Contains(held, []byte("JFIF")) {
+			t.Fatalf("in the bucket %s %s: %d bytes %v", bucket, key, len(held), err)
+		}
+		n++
+	}
+	if n != 2 {
+		t.Fatalf("%d files in the bucket", n)
+	}
+
+	// played through here, not sent to the bucket
+	st, h, whole := owner.raw("/chat-media/" + token)
+	if st != 200 || h.Get("Content-Type") != "video/mp4" || string(whole[4:8]) != "ftyp" || len(whole) < 70000 {
+		t.Fatalf("the video: %d %s, %d bytes", st, h.Get("Content-Type"), len(whole))
+	}
+	ranged := func(from, to int) []byte {
+		t.Helper()
+		req, _ := http.NewRequest("GET", server.URL+"/api/v1/chat-media/"+token, nil)
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, to))
+		for k, v := range owner.cookies {
+			req.AddCookie(&http.Cookie{Name: k, Value: v})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 206 {
+			t.Fatalf("range %d-%d: %d", from, to, resp.StatusCode)
+		}
+		return b
+	}
+	// a range across two pieces of 64 KiB
+	if got := ranged(65530, 65545); !bytes.Equal(got, whole[65530:65546]) {
+		t.Fatalf("across pieces: %q", got)
+	}
+	if got := ranged(len(whole)-10, len(whole)-1); !bytes.Equal(got, whole[len(whole)-10:]) {
+		t.Fatalf("the end: %q", got)
+	}
+	if st, h, still := owner.raw("/chat-media/" + token + "/poster"); st != 200 || !bytes.HasPrefix(still, []byte{0xff, 0xd8}) {
+		t.Fatalf("the still: %d %v", st, h)
+	}
+	if st, _, _ := other.raw("/chat-media/" + token); st != 404 {
+		t.Fatalf("another customer: %d", st)
 	}
 }

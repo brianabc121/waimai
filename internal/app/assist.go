@@ -473,29 +473,34 @@ const assistCaseCols = `id, kind, thread_id, COALESCE(branch_id,0), COALESCE(bra
 	intent, urgent, lang, fields, answered, turns, waited, started_at, last_bot_at, summary, tier, tier_why, rolling_summary, rolling_upto,
 	promo_mentioned`
 
-func scanAssistCase(row pgx.Row) (*assistCase, error) {
+func (a *App) scanAssistCase(ctx context.Context, row pgx.Row) (*assistCase, error) {
 	c := &assistCase{}
-	var fields, answered []byte
+	var fields, answered, summary, rolling []byte
 	err := row.Scan(&c.ID, &c.Kind, &c.ThreadID, &c.BranchID, &c.BrandID, &c.CustomerID, &c.Party, &c.Status, &c.Intent, &c.Urgent,
-		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &c.Summary, &c.Tier, &c.TierWhy, &c.RollingSummary, &c.RollingUpto,
+		&c.Lang, &fields, &answered, &c.Turns, &c.Waited, &c.StartedAt, &c.LastBotAt, &summary, &c.Tier, &c.TierWhy, &rolling, &c.RollingUpto,
 		&c.PromoMentioned)
 	if err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal(fields, &c.Fields)
-	_ = json.Unmarshal(answered, &c.Answered)
+	// sealed (assist_seal.go)
+	_ = json.Unmarshal(a.openCase(ctx, "fields", c.ID, fields), &c.Fields)
+	_ = json.Unmarshal(a.openCase(ctx, "answered", c.ID, answered), &c.Answered)
+	if s := a.openCase(ctx, "summary", c.ID, summary); len(s) > 0 {
+		c.Summary = s
+	}
+	c.RollingSummary = string(a.openCase(ctx, "rolling_summary", c.ID, rolling))
 	if c.Fields == nil {
 		c.Fields = []AssistField{}
 	}
 	return c, nil
 }
 
-func loadAssistCase(ctx context.Context, q Querier, id int64, lock bool) (*assistCase, error) {
+func (a *App) loadAssistCase(ctx context.Context, q Querier, id int64, lock bool) (*assistCase, error) {
 	sql := `SELECT ` + assistCaseCols + ` FROM assist_cases WHERE id=$1`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
-	return scanAssistCase(q.QueryRow(ctx, sql, id))
+	return a.scanAssistCase(ctx, q.QueryRow(ctx, sql, id))
 }
 
 // open reports whether the assistant still talks in the inquiry.
@@ -532,8 +537,8 @@ type assistEx struct {
 	Sig    string `json:"sig"`
 }
 
-// assistSigFor is how long a signed assistant's message may take to reach
-// the chat server's callback.
+// assistSigFor is how long a signed assistant's message may take to be
+// checked and kept.
 const assistSigFor = 5 * time.Minute
 
 // assistEntry is a button under an assistant's message: tapping it sends T,
@@ -595,7 +600,7 @@ type assistJob struct {
 	Note bool `json:"note,omitempty"`
 }
 
-// assistStoreMessage runs in ChatAfterSend's transaction, after a fresh
+// assistStoreMessage runs in chatKeep's transaction, after a fresh
 // message of a store conversation was stored as msgID.
 func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, threadID, msgID int64, at time.Time) (assistGate, error) {
 	var g assistGate
@@ -609,7 +614,7 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		return g, err
 	}
 	cfg := a.assistCfg()
-	if !cfg.On || a.im() == nil {
+	if !cfg.On {
 		return g, nil
 	}
 	// "忘掉我的信息" is the code's to answer, whoever is talking (§6.2 of the second version)
@@ -855,7 +860,7 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		}
 	}
 	cfg := a.assistCfg()
-	if !cfg.SupportOn || a.im() == nil {
+	if !cfg.SupportOn {
 		return g, nil
 	}
 	var caseID int64
@@ -934,9 +939,9 @@ func (a *App) assistStateOf(ctx context.Context, kind string, threadID, branchID
 	cfg := a.assistCfg()
 	out := &AssistState{}
 	if kind == "support" {
-		out.On = cfg.SupportOn && a.im() != nil
+		out.On = cfg.SupportOn
 		out.Remember = out.On && a.memoryOn()
-	} else if cfg.On && a.im() != nil {
+	} else if cfg.On {
 		s, err := assistSettingsOf(ctx, a.DB, branchID)
 		if err != nil {
 			return nil, err

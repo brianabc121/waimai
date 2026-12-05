@@ -416,6 +416,6 @@ func (a *App) MyServiceDayOf(ctx context.Context, userID int64, day string) (*My
 		out.Classes = append(out.Classes, classes...)
 	}
 	var err2 error
-	out.Guests, err2 = guestNotes(ctx, a.DB, out.Orders)
+	out.Guests, err2 = a.guestNotes(ctx, a.DB, out.Orders)
 	return out, err2
 }

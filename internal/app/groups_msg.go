@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,8 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/brianabc121/waimai/internal/storage"
 )
 
 // Customer groups, second part: the messages (docs/CUSTOMER_GROUP_DESIGN.md
@@ -85,18 +82,20 @@ type GroupMsg struct {
 	customerID, userID, replyID, perkID int64
 	mentionIDs                          []int64
 	cardRefs                            []CardRef
+	sealed                              []byte
 }
 
 const groupMsgCols = `m.id, m.seq, m.author, coalesce(m.customer_id, 0), coalesce(m.user_id, 0), m.staff_name, m.staff_owner,
 	m.kind, m.body, m.image, m.cards, coalesce(m.reply_to, 0), m.mentions, m.at_store, m.client_id, m.status, m.deleted_by, m.created_at,
 	(SELECT count(*) FROM content_reports r WHERE r.target_kind = 'gmsg' AND r.target_id = m.id), coalesce(m.perk_id, 0), m.offer,
-	m.recalled_at IS NOT NULL`
+	m.recalled_at IS NOT NULL, m.sealed`
 
 func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	var m GroupMsg
 	var cards []byte
 	err := row.Scan(&m.ID, &m.Seq, &m.Who.Kind, &m.customerID, &m.userID, &m.Who.Name, &m.Who.Owner, &m.Kind, &m.Body, &m.Image,
-		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled)
+		&cards, &m.replyID, &m.mentionIDs, &m.AtStore, &m.ClientID, &m.Status, &m.DeletedBy, &m.SentAt, &m.Reports, &m.perkID, &m.Offer, &m.Recalled,
+		&m.sealed)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +103,8 @@ func scanGroupMsg(row pgx.Row) (*GroupMsg, error) {
 	return &m, nil
 }
 
-func queryGroupMsgs(ctx context.Context, q Querier, where string, args ...any) ([]*GroupMsg, error) {
+// queryGroupMsgs reads messages, a text's words opened (chat_seal.go).
+func (a *App) queryGroupMsgs(ctx context.Context, q Querier, where string, args ...any) ([]*GroupMsg, error) {
 	rows, err := q.Query(ctx, `SELECT `+groupMsgCols+` FROM chat_group_messages m WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -116,6 +116,7 @@ func queryGroupMsgs(ctx context.Context, q Querier, where string, args ...any) (
 		if err != nil {
 			return nil, err
 		}
+		m.Body = a.words(ctx, "chat_group_messages", m.ID, m.Body, m.sealed)
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -163,7 +164,7 @@ func (a *App) dressGroupMsgs(ctx context.Context, g *chatGroup, r groupReader, m
 	}
 	quoted := map[int64]*GroupMsg{}
 	if len(quotes) > 0 {
-		qs, err := queryGroupMsgs(ctx, a.DB, `m.id = ANY($1)`, quotes)
+		qs, err := a.queryGroupMsgs(ctx, a.DB, `m.id = ANY($1)`, quotes)
 		if err != nil {
 			return err
 		}
@@ -511,7 +512,7 @@ func (a *App) GroupNews(ctx context.Context, customerID, groupID, after int64, l
 	if err != nil {
 		return nil, err
 	}
-	ms, err := queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
+	ms, err := a.queryGroupMsgs(ctx, a.DB, customerSees(rules.HistoryDays)+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax),
 		groupID, customerID, after)
 	if err != nil {
 		return nil, err
@@ -632,7 +633,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 	var ms []*GroupMsg
 	switch {
 	case after > 0:
-		ms, err = queryGroupMsgs(ctx, a.DB, sees+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax), groupID, customerID, after)
+		ms, err = a.queryGroupMsgs(ctx, a.DB, sees+` AND m.seq > $3 ORDER BY m.seq LIMIT `+fmt.Sprint(groupNewMax), groupID, customerID, after)
 		if err != nil {
 			return nil, err
 		}
@@ -646,7 +647,7 @@ func (a *App) GroupOf(ctx context.Context, customerID, groupID, after, before in
 			cond += ` AND m.seq < $3`
 			args = append(args, before)
 		}
-		ms, err = queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
+		ms, err = a.queryGroupMsgs(ctx, a.DB, cond+` ORDER BY m.seq DESC LIMIT `+fmt.Sprint(groupPageSize+1), args...)
 		if err != nil {
 			return nil, err
 		}
@@ -753,13 +754,14 @@ func (in *GroupSendIn) clean() error {
 	return nil
 }
 
-func normHash(s string) string {
+// normHash: the same words again, without keeping a plain fingerprint of
+// them next to the sealed words (keyed, so it cannot be guessed back).
+func (a *App) normHash(s string) string {
 	n := normText(s)
 	if n == "" {
 		return ""
 	}
-	h := md5.Sum([]byte(n))
-	return hex.EncodeToString(h[:])
+	return a.derive("group-words:", []byte(n))
 }
 
 // groupCardsOK checks the cards of a message: a customer only the brand's
@@ -837,19 +839,31 @@ type groupMsgRow struct {
 	Offer  bool
 }
 
-func putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
+func (a *App) putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, err error) {
 	lastKind, lastText := r.In.Kind, cutText(r.In.Body, 80)
 	if r.LastKind != "" {
 		lastKind, lastText = r.LastKind, r.LastText
 	}
-	setLast := `, last_at=now(), last_kind=$2, last_text=$3`
+	// a text's words and the lists' preview of them are kept sealed (chat_seal.go)
+	if id, err = nextID(ctx, tx, "chat_group_messages"); err != nil {
+		return 0, 0, err
+	}
+	body, sealed, err := a.keptWords(ctx, "chat_group_messages", id, r.In.Kind, r.In.Body)
+	if err != nil {
+		return 0, 0, err
+	}
+	lastText, lastSealed, err := a.keptLast(ctx, "chat_groups", r.GroupID, lastKind, lastText)
+	if err != nil {
+		return 0, 0, err
+	}
+	setLast := `, last_at=now(), last_kind=$2, last_text=$3, last_sealed=$4`
 	if r.Status != "published" {
 		setLast = ``
 	}
 	q := `UPDATE chat_groups SET last_seq = last_seq + 1` + setLast + ` WHERE id=$1 RETURNING last_seq`
 	args := []any{r.GroupID}
 	if setLast != "" {
-		args = append(args, lastKind, lastText)
+		args = append(args, lastKind, lastText, lastSealed)
 	}
 	if err := tx.QueryRow(ctx, q, args...).Scan(&seq); err != nil {
 		return 0, 0, err
@@ -863,11 +877,11 @@ func putGroupMsg(ctx context.Context, tx pgx.Tx, r groupMsgRow) (id, seq int64, 
 	if mentions == nil {
 		mentions = []int64{}
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO chat_group_messages (group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
-			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer)
-		VALUES ($1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20) RETURNING id`,
-		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, r.In.Body, r.In.Image, cb, r.ReplyID,
-		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer).Scan(&id)
+	_, err = tx.Exec(ctx, `INSERT INTO chat_group_messages (id, group_id, seq, author, customer_id, user_id, staff_name, staff_owner, kind, body,
+			image, cards, reply_to, mentions, at_store, norm_hash, lang, client_id, status, perk_id, offer, sealed, has_link)
+		VALUES ($21,$1,$2,$3,nullif($4,0),nullif($5,0),$6,$7,$8,$9,$10,$11,nullif($12,0),$13,$14,$15,$16,$17,$18,nullif($19,0),$20,$22,$23)`,
+		r.GroupID, seq, r.Author, r.CustomerID, r.UserID, r.StaffName, r.StaffOwner, r.In.Kind, body, r.In.Image, cb, r.ReplyID,
+		mentions, r.In.AtStore, r.Hash, r.In.Lang, r.In.ClientID, r.Status, r.PerkID, r.Offer, id, sealed, r.In.Kind == "text" && hasLink(r.In.Body))
 	return id, seq, err
 }
 
@@ -995,7 +1009,7 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 		}
 		hash := ""
 		if in.Body != "" && in.Kind != "sticker" {
-			hash = normHash(in.Body)
+			hash = a.normHash(in.Body)
 			var again int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_group_messages WHERE customer_id=$1 AND norm_hash=$2
 				AND created_at > now() - interval '1 day'`, customerID, hash).Scan(&again); err != nil {
@@ -1031,7 +1045,7 @@ func (a *App) GroupSend(ctx context.Context, customerID, groupID int64, in Group
 		if err != nil {
 			return err
 		}
-		id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in,
+		id, seq, err := a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "customer", CustomerID: customerID, In: &in,
 			Cards: cards, ReplyID: replyID, Status: status, Hash: hash, LastKind: stickerKind, LastText: stickerText})
 		if err != nil {
 			return err
@@ -1099,7 +1113,7 @@ func (a *App) groupMsgFor(ctx context.Context, r groupReader, groupID, id int64)
 	if err != nil {
 		return nil, err
 	}
-	ms, err := queryGroupMsgs(ctx, a.DB, `m.id=$1 AND m.group_id=$2`, id, groupID)
+	ms, err := a.queryGroupMsgs(ctx, a.DB, `m.id=$1 AND m.group_id=$2`, id, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -1244,7 +1258,7 @@ func (a *App) GroupStaffSend(ctx context.Context, branchID int64, u *User, group
 		if err != nil {
 			return err
 		}
-		id, seq, err := putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
+		id, seq, err := a.putGroupMsg(ctx, tx, groupMsgRow{GroupID: groupID, Author: "staff", UserID: u.ID, StaffName: name, StaffOwner: owner,
 			In: &in, Cards: cards, ReplyID: replyID, Mentions: mentions, Status: "published", LastKind: stickerKind, LastText: stickerText,
 			Offer: offer})
 		if err != nil {
@@ -1383,7 +1397,10 @@ var errImageRefused = Err(http.StatusUnprocessableEntity, "IMAGE_REFUSED", "this
 // (§12.1 step 5): one that breaks the rules is refused, one it is unsure of
 // waits for the platform.
 func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64, up Upload) (*GroupImage, error) {
-	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+	if up.Token != "" {
+		return nil, errChatFileHere
+	}
+	if !isJPEG(up.Data, ImageMaxBytes) {
 		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	rules, err := a.groupRules(ctx)
@@ -1417,14 +1434,6 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	if n >= rules.ImagesHour {
 		return nil, errDailyLimit("group_images", rules.ImagesHour)
 	}
-	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
-	if err != nil {
-		return nil, err
-	}
-	data := f.Data
-	if data == nil && f.Object != nil {
-		data = a.uploadBytes(ctx, *f.Object)
-	}
 	crules, err := a.communityRules(ctx)
 	if err != nil {
 		return nil, err
@@ -1432,7 +1441,7 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
 	note := ""
 	if a.aiReviewOn(crules) {
-		v := a.reviewGroupImage(ctx, crules, g, customerID, data)
+		v := a.reviewGroupImage(ctx, crules, g, customerID, up.Data)
 		switch v.Verdict {
 		case "violation":
 			e := *errImageRefused
@@ -1442,8 +1451,17 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 			out.Review, note = "suspect", v.Reason
 		}
 	}
-	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note); err != nil {
+	// sealed (file_seal.go), once looked at
+	k, err := a.fileKeyOf(ctx, "chat")
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, customer_id, content, object, review, review_note, sealed_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, out.Token, groupID, customerID, f.Data, f.Object, out.Review, note, k.id); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1451,7 +1469,10 @@ func (a *App) CustomerGroupImage(ctx context.Context, customerID, groupID int64,
 
 // StaffGroupImage keeps a picture the store is about to send.
 func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, groupID int64, up Upload) (*GroupImage, error) {
-	if up.Token == "" && !isJPEG(up.Data, ImageMaxBytes) {
+	if up.Token != "" {
+		return nil, errChatFileHere
+	}
+	if !isJPEG(up.Data, ImageMaxBytes) {
 		return nil, ErrValidation("the picture must be a JPEG of at most 1 MB")
 	}
 	g, err := storeGroup(ctx, a.DB, branchID, groupID, false)
@@ -1472,37 +1493,24 @@ func (a *App) StaffGroupImage(ctx context.Context, branchID int64, u *User, grou
 	if n >= chatImagesPerHour*2 {
 		return nil, Err(http.StatusTooManyRequests, "TOO_FAST", "too many pictures, wait a while")
 	}
-	f, err := a.place(ctx, "chat", 0, up, jpegOnly)
+	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
+	k, err := a.fileKeyOf(ctx, "chat")
 	if err != nil {
 		return nil, err
 	}
-	out := &GroupImage{Token: hex.EncodeToString(randomBytes(16)), Review: "pass"}
-	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object) VALUES ($1,$2,$3,$4,$5)`,
-		out.Token, groupID, u.ID, f.Data, f.Object)
+	f, err := a.keepChatFile(ctx, k, "chat", up, 0, fileWhat("chat_group_images", "file", out.Token))
+	if err != nil {
+		return nil, err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_group_images (token, group_id, user_id, content, object, sealed_key) VALUES ($1,$2,$3,$4,$5,$6)`,
+		out.Token, groupID, u.ID, f.Data, f.Object, k.id)
 	return out, err
 }
 
 // GroupImageFile reads a group's picture by its token: the token is the
 // permission, given only to those who see the message.
 func (a *App) GroupImageFile(ctx context.Context, token string) (File, error) {
-	return a.fileBy(ctx, ErrNotFound, `SELECT content, object FROM chat_group_images WHERE token=$1`, token)
-}
-
-// uploadBytes reads an uploaded file back from the object store, for the model.
-func (a *App) uploadBytes(ctx context.Context, token string) []byte {
-	store := a.objects()
-	if store == nil {
-		return nil
-	}
-	var bucket, key string
-	if err := a.DB.QueryRow(ctx, `SELECT bucket, key FROM uploads WHERE token=$1 AND state IN ('ready', 'trashed')`, token).Scan(&bucket, &key); err != nil {
-		return nil
-	}
-	b, err := store.Get(ctx, storage.Bucket(bucket), key, ImageMaxBytes*2, "")
-	if err != nil {
-		return nil
-	}
-	return b
+	return a.chatFileBy(ctx, "file", `SELECT 'chat_group_images', token, content, object FROM chat_group_images WHERE token=$1`, token)
 }
 
 const groupImagePrompt = `You check a picture a customer is about to send in a restaurant's customer group on a food ordering app. Most pictures are fine: food, drinks, the shop, a receipt with nothing private on it, a funny picture.

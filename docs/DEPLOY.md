@@ -39,7 +39,8 @@ chmod 600 .env
 |---|---|
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` 生成。只在数据库第一次创建时生效 |
 | `DATABASE_URL` | 把里面的 `CHANGE` 换成同一个数据库密码 |
-| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效，后台“密钥设置”页保存的密钥也会读不出来，要重填。**存进密码管理器，不要和数据库备份放在一起**（见下面“启动检查”和第 8 节） |
+| `APP_SECRET` | `openssl rand -hex 32` 生成。上线后不要再改，改了会让已发出的订单链接失效。**存进密码管理器，不要和数据库备份放在一起**（见下面“启动检查”和第 8 节） |
+| `DATA_KEY` | 数据主密钥：聊天、消息助手日志、收件人证件、后台“密钥设置”页保存的密钥都用它加密（docs/SECURITY_DESIGN.md 第 6.2 节）。另用 `openssl rand -hex 32` 生成一个，**不能和 `APP_SECRET` 一样**。**存进密码管理器，不要和数据库备份放在一起**：备份里的聊天没有它读不出来，丢了它你自己也读不出来。要换的话见下面“换数据主密钥” |
 | `PUBLIC_BASE_URL` | 你的地址，例如 `https://order.example.com`，结尾不带斜杠。**不填的话整站不让搜索引擎收录**（当成测试站，第 24 节） |
 | `COOKIE_SECURE` | 保持 `true`（`PUBLIC_BASE_URL` 是 https 时不填也自动打开） |
 | `OTP_DEV_ECHO` | 保持 `false`。设成 `true` 会把验证码直接显示在页面上，只能用于演示 |
@@ -48,10 +49,19 @@ chmod 600 .env
 **启动检查**（docs/SECURITY_DESIGN.md Q16）：`PUBLIC_BASE_URL` 是 https 的正式地址时，`api` 和 `worker` 启动前会检查下面几条，任何一条不满足就**不启动**，日志里每条写一行 `REFUSED: …`（`docker compose logs api worker` 能看到）：
 
 - `APP_SECRET` 至少 32 个字符，不是开发默认值，也不带模板里的 `CHANGE`；
+- `DATA_KEY` 填了、至少 32 个字符、不带 `CHANGE`、和 `APP_SECRET` 不一样；它要能打开数据库里已有的数据钥匙（填错了会写 `REFUSED: DATA_KEY does not open …`）；
 - `COOKIE_SECURE` 没有被设成 `false`；
 - `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`；
 - 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
 - `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
+
+**换数据主密钥**（怀疑 `DATA_KEY` 泄露了，或者定期轮换）：数据本身不用重新加密，只是把每月的数据钥匙重新包一遍，几秒钟。
+
+1. 生成新的：`openssl rand -hex 32`。
+2. `.env` 里把原来的值挪到 `DATA_KEY_OLD`，新的写进 `DATA_KEY`，`docker compose up -d api worker`。启动日志写 `vault: N data keys wrapped again with the new DATA_KEY` 就换好了。
+3. 删掉 `DATA_KEY_OLD` 那一行，再 `docker compose up -d api worker` 一次。旧的那个从此打不开任何东西，可以从密码管理器里删掉（之前的备份要用新的 `DATA_KEY` 读：备份里的数据钥匙还是旧的包法，所以恢复旧备份时要把旧的放回 `DATA_KEY_OLD` 启动一次）。
+
+**到期销毁**：每天的清理任务会销毁过了保留期的月份钥匙（聊天是那个月结束后 180 天），销毁以后那个月的聊天在所有备份里都读不出来了，页面显示“已过期”。
 
 地图、推送、短信这些外部服务的密钥不用写在 `.env` 里。系统跑起来以后，用平台管理员登录后台，在“密钥设置”页填写，保存后马上生效，见第 17 节。`.env` 里同名的变量仍然有效，作为后台没填时的兜底。
 
@@ -188,7 +198,7 @@ docker compose logs -f --tail=100 api worker
 docker compose exec -T postgres pg_dump -U waimai -Fc waimai | age -r age1你的公钥 > backup-$(date +%F).dump.age
 ```
 
-服务器上只有公钥，只能加密、解不开；备份文件泄露了也读不出来。`.env`（里面有 `APP_SECRET` 和数据库密码）同样不要跟备份放在一起。
+服务器上只有公钥，只能加密、解不开；备份文件泄露了也读不出来。`.env`（里面有 `APP_SECRET`、`DATA_KEY` 和数据库密码）同样不要跟备份放在一起。恢复到别的服务器时，`DATA_KEY` 要和备份时的一样，否则聊天、证件和后台保存的密钥都读不出来（api 也会拒绝启动）。
 
 **恢复**（会覆盖现有数据，先停掉接口和后台任务）。把私钥临时拷到服务器上解密，用完删掉：
 
@@ -237,10 +247,10 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 ## 9. 上线前检查
 
 - [ ] `https://你的域名/` 能打开，证书有效，浏览器开发者工具里协议显示为 h2。
-- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET` 和数据库密码是随机值；`docker compose logs api worker` 里没有 `REFUSED`（第 3 节“启动检查”）。
+- [ ] `.env` 里 `OTP_DEV_ECHO=false`、`COOKIE_SECURE=true`，`APP_SECRET`、`DATA_KEY` 和数据库密码是随机值，`DATA_KEY` 和 `APP_SECRET` 不一样；`docker compose logs api worker` 里没有 `REFUSED`（第 3 节“启动检查”）。
 - [ ] `curl -sI https://你的域名/` 有 `Strict-Transport-Security`、`Content-Security-Policy` 等六个安全响应头，SSL Labs 测出 A 或 A+（第 5 节）。
 - [ ] 云服务器的系统盘和数据盘开了云厂商的磁盘加密；托管数据库开了存储加密。
-- [ ] 备份用 age 加密后再传走，私钥不在服务器上；`APP_SECRET` 存在密码管理器里，不和备份放在一起（第 8 节）。
+- [ ] 备份用 age 加密后再传走，私钥不在服务器上；`APP_SECRET`、`DATA_KEY` 存在密码管理器里，不和备份放在一起（第 8 节）。
 - [ ] 没有执行过 `seed`，或者演示账号已停用、`admin` 密码已重置。
 - [ ] 用真实手机号收到验证码，完成一单外卖：下单、接单、后厨备好、打包、骑手送达、核款。
 - [ ] 订单工作台和后厨屏在新订单进来时会自动刷新（说明实时推送穿过了代理）。
@@ -356,6 +366,7 @@ docker compose start api worker
 ```bash
 export DATABASE_URL='postgres://USER:PASS@localhost:5432/waimai?sslmode=disable'
 export APP_SECRET=$(openssl rand -hex 32)
+export DATA_KEY=$(openssl rand -hex 32)   # 和 APP_SECRET 一样记下来：聊天等数据用它加密
 make web build
 ./bin/migrate
 ADMIN_PASSWORD='换成你的强密码' ./bin/admin
@@ -611,7 +622,7 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 **消息助手**
 
-- 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要开通聊天（OpenIM 或本系统自己的接口，见第 19 节）和 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
+- 顾客给店铺或平台客服发消息时，AI 先接待、问清需求、整理好交给店员（docs/MESSAGE_ASSISTANT_DESIGN.md）。在平台后台“消息助手” `/admin/assistant` 打开：“店铺助手”和“平台客服助手”两个总开关默认关，打开后每家店默认开，商家可以在“消息 > 消息助手”自己关。也要先在上面“模型接入”填好中转站或 Anthropic 密钥，还要开着 worker（`EMBED_WORKER=true` 或单独的 worker 进程）。
 - 对应的变量是 `ASSISTANT_ON`、`SUPPORT_ASSISTANT_ON`（`true` 打开）、`ASSISTANT_MODEL`（默认 `claude-opus-5-5`，也可以填中转站上的模型名；`stub` 是测试用的假模型，不调模型）、`ASSISTANT_DAILY_CASES`（每店每天最多接待几次，默认 50）、`ASSISTANT_DAILY_TOKENS`（每店每天 token 上限，默认 50 万）、`ASSISTANT_MONTHLY_TOKENS`（全平台每月上限，0 = 不限）、`ASSISTANT_MAX_TURNS`（一次咨询助手最多回几次，默认 8）。超了上限就退回原来的做法（打烊自动回复、店员自己回）。
 - 助手会从店员的回复里自己学（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 7 节），默认开；平台后台“消息助手”里的“自动学习”开关（变量 `ASSISTANT_LEARN_ON`，填 `false` 关）关掉后只用已经学到的。每家店的知识库上限在“消息助手 → 知识库上限”设，夜里的整理（压缩）和过期检查、每周一的周报都由 worker 跑，要有 worker 在跑。
 - 助手会记住顾客自己说过的口味、过敏、习惯（docs/MESSAGE_ASSISTANT_V2_DESIGN.md 第 6 节），按门店加品牌分开存，店员和顾客都能看、能删，180 天没再提就删。默认开；平台后台“消息助手”里的“顾客记忆”开关（变量 `ASSISTANT_MEMORY_ON`，填 `false` 关）关掉后不记新的、回复也不读。每家门店最多记住多少位顾客（默认 500）和每位顾客最多几条（默认 20）在“消息助手 → 知识库上限”设；平台客服助手最多记住多少位顾客是 `SUPPORT_MEMORY_MAX_PEOPLE`（默认 500）。读顾客的话和清理也由 worker 跑。
@@ -622,12 +633,12 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 - 后台填了的以后台为准；后台没填的，用 `.env` 里同名变量的值；两边都没有就是未启用。页面上每一项都标着“后台设置”“来自服务器 .env”或“未设置”。
 - 已经写在 `.env` 里的密钥不用动，照常有效。想搬到后台，就在页面上重新粘贴一次，然后可以把 `.env` 里那一行删掉。
-- `DATABASE_URL`、`APP_SECRET`、`PUBLIC_BASE_URL` 这些是服务器启动时就要用的，仍然只在 `.env` 里设置。
+- `DATABASE_URL`、`APP_SECRET`、`DATA_KEY`、`PUBLIC_BASE_URL` 这些是服务器启动时就要用的，仍然只在 `.env` 里设置。
 
 **安全**
 
-- 密钥用 `APP_SECRET` 派生的密钥加密（AES-256-GCM）后存进数据库的 `platform_settings` 表，数据库备份里没有明文。所以 `APP_SECRET` 必须是随机值；它还是开发默认值时页面会有黄色提醒。
-- 换了 `APP_SECRET`，或者把数据库恢复到另一台 `APP_SECRET` 不同的服务器上，后台保存的密钥就读不出来了：服务器照常启动，改用 `.env` 里的值，页面上这些项会标“读不出来，请重新填写”，重填即可。所以 `APP_SECRET` 要存进密码管理器，换服务器时照抄；**但不要把 `.env` 和数据库备份放在一起**：钥匙和锁着的东西放在一个包里，备份一旦泄露，加密就白做了（第 8 节）。
+- 密钥用数据主密钥 `DATA_KEY` 包住的数据钥匙加密（AES-256-GCM）后存进数据库的 `platform_settings` 表，数据库备份里没有明文。以前用 `APP_SECRET` 加密保存的，升级后第一次启动会自动换成 `DATA_KEY`，不用重填。
+- 把数据库恢复到另一台服务器时，`DATA_KEY` 要照抄（第 3 节）；**但不要把 `.env` 和数据库备份放在一起**：钥匙和锁着的东西放在一个包里，备份一旦泄露，加密就白做了（第 8 节）。
 - 地图浏览器密钥本来就会出现在顾客的浏览器里，靠 Google 那边的网站限制保护（13.1 节）；其余密钥只在服务器上使用。
 - 平台管理员账号能改所有密钥，请用强密码，不要多人共用。
 
@@ -653,97 +664,23 @@ base64 -w0 workbench.jks > workbench.jks.txt
 
 ## 19. 聊天（顾客和商家发消息）
 
-聊天是可选的。不开的话系统和以前一样，页面上不出现任何聊天入口。方案见 `docs/CHAT_DESIGN.md`。
+聊天不用另外开通，也不用另外装聊天服务器：服务器更新后店铺聊天、平台客服、粉丝群、骑手会话就都有了。方案见 `docs/CHAT_DESIGN.md`、`docs/IM_UX_DESIGN.md`。
 
-消息可以走两种通道（`docs/IM_UX_DESIGN.md` 第 11.4 节）：
-
-- **本系统自己的接口（推荐，不用装 OpenIM）**：平台后台“密钥设置 → 店铺聊天和平台客服 → 消息通道”选“本系统自己的接口”，保存就开通了；也可以在 `.env` 里写 `CHAT_ENGINE=own`（后台填的优先）。消息存在 PostgreSQL 里，通过页面已经在用的实时通道（SSE）告诉对方，不多占内存，也不多容器。已经打开的页面刷新一次才换过去。
-- **聊天服务器 OpenIM**：下面的步骤。这是原来的做法，默认还是它；没装 OpenIM 又没选上面那种，就没有店铺聊天和平台客服。
-
-从 OpenIM 换到本系统：聊天记录本来就在我们的库里有一份完整副本，换过去以后聊天页读的就是它，不用搬。建议换过去以后 OpenIM 先别停，留 7 天，有问题可以在后台切回去；切回 OpenIM 的话，用本系统那段时间发的消息在聊天页里看不到（平台“所有会话”里还有）。没问题以后启动时不带 `--profile im`，OpenIM 的容器就不再启动；数据卷 `im-mongo` 等确认不需要了再删。
-
-下面是用 OpenIM 时的做法。
-
-**需要什么**
-
-- 服务器多出约 1.5 GB 内存（实测空载 1.05 GB）。整台建议 4 核 8 GB。
-- 多出 6 个容器：`openim-server` 和它用的 `im-mongo`、`im-redis`、`im-kafka`、`im-etcd`、`im-minio`。都不对外开端口。
-
-**开通步骤**
-
-1. 在 `.env` 里加四行（后三个各自用 `openssl rand -hex 24` 生成，不要用示例值）：
-
-   ```
-   OPENIM_API_URL=http://openim-server:10002
-   OPENIM_SECRET=……
-   OPENIM_HOOK_KEY=……
-   IM_STORE_PASSWORD=……
-   ```
-
-2. 启动时带上 `im` 这一组：
-
-   ```
-   docker compose --profile im up -d --build
-   ```
-
-   第一次启动 OpenIM 要一两分钟。`docker compose --profile im ps` 里 `openim-server` 显示 `healthy` 就好了。
-
-3. 打开任意一家店的点餐页，里面出现“联系商家”就是开通了。商家后台左边多一个“消息”，平台后台多一个“所有会话”。
-
-以后每次 `docker compose up` 都要带 `--profile im`，否则聊天的容器不会跟着启动（页面会提示“聊天暂时不可用”，下单不受影响）。
-
-**本机开发时开通聊天**
-
-上面是用 Docker Compose 跑整套系统的做法（本机也一样，开 http://localhost:8000）。如果你在本机用 `make run` 或 `go run ./cmd/api` 跑接口、用 `npm run dev` 跑页面，OpenIM 还是用 Docker 起，但要多带一个 `deploy/im-local.yml`，让它在本机开出 10001、10002 两个端口，并把回调打回本机的 8080：
-
-1. 在 `.env` 里加：
-
-   ```
-   OPENIM_SECRET=……（至少 16 位，openssl rand -hex 24）
-   OPENIM_HOOK_KEY=……（至少 16 位）
-   ```
-
-2. 只启动 OpenIM 和它用的几个容器：
-
-   ```
-   docker compose -f docker-compose.yml -f deploy/im-local.yml --profile im up -d openim-server
-   ```
-
-   等 `docker compose ps openim-server` 显示 `healthy`（一两分钟）。
-
-3. 启动接口时带上这三个变量（和 `.env` 里的值一样），端口要是 8080：
-
-   ```
-   export OPENIM_API_URL=http://localhost:10002
-   export OPENIM_SECRET=……
-   export OPENIM_HOOK_KEY=……
-   make run
-   ```
-
-4. 另开一个终端 `cd web && npm run dev`，打开 http://localhost:5173 。聊天要从这里进：`make run` 自己在 8080 提供的页面不会转发 `/im/`，聊天会显示连接不上。
-
-聊天页显示“聊天功能暂时没有开通”，说明接口启动时没读到 `OPENIM_API_URL`；显示“聊天暂时不可用”，说明读到了但连不上 OpenIM（没启动、还没 healthy，或地址写错）。
+消息存在 PostgreSQL 里，通过页面已经在用的实时通道（SSE）告诉对方，不多占内存，也不多容器。原来的聊天服务器 OpenIM 在安全方案第 3 批里删掉了（`docs/SECURITY_DESIGN.md`），`.env` 里的 `OPENIM_*`、`IM_STORE_PASSWORD`、`CHAT_ENGINE` 都不再读，可以删掉；以前用 `--profile im` 起过的话，`docker compose down` 之后 `im-mongo` 等数据卷可以 `docker volume rm` 删掉。
 
 **要知道的几件事**
 
-- `OPENIM_SECRET` 是给聊天登录签名的，`OPENIM_HOOK_KEY` 保护 OpenIM 回调我们后端的入口。两个都至少 16 位，太短的话 api 容器会拒绝启动。改了 `OPENIM_SECRET` 之后已经打开的聊天页要刷新一次。
-- 如果删掉了 OpenIM 的数据卷重新装，要重启一次 api 容器，让它重新在 OpenIM 里建好顾客和门店的账号。
-- `IM_STORE_PASSWORD` 只在第一次创建数据卷时生效，之后改它不会改已有数据库的密码。
-- 如果前面有 Caddy 之类的 TLS 代理，不用加配置：聊天的两个路径 `/im/ws` 和 `/im/api` 都在同一个域名下，由 web 容器转发。代理要支持 WebSocket（Caddy 默认支持）。
-- 聊天内容我们自己的数据库里有一份副本（平台“所有会话”读的就是它），随 PostgreSQL 一起备份。OpenIM 那边的原件在数据卷 `im-mongo` 里，要完整恢复聊天页里的历史就也备份它：`docker compose exec im-mongo mongodump -u root -p "$IM_STORE_PASSWORD" --authenticationDatabase admin --archive > im.archive`。
-- 浏览器端用的 OpenIM 网页 SDK 是 GPL-3.0 授权，见 `web/NOTICE.md`。
+- 如果前面有 Caddy 之类的 TLS 代理，不用加配置：实时通道就是普通的 HTTPS 请求。代理不要缓存 `text/event-stream`（Caddy 默认不缓存）。
+- 聊天内容随 PostgreSQL 一起备份。
+- 聊天里的图片、语音、视频只有聊天双方和平台能打开（平台打开要先选原因，留在平台后台“查看记录”里），链接转给别人打不开。
 - **提醒**：对方没在看页面时用浏览器推送提醒，用的是平台后台“密钥设置”里的浏览器推送密钥（和员工工作台同一套）。没配密钥就没有“开启提醒”的入口，聊天本身不受影响。顾客有进行中订单又没开推送时会发一条短信，要门店设置里开着“短信通知顾客”，并且配了短信服务。短信里的链接用 `PUBLIC_BASE_URL`。
 - **保留时间**：消息 180 天，图片 90 天，由每天的清理任务删除；被举报的会话保留到平台处理完再加 90 天。
-- **是否正常**：平台后台“总览”有一张“聊天服务”卡片，变红说明 OpenIM 没有应答，先看 `docker compose --profile im ps` 和 `docker compose logs openim-server`。
 
 **测试**
 
 ```
 BASE_URL=http://localhost:8000 node e2e/chat.cjs
 ```
-
-没开聊天的环境会直接提示跳过。
-
 
 ## 20. 企业官网（主域名）
 
@@ -835,7 +772,7 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
 ## 22. 顾客联系骑手（聊天、语音和视频消息、语音通话）
 
-方案见 `docs/RIDER_CHAT_DESIGN.md`。顾客和骑手按订单聊天这部分**不用另外开通**：它不经过 OpenIM，消息和文件都存在 PostgreSQL 里，服务器更新后就有。
+方案见 `docs/RIDER_CHAT_DESIGN.md`。顾客和骑手按订单聊天这部分**不用另外开通**：消息和文件都存在 PostgreSQL 里，服务器更新后就有。
 
 - 语音消息和视频要用 ffmpeg 转码。Docker 镜像已经带了；不用 Docker 的单机运行（第 12 节）要自己装：`sudo apt install ffmpeg`。没装的话聊天页不显示麦克风和视频按钮，其他照常。
 - 送达后还能联系几小时，在平台后台“密钥设置 → 顾客联系骑手”里改，默认 3 小时。
@@ -861,11 +798,10 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
    `LIVEKIT_URL` 就是点餐系统自己的地址，把 `https` 换成 `wss`。不用给 LiveKit 单独配域名和证书：浏览器连的是 `wss://order.example.com/rtc`，由 `web` 容器转给 LiveKit。
 
-3. 启动时带上 `call` 这一组（开了聊天的话两组都带）：
+3. 启动时带上 `call` 这一组：
 
    ```
    docker compose --profile call up -d --build
-   docker compose --profile im --profile call up -d --build
    ```
 
 4. 检查：平台后台“密钥设置”里“顾客和骑手语音通话”显示“已启用”；用两部手机，一部顾客下单、一部骑手接单，在聊天页右上角点电话图标互相打一次，确认两边都能听到。听不到、页面提示“声音没有连上”，多半是第 1 步的端口没放行。

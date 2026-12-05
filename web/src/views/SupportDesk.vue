@@ -37,7 +37,7 @@ onMounted(async () => {
   }
 })
 async function seen() { if (!readOnly.value) await storeSupportRead(bid).catch(() => null) }
-const blocked = computed(() => readOnly.value ? t('admin_viewing') : info.value && !info.value.enabled ? t('ch.off') : '')
+const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
 // a sentence another page wrote for the owner ("I would like the store
 // membership", docs/STICKER_DESIGN.md §7.4): in the box, sent only when they tap send
 watch(pane, p => {

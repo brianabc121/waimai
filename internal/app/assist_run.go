@@ -37,7 +37,7 @@ func customerSide(kind string) string {
 // runAssistReply answers the customer's latest message of an inquiry.
 func (a *App) runAssistReply(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -201,12 +201,21 @@ func (a *App) assistApply(ctx context.Context, w *assistWorld, upTo int64, out *
 	if utf8.RuneCountInString(reply) > 600 {
 		reply = string([]rune(reply)[:600]) + "…"
 	}
+	// sealed (assist_seal.go): what it gathered, and what it told the customer so far
+	fields, err := a.sealCase(ctx, "fields", c.ID, c.Fields)
+	if err != nil {
+		return err
+	}
+	answered, err := a.sealCase(ctx, "answered", c.ID, append(slices.Clone(c.Answered), cutText(reply, 400)))
+	if err != nil {
+		return err
+	}
 	return a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+reply, ex, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE assist_cases SET status=$2, intent=$3, urgent=$4, lang=$5, fields=$6,
-				answered = answered || $7::jsonb, done_at = CASE WHEN $2='answered' THEN now() END,
+				answered = $7, done_at = CASE WHEN $2='answered' THEN now() END,
 				promo_mentioned = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN $8 ELSE promo_mentioned END,
 				promo_mentioned_at = CASE WHEN $8 <> '' AND promo_mentioned = '' THEN now() ELSE promo_mentioned_at END WHERE id=$1`,
-			c.ID, status, c.Intent, c.Urgent, c.Lang, jsonOf(c.Fields), jsonOf([]string{cutText(reply, 400)}), mentioned)
+			c.ID, status, c.Intent, c.Urgent, c.Lang, fields, answered, mentioned)
 		if err != nil || len(used) == 0 {
 			return err
 		}
@@ -283,9 +292,13 @@ func (a *App) assistHandOn(ctx context.Context, w *assistWorld, upTo int64, reas
 		no := false
 		confirmed = &no
 	}
-	err := a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+text, assistEx{}, func(ctx context.Context, tx pgx.Tx) error {
+	fields, err := a.sealCase(ctx, "fields", c.ID, c.Fields)
+	if err != nil {
+		return err
+	}
+	err = a.assistSay(ctx, w, upTo, a.assistFirst(ctx, w)+text, assistEx{}, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE assist_cases SET status='pending', handoff_reason=$2, handed_at=now(), urgent=$3, confirmed=$4,
-				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, jsonOf(c.Fields)); err != nil {
+				intent=$5, lang=$6, fields=$7 WHERE id=$1`, c.ID, reason, c.Urgent, confirmed, c.Intent, c.Lang, fields); err != nil {
 			return err
 		}
 		if reason == handCustomer && c.Kind == "store" && a.learnOn() {
@@ -321,7 +334,7 @@ func (a *App) handedLine(ctx context.Context, w *assistWorld) string {
 	return a.sysText(ctx, lang, "sys.ast.handed_closed", "time", when)
 }
 
-// errAssistSend: the chat server did not take the assistant's message; the
+// errAssistSend: the assistant's message did not go out; the
 // inquiry went to the staff instead.
 var errAssistSend = errors.New("assist: not sent")
 
@@ -340,7 +353,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	ex.Sig = a.assistSig(c.ID, ex.Nonce, ex.At, from, to, text, ex.C)
 	var status string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
-		cur, err := loadAssistCase(ctx, tx, c.ID, true)
+		cur, err := a.loadAssistCase(ctx, tx, c.ID, true)
 		if err != nil {
 			return err
 		}
@@ -372,10 +385,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	if err != nil {
 		return err
 	}
-	if a.im() == nil {
-		return nil
-	}
-	if err := a.im().SendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
+	if err := a.sendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
 		log.Printf("assist: case %d: send: %v", c.ID, err)
 		if status == caseActive || status == caseConfirming || status == caseAnswered {
 			// the customer did not get it: the staff take over
@@ -394,22 +404,35 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 }
 
 // assistStore keeps this system's copy of the assistant's message: the
-// chat server's callback for it is left alone (ChatAfterSend). The
+// keeping of it leaves it alone (chatKeep). The
 // customer has one more unread message; the store's side does not change:
 // nobody at the store wrote, nor read anything (§12.2).
 func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, ex string) error {
 	nb := make([]byte, 8)
 	_, _ = rand.Read(nb)
 	id := "ast-" + hex.EncodeToString(nb)
-	pv := preview("text", text)
+	// the assistant's words are sealed like anybody's (chat_seal.go)
+	msgs, threads := msgTable(c.Kind), threadTable(c.Kind)
+	rowID, err := nextID(ctx, tx, msgs)
+	if err != nil {
+		return err
+	}
+	_, sealed, err := a.keptWords(ctx, msgs, rowID, "text", text)
+	if err != nil {
+		return err
+	}
+	_, pvSealed, err := a.keptLast(ctx, threads, c.ThreadID, "text", preview("text", text))
+	if err != nil {
+		return err
+	}
 	if c.Kind == "support" {
-		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id, ex)
-			VALUES ($1,'platform','text',$2,$3, now(), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO support_messages (id, thread_id, sender, kind, body, im_msg_id, sent_at, bot, assist_case_id, ex, sealed, has_link)
+			VALUES ($6, $1,'platform','text','',$2, now(), true, $3, $4, $5, $7)`, c.ThreadID, id, c.ID, keptEx(ex), sealed, rowID, hasLink(text)); err != nil {
 			return err
 		}
 		var unread int
-		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind='text', last_text=$2, last_sender='platform', last_at=now(),
-				msg_count = msg_count + 1, party_unread = party_unread + 1 WHERE id=$1 RETURNING party_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE support_threads SET last_kind='text', last_text='', last_sealed=$2, last_sender='platform', last_at=now(),
+				msg_count = msg_count + 1, party_unread = party_unread + 1 WHERE id=$1 RETURNING party_unread`, c.ThreadID, pvSealed).Scan(&unread); err != nil {
 			return err
 		}
 		if unread == 1 {
@@ -422,13 +445,14 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 		}
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id, ex)
-		VALUES ($1,'store','text',$2,$3, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $4, $5)`, c.ThreadID, text, id, c.ID, keptEx(ex)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO chat_messages (id, thread_id, sender, kind, body, im_msg_id, sent_at, brand_id, bot, assist_case_id, ex, sealed, has_link)
+		VALUES ($6, $1,'store','text','',$2, now(), (SELECT brand_id FROM chat_threads WHERE id=$1), true, $3, $4, $5, $7)`,
+		c.ThreadID, id, c.ID, keptEx(ex), sealed, rowID, hasLink(text)); err != nil {
 		return err
 	}
 	var unread int
-	if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind='text', last_text=$2, last_sender='store', last_at=now(),
-			msg_count = msg_count + 1, customer_unread = customer_unread + 1 WHERE id=$1 RETURNING customer_unread`, c.ThreadID, pv).Scan(&unread); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE chat_threads SET last_kind='text', last_text='', last_sealed=$2, last_sender='store', last_at=now(),
+			msg_count = msg_count + 1, customer_unread = customer_unread + 1 WHERE id=$1 RETURNING customer_unread`, c.ThreadID, pvSealed).Scan(&unread); err != nil {
 		return err
 	}
 	if unread == 1 {
@@ -445,7 +469,7 @@ func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, e
 // runAssistSummary writes the card of an inquiry that was handed on (§7.1).
 func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	a.freshSettings(ctx)
-	c, err := loadAssistCase(ctx, a.DB, j.Case, false)
+	c, err := a.loadAssistCase(ctx, a.DB, j.Case, false)
 	if isNoRows(err) {
 		return nil
 	}
@@ -508,10 +532,14 @@ func (a *App) runAssistSummary(ctx context.Context, j assistJob) error {
 	if s.Fields == nil {
 		s.Fields = []AssistField{}
 	}
+	sealed, err := a.sealCase(ctx, "summary", c.ID, s)
+	if err != nil {
+		return err
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, `UPDATE assist_cases SET summary=$2, summary_lang=$3, intent=COALESCE(NULLIF($4,''), intent), urgent=$5,
-				updated_at=now() WHERE id=$1 RETURNING status`, c.ID, jsonOf(s), s.Lang, s.Intent, s.Urgent).Scan(&status); err != nil {
+				updated_at=now() WHERE id=$1 RETURNING status`, c.ID, sealed, s.Lang, s.Intent, s.Urgent).Scan(&status); err != nil {
 			return err
 		}
 		if c.Kind == "store" {
@@ -577,7 +605,7 @@ func (a *App) runAssistAlert(ctx context.Context, j assistJob) error {
 // in the minutes the store set.
 func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
 	cfg := a.assistCfg()
-	if !cfg.On || a.im() == nil {
+	if !cfg.On {
 		return nil
 	}
 	var branchID, brandID, customerID int64
@@ -635,7 +663,7 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, id := range ids {
-		c, err := loadAssistCase(ctx, a.DB, id, false)
+		c, err := a.loadAssistCase(ctx, a.DB, id, false)
 		if err != nil {
 			return n, err
 		}

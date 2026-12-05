@@ -130,9 +130,17 @@ func (a *App) AddChatLocation(ctx context.Context, customerID int64, slug string
 	if recent >= 30 {
 		return 0, Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many locations, wait a moment")
 	}
-	var id int64
-	err = a.DB.QueryRow(ctx, `INSERT INTO chat_locations (customer_id, lat, lng, acc, name, addr, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		customerID, l.Lat, l.Lng, l.Acc, l.Name, l.Addr, l.Note).Scan(&id)
+	// sealed (docs/SECURITY_DESIGN.md §6.2.3): the point and the words together
+	id, err := nextID(ctx, a.DB, "chat_locations")
+	if err != nil {
+		return 0, err
+	}
+	raw, _ := json.Marshal(l)
+	sealed, err := a.seal(ctx, "chat", msgWhat("chat_locations", id), raw)
+	if err != nil {
+		return 0, err
+	}
+	_, err = a.DB.Exec(ctx, `INSERT INTO chat_locations (id, customer_id, sealed) VALUES ($1,$2,$3)`, id, customerID, sealed)
 	return id, err
 }
 
@@ -153,12 +161,11 @@ func locationSendable(ctx context.Context, q Querier, s cardScope, id int64) (bo
 func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _ string) error {
 	for _, c := range cs {
 		var owner int64
-		var lat, lng *float64
+		var sealed []byte
 		var at time.Time
 		var cleared *time.Time
-		var l ChatLocation
-		err := a.DB.QueryRow(ctx, `SELECT customer_id, lat, lng, acc, name, addr, note, created_at, cleared_at FROM chat_locations WHERE id=$1`, c.ID).
-			Scan(&owner, &lat, &lng, &l.Acc, &l.Name, &l.Addr, &l.Note, &at, &cleared)
+		err := a.DB.QueryRow(ctx, `SELECT customer_id, sealed, created_at, cleared_at FROM chat_locations WHERE id=$1`, c.ID).
+			Scan(&owner, &sealed, &at, &cleared)
 		if isNoRows(err) {
 			continue
 		}
@@ -181,11 +188,12 @@ func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _
 			}
 		}
 		c.CreatedAt = &at
-		if cleared != nil || lat == nil || lng == nil {
+		// cleared, or its key gone: only "a location was sent"
+		var l ChatLocation
+		if cleared != nil || sealed == nil || json.Unmarshal([]byte(a.openedOr(ctx, msgWhat("chat_locations", c.ID), sealed)), &l) != nil {
 			c.State = "expired"
 			continue
 		}
-		l.Lat, l.Lng = *lat, *lng
 		c.Loc, c.State = &l, "ok"
 		c.Name = l.line()
 	}
@@ -195,22 +203,22 @@ func (a *App) viewLocations(ctx context.Context, v CardViewer, cs []*CardView, _
 // clearOldLocations takes the point and the words out of locations whose
 // conversation ended 30 days ago (run daily with the other clean-ups).
 func (a *App) clearOldLocations(ctx context.Context) error {
-	if _, err := a.DB.Exec(ctx, `UPDATE chat_locations SET lat=NULL, lng=NULL, acc=0, name='', addr='', note='', cleared_at=now()
+	if _, err := a.DB.Exec(ctx, `UPDATE chat_locations SET sealed=NULL, cleared_at=now()
 		WHERE cleared_at IS NULL AND created_at < now() - make_interval(secs => $1)`, locationKeep.Seconds()); err != nil {
 		return err
 	}
 	keep := a.riderChatWindow() + locationKeep
-	if _, err := a.DB.Exec(ctx, `UPDATE rider_messages m SET body='' FROM rider_threads t
-		WHERE t.order_id = m.order_id AND m.kind='location' AND m.body <> ''
+	if _, err := a.DB.Exec(ctx, `UPDATE rider_messages m SET body='', sealed=NULL FROM rider_threads t
+		WHERE t.order_id = m.order_id AND m.kind='location' AND (m.body <> '' OR m.sealed IS NOT NULL)
 		  AND t.ended_at IS NOT NULL AND t.ended_at < now() - make_interval(secs => $1)`, keep.Seconds()); err != nil {
 		return err
 	}
 	// the lists named the place when it was the last message
-	if _, err := a.DB.Exec(ctx, `UPDATE rider_threads SET last_text='' WHERE last_kind='location' AND last_text <> ''
+	if _, err := a.DB.Exec(ctx, `UPDATE rider_threads SET last_text='', last_sealed=NULL WHERE last_kind='location' AND (last_text <> '' OR last_sealed IS NOT NULL)
 		AND ended_at IS NOT NULL AND ended_at < now() - make_interval(secs => $1)`, keep.Seconds()); err != nil {
 		return err
 	}
-	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET last_text='' WHERE last_kind='card:loc' AND last_text <> ''
+	_, err := a.DB.Exec(ctx, `UPDATE chat_threads SET last_text='', last_sealed=NULL WHERE last_kind='card:loc' AND (last_text <> '' OR last_sealed IS NOT NULL)
 		AND last_at < now() - make_interval(secs => $1)`, locationKeep.Seconds())
 	return err
 }

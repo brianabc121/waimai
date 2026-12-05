@@ -47,7 +47,7 @@ func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderCha
 			if m.Kind != "text" || m.Sender == side || m.Recalled {
 				continue
 			}
-			if tr := m.tr[v.Lang]; tr != "" && tr != m.Body {
+			if tr := a.openTr(ctx, "rider_messages", m.ID, v.Lang, m.tr[v.Lang]); tr != "" && tr != m.Body {
 				m.Tr = tr
 			}
 		}
@@ -55,8 +55,9 @@ func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderCha
 	if after <= 0 {
 		return nil
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2 FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3 AND recalled_at IS NULL
-		AND sent_at <= $4 AND sender <> $5 AND COALESCE(tr->>$2, '') NOT IN ('', body) ORDER BY id DESC LIMIT 100`, t.OrderID, v.Lang, after, until, side)
+	// both are sealed (chat_seal.go): one that reads as the words is none
+	rows, err := a.DB.Query(ctx, `SELECT id, tr->>$2, body, sealed FROM rider_messages WHERE order_id=$1 AND kind='text' AND id <= $3 AND recalled_at IS NULL
+		AND sent_at <= $4 AND sender <> $5 AND COALESCE(tr->>$2, '') <> '' ORDER BY id DESC LIMIT 100`, t.OrderID, v.Lang, after, until, side)
 	if err != nil {
 		return err
 	}
@@ -64,11 +65,14 @@ func (a *App) riderChatTranslate(ctx context.Context, t *riderThread, v RiderCha
 	out.Translations = map[int64]string{}
 	for rows.Next() {
 		var id int64
-		var s string
-		if err := rows.Scan(&id, &s); err != nil {
+		var s, body string
+		var sealed []byte
+		if err := rows.Scan(&id, &s, &body, &sealed); err != nil {
 			return err
 		}
-		out.Translations[id] = s
+		if s = a.openTr(ctx, "rider_messages", id, v.Lang, s); s != "" && s != a.words(ctx, "rider_messages", id, body, sealed) {
+			out.Translations[id] = s
+		}
 	}
 	return rows.Err()
 }
@@ -92,14 +96,16 @@ func (a *App) RiderChatTranslate(ctx context.Context, v RiderChatViewer, orderID
 	}
 	var sender, kind, from, body, tr string
 	var asked, recalled bool
-	err = a.DB.QueryRow(ctx, `SELECT sender, kind, lang, body, COALESCE(tr->>$3, ''), tr ? $3, recalled_at IS NOT NULL FROM rider_messages
-		WHERE id=$1 AND order_id=$2 AND sent_at <= $4`, msgID, orderID, v.Lang, until).Scan(&sender, &kind, &from, &body, &tr, &asked, &recalled)
+	var sealed []byte
+	err = a.DB.QueryRow(ctx, `SELECT sender, kind, lang, body, COALESCE(tr->>$3, ''), tr ? $3, recalled_at IS NOT NULL, sealed FROM rider_messages
+		WHERE id=$1 AND order_id=$2 AND sent_at <= $4`, msgID, orderID, v.Lang, until).Scan(&sender, &kind, &from, &body, &tr, &asked, &recalled, &sealed)
 	if isNoRows(err) {
 		return st, ErrNotFound
 	}
 	if err != nil {
 		return st, err
 	}
+	body, tr = a.words(ctx, "rider_messages", msgID, body, sealed), a.openTr(ctx, "rider_messages", msgID, v.Lang, tr)
 	switch {
 	case sender == side || kind != "text" || recalled:
 		return st, ErrNotFound
@@ -136,7 +142,7 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 		_, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr - $2::text WHERE id = ANY($1) AND tr->>$2 = ''`, j.IDs, j.Lang)
 		return err
 	}
-	rows, err := a.DB.Query(ctx, `SELECT id, lang, body FROM rider_messages WHERE id = ANY($1) AND order_id=$2 AND kind='text'
+	rows, err := a.DB.Query(ctx, `SELECT id, lang, body, sealed FROM rider_messages WHERE id = ANY($1) AND order_id=$2 AND kind='text'
 		AND COALESCE(tr->>$3, '') = ''`, j.IDs, j.OrderID, j.Lang)
 	if err != nil {
 		return err
@@ -149,10 +155,12 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 	for rows.Next() {
 		var m msg
 		var lang string
-		if err := rows.Scan(&m.id, &lang, &m.text); err != nil {
+		var sealed []byte
+		if err := rows.Scan(&m.id, &lang, &m.text, &sealed); err != nil {
 			rows.Close()
 			return err
 		}
+		m.text = a.words(ctx, "rider_messages", m.id, m.text, sealed)
 		byLang[lang] = append(byLang[lang], m)
 	}
 	rows.Close()
@@ -177,7 +185,12 @@ func (a *App) runRiderChatTr(ctx context.Context, j riderChatTrJob) error {
 			if s == "" {
 				s = m.text // nothing to show: the page shows none when it reads the same
 			}
-			if _, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, $3::text) WHERE id=$1`, m.id, j.Lang, s); err != nil {
+			// sealed like the words it translates (chat_seal.go)
+			kept, err := a.sealTr(ctx, "rider_messages", m.id, j.Lang, s)
+			if err != nil {
+				return err
+			}
+			if _, err := a.DB.Exec(ctx, `UPDATE rider_messages SET tr = tr || jsonb_build_object($2::text, $3::text) WHERE id=$1`, m.id, j.Lang, kept); err != nil {
 				return err
 			}
 			done = done || s != m.text

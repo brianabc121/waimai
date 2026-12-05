@@ -48,7 +48,7 @@ onMounted(async () => {
   void setupChatPush('customer')
   // the card the customer copied, brought from the messages list (?paste=1)
   await nextTick()
-  const c = route.query.paste && info.value?.enabled ? currentClip() : null
+  const c = route.query.paste && info.value ? currentClip() : null
   if (c) pane.value?.pend([c.card], [clipView(c)])
   if (route.query.paste) void router.replace({ query: {} })
   // asked again every few seconds: whether the platform has read (the chat
@@ -89,8 +89,8 @@ function goBack() { if (window.history.state?.back) router.back(); else void rou
     <ConvFindBar v-if="searching && info?.thread_id" kind="support" :id="0" @go="goFound" @close="searching = false" />
     <div v-if="error" class="banner bad" style="margin:12px">{{ error }}</div>
     <div v-if="note" class="banner info" style="margin:12px" data-testid="chat-note">{{ note }}</div>
-    <AssistBar v-if="info" :state="info.assist" support :blocked="!info.enabled" @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
-    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :blocked="info.enabled ? '' : t('ch.off')" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
+    <AssistBar v-if="info" :state="info.assist" support @staff="pane?.say(t('ast.to_support_text'), { ast: 'staff' })" />
+    <ChatPane v-if="info" ref="pane" :peer="info.peer" self="customer" :peer-read-at="info.peer_read_at" :title="t('sp.title')" :unread="info.unread" draft-key="support:0" typing-key="support:0" :typing="ping" :find="found || undefined"
       upload-path="/customer/support/images" :orders="info.orders" :empty-text="t('sp.start')" :bot-owner="t('sp.title')" @seen="seen" @activity="again" @order="o => o.token && router.push(`/o/${o.token}`)">
       <template #top>
         <div class="ch-tip" data-testid="support-tip">{{ t('sp.tip') }}</div>

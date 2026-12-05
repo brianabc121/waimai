@@ -69,7 +69,7 @@ func (a *App) readRelayPool(ctx context.Context, q Querier) (*poolRows, string, 
 		}
 		s.KeyID, s.ModelsAll = *keyID, mode == "all"
 		_ = json.Unmarshal(mapJSON, &s.ModelMap)
-		if s.Key, err = a.openSetting(relayKeySealName(s.KeyID), sealed); err != nil {
+		if s.Key, err = a.openSetting(ctx, relayKeySealName(s.KeyID), sealed); err != nil {
 			continue // sealed with another APP_SECRET: shown on the page
 		}
 		out.specs = append(out.specs, s)
@@ -133,7 +133,7 @@ func (a *App) migrateRelaySettings(ctx context.Context) error {
 				rows.Close()
 				return err
 			}
-			if v, err := a.openSetting(k, sealed); err == nil {
+			if v, err := a.openSetting(ctx, k, sealed); err == nil {
 				vals[k] = strings.TrimSpace(v)
 			}
 		}
@@ -626,7 +626,7 @@ func (a *App) insertRelayKey(ctx context.Context, q Querier, relayID int64, k AI
 	if err := q.QueryRow(ctx, `SELECT nextval(pg_get_serial_sequence('ai_relay_keys', 'id'))`).Scan(&id); err != nil {
 		return 0, err
 	}
-	sealed, err := a.sealSetting(relayKeySealName(id), k.Key)
+	sealed, err := a.sealSetting(ctx, relayKeySealName(id), k.Key)
 	if err != nil {
 		return 0, err
 	}
@@ -812,7 +812,7 @@ func (a *App) AdminUpdateRelayKey(ctx context.Context, actor AdminActor, keyID i
 		}
 		what := "changed"
 		if k.Key != "" {
-			sealed, err := a.sealSetting(relayKeySealName(keyID), k.Key)
+			sealed, err := a.sealSetting(ctx, relayKeySealName(keyID), k.Key)
 			if err != nil {
 				return err
 			}

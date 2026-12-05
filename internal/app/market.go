@@ -852,7 +852,7 @@ func (a *App) endListingDeals(ctx context.Context, tx pgx.Tx, rules ChannelRules
 		if how == "sold" && soldTo != nil && *soldTo == t.CustomerID {
 			ev = "sold_you"
 		}
-		if _, err := postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": ev}}); err != nil {
+		if _, err := a.postDeal(ctx, tx, t, dealMsg{Sender: "system", Kind: "event", Data: map[string]any{"event": ev}}); err != nil {
 			return err
 		}
 	}

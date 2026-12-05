@@ -75,9 +75,21 @@ type modTarget struct {
 	Body   string
 	Media  []PostMedia
 	At     time.Time
+	// sealed: a message's words, kept sealed in its table (chat_seal.go)
+	sealed      []byte
+	sealedTable string
 }
 
-func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
+// loadTarget reads what is reported or looked at, a message's words opened.
+func (a *App) loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
+	t, err := readTarget(ctx, q, kind, id, lock)
+	if err == nil && len(t.sealed) > 0 {
+		t.Body = a.words(ctx, t.sealedTable, t.ID, t.Body, t.sealed)
+	}
+	return t, err
+}
+
+func readTarget(ctx context.Context, q Querier, kind string, id int64, lock bool) (*modTarget, error) {
 	t := &modTarget{Kind: kind, ID: id, Media: []PostMedia{}}
 	forUpdate := ""
 	if lock {
@@ -105,9 +117,10 @@ func loadTarget(ctx context.Context, q Querier, kind string, id int64, lock bool
 		// a message of a customer group (docs/CUSTOMER_GROUP_DESIGN.md §12.3); PostID is its group
 		var image string
 		err = q.QueryRow(ctx, `SELECT m.status, m.status = 'pending', CASE WHEN m.author = 'staff' THEN 'brand' ELSE 'customer' END,
-				coalesce(m.customer_id, 0), g.branch_id, g.brand_id, m.group_id, m.body, m.image, m.created_at
+				coalesce(m.customer_id, 0), g.branch_id, g.brand_id, m.group_id, m.body, m.image, m.created_at, m.sealed
 			FROM chat_group_messages m JOIN chat_groups g ON g.id = m.group_id WHERE m.id=$1`+forUpdate+map[bool]string{true: " OF m", false: ""}[lock], id).
-			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At)
+			Scan(&t.Status, &t.Held, &t.Author, &t.CustomerID, &t.BranchID, &t.BrandID, &t.PostID, &t.Body, &image, &t.At, &t.sealed)
+		t.sealedTable = "chat_group_messages"
 		if err == nil && image != "" {
 			t.Media = []PostMedia{{T: "image", URL: groupImagePath + image}}
 		}
@@ -359,7 +372,7 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 	if err != nil {
 		return err
 	}
-	t, err := loadTarget(ctx, a.DB, j.Kind, j.ID, false)
+	t, err := a.loadTarget(ctx, a.DB, j.Kind, j.ID, false)
 	if err == ErrNotFound {
 		return nil
 	}
@@ -374,7 +387,7 @@ func (a *App) runCommunityReview(ctx context.Context, j communityReviewJob) erro
 		v = a.aiReview(ctx, rules, t)
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, j.Kind, j.ID, true)
+		t, err := a.loadTarget(ctx, tx, j.Kind, j.ID, true)
 		if err == ErrNotFound {
 			return nil
 		}
@@ -519,7 +532,7 @@ func (a *App) Report(ctx context.Context, who Reporter, in ReportIn) error {
 		return err
 	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := loadTarget(ctx, tx, in.Kind, in.ID, true)
+		t, err := a.loadTarget(ctx, tx, in.Kind, in.ID, true)
 		if err == ErrNotFound || err == nil && t.Status != "published" && t.Status != "folded" {
 			return Err(http.StatusNotFound, "NOT_FOUND", "nothing to report")
 		}
@@ -1033,7 +1046,7 @@ func (a *App) DecideCase(ctx context.Context, actor AdminActor, id int64, in Dec
 		if status != "open" {
 			return Err(http.StatusConflict, "CASE_CLOSED", "someone decided this case already")
 		}
-		t, err := loadTarget(ctx, tx, kind, target, true)
+		t, err := a.loadTarget(ctx, tx, kind, target, true)
 		if err != nil && err != ErrNotFound {
 			return err
 		}
@@ -1347,7 +1360,7 @@ func (a *App) CleanupCustomer(ctx context.Context, actor AdminActor, customerID 
 				return err
 			}
 			for _, id := range ids {
-				t, err := loadTarget(ctx, tx, k, id, false)
+				t, err := a.loadTarget(ctx, tx, k, id, false)
 				if err != nil {
 					return err
 				}
@@ -1396,10 +1409,7 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 	} else if err != nil {
 		return err
 	}
-	if a.im() == nil {
-		return nil
-	}
-	return a.sendPlatformNote(ctx, j.BranchID, name, j.Text)
+	return a.sendPlatformNote(ctx, j.BranchID, j.Text)
 }
 
 func storeRemovedText(t *modTarget, rule, appealDays int) string {
@@ -1748,7 +1758,7 @@ func (a *App) DecideAppeal(ctx context.Context, actor AdminActor, actionID int64
 				}{tk, tid})
 			}
 			for _, x := range targets {
-				t, err := loadTarget(ctx, tx, x.K, x.ID, true)
+				t, err := a.loadTarget(ctx, tx, x.K, x.ID, true)
 				if err == ErrNotFound {
 					continue // gone for good
 				}
@@ -2186,7 +2196,7 @@ func (a *App) ScanWords(ctx context.Context, actor AdminActor, ids []int64) (int
 				continue
 			}
 			err := a.inTx(ctx, func(tx pgx.Tx) error {
-				t, err := loadTarget(ctx, tx, k, it.id, true)
+				t, err := a.loadTarget(ctx, tx, k, it.id, true)
 				if err != nil {
 					return err
 				}

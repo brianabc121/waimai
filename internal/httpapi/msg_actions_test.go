@@ -7,24 +7,17 @@ import (
 	"time"
 )
 
-// TestChatQuoteReactRecall: in a store's chat and in support, with this
-// system as the chat engine, a message quotes another of the conversation,
+// TestChatQuoteReactRecall: in a store's chat and in support, a message quotes another of the conversation,
 // each side reacts once, and a sender takes a message back within 15 minutes;
 // the platform still reads it (docs/IM_UX_DESIGN.md §6.7–§6.9).
 func TestChatQuoteReactRecall(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	keepIntegrations(t)
-	set("own")
-	t.Cleanup(func() { set("") })
 	mine := "/customer/im/" + bIM + "/messages"
 	desk := "/merchant/branches/" + bid + "/im/" + cIM + "/messages"
 	me := stream(t, cust, "/customer/events")
@@ -144,8 +137,4 @@ func TestChatQuoteReactRecall(t *testing.T) {
 		t.Fatalf("customer reads support: %v", got)
 	}
 	cust.want(403, "FORBIDDEN", "POST", "/customer/im/p_1/messages/s2/recall", nil)
-
-	// with the chat server, these are not there
-	set("")
-	cust.want(409, "CHAT_OPENIM", "POST", mine+"/q3/recall", nil)
 }

@@ -15,7 +15,6 @@
     "@capacitor/core": "^8.6.2",
     "@fontsource/noto-sans-khmer": "^5.2.6",
     "@fontsource/noto-sans-myanmar": "^5.2.6",
-    "@openim/client-sdk": "3.8.3-hotfix.0",
     "livekit-client": "^2.25.0",
     "myanmar-tools": "1.1.3",
     "polygon-clipping": "^0.15.7",

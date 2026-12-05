@@ -24,7 +24,6 @@ import TotalsTable from './TotalsTable.vue'
 import CustomerFrame from './me/CustomerFrame.vue'
 import { couponTitle, lastDay } from '../coupons'
 import '../voids'
-import { chatEnabled } from '../chat'
 import ServiceOrderCard from './service/ServiceOrderCard.vue'
 import ParcelOrderCard from './parcel/ParcelOrderCard.vue'
 import OrderCardsBox from './service/OrderCardsBox.vue'
@@ -36,8 +35,6 @@ import { copyCard as copyOrderCard } from '../cardClip'
 import GroupEntry from './groups/GroupEntry.vue'
 
 // The "contact store" entry shows only where chat is set up.
-const chatOn = ref(false)
-void chatEnabled().then(v => { chatOn.value = v })
 
 // Only customers whose order is on its way download the map.
 const TrackRider = defineAsyncComponent(() => import('./TrackRider.vue'))
@@ -246,9 +243,9 @@ async function copyNo() {
       <div class="od-cols">
         <div class="od-col">
           <!-- where it is, and what can be done about it -->
-          <ParcelOrderCard v-if="isParcel" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
+          <ParcelOrderCard v-if="isParcel" :order="order" :token="token" :chat="true" @changed="order = $event" />
           <template v-else>
-          <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="chatOn" @changed="order = $event" />
+          <ServiceOrderCard v-if="isSvc" :order="order" :token="token" :chat="true" @changed="order = $event" />
           <OrderCardsBox v-if="isSvc && ['pending', 'booked', 'arrived', 'in_service'].includes(order.service!.status)" :token="token" :name="order.customer_name" />
           <section v-else class="od-card od-now" :class="{ closed, done: finished }" data-testid="order-state">
             <div class="od-state">
@@ -286,7 +283,7 @@ async function copyNo() {
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.phone" /></svg>{{ t('od.call_rider') }}</a>
               <router-link v-if="order.rider_chat" class="btn act" data-testid="act-rider-chat" :to="`/chat/rider/${token}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t(order.rider_chat.open ? 'rc.title' : 'rc.history') }}<i v-if="order.rider_chat.unread" class="od-num" data-testid="act-rider-unread">{{ order.rider_chat.unread > 99 ? '99+' : order.rider_chat.unread }}</i></router-link>
-              <router-link v-if="chatOn && store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
+              <router-link v-if="store" class="btn act" data-testid="act-chat" :to="`/chat/${store.slug}`">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.chat" /></svg>{{ t('ch.contact_store') }}</router-link>
               <button class="btn act primary" data-testid="act-again" :disabled="againBusy" @click="again">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONS.again" /></svg>{{ t('ol.again') }}</button>

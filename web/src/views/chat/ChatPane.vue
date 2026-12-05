@@ -4,7 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { money, t } from '../../i18n'
-import { canAct, chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
+import { chat, chatVideoMaxSec, chatVoiceMaxSec, clock, connect, history, listen, react, recall, sendCards, sendImage, sendOrder, sendQuick, sendSticker, sendText, sendVideo, sendVoice, hideTr, translateOne, trShown, type AssistChoice, type ChatEx, type ChatMsg, type ChatOrder, type MsgQuote, type MsgReact, type Side } from '../../chat'
 import { kbSources, sourceLine, type KBSource } from '../../assist'
 import { cardKey, cardLink, cardOpened, claimFromCard, keepChatLocation, lookCards, pasteTargets, unfurl, type CardMsg, type CardRef, type CardSide, type CardView, type PasteTarget, type Unfurled } from '../../cards'
 import { clipView, currentClip, dismissHere, rememberCard, type Clip } from '../../cardClip'
@@ -602,7 +602,7 @@ window.addEventListener('online', onOnline)
 onBeforeUnmount(() => { stop(); stopOut(); window.removeEventListener('online', onOnline); document.removeEventListener('visibilitychange', onVisible); clearInterval(eventsTimer) })
 watch(() => props.peer, () => { void endRec(false); pending.value = null; linkCard.value = null; quoting.value = null; menu.value = null; void load(); void checkClip() })
 // back on line after a drop: read again what may have been missed
-watch(() => chat.state, (now, was) => { if (now === 'on' && (was === 'down' || was === 'kicked')) void load() })
+watch(() => chat.state, (now, was) => { if (now === 'on' && was === 'down') void load() })
 
 // the last message of mine the other side has read
 const lastRead = computed(() => {
@@ -637,7 +637,7 @@ function albumTick(i: number): Tick {
 }
 // ---- a message's menu, quoting, reactions and recalling (docs/IM_UX_DESIGN.md §6.6–§6.9) ----
 // with this system as the chat engine; with the chat server, copying only
-const acts = computed(() => chat.state === 'on' && canAct())
+const acts = computed(() => chat.state === 'on')
 // a recalled message shows as a line, except to the platform, which reads it (§6.9)
 const gone = (m: ChatMsg) => !!m.recalled && props.self !== 'platform'
 const menu = ref<{ m: ChatMsg; all: ChatMsg[]; at: DOMRect } | null>(null)
@@ -758,8 +758,8 @@ onMounted(() => { if (props.draftKey && !draft.value) draft.value = draftOf(prop
 
 <template>
   <div class="cpane" data-testid="chat-pane" :data-state="chat.state">
-    <div v-if="chat.state === 'down' || chat.state === 'kicked'" class="cp-line" data-testid="chat-down">
-      {{ t(chat.state === 'kicked' ? 'ch.kicked' : 'ch.down') }}
+    <div v-if="chat.state === 'down'" class="cp-line" data-testid="chat-down">
+      {{ t('ch.down') }}
       <button class="btn link small" @click="connect(branchId).then(load).catch(() => null)">{{ t('ch.retry') }}</button>
     </div>
     <div class="ix-wrap">

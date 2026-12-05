@@ -513,11 +513,11 @@ func TestReviewCopyPermsAllOrNone(t *testing.T) {
 	}
 }
 
-// downIM is a chat server that takes no message.
-type downIM struct{ loopIM }
-
-func (d *downIM) SendText(context.Context, string, string, string, string) error {
-	return errors.New("chat server down")
+// sendsFail makes every message this system sends by itself fail, until undone.
+func sendsFail() (undo func()) {
+	old := testApp.SendTap
+	testApp.SendTap = func(_, _, _, _, _ string, _ func() error) error { return errors.New("not sent") }
+	return func() { testApp.SendTap = old }
 }
 
 // L45: a membership reminder that could not be sent is sent on a later
@@ -532,15 +532,14 @@ func TestReviewMembershipReminderTriedAgain(t *testing.T) {
 		noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM membership_reminders WHERE branch_id=$1`, s.branchID).Scan(&n))
 		return
 	}
-	old := a.IM
-	a.IM = &downIM{}
+	undo := sendsFail()
 	_, err = a.RemindMemberships(ctx)
-	a.IM = old
+	undo()
 	noErr(t, err)
 	if n := marks(); n != 0 {
 		t.Fatalf("a reminder not sent is marked sent: %d", n)
 	}
-	l := withLoopIM(t)
+	l := watchSends(t)
 	_, err = a.RemindMemberships(ctx)
 	noErr(t, err)
 	if n := marks(); n != 1 || len(l.sent) == 0 {

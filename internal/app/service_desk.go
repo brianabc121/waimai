@@ -180,6 +180,9 @@ type deskLine struct {
 	checkedIn               *time.Time
 	guestNo                 int
 	cardAlerts              []string
+	// the line's card, its alerts sealed (openCard)
+	cardID     int64
+	cardSealed []byte
 }
 
 // deskBusy is a stretch someone or something is taken, with its line.
@@ -223,6 +226,11 @@ func (a *App) deskState(ctx context.Context, q Querier, branchID int64) (*deskSt
 	if err := st.loadLines(ctx, q); err != nil {
 		return nil, err
 	}
+	for _, l := range st.lines {
+		if l.cardID != 0 {
+			l.cardAlerts = a.openCard(ctx, l.cardID, l.cardSealed).Alerts
+		}
+	}
 	if err := st.loadBusy(ctx, q); err != nil {
 		return nil, err
 	}
@@ -241,7 +249,7 @@ func (st *deskState) loadLines(ctx context.Context, q Querier) error {
 	rows, err := q.Query(ctx, `SELECT i.id, i.order_id, i.item_id, i.staff_id, i.resource_id, i.resource_kind_id, i.staff_chosen,
 		COALESCE(p.staff_chosen, i.staff_chosen), i.extends_id IS NOT NULL, i.svc_status, i.starts_at, i.ends_at,
 		COALESCE(i.tidy_to, i.ends_at), i.started_at, i.finished_at, i.name, i.guest_name, o.public_no, o.customer_name,
-		o.customer_phone, o.service_status, o.checked_in_at, i.guest_no, COALESCE(c.alerts, '{}')
+		o.customer_phone, o.service_status, o.checked_in_at, i.guest_no, COALESCE(c.id, 0), c.sealed
 		FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN order_items p ON p.id = i.extends_id
 		LEFT JOIN profile_cards c ON c.id = i.card_id
 		WHERE o.branch_id=$1 AND o.kind='service' AND i.line_kind='service' AND i.prep_status <> 'cancelled'
@@ -257,7 +265,7 @@ func (st *deskState) loadLines(ctx context.Context, q Querier) error {
 		var guestName, customer string
 		if err := rows.Scan(&l.id, &l.orderID, &l.itemID, &l.staffID, &l.resID, &l.resKind, &l.chosen, &l.turnChosen, &l.ext,
 			&l.status, &l.starts, &l.ends, &l.tidy, &l.started, &l.finished, &l.name, &guestName, &l.publicNo, &customer,
-			&l.phone, &l.orderStatus, &l.checkedIn, &l.guestNo, &l.cardAlerts); err != nil {
+			&l.phone, &l.orderStatus, &l.checkedIn, &l.guestNo, &l.cardID, &l.cardSealed); err != nil {
 			return err
 		}
 		l.guest = customer
