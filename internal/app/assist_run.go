@@ -697,10 +697,12 @@ func (a *App) AssistSweep(ctx context.Context) (int, error) {
 	return n + int(tag.RowsAffected()), nil
 }
 
-// assistCleanup: what was sent to the model is kept 30 days (Q12); an
-// inquiry goes with its conversation's messages.
+// assistCleanup: what was sent to the model and what came back is kept 7
+// days (docs/SECURITY_DESIGN.md Q12), the rest of the log 30; an inquiry
+// goes with its conversation's messages.
 var assistCleanup = append([]string{
-	fmt.Sprintf(`DELETE FROM assist_call_logs WHERE created_at < now() - interval '%d days'`, assistLogDays),
+	fmt.Sprintf(`UPDATE assist_call_logs SET sealed = NULL WHERE sealed IS NOT NULL AND created_at < now() - interval '%d days'`, assistLogDays),
+	fmt.Sprintf(`DELETE FROM assist_call_logs WHERE created_at < now() - interval '%d days'`, assistLogRowDays),
 	fmt.Sprintf(`DELETE FROM assist_cases WHERE started_at < now() - interval '%d days' AND status IN ('answered','done')`, chatKeepDays),
 }, append(learnCleanup, memoryCleanup...)...)
 

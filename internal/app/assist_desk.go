@@ -722,6 +722,9 @@ type AdminAssistant struct {
 	Defaults      map[string]string `json:"defaults"`
 	PromptVersion int               `json:"prompt_version"`
 	ModelService  bool              `json:"model_service"` // the token relay (or Anthropic) is set up
+	// ChatLine: a line may take customers' chats (Q13); without one the
+	// assistant leaves every message to the staff
+	ChatLine bool `json:"chat_line"`
 }
 
 func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, error) {
@@ -734,6 +737,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 		return nil, err
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
+		ChatLine: a.aiGateway().chatOn() || m.allStub(),
 		Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true",
 			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500", "ASSISTANT_PROMOTE_DEFAULT": "true", "ASSISTANT_EVAL_WEEKLY": "true"}}

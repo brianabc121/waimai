@@ -45,6 +45,9 @@ func (c Config) ProductionProblems() []string {
 	if !c.CookieSecure {
 		out = append(out, "COOKIE_SECURE must not be false on an https site")
 	}
+	if u, err := url.Parse(strings.TrimSpace(c.MediaURL)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		out = append(out, "MEDIA_URL must name the media container (http://media:8090): ffmpeg and the uploaded spreadsheets stay out of the process that has the keys")
+	}
 	if c.OTPDevEcho {
 		out = append(out, "OTP_DEV_ECHO=true returns the sign-in codes in the answers: tests only")
 	}

@@ -309,7 +309,7 @@ func TestAIRelayPoolAdmin(t *testing.T) {
 	noErr(t, err)
 	v, err = a.AdminCreateRelay(ctx, actor, app.AIRelayInput{Name: "备用站", BaseURL: rb.srv.URL, Tier: 2, ModelsMode: "list",
 		Models: []string{"claude-haiku-5-5", " claude-haiku-5-5 "}, ModelMap: map[string]string{"claude-haiku-5-5": "haiku-relay"},
-		PriceRatio: 0.85, Keys: []app.AIRelayKeyInput{{Key: "key-back-0003"}}})
+		PriceRatio: 0.85, ChatOK: true, Keys: []app.AIRelayKeyInput{{Key: "key-back-0003"}}})
 	noErr(t, err)
 	if len(v.Relays) != 2 || v.Env != nil || v.Summary.Lines != 3 || v.Summary.OK != 3 {
 		t.Fatalf("two relays, three lines: %+v", v)
@@ -320,7 +320,7 @@ func TestAIRelayPoolAdmin(t *testing.T) {
 		t.Fatalf("the main relay: %+v", main)
 	}
 	if back.Tier != 2 || back.ModelsMode != "list" || len(back.Models) != 1 || back.ModelMap["claude-haiku-5-5"] != "haiku-relay" ||
-		back.PriceRatio != 0.85 || back.UpdatedBy == "" {
+		back.PriceRatio != 0.85 || back.UpdatedBy == "" || !back.ChatOK || main.ChatOK {
 		t.Fatalf("the standby: %+v", back)
 	}
 	if n := auditCount(t, "ai.relay."); n != before+2 {

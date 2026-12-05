@@ -138,6 +138,20 @@ func (g *modelGateway) on() bool {
 	return false
 }
 
+// chatOn says a line may take customers' chats (aiPrivate, Q13): without
+// one the message assistant leaves every message to the staff.
+func (g *modelGateway) chatOn() bool {
+	if g == nil {
+		return false
+	}
+	for _, l := range g.lines {
+		if l.on() && !l.webOnly && l.chatOK {
+			return true
+		}
+	}
+	return false
+}
+
 // readsPDF says PDF files can be read: a line in use takes them.
 func (g *modelGateway) readsPDF() bool {
 	if g == nil {
@@ -167,13 +181,13 @@ func (g *modelGateway) line(keyID int64) *relayLine {
 // BatchLine is a line for a batch of the model (§9): a batch is sent and
 // read back on the same line, so its key (KeyID) is kept with the batch.
 // Only a line whose test found the batch endpoint is taken.
-func (g *modelGateway) BatchLine(model string) *relayLine {
+func (g *modelGateway) BatchLine(model string, private bool) *relayLine {
 	if g == nil {
 		return nil
 	}
 	var best *relayLine
 	for _, l := range g.lines {
-		if !l.on() || l.webOnly || !l.serves(model) || l.canBatch == nil || !*l.canBatch || !g.rt.usable(l.keyID) {
+		if !l.on() || l.webOnly || (private && !l.chatOK) || !l.serves(model) || l.canBatch == nil || !*l.canBatch || !g.rt.usable(l.keyID) {
 			continue
 		}
 		if best == nil || l.tier < best.tier || (l.tier == best.tier && l.weight > best.weight) {
@@ -429,6 +443,21 @@ func aiPriority(u AIUse) string {
 	return "normal"
 }
 
+// aiPrivate are the uses whose requests carry what customers wrote or
+// their personal details: the message assistant and its learning, chats
+// translated, the debug page's real conversations, pictures of a fan
+// group, parcel labels (docs/SECURITY_DESIGN.md §6.4, Q12, Q13). They go
+// only to lines marked for chats (chatOK), with the details hidden (aiVeil).
+func aiPrivate(u AIUse) bool {
+	switch u.Feature {
+	case "chat_assistant", "support_assistant", "assistant_debug", "chat_translate", "support_translate", "parcel_label":
+		return true
+	case "community_review":
+		return u.RefKind == "group"
+	}
+	return false
+}
+
 // aiCacheable are the uses that send the same opening every time, so that
 // a store kept on one line reads it from the cache (§5.3 A).
 func aiCacheable(u AIUse) bool {
@@ -470,12 +499,12 @@ func needsPDF(req aiRequest) bool {
 
 // candidates are the lines that can take the request at all (§5.1): on,
 // not turned off by the pool, with the model and what the request needs.
-func (g *modelGateway) candidates(model string, pdf bool, tried map[int]bool, skipRelay map[int64]bool, now time.Time) []*relayLine {
+func (g *modelGateway) candidates(model string, pdf, private bool, tried map[int]bool, skipRelay map[int64]bool, now time.Time) []*relayLine {
 	var out []*relayLine
 	for _, l := range g.lines {
 		// a relay kept to web search questions takes no other call: those
 		// are sent to its line by name (docs/GEO_DESIGN.md §8.3)
-		if tried[l.idx] || skipRelay[l.relayID] || !l.on() || l.webOnly || !l.serves(model) || (pdf && !l.readsPDF()) {
+		if tried[l.idx] || skipRelay[l.relayID] || !l.on() || l.webOnly || (private && !l.chatOK) || !l.serves(model) || (pdf && !l.readsPDF()) {
 			continue
 		}
 		if k := g.rt.key(l.keyID); k.state != "ok" {
@@ -490,13 +519,16 @@ func (g *modelGateway) candidates(model string, pdf bool, tried map[int]bool, sk
 }
 
 // noLine is the error of a request no line can take.
-func (g *modelGateway) noLine(model string, pdf bool) *aiError {
-	serves, on := false, false
+func (g *modelGateway) noLine(model string, pdf, private bool) *aiError {
+	serves, on, chat := false, false, false
 	for _, l := range g.lines {
 		if l.on() {
 			on = true
 			if l.serves(model) && (!pdf || l.readsPDF()) {
 				serves = true
+				if l.chatOK {
+					chat = true
+				}
 			}
 		}
 	}
@@ -504,6 +536,8 @@ func (g *modelGateway) noLine(model string, pdf bool) *aiError {
 	switch {
 	case !on:
 		msg = "every relay and key is turned off"
+	case serves && private && !chat:
+		msg = "no relay marked to take customers' chats has the model " + model
 	case !serves && pdf:
 		msg = "no relay that takes PDF files has the model " + model
 	case !serves:
@@ -519,17 +553,21 @@ func (g *modelGateway) pick(u AIUse, req aiRequest, prio string, est int64, pdf 
 	g.rt.mu.Lock()
 	defer g.rt.mu.Unlock()
 	now := g.rt.now()
+	private := aiPrivate(u)
 	if req.Line != 0 {
 		l := g.line(req.Line)
 		if l == nil || tried[l.idx] {
 			return nil, "", &aiError{Code: "no_line", Msg: "that key is not in the pool"}
 		}
+		if private && !l.chatOK {
+			return nil, "", &aiError{Code: "no_line", Msg: "that relay is not marked to take customers' chats"}
+		}
 		return l, "pinned", nil
 	}
-	all := g.candidates(req.Model, pdf, nil, nil, now)
-	cands := g.candidates(req.Model, pdf, tried, skipRelay, now)
+	all := g.candidates(req.Model, pdf, private, nil, nil, now)
+	cands := g.candidates(req.Model, pdf, private, tried, skipRelay, now)
 	if len(cands) == 0 {
-		return nil, "", g.noLine(req.Model, pdf)
+		return nil, "", g.noLine(req.Model, pdf, private)
 	}
 	if len(all) == 1 && len(tried) == 0 {
 		return cands[0], "only", nil
@@ -828,6 +866,12 @@ func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, erro
 			return nil, err
 		}
 	}
+	// a customer's details stay here (Q12): the answer gets them back
+	var veil *aiVeil
+	if aiPrivate(u) {
+		veil = newAIVeil(aiVeilWords(ctx))
+		req = veil.cover(req)
+	}
 	tr := callTrace{group: newCallGroup(), asked: req.Model}
 	est, pdf := estimateTokens(req), needsPDF(req)
 	attempt, switches := 0, 0
@@ -859,7 +903,7 @@ func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, erro
 				if out.skipRelay {
 					sk[l.relayID] = true
 				}
-				next = len(g.candidates(req.Model, pdf, t, sk, g.rt.now())) > 0
+				next = len(g.candidates(req.Model, pdf, aiPrivate(u), t, sk, g.rt.now())) > 0
 				g.rt.mu.Unlock()
 			}
 			if last != nil {
@@ -877,6 +921,9 @@ func (g *modelGateway) Call(ctx context.Context, req aiRequest) (*aiResult, erro
 			}
 			if err == nil {
 				res.RelayID, res.KeyID, res.RelayName, res.KeyHint = l.relayID, l.keyID, l.relayName, l.hint
+				if veil != nil {
+					res.Text = veil.show(res.Text, req.Schema != nil)
+				}
 				return res, nil
 			}
 			if next {

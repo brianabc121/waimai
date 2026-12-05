@@ -96,10 +96,16 @@ services:
       TRACK17_KEY: ${TRACK17_KEY:-}
       MENU_VISION_MODEL: ${MENU_VISION_MODEL:-}
       MENU_VISION_DAILY_LIMIT: ${MENU_VISION_DAILY_LIMIT:-}
+      # The media container below (docs/SECURITY_DESIGN.md Q18): ffmpeg and the
+      # .xlsx reader run there, with no key. Empty: in this process (tests only).
+      MEDIA_URL: ${MEDIA_URL:-http://media:8090}
       AI_RELAY_PROTOCOL: ${AI_RELAY_PROTOCOL:-}
       AI_RELAY_BASE_URL: ${AI_RELAY_BASE_URL:-}
       AI_RELAY_API_KEY: ${AI_RELAY_API_KEY:-}
       AI_RELAY_CHECK_MINUTES: ${AI_RELAY_CHECK_MINUTES:-}
+      # true: the relay of the three AI_RELAY_* above may take customers' chats
+      # (docs/SECURITY_DESIGN.md Q13); the makers' own addresses always may.
+      AI_RELAY_CHAT_OK: ${AI_RELAY_CHAT_OK:-}
       AI_ROUTE_STRATEGY: ${AI_ROUTE_STRATEGY:-}
       AI_ROUTE_STICKY: ${AI_ROUTE_STICKY:-}
       AI_ROUTE_MAX_SWITCH: ${AI_ROUTE_MAX_SWITCH:-}
@@ -136,18 +142,51 @@ services:
     environment: *env
     # requests at work finish before it stops (cmd/api shutdownWait, 25s)
     stop_grace_period: 30s
+    networks: [default, media]
     depends_on:
       migrate:
         condition: service_completed_successfully
+      media:
+        condition: service_started
     restart: unless-stopped
 
   worker:
     build: .
     command: ["worker"]
     environment: *env
+    networks: [default, media]
     depends_on:
       migrate:
         condition: service_completed_successfully
+      media:
+        condition: service_started
+    restart: unless-stopped
+
+  # ffmpeg (voice messages, videos, stickers of the chats) and the reader of
+  # .xlsx files run here, on files other people uploaded (docs/SECURITY_DESIGN.md
+  # SEC-2, SEC-11, Q18). No database, no key, no internet: it is only on the
+  # internal network media, which api and worker share, and it refuses to
+  # start if a key is in its environment. Never give it the *env above.
+  media:
+    build:
+      context: .
+      target: media
+    networks: [media]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1g
+    environment:
+      GOMEMLIMIT: 768MiB
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
   web:
@@ -219,6 +258,12 @@ services:
       - "7881:7881/tcp"
       - "7882:7882/udp"
     restart: unless-stopped
+
+networks:
+  default:
+  # internal: no way out to the internet from it
+  media:
+    internal: true
 
 volumes:
   pgdata:

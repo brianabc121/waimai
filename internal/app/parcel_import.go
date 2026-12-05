@@ -132,24 +132,14 @@ var parcelStepWords = map[string]string{
 	"说明": "note", "备注": "note", "note": "note",
 }
 
-// readSheet reads the first sheet of a workbook into rows of cells with the
-// header's columns found: col names the column of each key.
-func readSheet(content []byte, cols map[string][]string, need ...string) (rows [][]string, lines []int, col map[string]int, err error) {
-	f, err := excelize.OpenReader(bytes.NewReader(content), excelize.Options{
-		RawCellValue: true, UnzipSizeLimit: 16 << 20, UnzipXMLSizeLimit: 8 << 20})
+// readSheet reads the first sheet of a workbook (in the media worker) into
+// rows of cells with the header's columns found: col names the column of
+// each key.
+func (a *App) readSheet(ctx context.Context, content []byte, cols map[string][]string, need ...string) (rows [][]string, lines []int, col map[string]int, err error) {
+	sheet, err := a.sheetRows(ctx, content, true)
 	if err != nil {
-		return nil, nil, nil, ErrValidation("the file could not be read as a spreadsheet (.xlsx)")
+		return nil, nil, nil, err
 	}
-	defer f.Close()
-	sheets := f.GetSheetList()
-	if len(sheets) == 0 {
-		return nil, nil, nil, ErrValidation("the workbook has no sheets")
-	}
-	it, err := f.Rows(sheets[0])
-	if err != nil {
-		return nil, nil, nil, ErrValidation("the first sheet could not be read")
-	}
-	defer it.Close()
 	names := map[string]string{}
 	for key, list := range cols {
 		for _, n := range list {
@@ -157,12 +147,8 @@ func readSheet(content []byte, cols map[string][]string, need ...string) (rows [
 		}
 	}
 	line := 0
-	for it.Next() {
+	for _, cells := range sheet {
 		line++
-		cells, err := it.Columns()
-		if err != nil {
-			return nil, nil, nil, ErrValidation(fmt.Sprintf("row %d could not be read", line))
-		}
 		if col == nil {
 			found := map[string]int{}
 			for i, c := range cells {
@@ -280,7 +266,7 @@ func (a *App) ImportInbound(ctx context.Context, branchID int64, sc ParcelScope,
 	if sc.WarehouseID != 0 {
 		warehouseID = sc.WarehouseID
 	}
-	cells, lines, col, err := readSheet(content, parcelInboundCols, "tracking", "kg")
+	cells, lines, col, err := a.readSheet(ctx, content, parcelInboundCols, "tracking", "kg")
 	if err != nil {
 		return nil, err
 	}
@@ -446,7 +432,7 @@ func stepTime(s string, loc *time.Location) (time.Time, bool) {
 // time written (the warehouse's clock). Applied, every batch's steps go in
 // at once and its customers are told once, of its latest step.
 func (a *App) ImportBatchSteps(ctx context.Context, branchID int64, content []byte, apply bool, actor Actor) (*ParcelImport, error) {
-	cells, lines, col, err := readSheet(content, parcelStepCols, "batch", "at", "node")
+	cells, lines, col, err := a.readSheet(ctx, content, parcelStepCols, "batch", "at", "node")
 	if err != nil {
 		return nil, err
 	}

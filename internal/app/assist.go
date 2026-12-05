@@ -88,7 +88,8 @@ const (
 	// assistPerCustomer caps a customer's inquiries with one store a day (§11.6).
 	assistPerCustomer = 5
 	assistMaxMsgs     = 30 // messages of the inquiry sent to the model
-	assistLogDays     = 30 // what was sent to the model is kept this long (Q12)
+	assistLogDays     = 7  // what was sent to the model is kept this long (docs/SECURITY_DESIGN.md Q12)
+	assistLogRowDays  = 30 // and the rest of the log (the usage page counts its steps)
 	assistPlatformFAQ = 200
 	assistNameMax     = 12
 	assistTextMax     = 1000
@@ -706,6 +707,9 @@ func startAssistCase(ctx context.Context, tx pgx.Tx, kind string, threadID, bran
 // (§5.2, §10.6, §11.5, §11.6). branchID is the store the usage goes to; 0
 // is the platform's.
 func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, threadID, branchID int64, cfg assistConfig) (bool, error) {
+	if !a.assistHasLine(ctx, q) {
+		return false, nil
+	}
 	msgs := "chat_messages"
 	staff := `sender='store'`
 	if kind == "support" {
@@ -727,6 +731,17 @@ func (a *App) assistMayStart(ctx context.Context, q Querier, kind string, thread
 		return false, err
 	}
 	return !a.assistPaused(ctx, q, branchID), nil
+}
+
+// assistHasLine: the assistant answers only through a line that may take
+// customers' chats (docs/SECURITY_DESIGN.md Q13); without one every message
+// is the staff's. The tests' stand-in models need none.
+func (a *App) assistHasLine(ctx context.Context, q Querier) bool {
+	if a.aiGateway().chatOn() {
+		return true
+	}
+	m, _, err := a.assistModelsNow(ctx, q)
+	return err == nil && m.allStub()
 }
 
 // assistFeatures are the usage records' names of the assistant's calls.

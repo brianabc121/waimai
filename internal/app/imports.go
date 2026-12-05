@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -14,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/xuri/excelize/v2"
 
+	"github.com/brianabc121/waimai/internal/media"
 	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
@@ -285,26 +286,10 @@ func splitPhotos(s string) []string {
 	return out
 }
 
-// parseMenuSheet reads the first sheet. A file-level problem (not a
-// spreadsheet, missing header) is returned as an error; row problems go into
-// each row's Errors.
-func parseMenuSheet(content []byte) ([]ImportRow, error) {
-	f, err := excelize.OpenReader(bytes.NewReader(content), excelize.Options{
-		RawCellValue: true, UnzipSizeLimit: 32 << 20, UnzipXMLSizeLimit: 16 << 20})
-	if err != nil {
-		return nil, fmt.Errorf("the file could not be read as a spreadsheet")
-	}
-	defer f.Close()
-	sheets := f.GetSheetList()
-	if len(sheets) == 0 {
-		return nil, fmt.Errorf("the workbook has no sheets")
-	}
-	it, err := f.Rows(sheets[0])
-	if err != nil {
-		return nil, fmt.Errorf("the first sheet could not be read")
-	}
-	defer it.Close()
-
+// parseMenuSheet reads the rows of the first sheet (read by the media
+// worker, App.sheetRows). A file-level problem (missing header) is returned
+// as an error; row problems go into each row's Errors.
+func parseMenuSheet(sheet [][]string) ([]ImportRow, error) {
 	names := map[string]string{} // normalised header -> column key
 	for key, list := range importColumns {
 		for _, n := range list {
@@ -317,12 +302,8 @@ func parseMenuSheet(content []byte) ([]ImportRow, error) {
 	seen := map[string]int{}
 	line := 0
 	header := false
-	for it.Next() {
+	for _, cells := range sheet {
 		line++
-		cells, err := it.Columns()
-		if err != nil {
-			return nil, fmt.Errorf("row %d could not be read", line)
-		}
 		blank := true
 		for i := range cells {
 			cells[i] = strings.TrimSpace(cells[i])
@@ -494,9 +475,6 @@ func parseMenuSheet(content []byte) ([]ImportRow, error) {
 			}
 		}
 		out = append(out, r)
-	}
-	if err := it.Error(); err != nil {
-		return nil, fmt.Errorf("the sheet could not be read")
 	}
 	if !header {
 		return nil, fmt.Errorf("the sheet is empty")
@@ -677,7 +655,16 @@ func (a *App) parseMenuImport(ctx context.Context, id int64) error {
 		} else if err != nil {
 			return err
 		}
-		rows, perr := parseMenuSheet(content)
+		var rows []ImportRow
+		sheet, perr := a.media.Sheet(ctx, content, true)
+		switch e := media.AsError(perr); {
+		case perr == nil:
+			rows, perr = parseMenuSheet(sheet)
+		case e != nil:
+			perr = errors.New(e.Msg)
+		default:
+			return perr // the media worker is away: the job tries again
+		}
 		if perr != nil {
 			_, err := tx.Exec(ctx, `UPDATE menu_imports SET status='failed', error=$2, content=NULL WHERE id=$1`, id, perr.Error())
 			if err != nil {

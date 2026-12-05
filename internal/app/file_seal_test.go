@@ -49,15 +49,18 @@ func TestChatFilesSealed(t *testing.T) {
 	_, err = a.AddChatImage(ctx, "customer", s.branchID, cid, app.Upload{Token: "0123456789abcdef0123456789abcdef", By: who})
 	wantCode(t, err, "VALIDATION")
 
-	// with a bucket: the browser is told to send the file here, while a
-	// photo of a door still goes straight to the bucket
+	// with a bucket: the browser is told to send the file here (a photo of
+	// a door too, sealed here as well), while a customer's own picture still
+	// goes straight to the bucket
 	m := useMem(t)
 	tk, err := a.BeginUpload(ctx, who, 0, "chat", "image/jpeg", int64(len(pic)))
 	noErr(t, err)
 	door, err := a.BeginUpload(ctx, who, 0, "door", "image/jpeg", int64(len(pic)))
 	noErr(t, err)
-	if tk.Mode != "proxy" || tk.URL != "" || door.Mode != "direct" {
-		t.Fatalf("tickets: chat %+v, door %+v", tk, door)
+	avatar, err := a.BeginUpload(ctx, who, 0, "avatar", "image/jpeg", int64(len(pic)))
+	noErr(t, err)
+	if tk.Mode != "proxy" || tk.URL != "" || door.Mode != "proxy" || avatar.Mode != "direct" {
+		t.Fatalf("tickets: chat %+v, door %+v, avatar %+v", tk, door, avatar)
 	}
 	tok3, err := a.AddChatImage(ctx, "customer", s.branchID, cid, app.Upload{Data: pic, By: who})
 	noErr(t, err)

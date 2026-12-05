@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -266,7 +268,10 @@ func isJPEG(image []byte, max int) bool {
 // SaveAddressPhoto keeps a photo of the door for the rider. A second photo
 // replaces the first.
 func (a *App) SaveAddressPhoto(ctx context.Context, customerID, id int64, up Upload) (*Address, error) {
-	if up.Token == "" && !isJPEG(up.Data, ProofMaxBytes) {
+	if up.Token != "" {
+		return nil, errChatFileHere // sealed here, never put in the bucket by the browser
+	}
+	if !isJPEG(up.Data, ProofMaxBytes) {
 		return nil, ErrValidation("the photo must be a JPEG of at most 600 KB")
 	}
 	var owns bool
@@ -277,7 +282,12 @@ func (a *App) SaveAddressPhoto(ctx context.Context, customerID, id int64, up Upl
 	if !owns {
 		return nil, errAddressNotFound
 	}
-	f, err := a.place(ctx, "door", 0, up, jpegOnly)
+	// sealed with the door key, bound to the address (docs/SECURITY_DESIGN.md §6.2.1)
+	k, err := a.fileKeyOf(ctx, "door")
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.keepChatFile(ctx, k, "door", up, 0, doorWhat(id))
 	if err != nil {
 		return nil, err
 	}
@@ -317,22 +327,46 @@ func (a *App) DeleteAddressPhoto(ctx context.Context, customerID, id int64) erro
 
 var errNoPhoto = Err(http.StatusNotFound, "NOT_FOUND", "there is no photo")
 
+// doorWhat names an address's door photo for the vault.
+func doorWhat(addressID int64) string {
+	return fileWhat("customer_address_photos", "image", strconv.FormatInt(addressID, 10))
+}
+
+// doorPhotoBy opens the door photo a query answers (address_id, image, object).
+func (a *App) doorPhotoBy(ctx context.Context, query string, args ...any) (File, error) {
+	var addressID int64
+	var data []byte
+	var object *string
+	err := a.DB.QueryRow(ctx, query, args...).Scan(&addressID, &data, &object)
+	if isNoRows(err) {
+		return File{}, errNoPhoto
+	}
+	if err != nil {
+		return File{}, err
+	}
+	f, err := a.chatFileOf(ctx, doorWhat(addressID), data, object)
+	if errors.Is(err, ErrNotFound) {
+		return File{}, errNoPhoto
+	}
+	return f, err
+}
+
 // AddressPhoto returns the photo to the customer who owns the address.
 func (a *App) AddressPhoto(ctx context.Context, customerID, id int64) (File, error) {
-	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN customer_addresses ad ON ad.id = p.address_id
+	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN customer_addresses ad ON ad.id = p.address_id
 		WHERE ad.id=$1 AND ad.customer_id=$2 AND ad.deleted_at IS NULL`, id, customerID)
 }
 
 // OrderAddressPhoto returns the door photo of the address an order goes to, for the store.
 func (a *App) OrderAddressPhoto(ctx context.Context, orderID int64) (File, error) {
-	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
+	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
 		WHERE o.id=$1`, orderID)
 }
 
 // RiderAddressPhoto returns it to the rider carrying the order, and only until
 // the delivery is over.
 func (a *App) RiderAddressPhoto(ctx context.Context, taskID, riderID int64) (File, error) {
-	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
+	return a.doorPhotoBy(ctx, `SELECT p.address_id, p.image, p.object FROM customer_address_photos p JOIN orders o ON o.address_id = p.address_id
 		JOIN delivery_tasks t ON t.order_id = o.id
 		WHERE t.id=$1 AND t.rider_id=$2 AND t.status NOT IN ('delivered', 'failed')`, taskID, riderID)
 }

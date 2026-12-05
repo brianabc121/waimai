@@ -319,7 +319,7 @@ func (a *App) riderChatView(t *riderThread, v RiderChatViewer) *RiderChatView {
 		}
 	}
 	out.CanSend = out.Why == ""
-	out.Voice, out.Video = mediaTools.ok(), mediaTools.ok()
+	out.Voice, out.Video = a.recordingsOn(), a.recordingsOn()
 	out.Calls = a.liveKit() != nil
 	return out
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/media"
 )
 
 // NewFromConfig wires an App the same way for api and worker: the keys saved
@@ -25,6 +26,7 @@ func NewFromConfig(pool *pgxpool.Pool, cfg config.Config) (*App, error) {
 		log.Print("WARNING: NEWS_FETCH_LOCAL is on: the news's sources may be read from this network. For tests only.")
 	}
 	a.base = cfg
+	a.media = media.For(strings.TrimSpace(cfg.MediaURL))
 	if err := a.startVault(context.Background(), cfg); err != nil {
 		return nil, err
 	}

@@ -42,7 +42,13 @@ type aiBatchStored struct {
 	ID  string          `json:"id"`
 	Use AIUse           `json:"use"`
 	Ref json.RawMessage `json:"ref"`
+	// Veil: the placeholders of a private request and the details they
+	// stand for, sealed (aiVeil); the answer gets them back when read
+	Veil []byte `json:"veil,omitempty"`
 }
+
+// batchVeilWhat names a batch request's placeholders for the vault.
+func batchVeilWhat(id string) string { return "ai_batches.veil:" + id }
 
 // aiBatch sends the jobs as one batch when a line of the pool takes batches
 // and the platform let them (batch true), else asks for each now.
@@ -57,8 +63,9 @@ func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBat
 	g := a.aiGateway()
 	model := jobs[0].Req.Model
 	same := !slices.ContainsFunc(jobs, func(j aiBatchJob) bool { return j.Req.Model != model })
+	private := slices.ContainsFunc(jobs, func(j aiBatchJob) bool { return aiPrivate(j.Use) })
 	if batch && same && !isStubModel(model) {
-		if l := a.batchLine(ctx, model); l != nil {
+		if l := a.batchLine(ctx, model, private); l != nil {
 			err := a.sendBatch(ctx, l, kind, jobs)
 			var taken *batchTaken
 			if err == nil {
@@ -91,15 +98,15 @@ func (a *App) aiBatch(ctx context.Context, kind string, batch bool, jobs []aiBat
 // found the batch endpoint (the pool's BatchLine), or the environment's
 // Anthropic-format service when its last test did. Only the Anthropic
 // format is sent batches.
-func (a *App) batchLine(ctx context.Context, model string) *relayLine {
+func (a *App) batchLine(ctx context.Context, model string, private bool) *relayLine {
 	g := a.aiGateway()
 	if g == nil || !g.on() {
 		return nil
 	}
-	if l := g.BatchLine(model); l != nil && l.protocol == "anthropic" {
+	if l := g.BatchLine(model, private); l != nil && l.protocol == "anthropic" {
 		return l
 	}
-	if g.pooled || len(g.lines) == 0 || g.lines[0].protocol != "anthropic" {
+	if g.pooled || len(g.lines) == 0 || g.lines[0].protocol != "anthropic" || (private && !g.lines[0].chatOK) {
 		return nil
 	}
 	var b string
@@ -110,9 +117,11 @@ func (a *App) batchLine(ctx context.Context, model string) *relayLine {
 	return g.lines[0]
 }
 
-// serviceBatch reports whether the model's batches have a line.
+// serviceBatch reports whether the model's batches have a line. The
+// batches are the message assistant's work: only a line that may take
+// customers' chats does.
 func (a *App) serviceBatch(ctx context.Context, model string) bool {
-	return a.batchLine(ctx, model) != nil
+	return a.batchLine(ctx, model, true) != nil
 }
 
 func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []aiBatchJob) error {
@@ -124,6 +133,18 @@ func (a *App) sendBatch(ctx context.Context, l *relayLine, kind string, jobs []a
 		u.Batch = true
 		stored[i] = aiBatchStored{ID: j.ID, Use: u, Ref: ref}
 		req := j.Req
+		if aiPrivate(u) {
+			v := newAIVeil(aiVeilWords(ctx))
+			req = v.cover(req)
+			if v.Hidden() > 0 {
+				b, _ := json.Marshal(v.back)
+				sealed, err := a.seal(ctx, "assist_log", batchVeilWhat(j.ID), b)
+				if err != nil {
+					return err
+				}
+				stored[i].Veil = sealed
+			}
+		}
 		o := l.first(req)
 		req.Model = l.sentName(req.Model)
 		p := anthropicParams(req, o)
@@ -342,7 +363,16 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 			}
 		}
 		if !took[it.ID] {
-			if err := read(uctx, a, it.Ref, res, rerr); err != nil {
+			got, gerr := res, rerr
+			if got != nil {
+				shown := *got
+				if shown.Text, gerr = a.batchShow(ctx, it, got.Text); gerr != nil {
+					got = nil
+				} else {
+					got = &shown
+				}
+			}
+			if err := read(uctx, a, it.Ref, got, gerr); err != nil {
 				return false, err
 			}
 			if err := mark("read_ids", it.ID); err != nil {
@@ -362,4 +392,20 @@ func (a *App) readBatch(ctx context.Context, g *modelGateway, o batchRead) (bool
 		}
 	}
 	return true, nil
+}
+
+// batchShow puts a private request's details back in its answer.
+func (a *App) batchShow(ctx context.Context, it aiBatchStored, text string) (string, error) {
+	if it.Veil == nil {
+		return text, nil
+	}
+	b, err := a.open(ctx, batchVeilWhat(it.ID), it.Veil)
+	if err != nil {
+		return "", &aiError{Code: "server", Msg: "the placeholders of the answer cannot be read: " + shortError(err.Error())}
+	}
+	v := &aiVeil{back: map[string]string{}}
+	if err := json.Unmarshal(b, &v.back); err != nil {
+		return "", err
+	}
+	return v.show(text, true), nil
 }

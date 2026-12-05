@@ -25,10 +25,15 @@ async function patient(ctx) {
 // The Content Security Policy (docs/SECURITY_DESIGN.md SEC-5, Q17): whatever
 // a page of any test is stopped from loading or running fails that test, so
 // the whole run checks the policy against every page it opens.
+// Only our own pages: another site a test opens (WhatsApp's share page)
+// answers to its own policy, and its messages are not ours to fail on.
 const blocked = new Set()
+const ownOrigin = new URL(process.env.BASE_URL || 'http://localhost:8080').origin
 function watchCSP(ctx) {
   ctx.on('page', page => page.on('console', m => {
-    if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) blocked.add(new URL(page.url()).pathname + ': ' + m.text())
+    if (m.type() !== 'error' || !/Content Security Policy/i.test(m.text())) return
+    const at = new URL(page.url())
+    if (at.origin === ownOrigin) blocked.add(at.pathname + ': ' + m.text())
   }))
 }
 process.on('exit', () => {

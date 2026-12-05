@@ -56,12 +56,12 @@ func TestUITexts(t *testing.T) {
 	// the spreadsheet goes out and comes back
 	b, err := app.UITextsSheet("th", []app.UIRow{{Key: key, Zh: "按钮", En: "Button", Text: "ปุ่มใหม่"}, {Key: key2, En: "x"}})
 	noErr(t, err)
-	e, err := app.ReadUITextsSheet("th", b)
+	e, err := a.ReadUITextsSheet(ctx, "th", b)
 	noErr(t, err)
 	if len(e) != 1 || e[0].Key != key || e[0].Text != "ปุ่มใหม่" {
 		t.Fatalf("read back %v", e)
 	}
-	if _, err := app.ReadUITextsSheet("vi", b); err == nil {
+	if _, err := a.ReadUITextsSheet(ctx, "vi", b); err == nil {
 		t.Fatal("a sheet without the language's column should be refused")
 	}
 }

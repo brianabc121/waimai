@@ -11,10 +11,13 @@
                     └─> web 容器（Nginx：前端静态文件，/api 转发）
                           └─> api 容器（Gin 接口和 SSE）
                     worker 容器（后台任务：接单超时、短信、菜单导入、预约单放行）
+                    media 容器（ffmpeg 和 Excel 读取，只有 api、worker 连得到）
                     postgres 容器（或托管 PostgreSQL）
 ```
 
 `api`、`worker`、`migrate`、`seed`、`admin` 是同一个镜像的不同命令。每次启动时 `migrate` 先执行数据库迁移，成功后 `api` 和 `worker` 才启动。
+
+`media` 是另一个镜像（同一个 Dockerfile 的 `media` 阶段）：语音消息、视频、表情的 ffmpeg 转码和商家上传的 Excel 表格都在里面处理（docs/SECURITY_DESIGN.md Q18）。别人上传的文件可能是故意做坏的，所以这个容器**没有数据库、没有任何密钥、不能上外网**（只在 Docker 内部网络 `media` 上，只读文件系统，内存 1 GB 封顶）；就算有人用坏文件攻破了 ffmpeg 或表格解析，也拿不到数据和密钥，最多让它重启一下。`api` 和 `worker` 通过 `MEDIA_URL`（Compose 默认 `http://media:8090`）把文件交给它、拿回结果。`api`、`worker` 的镜像里不再装 ffmpeg。
 
 ## 2. 准备
 
@@ -51,6 +54,7 @@ chmod 600 .env
 - `APP_SECRET` 至少 32 个字符，不是开发默认值，也不带模板里的 `CHANGE`；
 - `DATA_KEY` 填了、至少 32 个字符、不带 `CHANGE`、和 `APP_SECRET` 不一样；它要能打开数据库里已有的数据钥匙（填错了会写 `REFUSED: DATA_KEY does not open …`）；
 - `COOKIE_SECURE` 没有被设成 `false`；
+- `MEDIA_URL` 填了（Compose 自己会填 `http://media:8090`，不用管；不用 Docker 时见第 12 节）；
 - `OTP_DEV_ECHO`、`NEWS_FETCH_LOCAL` 不是 `true`，`GOOGLE_MAPS_API_KEY`、`GOOGLE_ROUTES_API_KEY`、`MENU_VISION_MODEL`、`TRACK17_KEY`、`ASSISTANT_MODEL`、`TRANSLATE_PROVIDER` 不是测试用的 `stub`；
 - 数据库不在本机或 Docker 内网时，连接串用 `sslmode=verify-full`（第 10 节）；
 - `SMS_WEBHOOK_URL`、`AI_ALERT_WEBHOOK`、`WALLET_ALERT_WEBHOOK`、`AI_RELAY_BASE_URL`、`S3_ENDPOINT`、`CDN_BASE_URL` 是 `https://`，`LIVEKIT_URL` 是 `wss://`（只有本机、Docker 内网服务名和内网地址可以用 http/ws）。后台“密钥设置”页和“模型接入”页保存这些地址时也照这条检查。
@@ -260,6 +264,8 @@ DATABASE_URL=postgres://waimai_app:应用角色密码@postgres:5432/waimai?sslmo
 - [ ] 平台后台“余额账本”页显示账本检查没有问题，并且没有安全警告（应用用的是 `waimai_app`）。
 - [ ] 设置了 `WALLET_ALERT_WEBHOOK`，或者每天有人看“余额账本”页。
 - [ ] 防火墙只开放 80 和 443，8000 端口从外网访问不到。
+- [ ] `docker compose ps` 里 media 是 healthy；`docker compose exec media env` 里没有 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等任何密钥（第 1 节）。
+- [ ] “模型接入”里只给官方直连或书面承诺不留数据的中转站勾了“可处理顾客聊天”（第 17 节）。
 
 ## 10. 使用托管数据库
 
@@ -373,7 +379,14 @@ ADMIN_PASSWORD='换成你的强密码' ./bin/admin
 STATIC_DIR=web/dist EMBED_WORKER=true ./bin/api      # 接口、后台任务和前端都在 :8080
 ```
 
-对外提供服务时同样要在前面放一个 HTTPS 代理，并设置 `COOKIE_SECURE=true` 和 `PUBLIC_BASE_URL`。
+对外提供服务时同样要在前面放一个 HTTPS 代理，并设置 `COOKIE_SECURE=true` 和 `PUBLIC_BASE_URL`。这时还要单独起 media（装好 ffmpeg，用一个**没有任何密钥环境变量**的普通用户跑，它发现 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等会拒绝启动），再给 api 设 `MEDIA_URL`：
+
+```bash
+sudo -u nobody env -i ADDR=127.0.0.1:8090 PATH=/usr/bin:/bin ./bin/media &
+export MEDIA_URL=http://127.0.0.1:8090
+```
+
+不设 `MEDIA_URL` 时 ffmpeg 和表格在 api 进程里处理，只适合本机演示。
 
 ## 13. Google 地图（配送地图）
 
@@ -605,6 +618,8 @@ base64 -w0 workbench.jks > workbench.jks.txt
 - 老的单个中转站设置：以前在“密钥设置 > 模型接入”里填过的，升级后第一次启动会自动搬进池子，变成一个“主力”中转站（只搬一次）。环境变量 `AI_RELAY_PROTOCOL`、`AI_RELAY_BASE_URL`、`AI_RELAY_API_KEY`、`ANTHROPIC_API_KEY` 不搬，只在池子里一个中转站都没有时临时使用；加了中转站以后就不再用它们。分流规则也可以用变量给默认值：`AI_ROUTE_STRATEGY`（`smart` 默认 / `weighted` / `round_robin` / `least_used` / `fastest`）、`AI_ROUTE_STICKY`、`AI_ROUTE_MAX_SWITCH`、`AI_ROUTE_RATE_COOL`、`AI_ROUTE_ERROR_COOL`、`AI_ROUTE_RESERVE_REALTIME`、`AI_ROUTE_BUSY_AT`、`AI_ROUTE_MERCHANT_SHARE`、`AI_RELAY_CHECK_MINUTES`、`AI_MODEL_MISMATCH_ALERT`、`AI_ALERT_WEBHOOK`；页面上改过的以页面为准。
 - 每个 API 和 worker 进程最多 5 秒就同步一次线路状态（冷却、停用），所以一条线路在一个进程里限流，别的进程也会很快绕开它。
 - **商家上传的价目表图片和顾客发的文字会经过中转站再到模型服务商**，选中转站时请看它的数据保留政策。
+- **“可处理顾客聊天”勾**（docs/SECURITY_DESIGN.md Q13）：每个中转站有这个勾，只有官方接口或**书面承诺不保留、不再利用数据**的中转站才勾（“Anthropic 官方”这种线路自动算勾上）。消息助手、助手调试、聊天翻译、读面单、粉丝群审核这些带顾客内容的调用只走勾了的线路；商品翻译、价目表识别等其他任务照旧用所有线路。一条勾了的线路都没有时，消息助手不接待、直接交给店员，“消息助手”页顶上会提示。环境变量那个临时中转站用 `AI_RELAY_CHAT_OK=true` 表示勾上（地址是 `https://api.anthropic.com` 或 `https://api.openai.com` 时不用设）。
+- 发给模型之前，顾客的手机号、邮箱、证件号、收货地址、联系人名字换成 `[PHONE_1]`、`[ADDR_1]` 这样的占位符，模型回答里的占位符再换回原文，所以中转站和模型服务商看不到这些（Q12）。消息助手每次调用模型的原文记录（调试用）加密保存 7 天，30 天后整行删除。
 
 **图片识别导入**
 
@@ -774,7 +789,7 @@ docker compose exec postgres psql -U waimai -d waimai -c 'VACUUM FULL store_imag
 
 方案见 `docs/RIDER_CHAT_DESIGN.md`。顾客和骑手按订单聊天这部分**不用另外开通**：消息和文件都存在 PostgreSQL 里，服务器更新后就有。
 
-- 语音消息和视频要用 ffmpeg 转码。Docker 镜像已经带了；不用 Docker 的单机运行（第 12 节）要自己装：`sudo apt install ffmpeg`。没装的话聊天页不显示麦克风和视频按钮，其他照常。
+- 语音消息和视频要用 ffmpeg 转码，在 media 容器里做（第 1 节），镜像已经带了；不用 Docker 的单机运行（第 12 节）要自己装：`sudo apt install ffmpeg`。media 容器没起来或者没有 ffmpeg 的话，聊天页不显示麦克风和视频按钮，其他照常。
 - 送达后还能联系几小时，在平台后台“密钥设置 → 顾客联系骑手”里改，默认 3 小时。
 
 ### 22.1 语音通话（可选）

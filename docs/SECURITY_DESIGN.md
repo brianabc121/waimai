@@ -772,3 +772,27 @@ R1–R4、R7、R8、R13–R16、R21–R24、R30、R31 和 SEC-4 全部修完，�
   - 发给模型的原文和模型的回答（`assist_call_logs`）用新用途 `assist_log` 的每月钥匙加密进 `sealed`，删掉 `input`、`output` 明文列；钥匙在日志保留期（现在 30 天，第 4 批改 7 天）过后销毁。要看一条用 `App.AssistCallLog`。
 - **测试**：位置（库里消息和列表都只有密文、30 天后清空）、资料卡（库里找不到答案原文）、助手（测试读记忆、需求、调用日志都经解密，库里不是明文）。
 - **还是明文的**：门口照片（只有本人和送这一单的骑手看，放第 4 批和隐私说明一起做）、平台“难例库”和评测集（存进去时已经打码）、知识库的问答（店铺自己的内容，不是顾客隐私）。
+
+### 第 4 批上：少给模型（SEC-9、Q12、Q13）和门口照片加密
+
+迁移 00186。不涉及金额和余额。
+
+- **中转站“可处理顾客聊天”**（Q13）：`ai_relays.chat_ok`，后台“模型接入”编辑框一个勾，列表上标“可处理顾客聊天”。“Anthropic 官方”线路自动算勾上；环境变量那个临时中转站用 `AI_RELAY_CHAT_OK=true`，地址是官方的（`https://api.anthropic.com`、`https://api.openai.com`）时自动算。带顾客内容的用途（`aiPrivate`：店铺和客服消息助手、助手调试、聊天翻译、读面单、粉丝群内容审核）只挑勾了的线路，同店固定线路、批量、重试换线路都照这条；没有勾了的线路时返回 `no_line`，消息助手不开（`assistHasLine`），直接交给店员，“消息助手”页顶上提示。商品翻译、价目表识别等照旧用所有线路。
+- **脱敏和占位符还原**（Q12，`ai_veil.go`）：这些用途的请求发出前，手机号、邮箱、证件号、门牌号按规则找出来，消息助手还把这位顾客自己的电话、地址簿里的联系人名字、电话、地名、地址、门牌一起换成 `[PHONE_1]`、`[EMAIL_1]`、`[ID_1]`、`[ADDR_1]`、`[NAME_1]`；同一个请求里同一个值同一个号。回答（含结构化 JSON 的每个字符串）里的占位符换回原文再交给业务。夜里批量的请求把对照表用 `assist_log` 钥匙加密存在批次上，取回结果时还原。中文数字、单号（如 `SF1234567890`）、金额、日期、时间不误伤（有测试）。
+- **助手原文 7 天**：`assist_call_logs.sealed` 7 天后清空、30 天后删行（用量、步骤、耗时留到删行）；`assist_log` 每月钥匙按 7 天到期销毁。过期的 `App.AssistCallLog` 返回 `ErrSealedGone`。
+- **门口照片加密**：顾客地址的门口照片不再直传对象存储，经 api 上传，用新用途 `door` 的钥匙（不按月：照片在钥匙在，换照片或删地址就没了）分段加密，和聊天文件一样存 `.bin`；顾客本人、送这一单的骑手、这一单的店铺照旧能看。迁移清掉以前的明文照片（项目没上线）。
+- **测试**：`ai_veil_internal_test.go`（各种号码、名字、地址换掉再还原，JSON 里还原，不误伤）、`ai_pool_test.go`（没勾的线路不接聊天用途、勾了的接、官方地址自动勾）、`http_test.go`（门口照片库里是密文、订单页拿到原图、直传令牌被拒）、`file_seal_test.go`。
+
+### 第 4 批下：ffmpeg 和 Excel 挪进 media 容器（SEC-2、SEC-11、Q18）
+
+不涉及金额和余额，没有迁移。
+
+- **新包 `internal/media`**：`Worker` 接口四件事，转码语音视频（`Transcode`）、做表情（`Sticker`，静图、动图、封面）、读表格（`Sheet`，只读第一张表，最多 2 万行、200 万格，解压上限 64 MB）、有没有 ffmpeg（`Recordings`）。`Local` 在本进程里做（原来 `rider_media.go`、`stickers_files.go` 的 ffmpeg 和各处的 `excelize.OpenReader` 挪进来，原样的参数和限制）；`Remote` 把文件 POST 给 media 容器，**回来的结果也检查**（转码结果要是 MP4/M4A、时长在限制内、封面是 JPEG，表格行列不超限，表情文件大小和尺寸对），容器被攻破也塞不进坏东西。
+- **`cmd/media`**：只认 `ADDR`（默认 `:8090`）；环境里有 `DATABASE_URL`、`APP_SECRET`、`DATA_KEY` 等任何一个密钥就拒绝启动。接口 `GET /health`、`POST /transcode?kind=`、`POST /sticker?kind=&still=`、`POST /sheet?raw=1`，请求体限大小，ffmpeg 两路、表格四路并发。
+- **api 这边**：`App.media` 由 `MEDIA_URL` 决定（空就是 `Local`，只给本机演示和测试）；商品 Excel 导入、集运 Excel 入库和轨迹、表情 Excel、后台文案翻译导入都改走 `a.sheetRows`；表格不是表格算商家的错（VALIDATION），容器连不上不算（导入任务稍后重试）。导出 Excel 还在 api 里写（自己的数据，不解析别人的文件）。
+- **部署**：Dockerfile 多一个 `media` 阶段（只有 ffmpeg 和 media 程序，用户 10002），api 镜像去掉 ffmpeg；Compose 加 `media` 服务（只在 `internal: true` 的 `media` 网络上，不能上外网；只读文件系统、`/tmp` 256 MB、去掉全部权限、`no-new-privileges`、128 个进程、1 GB 内存），api、worker 同时在 default 和 media 网络上，`MEDIA_URL` 默认 `http://media:8090`；正式站没有 `MEDIA_URL` 或者它不是 http(s) 地址都拒绝启动（`ProductionProblems`），`Remote` 也只认“协议 + 主机 + 端口”，别的一律不发。CI 的 e2e 也单独起 `./bin/media`（`env -i` 不带任何密钥），api 用 `MEDIA_URL` 找它。DEPLOY 第 1、3、9、12、17、22 节都写了。
+- **测试**：`internal/media/media_test.go`（读表格的限制、Remote 拒绝不对的回答、经 HTTP 转码）、`internal/app/media_container_test.go`（设了 `MEDIA_URL` 时表格由容器读，坏文件是 VALIDATION，容器停了是别的错、不在本进程读）、`config_test.go`（正式站没有 `MEDIA_URL` 拒绝启动）。
+
+### 第 4 批：隐私说明
+
+`web/public/privacy.html` 中英文各加第 3 节“聊天怎么保护”：传输加密、存储加密（每月钥匙、主密钥和备份分开）、谁能看（平台查看要填原因、留记录、异常提醒、两步验证）、保存多久（180 天后销毁钥匙、纠纷另存 90 天、撤回 30 天清空）、什么时候交给 AI 和翻译（先换占位符、只用承诺不留数据的、日志 7 天）、为什么不做端到端加密，并照实写明钥匙在服务器上、服务器被完全攻破时挡不住。第三方服务加了大模型和翻译服务（黄色待填），“安全”一节加了上传文件在独立环境处理。

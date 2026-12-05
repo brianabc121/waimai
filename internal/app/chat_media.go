@@ -26,7 +26,7 @@ var errChatNoVideo = Err(http.StatusServiceUnavailable, "CHAT_NO_VIDEO", "this s
 
 // ChatMediaOn is what a page may record: voice messages, and videos.
 func (a *App) ChatMediaOn() (voice, video bool) {
-	if !mediaTools.ok() {
+	if !a.recordingsOn() {
 		return false, false
 	}
 	return true, a.uploadStore() != nil
@@ -88,7 +88,7 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 	if n >= perHour {
 		return "", Err(http.StatusTooManyRequests, "CHAT_TOO_FAST", "too many files, wait a while")
 	}
-	content, poster, sec, err := mediaTools.transcode(ctx, kind, recording)
+	content, poster, sec, err := a.transcode(ctx, kind, recording)
 	if err != nil {
 		return "", err
 	}

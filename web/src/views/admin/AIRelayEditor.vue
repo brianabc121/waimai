@@ -17,7 +17,7 @@ const f = reactive({
   models: (r?.models ?? []).join('\n'),
   map: Object.entries(r?.model_map ?? {}).map(([k, v]) => `${k} = ${v}`).join('\n'),
   price_ratio: r?.price_ratio ?? 1, note: r?.note ?? '', enabled: r?.enabled ?? true,
-  web_model: r?.web_model ?? '', web_only: r?.web_only ?? false,
+  web_model: r?.web_model ?? '', web_only: r?.web_only ?? false, chat_ok: r?.chat_ok ?? false,
   keys: '', rpm: '', tpm: '', daily: '', inflight: '',
 })
 const error = ref(''), busy = ref(false)
@@ -57,7 +57,7 @@ async function save() {
     name: f.name, kind: f.kind, protocol: f.protocol, base_url: f.base_url, tier: Number(f.tier), weight: Number(f.weight) || 0,
     models_mode: f.models_mode, models: f.models.split(/\r?\n/).map(s => s.trim()).filter(Boolean), model_map: mm,
     price_ratio: num(f.price_ratio) ?? 0, note: f.note, enabled: f.enabled,
-    web_model: f.web_model.trim(), web_only: f.web_only && !!f.web_model.trim(),
+    web_model: f.web_model.trim(), web_only: f.web_only && !!f.web_model.trim(), chat_ok: f.kind === 'relay' && f.chat_ok,
   }
   const keys = keyList.value.map(key => ({ key, rpm: num(f.rpm), tpm: num(f.tpm), daily_usd: num(f.daily), max_inflight: num(f.inflight) }))
   busy.value = true; error.value = ''
@@ -130,6 +130,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <label class="small">{{ t('rpl.e.web_model') }}<input v-model="f.web_model" spellcheck="false" class="mono" :placeholder="t('rpl.e.web_ph')" data-testid="rp-web-model" /></label>
           <label v-if="f.web_model.trim()" class="radio"><input v-model="f.web_only" type="checkbox" data-testid="rp-web-only" /> {{ t('rpl.e.web_only') }}</label>
           <div class="small muted">{{ t('rpl.e.web_hint') }}</div>
+        </fieldset>
+
+        <fieldset v-if="f.kind === 'relay'">
+          <legend>{{ t('rpl.e.chat') }}</legend>
+          <label class="radio"><input v-model="f.chat_ok" type="checkbox" data-testid="rp-chat-ok" /> {{ t('rpl.e.chat_ok') }}</label>
+          <div class="small muted">{{ t('rpl.e.chat_hint') }}</div>
         </fieldset>
 
         <label>{{ t('rpl.e.ratio') }}<input v-model="f.price_ratio" inputmode="decimal" data-testid="rp-ratio" /></label>

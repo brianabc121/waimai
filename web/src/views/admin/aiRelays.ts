@@ -42,6 +42,11 @@ extend({
   'rpl.cap.pdf': ['PDF', 'PDF'], 'rpl.cap.batch': ['批量', 'Batches'],
   // a relay that searches the web (docs/GEO_DESIGN.md §8.3)
   'rpl.web.tag': ['能联网 · {m}', 'Searches · {m}'], 'rpl.web.only': ['只用于 AI 抽查', 'AI check only'],
+  'rpl.chat.tag': ['可处理顾客聊天', 'Takes customers\' chats'],
+  'rpl.e.chat': ['顾客隐私', 'Customers\' privacy'],
+  'rpl.e.chat_ok': ['可处理顾客聊天（消息助手、聊天翻译、读面单、粉丝群图片审核只走勾了的线路）', 'May take customers\' chats (the message assistant, chat translation, parcel labels and fan group pictures only use marked lines)'],
+  'rpl.e.chat_hint': ['只给模型厂商官方直连，或书面承诺不保留、不拿去训练数据的中转站勾上。发出去之前电话、邮箱、证件号、门牌号会换成占位符，但聊天其余内容会交给它。Anthropic 官方直连默认就算。',
+    'Mark only the makers\' own services, or relays that promised in writing to keep nothing and train on nothing. Phone numbers, e-mail addresses, ID and unit numbers are replaced before sending, but the rest of the chat goes to it. Anthropic itself always counts.'],
   'rpl.web.bad': ['联网测试没有引用网页', 'The web test cited no page'],
   'rpl.e.web': ['联网搜索（AI 抽查用）', 'Web search (for the AI check)'],
   'rpl.e.web_model': ['联网模型', 'Web search model'],
@@ -175,7 +180,7 @@ export interface Relay {
   id: number; name: string; kind: 'relay' | 'anthropic'; protocol: 'anthropic' | 'openai'; base_url: string; url: string; plain: boolean
   tier: number; weight: number; models_mode: 'all' | 'list'; models: string[]; model_map: Record<string, string>
   fetched_models: string[]; fetched_at: string | null; price_ratio: number; can_pdf: boolean | null; can_batch: boolean | null
-  web_model: string; web_only: boolean; web_ok: boolean | null
+  web_model: string; web_only: boolean; web_ok: boolean | null; chat_ok: boolean
   tested_at: string | null; test_ok: boolean | null; enabled: boolean; note: string; updated_at: string; updated_by: string
   mismatch: number | null; keys: RelayKey[]
 }

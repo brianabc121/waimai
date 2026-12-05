@@ -41,6 +41,10 @@ func putTicket(t *testing.T, tk map[string]any, mime string, body []byte) {
 	res.Body.Close()
 }
 
+// objectsInUse is the bucket while TestFilesInObjectStore runs the other
+// tests with one.
+var objectsInUse *storage.Mem
+
 // With an object store in use, every other kind of file goes there too: the
 // photos of doors and deliveries, the pictures of conversations, the
 // customer's own picture, promotional media and banners. The flows that are
@@ -49,7 +53,8 @@ func putTicket(t *testing.T, tk map[string]any, mime string, body []byte) {
 func TestFilesInObjectStore(t *testing.T) {
 	m := storage.NewMem()
 	a.UseObjects(m)
-	t.Cleanup(func() { a.UseObjects(nil); m.Close() })
+	objectsInUse = m
+	t.Cleanup(func() { a.UseObjects(nil); objectsInUse = nil; m.Close() })
 	ctx := context.Background()
 	count := func(q string) (n int) {
 		if err := a.DB.QueryRow(ctx, q).Scan(&n); err != nil {
@@ -116,9 +121,9 @@ func TestFilesInObjectStore(t *testing.T) {
 		t.Fatalf("another customer's own picture: %d", st)
 	}
 	// a ticket is for one kind of file
-	door := cust.want(200, "", "POST", "/customer/uploads", ask("door"))
-	putTicket(t, door, "image/jpeg", pic)
-	cust.want(404, "NOT_FOUND", "POST", "/customer/avatar?upload="+door["token"].(string), nil)
+	claim := cust.want(200, "", "POST", "/customer/uploads", ask("parcel_claim"))
+	putTicket(t, claim, "image/jpeg", pic)
+	cust.want(404, "NOT_FOUND", "POST", "/customer/avatar?upload="+claim["token"].(string), nil)
 	// taking the picture away leaves the file to the clean-up
 	cust.want(200, "", "DELETE", "/customer/avatar", nil)
 	if st, _, _ := cust.raw("/customer/avatar"); st != 404 {

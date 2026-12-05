@@ -1,14 +1,11 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/xuri/excelize/v2"
 )
 
 // The Excel sheet that may come with a batch upload, its template, and the
@@ -94,20 +91,10 @@ func (a *App) ReadStickerSheet(ctx context.Context, kind string, content []byte)
 	if kind != "static" && kind != "gif" {
 		return nil, ErrValidation("kind must be static or gif")
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(content), excelize.Options{RawCellValue: true, UnzipSizeLimit: 32 << 20, UnzipXMLSizeLimit: 16 << 20})
+	sheet, err := a.sheetRows(ctx, content, true)
 	if err != nil {
-		return nil, ErrValidation("the file could not be read as a spreadsheet")
+		return nil, err
 	}
-	defer f.Close()
-	sheets := f.GetSheetList()
-	if len(sheets) == 0 {
-		return nil, ErrValidation("the workbook has no sheets")
-	}
-	it, err := f.Rows(sheets[0])
-	if err != nil {
-		return nil, ErrValidation("the first sheet could not be read")
-	}
-	defer it.Close()
 	groups, _, _, err := stickerGroupNames(ctx, a.DB, kind)
 	if err != nil {
 		return nil, err
@@ -122,12 +109,8 @@ func (a *App) ReadStickerSheet(ctx context.Context, kind string, content []byte)
 	out := &StickerSheet{Kind: kind, Rows: []StickerSheetRow{}}
 	seen := map[string]int{}
 	line, header := 0, false
-	for it.Next() {
+	for _, cells := range sheet {
 		line++
-		cells, err := it.Columns()
-		if err != nil {
-			return nil, ErrValidation(fmt.Sprintf("row %d could not be read", line))
-		}
 		blank := true
 		for i := range cells {
 			cells[i] = strings.TrimSpace(cells[i])
@@ -216,9 +199,6 @@ func (a *App) ReadStickerSheet(ctx context.Context, kind string, content []byte)
 			}
 		}
 		out.Rows = append(out.Rows, r)
-	}
-	if err := it.Error(); err != nil {
-		return nil, ErrValidation("the sheet could not be read")
 	}
 	if !header {
 		return nil, ErrValidation("the sheet is empty")
