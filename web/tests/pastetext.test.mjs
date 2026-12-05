@@ -2,7 +2,7 @@
 // Reading a pasted message on the address form (docs/ADDRESS_PICK_DESIGN.md section 9).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePaste } from '../src/pasteParse.ts'
+import { asName, parsePaste } from '../src/pasteParse.ts'
 
 test('the example: name and number, the address with its unit, a note', () => {
   const r = parsePaste('陈志明 0917 555 0123\nAsten Residences Tower 2, 12楼1203室\n到楼下打电话', '63')
@@ -54,4 +54,17 @@ test('a building\'s name before the number is not taken for a name', () => {
   const r = parsePaste('Ayala Tower One 9175550123', '63')
   assert.equal(r.name, '')
   assert.equal(r.address, 'Ayala Tower One')
+})
+
+test('a number stays on its line: the digits of the next line are not part of it', () => {
+  const r = parsePaste('陈小姐 0917 555 9901\n12 Jupiter St', '63')
+  assert.equal(r.phone, '+639175559901')
+  assert.equal(r.address, '12 Jupiter St')
+})
+
+test('a line that can only be a name (beside a pasted map link at the order desk)', () => {
+  assert.deepEqual(asName('王小姐'), { name: '王', title: 'ms' })
+  assert.deepEqual(asName('Ms Lisa Wong'), { name: 'Lisa Wong', title: 'ms' })
+  assert.equal(asName('Blk 9 Lot 3 Sampaguita'), null)
+  assert.equal(asName('Rose Garden'), null)
 })

@@ -361,11 +361,15 @@ export interface StoreMember {
   id: number; brand_id?: number; no: number; status: 'temp' | 'active'; phone: string; name: string; source: string; contact: string
   address_line: string; address_unit: string; address_note: string; lat: number | null; lng: number | null; note: string
   place_name?: string; place_id?: string
+  // who put the pin where it is (docs/MANUAL_ADDRESS_DESIGN.md 14.1)
+  pin_source?: string
   expires_at: string | null; created_at: string
   stats?: { week: number; month: number; quarter: number; orders: number; spent: number; last_at: string | null; favorites: string[] }
 }
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; fee: number | null
-  book_id?: number; popular?: boolean; distance_m?: number }
+  book_id?: number; popular?: boolean; distance_m?: number
+  // staff only (docs/MANUAL_ADDRESS_DESIGN.md §12): metres from the store, orders that went there, who put the pin there
+  store_m?: number; uses?: number; pin?: string }
 export interface TableDevice { id: number; name: string; paired: boolean; paired_at: string | null }
 export interface TableSummary { id: number; order_id: number; public_no: string; guests: number; opened_at: string; total: number; item_count: number; unserved: number
   unserved_qty: number; rounds: number; tags: string[] }

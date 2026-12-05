@@ -2,6 +2,7 @@
 
 - v0.1（2026-12-06）：方案和效果图。第 15 节的问题等 brian 定，**确认前不写代码**。
 - v0.2（2026-12-06）：按 brian 要求精简“新地址”卡，只留两个按钮和一句提示（第 5 节、效果图 02）。
+- v0.3（2026-12-06）：brian 回“可以 给我按照这个方案落实代码”，Q1–Q16 全按推荐。第一批已实现，实现记录在第 18 节。
 
 brian 的要求（2026-12-06）：
 
@@ -260,7 +261,7 @@ Yakal St, San Antonio, Makati                     距店 2.4 公里 · B 区 · 
 - `PlaceDesk.vue`：加“嵌在左边”的样子、带初始搜索词、画配送区边界和门店。
 - `PlaceRequestView.vue`（新，顾客打开链接的页面）：包一层 `PlacePicker.vue`。
 - 骑手端订单卡、商家订单列表/详情：“位置待确认”标签。
-- 新文案 12 种语言补齐（前缀 `ma.`）。
+- 新文案 12 种语言补齐（前缀 `mad.`；`ma.` 已被“免费开店”页占用）。
 
 ### 14.4 测试
 
@@ -308,3 +309,41 @@ Yakal St, San Antonio, Makati                     距店 2.4 公里 · B 区 · 
 - Grab 用乘客和司机反馈修正位置：https://www.grab.com/ph/blog/have-you-spotted-the-little-green-dots/ 、https://medium.com/grab/how-to-get-picked-up-easier-1d02d6e4dfbf
 - 谷歌地图平台价格（2026-12-06 查）：静态地图每千次 2 美元、反查地址每千次 5 美元、地点详情（基础）每千次 5 美元，都是每月前 1 万次免费：https://developers.google.com/maps/billing-and-pricing/pricing
 - 现有设计：[ADDRESS_BOOK_DESIGN.md](ADDRESS_BOOK_DESIGN.md)（地址库）、[ADDRESS_PLACE_DESIGN.md](ADDRESS_PLACE_DESIGN.md)（地点名）、[ADDRESS_PICK_DESIGN.md](ADDRESS_PICK_DESIGN.md)（顾客端选点、`publicBook`、反馈）、[MANUAL_ORDER_DESIGN.md](MANUAL_ORDER_DESIGN.md)（代客下单）、[CARD_MESSAGE_DESIGN.md](CARD_MESSAGE_DESIGN.md)（定位卡）
+
+## 18. 实现记录
+
+### 18.1 第一批（新地址卡、粘贴定位、聊天定位、地图在左边、核对卡、下拉）
+
+**数据（迁移 00187）**
+
+- `orders`、`store_members`、`store_member_addresses` 加 `pin_source`：谁把图钉放在这里。`mine`/`book`/`store` 是老地址，`paste`/`chat` 是顾客发的，`google`/`staff` 要核对，`link`/`rider` 留给第二批。
+- 数据库函数 `pin_rank()` 给来源排可靠程度。同一个点再保存时不降级（比如顾客发的定位，下次从“这个号码用过的”里选出来，仍然算顾客发的）；点挪了就按新来源算。
+- `chat_locations` 加 `branch_id`，店员端按“这个号码 24 小时内给本店发的定位卡”找。
+
+**接口（都要代客下单权限）**
+
+- `GET /merchant/branches/:bid/chat-location?phone=`：这个号码 24 小时内发给本店的最近一张定位卡，没有就是空。
+- `GET /merchant/branches/:bid/desk-zones`：带边界的配送区，给店员的地图和核对卡用。顾客端的店铺接口照旧不给边界。
+- `POST /merchant/branches/:bid/map-link`：`{url}` → `{url}`，只展开谷歌短链接（`maps.app.goo.gl`、`goo.gl/maps`），坐标由浏览器从展开后的长链接里读。和第 14.2 节写的 `{text}` → 坐标不同，这样认链接的代码只有浏览器一份。服务器走 `safeurl.DialGuard`，不自动跳转，最多 3 跳，3 秒，只跟谷歌域名，谷歌同意页的 `continue` 参数会解开。每店每分钟 20 次。
+- 地址推荐每条多给 `store_m`（离店多远）、`uses`（本店送过几次）、`pin`（谁定的位置）。
+
+**页面**
+
+- `web/src/mapLinks.ts`：认谷歌长链接（`!3d!4d`、`@lat,lng`、`q=`/`query=`/`ll=`、`/maps/place/名字/`）、WhatsApp、苹果地图、Waze、坐标、Plus Code。Plus Code 解码是自己写的（没加第三方库），短码按门店附近还原，40 公里内才算。
+- `ManualOrderView.vue`：新地址卡（有聊天定位时多一个“用聊天里的定位”按钮；“发定位链接给顾客”在第二批）、粘贴、核对卡 `manual/AddrCheck.vue`、下拉每条下面一行写距离、区、送过几次和谁定的位置。
+- `PlaceDesk.vue` 加 `side`（盖在商品表上，右边表单不动，Esc 关）、`firm`（图钉离店 30 米内不能点“就是这里”）、`query`（打开就搜地址框里的字）、`zones`（画配送区和名字、配送费）。
+- `pasteParse.ts` 修了两处：号码不再跨行把下一行的数字吃进去；新增 `asName()`。
+
+**我定的（brian 还没表态）**
+
+- 粘贴的内容里有地图链接时，单独一行像名字的（如“王小姐”）当称呼，不当地址。
+- 点核对卡的“改位置”打开地图，没挪就点“就是这里”，位置仍算原来那个人定的；挪了（3 米以上）就算店员选的。
+- 还没加商品、没有报价时，核对卡先按店员端的配送区边界写出区和配送费；下单仍以服务器报价为准。
+- “是不是选错了城市”：离店超过最远配送区角点的 1.5 倍就提示。
+- 原来地址框下的绿字“已在地图上定位”去掉（核对卡代替），“还没在地图上定位”改成“还没定位置，点‘在地图上找’”。
+- 下拉里谷歌那一组不再每条写“谷歌”，组标题已经写了。
+- 核对卡小地图：有谷歌密钥用静态地图（门店和图钉两个标记），没有密钥（测试环境）画示意图。
+
+**顺手修的**：以前地图从门店打开，图钉没动直接点“完成”，坐标就是店门口（第 8 节说的问题），现在点不了。
+
+**测试**：Go `TestManualAddressPins`、`TestDeskChatLocation`、`TestMapLinkResolve`；前端 `tests/maplinks.test.mjs`，`tests/pastetext.test.mjs` 加 2 条；浏览器 `e2e/manualaddress.cjs`（进 CI 和 `make e2e`），`manualorder`、`addressbook`、`placename`、`checkout` 跟着改（地图打开后先选一个点再确认，等核对卡）。截图在项目文件 `manual-address-screens/batch1/`。

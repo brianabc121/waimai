@@ -1,0 +1,32 @@
+// Texts of the order desk's addresses (docs/MANUAL_ADDRESS_DESIGN.md), [zh, en].
+import { extend } from '../../i18n'
+
+extend({
+  'mad.find_map': ['在地图上找', 'Find on the map'],
+  'mad.new_title': ['新地址，先定位置', 'New address: place it first'],
+  'mad.paste_hint': ['顾客发了定位或谷歌地图链接？粘贴到地址框就行', 'Did the customer send a location or a Google Maps link? Paste it into the address box'],
+  'mad.use_chat': ['用聊天里的定位（{n} 分钟前）', 'Use the location from the chat ({n} min ago)'],
+  'mad.not_these': ['都不对？', 'None of these?'],
+  'mad.here': ['就是这里', 'Here'],
+  'mad.back_items': ['返回商品（Esc）', 'Back to items (Esc)'],
+  'mad.move_off': ['先把图钉拖到顾客的位置', 'Drag the pin to where the customer is'],
+  'mad.from_store': ['距店 {d}', '{d} from the store'],
+  'mad.out_fee': ['不在配送区，要手动定配送费', 'Outside the delivery areas: set the delivery fee by hand'],
+  'mad.out': ['不在配送区', 'Outside the delivery areas'],
+  'mad.far': ['离店 {d}，是不是选错了城市？', '{d} from the store: is it the right town?'],
+  'mad.uses': ['送过 {n} 次', 'Delivered {n}×'],
+  'mad.move': ['改位置', 'Move'],
+  'mad.pin.link': ['顾客确认', 'Confirmed by the customer'],
+  'mad.pin.rider': ['骑手确认', 'Confirmed by the rider'],
+  'mad.pin.sent': ['顾客发的定位', 'Sent by the customer'],
+  'mad.pin.google': ['谷歌找到的，请核对', 'Found by Google, check it'],
+  'mad.pin.staff': ['店员选的，请核对', 'Placed by staff, check it'],
+  'mad.pin.used': ['老地址', 'Used before'],
+  'mad.got': ['认出了：{s}', 'Read: {s}'], 'mad.sep': ['、', ', '],
+  'mad.got.link': ['地图链接（已定位）', 'map link (placed)'],
+  'mad.got.plus': ['Plus Code（已定位）', 'Plus Code (placed)'],
+  'mad.got.point': ['坐标（已定位）', 'coordinates (placed)'],
+  'mad.got.phone': ['电话', 'phone'], 'mad.got.name': ['称呼', 'name'], 'mad.got.unit': ['门牌号', 'unit'],
+  'mad.link_no_point': ['链接里没有坐标，请在下面的推荐里选', 'The link has no point: choose from the list below'],
+  'mad.link_opening': ['正在打开链接…', 'Opening the link…'],
+})

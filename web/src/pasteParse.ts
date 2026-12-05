@@ -42,7 +42,7 @@ function titled(raw: string): { name: string; title: '' | 'mr' | 'ms' } {
 // A number: written with its code, or as dialled at home (0917 …, 917 …),
 // which takes the code of the store's country.
 function findPhone(text: string, dial: string): { phone: string; at: number; len: number } | null {
-  for (const m of text.matchAll(/\+?\(?\d[\d\s().-]{5,18}\d/g)) {
+  for (const m of text.matchAll(/\+?\(?\d[\d \t().-]{5,18}\d/g)) {
     const raw = m[0], digits = raw.replace(/\D/g, '')
     if (digits.length < 7 || digits.length > 15) continue
     if (raw.startsWith('+')) {
@@ -60,6 +60,14 @@ const NAME_ALONE = /^(?:(?:mr|ms|mrs|miss)\.?\s+)?(?:[\p{Script=Han}]{1,4}(?:先
 // words of places, not of people: "Ayala Tower One 917…" is an address before the number
 const PLACEY = /\b(?:tower|towers|residences?|st|street|ave|avenue|road|rd|blvd|building|bldg|mall|plaza|condo|condominium|village|center|centre|hall|park|gardens?|suites|place|square|hotel|school|hospital|market|city)\b/i
 const nameLike = (s: string) => NAME_ALONE.test(s) && !PLACEY.test(s)
+
+// asName: a line that can only be a name ("王小姐", "Ms Lisa Wong"), with its title;
+// null for anything that may be a place. Where a pasted map link already says where,
+// a line like this left over is who to ask for, not the address.
+export function asName(line: string): { name: string; title: '' | 'mr' | 'ms' } | null {
+  const l = tidy(line)
+  return l && nameLike(l) ? titled(l) : null
+}
 
 export function parsePaste(text: string, dial: string): Pasted {
   const out: Pasted = { name: '', title: '', phone: '', unit: '', address: '', note: '' }
