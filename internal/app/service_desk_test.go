@@ -249,6 +249,7 @@ func TestDeskRotationAndSkips(t *testing.T) {
 // booking today, checked in as the desk does.
 func TestCustomerArrive(t *testing.T) {
 	s := newHairShop(t)
+	s.inDaytime(t)
 	ctx := context.Background()
 	cid, phone := customer(t)
 	o := s.book(t, phone, time.Now().Add(time.Hour).Truncate(15*time.Minute).Add(15*time.Minute), app.ServiceLineInput{Guest: 1, ItemID: s.cut})

@@ -108,6 +108,24 @@ func (s *svcShop) service(t *testing.T, id int64, in app.ItemInput) int64 {
 	return id
 }
 
+// inDaytime moves the store to a time zone where it is now between 08:00 and
+// 18:00, for a test that books later today: run at 22:00 store time, an hour
+// from now is tomorrow.
+func (s *svcShop) inDaytime(t *testing.T) {
+	t.Helper()
+	for _, tz := range []string{"Asia/Manila", "Europe/London", "America/New_York", "America/Los_Angeles", "Pacific/Auckland"} {
+		loc, err := time.LoadLocation(tz)
+		noErr(t, err)
+		if h := time.Now().In(loc).Hour(); h >= 8 && h < 18 {
+			_, err = testApp.DB.Exec(context.Background(), `UPDATE branches SET timezone=$1 WHERE id=$2`, tz, s.branchID)
+			noErr(t, err)
+			s.loc = loc
+			return
+		}
+	}
+	t.Fatal("no time zone where it is day now")
+}
+
 // day is midnight of the store's day n days from today.
 func (s *svcShop) day(n int) time.Time {
 	y, m, d := time.Now().In(s.loc).AddDate(0, 0, n).Date()
