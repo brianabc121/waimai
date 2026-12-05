@@ -21,7 +21,7 @@ func (s *Server) assistantRoutes(auth, admin *gin.RouterGroup) {
 	auth.DELETE("/merchant/branches/:bid/assistant/faqs/:id", s.deleteStoreAssistFAQ)
 	auth.POST("/merchant/branches/:bid/assistant/try", s.storeAssistTry)
 	auth.GET("/merchant/branches/:bid/assistant/stats", s.storeAssistStats)
-	auth.GET("/merchant/branches/:bid/chats/:cid/cases", s.storeChatCases)
+	auth.GET("/merchant/branches/:bid/chats/:cid/cases", s.looks(app.ViewStoreChat), s.storeChatCases)
 	auth.POST("/merchant/branches/:bid/assist-cases/:id", s.storeAssistAct)
 
 	admin.GET("/assistant", s.adminAssistant)
@@ -32,7 +32,7 @@ func (s *Server) assistantRoutes(auth, admin *gin.RouterGroup) {
 	admin.DELETE("/assistant/faqs/:id", s.adminDeleteAssistFAQ)
 	admin.GET("/assistant/stats", s.adminAssistStats)
 	admin.GET("/assistant/cases", s.adminAssistCases)
-	admin.GET("/assistant/cases/:id", s.adminAssistCase)
+	admin.GET("/assistant/cases/:id", s.looks(app.ViewAssistCase), s.adminAssistCase)
 	admin.POST("/assistant/try", s.adminAssistTry)
 	s.assistModelRoutes(admin)
 	s.assistPlatformRoutes(admin)

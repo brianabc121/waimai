@@ -5,6 +5,10 @@
 //
 // "admin vapid" prints a new key pair for web push instead.
 //
+// "admin two-step-off <username>" turns off two-step sign-in for a platform
+// account whose phone and backup codes were both lost; it sets it up again at
+// its next sign-in (docs/SECURITY_DESIGN.md SEC-6).
+//
 // "admin buckets" makes the two buckets of a self-hosted object store (MinIO)
 // from S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET_PUBLIC,
 // S3_BUCKET_PRIVATE and CDN_BASE_URL, the public one readable by anyone. At
@@ -43,6 +47,20 @@ func main() {
 			log.Fatalf("buckets: %v", err)
 		}
 		fmt.Printf("buckets %s and %s are ready\n", c.S3BucketPublic, c.S3BucketPrivate)
+		return
+	}
+	if len(os.Args) > 2 && os.Args[1] == "two-step-off" {
+		cfg := config.Load()
+		ctx := context.Background()
+		pool, err := db.Connect(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		defer pool.Close()
+		if err := app.New(pool, cfg.AppSecret).TwoStepOffByName(ctx, os.Args[2]); err != nil {
+			log.Fatalf("two-step: %v", err)
+		}
+		log.Printf("two-step sign-in of %q is off; it is set up again at the next sign-in", os.Args[2])
 		return
 	}
 	username, password := os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")

@@ -426,6 +426,8 @@ type MerchantUser struct {
 	Active      bool       `json:"active"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 	Roles       []UserRole `json:"roles"`
+	// TwoStep: two-step sign-in is on (docs/SECURITY_DESIGN.md SEC-6)
+	TwoStep bool `json:"two_step"`
 }
 
 type Revenue struct {
@@ -521,7 +523,7 @@ func (a *App) GetMerchant(ctx context.Context, id int64) (*MerchantDetail, error
 		return nil, err
 	}
 
-	rows, err = a.DB.Query(ctx, `SELECT u.id, u.username, u.display_name, u.phone, u.active, u.last_login_at,
+	rows, err = a.DB.Query(ctx, `SELECT u.id, u.username, u.display_name, u.phone, u.active, u.last_login_at, u.totp_on_at IS NOT NULL,
 		b.id, b.name, r.role FROM user_branch_roles r JOIN users u ON u.id = r.user_id JOIN branches b ON b.id = r.branch_id
 		WHERE b.merchant_id=$1 AND b.deleted_at IS NULL ORDER BY u.id, b.id`, id)
 	if err != nil {
@@ -531,7 +533,7 @@ func (a *App) GetMerchant(ctx context.Context, id int64) (*MerchantDetail, error
 	for rows.Next() {
 		var u MerchantUser
 		var r UserRole
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.Active, &u.LastLoginAt,
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.Active, &u.LastLoginAt, &u.TwoStep,
 			&r.BranchID, &r.BranchName, &r.Role); err != nil {
 			return nil, err
 		}

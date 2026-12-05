@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/brianabc121/waimai/internal/safeurl"
 	"html"
 	"io"
 	"math"
@@ -17,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -91,16 +91,7 @@ func newsSameSite(a, b string) bool {
 func (a *App) newsClient() *http.Client {
 	dial := &net.Dialer{Timeout: 10 * time.Second}
 	if !a.NewsFetchLocal {
-		dial.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			if ip := net.ParseIP(host); ip == nil || !publicIP(ip) {
-				return fmt.Errorf("%s is not a public address", host)
-			}
-			return nil
-		}
+		dial.Control = safeurl.DialGuard
 	}
 	return &http.Client{
 		Timeout: 20 * time.Second,
@@ -240,6 +231,9 @@ func (a *App) newsMayRead(ctx context.Context, c *http.Client, u *url.URL) (bool
 		newsRobotsCache.Lock()
 		newsRobotsCache.m[key] = r
 		newsRobotsCache.Unlock()
+		if errors.Is(err, safeurl.ErrNotPublic) {
+			return false, safeurl.ErrNotPublic
+		}
 		if err != nil {
 			return false, fmt.Errorf("robots.txt: %w", err)
 		}
@@ -543,6 +537,9 @@ func (a *App) readNewsFeed(ctx context.Context, c *http.Client, s *newsSourceDue
 		var ue *url.Error
 		if errors.As(err, &ue) && ue.Err != nil {
 			msg = ue.Err.Error()
+		}
+		if errors.Is(err, safeurl.ErrNotPublic) {
+			msg = safeurl.ErrNotPublic.Error() // not what the name resolved to inside the network
 		}
 		return nil, "", "", &newsReadErr{msg}
 	}

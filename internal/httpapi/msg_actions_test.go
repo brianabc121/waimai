@@ -95,7 +95,7 @@ func TestChatQuoteReactRecall(t *testing.T) {
 	}
 	// the platform reads the words, marked recalled
 	found := false
-	for _, m := range list(admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", thread), nil), "messages") {
+	for _, m := range list(admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=dispute", thread), nil), "messages") {
 		if l := m.(map[string]any); l["body"] == "two bowls of noodles please" {
 			found = l["recalled"] == true
 		}

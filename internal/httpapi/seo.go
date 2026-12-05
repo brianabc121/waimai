@@ -405,7 +405,7 @@ func (s *Server) notePage(c *gin.Context, h *app.PageHead, uri string, status in
 	if h != nil {
 		kind, brand = h.Kind, h.BrandID
 	}
-	s.Geo.NotePage(c.Request.Method, kind, brand, status, c.GetHeader("User-Agent"), c.GetHeader("Referer"), uri)
+	s.Geo.NotePage(c.Request.Method, kind, brand, status, c.GetHeader("User-Agent"), c.GetHeader("Referer"), uri, c.ClientIP())
 }
 
 // withBoot puts what the app asks for before its first page into the page

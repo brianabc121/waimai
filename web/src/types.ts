@@ -422,6 +422,8 @@ export interface Tracking { active: boolean; rider_name?: string; rider_phone?: 
 export interface User { id: number; username: string; display_name: string; is_platform_admin: boolean; roles: BranchRole[]; entry?: Entry; has_approve_pin?: boolean
   // the mobile number the account signs in and resets its password with, when verified (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
   phone?: string; phone_verified?: boolean
+  // two-step sign-in is on (docs/SECURITY_DESIGN.md SEC-6)
+  two_step?: boolean
   // works on the news (docs/NEWS_DESIGN.md §6.10)
   news_editor?: { name: string; slug: string; can_review: boolean } }
 // Where a sign-in leads (docs/STAFF_ACCESS_DESIGN.md §5).

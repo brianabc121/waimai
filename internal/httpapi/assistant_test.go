@@ -483,14 +483,14 @@ func TestAssistantStore(t *testing.T) {
 	if bad["total"].(float64) < 1 {
 		t.Fatalf("rated wrong: %v", bad)
 	}
-	one := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/cases/%d", c.id), nil)
+	one := admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/cases/%d?reason=report", c.id), nil)
 	if len(list(one, "messages")) < 4 {
 		t.Fatalf("the inquiry's messages: %v", one)
 	}
 	if s := admin.want(200, "", "GET", "/admin/assistant/stats", nil); s["cases"].(float64) < 10 || s["tokens"] == nil {
 		t.Fatalf("platform stats: %v", s)
 	}
-	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", thread), nil)
+	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", thread), nil)
 	if len(list(ac, "cases")) != 1 {
 		t.Fatalf("all conversations shows the inquiry: %v", ac["cases"])
 	}

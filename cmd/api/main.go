@@ -56,6 +56,9 @@ func main() {
 	server := httpapi.NewServer(a, cfg, hub)
 	server.Metrics = a.NewMetrics(log.Printf)
 	server.Geo = a.NewGeoTally(log.Printf)
+	if cfg.GeoTrustLocal {
+		server.Geo.TrustLocal()
+	}
 	metricsDone := make(chan struct{})
 	go func() {
 		defer close(metricsDone)

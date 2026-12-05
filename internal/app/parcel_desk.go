@@ -613,6 +613,18 @@ func (a *App) StoreParcelPhoto(ctx context.Context, branchID, photoID int64) (Fi
 	return a.fileBy(ctx, errNoParcelPhoto, `SELECT image, object FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID)
 }
 
+// ParcelPhotoOfClaim says a store's photo is of a claim (理赔): what came
+// broken, or a receipt of a payment made outside the system. Those are for
+// who handles claims (docs/SECURITY_REVIEW_NEW_MODULES.md R17).
+func (a *App) ParcelPhotoOfClaim(ctx context.Context, branchID, photoID int64) (bool, error) {
+	var claim bool
+	err := a.DB.QueryRow(ctx, `SELECT claim_id IS NOT NULL FROM parcel_photos WHERE id=$1 AND branch_id=$2`, photoID, branchID).Scan(&claim)
+	if isNoRows(err) {
+		return false, nil // not found when it is read
+	}
+	return claim, err
+}
+
 // CustomerParcelPhoto answers a photo to a customer: only of their own
 // parcels, boxes and claims (理赔) at the store the photo is of. A parcel
 // nobody's yet shows none: its label has someone else's name, phone and

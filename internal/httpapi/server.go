@@ -52,6 +52,13 @@ type Server struct {
 	// each one's messages (chatRate) and typing (TypingGap), so this only
 	// stops floods, like tableLimit.
 	chatLimit *limiter
+	// heavyLimit: reads that go over many rows (a person's commission, the
+	// comparison of parcel stores), per address (review R11, R18)
+	heavyLimit *limiter
+	// ships keeps the comparisons of parcel stores for a short while
+	ships *answerCache
+	// shareLimit: news passed on, per address (review R26)
+	shareLimit *limiter
 	// template is the built index.html the public pages start from (seo.go).
 	template *pageTemplate
 	pages    *pageCache
@@ -71,6 +78,9 @@ func NewServer(a *app.App, cfg config.Config, hub *Hub) *Server {
 		approveLimit: newLimiter(30, 30),
 		tableLimit:   newLimiter(600, 200),
 		chatLimit:    newLimiter(600, 200),
+		heavyLimit:   newLimiter(30, 15),
+		ships:        newAnswerCache(cfg.PageCacheSeconds),
+		shareLimit:   newLimiter(10, 20),
 		template:     &pageTemplate{},
 		pages:        newPageCache(cfg.PageCacheSeconds),
 	}
@@ -409,6 +419,12 @@ func (s *Server) requireUser(c *gin.Context) {
 		fail(c, app.Err(http.StatusUnauthorized, "UNAUTHENTICATED", "please sign in"))
 		return
 	}
+	// The platform's sign-in ends after 12 hours nobody used it: its pages
+	// say X-Active when the person touched them lately, so that what they
+	// fetch by themselves (counts, live updates) does not keep it going.
+	if admin && c.GetHeader("X-Active") == "1" {
+		s.App.TouchSession(c, token)
+	}
 	c.Set("user", u)
 	c.Next()
 }
@@ -669,6 +685,8 @@ func (s *Server) Router() *gin.Engine {
 	s.parcelMarketRoutes(api, auth)
 	s.parcelAdminRoutes(admin)
 	s.parcelAftersaleRoutes(api, auth, admin)
+	s.twoStepRoutes(api, auth, admin)
+	s.viewLogRoutes(admin)
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
 	s.queueRoutes(api, auth)

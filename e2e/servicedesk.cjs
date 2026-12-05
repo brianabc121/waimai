@@ -10,9 +10,13 @@
 // cards"; the marketplace's "到店服务" lists the spa. The platform asks
 // Philippine massage stores for a licence: the spa leaves the marketplace,
 // sends its licence number, the platform accepts it and the spa is back.
-// Usage: BASE_URL=http://localhost:8080 node e2e/servicedesk.cjs   (needs seed data)
+// Late in the evening a walk-in's service would run past midnight, past
+// anyone's hours: with DATABASE_URL the spa moves for the test to a time zone
+// where it is day, and back at the end.
+// Usage: BASE_URL=http://localhost:8080 [DATABASE_URL=...] node e2e/servicedesk.cjs   (needs seed data)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
 
 ;(async () => {
 
@@ -59,14 +63,25 @@ const api = async (page, method, path, body) => {
   return r.body
 }
 
-let admin = null, ruleId = 0
+const sql = (q) => execFileSync('psql', [process.env.DATABASE_URL, '-Atc', q]).toString().trim()
+const hourIn = (tz) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date()))
+
+let admin = null, ruleId = 0, movedFrom = '', movedBranch = 0
 try {
   // ---- the spa's therapists are on all day today ----
   const desk = await open({ width: 1440, height: 900 })
   await login(desk, 'owner11')
   const me = await api(desk, 'GET', '/auth/me')
   const bid = (me.roles.find(r => r.slug === 'spa') ?? me.roles[0]).branch_id
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+  let tz = 'Asia/Manila'
+  if (process.env.DATABASE_URL && hourIn(tz) >= 20) {
+    tz = ['Europe/London', 'America/New_York', 'America/Los_Angeles', 'Pacific/Auckland'].find(z => hourIn(z) >= 8 && hourIn(z) < 18)
+    movedBranch = Number(bid)
+    movedFrom = sql(`SELECT timezone FROM branches WHERE id = ${movedBranch}`)
+    sql(`UPDATE branches SET timezone = '${tz}' WHERE id = ${movedBranch}`)
+    step(`it is ${hourIn('Asia/Manila')}:00 in Manila: the spa runs on ${tz} time for this test`)
+  }
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: tz })
   const people = (await api(desk, 'GET', `/merchant/branches/${bid}/service-staff`)).staff
   for (const p of people) await api(desk, 'PUT', `/merchant/branches/${bid}/service-staff/${p.id}/days/${today}`, { hours: [[0, 1440]] })
   step(`${people.length} therapists on all day ${today}`)
@@ -219,6 +234,9 @@ try {
 } finally {
   // the rule would keep other stores out of the marketplace
   if (admin && ruleId) await api(admin, 'DELETE', `/admin/licence-rules/${ruleId}`).catch(e => errors.push(String(e)))
+  if (movedFrom) {
+    try { sql(`UPDATE branches SET timezone = '${movedFrom.replace(/'/g, "''")}' WHERE id = ${movedBranch}`) } catch (e) { errors.push(String(e)) }
+  }
   await browser.close()
 }
 if (errors.length) { console.error('FAIL\n' + errors.join('\n')); process.exit(1) }

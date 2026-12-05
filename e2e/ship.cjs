@@ -68,6 +68,8 @@ try {
   await login(own, 'owner16', '/login')
   await own.goto(BASE + '/merchant/parcel/setup?tab=rules')
   await own.waitForSelector(tid('parcel-rules'))
+  // the tab shows before its rules have come: wait for the platform's row
+  await own.locator(`${tid('parcel-rules')} :text("${BAN}")`).first().waitFor({ timeout: 10000 }).catch(() => {})
   expect(await own.locator(`${tid('parcel-rules')} :text("${BAN}")`).count() === 1, 'the store sees the platform\'s table for its country')
   await own.click(tid('rule-new'))
   await own.fill(tid('rule-name'), OWN)

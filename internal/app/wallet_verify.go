@@ -39,6 +39,42 @@ type CreditCodeSent struct {
 
 const creditCodesPerOrder = 5
 
+// A store texts a number a code to sell it a card or top it up at most once
+// a minute and storeCodesPerDay times a day, and storeCodesPerHour codes an
+// hour to all numbers (docs/SECURITY_REVIEW_NEW_MODULES.md R9), so that the
+// button cannot flood someone's phone. A code the customer read out does not
+// count: a second card sold at once is a sale, not a flood.
+const (
+	storeCodesPerDay  = 10
+	storeCodesPerHour = 60
+)
+
+// storeCodeAllowed checks those limits; the customer's row is locked first,
+// so that two at once cannot both pass.
+func storeCodeAllowed(ctx context.Context, tx pgx.Tx, branchID int64, phone string) error {
+	const ofStore = ` FROM wallet_verifications v LEFT JOIN customer_packs p ON p.id = v.pack_id LEFT JOIN topups t ON t.id = v.topup_id
+		WHERE v.purpose IN ('pack', 'topup') AND v.consumed_at IS NULL AND COALESCE(p.branch_id, t.branch_id) = $1`
+	var recent bool
+	var today, hour int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(v.created_at > now() - make_interval(secs => $3)), false), count(*)`+ofStore+`
+		AND v.phone=$2 AND v.created_at > now() - interval '24 hours'`, branchID, phone, otpResendInterval.Seconds()).Scan(&recent, &today); err != nil {
+		return err
+	}
+	if recent {
+		return Err(http.StatusTooManyRequests, "OTP_WAIT", "please wait a minute before requesting another code")
+	}
+	if today >= storeCodesPerDay {
+		return Err(http.StatusTooManyRequests, "OTP_DAILY_LIMIT", "too many codes for this number today")
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*)`+ofStore+` AND v.created_at > now() - interval '1 hour'`, branchID).Scan(&hour); err != nil {
+		return err
+	}
+	if hour >= storeCodesPerHour {
+		return Err(http.StatusTooManyRequests, "OTP_STORE_LIMIT", "the store has sent many codes this hour: try again later")
+	}
+	return nil
+}
+
 func (a *App) creditCodeHash(id int64, phone, code string) []byte {
 	m := hmac.New(sha256.New, a.Secret)
 	m.Write([]byte(fmt.Sprintf("credit:%d:%s:%s", id, phone, code)))

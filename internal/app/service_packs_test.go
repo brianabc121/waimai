@@ -184,6 +184,14 @@ func TestPricingSampleS46_SessionCard(t *testing.T) {
 			if x := s.pack(t, p.ID); x.PrincipalLeft != 150000 || x.UsesLeft != 6 || len(x.Log) != 4 {
 				t.Fatalf("after 4 uses %+v", x)
 			}
+			// the guest is told of each use (review R10)
+			var told int
+			var last string
+			noErr(t, testApp.DB.QueryRow(ctx, `SELECT count(*), COALESCE(max(title) FILTER (WHERE title LIKE '%还剩 6 次'), '') FROM customer_messages
+				WHERE customer_id=$1 AND title LIKE '你的次卡“剪发 10 次”用了一次%'`, cust).Scan(&told, &last))
+			if told != 4 || last == "" {
+				t.Fatalf("the guest was told of %d uses (%q)", told, last)
+			}
 			wantBooks(t, "B-S16 4 uses", storeBooks(t, s.branchID), map[string]int64{"store_pack_in": -250000,
 				"store_pack_sales": 120000, "store_pack_discount": -20000})
 			walletClean(t)

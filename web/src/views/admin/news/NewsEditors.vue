@@ -4,10 +4,18 @@
 // author page, whether they may review. Their first password is shown once.
 // An administrator who writes gives themselves a byline here too.
 import { computed, onMounted, reactive, ref } from 'vue'
-import { t } from '../../../i18n'
+import { post } from '../../../api'
+import { extend, t } from '../../../i18n'
 import { session } from '../../../session'
 import { fmtDateTime } from '../util'
 import { avatarPicture, createEditor, deskError, newsEditors, resetEditorPassword, saveEditor, type NewsEditor, type NewsEditorIn } from './newsAdmin'
+
+extend({
+  'ad.nw.e.two_step_off': ['未设两步验证', 'No two-step yet'],
+  'ad.nw.e.two_step_reset': ['重置两步验证', 'Reset two-step'],
+  'ad.nw.e.two_step_ask': ['重置后，{name} 下次登录要重新设置验证器（手机丢了才这么做）。确定？', '{name} will set up the authenticator again at the next sign-in (only when the phone was lost). Go ahead?'],
+  'ad.nw.e.two_step_done': ['已重置，{name} 下次登录重新设置', 'Reset: {name} sets it up again at the next sign-in'],
+})
 
 const list = ref<NewsEditor[]>([])
 const error = ref(''), busy = ref(false), password = ref('')
@@ -44,6 +52,11 @@ async function save() {
     await load()
   } catch (e) { error.value = deskError(e) }
   busy.value = false
+}
+// an editor who lost their phone and backup codes (docs/SECURITY_DESIGN.md SEC-6)
+async function resetTwoStep(e: NewsEditor) {
+  if (!window.confirm(t('ad.nw.e.two_step_ask', { name: e.name }))) return
+  try { await post(`/admin/users/${e.user_id}/two-step/reset`, {}); password.value = t('ad.nw.e.two_step_done', { name: e.name }); await load() } catch (err) { error.value = deskError(err) }
 }
 async function reset(e: NewsEditor) {
   try { const r = await resetEditorPassword(e.user_id); password.value = t('ad.nw.e.password', { name: e.username, password: r.password }) } catch (err) { error.value = deskError(err) }
@@ -83,10 +96,11 @@ async function reset(e: NewsEditor) {
           <tr v-for="e in list" :key="e.user_id" data-testid="editor-row" :data-slug="e.slug" :class="{ off: !e.active }">
             <td><b>{{ e.name }}</b><small v-if="e.admin" class="tag">{{ t('ad.nw.e.admin') }}</small><small v-if="!e.active" class="muted"> · {{ t('ad.nw.s.off') }}</small></td>
             <td>{{ e.username }}</td><td>{{ e.can_review ? '✓' : '' }}</td><td>{{ e.articles }}</td>
-            <td class="small">{{ fmtDateTime(e.last_login_at ?? null) }}</td>
+            <td class="small">{{ fmtDateTime(e.last_login_at ?? null) }}<div v-if="!e.two_step" class="muted">{{ t('ad.nw.e.two_step_off') }}</div></td>
             <td><a :href="`/news/author/${e.slug}`" target="_blank" rel="noopener" class="small">/news/author/{{ e.slug }}</a></td>
             <td class="ops"><button type="button" class="btn sm" @click="open(e)">{{ t('ad.nw.edit_row') }}</button>
-              <button v-if="!e.admin" type="button" class="btn sm" @click="reset(e)">{{ t('ad.nw.e.reset') }}</button></td>
+              <button v-if="!e.admin" type="button" class="btn sm" @click="reset(e)">{{ t('ad.nw.e.reset') }}</button>
+              <button v-if="e.two_step && e.user_id !== session.user?.id" type="button" class="btn sm" data-testid="editor-two-step-reset" @click="resetTwoStep(e)">{{ t('ad.nw.e.two_step_reset') }}</button></td>
           </tr>
           <tr v-if="!list.length"><td colspan="7" class="muted">—</td></tr>
         </tbody>

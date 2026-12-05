@@ -76,6 +76,10 @@ func (s *Server) boxScoped(c *gin.Context, bid int64, code string) bool {
 func replyShipment(c *gin.Context, bid int64, o *app.Order, err error) {
 	if err == nil {
 		parcelScope(c, bid).MaskOrder(o)
+		// a claim's photos are for who handles claims (review R17)
+		if o.Parcel != nil && o.Parcel.Claim != nil && permError(c, bid, pParcelClaims) != nil {
+			o.Parcel.Claim.Photos = []app.ParcelPhotoRef{}
+		}
 	}
 	reply(c, o, err)
 }

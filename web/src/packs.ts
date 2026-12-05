@@ -48,8 +48,9 @@ export interface PacksInfo { enabled: boolean; cooling_days: number; cap: number
 export const packPlans = (bid: number) => get<{ items: PackPlan[]; info: PacksInfo }>(`${B(bid)}/pack-plans`)
 export const savePackPlan = (bid: number, id: number, body: unknown) =>
   (id ? put<{ id: number }>(`${B(bid)}/pack-plans/${id}`, body) : post<{ id: number }>(`${B(bid)}/pack-plans`, body))
+// a customer's cards: the number goes in the body, out of the address (review R37)
 export const branchPacks = (bid: number, phone = '') =>
-  get<{ items: CustomerPack[] }>(`${B(bid)}/packs${phone ? '?phone=' + encodeURIComponent(phone) : ''}`).then(r => r.items)
+  (phone ? post<{ items: CustomerPack[] }>(`${B(bid)}/pack-lookup`, { phone }) : get<{ items: CustomerPack[] }>(`${B(bid)}/packs`)).then(r => r.items)
 export const startPackSale = (bid: number, body: { phone: string; plan_id: number }) => post<PackStarted>(`${B(bid)}/packs`, body)
 export const confirmPackSale = (bid: number, id: number, body: { pay_type: string; pay_channel_id: number; verify: { id: number; code: string } },
   headers?: Record<string, string>) => post<CustomerPack>(`${B(bid)}/packs/${id}/confirm`, body, headers)

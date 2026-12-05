@@ -360,14 +360,19 @@ type NewsViewIn struct {
 	Done bool   `json:"done"`
 }
 
-// who is a reader once a day: the customer, or the address and the browser
-// hashed with a key of the day, so that no day's can be matched to another's.
+// who is a reader once a day: the customer, or the address hashed with a
+// key of the day, so that no day's can be matched to another's. The browser
+// is not part of it: a new one each time would count again (review R26).
 func (a *App) newsWho(r NewsReader, day time.Time) string {
 	if r.CustomerID != 0 {
 		return "c:" + strconv.FormatInt(r.CustomerID, 10)
 	}
-	return "h:" + a.derive("news-reader:"+day.Format("2006-01-02"), []byte(r.IP+"\x00"+r.Agent))[:22]
+	return "h:" + a.derive("news-reader:"+day.Format("2006-01-02"), []byte(r.IP))[:22]
 }
+
+// newsAnonReadsPerDay: the readings one address counts a day, when nobody
+// signed in reads, over all the news; more are not counted (review R26).
+const newsAnonReadsPerDay = 100
 
 // ViewNews counts a reading (§6.8): one a person a day, where it came from,
 // the code it came by; and the person's address in the month's count of
@@ -393,9 +398,18 @@ func (a *App) ViewNews(ctx context.Context, id int64, r NewsReader, in NewsViewI
 				ON CONFLICT (article_id, day) DO UPDATE SET done = news_stats_daily.done + 1`, id, day)
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO news_seen (article_id, kind, who, day) VALUES ($1, 'read', $2, $3) ON CONFLICT DO NOTHING`, id, who, day)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
+		// the month's addresses, by where they are (§2.3): an address that
+		// reached us counts whether or not its reading was counted today
+		// (one address is one reader a day, review R26, but it may come from
+		// another country, as behind a VPN)
+		cc := strings.ToUpper(firstNonEmpty(r.IPCountry, r.Country))
+		if r.IP != "" && len(cc) == 2 {
+			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+			ipWho := a.derive("news-ip:"+month.Format("2006-01"), []byte(r.IP))[:22]
+			if _, err := tx.Exec(ctx, `INSERT INTO news_ip_month (month, country, who) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+				month, cc, ipWho); err != nil {
+				return err
+			}
 		}
 		code := ""
 		if newsCodeRe.MatchString(in.S) {
@@ -407,6 +421,36 @@ func (a *App) ViewNews(ctx context.Context, id int64, r NewsReader, in NewsViewI
 				code = in.S
 			}
 		}
+		// a code opened: once a reader a day for each code, apart from the
+		// reading (several people behind one address are one reader of
+		// it, review R26, but each link passed on to them was opened)
+		if code != "" {
+			opener := "o:" + a.derive("news-open:"+day.Format("2006-01-02"), []byte(who+"/"+code))[:22]
+			tag, err := tx.Exec(ctx, `INSERT INTO news_seen (article_id, kind, who, day) VALUES ($1, 'open', $2, $3) ON CONFLICT DO NOTHING`,
+				id, opener, day)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				if _, err := tx.Exec(ctx, `INSERT INTO news_share_daily (code, day, opens) VALUES ($1, $2, 1)
+					ON CONFLICT (code, day) DO UPDATE SET opens = news_share_daily.opens + 1`, code, day); err != nil {
+					return err
+				}
+			}
+		}
+		if r.CustomerID == 0 {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM news_seen WHERE who=$1 AND day=$2 AND kind='read'`, who, day).Scan(&n); err != nil {
+				return err
+			}
+			if n >= newsAnonReadsPerDay {
+				return nil
+			}
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO news_seen (article_id, kind, who, day) VALUES ($1, 'read', $2, $3) ON CONFLICT DO NOTHING`, id, who, day)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
 		search, share, push := in.From == "search", code != "", in.From == "push"
 		if _, err := tx.Exec(ctx, `INSERT INTO news_stats_daily (article_id, day, reads, from_search, from_share, from_push) VALUES ($1, $2, 1, $3, $4, $5)
 			ON CONFLICT (article_id, day) DO UPDATE SET reads = news_stats_daily.reads + 1, from_search = news_stats_daily.from_search + $3,
@@ -416,22 +460,6 @@ func (a *App) ViewNews(ctx context.Context, id int64, r NewsReader, in NewsViewI
 		}
 		if _, err := tx.Exec(ctx, `UPDATE news_articles SET views = views + 1 WHERE id=$1`, id); err != nil {
 			return err
-		}
-		if code != "" {
-			if _, err := tx.Exec(ctx, `INSERT INTO news_share_daily (code, day, opens) VALUES ($1, $2, 1)
-				ON CONFLICT (code, day) DO UPDATE SET opens = news_share_daily.opens + 1`, code, day); err != nil {
-				return err
-			}
-		}
-		// the month's addresses, by where they are (§2.3)
-		cc := strings.ToUpper(firstNonEmpty(r.IPCountry, r.Country))
-		if r.IP != "" && len(cc) == 2 {
-			month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-			ipWho := a.derive("news-ip:"+month.Format("2006-01"), []byte(r.IP))[:22]
-			if _, err := tx.Exec(ctx, `INSERT INTO news_ip_month (month, country, who) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-				month, cc, ipWho); err != nil {
-				return err
-			}
 		}
 		return nil
 	})
@@ -477,6 +505,10 @@ var newsStatsCleanup = []string{
 	`DELETE FROM news_seen WHERE day < current_date - 2`,
 	`DELETE FROM news_ip_month WHERE month < current_date - interval '13 months'`,
 	`DELETE FROM news_push_sent WHERE day < current_date - 7`,
+	// a code nobody opened in a month was only counted (review R26)
+	`DELETE FROM news_shares s WHERE s.created_at < now() - interval '30 days'
+		AND NOT EXISTS (SELECT 1 FROM news_share_daily d WHERE d.code = s.code)
+		AND NOT EXISTS (SELECT 1 FROM news_share_signups u WHERE u.code = s.code)`,
 }
 
 // ---- "今日要闻" on the mall's home (§5.1) ----

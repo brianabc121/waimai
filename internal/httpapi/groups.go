@@ -55,7 +55,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.POST("/merchant/branches/:bid/groups/:id/mute-all", s.groupMuteAll)
 	auth.POST("/merchant/branches/:bid/groups/:id/reset-code", s.resetGroupCode)
 	auth.POST("/merchant/branches/:bid/groups/:id/dissolve", s.dissolveGroup)
-	auth.GET("/merchant/branches/:bid/groups/:id/messages", s.storeGroupMessages)
+	auth.GET("/merchant/branches/:bid/groups/:id/messages", s.looks(app.ViewGroup), s.storeGroupMessages)
 	auth.POST("/merchant/branches/:bid/groups/:id/messages", s.storeGroupSend)
 	auth.POST("/merchant/branches/:bid/groups/:id/images", s.storeGroupImage)
 	auth.POST("/merchant/branches/:bid/groups/:id/read", s.storeGroupRead)
@@ -82,7 +82,7 @@ func (s *Server) groupRoutes(api, auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/group-stats", s.groupStats)
 
 	admin.GET("/community/groups", s.adminGroups)
-	admin.GET("/community/groups/:id", s.adminGroup)
+	admin.GET("/community/groups/:id", s.looks(app.ViewGroup), s.adminGroup)
 	admin.POST("/community/groups/:id/action", s.adminGroupAction)
 	admin.GET("/community/group-rules", s.groupRules)
 	admin.PUT("/community/group-rules", s.saveGroupRules)
@@ -115,8 +115,8 @@ func (s *Server) storeGroupEntry(c *gin.Context) {
 }
 
 func (s *Server) groupImage(c *gin.Context) {
-	f, err := s.App.GroupImageFile(c, c.Param("token"))
-	sendFile(c, f, err, "private, max-age=31536000, immutable", privateRedirect)
+	f, err := s.App.GroupImageFor(c, c.Param("token"), s.fileViewer(c))
+	sendFile(c, f, err, chatFileCache, chatFileCache)
 }
 
 func (s *Server) myGroups(c *gin.Context) {

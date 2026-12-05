@@ -945,6 +945,9 @@ func (a *App) StartStaffTopup(ctx context.Context, branchID int64, in TopupInput
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id=$1 FOR UPDATE`, cust); err != nil {
 			return err
 		}
+		if err := storeCodeAllowed(ctx, tx, branchID, phone); err != nil {
+			return err
+		}
 		t, err := newTopup(ctx, tx, b, brandID, cust, in, "staff", actor)
 		if err != nil {
 			return err

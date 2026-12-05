@@ -47,6 +47,11 @@ async function adminLogin(p, user, password = 'demo1234') {
   await p.fill('input[autocomplete=username]', user)
   await p.fill('input[type=password]', password)
   await p.click('button.primary')
+  // the second step fills itself in (OTP_DEV_ECHO); a first sign-in of a
+  // platform account sets it up and shows the backup codes once
+  await p.waitForFunction(() => !/\/login$/.test(location.pathname) || document.querySelector('[data-testid=backup-codes-done]'))
+  const done = p.locator('[data-testid=backup-codes-done]')
+  if (await done.count()) await done.click()
   await p.waitForURL(u => !/\/login$/.test(u.pathname))
 }
 const day = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10)

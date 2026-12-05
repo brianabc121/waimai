@@ -97,25 +97,30 @@ func TestGeoTally(t *testing.T) {
 	const user = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot"
 	const index = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot"
 	const person = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1"
-	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x")
-	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x?item=3")
-	g.NotePage("HEAD", "store", 41, 200, index, "", "/mall/s/x")
-	g.NotePage("GET", "store", 42, 200, index, "", "/mall/s/y")
-	g.NotePage("GET", "store", 41, 404, index, "", "/mall/s/gone")
+	// R34: a store counts reads only from the addresses the AI publishes
+	noErr(t, g.Trust("ChatGPT-User", "203.0.113.0/24", "2001:db8::/32"))
+	const openai, forged = "203.0.113.9", "198.51.100.7"
+	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x", openai)
+	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x?item=3", "2001:db8::5")
+	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x", forged) // the name, not the address: the platform's only
+	g.NotePage("HEAD", "store", 41, 200, index, "", "/mall/s/x", openai)
+	g.NotePage("GET", "store", 42, 200, index, "", "/mall/s/y", openai)
+	g.NotePage("GET", "store", 41, 404, index, "", "/mall/s/gone", openai)
 	g.NoteCrawl("robots", 200, index)
 	g.NoteCrawl("robots", 200, person) // a person reading robots.txt is no crawler
-	// visits the AIs sent
-	g.NotePage("GET", "store", 41, 200, person, "https://chatgpt.com/", "/mall/s/x")
-	g.NotePage("GET", "store", 41, 200, person, "", "/mall/s/x?utm_source=chatgpt.com")
-	g.NotePage("GET", "city", 0, 200, person, "https://gemini.google.com/", "/mall/ph/makati")
-	g.NotePage("GET", "store", 41, 200, person, "https://www.google.com/", "/mall/s/x") // a search
-	g.NotePage("HEAD", "store", 41, 200, person, "https://chatgpt.com/", "/mall/s/x")   // not a visit
-	g.NotePage("GET", "store", 41, 404, person, "https://chatgpt.com/", "/mall/s/gone") // nothing there
-	g.NotePage("GET", "", 0, 200, person, "https://claude.ai/", "/news")
+	// visits the AIs sent: a store's once an address a day from each AI
+	g.NotePage("GET", "store", 41, 200, person, "https://chatgpt.com/", "/mall/s/x", "192.0.2.1")
+	g.NotePage("GET", "store", 41, 200, person, "", "/mall/s/x?utm_source=chatgpt.com", "192.0.2.2")
+	g.NotePage("GET", "store", 41, 200, person, "", "/mall/s/x?utm_source=chatgpt.com", "192.0.2.2") // again: once
+	g.NotePage("GET", "city", 0, 200, person, "https://gemini.google.com/", "/mall/ph/makati", "192.0.2.2")
+	g.NotePage("GET", "store", 41, 200, person, "https://www.google.com/", "/mall/s/x", "192.0.2.3") // a search
+	g.NotePage("HEAD", "store", 41, 200, person, "https://chatgpt.com/", "/mall/s/x", "192.0.2.4")   // not a visit
+	g.NotePage("GET", "store", 41, 404, person, "https://chatgpt.com/", "/mall/s/gone", "192.0.2.5") // nothing there
+	g.NotePage("GET", "", 0, 200, person, "https://claude.ai/", "/news", "192.0.2.1")
 	noErr(t, g.Flush(ctx))
 	// the next minute, the same day
-	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x")
-	g.NotePage("GET", "store", 41, 200, person, "https://chat.openai.com/", "/mall/s/x")
+	g.NotePage("GET", "store", 41, 200, user, "", "/mall/s/x", openai)
+	g.NotePage("GET", "store", 41, 200, person, "https://chat.openai.com/", "/mall/s/x", "192.0.2.6")
 	noErr(t, g.Flush(ctx))
 	noErr(t, g.Flush(ctx)) // nothing more
 
@@ -133,6 +138,7 @@ func TestGeoTally(t *testing.T) {
 	noErr(t, rows.Err())
 	want := map[string]int64{
 		"2026-11-20 ChatGPT-User user store 41 200":   3,
+		"2026-11-20 ChatGPT-User user store 0 200":    1,
 		"2026-11-20 OAI-SearchBot index store 0 200":  2,
 		"2026-11-20 OAI-SearchBot index store 0 404":  1,
 		"2026-11-20 OAI-SearchBot index robots 0 200": 1,
@@ -160,7 +166,7 @@ func TestGeoTally(t *testing.T) {
 	}
 	// a nil tally counts nothing
 	var none *app.GeoTally
-	none.NotePage("GET", "store", 1, 200, user, "", "/")
+	none.NotePage("GET", "store", 1, 200, user, "", "/", "203.0.113.9")
 	none.NoteCrawl("robots", 200, user)
 	noErr(t, none.Flush(ctx))
 }

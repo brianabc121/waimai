@@ -297,7 +297,7 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 			}
 			b = NewsBlock{T: "quote", X: b.X, By: b.By}
 		case "img":
-			ok, err := newsImageKnown(ctx, q, b.URL)
+			ok, err := a.newsImageKnown(ctx, q, b.URL)
 			if err != nil {
 				return err
 			}
@@ -341,7 +341,7 @@ func (a *App) cleanNews(ctx context.Context, q Querier, in *NewsIn) error {
 				if u == "" {
 					continue
 				}
-				ok, err := newsImageKnown(ctx, q, u)
+				ok, err := a.newsImageKnown(ctx, q, u)
 				if err != nil {
 					return err
 				}
@@ -1506,8 +1506,14 @@ func (a *App) SetNewsComments(ctx context.Context, d NewsDesk, id int64, in News
 		if err != nil {
 			return err
 		}
-		if n.Status == "removed" {
+		switch {
+		case n.Status == "removed":
 			return errNewsRemoved
+		case !d.mayEdit(n): // docs/SECURITY_REVIEW_NEW_MODULES.md R28
+			return errNewsMine
+		case len(n.Sensitive) > 0 && in.Mode == "open":
+			// as saving does: a sensitive news's comments are reviewed first
+			return ErrValidation("a sensitive news's comments are reviewed first or off")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE news_articles SET comment_mode=$2, comments_until=$3, updated_at=now() WHERE id=$1`, id, in.Mode, in.Until); err != nil {
 			return err

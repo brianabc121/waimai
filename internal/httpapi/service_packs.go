@@ -54,10 +54,20 @@ func (s *Server) servicePackRoutes(api, auth *gin.RouterGroup) {
 	auth.POST(b+"/pack-plans", s.withBranch(pPromo, savePlan))
 	auth.PUT(b+"/pack-plans/:id", s.withBranch(pPromo, savePlan))
 
-	// the cards sold: a customer's by phone, or the latest
+	// the cards sold: the latest, or a customer's by phone; the number goes
+	// in the body, out of the addresses access logs keep (review R37)
 	auth.GET(b+"/packs", s.withBranch(need(app.PermStoredTopup, app.PermWalletView), func(c *gin.Context, bid int64) {
-		l, err := s.App.BranchPacks(c, bid, c.Query("phone"))
+		l, err := s.App.BranchPacks(c, bid, "")
 		reply(c, gin.H{"items": l}, err)
+	}))
+	auth.POST(b+"/pack-lookup", s.withBranch(need(app.PermStoredTopup, app.PermWalletView), func(c *gin.Context, bid int64) {
+		var in struct {
+			Phone string `json:"phone"`
+		}
+		if bind(c, &in) {
+			l, err := s.App.BranchPacks(c, bid, in.Phone)
+			reply(c, gin.H{"items": l}, err)
+		}
 	}))
 	// selling one: the customer's code, then the money taken
 	auth.POST(b+"/packs", s.withBranch(pStoredTopup, func(c *gin.Context, bid int64) {
@@ -142,7 +152,7 @@ func (s *Server) servicePackRoutes(api, auth *gin.RouterGroup) {
 	auth.GET(b+"/commission", s.withBranch(pBills, s.commissionReport))
 
 	// a person's own on the workbench
-	auth.GET("/work/commission", func(c *gin.Context) {
+	auth.GET("/work/commission", s.limit(s.heavyLimit), func(c *gin.Context) {
 		out, err := s.App.MyCommissionOf(c, currentUser(c).ID, c.Query("from"), c.Query("to"))
 		reply(c, gin.H{"stores": out}, err)
 	})

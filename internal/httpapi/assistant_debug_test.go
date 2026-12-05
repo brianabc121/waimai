@@ -233,7 +233,7 @@ func TestAssistantDebugPage(t *testing.T) {
 	if len(threads) == 0 || int64(threads[0].(map[string]any)["case_id"].(float64)) != c.id {
 		t.Fatalf("the latest inquiries: %v", threads)
 	}
-	msgs := list(admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/cases/%d", c.id), nil), "messages")
+	msgs := list(admin.want(200, "", "GET", fmt.Sprintf("/admin/assistant/debug/cases/%d?reason=other&note=debug", c.id), nil), "messages")
 	text := msgs[0].(map[string]any)["text"].(string)
 	if strings.Contains(text, "555") || strings.Contains(text, "77881") || !strings.Contains(text, "还没到") {
 		t.Fatalf("masked: %q", text)

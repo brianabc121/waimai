@@ -78,7 +78,8 @@ export async function setLocale(l: Locale | null) {
     // without one when the visitor goes back to following the browser
     writeCookie(l)
     await Promise.race([Promise.all(listeners.map(f => f(l))), new Promise(r => setTimeout(r, 1500))])
-    const rest = location.pathname.slice(urlLang.length + 1) || '/'
+    // one leading slash: /th//evil.com must not become //evil.com, another site (review R39)
+    const rest = '/' + location.pathname.slice(urlLang.length + 1).replace(/^[/\\]+/, '')
     location.assign((l ? `/${l}${rest}` : rest) + location.search + location.hash)
     return
   }

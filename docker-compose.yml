@@ -38,6 +38,9 @@ services:
       # News (docs/NEWS_DESIGN.md §13.2): true lets the RSS fetcher reach this
       # machine and private addresses, for the e2e only; never on a live site.
       NEWS_FETCH_LOCAL: ${NEWS_FETCH_LOCAL:-false}
+      # true counts requests from this machine named as an AI reader (ChatGPT-User…)
+      # as that AI's, for the e2e only; never on a live site.
+      GEO_TRUST_LOCAL: ${GEO_TRUST_LOCAL:-false}
       GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
       GOOGLE_ROUTES_API_KEY: ${GOOGLE_ROUTES_API_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

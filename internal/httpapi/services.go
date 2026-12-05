@@ -568,12 +568,25 @@ func (s *Server) serviceCheckoutPreview(c *gin.Context) {
 func (s *Server) myServiceDay(c *gin.Context) {
 	out, err := s.App.MyServiceDayOf(c, currentUser(c).ID, c.Query("day"))
 	if err == nil {
-		// the workbench shows the guest by name; the phone stays at the desk
 		for _, o := range out.Orders {
-			o.CustomerPhone, o.ContactPhone = "", ""
+			workerView(o)
 		}
 	}
 	reply(c, out, err)
+}
+
+// workerView: the workbench shows the guest by name; the phone and every
+// other way to reach them stay at the desk (the guest is reached through the
+// visit's chat), and once the service is over the place of a home visit goes
+// too, as the rider's does after a delivery (docs/SECURITY_REVIEW_NEW_MODULES.md R5).
+func workerView(o *app.Order) *app.Order {
+	o.CustomerPhone, o.ContactPhone = "", ""
+	o.ContactWechat, o.ContactTelegram, o.ContactLine, o.ContactWhatsapp = "", "", "", ""
+	if o.Service != nil && (o.Service.Status == "to_pay" || o.Service.Status == "done") {
+		o.AddressLine, o.AddressUnit, o.AddressNote, o.PlaceName, o.PlaceID = "", "", "", "", ""
+		o.AddressPhoto, o.DestLat, o.DestLng = false, nil, nil
+	}
+	return o
 }
 
 func (s *Server) myServiceLine(c *gin.Context) {

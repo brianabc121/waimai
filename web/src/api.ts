@@ -1,6 +1,7 @@
 // Thin fetch wrapper. Every write carries X-Requested-With (the API's CSRF check).
 import { extend, intlTag, t } from './i18n'
 import { fixZawgyi, notice } from './zawgyi'
+import { askViewReason, viewParams, withParams } from './viewReason'
 import './gifts'
 
 extend({
@@ -23,7 +24,18 @@ export class ApiError extends Error {
 // (docs/STAFF_ACCESS_DESIGN.md §5.5); its requests say so.
 export const apiScope = { admin: false }
 
-export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+// The platform's sign-in ends after 12 hours nobody used it
+// (docs/SECURITY_DESIGN.md SEC-6): requests say whether the person touched
+// the page in the last 10 minutes, so that what a page left open fetches by
+// itself does not keep it going.
+let touched = Date.now()
+if (typeof window !== 'undefined') {
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, () => { touched = Date.now() }, { passive: true, capture: true })
+}
+const active = () => Date.now() - touched < 10 * 60 * 1000 ? '1' : '0'
+
+export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, why = true): Promise<T> {
+  if (method === 'GET') path = withParams(path, viewParams(path))
   if (method !== 'GET' && body !== undefined) {
     const z = await fixZawgyi(path, body)
     body = z.body
@@ -34,7 +46,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     res = await fetch('/api/v1' + path, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: { 'X-Requested-With': 'waimai-web', 'X-Session': apiScope.admin ? 'admin' : 'staff', 'X-Active': active(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch {
@@ -43,6 +55,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const e = data?.error ?? {}
+    // the platform opening a conversation says why (SEC-8), then it opens
+    if (e.code === 'VIEW_REASON' && method === 'GET' && why && await askViewReason(path)) return api<T>(method, path.replace(/[?&]reason=[^&]*&note=[^&]*/, ''), body, headers, false)
     throw new ApiError(res.status, e.code ?? 'UNKNOWN', limitText(e) ?? e.message ?? res.statusText, e.details)
   }
   return data as T

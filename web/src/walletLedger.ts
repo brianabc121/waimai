@@ -2,6 +2,7 @@
 // balance, the other side of it, and the closed days of the books. The
 // platform sees everything, a store its own accounts. Texts are [zh, en].
 import { get } from './api'
+import { csvCell } from './csv'
 import { extend } from './i18n'
 
 export interface LedgerCounter { account_kind: string; amount: number }
@@ -38,11 +39,10 @@ export const accountKinds = ['store_credit', 'stored_principal', 'stored_bonus',
 export function ledgerCSV(rows: LedgerRow[], label: (k: string) => string): string {
   const head = ['posting', 'journal', 'time', 'kind', 'account', 'store', 'customer', 'phone', 'currency', 'amount', 'balance_after',
     'order', 'refund', 'topup', 'cashout', 'by', 'approved_by', 'note', 'other_side']
-  const esc = (v: string | number) => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s }
   const lines = rows.map(r => [r.posting_id, r.journal_id, r.at, label('wl.k.' + r.kind), label('wl.a.' + r.account_kind), r.store_name,
     r.customer_id || '', r.phone, r.currency, (r.amount / 100).toFixed(2), (r.balance / 100).toFixed(2), r.public_no || r.order_id || '',
     r.refund_id || '', r.topup_id || '', r.cashout_id || '', r.by, r.approved_by, r.note,
-    r.counter.map(c => `${label('wl.a.' + c.account_kind)} ${(c.amount / 100).toFixed(2)}`).join('; ')].map(esc).join(','))
+    r.counter.map(c => `${label('wl.a.' + c.account_kind)} ${(c.amount / 100).toFixed(2)}`).join('; ')].map(csvCell).join(','))
   return '﻿' + [head.join(','), ...lines].join('\n')
 }
 

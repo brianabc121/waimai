@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/brianabc121/waimai/internal/safeurl"
 )
 
 // docs/CODE_REVIEW_FIX_PLAN.md H05: which addresses count as a push service.
@@ -36,8 +38,8 @@ func TestPushEndpointOK(t *testing.T) {
 	}
 	for ip, want := range map[string]bool{"8.8.8.8": true, "127.0.0.1": false, "10.1.2.3": false, "192.168.1.1": false,
 		"172.16.0.1": false, "169.254.169.254": false, "::1": false, "fd00::1": false, "0.0.0.0": false, "2607:f8b0::1": true} {
-		if got := publicIP(net.ParseIP(ip)); got != want {
-			t.Errorf("publicIP(%s) = %v, want %v", ip, got, want)
+		if got := safeurl.Public(net.ParseIP(ip)); got != want {
+			t.Errorf("Public(%s) = %v, want %v", ip, got, want)
 		}
 	}
 }

@@ -514,6 +514,9 @@ func (a *App) commissionBack(ctx context.Context, branchID int64, w reconWin, se
 	return nil
 }
 
+// myCommissionDays: the longest period the workbench shows, less one day.
+const myCommissionDays = 61
+
 // MyCommission is a person's own performance at one store they serve in.
 type MyCommission struct {
 	BranchID   int64             `json:"branch_id"`
@@ -525,6 +528,15 @@ type MyCommission struct {
 // (the work app, docs/BOOKING_DESIGN.md §12: only their own row). With no
 // period it is the store's month so far.
 func (a *App) MyCommissionOf(ctx context.Context, userID int64, from, to string) ([]MyCommission, error) {
+	// two months at most: each one goes over every service order of the
+	// period (docs/SECURITY_REVIEW_NEW_MODULES.md R11)
+	if from != "" && to != "" {
+		f, err1 := time.Parse("2006-01-02", from)
+		t, err2 := time.Parse("2006-01-02", to)
+		if err1 == nil && err2 == nil && t.Sub(f) > myCommissionDays*24*time.Hour {
+			return nil, ErrValidation(fmt.Sprintf("look at %d days at most", myCommissionDays+1))
+		}
+	}
 	out := []MyCommission{}
 	var ids [][2]int64
 	if err := rowsEach(ctx, a.DB, `SELECT id, branch_id FROM service_staff WHERE user_id=$1 AND active ORDER BY branch_id, id`,

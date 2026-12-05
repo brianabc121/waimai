@@ -292,6 +292,7 @@ export const router = createRouter({
         { path: 'seo', component: () => import('./views/admin/AdminSEO.vue'), meta: { title: 'ad.seo.nav' } },
         { path: 'i18n', component: () => import('./views/admin/AdminI18n.vue'), meta: { title: 'ad.i18n.nav' } },
         { path: 'audit', component: () => import('./views/admin/AdminAudit.vue'), meta: { title: 'ad.audit' } },
+        { path: 'view-logs', component: () => import('./views/admin/AdminViewLogs.vue'), meta: { title: 'ad.views' } },
       ],
     },
     { path: '/ticket/:id', component: () => import('./views/TicketView.vue'), props: true, meta: { staff: true } },

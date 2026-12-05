@@ -19,11 +19,11 @@ func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.chatLimit)
 	api.GET("/customer/im/:peer/messages", s.customerIMMessages)
 	api.POST("/customer/im/:peer/messages", w, s.customerIMSend)
-	auth.GET("/merchant/branches/:bid/im/:peer/messages", s.storeIMMessages)
+	auth.GET("/merchant/branches/:bid/im/:peer/messages", s.looks(app.ViewStoreChat), s.storeIMMessages)
 	auth.POST("/merchant/branches/:bid/im/:peer/messages", s.storeIMSend)
 	auth.GET("/merchant/branches/:bid/support/messages", s.deskIMMessages)
 	auth.POST("/merchant/branches/:bid/support/messages", s.deskIMSend)
-	admin.GET("/support/:party/messages", s.platformIMMessages)
+	admin.GET("/support/:party/messages", s.supportLook, s.platformIMMessages)
 	admin.POST("/support/:party/messages", s.platformIMSend)
 
 	// recall one's own message, react to one (docs/IM_UX_DESIGN.md §6.8, §6.9)
@@ -72,39 +72,32 @@ func (s *Server) imRecord(sides imSides, kind string) gin.HandlerFunc {
 }
 
 func (s *Server) chatMedia(c *gin.Context) {
-	f, err := s.App.OpenChatMedia(c, c.Param("token"))
+	f, err := s.App.OpenChatMediaFor(c, c.Param("token"), s.fileViewer(c))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	if f.URL != "" {
 		// a video, in the object store: an address good for a few minutes
-		c.Header("Cache-Control", "private, no-store")
+		c.Header("Cache-Control", chatFileCache)
 		c.Redirect(http.StatusFound, f.URL)
 		return
 	}
 	h := c.Writer.Header()
 	h.Set("Content-Type", f.Mime)
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	h.Set("Cache-Control", chatFileCache)
 	h.Set("X-Content-Type-Options", "nosniff")
 	// ServeContent answers range requests, which audio players need
 	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
 }
 
 func (s *Server) chatMediaPoster(c *gin.Context) {
-	f, err := s.App.ChatMediaPoster(c, c.Param("token"))
+	f, err := s.App.ChatMediaPosterFor(c, c.Param("token"), s.fileViewer(c))
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	if f.URL != "" {
-		c.Header("Cache-Control", "private, no-store")
-		c.Redirect(http.StatusFound, f.URL)
-		return
-	}
-	c.Header("Cache-Control", "private, max-age=31536000, immutable")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Data(200, "image/jpeg", f.Data)
+	sendFile(c, f, nil, chatFileCache, chatFileCache)
 }
 
 // imSides works out, from the address and the sign-in, who is acting in

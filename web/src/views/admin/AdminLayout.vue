@@ -11,7 +11,9 @@ import './news/newsAdmin'
 import '../../bills'
 import '../../walletLedger'
 import { useRoute, useRouter } from 'vue-router'
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import TwoStepDialog from '../TwoStepDialog.vue'
+import '../twoStepStrings'
 import { locale, setLocale, t } from '../../i18n'
 import { logout, session } from '../../session'
 import { loadAIProblems, loadCommunity, loadNewApplications, loadNewStores, loadSupportUnread, loadWalletCheck, loadWorkerStatus, monitor, poll } from './monitor'
@@ -24,6 +26,8 @@ const shell = useShell('admin')
 const title = computed(() => t(String(route.meta.title ?? 'ad.title')))
 // a news editor signs in here too and sees the news only (docs/NEWS_DESIGN.md §6.10)
 const platform = computed(() => !!session.user?.is_platform_admin)
+// the person's own two-step sign-in: always on here (docs/SECURITY_DESIGN.md SEC-6)
+const twoStepOpen = ref(false)
 const newsOnly = computed(() => !platform.value && !!session.user?.news_editor)
 // the failed-job badge stays current on every page; errors here are shown by the page itself
 // and so does the number of support messages nobody has read
@@ -107,6 +111,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <router-link to="/admin/seo" data-testid="nav-seo">{{ t('ad.seo.nav') }}</router-link>
       <router-link to="/admin/i18n" data-testid="nav-i18n">{{ t('ad.i18n.nav') }}</router-link>
       <router-link to="/admin/audit">{{ t('ad.audit') }}</router-link>
+      <router-link to="/admin/view-logs" data-testid="nav-view-logs">{{ t('ad.views') }}</router-link>
       </template>
     </nav>
     <div class="adm-main">
@@ -115,6 +120,7 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
         <h1 class="grow">{{ title }}</h1>
         <button class="lang" @click="setLocale(locale === 'zh' ? 'en' : 'zh')">{{ locale === 'zh' ? 'EN' : '中文' }}</button>
         <span class="who">{{ session.user?.display_name }}</span>
+        <button class="btn link" data-testid="two-step-open" @click="twoStepOpen = true">{{ t('ts.menu') }}</button>
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
       </div>
       <router-link v-if="monitor.communityPaused && session.user?.is_platform_admin" to="/admin/community/plazas" class="adm-paused" data-testid="community-paused-bar">{{ t('cy.pz.paused_short') }}</router-link>
@@ -123,5 +129,6 @@ async function out() { if (!(await logout())) return; session.loaded = true; rou
       <div v-if="!platform && !(newsOnly && route.meta.news)" class="adm-page"><div class="banner bad">{{ t('not_found') }}</div></div>
       <router-view v-else />
     </div>
+    <TwoStepDialog v-if="twoStepOpen" @close="twoStepOpen = false" />
   </div>
 </template>

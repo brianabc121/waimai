@@ -29,8 +29,7 @@ func newsEditor(t *testing.T, review bool) (app.NewsDesk, *app.User) {
 	if pw == "" || e.Slug != name {
 		t.Fatalf("editor %+v, password %q", e, pw)
 	}
-	_, u, err := testApp.LoginTo(ctx, name, pw, app.EntryAdmin)
-	noErr(t, err)
+	u := platformSignIn(t, name, pw)
 	d := app.NewsDeskOf(u, "203.0.113.7")
 	if d == nil || d.Admin || d.Review != review {
 		t.Fatalf("desk %+v", d)
@@ -531,8 +530,7 @@ func platformDesk(t *testing.T) app.NewsDesk {
 	t.Helper()
 	ctx := context.Background()
 	noErr(t, testApp.EnsurePlatformAdmin(ctx, "admin-apptest", "password1"))
-	_, u, err := testApp.LoginTo(ctx, "admin-apptest", "password1", app.EntryAdmin)
-	noErr(t, err)
+	u := platformSignIn(t, "admin-apptest", "password1")
 	d := app.NewsDeskOf(u, "203.0.113.9")
 	if d == nil || !d.Admin {
 		t.Fatalf("platform desk %+v", d)

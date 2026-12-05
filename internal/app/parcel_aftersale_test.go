@@ -283,6 +283,17 @@ func TestParcelClaims(t *testing.T) {
 	if len(list) != 1 || list[0].ID != cl.ID || len(list[0].Photos) != 1 || !list[0].CanBalance {
 		t.Fatalf("the store's open claims: %+v", list)
 	}
+	// R17: the photo is known as a claim's, for who handles claims
+	isClaim, err := a.ParcelPhotoOfClaim(ctx, s.branchID, list[0].Photos[0].ID)
+	noErr(t, err)
+	if !isClaim {
+		t.Fatal("a claim's photo not known as one")
+	}
+	isClaim, err = a.ParcelPhotoOfClaim(ctx, s.branchID+1000000, list[0].Photos[0].ID)
+	noErr(t, err)
+	if isClaim {
+		t.Fatal("another store's claim photo")
+	}
 	_, err = a.DecideClaim(ctx, s.branchID, cl.ID, app.ClaimDecision{Pay: true, Amount: 200000, Method: "offline", OfflineWay: "cash",
 		IdemKey: uniq("d")}, owner)
 	wantCode(t, err, "VALIDATION") // less than suggested: say why

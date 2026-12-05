@@ -772,6 +772,10 @@ func (a *App) DeleteOptionTemplate(ctx context.Context, branchID, id int64) erro
 
 // ReorderOptionTemplates sets the order of the template list.
 func (a *App) ReorderOptionTemplates(ctx context.Context, branchID int64, ids []int64) error {
+	// a store has at most maxOptionTemplates and the item note (review R12)
+	if len(ids) > maxOptionTemplates+1 {
+		return ErrValidation(fmt.Sprintf("a store has at most %d templates", maxOptionTemplates))
+	}
 	return a.inTx(ctx, func(tx pgx.Tx) error {
 		for i, id := range ids {
 			if _, err := tx.Exec(ctx, `UPDATE option_templates SET sort=$3 WHERE id=$1 AND branch_id=$2 AND purpose <> 'item_note'`,

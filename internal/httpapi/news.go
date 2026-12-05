@@ -26,7 +26,7 @@ func (s *Server) newsRoutes(api, auth *gin.RouterGroup) {
 	api.PUT("/news/:id/like", w, s.likeNews)
 	api.PUT("/news/:id/save", w, s.keepNews)
 	api.POST("/news/:id/view", w, s.viewNews)
-	api.POST("/news/:id/share", w, s.shareNews)
+	api.POST("/news/:id/share", s.limit(s.shareLimit), s.shareNews)
 	// the second batch (docs/NEWS_DESIGN.md §13): the lists, a translation, a complaint
 	api.GET("/news/list", s.newsList)
 	api.GET("/news/today", s.newsToday)

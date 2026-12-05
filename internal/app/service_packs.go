@@ -421,6 +421,9 @@ func (a *App) StartPackSale(ctx context.Context, branchID int64, in PackSaleInpu
 		if err := lockCustomer(ctx, tx, cust); err != nil {
 			return err
 		}
+		if err := storeCodeAllowed(ctx, tx, branchID, phone); err != nil {
+			return err
+		}
 		if err := packCapOK(ctx, tx, b, cust, plan.Price, cap); err != nil {
 			return err
 		}
@@ -896,6 +899,20 @@ func usePacks(ctx context.Context, tx pgx.Tx, orderID, total int64, uses []PackU
 		}
 		if _, err := tx.Exec(ctx, `UPDATE customer_packs SET uses_left = uses_left - 1, principal_left = principal_left - $2,
 			status = CASE WHEN uses_left - 1 = 0 THEN 'used_up' ELSE status END WHERE id=$1`, u.PackID, p); err != nil {
+			return 0, err
+		}
+		// the guest is told of every use: no code is asked for one (review R10)
+		var store, no string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(NULLIF(o.brand_name, ''), b.name), o.public_no FROM orders o
+			JOIN branches b ON b.id = o.branch_id WHERE o.id=$1`, orderID).Scan(&store, &no); err != nil {
+			return 0, err
+		}
+		if err := tell(ctx, tx, cust, Message{Kind: "wallet",
+			Title:   fmt.Sprintf("你的次卡“%s”用了一次，还剩 %d 次", name, left-1),
+			TitleEn: fmt.Sprintf("Your card \"%s\" was used once: %d left", name, left-1),
+			Body:    fmt.Sprintf("%s · %s。不是你本人在用的话，请联系店家。", store, no),
+			BodyEn:  fmt.Sprintf("%s · %s. If it was not you, contact the store.", store, no),
+			Link:    fmt.Sprintf("/me/store-credit/%d", branchID)}); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE orders SET pack_paid = pack_paid + $2, pack_principal_paid = pack_principal_paid + $3,

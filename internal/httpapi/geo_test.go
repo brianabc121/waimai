@@ -28,6 +28,10 @@ func TestGeoCounting(t *testing.T) {
 	s := httpapi.NewServer(sa, config.Config{StaticDir: dir}, httpapi.NewHub())
 	g := sa.NewGeoTally(t.Logf)
 	s.Geo = g
+	// the test's requests come from this machine: as if ChatGPT read from it (R34)
+	if err := g.Trust("ChatGPT-User", "127.0.0.0/8", "::1/128"); err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(s.Router())
 	t.Cleanup(srv.Close)
 	const mall = "order.test"
@@ -50,7 +54,7 @@ func TestGeoCounting(t *testing.T) {
 	seoGet(t, srv.URL, mall, store, "User-Agent", phone, "Referer", "https://www.perplexity.ai/")
 	seoGet(t, srv.URL, mall, store, "User-Agent", phone, "Referer", "https://www.google.com/")
 	// through Nginx
-	if p := seoGet(t, srv.URL, mall, "/__page", "X-Original-URI", store+"?utm_source=chatgpt.com", "User-Agent", phone); p.status != 200 {
+	if p := seoGet(t, srv.URL, mall, "/__page", "X-Original-URI", store+"?utm_source=claude", "User-Agent", phone); p.status != 200 {
 		t.Fatalf("/__page: %d", p.status)
 	}
 	r := seoGet(t, srv.URL, mall, "/robots.txt", "User-Agent", search)
@@ -74,8 +78,11 @@ func TestGeoCounting(t *testing.T) {
 	if n := count(`SELECT coalesce(sum(n), 0) FROM geo_bot_hits WHERE brand_id=$1 AND bot='ChatGPT-User' AND class='user' AND kind='store' AND status=200`, brandID); n != 1 {
 		t.Fatalf("ChatGPT-User reads of the store: %d", n)
 	}
-	if n := count(`SELECT coalesce(sum(n), 0) FROM geo_visits WHERE brand_id=$1 AND ai='chatgpt' AND kind='store'`, brandID); n != 2 {
+	if n := count(`SELECT coalesce(sum(n), 0) FROM geo_visits WHERE brand_id=$1 AND ai='chatgpt' AND kind='store'`, brandID); n != 1 {
 		t.Fatalf("visits from ChatGPT: %d", n)
+	}
+	if n := count(`SELECT coalesce(sum(n), 0) FROM geo_visits WHERE brand_id=$1 AND ai='claude' AND kind='store'`, brandID); n != 1 {
+		t.Fatalf("visits from Claude, by the page's own address: %d", n)
 	}
 	if n := count(`SELECT coalesce(sum(n), 0) FROM geo_visits WHERE brand_id=$1`, brandID); n != 3 {
 		t.Fatalf("visits from AIs: %d", n)

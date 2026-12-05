@@ -88,8 +88,17 @@ func TestChatVoiceMessages(t *testing.T) {
 	if c := cardOf(t, page[len(page)-1]); c["token"] != token || c["sec"] != 3.0 {
 		t.Fatalf("the store's page: %v", c)
 	}
+	// only its sides play it (docs/SECURITY_DESIGN.md SEC-7)
+	for _, who := range []*client{newClient(t), other, kitchen} {
+		if st, _, _ := who.raw("/chat-media/" + token); st != 404 {
+			t.Fatalf("the recording to someone else: %d", st)
+		}
+	}
 	req, _ := http.NewRequest("GET", server.URL+"/api/v1/chat-media/"+token, nil)
 	req.Header.Set("Range", "bytes=4-7")
+	for k, v := range owner.cookies {
+		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

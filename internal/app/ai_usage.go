@@ -793,12 +793,12 @@ func (a *App) AICallsCSV(ctx context.Context, f AIUsageFilter) ([]byte, error) {
 		if c.Error != "" {
 			errText += " " + c.Error
 		}
-		_ = w.Write([]string{strconv.FormatInt(c.ID, 10), c.CreatedAt.In(loc).Format("2006-01-02 15:04:05"), merchant, c.BranchName,
+		_ = w.Write(csvRow([]string{strconv.FormatInt(c.ID, 10), c.CreatedAt.In(loc).Format("2006-01-02 15:04:05"), merchant, c.BranchName,
 			c.Feature, c.ActorName, ref, c.Detail, fmt.Sprintf("%d/%d", max(c.Try, 1), c.Attempt), c.Model, c.ServedModel,
 			strconv.FormatInt(c.InputTokens, 10), strconv.FormatInt(c.OutputTokens, 10), strconv.FormatInt(c.CacheRead, 10),
 			strconv.FormatInt(c.CacheWrite, 10), strconv.FormatInt(c.Tokens, 10), cost, strconv.Itoa(c.Millis), c.Status,
 			strings.TrimSpace(errText), c.ResponseID, c.RequestID, c.Source, c.Protocol, c.Endpoint,
-			c.RelayName, c.KeyHint, c.Route, c.CallGroup, ratioText(c.PriceRatio)})
+			c.RelayName, c.KeyHint, c.Route, c.CallGroup, ratioText(c.PriceRatio)}))
 	}
 	w.Flush()
 	return buf.Bytes(), w.Error()
@@ -954,4 +954,18 @@ func (a *App) RelayModels(ctx context.Context) ([]string, error) {
 		list = []string{}
 	}
 	return list, nil
+}
+
+// csvRow keeps a spreadsheet from taking a cell for a formula
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R38): text that starts with = + - @
+// or a tab gets an apostrophe in front; numbers stay numbers.
+func csvRow(cells []string) []string {
+	for i, c := range cells {
+		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+			if _, err := strconv.ParseFloat(c, 64); err != nil {
+				cells[i] = "'" + c
+			}
+		}
+	}
+	return cells
 }

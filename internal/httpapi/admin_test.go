@@ -15,11 +15,17 @@ func adminClient(t *testing.T) *client {
 	return adminLogin(t, "admin-test")
 }
 
-// adminLogin signs in on the platform's own sign-in page.
+// adminLogin signs in on the platform's own sign-in page, with the second
+// step every platform account takes (docs/SECURITY_DESIGN.md SEC-6): the
+// code comes back while OTP_DEV_ECHO is on.
 func adminLogin(t *testing.T, user string) *client {
 	t.Helper()
 	c := newClient(t)
-	c.want(200, "", "POST", "/admin/auth/login", map[string]string{"username": user, "password": "password1"})
+	out := c.want(200, "", "POST", "/admin/auth/login", map[string]string{"username": user, "password": "password1"})
+	if out["step"] == nil {
+		t.Fatalf("a platform sign-in without a second step: %v", out)
+	}
+	c.want(200, "", "POST", "/auth/login/code", map[string]any{"ticket": out["ticket"], "code": out["dev_code"]})
 	return c
 }
 

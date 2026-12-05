@@ -249,6 +249,8 @@ extend({
   'sv.err.STORED_TERMS': ['请店主先在“营销活动”页开通充值送', 'The owner has to turn on top-ups on the Marketing page first'],
   'sv.err.STORED_CAMPAIGN_OVERLAP': ['同一时间只能有一个进行中的充值送活动', 'Only one top-up offer can run at a time'],
   'sv.err.STORED_NO_CAMPAIGN': ['本店现在没有充值送活动', 'The store has no top-up offer now'],
+  'sv.err.OTP_DAILY_LIMIT': ['这个号码今天收到的验证码太多了，明天再试', 'This number has had too many codes today: try again tomorrow'],
+  'sv.err.OTP_STORE_LIMIT': ['本店这一小时发的验证码太多了，请稍后再试', 'The store has sent too many codes this hour: try again later'],
   'sv.err.STORED_TIER_GONE': ['这一档已经下架了，请刷新', 'That tier is gone. Refresh the page.'],
   'sv.err.STORED_TIER_CLOSED': ['这一档不能再充了（首充专享、次数或份数用完）', 'That tier is not available (first top-up only, or its limit is reached)'],
   'sv.err.STORED_AMOUNT': ['金额不对，请选一档或者输入不低于最低金额的数', 'Pick a tier, or an amount at least the minimum'],

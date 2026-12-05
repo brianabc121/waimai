@@ -109,3 +109,33 @@
 | SEC-4 | 无主包裹列表不再带照片（顾客对着单号和外观描述认领）；顾客只能看自己名下包裹、箱子和自己认领的照片，而且只限这家店 | `TestParcelUnknownNoPhotos` |
 
 前端跟着改：入库台预报件多一个“包裹上的唛头”输入框，对不上时提示转了问题件；顾客端包裹到仓后货物类型不能改、无主列表不显示照片；新闻后台普通编辑看不到“投诉”菜单，不能放行的评论显示“需要平台管理员处理”；新错误码都有 12 种语言的提示。
+
+### 第 2 批（低危 22 条，全部修完）
+
+| 编号 | 怎么修的 | 测试 |
+|---|---|---|
+| R5 | 技师工作台“我的今天”不给顾客的任何联系方式（电话、微信、Telegram、LINE、WhatsApp，联系顾客走上门会话）；服务到了待付款或完成，上门地址、门牌、备注、定位也不再给，历史日期查到的都是清过的 | `TestWorkerView`（httpapi） |
+| R6 | 顾客自己预约和估价时清掉员工专用的字段：店员备注、到店直接开单、强行插入、品牌、会员 | `TestGuestBookingDropsStaffFields` |
+| R9 | 店员卖次卡、代充值时给顾客发验证码：同一门店同一号码 60 秒一次（`OTP_WAIT`）、一天 10 次（`OTP_DAILY_LIMIT`），整个门店一小时 60 条（`OTP_STORE_LIMIT`）；顾客念过的码不算；先锁顾客再数，两个同时点也只过一个 | `TestStoreCodeLimits` |
+| R10 | 每用一次次卡都给顾客发站内消息（“你的次卡××用了一次，还剩 N 次”，带门店和单号，不是本人请联系店家） | `TestPricingSampleS46` |
+| R11 | 工作台“我的业绩”一次最多查 62 天，`/work/commission` 按地址限流（每分钟 30 次）。没改成 SQL 先按本人过滤：同一单几个人一起做要按全店分摊，改法要动提成算法，不放在安全批次 | `TestMyCommissionPeriod` |
+| R12 | 选项模板排序一次最多 51 个编号（模板上限 50 加商品备注），多了直接拒绝 | `TestReorderTemplatesBounded` |
+| R17 | 理赔的照片（坏件照片、线下赔付凭证）要有理赔权限才能打开；没有理赔权限的人看集运单时，理赔里不带照片编号 | `TestParcelClaims` |
+| R18 | 公开比价 `/ship` 按地址限流（每分钟 30 次），同样的查询短时缓存（跟页面缓存同一个时长 `PAGE_CACHE_SECONDS`，默认 60 秒，最多存 2000 条） | `TestAnswerCache`（httpapi） |
+| R19 | 国内仓的新增和修改只许店主（`OWNER_ONLY`），页面上非店主不显示“新增仓库”“编辑” | `TestParcelWarehousesOwnersOnly`（httpapi） |
+| R20 | 合作方读面单只按唛头找会员，不按电话和姓名找（否则拍一张写着电话的纸就能反查唛头） | `TestParcelLabelRead` |
+| R25 | 新闻的封面、正文图片、编辑头像只认本站地址 `/api/v1/images/<令牌>` 或本站对象存储 CDN 下的 `<令牌>.jpg`，别的网站的地址就算令牌对也拒绝 | `TestNewsPicturesAreOurs` |
+| R26 | 没登录的阅读只按地址算人（不再带浏览器标识，换 UA 刷不了），一个地址一天最多算 100 篇；转发码的“打开”和阅读分开记，同一地址同一个码一天算一次（同一个家里的人点朋友转来的链接，注册照样记到这个码上）；转发按地址限流（每分钟 10 次），30 天没人打开、没带来注册的转发码每天清理 | `TestNewsReadsByAddress` |
+| R27 | 新闻采集和浏览器推送共用一份完整的“不是公网”地址表（`safeurl.Public`：含 100.64.0.0/10、198.18.0.0/15、文档段、NAT64、6to4、Teredo 等）；连不上时对外只说“the address cannot be reached”，不回显内网解析结果 | `TestPublic`（safeurl）、`TestPushEndpointOK` |
+| R28 | 改评论开关要能改这篇稿子（作者本人或复核编辑），否则 `NEWS_NOT_YOURS`；敏感稿不能设成直接开放 | `TestNewsCommentSwitch` |
+| R29 | 同一篇稿子同一种语言的翻译同时只放一路去问模型（singleflight），其余的等它的结果 | `TestNewsTranslateOnce` |
+| R32 | 个人招聘的暂停按权重算：会话里拉黑算 1，举报按举报本身的权重（没下过单的号 0.5、常被驳回的更低），同一人只算最重的一次，合计到 2 才暂停；两个新号各举报一次不够 | `TestPersonHiringStopsAndReports` |
+| R33 | 被平台停用招聘的个人（和商家）、注销了的个人，职位详情只给已经投过递的人看，别人 `JOB_NOT_FOUND`，给搜索引擎的页面返回 410 | `TestPersonHiringStopsAndReports` |
+| R34 | 商家后台“AI 助手来过”的读取次数只认 AI 公布的地址（ChatGPT-User、Claude-User、Perplexity-User、DuckAssistBot、MistralAI-User 的官方地址表，api 启动时和每天读一次），别的地址冒名的只算进平台总数；从 AI 来的访问同一地址同一 AI 每店每天算一次；每店每天读取和访问各最多算 500 | `TestGeoTally`、`TestGeoCounting`（httpapi） |
+| R35 | 个人职位正文写了“住家、包住、包吃住、管吃住、live-in”等词，不勾“住家”也一样先审 | `TestPersonJobPost` |
+| R36 | 退出登录时清掉本机存的预约姓名 | 前端，代码审过 |
+| R37 | 查顾客次卡改成 `POST …/pack-lookup`，手机号放在请求体里，不进访问日志 | `TestPackLookupByBody`（httpapi） |
+| R38 | 余额流水、Token 用量导出的 CSV，以 `= + - @`、制表符、回车开头而且不是数字的单元格前面加 `'` | `TestCSVRowNoFormulas`、`web/tests/csv.test.mjs` |
+| R39 | 语言菜单拼地址前去掉多余的前导斜杠（`/th//evil.com` 选“自动”跳到 `/evil.com`，还在本站） | 前端，代码审过 |
+
+不涉及金额计算和记账：R9 只是在发验证码前多一道频率检查，R10 只是用卡时多发一条消息，都没有改凭证、账户和金额；`make balance-check` 照跑，见 PR。

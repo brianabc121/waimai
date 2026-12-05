@@ -109,6 +109,20 @@ func TestRiderChat(t *testing.T) {
 	if f.Mime != "image/jpeg" || f.Size == 0 {
 		t.Fatalf("file: %+v", f)
 	}
+	// the file opens for the sides only (docs/SECURITY_DESIGN.md SEC-7)
+	owner := userByLogin(t, s.ownerName)
+	for name, fv := range map[string]app.FileViewer{"customer": {CustomerID: customer}, "rider": {Staff: &app.User{ID: s.rider1}},
+		"store": {Staff: owner}, "platform": {Platform: true}} {
+		if _, err := a.OpenRiderMediaFor(ctx, token, fv); err != nil {
+			t.Fatalf("%s opens the rider's picture: %v", name, err)
+		}
+	}
+	for name, fv := range map[string]app.FileViewer{"another customer": {CustomerID: customer + 999},
+		"another rider": {Staff: &app.User{ID: s.rider2}}, "nobody": {}} {
+		if _, err := a.OpenRiderMediaFor(ctx, token, fv); err == nil {
+			t.Fatalf("%s opens the rider's picture", name)
+		}
+	}
 	v, err = a.RiderChat(ctx, cu, o.ID, m.ID)
 	noErr(t, err)
 	if v.Unread != 2 || len(v.Messages) != 2 || v.Messages[0].ID != q.ID || v.PeerReadID != pic.ID {

@@ -579,3 +579,41 @@ func TestRevokedTopupCouponStaysVoid(t *testing.T) {
 	checked(t, "rejected", o.ID)
 	walletClean(t)
 }
+
+// docs/SECURITY_REVIEW_NEW_MODULES.md R9: a store texts a number a code to
+// top it up at most once a minute and 10 times a day, and 60 codes an hour
+// to all numbers.
+func TestStoreCodeLimits(t *testing.T) {
+	s := newStoredStore(t)
+	ctx, a := context.Background(), testApp
+	_, phone := customer(t)
+	start := func(phone string) (*app.TopupStarted, error) {
+		return a.StartStaffTopup(ctx, s.branchID, app.TopupInput{TierID: s.big, Phone: phone}, s.staff)
+	}
+	first, err := start(phone)
+	noErr(t, err)
+	_, err = start(phone)
+	wantCode(t, err, "OTP_WAIT")
+	age := func() {
+		t.Helper()
+		_, err := a.DB.Exec(ctx, `UPDATE wallet_verifications SET created_at = created_at - interval '2 minutes' WHERE phone=$1`, phone)
+		noErr(t, err)
+	}
+	for range 9 {
+		age()
+		_, err = start(phone)
+		noErr(t, err)
+	}
+	age()
+	_, err = start(phone)
+	wantCode(t, err, "OTP_DAILY_LIMIT")
+
+	// the store's hour: 50 more codes to other numbers make 60
+	_, err = a.DB.Exec(ctx, `INSERT INTO wallet_verifications (phone, purpose, code_hash, expires_at, topup_id)
+		SELECT '+6399900' || lpad(g::text, 5, '0'), purpose, code_hash, expires_at, topup_id FROM wallet_verifications, generate_series(1, 50) g
+		WHERE id=$1`, first.Verify.ID)
+	noErr(t, err)
+	_, other := customer(t)
+	_, err = start(other)
+	wantCode(t, err, "OTP_STORE_LIMIT")
+}

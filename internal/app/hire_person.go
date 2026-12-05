@@ -175,22 +175,27 @@ func errPersonHireOff(until time.Time) *Error {
 	return e
 }
 
-// personPaused: two or more applicants blocked the person in a conversation
-// or reported one of their jobs in the last 30 days, since the platform last
-// looked at their jobs (§7.4): no new job until it has. What came before a
-// look was dealt with; it does not add to what comes after.
+// personPaused: applicants blocked the person in a conversation or reported
+// one of their jobs in the last 30 days, since the platform last looked at
+// their jobs (§7.4), weighing 2 or more: no new job until it has. A block
+// in a conversation of an application weighs 1; a report what the report
+// weighs (half for an account that never had an order, less for one whose
+// reports are mostly turned down), so that two new accounts cannot pause a
+// person (docs/SECURITY_REVIEW_NEW_MODULES.md R32). One person counts once,
+// at their heaviest. What came before a look was dealt with; it does not add
+// to what comes after.
 func personPaused(ctx context.Context, q Querier, customerID int64) (bool, error) {
 	var paused bool
 	err := q.QueryRow(ctx, `WITH since AS (
 			SELECT greatest(now() - interval '30 days', coalesce(max(c.closed_at), '-infinity')) AS at FROM moderation_cases c
 				WHERE c.customer_id = $1 AND c.target_kind = 'job' AND c.status = 'closed' AND c.closed_by IS NOT NULL),
 		w AS (
-			SELECT t.customer_id AS who FROM deal_threads t, since
+			SELECT t.customer_id AS who, 1.0::float8 AS weight FROM deal_threads t, since
 				WHERE t.seller_id = $1 AND t.kind = 'application' AND t.customer_blocked_at > since.at
 			UNION ALL
-			SELECT r.customer_id FROM content_reports r JOIN hire_posts j ON j.id = r.target_id, since
+			SELECT r.customer_id, r.weight::float8 FROM content_reports r JOIN hire_posts j ON j.id = r.target_id, since
 				WHERE r.target_kind = 'job' AND j.customer_id = $1 AND r.created_at > since.at)
-		SELECT count(DISTINCT who) >= 2 FROM w`, customerID).Scan(&paused)
+		SELECT coalesce(sum(m), 0) >= 2 FROM (SELECT max(weight) AS m FROM w GROUP BY who) x`, customerID).Scan(&paused)
 	return paused, err
 }
 

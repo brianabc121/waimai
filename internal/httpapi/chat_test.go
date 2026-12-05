@@ -249,7 +249,7 @@ func TestChatOverHTTP(t *testing.T) {
 		t.Fatalf("search in messages: %v", got)
 	}
 	threadID := int64(chat["thread_id"].(float64))
-	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", threadID), nil)
+	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", threadID), nil)
 	msgs := list(ac, "messages")
 	if len(msgs) != 2 || msgs[0].(map[string]any)["sender"] != "customer" || msgs[1].(map[string]any)["staff"] != "O" || ac["store_name"] != "H" {
 		t.Fatalf("admin chat: %v", ac)
@@ -258,6 +258,16 @@ func TestChatOverHTTP(t *testing.T) {
 	if err := a.DB.QueryRow(context.Background(), `SELECT count(*) FROM admin_audit_logs WHERE action='chat.view' AND target_id=$1`, threadID).Scan(&views); err != nil || views != 1 {
 		t.Fatalf("audit of viewing: %d %v", views, err)
 	}
+	// the platform said why, on its "查看记录" page; its read-only view of
+	// the store asks the same (docs/SECURITY_DESIGN.md SEC-8)
+	if l := list(admin.want(200, "", "GET", fmt.Sprintf("/admin/view-logs?kind=store_chat&target_id=%d", threadID), nil), "logs"); len(l) != 1 ||
+		l[0].(map[string]any)["reason"] != "report" || l[0].(map[string]any)["store"] != "H" {
+		t.Fatalf("the note of viewing: %v", l)
+	}
+	admin.want(400, "VIEW_REASON", "GET", fmt.Sprintf("/merchant/branches/%s/chats/%d", bid, custID), nil)
+	admin.want(400, "VIEW_REASON", "GET", fmt.Sprintf("/merchant/branches/%s/chats/%d?reason=other", bid, custID), nil)
+	admin.want(200, "", "GET", fmt.Sprintf("/merchant/branches/%s/chats/%d?reason=other&note=complaint", bid, custID), nil)
+	owner.want(401, "UNAUTHENTICATED", "GET", "/admin/view-logs", nil)
 
 	// the platform can stop a customer and close a store's chat
 	admin.want(200, "", "POST", fmt.Sprintf("/admin/chat-customers/%d/mute", custID), map[string]any{"muted": true})
@@ -366,12 +376,22 @@ func TestChatCards(t *testing.T) {
 	if why := card(t, cIM, bIM, map[string]any{"t": "image", "token": token}, 0); why != "" {
 		t.Fatalf("the picture: %q", why)
 	}
-	req, _ := http.NewRequest("GET", server.URL+"/api/v1/chat-images/"+token, nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/jpeg" {
-		t.Fatalf("the picture is served: %v %v", resp, err)
+	// the two sides and the platform open the picture; its address alone
+	// opens nothing, nor does it for another customer or the kitchen
+	// (docs/SECURITY_DESIGN.md SEC-7)
+	for _, who := range []*client{cust, owner, cashier, admin} {
+		if st, h, _ := who.raw("/chat-images/" + token); st != 200 || h.Get("Content-Type") != "image/jpeg" {
+			t.Fatalf("the picture is served to its sides: %d %v", st, h)
+		}
+		if _, _, cache := noFollow(t, who, "/chat-images/"+token); cache != "private, no-store" {
+			t.Fatalf("the picture stays out of shared caches: %q", cache)
+		}
 	}
-	resp.Body.Close()
+	for _, who := range []*client{newClient(t), other, kitchen} {
+		if st, _, _ := who.raw("/chat-images/" + token); st != 404 {
+			t.Fatalf("the picture to someone else: %d", st)
+		}
+	}
 	row := list(owner.want(200, "", "GET", "/merchant/branches/"+bid+"/chats", nil), "chats")[0].(map[string]any)
 	if row["last_kind"] != "image" || row["last_text"] != "" {
 		t.Fatalf("the list says a picture came: %v", row)
@@ -408,7 +428,8 @@ func TestChatCards(t *testing.T) {
 	if o := list(sc, "orders"); len(o) != 1 || o[0].(map[string]any)["token"] != nil {
 		t.Fatalf("the store sees the order without the customer's link: %v", o)
 	}
-	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", int64(chat["thread_id"].(float64))), nil)
+	admin.want(400, "VIEW_REASON", "GET", fmt.Sprintf("/admin/chats/%d", int64(chat["thread_id"].(float64))), nil)
+	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", int64(chat["thread_id"].(float64))), nil)
 	msgs := list(ac, "messages")
 	if len(msgs) != 3 || msgs[0].(map[string]any)["body"] != "/api/v1/chat-images/"+token || msgs[2].(map[string]any)["order_no"] == "" {
 		t.Fatalf("the platform sees the picture and the order: %v", msgs)
@@ -611,7 +632,7 @@ func TestChatAlerts(t *testing.T) {
 		t.Fatalf("reported conversations: %v", l)
 	}
 	tid := int64(rows[0].(map[string]any)["id"].(float64))
-	if r := list(admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", tid), nil), "report_list"); len(r) != 2 || r[0].(map[string]any)["reported_by"] != "store" {
+	if r := list(admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", tid), nil), "report_list"); len(r) != 2 || r[0].(map[string]any)["reported_by"] != "store" {
 		t.Fatalf("the reports: %v", r)
 	}
 	var storeReports int

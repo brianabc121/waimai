@@ -52,6 +52,8 @@ export async function customerLogout(): Promise<boolean> {
   }
   Object.assign(customer, { loaded: true, verified: false, phone: '' })
   signedIn('') // the drafts and the chats kept on this device go too
+  // the name the last booking was made in: the next person on a shared device must not see it (review R36)
+  try { localStorage.removeItem('book-name') } catch { /* private window */ }
   return true
 }
 
