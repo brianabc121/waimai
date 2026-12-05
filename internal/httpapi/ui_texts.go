@@ -77,6 +77,6 @@ func (s *Server) importUITexts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	e, err := app.ReadUITextsSheet(c.Param("lang"), body)
+	e, err := s.App.ReadUITextsSheet(c, c.Param("lang"), body)
 	reply(c, gin.H{"edits": e}, err)
 }

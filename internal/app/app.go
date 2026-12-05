@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/brianabc121/waimai/internal/config"
+	"github.com/brianabc121/waimai/internal/media"
 )
 
 // NotifyChannel is the PostgreSQL NOTIFY channel used for refresh hints.
@@ -52,7 +53,10 @@ type App struct {
 	DB     *pgxpool.Pool
 	Secret []byte
 	// vault seals the stored sensitive data with DATA_KEY (vault.go)
-	vault      *vault
+	vault *vault
+	// media runs ffmpeg and reads uploaded spreadsheets: in the media
+	// container when MEDIA_URL is set (docs/SECURITY_DESIGN.md Q18)
+	media      media.Worker
 	SMS        SMSSender // read with smsSender()
 	OTPDevEcho bool
 	// Push delivers reminders to riders, by device platform (android, ios,
@@ -148,7 +152,7 @@ func (a *App) forCustomer(b *Branch) *Branch {
 // the secret until UseDataKey sets DATA_KEY.
 func New(pool *pgxpool.Pool, secret string) *App {
 	a := &App{DB: pool, Secret: []byte(secret), SMS: LogSMS{}, mu: &sync.RWMutex{}, fixed: &sysFixCache{},
-		relayRT: newRelayRuntime()}
+		relayRT: newRelayRuntime(), media: media.Local{}}
 	a.UseDataKey("", "")
 	return a
 }

@@ -47,20 +47,32 @@
 </table>
 <p>点“下班”、退出登录，或连续 12 小时没有下班时，位置采集自动停止。不上班时我们不采集位置。位置只有本门店的店主、店长、收银能看到；顾客只能看到自己那一单配送途中的位置。</p>
 
-<h2>3. 我们使用的第三方服务</h2>
+<h2>3. 聊天怎么保护</h2>
+<p>这一节说的是你和店铺、骑手、平台客服以及其他用户（二手、招聘、粉丝群）之间的消息，包括文字、图片、语音、视频、位置和卡片。</p>
+<ul>
+<li><b>传输加密</b>：你的手机或电脑和我们服务器之间全部走 HTTPS（TLS 1.2 以上），浏览器会被要求以后也只用 HTTPS 访问。</li>
+<li><b>存储加密</b>：消息内容、聊天里的图片语音视频、位置、收货地址的门口照片，在服务器上都是加密以后才保存的（AES-256-GCM）。钥匙每个月换一把，主密钥和数据库、备份分开保管，只拿到数据库或备份的人看不到聊天内容。</li>
+<li><b>谁能看</b>：聊天的双方；和店铺聊天时，这家店负责消息的员工；平台客服的会话，平台客服人员。聊天里的图片、语音和视频要聊天里的人登录以后才能打开，链接转给别人打不开。平台员工平时看不到你和店铺、骑手的聊天，只有处理举报、投诉或纠纷时才能打开，打开前要填原因，每次打开都有记录，异常的会提醒负责人；平台员工登录要两步验证。</li>
+<li><b>保存多久</b>：聊天保存到那个月结束后 180 天（售后和纠纷常在几个月后才发生），到期销毁那个月的钥匙，之后连备份里的这些消息也读不出来。被举报或者正在处理纠纷的消息另外保存，处理完 90 天后销毁。撤回的消息 30 天后清空内容。</li>
+<li><b>什么时候交给 AI 或翻译服务</b>：店铺或平台客服打开了“消息助手”时，你发的消息会交给大模型，用来回答你、把你的需求整理给店员，助手也会记住你的口味偏好这类信息（加密保存，最长 180 天）；你点“翻译”时，那一条消息会交给翻译服务。发给大模型之前，手机号、邮箱、证件号、地址和联系人名字会换成占位符；我们只用官方接口或书面承诺不保存、不再利用数据的服务商。消息助手每次调用的记录加密保存 7 天后清除。</li>
+<li><b>为什么不是端到端加密</b>：端到端加密（像 WhatsApp 个人聊天那样）意味着连服务器也读不到内容。和店铺、客服的聊天需要几位店员轮流接待、消息助手帮忙回答、出了纠纷要能查证，所以业内的商家聊天（例如由服务商托管的 WhatsApp 商业对话）也不是端到端加密的。我们用的是“传输加密 + 存储加密 + 查看留痕”。要说明的是：钥匙在我们的服务器上，如果服务器本身被完全攻破，加密挡不住，我们靠及时更新、权限隔离和监控来防范。</li>
+</ul>
+
+<h2>4. 我们使用的第三方服务</h2>
 <ul>
 <li>Google 地图：显示地图和搜索地址时，你的浏览器会直接访问 Google。门店启用了推荐路线时，骑手出发那一刻，我们的服务器会把店铺位置和这一趟各个送餐点的经纬度发给 Google 计算路线，不包含姓名、电话和地址文字。</li>
 <li>Firebase Cloud Messaging（Google）和各浏览器厂商的推送服务：传递推送提醒。提醒内容只有单号和地址。</li>
 <li>短信服务商 <span class="todo">填写你用的服务商，例如 Twilio</span>：发送验证码和订单状态短信，会收到你的手机号和短信内容。</li>
+<li>大模型服务（消息助手、读快递面单等，经 <span class="todo">填写中转服务商，没有就删掉“经……”</span> 到 <span class="todo">填写模型厂商，例如 Anthropic</span>）和翻译服务（<span class="todo">例如 Google 翻译</span>）：只在第 3 节说的情况下收到内容，个人信息先换成占位符。</li>
 <li>服务器托管 <span class="todo">填写托管商和所在地区</span>。</li>
 </ul>
 <p>我们不出售个人信息，不用于广告。</p>
 
-<h2>4. 你的权利</h2>
+<h2>5. 你的权利</h2>
 <p>你可以联系我们查询、更正或删除你的个人信息，或撤回同意。员工可以在手机的系统设置里随时关闭定位和通知权限；关闭后仍可使用工作台，但门店看不到你的位置，也收不到锁屏提醒。法律要求保存的记录（例如交易记录）在保存期满前不能删除。</p>
 
-<h2>5. 安全和变更</h2>
-<p>数据通过 HTTPS 传输，密码经过单向加密保存。本政策有变化时，我们会更新本页并修改生效日期。</p>
+<h2>6. 安全和变更</h2>
+<p>数据通过 HTTPS 传输，密码经过单向加密保存，聊天等敏感内容加密保存（第 3 节）。顾客上传的语音、视频和商家上传的表格在一个没有数据库、没有密钥、不能上网的独立环境里处理。本政策有变化时，我们会更新本页并修改生效日期。</p>
 
 <hr />
 
@@ -83,14 +95,25 @@
 </ul>
 <p>Positions are visible only to the owner, managers and cashiers of your store; a customer sees only the rider of their own order while it is on the way.</p>
 
-<h2>3. Third parties</h2>
-<p>Google Maps (your browser contacts Google when a map or address search is shown; where planned routes are turned on, our server sends Google the coordinates of the store and of the drops of a rider's trip when the rider leaves, without names, phone numbers or address text); Firebase Cloud Messaging and browser vendors' push services (reminders carry only an order number and address); the SMS provider <span class="todo">name</span> (receives phone numbers and message text); hosting by <span class="todo">provider and region</span>. We do not sell personal data or use it for advertising.</p>
+<h2>3. How your chats are protected</h2>
+<p>This covers your messages with stores, riders, our support and other users (second-hand, jobs, fan groups): words, pictures, voice, video, places and cards.</p>
+<ul>
+<li><b>In transit</b>: everything between your phone or computer and our servers goes over HTTPS (TLS 1.2 or later), and browsers are told to use nothing else.</li>
+<li><b>At rest</b>: message text, the pictures, voice messages and videos of chats, places and the door photos of delivery addresses are encrypted before they are stored (AES-256-GCM). The key changes every month, and the master key is kept apart from the database and its backups: someone with only the database or a backup cannot read the chats.</li>
+<li><b>Who can read them</b>: the people in the chat; in a chat with a store, the store's staff who handle messages; in a chat with our support, our support staff. Pictures, voice messages and videos open only for the people in the chat, signed in; a forwarded link does not open them. Our staff do not see your chats with stores and riders, except to handle a report, complaint or dispute: they must give a reason first, every opening is recorded, and unusual ones alert a supervisor. Our staff sign in with two-step verification.</li>
+<li><b>How long</b>: chats are kept until 180 days after the end of their month (after-sales questions and disputes often come months later); then that month's key is destroyed, and the messages cannot be read even from a backup. Messages under a report or dispute are kept apart and destroyed 90 days after it is settled. The content of an unsent (recalled) message is erased after 30 days.</li>
+<li><b>When an AI or a translation service sees them</b>: where a store or our support turns on the message assistant, your messages go to a large language model that answers you and sums up your request for the staff; it also remembers preferences such as your usual order (encrypted, at most 180 days). When you tap "Translate", that message goes to a translation service. Before anything goes to a model, phone numbers, emails, ID numbers, addresses and contact names are replaced with placeholders, and we only use the makers' own services or providers who have agreed in writing not to keep or reuse the data. The assistant's records of each call are kept encrypted for 7 days.</li>
+<li><b>Why not end-to-end encryption</b>: end-to-end encryption (as in WhatsApp's personal chats) means that not even the server can read a message. Chats with a store or with support are answered by several staff in turn, helped by the assistant, and must be checkable in a dispute, which is why business messaging in the industry (WhatsApp business conversations handled by a provider, for example) is not end-to-end encrypted either. We use encryption in transit, encryption at rest and a record of every look instead. To be plain: the keys are on our servers, so encryption would not stop someone who took over a server completely; against that we rely on prompt updates, separation of rights and monitoring.</li>
+</ul>
 
-<h2>4. Your rights</h2>
+<h2>4. Third parties</h2>
+<p>Google Maps (your browser contacts Google when a map or address search is shown; where planned routes are turned on, our server sends Google the coordinates of the store and of the drops of a rider's trip when the rider leaves, without names, phone numbers or address text); Firebase Cloud Messaging and browser vendors' push services (reminders carry only an order number and address); the SMS provider <span class="todo">name</span> (receives phone numbers and message text); large language model and translation services (<span class="todo">relay, model maker, translation service</span>), only as section 3 says and with personal details replaced by placeholders; hosting by <span class="todo">provider and region</span>. We do not sell personal data or use it for advertising.</p>
+
+<h2>5. Your rights</h2>
 <p>Contact us to access, correct or delete your personal data or to withdraw consent. Staff can turn off location and notification permissions in the phone's settings at any time; the workbench keeps working, but the store will not see your position and you will not get reminders on a locked screen. Records the law requires us to keep cannot be deleted before that period ends.</p>
 
-<h2>5. Security and changes</h2>
-<p>Data travels over HTTPS and passwords are stored hashed. When this policy changes we update this page and its effective date.</p>
+<h2>6. Security and changes</h2>
+<p>Data travels over HTTPS, passwords are stored hashed, and chats and other sensitive content are stored encrypted (section 3). Voice messages and videos customers upload and spreadsheets stores upload are processed apart, where there is no database, no key and no internet. When this policy changes we update this page and its effective date.</p>
 </main>
 </body>
 </html>

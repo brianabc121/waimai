@@ -257,14 +257,12 @@ func UITextsSheet(lang string, rows []UIRow) ([]byte, error) {
 
 // ReadUITextsSheet reads a spreadsheet written by UITextsSheet back: the key
 // column and the column headed with the language.
-func ReadUITextsSheet(lang string, content []byte) ([]UIEdit, error) {
-	f, err := excelize.OpenReader(bytes.NewReader(content), excelize.Options{UnzipSizeLimit: 64 << 20, UnzipXMLSizeLimit: 32 << 20})
+func (a *App) ReadUITextsSheet(ctx context.Context, lang string, content []byte) ([]UIEdit, error) {
+	rows, err := a.sheetRows(ctx, content, false)
 	if err != nil {
-		return nil, ErrValidation("this is not an .xlsx file")
+		return nil, err
 	}
-	defer f.Close()
-	rows, err := f.GetRows(f.GetSheetName(0))
-	if err != nil || len(rows) == 0 {
+	if len(rows) == 0 {
 		return nil, ErrValidation("the sheet is empty")
 	}
 	kc, lc := -1, -1

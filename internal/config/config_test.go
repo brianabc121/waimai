@@ -93,7 +93,7 @@ func TestProductionProblems(t *testing.T) {
 		CookieSecure: true, DatabaseURL: "postgres://waimai:pw@postgres:5432/waimai?sslmode=disable",
 		ListenDatabaseURL: "postgres://waimai:pw@postgres:5432/waimai", MigrateDatabaseURL: "host=/var/run/postgresql dbname=waimai",
 		SMSWebhookURL: "https://sms.example.com/send", LiveKitURL: "wss://order.example.com", S3Endpoint: "http://minio:9000",
-		GoogleMapsKey: "AIzaSyExample", AIRelayBaseURL: "http://10.0.0.5:3000",
+		GoogleMapsKey: "AIzaSyExample", AIRelayBaseURL: "http://10.0.0.5:3000", MediaURL: "http://media:8090",
 	}
 	if p := good.ProductionProblems(); len(p) != 0 {
 		t.Fatalf("a sound setup: %v", p)
@@ -107,6 +107,7 @@ func TestProductionProblems(t *testing.T) {
 		"data key is secret": func(c *Config) { c.DataKey = c.AppSecret },
 		"old data key same":  func(c *Config) { c.DataKeyOld = c.DataKey },
 		"cookies":            func(c *Config) { c.CookieSecure = false },
+		"no media container": func(c *Config) { c.MediaURL = "" },
 		"codes echoed":       func(c *Config) { c.OTPDevEcho = true },
 		"news from inside":   func(c *Config) { c.NewsFetchLocal = true },
 		"AIs from inside":    func(c *Config) { c.GeoTrustLocal = true },

@@ -376,7 +376,7 @@ func (a *App) AdminUploadSticker(ctx context.Context, actor AdminActor, in Stick
 	} else {
 		in.PackID = 0
 	}
-	m, err := makeStickerMedia(ctx, in.Kind, body, 0)
+	m, err := a.makeStickerMedia(ctx, in.Kind, body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -670,7 +670,7 @@ func (a *App) AdminEditSticker(ctx context.Context, actor AdminActor, id int64, 
 		if err != nil {
 			return nil, err
 		}
-		if still, err = makeStickerMedia(ctx, "gif", orig, ms); err != nil {
+		if still, err = a.makeStickerMedia(ctx, "gif", orig, ms); err != nil {
 			return nil, err
 		}
 		if len(still.Problems) > 0 {
