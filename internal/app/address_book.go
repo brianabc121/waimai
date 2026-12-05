@@ -58,7 +58,7 @@ type BookAddress struct {
 	Reports int `json:"reports"`
 	// Public: what customers are offered (see publicBook).
 	Public bool `json:"public"`
-	// Confirmed: who said the point is right ('' nobody, customer, rider);
+	// Confirmed: 'rider' when a rider found the place there, '' otherwise;
 	// Drops: deliveries a rider handed over at the point
 	// (docs/MANUAL_ADDRESS_DESIGN.md §11.3).
 	Confirmed   string     `json:"confirmed"`

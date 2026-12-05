@@ -19,8 +19,8 @@ interface Addr {
   created_at: string; updated_at: string; last_used_at: string
   // customers had orders delivered here; held after three reports; reports not checked; public: offered to customers
   customers: number; google_at: string | null; held: boolean; reports: number; public: boolean
-  // who said the point is right, and how often a rider handed food over there (docs/MANUAL_ADDRESS_DESIGN.md §11.3)
-  confirmed?: '' | 'customer' | 'rider'; drops?: number
+  // a rider found the place there, and how often a rider handed food over there (docs/MANUAL_ADDRESS_DESIGN.md §11.3)
+  confirmed?: '' | 'rider'; drops?: number
 }
 interface Report { id: number; reason: string; note: string; lat: number | null; lng: number | null; status: 'open' | 'done'; created_at: string }
 const SIZE = 20

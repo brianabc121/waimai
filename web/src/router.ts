@@ -45,8 +45,6 @@ export const router = createRouter({
     { path: '/s/:slug/checkout', component: () => import('./views/NotFound.vue'), beforeEnter: to => oldStoreLink(to.params.slug as string, to.query, true) },
     { path: '/orders', component: () => import('./views/CustomerOrders.vue') },
     { path: '/o/:token', component: () => import('./views/OrderView.vue'), props: true },
-    // a store asks the customer where to deliver (docs/MANUAL_ADDRESS_DESIGN.md §7)
-    { path: '/l/:token', component: () => import('./views/PlaceRequestView.vue'), props: true },
     // one store post with every comment (docs/FEED_PLAZA_DESIGN.md §6.2)
     { path: '/p/:id', component: () => import('./views/feed/PostDetail.vue'), props: true },
     { path: '/plaza', component: () => import('./views/plaza/PlazaHome.vue') },

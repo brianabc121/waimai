@@ -3,7 +3,7 @@ const path = require('path')
 const { mkdirSync } = require('fs')
 const { execFileSync } = require('child_process')
 const { chromium } = require('playwright')
-const names = ['flow', 'new-address', 'send-link', 'customer-link', 'confirmed', 'paste', 'map-left', 'unsure-rider', 'dropdown']
+const names = ['flow', 'new-address', 'send-picture', '', '', 'paste', 'map-left', 'unsure-rider', 'dropdown']
 const widths = { 1: 1560, 3: 1720, 4: 1400, 6: 1720, 8: 1720 }
 const only = process.argv.slice(2).map(Number)
 const out = process.env.OUT || path.resolve(__dirname, '../manual-address-screens')
@@ -12,7 +12,7 @@ mkdirSync(out, { recursive: true })
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport: { width: 1300, height: 400 }, deviceScaleFactor: Number(process.env.DSF || 2) })
   for (let i = 1; i <= names.length; i++) {
-    if (only.length && !only.includes(i)) continue
+    if (!names[i - 1] || (only.length && !only.includes(i))) continue
     await page.setViewportSize({ width: widths[i] || 1300, height: 400 })
     await page.goto('file://' + path.join(__dirname, 'index.html') + '?s=' + i)
     await page.evaluate(() => document.fonts.ready)

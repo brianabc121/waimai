@@ -276,6 +276,11 @@ export async function checkGoogle(key: string): Promise<GoogleCheck> {
 export const googleMapsLink = (lat: number, lng: number, placeId?: string) =>
   `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` + (placeId ? `&query_place_id=${encodeURIComponent(placeId)}` : '')
 
+// streetViewLink opens Google Maps' street view at a point (where Google has one
+// near): staff look at the door and can send the customer a screenshot of it.
+export const streetViewLink = (lat: number, lng: number) =>
+  `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`
+
 export function createMap(key: string, el: HTMLElement, view: View, ev: MapEvents): Promise<MapAdapter> {
   return key === 'stub' ? Promise.resolve(stubMap(el, view, ev)) : googleMap(key, el, view, ev)
 }

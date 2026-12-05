@@ -4,14 +4,13 @@ import { contains, dist, plane, type LatLng } from './geo'
 import type { Zone } from './types'
 
 // Who put the pin where it is (PinSources on the server).
-export type PinSource = '' | 'mine' | 'book' | 'store' | 'google' | 'paste' | 'chat' | 'link' | 'staff' | 'rider'
+export type PinSource = '' | 'mine' | 'book' | 'store' | 'google' | 'paste' | 'chat' | 'staff' | 'rider'
 
 // pinTag: the mark a pin carries, and whether it is to be trusted (§9):
-// the customer or the rider said so (green); somebody's guess (yellow); an
+// the customer sent it or the rider stood there (green); somebody's guess (yellow); an
 // address used before says nothing more than that (no mark).
 export function pinTag(s: string | undefined): { key: string; tone: 'ok' | 'warn' } | null {
   switch (s) {
-    case 'link': return { key: 'mad.pin.link', tone: 'ok' }
     case 'rider': return { key: 'mad.pin.rider', tone: 'ok' }
     case 'paste': case 'chat': return { key: 'mad.pin.sent', tone: 'ok' }
     case 'google': return { key: 'mad.pin.google', tone: 'warn' }

@@ -186,7 +186,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 					OR addr_key(a.address_line) LIKE '%' || addr_key($2) || '%')
 			) x WHERE addr_key(line) <> '' AND ($2 <> '' OR mine)
 			ORDER BY addr_key(line), mine DESC, (lat IS NOT NULL) DESC, at DESC
-		) y ORDER BY mine DESC, pin IN ('link', 'rider') DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
+		) y ORDER BY mine DESC, pin = 'rider' DESC, at DESC LIMIT 12`, branchID, q, phone, brandID, like(q))
 	if err != nil {
 		return nil, err
 	}
@@ -239,10 +239,7 @@ func (a *App) deskAddresses(ctx context.Context, branchID, brandID int64, q, pho
 			seen[x.key] = true
 			lat, lng := x.Lat, x.Lng
 			pin := "book"
-			switch x.Confirmed {
-			case "customer":
-				pin = "link"
-			case "rider":
+			if x.Confirmed == "rider" {
 				pin = "rider"
 			}
 			out = append(out, AddressHint{Line: x.Line, Lat: &lat, Lng: &lng, Kind: "book", PlaceName: x.PlaceName, PlaceID: x.PlaceID,

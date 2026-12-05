@@ -388,13 +388,10 @@ type StaffOrderInput struct {
 	// ExpectedTotal is the amount the staff member saw; another amount means
 	// prices or the discount changed meanwhile.
 	ExpectedTotal *int64 `json:"expected_total"`
-	// PinUnsure: staff could not ask the customer where; the rider calls
-	// first, and the confirmation carries a link to put the pin right
+	// PinUnsure: staff were not sure of the place; the rider calls first,
+	// and where the rider delivers puts the pin right
 	// (docs/MANUAL_ADDRESS_DESIGN.md §10). Deliveries with a pin only.
 	PinUnsure bool `json:"pin_unsure"`
-	// PlaceRequestID is the location link sent to the customer (§7):
-	// placing the order hangs it on the order.
-	PlaceRequestID int64 `json:"place_request_id"`
 }
 
 // HasAdjust says whether the order comes with a discount at checkout.
@@ -486,9 +483,6 @@ type StaffOrder struct {
 	Order       *Order  `json:"order"`
 	Member      *Member `json:"member"`
 	AccessToken string  `json:"access_token"`
-	// PlaceToken is the location link made for an order whose place staff
-	// were not sure of (/l/<token>); '' otherwise.
-	PlaceToken string `json:"place_token,omitempty"`
 }
 
 type staffPlaced struct {
@@ -509,7 +503,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 		return nil, err
 	}
 	var orderID, memberID int64
-	var token, placeToken string
+	var token string
 	err := a.inTx(ctx, func(tx pgx.Tx) error {
 		b, err := scanBranch(tx.QueryRow(ctx, `SELECT `+branchCols+` FROM branches WHERE id=$1`, branchID))
 		if err != nil {
@@ -648,12 +642,6 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 			if err := rememberAddress(ctx, tx, b, m.AddressLine, m.PlaceName, m.PlaceID, lat, lng); err != nil {
 				return err
 			}
-			// the location link the customer was sent, or one for the confirmation (§7, §10)
-			if lat != nil {
-				if placeToken, err = hangPlaceRequest(ctx, tx, b.ID, brand.ID, actor.ID, orderID, phone, in.PlaceRequestID, pinUnsure); err != nil {
-					return err
-				}
-			}
 		}
 		if t.PromotionID != 0 {
 			if err := claimPromotion(ctx, tx, b.ID, t.PromotionID, orderID, phone, t.PromotionDiscount); err != nil {
@@ -725,7 +713,7 @@ func (a *App) PlaceStaffOrder(ctx context.Context, branchID int64, actor Actor, 
 	if err != nil && err != ErrNotFound {
 		return nil, err
 	}
-	return &StaffOrder{Order: o, Member: m, AccessToken: token, PlaceToken: placeToken}, nil
+	return &StaffOrder{Order: o, Member: m, AccessToken: token}, nil
 }
 
 // memberBrand is the brand members are looked up and numbered in: brandID

@@ -45,8 +45,6 @@ const props = defineProps<{
   resting?: boolean
   // heading: what the page is called, where the caller knows better ("修改收货地址")
   heading?: string
-  // noBack: the page is the map itself (a store's location link), there is nothing to go back to
-  noBack?: boolean
 }>()
 const emit = defineEmits<{ done: [p: Picked, terms: DeliveryTerms | null]; close: []; pickup: []; wake: [] }>()
 const kind = computed(() => props.kind ?? 'spot')
@@ -352,8 +350,7 @@ extend({
   <div class="ppick warm" :class="{ searching, tall, resting }" data-testid="picker" :data-resting="resting ? '1' : undefined">
    <div class="pk-frame">
     <div class="pk-head">
-      <button v-if="!noBack || searching" class="pk-back" :aria-label="t('back')" data-testid="pin-back" @click="back"><span class="rtl-flip">‹</span></button>
-      <span v-else></span>
+      <button class="pk-back" :aria-label="t('back')" data-testid="pin-back" @click="back"><span class="rtl-flip">‹</span></button>
       <b>{{ title }}</b>
     </div>
     <div class="pk-body">

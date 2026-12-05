@@ -3,16 +3,22 @@
 // (docs/MANUAL_ADDRESS_DESIGN.md §9): a small map with the store and the pin,
 // how far it is, which area and fee, and who put the pin there, so a pin in
 // the wrong place (or the wrong town) is seen before the order is placed.
-import { computed } from 'vue'
+// Staff check it with the customer by sending a picture of the map, or of
+// the street view, in WeChat (§7).
+import { computed, ref } from 'vue'
 import { t } from '../../i18n'
 import { fmtDist, plane, type LatLng } from '../../geo'
 import { pinTag } from '../../manualAddress'
+import { streetViewLink } from '../../maps'
+import { copyPic } from './placePic'
 import './strings'
 
 const props = defineProps<{
   at: LatLng; shop: LatLng | null; mapKey: string
   // the place's name (when the address is one), and the street under it
   placeName: string; title: string; street: string
+  // the unit staff typed, on the picture for the customer
+  unit?: string
   fromShop: number | null; zoneName: string; fee: string
   // out: outside every area (the fee is set by hand); far: probably the wrong town
   out: boolean; far: boolean
@@ -40,6 +46,19 @@ const sketch = computed(() => {
   const my = vy < 0 ? (30 + H - 6) / 2 : (6 + H - 6) / 2 + 6
   return { s: { x: W / 2 - vx / 2, y: my - vy / 2 }, p: { x: W / 2 + vx / 2, y: my + vy / 2 } }
 })
+// "复制位置图": copied, saved as a file (the browser could not copy it), or failed
+const pic = ref<'' | 'busy' | 'copied' | 'saved' | 'failed'>('')
+let picTimer = 0
+async function sendPic() {
+  if (pic.value === 'busy') return
+  pic.value = 'busy'
+  try {
+    pic.value = await copyPic({ at: props.at, mapKey: props.mapKey, title: props.placeName || props.title, street: props.street, unit: props.unit?.trim() ?? '' })
+  } catch { pic.value = 'failed' }
+  clearTimeout(picTimer)
+  picTimer = window.setTimeout(() => (pic.value = ''), 4000)
+}
+const streetView = computed(() => streetViewLink(props.at[0], props.at[1]))
 const tag = computed(() => pinTag(props.pin) ?? (['mine', 'book', 'store'].includes(props.pin) ? { key: 'mad.pin.used', tone: 'ok' as const } : null))
 </script>
 
@@ -65,13 +84,17 @@ const tag = computed(() => pinTag(props.pin) ?? (['mine', 'book', 'store'].inclu
         <template v-if="zoneName"> · <b>{{ zoneName }}</b></template><template v-if="fee"> · {{ t('vo.delivery_fee') }} <b>{{ fee }}</b></template></span>
       <span v-if="out" class="t3 bad" data-testid="mo-check-out">{{ t('mad.out_fee') }}</span>
       <span v-if="far && fromShop != null" class="t3 bad" data-testid="mo-check-far">⚠ {{ t('mad.far', { d: fmtDist(fromShop) }) }}</span>
+      <span v-if="tag" class="tag" :class="tag.tone" data-testid="mo-check-tag">{{ tag.tone === 'ok' ? '✓' : '⚠' }} {{ t(tag.key) }}</span>
     </div>
     <div class="ac-acts">
-      <span v-if="tag" class="tag" :class="tag.tone" data-testid="mo-check-tag">{{ tag.tone === 'ok' ? '✓' : '⚠' }} {{ t(tag.key) }}</span>
-      <span class="grow"></span>
+      <button type="button" class="btn small pic" :class="{ done: pic === 'copied' || pic === 'saved' }" :disabled="pic === 'busy'" data-testid="mo-pic"
+        :data-state="pic || undefined" @click="sendPic">{{ pic === 'copied' ? '✓ ' + t('mad.pic_done') : pic === 'saved' ? '✓ ' + t('mad.pic_saved') : '🖼 ' + t('mad.pic') }}</button>
+      <a class="btn small" :href="streetView" target="_blank" rel="noopener" data-testid="mo-street">{{ t('mad.street') }}</a>
       <a class="btn small" :href="view" target="_blank" rel="noopener" data-testid="mo-check-view">{{ t('vo.view_short') }}</a>
       <button type="button" class="btn small" data-testid="mo-check-move" @click="emit('move')">{{ t('mad.move') }}</button>
     </div>
+    <div v-if="pic === 'copied'" class="ac-done small" data-testid="mo-pic-copied">{{ t('mad.pic_copied') }}</div>
+    <div v-if="pic === 'failed'" class="ac-bad small" data-testid="mo-pic-failed">{{ t('mad.pic_failed') }}</div>
     <label v-if="unsure != null" class="ac-unsure" data-testid="mo-unsure">
       <input type="checkbox" :checked="unsure" @change="emit('unsure', ($event.target as HTMLInputElement).checked)" />
       <b>{{ t('mad.unsure') }}</b><span class="muted">{{ t('mad.unsure_hint') }}</span>
@@ -90,11 +113,15 @@ const tag = computed(() => pinTag(props.pin) ?? (['mine', 'book', 'store'].inclu
 .t2 { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .t3 { font-size: 12.5px; color: #4a3a2e; }
 .t3.bad { color: #b42318; font-weight: 600; }
+.ac-txt .tag { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-top: 2px; }
+.ac-txt .tag.ok { background: #dff3e7; color: #18794e; }
+.ac-txt .tag.warn { background: #fdecc8; color: #8a5a00; }
 .ac-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ac-acts .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
-.ac-acts .tag.ok { background: #dff3e7; color: #18794e; }
-.ac-acts .tag.warn { background: #fdecc8; color: #8a5a00; }
 .ac-acts .btn { text-decoration: none; }
+.ac-acts .btn.pic { flex: 1; min-width: max-content; }
+.ac-acts .btn.pic.done { color: #18794e; border-color: #9fd4b5; background: #fff; }
+.ac-done { grid-column: 1 / -1; color: #18794e; }
+.ac-bad { grid-column: 1 / -1; color: #b42318; }
 .ac-unsure { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .ac-unsure input { accent-color: #b7791f; width: 16px; height: 16px; margin: 0; }
 .ac-unsure b { color: #7a4a00; }

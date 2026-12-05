@@ -47,12 +47,6 @@ import PostNudge from './feed/PostNudge.vue'
 import { orderNoteText } from '../notes'
 
 const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
-// The customer's pin went into another area than the order was placed in: the fee stays, staff decide.
-function movedNote(o: Order): string {
-  if (o.pin_zone == null || !o.pin_moved_at || o.pin_zone === o.zone_name) return ''
-  const fee = money(o.totals.delivery_fee, o.currency)
-  return o.pin_zone ? t('mad.moved_zone', { z: o.pin_zone, f: money(o.pin_zone_fee ?? 0, o.currency), o: fee }) : t('mad.moved_out', { o: fee })
-}
 
 // "message the customer" shows only where chat is set up
 
@@ -448,8 +442,6 @@ const guideCard = computed(() => {
               <a v-if="selected.dest_lat != null" class="small" target="_blank" rel="noopener" :href="googleMapsLink(selected.dest_lat, selected.dest_lng!, selected.place_id)">{{ t('view_on_map') }}</a>
               <span v-if="selected.pin_unsure" class="tag warn" data-testid="unsure-detail">{{ t('mad.unsure') }}</span>
               <span v-else-if="pinTag(selected.pin_source)?.tone === 'ok' && selected.pin_moved_at" class="tag ok" data-testid="pin-confirmed">✓ {{ t(pinTag(selected.pin_source)!.key) }}</span></div>
-            <!-- the customer's pin moved into another area: the order keeps its fee (docs/MANUAL_ADDRESS_DESIGN.md §10) -->
-            <div v-if="movedNote(selected)" class="banner warn small" style="margin-top:6px" data-testid="pin-zone-note">{{ movedNote(selected) }}</div>
             <div v-else-if="!selected.platform">{{ t('pickup_code') }} <b>{{ selected.pickup_code }}</b></div>
             <div v-if="selected.address_note" class="small">{{ t('address_note') }}: {{ selected.address_note }}</div>
             <div v-if="selected.address_photo" class="small" data-testid="door-photo">{{ t('oc.door_photo') }} <a :href="`/api/v1/merchant/orders/${selected.id}/address-photo`" target="_blank" rel="noopener">{{ t('oc.view') }}</a></div>
