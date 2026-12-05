@@ -390,8 +390,9 @@ func TestTenantIsolationAndRoles(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	c := newClient(t)
 	limited := false
+	name := uniq("nobody")
 	for i := 0; i < 15; i++ {
-		st, out := c.do("POST", "/auth/login", map[string]string{"username": "nobody-here", "password": "x"})
+		st, out := c.do("POST", "/auth/login", map[string]string{"username": name, "password": "x"})
 		if st == 429 && errCode(out) == "RATE_LIMITED" {
 			limited = true
 			break
@@ -406,7 +407,7 @@ func TestLoginAndAdmin(t *testing.T) {
 	f := newFixture(t)
 	c := newClient(t)
 	c.want(401, "BAD_CREDENTIALS", "POST", "/auth/login", map[string]string{"username": f.owner, "password": "wrong-password"})
-	c.want(401, "BAD_CREDENTIALS", "POST", "/auth/login", map[string]string{"username": "nobody-here", "password": "password1"})
+	c.want(401, "BAD_CREDENTIALS", "POST", "/auth/login", map[string]string{"username": uniq("nobody"), "password": "password1"})
 
 	if err := a.EnsurePlatformAdmin(context.Background(), "admin-test", "password1"); err != nil {
 		t.Fatal(err)

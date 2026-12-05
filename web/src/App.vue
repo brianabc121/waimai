@@ -14,11 +14,14 @@
 import { computed, defineAsyncComponent, h, type Component, type VNode } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router'
 import { OVER_PATH, overFrom } from './plazaOverlay'
+import { viewAsk } from './viewReason'
 
 const CallLayer = defineAsyncComponent(() => import('./views/chat/CallLayer.vue'))
 const ClipToast = defineAsyncComponent(() => import('./views/chat/ClipToast.vue'))
 const HomeGuide = defineAsyncComponent(() => import('./views/im/HomeGuide.vue'))
 const PlazaOverlay = defineAsyncComponent(() => import('./views/plaza/PlazaOverlay.vue'))
+// the platform says why it opens a conversation (docs/SECURITY_DESIGN.md SEC-8)
+const ViewReasonDialog = defineAsyncComponent(() => import('./views/admin/ViewReasonDialog.vue'))
 
 // the lists kept: the four channels of the plaza and a person's page
 const KEEP = ['PlazaHome', 'NewsHome', 'MarketHome', 'JobsHome', 'PersonPage']
@@ -58,5 +61,6 @@ const pageKey = (page: VNode | undefined, r: RouteLocationNormalizedLoaded) => u
     </KeepAlive>
   </router-view>
   <PlazaOverlay v-if="under && overKind" :kind="overKind" :id="String(route.params.id)" />
+  <ViewReasonDialog v-if="viewAsk.open" />
   <CallLayer /><ClipToast /><HomeGuide />
 </template>

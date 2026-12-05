@@ -14,6 +14,7 @@ export interface AdminBranch {
 export interface MerchantUser {
   id: number; username: string; display_name: string; phone: string; active: boolean; last_login_at: string | null
   roles: { branch_id: number; branch_name: string; role: string }[]
+  two_step?: boolean
 }
 export interface MerchantDetail {
   merchant: MerchantRow

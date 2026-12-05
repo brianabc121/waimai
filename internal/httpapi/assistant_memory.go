@@ -20,12 +20,12 @@ func (s *Server) assistMemoryRoutes(api, auth, admin *gin.RouterGroup) {
 	api.DELETE("/customer/assistant-memories", w, s.forgetMyMemories)
 	api.DELETE("/customer/assistant-memories/:id", w, s.forgetMyMemories)
 
-	auth.GET("/merchant/branches/:bid/chats/:cid/memories", s.storeMemories)
+	auth.GET("/merchant/branches/:bid/chats/:cid/memories", s.looks(app.ViewStoreChat), s.storeMemories)
 	auth.DELETE("/merchant/branches/:bid/chats/:cid/memories", s.deleteStoreMemory)
 	auth.DELETE("/merchant/branches/:bid/chats/:cid/memories/:id", s.deleteStoreMemory)
 	auth.GET("/merchant/branches/:bid/assistant/memory-people", s.storeMemoryPeople)
 
-	admin.GET("/support/:party/memories", s.adminSupportMemories)
+	admin.GET("/support/:party/memories", s.supportLook, s.adminSupportMemories)
 	admin.DELETE("/support/:party/memories", s.adminDeleteSupportMemory)
 	admin.DELETE("/support/:party/memories/:id", s.adminDeleteSupportMemory)
 }

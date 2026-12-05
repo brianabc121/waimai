@@ -108,6 +108,8 @@ type NewsEditor struct {
 	Articles  int        `json:"articles"`
 	CreatedAt time.Time  `json:"created_at"`
 	LastLogin *time.Time `json:"last_login_at,omitempty"`
+	// TwoStep: two-step sign-in is set up (docs/SECURITY_DESIGN.md SEC-6)
+	TwoStep bool `json:"two_step"`
 }
 
 // NewsEditorIn is an editor added or changed.
@@ -154,7 +156,7 @@ func newsSlugTaken(err error) error {
 func (a *App) NewsEditors(ctx context.Context) ([]NewsEditor, error) {
 	rows, err := a.DB.Query(ctx, `SELECT e.user_id, u.username, e.name, e.slug, e.bio, e.avatar, e.can_review, e.active AND u.active,
 			u.is_platform_admin, (SELECT count(*) FROM news_articles n WHERE n.author_id = e.user_id AND n.status = 'published'),
-			e.created_at, u.last_login_at
+			e.created_at, u.last_login_at, u.totp_on_at IS NOT NULL
 		FROM news_editors e JOIN users u ON u.id = e.user_id ORDER BY (e.active AND u.active) DESC, e.created_at`)
 	if err != nil {
 		return nil, err
@@ -162,7 +164,7 @@ func (a *App) NewsEditors(ctx context.Context) ([]NewsEditor, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (NewsEditor, error) {
 		var e NewsEditor
 		return e, r.Scan(&e.UserID, &e.Username, &e.Name, &e.Slug, &e.Bio, &e.Avatar, &e.Review, &e.Active, &e.Admin, &e.Articles,
-			&e.CreatedAt, &e.LastLogin)
+			&e.CreatedAt, &e.LastLogin, &e.TwoStep)
 	})
 }
 

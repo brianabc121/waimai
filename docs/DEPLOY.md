@@ -79,7 +79,13 @@ docker compose run --rm -e ADMIN_PASSWORD='换成你的强密码' admin
 
 默认用户名是 `admin`，要换的话加 `-e ADMIN_USERNAME=名字`。
 
-想先看演示数据，可以执行 `docker compose run --rm seed`。它会创建密码都是 `demo1234` 的演示账号，其中包括把 `admin` 的密码也设成 `demo1234`。**正式环境不要执行**。如果已经执行过，请重新运行上面的 `admin` 命令改密码，并在后台停用演示账号。
+平台账号必须开两步验证：第一次在 `/admin/login` 登录时，用手机上的验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）扫码，输入 App 上的 6 位码，再把页面上的 10 个备用码抄下来放好（只显示一次）。以后每次登录密码之后再输 App 上的码。手机丢了用备用码登录，到右上角“两步验证”换新的备用码；有别的平台管理员时请他在后台重置；只有一个管理员又进不去时，在服务器上运行（下次登录重新扫码设置）：
+
+```bash
+docker compose run --rm admin admin two-step-off admin
+```
+
+想先看演示数据，可以执行 `docker compose run --rm seed`。它会创建密码都是 `demo1234` 的演示账号，其中包括把 `admin` 的密码也设成 `demo1234`、两步验证密钥设成公开的演示值。**正式环境不要执行**。如果已经执行过，请重新运行上面的 `admin` 命令改密码，并在后台停用演示账号。
 
 ## 5. 配置 HTTPS
 

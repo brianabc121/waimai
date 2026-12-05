@@ -130,7 +130,7 @@ func TestCardRoutes(t *testing.T) {
 
 	// the platform's copy shows the cards, not a body
 	chat := cust.want(200, "", "GET", "/customer/chats/"+f.slug, nil)
-	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d", int64(chat["thread_id"].(float64))), nil)
+	ac := admin.want(200, "", "GET", fmt.Sprintf("/admin/chats/%d?reason=report", int64(chat["thread_id"].(float64))), nil)
 	var seen bool
 	for _, x := range list(ac, "messages") {
 		if l := x.(map[string]any); l["kind"] == "cards" {

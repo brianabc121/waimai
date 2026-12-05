@@ -26,7 +26,7 @@ func (s *Server) assistModelRoutes(admin *gin.RouterGroup) {
 	admin.PUT("/assistant/debug/results/:id/rating", s.adminRateDebugResult)
 	admin.PUT("/assistant/debug/items/:id/pick", s.adminPickDebugItem)
 	admin.GET("/assistant/debug/threads", s.adminDebugThreads)
-	admin.GET("/assistant/debug/cases/:id", s.adminDebugCase)
+	admin.GET("/assistant/debug/cases/:id", s.looks(app.ViewAssistCase), s.adminDebugCase)
 	admin.GET("/assistant/eval-cases", s.adminEvalCases)
 	admin.POST("/assistant/eval-cases", s.adminAddEvalCase)
 	admin.DELETE("/assistant/eval-cases/:id", s.adminArchiveEvalCase)

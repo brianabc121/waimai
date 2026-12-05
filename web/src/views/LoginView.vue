@@ -9,8 +9,10 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import { t } from '../i18n'
-import { ENTRY_KEY, landing, login, officeRoles, session, setBranch } from '../session'
+import { ENTRY_KEY, landing, login, officeRoles, session, setBranch, type SignInStep } from '../session'
 import { native } from './work/native'
+import TwoStepForm from './TwoStepForm.vue'
+import './twoStepStrings'
 
 const router = useRouter()
 const route = useRoute()
@@ -24,24 +26,32 @@ const password = ref('')
 const error = ref('')
 const busy = ref(false)
 const staffOnly = ref(false)
+// the second step of an account with two-step sign-in (docs/SECURITY_DESIGN.md SEC-6)
+const step = ref<SignInStep | null>(null)
 
 async function submit() {
   busy.value = true; error.value = ''
   try {
-    await login(username.value, password.value, entry.value)
-    const u = session.user!
-    if (u.entry === 'work') {
-      if (entry.value === 'office') { staffOnly.value = true; return }
-      router.replace(next && toWork(next) ? next : '/work')
-      return
-    }
-    const roles = officeRoles(u)
-    if (roles.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
-    setBranch(roles[0].branch_id)
-    router.replace(next && !toWork(next) ? next : landing(roles[0]))
+    step.value = await login(username.value, password.value, entry.value)
+    if (!step.value) go()
   } catch (e) {
-    error.value = e instanceof ApiError && e.code === 'BAD_CREDENTIALS' ? t('lg.bad_login') : (e as Error).message
+    error.value = e instanceof ApiError && e.code === 'BAD_CREDENTIALS' ? t('lg.bad_login')
+      : e instanceof ApiError && e.code === 'ACCOUNT_LOCKED' ? t('ts.locked') : (e as Error).message
   } finally { busy.value = false }
+}
+
+function go() {
+  step.value = null
+  const u = session.user!
+  if (u.entry === 'work') {
+    if (entry.value === 'office') { staffOnly.value = true; return }
+    router.replace(next && toWork(next) ? next : '/work')
+    return
+  }
+  const roles = officeRoles(u)
+  if (roles.length > 1) { router.replace({ path: '/login/pick', query: next ? { next } : {} }); return }
+  setBranch(roles[0].branch_id)
+  router.replace(next && !toWork(next) ? next : landing(roles[0]))
 }
 </script>
 
@@ -50,6 +60,9 @@ async function submit() {
     <div v-if="staffOnly" class="section stack loginbox" data-testid="login-staff-only">
       <div class="banner warn">{{ t('lg.staff_only') }}</div>
       <button class="btn primary block big" data-testid="login-go-work" @click="router.replace('/work')">{{ t('lg.go_work') }}</button>
+    </div>
+    <div v-else-if="step" class="section loginbox">
+      <TwoStepForm :step="step" @done="go" @back="step = null; password = ''" />
     </div>
     <form v-else class="section stack" @submit.prevent="submit">
       <div class="row between"><h1>{{ t('sign_in') }}</h1>

@@ -40,6 +40,8 @@ import { OUTSIDE_COLOR, loadWorkShifts, workShifts } from '../workShifts'
 import ShiftCountSheet from './ShiftCountSheet.vue'
 import PrepBanner from './prep/PrepBanner.vue'
 import PhoneBindDialog from './prep/PhoneBindDialog.vue'
+import TwoStepDialog from './TwoStepDialog.vue'
+import './twoStepStrings'
 import './signup/signupStrings'
 import GuideTips from './start/GuideTips.vue'
 import './start/startStrings'
@@ -233,6 +235,8 @@ const viewing = computed(() => !!session.user?.is_platform_admin)
 const pinOpen = ref(false)
 // the number the account signs in with and resets its password with (docs/MERCHANT_SIGNUP_DESIGN.md §10.1)
 const phoneOpen = ref(false)
+// two-step sign-in, which owners and managers may turn on (docs/SECURITY_DESIGN.md SEC-6)
+const twoStepOpen = ref(false)
 const officePage = computed(() => route.path === '/merchant' || route.path.startsWith('/merchant/'))
 // the opening guide (docs/MERCHANT_SIGNUP_DESIGN.md §7.4): the owner's, first
 // in the menu while the store gets ready and for a month after opening, then
@@ -420,6 +424,7 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
           <LangButton class="lang" />
         </div>
         <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="pin-open" @click="pinOpen = true">{{ t('ap.my') }}<span v-if="!session.user?.has_approve_pin" class="small muted"> · {{ t('ap.not_set') }}</span></button>
+        <button v-if="!viewing && (role === 'owner' || role === 'manager')" class="btn link" data-testid="two-step-open" @click="twoStepOpen = true; shell.open.value = false">{{ t('ts.menu') }}<span v-if="!session.user?.two_step" class="small tsuggest"> · {{ t('ts.suggest') }}</span></button>
         <button v-if="!viewing && session.user?.entry !== 'work'" class="btn link" data-testid="phone-open" @click="phoneOpen = true; shell.open.value = false">{{ t('pb.title') }}<span v-if="!session.user?.phone_verified" class="small muted"> · {{ t('ap.not_set') }}</span></button>
         <router-link v-if="!viewing" class="btn link" to="/login/pick" data-testid="switch-identity">{{ t('lg.switch') }}</router-link>
         <button class="btn link" @click="out">{{ t('sign_out') }}</button>
@@ -464,12 +469,14 @@ function backToAdmin() { setAdminView(null); location.href = '/admin/merchants' 
     </div>
     <ApprovePinDialog v-if="pinOpen" @close="pinOpen = false" />
     <PhoneBindDialog v-if="phoneOpen" @close="phoneOpen = false" />
+    <TwoStepDialog v-if="twoStepOpen" @close="twoStepOpen = false; reloadUser()" />
     <ShiftCountSheet v-if="counting" @close="counting = false" />
     <GuideTips v-if="owner && session.branchId" />
   </div>
 </template>
 
 <style>
+.tsuggest { color: #c2410c; }
 .mb-banner { border-radius: 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .navstart { display: flex !important; align-items: center; gap: 8px; background: rgba(248, 210, 122, .14); border-radius: 8px; font-weight: 600; }
 .navstart .navprog { font-size: 12px; background: #f8d27a; color: #5c1a0f; border-radius: 99px; padding: 1px 8px; font-weight: 700; }

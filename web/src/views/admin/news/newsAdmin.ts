@@ -72,7 +72,7 @@ export interface NewsSourceRow {
 }
 export interface NewsEditor {
   user_id: number; username: string; name: string; slug: string; bio: string; avatar: string; can_review: boolean; active: boolean; admin: boolean
-  articles: number; created_at: string; last_login_at?: string
+  articles: number; created_at: string; last_login_at?: string; two_step?: boolean
 }
 export interface NewsEditorIn { username?: string; self?: boolean; name: string; slug: string; bio: string; avatar: string; can_review: boolean; active?: boolean }
 

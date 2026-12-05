@@ -120,16 +120,42 @@ export const sellsParcel = () => !!currentRole()?.parcel
 // The tab last used on the sign-in page of this device.
 export const ENTRY_KEY = 'login_entry'
 
+// A sign-in that asks for the second step (docs/SECURITY_DESIGN.md SEC-6):
+// "code" from the authenticator app, or "setup" to turn two steps on first.
+export interface SignInStep {
+  step: 'code' | 'setup'
+  ticket: string
+  setup?: { secret: string; uri: string }
+  dev_code?: string
+}
+
 // login signs in to the store's back office or the staff workbench. Someone
 // without a back-office role who asks for the back office gets the workbench.
-export async function login(username: string, password: string, entry: 'office' | 'work' = 'office') {
+// An account with two steps answers the step to take instead.
+export async function login(username: string, password: string, entry: 'office' | 'work' = 'office'): Promise<SignInStep | null> {
   localStorage.removeItem(VIEW_KEY)
   useScope('staff')
-  session.user = await post<User>('/auth/login', { username, password, entry })
+  const r = await post<User | SignInStep>('/auth/login', { username, password, entry })
   localStorage.setItem(ENTRY_KEY, entry)
+  if ('step' in r) return r
+  signedIn(r)
+  return null
+}
+
+function signedIn(u: User) {
+  session.user = u
   remember()
   session.loaded = true
   pickBranch()
+}
+
+// loginCode takes the second step; after a setup the backup codes come back
+// to be shown once.
+export async function loginCode(ticket: string, code: string): Promise<string[] | null> {
+  const r = await post<User | { user: User; backup_codes: string[] }>('/auth/login/code', { ticket, code })
+  if ('backup_codes' in r && 'user' in r) { signedIn(r.user); return r.backup_codes }
+  signedIn(r as User)
+  return null
 }
 
 // After opening a store (docs/MERCHANT_SIGNUP_DESIGN.md §5.5) its new owner
@@ -144,12 +170,14 @@ export async function signedUp(branchId: number) {
   setBranch(branchId)
 }
 
-// The platform's own sign-in.
-export async function adminLogin(username: string, password: string) {
+// The platform's own sign-in: always a second step.
+export async function adminLogin(username: string, password: string): Promise<SignInStep | null> {
   localStorage.removeItem(VIEW_KEY)
   useScope('admin')
-  session.user = await post<User>('/admin/auth/login', { username, password })
-  session.loaded = true
+  const r = await post<User | SignInStep>('/admin/auth/login', { username, password })
+  if ('step' in r) return r
+  signedIn(r)
+  return null
 }
 
 // switchEntry moves between the back office (asks for the password again

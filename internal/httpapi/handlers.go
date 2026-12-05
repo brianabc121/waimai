@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -400,7 +401,8 @@ func (s *Server) customerEvents(c *gin.Context) {
 // ---- auth ----
 
 // login signs in to a store's back office ("office", the default) or the
-// staff workbench ("work"). The platform signs in at adminLogin.
+// staff workbench ("work"). The platform signs in at adminLogin. An account
+// with two steps gets a ticket for loginCode instead of a session.
 func (s *Server) login(c *gin.Context) {
 	var in struct {
 		Username string `json:"username"`
@@ -417,16 +419,12 @@ func (s *Server) login(c *gin.Context) {
 		fail(c, app.ErrValidation("entry must be office or work"))
 		return
 	}
-	token, u, err := s.App.LoginTo(c, in.Username, in.Password, in.Entry)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	s.setCookie(c, staffCookie, token, int(app.SessionTTL.Seconds()))
-	c.JSON(200, u)
+	res, err := s.App.SignInTo(c, in.Username, in.Password, in.Entry)
+	s.signedIn(c, res, err)
 }
 
-// adminLogin is the platform's own sign-in, kept in its own cookie.
+// adminLogin is the platform's own sign-in, kept in its own cookie. Its
+// accounts always take the second step (docs/SECURITY_DESIGN.md SEC-6).
 func (s *Server) adminLogin(c *gin.Context) {
 	var in struct {
 		Username string `json:"username"`
@@ -435,13 +433,49 @@ func (s *Server) adminLogin(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	token, u, err := s.App.LoginTo(c, in.Username, in.Password, app.EntryAdmin)
+	res, err := s.App.SignInTo(c, in.Username, in.Password, app.EntryAdmin)
+	s.signedIn(c, res, err)
+}
+
+// loginCode is the second step of any sign-in.
+func (s *Server) loginCode(c *gin.Context) {
+	var in struct {
+		Ticket string `json:"ticket"`
+		Code   string `json:"code"`
+	}
+	if !bind(c, &in) {
+		return
+	}
+	res, err := s.App.SignInCode(c, in.Ticket, in.Code)
+	s.signedIn(c, res, err)
+}
+
+// signedIn answers a sign-in: the step to take next, or the session in a
+// cookie (the browser) or in the body (the app). After a setup the backup
+// codes come with the person.
+func (s *Server) signedIn(c *gin.Context, res *app.SignIn, err error) {
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	s.setCookie(c, adminCookie, token, int(app.SessionTTL.Seconds()))
-	c.JSON(200, u)
+	if res.Step != "" {
+		c.JSON(200, res)
+		return
+	}
+	if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/token") {
+		c.JSON(200, gin.H{"token": res.Token, "expires_at": res.Expires, "user": res.User, "backup_codes": res.BackupCodes})
+		return
+	}
+	name, ttl := staffCookie, app.SessionTTL
+	if res.Entry == app.EntryAdmin {
+		name, ttl = adminCookie, app.AdminSessionTTL
+	}
+	s.setCookie(c, name, res.Token, int(ttl.Seconds()))
+	if res.BackupCodes != nil {
+		c.JSON(200, gin.H{"user": res.User, "backup_codes": res.BackupCodes})
+		return
+	}
+	c.JSON(200, res.User)
 }
 
 func (s *Server) adminLogout(c *gin.Context) {
@@ -474,7 +508,7 @@ func (s *Server) switchEntry(c *gin.Context) {
 }
 
 // tokenLogin is the app's sign-in: the session token comes back in the body
-// and no cookie is set.
+// and no cookie is set. With two steps, the ticket goes to /auth/token/code.
 func (s *Server) tokenLogin(c *gin.Context) {
 	var in struct {
 		Username string `json:"username"`
@@ -483,12 +517,8 @@ func (s *Server) tokenLogin(c *gin.Context) {
 	if !bind(c, &in) {
 		return
 	}
-	token, u, expires, err := s.App.TokenLogin(c, in.Username, in.Password)
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"token": token, "expires_at": expires, "user": u})
+	res, err := s.App.TokenSignIn(c, in.Username, in.Password)
+	s.signedIn(c, res, err)
 }
 
 func (s *Server) logout(c *gin.Context) {

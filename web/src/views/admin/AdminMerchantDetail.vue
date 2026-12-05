@@ -81,6 +81,11 @@ async function resetPassword(u: MerchantUser) {
     fresh.value = { name: u.username, password: out.password }
   } catch (e) { error.value = (e as Error).message }
 }
+// someone who lost the phone with their authenticator and their backup codes (docs/SECURITY_DESIGN.md SEC-6)
+async function resetTwoStep(u: MerchantUser) {
+  if (!confirm(t('ad.two_step_reset_ask', { name: u.username }))) return
+  await run(() => post(`/admin/users/${u.id}/two-step/reset`, {}))
+}
 const setActive = (u: MerchantUser, active: boolean) => run(() => patch(`/admin/users/${u.id}`, { active }))
 function storesOf(u: MerchantUser) {
   const n = d.value?.branches.length ?? 0
@@ -183,10 +188,11 @@ const rolesOf = (u: MerchantUser) => [...new Set(u.roles.map(r => r.role))]
               <td class="mono">{{ u.username }}</td><td>{{ u.display_name }}</td><td>{{ storesOf(u) }}</td>
               <td><span v-for="r in rolesOf(u)" :key="r" class="tag" :class="{ info: r === 'owner' }" style="margin-inline-end:4px">{{ t('role.' + r) }}</span></td>
               <td><span class="tag" :class="{ ok: u.active }">{{ u.active ? t('enabled') : t('disabled') }}</span></td>
-              <td class="num">{{ u.last_login_at ? ago(u.last_login_at) : t('ad.never') }}</td>
+              <td class="num">{{ u.last_login_at ? ago(u.last_login_at) : t('ad.never') }}<span v-if="u.two_step" class="tag ok" style="margin-inline-start:4px">{{ t('ad.two_step_on') }}</span></td>
               <td><div class="acts" v-if="live">
                 <template v-if="u.active">
                   <button class="btn small" data-testid="reset-password" @click="resetPassword(u)">{{ t('ad.reset_password') }}</button>
+                  <button v-if="u.two_step" class="btn small" data-testid="reset-two-step" @click="resetTwoStep(u)">{{ t('ad.two_step_reset') }}</button>
                   <button class="btn small danger" @click="setActive(u, false)">{{ t('disable') }}</button>
                 </template>
                 <button v-else class="btn small" @click="setActive(u, true)">{{ t('enable') }}</button>

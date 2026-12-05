@@ -91,6 +91,8 @@ type User struct {
 	// PhoneVerified: Phone was confirmed with a texted code; the person signs
 	// in and resets the password with it (docs/MERCHANT_SIGNUP_DESIGN.md §10.1).
 	PhoneVerified bool `json:"phone_verified"`
+	// TwoStep: two-step sign-in is on (docs/SECURITY_DESIGN.md SEC-6).
+	TwoStep bool `json:"two_step"`
 	// NewsEditor: the person works on the news (docs/NEWS_DESIGN.md §6.10);
 	// one who is not a platform administrator signs in to the platform's
 	// back office and sees the news only.
@@ -152,8 +154,8 @@ func (u *User) InStore(branchID int64) bool {
 func (a *App) loadUser(ctx context.Context, id int64) (*User, error) {
 	u := &User{Roles: []BranchRole{}}
 	err := a.DB.QueryRow(ctx, `SELECT id, username, display_name, phone, is_platform_admin, approve_pin_hash IS NOT NULL,
-		phone_verified_at IS NOT NULL FROM users WHERE id=$1 AND active`, id).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin, &u.PhoneVerified)
+		phone_verified_at IS NOT NULL, totp_on_at IS NOT NULL FROM users WHERE id=$1 AND active`, id).
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Phone, &u.IsPlatformAdmin, &u.HasApprovePin, &u.PhoneVerified, &u.TwoStep)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -225,53 +227,37 @@ func (a *App) Login(ctx context.Context, username, password string) (token strin
 	return a.LoginTo(ctx, username, password, EntryOffice)
 }
 
-// LoginTo signs in to the back office, the workbench or the platform. The
-// platform's accounts sign in only to the platform and nobody else does; the
-// refusal does not say that the account exists. Someone without a back-office
-// role who asks for it gets a workbench session.
+// errSecondStep: the account asks for the code from the authenticator app;
+// sign in with SignInTo and SignInCode (twostep.go).
+var errSecondStep = Err(http.StatusUnauthorized, "SECOND_STEP", "enter the code from the authenticator app")
+
+// LoginTo signs in to the back office, the workbench or the platform with a
+// password alone. The platform's accounts sign in only to the platform and
+// nobody else does; the refusal does not say that the account exists.
+// Someone without a back-office role who asks for it gets a workbench
+// session. An account with two steps answers errSecondStep.
 func (a *App) LoginTo(ctx context.Context, username, password, entry string) (token string, u *User, err error) {
-	return a.login(ctx, username, password, "cookie", entry, SessionTTL)
+	s, err := a.SignInTo(ctx, username, password, entry)
+	if err != nil {
+		return "", nil, err
+	}
+	if s.Step != "" {
+		return "", nil, errSecondStep
+	}
+	return s.Token, s.User, nil
 }
 
 // TokenLogin signs the app in. The app keeps the token itself and sends it in
 // a header, so the session lasts longer than a browser's.
 func (a *App) TokenLogin(ctx context.Context, username, password string) (token string, u *User, expires time.Time, err error) {
-	token, u, err = a.login(ctx, username, password, "token", EntryWork, TokenSessionTTL)
-	return token, u, time.Now().Add(TokenSessionTTL), err
-}
-
-func (a *App) login(ctx context.Context, username, password, kind, entry string, ttl time.Duration) (token string, u *User, err error) {
-	id, hash, err := a.findLogin(ctx, username)
-	if isNoRows(err) {
-		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
-		return "", nil, errBadLogin
-	} else if err != nil {
-		return "", nil, err
+	s, err := a.TokenSignIn(ctx, username, password)
+	if err != nil {
+		return "", nil, time.Time{}, err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		return "", nil, errBadLogin
+	if s.Step != "" {
+		return "", nil, time.Time{}, errSecondStep
 	}
-	if u, err = a.loadUser(ctx, id); err != nil {
-		return "", nil, err
-	}
-	switch {
-	case entry != EntryOffice && entry != EntryWork && entry != EntryAdmin:
-		return "", nil, ErrValidation("entry must be office, work or admin")
-	case (entry == EntryAdmin) != (u.IsPlatformAdmin || u.NewsEditor != nil):
-		return "", nil, errBadLogin
-	case entry == EntryOffice && !u.InOffice():
-		entry = EntryWork
-	}
-	token, th := newToken()
-	if _, err = a.DB.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at, kind, entry) VALUES ($1,$2,$3,$4,$5)`,
-		th, id, time.Now().Add(ttl), kind, entry); err != nil {
-		return "", nil, err
-	}
-	if _, err = a.DB.Exec(ctx, `UPDATE users SET last_login_at = now() WHERE id=$1`, id); err != nil {
-		return "", nil, err
-	}
-	u.Entry = entry
-	return token, u, nil
+	return s.Token, s.User, s.Expires, nil
 }
 
 // findLogin finds the account someone signs in as: by username, or by the
@@ -350,8 +336,8 @@ func (a *App) SwitchEntry(ctx context.Context, token, entry, password string) (*
 		if !u.InOffice() {
 			return nil, errNoOffice
 		}
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-			return nil, Err(http.StatusUnauthorized, "BAD_PASSWORD", "wrong password")
+		if err := a.checkPassword(ctx, id, password); err != nil {
+			return nil, err
 		}
 	}
 	if _, err := a.DB.Exec(ctx, `UPDATE sessions SET entry=$2 WHERE token_hash=$1`, th, entry); err != nil {
@@ -404,8 +390,10 @@ func (a *App) Logout(ctx context.Context, token string) error {
 func (a *App) UserBySession(ctx context.Context, token string) (*User, error) {
 	var id int64
 	var entry string
-	err := a.DB.QueryRow(ctx, `SELECT user_id, entry FROM sessions WHERE token_hash=$1 AND expires_at > now()`,
-		hashToken(token)).Scan(&id, &entry)
+	// the platform's sign-in ends after 12 hours without use (SEC-6)
+	err := a.DB.QueryRow(ctx, `SELECT user_id, entry FROM sessions WHERE token_hash=$1 AND expires_at > now()
+		AND (entry <> 'admin' OR seen_at > now() - make_interval(secs => $2))`,
+		hashToken(token), AdminIdle.Seconds()).Scan(&id, &entry)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

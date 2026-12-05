@@ -44,7 +44,7 @@ func (s *Server) chatRoutes(r *gin.Engine, api *gin.RouterGroup) {
 func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/chats", s.storeChats)
 	auth.POST("/merchant/branches/:bid/chats/login", s.storeChatLogin)
-	auth.GET("/merchant/branches/:bid/chats/:cid", s.storeChat)
+	auth.GET("/merchant/branches/:bid/chats/:cid", s.looks(app.ViewStoreChat), s.storeChat)
 	auth.POST("/merchant/branches/:bid/chats/:cid/read", s.storeChatRead)
 	auth.POST("/merchant/branches/:bid/chats/:cid/images", s.storeChatImage)
 	auth.GET("/merchant/branches/:bid/chat-order/:oid", s.chatOrderCustomer)
@@ -64,14 +64,14 @@ func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
 	admin.GET("/support", s.adminSupport)
 	admin.GET("/support/unread", s.adminSupportUnread)
 	admin.POST("/support/login", s.adminSupportLogin)
-	admin.GET("/support/:party", s.adminSupportChat)
+	admin.GET("/support/:party", s.supportLook, s.adminSupportChat)
 	admin.POST("/support/:party/read", s.adminSupportRead)
 	admin.POST("/support/:party/images", s.adminSupportImage)
 	admin.POST("/support/:party/resolve", s.adminSupportResolve)
 
 	admin.GET("/chats", s.adminChats)
 	admin.POST("/chats/:id/reports/resolve", s.adminChatResolve)
-	admin.GET("/chats/:id", s.adminChat)
+	admin.GET("/chats/:id", s.looks(app.ViewStoreChat), s.adminChat)
 	admin.POST("/chat-customers/:id/mute", s.adminChatMute)
 	admin.POST("/chat-stores/:id", s.adminStoreChat)
 }
@@ -441,8 +441,8 @@ func (s *Server) storeChatImage(c *gin.Context) {
 }
 
 func (s *Server) chatImage(c *gin.Context) {
-	image, err := s.App.ChatImage(c, c.Param("token"))
-	sendFile(c, image, err, "private, max-age=31536000, immutable", privateRedirect)
+	image, err := s.App.ChatImageFor(c, c.Param("token"), s.fileViewer(c))
+	sendFile(c, image, err, chatFileCache, chatFileCache)
 }
 
 func (s *Server) chatSetup(c *gin.Context) {

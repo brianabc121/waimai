@@ -409,6 +409,12 @@ func (s *Server) requireUser(c *gin.Context) {
 		fail(c, app.Err(http.StatusUnauthorized, "UNAUTHENTICATED", "please sign in"))
 		return
 	}
+	// The platform's sign-in ends after 12 hours nobody used it: its pages
+	// say X-Active when the person touched them lately, so that what they
+	// fetch by themselves (counts, live updates) does not keep it going.
+	if admin && c.GetHeader("X-Active") == "1" {
+		s.App.TouchSession(c, token)
+	}
 	c.Set("user", u)
 	c.Next()
 }
@@ -668,6 +674,8 @@ func (s *Server) Router() *gin.Engine {
 	s.parcelMarketRoutes(api, auth)
 	s.parcelAdminRoutes(admin)
 	s.parcelAftersaleRoutes(api, auth, admin)
+	s.twoStepRoutes(api, auth, admin)
+	s.viewLogRoutes(admin)
 	s.parcelToolRoutes(auth)
 	s.permRoutes(auth)
 	s.queueRoutes(api, auth)

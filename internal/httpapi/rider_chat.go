@@ -247,26 +247,26 @@ func (s *Server) riderChatReport(c *gin.Context) {
 }
 
 func (s *Server) riderMedia(c *gin.Context) {
-	f, err := s.App.OpenRiderMedia(c, c.Param("token"))
+	f, err := s.App.OpenRiderMediaFor(c, c.Param("token"), s.fileViewer(c))
 	if err != nil {
 		fail(c, err)
 		return
 	}
 	h := c.Writer.Header()
 	h.Set("Content-Type", f.Mime)
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	h.Set("Cache-Control", chatFileCache)
 	h.Set("X-Content-Type-Options", "nosniff")
 	// ServeContent answers range requests, which audio and video players need.
 	http.ServeContent(c.Writer, c.Request, "", f.Created, f)
 }
 
 func (s *Server) riderMediaPoster(c *gin.Context) {
-	image, err := s.App.RiderMediaPoster(c, c.Param("token"))
+	image, err := s.App.RiderMediaPosterFor(c, c.Param("token"), s.fileViewer(c))
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.Header("Cache-Control", "private, max-age=31536000, immutable")
+	c.Header("Cache-Control", chatFileCache)
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Data(200, "image/jpeg", image)
 }
@@ -315,9 +315,9 @@ func (s *Server) riderCallEnd(c *gin.Context) {
 
 func (s *Server) riderChatDeskRoutes(auth, admin *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/rider-chats", s.storeRiderChats)
-	auth.GET("/merchant/branches/:bid/rider-chats/:order", s.storeRiderChat)
+	auth.GET("/merchant/branches/:bid/rider-chats/:order", s.looks(app.ViewRiderChat), s.storeRiderChat)
 	admin.GET("/rider-chats", s.adminRiderChats)
-	admin.GET("/rider-chats/:order", s.adminRiderChat)
+	admin.GET("/rider-chats/:order", s.looks(app.ViewRiderChat), s.adminRiderChat)
 	admin.POST("/rider-chats/:order/resolve", s.adminRiderChatResolve)
 	admin.POST("/rider-chats/:order/rider-off", s.adminRiderChatOff)
 }
