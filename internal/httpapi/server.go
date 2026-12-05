@@ -449,6 +449,7 @@ func (s *Server) Router() *gin.Engine {
 	api.GET("/stores/:slug", s.cdnImages, s.storefront)
 	api.POST("/stores/:slug/locate", s.limit(s.publicWrites), s.locate)
 	api.GET("/address-suggest", s.limit(s.mallLimit), s.addressSuggest)
+	api.POST("/address-book/:id/report", s.limit(s.publicWrites), s.reportBookAddress)
 	api.POST("/otp/request", s.limit(s.otpLimit), s.otpRequest)
 	api.POST("/otp/verify", s.limit(s.otpLimit), s.otpVerify)
 	api.GET("/customer/session", s.customerSession)

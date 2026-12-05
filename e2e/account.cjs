@@ -4,7 +4,7 @@
 // Usage: BASE_URL=http://localhost:8080 node e2e/account.cjs   (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
-const { addAddress, pickZone } = require('./lib.cjs')
+const { addAddress, pinAddress, pickZone } = require('./lib.cjs')
 
 ;(async () => {
 
@@ -105,8 +105,10 @@ if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '63') throw new E
 await page.waitForSelector(tid('af-wechat'))
 await page.waitForSelector(tid('af-telegram'))
 if (await page.locator(`${tid('af-line')}, ${tid('af-whatsapp')}`).count()) throw new Error('LINE and WhatsApp are not asked for by this store')
+// a new address opens on its map: the place is chosen first, then the form asks for the rest
+await pinAddress(page)
 await page.click(tid('af-save'))
-await page.locator(`${tid('af-error')}:has-text("收货地址")`).waitFor()
+await page.locator(`${tid('af-error')}:has-text("门牌号")`).waitFor()
 await shot('ac3-address-form')
 await addAddress(page, { name: '王小明', unit: '12F', wechat: 'wang88', photo: true })
 await page.waitForSelector('.totals')

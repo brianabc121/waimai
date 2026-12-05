@@ -1,6 +1,7 @@
 # 新增收货地址改版和联系人推荐 · 设计方案 v0.1
 
 - v0.1（2026-12-05）：方案和效果图。第 16 节的问题等 brian 定，**确认前不写代码**。
+- v0.2（2026-12-05）：brian 回“可以 给我根据这个版本 全面落实”，第 16 节 Q1–Q16 全按推荐。第一批已实现，和方案不同或方案没写到的地方记在第 19 节。
 
 brian 的要求（2026-12-05，附了 5 张参考图，图里是别家外卖 App 的黄色界面）：
 
@@ -434,3 +435,27 @@ brian 的要求（2026-12-05，附了 5 张参考图，图里是别家外卖 App
 - 地点补全会话怎么计费：https://developers.google.com/maps/documentation/javascript/session-pricing
 - 地点服务的条款（出处标注、地点 ID 可以一直存、经纬度最多缓存 30 天、顾客选中地址的例外）：https://developers.google.com/maps/documentation/places/web-service/policies
 - 现有设计：[ADDRESS_BOOK_DESIGN.md](ADDRESS_BOOK_DESIGN.md)（地址库，第 11 节统一推荐模块）、[ADDRESS_PLACE_DESIGN.md](ADDRESS_PLACE_DESIGN.md)（地点名）、[CUSTOMER_LOGIN_ADDRESS_DESIGN.md](CUSTOMER_LOGIN_ADDRESS_DESIGN.md)（地址簿和地图选点）、[PLAZA_RADIUS_DESIGN.md](PLAZA_RADIUS_DESIGN.md)（广场城市）
+
+## 19. 实现记录
+
+### 第一批（地图选点、搜索、地址库）
+
+做了什么：
+
+- 迁移 00180：`address_book` 加 `customers`（几个不同顾客送达过）、`google_at`（谷歌数据最后一次被人选中的时间，30 天规则用）、`held`（3 个顾客反馈后停推）、`pt`（point 生成列 + GiST 索引，按距离找附近）；新表 `address_book_customers`（同一顾客只算一次）、`address_book_reports`（“地点位置不对”）；`customer_addresses` 加 `place_id`；来源加 `customer`。
+- 顾客地点进地址库：`RiderDeliverPaid` 送达后 `rememberDelivered`，只收网店（channel web）配送单、有坐标的；只存地点名、街道、坐标、谷歌地点 ID，不存门牌、备注、姓名电话。
+- 谁会推荐给别的顾客（`publicBook`）：没停推，且 后台录入/导入的；或 30 天内有人选过，并且有谷歌地点 ID 或 2 个以上不同顾客送达过。
+- 附近接口：`GET /address-suggest?lat=&lng=`（不带 q）返回 1 公里内最近的 12 个；带 q 时按店铺地区搜，并给每条带距离。用过 3 次以上的标“常用”。
+- 反馈：`POST /address-book/:id/report`（要登录顾客，每人每天 10 条，同一地点只留一条未处理的）；后台地址库“待核对”筛选、反馈列表、“核对完了”（写审计日志）。注销账号时删掉这个顾客的反馈和送达记录、顾客数减一。
+- 顾客端选点页 `PlacePicker.vue` 整个换成方案第 5、6 节的样子；后台和店员用的选点另起 `PlaceDesk.vue`，保留原来样子，附近列表也先用地址库、点一条图钉跟过去（Q13）。
+- 新增地址先开地图（Q1），在第一批就做了；手机上从地图返回且还没选点，就直接退出新增。
+
+和方案不同或方案没写到的（我定的）：
+
+- 附近列表默认选中哪条：离图钉 150 米以内最近的一条；都远于 150 米就选“图钉所在位置”，避免把隔一条街的名字当成这个点。
+- 点了列表里的地点后，列表不重排，距离仍是相对一开始的图钉位置；最后一行“图钉所在位置”的街道会更新。
+- 30 天规则只用在推荐给顾客的地方；店员代客下单搜地址库不受 30 天限制（店员自己写过的地址照常能搜到），但顾客来源、还没达到推荐门槛的条目店员也搜不到。
+- 定位按钮放在地图缩放按钮上面（谷歌的缩放按钮也在右下角）；列表拉高时隐藏。
+- 电脑版填写页的版式第一批没改（还是地图在右、表单在左），第二批随填写页一起改。
+
+测试：Go `TestCustomerPlaceIntoBook`、`TestNearbyBook`、`TestAddressReport`、`TestAddressBookOverHTTP`；前端 `tests/placelist.test.mjs`；浏览器 `e2e/addresspick.cjs`（已加进 CI），旧的 `e2e/lib.cjs`、`addressform.cjs`、`account.cjs`、`placename.cjs` 改成先选点再填写、谷歌补全自动接在地址库后面。

@@ -5,7 +5,7 @@
 ;(async () => {
 const { chromium } = require('playwright')
 const fs = require('fs')
-const { addAddress, pickZone } = require('./lib.cjs')
+const { addAddress, pinAddress, pickZone } = require('./lib.cjs')
 
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
@@ -65,6 +65,8 @@ await page.waitForURL(u => u.pathname.endsWith('/checkout'))
 await page.waitForSelector('.co[data-ready]')
 await page.click(tid('checkout-address') + '[data-empty]')
 await page.waitForSelector(tid('address-form'))
+// a new address opens on its map: the place first, then the form
+await pinAddress(page)
 const shown = async () => {
   await page.waitForSelector(tid('af-note'))
   const out = []
@@ -122,6 +124,7 @@ await page.click(tid('address-new'))
 await page.waitForSelector(tid('address-form'))
 // the login number is not a number of that country, so it is not filled in
 if ((await page.getAttribute(tid('af-dial'), 'data-dial')) !== '65' || (await page.inputValue(tid('af-phone'))) !== '') throw new Error('a store in Singapore should start on +65 with no number')
+await pinAddress(page)
 await page.click(tid('af-save'))
 await page.fill(tid('af-phone'), '12')
 await page.fill(tid('af-name'), '陈')

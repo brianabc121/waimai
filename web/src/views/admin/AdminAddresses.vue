@@ -8,22 +8,25 @@ import { ApiError, del, get, post, put } from '../../api'
 import { has, t } from '../../i18n'
 import { googleMapsLink, joined, parseLatLng } from '../../maps'
 import AddrText from '../AddrText.vue'
-import type { Picked } from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 
-const PlacePicker = defineAsyncComponent(() => import('../PlacePicker.vue'))
+const PlaceDesk = defineAsyncComponent(() => import('../PlaceDesk.vue'))
 
 interface Region { country_code: string; country: string; province: string; city: string; count: number }
 interface Addr {
   id: number; country_code: string; country: string; province: string; city: string; line: string; place_name: string; place_id: string; lat: number; lng: number
-  source: 'staff' | 'admin' | 'import'; branch_id: number | null; branch_name: string; uses: number
+  source: 'staff' | 'admin' | 'import' | 'customer'; branch_id: number | null; branch_name: string; uses: number
   created_at: string; updated_at: string; last_used_at: string
+  // customers had orders delivered here; held after three reports; reports not checked; public: offered to customers
+  customers: number; google_at: string | null; held: boolean; reports: number; public: boolean
 }
+interface Report { id: number; reason: string; note: string; lat: number | null; lng: number | null; status: 'open' | 'done'; created_at: string }
 const SIZE = 20
 const SORTS = ['recent', 'uses', 'new', 'line']
 
 const regions = ref<Region[]>([])
 // '*' is "any"; '' is the unknown region.
-const f = reactive({ cc: '*', province: '*', city: '*', q: '', source: '', sort: 'recent', page: 1 })
+const f = reactive({ cc: '*', province: '*', city: '*', q: '', source: '', check: false, sort: 'recent', page: 1 })
 const list = reactive({ items: [] as Addr[], total: 0, loaded: false })
 const error = ref('')
 
@@ -54,6 +57,7 @@ async function load() {
   if (f.cc !== '*' && f.province !== '*' && f.city !== '*') u.set('city', f.city)
   if (f.q.trim()) u.set('q', f.q.trim())
   if (f.source) u.set('source', f.source)
+  if (f.check) u.set('check', '1')
   // with words typed, "recent" leaves the closest matches first
   if (!(f.q.trim() && f.sort === 'recent')) u.set('sort', f.sort)
   u.set('page', String(f.page)); u.set('page_size', String(SIZE))
@@ -130,6 +134,23 @@ async function save() {
     await load()
   } catch (e) { ed.error = errText(e) } finally { ed.saving = false }
 }
+// ---- what customers reported (docs/ADDRESS_PICK_DESIGN.md 10.4) ----
+const rep = reactive({ of: null as Addr | null, list: [] as Report[], busy: false, error: '' })
+async function openReports(a: Addr) {
+  Object.assign(rep, { of: a, list: [], busy: false, error: '' })
+  try { rep.list = (await get<{ reports: Report[] }>(`/admin/addresses/${a.id}/reports`)).reports } catch (e) { rep.error = errText(e) }
+}
+async function checked() {
+  if (!rep.of || rep.busy) return
+  rep.busy = true
+  try {
+    await post(`/admin/addresses/${rep.of.id}/checked`, {})
+    rep.of = null
+    await load()
+  } catch (e) { rep.error = errText(e) } finally { rep.busy = false }
+}
+const stale = (a: Addr) => !!a.google_at && Date.now() - new Date(a.google_at).getTime() > 30 * 86400e3
+
 async function remove(a: Addr) {
   if (!confirm(t('ab.delete_confirm', { s: a.line }))) return
   try {
@@ -170,8 +191,9 @@ async function remove(a: Addr) {
           <input v-model="f.q" type="search" class="ab-q" :placeholder="t('ab.search_ph')" data-testid="ab-search" />
           <select v-model="f.source" @change="search">
             <option value="">{{ t('ab.any_source') }}</option>
-            <option v-for="s in ['staff', 'admin', 'import']" :key="s" :value="s">{{ t('ab.src.' + s) }}</option>
+            <option v-for="s in ['staff', 'customer', 'admin', 'import']" :key="s" :value="s">{{ t('ab.src.' + s) }}</option>
           </select>
+          <label class="row ab-checkf"><input v-model="f.check" type="checkbox" data-testid="ab-check" @change="search" />{{ t('ab.check') }}</label>
           <select v-model="f.sort" @change="search">
             <option v-for="s in SORTS" :key="s" :value="s">{{ t('ab.sort.' + s) }}</option>
           </select>
@@ -179,29 +201,37 @@ async function remove(a: Addr) {
           <span class="grow"></span>
           <button type="button" class="btn primary" data-testid="ab-new" @click="startNew">{{ t('ab.new') }}</button>
         </form>
+        <div v-if="f.check" class="small muted">{{ t('ab.check_hint') }}</div>
         <div class="small muted" data-testid="ab-count">{{ t('ab.count', { n: list.total }) }}</div>
         <div v-if="error" class="banner bad" data-testid="ab-error">{{ error }}</div>
         <div class="card ab-table">
           <table class="data">
             <thead><tr>
               <th>{{ t('ab.col.line') }}</th><th v-if="showRegion">{{ t('ab.col.region') }}</th><th>{{ t('ab.col.pin') }}</th>
-              <th>{{ t('ab.col.source') }}</th><th class="num">{{ t('ab.col.uses') }}</th><th>{{ t('ab.col.last') }}</th><th></th>
+              <th>{{ t('ab.col.source') }}</th><th class="num">{{ t('ab.col.uses') }}</th><th class="num">{{ t('ab.col.customers') }}</th><th>{{ t('ab.col.last') }}</th><th></th>
             </tr></thead>
             <tbody>
               <tr v-for="a in list.items" :key="a.id" data-testid="ab-row">
-                <td class="ab-line"><AddrText :o="{ address_line: a.line, place_name: a.place_name }" /></td>
+                <td class="ab-line"><AddrText :o="{ address_line: a.line, place_name: a.place_name }" />
+                  <div class="ab-flags">
+                    <span v-if="a.held" class="tag bad" data-testid="ab-held">{{ t('ab.held') }}</span>
+                    <button v-if="a.reports || a.held" type="button" class="tag warn ab-rep" data-testid="ab-reports" @click="openReports(a)">{{ t('ab.reports', { n: a.reports }) }}</button>
+                    <span v-if="!a.public && !a.held" class="tag" data-testid="ab-private">{{ t('ab.private') }}</span>
+                    <span v-if="stale(a) && a.source !== 'admin' && a.source !== 'import'" class="tag">{{ t('ab.stale') }}</span>
+                  </div></td>
                 <td v-if="showRegion" class="small">{{ regionText(a) }}</td>
                 <td class="small mono nowrap">{{ a.lat.toFixed(5) }}, {{ a.lng.toFixed(5) }}</td>
-                <td class="small"><span class="tag" :class="{ info: a.source === 'admin', brand: a.source === 'staff' }">{{ t('ab.src.' + a.source) }}</span>
+                <td class="small"><span class="tag" :class="{ info: a.source === 'admin', brand: a.source === 'staff', ok: a.source === 'customer' }">{{ t('ab.src.' + a.source) }}</span>
                   <div v-if="a.branch_name" class="muted">{{ a.branch_name }}</div></td>
                 <td class="num">{{ a.uses }}</td>
+                <td class="num">{{ a.customers }}</td>
                 <td class="small nowrap">{{ when(a.last_used_at) }}</td>
                 <td class="right nowrap"><span class="row acts">
                   <a class="btn small" :href="googleMapsLink(a.lat, a.lng, a.place_id)" target="_blank" rel="noopener" data-testid="ab-view">{{ t('ab.view') }}</a>
                   <button class="btn small" data-testid="ab-edit" @click="edit(a)">{{ t('ab.edit') }}</button>
                   <button class="btn small danger" data-testid="ab-delete" @click="remove(a)">{{ t('ab.delete') }}</button></span></td>
               </tr>
-              <tr v-if="list.loaded && !list.items.length"><td :colspan="showRegion ? 7 : 6" class="muted ab-empty">{{ t('ab.empty') }}</td></tr>
+              <tr v-if="list.loaded && !list.items.length"><td :colspan="showRegion ? 8 : 7" class="muted ab-empty">{{ t('ab.empty') }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -244,7 +274,27 @@ async function remove(a: Addr) {
         </div>
       </form>
     </div>
-    <PlacePicker v-if="picking" class="ab-picker" :start="edAt ? { lat: edAt[0], lng: edAt[1] } : null" :name="ed.line" keepable region
+    <div v-if="rep.of" class="sheet-mask" @click.self="rep.of = null">
+      <div class="sheet center" data-testid="ab-report-sheet">
+        <div class="sheet-head"><h2>{{ t('ab.reports_title') }}</h2></div>
+        <div class="sheet-body">
+          <p class="ab-line"><AddrText :o="{ address_line: rep.of.line, place_name: rep.of.place_name }" /></p>
+          <div v-if="rep.error" class="banner bad">{{ rep.error }}</div>
+          <p v-if="!rep.list.length && !rep.error" class="muted">{{ t('ab.r.none') }}</p>
+          <div v-for="r in rep.list" :key="r.id" class="ab-report" data-testid="ab-report">
+            <div class="row"><b class="grow">{{ t('ab.r.' + r.reason) }}</b><span class="tag" :class="{ warn: r.status === 'open' }">{{ t('ab.r.' + r.status) }}</span></div>
+            <div v-if="r.note" class="small">{{ r.note }}</div>
+            <div class="small muted">{{ when(r.created_at) }}
+              <a v-if="r.lat != null && r.lng != null" :href="googleMapsLink(r.lat, r.lng)" target="_blank" rel="noopener"> · {{ t('ab.r.there') }}</a></div>
+          </div>
+        </div>
+        <div class="sheet-foot row">
+          <button type="button" class="btn grow" @click="edit(rep.of); rep.of = null">{{ t('ab.edit') }}</button>
+          <button type="button" class="btn primary grow" :disabled="rep.busy" data-testid="ab-checked" @click="checked">{{ t('ab.checked') }}</button>
+        </div>
+      </div>
+    </div>
+    <PlaceDesk v-if="picking" class="ab-picker" :start="edAt ? { lat: edAt[0], lng: edAt[1] } : null" :name="ed.line" keepable region
       @done="picked" @close="picking = false" />
   </div>
 </template>
@@ -274,6 +324,11 @@ async function remove(a: Addr) {
 .ab-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 a.btn.off { opacity: .45; pointer-events: none; }
 .ab-picker { z-index: 70; }
+.ab-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; font-weight: 400; }
+.ab-flags:empty { display: none; }
+.ab-rep { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+.ab-checkf { gap: 6px; font-size: 14px; cursor: pointer; }
+.ab-report { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 3px; }
 @media (max-width: 899px) {
   .ab-grid { grid-template-columns: 1fr; }
   .ab-regions { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }

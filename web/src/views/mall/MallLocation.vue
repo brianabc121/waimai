@@ -8,7 +8,7 @@ import { loadCustomer } from '../../customer'
 import { t } from '../../i18n'
 import { fromAddress, locate, mall, mallRegions, mallSpot, regionName, setLoc, type MallCountry, type RegionRef } from '../../mall'
 import { mapsKey } from '../../maps'
-import type { Picked } from '../PlacePicker.vue'
+import type { Picked } from '../../picked'
 
 const PlacePicker = defineAsyncComponent(() => import('../PlacePicker.vue'))
 

@@ -43,25 +43,17 @@ async function pickZone(page) {
 
 // addAddress fills the open "new address" form and saves it. at is "lat, lng"
 // for the pin; without it the pin stays where the map opened. photo: true adds
-// a (tiny) photo of the door.
+// a (tiny) photo of the door. A new address opens on its map first
+// (docs/ADDRESS_PICK_DESIGN.md Q1): the place is chosen, then the rest filled in.
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 async function addAddress(page, { name = '李小红', unit = '12F', at, wechat, photo } = {}) {
   const tid = (id) => `[data-testid=${id}]`
   await page.waitForSelector(tid('address-form'))
-  await page.fill(tid('af-name'), name)
   const place = page.locator(tid('af-place')), street = page.locator(tid('af-street'))
   await place.or(street).first().waitFor()
   if (await street.count()) await street.fill('12 Paseo de Roxas')
-  else {
-    // beside the form on a wide screen, over it on a phone
-    if (!(await page.locator(tid('pin-confirm')).isVisible())) await place.click()
-    if (at) {
-      await page.fill(tid('pin-search'), at)
-      await page.click(`${tid('pin-place')}:has-text("${at}")`)   // the suggestion, not what was listed before
-    }
-    await page.click(tid('pin-confirm') + ':not([disabled])')
-    await page.waitForSelector(tid('af-place') + ' b')
-  }
+  else if (at || !(await page.locator(tid('af-place') + ' b').count())) await pinAddress(page, at)
+  await page.fill(tid('af-name'), name)
   await page.fill(tid('af-unit'), unit)
   if (wechat) await page.fill(tid('af-wechat'), wechat)
   if (photo) {
@@ -70,6 +62,22 @@ async function addAddress(page, { name = '李小红', unit = '12F', at, wechat, 
   }
   await page.click(tid('af-save'))
   await page.waitForSelector(tid('address-form'), { state: 'detached' })
+}
+
+// pinAddress chooses the place of the address on the form's map: the map a
+// new address opens on, or the one "收货地址" opens. at is "lat, lng"; without
+// it what the map chose by itself is kept.
+async function pinAddress(page, at) {
+  const tid = (id) => `[data-testid=${id}]`
+  await page.locator(tid('af-place')).or(page.locator(tid('pin-confirm'))).first().waitFor()
+  // beside the form on a wide screen, over it on a phone
+  if (!(await page.locator(tid('pin-confirm')).isVisible())) await page.click(tid('af-place'))
+  if (at) {
+    await page.fill(tid('pin-search'), at)
+    await page.click(`${tid('pin-results')} ${tid('pin-place')}:has-text("${at}")`)
+  }
+  await page.click(tid('pin-confirm') + ':not([disabled])')
+  await page.waitForSelector(tid('af-place') + ' b')
 }
 
 // openAddressMap goes from the store page (with something in the cart) to the
@@ -107,4 +115,4 @@ async function toPlaza(page) {
   await page.waitForSelector('[data-testid=plaza-channels]')
 }
 
-module.exports = { customerLogin, addAddress, pickZone, openAddressMap, toPlaza }
+module.exports = { customerLogin, addAddress, pinAddress, pickZone, openAddressMap, toPlaza }
