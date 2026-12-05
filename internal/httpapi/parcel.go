@@ -28,6 +28,11 @@ var (
 	pParcelBatch  = need(app.PermParcelBatch)
 	pParcelPickup = need(app.PermParcelPickup, needPoint)
 	pParcelLines  = need(app.PermParcelLines)
+	// Money is the back office's, never a post's: marking a quote paid or
+	// to be paid when the boxes come, checking a transfer, cancelling a
+	// shipment (which pays back what was paid) (docs/SECURITY_REVIEW_NEW_MODULES.md R13)
+	pParcelPay    = need(app.PermParcelPickup)
+	pParcelCancel = need(app.PermParcelPack)
 	// pParcelRead is whoever works with parcels in any way
 	pParcelRead = need(app.PermParcelInbound, app.PermParcelPack, app.PermParcelPickup, app.PermParcelBatch,
 		app.PermParcelLines, needWarehouse, needPoint)
@@ -317,7 +322,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			replyShipment(c, bid, out, err)
 		}
 	}))
-	auth.POST(b+"/shipments/:id/cancel", s.withBranch(pParcelPack, func(c *gin.Context, bid int64) {
+	auth.POST(b+"/shipments/:id/cancel", s.withBranch(pParcelCancel, func(c *gin.Context, bid int64) {
 		var in struct {
 			Reason string `json:"reason"`
 		}
@@ -326,7 +331,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			replyShipment(c, bid, out, err)
 		}
 	}))
-	auth.POST(b+"/shipments/:id/confirm-pay", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
+	auth.POST(b+"/shipments/:id/confirm-pay", s.withBranch(pParcelPay, func(c *gin.Context, bid int64) {
 		var in struct {
 			OK bool `json:"ok"`
 		}
@@ -335,7 +340,7 @@ func (s *Server) parcelRoutes(api, auth *gin.RouterGroup) {
 			replyShipment(c, bid, out, err)
 		}
 	}))
-	auth.POST(b+"/shipments/:id/pay", s.withBranch(pParcelPickup, func(c *gin.Context, bid int64) {
+	auth.POST(b+"/shipments/:id/pay", s.withBranch(pParcelPay, func(c *gin.Context, bid int64) {
 		var in app.ParcelStaffPay
 		if id, ok := s.scopedID(c, bid, "id", "shipment"); ok && bind(c, &in) {
 			out, err := s.App.RecordParcelPay(c, bid, id, in, staffActor(c))

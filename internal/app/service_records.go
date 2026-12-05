@@ -217,10 +217,17 @@ func (a *App) RecordPhotoFile(ctx context.Context, branchID, photoID int64) (Fil
 		WHERE p.id=$1 AND r.branch_id=$2`, photoID, branchID)
 }
 
-// StaffRecordPhoto answers a photo to a person who serves at its store.
+// StaffRecordPhoto answers a photo to a person who serves its guest: the
+// record is theirs, or the guest has a service of theirs that has begun or
+// begins within the week ahead (the days the workbench looks at). Others at the store (ids count up) do not get the
+// store's guests' photos, which may show their bodies
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R7); the desk has them all.
 func (a *App) StaffRecordPhoto(ctx context.Context, userID, photoID int64) (File, error) {
 	return a.fileBy(ctx, errNoPhoto, `SELECT p.image, p.object FROM service_record_photos p JOIN service_records r ON r.id = p.record_id
-		WHERE p.id=$1 AND EXISTS (SELECT 1 FROM service_staff s WHERE s.user_id=$2 AND s.branch_id = r.branch_id AND s.active)`,
+		WHERE p.id=$1 AND EXISTS (SELECT 1 FROM service_staff s WHERE s.user_id=$2 AND s.branch_id = r.branch_id AND s.active
+			AND (s.id = r.staff_id OR (r.phone <> '' AND EXISTS (SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id
+				WHERE o.branch_id = r.branch_id AND o.kind='service' AND o.customer_phone = r.phone AND i.staff_id = s.id
+					AND i.line_kind='service' AND i.prep_status <> 'cancelled' AND i.starts_at < now() + interval '7 days'))))`,
 		photoID, userID)
 }
 

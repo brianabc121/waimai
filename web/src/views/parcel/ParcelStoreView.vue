@@ -280,7 +280,6 @@ const insurePct = (bp: number) => `${bp / 100}%`
         <p class="small muted">{{ t('jy.c.claim_sub') }}</p>
         <div v-if="!unknown.length" class="card empty">{{ t('jy.c.none') }}</div>
         <div v-for="u in unknown" :key="u.id" class="card parcel" data-testid="ps-unknown">
-          <img v-if="u.photos.length" :src="myPhoto(u.photos[0].id)" alt="" class="ph" loading="lazy" />
           <div class="grow"><b class="mono">…{{ u.last4 }}</b> <span class="small muted">{{ u.courier }} · {{ day(u.stored_at) }} · {{ kg(u.weight_g) }}</span>
             <div v-if="u.claimed" class="small muted">{{ t('jy.c.claimed') }}</div>
             <button v-else class="btn small" data-testid="ps-claim" @click="claiming = u">{{ t('jy.c.claim_go') }}</button></div>
@@ -352,7 +351,7 @@ const insurePct = (bp: number) => `${bp / 100}%`
         <div class="sheet-body">
           <label class="field"><span>{{ t('jy.goods') }}</span><input v-model="ef.goods" maxlength="60" /></label>
           <div class="g2">
-            <label class="field"><span>{{ t('jy.goods_type') }}</span><select v-model="ef.goods_type"><option v-for="g in GOODS" :key="g" :value="g">{{ goodsText(g) }}</option></select></label>
+            <label class="field"><span>{{ t('jy.goods_type') }}</span><select v-model="ef.goods_type" :disabled="editing.status !== 'forecast'"><option v-for="g in GOODS" :key="g" :value="g">{{ goodsText(g) }}</option></select></label>
             <label class="field"><span>{{ t('jy.qty') }}</span><input v-model.number="ef.qty" type="number" min="1" max="999" /></label>
             <label class="field"><span>{{ t('jy.value') }}</span><input v-model="ef.value" type="number" min="0" step="0.01" /></label>
           </div>

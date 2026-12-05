@@ -292,7 +292,9 @@ func (s *Server) serviceDeskRoutes(api, auth *gin.RouterGroup) {
 		out, err := s.App.MyBookingsToday(c, c.Param("slug"), cu.ID)
 		reply(c, gin.H{"bookings": out}, err)
 	})
-	api.GET("/queue/:slug/service-wait", func(c *gin.Context) {
+	// worked out from the store's whole day each time: limited per address
+	// like taking a ticket (docs/SECURITY_REVIEW_NEW_MODULES.md R3)
+	api.GET("/queue/:slug/service-wait", s.limit(s.publicWrites), func(c *gin.Context) {
 		item, _ := strconv.ParseInt(c.Query("item"), 10, 64)
 		staff, _ := strconv.ParseInt(c.Query("staff"), 10, 64)
 		n, err := s.App.ServiceWait(c, c.Param("slug"), item, staff, c.Query("gender"))

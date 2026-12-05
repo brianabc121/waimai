@@ -87,6 +87,7 @@ async function cancel() {
 }
 function errText(e: unknown) {
   if (e instanceof ApiError && e.code === 'CHANGE_CLOSED') return t('bk.c.change_closed')
+  if (e instanceof ApiError && e.code === 'MOVED_ENOUGH') return t('bk.c.moved_enough')
   if (e instanceof ApiError && e.code === 'SLOT_TAKEN') return t('bk.taken')
   return (e as Error).message
 }

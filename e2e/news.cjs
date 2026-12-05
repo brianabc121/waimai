@@ -166,7 +166,13 @@ await ed.waitForSelector(tid('news-desk-comments'))
 const row = ed.locator(`${tid('nc-row')}[data-id="${commentId}"]`)
 await row.waitFor()
 if (held) {
-  await row.locator(tid('nc-approve')).click()
+  // a new customer's first comments are the platform community team's to
+  // let out, not an editor's (docs/SECURITY_REVIEW_NEW_MODULES.md R24)
+  await row.locator(tid('nc-platform')).waitFor()
+  await api(admin, 'POST', `/admin/news/articles/${newsId}/comments/${commentId}/approve`)
+  await ed.reload()
+  await ed.waitForSelector(tid('news-edit'))
+  await ed.click('[data-tab=comments]')
   await ed.waitForSelector(`${tid('nc-row')}[data-id="${commentId}"][data-status=published]`)
 }
 await ed.locator(`${tid('nc-row')}[data-id="${commentId}"] ${tid('nc-pick')}`).click()

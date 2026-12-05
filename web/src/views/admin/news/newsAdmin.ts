@@ -338,7 +338,7 @@ extend({
   'ad.nw.c.mode': ['评论模式', 'Comments'], 'ad.nw.c.until': ['关闭时间（空着一直开放）', 'Close at (empty: never)'], 'ad.nw.c.set': ['保存', 'Save'],
   'ad.nw.c.all': ['全部', 'All'], 'ad.nw.c.waiting': ['待处理', 'Waiting'], 'ad.nw.c.none': ['还没有评论', 'No comments yet'],
   'ad.nw.c.reply_ph': ['用“河马新闻”的身份回复…', 'Answer as Hippo News…'], 'ad.nw.c.reply': ['回复', 'Answer'], 'ad.nw.c.send': ['发送', 'Send'],
-  'ad.nw.c.pick': ['精选', 'Pick'], 'ad.nw.c.unpick': ['取消精选', 'Unpick'], 'ad.nw.c.approve': ['放行', 'Approve'], 'ad.nw.c.hide': ['隐藏', 'Hide'],
+  'ad.nw.c.pick': ['精选', 'Pick'], 'ad.nw.c.unpick': ['取消精选', 'Unpick'], 'ad.nw.c.approve': ['放行', 'Approve'], 'ad.nw.c.platform': ['等平台社区审核', 'Waits for the community team'], 'ad.nw.c.hide': ['隐藏', 'Hide'],
   'ad.nw.c.reports': ['被举报 {n} 次', 'Reported {n} times'], 'ad.nw.c.by_editor': ['编辑 {name}', 'Editor {name}'],
   'ad.nw.c.st.checking': ['机器审核中', 'Being checked'], 'ad.nw.c.st.pending': ['待审核', 'Waiting'], 'ad.nw.c.st.published': ['显示中', 'Showing'],
   'ad.nw.c.st.folded': ['已折叠', 'Folded'], 'ad.nw.c.st.removed': ['已删除', 'Removed'],

@@ -125,6 +125,12 @@ type HomeAt struct {
 func findHome(ctx context.Context, q Querier, b *Branch, phone string, in *BookingInput, customer bool) (*homePlace, error) {
 	h := &homePlace{}
 	switch {
+	case in.AddressID != nil && !customer:
+		// A saved address is the customer's own: staff who typed a phone
+		// number could otherwise read the addresses that person keeps at any
+		// store by trying ids (docs/SECURITY_REVIEW_NEW_MODULES.md R1). Staff
+		// type the address.
+		return nil, ErrValidation("type the address: saved addresses are the customer's own")
 	case in.AddressID != nil:
 		ad, err := addressOf(ctx, q, phone, *in.AddressID)
 		if err != nil {

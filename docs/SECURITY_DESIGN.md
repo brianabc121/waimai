@@ -682,3 +682,13 @@ flowchart TB
 - **SEC-15 Cookie**：`PUBLIC_BASE_URL` 是 https 时 `COOKIE_SECURE` 自动打开，六个 Cookie（`sid`、`sid_admin`、`cs`、`ts`、`td`、`qs`）带 `__Host-` 前缀；同名但没有前缀的 Cookie 不认（防别的子域名种 Cookie）。
 - **Q16 启动检查**：`config.ProductionProblems()`，`api` 和 `worker` 都检查；“正式环境”指 `PUBLIC_BASE_URL` 是 https 且不是本机。`DATA_KEY` 的检查等第 3 批加。后台“密钥设置”页没有加启动检查的状态：不满足时服务根本不启动，日志里每条一行 `REFUSED:`。
 - **SEC-14 CI**：新的 `security` 任务：govulncheck、gosec（只报高严重度高把握，现在 0 条）、gitleaks（文件和本 PR 的提交；`.gitleaks.toml` 列出测试里的假密钥）、点餐页面和官网的 `npm audit --omit=dev --audit-level=high`。Dependabot 每周一，同一类的小版本合成一个 PR。
+
+### 第 1 批下（新模块高、中危和 SEC-4）
+
+R1–R4、R7、R8、R13–R16、R21–R24、R30、R31 和 SEC-4 全部修完，每条怎么修、哪个测试在 [SECURITY_REVIEW_NEW_MODULES.md](SECURITY_REVIEW_NEW_MODULES.md) 第 5 节。没有新迁移，不改金额和余额的算法。审查报告里没写死、这次定下来的数：
+
+- 顾客自己约服务：一单最多 4 位客人、8 项服务，同一号码在一家店未来的预约合计最多 24 小时，顾客自己改约每单最多 3 次；店员代约、改约不受这几条限制。
+- 技师看服务照片的窗口是“未来 7 天内有本人的服务”。
+- 常爽约的人：预约照旧“要店家确认”，网上约课因为没有“待确认”这一步，直接请他联系店家。
+- 每人最多 200 个还没到仓的预报单号。
+- 模糊点除了个人招聘，二手闲置和广场顾客发言也用同一个算法（同样能被攒点还原）。

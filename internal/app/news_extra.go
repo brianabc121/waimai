@@ -112,7 +112,12 @@ func workDaysSince(t, now time.Time) int {
 }
 
 // NewsComplaints lists the complaints: the open ones first, the oldest of them first.
-func (a *App) NewsComplaints(ctx context.Context, status string, page int) ([]NewsComplaint, int, error) {
+func (a *App) NewsComplaints(ctx context.Context, d NewsDesk, status string, page int) ([]NewsComplaint, int, error) {
+	// the readers' emails and what they wrote are for the editors who may
+	// review, who deal with them (§4.6, docs/SECURITY_REVIEW_NEW_MODULES.md R23)
+	if !d.lead() {
+		return nil, 0, errNewsLead
+	}
 	if status != "" && status != "open" && status != "done" {
 		return nil, 0, ErrValidation("unknown status")
 	}

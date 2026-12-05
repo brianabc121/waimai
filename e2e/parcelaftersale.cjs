@@ -95,6 +95,7 @@ try {
     await wh.fill(tid('desk-tracking'), tr)
     await wh.press(tid('desk-tracking'), 'Enter')
     await wh.waitForSelector(tid('desk-forecast'))
+    await wh.fill(tid('desk-check-mark'), mark)
     await wh.fill(tid('desk-kg'), kg)
     await wh.fill(tid('desk-shelf'), shelf)
     await wh.selectOption(tid('desk-problem'), problem)

@@ -74,7 +74,9 @@ watch(() => f.value.mark, m => {
 })
 const grams = (s: string) => Math.round(Number(s) * 1000)
 const cm = (s: string) => Math.ceil(Number(s) || 0)
-const canSave = computed(() => looked.value && !already.value && grams(f.value.kg) > 0 && !busy.value)
+// a forecast parcel's label is checked: someone may have forecast another
+// person's tracking number (docs/SECURITY_REVIEW_NEW_MODULES.md R14)
+const canSave = computed(() => looked.value && !already.value && grams(f.value.kg) > 0 && !busy.value && (!found.value || !!f.value.mark.trim()))
 const last = ref<ParcelView | null>(null)
 // a partner warehouse's sheet (第四批)
 const importing = ref(false)
@@ -88,12 +90,12 @@ async function save() {
   busy.value = true; error.value = ''
   try {
     const p = await post<ParcelView>(`${parcelBase()}/inbound`, {
-      tracking: f.value.tracking.trim(), courier: f.value.courier.trim(), warehouse_id: f.value.warehouse_id, mark: found.value ? '' : f.value.mark.trim(),
+      tracking: f.value.tracking.trim(), courier: f.value.courier.trim(), warehouse_id: f.value.warehouse_id, mark: f.value.mark.trim(),
       weight_g: grams(f.value.kg), l: cm(f.value.l), w: cm(f.value.w), h: cm(f.value.h), goods_type: f.value.goods_type, shelf: f.value.shelf.trim(),
       problem: f.value.problem, problem_note: f.value.problem_note.trim(),
     })
     last.value = p
-    notice.value = t('jy.d.saved', { tracking: p.tracking, who: p.mark ? `${p.mark} ${p.customer_name ?? ''}` : t('jy.d.unclaimed') })
+    notice.value = found.value && !p.mark ? t('jy.d.mark_differs') : t('jy.d.saved', { tracking: p.tracking, who: p.mark ? `${p.mark} ${p.customer_name ?? ''}` : t('jy.d.unclaimed') })
     const keep = f.value.warehouse_id
     f.value = { ...blank(), warehouse_id: keep }
     found.value = null; looked.value = false
@@ -188,6 +190,8 @@ const day = (iso: string | null) => iso ? iso.slice(0, 10) : ''
               <template v-if="found.value_cny"> · {{ t('jy.yuan', { n: found.value_cny / 100 }) }}</template></div>
             <div v-if="found.want_photo" class="small"><b>{{ t('jy.d.want_photo') }}</b></div>
             <div v-if="found.note" class="small">“{{ found.note }}”</div>
+            <label class="field" style="margin-top: 8px"><span>{{ t('jy.d.check_mark') }}</span>
+              <input v-model="f.mark" maxlength="20" autocomplete="off" data-testid="desk-check-mark" /></label>
           </div>
           <template v-else>
             <p class="muted small">{{ t('jy.d.not_found') }}</p>

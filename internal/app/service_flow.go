@@ -619,6 +619,8 @@ func changeOpen(b *Branch, s *lockedService) bool {
 
 var errChangeClosed = Err(http.StatusConflict, "CHANGE_CLOSED", "it is too late to change this booking here; please contact the store")
 
+var errMovedEnough = Err(http.StatusConflict, "MOVED_ENOUGH", "this booking was moved several times; please contact the store to move it again")
+
 // CustomerMoveService is a guest moving their own booking (token = the order's).
 func (a *App) CustomerMoveService(ctx context.Context, token string, start time.Time) error {
 	return a.inTx(ctx, func(tx pgx.Tx) error {
@@ -644,6 +646,16 @@ func (a *App) CustomerMoveService(ctx context.Context, token string, start time.
 		}
 		if err := checkCustomerTime(b, start, s.ServiceType == "home"); err != nil {
 			return err
+		}
+		// every move reaches the people on it: a few, then the store does it
+		// (docs/SECURITY_REVIEW_NEW_MODULES.md R4)
+		var moves int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=$1 AND action='service.moved'
+			AND detail->>'by' = 'customer'`, s.ID).Scan(&moves); err != nil {
+			return err
+		}
+		if moves >= customerMovesPerOrder {
+			return errMovedEnough
 		}
 		if err := a.moveOrder(ctx, tx, b, s, MoveInput{Start: &start}, true, Actor{Type: "customer"}); err != nil {
 			return err

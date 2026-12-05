@@ -110,6 +110,13 @@ func (p Poster) mayPost(ctx context.Context, tx pgx.Tx) error {
 	if pp.off() {
 		return errPersonHireOff(*pp.OffUntil)
 	}
+	// paused after applicants blocked or reported them: renewing, opening
+	// again or changing a job waits for the platform too (R31)
+	if paused, err := personPaused(ctx, tx, p.CustomerID); err != nil {
+		return err
+	} else if paused {
+		return errPersonPaused
+	}
 	return nil
 }
 
@@ -176,7 +183,7 @@ func personPaused(ctx context.Context, q Querier, customerID int64) (bool, error
 	var paused bool
 	err := q.QueryRow(ctx, `WITH since AS (
 			SELECT greatest(now() - interval '30 days', coalesce(max(c.closed_at), '-infinity')) AS at FROM moderation_cases c
-				WHERE c.customer_id = $1 AND c.target_kind = 'job' AND c.status = 'closed'),
+				WHERE c.customer_id = $1 AND c.target_kind = 'job' AND c.status = 'closed' AND c.closed_by IS NOT NULL),
 		w AS (
 			SELECT t.customer_id AS who FROM deal_threads t, since
 				WHERE t.seller_id = $1 AND t.kind = 'application' AND t.customer_blocked_at > since.at
@@ -540,6 +547,10 @@ func (a *App) writePersonJob(ctx context.Context, customerID, jobID int64, in Pe
 			case "removed", "deleted":
 				return errJobNotFound
 			}
+			// a pause holds changes too (R31)
+			if err := (Poster{CustomerID: customerID}).mayPost(ctx, tx); err != nil {
+				return err
+			}
 		} else {
 			paused, err := personPaused(ctx, tx, customerID)
 			if err != nil {
@@ -589,7 +600,7 @@ func (a *App) writePersonJob(ctx context.Context, customerID, jobID int64, in Pe
 		// at each change would let the real one be found from them (§10)
 		pubLat, pubLng := old.pubLat, old.pubLng
 		if jobID == 0 || metresBetween(LatLng{old.lat, old.lng}, LatLng{in.Lat, in.Lng}) > 1 {
-			pubLat, pubLng = blurPoint(in.Lat, in.Lng)
+			pubLat, pubLng = a.blurPoint(fmt.Sprintf("hire:%d", customerID), in.Lat, in.Lng)
 		}
 		status := "published"
 		if chk.Held {

@@ -1199,6 +1199,17 @@ func (a *App) saveNewsTx(ctx context.Context, tx pgx.Tx, d NewsDesk, id int64, i
 			if err != nil {
 				return err
 			}
+			// A scheduled news goes out on its own at its time, as it is
+			// then: changed by its writer after an editor who may review
+			// looked at it, or so that it needs one now, it is a draft again
+			// and goes through review (docs/SECURITY_REVIEW_NEW_MODULES.md R22).
+			if was.Status == "scheduled" && !d.lead() && (was.ReviewerID != 0 || needsReview(&in, sec)) &&
+				(changed || !jsonSame(was.Cover, in.Cover) || was.SectionID != in.SectionID || was.Push != in.Push ||
+					!slices.Equal(was.Sensitive, in.Sensitive)) {
+				if _, err := tx.Exec(ctx, `UPDATE news_articles SET status='draft', review_note='', updated_at=now() WHERE id=$1`, id); err != nil {
+					return err
+				}
+			}
 		}
 		if in.Refs != "" || id != 0 && was != nil {
 			if strings.TrimSpace(in.Refs) == "" {

@@ -521,8 +521,11 @@ func TestParcelCashOnDelivery(t *testing.T) {
 	}
 	checked(t, "quoted", o.ID)
 
-	// paying at the door needs the store's yes for this member
+	// paying at the door needs the store's yes for this member, whoever
+	// says so (docs/SECURITY_REVIEW_NEW_MODULES.md R13)
 	_, err = a.PayParcel(ctx, placed.AccessToken, c.phone, app.ParcelPayInput{Way: "cod"})
+	wantCode(t, err, "NO_COD")
+	_, err = a.RecordParcelPay(ctx, s.branchID, o.ID, app.ParcelStaffPay{Type: "cod"}, s.staff)
 	wantCode(t, err, "NO_COD")
 	set, err := a.ParcelSettingsOf(ctx, s.branchID)
 	noErr(t, err)
@@ -691,4 +694,114 @@ func TestParcelCheckCatches(t *testing.T) {
 		`UPDATE parcel_shipments SET declared_cny = 80000 WHERE order_id=$1`)
 	catches("JY9", `UPDATE parcel_shipments SET status = 'requested' WHERE order_id=$1`,
 		`UPDATE parcel_shipments SET status = 'quoted' WHERE order_id=$1`)
+}
+
+// Forecasting someone else's tracking number does not catch their parcel
+// (docs/SECURITY_REVIEW_NEW_MODULES.md R14): the label's mark is checked at
+// the warehouse, a parcel forecast or in without a name answers the same,
+// and a member has a few hundred forecasts waiting at most; once in, the
+// kind of goods is the warehouse's (R16).
+func TestParcelForecastHijack(t *testing.T) {
+	s := newParcelShop(t)
+	ctx, a := context.Background(), testApp
+	ann, bob := s.join(t, "Ann"), s.join(t, "Bob")
+	tr := func() string { return fmt.Sprintf("YT%d", time.Now().UnixNano()%1e12+seq.Add(1)) }
+	forecast := func(c parcelCustomer, tracking string) error {
+		_, err := a.Forecast(ctx, s.slug, "", c.phone, []app.ForecastInput{{Tracking: tracking, Goods: "鞋", Qty: 1}})
+		return err
+	}
+
+	// Bob forecasts Ann's parcel first; its label says Ann's mark
+	x := tr()
+	noErr(t, forecast(bob, x))
+	wantCode(t, forecast(ann, x), "PARCEL_TAKEN")
+	v, err := a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: x, WarehouseID: s.wh, WeightG: 800, Mark: ann.mark}, s.staff)
+	noErr(t, err)
+	if v.Status != "problem" || v.Problem != "mismatch" || v.Mark != "" {
+		t.Fatalf("taken in against another mark: %s %s %q", v.Status, v.Problem, v.Mark)
+	}
+	// the store checks and gives it to Ann
+	v, err = a.GiveParcel(ctx, s.branchID, v.ID, ann.mark, s.staff)
+	noErr(t, err)
+	if v.Mark != ann.mark {
+		t.Fatalf("given to %q", v.Mark)
+	}
+	// the label's mark is the forecaster's: theirs
+	y := tr()
+	noErr(t, forecast(ann, y))
+	v, err = a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: y, WarehouseID: s.wh, WeightG: 800, Mark: ann.mark}, s.staff)
+	noErr(t, err)
+	if v.Status != "stored" || v.Mark != ann.mark {
+		t.Fatalf("forecast and label agree: %s %q", v.Status, v.Mark)
+	}
+	// in without a name answers as forecast
+	z := tr()
+	_, err = a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: z, WarehouseID: s.wh, WeightG: 500}, s.staff)
+	noErr(t, err)
+	wantCode(t, forecast(bob, z), "PARCEL_TAKEN")
+
+	// in, the kind of goods is the warehouse's
+	_, err = a.EditMyParcel(ctx, s.slug, "", ann.phone, v.ID, app.ForecastInput{Goods: "鞋", Qty: 1, GoodsType: "battery"})
+	noErr(t, err)
+	var kind string
+	noErr(t, a.DB.QueryRow(ctx, `SELECT goods_type FROM parcels WHERE id=$1`, v.ID).Scan(&kind))
+	if kind == "battery" {
+		t.Fatal("the customer changed the kind of goods of a parcel in")
+	}
+
+	// a few hundred waiting at most
+	for i := 0; i < 5; i++ {
+		var in []app.ForecastInput
+		for j := 0; j < 50; j++ {
+			in = append(in, app.ForecastInput{Tracking: tr(), Goods: "杂", Qty: 1})
+		}
+		_, err := a.Forecast(ctx, s.slug, "", bob.phone, in)
+		if i < 4 {
+			noErr(t, err)
+		} else {
+			wantCode(t, err, "TOO_MANY_FORECASTS")
+		}
+	}
+}
+
+// A parcel without a name shows no photo to customers: its outside mostly
+// shows the label (docs/SECURITY_DESIGN.md SEC-4); a claim keeps one
+// screenshot, the latest, apart from the store's photos (R21).
+func TestParcelUnknownNoPhotos(t *testing.T) {
+	s := newParcelShop(t)
+	ctx, a := context.Background(), testApp
+	ann, bob := s.join(t, "Ann"), s.join(t, "Bob")
+	tracking := fmt.Sprintf("JT%d", time.Now().UnixNano()%1e12+seq.Add(1))
+	v, err := a.TakeIn(ctx, s.branchID, app.InboundInput{Tracking: tracking, WarehouseID: s.wh, WeightG: 700}, s.staff)
+	noErr(t, err)
+	v, err = a.AddParcelPhoto(ctx, s.branchID, v.ID, "outside", app.Upload{Data: slices.Clone(tinyJPEG)})
+	noErr(t, err)
+	photo := v.Photos[0].ID
+	list, err := a.UnknownParcels(ctx, s.slug, "")
+	noErr(t, err)
+	if len(list) != 1 || list[0].Last4 != tracking[len(tracking)-4:] {
+		t.Fatalf("unknown %+v", list)
+	}
+	for _, c := range []parcelCustomer{ann, bob} {
+		_, err := a.CustomerParcelPhoto(ctx, c.phone, photo)
+		wantCode(t, err, "NOT_FOUND")
+	}
+	// asking again and again keeps one screenshot; the store's photos stay free
+	for i := 0; i < 10; i++ {
+		noErr(t, a.ClaimParcel(ctx, s.slug, "", ann.phone, v.ID, tracking, &app.Upload{Data: slices.Clone(tinyJPEG)}))
+	}
+	var claims int
+	noErr(t, a.DB.QueryRow(ctx, `SELECT count(*) FROM parcel_photos WHERE parcel_id=$1 AND kind='claim'`, v.ID).Scan(&claims))
+	if claims != 1 {
+		t.Fatalf("%d claim screenshots", claims)
+	}
+	_, err = a.AddParcelPhoto(ctx, s.branchID, v.ID, "outside", app.Upload{Data: slices.Clone(tinyJPEG)})
+	noErr(t, err)
+	// given to Ann, it is hers to see
+	_, err = a.GiveParcel(ctx, s.branchID, v.ID, ann.mark, s.staff)
+	noErr(t, err)
+	_, err = a.CustomerParcelPhoto(ctx, ann.phone, photo)
+	noErr(t, err)
+	_, err = a.CustomerParcelPhoto(ctx, bob.phone, photo)
+	wantCode(t, err, "NOT_FOUND")
 }

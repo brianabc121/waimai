@@ -10392,5 +10392,12 @@
  "jy.tr.s.OutForDelivery": "Đang giao",
  "jy.tr.s.DeliveryFailure": "Giao không thành công",
  "jy.tr.s.Delivered": "Đã giao",
- "jy.tr.s.Exception": "Hãng vận chuyển gặp sự cố"
+ "jy.tr.s.Exception": "Hãng vận chuyển gặp sự cố",
+ "bk.c.moved_enough": "Lịch hẹn này đã đổi nhiều lần. Vui lòng liên hệ tiệm để đổi tiếp.",
+ "cl.err.TOO_MANY_BOOKINGS": "Bạn đã đặt ở tiệm này đủ số lượt tiệm nhận",
+ "cl.err.CLASS_ASK_STORE": "Vui lòng nhờ tiệm đặt lớp này cho bạn",
+ "jy.d.check_mark": "Kiểm tra mã trên nhãn",
+ "jy.d.mark_differs": "Mã trên nhãn không phải của thành viên đã báo trước: giữ ở mục có vấn đề cho đến khi bạn kiểm tra và giao",
+ "jy.err.TOO_MANY_FORECASTS": "Có quá nhiều kiện đã báo trước chưa về kho. Hãy đợi các kiện đó về trước",
+ "jy.err.PARCEL_TAKEN": "Không thể báo trước mã vận đơn này. Nếu kiện là của bạn và đã về kho, hãy nhận tại “Nhận kiện”"
 }

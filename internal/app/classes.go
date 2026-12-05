@@ -45,6 +45,8 @@ var (
 	errClassAlready   = Err(http.StatusConflict, "CLASS_ALREADY", "you have a seat or a place on the waitlist of this class already")
 	errClassWaitShut  = Err(http.StatusConflict, "CLASS_WAIT_CLOSED", "the waitlist of this class is closed")
 	errClassNotOnline = Err(http.StatusConflict, "ITEM_UNAVAILABLE", "this class cannot be booked online")
+	// a guest who often missed books a seat through the store (R8)
+	errClassAskStore = Err(http.StatusConflict, "CLASS_ASK_STORE", "please ask the store to book this class for you")
 )
 
 // ClassSession is a session on the timetable with how full it is.
@@ -813,6 +815,13 @@ func (a *App) BookClass(ctx context.Context, slug, phone, idemKey string, sessio
 		if err != nil {
 			return err
 		}
+		// a seat is a booking: one at a time per guest, as many ahead as the
+		// store takes, and a guest who often missed asks the store, so one
+		// number does not take a seat of every class
+		// (docs/SECURITY_REVIEW_NEW_MODULES.md R8)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, bookingScope(b.ID, phone)); err != nil {
+			return err
+		}
 		c, err := lockClass(ctx, tx, b.ID, sessionID)
 		if err != nil {
 			return err
@@ -823,6 +832,15 @@ func (a *App) BookClass(ctx context.Context, slug, phone, idemKey string, sessio
 		}
 		if !it.Published || it.SoldOut || !it.Service.OnlineBookable || c.OnlineSeats == 0 {
 			return errClassNotOnline
+		}
+		if err := bookingsAheadOK(ctx, tx, b, phone); err != nil {
+			return err
+		}
+		if ask, err := missesOften(ctx, tx, b, phone); err != nil {
+			return err
+		} else if ask {
+			// a seat is not held for the store to confirm: the store books it
+			return errClassAskStore
 		}
 		c.item = it
 		set := b.booking()
