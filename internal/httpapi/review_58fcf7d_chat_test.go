@@ -10,16 +10,11 @@ import (
 // hourly cap of voice messages is for each conversation, not for all of them.
 func TestReviewSupportVoiceCapPerConversation(t *testing.T) {
 	newFixture(t)
-	a.IM = nil
 	cust, admin := verifiedCustomer(t), adminClient(t)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM := fmt.Sprintf("c_%d", custID)
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", "voice.webm")
 	keepIntegrations(t)
-	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
-	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
-	})
 	cust.want(200, "", "POST", "/customer/im/p_1/messages", map[string]any{"text": "在吗", "client_id": "v0"})
 	ctx := context.Background()
 	fill := func(peer string) {
@@ -47,15 +42,10 @@ func TestReviewSupportVoiceCapPerConversation(t *testing.T) {
 // that the server kept already went out, even if a check would refuse a new one now.
 func TestReviewResentMessageIsSent(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
-	cust, admin := verifiedCustomer(t), adminClient(t)
+	cust := verifiedCustomer(t)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	bid := fmt.Sprint(f.branchID)
 	keepIntegrations(t)
-	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
-	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
-	})
 	mine := "/customer/im/b_" + bid + "/messages"
 	first := cust.want(200, "", "POST", mine, map[string]any{"text": "要两份", "client_id": "r1"})
 	// the store blocks the customer: a new message is refused

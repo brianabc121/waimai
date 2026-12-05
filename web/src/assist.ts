@@ -34,7 +34,7 @@ export interface AssistSettings {
   remember: boolean
 }
 export interface AssistFAQ { id: number; question: string; answer: string; sort: number }
-export interface AssistPlatform { on: boolean; chat: boolean; max_turns: number; daily_cases: number; memory?: boolean }
+export interface AssistPlatform { on: boolean; max_turns: number; daily_cases: number; memory?: boolean }
 export interface AssistTryLine { from: 'customer' | 'assistant'; text: string }
 export interface AssistTryOut {
   reply: string; choices: { t: string; a?: string }[]; picker: boolean; stage: string; intent: string; urgent: boolean

@@ -10,10 +10,9 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// The store chats and platform support with this system as the chat engine
-// (docs/IM_UX_DESIGN.md §11.4): each side reads and sends its messages here.
-// Who is writing comes from the sign-in, the conversation from the address;
-// the rules are the same as with OpenIM (app.ChatBeforeSend).
+// The store chats and platform support (docs/IM_UX_DESIGN.md §11.4): each
+// side reads and sends its messages here. Who is writing comes from the
+// sign-in, the conversation from the address; app.ChatSend checks the rest.
 
 func (s *Server) chatOwnRoutes(api, auth, admin *gin.RouterGroup) {
 	w := s.limit(s.chatLimit)

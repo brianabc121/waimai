@@ -1,5 +1,5 @@
-// Stickers and GIFs in conversations, in a real browser against a real
-// OpenIM server (docs/STICKER_DESIGN.md §13.7):
+// Stickers and GIFs in conversations, in a real browser
+// (docs/STICKER_DESIGN.md §13.7):
 //  - a customer opens the panel, sends a hippo sticker, an emoji into the box,
 //    a GIF from a category, and one from the row over the box while typing;
 //  - the desk of a store with the membership (makati) sees them and answers
@@ -9,8 +9,7 @@
 //  - the platform sees the ask on its page of memberships and opens it, and
 //    its page of stickers lists the demo GIFs.
 // Usage: BASE_URL=http://localhost:8080 node e2e/stickers.cjs
-// (needs seed data with ffmpeg, OTP_DEV_ECHO=true and the API started with
-// OPENIM_API_URL or CHAT_ENGINE=own; without chat set up the test says so and passes)
+// (needs seed data with ffmpeg and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -19,8 +18,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

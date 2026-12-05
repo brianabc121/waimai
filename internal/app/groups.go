@@ -20,7 +20,7 @@ import (
 // Customers join by themselves; the store's staff talk to them there.
 //
 // The messages are this system's own (tables, a send endpoint and the SSE
-// hints), not OpenIM groups (§17.1): the list of members never leaves the
+// hints) (§17.1): the list of members never leaves the
 // server, and every rule of who may say what is checked here, once.
 //
 // This file: the platform's numbers, groups, their codes, joining and

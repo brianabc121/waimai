@@ -15,15 +15,15 @@ import (
 // closed store gives by itself.
 
 // chatCard is the content of a message that is not a text. It travels through
-// OpenIM as a "custom" message; the callbacks check it (ChatHook.read).
+// as a "custom" message (contentType 110); chatCheck reads it (ChatIn.read).
 type chatCard struct {
 	T     string `json:"t"`               // image, order, cards or sticker
 	Token string `json:"token,omitempty"` // of a picture uploaded with AddChatImage
 	Order int64  `json:"order,omitempty"`
 	// ID is a sticker's number (stickers.go); its name and files are looked up
 	ID int64 `json:"id,omitempty"`
-	// C are the cards of a card message (cards.go). The snapshot the browser
-	// adds for the chat server's notices ("s") is not read.
+	// C are the cards of a card message (cards.go). The names the browser
+	// adds ("s") are not read.
 	C []CardRef `json:"c,omitempty"`
 	// Code is a quick sentence's (chatQuick)
 	Code string `json:"code,omitempty"`
@@ -208,17 +208,14 @@ func (a *App) SetChatAutoReply(ctx context.Context, branchID int64, on bool, tex
 }
 
 // chatAutoReply answers for a store that is closed, once in a while, after a
-// customer wrote. It never fails the callback it is part of.
+// customer wrote. It never fails the sending it is part of.
 func (a *App) chatAutoReply(ctx context.Context, branchID, customerID int64) {
-	if a.im() == nil {
-		return
-	}
 	b, err := a.BranchByID(ctx, branchID)
 	if err != nil || (b.takesOrders() && b.isOpen(time.Now())) {
 		return
 	}
 	var text string
-	// the UPDATE both decides and remembers, so two callbacks cannot both answer
+	// the UPDATE both decides and remembers, so two messages cannot both answer
 	err = a.DB.QueryRow(ctx, `UPDATE chat_threads t SET auto_replied_at=now() FROM branches b
 		WHERE t.branch_id=$1 AND t.customer_id=$2 AND b.id=t.branch_id AND b.chat_auto_reply_on
 			AND (t.auto_replied_at IS NULL OR t.auto_replied_at < now() - make_interval(secs => $3))
@@ -232,7 +229,7 @@ func (a *App) chatAutoReply(ctx context.Context, branchID, customerID int64) {
 	if text == "" {
 		text = "现在不在营业时间，营业后会尽快回复您。We are closed now and will answer when we open."
 	}
-	if err := a.im().SendText(ctx, branchIM(branchID), customerIM(customerID), text, `{"auto":true}`); err != nil {
+	if err := a.sendText(ctx, branchIM(branchID), customerIM(customerID), text, `{"auto":true}`); err != nil {
 		log.Printf("chat: automatic answer of store %d: %v", branchID, err)
 	}
 }

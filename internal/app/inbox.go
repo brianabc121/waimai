@@ -83,11 +83,9 @@ type Inbox struct {
 	// waits outside the archive and the muted conversations.
 	Unread int `json:"unread"`
 	// ArchivedUnread is the number on the "archived" row.
-	ArchivedUnread int `json:"archived_unread"`
-	Pins           int `json:"pins"`
-	// Enabled: store chat is set up on this server
-	Enabled bool           `json:"enabled"`
-	parts   map[string]int // the red number by kind
+	ArchivedUnread int            `json:"archived_unread"`
+	Pins           int            `json:"pins"`
+	parts          map[string]int // the red number by kind
 }
 
 // InboxScope narrows the inbox to a store's own page (§5.9, Q21): that store
@@ -190,7 +188,7 @@ func (a *App) CustomerInbox(ctx context.Context, customerID int64, scope *InboxS
 		return nil, err
 	}
 
-	in := &Inbox{Rows: []*InboxRow{}, Enabled: a.ChatOn(), parts: map[string]int{}}
+	in := &Inbox{Rows: []*InboxRow{}, parts: map[string]int{}}
 	now := time.Now()
 	for i := range chats {
 		c := &chats[i]

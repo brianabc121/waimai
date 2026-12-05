@@ -6,76 +6,48 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// The engine that carries the store chats and platform support
-// (docs/IM_UX_DESIGN.md §11.4, Q1). Either OpenIM, as before: the browsers
-// talk to it and it calls back (ChatBeforeSend, ChatAfterSend); or this
-// system's own API and event stream: a message is checked and kept by the
-// same two functions, called here in turn, and the other side hears of it
-// over its event stream. The platform picks it in 密钥设置 (CHAT_ENGINE).
-// The copy in chat_messages and support_messages is the same either way, so
-// switching back and forth loses nothing.
+// The store chats and platform support go through this system's own API and
+// event stream (docs/IM_UX_DESIGN.md §11.4; the OpenIM server they could go
+// through before is gone, docs/SECURITY_DESIGN.md SEC-12): a message is
+// checked (chatCheck) and kept (chatKeep), and the other side hears of it
+// over its event stream.
 
-const (
-	chatOpenIM = "openim"
-	chatOwn    = "own"
-)
-
-func chatEngineOf(v string) string {
-	if v == chatOwn {
-		return chatOwn
-	}
-	return chatOpenIM
-}
-
-// ChatOwn reports whether the store chats go through this system now.
-func (a *App) ChatOwn() bool { return chatEngineOf(a.settingValue("CHAT_ENGINE")) == chatOwn }
-
-// im is the engine in use; nil when chat is off (OpenIM chosen, none set up).
-func (a *App) im() IM {
-	if a.ChatOwn() {
-		return ownIM{a}
-	}
-	return a.IM
-}
-
-// ownIM is the engine without a chat server: no accounts nor tokens, a
-// message goes straight through the rules and into the copy.
-type ownIM struct{ a *App }
-
-func (ownIM) EnsureUser(context.Context, string, string) error  { return nil }
-func (ownIM) UserToken(context.Context, string) (string, error) { return "", nil }
-func (ownIM) Check(context.Context) error                       { return nil }
-func (ownIM) Logout(context.Context, string) error              { return nil }
-
-// MarkRead tells peer's pages that userID has read their messages: the ✓✓.
-func (o ownIM) MarkRead(ctx context.Context, userID, peer string) error {
-	o.a.tellChat(ctx, peer, userID, true)
-	return nil
-}
-
-func (o ownIM) SendText(ctx context.Context, from, to, text, ex string) error {
+// sendText sends a text for an account: this system's own messages (the
+// assistant's answers, a sending of cards, the notes to a new store). ex
+// travels with it.
+func (a *App) sendText(ctx context.Context, from, to, text, ex string) error {
 	c, _ := json.Marshal(map[string]string{"content": text})
-	_, err := o.a.ownSend(ctx, ChatHook{SendID: from, RecvID: to, ContentType: imText, Content: string(c), Ex: ex})
-	return err
+	return a.sendOwn(ctx, ChatIn{SendID: from, RecvID: to, ContentType: imText, Content: string(c), Ex: ex}, "text", text)
 }
 
-func (o ownIM) SendCustom(ctx context.Context, from, to, data, ex string) error {
+// sendCustom sends one of this system's cards for an account: data is what
+// the pages read, ex travels with it.
+func (a *App) sendCustom(ctx context.Context, from, to, data, ex string) error {
 	c, _ := json.Marshal(map[string]string{"data": data})
-	_, err := o.a.ownSend(ctx, ChatHook{SendID: from, RecvID: to, ContentType: imCustom, Content: string(c), Ex: ex})
-	return err
+	return a.sendOwn(ctx, ChatIn{SendID: from, RecvID: to, ContentType: imCustom, Content: string(c), Ex: ex}, "custom", data)
 }
 
-// ownSend checks a message, keeps it and tells both sides: what OpenIM and
-// its two callbacks did. A message sent again with the same client id is
-// kept once: the copy keeps one message for each sender, conversation and id.
-func (a *App) ownSend(ctx context.Context, h ChatHook) (ChatHook, error) {
+func (a *App) sendOwn(ctx context.Context, h ChatIn, kind, text string) error {
+	send := func() error {
+		_, err := a.ChatDeliver(ctx, h)
+		return err
+	}
+	if a.SendTap != nil {
+		return a.SendTap(h.SendID, h.RecvID, kind, text, h.Ex, send)
+	}
+	return send()
+}
+
+// ChatDeliver checks a message, keeps it and tells both sides. A message
+// sent again with the same client id is kept once: the copy keeps one
+// message for each sender, conversation and id.
+func (a *App) ChatDeliver(ctx context.Context, h ChatIn) (ChatIn, error) {
 	if h.ClientMsgID == "" {
 		h.ClientMsgID = "srv-" + randomHex(8)
 	}
@@ -94,10 +66,10 @@ func (a *App) ownSend(ctx context.Context, h ChatHook) (ChatHook, error) {
 		a.tellChat(ctx, h.SendID, h.RecvID, false)
 		return h, nil
 	}
-	if err := a.ChatBeforeSend(ctx, h); err != nil {
+	if err := a.chatCheck(ctx, h); err != nil {
 		return h, err
 	}
-	if err := a.ChatAfterSend(ctx, h); err != nil {
+	if err := a.chatKeep(ctx, h); err != nil {
 		return h, err
 	}
 	a.tellChat(ctx, h.RecvID, h.SendID, false)
@@ -162,8 +134,9 @@ func keptEx(ex string) *string {
 
 // ---- what the pages read and send ----
 
-// ChatWire is a message as the chat pages read it: the shape OpenIM gives
-// them, so that a page reads both engines' messages the same way.
+// ChatWire is a message as the chat pages read it. Its shape is the one the
+// pages first read from the OpenIM server (contentType 101 a text, 110 one
+// of this system's cards), kept when that server went.
 type ChatWire struct {
 	Seq         int64       `json:"seq"` // this system's number of it: what "after" counts from
 	ClientMsgID string      `json:"clientMsgID"`
@@ -377,8 +350,8 @@ func (a *App) ChatMessages(ctx context.Context, self, peer string, q ChatQuery) 
 	return out, q.After == 0 && q.ID == "" && !more, nil
 }
 
-// wireContent is a kept message as the chat server would carry it: a text,
-// or one of this system's cards.
+// wireContent is a kept message as the pages read it: a text, or one of
+// this system's cards.
 func wireContent(kind, body string, orderID int64, sec int) (int, *wireText, *wireCustom) {
 	var card any
 	switch kind {
@@ -470,18 +443,13 @@ type ChatStaff struct {
 
 var clientIDOK = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// msgIDOK: an id a page knows a message by (its own, the chat server's, the assistant's).
+// msgIDOK: an id a page knows a message by (its own, the server's, the assistant's).
 var msgIDOK = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,160}$`)
 
-var errChatOpenIM = Err(http.StatusConflict, "CHAT_OPENIM", "the chats go through the chat server")
-
-// ChatSend sends a message from a page, with this system as the engine.
-// What travels with it is this system's to say: which member of staff wrote
-// comes from the sign-in, not from the page.
+// ChatSend sends a message from a page. What travels with it is this
+// system's to say: which member of staff wrote comes from the sign-in, not
+// from the page.
 func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff, in ChatSendIn) (*ChatWire, error) {
-	if !a.ChatOwn() {
-		return nil, errChatOpenIM
-	}
 	if _, err := convOf(self, peer); err != nil {
 		return nil, err
 	}
@@ -508,7 +476,7 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 		ex["re"] = in.Reply
 	}
 	exb, _ := json.Marshal(ex)
-	h := ChatHook{SendID: self, RecvID: peer, Ex: string(exb), ClientMsgID: in.ClientID}
+	h := ChatIn{SendID: self, RecvID: peer, Ex: string(exb), ClientMsgID: in.ClientID}
 	switch {
 	case in.Data != "" && in.Text == "":
 		c, _ := json.Marshal(map[string]string{"data": in.Data})
@@ -519,7 +487,7 @@ func (a *App) ChatSend(ctx context.Context, self, peer string, staff *ChatStaff,
 	default:
 		return nil, ErrValidation("a message is a text or a card")
 	}
-	h, err := a.ownSend(ctx, h)
+	h, err := a.ChatDeliver(ctx, h)
 	if err != nil {
 		return nil, err
 	}

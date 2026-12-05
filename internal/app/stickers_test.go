@@ -97,18 +97,16 @@ func addSticker(t *testing.T, kind, name string, tags []string, cats ...int64) *
 	return out.Sticker
 }
 
-// sendSticker plays a sticker message through OpenIM's two callbacks.
+// sendSticker sends a sticker message as a page does.
 func sendSticker(t *testing.T, from, to string, id int64, ex string) error {
 	t.Helper()
 	ctx := context.Background()
 	data, _ := json.Marshal(map[string]any{"t": "sticker", "id": id})
 	content, _ := json.Marshal(map[string]string{"data": string(data)})
-	h := app.ChatHook{SendID: from, RecvID: to, ContentType: 110, SessionType: 1, Content: string(content), Ex: ex,
+	h := app.ChatIn{SendID: from, RecvID: to, ContentType: 110, SessionType: 1, Content: string(content), Ex: ex,
 		ServerMsgID: uniq("srv"), ClientMsgID: uniq("cm"), SendTime: time.Now().UnixMilli()}
-	if err := testApp.ChatBeforeSend(ctx, h); err != nil {
-		return err
-	}
-	return testApp.ChatAfterSend(ctx, h)
+	_, err := testApp.ChatDeliver(ctx, h)
+	return err
 }
 
 func hippo(t *testing.T, name string) int64 {
@@ -610,7 +608,7 @@ func TestMembership(t *testing.T) {
 	}
 
 	// the reminders: 7 days before, once; 1 day before, once
-	l2 := withLoopIM(t)
+	l2 := watchSends(t)
 	_, err = a.DB.Exec(ctx, `UPDATE branch_memberships SET ends_at = now() + interval '6 days' WHERE branch_id = $1 AND kind = 'trial'`, second)
 	noErr(t, err)
 	_, err = a.DB.Exec(ctx, `UPDATE branch_memberships g SET starts_at = t.ends_at, ends_at = t.ends_at + interval '10 days'

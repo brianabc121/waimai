@@ -425,27 +425,6 @@ var chatCleanup = []string{
 	fmt.Sprintf(`DELETE FROM msg_reactions WHERE at < now() - interval '%d days'`, chatKeepDays+chatReportKeepDays+30),
 }
 
-// ---- health ----
-
-// HealthChat is the chat server's card on the platform's front page.
-type HealthChat struct {
-	On    bool   `json:"on"`
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
-}
-
-func (a *App) chatHealth(ctx context.Context) HealthChat {
-	if a.im() == nil {
-		return HealthChat{State: "ok"}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := a.im().Check(ctx); err != nil {
-		return HealthChat{On: true, State: "bad", Error: err.Error()}
-	}
-	return HealthChat{On: true, State: "ok"}
-}
-
 // ChatBranch finds the store a customer's chat address names.
 func (a *App) ChatBranch(ctx context.Context, slug string) (int64, error) {
 	b, err := branchBySlug(ctx, a.DB, slug)

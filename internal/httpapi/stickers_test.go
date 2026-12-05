@@ -17,7 +17,7 @@ import (
 	"github.com/brianabc121/waimai/internal/xlsx"
 )
 
-// stickerMsg plays a sticker message through both callbacks and returns the
+// stickerMsg sends a sticker message and returns the
 // reason it was refused ("" when it went out).
 func stickerMsg(t *testing.T, from, to string, id int64, uid int64) string {
 	t.Helper()
@@ -25,22 +25,11 @@ func stickerMsg(t *testing.T, from, to string, id int64, uid int64) string {
 	data, _ := json.Marshal(map[string]any{"t": "sticker", "id": id})
 	content, _ := json.Marshal(map[string]string{"data": string(data)})
 	mid := fmt.Sprintf("sm-%d-%d", time.Now().UnixNano(), msgSeq)
-	body := map[string]any{"sendID": from, "recvID": to, "contentType": 110, "sessionType": 1, "content": string(content),
-		"serverMsgID": "s" + mid, "clientMsgID": mid, "sendTime": time.Now().UnixMilli()}
+	ex := ""
 	if uid != 0 {
-		body["ex"] = fmt.Sprintf(`{"uid":%d}`, uid)
+		ex = fmt.Sprintf(`{"uid":%d}`, uid)
 	}
-	st, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body)
-	if st != 200 {
-		t.Fatalf("before hook: %d %v", st, out)
-	}
-	if out["nextCode"].(float64) != 0 {
-		return out["errMsg"].(string)
-	}
-	if st, out := hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body); st != 200 {
-		t.Fatalf("after hook: %d %v", st, out)
-	}
-	return ""
+	return deliver(t, from, to, 110, string(content), ex, mid)
 }
 
 // routeGIF is a GIF of four frames no other test makes.
@@ -84,9 +73,6 @@ func TestStickerRoutes(t *testing.T) {
 		t.Skip("ffmpeg is not installed")
 	}
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	anon, cust, admin := newClient(t), verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)

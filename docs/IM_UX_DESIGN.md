@@ -562,6 +562,8 @@ views/im/
 
 ### 11.4 聊天引擎（Q1）
 
+> 2026-12-05：OpenIM 已经删掉（安全方案第 3 批，[SECURITY_DESIGN.md](SECURITY_DESIGN.md) SEC-12），没有“消息通道”开关了，下面的并行和切换步骤只是历史。
+
 | | A. 保留 OpenIM | **B. 店铺聊天和客服也搬到自己的接口（推荐）** | C. 全部搬进 OpenIM |
 |---|---|---|---|
 | 做法 | 店铺聊天、客服继续走 OpenIM；引用、回应、撤回、正在输入在 OpenIM 旁边用我们的接口另做 | 发消息直接调我们的接口，写 `chat_messages` / `support_messages`，通过 SSE 告诉对方；`chat.ts` 对外的函数不变，只换里面 | 骑手、群、闲置、应聘也改走 OpenIM |

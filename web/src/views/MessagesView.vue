@@ -24,7 +24,7 @@ import type { AssistNeeds } from '../chat'
 const route = useRoute(), router = useRouter()
 const bid = session.branchId!
 const filter = reactive({ q: '', unread: false, active: false, need: route.query.f === 'need', bot: false })
-const chats = ref<ChatThread[] | null>(null), unread = ref(0), enabled = ref(true)
+const chats = ref<ChatThread[] | null>(null), unread = ref(0)
 const needs = ref<AssistNeeds | null>(null)
 const error = ref(''), readOnly = ref(false), note = ref(''), reporting = ref(false)
 const selectedId = computed(() => Number(route.query.c) || 0)
@@ -35,7 +35,7 @@ const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_
 const { pick: brandPick } = useBrandPick('messages', brandsHere, true)
 async function load() {
   const r = await storeChats(bid, { ...filter, brand: brandPick.value })
-  chats.value = r.chats; unread.value = r.unread; enabled.value = r.enabled; needs.value = r.needs ?? null
+  chats.value = r.chats; unread.value = r.unread; needs.value = r.needs ?? null
   void loadCases()
 }
 const live = useLive(() => `/merchant/branches/${bid}/events`, load)
@@ -192,7 +192,6 @@ const blocked = computed(() => readOnly.value ? t('admin_viewing') : '')
         <button :class="{ on: filter.active }" data-testid="chat-f-active" @click="filter.active = !filter.active">{{ t('ch.f_active') }}</button>
       </div>
       <div v-if="multiBrand()" class="ms-brands"><BrandSeg v-model="brandPick" :brands="brandsHere()" all data-testid="chat-brand" /></div>
-      <div v-if="!enabled" class="banner warn" style="margin:10px">{{ t('ch.off') }}</div>
       <div v-if="chats && !chats.length" class="ms-empty" data-testid="chats-empty">{{ t('ch.none_desk') }}</div>
       <button v-for="c in chats ?? []" :key="c.id" class="ms-row" :class="{ on: c.customer_id === selectedId }" data-testid="chat-row" :data-customer="c.customer_id" @click="pick(c)">
         <span class="ms-ava">{{ name(c).slice(0, 1) }}</span>

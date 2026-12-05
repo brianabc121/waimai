@@ -64,9 +64,7 @@ func blockedWhy(t *testing.T, branchID int64, answerHas string) string {
 func TestAssistantLearns(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner, cashier := login(t, f.owner), login(t, f.cashier)
@@ -300,9 +298,6 @@ func TestAssistantLearns(t *testing.T) {
 func TestAssistantKnowledgeCompress(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner := login(t, f.owner)
@@ -457,9 +452,6 @@ func TestAssistantKnowledgeCompress(t *testing.T) {
 func TestAssistantKnowledgeUpkeep(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner, cashier := login(t, f.owner), login(t, f.cashier)

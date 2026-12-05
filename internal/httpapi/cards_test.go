@@ -10,27 +10,19 @@ import (
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// cardMsg plays a card message through both callbacks with its client id.
+// cardMsg sends a card message with its client id.
 func cardMsg(t *testing.T, from, to string, cards []map[string]any, uid int64) (string, string) {
 	t.Helper()
 	msgSeq++
 	data, _ := json.Marshal(map[string]any{"t": "cards", "c": cards})
 	content, _ := json.Marshal(map[string]string{"data": string(data)})
 	id := fmt.Sprintf("cm-%d-%d", time.Now().UnixNano(), msgSeq)
-	body := map[string]any{"sendID": from, "recvID": to, "contentType": 110, "sessionType": 1, "content": string(content),
-		"serverMsgID": "s" + id, "clientMsgID": id, "sendTime": time.Now().UnixMilli()}
+	ex := ""
 	if uid != 0 {
-		body["ex"] = fmt.Sprintf(`{"uid":%d}`, uid)
+		ex = fmt.Sprintf(`{"uid":%d}`, uid)
 	}
-	st, out := hook(t, "hook-key", "callbackBeforeSendSingleMsgCommand", body)
-	if st != 200 {
-		t.Fatalf("before hook: %d %v", st, out)
-	}
-	if out["nextCode"].(float64) != 0 {
-		return "", out["errMsg"].(string)
-	}
-	if st, out := hook(t, "hook-key", "callbackAfterSendSingleMsgCommand", body); st != 200 {
-		t.Fatalf("after hook: %d %v", st, out)
+	if why := deliver(t, from, to, 110, string(content), ex, id); why != "" {
+		return "", why
 	}
 	return id, ""
 }
@@ -38,9 +30,6 @@ func cardMsg(t *testing.T, from, to string, cards []map[string]any, uid int64) (
 // The routes of card messages (docs/CARD_MESSAGE_DESIGN.md §13.2).
 func TestCardRoutes(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)

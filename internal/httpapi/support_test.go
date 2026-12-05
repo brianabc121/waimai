@@ -11,9 +11,6 @@ import (
 // inbox, and administrators answer from it.
 func TestPlatformSupport(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, cashier, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
@@ -50,7 +47,7 @@ func TestPlatformSupport(t *testing.T) {
 
 	// the customer's page knows the platform and the customer's orders
 	s := cust.want(200, "", "GET", "/customer/support", nil)
-	if s["peer"] != pIM || s["enabled"] != true || s["thread_id"].(float64) != 0 || len(list(s, "orders")) != 1 {
+	if s["peer"] != pIM || s["thread_id"].(float64) != 0 || len(list(s, "orders")) != 1 {
 		t.Fatalf("customer support: %v", s)
 	}
 	if o := list(s, "orders")[0].(map[string]any); o["store_name"] != "H" || o["token"] == "" {
@@ -107,8 +104,8 @@ func TestPlatformSupport(t *testing.T) {
 
 	// answering and reading
 	admin.want(200, "", "POST", "/admin/support/"+cIM+"/read", nil)
-	if im.read[len(im.read)-1] != pIM+">"+cIM {
-		t.Fatalf("mark read: %v", im.read)
+	if s := cust.want(200, "", "GET", "/customer/support", nil); s["peer_read_at"] == nil {
+		t.Fatalf("mark read: %v", s)
 	}
 	if why := say(t, pIM, cIM, "refund sent", adminID); why != "" {
 		t.Fatalf("platform answers: %q", why)
@@ -205,9 +202,6 @@ func TestPlatformSupport(t *testing.T) {
 // order card is about its order's brand, and the platform's inbox shows it.
 func TestSupportBrands(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, admin, owner := verifiedCustomer(t), adminClient(t), login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
@@ -281,9 +275,6 @@ func TestSupportBrands(t *testing.T) {
 // the platform.
 func TestStoreDeskNeedsSupport(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	tb := owner.want(200, "", "GET", "/merchant/branches/"+bid+"/role-perms", nil)

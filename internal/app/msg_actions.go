@@ -12,9 +12,7 @@ import (
 )
 
 // Recalling and reacting to a message in a store's chat and in platform
-// support (docs/IM_UX_DESIGN.md §6.8, §6.9), with this system as the chat
-// engine: the chat server keeps its own copy, which these would not reach.
-// Quoting is in ChatSend (the message says which one it quotes).
+// support (docs/IM_UX_DESIGN.md §6.8, §6.9). Quoting is in ChatSend (the message says which one it quotes).
 
 // RecallWindow is how long after sending a message its sender can take it back.
 const RecallWindow = 15 * time.Minute
@@ -63,9 +61,6 @@ func (a *App) convMsg(ctx context.Context, q Querier, c *chatConv, id string, lo
 // ChatRecall takes back one of self's messages: both sides see that it was
 // recalled, the platform still reads it.
 func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
-	if !a.ChatOwn() {
-		return errChatOpenIM
-	}
 	c, err := convOf(self, peer)
 	if err != nil {
 		return err
@@ -130,9 +125,6 @@ func (a *App) ChatRecall(ctx context.Context, self, peer, id string) error {
 
 // ChatReact sets self's reaction to a message; "" takes it back.
 func (a *App) ChatReact(ctx context.Context, self, peer, id, emoji string) error {
-	if !a.ChatOwn() {
-		return errChatOpenIM
-	}
 	c, err := convOf(self, peer)
 	if err != nil {
 		return err

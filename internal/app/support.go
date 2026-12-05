@@ -16,14 +16,12 @@ import (
 
 // Platform support (docs/CHAT_DESIGN.md section 17): a customer or a store
 // writes to the platform, and the platform's administrators answer from one
-// shared inbox, the OpenIM account p_1. Like a store's inbox, the other side
+// shared inbox, the account p_1. Like a store's inbox, the other side
 // sees only "platform support"; which administrator answered travels in the
 // message's ex and shows on the platform's page alone.
 
-// platformIM is the platform's one OpenIM account.
+// platformIM is the platform's one account.
 const platformIM = "p_1"
-
-const platformNickname = "平台客服 Support"
 
 // supportOrdersShown is how many of the other side's orders a support
 // conversation knows: what an order card shows and what can be sent.
@@ -32,7 +30,7 @@ const supportOrdersShown = 10
 var errSupportParty = Err(http.StatusNotFound, "NOT_FOUND", "no such customer or store")
 
 // support reports whether a callback is about a support conversation.
-func (h *ChatHook) support() bool {
+func (h *ChatIn) support() bool {
 	from, _ := imParty(h.SendID)
 	to, _ := imParty(h.RecvID)
 	return from == "platform" || to == "platform"
@@ -57,7 +55,7 @@ type supportMsg struct {
 	replyTo        string // the message this one quotes, as in chatMsg
 }
 
-func (h *ChatHook) readSupport() (*supportMsg, error) {
+func (h *ChatIn) readSupport() (*supportMsg, error) {
 	if h.SessionType != 1 {
 		return nil, ErrValidation("only one-to-one chat is supported")
 	}
@@ -128,7 +126,7 @@ func (m *supportMsg) stickerSide() StickerSide {
 }
 
 // readSupportChat is readSupport, with the assistant's signature checked.
-func (a *App) readSupportChat(h *ChatHook) (*supportMsg, error) {
+func (a *App) readSupportChat(h *ChatIn) (*supportMsg, error) {
 	m, err := h.readSupport()
 	if err != nil {
 		return nil, err
@@ -172,8 +170,8 @@ func (a *App) supportParty(ctx context.Context, party string) (kind string, id i
 	return kind, id, nil
 }
 
-// supportBeforeSend answers "may this support message go out?".
-func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
+// supportCheck answers "may this support message go out?".
+func (a *App) supportCheck(ctx context.Context, h ChatIn) error {
 	m, err := a.readSupportChat(&h)
 	if err != nil {
 		return err
@@ -263,8 +261,8 @@ func (a *App) supportBeforeSend(ctx context.Context, h ChatHook) error {
 	return nil
 }
 
-// supportAfterSend keeps this system's copy of a support message.
-func (a *App) supportAfterSend(ctx context.Context, h ChatHook) error {
+// supportKeep keeps this system's copy of a support message.
+func (a *App) supportKeep(ctx context.Context, h ChatIn) error {
 	m, err := a.readSupportChat(&h)
 	if err != nil || m.bot {
 		return nil // nothing this system keeps; the assistant stored its own already
@@ -418,36 +416,21 @@ func (a *App) runSupportAlert(ctx context.Context, j supportAlertJob) error {
 
 // ---- signing in ----
 
-func (a *App) platformAccount(ctx context.Context) error {
-	return a.chatAccount(ctx, platformIM, platformNickname)
+// StoreDeskLogin is a store's page for its messages with the platform: only
+// for those with the support permission.
+func (a *App) StoreDeskLogin(branchID int64) *ChatLogin {
+	return a.chatLogin(deskIM(branchID))
 }
 
-// StoreDeskLogin signs a store's browser in to its messages with the
-// platform: only for those with the support permission.
-func (a *App) StoreDeskLogin(ctx context.Context, branchID int64) (*ChatLogin, error) {
-	var name string
-	if err := a.DB.QueryRow(ctx, `SELECT name FROM branches WHERE id=$1`, branchID).Scan(&name); err != nil {
-		return nil, err
-	}
-	if err := a.chatAccount(ctx, deskIM(branchID), name); err != nil {
-		return nil, err
-	}
-	return a.chatLogin(ctx, deskIM(branchID))
-}
-
-// PlatformChatLogin signs an administrator's browser in to the platform's inbox.
-func (a *App) PlatformChatLogin(ctx context.Context) (*ChatLogin, error) {
-	if err := a.platformAccount(ctx); err != nil {
-		return nil, err
-	}
-	return a.chatLogin(ctx, platformIM)
+// PlatformChatLogin is an administrator's page for the platform's inbox.
+func (a *App) PlatformChatLogin() *ChatLogin {
+	return a.chatLogin(platformIM)
 }
 
 // ---- the customer's and the store's side ----
 
 // SupportChat is what the customer's or the store's support page starts from.
 type SupportChat struct {
-	Enabled    bool        `json:"enabled"`
 	Peer       string      `json:"peer"`
 	ThreadID   int64       `json:"thread_id"`
 	Unread     int         `json:"unread"`
@@ -460,7 +443,7 @@ type SupportChat struct {
 // SupportOf opens a customer's (c_<id>) or a store's (b_<id>) conversation
 // with the platform. withTokens gives a customer the links to their orders.
 func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*SupportChat, error) {
-	out := &SupportChat{Enabled: a.im() != nil, Peer: platformIM, Orders: []ChatOrder{}}
+	out := &SupportChat{Peer: platformIM, Orders: []ChatOrder{}}
 	kind, id, err := a.supportParty(ctx, party)
 	if err != nil {
 		return nil, err
@@ -480,12 +463,6 @@ func (a *App) SupportOf(ctx context.Context, party string, withTokens bool) (*Su
 	}
 	if out.Assist, err = a.assistStateOf(ctx, "support", out.ThreadID, 0); err != nil {
 		return nil, err
-	}
-	if a.im() != nil {
-		// the platform's account must exist to be written to
-		if err := a.platformAccount(ctx); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }
@@ -538,15 +515,11 @@ func (a *App) ReadSupport(ctx context.Context, party string, byPlatform bool) er
 	if err != nil {
 		return err
 	}
-	if a.im() != nil {
-		me, peer := party, platformIM
-		if byPlatform {
-			me, peer = peer, me
-		}
-		if err := a.im().MarkRead(ctx, me, peer); err != nil {
-			log.Printf("support: mark read %s: %v", me, err)
-		}
+	me, peer := party, platformIM
+	if byPlatform {
+		me, peer = peer, me
 	}
+	a.tellChat(ctx, peer, me, true)
 	if branch != nil {
 		return notify(ctx, a.DB, Event{BranchID: *branch})
 	}
@@ -803,15 +776,7 @@ func (a *App) AdminSupportChat(ctx context.Context, party string) (*SupportDetai
 	if out.Cases, err = a.SupportCases(ctx, party); err != nil {
 		return nil, err
 	}
-	if a.im() != nil {
-		// the other side's account must exist to be written to
-		if kind == "customer" {
-			err = a.customerAccount(ctx, id)
-		} else {
-			err = a.storeAccount(ctx, id)
-		}
-	}
-	return out, err
+	return out, nil
 }
 
 // AdminResolveSupport marks a support conversation dealt with, or open again.

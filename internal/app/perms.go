@@ -334,7 +334,6 @@ func (a *App) SaveRolePerms(ctx context.Context, actor int64, branchID int64, in
 	if err := a.inTx(ctx, func(tx pgx.Tx) error { return saveRolePerms(ctx, tx, actor, branchID, in) }); err != nil {
 		return nil, err
 	}
-	a.chatAccessChanged(ctx, branchID)
 	return a.RolePerms(ctx, branchID)
 }
 
@@ -400,9 +399,8 @@ func (a *App) CopyRolePerms(ctx context.Context, u *User, from int64, to []int64
 	// every store or none: one that fails leaves the others as they were
 	// (review 58fcf7d L32)
 	in := RolePermsInput{Cashier: src.Cashier, Manager: src.Manager}
-	var done []int64
-	if err := a.inTx(ctx, func(tx pgx.Tx) error {
-		done = done[:0]
+	return a.inTx(ctx, func(tx pgx.Tx) error {
+		var done []int64
 		for _, b := range to {
 			if b == from || slices.Contains(done, b) {
 				continue
@@ -413,11 +411,5 @@ func (a *App) CopyRolePerms(ctx context.Context, u *User, from int64, to []int64
 			done = append(done, b)
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-	for _, b := range done {
-		a.chatAccessChanged(ctx, b)
-	}
-	return nil
+	})
 }

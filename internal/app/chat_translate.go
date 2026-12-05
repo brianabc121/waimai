@@ -62,9 +62,6 @@ type ChatTrState struct {
 // yet; the pages hear when it is.
 func (a *App) ChatTranslate(ctx context.Context, self, peer, id, lang string) (ChatTrState, error) {
 	var st ChatTrState
-	if !a.ChatOwn() {
-		return st, errChatOpenIM
-	}
 	if !IsLang(lang) {
 		return st, ErrValidation("which language to translate into")
 	}

@@ -12,7 +12,7 @@ import (
 
 // Card messages (docs/CARD_MESSAGE_DESIGN.md).
 
-// chatCards plays a card message through OpenIM's two callbacks and returns
+// chatCards sends a card message as a page does and returns
 // its client id, or the reason it was refused.
 func chatCards(t *testing.T, from, to string, cards []app.CardRef, ex string) (string, error) {
 	t.Helper()
@@ -20,22 +20,22 @@ func chatCards(t *testing.T, from, to string, cards []app.CardRef, ex string) (s
 	data, _ := json.Marshal(map[string]any{"t": "cards", "c": cards, "s": []map[string]string{{"n": "假的名字", "p": "₱1"}}})
 	content, _ := json.Marshal(map[string]string{"data": string(data)})
 	id := uniq("cm")
-	h := app.ChatHook{SendID: from, RecvID: to, ContentType: 110, SessionType: 1, Content: string(content), Ex: ex,
+	h := app.ChatIn{SendID: from, RecvID: to, ContentType: 110, SessionType: 1, Content: string(content), Ex: ex,
 		ServerMsgID: uniq("srv"), ClientMsgID: id, SendTime: time.Now().UnixMilli()}
-	if err := testApp.ChatBeforeSend(ctx, h); err != nil {
+	if _, err := testApp.ChatDeliver(ctx, h); err != nil {
 		return "", err
 	}
-	return id, testApp.ChatAfterSend(ctx, h)
+	return id, nil
 }
 
 func chatText(t *testing.T, from, to, text, ex string) {
 	t.Helper()
 	ctx := context.Background()
 	content, _ := json.Marshal(map[string]string{"content": text})
-	h := app.ChatHook{SendID: from, RecvID: to, ContentType: 101, SessionType: 1, Content: string(content), Ex: ex,
+	h := app.ChatIn{SendID: from, RecvID: to, ContentType: 101, SessionType: 1, Content: string(content), Ex: ex,
 		ServerMsgID: uniq("srv"), ClientMsgID: uniq("cm"), SendTime: time.Now().UnixMilli()}
-	noErr(t, testApp.ChatBeforeSend(ctx, h))
-	noErr(t, testApp.ChatAfterSend(ctx, h))
+	_, err := testApp.ChatDeliver(ctx, h)
+	noErr(t, err)
 }
 
 func ownerID(t *testing.T, s *store) int64 {
@@ -198,12 +198,8 @@ func TestCardMessages(t *testing.T) {
 	h := func(from, to string, cards []app.CardRef) error {
 		data, _ := json.Marshal(map[string]any{"t": "cards", "c": cards})
 		content, _ := json.Marshal(map[string]string{"data": string(data)})
-		hk := app.ChatHook{SendID: from, RecvID: to, ContentType: 110, SessionType: 1, Content: string(content),
-			ServerMsgID: uniq("srv"), ClientMsgID: uniq("cm"), SendTime: time.Now().UnixMilli()}
-		if err := a.ChatBeforeSend(ctx, hk); err != nil {
-			return err
-		}
-		return a.ChatAfterSend(ctx, hk)
+		_, err := a.ChatDeliver(ctx, app.ChatIn{SendID: from, RecvID: to, ContentType: 110, Content: string(content), ClientMsgID: uniq("cm")})
+		return err
 	}
 	noErr(t, h(cIM, pIM, []app.CardRef{{K: "item", ID: other.chicken}}))
 	noErr(t, h(cIM, pIM, []app.CardRef{{K: "mycoupon", ID: mine}}))

@@ -97,9 +97,7 @@ func peopleOf(t *testing.T, scope int64) []int64 {
 func TestAssistantRemembers(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
+	im := watchSends(t)
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner, cashier := login(t, f.owner), login(t, f.cashier)
@@ -373,9 +371,6 @@ func TestAssistantRemembers(t *testing.T) {
 func TestAssistantMemoryPeople(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	admin := adminClient(t)
 	assistOn(t, admin, nil)
 	owner, cashier := login(t, f.owner), login(t, f.cashier)

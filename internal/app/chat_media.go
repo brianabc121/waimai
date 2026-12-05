@@ -12,8 +12,7 @@ import (
 // support (docs/IM_UX_DESIGN.md §6.11, §12.6). They work as in the rider
 // chat (rider_media.go): the page records, this server turns the recording
 // into what every phone plays and keeps it, and the message that follows
-// carries its token. Only with this system as the chat engine: OpenIM's
-// pages know no such message. A voice message is kept here, like the rider
+// carries its token. A voice message is kept here, like the rider
 // chat's; a video only goes to the object store, so a server without one
 // offers no video.
 
@@ -26,7 +25,7 @@ var errChatNoVideo = Err(http.StatusServiceUnavailable, "CHAT_NO_VIDEO", "this s
 
 // ChatMediaOn is what a page may record: voice messages, and videos.
 func (a *App) ChatMediaOn() (voice, video bool) {
-	if !a.ChatOwn() || !mediaTools.ok() {
+	if !mediaTools.ok() {
 		return false, false
 	}
 	return true, a.uploadStore() != nil
@@ -35,9 +34,6 @@ func (a *App) ChatMediaOn() (voice, video bool) {
 // AddChatMedia keeps what self recorded for the conversation with peer and
 // returns its token, for the message that carries it.
 func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recording []byte) (string, error) {
-	if !a.ChatOwn() {
-		return "", errChatOpenIM
-	}
 	c, err := convOf(self, peer)
 	if err != nil {
 		return "", err
@@ -133,10 +129,7 @@ func (a *App) AddChatMedia(ctx context.Context, self, peer, kind string, recordi
 
 // chatMediaSent: a voice message or a video goes out only from the one who
 // recorded it, to the one they recorded it for.
-func (a *App) chatMediaSent(ctx context.Context, h ChatHook, kind, token string) error {
-	if !a.ChatOwn() {
-		return errChatOpenIM
-	}
+func (a *App) chatMediaSent(ctx context.Context, h ChatIn, kind, token string) error {
 	var ok bool
 	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat_media WHERE token=$1 AND owner=$2 AND peer=$3 AND kind=$4)`,
 		token, h.SendID, h.RecvID, kind).Scan(&ok); err != nil {

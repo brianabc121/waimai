@@ -711,7 +711,6 @@ type AdminAssistant struct {
 	Defaults      map[string]string `json:"defaults"`
 	PromptVersion int               `json:"prompt_version"`
 	ModelService  bool              `json:"model_service"` // the token relay (or Anthropic) is set up
-	Chat          bool              `json:"chat"`          // OpenIM is set up
 }
 
 func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, error) {
@@ -724,7 +723,7 @@ func (a *App) AdminAssistantSettings(ctx context.Context) (*AdminAssistant, erro
 		return nil, err
 	}
 	out := &AdminAssistant{Settings: map[string]string{}, PromptVersion: assistPromptVersion, ModelService: a.aiGateway().on() || m.allStub(),
-		Chat: a.im() != nil, Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
+		Defaults: map[string]string{"ASSISTANT_ON": "false", "SUPPORT_ASSISTANT_ON": "false", "ASSISTANT_MODEL": "",
 			"ASSISTANT_DAILY_CASES": "50", "ASSISTANT_DAILY_TOKENS": "500000", "ASSISTANT_MONTHLY_TOKENS": "0", "ASSISTANT_MAX_TURNS": "8", "ASSISTANT_LEARN_ON": "true",
 			"ASSISTANT_MEMORY_ON": "true", "SUPPORT_MEMORY_MAX_PEOPLE": "500", "ASSISTANT_PROMOTE_DEFAULT": "true", "ASSISTANT_EVAL_WEEKLY": "true"}}
 	for _, k := range assistSettingKeys {
@@ -751,7 +750,6 @@ func (a *App) AdminSaveAssistant(ctx context.Context, actor AdminActor, values m
 // it on.
 type AssistPlatformState struct {
 	On        bool `json:"on"`
-	Chat      bool `json:"chat"`
 	MaxTurns  int  `json:"max_turns"`
 	DailyCase int  `json:"daily_cases"`
 	// Memory: the platform lets the assistant remember customers (§6).
@@ -762,7 +760,7 @@ type AssistPlatformState struct {
 
 func (a *App) AssistPlatform() AssistPlatformState {
 	cfg := a.assistCfg()
-	return AssistPlatformState{On: cfg.On, Chat: a.im() != nil, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn(),
+	return AssistPlatformState{On: cfg.On, MaxTurns: cfg.MaxTurns, DailyCase: cfg.DailyCases, Memory: a.memoryOn(),
 		Promote: a.promoteDefault()}
 }
 

@@ -19,7 +19,7 @@ import (
 type ConvHit struct {
 	Kind string `json:"kind"` // store, support, rider, deal, job, group (the inbox's kinds)
 	ID   int64  `json:"id"`   // the conversation, as the inbox names it
-	// Msg is the message as its page names it: the chat server's message id
+	// Msg is the message as its page names it: its client id
 	// (store, support), the message's id (rider, deal, job), its number in
 	// the group (group).
 	Msg  string    `json:"msg"`

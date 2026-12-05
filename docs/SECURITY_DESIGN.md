@@ -715,3 +715,13 @@ R1–R4、R7、R8、R13–R16、R21–R24、R30、R31 和 SEC-4 全部修完，�
 - “AI 助手来过”只认 AI 官方公布的地址表，api 启动时和每天读一次（要能访问 openai.com、claude.com、perplexity.ai、duckduckgo.com、mistral.ai）；读不到时商家那边的读取次数是 0，平台总数照常。
 - “AI 助手来过”的浏览器测试（`e2e/geo.cjs`）要用 `GEO_TRUST_LOCAL=true` 起 api，把本机当成 AI 的地址；和 `NEWS_FETCH_LOCAL` 一样只给测试用，正式环境开了启动检查会拒绝。
 - 不涉及金额计算和记账；R9、R10 只在次卡和代充值上多了发码频率检查和用卡通知，`make balance-check` 照跑。
+
+### 第 3 批上（SEC-12 删掉 OpenIM，聊天只走本系统）
+
+迁移 00179：删 `chat_accounts`（OpenIM 里建过的账号），删平台设置里的 `CHAT_ENGINE`。不涉及金额和余额。
+
+- **后端**：删 `internal/app/im.go`（OpenIM 的接口、令牌、回调）、`/im-hooks/` 回调入口、`CHAT_ENGINE` 和 `OPENIM_*` 配置、后台“密钥设置”的“消息通道”、总览的“聊天服务”卡片、`/config` 的 `chat` 开关。店铺聊天和平台客服的登录接口只回本系统的账号名和能力（语音、视频、翻译）。系统自己发的消息（营销卡片、平台通知、助手转人工、新店提醒等）统一走 `sendText`/`sendCustom` → `ChatDeliver`：按客户端消息号去重 → 权限检查 → 存库 → 告诉两边，和人发的消息同一条路。测试用 `App.SendTap` 记下或模拟发送失败，不再起假的 OpenIM。
+- **前端**：删 `@openim/client-sdk`、`web/NOTICE.md`（不再有 GPL-3.0 的前端依赖）、`openim-pullorder.ts`、Vite 里给 SDK 的设置；`chat.ts` 只剩本系统一条路，聊天入口总是有（以前没开聊天时隐藏）。删了 6 条只给 OpenIM 用的文案（被挤下线、通道没开等）。
+- **部署**：`docker-compose.yml` 删 `im` 组 6 个容器（openim-server、im-mongo、im-redis、im-etcd、im-kafka、im-minio）和它们的数据卷，`deploy/im-local.yml` 删掉，Nginx 删 `/im/ws`、`/im/api`、`/im-hooks/`，`.env.example`、`deploy/env.production.example`、README、DEPLOY 第 19 节改成“聊天不用另外开通”。CI 起 api 不再带 `CHAT_ENGINE=own`；聊天的浏览器测试不再检查“聊天开没开”，没开就跳过的分支删了。
+- **历史文档**：CHAT_DESIGN、IM_UX_DESIGN 第 11.4 节开头加了说明，讲 OpenIM 的部分只是历史。
+- **没在这批做的**：SEC-19（撤回内容 30 天）和加密存储放第 3 批下。

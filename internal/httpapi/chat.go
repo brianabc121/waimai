@@ -1,22 +1,18 @@
 package httpapi
 
 import (
-	"crypto/subtle"
-	"errors"
-	"log"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/brianabc121/waimai/internal/app"
 )
 
-// Chat between customers and stores (internal/app/chat.go). The browsers talk
-// to OpenIM; these routes hand out its sign-in tokens, serve the lists and the
-// unread counts, and answer OpenIM's callbacks.
+// Chat between customers and stores (internal/app/chat.go): the lists, the
+// unread counts and what the pages start from. The messages themselves go
+// through chat_own.go.
 
-func (s *Server) chatRoutes(r *gin.Engine, api *gin.RouterGroup) {
+func (s *Server) chatRoutes(api *gin.RouterGroup) {
 	w := s.limit(s.publicWrites)
 	// signing in to the chat and "read" come with every message (server.go: chatLimit)
 	cw := s.limit(s.chatLimit)
@@ -35,10 +31,6 @@ func (s *Server) chatRoutes(r *gin.Engine, api *gin.RouterGroup) {
 	api.GET("/customer/support", s.customerSupport)
 	api.POST("/customer/support/read", cw, s.customerSupportRead)
 	api.POST("/customer/support/images", w, s.customerSupportImage)
-
-	// OpenIM calls back here from inside the private network. Its callbacks
-	// are not signed, so the address carries a key.
-	r.POST("/im-hooks/:key/:command", s.chatHook)
 }
 
 func (s *Server) chatAdminRoutes(auth, admin *gin.RouterGroup) {
@@ -95,14 +87,13 @@ func (s *Server) customerChats(c *gin.Context) {
 		if err == nil {
 			support, err = s.App.SupportThreadOf(c, app.CustomerParty(cu.ID))
 		}
-		reply(c, gin.H{"chats": chats, "support": support, "enabled": s.App.ChatOn()}, err)
+		reply(c, gin.H{"chats": chats, "support": support}, err)
 	}
 }
 
 func (s *Server) customerChatLogin(c *gin.Context) {
 	if cu, ok := s.me(c); ok {
-		l, err := s.App.CustomerChatLogin(c, cu.ID)
-		reply(c, l, err)
+		c.JSON(200, s.App.CustomerChatLogin(cu.ID))
 	}
 }
 
@@ -146,13 +137,12 @@ func (s *Server) storeChats(c *gin.Context) {
 	if err == nil {
 		needs, err = s.App.StoreNeeds(c, bid)
 	}
-	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "needs": needs, "enabled": s.App.ChatOn()}, err)
+	reply(c, gin.H{"chats": chats, "unread": unread, "support_unread": support, "needs": needs}, err)
 }
 
 func (s *Server) storeChatLogin(c *gin.Context) {
 	if bid, ok := branchScope(c, pChat); ok {
-		l, err := s.App.StoreChatLogin(c, bid, currentUser(c).AllBrands(bid))
-		reply(c, l, err)
+		c.JSON(200, s.App.StoreChatLogin(bid))
 	}
 }
 
@@ -341,67 +331,6 @@ func (s *Server) adminStoreChat(c *gin.Context) {
 		return
 	}
 	reply(c, gin.H{"ok": true}, s.App.AdminSetStoreChat(c, adminActor(c), id, in.Enabled))
-}
-
-// ---- OpenIM's callbacks ----
-
-// hookRefusal is OpenIM's error number for "the callback said no". The reason
-// goes in errMsg as this system's own code, which the chat pages translate.
-const hookRefusal = 5001
-
-func hookOK(c *gin.Context) {
-	c.JSON(200, gin.H{"actionCode": 0, "errCode": 0, "errMsg": "", "errDlt": "", "nextCode": 0})
-}
-
-func hookNo(c *gin.Context, code, detail string) {
-	c.JSON(200, gin.H{"actionCode": 0, "errCode": hookRefusal, "errMsg": code, "errDlt": detail, "nextCode": 1})
-}
-
-func (s *Server) chatHook(c *gin.Context) {
-	key := s.Cfg.OpenIMHookKey
-	if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(c.Param("key"))) != 1 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-		return
-	}
-	command := c.Param("command")
-	switch command {
-	case "callbackBeforeSendSingleMsgCommand", "callbackAfterSendSingleMsgCommand":
-		var h app.ChatHook
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
-		if err := c.ShouldBindJSON(&h); err != nil {
-			hookNo(c, "VALIDATION", "unreadable callback")
-			return
-		}
-		if command == "callbackAfterSendSingleMsgCommand" {
-			if err := s.App.ChatAfterSend(c, h); err != nil {
-				log.Printf("chat: a message was not copied: %v", err)
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "not stored"})
-				return
-			}
-			hookOK(c)
-			return
-		}
-		err := s.App.ChatBeforeSend(c, h)
-		var ae *app.Error
-		switch {
-		case err == nil:
-			hookOK(c)
-		case errors.As(err, &ae):
-			hookNo(c, ae.Code, ae.Message)
-		default:
-			// this system cannot tell whether the message is allowed: it does not go out
-			log.Printf("chat: before-send check failed: %v", err)
-			hookNo(c, "CHAT_DOWN", "try again in a moment")
-		}
-	default:
-		// Groups, friends and the rest of OpenIM are not part of this
-		// system: whatever asks first is refused.
-		if strings.HasPrefix(command, "callbackBefore") {
-			hookNo(c, "FORBIDDEN", "not supported")
-			return
-		}
-		hookOK(c)
-	}
 }
 
 // ---- pictures, quick replies, the automatic answer ----

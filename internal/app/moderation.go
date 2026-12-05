@@ -1396,10 +1396,7 @@ func (a *App) runStoreNote(ctx context.Context, j storeNoteJob) error {
 	} else if err != nil {
 		return err
 	}
-	if a.im() == nil {
-		return nil
-	}
-	return a.sendPlatformNote(ctx, j.BranchID, name, j.Text)
+	return a.sendPlatformNote(ctx, j.BranchID, j.Text)
 }
 
 func storeRemovedText(t *modTarget, rule, appealDays int) string {

@@ -14,8 +14,8 @@ import (
 // things of a store by kind and number only: products, offers, coupons to
 // claim, top-up tiers, the store, an order, a customer's own coupon. Whoever
 // opens it sees them as they are now and in their own language (CardViews);
-// what the sender's browser wrote about them is never shown. Before OpenIM
-// passes such a message on, checkCards makes sure the sender may send these
+// what the sender's browser wrote about them is never shown. Before such a
+// message goes out, checkCards makes sure the sender may send these
 // cards in this conversation (§11).
 //
 // Cards only show prices and offers, in the pages' words: nothing here works

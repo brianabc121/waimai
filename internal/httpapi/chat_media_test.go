@@ -40,30 +40,18 @@ func cardOf(t *testing.T, m map[string]any) map[string]any {
 	return card
 }
 
-// TestChatVoiceMessages: with this system as the chat engine, a customer and
-// a store, and the platform's support, send voice messages (docs/IM_UX_DESIGN.md
+// TestChatVoiceMessages: a customer and a store, and the platform's support, send voice messages (docs/IM_UX_DESIGN.md
 // §6.11): recorded, turned into what every phone plays, sent with the token;
 // nobody else's recording goes out, and a video needs an object store.
 func TestChatVoiceMessages(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	voice := recording(t, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libopus", "voice.webm")
-
-	// with OpenIM, nothing to record into
-	if st, out := raw(t, cust, "/customer/im/"+bIM+"/voice", voice); st == 200 {
-		t.Fatalf("recorded with OpenIM: %v", out)
-	}
 	keepIntegrations(t)
-	set("own")
-	t.Cleanup(func() { set("") })
 	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["voice"] != true || l["video"] == true {
 		t.Fatalf("the page may record voice, and no video without an object store: %v", l)
 	}
@@ -157,17 +145,12 @@ func TestChatVoiceMessages(t *testing.T) {
 // shows after 10 answers, and the store can turn it off (§6.3, Q17).
 func TestChatQuickAndReplyTime(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
-	cust, admin := verifiedCustomer(t), adminClient(t)
+	cust := verifiedCustomer(t)
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, bIM := fmt.Sprintf("c_%d", custID), "b_"+bid
 	keepIntegrations(t)
-	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
-	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
-	})
 	mine := "/customer/im/" + bIM + "/messages"
 	desk := "/merchant/branches/" + bid + "/im/" + cIM + "/messages"
 

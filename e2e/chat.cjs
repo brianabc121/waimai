@@ -1,10 +1,8 @@
-// Chat between a customer and a store in a real browser, with the chat engine
-// the server has (OpenIM, or this system's own: CHAT_ENGINE=own): the customer
+// Chat between a customer and a store in a real browser: the customer
 // writes from the store's chat page, the store's desk sees it and answers, both sides see "read" and their unread numbers, and the
 // platform reads the conversation and stops the customer from writing.
 // Usage: BASE_URL=http://localhost:8080 node e2e/chat.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with OPENIM_API_URL
-// or CHAT_ENGINE=own; without chat set up the test says so and passes)
+// (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -13,8 +11,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server (OPENIM_API_URL or CHAT_ENGINE=own): skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []
@@ -462,10 +458,6 @@ await admin.goto(BASE + '/admin/view-logs')
 await admin.waitForSelector(`${tid('view-logs')} tr[data-kind=store_chat]`)
 expect((await admin.locator(`${tid('view-logs')} tbody tr`).first().innerText()).includes('处理举报'), 'the platform\'s note of why it opened the conversation')
 step('the platform says why it opens the conversation, once, and it is on "查看记录"')
-
-await admin.goto(BASE + '/admin')
-await admin.waitForSelector('[data-health=chat][data-state=ok]')
-step('the platform\'s front page shows the chat server as healthy')
 
 await page.click(tid('chat-more'))
 await page.click(tid('chat-hide'))

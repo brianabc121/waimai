@@ -504,7 +504,7 @@ extend({
   'ad.auto_refresh': ['每 10 秒自动刷新', 'Refreshes every 10 seconds'], 'ad.close': ['关闭', 'Close'],
   'ad.no_traffic': ['这段时间没有请求', 'No requests in this period'], 'ad.error_rate': ['错误率（5xx）', 'Error rate (5xx)'], 'ad.endpoint': ['接口', 'Endpoint'],
   'ad.h.ok': ['正常', 'Healthy'], 'ad.h.warn': ['注意', 'Attention'], 'ad.h.bad': ['异常', 'Down'],
-  'ad.h.chat_name': ['聊天服务', 'Chat server'], 'ad.h.chat_ok': ['OpenIM 有应答', 'OpenIM answers'], 'ad.h.chat_down': ['OpenIM 没有应答，顾客和商家暂时发不了消息', 'OpenIM does not answer; nobody can send messages'],
+
   'ad.h.db_name': ['数据库', 'Database'], 'ad.h.queue_name': ['任务队列', 'Job queue'], 'ad.h.unknown': ['数据库连不上，无法判断', 'Unknown while the database is unreachable'],
   'ad.h.api': ['近 5 分钟 5xx {rate} · P95 {p95}', 'Last 5 min: {rate} 5xx · P95 {p95}'], 'ad.h.api_idle': ['近 5 分钟没有请求', 'No requests in the last 5 minutes'],
   'ad.h.worker': ['{n} 个实例在线，周期任务都成功', '{n} online, every task succeeded'], 'ad.h.worker_none': ['没有实例在线', 'No worker is online'],
@@ -572,9 +572,4 @@ extend({
   'ad.set.k.LIVEKIT_URL': ['LiveKit 地址（wss:// 开头）', 'LiveKit address (starts with wss://)'], 'ad.set.k.LIVEKIT_API_KEY': ['LiveKit API Key', 'LiveKit API key'], 'ad.set.k.LIVEKIT_API_SECRET': ['LiveKit API Secret', 'LiveKit API secret'],
   'ad.set.k.RIDER_CHAT_HOURS': ['送达后可联系的小时数（1 到 72）', 'Hours open after delivery (1 to 72)'],
   'ad.set.rc_on': ['送达后 {h} 小时内可联系', 'Open for {h} hours after delivery'],
-  'ad.set.g.chat': ['店铺聊天和平台客服', 'Store chats and platform support'],
-  'ad.set.g.chat_hint': ['消息走哪里：聊天服务器 OpenIM，或者本系统自己的接口（不用装 OpenIM）。换到本系统时聊天记录不用搬，本来就有一份；切回 OpenIM 的话，用本系统那段时间的消息在聊天页里看不到（“所有会话”里还有）。已经打开的页面刷新一下才换过去。', 'Where the messages go: the OpenIM chat server, or this system\'s own API (no OpenIM needed). Moving to this system needs no copying: the history is already here. Back on OpenIM, the chat pages do not show what was sent meanwhile (All chats still does). Pages already open switch after a reload.'],
-  'ad.set.k.CHAT_ENGINE': ['消息通道', 'Message engine'],
-  'ad.set.chat_openim': ['聊天服务器 OpenIM（默认）', 'OpenIM chat server (default)'], 'ad.set.chat_own': ['本系统自己的接口', 'This system\'s own API'],
-  'ad.set.chat_off': ['未开通（没有配置 OpenIM）', 'Off (no OpenIM set up)'],
 })

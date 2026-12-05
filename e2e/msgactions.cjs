@@ -7,8 +7,7 @@
 // messages (§6.11): the desk sees them not played yet, plays the first at
 // 1.5×, and the second goes on by itself.
 // Usage: BASE_URL=http://localhost:8080 node e2e/msgactions.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with CHAT_ENGINE=own;
-// with the chat server the menu only copies, and the test says so and passes)
+// (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -17,8 +16,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server: skipped'); return }
 
 // a microphone that plays a tone, and sound that may start by itself (the next voice message)
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })

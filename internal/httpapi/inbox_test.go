@@ -11,9 +11,6 @@ import (
 // each conversation.
 func TestCustomerInbox(t *testing.T) {
 	f, g := newFixture(t), newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	cust, other, admin := verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))
 	cIM, fIM, gIM, pIM := fmt.Sprintf("c_%d", custID), fmt.Sprintf("b_%d", f.branchID), fmt.Sprintf("b_%d", g.branchID), "p_1"

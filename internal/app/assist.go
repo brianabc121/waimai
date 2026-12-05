@@ -532,8 +532,8 @@ type assistEx struct {
 	Sig    string `json:"sig"`
 }
 
-// assistSigFor is how long a signed assistant's message may take to reach
-// the chat server's callback.
+// assistSigFor is how long a signed assistant's message may take to be
+// checked and kept.
 const assistSigFor = 5 * time.Minute
 
 // assistEntry is a button under an assistant's message: tapping it sends T,
@@ -595,7 +595,7 @@ type assistJob struct {
 	Note bool `json:"note,omitempty"`
 }
 
-// assistStoreMessage runs in ChatAfterSend's transaction, after a fresh
+// assistStoreMessage runs in chatKeep's transaction, after a fresh
 // message of a store conversation was stored as msgID.
 func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, threadID, msgID int64, at time.Time) (assistGate, error) {
 	var g assistGate
@@ -609,7 +609,7 @@ func (a *App) assistStoreMessage(ctx context.Context, tx pgx.Tx, m *chatMsg, thr
 		return g, err
 	}
 	cfg := a.assistCfg()
-	if !cfg.On || a.im() == nil {
+	if !cfg.On {
 		return g, nil
 	}
 	// "忘掉我的信息" is the code's to answer, whoever is talking (§6.2 of the second version)
@@ -855,7 +855,7 @@ func (a *App) assistSupportMessage(ctx context.Context, tx pgx.Tx, m *supportMsg
 		}
 	}
 	cfg := a.assistCfg()
-	if !cfg.SupportOn || a.im() == nil {
+	if !cfg.SupportOn {
 		return g, nil
 	}
 	var caseID int64
@@ -934,9 +934,9 @@ func (a *App) assistStateOf(ctx context.Context, kind string, threadID, branchID
 	cfg := a.assistCfg()
 	out := &AssistState{}
 	if kind == "support" {
-		out.On = cfg.SupportOn && a.im() != nil
+		out.On = cfg.SupportOn
 		out.Remember = out.On && a.memoryOn()
-	} else if cfg.On && a.im() != nil {
+	} else if cfg.On {
 		s, err := assistSettingsOf(ctx, a.DB, branchID)
 		if err != nil {
 			return nil, err

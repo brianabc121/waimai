@@ -2,26 +2,18 @@ package httpapi_test
 
 import (
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 )
 
-// Review 2e50bcc H02, N1 and M05: one who works on some brands only.
-//   - With OpenIM, where the whole store shares one account that sees every
-//     conversation, they cannot sign in to it (H02); when the owner limits
-//     them, the shared account is signed out, so a page they had open stops (N1).
-//   - With this system as the engine, the store's live stream tells them of
-//     the conversations of their brands only, and tells nothing of messages to
-//     one who may not read messages at all (M05).
+// Review 2e50bcc H02 and M05: one who works on some brands only. The
+// store's live stream tells them of the conversations of their brands only,
+// and tells nothing of messages to one who may not read messages at all.
 func TestReviewChatKeepsToBrands(t *testing.T) {
 	f := newFixture(t)
-	im := &fakeIM{users: map[string]string{}}
-	a.IM = im
-	t.Cleanup(func() { a.IM = nil })
 	keepIntegrations(t)
 	b := fmt.Sprint(f.branchID)
-	owner, desk, kitchen, admin := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen), adminClient(t)
+	owner, desk, kitchen := login(t, f.owner), login(t, f.cashier), login(t, f.kitchen)
 	cust := verifiedCustomer(t)
 	cIM := fmt.Sprintf("c_%v", cust.want(200, "", "GET", "/customer/me", nil)["id"])
 
@@ -34,21 +26,8 @@ func TestReviewChatKeepsToBrands(t *testing.T) {
 		}
 	}
 
-	// OpenIM: a cashier of every brand signs in to the store's account
-	desk.want(200, "", "POST", "/merchant/branches/"+b+"/chats/login", nil)
-	im.out = nil
+	// limited to a brand, they still sign in, and hear of their own brand only
 	owner.want(200, "", "PUT", "/merchant/branches/"+b+"/staff/"+deskID+"/brands", map[string]any{"brand_ids": []any{br["id"]}})
-	if !slices.Contains(im.out, "b_"+b) {
-		t.Fatalf("limiting a cashier to a brand did not sign the store's account out: %v", im.out)
-	}
-	desk.want(403, "CHAT_BRANDS_OPENIM", "POST", "/merchant/branches/"+b+"/chats/login", nil)
-	owner.want(200, "", "POST", "/merchant/branches/"+b+"/chats/login", nil)
-
-	// this system: they sign in, and hear of their own brand only
-	admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "own"}})
-	t.Cleanup(func() {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": ""}})
-	})
 	desk.want(200, "", "POST", "/merchant/branches/"+b+"/chats/login", nil)
 	ownerS := stream(t, owner, "/merchant/branches/"+b+"/events")
 	deskS := stream(t, desk, "/merchant/branches/"+b+"/events")

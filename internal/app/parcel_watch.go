@@ -210,7 +210,7 @@ func (a *App) NoteParcelStores(ctx context.Context) (int, error) {
 			}
 			lines = append(lines, "· "+t)
 		}
-		if err := a.sendPlatformNote(ctx, w.BranchID, b.Name, strings.Join(lines, "\n")); err != nil {
+		if err := a.sendPlatformNote(ctx, w.BranchID, strings.Join(lines, "\n")); err != nil {
 			// not sent: not marked either, tried again on the next round
 			// (review 58fcf7d L45); the other stores are still reminded
 			log.Printf("parcel watch: note to store %d: %v", w.BranchID, err)
@@ -246,11 +246,7 @@ func (a *App) StopParcelLine(ctx context.Context, lineID int64, reason string, a
 	if err != nil {
 		return err
 	}
-	b, err := a.BranchByID(ctx, branchID)
-	if err != nil {
-		return err
-	}
-	if err := a.sendPlatformNote(ctx, branchID, b.Name, "平台已暂停你的集运线路“"+name+"”："+reason+
+	if err := a.sendPlatformNote(ctx, branchID, "平台已暂停你的集运线路“"+name+"”："+reason+
 		"。改好以后可以在“设置 → 线路和价格”重新开启。"); err != nil {
 		return Err(http.StatusAccepted, "NOTE_NOT_SENT", "the line is off sale; the store could not be told: "+err.Error())
 	}

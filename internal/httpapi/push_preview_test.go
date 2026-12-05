@@ -18,16 +18,12 @@ func TestPushPreview(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	cust, admin := verifiedCustomer(t), adminClient(t)
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
 	keepIntegrations(t)
-	set("own")
 	// after the settings: saving them sets the push senders up again
 	push := &fakePush{}
 	oldPush := a.Push
-	a.IM, a.Push = nil, map[string]app.PushSender{"web": push}
-	t.Cleanup(func() { set(""); a.Push = oldPush })
+	a.Push = map[string]app.PushSender{"web": push}
+	t.Cleanup(func() { a.Push = oldPush })
 	owner := login(t, f.owner)
 	bid := fmt.Sprint(f.branchID)
 	custID := int64(cust.want(200, "", "GET", "/customer/me", nil)["id"].(float64))

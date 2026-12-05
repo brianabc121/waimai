@@ -12,7 +12,7 @@
 // - on an iPhone the messages offer the three steps to the home screen, and
 //   they come once by themselves after the first message.
 // Usage: BASE_URL=http://localhost:8080 node e2e/homeapp.cjs
-// (needs seed data, OTP_DEV_ECHO=true and the API started with CHAT_ENGINE=own)
+// (needs seed data and OTP_DEV_ECHO=true)
 const { chromium } = require('playwright')
 const { mkdirSync } = require('node:fs')
 
@@ -21,8 +21,6 @@ const { mkdirSync } = require('node:fs')
 const BASE = process.env.BASE_URL || 'http://localhost:8080'
 const SHOTS = process.env.SHOTS_DIR || 'e2e/shots'
 mkdirSync(SHOTS, { recursive: true })
-const conf = await (await fetch(BASE + '/api/v1/config')).json()
-if (!conf.chat) { console.log('chat is not set up on this server: skipped'); return }
 
 const browser = await chromium.launch()
 const errors = []

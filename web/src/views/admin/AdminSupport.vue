@@ -37,13 +37,12 @@ extend({
   'as.muted': ['已被禁止给商家发消息', 'Cannot message stores (muted)'], 'as.store_off': ['这家店的聊天已关闭', 'This store\'s chat is closed'],
   'as.merchant': ['商户：{n}', 'Merchant: {n}'], 'as.to_merchant': ['查看商户 ›', 'Open merchant ›'], 'as.to_store': ['打开店铺页 ›', 'Open store page ›'],
   'as.need': ['待处理需求', 'Requests'], 'as.bot': ['助手接待中', 'With assistant'],
-  'as.off': ['聊天服务没有开通，暂时不能回复（见部署教程第 19 节）', 'Chat is not set up, so answers cannot be sent (see the deployment guide, section 19)'],
 })
 
 const SIZE = 30
 const route = useRoute(), router = useRouter()
 const ask = reactive({ q: '', who: '', unread: false, open: false, need: false, bot: false, page: 1 })
-const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } | null>(null), enabled = ref(true)
+const list = ref<{ chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } | null>(null)
 const error = ref(''), loaded = ref<SupportDetail | null>(null)
 const party = computed(() => /^[cbs]_\d+$/.test(String(route.query.party ?? '')) ? String(route.query.party) : '')
 // What is on screen is the conversation picked in the list, or nothing: a
@@ -55,7 +54,7 @@ const me = computed(() => ({ uid: session.user!.id, name: session.user!.display_
 async function load() {
   try {
     const r = await adminSupport({ ...ask, page_size: SIZE })
-    list.value = r.list; enabled.value = r.enabled
+    list.value = r.list
     // keep the "read" mark of the open conversation current
     const row = r.list.chats.find(c => c.party === party.value)
     if (row && loaded.value?.party === row.party) loaded.value.peer_read_at = row.peer_read_at
@@ -161,7 +160,6 @@ onBeforeUnmount(() => { stop(); clearInterval(timer) })
 const name = (r: { name: string; kind: string }) => r.name || t('as.guest')
 const last = (r: SupportRow) => (r.last_sender === 'platform' ? t('as.you') : '') +
   (r.last_kind === 'recalled' ? t('ix.recalled_tag') : r.last_kind === 'image' ? t('as.image') : r.last_kind === 'voice' || r.last_kind === 'video' ? t('ch.kind_' + r.last_kind) : r.last_kind === 'order' ? t('as.order') : r.last_kind.startsWith('card') ? cardLine(r.last_kind, r.last_text) : r.last_kind.startsWith('sticker') ? stickerLine(r.last_kind, r.last_text) : r.last_text)
-const blocked = computed(() => enabled.value ? '' : t('as.off'))
 </script>
 
 <template>
@@ -181,7 +179,6 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
         </select>
       </div>
       <div v-if="error" class="banner bad" style="margin:10px" data-testid="as-error">{{ error }}</div>
-      <div v-if="!enabled" class="banner warn" style="margin:10px">{{ t('as.off') }}</div>
       <div v-if="list && !list.chats.length" class="asp-empty" data-testid="as-empty">{{ t('as.none') }}</div>
       <button v-for="r in list?.chats ?? []" :key="r.id" class="asp-row" :class="{ on: r.party === party }" data-testid="as-row" :data-party="r.party"
         @click="router.push({ query: { party: r.party } })">
@@ -218,7 +215,7 @@ const blocked = computed(() => enabled.value ? '' : t('as.off'))
         <AssistCard :cases="detail.cases ?? []" :act="actCase" :drafting="drafting" :intent="supportIntent" no-order :remembered="topFacts(memories)"
           @fill="text => pane?.put(text)" @highlight="showSource" @changed="activity" @memory="showMemory" />
         <ChatPane ref="pane" :key="detail.party" :peer="detail.party" self="platform" branch-id="platform" :staff="me" :peer-read-at="detail.peer_read_at" :title="name(detail)"
-          :blocked="blocked" desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
+          desk :upload-path="`/admin/support/${detail.party}/images`" :orders="detail.orders" :empty-text="t('as.not_started')"
           :brands="detail.brands" :brand-note="t('as.about_brand')" :bot-owner="t('sp.title')" :placeholder="talking ? t('ast.input_desk') : ''"
           :typing-key="`support:${detail.party}`" :typing="typingAt(`/admin/support/${detail.party}`)"
           @seen="seen" @activity="activity" @drafting="v => drafting = v" @vue:mounted="paneReady" />

@@ -24,7 +24,7 @@ export interface InboxRow {
   active: boolean; closed: boolean
   store?: ChatThread; face?: InboxFace; rider?: RiderChatCard; group?: MyGroup; deal?: DealRow; job?: MyApplication; hiring?: HiringConv; notice?: Message
 }
-export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number; enabled: boolean }
+export interface Inbox { rows: InboxRow[]; unread: number; archived_unread: number; pins: number }
 export interface InboxPrefIn { pin?: boolean; mute?: '8h' | '1w' | 'always' | 'off'; archive?: boolean; unread?: boolean; delete?: boolean }
 
 // On a store's own page the inbox keeps to that store (§5.9).

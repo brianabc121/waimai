@@ -36,13 +36,10 @@ import CustomerTabs from './me/CustomerTabs.vue'
 import { isFavorite, loadProfile, rememberStore, setFavorite } from './me/me'
 import '../orders'
 import '../media'
-import { chatEnabled } from '../chat'
 import { shareUrl } from '../share'
 import './parcel/parcelBrief'
 
 // The "contact store" entry shows only where chat is set up.
-const chatOn = ref(false)
-void chatEnabled().then(v => { chatOn.value = v })
 
 // The address book is only downloaded when a customer opens it.
 const AddressSheet = defineAsyncComponent(() => import('./AddressSheet.vue'))
@@ -484,7 +481,7 @@ async function sendReport() {
           <template v-if="store.branch.address"><h3>{{ t('address') }}</h3><p>{{ store.branch.address }}</p></template>
           <template v-if="store.branch.phone"><h3>{{ t('phone') }}</h3><p><a :href="'tel:' + store.branch.phone">{{ store.branch.phone }}</a></p></template>
         </section>
-        <section v-if="chatOn">
+        <section>
           <router-link class="btn block" data-testid="store-chat" :to="`/chat/${store.branch.slug}`">{{ t('ch.contact_store') }}</router-link>
         </section>
         <section v-if="store.branch.meet_spot" data-testid="store-meet-spot">
@@ -584,7 +581,7 @@ async function sendReport() {
       <!-- the dish page -->
       <DishDetail v-if="dish" :item="dish" :currency="cur" :can-order="orderable(dish)" :qty="qtyOf(dish)"
         :slug="appendTok ? undefined : slug" :brand="store?.brand && !store.brand.is_main ? store.brand.id : undefined" :store="store ? sn(store.branch) : ''"
-        :chat="chatOn && store && !appendTok ? `/chat/${store.branch.slug}` : ''"
+        :chat="store && !appendTok ? `/chat/${store.branch.slug}` : ''"
         @add="addFromDish" @dec="dec(dish!)" @close="dish = null" />
 
       <!-- item options (C04/C05) -->

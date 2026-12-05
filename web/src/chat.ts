@@ -1,9 +1,8 @@
-// Chat between a customer and a store, and with platform support. The
-// messages go through an OpenIM server (docs/CHAT_DESIGN.md), or through this
-// system's own API when the platform chose that (docs/IM_UX_DESIGN.md §11.4:
-// the sign-in says engine "own"). This module is the only place that knows
-// which: it signs the browser in, and is the only place that touches the
-// SDK. The lists and the unread counts come from this system's own API.
+// Chat between a customer and a store, and with platform support
+// (docs/CHAT_DESIGN.md). The messages are read and sent through this
+// system's own API, and the other side hears of them on its event stream
+// (docs/IM_UX_DESIGN.md §11.4). The lists and the unread counts come from
+// the same API.
 import { reactive } from 'vue'
 import { toUnicode } from './zawgyi'
 import { ApiError, del, get, post, put, upload } from './api'
@@ -16,7 +15,7 @@ import { cardLine, readRefs, type CardRef } from './cards'
 import { stickerLine } from './stickers'
 import './im/msgs' // the words of a recalled message
 
-export interface ChatLogin { user_id: string; token: string; ws_url: string; api_url: string; platform_id: number; engine?: 'own'; voice?: boolean; video?: boolean; translate?: boolean }
+export interface ChatLogin { user_id: string; voice?: boolean; video?: boolean; translate?: boolean }
 export interface OrderTag { id: number; public_no: string; status: string }
 export interface ChatThread {
   id: number; branch_id: number; slug?: string; store_name?: string; customer_id?: number; customer?: string; phone_tail?: string
@@ -97,13 +96,13 @@ export const chatImageUrl = (token: string) => `/api/v1/chat-images/${token}`
 export const chatMediaUrl = (token: string) => `/api/v1/chat-media/${token}`
 
 // ---- this system's API ----
-export const customerChats = () => get<{ chats: ChatThread[]; support: ChatThread | null; enabled: boolean }>('/customer/chats')
+export const customerChats = () => get<{ chats: ChatThread[]; support: ChatThread | null }>('/customer/chats')
 export const customerChat = (slug: string) => get<CustomerChat>(`/customer/chats/${slug}`)
 export const customerChatRead = (slug: string) => post(`/customer/chats/${slug}/read`)
 export const customerUnread = () => get<{ chats: number; support: number; notices: number; total: number }>('/customer/unread')
 export interface AssistNeeds { pending: number; urgent: number; latest: number; intent: string }
 export const storeChats = (bid: number, q: { q?: string; unread?: boolean; active?: boolean; brand?: number; need?: boolean; bot?: boolean } = {}) =>
-  get<{ chats: ChatThread[]; unread: number; support_unread: number; enabled: boolean; needs?: AssistNeeds }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}`)
+  get<{ chats: ChatThread[]; unread: number; support_unread: number; needs?: AssistNeeds }>(`/merchant/branches/${bid}/chats?q=${encodeURIComponent(q.q ?? '')}&unread=${q.unread ? 1 : ''}&active=${q.active ? 1 : ''}${q.brand ? '&brand=' + q.brand : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}`)
 export const storeChat = (bid: number, customerId: number) => get<StoreChat>(`/merchant/branches/${bid}/chats/${customerId}`)
 export const chatSetup = (bid: number) => get<ChatSetup>(`/merchant/branches/${bid}/chat-setup`)
 export const addQuickReply = (bid: number, body: string) => post<QuickReply>(`/merchant/branches/${bid}/chat-quick-replies`, { body })
@@ -116,7 +115,7 @@ export const storeChatBlock = (bid: number, customerId: number, blocked: boolean
 export const storeChatRead = (bid: number, customerId: number) => post(`/merchant/branches/${bid}/chats/${customerId}/read`)
 
 // ---- platform support (the platform's shared inbox, p_1) ----
-export interface SupportChat { enabled: boolean; peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState }
+export interface SupportChat { peer: string; thread_id: number; unread: number; peer_read_at: string | null; orders: ChatOrder[]; assist?: AssistState }
 export interface SupportRow {
   id: number; party: string; kind: 'customer' | 'store'; customer_id?: number; branch_id?: number; name: string; phone: string; phone_tail: string; merchant?: string
   last_kind: string; last_text: string; last_sender: 'customer' | 'store' | 'platform'; last_at: string; unread: number; count: number
@@ -131,39 +130,27 @@ export const customerSupportRead = () => post('/customer/support/read')
 export const storeSupport = (bid: number) => get<SupportChat>(`/merchant/branches/${bid}/support`)
 export const storeSupportRead = (bid: number) => post(`/merchant/branches/${bid}/support/read`)
 export const adminSupport = (q: { q?: string; who?: string; unread?: boolean; open?: boolean; need?: boolean; bot?: boolean; page?: number; page_size?: number }) =>
-  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number }; enabled: boolean }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
+  get<{ list: { chats: SupportRow[]; total: number; unread: number; open: number; needs?: number } }>(`/admin/support?q=${encodeURIComponent(q.q ?? '')}&who=${q.who ?? ''}&unread=${q.unread ? 1 : ''}&open=${q.open ? 1 : ''}${q.need ? '&need=1' : ''}${q.bot ? '&bot=1' : ''}&page=${q.page ?? 1}&page_size=${q.page_size ?? 30}`)
 export const adminSupportUnread = () => get<{ unread: number }>('/admin/support/unread')
 export const adminSupportChat = (party: string) => get<SupportDetail>(`/admin/support/${party}`)
 export const adminSupportRead = (party: string) => post(`/admin/support/${party}/read`)
 export const adminSupportResolve = (party: string, resolved: boolean) => post(`/admin/support/${party}/resolve`, { resolved })
 
-// chatOn says whether this installation has chat at all (the entry points hide without it).
-let onPromise: Promise<boolean> | null = null
-export const chatEnabled = () => onPromise ??= get<{ chat?: boolean }>('/config').then(c => !!c.chat, () => false)
-
 // ---- the connection ----
-// state is what the pages show about the line to the chat server.
-// voice, video: what the pages may record, with this system as the engine (§6.11)
+// state is what the pages show about signing in to chat.
+// voice, video: what the pages may record (§6.11)
 // translate: the other side's words can be put into the reader's language (§6.13)
-export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down' | 'kicked'; user: string; voice: boolean; video: boolean; translate: boolean }>({ state: 'off', user: '', voice: false, video: false, translate: false })
+export const chat = reactive<{ state: 'off' | 'connecting' | 'on' | 'down'; user: string; voice: boolean; video: boolean; translate: boolean }>({ state: 'off', user: '', voice: false, video: false, translate: false })
 
-type Sdk = any
-let sdk: Sdk = null
-let wanted = '' // the login url the current connection was made with
-let pending: Promise<Sdk> | null = null
-// own: signed in with this system as the engine, as this side
+let wanted = '' // the login url the current sign-in was made with
+let pending: Promise<void> | null = null
+// own: signed in, as this side
 let own: { side: Side } | null = null
 
 type Incoming = (peer: string, m: ChatMsg) => void
 const onMessage = new Set<Incoming>()
 const onRead = new Set<(peer: string) => void>()
 const onUpdate = new Set<Incoming>()
-
-function absolute(u: string, ws: boolean): string {
-  if (!u.startsWith('/')) return u
-  const scheme = ws ? (location.protocol === 'https:' ? 'wss:' : 'ws:') : location.protocol
-  return `${scheme}//${location.host}${u}`
-}
 
 // cardsOf keeps the cards that have the shape the page shows; a picture only
 // from this site or https.
@@ -177,7 +164,7 @@ export function cardsOf(raw: unknown): AssistCard[] {
   }))
 }
 
-// toMsg turns the SDK's message into ours. What is not a text shows as a placeholder.
+// toMsg turns a message as the API gives it into ours. What is not a text shows as a placeholder.
 function toMsg(m: any, self: string): ChatMsg {
   let staff = '', auto = false, brand = 0, ex: any = {}
   try { ex = JSON.parse(m.ex || '{}') || {}; staff = ex.name ?? ''; auto = !!ex.auto; brand = Number(ex.brand) || 0 } catch { /* no extra */ }
@@ -208,8 +195,7 @@ function toMsg(m: any, self: string): ChatMsg {
         else { out.media = chatMediaUrl(card.token); if (card.t === 'video') out.poster = chatMediaUrl(card.token) + '/poster' }
       }
       else if (card.t === 'cards') {
-        // kinds and numbers only: the page looks them up (cards.ts); the
-        // sender's snapshot is for the chat server's notices
+        // kinds and numbers only: the page looks them up (cards.ts)
         const refs = readRefs(card.c)
         if (refs.length) { out.kind = 'cards'; out.refs = refs }
       }
@@ -236,104 +222,44 @@ export function reactsOf(list: { e: string; w: string }[], self: string): MsgRea
   return out
 }
 
-let kickedAt = 0
-async function open(side: Side, loginPath: string): Promise<Sdk> {
+async function open(side: Side, loginPath: string): Promise<void> {
   chat.state = 'connecting'
-  const login = await post<ChatLogin>(loginPath)
-  if (login.engine === 'own') {
-    if (sdk && chat.user) await sdk.logout().catch(() => null) // the platform moved off the chat server
-    own = { side }
-    if (side === undefined) try { localStorage.setItem(OWN, '1') } catch { /* only a hint */ }
-    chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
-    ownHints()
-    return { own: true }
-  }
-  own = null
-  if (side === undefined) try { localStorage.removeItem(OWN) } catch { /* only a hint */ }
-  chat.voice = chat.video = chat.translate = false
-  const mod = await import('@openim/client-sdk')
-  const s: Sdk = mod.getSDK()
-  if (sdk && chat.user && chat.user !== login.user_id) await s.logout().catch(() => null)
-  if (!sdk) {
-    const E = mod.CbEvents
-    s.on(E.OnRecvNewMessages, ({ data }: any) => {
-      for (const m of data ?? []) {
-        if (m.sessionType !== 1) continue
-        const peer = m.sendID === chat.user ? m.recvID : m.sendID
-        const msg = toMsg(m, chat.user)
-        onMessage.forEach(f => f(peer, msg))
-      }
-    })
-    s.on(E.OnRecvC2CReadReceipt, ({ data }: any) => { for (const r of data ?? []) onRead.forEach(f => f(r.userID)) })
-    s.on(E.OnConnectSuccess, () => { chat.state = 'on' })
-    s.on(E.OnConnecting, () => { if (chat.state !== 'kicked') chat.state = 'connecting' })
-    s.on(E.OnConnectFailed, () => { chat.state = 'down' })
-    // The store's desk shares one account. When someone loses access the
-    // server ends every sign-in of it (CODE_REVIEW_FIX_PLAN H06): a page
-    // whose person may still chat signs in again, once; the others are
-    // refused by the login and stay out.
-    s.on(E.OnKickedOffline, () => {
-      const path = wanted
-      pending = null; wanted = ''; chat.state = 'kicked'
-      if (!path || Date.now() - kickedAt < 60000) return
-      kickedAt = Date.now()
-      wanted = path
-      pending = open(wantedSide, path).catch(e => { pending = null; wanted = ''; chat.state = 'kicked'; throw e })
-      pending.catch(() => null)
-    })
-    const expired = () => { pending = null; wanted = ''; chat.state = 'down' }
-    s.on(E.OnUserTokenExpired, expired)
-    s.on(E.OnUserTokenInvalid, expired)
-  }
-  sdk = s
-  chat.user = login.user_id
-  try {
-    await s.login({ userID: login.user_id, token: login.token, platformID: login.platform_id, logLevel: 4,
-      wsAddr: absolute(login.ws_url, true), apiAddr: absolute(login.api_url, false) })
-  } catch (e) { chat.state = 'down'; throw chatError(e) }
-  chat.state = 'on'
-  return s
+  let login: ChatLogin
+  try { login = await post<ChatLogin>(loginPath) } catch (e) { chat.state = 'down'; throw ownError(e) }
+  own = { side }
+  chat.user = login.user_id; chat.state = 'on'; chat.voice = !!login.voice; chat.video = !!login.video; chat.translate = !!login.translate
+  ownHints()
 }
 
-// Side is whose account a page signs in to the chat server as: the customer
+// Side is whose account a page chats as: the customer
 // (undefined), a store with its customers (its branch id), a store with the
 // platform ('desk:' and its branch id: an account of its own, for those who
 // may write to the platform) or the platform's support inbox.
 export type Side = number | `desk:${number}` | 'platform' | undefined
 
 // connect signs in (once) as the given side.
-export function connect(side?: Side): Promise<Sdk> {
+export function connect(side?: Side): Promise<void> {
   const path = side === 'platform' ? '/admin/support/login'
     : typeof side === 'string' ? `/merchant/branches/${side.slice(5)}/support/login`
     : side ? `/merchant/branches/${side}/chats/login` : '/customer/chats/login'
   if (pending && wanted === path) return pending
-  wanted = path; wantedSide = side
+  wanted = path
   pending = open(side, path).catch(e => { pending = null; wanted = ''; throw e })
   return pending
 }
-let wantedSide: Side
 
-export async function disconnect() {
+export function disconnect() {
   pending = null; wanted = ''
-  if (sdk && !own) await sdk.logout().catch(() => null)
   own = null; seqs.clear(); watched.length = 0
   chat.state = 'off'; chat.user = ''
 }
 
 // listen hears new messages, "read", and messages that changed (recalled,
-// reacted to; with this system as the engine only).
+// reacted to).
 export function listen(message: Incoming, read: (peer: string) => void = () => {}, update: Incoming = () => {}): () => void {
   onMessage.add(message); onRead.add(read); onUpdate.add(update)
   return () => { onMessage.delete(message); onRead.delete(read); onUpdate.delete(update) }
 }
-
-// canAct says whether quoting, reactions and recalling work: with this
-// system as the chat engine only (the chat server keeps its own copy).
-export const canAct = () => !!own
-// wasOwn: the customer's chats ran on this system the last time this device
-// signed in to them; a page opened without signal goes by it (im/outbox.ts)
-const OWN = 'ix-own'
-export function wasOwn(): boolean { try { return localStorage.getItem(OWN) === '1' } catch { return false } }
 
 export async function recall(side: Side, peer: string, id: string): Promise<void> {
   await post(msgsPath(side, peer) + `/${encodeURIComponent(id)}/recall`).catch(e => { throw ownError(e) })
@@ -342,62 +268,32 @@ export async function react(side: Side, peer: string, id: string, emoji: string)
   await put(msgsPath(side, peer) + `/${encodeURIComponent(id)}/reaction`, { emoji }).catch(e => { throw ownError(e) })
 }
 
-// chatError turns what the SDK throws into an ApiError. When this system's
-// rules refused a message, errMsg carries its code (CHAT_MUTED and the like).
-export function chatError(e: any): ApiError {
-  if (e instanceof ApiError) return e
-  const code = typeof e?.errMsg === 'string' && /^[A-Z_]+$/.test(e.errMsg) ? e.errMsg : 'CHAT_DOWN'
-  return new ApiError(0, code, describeChat(code))
-}
 export function describeChat(code: string): string {
   const key = 'ch.err_' + code
   const s = t(key)
   return s === key ? t('ch.err_CHAT_DOWN') : s
 }
 
-async function conversationId(s: Sdk, peer: string): Promise<string> {
-  return (await s.getOneConversation({ sourceID: peer, sessionType: 1 })).data.conversationID
-}
-
 // history returns one page of a conversation, oldest first; `before` is the
 // id of the oldest message already shown.
 export async function history(branchId: Side, peer: string, before = ''): Promise<{ list: ChatMsg[]; end: boolean }> {
-  const s = await connect(branchId)
-  if (own) {
-    const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor() })).catch(e => { throw ownError(e) })
-    noteSeq(peer, r.list); watch(peer)
-    return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
-  }
-  try {
-    const r = (await s.getAdvancedHistoryMessageList({ conversationID: await conversationId(s, peer), startClientMsgID: before, count: 30, viewType: 0 })).data
-    const list = (r.messageList ?? []).filter((m: any) => m.contentType < 1000).map((m: any) => toMsg(m, chat.user))
-    return { list, end: !!r.isEnd || !(r.messageList ?? []).length }
-  } catch (e) { throw chatError(e) }
+  await connect(branchId)
+  const r = await get<{ list: Wire[]; end: boolean }>(msgsPath(branchId, peer) + query({ before, tl: trFor() })).catch(e => { throw ownError(e) })
+  noteSeq(peer, r.list); watch(peer)
+  return { list: r.list.map(m => toMsg(m, chat.user)), end: r.end }
 }
 
 // sendText sends one text. extra travels with the message: the store's side
 // says which member of staff is writing.
 export async function sendText(branchId: Side, peer: string, text: string, extra?: ChatEx): Promise<ChatMsg> {
-  const s = await connect(branchId)
+  await connect(branchId)
   text = (await toUnicode(text).catch(() => ({ body: text }))).body // Zawgyi Burmese goes out as Unicode
-  if (own) return ownSend(branchId, peer, { text }, extra)
-  try {
-    const m = (await s.createTextMessage(text)).data
-    if (extra) m.ex = JSON.stringify(extra)
-    const sent = (await s.sendMessage({ recvID: peer, groupID: '', message: m })).data
-    return toMsg({ ...m, ...sent, ex: m.ex }, chat.user)
-  } catch (e) { throw chatError(e) }
+  return ownSend(branchId, peer, { text }, extra)
 }
 
 async function sendCard(branchId: Side, peer: string, card: object, extra?: ChatEx): Promise<ChatMsg> {
-  const s = await connect(branchId)
-  if (own) return ownSend(branchId, peer, { data: JSON.stringify(card) }, extra)
-  try {
-    const m = (await s.createCustomMessage({ data: JSON.stringify(card), extension: '', description: '' })).data
-    if (extra) m.ex = JSON.stringify(extra)
-    const sent = (await s.sendMessage({ recvID: peer, groupID: '', message: m })).data
-    return toMsg({ ...m, ...sent, ex: m.ex }, chat.user)
-  } catch (e) { throw chatError(e) }
+  await connect(branchId)
+  return ownSend(branchId, peer, { data: JSON.stringify(card) }, extra)
 }
 
 // sendImage shrinks a picture, uploads it to this system (uploadPath is the
@@ -411,13 +307,11 @@ export async function sendImage(branchId: Side, peer: string, uploadPath: string
   return sendCard(branchId, peer, { t: 'image', token }, extra)
 }
 
-// Voice messages and videos (§6.11), with this system as the engine: the
-// recording goes to the conversation's own address, which turns it into what
+// Voice messages and videos (§6.11): the recording goes to the conversation's own address, which turns it into what
 // every phone plays, then its token is sent as a card.
 export const chatVoiceMaxSec = 60, chatVideoMaxSec = 30, chatVideoMaxBytes = 25 << 20
 async function sendRecording(branchId: Side, peer: string, kind: 'voice' | 'video', file: Blob, extra?: ChatEx): Promise<ChatMsg> {
   await connect(branchId)
-  if (!own) throw new ApiError(0, 'CHAT_OPENIM', describeChat('CHAT_OPENIM'))
   let token: string
   try { token = (await upload<{ token: string }>(msgsPath(branchId, peer).replace(/\/messages$/, '/' + kind), file)).token } catch (e) {
     const code = e instanceof ApiError ? e.code : 'NETWORK'
@@ -443,18 +337,18 @@ export const sendOrder = (branchId: Side, peer: string, orderId: number, extra?:
 export const sendSticker = (branchId: Side, peer: string, id: number, extra?: ChatEx) =>
   sendCard(branchId, peer, { t: 'sticker', id }, extra)
 
-// sendCards sends a card message. names are what the chat server's notice
-// says ("[商品] 椰香鸡饭"); the server and the pages never show them.
+// sendCards sends a card message. names ("[商品] 椰香鸡饭") go along unread:
+// the server and the pages never show them.
 export const sendCards = (branchId: Side, peer: string, refs: CardRef[], names: string[], extra?: ChatEx) =>
-  sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map((n, i) => ({ n: refs[i].k === 'loc' ? '' : n.slice(0, 40) })) }, extra) // a place's name stays out of the chat server: it is cleared in 30 days (§9.6)
+  sendCard(branchId, peer, { t: 'cards', c: refs.map(({ k, id, b }) => (b ? { k, id, b } : { k, id })), s: names.slice(0, refs.length).map((n, i) => ({ n: refs[i].k === 'loc' ? '' : n.slice(0, 40) })) }, extra) // a place's name is not sent: it is cleared in 30 days (§9.6)
 
-// ---- this system as the engine ----
-// A message is sent to this system's API, which keeps it under the same rules
-// as the chat server's callbacks did; the other side's page hears a hint on
-// its event stream (live.ts: "live-chat") and fetches what is new. Hints can
-// be lost: the conversations open here are also fetched now and then.
+// ---- sending and hearing ----
+// A message is sent to this system's API, which checks and keeps it; the
+// other side's page hears a hint on its event stream (live.ts: "live-chat")
+// and fetches what is new. Hints can be lost: the conversations open here are
+// also fetched now and then.
 
-// Wire is a message as this system's API gives it: the chat server's shape.
+// Wire is a message as this system's API gives it.
 type Wire = { seq: number; clientMsgID: string; [k: string]: unknown }
 
 function msgsPath(side: Side, peer: string): string {
@@ -464,7 +358,7 @@ function msgsPath(side: Side, peer: string): string {
   return `/customer/im/${peer}/messages`
 }
 
-// what the server said no with, in the words the chat server's refusals use
+// what the server said no with, in the chat's words
 function ownError(e: unknown): ApiError {
   if (e instanceof ApiError) return new ApiError(e.status, e.code, describeChat(e.code))
   return new ApiError(0, 'CHAT_DOWN', describeChat('CHAT_DOWN'))
@@ -604,7 +498,6 @@ extend({
   'sp.you_store': ['平台客服：', 'Support: '], 'ch.tab_chats': ['聊天', 'Chats'], 'ch.tab_notices': ['通知', 'Notices'],
   'ch.none': ['还没有聊天。在店铺页或订单页点“联系商家”就可以开始。', 'No chats yet. Tap "Contact store" on a store or an order to start.'],
   'ch.keep': ['聊天记录保留 180 天', 'Chats are kept for 180 days'],
-  'ch.off': ['聊天功能暂时没有开通', 'Chat is not available yet'],
   'ch.contact_store': ['联系商家', 'Contact store'], 'ch.contact_customer': ['联系顾客', 'Message customer'],
   'ch.input': ['输入消息…', 'Type a message…'], 'ch.input_desk': ['输入消息，回车发送…', 'Type a message, Enter to send…'],
   'ch.send': ['发送', 'Send'], 'ch.read': ['已读', 'Read'], 'ch.sending': ['发送中…', 'Sending…'], 'ch.failed': ['没发出去，点这里重发', 'Not sent. Tap to retry'],
@@ -622,11 +515,8 @@ extend({
   'ch.open': ['营业中', 'Open'], 'ch.closed': ['已打烊', 'Closed'], 'ch.closed_note': ['商家现在不在营业时间，可能要晚一些才回复。急事请打电话。', 'The store is closed now and may answer later. Call for anything urgent.'],
   'ch.call': ['打电话给商家', 'Call the store'], 'ch.privacy': ['为了处理纠纷和保障安全，平台可以查看聊天内容（包括撤回的消息）。', 'To settle disputes and keep people safe, the platform can read chats, including unsent messages.'],
   'ch.connecting': ['正在连接…', 'Connecting…'], 'ch.down': ['聊天连接断开了，正在重试', 'Chat is disconnected, retrying'], 'ch.retry': ['重新连接', 'Reconnect'],
-  'ch.kicked': ['这个账号在别处登录，这里已下线', 'Signed in elsewhere; this page is offline'],
   'ch.err_RECALL_LATE': ['发出超过 15 分钟，不能撤回了', 'It has been more than 15 minutes; this message can no longer be unsent'],
   'ch.err_CHAT_DOWN': ['聊天暂时不可用，请稍后再试，急事请打电话', 'Chat is unavailable right now. Try again later, or call.'],
-  'ch.err_CHAT_OFF': ['聊天功能暂时没有开通', 'Chat is not available yet'],
-  'ch.err_CHAT_BRANDS_OPENIM': ['你只管部分品牌，现在的消息通道分不开品牌。请平台在后台“密钥设置”把消息通道切到“本系统”后再用', 'You work on some brands only, and the current chat engine cannot keep brands apart. Ask the platform to switch the chat engine to "this system" in key settings.'],
   'ch.err_CHAT_MUTED': ['你暂时不能发消息，如有疑问请联系平台客服', 'You cannot send messages for now. Contact support if this is a mistake.'],
   'ch.err_CHAT_CLOSED': ['暂时无法联系这家店，请打电话', 'This store cannot be messaged right now. Please call.'],
   'ch.err_CHAT_BLOCKED': ['暂时无法联系这家店，请打电话', 'This store cannot be messaged right now. Please call.'],

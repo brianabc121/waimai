@@ -64,12 +64,11 @@ func wire(t *testing.T, out map[string]any) []map[string]any {
 	return ms
 }
 
-// TestChatOwnEngine: with this system as the chat engine (docs/IM_UX_DESIGN.md
-// §11.4) the pages send and read through the API, under the rules the chat
-// server's callbacks kept; the other side hears a hint and fetches.
+// TestChatOwnEngine: the pages send and read through the API
+// (docs/IM_UX_DESIGN.md §11.4), under the rules of chat.go; the other side
+// hears a hint and fetches.
 func TestChatOwnEngine(t *testing.T) {
 	f := newFixture(t)
-	a.IM = nil
 	anon, cust, other, admin := newClient(t), verifiedCustomer(t), verifiedCustomer(t), adminClient(t)
 	owner, kitchen := login(t, f.owner), login(t, f.kitchen)
 	bid := fmt.Sprint(f.branchID)
@@ -80,23 +79,7 @@ func TestChatOwnEngine(t *testing.T) {
 	if err := a.DB.QueryRow(context.Background(), `SELECT id FROM users WHERE username=$1`, f.owner).Scan(&ownerID); err != nil {
 		t.Fatal(err)
 	}
-	set := func(v string) {
-		admin.want(200, "", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": v}})
-	}
-	keepIntegrations(t)
-
-	// without a chat server, chat is off until the platform picks this system
-	if cfg := anon.want(200, "", "GET", "/config", nil); cfg["chat"] != false {
-		t.Fatalf("config: %v", cfg)
-	}
-	cust.want(409, "CHAT_OPENIM", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"text": "hi"})
-	admin.want(422, "VALIDATION", "PUT", "/admin/settings", map[string]any{"values": map[string]string{"CHAT_ENGINE": "slack"}})
-	set("own")
-	t.Cleanup(func() { set("") })
-	if cfg := anon.want(200, "", "GET", "/config", nil); cfg["chat"] != true {
-		t.Fatalf("config: %v", cfg)
-	}
-	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["user_id"] != cIM || l["engine"] != "own" || l["token"] != "" {
+	if l := cust.want(200, "", "POST", "/customer/chats/login", nil); l["user_id"] != cIM {
 		t.Fatalf("customer login: %v", l)
 	}
 
@@ -215,10 +198,6 @@ func TestChatOwnEngine(t *testing.T) {
 	if len(page) != 2 || page[1]["sendID"] != "p_1" || names(page[1]["ex"]) || page[0]["ex"] == "" {
 		t.Fatalf("the store reads support, the platform's staff unnamed: %v", page)
 	}
-
-	// back to the chat server: the pages are told to use it
-	set("")
-	cust.want(409, "CHAT_OPENIM", "POST", "/customer/im/"+bIM+"/messages", map[string]any{"text": "hi"})
 }
 
 // keepIntegrations puts back, after the test, what saving the settings

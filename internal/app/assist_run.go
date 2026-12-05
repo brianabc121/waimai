@@ -321,7 +321,7 @@ func (a *App) handedLine(ctx context.Context, w *assistWorld) string {
 	return a.sysText(ctx, lang, "sys.ast.handed_closed", "time", when)
 }
 
-// errAssistSend: the chat server did not take the assistant's message; the
+// errAssistSend: the assistant's message did not go out; the
 // inquiry went to the staff instead.
 var errAssistSend = errors.New("assist: not sent")
 
@@ -372,10 +372,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 	if err != nil {
 		return err
 	}
-	if a.im() == nil {
-		return nil
-	}
-	if err := a.im().SendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
+	if err := a.sendText(ctx, from, to, text, string(jsonOf(ex))); err != nil {
 		log.Printf("assist: case %d: send: %v", c.ID, err)
 		if status == caseActive || status == caseConfirming || status == caseAnswered {
 			// the customer did not get it: the staff take over
@@ -394,7 +391,7 @@ func (a *App) assistSay(ctx context.Context, w *assistWorld, upTo int64, text st
 }
 
 // assistStore keeps this system's copy of the assistant's message: the
-// chat server's callback for it is left alone (ChatAfterSend). The
+// keeping of it leaves it alone (chatKeep). The
 // customer has one more unread message; the store's side does not change:
 // nobody at the store wrote, nor read anything (§12.2).
 func (a *App) assistStore(ctx context.Context, tx pgx.Tx, c *assistCase, text, ex string) error {
@@ -577,7 +574,7 @@ func (a *App) runAssistAlert(ctx context.Context, j assistJob) error {
 // in the minutes the store set.
 func (a *App) runAssistIdle(ctx context.Context, j assistJob) error {
 	cfg := a.assistCfg()
-	if !cfg.On || a.im() == nil {
+	if !cfg.On {
 		return nil
 	}
 	var branchID, brandID, customerID int64

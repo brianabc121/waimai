@@ -87,7 +87,6 @@ var settingDefs = []settingDef{
 	{"CF_PURGE_TOKEN", "storage", true, func(c *config.Config) *string { return &c.CFPurgeToken }},
 	{"STORE_SITE_DOMAIN", "site", false, func(c *config.Config) *string { return &c.StoreSiteDomain }},
 	{"RIDER_CHAT_HOURS", "rider_chat", false, func(c *config.Config) *string { return &c.RiderChatHours }},
-	{"CHAT_ENGINE", "chat", false, func(c *config.Config) *string { return &c.ChatEngine }},
 	{"LIVEKIT_URL", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitURL }},
 	{"LIVEKIT_API_KEY", "rider_call", false, func(c *config.Config) *string { return &c.LiveKitAPIKey }},
 	{"LIVEKIT_API_SECRET", "rider_call", true, func(c *config.Config) *string { return &c.LiveKitAPISecret }},
@@ -545,9 +544,6 @@ type SettingsView struct {
 		} `json:"ai"`
 		// RiderChatHours is how long after a delivery customer and rider still write.
 		RiderChatHours int `json:"rider_chat_hours"`
-		// ChatEngine carries the store chats and support: openim, own, or
-		// off (openim without a chat server).
-		ChatEngine string `json:"chat_engine"`
 		// RiderCalls: customers and riders can call each other (LiveKit is set up).
 		RiderCalls bool `json:"rider_calls"`
 		// Indexing: the Google Indexing API service account is set (jobs are told to Google).
@@ -628,10 +624,6 @@ func (a *App) settingsView(saved map[string]storedSetting) *SettingsView {
 	out.Active.Track17 = keyState(strings.TrimSpace(cfg.Track17Key))
 	if out.Active.Track17 == "on" && strings.TrimSpace(cfg.Track17Key) == "off" {
 		out.Active.Track17 = "off"
-	}
-	out.Active.ChatEngine = chatEngineOf(cfg.ChatEngine)
-	if out.Active.ChatEngine == chatOpenIM && a.IM == nil {
-		out.Active.ChatEngine = "off"
 	}
 	gw := a.aiGateway()
 	if gw.on() {
@@ -735,10 +727,6 @@ func checkSetting(key, v string) error {
 	case "LIVEKIT_URL":
 		if err := safeurl.Check(v, "wss", "ws"); err != nil {
 			return ErrValidation("LIVEKIT_URL " + err.Error())
-		}
-	case "CHAT_ENGINE":
-		if v != chatOpenIM && v != chatOwn {
-			return ErrValidation("CHAT_ENGINE must be openim or own")
 		}
 	case "RIDER_CHAT_HOURS":
 		if h, err := strconv.Atoi(v); err != nil || h < 1 || h > 72 {
