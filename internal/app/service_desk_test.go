@@ -68,6 +68,7 @@ func (s *svcShop) serviceQueue(t *testing.T, rotation string) {
 // 64.069… / 59.140… → 123.20, the first's fraction is larger: 64.07 / 59.14.
 func TestPricingSampleS45_RotationAndNumbers(t *testing.T) {
 	s := newMassageShop(t)
+	s.inDaytime(t)
 	ctx := context.Background()
 	s.promo(t, app.PromotionInput{Scope: "service", Name: "满1000减100", Kind: "amount_off", Threshold: 100000, Value: 10000})
 	s.serviceQueue(t, app.RotFreeLongest)
@@ -150,6 +151,7 @@ func TestPricingSampleS45_RotationAndNumbers(t *testing.T) {
 // The rotation's three rules and a skip with its reason (§5.7).
 func TestDeskRotationAndSkips(t *testing.T) {
 	s := newMassageShop(t)
+	s.inDaytime(t)
 	ctx := context.Background()
 	s.serviceQueue(t, app.RotFewestAny)
 	// "加钟" is for staff to add: the guest's number page does not offer it
