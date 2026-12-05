@@ -337,6 +337,7 @@ function clearMember() {
   Object.assign(f, { no: 0, status: '', expires: null, phone: '', name: '', source: '', contact: '', line: '', unit: '', addrNote: '', lat: null, lng: null, note: '', placeName: '', placeId: '', pin: '' })
   stats.value = null; memberQ.value = ''; memberMsg.value = ''
   wrongAddr.value = false; chatLoc.value = null
+  dropLink()
 }
 const now = ref(Date.now())
 const clock = window.setInterval(() => (now.value = Date.now()), 20000)
@@ -512,6 +513,7 @@ let chatTimer = 0
 watch(phoneE164, ph => {
   clearTimeout(chatTimer)
   chatLoc.value = null
+  if (link.value && ph && link.value.phone !== ph) dropLink()
   if (appendId || ph.replace(/\D/g, '').length < 7) return
   chatTimer = window.setTimeout(async () => {
     const r = await get<{ location: ChatLoc | null }>(`${base}/chat-location?phone=${encodeURIComponent(ph)}`).catch(() => ({ location: null }))
@@ -541,6 +543,81 @@ async function pinTo(at: LatLng, pin: PinSource, name = '') {
       f.line = (k ? await streetAt(k, at).catch(() => '') : '') || `${at[0].toFixed(5)}, ${at[1].toFixed(5)}`
     }
   }
+}
+
+// ---------- the location link (§7): the customer puts the pin on their own phone ----------
+interface PlaceAnswer { lat: number; lng: number; acc?: number; name?: string; address?: string; place_id?: string; unit?: string; note?: string }
+interface LinkReq { id: number; token?: string; phone: string; expires_at: string; answers: number; answer: PlaceAnswer | null }
+const link = ref<LinkReq | null>(null)
+const linking = ref(false)
+// before: where staff had put the pin when the customer's came far from it ("改回我选的")
+const before = ref<{ lat: number; lng: number; pin: PinSource; m: number } | null>(null)
+let linkTimer = 0
+const linkLeft = computed(() => link.value ? Math.max(0, new Date(link.value.expires_at).getTime() - now.value) : 0)
+const linkWaiting = computed(() => !!link.value && !link.value.answer && linkLeft.value > 0)
+const linkLeftText = computed(() => { const mins = Math.ceil(linkLeft.value / 60000); return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}` })
+const linkText = () => t('mad.link_msg', { store: (deliveryBrands().length > 1 ? brand.value?.name : '') || store.value?.branch.name || '',
+  s: `${origin}/l/${link.value?.token ?? ''}` })
+async function sendLink() {
+  error.value = ''
+  if (!phoneE164.value) { error.value = t('mad.link_phone'); return }
+  // the same number's link, still good for a while: the same words again
+  if (link.value?.token && link.value.phone === phoneE164.value && linkLeft.value > 10 * 60000) { await copy(linkText()); flash(t('mad.link_copied')); return }
+  linking.value = true
+  try {
+    link.value = await post<LinkReq>(`${base}/place-requests?${bq()}`, { phone: phoneE164.value })
+    before.value = null; hintsOpen.value = false; wrongAddr.value = false
+    await copy(linkText()); flash(t('mad.link_copied'))
+    pollLink()
+  } catch (e) { error.value = errText(e) } finally { linking.value = false }
+}
+// The desk asks every 5 seconds while the page is in front, until the link
+// runs out or the order is placed (then the order takes the customer's answer).
+function pollLink() {
+  clearTimeout(linkTimer)
+  linkTimer = window.setTimeout(async () => {
+    const l = link.value
+    if (!l || done.value || new Date(l.expires_at).getTime() < Date.now()) return
+    if (document.visibilityState === 'visible') {
+      const r = await get<LinkReq>(`${base}/place-requests/${l.id}`).catch(() => null)
+      if (r && link.value?.id === l.id) {
+        link.value = { ...r, token: l.token }
+        if (r.answer && r.answers > l.answers) took(r.answer)
+      }
+    }
+    pollLink()
+  }, 5000)
+}
+// The customer's answer: the pin goes there; what they wrote fills only what is empty.
+function took(a: PlaceAnswer) {
+  before.value = null
+  if (f.lat != null && f.lng != null && f.pin !== 'link') {
+    const m = metres([f.lat, f.lng], [a.lat, a.lng])
+    if (m > 150) before.value = { lat: f.lat, lng: f.lng, pin: f.pin, m }
+  }
+  if (!f.unit.trim() && a.unit) f.unit = a.unit
+  if (!f.addrNote.trim() && a.note) f.addrNote = a.note
+  void pinTo([a.lat, a.lng], 'link', a.name || a.address || '')
+  if (a.place_id) f.placeId = a.place_id
+  flash(t('mad.link_done'))
+}
+function undoLink() {
+  const b = before.value
+  if (b) Object.assign(f, { lat: b.lat, lng: b.lng, pin: b.pin, placeId: '' })
+  before.value = null
+}
+function dropLink() { clearTimeout(linkTimer); link.value = null; before.value = null }
+onBeforeUnmount(() => clearTimeout(linkTimer))
+
+// §10: staff could not ask where; the rider calls before going in. Ticked by
+// itself for a pin staff put down, which staff may untick.
+const unsure = ref(false)
+watch(() => f.pin, p => { unsure.value = p === 'staff' })
+const canUnsure = computed(() => f.lat != null && !['link', 'rider'].includes(f.pin))
+// "改用送达点": the place where the rider handed the last order over (§11.2)
+function useDrop(h: AddressHint) {
+  useHint(h)
+  Object.assign(f, { lat: h.drop_lat ?? f.lat, lng: h.drop_lng ?? f.lng, placeId: '', pin: 'rider' })
 }
 
 // §6: what staff paste into the address box. A location (a map link, coordinates, a
@@ -747,7 +824,7 @@ const toast = ref('')
 function flash(s: string) { toast.value = s; setTimeout(() => { if (toast.value === s) toast.value = '' }, 2200) }
 
 // The message for the customer. Before ordering it lists what was put in; after, it is the order itself.
-function message(o?: Order, token?: string): string {
+function message(o?: Order, token?: string, placeToken?: string): string {
   const name = brand.value && deliveryBrands().length > 1 ? brand.value.name : store.value ? store.value.branch.name : ''
   const out: string[] = []
   if (o) out.push(t('vo.msg.head', { store: name, no: o.public_no }))
@@ -772,6 +849,8 @@ function message(o?: Order, token?: string): string {
     else out.push(t('vo.msg.addr', { s: addrText(o, '，') }))
     if (o.scheduled_for) out.push(t('vo.msg.when', { s: whenText(o.scheduled_for, o.timezone) }))
     if (token) out.push(t('vo.msg.link', { s: `${location.origin}/o/${token}` }))
+    // §10: the place was not confirmed: the customer is asked to
+    if (placeToken) out.push(t('mad.msg.place', { s: `${location.origin}/l/${placeToken}` }))
   } else if (service.value === 'delivery' && f.line) out.push(t('vo.msg.addr', { s: addrText({ address_line: f.line, address_unit: f.unit, place_name: f.placeName }, '，') }))
   return out.join('\n')
 }
@@ -801,13 +880,16 @@ async function place() {
   try {
     // a discount or a payment taken now is checked against the amount the staff saw
     if ((adjust.value || payChannel.value) && !await freshQuote()) return
-    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null }
-    const r = await post<{ order: Order; member: StoreMember; access_token: string }>(`${base}/staff-orders`, body,
+    const body = { ...orderBody(), expected_total: adjust.value || payChannel.value ? totals.value!.total : null,
+      pin_unsure: service.value === 'delivery' && canUnsure.value && unsure.value,
+      place_request_id: service.value === 'delivery' && link.value && link.value.phone === phoneE164.value ? link.value.id : 0 }
+    const r = await post<{ order: Order; member: StoreMember; access_token: string; place_token?: string }>(`${base}/staff-orders`, body,
       { 'Idempotency-Key': placeKeys.for(body), ...(adjust.value && approval.value ? { 'X-Approval': approval.value } : {}) })
     placeKeys.done()
     if (adjust.value) approval.value = ''
-    const text = message(r.order, r.access_token)
+    const text = message(r.order, r.access_token, r.place_token)
     done.value = { order: r.order, token: r.access_token, text }
+    clearTimeout(linkTimer)
     await copy(text)
     void loadRecent()
   } catch (e) { error.value = errText(e) } finally { placing.value = false }
@@ -850,6 +932,7 @@ function addonMessage(o: Order, seq: number, token: string): string {
 }
 function next() {
   done.value = null
+  dropLink()
   lines.value = []; clearMember()
   feeOverride.value = null; zoneId.value = null; when.value = ''; orderNote.value = ''; orderTags.value = []; staffNote.value = ''
   adjust.value = null; payChannel.value = 0; approvedNote.value = ''
@@ -1053,6 +1136,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
           <div class="sec"><span class="k">{{ t('vo.address') }} <i v-if="service === 'delivery'" class="req">*</i></span>
             <div class="btnrow rel">
               <button class="btn blue" :disabled="service === 'pickup'" data-testid="mo-map" @click="openMap">{{ t('mad.find_map') }}</button>
+              <button v-if="!appendId && !listMode" class="btn blue" :class="{ on: linkWaiting }" :disabled="service === 'pickup' || linking" data-testid="mo-link"
+                @click="sendLink">{{ t('mad.send_link') }}</button>
               <button class="btn blue" :class="{ on: feeOverride != null }" :disabled="service === 'pickup'" data-testid="mo-fee" @click="adjustFee">{{ t('vo.fee_adjust') }}</button>
               <button class="btn blue" :class="{ on: service === 'pickup' }" data-testid="mo-pickup"
                 @click="service = service === 'pickup' ? 'delivery' : 'pickup'">{{ service === 'pickup' ? t('vo.delivery') : t('vo.pickup') }}</button>
@@ -1093,19 +1178,30 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                     @mousedown.prevent @click="f.lat == null && $event.preventDefault()">{{ t('vo.view') }}</a>
                 </div>
                 <div v-if="pasting" class="small muted" data-testid="mo-link-opening">{{ t('mad.link_opening') }}</div>
-                <div v-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
+                <div v-if="linkWaiting" class="waitc" data-testid="mo-link-wait">
+                  <b class="wc-h"><i class="spin" aria-hidden="true"></i>{{ t('mad.link_wait', { s: linkLeftText }) }}</b>
+                  <div class="small wc-hint">{{ t('mad.link_wait_hint') }}</div>
+                  <div class="nc-acts">
+                    <button type="button" class="btn small" data-testid="mo-link-copy" @click="sendLink">{{ t('mad.copy_again') }}</button>
+                    <button type="button" class="btn small" data-testid="mo-link-cancel" @click="dropLink">{{ t('vo.cancel') }}</button>
+                  </div>
+                </div>
+                <div v-else-if="newAddr && !pasting" class="newc" data-testid="mo-new-addr">
                   <b class="nc-h">⚠ {{ t('mad.new_title') }}</b>
                   <button v-if="chatLoc" type="button" class="btn primary small nc-chat" data-testid="mo-use-chat" @click="useChat">📍 {{ t('mad.use_chat', { n: chatAgo }) }}</button>
                   <div class="nc-acts">
-                    <button type="button" class="btn small" :class="{ primary: !chatLoc }" data-testid="mo-new-map" @click="openMap">🗺 {{ t('mad.find_map') }}</button>
+                    <button type="button" class="btn small" :class="{ primary: !chatLoc }" :disabled="linking" data-testid="mo-new-link" @click="sendLink">🔗 {{ t('mad.send_link_new') }}</button>
+                    <button type="button" class="btn small" data-testid="mo-new-map" @click="openMap">🗺 {{ t('mad.find_map') }}</button>
                   </div>
                   <div class="small nc-hint">{{ t('mad.paste_hint') }}</div>
                 </div>
-                <AddrCheck v-else-if="f.lat != null && f.lng != null" :at="[f.lat, f.lng]" :shop="shopAt" :map-key="mapKey"
+                <AddrCheck v-if="f.lat != null && f.lng != null" :at="[f.lat, f.lng]" :shop="shopAt" :map-key="mapKey"
                   :place-name="f.placeName" :title="addrParts({ address_line: f.line, place_name: f.placeName }).name || f.line" :street="placeStreet"
                   :from-shop="fromShop" :zone-name="listMode ? '' : quote?.zone_name || pinZone?.name || ''" :fee="quote ? feeText : pinZone ? m(pinZone.fee) : ''"
                   :out="!listMode && feeOverride == null && deskZones.length > 0 && !pinZone" :far="tooFar" :pin="f.pin"
-                  :view="viewLink(f.lat, f.lng, f.placeId)" @move="openMap" />
+                  :view="viewLink(f.lat, f.lng, f.placeId)" :unsure="canUnsure && service === 'delivery' ? unsure : null" @unsure="v => (unsure = v)" @move="openMap" />
+                <div v-if="before && f.pin === 'link'" class="small farc" data-testid="mo-link-far">⚠ {{ t('mad.link_far', { d: fmtDist(before.m) }) }}
+                  <button type="button" class="btn link small" data-testid="mo-link-undo" @click="undoLink">{{ t('mad.link_undo') }}</button></div>
                 <input v-model="f.unit" class="inp" :class="{ ask: askUnit }" maxlength="100" :placeholder="t('vo.unit_ph')" data-testid="mo-unit" />
                 <div v-if="askUnit" class="small askc" data-testid="mo-unit-ask">{{ t('vo.unit_ask') }}</div>
                 <div v-if="f.lat == null && !newAddr && !listMode" class="small muted">{{ t('vo.not_pinned') }}</div>
@@ -1124,6 +1220,8 @@ const srcText = (s: string) => has(`vo.src.${s}`) ? t(`vo.src.${s}`) : s
                         <span v-for="(x, j) in hintFacts(r.h)" :key="j" :data-testid="x.id">{{ x.text }}</span>
                         <span v-if="pinTag(r.h.pin)" class="tag" :class="pinTag(r.h.pin)!.tone" data-testid="mo-hint-pin">{{ t(pinTag(r.h.pin)!.key) }}</span>
                       </span>
+                      <span v-if="r.h.drop_m != null" class="hdrop" data-testid="mo-hint-drop">⚠ {{ t('mad.drop', { d: fmtDist(r.h.drop_m) }) }}
+                        <button type="button" class="btn link small" data-testid="mo-use-drop" @mousedown.prevent.stop="useDrop(r.h)">{{ t('mad.use_drop') }}</button></span>
                     </span>
                     <a v-if="r.h.lat != null" class="look" :href="viewLink(r.h.lat, r.h.lng, r.h.place_id)" target="_blank" rel="noopener"
                       @mousedown.stop @click.stop>{{ t('vo.view_short') }}</a>
@@ -1411,6 +1509,16 @@ a.btn.off { opacity: .45; cursor: not-allowed; }
 .newc .nc-acts { display: flex; gap: 8px; }
 .newc .nc-acts .btn { flex: 1; }
 .newc .nc-hint { color: #8a6d55; }
+/* waiting for the customer's answer to the location link (§7.1) */
+.waitc { border: 1px solid #b6cdf0; background: #f1f6fe; border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
+.waitc .wc-h { color: #1d4f91; font-size: 13.5px; display: flex; align-items: center; gap: 7px; }
+.waitc .wc-hint { color: #4b5d78; }
+.waitc .nc-acts { display: flex; gap: 8px; }
+.waitc .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #9db8e2; border-top-color: #1d4f91; animation: mo-spin 0.9s linear infinite; }
+@keyframes mo-spin { to { transform: rotate(360deg); } }
+.farc { color: #8a5a00; background: #fff8e6; border: 1px solid #ecc96b; border-radius: 8px; padding: 5px 9px; }
+.drop .it .hdrop { display: block; font-size: 12px; color: #8a5a00; margin-top: 2px; }
+.drop .it .hdrop .btn { padding: 0 4px; font-size: 12px; }
 .drop .it .hmeta { display: flex; align-items: center; gap: 2px 0; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .drop .it .hmeta > span:not(.tag) + span:not(.tag)::before { content: '·'; margin: 0 5px; }
 .drop .it .hmeta .tag { font-size: 11px; padding: 0 6px; margin-inline-start: 6px; }

@@ -22,6 +22,8 @@ func (s *Server) memberRoutes(auth *gin.RouterGroup) {
 	auth.GET("/merchant/branches/:bid/chat-location", s.deskChatLocation)
 	auth.GET("/merchant/branches/:bid/desk-zones", s.deskZones)
 	auth.POST("/merchant/branches/:bid/map-link", s.mapLink)
+	auth.POST("/merchant/branches/:bid/place-requests", s.newPlaceRequest)
+	auth.GET("/merchant/branches/:bid/place-requests/:id", s.deskPlaceRequest)
 	auth.POST("/merchant/branches/:bid/staff-quotes", s.staffQuote)
 	auth.POST("/merchant/branches/:bid/staff-orders", s.staffOrder)
 }
@@ -121,6 +123,51 @@ func (s *Server) mapLink(c *gin.Context) {
 	}
 	u, err := s.App.ExpandMapLink(c, in.URL)
 	reply(c, gin.H{"url": u}, err)
+}
+
+// newPlaceRequest makes a link for the customer with this number to put
+// the pin where they are (docs/MANUAL_ADDRESS_DESIGN.md §7).
+func (s *Server) newPlaceRequest(c *gin.Context) {
+	bid, brand, ok := s.brandScope(c, pManual, queryInt(c, "brand"))
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if !ok || !bind(c, &in) {
+		return
+	}
+	r, err := s.App.NewPlaceRequest(c, bid, brand, currentUser(c).ID, in.Phone)
+	reply(c, r, err)
+}
+
+// deskPlaceRequest: the link, with what the customer answered once they have.
+func (s *Server) deskPlaceRequest(c *gin.Context) {
+	bid, ok := branchScope(c, pManual)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		fail(c, app.ErrNotFound)
+		return
+	}
+	r, err := s.App.DeskPlaceRequest(c, bid, id)
+	reply(c, r, err)
+}
+
+// placeAsk and answerPlace are the customer's page /l/:token: no account,
+// the store's name only.
+func (s *Server) placeAsk(c *gin.Context) {
+	a, err := s.App.PlaceAsk(c, c.Param("token"))
+	reply(c, a, err)
+}
+
+func (s *Server) answerPlace(c *gin.Context) {
+	var in app.PlaceAnswer
+	if !bind(c, &in) {
+		return
+	}
+	a, err := s.App.AnswerPlace(c, c.Param("token"), in)
+	reply(c, a, err)
 }
 
 // addressSuggest is public: the book's public places for a store (slug), or

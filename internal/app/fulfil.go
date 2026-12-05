@@ -691,6 +691,10 @@ func (a *App) RiderDeliverPaid(ctx context.Context, taskID, riderID, collected i
 		if err := rememberDelivered(ctx, tx, o.ID); err != nil {
 			return err
 		}
+		// where the rider handed it over (docs/MANUAL_ADDRESS_DESIGN.md §11)
+		if err := dropPin(ctx, tx, o.ID, riderID); err != nil {
+			return err
+		}
 		if err := a.giftRepurchase(ctx, tx, o.ID); err != nil {
 			return err
 		}

@@ -272,6 +272,9 @@ export interface Order {
   acceptance_status: string; packing_status: string; fulfillment_status: string; payment_status: string
   display_status: string; close_reason: string; bags: number | null; version: number; manifest_version: number
   dest_lat: number | null; dest_lng: number | null; zone_distance_m: number | null
+  // who put the pin there; unsure: staff could not ask, the rider calls first; the area the
+  // customer's pin moved into ('' outside all) and its fee: the order keeps its own (docs/MANUAL_ADDRESS_DESIGN.md §10)
+  pin_source?: string; pin_unsure?: boolean; pin_moved_at?: string | null; pin_zone?: string | null; pin_zone_fee?: number | null
   accept_deadline: string; scheduled_for: string | null; release_at: string | null; timezone: string; created_at: string; items: OrderItem[]; delivery: DeliveryTask | null; cash: Cash | null
   // the pre-order relay of a customer group this order joined (docs/CUSTOMER_GROUP_DESIGN.md §10.5)
   relay_id?: number; relay_title?: string
@@ -369,7 +372,9 @@ export interface StoreMember {
 export interface AddressHint { line: string; unit: string; note: string; lat: number | null; lng: number | null; place_name?: string; place_id?: string; mine: boolean; kind?: 'mine' | 'book' | 'store'; zone_name: string; fee: number | null
   book_id?: number; popular?: boolean; distance_m?: number
   // staff only (docs/MANUAL_ADDRESS_DESIGN.md §12): metres from the store, orders that went there, who put the pin there
-  store_m?: number; uses?: number; pin?: string }
+  store_m?: number; uses?: number; pin?: string
+  // where a rider last handed this number's order over, when that was off the pin (§11.2)
+  drop_lat?: number; drop_lng?: number; drop_m?: number }
 export interface TableDevice { id: number; name: string; paired: boolean; paired_at: string | null }
 export interface TableSummary { id: number; order_id: number; public_no: string; guests: number; opened_at: string; total: number; item_count: number; unserved: number
   unserved_qty: number; rounds: number; tags: string[] }

@@ -58,19 +58,26 @@ type BookAddress struct {
 	Reports int `json:"reports"`
 	// Public: what customers are offered (see publicBook).
 	Public bool `json:"public"`
-	key    string
+	// Confirmed: who said the point is right ('' nobody, customer, rider);
+	// Drops: deliveries a rider handed over at the point
+	// (docs/MANUAL_ADDRESS_DESIGN.md §11.3).
+	Confirmed   string     `json:"confirmed"`
+	ConfirmedAt *time.Time `json:"confirmed_at"`
+	Drops       int        `json:"drops"`
+	key         string
 }
 
 const bookCols = `a.id, a.country_code, a.country, a.province, a.city, a.line, a.lat, a.lng, a.source, a.branch_id,
 	COALESCE(b.name, ''), a.uses, a.created_at, a.updated_at, a.last_used_at, a.line_key, a.place_name, a.place_id,
 	a.customers, a.google_at, a.held,
-	(SELECT count(*) FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open')::int, ` + publicBook
+	(SELECT count(*) FROM address_book_reports r WHERE r.book_id = a.id AND r.status = 'open')::int, ` + publicBook + `,
+	a.confirmed, a.confirmed_at, a.drops`
 
 func scanBook(row interface{ Scan(...any) error }) (*BookAddress, error) {
 	x := &BookAddress{}
 	err := row.Scan(&x.ID, &x.CountryCode, &x.Country, &x.Province, &x.City, &x.Line, &x.Lat, &x.Lng, &x.Source,
 		&x.BranchID, &x.BranchName, &x.Uses, &x.CreatedAt, &x.UpdatedAt, &x.LastUsedAt, &x.key, &x.PlaceName, &x.PlaceID,
-		&x.Customers, &x.GoogleAt, &x.Held, &x.Reports, &x.Public)
+		&x.Customers, &x.GoogleAt, &x.Held, &x.Reports, &x.Public, &x.Confirmed, &x.ConfirmedAt, &x.Drops)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -238,7 +245,7 @@ func searchBook(ctx context.Context, q Querier, sc bookScope, text string, limit
 	}
 	rows, err := q.Query(ctx, `SELECT `+bookCols+` FROM address_book a LEFT JOIN branches b ON b.id = a.branch_id
 		WHERE `+where+`
-		ORDER BY (a.line_key LIKE addr_key(array_to_string($1::text[], '')) || '%') DESC,
+		ORDER BY (a.line_key LIKE addr_key(array_to_string($1::text[], '')) || '%') DESC, (a.confirmed <> '') DESC,
 			similarity(a.line_key, addr_key(array_to_string($1::text[], ''))) DESC, a.uses DESC, a.last_used_at DESC
 		LIMIT $2`, args...)
 	if err != nil {
