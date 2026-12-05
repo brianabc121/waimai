@@ -177,7 +177,94 @@ await admin.waitForSelector(tid('ab-report-sheet'), { state: 'detached' })
 await mine.waitFor({ state: 'detached' })
 step('the platform finds the report under "待核对" and marks the place checked')
 
-// ---- on a computer the map stands beside the form ----
+// ---- ③ the form: people offered from the customer's own addresses (section 8) ----
+const HC = { 'X-Requested-With': 'waimai-web' }
+const near = { place_name: 'Seed Tower', place_address: '1 Seed St', place_id: '', lat: store.lat, lng: store.lng, unit: '1A', note: '', wechat: '', telegram: '', line: '', whatsapp: '', label: '', is_default: false }
+for (const [name, title, phone] of [['陈志明', 'mr', '+639175550123'], ['陈志明先生', 'mr', '+639982104567'], ['Lisa Wong', 'ms', '+639178882468']]) {
+  const r = await page.request.post(BASE + '/api/v1/customer/addresses', { headers: HC, data: { ...near, contact_name: name, title, phone } })
+  if (!r.ok()) throw new Error('saving an address: ' + r.status() + ' ' + await r.text())
+}
+await page.reload()
+await page.waitForSelector('.co[data-ready]')
+await page.click(tid('checkout-address'))
+await page.waitForSelector(tid('address-sheet'))
+await page.waitForFunction(() => document.querySelectorAll('[data-testid=address-row]').length >= 4)
+await page.click(tid('address-new'))
+await page.click(tid('pin-confirm') + ':not([disabled])')
+// the small map of the place, the unit reminded, "for the rider" folded
+await page.waitForSelector(tid('af-mini'))
+await page.locator(`${tid('af-mini')} :text("骑手将送到这里")`).waitFor()
+await page.waitForSelector(tid('af-unit-remind'))
+expect(await page.locator(tid('af-note')).count(), 0, '"for the rider" starts folded on a new address')
+expect(await page.locator(tid('af-extra')).getAttribute('aria-expanded'), 'false', 'folded')
+// "save" can always be pressed: what is missing is said and marked
+await page.fill(tid('af-name'), '')
+await page.click(tid('af-save'))
+await page.locator(`${tid('af-error')}:has-text("还有 2 项没填")`).waitFor()
+await page.locator('.af-row.miss:has([data-testid=af-unit])').waitFor()
+await page.locator('.af-row.miss:has([data-testid=af-name])').waitFor()
+await page.screenshot({ path: `${SHOTS}/ap8-form-missing.png` })
+step('the form: a small map of the place, the unit reminded, "for the rider" folded; saving with gaps says which and marks them')
+
+await page.click(tid('af-name'))
+const people = page.locator(tid('af-people'))
+await people.waitFor()
+// 陈志明 and 陈志明先生 (both Mr) are one person with two numbers; nobody else's contacts
+const groups = await people.locator(tid('af-person')).evaluateAll(gs => gs.map(g => [g.querySelector('.pn b').textContent, g.querySelectorAll('[data-testid=af-person-phone]').length]))
+const chen = groups.find(g => g[0].startsWith('陈志明'))
+if (!chen || chen[1] !== 2 || groups.filter(g => g[0].startsWith('陈志明')).length !== 1) throw new Error('people: ' + JSON.stringify(groups))
+if (!groups.some(g => g[0] === 'Lisa Wong') || groups.length !== 3) throw new Error('people: ' + JSON.stringify(groups))
+await page.locator(`${tid('af-person-phone')} .lg:has-text("登录手机号")`).first().waitFor()
+await page.screenshot({ path: `${SHOTS}/ap9-contacts.png` })
+await page.type(tid('af-name'), '陈')
+await page.waitForFunction(() => document.querySelectorAll('[data-testid=af-person]').length === 1)
+await people.locator(`${tid('af-person-phone')}:has-text("998 210 4567")`).click()
+await people.waitFor({ state: 'detached' })
+expect(await page.inputValue(tid('af-name')), '陈志明先生', 'the name, as last written')
+expect(await page.inputValue(tid('af-phone')), '9982104567', 'that number')
+expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'af-unit', 'on to the unit')
+step('the name box offers the people of the customer\'s own addresses, one person with two numbers; a number fills in both')
+
+await page.click(tid('af-phone'))
+const phones = page.locator(tid('af-phones'))
+await phones.waitFor()
+const listed = await phones.locator(tid('af-phone-row')).allInnerTexts()
+if (!/998 210 4567/.test(listed[0]) || !/917 555 0123/.test(listed[1]) || !listed.some(x => /917 888 2468[\s\S]*Lisa Wong/.test(x))) throw new Error('numbers: ' + JSON.stringify(listed))
+await phones.locator(':text("陈志明先生的号码")').waitFor()
+await page.screenshot({ path: `${SHOTS}/ap10-phones.png` })
+await phones.locator(`${tid('af-phone-row')}:has-text("917 888 2468")`).click()
+expect(await page.inputValue(tid('af-phone')), '9178882468', 'the number')
+expect(await page.inputValue(tid('af-name')), '陈志明先生', 'the name stays')
+step('the phone box offers the named person\'s numbers first, then the others with whose they are; a number changes only the number')
+
+// ---- paste a message (section 9) ----
+await page.click(tid('af-paste-btn'))
+await page.waitForSelector(tid('af-paste-text'))   // reading the clipboard is not allowed here: the box
+await page.fill(tid('af-paste-text'), '王小虎 0917 123 4567\nAsten Residences Tower 2, 12楼1203室\n到楼下打电话')
+await page.click(tid('af-paste-go'))   // the name and number filled in already: "replace?" is accepted
+await page.locator(`${tid('pin-search-tip')}:has-text("从粘贴的文字里找到这个地址")`).waitFor()
+expect(await page.inputValue(tid('pin-search')), 'Asten Residences Tower 2', 'the address is looked up, not placed')
+await page.locator(`${tid('af-info')}:has-text("已识别")`).waitFor()
+await page.locator(`${tid('pin-results')} ${tid('pin-place')}`).first().waitFor()
+await page.screenshot({ path: `${SHOTS}/ap11-paste-search.png` })
+await page.locator(`${tid('pin-results')} ${tid('pin-place')}`).first().click()
+await page.click(tid('pin-confirm') + ':not([disabled])')
+await page.locator(`${tid('af-place')} b:has-text("Asten Residences Tower 2")`).waitFor()
+expect(await page.inputValue(tid('af-name')), '王小虎', 'name')
+expect(await page.inputValue(tid('af-phone')), '9171234567', 'number')
+expect(await page.inputValue(tid('af-unit')), '12楼1203室', 'unit')
+expect(await page.inputValue(tid('af-note')), '到楼下打电话', 'the rest is for the rider')
+for (const x of ['name', 'phone', 'unit', 'note']) await page.waitForSelector(tid('af-got-' + x))
+await page.click(tid('af-label-parents'))
+await page.screenshot({ path: `${SHOTS}/ap12-paste-filled.png` })
+await page.click(tid('af-save'))
+await page.waitForSelector(tid('address-form'), { state: 'detached' })
+await page.click(tid('checkout-address'))
+await page.locator(`${tid('address-row')}:has-text("父母家"):has-text("Asten Residences Tower 2")`).waitFor()
+await page.click(tid('address-close'))
+step('a pasted message fills in name, number, unit and note, the address is looked up to pick; "父母家" is kept')
+
+// ---- on a computer: the place list or the form on the left, the map on the right (section 12) ----
 await page.setViewportSize({ width: 1280, height: 800 })
 await page.reload()
 await page.waitForSelector('.co[data-ready]')
@@ -185,10 +272,26 @@ await page.click(tid('checkout-address'))
 await page.waitForSelector(tid('address-sheet'))
 await page.click(tid('address-new'))
 await row(garden.name).waitFor()
-const [map, name] = [await page.locator(tid('picker')).boundingBox(), await page.locator(tid('af-name')).boundingBox()]
-if (!map || !name || map.x < name.x + name.width) throw new Error(`the map beside the form: map ${JSON.stringify(map)}, name ${JSON.stringify(name)}`)
+const box = async (sel) => page.locator(sel).first().boundingBox()
+let [list, map] = [await box(tid('pin-list')), await box(tid('pin-map'))]
+if (!list || !map || list.width > 440 || map.x < list.x + list.width - 2) throw new Error(`choosing: the places left, the map right: ${JSON.stringify({ list, map })}`)
+expect(await page.locator(tid('af-name')).isVisible(), false, 'no form while choosing')
 await page.screenshot({ path: `${SHOTS}/ap7-pc.png` })
-step('on a computer the map stands beside the form')
+await page.click(tid('pin-confirm') + ':not([disabled])')
+await page.waitForSelector(tid('af-name'))
+const [formBox, mapNow] = [await box(tid('af-name')), await box(tid('pin-map'))]
+if (!formBox || !mapNow || formBox.x > mapNow.x + 440) throw new Error(`the form left, the map right: ${JSON.stringify({ formBox, mapNow })}`)
+await page.locator(`${tid('pin-bubble')}:has-text("骑手将送到这里")`).waitFor()
+expect(await page.locator(tid('af-mini')).isVisible(), false, 'no small map: the big one is there')
+await page.screenshot({ path: `${SHOTS}/ap13-pc-form.png` })
+// a tap on the map, or on the address, goes back to choosing
+await page.click(tid('pin-wake'))
+await page.waitForSelector(tid('pin-list'))
+expect(await page.locator(tid('af-name')).isVisible(), false, 'choosing again')
+step('on a computer the place list, then the form, stand on the left of the map; a tap on the map chooses again')
+
+// the book's two places go again, so that runs on one database do not pile up around the store
+for (const p of [garden, court]) await admin.request.delete(`${BASE}/api/v1/admin/addresses/${p.id}`, { headers: H })
 
 if (errors.length) throw new Error('browser errors:\n' + errors.join('\n'))
 await ctx.close(); await actx.close()

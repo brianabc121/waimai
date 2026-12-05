@@ -1,18 +1,25 @@
 <script setup lang="ts">
-// Adding or changing a delivery address. On a phone the map opens over the
-// form; on a wide screen it stands beside it. A new address starts on the
-// map (docs/ADDRESS_PICK_DESIGN.md section 4, Q1): the place first, then
-// who and which unit; a saved one opens on the form.
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+// Adding or changing a delivery address (docs/ADDRESS_PICK_DESIGN.md
+// sections 4, 7–9, 12). A new address starts on the map (Q1): the place
+// first, then the form: a small map of the place, then the address, unit,
+// who and which number (with the people of the customer's own addresses
+// offered as they type), the label, "for the rider" folded away, and a box
+// that reads a pasted message. On a phone the map opens over the form; on a
+// wide screen it fills the right and the form or the place list the left.
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api'
-import { CONTACT_FIELDS, deleteAddress, deletePhoto, photoUrl, saveAddress, savePhoto, termsText, type Address, type AddressInput, type DeliveryTerms } from '../addresses'
+import { CONTACT_FIELDS, deleteAddress, deletePhoto, listAddresses, photoUrl, saveAddress, savePhoto, termsText, titled, type Address, type AddressInput, type DeliveryTerms } from '../addresses'
 import { cart } from '../cart'
+import { contactsOf, peopleFor, phonesFor, saysTitle, type Person, type Phone } from '../contacts'
 import { customer } from '../customer'
-import { dialOf, e164, phoneOk as validPhone, SAMPLE, splitPhone } from '../dial'
-import { t } from '../i18n'
+import { dialOf, e164, phoneOk as validPhone, prettyPhone, SAMPLE, splitPhone } from '../dial'
+import { extend, t } from '../i18n'
 import { mallSpot } from '../mall'
-import { mapsKey } from '../maps'
+import { mapsKey, metresBetween } from '../maps'
+import { parsePaste } from '../pasteParse'
 import { shrink } from '../photo'
+import { far } from '../placeList'
+import { northOf, type LatLng } from '../geo'
 import DialPicker from './DialPicker.vue'
 import PlacePicker from './PlacePicker.vue'
 import type { Picked } from '../picked'
@@ -23,6 +30,8 @@ const props = defineProps<{
   // The store this is opened from: its country (ISO code) sets the telephone
   // code a new number starts with, and fields are the contact names it asks for.
   country?: string; fields?: string[]
+  // the customer's saved addresses, when the page has them already: the people and numbers offered come from them
+  book?: Address[] | null
 }>()
 const emit = defineEmits<{ saved: [a: Address]; deleted: [id: number]; close: [] }>()
 
@@ -51,24 +60,144 @@ if (!a) {
 const start = computed(() => f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng }
   : !a && cart.lat != null && cart.lng != null ? { lat: cart.lat, lng: cart.lng } : !a ? mallSpot() : null)
 
+// ---- the map ----
 // null until it is known whether there is a map to pick on
-const hasMap = ref<boolean | null>(null)
+const hasMap = ref<boolean | null>(null), key = ref('')
+// picking: choosing the place (over the form on a phone, in the left column on a wide screen)
 const picking = ref(false)
+// opened: the map was opened once, and is kept (on a wide screen it always is)
+const opened = ref(false)
+const wideNow = ref(false)
+let wideQuery: MediaQueryList | null = null
+const onWide = () => { wideNow.value = !!wideQuery?.matches }
+const picker = ref<InstanceType<typeof PlacePicker>>()
 onMounted(async () => {
-  hasMap.value = !!(await mapsKey())
-  if (hasMap.value && !a) picking.value = true
+  wideQuery = window.matchMedia('(min-width: 900px)')
+  onWide(); wideQuery.addEventListener('change', onWide)
+  key.value = (await mapsKey()) ?? ''
+  hasMap.value = !!key.value
+  if (hasMap.value && !a) pick()
+  whereAmI()
+  if (!props.book && customer.phone) listAddresses().then(r => { mine.value = r.addresses }).catch(() => { /* nothing to offer */ })
 })
+onBeforeUnmount(() => { wideQuery?.removeEventListener('change', onWide); clearTimeout(toastTimer) })
+function pick() { opened.value = true; picking.value = true }
 
 function picked(p: Picked, d: DeliveryTerms | null) {
   Object.assign(f, { lat: p.lat, lng: p.lng, place_name: p.name, place_address: p.address, place_id: p.place_id ?? '' })
   terms.value = d
   picking.value = false
+  miss.place = false
 }
 // Leaving the map of a new address before any place was chosen leaves the new address.
 function unpick() {
   if (!a && !f.place_name) emit('close')
   else picking.value = false
 }
+// "Search" on the small map: the map, its search open.
+async function searchAgain(words = '', note = '') {
+  pick()
+  await nextTick()
+  picker.value?.openSearchWith(words, note)
+}
+
+// The small map at the top (a phone): Google's picture of the place where
+// there is a real key, else a drawn grid. The pin is drawn over it, its point
+// MINI_PIN pixels down; the picture is asked for exactly as big as the part
+// of the map left in view (the card covers the rest), centred that much north
+// of the place so the place is under the pin and Google's logo stays in view.
+const MINI_SEEN = 168, MINI_PIN = 146, MINI_ZOOM = 17
+const miniEl = ref<HTMLElement | null>(null)
+const miniW = ref(0)
+let miniSize: ResizeObserver | null = null
+watch(miniEl, el => {
+  miniSize?.disconnect()
+  if (!el || typeof ResizeObserver === 'undefined') return
+  miniSize = new ResizeObserver(([e]) => { miniW.value = Math.min(640, Math.round(e.contentRect.width)) })
+  miniSize.observe(el)
+})
+onBeforeUnmount(() => miniSize?.disconnect())
+const miniBroken = ref(false)
+const miniSrc = computed(() => {
+  if (miniBroken.value || !key.value || key.value === 'stub' || f.lat == null || f.lng == null || miniW.value < 100) return ''
+  const lat = northOf(f.lat, MINI_PIN - MINI_SEEN / 2, MINI_ZOOM).toFixed(6)
+  return `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${f.lng}&zoom=${MINI_ZOOM}&size=${miniW.value}x${MINI_SEEN}&scale=2&key=${encodeURIComponent(key.value)}`
+})
+watch(() => [f.lat, f.lng], () => { miniBroken.value = false })
+
+// "0.8 km from you": only where the customer already lets the page know where they are.
+const me = ref<LatLng | null>(null)
+function whereAmI() {
+  navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then(s => {
+    if (s.state !== 'granted') return
+    navigator.geolocation.getCurrentPosition(p => { me.value = [p.coords.latitude, p.coords.longitude] }, () => { /* not now */ }, { maximumAge: 600000, timeout: 8000 })
+  }).catch(() => { /* no permissions API */ })
+}
+const fromYou = computed(() => {
+  if (!me.value || f.lat == null || f.lng == null) return ''
+  const d = far(metresBetween(me.value, [f.lat, f.lng]))
+  return t('af.from_you', { d: t(d.km ? 'adp.km' : 'adp.m', { n: d.n }) })
+})
+
+// ---- the people and numbers offered (section 8): the customer's own addresses only ----
+const mine = ref<Address[]>([])
+const book = computed(() => props.book ?? mine.value)
+const contacts = computed(() => contactsOf(book.value, customer.phone ?? ''))
+const focus = ref<'' | 'name' | 'phone'>('')
+const active = ref(-1)
+const people = computed(() => focus.value === 'name' ? peopleFor(contacts.value.people, f.contact_name) : [])
+const numbers = computed(() => focus.value === 'phone' ? phonesFor(contacts.value, f.contact_name, f.title, f.phone) : { mine: [], others: [] })
+// every row of the open list, in order, for the arrow keys
+const rows = computed<(() => void)[]>(() => focus.value === 'name'
+  ? people.value.flatMap(p => p.phones.map(ph => () => fillPerson(p, ph)))
+  : [...numbers.value.mine, ...numbers.value.others].map(n => () => fillPhone(n)))
+const peopleShown = computed(() => focus.value === 'name' && people.value.length > 0)
+const phonesShown = computed(() => focus.value === 'phone' && rows.value.length > 0)
+watch(rows, () => { active.value = -1 })
+const unitInput = ref<HTMLInputElement>()
+// A box with something to offer comes up to the top, so the list under it shows (a phone's keyboard takes the bottom).
+function focusOn(k: 'name' | 'phone') {
+  focus.value = k
+  void nextTick(() => {
+    if (!(k === 'name' ? peopleShown.value : phonesShown.value)) return
+    rowsEl[k]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    // the list is what matters now: a note at the bottom would lie over it
+    clearTimeout(toastTimer); info.value = ''; error.value = ''
+  })
+}
+function setPhone(phone: string) {
+  const s = splitPhone(phone)
+  if (s) { dial.value = s.dial; f.phone = s.local }
+  miss.phone = false; got.phone = false
+}
+function fillPerson(p: Person, phone: string) {
+  f.contact_name = p.name
+  if (p.title) f.title = p.title
+  setPhone(phone)
+  focus.value = ''; miss.name = false; got.name = false
+  if (!f.unit.trim()) void nextTick(() => unitInput.value?.focus())
+  else (document.activeElement as HTMLElement | null)?.blur()
+}
+function fillPhone(n: Phone) {
+  setPhone(n.phone)
+  focus.value = ''
+  ;(document.activeElement as HTMLElement | null)?.blur()
+}
+function keys(e: KeyboardEvent) {
+  const n = rows.value.length
+  if (!n) return
+  if (e.key === 'ArrowDown') { active.value = (active.value + 1) % n; e.preventDefault() }
+  else if (e.key === 'ArrowUp') { active.value = (active.value - 1 + n) % n; e.preventDefault() }
+  else if (e.key === 'Enter' && active.value >= 0) { rows.value[active.value](); e.preventDefault() }
+  else if (e.key === 'Escape') { focus.value = ''; e.preventDefault() }
+}
+const owners = (n: Phone) => n.people.map(p => saysTitle(p.name) ? p.name : titled(p.name, p.title)).join(t('af.c.and'))
+const whoNamed = computed(() => { const n = f.contact_name.trim(); return !n ? '' : saysTitle(n) ? n : titled(n, f.title) })
+// the index of a row in the open list, for the one the arrow keys are on
+const rowOf = (p: Person, phone: string) => people.value.slice(0, people.value.indexOf(p)).reduce((s, x) => s + x.phones.length, 0) + p.phones.indexOf(phone)
+
+// ---- "for the rider": folded away on a new address, open on one that has any of it (Q12) ----
+const extraOpen = ref(!!(f.note || a?.photo_at || f.wechat || f.telegram || f.line || f.whatsapp || (a && f.is_default)))
 
 // A photo of the door (optional). It is sent after the address is saved,
 // because a new address has no id before that.
@@ -81,7 +210,7 @@ async function choosePhoto(e: Event) {
     const small = await shrink(file)
     if (photo.fresh) URL.revokeObjectURL(photo.url)
     Object.assign(photo, { fresh: small, url: URL.createObjectURL(small), removed: false })
-  } catch { error.value = t('ad.e.photo') }
+  } catch { say(t('ad.e.photo'), true) }
 }
 function removePhoto() {
   if (photo.fresh) URL.revokeObjectURL(photo.url)
@@ -89,19 +218,63 @@ function removePhoto() {
 }
 onBeforeUnmount(() => { if (photo.fresh) URL.revokeObjectURL(photo.url) })
 
-const error = ref(''), busy = ref(false)
+// ---- paste a message (section 9) ----
+const pasteOpen = ref(false), pasteText = ref('')
+// got: what the last paste filled in, marked "已识别" until changed by hand
+const got = reactive({ name: false, phone: false, unit: false, note: false })
+async function paste() {
+  let text = ''
+  try { text = await navigator.clipboard.readText() } catch { /* not allowed: the box instead */ }
+  if (text.trim()) { pasteText.value = text; readPaste() } else pasteOpen.value = true
+}
+function readPaste() {
+  const r = parsePaste(pasteText.value, dial.value)
+  const now = { name: f.contact_name.trim(), phone: f.phone.trim() ? e164(dial.value, f.phone) : '', unit: f.unit.trim(), note: f.note.trim() }
+  const found = { name: r.name, phone: r.phone, unit: r.unit, note: r.note }
+  // what was filled in already is only replaced when the customer says so
+  const clash = (Object.keys(found) as (keyof typeof found)[]).filter(k => found[k] && now[k] && now[k] !== found[k])
+  const replace = !clash.length || confirm(t('af.p.replace', { what: clash.map(k => t('af.p.' + k)).join(t('af.c.and')) }))
+  const take = (k: keyof typeof found) => !!found[k] && (!now[k] || replace)
+  const done: string[] = []
+  if (take('name')) { f.contact_name = r.name; if (r.title) f.title = r.title; got.name = true; miss.name = false; done.push(t('af.p.name')) }
+  if (take('phone')) { setPhone(r.phone); got.phone = true; done.push(t('af.p.phone')) }
+  if (take('unit')) { f.unit = r.unit; got.unit = true; miss.unit = false; done.push(t('af.p.unit')) }
+  if (take('note')) { f.note = r.note; got.note = true; extraOpen.value = true; done.push(t('af.p.note')) }
+  pasteOpen.value = false; pasteText.value = ''
+  say(done.length ? t('af.p.done', { what: done.join(t('af.c.and')) }) : t('af.p.nothing'))
+  // the address is never placed by itself: it is looked up, and the customer picks
+  if (r.address && hasMap.value) void searchAgain(r.address, t('af.p.found'))
+}
+
+// ---- saving ----
+const error = ref(''), info = ref(''), busy = ref(false)
+let toastTimer = 0
+function say(text: string, bad = false) {
+  clearTimeout(toastTimer)
+  if (bad) { error.value = text; info.value = '' } else { info.value = text; error.value = '' }
+  toastTimer = window.setTimeout(() => { info.value = ''; error.value = '' }, bad ? 4000 : 3000)
+}
 const phoneOk = computed(() => validPhone(dial.value, f.phone))
 const phoneError = () => t(dial.value === '63' ? 'ad.e.phone' : 'ad.e.phone_any')
-function problem(): string {
-  if (!f.place_name.trim()) return t('ad.e.place')
-  if (!f.unit.trim()) return t('ad.e.unit')
-  if (!f.contact_name.trim()) return t('ad.e.name')
-  if (!phoneOk.value) return phoneError()
-  return ''
+// miss: the fields still wanted, marked once "save" was pressed
+const miss = reactive({ place: false, unit: false, name: false, phone: false })
+const rowsEl = reactive<Record<'place' | 'unit' | 'name' | 'phone', HTMLElement | null>>({ place: null, unit: null, name: null, phone: null })
+const FIELDS = ['place', 'unit', 'name', 'phone'] as const
+function wanted(): (typeof FIELDS[number])[] {
+  return FIELDS.filter(k => k === 'place' ? !f.place_name.trim() : k === 'unit' ? !f.unit.trim() : k === 'name' ? !f.contact_name.trim() : !phoneOk.value)
 }
+// "Save" can always be pressed: what is missing is scrolled to and said in red.
 async function save() {
-  error.value = problem()
-  if (error.value || busy.value) return
+  const w = wanted()
+  for (const k of FIELDS) miss[k] = w.includes(k)
+  if (w.length) {
+    const onlyPhone = w.length === 1 && w[0] === 'phone' && f.phone.trim()
+    say(onlyPhone ? phoneError() : t('af.missing', { n: w.length, what: w.map(k => t('af.l.' + k)).join(t('af.c.and')) }), true)
+    rowsEl[w[0]]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  if (busy.value) return
+  clearTimeout(toastTimer); error.value = ''
   busy.value = true
   try {
     let saved = await saveAddress(a?.id ?? 0, { ...f, phone: e164(dial.value, f.phone) })
@@ -119,10 +292,34 @@ async function save() {
 async function remove() {
   if (!a || busy.value || !confirm(t('ad.delete_confirm'))) return
   busy.value = true
-  try { await deleteAddress(a.id); emit('deleted', a.id) } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+  try { await deleteAddress(a.id); emit('deleted', a.id) } catch (e) { say((e as Error).message, true) } finally { busy.value = false }
 }
-const labels = ['work', 'home', 'school'] as const
+const labels = ['home', 'work', 'school', 'parents'] as const
 const titles = ['mr', 'ms'] as const
+
+extend({
+  'af.l.place': ['地址', 'Address'], 'af.l.unit': ['门牌号', 'Unit'], 'af.l.name': ['联系人', 'Name'], 'af.l.phone': ['手机号', 'Phone'],
+  'af.unit_ph': ['楼层、房号，如 12 楼 1203 室', 'Floor and unit, e.g. 12F Unit 1203'],
+  'af.unit_remind': ['记得填门牌号，方便骑手准确送达', 'Add your unit so the rider finds your door'],
+  'af.e.unit': ['请填写门牌号，骑手要知道送到哪一户', 'Enter the unit: the rider needs to know which door'],
+  'af.e.place': ['请在地图上选择收货地址', 'Pick the address on the map'], 'af.e.name': ['请填写收货人姓名', 'Enter who receives the order'],
+  'af.name_ph': ['请输入收货人姓名', 'Who receives the order'], 'af.phone_ph': ['请输入收货人手机号', 'Their mobile number'],
+  'af.missing': ['还有 {n} 项没填：{what}', '{n} more to fill in: {what}'],
+  'af.from_you': ['距你 {d}', '{d} from you'],
+  'af.search': ['搜索', 'Search'],
+  'af.extra_sum': ['骑手备注、门口照片、微信号、默认地址', 'Rider note, door photo, other contacts, default'],
+  'af.c.title': ['用过的联系人 · 点号码一起填好', 'People you used · tap a number to fill in both'], 'af.c.count': ['{n} 个', '{n}'],
+  'af.c.whose': ['{name}的号码', 'Numbers of {name}'], 'af.c.others': ['其他用过的号码', 'Other numbers you used'], 'af.c.used': ['用过的号码', 'Numbers you used'],
+  'af.c.login': ['登录手机号', 'Login number'], 'af.c.and': ['、', ', '],
+  'af.p.title': ['粘贴文本，自动识别联系人和地址', 'Paste a message: we fill in the name, number and address'],
+  'af.p.paste': ['粘贴', 'Paste'], 'af.p.read': ['识别', 'Fill in'], 'af.p.clear': ['清空', 'Clear'],
+  'af.p.ph': ['例如：陈志明 0917 555 0123\nAsten Residences Tower 2，12 楼 1203 室', 'e.g. Lisa Wong 0917 555 0123\nAsten Residences Tower 2, Unit 1203'],
+  'af.p.name': ['联系人', 'name'], 'af.p.phone': ['手机号', 'number'], 'af.p.unit': ['门牌号', 'unit'], 'af.p.note': ['骑手备注', 'rider note'],
+  'af.p.done': ['已识别：{what}', 'Filled in: {what}'], 'af.p.nothing': ['没有认出联系人、手机号或门牌号', 'No name, number or unit found in it'],
+  'af.p.replace': ['已经填了{what}，要换成粘贴里的吗？', 'Replace the {what} you filled in with the pasted one?'],
+  'af.p.found': ['从粘贴的文字里找到这个地址，请点选一条', 'From the pasted message: pick the right place'],
+  'af.got': ['已识别', 'Filled in'],
+})
 </script>
 
 <template>
@@ -135,101 +332,176 @@ const titles = ['mr', 'ms'] as const
         <b>{{ t(a ? 'ad.edit' : 'ad.new') }}</b>
       </div>
       <div class="af-body">
-        <h3>{{ t('ad.s.place') }}</h3>
-        <div class="af-card">
-          <button v-if="hasMap" type="button" class="af-place" data-testid="af-place" @click="picking = true">
-            <span class="pin"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0113 0c0 4.9-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /><circle cx="12" cy="10" r="2.3" fill="none" stroke="currentColor" stroke-width="1.7" /></svg></span>
-            <span class="txt">
-              <span class="cap">{{ t('ad.f.place') }}<i class="req">*</i></span>
-              <template v-if="f.place_name">
-                <b>{{ f.place_name }}</b>
-                <span class="sub" v-if="f.place_address">{{ f.place_address }}</span>
-                <!-- only a warning: a spot the store delivers to needs no label -->
-                <span v-if="terms && !terms.deliverable" class="tag bad" data-testid="af-terms">{{ termsText(terms, currency) }}</span>
-              </template>
-              <span v-else class="sub">{{ t('ad.f.place_ph') }}</span>
-            </span>
-            <svg class="chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <!-- the small map of the place (a phone): a tap goes back to the map, "search" to its search -->
+        <div v-if="hasMap && f.lat != null && f.lng != null" ref="miniEl" class="af-mini" data-testid="af-mini" @click="pick">
+          <div class="af-mini-grid"></div>
+          <img v-if="miniSrc" :src="miniSrc" alt="" @error="miniBroken = true" />
+          <div class="af-mini-bubble"><small>{{ t('adp.here') }}</small><b>{{ f.place_name }}</b></div>
+          <svg class="af-mini-pin" width="30" height="40" viewBox="-15 -36 30 40" aria-hidden="true">
+            <path d="M0 0C-4 -11 -13 -15 -13 -23A13 13 0 1 1 13 -23C13 -15 4 -11 0 0Z" fill="#a02c20" stroke="#fff" stroke-width="2" /><circle cy="-23" r="4.5" fill="#fff" />
+          </svg>
+          <button type="button" class="af-mini-search" data-testid="af-mini-search" @click.stop="searchAgain()">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2" /><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg>{{ t('af.search') }}
           </button>
-          <label class="af-row" v-else-if="hasMap === false">
-            <span class="l">{{ t('ad.f.place') }}<i class="req">*</i></span>
-            <span class="v"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" @input="f.place_id = ''" /></span>
-          </label>
-          <label class="af-row">
-            <span class="l">{{ t('ad.f.unit') }}<i class="req">*</i></span>
-            <span class="v"><input v-model="f.unit" maxlength="100" :placeholder="t('ad.f.unit_ph')" data-testid="af-unit" /></span>
-          </label>
         </div>
 
-        <h3>{{ t('ad.s.contact') }}</h3>
         <div class="af-card">
-          <div class="af-row">
-            <label class="l" for="af-name">{{ t('ad.f.name') }}<i class="req">*</i></label>
-            <span class="v who">
-              <input id="af-name" v-model="f.contact_name" maxlength="80" autocomplete="name" :placeholder="t('ad.f.name_ph')" data-testid="af-name" />
-              <span class="af-titles">
-                <label v-for="x in titles" :key="x" class="pill" :class="{ on: f.title === x }"><input v-model="f.title" type="radio" name="af-title" :value="x" /><i></i>{{ t('ad.' + x) }}</label>
-              </span>
+          <button v-if="hasMap" :ref="el => rowsEl.place = el as HTMLElement" type="button" class="af-row af-place" :class="{ miss: miss.place }" data-testid="af-place" @click="pick">
+            <span class="l">{{ t('af.l.place') }}<i class="req">*</i></span>
+            <span class="v">
+              <template v-if="f.place_name">
+                <b>{{ f.place_name }}</b>
+                <span class="sub" v-if="fromYou || f.place_address"><template v-if="fromYou">{{ fromYou }}<template v-if="f.place_address"> | </template></template>{{ f.place_address }}</span>
+                <!-- only a warning: a spot the store delivers to needs no label (PR #76) -->
+                <span v-if="terms && !terms.deliverable" class="tag bad" data-testid="af-terms">{{ termsText(terms, currency) }}</span>
+              </template>
+              <span v-else class="ph">{{ t('ad.f.place_ph') }}</span>
+              <span v-if="miss.place" class="err">{{ t('af.e.place') }}</span>
             </span>
+            <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          <label v-else-if="hasMap === false" :ref="el => rowsEl.place = el as HTMLElement" class="af-row" :class="{ miss: miss.place }">
+            <span class="l">{{ t('af.l.place') }}<i class="req">*</i></span>
+            <span class="v"><input v-model="f.place_name" maxlength="200" autocomplete="street-address" :placeholder="t('ad.f.street_ph')" data-testid="af-street" @input="f.place_id = ''; miss.place = false" />
+              <span v-if="miss.place" class="err">{{ t('af.e.place') }}</span></span>
+          </label>
+          <label :ref="el => rowsEl.unit = el as HTMLElement" class="af-row" :class="{ miss: miss.unit }">
+            <span class="l">{{ t('af.l.unit') }}<i class="req">*</i></span>
+            <span class="v">
+              <span class="line"><input ref="unitInput" v-model="f.unit" maxlength="100" :placeholder="t('af.unit_ph')" data-testid="af-unit" @input="miss.unit = false; got.unit = false" />
+                <i v-if="got.unit" class="got" data-testid="af-got-unit">{{ t('af.got') }}</i></span>
+              <span v-if="miss.unit" class="err">{{ t('af.e.unit') }}</span>
+              <span v-else-if="!f.unit.trim()" class="remind" data-testid="af-unit-remind">{{ t('af.unit_remind') }}</span>
+            </span>
+          </label>
+
+          <div :ref="el => rowsEl.name = el as HTMLElement" class="af-row af-drops" :class="{ miss: miss.name }">
+            <label class="l" for="af-name">{{ t('af.l.name') }}<i class="req">*</i></label>
+            <span class="v">
+              <span class="who">
+                <input id="af-name" v-model="f.contact_name" maxlength="80" :autocomplete="peopleShown ? 'off' : 'name'" :placeholder="t('af.name_ph')" data-testid="af-name"
+                  role="combobox" :aria-expanded="peopleShown" aria-controls="af-people"
+                  @focus="focusOn('name')" @blur="focus = ''" @keydown="keys" @input="miss.name = false; got.name = false" />
+                <i v-if="got.name" class="got" data-testid="af-got-name">{{ t('af.got') }}</i>
+                <span class="af-titles">
+                  <label v-for="x in titles" :key="x" class="dot" :class="{ on: f.title === x }"><input v-model="f.title" type="radio" name="af-title" :value="x" /><i></i>{{ t('ad.' + x) }}</label>
+                </span>
+              </span>
+              <span v-if="miss.name" class="err">{{ t('af.e.name') }}</span>
+            </span>
+            <div v-if="peopleShown" id="af-people" class="af-drop" role="listbox" data-testid="af-people">
+              <div class="hd"><span>{{ t('af.c.title') }}</span><span>{{ t('af.c.count', { n: people.length }) }}</span></div>
+              <div v-for="p in people" :key="p.key" class="grp" data-testid="af-person">
+                <div class="pn"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M5 20c1-4 4-6 7-6s6 2 7 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+                  <b>{{ p.name }}</b><small v-if="p.title && !saysTitle(p.name)">{{ t('ad.' + p.title) }}</small></div>
+                <button v-for="ph in p.phones" :key="ph" type="button" class="ph" :class="{ on: active === rowOf(p, ph) }" role="option" data-testid="af-person-phone"
+                  @mousedown.prevent @click="fillPerson(p, ph)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 3h3l2 5-2.5 1.5a11 11 0 005 5L15 12l5 2v3a2 2 0 01-2 2A15 15 0 014 5a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+                  <span class="grow">{{ prettyPhone(ph) }}</span><i v-if="ph === customer.phone" class="lg">{{ t('af.c.login') }}</i>
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="af-row">
-            <label class="l" for="af-phone">{{ t('ad.f.phone') }}<i class="req">*</i></label>
+
+          <div :ref="el => rowsEl.phone = el as HTMLElement" class="af-row af-drops" :class="{ miss: miss.phone }">
+            <label class="l" for="af-phone">{{ t('af.l.phone') }}<i class="req">*</i></label>
             <span class="v">
               <span class="af-phone">
                 <DialPicker v-model="dial" :first="country" :label="t('ad.f.dial')" testid="af-dial" class="af-dial" />
-                <input id="af-phone" v-model="f.phone" type="tel" inputmode="tel" maxlength="18" autocomplete="tel-national" :placeholder="SAMPLE[dial] ?? t('ad.f.phone_ph')" data-testid="af-phone" />
+                <input id="af-phone" v-model="f.phone" type="tel" inputmode="tel" maxlength="18" :autocomplete="phonesShown ? 'off' : 'tel-national'" :placeholder="SAMPLE[dial] ?? t('af.phone_ph')" data-testid="af-phone"
+                  role="combobox" :aria-expanded="phonesShown" aria-controls="af-phones"
+                  @focus="focusOn('phone')" @blur="focus = ''" @keydown="keys" @input="miss.phone = false; got.phone = false" />
+                <i v-if="got.phone" class="got" data-testid="af-got-phone">{{ t('af.got') }}</i>
               </span>
-              <span class="hint" v-if="prefilled">{{ t('ad.f.phone_hint') }}</span>
+              <span v-if="miss.phone" class="err">{{ phoneError() }}</span>
+              <span class="hint" v-else-if="prefilled && dial === had?.dial && f.phone === had?.local">{{ t('ad.f.phone_hint') }}</span>
             </span>
-          </div>
-        </div>
-
-        <h3>{{ t('ad.s.extra') }}<small>{{ t('ad.s.optional') }}</small></h3>
-        <div class="af-card">
-          <label class="af-row">
-            <span class="l">{{ t('ad.f.note') }}</span>
-            <span class="v"><input v-model="f.note" maxlength="300" :placeholder="t('ad.f.note_ph')" data-testid="af-note" /></span>
-          </label>
-          <label v-for="x in asked" :key="x" class="af-row">
-            <span class="l">{{ t('ad.f.' + x) }}</span>
-            <span class="v"><input v-model="f[x]" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false" :inputmode="x === 'whatsapp' ? 'tel' : undefined"
-              :placeholder="t(x === 'wechat' ? 'ad.f.wechat_ph' : x === 'whatsapp' ? 'ad.f.whatsapp_ph' : 'ad.f.account_ph')" :data-testid="'af-' + x" /></span>
-          </label>
-          <div class="af-row">
-            <span class="l">{{ t('ad.f.photo') }}</span>
-            <div class="v af-photo" data-testid="af-photo">
-              <img v-if="photo.url" :src="photo.url" alt="" data-testid="af-photo-img" />
-              <div class="acts">
-                <label class="shoot">
-                  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
-                  {{ t(photo.url ? 'ad.f.photo_change' : 'ad.f.photo_add') }}
-                  <input type="file" accept="image/*" name="door" hidden @change="choosePhoto" /></label>
-                <button v-if="photo.url" type="button" class="btn small link" data-testid="af-photo-remove" @click="removePhoto">{{ t('ad.f.photo_remove') }}</button>
-              </div>
-              <div class="hint" v-if="!photo.url">{{ t('ad.f.photo_hint') }}</div>
+            <div v-if="phonesShown" id="af-phones" class="af-drop" role="listbox" data-testid="af-phones">
+              <template v-for="(part, pi) in [numbers.mine, numbers.others]" :key="pi">
+                <template v-if="part.length">
+                  <div class="hd"><span>{{ pi === 0 ? t('af.c.whose', { name: whoNamed }) : numbers.mine.length ? t('af.c.others') : t('af.c.used') }}</span></div>
+                  <button v-for="(n, i) in part" :key="n.phone" type="button" class="ph" :class="{ on: active === (pi === 0 ? i : numbers.mine.length + i) }" role="option" data-testid="af-phone-row"
+                    @mousedown.prevent @click="fillPhone(n)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 3h3l2 5-2.5 1.5a11 11 0 005 5L15 12l5 2v3a2 2 0 01-2 2A15 15 0 014 5a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg>
+                    <span class="grow">{{ prettyPhone(n.phone) }}</span>
+                    <span class="own"><span v-if="n.people.length">{{ owners(n) }}</span><i v-if="n.login" class="lg">{{ t('af.c.login') }}</i></span>
+                  </button>
+                </template>
+              </template>
             </div>
           </div>
-        </div>
 
-        <div class="af-card">
           <div class="af-row">
             <span class="l">{{ t('ad.f.label') }}</span>
             <div class="v af-chips">
-              <button v-for="l in labels" :key="l" type="button" :class="{ on: f.label === l }" :aria-pressed="f.label === l" @click="f.label = f.label === l ? '' : l">{{ t('ad.label_' + l) }}</button>
+              <button v-for="l in labels" :key="l" type="button" :class="{ on: f.label === l }" :aria-pressed="f.label === l" :data-testid="'af-label-' + l" @click="f.label = f.label === l ? '' : l">{{ t('ad.label_' + l) }}</button>
             </div>
           </div>
-          <label class="af-row af-default"><span>{{ t('ad.f.default') }}</span><input v-model="f.is_default" type="checkbox" class="switch" data-testid="af-default" /></label>
+        </div>
+
+        <!-- for the rider: folded away (Q12) -->
+        <div class="af-card af-extra" :class="{ open: extraOpen }">
+          <button type="button" class="af-extra-hd" data-testid="af-extra" :aria-expanded="extraOpen" @click="extraOpen = !extraOpen">
+            <b>{{ t('ad.s.extra') }}</b><small>{{ t('ad.s.optional') }}</small>
+            <span class="sum">{{ extraOpen ? '' : t('af.extra_sum') }}</span>
+            <svg class="fold" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </button>
+          <template v-if="extraOpen">
+            <label class="af-row">
+              <span class="l">{{ t('ad.f.note') }}</span>
+              <span class="v"><span class="line"><input v-model="f.note" maxlength="300" :placeholder="t('ad.f.note_ph')" data-testid="af-note" @input="got.note = false" />
+                <i v-if="got.note" class="got" data-testid="af-got-note">{{ t('af.got') }}</i></span></span>
+            </label>
+            <div class="af-row">
+              <span class="l">{{ t('ad.f.photo') }}</span>
+              <div class="v af-photo" data-testid="af-photo">
+                <img v-if="photo.url" :src="photo.url" alt="" data-testid="af-photo-img" />
+                <div class="acts">
+                  <label class="shoot">
+                    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+                    {{ t(photo.url ? 'ad.f.photo_change' : 'ad.f.photo_add') }}
+                    <input type="file" accept="image/*" name="door" hidden @change="choosePhoto" /></label>
+                  <button v-if="photo.url" type="button" class="btn small link" data-testid="af-photo-remove" @click="removePhoto">{{ t('ad.f.photo_remove') }}</button>
+                </div>
+                <div class="hint" v-if="!photo.url">{{ t('ad.f.photo_hint') }}</div>
+              </div>
+            </div>
+            <label v-for="x in asked" :key="x" class="af-row">
+              <span class="l">{{ t('ad.f.' + x) }}</span>
+              <span class="v"><input v-model="f[x]" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false" :inputmode="x === 'whatsapp' ? 'tel' : undefined"
+                :placeholder="t(x === 'wechat' ? 'ad.f.wechat_ph' : x === 'whatsapp' ? 'ad.f.whatsapp_ph' : 'ad.f.account_ph')" :data-testid="'af-' + x" /></span>
+            </label>
+            <label class="af-row af-default"><span>{{ t('ad.f.default') }}</span><input v-model="f.is_default" type="checkbox" class="switch" data-testid="af-default" /></label>
+          </template>
+        </div>
+
+        <!-- paste a message (Q11) -->
+        <div class="af-card af-paste" data-testid="af-paste">
+          <div class="af-paste-hd">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5.5v15h13v-15H17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /><path d="M8.5 11h7M8.5 14.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            <span class="grow">{{ t('af.p.title') }}</span>
+            <button v-if="!pasteOpen" type="button" class="af-hollow" data-testid="af-paste-btn" @click="paste">{{ t('af.p.paste') }}</button>
+          </div>
+          <template v-if="pasteOpen">
+            <textarea v-model="pasteText" rows="3" :placeholder="t('af.p.ph')" data-testid="af-paste-text"></textarea>
+            <div class="af-paste-acts">
+              <button type="button" class="af-hollow plain" @click="pasteText = ''">{{ t('af.p.clear') }}</button>
+              <button type="button" class="af-hollow fill" :disabled="!pasteText.trim()" data-testid="af-paste-go" @click="readPaste">{{ t('af.p.read') }}</button>
+            </div>
+          </template>
         </div>
         <button v-if="a" type="button" class="btn link danger" :disabled="busy" data-testid="af-delete" @click="remove">{{ t('ad.delete') }}</button>
       </div>
       <div class="af-foot">
-        <div v-if="error" class="banner bad" data-testid="af-error">{{ error }}</div>
         <button type="button" class="af-save" :disabled="busy" data-testid="af-save" @click="save">{{ busy ? t('ad.saving') : t('ad.save') }}</button>
       </div>
     </div>
-    <div class="af-map" v-if="hasMap">
-      <PlacePicker :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable kind="address" @done="picked" @close="unpick" />
+    <div class="af-map" v-if="hasMap && (opened || wideNow)">
+      <PlacePicker ref="picker" :slug="slug" :currency="currency" :start="start" :name="f.place_name" :shop="shop" keepable kind="address" :resting="!picking"
+        :heading="t(a ? 'ad.edit' : 'ad.new')" @done="picked" @close="unpick" @wake="pick" />
     </div>
+    <div v-if="error" class="af-toast bad" role="alert" data-testid="af-error">{{ error }}</div>
+    <div v-else-if="info" class="af-toast" role="status" data-testid="af-info">{{ info }}</div>
   </div>
 </template>
 
@@ -238,52 +510,83 @@ const titles = ['mr', 'ms'] as const
 .aform { --af-bg: #f7f4ef; --af-card: #fffdfa; --af-line: #e8e1d6; --af-ink: #33241a; --af-soft: #8a7b6d;
   --af-tint: color-mix(in srgb, var(--brand) 8%, #f9ecd6);
   display: flex; height: 100%; min-height: 0; position: relative; background: var(--af-bg); color: var(--af-ink); }
-.af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.af-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--af-bg); }
 .af-head { display: flex; align-items: center; padding: 14px 12px 12px; margin: 0 4px; border-bottom: 1px solid var(--af-line); flex: none; }
 .af-head b { flex: 1; text-align: center; margin-inline-end: 40px; font-size: 19px; letter-spacing: .04em; }
 .af-back { border: 0; background: none; width: 40px; height: 36px; display: grid; place-items: center; cursor: pointer; color: var(--af-ink); padding: 0; border-radius: 8px; }
-.af-body { flex: 1; overflow-y: auto; padding: 4px 12px 16px; display: grid; gap: 10px; align-content: start; }
-.af-body h3 { font-size: 16px; margin: 10px 4px 0; }
-.af-body h3 small { font-size: 13px; font-weight: 400; color: var(--af-soft); margin-inline-start: 8px; }
-.af-card { background: var(--af-card); border: 1px solid var(--af-line); border-radius: 14px; padding: 0 12px; }
-.af-row { display: flex; align-items: flex-start; padding: 12px 2px; border-top: 1px solid var(--af-line); }
+.af-body { flex: 1; overflow-y: auto; padding: 0 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.af-card { background: var(--af-card); border: 1px solid var(--af-line); border-radius: 14px; padding: 0 12px; position: relative; }
+.af-row { display: flex; align-items: flex-start; padding: 12px 2px; border-top: 1px solid var(--af-line); position: relative; }
 .af-card > .af-row:first-child { border-top: 0; }
-.af-row .l { width: 88px; flex: none; font-weight: 600; padding: 4px 6px 4px 0; overflow-wrap: anywhere; }
-.req { color: var(--bad); font-style: normal; margin-inline-start: 4px; }
-.af-row .v { flex: 1; min-width: 0; border-inline-start: 1px solid var(--af-line); padding-inline-start: 14px; display: block; }
-.af-row input:not([type=radio], [type=checkbox], [type=file]) { border: 0; padding: 4px 0; width: 100%; outline: none !important; background: none; font-size: 15px; border-radius: 0; }
+.af-row .l { width: 76px; flex: none; font-weight: 600; padding: 4px 6px 4px 0; overflow-wrap: anywhere; }
+.req { color: var(--bad); font-style: normal; margin-inline-start: 3px; }
+.af-row .v { flex: 1; min-width: 0; display: block; }
+.af-row input:not([type=radio], [type=checkbox], [type=file]) { border: 0; padding: 4px 0; width: 100%; outline: none !important; background: none; font-size: 16px; border-radius: 0; }
 .af-row input::placeholder { color: #a99d91; }
 .af-row:focus-within .l { color: var(--brand-dark); }
 .hint { display: block; font-size: 12px; color: var(--af-soft); margin-top: 4px; }
+.remind { display: block; font-size: 12px; color: #b7791f; margin-top: 3px; }
+.err { display: block; font-size: 12.5px; color: var(--bad); margin-top: 4px; }
+.af-row.miss { background: color-mix(in srgb, var(--bad) 7%, transparent); margin: 0 -12px; padding-inline: 14px; }
+.af-row.miss .l { color: var(--bad); }
+.line { display: flex; align-items: center; gap: 6px; }
+.got { flex: none; font-style: normal; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 5px; background: #e6f2ea; color: #2f7d4f; white-space: nowrap; }
+
+/* the small map (a phone) */
+/* 190px tall, the card over its last 22: Google's picture fills the 168 left
+   in view at its own size (MINI_SEEN), the pin's point 146px down (MINI_PIN) */
+.af-mini { position: relative; height: 190px; margin: 0 -12px; overflow: hidden; cursor: pointer; background: #efe6d8; flex: none; }
+.af-mini img { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 168px; width: auto; max-width: none; }
+.af-mini-grid { position: absolute; inset: 0; }
+.af-mini-grid { background-color: #f1ebe1; background-image: linear-gradient(#e2d8c8 1px, transparent 1px), linear-gradient(90deg, #e2d8c8 1px, transparent 1px); background-size: 42px 42px; background-position: center; }
+.af-mini-pin { position: absolute; left: 50%; top: 146px; transform: translate(-50%, -36px); }
+.af-mini-bubble { position: absolute; left: 50%; top: 146px; transform: translate(-50%, calc(-100% - 46px)); background: #fff; border-radius: 10px; padding: 5px 12px 6px;
+  box-shadow: 0 4px 14px rgba(60, 30, 10, .2); display: grid; justify-items: center; max-width: 78%; text-align: center; }
+.af-mini-bubble small { font-size: 11px; color: var(--af-soft); }
+.af-mini-bubble b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.af-mini-search { position: absolute; top: 12px; inset-inline-end: 12px; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 0; border-radius: 16px;
+  background: #fff; box-shadow: 0 2px 8px rgba(60, 30, 10, .18); font: inherit; font-size: 14px; font-weight: 600; color: var(--af-ink); cursor: pointer; }
+.af-mini + .af-card { margin-top: -22px; }
 
 /* the place picked on the map */
-.af-place { display: flex; align-items: center; gap: 12px; width: 100%; margin: 10px 0; padding: 12px; border: 0; border-radius: 10px; background: var(--af-tint);
-  text-align: start; cursor: pointer; font: inherit; color: inherit; }
-.af-place .pin { width: 40px; height: 40px; border-radius: 50%; flex: none; display: grid; place-items: center; color: var(--brand-dark);
-  background: color-mix(in srgb, var(--brand) 14%, #f3dfc0); }
-.af-place .txt { flex: 1; min-width: 0; display: grid; gap: 3px; justify-items: start; }
-.af-place .cap { font-weight: 600; }
-.af-place .txt b { font-size: 16px; overflow-wrap: anywhere; }
+.af-place { width: 100%; border: 0; background: none; text-align: start; cursor: pointer; font: inherit; color: inherit; align-items: flex-start; }
+.af-place .v { display: grid; gap: 3px; justify-items: start; }
+.af-place .v b { font-size: 16px; overflow-wrap: anywhere; }
 .af-place .sub { font-size: 13px; color: var(--af-soft); overflow-wrap: anywhere; }
-.af-place .txt:has(b) .cap { font-size: 12px; font-weight: 400; color: var(--af-soft); }
-.af-place .txt:has(b) .req { display: none; }
-.chev { color: var(--af-soft); flex: none; }
+.af-place .ph { font-size: 15px; color: #a99d91; padding: 4px 0; }
+.chev { color: var(--af-soft); flex: none; margin-top: 4px; }
 
 /* name with Mr / Ms */
-.who { display: flex !important; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .who > input { flex: 1 1 60px; min-width: 60px; }
-.af-titles { display: flex; gap: 6px; flex: none; }
-.pill { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border: 1px solid var(--af-line); border-radius: 999px; font-size: 14px; cursor: pointer; background: #fff; white-space: nowrap; }
-.pill input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.pill i { width: 16px; height: 16px; border-radius: 50%; border: 1.500px solid #b9ad9f; display: grid; place-items: center; flex: none; }
-.pill.on { background: var(--af-tint); border-color: transparent; color: var(--brand-dark); font-weight: 600; }
-.pill.on i { border-color: var(--brand-dark); }
-.pill.on i::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-dark); }
-.pill:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 1px; }
+.af-titles { display: flex; gap: 12px; flex: none; }
+.dot { display: flex; align-items: center; gap: 5px; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.dot input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.dot i { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #b9ad9f; display: grid; place-items: center; flex: none; }
+.dot.on i { border-color: var(--brand-dark); }
+.dot.on i::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--brand-dark); }
+.dot:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 
 /* telephone: the country code, then the number */
-.af-phone { display: flex; align-items: center; }
-.af-phone :deep(.af-dial) { background: none; border-radius: 0; border-inline-end: 1px solid var(--af-line); padding: 4px 12px 4px 0; margin-inline-end: 14px; font-size: 15px; }
+.af-phone { display: flex; align-items: center; gap: 6px; }
+.af-phone :deep(.af-dial) { background: none; border-radius: 0; border-inline-end: 1px solid var(--af-line); padding: 4px 12px 4px 0; margin-inline-end: 8px; font-size: 15px; font-weight: 600; }
+
+/* the people and numbers offered under the name and phone boxes */
+.af-drops:focus-within { z-index: 5; }
+.af-drop { position: absolute; left: -6px; right: -6px; top: calc(100% - 4px); z-index: 6; background: #fff; border-radius: 12px; box-shadow: 0 10px 28px rgba(60, 30, 10, .22);
+  max-height: 300px; overflow-y: auto; padding-bottom: 4px; }
+.af-drop .hd { display: flex; justify-content: space-between; gap: 8px; padding: 9px 14px 5px; font-size: 12px; color: var(--af-soft); background: #fbf6ee; }
+.af-drop .grp + .grp { border-top: 1px solid #f1e8da; }
+.af-drop .pn { display: flex; align-items: center; gap: 6px; padding: 9px 14px 3px; color: var(--af-soft); }
+.af-drop .pn b { color: var(--af-ink); font-size: 15px; }
+.af-drop .pn small { font-size: 12px; }
+.af-drop .ph { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 9px 14px 9px 34px; font: inherit; font-size: 15px; color: var(--af-ink); cursor: pointer; text-align: start; }
+#af-phones .ph { padding-inline-start: 14px; }
+.af-drop .ph svg { color: var(--af-soft); flex: none; }
+.af-drop .ph:hover, .af-drop .ph.on { background: #fff3e6; }
+.af-drop .grow { flex: 1; min-width: 0; }
+.af-drop .own { display: grid; justify-items: end; gap: 2px; font-size: 12px; color: var(--af-soft); text-align: end; }
+.lg { font-style: normal; font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 5px; background: #fdf0d2; color: #9a6a12; white-space: nowrap; }
 
 /* photo of the door */
 .af-photo img { display: block; width: 120px; height: 90px; object-fit: cover; border-radius: 10px; margin-bottom: 8px; }
@@ -292,7 +595,7 @@ const titles = ['mr', 'ms'] as const
 .shoot svg { color: var(--brand-dark); }
 
 .af-row .af-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.af-chips button { border: 1px solid #cfc4b6; border-radius: 9px; padding: 4px 16px; font-size: 14px; background: #fff; cursor: pointer; color: var(--af-ink); }
+.af-chips button { border: 1px solid transparent; border-radius: 9px; padding: 4px 14px; font-size: 14px; background: #f3ebde; cursor: pointer; color: var(--af-ink); }
 .af-chips button.on { border-color: var(--brand); background: var(--af-tint); color: var(--brand-dark); font-weight: 600; }
 .af-default { align-items: center; justify-content: space-between; font-weight: 600; cursor: pointer; }
 .switch { appearance: none; -webkit-appearance: none; width: 46px; height: 26px; border-radius: 13px; background: #d9d2c8; position: relative; cursor: pointer; flex: none; border: 0; padding: 0; }
@@ -300,19 +603,51 @@ const titles = ['mr', 'ms'] as const
 .switch:checked { background: var(--brand); } .switch:checked::after { inset-inline-start: 23px; }
 .btn.danger { color: var(--bad); justify-self: center; }
 
-.af-foot { flex: none; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--af-line); margin: 0 4px; display: grid; gap: 10px; }
-.af-save { width: 100%; min-height: 52px; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font-size: 18px; font-weight: 700; letter-spacing: .12em; cursor: pointer; }
+/* for the rider, folded */
+.af-extra-hd { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 14px 2px; font: inherit; color: inherit; cursor: pointer; text-align: start; }
+.af-extra-hd b { font-size: 15px; flex: none; }
+.af-extra-hd small { font-size: 12px; color: var(--af-soft); flex: none; }
+.af-extra-hd .sum { flex: 1; min-width: 0; font-size: 12.5px; color: var(--af-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-extra-hd .fold { color: var(--af-soft); flex: none; transition: transform .15s; }
+.af-extra.open .fold { transform: rotate(180deg); }
+.af-extra.open .af-extra-hd { border-bottom: 1px solid var(--af-line); }
+.af-extra.open .af-extra-hd + .af-row { border-top: 0; }
+
+/* paste a message */
+.af-paste { padding: 12px; display: grid; gap: 10px; }
+.af-paste-hd { display: flex; align-items: center; gap: 8px; color: var(--af-soft); font-size: 14px; }
+.af-paste-hd svg { flex: none; }
+.af-paste-hd .grow { flex: 1; min-width: 0; }
+.af-paste textarea { width: 100%; border: 1px solid var(--af-line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; background: #fff; resize: vertical; min-height: 84px; }
+.af-paste-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.af-hollow { flex: none; height: 32px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--brand); color: var(--brand); background: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.af-hollow.plain { border-color: #cfc4b6; color: var(--af-ink); font-weight: 400; }
+.af-hollow.fill { background: var(--brand); color: #fff; }
+.af-hollow:disabled { opacity: .5; cursor: not-allowed; }
+
+.af-foot { flex: none; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); margin: 0 4px; }
+.af-save { width: 100%; min-height: 52px; border: 0; border-radius: 26px; background: var(--brand); color: #fff; font-size: 17px; font-weight: 700; letter-spacing: .12em; cursor: pointer;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent); }
 .af-save:hover:not(:disabled) { background: var(--brand-dark); }
 .af-save:disabled { opacity: .55; cursor: not-allowed; }
-.af-save:focus-visible, .af-back:focus-visible, .af-place:focus-visible, .af-chips button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.af-save:focus-visible, .af-back:focus-visible, .af-place:focus-visible, .af-chips button:focus-visible, .af-extra-hd:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-/* the map: over the form on a phone, beside it on a wide screen */
+/* said for a moment over everything, the map too */
+.af-toast { position: absolute; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9; max-width: calc(100% - 32px); width: max-content;
+  background: rgba(31, 35, 40, .92); color: #fff; font-size: 14px; padding: 9px 16px; border-radius: 10px; text-align: center; pointer-events: none; }
+.af-toast.bad { background: rgba(120, 24, 16, .94); }
+
+/* the map: over the form on a phone; on a wide screen it fills the box, the form over its left column */
 .af-map { display: none; position: absolute; inset: 0; z-index: 3; background: #fff; }
 .aform.picking .af-map { display: block; }
 @media (min-width: 900px) {
-  .aform.wide .af-main { flex: 0 0 420px; border-inline-end: 1px solid var(--af-line); }
-  .aform.wide .af-map { display: block; position: static; flex: 1; min-width: 0; }
-  .aform.wide .af-map :deep(.pk-head) { display: none; }
-  .aform.wide .chev { display: none; }
+  .aform.wide .af-map { display: block; z-index: 1; }
+  .aform.wide .af-main { position: absolute; inset-block: 0; inset-inline-start: 0; width: 420px; z-index: 4; border-inline-end: 1px solid var(--af-line); }
+  .aform.wide.picking .af-main { display: none; }
+  .aform.wide .af-mini { display: none; }
+  .aform.wide .af-mini + .af-card { margin-top: 0; }
+  .aform.wide .af-body { padding-top: 12px; }
+  .af-toast { left: 210px; max-width: 388px; }
+  [dir="rtl"] .af-toast { left: auto; right: 210px; transform: translateX(50%); }
 }
 </style>

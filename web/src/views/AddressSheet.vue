@@ -77,14 +77,14 @@ function closeForm() { if (props.startNew && !list.value?.length) emit('close');
     </div>
     <div v-if="editing !== undefined" class="sheet-mask" @click.self="editing = undefined">
       <div class="sheet asheet form">
-        <AddressForm :address="editing" :slug="slug" :currency="currency" :shop="shop" :country="country" :fields="fields"
+        <AddressForm :address="editing" :slug="slug" :currency="currency" :shop="shop" :country="country" :fields="fields" :book="list"
           @saved="saved" @deleted="deleted" @close="closeForm" />
       </div>
     </div>
   </div>
   <div v-else class="sheet-mask" data-testid="address-sheet" @click.self="emit('close')">
     <div class="sheet asheet" :class="{ form: editing !== undefined }">
-      <AddressForm v-if="editing !== undefined" :address="editing" :slug="slug" :currency="currency" :shop="shop" :country="country" :fields="fields"
+      <AddressForm v-if="editing !== undefined" :address="editing" :slug="slug" :currency="currency" :shop="shop" :country="country" :fields="fields" :book="list"
         @saved="saved" @deleted="deleted" @close="closeForm" />
       <template v-else>
         <div class="as-head">{{ t(manage ? 'ad.mine' : 'ad.choose') }}<button :aria-label="t('close')" data-testid="address-close" @click="emit('close')">×</button></div>

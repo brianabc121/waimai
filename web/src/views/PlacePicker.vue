@@ -40,8 +40,13 @@ const props = defineProps<{
   // what the spot is for: a delivery address (with the tip to pick the very
   // building, and "this place is wrong"), a store's own place, anything else
   kind?: 'address' | 'shop' | 'spot'
+  // resting: the address form stands beside the map (a wide screen), which
+  // then only shows the place chosen; a tap on it asks to choose again (wake)
+  resting?: boolean
+  // heading: what the page is called, where the caller knows better ("修改收货地址")
+  heading?: string
 }>()
-const emit = defineEmits<{ done: [p: Picked, terms: DeliveryTerms | null]; close: []; pickup: [] }>()
+const emit = defineEmits<{ done: [p: Picked, terms: DeliveryTerms | null]; close: []; pickup: []; wake: [] }>()
 const kind = computed(() => props.kind ?? 'spot')
 
 const key = ref<string | null>(null)
@@ -66,6 +71,8 @@ let kept: Place | null = props.name ? { label: props.name } : null
 // following: the map is being taken to a place chosen from the list, which stays as it is
 let following = false
 let settleTimer = 0, typeTimer = 0, seq = 0, listSeq = 0, findSeq = 0
+// stale: the map came to rest while the form was in front, and the list is not of this spot
+let stale = false
 
 onMounted(async () => { key.value = await mapsKey() })
 onBeforeUnmount(() => { clearTimeout(settleTimer); clearTimeout(typeTimer) })
@@ -97,6 +104,8 @@ async function settled() {
   const p = at.value
   if (!p) return
   void check(p)
+  // nothing is listed while the form is in front: Google's nearby places cost money
+  if (props.resting) { stale = true; return }
   if (following) {
     // taken to a place from the list: the list stays, only the pin's own street is the new spot's
     following = false
@@ -143,6 +152,12 @@ async function around(p: LatLng) {
   chosen.value = chooseFirst(list.value, head) ?? pin.value
   kept = null
 }
+// Back from the form to choosing: the list of where the pin is now.
+watch(() => props.resting, r => {
+  if (r) { if (searching.value) closeSearch(); return }
+  if ((stale || !list.value.length) && at.value) { stale = false; void around(at.value) }
+})
+
 // Choosing a place takes the pin to it, the list staying as it is (5.3).
 function choose(p: Place) {
   chosen.value = p
@@ -206,7 +221,7 @@ function openSearch() {
   }
 }
 function closeSearch() {
-  searching.value = false; q.value = ''; found.value = []; searchedFor.value = ''
+  searching.value = false; q.value = ''; found.value = []; searchedFor.value = ''; searchNote.value = ''
   clearTimeout(typeTimer); findSeq++
   input.value?.blur()
 }
@@ -234,6 +249,18 @@ function onType() {
   }, AUTO_WAIT)
 }
 const googled = computed(() => found.value.length > moreAt.value)
+// searchNote: said over the search when it was opened with words from elsewhere (a pasted message)
+const searchNote = ref('')
+// openSearchWith opens the search with these words already typed (section 9).
+async function openSearchWith(text: string, note = '') {
+  openSearch()
+  q.value = text.slice(0, 120)
+  searchNote.value = note
+  await nextTick()
+  input.value?.focus()
+  onType()
+}
+defineExpose({ openSearchWith })
 // A place picked in the search: back to the map, the pin on it (6.4).
 async function pickFound(p: Place) {
   const where = p.at ?? await p.locate?.() ?? null
@@ -292,7 +319,7 @@ async function done() {
 function back() { if (searching.value) closeSearch(); else emit('close') }
 const state = computed(() => checking.value || !terms.value ? 'checking' : terms.value.deliverable ? 'in' : 'out')
 const bubble = computed(() => !chosen.value ? '' : chosen.value === pin.value ? (chosen.value.detail ?? '') : chosen.value.label)
-const title = computed(() => searching.value ? t('adp.search_title') : kind.value === 'address' ? t('adp.title') : kind.value === 'shop' ? t('adp.shop_title') : t('pp.title'))
+const title = computed(() => searching.value ? t('adp.search_title') : props.heading ? props.heading : kind.value === 'address' ? t('adp.title') : kind.value === 'shop' ? t('adp.shop_title') : t('pp.title'))
 const confirmText = computed(() => kind.value === 'address' ? t('adp.confirm') : kind.value === 'shop' ? t('adp.confirm_shop') : t('adp.confirm_spot'))
 const distance = (m: number) => { const d = far(m); return t(d.km ? 'adp.km' : 'adp.m', { n: d.n }) }
 
@@ -315,11 +342,13 @@ extend({
   'adp.r.send': ['提交', 'Send'], 'adp.r.thanks': ['谢谢，我们会尽快核对', 'Thank you, we will check it'],
   'adp.r.login': ['请先登录再反馈', 'Log in to tell us'], 'adp.r.limit': ['今天反馈得太多了，明天再试', 'That is enough reports for today. Try again tomorrow.'],
   'adp.r.gone_now': ['这个地点已经在核对了', 'This place is already being checked'], 'adp.r.failed': ['没有提交成功，请稍后再试', 'Could not send. Please try again.'],
+  'adp.here': ['骑手将送到这里', 'The rider comes here'], 'adp.change': ['重新选择地点', 'Choose the place again'],
 })
 </script>
 
 <template>
-  <div class="ppick warm" :class="{ searching, tall }" data-testid="picker">
+  <div class="ppick warm" :class="{ searching, tall, resting }" data-testid="picker" :data-resting="resting ? '1' : undefined">
+   <div class="pk-frame">
     <div class="pk-head">
       <button class="pk-back" :aria-label="t('back')" data-testid="pin-back" @click="back"><span class="rtl-flip">‹</span></button>
       <b>{{ title }}</b>
@@ -346,7 +375,8 @@ extend({
             </g>
           </template>
           <template #ui>
-            <div v-if="bubble" class="pk-bubble" :class="{ out: state === 'out' }" data-testid="pin-bubble">{{ bubble }}</div>
+            <div v-if="resting && name" class="pk-bubble two" data-testid="pin-bubble"><small>{{ t('adp.here') }}</small>{{ name }}</div>
+            <div v-else-if="bubble" class="pk-bubble" :class="{ out: state === 'out' }" data-testid="pin-bubble">{{ bubble }}</div>
             <svg class="pinmap-pin" width="34" height="44" viewBox="-17 -40 34 44">
               <ellipse cx="0" cy="1" rx="9" ry="3" fill="#000" opacity="0.25" />
               <path d="M0 0C-4 -12 -15 -17 -15 -26A15 15 0 1 1 15 -26C15 -17 4 -12 0 0Z" :fill="state === 'out' ? '#9a8f86' : '#a02c20'" stroke="#fff" stroke-width="2" /><circle cy="-26" r="5" fill="#fff" />
@@ -357,6 +387,8 @@ extend({
           </template>
         </MapCanvas>
         <div v-else class="pk-canvas muted" style="display:grid;place-items:center">{{ t('loading') }}</div>
+        <!-- beside the form: the map only shows the place; a tap goes back to choosing -->
+        <button v-if="resting" type="button" class="pk-wake" :aria-label="t('adp.change')" data-testid="pin-wake" @click="emit('wake')"></button>
       </div>
 
       <div class="pk-sheet">
@@ -399,9 +431,9 @@ extend({
 
       <!-- ② the search: over the map, under the search box -->
       <div v-if="searching" class="pk-results" data-testid="pin-results">
-        <div v-if="kind === 'address'" class="pk-tip flat">
+        <div v-if="kind === 'address'" class="pk-tip flat" data-testid="pin-search-tip">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5a2 2 0 004 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
-          <span>{{ t('adp.search_tip') }}</span>
+          <span>{{ searchNote || t('adp.search_tip') }}</span>
         </div>
         <template v-if="!searchedFor && !finding">
           <template v-if="mine.length">
@@ -469,11 +501,13 @@ extend({
       </div>
       <div v-if="thanks" class="pk-toast" data-testid="pin-report-thanks">{{ t('adp.r.thanks') }}</div>
     </div>
+   </div>
   </div>
 </template>
 
 <style scoped>
-.ppick { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); color: var(--ink); position: relative; }
+.ppick { height: 100%; min-height: 0; background: var(--bg); color: var(--ink); position: relative; container-type: inline-size; }
+.pk-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
 .pk-head { flex: none; height: 52px; display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; background: var(--red-bg); color: #fff; }
 .pk-head b { text-align: center; font-size: 17px; font-weight: 600; }
 .pk-back { border: 0; background: none; color: #fff; font-size: 30px; line-height: 1; height: 52px; cursor: pointer; }
@@ -499,6 +533,9 @@ extend({
 .pk-canvas { position: absolute; inset: 0; }
 .pk-bubble { position: absolute; left: 50%; top: 50%; transform: translate(-50%, calc(-100% - 50px)); z-index: 2; pointer-events: none; background: #fff; border-radius: 10px;
   padding: 6px 12px; box-shadow: 0 4px 14px rgba(60, 30, 10, .2); font-size: 13.5px; font-weight: 600; white-space: nowrap; max-width: 78%; overflow: hidden; text-overflow: ellipsis; }
+.pk-bubble.two { display: grid; justify-items: center; gap: 1px; padding: 6px 14px 7px; }
+.pk-bubble.two small { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.pk-wake { position: absolute; inset: 0; z-index: 4; border: 0; background: transparent; cursor: pointer; padding: 0; }
 .pk-bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #fff; }
 /* above the map's zoom buttons (Google's and the stand-in's sit at the bottom corner) */
 .pk-me { inset-inline-end: 12px; bottom: 112px; width: 42px; height: 42px; border-radius: 12px; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--ink); }
@@ -569,4 +606,24 @@ extend({
 .pk-note-in { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; }
 .pk-toast { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 9; background: rgba(31, 35, 40, .92); color: #fff; font-size: 13px; padding: 8px 14px;
   border-radius: 10px; white-space: nowrap; }
+
+/* Wide (an address form on a computer, a big sheet): the place list in a
+   column on the left, the map filling the rest (section 12). */
+@container (min-width: 760px) {
+  .pk-frame { display: grid; grid-template-columns: 420px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .pk-body { display: contents; }
+  .pk-head { grid-area: 1 / 1; background: var(--paper); color: var(--ink); border-bottom: 1px solid #f1e8da; }
+  .pk-back { color: var(--ink); }
+  .pk-search { grid-area: 2 / 1; position: relative; left: auto; right: auto; top: auto; margin: 12px; box-shadow: none; background: #f3ebde; }
+  .pk-map { grid-column: 2; grid-row: 1 / -1; height: auto; min-height: 0; border-inline-start: 1px solid var(--line); }
+  .ppick.tall .pk-map { height: auto; }
+  .ppick.tall .pk-me { display: grid; }
+  .pk-sheet { grid-area: 3 / 1; margin-top: 0; border-radius: 0; box-shadow: none; }
+  .pk-grab { display: none; }
+  .pk-foot { grid-area: 4 / 1; }
+  .pk-results { grid-area: 3 / 1 / 5 / 2; position: relative; inset: auto; padding-top: 0; }
+  .pk-mask { inset: 0; inset-inline-end: auto; width: 420px; }
+  .pk-toast { left: 210px; }
+  [dir="rtl"] .pk-toast { left: auto; right: 210px; transform: translateX(50%); }
+}
 </style>

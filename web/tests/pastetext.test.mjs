@@ -1,0 +1,57 @@
+// Run with: node --test tests/pastetext.test.mjs
+// Reading a pasted message on the address form (docs/ADDRESS_PICK_DESIGN.md section 9).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { parsePaste } from '../src/pasteParse.ts'
+
+test('the example: name and number, the address with its unit, a note', () => {
+  const r = parsePaste('陈志明 0917 555 0123\nAsten Residences Tower 2, 12楼1203室\n到楼下打电话', '63')
+  assert.deepEqual(r, { name: '陈志明', title: '', phone: '+639175550123', unit: '12楼1203室', address: 'Asten Residences Tower 2', note: '到楼下打电话' })
+})
+
+test('labels, a title, a number with its code', () => {
+  const r = parsePaste('收货人：林小姐\n电话：+63 998 210 4567\n地址：Yakal Garden Suites, 45 Yakal St\n备注：放门口', '63')
+  assert.equal(r.name, '林'); assert.equal(r.title, 'ms')
+  assert.equal(r.phone, '+639982104567')
+  assert.equal(r.address, 'Yakal Garden Suites, 45 Yakal St')
+  assert.equal(r.note, '放门口')
+  assert.equal(r.unit, '')
+})
+
+test('English, one line, and the number written without its 0', () => {
+  const r = parsePaste('Ms Lisa Wong 9178882468 Unit 1203, Salcedo Tower', '63')
+  assert.equal(r.name, 'Lisa Wong'); assert.equal(r.title, 'ms')
+  assert.equal(r.phone, '+639178882468')
+  assert.equal(r.unit, 'Unit 1203')
+  assert.equal(r.address, 'Salcedo Tower')
+})
+
+test('Chinese blocks and units; 12F; #12-03', () => {
+  assert.equal(parsePaste('5栋2单元801室 阳光花园', '86').unit, '5栋2单元801室')
+  assert.equal(parsePaste('Greenbelt Tower 12F', '63').unit, '12F')
+  assert.equal(parsePaste('Blk 5 #12-03 Orchard', '65').unit, '#12-03')
+  assert.equal(parsePaste('Asten Residences Tower 2', '63').unit, '', 'a tower\'s name stays in the address')
+})
+
+test('a number of the store\'s country; a short number is not a phone', () => {
+  assert.equal(parsePaste('王先生 138 0013 8000', '86').phone, '+8613800138000')
+  assert.equal(parsePaste('王先生 138 0013 8000', '86').name, '王')
+  assert.equal(parsePaste('Unit 1203', '63').phone, '')
+})
+
+test('a name on a line of its own before the address', () => {
+  const r = parsePaste('陈先生\nAyala Tower One\n9175550123', '63')
+  assert.equal(r.name, '陈'); assert.equal(r.title, 'mr')
+  assert.equal(r.address, 'Ayala Tower One')
+  assert.equal(r.phone, '+639175550123')
+})
+
+test('nothing to read', () => {
+  assert.deepEqual(parsePaste('  \n ', '63'), { name: '', title: '', phone: '', unit: '', address: '', note: '' })
+})
+
+test('a building\'s name before the number is not taken for a name', () => {
+  const r = parsePaste('Ayala Tower One 9175550123', '63')
+  assert.equal(r.name, '')
+  assert.equal(r.address, 'Ayala Tower One')
+})

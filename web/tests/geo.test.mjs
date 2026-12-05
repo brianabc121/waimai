@@ -103,3 +103,15 @@ test('an outside corner where zones meet is not a gap', () => {
   const left = [{ x: -400, y: -40 }, { x: 0, y: -40 }, { x: 0, y: 200 }, { x: -400, y: 200 }]
   assert.equal(g.findGaps([{ id: 1, ring: a }, { id: 2, ring: left }, { id: 3, ring: b }], 200).length, 0)
 })
+
+test('northOf: pixels north on a web map', () => {
+  // at the equator, zoom 0: the 256-pixel world spans 360° of longitude and
+  // a pixel near the middle is 360/256 = 1.40625° of latitude
+  assert.ok(Math.abs(g.northOf(0, 1, 0) - 1.40625) < 0.001)
+  // at zoom 17 a pixel is 0.0000107° at the equator; in Manila (14.55°) the
+  // map stretches north-south by 1/cos(lat), so a pixel is 0.0000107 × cos(14.55°)
+  const d = g.northOf(14.55, 62, 17) - 14.55
+  assert.ok(Math.abs(d - 62 * (360 / 256 / 2 ** 17) * Math.cos(14.55 * Math.PI / 180)) < 1e-7, String(d))
+  assert.ok(Math.abs(g.northOf(14.55, 0, 17) - 14.55) < 1e-9)
+  assert.ok(g.northOf(-33.9, 50, 16) > -33.9)
+})

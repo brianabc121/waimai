@@ -295,3 +295,12 @@ export function fmtArea(m2: number): string {
 export function fmtDist(m: number): string {
   return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m'
 }
+
+// The latitude `px` screen pixels north of `lat` on a web map at `zoom`
+// (Web Mercator, 256-pixel tiles): a static map centred there shows `lat`
+// that far below its middle.
+export function northOf(lat: number, px: number, zoom: number): number {
+  const world = 256 * 2 ** zoom
+  const y = world * (0.5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)) - px
+  return (2 * Math.atan(Math.exp((0.5 - y / world) * 2 * Math.PI)) - Math.PI / 2) * 180 / Math.PI
+}

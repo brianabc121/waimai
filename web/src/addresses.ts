@@ -12,7 +12,7 @@ export interface Address {
   id: number; contact_name: string; title: '' | 'mr' | 'ms'; phone: string
   place_name: string; place_address: string; place_id: string; lat: number | null; lng: number | null
   unit: string; note: string; wechat: string; telegram: string; line: string; whatsapp: string
-  label: '' | 'home' | 'work' | 'school'; is_default: boolean; last_used_at: string | null; photo_at: string | null
+  label: '' | 'home' | 'work' | 'school' | 'parents'; is_default: boolean; last_used_at: string | null; photo_at: string | null
   delivery?: DeliveryTerms | null
 }
 export type AddressInput = Omit<Address, 'id' | 'last_used_at' | 'delivery' | 'photo_at'>
@@ -35,7 +35,7 @@ export const sorted = (list: Address[]) => [...list].sort((a, b) => Number(usabl
 // Who an order is for, as staff read it: the name with Mr / Ms, and the number to call.
 interface Contact { customer_name: string; customer_phone: string; contact_phone?: string; contact_title?: string }
 // "陈先生" who also ticked Mr is not called 陈先生先生.
-const titled = (name: string, title?: string) => { const x = title ? t('ad.title_' + title) : ''; return name.endsWith(x.trim()) ? name : name + x }
+export const titled = (name: string, title?: string) => { const x = title ? t('ad.title_' + title) : ''; return name.endsWith(x.trim()) ? name : name + x }
 export const contactName = (o: Contact) => titled(o.customer_name, o.contact_title)
 export const contactPhone = (o: Contact) => o.contact_phone || o.customer_phone
 export const whoLine = (a: Address) => `${titled(a.contact_name, a.title)} ${prettyPhone(a.phone)}`
@@ -68,7 +68,7 @@ extend({
   'ad.f.wechat': ['微信号', 'WeChat'], 'ad.f.telegram': ['Telegram', 'Telegram'], 'ad.f.line': ['LINE', 'LINE'], 'ad.f.whatsapp': ['WhatsApp', 'WhatsApp'],
   'ad.f.wechat_ph': ['电话打不通时联系', 'If the phone is not answered'], 'ad.f.account_ph': ['请输入账号', 'Your name there'], 'ad.f.whatsapp_ph': ['请输入 WhatsApp 号码', 'Your WhatsApp number'],
   'ad.s.place': ['地址信息', 'Address'], 'ad.s.contact': ['联系人', 'Contact'], 'ad.s.extra': ['配送补充', 'For the rider'], 'ad.s.optional': ['选填', 'optional'],
-  'ad.f.label': ['标签', 'Label'], 'ad.label_work': ['公司', 'Work'], 'ad.label_home': ['家', 'Home'], 'ad.label_school': ['学校', 'School'],
+  'ad.f.label': ['标签', 'Label'], 'ad.label_work': ['公司', 'Work'], 'ad.label_home': ['家', 'Home'], 'ad.label_school': ['学校', 'School'], 'ad.label_parents': ['父母家', 'Parents'],
   'ad.f.default': ['设为默认地址', 'Make this my default address'],
   'ad.save': ['保存地址', 'Save address'], 'ad.saving': ['保存中…', 'Saving…'], 'ad.delete': ['删除这个地址', 'Delete this address'],
   'ad.delete_confirm': ['确定删除这个地址？', 'Delete this address?'],
